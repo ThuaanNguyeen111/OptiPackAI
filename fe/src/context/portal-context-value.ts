@@ -10,8 +10,6 @@ export type PortalContextValue = {
   setLocale: (l: Locale) => void
   mobileNavOpen: boolean
   setMobileNavOpen: (v: boolean) => void
-  scannerOpen: boolean
-  setScannerOpen: (v: boolean) => void
 }
 
 export const PortalContext = createContext<PortalContextValue | null>(null)

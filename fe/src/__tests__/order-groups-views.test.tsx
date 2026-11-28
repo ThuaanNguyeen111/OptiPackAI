@@ -1,6 +1,7 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ToastProvider } from '../components/ui/Toast'
 import { AuthProvider } from '../context/auth-provider'
 import { PortalProvider } from '../context/portal-provider'
 import { ThemeProvider } from '../hooks/theme-provider'
@@ -55,7 +56,9 @@ function show(view: OrderGroupsView) {
       <MemoryRouter>
         <AuthProvider>
           <PortalProvider>
-            <OrderGroupsPage view={view} />
+            <ToastProvider>
+              <OrderGroupsPage view={view} />
+            </ToastProvider>
           </PortalProvider>
         </AuthProvider>
       </MemoryRouter>
@@ -96,6 +99,16 @@ describe('Ba trang nhóm đơn tách riêng', () => {
     expect(screen.queryByText(/^Tất cả \(/)).toBeNull()
     expect(await screen.findByRole('button', { name: /Đặt Hỏa tốc/ })).toBeTruthy()
     expect(list).toHaveBeenCalledWith({})
+  })
+
+  it('chọn dòng bằng bàn phím: Enter đổi nhóm đang xem', async () => {
+    show('all')
+    await waitFor(() => expect(rowCount()).toBe(3))
+    const rows = [...document.querySelectorAll<HTMLTableRowElement>('tbody tr')]
+    const target = rows.find((row) => row.getAttribute('aria-selected') !== 'true') as HTMLTableRowElement
+    expect(target.tabIndex).toBe(0)
+    fireEvent.keyDown(target, { key: 'Enter' })
+    await waitFor(() => expect(target.getAttribute('aria-selected')).toBe('true'))
   })
 
   it('Đơn hỏa tốc: chỉ gọi nhóm hỏa tốc, có cột hạn đóng gói', async () => {
