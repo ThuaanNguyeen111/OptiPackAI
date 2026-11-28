@@ -5090,3 +5090,33 @@ Nhóm `…ace3aeba0e`: BOX-LT cắt còn 50×40×10, lấp 12%. Nguyên nhân ch
 **27/11 — Web: phiên đóng gói tràn ngang.** Ô "Món bị sự cố" ghi `SKU · SKU#n` nên select rộng quá cột, sinh thanh cuộn ngang. Nay nhãn "SKU · cái n"; tách thành 2 khung gập "Đổi sang thùng khác" và "Món có vấn đề? Báo sự cố", ô có nhãn, `w-full min-w-0` (`PackingSessionPanel.tsx`).
 
 **27/11 — Mobile theo kịp AOFP-344/346/348.** (1) Sửa lỗi: lưu luật vật tư trên mobile không gửi `target_fill_ratio`/`unit_fill_ml` nên có luật chèn kín thì mọi lần sửa/xoá bị BE từ chối; nay gửi đủ, có cách tính "Chèn kín theo thể tích" và câu diễn giải (`features/admin/material_rules.dart`). (2) Form thùng có FEFCO + số lớp. (3) So sánh thùng hiện `rankReason`, tô vàng dòng điểm cao hơn mà xếp sau. (4) Gợi ý mã đổi sang CTN-xxx. Gập tư đã có sẵn qua trang web nhúng. Test `test/packing_catalog_updates_test.dart`.
+
+## 🎨 Nhật ký 29/11/2026 — Đồng bộ giao diện web, issue #240 (AOFP-361): đợt 1 + 2
+
+**Nguồn:** issue GitHub #240 của thimao12 (repo công khai, đọc qua API). Việt yêu cầu "điều chỉnh giao diện theo". Lượt này làm đợt 1 (token) và đợt 2 (thành phần). **Chưa làm:** đợt 3 (gộp 2 sidebar, topbar), 4–5 (chuyển màn cũ), 6 (lint CI).
+
+**Đợt 1:** `fe/src/styles/tokens.css` là nguồn màu (sáng + tối), giữ bảng màu đã chốt 04/11; `@theme inline` nên đổi biến theo vùng (sidebar) có tác dụng với lớp token. Tên cũ `--ls-*`, `--app-*`, `--brand*`, `--shell-*` còn là bí danh tới đợt 6. **Lỗi có sẵn đã sửa:** `@theme` cũ tính màu ở `:root` nên biến đặt cho vỏ app không áp vào `bg-surface-1`/`text-ink` (chế độ tối lẫn thẻ xám lạc tông); `bg-surface`, `bg-surface-sunken` được dùng nhưng chưa khai báo. Chưa gộp `--ed-*` (trang giới thiệu) và biến của `login-scene.css`.
+
+**Đợt 2:** `components/ui/` đổi tên PascalCase; mới: Spinner/Skeleton, Field, Input/NumberInput/Textarea, Select (trên Radix DropdownMenu, tìm không dấu), Checkbox/Radio/Switch, Modal/Drawer, Toast (`ToastProvider` ở App), Tooltip, EmptyState, Alert, Pagination, PageHeader, StatusBadge; viết lại Button, Card, Table, Tabs, ConfirmDialog. Trang mẫu `/ui` chỉ khi dev. Không thêm thư viện. Quy tắc: `GUIDE_DOC/UI_GUIDELINES.md`.
+
+**Ảnh hưởng màn cũ:** nút mặc định cao 36 px (trước tối thiểu 40), chữ ô bảng/ô nhập 14 px (trước 12); đã bỏ lề `mr-*` của 43 icon trong `Button`; `MarketplaceOrdersView` dùng `TabsList variant="segmented"` (bỏ lớp màu riêng); 2 trang đổi nền sang `bg-surface-sunken`. Màu theo bước vẫn giữ trong StatusBadge (khác spec "5 tone").
+
+**Kiểm chứng:** `tsc -b`, `vite build`, vitest 70/70 (thêm `ui-components.test.tsx`); eslint 19 lỗi/cảnh báo bằng mức trước khi sửa. Xem bằng Edge headless + API giả (sáng/tối, một số màn); **chưa** xem với dữ liệu thật, chưa xem hết các màn và các hộp thoại của màn cũ.
+
+**Cần hỏi thimao12:** bảng hiện trạng ghi "3 hệ biến CSS" nhưng liệt kê 4; issue nhắc AOFP-354/355/356 trong khi git đã dùng 3 mã này cho việc khác.
+
+### Đợt 3 + vá đợt 1–2 (29/11/2026, issue #240)
+
+**Lỗi do đợt 1–2 gây ra, đã sửa:** (1) `ConfirmDialog` chuyển sang Radix khoá chuột cả trang → hộp "Phiên đăng nhập đã hết hạn" tự viết hiện lên nhưng không bấm / gõ được (kẹt nếu hộp xác nhận đang gửi). Nay `SessionExpiredDialog`, `MfaDisabledNotice` dựng trên `Modal` (`dismissible={false}`, `layer="system"`); test tái hiện `ui-system-dialogs.test.tsx`. (2) `Modal` canh giữa bằng transform giam lớp `fixed` bên trong; câu hỏi "bỏ thay đổi" còn lại khi mở lại. (3) `Button` `shrink-0` làm nút `flex-1` không co. (4) `Tooltip` gắn `aria-describedby` sai phần tử. **Quy tắc rút ra:** thay hộp thoại tự viết bằng Radix thì phải rà mọi lớp phủ tự viết có thể hiện đè lên nó.
+
+**Đợt 3:** một `Sidebar` dùng chung (xoá `PortalSidebar`, `AdminSidebar`, `lib/app-chrome.ts`; danh mục ở `lib/nav-config.ts`, quyền xem giữ nguyên), gỡ ~37 luật CSS cũ của sidebar / topbar; tên, hồ sơ, sáng / tối, đăng xuất chuyển lên menu ảnh đại diện ở thanh trên (Admin nay có lối vào Hồ sơ); thanh trên và bảng thông báo dùng token; bỏ nhãn "Hệ thống ổn định" (chữ viết cứng, không kiểm gì) và prop `variant`. Sửa lỗi có sẵn: chữ viết tắt tên ở menu Admin tách bằng `/s+/`. Sửa kèm: kéo rộng cửa sổ khi ngăn menu đang mở thì đóng hẳn. **Chưa làm:** ô chọn kho trên thanh trên (đổi hành vi nghiệp vụ), số đếm trên menu (chưa có nguồn số), lề trang chung (đợt 4–5).
+
+**Kiểm chứng:** `tsc -b`, build, vitest 77/77, eslint 18 (trước đợt 1: 19). Edge headless + API giả: Admin và Chủ cửa hàng, thu gọn + chú thích, màn 390 px, menu tài khoản → huỷ đăng xuất không kẹt chuột, bảng thông báo, hộp hết phiên; đo 20 trang không nút nào cắt chữ (dữ liệu giả gần như rỗng nên nút chỉ hiện khi có dữ liệu chưa được đo). Chưa xem với dữ liệu thật, chưa thử trang nhúng của mobile.
+
+### Sửa sau khi Việt bấm thử bằng dữ liệu thật (29/11/2026)
+
+- **Lỗi do đợt 2:** nút phân trang mới to hơn nút cũ nên nút "Sau" tràn khỏi cột Hàng đợi 240 px ở trang Đóng gói. `Pagination` nay co theo bề rộng khung chứa (`@container`): dưới 20rem nút chỉ còn mũi tên, chữ giữ cho trình đọc màn hình. **Bài học:** phép đo "nút cắt chữ" không bắt được phần tử tràn khỏi khung cha; phải đo cả hai.
+- **Trang Lấy hàng:** nhãn vị trí kệ (và nhãn chưa gán ô) dùng token `success`/`warning` thay màu cố định bị sáng chói ở nền tối; ô quét hiện "Quét hoặc nhập <mã ô>" cỡ nhỏ, nhạt để không bị tưởng là mã đã quét.
+- Nhận xét nền tối còn để cho đợt 4: nhiều màu nhấn trên một màn (xanh dương của bước lấy hàng lấn màu chính), thẻ/nền 1,17 và viền/thẻ 1,55 (khó phân lớp), nút khoá `−`/`+` rất mờ.
+
+- **Mã ticket (29/11):** đợt 1–3 dùng **AOFP-361** (Việt chốt mã riêng) vì AOFP-353 đã dùng cho commit khác (c54ebf1); AOFP-357..360 là issue của thimao12 (#244–#247). Nội dung commit / issue / PR viết bằng tiếng Việt (Việt yêu cầu).
