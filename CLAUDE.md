@@ -5120,3 +5120,25 @@ Nhóm `…ace3aeba0e`: BOX-LT cắt còn 50×40×10, lấp 12%. Nguyên nhân ch
 - Nhận xét nền tối còn để cho đợt 4: nhiều màu nhấn trên một màn (xanh dương của bước lấy hàng lấn màu chính), thẻ/nền 1,17 và viền/thẻ 1,55 (khó phân lớp), nút khoá `−`/`+` rất mờ.
 
 - **Mã ticket (29/11):** đợt 1–3 dùng **AOFP-361** (Việt chốt mã riêng) vì AOFP-353 đã dùng cho commit khác (c54ebf1); AOFP-357..360 là issue của thimao12 (#244–#247). Nội dung commit / issue / PR viết bằng tiếng Việt (Việt yêu cầu).
+
+### Đợt 4 — nhóm 1: Nhóm đơn (29/11/2026, nhánh `feature/AOFP-362-ui-dot-4`)
+
+- PR #249 (đợt 1–3) đã merge vào `main`; #248 đóng, #240 còn mở.
+- `OrderGroupsPage` (3 trang) + `GroupOpsPanel` chuyển hết sang `components/ui`: đo theo luật mục E còn **0** (màu thô, `dark:`, cỡ px, hex, biến cũ, `button/select/input/table` thô, `animate-spin`). Logic, API, câu chữ test kiểm giữ nguyên.
+- Đổi hành vi: `window.confirm` (bỏ liên kết, nhả giữ chỗ) → `ConfirmDialog`; trạng thái thô (`picking`, `pending`) → `StatusBadge`; dòng bảng chọn được bằng Tab + Enter; toast dùng `useToast` (test render trang phải bọc `ToastProvider`); nút "Đặt Hỏa tốc" dùng màu chính thay màu cam.
+- `TableHead` thêm `whitespace-nowrap`. Verify: tsc, build, vitest 80/80 (+3), eslint 18 như trước; xem 3 trang sáng/tối với dữ liệu giả, không cuộn ngang từ 1366 px. Chưa xem với dữ liệu thật.
+- Còn lại đợt 4: Kho (~9.300 dòng), Đóng gói (~6.850), Giao hàng (~2.900).
+
+### Đợt 4 — nhóm 2 (Kho), màn 1: Lấy hàng (29/11/2026)
+
+- `WarehousePage`, `ReportMissingDialog`, `WarehouseReturnsPanel` chuyển sang `components/ui` + token: đo theo luật mục E còn **0**. Logic, API, câu chữ test kiểm giữ nguyên. Nút bước lấy hàng đổi từ xanh dương (`--stage-pick`) sang màu chính để màn chỉ còn một màu nhấn.
+- Đổi hành vi: `window.confirm` (SKU đã ở ô khác) → `ConfirmDialog` chờ người dùng chọn rồi mới gửi lại; thông báo nổi tự viết → `useToast`; lớp phủ phân công → `Modal`. Sửa lỗi có sẵn: hộp chọn khay không thấy khay đang chọn (màu người nhận đè viền và nền) → thêm vòng viền.
+- `WarehouseScannerModal.tsx` **không được nơi nào import** (có kết quả đóng gói giả viết cứng) — chưa chuyển, chưa xoá, chờ Việt quyết.
+- Verify: tsc, build, vitest 82/82 (+2 test xác nhận ô khác), eslint 18 như trước; xem sáng/tối, hộp phân công, báo thiếu, ô chọn nhóm, thẻ Hoàn hàng, màn 390 px với dữ liệu giả. Chưa xem hộp chọn khay / hoàn tất lấy hàng bằng mắt, chưa thử với dữ liệu thật hay máy quét. Chưa commit (mã AOFP-362 còn tạm).
+
+### Đợt 4 — nhóm 2 (Kho), màn 2 và 3: Tồn kho, Cấu hình kho (29/11/2026)
+
+- Việt đồng ý xoá `WarehouseScannerModal.tsx` (bản dựng thử, không nơi nào dùng, không tài liệu nào quy định) → đã xoá cùng `scannerOpen` / `setScannerOpen` trong portal context.
+- Chuyển `WarehouseInventoryPage`, `AdminWarehousePage`, `CatalogPanels` sang `components/ui` + token; cả nhóm Kho còn **0** vi phạm mục E (4 mã hex trong `CatalogPanels` là giá trị mặc định của ô chọn màu sản phẩm, là dữ liệu). Đính chính màn Lấy hàng: 4 khung ảnh dùng chung (`GroupSealPhotos`, `PhotoThumbs`, `ProofPhotoPicker`, `CameraCapture`) trước đó chưa đo — nay đã chuyển cùng `ReceiptEvidencePanel`. `CameraCapture` thành `Modal` (bấm nền cũng đóng, như nút Xong; trang Giao hàng đang dùng chung).
+- Hết `window.confirm` trong nhóm Kho: hook mới `components/ui/use-confirm.tsx` (Cấu hình kho 15 chỗ, thao tác xoá hẳn / tắt SKU nút đỏ); Tồn kho và khung Hoàn hàng dùng `ConfirmDialog` chờ người chọn. Thông báo nổi của Cấu hình kho dùng `useToast`. Logic, API, nội dung câu hỏi giữ nguyên. Danh sách chọn ô khi gán SKU: nhóm theo khu (`optgroup`) nay thành chữ phụ bên phải mỗi dòng.
+- Verify: tsc, build, vitest 86/86 (+6 test xác nhận: hoàn hàng, chuyển ô vượt sức chứa, xoá hẳn kho), eslint 18 như trước; chụp Edge headless + API giả các tab, sáng/tối, 390 px. Chưa thử với dữ liệu thật, chưa thử camera thật, chưa bấm từng hộp xác nhận trong 15 chỗ. Chưa commit.

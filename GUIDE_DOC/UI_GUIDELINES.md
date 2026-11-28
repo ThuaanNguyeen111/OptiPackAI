@@ -11,7 +11,7 @@ Xem mọi thành phần ở cả sáng và tối: chạy `npm run dev -w fe`, m�
 | 1 | Token, gộp biến CSS, trang `/ui` | ✅ |
 | 2 | Thành phần B4–B23 | ✅ đã có trong thư viện, các màn cũ chưa chuyển sang |
 | 3 | Khung trang, gộp 2 sidebar, thanh trên (B1–B3) | ✅ trừ ô chọn kho trên thanh trên và số đếm trên menu |
-| 4 | Chuyển màn demo: Nhóm đơn → Kho → Đóng gói → Giao hàng | ⬜ |
+| 4 | Chuyển màn demo: Nhóm đơn → Kho → Đóng gói → Giao hàng | 🟡 xong Nhóm đơn (3 trang) và Kho (Lấy hàng, Tồn kho, Cấu hình kho); còn Đóng gói, Giao hàng |
 | 5 | Các màn còn lại | ⬜ |
 | 6 | Lint chặn tái phạm trong CI, xoá bí danh biến cũ | ⬜ |
 
@@ -109,3 +109,7 @@ Màu theo bước xử lý (lấy hàng, đóng gói, giao, hoàn — chốt 04/
 4. Mỗi vùng có 1 nút `primary`; hành động phụ `secondary` hoặc `ghost`; xoá / huỷ không hoàn tác dùng `danger` + `ConfirmDialog`.
 5. Trạng thái nghiệp vụ luôn qua `StatusBadge`.
 6. Bảng số liệu: số căn phải, đơn vị cm và kg, không hiện mã ID thô.
+
+## Hỏi xác nhận
+
+Không dùng `window.confirm`. Hộp cố định thì dùng `ConfirmDialog`; hỏi giữa một thao tác bất đồng bộ (VD lỗi vượt sức chứa rồi gửi lại) thì dùng `useConfirm()` trong `components/ui/use-confirm.tsx`: `const ok = await confirm({ title, message, confirmLabel, cancelLabel, danger })`, và render `{confirmDialog}` ở cuối thành phần. Thao tác không hoàn tác đặt `danger: true`.
