@@ -317,7 +317,6 @@ export function ReturnsPage({
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-transparent">
       <PortalTopBar
-        variant={shell === 'admin' ? 'admin' : 'ops'}
         breadcrumbs={
           shell === 'admin'
             ? [

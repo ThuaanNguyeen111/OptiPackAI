@@ -30,7 +30,7 @@ import {
 import { OcrStatusBadge, PhotoSuspectBadge } from '../components/warehouse/OcrStatusBadge'
 import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
-import { Input } from '../components/ui/input'
+import { Input } from '../components/ui/Input'
 import {
   Table,
   TableBody,
@@ -38,7 +38,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from '../components/ui/table'
+} from '../components/ui/Table'
 import { usePortal } from '../context/use-portal'
 import { cn } from '../lib/cn'
 import { formatApiError, getApiErrorCode } from '../lib/api'
@@ -245,7 +245,7 @@ export function WarehouseInventoryPage() {
         ]}
       />
 
-      <div className="flex-1 overflow-auto bg-surface-2 p-4 sm:p-6">
+      <div className="flex-1 overflow-auto bg-surface-sunken p-4 sm:p-6">
         <div className="mx-auto max-w-7xl space-y-4">
           <header className="flex flex-col gap-3 rounded-xl border border-hairline bg-surface-1 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div>

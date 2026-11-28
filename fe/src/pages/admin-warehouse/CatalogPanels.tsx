@@ -44,8 +44,8 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
-} from '../../components/ui/dialog'
-import { Input } from '../../components/ui/input'
+} from '../../components/ui/Dialog'
+import { Input } from '../../components/ui/Input'
 import {
   Table,
   TableBody,
@@ -53,7 +53,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from '../../components/ui/table'
+} from '../../components/ui/Table'
 import { formatApiError, getApiErrorCode } from '../../lib/api'
 import { formatDimsCm, formatKg } from '../../utils/units'
 import type { CategoryRecord } from '../../types/warehouse-admin'

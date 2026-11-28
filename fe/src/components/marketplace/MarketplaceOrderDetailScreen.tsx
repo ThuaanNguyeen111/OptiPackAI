@@ -44,7 +44,6 @@ export type MarketplaceOrderDetailScreenProps = {
   listPath: string
   detailPath: (orderId: string) => string
   groupFilterPath: (groupId: string) => string
-  topBarVariant?: 'ops' | 'admin'
   breadcrumbs: (orderLabel: string) => { label: string; to?: string }[]
 }
 
@@ -52,7 +51,6 @@ export function MarketplaceOrderDetailScreen({
   listPath,
   detailPath,
   groupFilterPath,
-  topBarVariant = 'ops',
   breadcrumbs,
 }: MarketplaceOrderDetailScreenProps) {
   const { id } = useParams<{ id: string }>()
@@ -289,7 +287,6 @@ export function MarketplaceOrderDetailScreen({
   return (
     <>
       <PortalTopBar
-        variant={topBarVariant}
         breadcrumbs={breadcrumbs(orderLabel)}
       />
       <main className="flex-1 overflow-auto bg-canvas p-4 sm:p-6">

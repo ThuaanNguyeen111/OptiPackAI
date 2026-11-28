@@ -192,7 +192,7 @@ export function WarehouseScannerModal({
           >
             {confirmed ? (
               <>
-                <Check className="mr-2 h-5 w-5" />
+                <Check className="h-5 w-5" />
                 {vi ? 'Đã xác nhận' : 'Confirmed'}
               </>
             ) : (

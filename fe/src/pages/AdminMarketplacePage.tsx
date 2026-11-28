@@ -15,7 +15,6 @@ export function AdminMarketplacePage() {
   return (
     <>
       <PortalTopBar
-        variant="admin"
         breadcrumbs={[
           { label: 'OptiPackAI', to: '/app' },
           { label: vi ? 'Quản trị' : 'Admin', to: '/app/admin' },

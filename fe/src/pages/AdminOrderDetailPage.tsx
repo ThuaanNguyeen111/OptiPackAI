@@ -12,7 +12,6 @@ export function AdminOrderDetailPage() {
       groupFilterPath={(groupId) =>
         `/app/admin/orders?group=${encodeURIComponent(groupId)}`
       }
-      topBarVariant="admin"
       breadcrumbs={(orderLabel) => [
         { label: 'OptiPackAI', to: '/app' },
         { label: vi ? 'Quản trị' : 'Admin', to: '/app/admin' },

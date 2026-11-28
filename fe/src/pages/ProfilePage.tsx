@@ -362,9 +362,9 @@ export function ProfilePage() {
               onClick={() => void handleLogout()}
             >
               {loggingOut ? (
-                <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+                <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
-                <LogOut className="mr-1.5 h-4 w-4" />
+                <LogOut className="h-4 w-4" />
               )}
               {vi ? 'Đăng xuất' : 'Log out'}
             </Button>
@@ -517,9 +517,9 @@ export function ProfilePage() {
                       disabled={savingProfile || loadingProfile}
                     >
                       {savingProfile ? (
-                        <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+                        <Loader2 className="h-4 w-4 animate-spin" />
                       ) : (
-                        <Check className="mr-1.5 h-4 w-4" />
+                        <Check className="h-4 w-4" />
                       )}
                       {vi ? 'Lưu hồ sơ' : 'Save Profile'}
                     </Button>
@@ -585,9 +585,9 @@ export function ProfilePage() {
                   disabled={savingPassword}
                 >
                   {savingPassword ? (
-                    <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+                    <Loader2 className="h-4 w-4 animate-spin" />
                   ) : (
-                    <Key className="mr-1.5 h-4 w-4" />
+                    <Key className="h-4 w-4" />
                   )}
                   {vi ? 'Cập nhật mật khẩu' : 'Update Password'}
                 </Button>
@@ -625,7 +625,7 @@ export function ProfilePage() {
                         className="mt-3 h-8 min-h-8 text-xs"
                         onClick={() => void copyBackupCodes()}
                       >
-                        <Copy className="mr-1.5 h-3.5 w-3.5" />
+                        <Copy className="h-3.5 w-3.5" />
                         {vi ? 'Sao chép mã' : 'Copy codes'}
                       </Button>
                     </div>
@@ -667,9 +667,9 @@ export function ProfilePage() {
                             disabled={verifyingMfa}
                           >
                             {verifyingMfa ? (
-                              <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+                              <Loader2 className="h-4 w-4 animate-spin" />
                             ) : (
-                              <ShieldCheck className="mr-1.5 h-4 w-4" />
+                              <ShieldCheck className="h-4 w-4" />
                             )}
                             {vi ? 'Kích hoạt MFA' : 'Enable MFA'}
                           </Button>
@@ -735,7 +735,7 @@ export function ProfilePage() {
                           className="h-9 min-h-9"
                           disabled={settingUpMfa || mfaReauth.trim() === ''}
                         >
-                          {settingUpMfa ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : null}
+                          {settingUpMfa ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
                           {vi ? 'Tiếp tục' : 'Continue'}
                         </Button>
                         <Button
@@ -769,9 +769,9 @@ export function ProfilePage() {
                       onClick={() => void handleStartMfaSetup()}
                     >
                       {settingUpMfa ? (
-                        <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+                        <Loader2 className="h-4 w-4 animate-spin" />
                       ) : (
-                        <Shield className="mr-1.5 h-4 w-4" />
+                        <Shield className="h-4 w-4" />
                       )}
                       {vi ? 'Thiết lập MFA' : 'Set up MFA'}
                     </Button>
@@ -850,9 +850,9 @@ export function ProfilePage() {
                   }
                 >
                   {savingPrefs ? (
-                    <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+                    <Loader2 className="h-4 w-4 animate-spin" />
                   ) : (
-                    <Check className="mr-1.5 h-4 w-4" />
+                    <Check className="h-4 w-4" />
                   )}
                   {vi ? 'Lưu tùy chọn' : 'Save preferences'}
                 </Button>

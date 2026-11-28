@@ -60,8 +60,8 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
-} from '../components/ui/dropdown-menu'
-import { Input } from '../components/ui/input'
+} from '../components/ui/DropdownMenu'
+import { Input } from '../components/ui/Input'
 import { useAuth } from '../context/use-auth'
 import { usePortal } from '../context/use-portal'
 import { formatApiError } from '../lib/api'
@@ -430,7 +430,6 @@ export function PackagingMaterialsPage() {
   return (
     <>
       <PortalTopBar
-        variant={adminShell ? 'admin' : 'ops'}
         breadcrumbs={[
           {
             label: 'OptiPackAI',
@@ -439,7 +438,7 @@ export function PackagingMaterialsPage() {
           { label: tx(vi, 'Vật liệu đóng gói', 'Packaging materials') },
         ]}
       />
-      <div className="flex-1 overflow-auto bg-surface-2 p-4 sm:p-6">
+      <div className="flex-1 overflow-auto bg-surface-sunken p-4 sm:p-6">
         <div className="mx-auto max-w-7xl space-y-4">
           <header className="rounded-xl border border-hairline bg-surface-1 p-4">
             <h1 className="text-base font-semibold text-ink">

@@ -7,7 +7,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '../ui/dialog'
+} from '../ui/Dialog'
 import { cn } from '../../lib/cn'
 
 /** BE cắt ghi chú ở 500 ký tự (order-group-picking.service.ts → reportMissing). */
