@@ -59,7 +59,6 @@ export default function AdminPage() {
   return (
     <>
       <PortalTopBar
-        variant="admin"
         breadcrumbs={[
           { label: 'OptiPackAI', to: '/app' },
           { label: vi ? 'Quản trị' : 'Admin', to: '/app/admin' },
@@ -101,7 +100,7 @@ export default function AdminPage() {
               className="h-9 min-h-9"
               onClick={() => setCreating(true)}
             >
-              <Plus className="mr-1.5 h-4 w-4" />
+              <Plus className="h-4 w-4" />
               {vi ? 'Tạo tài khoản' : 'Create account'}
             </Button>
           </div>

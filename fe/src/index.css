@@ -4,88 +4,11 @@
 @import '@fontsource/jetbrains-mono/400.css';
 @import '@fontsource/jetbrains-mono/500.css';
 @import 'tailwindcss';
+@import './styles/tokens.css';
 @import './styles/teal-shell.css';
 @import './styles/stages.css';
 
 @custom-variant dark (&:where(.dark, .dark *));
-
-/* Fallback before bootstrapTheme() runs — overridden by html.dark / html.light */
-:root {
-  --app-primary: #14b8a6;
-  --app-primary-hover: #2dd4bf;
-  --app-primary-focus: #14b8a6;
-  --app-on-primary: #06241f;
-  --app-ink: #f3f4f6;
-  --app-ink-muted: #cbd5e1;
-  --app-ink-subtle: #94a3b8;
-  --app-ink-tertiary: #64748b;
-  --app-canvas: #0b0e14;
-  --app-surface-1: #151922;
-  --app-surface-2: #1a1f2b;
-  --app-surface-3: #222734;
-  --app-hairline: #222734;
-  --app-hairline-strong: #2e3545;
-  --app-success: #10b981;
-  --app-success-bg: rgba(16, 185, 129, 0.12);
-  --app-error: #f87171;
-  --app-error-border: rgba(239, 68, 68, 0.2);
-  --app-shopee: #ff6b00;
-  --app-tiktok: #00e5ff;
-  --app-ghost-border: #222734;
-}
-
-/* Dark — OptiPackAI obsidian · teal accent + marketplace brands */
-html.dark {
-  /* Accent — teal (primary CTA) */
-  --app-primary: #14b8a6;
-  --app-primary-hover: #2dd4bf;
-  --app-primary-focus: #14b8a6;
-  --app-on-primary: #06241f;
-  /* Text */
-  --app-ink: #f3f4f6;
-  --app-ink-muted: #cbd5e1;
-  --app-ink-subtle: #94a3b8;
-  --app-ink-tertiary: #64748b;
-  /* Surfaces — deep obsidian ladder */
-  --app-canvas: #0b0e14;
-  --app-surface-1: #151922;
-  --app-surface-2: #1a1f2b;
-  --app-surface-3: #222734;
-  --app-hairline: #222734;
-  --app-hairline-strong: #2e3545;
-  /* Semantic + brand */
-  --app-success: #10b981;
-  --app-success-bg: rgba(16, 185, 129, 0.12);
-  --app-error: #f87171;
-  --app-error-border: rgba(239, 68, 68, 0.2);
-  --app-shopee: #ff6b00;
-  --app-tiktok: #00e5ff;
-  --app-ghost-border: #222734;
-}
-
-html.light {
-  --app-primary: #0f766e;
-  --app-primary-hover: #115e59;
-  --app-primary-focus: #0f766e;
-  --app-on-primary: #ffffff;
-  --app-ink: #000000;
-  --app-ink-muted: #3a3a3c;
-  --app-ink-subtle: #6b6b70;
-  --app-ink-tertiary: #8a8a90;
-  --app-canvas: #ffffff;
-  --app-surface-1: #f5f6f6;
-  --app-surface-2: #f6f7f7;
-  --app-surface-3: #eeeeef;
-  --app-hairline: #e5e5e7;
-  --app-hairline-strong: #d0d0d4;
-  --app-success: #059669;
-  --app-success-bg: #d1fae5;
-  --app-error: #ef4444;
-  --app-error-border: rgba(239, 68, 68, 0.25);
-  --app-shopee: #ff6b00;
-  --app-tiktok: #00bcd4;
-  --app-ghost-border: #d1d5db;
-}
 
 /* Landing page — cùng palette obsidian với /app */
 .landing {
@@ -104,33 +27,8 @@ html.light {
   font-family: 'Inter', -apple-system, system-ui, sans-serif;
 }
 
+/* Màu: styles/tokens.css. Ở đây chỉ còn phông chữ và bo góc. */
 @theme {
-  --color-primary: var(--app-primary);
-  --color-primary-hover: var(--app-primary-hover);
-  --color-primary-focus: var(--app-primary-focus);
-  --color-on-primary: var(--app-on-primary);
-  --color-ink: var(--app-ink);
-  --color-ink-muted: var(--app-ink-muted);
-  --color-ink-subtle: var(--app-ink-subtle);
-  --color-ink-tertiary: var(--app-ink-tertiary);
-  --color-canvas: var(--app-canvas);
-  --color-surface-1: var(--app-surface-1);
-  --color-surface-2: var(--app-surface-2);
-  --color-surface-3: var(--app-surface-3);
-  --color-hairline: var(--app-hairline);
-  --color-hairline-strong: var(--app-hairline-strong);
-  --color-success: var(--app-success);
-  --color-success-bg: var(--app-success-bg);
-  --color-error: var(--app-error);
-  --color-shopee: var(--app-shopee);
-  --color-tiktok: var(--app-tiktok);
-  --color-ghost-border: var(--app-ghost-border);
-  --color-lp-bg: var(--app-canvas);
-  --color-lp-card: var(--app-surface-1);
-  --color-lp-border: var(--app-hairline);
-  --color-lp-ink: var(--app-ink);
-  --color-lp-muted: var(--app-ink-muted);
-  --color-lp-subtle: var(--app-ink-subtle);
   --font-sans: 'Inter', -apple-system, system-ui, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   --radius-xs: 4px;
@@ -162,8 +60,8 @@ html.light {
     font-size: 14px;
     line-height: 1.5;
     letter-spacing: -0.01em;
-    color: var(--color-ink);
-    background-color: var(--color-canvas);
+    color: var(--ui-ink);
+    background-color: var(--ui-surface-sunken);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }

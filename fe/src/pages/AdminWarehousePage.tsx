@@ -31,7 +31,7 @@ import {
 import { PortalTopBar } from '../components/portal/PortalTopBar'
 import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
-import { Input } from '../components/ui/input'
+import { Input } from '../components/ui/Input'
 import { formatLotReceived } from '../utils/format'
 import {
   Table,
@@ -40,7 +40,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from '../components/ui/table'
+} from '../components/ui/Table'
 import { usePortal } from '../context/use-portal'
 import { listColors, type ColorRecord } from '../api/catalog.api'
 import { useAdminWarehouse } from '../hooks/useAdminWarehouse'
@@ -137,7 +137,6 @@ export function AdminWarehousePage() {
   return (
     <>
       <PortalTopBar
-        variant="admin"
         breadcrumbs={[
           { label: 'OptiPackAI', to: '/app' },
           { label: vi ? 'Quản trị' : 'Admin', to: '/app/admin' },
@@ -346,7 +345,7 @@ function TabBar<T extends string>({
   onChange: (id: T) => void
 }) {
   return (
-    <div className="flex gap-1 overflow-x-auto border-b border-hairline px-2">
+    <div className="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-hairline px-2">
       {tabs.map((item) => (
         <button
           key={item.id}

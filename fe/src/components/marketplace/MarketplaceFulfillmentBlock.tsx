@@ -55,11 +55,11 @@ export function MarketplaceLabelButtons({
     <div className="space-y-1">
       <div className="flex flex-wrap gap-2">
         <Button type="button" variant="secondary" className={size} disabled={busy !== null} onClick={() => open('label')}>
-          {busy === 'label' ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Printer className="mr-1.5 h-3.5 w-3.5" />}
+          {busy === 'label' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Printer className="h-3.5 w-3.5" />}
           {vi ? 'In nhãn Tiki (dán ngoài kiện)' : 'Print Tiki label (outside)'}
         </Button>
         <Button type="button" variant="secondary" className={size} disabled={busy !== null} onClick={() => open('stamp')}>
-          {busy === 'stamp' ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Tag className="mr-1.5 h-3.5 w-3.5" />}
+          {busy === 'stamp' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Tag className="h-3.5 w-3.5" />}
           {vi ? 'In tem Tiki (bỏ trong kiện)' : 'Print Tiki stamp (inside)'}
         </Button>
       </div>

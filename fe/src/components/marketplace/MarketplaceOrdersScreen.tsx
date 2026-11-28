@@ -26,7 +26,6 @@ export type GroupMeta = {
 export type MarketplaceOrdersScreenProps = {
   detailPath: (orderId: string) => string
   marketplacePath?: string
-  topBarVariant?: 'ops' | 'admin'
   /** ops = gần UI Đơn đa kênh cũ; admin = giao diện quản trị */
   visualStyle?: 'ops' | 'admin'
   breadcrumbs: { label: string; to?: string }[]
@@ -39,7 +38,6 @@ export type MarketplaceOrdersScreenProps = {
 export function MarketplaceOrdersScreen({
   detailPath,
   marketplacePath = '/app/admin/marketplace',
-  topBarVariant = 'ops',
   visualStyle = 'admin',
   breadcrumbs,
   title,
@@ -267,7 +265,6 @@ export function MarketplaceOrdersScreen({
     <MarketplaceOrdersView
       locale={locale}
       ops={ops}
-      topBarVariant={topBarVariant}
       breadcrumbs={breadcrumbs}
       title={title}
       marketplacePath={marketplacePath}

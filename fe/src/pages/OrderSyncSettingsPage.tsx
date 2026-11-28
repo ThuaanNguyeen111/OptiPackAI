@@ -11,7 +11,7 @@ import { ConsolidationRulesPanel } from '../components/order-sync/ConsolidationR
 import { PortalTopBar } from '../components/portal/PortalTopBar'
 import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
-import { Input } from '../components/ui/input'
+import { Input } from '../components/ui/Input'
 import { useAuth } from '../context/use-auth'
 import { usePortal } from '../context/use-portal'
 import { formatApiError, getApiErrorCode } from '../lib/api'
@@ -249,7 +249,6 @@ export function OrderSyncSettingsPage() {
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <PortalTopBar
-        variant={adminShell ? 'admin' : 'ops'}
         breadcrumbs={[
           { label: 'OptiPackAI', to: '/app' },
           ...(adminShell ? [{ label: vi ? 'Quản trị' : 'Admin', to: '/app/admin' }] : []),

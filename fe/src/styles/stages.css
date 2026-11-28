@@ -1,28 +1,4 @@
-/* Màu theo bước xử lý + nền xanh hợp sidebar + màn Tổng quan.
-   Bảng màu đã qua validate_palette: màu bước luôn đi kèm icon hoặc chữ, không đứng một mình. */
-
-:root {
-  --stage-pick: #1d4ed8;
-  --stage-pack: #d946ef;
-  --stage-ship: #0d9488;
-  --stage-return: #ea580c;
-  --status-danger: #dc2626;
-  --status-warning: #d97706;
-  --status-good: #059669;
-  --chart-placed: #0d9488;
-  --chart-delivered: #d97706;
-  --tone-text-mix: #000000;
-}
-
-html.dark {
-  --stage-pick: #3b82f6;
-  --stage-ship: #2dd4bf;
-  --stage-return: #fb923c;
-  --status-danger: #f87171;
-  --status-warning: #fbbf24;
-  --status-good: #34d399;
-  --tone-text-mix: #ffffff;
-}
+/* Màu theo bước xử lý: giá trị ở styles/tokens.css */
 
 /* Nhãn trạng thái: nền nhạt của màu bước, chữ đậm hơn để đủ tương phản */
 .tone-pick,
@@ -32,6 +8,7 @@ html.dark {
 .tone-danger,
 .tone-warning,
 .tone-success,
+.tone-info,
 .tone-primary {
   background-color: color-mix(in srgb, var(--tone) 14%, transparent);
   color: color-mix(in srgb, var(--tone) 68%, var(--tone-text-mix));
@@ -69,79 +46,14 @@ html.dark {
   --tone: var(--app-primary);
 }
 
+.tone-info {
+  --tone: var(--ui-info);
+}
+
+.tone-neutral,
 .tone-default {
   background-color: color-mix(in srgb, currentColor 10%, transparent);
   color: var(--app-ink-muted);
-}
-
-:where(.owner-shell) {
-  --brand: #0f766e;
-  --brand-hover: #115e59;
-  --brand-fg: #ffffff;
-  --shell-canvas: #d3e8e4;
-  --shell-topbar: #e4f2ef;
-  --shell-tint: #e6f3f0;
-  --ls-card: #f7fcfb;
-  --ls-card-solid: #f7fcfb;
-  --ls-panel: #f7fcfb;
-  --ls-card-border: #b9d8d3;
-  --ls-subtle: #e6f3f0;
-  --ls-ink: #10312f;
-  --ls-muted: #456664;
-  --ls-cta: #0f766e;
-  --ls-cta-hover: #115e59;
-  --ls-cta-fg: #ffffff;
-  --ls-link: #0f766e;
-  --app-primary: #0f766e;
-  --app-primary-hover: #115e59;
-  --app-primary-focus: #0f766e;
-  --app-on-primary: #ffffff;
-  --app-ink: #10312f;
-  --app-ink-muted: #2f514f;
-  --app-ink-subtle: #456664;
-  --app-ink-tertiary: #5d7d7a;
-  --app-canvas: #d3e8e4;
-  --app-surface-1: #f7fcfb;
-  --app-surface-2: #e6f3f0;
-  --app-surface-3: #d9ece8;
-  --app-hairline: #b9d8d3;
-  --app-hairline-strong: #9ec8c2;
-  --app-ghost-border: #b9d8d3;
-}
-
-html.dark :where(.owner-shell) {
-  --brand: #14b8a6;
-  --brand-hover: #2dd4bf;
-  --brand-fg: #06241f;
-  --shell-canvas: #0b2428;
-  --shell-topbar: #0e2c31;
-  --shell-tint: #15393e;
-  --ls-card: #103138;
-  --ls-card-solid: #103138;
-  --ls-panel: #103138;
-  --ls-card-border: #235058;
-  --ls-subtle: #15393e;
-  --ls-ink: #e6f6f3;
-  --ls-muted: #9fc4c0;
-  --ls-cta: #14b8a6;
-  --ls-cta-hover: #2dd4bf;
-  --ls-cta-fg: #06241f;
-  --ls-link: #2dd4bf;
-  --app-primary: #14b8a6;
-  --app-primary-hover: #2dd4bf;
-  --app-primary-focus: #14b8a6;
-  --app-on-primary: #06241f;
-  --app-ink: #e6f6f3;
-  --app-ink-muted: #c4dfdb;
-  --app-ink-subtle: #9fc4c0;
-  --app-ink-tertiary: #7fa6a2;
-  --app-canvas: #0b2428;
-  --app-surface-1: #103138;
-  --app-surface-2: #15393e;
-  --app-surface-3: #1b444a;
-  --app-hairline: #235058;
-  --app-hairline-strong: #2f646c;
-  --app-ghost-border: #235058;
 }
 
 /* ——— Nền và bề mặt: mọi trang trong vỏ app dùng chung tông xanh ——— */
@@ -151,11 +63,6 @@ html.dark :where(.owner-shell) {
 html.dark .owner-shell,
 html.dark .owner-stage {
   background: var(--shell-canvas);
-}
-
-.owner-topbar,
-html.dark .owner-topbar {
-  background: var(--shell-topbar);
 }
 
 .owner-stage .bg-white,
@@ -230,84 +137,8 @@ html.dark .ship-status-bar button[aria-current='true'] {
 }
 
 /* Sidebar cuộn được nhưng không hiện thanh cuộn */
-.owner-sidebar,
-.owner-sidebar nav {
-  scrollbar-width: none;
-  -ms-overflow-style: none;
-  /* Không để trình duyệt tự kéo mục đang chọn vào khung nhìn → nhảy lên đầu. */
-  overflow-anchor: none;
-}
-
-.owner-sidebar::-webkit-scrollbar,
-.owner-sidebar nav::-webkit-scrollbar {
-  display: none;
-}
 
 /* ——— Sidebar nền đậm, giống nhau ở cả chế độ sáng và tối ——— */
-
-.owner-shell .owner-sidebar {
-  --ls-ink: #f0fdfa;
-  --ls-muted: #a7c7c5;
-  --ls-card-border: rgba(255, 255, 255, 0.11);
-  --ls-panel: rgba(255, 255, 255, 0.07);
-  --ls-subtle: rgba(255, 255, 255, 0.08);
-  --ls-cta: #2dd4bf;
-  --ls-cta-fg: #06302c;
-  background: #0d3b40 !important;
-  color: var(--ls-ink);
-}
-
-html.dark .owner-shell .owner-sidebar {
-  background: #0a2a2f !important;
-}
-
-.owner-shell .owner-sidebar .text-primary,
-.owner-shell .owner-sidebar .text-primary-hover {
-  color: #99f6e4 !important;
-}
-
-.owner-shell .owner-sidebar .bg-primary\/10,
-.owner-shell .owner-sidebar .bg-primary\/15 {
-  background-color: rgba(45, 212, 191, 0.16) !important;
-}
-
-.owner-shell .owner-sidebar .border-primary\/20,
-.owner-shell .owner-sidebar .border-primary\/30 {
-  border-color: rgba(45, 212, 191, 0.35) !important;
-}
-
-.owner-shell .owner-sidebar nav a {
-  color: #d3e6e4;
-}
-
-.owner-shell .owner-sidebar nav a:hover,
-.owner-shell .owner-sidebar nav a.owner-nav-active:hover {
-  background: rgba(255, 255, 255, 0.09) !important;
-  color: #ffffff !important;
-}
-
-.owner-shell .owner-sidebar .owner-nav-active {
-  background: rgba(45, 212, 191, 0.2) !important;
-  box-shadow: inset 3px 0 0 #2dd4bf;
-  color: #ffffff !important;
-  font-weight: 500;
-}
-
-.nav-stage-icon[data-stage='pick'] {
-  color: #93c5fd;
-}
-
-.nav-stage-icon[data-stage='pack'] {
-  color: #f0abfc;
-}
-
-.nav-stage-icon[data-stage='ship'] {
-  color: #5eead4;
-}
-
-.nav-stage-icon[data-stage='return'] {
-  color: #fdba74;
-}
 
 /* ——— Tổng quan ——— */
 

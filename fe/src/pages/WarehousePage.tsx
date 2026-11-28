@@ -32,7 +32,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '../components/ui/dialog'
+} from '../components/ui/Dialog'
 import { usePortal } from '../context/use-portal'
 import {
   assignOrderGroup,
@@ -65,7 +65,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-} from '../components/ui/dropdown-menu'
+} from '../components/ui/DropdownMenu'
 import { groupStatusTone } from '../lib/stage-colors'
 import { cn } from '../lib/cn'
 import { recipientBorderClass, recipientChipClass } from '../lib/recipient-color'
@@ -152,14 +152,14 @@ function LocationBadge({
   const label = formatLocationLabel(binCode, zoneCode)
   if (assigned) {
   return (
-      <span className="inline-flex items-center gap-1.5 bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-sm px-3 py-1 rounded-md shadow-sm">
+      <span className="inline-flex items-center gap-1.5 rounded-md border border-success/40 bg-success-soft px-3 py-1 text-sm font-semibold text-success">
         <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden />
         {label}
         </span>
     )
   }
   return (
-    <span className="inline-flex items-center gap-1.5 bg-amber-50 text-amber-700 border border-amber-200 font-medium text-xs px-2.5 py-1 rounded-md">
+    <span className="inline-flex items-center gap-1.5 rounded-md border border-warning/40 bg-warning-soft px-2.5 py-1 text-xs font-medium text-warning">
       <MapPin className="h-3 w-3 shrink-0" aria-hidden />
       {label}
     </span>
@@ -2373,9 +2373,14 @@ export function WarehousePage() {
                                     if (canConfirmItem) void handlePickItem()
                                   }
                                 }}
-                                placeholder={activeLine.bin_location_id ? activeLine.bin_code || activeLine.sku : ''}
+                                placeholder={
+                                  activeLine.bin_location_id
+                                    ? `${vi ? 'Quét hoặc nhập' : 'Scan or type'} ${activeLine.bin_code || activeLine.sku}`
+                                    : ''
+                                }
                                 disabled={!canPickItems(status) || !activeLine.bin_location_id}
-                                className="min-w-0 flex-1 bg-transparent font-mono text-base font-semibold text-slate-800 focus:outline-none dark:text-slate-100"
+                                // Chữ gợi ý nhỏ, nhạt, không đậm để không bị tưởng là mã đã quét.
+                                className="min-w-0 flex-1 bg-transparent font-mono text-base font-semibold text-ink placeholder:font-sans placeholder:text-sm placeholder:font-normal placeholder:text-ink-tertiary focus:outline-none"
                               />
                               {isVerified ? (
                                 <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-emerald-100 px-2 py-1 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">

@@ -26,6 +26,8 @@ export type StatusTone =
   | 'warning'
   | 'success'
   | 'primary'
+  | 'info'
+  | 'neutral'
   | 'default'
 
 const GROUP_TONES: Record<string, StatusTone> = {

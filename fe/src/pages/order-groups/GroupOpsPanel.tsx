@@ -217,7 +217,7 @@ export function GroupOpsPanel({
               })
             }}
           >
-            <Unlink className="mr-1 h-3.5 w-3.5" />
+            <Unlink className="h-3.5 w-3.5" />
             {vi ? 'Bỏ liên kết' : 'Unlink'}
           </Button>
         ) : null}
