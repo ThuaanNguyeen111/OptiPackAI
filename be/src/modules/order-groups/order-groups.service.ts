@@ -1122,12 +1122,57 @@ export class OrderGroupsService {
           },
         },
       );
+      await this.syncConsolidatedFlags(groupId);
     } catch (error) {
       this.logger.warn(
         `Cập nhật số đơn còn hiệu lực/đã hủy cho nhóm ${groupId.toString()} thất bại (không chặn luồng chính).`,
         error,
       );
     }
+  }
+
+  /**
+   * 27/11/2026 — `is_consolidated` của MỌI đơn trong nhóm = nhóm có > 1 đơn. Trước đây đơn gom đến
+   * muộn vào nhóm ĐÃ CÓ (nhóm tạo ngay lúc đồng bộ) chỉ bật cờ cho đơn mới, đơn cũ vẫn false →
+   * danh sách Đơn hàng ghi "Đơn lẻ" dù trang chi tiết ghi "Đơn gộp (2 đơn)". Gọi sau mỗi lần đếm lại.
+   */
+  async syncConsolidatedFlags(groupId: Types.ObjectId): Promise<number> {
+    const total = await this.orderModel.countDocuments({ consolidated_group_id: groupId });
+    const grouped = total > 1;
+    const res = await this.orderModel.updateMany(
+      { consolidated_group_id: groupId, is_consolidated: { $ne: grouped } },
+      { $set: { is_consolidated: grouped } },
+    );
+    return res.modifiedCount;
+  }
+
+  /** 27/11/2026 — cron: sửa cờ `is_consolidated` lệch của dữ liệu cũ (nhóm > 1 đơn mà có đơn false, hoặc ngược lại). */
+  async repairConsolidatedFlags(limit = 200): Promise<number> {
+    const rows = await this.orderModel.aggregate<{ _id: Types.ObjectId }>([
+      { $match: { consolidated_group_id: { $ne: null } } },
+      {
+        $group: {
+          _id: '$consolidated_group_id',
+          total: { $sum: 1 },
+          flagged: { $sum: { $cond: [{ $eq: ['$is_consolidated', true] }, 1, 0] } },
+        },
+      },
+      {
+        $match: {
+          $expr: {
+            $or: [
+              { $and: [{ $gt: ['$total', 1] }, { $lt: ['$flagged', '$total'] }] },
+              { $and: [{ $eq: ['$total', 1] }, { $gt: ['$flagged', 0] }] },
+            ],
+          },
+        },
+      },
+      { $limit: limit },
+      { $project: { _id: 1 } },
+    ]);
+    let fixed = 0;
+    for (const row of rows) fixed += await this.syncConsolidatedFlags(row._id);
+    return fixed;
   }
 
   versionConflict(groupId: string, expectedVersion: number): AppException {

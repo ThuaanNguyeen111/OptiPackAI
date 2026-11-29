@@ -64,6 +64,7 @@ export interface PickingLot {
 // được coi là đang hoạt động — tương thích ngược, không cần migration.
 const ACTIVE_ONLY = { is_active: { $ne: false } } as const;
 import { WAREHOUSE_ERROR_CODES } from './warehouse.errors';
+import { BIN_OCCUPANCY_VALUES, binOccupancy, isBinOccupancy, type BinOccupancy } from './bin-occupancy.util';
 import { AppException } from '../../common/exceptions/app-exception';
 import { OrderGroupsService } from '../order-groups/order-groups.service';
 import { PickableItem } from '../../common/interfaces/packaging.interface';
@@ -77,6 +78,14 @@ export interface PurgeResult {
 }
 
 // 🔄 21/09/2026: dựa trên PickableItem (không bắt hồ sơ đóng gói).
+/** AOFP-359 — 1 ô kệ kèm tình trạng chứa hàng (danh sách ô theo kho / theo khu). */
+export interface BinWithOccupancy {
+  bin: BinLocationDocument;
+  assignedSkuCount: number;
+  quantityOnHandTotal: number;
+  occupancy: BinOccupancy;
+}
+
 export interface PickingListItem extends PickableItem {
   zone_code: string;
   bin_code: string;
@@ -281,6 +290,50 @@ export class WarehouseService {
         ...(includeInactive ? {} : ACTIVE_ONLY),
       })
       .lean();
+  }
+
+  /**
+   * AOFP-359 — danh sách ô (theo kho hoặc theo khu) kèm số SKU đang gán, tổng tồn và tình trạng
+   * chứa hàng; lọc được theo `occupancy`. 1 aggregate trên sku_bin_assignments (index
+   * `{warehouse_id, bin_location_id}`), ghép trong bộ nhớ — không query trong vòng lặp.
+   */
+  async listBinLocationsWithOccupancy(
+    scope: { warehouseId: string } | { zoneId: string },
+    includeInactive = false,
+    occupancy?: string,
+  ): Promise<BinWithOccupancy[]> {
+    if (occupancy !== undefined && occupancy !== '' && !isBinOccupancy(occupancy)) {
+      throw new AppException(
+        WAREHOUSE_ERROR_CODES.INVALID_OCCUPANCY,
+        `Tình trạng ô "${occupancy}" không hợp lệ — chỉ nhận ${BIN_OCCUPANCY_VALUES.join(', ')}.`,
+        HttpStatus.BAD_REQUEST,
+        { occupancy, allowed: BIN_OCCUPANCY_VALUES },
+      );
+    }
+    const filter = isBinOccupancy(occupancy) ? occupancy : null;
+    const bins = 'zoneId' in scope
+      ? await this.listBinLocationsByZone(scope.zoneId, includeInactive)
+      : await this.listBinLocationsByWarehouse(scope.warehouseId, includeInactive);
+    if (bins.length === 0) return [];
+    const warehouseIds = [...new Map(bins.map((b) => [b.warehouse_id.toString(), b.warehouse_id])).values()];
+    const match: Record<string, unknown> = {
+      warehouse_id: warehouseIds.length === 1 ? warehouseIds[0] : { $in: warehouseIds },
+      ...('zoneId' in scope ? { bin_location_id: { $in: bins.map((b) => b._id) } } : {}),
+    };
+    const rows = await this.assignmentModel.aggregate<{ _id: Types.ObjectId | null; sku: number; qty: number }>([
+      { $match: match },
+      { $group: { _id: '$bin_location_id', sku: { $sum: 1 }, qty: { $sum: '$quantity_on_hand' } } },
+    ]);
+    const perBin = new Map(rows.filter((r) => r._id).map((r) => [String(r._id), r]));
+    const result: BinWithOccupancy[] = [];
+    for (const bin of bins) {
+      const row = perBin.get(bin._id.toString());
+      const quantityOnHandTotal = row?.qty ?? 0;
+      const state = binOccupancy(quantityOnHandTotal, bin.capacity ?? null);
+      if (filter && state !== filter) continue;
+      result.push({ bin, assignedSkuCount: row?.sku ?? 0, quantityOnHandTotal, occupancy: state });
+    }
+    return result;
   }
 
   async listSkuBinAssignmentsByWarehouse(

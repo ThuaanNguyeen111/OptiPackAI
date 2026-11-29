@@ -14,7 +14,8 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { Types } from 'mongoose';
-import { WarehouseService, PickingListItem, PurgeResult } from './warehouse.service';
+import { WarehouseService, PickingListItem, PurgeResult, type BinWithOccupancy } from './warehouse.service';
+import { ListBinLocationsQueryDto } from './dto/list-bin-locations-query.dto';
 import { CreateWarehouseDto } from './dto/create-warehouse.dto';
 import { CreateZoneDto } from './dto/create-zone.dto';
 import { GenerateBinLocationsDto } from './dto/generate-bin-locations.dto';
@@ -224,6 +225,20 @@ interface BinLocationResponse {
   } | null;
   pickSequence: number | null;
 }
+/** AOFP-359 — ô kệ trong danh sách theo kho / theo khu: thêm số SKU gán, tổng tồn, tình trạng chứa hàng. */
+interface BinLocationWithOccupancyResponse extends BinLocationResponse {
+  assignedSkuCount: number;
+  quantityOnHandTotal: number;
+  occupancy: 'empty' | 'in_use' | 'full';
+}
+function toBinLocationWithOccupancyResponse(row: BinWithOccupancy): BinLocationWithOccupancyResponse {
+  return {
+    ...toBinLocationResponse(row.bin),
+    assignedSkuCount: row.assignedSkuCount,
+    quantityOnHandTotal: row.quantityOnHandTotal,
+    occupancy: row.occupancy,
+  };
+}
 function toBinLocationResponse(doc: BinLocationDocument): BinLocationResponse {
   return {
     id: doc._id.toString(),
@@ -362,34 +377,40 @@ export class WarehouseController {
   @Roles(UserRole.ADMIN)
   @ApiOperation({
     summary:
-      "Liệt kê các kệ trong khu.",
+      'Liệt kê các ô kệ trong khu. 🆕 AOFP-359: mỗi ô có assignedSkuCount, quantityOnHandTotal, occupancy (empty | in_use | full); lọc ?occupancy=.',
   })
+  @ApiQuery({ name: 'occupancy', required: false, enum: ['empty', 'in_use', 'full'], description: 'empty = tổng tồn 0 (kể cả ô chưa gán SKU) · in_use = có hàng, chưa đầy · full = tổng ≥ sức chứa. Sai giá trị → 400 WH_INVALID_OCCUPANCY.' })
+  @ApiQuery({ name: 'include_inactive', required: false, enum: ['true', 'false'] })
   async listBinLocationsByZone(
-    @Query('include_inactive') includeInactive: string | undefined,
+    @Query() query: ListBinLocationsQueryDto,
     @Param('zoneId') zoneId: string,
-  ): Promise<BinLocationResponse[]> {
-    const docs = await this.warehouseService.listBinLocationsByZone(
-      zoneId,
-      includeInactive === 'true',
+  ): Promise<BinLocationWithOccupancyResponse[]> {
+    const rows = await this.warehouseService.listBinLocationsWithOccupancy(
+      { zoneId },
+      query.include_inactive === 'true',
+      query.occupancy,
     );
-    return docs.map(toBinLocationResponse);
+    return rows.map(toBinLocationWithOccupancyResponse);
   }
 
   @Get('warehouses/:warehouseId/bin-locations')
   @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF)
   @ApiOperation({
     summary:
-      "Danh sách TOÀN BỘ kệ trong 1 kho (mọi khu gộp lại).",
+      'Danh sách TOÀN BỘ ô kệ trong 1 kho (mọi khu gộp lại). 🆕 AOFP-359: mỗi ô có assignedSkuCount, quantityOnHandTotal, occupancy (empty | in_use | full); lọc ?occupancy= (VD ?occupancy=empty = kệ trống, gồm cả ô chưa gán SKU).',
   })
+  @ApiQuery({ name: 'occupancy', required: false, enum: ['empty', 'in_use', 'full'], description: 'empty = tổng tồn 0 (kể cả ô chưa gán SKU) · in_use = có hàng, chưa đầy · full = tổng ≥ sức chứa. Sai giá trị → 400 WH_INVALID_OCCUPANCY.' })
+  @ApiQuery({ name: 'include_inactive', required: false, enum: ['true', 'false'] })
   async listBinLocationsByWarehouse(
-    @Query('include_inactive') includeInactive: string | undefined,
+    @Query() query: ListBinLocationsQueryDto,
     @Param('warehouseId') warehouseId: string,
-  ): Promise<BinLocationResponse[]> {
-    const docs = await this.warehouseService.listBinLocationsByWarehouse(
-      warehouseId,
-      includeInactive === 'true',
+  ): Promise<BinLocationWithOccupancyResponse[]> {
+    const rows = await this.warehouseService.listBinLocationsWithOccupancy(
+      { warehouseId },
+      query.include_inactive === 'true',
+      query.occupancy,
     );
-    return docs.map(toBinLocationResponse);
+    return rows.map(toBinLocationWithOccupancyResponse);
   }
 
   @Get('warehouses/:warehouseId/sku-bin-assignments')
