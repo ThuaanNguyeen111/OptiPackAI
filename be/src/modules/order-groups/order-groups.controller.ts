@@ -10,7 +10,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { SkipThrottle } from '@nestjs/throttler';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { OrderGroupsService, GroupOrderCounts, type GroupOrderView } from './order-groups.service';
 import { OrderGroupRegroupService } from './order-group-regroup.service';
 import { OrderGroupPickingService } from './order-group-picking.service';
@@ -324,6 +324,22 @@ export class OrderGroupsController {
       limit: query.limit,
     });
     return buildOrderGroupResponses(this.orderGroupsService, groups);
+  }
+
+  @Get('shortage-count')
+  @Features('order_groups')
+  @Roles(UserRole.STORE_OWNER, UserRole.ADMIN)
+  @ApiOperation({ summary: 'Đếm nhóm đơn thiếu hàng đang cần xử lý cho sidebar.' })
+  @ApiOkResponse({
+    schema: {
+      type: 'object',
+      required: ['count'],
+      properties: { count: { type: 'integer', minimum: 0, example: 12 } },
+    },
+  })
+  async shortageCount(): Promise<{ count: number }> {
+    const count = await this.orderGroupsService.countShortageGroups();
+    return { count };
   }
 
   @Get(':id')
