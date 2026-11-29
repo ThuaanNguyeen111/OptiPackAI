@@ -164,9 +164,11 @@ describe('DashboardService.summary', () => {
     group.distinct.mockResolvedValue([g2]);
     const order = model();
     const shipment = model();
-    const { service, report } = build({ group, order, shipment });
+    const stock = model();
+    const { service, report } = build({ group, order, shipment, stock });
     await service.summary(from, to, undefined, now);
     expect(group.distinct).toHaveBeenCalledWith('_id', { is_demo: true });
+    expect(stock.find).toHaveBeenCalledWith({ shop_id: { $nin: [g2] } });
     expect(report).toHaveBeenCalledWith(from, to, undefined, { $nin: [g2] });
     expect(shipment.find).toHaveBeenCalledWith(expect.objectContaining({ order_group_id: { $nin: [g2] } }));
     expect(group.countDocuments).toHaveBeenCalledWith(expect.objectContaining({ is_demo: { $ne: true } }));

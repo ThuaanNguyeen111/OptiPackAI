@@ -574,6 +574,7 @@ export class DashboardService {
   // ------------------------------------------------------------------ kho
 
   private async warehouse(platform: MarketplacePlatform | null, scope: GroupScope): Promise<DashboardSummary['warehouse']> {
+    const demoShops: string[] = await this.groupModel.distinct('shop_id', { is_demo: true });
     const [shortGroups, stockRows, materials] = await Promise.all([
       this.groupModel
         .find({
@@ -584,7 +585,7 @@ export class DashboardService {
         .select('stock_shortage_items')
         .lean<{ stock_shortage_items?: { sku: string; shortage: number }[] }[]>(),
       this.stockModel
-        .find(platform ? { platform } : {})
+        .find({ ...(platform ? { platform } : {}), shop_id: { $nin: demoShops } })
         .select('seller_sku quantity_on_hand')
         .lean<{ seller_sku: string; quantity_on_hand: number }[]>(),
       this.materialModel

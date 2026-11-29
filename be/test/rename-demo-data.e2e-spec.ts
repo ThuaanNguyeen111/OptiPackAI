@@ -32,7 +32,12 @@ describe('Dọn dữ liệu mẫu (e2e, Mongo replica set)', () => {
       { shop_id: LEGACY_CHANNEL, platform_order_id: 'SF-1', consolidated_group_id: legacyGroup, items: [] },
     ]);
     await ins('product_master', [{ shop_id: 'DEMO-AI-GUIDE', seller_sku: 'DEMO-AO-THUN-M', platform: 'lazada' }]);
-    await ins('sku_bin_assignments', [{ seller_sku: 'DEMO-AO-THUN-M', quantity_on_hand: 5 }, { seller_sku: 'REAL-1', quantity_on_hand: 7 }]);
+    await ins('sku_bin_assignments', [
+      { seller_sku: 'DEMO-AO-THUN-M', quantity_on_hand: 5 },
+      { seller_sku: 'REAL-1', quantity_on_hand: 7 },
+      { shop_id: LEGACY_CHANNEL, seller_sku: 'OLD-1', quantity_on_hand: 0 },
+    ]);
+    await ins('product_master', [{ shop_id: LEGACY_CHANNEL, seller_sku: 'OLD-1', platform: 'storefront' }]);
     await ins('stock_reservations', [
       { order_group_id: demoGroup, stock_key: 'DEMO-AO-THUN-M', warehouse_id: warehouse, quantity_reserved: 2, status: 'active' },
       { order_group_id: legacyGroup, stock_key: 'REAL-1', warehouse_id: warehouse, quantity_reserved: 3, status: 'active' },
@@ -55,7 +60,7 @@ describe('Dọn dữ liệu mẫu (e2e, Mongo replica set)', () => {
       await session.endSession();
     }
     const text = JSON.stringify(await Promise.all(
-      ['orders', 'order_groups', 'product_master', 'stock_reservations', 'stock_reservation_totals', 'notifications']
+      ['orders', 'order_groups', 'product_master', 'sku_bin_assignments', 'stock_reservations', 'stock_reservation_totals', 'notifications']
         .map((name) => db().collection(name).find().toArray()),
     ));
     expect(text).not.toMatch(/DEMO-|storefront-main/);
@@ -73,6 +78,17 @@ describe('Dọn dữ liệu mẫu (e2e, Mongo replica set)', () => {
     } finally {
       await check.endSession();
     }
+  });
+
+  it('kênh cũ còn tồn trên kệ thì dừng, không xoá gì', async () => {
+    await db().collection('sku_bin_assignments').updateOne({ seller_sku: 'OLD-1' }, { $set: { quantity_on_hand: 2 } });
+    const session = client.startSession();
+    try {
+      await expect(session.withTransaction(() => runDemoCleanup(db(), session))).rejects.toThrow(/còn tồn/);
+    } finally {
+      await session.endSession();
+    }
+    expect(await db().collection('order_groups').countDocuments({ _id: legacyGroup })).toBe(1);
   });
 
   it('lỗi giữa chừng thì rollback toàn bộ', async () => {

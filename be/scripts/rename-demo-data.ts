@@ -92,7 +92,28 @@ function purgeFilters(ids: Types.ObjectId[]): [string, mongo.Filter<Row>][] {
     ...GROUP_REF_COLLECTIONS.map((name): [string, mongo.Filter<Row>] => [name, { order_group_id: { $in: ids } }]),
     ['notifications', { related_entity_id: { $in: ids } }],
     ['order_groups', { _id: { $in: ids } }],
+    // Dòng tồn của kênh cũ: chỉ xoá khi số lượng đã về 0 (kiểm ở assertLegacyStockEmpty).
+    ...LEGACY_SHOP_COLLECTIONS.map((name): [string, mongo.Filter<Row>] => [name, { shop_id: LEGACY_CHANNEL }]),
+    ['stock_reservation_totals', { stock_key: { $regex: LEGACY_STOCK_KEY } }],
   ];
+}
+
+const LEGACY_SHOP_COLLECTIONS = ['product_master', 'sku_bin_assignments', 'stock_lots', 'inventory_movements'] as const;
+const LEGACY_STOCK_KEY = `\\|${LEGACY_CHANNEL}\\|`;
+
+/** Không xoá dòng tồn còn hàng / còn giữ chỗ — tổng tồn phải giữ nguyên. */
+async function assertLegacyStockEmpty(db: mongo.Db, session: mongo.ClientSession, release: Map<string, number>): Promise<void> {
+  const stocked = await db.collection<Row>('sku_bin_assignments').countDocuments({ shop_id: LEGACY_CHANNEL, quantity_on_hand: { $gt: 0 } }, { session });
+  const lots = await db.collection<Row>('stock_lots').countDocuments({ shop_id: LEGACY_CHANNEL, quantity_remaining: { $gt: 0 } }, { session });
+  if (stocked || lots) throw new Error(`Kênh ${LEGACY_CHANNEL} còn tồn trên kệ hoặc lô hàng, dừng để không mất tồn.`);
+  const totals = await db.collection<{ _id: string; reserved?: number }>('stock_reservation_totals')
+    .find({ stock_key: { $regex: LEGACY_STOCK_KEY } }, { session, projection: { reserved: 1 } })
+    .toArray();
+  for (const total of totals) {
+    if ((total.reserved ?? 0) - (release.get(total._id) ?? 0) !== 0) {
+      throw new Error(`Tổng giữ chỗ ${total._id} còn giữ hàng của nhóm khác, dừng.`);
+    }
+  }
 }
 
 export async function planLegacyPurge(db: mongo.Db, session: mongo.ClientSession): Promise<Purge> {
@@ -109,6 +130,7 @@ export async function planLegacyPurge(db: mongo.Db, session: mongo.ClientSession
     const id = reservationTotalId(String(row.stock_key), row.warehouse_id as Types.ObjectId | null);
     release.set(id, (release.get(id) ?? 0) + qty);
   }
+  await assertLegacyStockEmpty(db, session, release);
   const counts = new Map<string, number>();
   for (const [name, filter] of purgeFilters(groupIds)) {
     const n = await db.collection<Row>(name).countDocuments(filter, { session });
@@ -118,7 +140,7 @@ export async function planLegacyPurge(db: mongo.Db, session: mongo.ClientSession
 }
 
 export async function applyLegacyPurge(db: mongo.Db, session: mongo.ClientSession, purge: Purge): Promise<void> {
-  if (purge.groupIds.length === 0) return;
+  if (purge.counts.size === 0) return;
   const totals = db.collection<{ _id: string; reserved: number; touched_at: Date }>('stock_reservation_totals');
   for (const [id, qty] of purge.release) {
     await totals.updateOne({ _id: id }, { $inc: { reserved: -qty }, $set: { touched_at: new Date() } }, { session });
@@ -279,7 +301,7 @@ async function main(): Promise<void> {
       const plan = await planDemoRename(db, session);
       logPurge(purge);
       logPlan(plan);
-      if (!plan.size && !purge.groupIds.length) return;
+      if (!plan.size && !purge.counts.size) return;
       console.log(`Đã sao lưu bản ghi gốc: ${await backup(plan, purge, db, session)}`);
       await runDemoCleanup(db, session);
     });
