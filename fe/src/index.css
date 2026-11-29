@@ -14,23 +14,6 @@
   @apply px-4 sm:px-6;
 }
 
-/* Landing page — cùng palette obsidian với /app */
-.landing {
-  --lp-bg: var(--app-canvas);
-  --lp-card: var(--app-surface-1);
-  --lp-border: var(--app-hairline);
-  --lp-ink: var(--app-ink);
-  --lp-muted: var(--app-ink-muted);
-  --lp-subtle: var(--app-ink-subtle);
-  --lp-primary: var(--app-primary);
-  --lp-primary-hover: var(--app-primary-hover);
-  --lp-shopee: var(--app-shopee);
-  --lp-tiktok: var(--app-tiktok);
-  color: var(--lp-ink);
-  background: var(--lp-bg);
-  font-family: 'Inter', -apple-system, system-ui, sans-serif;
-}
-
 /* Màu: styles/tokens.css. Ở đây chỉ còn phông chữ và bo góc. */
 @theme {
   --font-sans: 'Inter', -apple-system, system-ui, 'Segoe UI', Roboto, sans-serif;

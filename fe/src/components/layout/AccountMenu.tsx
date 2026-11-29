@@ -17,6 +17,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../ui/DropdownMenu'
+import { Button } from '../ui/Button'
 
 export function AccountMenu() {
   const { session, logout } = useAuth()
@@ -48,13 +49,14 @@ export function AccountMenu() {
       {/* modal={false}: mở hộp xác nhận từ menu mà không bị kẹt khoá chuột. */}
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            iconOnly
             aria-label={vi ? 'Tài khoản' : 'Account'}
-            className="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary-soft text-xs font-semibold text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+            className="shrink-0 rounded-full bg-primary-soft text-xs font-semibold text-primary hover:bg-primary-soft hover:text-primary"
           >
             {initialsOf(name)}
-          </button>
+          </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-60">
           <DropdownMenuLabel className="flex flex-col">

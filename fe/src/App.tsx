@@ -100,7 +100,7 @@ const UiKitPage = import.meta.env.DEV
 
 function PageFallback() {
   return (
-    <div className="grid min-h-[40vh] place-items-center text-sm text-slate-500" role="status">
+    <div className="grid min-h-[40vh] place-items-center text-sm text-ink-muted" role="status">
       Đang tải…
     </div>
   )

@@ -29,29 +29,27 @@ export function LandingUserAvatar({
   showName?: boolean
 }) {
   const { session, ready } = useAuth()
-  const [name, setName] = useState('')
-  const [avatarUrl, setAvatarUrl] = useState<string | undefined>()
+  // Hồ sơ gắn với phiên đã tải nó, nên đổi phiên thì không còn hiện tên cũ.
+  const token = session?.accessToken
+  const [loaded, setLoaded] = useState<{ token: string; name: string; avatar?: string } | null>(null)
+  const current = loaded && loaded.token === token ? loaded : null
+  const name = current?.name ?? ''
+  const avatarUrl = current?.avatar
 
   useEffect(() => {
-    if (!session) {
-      setName('')
-      setAvatarUrl(undefined)
-      return
-    }
+    if (!token) return
     let cancelled = false
     void fetchMyProfile()
       .then((profile) => {
-        if (cancelled) return
-        setName(profile.name)
-        setAvatarUrl(profile.avatar)
+        if (!cancelled) setLoaded({ token, name: profile.name, avatar: profile.avatar })
       })
       .catch(() => {
-        if (!cancelled) setName('')
+        if (!cancelled) setLoaded(null)
       })
     return () => {
       cancelled = true
     }
-  }, [session?.accessToken])
+  }, [token])
 
   if (!ready || !session) return null
 
@@ -72,7 +70,7 @@ export function LandingUserAvatar({
         <AvatarFallback className="landing-avatar-fallback">{initials}</AvatarFallback>
       </Avatar>
       {showName ? (
-        <span className="min-w-0 truncate text-sm font-medium text-[var(--ls-ink)]">
+        <span className="min-w-0 truncate text-sm font-medium text-[var(--ui-ink)]">
           {label}
         </span>
       ) : null}

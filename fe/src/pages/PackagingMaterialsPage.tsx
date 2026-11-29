@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
-import { ChevronDown, Loader2, Plus, RefreshCw, Trash2, X } from 'lucide-react'
+import { ChevronDown, Plus, RefreshCw, Trash2, X } from 'lucide-react'
 import { ReceiptEvidencePanel } from '../components/warehouse/ReceiptEvidencePanel'
 import {
   EMPTY_RECEIPT_EVIDENCE,
@@ -51,16 +51,16 @@ import {
   type StockStatus,
 } from '../api/packaging-catalog.api'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
+import { PageHeader } from '../components/ui/PageHeader'
 import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
+import { Checkbox } from '../components/ui/Choice'
+import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/Table'
+import { LoadingSkeleton } from '../components/ui/Spinner'
+import { Select } from '../components/ui/Select'
+import { Modal } from '../components/ui/Modal'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from '../components/ui/DropdownMenu'
 import { Input } from '../components/ui/Input'
 import { useAuth } from '../context/use-auth'
 import { usePortal } from '../context/use-portal'
@@ -97,7 +97,7 @@ const CUSHION_TYPES: CushionMaterialType[] = [
 
 const RULE_SCOPES = ['fragile', 'shoes', 'fragile_or_shoes', 'any', 'bag', 'dress_or_bag'] as const
 const RULE_BASES = ['per_unit', 'per_extra_unit', 'per_carton', 'void_band', 'void_fill'] as const
-/** Ô chọn trong bảng luật: dùng dropdown của hệ thống thay cho <select> gốc (danh sách mở ra của trình duyệt không chỉnh được giao diện). */
+/** Ô chọn trong bảng luật. */
 function RuleSelect(props: {
   label: string
   value: string
@@ -106,55 +106,30 @@ function RuleSelect(props: {
   onChange: (value: string) => void
 }) {
   const current = props.options.find((option) => option.value === props.value)?.label ?? props.value
-  const triggerRef = useRef<HTMLButtonElement>(null)
-  // Trước khi mở: cuộn trang (khung cuộn nào cũng được) cho đủ chỗ phía dưới để danh sách xổ xuống trọn vẹn.
-  const makeRoomBelow = (open: boolean) => {
-    const trigger = triggerRef.current
-    if (!open || !trigger) return
-    trigger.style.scrollMarginBottom = `${String(props.options.length * 36 + 24)}px`
-    trigger.scrollIntoView({ block: 'nearest' })
-  }
   return (
-    <DropdownMenu onOpenChange={makeRoomBelow}>
-      <DropdownMenuTrigger asChild disabled={props.disabled}>
-        <button
-          ref={triggerRef}
-          type="button"
-          aria-label={`${props.label}: ${current}`}
-          className={cn(
-            fieldClass,
-            'group flex items-center justify-between gap-2 text-left transition-colors hover:border-ink-muted/40',
-            'disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:border-hairline',
-            'data-[state=open]:border-primary',
-          )}
-        >
-          <span className="truncate">{current}</span>
-          <ChevronDown
-            aria-hidden
-            className="h-4 w-4 shrink-0 text-ink-muted transition-transform duration-200 ease-out group-data-[state=open]:rotate-180"
-          />
-        </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="start"
-        side="bottom"
-        // Chỉ lật lên khi trang đã cuộn hết mà vẫn thiếu chỗ phía dưới.
-        collisionPadding={8}
-        className="max-h-[min(20rem,var(--radix-dropdown-menu-content-available-height))] min-w-[var(--radix-dropdown-menu-trigger-width)] overflow-auto rounded-lg border-hairline bg-surface-1 p-1 text-ink shadow-lg shadow-black/5"
-      >
-        <DropdownMenuRadioGroup value={props.value} onValueChange={props.onChange}>
-          {props.options.map((option) => (
-            <DropdownMenuRadioItem
-              key={option.value}
-              value={option.value}
-              className="cursor-pointer rounded-md py-2 text-sm text-ink focus:bg-surface-2 data-[state=checked]:font-medium data-[state=checked]:text-primary dark:focus:bg-surface-2"
-            >
-              {option.label}
-            </DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <Select
+      aria-label={`${props.label}: ${current}`}
+      value={props.value}
+      onChange={props.onChange}
+      options={props.options}
+      disabled={props.disabled}
+    />
+  )
+}
+
+/** Ô chọn trong form đọc bằng `FormData`: `Select` chung không có `name` nên gửi giá trị qua ô ẩn. */
+function FormSelect({ name, label, defaultValue, options }: {
+  name: string
+  label: string
+  defaultValue: string
+  options: { value: string; label: string }[]
+}) {
+  const [value, setValue] = useState(defaultValue)
+  return (
+    <>
+      <input type="hidden" name={name} value={value} />
+      <Select aria-label={label} value={value} onChange={setValue} options={options} />
+    </>
   )
 }
 
@@ -171,7 +146,8 @@ function RuleNumberField(props: {
     <label className="flex shrink-0 items-center gap-1.5 text-ink-muted" title={props.hint}>
       {props.prefix ? <span className="whitespace-nowrap">{props.prefix}</span> : null}
       <Input
-        className={`${fieldClass} w-16 px-2 text-right tabular-nums`}
+        controlSize="sm"
+        className="w-16 px-2 text-right tabular-nums"
         inputMode="numeric"
         aria-label={props.hint}
         disabled={props.disabled}
@@ -210,9 +186,6 @@ function ruleLabel(map: Record<string, [string, string]>, code: string, vi: bool
 
 /** AOFP-344: mặc định khi chọn void_fill — kín 90%, gối hơi 800 ml. */
 const VOID_FILL_DEFAULT = { targetFillRatio: 0.9, unitFillMl: 800 }
-
-const fieldClass =
-  'h-10 w-full rounded-md border border-hairline bg-canvas px-3 text-sm text-ink outline-none focus:border-primary'
 
 function tx(vi: boolean, vn: string, en: string): string {
   return vi ? vn : en
@@ -267,8 +240,8 @@ function stockTone(status: StockStatus): 'success' | 'warning' | 'danger' {
 
 /** Nền dòng: sắp hết = vàng nhạt, hết = đỏ nhạt. */
 function stockRowClass(status: StockStatus): string {
-  if (status === 'low_stock') return 'bg-amber-50 dark:bg-amber-950/30'
-  if (status === 'out_of_stock') return 'bg-red-50 dark:bg-red-950/30'
+  if (status === 'low_stock') return 'bg-warning-soft'
+  if (status === 'out_of_stock') return 'bg-danger-soft'
   return ''
 }
 
@@ -340,8 +313,8 @@ function Banner({ error, notice }: { error: string; notice: string }) {
       className={cn(
         'rounded-md border px-3 py-2 text-sm',
         error
-          ? 'border-red-200 bg-red-50 text-red-800'
-          : 'border-emerald-200 bg-emerald-50 text-emerald-800',
+          ? 'border-danger/40 bg-danger-soft text-danger'
+          : 'border-success/40 bg-success-soft text-success',
       )}
     >
       {error || notice}
@@ -359,27 +332,9 @@ function Dialog({
   children: ReactNode
 }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center">
-      <button
-        type="button"
-        className="absolute inset-0 bg-black/50"
-        aria-label="Đóng"
-        onClick={onClose}
-      />
-      <div
-        role="dialog"
-        aria-modal="true"
-        className="relative z-10 max-h-[90vh] w-full max-w-lg overflow-auto rounded-t-xl border border-hairline bg-surface-1 p-4 shadow-xl sm:rounded-xl"
-      >
-        <div className="mb-3 flex items-center justify-between gap-3">
-          <h2 className="text-sm font-semibold text-ink">{title}</h2>
-          <Button variant="ghost" onClick={onClose}>
-            Đóng
-          </Button>
-        </div>
-        {children}
-      </div>
-    </div>
+    <Modal open onClose={onClose} title={title} closeLabel="Đóng">
+      {children}
+    </Modal>
   )
 }
 
@@ -441,29 +396,17 @@ export function PackagingMaterialsPage() {
       />
       <div className="flex-1 overflow-auto bg-surface-sunken portal-gutter py-6">
         <div className="mx-auto max-w-7xl space-y-4">
-          <header className="rounded-xl border border-hairline bg-surface-1 p-4">
-            <h1 className="text-base font-semibold text-ink">
-              {tx(vi, 'Vật liệu đóng gói', 'Packaging materials')}
-            </h1>
-          </header>
+          <PageHeader title={tx(vi, 'Vật liệu đóng gói', 'Packaging materials')} />
 
-          <div className="flex flex-wrap gap-2">
-            {TABS.map((id) => (
-              <button
-                key={id}
-                type="button"
-                className={cn(
-                  'rounded-md px-3 py-2 text-sm',
-                  tab === id
-                    ? 'bg-primary text-on-primary'
-                    : 'border border-hairline bg-surface-1 text-ink',
-                )}
-                onClick={() => goTab(id)}
-              >
-                {tabLabel[id]}
-              </button>
-            ))}
-          </div>
+          <Tabs value={tab} onValueChange={(next) => goTab(next as TabId)} className="gap-0">
+            <TabsList>
+              {TABS.map((id) => (
+                <TabsTrigger key={id} value={id}>
+                  {tabLabel[id]}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
 
           <LowStockSummary
             vi={vi}
@@ -474,9 +417,9 @@ export function PackagingMaterialsPage() {
           {onlyLow ? (
             <p className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
               {tx(vi, 'Đang lọc: chỉ vật liệu sắp hết / hết.', 'Filtered: low or out of stock only.')}
-              <button type="button" className="text-primary underline" onClick={() => goTab(tab)}>
+              <Button variant="link" size="sm" className="text-xs" onClick={() => goTab(tab)}>
                 {tx(vi, 'Bỏ lọc', 'Clear filter')}
-              </button>
+              </Button>
             </p>
           ) : null}
 
@@ -560,7 +503,7 @@ function LowStockSummary({
   const total = entries.reduce((sum, [, value]) => sum + value.low + value.out, 0)
 
   return (
-    <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
+    <div className="rounded-lg border border-warning/40 bg-warning-soft p-3 text-sm text-warning">
       <p className="font-medium">
         {tx(
           vi,
@@ -570,17 +513,18 @@ function LowStockSummary({
       </p>
       <div className="mt-2 flex flex-wrap gap-2">
         {entries.map(([id, value]) => (
-          <button
+          <Button
             key={id}
-            type="button"
-            className="rounded-md border border-amber-300 bg-white px-3 py-1 text-xs text-ink hover:bg-amber-100 dark:bg-transparent"
+            variant="secondary"
+            size="sm"
+            className="border-warning/40 text-xs"
             onClick={() => onPick(id)}
           >
             {tabLabel[id]}:{' '}
             {value.out > 0 ? tx(vi, `${value.out} hết`, `${value.out} out`) : ''}
             {value.out > 0 && value.low > 0 ? ' · ' : ''}
             {value.low > 0 ? tx(vi, `${value.low} sắp hết`, `${value.low} low`) : ''}
-          </button>
+          </Button>
         ))}
       </div>
     </div>
@@ -673,50 +617,42 @@ function ReuseStockPanel({ vi, access }: { vi: boolean; access: Access }) {
       </p>
       {savings ? <SavingsCards vi={vi} savings={savings} /> : null}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <label className="flex items-center gap-2 text-sm text-ink">
-          <input
-            type="checkbox"
-            checked={includeInactive}
-            onChange={(event) => setIncludeInactive(event.target.checked)}
-          />
-          {tx(vi, 'Hiện mục đã tắt', 'Show inactive')}
-        </label>
+        <Checkbox checked={includeInactive} onChange={(event) => setIncludeInactive(event.target.checked)} label={tx(vi, 'Hiện mục đã tắt', 'Show inactive')} />
         <Button variant="secondary" onClick={() => void load()} disabled={loading}>
           <RefreshCw className="mr-1 size-4" />
           {tx(vi, 'Tải lại', 'Reload')}
         </Button>
       </div>
-      <div className="overflow-auto rounded-xl border border-hairline bg-surface-1">
-        <table className="w-full min-w-[720px] text-left text-sm">
-          <thead className="border-b border-hairline text-xs text-ink-muted">
-            <tr>
-              <th className="px-3 py-2">{tx(vi, 'Mã / tên', 'Code / name')}</th>
-              <th className="px-3 py-2">{tx(vi, 'Loại', 'Kind')}</th>
-              <th className="px-3 py-2">{tx(vi, 'Tái sử dụng được', 'Reusable')}</th>
-              <th className="px-3 py-2">{tx(vi, 'Chỉ dùng nội bộ', 'Internal only')}</th>
-              <th className="px-3 py-2">{tx(vi, 'Đơn giá', 'Unit cost')}</th>
-              <th className="px-3 py-2" />
-            </tr>
-          </thead>
-          <tbody>
+      <div className="overflow-auto rounded-lg border border-line bg-surface">
+        <Table className="w-full min-w-[720px] text-left text-sm">
+          <TableHeader className="border-b border-line text-xs text-ink-muted">
+            <TableRow>
+              <TableHead className="px-3 py-2">{tx(vi, 'Mã / tên', 'Code / name')}</TableHead>
+              <TableHead className="px-3 py-2">{tx(vi, 'Loại', 'Kind')}</TableHead>
+              <TableHead className="px-3 py-2">{tx(vi, 'Tái sử dụng được', 'Reusable')}</TableHead>
+              <TableHead className="px-3 py-2">{tx(vi, 'Chỉ dùng nội bộ', 'Internal only')}</TableHead>
+              <TableHead className="px-3 py-2">{tx(vi, 'Đơn giá', 'Unit cost')}</TableHead>
+              <TableHead className="px-3 py-2" />
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {loading ? (
-              <tr>
-                <td colSpan={6} className="px-3 py-6 text-ink-muted">
-                  <Loader2 className="mr-2 inline size-4 animate-spin" />
-                  {tx(vi, 'Đang tải…', 'Loading…')}
-                </td>
-              </tr>
+              <TableRow>
+                <TableCell colSpan={6} className="px-3 py-6 text-ink-muted">
+                  <LoadingSkeleton label={tx(vi, 'Đang tải…', 'Loading…')} rows={4} />
+                </TableCell>
+              </TableRow>
             ) : null}
             {!loading && reusableRows.length === 0 ? (
-              <tr>
-                <td colSpan={6} className="px-3 py-6 text-ink-muted">
+              <TableRow>
+                <TableCell colSpan={6} className="px-3 py-6 text-ink-muted">
                   {tx(vi, 'Chưa có hàng hoàn dùng lại được.', 'No reusable returned items yet.')}
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
             ) : null}
             {reusableRows.map((item) => (
-              <tr key={item.code} className="border-t border-hairline">
-                <td className="px-3 py-2">
+              <TableRow key={item.code} className="border-t border-line">
+                <TableCell className="px-3 py-2">
                   <div className="font-medium text-ink">
                     {item.code}{' '}
                     {!item.isActive ? (
@@ -732,12 +668,12 @@ function ReuseStockPanel({ vi, access }: { vi: boolean; access: Access }) {
                       {formatDimsCm(item.lengthCm, item.widthCm, item.heightCm)}
                     </div>
                   ) : null}
-                </td>
-                <td className="px-3 py-2">{kindLabel(item.kind, vi)}</td>
-                <td className="px-3 py-2">{item.qtyReused}</td>
-                <td className="px-3 py-2">{item.qtyInternal}</td>
-                <td className="px-3 py-2">{formatCurrency(item.unitCostVnd)}</td>
-                <td className="px-3 py-2">
+                </TableCell>
+                <TableCell className="px-3 py-2">{kindLabel(item.kind, vi)}</TableCell>
+                <TableCell className="px-3 py-2">{item.qtyReused}</TableCell>
+                <TableCell className="px-3 py-2">{item.qtyInternal}</TableCell>
+                <TableCell className="px-3 py-2">{formatCurrency(item.unitCostVnd)}</TableCell>
+                <TableCell className="px-3 py-2">
                   <div className="flex flex-wrap justify-end gap-1">
                     <Button variant="ghost" onClick={() => void openLedger(item)}>
                       {tx(vi, 'Lịch sử nhập/xuất', 'Movement history')}
@@ -783,11 +719,11 @@ function ReuseStockPanel({ vi, access }: { vi: boolean; access: Access }) {
                       </>
                     ) : null}
                   </div>
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
             ))}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
       </div>
 
       {dialog?.kind === 'edit' ? (
@@ -958,33 +894,33 @@ function MailersPanel({
         {visible.map((item) => {
           const status = mailerStatus(item)
           return (
-            <tr
+            <TableRow
               key={item.code}
               className={cn(
-                'border-t border-hairline',
+                'border-t border-line',
                 stockRowClass(status),
                 highlightCode === item.code && 'ring-2 ring-inset ring-primary',
               )}
             >
-              <td className="px-3 py-2">
+              <TableCell className="px-3 py-2">
                 <div className="font-medium text-ink">{item.code}</div>
                 <div className="text-xs text-ink-muted">
                   {item.name}
                   {!item.isActive ? ` · ${tx(vi, 'đã tắt', 'off')}` : ''}
                 </div>
-              </td>
-              <td className="px-3 py-2">
+              </TableCell>
+              <TableCell className="px-3 py-2">
                 {item.widthCm != null && item.lengthCm != null
                   ? `${formatCm(item.widthCm)} × ${formatCm(item.lengthCm)} cm`
                   : '—'}
-              </td>
-              <td className="px-3 py-2">{item.qtyNew + item.qtyReused}</td>
-              <td className="px-3 py-2">{item.reorderLevel ?? '—'}</td>
-              <td className="px-3 py-2">
+              </TableCell>
+              <TableCell className="px-3 py-2">{item.qtyNew + item.qtyReused}</TableCell>
+              <TableCell className="px-3 py-2">{item.reorderLevel ?? '—'}</TableCell>
+              <TableCell className="px-3 py-2">
                 <Badge tone={stockTone(status)}>{stockLabel(status, vi)}</Badge>
-              </td>
-              <td className="px-3 py-2">{formatCurrency(item.unitCostVnd)}</td>
-              <td className="px-3 py-2">
+              </TableCell>
+              <TableCell className="px-3 py-2">{formatCurrency(item.unitCostVnd)}</TableCell>
+              <TableCell className="px-3 py-2">
                 <RowActions
                   vi={vi}
                   canStock={access.canStock}
@@ -995,8 +931,8 @@ function MailersPanel({
                   onStock={() => setDialog({ kind: 'purchase', item })}
                   onEdit={() => setDialog({ kind: 'edit', item })}
                 />
-              </td>
-            </tr>
+              </TableCell>
+            </TableRow>
           )
         })}
       </CatalogTable>
@@ -1066,7 +1002,7 @@ function SavingsCards({
   return (
     <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
       {cards.map(([label, value]) => (
-        <div key={label} className="rounded-xl border border-hairline bg-surface-1 p-3">
+        <div key={label} className="rounded-lg border border-line bg-surface p-3">
           <p className="text-xs text-ink-muted">{label}</p>
           <p className="mt-1 text-sm font-semibold text-ink">{value}</p>
         </div>
@@ -1093,34 +1029,34 @@ function MovementTable({
     return <p className="text-sm text-ink-muted">{tx(vi, 'Chưa có dòng sổ.', 'No movements.')}</p>
   }
   return (
-    <table className="w-full text-left text-xs tabular-nums [&_td]:pr-3 [&_td]:align-top [&_td:last-child]:pr-0 [&_th]:pr-3 [&_th]:font-medium [&_th:last-child]:pr-0">
-      <thead className="text-ink-muted">
-        <tr>
-          <th className="py-1 whitespace-nowrap">{tx(vi, 'Thời điểm', 'When')}</th>
-          <th className="py-1">{tx(vi, 'Loại', 'Type')}</th>
-          <th className="py-1">{tx(vi, 'Lượng', 'Qty')}</th>
-          {g4 ? <th className="py-1">{tx(vi, 'Tiết kiệm', 'Saved')}</th> : null}
-          <th className="py-1">{tx(vi, 'Ghi chú', 'Note')}</th>
-          <th className="py-1">{tx(vi, 'Phiếu NCC', 'Supplier slip')}</th>
-        </tr>
-      </thead>
-      <tbody>
+    <Table className="text-left text-xs tabular-nums [&_td]:h-auto [&_td]:px-0 [&_td]:pr-3 [&_td]:align-top [&_td]:text-xs [&_td:last-child]:pr-0 [&_th]:h-auto [&_th]:bg-transparent [&_th]:px-0 [&_th]:pr-3 [&_th:last-child]:pr-0">
+      <TableHeader className="text-ink-muted">
+        <TableRow>
+          <TableHead className="py-1 whitespace-nowrap">{tx(vi, 'Thời điểm', 'When')}</TableHead>
+          <TableHead className="py-1">{tx(vi, 'Loại', 'Type')}</TableHead>
+          <TableHead className="py-1">{tx(vi, 'Lượng', 'Qty')}</TableHead>
+          {g4 ? <TableHead className="py-1">{tx(vi, 'Tiết kiệm', 'Saved')}</TableHead> : null}
+          <TableHead className="py-1">{tx(vi, 'Ghi chú', 'Note')}</TableHead>
+          <TableHead className="py-1">{tx(vi, 'Phiếu NCC', 'Supplier slip')}</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
         {rows.map((row, index) => {
           const isG4 = 'materialCode' in row
           const reason = isG4 ? row.type : row.reason
           return (
-            <tr key={`${row.createdAt ?? 'row'}-${index}`} className="border-t border-hairline">
-              <td className="py-1 whitespace-nowrap">{row.createdAt ? formatDateTime(row.createdAt) : '—'}</td>
-              <td className="py-1">
+            <TableRow key={`${row.createdAt ?? 'row'}-${index}`} className="border-t border-line">
+              <TableCell className="py-1 whitespace-nowrap">{row.createdAt ? formatDateTime(row.createdAt) : '—'}</TableCell>
+              <TableCell className="py-1">
                 {movementLabel(reason, vi)}
                 {isG4 ? ` · ${movementLabel(row.condition, vi)}` : ''}
-              </td>
-              <td className="py-1">{row.delta}</td>
+              </TableCell>
+              <TableCell className="py-1">{row.delta}</TableCell>
               {g4 ? (
-                <td className="py-1">{isG4 ? formatCurrency(row.savingVnd) : '—'}</td>
+                <TableCell className="py-1">{isG4 ? formatCurrency(row.savingVnd) : '—'}</TableCell>
               ) : null}
-              <td className="py-1">{row.note ?? '—'}</td>
-              <td className="space-y-0.5 py-1">
+              <TableCell className="py-1">{row.note ?? '—'}</TableCell>
+              <TableCell className="space-y-0.5 py-1">
                 <OcrStatusBadge status={row.ocrStatus} vi={vi} />
                 <PhotoSuspectBadge suspect={row.photoSuspect} vi={vi} />
                 {row.ocrQuantity !== null ? (
@@ -1128,19 +1064,19 @@ function MovementTable({
                     {tx(vi, 'Phiếu ghi', 'Slip')} {row.ocrQuantity}
                   </span>
                 ) : null}
-                {row.mismatchReason ? <span className="block text-red-600">{row.mismatchReason}</span> : null}
+                {row.mismatchReason ? <span className="block text-danger">{row.mismatchReason}</span> : null}
                 {row.documentPhotoUrls.map((url, i) => (
                   <a key={url} href={url} target="_blank" rel="noreferrer" className="mr-1 text-primary underline">
                     {tx(vi, 'Ảnh', 'Photo')} {i + 1}
                   </a>
                 ))}
                 {row.ocrStatus === null && row.documentPhotoUrls.length === 0 ? '—' : null}
-              </td>
-            </tr>
+              </TableCell>
+            </TableRow>
           )
         })}
-      </tbody>
-    </table>
+      </TableBody>
+    </Table>
   )
 }
 
@@ -1214,27 +1150,27 @@ function CreateMaterialDialog({
       <form className="space-y-3" onSubmit={submit}>
         <Banner error={error} notice="" />
         <Field label={tx(vi, 'Mã', 'Code')}>
-          <Input name="code" className={fieldClass} required maxLength={20} />
+          <Input name="code" required maxLength={20} />
         </Field>
         <Field label={tx(vi, 'Tên', 'Name')}>
-          <Input name="name" className={fieldClass} required minLength={2} maxLength={120} />
+          <Input name="name" required minLength={2} maxLength={120} />
         </Field>
         <div className="grid grid-cols-2 gap-2">
           <Field label={tx(vi, 'Rộng khổ trải (cm)', 'Flat width (cm)')}>
-            <Input name="width" className={fieldClass} inputMode="decimal" />
+            <Input name="width" inputMode="decimal" />
           </Field>
           <Field label={tx(vi, 'Dài khổ trải (cm)', 'Flat length (cm)')}>
-            <Input name="length" className={fieldClass} inputMode="decimal" />
+            <Input name="length" inputMode="decimal" />
           </Field>
           <Field label={tx(vi, 'Khối lượng túi (kg)', 'Bag weight (kg)')}>
-            <Input name="tare" className={fieldClass} inputMode="decimal" />
+            <Input name="tare" inputMode="decimal" />
           </Field>
           <Field label={tx(vi, 'Tải tối đa (kg, có thể để trống)', 'Max load (kg, optional)')}>
-            <Input name="maxLoad" className={fieldClass} inputMode="decimal" />
+            <Input name="maxLoad" inputMode="decimal" />
           </Field>
         </div>
         <Field label={tx(vi, 'Đơn giá (đ)', 'Unit cost')}>
-          <Input name="unitCost" className={fieldClass} inputMode="numeric" defaultValue="0" />
+          <Input name="unitCost" inputMode="numeric" defaultValue="0" />
         </Field>
         <Button type="submit" disabled={busy}>
           {tx(vi, 'Lưu', 'Save')}
@@ -1285,18 +1221,15 @@ function EditMaterialDialog({
       <form className="space-y-3" onSubmit={submit}>
         <Banner error={error} notice="" />
         <Field label={tx(vi, 'Tên', 'Name')}>
-          <Input name="name" className={fieldClass} defaultValue={item.name} required />
+          <Input name="name" defaultValue={item.name} required />
         </Field>
         <Field label={tx(vi, 'Đơn giá (đ)', 'Unit cost')}>
-          <Input name="unitCost" className={fieldClass} defaultValue={String(item.unitCostVnd)} />
+          <Input name="unitCost" defaultValue={String(item.unitCostVnd)} />
         </Field>
         <Field label={tx(vi, 'Số lần dùng lại', 'Reuse cycles')}>
-          <Input name="cycles" className={fieldClass} defaultValue={String(item.maxReuseCycles)} />
+          <Input name="cycles" defaultValue={String(item.maxReuseCycles)} />
         </Field>
-        <label className="flex items-center gap-2 text-sm text-ink">
-          <input type="checkbox" name="reusable" defaultChecked={item.reusable} />
-          {tx(vi, 'Cho phép tái sử dụng', 'Reusable')}
-        </label>
+        <Checkbox name="reusable" defaultChecked={item.reusable} label={tx(vi, 'Cho phép tái sử dụng', 'Reusable')} />
         <Button type="submit" disabled={busy}>
           {tx(vi, 'Lưu', 'Save')}
         </Button>
@@ -1378,7 +1311,6 @@ function StockActionDialog({
           <Field label={tx(vi, 'Số lượng', 'Quantity')}>
             <Input
               name="quantity"
-              className={fieldClass}
               inputMode="numeric"
               required
               value={qtyText}
@@ -1396,7 +1328,7 @@ function StockActionDialog({
           />
         )}
         <Field label={internal ? tx(vi, 'Mục đích', 'Purpose') : tx(vi, 'Ghi chú', 'Note')}>
-          <Input name="note" className={fieldClass} />
+          <Input name="note" />
         </Field>
         <Button type="submit" disabled={busy || evidenceProblem !== null}>
           {tx(vi, 'Xác nhận', 'Confirm')}
@@ -1505,29 +1437,29 @@ function BoxesPanel({
         {rows
           .filter((item) => !onlyLow || item.stockStatus !== 'in_stock')
           .map((item) => (
-          <tr
+          <TableRow
             key={item.id}
             className={cn(
-              'border-t border-hairline',
+              'border-t border-line',
               stockRowClass(item.stockStatus),
               highlightCode === item.code && 'ring-2 ring-inset ring-primary',
             )}
           >
-            <td className="px-3 py-2">
+            <TableCell className="px-3 py-2">
               <div className="font-medium text-ink">{item.code}</div>
               <div className="text-xs text-ink-muted">{item.name}</div>
-            </td>
-            <td className="px-3 py-2">
+            </TableCell>
+            <TableCell className="px-3 py-2">
               {formatDimsMmAsCm(item.inner.lengthMm, item.inner.widthMm, item.inner.heightMm)}
-            </td>
-            <td className="px-3 py-2">{item.quantityOnHand}</td>
-            <td className="px-3 py-2">{item.reserved}</td>
-            <td className="px-3 py-2">{item.available}</td>
-            <td className="px-3 py-2">{item.reorderLevel}</td>
-            <td className="px-3 py-2">
+            </TableCell>
+            <TableCell className="px-3 py-2">{item.quantityOnHand}</TableCell>
+            <TableCell className="px-3 py-2">{item.reserved}</TableCell>
+            <TableCell className="px-3 py-2">{item.available}</TableCell>
+            <TableCell className="px-3 py-2">{item.reorderLevel}</TableCell>
+            <TableCell className="px-3 py-2">
               <Badge tone={stockTone(item.stockStatus)}>{stockLabel(item.stockStatus, vi)}</Badge>
-            </td>
-            <td className="px-3 py-2">
+            </TableCell>
+            <TableCell className="px-3 py-2">
               <RowActions
                 vi={vi}
                 canStock={access.canStock}
@@ -1538,8 +1470,8 @@ function BoxesPanel({
                 onStock={() => setDialog({ kind: 'stock', item })}
                 onEdit={() => setDialog({ kind: 'edit', item })}
               />
-            </td>
-          </tr>
+            </TableCell>
+          </TableRow>
         ))}
       </CatalogTable>
       {dialog === 'create' ? (
@@ -1674,28 +1606,28 @@ function BagsPanel({
           .map((item) => {
           const status = computeStockStatus(item.quantityOnHand, item.reorderLevel)
           return (
-          <tr
+          <TableRow
             key={item.id}
             className={cn(
-              'border-t border-hairline',
+              'border-t border-line',
               stockRowClass(status),
               highlightCode === item.code && 'ring-2 ring-inset ring-primary',
             )}
           >
-            <td className="px-3 py-2">
+            <TableCell className="px-3 py-2">
               <div className="font-medium text-ink">{item.code}</div>
               <div className="text-xs text-ink-muted">
                 {item.name}
                 {!item.isActive ? ` · ${tx(vi, 'đã tắt', 'off')}` : ''}
               </div>
-            </td>
-            <td className="px-3 py-2">{formatFlatMmAsCm(item.widthMm, item.lengthMm)}</td>
-            <td className="px-3 py-2">{item.quantityOnHand}</td>
-            <td className="px-3 py-2">{item.reorderLevel}</td>
-            <td className="px-3 py-2">
+            </TableCell>
+            <TableCell className="px-3 py-2">{formatFlatMmAsCm(item.widthMm, item.lengthMm)}</TableCell>
+            <TableCell className="px-3 py-2">{item.quantityOnHand}</TableCell>
+            <TableCell className="px-3 py-2">{item.reorderLevel}</TableCell>
+            <TableCell className="px-3 py-2">
               <Badge tone={stockTone(status)}>{stockLabel(status, vi)}</Badge>
-            </td>
-            <td className="px-3 py-2">
+            </TableCell>
+            <TableCell className="px-3 py-2">
               <RowActions
                 vi={vi}
                 canStock={access.canStock}
@@ -1705,8 +1637,8 @@ function BagsPanel({
                 onStock={() => setDialog({ kind: 'stock', item })}
                 onEdit={() => setDialog({ kind: 'edit', item })}
               />
-            </td>
-          </tr>
+            </TableCell>
+          </TableRow>
           )
         })}
       </CatalogTable>
@@ -1840,25 +1772,25 @@ function CushionsPanel({
         {rows
           .filter((item) => !onlyLow || item.stockStatus !== 'in_stock')
           .map((item) => (
-          <tr
+          <TableRow
             key={item.id}
             className={cn(
-              'border-t border-hairline',
+              'border-t border-line',
               stockRowClass(item.stockStatus),
               highlightCode === item.code && 'ring-2 ring-inset ring-primary',
             )}
           >
-            <td className="px-3 py-2">
+            <TableCell className="px-3 py-2">
               <div className="font-medium text-ink">{item.code}</div>
               <div className="text-xs text-ink-muted">{item.name}</div>
-            </td>
-            <td className="px-3 py-2">{cushionTypeLabel(item.type, vi)}</td>
-            <td className="px-3 py-2">{item.quantityOnHand}</td>
-            <td className="px-3 py-2">{item.reorderLevel}</td>
-            <td className="px-3 py-2">
+            </TableCell>
+            <TableCell className="px-3 py-2">{cushionTypeLabel(item.type, vi)}</TableCell>
+            <TableCell className="px-3 py-2">{item.quantityOnHand}</TableCell>
+            <TableCell className="px-3 py-2">{item.reorderLevel}</TableCell>
+            <TableCell className="px-3 py-2">
               <Badge tone={stockTone(item.stockStatus)}>{stockLabel(item.stockStatus, vi)}</Badge>
-            </td>
-            <td className="px-3 py-2">
+            </TableCell>
+            <TableCell className="px-3 py-2">
               <RowActions
                 vi={vi}
                 canStock={access.canStock}
@@ -1876,8 +1808,8 @@ function CushionsPanel({
                 onStock={() => setDialog({ kind: 'stock', item })}
                 onEdit={() => setDialog({ kind: 'edit', item })}
               />
-            </td>
-          </tr>
+            </TableCell>
+          </TableRow>
         ))}
       </CatalogTable>
       {rules ? (
@@ -1958,14 +1890,7 @@ function Toolbar({
 }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <label className="flex items-center gap-2 text-sm text-ink">
-        <input
-          type="checkbox"
-          checked={showInactive}
-          onChange={(event) => onToggle(event.target.checked)}
-        />
-        {tx(vi, 'Hiện mục đã tắt', 'Show inactive')}
-      </label>
+      <Checkbox checked={showInactive} onChange={(event) => onToggle(event.target.checked)} label={tx(vi, 'Hiện mục đã tắt', 'Show inactive')} />
       <div className="flex gap-2">
         <Button variant="secondary" onClick={onReload} disabled={loading}>
           <RefreshCw className="mr-1 size-4" />
@@ -1999,36 +1924,36 @@ function CatalogTable({
     return Array.isArray(children) ? children.length : children ? 1 : 0
   }, [children])
   return (
-    <div className="overflow-auto rounded-xl border border-hairline bg-surface-1">
+    <div className="overflow-auto rounded-lg border border-line bg-surface">
       {/* Chỉ cột tên được xuống dòng; số, kích thước, trạng thái, nút luôn nằm một dòng. */}
-      <table className="w-full min-w-[720px] text-left text-sm tabular-nums [&_td:not(:first-child)]:whitespace-nowrap">
-        <thead className="border-b border-hairline text-xs text-ink-muted">
-          <tr>
+      <Table className="w-full min-w-[720px] text-left text-sm tabular-nums [&_td:not(:first-child)]:whitespace-nowrap">
+        <TableHeader className="border-b border-line text-xs text-ink-muted">
+          <TableRow>
             {headers.map((header) => (
-              <th key={header || 'actions'} className="whitespace-nowrap px-3 py-2 font-medium">
+              <TableHead key={header || 'actions'} className="whitespace-nowrap px-3 py-2 font-medium">
                 {header}
-              </th>
+              </TableHead>
             ))}
-          </tr>
-        </thead>
-        <tbody>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
           {loading ? (
-            <tr>
-              <td colSpan={headers.length} className="px-3 py-6 text-ink-muted">
-                {tx(vi, 'Đang tải…', 'Loading…')}
-              </td>
-            </tr>
+            <TableRow>
+              <TableCell colSpan={headers.length} className="px-3 py-6 text-ink-muted">
+                <LoadingSkeleton label={tx(vi, 'Đang tải…', 'Loading…')} rows={4} />
+              </TableCell>
+            </TableRow>
           ) : null}
           {!loading && childCount === 0 ? (
-            <tr>
-              <td colSpan={headers.length} className="px-3 py-6 text-ink-muted">
+            <TableRow>
+              <TableCell colSpan={headers.length} className="px-3 py-6 text-ink-muted">
                 {empty}
-              </td>
-            </tr>
+              </TableCell>
+            </TableRow>
           ) : null}
           {children}
-        </tbody>
-      </table>
+        </TableBody>
+      </Table>
     </div>
   )
 }
@@ -2132,7 +2057,7 @@ function QuantityDialog({
           onChange={setEvidence}
         />
         <Field label={tx(vi, 'Ghi chú', 'Note')}>
-          <Input name="note" className={fieldClass} />
+          <Input name="note" />
         </Field>
         <Button type="submit" disabled={busy || evidenceProblem !== null}>
           {tx(vi, 'Xác nhận', 'Confirm')}
@@ -2147,13 +2072,13 @@ function sizeFieldsCm(key: 'in' | 'out', label: string) {
   return (
     <div className="grid grid-cols-3 gap-2">
       <Field label={`${label} D`}>
-        <Input name={`${key}-l`} className={fieldClass} inputMode="decimal" required />
+        <Input name={`${key}-l`} inputMode="decimal" required />
       </Field>
       <Field label={`${label} R`}>
-        <Input name={`${key}-w`} className={fieldClass} inputMode="decimal" required />
+        <Input name={`${key}-w`} inputMode="decimal" required />
       </Field>
       <Field label={`${label} C`}>
-        <Input name={`${key}-h`} className={fieldClass} inputMode="decimal" required />
+        <Input name={`${key}-h`} inputMode="decimal" required />
       </Field>
     </div>
   )
@@ -2177,7 +2102,6 @@ function CartonSpecFields({ vi, fefco, ply }: { vi: boolean; fefco: string; ply:
       <Field label={tx(vi, 'Kiểu thùng (mã FEFCO)', 'Box style (FEFCO code)')}>
         <Input
           name="fefco"
-          className={fieldClass}
           defaultValue={fefco}
           inputMode="numeric"
           pattern="\d{4}"
@@ -2187,12 +2111,17 @@ function CartonSpecFields({ vi, fefco, ply }: { vi: boolean; fefco: string; ply:
         />
       </Field>
       <Field label={tx(vi, 'Số lớp giấy', 'Ply')}>
-        <select name="ply" className={fieldClass} defaultValue={ply === null ? '' : String(ply)}>
-          <option value="">{tx(vi, 'Chưa khai', 'Not set')}</option>
-          <option value="3">{tx(vi, '3 lớp', '3-ply')}</option>
-          <option value="5">{tx(vi, '5 lớp', '5-ply')}</option>
-          <option value="7">{tx(vi, '7 lớp', '7-ply')}</option>
-        </select>
+        <FormSelect
+          name="ply"
+          label={tx(vi, 'Số lớp giấy', 'Ply')}
+          defaultValue={ply === null ? '' : String(ply)}
+          options={[
+            { value: '', label: tx(vi, 'Chưa khai', 'Not set') },
+            { value: '3', label: tx(vi, '3 lớp', '3-ply') },
+            { value: '5', label: tx(vi, '5 lớp', '5-ply') },
+            { value: '7', label: tx(vi, '7 lớp', '7-ply') },
+          ]}
+        />
       </Field>
     </div>
   )
@@ -2265,30 +2194,30 @@ function BoxForm({
       <form className="space-y-3" onSubmit={submit}>
         <Banner error={error} notice="" />
         <Field label={tx(vi, 'Mã', 'Code')}>
-          <Input name="code" className={fieldClass} required />
+          <Input name="code" required />
         </Field>
         <Field label={tx(vi, 'Tên', 'Name')}>
-          <Input name="name" className={fieldClass} required />
+          <Input name="name" required />
         </Field>
         {sizeFieldsCm('in', tx(vi, 'Kích thước trong (cm)', 'Inner size (cm)'))}
         {sizeFieldsCm('out', tx(vi, 'Kích thước ngoài (cm)', 'Outer size (cm)'))}
         <CartonSpecFields vi={vi} fefco="0201" ply={null} />
         <div className="grid grid-cols-2 gap-2">
           <Field label={tx(vi, 'Khối lượng thùng rỗng (kg)', 'Empty box weight (kg)')}>
-            <Input name="tare" className={fieldClass} inputMode="decimal" defaultValue="0" />
+            <Input name="tare" inputMode="decimal" defaultValue="0" />
           </Field>
           <Field label={tx(vi, 'Tải tối đa (kg)', 'Max load (kg)')}>
-            <Input name="load" className={fieldClass} inputMode="decimal" required />
+            <Input name="load" inputMode="decimal" required />
           </Field>
         </div>
         <Field label={tx(vi, 'Giá (đ)', 'Price')}>
-          <Input name="price" className={fieldClass} />
+          <Input name="price" />
         </Field>
         <Field label={tx(vi, 'Ngưỡng cảnh báo', 'Reorder level')}>
-          <Input name="reorder" className={fieldClass} defaultValue="10" />
+          <Input name="reorder" defaultValue="10" />
         </Field>
         <Field label={tx(vi, 'Vị trí để', 'Storage')}>
-          <Input name="location" className={fieldClass} />
+          <Input name="location" />
         </Field>
         <Button type="submit" disabled={busy}>
           {tx(vi, 'Lưu', 'Save')}
@@ -2346,22 +2275,19 @@ function BoxEditForm({
       <form className="space-y-3" onSubmit={submit}>
         <Banner error={error} notice="" />
         <Field label={tx(vi, 'Tên', 'Name')}>
-          <Input name="name" className={fieldClass} defaultValue={item.name} required />
+          <Input name="name" defaultValue={item.name} required />
         </Field>
         <CartonSpecFields vi={vi} fefco={item.fefcoCode ?? ''} ply={item.ply} />
         <Field label={tx(vi, 'Giá (đ)', 'Price')}>
-          <Input name="price" className={fieldClass} defaultValue={item.priceVnd ?? ''} />
+          <Input name="price" defaultValue={item.priceVnd ?? ''} />
         </Field>
         <Field label={tx(vi, 'Ngưỡng cảnh báo', 'Reorder level')}>
-          <Input name="reorder" className={fieldClass} defaultValue={String(item.reorderLevel)} />
+          <Input name="reorder" defaultValue={String(item.reorderLevel)} />
         </Field>
         <Field label={tx(vi, 'Vị trí để', 'Storage')}>
-          <Input name="location" className={fieldClass} defaultValue={item.storageLocation ?? ''} />
+          <Input name="location" defaultValue={item.storageLocation ?? ''} />
         </Field>
-        <label className="flex items-center gap-2 text-sm text-ink">
-          <input type="checkbox" name="active" defaultChecked={item.isActive} />
-          {tx(vi, 'Đang dùng', 'Active')}
-        </label>
+        <Checkbox name="active" defaultChecked={item.isActive} label={tx(vi, 'Đang dùng', 'Active')} />
         <Button type="submit" disabled={busy}>
           {tx(vi, 'Lưu', 'Save')}
         </Button>
@@ -2414,24 +2340,24 @@ function BagForm({
       <form className="space-y-3" onSubmit={submit}>
         <Banner error={error} notice="" />
         <Field label={tx(vi, 'Mã', 'Code')}>
-          <Input name="code" className={fieldClass} required />
+          <Input name="code" required />
         </Field>
         <Field label={tx(vi, 'Tên', 'Name')}>
-          <Input name="name" className={fieldClass} required />
+          <Input name="name" required />
         </Field>
         <div className="grid grid-cols-2 gap-2">
           <Field label={tx(vi, 'Rộng (cm)', 'Width (cm)')}>
-            <Input name="width" className={fieldClass} required />
+            <Input name="width" required />
           </Field>
           <Field label={tx(vi, 'Dài (cm)', 'Length (cm)')}>
-            <Input name="length" className={fieldClass} required />
+            <Input name="length" required />
           </Field>
         </div>
         <Field label={tx(vi, 'Giá (đ)', 'Price')}>
-          <Input name="price" className={fieldClass} />
+          <Input name="price" />
         </Field>
         <Field label={tx(vi, 'Ngưỡng cảnh báo', 'Reorder level')}>
-          <Input name="reorder" className={fieldClass} defaultValue="10" />
+          <Input name="reorder" defaultValue="10" />
         </Field>
         <Button type="submit" disabled={busy}>
           {tx(vi, 'Lưu', 'Save')}
@@ -2488,34 +2414,29 @@ function BagEditForm({
       <form className="space-y-3" onSubmit={submit}>
         <Banner error={error} notice="" />
         <Field label={tx(vi, 'Tên', 'Name')}>
-          <Input name="name" className={fieldClass} defaultValue={item.name} required />
+          <Input name="name" defaultValue={item.name} required />
         </Field>
         <div className="grid grid-cols-2 gap-2">
           <Field label={tx(vi, 'Rộng (cm)', 'Width (cm)')}>
             <Input
               name="width"
-              className={fieldClass}
               defaultValue={mmToCmInput(item.widthMm)}
             />
           </Field>
           <Field label={tx(vi, 'Dài (cm)', 'Length (cm)')}>
             <Input
               name="length"
-              className={fieldClass}
               defaultValue={mmToCmInput(item.lengthMm)}
             />
           </Field>
         </div>
         <Field label={tx(vi, 'Giá (đ)', 'Price')}>
-          <Input name="price" className={fieldClass} defaultValue={item.priceVnd ?? ''} />
+          <Input name="price" defaultValue={item.priceVnd ?? ''} />
         </Field>
         <Field label={tx(vi, 'Ngưỡng', 'Reorder')}>
-          <Input name="reorder" className={fieldClass} defaultValue={String(item.reorderLevel)} />
+          <Input name="reorder" defaultValue={String(item.reorderLevel)} />
         </Field>
-        <label className="flex items-center gap-2 text-sm text-ink">
-          <input type="checkbox" name="active" defaultChecked={item.isActive} />
-          {tx(vi, 'Đang dùng', 'Active')}
-        </label>
+        <Checkbox name="active" defaultChecked={item.isActive} label={tx(vi, 'Đang dùng', 'Active')} />
         <Button type="submit" disabled={busy}>
           {tx(vi, 'Lưu', 'Save')}
         </Button>
@@ -2568,41 +2489,37 @@ function CushionForm({
       <form className="space-y-3" onSubmit={submit}>
         <Banner error={error} notice="" />
         <Field label={tx(vi, 'Mã', 'Code')}>
-          <Input name="code" className={fieldClass} required />
+          <Input name="code" required />
         </Field>
         <Field label={tx(vi, 'Tên', 'Name')}>
-          <Input name="name" className={fieldClass} required />
+          <Input name="name" required />
         </Field>
         <Field label={tx(vi, 'Loại', 'Type')}>
-          <select name="type" className={fieldClass} defaultValue="bubble_wrap">
-            {CUSHION_TYPES.map((type) => (
-              <option key={type} value={type}>
-                {cushionTypeLabel(type, vi)}
-              </option>
-            ))}
-          </select>
+          <FormSelect
+            name="type"
+            label={tx(vi, 'Loại', 'Type')}
+            defaultValue="bubble_wrap"
+            options={CUSHION_TYPES.map((type) => ({ value: type, label: cushionTypeLabel(type, vi) }))}
+          />
         </Field>
         <Field label={tx(vi, 'Đơn vị', 'Unit')}>
-          <Input name="unit" className={fieldClass} defaultValue="cái" required />
+          <Input name="unit" defaultValue="cái" required />
         </Field>
         <div className="grid grid-cols-2 gap-2">
           <Field label={tx(vi, 'Khối lượng / đơn vị (kg)', 'Weight / unit (kg)')}>
-            <Input name="weight" className={fieldClass} inputMode="decimal" defaultValue="0,001" />
+            <Input name="weight" inputMode="decimal" defaultValue="0,001" />
           </Field>
           <Field label={tx(vi, 'Giá / đơn vị', 'Price / unit')}>
-            <Input name="price" className={fieldClass} defaultValue="0" />
+            <Input name="price" defaultValue="0" />
           </Field>
         </div>
         <Field label={tx(vi, 'Ngưỡng', 'Reorder')}>
-          <Input name="reorder" className={fieldClass} defaultValue="10" />
+          <Input name="reorder" defaultValue="10" />
         </Field>
         <Field label={tx(vi, 'Vị trí để', 'Storage')}>
-          <Input name="location" className={fieldClass} />
+          <Input name="location" />
         </Field>
-        <label className="flex items-center gap-2 text-sm text-ink">
-          <input type="checkbox" name="reusable" />
-          {tx(vi, 'Thu hồi được khi kiểm hàng hoàn', 'Recoverable on return inspection')}
-        </label>
+        <Checkbox name="reusable" label={tx(vi, 'Thu hồi được khi kiểm hàng hoàn', 'Recoverable on return inspection')} />
         <Button type="submit" disabled={busy}>
           {tx(vi, 'Lưu', 'Save')}
         </Button>
@@ -2656,38 +2573,31 @@ function CushionEditForm({
       <form className="space-y-3" onSubmit={submit}>
         <Banner error={error} notice="" />
         <Field label={tx(vi, 'Tên', 'Name')}>
-          <Input name="name" className={fieldClass} defaultValue={item.name} required />
+          <Input name="name" defaultValue={item.name} required />
         </Field>
         <Field label={tx(vi, 'Đơn vị', 'Unit')}>
-          <Input name="unit" className={fieldClass} defaultValue={item.unit} required />
+          <Input name="unit" defaultValue={item.unit} required />
         </Field>
         <div className="grid grid-cols-2 gap-2">
           <Field label={tx(vi, 'Khối lượng / đơn vị (kg)', 'Weight / unit (kg)')}>
             <Input
               name="weight"
-              className={fieldClass}
               inputMode="decimal"
               defaultValue={gToKgInput(item.weightGPerUnit)}
             />
           </Field>
           <Field label={tx(vi, 'Giá / đơn vị', 'Price / unit')}>
-            <Input name="price" className={fieldClass} defaultValue={String(item.priceVndPerUnit)} />
+            <Input name="price" defaultValue={String(item.priceVndPerUnit)} />
           </Field>
         </div>
         <Field label={tx(vi, 'Ngưỡng', 'Reorder')}>
-          <Input name="reorder" className={fieldClass} defaultValue={String(item.reorderLevel)} />
+          <Input name="reorder" defaultValue={String(item.reorderLevel)} />
         </Field>
         <Field label={tx(vi, 'Vị trí để', 'Storage')}>
-          <Input name="location" className={fieldClass} defaultValue={item.storageLocation ?? ''} />
+          <Input name="location" defaultValue={item.storageLocation ?? ''} />
         </Field>
-        <label className="flex items-center gap-2 text-sm text-ink">
-          <input type="checkbox" name="reusable" defaultChecked={item.reusable} />
-          {tx(vi, 'Thu hồi được', 'Recoverable')}
-        </label>
-        <label className="flex items-center gap-2 text-sm text-ink">
-          <input type="checkbox" name="active" defaultChecked={item.isActive} />
-          {tx(vi, 'Đang dùng', 'Active')}
-        </label>
+        <Checkbox name="reusable" defaultChecked={item.reusable} label={tx(vi, 'Thu hồi được', 'Recoverable')} />
+        <Checkbox name="active" defaultChecked={item.isActive} label={tx(vi, 'Đang dùng', 'Active')} />
         <Button type="submit" disabled={busy}>
           {tx(vi, 'Lưu', 'Save')}
         </Button>
@@ -2791,7 +2701,7 @@ function RulesEditor({
   }
 
   return (
-    <div className="space-y-3 rounded-xl border border-hairline bg-surface-1 p-4">
+    <div className="space-y-3 rounded-lg border border-line bg-surface p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-sm font-semibold text-ink">
@@ -2802,7 +2712,7 @@ function RulesEditor({
               ? tx(vi, 'Đang dùng luật mặc định.', 'Using the default rules.')
               : tx(vi, `Phiên bản ${rules.version ?? '—'}`, `Version ${rules.version ?? '—'}`)}
             {dirty ? (
-              <span className="ml-2 font-medium text-amber-700 dark:text-amber-400">
+              <span className="ml-2 font-medium text-warning">
                 · {tx(vi, 'Có thay đổi chưa lưu', 'Unsaved changes')}
               </span>
             ) : null}
@@ -2840,14 +2750,13 @@ function RulesEditor({
                 {tx(vi, 'Huỷ thay đổi', 'Discard')}
               </Button>
             ) : null}
-            <Button onClick={save} disabled={busy || !dirty}>
-              {busy ? <Loader2 aria-hidden className="mr-1.5 h-4 w-4 animate-spin" /> : null}
+            <Button onClick={save} loading={busy} disabled={!dirty}>
               {tx(vi, 'Lưu', 'Save rules')}
             </Button>
           </div>
         ) : null}
       </div>
-      <ul className="divide-y divide-hairline overflow-hidden rounded-lg border border-hairline bg-canvas">
+      <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-surface-sunken">
         {draft.length === 0 ? (
           <li className="px-4 py-6 text-sm text-ink-muted">
             {tx(vi, 'Chưa có luật nào. Bấm "Thêm luật" để bắt đầu.', 'No rules yet. Use "Add rule" to start.')}
@@ -2856,11 +2765,11 @@ function RulesEditor({
         {draft.map((rule, index) => {
           const open = editing === index
           return (
-            <li key={`${rule.materialType}-${index}`} className={cn(open && 'bg-surface-1')}>
+            <li key={`${rule.materialType}-${index}`} className={cn(open && 'bg-surface')}>
               <div className="flex items-center gap-3 px-4 py-3">
-                <button
-                  type="button"
-                  className="group flex min-w-0 flex-1 items-start gap-3 text-left disabled:cursor-default"
+                <Button
+                  variant="ghost"
+                  className="group flex h-auto min-w-0 flex-1 items-start justify-start gap-3 px-0 text-left font-normal whitespace-normal text-ink hover:bg-transparent disabled:cursor-default disabled:opacity-100 [&_svg]:size-4"
                   disabled={!canManage}
                   aria-expanded={open}
                   onClick={() => setEditing(open ? null : index)}
@@ -2869,7 +2778,7 @@ function RulesEditor({
                     <span className="block text-sm font-medium text-ink">
                       {cushionTypeLabel(rule.materialType, vi)}
                     </span>
-                    <span className="mt-0.5 block text-[13px] leading-relaxed text-ink-muted">
+                    <span className="mt-0.5 block text-sm leading-relaxed text-ink-muted">
                       {describeRule(rule, vi)}
                     </span>
                   </span>
@@ -2882,11 +2791,12 @@ function RulesEditor({
                       )}
                     />
                   ) : null}
-                </button>
+                </Button>
                 {canManage ? (
-                  <button
-                    type="button"
-                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-ink-muted transition-colors hover:bg-red-50 hover:text-red-600 focus-visible:outline-2 focus-visible:outline-primary-focus/50 dark:hover:bg-red-950/40"
+                  <Button
+                    variant="ghost"
+                    iconOnly
+                    className="shrink-0 hover:bg-danger-soft hover:text-danger"
                     title={tx(vi, 'Xoá luật', 'Remove rule')}
                     aria-label={tx(vi, `Xoá luật ${cushionTypeLabel(rule.materialType, vi)}`, `Remove ${cushionTypeLabel(rule.materialType, vi)} rule`)}
                     onClick={() => {
@@ -2894,8 +2804,8 @@ function RulesEditor({
                       setEditing(null)
                     }}
                   >
-                    <Trash2 aria-hidden className="h-4 w-4" />
-                  </button>
+                    <Trash2 aria-hidden />
+                  </Button>
                 ) : null}
               </div>
               {open ? (
@@ -2989,26 +2899,29 @@ function RulesEditor({
                                   onChange={(value) => setBand({ quantity: value })}
                                 />
                                 {canManage ? (
-                                  <button
-                                    type="button"
-                                    className="shrink-0 rounded-md px-1.5 py-1 text-ink-muted hover:bg-surface-2 hover:text-ink disabled:invisible"
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    iconOnly
+                                    className="shrink-0 disabled:invisible"
                                     disabled={bands.length <= 1}
                                     aria-label={tx(vi, `Bỏ mức ${String(bandIndex + 1)}`, `Remove band ${String(bandIndex + 1)}`)}
                                     onClick={() =>
                                       updateRow(index, { voidBands: bands.filter((_, i) => i !== bandIndex) })
                                     }
                                   >
-                                    <X aria-hidden className="h-4 w-4" />
-                                  </button>
+                                    <X aria-hidden />
+                                  </Button>
                                 ) : null}
                               </div>
                             )
                           },
                         )}
                         {canManage ? (
-                          <button
-                            type="button"
-                            className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-xs font-medium text-primary hover:bg-surface-2"
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="text-xs text-primary"
                             onClick={() => {
                               const bands = rule.voidBands.length > 0 ? rule.voidBands : [{ minVoidRatio: 0.5, quantity: 2 }]
                               const last = bands[bands.length - 1]
@@ -3022,7 +2935,7 @@ function RulesEditor({
                           >
                             <Plus aria-hidden className="h-3.5 w-3.5" />
                             {tx(vi, 'Thêm mức', 'Add band')}
-                          </button>
+                          </Button>
                         ) : null}
                       </div>
                     ) : (

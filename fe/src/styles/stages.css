@@ -43,7 +43,7 @@
 }
 
 .tone-primary {
-  --tone: var(--app-primary);
+  --tone: var(--ui-primary);
 }
 
 .tone-info {
@@ -53,7 +53,7 @@
 .tone-neutral,
 .tone-default {
   background-color: color-mix(in srgb, currentColor 10%, transparent);
-  color: var(--app-ink-muted);
+  color: var(--ui-ink-muted);
 }
 
 /* ——— Nền và bề mặt: mọi trang trong vỏ app dùng chung tông xanh ——— */
@@ -62,7 +62,7 @@
 .owner-stage,
 html.dark .owner-shell,
 html.dark .owner-stage {
-  background: var(--shell-canvas);
+  background: var(--ui-surface-sunken);
 }
 
 .owner-stage .bg-white,
@@ -71,7 +71,7 @@ html.dark .owner-stage .dark\:bg-slate-950,
 html.dark .owner-stage .dark\:bg-zinc-900,
 html.dark .owner-stage .dark\:bg-zinc-950,
 html.dark .owner-stage .dark\:bg-white\/5 {
-  background-color: var(--ls-card) !important;
+  background-color: var(--ui-surface) !important;
 }
 
 .owner-stage .bg-slate-100,
@@ -84,7 +84,7 @@ html.dark .owner-stage .dark\:bg-slate-800,
 html.dark .owner-stage .dark\:bg-zinc-800,
 html.dark .owner-stage .dark\:hover\:bg-slate-800:hover,
 html.dark .owner-stage .dark\:hover\:bg-zinc-800:hover {
-  background-color: var(--shell-tint) !important;
+  background-color: var(--ui-surface-alt) !important;
 }
 
 .owner-stage .border-slate-100,
@@ -98,12 +98,11 @@ html.dark .owner-stage .dark\:border-slate-700,
 html.dark .owner-stage .dark\:border-slate-800,
 html.dark .owner-stage .dark\:border-zinc-700,
 html.dark .owner-stage .dark\:border-zinc-800 {
-  border-color: var(--ls-card-border) !important;
+  border-color: var(--ui-line) !important;
 }
 
-/* Khối bên trong dùng bg-canvas thì là mặt thẻ; riêng khung trang (flex-1) giữ trong suốt để lộ nền xanh */
+/* Khối nội dung trong khung trang là mặt thẻ; khung trang không tô nền để lộ nền xanh */
 .owner-stage .bg-surface,
-.owner-stage .bg-canvas:not(.flex-1),
 .pack-action-bar,
 .ship-bench-side .ship-summary-card,
 .ship-status-bar,
@@ -116,12 +115,12 @@ html.dark .ship-status-bar,
 html.dark .ship-foot,
 html.dark .pack-bench,
 html.dark .owner-panel {
-  background-color: var(--ls-card) !important;
+  background-color: var(--ui-surface) !important;
 }
 
 .ship-status-bar button[aria-current='true'],
 html.dark .ship-status-bar button[aria-current='true'] {
-  background: var(--shell-tint);
+  background: var(--ui-surface-alt);
 }
 
 /* Màn Đóng gói: cột 3D rộng hơn cột chi tiết, khối cao theo màn hình */
@@ -132,38 +131,11 @@ html.dark .ship-status-bar button[aria-current='true'] {
   }
 }
 
-.owner-stage h1 {
-  font-family: 'Lora', 'Be Vietnam Pro', 'Segoe UI', Georgia, serif;
-}
-
 /* Sidebar cuộn được nhưng không hiện thanh cuộn */
 
 /* ——— Sidebar nền đậm, giống nhau ở cả chế độ sáng và tối ——— */
 
 /* ——— Tổng quan ——— */
-
-.dash-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.dash-title {
-  margin: 2px 0 0;
-  font-family: 'Lora', 'Be Vietnam Pro', 'Segoe UI', Georgia, serif;
-  font-size: clamp(1.8rem, 2.8vw, 2.4rem);
-  font-weight: 600;
-  letter-spacing: -0.015em;
-  color: var(--ls-ink);
-}
-
-.dash-date {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--brand);
-}
 
 .dash-controls {
   display: flex;
@@ -175,9 +147,9 @@ html.dark .ship-status-bar button[aria-current='true'] {
 .dash-segment {
   display: inline-flex;
   gap: 2px;
-  border: 1px solid var(--ls-card-border);
+  border: 1px solid var(--ui-line);
   border-radius: 10px;
-  background: var(--ls-card);
+  background: var(--ui-surface);
   padding: 3px;
 }
 
@@ -186,49 +158,49 @@ html.dark .ship-status-bar button[aria-current='true'] {
   padding: 6px 12px;
   font-size: 13px;
   font-weight: 500;
-  color: var(--ls-muted);
+  color: var(--ui-ink-subtle);
 }
 
 .dash-segment button:hover {
-  color: var(--ls-ink);
+  color: var(--ui-ink);
 }
 
 .owner-stage .dash-segment button.is-active {
-  background: var(--brand);
-  color: var(--brand-fg);
+  background: var(--ui-primary);
+  color: var(--ui-on-primary);
 }
 
 .dash-field {
-  border: 1px solid var(--ls-card-border);
+  border: 1px solid var(--ui-line);
   border-radius: 10px;
-  background: var(--ls-card);
+  background: var(--ui-surface);
   padding: 7px 10px;
   font-size: 13px;
-  color: var(--ls-ink);
+  color: var(--ui-ink);
 }
 
 .dash-note {
   font-size: 12px;
-  color: var(--ls-muted);
+  color: var(--ui-ink-subtle);
 }
 
 .dash-section-title {
   margin: 0 0 10px;
   font-size: 15px;
   font-weight: 600;
-  color: var(--ls-ink);
+  color: var(--ui-ink);
 }
 
 .dash-section-title small {
   margin-left: 8px;
   font-size: 12px;
   font-weight: 400;
-  color: var(--ls-muted);
+  color: var(--ui-ink-subtle);
 }
 
 .dash-empty {
   font-size: 13px;
-  color: var(--ls-muted);
+  color: var(--ui-ink-subtle);
 }
 
 /* Việc gấp */
@@ -252,15 +224,15 @@ html.dark .ship-status-bar button[aria-current='true'] {
   gap: 12px;
   border: 1px solid color-mix(in srgb, var(--tone) 35%, transparent);
   border-radius: 12px;
-  background: color-mix(in srgb, var(--tone) 9%, var(--ls-card));
+  background: color-mix(in srgb, var(--tone) 9%, var(--ui-surface));
   padding: 12px 14px;
   text-align: left;
-  color: var(--ls-ink);
+  color: var(--ui-ink);
   transition: background 0.15s ease, transform 0.15s ease;
 }
 
 .dash-alert:hover {
-  background: color-mix(in srgb, var(--tone) 16%, var(--ls-card));
+  background: color-mix(in srgb, var(--tone) 16%, var(--ui-surface));
   transform: translateY(-1px);
 }
 
@@ -294,11 +266,11 @@ html.dark .ship-status-bar button[aria-current='true'] {
   gap: 8px;
   border: 1px solid color-mix(in srgb, var(--status-good) 35%, transparent);
   border-radius: 12px;
-  background: color-mix(in srgb, var(--status-good) 9%, var(--ls-card));
+  background: color-mix(in srgb, var(--status-good) 9%, var(--ui-surface));
   padding: 12px 14px;
   font-size: 13px;
   font-weight: 500;
-  color: var(--ls-ink);
+  color: var(--ui-ink);
 }
 
 .dash-clear svg {
@@ -315,10 +287,10 @@ html.dark .ship-status-bar button[aria-current='true'] {
 .dash-stage {
   --tone: var(--stage-ship);
   overflow: hidden;
-  border: 1px solid var(--ls-card-border);
+  border: 1px solid var(--ui-line);
   border-top: 3px solid var(--tone);
   border-radius: 12px;
-  background: var(--ls-card);
+  background: var(--ui-surface);
 }
 
 .dash-stage[data-stage='pick'] {
@@ -357,7 +329,7 @@ html.dark .ship-status-bar button[aria-current='true'] {
   flex: 1;
   font-size: 14px;
   font-weight: 600;
-  color: var(--ls-ink);
+  color: var(--ui-ink);
 }
 
 .dash-stage-total {
@@ -365,7 +337,7 @@ html.dark .ship-status-bar button[aria-current='true'] {
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   line-height: 1;
-  color: var(--ls-ink);
+  color: var(--ui-ink);
 }
 
 .dash-stage-rows {
@@ -383,24 +355,24 @@ html.dark .ship-status-bar button[aria-current='true'] {
   border-radius: 8px;
   padding: 6px 8px;
   font-size: 13px;
-  color: var(--ls-muted);
+  color: var(--ui-ink-subtle);
 }
 
 .dash-stage-rows button:hover {
   background: color-mix(in srgb, var(--tone) 10%, transparent);
-  color: var(--ls-ink);
+  color: var(--ui-ink);
 }
 
 .dash-stage-rows b {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  color: var(--ls-ink);
+  color: var(--ui-ink);
 }
 
 .dash-stage-idle {
   padding: 0 14px 14px;
   font-size: 13px;
-  color: var(--ls-muted);
+  color: var(--ui-ink-subtle);
 }
 
 /* Số liệu */
@@ -411,10 +383,10 @@ html.dark .ship-status-bar button[aria-current='true'] {
 }
 
 .dash-metric {
-  --tone: var(--brand);
-  border: 1px solid var(--ls-card-border);
+  --tone: var(--ui-primary);
+  border: 1px solid var(--ui-line);
   border-radius: 12px;
-  background: var(--ls-card);
+  background: var(--ui-surface);
   padding: 14px 16px;
 }
 
@@ -424,7 +396,7 @@ html.dark .ship-status-bar button[aria-current='true'] {
   justify-content: space-between;
   gap: 8px;
   font-size: 13px;
-  color: var(--ls-muted);
+  color: var(--ui-ink-subtle);
 }
 
 .dash-metric-icon {
@@ -444,7 +416,7 @@ html.dark .ship-status-bar button[aria-current='true'] {
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
-  color: var(--ls-ink);
+  color: var(--ui-ink);
 }
 
 .dash-metric-change {
@@ -467,13 +439,13 @@ html.dark .ship-status-bar button[aria-current='true'] {
 .dash-metric-hint {
   margin: 4px 0 0;
   font-size: 12px;
-  color: var(--ls-muted);
+  color: var(--ui-ink-subtle);
 }
 
 .owner-stage .dash-metric-hero {
   --tone: #ffffff;
-  --ls-ink: #ffffff;
-  --ls-muted: #ccfbf1;
+  --ui-ink: #ffffff;
+  --ui-ink-subtle: #ccfbf1;
   --status-good: #99f6e4;
   --status-danger: #fecaca;
   border-color: transparent;
@@ -486,9 +458,9 @@ html.dark .owner-stage .dash-metric-hero {
 
 /* Khối chung */
 .dash-card {
-  border: 1px solid var(--ls-card-border);
+  border: 1px solid var(--ui-line);
   border-radius: 12px;
-  background: var(--ls-card);
+  background: var(--ui-surface);
   padding: 16px;
 }
 
@@ -499,14 +471,14 @@ html.dark .owner-stage .dash-metric-hero {
   margin: 0;
   font-size: 14px;
   font-weight: 600;
-  color: var(--ls-ink);
+  color: var(--ui-ink);
 }
 
 .dash-link {
   margin-left: auto;
   font-size: 12px;
   font-weight: 500;
-  color: var(--brand);
+  color: var(--ui-primary);
 }
 
 .dash-link:hover {
@@ -524,7 +496,7 @@ html.dark .owner-stage .dash-metric-hero {
   flex-wrap: wrap;
   gap: 14px;
   font-size: 12px;
-  color: var(--ls-muted);
+  color: var(--ui-ink-subtle);
 }
 
 .dash-legend span {
@@ -559,18 +531,18 @@ html.dark .owner-stage .dash-metric-hero {
   position: absolute;
   right: 0;
   left: 0;
-  border-top: 1px solid var(--ls-card-border);
+  border-top: 1px solid var(--ui-line);
 }
 
 .dash-grid span {
   position: absolute;
   top: -8px;
   left: 0;
-  background: var(--ls-card);
+  background: var(--ui-surface);
   padding-right: 6px;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
-  color: var(--ls-muted);
+  color: var(--ui-ink-subtle);
 }
 
 .dash-bars {
@@ -592,7 +564,7 @@ html.dark .owner-stage .dash-metric-hero {
 }
 
 .dash-col.is-active {
-  background: color-mix(in srgb, var(--ls-muted) 14%, transparent);
+  background: color-mix(in srgb, var(--ui-ink-subtle) 14%, transparent);
 }
 
 .dash-bar {
@@ -616,7 +588,7 @@ html.dark .owner-stage .dash-metric-hero {
   margin-top: 6px;
   padding-left: 44px;
   font-size: 11px;
-  color: var(--ls-muted);
+  color: var(--ui-ink-subtle);
 }
 
 .dash-tooltip {
@@ -624,18 +596,18 @@ html.dark .owner-stage .dash-metric-hero {
   top: 4px;
   z-index: 5;
   min-width: 190px;
-  border: 1px solid var(--ls-card-border);
+  border: 1px solid var(--ui-line);
   border-radius: 10px;
-  background: var(--ls-card-solid);
+  background: var(--ui-surface);
   box-shadow: 0 8px 24px rgba(21, 45, 53, 0.16);
   padding: 8px 10px;
   font-size: 12px;
-  color: var(--ls-muted);
+  color: var(--ui-ink-subtle);
   pointer-events: none;
 }
 
 .dash-tooltip strong {
-  color: var(--ls-ink);
+  color: var(--ui-ink);
 }
 
 .dash-tooltip p {
@@ -649,7 +621,7 @@ html.dark .owner-stage .dash-metric-hero {
   margin-left: auto;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  color: var(--ls-ink);
+  color: var(--ui-ink);
 }
 
 /* Theo sàn: thanh độ dài theo doanh thu, tên sàn nằm trên chữ nên một màu là đủ */
@@ -663,7 +635,7 @@ html.dark .owner-stage .dash-metric-hero {
   justify-content: space-between;
   gap: 8px;
   font-size: 13px;
-  color: var(--ls-ink);
+  color: var(--ui-ink);
 }
 
 .dash-platform-row b {
@@ -690,15 +662,15 @@ html.dark .owner-stage .dash-metric-hero {
   padding-bottom: 8px;
   font-size: 12px;
   font-weight: 500;
-  color: var(--ls-muted);
+  color: var(--ui-ink-subtle);
 }
 
 .dash-table td {
-  border-top: 1px solid var(--ls-card-border);
+  border-top: 1px solid var(--ui-line);
   padding: 8px 0;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
-  color: var(--ls-ink);
+  color: var(--ui-ink);
 }
 
 /* ===== Màn Đóng gói: đầu trang gọn, chi tiết nhóm dễ đọc, cột 3D cuộn được ===== */
@@ -719,7 +691,7 @@ html.dark .owner-stage .dash-metric-hero {
 .pack-facts dt {
   margin-bottom: 2px;
   font-size: 11px;
-  color: var(--ls-muted);
+  color: var(--ui-ink-subtle);
 }
 
 /* Cột 3D: khung xem cao cố định, phần dưới (vật tư, hướng dẫn, so sánh) cuộn được — ẩn thanh cuộn */
@@ -729,32 +701,6 @@ html.dark .owner-stage .dash-metric-hero {
 
 .pack-viewer {
   height: clamp(17rem, 46vh, 28rem);
-}
-
-.pack-aside-tabs {
-  display: flex;
-  gap: 2px;
-  margin-top: 12px;
-  padding: 3px;
-  border: 1px solid var(--ls-card-border);
-  border-radius: 9px;
-}
-
-.pack-aside-tabs button {
-  flex: 1;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  padding: 5px 8px;
-  font-size: 12px;
-  color: var(--ls-ink);
-  cursor: pointer;
-}
-
-.pack-aside-tabs button[aria-selected='true'] {
-  background: var(--shell-tint, color-mix(in srgb, var(--ls-cta) 16%, transparent));
-  color: var(--ls-cta);
-  font-weight: 600;
 }
 
 @media (min-width: 1024px) {
@@ -789,125 +735,10 @@ html.dark .owner-stage .dash-metric-hero {
 /* Danh sách bước cuộn riêng dưới khung 3D: thanh cuộn mảnh để người dùng biết còn bước phía dưới. */
 .pack-guide-scroll {
   scrollbar-width: thin;
-  scrollbar-color: var(--ls-card-border) transparent;
-}
-
-/* Chỉnh lần 3: thanh tab chia đều chiều ngang, nút Tải lại cao bằng thanh, tab đang chọn nổi rõ */
-
-/* Thanh tab hàng đợi: gạch chân phẳng trên đường kẻ, số đếm dạng viên; Tải lại nằm cuối hàng. */
-.pack-tabs-row {
-  display: flex;
-  align-items: flex-end;
-  gap: 12px;
-  border-bottom: 1px solid var(--ls-card-border);
-}
-
-.pack-tabs {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  gap: 2px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.pack-tabs::-webkit-scrollbar {
-  display: none;
-}
-
-.pack-tabs button {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  gap: 7px;
-  margin-bottom: -1px;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: none;
-  padding: 10px 10px 11px;
-  font-size: 14px;
-  font-weight: 500;
-  white-space: nowrap;
-  color: var(--ls-muted);
-  cursor: pointer;
-  transition: color 0.15s, border-color 0.15s;
-}
-
-.pack-tabs button:hover {
-  color: var(--ls-ink);
-  border-bottom-color: var(--ls-card-border);
-}
-
-.pack-tabs button:focus-visible {
-  outline: 2px solid var(--ls-cta);
-  outline-offset: -2px;
-  border-radius: 6px 6px 0 0;
-}
-
-.pack-tabs button[aria-current='page'] {
-  color: var(--ls-ink);
-  font-weight: 600;
-  border-bottom-color: var(--ls-cta);
-}
-
-.pack-tab-count {
-  min-width: 1.5rem;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--ls-muted) 14%, transparent);
-  padding: 1px 7px;
-  font-size: 12px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  text-align: center;
-  color: var(--ls-muted);
-}
-
-.pack-tab-count.is-zero {
-  background: transparent;
-  font-weight: 500;
-}
-
-.pack-tabs button[aria-current='page'] .pack-tab-count {
-  background: color-mix(in srgb, var(--ls-cta) 16%, transparent);
-  color: var(--ls-cta);
-}
-
-.pack-tabs-refresh {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 6px;
-  border: 0;
-  border-radius: 8px;
-  background: none;
-  padding: 6px 10px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--ls-muted);
-  cursor: pointer;
-}
-
-.pack-tabs-refresh:hover {
-  background: color-mix(in srgb, var(--ls-cta) 8%, transparent);
-  color: var(--ls-ink);
-}
-
-.pack-tabs-refresh:focus-visible {
-  outline: 2px solid var(--ls-cta);
-  outline-offset: 1px;
+  scrollbar-color: var(--ui-line) transparent;
 }
 
 /* Màn hẹp: Tải lại chỉ còn icon để nhường chỗ cho tab. */
-@media (max-width: 1700px) {
-  .pack-tabs-refresh .pack-tabs-refresh-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-  }
-}
 
 /* Hàng đợi: không kẻ ô nặng, chỉ kẻ mảnh giữa các dòng; dòng chọn nền teal nhạt + vạch trái. */
 .pack-queue-item {
@@ -923,16 +754,16 @@ li + li > .pack-queue-item::before {
   top: 0;
   right: 14px;
   left: 16px;
-  border-top: 1px solid color-mix(in srgb, var(--ls-card-border) 70%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--ui-line) 70%, transparent);
 }
 
 .pack-queue-item:hover {
-  background: color-mix(in srgb, var(--ls-cta) 5%, transparent);
+  background: color-mix(in srgb, var(--ui-primary) 5%, transparent);
 }
 
 .pack-queue-item[aria-current='true'] {
-  background: color-mix(in srgb, var(--ls-cta) 10%, transparent);
-  box-shadow: inset 3px 0 0 var(--ls-cta);
+  background: color-mix(in srgb, var(--ui-primary) 10%, transparent);
+  box-shadow: inset 3px 0 0 var(--ui-primary);
 }
 
 .pack-queue-item[aria-current='true']::before,
@@ -946,70 +777,4 @@ li:has(> .pack-queue-item[aria-current='true']) + li > .pack-queue-item::before 
   height: clamp(14rem, 34vh, 24rem);
 }
 
-.pack-aside-tabs {
-  flex-shrink: 0;
-  gap: 4px;
-  margin-top: 10px;
-  margin-bottom: 8px;
-  padding: 0;
-  border: 0;
-  border-bottom: 1px solid var(--ls-card-border);
-  border-radius: 0;
-}
-
-.pack-aside-tabs button {
-  flex: 0 0 auto;
-  margin-bottom: -1px;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  padding: 7px 10px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--ls-muted);
-}
-
-.pack-aside-tabs button:hover {
-  color: var(--ls-ink);
-}
-
-.pack-aside-tabs button[aria-selected='true'] {
-  background: none;
-  border-bottom-color: var(--ls-cta);
-  color: var(--ls-ink);
-  font-weight: 600;
-}
-
 /* Bấm chuột không để lại viền đen; bàn phím vẫn có viền teal. */
-.pack-aside-tabs button:focus {
-  outline: none;
-}
-
-.pack-aside-tabs button:focus-visible {
-  outline: 2px solid var(--ls-cta);
-  outline-offset: -2px;
-}
-
-.pack-aside-tabs {
-  align-items: center;
-}
-
-.pack-aside-tabs .pack-aside-tabs-action {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-left: auto;
-  margin-bottom: 0;
-  border: 0;
-  border-radius: 6px;
-  padding: 5px 8px;
-  font-weight: 500;
-  color: var(--ls-cta);
-}
-
-.pack-aside-tabs .pack-aside-tabs-action:hover {
-  background: color-mix(in srgb, var(--ls-cta) 8%, transparent);
-}
-
-.pack-aside-tabs .pack-aside-tabs-action:disabled {
-  opacity: 0.5;
-}

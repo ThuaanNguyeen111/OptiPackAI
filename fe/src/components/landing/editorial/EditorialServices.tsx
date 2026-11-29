@@ -38,14 +38,14 @@ export function EditorialServices(): ReactNode {
     <section id="services" className="ed-section">
       <h2 className="ed-title">Hệ thống làm những việc gì</h2>
 
-      <div className="mt-10 grid gap-x-10 gap-y-8 border-t border-[var(--ed-line)] pt-8 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="mt-10 grid gap-x-10 gap-y-8 border-t border-ed-line pt-8 sm:grid-cols-2 lg:grid-cols-3">
         {SERVICES.map((item) => (
           <article key={item.no}>
-            <p className="ed-display m-0 text-sm tabular-nums text-[var(--ed-muted)]">{item.no}</p>
-            <h3 className="m-0 mt-2 text-lg font-semibold tracking-tight text-[var(--ed-ink)]">
+            <p className="ed-display m-0 text-sm tabular-nums text-ed-muted">{item.no}</p>
+            <h3 className="m-0 mt-2 text-lg font-semibold tracking-tight text-ed-ink">
               {item.title}
             </h3>
-            <p className="m-0 mt-2 text-[15px] leading-relaxed text-[var(--ed-ink-soft)]">
+            <p className="m-0 mt-2 text-[15px] leading-relaxed text-ed-ink-soft">
               {item.body}
             </p>
           </article>

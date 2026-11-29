@@ -221,6 +221,7 @@ class ApiOverviewRepository implements OverviewRepository {
       code: pickString(m, ['platformOrderId']),
       platform: pickString(m, ['platform']),
       status: orderStatusLabel(pickString(m, ['status'])),
+      statusCode: pickString(m, ['status']),
       recipient: pickString(m, ['recipientName']),
       phone: pickString(m, ['recipientPhone']),
       address: address,

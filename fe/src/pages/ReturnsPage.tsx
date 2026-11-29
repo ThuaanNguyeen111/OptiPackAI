@@ -1,9 +1,11 @@
+import { StatusBadge } from '../components/ui/StatusBadge'
 import { useAbortPrevious } from '../hooks/useAbortPrevious'
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useToast } from '../components/ui/toast-context'
+import type { NoticeTone } from '../components/ui/tone-styles'
 import {
   AlertTriangle,
   CheckCircle2,
-  Loader2,
   PackageX,
   Printer,
   RefreshCw,
@@ -20,12 +22,11 @@ import {
 import { useAuth } from '../context/use-auth'
 import { UserRole } from '../types/auth'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
-import { Badge } from '../components/ui/Badge'
+import { PageHeader } from '../components/ui/PageHeader'
 import { Button } from '../components/ui/Button'
 import { usePortal } from '../context/use-portal'
 import { formatApiError, isRequestCanceled } from '../lib/api'
 import { cn } from '../lib/cn'
-import { returnStatusTone } from '../lib/stage-colors'
 import { useLocalQueuePagination } from '../hooks/useLocalQueuePagination'
 import { QueuePaginationBar } from '../components/ui/QueuePaginationBar'
 import {
@@ -35,6 +36,9 @@ import {
 } from '../types/returns'
 import { formatDateTime } from '../utils/format'
 import { displayRef } from '../utils/displayRef'
+import { Input, Textarea } from '../components/ui/Input'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/Table'
+import { Spinner, LoadingSkeleton } from '../components/ui/Spinner'
 
 const STATUS_FILTERS = [
   'requested',
@@ -72,6 +76,7 @@ function openPrintDocument(title: string, body: string): boolean {
     return false
   }
   doc.open()
+  /* eslint-disable no-restricted-syntax -- bản in chạy trong khung riêng, không có token */
   doc.write(`<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>
 <style>
   body{font-family:system-ui,sans-serif;color:#152d35;padding:24px}
@@ -80,6 +85,7 @@ function openPrintDocument(title: string, body: string): boolean {
   table{width:100%;border-collapse:collapse;margin-top:12px}
   th,td{border:1px solid #d5dde0;padding:6px 8px;font-size:12px;text-align:left}
 </style></head><body>${body}</body></html>`)
+  /* eslint-enable no-restricted-syntax */
   doc.close()
   const win = frame.contentWindow
   if (!win) {
@@ -126,7 +132,11 @@ export function ReturnsPage({
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [actionNote, setActionNote] = useState('')
-  const [toast, setToast] = useState<string | null>(null)
+  const { toast: pushToast } = useToast()
+  const showToast = useCallback(
+    (message: string, tone: NoticeTone = 'success') => pushToast({ message, tone }),
+    [pushToast],
+  )
 
   const nextSignal = useAbortPrevious()
 
@@ -159,12 +169,6 @@ export function ReturnsPage({
     }, 0)
     return () => window.clearTimeout(timer)
   }, [load])
-
-  useEffect(() => {
-    if (!toast) return
-    const t = window.setTimeout(() => setToast(null), 4000)
-    return () => window.clearTimeout(t)
-  }, [toast])
 
   const visibleItems = useMemo(
     () => items.filter((row) => slipMatchesQuery(row, query)),
@@ -221,7 +225,7 @@ export function ReturnsPage({
                .join('')}</tbody></table>`,
           )
     if (!printed) {
-      setToast(vi ? 'Không mở được hộp thoại in.' : 'Could not open the print dialog.')
+      showToast(vi ? 'Không mở được hộp thoại in.' : 'Could not open the print dialog.', 'danger')
     }
   }
 
@@ -233,11 +237,11 @@ export function ReturnsPage({
         expected_version: selected.version,
         note: actionNote.trim() || undefined,
       })
-      setToast(vi ? 'Đã duyệt phiếu trả hàng.' : 'Return request approved.')
+      showToast(vi ? 'Đã duyệt phiếu trả hàng.' : 'Return request approved.')
       setActionNote('')
       await load()
     } catch (err: unknown) {
-      setToast(formatApiError(err))
+      showToast(formatApiError(err), 'danger')
     } finally {
       setBusy(false)
     }
@@ -247,11 +251,10 @@ export function ReturnsPage({
     if (!selected || selected.status !== 'requested') return
     const note = actionNote.trim()
     if (note.length < 3) {
-      setToast(
+      showToast(
         vi
           ? 'Từ chối cần ghi lý do (tối thiểu 3 ký tự).'
-          : 'Reject requires a note (min 3 characters).',
-      )
+          : 'Reject requires a note (min 3 characters).', 'warning')
       return
     }
     setBusy(true)
@@ -260,11 +263,11 @@ export function ReturnsPage({
         expected_version: selected.version,
         note,
       })
-      setToast(vi ? 'Đã từ chối phiếu trả hàng.' : 'Return request rejected.')
+      showToast(vi ? 'Đã từ chối phiếu trả hàng.' : 'Return request rejected.')
       setActionNote('')
       await load()
     } catch (err: unknown) {
-      setToast(formatApiError(err))
+      showToast(formatApiError(err), 'danger')
     } finally {
       setBusy(false)
     }
@@ -274,7 +277,7 @@ export function ReturnsPage({
     if (!selected || selected.status !== 'awaiting_receipt') return
     const note = actionNote.trim()
     if (!note) {
-      setToast(vi ? 'Hủy phiếu phải ghi lý do.' : 'Cancel requires a reason.')
+      showToast(vi ? 'Hủy phiếu phải ghi lý do.' : 'Cancel requires a reason.', 'warning')
       return
     }
     setBusy(true)
@@ -283,11 +286,11 @@ export function ReturnsPage({
         expected_version: selected.version,
         note,
       })
-      setToast(vi ? 'Đã hủy phiếu.' : 'Slip canceled.')
+      showToast(vi ? 'Đã hủy phiếu.' : 'Slip canceled.')
       setActionNote('')
       await load()
     } catch (err: unknown) {
-      setToast(formatApiError(err))
+      showToast(formatApiError(err), 'danger')
     } finally {
       setBusy(false)
     }
@@ -298,14 +301,14 @@ export function ReturnsPage({
     setBusy(true)
     try {
       await createReplacementReturn(selected.id)
-      setToast(
+      showToast(
         vi
           ? 'Đã tạo lại đơn thay thế. Nhóm đơn mới đi luồng lấy hàng.'
           : 'Replacement order created. The new group enters picking.',
       )
       await load()
     } catch (err: unknown) {
-      setToast(formatApiError(err))
+      showToast(formatApiError(err), 'danger')
     } finally {
       setBusy(false)
     }
@@ -330,22 +333,18 @@ export function ReturnsPage({
 
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto portal-gutter py-6">
         <div className="mx-auto flex h-full w-full max-w-7xl flex-col">
-          <div className="mb-4 flex items-center justify-between gap-3">
-            <h1 className="text-lg font-bold text-ink">
-              {vi ? 'Phiếu trả hàng' : 'Return requests'}
-            </h1>
-          </div>
-          <p className="mb-4 rounded-xl border border-hairline bg-surface-2 px-4 py-3 text-sm text-ink-soft">
+          <PageHeader className="mb-4" title={vi ? 'Phiếu trả hàng' : 'Return requests'} />
+          <p className="mb-4 rounded-lg border border-line bg-surface-alt px-4 py-3 text-sm text-ink-soft">
             {vi
               ? 'Phiếu trả/đổi do khách gửi trên website AURELLE và tự hiện ở đây. Giao thất bại thì hệ thống tự tạo phiếu trả hàng.'
               : 'Return/exchange requests are submitted by customers on the AURELLE website and appear here automatically. Failed deliveries create a return slip automatically.'}
           </p>
 
           <div className="flex min-h-0 flex-1 flex-col gap-4 lg:flex-row lg:items-stretch">
-          <section className="owner-panel flex h-full min-h-[550px] min-w-0 flex-1 flex-col overflow-hidden rounded-2xl">
-            <div className="flex w-full min-w-0 flex-nowrap items-center gap-3 overflow-hidden border-b border-hairline px-4 py-3">
+          <section className="owner-panel flex h-full min-h-[550px] min-w-0 flex-1 flex-col overflow-hidden rounded-lg">
+            <div className="flex w-full min-w-0 flex-nowrap items-center gap-3 overflow-hidden border-b border-line px-4 py-3">
               <div
-                className="flex w-0 min-w-0 max-w-full flex-1 cursor-grab touch-pan-x flex-nowrap overflow-x-auto overflow-y-hidden rounded-lg bg-surface-2 p-0.5 [scrollbar-width:none] active:cursor-grabbing [&::-webkit-scrollbar]:hidden"
+                className="flex w-0 min-w-0 max-w-full flex-1 cursor-grab touch-pan-x flex-nowrap overflow-x-auto overflow-y-hidden rounded-lg bg-surface-alt p-0.5 [scrollbar-width:none] active:cursor-grabbing [&::-webkit-scrollbar]:hidden"
                 onWheel={(event) => {
                   const row = event.currentTarget
                   if (row.scrollWidth <= row.clientWidth) return
@@ -385,32 +384,28 @@ export function ReturnsPage({
                       ? { vi: 'Tất cả', en: 'All' }
                       : RETURN_STATUS_LABELS[id]
                   return (
-                    <button
+                    <Button
+                      variant={statusFilter === id ? 'primary' : 'ghost'}
+                      size="sm"
                       key={id}
-                      type="button"
                       onClick={() => setStatusFilter(id)}
-                      className={cn(
-                        'shrink-0 cursor-pointer rounded-md px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap',
-                        statusFilter === id
-                          ? 'bg-white text-ink shadow-xs dark:bg-zinc-800'
-                          : 'text-ink-muted',
-                      )}
+                      className="shrink-0 whitespace-nowrap text-xs"
                     >
                       {label ? (vi ? label.vi : label.en) : id}
-                    </button>
+                    </Button>
                   )
                 })}
               </div>
               <div className="flex shrink-0 items-center gap-2">
                 <div className="relative w-44 lg:w-64">
                   <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted" />
-                  <input
+                  <Input
                     type="search"
                     value={query}
                     onChange={(event) => setQuery(event.target.value)}
                     placeholder={vi ? 'Tìm mã RMA / SKU...' : 'Search RMA / SKU...'}
                     aria-label={vi ? 'Tìm mã RMA hoặc SKU' : 'Search RMA or SKU'}
-                    className="h-9 w-full rounded-lg border border-hairline bg-canvas pr-3 pl-8 text-xs text-ink"
+                    className="w-full pr-3 pl-8"
                   />
                 </div>
                 <Button
@@ -427,12 +422,9 @@ export function ReturnsPage({
 
             <div className="min-h-0 flex-1 overflow-auto">
               {loading ? (
-                <div className="flex items-center justify-center gap-2 py-16 text-sm text-ink-muted">
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  {vi ? 'Đang tải…' : 'Loading…'}
-                </div>
+                <LoadingSkeleton label={vi ? 'Đang tải…' : 'Loading…'} rows={6} className="p-4" />
               ) : error ? (
-                <div className="m-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+                <div className="m-4 rounded-lg border border-danger/40 bg-danger-soft px-4 py-3 text-sm text-danger">
                   {error}
                 </div>
               ) : visibleItems.length === 0 ? (
@@ -449,70 +441,63 @@ export function ReturnsPage({
                   </p>
                 </div>
               ) : (
-                <table className="w-full min-w-[560px] text-left text-sm">
-                  <thead className="sticky top-0 z-10 border-b border-hairline bg-surface-2/95">
-                    <tr className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                      <th className="px-4 py-3">RMA</th>
-                      <th className="px-3 py-3">{vi ? 'Loại' : 'Type'}</th>
-                      <th className="px-3 py-3">{vi ? 'Trạng thái' : 'Status'}</th>
-                      <th className="px-3 py-3">{vi ? 'Nhóm đơn' : 'Group'}</th>
-                      <th className="px-4 py-3">{vi ? 'Tạo lúc' : 'Created'}</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-hairline">
+                <Table className="w-full min-w-[560px] text-left text-sm">
+                  <TableHeader className="sticky top-0 z-10 border-b border-line bg-surface-alt/95">
+                    <TableRow className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                      <TableHead className="px-4 py-3">RMA</TableHead>
+                      <TableHead className="px-3 py-3">{vi ? 'Loại' : 'Type'}</TableHead>
+                      <TableHead className="px-3 py-3">{vi ? 'Trạng thái' : 'Status'}</TableHead>
+                      <TableHead className="px-3 py-3">{vi ? 'Nhóm đơn' : 'Group'}</TableHead>
+                      <TableHead className="px-4 py-3">{vi ? 'Tạo lúc' : 'Created'}</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody className="divide-y divide-line">
                     {queuePaging.pagedItems.map((row) => {
                       const selectedRow = selected?.id === row.id
                       const typeLabel = RETURN_TYPE_LABELS[row.type]
-                      const statusLabel = RETURN_STATUS_LABELS[row.status]
                       return (
-                        <tr
+                        <TableRow
                           key={row.id}
                           onClick={() => setSelectedId(row.id)}
                           className={cn(
                             'cursor-pointer transition-colors',
                             selectedRow
-                              ? 'bg-teal-50/80 dark:bg-teal-950/30'
-                              : 'hover:bg-surface-2/80',
+                              ? 'bg-primary-soft'
+                              : 'hover:bg-surface-alt/80',
                           )}
                         >
-                          <td className="px-4 py-3 font-mono text-xs font-semibold">
+                          <TableCell className="px-4 py-3 font-mono text-xs font-semibold">
                             {displayRef(row.rmaCode)}
-                          </td>
-                          <td className="px-3 py-3 text-xs">
+                          </TableCell>
+                          <TableCell className="px-3 py-3 text-xs">
                             {typeLabel
                               ? vi
                                 ? typeLabel.vi
                                 : typeLabel.en
                               : row.type}
-                          </td>
-                          <td className="px-3 py-3">
-                            <Badge tone={returnStatusTone(row.status)}>
-                              {statusLabel
-                                ? vi
-                                  ? statusLabel.vi
-                                  : statusLabel.en
-                                : row.status}
-                            </Badge>
-                          </td>
-                          <td className="px-3 py-3 font-mono text-xs text-ink-muted">
+                          </TableCell>
+                          <TableCell className="px-3 py-3">
+                            <StatusBadge domain="return" status={row.status} locale={vi ? 'vi' : 'en'} />
+                          </TableCell>
+                          <TableCell className="px-3 py-3 font-mono text-xs text-ink-muted">
                             {displayRef(row.orderGroupCode)}
-                          </td>
-                          <td className="px-4 py-3 text-xs text-ink-muted">
+                          </TableCell>
+                          <TableCell className="px-4 py-3 text-xs text-ink-muted">
                             {row.createdAt
                               ? formatDateTime(row.createdAt)
                               : '—'}
-                          </td>
-                        </tr>
+                          </TableCell>
+                        </TableRow>
                       )
                     })}
-                  </tbody>
-                </table>
+                  </TableBody>
+                </Table>
               )}
             </div>
             {!loading && visibleItems.length > 0 ? (
               <QueuePaginationBar
                 vi={vi}
-                className="border-t border-hairline px-4 py-2"
+                className="border-t border-line px-4 py-2"
                 rangeStart={queuePaging.rangeStart}
                 rangeEnd={queuePaging.rangeEnd}
                 total={queuePaging.total}
@@ -528,7 +513,7 @@ export function ReturnsPage({
             ) : null}
           </section>
 
-          <aside className="owner-panel flex h-full min-h-[550px] w-full shrink-0 flex-col overflow-hidden rounded-2xl lg:w-80">
+          <aside className="owner-panel flex h-full min-h-[550px] w-full shrink-0 flex-col overflow-hidden rounded-lg lg:w-80">
             {!selected ? (
               <div className="flex flex-1 items-center justify-center p-6 text-center text-sm text-ink-muted">
                 {vi ? 'Chọn một phiếu để xem chi tiết.' : 'Select a slip to see details.'}
@@ -536,8 +521,8 @@ export function ReturnsPage({
             ) : (
               <>
               <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
-                <div className="-mx-4 -mt-4 mb-4 rounded-t-xl border-b border-slate-200/60 bg-slate-50/60 p-4">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--ls-cta)]">
+                <div className="-mx-4 -mt-4 mb-4 rounded-t-lg border-b border-line bg-surface-alt p-4">
+                  <p className="text-xs font-bold uppercase tracking-wider text-primary">
                     {vi ? 'Chi tiết phiếu' : 'Request detail'}
                   </p>
                   <h2 className="mt-1 font-mono text-lg font-bold text-ink">
@@ -551,17 +536,11 @@ export function ReturnsPage({
                   ) : null}
                 </div>
 
-                <dl className="space-y-2 rounded-lg border border-hairline bg-canvas/50 p-3 text-sm">
+                <dl className="space-y-2 rounded-lg border border-line bg-surface-sunken/50 p-3 text-sm">
                   <div className="flex justify-between gap-2">
                     <dt className="text-ink-subtle">{vi ? 'Trạng thái' : 'Status'}</dt>
                     <dd>
-                      <Badge tone={returnStatusTone(selected.status)}>
-                        {RETURN_STATUS_LABELS[selected.status]
-                          ? vi
-                            ? RETURN_STATUS_LABELS[selected.status]!.vi
-                            : RETURN_STATUS_LABELS[selected.status]!.en
-                          : selected.status}
-                      </Badge>
+                      <StatusBadge domain="return" status={selected.status} locale={vi ? 'vi' : 'en'} />
                     </dd>
                   </div>
                   <div className="flex justify-between gap-2">
@@ -581,7 +560,7 @@ export function ReturnsPage({
                 </dl>
 
                 {selected.customerNote ? (
-                  <p className="rounded-lg border border-hairline bg-surface-2/60 px-3 py-2 text-xs text-ink">
+                  <p className="rounded-lg border border-line bg-surface-alt/60 px-3 py-2 text-xs text-ink">
                     <span className="font-semibold">
                       {vi ? 'Ghi chú khách: ' : 'Customer note: '}
                     </span>
@@ -606,7 +585,7 @@ export function ReturnsPage({
                 ) : null}
 
                 {selected.replacementStatus ? (
-                  <p className="rounded-lg border border-hairline px-3 py-2 text-xs">
+                  <p className="rounded-lg border border-line px-3 py-2 text-xs">
                     <span className="font-semibold">
                       {vi ? 'Đơn thay thế: ' : 'Replacement: '}
                     </span>
@@ -630,7 +609,7 @@ export function ReturnsPage({
                     onClick={() => void onRecreateReplacement()}
                   >
                     {busy ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      <Spinner label="" className="size-3.5" />
                     ) : null}
                     {vi ? 'Tạo lại đơn thay thế' : 'Recreate replacement'}
                   </Button>
@@ -644,7 +623,7 @@ export function ReturnsPage({
                     {selected.items.map((item) => (
                       <li
                         key={`${item.sellerSku}-${item.reasonCode}`}
-                        className="rounded-lg border border-hairline px-2.5 py-2 text-xs"
+                        className="rounded-lg border border-line px-2.5 py-2 text-xs"
                       >
                         <span className="font-mono font-semibold">{item.sellerSku}</span>
                         <span className="text-ink-muted"> × {item.quantity}</span>
@@ -657,20 +636,20 @@ export function ReturnsPage({
                 </div>
 
                 {canCancelSlip && selected.status === 'awaiting_receipt' ? (
-                  <div className="space-y-2 border-t border-hairline pt-3">
+                  <div className="space-y-2 border-t border-line pt-3">
                     <label className="block text-xs font-medium text-ink">
                       {vi ? 'Lý do hủy phiếu' : 'Cancel reason'}
                     </label>
-                    <textarea
+                    <Textarea
                       value={actionNote}
                       onChange={(e) => setActionNote(e.target.value)}
                       rows={3}
-                      className="w-full rounded-lg border border-hairline bg-white px-3 py-2 text-sm dark:bg-zinc-900"
+                      className="w-full"
                     />
                     <Button
                       type="button"
                       variant="secondary"
-                      className="w-full gap-1.5 border-rose-300 text-rose-700 hover:bg-rose-50"
+                      className="w-full gap-1.5 border-danger/40 text-danger hover:bg-danger-soft"
                       disabled={busy}
                       onClick={() => void onCancelSlip()}
                     >
@@ -681,37 +660,37 @@ export function ReturnsPage({
                 ) : null}
 
                 {selected.status === 'requested' && !canDecide ? (
-                  <p className="flex items-start gap-1.5 border-t border-hairline pt-3 text-xs text-ink-muted">
+                  <p className="flex items-start gap-1.5 border-t border-line pt-3 text-xs text-ink-muted">
                     <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
                     {vi
                       ? 'Chờ chủ shop duyệt. Bạn sẽ nhận hàng khi phiếu chuyển sang Chờ nhận hàng.'
                       : 'Waiting for the store owner to decide. You receive the goods once the slip moves to Awaiting receipt.'}
                   </p>
                 ) : selected.status === 'requested' ? (
-                  <div className="space-y-2 border-t border-hairline pt-3">
+                  <div className="space-y-2 border-t border-line pt-3">
                     <label className="block text-xs font-medium text-ink">
                       {vi ? 'Ghi chú duyệt / lý do từ chối' : 'Approve note / reject reason'}
                     </label>
-                    <textarea
+                    <Textarea
                       value={actionNote}
                       onChange={(e) => setActionNote(e.target.value)}
                       rows={3}
-                      className="w-full rounded-lg border border-hairline bg-white px-3 py-2 text-sm dark:bg-zinc-900"
                       placeholder={
                         vi
                           ? 'Từ chối: bắt buộc ghi lý do'
                           : 'Reject: reason required'
                       }
+                      className="w-full"
                     />
                     <div className="flex flex-col gap-2">
                       <Button
                         type="button"
-                        className="w-full gap-1.5 bg-emerald-600 text-white hover:bg-emerald-700"
+                        className="w-full gap-1.5 bg-success text-on-primary hover:bg-success"
                         disabled={busy}
                         onClick={() => void onApprove()}
                       >
                         {busy ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          <Spinner label="" className="size-3.5" />
                         ) : (
                           <CheckCircle2 className="h-3.5 w-3.5" />
                         )}
@@ -720,7 +699,7 @@ export function ReturnsPage({
                       <Button
                         type="button"
                         variant="secondary"
-                        className="w-full gap-1.5 border-rose-300 text-rose-700 hover:bg-rose-50"
+                        className="w-full gap-1.5 border-danger/40 text-danger hover:bg-danger-soft"
                         disabled={busy}
                         onClick={() => void onReject()}
                       >
@@ -728,7 +707,7 @@ export function ReturnsPage({
                         {vi ? 'Từ chối' : 'Reject'}
                       </Button>
                     </div>
-                    <p className="flex items-start gap-1.5 text-[11px] text-ink-subtle">
+                    <p className="flex items-start gap-1.5 text-xs text-ink-subtle">
                       <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
                       {vi
                         ? 'Người tạo phiếu không tự duyệt được, cần chủ shop khác duyệt.'
@@ -736,7 +715,7 @@ export function ReturnsPage({
                     </p>
                   </div>
                 ) : selected.decisionNote ? (
-                  <p className="rounded-lg border border-hairline px-3 py-2 text-xs">
+                  <p className="rounded-lg border border-line px-3 py-2 text-xs">
                     <span className="font-semibold">
                       {vi ? 'Quyết định: ' : 'Decision: '}
                     </span>
@@ -744,7 +723,7 @@ export function ReturnsPage({
                   </p>
                 ) : null}
               </div>
-              <div className="flex flex-col gap-2 border-t border-hairline p-4">
+              <div className="flex flex-col gap-2 border-t border-line p-4">
                 <Button
                   type="button"
                   variant="ghost"
@@ -754,14 +733,10 @@ export function ReturnsPage({
                   <Printer className="h-3.5 w-3.5" />
                   {vi ? 'In phiếu RMA' : 'Print RMA slip'}
                 </Button>
-                <button
-                  type="button"
-                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#152d35] px-4 py-2 text-sm font-semibold text-white"
-                  onClick={() => printCurrentSlip('label')}
-                >
+                <Button variant="primary" onClick={() => printCurrentSlip('label')} className="w-full">
                   <Printer className="h-3.5 w-3.5" />
                   {vi ? 'In nhãn trả hàng' : 'Print return label'}
-                </button>
+                </Button>
               </div>
               </>
             )}
@@ -770,11 +745,6 @@ export function ReturnsPage({
         </div>
       </div>
 
-      {toast ? (
-        <div className="fixed bottom-5 right-5 z-50 max-w-sm rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-medium text-white shadow-lg dark:bg-white dark:text-slate-900">
-          {toast}
-        </div>
-      ) : null}
     </div>
   )
 }

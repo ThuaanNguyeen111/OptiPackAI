@@ -7,6 +7,7 @@ import '../../core/format/units.dart';
 import '../../core/json.dart';
 import '../../core/network/api_client.dart';
 import '../../shared/admin_kit.dart';
+import '../../shared/status_colors.dart';
 import '../../shared/widgets.dart';
 import '../auth/auth_models.dart';
 import '../history/history_screen.dart';
@@ -230,7 +231,7 @@ class _ShipmentDetailScreenState extends ConsumerState<ShipmentDetailScreen> {
         mono: true,
         title: pickString(s, ['shipmentCode']),
         pills: [
-          Pill(status?.label ?? pickString(s, ['status']), AppColors.primary),
+          Pill(status?.label ?? pickString(s, ['status']), shipmentStatusColor(pickString(s, ['status']))),
           if (overdue) Pill('Quá hạn giao', AppColors.danger),
         ],
         lines: [

@@ -20,6 +20,7 @@ import {
   writeStoredWarehouseId,
 } from '../api/warehouse.api'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
+import { PageHeader } from '../components/ui/PageHeader'
 import { ReceiptEvidencePanel } from '../components/warehouse/ReceiptEvidencePanel'
 import {
   EMPTY_RECEIPT_EVIDENCE,
@@ -36,7 +37,7 @@ import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { EmptyState } from '../components/ui/EmptyState'
 import { Input, NumberInput } from '../components/ui/Input'
 import { Select } from '../components/ui/Select'
-import { Spinner } from '../components/ui/Spinner'
+import { Spinner, LoadingSkeleton } from '../components/ui/Spinner'
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs'
 import {
   Table,
@@ -265,18 +266,16 @@ export function WarehouseInventoryPage() {
 
       <div className="flex-1 overflow-auto bg-surface-sunken portal-gutter py-6">
         <div className="mx-auto max-w-7xl space-y-4">
-          <header className="flex flex-col gap-3 rounded-md border border-line bg-surface p-4 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h1 className="text-base font-semibold text-ink">
-                {vi ? 'Tồn kho theo vị trí' : 'Stock by bin'}
-              </h1>
-              <p className="text-xs text-ink-muted">
-                {vi
-                  ? 'Xem hàng đang nằm ở ô nào, nhập hàng, kiểm kê và chuyển ô. Mọi thay đổi đều ghi sổ cái.'
-                  : 'See what sits in each bin, receive, count and move stock. Every change is logged.'}
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 sm:justify-end lg:shrink-0 lg:flex-nowrap">
+          <PageHeader
+            className="items-center"
+            title={vi ? 'Tồn kho theo vị trí' : 'Stock by bin'}
+            description={
+              vi
+                ? 'Xem hàng đang nằm ở ô nào, nhập hàng, kiểm kê và chuyển ô. Mọi thay đổi đều ghi sổ cái.'
+                : 'See what sits in each bin, receive, count and move stock. Every change is logged.'
+            }
+            actions={
+              <>
               <Tabs value={stockView} onValueChange={(next) => setStockView(next as typeof stockView)}>
                 <TabsList variant="segmented">
                   <TabsTrigger value="bins">{vi ? 'Theo ô' : 'By bin'}</TabsTrigger>
@@ -294,8 +293,9 @@ export function WarehouseInventoryPage() {
               >
                 {vi ? 'Tải lại' : 'Reload'}
               </Button>
-            </div>
-          </header>
+              </>
+            }
+          />
 
           {notice ? (
             <Alert tone="success" onClose={() => setNotice(null)}>
@@ -368,10 +368,7 @@ export function WarehouseInventoryPage() {
                 </p>
 
                 {loading && !current ? (
-                  <div className="flex items-center gap-2 p-6 text-sm text-ink-muted">
-                    <Spinner label="" />
-                    {vi ? 'Đang tải…' : 'Loading…'}
-                  </div>
+                  <LoadingSkeleton label={vi ? 'Đang tải…' : 'Loading…'} rows={6} className="p-4" />
                 ) : rows.length === 0 ? (
                   <div className="p-3">
                     <EmptyBox

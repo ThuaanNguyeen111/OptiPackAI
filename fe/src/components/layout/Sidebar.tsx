@@ -7,12 +7,14 @@ import { listMarketplaceShops } from '../../api/marketplace.api'
 import { useAuth } from '../../context/use-auth'
 import { usePortal } from '../../context/use-portal'
 import { usePreserveNavScroll } from '../../hooks/usePreserveNavScroll'
+import { useShortageCount } from '../../hooks/useShortageCount'
 import { cn } from '../../lib/cn'
-import { buildNav, type NavItem } from '../../lib/nav-config'
+import { buildNav, SHORTAGE_PATH, type NavItem } from '../../lib/nav-config'
 import { stageOfPath, type FulfillmentStage } from '../../lib/stage-colors'
 import { USER_ROLE_LABELS, UserRole } from '../../types/auth'
 import { BrandMark } from '../brand/BrandMark'
 import { Tooltip } from '../ui/Tooltip'
+import { Button } from '../ui/Button'
 
 const STAGE_ICON: Record<FulfillmentStage, string> = {
   pick: 'text-(--ui-sidebar-stage-pick)',
@@ -80,12 +82,37 @@ function ConnectedPlatforms({ vi, onNavigate }: { vi: boolean; onNavigate: () =>
   )
 }
 
-function SidebarPanel({ collapsed, closeButton }: { collapsed: boolean; closeButton: ReactNode }) {
+/** Số đếm cạnh mục menu. Khi menu thu gọn thì đè lên góc icon. */
+function NavCount({ count, collapsed }: { count: number; collapsed: boolean }) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        'flex min-w-5 items-center justify-center rounded-full bg-sidebar-accent px-1.5 text-xs font-semibold text-sidebar tabular-nums',
+        collapsed ? 'absolute -top-0.5 right-0.5' : 'ml-auto shrink-0',
+      )}
+    >
+      {count > 99 ? '99+' : count}
+    </span>
+  )
+}
+
+function SidebarPanel({
+  collapsed,
+  closeButton,
+  shortageCount,
+  previewRole,
+}: {
+  collapsed: boolean
+  closeButton: ReactNode
+  shortageCount: number | null
+  previewRole?: UserRole
+}) {
   const { toggleSidebar, locale, setMobileNavOpen } = usePortal()
   const { session, features } = useAuth()
   const { navRef, onNavLinkMouseDown, rememberScroll } = usePreserveNavScroll()
   const vi = locale === 'vi'
-  const role = session?.role ?? UserRole.STORE_OWNER
+  const role = previewRole ?? session?.role ?? UserRole.STORE_OWNER
   const groups = buildNav(role, features)
   const closeMobile = () => setMobileNavOpen(false)
 
@@ -93,11 +120,14 @@ function SidebarPanel({ collapsed, closeButton }: { collapsed: boolean; closeBut
     const label = vi ? item.labelVi : item.labelEn
     const stage = stageOfPath(item.to)
     const Icon = item.icon
+    const count = item.to === SHORTAGE_PATH && shortageCount ? shortageCount : 0
+    const countText = count > 0 ? (vi ? `${count} nhóm cần xử lý` : `${count} groups to handle`) : null
+    const hint = countText ? `${label}, ${countText}` : label
     const anchor = (
       <NavLink
         to={item.to}
         end={item.end}
-        aria-label={collapsed ? label : undefined}
+        aria-label={collapsed || countText ? hint : undefined}
         onMouseDown={onNavLinkMouseDown}
         onClick={() => {
           rememberScroll()
@@ -105,7 +135,7 @@ function SidebarPanel({ collapsed, closeButton }: { collapsed: boolean; closeBut
         }}
         className={({ isActive }) =>
           cn(
-            'flex min-h-9 w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm transition-colors',
+            'relative flex min-h-9 w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm transition-colors',
             focusRing,
             collapsed && 'justify-center',
             isActive
@@ -116,11 +146,12 @@ function SidebarPanel({ collapsed, closeButton }: { collapsed: boolean; closeBut
       >
         <Icon aria-hidden className={cn('size-5 shrink-0', stage && STAGE_ICON[stage])} strokeWidth={1.75} />
         {collapsed ? null : <span className="min-w-0">{label}</span>}
+        {count > 0 ? <NavCount count={count} collapsed={collapsed} /> : null}
       </NavLink>
     )
     if (!collapsed) return anchor
     return (
-      <Tooltip content={label} side="right" className="flex w-full">
+      <Tooltip content={hint} side="right" className="flex w-full">
         {anchor}
       </Tooltip>
     )
@@ -139,15 +170,15 @@ function SidebarPanel({ collapsed, closeButton }: { collapsed: boolean; closeBut
           {collapsed ? null : <span className="truncate text-sm font-semibold text-sidebar-ink">OptiPackAI</span>}
         </Link>
         {closeButton ?? (
-          <button
-            type="button"
-            className={iconButton}
+          <Button
+            variant="ghost"
             onClick={toggleSidebar}
             aria-expanded={!collapsed}
             aria-label={collapsed ? 'Mở rộng sidebar' : 'Thu gọn sidebar'}
+            className={cn('h-auto', iconButton)}
           >
             {collapsed ? <PanelLeftOpen className="size-4" /> : <PanelLeftClose className="size-4" />}
-          </button>
+          </Button>
         )}
       </div>
 
@@ -186,8 +217,16 @@ function SidebarPanel({ collapsed, closeButton }: { collapsed: boolean; closeBut
   )
 }
 
-export function Sidebar() {
+/** `previewRole`: chỉ dùng ở trang mẫu /ui — hiện menu của vai trò đó, không gọi API đếm. */
+export function Sidebar({ previewRole }: { previewRole?: UserRole } = {}) {
   const { sidebarCollapsed, mobileNavOpen, setMobileNavOpen } = usePortal()
+  const { session, features } = useAuth()
+  // Gọi ở đây để menu cố định và ngăn trượt dùng chung một lần lấy số.
+  const shortageCount = useShortageCount(
+    previewRole === undefined &&
+      session !== null &&
+      buildNav(session.role, features).some((g) => g.items.some((i) => i.to === SHORTAGE_PATH)),
+  )
 
   // Kéo rộng cửa sổ khi ngăn đang mở: phải đóng hẳn. Chỉ ẩn bằng CSS thì trang vẫn bị khoá chuột.
   useEffect(() => {
@@ -209,12 +248,18 @@ export function Sidebar() {
           sidebarCollapsed ? 'w-[72px]' : 'w-60',
         )}
       >
-        <SidebarPanel collapsed={sidebarCollapsed} closeButton={null} />
+        <SidebarPanel
+          collapsed={sidebarCollapsed}
+          closeButton={null}
+          shortageCount={shortageCount}
+          previewRole={previewRole}
+        />
       </aside>
 
       {/* Điện thoại / màn hẹp: ngăn trượt; Radix lo Esc, giữ focus và khoá cuộn nền. */}
       <DialogPrimitive.Root open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
         <DialogPrimitive.Portal>
+          {/* eslint-disable-next-line no-restricted-syntax -- lớp phủ của ngăn menu, dựng bằng Radix */}
           <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-overlay lg:hidden" />
           <DialogPrimitive.Content
             aria-describedby={undefined}
@@ -223,6 +268,8 @@ export function Sidebar() {
             <DialogPrimitive.Title className="sr-only">Menu</DialogPrimitive.Title>
             <SidebarPanel
               collapsed={false}
+              shortageCount={shortageCount}
+              previewRole={previewRole}
               closeButton={
                 <DialogPrimitive.Close className={iconButton} aria-label="Đóng menu">
                   <X className="size-4" />

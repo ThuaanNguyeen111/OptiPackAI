@@ -16,12 +16,13 @@ export function EmbedPackingPage() {
   return (
     <EmbedPlanFrame groupId={groupId}>
       {(plan) => (
-        <div className="fixed inset-0 bg-[#f8faff]">
+        // eslint-disable-next-line no-restricted-syntax -- trang nhúng trong app mobile, phủ toàn màn hình
+        <div className="fixed inset-0 bg-surface-sunken">
           <Packing3DBoxViewer
             plan={plan}
             parcelNo={parcelNo}
             onParcelChange={setParcelNo}
-            className="relative h-full w-full select-none overflow-hidden bg-[#f8faff]"
+            className="relative h-full w-full select-none overflow-hidden bg-surface-sunken"
           />
         </div>
       )}

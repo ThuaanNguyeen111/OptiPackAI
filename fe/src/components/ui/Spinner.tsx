@@ -26,3 +26,24 @@ export function Spinner({
 export function Skeleton({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   return <div aria-hidden className={cn('h-4 animate-pulse rounded-md bg-surface-3', className)} {...props} />
 }
+
+/** B19 — khung chờ cho bảng / thẻ tải lần đầu. Chữ `label` chỉ dành cho trình đọc màn hình. */
+export function LoadingSkeleton({
+  label,
+  rows = 5,
+  className,
+}: {
+  label: string
+  rows?: number
+  className?: string
+}) {
+  return (
+    <div role="status" aria-busy="true" className={cn('flex w-full flex-col gap-2.5', className)}>
+      <span className="sr-only">{label}</span>
+      {Array.from({ length: rows }, (_, i) => (
+        // Dòng cuối ngắn hơn để nhìn ra là nội dung đang chờ, không phải ô trống.
+        <Skeleton key={i} className={i === rows - 1 ? 'w-2/3' : 'w-full'} />
+      ))}
+    </div>
+  )
+}

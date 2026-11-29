@@ -5,6 +5,7 @@ import { MaterialTags } from '../components/packing/MaterialTags'
 import { GuideSteps } from '../components/packing/GuideSteps'
 import { BoxComparisonTable } from '../components/packing/BoxComparisonTable'
 import { selectParcel } from '../utils/packing-layout'
+import { Button } from '../components/ui/Button'
 
 /**
  * Trang CHỈ có hướng dẫn đóng gói của một kiện (vật tư, các bước, so sánh thùng), để app mobile nhúng trong
@@ -21,33 +22,31 @@ export function EmbedGuidePage() {
         const parcel = selectParcel(plan, parcelNo)
         if (!plan || !parcel) {
           return (
-            <div className="flex h-svh items-center justify-center bg-[#f8faff] p-6 text-center text-sm text-slate-600">
+            <div className="flex h-svh items-center justify-center bg-surface-sunken p-6 text-center text-sm text-ink-muted">
               Nhóm này chưa có kế hoạch đóng gói.
             </div>
           )
         }
         return (
-          <div className="h-svh overflow-y-auto bg-[#f8faff] text-slate-800">
+          <div className="h-svh overflow-y-auto bg-surface-sunken text-ink">
             <div className="space-y-5 px-4 pt-4 pb-8">
               <header>
+                {/* eslint-disable-next-line no-restricted-syntax -- màn nhúng trong app mobile, không dùng đầu trang web */}
                 <h1 className="text-base font-bold">
                   {parcel.box.name} · Kiện {parcel.parcelNo}/{plan.parcels.length}
                 </h1>
                 {plan.parcels.length > 1 ? (
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     {plan.parcels.map((p) => (
-                      <button
+                      <Button
+                        variant={p.parcelNo === parcel.parcelNo ? 'primary' : 'secondary'}
+                        size="sm"
                         key={p.parcelNo}
-                        type="button"
                         onClick={() => setParcelNo(p.parcelNo)}
-                        className={`rounded-lg border px-2.5 py-1 text-xs font-medium ${
-                          p.parcelNo === parcel.parcelNo
-                            ? 'border-[#152d35] bg-[#152d35] text-white'
-                            : 'border-slate-200 bg-white text-slate-700'
-                        }`}
+                        className="text-xs"
                       >
                         Kiện {p.parcelNo}
-                      </button>
+                      </Button>
                     ))}
                   </div>
                 ) : null}

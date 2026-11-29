@@ -39,11 +39,13 @@ export type NavGroup = {
   items: NavItem[]
 }
 
+export const SHORTAGE_PATH = '/app/order-groups/shortage'
+
 const dashboard: NavItem = { to: '/app', end: true, labelVi: 'Tổng quan', labelEn: 'Dashboard', icon: LayoutDashboard }
 const orderGroups: NavItem[] = [
   { to: '/app/order-groups', end: true, labelVi: 'Nhóm đơn', labelEn: 'Order groups', icon: ClipboardList },
   { to: '/app/order-groups/express', labelVi: 'Đơn hỏa tốc', labelEn: 'Express orders', icon: Zap },
-  { to: '/app/order-groups/shortage', labelVi: 'Thiếu hàng', labelEn: 'Stock shortage', icon: AlertTriangle },
+  { to: SHORTAGE_PATH, labelVi: 'Thiếu hàng', labelEn: 'Stock shortage', icon: AlertTriangle },
 ]
 const picking: NavItem = { to: '/app/warehouse', labelVi: 'Lấy hàng trong kho', labelEn: 'Warehouse picking', icon: ScanLine }
 const inventory: NavItem = { to: '/app/inventory', labelVi: 'Tình trạng kho', labelEn: 'Inventory', icon: Database }

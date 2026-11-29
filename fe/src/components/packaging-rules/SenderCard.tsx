@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { getShippingSettings, updateShippingSettings } from '../../api/shipping.api'
 import { formatApiError } from '../../lib/api'
-import { FieldLabel, fieldClass, type SaveState, SaveBar, SettingsCard, textareaClass } from './settings-ui'
+import { FieldLabel, type SaveState, SaveBar, SettingsCard } from './settings-ui'
+import { Input, Textarea } from '../ui/Input'
 
 type Sender = { name: string; phone: string; address: string }
 
@@ -69,18 +70,17 @@ export function SenderCard({ vi }: { vi: boolean }) {
     >
       <div className="grid gap-3 py-5 sm:grid-cols-2">
         <FieldLabel label={vi ? 'Tên shop' : 'Shop name'} htmlFor="sender-name">
-          <input
+          <Input
             id="sender-name"
             placeholder="AURELLE Store"
             autoComplete="organization"
             maxLength={120}
             value={draft.name}
             onChange={(e) => patch({ name: e.target.value })}
-            className={fieldClass}
           />
         </FieldLabel>
         <FieldLabel label={vi ? 'Số điện thoại' : 'Phone'} htmlFor="sender-phone">
-          <input
+          <Input
             id="sender-phone"
             placeholder="0901 234 567"
             type="tel"
@@ -88,19 +88,17 @@ export function SenderCard({ vi }: { vi: boolean }) {
             inputMode="tel"
             value={draft.phone}
             onChange={(e) => patch({ phone: e.target.value })}
-            className={fieldClass}
           />
         </FieldLabel>
         <div className="sm:col-span-2">
           <FieldLabel label={vi ? 'Địa chỉ lấy hàng' : 'Pickup address'} htmlFor="sender-address">
-            <textarea
+            <Textarea
               id="sender-address"
               placeholder={vi ? '12 Nguyễn Huệ, P. Bến Nghé, Q.1, TP. Hồ Chí Minh' : '12 Nguyen Hue, Ben Nghe, District 1, HCMC'}
               rows={2}
               autoComplete="street-address"
               value={draft.address}
               onChange={(e) => patch({ address: e.target.value })}
-              className={textareaClass}
             />
           </FieldLabel>
         </div>
