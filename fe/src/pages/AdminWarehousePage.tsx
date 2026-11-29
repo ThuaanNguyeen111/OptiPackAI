@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import {
   AlertTriangle,
   Boxes,
@@ -92,17 +93,42 @@ const stockControlClass =
 const fieldClass =
   'w-full rounded-md border border-hairline bg-surface-1 px-3 py-2 text-sm text-ink placeholder:text-ink-tertiary focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary'
 
+/** Cùng nhãn dropdown kệ ở tab Gán SKU: mã kệ, rồi SKU × tồn nếu ô đã có hàng. */
+function binStockSuffix(
+  binId: string,
+  assignments: ReadonlyArray<{
+    binLocationId: string
+    sellerSku: string
+    quantityOnHand: number
+  }>,
+): string {
+  const stock = assignments.find((row) => row.binLocationId === binId)
+  return stock ? ` · ${stock.sellerSku} × ${stock.quantityOnHand}` : ''
+}
+
 type AreaId = 'catalog' | 'warehouse'
 type CatalogTabId = 'categories' | 'master' | 'link'
 type WarehouseTabId = 'layout' | 'assign' | 'stock' | 'picking'
+
+function isCatalogTab(value: string | null): value is CatalogTabId {
+  return value === 'categories' || value === 'master' || value === 'link'
+}
+
+function isWarehouseTab(value: string | null): value is WarehouseTabId {
+  return value === 'layout' || value === 'assign' || value === 'stock' || value === 'picking'
+}
 
 export function AdminWarehousePage() {
   const { locale } = usePortal()
   const vi = locale === 'vi'
   const api = useAdminWarehouse()
-  const [area, setArea] = useState<AreaId>('catalog')
-  const [catalogTab, setCatalogTab] = useState<CatalogTabId>('categories')
-  const [warehouseTab, setWarehouseTab] = useState<WarehouseTabId>('layout')
+  // Tab nằm trên URL để F5 và nút Back giữ đúng chỗ đang xem.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const area: AreaId = searchParams.get('area') === 'warehouse' ? 'warehouse' : 'catalog'
+  const catalogParam = searchParams.get('catalog')
+  const catalogTab: CatalogTabId = isCatalogTab(catalogParam) ? catalogParam : 'categories'
+  const warehouseParam = searchParams.get('warehouse')
+  const warehouseTab: WarehouseTabId = isWarehouseTab(warehouseParam) ? warehouseParam : 'layout'
   const [toast, setToast] = useState<string | null>(null)
   const [pickedBinId, setPickedBinId] = useState('')
 
@@ -111,14 +137,30 @@ export function AdminWarehousePage() {
     window.setTimeout(() => setToast(null), 2800)
   }
 
+  function writeView(next: {
+    area?: AreaId
+    catalog?: CatalogTabId
+    warehouse?: WarehouseTabId
+  }) {
+    const nextArea = next.area ?? area
+    const nextCatalog = next.catalog ?? catalogTab
+    const nextWarehouse = next.warehouse ?? warehouseTab
+    const params = new URLSearchParams(searchParams)
+    if (nextArea === 'warehouse') params.set('area', 'warehouse')
+    else params.delete('area')
+    if (nextCatalog === 'categories') params.delete('catalog')
+    else params.set('catalog', nextCatalog)
+    if (nextWarehouse === 'layout') params.delete('warehouse')
+    else params.set('warehouse', nextWarehouse)
+    setSearchParams(params, { replace: true })
+  }
+
   function openCatalog(next: CatalogTabId) {
-    setArea('catalog')
-    setCatalogTab(next)
+    writeView({ area: 'catalog', catalog: next })
   }
 
   function openWarehouse(next: WarehouseTabId) {
-    setArea('warehouse')
-    setWarehouseTab(next)
+    writeView({ area: 'warehouse', warehouse: next })
   }
 
   const catalogTabs: Array<{ id: CatalogTabId; labelVi: string; labelEn: string }> = [
@@ -160,7 +202,7 @@ export function AdminWarehousePage() {
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setArea(item.id)}
+                  onClick={() => writeView({ area: item.id })}
                   className={cn(
                     'rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
                     area === item.id
@@ -199,7 +241,7 @@ export function AdminWarehousePage() {
                 tabs={catalogTabs}
                 active={catalogTab}
                 vi={vi}
-                onChange={setCatalogTab}
+                onChange={(id) => writeView({ catalog: id })}
               />
               <div className="p-4">
                 {catalogTab === 'categories' ? (
@@ -236,7 +278,7 @@ export function AdminWarehousePage() {
               api={api}
               onCreated={() => {
                 showToast(vi ? 'Đã tạo kho.' : 'Warehouse created.')
-                  setWarehouseTab('layout')
+                  writeView({ warehouse: 'layout' })
               }}
             />
 
@@ -255,7 +297,7 @@ export function AdminWarehousePage() {
                       tabs={warehouseTabs}
                       active={warehouseTab}
                       vi={vi}
-                      onChange={setWarehouseTab}
+                      onChange={(id) => writeView({ warehouse: id })}
                     />
                   <div className="p-4">
                       {warehouseTab === 'layout' ? (
@@ -2330,39 +2372,23 @@ function AssignTab({
               {binsByZone.grouped.map(({ zone, bins }) =>
                 bins.length === 0 ? null : (
                   <optgroup key={zone.id} label={`${zone.zoneCode} · ${zone.zoneName}`}>
-                    {bins.map((bin) => {
-                      const stock = api.assignments.find(
-                        (row) => row.binLocationId === bin.id,
-                      )
-                      const stockLabel = stock
-                        ? ` · ${stock.sellerSku} × ${stock.quantityOnHand}`
-                        : ''
-                      return (
+                    {bins.map((bin) => (
                       <option key={bin.id} value={bin.id}>
                         {bin.binCode}
-                          {stockLabel}
+                        {binStockSuffix(bin.id, api.assignments)}
                       </option>
-                      )
-                    })}
+                    ))}
                   </optgroup>
                 ),
               )}
               {binsByZone.leftover.length > 0 ? (
                 <optgroup label={vi ? 'Kệ khác' : 'Other bins'}>
-                  {binsByZone.leftover.map((bin) => {
-                    const stock = api.assignments.find(
-                      (row) => row.binLocationId === bin.id,
-                    )
-                    const stockLabel = stock
-                      ? ` · ${stock.sellerSku} × ${stock.quantityOnHand}`
-                      : ''
-                    return (
+                  {binsByZone.leftover.map((bin) => (
                     <option key={bin.id} value={bin.id}>
                       {bin.binCode || bin.id}
-                        {stockLabel}
+                      {binStockSuffix(bin.id, api.assignments)}
                     </option>
-                    )
-                  })}
+                  ))}
                 </optgroup>
               ) : null}
             </select>
@@ -2431,18 +2457,24 @@ function stockActionMeta(vi: boolean): Array<{
 
 function BinPick({
   bins,
+  assignments,
   value,
   emptyLabel,
   onChange,
 }: {
   bins: BinLocationRecord[]
+  assignments: ReadonlyArray<{
+    binLocationId: string
+    sellerSku: string
+    quantityOnHand: number
+  }>
   value: string
   emptyLabel: string
   onChange: (binId: string) => void
 }) {
   return (
     <select
-      className={cn(stockControlClass, 'min-w-[10rem] flex-1')}
+      className={cn(stockControlClass, 'min-w-[16rem] flex-1')}
       value={value}
       onChange={(event) => onChange(event.target.value)}
     >
@@ -2450,6 +2482,7 @@ function BinPick({
       {bins.map((bin) => (
         <option key={bin.id} value={bin.id}>
           {bin.binCode}
+          {binStockSuffix(bin.id, assignments)}
         </option>
       ))}
     </select>
@@ -2767,6 +2800,7 @@ function StockTab({
                     <div className="flex flex-wrap items-center gap-2">
                       <BinPick
                         bins={destinations}
+                        assignments={api.assignments}
                         value={transferBinById[row.id] ?? ''}
                         emptyLabel={vi ? 'Ô đích' : 'Destination bin'}
                         onChange={(binId) =>
@@ -2819,6 +2853,7 @@ function StockTab({
                     <div className="flex flex-wrap items-center gap-2">
                       <BinPick
                         bins={destinations}
+                        assignments={api.assignments}
                         value={moveBinById[row.id] ?? ''}
                         emptyLabel={vi ? 'Ô đúng' : 'Correct bin'}
                         onChange={(binId) =>
@@ -2832,10 +2867,11 @@ function StockTab({
                         onClick={() => {
                           const destId = moveBinById[row.id] ?? ''
                           const dest = api.allBins.find((bin) => bin.id === destId)
+                          const destLabel = `${dest?.binCode ?? ''}${binStockSuffix(destId, api.assignments)}`
                           const ok = window.confirm(
                             vi
-                              ? `Sửa gán: chuyển cả dòng sang ô ${dest?.binCode ?? ''}? Hàng còn lại cũng đi theo.`
-                              : `Move the whole assignment to ${dest?.binCode ?? ''}?`,
+                              ? `Sửa gán: chuyển cả dòng sang ô ${destLabel}? Hàng còn lại cũng đi theo.`
+                              : `Move the whole assignment to ${destLabel}?`,
                           )
                           if (!ok) return
                           const input = { to_bin_location_id: destId }
