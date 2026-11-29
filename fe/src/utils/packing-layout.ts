@@ -13,6 +13,7 @@ import { itemModelFor } from '../components/packing/product-models'
  * three: y hướng lên; mét. Gốc = tâm đáy LÒNG thùng.
  */
 
+/** Đơn vị cảnh 3D (mét) trên 1 mm — hằng số đổi mm → cảnh DUY NHẤT (AOFP-358); kế hoạch luôn là mm. */
 export const MM = 0.001
 
 export type Vec3 = [number, number, number]

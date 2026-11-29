@@ -1,5 +1,6 @@
 import { CarrierParcel } from '../carrier.types';
 import { formatGAsKg } from '../../../common/utils/measure-format.util';
+import { DEFAULT_VOLUMETRIC_DIVISOR } from '../../../common/utils/units';
 
 /** Giới hạn kiện của GHN (tài liệu Create Order): 50 kg, mỗi cạnh 200 cm. */
 export const PARCEL_LIMITS = {
@@ -13,14 +14,14 @@ export const PARCEL_LIMITS = {
  * luôn lấy từ API của hãng (hệ số của GHN không công bố trong tài liệu API;
  * GHN trả trọng lượng quy đổi thật qua webhook, field ConvertedWeight).
  */
-export function volumetricWeightG(parcel: CarrierParcel, divisor = 5000): number {
+export function volumetricWeightG(parcel: CarrierParcel, divisor = DEFAULT_VOLUMETRIC_DIVISOR): number {
   return Math.ceil(
     ((parcel.length_cm * parcel.width_cm * parcel.height_cm) / divisor) * 1000,
   );
 }
 
 /** Trọng lượng tính cước = max(trọng lượng thật, trọng lượng quy đổi). */
-export function chargeableWeightG(parcel: CarrierParcel, divisor = 5000): number {
+export function chargeableWeightG(parcel: CarrierParcel, divisor = DEFAULT_VOLUMETRIC_DIVISOR): number {
   return Math.max(parcel.weight_g, volumetricWeightG(parcel, divisor));
 }
 

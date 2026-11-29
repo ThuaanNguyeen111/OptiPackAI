@@ -4967,6 +4967,24 @@ Nghiệp vụ 7 của guide có thêm ghi chú 🔄 (câu "1 đơn = 1 Order Gro
 4. **Website AURELLE:** `storefront_orders.short_ship_confirmation {status pending|accepted|auto_accepted, deadline_at, decided_at}` + `backorder {items, since}`. `POST /storefront/orders/:id/short-ship/accept` (khách đồng ý; không đồng ý = Hủy đơn như cũ) → webhook → OptiPack đồng bộ → mở khóa. Trạng thái kế tiếp (packed…) xoá `backorder` và đổi pending → `auto_accepted`. Trang đơn: khung "Shop cần bạn xác nhận" + 2 nút + hạn; khung vàng "tạm hết — đang bổ sung" + nút hủy có sẵn. Email: giao thiếu có hạn (yêu cầu chọn trước HH:mm), email `backordered` mới.
 5. **Kiểm chứng:** `order-groups.customer-confirmation.spec.ts` (chưa trả lời; đồng ý + hủy → picked; quá hạn → tự giao; nhóm đã lấy lại → bỏ qua; `allocateBackorder`), `aurelle-short-ship-confirmation.spec.ts` (pending, thiếu toàn bộ → hủy, packed → auto_accepted, Open API `short_ship_decision`, email có hạn giờ VN, backordered ghi/xoá/không áp khi đã rời kho, email chờ bổ sung). `tsc` BE + storefront 0 lỗi, eslint file sửa 0 lỗi, `jest` 199 suite / 1842 test pass. FE OptiPack: `FE_UPDATE_CHECKLIST.md` mục 23.
 
+## 🏷️ Nhật ký 27/11/2026 — Danh sách Đơn hàng ghi "Đơn lẻ" dù đơn đã gộp
+
+1. **Lỗi gì?** Đơn `KA-MWY95YQI` gom vào nhóm của `KA-MWY8OQI7` (chi tiết ghi "Đơn gộp (2 đơn)"), nhưng danh sách Đơn hàng vẫn ghi "Đơn lẻ" cho đơn cũ.
+2. **Nguyên nhân?** Danh sách đọc cờ `orders.is_consolidated`. Từ khi nhóm được tạo NGAY lúc đồng bộ, đơn nào cũng đã có nhóm → `tryConsolidate` chỉ bật cờ cho đơn MỚI (nhánh bật cho đơn cũ chỉ chạy khi đơn cũ chưa có nhóm — không còn xảy ra).
+3. **Sửa gì?** `OrderGroupsService.syncConsolidatedFlags(groupId)`: mọi đơn trong nhóm `is_consolidated = (số đơn của nhóm > 1)`; gọi trong `refreshOrderCounts` (chạy sau mỗi lần đồng bộ chạm nhóm, gộp/tách tay). Dữ liệu cũ: `repairConsolidatedFlags()` trong cron backfill 5 phút (≤ 200 nhóm/lượt).
+4. **Không đổi API/FE.**
+5. **Kiểm chứng:** `order-groups.consolidated-flag.spec.ts`; `tsc` 0 lỗi, `jest` 200 suite / 1845 test pass.
+
+## 📦 Nhật ký 29/11/2026 — AOFP-359: kệ trống theo ô (`occupancy`)
+
+**Tóm tắt dễ hiểu:** trước đây web/app tự đoán "ô trống" từ bảng gán SKU → ô CHƯA gán SKU không bao giờ hiện là trống, ô gán nhưng hết hàng lại bị coi là đang chứa. **Hướng fix:** BE tự tính cho TỪNG ô (số SKU gán, tổng tồn, tình trạng Trống / Đang chứa / Đầy) và cho lọc thẳng `?occupancy=` — FE chỉ hỏi "cho tôi ô trống", không tự suy nữa. VD kho 3 ô: A chưa gán → Trống (trước: không hiện); B gán 1 SKU tồn 0 → Trống (trước: đang chứa); C 2 SKU có 5 cái → Đang chứa.
+
+1. **Việc gì?** Issue #246 (con của AOFP-355 / #242, Thi giao Thuận): lọc "kệ trống" bỏ sót ô chưa gán SKU vì web/mobile tự suy từ bảng gán SKU.
+2. **Định nghĩa (chốt ở #242):** `empty` = tổng `quantity_on_hand` của ô = 0 (gồm ô chưa gán và ô gán nhưng tồn 0 — theo tiêu chí nghiệm thu, câu "chờ Product xác nhận" vẫn để ngỏ ở issue cha); `in_use` = > 0 và (không có `capacity` hoặc < `capacity`); `full` = có `capacity` và ≥. Giữ chỗ không ảnh hưởng.
+3. **Đã làm:** `bin-occupancy.util.ts` (`binOccupancy`, `isBinOccupancy`), `ListBinLocationsQueryDto`, `WarehouseService.listBinLocationsWithOccupancy(scope, includeInactive, occupancy)` — 1 aggregate `$match {warehouse_id}` (+ `bin_location_id $in` khi theo khu) → `$group` theo ô, ghép bằng Map; 2 route danh sách ô (theo kho, theo khu) trả thêm `assignedSkuCount`, `quantityOnHandTotal`, `occupancy` + `?occupancy=`; sai giá trị → `400 WH_INVALID_OCCUPANCY` (kiểm ở service để có mã riêng). Hàm cũ `listBinLocationsByWarehouse/ByZone` giữ nguyên cho chỗ khác dùng.
+4. **Chưa làm được:** explain plan (cần DB thật) — chạy `db.sku_bin_assignments.explain('executionStats').aggregate([{ $match: { warehouse_id: ObjectId('<kho>') } }, { $group: { _id: '$bin_location_id', sku: { $sum: 1 }, qty: { $sum: '$quantity_on_hand' } } }])` trong Compass rồi dán vào PR. FE: `FE_UPDATE_CHECKLIST.md` mục 24 (issue AOFP-360).
+5. **Kiểm chứng:** `bin-occupancy.spec.ts` (5 ca `binOccupancy`; kho 3 ô A/B/C đúng tiêu chí nghiệm thu; ô tắt; `abc` → 400; theo khu thêm `bin_location_id`). `tsc` 0 lỗi, eslint sạch, `jest` 201 suite / 1871 test pass.
+
 ## 📋 VIỆC CÒN LẠI — cập nhật 22/10/2026 (đọc mục này trước khi bắt đầu phiên mới)
 
 **[stated] Quyết định đã chốt (21–22/10/2026):** giao hàng giả lập cho cả Lazada lẫn AURELLE; trả hàng CHỈ còn qua AURELLE (khách tự gửi trên website, Store Owner/Admin duyệt trên OptiPack, các bước nhận → kiểm → đóng giữ nguyên). Phiếu hoàn tự tạo khi giao thất bại giữ cho cả 2 sàn.
@@ -5186,3 +5204,8 @@ Nhóm `…ace3aeba0e`: BOX-LT cắt còn 50×40×10, lấp 12%. Nguyên nhân ch
 - Ngoại lệ ghi ở `UI_GUIDELINES.md`; mục "Phạm vi chờ chốt": luật còn loại trang giới thiệu, màn đăng nhập (một phần), file không dùng — rộng hơn issue cho phép, cần thimao12 đồng ý. File không nơi nào dùng (`AuthLayout`, `AuthInput`, `layout/Header`, `Hero3DCanvas`) chưa xoá.
 - Kiểm chứng: tsc, `eslint .` 0 lỗi (file thử xác nhận luật bắt được), 97/97 vitest, build đạt. So ảnh trước / sau khi gỡ bí danh trên 12 trang sáng + tối (Edge headless + API giả): không thấy đổi bố cục hay màu; phần lệch là khử răng cưa chữ, giờ quá hạn và thời điểm chụp. Thử đủ lời thoại cú ở màn đăng nhập. Chưa thử với BE và dữ liệu thật; chưa chạy workflow CI trên GitHub.
 - **Bài học:** công cụ đo nợ tự viết đã bỏ sót 23 chỗ (cỡ chữ px, hex, `.ts`); luật lint mới là thước đo chuẩn. Biểu thức trong bộ chọn của luật `no-restricted-syntax` bị mất dấu gạch chéo ngược.
+
+### Gộp `main` (AOFP-357/358/359/363) vào `feature/viet_ui` (30/11/2026)
+
+- Xung đột 3 file (`PackingRulesCard`, `BoxComparisonTable`, `ShippingPage`): giữ logic đơn vị đo của `main` (`utils/units`, 3 ô "Nặng thật / Kích thước thùng / Tính phí ship theo"), vẽ bằng token và thành phần chung. Chỉ các chuỗi class màu cũ của `main` bị đổi sang token.
+- Kiểm chứng: tsc, `eslint .` 0 lỗi, 100/100 vitest, build, flutter analyze, 248 test mobile. Chưa xem 3 ô mới ở trang Giao hàng bằng mắt.

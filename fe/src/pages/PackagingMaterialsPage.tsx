@@ -75,6 +75,7 @@ import {
   formatFlatMmAsCm,
   gToKgInput,
   kgToG,
+  mmToCm,
   mmToCmInput,
   parseDecimal,
 } from '../utils/units'
@@ -1138,8 +1139,8 @@ function CreateMaterialDialog({
       maxReuseCycles: 1,
       reusable: false,
       // BE nhận cm cho kích thước túi (số thực), nên gửi lại giá trị cm đã làm tròn theo mm.
-      lengthCm: lengthMm / 10,
-      widthCm: widthMm / 10,
+      lengthCm: mmToCm(lengthMm),
+      widthCm: mmToCm(widthMm),
       tareG,
       maxLoadG: maxLoadG ?? undefined,
     })

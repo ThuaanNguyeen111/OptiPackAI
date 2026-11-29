@@ -96,6 +96,22 @@ _Tránh_: ảnh xác minh, AI soi ảnh
 
 ## Vận chuyển và hoàn
 
+**Cân thật**:
+Khối lượng kiện đọc trên cân lúc niêm phong (kg). Chưa cân thì dùng cân ước tính = hàng + vỏ + vật tư chèn. Nhãn trên màn hình: **Nặng thật**.
+_Tránh_: trọng lượng thực, actual weight (trong UI)
+
+**Cân quy đổi**:
+Khối lượng theo thể tích của kiện = dài × rộng × cao **ngoài** (cm) ÷ hệ số chia khối, đổi ra kg. Chỉ dùng để tính; màn hình **không hiện** số này (dễ hiểu nhầm là sức chứa của thùng) mà hiện **kích thước thùng** (cm), kèm câu "thùng to so với hàng — phí tính theo kích thước" khi nó lớn hơn cân thật.
+_Tránh_: thể tích ước tính, CBM, m³, trọng lượng thể tích, sức chứa
+
+**Cân tính cước**:
+Số lớn hơn giữa cân thật và cân quy đổi, làm tròn lên bậc của hãng (GHN 500 g); hãng thu tiền theo số này. Nhãn trên màn hình: **Tính phí ship theo**.
+_Tránh_: cân tính phí, billable weight (trong UI)
+
+**Hệ số chia khối**:
+Số cm³ ứng với 1 kg khi tính cân quy đổi, do hãng quy định (GHN 5000); cấu hình theo từng hãng.
+_Tránh_: hệ số quy đổi 6000 (giá trị cũ của engine trước AOFP-357)
+
 **Vận đơn**:
 Một lần giao của một nhóm đơn (hãng GHN hoặc đội tự giao), gồm một hoặc nhiều kiện; tạo tay sau khi đóng gói, không tự tạo.
 _Tránh_: AWB (trong UI), mã ship

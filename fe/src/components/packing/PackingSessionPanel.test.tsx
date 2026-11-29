@@ -26,6 +26,8 @@ function parcel(no: number, status: string, scanned: number, items: number): Pac
     parcelNo: no,
     box: { code: `BOX-${String(no)}`, name: 'Thùng', outerMm: { length: 300, width: 200, height: 100 } },
     estimatedWeightG: 500,
+    volumetricWeightG: 1800,
+    billableWeightG: 2000,
     actualWeightKg: null,
     materials: [],
     shippingCostVnd: null,

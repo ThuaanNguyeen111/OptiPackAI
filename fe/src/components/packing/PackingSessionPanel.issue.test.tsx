@@ -33,6 +33,8 @@ function parcel(over: Partial<PackingPlanParcel>): PackingPlanParcel {
     parcelNo: 1,
     box: { code: 'BOX-M', name: 'Thùng M', outerMm: { lengthMm: 300, widthMm: 200, heightMm: 150 } },
     estimatedWeightG: 500,
+    volumetricWeightG: 1800,
+    billableWeightG: 2000,
     actualWeightKg: null,
     materials: [],
     shippingCostVnd: null,

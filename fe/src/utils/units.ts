@@ -15,8 +15,18 @@ export function formatCm(cm: number): string {
   return fmt(cm, 1)
 }
 
+/** Số mm → cm (dùng cho form / tính toán hiển thị). Mọi chỗ đổi mm ↔ cm, g ↔ kg đi qua file này (AOFP-358). */
+export function mmToCm(mm: number): number {
+  return mm / 10
+}
+
+/** Số g → kg. */
+export function gToKg(g: number): number {
+  return g / 1000
+}
+
 export function formatMmAsCm(mm: number): string {
-  return formatCm(mm / 10)
+  return formatCm(mmToCm(mm))
 }
 
 /** "35 × 25 × 12,5 cm" từ cm. */
@@ -26,7 +36,7 @@ export function formatDimsCm(length: number, width: number, height: number): str
 
 /** "35 × 25 × 12,5 cm" từ mm. */
 export function formatDimsMmAsCm(length: number, width: number, height: number): string {
-  return formatDimsCm(length / 10, width / 10, height / 10)
+  return formatDimsCm(mmToCm(length), mmToCm(width), mmToCm(height))
 }
 
 /** "35 × 45 cm" từ mm (khổ trải của túi). */
@@ -46,7 +56,7 @@ export function formatKg(kg: number): string {
 }
 
 export function formatGAsKg(g: number): string {
-  return formatKg(g / 1000)
+  return formatKg(gToKg(g))
 }
 
 /** Ô nhập cm → mm (số nguyên) gửi API. */
@@ -61,12 +71,12 @@ export function kgToG(kg: number): number {
 
 /** Hiện lại trong ô nhập: mm → "12,5". */
 export function mmToCmInput(mm: number): string {
-  return String(mm / 10).replace('.', ',')
+  return String(mmToCm(mm)).replace('.', ',')
 }
 
 /** Hiện lại trong ô nhập: g → "0,15". */
 export function gToKgInput(g: number): string {
-  return String(g / 1000).replace('.', ',')
+  return String(gToKg(g)).replace('.', ',')
 }
 
 /**

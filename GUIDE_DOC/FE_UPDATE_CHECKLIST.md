@@ -590,6 +590,15 @@ BE: bấm **Giao phần có sẵn** mà nhóm có đơn AURELLE bị thiếu →
 | 23.2 | Toast sau khi bấm Giao phần có sẵn | Response có `customerConfirmation` → toast "Đã báo khách, chờ xác nhận tối đa 24 giờ" thay cho "Đã giao phần có sẵn" |
 | 23.3 | Lịch sử thao tác | 3 action mới: `order_group.partial_awaiting_customer`, `order_group.customer_confirmation_resolved`, `order.backordered` (khách được báo "chờ bổ sung hàng" sau Lấy lại khi tồn không đủ) — hiện `summary` như các action khác |
 
+## 24. 🆕 29/11/2026 — Kệ trống theo ô (AOFP-359 BE xong → FE làm AOFP-360)
+
+BE: `GET /warehouse/warehouses/:warehouseId/bin-locations` và `GET /warehouse/zones/:zoneId/bin-locations` mỗi ô trả thêm `assignedSkuCount`, `quantityOnHandTotal`, `occupancy` (`empty` | `in_use` | `full`); lọc `?occupancy=`. `empty` gồm cả ô CHƯA gán SKU và ô gán nhưng tồn 0. Sai giá trị → `400 WH_INVALID_OCCUPANCY`.
+
+| # | Màn | Việc FE (web + mobile) |
+| --- | --- | --- |
+| 24.1 | Bộ lọc Ô trống / đang chứa / đầy | Gọi `?occupancy=empty|in_use|full` thay cho tự suy từ bảng gán SKU (nguyên nhân lỗi #242) |
+| 24.2 | Bảng / sơ đồ ô | Hiện `quantityOnHandTotal` (và `/capacity` nếu có) + màu theo `occupancy` |
+
 ## Phụ lục ✅ — đã hoàn thành
 
 Mỗi khối dưới đây đã xong — bấm vào dòng ✅ để mở lại chi tiết request/response và cách làm cũ.

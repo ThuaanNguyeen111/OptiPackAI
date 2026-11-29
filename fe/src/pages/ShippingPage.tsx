@@ -65,7 +65,7 @@ import { useLocalQueuePagination } from '../hooks/useLocalQueuePagination'
 import { QueuePaginationBar } from '../components/ui/QueuePaginationBar'
 import type { OrderGroup } from '../types/order-groups'
 import type { PackingPlan } from '../types/packing-plan'
-import { planVolumeCbm, planWeightKg } from '../types/packing-plan'
+import { planWeightKg, planWeights } from '../types/packing-plan'
 import type {
   DeliveryFailureReason,
   FailureReasonOption,
@@ -282,9 +282,11 @@ function KbdHint({
   )
 }
 
-function boxVolumeCbm(plan: PackingPlan | null): number {
-  return planVolumeCbm(plan)
-}
+const weightCellClass = 'rounded-lg border border-line bg-surface-alt p-3 sm:p-3.5'
+const weightLabelClass = 'text-xs font-bold tracking-wider text-ink-muted uppercase'
+const weightValueClass = 'mt-1.5 font-mono text-2xl leading-none tracking-tight tabular-nums text-ink'
+const weightUnitClass = 'ml-1 text-sm font-bold text-ink-muted'
+const weightNoteClass = 'mt-1 text-xs text-ink-subtle'
 
 function boxWeightKg(plan: PackingPlan | null): number {
   return planWeightKg(plan)
@@ -690,7 +692,7 @@ export function ShippingPage() {
   const packRec = selected ? (packRecByGroupId[rowGroupId(selected)] ?? null) : null
 
   const sessionTotalWeight = useMemo(() => formatKg(boxWeightKg(packRec)), [packRec])
-  const sessionVolume = useMemo(() => boxVolumeCbm(packRec), [packRec])
+  const sessionWeights = useMemo(() => planWeights(packRec), [packRec])
 
   const handleScanSubmit = (e?: React.FormEvent) => {
     if (e) e.preventDefault()
@@ -2041,31 +2043,45 @@ export function ShippingPage() {
                   ) : null}
                 </div>
 
-                <div className="grid grid-cols-2 gap-2.5 pt-0.5">
-                  <div className="rounded-lg border border-line bg-surface-alt p-3 sm:p-3.5">
-                    <span className="text-xs font-bold tracking-wider text-ink-muted uppercase">
-                      {vi ? 'Tổng trọng lượng' : 'Total weight'}
-                    </span>
-                    <p className="mt-1.5 font-mono text-3xl font-extrabold leading-none tracking-tight tabular-nums text-ink">
-                      {formatKgNumber(boxWeightKg(packRec))}
-                      <span className="ml-1 text-sm font-bold text-ink-muted">
-                        kg
-                      </span>
+                {/* AOFP-358: nặng thật · kích thước thùng · tính phí ship theo (thay ô "Thể tích ước tính (CBM)").
+                    Không hiện số "cân quy đổi" (kg tính từ thể tích) vì dễ hiểu nhầm là sức chứa của thùng. */}
+                <div className="grid grid-cols-3 gap-2.5 pt-0.5">
+                  <div className={weightCellClass}>
+                    <span className={weightLabelClass}>{vi ? 'Nặng thật' : 'Actual weight'}</span>
+                    <p className={`${weightValueClass} font-semibold`}>
+                      {formatKgNumber(sessionWeights.actualKg)}
+                      <span className={weightUnitClass}>kg</span>
                     </p>
+                    {sessionWeights.actualIsEstimate ? (
+                      <p className={weightNoteClass}>{vi ? 'ước tính, chưa cân hết' : 'estimated, not all weighed'}</p>
+                    ) : null}
                   </div>
-                  <div className="rounded-lg border border-line bg-surface-alt p-3 sm:p-3.5">
-                    <span className="text-xs font-bold tracking-wider text-ink-muted uppercase">
-                      {vi ? 'Thể tích ước tính' : 'Estimated volume'}
+                  <div className={weightCellClass}>
+                    <span className={weightLabelClass}>
+                      {vi ? 'Kích thước thùng' : 'Box size'}
+                      {sessionWeights.boxSizes.length > 1 ? ` · ${String(sessionWeights.boxSizes.length)} ${vi ? 'kiện' : 'parcels'}` : ''}
                     </span>
-                    <p className="mt-1.5 font-mono text-3xl font-extrabold leading-none tracking-tight tabular-nums text-ink">
-                      {sessionVolume.toLocaleString(vi ? 'vi-VN' : 'en-US', {
-                        minimumFractionDigits: 4,
-                        maximumFractionDigits: 4,
-                      })}
-                      <span className="ml-1 text-sm font-bold text-ink-muted">
-                        CBM
-                      </span>
+                    {sessionWeights.boxSizes.length === 0 ? (
+                      <p className={`${weightValueClass} font-semibold`}>—</p>
+                    ) : (
+                      sessionWeights.boxSizes.map((size, i) => (
+                        <p key={i} className="mt-1.5 text-sm font-semibold tabular-nums text-ink">
+                          {size}
+                        </p>
+                      ))
+                    )}
+                  </div>
+                  <div className={weightCellClass}>
+                    <span className={weightLabelClass}>{vi ? 'Tính phí ship theo' : 'Shipping charged on'}</span>
+                    <p className={`${weightValueClass} font-extrabold`}>
+                      {formatKgNumber(sessionWeights.billableKg)}
+                      <span className={weightUnitClass}>kg</span>
                     </p>
+                    {sessionWeights.byVolumetric ? (
+                      <p className="mt-1 text-xs font-medium text-warning">
+                        {vi ? 'Thùng to so với hàng — phí ship tính theo kích thước' : 'Box is large for its contents — charged by size'}
+                      </p>
+                    ) : null}
                   </div>
                 </div>
 

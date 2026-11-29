@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { AlertTriangle, ChevronDown } from 'lucide-react'
 import type { BoxComparison, BoxComparisonRow } from '../../types/packing-plan'
 import { formatCurrency } from '../../utils/format'
-import { formatGAsKg } from '../../utils/units'
+import { formatGAsKg, gToKg } from '../../utils/units'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/Table'
 
 type CriterionKey = keyof NonNullable<BoxComparisonRow['criteria']>
@@ -30,7 +30,7 @@ const fmtScore = (n: number): string => n.toFixed(1)
 /** Số kiểu Việt (dấu phẩy thập phân) cho phép tính hiển thị. */
 const num = (n: number, vi: boolean): string =>
   n.toLocaleString(vi ? 'vi-VN' : 'en-US', { maximumFractionDigits: 1 })
-const kg = (g: number, vi: boolean): string => num(g / 1000, vi)
+const kg = (g: number, vi: boolean): string => num(gToKg(g), vi)
 const pct = (r: number): number => Math.round(r * 100)
 
 /** Số thật + phép tính ra điểm của 1 tiêu chí cho 1 thùng (kết quả lấy đúng điểm BE trả). */
