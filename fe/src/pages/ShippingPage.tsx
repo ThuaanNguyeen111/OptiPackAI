@@ -276,6 +276,14 @@ function KbdHint({
   )
 }
 
+const weightCellClass =
+  'rounded-xl border border-slate-200/60 bg-slate-50/80 p-3 sm:p-3.5 dark:border-[var(--ls-card-border)] dark:bg-[var(--ls-panel)]'
+const weightLabelClass = 'text-[10px] font-bold tracking-wider text-slate-500 uppercase dark:text-[var(--ls-muted)]'
+const weightValueClass =
+  'mt-1.5 font-mono text-2xl leading-none tracking-tight tabular-nums text-slate-900 dark:text-[var(--ls-ink)]'
+const weightUnitClass = 'ml-1 text-sm font-bold text-slate-500 dark:text-[var(--ls-muted)]'
+const weightNoteClass = 'mt-1 text-[11px] text-slate-500 dark:text-[var(--ls-muted)]'
+
 function boxWeightKg(plan: PackingPlan | null): number {
   return planWeightKg(plan)
 }
@@ -2123,43 +2131,46 @@ export function ShippingPage() {
                   ) : null}
                 </div>
 
-                {/* AOFP-358: 3 số cân hãng dùng (thay ô "Thể tích ước tính (CBM)") — số BE tính, FE chỉ cộng. */}
+                {/* AOFP-358: nặng thật · kích thước thùng · tính phí ship theo (thay ô "Thể tích ước tính (CBM)").
+                    Không hiện số "cân quy đổi" (kg tính từ thể tích) vì dễ hiểu nhầm là sức chứa của thùng. */}
                 <div className="grid grid-cols-3 gap-2.5 pt-0.5">
-                  {[
-                    {
-                      key: 'actual',
-                      label: vi ? 'Cân thật' : 'Actual weight',
-                      kg: sessionWeights.actualKg,
-                      note: sessionWeights.actualIsEstimate ? (vi ? 'ước tính' : 'estimated') : null,
-                      strong: false,
-                    },
-                    { key: 'volumetric', label: vi ? 'Cân quy đổi' : 'Volumetric weight', kg: sessionWeights.volumetricKg, note: null, strong: false },
-                    {
-                      key: 'billable',
-                      label: vi ? 'Cân tính cước' : 'Billable weight',
-                      kg: sessionWeights.billableKg,
-                      note: sessionWeights.byVolumetric ? (vi ? 'tính theo cân quy đổi' : 'by volumetric weight') : null,
-                      strong: true,
-                    },
-                  ].map((cell) => (
-                    <div
-                      key={cell.key}
-                      className="rounded-xl border border-slate-200/60 bg-slate-50/80 p-3 sm:p-3.5 dark:border-[var(--ls-card-border)] dark:bg-[var(--ls-panel)]"
-                    >
-                      <span className="text-[10px] font-bold tracking-wider text-slate-500 uppercase dark:text-[var(--ls-muted)]">
-                        {cell.label}
-                      </span>
-                      <p
-                        className={`mt-1.5 font-mono text-2xl leading-none tracking-tight tabular-nums text-slate-900 dark:text-[var(--ls-ink)] ${cell.strong ? 'font-extrabold' : 'font-semibold'}`}
-                      >
-                        {formatKgNumber(cell.kg)}
-                        <span className="ml-1 text-sm font-bold text-slate-500 dark:text-[var(--ls-muted)]">kg</span>
+                  <div className={weightCellClass}>
+                    <span className={weightLabelClass}>{vi ? 'Nặng thật' : 'Actual weight'}</span>
+                    <p className={`${weightValueClass} font-semibold`}>
+                      {formatKgNumber(sessionWeights.actualKg)}
+                      <span className={weightUnitClass}>kg</span>
+                    </p>
+                    {sessionWeights.actualIsEstimate ? (
+                      <p className={weightNoteClass}>{vi ? 'ước tính, chưa cân hết' : 'estimated, not all weighed'}</p>
+                    ) : null}
+                  </div>
+                  <div className={weightCellClass}>
+                    <span className={weightLabelClass}>
+                      {vi ? 'Kích thước thùng' : 'Box size'}
+                      {sessionWeights.boxSizes.length > 1 ? ` · ${String(sessionWeights.boxSizes.length)} ${vi ? 'kiện' : 'parcels'}` : ''}
+                    </span>
+                    {sessionWeights.boxSizes.length === 0 ? (
+                      <p className={`${weightValueClass} font-semibold`}>—</p>
+                    ) : (
+                      sessionWeights.boxSizes.map((size, i) => (
+                        <p key={i} className="mt-1.5 text-sm font-semibold tabular-nums text-slate-900 dark:text-[var(--ls-ink)]">
+                          {size}
+                        </p>
+                      ))
+                    )}
+                  </div>
+                  <div className={weightCellClass}>
+                    <span className={weightLabelClass}>{vi ? 'Tính phí ship theo' : 'Shipping charged on'}</span>
+                    <p className={`${weightValueClass} font-extrabold`}>
+                      {formatKgNumber(sessionWeights.billableKg)}
+                      <span className={weightUnitClass}>kg</span>
+                    </p>
+                    {sessionWeights.byVolumetric ? (
+                      <p className="mt-1 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                        {vi ? 'Thùng to so với hàng — phí ship tính theo kích thước' : 'Box is large for its contents — charged by size'}
                       </p>
-                      {cell.note ? (
-                        <p className="mt-1 text-[11px] text-slate-500 dark:text-[var(--ls-muted)]">{cell.note}</p>
-                      ) : null}
-                    </div>
-                  ))}
+                    ) : null}
+                  </div>
                 </div>
 
                 <div className="space-y-1.5 rounded-xl border border-slate-200/60 bg-slate-50/80 p-3 dark:border-[var(--ls-card-border)] dark:bg-transparent dark:p-0">
