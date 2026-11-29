@@ -9,6 +9,10 @@
  * không phải cước thật của hãng nào.
  * ===================================================================
  */
+import { type OuterDimensionsMm, volumetricWeightG } from '../../../common/utils/units';
+
+// Công thức cân quy đổi dùng chung (AOFP-357) — giữ export cũ cho các chỗ đang import từ đây.
+export { type OuterDimensionsMm, volumetricWeightG };
 
 export interface RateBand {
   /** Bậc áp dụng cho khối lượng tính cước ≤ giá trị này (g). */
@@ -25,21 +29,6 @@ export interface RateService {
   bands: RateBand[];
   /** Vượt bậc cuối: cộng mỗi 500 g (làm tròn lên). */
   extra_price_vnd_per_500g: number;
-}
-
-export interface OuterDimensionsMm {
-  length_mm: number;
-  width_mm: number;
-  height_mm: number;
-}
-
-/** Cân quy đổi thể tích (g): thể tích ngoài (cm³) / hệ số chia (cm³/kg). */
-export function volumetricWeightG(
-  outer: OuterDimensionsMm,
-  divisor: number,
-): number {
-  const cm3 = (outer.length_mm * outer.width_mm * outer.height_mm) / 1000;
-  return Math.ceil((cm3 / divisor) * 1000);
 }
 
 /** Khối lượng tính cước của 1 kiện (g) = max(cân thực, cân quy đổi). */

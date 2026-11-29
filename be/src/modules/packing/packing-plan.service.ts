@@ -81,6 +81,7 @@ import { PackerAssignmentService } from './packer-assignment.service';
 import { PackingGuideMemoryService } from './packing-guide-memory.service';
 import { diffCatalog, snapshotCatalog } from './utils/catalog-snapshot.util';
 import { formatGAsKg } from '../../common/utils/measure-format.util';
+import { volumetricWeightG } from '../../common/utils/units';
 
 /**
  * Đệm hàng dễ vỡ của 1 kế hoạch (05/10/2026: lấy từ packing_settings lúc tính,
@@ -413,6 +414,18 @@ export class PackingPlanService {
       volumetricDivisor: carrier.volumetric_divisor,
       billingStepG: carrier.weight_step_g ?? DEFAULT_CHARGE_RULE.billingStepG,
     };
+  }
+
+  /**
+   * AOFP-357 — luật cân tính cước của MỘT kế hoạch: đúng hệ số/bước bộ giải đã dùng lúc tính
+   * (solver.inputs); kế hoạch cũ chưa lưu thì lấy luật hãng hiện tại. Xếp lại / đổi thùng /
+   * đóng tay đều dùng hàm này để cân quy đổi khớp với phần còn lại của kế hoạch.
+   */
+  private async chargeOf(plan: Pick<PackingPlan, 'solver'>): Promise<ChargeRule> {
+    const inputs = plan.solver.inputs;
+    return inputs
+      ? { volumetricDivisor: inputs.volumetric_divisor, billingStepG: inputs.billing_step_g }
+      : this.resolveChargeRule();
   }
 
   // ------------------------------------------------------------------ đọc
@@ -1238,6 +1251,7 @@ export class PackingPlanService {
     }
 
     const materials = await this.materialService.planningData();
+    const charge = await this.chargeOf(plan);
     const parcels: PlanParcel[] = [];
     for (const input of dto.parcels) {
       const box = boxes.get(input.box_code);
@@ -1252,12 +1266,12 @@ export class PackingPlanService {
       }
       const orderId = new Types.ObjectId(input.order_id);
       const platformOrderId = plan.orders.find((o) => o.order_id.equals(orderId))?.platform_order_id ?? null;
-      const solved = solveOrder(units, [box], { materials });
+      const solved = solveOrder(units, [box], { materials, charge });
       const [only] = solved.parcels;
       parcels.push(
         solved.status === 'ok' && solved.parcels.length === 1 && only
           ? toPlanParcel(only, orderId, platformOrderId, parcels.length + 1, fragileKeysOf(units))
-          : this.manualLayoutParcel(box, units, orderId, platformOrderId, parcels.length + 1),
+          : this.manualLayoutParcel(box, units, orderId, platformOrderId, parcels.length + 1, charge),
       );
     }
 
@@ -1336,11 +1350,11 @@ export class PackingPlanService {
     orderId: Types.ObjectId,
     platformOrderId: string | null,
     parcelNo: number,
+    charge: ChargeRule,
   ): PlanParcel {
     const itemsWeight = units.reduce((sum, u) => sum + u.weight_g, 0);
     const itemsVolume = units.reduce((sum, u) => sum + u.length_mm * u.width_mm * u.height_mm, 0);
     const innerVolume = box.inner.length_mm * box.inner.width_mm * box.inner.height_mm;
-    const outerVolume = box.outer.length_mm * box.outer.width_mm * box.outer.height_mm;
     return {
       ...freshParcelSession(units.some((u) => u.is_fragile)),
       parcel_no: parcelNo,
@@ -1372,7 +1386,8 @@ export class PackingPlanService {
       manual_layout: true,
       items_weight_g: itemsWeight,
       estimated_weight_g: itemsWeight + box.tare_g,
-      volumetric_weight_g: Math.round(outerVolume / 5),
+      // AOFP-357: trước đây Math.round(mm³ / 5) — coi mm³ như cm³ (gấp 1000 lần), bỏ qua hệ số hãng.
+      volumetric_weight_g: volumetricWeightG(box.outer, charge.volumetricDivisor),
       materials: [],
       materials_weight_g: 0,
       materials_cost_vnd: 0,
@@ -1404,7 +1419,10 @@ export class PackingPlanService {
     await this.assertBoxInStock(plan, box.code, parcelNo);
 
     const units = await this.unitsOfParcel(groupId, parcel, plan);
-    const result = solveOrder(units, [box], { materials: await this.materialService.planningData() });
+    const result = solveOrder(units, [box], {
+        materials: await this.materialService.planningData(),
+        charge: await this.chargeOf(plan),
+      });
     const [only] = result.parcels;
     if (result.status !== 'ok' || result.parcels.length !== 1 || !only) {
       throw new AppException(
@@ -1446,6 +1464,7 @@ export class PackingPlanService {
     const boxes = await this.boxService.listActiveSpecs();
     const availability = await this.boxService.listAvailability({ planId: plan._id });
     const materials = await this.materialService.planningData();
+    const charge = await this.chargeOf(plan);
     const out: BoxOptionsOfParcel[] = [];
     for (const parcel of plan.parcels) {
       if (parcel.status === 'to_unpack' || parcel.status === 'voided') continue;
@@ -1454,7 +1473,7 @@ export class PackingPlanService {
       const options: BoxOptionsOfParcel['options'] = [];
       if (units.length === keys.size && units.length > 0) {
         for (const box of boxes) {
-          const result = solveOrder(units, [box], { materials });
+          const result = solveOrder(units, [box], { materials, charge });
           const [only] = result.parcels;
           if (result.status !== 'ok' || result.parcels.length !== 1 || !only) continue;
           const usedByOthers = plan.parcels.filter((p) => p.parcel_no !== parcel.parcel_no && p.box.code === box.code).length;
@@ -1537,7 +1556,10 @@ export class PackingPlanService {
     let replaced: PlanParcel = this.plain(parcel);
     if (!sameBox) {
       const units = await this.unitsOfParcel(groupId, parcel, plan);
-      const result = solveOrder(units, [box], { materials: await this.materialService.planningData() });
+      const result = solveOrder(units, [box], {
+        materials: await this.materialService.planningData(),
+        charge: await this.chargeOf(plan),
+      });
       const [only] = result.parcels;
       if (result.status !== 'ok' || result.parcels.length !== 1 || !only) {
         throw new AppException(
@@ -1643,13 +1665,14 @@ export class PackingPlanService {
     if (target?.parcel_no === parcelNo) return plan;
 
     const materials = await this.materialService.planningData();
+    const charge = await this.chargeOf(plan);
     const sourceUnits = await this.unitsOfParcel(groupId, source, plan);
     const moving = sourceUnits.find((u) => u.item_key === dto.item_key);
     if (!moving) throw this.versionConflict(groupId);
     const rest = sourceUnits.filter((u) => u.item_key !== dto.item_key);
 
     const repack = (units: PackingUnit[], boxes: BoxSpec[], where: string, stock?: Map<string, number>): SolvedParcel => {
-      const r = solveOrder(units, boxes, { materials, availability: stock });
+      const r = solveOrder(units, boxes, { materials, availability: stock, charge });
       const [one] = r.parcels;
       if (r.status !== 'ok' || r.parcels.length !== 1 || !one) {
         throw new AppException(
