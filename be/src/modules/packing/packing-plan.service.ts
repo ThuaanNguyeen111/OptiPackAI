@@ -14,6 +14,7 @@ import type { PackerConfig } from '../../config/packer.config';
 import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationType } from '../notifications/enums/notification-type.enum';
 import { OrderGroupsService } from '../order-groups/order-groups.service';
+import { groupCodeLabel } from '../order-groups/utils/group-code.util';
 import { ORD_GROUP_ERROR_CODES } from '../order-groups/order-groups.errors';
 import { addBusinessHours } from '../order-groups/utils/add-business-hours.util';
 import { GroupFulfillmentStatus } from '../order-groups/enums/group-fulfillment-status.enum';
@@ -778,7 +779,7 @@ export class PackingPlanService {
       const common = {
         type: NotificationType.PACKING_BLOCKED,
         severity: 'warning' as const,
-        title: `Nhóm đơn #${groupId} chưa đóng gói được: SKU chưa đo`,
+        title: `Nhóm đơn ${await this.groupCodeOf(groupId)} chưa đóng gói được: SKU chưa đo`,
         message:
           reason === 'missing_product_master'
             ? `SKU ${list} chưa có hồ sơ sản phẩm. Đồng bộ catalog rồi xác nhận số đo ở Cấu hình kho → Sản phẩm.`
@@ -2203,7 +2204,7 @@ export class PackingPlanService {
     if (!Types.ObjectId.isValid(id)) {
       throw new AppException(
         PACKING_ERROR_CODES.INVALID_ID,
-        `"${id}" không đúng định dạng ObjectId hợp lệ.`,
+        'Mã không hợp lệ.',
         HttpStatus.BAD_REQUEST,
         { id },
       );
@@ -2234,13 +2235,17 @@ export class PackingPlanService {
     }
   }
 
+  private async groupCodeOf(groupId: string): Promise<string> {
+    return groupCodeLabel((await this.orderGroupsService.getGroupCodes([groupId])).get(groupId));
+  }
+
   private async notifyPendingPlan(groupId: string, plan: PackingPlanDocument): Promise<void> {
     const blocked = plan.orders.filter((o) => o.status !== 'ok').length;
     const boxSummary =
       blocked === 0
         ? `${String(plan.orders.length)} đơn, ${String(plan.parcels.length)} kiện`
         : `${String(plan.orders.length)} đơn, trong đó ${String(blocked)} đơn chưa xếp hết món`;
-    const { title, message } = this.notificationsService.buildPendingPackagingPlanMessage({ groupId, boxSummary });
+    const { title, message } = this.notificationsService.buildPendingPackagingPlanMessage({ groupCode: await this.groupCodeOf(groupId), boxSummary });
     await this.safeNotify({
       recipientRole: UserRole.PACKAGING_STAFF,
       type: NotificationType.PENDING_APPROVAL,
@@ -2253,7 +2258,7 @@ export class PackingPlanService {
   }
 
   private async notifyRejected(groupId: string, reason: string, ownerId: string | null, dueAt: Date): Promise<void> {
-    const base = this.notificationsService.buildPackagingRejectedMessage({ groupId, reason });
+    const base = this.notificationsService.buildPackagingRejectedMessage({ groupCode: await this.groupCodeOf(groupId), reason });
     const common = {
       type: NotificationType.PACKAGING_REJECTED,
       severity: 'warning' as const,

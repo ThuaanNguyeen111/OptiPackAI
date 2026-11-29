@@ -331,6 +331,7 @@ export type MarketplaceOrdersViewProps = {
   statusFilter: string
   onStatusFilterChange: (v: string) => void
   groupId: string
+  hasGroupFilter: boolean
   onApplyGroupFilter: (v: string) => void
   onResetFilters: () => void
   syncing: boolean
@@ -387,6 +388,7 @@ export function MarketplaceOrdersView({
   statusFilter,
   onStatusFilterChange,
   groupId,
+  hasGroupFilter,
   onApplyGroupFilter,
   onResetFilters,
   syncing,
@@ -643,8 +645,8 @@ export function MarketplaceOrdersView({
                 onChange={(e) => onApplyGroupFilter(e.target.value)}
                 placeholder={
                   vi
-                    ? 'Lọc nhóm gộp (bấm badge Đơn gộp)'
-                    : 'Filter group (click Grouped badge)'
+                    ? 'Lọc theo mã nhóm'
+                    : 'Filter by group code'
                 }
                 className={
                   ops
@@ -655,7 +657,7 @@ export function MarketplaceOrdersView({
                     : 'border-hairline bg-surface-1 pr-8 font-mono text-ink placeholder:font-sans placeholder:text-ink-tertiary focus-visible:border-primary focus-visible:ring-primary/40'
                 }
               />
-              {groupId ? (
+              {hasGroupFilter ? (
                 <button
                   type="button"
                   className="absolute top-1/2 right-2 -translate-y-1/2 text-slate-400 hover:text-slate-700"

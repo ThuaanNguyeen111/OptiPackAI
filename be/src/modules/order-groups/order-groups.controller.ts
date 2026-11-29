@@ -45,6 +45,7 @@ import { Features } from '../role-permissions/feature-scope';
 // body của 5 endpoint fulfillment (Rule #18, Optimistic Concurrency)
 // — không phải rò rỉ Mongoose internal, mà là hợp đồng API có chủ đích.
 export interface OrderGroupResponse {
+  groupCode: string | null;
   // 13/10/2026 — liên kết tay (null = không có). Liên kết tự động xem linkedGroupCount.
   manualLink: { linkId: string; linkedBy: string | null; linkedAt: Date | null; note: string | null } | null;
   stockShortage: boolean; // K5
@@ -183,6 +184,7 @@ export function toResponse(
         }
       : null,
     id: group._id.toString(),
+    groupCode: group.group_code ?? null,
     platform: group.platform,
     shopId: group.shop_id,
     orderCount: group.order_count,
@@ -303,7 +305,7 @@ export class OrderGroupsController {
   )
   @ApiOperation({
     summary:
-      'Danh sách Order Group, mới nhất trước (🆕 29/10: nhóm hỏa tốc chưa giao xong được ghim đầu trang đầu, sắp theo hạn đóng gói; ?order_priority=normal thì không ghim) — lọc theo fulfillment_status / assigned_staff_id (người lấy) / assigned_packer_id (người đóng) / stock_shortage / is_overdue / packing_blocked (22/10: kẹt đóng gói vì SKU chưa đo) / q (22/10: đuôi mã nhóm hoặc mã đơn sàn). Mặc định 100 dòng (tối đa 200); trang kế: ?before=<createdAt dòng cuối>.',
+      "Liệt kê nhóm đơn theo bộ lọc.", description: "Hỗ trợ trạng thái, người lấy, người đóng gói, thiếu hàng, quá hạn, kẹt đóng gói và mức ưu tiên. q nhận mã nhóm hoặc mã đơn. Trang đầu ưu tiên nhóm hỏa tốc chưa hoàn tất, trừ khi lọc đơn thường. Mặc định 100 dòng, tối đa 200. Dùng before để lấy trang tiếp theo.",
   })
   async list(
     @Query() query: ListOrderGroupsQueryDto,
@@ -317,6 +319,7 @@ export class OrderGroupsController {
       stockShortage: query.stock_shortage === undefined ? undefined : query.stock_shortage === 'true',
       isOverdue: query.is_overdue === undefined ? undefined : query.is_overdue === 'true',
       packingBlocked: query.packing_blocked === undefined ? undefined : query.packing_blocked === 'true',
+      hideDemo: query.hide_demo === 'true',
       q: query.q,
       before: query.before ? new Date(query.before) : undefined,
       from: query.from ? new Date(query.from) : undefined,
@@ -352,7 +355,7 @@ export class OrderGroupsController {
   )
   @ApiOperation({
     summary:
-      'Chi tiết 1 Order Group — đọc field "version" để dùng cho các API chuyển trạng thái. "linkedGroupCount" (Mục 9.5): số nhóm khác (có thể khác sàn) cùng người nhận, chưa giao xong. "orders" (09/10/2026): các đơn trong nhóm kèm người nhận + món đã gộp (cả đơn đã hủy).',
+      "Chi tiết 1 Order Group — đọc field \"version\" để dùng cho các API chuyển trạng thái.", description: "\"linkedGroupCount\": số nhóm khác (có thể khác sàn) cùng người nhận, chưa giao xong. \"orders\" các đơn trong nhóm kèm người nhận + món đã gộp (cả đơn đã hủy).",
   })
   async findOne(
     @Param('id') id: string,
@@ -379,7 +382,7 @@ export class OrderGroupsController {
   )
   @ApiOperation({
     summary:
-      'MỚI (Mục 9.5) — Các nhóm đơn KHÁC (có thể khác sàn) cùng người nhận với nhóm này, chưa giao xong. Dùng để hiển thị "Đi cùng: N kiện" và chuẩn bị giao chung chuyến.',
+      'Các nhóm đơn KHÁC (có thể khác sàn) cùng người nhận với nhóm này, chưa giao xong. Dùng để hiển thị "Đi cùng: N kiện" và chuẩn bị giao chung chuyến.',
   })
   async linked(@Param('id') id: string): Promise<{ linkedGroups: OrderGroupResponse[] }> {
     const groups = await this.regroupService.findLinkedGroups(id);
@@ -390,7 +393,7 @@ export class OrderGroupsController {
   @Roles(UserRole.SHIPPING_COORDINATOR, UserRole.ADMIN)
   @ApiOperation({
     summary:
-      '🆕 13/10/2026 — LIÊN KẾT TAY nhóm này với `target_group_id` (cùng người nhận nhưng hệ thống không tự nhận ra — VD đơn Lazada bị che dữ liệu). Sau đó 2 nhóm hiện "Đi cùng", Picking List gộp được và giao chung chuyến (POST /shipments/batch). Cả 2 nhóm phải chưa giao. Trả danh sách nhóm đang liên kết với nhóm này.',
+      "LIÊN KẾT TAY nhóm này với `target_group_id` (cùng người nhận nhưng hệ thống không tự nhận ra — VD đơn Lazada bị che dữ liệu).", description: "Sau đó 2 nhóm hiện \"Đi cùng\", Picking List gộp được và giao chung chuyến (POST /shipments/batch). Cả 2 nhóm phải chưa giao. Trả danh sách nhóm đang liên kết với nhóm này.",
   })
   async linkManually(
     @Param('id') id: string,
@@ -405,7 +408,7 @@ export class OrderGroupsController {
   @Roles(UserRole.SHIPPING_COORDINATOR, UserRole.ADMIN)
   @ApiOperation({
     summary:
-      '🆕 13/10/2026 — Bỏ liên kết tay của nhóm này (nhóm phải chưa giao). Liên kết tự động theo cùng người nhận (recipient_key) không bị ảnh hưởng.',
+      "Bỏ liên kết tay của nhóm này (nhóm phải chưa giao).", description: "Liên kết tự động theo cùng người nhận (recipient_key) không bị ảnh hưởng.",
   })
   async unlinkManually(@Param('id') id: string): Promise<{ message: string }> {
     await this.regroupService.unlinkGroupManually(id);
@@ -416,7 +419,7 @@ export class OrderGroupsController {
   @Roles(UserRole.STORE_OWNER, UserRole.SHIPPING_COORDINATOR, UserRole.ADMIN)
   @ApiOperation({
     summary:
-      '🆕 23/10/2026 — TÁCH 1 đơn ra khỏi nhóm gộp thành nhóm riêng (gộp nhầm 2 khách cùng SĐT + địa chỉ). Chỉ khi nhóm đang chờ/đang lấy hàng và CHƯA quét món nào. Nhóm mới không tự nhận đơn gom đến muộn, được gán nhân viên kho + giữ chỗ như nhóm mới. 409 ORD_GROUP_REGROUP_HAS_PICKS nếu đã quét; ORD_GROUP_REGROUP_NOT_ALLOWED nếu sai trạng thái / chỉ còn 1 đơn; ORD_GROUP_STATE_CONFLICT nếu version cũ.',
+      "TÁCH 1 đơn ra khỏi nhóm gộp thành nhóm riêng (gộp nhầm 2 khách cùng SĐT + địa chỉ).", description: "Chỉ khi nhóm đang chờ/đang lấy hàng và CHƯA quét món nào. Nhóm mới không tự nhận đơn gom đến muộn, được gán nhân viên kho + giữ chỗ như nhóm mới. 409 ORD_GROUP_REGROUP_HAS_PICKS nếu đã quét; ORD_GROUP_REGROUP_NOT_ALLOWED nếu sai trạng thái / chỉ còn 1 đơn; ORD_GROUP_STATE_CONFLICT nếu version cũ.",
   })
   async splitOrder(
     @Param('id') id: string,
@@ -442,7 +445,7 @@ export class OrderGroupsController {
   @Roles(UserRole.STORE_OWNER, UserRole.SHIPPING_COORDINATOR, UserRole.ADMIN)
   @ApiOperation({
     summary:
-      '🆕 23/10/2026 — GỘP nhóm `source_group_id` VÀO nhóm này (cùng khách nhưng hệ thống không tự gộp, VD đơn bị che SĐT). Cùng sàn + cùng shop (khác shop → dùng POST :id/link). Cả 2 nhóm đang chờ/đang lấy và chưa quét món nào. Đơn chuyển sang nhóm này, nhóm nguồn → canceled (mergedIntoGroupId), giữ chỗ tính lại.',
+      "GỘP nhóm `source_group_id` VÀO nhóm này (cùng khách nhưng hệ thống không tự gộp, VD đơn bị che SĐT).", description: "Cùng sàn + cùng shop (khác shop → dùng POST :id/link). Cả 2 nhóm đang chờ/đang lấy và chưa quét món nào. Đơn chuyển sang nhóm này, nhóm nguồn → canceled (mergedIntoGroupId), giữ chỗ tính lại.",
   })
   async merge(
     @Param('id') id: string,
@@ -553,7 +556,7 @@ export class OrderGroupsController {
   @Roles(UserRole.STORE_OWNER, UserRole.ADMIN)
   @ApiOperation({
     summary:
-      '22/10/2026 — Người bán hủy 1 đơn AURELLE khi hàng chưa rời kho (hết hàng, sai địa chỉ…). Nhóm tự trả hàng dư/tháo kiện/nhả giữ chỗ; website hiện "Người bán đã hủy đơn" + lý do, đơn đã thanh toán chuyển "đã hoàn tiền". 409 ORD_GROUP_SELLER_CANCEL_NOT_ALLOWED: không phải đơn AURELLE / đã giao vận chuyển / đã hủy.',
+      "Người bán hủy 1 đơn AURELLE khi hàng chưa rời kho (hết hàng, sai địa chỉ…).", description: "Nhóm tự trả hàng dư/tháo kiện/nhả giữ chỗ; website hiện \"Người bán đã hủy đơn\" + lý do, đơn đã thanh toán chuyển \"đã hoàn tiền\". 409 ORD_GROUP_SELLER_CANCEL_NOT_ALLOWED: không phải đơn AURELLE / đã giao vận chuyển / đã hủy.",
   })
   async sellerCancel(
     @Param('orderId') orderId: string,

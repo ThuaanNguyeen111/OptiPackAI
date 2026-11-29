@@ -295,7 +295,7 @@ export class NotificationsService {
     if (!Types.ObjectId.isValid(notificationId)) {
       throw new AppException(
         NOTIFICATION_ERROR_CODES.INVALID_ID,
-        `"${notificationId}" không đúng định dạng ObjectId hợp lệ.`,
+        'Mã không hợp lệ.',
         HttpStatus.BAD_REQUEST,
         { notificationId },
       );
@@ -348,25 +348,25 @@ export class NotificationsService {
   // ===================================================================
 
   buildMissingItemMessage(params: {
-    groupId: string;
+    groupCode: string;
     sku: string;
     requestedQuantity: number;
     reportedBy: string;
   }): { title: string; message: string } {
     return {
-      title: `Thiếu hàng — Đơn hàng #${params.groupId}`,
-      message: `Nhân viên kho ${params.reportedBy} đã ghi nhận sản phẩm mã "${params.sku}" không đủ số lượng yêu cầu (${String(params.requestedQuantity)}) tại thời điểm soạn hàng cho đơn #${params.groupId}. Đơn hàng hiện đang tạm dừng, chờ xác nhận trước khi tiếp tục xử lý. Đề nghị kiểm tra tồn kho và phê duyệt phương án xử lý trong thời gian sớm nhất.`,
+      title: `Thiếu hàng — Nhóm đơn ${params.groupCode}`,
+      message: `Nhân viên kho ${params.reportedBy} đã ghi nhận sản phẩm mã "${params.sku}" không đủ số lượng yêu cầu (${String(params.requestedQuantity)}) tại thời điểm soạn hàng cho nhóm đơn ${params.groupCode}. Đơn hàng hiện đang tạm dừng, chờ xác nhận trước khi tiếp tục xử lý. Đề nghị kiểm tra tồn kho và phê duyệt phương án xử lý trong thời gian sớm nhất.`,
     };
   }
 
   buildAbnormalPackageMessage(params: {
-    groupId: string;
+    groupCode: string;
     estimatedWeightKg: number;
     actualWeightKg: number;
   }): { title: string; message: string } {
     return {
-      title: `Cảnh báo sai lệch cân nặng — Đơn hàng #${params.groupId}`,
-      message: `Cân nặng thực tế của đơn hàng #${params.groupId} (${formatKg(params.actualWeightKg)}) chênh lệch đáng kể so với ước tính hệ thống (${formatKg(params.estimatedWeightKg)}). Đề nghị kiểm tra lại nội dung đóng gói trước khi bàn giao vận chuyển.`,
+      title: `Cảnh báo sai lệch cân nặng — Nhóm đơn ${params.groupCode}`,
+      message: `Cân nặng thực tế của nhóm đơn ${params.groupCode} (${formatKg(params.actualWeightKg)}) chênh lệch đáng kể so với ước tính hệ thống (${formatKg(params.estimatedWeightKg)}). Đề nghị kiểm tra lại nội dung đóng gói trước khi bàn giao vận chuyển.`,
     };
   }
 
@@ -377,26 +377,26 @@ export class NotificationsService {
    * viên biết không cần xử lý nhóm này nữa.
    */
   buildGroupAutoCanceledMessage(params: {
-    groupId: string;
+    groupCode: string;
   }): { title: string; message: string } {
     return {
-      title: `Đơn hàng #${params.groupId} đã bị hủy`,
-      message: `Toàn bộ đơn thuộc nhóm #${params.groupId} đã chuyển sang trạng thái không còn xử lý được (khách hủy đơn hoặc sự cố vận chuyển). Hệ thống đã tự động hủy nhóm và nhả các chỗ giữ đóng gói liên quan — không cần tiếp tục xử lý đơn này.`,
+      title: `Nhóm đơn ${params.groupCode} đã bị hủy`,
+      message: `Toàn bộ đơn thuộc nhóm ${params.groupCode} đã chuyển sang trạng thái không còn xử lý được (khách hủy đơn hoặc sự cố vận chuyển). Hệ thống đã tự động hủy nhóm và nhả các chỗ giữ đóng gói liên quan — không cần tiếp tục xử lý đơn này.`,
     };
   }
 
-  buildPackagingPlanInvalidatedMessage(params: { groupId: string }): {
+  buildPackagingPlanInvalidatedMessage(params: { groupCode: string }): {
     title: string;
     message: string;
   } {
     return {
-      title: `Phương án đóng gói của nhóm #${params.groupId} không còn hiệu lực`,
-      message: `Có đơn trong nhóm #${params.groupId} vừa bị hủy hoặc gặp sự cố sau khi đã tính phương án đóng gói. Hệ thống đã vô hiệu hóa phương án cũ và đưa nhóm về trạng thái đã lấy hàng để tính lại. Hàng đã lấy cho đơn bị hủy cần được đối soát và nhập lại kho thủ công.`,
+      title: `Phương án đóng gói của nhóm ${params.groupCode} không còn hiệu lực`,
+      message: `Có đơn trong nhóm ${params.groupCode} vừa bị hủy hoặc gặp sự cố sau khi đã tính phương án đóng gói. Hệ thống đã vô hiệu hóa phương án cũ và đưa nhóm về trạng thái đã lấy hàng để tính lại. Hàng đã lấy cho đơn bị hủy cần được đối soát và nhập lại kho thủ công.`,
     };
   }
 
   buildReturnReceivedMessage(params: {
-    groupId: string;
+    groupCode: string;
     goodUnits: number;
     damagedUnits: number;
   }): { title: string; message: string } {
@@ -405,8 +405,8 @@ export class NotificationsService {
         ? ` Có ${String(params.damagedUnits)} sản phẩm hư hỏng, không được nhập lại tồn kho.`
         : '';
     return {
-      title: `Đã nhận hàng hoàn của nhóm #${params.groupId}`,
-      message: `Kho đã nhận hàng hoàn của nhóm #${params.groupId}: ${String(params.goodUnits)} sản phẩm đạt chất lượng đã nhập lại tồn kho.${damaged}`,
+      title: `Đã nhận hàng hoàn của nhóm ${params.groupCode}`,
+      message: `Kho đã nhận hàng hoàn của nhóm ${params.groupCode}: ${String(params.goodUnits)} sản phẩm đạt chất lượng đã nhập lại tồn kho.${damaged}`,
     };
   }
 
@@ -420,22 +420,22 @@ export class NotificationsService {
   // BỔ SUNG (21/09/2026, báo cáo thật từ FE — mục 2/3 checklist) —
   // 2 template mới cho notify sau generate()/reject() (packaging.service.ts).
   buildPendingPackagingPlanMessage(params: {
-    groupId: string;
+    groupCode: string;
     boxSummary: string;
   }): { title: string; message: string } {
     return {
-      title: `Có kế hoạch đóng gói mới chờ duyệt — Đơn hàng #${params.groupId}`,
-      message: `Hệ thống vừa tính xong gợi ý đóng gói cho đơn hàng #${params.groupId} (${params.boxSummary}). Đề nghị kiểm tra lại hàng thật rồi duyệt hoặc điều chỉnh trước khi bàn giao đóng gói.`,
+      title: `Có kế hoạch đóng gói mới chờ duyệt — Nhóm đơn ${params.groupCode}`,
+      message: `Hệ thống vừa tính xong gợi ý đóng gói cho nhóm đơn ${params.groupCode} (${params.boxSummary}). Đề nghị kiểm tra lại hàng thật rồi duyệt hoặc điều chỉnh trước khi bàn giao đóng gói.`,
     };
   }
 
   buildPackagingRejectedMessage(params: {
-    groupId: string;
+    groupCode: string;
     reason: string;
   }): { title: string; message: string } {
     return {
-      title: `Gợi ý đóng gói bị từ chối — Đơn hàng #${params.groupId}`,
-      message: `Packaging Staff đã từ chối gợi ý đóng gói hiện tại của đơn hàng #${params.groupId}. Lý do: "${params.reason}". Hàng vẫn giữ nguyên đã lấy — cần xử lý trong hệ thống: tính lại, đóng gói thủ công hoặc trả về lấy hàng.`,
+      title: `Gợi ý đóng gói bị từ chối — Nhóm đơn ${params.groupCode}`,
+      message: `Nhân viên đóng gói đã từ chối gợi ý đóng gói hiện tại của nhóm đơn ${params.groupCode}. Lý do: "${params.reason}". Hàng vẫn giữ nguyên đã lấy — cần xử lý trong hệ thống: tính lại, đóng gói thủ công hoặc trả về lấy hàng.`,
     };
   }
 }

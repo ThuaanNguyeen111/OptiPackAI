@@ -396,7 +396,7 @@ POST …/packing-plan/parcels/:parcelNo/guide/rating     Role: Packaging, Wareho
 #### 2.6.2 🆕 05/11/2026 — Xem dữ liệu đã gửi cho AI
 
 ```
-GET …/packing-plan/parcels/:parcelNo/guide/trace     Role: Packaging, Store Owner, Admin
+GET …/packing-plan/parcels/:parcelNo/guide/trace     Role: Admin
 → { "trace": { source, model, fallbackReason, systemPrompt, userPayload, rawResponse,
                examplesUsed, exampleRefs, latencyMs, createdAt } | null }
 ```

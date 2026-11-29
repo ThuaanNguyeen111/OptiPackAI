@@ -318,7 +318,7 @@ describe('PackingReportService', () => {
     const userModel = {
       find: jest.fn().mockReturnValue({ select: () => ({ lean: () => Promise.resolve([{ _id: staff, name: 'Lan' }]) }) }),
     };
-    return new PackingReportService(planModel as never, userModel as never);
+    return new PackingReportService(planModel as never, userModel as never, { distinct: jest.fn().mockResolvedValue([]) } as never);
   }
 
   it('tính thời gian, tỷ lệ lệch cân, duyệt nguyên vẹn, đạt tối thiểu, quét kiểm, theo nhân viên', async () => {

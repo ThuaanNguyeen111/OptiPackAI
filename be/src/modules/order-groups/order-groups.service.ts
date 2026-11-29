@@ -75,6 +75,7 @@ import { UserRole } from '../../common/enums/user-role.enum';
 import { User, UserDocument } from '../users/schemas/user.schema';
 import { addBusinessHours } from './utils/add-business-hours.util';
 import { groupIdSuffixFilters } from './utils/group-id-search.util';
+import { groupCodeLabel, parseGroupCode } from './utils/group-code.util';
 import { StaffAssignmentService } from './staff-assignment.service';
 // Đọc TRỰC TIẾP schema PackingPlan (module packing/) — cùng pattern cross-module
 // đã dùng cho Order/ProductMaster/SkuBinAssignment ở trên, tránh vòng lặp import
@@ -620,7 +621,7 @@ export class OrderGroupsService {
     if (!Types.ObjectId.isValid(groupId)) {
       throw new AppException(
         ORD_GROUP_ERROR_CODES.INVALID_GROUP_ID,
-        `"${groupId}" không đúng định dạng ObjectId hợp lệ.`,
+        'Mã không hợp lệ.',
         HttpStatus.BAD_REQUEST,
         { groupId },
       );
@@ -802,6 +803,7 @@ export class OrderGroupsService {
     stockShortage?: boolean;
     isOverdue?: boolean;
     packingBlocked?: boolean;
+    hideDemo?: boolean;
     q?: string;
     before?: Date;
     from?: Date;
@@ -809,6 +811,7 @@ export class OrderGroupsService {
     limit?: number;
   }): Promise<OrderGroupDocument[]> {
     const query: Record<string, unknown> = {};
+    if (filter.hideDemo) query.is_demo = { $ne: true };
     // 22/10/2026 — nhóm kẹt đóng gói vì SKU chưa đo.
     if (filter.packingBlocked !== undefined) {
       query.packing_blocked_reason = filter.packingBlocked ? { $type: 'string' } : { $not: { $type: 'string' } };
@@ -889,13 +892,27 @@ export class OrderGroupsService {
       .exec();
   }
 
+  async getGroupCodes(ids: readonly (Types.ObjectId | string | null | undefined)[]): Promise<Map<string, string>> {
+    const groupIds = [...new Set(ids.flatMap((id) => id && Types.ObjectId.isValid(id) ? [String(id)] : []))];
+    if (groupIds.length === 0) return new Map();
+    const groups = await this.orderGroupModel.find({ _id: { $in: groupIds } }).select('group_code').lean();
+    return new Map(groups.flatMap((group) => group.group_code ? [[String(group._id), group.group_code]] : []));
+  }
+
+  async getGroupIdByCode(value: string): Promise<string | null> {
+    const code = parseGroupCode(value);
+    if (!code) return null;
+    const group = await this.orderGroupModel.findOne({ group_code: code }).select('_id').lean();
+    return group?._id.toHexString() ?? null;
+  }
+
   /**
-   * 22/10/2026 — điều kiện tìm nhóm cho `?q=`: (1) mã nhóm đủ 24 ký tự; (2) ĐUÔI mã nhóm
-   * (4–23 ký tự hex — đúng như màn kho/đóng gói hiện); (3) mã đơn sàn / mã đơn AURELLE
-   * (`platform_order_id` hoặc `platform_order_number`, so khớp CHÍNH XÁC, không regex).
+   * Tìm theo mã nhóm nghiệp vụ, mã đơn sàn hoặc định danh nhóm được các client cũ sử dụng.
    */
   private async buildGroupSearch(search: string): Promise<Record<string, unknown>[]> {
     const or: Record<string, unknown>[] = [];
+    const groupCode = parseGroupCode(search);
+    if (groupCode) or.push({ group_code: groupCode });
     const lower = search.toLowerCase();
     if (/^[0-9a-f]{24}$/.test(lower)) {
       or.push({ _id: new Types.ObjectId(lower) });
@@ -1126,7 +1143,7 @@ export class OrderGroupsService {
     if (!Types.ObjectId.isValid(groupId)) {
       throw new AppException(
         ORD_GROUP_ERROR_CODES.INVALID_GROUP_ID,
-        `"${groupId}" không đúng định dạng ObjectId hợp lệ.`,
+        'Mã không hợp lệ.',
         HttpStatus.BAD_REQUEST,
         { groupId },
       );
@@ -1290,7 +1307,7 @@ export class OrderGroupsService {
     if (!options.keepPackingPlan) await this.deactivatePackingPlan(group._id);
 
     const { title, message } =
-      this.notificationsService.buildGroupAutoCanceledMessage({ groupId });
+      this.notificationsService.buildGroupAutoCanceledMessage({ groupCode: groupCodeLabel(group.group_code) });
     await this.notificationsService.notify({
       recipientRole: UserRole.STORE_OWNER,
       type: NotificationType.GROUP_AUTO_CANCELED,
@@ -1933,7 +1950,7 @@ export class OrderGroupsService {
     await this.deactivatePackingPlan(group._id);
 
     const { title, message } =
-      this.notificationsService.buildPackagingPlanInvalidatedMessage({ groupId });
+      this.notificationsService.buildPackagingPlanInvalidatedMessage({ groupCode: groupCodeLabel(group.group_code) });
     for (const recipientRole of [UserRole.PACKAGING_STAFF, UserRole.ADMIN]) {
       await this.notificationsService.notify({
         recipientRole,

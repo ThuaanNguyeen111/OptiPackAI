@@ -6,6 +6,7 @@ import {
   GroupFulfillmentStatus,
 } from '../enums/group-fulfillment-status.enum';
 import { reverseHexId } from '../utils/group-id-search.util';
+import { generateGroupCode } from '../utils/group-code.util';
 
 /**
  * ===================================================================
@@ -54,6 +55,12 @@ export const MissingReportSchema = SchemaFactory.createForClass(MissingReport);
   versionKey: '__v', // Rule #18 — bật tường minh, không dựa mặc định ngầm
 })
 export class OrderGroup {
+  @Prop({ type: Boolean, default: false })
+  is_demo?: boolean;
+
+  @Prop({ type: String, default: null, immutable: true })
+  group_code?: string | null;
+
   @Prop({ type: String, enum: MarketplacePlatform, required: true })
   platform!: MarketplacePlatform;
 
@@ -311,7 +318,12 @@ export const OrderGroupSchema = SchemaFactory.createForClass(OrderGroup);
 // 10/11/2026 — ghi id_reversed cho nhóm mới (mọi nhóm đều tạo qua Model.create → chạy validate).
 OrderGroupSchema.pre('validate', function () {
   this.id_reversed ??= reverseHexId(this._id.toHexString());
+  if (this.isNew) this.group_code ??= generateGroupCode(this.created_at);
 });
+OrderGroupSchema.index(
+  { group_code: 1 },
+  { unique: true, partialFilterExpression: { group_code: { $type: 'string' } } },
+);
 // Tìm theo đuôi mã: regex neo đầu `^…` trên id_reversed dùng được index. Không partial:
 // nhánh dự phòng tìm `id_reversed: null` (nhóm chưa backfill) cũng đi qua index này.
 OrderGroupSchema.index({ id_reversed: 1 });

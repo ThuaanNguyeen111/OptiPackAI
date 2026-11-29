@@ -169,6 +169,12 @@ Detail bổ sung địa chỉ nhận đầy đủ, `recipientProvince`, `recipie
 
 **Badge Thiếu hàng.** Gọi `GET /order-groups/shortage-count` với Bearer JWT. API đếm nhóm có `stock_shortage=true` ở bước `awaiting_packaging` hoặc `picking`, cộng với mọi nhóm `partial_needs_review`. Mỗi nhóm được tính một lần. Số đếm bao gồm toàn bộ kết quả và độc lập với bộ lọc của trang.
 
+**Mã nhóm nghiệp vụ.** Response nhóm đơn có `groupCode` (field lưu `group_code`), ví dụ `NG-261129-A2B3C4D5E6`. Tìm theo mã này bằng `GET /order-groups?q=NG-261129-A2B3C4D5E6`. Nhóm cũ trả `groupCode: null` đến khi được bổ sung mã. Script `be/scripts/backfill-order-group-code.ts` mặc định chỉ đếm nhóm thiếu mã. Khi chạy với `--apply`, script tạo index duy nhất và chỉ cập nhật các nhóm còn thiếu mã.
+
+Các response khác cũng trả mã nhóm để FE không phải cắt ID: đơn hàng (`GET /orders`, `GET /orders/:id`) có `consolidatedGroupCode`; vận đơn có `orderGroupCode`; phiếu trả có `orderGroupCode` và `replacementGroupCode`. `GET /orders` nhận thêm `consolidated_group_code` (lọc theo mã nhóm, không khớp thì trả danh sách rỗng).
+
+**Dữ liệu mẫu.** Đơn, nhóm đơn và sản phẩm mẫu có cờ nội bộ `is_demo` (không trả ra response). `GET /order-groups?hide_demo=true` ẩn nhóm mẫu (màn Nhóm đơn có ô "Ẩn dữ liệu mẫu" cho Admin). `GET /dashboard/summary` và `GET /packing/reports/summary` không tính nhóm mẫu.
+
 🔄 ĐÃ ĐỔI (09/10/2026) — **`GET /order-groups`**: vẫn trả **mảng**, mới nhất trước. Query thêm:
 
 | Query | Kiểu | Ý nghĩa |
@@ -241,7 +247,7 @@ Giá trị sai kiểu → 400 `VALIDATION_ERROR`.
 | ------ | ----- | ---- | ----- |
 | GET | `/order-groups/:groupId/packing-plan` | Packaging, Warehouse, Shipping, Store Owner, Admin | `{ plan }` — kế hoạch đang hoạt động, `null` nếu chưa có (nhóm chưa lấy xong hoặc job chưa chạy tới). 🆕 23/10: `plan.profileStale` · 🆕 05/11: `plan.catalogStale`, `plan.catalogChanges[]`, `plan.solver.inputs` |
 | POST | `/order-groups/:groupId/packing-plan/parcels/:parcelNo/guide/rating` | Packaging, Warehouse, Admin | 🆕 05/11 `{ helpful, comment? }` → `{ plan, savedAsExample }` — chấm hướng dẫn; tốt + AI viết → ví dụ mẫu few-shot |
-| GET | `/order-groups/:groupId/packing-plan/parcels/:parcelNo/guide/trace` | Packaging, Store Owner, Admin | 🆕 05/11 `{ trace \| null }` — system prompt, JSON dữ kiện đã gửi AI, phản hồi thô, model, ví dụ đã dùng (lưu 30 ngày) |
+| GET | `/order-groups/:groupId/packing-plan/parcels/:parcelNo/guide/trace` | Admin | `{ trace \| null }` — system prompt, JSON dữ kiện đã gửi AI, phản hồi thô, model, ví dụ đã dùng (lưu 30 ngày) |
 | POST | `/order-groups/:groupId/packing-plan/undo-approve` | Packaging, Admin | Quay lại chờ chấp nhận trước khi từng niêm phong. Body `{ expected_version }`, response `{ plan }`. Kế hoạch `packing`/`approved` → `ready`, nhóm → `pending_approval`; version +1, giữ kế hoạch/phân công, xóa lượt quét và người/giờ chấp nhận/bắt đầu, ghi `activity.kind = undo_approve`. Không hoàn tồn/hao hụt. Đã/từng niêm phong hoặc có kiện phải tháo → 409 `PACKING_UNDO_APPROVE_NOT_ALLOWED`; version cũ → 409 `PACKING_VERSION_CONFLICT`; sai trạng thái → 409 `PACKING_WRONG_PLAN_STATUS`. Chi tiết: guide Packing mục 2.3.1 |
 | GET | `/packing-plans/summary?group_ids=a,b,c` | Packaging, Warehouse, Shipping, Store Owner, Admin | `{ summaries[] }` tóm tắt tối đa 200 nhóm (trạng thái, version, nhãn, `cpSatPending`, số kiện, chi phí đóng gói, `failureReason`) — dùng cho bảng hàng chờ |
 | POST | `/order-groups/:groupId/packing-plan/recompute` | Packaging, Admin | Tính lại, thay kế hoạch `ready`/`failed`/`rejected` hiện tại (nhóm `pending_approval` tạm về `picked` rồi tính ngay). Body `{ expected_version?, exclude_box_codes?: string[], prefer?: 'fewest_parcels' \| 'cheapest' }` — `expected_version` bắt buộc khi đã có kế hoạch |
@@ -943,7 +949,7 @@ Mỗi lần nhập hàng tạo **lô** có **ngày nhập kho** (`received_at`).
 | ------ | ----- | ---- | ----- |
 | 🆕 GET | `/history` | Mọi vai trò | Lịch sử mới → cũ. Query: `category` (phẩy), `from`, `to`, `page` (từ 1, mặc định 1), `limit` ≤ 100 (mặc định 50), `before` (con trỏ cũ), `actor_id`, `mine=true`, `sku`, `order_group_id`, `order_code`. Trả `{ items, page, limit, total, nextBefore, categories }` (`total` = tổng dòng khớp bộ lọc). `page × limit` > 5.000 → 400. Lọc loại vai trò không được xem → 403 |
 | 🆕 GET | `/history/categories` | Mọi vai trò | Loại lịch sử vai trò hiện tại được xem |
-| 🆕 GET | `/history/order-groups/:id/timeline` | Mọi vai trò | Dòng thời gian cũ → mới của 1 nhóm đơn (gồm cả nhóm đơn thay thế khi đổi hàng) |
+| 🆕 GET | `/history/order-groups/:id/timeline` | Mọi vai trò | Dòng thời gian cũ → mới của 1 nhóm đơn (gồm cả nhóm thay thế). Tham số `id` nhận `groupCode` hoặc ID của nhóm. |
 | 🆕 GET | `/history/export` | Admin, Store Owner | CSV (Excel, UTF-8 BOM), cùng bộ lọc, tối đa 5.000 dòng |
 | 🔄 POST | `/order-groups/:id/fulfillment/decide-partial`, `/order-groups/orders/:orderId/seller-cancel` | như cũ | Ghi thêm người quyết định vào lịch sử |
 

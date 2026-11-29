@@ -14,13 +14,17 @@ import {
 } from '../api/history.api'
 import { fetchUsers } from '../api/users.api'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
+import { Button } from '../components/ui/Button'
+import { Input } from '../components/ui/Input'
 import { QueuePaginationBar } from '../components/ui/QueuePaginationBar'
 import { useAuth } from '../context/use-auth'
 import { usePortal } from '../context/use-portal'
+import type { Locale } from '../context/portal-context-value'
 import { formatApiError, isRequestCanceled } from '../lib/api'
 import type { AdminUser } from '../types/admin'
 import { UserRole } from '../types/auth'
 import { formatDateTime } from '../utils/format'
+import { activityStatusLabel, formatActivityDetails, hideActivityIds } from '../utils/activity-details'
 import { PhotoThumbs } from '../components/ui/PhotoThumbs'
 
 function historyDayKey(iso: string): string {
@@ -57,20 +61,33 @@ function groupHistoryByDay(
   return groups
 }
 
-function formatDetailValue(value: unknown): string {
-  if (value == null) return '—'
-  if (
-    typeof value === 'string' ||
-    typeof value === 'number' ||
-    typeof value === 'boolean'
-  ) {
-    return String(value)
-  }
-  try {
-    return JSON.stringify(value)
-  } catch {
-    return String(value)
-  }
+function ActivityDetails({ item, locale, admin }: { item: HistoryItem; locale: Locale; admin: boolean }) {
+  const { fields, technical } = formatActivityDetails(
+    { fromStatus: item.fromStatus, toStatus: item.toStatus, quantity: item.quantity, ...item.details },
+    locale,
+    admin,
+  )
+  const technicalEntries = Object.entries(technical)
+  return (
+    <>
+      {fields.length > 0 ? (
+        <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 border-t border-line pt-2 text-xs">
+          {fields.map(({ key, label, value }) => (
+            <div key={key} className="contents">
+              <dt className="font-medium text-ink-muted">{label}</dt>
+              <dd className="min-w-0 wrap-break-word text-ink">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+      {technicalEntries.length > 0 ? (
+        <details className="mt-2 text-xs text-ink-muted">
+          <summary className="cursor-pointer">{locale === 'vi' ? 'Chi tiết kỹ thuật' : 'Technical details'}</summary>
+          <pre className="mt-2 overflow-auto rounded-md bg-surface-alt p-3">{JSON.stringify(technical, null, 2)}</pre>
+        </details>
+      ) : null}
+    </>
+  )
 }
 
 const PAGE_SIZES = [20, 50, 100] as const
@@ -94,8 +111,8 @@ export function HistoryPage({
   const { session } = useAuth()
   const [searchParams] = useSearchParams()
   const vi = locale === 'vi'
-  const canExport =
-    session?.role === UserRole.ADMIN || session?.role === UserRole.STORE_OWNER
+  const admin = session?.role === UserRole.ADMIN
+  const canExport = admin || session?.role === UserRole.STORE_OWNER
   const canFilterActor = canExport
   const presetGroup = searchParams.get('group') ?? ''
 
@@ -115,6 +132,7 @@ export function HistoryPage({
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [timelineGroupId, setTimelineGroupId] = useState(presetGroup)
+  const [timelineCode, setTimelineCode] = useState('')
   const [timelineItems, setTimelineItems] = useState<HistoryItem[]>([])
   const [timelineLoading, setTimelineLoading] = useState(false)
   const [timelineError, setTimelineError] = useState<string | null>(null)
@@ -397,9 +415,6 @@ export function HistoryPage({
                       <ul className="space-y-2">
                   {day.items.map((item) => {
                     const expanded = selectedItemId === item.id
-                    const details = item.details
-                      ? Object.entries(item.details)
-                      : []
                     return (
                     <li
                       key={item.id}
@@ -412,14 +427,15 @@ export function HistoryPage({
                             current === item.id ? null : item.id,
                           )
                         }
+                        aria-expanded={expanded}
                         className="w-full text-left"
                       >
-                        <p className="font-medium text-ink">{item.summary || item.action}</p>
+                        <p className="font-medium text-ink">{hideActivityIds(item.summary) || (vi ? 'Thao tác đã ghi nhận' : 'Activity recorded')}</p>
                         <p className="text-xs text-ink-muted">
                           {formatDateTime(item.occurredAt)}
                           {item.categoryLabel ? ` · ${item.categoryLabel}` : ''}
-                          {item.actor?.name ? ` · ${item.actor.name}` : ''}
-                          {item.skus.length > 0 ? ` · ${item.skus.join(', ')}` : ''}
+                          {item.actor?.name ? ` · ${hideActivityIds(item.actor.name)}` : ''}
+                          {item.skus.length > 0 ? ` · ${hideActivityIds(item.skus.join(', '))}` : ''}
                         </p>
                       </button>
                       {item.photoUrls?.length ? (
@@ -432,6 +448,7 @@ export function HistoryPage({
                           to={`${shell === 'admin' ? '/app/admin/history' : '/app/history'}?group=${item.orderGroupId}`}
                           onClick={() => {
                             setTimelineGroupId(item.orderGroupId ?? '')
+                            setTimelineCode('')
                             setTab('timeline')
                           }}
                           className="text-xs text-primary"
@@ -439,22 +456,7 @@ export function HistoryPage({
                           {vi ? 'Xem cả đơn' : 'View whole order'}
                         </Link>
                       ) : null}
-                      {expanded && details.length > 0 ? (
-                        <table className="mt-2 w-full text-left text-[11px]">
-                          <tbody>
-                            {details.map(([key, value]) => (
-                              <tr key={key} className="border-t border-hairline">
-                                <th className="py-1 pr-3 font-medium text-ink-muted">
-                                  {key}
-                                </th>
-                                <td className="py-1 break-all text-ink">
-                                  {formatDetailValue(value)}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      ) : null}
+                      {expanded ? <ActivityDetails item={item} locale={locale} admin={admin} /> : null}
                     </li>
                     )
                   })}
@@ -494,30 +496,25 @@ export function HistoryPage({
             </>
           ) : (
             <>
-              <div className="mb-4 flex flex-wrap gap-2">
-                <input
-                  value={timelineGroupId}
-                  onChange={(event) => setTimelineGroupId(event.target.value)}
-                  placeholder={vi ? 'Id nhóm đơn' : 'Order group id'}
-                  className="h-9 min-w-[16rem] flex-1 rounded-lg border border-hairline bg-surface px-2 font-mono text-sm"
+              <form
+                className="mb-4 flex max-w-lg items-center gap-2"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  const code = timelineCode.trim()
+                  if (code === timelineGroupId) void loadTimeline(code)
+                  else if (code) setTimelineGroupId(code)
+                }}
+              >
+                <Input
+                  aria-label={vi ? 'Mã nhóm đơn' : 'Order group code'}
+                  placeholder={vi ? 'Nhập mã nhóm đơn' : 'Enter group code'}
+                  value={timelineCode}
+                  onChange={(event) => setTimelineCode(event.target.value)}
                 />
-                <button
-                  type="button"
-                  disabled={!timelineGroupId.trim() || timelineLoading}
-                  onClick={() => void loadTimeline(timelineGroupId)}
-                  className="h-9 rounded-lg bg-primary px-3 text-sm font-medium text-white disabled:opacity-50"
-                >
+                <Button type="submit" disabled={!timelineCode.trim() || timelineLoading}>
                   {vi ? 'Xem' : 'View'}
-                </button>
-                <button
-                  type="button"
-                  disabled={!timelineGroupId.trim() || timelineLoading}
-                  onClick={() => void loadTimeline(timelineGroupId)}
-                  className="h-9 rounded-lg border border-hairline px-3 text-sm disabled:opacity-50"
-                >
-                  {vi ? 'Tải lại' : 'Reload'}
-                </button>
-              </div>
+                </Button>
+              </form>
               {timelineError ? (
                 <p className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">
                   {timelineError}
@@ -529,9 +526,11 @@ export function HistoryPage({
                 </div>
               ) : timelineItems.length === 0 ? (
                 <p className="text-sm text-ink-subtle">
-                  {vi
-                    ? 'Nhập id nhóm đơn để xem dòng thời gian.'
-                    : 'Enter an order group id to view its timeline.'}
+                  {timelineGroupId
+                    ? vi ? 'Chưa có thao tác cho nhóm đơn này.' : 'No activity for this order group.'
+                    : vi
+                      ? 'Nhập mã nhóm hoặc chọn Xem cả đơn từ danh sách thao tác.'
+                      : 'Enter a group code or choose View whole order from the activity list.'}
                 </p>
               ) : (
                 <ol className="space-y-2">
@@ -540,16 +539,16 @@ export function HistoryPage({
                       key={item.id}
                       className="rounded-lg border border-hairline bg-surface px-3 py-2 text-sm"
                     >
-                      <p className="font-medium text-ink">{item.summary || item.action}</p>
+                      <p className="font-medium text-ink">{hideActivityIds(item.summary) || (vi ? 'Thao tác đã ghi nhận' : 'Activity recorded')}</p>
                       <p className="text-xs text-ink-muted">
                         {formatDateTime(item.occurredAt)}
                         {item.categoryLabel ? ` · ${item.categoryLabel}` : ''}
                         {item.fromStatus && item.toStatus
-                          ? ` · ${item.fromStatus} → ${item.toStatus}`
+                          ? ` · ${activityStatusLabel(item.fromStatus, locale)} → ${activityStatusLabel(item.toStatus, locale)}`
                           : ''}
                       </p>
                       {historyShippingLine(item) ? (
-                        <p className="text-xs text-ink-subtle">{historyShippingLine(item)}</p>
+                        <p className="text-xs text-ink-subtle">{hideActivityIds(historyShippingLine(item) ?? '')}</p>
                       ) : null}
                     </li>
                   ))}

@@ -42,11 +42,7 @@ export function GuideRating({
     try {
       const res = await rateParcelGuide(groupId, parcelNo, { helpful, comment })
       onPlan(res.plan)
-      if (res.savedAsExample) {
-        onToast(vi ? 'Đã thêm làm ví dụ mẫu cho AI.' : 'Saved as an example for the AI.')
-      } else {
-        onToast(vi ? 'Đã ghi nhận đánh giá.' : 'Rating saved.')
-      }
+      onToast(vi ? 'Đã ghi nhận đánh giá.' : 'Rating saved.')
     } catch (err: unknown) {
       setError(formatApiError(err))
     } finally {
@@ -67,11 +63,11 @@ export function GuideRating({
         <p className="font-medium">
           {guide.source === 'ai'
             ? vi
-              ? 'Hướng dẫn này dễ làm theo không?'
-              : 'Was this guide easy to follow?'
+              ? 'Hướng dẫn do AI viết'
+              : 'AI-written guide'
             : vi
-              ? 'Hướng dẫn mẫu (không do AI viết).'
-              : 'Template guide (not written by AI).'}
+              ? 'Hướng dẫn mẫu'
+              : 'Template guide'}
         </p>
         <div className="flex items-center gap-1.5">
           <button
@@ -119,13 +115,6 @@ export function GuideRating({
         <p className="mt-1.5 text-ink-muted">
           {vi ? 'Góp ý đã gửi: ' : 'Last comment: '}
           {guide.rating.comment}
-        </p>
-      ) : null}
-      {guide.examplesUsed ? (
-        <p className="mt-1.5 text-ink-subtle">
-          {vi
-            ? `AI đã tham khảo ${String(guide.examplesUsed)} ví dụ mẫu`
-            : `AI used ${String(guide.examplesUsed)} example(s)`}
         </p>
       ) : null}
       {error ? <p className="mt-1.5 text-rose-600" role="alert">{error}</p> : null}
@@ -226,38 +215,41 @@ export function GuideTraceButton({
                     </p>
                   ) : null}
                   {trace ? (
-                    <>
-                      <p className="text-xs text-ink-muted">
-                        {trace.source === 'ai'
-                          ? `AI · ${trace.model ?? ''}`
-                          : vi
-                            ? `Câu mẫu${trace.fallbackReason ? ` (${trace.fallbackReason})` : ''}`
-                            : `Template${trace.fallbackReason ? ` (${trace.fallbackReason})` : ''}`}
-                        {trace.latencyMs != null ? ` · ${String(trace.latencyMs)} ms` : ''}
-                        {' · '}
-                        {vi ? 'ví dụ mẫu' : 'examples'} {trace.examplesUsed}
-                      </p>
-                      <TraceBlock
-                        title={vi ? 'Luật viết (system prompt)' : 'System prompt'}
-                        body={trace.systemPrompt}
-                      />
-                      <TraceBlock
-                        title={vi ? 'Dữ kiện đã gửi (JSON)' : 'Facts sent (JSON)'}
-                        body={prettyJson(trace.userPayload)}
-                      />
-                      {trace.rawResponse ? (
-                        <TraceBlock
-                          title={vi ? 'Phản hồi thô của mô hình' : 'Raw model response'}
-                          body={prettyJson(trace.rawResponse)}
-                        />
-                      ) : (
+                    <details>
+                      <summary className="cursor-pointer font-medium">{vi ? 'Chi tiết kỹ thuật' : 'Technical details'}</summary>
+                      <div className="mt-3 space-y-4">
                         <p className="text-xs text-ink-muted">
-                          {vi
-                            ? 'Không có phản hồi thô: hệ thống dùng câu mẫu hoặc lời gọi AI bị lỗi.'
-                            : 'No raw response: the template was used or the AI call failed.'}
+                          {trace.source === 'ai'
+                            ? `AI · ${trace.model ?? ''}`
+                            : vi
+                              ? `Câu mẫu${trace.fallbackReason ? ` (${trace.fallbackReason})` : ''}`
+                              : `Template${trace.fallbackReason ? ` (${trace.fallbackReason})` : ''}`}
+                          {trace.latencyMs != null ? ` · ${String(trace.latencyMs)} ms` : ''}
+                          {' · '}
+                          {vi ? 'ví dụ mẫu' : 'examples'} {trace.examplesUsed}
                         </p>
-                      )}
-                    </>
+                        <TraceBlock
+                          title={vi ? 'Luật viết (system prompt)' : 'System prompt'}
+                          body={trace.systemPrompt}
+                        />
+                        <TraceBlock
+                          title={vi ? 'Dữ kiện đã gửi (JSON)' : 'Facts sent (JSON)'}
+                          body={prettyJson(trace.userPayload)}
+                        />
+                        {trace.rawResponse ? (
+                          <TraceBlock
+                            title={vi ? 'Phản hồi thô của mô hình' : 'Raw model response'}
+                            body={prettyJson(trace.rawResponse)}
+                          />
+                        ) : (
+                          <p className="text-xs text-ink-muted">
+                            {vi
+                              ? 'Chưa có phản hồi từ mô hình.'
+                              : 'No model response was recorded.'}
+                          </p>
+                        )}
+                      </div>
+                    </details>
                   ) : null}
                 </div>
               </div>

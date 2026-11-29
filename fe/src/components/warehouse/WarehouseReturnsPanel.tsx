@@ -11,6 +11,7 @@ import { Select } from '../ui/Select'
 import { Spinner } from '../ui/Spinner'
 import { Tabs, TabsList, TabsTrigger } from '../ui/Tabs'
 import { cn } from '../../lib/cn'
+import { displayRef } from '../../utils/displayRef'
 import {
   inspectReturn,
   listQuarantine,
@@ -40,10 +41,6 @@ type InspectDraft = {
 }
 
 type QueueMode = 'awaiting_receipt' | 'received' | 'quarantine'
-
-function shortId(id: string): string {
-  return id.length > 10 ? id.slice(-10) : id
-}
 
 function otherBinMessage(err: unknown, vi: boolean): string | null {
   if (getApiErrorCode(err) !== 'WH_SKU_IN_OTHER_BIN') return null
@@ -346,7 +343,7 @@ export function WarehouseReturnsPanel({
               key={shipment.id}
               className="flex items-center justify-between gap-2 rounded-md border border-line px-3 py-2 text-sm"
             >
-              <span className="font-mono">{shipment.shipmentCode || shortId(shipment.id)}</span>
+              <span className="font-mono">{displayRef(shipment.trackingCode, vi ? 'Chưa tạo vận đơn' : 'No tracking code')}</span>
               <Button size="sm" disabled={busy} onClick={() => void onReceiveShipment(shipment)}>
                 {vi ? 'Nhận hàng hoàn' : 'Receive return'}
               </Button>
@@ -392,7 +389,7 @@ export function WarehouseReturnsPanel({
                   )}
                 >
                   <span className="font-mono text-sm font-semibold">
-                    {row.rmaCode || shortId(row.id)}
+                    {displayRef(row.rmaCode)}
                   </span>
                   <span className="mt-0.5 block text-xs font-normal text-ink-muted">
                     {RETURN_TYPE_LABELS[row.type]
@@ -414,7 +411,7 @@ export function WarehouseReturnsPanel({
                     : RETURN_STATUS_LABELS[selected.status]?.en
                   : selected.status}
                 {' · '}
-                {shortId(selected.orderGroupId)}
+                {displayRef(selected.orderGroupCode)}
               </p>
               <ul className="space-y-2">
                 {selected.items.map((item) => (
@@ -631,7 +628,7 @@ function QuarantineRow({
   const [binLocationId, setBinLocationId] = useState('')
   return (
     <li className="flex flex-wrap items-center gap-2 rounded-md border border-line px-3 py-2 text-sm">
-      <span className="font-mono font-semibold">{line.rmaCode || shortId(line.returnId)}</span>
+      <span className="font-mono font-semibold">{displayRef(line.rmaCode)}</span>
       <span className="font-mono">{line.sellerSku}</span>
       <span>× {line.quantity}</span>
       <Select

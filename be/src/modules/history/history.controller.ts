@@ -42,7 +42,7 @@ export class HistoryController {
 
   @Get('order-groups/:id/timeline')
   @Roles(...ALL_ROLES)
-  @ApiOperation({ summary: 'Dòng thời gian đầy đủ của 1 nhóm đơn (cũ → mới): đơn về, đổi trạng thái, lấy hàng, đóng gói, vận chuyển (hãng, mã, người nhận), trả/hoàn, nhập lại kệ.' })
+  @ApiOperation({ summary: 'Xem dòng thời gian của nhóm đơn.', description: 'Truyền mã nhóm nghiệp vụ hoặc ID hiện có của nhóm vào tham số id.' })
   timeline(@Param('id') id: string) {
     return this.history.timeline(id);
   }
