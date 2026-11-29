@@ -25,6 +25,7 @@ import type {
   Placement,
 } from './types';
 import { formatGAsKg } from '../../../common/utils/measure-format.util';
+import { DEFAULT_VOLUMETRIC_DIVISOR, volumetricWeightG } from '../../../common/utils/units';
 
 /** Trần số món cho MỘT thùng (an toàn hiệu năng); đơn lớn hơn đi sang đa kiện. */
 export const MAX_UNITS = 200;
@@ -32,8 +33,8 @@ export const MAX_UNITS = 200;
 const LEGACY_MAX_UNITS = 24;
 /** Số phương án gập tối đa thử cho 1 thùng (fewest-folds-first). */
 const MAX_FOLD_VARIANTS = 48;
-/** Hệ số chia khối lượng quy đổi (cm³/kg) — cấu hình được khi có đơn vị vận chuyển thật. */
-export const DEFAULT_VOLUMETRIC_DIVISOR = 6000;
+// Hệ số chia khối: một hằng số chung (AOFP-357; trước đây engine cũ dùng 6000, bộ giải 5000).
+export { DEFAULT_VOLUMETRIC_DIVISOR };
 
 export interface PackOptions {
   /**
@@ -658,8 +659,6 @@ export function buildOk(
   const itemsVolume = units.reduce((sum, u) => sum + volume(u), 0);
   const innerVolume =
     box.inner.length_mm * box.inner.width_mm * box.inner.height_mm;
-  const outerCm3 =
-    (box.outer.length_mm * box.outer.width_mm * box.outer.height_mm) / 1000;
   const fillRatio = itemsVolume / innerVolume;
   // (28/09/2026) Vật tư theo luật + danh mục (ước lượng, không vào hình học).
   const materials = materialPlanning
@@ -677,7 +676,7 @@ export function buildOk(
     materials_weight_g: materialsWeight,
     materials_cost_vnd: materialsCost,
     estimated_package_weight_g: itemsWeight + box.tare_g + materialsWeight,
-    volumetric_weight_g: Math.ceil((outerCm3 / volumetricDivisor) * 1000),
+    volumetric_weight_g: volumetricWeightG(box.outer, volumetricDivisor),
     computation_time_ms: computationTimeMs,
     preferred_box_out_of_stock: preferredOutOfStock,
   };

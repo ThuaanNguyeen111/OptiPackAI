@@ -20,6 +20,7 @@ import { notPackableStatuses } from '../orders/order-sync-policy';
 import { Order, OrderDocument } from '../orders/schemas/order.schema';
 import type { ParcelInput, ParcelQuote, ServiceQuote } from './utils/shipping-cost.util';
 import { volumetricWeightG } from './utils/shipping-cost.util';
+import { mmToCm } from '../../common/utils/units';
 import { codAmountOf, codOrderIdsPerParcel } from './utils/cod.util';
 
 /** Số kiện hỏi hãng cùng lúc (tránh chạm giới hạn tần suất GHN). */
@@ -341,9 +342,12 @@ export class LiveCarrierService {
     return out;
   }
 
-  /** Kiện của kế hoạch đóng gói → kích thước/cân gửi hãng (cm làm tròn lên, g nguyên dương). */
+  /**
+   * Kiện của kế hoạch đóng gói → kích thước/cân gửi hãng. Ranh giới đổi đơn vị phía hãng:
+   * GHN nhận cân g (lấy thẳng từ *_g) và cạnh cm số nguyên (mm của kế hoạch → cm, làm tròn lên).
+   */
   toCarrierParcel(p: ParcelInput): CarrierParcel {
-    const cm = (mm: number): number => Math.max(1, Math.ceil(mm / 10));
+    const cm = (mm: number): number => Math.max(1, Math.ceil(mmToCm(mm)));
     return {
       weight_g: Math.max(1, Math.ceil(p.actualG)),
       length_cm: cm(p.outer.length_mm),

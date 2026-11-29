@@ -7,19 +7,10 @@ import {
   type Orientation,
   type PackingUnit,
 } from './types';
+import { cmToMmCeil, kgToGCeil } from '../../../common/utils/units';
 
-/**
- * Đổi cm → mm làm tròn LÊN (món hàng không được nhỏ hơn thực tế).
- * Làm tròn trước 3 chữ số để tránh lỗi dấu phẩy động (28.1*10 = 281.00000000000006).
- */
-export function cmToMmCeil(cm: number): number {
-  return Math.ceil(Math.round(cm * 10 * 1000) / 1000);
-}
-
-/** kg → g làm tròn LÊN. */
-export function kgToGCeil(kg: number): number {
-  return Math.ceil(Math.round(kg * 1000 * 1000) / 1000);
-}
+// Đổi đơn vị SKU cm/kg → mm/g: hàm chung ở common/utils/units.ts (AOFP-357).
+export { cmToMmCeil, kgToGCeil } from '../../../common/utils/units';
 
 /** Kích thước sau xoay theo trục x/y/z. */
 export function orientedDims(

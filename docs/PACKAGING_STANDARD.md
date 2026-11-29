@@ -5,6 +5,21 @@
 
 ---
 
+## 0. Quy ước đơn vị đo (AOFP-356, 29/11/2026)
+
+| Tầng | Đơn vị | Ghi chú |
+|---|---|---|
+| **Hiển thị** (web, mobile, phiếu in, hướng dẫn AI) | **cm** (tối đa 1 chữ số lẻ, bỏ `,0`) · **kg** (tối đa 2 chữ số lẻ; dưới 1 kg vẫn ghi kg, vd `0,35 kg`) | dấu thập phân `,` theo vi-VN |
+| **Nhập liệu** (form) | cm, kg | nhãn luôn ghi đơn vị trong ngoặc |
+| **Tính toán nội bộ** (engine, bộ giải, packer, Three.js) | mm, g — số nguyên | |
+| **Lưu DB** | giữ nguyên theo nguồn, **không migrate** | tên trường luôn có hậu tố `_mm` / `_cm` / `_g` / `_kg` |
+
+- **Chỉ đổi đơn vị ở ranh giới** (đọc hồ sơ SKU, nhận DTO, gửi hãng), không đổi giữa chừng trong service/component.
+- Điểm đổi duy nhất: BE `be/src/common/utils/units.ts` (`cmToMm`, `mmToCm`, `kgToG`, `gToKg`; `cmToMmCeil`/`kgToGCeil` cho món hàng — làm tròn lên để món không nhỏ hơn thật), FE `fe/src/utils/units.ts`, mobile `lib/core/format/units.dart`.
+- **Cân quy đổi** (g) = thể tích **ngoài** (cm³) ÷ hệ số chia khối (cm³/kg), làm tròn lên gram — một công thức `volumetricWeightG`. Hệ số mặc định **5000** (GHN, hằng số `DEFAULT_VOLUMETRIC_DIVISOR` duy nhất); hãng có hệ số riêng ở `shipping_carriers.volumetric_divisor`, kế hoạch lưu hệ số đã dùng ở `solver.inputs`.
+- **Cân tính cước** = max(cân thật — hoặc cân ước tính khi chưa cân —, cân quy đổi), làm tròn lên bậc `billing_step_g` (GHN 500 g). BE trả sẵn ở `parcels[].billableWeightG`; FE không tự tính thể tích hay cân quy đổi.
+- Gửi GHN: cân **g**, cạnh **cm số nguyên** làm tròn lên (`live-carrier.service.ts` `toCarrierParcel`).
+
 ## 1. Vấn đề hiện tại
 
 - Mọi kiện đều là **thùng carton**: engine chỉ được chọn trong `BOX-S/M/L/LT`. Một chiếc áo thun gập trong túi zip vẫn vào thùng S 20×15×10 cm (đầy 67%) — khối lượng quy đổi ~0,6 kg trong khi món hàng ~0,2 kg.

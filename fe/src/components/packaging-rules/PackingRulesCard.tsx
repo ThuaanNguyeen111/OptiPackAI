@@ -16,6 +16,7 @@ import {
   textareaClass,
   Toggle,
 } from './settings-ui'
+import { cmToMm, mmToCm } from '../../utils/units'
 
 /** Các trường người dùng sửa được — so với bản đã lưu để biết có thay đổi hay không. */
 type Draft = Omit<PackingSettings, 'version' | 'guideStylePrompt' | 'guideStylePromptIsDefault' | 'guidePromptCoreHead' | 'guidePromptCoreTail' | 'guideStylePromptDefault'> & {
@@ -217,8 +218,8 @@ export function PackingRulesCard({ vi, canEdit }: { vi: boolean; canEdit: boolea
                   step={0.1}
                   inputMode="decimal"
                   disabled={!canEdit}
-                  value={round1(draft.fragileCushionMm / 10)}
-                  onChange={(e) => patch({ fragileCushionMm: Math.round(Number(e.target.value) * 10) })}
+                  value={round1(mmToCm(draft.fragileCushionMm))}
+                  onChange={(e) => patch({ fragileCushionMm: cmToMm(Number(e.target.value)) })}
                   className={fieldClass}
                 />
               </FieldLabel>
@@ -299,8 +300,8 @@ export function PackingRulesCard({ vi, canEdit }: { vi: boolean; canEdit: boolea
                       step={0.1}
                       inputMode="decimal"
                       disabled={!canEdit}
-                      value={round1(draft[key] / 10)}
-                      onChange={(e) => patch({ [key]: Math.round(Number(e.target.value) * 10) })}
+                      value={round1(mmToCm(draft[key]))}
+                      onChange={(e) => patch({ [key]: cmToMm(Number(e.target.value)) })}
                       className={fieldClass}
                     />
                   </FieldLabel>

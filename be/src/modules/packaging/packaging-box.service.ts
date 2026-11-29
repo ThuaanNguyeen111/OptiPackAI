@@ -24,6 +24,7 @@ import { PACKAGING_ERROR_CODES } from './packaging.errors';
 import type { BoxSpec, MailerSpec } from './engine';
 import { requireMaterialPhotos } from '../receipt-ocr/receipt-ocr.util';
 import type { StockInPackagingBoxDto } from './dto/packaging-box.dto';
+import { mmToCm } from '../../common/utils/units';
 
 /** Tồn một loại thùng: `available` = `onHand` − `reserved` (không âm). */
 export interface BoxAvailability {
@@ -100,7 +101,7 @@ function toBoxSpec(box: PackagingMaterial): BoxSpec {
 
 /** Kích thước ngoài (mm) → cm 1 chữ số thập phân — giữ length/width/height_cm của main đồng bộ. */
 function outerCm(outer: DimensionsMm): { length_cm: number; width_cm: number; height_cm: number } {
-  const cm = (mm: number): number => Math.round(mm) / 10;
+  const cm = (mm: number): number => mmToCm(Math.round(mm));
   return { length_cm: cm(outer.length_mm), width_cm: cm(outer.width_mm), height_cm: cm(outer.height_mm) };
 }
 

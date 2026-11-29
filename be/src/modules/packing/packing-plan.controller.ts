@@ -24,6 +24,8 @@ import { effectiveParcelStatus } from './utils/parcels.util';
 import { orderIdsOf } from './utils/shared-parcel.util';
 import { PackingQueueService, type GroupQueueInfo } from './packing-queue.service';
 import { averageFill } from './utils/stock-suggestion.util';
+import { billableWeightG, DEFAULT_CHARGE_RULE } from './solver/objective';
+import { kgToGCeil } from '../../common/utils/units';
 import type { PackingPlanDocument, PlanBoxComparison, PlanProofLabel } from './schemas/packing-plan.schema';
 import {
   ApprovePlanDto,
@@ -256,6 +258,11 @@ export interface PackingPlanResponse {
     itemsWeightG: number;
     estimatedWeightG: number;
     volumetricWeightG: number;
+    /**
+     * AOFP-357 — cân tính cước (g) = max(cân thật nếu đã cân, không thì ước tính; cân quy đổi),
+     * làm tròn lên bậc của hãng. FE chỉ đọc, không tự tính.
+     */
+    billableWeightG: number;
     materials: {
       type: string;
       code: string | null;
@@ -405,6 +412,7 @@ export function toPlanResponse(
     null,
   );
   const recipientByOrder = new Map(plan.orders.map((o) => [o.order_id.toString(), o.recipient_name ?? null]));
+  const billingStepG = plan.solver.inputs?.billing_step_g ?? DEFAULT_CHARGE_RULE.billingStepG;
   return {
     id: plan._id.toString(),
     orderGroupId: plan.order_group_id.toString(),
@@ -499,6 +507,11 @@ export function toPlanResponse(
       itemsWeightG: p.items_weight_g,
       estimatedWeightG: p.estimated_weight_g,
       volumetricWeightG: p.volumetric_weight_g,
+      billableWeightG: billableWeightG(
+        p.actual_weight_kg !== null ? kgToGCeil(p.actual_weight_kg) : p.estimated_weight_g,
+        p.volumetric_weight_g,
+        billingStepG,
+      ),
       materials: p.materials.map((m) => ({
         type: m.type,
         code: m.code,

@@ -1,3 +1,4 @@
+import { gToKg, mmToCm } from '../utils/units'
 /** Khớp response `GET /order-groups/:groupId/packing-plan` — chỉ các field màn đóng gói đang đọc. */
 
 export type PackingMm = {
@@ -64,6 +65,10 @@ export type PackingPlanParcel = {
   fillHint?: { suggestInnerMm: PackingMm; suggestFill: number } | null
   estimatedWeightG: number
   actualWeightKg: number | null
+  /** Cân quy đổi (g) BE tính theo hệ số chia khối của hãng — FE không tự tính lại. */
+  volumetricWeightG: number
+  /** Cân tính cước (g) = max(cân thật/ước tính, quy đổi) làm tròn bậc hãng — BE tính (AOFP-357). */
+  billableWeightG: number
   materials: { name: string; quantity: number; code?: string | null; unit?: string }[]
   shippingCostVnd: number | null
   status: string
@@ -449,7 +454,7 @@ export const PACKING_REASON_LABELS: Record<
 export function boxCutNote(box: PackingPlanParcel['box'], vi: boolean): string {
   const from = box.cutFromInnerHeightMm
   if (from == null || !box.innerMm) return ''
-  const cm = (mm: number): string => (mm / 10).toLocaleString(vi ? 'vi-VN' : 'en-US')
+  const cm = (mm: number): string => mmToCm(mm).toLocaleString(vi ? 'vi-VN' : 'en-US')
   return vi
     ? ` · cắt hạ còn ${cm(box.innerMm.heightMm)} cm (gốc ${cm(from)} cm)`
     : ` · cut down to ${cm(box.innerMm.heightMm)} cm (from ${cm(from)} cm)`
@@ -461,9 +466,9 @@ export function outerCm(box: PackingPlanParcel['box']): {
   heightCm: number
 } {
   return {
-    lengthCm: box.outerMm.lengthMm / 10,
-    widthCm: box.outerMm.widthMm / 10,
-    heightCm: box.outerMm.heightMm / 10,
+    lengthCm: mmToCm(box.outerMm.lengthMm),
+    widthCm: mmToCm(box.outerMm.widthMm),
+    heightCm: mmToCm(box.outerMm.heightMm),
   }
 }
 
@@ -473,14 +478,33 @@ export function planWeightKg(plan: PackingPlan | null): number {
     if (parcel.actualWeightKg != null && parcel.actualWeightKg > 0) {
       return sum + parcel.actualWeightKg
     }
-    return sum + parcel.estimatedWeightG / 1000
+    return sum + gToKg(parcel.estimatedWeightG)
   }, 0)
 }
 
-export function planVolumeCbm(plan: PackingPlan | null): number {
-  if (!plan) return 0
-  return plan.parcels.reduce((sum, parcel) => {
-    const { lengthCm, widthCm, heightCm } = outerCm(parcel.box)
-    return sum + (lengthCm * widthCm * heightCm) / 1_000_000
-  }, 0)
+export interface PlanWeights {
+  /** Cân thật (kg): kiện đã cân lấy số cân, chưa cân lấy ước tính. */
+  actualKg: number
+  /** Có kiện chưa cân → số cân thật là ước tính. */
+  actualIsEstimate: boolean
+  /** Tổng cân quy đổi (kg) — số BE tính. */
+  volumetricKg: number
+  /** Tổng cân tính cước (kg) — số BE tính, hãng thu theo số này. */
+  billableKg: number
+  /** Cân quy đổi lớn hơn cân thật → cước tính theo quy đổi. */
+  byVolumetric: boolean
+}
+
+/** AOFP-358 — 3 số cân của kế hoạch (thay ô "Thể tích ước tính (CBM)"); chỉ cộng số BE trả. */
+export function planWeights(plan: PackingPlan | null): PlanWeights {
+  const parcels = plan?.parcels ?? []
+  const actualKg = planWeightKg(plan)
+  const volumetricKg = gToKg(parcels.reduce((sum, p) => sum + p.volumetricWeightG, 0))
+  return {
+    actualKg,
+    actualIsEstimate: parcels.some((p) => p.actualWeightKg == null || p.actualWeightKg <= 0),
+    volumetricKg,
+    billableKg: gToKg(parcels.reduce((sum, p) => sum + p.billableWeightG, 0)),
+    byVolumetric: volumetricKg > actualKg,
+  }
 }
