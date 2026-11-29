@@ -332,7 +332,7 @@ export function ReturnsPage({
         }
       />
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4 sm:p-6">
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto portal-gutter py-6">
         <div className="mx-auto flex h-full w-full max-w-7xl flex-col">
           <div className="mb-4 flex items-center justify-between gap-3">
             <h1 className="text-lg font-bold text-ink">

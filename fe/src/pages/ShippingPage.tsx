@@ -1345,7 +1345,7 @@ export function ShippingPage() {
       />
 
       <div className="flex min-h-0 min-w-0 w-full flex-1 flex-col overflow-hidden">
-        <div className="min-w-0 shrink-0 px-4 pt-4 pb-3 sm:px-6">
+        <div className="min-w-0 shrink-0 portal-gutter pt-6 pb-3">
         <div className="mx-auto flex min-w-0 max-w-7xl flex-col gap-3">
           <div className="flex min-w-0 items-center gap-3">
             <div className="flex shrink-0 items-center gap-2">
@@ -1440,7 +1440,7 @@ export function ShippingPage() {
         </div>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-1 pb-8 sm:px-6">
+        <div className="min-h-0 flex-1 overflow-y-auto portal-gutter pt-1 pb-6">
         <div className="mx-auto max-w-7xl space-y-4">
           {toastMessage && (
             <div
@@ -2394,7 +2394,7 @@ export function ShippingPage() {
         </div>
       </div>
 
-      <footer className="ship-foot relative z-30 flex w-full shrink-0 items-center border-t border-slate-200 bg-white px-6 py-3">
+      <footer className="ship-foot relative z-30 flex w-full shrink-0 items-center border-t border-slate-200 bg-white portal-gutter py-3">
         <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-3">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <button

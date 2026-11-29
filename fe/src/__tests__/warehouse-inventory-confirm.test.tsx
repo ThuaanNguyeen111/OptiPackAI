@@ -1,18 +1,27 @@
 // AOFP-362 (issue #240, đợt 4) — chuyển ô vượt sức chứa: hỏi bằng hộp chung rồi mới gửi lại kèm force.
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { readStoredWarehouseId, writeStoredWarehouseId } from '../api/warehouse.api'
 import { PortalProvider } from '../context/portal-provider'
 import { ApiError } from '../lib/api'
 import { WarehouseInventoryPage } from '../pages/WarehouseInventoryPage'
 
 const transfer = vi.fn()
+const listZones = vi.fn<(warehouseId: string) => Promise<[]>>().mockResolvedValue([])
 
-vi.mock('../components/portal/PortalTopBar', () => ({ PortalTopBar: () => null }))
+vi.mock('../components/portal/PortalTopBar', () => ({
+  PortalTopBar: ({ warehouseControl }: { warehouseControl?: ReactNode }) => (
+    <header aria-label="Thanh trên">{warehouseControl}</header>
+  ),
+}))
 vi.mock('../api/warehouse.api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/warehouse.api')>()),
-  listWarehouses: () => Promise.resolve([{ id: 'w1', warehouseCode: 'WH1', warehouseName: 'Kho 1', address: '', isActive: true }]),
-  listWarehouseZones: () => Promise.resolve([]),
+  listWarehouses: () => Promise.resolve([1, 2].map((n) => ({
+    id: `w${n}`, warehouseCode: `WH${n}`, warehouseName: `Kho ${n}`, address: '', isActive: true,
+  }))),
+  listWarehouseZones: (warehouseId: string) => listZones(warehouseId),
   listWarehouseBinLocations: () =>
     Promise.resolve(['A-1', 'A-2'].map((code, i) => ({ id: `b${i}`, zoneId: 'z', binCode: code, capacity: 5, pickSequence: i, isActive: true }))),
   listSkuBinAssignments: () =>
@@ -23,19 +32,35 @@ vi.mock('../api/warehouse.api', async (importOriginal) => ({
 
 afterEach(() => {
   cleanup()
+  writeStoredWarehouseId('')
+  listZones.mockClear()
   transfer.mockReset()
 })
 
-async function moveOverCapacity() {
-  transfer.mockRejectedValueOnce(new ApiError(409, ['Ô đầy'], 'WH_BIN_OVER_CAPACITY'))
-  transfer.mockResolvedValue(undefined)
-  render(
+function renderInventory() {
+  return render(
     <MemoryRouter>
       <PortalProvider>
         <WarehouseInventoryPage />
       </PortalProvider>
     </MemoryRouter>,
   )
+}
+
+it('tải tồn kho của kho vừa chọn từ thanh trên', async () => {
+  renderInventory()
+  await screen.findByText('AO-M')
+  const picker = within(screen.getByRole('banner', { name: 'Thanh trên' })).getByRole('button', { name: 'Kho' })
+  fireEvent.keyDown(picker, { key: 'Enter' })
+  fireEvent.click(await screen.findByRole('menuitemradio', { name: 'WH2 · Kho 2' }))
+  await waitFor(() => expect(listZones).toHaveBeenCalledWith('w2'))
+  expect(readStoredWarehouseId()).toBe('w2')
+})
+
+async function moveOverCapacity() {
+  transfer.mockRejectedValueOnce(new ApiError(409, ['Ô đầy'], 'WH_BIN_OVER_CAPACITY'))
+  transfer.mockResolvedValue(undefined)
+  renderInventory()
   fireEvent.click(await screen.findByText('AO-M'))
   fireEvent.mouseDown(screen.getByRole('tab', { name: 'Chuyển ô' }), { button: 0 })
   fireEvent.keyDown(await screen.findByRole('button', { name: 'Ô đích' }), { key: 'Enter' })

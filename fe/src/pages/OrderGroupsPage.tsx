@@ -446,7 +446,7 @@ export function OrderGroupsPage({ view = 'all' }: { view?: OrderGroupsView }) {
         ]}
       />
 
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden bg-surface-sunken px-4 py-4 md:px-6 md:py-6">
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden bg-surface-sunken portal-gutter py-6">
         <PageHeader
           title={pageTitle}
           description={text.hint[vi ? 0 : 1]}

@@ -10,7 +10,7 @@ Xem mọi thành phần ở cả sáng và tối: chạy `npm run dev -w fe`, m�
 |---|---|---|
 | 1 | Token, gộp biến CSS, trang `/ui` | ✅ |
 | 2 | Thành phần B4–B23 | ✅ đã có trong thư viện, các màn cũ chưa chuyển sang |
-| 3 | Khung trang, gộp 2 sidebar, thanh trên (B1–B3) | ✅ trừ ô chọn kho trên thanh trên và số đếm trên menu |
+| 3 | Khung trang, gộp 2 sidebar, thanh trên (B1–B3) | 🟡 đã gộp khung và đưa ô chọn kho lên thanh trên, còn chờ chốt số đếm trên menu |
 | 4 | Chuyển màn demo: Nhóm đơn → Kho → Đóng gói → Giao hàng | 🟡 xong Nhóm đơn (3 trang) và Kho (Lấy hàng, Tồn kho, Cấu hình kho); còn Đóng gói, Giao hàng |
 | 5 | Các màn còn lại | ⬜ |
 | 6 | Lint chặn tái phạm trong CI, xoá bí danh biến cũ | ⬜ |
@@ -23,13 +23,13 @@ Chưa gộp: `--ed-*` (trang giới thiệu) và biến riêng của `login-scen
 
 | Phần | File | Ghi chú |
 |---|---|---|
-| Khung | `components/layout/AppLayout.tsx` | menu bên + vùng nội dung. Lề trong trang vẫn do từng trang đặt, sẽ thống nhất ở đợt 4–5 |
+| Khung | `components/layout/AppLayout.tsx` | menu bên + vùng nội dung. Dùng `portal-gutter py-6` cho vùng nội dung của mỗi trang |
 | Menu bên | `components/layout/Sidebar.tsx` | dùng chung mọi vai trò; thu gọn còn icon + chú thích; màn hẹp là ngăn trượt |
 | Danh mục menu | `lib/nav-config.ts` | thêm / bớt mục ở đây. Admin thấy danh mục riêng; vai trò khác lọc theo quyền trang |
-| Thanh trên | `components/portal/PortalTopBar.tsx` | mỗi trang tự đặt, truyền `breadcrumbs` |
+| Thanh trên | `components/portal/PortalTopBar.tsx` | mỗi trang truyền `breadcrumbs`. Lấy hàng và Tồn kho truyền ô chọn qua `warehouseControl` |
 | Menu tài khoản | `components/layout/AccountMenu.tsx` | hồ sơ, đổi sáng / tối, đăng xuất |
 
-Chưa làm vì cần thêm dữ liệu hoặc đổi nghiệp vụ: **ô chọn kho** trên thanh trên (hiện mỗi màn kho tự chọn) và **số đếm** cạnh mục menu.
+Lấy hàng và Tồn kho dùng cách lưu lựa chọn kho hiện có. Cấu hình kho chọn bản ghi từ danh sách quản trị của trang. Số đếm cạnh mục menu cần chốt mục hiển thị và nguồn tổng từ API.
 
 Trang mới phải có `PortalTopBar`: nút mở menu trên màn hẹp và nút đăng xuất nằm ở đó.
 
@@ -70,7 +70,7 @@ Ví dụ: `bg-surface`, `text-ink-muted`, `border-line`, `bg-danger-soft`.
 ### Chữ, khoảng cách, bo góc, bóng, kích thước
 
 - Chữ: `text-xs` 12 (chú thích, badge) · `text-sm` 14 (**mặc định**) · `text-base` 16 · `text-lg` 18 (tiêu đề thẻ, hộp thoại) · `text-xl` 20 (tiêu đề trang) · `text-2xl` trở lên cho chỉ số lớn. Đậm: 400 thường, 500 nhãn và nút, 600 tiêu đề. Số trong bảng dùng `tabular-nums`.
-- Khoảng cách: thẻ `p-4` (gọn `p-3`) · giữa khối `gap-4`/`gap-6` · giữa ô trong form `gap-3` · nhóm nút `gap-2` · lề trang `px-6 py-6`.
+- Khoảng cách: thẻ `p-4` (gọn `p-3`) · giữa khối `gap-4`/`gap-6` · giữa ô trong form `gap-3` · nhóm nút `gap-2` · lề ngang `portal-gutter` (16 px trên màn hẹp, 24 px từ `sm`) · lề dọc `py-6`.
 - Bo góc: `rounded-md` (nút, ô nhập) · `rounded-lg` (thẻ, hộp thoại, menu) · `rounded-full` (nhãn tròn, avatar).
 - Bóng: không bóng (thẻ trong trang) · `shadow-sm` (thẻ nổi) · `shadow-lg` (menu, hộp thoại, toast).
 - Cao của nút, ô nhập, ô chọn: `sm` 32 · `md` 36 (mặc định) · `lg` 40 px. Icon trong điều khiển 16 px, đứng riêng 20 px. Chỉ dùng `lucide-react`.

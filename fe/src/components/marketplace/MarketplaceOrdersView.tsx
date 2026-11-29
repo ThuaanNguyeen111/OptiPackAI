@@ -434,8 +434,8 @@ export function MarketplaceOrdersView({
       <div
         className={
           ops
-            ? 'flex-1 overflow-auto bg-slate-50/50 p-4 sm:p-6 dark:bg-zinc-950'
-            : 'flex-1 overflow-auto bg-canvas p-4 sm:p-6'
+            ? 'flex-1 overflow-auto bg-slate-50/50 portal-gutter py-6 dark:bg-zinc-950'
+            : 'flex-1 overflow-auto bg-canvas portal-gutter py-6'
         }
       >
         <div className="mx-auto max-w-7xl space-y-4">

@@ -877,6 +877,18 @@ export class OrderGroupsService {
     return [...pinnedGroups, ...regular.filter((g) => !pinnedIds.has(String(g._id)))];
   }
 
+  countShortageGroups(): Promise<number> {
+    return this.orderGroupModel
+      .countDocuments({
+        fulfillment_status: { $in: SHORTAGE_RECHECK_STATUSES },
+        $or: [
+          { stock_shortage: true },
+          { fulfillment_status: GroupFulfillmentStatus.PARTIAL_NEEDS_REVIEW },
+        ],
+      })
+      .exec();
+  }
+
   /**
    * 22/10/2026 — điều kiện tìm nhóm cho `?q=`: (1) mã nhóm đủ 24 ký tự; (2) ĐUÔI mã nhóm
    * (4–23 ký tự hex — đúng như màn kho/đóng gói hiện); (3) mã đơn sàn / mã đơn AURELLE

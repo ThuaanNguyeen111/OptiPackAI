@@ -248,9 +248,22 @@ export function WarehouseInventoryPage() {
           { label: vi ? 'Vận hành kho' : 'Warehouse', to: '/app/warehouse' },
           { label: vi ? 'Tồn kho theo vị trí' : 'Stock by bin' },
         ]}
+        warehouseControl={
+          <Select
+            aria-label={vi ? 'Kho' : 'Warehouse'}
+            placeholder={vi ? 'Chọn kho' : 'Choose warehouse'}
+            value={activeWarehouseId}
+            disabled={!warehouses || warehouses.length === 0}
+            onChange={changeWarehouse}
+            options={(warehouses ?? []).map((row) => ({
+              value: row.id,
+              label: `${row.warehouseCode} · ${row.warehouseName}`,
+            }))}
+          />
+        }
       />
 
-      <div className="flex-1 overflow-auto bg-surface-sunken p-4 sm:p-6">
+      <div className="flex-1 overflow-auto bg-surface-sunken portal-gutter py-6">
         <div className="mx-auto max-w-7xl space-y-4">
           <header className="flex flex-col gap-3 rounded-md border border-line bg-surface p-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
@@ -264,18 +277,6 @@ export function WarehouseInventoryPage() {
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 sm:justify-end lg:shrink-0 lg:flex-nowrap">
-              <Select
-                aria-label={vi ? 'Kho' : 'Warehouse'}
-                placeholder={vi ? 'Chọn kho' : 'Choose warehouse'}
-                className="w-full sm:w-auto sm:min-w-[220px]"
-                value={activeWarehouseId}
-                disabled={!warehouses || warehouses.length === 0}
-                onChange={changeWarehouse}
-                options={(warehouses ?? []).map((row) => ({
-                  value: row.id,
-                  label: `${row.warehouseCode} · ${row.warehouseName}`,
-                }))}
-              />
               <Tabs value={stockView} onValueChange={(next) => setStockView(next as typeof stockView)}>
                 <TabsList variant="segmented">
                   <TabsTrigger value="bins">{vi ? 'Theo ô' : 'By bin'}</TabsTrigger>

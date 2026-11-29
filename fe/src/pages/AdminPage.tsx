@@ -65,7 +65,7 @@ export default function AdminPage() {
           { label: vi ? 'Người dùng' : 'Users' },
         ]}
       />
-      <main className="flex-1 overflow-auto bg-canvas p-4 sm:p-6">
+      <main className="flex-1 overflow-auto bg-canvas portal-gutter py-6">
         <div className="mx-auto max-w-6xl space-y-4">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">

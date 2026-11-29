@@ -157,7 +157,7 @@ export function AdminRolesPage() {
           { label: vi ? 'Phân quyền' : 'RBAC' },
         ]}
       />
-      <main className="flex-1 overflow-auto bg-canvas p-4 sm:p-6">
+      <main className="flex-1 overflow-auto bg-canvas portal-gutter py-6">
         <div className="mx-auto max-w-6xl space-y-4 pb-24">
           <div className="space-y-1">
             <h1 className="text-xl font-semibold tracking-tight text-balance text-ink">

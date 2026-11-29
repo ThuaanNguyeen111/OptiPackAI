@@ -331,7 +331,7 @@ export function ProfilePage() {
           { label: vi ? 'Hồ sơ & Cài đặt' : 'Profile & Settings' },
         ]}
       />
-      <main className="flex min-h-0 flex-1 overflow-auto bg-canvas p-3 sm:p-4">
+      <main className="flex min-h-0 flex-1 overflow-auto bg-canvas portal-gutter py-6">
         <div className="mx-auto w-full max-w-4xl space-y-3">
           {/* Tabs — đặt trên để đổi mục không bị kẹt dưới thẻ cao */}
           <div className="flex flex-wrap items-center gap-2">
