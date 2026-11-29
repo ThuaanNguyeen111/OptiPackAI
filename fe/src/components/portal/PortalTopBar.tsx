@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   AlertTriangle,
   ArrowRight,
@@ -25,6 +25,7 @@ import {
 
 type PortalTopBarProps = {
   breadcrumbs: Array<{ label: string; to?: string }>
+  warehouseControl?: ReactNode
 }
 
 type NotifTab = 'all' | 'critical' | 'ops'
@@ -78,7 +79,7 @@ function NotifIcon({ type }: { type: string }) {
   return <Bell className="h-3.5 w-3.5" />
 }
 
-export function PortalTopBar({ breadcrumbs }: PortalTopBarProps) {
+export function PortalTopBar({ breadcrumbs, warehouseControl }: PortalTopBarProps) {
   const { setMobileNavOpen, locale } = usePortal()
   const { session } = useAuth()
   const navigate = useNavigate()
@@ -145,10 +146,10 @@ export function PortalTopBar({ breadcrumbs }: PortalTopBarProps) {
         : 'SLA · packing approval · warehouse alerts'
 
   return (
-    <header className="relative flex h-14 shrink-0 items-center gap-3 border-b border-line bg-topbar px-4 sm:px-6">
+    <header className="relative flex h-14 shrink-0 items-center gap-3 border-b border-line bg-topbar portal-gutter">
       <button
         type="button"
-        className="flex size-9 cursor-pointer items-center justify-center rounded-md border border-line text-ink-subtle hover:bg-surface-alt focus-visible:outline-2 focus-visible:outline-focus lg:hidden"
+        className="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-md border border-line text-ink-subtle hover:bg-surface-alt focus-visible:outline-2 focus-visible:outline-focus lg:hidden"
         onClick={() => setMobileNavOpen(true)}
         aria-label="Mở menu"
       >
@@ -157,20 +158,23 @@ export function PortalTopBar({ breadcrumbs }: PortalTopBarProps) {
 
       <nav className="hidden min-w-0 items-center gap-1.5 text-sm sm:flex">
         {breadcrumbs.map((crumb, i) => (
-          <span key={crumb.label} className="flex items-center gap-1.5">
+          <span key={crumb.label} className="flex min-w-0 items-center gap-1.5">
             {i > 0 ? <span className="text-ink-tertiary">/</span> : null}
             {crumbTarget(crumb) ? (
-              <Link to={crumbTarget(crumb) ?? '/'} className="text-ink-subtle hover:text-ink">
+              <Link to={crumbTarget(crumb) ?? '/'} className="truncate text-ink-subtle hover:text-ink">
                 {crumb.label}
               </Link>
             ) : (
-              <span className="font-medium text-ink">{crumb.label}</span>
+              <span className="truncate font-medium text-ink">{crumb.label}</span>
             )}
           </span>
         ))}
       </nav>
 
-      <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+      <div className="ml-auto flex min-w-0 items-center justify-end gap-2">
+        {warehouseControl ? (
+          <div className="min-w-0 max-w-72 flex-1 sm:w-64">{warehouseControl}</div>
+        ) : null}
         <div className="relative" ref={notifRef}>
           <button
             type="button"

@@ -10,6 +10,10 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+@utility portal-gutter {
+  @apply px-4 sm:px-6;
+}
+
 /* Landing page — cùng palette obsidian với /app */
 .landing {
   --lp-bg: var(--app-canvas);

@@ -289,7 +289,7 @@ export function MarketplaceOrderDetailScreen({
       <PortalTopBar
         breadcrumbs={breadcrumbs(orderLabel)}
       />
-      <main className="flex-1 overflow-auto bg-canvas p-4 sm:p-6">
+      <main className="flex-1 overflow-auto bg-canvas portal-gutter py-6">
         <div className="mx-auto max-w-5xl space-y-4">
           <Link
             to={listPath}
