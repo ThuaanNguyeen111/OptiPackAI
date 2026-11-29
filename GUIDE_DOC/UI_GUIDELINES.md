@@ -9,7 +9,7 @@ Xem mọi thành phần ở cả sáng và tối: chạy `npm run dev -w fe`, m�
 | Đợt | Việc | Trạng thái |
 |---|---|---|
 | 1 | Token, gộp biến CSS, trang `/ui` | ✅ |
-| 2 | Thành phần B4–B23 | ✅ đã có trong thư viện, các màn cũ chưa chuyển sang |
+| 2 | Thành phần B4–B23 | ✅ có trong thư viện; các màn đã dùng (30/11: đầu trang, toast, khung chờ, chú thích nút icon, nhãn trạng thái, phân trang) |
 | 3 | Khung trang, gộp 2 sidebar, thanh trên (B1–B3) | ✅ đã gộp khung, đưa ô chọn kho lên thanh trên; số đếm mới có ở mục Thiếu hàng |
 | 4 | Chuyển màn demo: Nhóm đơn → Kho → Đóng gói → Giao hàng | ✅ Nhóm đơn (3 trang), Kho (Lấy hàng, Tồn kho, Cấu hình kho), Đóng gói (gồm Vật liệu đóng gói), Giao hàng |
 | 5 | Các màn còn lại | ✅ trừ phần ở mục "Ngoại lệ được giữ" và "Phạm vi chờ chốt" |
@@ -17,7 +17,7 @@ Xem mọi thành phần ở cả sáng và tối: chạy `npm run dev -w fe`, m�
 
 Bí danh biến cũ (`--ls-*`, `--app-*`, `--brand*`, `--shell-*`) và tên lớp cũ (`canvas`, `surface-1/2`, `hairline`, `ghost-border`, `success-bg`, `error`) đã xoá. `teal-shell.css` / `stages.css` còn các luật bố cục và vài luật ghi đè cho lớp Tailwind cũ.
 
-Chưa gộp: `--ed-*` (trang giới thiệu) và bộ biến `--ls-*` riêng của `login-scene.css` (chỉ dùng trong màn đăng nhập).
+Trang giới thiệu khai màu `--ed-*` trong `editorial-landing.css`; file `.tsx` dùng lớp `text-ed-ink`, `border-ed-line`… (khai ở `tokens.css`). Chưa gộp bộ biến `--ls-*` riêng của `login-scene.css` (chỉ dùng trong màn đăng nhập).
 
 ### Khung trang (B1–B3)
 
@@ -78,8 +78,8 @@ Ví dụ: `bg-surface`, `text-ink-muted`, `border-line`, `bg-danger-soft`.
 
 | Cần | Dùng | Ghi chú |
 |---|---|---|
-| Đầu trang | `PageHeader` | `title`, `description`, `actions` |
-| Nút | `Button` | `variant`: primary, secondary, ghost, danger, link; `size`; `loading`; `icon`. Nút chỉ có icon: `iconOnly` + `aria-label` + `Tooltip` |
+| Đầu trang | `PageHeader` | `title`, `description`, `eyebrow` (dòng trên tiêu đề), `titleExtra` (cạnh tiêu đề), `actions`. Màn hình không tự viết `<h1>` |
+| Nút | `Button` | `variant`: primary, secondary, ghost, danger, link; `size`; `loading`; `icon`. Nút chỉ có icon: `iconOnly` + `aria-label`; chú thích tự hiện, không cần bọc `Tooltip` |
 | Ô nhập | `Input`, `NumberInput`, `Textarea` | `label`, `hint`, `error`, `prefix`, `suffix` (đơn vị cm, kg) |
 | Bố cục form | `Field`, `FormGrid`, `FormActions` | |
 | Ô chọn | `Select` | thay `<select>`; tự có ô tìm (không dấu) khi hơn 8 lựa chọn |
@@ -94,8 +94,8 @@ Ví dụ: `bg-surface`, `text-ink-muted`, `border-line`, `bg-danger-soft`.
 | Thông báo nổi | `useToast()` từ `toast-context` | `ToastProvider` đã gắn ở `App.tsx`. Tự ẩn 4 giây, lỗi 6 giây, tối đa 3 |
 | Cảnh báo trong trang | `Alert` | |
 | Ô chọn trong form đọc bằng `FormData` | `Select` + `<input type="hidden" name>` | xem `FormSelect` ở `PackagingMaterialsPage`; `Select` không có `name` |
-| Chú thích | `Tooltip` | thay thuộc tính `title`; con phải là một điều khiển nhận focus; `side="right"` cho menu |
-| Đang tải | `Spinner`; lần đầu tải bảng / thẻ dùng `Skeleton` | |
+| Chú thích | `Tooltip` (hoặc hook `useTooltip`) | cho điều khiển khác nút chỉ có icon; con phải là một điều khiển nhận focus; `side="right"` cho menu |
+| Đang tải | `Spinner`; lần đầu tải bảng / thẻ dùng `LoadingSkeleton` | `label` là chữ cho trình đọc màn hình. Tải lỗi thì bỏ khung chờ, chỉ hiện lỗi |
 | Rỗng | `EmptyState` | |
 | Phân trang | `Pagination` | `QueuePaginationBar` chỉ giữ cho màn cũ |
 
@@ -120,6 +120,8 @@ Luật ở `fe/eslint.ui-rules.js`; CI chạy `npm run lint` trong `fe/`. Lỗi 
 | mã màu hex trong chuỗi | `fe/src`, trừ màn đăng nhập |
 | `animate-spin`, `fixed inset-0` | `fe/src`, trừ màn đăng nhập |
 | `window.confirm` / `alert` / `prompt` | `fe/src` |
+| `rounded-xl` / `2xl` / `3xl` | `fe/src`, trừ màn đăng nhập |
+| thẻ `<h1>` | `fe/src`, trừ màn đăng nhập |
 | `<button>`, `<input>` (trừ `file`, `hidden`), `<select>`, `<textarea>`, `<table>` | `fe/src`, trừ màn đăng nhập |
 
 Ngoài phạm vi: `components/ui/`, `components/packing/scene/`, trang giới thiệu, file không dùng, test. Màu theo bước truyền qua `style` thì lấy từ `STAGE_COLOR` trong `lib/stage-colors.ts`. Luật chỉ đọc file `.ts` / `.tsx`, không đọc `.css`. Cần ngoại lệ thì ghi `eslint-disable-next-line no-restricted-syntax -- <lý do>`.
@@ -136,6 +138,12 @@ Ngoài phạm vi: `components/ui/`, `components/packing/scene/`, trang giới th
 - Cảnh 3D (`components/packing/scene/`): màu vật liệu viết bằng mã hex. Khung bao quanh cảnh dùng token `stage-3d*` (nền tối ở cả hai giao diện, không theo `.dark`).
 - Chữ trắng đè lên hình camera (`CameraCapture`).
 - Thanh lọc trạng thái ở trang Giao hàng giữ khung kéo ngang riêng, không dùng `Tabs`: `Tabs` đổi tab ngay khi nhấn chuột xuống nên kéo để cuộn sẽ đổi tab.
+
+## Đối chiếu tiêu chí nghiệm thu (30/11/2026)
+
+- Đạt, có kiểm chứng: `.tsx` không còn `--ls/--ed/--stage/--app` ngoài màn đăng nhập (`--ls-*` riêng) và `STAGE_COLOR`; trang `/ui` có khung trang, menu bên, thanh trên, `Field`; một menu bên / thanh trên chung; build và vitest.
+- Bàn phím: Edge không giao diện + API giả. Tab trên 6 trang (Tổng quan, Người dùng, Giao hàng, Nhóm đơn, Trả hàng, Tồn kho): phần tử nhận focus đều có viền. Hộp tạo tài khoản, hộp thoại / ngăn bên / hỏi xác nhận ở `/ui`: focus vào hộp, Tab không lọt ra, Esc đóng. Ô chọn mở bằng Enter, đóng bằng Esc. Chưa đi hết mọi hộp thoại.
+- Chưa đạt trọn: luật lint chưa áp cho phần ở mục dưới; CI chưa chạy trên GitHub (chạy khi mở PR); ảnh trước / sau phải đính tay vào PR.
 
 ## Phạm vi chờ chốt
 

@@ -5209,3 +5209,11 @@ Nhóm `…ace3aeba0e`: BOX-LT cắt còn 50×40×10, lấp 12%. Nguyên nhân ch
 
 - Xung đột 3 file (`PackingRulesCard`, `BoxComparisonTable`, `ShippingPage`): giữ logic đơn vị đo của `main` (`utils/units`, 3 ô "Nặng thật / Kích thước thùng / Tính phí ship theo"), vẽ bằng token và thành phần chung. Chỉ các chuỗi class màu cũ của `main` bị đổi sang token.
 - Kiểm chứng: tsc, `eslint .` 0 lỗi, 100/100 vitest, build, flutter analyze, 248 test mobile. Chưa xem 3 ô mới ở trang Giao hàng bằng mắt.
+
+### Làm nốt issue #240 (30/11/2026)
+
+- **Đính chính:** báo "xong cả 6 đợt" ngày 29/11 là sai — lúc đó chỉ 1 trang dùng `PageHeader`, `/ui` thiếu khung trang + `Field`, còn `rounded-xl`, toast tự viết ở 6 màn, `var(--ed-*)` trong `.tsx`. Nguyên nhân: không đối chiếu từng tiêu chí nghiệm thu; lint không kiểm các mục này.
+- **Đã làm:** mọi đầu trang dùng `PageHeader` (thêm `eyebrow`, `titleExtra`, `actionsClassName`); bỏ `AdminToast` + toast tự viết, dùng `useToast` (lỗi nay tông đỏ, nhắc nhập thiếu tông vàng — trước nhiều lỗi hiện khung xanh); `Button iconOnly` tự có chú thích (`use-tooltip.tsx`); `LoadingSkeleton` cho lần tải đầu; `StatusBadge` thay `Badge` ghép bảng màu; `Pagination` cho trang Nhân viên; màu trang giới thiệu thành lớp `ed-*` (so ảnh lệch 0,00%); `/ui` thêm Sidebar (`previewRole`) + PortalTopBar + Field; lint thêm cấm `<h1>` và `rounded-xl/2xl/3xl`.
+- **Bắt được khi chụp ảnh (tsc / lint / test đều không thấy):** `/ui` trắng trang vì nằm ngoài `PortalProvider`; Luật gộp đơn tải lỗi vẫn giữ khung chờ; 3 ô cân ở trang Giao hàng quá chật → 2 ô số + hàng kích thước thùng riêng (khác bố cục AOFP-358 của thimao12).
+- **Kiểm chứng:** tsc, `eslint .` 0 lỗi (file thử xác nhận 2 luật mới), vitest, build; kiểm bàn phím + ảnh bằng Edge headless + API giả. Chưa thử dữ liệu thật, CI chưa chạy trên GitHub.
+- **Bài học:** trước khi báo xong một issue, đối chiếu từng gạch đầu dòng nghiệm thu bằng phép đo; sửa giao diện phải xem bằng ảnh.
