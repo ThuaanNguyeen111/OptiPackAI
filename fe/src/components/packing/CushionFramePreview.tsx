@@ -32,7 +32,17 @@ function foldSheets(sheets: Sheet[], hingeX: number, hingeY: number, angle: numb
   }
 }
 
-function Cushion({ url, motion, look }: { url: string; motion: CushionMotion; look: MaterialLook }): ReactNode {
+function Cushion({
+  url,
+  motion,
+  look,
+  onBaseColor,
+}: {
+  url: string
+  motion: CushionMotion
+  look: MaterialLook
+  onBaseColor?: (hex: string) => void
+}): ReactNode {
   const gltf = useGLTF(url)
   const { root, center, size, sheets } = useMemo(() => {
     const clone: Object3D = gltf.scene.clone(true)
@@ -51,7 +61,10 @@ function Cushion({ url, motion, look }: { url: string; motion: CushionMotion; lo
     }
     return { root: clone, center: box.getCenter(new Vector3()), size: box.getSize(new Vector3()), sheets: list }
   }, [gltf, motion])
-  useEffect(() => applyTint(root, look.color), [root, look.color])
+  useEffect(() => {
+    const base = applyTint(root, look.color)
+    if (base) onBaseColor?.(base)
+  }, [root, look.color, onBaseColor])
   // Khung nhìn theo cỡ thật của file; nới thêm vì vò giấy / lắp góc đi ra ngoài hộp bao lúc nghỉ.
   const getState = useThree((s) => s.get)
   useLayoutEffect(() => {
@@ -119,11 +132,14 @@ export function CushionFramePreview({
   url,
   className = 'h-56',
   look = DEFAULT_MATERIAL_LOOK,
+  onBaseColor,
 }: {
   type: string
   url?: string
   className?: string
   look?: MaterialLook
+  /** Báo màu gốc của file để ô chọn màu hiện đúng khi chưa chỉnh. */
+  onBaseColor?: (hex: string) => void
 }): ReactNode {
   const path = url ?? MATERIAL_MODELS[type]
   if (!path) return null
@@ -137,7 +153,7 @@ export function CushionFramePreview({
         <ambientLight intensity={0.8} />
         <directionalLight position={[2, 3, 2]} intensity={1.2} />
         <Suspense fallback={null}>
-          <Cushion url={path} motion={cushionMotion(type)} look={look} />
+          <Cushion url={path} motion={cushionMotion(type)} look={look} onBaseColor={onBaseColor} />
         </Suspense>
         <OrbitControls makeDefault enablePan={false} target={[0, 0, 0]} />
       </Canvas>

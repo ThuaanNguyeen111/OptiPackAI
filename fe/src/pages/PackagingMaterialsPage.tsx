@@ -2229,6 +2229,8 @@ function FrameModelPanel({
 }) {
   const { override, saved, setSaved, error, setError } = useFrameState(code)
   const [draft, setDraft] = useState<MaterialLook | null>(null)
+  // Màu gốc của file đang xem — ô chọn màu hiện màu này khi chưa đổi màu.
+  const [baseColor, setBaseColor] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
 
@@ -2289,6 +2291,7 @@ function FrameModelPanel({
         url={overrideUrl ?? boxModelFor(carton.code) ?? CARTON_FRAME}
         outerMm={[outer.lengthMm, outer.widthMm, outer.heightMm]}
         look={look}
+        onBaseColor={setBaseColor}
       />
     )
     specs = [
@@ -2301,7 +2304,7 @@ function FrameModelPanel({
     note = tx(vi, 'Mọi mã thùng dùng chung khung thùng 4 nắp, co theo kích thước ngoài. Đổi số đo / số lớp: bấm Sửa ở dòng thùng.', 'Shared carton frame scaled to the outer size.')
   } else if ((kind === 'zip' || kind === 'mailer') && bag) {
     preview = hasBagSize ? (
-      <BagFramePreview className="h-72" kind={kind} widthMm={bag.widthMm} lengthMm={bag.lengthMm} url={kind === 'mailer' ? overrideUrl : undefined} look={look} />
+      <BagFramePreview className="h-72" kind={kind} widthMm={bag.widthMm} lengthMm={bag.lengthMm} url={kind === 'mailer' ? overrideUrl : undefined} look={look} onBaseColor={setBaseColor} />
     ) : (
       <p className="rounded-md border border-dashed border-hairline p-4 text-sm text-ink-muted">
         {tx(vi, 'Mã này chưa có khổ trải — bấm Sửa nhập rộng × dài rồi mới dựng được hình.', 'No flat size yet — set it via Edit.')}
@@ -2313,7 +2316,7 @@ function FrameModelPanel({
     ]
     note = tx(vi, 'Mọi mã cùng loại dùng chung một khung túi, co theo khổ rộng × dài. Đổi khổ: bấm Sửa ở dòng túi.', 'Shared bag frame scaled to the flat size.')
   } else {
-    preview = <CushionFramePreview className="h-72" type={cushionType ?? ''} url={overrideUrl} look={look} />
+    preview = <CushionFramePreview className="h-72" type={cushionType ?? ''} url={overrideUrl} look={look} onBaseColor={setBaseColor} />
     specs = [[tx(vi, 'Loại', 'Type'), cushionTypeLabel(cushionType ?? '', vi)]]
     note = tx(vi, 'Mọi mã cùng loại vật liệu dùng chung một khung; hình diễn đúng cách dùng thật của loại đó.', 'Shared frame per material type.')
   }
@@ -2354,6 +2357,7 @@ function FrameModelPanel({
         look={look}
         foldText={foldLabel(kind, cushionType, vi)}
         showOpacity={kind === 'zip'}
+        baseColor={kind === 'zip' ? ZIP_BASE_COLOR : (baseColor ?? '#c8a27a')}
         canManage={canManage}
         busy={busy}
         dirty={dirty}
@@ -2367,6 +2371,9 @@ function FrameModelPanel({
     </div>
   )
 }
+
+/** Màu nilon mặc định của túi zip dựng bằng hình cơ bản (BagFramePreview). */
+const ZIP_BASE_COLOR = '#dbeafe'
 
 function LookToggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (next: boolean) => void }) {
   return (
@@ -2382,6 +2389,7 @@ function LookEditor({
   look,
   foldText,
   showOpacity,
+  baseColor,
   canManage,
   busy,
   dirty,
@@ -2393,6 +2401,7 @@ function LookEditor({
   look: MaterialLook
   foldText: string
   showOpacity: boolean
+  baseColor: string
   canManage: boolean
   busy: boolean
   dirty: boolean
@@ -2441,7 +2450,7 @@ function LookEditor({
           <input
             type="color"
             aria-label={tx(vi, 'Chọn màu thân', 'Pick body color')}
-            value={look.color ?? '#c8a27a'}
+            value={look.color ?? baseColor}
             onChange={(e) => onChange({ color: e.target.value })}
             className="h-7 w-9 cursor-pointer rounded border border-hairline bg-transparent"
           />

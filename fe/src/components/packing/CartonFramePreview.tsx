@@ -5,12 +5,25 @@ import { CartonRig, StepClock } from './scene/model-rigs'
 import { applyTint, previewProgress } from './scene/material-look'
 import { DEFAULT_MATERIAL_LOOK, type MaterialLook } from '../../api/packaging-materials.api'
 
-function Carton({ url, outerM, look }: { url: string; outerM: [number, number, number]; look: MaterialLook }): ReactNode {
+function Carton({
+  url,
+  outerM,
+  look,
+  onBaseColor,
+}: {
+  url: string
+  outerM: [number, number, number]
+  look: MaterialLook
+  onBaseColor?: (hex: string) => void
+}): ReactNode {
   const gltf = useGLTF(url)
   const [x, y, z] = outerM
   const rig = useMemo(() => new CartonRig(gltf.scene, [x, y, z], 0.9), [gltf, x, y, z])
   const clock = useMemo(() => new StepClock(), [])
-  useEffect(() => applyTint(rig.root, look.color), [rig, look.color])
+  useEffect(() => {
+    const base = applyTint(rig.root, look.color)
+    if (base) onBaseColor?.(base)
+  }, [rig, look.color, onBaseColor])
   // Gập = 4 nắp gập vào; tắt gập thì thùng đứng mở.
   useFrame((_, dt) => rig.setClose(look.fold ? previewProgress(look, clock.tick(dt)) : 0))
   return (
@@ -31,11 +44,14 @@ export function CartonFramePreview({
   outerMm,
   className = 'h-56',
   look = DEFAULT_MATERIAL_LOOK,
+  onBaseColor,
 }: {
   url: string
   outerMm: [number, number, number]
   className?: string
   look?: MaterialLook
+  /** Báo màu gốc của file để ô chọn màu hiện đúng khi chưa chỉnh. */
+  onBaseColor?: (hex: string) => void
 }): ReactNode {
   const outerM: [number, number, number] = [outerMm[0] / 1000, outerMm[2] / 1000, outerMm[1] / 1000]
   // Không dùng Center/Bounds: chúng đo hộp bao lúc nắp đang mở nên tâm xoay lệch khỏi thùng.
@@ -55,7 +71,7 @@ export function CartonFramePreview({
         <directionalLight position={[2, 3, 2]} intensity={1.2} />
         <Suspense fallback={null}>
           <group position={[0, -outerM[1] / 2, 0]}>
-            <Carton url={url} outerM={outerM} look={look} />
+            <Carton url={url} outerM={outerM} look={look} onBaseColor={onBaseColor} />
           </group>
         </Suspense>
         <OrbitControls makeDefault enablePan={false} target={[0, 0, 0]} />

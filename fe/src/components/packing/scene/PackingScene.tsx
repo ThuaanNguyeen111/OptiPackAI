@@ -19,12 +19,12 @@ import {
   type WorkArea,
 } from '../../../utils/packing-layout'
 import { foldPoseAt, sideFoldAt, sideFoldAxis, stagedSpread } from '../../../utils/fold-pose'
-import { MAILER_MODEL, boxModelFor, categoryColor, resolveItemModel, type ItemModel } from '../product-models'
+import { MAILER_MODEL, ZIPBAG_ROOT_NODE, boxModelFor, categoryColor, resolveItemModel, type ItemModel } from '../product-models'
 import { CartonRig, ItemRig, MailerRig, StepClock, easeInOut, fitToBlock, orientedFit } from './model-rigs'
 import { buildPrimitive, type PrimitiveSpec } from './primitives'
 import { usePrimitiveEnvMap } from './primitive-env'
 import { useMaterialLooks, type PackagingModelUrls } from '../use-packaging-models'
-import { applyTint } from './material-look'
+import { applyTint, tintOwned } from './material-look'
 import type { MaterialLook } from '../../../api/packaging-materials.api'
 
 const NO_OVERRIDES: Partial<Record<string, string>> = {}
@@ -373,6 +373,7 @@ function ModelBody({
   orientation,
   size,
   withZip,
+  zipCode,
   role,
   kind,
   index,
@@ -380,6 +381,8 @@ function ModelBody({
   bend,
 }: {
   model: ItemModel
+  /** Mã túi zip của SKU — đọc màu / độ đục Admin cấu hình cho túi có sẵn trong file. */
+  zipCode?: string
   orientation: string
   bend: BendUniforms
   size: Vec3
@@ -392,6 +395,9 @@ function ModelBody({
 }): ReactNode {
   const gltf = useGLTF(model.path)
   const [sx, sy, sz] = size
+  const zipLook = useContext(MaterialLooks)[zipCode ?? '']
+  const zipColor = zipLook?.color ?? null
+  const zipOpacity = zipLook?.opacity ?? null
   const rig = useMemo(
     () => new ItemRig(gltf.scene, gltf.animations[0], model.kind, withZip, Boolean(model.prepStep)),
     [gltf, model.kind, withZip, model.prepStep],
@@ -404,7 +410,10 @@ function ModelBody({
         ? mesh.material.map((m) => withBend(m, bend))
         : withBend(mesh.material, bend)
     })
-  }, [rig, bend])
+    // withBend đã nhân bản vật liệu cho từng mesh nên đổi màu thẳng, không đụng file trong cache.
+    const zip = rig.root.getObjectByName(ZIPBAG_ROOT_NODE)
+    if (zip && (zipColor || zipOpacity != null)) tintOwned(zip, zipColor, zipOpacity)
+  }, [rig, bend, zipColor, zipOpacity])
   // Độ lệch của gói lúc bắt đầu cho vào túi: giữ nguyên độ lệch này khi túi nằm yên, gói trượt vào.
   const zipStartDrift = useMemo(() => {
     rig.setTime(rig.phases.foldEnd)
@@ -668,6 +677,7 @@ function PlacedItem({
                 orientation={placement.orientation}
                 size={size}
                 withZip={Boolean(profile?.zipBagCode)}
+                zipCode={profile?.zipBagCode ?? undefined}
                 role={role}
                 kind={kind}
                 index={index}
@@ -736,10 +746,14 @@ function CartonFromModel({
   }, [clock, index])
   useFrame((_, dt) => {
     const elapsed = clock.tick(dt)
-    rig.setClose(closing ? easeInOut(lidProgress(lookTime(elapsed, look))) : 0)
+    // Tắt gập (Admin cấu hình) = nắp để mở, giống xem trước ở trang Vật liệu.
+    const fold = closing && look?.fold !== false
+    rig.setClose(fold ? easeInOut(lidProgress(lookTime(elapsed, look))) : 0)
   })
   const color = look?.color ?? null
-  useEffect(() => applyTint(rig.root, color), [rig, color])
+  useEffect(() => {
+    applyTint(rig.root, color)
+  }, [rig, color])
   return (
     <group scale={rig.scale}>
       <group position={rig.offset}>
@@ -825,7 +839,10 @@ function MailerFromModel({
   const gltf = useGLTF(url)
   const rig = useMemo(() => new MailerRig(gltf.scene, gltf.animations[0]), [gltf])
   const color = look?.color ?? null
-  useEffect(() => applyTint(rig.root, color, ['pe_white']), [rig, color])
+  useEffect(() => {
+    applyTint(rig.root, color, ['pe_white'])
+  }, [rig, color])
+  const sealEnd = look?.fold === false ? rig.flapStart : null
   const [ix, iy, iz] = inner
   const alongX = ix > iz
   // API chỉ trả kích thước sau nhồi, chưa có khổ túi trải phẳng: chừa lề để chồng hàng nằm lọt trong túi.
@@ -857,6 +874,7 @@ function MailerFromModel({
       time = rig.end
       slide = 0
     }
+    if (sealEnd != null && kind !== 'bagIn') time = Math.min(time, sealEnd)
     rig.setTime(time)
     const g = moveRef.current
     if (!g) return

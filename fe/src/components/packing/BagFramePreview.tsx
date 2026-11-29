@@ -11,7 +11,19 @@ import { DEFAULT_MATERIAL_LOOK, type MaterialLook } from '../../api/packaging-ma
  * Túi niêm phong: file mailer.glb co theo khổ trải (rộng × dài).
  * Gập = phồng → gập nắp dán → dán tem; tắt gập thì chỉ phồng lên.
  */
-function Mailer({ url, widthM, lengthM, look }: { url: string; widthM: number; lengthM: number; look: MaterialLook }): ReactNode {
+function Mailer({
+  url,
+  widthM,
+  lengthM,
+  look,
+  onBaseColor,
+}: {
+  url: string
+  widthM: number
+  lengthM: number
+  look: MaterialLook
+  onBaseColor?: (hex: string) => void
+}): ReactNode {
   const gltf = useGLTF(url)
   const rig = useMemo(() => new MailerRig(gltf.scene, gltf.animations[0]), [gltf])
   const sx = widthM / rig.size.x
@@ -19,7 +31,10 @@ function Mailer({ url, widthM, lengthM, look }: { url: string; widthM: number; l
   // Độ dày giữ tỉ lệ file gốc theo cạnh trung bình — API chỉ có khổ trải phẳng.
   const sy = (sx + sz) / 2
   const center = useMemo(() => measureVisible(rig.root).getCenter(rig.size.clone()), [rig])
-  useEffect(() => applyTint(rig.root, look.color, ['pe_white']), [rig, look.color])
+  useEffect(() => {
+    const base = applyTint(rig.root, look.color, ['pe_white'])
+    if (base) onBaseColor?.(base)
+  }, [rig, look.color, onBaseColor])
   const clock = useMemo(() => new StepClock(), [])
   useFrame((_, dt) => {
     const end = look.fold ? rig.end : rig.flapStart
@@ -109,6 +124,7 @@ export function BagFramePreview({
   url = MAILER_MODEL,
   className = 'h-56',
   look = DEFAULT_MATERIAL_LOOK,
+  onBaseColor,
 }: {
   kind: 'zip' | 'mailer'
   widthMm: number
@@ -117,6 +133,8 @@ export function BagFramePreview({
   url?: string
   className?: string
   look?: MaterialLook
+  /** Báo màu gốc của file để ô chọn màu hiện đúng khi chưa chỉnh. */
+  onBaseColor?: (hex: string) => void
 }): ReactNode {
   const widthM = Math.max(widthMm, 10) / 1000
   const lengthM = Math.max(lengthMm, 10) / 1000
@@ -136,7 +154,7 @@ export function BagFramePreview({
           {kind === 'zip' ? (
             <ZipBag widthM={widthM} lengthM={lengthM} look={look} />
           ) : (
-            <Mailer url={url} widthM={widthM} lengthM={lengthM} look={look} />
+            <Mailer url={url} widthM={widthM} lengthM={lengthM} look={look} onBaseColor={onBaseColor} />
           )}
         </Suspense>
         <OrbitControls makeDefault enablePan={false} target={[0, 0, 0]} />

@@ -91,7 +91,9 @@ function Piece({
   }, [gltf, override, kind])
   // Màu Admin cấu hình cho loại vật liệu này (trang Vật liệu đóng gói).
   const color = lookForMaterialType(useContext(MaterialLooks), kind)?.color ?? null
-  useEffect(() => applyTint(object, color), [object, color])
+  useEffect(() => {
+    applyTint(object, color)
+  }, [object, color])
   return (
     <group position={position} rotation={rotation} scale={scale}>
       <primitive object={object} />

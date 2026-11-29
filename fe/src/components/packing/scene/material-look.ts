@@ -2,16 +2,19 @@ import { Color, Mesh, type Material, type Object3D } from 'three'
 import { easeInOut } from './model-rigs'
 import type { MaterialLook } from '../../../api/packaging-materials.api'
 
-type Tintable = Material & { color?: Color; userData: { baseColor?: Color } }
+type Tintable = Material & { color?: Color; userData: { baseColor?: Color; baseOpacity?: number } }
 
 /**
  * Đổi màu thân vật tư theo cấu hình (null = về màu gốc). Vật liệu được nhân bản một lần cho mỗi
  * mesh vì bản clone của useGLTF dùng chung vật liệu với file trong cache.
  * `only` = chỉ đổi vật liệu có tên bắt đầu bằng các tiền tố này (VD túi niêm phong giữ màu tem).
  */
-export function applyTint(root: Object3D, color: string | null, only?: string[]): void {
+export function applyTint(root: Object3D, color: string | null, only?: string[]): string | null {
+  let base: string | null = null
+  const pick = (m: Tintable): boolean => Boolean(m.color) && (!only || only.some((p) => m.name.startsWith(p)))
   root.traverse((obj) => {
     if (!(obj instanceof Mesh)) return
+    base ??= baseHex((Array.isArray(obj.material) ? obj.material : [obj.material]) as Tintable[], pick)
     // Chưa từng đổi màu mà vẫn để màu gốc: khỏi nhân bản vật liệu.
     if (!color && !obj.userData.ownMaterial) return
     if (!obj.userData.ownMaterial) {
@@ -20,9 +23,33 @@ export function applyTint(root: Object3D, color: string | null, only?: string[])
     }
     const list = (Array.isArray(obj.material) ? obj.material : [obj.material]) as Tintable[]
     for (const m of list) {
-      if (!m.color || (only && !only.some((p) => m.name.startsWith(p)))) continue
+      if (!pick(m) || !m.color) continue
       m.userData.baseColor ??= m.color.clone()
       m.color.copy(color ? new Color(color) : m.userData.baseColor)
+    }
+  })
+  return base
+}
+
+/** Màu gốc (#rrggbb) của vật liệu đầu tiên được đổi màu — để ô chọn màu hiện đúng màu file khi chưa chỉnh. */
+function baseHex(list: Tintable[], pick: (m: Tintable) => boolean): string | null {
+  const m = list.find(pick)
+  const c = m?.userData.baseColor ?? m?.color
+  return c ? `#${c.getHexString()}` : null
+}
+
+/** Đổi màu + độ đục cho vật liệu đã thuộc riêng mesh (VD đã qua withBend), không nhân bản thêm. */
+export function tintOwned(root: Object3D, color: string | null, opacity: number | null): void {
+  root.traverse((obj) => {
+    if (!(obj instanceof Mesh)) return
+    for (const m of (Array.isArray(obj.material) ? obj.material : [obj.material]) as Tintable[]) {
+      if (m.color) {
+        m.userData.baseColor ??= m.color.clone()
+        m.color.copy(color ? new Color(color) : m.userData.baseColor)
+      }
+      m.userData.baseOpacity ??= m.opacity
+      m.opacity = opacity ?? (m.userData.baseOpacity as number)
+      m.transparent = m.transparent || m.opacity < 1
     }
   })
 }

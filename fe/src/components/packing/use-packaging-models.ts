@@ -45,7 +45,7 @@ export function usePackagingModels(): PackagingModelEntry[] | null {
   return entries
 }
 
-// shortcut: như mô hình ở trên — tải 1 lần mỗi trang; trang Vật liệu gọi resetMaterialLooks() sau khi lưu.
+// Dùng chung cho mọi cảnh trong trang; trang Vật liệu gọi resetMaterialLooks() sau khi lưu, tab khác tải lại khi được chọn lại.
 let looksCache: Promise<MaterialLookEntry[]> | null = null
 
 export function resetMaterialLooks(): void {
@@ -57,15 +57,26 @@ export function useMaterialLooks(): Record<string, MaterialLookEntry> {
   const [looks, setLooks] = useState<Record<string, MaterialLookEntry>>({})
   useEffect(() => {
     let alive = true
-    looksCache ??= listMaterialLooks().catch(() => {
+    const load = (): void => {
+      looksCache ??= listMaterialLooks().catch(() => {
+        looksCache = null
+        return []
+      })
+      void looksCache.then((list) => {
+        if (alive) setLooks(Object.fromEntries(list.map((l) => [l.code, l])))
+      })
+    }
+    // Admin vừa lưu ở tab trang Vật liệu: quay lại tab hướng dẫn là thấy ngay, khỏi tải lại trang.
+    const onVisible = (): void => {
+      if (document.visibilityState !== 'visible') return
       looksCache = null
-      return []
-    })
-    void looksCache.then((list) => {
-      if (alive) setLooks(Object.fromEntries(list.map((l) => [l.code, l])))
-    })
+      load()
+    }
+    load()
+    document.addEventListener('visibilitychange', onVisible)
     return () => {
       alive = false
+      document.removeEventListener('visibilitychange', onVisible)
     }
   }, [])
   return looks
