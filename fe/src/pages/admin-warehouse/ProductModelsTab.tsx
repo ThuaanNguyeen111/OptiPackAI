@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
-import { Archive, ArchiveRestore, Box, FileUp, Loader2, Sparkles } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { Archive, ArchiveRestore, Box, FileUp, Sparkles } from 'lucide-react'
 import {
   bulkAssignModel,
   createPrimitiveModel,
@@ -29,9 +29,13 @@ import {
 } from '../../components/packing/scene/primitives'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
-import { ICON_BUTTON, IconButton } from '../../components/ui/IconButton'
-import { ModalPanel } from '../../components/ui/ModalPanel'
 import { Input } from '../../components/ui/Input'
+import { Modal } from '../../components/ui/Modal'
+import { Select } from '../../components/ui/Select'
+import { Spinner } from '../../components/ui/Spinner'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/Table'
+import { Tooltip } from '../../components/ui/Tooltip'
+import { useConfirm } from '../../components/ui/use-confirm'
 import { useAuth } from '../../context/use-auth'
 import { UserRole } from '../../types/auth'
 
@@ -73,8 +77,6 @@ const PREVIEW_DIMS: Record<PrimitiveSpec['shape'], [number, number, number]> = {
   bottle: [6, 6, 20],
   tube: [5, 3, 18],
 }
-const field = 'h-9 w-full rounded-md border border-hairline bg-surface px-2 text-xs text-ink'
-
 function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
 }
@@ -155,57 +157,43 @@ function PrimitiveForm({
   return (
     <form className="grid gap-2 sm:grid-cols-2" onSubmit={(e) => void submit(e)}>
       <div className="space-y-2">
-        <label className="block space-y-1 text-[11px] text-ink-muted">
-          {vi ? 'Tên mô hình' : 'Name'}
-          <Input className={field} value={name} onChange={(e) => setName(e.target.value)} placeholder="Chai serum cổ hẹp" />
-        </label>
-        <label className="block space-y-1 text-[11px] text-ink-muted">
-          {vi ? 'Dáng' : 'Shape'}
-          <select
-            className={field}
-            value={shape}
-            onChange={(e) => {
-              setShape(e.target.value as PrimitiveSpec['shape'])
-              setParams({})
-            }}
-          >
-            {(Object.keys(SHAPE_LABEL) as PrimitiveSpec['shape'][]).map((s) => (
-              <option key={s} value={s}>
-                {SHAPE_LABEL[s]}
-              </option>
-            ))}
-          </select>
-        </label>
+        <Input
+          label={vi ? 'Tên mô hình' : 'Name'}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="Chai serum cổ hẹp"
+        />
+        <Select
+          label={vi ? 'Dáng' : 'Shape'}
+          value={shape}
+          onChange={(v) => {
+            setShape(v as PrimitiveSpec['shape'])
+            setParams({})
+          }}
+          options={(Object.keys(SHAPE_LABEL) as PrimitiveSpec['shape'][]).map((s) => ({ value: s, label: SHAPE_LABEL[s] }))}
+        />
         <div className="grid grid-cols-2 gap-2">
-          <label className="block space-y-1 text-[11px] text-ink-muted">
-            {vi ? 'Chất liệu' : 'Finish'}
-            <select className={field} value={finish} onChange={(e) => setFinish(e.target.value as PrimitiveFinish)}>
-              {PRIMITIVE_FINISHES.map((f) => (
-                <option key={f} value={f}>
-                  {FINISH_LABEL[f]}
-                </option>
-              ))}
-            </select>
-          </label>
+          <Select
+            label={vi ? 'Chất liệu' : 'Finish'}
+            value={finish}
+            onChange={(v) => setFinish(v as PrimitiveFinish)}
+            options={PRIMITIVE_FINISHES.map((f) => ({ value: f, label: FINISH_LABEL[f] }))}
+          />
           {closures.length > 1 ? (
-            <label className="block space-y-1 text-[11px] text-ink-muted">
-              {vi ? 'Kiểu nắp' : 'Closure'}
-              <select className={field} value={closure ?? ''} onChange={(e) => setClosure(e.target.value as PrimitiveClosure)}>
-                {closures.map((c) => (
-                  <option key={c} value={c}>
-                    {CLOSURE_LABEL[c]}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <Select
+              label={vi ? 'Kiểu nắp' : 'Closure'}
+              value={closure ?? ''}
+              onChange={(v) => setClosure(v as PrimitiveClosure)}
+              options={closures.map((c) => ({ value: c, label: CLOSURE_LABEL[c] }))}
+            />
           ) : null}
         </div>
         {ranges.map((r) => (
-          <label key={r.key} className="block space-y-1 text-[11px] text-ink-muted">
+          <label key={r.key} className="block space-y-1 text-xs text-ink-muted">
             {r.vi}: {value(r.key, r.def)}% ({r.min}–{r.max})
             <input
               type="range"
-              className="w-full"
+              className="w-full accent-primary"
               min={r.min}
               max={r.max}
               value={value(r.key, r.def)}
@@ -214,26 +202,19 @@ function PrimitiveForm({
           </label>
         ))}
         <div className="flex gap-3">
-          <label className="space-y-1 text-[11px] text-ink-muted">
-            {vi ? 'Màu thân' : 'Body'}
-            <Input type="color" className="h-9 w-14 p-1" value={body} onChange={(e) => setBody(e.target.value)} />
-          </label>
+          <Input type="color" label={vi ? 'Màu thân' : 'Body'} className="w-14 p-1" value={body} onChange={(e) => setBody(e.target.value)} />
           {shape !== 'box' ? (
-            <label className="space-y-1 text-[11px] text-ink-muted">
-              {vi ? 'Màu nắp' : 'Cap'}
-              <Input type="color" className="h-9 w-14 p-1" value={cap} onChange={(e) => setCap(e.target.value)} />
-            </label>
+            <Input type="color" label={vi ? 'Màu nắp' : 'Cap'} className="w-14 p-1" value={cap} onChange={(e) => setCap(e.target.value)} />
           ) : null}
         </div>
-        <Button type="submit" className="h-9 text-xs" disabled={busy || name.trim().length < 2}>
-          {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+        <Button type="submit" loading={busy} disabled={name.trim().length < 2}>
           {vi ? 'Tạo mô hình' : 'Create model'}
         </Button>
-        {error ? <p className="text-[11px] text-red-600">{error}</p> : null}
+        {error ? <p className="text-xs text-danger">{error}</p> : null}
       </div>
       <div className="space-y-1">
         <ModelPreview model={preview} dimsCm={PREVIEW_DIMS[shape]} className="h-72" />
-        <p className="text-[11px] text-ink-muted">
+        <p className="text-xs text-ink-muted">
           {vi ? 'Xem trước với số đo mẫu — khi gắn cho SKU, hình giãn theo số đo của SKU.' : 'Sample size — stretched to each SKU’s size.'}
         </p>
       </div>
@@ -280,32 +261,29 @@ function PromptForm({
   return (
     <div className="space-y-3">
       <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => void submit(e)}>
-        <label className="min-w-64 flex-1 space-y-1 text-[11px] text-ink-muted">
-          {vi ? 'Mô tả sản phẩm' : 'Describe the product'}
-          <Input
-            className={field}
-            value={prompt}
-            maxLength={300}
-            onChange={(e) => setPrompt(e.target.value)}
-            placeholder={vi ? 'VD: đầm suông dài tay, chai serum cổ hẹp, hộp kính…' : 'e.g. long shift dress, slim serum bottle…'}
-          />
-        </label>
-        <Button type="submit" className="h-9 gap-1.5 text-xs" disabled={busy || !ready}>
-          {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+        <Input
+          label={vi ? 'Mô tả sản phẩm' : 'Describe the product'}
+          wrapperClassName="min-w-64 flex-1"
+          value={prompt}
+          maxLength={300}
+          onChange={(e) => setPrompt(e.target.value)}
+          placeholder={vi ? 'VD: đầm suông dài tay, chai serum cổ hẹp, hộp kính…' : 'e.g. long shift dress, slim serum bottle…'}
+        />
+        <Button type="submit" loading={busy} disabled={!ready} icon={<Sparkles />}>
           {vi ? 'Dựng khung' : 'Build frame'}
         </Button>
       </form>
       {error ? (
-        <p className="text-[11px] text-red-600">
+        <p className="text-xs text-danger">
           {error}{' '}
-          <button type="button" className="underline" onClick={onManual}>
+          <Button variant="link" className="text-xs" onClick={onManual}>
             {vi ? 'Mở form dựng hình cơ bản' : 'Open basic shape form'}
-          </button>
+          </Button>
         </p>
       ) : null}
       {draft ? (
         <div className="space-y-2">
-          <p className="text-[11px] text-ink-muted">
+          <p className="text-xs text-ink-muted">
             <span className="font-medium text-ink">
               {draft.type === 'library'
                 ? vi
@@ -320,12 +298,12 @@ function PromptForm({
           {draft.type === 'library' ? (
             <div className="grid gap-2 sm:grid-cols-2">
               <div className="space-y-2">
-                <p className="text-[11px] text-ink-muted">
+                <p className="text-xs text-ink-muted">
                   {vi
                     ? 'Dùng khung này cho SKU: chọn rồi gắn ở cột bên phải (hoặc trong hồ sơ đóng gói của SKU). Hình tự giãn theo số đo từng SKU.'
                     : 'Use this frame, then assign it to SKUs — it stretches to each SKU’s size.'}
                 </p>
-                <Button type="button" className="h-9 text-xs" onClick={() => onUseModel(draft.model)}>
+                <Button onClick={() => onUseModel(draft.model)}>
                   {vi ? 'Dùng khung này' : 'Use this frame'}
                 </Button>
               </div>
@@ -376,47 +354,47 @@ function UploadForm({ vi, onCreated }: { vi: boolean; onCreated: (m: ProductMode
 
   return (
     <form className="grid gap-2 sm:grid-cols-3" onSubmit={(e) => void submit(e)}>
-      <label className="space-y-1 text-[11px] text-ink-muted sm:col-span-3">
+      <label className="space-y-1 text-sm font-medium text-ink sm:col-span-3">
         {vi ? 'File GLB (glTF 2.0, ≤ 10 MB, đơn vị mét)' : 'GLB file (glTF 2.0, ≤ 10 MB, meters)'}
-        <input type="file" accept=".glb,model/gltf-binary" className="block text-xs" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+        <input type="file" accept=".glb,model/gltf-binary" className="block text-xs font-normal text-ink-muted" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
       </label>
-      <label className="space-y-1 text-[11px] text-ink-muted">
-        {vi ? 'Tên mô hình' : 'Name'}
-        <Input className={field} value={name} onChange={(e) => setName(e.target.value)} />
-      </label>
-      <label className="space-y-1 text-[11px] text-ink-muted">
-        {vi ? 'Loại' : 'Kind'}
-        <select className={field} value={kind} onChange={(e) => setKind(e.target.value === 'garment' ? 'garment' : 'rigid')}>
-          <option value="rigid">{vi ? 'Hàng cứng' : 'Rigid'}</option>
-          <option value="garment">{vi ? 'Quần áo (có xương gập, hoặc trải phẳng để tự tạo bước gập)' : 'Garment (fold rig, or laid flat for auto fold)'}</option>
-        </select>
-      </label>
-      <label className="space-y-1 text-[11px] text-ink-muted">
-        {vi ? 'Nguồn' : 'Source'}
-        <select className={field} value={creditType} onChange={(e) => setCreditType(e.target.value as CreditType)}>
-          <option value="self_made">{vi ? 'Tự dựng' : 'Self-made'}</option>
-          <option value="supplier">{vi ? 'Nhà cung cấp gửi' : 'Supplier'}</option>
-          <option value="external">{vi ? 'Tải từ nguồn ngoài' : 'External'}</option>
-        </select>
-      </label>
+      <Input label={vi ? 'Tên mô hình' : 'Name'} value={name} onChange={(e) => setName(e.target.value)} />
+      <Select
+        label={vi ? 'Loại' : 'Kind'}
+        value={kind}
+        onChange={(v) => setKind(v === 'garment' ? 'garment' : 'rigid')}
+        options={[
+          { value: 'rigid', label: vi ? 'Hàng cứng' : 'Rigid' },
+          { value: 'garment', label: vi ? 'Quần áo (có xương gập, hoặc trải phẳng để tự tạo bước gập)' : 'Garment (fold rig, or laid flat for auto fold)' },
+        ]}
+      />
+      <Select
+        label={vi ? 'Nguồn' : 'Source'}
+        value={creditType}
+        onChange={(v) => setCreditType(v as CreditType)}
+        options={[
+          { value: 'self_made', label: vi ? 'Tự dựng' : 'Self-made' },
+          { value: 'supplier', label: vi ? 'Nhà cung cấp gửi' : 'Supplier' },
+          { value: 'external', label: vi ? 'Tải từ nguồn ngoài' : 'External' },
+        ]}
+      />
       {needsSource ? (
         <>
-          <label className="space-y-1 text-[11px] text-ink-muted sm:col-span-2">
-            {vi ? 'Link nguồn' : 'Source URL'}
-            <Input className={field} value={creditUrl} onChange={(e) => setCreditUrl(e.target.value)} placeholder="https://…" />
-          </label>
-          <label className="space-y-1 text-[11px] text-ink-muted">
-            {vi ? 'Giấy phép' : 'License'}
-            <Input className={field} value={license} onChange={(e) => setLicense(e.target.value)} placeholder="CC-BY-4.0" />
-          </label>
+          <Input
+            label={vi ? 'Link nguồn' : 'Source URL'}
+            wrapperClassName="sm:col-span-2"
+            value={creditUrl}
+            onChange={(e) => setCreditUrl(e.target.value)}
+            placeholder="https://…"
+          />
+          <Input label={vi ? 'Giấy phép' : 'License'} value={license} onChange={(e) => setLicense(e.target.value)} placeholder="CC-BY-4.0" />
         </>
       ) : null}
       <div className="sm:col-span-3">
-        <Button type="submit" className="h-9 text-xs" disabled={busy || !file || name.trim().length < 2}>
-          {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+        <Button type="submit" loading={busy} disabled={!file || name.trim().length < 2}>
           {vi ? 'Tải lên' : 'Upload'}
         </Button>
-        {error ? <p className="mt-1 text-[11px] text-red-600">{error}</p> : null}
+        {error ? <p className="mt-1 text-xs text-danger">{error}</p> : null}
       </div>
     </form>
   )
@@ -437,22 +415,24 @@ function HistoryList({
   /** Chỉ Admin; không truyền = ẩn nút. */
   onRestore?: (version: number) => void
 }): ReactNode {
-  if (history.length === 0) return <p className="text-[11px] text-ink-muted">{vi ? 'Chưa có bản cũ.' : 'No earlier versions.'}</p>
+  if (history.length === 0) return <p className="text-xs text-ink-muted">{vi ? 'Chưa có bản cũ.' : 'No earlier versions.'}</p>
   return (
-    <ul className="space-y-1 text-[11px]">
+    <ul className="space-y-1 text-xs">
       {history.map((h) => (
         <li key={h.version}>
-          <button
-            type="button"
-            className={`w-full rounded px-2 py-1 text-left hover:bg-surface-2 ${viewing === h.version ? 'bg-surface-2 text-ink' : 'text-ink-muted'}`}
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-pressed={viewing === h.version}
+            className={`w-full justify-start text-xs ${viewing === h.version ? 'bg-surface-alt text-ink' : ''}`}
             onClick={() => onView(viewing === h.version ? null : h.version)}
           >
             v{h.version} · {vi ? 'thay lúc' : 'replaced'} {new Date(h.replacedAt).toLocaleString(vi ? 'vi-VN' : 'en-US')}
-          </button>
+          </Button>
           {onRestore && viewing === h.version ? (
-            <button type="button" className="ml-2 mt-1 rounded px-2 py-1 text-[11px] text-ink underline hover:bg-surface-2" onClick={() => onRestore(h.version)}>
+            <Button variant="link" className="ml-2 mt-1 text-xs" onClick={() => onRestore(h.version)}>
               {vi ? 'Khôi phục bản này' : 'Restore this version'}
-            </button>
+            </Button>
           ) : null}
         </li>
       ))}
@@ -479,6 +459,7 @@ function BulkAssignForm({
   const [fromModel, setFromModel] = useState('')
   const [sku, setSku] = useState('')
   const [preview, setPreview] = useState<BulkAssignResult | null>(null)
+  const { confirm, confirmDialog } = useConfirm()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const filter = { product_category: category || undefined, from_model_id: fromModel || undefined, q: sku.trim() || undefined }
@@ -503,92 +484,104 @@ function BulkAssignForm({
   }
 
   return (
-    <div className="space-y-2 rounded-md border border-hairline p-2">
-      <p className="text-[11px] font-medium text-ink">{vi ? 'Gắn hàng loạt cho SKU' : 'Bulk assign to SKUs'}</p>
-      <label className="block space-y-1 text-[11px] text-ink-muted">
-        {vi ? 'Loại sản phẩm' : 'Category'}
-        <select
-          className={field}
-          value={category}
-          onChange={(e) => {
-            setCategory(e.target.value)
-            setPreview(null)
-          }}
-        >
-          <option value="">{vi ? 'Mọi loại' : 'Any'}</option>
-          {PRODUCT_CATEGORY_KEYS.map((c) => (
-            <option key={c} value={c}>
-              {categoryLabel(c, vi)}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="block space-y-1 text-[11px] text-ink-muted">
-        {vi ? 'Đang dùng mô hình' : 'Currently using'}
-        <select
-          className={field}
-          value={fromModel}
-          onChange={(e) => {
-            setFromModel(e.target.value)
-            setPreview(null)
-          }}
-        >
-          <option value="">{vi ? 'Bất kỳ' : 'Any'}</option>
-          {models
-            .filter((m) => m.id !== model.id)
-            .map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-              </option>
-            ))}
-        </select>
-      </label>
-      <label className="block space-y-1 text-[11px] text-ink-muted">
-        {vi ? 'Mã SKU chứa' : 'SKU contains'}
-        <Input
-          className={field}
-          value={sku}
-          onChange={(e) => {
-            setSku(e.target.value)
-            setPreview(null)
-          }}
-        />
-      </label>
+    <div className="space-y-2 rounded-md border border-line p-2">
+      <p className="text-xs font-medium text-ink">{vi ? 'Gắn hàng loạt cho SKU' : 'Bulk assign to SKUs'}</p>
+      <Select
+        label={vi ? 'Loại sản phẩm' : 'Category'}
+        value={category}
+        onChange={(v) => {
+          setCategory(v)
+          setPreview(null)
+        }}
+        options={[
+          { value: '', label: vi ? 'Mọi loại' : 'Any' },
+          ...PRODUCT_CATEGORY_KEYS.map((c) => ({ value: c, label: categoryLabel(c, vi) })),
+        ]}
+      />
+      <Select
+        label={vi ? 'Đang dùng mô hình' : 'Currently using'}
+        value={fromModel}
+        onChange={(v) => {
+          setFromModel(v)
+          setPreview(null)
+        }}
+        options={[
+          { value: '', label: vi ? 'Bất kỳ' : 'Any' },
+          ...models.filter((m) => m.id !== model.id).map((m) => ({ value: m.id, label: m.name })),
+        ]}
+      />
+      <Input
+        label={vi ? 'Mã SKU chứa' : 'SKU contains'}
+        value={sku}
+        onChange={(e) => {
+          setSku(e.target.value)
+          setPreview(null)
+        }}
+      />
       {preview ? (
-        <div className="space-y-1 text-[11px] text-ink">
+        <div className="space-y-1 text-xs text-ink">
           <p>
             {vi
               ? `Khớp ${String(preview.matched)} SKU: sẽ gắn ${String(preview.assigned)}, đã dùng sẵn ${String(preview.alreadyUsing)}.`
               : `${String(preview.matched)} matched: ${String(preview.assigned)} to assign, ${String(preview.alreadyUsing)} already using.`}
           </p>
           {preview.skipped.map((s) => (
-            <p key={s.productCategory ?? 'none'} className="text-amber-700">
+            <p key={s.productCategory ?? 'none'} className="text-warning">
               {vi ? 'Bỏ qua' : 'Skipped'} {s.count} · {categoryLabel(s.productCategory, vi)}: {s.reason}
             </p>
           ))}
         </div>
       ) : null}
       <div className="flex gap-2">
-        <Button type="button" variant="secondary" className="h-8 text-xs" disabled={busy || !hasFilter} onClick={() => void run(true)}>
+        <Button variant="secondary" size="sm" disabled={busy || !hasFilter} onClick={() => void run(true)}>
           {vi ? 'Đếm thử' : 'Preview'}
         </Button>
         <Button
-          type="button"
-          className="h-8 text-xs"
-          disabled={busy || !preview || preview.assigned === 0}
+          size="sm"
+          loading={busy}
+          disabled={!preview || preview.assigned === 0}
           onClick={() => {
             const msg = vi
               ? `Gắn "${model.name}" cho ${String(preview?.assigned ?? 0)} SKU? Kế hoạch đã lưu giữ hình cũ.`
               : `Assign to ${String(preview?.assigned ?? 0)} SKUs?`
-            if (window.confirm(msg)) void run(false)
+            void confirm({ title: vi ? 'Gắn mô hình hàng loạt' : 'Bulk assign', message: msg, confirmLabel: vi ? 'Đồng ý' : 'Confirm', cancelLabel: vi ? 'Huỷ' : 'Cancel' }).then((ok) => {
+              if (ok) void run(false)
+            })
           }}
         >
-          {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
           {vi ? 'Gắn' : 'Assign'}
         </Button>
       </div>
-      {error ? <p className="text-[11px] text-red-600">{error}</p> : null}
+      {error ? <p className="text-xs text-danger">{error}</p> : null}
+      {confirmDialog}
     </div>
+  )
+}
+
+/** Nút icon mở hộp chọn file ẩn (thay cho <label> bọc input file). */
+function FilePickButton({ label, accept, onFile, children }: { label: string; accept: string; onFile: (f: File) => void; children: ReactNode }): ReactNode {
+  const input = useRef<HTMLInputElement>(null)
+  return (
+    <>
+      <Tooltip content={label}>
+        <Button variant="ghost" size="sm" iconOnly aria-label={label} onClick={() => input.current?.click()}>
+          {children}
+        </Button>
+      </Tooltip>
+      <input
+        ref={input}
+        type="file"
+        accept={accept}
+        className="sr-only"
+        tabIndex={-1}
+        aria-hidden
+        onChange={(e) => {
+          const f = e.target.files?.[0]
+          e.target.value = ''
+          if (f) onFile(f)
+        }}
+      />
+    </>
   )
 }
 
@@ -605,6 +598,7 @@ export function ProductModelsTab({ vi, onNotice }: { vi: boolean; onNotice: (mes
   const [mode, setMode] = useState<'prompt' | 'primitive' | 'upload' | null>(null)
   const [history, setHistory] = useState<{ id: string; version: number; items: ModelHistoryEntry[] } | null>(null)
   const [viewing, setViewing] = useState<number | null>(null)
+  const { confirm, confirmDialog } = useConfirm()
 
   const load = useCallback(() => {
     setLoading(true)
@@ -674,32 +668,33 @@ export function ProductModelsTab({ vi, onNotice }: { vi: boolean; onNotice: (mes
           : 'Models are display shapes only — size always comes from each SKU’s measurements.'}
       </p>
       <div className="flex flex-wrap items-end gap-2">
-        <label className="min-w-48 flex-1 space-y-1 text-[11px] text-ink-muted">
-          {vi ? 'Tìm theo tên' : 'Search'}
-          <Input className={field} value={q} onChange={(e) => setQ(e.target.value)} />
-        </label>
-        <label className="space-y-1 text-[11px] text-ink-muted">
-          {vi ? 'Trạng thái' : 'Status'}
-          <select className={field} value={status} onChange={(e) => setStatus(e.target.value as typeof status)}>
-            <option value="active">{vi ? 'Đang dùng' : 'Active'}</option>
-            <option value="retired">{vi ? 'Đã ngừng dùng' : 'Retired'}</option>
-            <option value="all">{vi ? 'Tất cả' : 'All'}</option>
-          </select>
-        </label>
-        <Button type="button" className="h-9 gap-1.5 text-xs" onClick={() => setMode(mode === 'prompt' ? null : 'prompt')}>
-          <Sparkles className="h-3.5 w-3.5" />
+        <Input label={vi ? 'Tìm theo tên' : 'Search'} wrapperClassName="min-w-48 flex-1" value={q} onChange={(e) => setQ(e.target.value)} />
+        <Select
+          label={vi ? 'Trạng thái' : 'Status'}
+          wrapperClassName="min-w-40"
+          value={status}
+          onChange={(v) => setStatus(v as typeof status)}
+          options={[
+            { value: 'active', label: vi ? 'Đang dùng' : 'Active' },
+            { value: 'retired', label: vi ? 'Đã ngừng dùng' : 'Retired' },
+            { value: 'all', label: vi ? 'Tất cả' : 'All' },
+          ]}
+        />
+        <Button icon={<Sparkles />} onClick={() => setMode(mode === 'prompt' ? null : 'prompt')}>
           {vi ? 'Dựng từ mô tả' : 'From description'}
         </Button>
-        <Button type="button" variant="secondary" className="h-9 text-xs" onClick={() => setMode(mode === 'primitive' ? null : 'primitive')}>
+        <Button variant="secondary" onClick={() => setMode(mode === 'primitive' ? null : 'primitive')}>
           {vi ? 'Dựng hình cơ bản' : 'Basic shape'}
         </Button>
-        <Button type="button" variant="secondary" className="h-9 text-xs" onClick={() => setMode(mode === 'upload' ? null : 'upload')}>
+        <Button variant="secondary" onClick={() => setMode(mode === 'upload' ? null : 'upload')}>
           {vi ? 'Tải file GLB' : 'Upload GLB'}
         </Button>
       </div>
       {mode ? (
-        <ModalPanel
+        <Modal
+          open
           size="lg"
+          className="max-w-4xl"
           closeLabel={vi ? 'Đóng' : 'Close'}
           title={mode === 'prompt' ? (vi ? 'Dựng từ mô tả' : 'From description') : mode === 'primitive' ? (vi ? 'Dựng hình cơ bản' : 'Basic shape') : vi ? 'Tải file GLB' : 'Upload GLB'}
           onClose={() => setMode(null)}
@@ -721,102 +716,100 @@ export function ProductModelsTab({ vi, onNotice }: { vi: boolean; onNotice: (mes
           ) : (
             <UploadForm vi={vi} onCreated={created} />
           )}
-        </ModalPanel>
+        </Modal>
       ) : null}
-      {error ? <p className="text-xs text-red-600">{error}</p> : null}
-      <div className="overflow-x-auto rounded-xl border border-hairline bg-surface-1">
-        <table className="w-full min-w-[640px] text-left text-sm">
-          <thead className="border-b border-hairline text-xs text-ink-muted">
-            <tr>
-              <th className="px-3 py-2 font-medium">{vi ? 'Tên' : 'Name'}</th>
-              <th className="px-3 py-2 font-medium">{vi ? 'Nguồn' : 'Source'}</th>
-              <th className="px-3 py-2 font-medium">{vi ? 'Bản' : 'Ver.'}</th>
-              <th className="px-3 py-2 text-right font-medium">{vi ? 'SKU dùng' : 'SKUs'}</th>
-              <th className="px-3 py-2" />
-            </tr>
-          </thead>
-          <tbody>
+      {error ? <p className="text-xs text-danger">{error}</p> : null}
+      <div className="overflow-hidden rounded-lg border border-line bg-surface">
+        <Table className="min-w-[640px]">
+          <TableHeader>
+            <TableRow>
+              <TableHead>{vi ? 'Tên' : 'Name'}</TableHead>
+              <TableHead>{vi ? 'Nguồn' : 'Source'}</TableHead>
+              <TableHead>{vi ? 'Bản' : 'Ver.'}</TableHead>
+              <TableHead numeric>{vi ? 'SKU dùng' : 'SKUs'}</TableHead>
+              <TableHead />
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {loading && rows.length === 0 ? (
-              <tr>
-                <td colSpan={5} className="px-3 py-6 text-center text-ink-muted">
-                  <Loader2 className="inline h-4 w-4 animate-spin" />
-                </td>
-              </tr>
+              <TableRow>
+                <TableCell colSpan={5} className="py-6 text-center text-ink-muted">
+                  <Spinner />
+                </TableCell>
+              </TableRow>
             ) : null}
             {rows.map((m) => (
-              <tr
-                key={m.id}
-                className="cursor-pointer border-t border-hairline transition-colors hover:bg-surface-2/60"
-                onClick={() => open(m.id)}
-              >
-                <td className="px-3 py-2 text-ink">
+              <TableRow key={m.id} className="cursor-pointer" onClick={() => open(m.id)}>
+                <TableCell>
                   <span className="font-medium">{m.name}</span>
                   {m.kind === 'garment' ? <span className="ml-1 text-xs text-ink-muted">· {vi ? 'quần áo' : 'garment'}</span> : null}
-                </td>
-                <td className="whitespace-nowrap px-3 py-2">
+                </TableCell>
+                <TableCell className="whitespace-nowrap">
                   <Badge>{m.sourceLabel}</Badge>
                   {m.status === 'retired' ? <Badge className="ml-1">{vi ? 'Ngừng dùng' : 'Retired'}</Badge> : null}
-                </td>
-                <td className="px-3 py-2 tabular-nums text-ink-muted">v{m.version}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{m.usageCount ?? 0}</td>
-                <td className="px-3 py-1.5">
+                </TableCell>
+                <TableCell className="tabular-nums text-ink-muted">v{m.version}</TableCell>
+                <TableCell numeric>{m.usageCount ?? 0}</TableCell>
+                <TableCell className="py-1.5">
                   <div className="flex justify-end gap-0.5" onClick={(e) => e.stopPropagation()}>
-                    <IconButton label={vi ? 'Xem mô hình 3D' : 'View 3D model'} onClick={() => open(m.id)}>
-                      <Box className="size-4" />
-                    </IconButton>
+                    <Tooltip content={vi ? 'Xem mô hình 3D' : 'View 3D model'}>
+                      <Button variant="ghost" size="sm" iconOnly aria-label={vi ? 'Xem mô hình 3D' : 'View 3D model'} onClick={() => open(m.id)}>
+                        <Box />
+                      </Button>
+                    </Tooltip>
                     {isAdmin && m.source !== 'primitive' ? (
-                      <label
-                        className={`${ICON_BUTTON} focus-within:outline-2 focus-within:outline-primary-focus/50`}
-                        title={vi ? 'Thay file GLB' : 'Replace GLB file'}
+                      <FilePickButton
+                        label={vi ? 'Thay file GLB' : 'Replace GLB file'}
+                        accept=".glb,model/gltf-binary"
+                        onFile={(f) => {
+                          const msg = vi
+                            ? `Thay file cho "${m.name}"? ${String(m.usageCount ?? 0)} SKU đang dùng sẽ đổi hình; kế hoạch đã lưu giữ hình cũ.`
+                            : `Replace file for "${m.name}"?`
+                          void confirm({ title: vi ? 'Thay file GLB' : 'Replace GLB file', message: msg, confirmLabel: vi ? 'Đồng ý' : 'Confirm', cancelLabel: vi ? 'Huỷ' : 'Cancel' }).then((ok) => {
+                            if (ok) void act(() => replaceProductModelFile(m.id, f), vi ? 'Đã thay file.' : 'Replaced.')
+                          })
+                        }}
                       >
-                        <FileUp className="size-4" aria-hidden />
-                        <span className="sr-only">{vi ? 'Thay file GLB' : 'Replace GLB file'}</span>
-                        <input
-                          type="file"
-                          accept=".glb,model/gltf-binary"
-                          className="sr-only"
-                          onChange={(e) => {
-                            const f = e.target.files?.[0]
-                            e.target.value = ''
-                            if (!f) return
-                            const msg = vi
-                              ? `Thay file cho "${m.name}"? ${String(m.usageCount ?? 0)} SKU đang dùng sẽ đổi hình; kế hoạch đã lưu giữ hình cũ.`
-                              : `Replace file for "${m.name}"?`
-                            if (window.confirm(msg)) void act(() => replaceProductModelFile(m.id, f), vi ? 'Đã thay file.' : 'Replaced.')
-                          }}
-                        />
-                      </label>
+                        <FileUp />
+                      </FilePickButton>
                     ) : null}
                     {isAdmin ? (
-                      <IconButton
-                        label={m.status === 'active' ? (vi ? 'Ngừng dùng' : 'Retire') : vi ? 'Dùng lại' : 'Restore'}
-                        onClick={() =>
-                          void act(
-                            () => setProductModelStatus(m.id, m.status === 'active'),
-                            m.status === 'active' ? (vi ? 'Đã ngừng dùng.' : 'Retired.') : vi ? 'Đã dùng lại.' : 'Restored.',
-                          )
-                        }
-                      >
-                        {m.status === 'active' ? <Archive className="size-4" /> : <ArchiveRestore className="size-4" />}
-                      </IconButton>
+                      <Tooltip content={m.status === 'active' ? (vi ? 'Ngừng dùng' : 'Retire') : vi ? 'Dùng lại' : 'Restore'}>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          iconOnly
+                          aria-label={m.status === 'active' ? (vi ? 'Ngừng dùng' : 'Retire') : vi ? 'Dùng lại' : 'Restore'}
+                          onClick={() =>
+                            void act(
+                              () => setProductModelStatus(m.id, m.status === 'active'),
+                              m.status === 'active' ? (vi ? 'Đã ngừng dùng.' : 'Retired.') : vi ? 'Đã dùng lại.' : 'Restored.',
+                            )
+                          }
+                        >
+                          {m.status === 'active' ? <Archive /> : <ArchiveRestore />}
+                        </Button>
+                      </Tooltip>
                     ) : null}
                   </div>
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
             ))}
             {!loading && rows.length === 0 ? (
-              <tr>
-                <td colSpan={5} className="px-3 py-6 text-center text-ink-muted">
+              <TableRow>
+                <TableCell colSpan={5} className="py-6 text-center text-ink-muted">
                   {vi ? 'Chưa có mô hình. Chạy migrate-product-models hoặc tạo mới.' : 'No models yet.'}
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
             ) : null}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
       </div>
       {selected && shown ? (
-        <ModalPanel
+        <Modal
+          open
           size="lg"
+          className="max-w-4xl"
           closeLabel={vi ? 'Đóng' : 'Close'}
           onClose={() => {
             setSelectedId(null)
@@ -826,7 +819,7 @@ export function ProductModelsTab({ vi, onNotice }: { vi: boolean; onNotice: (mes
             <>
               {vi ? 'Mô hình 3D' : '3D model'} · {selected.name}
               {viewed ? (
-                <span className="ml-2 font-normal text-amber-700">{vi ? `đang xem bản cũ v${String(viewed.version)}` : `viewing v${String(viewed.version)}`}</span>
+                <span className="ml-2 font-normal text-warning">{vi ? `đang xem bản cũ v${String(viewed.version)}` : `viewing v${String(viewed.version)}`}</span>
               ) : null}
             </>
           }
@@ -888,15 +881,17 @@ export function ProductModelsTab({ vi, onNotice }: { vi: boolean; onNotice: (mes
                             const msg = vi
                               ? `Khôi phục "${selected.name}" về nội dung v${String(v)}? Thành phiên bản mới v${String(selected.version + 1)}; ${String(selected.usageCount ?? 0)} SKU đang dùng đổi hình, kế hoạch đã lưu giữ hình cũ.`
                               : `Restore v${String(v)} as a new version?`
-                            if (!window.confirm(msg)) return
-                            setViewing(null)
-                            void act(() => restoreModelVersion(selected.id, v), vi ? `Đã khôi phục nội dung v${String(v)}.` : 'Restored.')
+                            void confirm({ title: vi ? 'Khôi phục phiên bản' : 'Restore version', message: msg, confirmLabel: vi ? 'Đồng ý' : 'Confirm', cancelLabel: vi ? 'Huỷ' : 'Cancel' }).then((ok) => {
+                              if (!ok) return
+                              setViewing(null)
+                              void act(() => restoreModelVersion(selected.id, v), vi ? `Đã khôi phục nội dung v${String(v)}.` : 'Restored.')
+                            })
                           }
                         : undefined
                     }
                   />
                 ) : (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-ink-muted" />
+                  <Spinner className="text-ink-muted" />
                 )}
               </section>
               {isAdmin && selected.status === 'active' ? (
@@ -913,8 +908,9 @@ export function ProductModelsTab({ vi, onNotice }: { vi: boolean; onNotice: (mes
               ) : null}
             </div>
           </div>
-        </ModalPanel>
+        </Modal>
       ) : null}
+      {confirmDialog}
     </div>
   )
 }

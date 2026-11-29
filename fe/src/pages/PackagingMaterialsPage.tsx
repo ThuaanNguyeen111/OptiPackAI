@@ -77,8 +77,10 @@ import { CartonFramePreview } from '../components/packing/CartonFramePreview'
 import { CARTON_FRAME, boxModelFor } from '../components/packing/product-models'
 import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
-import { IconButton } from '../components/ui/IconButton'
-import { ModalPanel } from '../components/ui/ModalPanel'
+import { Modal } from '../components/ui/Modal'
+import { Switch } from '../components/ui/Choice'
+import { Tooltip } from '../components/ui/Tooltip'
+import { Alert } from '../components/ui/Alert'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import {
   DropdownMenu,
@@ -375,7 +377,24 @@ function Banner({ error, notice }: { error: string; notice: string }) {
   )
 }
 
-const Dialog = ModalPanel
+function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  return (
+    <Modal open title={title} onClose={onClose}>
+      {children}
+    </Modal>
+  )
+}
+
+/** Nút chỉ có icon trong dòng bảng: tên đầy đủ ở Tooltip + aria-label. */
+function RowIconButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
+  return (
+    <Tooltip content={label}>
+      <Button variant="ghost" size="sm" iconOnly aria-label={label} onClick={onClick}>
+        {children}
+      </Button>
+    </Tooltip>
+  )
+}
 
 function Field({
   label,
@@ -2084,25 +2103,20 @@ function RowActions({
   return (
     <div className="flex items-center justify-end gap-0.5">
       {canStock && active ? (
-        <button
-          type="button"
-          onClick={onStock}
-          className="mr-1 inline-flex h-8 items-center gap-1 rounded-md border border-hairline bg-surface-1 px-2.5 text-xs font-medium text-ink hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-primary-focus/50"
-        >
-          <Plus className="size-3.5" aria-hidden />
+        <Button variant="secondary" size="sm" className="mr-1" icon={<Plus aria-hidden />} onClick={onStock}>
           {tx(vi, 'Nhập', 'Receive')}
-        </button>
+        </Button>
       ) : null}
       {model3d}
       {canLedger && onLedger ? (
-        <IconButton label={tx(vi, 'Lịch sử nhập/xuất', 'Movement history')} onClick={onLedger}>
-          <History className="size-4" />
-        </IconButton>
+        <RowIconButton label={tx(vi, 'Lịch sử nhập/xuất', 'Movement history')} onClick={onLedger}>
+          <History />
+        </RowIconButton>
       ) : null}
       {canManage ? (
-        <IconButton label={tx(vi, 'Sửa', 'Edit')} onClick={onEdit}>
-          <Pencil className="size-4" />
-        </IconButton>
+        <RowIconButton label={tx(vi, 'Sửa', 'Edit')} onClick={onEdit}>
+          <Pencil />
+        </RowIconButton>
       ) : null}
     </div>
   )
@@ -2136,11 +2150,18 @@ function MaterialModelButton({
   const [open, setOpen] = useState(false)
   return (
     <>
-      <IconButton label={tx(vi, 'Mô hình 3D', '3D model')} onClick={() => setOpen(true)}>
-        <Box className="size-4" />
-      </IconButton>
+      <RowIconButton label={tx(vi, 'Mô hình 3D', '3D model')} onClick={() => setOpen(true)}>
+        <Box />
+      </RowIconButton>
       {open ? (
-        <ModalPanel size="lg" closeLabel={tx(vi, 'Đóng', 'Close')} title={`${tx(vi, 'Mô hình 3D', '3D model')} · ${code}`} onClose={() => setOpen(false)}>
+        <Modal
+          open
+          size="lg"
+          className="max-w-4xl"
+          closeLabel={tx(vi, 'Đóng', 'Close')}
+          title={`${tx(vi, 'Mô hình 3D', '3D model')} · ${code}`}
+          onClose={() => setOpen(false)}
+        >
           <FrameModelPanel
             vi={vi}
             code={code}
@@ -2151,7 +2172,7 @@ function MaterialModelButton({
             cushionType={cushionType}
             onDone={() => setOpen(false)}
           />
-        </ModalPanel>
+        </Modal>
       ) : null}
     </>
   )
@@ -2306,7 +2327,7 @@ function FrameModelPanel({
     preview = hasBagSize ? (
       <BagFramePreview className="h-72" kind={kind} widthMm={bag.widthMm} lengthMm={bag.lengthMm} url={kind === 'mailer' ? overrideUrl : undefined} look={look} onBaseColor={setBaseColor} />
     ) : (
-      <p className="rounded-md border border-dashed border-hairline p-4 text-sm text-ink-muted">
+      <p className="rounded-md border border-dashed border-line p-4 text-sm text-ink-muted">
         {tx(vi, 'Mã này chưa có khổ trải — bấm Sửa nhập rộng × dài rồi mới dựng được hình.', 'No flat size yet — set it via Edit.')}
       </p>
     )
@@ -2326,20 +2347,22 @@ function FrameModelPanel({
     <div className="grid gap-4 whitespace-normal text-left md:grid-cols-[minmax(0,1fr)_260px]">
       <div className="space-y-3">
         {override ? (
-          <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
-            <p>
-              {tx(
+          <Alert
+            tone="warning"
+            actions={
+              canManage ? (
+                <Button variant="secondary" size="sm" disabled={busy} onClick={resetToFrame}>
+                  {tx(vi, `Bỏ, dùng ${frameName}`, 'Remove, use shared frame')}
+                </Button>
+              ) : null
+            }
+          >
+            {tx(
                 vi,
                 `Mã này đang gắn mô hình «${override.model.name}» thay cho ${frameName}. Hướng dẫn 3D đang vẽ bằng hình đó.`,
                 `This code uses «${override.model.name}» instead of the shared frame.`,
-              )}
-            </p>
-            {canManage ? (
-              <Button variant="secondary" className="mt-2" disabled={busy} onClick={resetToFrame}>
-                {tx(vi, `Bỏ, dùng ${frameName}`, 'Remove, use shared frame')}
-              </Button>
-            ) : null}
-          </div>
+            )}
+          </Alert>
         ) : null}
         {preview}
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
@@ -2366,7 +2389,7 @@ function FrameModelPanel({
         onReset={() => change(DEFAULT_MATERIAL_LOOK)}
       />
       {error || notice ? (
-        <p className={cn('text-xs md:col-span-2', error ? 'text-red-600' : 'text-emerald-700')}>{error || notice}</p>
+        <p className={cn('text-xs md:col-span-2', error ? 'text-danger' : 'text-success')}>{error || notice}</p>
       ) : null}
     </div>
   )
@@ -2377,10 +2400,10 @@ const ZIP_BASE_COLOR = '#dbeafe'
 
 function LookToggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (next: boolean) => void }) {
   return (
-    <label className="flex cursor-pointer items-center justify-between gap-3 text-sm text-ink">
-      {label}
-      <input type="checkbox" className="size-4 accent-[var(--color-primary)]" checked={checked} onChange={(e) => onChange(e.target.checked)} />
-    </label>
+    <div className="flex items-center justify-between gap-3 text-sm text-ink">
+      <span>{label}</span>
+      <Switch checked={checked} onChange={onChange} aria-label={label} />
+    </div>
   )
 }
 
@@ -2412,7 +2435,7 @@ function LookEditor({
   const speedId = useId()
   const opacityId = useId()
   return (
-    <section className="space-y-4 rounded-lg border border-hairline bg-surface-2/50 p-3" aria-label={tx(vi, 'Cấu hình hình 3D', '3D look')}>
+    <section className="space-y-4 rounded-lg border border-line bg-surface-alt p-3" aria-label={tx(vi, 'Cấu hình hình 3D', '3D look')}>
       <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-muted">{tx(vi, 'Cấu hình', 'Settings')}</h3>
       <div className="space-y-2.5">
         <LookToggle label={foldText} checked={look.fold} onChange={(fold) => onChange({ fold })} />
@@ -2441,9 +2464,9 @@ function LookEditor({
         <span className="text-ink">{tx(vi, 'Màu thân', 'Body color')}</span>
         <span className="flex items-center gap-2">
           {look.color ? (
-            <button type="button" className="cursor-pointer text-xs text-ink-muted underline" onClick={() => onChange({ color: null })}>
+            <Button variant="link" size="sm" className="text-xs" onClick={() => onChange({ color: null })}>
               {tx(vi, 'Màu gốc', 'Original')}
-            </button>
+            </Button>
           ) : (
             <span className="text-xs text-ink-muted">{tx(vi, 'Màu gốc', 'Original')}</span>
           )}
@@ -2452,7 +2475,7 @@ function LookEditor({
             aria-label={tx(vi, 'Chọn màu thân', 'Pick body color')}
             value={look.color ?? baseColor}
             onChange={(e) => onChange({ color: e.target.value })}
-            className="h-7 w-9 cursor-pointer rounded border border-hairline bg-transparent"
+            className="h-8 w-10 cursor-pointer rounded-md border border-line bg-transparent"
           />
         </span>
       </div>
@@ -2477,9 +2500,8 @@ function LookEditor({
         </div>
       ) : null}
       {canManage ? (
-        <div className="flex flex-wrap gap-2 border-t border-hairline pt-3">
-          <Button disabled={busy || !dirty} onClick={onSave}>
-            {busy ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : null}
+        <div className="flex flex-wrap gap-2 border-t border-line pt-3">
+          <Button loading={busy} disabled={!dirty} onClick={onSave}>
             {tx(vi, 'Lưu cấu hình', 'Save')}
           </Button>
           <Button variant="ghost" disabled={busy} onClick={onReset}>
@@ -2487,7 +2509,7 @@ function LookEditor({
           </Button>
         </div>
       ) : (
-        <p className="border-t border-hairline pt-3 text-xs text-ink-muted">
+        <p className="border-t border-line pt-3 text-xs text-ink-muted">
           {tx(vi, 'Chỉnh để xem thử; chỉ Admin lưu được.', 'Preview only; Admin can save.')}
         </p>
       )}

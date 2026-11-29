@@ -4,7 +4,6 @@ import { OrbitControls, useGLTF } from '@react-three/drei'
 import { AnimationMixer, LoopPingPong, Vector3, type Object3D } from 'three'
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { measureVisible } from './scene/model-rigs'
-import { Loader2 } from 'lucide-react'
 import {
   createPrimitiveModel,
   getModelSuggestions,
@@ -18,6 +17,7 @@ import { buildPrimitive, type PrimitiveSpec } from './scene/primitives'
 import { usePrimitiveEnvMap } from './scene/primitive-env'
 import { Button } from '../ui/Button'
 import { Input } from '../ui/Input'
+import { Select } from '../ui/Select'
 
 /** AOFP-352 — ngưỡng méo (spec Q13): giãn lệch trục quá 35% thì nhắc kiểm tra hình. */
 const DISTORTION_NOTE = 0.35
@@ -130,7 +130,7 @@ export function ModelPreview({
   const [hasClip, setHasClip] = useState(false)
   const animate = animateProp && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
   return (
-    <div className={`${className} w-full overflow-hidden rounded-md border border-hairline bg-surface-2`}>
+    <div className={`${className} w-full overflow-hidden rounded-md border border-line bg-surface-alt`}>
       <PreviewBoundary key={`${model.id}:${String(model.version)}`}>
         <Canvas camera={{ position: [1.2, 1, 1.4], fov: FOV }} dpr={[1, 1.5]}>
           <ambientLight intensity={0.8} />
@@ -231,90 +231,71 @@ export function ModelPicker({
   }
 
   return (
-    <div className="space-y-2 sm:col-span-4 rounded-md border border-hairline p-2">
+    <div className="space-y-2 sm:col-span-4 rounded-md border border-line p-2">
       <div className="flex flex-wrap items-end gap-2">
-        <label className="min-w-56 flex-1 space-y-1 text-[11px] text-ink-muted">
-          {vi ? 'Mô hình 3D (chỉ là dáng — kích thước theo số đo)' : '3D model (shape only — sized by measurements)'}
-          <select
-            className="h-9 w-full rounded-md border border-hairline bg-surface px-2 text-xs text-ink"
-            value={value ?? ''}
-            disabled={loading}
-            onChange={(e) => onChange(e.target.value || null)}
-          >
-            <option value="">{loading ? (vi ? 'Đang tải…' : 'Loading…') : vi ? '— Chọn mô hình —' : '— Pick a model —'}</option>
-            {fittingSuggestions.length > 0 ? (
-              <optgroup label={vi ? 'Gợi ý' : 'Suggested'}>
-                {fittingSuggestions.map((s) => (
-                  <option key={`s-${s.model.id}`} value={s.model.id}>
-                    {s.model.name} · {vi ? REASON[s.reason].vi : REASON[s.reason].en}
-                    {s.sellerSku ? ` (${s.sellerSku})` : ''}
-                  </option>
-                ))}
-              </optgroup>
-            ) : null}
-            <optgroup label={vi ? 'Thư viện' : 'Library'}>
-              {fitting
-                .filter((m) => !fittingSuggestions.some((s) => s.model.id === m.id))
-                .map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name} · {m.sourceLabel}
-                    {m.status === 'retired' ? (vi ? ' · đã ngừng dùng' : ' · retired') : ''}
-                  </option>
-                ))}
-            </optgroup>
-          </select>
-        </label>
+        <Select
+          label={vi ? 'Mô hình 3D (chỉ là dáng — kích thước theo số đo)' : '3D model (shape only — sized by measurements)'}
+          wrapperClassName="min-w-56 flex-1"
+          value={value ?? ''}
+          disabled={loading}
+          onChange={(v) => onChange(v || null)}
+          // Select không có nhóm: nhãn nhóm (Gợi ý / Thư viện) đưa vào `hint` bên phải mỗi dòng.
+          options={[
+            { value: '', label: loading ? (vi ? 'Đang tải…' : 'Loading…') : vi ? '— Chọn mô hình —' : '— Pick a model —' },
+            ...fittingSuggestions.map((s) => ({
+              value: s.model.id,
+              label: `${s.model.name} · ${vi ? REASON[s.reason].vi : REASON[s.reason].en}${s.sellerSku ? ` (${s.sellerSku})` : ''}`,
+              hint: vi ? 'Gợi ý' : 'Suggested',
+            })),
+            ...fitting
+              .filter((m) => !fittingSuggestions.some((s) => s.model.id === m.id))
+              .map((m) => ({
+                value: m.id,
+                label: `${m.name} · ${m.sourceLabel}${m.status === 'retired' ? (vi ? ' · đã ngừng dùng' : ' · retired') : ''}`,
+                hint: vi ? 'Thư viện' : 'Library',
+              })),
+          ]}
+        />
         {canPrimitive ? (
-          <Button type="button" variant="secondary" className="h-9 text-xs" onClick={() => setCreating((v) => !v)}>
+          <Button variant="secondary" onClick={() => setCreating((v) => !v)}>
             {vi ? 'Dựng hình cơ bản' : 'Build basic shape'}
           </Button>
         ) : null}
       </div>
       {creating ? (
-        <div className="flex flex-wrap items-end gap-2 rounded-md bg-surface-2/60 p-2">
-          <label className="space-y-1 text-[11px] text-ink-muted">
-            {vi ? 'Dáng' : 'Shape'}
-            <select
-              className="h-9 rounded-md border border-hairline bg-surface px-2 text-xs text-ink"
-              value={shape}
-              onChange={(e) => setShape(e.target.value as PrimitiveSpec['shape'])}
-            >
-              {SHAPES.map((s) => (
-                <option key={s.value} value={s.value}>
-                  {vi ? s.vi : s.en}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="space-y-1 text-[11px] text-ink-muted">
-            {vi ? 'Màu' : 'Color'}
-            <Input type="color" className="h-9 w-14 p-1" value={color} onChange={(e) => setColor(e.target.value)} />
-          </label>
-          <Button type="button" className="h-9 text-xs" disabled={busy} onClick={() => void createShape()}>
-            {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+        <div className="flex flex-wrap items-end gap-2 rounded-md bg-surface-alt p-2">
+          <Select
+            label={vi ? 'Dáng' : 'Shape'}
+            wrapperClassName="min-w-40"
+            value={shape}
+            onChange={(v) => setShape(v as PrimitiveSpec['shape'])}
+            options={SHAPES.map((s) => ({ value: s.value, label: vi ? s.vi : s.en }))}
+          />
+          <Input type="color" label={vi ? 'Màu' : 'Color'} className="w-14 p-1" value={color} onChange={(e) => setColor(e.target.value)} />
+          <Button loading={busy} onClick={() => void createShape()}>
             {vi ? 'Tạo và chọn' : 'Create & select'}
           </Button>
-          <span className="text-[11px] text-ink-muted">
+          <span className="text-xs text-ink-muted">
             {vi ? 'Chỉnh tỉ lệ cổ/vai ở tab Mô hình 3D.' : 'Fine-tune proportions in the 3D models tab.'}
           </span>
         </div>
       ) : null}
       {selected ? <ModelPreview model={selected} dimsCm={dimsCm} /> : null}
       {selected && warp > DISTORTION_NOTE ? (
-        <p className="text-[11px] text-amber-700 dark:text-amber-300">
+        <p className="text-xs text-warning">
           {vi
             ? `Mô hình bị kéo giãn ${String(Math.round(warp * 100))}% để khớp số đo — kiểm tra hình còn giống hàng thật không.`
             : `Model stretched ${String(Math.round(warp * 100))}% to match — check it still looks right.`}
         </p>
       ) : null}
       {selected?.status === 'retired' ? (
-        <p className="text-[11px] text-amber-700 dark:text-amber-300">
+        <p className="text-xs text-warning">
           {vi
             ? 'Đang dùng mô hình đã ngừng dùng — SKU vẫn đóng gói được; nên chọn mô hình khác khi tiện.'
             : 'Using a retired model — still packable; pick another when convenient.'}
         </p>
       ) : null}
-      {error ? <p className="text-[11px] text-red-600">{error}</p> : null}
+      {error ? <p className="text-xs text-danger">{error}</p> : null}
     </div>
   )
 }
