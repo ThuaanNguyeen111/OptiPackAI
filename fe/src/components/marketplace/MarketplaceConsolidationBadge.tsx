@@ -1,5 +1,6 @@
 import { Badge } from '../ui/Badge'
 import { consolidationBadgeLabel } from '../../lib/consolidation-display'
+import { Button } from '../ui/Button'
 
 type MarketplaceConsolidationBadgeProps = {
   grouped?: boolean
@@ -60,7 +61,7 @@ export function MarketplaceConsolidationBadge({
 
   const badgeClass =
     multiPlatform && grouped
-      ? 'whitespace-nowrap rounded-full border border-amber-200/60 bg-amber-50 font-medium text-amber-800 dark:border-amber-800/50 dark:bg-amber-950/40 dark:text-amber-200'
+      ? 'whitespace-nowrap rounded-full border border-warning/40 bg-warning-soft font-medium text-warning'
       : 'whitespace-nowrap'
 
   const body = (
@@ -69,7 +70,7 @@ export function MarketplaceConsolidationBadge({
         {label}
       </Badge>
       {showOrderIds && platformOrderIdsText ? (
-        <span className="mt-0.5 max-w-[220px] truncate font-mono text-[10px] leading-snug text-slate-500 dark:text-slate-400">
+        <span className="mt-0.5 max-w-[220px] truncate font-mono text-xs leading-snug text-ink-muted">
           {platformOrderIdsText}
         </span>
       ) : null}
@@ -85,16 +86,16 @@ export function MarketplaceConsolidationBadge({
   }
 
   return (
-    <button
-      type="button"
+    <Button
+      variant="ghost"
       onClick={(event) => {
         event.stopPropagation()
         onClick()
       }}
-      className="inline-flex max-w-full flex-col items-start rounded-full text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
       title={title}
+      className="inline-flex h-auto max-w-full flex-col items-start gap-0 rounded-full p-0 text-left hover:bg-transparent"
     >
       {body}
-    </button>
+    </Button>
   )
 }

@@ -22,6 +22,12 @@ html.light {
   --ui-surface-strong: #d9ece8;
   --ui-surface-sunken: #d3e8e4;
   --ui-topbar: #e4f2ef;
+  /* Khung 3D: cảnh tối ở cả hai giao diện nên không đổi theo .dark. */
+  --ui-stage-3d: #24363f;
+  --ui-stage-3d-ink: #f1f5f9;
+  --ui-stage-3d-muted: #cbd5e1;
+  --ui-stage-3d-control: rgba(0, 0, 0, 0.28);
+  --ui-stage-3d-control-hover: rgba(0, 0, 0, 0.45);
   --ui-overlay: rgba(8, 30, 33, 0.55);
 
   --ui-line: #b9d8d3;
@@ -71,9 +77,6 @@ html.light {
   --ui-sidebar-stage-pack: #f0abfc;
   --ui-sidebar-stage-ship: #5eead4;
   --ui-sidebar-stage-return: #fdba74;
-
-  --app-shopee: #ff6b00;
-  --app-tiktok: #00bcd4;
 }
 
 html.dark {
@@ -121,51 +124,6 @@ html.dark {
   --tone-text-mix: #ffffff;
 
   --ui-sidebar: #0a2a2f;
-
-  --app-tiktok: #00e5ff;
-}
-
-/* ——— Bí danh cho tên biến cũ. Chỉ để màn CHƯA chuyển đổi chạy đúng:
-   code mới dùng lớp token (bg-surface, text-ink…). Xoá khối này ở đợt 6. ——— */
-:root {
-  --app-primary: var(--ui-primary);
-  --app-primary-hover: var(--ui-primary-hover);
-  --app-primary-focus: var(--ui-focus);
-  --app-on-primary: var(--ui-on-primary);
-  --app-ink: var(--ui-ink);
-  --app-ink-muted: var(--ui-ink-muted);
-  --app-ink-subtle: var(--ui-ink-subtle);
-  --app-ink-tertiary: var(--ui-ink-tertiary);
-  --app-canvas: var(--ui-surface-sunken);
-  --app-surface-1: var(--ui-surface);
-  --app-surface-2: var(--ui-surface-alt);
-  --app-surface-3: var(--ui-surface-strong);
-  --app-hairline: var(--ui-line);
-  --app-hairline-strong: var(--ui-line-strong);
-  --app-success: var(--ui-success);
-  --app-success-bg: var(--ui-success-soft);
-  --app-error: var(--ui-danger);
-  --app-ghost-border: var(--ui-line);
-
-  --brand: var(--ui-primary);
-  --brand-hover: var(--ui-primary-hover);
-  --brand-fg: var(--ui-on-primary);
-  --shell-canvas: var(--ui-surface-sunken);
-  --shell-topbar: var(--ui-topbar);
-  --shell-tint: var(--ui-surface-alt);
-
-  --ls-card: var(--ui-surface);
-  --ls-card-solid: var(--ui-surface);
-  --ls-panel: var(--ui-surface);
-  --ls-card-border: var(--ui-line);
-  --ls-subtle: var(--ui-surface-alt);
-  --ls-ink: var(--ui-ink);
-  --ls-muted: var(--ui-ink-subtle);
-  --ls-cta: var(--ui-primary);
-  --ls-cta-hover: var(--ui-primary-hover);
-  --ls-cta-fg: var(--ui-on-primary);
-  --ls-link: var(--ui-primary);
-  --ls-shadow: var(--ui-shadow-sm);
 }
 
 /* ——— Tailwind: lớp tiện ích theo token.
@@ -173,6 +131,11 @@ html.dark {
    biến là mọi lớp bên trong đổi theo. ——— */
 @theme inline {
   --color-topbar: var(--ui-topbar);
+  --color-stage-3d: var(--ui-stage-3d);
+  --color-stage-3d-ink: var(--ui-stage-3d-ink);
+  --color-stage-3d-muted: var(--ui-stage-3d-muted);
+  --color-stage-3d-control: var(--ui-stage-3d-control);
+  --color-stage-3d-control-hover: var(--ui-stage-3d-control-hover);
   --color-surface-3: var(--ui-surface-strong);
   --color-sidebar: var(--ui-sidebar);
   --color-sidebar-ink: var(--ui-sidebar-ink);
@@ -213,24 +176,6 @@ html.dark {
   --color-on-danger: var(--ui-on-danger);
   --color-info: var(--ui-info);
   --color-info-soft: var(--ui-info-soft);
-
-  /* Tên cũ, trỏ về token mới */
-  --color-canvas: var(--ui-surface-sunken);
-  --color-surface-1: var(--ui-surface);
-  --color-surface-2: var(--ui-surface-alt);
-  --color-hairline: var(--ui-line);
-  --color-hairline-strong: var(--ui-line-strong);
-  --color-ghost-border: var(--ui-line);
-  --color-success-bg: var(--ui-success-soft);
-  --color-error: var(--ui-danger);
-  --color-shopee: var(--app-shopee);
-  --color-tiktok: var(--app-tiktok);
-  --color-lp-bg: var(--ui-surface-sunken);
-  --color-lp-card: var(--ui-surface);
-  --color-lp-border: var(--ui-line);
-  --color-lp-ink: var(--ui-ink);
-  --color-lp-muted: var(--ui-ink-muted);
-  --color-lp-subtle: var(--ui-ink-subtle);
 
   --shadow-sm: var(--ui-shadow-sm);
   --shadow-lg: var(--ui-shadow-lg);

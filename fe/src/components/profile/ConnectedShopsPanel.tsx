@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Loader2, Store } from 'lucide-react'
+import { Store } from 'lucide-react'
 import { listMarketplaceShops } from '../../api/marketplace.api'
 import { formatApiError } from '../../lib/api'
 import type { ConnectedMarketplaceShop } from '../../types/marketplace-orders'
 import { Badge } from '../ui/Badge'
+import { Spinner } from '../ui/Spinner'
 
 const PLATFORMS = [
   { id: 'lazada', label: 'Lazada' },
@@ -53,14 +54,14 @@ export function ConnectedShopsPanel({ isAdmin, vi }: { isAdmin: boolean; vi: boo
   }, [])
 
   return (
-    <section className="rounded-xl border border-hairline bg-surface-1 p-4">
+    <section className="rounded-xl border border-line bg-surface p-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="flex items-center gap-2 text-sm font-medium text-ink">
             <Store className="h-4 w-4 text-primary-hover" strokeWidth={1.75} />
             {vi ? 'Shop đã kết nối' : 'Connected shops'}
           </div>
-          <p className="mt-0.5 text-[11px] text-ink-subtle">
+          <p className="mt-0.5 text-xs text-ink-subtle">
             {isAdmin
               ? vi
                 ? 'Kết nối hoặc ngắt shop ở trang Kết nối sàn.'
@@ -80,10 +81,10 @@ export function ConnectedShopsPanel({ isAdmin, vi }: { isAdmin: boolean; vi: boo
         ) : null}
       </div>
 
-      {error ? <p className="text-sm text-error">{error}</p> : null}
+      {error ? <p className="text-sm text-danger">{error}</p> : null}
       {!error && rows === null ? (
         <p className="flex items-center gap-2 text-sm text-ink-subtle">
-          <Loader2 className="h-4 w-4 animate-spin" />
+          <Spinner label="" />
           {vi ? 'Đang tải…' : 'Loading…'}
         </p>
       ) : null}
@@ -97,13 +98,13 @@ export function ConnectedShopsPanel({ isAdmin, vi }: { isAdmin: boolean; vi: boo
           {rows.map((shop) => (
             <li
               key={`${shop.platformLabel}-${shop.shopId}`}
-              className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-hairline px-3 py-2.5"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line px-3 py-2.5"
             >
               <div className="min-w-0">
                 <p className="truncate text-sm font-medium text-ink">
                   {shop.shopName ?? shop.shopId}
                 </p>
-                <p className="text-[11px] text-ink-subtle">
+                <p className="text-xs text-ink-subtle">
                   {shop.platformLabel} · {vi ? 'Đồng bộ gần nhất' : 'Last sync'}{' '}
                   {formatDateTime(shop.lastPolledAt)}
                 </p>

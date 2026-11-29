@@ -55,6 +55,7 @@ import { Pagination } from '../components/ui/Pagination'
 import { GroupOpsPanel } from './order-groups/GroupOpsPanel'
 import { UserRole } from '../types/auth'
 import { PhotoThumbs } from '../components/ui/PhotoThumbs'
+import { Checkbox } from '../components/ui/Choice'
 
 function toIso(value: string | Date | null | undefined): string | null {
   if (!value) return null
@@ -515,7 +516,7 @@ export function OrderGroupsPage({ view = 'all' }: { view?: OrderGroupsView }) {
           </div>
           {role === UserRole.ADMIN ? (
             <label className="inline-flex items-center gap-2 text-sm text-ink">
-              <input type="checkbox" checked={hideDemo} onChange={(event) => setHideDemo(event.target.checked)} />
+              <Checkbox checked={hideDemo} onChange={(event) => setHideDemo(event.target.checked)} />
               {vi ? 'Ẩn dữ liệu mẫu' : 'Hide sample data'}
             </label>
           ) : null}

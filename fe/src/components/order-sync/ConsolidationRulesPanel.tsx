@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Loader2, Plus } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import {
   createConsolidationRule,
   deleteConsolidationRule,
@@ -17,9 +17,13 @@ import { ApiError, formatApiError, getApiErrorCode, getApiErrorDetailList } from
 import { Badge } from '../ui/Badge'
 import { Button } from '../ui/Button'
 import { Input } from '../ui/Input'
+import { Checkbox } from '../ui/Choice'
+import { Select } from '../ui/Select'
+import { Textarea } from '../ui/Input'
+import { Spinner } from '../ui/Spinner'
 
 const fieldClass =
-  'h-9 w-full rounded-md border border-hairline bg-canvas px-3 text-sm text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary'
+  'h-9 w-full rounded-md border border-line bg-surface-sunken px-3 text-sm text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary'
 
 const MAX_TEXT = 500
 
@@ -304,7 +308,7 @@ export function ConsolidationRulesPanel({
   }
 
   return (
-    <section className="space-y-3 rounded-xl border border-hairline bg-surface-1 p-4">
+    <section className="space-y-3 rounded-lg border border-line bg-surface p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-sm font-semibold text-ink">
@@ -323,11 +327,11 @@ export function ConsolidationRulesPanel({
         ) : null}
       </div>
 
-      {loadError ? <p className="text-sm text-red-600">{loadError}</p> : null}
-      {notice ? <p className="text-sm text-emerald-700">{notice}</p> : null}
-      {error ? <p className="text-sm text-red-600">{error}</p> : null}
+      {loadError ? <p className="text-sm text-danger">{loadError}</p> : null}
+      {notice ? <p className="text-sm text-success">{notice}</p> : null}
+      {error ? <p className="text-sm text-danger">{error}</p> : null}
       {errorList.length > 0 ? (
-        <ul className="list-disc space-y-0.5 pl-5 text-xs text-red-600">
+        <ul className="list-disc space-y-0.5 pl-5 text-xs text-danger">
           {errorList.map((item) => (
             <li key={item}>{item}</li>
           ))}
@@ -337,7 +341,7 @@ export function ConsolidationRulesPanel({
       {!state ? (
         loadError ? null : (
           <p className="flex items-center gap-2 text-sm text-ink-muted">
-            <Loader2 className="h-4 w-4 animate-spin" />
+            <Spinner label="" />
             {vi ? 'Đang tải…' : 'Loading…'}
           </p>
         )
@@ -348,7 +352,7 @@ export function ConsolidationRulesPanel({
               {vi ? 'Chưa có quy tắc. Hệ thống chỉ gom theo khoá ở trên.' : 'No rules yet. Only the key above is used.'}
             </p>
           ) : (
-            <ul className="divide-y divide-hairline rounded-lg border border-hairline">
+            <ul className="divide-y divide-line rounded-lg border border-line">
               {state.rules.map((rule) => (
                 <li key={rule.id} className="space-y-1 px-3 py-2.5 text-sm">
                   <div className="flex flex-wrap items-center gap-2">
@@ -433,13 +437,13 @@ export function ConsolidationRulesPanel({
                 <span className="text-sm text-ink">
                   {vi ? 'Mô tả quy tắc bằng một câu' : 'Describe the rule in one sentence'}
                 </span>
-                <textarea
-                  className="min-h-16 w-full rounded-md border border-hairline bg-canvas px-3 py-2 text-sm text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                <Textarea
                   maxLength={MAX_TEXT}
                   disabled={atLimit}
                   value={text}
                   placeholder={vi ? 'Gộp đơn cùng SĐT và cùng phường, khác tên vẫn gộp' : 'Merge orders with the same phone and ward, even with different names'}
                   onChange={(e) => setText(e.target.value)}
+                  className="w-full"
                 />
               </label>
               <div className="flex flex-wrap items-center gap-2">
@@ -448,7 +452,7 @@ export function ConsolidationRulesPanel({
                   disabled={translating || atLimit || text.trim() === ''}
                   onClick={() => void translate()}
                 >
-                  {translating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+                  {translating ? <Spinner label="" className="size-3.5" /> : null}
                   {vi ? 'Dịch thành quy tắc' : 'Translate to a rule'}
                 </Button>
                 <Button
@@ -472,7 +476,7 @@ export function ConsolidationRulesPanel({
           ) : null}
 
           {unsupported.length > 0 ? (
-            <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
+            <div className="rounded-lg border border-warning/40 bg-warning-soft px-3 py-2 text-xs text-warning">
               <p className="font-medium">{vi ? 'Không làm được:' : 'Not supported:'}</p>
               <ul className="mt-1 list-disc pl-4">
                 {unsupported.map((item) => (
@@ -483,13 +487,13 @@ export function ConsolidationRulesPanel({
           ) : null}
 
           {canEdit && form ? (
-            <div className="space-y-3 rounded-lg border border-hairline p-3">
+            <div className="space-y-3 rounded-lg border border-line p-3">
               <p className="text-sm font-medium text-ink">
                 {form.id ? (vi ? 'Sửa quy tắc' : 'Edit rule') : vi ? 'Quy tắc mới' : 'New rule'}
               </p>
 
               {warnings.length > 0 ? (
-                <ul className="list-disc rounded-lg border border-amber-200 bg-amber-50 py-2 pl-7 pr-3 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
+                <ul className="list-disc rounded-lg border border-warning/40 bg-warning-soft py-2 pl-7 pr-3 text-xs text-warning">
                   {warnings.map((item) => (
                     <li key={item}>{item}</li>
                   ))}
@@ -538,8 +542,7 @@ export function ConsolidationRulesPanel({
                   return (
                     <div key={option.value} className="flex flex-wrap items-center gap-2">
                       <label className="flex min-w-48 flex-1 items-center gap-2 text-sm text-ink">
-                        <input
-                          type="checkbox"
+                        <Checkbox
                           checked={checked}
                           onChange={(e) => {
                             const fields = { ...form.fields }
@@ -554,20 +557,17 @@ export function ConsolidationRulesPanel({
                         {option.label}
                       </label>
                       {checked && option.value !== 'phone' ? (
-                        <select
-                          className="h-8 max-w-xs rounded-md border border-hairline bg-canvas px-2 text-xs text-ink"
-                          value={match}
+                        <Select
+                          value={String(match)}
+                          onChange={(next) => setForm({ ...form, fields: { ...form.fields, [option.value]: next } })}
                           aria-label={option.label}
-                          onChange={(e) =>
-                            setForm({ ...form, fields: { ...form.fields, [option.value]: e.target.value } })
-                          }
-                        >
-                          {state.options.matches.map((row) => (
-                            <option key={row.value} value={row.value}>
-                              {row.label}
-                            </option>
-                          ))}
-                        </select>
+                          controlSize="sm"
+                          wrapperClassName="w-auto"
+                          className="w-auto min-w-40"
+                          options={[
+                            ...state.options.matches.map((row) => ({ value: String(row.value), label: row.label })),
+                          ]}
+                        />
                       ) : null}
                     </div>
                   )
@@ -580,8 +580,7 @@ export function ConsolidationRulesPanel({
                   <div className="flex flex-wrap gap-3">
                     {state.options.platforms.map((option) => (
                       <label key={option.value} className="flex items-center gap-1.5 text-sm text-ink">
-                        <input
-                          type="checkbox"
+                        <Checkbox
                           checked={form.platforms.includes(option.value)}
                           onChange={(e) =>
                             setForm({
@@ -611,7 +610,7 @@ export function ConsolidationRulesPanel({
               </div>
 
               {issues.length > 0 ? (
-                <ul className="space-y-0.5 text-xs text-red-600">
+                <ul className="space-y-0.5 text-xs text-danger">
                   {issues.map((issue) => (
                     <li key={issue}>{issue}</li>
                   ))}
@@ -619,7 +618,7 @@ export function ConsolidationRulesPanel({
               ) : null}
 
               {preview && previewedKey === formKey ? (
-                <div className="space-y-1.5 rounded-lg bg-surface-2 p-3 text-xs text-ink">
+                <div className="space-y-1.5 rounded-lg bg-surface-alt p-3 text-xs text-ink">
                   <p className="text-sm font-medium">
                     {vi
                       ? `Không quy tắc: ${String(preview.baselineGroups)} nhóm → áp bộ này: ${String(preview.projectedGroups)} nhóm`
@@ -670,7 +669,7 @@ export function ConsolidationRulesPanel({
                   disabled={previewing || issues.length > 0}
                   onClick={() => void runPreview()}
                 >
-                  {previewing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+                  {previewing ? <Spinner label="" className="size-3.5" /> : null}
                   {vi ? 'Xem trước' : 'Preview'}
                 </Button>
                 <Button
@@ -679,7 +678,7 @@ export function ConsolidationRulesPanel({
                   title={previewedKey !== formKey ? (vi ? 'Xem trước rồi mới lưu được' : 'Preview before saving') : undefined}
                   onClick={() => void save()}
                 >
-                  {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+                  {busy ? <Spinner label="" className="size-3.5" /> : null}
                   {vi ? 'Xác nhận lưu' : 'Confirm and save'}
                 </Button>
               </div>

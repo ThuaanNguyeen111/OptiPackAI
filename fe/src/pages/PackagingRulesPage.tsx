@@ -26,7 +26,7 @@ export function PackagingRulesPage() {
           { label: vi ? 'Cài đặt đóng gói & AI' : 'Packing & AI settings' },
         ]}
       />
-      <main className="flex-1 overflow-auto bg-canvas portal-gutter py-6">
+      <main className="flex-1 overflow-auto portal-gutter py-6">
         <div className="mx-auto max-w-4xl space-y-6">
           <h1 className="text-xl font-semibold tracking-tight text-ink">{vi ? 'Cài đặt đóng gói & AI' : 'Packing & AI settings'}</h1>
           <PackingRulesCard vi={vi} canEdit={canEdit} />

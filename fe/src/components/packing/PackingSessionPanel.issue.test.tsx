@@ -1,7 +1,7 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PackingSessionPanel } from './PackingSessionPanel'
-import type { PackingPlan, PackingPlanParcel } from '../../types/packing-plan'
+import { PACKING_REASON_LABELS, type PackingPlan, type PackingPlanParcel } from '../../types/packing-plan'
 
 const api = vi.hoisted(() => ({
   reportPackingIssue: vi.fn(),
@@ -67,9 +67,10 @@ describe('PackingSessionPanel — AOFP-332', () => {
         }),
       ]),
     )
-    const select = screen.getByRole('combobox', { name: 'Món bị sự cố' })
-    expect(select.querySelectorAll('option')).toHaveLength(3)
-    fireEvent.change(select, { target: { value: 'C#1' } })
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Món bị sự cố' }), { key: 'Enter' })
+    const options = await screen.findAllByRole('menuitemradio')
+    expect(options).toHaveLength(3)
+    fireEvent.click(options.find((o) => o.textContent?.includes('SKU-C')) as HTMLElement)
     fireEvent.click(screen.getByRole('button', { name: 'Báo sự cố' }))
     await waitFor(() => expect(api.reportPackingIssue).toHaveBeenCalled())
     expect(api.reportPackingIssue).toHaveBeenCalledWith('g1', expect.objectContaining({ itemKey: 'C#1' }))
@@ -103,9 +104,10 @@ describe('PackingSessionPanel — AOFP-332', () => {
     renderPanel(plan([parcel({ status: 'sealed' })]))
     fireEvent.click(screen.getByRole('button', { name: 'Mở niêm phong' }))
     const dialog = screen.getByRole('dialog')
-    const confirm = dialog.querySelectorAll('button')[2] as HTMLButtonElement
+    const confirm = within(dialog).getByRole('button', { name: 'Mở niêm phong' }) as HTMLButtonElement
     expect(confirm.disabled).toBe(true)
-    fireEvent.change(screen.getByRole('combobox', { name: 'Lý do' }), { target: { value: 'ITEM_DAMAGED' } })
+    fireEvent.keyDown(within(dialog).getByRole('button', { name: 'Lý do' }), { key: 'Enter' })
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: PACKING_REASON_LABELS.ITEM_DAMAGED.vi }))
     expect(confirm.disabled).toBe(false)
     fireEvent.click(confirm)
     await waitFor(() => expect(api.unsealParcel).toHaveBeenCalled())

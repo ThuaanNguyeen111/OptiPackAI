@@ -1,7 +1,7 @@
 import { useAbortPrevious } from '../hooks/useAbortPrevious'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Clock, Download, Loader2, RefreshCw } from 'lucide-react'
+import { Clock, Download, RefreshCw } from 'lucide-react'
 import {
   exportHistoryCsv,
   getOrderGroupTimeline,
@@ -26,6 +26,9 @@ import { UserRole } from '../types/auth'
 import { formatDateTime } from '../utils/format'
 import { activityStatusLabel, formatActivityDetails, hideActivityIds } from '../utils/activity-details'
 import { PhotoThumbs } from '../components/ui/PhotoThumbs'
+import { Select } from '../components/ui/Select'
+import { Checkbox } from '../components/ui/Choice'
+import { Spinner } from '../components/ui/Spinner'
 
 function historyDayKey(iso: string): string {
   const date = new Date(iso)
@@ -275,131 +278,83 @@ export function HistoryPage({
               {vi ? 'Lịch sử thao tác' : 'Activity history'}
             </h1>
             <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
+              <Button
+                variant="secondary"
                 onClick={() =>
                   tab === 'list' ? void load() : void loadTimeline(timelineGroupId)
                 }
-                className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-surface px-3 py-2 text-sm"
               >
                 <RefreshCw className="h-4 w-4" />
                 {vi ? 'Tải lại' : 'Reload'}
-              </button>
+              </Button>
               {canExport && tab === 'list' ? (
-                <button
-                  type="button"
-                  disabled={exporting}
-                  onClick={() => void onExport()}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-surface px-3 py-2 text-sm disabled:opacity-50"
-                >
+                <Button variant="secondary" disabled={exporting} onClick={() => void onExport()}>
                   {exporting ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <Spinner label="" />
                   ) : (
                     <Download className="h-4 w-4" />
                   )}
                   {vi ? 'Xuất CSV' : 'Export CSV'}
-                </button>
+                </Button>
               ) : null}
             </div>
           </div>
 
           <div className="mb-4 flex gap-2">
-            <button
-              type="button"
-              onClick={() => setTab('list')}
-              className={`rounded-lg px-3 py-1.5 text-sm font-medium ${
-                tab === 'list'
-                  ? 'bg-primary text-white'
-                  : 'border border-hairline bg-surface text-ink'
-              }`}
-            >
+            <Button variant={tab === 'list' ? 'primary' : 'secondary'} onClick={() => setTab('list')}>
               {vi ? 'Danh sách' : 'List'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('timeline')}
-              className={`rounded-lg px-3 py-1.5 text-sm font-medium ${
-                tab === 'timeline'
-                  ? 'bg-primary text-white'
-                  : 'border border-hairline bg-surface text-ink'
-              }`}
-            >
+            </Button>
+            <Button variant={tab === 'timeline' ? 'primary' : 'secondary'} onClick={() => setTab('timeline')}>
               {vi ? 'Dòng thời gian' : 'Timeline'}
-            </button>
+            </Button>
           </div>
 
           {tab === 'list' ? (
             <>
               <div className="mb-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                <select
-                  value={category}
-                  onChange={(event) => setCategory(event.target.value)}
-                  className="h-9 rounded-lg border border-hairline bg-surface px-2 text-sm"
-                >
-                  <option value="">{vi ? 'Mọi loại' : 'All categories'}</option>
-                  {categories.map((row) => (
-                    <option key={row.code} value={row.code}>
-                      {row.label}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="date"
-                  value={from}
-                  onChange={(event) => setFrom(event.target.value)}
-                  className="h-9 rounded-lg border border-hairline bg-surface px-2 text-sm"
+                <Select
+                  value={String(category)}
+                  onChange={(next) => setCategory(next)}
+                  wrapperClassName="w-auto"
+                  className="w-auto min-w-40"
+                  options={[
+                    { value: '', label: vi ? 'Mọi loại' : 'All categories' },
+                    ...categories.map((row) => ({ value: String(row.code), label: row.label })),
+                  ]}
                 />
-                <input
-                  type="date"
-                  value={to}
-                  onChange={(event) => setTo(event.target.value)}
-                  className="h-9 rounded-lg border border-hairline bg-surface px-2 text-sm"
-                />
-                <input
-                  value={sku}
-                  onChange={(event) => setSku(event.target.value)}
-                  placeholder="SKU"
-                  className="h-9 rounded-lg border border-hairline bg-surface px-2 text-sm"
-                />
-                <input
+                <Input type="date" value={from} onChange={(event) => setFrom(event.target.value)} />
+                <Input type="date" value={to} onChange={(event) => setTo(event.target.value)} />
+                <Input value={sku} onChange={(event) => setSku(event.target.value)} placeholder="SKU" />
+                <Input
                   value={orderCode}
                   onChange={(event) => setOrderCode(event.target.value)}
                   placeholder={vi ? 'Mã đơn sàn' : 'Platform order code'}
-                  className="h-9 rounded-lg border border-hairline bg-surface px-2 text-sm"
                 />
                 {canFilterActor ? (
-                  <select
-                    value={actorId}
-                    onChange={(event) => setActorId(event.target.value)}
-                    className="h-9 rounded-lg border border-hairline bg-surface px-2 text-sm"
-                  >
-                    <option value="">
-                      {vi ? 'Mọi người thao tác' : 'All actors'}
-                    </option>
-                    {actors.map((user) => (
-                      <option key={user.id} value={user.id}>
-                        {user.name} ({user.email})
-                      </option>
-                    ))}
-                  </select>
+                  <Select
+                    value={String(actorId)}
+                    onChange={(next) => setActorId(next)}
+                    wrapperClassName="w-auto"
+                    className="w-auto min-w-40"
+                    options={[
+                      { value: '', label: vi ? 'Mọi người thao tác' : 'All actors' },
+                      ...actors.map((user) => ({ value: String(user.id), label: `${user.name} (${user.email})` })),
+                    ]}
+                  />
                 ) : null}
                 <label className="inline-flex items-center gap-2 text-sm text-ink">
-                  <input
-                    type="checkbox"
-                    checked={mine}
-                    onChange={(event) => setMine(event.target.checked)}
-                  />
+                  <Checkbox checked={mine} onChange={(event) => setMine(event.target.checked)} />
                   {vi ? 'Chỉ việc của tôi' : 'Only my actions'}
                 </label>
               </div>
               {error ? (
-                <p className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">
+                <p className="mb-3 rounded-lg border border-danger/40 bg-danger-soft px-3 py-2 text-sm text-danger">
                   {error}
                 </p>
               ) : null}
               {loading ? (
                 <div className="flex justify-center py-16">
-                  <Loader2 className="h-5 w-5 animate-spin text-ink-muted" />
+                  <Spinner size="md" className="text-ink-muted" />
                 </div>
               ) : items.length === 0 ? (
                 <p className="text-sm text-ink-subtle">
@@ -418,17 +373,17 @@ export function HistoryPage({
                     return (
                     <li
                       key={item.id}
-                      className="rounded-lg border border-hairline bg-surface px-3 py-2 text-sm"
+                      className="rounded-lg border border-line bg-surface px-3 py-2 text-sm"
                     >
-                      <button
-                        type="button"
+                      <Button
+                        variant="ghost"
                         onClick={() =>
                           setSelectedItemId((current) =>
                             current === item.id ? null : item.id,
                           )
                         }
                         aria-expanded={expanded}
-                        className="w-full text-left"
+                        className="h-auto justify-start whitespace-normal font-normal w-full text-left block"
                       >
                         <p className="font-medium text-ink">{hideActivityIds(item.summary) || (vi ? 'Thao tác đã ghi nhận' : 'Activity recorded')}</p>
                         <p className="text-xs text-ink-muted">
@@ -437,7 +392,7 @@ export function HistoryPage({
                           {item.actor?.name ? ` · ${hideActivityIds(item.actor.name)}` : ''}
                           {item.skus.length > 0 ? ` · ${hideActivityIds(item.skus.join(', '))}` : ''}
                         </p>
-                      </button>
+                      </Button>
                       {item.photoUrls?.length ? (
                         <div className="mt-1.5">
                           <PhotoThumbs urls={item.photoUrls} alt={vi ? 'Ảnh kiện' : 'Parcel photo'} size="h-14 w-14" />
@@ -480,17 +435,16 @@ export function HistoryPage({
                 />
                 <label className="inline-flex items-center gap-2 text-xs text-ink-subtle">
                   {vi ? 'Số dòng mỗi trang' : 'Rows per page'}
-                  <select
-                    value={pageSize}
-                    onChange={(event) => setPageSize(Number(event.target.value))}
-                    className="h-8 rounded-lg border border-hairline bg-surface px-2 text-sm text-ink"
-                  >
-                    {PAGE_SIZES.map((size) => (
-                      <option key={size} value={size}>
-                        {size}
-                      </option>
-                    ))}
-                  </select>
+                  <Select
+                    value={String(pageSize)}
+                    onChange={(next) => setPageSize(Number(next))}
+                    controlSize="sm"
+                    wrapperClassName="w-auto"
+                    className="w-auto min-w-40"
+                    options={[
+                      ...PAGE_SIZES.map((size) => ({ value: String(size), label: String(size) })),
+                    ]}
+                  />
                 </label>
               </div>
             </>
@@ -516,13 +470,13 @@ export function HistoryPage({
                 </Button>
               </form>
               {timelineError ? (
-                <p className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">
+                <p className="mb-3 rounded-lg border border-danger/40 bg-danger-soft px-3 py-2 text-sm text-danger">
                   {timelineError}
                 </p>
               ) : null}
               {timelineLoading ? (
                 <div className="flex justify-center py-16">
-                  <Loader2 className="h-5 w-5 animate-spin text-ink-muted" />
+                  <Spinner size="md" className="text-ink-muted" />
                 </div>
               ) : timelineItems.length === 0 ? (
                 <p className="text-sm text-ink-subtle">
@@ -537,7 +491,7 @@ export function HistoryPage({
                   {timelineItems.map((item) => (
                     <li
                       key={item.id}
-                      className="rounded-lg border border-hairline bg-surface px-3 py-2 text-sm"
+                      className="rounded-lg border border-line bg-surface px-3 py-2 text-sm"
                     >
                       <p className="font-medium text-ink">{hideActivityIds(item.summary) || (vi ? 'Thao tác đã ghi nhận' : 'Activity recorded')}</p>
                       <p className="text-xs text-ink-muted">

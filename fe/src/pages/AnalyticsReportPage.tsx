@@ -45,7 +45,7 @@ export function AnalyticsReportPage() {
           { label: vi ? 'Báo cáo & Xuất file' : 'Analytics & Export' },
         ]}
       />
-      <main className="flex-1 overflow-auto bg-canvas portal-gutter py-6">
+      <main className="flex-1 overflow-auto bg-surface-sunken portal-gutter py-6">
         <div className="mx-auto max-w-6xl space-y-4">
           <PackingReportsPanel vi={vi} />
           <div>
@@ -58,10 +58,10 @@ export function AnalyticsReportPage() {
                 : 'Last 30 days.'}
             </p>
           </div>
-          {error ? <p className="text-xs text-rose-600">{error}</p> : null}
+          {error ? <p className="text-xs text-danger">{error}</p> : null}
 
           <div className="grid gap-3 sm:grid-cols-3">
-            <div className="rounded-xl border border-hairline bg-surface-1 p-4">
+            <div className="rounded-lg border border-line bg-surface p-4">
               <p className="text-xs text-ink-subtle">
                 {vi ? 'Chi phí đóng gói' : 'Packaging cost'}
               </p>
@@ -76,11 +76,11 @@ export function AnalyticsReportPage() {
                   : null}
               </p>
             </div>
-            <div className="rounded-xl border border-hairline bg-surface-1 p-4">
+            <div className="rounded-lg border border-line bg-surface p-4">
               <p className="text-xs text-ink-subtle">
                 {vi ? 'Tiết kiệm bao bì' : 'Packaging savings'}
               </p>
-              <p className="mt-1 font-mono text-2xl font-semibold text-[#10B981]">
+              <p className="mt-1 font-mono text-2xl font-semibold text-success">
                 {savings ? formatVnd(savings.totalSavingVnd) : '…'}
               </p>
               <p className="mt-0.5 font-mono text-xs text-ink-tertiary">
@@ -91,7 +91,7 @@ export function AnalyticsReportPage() {
                   : null}
               </p>
             </div>
-            <div className="rounded-xl border border-hairline bg-surface-1 p-4">
+            <div className="rounded-lg border border-line bg-surface p-4">
               <p className="text-xs text-ink-subtle">
                 {vi ? 'Thời gian đóng trung bình' : 'Average pack time'}
               </p>
@@ -106,7 +106,7 @@ export function AnalyticsReportPage() {
             </div>
           </div>
 
-          <section className="rounded-xl border border-hairline bg-surface-1 p-4">
+          <section className="rounded-lg border border-line bg-surface p-4">
             <h2 className="mb-3 text-sm font-medium text-ink">
               {vi ? 'Theo nhân viên đóng gói' : 'By packer'}
             </h2>
@@ -119,7 +119,7 @@ export function AnalyticsReportPage() {
                 {(report?.byStaff ?? []).map((row) => (
                   <li
                     key={row.staffId}
-                    className="flex items-center justify-between gap-3 rounded-lg border border-hairline bg-canvas px-3 py-2.5"
+                    className="flex items-center justify-between gap-3 rounded-lg border border-line bg-surface-sunken px-3 py-2.5"
                   >
                     <p className="truncate text-sm font-medium text-ink">
                       {row.name ?? row.staffId}

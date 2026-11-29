@@ -32,8 +32,12 @@ import { RevenueChart } from '../components/dashboard/RevenueChart'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
 import { usePortal } from '../context/use-portal'
 import { formatApiError } from '../lib/api'
-import type { FulfillmentStage } from '../lib/stage-colors'
+import { STAGE_COLOR, type FulfillmentStage } from '../lib/stage-colors'
 import type { PackingReport } from '../types/packing-plan'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/Table'
+import { Button } from '../components/ui/Button'
+import { Select } from '../components/ui/Select'
+import { Input } from '../components/ui/Input'
 
 type Preset = 'today' | '7' | '30' | 'custom'
 type AlertTone = 'danger' | 'warning'
@@ -323,27 +327,21 @@ export function DashboardPage() {
                       ['custom', vi ? 'Tuỳ chọn' : 'Custom'],
                     ] as const
                   ).map(([id, label]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      aria-pressed={preset === id}
-                      onClick={() => setPreset(id)}
-                      className={preset === id ? 'is-active' : ''}
-                    >
+                    <Button variant="ghost" key={id} aria-pressed={preset === id} onClick={() => setPreset(id)} className={preset === id ? 'is-active' : ''}>
                       {label}
-                    </button>
+                    </Button>
                   ))}
                 </div>
                 {preset === 'custom' ? (
                   <>
-                    <input
+                    <Input
                       type="date"
                       aria-label={vi ? 'Từ ngày' : 'From'}
                       value={customFrom}
                       onChange={(event) => setCustomFrom(event.target.value)}
                       className="dash-field"
                     />
-                    <input
+                    <Input
                       type="date"
                       aria-label={vi ? 'Đến ngày' : 'To'}
                       value={customTo}
@@ -352,16 +350,18 @@ export function DashboardPage() {
                     />
                   </>
                 ) : null}
-                <select
+                <Select
+                  value={String(platform)}
+                  onChange={(next) => setPlatform(next as DashboardPlatform | '')}
                   aria-label={vi ? 'Sàn' : 'Platform'}
-                  value={platform}
-                  onChange={(event) => setPlatform(event.target.value as DashboardPlatform | '')}
-                  className="dash-field"
-                >
-                  <option value="">{vi ? 'Tất cả sàn' : 'All platforms'}</option>
-                  <option value="lazada">Lazada</option>
-                  <option value="aurelle">AURELLE</option>
-                </select>
+                  wrapperClassName="w-auto"
+                  className="dash-field w-auto min-w-40"
+                  options={[
+                    { value: '', label: vi ? 'Tất cả sàn' : 'All platforms' },
+                    { value: 'lazada', label: 'Lazada' },
+                    { value: 'aurelle', label: 'AURELLE' },
+                  ]}
+                />
               </div>
             </div>
             {summary ? (
@@ -374,8 +374,8 @@ export function DashboardPage() {
             ) : null}
           </section>
 
-          {rangeError ? <p className="text-xs text-rose-600">{rangeError}</p> : null}
-          {error ? <p className="text-xs text-rose-600">{error}</p> : null}
+          {rangeError ? <p className="text-xs text-danger">{rangeError}</p> : null}
+          {error ? <p className="text-xs text-danger">{error}</p> : null}
           {loading && !summary ? <p className="dash-empty">{vi ? 'Đang tải số liệu…' : 'Loading…'}</p> : null}
 
           {summary ? (
@@ -395,17 +395,17 @@ export function DashboardPage() {
                     {openAlerts.map(({ item, count }) => {
                       const Icon = item.icon
                       return (
-                        <button
+                        <Button
+                          variant="ghost"
                           key={item.key}
-                          type="button"
-                          className="dash-alert"
                           data-tone={item.tone}
                           onClick={() => navigate(item.to)}
+                          className="h-auto dash-alert"
                         >
                           <Icon className="dash-alert-icon h-5 w-5" strokeWidth={2} aria-hidden />
                           <span className="dash-alert-label">{vi ? item.vi : item.en}</span>
                           <span className="dash-alert-count">{count}</span>
-                        </button>
+                        </Button>
                       )
                     })}
                   </div>
@@ -436,10 +436,10 @@ export function DashboardPage() {
                           <ul className="dash-stage-rows">
                             {rows.map(({ item, count }) => (
                               <li key={item.key}>
-                                <button type="button" onClick={() => navigate(item.to)}>
+                                <Button variant="ghost" onClick={() => navigate(item.to)}>
                                   <span>{vi ? item.vi : item.en}</span>
                                   <b>{count}</b>
-                                </button>
+                                </Button>
                               </li>
                             ))}
                           </ul>
@@ -461,7 +461,7 @@ export function DashboardPage() {
                 />
                 <Metric
                   icon={Truck}
-                  tone="var(--stage-ship)"
+                  tone={STAGE_COLOR.ship}
                   label={vi ? 'Doanh thu đã giao' : 'Revenue delivered'}
                   value={`${formatVnd(sales?.current.revenueDeliveredVnd ?? 0)}₫`}
                   change={sales?.change.revenueDeliveredVnd}
@@ -469,7 +469,7 @@ export function DashboardPage() {
                 />
                 <Metric
                   icon={ReceiptText}
-                  tone="var(--stage-pick)"
+                  tone={STAGE_COLOR.pick}
                   label={vi ? 'Giá trị đơn trung bình' : 'Avg order'}
                   value={
                     sales?.current.avgOrderValueVnd === null || sales?.current.avgOrderValueVnd === undefined
@@ -531,7 +531,7 @@ export function DashboardPage() {
               <section className="dash-metrics">
                 <Metric
                   icon={Truck}
-                  tone="var(--stage-ship)"
+                  tone={STAGE_COLOR.ship}
                   label={vi ? 'Phí ship' : 'Shipping cost'}
                   value={`${formatVnd(summary.costs.shippingCostVnd)}₫`}
                   hint={`${summary.costs.ordersShipped} ${vi ? 'đơn đã gửi' : 'orders shipped'}${
@@ -542,7 +542,7 @@ export function DashboardPage() {
                 />
                 <Metric
                   icon={Boxes}
-                  tone="var(--stage-pack)"
+                  tone={STAGE_COLOR.pack}
                   label={vi ? 'Chi phí đóng gói' : 'Pack cost'}
                   value={`${formatVnd(summary.costs.packagingCostVnd)}₫`}
                   hint={
@@ -598,11 +598,11 @@ export function DashboardPage() {
               <section className="grid grid-cols-1 gap-3 lg:grid-cols-2">
                 <div className="dash-card">
                   <h3 className="dash-card-title">
-                    <Undo2 className="h-4 w-4" style={{ color: 'var(--stage-return)' }} aria-hidden />
+                    <Undo2 className="h-4 w-4" style={{ color: STAGE_COLOR.return }} aria-hidden />
                     {vi ? 'Trả hàng' : 'Returns'}
-                    <button type="button" onClick={() => navigate('/app/returns')} className="dash-link">
+                    <Button variant="ghost" onClick={() => navigate('/app/returns')} className="h-auto dash-link">
                       {vi ? 'Mở phiếu →' : 'Open →'}
-                    </button>
+                    </Button>
                   </h3>
                   <p className="dash-metric-value">{summary.returns.customerRequests}</p>
                   <p className="dash-metric-hint">
@@ -624,11 +624,11 @@ export function DashboardPage() {
                 </div>
                 <div className="dash-card">
                   <h3 className="dash-card-title">
-                    <Warehouse className="h-4 w-4" style={{ color: 'var(--stage-pick)' }} aria-hidden />
+                    <Warehouse className="h-4 w-4" style={{ color: STAGE_COLOR.pick }} aria-hidden />
                     {vi ? 'Kho và vật tư' : 'Stock and materials'}
-                    <button type="button" onClick={() => navigate('/app/inventory')} className="dash-link">
+                    <Button variant="ghost" onClick={() => navigate('/app/inventory')} className="h-auto dash-link">
                       {vi ? 'Tồn kho →' : 'Inventory →'}
-                    </button>
+                    </Button>
                   </h3>
                   <p className="dash-metric-hint">
                     {vi
@@ -646,17 +646,17 @@ export function DashboardPage() {
                     ))}
                   </ul>
                   {summary.warehouse.materialsBelowReorder.length > 0 ? (
-                    <button
-                      type="button"
+                    <Button
+                      variant="ghost"
                       onClick={() => navigate('/app/packaging-materials')}
-                      className="dash-alert mt-3"
+                      className="h-auto dash-alert mt-3"
                     >
                       <AlertTriangle className="dash-alert-icon h-4 w-4" aria-hidden />
                       <span className="dash-alert-label">
                         {vi ? 'Vật tư dưới mức đặt lại: ' : 'Below reorder: '}
                         {summary.warehouse.materialsBelowReorder.map((item) => item.code).join(', ')}
                       </span>
-                    </button>
+                    </Button>
                   ) : (
                     <p className="dash-empty mt-3">
                       {vi ? 'Không có vật tư dưới mức đặt lại.' : 'No materials below reorder.'}
@@ -667,7 +667,7 @@ export function DashboardPage() {
 
               <section className="dash-card">
                 <h3 className="dash-card-title">
-                  <Boxes className="h-4 w-4" style={{ color: 'var(--stage-pack)' }} aria-hidden />
+                  <Boxes className="h-4 w-4" style={{ color: STAGE_COLOR.pack }} aria-hidden />
                   {vi ? 'Nhân viên đóng gói' : 'Packing staff'}
                   <span className="dash-note ml-auto font-normal">
                     {packReport
@@ -683,26 +683,26 @@ export function DashboardPage() {
                   </p>
                 ) : (
                   <div className="mt-3 overflow-x-auto">
-                    <table className="dash-table w-full text-left">
-                      <thead>
-                        <tr>
-                          <th>{vi ? 'Nhân viên' : 'Staff'}</th>
-                          <th className="text-right">{vi ? 'Nhóm' : 'Groups'}</th>
-                          <th className="text-right">{vi ? 'Kiện' : 'Parcels'}</th>
-                          <th className="text-right">{vi ? 'TB đóng (phút)' : 'Avg pack min'}</th>
-                        </tr>
-                      </thead>
-                      <tbody>
+                    <Table className="dash-table w-full text-left">
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>{vi ? 'Nhân viên' : 'Staff'}</TableHead>
+                          <TableHead className="text-right">{vi ? 'Nhóm' : 'Groups'}</TableHead>
+                          <TableHead className="text-right">{vi ? 'Kiện' : 'Parcels'}</TableHead>
+                          <TableHead className="text-right">{vi ? 'TB đóng (phút)' : 'Avg pack min'}</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
                         {packReport.byStaff.map((row) => (
-                          <tr key={row.staffId}>
-                            <td className="font-medium">{row.name ?? row.staffId}</td>
-                            <td className="text-right">{row.groups}</td>
-                            <td className="text-right">{row.parcels}</td>
-                            <td className="text-right">{row.avgPackMinutes ?? '—'}</td>
-                          </tr>
+                          <TableRow key={row.staffId}>
+                            <TableCell className="font-medium">{row.name ?? row.staffId}</TableCell>
+                            <TableCell className="text-right">{row.groups}</TableCell>
+                            <TableCell className="text-right">{row.parcels}</TableCell>
+                            <TableCell className="text-right">{row.avgPackMinutes ?? '—'}</TableCell>
+                          </TableRow>
                         ))}
-                      </tbody>
-                    </table>
+                      </TableBody>
+                    </Table>
                   </div>
                 )}
                 <p className="dash-metric-hint mt-3">

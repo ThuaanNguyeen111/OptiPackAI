@@ -879,10 +879,14 @@ export function WarehousePage() {
     }
   }, [groupPickerOpen])
 
-  useEffect(() => {
+  // Đổi tab hoặc bộ lọc thì đóng ô chọn nhóm và xoá từ khoá.
+  const queueViewKey = `${tab}|${queueFilter}`
+  const [seenQueueView, setSeenQueueView] = useState(queueViewKey)
+  if (seenQueueView !== queueViewKey) {
+    setSeenQueueView(queueViewKey)
     setGroupSearch('')
     setGroupPickerOpen(false)
-  }, [tab, queueFilter])
+  }
 
   useEffect(() => {
     if (listLoading) return
@@ -1430,13 +1434,14 @@ export function WarehousePage() {
     try {
       let last: OrderGroup | null = null
       for (const target of completeTargets) {
-        last = await completeOrderGroupPick(target.id, {
+        const done = await completeOrderGroupPick(target.id, {
           expected_version: target.version,
         })
+        last = done
         clearProgress(target.id)
-        setGroups((prev) => prev.map((row) => (row.id === last!.id ? last! : row)))
+        setGroups((prev) => prev.map((row) => (row.id === done.id ? done : row)))
         setCombinedGroups((prev) =>
-          prev.map((row) => (row.id === last!.id ? last! : row)),
+          prev.map((row) => (row.id === done.id ? done : row)),
         )
         if (group?.id === last.id) setGroup(last)
       }

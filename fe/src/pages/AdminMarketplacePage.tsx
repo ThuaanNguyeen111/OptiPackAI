@@ -21,7 +21,7 @@ export function AdminMarketplacePage() {
           { label: vi ? 'Kết nối sàn' : 'Marketplace' },
         ]}
       />
-      <main className="flex-1 overflow-auto bg-canvas portal-gutter py-6">
+      <main className="flex-1 overflow-auto portal-gutter py-6">
         <div className="mx-auto max-w-3xl space-y-4">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
@@ -31,26 +31,26 @@ export function AdminMarketplacePage() {
             </div>
             <Link
               to="/app/admin/orders"
-              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-hairline bg-surface-1 px-3 text-xs font-medium text-ink hover:bg-surface-2"
+              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-line bg-surface px-3 text-xs font-medium text-ink hover:bg-surface-alt"
             >
               <Package className="h-3.5 w-3.5" />
               {vi ? 'Xem đơn hàng' : 'View orders'}
             </Link>
           </div>
 
-          <section className="rounded-xl border border-hairline bg-surface-1 p-4">
+          <section className="rounded-xl border border-line bg-surface p-4">
             <LazadaConnectPanel api={connection} locale={locale} />
           </section>
 
-          <section className="rounded-xl border border-hairline bg-surface-1 p-4">
+          <section className="rounded-xl border border-line bg-surface p-4">
             <DirectConnectPanel locale={locale} platform="aurelle" />
           </section>
 
-          <section className="rounded-xl border border-hairline bg-surface-1 p-4">
+          <section className="rounded-xl border border-line bg-surface p-4">
             <DirectConnectPanel locale={locale} platform="tiki" />
           </section>
 
-          <section className="rounded-xl border border-hairline bg-surface-1 p-4">
+          <section className="rounded-xl border border-line bg-surface p-4">
             <FailedWritebackPanel vi={vi} />
           </section>
 
@@ -58,7 +58,7 @@ export function AdminMarketplacePage() {
             {(['TikTok Shop'] as const).map((name) => (
               <div
                 key={name}
-                className="rounded-xl border border-dashed border-hairline bg-surface-1/60 p-4 opacity-70"
+                className="rounded-xl border border-dashed border-line bg-surface/60 p-4 opacity-70"
               >
                 <div className="flex items-center gap-2 text-sm font-medium text-ink-muted">
                   <Store className="h-4 w-4" strokeWidth={1.75} />

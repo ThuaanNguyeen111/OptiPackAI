@@ -22,17 +22,17 @@ export function AuthLayout({ children, mode }: AuthLayoutProps) {
   const compact = mode === 'register'
 
   return (
-    <div className="grid h-svh overflow-hidden bg-canvas lg:grid-cols-2">
+    <div className="grid h-svh overflow-hidden bg-surface-sunken lg:grid-cols-2">
       {/* Left — Brand panel */}
-      <aside className="relative hidden overflow-hidden border-r border-hairline bg-surface-1 lg:flex lg:flex-col lg:justify-between lg:p-8 xl:p-10">
+      <aside className="relative hidden overflow-hidden border-r border-line bg-surface lg:flex lg:flex-col lg:justify-between lg:p-8 xl:p-10">
         <div
           className="pointer-events-none absolute inset-0 opacity-70"
           style={{
             backgroundImage: `
-              linear-gradient(to right, color-mix(in srgb, var(--app-hairline) 55%, transparent) 1px, transparent 1px),
-              linear-gradient(to bottom, color-mix(in srgb, var(--app-hairline) 55%, transparent) 1px, transparent 1px),
-              radial-gradient(ellipse 70% 50% at 20% 20%, color-mix(in srgb, var(--app-primary) 28%, transparent), transparent),
-              radial-gradient(ellipse 50% 40% at 80% 80%, color-mix(in srgb, var(--app-tiktok) 12%, transparent), transparent)
+              linear-gradient(to right, color-mix(in srgb, var(--ui-line) 55%, transparent) 1px, transparent 1px),
+              linear-gradient(to bottom, color-mix(in srgb, var(--ui-line) 55%, transparent) 1px, transparent 1px),
+              radial-gradient(ellipse 70% 50% at 20% 20%, color-mix(in srgb, var(--ui-primary) 28%, transparent), transparent),
+              radial-gradient(ellipse 50% 40% at 80% 80%, color-mix(in srgb, #00bcd4 12%, transparent), transparent)
             `,
             backgroundSize: '48px 48px, 48px 48px, 100% 100%, 100% 100%',
           }}
@@ -62,7 +62,7 @@ export function AuthLayout({ children, mode }: AuthLayoutProps) {
           </div>
         ) : null}
 
-        <div className="relative z-10 max-w-md shrink-0 rounded-xl border border-hairline bg-canvas/70 p-4 backdrop-blur-sm">
+        <div className="relative z-10 max-w-md shrink-0 rounded-xl border border-line bg-surface-sunken/70 p-4 backdrop-blur-sm">
           <p className="text-xs font-medium tracking-wider text-ink-subtle uppercase">
             Live impact
           </p>
@@ -99,7 +99,7 @@ export function AuthLayout({ children, mode }: AuthLayoutProps) {
           aria-hidden
           style={{
             backgroundImage: `
-              radial-gradient(ellipse 70% 45% at 50% 35%, color-mix(in srgb, var(--app-primary) 22%, transparent), transparent 70%),
+              radial-gradient(ellipse 70% 45% at 50% 35%, color-mix(in srgb, var(--ui-primary) 22%, transparent), transparent 70%),
               radial-gradient(ellipse 50% 35% at 70% 70%, color-mix(in srgb, #10B981 8%, transparent), transparent 65%)
             `,
           }}
@@ -114,7 +114,7 @@ export function AuthLayout({ children, mode }: AuthLayoutProps) {
             <button
               type="button"
               onClick={toggleTheme}
-              className="flex h-8 w-8 items-center justify-center rounded-md border border-[#27272A] bg-surface-1 text-ink-subtle transition-colors hover:bg-surface-2 hover:text-ink"
+              className="flex h-8 w-8 items-center justify-center rounded-md border border-[#27272A] bg-surface text-ink-subtle transition-colors hover:bg-surface-alt hover:text-ink"
               aria-label={
                 theme === 'dark' ? 'Chuyển sang light mode' : 'Chuyển sang dark mode'
               }
