@@ -5142,3 +5142,47 @@ Nhóm `…ace3aeba0e`: BOX-LT cắt còn 50×40×10, lấp 12%. Nguyên nhân ch
 - Chuyển `WarehouseInventoryPage`, `AdminWarehousePage`, `CatalogPanels` sang `components/ui` + token; cả nhóm Kho còn **0** vi phạm mục E (4 mã hex trong `CatalogPanels` là giá trị mặc định của ô chọn màu sản phẩm, là dữ liệu). Đính chính màn Lấy hàng: 4 khung ảnh dùng chung (`GroupSealPhotos`, `PhotoThumbs`, `ProofPhotoPicker`, `CameraCapture`) trước đó chưa đo — nay đã chuyển cùng `ReceiptEvidencePanel`. `CameraCapture` thành `Modal` (bấm nền cũng đóng, như nút Xong; trang Giao hàng đang dùng chung).
 - Hết `window.confirm` trong nhóm Kho: hook mới `components/ui/use-confirm.tsx` (Cấu hình kho 15 chỗ, thao tác xoá hẳn / tắt SKU nút đỏ); Tồn kho và khung Hoàn hàng dùng `ConfirmDialog` chờ người chọn. Thông báo nổi của Cấu hình kho dùng `useToast`. Logic, API, nội dung câu hỏi giữ nguyên. Danh sách chọn ô khi gán SKU: nhóm theo khu (`optgroup`) nay thành chữ phụ bên phải mỗi dòng.
 - Verify: tsc, build, vitest 86/86 (+6 test xác nhận: hoàn hàng, chuyển ô vượt sức chứa, xoá hẳn kho), eslint 18 như trước; chụp Edge headless + API giả các tab, sáng/tối, 390 px. Chưa thử với dữ liệu thật, chưa thử camera thật, chưa bấm từng hộp xác nhận trong 15 chỗ. Chưa commit.
+
+## 📱 Nhật ký 29/11/2026 — Mobile theo kịp BE: giao thiếu chờ khách, hồ sơ SKU gộp sàn (AOFP-367)
+
+**Sửa (chỉ `mobile/`):** (1) `customerConfirmation` (AOFP-352): màn Đóng gói + chi tiết nhóm Admin hiện hạn chờ, ẩn "Giao phần có sẵn", giữ "Lấy lại"; câu báo sau khi giao đọc từ phản hồi BE (`packing_api.decidePartial` nay trả nhóm). (2) Câu báo "Lấy lại" ghi sai `awaiting_packaging`; BE đưa nhóm về `picking`. (3) Hồ sơ SKU: liệt kê `platforms[]`, ngừng dùng / dùng lại phải xác nhận (BE áp mọi sàn, kể cả sàn bị bộ lọc ẩn), thêm lựa chọn riêng một sàn (`only_this`). (4) `MOBILE_UPDATE_CHECKLIST.md`: bỏ ô trạng thái cũ bị chồng ở 6 dòng, trả lại cột Đợt.
+
+**Kiểm chứng:** `flutter analyze` sạch, 242 test đạt (thêm `partial_and_retire_test.dart` + 1 test ở `packing_screens_test.dart`). **Chưa** thử trên máy ảo / dữ liệu thật.
+
+**Còn lại:** app chưa gửi `include_retired` nên không mở lại được SKU đã ngừng (dùng web). Web chưa làm `customerConfirmation` (`FE_UPDATE_CHECKLIST.md` mục 23). Mã đợt mobile này: AOFP-367.
+
+### Màu nhãn mobile khớp web (29/11/2026, AOFP-367)
+
+- App Flutter nằm ngoài issue #240; bảng màu nền / chữ / viền / bước đã trùng web từ trước. Việt đồng ý sửa 2 điểm lệch.
+- `Pill`: chữ và icon dùng `AppColors.onTint` (68% màu pha đen / trắng, đúng `.tone-*` của web). Trước đó nền sáng chỉ đạt 2,65 (cảnh báo), 3,09 (thành công), 3,75 (lỗi).
+- `shared/status_colors.dart`: chép 4 bảng của `fe/src/lib/stage-colors.ts` (đã so khớp bằng script; sửa web thì sửa cả đây). Nhãn trạng thái nhóm đơn / đơn / vận đơn / phiếu trả dùng theo bước; "Đang giao" từ màu lấy hàng sang màu giao hàng, "Giao thất bại" sang đỏ, "Đang hoàn về kho" sang màu hoàn hàng.
+- Màu cam viết cứng gom về `AppColors.express` / token sẵn có. `OrderDetail` thêm `statusCode`.
+- Chưa làm: bảng màu màn đăng nhập (`login_palette.dart`) còn kiểu cũ; trạng thái kiện đóng gói giữ cách tô cũ.
+- Kiểm chứng: analyze sạch, 246 test (có test tương phản ≥ 4,5 cả sáng và tối). Chưa xem bằng mắt trên máy.
+
+### Số đếm trên menu: mục Thiếu hàng (29/11/2026, AOFP-366)
+
+- Đối chiếu `main` (0b04bf5, PR #252 của thimao12, AOFP-353): ô chọn kho đã lên thanh trên (Lấy hàng, Tồn kho) và lề chung `portal-gutter` đã xong; số đếm mới có API `GET /order-groups/shortage-count`, web chưa dùng.
+- Đã nối web: `getShortageCount`, `hooks/useShortageCount.ts`, `Sidebar` (`SHORTAGE_PATH`). Chỉ gọi khi tài khoản thấy mục menu; quyền API theo trang `order_groups`, không theo vai trò. Thao tác xong ngay trên trang thì số đổi ở lần đổi trang hoặc sau tối đa 1 phút.
+- Kiểm chứng: tsc, 97/97 vitest (+6), build đạt; eslint 18 lỗi cũ, file mới sạch; chụp Edge headless + API giả (menu mở và thu gọn). Chưa thử với BE và dữ liệu thật.
+
+### Đợt 4 — Đóng gói + Giao hàng (29/11/2026, AOFP-366)
+
+- [stated] Việt chọn phạm vi "Đóng gói + Giao hàng" (không làm đợt 5–6, không thêm số đếm menu khác).
+- Đã chuyển: `PackagingWorkbench`, `PackingSessionPanel`, `RejectedPlanPanel`, `Packing3DBoxViewer`, `BoxComparisonTable`, `GuideFeedback`, `GuideSteps`, `BoxSourceFields`, `SealPhotoPicker`, `PackagingMaterialsPage`, `ShippingPage`, `MarketplaceFulfillmentBlock`. Không đổi API / nghiệp vụ. Xoá CSS không còn dùng (`.pack-tabs*`, `.pack-aside-tabs*`, `.ship-foot-btn*`). Token mới `stage-3d*`.
+- Đổi hành vi: hỏi "Từ chối kế hoạch" dùng hộp xác nhận chung; thông báo nổi dùng `useToast` (sửa lỗi cũ: thông báo sau khi đánh giá hướng dẫn không tự tắt); hộp thao tác giao hàng nay đóng được bằng Esc / bấm nền, có hỏi trước khi bỏ dữ liệu đã nhập; ô chọn hãng thành ô chọn chung.
+- Bài học khi sửa hàng loạt bằng script: thay theo số dòng đã làm mất 2 dòng hiện lỗi ở `RejectedPlanPanel` (tsc bắt được); mốc cắt đoạn phải neo đầu dòng. Sau khi sửa phải so chuỗi / trình xử lý / `disabled` với bản gốc.
+- Kiểm chứng: tsc, 97/97 vitest (2 test phiên đóng gói đổi cách chọn trong ô chọn), build đạt; eslint 18 như trước; Edge headless + API giả: hàng đợi đóng gói sáng/tối, hộp từ chối, phiên đóng gói, vật liệu + hộp thêm thùng, giao hàng sáng/tối + hộp bắt đầu giao. Chưa bấm thao tác ghi nào, chưa thử dữ liệu thật; hộp giao thất bại / ảnh bằng chứng chưa xem bằng mắt.
+- Còn lại của issue #240: đợt 5 (màn còn lại), đợt 6 (lint CI, xoá bí danh biến cũ).
+
+### Đợt 5 + 6 — Màn còn lại, lint chặn, gỡ bí danh (29/11/2026, AOFP-366)
+
+- [stated] Việt: "thực hiện luôn các đợt còn lại".
+- **Đợt 5:** Tổng quan, Đơn (danh sách, chi tiết, ngăn bên), Trả hàng, Đồng bộ đơn, Quy tắc đóng gói, Nhân viên, Lịch sử, Hồ sơ, Admin (người dùng, phân quyền, kết nối sàn), thanh trên, menu, trang nhúng chuyển sang `components/ui` + token. Hành vi đổi: hộp tạo người dùng / mật khẩu tạm và ngăn chi tiết đơn dùng `Modal` / `Drawer` chung (đóng bằng Esc), ngắt kết nối shop hỏi bằng hộp trong app, ô chọn cùng một kiểu.
+- **Đợt 6:** sửa 18 lỗi lint cũ; thêm `fe/eslint.ui-rules.js`; bỏ `continue-on-error` của bước lint FE trong CI; xoá bí danh `--ls-*/--app-*/--brand*/--shell-*` và tên lớp cũ. Màn đăng nhập giữ bộ `--ls-*` riêng.
+- Sửa lỗi lint không dùng `eslint-disable` cho code đang chạy: reset state chuyển sang lúc render, lời chú cú ở màn đăng nhập tính từ trạng thái, `boxSourceError` sang file riêng, phím tắt trang Giao hàng gắn lại mỗi lần render. Kèm sửa: ảnh đại diện trang giới thiệu không còn giữ tên của phiên trước.
+- **Làm nốt mục E (Việt yêu cầu, sau khi đối chiếu issue thấy luật còn thiếu):** 44 vòng xoay tự viết → `Spinner`; màu theo bước gom vào `STAGE_COLOR`; thêm luật `animate-spin`, `fixed inset-0`, mã hex, `var(--ed|--stage)`; hex còn lại là dữ liệu (cảnh 3D, ô chọn màu, bản in) có `eslint-disable` kèm lý do. Báo cáo "xong cả 6 đợt" trước bước này là nói quá.
+- **CI:** `main` chưa bật bảo vệ nên lint lỗi không khoá nút merge, nhưng job `image` cần job `fe` → code lỗi lint vào `main` thì không build / deploy cả hệ thống (kể cả BE). Chạy thử job FE trên bản clone sạch (Windows, Node 26) đạt; chưa chạy trên GitHub (Ubuntu, Node 22).
+- Ngoại lệ ghi ở `UI_GUIDELINES.md`; mục "Phạm vi chờ chốt": luật còn loại trang giới thiệu, màn đăng nhập (một phần), file không dùng — rộng hơn issue cho phép, cần thimao12 đồng ý. File không nơi nào dùng (`AuthLayout`, `AuthInput`, `layout/Header`, `Hero3DCanvas`) chưa xoá.
+- Kiểm chứng: tsc, `eslint .` 0 lỗi (file thử xác nhận luật bắt được), 97/97 vitest, build đạt. So ảnh trước / sau khi gỡ bí danh trên 12 trang sáng + tối (Edge headless + API giả): không thấy đổi bố cục hay màu; phần lệch là khử răng cưa chữ, giờ quá hạn và thời điểm chụp. Thử đủ lời thoại cú ở màn đăng nhập. Chưa thử với BE và dữ liệu thật; chưa chạy workflow CI trên GitHub.
+- **Bài học:** công cụ đo nợ tự viết đã bỏ sót 23 chỗ (cỡ chữ px, hex, `.ts`); luật lint mới là thước đo chuẩn. Biểu thức trong bộ chọn của luật `no-restricted-syntax` bị mất dấu gạch chéo ngược.

@@ -10,14 +10,14 @@ Xem mọi thành phần ở cả sáng và tối: chạy `npm run dev -w fe`, m�
 |---|---|---|
 | 1 | Token, gộp biến CSS, trang `/ui` | ✅ |
 | 2 | Thành phần B4–B23 | ✅ đã có trong thư viện, các màn cũ chưa chuyển sang |
-| 3 | Khung trang, gộp 2 sidebar, thanh trên (B1–B3) | 🟡 đã gộp khung và đưa ô chọn kho lên thanh trên, còn chờ chốt số đếm trên menu |
-| 4 | Chuyển màn demo: Nhóm đơn → Kho → Đóng gói → Giao hàng | 🟡 xong Nhóm đơn (3 trang) và Kho (Lấy hàng, Tồn kho, Cấu hình kho); còn Đóng gói, Giao hàng |
-| 5 | Các màn còn lại | ⬜ |
-| 6 | Lint chặn tái phạm trong CI, xoá bí danh biến cũ | ⬜ |
+| 3 | Khung trang, gộp 2 sidebar, thanh trên (B1–B3) | ✅ đã gộp khung, đưa ô chọn kho lên thanh trên; số đếm mới có ở mục Thiếu hàng |
+| 4 | Chuyển màn demo: Nhóm đơn → Kho → Đóng gói → Giao hàng | ✅ Nhóm đơn (3 trang), Kho (Lấy hàng, Tồn kho, Cấu hình kho), Đóng gói (gồm Vật liệu đóng gói), Giao hàng |
+| 5 | Các màn còn lại | ✅ trừ phần ở mục "Ngoại lệ được giữ" và "Phạm vi chờ chốt" |
+| 6 | Lint chặn tái phạm trong CI, xoá bí danh biến cũ | ✅ |
 
-Trong lúc đợt 4–5 chưa xong, `tokens.css` còn giữ **bí danh** cho tên biến cũ (`--ls-*`, `--app-*`, `--brand*`, `--shell-*`) và các luật ghi đè trong `teal-shell.css` / `stages.css`. Không dùng chúng cho code mới.
+Bí danh biến cũ (`--ls-*`, `--app-*`, `--brand*`, `--shell-*`) và tên lớp cũ (`canvas`, `surface-1/2`, `hairline`, `ghost-border`, `success-bg`, `error`) đã xoá. `teal-shell.css` / `stages.css` còn các luật bố cục và vài luật ghi đè cho lớp Tailwind cũ.
 
-Chưa gộp: `--ed-*` (trang giới thiệu) và biến riêng của `login-scene.css`.
+Chưa gộp: `--ed-*` (trang giới thiệu) và bộ biến `--ls-*` riêng của `login-scene.css` (chỉ dùng trong màn đăng nhập).
 
 ### Khung trang (B1–B3)
 
@@ -29,7 +29,7 @@ Chưa gộp: `--ed-*` (trang giới thiệu) và biến riêng của `login-scen
 | Thanh trên | `components/portal/PortalTopBar.tsx` | mỗi trang truyền `breadcrumbs`. Lấy hàng và Tồn kho truyền ô chọn qua `warehouseControl` |
 | Menu tài khoản | `components/layout/AccountMenu.tsx` | hồ sơ, đổi sáng / tối, đăng xuất |
 
-Lấy hàng và Tồn kho dùng cách lưu lựa chọn kho hiện có. Cấu hình kho chọn bản ghi từ danh sách quản trị của trang. Số đếm cạnh mục menu cần chốt mục hiển thị và nguồn tổng từ API.
+Lấy hàng và Tồn kho dùng cách lưu lựa chọn kho hiện có. Cấu hình kho chọn bản ghi từ danh sách quản trị của trang. Số đếm cạnh mục menu hiện chỉ có ở **Thiếu hàng** (`GET /order-groups/shortage-count`, `hooks/useShortageCount.ts`: lấy lại khi đổi trang và mỗi phút lúc tab đang hiện; bằng 0 hoặc lỗi khi chưa có số thì ẩn; trên 99 hiện `99+`). Muốn thêm số cho mục khác thì cần API trả tổng, không đếm từ danh sách đã phân trang.
 
 Trang mới phải có `PortalTopBar`: nút mở menu trên màn hẹp và nút đăng xuất nằm ở đó.
 
@@ -52,14 +52,13 @@ Ví dụ: `bg-surface`, `text-ink-muted`, `border-line`, `bg-danger-soft`.
 
 | Cũ | Mới |
 |---|---|
-| `var(--ls-ink)`, `text-slate-900/800` | `text-ink` |
+| `text-slate-900/800` | `text-ink` |
 | `text-slate-700/600` | `text-ink-muted` |
-| `var(--ls-muted)`, `text-slate-500/400` | `text-ink-subtle` |
-| `var(--ls-card)`, `var(--ls-panel)`, `bg-white`, `bg-surface-1` | `bg-surface` |
-| `var(--ls-subtle)`, `bg-slate-50/100`, `bg-surface-2` | `bg-surface-alt` |
-| `bg-canvas` (nền trang) | `bg-surface-sunken` |
-| `var(--ls-card-border)`, `border-slate-200`, `border-hairline` | `border-line` |
-| `var(--ls-cta)`, `bg-teal-700` | `bg-primary` |
+| `text-slate-500/400` | `text-ink-subtle` |
+| `bg-white` | `bg-surface` |
+| `bg-slate-50/100` | `bg-surface-alt` |
+| `border-slate-200` | `border-line` |
+| `bg-teal-700` | `bg-primary` |
 | `emerald-*` | `success` / `success-soft` |
 | `amber-*` | `warning` / `warning-soft` |
 | `rose-*`, `red-*` | `danger` / `danger-soft` |
@@ -94,6 +93,7 @@ Ví dụ: `bg-surface`, `text-ink-muted`, `border-line`, `bg-danger-soft`.
 | Xác nhận | `ConfirmDialog` | hành động không hoàn tác thêm `danger`, mô tả hậu quả |
 | Thông báo nổi | `useToast()` từ `toast-context` | `ToastProvider` đã gắn ở `App.tsx`. Tự ẩn 4 giây, lỗi 6 giây, tối đa 3 |
 | Cảnh báo trong trang | `Alert` | |
+| Ô chọn trong form đọc bằng `FormData` | `Select` + `<input type="hidden" name>` | xem `FormSelect` ở `PackagingMaterialsPage`; `Select` không có `name` |
 | Chú thích | `Tooltip` | thay thuộc tính `title`; con phải là một điều khiển nhận focus; `side="right"` cho menu |
 | Đang tải | `Spinner`; lần đầu tải bảng / thẻ dùng `Skeleton` | |
 | Rỗng | `EmptyState` | |
@@ -109,6 +109,37 @@ Màu theo bước xử lý (lấy hàng, đóng gói, giao, hoàn — chốt 04/
 4. Mỗi vùng có 1 nút `primary`; hành động phụ `secondary` hoặc `ghost`; xoá / huỷ không hoàn tác dùng `danger` + `ConfirmDialog`.
 5. Trạng thái nghiệp vụ luôn qua `StatusBadge`.
 6. Bảng số liệu: số căn phải, đơn vị cm và kg, không hiện mã ID thô.
+
+## Lint chặn tái phạm
+
+Luật ở `fe/eslint.ui-rules.js`; CI chạy `npm run lint` trong `fe/`. Lỗi lint làm job FE đỏ. Nhánh `main` chưa bật bảo vệ nên nút merge không bị khoá, nhưng job build và deploy cần job FE: code lỗi lint lọt vào `main` thì cả hệ thống không deploy được.
+
+| Bị chặn | Phạm vi |
+|---|---|
+| màu bảng Tailwind, `dark:`, `var(--ls/--ed/--app/--brand/--shell/--stage…)`, `text-[…px]` | `fe/src` |
+| mã màu hex trong chuỗi | `fe/src`, trừ màn đăng nhập |
+| `animate-spin`, `fixed inset-0` | `fe/src`, trừ màn đăng nhập |
+| `window.confirm` / `alert` / `prompt` | `fe/src` |
+| `<button>`, `<input>` (trừ `file`, `hidden`), `<select>`, `<textarea>`, `<table>` | `fe/src`, trừ màn đăng nhập |
+
+Ngoài phạm vi: `components/ui/`, `components/packing/scene/`, trang giới thiệu, file không dùng, test. Màu theo bước truyền qua `style` thì lấy từ `STAGE_COLOR` trong `lib/stage-colors.ts`. Luật chỉ đọc file `.ts` / `.tsx`, không đọc `.css`. Cần ngoại lệ thì ghi `eslint-disable-next-line no-restricted-syntax -- <lý do>`.
+
+## Ngoại lệ được giữ
+
+- Nhóm màn đăng nhập (đăng nhập, quên / đặt lại / đổi mật khẩu, đăng ký, trang trả về OAuth): thiết kế riêng trong `login-scene.css`, được dùng thẻ thô nhưng vẫn phải dùng token màu.
+- Trang giới thiệu (`components/landing/`, `components/marketing/`) có bảng màu riêng. `AuthLayout`, `AuthInput`, `layout/Header`, `Hero3DCanvas` hiện không trang nào dùng.
+- `lib/recipient-color.ts`: sáu màu chỉ để phân biệt người nhận (chốt 04/11).
+- Màu là dữ liệu: màu món hàng và màu phân biệt đơn trong cảnh 3D (`product-models.ts`, `utils/packing-layout.ts`), giá trị mặc định ô chọn màu sản phẩm (`CatalogPanels`).
+- Bản in của trang Trả hàng viết HTML và CSS dạng chuỗi (cửa sổ in không có token). Bảng ẩn cho trình đọc màn hình ở `RevenueChart`.
+- `EmbedPackingPage` phủ toàn màn hình vì nhúng trong app mobile; lớp phủ menu của `Sidebar` dùng Radix.
+- Ô chọn file ẩn (`ProofPhotoPicker`, `SealPhotoPicker`) và ô ẩn mang giá trị cho form.
+- Cảnh 3D (`components/packing/scene/`): màu vật liệu viết bằng mã hex. Khung bao quanh cảnh dùng token `stage-3d*` (nền tối ở cả hai giao diện, không theo `.dark`).
+- Chữ trắng đè lên hình camera (`CameraCapture`).
+- Thanh lọc trạng thái ở trang Giao hàng giữ khung kéo ngang riêng, không dùng `Tabs`: `Tabs` đổi tab ngay khi nhấn chuột xuống nên kéo để cuộn sẽ đổi tab.
+
+## Phạm vi chờ chốt
+
+Mục E của issue #240 áp cho toàn bộ `pages/**` và `components/**`, chỉ trừ `components/ui/` và cảnh 3D. Luật hiện tại loại thêm trang giới thiệu, `AuthLayout`, `AuthInput`, `layout/Header`; màn đăng nhập chỉ bị chặn về màu lớp và hộp thoại trình duyệt. Cần người phụ trách issue đồng ý, hoặc chuyển tiếp các phần này.
 
 ## Hỏi xác nhận
 
