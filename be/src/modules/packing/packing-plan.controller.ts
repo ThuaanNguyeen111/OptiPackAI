@@ -912,10 +912,11 @@ export class PackingPlanController {
   }
 
   @Get('parcels/:parcelNo/guide/trace')
-  @Roles(UserRole.PACKAGING_STAFF, UserRole.STORE_OWNER, UserRole.ADMIN)
+  @Roles(UserRole.ADMIN)
   @ApiOperation({
     summary:
-      '(05/11/2026) Lần viết hướng dẫn gần nhất của 1 kiện: system prompt, JSON dữ kiện đã gửi AI, phản hồi thô, model, ví dụ mẫu đã dùng. null = chưa viết / quá 30 ngày.',
+      'Xem dữ liệu tạo hướng dẫn đóng gói gần nhất của kiện.',
+    description: 'Dành cho Admin. Trace trả về null khi chưa tạo hướng dẫn hoặc dữ liệu đã hết hạn lưu trữ.',
   })
   async guideTrace(
     @Param('groupId') groupId: string,

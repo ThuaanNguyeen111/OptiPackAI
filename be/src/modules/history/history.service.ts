@@ -467,7 +467,7 @@ export class HistoryService {
       const bin = bins.get(String(r.bin_location_id)) ?? '?';
       const n = Math.abs(num(r.delta));
       const group = r.ref_type === 'order_group' ? idStr(r.ref_id) : null;
-      const forGroup = group ? ` cho nhóm đơn …${group.slice(-10)}` : '';
+      const forGroup = group ? ' cho nhóm đơn' : '';
       const summaries: Record<string, string> = {
         assign_initial: `Gán ${sku} vào ô ${bin} — tồn ban đầu ${String(n)}`,
         receive: `Nhập thêm ${String(n)} ${sku} vào ô ${bin} (tồn ${String(r.quantity_before)} → ${String(r.quantity_after)})`,

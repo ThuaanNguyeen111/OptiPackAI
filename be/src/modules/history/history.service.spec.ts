@@ -68,7 +68,7 @@ describe('HistoryService (23/10/2026)', () => {
     expect(res.nextBefore).toBe(res.items[1]?.occurredAt.toISOString());
     expect(res.items[1]).toMatchObject({
       category: 'picking',
-      summary: 'Lấy 2 AOPOLO-010-DEN-L từ ô KA-D1-T01-T01-1 cho nhóm đơn …g1',
+      summary: 'Lấy 2 AOPOLO-010-DEN-L từ ô KA-D1-T01-T01-1 cho nhóm đơn',
       actor: { name: 'Hải Phượng', role: 'Nhân viên kho' },
     });
   });

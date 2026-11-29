@@ -34,6 +34,7 @@ import {
   type ReturnRequest,
 } from '../types/returns'
 import { formatDateTime } from '../utils/format'
+import { displayRef } from '../utils/displayRef'
 
 function shortId(id: string): string {
   return id.length > 10 ? id.slice(-10) : id
@@ -479,7 +480,7 @@ export function ReturnsPage({
                           )}
                         >
                           <td className="px-4 py-3 font-mono text-xs font-semibold">
-                            {row.rmaCode || shortId(row.id)}
+                            {displayRef(row.rmaCode)}
                           </td>
                           <td className="px-3 py-3 text-xs">
                             {typeLabel

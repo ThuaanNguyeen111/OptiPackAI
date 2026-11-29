@@ -16,6 +16,7 @@ import {
   type ManualUnit,
 } from './manual-pack-draft'
 import { formatDateTime } from '../../utils/format'
+import { displayRef } from '../../utils/displayRef'
 
 /**
  * AOFP-322 — kế hoạch bị từ chối: nhóm về `picked`, cron không tự tính lại. Thẻ này là
@@ -272,7 +273,7 @@ function ManualPackForm({
         return (
           <fieldset key={order.orderId} className="space-y-2 rounded-lg border border-hairline p-2">
             <legend className="px-1 text-xs font-semibold text-ink">
-              {t('Đơn', 'Order')} {order.platformOrderId ?? order.orderId.slice(-6)}
+              {t('Đơn', 'Order')} {displayRef(order.platformOrderId)}
               {order.recipientName ? ` · ${order.recipientName}` : ''}
             </legend>
             {mine.map((p) => (

@@ -50,6 +50,7 @@ import { usePortal } from '../context/use-portal'
 import { cn } from '../lib/cn'
 import { formatApiError, getApiErrorCode } from '../lib/api'
 import { formatDateTime } from '../utils/format'
+import { displayRef } from '../utils/displayRef'
 import { newClientEventId } from '../utils/client-event-id'
 import type {
   BinLocationRecord,
@@ -180,7 +181,7 @@ export function WarehouseInventoryPage() {
         const zone = bin ? zoneById.get(bin.zoneId) : undefined
         return {
           ...row,
-          binLabel: bin?.binCode || row.binCode || row.binLocationId.slice(-8),
+          binLabel: displayRef(bin?.binCode || row.binCode, vi ? 'Chưa có mã' : 'No code'),
           zoneCode: zone?.zoneCode ?? '',
           capacity: bin?.capacity ?? null,
           pickSequence: bin?.pickSequence ?? null,
@@ -194,7 +195,7 @@ export function WarehouseInventoryPage() {
         if (b.pickSequence !== null) return 1
         return a.binLabel.localeCompare(b.binLabel, 'en')
       })
-  }, [current, binById, zoneById])
+  }, [current, binById, zoneById, vi])
 
   const filteredRows = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -1048,7 +1049,7 @@ function LotCatalog({
                       ) : null}
                     </TableCell>
                     <TableCell className="font-mono text-xs">
-                      {binCodeOf(lot.binLocationId) || lot.binLocationId.slice(-8)}
+                      {displayRef(binCodeOf(lot.binLocationId), vi ? 'Chưa có mã' : 'No code')}
                     </TableCell>
                     <TableCell className="text-right text-xs tabular-nums">
                       {lot.quantityRemaining}/{lot.quantityReceived}
@@ -1256,7 +1257,7 @@ function ReceiptCatalog({
                   <span>
                     <span className="font-medium text-ink">{line.sellerSku}</span>
                     <span className="block font-mono text-xs text-ink-muted">
-                      {binCodeOf(line.binLocationId) || line.binLocationId.slice(-8)}
+                      {displayRef(binCodeOf(line.binLocationId), vi ? 'Chưa có mã' : 'No code')}
                     </span>
                   </span>
                   <span className="tabular-nums text-ink">{line.quantity}</span>

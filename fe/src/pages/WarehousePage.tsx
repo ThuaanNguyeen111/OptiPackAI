@@ -611,7 +611,6 @@ export function WarehousePage() {
   const [warehouseId, setWarehouseId] = useState(() => readStoredWarehouseId())
   const [returnQueueCount, setReturnQueueCount] = useState(0)
   const [returnsRefresh, setReturnsRefresh] = useState(0)
-  const [warehouseDraft, setWarehouseDraft] = useState(() => readStoredWarehouseId())
   const [warehouseListBlocked, setWarehouseListBlocked] = useState(false)
 
   const [group, setGroup] = useState<OrderGroup | null>(null)
@@ -702,8 +701,8 @@ export function WarehousePage() {
           setWarehouseListBlocked(false)
           setWarehouseId((current) => {
             if (current && rows.some((row) => row.id === current)) return current
-            const next = rows[0]?.id ?? current
-            if (next) writeStoredWarehouseId(next)
+            const next = rows[0]?.id ?? ''
+            writeStoredWarehouseId(next)
             return next
           })
         })
@@ -927,7 +926,6 @@ export function WarehousePage() {
         const pickWarehouseId = homeWarehouseId || currentWarehouseId
         if (homeWarehouseId && homeWarehouseId !== currentWarehouseId) {
           setWarehouseId(homeWarehouseId)
-          setWarehouseDraft(homeWarehouseId)
           writeStoredWarehouseId(homeWarehouseId)
         }
         if (together && together.length >= 2) {
@@ -1157,13 +1155,6 @@ export function WarehousePage() {
     navigate(`/app/warehouse?groupId=${next.id}`)
   }, [tabGroups, selectedId, navigate, showToast, vi])
 
-  function applyWarehouseId() {
-    const next = warehouseDraft.trim()
-    setWarehouseId(next)
-    writeStoredWarehouseId(next)
-    showToast(vi ? 'Đã gắn mã kho cho phiên lấy hàng.' : 'Warehouse id saved for picking.')
-  }
-
   function applyPickedQtyToTrays(line: PickLine, qty: number) {
     const allocations = line.order_allocations ?? []
     if (allocations.length >= 2) {
@@ -1355,7 +1346,6 @@ export function WarehousePage() {
           const home = usableWarehouseId(group.warehouseId, warehouses)
           if (home) {
             setWarehouseId(home)
-            setWarehouseDraft(home)
             writeStoredWarehouseId(home)
           } else {
             setActionError(
@@ -1794,38 +1784,20 @@ export function WarehousePage() {
 
               <div className="flex min-w-[12rem] max-w-[18rem] items-center gap-1.5">
                 <Warehouse aria-hidden className="size-4 shrink-0 text-ink-subtle" />
-                {warehouses.length > 0 ? (
-                  <Select
-                    aria-label={vi ? 'Kho đang lấy hàng' : 'Active warehouse'}
-                    placeholder={vi ? 'Chọn kho' : 'Choose warehouse'}
-                    value={warehouseId}
-                    onChange={(value) => {
-                      setWarehouseId(value)
-                      setWarehouseDraft(value)
-                      writeStoredWarehouseId(value)
-                    }}
-                    options={warehouses.map((row) => ({
-                      value: row.id,
-                      label: `${row.warehouseCode} · ${row.warehouseName}`,
-                    }))}
-                  />
-                ) : (
-                  <>
-                    <Input
-                      value={warehouseDraft}
-                      onChange={(e) => setWarehouseDraft(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') applyWarehouseId()
-                      }}
-                      placeholder={vi ? 'ObjectId kho…' : 'Warehouse id…'}
-                      aria-label={vi ? 'Kho đang lấy hàng' : 'Active warehouse'}
-                      className="font-mono"
-                    />
-                    <Button className="shrink-0" onClick={applyWarehouseId}>
-                      {vi ? 'Dùng' : 'Use'}
-                    </Button>
-                  </>
-                )}
+                <Select
+                  aria-label={vi ? 'Kho đang lấy hàng' : 'Active warehouse'}
+                  placeholder={vi ? 'Chọn kho' : 'Choose warehouse'}
+                  disabled={warehouses.length === 0}
+                  value={warehouseId}
+                  onChange={(value) => {
+                    setWarehouseId(value)
+                    writeStoredWarehouseId(value)
+                  }}
+                  options={warehouses.map((row) => ({
+                    value: row.id,
+                    label: `${row.warehouseCode} · ${row.warehouseName}`,
+                  }))}
+                />
               </div>
 
               <Button
@@ -1851,8 +1823,8 @@ export function WarehousePage() {
                   ? 'Không tải được danh sách kho. Nhờ Admin kiểm tra quyền của tài khoản này.'
                   : 'Could not load warehouses. Ask an Admin to check this account’s access.'
                 : vi
-                  ? 'Chưa chọn kho: vẫn xem SKU, nhưng quét trừ tồn / báo thiếu cần warehouse_id.'
-                  : 'No warehouse selected: you can view SKUs, but pick/report-missing need warehouse_id.'}
+                  ? 'Chọn kho để quét lấy hàng hoặc báo thiếu.'
+                  : 'Choose a warehouse to scan items or report missing stock.'}
             </p>
           ) : null}
 
@@ -1892,8 +1864,8 @@ export function WarehousePage() {
               </p>
               <p className="mt-1 text-sm text-ink-muted">
                 {vi
-                  ? 'Đơn mới hiện ngay khi có nhóm (không đợi duyệt thùng). Nếu trống: Admin sync Lazada và chờ cron backfill order_groups.'
-                  : 'New groups show as soon as they exist (no packing-plan gate). Empty? Admin syncs Lazada and wait for order-group backfill.'}
+                  ? 'Admin có thể bấm Đồng bộ đơn ở trang Đồng bộ sàn. Nhóm đơn mới sẽ hiện sau vài phút.'
+                  : 'An admin can sync orders on the Order sync page. New groups will appear in a few minutes.'}
               </p>
             </div>
           ) : (

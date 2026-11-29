@@ -6,6 +6,7 @@ import { Features } from '../../role-permissions/feature-scope';
 import type { RolePermissionsService } from '../../role-permissions/role-permissions.service';
 import { Roles } from '../decorators/roles.decorator';
 import { RolesGuard } from './roles.guard';
+import { PackingPlanController } from '../../packing/packing-plan.controller';
 
 @Features('packing', 'picking')
 @Controller('demo')
@@ -82,5 +83,14 @@ describe('RolesGuard', () => {
   it('endpoint chỉ Admin không mở được bằng bật trang', async () => {
     const guard = new RolesGuard(reflector, permissions({ [UserRole.STORE_OWNER]: ['packing', 'picking'] }));
     await expect(guard.canActivate(ctx(DemoController, adminOnly, { role: UserRole.STORE_OWNER }))).rejects.toThrow(ForbiddenException);
+  });
+
+  it('chỉ Admin được xem dữ liệu AI của kiện', async () => {
+    const trace = Object.getOwnPropertyDescriptor(PackingPlanController.prototype, 'guideTrace')?.value as unknown;
+    const guard = new RolesGuard(reflector, permissions({ [UserRole.STORE_OWNER]: ['packing'] }));
+    for (const role of [UserRole.PACKAGING_STAFF, UserRole.STORE_OWNER]) {
+      await expect(guard.canActivate(ctx(PackingPlanController, trace, { role }))).rejects.toThrow(ForbiddenException);
+    }
+    await expect(guard.canActivate(ctx(PackingPlanController, trace, { role: UserRole.ADMIN }))).resolves.toBe(true);
   });
 });

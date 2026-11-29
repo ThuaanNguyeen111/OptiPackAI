@@ -32,6 +32,7 @@ import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
 import { Input } from '../components/ui/Input'
 import { formatLotReceived } from '../utils/format'
+import { displayRef } from '../utils/displayRef'
 import {
   Table,
   TableBody,
@@ -2423,7 +2424,7 @@ function StockTab({
         const destinations = api.allBins.filter(
           (bin) => bin.id !== row.binLocationId && bin.isActive,
         )
-        const binLabel = row.binCode || row.binLocationId.slice(-8)
+        const binLabel = displayRef(row.binCode, vi ? 'Chưa có mã' : 'No code')
         return (
           <article
             key={row.id}

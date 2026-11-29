@@ -113,7 +113,6 @@ export function ProfilePage() {
   const [department, setDepartment] = useState('')
   const [mfaEnabled, setMfaEnabled] = useState(false)
   const [roleLabel, setRoleLabel] = useState('')
-  const [userId, setUserId] = useState('')
   const [joinedAt, setJoinedAt] = useState<string | undefined>()
   const [loadingProfile, setLoadingProfile] = useState(true)
 
@@ -165,7 +164,6 @@ export function ProfilePage() {
             ? USER_ROLE_LABELS[profile.role].vi
             : USER_ROLE_LABELS[profile.role].en,
         )
-        setUserId(profile.id)
         setJoinedAt(profile.createdAt)
       })
       .catch((err: unknown) => {
@@ -385,7 +383,6 @@ export function ProfilePage() {
                     email={email}
                     phone={phone}
                     mfaEnabled={mfaEnabled}
-                    userId={userId}
                     joinedAt={joinedAt}
                     loading={loadingProfile}
                     vi={vi}
