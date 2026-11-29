@@ -27,15 +27,22 @@ describe('sheet-fold', () => {
     foldSheets([sheet], 0, 0.001, Math.PI)
     const pos = mesh.geometry.attributes.position as BufferAttribute
     const nor = mesh.geometry.attributes.normal as BufferAttribute
+    // Gộp kiểm tra (lưới đã chia có hàng nghìn đỉnh — expect từng đỉnh quá chậm).
+    let minX = Infinity
+    let maxX = -Infinity
+    let flippedWrong = 0
     for (let i = 0; i < pos.count; i++) {
-      expect(pos.getX(i)).toBeLessThanOrEqual(1e-6)
-      expect(pos.getX(i)).toBeGreaterThanOrEqual(-0.5 - 1e-6)
+      minX = Math.min(minX, pos.getX(i))
+      maxX = Math.max(maxX, pos.getX(i))
       // Mặt trên của nửa lật sang phải quay xuống dưới.
-      if (sheet.rest[i * 3] > 0.01 && sheet.restNormal && sheet.restNormal[i * 3 + 1] > 0.9) {
-        expect(nor.getY(i)).toBeLessThan(-0.9)
-      }
+      if (sheet.rest[i * 3] > 0.01 && sheet.restNormal && sheet.restNormal[i * 3 + 1] > 0.9 && nor.getY(i) > -0.9) flippedWrong++
     }
+    expect(maxX).toBeLessThanOrEqual(1e-6)
+    expect(minX).toBeGreaterThanOrEqual(-0.5 - 1e-6)
+    expect(flippedWrong).toBe(0)
     foldSheets([sheet], 0, 0.001, 0)
-    for (let i = 0; i < pos.count; i++) expect(pos.getX(i)).toBeCloseTo(sheet.rest[i * 3], 6)
+    let drift = 0
+    for (let i = 0; i < pos.count; i++) drift = Math.max(drift, Math.abs(pos.getX(i) - sheet.rest[i * 3]))
+    expect(drift).toBeLessThan(1e-6)
   })
 })

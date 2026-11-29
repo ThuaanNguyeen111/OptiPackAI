@@ -1,5 +1,5 @@
 import { Matrix3, Matrix4, Vector3, type BufferAttribute, type BufferGeometry, type Mesh } from 'three'
-import { TessellateModifier } from 'three/examples/jsm/modifiers/TessellateModifier.js'
+import { densifyGeometry } from './densify'
 
 /** Một mesh của tấm vật liệu: toạ độ / pháp tuyến lúc nằm phẳng + ma trận sang khung gốc của file. */
 export type Sheet = {
@@ -52,15 +52,14 @@ export function foldSheets(sheets: Sheet[], hingeX: number, hingeY: number, angl
   }
 }
 
-/** Chia nhỏ hình học cho đủ đỉnh dọc chiều gập (cạnh dài nhất ≤ span / FOLD_SEGMENTS). */
+/** Chia nhỏ hình học cho đủ đỉnh dọc chiều gập (cạnh dài nhất ≤ span / FOLD_SEGMENTS). Trả bản riêng để ghi đè toạ độ. */
 export function tessellateForFold(geometry: BufferGeometry, span: number): BufferGeometry {
-  const maxEdge = Math.max(span / FOLD_SEGMENTS, 1e-6)
-  return new TessellateModifier(maxEdge, 10).modify(geometry)
+  return densifyGeometry(geometry, Math.max(span / FOLD_SEGMENTS, 1e-6)).clone()
 }
 
 /** Chuẩn bị một mesh để gập: chia nhỏ hình học (bản mới, không đụng file trong cache) và lưu trạng thái phẳng. */
 export function prepareSheet(mesh: Mesh, toRoot: Matrix4, span: number): Sheet {
-  // span đo trong khung gốc; cạnh của TessellateModifier đo trong khung mesh.
+  // span đo trong khung gốc; cạnh khi chia đo trong khung mesh.
   const scale = new Vector3().setFromMatrixScale(toRoot).x || 1
   const geometry = tessellateForFold(mesh.geometry, span / scale)
   mesh.geometry = geometry

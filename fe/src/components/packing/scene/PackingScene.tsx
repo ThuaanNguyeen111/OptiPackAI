@@ -25,6 +25,7 @@ import { buildPrimitive, type PrimitiveSpec } from './primitives'
 import { usePrimitiveEnvMap } from './primitive-env'
 import { useMaterialLooks, type PackagingModelUrls } from '../use-packaging-models'
 import { applyTint, tintOwned } from './material-look'
+import { FOLD_SEGMENTS, densifyMeshes } from './densify'
 import type { MaterialLook } from '../../../api/packaging-materials.api'
 
 const NO_OVERRIDES: Partial<Record<string, string>> = {}
@@ -299,6 +300,8 @@ function AutoFoldBody({ url, size, bend, axis }: { url: string; size: Vec3; bend
   const gltf = useGLTF(url)
   const root = useMemo(() => {
     const r = gltf.scene.clone(true)
+    // Shader gập chỉ dời đỉnh: lưới thưa phải chia nhỏ trước, nếu không mặt bị kéo xiên thành tam giác.
+    densifyMeshes(r)
     r.traverse((o) => {
       if (!(o instanceof Mesh)) return
       o.material = Array.isArray(o.material) ? o.material.map((m) => withBend(m, bend)) : withBend(o.material, bend)
@@ -363,7 +366,8 @@ function AutoZipSleeve({
   const dims: Vec3 = [size[0] * (axis === 0 ? 0.995 : 1.03), size[1] * 1.06, size[2] * (axis === 2 ? 0.995 : 1.03)]
   return (
     <mesh visible={visible} material={material}>
-      <boxGeometry args={dims} />
+      {/* Đủ đoạn dọc hai trục gập — hộp 1 đoạn bị shader gập kéo thành tam giác. */}
+      <boxGeometry args={[...dims, FOLD_SEGMENTS, 4, FOLD_SEGMENTS]} />
     </mesh>
   )
 }
@@ -398,10 +402,12 @@ function ModelBody({
   const zipLook = useContext(MaterialLooks)[zipCode ?? '']
   const zipColor = zipLook?.color ?? null
   const zipOpacity = zipLook?.opacity ?? null
-  const rig = useMemo(
-    () => new ItemRig(gltf.scene, gltf.animations[0], model.kind, withZip, Boolean(model.prepStep)),
-    [gltf, model.kind, withZip, model.prepStep],
-  )
+  const rig = useMemo(() => {
+    const r = new ItemRig(gltf.scene, gltf.animations[0], model.kind, withZip, Boolean(model.prepStep))
+    // Đáy túi zip / rãnh khoá trong file chỉ 24 đỉnh: chia nhỏ trước khi shader gập uốn.
+    densifyMeshes(r.root)
+    return r
+  }, [gltf, model.kind, withZip, model.prepStep])
   useEffect(() => {
     rig.root.traverse((obj) => {
       if (!(obj instanceof Mesh)) return
