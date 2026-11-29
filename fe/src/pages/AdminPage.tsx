@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useToast } from '../components/ui/toast-context'
+import type { NoticeTone } from '../components/ui/tone-styles'
 import { Plus, Search, Shield, UserCheck, UserX, Users } from 'lucide-react'
 import { checkHealth } from '../api/health.api'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
+import { PageHeader } from '../components/ui/PageHeader'
 import { Button } from '../components/ui/Button'
 import { usePortal } from '../context/use-portal'
 import { useAdminUsers } from '../hooks/useAdminUsers'
-import { AdminToast } from '../modules/admin/components/AdminToast'
 import { TempPasswordDialog } from '../modules/admin/components/TempPasswordDialog'
 import { UserManagementTable } from '../modules/admin/components/UserManagementTable'
 import { Role, getUserLockState } from '../types/admin'
@@ -17,7 +19,7 @@ export default function AdminPage() {
   const api = useAdminUsers()
   const [query, setQuery] = useState('')
   const [creating, setCreating] = useState(false)
-  const [toast, setToast] = useState<string | null>(null)
+  const { toast: pushToast } = useToast()
   const [tempPw, setTempPw] = useState<{
     email: string
     temporaryPassword: string
@@ -52,9 +54,8 @@ export default function AdminPage() {
     }
   }, [api.users, api.total])
 
-  function showToast(message: string) {
-    setToast(message)
-    window.setTimeout(() => setToast(null), 2800)
+  function showToast(message: string, tone: NoticeTone = 'success') {
+    pushToast({ message, tone })
   }
 
   return (
@@ -68,12 +69,10 @@ export default function AdminPage() {
       />
       <main className="flex-1 overflow-auto portal-gutter py-6">
         <div className="mx-auto max-w-6xl space-y-4">
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-xl font-semibold tracking-tight text-ink">
-                {vi ? 'Quản trị người dùng' : 'User administration'}
-              </h1>
-              {apiOnline !== null ? (
+          <PageHeader
+            title={vi ? 'Quản trị người dùng' : 'User administration'}
+            titleExtra={
+              apiOnline !== null ? (
                 <span
                   className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium ${
                     apiOnline
@@ -94,8 +93,9 @@ export default function AdminPage() {
                       ? 'API offline'
                       : 'API offline'}
                 </span>
-              ) : null}
-            </div>
+              ) : null
+            }
+            actions={
             <Button
               variant="primary"
               className="h-9 min-h-9"
@@ -104,7 +104,8 @@ export default function AdminPage() {
               <Plus className="h-4 w-4" />
               {vi ? 'Tạo tài khoản' : 'Create account'}
             </Button>
-          </div>
+            }
+          />
 
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             {[
@@ -131,7 +132,7 @@ export default function AdminPage() {
             ].map((card) => (
               <div
                 key={card.label}
-                className="rounded-xl border border-line bg-surface p-5"
+                className="rounded-lg border border-line bg-surface p-5"
               >
                 <card.icon
                   className="h-4 w-4 text-primary-hover"
@@ -217,8 +218,6 @@ export default function AdminPage() {
           />
         </div>
       </main>
-
-      {toast ? <AdminToast message={toast} onClose={() => setToast(null)} /> : null}
       {tempPw ? (
         <TempPasswordDialog
           email={tempPw.email}

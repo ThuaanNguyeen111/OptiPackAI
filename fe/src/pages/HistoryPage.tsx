@@ -1,7 +1,7 @@
 import { useAbortPrevious } from '../hooks/useAbortPrevious'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Clock, Download, RefreshCw } from 'lucide-react'
+import { Download, RefreshCw } from 'lucide-react'
 import {
   exportHistoryCsv,
   getOrderGroupTimeline,
@@ -14,6 +14,7 @@ import {
 } from '../api/history.api'
 import { fetchUsers } from '../api/users.api'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
+import { PageHeader } from '../components/ui/PageHeader'
 import { Button } from '../components/ui/Button'
 import { Input } from '../components/ui/Input'
 import { QueuePaginationBar } from '../components/ui/QueuePaginationBar'
@@ -272,12 +273,11 @@ export function HistoryPage({
 
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto portal-gutter py-6">
         <div className="mx-auto flex h-full w-full max-w-7xl flex-col">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <h1 className="flex items-center gap-2 text-lg font-bold text-ink">
-              <Clock className="h-5 w-5 text-primary" />
-              {vi ? 'Lịch sử thao tác' : 'Activity history'}
-            </h1>
-            <div className="flex flex-wrap gap-2">
+          <PageHeader
+            className="mb-4 items-center"
+            title={vi ? 'Lịch sử thao tác' : 'Activity history'}
+            actions={
+              <>
               <Button
                 variant="secondary"
                 onClick={() =>
@@ -297,8 +297,9 @@ export function HistoryPage({
                   {vi ? 'Xuất CSV' : 'Export CSV'}
                 </Button>
               ) : null}
-            </div>
-          </div>
+              </>
+            }
+          />
 
           <div className="mb-4 flex gap-2">
             <Button variant={tab === 'list' ? 'primary' : 'secondary'} onClick={() => setTab('list')}>

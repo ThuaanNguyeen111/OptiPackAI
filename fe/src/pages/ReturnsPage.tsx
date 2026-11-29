@@ -1,5 +1,8 @@
+import { StatusBadge } from '../components/ui/StatusBadge'
 import { useAbortPrevious } from '../hooks/useAbortPrevious'
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useToast } from '../components/ui/toast-context'
+import type { NoticeTone } from '../components/ui/tone-styles'
 import {
   AlertTriangle,
   CheckCircle2,
@@ -19,12 +22,11 @@ import {
 import { useAuth } from '../context/use-auth'
 import { UserRole } from '../types/auth'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
-import { Badge } from '../components/ui/Badge'
+import { PageHeader } from '../components/ui/PageHeader'
 import { Button } from '../components/ui/Button'
 import { usePortal } from '../context/use-portal'
 import { formatApiError, isRequestCanceled } from '../lib/api'
 import { cn } from '../lib/cn'
-import { returnStatusTone } from '../lib/stage-colors'
 import { useLocalQueuePagination } from '../hooks/useLocalQueuePagination'
 import { QueuePaginationBar } from '../components/ui/QueuePaginationBar'
 import {
@@ -36,7 +38,7 @@ import { formatDateTime } from '../utils/format'
 import { displayRef } from '../utils/displayRef'
 import { Input, Textarea } from '../components/ui/Input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/Table'
-import { Spinner } from '../components/ui/Spinner'
+import { Spinner, LoadingSkeleton } from '../components/ui/Spinner'
 
 const STATUS_FILTERS = [
   'requested',
@@ -130,7 +132,11 @@ export function ReturnsPage({
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [actionNote, setActionNote] = useState('')
-  const [toast, setToast] = useState<string | null>(null)
+  const { toast: pushToast } = useToast()
+  const showToast = useCallback(
+    (message: string, tone: NoticeTone = 'success') => pushToast({ message, tone }),
+    [pushToast],
+  )
 
   const nextSignal = useAbortPrevious()
 
@@ -163,12 +169,6 @@ export function ReturnsPage({
     }, 0)
     return () => window.clearTimeout(timer)
   }, [load])
-
-  useEffect(() => {
-    if (!toast) return
-    const t = window.setTimeout(() => setToast(null), 4000)
-    return () => window.clearTimeout(t)
-  }, [toast])
 
   const visibleItems = useMemo(
     () => items.filter((row) => slipMatchesQuery(row, query)),
@@ -225,7 +225,7 @@ export function ReturnsPage({
                .join('')}</tbody></table>`,
           )
     if (!printed) {
-      setToast(vi ? 'Không mở được hộp thoại in.' : 'Could not open the print dialog.')
+      showToast(vi ? 'Không mở được hộp thoại in.' : 'Could not open the print dialog.', 'danger')
     }
   }
 
@@ -237,11 +237,11 @@ export function ReturnsPage({
         expected_version: selected.version,
         note: actionNote.trim() || undefined,
       })
-      setToast(vi ? 'Đã duyệt phiếu trả hàng.' : 'Return request approved.')
+      showToast(vi ? 'Đã duyệt phiếu trả hàng.' : 'Return request approved.')
       setActionNote('')
       await load()
     } catch (err: unknown) {
-      setToast(formatApiError(err))
+      showToast(formatApiError(err), 'danger')
     } finally {
       setBusy(false)
     }
@@ -251,11 +251,10 @@ export function ReturnsPage({
     if (!selected || selected.status !== 'requested') return
     const note = actionNote.trim()
     if (note.length < 3) {
-      setToast(
+      showToast(
         vi
           ? 'Từ chối cần ghi lý do (tối thiểu 3 ký tự).'
-          : 'Reject requires a note (min 3 characters).',
-      )
+          : 'Reject requires a note (min 3 characters).', 'warning')
       return
     }
     setBusy(true)
@@ -264,11 +263,11 @@ export function ReturnsPage({
         expected_version: selected.version,
         note,
       })
-      setToast(vi ? 'Đã từ chối phiếu trả hàng.' : 'Return request rejected.')
+      showToast(vi ? 'Đã từ chối phiếu trả hàng.' : 'Return request rejected.')
       setActionNote('')
       await load()
     } catch (err: unknown) {
-      setToast(formatApiError(err))
+      showToast(formatApiError(err), 'danger')
     } finally {
       setBusy(false)
     }
@@ -278,7 +277,7 @@ export function ReturnsPage({
     if (!selected || selected.status !== 'awaiting_receipt') return
     const note = actionNote.trim()
     if (!note) {
-      setToast(vi ? 'Hủy phiếu phải ghi lý do.' : 'Cancel requires a reason.')
+      showToast(vi ? 'Hủy phiếu phải ghi lý do.' : 'Cancel requires a reason.', 'warning')
       return
     }
     setBusy(true)
@@ -287,11 +286,11 @@ export function ReturnsPage({
         expected_version: selected.version,
         note,
       })
-      setToast(vi ? 'Đã hủy phiếu.' : 'Slip canceled.')
+      showToast(vi ? 'Đã hủy phiếu.' : 'Slip canceled.')
       setActionNote('')
       await load()
     } catch (err: unknown) {
-      setToast(formatApiError(err))
+      showToast(formatApiError(err), 'danger')
     } finally {
       setBusy(false)
     }
@@ -302,14 +301,14 @@ export function ReturnsPage({
     setBusy(true)
     try {
       await createReplacementReturn(selected.id)
-      setToast(
+      showToast(
         vi
           ? 'Đã tạo lại đơn thay thế. Nhóm đơn mới đi luồng lấy hàng.'
           : 'Replacement order created. The new group enters picking.',
       )
       await load()
     } catch (err: unknown) {
-      setToast(formatApiError(err))
+      showToast(formatApiError(err), 'danger')
     } finally {
       setBusy(false)
     }
@@ -334,11 +333,7 @@ export function ReturnsPage({
 
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto portal-gutter py-6">
         <div className="mx-auto flex h-full w-full max-w-7xl flex-col">
-          <div className="mb-4 flex items-center justify-between gap-3">
-            <h1 className="text-lg font-bold text-ink">
-              {vi ? 'Phiếu trả hàng' : 'Return requests'}
-            </h1>
-          </div>
+          <PageHeader className="mb-4" title={vi ? 'Phiếu trả hàng' : 'Return requests'} />
           <p className="mb-4 rounded-lg border border-line bg-surface-alt px-4 py-3 text-sm text-ink-soft">
             {vi
               ? 'Phiếu trả/đổi do khách gửi trên website AURELLE và tự hiện ở đây. Giao thất bại thì hệ thống tự tạo phiếu trả hàng.'
@@ -427,10 +422,7 @@ export function ReturnsPage({
 
             <div className="min-h-0 flex-1 overflow-auto">
               {loading ? (
-                <div className="flex items-center justify-center gap-2 py-16 text-sm text-ink-muted">
-                  <Spinner label="" />
-                  {vi ? 'Đang tải…' : 'Loading…'}
-                </div>
+                <LoadingSkeleton label={vi ? 'Đang tải…' : 'Loading…'} rows={6} className="p-4" />
               ) : error ? (
                 <div className="m-4 rounded-lg border border-danger/40 bg-danger-soft px-4 py-3 text-sm text-danger">
                   {error}
@@ -463,7 +455,6 @@ export function ReturnsPage({
                     {queuePaging.pagedItems.map((row) => {
                       const selectedRow = selected?.id === row.id
                       const typeLabel = RETURN_TYPE_LABELS[row.type]
-                      const statusLabel = RETURN_STATUS_LABELS[row.status]
                       return (
                         <TableRow
                           key={row.id}
@@ -486,13 +477,7 @@ export function ReturnsPage({
                               : row.type}
                           </TableCell>
                           <TableCell className="px-3 py-3">
-                            <Badge tone={returnStatusTone(row.status)}>
-                              {statusLabel
-                                ? vi
-                                  ? statusLabel.vi
-                                  : statusLabel.en
-                                : row.status}
-                            </Badge>
+                            <StatusBadge domain="return" status={row.status} locale={vi ? 'vi' : 'en'} />
                           </TableCell>
                           <TableCell className="px-3 py-3 font-mono text-xs text-ink-muted">
                             {displayRef(row.orderGroupCode)}
@@ -536,7 +521,7 @@ export function ReturnsPage({
             ) : (
               <>
               <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
-                <div className="-mx-4 -mt-4 mb-4 rounded-t-xl border-b border-line bg-surface-alt p-4">
+                <div className="-mx-4 -mt-4 mb-4 rounded-t-lg border-b border-line bg-surface-alt p-4">
                   <p className="text-xs font-bold uppercase tracking-wider text-primary">
                     {vi ? 'Chi tiết phiếu' : 'Request detail'}
                   </p>
@@ -555,13 +540,7 @@ export function ReturnsPage({
                   <div className="flex justify-between gap-2">
                     <dt className="text-ink-subtle">{vi ? 'Trạng thái' : 'Status'}</dt>
                     <dd>
-                      <Badge tone={returnStatusTone(selected.status)}>
-                        {RETURN_STATUS_LABELS[selected.status]
-                          ? vi
-                            ? RETURN_STATUS_LABELS[selected.status]!.vi
-                            : RETURN_STATUS_LABELS[selected.status]!.en
-                          : selected.status}
-                      </Badge>
+                      <StatusBadge domain="return" status={selected.status} locale={vi ? 'vi' : 'en'} />
                     </dd>
                   </div>
                   <div className="flex justify-between gap-2">
@@ -766,11 +745,6 @@ export function ReturnsPage({
         </div>
       </div>
 
-      {toast ? (
-        <div className="fixed bottom-5 right-5 z-50 max-w-sm rounded-lg bg-ink px-4 py-2.5 text-sm font-medium text-ink-inverse shadow-lg">
-          {toast}
-        </div>
-      ) : null}
     </div>
   )
 }

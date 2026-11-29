@@ -1,3 +1,4 @@
+import { PageHeader } from '../ui/PageHeader'
 import { cn } from '../../lib/cn'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
@@ -323,10 +324,10 @@ export function MarketplaceOrderDetailScreen({
             <div className="grid gap-4 lg:grid-cols-3">
               <section className="space-y-4 lg:col-span-2">
                 <div className="rounded-lg border border-line bg-surface p-5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h1 className="text-lg font-semibold text-ink">
-                      {displayOrderNumber(order)}
-                    </h1>
+                  <PageHeader
+                    title={displayOrderNumber(order)}
+                    titleExtra={
+                      <>
                     <MarketplaceOrderStatusBadge
                       status={order.status}
                       locale={locale}
@@ -344,10 +345,14 @@ export function MarketplaceOrderDetailScreen({
                       showOrderIds={false}
                       locale={locale}
                     />
-                  </div>
-                  <p className="mt-1 font-mono text-xs text-ink-tertiary">
-                    {order.platform} · shop {order.shopId}
-                  </p>
+                      </>
+                    }
+                    description={
+                      <span className="font-mono text-xs text-ink-tertiary">
+                        {order.platform} · shop {order.shopId}
+                      </span>
+                    }
+                  />
                   {siblings.length > 1 ? (
                     <div className="mt-3 space-y-2">
                       {groupCode ? (

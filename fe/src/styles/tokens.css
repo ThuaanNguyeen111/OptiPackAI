@@ -177,6 +177,16 @@ html.dark {
   --color-info: var(--ui-info);
   --color-info-soft: var(--ui-info-soft);
 
+  /* Trang giới thiệu có bảng màu riêng, khai ở .editorial-landing. */
+  --color-ed-ink: var(--ed-ink);
+  --color-ed-ink-soft: var(--ed-ink-soft);
+  --color-ed-muted: var(--ed-muted);
+  --color-ed-line: var(--ed-line);
+  --color-ed-sage: var(--ed-sage);
+  --color-ed-sage-deep: var(--ed-sage-deep);
+  --color-ed-sage-70: color-mix(in srgb, var(--ed-sage) 70%, white);
+  --color-ed-sage-85: color-mix(in srgb, var(--ed-sage) 85%, white);
+
   --shadow-sm: var(--ui-shadow-sm);
   --shadow-lg: var(--ui-shadow-lg);
 }

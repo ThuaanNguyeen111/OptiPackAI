@@ -40,7 +40,7 @@ import { Button } from '../../components/ui/Button'
 import { Checkbox } from '../../components/ui/Choice'
 import { Modal } from '../../components/ui/Modal'
 import { Select } from '../../components/ui/Select'
-import { Spinner } from '../../components/ui/Spinner'
+import { LoadingSkeleton } from '../../components/ui/Spinner'
 import { Input } from '../../components/ui/Input'
 import {
   Table,
@@ -1024,10 +1024,7 @@ function ProductMasterDetailDialog({
       description={vi ? 'Thông tin đồng bộ từ sàn — chỉ xem.' : 'Synced from the marketplace — read only.'}
     >
       {loading ? (
-        <p className="flex items-center gap-2 text-sm text-ink-muted">
-          <Spinner label="" />
-          {vi ? 'Đang tải…' : 'Loading…'}
-        </p>
+        <LoadingSkeleton label={vi ? 'Đang tải…' : 'Loading…'} rows={4} />
       ) : error ? (
         <p className="text-sm text-danger">{error}</p>
       ) : (

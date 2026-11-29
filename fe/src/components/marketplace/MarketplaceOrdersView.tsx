@@ -1,3 +1,4 @@
+import { PageHeader } from '../ui/PageHeader'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
@@ -313,8 +314,6 @@ export type MarketplaceOrdersViewProps = {
   title: string
   marketplacePath: string
   canSync: boolean
-  toast: string | null
-  onDismissToast: () => void
   consolidateView: 'all' | 'grouped' | 'standalone'
   onConsolidateViewChange: (v: 'all' | 'grouped' | 'standalone') => void
   groupedCount: number
@@ -370,8 +369,6 @@ export function MarketplaceOrdersView({
   title,
   marketplacePath,
   canSync,
-  toast,
-  onDismissToast,
   consolidateView,
   onConsolidateViewChange,
   groupedCount,
@@ -437,15 +434,6 @@ export function MarketplaceOrdersView({
         }
       >
         <div className="mx-auto max-w-7xl space-y-4">
-          {toast && ops ? (
-            <div className="flex items-center justify-between rounded-lg border border-success/40 bg-success-soft px-4 py-3 text-xs font-medium text-success shadow-sm">
-              <span>{toast}</span>
-              <Button variant="ghost" size="sm" iconOnly aria-label={vi ? 'Đóng' : 'Dismiss'} onClick={onDismissToast}>
-                <X className="h-3.5 w-3.5" />
-              </Button>
-            </div>
-          ) : null}
-
           {ops ? (
             <Card className="p-4">
               <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -519,18 +507,12 @@ export function MarketplaceOrdersView({
               </div>
             </Card>
           ) : (
-            <div className="flex flex-wrap items-end justify-between gap-3">
-              <div>
-                <h1 className="text-xl font-semibold tracking-tight text-ink">
-                  {title}
-                </h1>
-                <p className="mt-1 text-xs text-ink-subtle">
-                  {vi
-                    ? 'Đơn đã đồng bộ từ sàn'
-                    : 'Synced marketplace orders'}
-                </p>
-              </div>
-              {canSync ? (
+            <PageHeader
+              className="items-end"
+              title={title}
+              description={vi ? 'Đơn đã đồng bộ từ sàn' : 'Synced marketplace orders'}
+              actions={
+              canSync ? (
                 <div className="flex flex-wrap gap-2">
                   <Link
                     to={marketplacePath}
@@ -554,8 +536,9 @@ export function MarketplaceOrdersView({
                     {vi ? 'Đồng bộ ngay' : 'Sync now'}
                   </Button>
                 </div>
-              ) : null}
-            </div>
+              ) : null
+              }
+            />
           )}
 
           <Card
@@ -1188,11 +1171,6 @@ export function MarketplaceOrdersView({
         />
       ) : null}
 
-      {toast && !ops ? (
-        <div className="fixed right-4 bottom-4 z-50 max-w-sm rounded-lg border border-success/30 bg-surface px-4 py-3 text-sm font-medium text-ink shadow-lg">
-          {toast}
-        </div>
-      ) : null}
     </>
   )
 }

@@ -118,3 +118,7 @@
   line-height: 1.65;
   color: var(--ed-ink-soft);
 }
+
+.ed-glow {
+  background: radial-gradient(90% 70% at 100% 0%, color-mix(in srgb, var(--ed-sage) 55%, transparent), transparent 60%);
+}

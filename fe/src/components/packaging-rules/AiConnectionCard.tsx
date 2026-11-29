@@ -26,7 +26,7 @@ import { FieldLabel, type SaveState, SaveBar, Segmented, SettingsCard, SettingsR
 import { Button } from '../ui/Button'
 import { Input } from '../ui/Input'
 import { Checkbox } from '../ui/Choice'
-import { Spinner } from '../ui/Spinner'
+import { LoadingSkeleton, Spinner } from '../ui/Spinner'
 
 type Draft = {
   provider: AiProviderKey
@@ -204,16 +204,11 @@ export function AiConnectionCard({ vi }: { vi: boolean }) {
       }
     >
       {!draft || !saved ? (
-        <p className="flex items-center gap-2 py-8 text-sm text-ink-muted">
-          {error ? (
-            <span className="text-danger">{error}</span>
-          ) : (
-            <>
-              <Spinner label="" />
-              {vi ? 'Đang tải…' : 'Loading…'}
-            </>
-          )}
-        </p>
+        error ? (
+          <p className="py-8 text-sm text-danger">{error}</p>
+        ) : (
+          <LoadingSkeleton label={vi ? 'Đang tải…' : 'Loading…'} rows={4} className="py-6" />
+        )
       ) : (
         <>
           <SettingsRow

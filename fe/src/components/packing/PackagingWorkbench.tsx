@@ -1,3 +1,4 @@
+import { StatusBadge } from '../ui/StatusBadge'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
@@ -45,7 +46,7 @@ import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { Input, Textarea } from '../ui/Input'
 import { Modal } from '../ui/Modal'
 import { Select } from '../ui/Select'
-import { Spinner } from '../ui/Spinner'
+import { Spinner, LoadingSkeleton } from '../ui/Spinner'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/Table'
 import { Tabs, TabsList, TabsTrigger } from '../ui/Tabs'
 import { useToast } from '../ui/toast-context'
@@ -53,7 +54,6 @@ import { useConfirm } from '../ui/use-confirm'
 import { usePortal } from '../../context/use-portal'
 import { UserRole } from '../../types/auth'
 import { ApiError, formatApiError, getApiErrorCode, isUncertainWrite } from '../../lib/api'
-import { groupStatusTone } from '../../lib/stage-colors'
 import {
   groupParcelsByOrder,
   parcelBorderClass,
@@ -64,7 +64,6 @@ import { MailerBadge, SharedParcelOrders } from './SharedParcelOrders'
 import { RejectedPlanPanel } from './RejectedPlanPanel'
 import { missingReportLine } from '../../utils/missing-report'
 import {
-  GROUP_FULFILLMENT_STATUS_LABELS,
   hasPackableOrders,
   isPartiallyCanceledGroup,
   type GroupOrderView,
@@ -89,7 +88,6 @@ import { formatCurrency, formatDateTime } from '../../utils/format'
 import { displayRef } from '../../utils/displayRef'
 import { formatDimsCm, formatGAsKg, parseDecimal } from '../../utils/units'
 import { useLocalQueuePagination } from '../../hooks/useLocalQueuePagination'
-import { Badge } from '../ui/Badge'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -236,12 +234,6 @@ function groupMatchesSearch(group: OrderGroup, query: string): boolean {
     ]),
   ]
   return parts.some((part) => part.toLowerCase().includes(q))
-}
-
-function statusLabel(status: string, vi: boolean): string {
-  const known = GROUP_FULFILLMENT_STATUS_LABELS[status]
-  if (!known) return status
-  return vi ? known.vi : known.en
 }
 
 const PLAN_STATUS_LABELS: Record<string, { vi: string; en: string }> = {
@@ -1435,6 +1427,7 @@ export function PackagingWorkbench() {
   return (
     <div className="mx-auto flex w-full max-w-[112rem] flex-col gap-4">
       {/* Breadcrumb đã ghi "Đóng gói" — tiêu đề chỉ giữ cho trình đọc màn hình. */}
+      {/* eslint-disable-next-line no-restricted-syntax -- tiêu đề ẩn cho trình đọc màn hình, trang này không có đầu trang */}
       <h1 className="sr-only">{vi ? 'Đóng gói' : 'Packing'}</h1>
       <div className="flex items-end gap-3 shadow-[inset_0_-1px_0_var(--ui-line)]">
         <Tabs value={tab} onValueChange={(next) => setTab(next as typeof tab)} className="min-w-0 flex-1 gap-0">
@@ -1506,10 +1499,7 @@ export function PackagingWorkbench() {
           </div>
           <div className="pack-bench-scroll">
             {listLoading ? (
-              <div className="flex items-center gap-2 p-3 text-sm text-ink-muted">
-                <Spinner label="" />
-                {vi ? 'Đang tải…' : 'Loading…'}
-              </div>
+              <LoadingSkeleton label={vi ? 'Đang tải…' : 'Loading…'} rows={5} className="p-3" />
             ) : listError ? (
               <p className="p-3 text-sm text-danger">{listError}</p>
             ) : groups.length === 0 ? (
@@ -1689,10 +1679,7 @@ export function PackagingWorkbench() {
               )}
             </div>
           ) : detailLoading ? (
-            <div className="flex items-center gap-2 text-sm text-ink-muted">
-              <Spinner label="" />
-              {vi ? 'Đang tải chi tiết…' : 'Loading detail…'}
-            </div>
+            <LoadingSkeleton label={vi ? 'Đang tải chi tiết…' : 'Loading detail…'} rows={5} />
           ) : detailError ? (
             <p className="text-sm text-danger">{detailError}</p>
           ) : group ? (
@@ -1710,9 +1697,7 @@ export function PackagingWorkbench() {
                         {vi ? 'Trạng thái' : 'Status'}
                       </dt>
                       <dd>
-                        <Badge tone={groupStatusTone(group.fulfillmentStatus)}>
-                          {statusLabel(group.fulfillmentStatus, vi)}
-                        </Badge>
+                        <StatusBadge domain="group" status={group.fulfillmentStatus} locale={vi ? 'vi' : 'en'} />
                       </dd>
                     </div>
                   ) : null}

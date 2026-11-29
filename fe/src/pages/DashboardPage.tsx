@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from '../components/ui/Spinner'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
@@ -30,6 +31,7 @@ import {
 import { getPackingReport } from '../api/packing-plan.api'
 import { RevenueChart } from '../components/dashboard/RevenueChart'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
+import { PageHeader } from '../components/ui/PageHeader'
 import { usePortal } from '../context/use-portal'
 import { formatApiError } from '../lib/api'
 import { STAGE_COLOR, type FulfillmentStage } from '../lib/stage-colors'
@@ -305,18 +307,16 @@ export function DashboardPage() {
       <main className="flex-1 overflow-y-auto portal-gutter py-6">
         <div className="mx-auto max-w-7xl space-y-6">
           <section>
-            <div className="dash-head">
-              <div>
-                <p className="dash-date">
-                  {new Intl.DateTimeFormat(vi ? 'vi-VN' : 'en-GB', {
+            <PageHeader
+              className="items-end"
+              eyebrow={new Intl.DateTimeFormat(vi ? 'vi-VN' : 'en-GB', {
                     timeZone: 'Asia/Ho_Chi_Minh',
                     weekday: 'long',
                     day: 'numeric',
                     month: 'long',
                   }).format(new Date())}
-                </p>
-                <h1 className="dash-title">{vi ? 'Tổng quan cửa hàng' : 'Store overview'}</h1>
-              </div>
+              title={vi ? 'Tổng quan cửa hàng' : 'Store overview'}
+              actions={
               <div className="dash-controls">
                 <div className="dash-segment" role="group" aria-label={vi ? 'Khoảng thời gian' : 'Date range'}>
                   {(
@@ -363,7 +363,8 @@ export function DashboardPage() {
                   ]}
                 />
               </div>
-            </div>
+              }
+            />
             {summary ? (
               <p className="dash-note mt-2">
                 {vi ? 'So với ' : 'Compared to '}
@@ -376,7 +377,7 @@ export function DashboardPage() {
 
           {rangeError ? <p className="text-xs text-danger">{rangeError}</p> : null}
           {error ? <p className="text-xs text-danger">{error}</p> : null}
-          {loading && !summary ? <p className="dash-empty">{vi ? 'Đang tải số liệu…' : 'Loading…'}</p> : null}
+          {loading && !summary ? <LoadingSkeleton label={vi ? 'Đang tải số liệu…' : 'Loading…'} rows={6} /> : null}
 
           {summary ? (
             <>

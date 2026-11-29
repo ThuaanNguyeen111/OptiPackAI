@@ -62,7 +62,7 @@ export function AuthLayout({ children, mode }: AuthLayoutProps) {
           </div>
         ) : null}
 
-        <div className="relative z-10 max-w-md shrink-0 rounded-xl border border-line bg-surface-sunken/70 p-4 backdrop-blur-sm">
+        <div className="relative z-10 max-w-md shrink-0 rounded-lg border border-line bg-surface-sunken/70 p-4 backdrop-blur-sm">
           <p className="text-xs font-medium tracking-wider text-ink-subtle uppercase">
             Live impact
           </p>

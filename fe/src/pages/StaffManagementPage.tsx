@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { RefreshCw, Search, Users } from 'lucide-react'
+import { RefreshCw, Search } from 'lucide-react'
 import { fetchUsers, setUserLeave } from '../api/users.api'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
+import { PageHeader } from '../components/ui/PageHeader'
+import { Pagination } from '../components/ui/Pagination'
 import { usePortal } from '../context/use-portal'
 import { formatApiError } from '../lib/api'
 import type { AdminUser } from '../types/admin'
@@ -11,7 +13,7 @@ import { Button } from '../components/ui/Button'
 import { Input } from '../components/ui/Input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/Table'
 import { Select } from '../components/ui/Select'
-import { Spinner } from '../components/ui/Spinner'
+import { LoadingSkeleton } from '../components/ui/Spinner'
 
 const OPERATIONAL_LEAVE_ROLES = new Set<Role>([
   UserRole.WAREHOUSE_STAFF,
@@ -131,23 +133,22 @@ export function StaffManagementPage() {
         ]}
       />
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden portal-gutter py-6">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h1 className="flex items-center gap-2 text-lg font-semibold text-ink">
-              <Users className="h-5 w-5 text-primary" />
-              {vi ? 'Danh sách nhân viên' : 'Staff directory'}
-            </h1>
-            <p className="mt-1 max-w-xl text-sm text-ink-subtle">
+        <PageHeader
+          title={vi ? 'Danh sách nhân viên' : 'Staff directory'}
+          description={
+            <span className="block max-w-xl">
               {vi
                 ? 'Đánh dấu nghỉ phép để hệ thống không tự giao việc cho người đó. Tạo hoặc khóa tài khoản do Admin làm.'
                 : 'Mark someone on leave so the system stops assigning them work. Admins create or lock accounts.'}
-            </p>
-          </div>
-          <Button variant="secondary" onClick={() => void load()}>
-            <RefreshCw className="h-3.5 w-3.5" />
-            {vi ? 'Tải lại' : 'Refresh'}
-          </Button>
-        </div>
+            </span>
+          }
+          actions={
+            <Button variant="secondary" onClick={() => void load()}>
+              <RefreshCw className="h-3.5 w-3.5" />
+              {vi ? 'Tải lại' : 'Refresh'}
+            </Button>
+          }
+        />
 
         <div className="flex flex-wrap gap-2">
           <div className="relative min-w-[200px] flex-1">
@@ -176,10 +177,7 @@ export function StaffManagementPage() {
 
         <div className="min-h-0 flex-1 overflow-auto rounded-lg border border-line bg-surface">
           {loading ? (
-            <div className="flex items-center gap-2 p-6 text-sm text-ink-muted">
-              <Spinner label="" />
-              {vi ? 'Đang tải…' : 'Loading…'}
-            </div>
+            <LoadingSkeleton label={vi ? 'Đang tải…' : 'Loading…'} rows={6} className="p-4" />
           ) : error ? (
             <p className="p-6 text-sm text-danger">{error}</p>
           ) : filtered.length === 0 ? (
@@ -360,39 +358,22 @@ export function StaffManagementPage() {
           )}
         </div>
 
-        <div className="flex items-center justify-between text-xs text-ink-subtle">
-          <span>
-            {vi ? `Tổng ${total} tài khoản` : `${total} accounts`}
-            {searchQuery.trim()
-              ? vi
-                ? ` · hiện ${filtered.length} sau lọc cục bộ`
-                : ` · showing ${filtered.length} after local filter`
-              : ''}
-          </span>
-          <div className="flex gap-2">
-            <Button aria-label={vi ? 'Trang trước' : 'Previous page'}
-              variant="secondary"
-              size="sm"
-              disabled={page <= 1 || loading}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              className="text-xs"
-            >
-              ←
-            </Button>
-            <span className="px-1 py-1">
-              {vi ? 'Trang' : 'Page'} {page}
-            </span>
-            <Button aria-label={vi ? 'Trang sau' : 'Next page'}
-              variant="secondary"
-              size="sm"
-              disabled={loading || page * 10 >= total}
-              onClick={() => setPage((p) => p + 1)}
-              className="text-xs"
-            >
-              →
-            </Button>
-          </div>
-        </div>
+        {searchQuery.trim() ? (
+          <p className="text-xs text-ink-subtle">
+            {vi ? `Hiện ${filtered.length} dòng sau lọc trên trang này.` : `${filtered.length} rows after filtering this page.`}
+          </p>
+        ) : null}
+        <Pagination
+          locale={vi ? 'vi' : 'en'}
+          rangeStart={(page - 1) * 10 + 1}
+          rangeEnd={Math.min(total, page * 10)}
+          total={total}
+          page={page}
+          totalPages={Math.max(1, Math.ceil(total / 10))}
+          onPageChange={(next) => {
+            if (!loading) setPage(next)
+          }}
+        />
       </div>
     </div>
   )

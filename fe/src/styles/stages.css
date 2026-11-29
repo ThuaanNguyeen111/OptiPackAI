@@ -131,38 +131,11 @@ html.dark .ship-status-bar button[aria-current='true'] {
   }
 }
 
-.owner-stage h1 {
-  font-family: 'Lora', 'Be Vietnam Pro', 'Segoe UI', Georgia, serif;
-}
-
 /* Sidebar cuộn được nhưng không hiện thanh cuộn */
 
 /* ——— Sidebar nền đậm, giống nhau ở cả chế độ sáng và tối ——— */
 
 /* ——— Tổng quan ——— */
-
-.dash-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.dash-title {
-  margin: 2px 0 0;
-  font-family: 'Lora', 'Be Vietnam Pro', 'Segoe UI', Georgia, serif;
-  font-size: clamp(1.8rem, 2.8vw, 2.4rem);
-  font-weight: 600;
-  letter-spacing: -0.015em;
-  color: var(--ui-ink);
-}
-
-.dash-date {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--ui-primary);
-}
 
 .dash-controls {
   display: flex;

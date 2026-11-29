@@ -1,4 +1,6 @@
+import { LoadingSkeleton } from '../components/ui/Spinner'
 import { useEffect, useState } from 'react'
+import { useToast } from '../components/ui/toast-context'
 import { AlertTriangle, Check, RotateCcw } from 'lucide-react'
 import {
   fetchRolePermissions,
@@ -7,12 +9,12 @@ import {
   type RolePermissions,
 } from '../api/role-permissions.api'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
+import { PageHeader } from '../components/ui/PageHeader'
 import { Button } from '../components/ui/Button'
 import { Switch as UiSwitch } from '../components/ui/Choice'
 import { usePortal } from '../context/use-portal'
 import { formatApiError } from '../lib/api'
 import { FEATURE_LABELS, type Feature } from '../lib/rbac'
-import { AdminToast } from '../modules/admin/components/AdminToast'
 import { USER_ROLE_LABELS, UserRole } from '../types/auth'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/Table'
 
@@ -61,7 +63,7 @@ export function AdminRolesPage() {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
-  const [toast, setToast] = useState<string | null>(null)
+  const { toast: pushToast } = useToast()
 
   const [reloadKey, setReloadKey] = useState(0)
 
@@ -134,7 +136,7 @@ export function AdminRolesPage() {
         [...failed].map(([role, msg]) => `${vi ? USER_ROLE_LABELS[role].vi : USER_ROLE_LABELS[role].en}: ${msg}`).join(' · '),
       )
     } else {
-      setToast(vi ? 'Đã lưu phân quyền. Nhân viên nhận quyền mới khi tải lại trang.' : 'Permissions saved. Staff get them on next reload.')
+      pushToast({ message: vi ? 'Đã lưu phân quyền. Nhân viên nhận quyền mới khi tải lại trang.' : 'Permissions saved. Staff get them on next reload.' })
     }
   }
 
@@ -149,16 +151,16 @@ export function AdminRolesPage() {
       />
       <main className="flex-1 overflow-auto bg-surface-sunken portal-gutter py-6">
         <div className="mx-auto max-w-6xl space-y-4 pb-24">
-          <div className="space-y-1">
-            <h1 className="text-xl font-semibold tracking-tight text-balance text-ink">
-              {vi ? 'Phân quyền theo vai trò' : 'Role-based access'}
-            </h1>
-            <p className="max-w-[70ch] text-sm text-ink-subtle">
-              {vi
-                ? 'Bật hoặc tắt từng trang cho mỗi vai trò. Trang bị tắt sẽ biến khỏi menu, không mở được bằng đường dẫn, và API của trang đó trả lỗi 403 cho vai trò ấy. Admin luôn có toàn quyền.'
-                : 'Turn each page on or off per role. A page that is off disappears from the menu, cannot be opened by URL, and its API returns 403 for that role. Admin always has full access.'}
-            </p>
-          </div>
+          <PageHeader
+            title={vi ? 'Phân quyền theo vai trò' : 'Role-based access'}
+            description={
+              <span className="block max-w-[70ch]">
+                {vi
+                  ? 'Bật hoặc tắt từng trang cho mỗi vai trò. Trang bị tắt sẽ biến khỏi menu, không mở được bằng đường dẫn, và API của trang đó trả lỗi 403 cho vai trò ấy. Admin luôn có toàn quyền.'
+                  : 'Turn each page on or off per role. A page that is off disappears from the menu, cannot be opened by URL, and its API returns 403 for that role. Admin always has full access.'}
+              </span>
+            }
+          />
 
           {loadError ? (
             <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-danger/30 bg-surface p-4">
@@ -172,7 +174,7 @@ export function AdminRolesPage() {
             </section>
           ) : !saved ? (
             <section className="rounded-lg border border-line bg-surface p-6 text-sm text-ink-subtle" aria-busy="true">
-              {vi ? 'Đang tải phân quyền…' : 'Loading permissions…'}
+              <LoadingSkeleton label={vi ? 'Đang tải phân quyền…' : 'Loading permissions…'} rows={6} />
             </section>
           ) : (
             <section className="rounded-lg border border-line bg-surface p-2 sm:p-4">
@@ -310,8 +312,6 @@ export function AdminRolesPage() {
           </div>
         </div>
       ) : null}
-
-      {toast ? <AdminToast message={toast} onClose={() => setToast(null)} /> : null}
     </>
   )
 }

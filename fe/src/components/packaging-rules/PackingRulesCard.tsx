@@ -16,7 +16,7 @@ import {
 } from './settings-ui'
 import { Input, Textarea } from '../ui/Input'
 import { Button } from '../ui/Button'
-import { Spinner } from '../ui/Spinner'
+import { LoadingSkeleton } from '../ui/Spinner'
 import { cmToMm, mmToCm } from '../../utils/units'
 
 /** Các trường người dùng sửa được — so với bản đã lưu để biết có thay đổi hay không. */
@@ -140,16 +140,11 @@ export function PackingRulesCard({ vi, canEdit }: { vi: boolean; canEdit: boolea
       }
     >
       {!draft || !saved ? (
-        <p className="flex items-center gap-2 py-8 text-sm text-ink-muted">
-          {error ? (
-            <span className="text-danger">{error}</span>
-          ) : (
-            <>
-              <Spinner label="" />
-              {vi ? 'Đang tải…' : 'Loading…'}
-            </>
-          )}
-        </p>
+        error ? (
+          <p className="py-8 text-sm text-danger">{error}</p>
+        ) : (
+          <LoadingSkeleton label={vi ? 'Đang tải…' : 'Loading…'} rows={4} className="py-6" />
+        )
       ) : (
         <>
           <SettingsRow

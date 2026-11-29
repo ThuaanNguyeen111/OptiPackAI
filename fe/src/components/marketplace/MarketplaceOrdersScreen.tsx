@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useToast } from '../ui/toast-context'
+import type { NoticeTone } from '../ui/tone-styles'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { MarketplaceOrdersView } from './MarketplaceOrdersView'
 import { usePortal } from '../../context/use-portal'
@@ -61,7 +63,7 @@ export function MarketplaceOrdersScreen({
   const [consolidateView, setConsolidateView] = useState<
     'all' | 'grouped' | 'standalone'
   >('all')
-  const [toast, setToast] = useState<string | null>(null)
+  const { toast: pushToast } = useToast()
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null)
 
   function applyGroupFilter(next: string) {
@@ -103,9 +105,8 @@ export function MarketplaceOrdersScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [listParams.shop_id, listParams.status, listParams.consolidated_group_id, listParams.consolidated_group_code])
 
-  function showToast(message: string) {
-    setToast(message)
-    window.setTimeout(() => setToast(null), 3200)
+  function showToast(message: string, tone: NoticeTone = 'success') {
+    pushToast({ message, tone })
   }
 
   async function handleSync() {
@@ -117,8 +118,7 @@ export function MarketplaceOrdersScreen({
       showToast(
         vi
           ? 'Chưa có shopId. Kết nối shop hoặc tải danh sách đơn trước.'
-          : 'No shopId yet. Connect a shop or load orders first.',
-      )
+          : 'No shopId yet. Connect a shop or load orders first.', 'warning')
       return
     }
     const result = await ordersApi.sync(shopId, listParams)
@@ -271,8 +271,6 @@ export function MarketplaceOrdersScreen({
       title={title}
       marketplacePath={marketplacePath}
       canSync={canSync}
-      toast={toast}
-      onDismissToast={() => setToast(null)}
       consolidateView={consolidateView}
       onConsolidateViewChange={setConsolidateView}
       groupedCount={groupedCount}

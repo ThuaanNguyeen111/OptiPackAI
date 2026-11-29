@@ -1,3 +1,4 @@
+import { StatusBadge } from '../components/ui/StatusBadge'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
@@ -30,7 +31,7 @@ import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { Input } from '../components/ui/Input'
 import { Modal } from '../components/ui/Modal'
 import { Select } from '../components/ui/Select'
-import { Spinner } from '../components/ui/Spinner'
+import { LoadingSkeleton } from '../components/ui/Spinner'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/Table'
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs'
 import { useToast } from '../components/ui/toast-context'
@@ -60,14 +61,12 @@ import {
 } from '../api/warehouse.api'
 import { fetchMyProfile } from '../api/users.api'
 import { ApiError, formatApiError, getApiErrorCode } from '../lib/api'
-import { Badge } from '../components/ui/Badge'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '../components/ui/DropdownMenu'
-import { groupStatusTone } from '../lib/stage-colors'
 import { cn } from '../lib/cn'
 import { recipientBorderClass, recipientChipClass } from '../lib/recipient-color'
 import {
@@ -1860,10 +1859,7 @@ export function WarehousePage() {
           {tab !== 'returns' && listError ? <Alert tone="danger">{listError}</Alert> : null}
 
           {tab === 'returns' ? null : listLoading ? (
-            <div className="flex items-center gap-2 rounded-lg border border-line bg-surface p-6 text-sm text-ink-muted">
-              <Spinner label="" />
-              {vi ? 'Đang tải hàng đợi lấy hàng…' : 'Loading pick queue…'}
-            </div>
+            <LoadingSkeleton label={vi ? 'Đang tải hàng đợi lấy hàng…' : 'Loading pick queue…'} rows={4} className="rounded-lg border border-line bg-surface p-6" />
           ) : !selectedId ? (
             <div className="rounded-lg border border-dashed border-line bg-surface p-8 text-center">
               <p className="font-semibold text-ink">
@@ -1887,9 +1883,7 @@ export function WarehousePage() {
                       <span className="rounded-md bg-surface-3 px-2.5 py-0.5 text-xs font-bold text-ink">
                         {platformLabel(group?.platform ?? '')}
         </span>
-                      <Badge tone={groupStatusTone(status)} className="font-semibold">
-                        {statusLabel(status, vi)}
-                      </Badge>
+                      <StatusBadge domain="group" status={status} locale={vi ? 'vi' : 'en'} className="font-semibold" />
                       {group && isPartiallyCanceledGroup(group) ? (
                         <span className="rounded-md bg-warning-soft px-2.5 py-0.5 text-xs font-bold text-warning">
                           {vi
@@ -2141,10 +2135,7 @@ export function WarehousePage() {
               {detailError ? <Alert tone="danger">{detailError}</Alert> : null}
 
               {detailLoading ? (
-                <div className="flex items-center gap-2 rounded-lg border border-line bg-surface p-6 text-sm text-ink-muted">
-                  <Spinner label="" />
-                  {vi ? 'Đang tải danh sách lấy hàng…' : 'Loading picking list…'}
-                </div>
+                <LoadingSkeleton label={vi ? 'Đang tải danh sách lấy hàng…' : 'Loading picking list…'} rows={5} className="rounded-lg border border-line bg-surface p-6" />
               ) : lines.length === 0 && detailError ? null : lines.length === 0 ? (
                 <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-line bg-surface px-6 py-14 text-center">
                   <div className="mb-4 grid h-14 w-14 place-items-center rounded-lg bg-surface-3 text-ink-muted">

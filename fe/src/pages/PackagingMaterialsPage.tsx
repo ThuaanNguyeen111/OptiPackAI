@@ -51,12 +51,13 @@ import {
   type StockStatus,
 } from '../api/packaging-catalog.api'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
+import { PageHeader } from '../components/ui/PageHeader'
 import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
 import { Checkbox } from '../components/ui/Choice'
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/Table'
-import { Spinner } from '../components/ui/Spinner'
+import { LoadingSkeleton } from '../components/ui/Spinner'
 import { Select } from '../components/ui/Select'
 import { Modal } from '../components/ui/Modal'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
@@ -395,11 +396,7 @@ export function PackagingMaterialsPage() {
       />
       <div className="flex-1 overflow-auto bg-surface-sunken portal-gutter py-6">
         <div className="mx-auto max-w-7xl space-y-4">
-          <header className="rounded-lg border border-line bg-surface p-4">
-            <h1 className="text-base font-semibold text-ink">
-              {tx(vi, 'Vật liệu đóng gói', 'Packaging materials')}
-            </h1>
-          </header>
+          <PageHeader title={tx(vi, 'Vật liệu đóng gói', 'Packaging materials')} />
 
           <Tabs value={tab} onValueChange={(next) => goTab(next as TabId)} className="gap-0">
             <TabsList>
@@ -642,8 +639,7 @@ function ReuseStockPanel({ vi, access }: { vi: boolean; access: Access }) {
             {loading ? (
               <TableRow>
                 <TableCell colSpan={6} className="px-3 py-6 text-ink-muted">
-                  <Spinner label="" className="mr-2" />
-                  {tx(vi, 'Đang tải…', 'Loading…')}
+                  <LoadingSkeleton label={tx(vi, 'Đang tải…', 'Loading…')} rows={4} />
                 </TableCell>
               </TableRow>
             ) : null}
@@ -1944,7 +1940,7 @@ function CatalogTable({
           {loading ? (
             <TableRow>
               <TableCell colSpan={headers.length} className="px-3 py-6 text-ink-muted">
-                {tx(vi, 'Đang tải…', 'Loading…')}
+                <LoadingSkeleton label={tx(vi, 'Đang tải…', 'Loading…')} rows={4} />
               </TableCell>
             </TableRow>
           ) : null}

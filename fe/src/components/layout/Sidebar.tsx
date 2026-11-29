@@ -101,16 +101,18 @@ function SidebarPanel({
   collapsed,
   closeButton,
   shortageCount,
+  previewRole,
 }: {
   collapsed: boolean
   closeButton: ReactNode
   shortageCount: number | null
+  previewRole?: UserRole
 }) {
   const { toggleSidebar, locale, setMobileNavOpen } = usePortal()
   const { session, features } = useAuth()
   const { navRef, onNavLinkMouseDown, rememberScroll } = usePreserveNavScroll()
   const vi = locale === 'vi'
-  const role = session?.role ?? UserRole.STORE_OWNER
+  const role = previewRole ?? session?.role ?? UserRole.STORE_OWNER
   const groups = buildNav(role, features)
   const closeMobile = () => setMobileNavOpen(false)
 
@@ -215,12 +217,14 @@ function SidebarPanel({
   )
 }
 
-export function Sidebar() {
+/** `previewRole`: chỉ dùng ở trang mẫu /ui — hiện menu của vai trò đó, không gọi API đếm. */
+export function Sidebar({ previewRole }: { previewRole?: UserRole } = {}) {
   const { sidebarCollapsed, mobileNavOpen, setMobileNavOpen } = usePortal()
   const { session, features } = useAuth()
   // Gọi ở đây để menu cố định và ngăn trượt dùng chung một lần lấy số.
   const shortageCount = useShortageCount(
-    session !== null &&
+    previewRole === undefined &&
+      session !== null &&
       buildNav(session.role, features).some((g) => g.items.some((i) => i.to === SHORTAGE_PATH)),
   )
 
@@ -244,7 +248,12 @@ export function Sidebar() {
           sidebarCollapsed ? 'w-[72px]' : 'w-60',
         )}
       >
-        <SidebarPanel collapsed={sidebarCollapsed} closeButton={null} shortageCount={shortageCount} />
+        <SidebarPanel
+          collapsed={sidebarCollapsed}
+          closeButton={null}
+          shortageCount={shortageCount}
+          previewRole={previewRole}
+        />
       </aside>
 
       {/* Điện thoại / màn hẹp: ngăn trượt; Radix lo Esc, giữ focus và khoá cuộn nền. */}
@@ -260,6 +269,7 @@ export function Sidebar() {
             <SidebarPanel
               collapsed={false}
               shortageCount={shortageCount}
+              previewRole={previewRole}
               closeButton={
                 <DialogPrimitive.Close className={iconButton} aria-label="Đóng menu">
                   <X className="size-4" />

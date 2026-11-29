@@ -9,6 +9,7 @@ import {
 } from '../api/order-sync-settings.api'
 import { ConsolidationRulesPanel } from '../components/order-sync/ConsolidationRulesPanel'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
+import { PageHeader } from '../components/ui/PageHeader'
 import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
 import { Input } from '../components/ui/Input'
@@ -18,7 +19,7 @@ import { formatApiError, getApiErrorCode } from '../lib/api'
 import { UserRole } from '../types/auth'
 import { formatDateTime } from '../utils/format'
 import { Checkbox } from '../components/ui/Choice'
-import { Spinner } from '../components/ui/Spinner'
+import { Spinner, LoadingSkeleton } from '../components/ui/Spinner'
 
 const fieldClass =
   'h-9 w-full rounded-md border border-line bg-surface-sunken px-3 text-sm text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary'
@@ -257,9 +258,11 @@ export function OrderSyncSettingsPage() {
       />
       <main className="min-h-0 flex-1 overflow-y-auto portal-gutter py-6">
         <div className="mx-auto max-w-3xl space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-xl font-semibold text-ink">{vi ? 'Luật gộp đơn' : 'Sync rules'}</h1>
+          <PageHeader
+            className="items-center"
+            title={vi ? 'Luật gộp đơn' : 'Sync rules'}
+            titleExtra={
+              <>
               {settings ? (
                 <Badge tone={settings.isDefault ? 'default' : 'primary'}>
                   {settings.isDefault
@@ -275,21 +278,24 @@ export function OrderSyncSettingsPage() {
                 <span className="text-xs text-ink-tertiary">{formatDateTime(settings.updatedAt)}</span>
               ) : null}
               {!canSave && !loading ? <Badge>{vi ? 'Chỉ xem' : 'Read only'}</Badge> : null}
-            </div>
+              </>
+            }
+            actions={
             <Button className="h-9 min-h-0 text-xs" variant="secondary" onClick={() => void load()}>
               <RefreshCw className="h-3.5 w-3.5" />
               {vi ? 'Tải lại' : 'Refresh'}
             </Button>
-          </div>
+            }
+          />
 
           {notice ? <p className="text-sm text-success">{notice}</p> : null}
           {error ? <p className="text-sm text-danger">{error}</p> : null}
 
           {loading || !draft || !settings ? (
-            <div className="flex items-center gap-2 text-sm text-ink-muted">
-              <Spinner label="" />
-              {vi ? 'Đang tải…' : 'Loading…'}
-            </div>
+            /* Tải lỗi thì chỉ còn thông báo lỗi ở trên, không giữ khung chờ. */
+            error && !loading ? null : (
+              <LoadingSkeleton label={vi ? 'Đang tải…' : 'Loading…'} rows={6} />
+            )
           ) : (
             <>
               <section className="space-y-3 rounded-lg border border-line bg-surface p-4">

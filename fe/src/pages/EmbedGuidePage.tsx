@@ -31,6 +31,7 @@ export function EmbedGuidePage() {
           <div className="h-svh overflow-y-auto bg-surface-sunken text-ink">
             <div className="space-y-5 px-4 pt-4 pb-8">
               <header>
+                {/* eslint-disable-next-line no-restricted-syntax -- màn nhúng trong app mobile, không dùng đầu trang web */}
                 <h1 className="text-base font-bold">
                   {parcel.box.name} · Kiện {parcel.parcelNo}/{plan.parcels.length}
                 </h1>

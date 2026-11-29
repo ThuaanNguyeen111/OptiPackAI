@@ -1,6 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ToastProvider } from '../components/ui/Toast'
 import { AuthProvider } from '../context/auth-provider'
 import { PortalProvider } from '../context/portal-provider'
 import { ThemeProvider } from '../hooks/theme-provider'
@@ -38,7 +39,9 @@ function renderAs(role: UserRole): void {
       <MemoryRouter>
         <AuthProvider>
           <PortalProvider>
-            <ReturnsPage />
+            <ToastProvider>
+              <ReturnsPage />
+            </ToastProvider>
           </PortalProvider>
         </AuthProvider>
       </MemoryRouter>

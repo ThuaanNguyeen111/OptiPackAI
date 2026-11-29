@@ -28,6 +28,7 @@ import {
   updateCategory,
 } from '../api/warehouse.api'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
+import { PageHeader } from '../components/ui/PageHeader'
 import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
 import { Input } from '../components/ui/Input'
@@ -57,7 +58,7 @@ import { Alert } from '../components/ui/Alert'
 import { Checkbox } from '../components/ui/Choice'
 import { EmptyState } from '../components/ui/EmptyState'
 import { Select } from '../components/ui/Select'
-import { Spinner } from '../components/ui/Spinner'
+import { Spinner, LoadingSkeleton } from '../components/ui/Spinner'
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs'
 import { useToast } from '../components/ui/toast-context'
 import type {
@@ -143,17 +144,18 @@ export function AdminWarehousePage() {
       />
       <main className="flex-1 overflow-auto bg-surface-alt portal-gutter py-6">
         <div className="mx-auto max-w-6xl space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-              <h1 className="text-xl font-semibold tracking-tight text-ink">
-                {vi ? 'Cấu hình kho' : 'Warehouse configuration'}
-              </h1>
-            <Tabs value={area} onValueChange={(next) => setArea(next as AreaId)}>
-              <TabsList variant="segmented">
-                <TabsTrigger value="catalog">{vi ? 'Sản phẩm' : 'Products'}</TabsTrigger>
-                <TabsTrigger value="warehouse">{vi ? 'Kho hàng' : 'Warehouses'}</TabsTrigger>
-              </TabsList>
-            </Tabs>
-          </div>
+          <PageHeader
+            className="items-center"
+            title={vi ? 'Cấu hình kho' : 'Warehouse configuration'}
+            actions={
+              <Tabs value={area} onValueChange={(next) => setArea(next as AreaId)}>
+                <TabsList variant="segmented">
+                  <TabsTrigger value="catalog">{vi ? 'Sản phẩm' : 'Products'}</TabsTrigger>
+                  <TabsTrigger value="warehouse">{vi ? 'Kho hàng' : 'Warehouses'}</TabsTrigger>
+                </TabsList>
+              </Tabs>
+            }
+          />
 
           {api.error ? (
             <Alert tone="danger" onClose={() => api.setError(null)}>
@@ -564,10 +566,7 @@ function WarehouseListPanel({
       ) : null}
 
       {api.loading && api.warehouses.length === 0 ? (
-        <div className="flex items-center gap-2 px-3 py-6 text-xs text-ink-muted">
-          <Spinner label="" />
-          {vi ? 'Đang tải…' : 'Loading…'}
-        </div>
+        <LoadingSkeleton label={vi ? 'Đang tải…' : 'Loading…'} rows={4} className="px-3 py-6" />
       ) : api.warehouses.length === 0 ? (
         <p className="px-3 py-6 text-xs text-ink-muted">
           {vi ? 'Chưa có kho. Bấm "Tạo kho" để bắt đầu.' : 'No warehouses yet.'}

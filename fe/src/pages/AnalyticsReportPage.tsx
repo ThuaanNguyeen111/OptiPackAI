@@ -6,6 +6,7 @@ import {
 import { getPackingReport } from '../api/packing-plan.api'
 import { PackingReportsPanel } from '../components/packing/PackingSettingsReports'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
+import { PageHeader } from '../components/ui/PageHeader'
 import { usePortal } from '../context/use-portal'
 import { formatApiError } from '../lib/api'
 import type { PackingReport } from '../types/packing-plan'
@@ -47,17 +48,11 @@ export function AnalyticsReportPage() {
       />
       <main className="flex-1 overflow-auto bg-surface-sunken portal-gutter py-6">
         <div className="mx-auto max-w-6xl space-y-4">
+          <PageHeader title={vi ? 'Báo cáo đóng gói' : 'Packing report'} />
           <PackingReportsPanel vi={vi} />
-          <div>
-            <h1 className="text-xl font-semibold tracking-tight text-ink">
-              {vi ? 'Báo cáo đóng gói' : 'Packing report'}
-            </h1>
-            <p className="mt-1 text-sm text-ink-muted">
-              {vi
-                ? '30 ngày gần nhất.'
-                : 'Last 30 days.'}
-            </p>
-          </div>
+          <h2 className="text-sm font-medium text-ink-muted">
+            {vi ? 'Chi phí và năng suất · 30 ngày gần nhất' : 'Cost and throughput · last 30 days'}
+          </h2>
           {error ? <p className="text-xs text-danger">{error}</p> : null}
 
           <div className="grid gap-3 sm:grid-cols-3">

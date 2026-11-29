@@ -1,9 +1,10 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useToast } from '../components/ui/toast-context'
+import type { NoticeTone } from '../components/ui/tone-styles'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Bell,
   Check,
-  CheckCircle2,
   Copy,
   Key,
   Lock,
@@ -47,26 +48,6 @@ function isLikelyImageUrl(value: string): boolean {
   } catch {
     return false
   }
-}
-
-function Toast({
-  message,
-  onClose,
-}: {
-  message: string
-  onClose: () => void
-}) {
-  return (
-    <div className="fixed right-4 bottom-4 z-50 flex max-w-sm items-start gap-3 rounded-xl border border-success/30 bg-surface px-4 py-3 shadow-lg shadow-black/30">
-      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" />
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium text-ink">{message}</p>
-      </div>
-      <Button aria-label={'Đóng'} variant="ghost" size="sm" onClick={onClose} className="text-xs">
-        ✕
-      </Button>
-    </div>
-  )
 }
 
 function FieldLabel({ children }: { children: string }) {
@@ -129,14 +110,14 @@ export function ProfilePage() {
   const [savingProfile, setSavingProfile] = useState(false)
   const [savingPassword, setSavingPassword] = useState(false)
   const [savingPrefs, setSavingPrefs] = useState(false)
-  const [toast, setToast] = useState<string | null>(null)
+  const { toast: pushToast } = useToast()
 
 
 
-  function showToast(message: string) {
-    setToast(message)
-    window.setTimeout(() => setToast(null), 2800)
-  }
+  const showToast = useCallback(
+    (message: string, tone: NoticeTone = 'success') => pushToast({ message, tone }),
+    [pushToast],
+  )
 
   useEffect(() => {
     let cancelled = false
@@ -159,7 +140,7 @@ export function ProfilePage() {
         setJoinedAt(profile.createdAt)
       })
       .catch((err: unknown) => {
-        if (!cancelled) showToast(formatApiError(err))
+        if (!cancelled) showToast(formatApiError(err), 'danger')
       })
       .finally(() => {
         if (!cancelled) setLoadingProfile(false)
@@ -167,7 +148,7 @@ export function ProfilePage() {
     return () => {
       cancelled = true
     }
-  }, [vi])
+  }, [vi, showToast])
 
   async function handleLogout() {
     setLoggingOut(true)
@@ -201,7 +182,7 @@ export function ProfilePage() {
         showToast(vi ? 'Đã cập nhật hồ sơ cá nhân' : 'Profile details saved')
       })
       .catch((err: unknown) => {
-        showToast(formatApiError(err))
+        showToast(formatApiError(err), 'danger')
       })
       .finally(() => {
         setSavingProfile(false)
@@ -220,7 +201,7 @@ export function ProfilePage() {
       setMfaVerifyToken('')
       setMfaReauth(null)
     } catch (err: unknown) {
-      showToast(formatApiError(err))
+      showToast(formatApiError(err), 'danger')
     } finally {
       setSettingUpMfa(false)
     }
@@ -230,7 +211,7 @@ export function ProfilePage() {
     e.preventDefault()
     const token = mfaVerifyToken.trim()
     if (!/^\d{6}$/.test(token)) {
-      showToast(vi ? 'Nhập mã xác thực 6 số' : 'Enter a 6-digit verification code')
+      showToast(vi ? 'Nhập mã xác thực 6 số' : 'Enter a 6-digit verification code', 'warning')
       return
     }
     setVerifyingMfa(true)
@@ -242,7 +223,7 @@ export function ProfilePage() {
       setMfaBackupCodes(res.backup_codes)
       showToast(res.message)
     } catch (err: unknown) {
-      showToast(formatApiError(err))
+      showToast(formatApiError(err), 'danger')
     } finally {
       setVerifyingMfa(false)
     }
@@ -254,25 +235,24 @@ export function ProfilePage() {
       await navigator.clipboard.writeText(mfaBackupCodes.join('\n'))
       showToast(vi ? 'Đã sao chép mã dự phòng' : 'Backup codes copied')
     } catch {
-      showToast(vi ? 'Không thể sao chép' : 'Could not copy')
+      showToast(vi ? 'Không thể sao chép' : 'Could not copy', 'danger')
     }
   }
 
   function handleUpdatePassword(e: FormEvent) {
     e.preventDefault()
     if (!currentPassword || !newPassword) {
-      showToast(vi ? 'Vui lòng nhập đủ mật khẩu' : 'Please fill password fields')
+      showToast(vi ? 'Vui lòng nhập đủ mật khẩu' : 'Please fill password fields', 'warning')
       return
     }
     if (newPassword !== confirmPassword) {
       showToast(
-        vi ? 'Mật khẩu xác nhận không khớp' : 'Passwords do not match',
-      )
+        vi ? 'Mật khẩu xác nhận không khớp' : 'Passwords do not match', 'warning')
       return
     }
     const policy = validateNewPassword(newPassword)
     if (policy) {
-      showToast(policy)
+      showToast(policy, 'warning')
       return
     }
     setSavingPassword(true)
@@ -286,7 +266,7 @@ export function ProfilePage() {
         navigate('/login', { replace: true })
       })
       .catch((err: unknown) => {
-        showToast(formatApiError(err))
+        showToast(formatApiError(err), 'danger')
       })
       .finally(() => {
         setSavingPassword(false)
@@ -327,7 +307,7 @@ export function ProfilePage() {
         <div className="mx-auto w-full max-w-4xl space-y-3">
           {/* Tabs — đặt trên để đổi mục không bị kẹt dưới thẻ cao */}
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex min-w-0 flex-1 flex-wrap gap-1 rounded-xl border border-line bg-surface p-1">
+            <div className="flex min-w-0 flex-1 flex-wrap gap-1 rounded-lg border border-line bg-surface p-1">
               {tabs.map(({ key, label, icon: Icon }) => (
                 <Button
                   variant={tab === key ? 'primary' : 'ghost'}
@@ -360,7 +340,7 @@ export function ProfilePage() {
           {/* Tab 1 — thẻ + form hồ sơ cạnh nhau (lấp khoảng trống) */}
           {tab === 'personal' ? (
             <div className="space-y-3">
-              <section className="rounded-xl border border-line bg-surface p-3.5 sm:p-4">
+              <section className="rounded-lg border border-line bg-surface p-3.5 sm:p-4">
                 <div className="grid items-start gap-4 lg:grid-cols-[minmax(240px,272px)_minmax(0,1fr)] lg:gap-5">
                   <ProfileStaffBadge
                     name={fullName}
@@ -495,7 +475,7 @@ export function ProfilePage() {
 
               <form
                 onSubmit={handleUpdatePassword}
-                className="rounded-xl border border-line bg-surface p-4"
+                className="rounded-lg border border-line bg-surface p-4"
               >
                 <div className="mb-3 flex items-center gap-2 text-sm font-medium text-ink">
                   <Lock className="h-4 w-4 text-primary-hover" strokeWidth={1.75} />
@@ -556,7 +536,7 @@ export function ProfilePage() {
                 </Button>
               </form>
 
-              <section className="rounded-xl border border-line bg-surface p-4">
+              <section className="rounded-lg border border-line bg-surface p-4">
                 <div className="mb-3 flex items-center gap-2 text-sm font-medium text-ink">
                   <ShieldCheck className="h-4 w-4 text-primary-hover" strokeWidth={1.75} />
                   {vi ? 'Xác thực 2 lớp (MFA)' : 'Two-Factor Authentication (MFA)'}
@@ -749,7 +729,7 @@ export function ProfilePage() {
           {/* Tab 3 */}
           {tab === 'preferences' ? (
             <div className="space-y-3">
-              <section className="rounded-xl border border-line bg-surface p-4">
+              <section className="rounded-lg border border-line bg-surface p-4">
                 <div className="mb-3 flex items-center gap-2 text-sm font-medium text-ink">
                   <Bell className="h-4 w-4 text-primary-hover" strokeWidth={1.75} />
                   {vi ? 'Thông báo' : 'Notifications'}
@@ -809,8 +789,6 @@ export function ProfilePage() {
           ) : null}
         </div>
       </main>
-
-      {toast ? <Toast message={toast} onClose={() => setToast(null)} /> : null}
     </>
   )
 }

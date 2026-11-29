@@ -75,7 +75,7 @@ export function LazadaConnectPanel({ api, locale }: LazadaConnectPanelProps) {
       ) : null}
 
       {waiting ? (
-        <div className="space-y-3 rounded-xl border border-primary/25 bg-primary/5 p-4">
+        <div className="space-y-3 rounded-lg border border-primary/25 bg-primary/5 p-4">
           <div className="flex items-start gap-2">
             <Spinner label="" className="mt-0.5 shrink-0 text-primary-hover" />
             <div>
@@ -131,7 +131,7 @@ export function LazadaConnectPanel({ api, locale }: LazadaConnectPanelProps) {
             return (
               <li
                 key={shop.shopId}
-                className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-surface px-4 py-3 ${
+                className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-surface px-4 py-3 ${
                   active
                     ? 'border-primary/40 ring-1 ring-primary/20'
                     : 'border-line'

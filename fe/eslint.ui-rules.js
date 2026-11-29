@@ -43,6 +43,14 @@ const libraryOnly = (pattern, message) => [
 const layoutSelectors = [
   ...libraryOnly('(?<![A-Za-z0-9_-])animate-spin', 'Dùng Spinner hoặc Button loading trong components/ui.'),
   ...libraryOnly('(?<![A-Za-z0-9_-])fixed inset-0', 'Không tự dựng hộp thoại: dùng Modal, Drawer, ConfirmDialog.'),
+  ...libraryOnly(
+    '(?<![A-Za-z0-9_-])rounded(?:-[trblxyse]{1,2})?-(?:xl|2xl|3xl)',
+    'Chỉ có ba mức bo góc: rounded-md, rounded-lg, rounded-full.',
+  ),
+  {
+    selector: "JSXOpeningElement[name.name='h1']",
+    message: 'Tiêu đề trang dùng PageHeader trong components/ui.',
+  },
 ]
 
 const dialogSelectors = [

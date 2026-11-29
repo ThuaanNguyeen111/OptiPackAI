@@ -5,7 +5,7 @@ import { listMarketplaceShops } from '../../api/marketplace.api'
 import { formatApiError } from '../../lib/api'
 import type { ConnectedMarketplaceShop } from '../../types/marketplace-orders'
 import { Badge } from '../ui/Badge'
-import { Spinner } from '../ui/Spinner'
+import { LoadingSkeleton } from '../ui/Spinner'
 
 const PLATFORMS = [
   { id: 'lazada', label: 'Lazada' },
@@ -54,7 +54,7 @@ export function ConnectedShopsPanel({ isAdmin, vi }: { isAdmin: boolean; vi: boo
   }, [])
 
   return (
-    <section className="rounded-xl border border-line bg-surface p-4">
+    <section className="rounded-lg border border-line bg-surface p-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="flex items-center gap-2 text-sm font-medium text-ink">
@@ -83,10 +83,7 @@ export function ConnectedShopsPanel({ isAdmin, vi }: { isAdmin: boolean; vi: boo
 
       {error ? <p className="text-sm text-danger">{error}</p> : null}
       {!error && rows === null ? (
-        <p className="flex items-center gap-2 text-sm text-ink-subtle">
-          <Spinner label="" />
-          {vi ? 'Đang tải…' : 'Loading…'}
-        </p>
+        <LoadingSkeleton label={vi ? 'Đang tải…' : 'Loading…'} rows={3} />
       ) : null}
       {rows !== null && rows.length === 0 ? (
         <p className="text-sm text-ink-subtle">

@@ -1,6 +1,7 @@
 import type { ComponentProps, ReactNode } from 'react'
 import { cn } from '../../lib/cn'
 import { Spinner } from './Spinner'
+import { useTooltip } from './use-tooltip'
 
 /** `tertiary` là tên cũ, giữ cho màn chưa chuyển đổi. */
 type ButtonVariant = 'primary' | 'secondary' | 'tertiary' | 'ghost' | 'danger' | 'link'
@@ -13,7 +14,7 @@ type ButtonProps = ComponentProps<'button'> & {
   loading?: boolean
   /** Icon 16 px đứng trước chữ. */
   icon?: ReactNode
-  /** Nút chỉ có icon — bắt buộc truyền `aria-label`. */
+  /** Nút chỉ có icon — bắt buộc truyền `aria-label`; nhãn đó (hoặc `title`) thành chú thích. */
   iconOnly?: boolean
 }
 
@@ -41,9 +42,19 @@ export function Button({
   className,
   children,
   disabled,
+  title,
+  onMouseEnter,
+  onMouseLeave,
+  onFocus,
+  onBlur,
+  onClick,
+  onKeyDown,
   ...props
 }: ButtonProps) {
-  return (
+  // B18: nút chỉ có icon luôn có chú thích, thay cho `title` của trình duyệt.
+  const hint = iconOnly ? (title ?? props['aria-label']) : undefined
+  const tip = useTooltip(hint)
+  const button = (
     <button
       type="button"
       className={cn(
@@ -59,10 +70,43 @@ export function Button({
       disabled={disabled || loading}
       aria-busy={loading || undefined}
       {...props}
+      title={hint ? undefined : title}
+      aria-describedby={tip.describedBy ?? props['aria-describedby']}
+      onMouseEnter={(e) => {
+        onMouseEnter?.(e)
+        if (hint) tip.show(e.currentTarget)
+      }}
+      onMouseLeave={(e) => {
+        onMouseLeave?.(e)
+        tip.hide()
+      }}
+      onFocus={(e) => {
+        onFocus?.(e)
+        if (hint) tip.show(e.currentTarget)
+      }}
+      onBlur={(e) => {
+        onBlur?.(e)
+        tip.hide()
+      }}
+      onClick={(e) => {
+        tip.hide()
+        onClick?.(e)
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') tip.hide()
+        onKeyDown?.(e)
+      }}
     >
       {loading ? <Spinner label="" /> : icon}
       {/* Nút chỉ có icon đang tải: vòng xoay thay chỗ icon. */}
       {loading && iconOnly ? null : children}
     </button>
+  )
+  if (!hint) return button
+  return (
+    <>
+      {button}
+      {tip.node}
+    </>
   )
 }

@@ -1,3 +1,4 @@
+import { StatusBadge } from '../components/ui/StatusBadge'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
@@ -15,6 +16,7 @@ import {
 } from 'lucide-react'
 import { MarketplaceLabelButtons } from '../components/marketplace/MarketplaceFulfillmentBlock'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
+import { PageHeader } from '../components/ui/PageHeader'
 import { useAuth } from '../context/use-auth'
 import { usePortal } from '../context/use-portal'
 import { UserRole } from '../types/auth'
@@ -59,8 +61,6 @@ import {
   type ShippingServiceQuote,
 } from '../api/shipping.api'
 import { formatApiError, getApiErrorCode } from '../lib/api'
-import { Badge } from '../components/ui/Badge'
-import { shipmentStatusTone } from '../lib/stage-colors'
 import { useLocalQueuePagination } from '../hooks/useLocalQueuePagination'
 import { QueuePaginationBar } from '../components/ui/QueuePaginationBar'
 import type { OrderGroup } from '../types/order-groups'
@@ -73,7 +73,7 @@ import type {
   ShipmentEvent,
   ShipmentStatus,
 } from '../types/shipments'
-import { isShipmentDeliveryOverdue, SHIPMENT_STATUS_LABELS } from '../types/shipments'
+import { isShipmentDeliveryOverdue } from '../types/shipments'
 import { formatCurrency, formatDateTime } from '../utils/format'
 import { displayRef } from '../utils/displayRef'
 import { formatKg, formatKgNumber } from '../utils/units'
@@ -86,7 +86,7 @@ import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { Input, Textarea } from '../components/ui/Input'
 import { Modal } from '../components/ui/Modal'
 import { Select } from '../components/ui/Select'
-import { Spinner } from '../components/ui/Spinner'
+import { LoadingSkeleton } from '../components/ui/Spinner'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/Table'
 import { useToast } from '../components/ui/toast-context'
 import { cn } from '../lib/cn'
@@ -137,12 +137,6 @@ const SHIPMENT_EVENT_LABELS: Record<string, { vi: string; en: string }> = {
 function eventLabel(eventType: string, vi: boolean): string {
   const known = SHIPMENT_EVENT_LABELS[eventType]
   if (!known) return vi ? 'Cập nhật vận đơn' : 'Shipment update'
-  return vi ? known.vi : known.en
-}
-
-function statusLabel(status: string, vi: boolean): string {
-  const known = SHIPMENT_STATUS_LABELS[status]
-  if (!known) return status
   return vi ? known.vi : known.en
 }
 
@@ -1343,11 +1337,11 @@ export function ShippingPage() {
       <div className="flex min-h-0 min-w-0 w-full flex-1 flex-col overflow-hidden">
         <div className="min-w-0 shrink-0 portal-gutter pt-6 pb-3">
         <div className="mx-auto flex min-w-0 max-w-7xl flex-col gap-3">
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="flex shrink-0 items-center gap-2">
-              <h1 className="shrink-0 text-xl font-semibold tracking-tight text-ink">
-                {vi ? 'Giao hàng' : 'Shipping'}
-              </h1>
+          <PageHeader
+            className="min-w-0 flex-nowrap items-center"
+            actionsClassName="min-w-0 flex-1 flex-nowrap"
+            title={vi ? 'Giao hàng' : 'Shipping'}
+            titleExtra={
               <Button
                 onClick={() => void reload()}
                 variant="ghost"
@@ -1357,7 +1351,8 @@ export function ShippingPage() {
               >
                 <RefreshCw />
               </Button>
-            </div>
+            }
+            actions={
             <nav
               className="ship-status-bar ship-status-bar--seg min-w-0 flex-1 overflow-x-auto pr-2 [scrollbar-width:none]"
               aria-label={vi ? 'Lọc theo trạng thái' : 'Filter by status'}
@@ -1413,7 +1408,8 @@ export function ShippingPage() {
               )
             })}
             </nav>
-          </div>
+            }
+          />
 
           <form onSubmit={handleScanSubmit} className="relative">
             <div className="flex h-11 w-full items-center rounded-lg border border-line-strong bg-surface px-4 transition-colors focus-within:border-[var(--ui-primary)] focus-within:ring-2 focus-within:ring-[var(--ui-primary)]/20">
@@ -1765,8 +1761,7 @@ export function ShippingPage() {
                       {loading ? (
                         <TableRow>
                           <TableCell colSpan={5} className="py-8 text-center text-ink-muted">
-                            <Spinner label="" className="mr-2" />
-                            {vi ? 'Đang tải hàng đợi…' : 'Loading queue…'}
+                            <LoadingSkeleton label={vi ? 'Đang tải hàng đợi…' : 'Loading queue…'} />
                           </TableCell>
                         </TableRow>
                       ) : visibleRows.length === 0 ? (
@@ -1865,12 +1860,17 @@ export function ShippingPage() {
                               </TableCell>
                               <TableCell className="py-3 px-3.5 text-right sm:text-left">
                                 <div className="flex flex-col items-end gap-1 sm:items-start">
-                                <Badge tone={shipmentStatusTone(rowStatus)} className="gap-1 font-semibold">
-                                  {isDone && rowStatus === 'delivered' ? (
-                                    <Check className="h-3 w-3 stroke-[3]" aria-hidden />
-                                  ) : null}
-                                  {statusLabel(rowStatus, vi)}
-                                </Badge>
+                                <StatusBadge
+                                  domain="shipment"
+                                  status={rowStatus}
+                                  locale={vi ? 'vi' : 'en'}
+                                  className="gap-1 font-semibold"
+                                  icon={
+                                    isDone && rowStatus === 'delivered' ? (
+                                      <Check className="h-3 w-3 stroke-[3]" aria-hidden />
+                                    ) : null
+                                  }
+                                />
                                 {row.kind === 'shipment' &&
                                 isShipmentDeliveryOverdue(row.shipment) ? (
                                   <span className="inline-flex rounded border border-danger/40 bg-danger-soft px-1.5 py-0.5 text-xs font-bold uppercase tracking-wide text-danger">
@@ -1944,7 +1944,7 @@ export function ShippingPage() {
 
             <aside className="ship-bench-side select-none lg:col-span-4">
               <div className="ship-summary-card rounded-lg border border-line bg-surface p-5 shadow-sm">
-              <div className="pack-bench-head -mx-5 -mt-5 mb-4 rounded-t-xl border-b border-line bg-surface-alt p-3">
+              <div className="pack-bench-head -mx-5 -mt-5 mb-4 rounded-t-lg border-b border-line bg-surface-alt p-3">
                 <div className="min-w-0 flex-1">
                   <p className="pack-bench-kicker">
                     {vi ? 'Tổng hợp kiện đang chọn' : 'Selected package'}
@@ -2045,7 +2045,7 @@ export function ShippingPage() {
 
                 {/* AOFP-358: nặng thật · kích thước thùng · tính phí ship theo (thay ô "Thể tích ước tính (CBM)").
                     Không hiện số "cân quy đổi" (kg tính từ thể tích) vì dễ hiểu nhầm là sức chứa của thùng. */}
-                <div className="grid grid-cols-3 gap-2.5 pt-0.5">
+                <div className="grid grid-cols-2 gap-2.5 pt-0.5">
                   <div className={weightCellClass}>
                     <span className={weightLabelClass}>{vi ? 'Nặng thật' : 'Actual weight'}</span>
                     <p className={`${weightValueClass} font-semibold`}>
@@ -2056,7 +2056,7 @@ export function ShippingPage() {
                       <p className={weightNoteClass}>{vi ? 'ước tính, chưa cân hết' : 'estimated, not all weighed'}</p>
                     ) : null}
                   </div>
-                  <div className={weightCellClass}>
+                  <div className={`${weightCellClass} order-last col-span-2`}>
                     <span className={weightLabelClass}>
                       {vi ? 'Kích thước thùng' : 'Box size'}
                       {sessionWeights.boxSizes.length > 1 ? ` · ${String(sessionWeights.boxSizes.length)} ${vi ? 'kiện' : 'parcels'}` : ''}

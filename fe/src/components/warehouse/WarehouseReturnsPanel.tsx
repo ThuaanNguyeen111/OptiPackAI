@@ -8,7 +8,7 @@ import { Checkbox } from '../ui/Choice'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { Input, NumberInput } from '../ui/Input'
 import { Select } from '../ui/Select'
-import { Spinner } from '../ui/Spinner'
+import { LoadingSkeleton } from '../ui/Spinner'
 import { Tabs, TabsList, TabsTrigger } from '../ui/Tabs'
 import { cn } from '../../lib/cn'
 import { displayRef } from '../../utils/displayRef'
@@ -331,10 +331,7 @@ export function WarehouseReturnsPanel({
         </Alert>
       ) : null}
       {loading ? (
-        <p className="mt-4 flex items-center gap-2 text-sm text-ink-muted">
-          <Spinner label="" />
-          {vi ? 'Đang tải phiếu…' : 'Loading slips…'}
-        </p>
+        <LoadingSkeleton label={vi ? 'Đang tải phiếu…' : 'Loading slips…'} rows={4} className="mt-4" />
       ) : null}
       {returning.length > 0 ? (
         <ul className="mt-3 space-y-1">

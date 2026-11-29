@@ -16,7 +16,7 @@ import {
   DropdownMenuTrigger,
 } from '../components/ui/DropdownMenu'
 import { EmptyState } from '../components/ui/EmptyState'
-import { FormActions, FormGrid } from '../components/ui/Field'
+import { Field, FormActions, FormGrid } from '../components/ui/Field'
 import { Input, NumberInput, Textarea } from '../components/ui/Input'
 import { Drawer, Modal } from '../components/ui/Modal'
 import { PageHeader } from '../components/ui/PageHeader'
@@ -29,6 +29,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/Tabs'
 import { Tooltip } from '../components/ui/Tooltip'
 import { useToast } from '../components/ui/toast-context'
 import { useTheme } from '../hooks/useTheme'
+import { Sidebar } from '../components/layout/Sidebar'
+import { PortalProvider } from '../context/portal-provider'
+import { PortalTopBar } from '../components/portal/PortalTopBar'
+import { UserRole } from '../types/auth'
 
 const COLORS = [
   'primary', 'primary-hover', 'primary-soft', 'ink', 'ink-muted', 'ink-subtle', 'ink-inverse',
@@ -85,6 +89,23 @@ export function UiKitPage() {
             </Button>
           }
         />
+
+        <Section title="Khung trang: menu bên và thanh trên">
+          <p className="text-xs text-ink-subtle">
+            AppShell = Sidebar + vùng nội dung có PortalTopBar. Đây là thành phần thật, menu theo vai trò Admin.
+            Menu bên ẩn khi cửa sổ hẹp hơn 1024 px.
+          </p>
+          {/* /ui nằm ngoài khu đăng nhập nên khung mẫu tự mang PortalProvider. */}
+          <PortalProvider>
+            <div className="flex h-128 overflow-hidden rounded-lg border border-line">
+              <Sidebar previewRole={UserRole.ADMIN} />
+              <div className="flex min-w-0 flex-1 flex-col bg-surface-sunken">
+                <PortalTopBar breadcrumbs={[{ label: 'OptiPackAI' }, { label: 'Trang mẫu' }]} />
+                <div className="flex-1 overflow-auto p-4 text-sm text-ink-muted">Vùng nội dung của trang.</div>
+              </div>
+            </div>
+          </PortalProvider>
+        </Section>
 
         <Section title="Màu theo nghĩa">
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -147,6 +168,9 @@ export function UiKitPage() {
             />
           </FormGrid>
           <Textarea label="Ghi chú" placeholder="Nội dung…" />
+          <Field label="Điều khiển riêng trong Field" hint="Field gắn nhãn, gợi ý và lỗi cho điều khiển bất kỳ.">
+            {(control) => <Input {...control} placeholder="VD mã màu" />}
+          </Field>
           <div className="flex flex-wrap items-center gap-4">
             <Checkbox label="Hàng dễ vỡ" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
             <Radio name="kit-radio" label="Thùng mới" defaultChecked />

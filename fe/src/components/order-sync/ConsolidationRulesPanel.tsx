@@ -20,7 +20,7 @@ import { Input } from '../ui/Input'
 import { Checkbox } from '../ui/Choice'
 import { Select } from '../ui/Select'
 import { Textarea } from '../ui/Input'
-import { Spinner } from '../ui/Spinner'
+import { Spinner, LoadingSkeleton } from '../ui/Spinner'
 
 const fieldClass =
   'h-9 w-full rounded-md border border-line bg-surface-sunken px-3 text-sm text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary'
@@ -340,10 +340,7 @@ export function ConsolidationRulesPanel({
 
       {!state ? (
         loadError ? null : (
-          <p className="flex items-center gap-2 text-sm text-ink-muted">
-            <Spinner label="" />
-            {vi ? 'Đang tải…' : 'Loading…'}
-          </p>
+          <LoadingSkeleton label={vi ? 'Đang tải…' : 'Loading…'} rows={3} />
         )
       ) : (
         <>
