@@ -145,6 +145,9 @@ const MarketplaceMetaSchema = SchemaFactory.createForClass(MarketplaceMeta);
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
 })
 export class Order {
+  @Prop({ type: Boolean, default: false })
+  is_demo?: boolean;
+
   // Marketplace orders point to a MarketplaceShop. Storefront orders do
   // not have an OAuth-connected marketplace shop, so this reference is
   // intentionally nullable for the canonical storefront source.

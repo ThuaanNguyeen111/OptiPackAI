@@ -42,10 +42,6 @@ type InspectDraft = {
 
 type QueueMode = 'awaiting_receipt' | 'received' | 'quarantine'
 
-function shortId(id: string): string {
-  return id.length > 10 ? id.slice(-10) : id
-}
-
 function otherBinMessage(err: unknown, vi: boolean): string | null {
   if (getApiErrorCode(err) !== 'WH_SKU_IN_OTHER_BIN') return null
   const codes = [
@@ -415,7 +411,7 @@ export function WarehouseReturnsPanel({
                     : RETURN_STATUS_LABELS[selected.status]?.en
                   : selected.status}
                 {' · '}
-                {shortId(selected.orderGroupId)}
+                {displayRef(selected.orderGroupCode)}
               </p>
               <ul className="space-y-2">
                 {selected.items.map((item) => (

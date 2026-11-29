@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { listFailedWritebacks, retryWriteback, type FailedWriteback } from '../../api/marketplace.api'
+import { displayRef } from '../../utils/displayRef'
 import { formatApiError } from '../../lib/api'
 
 /** AOFP-330 — Admin xem các lần báo trạng thái lên website đã dừng và bấm "Gửi lại". */
@@ -43,7 +44,7 @@ export function FailedWritebackPanel({ vi }: { vi: boolean }) {
           <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
             <div className="min-w-0 text-xs">
               <p className="font-medium text-ink">
-                {row.status} · {vi ? 'nhóm' : 'group'} {row.orderGroupId.slice(-8)}
+                {row.status} · {vi ? 'nhóm' : 'group'} {displayRef(row.orderGroupCode)}
               </p>
               <p className="truncate text-ink-muted">{row.lastError ?? ''}</p>
             </div>

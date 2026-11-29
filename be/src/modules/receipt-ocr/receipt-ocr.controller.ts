@@ -28,7 +28,7 @@ export class ReceiptOcrController {
   @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF)
   @ApiOperation({
     summary:
-      '🆕 Đọc ảnh phiếu NCC (OCR) → các dòng { index, text, code, quantity, unit } + scanId. KHÔNG cộng tồn. Gửi `ocr_scan_id` + `ocr_line_index` từng dòng khi lưu phiếu nhập / mua vật liệu để BE đối chiếu. Lỗi: 503 WH_RECEIPT_OCR_UNAVAILABLE, 502 WH_RECEIPT_OCR_FAILED → nhập tay.',
+      "Đọc ảnh phiếu NCC (OCR) → các dòng { index, text, code, quantity, unit } + scanId.", description: "KHÔNG cộng tồn. Gửi `ocr_scan_id` + `ocr_line_index` từng dòng khi lưu phiếu nhập / mua vật liệu để BE đối chiếu. Lỗi: 503 WH_RECEIPT_OCR_UNAVAILABLE, 502 WH_RECEIPT_OCR_FAILED → nhập tay.",
   })
   async scan(@Body() dto: ScanReceiptDto, @CurrentUser() user: AuthenticatedUser): Promise<ReceiptOcrScanView> {
     return this.receiptOcr.scan(dto.photo_urls, user.userId);
@@ -39,7 +39,7 @@ export class ReceiptOcrController {
   @ApiQuery({ name: 'cursor', required: false, description: '`nextCursor` của trang trước' })
   @ApiOperation({
     summary:
-      '🆕 16/11/2026 — Ảnh phiếu NCC đã tải lên (thư mục optipack/receipts), mới nhất trước, 24 ảnh/trang → { photos: [{ url, createdAt, width, height }], nextCursor }. URL dùng thẳng cho `document_photo_urls` / POST /receipt-ocr. Lỗi: 503 PROOF_PHOTO_NOT_CONFIGURED, 502 PROOF_PHOTO_LIST_FAILED.',
+      "Ảnh phiếu NCC đã tải lên (thư mục optipack/receipts), mới nhất trước, 24 ảnh/trang → { photos: [{ url, createdAt, width, height }], nextCursor }.", description: "URL dùng thẳng cho `document_photo_urls` / POST /receipt-ocr. Lỗi: 503 PROOF_PHOTO_NOT_CONFIGURED, 502 PROOF_PHOTO_LIST_FAILED.",
   })
   async photos(@Query('cursor') cursor?: string): Promise<{ photos: StoredPhoto[]; nextCursor: string | null }> {
     const c = typeof cursor === 'string' && /^[A-Za-z0-9]{1,200}$/.test(cursor) ? cursor : undefined;

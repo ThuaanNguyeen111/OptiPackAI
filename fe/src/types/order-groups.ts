@@ -78,6 +78,7 @@ export function canManuallyLinkGroup(status: string): boolean {
 
 export type OrderGroup = {
   id: string
+  groupCode?: string | null
   platform: string
   shopId: string
   orderCount: number
@@ -185,7 +186,9 @@ export type ListOrderGroupsParams = {
   stock_shortage?: boolean
   is_overdue?: boolean
   packing_blocked?: boolean
-  /** Mã nhóm (24 ký tự / đuôi hex) hoặc mã đơn sàn. */
+  /** true = ẩn nhóm dữ liệu mẫu (Admin). */
+  hide_demo?: boolean
+  /** Mã nhóm nghiệp vụ hoặc mã đơn sàn. */
   q?: string
   before?: string
   limit?: number

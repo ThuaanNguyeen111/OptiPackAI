@@ -43,6 +43,7 @@ function group(id: string, over: Partial<OrderGroup> = {}): OrderGroup {
 }
 
 const SHORT = group('aaaaaaaaaaaaaaaaaaaa0001', {
+  groupCode: 'NG-261129-A2B3C4D5E6',
   stockShortage: true,
   stockShortageItems: [{ sku: 'SKU-THIEU', needed: 2, reserved: 0, shortage: 2 }],
 })
@@ -124,6 +125,8 @@ describe('Ba trang nhóm đơn tách riêng', () => {
     await waitFor(() => expect(rowCount()).toBe(2))
     expect(screen.getByRole('heading', { name: 'Thiếu hàng' })).toBeTruthy()
     expect(screen.getByText('SKU-THIEU × 2')).toBeTruthy()
+    expect(screen.getByText('NG-261129-A2B3C4D5E6')).toBeTruthy()
+    expect(screen.queryByText(/aaaaaa0001/i)).toBeNull()
     expect(screen.getByText('Chờ duyệt lấy thiếu')).toBeTruthy()
     expect(screen.queryByRole('button', { name: /Đặt Hỏa tốc/ })).toBeNull()
     expect(list).toHaveBeenCalledWith({ stock_shortage: true })

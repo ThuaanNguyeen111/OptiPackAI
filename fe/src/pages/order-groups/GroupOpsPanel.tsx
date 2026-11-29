@@ -21,6 +21,7 @@ import { Select } from '../../components/ui/Select'
 import { Spinner } from '../../components/ui/Spinner'
 import { StatusBadge } from '../../components/ui/StatusBadge'
 import { formatApiError, getApiErrorCode } from '../../lib/api'
+import { displayRef } from '../../utils/displayRef'
 import {
   canManuallyLinkGroup,
   canRegroup,
@@ -181,7 +182,7 @@ export function GroupOpsPanel({
             {linked.map((group) => (
               <li key={group.id} className="flex items-center justify-between gap-2 text-xs">
                 <span className="truncate font-mono">
-                  {group.platform} · {group.id.slice(-6)}
+                  {group.platform} · {displayRef(group.groupCode)}
                 </span>
                 <StatusBadge domain="group" status={group.fulfillmentStatus} locale={locale} />
               </li>
@@ -217,7 +218,7 @@ export function GroupOpsPanel({
               onChange={setTargetId}
               options={linkable.map((group) => ({
                 value: group.id,
-                label: `${group.platform} · ${group.shopId} · ${group.id.slice(-8)}`,
+                label: `${group.platform} · ${group.shopId} · ${displayRef(group.groupCode)}`,
                 hint: statusText(group.fulfillmentStatus),
               }))}
             />
@@ -256,7 +257,7 @@ export function GroupOpsPanel({
             <Input
               controlSize="sm"
               aria-label={vi ? 'Tìm nhóm để gộp' : 'Search groups to merge'}
-              placeholder={vi ? 'Tìm nhóm (mã đơn, tên, từ 4 ký tự)' : 'Search groups (order id or name, 4+ chars)'}
+              placeholder={vi ? 'Tìm theo mã nhóm hoặc mã đơn' : 'Search by group or order code'}
               value={mergeQuery}
               onChange={(event) => setMergeQuery(event.target.value)}
             />
@@ -270,7 +271,7 @@ export function GroupOpsPanel({
                 const names = group.recipientNames.filter((name) => name.trim().length > 0).join(', ') || '—'
                 return {
                   value: group.id,
-                  label: `${group.id.slice(-8)} · ${group.orderCount} ${vi ? 'đơn' : 'orders'} · ${names}`,
+                  label: `${displayRef(group.groupCode)} · ${group.orderCount} ${vi ? 'đơn' : 'orders'} · ${names}`,
                   hint: statusText(group.fulfillmentStatus),
                 }
               })}
@@ -437,7 +438,7 @@ export function GroupOpsPanel({
             <div className="mt-2 flex flex-wrap items-center gap-2 rounded-md border border-line bg-surface-alt px-2 py-1.5 text-xs">
               <span>
                 {vi ? 'Đã tách — nhóm mới' : 'Split — new group'}{' '}
-                <span className="font-mono">{splitCreated.id.slice(-6)}</span>
+                <span className="font-mono">{displayRef(splitCreated.groupCode)}</span>
               </span>
               {onOpenGroup ? (
                 <Button variant="secondary" size="sm" onClick={() => onOpenGroup(splitCreated.id)}>
@@ -450,7 +451,7 @@ export function GroupOpsPanel({
             {detail.orders.map((order) => (
               <li key={order.id} className="text-xs">
                 <p className="flex flex-wrap items-center gap-1.5 font-medium">
-                  {order.platformOrderId || order.id.slice(-8)}
+                  {displayRef(order.platformOrderId)}
                   <StatusBadge domain="order" status={order.status} locale={locale} />
                 </p>
                 <p className="text-ink-muted">

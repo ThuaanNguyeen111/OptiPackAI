@@ -731,7 +731,7 @@ export class PackingPlanController {
 
   @Get('replacement-warehouses')
   @Roles(UserRole.PACKAGING_STAFF, UserRole.WAREHOUSE_STAFF, UserRole.STORE_OWNER, UserRole.ADMIN)
-  @ApiOperation({ summary: 'AOFP-332 — kho đang hoạt động để chọn chỗ lấy món thay khi báo sự cố lúc đóng. Chỉ đọc.' })
+  @ApiOperation({ summary: "kho đang hoạt động để chọn chỗ lấy món thay khi báo sự cố lúc đóng.", description: "Chỉ đọc." })
   replacementWarehouses(): Promise<ReplacementWarehouse[]> {
     return this.sessionService.replacementWarehouses();
   }
@@ -740,7 +740,7 @@ export class PackingPlanController {
   @Roles(UserRole.PACKAGING_STAFF, UserRole.WAREHOUSE_STAFF, UserRole.STORE_OWNER, UserRole.ADMIN)
   @ApiOperation({
     summary:
-      '(21/10/2026) Mỗi kiện sẽ lấy thùng từ ngăn nào nếu niêm phong ngay (tái sử dụng trước, dễ vỡ chỉ thùng mới), kiện đã niêm phong lấy từ ngăn nào, tồn mới/tái sử dụng của từng mã thùng. Chỉ đọc.',
+      "Mỗi kiện sẽ lấy thùng từ ngăn nào nếu niêm phong ngay (tái sử dụng trước, dễ vỡ chỉ thùng mới), kiện đã niêm phong lấy từ ngăn nào, tồn mới/tái sử dụng của từng mã thùng.", description: "Chỉ đọc.",
   })
   async boxSources(@Param('groupId') groupId: string): Promise<BoxSourcesResponse> {
     const preview = await this.sessionService.boxSourcePreview(groupId);
@@ -899,7 +899,7 @@ export class PackingPlanController {
   @Roles(UserRole.PACKAGING_STAFF, UserRole.WAREHOUSE_STAFF, UserRole.ADMIN)
   @ApiOperation({
     summary:
-      '(05/11/2026) Chấm hướng dẫn của 1 kiện: helpful=true + do AI viết → thành ví dụ mẫu gửi kèm AI ở lần sau; false → gỡ khỏi bộ ví dụ.',
+      "Chấm hướng dẫn của 1 kiện: helpful=true + do AI viết → thành ví dụ mẫu gửi kèm AI ở lần sau; false → gỡ khỏi bộ ví dụ.",
   })
   async rateGuide(
     @Param('groupId') groupId: string,
@@ -1248,7 +1248,7 @@ export class PackingSettingsController {
   @Features('analytics')
   @ApiOperation({
     summary:
-      'Vòng phản hồi (08/10/2026): gom các lần nhân viên làm KHÁC gợi ý (chỉnh tay, từ chối, lệch cân) theo lý do × SKU × thùng và ĐỀ XUẤT việc Admin nên sửa (hồ sơ SKU, danh mục thùng, cài đặt). ?from&to ISO (mặc định 30 ngày); ?min_count số lần tối thiểu để sinh đề xuất (mặc định 3).',
+      "Vòng phản hồi gom các lần nhân viên làm KHÁC gợi ý (chỉnh tay, từ chối, lệch cân) theo lý do × SKU × thùng và ĐỀ XUẤT việc Admin nên sửa (hồ sơ SKU, danh mục thùng, cài đặt).", description: "?from&to ISO (mặc định 30 ngày); ?min_count số lần tối thiểu để sinh đề xuất (mặc định 3).",
   })
   async feedback(
     @Query('from') from?: string,

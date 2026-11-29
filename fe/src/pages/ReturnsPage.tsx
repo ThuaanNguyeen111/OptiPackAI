@@ -36,10 +36,6 @@ import {
 import { formatDateTime } from '../utils/format'
 import { displayRef } from '../utils/displayRef'
 
-function shortId(id: string): string {
-  return id.length > 10 ? id.slice(-10) : id
-}
-
 const STATUS_FILTERS = [
   'requested',
   'awaiting_receipt',
@@ -209,7 +205,7 @@ export function ReturnsPage({
              <p>${escapeHtml(vi ? 'Phiếu trả hàng' : 'Return slip')}</p>
              <p>${escapeHtml(vi ? 'Trạng thái' : 'Status')}: ${escapeHtml(statusText)}</p>
              <p>${escapeHtml(vi ? 'Loại' : 'Type')}: ${escapeHtml(typeText)}</p>
-             <p>${escapeHtml(vi ? 'Nhóm đơn' : 'Group')}: ${escapeHtml(selected.orderGroupId)}</p>
+             <p>${escapeHtml(vi ? 'Nhóm đơn' : 'Group')}: ${escapeHtml(displayRef(selected.orderGroupCode))}</p>
              <table><thead><tr><th>SKU</th><th>${escapeHtml(vi ? 'Số lượng' : 'Qty')}</th><th>${escapeHtml(vi ? 'Lý do' : 'Reason')}</th></tr></thead><tbody>${rows}</tbody></table>`,
           )
         : openPrintDocument(
@@ -499,7 +495,7 @@ export function ReturnsPage({
                             </Badge>
                           </td>
                           <td className="px-3 py-3 font-mono text-xs text-ink-muted">
-                            {shortId(row.orderGroupId)}
+                            {displayRef(row.orderGroupCode)}
                           </td>
                           <td className="px-4 py-3 text-xs text-ink-muted">
                             {row.createdAt
@@ -580,7 +576,7 @@ export function ReturnsPage({
                   </div>
                   <div className="flex justify-between gap-2">
                     <dt className="text-ink-subtle">{vi ? 'Nhóm đơn' : 'Group'}</dt>
-                    <dd className="font-mono text-xs">{shortId(selected.orderGroupId)}</dd>
+                    <dd className="font-mono text-xs">{displayRef(selected.orderGroupCode)}</dd>
                   </div>
                 </dl>
 
@@ -615,8 +611,8 @@ export function ReturnsPage({
                       {vi ? 'Đơn thay thế: ' : 'Replacement: '}
                     </span>
                     {selected.replacementStatus}
-                    {selected.replacementGroupId
-                      ? ` · ${shortId(selected.replacementGroupId)}`
+                    {selected.replacementGroupCode
+                      ? ` · ${displayRef(selected.replacementGroupCode)}`
                       : ''}
                     {selected.replacementError
                       ? ` — ${selected.replacementError}`

@@ -14,12 +14,14 @@ import { UserRole } from '../../common/enums/user-role.enum';
 import { AppException } from '../../common/exceptions/app-exception';
 import { RETURN_ERROR_CODES } from './returns.errors';
 import { Features } from '../role-permissions/feature-scope';
+import { OrderGroupsService } from '../order-groups/order-groups.service';
 
-function toReturnResponse(d: ReturnRequestDocument): Record<string, unknown> {
+function toReturnResponse(d: ReturnRequestDocument, codes?: ReadonlyMap<string, string>): Record<string, unknown> {
   return {
     id: d._id.toString(),
     rmaCode: d.rma_code,
     orderGroupId: d.order_group_id.toString(),
+    orderGroupCode: codes?.get(String(d.order_group_id)) ?? null,
     shipmentId: d.shipment_id?.toString() ?? null,
     type: d.type,
     source: d.source,
@@ -37,6 +39,7 @@ function toReturnResponse(d: ReturnRequestDocument): Record<string, unknown> {
     replacementStatus: d.replacement_status,
     replacementOrderId: d.replacement_order_id?.toString() ?? null,
     replacementGroupId: d.replacement_group_id?.toString() ?? null,
+    replacementGroupCode: codes?.get(String(d.replacement_group_id)) ?? null,
     replacementError: d.replacement_error,
     packagingInspection: d.packaging_inspection.map((p) => ({
       materialCode: p.material_code, quantity: p.quantity, grade: p.grade, reuseCycleSeen: p.reuse_cycle_seen,
@@ -69,7 +72,15 @@ function toReturnResponse(d: ReturnRequestDocument): Record<string, unknown> {
 @Features('returns', 'shipping', 'picking', 'inventory')
 @Controller('returns')
 export class ReturnsController {
-  constructor(private readonly returnsService: ReturnsService) {}
+  constructor(
+    private readonly returnsService: ReturnsService,
+    private readonly groups: OrderGroupsService,
+  ) {}
+
+  private async response(doc: ReturnRequestDocument): Promise<Record<string, unknown>> {
+    const codes = await this.groups.getGroupCodes([doc.order_group_id, doc.replacement_group_id]);
+    return toReturnResponse(doc, codes);
+  }
 
   @Get('reason-codes')
   @Roles(UserRole.ADMIN, UserRole.STORE_OWNER, UserRole.WAREHOUSE_STAFF, UserRole.SHIPPING_COORDINATOR)
@@ -95,7 +106,8 @@ export class ReturnsController {
       page: p,
       limit: l,
     });
-    return { items: items.map(toReturnResponse), total, page: p, limit: l };
+    const codes = await this.groups.getGroupCodes(items.flatMap((row) => [row.order_group_id, row.replacement_group_id]));
+    return { items: items.map((row) => toReturnResponse(row, codes)), total, page: p, limit: l };
   }
 
   @Get('quarantine')
@@ -127,7 +139,7 @@ export class ReturnsController {
   @Get(':id')
   @Roles(UserRole.ADMIN, UserRole.STORE_OWNER, UserRole.WAREHOUSE_STAFF, UserRole.SHIPPING_COORDINATOR)
   async get(@Param('id') id: string): Promise<Record<string, unknown>> {
-    return toReturnResponse(await this.returnsService.get(id));
+    return this.response(await this.returnsService.get(id));
   }
 
   /**
@@ -140,7 +152,7 @@ export class ReturnsController {
   @Roles(UserRole.ADMIN)
   @ApiOperation({
     summary:
-      '[ĐÃ TẮT 22/10/2026] 410 RMA_SIMULATION_DISABLED — không còn giả lập trả hàng. Phiếu trả/đổi chỉ đến từ khách trên AURELLE hoặc tự tạo khi giao thất bại.',
+      "Báo endpoint tạo phiếu trả mô phỏng đã ngừng.", description: "Trả 410 RMA_SIMULATION_DISABLED. Phiếu trả được nhận từ AURELLE hoặc sinh khi giao thất bại.",
   })
   create(): never {
     throw new AppException(

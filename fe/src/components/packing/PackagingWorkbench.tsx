@@ -78,6 +78,7 @@ import {
   type RejectReason,
 } from '../../types/packing-plan'
 import { formatCurrency, formatDateTime } from '../../utils/format'
+import { displayRef } from '../../utils/displayRef'
 import { formatDimsCm, formatGAsKg, parseDecimal } from '../../utils/units'
 import { useLocalQueuePagination } from '../../hooks/useLocalQueuePagination'
 import { Badge } from '../ui/Badge'
@@ -215,7 +216,7 @@ function groupMatchesSearch(group: OrderGroup, query: string): boolean {
   if (!q) return true
   const parts = [
     group.id,
-    group.id.slice(-8),
+    group.groupCode ?? '',
     group.platform,
     ...group.orders.flatMap((order) => [
       order.id,
@@ -1518,7 +1519,7 @@ export function PackagingWorkbench() {
                     >
                       <div className="flex items-baseline justify-between gap-2">
                         <span className="font-mono text-[13px] font-semibold text-ink">
-                          {g.id.slice(-8)}
+                          {displayRef(g.groupCode)}
                         </span>
                         {g.orderPriority === 'express' ? (
                           <span className="rounded bg-amber-100 px-1.5 py-px text-xs font-semibold text-amber-900 dark:bg-amber-950 dark:text-amber-100">
@@ -1605,8 +1606,8 @@ export function PackagingWorkbench() {
                   <>
                     <span>
                       <span className="capitalize">{group.platform}</span>{' '}
-                      <span className="font-mono" title={group.id}>
-                        #{group.id.slice(-8)}
+                      <span className="font-mono">
+                        {displayRef(group.groupCode)}
                       </span>
                     </span>
                     {group.orderPriority === 'express' ? (
@@ -1624,7 +1625,7 @@ export function PackagingWorkbench() {
                     ) : null}
                   </>
                 ) : selectedId ? (
-                  <span className="font-mono">{selectedId.slice(-8)}</span>
+                  <span className="font-mono">{displayRef(visibleGroups.find((row) => row.id === selectedId)?.groupCode)}</span>
                 ) : vi ? (
                   'Chưa chọn nhóm'
                 ) : (
@@ -1752,7 +1753,7 @@ export function PackagingWorkbench() {
                         <span className="truncate">
                           {plan.session?.assignedPackerName ??
                             (plan.session?.assignedPackerId
-                              ? plan.session.assignedPackerId.slice(-6)
+                              ? displayRef(staff.find((person) => person.staffId === plan.session?.assignedPackerId)?.email)
                               : vi
                                 ? 'Chưa giao'
                                 : 'Unassigned')}
@@ -2020,7 +2021,7 @@ export function PackagingWorkbench() {
                       <div key={order.id} className="px-3 py-2">
                         {packOrders.length > 1 ? (
                           <p className="mb-1 text-xs text-ink-subtle">
-                            {order.platformOrderId} · {order.recipientName}
+                            {displayRef(order.platformOrderId)} · {order.recipientName}
                           </p>
                         ) : null}
                         <ul className="space-y-1">
@@ -2442,8 +2443,8 @@ export function PackagingWorkbench() {
               ) : plan && plan.parcels.length > 0 ? (
                 <p className="mt-3 text-xs text-ink-subtle">
                   {vi
-                    ? 'Kiện này chưa có bảng so sánh (kiện nhập tay hoặc tính trước 05/11). Chỉnh tay hoặc tính lại để có bảng.'
-                    : 'No comparison for this parcel (manual or computed before 05/11).'}
+                    ? 'Chưa có bảng so sánh thùng cho kiện này. Tính lại kế hoạch để xem các lựa chọn.'
+                    : 'No box comparison is available for this parcel. Recalculate the plan to see options.'}
                 </p>
               ) : null
             ) : null}

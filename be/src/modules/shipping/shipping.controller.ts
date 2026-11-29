@@ -161,7 +161,7 @@ export class ShippingController {
   @Roles(UserRole.SHIPPING_COORDINATOR, UserRole.STORE_OWNER, UserRole.ADMIN)
   @ApiOperation({
     summary:
-      '28/10/2026 — Địa chỉ hệ thống SẼ gửi hãng cho từng đơn của nhóm (lấy từ đơn; đơn bị che + bật CARRIER_DEMO_RECIPIENT_ENABLED → địa chỉ mô phỏng, isDemo=true). FE điền sẵn 4 ô địa chỉ ở màn Giao hàng; đơn chưa dựng được địa chỉ trả errorCode (VD CARRIER_ADDRESS_INCOMPLETE) để Coordinator nhập tay. Chỉ đọc — không ghi DB; gọi lại ra cùng địa chỉ.',
+      "Địa chỉ hệ thống SẼ gửi hãng cho từng đơn của nhóm (lấy từ đơn; đơn bị che + bật CARRIER_DEMO_RECIPIENT_ENABLED → địa chỉ mô phỏng, isDemo=true).", description: "FE điền sẵn 4 ô địa chỉ ở màn Giao hàng; đơn chưa dựng được địa chỉ trả errorCode (VD CARRIER_ADDRESS_INCOMPLETE) để Coordinator nhập tay. Chỉ đọc — không ghi DB; gọi lại ra cùng địa chỉ.",
   })
   async recipients(@Param('groupId') groupId: string): Promise<{ recipients: RecipientPreview[] }> {
     return { recipients: await this.shippingService.recipientsForGroup(groupId) };
@@ -171,7 +171,7 @@ export class ShippingController {
   @Roles(UserRole.SHIPPING_COORDINATOR, UserRole.PACKAGING_STAFF, UserRole.STORE_OWNER, UserRole.ADMIN)
   @ApiOperation({
     summary:
-      'C6 — So TỔNG chi phí (thùng + vật tư chèn + phí ship của hãng/dịch vụ chọn) cho mọi thùng xếp vừa từng kiện; chỉ ra phương án rẻ nhất và số tiền tiết kiệm. Chỉ đọc — áp dụng bằng route đổi thùng của kế hoạch đóng gói.',
+      'So TỔNG chi phí (thùng + vật tư chèn + phí ship của hãng/dịch vụ chọn) cho mọi thùng xếp vừa từng kiện; chỉ ra phương án rẻ nhất và số tiền tiết kiệm. Chỉ đọc — áp dụng bằng route đổi thùng của kế hoạch đóng gói.',
   })
   async packagingOptions(
     @Param('groupId') groupId: string,

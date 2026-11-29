@@ -58,6 +58,7 @@ export function mapShipment(raw: unknown): Shipment | null {
     id,
     shipmentCode: pickString(row.shipmentCode, row.shipment_code),
     orderGroupId: pickString(row.orderGroupId, row.order_group_id),
+    orderGroupCode: pickString(row.orderGroupCode, row.order_group_code) || null,
     status: (SHIPMENT_STATUSES as readonly string[]).includes(pickString(row.status))
       ? (pickString(row.status) as ShipmentStatus)
       : 'out_for_delivery',

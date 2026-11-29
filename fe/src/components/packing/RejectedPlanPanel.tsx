@@ -276,13 +276,13 @@ function ManualPackForm({
               {t('Đơn', 'Order')} {displayRef(order.platformOrderId)}
               {order.recipientName ? ` · ${order.recipientName}` : ''}
             </legend>
-            {mine.map((p) => (
+            {mine.map((p, index) => (
               <div key={p.id} className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-medium">#{p.id}</span>
+                <span className="text-xs font-medium">{t('Kiện', 'Parcel')} {index + 1}/{mine.length}</span>
                 <select
                   className={inputClass}
                   value={p.boxCode}
-                  aria-label={t(`Thùng kiện ${String(p.id)}`, `Box of parcel ${String(p.id)}`)}
+                  aria-label={t(`Thùng kiện ${String(index + 1)}`, `Box of parcel ${String(index + 1)}`)}
                   onChange={(e) => setParcels((all) => all.map((x) => (x.id === p.id ? { ...x, boxCode: e.target.value } : x)))}
                 >
                   <option value="">{t('— Chọn thùng —', '— Pick a box —')}</option>
@@ -324,9 +324,9 @@ function ManualPackForm({
                     onChange={(e) => setAssign((a) => ({ ...a, [u.itemKey]: Number(e.target.value) }))}
                   >
                     <option value="">{t('— Kiện —', '— Parcel —')}</option>
-                    {mine.map((p) => (
+                    {mine.map((p, index) => (
                       <option key={p.id} value={p.id}>
-                        #{p.id}
+                        {t('Kiện', 'Parcel')} {index + 1}/{mine.length}
                       </option>
                     ))}
                   </select>

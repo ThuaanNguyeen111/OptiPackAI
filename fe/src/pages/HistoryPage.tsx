@@ -14,6 +14,8 @@ import {
 } from '../api/history.api'
 import { fetchUsers } from '../api/users.api'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
+import { Button } from '../components/ui/Button'
+import { Input } from '../components/ui/Input'
 import { QueuePaginationBar } from '../components/ui/QueuePaginationBar'
 import { useAuth } from '../context/use-auth'
 import { usePortal } from '../context/use-portal'
@@ -130,6 +132,7 @@ export function HistoryPage({
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [timelineGroupId, setTimelineGroupId] = useState(presetGroup)
+  const [timelineCode, setTimelineCode] = useState('')
   const [timelineItems, setTimelineItems] = useState<HistoryItem[]>([])
   const [timelineLoading, setTimelineLoading] = useState(false)
   const [timelineError, setTimelineError] = useState<string | null>(null)
@@ -445,6 +448,7 @@ export function HistoryPage({
                           to={`${shell === 'admin' ? '/app/admin/history' : '/app/history'}?group=${item.orderGroupId}`}
                           onClick={() => {
                             setTimelineGroupId(item.orderGroupId ?? '')
+                            setTimelineCode('')
                             setTab('timeline')
                           }}
                           className="text-xs text-primary"
@@ -492,16 +496,25 @@ export function HistoryPage({
             </>
           ) : (
             <>
-              {timelineGroupId ? (
-                <button
-                  type="button"
-                  disabled={timelineLoading}
-                  onClick={() => void loadTimeline(timelineGroupId)}
-                  className="mb-4 h-9 rounded-lg border border-hairline px-3 text-sm disabled:opacity-50"
-                >
-                  {vi ? 'Tải lại' : 'Reload'}
-                </button>
-              ) : null}
+              <form
+                className="mb-4 flex max-w-lg items-center gap-2"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  const code = timelineCode.trim()
+                  if (code === timelineGroupId) void loadTimeline(code)
+                  else if (code) setTimelineGroupId(code)
+                }}
+              >
+                <Input
+                  aria-label={vi ? 'Mã nhóm đơn' : 'Order group code'}
+                  placeholder={vi ? 'Nhập mã nhóm đơn' : 'Enter group code'}
+                  value={timelineCode}
+                  onChange={(event) => setTimelineCode(event.target.value)}
+                />
+                <Button type="submit" disabled={!timelineCode.trim() || timelineLoading}>
+                  {vi ? 'Xem' : 'View'}
+                </Button>
+              </form>
               {timelineError ? (
                 <p className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">
                   {timelineError}
@@ -516,8 +529,8 @@ export function HistoryPage({
                   {timelineGroupId
                     ? vi ? 'Chưa có thao tác cho nhóm đơn này.' : 'No activity for this order group.'
                     : vi
-                      ? 'Chọn Xem cả đơn từ một thao tác trong danh sách.'
-                      : 'Choose View whole order from an activity in the list.'}
+                      ? 'Nhập mã nhóm hoặc chọn Xem cả đơn từ danh sách thao tác.'
+                      : 'Enter a group code or choose View whole order from the activity list.'}
                 </p>
               ) : (
                 <ol className="space-y-2">

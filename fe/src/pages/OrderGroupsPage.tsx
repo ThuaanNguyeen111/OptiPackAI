@@ -49,6 +49,7 @@ import {
   type OrderPriority,
 } from '../types/order-groups'
 import { formatDateTime } from '../utils/format'
+import { displayRef } from '../utils/displayRef'
 import { useLocalQueuePagination } from '../hooks/useLocalQueuePagination'
 import { Pagination } from '../components/ui/Pagination'
 import { GroupOpsPanel } from './order-groups/GroupOpsPanel'
@@ -60,17 +61,12 @@ function toIso(value: string | Date | null | undefined): string | null {
   return typeof value === 'string' ? value : new Date(value).toISOString()
 }
 
-/** Hiển thị đuôi ObjectId dạng mono, không dùng dấu … (dễ đọc hơn). */
-function shortId(id: string): string {
-  return id.length > 10 ? id.slice(-10) : id
-}
-
 function groupMatchesSearch(group: OrderGroup, query: string): boolean {
   const q = query.trim().toLowerCase()
   if (!q) return true
   const parts = [
     group.id,
-    group.id.slice(-8),
+    group.groupCode ?? '',
     group.platform,
     group.shopId,
     ...group.recipientNames,
@@ -113,13 +109,13 @@ function RegroupLinkChips({
       {group.mergedIntoGroupId
         ? jump(
             group.mergedIntoGroupId,
-            vi ? `Đã gộp vào ${group.mergedIntoGroupId.slice(-8)}` : `Merged into ${group.mergedIntoGroupId.slice(-8)}`,
+            vi ? 'Mở nhóm đích' : 'Open merged group',
           )
         : null}
       {group.splitFromGroupId
         ? jump(
             group.splitFromGroupId,
-            vi ? `Tách từ ${group.splitFromGroupId.slice(-8)}` : `Split from ${group.splitFromGroupId.slice(-8)}`,
+            vi ? 'Mở nhóm gốc' : 'Open original group',
           )
         : null}
     </>
@@ -243,6 +239,7 @@ export function OrderGroupsPage({ view = 'all' }: { view?: OrderGroupsView }) {
   const [deadlineHours, setDeadlineHours] = useState('4')
   const [savings, setSavings] = useState<PackagingMaterialsSavings | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
+  const [hideDemo, setHideDemo] = useState(false)
   const [remoteGroups, setRemoteGroups] = useState<OrderGroup[] | null>(null)
   const [remoteSearching, setRemoteSearching] = useState(false)
   const [inlineTimeline, setInlineTimeline] = useState<HistoryItem[]>([])
@@ -258,7 +255,7 @@ export function OrderGroupsPage({ view = 'all' }: { view?: OrderGroupsView }) {
     setLoading(true)
     setError(null)
     try {
-      const rows = await fetchViewGroups(view, signal)
+      const rows = await fetchViewGroups(view, signal, hideDemo ? { hide_demo: true } : {})
       setGroups(rows)
       setSelectedId((prev) => {
         if (prev && rows.some((g) => g.id === prev)) return prev
@@ -271,7 +268,7 @@ export function OrderGroupsPage({ view = 'all' }: { view?: OrderGroupsView }) {
     } finally {
       if (!signal.aborted) setLoading(false)
     }
-  }, [view, nextSignal])
+  }, [view, nextSignal, hideDemo])
 
   useEffect(() => {
     let cancelled = false
@@ -388,7 +385,7 @@ export function OrderGroupsPage({ view = 'all' }: { view?: OrderGroupsView }) {
     const controller = new AbortController()
     const timer = window.setTimeout(() => {
       setRemoteSearching(true)
-      void fetchViewGroups(view, controller.signal, { q: query })
+      void fetchViewGroups(view, controller.signal, { q: query, ...(hideDemo ? { hide_demo: true } : {}) })
         .then((rows) => {
           if (!cancelled) setRemoteGroups(rows)
         })
@@ -404,7 +401,7 @@ export function OrderGroupsPage({ view = 'all' }: { view?: OrderGroupsView }) {
       controller.abort()
       window.clearTimeout(timer)
     }
-  }, [searchQuery, localVisibleGroups.length, view])
+  }, [searchQuery, localVisibleGroups.length, view, hideDemo])
 
   async function applyPriority(priority: OrderPriority): Promise<void> {
     if (!detail) return
@@ -505,7 +502,8 @@ export function OrderGroupsPage({ view = 'all' }: { view?: OrderGroupsView }) {
           ) : null}
         </div>
 
-        <div className="max-w-md">
+        <div className="flex max-w-2xl flex-wrap items-center gap-3">
+          <div className="w-full max-w-md">
           <Input
             aria-label={vi ? 'Tìm nhóm đơn' : 'Search order groups'}
             value={searchQuery}
@@ -514,6 +512,13 @@ export function OrderGroupsPage({ view = 'all' }: { view?: OrderGroupsView }) {
             prefix={<Search aria-hidden />}
             suffix={remoteSearching ? <Spinner label={vi ? 'Đang tìm' : 'Searching'} /> : undefined}
           />
+          </div>
+          {role === UserRole.ADMIN ? (
+            <label className="inline-flex items-center gap-2 text-sm text-ink">
+              <input type="checkbox" checked={hideDemo} onChange={(event) => setHideDemo(event.target.checked)} />
+              {vi ? 'Ẩn dữ liệu mẫu' : 'Hide sample data'}
+            </label>
+          ) : null}
         </div>
 
         <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(300px,360px)]">
@@ -597,7 +602,7 @@ export function OrderGroupsPage({ view = 'all' }: { view?: OrderGroupsView }) {
                         >
                           <TableCell className="whitespace-nowrap">
                             <div className="flex flex-col items-start gap-1">
-                              <span className="font-mono text-xs font-medium text-ink-muted">{shortId(g.id)}</span>
+                              <span className="font-mono text-xs font-medium text-ink-muted">{displayRef(g.groupCode)}</span>
                               {g.stockShortage ? (
                                 <Tooltip
                                   content={
@@ -723,9 +728,9 @@ export function OrderGroupsPage({ view = 'all' }: { view?: OrderGroupsView }) {
               ) : (
                 <div className="space-y-4">
                   <div>
-                    <p className="text-xs font-medium text-ink-subtle">{vi ? 'Mã nhóm' : 'Group ID'}</p>
+                    <p className="text-xs font-medium text-ink-subtle">{vi ? 'Mã nhóm' : 'Group code'}</p>
                     <p className="mt-1 rounded-md border border-line bg-surface-alt p-2 font-mono text-xs break-all select-all">
-                      {detail.id}
+                      {displayRef(detail.groupCode)}
                     </p>
                     <div className="mt-1 flex flex-wrap items-center gap-3">
                       <Button variant="link" size="sm" onClick={() => setInlineTimelineOpen((open) => !open)}>

@@ -83,6 +83,7 @@ import {
 } from '../types/order-groups'
 import type { WarehousePickingListItem, WarehouseRecord } from '../types/warehouse-admin'
 import { formatDateTime, formatLotReceived } from '../utils/format'
+import { displayRef } from '../utils/displayRef'
 import { formatDimsCm, formatKg } from '../utils/units'
 import { newClientEventId } from '../utils/client-event-id'
 import { createPickEventIds, matchPickScan, pickScanLabel } from '../utils/pick-scan'
@@ -249,10 +250,6 @@ function expressClockClass(tone: ExpressClock['tone']): string {
   return 'border-warning/40 bg-warning-soft text-warning'
 }
 
-function shortId(id: string): string {
-  return id.length > 10 ? id.slice(-10) : id
-}
-
 function platformLabel(platform: string): string {
   const p = platform.toLowerCase()
   if (p === 'lazada') return 'Lazada'
@@ -388,6 +385,7 @@ type PickTray = {
   /** `${groupId}|${orderId}` */
   key: string
   groupId: string
+  groupCode: string | null
   orderId: string
   label: string
   recipientName: string
@@ -398,11 +396,12 @@ type PickTray = {
 function buildTrays(groups: OrderGroup[], lines: PickLine[]): PickTray[] {
   const trays: PickTray[] = []
   const seen = new Set<string>()
+  const groupCodes = new Map(groups.map((group) => [group.id, group.groupCode ?? null]))
   const push = (groupId: string, orderId: string, name: string, code: string) => {
     const key = `${groupId}|${orderId}`
     if (seen.has(key)) return
     seen.add(key)
-    trays.push({ key, groupId, orderId, label: '', recipientName: name, orderCode: code })
+    trays.push({ key, groupId, groupCode: groupCodes.get(groupId) ?? null, orderId, label: '', recipientName: name, orderCode: code })
   }
   for (const group of groups) {
     for (const order of group.orders ?? []) {
@@ -487,7 +486,7 @@ function AllocationChips({
         )
         const placed = counts[trayCountKey(line, row.order_id)] ?? 0
         const done = placed >= row.quantity
-        const prefix = combined ? `${shortId(line.group_id)}·` : ''
+        const prefix = combined && tray?.groupCode ? `${displayRef(tray.groupCode)} · ` : ''
         return (
           <span
             key={row.order_id}
@@ -772,7 +771,7 @@ export function WarehousePage() {
     return tabGroups.filter((row) => {
       const hay = [
         row.id,
-        shortId(row.id),
+        row.groupCode ?? '',
         platformLabel(row.platform),
         row.platform,
         String(row.orderCount),
@@ -855,7 +854,7 @@ export function WarehousePage() {
         : ''
     return `${row.stockShortage ? '⚠ ' : ''}${row.orderPriority === 'express' ? '⚡ ' : ''}${
       meId && row.assignedStaffId === meId ? '● ' : ''
-    }${shortId(row.id)} · ${platformLabel(row.platform)}${
+    }${displayRef(row.groupCode)} · ${platformLabel(row.platform)}${
       row.activeOrderCount !== row.orderCount
         ? ` · ${row.activeOrderCount}/${row.orderCount} ${vi ? 'đơn còn' : 'active'}`
         : ''
@@ -1101,7 +1100,9 @@ export function WarehousePage() {
     .map((line) => ({
       key: line.key,
       groupId: line.group_id,
-      groupLabel: combinedMode ? line.group_id.slice(-8) : undefined,
+      groupLabel: combinedMode
+        ? displayRef(pickGroups.find((row) => row.id === line.group_id)?.groupCode, '') || undefined
+        : undefined,
       sku: line.sku,
       binCode: isBinAssigned(line.bin_code) ? line.bin_code : null,
       ordered: line.quantity,
@@ -1701,7 +1702,7 @@ export function WarehousePage() {
                         prefix={<Search />}
                         value={groupSearch}
                         onChange={(e) => setGroupSearch(e.target.value)}
-                        placeholder={vi ? 'Tìm mã nhóm, mã đơn sàn, sàn…' : 'Search group id, order code…'}
+                        placeholder={vi ? 'Tìm mã nhóm, mã đơn sàn, sàn…' : 'Search group code or order code…'}
                         className="font-mono"
                       />
                       <p className="mt-1.5 px-0.5 text-xs text-ink-muted">
@@ -1746,7 +1747,7 @@ export function WarehousePage() {
                                     {row.stockShortage ? '⚠ ' : ''}
                                     {row.orderPriority === 'express' ? '⚡ ' : ''}
                                     {meId && row.assignedStaffId === meId ? '● ' : ''}
-                                    {shortId(row.id)}
+                                    {displayRef(row.groupCode)}
                                   </span>
                                   <span className="mt-0.5 block text-xs font-normal text-ink-muted">
                                     {platformLabel(row.platform)} ·{' '}
@@ -1782,7 +1783,7 @@ export function WarehousePage() {
                               className="h-auto w-full flex-col items-start gap-0 px-2.5 py-2 text-left text-ink"
                             >
                               <span className="block truncate font-mono text-sm font-semibold">
-                                {shortId(row.id)}
+                                {displayRef(row.groupCode)}
                               </span>
                               <span className="mt-0.5 block text-xs font-normal text-ink-muted">
                                 {platformLabel(row.platform)} ·{' '}
@@ -1876,7 +1877,7 @@ export function WarehousePage() {
                   <div className="min-w-0 space-y-2">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="rounded border border-line bg-surface-3 px-2 py-0.5 font-mono text-xs font-semibold text-ink">
-                        {shortId(group?.id ?? selectedId)}
+                        {displayRef(group?.groupCode)}
         </span>
                       <span className="rounded-md bg-surface-3 px-2.5 py-0.5 text-xs font-bold text-ink">
                         {platformLabel(group?.platform ?? '')}
@@ -1998,7 +1999,7 @@ export function WarehousePage() {
                       <div className="min-w-0">
                         <p
                           className="truncate text-sm font-bold text-ink"
-                          title={group?.assignedStaffId ?? undefined}
+                          title={assignedName}
                         >
                           {assignedName}
                         </p>
@@ -2110,8 +2111,8 @@ export function WarehousePage() {
                               </TableCell>
                               <TableCell className="font-medium">{tray.recipientName || '—'}</TableCell>
                               <TableCell className="font-mono text-ink-muted">
-                                {combinedMode ? `${shortId(tray.groupId)} · ` : ''}
-                                {tray.orderCode || shortId(tray.orderId)}
+                                {combinedMode && tray.groupCode ? `${displayRef(tray.groupCode)} · ` : ''}
+                                {displayRef(tray.orderCode)}
                               </TableCell>
                               <TableCell
                                 numeric
@@ -2658,8 +2659,8 @@ export function WarehousePage() {
                       {' · '}
                       {row.recipient_name || '—'}
                       <span className="mt-0.5 block font-mono text-xs text-ink-muted">
-                        {combinedMode && line ? `${shortId(line.group_id)} · ` : ''}
-                        {row.platform_order_id}
+                        {combinedMode && tray?.groupCode ? `${displayRef(tray.groupCode)} · ` : ''}
+                        {displayRef(row.platform_order_id)}
                       </span>
                     </span>
                     <span className="font-mono text-sm font-semibold">

@@ -15,6 +15,8 @@ import { PackagingMovement, PackagingMovementDocument } from '../packaging-mater
 import { LoginAuditLog, LoginAuditLogDocument } from '../auth/schemas/login-audit-log.schema';
 import { User, UserDocument } from '../users/schemas/user.schema';
 import { Order, OrderDocument } from '../orders/schemas/order.schema';
+import { OrderGroup, OrderGroupDocument } from '../order-groups/schemas/order-group.schema';
+import { parseGroupCode } from '../order-groups/utils/group-code.util';
 import { HistoryQueryDto } from './dto/history-query.dto';
 import {
   CATEGORY_LABELS, MOVEMENT_CATEGORY, PACKAGING_MOVE_LABELS, PLAN_ACTIVITY_LABELS, RETURN_SOURCE_LABELS,
@@ -126,6 +128,7 @@ export class HistoryService {
     @InjectModel(LoginAuditLog.name) private readonly loginModel: Model<LoginAuditLogDocument>,
     @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
     @InjectModel(Order.name) private readonly orderModel: Model<OrderDocument>,
+    @InjectModel(OrderGroup.name) private readonly groupModel: Model<OrderGroupDocument>,
   ) {}
 
   /** Các loại lịch sử vai trò này được xem. */
@@ -152,9 +155,12 @@ export class HistoryService {
   }
 
   /** Dòng thời gian đầy đủ của 1 nhóm đơn (cũ → mới), mọi loại trừ đăng nhập. */
-  async timeline(groupId: string): Promise<{ orderGroupId: string; items: HistoryItem[] }> {
-    if (!Types.ObjectId.isValid(groupId)) throw new BadRequestException('Id nhóm đơn không hợp lệ');
-    const gid = new Types.ObjectId(groupId);
+  async timeline(groupRef: string): Promise<{ orderGroupId: string; items: HistoryItem[] }> {
+    const code = parseGroupCode(groupRef);
+    if (!code && !Types.ObjectId.isValid(groupRef)) throw new BadRequestException('Mã nhóm đơn không hợp lệ');
+    const group = code ? await this.groupModel.findOne({ group_code: code }).select('_id').lean() : null;
+    if (code && !group) throw new NotFoundException('Không tìm thấy nhóm đơn');
+    const gid = group?._id ?? new Types.ObjectId(groupRef);
     const returns = await this.returnModel.find({ order_group_id: gid }).select('_id replacement_group_id').lean();
     const groupIds = [gid, ...returns.flatMap((r) => (r.replacement_group_id ? [r.replacement_group_id] : []))];
     const ctx: Ctx = {
@@ -171,7 +177,7 @@ export class HistoryService {
     const [items, orders] = await Promise.all([this.collect(ctx), this.fromOrders(groupIds)]);
     if (items.length === 0 && orders.length === 0) throw new NotFoundException('Không có lịch sử cho nhóm đơn này');
     const all = [...items, ...(await this.resolveActors(orders))].sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime());
-    return { orderGroupId: groupId, items: all };
+    return { orderGroupId: gid.toHexString(), items: all };
   }
 
   /** Xuất CSV (mở được bằng Excel) theo cùng bộ lọc — tối đa 5.000 dòng. */
