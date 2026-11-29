@@ -4975,6 +4975,16 @@ Nghiệp vụ 7 của guide có thêm ghi chú 🔄 (câu "1 đơn = 1 Order Gro
 4. **Không đổi API/FE.**
 5. **Kiểm chứng:** `order-groups.consolidated-flag.spec.ts`; `tsc` 0 lỗi, `jest` 200 suite / 1845 test pass.
 
+## 📦 Nhật ký 29/11/2026 — AOFP-359: kệ trống theo ô (`occupancy`)
+
+**Tóm tắt dễ hiểu:** trước đây web/app tự đoán "ô trống" từ bảng gán SKU → ô CHƯA gán SKU không bao giờ hiện là trống, ô gán nhưng hết hàng lại bị coi là đang chứa. **Hướng fix:** BE tự tính cho TỪNG ô (số SKU gán, tổng tồn, tình trạng Trống / Đang chứa / Đầy) và cho lọc thẳng `?occupancy=` — FE chỉ hỏi "cho tôi ô trống", không tự suy nữa. VD kho 3 ô: A chưa gán → Trống (trước: không hiện); B gán 1 SKU tồn 0 → Trống (trước: đang chứa); C 2 SKU có 5 cái → Đang chứa.
+
+1. **Việc gì?** Issue #246 (con của AOFP-355 / #242, Thi giao Thuận): lọc "kệ trống" bỏ sót ô chưa gán SKU vì web/mobile tự suy từ bảng gán SKU.
+2. **Định nghĩa (chốt ở #242):** `empty` = tổng `quantity_on_hand` của ô = 0 (gồm ô chưa gán và ô gán nhưng tồn 0 — theo tiêu chí nghiệm thu, câu "chờ Product xác nhận" vẫn để ngỏ ở issue cha); `in_use` = > 0 và (không có `capacity` hoặc < `capacity`); `full` = có `capacity` và ≥. Giữ chỗ không ảnh hưởng.
+3. **Đã làm:** `bin-occupancy.util.ts` (`binOccupancy`, `isBinOccupancy`), `ListBinLocationsQueryDto`, `WarehouseService.listBinLocationsWithOccupancy(scope, includeInactive, occupancy)` — 1 aggregate `$match {warehouse_id}` (+ `bin_location_id $in` khi theo khu) → `$group` theo ô, ghép bằng Map; 2 route danh sách ô (theo kho, theo khu) trả thêm `assignedSkuCount`, `quantityOnHandTotal`, `occupancy` + `?occupancy=`; sai giá trị → `400 WH_INVALID_OCCUPANCY` (kiểm ở service để có mã riêng). Hàm cũ `listBinLocationsByWarehouse/ByZone` giữ nguyên cho chỗ khác dùng.
+4. **Chưa làm được:** explain plan (cần DB thật) — chạy `db.sku_bin_assignments.explain('executionStats').aggregate([{ $match: { warehouse_id: ObjectId('<kho>') } }, { $group: { _id: '$bin_location_id', sku: { $sum: 1 }, qty: { $sum: '$quantity_on_hand' } } }])` trong Compass rồi dán vào PR. FE: `FE_UPDATE_CHECKLIST.md` mục 24 (issue AOFP-360).
+5. **Kiểm chứng:** `bin-occupancy.spec.ts` (5 ca `binOccupancy`; kho 3 ô A/B/C đúng tiêu chí nghiệm thu; ô tắt; `abc` → 400; theo khu thêm `bin_location_id`). `tsc` 0 lỗi, eslint sạch, `jest` 201 suite / 1871 test pass.
+
 ## 📋 VIỆC CÒN LẠI — cập nhật 22/10/2026 (đọc mục này trước khi bắt đầu phiên mới)
 
 **[stated] Quyết định đã chốt (21–22/10/2026):** giao hàng giả lập cho cả Lazada lẫn AURELLE; trả hàng CHỈ còn qua AURELLE (khách tự gửi trên website, Store Owner/Admin duyệt trên OptiPack, các bước nhận → kiểm → đóng giữ nguyên). Phiếu hoàn tự tạo khi giao thất bại giữ cho cả 2 sàn.
