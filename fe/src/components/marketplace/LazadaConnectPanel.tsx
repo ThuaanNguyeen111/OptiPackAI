@@ -53,9 +53,9 @@ export function LazadaConnectPanel({ api, locale }: LazadaConnectPanelProps) {
           onClick={() => void api.startConnect()}
         >
           {opening ? (
-            <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
           ) : (
-            <Plus className="mr-1.5 h-3.5 w-3.5" />
+            <Plus className="h-3.5 w-3.5" />
           )}
           {vi ? 'Kết nối shop Lazada' : 'Connect Lazada shop'}
         </Button>
@@ -184,9 +184,9 @@ export function LazadaConnectPanel({ api, locale }: LazadaConnectPanelProps) {
                           onClick={() => disconnect(shop.shopId, shop.shopName)}
                         >
                           {disconnectingId === shop.shopId ? (
-                            <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
                           ) : (
-                            <Unplug className="mr-1 h-3.5 w-3.5" />
+                            <Unplug className="h-3.5 w-3.5" />
                           )}
                           {vi ? 'Ngắt kết nối' : 'Disconnect'}
                         </Button>
@@ -199,9 +199,9 @@ export function LazadaConnectPanel({ api, locale }: LazadaConnectPanelProps) {
                         onClick={() => void api.syncShop(shop.shopId)}
                       >
                         {api.syncingShopId === shop.shopId ? (
-                          <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
                         ) : (
-                          <RefreshCw className="mr-1 h-3.5 w-3.5" />
+                          <RefreshCw className="h-3.5 w-3.5" />
                         )}
                         {vi ? 'Đồng bộ ngay' : 'Sync now'}
                       </Button>
@@ -218,7 +218,7 @@ export function LazadaConnectPanel({ api, locale }: LazadaConnectPanelProps) {
                           : 'Hides the shop saved in this browser only'
                       }
                     >
-                      <Trash2 className="mr-1 h-3.5 w-3.5" />
+                      <Trash2 className="h-3.5 w-3.5" />
                       {vi ? 'Ẩn' : 'Hide'}
                     </Button>
                   )}

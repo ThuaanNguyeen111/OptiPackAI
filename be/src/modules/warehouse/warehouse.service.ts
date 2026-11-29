@@ -225,7 +225,7 @@ export class WarehouseService {
     if (!Types.ObjectId.isValid(warehouseId)) {
       throw new AppException(
         WAREHOUSE_ERROR_CODES.WAREHOUSE_NOT_FOUND,
-        `"${warehouseId}" không đúng định dạng ObjectId hợp lệ.`,
+        'Mã không hợp lệ.',
         HttpStatus.BAD_REQUEST,
         { warehouseId },
       );
@@ -250,7 +250,7 @@ export class WarehouseService {
     if (!Types.ObjectId.isValid(zoneId)) {
       throw new AppException(
         WAREHOUSE_ERROR_CODES.ZONE_NOT_FOUND,
-        `"${zoneId}" không đúng định dạng ObjectId hợp lệ.`,
+        'Mã không hợp lệ.',
         HttpStatus.BAD_REQUEST,
         { zoneId },
       );
@@ -270,7 +270,7 @@ export class WarehouseService {
     if (!Types.ObjectId.isValid(warehouseId)) {
       throw new AppException(
         WAREHOUSE_ERROR_CODES.WAREHOUSE_NOT_FOUND,
-        `"${warehouseId}" không đúng định dạng ObjectId hợp lệ.`,
+        'Mã không hợp lệ.',
         HttpStatus.BAD_REQUEST,
         { warehouseId },
       );
@@ -289,7 +289,7 @@ export class WarehouseService {
     if (!Types.ObjectId.isValid(warehouseId)) {
       throw new AppException(
         WAREHOUSE_ERROR_CODES.WAREHOUSE_NOT_FOUND,
-        `"${warehouseId}" không đúng định dạng ObjectId hợp lệ.`,
+        'Mã không hợp lệ.',
         HttpStatus.BAD_REQUEST,
         { warehouseId },
       );
@@ -319,7 +319,7 @@ export class WarehouseService {
     if (!Types.ObjectId.isValid(warehouseId)) {
       throw new AppException(
         WAREHOUSE_ERROR_CODES.WAREHOUSE_NOT_FOUND,
-        `"${warehouseId}" không đúng định dạng ObjectId hợp lệ.`,
+        'Mã không hợp lệ.',
         HttpStatus.BAD_REQUEST,
         { warehouseId },
       );
@@ -386,7 +386,7 @@ export class WarehouseService {
     if (!Types.ObjectId.isValid(zoneId)) {
       throw new AppException(
         WAREHOUSE_ERROR_CODES.ZONE_NOT_FOUND,
-        `"${zoneId}" không đúng định dạng ObjectId hợp lệ.`,
+        'Mã không hợp lệ.',
         HttpStatus.BAD_REQUEST,
         { zoneId },
       );
@@ -696,7 +696,7 @@ export class WarehouseService {
     if (!Types.ObjectId.isValid(assignmentId)) {
       throw new AppException(
         WAREHOUSE_ERROR_CODES.WAREHOUSE_NOT_FOUND, // dùng chung mã lỗi validate id, không cần thêm mã riêng
-        `"${assignmentId}" không đúng định dạng ObjectId hợp lệ.`,
+        'Mã không hợp lệ.',
         HttpStatus.BAD_REQUEST,
         { assignmentId },
       );
@@ -894,7 +894,7 @@ export class WarehouseService {
     if (!Types.ObjectId.isValid(warehouseId)) {
       throw new AppException(
         WAREHOUSE_ERROR_CODES.WAREHOUSE_NOT_FOUND,
-        `"${warehouseId}" không đúng định dạng ObjectId hợp lệ.`,
+        'Mã không hợp lệ.',
         HttpStatus.BAD_REQUEST,
         { warehouseId },
       );
@@ -928,7 +928,7 @@ export class WarehouseService {
     if (!Types.ObjectId.isValid(binId)) {
       throw new AppException(
         WAREHOUSE_ERROR_CODES.BIN_NOT_FOUND,
-        `"${binId}" không đúng định dạng ObjectId hợp lệ.`,
+        'Mã không hợp lệ.',
         HttpStatus.BAD_REQUEST,
         { binId },
       );
@@ -1517,7 +1517,7 @@ export class WarehouseService {
 
   private async getAssignmentInWarehouse(warehouseId: string, assignmentId: string): Promise<SkuBinAssignmentDocument> {
     if (!Types.ObjectId.isValid(assignmentId)) {
-      throw new AppException(WAREHOUSE_ERROR_CODES.ASSIGNMENT_NOT_FOUND, `"${assignmentId}" không đúng định dạng ObjectId.`, HttpStatus.BAD_REQUEST, { assignmentId });
+      throw new AppException(WAREHOUSE_ERROR_CODES.ASSIGNMENT_NOT_FOUND, 'Mã không hợp lệ.', HttpStatus.BAD_REQUEST, { assignmentId });
     }
     const a = await this.assignmentModel.findOne({ _id: assignmentId, warehouse_id: new Types.ObjectId(warehouseId) });
     if (!a) {

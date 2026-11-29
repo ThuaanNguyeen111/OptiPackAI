@@ -37,12 +37,12 @@ const mapRes = (m: MarketplaceSkuMappingDocument): Record<string, unknown> => ({
 export class ColorsController {
   constructor(private readonly service: MasterSkusService) {}
 
-  @Get() @Roles(...READERS) @ApiOperation({ summary: '🆕 K4a — Danh mục màu chuẩn (dropdown). ?include_inactive=true' })
+  @Get() @Roles(...READERS) @ApiOperation({ summary: "Danh mục màu chuẩn (dropdown).", description: "?include_inactive=true" })
   async list(@Query('include_inactive') inc?: string): Promise<Record<string, unknown>[]> {
     return (await this.service.listColors(inc === 'true')).map(colorRes);
   }
 
-  @Post() @Roles(UserRole.ADMIN) @ApiOperation({ summary: '🆕 K4a — Khai màu (mã 2-10 chữ hoa, khóa sau khi tạo).' })
+  @Post() @Roles(UserRole.ADMIN) @ApiOperation({ summary: "Khai màu (mã 2-10 chữ hoa, khóa sau khi tạo)." })
   async create(@Body() dto: CreateColorDto): Promise<Record<string, unknown>> { return colorRes(await this.service.createColor(dto)); }
 
   @Patch(':code') @Roles(UserRole.ADMIN)
@@ -64,22 +64,22 @@ export class MasterSkusController {
   constructor(private readonly service: MasterSkusService) {}
 
   @Get('unmapped-seller-skus') @Roles(UserRole.ADMIN, UserRole.STORE_OWNER)
-  @ApiOperation({ summary: '🆕 K4a — SKU sàn đã đồng bộ về nhưng chưa nối SKU nội bộ (việc cần làm).' })
+  @ApiOperation({ summary: "SKU sàn đã đồng bộ về nhưng chưa nối SKU nội bộ (việc cần làm)." })
   unmapped(): ReturnType<MasterSkusService['listUnmappedSellerSkus']> { return this.service.listUnmappedSellerSkus(); }
 
   @Get('unpooled-stock') @Roles(UserRole.ADMIN, UserRole.STORE_OWNER)
-  @ApiOperation({ summary: '🆕 K4b — Dòng tồn > 0 CHƯA tính theo SKU nội bộ: notMapped (cần nối) + mappedNotSynced (cần bấm đồng bộ).' })
+  @ApiOperation({ summary: "Dòng tồn > 0 CHƯA tính theo SKU nội bộ: notMapped (cần nối) + mappedNotSynced (cần bấm đồng bộ)." })
   unpooled(): ReturnType<MasterSkusService['listUnpooledStock']> { return this.service.listUnpooledStock(); }
 
   @Post('sync-stock') @Roles(UserRole.ADMIN)
-  @ApiOperation({ summary: '🆕 K4b — Gắn nhãn/gộp tồn cho MỌI liên kết (liên kết tạo trước K4b). Chạy lại nhiều lần an toàn.' })
+  @ApiOperation({ summary: "Gắn nhãn/gộp tồn cho mọi liên kết SKU đã có.", description: "Chạy lại nhiều lần an toàn." })
   syncStock(@CurrentUser() user: AuthenticatedUser): ReturnType<MasterSkusService['syncStockForAllMappings']> { return this.service.syncStockForAllMappings(user.userId); }
 
-  @Delete('mappings/:id') @Roles(UserRole.ADMIN) @ApiOperation({ summary: 'Bỏ nối 1 SKU sàn. 🔄 K4b: chặn nếu SKU nội bộ còn tồn gộp chung (MAP_HAS_POOLED_STOCK).' })
+  @Delete('mappings/:id') @Roles(UserRole.ADMIN) @ApiOperation({ summary: "Bỏ nối 1 SKU sàn.", description: "chặn nếu SKU nội bộ còn tồn gộp chung (MAP_HAS_POOLED_STOCK)." })
   async deleteMapping(@Param('id') id: string): Promise<{ success: true }> { await this.service.deleteMapping(id); return { success: true }; }
 
   @Get() @Roles(...READERS)
-  @ApiOperation({ summary: '🆕 K4a — Danh sách SKU nội bộ. ?category_code&color_code&search&include_inactive&page&limit' })
+  @ApiOperation({ summary: "Danh sách SKU nội bộ.", description: "?category_code&color_code&search&include_inactive&page&limit" })
   async list(
     @Query('category_code') categoryCode?: string, @Query('color_code') colorCode?: string, @Query('search') search?: string,
     @Query('include_inactive') inc?: string, @Query('page') page?: string, @Query('limit') limit?: string,
@@ -94,7 +94,7 @@ export class MasterSkusController {
   async get(@Param('code') code: string): Promise<Record<string, unknown>> { return skuRes(await this.service.get(code)); }
 
   @Post() @Roles(UserRole.ADMIN)
-  @ApiOperation({ summary: '🆕 K4a — Tạo SKU nội bộ: hệ thống tự ghép mã {danh mục}-{mẫu}-{màu}-{size}, VD ATHUN-005-DEN-M.' })
+  @ApiOperation({ summary: "Tạo SKU nội bộ: hệ thống tự ghép mã {danh mục}-{mẫu}-{màu}-{size}, VD ATHUN-005-DEN-M." })
   async create(@Body() dto: CreateMasterSkuDto, @CurrentUser() user: AuthenticatedUser): Promise<Record<string, unknown>> {
     return skuRes(await this.service.create(dto, user.userId));
   }
@@ -109,14 +109,14 @@ export class MasterSkusController {
   async deactivate(@Param('code') code: string): Promise<Record<string, unknown>> { return skuRes(await this.service.setActive(code, false)); }
 
   @Delete(':code/permanent') @Roles(UserRole.ADMIN)
-  @ApiOperation({ summary: '🆕 10/10/2026 — XOÁ HẲN SKU nội bộ tạo nhầm. Chỉ khi chưa từng dùng: không còn SKU sàn nối vào (MSKU_HAS_MAPPINGS), không nằm trên ô (MSKU_HAS_STOCK), chưa có nhập–xuất (MSKU_HAS_HISTORY).' })
+  @ApiOperation({ summary: "XOÁ HẲN SKU nội bộ tạo nhầm.", description: "Chỉ khi chưa từng dùng: không còn SKU sàn nối vào (MSKU_HAS_MAPPINGS), không nằm trên ô (MSKU_HAS_STOCK), chưa có nhập–xuất (MSKU_HAS_HISTORY)." })
   async purge(@Param('code') code: string): Promise<{ deleted: true; masterSku: string }> { return this.service.purge(code); }
 
   @Post(':code/reactivate') @Roles(UserRole.ADMIN)
   async reactivate(@Param('code') code: string): Promise<Record<string, unknown>> { return skuRes(await this.service.setActive(code, true)); }
 
   @Post(':code/replace') @Roles(UserRole.ADMIN)
-  @ApiOperation({ summary: '🆕 K4a — THAY THẾ SKU đặt sai: tạo SKU mới + chuyển liên kết sàn + khóa SKU cũ (replaced_by), 1 transaction.' })
+  @ApiOperation({ summary: "THAY THẾ SKU đặt sai: tạo SKU mới + chuyển liên kết sàn + khóa SKU cũ (replaced_by), 1 transaction." })
   async replace(@Param('code') code: string, @Body() dto: ReplaceMasterSkuDto, @CurrentUser() user: AuthenticatedUser): Promise<Record<string, unknown>> {
     const r = await this.service.replace(code, dto, user.userId);
     return { oldSku: skuRes(r.oldSku), newSku: skuRes(r.newSku), movedMappings: r.movedMappings };
@@ -126,7 +126,7 @@ export class MasterSkusController {
   async listMappings(@Param('code') code: string): Promise<Record<string, unknown>[]> { return (await this.service.listMappings(code)).map(mapRes); }
 
   @Post(':code/mappings') @Roles(UserRole.ADMIN)
-  @ApiOperation({ summary: '🆕 K4a — Nối 1 SKU sàn (phải đã đồng bộ về) vào SKU nội bộ này.' })
+  @ApiOperation({ summary: "Nối 1 SKU sàn (phải đã đồng bộ về) vào SKU nội bộ này." })
   async createMapping(@Param('code') code: string, @Body() dto: CreateMappingDto, @CurrentUser() user: AuthenticatedUser): Promise<Record<string, unknown>> {
     return mapRes(await this.service.createMapping(code, dto, user.userId));
   }

@@ -29,6 +29,12 @@ export const PackageDimensionSchema = SchemaFactory.createForClass(PackageDimens
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
 })
 export class ProductMaster {
+  @Prop({ type: Boolean, default: false })
+  is_demo?: boolean;
+
+  @Prop({ type: String })
+  product_name?: string;
+
   @Prop({ type: String, enum: MarketplacePlatform, required: true })
   platform!: MarketplacePlatform;
 

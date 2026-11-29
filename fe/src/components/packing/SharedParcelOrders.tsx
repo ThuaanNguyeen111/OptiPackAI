@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { parcelOrderLines } from '../../lib/parcel-order-display'
 import type { PackingPlan, PackingPlanParcel } from '../../types/packing-plan'
+import { displayRef } from '../../utils/displayRef'
 
 /** Kiện gộp nhiều đơn: liệt kê món của từng đơn. Kiện 1 đơn không hiện gì. */
 export function SharedParcelOrders({
@@ -19,7 +20,7 @@ export function SharedParcelOrders({
       {lines.map((line) => (
         <li key={line.orderId}>
           <span className="font-medium">
-            {vi ? 'Đơn' : 'Order'} {line.platformOrderId ?? line.orderId.slice(-8)}
+            {vi ? 'Đơn' : 'Order'} {displayRef(line.platformOrderId)}
           </span>
           {line.recipientName ? <span className="text-ink-muted"> · {line.recipientName}</span> : null}
           <span className="font-mono text-ink-muted">

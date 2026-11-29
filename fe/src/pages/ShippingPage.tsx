@@ -78,6 +78,7 @@ import type {
 } from '../types/shipments'
 import { isShipmentDeliveryOverdue, SHIPMENT_STATUS_LABELS } from '../types/shipments'
 import { formatCurrency, formatDateTime } from '../utils/format'
+import { displayRef } from '../utils/displayRef'
 import { formatKg, formatKgNumber } from '../utils/units'
 import { sessionUserId } from '../lib/session-user'
 import { uploadProofPhotos } from '../api/proof-photos.api'
@@ -119,7 +120,7 @@ const SHIPMENT_EVENT_LABELS: Record<string, { vi: string; en: string }> = {
   retry: { vi: 'Giao lại', en: 'Retry delivery' },
   auto_return: { vi: 'Tự chuyển hoàn về kho', en: 'Auto return' },
   return_received: { vi: 'Kho đã nhận hàng hoàn', en: 'Return received' },
-  legacy_backfill: { vi: 'Tạo bù vận đơn cũ', en: 'Legacy backfill' },
+  legacy_backfill: { vi: 'Tạo bù vận đơn cũ', en: 'Restored legacy shipment' },
   legacy_return: { vi: 'Hoàn hàng (luồng cũ)', en: 'Legacy return' },
   carrier_booked: { vi: 'Đã tạo vận đơn ở hãng', en: 'Booked with carrier' },
   carrier_status: { vi: 'Hãng cập nhật trạng thái', en: 'Carrier status update' },
@@ -183,10 +184,6 @@ function StylusSignatureGraphic() {
       </svg>
     </div>
   )
-}
-
-function shortId(id: string): string {
-  return id.length > 10 ? `${id.slice(0, 6)}…${id.slice(-4)}` : id
 }
 
 type ExpressClock = { label: string; tone: 'ok' | 'soon' | 'late' }
@@ -512,10 +509,12 @@ export function ShippingPage() {
     if (!q) return rows
     return rows.filter((row) => {
       if (row.kind === 'packed') {
-        return row.group.id.toLowerCase().includes(q)
+        return row.group.id.toLowerCase().includes(q) || row.group.groupCode?.toLowerCase().includes(q)
       }
       return (
         row.shipment.shipmentCode.toLowerCase().includes(q) ||
+        row.shipment.trackingCode?.toLowerCase().includes(q) ||
+        row.shipment.orderGroupCode?.toLowerCase().includes(q) ||
         row.shipment.orderGroupId.toLowerCase().includes(q)
       )
     })
@@ -704,11 +703,11 @@ export function ShippingPage() {
     if (!query) return
     setFilterQuery(query)
     const upper = query.toUpperCase()
-    const packedHit = packedGroups.find((group) => group.id.toUpperCase().includes(upper))
+    const packedHit = packedGroups.find((group) => group.id.toUpperCase().includes(upper) || group.groupCode?.toUpperCase() === upper)
     if (packedHit) {
       setTab('packed')
       setSelectedKey(`packed:${packedHit.id}`)
-      showToast(vi ? `Đã tìm nhóm ${shortId(packedHit.id)}` : `Found group ${shortId(packedHit.id)}`)
+      showToast(vi ? `Đã tìm nhóm ${displayRef(packedHit.groupCode)}` : `Found group ${displayRef(packedHit.groupCode)}`)
       setScanInput('')
       return
     }
@@ -716,6 +715,8 @@ export function ShippingPage() {
       (shipment) =>
         shipment.shipmentCode.toUpperCase() === upper ||
         shipment.shipmentCode.toUpperCase().includes(upper) ||
+        shipment.trackingCode?.toUpperCase().includes(upper) ||
+        shipment.orderGroupCode?.toUpperCase() === upper ||
         shipment.orderGroupId.toUpperCase().includes(upper),
     )
     if (shipmentHit) {
@@ -1014,9 +1015,9 @@ export function ShippingPage() {
 
   const panelCode =
     selected?.kind === 'shipment'
-      ? selected.shipment.shipmentCode
+      ? displayRef(selected.shipment.trackingCode || selected.shipment.shipmentCode)
       : selected
-        ? shortId(selected.group.id)
+        ? displayRef(selected.group.groupCode)
         : '—'
 
   const selectedCarrierName =
@@ -1127,14 +1128,15 @@ export function ShippingPage() {
   })
 
   const focusShipment = (next: Shipment) => {
+    const groupCode = next.orderGroupCode ?? packedGroups.find((row) => row.id === next.orderGroupId)?.groupCode
     const nextTab = TABS.some((item) => item.id === next.status)
       ? (next.status as QueueTab)
       : tab
     // Ghi trạng thái mới vào danh sách ngay: chưa có thì tab mới không thấy dòng này và tự chọn dòng đầu.
     setShipments((list) =>
       list.some((item) => item.id === next.id)
-        ? list.map((item) => (item.id === next.id ? next : item))
-        : [next, ...list],
+        ? list.map((item) => item.id === next.id ? { ...next, orderGroupCode: groupCode ?? item.orderGroupCode } : item)
+        : [{ ...next, orderGroupCode: groupCode }, ...list],
     )
     setTab(nextTab)
     setSelectedKey(`shp:${next.id}`)
@@ -1345,7 +1347,7 @@ export function ShippingPage() {
       />
 
       <div className="flex min-h-0 min-w-0 w-full flex-1 flex-col overflow-hidden">
-        <div className="min-w-0 shrink-0 px-4 pt-4 pb-3 sm:px-6">
+        <div className="min-w-0 shrink-0 portal-gutter pt-6 pb-3">
         <div className="mx-auto flex min-w-0 max-w-7xl flex-col gap-3">
           <div className="flex min-w-0 items-center gap-3">
             <div className="flex shrink-0 items-center gap-2">
@@ -1440,7 +1442,7 @@ export function ShippingPage() {
         </div>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-1 pb-8 sm:px-6">
+        <div className="min-h-0 flex-1 overflow-y-auto portal-gutter pt-1 pb-6">
         <div className="mx-auto max-w-7xl space-y-4">
           {toastMessage && (
             <div
@@ -1866,7 +1868,7 @@ export function ShippingPage() {
                         queuePaging.pagedItems.map((row) => {
                           const active = selected?.key === row.key
                           const waybill =
-                            row.kind === 'shipment' ? row.shipment.shipmentCode.trim() : ''
+                            row.kind === 'shipment' ? displayRef(row.shipment.trackingCode || row.shipment.shipmentCode, '') : ''
                           const groupId = row.kind === 'packed' ? row.group.id : row.shipment.orderGroupId
                           const rowStatus =
                             row.kind === 'packed' ? 'packed' : row.shipment.status
@@ -1927,7 +1929,7 @@ export function ShippingPage() {
                                 </div>
                               </td>
                               <td className="py-3 px-3.5 font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                                {shortId(groupId)}
+                                {displayRef(row.kind === 'packed' ? row.group.groupCode : row.shipment.orderGroupCode)}
                               </td>
                               <td className="py-3 px-3.5 font-mono tabular-nums font-medium text-slate-700 dark:text-slate-300">
                                 {groupId in packRecByGroupId
@@ -2394,7 +2396,7 @@ export function ShippingPage() {
         </div>
       </div>
 
-      <footer className="ship-foot relative z-30 flex w-full shrink-0 items-center border-t border-slate-200 bg-white px-6 py-3">
+      <footer className="ship-foot relative z-30 flex w-full shrink-0 items-center border-t border-slate-200 bg-white portal-gutter py-3">
         <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-3">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <button
@@ -2727,8 +2729,8 @@ export function ShippingPage() {
                       ? 'Chọn lý do. Khách từ chối nhận hoặc đã giao thất bại 2 lần thì hàng tự chuyển hoàn về kho.'
                       : 'Pick a reason. If the customer refused or this is the 2nd failed attempt, the parcel returns to the warehouse.'
                     : vi
-                      ? 'Thao tác ghi lên vận đơn (có kiểm tra version để tránh ghi đè).'
-                      : 'This writes the shipment (version-checked).'}
+                      ? 'Thay đổi sẽ được lưu vào vận đơn.'
+                      : 'The shipment will be updated.'}
               </p>
 
               <div className="rounded-xl bg-slate-50 p-3.5 border border-slate-200/80 space-y-1.5 dark:bg-surface-2 dark:border-slate-800">

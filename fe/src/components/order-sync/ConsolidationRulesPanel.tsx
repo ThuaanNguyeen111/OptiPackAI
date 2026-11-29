@@ -16,7 +16,7 @@ import {
 import { ApiError, formatApiError, getApiErrorCode, getApiErrorDetailList } from '../../lib/api'
 import { Badge } from '../ui/Badge'
 import { Button } from '../ui/Button'
-import { Input } from '../ui/input'
+import { Input } from '../ui/Input'
 
 const fieldClass =
   'h-9 w-full rounded-md border border-hairline bg-canvas px-3 text-sm text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary'

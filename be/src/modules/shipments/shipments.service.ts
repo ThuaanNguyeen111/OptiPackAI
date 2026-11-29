@@ -357,7 +357,7 @@ export class ShipmentsService {
 
   async getShipment(id: string): Promise<ShipmentDocument> {
     if (!Types.ObjectId.isValid(id)) {
-      throw new AppException(SHIPMENT_ERROR_CODES.INVALID_ID, `"${id}" không đúng định dạng ObjectId.`, HttpStatus.BAD_REQUEST, { id });
+      throw new AppException(SHIPMENT_ERROR_CODES.INVALID_ID, 'Mã không hợp lệ.', HttpStatus.BAD_REQUEST, { id });
     }
     const shipment = await this.shipmentModel.findById(id);
     if (!shipment) {
@@ -421,7 +421,7 @@ export class ShipmentsService {
     if (group.requires_self_delivery && carrier) {
       throw new AppException(
         SHIPMENT_ERROR_CODES.EXPRESS_SELF_DELIVERY_REQUIRED,
-        'Nhóm giao hỏa tốc do shop tự giao — không chọn hãng vận chuyển. Bỏ carrier_code/service_code, chọn shipper_id.',
+        'Nhóm giao hỏa tốc do shop tự giao — không chọn hãng vận chuyển, hãy chọn shipper.',
         HttpStatus.CONFLICT,
         { orderGroupId },
       );
@@ -982,7 +982,7 @@ export class ShipmentsService {
       if (group.requires_self_delivery) {
         throw new AppException(
           SHIPMENT_ERROR_CODES.EXPRESS_SELF_DELIVERY_REQUIRED,
-          `Nhóm ${id} giao hỏa tốc do shop tự giao — tạo vận đơn riêng bằng POST /shipments (kèm shipper_id), không qua hãng / chuyến chung.`,
+          'Có nhóm giao hỏa tốc do shop tự giao — tạo vận đơn riêng và chọn shipper, không gộp vào chuyến của hãng.',
           HttpStatus.CONFLICT,
           { orderGroupId: id },
         );

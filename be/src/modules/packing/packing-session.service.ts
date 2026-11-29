@@ -846,7 +846,7 @@ export class PackingSessionService {
       if (!dto.warehouse_id) {
         throw new AppException(
           PACKING_ERROR_CODES.REPLACEMENT_WAREHOUSE_REQUIRED,
-          'Lấy món thay cần warehouse_id (kho lấy hàng).',
+          'Lấy món thay cần chọn kho lấy hàng.',
           HttpStatus.BAD_REQUEST,
         );
       }

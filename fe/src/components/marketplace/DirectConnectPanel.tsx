@@ -124,9 +124,9 @@ export function DirectConnectPanel({ locale, platform }: DirectConnectPanelProps
           onClick={startConnect}
         >
           {busy ? (
-            <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
           ) : (
-            <Plus className="mr-1.5 h-3.5 w-3.5" />
+            <Plus className="h-3.5 w-3.5" />
           )}
           {vi ? `Kết nối shop ${label}` : `Connect ${label} shop`}
         </Button>
@@ -179,9 +179,9 @@ export function DirectConnectPanel({ locale, platform }: DirectConnectPanelProps
                       onClick={() => disconnect(shop.shopId, shop.shopName)}
                     >
                       {disconnectingId === shop.shopId ? (
-                        <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
                       ) : (
-                        <Unplug className="mr-1.5 h-3.5 w-3.5" />
+                        <Unplug className="h-3.5 w-3.5" />
                       )}
                       {vi ? 'Ngắt kết nối' : 'Disconnect'}
                     </Button>
@@ -194,9 +194,9 @@ export function DirectConnectPanel({ locale, platform }: DirectConnectPanelProps
                   onClick={() => syncShop(shop.shopId)}
                 >
                   {syncingId === shop.shopId ? (
-                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   ) : (
-                    <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+                    <RefreshCw className="h-3.5 w-3.5" />
                   )}
                   {vi ? 'Đồng bộ ngay' : 'Sync now'}
                 </Button>

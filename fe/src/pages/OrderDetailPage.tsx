@@ -28,7 +28,7 @@ export function OrderDetailPage() {
             { label: vi ? 'Đơn đa kênh' : 'Omnichannel Orders', to: '/app/orders' },
           ]}
         />
-        <main className="flex flex-1 items-center justify-center bg-[#F9FAFB] p-6 dark:bg-[#0B0E14]">
+        <main className="flex flex-1 items-center justify-center bg-[#F9FAFB] portal-gutter py-6 dark:bg-[#0B0E14]">
           <Link to="/app/orders" className="text-sm text-[var(--ls-cta,#152D35)] hover:underline">
             {vi ? '← Quay lại danh sách' : '← Back to list'}
           </Link>
@@ -50,7 +50,7 @@ export function OrderDetailPage() {
         ]}
       />
       <main className="relative flex flex-1 flex-col bg-[#F9FAFB] dark:bg-[#0B0E14]">
-        <div className="mx-auto w-full max-w-7xl p-4 sm:p-6">
+        <div className="mx-auto w-full max-w-7xl portal-gutter py-6">
           <Link
             to="/app/orders"
             className="mb-4 inline-flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-800"

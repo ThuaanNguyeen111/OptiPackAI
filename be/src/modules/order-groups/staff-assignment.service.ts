@@ -152,7 +152,7 @@ export class StaffAssignmentService {
     if (!Types.ObjectId.isValid(staffId)) {
       throw new AppException(
         STAFF_ASSIGNMENT_ERROR_CODES.STAFF_NOT_FOUND,
-        `"${staffId}" không đúng định dạng ObjectId hợp lệ.`,
+        'Mã không hợp lệ.',
         HttpStatus.BAD_REQUEST,
         { staffId },
       );

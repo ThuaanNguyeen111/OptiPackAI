@@ -28,6 +28,7 @@ export type Shipment = {
   id: string
   shipmentCode: string
   orderGroupId: string
+  orderGroupCode?: string | null
   status: ShipmentStatus | string
   attemptCount: number
   maxAttempts: number

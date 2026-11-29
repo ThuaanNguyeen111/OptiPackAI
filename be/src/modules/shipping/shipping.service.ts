@@ -237,7 +237,7 @@ export class ShippingService {
     if (!Types.ObjectId.isValid(id)) {
       throw new AppException(
         SHIP_ERROR_CODES.INVALID_CARRIER_ID,
-        `"${id}" không đúng định dạng ObjectId.`,
+        'Mã không hợp lệ.',
         HttpStatus.BAD_REQUEST,
         { id },
       );

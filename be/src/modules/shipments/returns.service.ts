@@ -107,7 +107,7 @@ export class ReturnsService {
   ) {}
 
   async get(id: string): Promise<ReturnRequestDocument> {
-    if (!Types.ObjectId.isValid(id)) this.fail(RETURN_ERROR_CODES.INVALID_ID, `"${id}" không đúng định dạng ObjectId.`, HttpStatus.BAD_REQUEST);
+    if (!Types.ObjectId.isValid(id)) this.fail(RETURN_ERROR_CODES.INVALID_ID, 'Mã không hợp lệ.', HttpStatus.BAD_REQUEST);
     const doc = await this.returnModel.findById(id);
     if (!doc) this.fail(RETURN_ERROR_CODES.NOT_FOUND, `Không tìm thấy phiếu trả hàng "${id}".`, HttpStatus.NOT_FOUND);
     return doc;

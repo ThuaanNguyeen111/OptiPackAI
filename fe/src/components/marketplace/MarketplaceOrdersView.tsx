@@ -18,8 +18,8 @@ import { OrderDetailDrawer } from '../orders/OrderDetailDrawer'
 import { PortalTopBar } from '../portal/PortalTopBar'
 import { Badge } from '../ui/Badge'
 import { Button } from '../ui/Button'
-import { Card } from '../ui/card'
-import { Input } from '../ui/input'
+import { Card } from '../ui/Card'
+import { Input } from '../ui/Input'
 import {
   Table,
   TableBody,
@@ -27,8 +27,8 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from '../ui/table'
-import { Tabs, TabsList, TabsTrigger } from '../ui/tabs'
+} from '../ui/Table'
+import { Tabs, TabsList, TabsTrigger } from '../ui/Tabs'
 import { cn } from '../../lib/cn'
 import {
   ORDER_STATUSES,
@@ -98,9 +98,6 @@ function isCanceledStatus(status: string): boolean {
 
 const opsFilterInputClass =
   'border-slate-300 rounded-md shadow-sm text-xs font-medium bg-white focus-visible:border-[var(--ls-cta,#152D35)]'
-
-const opsTabTriggerClass =
-  'ops-tab-trigger gap-1.5 font-semibold text-slate-600 data-[state=active]:bg-[var(--ls-cta,#152D35)] data-[state=active]:!text-[var(--ls-cta-fg,#D4ECDD)] data-[state=active]:shadow-sm data-[state=active]:hover:!text-[var(--ls-cta-fg,#D4ECDD)] dark:text-slate-300 dark:data-[state=active]:bg-[var(--ls-cta,#D4ECDD)] dark:data-[state=active]:!text-[var(--ls-cta-fg,#152D35)]'
 
 function PlatformPill({ platform }: { platform: string }) {
   const label = platformLabel(platform)
@@ -315,7 +312,6 @@ function OrderExpandPanel({
 export type MarketplaceOrdersViewProps = {
   locale: 'vi' | 'en'
   ops: boolean
-  topBarVariant: 'ops' | 'admin'
   breadcrumbs: { label: string; to?: string }[]
   title: string
   marketplacePath: string
@@ -335,6 +331,7 @@ export type MarketplaceOrdersViewProps = {
   statusFilter: string
   onStatusFilterChange: (v: string) => void
   groupId: string
+  hasGroupFilter: boolean
   onApplyGroupFilter: (v: string) => void
   onResetFilters: () => void
   syncing: boolean
@@ -372,7 +369,6 @@ export type MarketplaceOrdersViewProps = {
 export function MarketplaceOrdersView({
   locale,
   ops,
-  topBarVariant,
   breadcrumbs,
   title,
   marketplacePath,
@@ -392,6 +388,7 @@ export function MarketplaceOrdersView({
   statusFilter,
   onStatusFilterChange,
   groupId,
+  hasGroupFilter,
   onApplyGroupFilter,
   onResetFilters,
   syncing,
@@ -435,12 +432,12 @@ export function MarketplaceOrdersView({
 
   return (
     <>
-      <PortalTopBar variant={topBarVariant} breadcrumbs={breadcrumbs} />
+      <PortalTopBar breadcrumbs={breadcrumbs} />
       <div
         className={
           ops
-            ? 'flex-1 overflow-auto bg-slate-50/50 p-4 sm:p-6 dark:bg-zinc-950'
-            : 'flex-1 overflow-auto bg-canvas p-4 sm:p-6'
+            ? 'flex-1 overflow-auto bg-slate-50/50 portal-gutter py-6 dark:bg-zinc-950'
+            : 'flex-1 overflow-auto bg-canvas portal-gutter py-6'
         }
       >
         <div className="mx-auto max-w-7xl space-y-4">
@@ -509,26 +506,20 @@ export function MarketplaceOrdersView({
                     }
                   }}
                 >
-                  <TabsList className="h-9 border border-slate-200 bg-slate-100 p-1 shadow-sm dark:border-zinc-700 dark:bg-zinc-800">
-                    <TabsTrigger
-                      value="grouped"
-                      className={opsTabTriggerClass}
-                    >
+                  <TabsList variant="segmented">
+                    <TabsTrigger value="grouped">
                       <Layers className="h-3.5 w-3.5" />
                       {vi
                         ? `Đơn gộp (${groupedCount})`
                         : `Grouped (${groupedCount})`}
                     </TabsTrigger>
-                    <TabsTrigger
-                      value="standalone"
-                      className={opsTabTriggerClass}
-                    >
+                    <TabsTrigger value="standalone">
                       <Package className="h-3.5 w-3.5" />
                       {vi
                         ? `Đơn lẻ (${standaloneCount})`
                         : `Standalone (${standaloneCount})`}
                     </TabsTrigger>
-                    <TabsTrigger value="all" className={opsTabTriggerClass}>
+                    <TabsTrigger value="all">
                       {vi ? 'Tất cả' : 'All'}
                     </TabsTrigger>
                   </TabsList>
@@ -564,9 +555,9 @@ export function MarketplaceOrdersView({
                     onClick={onSync}
                   >
                     {syncing ? (
-                      <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
                     ) : (
-                      <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+                      <RefreshCw className="h-3.5 w-3.5" />
                     )}
                     {vi ? 'Đồng bộ ngay' : 'Sync now'}
                   </Button>
@@ -654,8 +645,8 @@ export function MarketplaceOrdersView({
                 onChange={(e) => onApplyGroupFilter(e.target.value)}
                 placeholder={
                   vi
-                    ? 'Lọc nhóm gộp (bấm badge Đơn gộp)'
-                    : 'Filter group (click Grouped badge)'
+                    ? 'Lọc theo mã nhóm'
+                    : 'Filter by group code'
                 }
                 className={
                   ops
@@ -666,7 +657,7 @@ export function MarketplaceOrdersView({
                     : 'border-hairline bg-surface-1 pr-8 font-mono text-ink placeholder:font-sans placeholder:text-ink-tertiary focus-visible:border-primary focus-visible:ring-primary/40'
                 }
               />
-              {groupId ? (
+              {hasGroupFilter ? (
                 <button
                   type="button"
                   className="absolute top-1/2 right-2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
@@ -707,9 +698,9 @@ export function MarketplaceOrdersView({
                   className="h-9 min-h-9 bg-[var(--ls-cta,#152D35)] px-3 text-xs text-[var(--ls-cta-fg,#D4ECDD)] hover:bg-[var(--ls-cta-hover,#0F2228)]"
                 >
                   {syncing ? (
-                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   ) : (
-                    <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+                    <RefreshCw className="h-3.5 w-3.5" />
                   )}
                   {vi ? 'Đồng bộ ngay' : 'Sync now'}
                 </Button>
@@ -1191,7 +1182,7 @@ export function MarketplaceOrdersView({
                   onClick={onLoadMore}
                 >
                   {loadingMore ? (
-                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   ) : null}
                   {vi ? 'Xem thêm' : 'Load more'}
                 </Button>

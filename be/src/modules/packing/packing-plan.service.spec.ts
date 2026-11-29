@@ -145,6 +145,7 @@ describe('PackingPlanService', () => {
   let orderGroupsService: {
     findOrderGroupById: jest.Mock;
     allocatePickedItemsToOrders: jest.Mock;
+    getGroupCodes: jest.Mock;
     assertHasActiveOrders: jest.Mock;
     transitionFulfillmentStatus: jest.Mock;
     adjustPickedUnits: jest.Mock;
@@ -198,6 +199,7 @@ describe('PackingPlanService', () => {
     orderGroupsService = {
       findOrderGroupById: jest.fn(() => Promise.resolve({ ...group })),
       allocatePickedItemsToOrders: jest.fn(() => Promise.resolve(allocations)),
+      getGroupCodes: jest.fn(() => Promise.resolve(new Map<string, string>())),
       assertHasActiveOrders: jest.fn(() => Promise.resolve()),
       transitionFulfillmentStatus: jest.fn((_id: string, target: GroupFulfillmentStatus, expected: number) => {
         if (expected !== group.__v) return Promise.reject(new Error('conflict'));

@@ -2,10 +2,11 @@ import { validate } from 'class-validator';
 import { Types } from 'mongoose';
 import { ListOrderGroupsQueryDto } from './dto/list-order-groups-query.dto';
 import { GroupFulfillmentStatus } from './enums/group-fulfillment-status.enum';
+import { OrderGroupsController } from './order-groups.controller';
 import { OrderGroupsService } from './order-groups.service';
 import { PackerAssignmentService } from '../packing/packer-assignment.service';
 
-describe('OrderGroupsService — danh sách theo người đóng', () => {
+describe('Order Groups — danh sách và số đếm', () => {
   const packerA = new Types.ObjectId();
   const packerB = new Types.ObjectId();
   const picker = new Types.ObjectId();
@@ -34,8 +35,10 @@ describe('OrderGroupsService — danh sách theo người đóng', () => {
   let assignment: PackerAssignmentService;
   let find: jest.Mock;
   let distinct: jest.Mock;
+  let countDocuments: jest.Mock;
 
   beforeEach(() => {
+    countDocuments = jest.fn().mockReturnValue({ exec: jest.fn().mockResolvedValue(243) });
     plans = groups.map((g, index) => ({
       _id: new Types.ObjectId(),
       order_group_id: g._id,
@@ -104,7 +107,7 @@ describe('OrderGroupsService — danh sách theo người đóng', () => {
       ),
     };
     service = new OrderGroupsService(
-      { find } as never,
+      { find, countDocuments } as never,
       {} as never,
       {} as never,
       {} as never,
@@ -124,6 +127,25 @@ describe('OrderGroupsService — danh sách theo người đóng', () => {
       { exists: jest.fn().mockResolvedValue({}) } as never,
       { notify: jest.fn().mockResolvedValue({}) } as never,
     );
+  });
+
+  it('trả tổng nhóm thiếu hàng đang cần xử lý bằng một truy vấn đếm', async () => {
+    const controller = new OrderGroupsController(service, {} as never, {} as never);
+    await expect(controller.shortageCount()).resolves.toEqual({ count: 243 });
+    expect(countDocuments).toHaveBeenCalledTimes(1);
+    expect(countDocuments).toHaveBeenCalledWith({
+      fulfillment_status: {
+        $in: [
+          GroupFulfillmentStatus.AWAITING_PACKAGING,
+          GroupFulfillmentStatus.PICKING,
+          GroupFulfillmentStatus.PARTIAL_NEEDS_REVIEW,
+        ],
+      },
+      $or: [
+        { stock_shortage: true },
+        { fulfillment_status: GroupFulfillmentStatus.PARTIAL_NEEDS_REVIEW },
+      ],
+    });
   });
 
   it('lọc trước limit và con trỏ: không bỏ sót việc cũ, không lấy kế hoạch đã thay', async () => {

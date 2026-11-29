@@ -172,22 +172,22 @@ describe('NotificationsService — notify() ghi Number + 2 template mới', () =
     );
   });
 
-  it('buildPendingPackagingPlanMessage trả đúng cấu trúc title/message, có nhắc groupId', () => {
+  it('buildPendingPackagingPlanMessage trả đúng cấu trúc title/message, có nhắc mã nhóm', () => {
     const result = service.buildPendingPackagingPlanMessage({
-      groupId: 'GRP-1',
+      groupCode: 'NG-261129-A2B3C4D5E6',
       boxSummary: 'thùng 20x20x20cm',
     });
-    expect(result.title).toContain('GRP-1');
-    expect(result.message).toContain('GRP-1');
+    expect(result.title).toContain('NG-261129-A2B3C4D5E6');
+    expect(result.message).toContain('NG-261129-A2B3C4D5E6');
     expect(result.message).toContain('thùng 20x20x20cm');
   });
 
   it('buildPackagingRejectedMessage trả đúng cấu trúc, có nhắc lý do từ chối', () => {
     const result = service.buildPackagingRejectedMessage({
-      groupId: 'GRP-1',
+      groupCode: 'NG-261129-A2B3C4D5E6',
       reason: 'Sai kích thước',
     });
-    expect(result.title).toContain('GRP-1');
+    expect(result.title).toContain('NG-261129-A2B3C4D5E6');
     expect(result.message).toContain('Sai kích thước');
   });
 });

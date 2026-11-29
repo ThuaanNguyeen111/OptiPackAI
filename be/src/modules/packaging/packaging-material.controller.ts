@@ -61,6 +61,8 @@ export interface MaterialRulesResponse {
     basis: string;
     quantity: number;
     voidBands: { minVoidRatio: number; quantity: number }[];
+    targetFillRatio: number | null;
+    unitFillMl: number | null;
   }[];
 }
 
@@ -117,6 +119,8 @@ function toRulesResponse(active: ActiveMaterialRules): MaterialRulesResponse {
       basis: r.basis,
       quantity: r.quantity ?? 0,
       voidBands: (r.void_bands ?? []).map((b) => ({ minVoidRatio: b.min_void_ratio, quantity: b.quantity })),
+      targetFillRatio: r.target_fill_ratio ?? null,
+      unitFillMl: r.unit_fill_ml ?? null,
     })),
   };
 }
@@ -169,7 +173,7 @@ export class PackagingMaterialController {
 
   @Post(':id/stock-in')
   @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF)
-  @ApiOperation({ summary: 'Nhập thêm vật tư vào kho (ghi 1 dòng sổ). Tồn chỉ đổi qua route này hoặc lúc pack. 11/11/2026: bắt buộc `document_photo_urls` + đối chiếu OCR như stock-in thùng.' })
+  @ApiOperation({ summary: "Nhập thêm vật tư vào kho (ghi 1 dòng sổ).", description: "Tồn chỉ đổi qua route này hoặc lúc pack. bắt buộc `document_photo_urls` + đối chiếu OCR như stock-in thùng." })
   async stockIn(
     @Param('id') id: string,
     @Body() dto: StockInPackagingMaterialDto,

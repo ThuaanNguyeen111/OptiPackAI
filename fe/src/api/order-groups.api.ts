@@ -80,6 +80,7 @@ export function mapOrderGroup(raw: unknown): OrderGroup | null {
   const updatedAt = toIso(row.updatedAt) ?? toIso(row.updated_at) ?? createdAt
   return {
     id,
+    groupCode: pickString(row.groupCode, row.group_code) || null,
     platform: pickString(row.platform) || 'lazada',
     shopId: pickString(row.shopId, row.shop_id),
     orderCount: pickNumber(row.orderCount, row.order_count),
@@ -318,6 +319,7 @@ export async function listOrderGroups(
       params.packing_blocked === undefined
         ? undefined
         : String(params.packing_blocked),
+    hide_demo: params.hide_demo ? "true" : undefined,
     q: params.q?.trim() || undefined,
   })
   const res = await apiRequest<unknown>(`/order-groups${query}`, {

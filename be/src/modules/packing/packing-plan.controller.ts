@@ -103,6 +103,8 @@ export interface BoxComparisonResponse {
     estimatedWeightG: number | null;
     available: number | null;
     verdict: string;
+    /** AOFP-348: "Xếp sau CTN-005: giá thùng + vật tư 3.600 đ so với 3.300 đ."; null = hạng 1 / dữ liệu cũ. */
+    rankReason: string | null;
   }[];
   /** false = có thùng điểm tổng cao hơn thùng xếp trên nó (điểm chỉ tham khảo). */
   scoresConsistent: boolean;
@@ -134,6 +136,7 @@ export function toBoxComparisonResponse(c: PlanBoxComparison | null | undefined)
       estimatedWeightG: r.estimated_weight_g,
       available: r.available,
       verdict: r.verdict,
+      rankReason: r.rank_reason ?? null,
     })),
     scoresConsistent: c.scores_consistent,
     summary: c.summary,
@@ -477,6 +480,7 @@ export function toPlanResponse(
         dz: q.dz,
         orientation: q.orientation,
         folded: q.folded,
+        foldCount: q.folded ? (q.fold_count ?? 1) : 0,
         orderId: (q.order_id ?? p.order_id).toString(),
         layer: placementLayers(p.placements).get(q.item_key) ?? 1,
       })),
@@ -727,7 +731,7 @@ export class PackingPlanController {
 
   @Get('replacement-warehouses')
   @Roles(UserRole.PACKAGING_STAFF, UserRole.WAREHOUSE_STAFF, UserRole.STORE_OWNER, UserRole.ADMIN)
-  @ApiOperation({ summary: 'AOFP-332 — kho đang hoạt động để chọn chỗ lấy món thay khi báo sự cố lúc đóng. Chỉ đọc.' })
+  @ApiOperation({ summary: "kho đang hoạt động để chọn chỗ lấy món thay khi báo sự cố lúc đóng.", description: "Chỉ đọc." })
   replacementWarehouses(): Promise<ReplacementWarehouse[]> {
     return this.sessionService.replacementWarehouses();
   }
@@ -736,7 +740,7 @@ export class PackingPlanController {
   @Roles(UserRole.PACKAGING_STAFF, UserRole.WAREHOUSE_STAFF, UserRole.STORE_OWNER, UserRole.ADMIN)
   @ApiOperation({
     summary:
-      '(21/10/2026) Mỗi kiện sẽ lấy thùng từ ngăn nào nếu niêm phong ngay (tái sử dụng trước, dễ vỡ chỉ thùng mới), kiện đã niêm phong lấy từ ngăn nào, tồn mới/tái sử dụng của từng mã thùng. Chỉ đọc.',
+      "Mỗi kiện sẽ lấy thùng từ ngăn nào nếu niêm phong ngay (tái sử dụng trước, dễ vỡ chỉ thùng mới), kiện đã niêm phong lấy từ ngăn nào, tồn mới/tái sử dụng của từng mã thùng.", description: "Chỉ đọc.",
   })
   async boxSources(@Param('groupId') groupId: string): Promise<BoxSourcesResponse> {
     const preview = await this.sessionService.boxSourcePreview(groupId);
@@ -895,7 +899,7 @@ export class PackingPlanController {
   @Roles(UserRole.PACKAGING_STAFF, UserRole.WAREHOUSE_STAFF, UserRole.ADMIN)
   @ApiOperation({
     summary:
-      '(05/11/2026) Chấm hướng dẫn của 1 kiện: helpful=true + do AI viết → thành ví dụ mẫu gửi kèm AI ở lần sau; false → gỡ khỏi bộ ví dụ.',
+      "Chấm hướng dẫn của 1 kiện: helpful=true + do AI viết → thành ví dụ mẫu gửi kèm AI ở lần sau; false → gỡ khỏi bộ ví dụ.",
   })
   async rateGuide(
     @Param('groupId') groupId: string,
@@ -908,10 +912,11 @@ export class PackingPlanController {
   }
 
   @Get('parcels/:parcelNo/guide/trace')
-  @Roles(UserRole.PACKAGING_STAFF, UserRole.STORE_OWNER, UserRole.ADMIN)
+  @Roles(UserRole.ADMIN)
   @ApiOperation({
     summary:
-      '(05/11/2026) Lần viết hướng dẫn gần nhất của 1 kiện: system prompt, JSON dữ kiện đã gửi AI, phản hồi thô, model, ví dụ mẫu đã dùng. null = chưa viết / quá 30 ngày.',
+      'Xem dữ liệu tạo hướng dẫn đóng gói gần nhất của kiện.',
+    description: 'Dành cho Admin. Trace trả về null khi chưa tạo hướng dẫn hoặc dữ liệu đã hết hạn lưu trữ.',
   })
   async guideTrace(
     @Param('groupId') groupId: string,
@@ -1243,7 +1248,7 @@ export class PackingSettingsController {
   @Features('analytics')
   @ApiOperation({
     summary:
-      'Vòng phản hồi (08/10/2026): gom các lần nhân viên làm KHÁC gợi ý (chỉnh tay, từ chối, lệch cân) theo lý do × SKU × thùng và ĐỀ XUẤT việc Admin nên sửa (hồ sơ SKU, danh mục thùng, cài đặt). ?from&to ISO (mặc định 30 ngày); ?min_count số lần tối thiểu để sinh đề xuất (mặc định 3).',
+      "Vòng phản hồi gom các lần nhân viên làm KHÁC gợi ý (chỉnh tay, từ chối, lệch cân) theo lý do × SKU × thùng và ĐỀ XUẤT việc Admin nên sửa (hồ sơ SKU, danh mục thùng, cài đặt).", description: "?from&to ISO (mặc định 30 ngày); ?min_count số lần tối thiểu để sinh đề xuất (mặc định 3).",
   })
   async feedback(
     @Query('from') from?: string,

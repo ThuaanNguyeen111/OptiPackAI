@@ -43,6 +43,7 @@ export type ReturnRequest = {
   id: string
   rmaCode: string
   orderGroupId: string
+  orderGroupCode?: string | null
   shipmentId: string | null
   type: ReturnType | string
   source: string
@@ -55,6 +56,7 @@ export type ReturnRequest = {
   inspection: ReturnInspectionLine[]
   replacementStatus: string | null
   replacementGroupId: string | null
+  replacementGroupCode?: string | null
   replacementError: string | null
   customerNote: string | null
   decisionNote: string | null

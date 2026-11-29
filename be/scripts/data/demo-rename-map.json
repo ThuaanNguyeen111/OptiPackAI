@@ -1,0 +1,38 @@
+{
+  "shops": {
+    "DEMO-AI-GUIDE": { "id": "209900000101", "name": "Cửa hàng Minh An" },
+    "DEMO-PACK-RULES": { "id": "209900000102", "name": "Cửa hàng An Nhiên" },
+    "DEMO-3D-VIEW": { "id": "209900000103", "name": "Cửa hàng Bình Minh" }
+  },
+  "products": {
+    "DEMO-AO-THUN-M": { "sku": "ATHUN-021-TRANG-M", "name": "Áo thun cotton trắng size M" },
+    "DEMO-SO-MI-L": { "sku": "SOMI-014-XANH-L", "name": "Áo sơ mi xanh size L" },
+    "DEMO-QUAN-JEAN-32": { "sku": "QJEAN-007-DEN-32", "name": "Quần jean đen size 32" },
+    "DEMO-QUAN-SHORT-M": { "sku": "QSHORT-009-DEN-M", "name": "Quần short kaki đen size M" },
+    "DEMO-GIAY-NIKE-42": { "sku": "GIAY-031-TRANG-42", "name": "Giày thể thao trắng size 42" },
+    "DEMO-GIAY-ADIDAS-40": { "sku": "GIAY-032-DEN-40", "name": "Giày thể thao đen size 40" },
+    "DEMO-SANDAL-39": { "sku": "SANDAL-005-NAU-39", "name": "Sandal quai ngang nâu size 39" },
+    "DEMO-KINH-MAT": { "sku": "KINH-003-DEN", "name": "Kính mát đen kèm hộp" },
+    "DEMO3D-SO-MI": { "sku": "SOMI-015-TRANG-M", "name": "Áo sơ mi dài tay trắng size M" },
+    "DEMO3D-AO-THUN": { "sku": "ATHUN-022-DEN-M", "name": "Áo thun cổ tròn đen size M" },
+    "DEMO3D-QUAN-DAI": { "sku": "QUANDAI-023-NAU-L", "name": "Quần dài nâu size L" },
+    "DEMO3D-QUAN-SHORT": { "sku": "QSHORT-010-XANH-L", "name": "Quần short xanh size L" },
+    "DEMO3D-VAY": { "sku": "VAY-006-DO-S", "name": "Váy đỏ size S" },
+    "DEMO3D-AO-KHOAC": { "sku": "AKHOAC-011-DEN-L", "name": "Áo khoác bomber đen size L" },
+    "DEMO3D-GIAY": { "sku": "GIAY-033-TRANG-41", "name": "Giày thể thao trắng size 41" },
+    "DEMO3D-TUI-XACH": { "sku": "TUI-008-NAU", "name": "Túi xách nâu" },
+    "RULE-AO-THUN": { "sku": "ATHUN-023-XANH-M", "name": "Áo thun xanh size M" },
+    "RULE-POLO": { "sku": "POLO-011-TRANG-S", "name": "Áo polo trắng size S" },
+    "RULE-POLO-ZIP": { "sku": "POLO-012-DEN-S", "name": "Áo polo đen size S" },
+    "RULE-QUAN": { "sku": "QJEAN-008-XANH-32", "name": "Quần jean xanh size 32" },
+    "RULE-GIAY": { "sku": "GIAY-034-DEN-41", "name": "Giày thể thao đen size 41" },
+    "RULE-KINH": { "sku": "KINH-004-NAU", "name": "Kính mát nâu" }
+  },
+  "materials": { "DEMO-ZIP-M": "ZIP-M", "DEMO-ZIP-L": "ZIP-L" },
+  "orders": [
+    "DEMO-3D-1", "DEMO-AI-11", "DEMO-AI-21", "DEMO-AI-31", "DEMO-AI-32",
+    "DEMO-AI-41", "DEMO-AI-51", "DEMO-AI-61", "DEMO-AI-71",
+    "RULE-01", "RULE-02", "RULE-03", "RULE-04", "RULE-05", "RULE-06", "RULE-07",
+    "RULE-08", "RULE-09", "RULE-10", "RULE-11", "RULE-12", "RULE-13"
+  ]
+}

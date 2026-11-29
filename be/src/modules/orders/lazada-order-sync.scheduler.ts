@@ -7,7 +7,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationType } from '../notifications/enums/notification-type.enum';
 import { UserRole } from '../../common/enums/user-role.enum';
 import { orderSyncPolicy } from './order-sync-policy';
-import { describeError } from '../../common/utils/log-error.util';
+import { describeError, userFacingError } from '../../common/utils/log-error.util';
 
 // BỔ SUNG (AOFP-XX, 2026-09-16) — chống spam Notification khi sync lỗi LIÊN TỤC.
 // 🔄 15/10/2026: khoảng cách (mặc định 20 phút), chu kỳ đồng bộ (mặc định 5 phút)
@@ -131,8 +131,7 @@ export class LazadaOrderSyncScheduler {
             const now = Date.now();
             if (now - lastNotified >= policy.sync.syncFailedCooldownMinutes * MINUTE_MS) {
               this.lastSyncFailureNotifiedAt.set(cooldownKey, now);
-              const message =
-                error instanceof Error ? error.message : String(error);
+              const message = userFacingError(error);
               await this.notificationsService.notify({
                 recipientRole: UserRole.STORE_OWNER,
                 type: NotificationType.SYNC_FAILED,

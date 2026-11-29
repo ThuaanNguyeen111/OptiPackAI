@@ -1,4 +1,5 @@
 import { UserRole, type UserRole as Role } from './auth'
+import { displayRef } from '../utils/displayRef'
 
 export const MARKETPLACE_PLATFORMS = ['lazada'] as const
 export type MarketplacePlatform = (typeof MARKETPLACE_PLATFORMS)[number]
@@ -77,6 +78,7 @@ export type MarketplaceOrderListItem = {
   recipientCity: string
   isConsolidated: boolean
   consolidatedGroupId: string | null
+  consolidatedGroupCode?: string | null
   totalAmount: number
   currency: string
   itemCount: number
@@ -161,6 +163,7 @@ export type ListOrdersParams = {
   shop_id?: string
   status?: MarketplaceOrderStatus
   consolidated_group_id?: string
+  consolidated_group_code?: string
   before?: string
   limit?: number
 }
@@ -250,5 +253,5 @@ export function displayOrderNumber(order: {
   platformOrderId: string
   platformOrderNumber?: string
 }): string {
-  return order.platformOrderNumber ?? order.platformOrderId
+  return displayRef(order.platformOrderNumber?.trim() || order.platformOrderId)
 }
