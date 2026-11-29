@@ -64,7 +64,7 @@ export function TableHead({
   return (
     <th
       className={cn(
-        'h-9 bg-surface-alt px-4 text-left align-middle text-xs font-medium text-ink-muted',
+        'h-9 bg-surface-alt px-4 text-left align-middle text-xs font-medium whitespace-nowrap text-ink-muted',
         numeric && 'text-right',
         className,
       )}

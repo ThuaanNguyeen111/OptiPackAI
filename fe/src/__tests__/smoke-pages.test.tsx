@@ -2,6 +2,7 @@ import { act, cleanup, render } from '@testing-library/react'
 import type { ComponentType } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ToastProvider } from '../components/ui/Toast'
 import { AuthProvider } from '../context/auth-provider'
 import { PortalProvider } from '../context/portal-provider'
 import { ThemeProvider } from '../hooks/theme-provider'
@@ -55,7 +56,9 @@ describe('smoke: các màn chính render được', () => {
         <MemoryRouter initialEntries={[path]}>
           <AuthProvider>
             <PortalProvider>
-              <Page />
+              <ToastProvider>
+                <Page />
+              </ToastProvider>
             </PortalProvider>
           </AuthProvider>
         </MemoryRouter>
