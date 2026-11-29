@@ -1,36 +1,12 @@
 import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { OrbitControls, useGLTF } from '@react-three/drei'
-import { Matrix4, Mesh, Vector3, type BufferAttribute, type Group, type Object3D } from 'three'
+import { Matrix4, Mesh, Vector3, type Group, type Object3D } from 'three'
 import { MATERIAL_MODELS } from './product-models'
 import { StepClock, measureVisible } from './scene/model-rigs'
 import { applyTint, cushionMotion, previewProgress, type CushionMotion } from './scene/material-look'
+import { FOLD_ANGLE, foldSheets, prepareSheet, type Sheet } from './scene/sheet-fold'
 import { DEFAULT_MATERIAL_LOOK, type MaterialLook } from '../../api/packaging-materials.api'
-
-type Sheet = { mesh: Mesh; rest: Float32Array; toRoot: Matrix4; fromRoot: Matrix4 }
-
-const FOLD_ANGLE = Math.PI * 0.97
-const _v = new Vector3()
-
-/** Gập đôi tấm quanh đường giữa (trục z của khung gốc), làm trên CPU vì file không có xương. */
-function foldSheets(sheets: Sheet[], hingeX: number, hingeY: number, angle: number): void {
-  const c = Math.cos(angle)
-  const s = Math.sin(angle)
-  for (const { mesh, rest, toRoot, fromRoot } of sheets) {
-    const pos = mesh.geometry.attributes.position as BufferAttribute
-    for (let i = 0; i < pos.count; i++) {
-      _v.fromArray(rest, i * 3).applyMatrix4(toRoot)
-      if (_v.x > hingeX) {
-        const dx = _v.x - hingeX
-        const dy = _v.y - hingeY
-        _v.set(hingeX + dx * c - dy * s, hingeY + dx * s + dy * c, _v.z)
-      }
-      _v.applyMatrix4(fromRoot)
-      pos.setXYZ(i, _v.x, _v.y, _v.z)
-    }
-    pos.needsUpdate = true
-  }
-}
 
 function Cushion({
   url,
@@ -51,12 +27,10 @@ function Cushion({
     if (motion === 'halfFold') {
       clone.updateMatrixWorld(true)
       const inv = new Matrix4().copy(clone.matrixWorld).invert()
+      const span = box.getSize(new Vector3()).x
       clone.traverse((obj) => {
         if (!(obj instanceof Mesh)) return
-        // Hình học riêng để không làm méo file trong cache của useGLTF.
-        obj.geometry = obj.geometry.clone()
-        const toRoot = new Matrix4().multiplyMatrices(inv, obj.matrixWorld)
-        list.push({ mesh: obj, rest: Float32Array.from(obj.geometry.attributes.position.array), toRoot, fromRoot: toRoot.clone().invert() })
+        list.push(prepareSheet(obj, new Matrix4().multiplyMatrices(inv, obj.matrixWorld), span))
       })
     }
     return { root: clone, center: box.getCenter(new Vector3()), size: box.getSize(new Vector3()), sheets: list }
