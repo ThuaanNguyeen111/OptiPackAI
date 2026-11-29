@@ -120,6 +120,7 @@ class _FakeApi implements ApiClient {
   final posts = <(String, Map<String, dynamic>)>[];
   final listQueries = <Map<String, dynamic>>[];
   ApiException? scanError;
+  Map<String, dynamic>? decideResult;
 
   @override
   Future<Object?> get(String path, {Map<String, dynamic>? query, bool public = false}) async {
@@ -189,6 +190,11 @@ class _FakeApi implements ApiClient {
       };
     }
     if (path.endsWith('/pack')) return {'plan': plan, 'completed': true};
+    if (path.endsWith('/decide-partial')) {
+      // BE trả nhóm sau quyết định; màn tải lại nên chi tiết nhóm cũng đổi theo.
+      if (decideResult != null) group = decideResult!;
+      return group;
+    }
     return {'plan': plan};
   }
 
@@ -467,6 +473,25 @@ void main() {
     await _tapVisible(tester, find.text('Giao phần có sẵn'));
     final post = _lastPost(api, '/fulfillment/decide-partial');
     expect(post.$2, {'approve': true, 'expected_version': 5});
+  });
+
+  testWidgets('Thiếu hàng đơn AURELLE: báo chờ khách, ẩn nút giao, còn Lấy lại', (tester) async {
+    final api = _FakeApi(group: _group('partial_needs_review'))
+      ..decideResult = _group('partial_needs_review', {
+        'customerConfirmation': {'orderIds': ['o1'], 'deadlineAt': '2026-11-30T08:00:00Z'},
+      });
+    await _pump(tester, const PackingGroupScreen(groupId: _gid), api);
+    await _tapVisible(tester, find.text('Giao phần có sẵn'));
+
+    expect(find.text('Đã báo khách, chờ xác nhận tối đa 24 giờ.'), findsOneWidget);
+    expect(find.text('Đã giao phần có sẵn.'), findsNothing);
+    expect(find.textContaining('Đang chờ khách xác nhận giao thiếu — hạn '), findsOneWidget);
+    expect(find.text('Giao phần có sẵn'), findsNothing);
+
+    api.decideResult = _group('picking');
+    await _tapVisible(tester, find.text('Lấy lại (trả hàng đã lấy về kệ)'));
+    expect(_lastPost(api, '/fulfillment/decide-partial').$2['approve'], false);
+    expect(find.text('Đã trả hàng về kệ, nhóm quay lại bước lấy hàng (lượt mới).'), findsOneWidget);
   });
 
   testWidgets('Kẹt SKU chưa đo: Admin mở được hồ sơ SKU', (tester) async {

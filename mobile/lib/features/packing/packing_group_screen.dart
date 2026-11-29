@@ -14,6 +14,7 @@ import '../../core/format/units.dart';
 import '../../core/json.dart';
 import '../../core/network/api_exception.dart';
 import '../../shared/admin_kit.dart';
+import '../../shared/status_colors.dart';
 import '../../shared/widgets.dart';
 import '../admin/catalog_screen.dart';
 import '../auth/auth_models.dart';
@@ -442,10 +443,21 @@ class _PackingGroupScreenState extends ConsumerState<PackingGroupScreen> {
         success: 'Đã quay lại chờ chấp nhận. Có thể chấp nhận hoặc từ chối lại.',
       );
 
-  Future<void> _decidePartial(bool approve) => _act(
-        () => _api.decidePartial(widget.groupId, approve, pickInt(_group, ['version'])),
-        success: approve ? 'Đã giao phần có sẵn.' : 'Đã hủy — nhóm về awaiting_packaging.',
-      );
+  Future<void> _decidePartial(bool approve) async {
+    var result = const <String, dynamic>{};
+    final done = await _act(() async {
+      result = await _api.decidePartial(widget.groupId, approve, pickInt(_group, ['version']));
+    });
+    if (!done || !mounted) return;
+    showToast(
+      context,
+      !approve
+          ? repickedText
+          : customerWaitText(result) != null
+              ? customerAskedText
+              : 'Đã giao phần có sẵn.',
+    );
+  }
 
   Future<void> _quickPack() async {
     final pending = [for (final p in parcelsOf(_plan)) if (parcelStatusOf(p) == 'pending') p];
@@ -593,7 +605,7 @@ class _PackingGroupScreenState extends ConsumerState<PackingGroupScreen> {
               Pill('Quá hạn', AppColors.danger),
             // Trạng thái trùng tên tab thì bỏ; chỉ hiện khi khác.
             if (tab == null || (tab != QueueTab.blocked && tab.status != _status))
-              Pill(fulfillmentLabel(_status), AppColors.stagePack),
+              Pill(fulfillmentLabel(_status), groupStatusColor(_status)),
             if (tab != null) Pill(tab.label, AppColors.primary),
           ],
         ),
@@ -696,10 +708,11 @@ class _PackingGroupScreenState extends ConsumerState<PackingGroupScreen> {
     if (tab == QueueTab.partial) {
       final report = asMap(group['missingReport']);
       final at = dateTimeText(report?['at']);
+      final waiting = customerWaitText(group);
       return [
         gap,
         Panel(color: AppColors.warning, children: [
-          const Text('Kho đã báo thiếu hàng. Chọn giao phần có sẵn hoặc lấy lại.', style: boldText),
+          Text(waiting ?? 'Kho đã báo thiếu hàng. Chọn giao phần có sẵn hoặc lấy lại.', style: boldText),
           if (report != null)
             Padding(
               padding: const EdgeInsets.only(top: 4),
@@ -710,19 +723,25 @@ class _PackingGroupScreenState extends ConsumerState<PackingGroupScreen> {
               ].join(' · ')),
             ),
           const SizedBox(height: 10),
-          FilledButton.icon(
-            onPressed: _busy ? null : () => _decidePartial(true),
-            icon: const Icon(Icons.check_circle_outline),
-            label: const Text('Giao phần có sẵn'),
-          ),
-          const SizedBox(height: 8),
+          if (waiting == null) ...[
+            FilledButton.icon(
+              onPressed: _busy ? null : () => _decidePartial(true),
+              icon: const Icon(Icons.check_circle_outline),
+              label: const Text('Giao phần có sẵn'),
+            ),
+            const SizedBox(height: 8),
+          ],
           OutlinedButton.icon(
             onPressed: _busy ? null : () => _decidePartial(false),
             icon: const Icon(Icons.cancel_outlined),
             label: const Text('Lấy lại (trả hàng đã lấy về kệ)'),
           ),
           const SizedBox(height: 6),
-          Text('Đơn AURELLE thiếu hàng sẽ được báo giao thiếu (short_shipped) về website.', style: subtle()),
+          Text(
+              waiting == null
+                  ? 'Đơn AURELLE thiếu hàng: website hỏi khách trước, chờ tối đa 24 giờ rồi mới đóng gói.'
+                  : 'Khách trả lời hoặc quá hạn thì nhóm tự sang đóng gói. Chọn "Lấy lại" sẽ hủy yêu cầu đang chờ.',
+              style: subtle()),
         ]),
       ];
     }

@@ -72,6 +72,7 @@ class Pill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final ink = AppColors.onTint(color);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
       decoration: BoxDecoration(
@@ -82,11 +83,11 @@ class Pill extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (icon != null) ...[Icon(icon, size: 13, color: color), const SizedBox(width: 4)],
+          if (icon != null) ...[Icon(icon, size: 13, color: ink), const SizedBox(width: 4)],
           Flexible(
             child: Text(
               text,
-              style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: 12),
+              style: TextStyle(color: ink, fontWeight: FontWeight.w700, fontSize: 12),
             ),
           ),
         ],

@@ -7,6 +7,7 @@ import '../../core/format/units.dart';
 import '../../core/json.dart';
 import '../../core/network/api_client.dart';
 import '../../shared/admin_kit.dart';
+import '../../shared/status_colors.dart';
 import '../../shared/widgets.dart';
 import '../history/history_screen.dart';
 import '../shipping/shipping_tools.dart';
@@ -226,7 +227,7 @@ class _ShippingAdminScreenState extends ConsumerState<ShippingAdminScreen> {
         if (dateTimeText(s['pickupAt']).isNotEmpty) 'Hẹn lấy ${dateTimeText(s['pickupAt'])}',
       ],
       pills: [
-        Pill(_statusLabels[status] ?? status, AppColors.primary),
+        Pill(_statusLabels[status] ?? status, shipmentStatusColor(status)),
         if (s['isOverdue'] == true) Pill('Quá hạn', AppColors.danger),
         if (s['carrierIncidentLabel'] != null) Pill('${s['carrierIncidentLabel']}', AppColors.danger),
       ],
@@ -331,7 +332,7 @@ class _ShippingAdminScreenState extends ConsumerState<ShippingAdminScreen> {
               mono: true,
               title: shortId(pickString(g, ['id'])),
               lines: ['${g['platform']} · ${pickInt(g, ['activeOrderCount'])} đơn'],
-              pills: [if (g['requiresSelfDelivery'] == true) Pill('Shop tự giao (hỏa tốc)', Colors.deepOrange)],
+              pills: [if (g['requiresSelfDelivery'] == true) Pill('Shop tự giao (hỏa tốc)', AppColors.express)],
               onTap: () => _create(g),
               trailing: g['requiresSelfDelivery'] == true
                   ? null

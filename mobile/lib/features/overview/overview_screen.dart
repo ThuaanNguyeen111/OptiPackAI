@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/mock_providers.dart';
 import '../../core/format/deadline.dart';
 import '../../core/network/api_exception.dart';
+import '../../shared/status_colors.dart';
 import '../../shared/widgets.dart';
 import 'overview_repository.dart';
 import '../../app/colors.dart';
@@ -82,7 +83,7 @@ class _OverviewScreenState extends ConsumerState<OverviewScreen> {
                           change: s.ordersChange),
                       _Kpi('Chờ xử lý', '${s.pending}', Icons.pending_actions_outlined, AppColors.warning),
                       _Kpi('Hỏa Tốc quá hạn', '${s.overdue}', Icons.timer_off_outlined, AppColors.danger),
-                      _Kpi('Hàng hoàn', '${s.returnsOpen}', Icons.assignment_return_outlined, Colors.deepOrange),
+                      _Kpi('Hàng hoàn', '${s.returnsOpen}', Icons.assignment_return_outlined, AppColors.stageReturn),
                     ],
                   ),
                   if (s.daily.length > 1) ...[
@@ -205,7 +206,7 @@ class _ExpressRow extends StatelessWidget {
     final color = switch (d.tone) {
       DeadlineTone.late => AppColors.danger,
       DeadlineTone.soon => AppColors.warning,
-      DeadlineTone.ok => Colors.deepOrange,
+      DeadlineTone.ok => AppColors.express,
     };
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
@@ -304,7 +305,7 @@ class _OrderDetailSheetState extends ConsumerState<_OrderDetailSheet> {
                         child: Text(d.code,
                             style: const TextStyle(fontFamily: 'monospace', fontWeight: FontWeight.w800, fontSize: 16)),
                       ),
-                      Pill(d.status, AppColors.stagePick),
+                      Pill(d.status, orderStatusColor(d.statusCode)),
                     ],
                   ),
                   const SizedBox(height: 4),

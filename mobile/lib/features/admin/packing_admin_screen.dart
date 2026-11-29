@@ -94,7 +94,7 @@ class _PackingAdminScreenState extends ConsumerState<PackingAdminScreen> {
                 if (g['assignedPackerName'] != null) 'Người đóng: ${g['assignedPackerName']}',
               ],
               pills: [
-                if (g['orderPriority'] == 'express') Pill('Hỏa tốc', Colors.deepOrange),
+                if (g['orderPriority'] == 'express') Pill('Hỏa tốc', AppColors.express),
                 if (g['packingBlocked'] != null) Pill('Thiếu số đo SKU', AppColors.warning),
               ],
               onTap: () async {
