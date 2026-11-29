@@ -14,6 +14,7 @@ import { ReceiptOcrService } from '../receipt-ocr/receipt-ocr.service';
 import { materialIntakeFields, NOT_CHECKED, requireMaterialPhotos, type MaterialIntakeFields } from '../receipt-ocr/receipt-ocr.util';
 import type { SupplierReceiptEvidenceDto } from '../receipt-ocr/dto/supplier-receipt-evidence.dto';
 import type { OcrStatus } from '../receipt-ocr/schemas/receipt-ocr-scan.schema';
+import { cmToMm } from '../../common/utils/units';
 
 export interface ConsumptionResult {
   consumed: { materialCode: string; condition: 'new' | 'reused'; quantity: number; savingVnd: number }[];
@@ -85,7 +86,7 @@ export interface RecoveryResult {
  */
 /** AOFP-224 — trường riêng của túi niêm phong (cm trên form → mm cho engine). */
 function mailerFields(dto: CreatePackagingMaterialDto): Record<string, unknown> {
-  const mm = (cm: number | undefined): number => Math.round((cm ?? 0) * 10);
+  const mm = (cm: number | undefined): number => cmToMm(cm ?? 0);
   return {
     length_cm: dto.length_cm ?? null,
     width_cm: dto.width_cm ?? null,
@@ -146,6 +147,8 @@ export class PackagingMaterialsService {
         width_cm: dto.kind === 'box' ? dto.width_cm : null,
         height_cm: dto.kind === 'box' ? dto.height_cm : null,
         match_material_type: dto.kind === 'cushioning' ? dto.match_material_type : null,
+        fefco_code: dto.kind === 'box' ? (dto.fefco_code ?? null) : null,
+        ply: dto.kind === 'box' ? (dto.ply ?? null) : null,
         ...(dto.kind === 'mailer' ? mailerFields(dto) : {}),
       });
     } catch (error: unknown) {
@@ -173,6 +176,8 @@ export class PackagingMaterialsService {
     if (dto.reusable !== undefined) set.reusable = dto.reusable;
     if (dto.max_reuse_cycles !== undefined) set.max_reuse_cycles = dto.max_reuse_cycles;
     if (dto.reorder_level !== undefined) set.reorder_level = dto.reorder_level;
+    if (dto.fefco_code !== undefined) set.fefco_code = dto.fefco_code;
+    if (dto.ply !== undefined) set.ply = dto.ply;
     if (Object.keys(set).length === 0) this.fail(E.NOTHING_TO_UPDATE, 'Không có trường nào để cập nhật.', HttpStatus.BAD_REQUEST);
     const before = await this.get(code);
     const updated = (await this.materialModel.findOneAndUpdate({ code }, { $set: set }, { returnDocument: 'after' })) ?? (await this.get(code));

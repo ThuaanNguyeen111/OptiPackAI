@@ -66,9 +66,21 @@ _Tránh_: reject (trong UI), huỷ kế hoạch
 Trọng lượng vải của một lớp, tính bằng g/m²; hệ thống dùng nó để tính độ dày gói quần áo khi kho không đo độ dày.
 _Tránh_: định lượng vải (trong UI), độ dày vải
 
+**Mã thùng**:
+Mã vật tư ngắn, cố định của một loại thùng carton rỗng (`CTN-001`…), đánh số theo thể tích lòng tăng dần, không chứa kích thước. Kích thước, kiểu FEFCO và số lớp nằm trong thông tin thùng. Khác với mã nhãn của từng kiện đã đóng.
+_Tránh_: mã kiện, BOX-S/BOX-302015 (mã cũ trước AOFP-346)
+
+**Khuôn gấp**:
+Dài × rộng chuẩn mà mọi món quần áo cùng loại được gấp về trước khi cho vào túi zip, dùng chung cho mọi size; size chỉ đổi cân nặng.
+_Tránh_: số đo áo, kích thước theo size
+
 **Độ dày gói**:
 Cạnh mỏng nhất của gói quần áo sau khi gấp và cho vào túi zip; bằng số lớp × độ dày một lớp vải, tối thiểu 0,3 cm.
 _Tránh_: chiều cao áo, độ cao gói
+
+**Độ kín**:
+Phần lòng thùng được hàng và vật liệu chèn lấp đầy; mục tiêu để khách mở thùng không thấy rỗng.
+_Tránh_: tỉ lệ lấp đầy (đó chỉ tính hàng), độ đầy
 
 **Kiện**:
 Một thùng hoặc túi đã niêm phong; với GHN mỗi kiện có một mã đơn hãng riêng.
@@ -83,6 +95,22 @@ _Tránh_: seal (trong UI), chốt kiện
 _Tránh_: ảnh xác minh, AI soi ảnh
 
 ## Vận chuyển và hoàn
+
+**Cân thật**:
+Khối lượng kiện đọc trên cân lúc niêm phong (kg). Chưa cân thì dùng cân ước tính = hàng + vỏ + vật tư chèn. Nhãn trên màn hình: **Nặng thật**.
+_Tránh_: trọng lượng thực, actual weight (trong UI)
+
+**Cân quy đổi**:
+Khối lượng theo thể tích của kiện = dài × rộng × cao **ngoài** (cm) ÷ hệ số chia khối, đổi ra kg. Chỉ dùng để tính; màn hình **không hiện** số này (dễ hiểu nhầm là sức chứa của thùng) mà hiện **kích thước thùng** (cm), kèm câu "thùng to so với hàng — phí tính theo kích thước" khi nó lớn hơn cân thật.
+_Tránh_: thể tích ước tính, CBM, m³, trọng lượng thể tích, sức chứa
+
+**Cân tính cước**:
+Số lớn hơn giữa cân thật và cân quy đổi, làm tròn lên bậc của hãng (GHN 500 g); hãng thu tiền theo số này. Nhãn trên màn hình: **Tính phí ship theo**.
+_Tránh_: cân tính phí, billable weight (trong UI)
+
+**Hệ số chia khối**:
+Số cm³ ứng với 1 kg khi tính cân quy đổi, do hãng quy định (GHN 5000); cấu hình theo từng hãng.
+_Tránh_: hệ số quy đổi 6000 (giá trị cũ của engine trước AOFP-357)
 
 **Vận đơn**:
 Một lần giao của một nhóm đơn (hãng GHN hoặc đội tự giao), gồm một hoặc nhiều kiện; tạo tay sau khi đóng gói, không tự tạo.

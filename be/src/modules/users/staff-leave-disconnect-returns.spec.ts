@@ -18,7 +18,7 @@ import { isOnLeave, notOnLeaveFilter } from './utils/on-leave.util';
 describe('POST /returns đã tắt', () => {
   it('ném 410 RMA_SIMULATION_DISABLED, không gọi service', () => {
     const service = { createSimulated: jest.fn() };
-    const controller = new ReturnsController(service as never);
+    const controller = new ReturnsController(service as never, {} as never);
     try {
       controller.create();
       throw new Error('phải ném lỗi');

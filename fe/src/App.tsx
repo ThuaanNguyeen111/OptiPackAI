@@ -7,6 +7,7 @@ import {
 } from './components/auth/ProtectedRoute'
 import { MfaDisabledNotice } from './components/auth/MfaDisabledNotice'
 import { AppLayout } from './components/layout/AppLayout'
+import { ToastProvider } from './components/ui/Toast'
 import { AuthProvider } from './context/auth-provider'
 import { SessionExpiredDialog } from './components/auth/SessionExpiredDialog'
 import { PortalProvider } from './context/portal-provider'
@@ -92,10 +93,14 @@ const WarehousePage = lazy(() =>
   import('./pages/WarehousePage').then((m) => ({ default: m.WarehousePage })),
 )
 const AdminPage = lazy(() => import('./pages/AdminPage'))
+// Trang mẫu thành phần: chỉ có khi chạy dev, không vào bản build.
+const UiKitPage = import.meta.env.DEV
+  ? lazy(() => import('./pages/UiKitPage').then((m) => ({ default: m.UiKitPage })))
+  : null
 
 function PageFallback() {
   return (
-    <div className="grid min-h-[40vh] place-items-center text-sm text-slate-500" role="status">
+    <div className="grid min-h-[40vh] place-items-center text-sm text-ink-muted" role="status">
       Đang tải…
     </div>
   )
@@ -113,11 +118,13 @@ function PortalRoot() {
 function App() {
   return (
     <BrowserRouter>
+      <ToastProvider>
       <AuthProvider>
         <SessionExpiredDialog />
         <Suspense fallback={<PageFallback />}>
         <Routes>
           <Route index element={<LandingPage />} />
+          {UiKitPage ? <Route path="ui" element={<UiKitPage />} /> : null}
           <Route path="oauth-success" element={<OAuthSuccessPage />} />
           <Route
             path="marketplace-oauth-success"
@@ -147,7 +154,9 @@ function App() {
                 <Route index element={<DashboardPage />} />
                 <Route path="orders" element={<OrdersPage />} />
                 <Route path="orders/:id" element={<OrderDetailPage />} />
-                <Route path="order-groups" element={<OrderGroupsPage />} />
+                <Route path="order-groups" element={<OrderGroupsPage key="all" view="all" />} />
+                <Route path="order-groups/express" element={<OrderGroupsPage key="express" view="express" />} />
+                <Route path="order-groups/shortage" element={<OrderGroupsPage key="shortage" view="shortage" />} />
                 <Route path="returns" element={<ReturnsPage />} />
                 <Route path="order-sync" element={<OrderSyncSettingsPage />} />
                 <Route path="warehouse" element={<WarehousePage />} />
@@ -185,6 +194,7 @@ function App() {
         </Routes>
         </Suspense>
       </AuthProvider>
+      </ToastProvider>
     </BrowserRouter>
   )
 }

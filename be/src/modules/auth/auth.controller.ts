@@ -253,7 +253,7 @@ export class AuthController {
 
   @ApiOperation({
     summary:
-      'AOFP-333: đổi login_code trên URL /oauth-success lấy kết quả đăng nhập Google (dùng 1 lần, sống 60 giây). Lỗi: AUTH_GOOGLE_LOGIN_CODE_INVALID.',
+      "đổi login_code trên URL /oauth-success lấy kết quả đăng nhập Google (dùng 1 lần, sống 60 giây).", description: "Lỗi: AUTH_GOOGLE_LOGIN_CODE_INVALID.",
   })
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   @HttpCode(HttpStatus.OK)
@@ -264,7 +264,7 @@ export class AuthController {
 
   @ApiOperation({
     summary:
-      'AOFP-333: tài khoản bật MFA đăng nhập Google → nhận { mfa_required, mfa_challenge }; gửi challenge + mfa_token (hoặc backup_code) để lấy token. Lỗi: AUTH_GOOGLE_MFA_CHALLENGE_INVALID, AUTH_MFA_TOKEN_INVALID, AUTH_MFA_BACKUP_CODE_INVALID.',
+      "tài khoản bật MFA đăng nhập Google → nhận { mfa_required, mfa_challenge }; gửi challenge + mfa_token (hoặc backup_code) để lấy token.", description: "Lỗi: AUTH_GOOGLE_MFA_CHALLENGE_INVALID, AUTH_MFA_TOKEN_INVALID, AUTH_MFA_BACKUP_CODE_INVALID.",
   })
   @Throttle({ default: { limit: 5, ttl: 60000 } })
   @HttpCode(HttpStatus.OK)

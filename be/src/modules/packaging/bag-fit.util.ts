@@ -1,3 +1,4 @@
+import { cmToMmCeil } from '../../common/utils/units';
 /**
  * Kiểm túi zip có vừa món không (08/10/2026) — hàm thuần.
  *
@@ -23,7 +24,7 @@ export interface PackageSizeCm {
 
 /** Ba cạnh gói theo mm, sắp giảm dần: [a, b, t]. */
 export function packageEdgesMm(p: PackageSizeCm): [number, number, number] {
-  const edges = [p.length_cm, p.width_cm, p.height_cm].map((cm) => Math.ceil(Math.round(cm * 10 * 1000) / 1000));
+  const edges = [p.length_cm, p.width_cm, p.height_cm].map(cmToMmCeil);
   edges.sort((x, y) => y - x);
   return [edges[0] ?? 0, edges[1] ?? 0, edges[2] ?? 0];
 }

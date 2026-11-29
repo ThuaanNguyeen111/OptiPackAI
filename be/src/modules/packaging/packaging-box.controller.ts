@@ -39,6 +39,9 @@ export interface PackagingBoxResponse {
   available: number;
   reorderLevel: number;
   storageLocation: string | null;
+  /** AOFP-346: kiểu FEFCO (VD 0201) và số lớp giấy; null = chưa khai. */
+  fefcoCode: string | null;
+  ply: number | null;
   stockStatus: 'in_stock' | 'low_stock' | 'out_of_stock';
 }
 
@@ -98,6 +101,8 @@ function toBoxResponse(doc: PackagingMaterialDocument, stock?: BoxAvailability):
     available,
     reorderLevel: doc.reorder_level,
     storageLocation: doc.storage_location,
+    fefcoCode: doc.fefco_code ?? null,
+    ply: doc.ply ?? null,
     stockStatus: available === 0 ? 'out_of_stock' : available <= doc.reorder_level ? 'low_stock' : 'in_stock',
   };
 }
@@ -134,7 +139,7 @@ export class PackagingBoxController {
 
   @Post(':id/stock-in')
   @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF)
-  @ApiOperation({ summary: 'Nhập thêm thùng vào kho (ghi 1 dòng sổ xuất/nhập). Tồn chỉ đổi qua route này hoặc lúc pack. 11/11/2026: bắt buộc `document_photo_urls` (ảnh phiếu NCC); gửi `ocr_scan_id` + `ocr_line_index` để đối chiếu, lệch phải có `mismatch_reason`.' })
+  @ApiOperation({ summary: "Nhập thêm thùng vào kho (ghi 1 dòng sổ xuất/nhập).", description: "Tồn chỉ đổi qua route này hoặc lúc pack. bắt buộc `document_photo_urls` (ảnh phiếu NCC); gửi `ocr_scan_id` + `ocr_line_index` để đối chiếu, lệch phải có `mismatch_reason`." })
   async stockIn(
     @Param('id') id: string,
     @Body() dto: StockInPackagingBoxDto,

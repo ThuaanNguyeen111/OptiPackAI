@@ -1,14 +1,11 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../../context/use-auth'
-import { usesTealAppChrome } from '../../lib/app-chrome'
 import { UserRole } from '../../types/auth'
-import { AdminSidebar } from '../../modules/admin/components/AdminSidebar'
-import { PortalSidebar } from '../portal/PortalSidebar'
+import { Sidebar } from './Sidebar'
 
 export function AppLayout() {
   const { session } = useAuth()
   const location = useLocation()
-  const tealChrome = usesTealAppChrome(session?.role)
 
   if (session?.role === UserRole.ADMIN) {
     if (
@@ -25,21 +22,11 @@ export function AppLayout() {
     }
   }
 
+  // B1 — khung chung: menu bên + vùng nội dung (mỗi trang tự đặt thanh trên với breadcrumb).
   return (
-    <div
-      className={
-        tealChrome ? 'owner-shell' : 'flex h-svh overflow-hidden bg-canvas'
-      }
-    >
-      {/* Admin dùng cùng 1 menu đầy đủ ở mọi trang (kể cả trang vận hành ngoài /app/admin). */}
-      {session?.role === UserRole.ADMIN ? <AdminSidebar /> : <PortalSidebar />}
-      <div
-        className={
-          tealChrome
-            ? 'owner-stage'
-            : 'flex min-w-0 flex-1 flex-col overflow-hidden'
-        }
-      >
+    <div className="owner-shell">
+      <Sidebar />
+      <div className="owner-stage">
         <Outlet />
       </div>
     </div>

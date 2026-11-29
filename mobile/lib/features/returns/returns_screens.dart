@@ -182,7 +182,7 @@ class _ReturningShipmentCard extends StatelessWidget {
                   child: Text(shipment.code,
                       style: const TextStyle(fontFamily: 'monospace', fontWeight: FontWeight.w800)),
                 ),
-                const Pill('Giao thất bại', Colors.deepOrange),
+                Pill('Giao thất bại', AppColors.danger),
               ],
             ),
             const SizedBox(height: 4),
@@ -227,7 +227,7 @@ class _ReturnCard extends StatelessWidget {
                   child: Text(request.code,
                       style: const TextStyle(fontFamily: 'monospace', fontWeight: FontWeight.w800)),
                 ),
-                if (request.isFailedDelivery) const Pill('Giao thất bại', Colors.deepOrange),
+                if (request.isFailedDelivery) Pill('Giao thất bại', AppColors.danger),
               ],
             ),
             const SizedBox(height: 4),
@@ -417,7 +417,7 @@ class _InspectReturnScreenState extends ConsumerState<InspectReturnScreen> {
                   TextField(
                     controller: _material,
                     textCapitalization: TextCapitalization.characters,
-                    decoration: const InputDecoration(labelText: 'Mã thùng thu hồi', hintText: 'VD BOX-M'),
+                    decoration: const InputDecoration(labelText: 'Mã thùng thu hồi', hintText: 'VD CTN-001'),
                   ),
                 ],
                 if (_grade == PackagingGrade.a)

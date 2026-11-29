@@ -1,4 +1,4 @@
-import { foldUnit, orientedDims } from './units';
+import { foldFields, foldShapes, foldTimes, orientedDims } from './units';
 import {
   computeLoadsOnTop,
   isFullySupported,
@@ -25,6 +25,7 @@ import type {
   Placement,
 } from './types';
 import { formatGAsKg } from '../../../common/utils/measure-format.util';
+import { DEFAULT_VOLUMETRIC_DIVISOR, volumetricWeightG } from '../../../common/utils/units';
 
 /** Trần số món cho MỘT thùng (an toàn hiệu năng); đơn lớn hơn đi sang đa kiện. */
 export const MAX_UNITS = 200;
@@ -32,8 +33,8 @@ export const MAX_UNITS = 200;
 const LEGACY_MAX_UNITS = 24;
 /** Số phương án gập tối đa thử cho 1 thùng (fewest-folds-first). */
 const MAX_FOLD_VARIANTS = 48;
-/** Hệ số chia khối lượng quy đổi (cm³/kg) — cấu hình được khi có đơn vị vận chuyển thật. */
-export const DEFAULT_VOLUMETRIC_DIVISOR = 6000;
+// Hệ số chia khối: một hằng số chung (AOFP-357; trước đây engine cũ dùng 6000, bộ giải 5000).
+export { DEFAULT_VOLUMETRIC_DIVISOR };
 
 export interface PackOptions {
   /**
@@ -268,7 +269,7 @@ export function packIntoBox(
               dy,
               dz,
               orientation,
-              ...(unit.folded === true && { folded: true }),
+              ...foldFields(unit),
             };
             if (placed.some((p) => overlaps(p, candidate))) continue;
             if (!isFullySupported(candidate, placed)) continue;
@@ -356,13 +357,8 @@ export function classifyUnfittable(
   u: PackingUnit,
   boxes: BoxSpec[],
 ): NoFitReason | null {
-  const foldedToo =
-    u.foldable === true && u.folded !== true ? foldUnit(u) : null;
-  const fitsSize = boxes.some(
-    (b) =>
-      fitsSomeOrientation(u, b) ||
-      (foldedToo !== null && fitsSomeOrientation(foldedToo, b)),
-  );
+  const shapes = [u, ...foldShapes(u)];
+  const fitsSize = boxes.some((b) => shapes.some((s) => fitsSomeOrientation(s, b)));
   if (!fitsSize) {
     return {
       box_code: '-',
@@ -617,7 +613,7 @@ export function foldVariants(units: PackingUnit[]): PackingUnit[][] {
     counts.forEach((k, gi) => {
       for (const u of (ordered[gi] ?? []).slice(0, k)) folded.add(u.item_key);
     });
-    return units.map((u) => (folded.has(u.item_key) ? foldUnit(u) : u));
+    return units.map((u) => (folded.has(u.item_key) ? foldTimes(u, 1) : u));
   };
 
   // Duyệt theo tổng số món gập t = 1..totalFoldable, sinh vector đếm theo nhóm.
@@ -641,6 +637,11 @@ export function foldVariants(units: PackingUnit[]): PackingUnit[][] {
     };
     walk(0, t, []);
   }
+  // AOFP-345: thêm dạng gập tư mọi món gập được (đơn trộn quần áo + hàng cứng).
+  if (totalFoldable > 0 && variants.length < MAX_FOLD_VARIANTS) {
+    const keys = new Set(ordered.flat().map((u) => u.item_key));
+    variants.push(units.map((u) => (keys.has(u.item_key) ? foldTimes(u, 2) : u)));
+  }
   return variants;
 }
 
@@ -658,12 +659,10 @@ export function buildOk(
   const itemsVolume = units.reduce((sum, u) => sum + volume(u), 0);
   const innerVolume =
     box.inner.length_mm * box.inner.width_mm * box.inner.height_mm;
-  const outerCm3 =
-    (box.outer.length_mm * box.outer.width_mm * box.outer.height_mm) / 1000;
   const fillRatio = itemsVolume / innerVolume;
   // (28/09/2026) Vật tư theo luật + danh mục (ước lượng, không vào hình học).
   const materials = materialPlanning
-    ? selectMaterials(units, fillRatio, materialPlanning)
+    ? selectMaterials(units, fillRatio, materialPlanning, box.kind === 'mailer' ? 0 : innerVolume)
     : [];
   const materialsWeight = materials.reduce((sum, m) => sum + m.weight_g, 0);
   const materialsCost = materials.reduce((sum, m) => sum + m.cost_vnd, 0);
@@ -677,7 +676,7 @@ export function buildOk(
     materials_weight_g: materialsWeight,
     materials_cost_vnd: materialsCost,
     estimated_package_weight_g: itemsWeight + box.tare_g + materialsWeight,
-    volumetric_weight_g: Math.ceil((outerCm3 / volumetricDivisor) * 1000),
+    volumetric_weight_g: volumetricWeightG(box.outer, volumetricDivisor),
     computation_time_ms: computationTimeMs,
     preferred_box_out_of_stock: preferredOutOfStock,
   };

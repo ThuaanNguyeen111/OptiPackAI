@@ -13,6 +13,9 @@ import { PACKING_ERROR_CODES } from './packing.errors';
 import type { PackingPlanDocument } from './schemas/packing-plan.schema';
 import { toPlanResponse } from './packing-plan.controller';
 import { isFillNote } from './solver';
+import { billableWeightG } from './solver/objective';
+import { volumetricWeightG } from '../../common/utils/units';
+import { expandToUnits } from '../packaging/engine/units';
 
 jest.setTimeout(60_000);
 
@@ -145,6 +148,7 @@ describe('PackingPlanService', () => {
   let orderGroupsService: {
     findOrderGroupById: jest.Mock;
     allocatePickedItemsToOrders: jest.Mock;
+    getGroupCodes: jest.Mock;
     assertHasActiveOrders: jest.Mock;
     transitionFulfillmentStatus: jest.Mock;
     adjustPickedUnits: jest.Mock;
@@ -198,6 +202,7 @@ describe('PackingPlanService', () => {
     orderGroupsService = {
       findOrderGroupById: jest.fn(() => Promise.resolve({ ...group })),
       allocatePickedItemsToOrders: jest.fn(() => Promise.resolve(allocations)),
+      getGroupCodes: jest.fn(() => Promise.resolve(new Map<string, string>())),
       assertHasActiveOrders: jest.fn(() => Promise.resolve()),
       transitionFulfillmentStatus: jest.fn((_id: string, target: GroupFulfillmentStatus, expected: number) => {
         if (expected !== group.__v) return Promise.reject(new Error('conflict'));
@@ -862,6 +867,35 @@ describe('PackingPlanService', () => {
         expect(planModel.docs[0]?.status).toBe('superseded');
         expect(planModel.docs[0]?.rejection_resolution).toBe('manual');
         expect(group.fulfillment_status).toBe(GroupFulfillmentStatus.PENDING_APPROVAL);
+      });
+
+      it('AOFP-357: kiện xếp tay — cân quy đổi = thể tích ngoài cm³ ÷ hệ số hãng, không gấp 1000 lần', () => {
+        interface ManualLayout { manualLayoutParcel: (...args: unknown[]) => { volumetric_weight_g: number } }
+        const [base] = sampleBoxes();
+        if (!base) throw new Error('thiếu thùng mẫu');
+        const box = { ...base, outer: { length_mm: 350, width_mm: 250, height_mm: 200 } };
+        const parcelWith = (divisor: number): number =>
+          (service as unknown as ManualLayout).manualLayoutParcel(box, expandToUnits([tee(1)]), new Types.ObjectId(), null, 1, {
+            volumetricDivisor: divisor,
+            billingStepG: 500,
+          }).volumetric_weight_g;
+        expect(parcelWith(5000)).toBe(3500);
+        expect(parcelWith(6000)).toBe(2917);
+      });
+
+      it('AOFP-357: đóng tay dùng hệ số chia khối của kế hoạch; response trả cân tính cước', async () => {
+        const rejected = await rejectedPlan();
+        if (!rejected.solver.inputs) throw new Error('kế hoạch thiếu solver.inputs');
+        rejected.solver.inputs.volumetric_divisor = 6000;
+        const created = await service.manualPack(
+          groupId,
+          { expected_version: rejected.version, parcels: onePerOrder(rejected, 'BOX-L'), note: 'Hãng hệ số 6000' },
+          userId,
+        );
+        for (const p of created.parcels) expect(p.volumetric_weight_g).toBe(volumetricWeightG(p.box.outer_mm, 6000));
+        for (const p of toPlanResponse(created).parcels) {
+          expect(p.billableWeightG).toBe(billableWeightG(p.estimatedWeightG, p.volumetricWeightG, 500));
+        }
       });
 
       it('người lập kế hoạch thủ công không tự duyệt được; người khác duyệt được', async () => {

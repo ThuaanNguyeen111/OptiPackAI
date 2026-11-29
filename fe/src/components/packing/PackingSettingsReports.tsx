@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { Loader2 } from 'lucide-react'
 import { getPackingFeedback, getPackingReport } from '../../api/packing-plan.api'
 import { formatApiError } from '../../lib/api'
 import {
@@ -8,6 +7,7 @@ import {
   type PackingFeedbackReport,
   type PackingReport,
 } from '../../types/packing-plan'
+import { Spinner } from '../ui/Spinner'
 
 function boxSourceReasonLabel(reason: string, vi: boolean): string {
   if (reason in BOX_SOURCE_REASON_LABELS) {
@@ -40,14 +40,14 @@ export function PackingReportsPanel({ vi }: { vi: boolean }) {
   }, [])
 
   return (
-    <section className="owner-panel space-y-3 rounded-2xl p-4">
+    <section className="owner-panel space-y-3 rounded-lg p-4">
       <h2 className="text-sm font-semibold text-ink">
         {vi ? 'Báo cáo đóng gói (30 ngày)' : 'Packing report (30 days)'}
       </h2>
-      {error ? <p className="text-xs text-rose-600">{error}</p> : null}
+      {error ? <p className="text-xs text-danger">{error}</p> : null}
       {!report ? (
         <p className="flex items-center gap-2 text-xs text-ink-muted">
-          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          <Spinner label="" className="size-3.5" />
           {vi ? 'Đang tải…' : 'Loading…'}
         </p>
       ) : (
@@ -78,7 +78,7 @@ export function PackingReportsPanel({ vi }: { vi: boolean }) {
         </p>
       ) : null}
       {feedback?.boxSource ? (
-        <div className="space-y-2 rounded-xl border border-[var(--ls-card-border)] px-3 py-2">
+        <div className="space-y-2 rounded-lg border border-line px-3 py-2">
           <p className="text-xs font-semibold text-ink">
             {vi ? 'Thùng tái sử dụng bị thay' : 'Reused boxes swapped'}
           </p>

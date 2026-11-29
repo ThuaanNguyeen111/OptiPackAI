@@ -1,12 +1,12 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useToast } from '../components/ui/toast-context'
+import type { NoticeTone } from '../components/ui/tone-styles'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Bell,
   Check,
-  CheckCircle2,
   Copy,
   Key,
-  Loader2,
   Lock,
   LogOut,
   MapPin,
@@ -18,6 +18,7 @@ import {
 import { PortalTopBar } from '../components/portal/PortalTopBar'
 import { ProfileStaffBadge } from '../components/profile/ProfileStaffBadge'
 import { Button } from '../components/ui/Button'
+import { Switch } from '../components/ui/Choice'
 import { ConnectedShopsPanel } from '../components/profile/ConnectedShopsPanel'
 import { usePortal } from '../context/use-portal'
 import { useAuth } from '../context/use-auth'
@@ -26,13 +27,10 @@ import { fetchMyProfile, updateMyProfile } from '../api/users.api'
 import { formatApiError } from '../lib/api'
 import { validateNewPassword } from '../lib/password'
 import { USER_ROLE_LABELS, UserRole } from '../types/auth'
+import { Input } from '../components/ui/Input'
+import { Spinner } from '../components/ui/Spinner'
 
 type ProfileTab = 'personal' | 'marketplaces' | 'preferences'
-
-const inputClass =
-  'w-full rounded-md border border-hairline bg-surface-2 px-3 py-2 text-sm text-ink caret-ink placeholder:text-ink-tertiary transition-shadow focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/40'
-
-const readOnlyInputClass = `${inputClass} cursor-not-allowed opacity-80`
 
 function profileInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean)
@@ -52,30 +50,6 @@ function isLikelyImageUrl(value: string): boolean {
   }
 }
 
-function Toast({
-  message,
-  onClose,
-}: {
-  message: string
-  onClose: () => void
-}) {
-  return (
-    <div className="fixed right-4 bottom-4 z-50 flex max-w-sm items-start gap-3 rounded-xl border border-success/30 bg-surface-1 px-4 py-3 shadow-lg shadow-black/30">
-      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" />
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium text-ink">{message}</p>
-      </div>
-      <button
-        type="button"
-        onClick={onClose}
-        className="text-xs text-ink-subtle hover:text-ink"
-      >
-        ✕
-      </button>
-    </div>
-  )
-}
-
 function FieldLabel({ children }: { children: string }) {
   return (
     <label className="mb-1 block text-xs font-medium text-ink-subtle">
@@ -90,11 +64,15 @@ export function ProfilePage() {
   const { logout, session } = useAuth()
   const vi = locale === 'vi'
   const isAdmin = session?.role === UserRole.ADMIN
+  // Khớp @Roles của GET /marketplace/:platform/shops.
+  const canViewShops = isAdmin || session?.role === UserRole.STORE_OWNER
   // Tab nằm trên URL để link ngoài mở thẳng được, kể cả khi đang đứng ở trang này
   const [searchParams, setSearchParams] = useSearchParams()
   const tabParam = searchParams.get('tab')
   const tab: ProfileTab =
-    tabParam === 'marketplaces' || tabParam === 'preferences' ? tabParam : 'personal'
+    tabParam === 'preferences' || (tabParam === 'marketplaces' && canViewShops)
+      ? tabParam
+      : 'personal'
   const setTab = (next: ProfileTab): void => {
     setSearchParams(next === 'personal' ? {} : { tab: next }, { replace: true })
   }
@@ -109,7 +87,6 @@ export function ProfilePage() {
   const [department, setDepartment] = useState('')
   const [mfaEnabled, setMfaEnabled] = useState(false)
   const [roleLabel, setRoleLabel] = useState('')
-  const [userId, setUserId] = useState('')
   const [joinedAt, setJoinedAt] = useState<string | undefined>()
   const [loadingProfile, setLoadingProfile] = useState(true)
 
@@ -133,18 +110,17 @@ export function ProfilePage() {
   const [savingProfile, setSavingProfile] = useState(false)
   const [savingPassword, setSavingPassword] = useState(false)
   const [savingPrefs, setSavingPrefs] = useState(false)
-  const [toast, setToast] = useState<string | null>(null)
+  const { toast: pushToast } = useToast()
 
 
 
-  function showToast(message: string) {
-    setToast(message)
-    window.setTimeout(() => setToast(null), 2800)
-  }
+  const showToast = useCallback(
+    (message: string, tone: NoticeTone = 'success') => pushToast({ message, tone }),
+    [pushToast],
+  )
 
   useEffect(() => {
     let cancelled = false
-    setLoadingProfile(true)
     void fetchMyProfile()
       .then((profile) => {
         if (cancelled) return
@@ -161,11 +137,10 @@ export function ProfilePage() {
             ? USER_ROLE_LABELS[profile.role].vi
             : USER_ROLE_LABELS[profile.role].en,
         )
-        setUserId(profile.id)
         setJoinedAt(profile.createdAt)
       })
       .catch((err: unknown) => {
-        if (!cancelled) showToast(formatApiError(err))
+        if (!cancelled) showToast(formatApiError(err), 'danger')
       })
       .finally(() => {
         if (!cancelled) setLoadingProfile(false)
@@ -173,7 +148,7 @@ export function ProfilePage() {
     return () => {
       cancelled = true
     }
-  }, [vi])
+  }, [vi, showToast])
 
   async function handleLogout() {
     setLoggingOut(true)
@@ -207,7 +182,7 @@ export function ProfilePage() {
         showToast(vi ? 'Đã cập nhật hồ sơ cá nhân' : 'Profile details saved')
       })
       .catch((err: unknown) => {
-        showToast(formatApiError(err))
+        showToast(formatApiError(err), 'danger')
       })
       .finally(() => {
         setSavingProfile(false)
@@ -226,7 +201,7 @@ export function ProfilePage() {
       setMfaVerifyToken('')
       setMfaReauth(null)
     } catch (err: unknown) {
-      showToast(formatApiError(err))
+      showToast(formatApiError(err), 'danger')
     } finally {
       setSettingUpMfa(false)
     }
@@ -236,7 +211,7 @@ export function ProfilePage() {
     e.preventDefault()
     const token = mfaVerifyToken.trim()
     if (!/^\d{6}$/.test(token)) {
-      showToast(vi ? 'Nhập mã xác thực 6 số' : 'Enter a 6-digit verification code')
+      showToast(vi ? 'Nhập mã xác thực 6 số' : 'Enter a 6-digit verification code', 'warning')
       return
     }
     setVerifyingMfa(true)
@@ -248,7 +223,7 @@ export function ProfilePage() {
       setMfaBackupCodes(res.backup_codes)
       showToast(res.message)
     } catch (err: unknown) {
-      showToast(formatApiError(err))
+      showToast(formatApiError(err), 'danger')
     } finally {
       setVerifyingMfa(false)
     }
@@ -260,25 +235,24 @@ export function ProfilePage() {
       await navigator.clipboard.writeText(mfaBackupCodes.join('\n'))
       showToast(vi ? 'Đã sao chép mã dự phòng' : 'Backup codes copied')
     } catch {
-      showToast(vi ? 'Không thể sao chép' : 'Could not copy')
+      showToast(vi ? 'Không thể sao chép' : 'Could not copy', 'danger')
     }
   }
 
   function handleUpdatePassword(e: FormEvent) {
     e.preventDefault()
     if (!currentPassword || !newPassword) {
-      showToast(vi ? 'Vui lòng nhập đủ mật khẩu' : 'Please fill password fields')
+      showToast(vi ? 'Vui lòng nhập đủ mật khẩu' : 'Please fill password fields', 'warning')
       return
     }
     if (newPassword !== confirmPassword) {
       showToast(
-        vi ? 'Mật khẩu xác nhận không khớp' : 'Passwords do not match',
-      )
+        vi ? 'Mật khẩu xác nhận không khớp' : 'Passwords do not match', 'warning')
       return
     }
     const policy = validateNewPassword(newPassword)
     if (policy) {
-      showToast(policy)
+      showToast(policy, 'warning')
       return
     }
     setSavingPassword(true)
@@ -292,7 +266,7 @@ export function ProfilePage() {
         navigate('/login', { replace: true })
       })
       .catch((err: unknown) => {
-        showToast(formatApiError(err))
+        showToast(formatApiError(err), 'danger')
       })
       .finally(() => {
         setSavingPassword(false)
@@ -305,11 +279,15 @@ export function ProfilePage() {
       label: vi ? 'Hồ sơ & Bảo mật' : 'Personal Info & Security',
       icon: Shield,
     },
-    {
-      key: 'marketplaces',
-      label: vi ? 'Sàn đã kết nối' : 'Connected Marketplaces',
-      icon: Store,
-    },
+    ...(canViewShops
+      ? [
+          {
+            key: 'marketplaces' as const,
+            label: vi ? 'Sàn đã kết nối' : 'Connected Marketplaces',
+            icon: Store,
+          },
+        ]
+      : []),
     {
       key: 'preferences',
       label: vi ? 'Tùy chọn hệ thống' : 'System Preferences',
@@ -325,38 +303,35 @@ export function ProfilePage() {
           { label: vi ? 'Hồ sơ & Cài đặt' : 'Profile & Settings' },
         ]}
       />
-      <main className="flex min-h-0 flex-1 overflow-auto bg-canvas p-3 sm:p-4">
+      <main className="flex min-h-0 flex-1 overflow-auto portal-gutter py-6">
         <div className="mx-auto w-full max-w-4xl space-y-3">
           {/* Tabs — đặt trên để đổi mục không bị kẹt dưới thẻ cao */}
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex min-w-0 flex-1 flex-wrap gap-1 rounded-xl border border-hairline bg-surface-1 p-1">
+            <div className="flex min-w-0 flex-1 flex-wrap gap-1 rounded-lg border border-line bg-surface p-1">
               {tabs.map(({ key, label, icon: Icon }) => (
-                <button
+                <Button
+                  variant={tab === key ? 'primary' : 'ghost'}
+                  size="sm"
                   key={key}
-                  type="button"
                   onClick={() => setTab(key)}
-                  className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors sm:flex-none sm:justify-start ${
-                    tab === key
-                      ? 'bg-primary/15 text-primary-hover'
-                      : 'text-ink-subtle hover:bg-surface-2 hover:text-ink'
-                  }`}
+                  className="flex-1 sm:flex-none sm:justify-start text-xs"
                 >
                   <Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
                   <span className="truncate">{label}</span>
-                </button>
+                </Button>
               ))}
             </div>
             <Button
               type="button"
               variant="ghost"
-              className="h-9 min-h-9 shrink-0 border-error/30 text-error hover:bg-error/10 hover:text-error"
+              className="h-9 min-h-9 shrink-0 border-danger/30 text-danger hover:bg-danger/10 hover:text-danger"
               disabled={loggingOut}
               onClick={() => void handleLogout()}
             >
               {loggingOut ? (
-                <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+                <Spinner label="" />
               ) : (
-                <LogOut className="mr-1.5 h-4 w-4" />
+                <LogOut className="h-4 w-4" />
               )}
               {vi ? 'Đăng xuất' : 'Log out'}
             </Button>
@@ -365,7 +340,7 @@ export function ProfilePage() {
           {/* Tab 1 — thẻ + form hồ sơ cạnh nhau (lấp khoảng trống) */}
           {tab === 'personal' ? (
             <div className="space-y-3">
-              <section className="rounded-xl border border-hairline bg-surface-1 p-3.5 sm:p-4">
+              <section className="rounded-lg border border-line bg-surface p-3.5 sm:p-4">
                 <div className="grid items-start gap-4 lg:grid-cols-[minmax(240px,272px)_minmax(0,1fr)] lg:gap-5">
                   <ProfileStaffBadge
                     name={fullName}
@@ -377,7 +352,6 @@ export function ProfilePage() {
                     email={email}
                     phone={phone}
                     mfaEnabled={mfaEnabled}
-                    userId={userId}
                     joinedAt={joinedAt}
                     loading={loadingProfile}
                     vi={vi}
@@ -396,21 +370,13 @@ export function ProfilePage() {
                     <div className="grid flex-1 gap-2.5 sm:grid-cols-2">
                       <div className="sm:col-span-2">
                         <FieldLabel>{vi ? 'Họ và tên' : 'Full Name'}</FieldLabel>
-                        <input
-                          className={readOnlyInputClass}
-                          value={fullName}
-                          readOnly
-                        />
+                        <Input value={fullName} readOnly className="bg-surface-alt text-ink-muted" />
                       </div>
                       <div>
                         <FieldLabel>{vi ? 'Email công việc' : 'Work Email'}</FieldLabel>
                         <div className="relative">
-                          <input
-                            className={`${inputClass} pr-24`}
-                            value={email}
-                            readOnly
-                          />
-                          <span className="absolute top-1/2 right-2.5 flex -translate-y-1/2 items-center gap-1 rounded-full border border-success/20 bg-success-bg px-2 py-0.5 text-[10px] font-medium text-success">
+                          <Input value={email} readOnly className="pr-24" />
+                          <span className="absolute top-1/2 right-2.5 flex -translate-y-1/2 items-center gap-1 rounded-full border border-success/20 bg-success-soft px-2 py-0.5 text-xs font-medium text-success">
                             <Check className="h-3 w-3" strokeWidth={2.5} />
                             {vi ? 'Đã xác minh' : 'Verified'}
                           </span>
@@ -418,21 +384,20 @@ export function ProfilePage() {
                       </div>
                       <div>
                         <FieldLabel>{vi ? 'Số điện thoại' : 'Phone Number'}</FieldLabel>
-                        <input
-                          className={`${inputClass} font-mono`}
+                        <Input
                           value={phone}
                           onChange={(e) => setPhone(e.target.value)}
                           maxLength={20}
                           placeholder={vi ? '0912345678' : '0912345678'}
                           disabled={loadingProfile}
+                          className="font-mono"
                         />
                       </div>
                       <div className="sm:col-span-2">
                         <FieldLabel>{vi ? 'Địa chỉ' : 'Address'}</FieldLabel>
                         <div className="relative">
                           <MapPin className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-ink-subtle" strokeWidth={1.75} />
-                          <input
-                            className={`${inputClass} pl-9`}
+                          <Input
                             value={address}
                             onChange={(e) => setAddress(e.target.value)}
                             maxLength={255}
@@ -442,32 +407,33 @@ export function ProfilePage() {
                                 : '123 Example Street, District 5'
                             }
                             disabled={loadingProfile}
+                            className="pl-9"
                           />
                         </div>
                       </div>
                       <div className="sm:col-span-2">
                         <FieldLabel>{vi ? 'Ảnh đại diện (URL)' : 'Avatar URL'}</FieldLabel>
                         <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
-                          <input
-                            className={`${inputClass} flex-1 font-mono text-xs sm:text-sm`}
+                          <Input
                             value={avatar}
                             onChange={(e) => setAvatar(e.target.value)}
                             placeholder="https://..."
                             disabled={loadingProfile}
+                            className="flex-1 font-mono"
                           />
                           {isLikelyImageUrl(avatar) ? (
                             <img
                               src={avatar.trim()}
                               alt=""
-                              className="h-10 w-10 shrink-0 rounded-lg border border-hairline object-cover"
+                              className="h-10 w-10 shrink-0 rounded-lg border border-line object-cover"
                             />
                           ) : (
-                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-hairline bg-surface-2 text-[10px] text-ink-subtle">
+                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-line bg-surface-alt text-xs text-ink-subtle">
                               {profileInitials(fullName || '?')}
                             </div>
                           )}
                         </div>
-                        <p className="mt-1 text-[11px] text-ink-tertiary">
+                        <p className="mt-1 text-xs text-ink-tertiary">
                           {vi
                             ? 'Dán URL ảnh đã upload sẵn (BE chưa hỗ trợ upload file trực tiếp).'
                             : 'Paste a hosted image URL (direct file upload is not supported yet).'}
@@ -476,30 +442,18 @@ export function ProfilePage() {
                       {employeeCode ? (
                         <div>
                           <FieldLabel>{vi ? 'Mã nhân viên' : 'Employee Code'}</FieldLabel>
-                          <input
-                            className={`${readOnlyInputClass} font-mono`}
-                            value={employeeCode}
-                            readOnly
-                          />
+                          <Input value={employeeCode} readOnly className="font-mono" />
                         </div>
                       ) : null}
                       {department ? (
                         <div>
                           <FieldLabel>{vi ? 'Phòng ban' : 'Department'}</FieldLabel>
-                          <input
-                            className={readOnlyInputClass}
-                            value={department}
-                            readOnly
-                          />
+                          <Input value={department} readOnly className="bg-surface-alt text-ink-muted" />
                         </div>
                       ) : null}
                       <div className={employeeCode || department ? '' : 'sm:col-span-2'}>
                         <FieldLabel>{vi ? 'Vai trò hệ thống' : 'System Role'}</FieldLabel>
-                        <input
-                          className={readOnlyInputClass}
-                          value={roleLabel}
-                          readOnly
-                        />
+                        <Input value={roleLabel} readOnly className="bg-surface-alt text-ink-muted" />
                       </div>
                     </div>
                     <Button
@@ -509,9 +463,9 @@ export function ProfilePage() {
                       disabled={savingProfile || loadingProfile}
                     >
                       {savingProfile ? (
-                        <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+                        <Spinner label="" />
                       ) : (
-                        <Check className="mr-1.5 h-4 w-4" />
+                        <Check className="h-4 w-4" />
                       )}
                       {vi ? 'Lưu hồ sơ' : 'Save Profile'}
                     </Button>
@@ -521,7 +475,7 @@ export function ProfilePage() {
 
               <form
                 onSubmit={handleUpdatePassword}
-                className="rounded-xl border border-hairline bg-surface-1 p-4"
+                className="rounded-lg border border-line bg-surface p-4"
               >
                 <div className="mb-3 flex items-center gap-2 text-sm font-medium text-ink">
                   <Lock className="h-4 w-4 text-primary-hover" strokeWidth={1.75} />
@@ -532,9 +486,8 @@ export function ProfilePage() {
                     <FieldLabel>
                       {vi ? 'Mật khẩu hiện tại' : 'Current Password'}
                     </FieldLabel>
-                    <input
+                    <Input
                       type="password"
-                      className={inputClass}
                       value={currentPassword}
                       onChange={(e) => setCurrentPassword(e.target.value)}
                       autoComplete="current-password"
@@ -546,9 +499,8 @@ export function ProfilePage() {
                       <FieldLabel>
                         {vi ? 'Mật khẩu mới' : 'New Password'}
                       </FieldLabel>
-                      <input
+                      <Input
                         type="password"
-                        className={inputClass}
                         value={newPassword}
                         onChange={(e) => setNewPassword(e.target.value)}
                         autoComplete="new-password"
@@ -559,9 +511,8 @@ export function ProfilePage() {
                       <FieldLabel>
                         {vi ? 'Xác nhận mật khẩu mới' : 'Confirm New Password'}
                       </FieldLabel>
-                      <input
+                      <Input
                         type="password"
-                        className={inputClass}
                         value={confirmPassword}
                         onChange={(e) => setConfirmPassword(e.target.value)}
                         autoComplete="new-password"
@@ -577,15 +528,15 @@ export function ProfilePage() {
                   disabled={savingPassword}
                 >
                   {savingPassword ? (
-                    <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+                    <Spinner label="" />
                   ) : (
-                    <Key className="mr-1.5 h-4 w-4" />
+                    <Key className="h-4 w-4" />
                   )}
                   {vi ? 'Cập nhật mật khẩu' : 'Update Password'}
                 </Button>
               </form>
 
-              <section className="rounded-xl border border-hairline bg-surface-1 p-4">
+              <section className="rounded-lg border border-line bg-surface p-4">
                 <div className="mb-3 flex items-center gap-2 text-sm font-medium text-ink">
                   <ShieldCheck className="h-4 w-4 text-primary-hover" strokeWidth={1.75} />
                   {vi ? 'Xác thực 2 lớp (MFA)' : 'Two-Factor Authentication (MFA)'}
@@ -593,20 +544,20 @@ export function ProfilePage() {
 
                 {mfaBackupCodes.length > 0 ? (
                   <div className="space-y-3">
-                    <div className="rounded-lg border border-success/20 bg-success-bg/40 px-3 py-2.5">
+                    <div className="rounded-lg border border-success/20 bg-success-soft/40 px-3 py-2.5">
                       <p className="text-sm font-medium text-ink">
                         {vi ? 'MFA đã được kích hoạt' : 'MFA activated successfully'}
                       </p>
-                      <p className="mt-1 text-[11px] text-ink-subtle">
+                      <p className="mt-1 text-xs text-ink-subtle">
                         {vi
                           ? 'Lưu các mã dự phòng dưới đây — chỉ hiển thị một lần.'
                           : 'Save these backup codes — shown only once.'}
                       </p>
                     </div>
-                    <div className="rounded-lg border border-hairline bg-surface-2 p-3">
+                    <div className="rounded-lg border border-line bg-surface-alt p-3">
                       <div className="grid grid-cols-2 gap-1.5 font-mono text-xs text-ink sm:grid-cols-3">
                         {mfaBackupCodes.map((code) => (
-                          <span key={code} className="rounded bg-canvas px-2 py-1">
+                          <span key={code} className="rounded bg-surface px-2 py-1">
                             {code}
                           </span>
                         ))}
@@ -617,7 +568,7 @@ export function ProfilePage() {
                         className="mt-3 h-8 min-h-8 text-xs"
                         onClick={() => void copyBackupCodes()}
                       >
-                        <Copy className="mr-1.5 h-3.5 w-3.5" />
+                        <Copy className="h-3.5 w-3.5" />
                         {vi ? 'Sao chép mã' : 'Copy codes'}
                       </Button>
                     </div>
@@ -634,22 +585,22 @@ export function ProfilePage() {
                           : ' MFA stays on until you confirm the new code.'
                         : ''}
                     </p>
-                    <div className="flex flex-col items-center gap-3 rounded-lg border border-hairline bg-surface-2 p-4 sm:flex-row sm:items-start">
+                    <div className="flex flex-col items-center gap-3 rounded-lg border border-line bg-surface-alt p-4 sm:flex-row sm:items-start">
                       <img
                         src={mfaSetupUrl}
                         alt={vi ? 'Mã QR MFA' : 'MFA QR code'}
-                        className="h-[180px] w-[180px] rounded-md border border-hairline bg-white p-1"
+                        className="h-[180px] w-[180px] rounded-md border border-line bg-surface p-1"
                       />
                       <div className="min-w-0 flex-1">
                         <FieldLabel>{vi ? 'Mã xác thực' : 'Verification code'}</FieldLabel>
-                        <input
-                          className={`${inputClass} font-mono`}
+                        <Input
                           value={mfaVerifyToken}
                           onChange={(e) => setMfaVerifyToken(e.target.value)}
                           inputMode="numeric"
                           autoComplete="one-time-code"
                           maxLength={6}
                           placeholder="000000"
+                          className="font-mono"
                         />
                         <div className="mt-3 flex flex-wrap gap-2">
                           <Button
@@ -659,9 +610,9 @@ export function ProfilePage() {
                             disabled={verifyingMfa}
                           >
                             {verifyingMfa ? (
-                              <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+                              <Spinner label="" />
                             ) : (
-                              <ShieldCheck className="mr-1.5 h-4 w-4" />
+                              <ShieldCheck className="h-4 w-4" />
                             )}
                             {vi ? 'Kích hoạt MFA' : 'Enable MFA'}
                           </Button>
@@ -681,13 +632,13 @@ export function ProfilePage() {
                     </div>
                   </form>
                 ) : mfaEnabled ? (
-                  <div className="rounded-lg border border-success/20 bg-success-bg/40 px-3 py-2.5">
+                  <div className="rounded-lg border border-success/20 bg-success-soft/40 px-3 py-2.5">
                     <p className="text-sm text-ink">
                       {vi
                         ? 'MFA đang bật cho tài khoản này.'
                         : 'MFA is enabled on this account.'}
                     </p>
-                    <p className="mt-1 text-[11px] text-ink-subtle">
+                    <p className="mt-1 text-xs text-ink-subtle">
                       {vi
                         ? 'Dùng mã từ ứng dụng Authenticator hoặc mã dự phòng khi đăng nhập. Liên hệ Admin nếu cần tắt MFA.'
                         : 'Use your authenticator app or backup codes at login. Contact an Admin to disable MFA.'}
@@ -713,8 +664,7 @@ export function ProfilePage() {
                           <FieldLabel>
                             {vi ? 'Mã 6 số hiện tại hoặc mật khẩu' : 'Current 6-digit code or password'}
                           </FieldLabel>
-                          <input
-                            className={inputClass}
+                          <Input
                             type="password"
                             autoComplete="current-password"
                             value={mfaReauth}
@@ -727,7 +677,7 @@ export function ProfilePage() {
                           className="h-9 min-h-9"
                           disabled={settingUpMfa || mfaReauth.trim() === ''}
                         >
-                          {settingUpMfa ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : null}
+                          {settingUpMfa ? <Spinner label="" /> : null}
                           {vi ? 'Tiếp tục' : 'Continue'}
                         </Button>
                         <Button
@@ -742,12 +692,12 @@ export function ProfilePage() {
                     )}
                   </div>
                 ) : (
-                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-hairline bg-surface-2 px-3 py-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface-alt px-3 py-2.5">
                     <div>
                       <p className="text-sm text-ink">
                         {vi ? 'MFA chưa được bật' : 'MFA is not enabled'}
                       </p>
-                      <p className="mt-0.5 text-[11px] text-ink-subtle">
+                      <p className="mt-0.5 text-xs text-ink-subtle">
                         {vi
                           ? 'Tùy chọn — tăng bảo mật khi đăng nhập.'
                           : 'Optional — adds an extra layer of sign-in security.'}
@@ -761,9 +711,9 @@ export function ProfilePage() {
                       onClick={() => void handleStartMfaSetup()}
                     >
                       {settingUpMfa ? (
-                        <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+                        <Spinner label="" />
                       ) : (
-                        <Shield className="mr-1.5 h-4 w-4" />
+                        <Shield className="h-4 w-4" />
                       )}
                       {vi ? 'Thiết lập MFA' : 'Set up MFA'}
                     </Button>
@@ -779,7 +729,7 @@ export function ProfilePage() {
           {/* Tab 3 */}
           {tab === 'preferences' ? (
             <div className="space-y-3">
-              <section className="rounded-xl border border-hairline bg-surface-1 p-4">
+              <section className="rounded-lg border border-line bg-surface p-4">
                 <div className="mb-3 flex items-center gap-2 text-sm font-medium text-ink">
                   <Bell className="h-4 w-4 text-primary-hover" strokeWidth={1.75} />
                   {vi ? 'Thông báo' : 'Notifications'}
@@ -809,24 +759,10 @@ export function ProfilePage() {
                   ).map((item) => (
                     <li
                       key={item.key}
-                      className="flex items-center justify-between gap-3 rounded-lg border border-hairline bg-canvas px-4 py-3"
+                      className="flex items-center justify-between gap-3 rounded-lg border border-line bg-surface px-4 py-3"
                     >
                       <span className="text-sm text-ink">{item.label}</span>
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={item.checked}
-                        onClick={() => item.set(!item.checked)}
-                        className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${
-                          item.checked ? 'bg-primary' : 'bg-surface-3'
-                        }`}
-                      >
-                        <span
-                          className={`absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white transition-transform ${
-                            item.checked ? 'translate-x-5' : 'translate-x-0'
-                          }`}
-                        />
-                      </button>
+                      <Switch checked={item.checked} onChange={item.set} aria-label={item.label} />
                     </li>
                   ))}
                 </ul>
@@ -842,9 +778,9 @@ export function ProfilePage() {
                   }
                 >
                   {savingPrefs ? (
-                    <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+                    <Spinner label="" />
                   ) : (
-                    <Check className="mr-1.5 h-4 w-4" />
+                    <Check className="h-4 w-4" />
                   )}
                   {vi ? 'Lưu tùy chọn' : 'Save preferences'}
                 </Button>
@@ -853,8 +789,6 @@ export function ProfilePage() {
           ) : null}
         </div>
       </main>
-
-      {toast ? <Toast message={toast} onClose={() => setToast(null)} /> : null}
     </>
   )
 }

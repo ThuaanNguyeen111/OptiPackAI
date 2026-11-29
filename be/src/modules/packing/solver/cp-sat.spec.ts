@@ -144,3 +144,25 @@ describe('upgradeWithCpSat', () => {
     expect(checker.calls).toHaveLength(0);
   });
 });
+
+describe('AOFP-357 — hợp đồng đơn vị SKU cm/kg → engine → packer mm/g', () => {
+  it('SKU 30 × 20 × 2 cm, 0,3 kg → món 300 × 200 × 20 mm, 300 g, payload packer đúng các số đó', async () => {
+    const book = { sku: 'BOOK', quantity: 1, length_cm: 30, width_cm: 20, height_cm: 2, weight_kg: 0.3, is_fragile: false };
+    const [unit] = expandToUnits([book]);
+    expect(unit).toMatchObject({ length_mm: 300, width_mm: 200, height_mm: 20, weight_g: 300 });
+    if (!unit) throw new Error('thiếu món');
+
+    const base = solveOrder([unit], [L]);
+    const checker = fake(() => ({
+      schema_version: 1,
+      stopped_early: false,
+      results: [{ combo_index: 0, status: 'infeasible', placements: null, wall_ms: 1 }],
+    }));
+    await upgradeWithCpSat({ ...base, proof: 'heuristic', open_candidates: [[M]] }, [unit], checker);
+    const sent = checker.calls[0]?.units[0];
+    expect(sent?.weight_g).toBe(300);
+    expect(sent?.variants.length).toBeGreaterThan(0);
+    for (const v of sent?.variants ?? []) expect([v.dx, v.dy, v.dz].sort((a, b) => a - b)).toEqual([20, 200, 300]);
+    expect(checker.calls[0]?.combos[0]?.[0]).toMatchObject({ length_mm: M.inner.length_mm, max_load_g: M.max_load_g });
+  });
+});

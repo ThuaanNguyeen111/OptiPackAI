@@ -6,7 +6,9 @@ import {
   type MouseEvent,
   type ReactNode,
 } from 'react'
-import { Loader2, ShieldCheck } from 'lucide-react'
+import { ShieldCheck } from 'lucide-react'
+import { displayRef } from '../../utils/displayRef'
+import { Spinner } from '../ui/Spinner'
 import './profile-staff-badge.css'
 
 export type ProfileStaffBadgeProps = {
@@ -19,7 +21,6 @@ export type ProfileStaffBadgeProps = {
   email: string
   phone: string
   mfaEnabled: boolean
-  userId: string
   joinedAt?: string
   loading?: boolean
   vi?: boolean
@@ -52,12 +53,6 @@ function formatJoined(iso: string | undefined, vi: boolean): string {
   })
 }
 
-function shortId(userId: string, employeeCode: string): string {
-  if (employeeCode.trim()) return employeeCode.trim().toUpperCase()
-  if (!userId) return 'OP-XXXX'
-  return `OP-${userId.slice(-6).toUpperCase()}`
-}
-
 const BAR_HEIGHTS = [8, 14, 10, 18, 12, 20, 9, 16, 11, 19, 13, 17, 8, 15, 10, 18, 12]
 
 export function ProfileStaffBadge({
@@ -70,7 +65,6 @@ export function ProfileStaffBadge({
   email,
   phone,
   mfaEnabled,
-  userId,
   joinedAt,
   loading = false,
   vi = true,
@@ -79,10 +73,10 @@ export function ProfileStaffBadge({
   const [flipped, setFlipped] = useState(false)
   const [tilt, setTilt] = useState({ x: 0, y: 0 })
 
-  const displayName = name.trim() || (vi ? 'Nhân viên' : 'Staff')
+  const displayName = displayRef(name, displayRef(email))
   const dept = department.trim() || (vi ? 'Chưa cập nhật' : 'Not set')
   const loc = address.trim() || 'OptiPackAI'
-  const badgeId = shortId(userId, employeeCode)
+  const badgeId = displayRef(employeeCode)
 
   const onMove = useCallback((e: MouseEvent<HTMLDivElement>) => {
     const el = tiltRef.current
@@ -153,7 +147,7 @@ export function ProfileStaffBadge({
               <div className="psb-avatar-ring">
                 <div className="psb-avatar">
                   {loading ? (
-                    <Loader2 className="h-5 w-5 animate-spin" />
+                    <Spinner size="md" label="" />
                   ) : isImageUrl(avatar) ? (
                     <img src={avatar.trim()} alt="" />
                   ) : (
@@ -227,14 +221,14 @@ export function ProfileStaffBadge({
                 </li>
                 <li>
                   <strong>{vi ? 'Mã nhân viên' : 'Employee code'}</strong>
-                  <span>{employeeCode.trim() || badgeId}</span>
+                  <span>{badgeId}</span>
                 </li>
                 <li>
                   <strong>MFA</strong>
                   <span className="inline-flex items-center gap-1.5">
                     {mfaEnabled ? (
                       <>
-                        <ShieldCheck className="h-3.5 w-3.5 text-[#2f9e73]" strokeWidth={2} />
+                        <ShieldCheck className="h-3.5 w-3.5 text-success" strokeWidth={2} />
                         {vi ? 'Đã bật' : 'Enabled'}
                       </>
                     ) : (

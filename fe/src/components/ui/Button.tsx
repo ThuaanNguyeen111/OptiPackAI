@@ -1,36 +1,112 @@
-import type { ButtonHTMLAttributes, ReactNode } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
+import { cn } from '../../lib/cn'
+import { Spinner } from './Spinner'
+import { useTooltip } from './use-tooltip'
 
-type ButtonVariant = 'primary' | 'secondary' | 'tertiary' | 'ghost'
+/** `tertiary` là tên cũ, giữ cho màn chưa chuyển đổi. */
+type ButtonVariant = 'primary' | 'secondary' | 'tertiary' | 'ghost' | 'danger' | 'link'
+type ButtonSize = 'sm' | 'md' | 'lg'
 
-type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
+type ButtonProps = ComponentProps<'button'> & {
   variant?: ButtonVariant
-  children: ReactNode
+  size?: ButtonSize
+  /** Đang gửi: hiện vòng xoay, khoá bấm. */
+  loading?: boolean
+  /** Icon 16 px đứng trước chữ. */
+  icon?: ReactNode
+  /** Nút chỉ có icon — bắt buộc truyền `aria-label`; nhãn đó (hoặc `title`) thành chú thích. */
+  iconOnly?: boolean
 }
 
 const variantClasses: Record<ButtonVariant, string> = {
-  primary:
-    'bg-primary text-on-primary hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-primary-focus/50',
-  secondary:
-    'bg-surface-1 text-ink border border-hairline hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-primary-focus/50',
-  tertiary:
-    'bg-canvas text-ink hover:bg-surface-1 focus-visible:outline-2 focus-visible:outline-primary-focus/50',
-  ghost:
-    'bg-transparent text-ink border border-ghost-border hover:bg-surface-2/60 focus-visible:outline-2 focus-visible:outline-primary-focus/50',
+  primary: 'bg-primary text-on-primary hover:bg-primary-hover',
+  secondary: 'border border-line bg-surface text-ink hover:bg-surface-alt',
+  tertiary: 'text-ink hover:bg-surface-alt',
+  ghost: 'text-ink-muted hover:bg-surface-alt hover:text-ink',
+  danger: 'bg-danger text-on-danger hover:opacity-90',
+  link: 'text-primary underline-offset-4 hover:underline',
+}
+
+const sizeClasses: Record<ButtonSize, { box: string; square: string }> = {
+  sm: { box: 'h-8 gap-1.5 px-3', square: 'size-8' },
+  md: { box: 'h-9 gap-2 px-3.5', square: 'size-9' },
+  lg: { box: 'h-10 gap-2 px-4', square: 'size-10' },
 }
 
 export function Button({
   variant = 'primary',
-  className = '',
+  size = 'md',
+  loading = false,
+  icon,
+  iconOnly = false,
+  className,
   children,
+  disabled,
+  title,
+  onMouseEnter,
+  onMouseLeave,
+  onFocus,
+  onBlur,
+  onClick,
+  onKeyDown,
   ...props
 }: ButtonProps) {
-  return (
+  // B18: nút chỉ có icon luôn có chú thích, thay cho `title` của trình duyệt.
+  const hint = iconOnly ? (title ?? props['aria-label']) : undefined
+  const tip = useTooltip(hint)
+  const button = (
     <button
       type="button"
-      className={`inline-flex min-h-10 items-center justify-center rounded-md px-3.5 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${variantClasses[variant]} ${className}`}
+      className={cn(
+        'inline-flex cursor-pointer items-center justify-center rounded-md text-sm font-medium transition-colors',
+        'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
+        'disabled:cursor-not-allowed disabled:opacity-50',
+        '[&_svg]:size-4 [&_svg]:shrink-0',
+        iconOnly ? sizeClasses[size].square : sizeClasses[size].box,
+        variantClasses[variant],
+        variant === 'link' && 'h-auto px-0',
+        className,
+      )}
+      disabled={disabled || loading}
+      aria-busy={loading || undefined}
       {...props}
+      title={hint ? undefined : title}
+      aria-describedby={tip.describedBy ?? props['aria-describedby']}
+      onMouseEnter={(e) => {
+        onMouseEnter?.(e)
+        if (hint) tip.show(e.currentTarget)
+      }}
+      onMouseLeave={(e) => {
+        onMouseLeave?.(e)
+        tip.hide()
+      }}
+      onFocus={(e) => {
+        onFocus?.(e)
+        if (hint) tip.show(e.currentTarget)
+      }}
+      onBlur={(e) => {
+        onBlur?.(e)
+        tip.hide()
+      }}
+      onClick={(e) => {
+        tip.hide()
+        onClick?.(e)
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') tip.hide()
+        onKeyDown?.(e)
+      }}
     >
-      {children}
+      {loading ? <Spinner label="" /> : icon}
+      {/* Nút chỉ có icon đang tải: vòng xoay thay chỗ icon. */}
+      {loading && iconOnly ? null : children}
     </button>
+  )
+  if (!hint) return button
+  return (
+    <>
+      {button}
+      {tip.node}
+    </>
   )
 }

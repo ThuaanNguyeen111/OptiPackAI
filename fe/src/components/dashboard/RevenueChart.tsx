@@ -104,6 +104,7 @@ export function RevenueChart({ days, vi }: { days: RevenueDay[]; vi: boolean }) 
 
       {/* sr-only đặt trên div: thẻ table bỏ qua height 1px và làm cả trang dài ra */}
       <div className="sr-only">
+        {/* eslint-disable-next-line no-restricted-syntax -- bảng ẩn cho trình đọc màn hình */}
         <table>
           <caption>{vi ? 'Doanh thu theo ngày' : 'Revenue by day'}</caption>
           <thead>

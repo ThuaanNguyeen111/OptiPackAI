@@ -1,3 +1,4 @@
+import { StatusBadge } from '../components/ui/StatusBadge'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
@@ -6,7 +7,6 @@ import {
   CheckCircle2,
   ChevronDown,
   Flag,
-  Loader2,
   MapPin,
   Minus,
   PackageOpen,
@@ -18,20 +18,23 @@ import {
   UserCheck,
   Users,
   Warehouse,
-  X,
   Zap,
 } from 'lucide-react'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
 import { WarehouseReturnsPanel } from '../components/warehouse/WarehouseReturnsPanel'
+import { ReportMissingDialog, type MissingCandidate } from '../components/warehouse/ReportMissingDialog'
 import { listQuarantine, listReturns } from '../api/returns.api'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '../components/ui/dialog'
+import { Alert } from '../components/ui/Alert'
+import { Button } from '../components/ui/Button'
+import { Radio } from '../components/ui/Choice'
+import { ConfirmDialog } from '../components/ui/ConfirmDialog'
+import { Input } from '../components/ui/Input'
+import { Modal } from '../components/ui/Modal'
+import { Select } from '../components/ui/Select'
+import { LoadingSkeleton } from '../components/ui/Spinner'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/Table'
+import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs'
+import { useToast } from '../components/ui/toast-context'
 import { usePortal } from '../context/use-portal'
 import {
   assignOrderGroup,
@@ -39,6 +42,7 @@ import {
   getOrderGroupById,
   getOrderGroupPickingList,
   listLinkedOrderGroups,
+  listOrderGroups,
   listWarehouseStaffQueue,
   pickOrderGroupItem,
   reportMissingOrderGroupItem,
@@ -57,14 +61,12 @@ import {
 } from '../api/warehouse.api'
 import { fetchMyProfile } from '../api/users.api'
 import { ApiError, formatApiError, getApiErrorCode } from '../lib/api'
-import { Badge } from '../components/ui/Badge'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-} from '../components/ui/dropdown-menu'
-import { groupStatusTone } from '../lib/stage-colors'
+} from '../components/ui/DropdownMenu'
 import { cn } from '../lib/cn'
 import { recipientBorderClass, recipientChipClass } from '../lib/recipient-color'
 import {
@@ -73,12 +75,14 @@ import {
   isFullyInactiveGroup,
   isPartiallyCanceledGroup,
   isWarehousePickableStatus,
+  WAREHOUSE_HANDOFF_STATUSES,
   type OrderGroup,
   type PackableItem,
   type ScanMethod,
 } from '../types/order-groups'
 import type { WarehousePickingListItem, WarehouseRecord } from '../types/warehouse-admin'
 import { formatDateTime, formatLotReceived } from '../utils/format'
+import { displayRef } from '../utils/displayRef'
 import { formatDimsCm, formatKg } from '../utils/units'
 import { newClientEventId } from '../utils/client-event-id'
 import { createPickEventIds, matchPickScan, pickScanLabel } from '../utils/pick-scan'
@@ -89,6 +93,7 @@ type QueueTab =
   | 'review'
   | 'picked'
   | 'packed'
+  | 'shipped'
   | 'returns'
   | 'canceled'
 
@@ -148,14 +153,14 @@ function LocationBadge({
   const label = formatLocationLabel(binCode, zoneCode)
   if (assigned) {
   return (
-      <span className="inline-flex items-center gap-1.5 bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-sm px-3 py-1 rounded-md shadow-sm">
+      <span className="inline-flex items-center gap-1.5 rounded-md border border-success/40 bg-success-soft px-3 py-1 text-sm font-semibold text-success">
         <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden />
         {label}
         </span>
     )
   }
   return (
-    <span className="inline-flex items-center gap-1.5 bg-amber-50 text-amber-700 border border-amber-200 font-medium text-xs px-2.5 py-1 rounded-md">
+    <span className="inline-flex items-center gap-1.5 rounded-md border border-warning/40 bg-warning-soft px-2.5 py-1 text-xs font-medium text-warning">
       <MapPin className="h-3 w-3 shrink-0" aria-hidden />
       {label}
     </span>
@@ -167,21 +172,34 @@ const QUEUE_TABS: Array<{ id: QueueTab; labelVi: string; labelEn: string }> = [
   { id: 'review', labelVi: 'Thiếu hàng', labelEn: 'Missing' },
   { id: 'picked', labelVi: 'Đã lấy — giao gói', labelEn: 'Picked — to pack' },
   { id: 'packed', labelVi: 'Đã đóng', labelEn: 'Packed' },
+  { id: 'shipped', labelVi: 'Đã giao vận', labelEn: 'Shipped' },
   { id: 'returns', labelVi: 'Hoàn hàng', labelEn: 'Returns' },
   { id: 'canceled', labelVi: 'Đã hủy', labelEn: 'Canceled' },
 ]
 
+function isHandoffStatus(status: string): boolean {
+  return (WAREHOUSE_HANDOFF_STATUSES as readonly string[]).includes(status)
+}
+
 function matchesTab(row: OrderGroup, tab: QueueTab): boolean {
   const status = row.fulfillmentStatus
   if (tab === 'canceled') {
-    return isWarehousePickableStatus(status) && isFullyInactiveGroup(row)
+    return (
+      (isWarehousePickableStatus(status) ||
+        status === 'pending_approval' ||
+        status === 'approved_for_packing') &&
+      isFullyInactiveGroup(row)
+    )
   }
   if (tab === 'to_pick') {
     return isWarehousePickableStatus(status) && hasPackableOrders(row)
   }
   if (tab === 'review') return status === 'partial_needs_review'
-  if (tab === 'picked') return status === 'picked'
+  if (tab === 'picked') {
+    return status === 'picked' || (isHandoffStatus(status) && hasPackableOrders(row))
+  }
   if (tab === 'packed') return status === 'packed'
+  if (tab === 'shipped') return status === 'shipped' || status === 'delivered'
   return false
 }
 
@@ -226,13 +244,9 @@ function packDeadlineClock(
 }
 
 function expressClockClass(tone: ExpressClock['tone']): string {
-  if (tone === 'late') return 'border-rose-300 bg-rose-50 text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300'
-  if (tone === 'soon') return 'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200'
-  return 'border-orange-200 bg-orange-50 text-orange-800 dark:border-orange-900 dark:bg-orange-950/30 dark:text-orange-200'
-}
-
-function shortId(id: string): string {
-  return id.length > 10 ? id.slice(-10) : id
+  if (tone === 'late') return 'border-danger/40 bg-danger-soft text-danger'
+  if (tone === 'soon') return 'border-warning/40 bg-warning-soft text-warning'
+  return 'border-warning/40 bg-warning-soft text-warning'
 }
 
 function platformLabel(platform: string): string {
@@ -370,6 +384,7 @@ type PickTray = {
   /** `${groupId}|${orderId}` */
   key: string
   groupId: string
+  groupCode: string | null
   orderId: string
   label: string
   recipientName: string
@@ -380,11 +395,12 @@ type PickTray = {
 function buildTrays(groups: OrderGroup[], lines: PickLine[]): PickTray[] {
   const trays: PickTray[] = []
   const seen = new Set<string>()
+  const groupCodes = new Map(groups.map((group) => [group.id, group.groupCode ?? null]))
   const push = (groupId: string, orderId: string, name: string, code: string) => {
     const key = `${groupId}|${orderId}`
     if (seen.has(key)) return
     seen.add(key)
-    trays.push({ key, groupId, orderId, label: '', recipientName: name, orderCode: code })
+    trays.push({ key, groupId, groupCode: groupCodes.get(groupId) ?? null, orderId, label: '', recipientName: name, orderCode: code })
   }
   for (const group of groups) {
     for (const order of group.orders ?? []) {
@@ -469,13 +485,13 @@ function AllocationChips({
         )
         const placed = counts[trayCountKey(line, row.order_id)] ?? 0
         const done = placed >= row.quantity
-        const prefix = combined ? `${shortId(line.group_id)}·` : ''
+        const prefix = combined && tray?.groupCode ? `${displayRef(tray.groupCode)} · ` : ''
         return (
           <span
             key={row.order_id}
             title={`${row.recipient_name || '—'} · ${row.platform_order_id}`}
             className={cn(
-              'inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-semibold',
+              'inline-flex items-center rounded border px-1.5 py-0.5 text-xs font-semibold',
               recipientChipClass(row.recipient_name),
             )}
           >
@@ -501,7 +517,7 @@ function BarcodeGraphic({ code }: { code: string }) {
   ]
   const label = code.length > 0 ? code : '—'
   return (
-    <div className="flex flex-col items-center justify-center rounded-xl border border-slate-100 bg-[#f8fafc] px-4 py-2 dark:border-slate-800 dark:bg-slate-900/40">
+    <div className="flex flex-col items-center justify-center rounded-md border border-line bg-surface-alt px-4 py-2">
       <svg
         className="h-8 w-full max-w-[240px]"
         viewBox="0 0 280 50"
@@ -519,12 +535,12 @@ function BarcodeGraphic({ code }: { code: string }) {
               width={bar * 0.95}
               height={46}
               rx={0.5}
-              className="fill-slate-900 dark:fill-slate-100"
+              className="fill-ink"
             />
           )
         })}
       </svg>
-      <p className="mt-1 font-mono text-xs font-semibold tracking-[0.18em] text-slate-700 dark:text-slate-300">
+      <p className="mt-1 font-mono text-xs font-semibold tracking-[0.18em] text-ink">
         * {label} *
           </p>
         </div>
@@ -534,18 +550,18 @@ function BarcodeGraphic({ code }: { code: string }) {
 function SkuThumb({ sku }: { sku: string }) {
   const letters = sku.slice(0, 2).toUpperCase() || '?'
   return (
-    <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 font-mono text-sm font-bold text-slate-600 dark:border-slate-700 dark:bg-surface-2 dark:text-slate-300">
+    <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-md border border-line bg-surface-alt font-mono text-sm font-bold text-ink-muted">
       {letters}
     </div>
   )
 }
 
 function canPickItems(status: string): boolean {
-  return isWarehousePickableStatus(status)
+  return status === 'picking'
 }
 
 function canCompletePick(status: string): boolean {
-  return isWarehousePickableStatus(status)
+  return status === 'picking'
 }
 
 function canReturn(status: string): boolean {
@@ -561,6 +577,19 @@ function bePickGateMessage(vi: boolean, action: 'complete' | 'missing'): string 
   return vi
     ? 'Nhóm này chưa ở bước lấy hàng nên chưa hoàn tất được. Tải lại rồi thử lại.'
     : 'This group is not in picking yet, so it cannot be completed. Refresh and try again.'
+}
+
+/**
+ * Kho của nhóm đơn nếu còn dùng được. Danh sách rỗng (chưa tải / không có quyền)
+ * thì tin kho của nhóm; đã có danh sách thì kho phải nằm trong đó (chỉ gồm kho hoạt động).
+ */
+function usableWarehouseId(
+  id: string | null | undefined,
+  active: WarehouseRecord[],
+): string {
+  if (!id) return ''
+  if (active.length === 0) return id
+  return active.some((row) => row.id === id) ? id : ''
 }
 
 export function WarehousePage() {
@@ -580,7 +609,6 @@ export function WarehousePage() {
   const [warehouseId, setWarehouseId] = useState(() => readStoredWarehouseId())
   const [returnQueueCount, setReturnQueueCount] = useState(0)
   const [returnsRefresh, setReturnsRefresh] = useState(0)
-  const [warehouseDraft, setWarehouseDraft] = useState(() => readStoredWarehouseId())
   const [warehouseListBlocked, setWarehouseListBlocked] = useState(false)
 
   const [group, setGroup] = useState<OrderGroup | null>(null)
@@ -596,13 +624,12 @@ export function WarehousePage() {
 
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
-  const [toast, setToast] = useState<string | null>(null)
   const [nowMs, setNowMs] = useState(() => Date.now())
   useEffect(() => setVisibleInterval(() => setNowMs(Date.now()), 30_000), [])
 
-  const [missingOpen, setMissingOpen] = useState(false)
-  const [missingQty, setMissingQty] = useState(1)
-  const [missingNote, setMissingNote] = useState('')
+  /** Khoá dòng được chọn sẵn khi mở hộp báo thiếu; null = đang đóng. */
+  const [missingKey, setMissingKey] = useState<string | null>(null)
+  const [missingError, setMissingError] = useState<string | null>(null)
 
   const [completeOpen, setCompleteOpen] = useState(false)
   const [returnOpen, setReturnOpen] = useState(false)
@@ -633,10 +660,8 @@ export function WarehousePage() {
   } | null>(null)
   const [selectedTrayOrderId, setSelectedTrayOrderId] = useState('')
 
-  const showToast = useCallback((message: string) => {
-    setToast(message)
-    window.setTimeout(() => setToast(null), 3600)
-  }, [])
+  const { toast } = useToast()
+  const showToast = useCallback((message: string) => toast({ message }), [toast])
 
   const loadGroups = useCallback(async () => {
     setListLoading(true)
@@ -674,8 +699,8 @@ export function WarehousePage() {
           setWarehouseListBlocked(false)
           setWarehouseId((current) => {
             if (current && rows.some((row) => row.id === current)) return current
-            const next = rows[0]?.id ?? current
-            if (next) writeStoredWarehouseId(next)
+            const next = rows[0]?.id ?? ''
+            writeStoredWarehouseId(next)
             return next
           })
         })
@@ -694,6 +719,7 @@ export function WarehousePage() {
       review: 0,
       picked: 0,
       packed: 0,
+      shipped: 0,
       returns: 0,
       canceled: 0,
     }
@@ -703,6 +729,7 @@ export function WarehousePage() {
       else if (matchesTab(row, 'review')) next.review += 1
       else if (matchesTab(row, 'picked')) next.picked += 1
       else if (matchesTab(row, 'packed')) next.packed += 1
+      else if (matchesTab(row, 'shipped')) next.shipped += 1
     }
     next.returns = returnQueueCount
     return next
@@ -743,7 +770,7 @@ export function WarehousePage() {
     return tabGroups.filter((row) => {
       const hay = [
         row.id,
-        shortId(row.id),
+        row.groupCode ?? '',
         platformLabel(row.platform),
         row.platform,
         String(row.orderCount),
@@ -757,6 +784,58 @@ export function WarehousePage() {
       return hay.includes(q)
     })
   }, [tabGroups, groupSearch])
+
+  const [remoteMatches, setRemoteMatches] = useState<{
+    q: string
+    rows: OrderGroup[]
+  }>({ q: '', rows: [] })
+
+  const searchText = groupSearch.trim()
+
+  useEffect(() => {
+    if (searchText.length < 4) return
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => {
+      listOrderGroups({ q: searchText }, { signal: controller.signal })
+        .then((rows) => setRemoteMatches({ q: searchText, rows }))
+        .catch(() => {
+          if (!controller.signal.aborted) {
+            setRemoteMatches({ q: searchText, rows: [] })
+          }
+        })
+    }, 350)
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [searchText])
+
+  const searchingElsewhere =
+    searchText.length >= 4 && remoteMatches.q !== searchText
+
+  /** Kết quả BE không nằm trong danh sách đang lọc, và có tab để mở. */
+  const elsewhereGroups = useMemo(() => {
+    if (searchText.length < 4 || remoteMatches.q !== searchText) return []
+    const shown = new Set(filteredTabGroups.map((row) => row.id))
+    return remoteMatches.rows.filter(
+      (row) =>
+        !shown.has(row.id) &&
+        QUEUE_TABS.some((item) => matchesTab(row, item.id)),
+    )
+  }, [searchText, remoteMatches, filteredTabGroups])
+
+  const openGroupElsewhere = (row: OrderGroup): void => {
+    const target = QUEUE_TABS.find((item) => matchesTab(row, item.id))
+    if (!target) return
+    setGroups((prev) =>
+      prev.some((item) => item.id === row.id) ? prev : [row, ...prev],
+    )
+    setQueueFilter('all')
+    setTab(target.id)
+    setGroupPickerOpen(false)
+    setGroupSearch('')
+    navigate(`/app/warehouse?groupId=${row.id}`)
+  }
 
   const selectedGroupLabel = useMemo(() => {
     const row = tabGroups.find((g) => g.id === selectedId)
@@ -774,7 +853,7 @@ export function WarehousePage() {
         : ''
     return `${row.stockShortage ? '⚠ ' : ''}${row.orderPriority === 'express' ? '⚡ ' : ''}${
       meId && row.assignedStaffId === meId ? '● ' : ''
-    }${shortId(row.id)} · ${platformLabel(row.platform)}${
+    }${displayRef(row.groupCode)} · ${platformLabel(row.platform)}${
       row.activeOrderCount !== row.orderCount
         ? ` · ${row.activeOrderCount}/${row.orderCount} ${vi ? 'đơn còn' : 'active'}`
         : ''
@@ -799,10 +878,14 @@ export function WarehousePage() {
     }
   }, [groupPickerOpen])
 
-  useEffect(() => {
+  // Đổi tab hoặc bộ lọc thì đóng ô chọn nhóm và xoá từ khoá.
+  const queueViewKey = `${tab}|${queueFilter}`
+  const [seenQueueView, setSeenQueueView] = useState(queueViewKey)
+  if (seenQueueView !== queueViewKey) {
+    setSeenQueueView(queueViewKey)
     setGroupSearch('')
     setGroupPickerOpen(false)
-  }, [tab, queueFilter])
+  }
 
   useEffect(() => {
     if (listLoading) return
@@ -839,11 +922,13 @@ export function WarehousePage() {
           setTrayCounts({})
         }
         const progressFor = (groupId: string): PickProgress => readProgress(groupId)
-        const pickWarehouseId = latest.warehouseId || currentWarehouseId
-        if (latest.warehouseId && latest.warehouseId !== currentWarehouseId) {
-          setWarehouseId(latest.warehouseId)
-          setWarehouseDraft(latest.warehouseId)
-          writeStoredWarehouseId(latest.warehouseId)
+        // Kho của nhóm đã tắt (không còn trong danh sách) thì giữ kho người dùng chọn;
+        // BE chuyển nhóm sang kho đó ở lần quét đầu nếu lượt này chưa quét món nào.
+        const homeWarehouseId = usableWarehouseId(latest.warehouseId, warehouses)
+        const pickWarehouseId = homeWarehouseId || currentWarehouseId
+        if (homeWarehouseId && homeWarehouseId !== currentWarehouseId) {
+          setWarehouseId(homeWarehouseId)
+          writeStoredWarehouseId(homeWarehouseId)
         }
         if (together && together.length >= 2) {
           if (!pickWarehouseId) {
@@ -904,7 +989,7 @@ export function WarehousePage() {
         setDetailLoading(false)
       }
     },
-    [vi],
+    [vi, warehouses],
   )
 
   useEffect(() => {
@@ -1006,6 +1091,35 @@ export function WarehousePage() {
       !busy,
   )
 
+  // BE chỉ nhận báo thiếu cho SKU còn phải lấy (AOFP-329), số thiếu ≤ số còn cần.
+  const missingCandidates: MissingCandidate[] = lines
+    .filter(
+      (line) =>
+        line.qtyPicked < line.quantity &&
+        isWarehousePickableStatus(
+          pickGroups.find((row) => row.id === line.group_id)?.fulfillmentStatus ?? '',
+        ),
+    )
+    .map((line) => ({
+      key: line.key,
+      groupId: line.group_id,
+      groupLabel: combinedMode
+        ? displayRef(pickGroups.find((row) => row.id === line.group_id)?.groupCode, '') || undefined
+        : undefined,
+      sku: line.sku,
+      binCode: isBinAssigned(line.bin_code) ? line.bin_code : null,
+      ordered: line.quantity,
+      picked: line.qtyPicked,
+    }))
+
+  function openMissing(preferredKey?: string) {
+    const hit =
+      missingCandidates.find((row) => row.key === preferredKey) ?? missingCandidates[0]
+    if (!hit) return
+    setMissingError(null)
+    setMissingKey(hit.key)
+  }
+
   const pickedCount = lines.filter((line) => line.qtyPicked >= line.quantity).length
   const totalUnits = lines.reduce((sum, line) => sum + line.quantity, 0)
   const pickedUnits = lines.reduce((sum, line) => sum + line.qtyPicked, 0)
@@ -1044,13 +1158,6 @@ export function WarehousePage() {
     }
     navigate(`/app/warehouse?groupId=${next.id}`)
   }, [tabGroups, selectedId, navigate, showToast, vi])
-
-  function applyWarehouseId() {
-    const next = warehouseDraft.trim()
-    setWarehouseId(next)
-    writeStoredWarehouseId(next)
-    showToast(vi ? 'Đã gắn mã kho cho phiên lấy hàng.' : 'Warehouse id saved for picking.')
-  }
 
   function applyPickedQtyToTrays(line: PickLine, qty: number) {
     const allocations = line.order_allocations ?? []
@@ -1095,7 +1202,8 @@ export function WarehousePage() {
     setActionError(null)
     try {
       const linked = await listLinkedOrderGroups(group.id)
-      const homeWarehouse = group.warehouseId ?? warehouseId
+      const homeWarehouse =
+        usableWarehouseId(group.warehouseId, warehouses) || warehouseId
       const eligible = [group, ...linked].filter((row) => {
         if (!COMBINED_PICKABLE.has(row.fulfillmentStatus)) return false
         if (!row.warehouseId || !homeWarehouse) return true
@@ -1219,8 +1327,7 @@ export function WarehousePage() {
             ? 'Không đủ tồn kho. Dùng «Báo thiếu hàng» để dừng đơn và báo chủ shop.'
             : 'Insufficient stock. Use Report missing to stop this group.',
         )
-        setMissingQty(Math.max(1, remainingForActive))
-        setMissingOpen(true)
+        openMissing(activeLine.key)
       } else if (code === 'ORD_GROUP_ITEM_NOT_IN_GROUP') {
         setActionError(
           vi
@@ -1240,9 +1347,17 @@ export function WarehousePage() {
           )
           if (group) await loadDetail(group.id, warehouseId)
         } else if (group?.warehouseId) {
-          setWarehouseId(group.warehouseId)
-          setWarehouseDraft(group.warehouseId)
-          writeStoredWarehouseId(group.warehouseId)
+          const home = usableWarehouseId(group.warehouseId, warehouses)
+          if (home) {
+            setWarehouseId(home)
+            writeStoredWarehouseId(home)
+          } else {
+            setActionError(
+              vi
+                ? 'Lượt này đã quét ở kho hiện đã tắt. Nhờ Admin bật lại kho đó để quét tiếp.'
+                : 'This round was scanned in a warehouse that is now inactive. Ask an Admin to reactivate it.',
+            )
+          }
         }
       } else {
         setActionError(formatApiError(err))
@@ -1263,18 +1378,23 @@ export function WarehousePage() {
     }
   }
 
-  async function handleReportMissing() {
-    if (!activeLine || !warehouseId) return
-    const target = pickGroups.find((row) => row.id === activeLine.group_id) ?? group
+  async function handleReportMissing(
+    candidate: MissingCandidate,
+    quantity: number,
+    note: string,
+  ) {
+    if (!warehouseId) return
+    const target = pickGroups.find((row) => row.id === candidate.groupId) ?? group
     if (!target) return
     setBusy(true)
     setActionError(null)
+    setMissingError(null)
     try {
       const latest = await reportMissingOrderGroupItem(target.id, {
-        sku: activeLine.sku,
-        missing_quantity: missingQty,
+        sku: candidate.sku,
+        missing_quantity: quantity,
         warehouse_id: warehouseId,
-        note: missingNote.trim() || undefined,
+        note: note.trim() || undefined,
         expected_version: target.version,
       })
       setGroup((current) => (current?.id === latest.id ? latest : current))
@@ -1282,8 +1402,7 @@ export function WarehousePage() {
       setCombinedGroups((prev) =>
         prev.map((row) => (row.id === latest.id ? latest : row)),
       )
-      setMissingOpen(false)
-      setMissingNote('')
+      setMissingKey(null)
       showToast(
         vi
           ? 'Đã báo thiếu hàng. Nhóm đơn tạm dừng, chờ nhân viên đóng gói quyết định.'
@@ -1296,10 +1415,11 @@ export function WarehousePage() {
         await refreshGroupAfterWrite(target.id)
       }
       if (getApiErrorCode(err) === 'ORD_GROUP_INVALID_TRANSITION') {
-        setMissingOpen(false)
+        setMissingKey(null)
         setActionError(bePickGateMessage(vi, 'missing'))
       } else {
-        setActionError(formatApiError(err))
+        // Hiện ngay trong hộp thoại — thông báo ở trang nằm sau lớp phủ.
+        setMissingError(formatApiError(err))
       }
     } finally {
       setBusy(false)
@@ -1313,13 +1433,14 @@ export function WarehousePage() {
     try {
       let last: OrderGroup | null = null
       for (const target of completeTargets) {
-        last = await completeOrderGroupPick(target.id, {
+        const done = await completeOrderGroupPick(target.id, {
           expected_version: target.version,
         })
+        last = done
         clearProgress(target.id)
-        setGroups((prev) => prev.map((row) => (row.id === last!.id ? last! : row)))
+        setGroups((prev) => prev.map((row) => (row.id === done.id ? done : row)))
         setCombinedGroups((prev) =>
-          prev.map((row) => (row.id === last!.id ? last! : row)),
+          prev.map((row) => (row.id === done.id ? done : row)),
         )
         if (group?.id === last.id) setGroup(last)
       }
@@ -1454,35 +1575,7 @@ export function WarehousePage() {
     }
   }
 
-  const renderTab = (item: (typeof QUEUE_TABS)[number]) => (
-    <button
-      key={item.id}
-      type="button"
-      onClick={() => selectQueueTab(item.id)}
-      role="tab"
-      aria-selected={tab === item.id}
-      className={cn(
-        'inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-xs font-semibold transition-colors',
-        tab === item.id
-          ? 'bg-[var(--stage-pick)] text-white shadow-xs'
-          : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800',
-      )}
-    >
-      {vi ? item.labelVi : item.labelEn}
-      <span
-        className={cn(
-          'min-w-[1.25rem] rounded-full px-1.5 py-px text-center text-[10px] font-bold tabular-nums',
-          tab === item.id
-            ? 'bg-white/20 text-white'
-            : item.id === 'review' && counts[item.id] > 0
-              ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300'
-              : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400',
-        )}
-      >
-        {counts[item.id]}
-      </span>
-    </button>
-  )
+
 
   return (
     <>
@@ -1491,37 +1584,75 @@ export function WarehousePage() {
           { label: 'OptiPackAI', to: '/app' },
           { label: vi ? 'Lấy hàng trong kho' : 'Warehouse picking' },
         ]}
+        warehouseControl={
+          <div className="flex items-center gap-2">
+            <Warehouse aria-hidden className="hidden size-4 shrink-0 text-ink-subtle sm:block" />
+            <Select
+              aria-label={vi ? 'Kho đang lấy hàng' : 'Active warehouse'}
+              placeholder={vi ? 'Chọn kho' : 'Choose warehouse'}
+              disabled={warehouses.length === 0}
+              value={warehouseId}
+              onChange={(value) => {
+                setWarehouseId(value)
+                writeStoredWarehouseId(value)
+              }}
+              options={warehouses.map((row) => ({
+                value: row.id,
+                label: `${row.warehouseCode} · ${row.warehouseName}`,
+              }))}
+            />
+          </div>
+        }
       />
 
-      <div className="flex-1 overflow-auto bg-transparent p-4 sm:p-6">
+      <div className="flex-1 overflow-auto bg-transparent portal-gutter py-6">
         <div className="mx-auto max-w-7xl space-y-4">
-          <div className="rounded-2xl border border-slate-200/90 bg-white p-3 shadow-xs sm:px-4 sm:py-3 dark:border-slate-800 dark:bg-surface-1">
+          <div className="rounded-lg border border-line bg-surface p-3 shadow-xs sm:px-4 sm:py-3">
             <div className="flex flex-col gap-3 text-xs">
-              <div
-                role="tablist"
-                className="-mx-1 flex items-center gap-1 overflow-x-auto px-1 pb-0.5"
-              >
-                {visibleTabs.map((item) => renderTab(item))}
+              <div className="-mx-1 flex items-center gap-1 px-1">
+                <Tabs value={tab} onValueChange={(next) => selectQueueTab(next as QueueTab)} className="min-w-0">
+                  <TabsList className="shadow-none">
+                    {visibleTabs.map((item) => (
+                      <TabsTrigger
+                        key={item.id}
+                        value={item.id}
+                        // Bấm lại tab đang chọn: mở lại nhóm đầu của tab (Radix không báo onValueChange).
+                        onMouseDown={() => {
+                          if (tab === item.id) selectQueueTab(item.id)
+                        }}
+                      >
+                        {vi ? item.labelVi : item.labelEn}
+                        <span
+                          className={cn(
+                            'min-w-5 rounded-full px-1.5 text-center text-xs tabular-nums',
+                            item.id === 'review' && counts[item.id] > 0
+                              ? 'bg-warning-soft text-warning'
+                              : 'bg-surface-3 text-ink-muted',
+                          )}
+                        >
+                          {counts[item.id]}
+                        </span>
+                      </TabsTrigger>
+                    ))}
+                  </TabsList>
+                </Tabs>
                 {moreTabs.length > 0 ? (
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
-                      <button
-                        type="button"
-                        className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-xs font-semibold text-slate-600 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
-                      >
+                      <Button variant="ghost" size="sm" className="shrink-0">
                         {vi ? 'Xem thêm' : 'More'}
-                        <ChevronDown className="h-3.5 w-3.5" aria-hidden />
-                      </button>
+                        <ChevronDown aria-hidden />
+                      </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="start" className="min-w-[11rem]">
                       {moreTabs.map((item) => (
                         <DropdownMenuItem
                           key={item.id}
                           onSelect={() => selectQueueTab(item.id)}
-                          className="flex cursor-pointer items-center justify-between gap-3 text-xs font-semibold"
+                          className="flex cursor-pointer items-center justify-between gap-3 text-sm"
                         >
                           {vi ? item.labelVi : item.labelEn}
-                          <span className="rounded-full bg-slate-100 px-1.5 py-px text-[10px] font-bold tabular-nums text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                          <span className="rounded-full bg-surface-3 px-1.5 text-xs text-ink-muted tabular-nums">
                             {counts[item.id]}
                           </span>
                         </DropdownMenuItem>
@@ -1529,79 +1660,56 @@ export function WarehousePage() {
                     </DropdownMenuContent>
                   </DropdownMenu>
                 ) : null}
-      </div>
+              </div>
 
               <div className="flex flex-wrap items-center gap-2">
               {tab === 'returns' ? null : (
               <>
-              <div className="flex flex-wrap items-center gap-1 rounded-xl bg-slate-50 p-1 dark:bg-surface-2">
-                {(
-                  [
-                    { id: 'all', vi: 'Tất cả', en: 'All' },
-                    { id: 'mine', vi: 'Của tôi', en: 'Mine' },
-                    { id: 'express', vi: 'Hỏa tốc', en: 'Express' },
-                  ] as const
-                ).map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setQueueFilter(item.id)}
-                    className={cn(
-                      'inline-flex h-8 items-center rounded-lg px-2.5 text-[11px] font-semibold cursor-pointer',
-                      queueFilter === item.id
-                        ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-white'
-                        : 'text-slate-600 hover:bg-white dark:text-slate-300 dark:hover:bg-slate-800',
-                    )}
-                  >
-                    {vi ? item.vi : item.en}
-                  </button>
-                ))}
-            </div>
+              <Tabs value={queueFilter} onValueChange={(next) => setQueueFilter(next as typeof queueFilter)}>
+                <TabsList variant="segmented">
+                  <TabsTrigger value="all">{vi ? 'Tất cả' : 'All'}</TabsTrigger>
+                  <TabsTrigger value="mine">{vi ? 'Của tôi' : 'Mine'}</TabsTrigger>
+                  <TabsTrigger value="express">{vi ? 'Hỏa tốc' : 'Express'}</TabsTrigger>
+                </TabsList>
+              </Tabs>
 
               <div className="relative min-w-[14rem] max-w-[28rem] flex-1" ref={groupPickerRef}>
-                <button
-                  type="button"
-                  disabled={tabGroups.length === 0}
+                <Button
+                  variant="secondary"
+                  disabled={groups.length === 0}
                   onClick={() => setGroupPickerOpen((open) => !open)}
-                  className="flex h-9 w-full cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-white px-2.5 text-left shadow-2xs disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:bg-surface-2"
+                  aria-expanded={groupPickerOpen}
+                  className="w-full justify-start px-2.5 text-left"
                 >
-                  <Search className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                  <span className="min-w-0 flex-1 truncate font-mono text-xs font-bold text-slate-800 dark:text-slate-200">
+                  <Search className="text-ink-subtle" />
+                  <span className="min-w-0 flex-1 truncate font-mono text-sm font-semibold">
                     {tabGroups.length === 0
                       ? vi
                         ? 'Không có nhóm trong tab này'
                         : 'No groups in this tab'
                       : selectedGroupLabel}
-        </span>
-                  <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                  </span>
+                  <span className="shrink-0 rounded-md bg-surface-3 px-1.5 text-xs text-ink-muted tabular-nums">
                     {tabGroups.length}
-        </span>
+                  </span>
                   <ChevronDown
-                    className={cn(
-                      'h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform',
-                      groupPickerOpen && 'rotate-180',
-                    )}
+                    className={cn('text-ink-subtle transition-transform', groupPickerOpen && 'rotate-180')}
                   />
-                </button>
+                </Button>
 
-                {groupPickerOpen && tabGroups.length > 0 ? (
-                  <div className="absolute top-[calc(100%+6px)] left-0 z-40 w-[min(100vw-2rem,22rem)] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg dark:border-slate-700 dark:bg-surface-1">
-                    <div className="border-b border-slate-100 p-2 dark:border-slate-800">
-                      <label className="relative block">
-                        <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                        <input
-                          autoFocus
-                          value={groupSearch}
-                          onChange={(e) => setGroupSearch(e.target.value)}
-                          placeholder={
-                            vi
-                              ? 'Tìm mã nhóm, sàn, số đơn…'
-                              : 'Search group id, platform…'
-                          }
-                          className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50 py-2 pr-3 pl-8 font-mono text-xs text-slate-800 outline-none focus:border-slate-400 dark:border-slate-700 dark:bg-surface-2 dark:text-slate-100"
-                        />
-                      </label>
-                      <p className="mt-1.5 px-0.5 text-[10px] text-slate-500">
+                {groupPickerOpen && groups.length > 0 ? (
+                  <div className="absolute top-[calc(100%+6px)] left-0 z-40 w-[min(100vw-2rem,22rem)] overflow-hidden rounded-md border border-line bg-surface shadow-lg">
+                    <div className="border-b border-line p-2">
+                      <Input
+                        autoFocus
+                        aria-label={vi ? 'Tìm nhóm' : 'Search groups'}
+                        prefix={<Search />}
+                        value={groupSearch}
+                        onChange={(e) => setGroupSearch(e.target.value)}
+                        placeholder={vi ? 'Tìm mã nhóm, mã đơn sàn, sàn…' : 'Search group code or order code…'}
+                        className="font-mono"
+                      />
+                      <p className="mt-1.5 px-0.5 text-xs text-ink-muted">
                         {vi
                           ? `${filteredTabGroups.length}/${tabGroups.length} nhóm`
                           : `${filteredTabGroups.length}/${tabGroups.length} groups`}
@@ -1609,85 +1717,88 @@ export function WarehousePage() {
         </div>
                     <ul className="max-h-64 overflow-y-auto p-1">
                       {filteredTabGroups.length === 0 ? (
-                        <li className="px-3 py-4 text-center text-xs text-slate-500">
-                          {vi ? 'Không khớp từ khóa' : 'No matches'}
-                        </li>
+                        elsewhereGroups.length > 0 ? null : (
+                          <li className="px-3 py-4 text-center text-xs text-ink-muted">
+                            {searchingElsewhere
+                              ? vi
+                                ? 'Đang tìm ở các tab khác…'
+                                : 'Searching other tabs…'
+                              : vi
+                                ? 'Không khớp từ khóa'
+                                : 'No matches'}
+                          </li>
+                        )
                       ) : (
                         filteredTabGroups.map((row) => {
                           const active = row.id === selectedId
                           return (
                             <li key={row.id}>
-                              <button
-                                type="button"
+                              <Button
+                                variant="ghost"
                                 onClick={() => {
                                   navigate(`/app/warehouse?groupId=${row.id}`)
                                   setGroupPickerOpen(false)
                                   setGroupSearch('')
                                 }}
+                                aria-pressed={active}
                                 className={cn(
-                                  'flex w-full cursor-pointer items-start gap-2 rounded-lg px-2.5 py-2 text-left transition-colors',
-                                  active
-                                    ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
-                                    : 'hover:bg-slate-50 dark:hover:bg-slate-800',
+                                  'h-auto w-full items-start justify-start px-2.5 py-2 text-left text-ink',
+                                  active && 'bg-primary-soft hover:bg-primary-soft',
                                 )}
                               >
                                 <span className="min-w-0 flex-1">
-        <span
-                                    className={cn(
-                                      'block truncate font-mono text-xs font-bold',
-                                      !active && 'text-slate-800 dark:text-slate-100',
-                                    )}
-        >
+                                  <span className="block truncate font-mono text-sm font-semibold">
                                     {row.stockShortage ? '⚠ ' : ''}
                                     {row.orderPriority === 'express' ? '⚡ ' : ''}
                                     {meId && row.assignedStaffId === meId ? '● ' : ''}
-                                    {shortId(row.id)}
-        </span>
-                                  <span
-                                    className={cn(
-                                      'mt-0.5 block text-[10px]',
-                                      active
-                                        ? 'opacity-80'
-                                        : 'text-slate-500 dark:text-slate-400',
-                                    )}
-                                  >
+                                    {displayRef(row.groupCode)}
+                                  </span>
+                                  <span className="mt-0.5 block text-xs font-normal text-ink-muted">
                                     {platformLabel(row.platform)} ·{' '}
                                     {row.activeOrderCount}/{row.orderCount}{' '}
                                     {vi ? 'còn/tổng' : 'active/total'}
                                     {isPartiallyCanceledGroup(row) ? (
-                                      <span
-                                        className={cn(
-                                          'ml-1 font-semibold',
-                                          active
-                                            ? 'text-amber-100'
-                                            : 'text-amber-700 dark:text-amber-300',
-                                        )}
-                                      >
+                                      <span className="ml-1 font-semibold text-warning">
                                         {vi ? '· một phần hủy' : '· partial cancel'}
-          </span>
-        ) : null}
+                                      </span>
+                                    ) : null}
                                     {isFullyInactiveGroup(row) ? (
-                                      <span
-                                        className={cn(
-                                          'ml-1 font-semibold',
-                                          active
-                                            ? 'text-rose-100'
-                                            : 'text-rose-600 dark:text-rose-300',
-                                        )}
-                                      >
+                                      <span className="ml-1 font-semibold text-danger">
                                         {vi ? '· đã hủy' : '· canceled'}
                                       </span>
                                     ) : null}
                                   </span>
                                 </span>
-                                {active ? (
-                                  <Check className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                                ) : null}
-                              </button>
+                                {active ? <Check className="mt-0.5 text-primary" /> : null}
+                              </Button>
                             </li>
                           )
                         })
                       )}
+                    {elsewhereGroups.map((row) => {
+                        const target = QUEUE_TABS.find((item) =>
+                          matchesTab(row, item.id),
+                        )
+                        return (
+                          <li key={`elsewhere-${row.id}`}>
+                            <Button
+                              variant="ghost"
+                              onClick={() => openGroupElsewhere(row)}
+                              className="h-auto w-full flex-col items-start gap-0 px-2.5 py-2 text-left text-ink"
+                            >
+                              <span className="block truncate font-mono text-sm font-semibold">
+                                {displayRef(row.groupCode)}
+                              </span>
+                              <span className="mt-0.5 block text-xs font-normal text-ink-muted">
+                                {platformLabel(row.platform)} ·{' '}
+                                {statusLabel(row.fulfillmentStatus, vi)} ·{' '}
+                                {vi ? 'ở tab ' : 'in tab '}
+                                {vi ? target?.labelVi : target?.labelEn}
+                              </span>
+                            </Button>
+                          </li>
+                        )
+                      })}
                     </ul>
       </div>
         ) : null}
@@ -1695,76 +1806,44 @@ export function WarehousePage() {
               </>
               )}
 
-              <div className="relative flex min-w-[10.5rem] max-w-[16rem] items-center gap-1.5">
-                <Warehouse className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-slate-400" />
-                {warehouses.length > 0 ? (
-                  <select
-                    value={warehouseId}
-                    onChange={(e) => {
-                      setWarehouseId(e.target.value)
-                      setWarehouseDraft(e.target.value)
-                      writeStoredWarehouseId(e.target.value)
-                    }}
-                    title={vi ? 'Kho đang lấy hàng' : 'Active warehouse'}
-                    className="h-9 w-full cursor-pointer appearance-none rounded-xl border border-slate-200 bg-white py-1 pr-7 pl-8 text-xs font-semibold text-slate-800 shadow-2xs dark:border-slate-700 dark:bg-surface-2 dark:text-slate-200"
-                  >
-                    {warehouses.map((row) => (
-                      <option key={row.id} value={row.id}>
-                        {row.warehouseCode} · {row.warehouseName}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <input
-                    value={warehouseDraft}
-                    onChange={(e) => setWarehouseDraft(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') applyWarehouseId()
-                    }}
-                    placeholder={vi ? 'ObjectId kho…' : 'Warehouse id…'}
-                    title={vi ? 'Kho đang lấy hàng' : 'Active warehouse'}
-                    className="h-9 w-full rounded-xl border border-slate-200 bg-white py-1 pr-2 pl-8 font-mono text-xs text-slate-800 shadow-2xs dark:border-slate-700 dark:bg-surface-2 dark:text-slate-200"
-                  />
-                )}
-                {warehouses.length === 0 ? (
-                  <button
-                    type="button"
-                    onClick={applyWarehouseId}
-                    className="h-9 shrink-0 rounded-lg bg-slate-900 px-2.5 text-[11px] font-semibold text-white cursor-pointer dark:bg-white dark:text-slate-900"
-                  >
-                    {vi ? 'Dùng' : 'Use'}
-                  </button>
-                ) : (
-                  <ChevronDown className="pointer-events-none absolute right-2 h-3.5 w-3.5 text-slate-400" />
-                )}
-              </div>
-
-              <button
-                type="button"
+              <Button
+                variant="secondary"
+                iconOnly
                 onClick={() => {
                   if (tab === 'returns') setReturnsRefresh((n) => n + 1)
                   else void loadGroups()
                 }}
                 title={vi ? 'Tải lại hàng đợi' : 'Reload queue'}
                 aria-label={vi ? 'Tải lại' : 'Reload'}
-                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 cursor-pointer hover:bg-slate-50 hover:text-slate-800 dark:border-slate-700 dark:bg-surface-2 dark:text-slate-300 dark:hover:text-white"
               >
-                <RefreshCw className="h-3.5 w-3.5" />
-              </button>
+                <RefreshCw />
+              </Button>
               </div>
         </div>
           </div>
 
           {warehouseListBlocked || !warehouseId ? (
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-ink-muted">
               {warehouseListBlocked
                 ? vi
                   ? 'Không tải được danh sách kho. Nhờ Admin kiểm tra quyền của tài khoản này.'
                   : 'Could not load warehouses. Ask an Admin to check this account’s access.'
                 : vi
-                  ? 'Chưa chọn kho: vẫn xem SKU, nhưng quét trừ tồn / báo thiếu cần warehouse_id.'
-                  : 'No warehouse selected: you can view SKUs, but pick/report-missing need warehouse_id.'}
+                  ? 'Chọn kho để quét lấy hàng hoặc báo thiếu.'
+                  : 'Choose a warehouse to scan items or report missing stock.'}
             </p>
+          ) : null}
+
+          {tab !== 'returns' &&
+          group?.warehouseId &&
+          warehouses.length > 0 &&
+          !usableWarehouseId(group.warehouseId, warehouses) &&
+          canPickItems(group.fulfillmentStatus) ? (
+            <div className="rounded-md border border-warning/40 bg-warning-soft px-3 py-2 text-sm text-warning">
+              {vi
+                ? 'Kho gắn với nhóm đơn này đã tắt. Đang dùng kho bạn chọn; nhóm chuyển sang kho đó khi quét món đầu tiên. Nếu đã quét dở ở kho cũ, nhờ Admin bật lại kho cũ.'
+                : 'The warehouse linked to this group is inactive. Your selected warehouse is used; the group moves to it on the first scan. If scanning already started there, ask an Admin to reactivate it.'}
+            </div>
           ) : null}
 
           {tab === 'returns' ? (
@@ -1777,59 +1856,50 @@ export function WarehousePage() {
             />
           ) : null}
 
-          {tab !== 'returns' && listError ? (
-            <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/30 dark:text-red-200">
-              {listError}
-          </div>
-          ) : null}
+          {tab !== 'returns' && listError ? <Alert tone="danger">{listError}</Alert> : null}
 
           {tab === 'returns' ? null : listLoading ? (
-            <div className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-500 dark:border-slate-800 dark:bg-surface-1">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              {vi ? 'Đang tải hàng đợi lấy hàng…' : 'Loading pick queue…'}
-            </div>
+            <LoadingSkeleton label={vi ? 'Đang tải hàng đợi lấy hàng…' : 'Loading pick queue…'} rows={4} className="rounded-lg border border-line bg-surface p-6" />
           ) : !selectedId ? (
-            <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-8 text-center dark:border-slate-700 dark:bg-surface-1">
-              <p className="font-semibold text-slate-800 dark:text-slate-100">
+            <div className="rounded-lg border border-dashed border-line bg-surface p-8 text-center">
+              <p className="font-semibold text-ink">
                 {vi ? 'Chưa có nhóm đơn' : 'No groups in this step'}
               </p>
-              <p className="mt-1 text-sm text-slate-500">
+              <p className="mt-1 text-sm text-ink-muted">
                 {vi
-                  ? 'Đơn mới hiện ngay khi có nhóm (không đợi duyệt thùng). Nếu trống: Admin sync Lazada và chờ cron backfill order_groups.'
-                  : 'New groups show as soon as they exist (no packing-plan gate). Empty? Admin syncs Lazada and wait for order-group backfill.'}
+                  ? 'Admin có thể bấm Đồng bộ đơn ở trang Đồng bộ sàn. Nhóm đơn mới sẽ hiện sau vài phút.'
+                  : 'An admin can sync orders on the Order sync page. New groups will appear in a few minutes.'}
               </p>
             </div>
           ) : (
             <>
-              <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-surface-1 sm:p-5">
+              <div className="rounded-lg border border-line bg-surface p-4 shadow-xs sm:p-5">
                 <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                   <div className="min-w-0 space-y-2">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded border border-slate-200 bg-slate-100 px-2 py-0.5 font-mono text-xs font-semibold text-slate-800 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100">
-                        {shortId(group?.id ?? selectedId)}
+                      <span className="rounded border border-line bg-surface-3 px-2 py-0.5 font-mono text-xs font-semibold text-ink">
+                        {displayRef(group?.groupCode)}
         </span>
-                      <span className="rounded-md bg-slate-100 px-2.5 py-0.5 text-xs font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                      <span className="rounded-md bg-surface-3 px-2.5 py-0.5 text-xs font-bold text-ink">
                         {platformLabel(group?.platform ?? '')}
         </span>
-                      <Badge tone={groupStatusTone(status)} className="font-semibold">
-                        {statusLabel(status, vi)}
-                      </Badge>
+                      <StatusBadge domain="group" status={status} locale={vi ? 'vi' : 'en'} className="font-semibold" />
                       {group && isPartiallyCanceledGroup(group) ? (
-                        <span className="rounded-md bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
+                        <span className="rounded-md bg-warning-soft px-2.5 py-0.5 text-xs font-bold text-warning">
                           {vi
                             ? `Một phần đã hủy (${group.canceledOrderCount}/${group.orderCount})`
                             : `Partially canceled (${group.canceledOrderCount}/${group.orderCount})`}
                         </span>
                       ) : null}
                       {group && isFullyInactiveGroup(group) ? (
-                        <span className="rounded-md bg-rose-100 px-2.5 py-0.5 text-xs font-bold text-rose-700 dark:bg-rose-950/40 dark:text-rose-300">
+                        <span className="rounded-md bg-danger-soft px-2.5 py-0.5 text-xs font-bold text-danger">
                           {vi
                             ? 'Không còn đơn để lấy'
                             : 'No packable orders left'}
                         </span>
                       ) : null}
                       {group?.orderPriority === 'express' ? (
-                        <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
+                        <span className="inline-flex items-center gap-1 rounded-md bg-warning-soft px-2 py-0.5 text-xs font-bold text-warning">
                           <Zap className="h-3 w-3" />
                           {vi ? 'Hỏa tốc' : 'Express'}
                         </span>
@@ -1848,13 +1918,13 @@ export function WarehousePage() {
                         ) : null
                       })()}
                       {group?.isOverdue ? (
-                        <span className="rounded-md bg-red-100 px-2 py-0.5 text-xs font-bold text-red-700 dark:bg-red-950/40 dark:text-red-300">
+                        <span className="rounded-md bg-danger-soft px-2 py-0.5 text-xs font-bold text-danger">
                           {vi ? 'Quá hạn' : 'Overdue'}
                         </span>
                       ) : null}
                       {group?.stockShortage ? (
                         <span
-                          className="rounded-md bg-red-100 px-2 py-0.5 text-xs font-bold text-red-700 dark:bg-red-950/40 dark:text-red-300"
+                          className="rounded-md bg-danger-soft px-2 py-0.5 text-xs font-bold text-danger"
                           title={group.stockShortageItems
                             .map(
                               (item) =>
@@ -1866,7 +1936,7 @@ export function WarehousePage() {
           </span>
                       ) : null}
                     </div>
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs text-ink-muted">
                       {group?.orderCount ?? 0} {vi ? 'đơn trong nhóm' : 'orders in group'}
                       {group?.packagingDeadline
                         ? ` · ${vi ? 'Hạn đóng' : 'Deadline'} ${formatDateTime(group.packagingDeadline)}`
@@ -1879,8 +1949,8 @@ export function WarehousePage() {
                           ? ' · Chưa có vị trí kệ'
                           : ' · No bin route yet'}
                     </p>
-                    {status === 'picked' ? (
-                      <p className="flex items-start gap-1.5 text-xs text-emerald-700 dark:text-emerald-300">
+                    {isHandoffStatus(status) ? (
+                      <p className="flex items-start gap-1.5 text-xs text-success">
                         <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                         {vi
                           ? 'Đã lấy xong — đưa khay sang bàn đóng gói (/app/packing).'
@@ -1888,7 +1958,7 @@ export function WarehousePage() {
                       </p>
                     ) : null}
                     {namesDiffer ? (
-                      <p className="flex items-start gap-1.5 text-xs text-amber-800 dark:text-amber-200">
+                      <p className="flex items-start gap-1.5 text-xs text-warning">
                         <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                         {vi
                           ? 'Nhóm có nhiều người nhận khác tên — chia hàng vào đúng khay A/B/C, không trộn khay.'
@@ -1896,23 +1966,22 @@ export function WarehousePage() {
                       </p>
                     ) : null}
                     {linkedHint && !combinedMode ? (
-                      <p className="text-[11px] text-slate-500">
+                      <p className="text-xs text-ink-muted">
                         {vi
                           ? `Có ${group?.linkedGroupCount ?? 0} nhóm liên kết — có thể lấy chung một vòng kho.`
                           : `${group?.linkedGroupCount ?? 0} linked groups — you can pick them in one warehouse walk.`}
                       </p>
                     ) : null}
-                    {canPickItems(status) &&
-                    (status === 'awaiting_packaging' || status === 'pending_approval') ? (
-                      <p className="flex items-start gap-1.5 text-xs text-sky-800 dark:text-sky-200">
+                    {status === 'awaiting_packaging' ? (
+                      <p className="flex items-start gap-1.5 text-xs text-info">
                         <Flag className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                         {vi
-                          ? 'Đơn mới: quét SKU/mã kệ để trừ tồn ngay.'
-                          : 'New group: scan SKU/bin to decrement stock now.'}
+                          ? 'Đang chờ bắt đầu lấy nên chưa quét được. Hệ thống tự chuyển sang «Đang lấy hàng», tải lại sau ít phút.'
+                          : 'Waiting for picking to start, so scanning is off. It switches to Picking automatically; reload in a few minutes.'}
                       </p>
                     ) : null}
                     {status === 'partial_needs_review' ? (
-                      <p className="flex items-start gap-1.5 text-xs text-amber-800 dark:text-amber-200">
+                      <p className="flex items-start gap-1.5 text-xs text-warning">
                         <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                         {vi
                           ? 'Đang chờ duyệt phần thiếu — kho không tiếp tục được.'
@@ -1922,36 +1991,30 @@ export function WarehousePage() {
       </div>
 
                   <div className="flex flex-wrap items-center gap-2 lg:justify-end">
-                    <div className="flex min-w-[12rem] flex-1 items-center gap-2.5 rounded-xl bg-slate-50/80 px-3 py-2 dark:bg-surface-2/50 sm:flex-none">
-                      <div className="flex h-9 w-9 items-center justify-center rounded-full bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-blue-300">
+                    <div className="flex min-w-[12rem] flex-1 items-center gap-2.5 rounded-md bg-surface-alt px-3 py-2 sm:flex-none">
+                      <div className="flex h-9 w-9 items-center justify-center rounded-full bg-primary-soft text-primary">
                         <Users className="h-4 w-4" />
                       </div>
                       <div className="min-w-0">
                         <p
-                          className="truncate text-sm font-bold text-slate-900 dark:text-slate-100"
-                          title={group?.assignedStaffId ?? undefined}
+                          className="truncate text-sm font-bold text-ink"
+                          title={assignedName}
                         >
                           {assignedName}
                         </p>
-                        <p className="text-[11px] text-slate-500">
+                        <p className="text-xs text-ink-muted">
                           {vi ? 'Nhân viên lấy hàng' : 'Assigned picker'}
                         </p>
                       </div>
                     </div>
-                    <button
-                      type="button"
-              onClick={() => {
+                    <Button
+                      variant={group?.assignedStaffId ? 'secondary' : 'primary'}
+                      icon={<UserCheck />}
+                      onClick={() => {
                         setAssignMode(group?.assignedStaffId ? 'manual' : 'auto')
                         setAssignOpen(true)
                       }}
-                      className={cn(
-                        'inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs cursor-pointer',
-                        group?.assignedStaffId
-                          ? 'border border-slate-200 bg-white font-semibold hover:bg-slate-50 dark:border-slate-600 dark:bg-surface-1'
-                          : 'bg-[var(--stage-pick)] font-semibold text-white shadow-sm hover:brightness-110',
-                      )}
                     >
-                      <UserCheck className="h-3.5 w-3.5" />
                       {group?.assignedStaffId
                         ? vi
                           ? 'Đổi người'
@@ -1959,22 +2022,18 @@ export function WarehousePage() {
                         : vi
                           ? 'Nhận việc'
                           : 'Claim'}
-                    </button>
-                    {linkedHint && canPickItems(status) ? (
-                      <button
-                        type="button"
+                    </Button>
+                    {linkedHint && isWarehousePickableStatus(status) ? (
+                      <Button
+                        variant="secondary"
+                        icon={<Layers />}
                         onClick={() => {
                           void (combinedMode ? stopCombinedPick() : startCombinedPick())
                         }}
                         disabled={busy}
-                        className={cn(
-                          'inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold cursor-pointer',
-                          combinedMode
-                            ? 'border border-teal-300 bg-teal-50 text-teal-900 hover:bg-teal-100 dark:border-teal-800 dark:bg-teal-950/40 dark:text-teal-200'
-                            : 'border border-slate-200 bg-white text-slate-800 hover:bg-slate-50 dark:border-slate-600 dark:bg-surface-1',
-                        )}
+                        aria-pressed={combinedMode}
+                        className={cn(combinedMode && 'border-primary bg-primary-soft text-primary')}
                       >
-                        <Layers className="h-3.5 w-3.5" />
                         {combinedMode
                           ? vi
                             ? `Đang lấy chung ${combinedIds?.length} nhóm`
@@ -1982,69 +2041,64 @@ export function WarehousePage() {
                           : vi
                             ? 'Lấy chung nhóm liên kết'
                             : 'Pick linked groups together'}
-                      </button>
+                      </Button>
                     ) : null}
-                    {canPickItems(status) ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMissingQty(Math.max(1, remainingForActive || 1))
-                          setMissingOpen(true)
-                        }}
-                        disabled={!activeLine || !warehouseId || busy}
-                        className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 text-xs font-semibold text-amber-900 cursor-pointer hover:bg-amber-100 disabled:opacity-50 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+                    {isWarehousePickableStatus(status) ? (
+                      <Button
+                        variant="secondary"
+                        icon={<Flag className="text-warning" />}
+                        onClick={() => openMissing(activeLine?.key)}
+                        disabled={!warehouseId || busy || missingCandidates.length === 0}
+                        title={
+                          missingCandidates.length === 0
+                            ? vi
+                              ? 'Đã lấy đủ, không còn sản phẩm nào để báo thiếu.'
+                              : 'Everything is picked — nothing to report.'
+                            : undefined
+                        }
                       >
-                        <Flag className="h-3.5 w-3.5" />
                         {vi ? 'Báo thiếu hàng' : 'Report missing'}
-                      </button>
+                      </Button>
                     ) : null}
                     {group && canReturn(status) ? (
-                      <button
-                        type="button"
-                        onClick={() => setReturnOpen(true)}
-            disabled={busy}
-                        className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-amber-300 bg-amber-50 px-3 text-xs font-semibold text-amber-900 cursor-pointer hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
-          >
+                      <Button variant="secondary" onClick={() => setReturnOpen(true)} disabled={busy}>
                         {vi ? 'Ghi nhận hoàn hàng' : 'Record return'}
-                      </button>
+                      </Button>
                     ) : null}
         </div>
                 </div>
           </div>
 
               {trays.length >= 2 ? (
-                <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-surface-1">
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                <div className="rounded-lg border border-line bg-surface p-4 shadow-xs">
+                  <h3 className="text-sm font-bold text-ink">
                     {vi ? 'Khay của nhóm' : 'Group trays'}
                   </h3>
-                  <p className="mt-0.5 text-[11px] text-slate-500">
+                  <p className="mt-0.5 text-xs text-ink-muted">
                     {vi
                       ? 'Mỗi đơn còn hiệu lực một khay. Số đã xếp là đếm tay trên phiên này, không lưu lên máy chủ.'
                       : 'One tray per active order. Counts stay on this session only.'}
                   </p>
-                  <div className="mt-3 overflow-x-auto">
-                    <table className="w-full text-left text-xs">
-                      <thead className="text-[11px] uppercase tracking-wide text-slate-500">
-                        <tr>
-                          <th className="pb-1.5 pr-3 font-semibold">{vi ? 'Khay' : 'Tray'}</th>
-                          <th className="pb-1.5 pr-3 font-semibold">{vi ? 'Người nhận' : 'Recipient'}</th>
-                          <th className="pb-1.5 pr-3 font-semibold">{vi ? 'Đơn' : 'Order'}</th>
-                          <th className="pb-1.5 text-right font-semibold">{vi ? 'Đã xếp / cần' : 'Placed / need'}</th>
-                        </tr>
-                      </thead>
-                      <tbody>
+                  <div className="mt-3">
+                    <Table dense className="[&_td]:px-3 [&_th]:px-3">
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>{vi ? 'Khay' : 'Tray'}</TableHead>
+                          <TableHead>{vi ? 'Người nhận' : 'Recipient'}</TableHead>
+                          <TableHead>{vi ? 'Đơn' : 'Order'}</TableHead>
+                          <TableHead numeric>{vi ? 'Đã xếp / cần' : 'Placed / need'}</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
                         {trays.map((tray) => {
                           const needed = trayNeeded(tray, lines)
                           const placed = trayPlaced(tray, trayCounts, lines)
                           return (
-                            <tr
+                            <TableRow
                               key={tray.key}
-                              className={cn(
-                                'border-t border-l-4 border-slate-100 dark:border-slate-800',
-                                recipientBorderClass(tray.recipientName),
-                              )}
+                              className={cn('border-l-4', recipientBorderClass(tray.recipientName))}
                             >
-                              <td className="py-1.5 pr-3">
+                              <TableCell>
                                 <span
                                   className={cn(
                                     'inline-flex min-w-6 justify-center rounded border px-1.5 py-0.5 font-bold',
@@ -2053,85 +2107,68 @@ export function WarehousePage() {
                                 >
                                   {tray.label}
                                 </span>
-                              </td>
-                              <td className="py-1.5 pr-3 font-medium text-slate-800 dark:text-slate-100">
-                                {tray.recipientName || '—'}
-                              </td>
-                              <td className="py-1.5 pr-3 font-mono text-slate-600 dark:text-slate-300">
-                                {combinedMode ? `${shortId(tray.groupId)} · ` : ''}
-                                {tray.orderCode || shortId(tray.orderId)}
-                              </td>
-                              <td
+                              </TableCell>
+                              <TableCell className="font-medium">{tray.recipientName || '—'}</TableCell>
+                              <TableCell className="font-mono text-ink-muted">
+                                {combinedMode && tray.groupCode ? `${displayRef(tray.groupCode)} · ` : ''}
+                                {displayRef(tray.orderCode)}
+                              </TableCell>
+                              <TableCell
+                                numeric
                                 className={cn(
-                                  'py-1.5 text-right font-mono font-semibold',
-                                  placed < needed ? 'text-amber-700 dark:text-amber-300' : 'text-emerald-700 dark:text-emerald-300',
+                                  'font-mono font-semibold',
+                                  placed < needed ? 'text-warning' : 'text-success',
                                 )}
                               >
                                 {placed}/{needed}
-                              </td>
-                            </tr>
+                              </TableCell>
+                            </TableRow>
                           )
                         })}
-                      </tbody>
-                    </table>
+                      </TableBody>
+                    </Table>
                   </div>
                 </div>
               ) : null}
 
-              {actionError ? (
-                <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/30 dark:text-red-200">
-                  {actionError}
-            </div>
-          ) : null}
-
-              {detailError ? (
-                <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/30 dark:text-red-200">
-                  {detailError}
-                </div>
-              ) : null}
+              {actionError ? <Alert tone="danger">{actionError}</Alert> : null}
+              {detailError ? <Alert tone="danger">{detailError}</Alert> : null}
 
               {detailLoading ? (
-                <div className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-500 dark:border-slate-800 dark:bg-surface-1">
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  {vi ? 'Đang tải danh sách lấy hàng…' : 'Loading picking list…'}
-                </div>
-              ) : lines.length === 0 ? (
-                <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-white px-6 py-14 text-center dark:border-slate-700 dark:bg-surface-1">
-                  <div className="mb-4 grid h-14 w-14 place-items-center rounded-2xl bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-300">
+                <LoadingSkeleton label={vi ? 'Đang tải danh sách lấy hàng…' : 'Loading picking list…'} rows={5} className="rounded-lg border border-line bg-surface p-6" />
+              ) : lines.length === 0 && detailError ? null : lines.length === 0 ? (
+                <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-line bg-surface px-6 py-14 text-center">
+                  <div className="mb-4 grid h-14 w-14 place-items-center rounded-lg bg-surface-3 text-ink-muted">
                     <PackageOpen className="h-7 w-7" strokeWidth={1.75} />
                   </div>
-                  <p className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                  <p className="text-base font-semibold text-ink">
                     {vi
                       ? 'Nhóm đơn này không còn SKU cần lấy'
                       : 'No SKUs left to pick in this group'}
                   </p>
-                  <p className="mt-1.5 max-w-md text-sm text-slate-500">
+                  <p className="mt-1.5 max-w-md text-sm text-ink-muted">
                     {vi
                       ? 'Đơn có thể đã hủy / sự cố logistics, hoặc đã lấy xong. Chuyển sang nhóm tiếp theo trong hàng đợi.'
                       : 'Orders may be canceled / logistics-blocked, or already picked. Move to the next group in the queue.'}
                   </p>
-                  <button
-                    type="button"
-                    onClick={goToNextGroup}
-                    className="mt-6 inline-flex h-11 items-center rounded-xl bg-slate-900 px-5 text-sm font-bold text-white cursor-pointer hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100"
-                  >
+                  <Button size="lg" className="mt-6" onClick={goToNextGroup}>
                     {vi ? 'Chuyển đơn tiếp theo' : 'Next order'}
-                  </button>
+                  </Button>
                 </div>
               ) : (
                 <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
                   <div className="space-y-3 lg:col-span-7">
                     {activeLine ? (
-                      <div className="rounded-2xl border border-slate-200/90 border-t-4 border-t-[var(--stage-pick)] bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-surface-1 sm:p-6">
+                      <div className="rounded-lg border border-line border-t-4 border-t-primary bg-surface p-5 shadow-sm sm:p-6">
                         <div className="flex items-start gap-3">
                           <SkuThumb sku={activeLine.sku} />
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-2">
-                              <h2 className="font-mono text-lg font-bold text-slate-900 dark:text-slate-100">
+                              <h2 className="font-mono text-lg font-bold text-ink">
                                 {activeLine.sku}
                               </h2>
                               {activeLine.is_fragile ? (
-                                <span className="rounded-md bg-rose-100 px-2 py-0.5 text-[11px] font-bold text-rose-700 dark:bg-rose-950/40 dark:text-rose-300">
+                                <span className="rounded-md bg-danger-soft px-2 py-0.5 text-xs font-bold text-danger">
                                   Fragile
                                 </span>
                               ) : null}
@@ -2142,7 +2179,7 @@ export function WarehousePage() {
                                 zoneCode={activeLine.zone_code}
                               />
                               {activeLine.oldest_lot ? (
-                                <p className="mt-1 text-[11px] text-slate-500">
+                                <p className="mt-1 text-xs text-ink-muted">
                                   {formatLotReceived(
                                     activeLine.oldest_lot.lot_code,
                                     activeLine.oldest_lot.received_at,
@@ -2157,7 +2194,7 @@ export function WarehousePage() {
                                 combined={combinedMode}
                               />
                             </div>
-                            <p className="mt-1.5 text-[11px] text-slate-500">
+                            <p className="mt-1.5 text-xs text-ink-muted">
                               {formatDimsCm(activeLine.length_cm, activeLine.width_cm, activeLine.height_cm)}
                 {' · '}
                               {formatKg(activeLine.weight_kg)}
@@ -2168,20 +2205,19 @@ export function WarehousePage() {
             </div>
           </div>
 
-                        <div className="mt-5 space-y-3 rounded-xl border border-blue-200/80 bg-blue-50/40 p-3.5 dark:border-blue-900/60 dark:bg-blue-950/20 sm:p-4">
+                        <div className="mt-5 space-y-3 rounded-md border border-line bg-surface-alt p-3.5 sm:p-4">
                           <div>
                             <label
                               htmlFor="barcode-input"
-                              className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                              className="block text-xs font-medium text-ink"
                             >
                               {vi
                                 ? 'Quét mã kệ/SKU'
                                 : 'Scan bin code or SKU (type if the label is unreadable)'}
                             </label>
-                            <div className="mt-1.5 flex items-center gap-2 rounded-lg border border-blue-300 bg-white px-3 py-2.5 shadow-2xs focus-within:ring-2 focus-within:ring-blue-300 dark:border-blue-800 dark:bg-surface-2">
-                              <input
+                            <div className="mt-1.5 flex items-center gap-2">
+                              <Input
                                 id="barcode-input"
-                                type="text"
                                 value={scanInput}
                                 onChange={(e) => {
                                   const value = e.target.value
@@ -2198,32 +2234,38 @@ export function WarehousePage() {
                                     if (canConfirmItem) void handlePickItem()
                                   }
                                 }}
-                                placeholder={activeLine.bin_location_id ? activeLine.bin_code || activeLine.sku : ''}
+                                placeholder={
+                                  activeLine.bin_location_id
+                                    ? `${vi ? 'Quét hoặc nhập' : 'Scan or type'} ${activeLine.bin_code || activeLine.sku}`
+                                    : ''
+                                }
                                 disabled={!canPickItems(status) || !activeLine.bin_location_id}
-                                className="min-w-0 flex-1 bg-transparent font-mono text-base font-semibold text-slate-800 focus:outline-none dark:text-slate-100"
+                                // Chữ gợi ý nhỏ, nhạt, không đậm để không bị tưởng là mã đã quét.
+                                className="h-12 min-w-0 flex-1 font-mono text-base font-semibold placeholder:font-sans placeholder:text-sm placeholder:font-normal"
                               />
                               {isVerified ? (
-                                <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-emerald-100 px-2 py-1 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+                                <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-success-soft px-2 py-1 text-xs font-semibold text-success">
                                   <Check className="h-3 w-3 stroke-[3]" />
                                   {scanMatch ? pickScanLabel(scanMatch, vi) : vi ? 'Đã khớp' : 'Matched'}
                                 </span>
                               ) : (
-              <button
-                type="button"
-              onClick={() => {
+                                <Button
+                                  variant="secondary"
+                                  size="lg"
+                                  className="h-12 shrink-0"
+                                  onClick={() => {
                                     setScanInput(activeLine.sku)
                                     setScanMethod('manual')
                                   }}
                                   disabled={!canPickItems(status) || !activeLine.bin_location_id}
-                                  className="inline-flex shrink-0 items-center rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-800 cursor-pointer hover:bg-amber-100 disabled:opacity-50 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
                                 >
                                   {vi ? 'Nhập SKU' : 'Type SKU'}
-              </button>
+                                </Button>
                               )}
-          </div>
+                            </div>
           </div>
                           {scanMatch?.kind === 'other_bin' ? (
-                            <p className="text-xs font-medium text-amber-800 dark:text-amber-300">
+                            <p className="text-xs font-medium text-warning">
                               {vi
                                 ? `Lấy từ ô ${scanMatch.code} (còn ${String(scanMatch.quantityOnHand)}) thay ô chính ${activeLine.bin_code || '—'}.`
                                 : `Picking from bin ${scanMatch.code} (${String(scanMatch.quantityOnHand)} left) instead of main bin ${activeLine.bin_code || '—'}.`}
@@ -2232,59 +2274,50 @@ export function WarehousePage() {
 
                           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-end">
                             <div className="flex flex-col items-center gap-1 sm:items-start">
-                              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                              <span className="text-xs font-medium text-ink-muted">
                                 {vi ? 'Lấy lần này / còn cần' : 'This pick / still needed'}
                               </span>
                               <div className="flex items-center justify-center gap-1 sm:justify-start">
-                              <button
-                                type="button"
+                              <Button
+                                variant="secondary"
+                                iconOnly
+                                aria-label={vi ? 'Giảm số lượng' : 'Decrease'}
                                 onClick={() => setCurrentQty((prev) => Math.max(1, prev - 1))}
                                 disabled={currentQty <= 1 || !canPickItems(status)}
-                                className="flex h-12 w-12 items-center justify-center rounded-lg border border-slate-200 bg-white cursor-pointer disabled:opacity-40 dark:border-slate-700 dark:bg-surface-1"
+                                className="size-12"
                               >
-                                <Minus className="h-4 w-4" />
-                              </button>
-                              <div className="flex h-12 min-w-[96px] items-baseline justify-center gap-1 rounded-lg border border-slate-200 bg-white px-3 pt-2.5 font-mono dark:border-slate-700 dark:bg-surface-1">
+                                <Minus />
+                              </Button>
+                              <div className="flex h-12 min-w-[96px] items-baseline justify-center gap-1 rounded-lg border border-line bg-surface px-3 pt-2.5 font-mono">
                                 <span className="text-lg font-bold leading-none">{currentQty}</span>
-                                <span className="text-sm text-slate-400">/ {remainingForActive}</span>
+                                <span className="text-sm text-ink-subtle">/ {remainingForActive}</span>
             </div>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setCurrentQty((prev) => Math.min(remainingForActive, prev + 1))
-                                }
-                                disabled={
-                                  currentQty >= remainingForActive || !canPickItems(status)
-                                }
-                                className="flex h-12 w-12 items-center justify-center rounded-lg border border-slate-200 bg-white cursor-pointer disabled:opacity-40 dark:border-slate-700 dark:bg-surface-1"
+                              <Button
+                                variant="secondary"
+                                iconOnly
+                                aria-label={vi ? 'Tăng số lượng' : 'Increase'}
+                                onClick={() => setCurrentQty((prev) => Math.min(remainingForActive, prev + 1))}
+                                disabled={currentQty >= remainingForActive || !canPickItems(status)}
+                                className="size-12"
                               >
-                                <Plus className="h-4 w-4" />
-                              </button>
+                                <Plus />
+                              </Button>
                               </div>
                             </div>
-                            <button
-                              type="button"
+                            <Button
                               disabled={!canConfirmItem}
+                              loading={busy}
+                              icon={<CheckCircle2 />}
                               onClick={() => void handlePickItem()}
-                              className={cn(
-                                'flex h-12 w-full items-center justify-center gap-2 rounded-lg px-3 text-base font-semibold',
-                                canConfirmItem
-                                  ? 'bg-[var(--stage-pick)] text-white shadow-sm cursor-pointer hover:brightness-110'
-                                  : 'cursor-not-allowed border border-slate-200 bg-slate-100 text-slate-400 dark:border-slate-700 dark:bg-slate-800',
-                              )}
+                              className="h-12 w-full text-base"
                             >
-                              {busy ? (
-                                <Loader2 className="h-4 w-4 animate-spin" />
-                              ) : (
-                                <CheckCircle2 className="h-4 w-4" />
-                              )}
                               {busy ? (vi ? 'Đang ghi…' : 'Saving…') : vi ? 'Xác nhận lấy' : 'Confirm SKU pick'}
-                            </button>
+                            </Button>
                           </div>
                         </div>
 
                         {!canConfirmItem && canPickItems(status) ? (
-                          <p className="mt-2 text-[11px] text-slate-400">
+                          <p className="mt-2 text-xs text-ink-subtle">
                             {!warehouseId
                               ? vi
                                 ? 'Cần mã kho trước khi trừ tồn.'
@@ -2302,13 +2335,13 @@ export function WarehousePage() {
           ) : null}
                         {activeLine.bin_location_id && isBinAssigned(activeLine.bin_code) ? (
                           <div className="mt-4">
-                            <p className="mb-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                            <p className="mb-1.5 text-xs font-medium text-ink-muted">
                               {vi ? 'Mã kệ để đối chiếu khi quét' : 'Bin code to match when scanning'}
                             </p>
                             <BarcodeGraphic code={activeLine.bin_code} />
                           </div>
                         ) : (
-                          <div className="mt-5 rounded-xl border border-dashed border-amber-200 bg-amber-50/60 px-3 py-2.5 text-center text-[11px] font-medium text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/20 dark:text-amber-300">
+                          <div className="mt-5 rounded-md border border-dashed border-warning/40 bg-warning-soft px-3 py-2.5 text-center text-xs font-medium text-warning">
                             {vi
                               ? 'SKU chưa được gán ô — liên hệ Admin. Nút quét đang khóa.'
                               : 'This SKU has no bin. Scanning is locked until an admin assigns one.'}
@@ -2317,7 +2350,7 @@ export function WarehousePage() {
 
                       </div>
                     ) : (
-                      <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-8 text-center text-sm text-slate-500 dark:border-slate-700 dark:bg-surface-1">
+                      <div className="rounded-lg border border-dashed border-line bg-surface p-8 text-center text-sm text-ink-muted">
                         {vi
                           ? 'Chọn một SKU trong danh sách bên phải để bắt đầu quét.'
                           : 'Select a SKU from the list to start scanning.'}
@@ -2326,24 +2359,24 @@ export function WarehousePage() {
                   </div>
 
                   <div className="lg:col-span-5">
-                    <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-surface-1 sm:p-6 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto">
-                      <div className="border-b border-slate-100 pb-3 dark:border-slate-800">
-                        <h3 className="font-bold text-slate-900 dark:text-slate-100">
+                    <div className="rounded-lg border border-line bg-surface p-5 shadow-sm sm:p-6 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto">
+                      <div className="border-b border-line pb-3">
+                        <h3 className="font-bold text-ink">
                           {vi ? 'Danh sách lấy hàng' : 'Picking list'}
                         </h3>
-                        <p className="mt-0.5 text-xs text-slate-500">
+                        <p className="mt-0.5 text-xs text-ink-muted">
                           {pickedCount}/{lines.length} SKU · {pickedUnits}/{totalUnits}{' '}
                           {vi ? 'sản phẩm' : 'units'}
                         </p>
                         <div
-                          className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800"
+                          className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-3"
                           role="progressbar"
                           aria-valuemin={0}
                           aria-valuemax={totalUnits}
                           aria-valuenow={pickedUnits}
                         >
                           <div
-                            className="h-full rounded-full bg-emerald-500 transition-[width]"
+                            className="h-full rounded-full bg-success transition-[width]"
                             style={{
                               width: `${totalUnits > 0 ? Math.min(100, Math.round((pickedUnits / totalUnits) * 100)) : 0}%`,
                             }}
@@ -2355,32 +2388,33 @@ export function WarehousePage() {
                           const done = line.qtyPicked >= line.quantity
                           const selected = line.key === activeLine?.key
                           return (
-                            <button
+                            <Button
                               key={line.key}
-                              type="button"
+                              variant="ghost"
                               onClick={() => selectLine(line)}
+                              aria-pressed={selected}
                               className={cn(
-                                'flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left cursor-pointer transition-colors',
+                                'h-auto w-full justify-start gap-3 border px-3 py-2.5 text-left font-normal text-ink [&_svg]:size-3.5',
                                 selected
-                                  ? 'border-blue-400 bg-blue-50 ring-1 ring-blue-300 dark:border-blue-700 dark:bg-blue-950/30'
+                                  ? 'border-primary bg-primary-soft hover:bg-primary-soft'
                                   : done
-                                    ? 'border-emerald-200 bg-emerald-50/50 dark:border-emerald-900/60 dark:bg-emerald-950/20'
-                                    : 'border-slate-200 bg-white hover:bg-slate-50 dark:border-slate-700 dark:bg-surface-2',
+                                    ? 'border-success/40 bg-success-soft hover:bg-success-soft'
+                                    : 'border-line bg-surface',
                               )}
                             >
                               {done ? (
-                                <div className="flex h-6 w-6 items-center justify-center rounded-full bg-[#16a34a] text-white">
+                                <div className="flex h-6 w-6 items-center justify-center rounded-full bg-success text-white">
                                   <Check className="h-3.5 w-3.5 stroke-[3]" />
                                 </div>
                               ) : (
-                                <div className="h-6 w-6 rounded-full border-2 border-slate-300 dark:border-slate-600" />
+                                <div className="h-6 w-6 rounded-full border-2 border-line-strong" />
                               )}
                               <div className="min-w-0 flex-1">
-                                <p className="truncate font-mono text-xs font-bold text-slate-900 dark:text-slate-100">
+                                <p className="truncate font-mono text-xs font-bold text-ink">
                                   {line.sku}
                                 </p>
                                 {line.master_sku ? (
-                                  <p className="truncate text-[10px] font-medium text-blue-700 dark:text-blue-300">
+                                  <p className="truncate text-xs font-medium text-primary">
                                     {vi ? 'Tồn chung' : 'Pooled'} {line.master_sku}
                                   </p>
                                 ) : null}
@@ -2391,7 +2425,7 @@ export function WarehousePage() {
                                   />
                                 </div>
                                 {line.oldest_lot ? (
-                                  <p className="mt-0.5 truncate text-[10px] text-slate-500">
+                                  <p className="mt-0.5 truncate text-xs text-ink-muted">
                                     {formatLotReceived(
                                       line.oldest_lot.lot_code,
                                       line.oldest_lot.received_at,
@@ -2406,7 +2440,7 @@ export function WarehousePage() {
                                   combined={combinedMode}
                                 />
                                 {line.other_bins.length > 0 ? (
-                                  <p className="mt-0.5 truncate text-[10px] text-slate-500">
+                                  <p className="mt-0.5 truncate text-xs text-ink-muted">
                                     {vi ? 'Ô khác' : 'Also at'}{' '}
                                     {line.other_bins
                                       .map((bin) => `${bin.bin_code} (${bin.quantity_on_hand})`)
@@ -2414,17 +2448,19 @@ export function WarehousePage() {
                                   </p>
                                 ) : null}
               </div>
-                              <span className="shrink-0 font-mono text-xs font-bold text-slate-700 dark:text-slate-200">
+                              <span className="shrink-0 font-mono text-xs font-bold text-ink">
                                 {line.qtyPicked}/{line.quantity}
                               </span>
-                            </button>
+                            </Button>
                           )
                         })}
                       </div>
                       {group && warehouseId ? (
-                        <div className="mt-4 border-t border-slate-100 pt-4 dark:border-slate-800">
-                          <button
-                            type="button"
+                        <div className="mt-4 border-t border-line pt-4">
+                          <Button
+                            variant="secondary"
+                            icon={<Printer />}
+                            className="w-full"
                             onClick={() => {
                               const ids = combinedMode
                                 ? (combinedIds ?? [group.id])
@@ -2441,9 +2477,7 @@ export function WarehousePage() {
                                 }
                               })()
                             }}
-                            className="flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-800 cursor-pointer hover:bg-slate-50 dark:border-slate-700 dark:bg-surface-2 dark:text-slate-100"
                           >
-                            <Printer className="h-4 w-4 shrink-0" />
                             {combinedMode
                               ? vi
                                 ? `In lần lượt ${combinedIds?.length} nhóm`
@@ -2451,13 +2485,15 @@ export function WarehousePage() {
                               : vi
                                 ? 'In danh sách lấy hàng'
                                 : 'Print picking list'}
-                          </button>
+                          </Button>
                         </div>
                       ) : null}
                       {completeTargets.length > 0 ? (
-                        <div className="mt-4 border-t border-slate-100 pt-4 dark:border-slate-800">
-                          <button
-                            type="button"
+                        <div className="mt-4 border-t border-line pt-4">
+                          <Button
+                            size="lg"
+                            icon={<CheckCircle2 />}
+                            className="h-11 w-full whitespace-nowrap"
                             onClick={() => setCompleteOpen(true)}
                             disabled={
                               busy ||
@@ -2473,14 +2509,7 @@ export function WarehousePage() {
                                   : 'Claim the batch before completing pick'
                                 : undefined
                             }
-                            className={cn(
-                              'flex h-11 w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl px-4 text-sm font-semibold shadow-xs',
-                              completeTargets.every((row) => row.assignedStaffId)
-                                ? 'bg-emerald-600 text-white cursor-pointer hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50'
-                                : 'cursor-not-allowed border border-slate-200 bg-slate-100 text-slate-400 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-500',
-                            )}
                           >
-                            <CheckCircle2 className="h-4 w-4 shrink-0" />
                             {completeTargets.length > 1
                               ? vi
                                 ? `Hoàn tất ${completeTargets.length} nhóm`
@@ -2488,8 +2517,8 @@ export function WarehousePage() {
                               : vi
                                 ? 'Hoàn tất lấy hàng'
                                 : 'Complete picking'}
-                          </button>
-                          <p className="mt-2 text-center text-[11px] leading-4 text-slate-500">
+                          </Button>
+                          <p className="mt-2 text-center text-xs leading-4 text-ink-muted">
                             {completeTargets.some((row) => !row.assignedStaffId)
                               ? vi
                                 ? 'Nhận việc trước, rồi bấm nút này để chuyển đơn sang đóng gói.'
@@ -2513,344 +2542,227 @@ export function WarehousePage() {
         </div>
           </div>
 
-      {toast ? (
-        <div className="fixed bottom-5 right-5 z-50 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-medium text-white shadow-lg dark:bg-white dark:text-slate-900">
-          {toast}
-        </div>
+
+
+      {missingKey ? (
+        <ReportMissingDialog
+          vi={vi}
+          candidates={missingCandidates}
+          initialKey={missingKey}
+          busy={busy}
+          canSubmit={Boolean(warehouseId)}
+          error={missingError}
+          onClose={() => setMissingKey(null)}
+          onSubmit={(candidate, quantity, note) =>
+            void handleReportMissing(candidate, quantity, note)
+          }
+        />
       ) : null}
 
-      <Dialog open={missingOpen} onOpenChange={setMissingOpen}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>{vi ? 'Báo thiếu hàng' : 'Report missing item'}</DialogTitle>
-            <DialogDescription>
-              {vi
-                ? 'Đơn sẽ chuyển sang «Thiếu hàng — cần duyệt». Chủ shop nhận thông báo ngay. Bạn không tự quyết định giao thiếu.'
-                : 'The group moves to partial review. Store Owner is notified. You cannot ship short on your own.'}
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-3 text-sm">
-            <p className="font-mono font-semibold">{activeLine?.sku}</p>
-            <label className="block text-xs font-medium">
-              {vi ? 'Số lượng còn thiếu' : 'Missing quantity'}
-              <input
-                type="number"
-                min={1}
-                value={missingQty}
-                onChange={(e) => setMissingQty(Math.max(1, Number(e.target.value) || 1))}
-                className="mt-1 h-9 w-full rounded-lg border border-slate-200 px-2.5 dark:border-slate-700 dark:bg-surface-2"
-              />
-            </label>
-            <label className="block text-xs font-medium">
-              {vi ? 'Ghi chú (không bắt buộc)' : 'Note (optional)'}
-              <textarea
-                value={missingNote}
-                onChange={(e) => setMissingNote(e.target.value)}
-                rows={3}
-                className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-2 dark:border-slate-700 dark:bg-surface-2"
-              />
-            </label>
-          </div>
-          <DialogFooter>
-            <button
-              type="button"
-              onClick={() => setMissingOpen(false)}
-              className="h-9 rounded-lg border border-slate-200 px-3 text-sm font-semibold cursor-pointer dark:border-slate-700"
-            >
-              {vi ? 'Hủy' : 'Cancel'}
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleReportMissing()}
-              disabled={busy || !warehouseId}
-              className="h-9 rounded-lg bg-amber-600 px-3 text-sm font-semibold text-white cursor-pointer hover:bg-amber-700 disabled:opacity-50"
-            >
-              {vi ? 'Gửi báo cáo' : 'Submit'}
-            </button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={completeOpen} onOpenChange={setCompleteOpen}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>{vi ? 'Hoàn tất lấy hàng' : 'Complete picking'}</DialogTitle>
-            <DialogDescription>
-              {allScanned
-                ? vi
-                  ? 'Đã quét đủ mọi SKU trên phiên này. Xác nhận chuyển nhóm sang «Đã lấy xong».'
-                  : 'Every SKU is scanned in this session. Confirm moving the group to picked.'
-                : vi
-                  ? `Mới quét ${pickedCount}/${lines.length} SKU. Vẫn có thể xác nhận cả nhóm (Cách B — không theo dõi từng món).`
-                  : `${pickedCount}/${lines.length} SKUs scanned. You can still complete the whole group (simple path).`}
-            </DialogDescription>
-          </DialogHeader>
-          {trayShortfalls.length > 0 ? (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
-              {vi
-                ? `Còn ${trayShortfalls.length} khay chưa xếp đủ (${trayShortfalls
-                    .map((tray) => tray.label)
-                    .join(', ')}). Đây chỉ là đếm tay trên phiên — vẫn có thể hoàn tất.`
-                : `${trayShortfalls.length} tray(s) still short (${trayShortfalls
-                    .map((tray) => tray.label)
-                    .join(', ')}). Session-only counts — you can still complete.`}
-            </div>
-          ) : null}
-          <DialogFooter>
-              <button
-                type="button"
-              onClick={() => setCompleteOpen(false)}
-              className="h-9 rounded-lg border border-slate-200 px-3 text-sm font-semibold cursor-pointer dark:border-slate-700"
-            >
-              {vi ? 'Hủy' : 'Cancel'}
-              </button>
-            <button
-              type="button"
-              onClick={() => void handleCompletePick()}
-              disabled={busy}
-              className="h-9 rounded-lg bg-[var(--stage-pick)] px-3 text-sm font-semibold text-white cursor-pointer hover:brightness-110 disabled:opacity-50"
-            >
-              {vi ? 'Xác nhận đã lấy xong' : 'Mark picked'}
-            </button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog
-        open={trayPickOpen}
-        onOpenChange={(open) => {
-          setTrayPickOpen(open)
-          if (!open) setPendingTray(null)
-        }}
+      <ConfirmDialog
+        open={completeOpen}
+        title={vi ? 'Hoàn tất lấy hàng' : 'Complete picking'}
+        description={
+          allScanned
+            ? vi
+              ? 'Đã quét đủ mọi SKU trên phiên này. Xác nhận chuyển nhóm sang «Đã lấy xong».'
+              : 'Every SKU is scanned in this session. Confirm moving the group to picked.'
+            : vi
+              ? `Mới quét ${pickedCount}/${lines.length} SKU. Vẫn có thể xác nhận cả nhóm (Cách B — không theo dõi từng món).`
+              : `${pickedCount}/${lines.length} SKUs scanned. You can still complete the whole group (simple path).`
+        }
+        confirmLabel={vi ? 'Xác nhận đã lấy xong' : 'Mark picked'}
+        cancelLabel={vi ? 'Hủy' : 'Cancel'}
+        loading={busy}
+        onConfirm={() => void handleCompletePick()}
+        onCancel={() => setCompleteOpen(false)}
       >
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>{vi ? 'Xếp vào khay nào?' : 'Which tray?'}</DialogTitle>
-            <DialogDescription>
-              {vi
-                ? 'SKU này thuộc nhiều đơn. Chọn khay (đơn) vừa lấy, rồi đếm sẽ cộng vào khay đó. Không gửi lên máy chủ.'
-                : 'This SKU belongs to more than one order. Pick the tray you just filled. Counts stay on this session.'}
-            </DialogDescription>
-          </DialogHeader>
-          {(() => {
-            const line = lines.find((row) => row.key === pendingTray?.lineKey)
-            const allocations = line?.order_allocations ?? []
-            return (
-              <div className="space-y-2">
-                <p className="font-mono text-sm font-semibold">{line?.sku}</p>
-                <p className="text-xs text-slate-500">
-                  {vi
-                    ? `Vừa quét ${pendingTray?.qty ?? 0} cái.`
-                    : `Just scanned ${pendingTray?.qty ?? 0}.`}
-                </p>
-                {allocations.map((row) => {
-                  const tray = trays.find(
-                    (item) =>
-                      item.groupId === line?.group_id && item.orderId === row.order_id,
-                  )
-                  const placed = line
-                    ? (trayCounts[trayCountKey(line, row.order_id)] ?? 0)
-                    : 0
-                  const selected = selectedTrayOrderId === row.order_id
-                  return (
-                    <button
-                      key={row.order_id}
-                      type="button"
-                      onClick={() => setSelectedTrayOrderId(row.order_id)}
-                      className={cn(
-                        'flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left text-sm cursor-pointer',
-                        selected
-                          ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/40'
-                          : 'border-slate-200 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800',
-                        recipientChipClass(row.recipient_name),
-                      )}
-                    >
-                      <span>
-                        <span className="font-bold">{tray?.label ?? '?'}</span>
-                        {' · '}
-                        {row.recipient_name || '—'}
-                        <span className="mt-0.5 block font-mono text-[11px] text-slate-500">
-                          {combinedMode && line ? `${shortId(line.group_id)} · ` : ''}
-                          {row.platform_order_id}
-                        </span>
-                      </span>
-                      <span className="font-mono text-xs font-semibold">
-                        {placed}/{row.quantity}
-                      </span>
-                    </button>
-                  )
-                })}
-              </div>
-            )
-          })()}
-          <DialogFooter>
-            <button
-              type="button"
+        {trayShortfalls.length > 0 ? (
+          <Alert tone="warning" className="mt-3">
+            {vi
+              ? `Còn ${trayShortfalls.length} khay chưa xếp đủ (${trayShortfalls
+                  .map((tray) => tray.label)
+                  .join(', ')}). Đây chỉ là đếm tay trên phiên — vẫn có thể hoàn tất.`
+              : `${trayShortfalls.length} tray(s) still short (${trayShortfalls
+                  .map((tray) => tray.label)
+                  .join(', ')}). Session-only counts — you can still complete.`}
+          </Alert>
+        ) : null}
+      </ConfirmDialog>
+
+      <Modal
+        open={trayPickOpen}
+        onClose={() => {
+          setTrayPickOpen(false)
+          setPendingTray(null)
+        }}
+        closeLabel={vi ? 'Đóng' : 'Close'}
+        title={vi ? 'Xếp vào khay nào?' : 'Which tray?'}
+        description={
+          vi
+            ? 'SKU này thuộc nhiều đơn. Chọn khay (đơn) vừa lấy, rồi đếm sẽ cộng vào khay đó. Không gửi lên máy chủ.'
+            : 'This SKU belongs to more than one order. Pick the tray you just filled. Counts stay on this session.'
+        }
+        footer={
+          <>
+            <Button
+              variant="secondary"
               onClick={() => {
                 setTrayPickOpen(false)
                 setPendingTray(null)
               }}
-              className="h-9 rounded-lg border border-slate-200 px-3 text-sm font-semibold cursor-pointer dark:border-slate-700"
             >
               {vi ? 'Bỏ qua' : 'Skip'}
-            </button>
-            <button
-              type="button"
-              onClick={confirmTrayPick}
-              disabled={!selectedTrayOrderId}
-              className="h-9 rounded-lg bg-[var(--stage-pick)] px-3 text-sm font-semibold text-white cursor-pointer hover:brightness-110 disabled:opacity-50"
-            >
+            </Button>
+            <Button onClick={confirmTrayPick} disabled={!selectedTrayOrderId}>
               {vi ? 'Xếp vào khay' : 'Assign tray'}
-            </button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={returnOpen} onOpenChange={setReturnOpen}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>{vi ? 'Ghi nhận hoàn hàng' : 'Record return'}</DialogTitle>
-            <DialogDescription>
-              {vi
-                ? 'Dùng khi hàng hoàn về kho (sau shipped/delivered). Không dùng lúc đang lấy hàng — lúc đó hãy báo thiếu hàng.'
-                : 'For goods returning after ship/deliver. During picking, report missing instead.'}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <button
-              type="button"
-              onClick={() => setReturnOpen(false)}
-              className="h-9 rounded-lg border border-slate-200 px-3 text-sm font-semibold cursor-pointer dark:border-slate-700"
-            >
-              {vi ? 'Hủy' : 'Cancel'}
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleReturn()}
-              disabled={busy}
-              className="h-9 rounded-lg bg-amber-600 px-3 text-sm font-semibold text-white cursor-pointer hover:bg-amber-700 disabled:opacity-50"
-            >
-              {vi ? 'Xác nhận hoàn' : 'Confirm return'}
-            </button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {assignOpen ? (
-        <div className="fixed inset-0 z-40 flex items-end justify-center bg-slate-950/40 p-4 sm:items-center">
-          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-4 shadow-xl dark:border-slate-700 dark:bg-surface-1">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold">
-                {vi ? 'Phân công nhân viên kho' : 'Assign warehouse staff'}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setAssignOpen(false)}
-                className="rounded-md p-1 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                <X className="h-4 w-4" />
-              </button>
-          </div>
-            <div className="mt-3 flex gap-2">
-              <button
-                type="button"
-                onClick={() => setAssignMode('auto')}
-                className={cn(
-                  'h-8 rounded-lg px-3 text-xs font-semibold cursor-pointer',
-                  assignMode === 'auto'
-                    ? 'bg-emerald-600 text-white'
-                    : 'bg-slate-100 dark:bg-slate-800',
-                )}
-              >
-                {vi ? 'Tự động (ít việc nhất)' : 'Auto (least busy)'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setAssignMode('manual')}
-                className={cn(
-                  'h-8 rounded-lg px-3 text-xs font-semibold cursor-pointer',
-                  assignMode === 'manual'
-                    ? 'bg-blue-600 text-white'
-                    : 'bg-slate-100 dark:bg-slate-800',
-                )}
-              >
-                {vi ? 'Chọn tay' : 'Manual'}
-              </button>
-        </div>
-            {assignMode === 'manual' ? (
-              <div className="mt-3 space-y-2">
-                <input
-                  value={staffQuery}
-                  onChange={(e) => setStaffQuery(e.target.value)}
-                  placeholder={vi ? 'Tìm tên hoặc email' : 'Search name or email'}
-                  className="h-9 w-full rounded-lg border border-slate-200 px-2.5 text-sm dark:border-slate-700 dark:bg-surface-2"
-                />
-                <div className="max-h-56 space-y-1 overflow-auto">
-                  {staffLoading ? (
-                    <p className="p-3 text-xs text-slate-500">{vi ? 'Đang tìm…' : 'Searching…'}</p>
-                  ) : staffList.length === 0 ? (
-                    <p className="p-3 text-xs text-slate-400">
-                      {vi ? 'Không tìm thấy nhân viên kho.' : 'No warehouse staff found.'}
-                    </p>
-                  ) : (
-                    staffList.map((staff) => (
-                      <label
-                        key={staff.staffId}
-                        className={cn(
-                          'flex cursor-pointer items-center justify-between rounded-lg border px-3 py-2 text-xs',
-                          selectedStaffId === staff.staffId
-                            ? 'border-blue-400 bg-blue-50 dark:border-blue-700 dark:bg-blue-950/30'
-                            : 'border-slate-200 dark:border-slate-700',
-                        )}
-                      >
-                        <span>
-                          <span className="font-semibold">{staff.fullName}</span>
-                          <span className="ml-2 text-slate-500">{staff.email}</span>
-                        </span>
-                        <span className="flex items-center gap-2">
-                          <span className="text-slate-500">
-                            {staff.activeWorkload} {vi ? 'việc' : 'jobs'}
-                          </span>
-                          <input
-                            type="radio"
-                            name="staff"
-                            checked={selectedStaffId === staff.staffId}
-                            onChange={() => setSelectedStaffId(staff.staffId)}
-                          />
-                        </span>
-                      </label>
-                    ))
-                  )}
-                </div>
-              </div>
-            ) : (
-              <p className="mt-3 text-xs text-slate-500">
+            </Button>
+          </>
+        }
+      >
+        {(() => {
+          const line = lines.find((row) => row.key === pendingTray?.lineKey)
+          const allocations = line?.order_allocations ?? []
+          return (
+            <div className="space-y-2">
+              <p className="font-mono text-sm font-semibold">{line?.sku}</p>
+              <p className="text-sm text-ink-muted">
                 {vi
-                  ? 'Hệ thống chọn Warehouse Staff đang ít việc nhất (hòa điểm thì ưu tiên người được gán lâu nhất).'
-                  : 'The backend picks the least-busy warehouse staff (oldest assignment as tie-break).'}
+                  ? `Vừa quét ${pendingTray?.qty ?? 0} cái.`
+                  : `Just scanned ${pendingTray?.qty ?? 0}.`}
               </p>
-            )}
-            <div className="mt-4 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setAssignOpen(false)}
-                className="h-9 rounded-lg px-3 text-xs font-semibold cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                {vi ? 'Hủy' : 'Cancel'}
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleAssign()}
-                disabled={busy || (assignMode === 'manual' && !selectedStaffId)}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[var(--stage-pick)] px-4 text-xs font-semibold text-white cursor-pointer hover:brightness-110 disabled:opacity-50"
-              >
-                <UserCheck className="h-3.5 w-3.5" />
-                {vi ? 'Xác nhận phân công' : 'Confirm assignment'}
-              </button>
+              {allocations.map((row) => {
+                const tray = trays.find(
+                  (item) => item.groupId === line?.group_id && item.orderId === row.order_id,
+                )
+                const placed = line ? (trayCounts[trayCountKey(line, row.order_id)] ?? 0) : 0
+                const selected = selectedTrayOrderId === row.order_id
+                return (
+                  <Button
+                    key={row.order_id}
+                    variant="secondary"
+                    onClick={() => setSelectedTrayOrderId(row.order_id)}
+                    aria-pressed={selected}
+                    className={cn(
+                      'h-auto w-full justify-between px-3 py-2 text-left font-normal',
+                      recipientChipClass(row.recipient_name),
+                      // Màu người nhận đè viền và nền, nên đánh dấu đang chọn bằng vòng ngoài.
+                      selected && 'ring-2 ring-primary',
+                    )}
+                  >
+                    <span>
+                      <span className="font-bold">{tray?.label ?? '?'}</span>
+                      {' · '}
+                      {row.recipient_name || '—'}
+                      <span className="mt-0.5 block font-mono text-xs text-ink-muted">
+                        {combinedMode && tray?.groupCode ? `${displayRef(tray.groupCode)} · ` : ''}
+                        {displayRef(row.platform_order_id)}
+                      </span>
+                    </span>
+                    <span className="font-mono text-sm font-semibold">
+                      {placed}/{row.quantity}
+                    </span>
+                  </Button>
+                )
+              })}
+            </div>
+          )
+        })()}
+      </Modal>
+
+      <ConfirmDialog
+        open={returnOpen}
+        title={vi ? 'Ghi nhận hoàn hàng' : 'Record return'}
+        description={
+          vi
+            ? 'Dùng khi hàng hoàn về kho (sau shipped/delivered). Không dùng lúc đang lấy hàng — lúc đó hãy báo thiếu hàng.'
+            : 'For goods returning after ship/deliver. During picking, report missing instead.'
+        }
+        confirmLabel={vi ? 'Xác nhận hoàn' : 'Confirm return'}
+        cancelLabel={vi ? 'Hủy' : 'Cancel'}
+        loading={busy}
+        onConfirm={() => void handleReturn()}
+        onCancel={() => setReturnOpen(false)}
+      />
+
+      <Modal
+        open={assignOpen}
+        onClose={() => setAssignOpen(false)}
+        closeLabel={vi ? 'Đóng' : 'Close'}
+        title={vi ? 'Phân công nhân viên kho' : 'Assign warehouse staff'}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setAssignOpen(false)}>
+              {vi ? 'Hủy' : 'Cancel'}
+            </Button>
+            <Button
+              icon={<UserCheck />}
+              loading={busy}
+              onClick={() => void handleAssign()}
+              disabled={assignMode === 'manual' && !selectedStaffId}
+            >
+              {vi ? 'Xác nhận phân công' : 'Confirm assignment'}
+            </Button>
+          </>
+        }
+      >
+        <Tabs value={assignMode} onValueChange={(next) => setAssignMode(next as 'auto' | 'manual')}>
+          <TabsList variant="segmented">
+            <TabsTrigger value="auto">{vi ? 'Tự động (ít việc nhất)' : 'Auto (least busy)'}</TabsTrigger>
+            <TabsTrigger value="manual">{vi ? 'Chọn tay' : 'Manual'}</TabsTrigger>
+          </TabsList>
+        </Tabs>
+        {assignMode === 'manual' ? (
+          <div className="mt-3 space-y-2">
+            <Input
+              aria-label={vi ? 'Tìm nhân viên' : 'Search staff'}
+              value={staffQuery}
+              onChange={(e) => setStaffQuery(e.target.value)}
+              placeholder={vi ? 'Tìm tên hoặc email' : 'Search name or email'}
+            />
+            <div className="max-h-56 space-y-1 overflow-auto">
+              {staffLoading ? (
+                <p className="p-3 text-sm text-ink-muted">{vi ? 'Đang tìm…' : 'Searching…'}</p>
+              ) : staffList.length === 0 ? (
+                <p className="p-3 text-sm text-ink-subtle">
+                  {vi ? 'Không tìm thấy nhân viên kho.' : 'No warehouse staff found.'}
+                </p>
+              ) : (
+                staffList.map((staff) => (
+                  <label
+                    key={staff.staffId}
+                    className={cn(
+                      'flex cursor-pointer items-center justify-between rounded-md border px-3 py-2 text-sm',
+                      selectedStaffId === staff.staffId ? 'border-primary bg-primary-soft' : 'border-line',
+                    )}
+                  >
+                    <span>
+                      <span className="font-semibold">{staff.fullName}</span>
+                      <span className="ml-2 text-ink-muted">{staff.email}</span>
+                    </span>
+                    <span className="flex items-center gap-2">
+                      <span className="text-ink-muted">
+                        {staff.activeWorkload} {vi ? 'việc' : 'jobs'}
+                      </span>
+                      <Radio
+                        name="staff"
+                        checked={selectedStaffId === staff.staffId}
+                        onChange={() => setSelectedStaffId(staff.staffId)}
+                      />
+                    </span>
+                  </label>
+                ))
+              )}
             </div>
           </div>
-        </div>
-      ) : null}
+        ) : (
+          <p className="mt-3 text-sm text-ink-muted">
+            {vi
+              ? 'Hệ thống chọn Warehouse Staff đang ít việc nhất (hòa điểm thì ưu tiên người được gán lâu nhất).'
+              : 'The backend picks the least-busy warehouse staff (oldest assignment as tie-break).'}
+          </p>
+        )}
+      </Modal>
     </>
   )
 }

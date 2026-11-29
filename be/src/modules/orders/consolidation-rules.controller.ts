@@ -77,7 +77,7 @@ export class ConsolidationRulesController {
 
   @Get()
   @Roles(UserRole.ADMIN, UserRole.STORE_OWNER)
-  @ApiOperation({ summary: 'Danh sách quy tắc gộp bổ sung + version cấu hình + lựa chọn có nhãn cho form.' })
+  @ApiOperation({ summary: "Danh sách quy tắc gộp bổ sung + version cấu hình + lựa chọn có nhãn cho form." })
   async list(): Promise<ConsolidationRulesResponse> {
     return toResponse(await this.rulesService.list());
   }

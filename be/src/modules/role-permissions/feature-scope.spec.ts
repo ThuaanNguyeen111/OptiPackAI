@@ -87,6 +87,11 @@ describe('Feature gate trên controller thật', () => {
     expect(handlers.filter((h) => h.gate).length).toBeGreaterThan(100);
   });
 
+  it('số đếm thiếu hàng yêu cầu quyền trang Nhóm đơn', () => {
+    const handler = handlers.find((h) => h.id === 'OrderGroupsController.shortageCount');
+    expect(handler?.gate).toEqual(['order_groups']);
+  });
+
   it('ma trận mặc định không đổi quyền API của bất kỳ endpoint nào', () => {
     for (const h of handlers) {
       const gate = h.gate;

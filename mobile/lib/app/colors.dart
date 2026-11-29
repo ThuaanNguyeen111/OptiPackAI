@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// Bảng màu của app, lấy đúng từ web (`fe/src/styles/stages.css`, vỏ `.owner-shell`),
+/// Bảng màu của app, lấy đúng từ web (`fe/src/styles/tokens.css`),
 /// có cả chế độ sáng và tối (`html.dark`).
 ///
 /// Màu đổi theo [dark]. [OptiPackApp] đặt cờ này trước khi dựng giao diện và dựng lại cả cây khi đổi chế độ,
@@ -37,6 +37,9 @@ class AppColors {
   static Color get stageShip => _pick(0xFF0D9488, 0xFF2DD4BF); // giao hàng
   static Color get stageReturn => _pick(0xFFEA580C, 0xFFFB923C); // hoàn hàng
 
+  /// Đơn / nhóm hỏa tốc.
+  static Color get express => Colors.deepOrange;
+
   // Trạng thái.
   static Color get danger => _pick(0xFFDC2626, 0xFFF87171);
   static Color get warning => _pick(0xFFD97706, 0xFFFBBF24);
@@ -44,6 +47,10 @@ class AppColors {
 
   /// Chữ đậm hơn của màu cảnh báo để đủ tương phản trên nền nhạt (sáng: trộn đen; tối: chính màu cảnh báo).
   static Color get warningText => _pick(0xFF945004, 0xFFFBBF24);
+
+  /// Chữ và icon trên nền nhạt của chính màu đó: 68% màu, pha đen (sáng) hoặc trắng (tối),
+  /// đúng công thức nhãn `.tone-*` của web.
+  static Color onTint(Color color) => Color.lerp(dark ? Colors.white : Colors.black, color, 0.68)!;
 
   /// Nền nhạt 14% của màu trạng thái (như nhãn `.tone-*` trên web).
   static Color get warningBg => warning.withValues(alpha: 0.14);

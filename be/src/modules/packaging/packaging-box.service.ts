@@ -24,6 +24,7 @@ import { PACKAGING_ERROR_CODES } from './packaging.errors';
 import type { BoxSpec, MailerSpec } from './engine';
 import { requireMaterialPhotos } from '../receipt-ocr/receipt-ocr.util';
 import type { StockInPackagingBoxDto } from './dto/packaging-box.dto';
+import { mmToCm } from '../../common/utils/units';
 
 /** Tồn một loại thùng: `available` = `onHand` − `reserved` (không âm). */
 export interface BoxAvailability {
@@ -100,7 +101,7 @@ function toBoxSpec(box: PackagingMaterial): BoxSpec {
 
 /** Kích thước ngoài (mm) → cm 1 chữ số thập phân — giữ length/width/height_cm của main đồng bộ. */
 function outerCm(outer: DimensionsMm): { length_cm: number; width_cm: number; height_cm: number } {
-  const cm = (mm: number): number => Math.round(mm) / 10;
+  const cm = (mm: number): number => mmToCm(Math.round(mm));
   return { length_cm: cm(outer.length_mm), width_cm: cm(outer.width_mm), height_cm: cm(outer.height_mm) };
 }
 
@@ -311,6 +312,8 @@ export class PackagingBoxService {
         qty_reused: 0,
         reorder_level: dto.reorder_level ?? 10,
         storage_location: dto.storage_location?.trim() ? dto.storage_location.trim() : null,
+        fefco_code: dto.fefco_code ?? null,
+        ply: dto.ply ?? null,
         is_sample: false,
         is_active: true,
       });
@@ -353,6 +356,8 @@ export class PackagingBoxService {
           ...(dto.storage_location !== undefined && {
             storage_location: dto.storage_location?.trim() ? dto.storage_location.trim() : null,
           }),
+          ...(dto.fefco_code !== undefined && { fefco_code: dto.fefco_code }),
+          ...(dto.ply !== undefined && { ply: dto.ply }),
           // Sửa số đo/bì/tải = đã có số thật, bỏ nhãn "giả lập".
           ...(measurementChanged && { is_sample: false }),
         },
@@ -374,7 +379,7 @@ export class PackagingBoxService {
     if (!Types.ObjectId.isValid(id)) {
       throw new AppException(
         PACKAGING_ERROR_CODES.INVALID_BOX_ID,
-        `"${id}" không đúng định dạng ObjectId hợp lệ.`,
+        'Mã không hợp lệ.',
         HttpStatus.BAD_REQUEST,
         { id },
       );

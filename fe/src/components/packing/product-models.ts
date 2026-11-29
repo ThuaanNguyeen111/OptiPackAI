@@ -7,12 +7,12 @@
  * hat.glb, glasses.glb) ở đây.
  */
 
-/** Thùng mẫu seed (`BOX-*`). Mã khác → vẽ thùng bằng code theo `innerMm`. */
+/** Thùng seed (`CTN-*`). Mã khác → vẽ thùng bằng code theo `innerMm`. */
 export const BOX_MODELS: Record<string, string> = {
-  'BOX-S': '/models/sampleS.glb',
-  'BOX-M': '/models/sampleM.glb',
-  'BOX-L': '/models/sampleL.glb',
-  'BOX-LT': '/models/sampleLT.glb',
+  'CTN-003': '/models/sampleS.glb', // AOFP-346: mã cũ BOX-S
+  'CTN-009': '/models/sampleM.glb', // BOX-M
+  'CTN-011': '/models/sampleL.glb', // BOX-L
+  'CTN-010': '/models/sampleLT.glb', // BOX-LT
 }
 
 /**
@@ -79,6 +79,7 @@ export const GARMENT_HIDDEN_NODES = new Set([
 export const ZIPBAG_ROOT_NODE = 'zipbag_bottom'
 
 /** Màu khối cho loại hàng không có file (dép, phụ kiện, khác) hoặc file lỗi. */
+/* eslint-disable no-restricted-syntax -- màu vật liệu của cảnh 3D, không theo giao diện sáng / tối */
 const CATEGORY_COLORS: Record<string, string> = {
   shirt: '#60a5fa',
   t_shirt: '#93c5fd',
@@ -105,6 +106,7 @@ export function boxModelFor(code: string): string | null {
 export function categoryColor(category: string | null | undefined): string {
   return (category ? CATEGORY_COLORS[category] : undefined) ?? '#94a3b8'
 }
+/* eslint-enable no-restricted-syntax */
 
 const CATEGORY_LABELS: Record<string, { vi: string; en: string }> = {
   shirt: { vi: 'Áo sơ mi / polo', en: 'Shirt / polo' },

@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react'
-import { AlertTriangle, Camera, Check, CheckCircle2, Images, Info, Loader2, RefreshCw, ScanText, X } from 'lucide-react'
+import { AlertTriangle, Camera, Check, CheckCircle2, Images, Info, RefreshCw, ScanText, X } from 'lucide-react'
+import { Alert } from '../ui/Alert'
+import { Button } from '../ui/Button'
+import { Input, NumberInput } from '../ui/Input'
+import { Select } from '../ui/Select'
+import { Spinner } from '../ui/Spinner'
 import { CameraCapture } from '../proof/CameraCapture'
 import { canUseCamera } from '../proof/camera'
 import { listReceiptPhotos, scanReceipt, uploadReceiptPhotos, type StoredReceiptPhoto } from '../../api/receipt-evidence.api'
@@ -13,9 +18,6 @@ import {
   selectedLine,
   type ReceiptEvidenceState,
 } from './receipt-evidence'
-
-const inputClass =
-  'h-9 w-full rounded-md border border-hairline bg-surface-1 px-3 text-sm text-ink placeholder:text-ink-tertiary focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary'
 
 /**
  * 16/11/2026 — một khối theo đúng thứ tự làm việc: ảnh phiếu → AI đọc → chọn dòng →
@@ -99,10 +101,10 @@ export function ReceiptEvidencePanel({
   const hasPhotos = value.photoUrls.length > 0
 
   return (
-    <section className="space-y-3 rounded-lg border border-hairline bg-surface p-3" aria-label={t('Phiếu nhà cung cấp', 'Supplier slip')}>
+    <section className="space-y-3 rounded-lg border border-line bg-surface p-3" aria-label={t('Phiếu nhà cung cấp', 'Supplier slip')}>
       <div className="flex items-baseline justify-between gap-2">
         <h3 className="text-xs font-semibold text-ink">{t('Phiếu nhà cung cấp', 'Supplier slip')}</h3>
-        <span className="shrink-0 text-[11px] text-ink-muted">{t('Bắt buộc · tối đa 3 ảnh', 'Required · up to 3 photos')}</span>
+        <span className="shrink-0 text-xs text-ink-muted">{t('Bắt buộc · tối đa 3 ảnh', 'Required · up to 3 photos')}</span>
       </div>
 
       <input
@@ -123,41 +125,42 @@ export function ReceiptEvidencePanel({
                 href={url}
                 target="_blank"
                 rel="noreferrer"
-                className="block overflow-hidden rounded-md border border-hairline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                className="block overflow-hidden rounded-md border border-line focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 title={t('Mở ảnh cỡ lớn', 'Open full size')}
               >
                 <img
                   src={url}
                   alt={t(`Ảnh phiếu ${i + 1}`, `Slip photo ${i + 1}`)}
-                  className="h-28 w-20 bg-surface-1 object-cover object-top"
+                  className="h-28 w-20 bg-surface-alt object-cover object-top"
                 />
               </a>
             ))}
           </div>
           <div className="flex shrink-0 flex-col items-end gap-1">
-            <button
-              type="button"
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={<Camera />}
+              loading={busy === 'upload'}
               disabled={busy !== null}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-hairline bg-surface-1 px-2.5 text-xs font-semibold whitespace-nowrap text-ink hover:bg-surface-sunken disabled:opacity-50"
               onClick={() => fileRef.current?.click()}
             >
-              {busy === 'upload' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Camera className="h-3.5 w-3.5" />}
               {busy === 'upload' ? t('Đang tải…', 'Uploading…') : t('Đổi ảnh', 'Replace')}
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              icon={<X />}
               disabled={busy !== null}
-              className="inline-flex h-8 items-center gap-1 rounded-md px-2 text-xs text-ink-muted hover:text-ink disabled:opacity-50"
               onClick={() => onChange(EMPTY_RECEIPT_EVIDENCE)}
             >
-              <X className="h-3.5 w-3.5" />
               {t('Bỏ ảnh', 'Remove')}
-            </button>
+            </Button>
           </div>
         </div>
       ) : (
-        <button
-          type="button"
+        <Button
+          variant="secondary"
           disabled={busy !== null}
           onClick={() => fileRef.current?.click()}
           onDragOver={(e) => {
@@ -167,19 +170,18 @@ export function ReceiptEvidencePanel({
           onDragLeave={() => setDragging(false)}
           onDrop={onDrop}
           className={cn(
-            'flex w-full flex-col items-center gap-1.5 rounded-md border border-dashed px-3 py-5 text-center transition-colors',
-            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60',
-            dragging ? 'border-primary bg-primary/5' : 'border-hairline-strong bg-surface-1 hover:border-primary hover:bg-primary/5',
+            'h-auto w-full flex-col gap-1.5 border-dashed px-3 py-5 text-center whitespace-normal hover:border-primary [&_svg]:size-5',
+            dragging && 'border-primary bg-primary-soft',
           )}
         >
-          {busy === 'upload' ? <Loader2 className="h-5 w-5 animate-spin text-primary" /> : <Camera className="h-5 w-5 text-primary" />}
+          {busy === 'upload' ? <Spinner size="md" label="" className="text-primary" /> : <Camera className="text-primary" />}
           <span className="text-sm font-semibold text-ink">
             {busy === 'upload' ? t('Đang tải ảnh…', 'Uploading…') : t('Tải ảnh / PDF từ máy hoặc chụp phiếu', 'Upload a photo / PDF or take one')}
           </span>
-          <span className="text-[11px] text-ink-muted">
+          <span className="text-xs font-normal text-ink-muted">
             {t('Kéo thả vào đây · PDF lấy trang đầu · AI đọc số lượng trên phiếu', 'Drop files here · PDF uses page 1 · AI reads the quantities')}
           </span>
-        </button>
+        </Button>
       )}
 
       {libraryOpen ? (
@@ -195,31 +197,33 @@ export function ReceiptEvidencePanel({
           }}
         />
       ) : (
-        <div className="flex gap-1.5">
+        <div className="flex flex-wrap gap-1.5">
           {canUseCamera() ? (
-            <button
-              type="button"
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={<Camera />}
               disabled={busy !== null}
               onClick={() => {
                 setLibraryOpen(false)
                 setShots([])
                 setCameraOpen(true)
               }}
-              className="inline-flex h-8 min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-hairline bg-surface-1 px-2.5 text-xs font-semibold text-ink hover:bg-surface-sunken focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
+              className="flex-auto whitespace-nowrap"
             >
-              <Camera className="h-3.5 w-3.5" />
               {t('Chụp bằng camera', 'Use camera')}
-            </button>
+            </Button>
           ) : null}
-          <button
-            type="button"
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={<Images />}
             disabled={busy !== null}
             onClick={() => setLibraryOpen(true)}
-            className="inline-flex h-8 min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-hairline bg-surface-1 px-2.5 text-xs font-semibold text-ink hover:bg-surface-sunken focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
+            className="flex-auto whitespace-nowrap"
           >
-            <Images className="h-3.5 w-3.5" />
             {t('Ảnh đã tải lên', 'Uploaded photos')}
-          </button>
+          </Button>
         </div>
       )}
 
@@ -247,98 +251,85 @@ export function ReceiptEvidencePanel({
         />
       ) : null}
 
-      {uploadError ? (
-        <p role="alert" className="text-xs text-red-600">
-          {uploadError}
-        </p>
-      ) : null}
+      {uploadError ? <Alert tone="danger">{uploadError}</Alert> : null}
 
       {busy === 'scan' ? (
-        <p role="status" className="flex items-center gap-1.5 rounded-md bg-surface-1 px-2.5 py-2 text-xs text-ink-muted">
-          <ScanText className="h-3.5 w-3.5 animate-pulse text-primary" />
+        <p role="status" className="flex items-center gap-1.5 rounded-md bg-surface-alt px-2.5 py-2 text-xs text-ink-muted">
+          <ScanText className="size-3.5 animate-pulse text-primary" />
           {t('AI đang đọc phiếu…', 'Reading the slip…')}
         </p>
       ) : null}
 
       {value.ocrError && busy === null ? (
-        <div role="alert" className="space-y-1 rounded-md bg-amber-50 px-2.5 py-2 text-xs text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
-          <p className="font-semibold">{value.ocrError}</p>
-          <p>{t('Vẫn lưu được bằng số đếm tay.', 'You can still save with a manual count.')}</p>
-          <button
-            type="button"
-            className="inline-flex items-center gap-1 font-semibold underline underline-offset-2"
-            onClick={() => void read(value.photoUrls, value)}
-          >
-            <RefreshCw className="h-3 w-3" />
-            {t('Đọc lại', 'Retry')}
-          </button>
-        </div>
+        <Alert
+          tone="warning"
+          title={value.ocrError}
+          actions={
+            <Button variant="link" size="sm" icon={<RefreshCw />} onClick={() => void read(value.photoUrls, value)}>
+              {t('Đọc lại', 'Retry')}
+            </Button>
+          }
+        >
+          {t('Vẫn lưu được bằng số đếm tay.', 'You can still save with a manual count.')}
+        </Alert>
       ) : null}
 
       {value.scan && busy === null ? (
-        <label className="block space-y-1">
-          <span className="text-[11px] text-ink-muted">{t('Dòng trên phiếu ứng với hàng này', 'Slip line for this item')}</span>
-          <select
-            className={inputClass}
-            value={value.ocrLineIndex ?? ''}
-            onChange={(e) => {
-              const next = e.target.value === '' ? null : Number(e.target.value)
-              onChange({ ...value, ocrLineIndex: next })
-            }}
-          >
-            <option value="">{t('— Không đối chiếu —', '— Do not check —')}</option>
-            {/* Nhập mù: chỉ hiện tên + mã hàng, không hiện số lượng trên phiếu. */}
-            {value.scan.lines.map((l) => (
-              <option key={l.index} value={l.index}>
-                {`${l.index + 1}. ${l.text}${l.code ? ` (${l.code})` : ''}`}
-              </option>
-            ))}
-          </select>
-          {value.scan.lines.length === 0 ? (
-            <span className="block text-[11px] text-ink-muted">{t('AI không đọc được dòng hàng nào — nhập số đếm tay.', 'No item lines were read — enter your count.')}</span>
-          ) : value.ocrLineIndex === null ? (
-            <span className="block text-[11px] text-ink-muted">{t('Chưa khớp được mã hàng — chọn dòng để đối chiếu.', 'No code match — pick a line to check.')}</span>
-          ) : null}
-        </label>
+        <Select
+          label={t('Dòng trên phiếu ứng với hàng này', 'Slip line for this item')}
+          hint={
+            value.scan.lines.length === 0
+              ? t('AI không đọc được dòng hàng nào — nhập số đếm tay.', 'No item lines were read — enter your count.')
+              : value.ocrLineIndex === null
+                ? t('Chưa khớp được mã hàng — chọn dòng để đối chiếu.', 'No code match — pick a line to check.')
+                : undefined
+          }
+          value={value.ocrLineIndex === null ? '' : String(value.ocrLineIndex)}
+          onChange={(next) => onChange({ ...value, ocrLineIndex: next === '' ? null : Number(next) })}
+          options={[
+            { value: '', label: t('— Không đối chiếu —', '— Do not check —') },
+            // Nhập mù: chỉ hiện tên + mã hàng, không hiện số lượng trên phiếu.
+            ...value.scan.lines.map((l) => ({
+              value: String(l.index),
+              label: `${l.index + 1}. ${l.text}${l.code ? ` (${l.code})` : ''}`,
+            })),
+          ]}
+        />
       ) : null}
 
-      <label className="block space-y-1">
-        <span className="text-[11px] text-ink-muted">{t('Số lượng đếm thực tế', 'Counted quantity')}</span>
-        <input
-          className={cn(inputClass, 'tabular-nums')}
-          type="number"
-          inputMode="numeric"
-          min={1}
-          value={quantity > 0 ? quantity : ''}
-          placeholder={t('Đếm hàng thật rồi nhập', 'Count the goods')}
-          onChange={(e) => {
-            const n = Math.floor(Number(e.target.value))
-            onQuantityChange(Number.isFinite(n) && n > 0 ? n : 0)
-          }}
-        />
-      </label>
+      <NumberInput
+        label={t('Số lượng đếm thực tế', 'Counted quantity')}
+        inputMode="numeric"
+        min={1}
+        value={quantity > 0 ? quantity : ''}
+        placeholder={t('Đếm hàng thật rồi nhập', 'Count the goods')}
+        onChange={(e) => {
+          const n = Math.floor(Number(e.target.value))
+          onQuantityChange(Number.isFinite(n) && n > 0 ? n : 0)
+        }}
+      />
 
       {line && quantity > 0 && busy === null ? (
         <div
           className={cn(
             'grid grid-cols-3 gap-2 rounded-md px-3 py-2',
-            diff === 0 ? 'bg-emerald-50 dark:bg-emerald-950/30' : 'bg-red-50 dark:bg-red-950/30',
+            diff === 0 ? 'bg-success-soft' : 'bg-danger-soft',
           )}
         >
           <div>
-            <p className="text-[11px] text-ink-muted">{t('Phiếu ghi', 'On slip')}</p>
+            <p className="text-xs text-ink-muted">{t('Phiếu ghi', 'On slip')}</p>
             <p className="text-base font-semibold text-ink tabular-nums">{line.quantity}</p>
           </div>
           <div>
-            <p className="text-[11px] text-ink-muted">{t('Đếm được', 'Counted')}</p>
+            <p className="text-xs text-ink-muted">{t('Đếm được', 'Counted')}</p>
             <p className="text-base font-semibold text-ink tabular-nums">{quantity}</p>
           </div>
           <div>
-            <p className="text-[11px] text-ink-muted">{t('Chênh lệch', 'Difference')}</p>
+            <p className="text-xs text-ink-muted">{t('Chênh lệch', 'Difference')}</p>
             <p
               className={cn(
                 'flex items-center gap-1 text-base font-semibold tabular-nums',
-                diff === 0 ? 'text-emerald-700 dark:text-emerald-300' : 'text-red-700 dark:text-red-300',
+                diff === 0 ? 'text-success' : 'text-danger',
               )}
             >
               {diff === 0 ? <CheckCircle2 className="h-4 w-4" /> : <AlertTriangle className="h-4 w-4" />}
@@ -349,23 +340,18 @@ export function ReceiptEvidencePanel({
       ) : null}
 
       {line && diff !== 0 && busy === null ? (
-        <label className="block space-y-1">
-          <span className="text-[11px] font-semibold text-red-700 dark:text-red-300">{t('Lý do lệch (bắt buộc)', 'Reason (required)')}</span>
-          <input
-            className={inputClass}
-            maxLength={300}
-            value={value.mismatchReason}
-            placeholder={t('VD: NCC giao thiếu 2, 1 cái lỗi trả lại', 'e.g. supplier short by 2')}
-            onChange={(e) => onChange({ ...value, mismatchReason: e.target.value })}
-          />
-          <span className="block text-[11px] text-ink-muted">
-            {t('Phiếu sẽ gắn nhãn "Lệch phiếu" và báo chủ shop.', 'The receipt is flagged and the owner notified.')}
-          </span>
-        </label>
+        <Input
+          label={t('Lý do lệch (bắt buộc)', 'Reason (required)')}
+          hint={t('Phiếu sẽ gắn nhãn "Lệch phiếu" và báo chủ shop.', 'The receipt is flagged and the owner notified.')}
+          maxLength={300}
+          value={value.mismatchReason}
+          placeholder={t('VD: NCC giao thiếu 2, 1 cái lỗi trả lại', 'e.g. supplier short by 2')}
+          onChange={(e) => onChange({ ...value, mismatchReason: e.target.value })}
+        />
       ) : null}
 
       {problem && !(line && diff !== 0) ? (
-        <p className="flex items-start gap-1.5 text-[11px] text-ink-muted">
+        <p className="flex items-start gap-1.5 text-xs text-ink-muted">
           <Info className="mt-px h-3.5 w-3.5 shrink-0" />
           {problem}
         </p>
@@ -434,21 +420,25 @@ function StoredPhotoPicker({ vi, onCancel, onPick }: { vi: boolean; onCancel: ()
   }
 
   return (
-    <div className="space-y-2 rounded-md border border-hairline bg-surface-1 p-2">
+    <div className="space-y-2 rounded-md border border-line bg-surface-alt p-2">
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs font-semibold text-ink">{t('Ảnh phiếu đã tải lên', 'Uploaded slip photos')}</p>
-        <span className="text-[11px] text-ink-muted tabular-nums">
+        <span className="text-xs text-ink-muted tabular-nums">
           {t(`Đã chọn ${selected.length}/${MAX_PHOTOS}`, `${selected.length}/${MAX_PHOTOS} selected`)}
         </span>
       </div>
 
       {error ? (
-        <div role="alert" className="flex items-center justify-between gap-2 text-xs text-red-600">
-          <span>{error}</span>
-          <button type="button" className="font-semibold underline underline-offset-2" onClick={() => void load()}>
-            {t('Thử lại', 'Retry')}
-          </button>
-        </div>
+        <Alert
+          tone="danger"
+          actions={
+            <Button variant="secondary" size="sm" onClick={() => void load()}>
+              {t('Thử lại', 'Retry')}
+            </Button>
+          }
+        >
+          {error}
+        </Alert>
       ) : null}
 
       {!loading && !error && photos.length === 0 ? (
@@ -462,13 +452,13 @@ function StoredPhotoPicker({ vi, onCancel, onPick }: { vi: boolean; onCancel: ()
             const on = order >= 0
             return (
               <li key={p.url}>
-                <button
-                  type="button"
+                <Button
+                  variant="secondary"
                   aria-pressed={on}
                   onClick={() => toggle(p.url)}
                   className={cn(
-                    'relative block w-full overflow-hidden rounded-md border text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
-                    on ? 'border-primary ring-2 ring-primary' : 'border-hairline hover:border-primary',
+                    'relative flex h-auto w-full flex-col items-stretch gap-0 overflow-hidden p-0 text-left hover:border-primary',
+                    on && 'border-primary ring-2 ring-primary',
                   )}
                 >
                   <img
@@ -478,14 +468,14 @@ function StoredPhotoPicker({ vi, onCancel, onPick }: { vi: boolean; onCancel: ()
                     className="aspect-[200/260] w-full bg-surface object-cover"
                   />
                   {on ? (
-                    <span className="absolute top-1 right-1 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[11px] font-semibold text-white tabular-nums">
+                    <span className="absolute top-1 right-1 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-xs font-semibold text-on-primary tabular-nums">
                       {order + 1}
                     </span>
                   ) : null}
-                  <span className="block truncate bg-surface px-1 py-0.5 text-[11px] text-ink-muted tabular-nums">
+                  <span className="block truncate bg-surface px-1 py-0.5 text-xs text-ink-muted tabular-nums">
                     {shortTime(p.createdAt, vi)}
                   </span>
-                </button>
+                </Button>
               </li>
             )
           })}
@@ -494,28 +484,22 @@ function StoredPhotoPicker({ vi, onCancel, onPick }: { vi: boolean; onCancel: ()
 
       {loading ? (
         <p role="status" className="flex items-center justify-center gap-1.5 py-2 text-xs text-ink-muted">
-          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          <Spinner label="" />
           {t('Đang tải danh sách ảnh…', 'Loading photos…')}
         </p>
       ) : cursor ? (
-        <button type="button" className="w-full text-xs font-semibold text-primary underline-offset-2 hover:underline" onClick={() => void load(cursor)}>
+        <Button variant="link" size="sm" className="w-full" onClick={() => void load(cursor)}>
           {t('Xem thêm ảnh cũ hơn', 'Load older photos')}
-        </button>
+        </Button>
       ) : null}
 
       <div className="flex justify-end gap-2 pt-1">
-        <button type="button" className="h-8 rounded-md px-3 text-xs text-ink-muted hover:text-ink" onClick={onCancel}>
+        <Button variant="ghost" size="sm" onClick={onCancel}>
           {t('Huỷ', 'Cancel')}
-        </button>
-        <button
-          type="button"
-          disabled={selected.length === 0}
-          onClick={() => onPick(selected)}
-          className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-semibold text-white hover:bg-primary/90 disabled:opacity-50"
-        >
-          <Check className="h-3.5 w-3.5" />
+        </Button>
+        <Button size="sm" icon={<Check />} disabled={selected.length === 0} onClick={() => onPick(selected)}>
           {selected.length > 0 ? t(`Dùng ${selected.length} ảnh`, `Use ${selected.length} photo(s)`) : t('Chọn ảnh', 'Select photos')}
-        </button>
+        </Button>
       </div>
     </div>
   )
