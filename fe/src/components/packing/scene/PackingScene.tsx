@@ -1,4 +1,4 @@
-import { Component, Suspense, useEffect, useMemo, useRef, type ReactNode } from 'react'
+import { Component, Suspense, useContext, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { ContactShadows, Edges, useGLTF } from '@react-three/drei'
 import { Box3, MathUtils, Matrix4, Mesh, MeshStandardMaterial, Quaternion, Vector3, type Group, type Material } from 'three'
@@ -22,7 +22,14 @@ import { foldPoseAt, sideFoldAt, sideFoldAxis, stagedSpread } from '../../../uti
 import { MAILER_MODEL, boxModelFor, categoryColor, resolveItemModel, type ItemModel } from '../product-models'
 import { CartonRig, ItemRig, MailerRig, StepClock, easeInOut, fitToBlock, orientedFit } from './model-rigs'
 import { buildPrimitive, type PrimitiveSpec } from './primitives'
+import { usePrimitiveEnvMap } from './primitive-env'
+import { useMaterialLooks, type PackagingModelUrls } from '../use-packaging-models'
+import { applyTint } from './material-look'
+import type { MaterialLook } from '../../../api/packaging-materials.api'
+
+const NO_OVERRIDES: Partial<Record<string, string>> = {}
 import { BubbleSleeve, CloseMaterials, PrepareTray, WrapAnimation } from './MaterialsScene'
+import { MaterialLooks, MaterialModelOverrides } from './material-model-overrides'
 import { materialCounts, needsBubbleSleeve } from '../../../utils/packing-materials'
 
 /** Lỗi tải 1 file GLB chỉ làm món đó thành khối màu, không làm hỏng cả cảnh. */
@@ -251,7 +258,8 @@ function clipRange(
 
 /** AOFP-352 — hình cơ bản dựng trong khối đơn vị, xoay theo orientation rồi giãn khớp khối. */
 function PrimitiveBody({ spec, size, orientation }: { spec: PrimitiveSpec; size: Vec3; orientation: string }): ReactNode {
-  const object = useMemo(() => buildPrimitive(spec), [spec])
+  const envMap = usePrimitiveEnvMap()
+  const object = useMemo(() => buildPrimitive(spec, envMap), [spec, envMap])
   useEffect(
     () => () => {
       object.traverse((o) => {
@@ -324,14 +332,32 @@ function AutoFoldBody({ url, size, bend, axis }: { url: string; size: Vec3; bend
  * Túi zip của mô hình gập tự động: khối trong suốt ôm món, hiện từ bước túi zip (mờ dần vào) và gập theo món.
  * shortcut: túi hộp đơn giản, chưa có clip kéo khoá như file theo loại — nâng cấp khi tách được file túi chung.
  */
-function AutoZipSleeve({ size, bend, axis, visible, fade }: { size: Vec3; bend: BendUniforms; axis: 0 | 2; visible: boolean; fade: { current: number } }): ReactNode {
+function AutoZipSleeve({
+  size,
+  bend,
+  axis,
+  visible,
+  fade,
+  code,
+}: {
+  size: Vec3
+  bend: BendUniforms
+  axis: 0 | 2
+  visible: boolean
+  fade: { current: number }
+  /** Mã túi zip của SKU — đọc màu / độ đục Admin cấu hình. */
+  code: string
+}): ReactNode {
+  const look = useContext(MaterialLooks)[code]
+  const color = look?.color ?? '#dbeafe'
+  const opacity = look?.opacity ?? 0.3
   const material = useMemo(
-    () => withBend(new MeshStandardMaterial({ color: '#dbeafe', transparent: true, opacity: 0.3, depthWrite: false }), bend),
-    [bend],
+    () => withBend(new MeshStandardMaterial({ color, transparent: true, opacity, depthWrite: false }), bend),
+    [bend, color, opacity],
   )
   useEffect(() => () => material.dispose(), [material])
   useFrame(() => {
-    setOpacity(material, 0.3 * fade.current)
+    setOpacity(material, opacity * fade.current)
   })
   // Trục gập mép không nới ra ngoài bản lề, nếu không mép túi bị lật theo áo.
   const dims: Vec3 = [size[0] * (axis === 0 ? 0.995 : 1.03), size[1] * 1.06, size[2] * (axis === 2 ? 0.995 : 1.03)]
@@ -624,6 +650,7 @@ function PlacedItem({
               <AutoFoldBody url={model.path} size={size} bend={bend} axis={sideAxis} />
               {profile?.zipBagCode ? (
                 <AutoZipSleeve
+                  code={profile.zipBagCode}
                   size={size}
                   bend={bend}
                   axis={sideAxis}
@@ -677,6 +704,12 @@ function PlacedItem({
 /** Bước gập nắp: nửa đầu dành cho lấp vật tư chèn, nắp chỉ bắt đầu gập sau đó. */
 const LID_STARTS_AT = 0.45
 
+/** Thời gian bước theo cấu hình vật tư: tắt chuyển động = nhảy thẳng tới cuối bước; tốc độ nhân thời gian. */
+function lookTime(elapsed: number, look: MaterialLook | undefined): number {
+  if (!look) return elapsed
+  return look.animate ? elapsed * look.speed : Number.POSITIVE_INFINITY
+}
+
 function lidProgress(elapsed: number): number {
   return (elapsed / STEP_SECONDS.close - LID_STARTS_AT) / (1 - LID_STARTS_AT)
 }
@@ -686,11 +719,13 @@ function CartonFromModel({
   outer,
   closing,
   index,
+  look,
 }: {
   path: string
   outer: Vec3
   closing: boolean
   index: number
+  look?: MaterialLook
 }): ReactNode {
   const gltf = useGLTF(path)
   const [ox, oy, oz] = outer
@@ -701,8 +736,10 @@ function CartonFromModel({
   }, [clock, index])
   useFrame((_, dt) => {
     const elapsed = clock.tick(dt)
-    rig.setClose(closing ? easeInOut(lidProgress(elapsed)) : 0)
+    rig.setClose(closing ? easeInOut(lidProgress(lookTime(elapsed, look))) : 0)
   })
+  const color = look?.color ?? null
+  useEffect(() => applyTint(rig.root, color), [rig, color])
   return (
     <group scale={rig.scale}>
       <group position={rig.offset}>
@@ -775,13 +812,20 @@ function MailerFromModel({
   inner,
   steps,
   index,
+  url = MAILER_MODEL,
+  look,
 }: {
   inner: Vec3
   steps: PackStep[]
   index: number
+  look?: MaterialLook
+  /** 27/11/2026 — file Admin gắn cho mã túi niêm phong; thiếu = túi chuẩn. */
+  url?: string
 }): ReactNode {
-  const gltf = useGLTF(MAILER_MODEL)
+  const gltf = useGLTF(url)
   const rig = useMemo(() => new MailerRig(gltf.scene, gltf.animations[0]), [gltf])
+  const color = look?.color ?? null
+  useEffect(() => applyTint(rig.root, color, ['pe_white']), [rig, color])
   const [ix, iy, iz] = inner
   const alongX = ix > iz
   // API chỉ trả kích thước sau nhồi, chưa có khổ túi trải phẳng: chừa lề để chồng hàng nằm lọt trong túi.
@@ -796,7 +840,7 @@ function MailerFromModel({
   const bagInAt = steps.findIndex((s) => s.kind === 'bagIn')
   const kind = steps[index]?.kind
   useFrame((_, dt) => {
-    const elapsed = clock.tick(dt)
+    const elapsed = lookTime(clock.tick(dt), look)
     let time = 0
     let slide = 1
     if (kind === 'bagIn') {
@@ -876,6 +920,7 @@ export function PackingScene({
   tintOf,
   slipColors,
   materials,
+  modelUrls,
 }: {
   boxCode: string
   innerMm: PackingMm
@@ -892,14 +937,19 @@ export function PackingScene({
   slipColors?: string[]
   /** Vật tư của kiện (gối hơi, xốp hơi, tem…) để vẽ minh hoạ. */
   materials?: { name: string; quantity: number; code?: string | null }[]
+  /** 27/11/2026 — mô hình 3D Admin gắn cho thùng / túi / vật liệu chống sốc (trang Vật liệu đóng gói). */
+  modelUrls?: PackagingModelUrls
 }): ReactNode {
   const counts = useMemo(() => materialCounts(materials), [materials])
+  const looks = useMaterialLooks()
+  const boxLook = looks[boxCode]
   const inner = boxSize(innerMm)
   const outer = boxSize(outerMm)
   const floorY = Math.max(0, (outer[1] - inner[1]) / 2)
   const current = steps[index]
   const closing = current?.kind === 'close'
-  const path = boxModelFor(boxCode)
+  const customUrl = modelUrls?.byCode[boxCode]
+  const path = customUrl ?? boxModelFor(boxCode)
   const area = useMemo(() => workAreaFor(outerMm, innerMm, mailer), [outerMm, innerMm, mailer])
   const sealedAt = steps.findIndex((s) => s.kind === 'seal')
   // Từ lúc dán nắp, hàng đã nằm kín trong túi.
@@ -910,7 +960,7 @@ export function PackingScene({
   const carton = mailer ? (
     <ModelBoundary fallback={<Block size={[inner[0], Math.max(inner[1], 0.01), inner[2]]} color="#f1f5f9" />}>
       <Suspense fallback={null}>
-        <MailerFromModel inner={inner} steps={steps} index={index} />
+        <MailerFromModel inner={inner} steps={steps} index={index} url={customUrl} look={boxLook} />
       </Suspense>
     </ModelBoundary>
   ) : path ? (
@@ -918,7 +968,7 @@ export function PackingScene({
       fallback={<CartonFromCode inner={inner} outer={outer} closing={closing} index={index} />}
     >
       <Suspense fallback={<CartonFromCode inner={inner} outer={outer} closing={false} index={index} />}>
-        <CartonFromModel path={path} outer={outer} closing={closing} index={index} />
+        <CartonFromModel path={path} outer={outer} closing={closing} index={index} look={boxLook} />
       </Suspense>
     </ModelBoundary>
   ) : (
@@ -926,7 +976,8 @@ export function PackingScene({
   )
 
   return (
-    <>
+    <MaterialLooks.Provider value={looks}>
+    <MaterialModelOverrides.Provider value={modelUrls?.byMaterialType ?? NO_OVERRIDES}>
       {/* Nền bàn tối (xanh than) để áo trắng, túi trắng, thùng giấy đều nổi; đèn chính có hướng để mặt vật có khối. */}
       <color attach="background" args={['#24363f']} />
       <hemisphereLight args={['#f1f5f9', '#1e2a31', 0.9]} />
@@ -992,6 +1043,7 @@ export function PackingScene({
         })}
         </MailerStack>
       </group>
-    </>
+    </MaterialModelOverrides.Provider>
+    </MaterialLooks.Provider>
   )
 }

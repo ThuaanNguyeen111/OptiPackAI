@@ -65,9 +65,15 @@ import type {
 } from '../types/warehouse-admin'
 
 const rowActionClass =
-  'inline-flex h-7 cursor-pointer items-center rounded-md border border-hairline bg-surface-1 px-2 text-[11px] font-medium text-ink transition-colors hover:bg-surface-2'
+  'inline-flex h-7 shrink-0 cursor-pointer items-center whitespace-nowrap rounded-md border border-hairline bg-surface-1 px-2 text-[11px] font-medium text-ink transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:cursor-not-allowed disabled:opacity-50 hover:bg-surface-2'
 const rowOffClass =
-  'inline-flex h-7 cursor-pointer items-center rounded-md border border-hairline bg-surface-1 px-2 text-[11px] font-medium text-ink transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-700 dark:hover:border-red-900 dark:hover:bg-red-950/40 dark:hover:text-red-200'
+  'inline-flex h-7 shrink-0 cursor-pointer items-center whitespace-nowrap rounded-md border border-hairline bg-surface-1 px-2 text-[11px] font-medium text-ink transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:cursor-not-allowed disabled:opacity-50 hover:border-red-200 hover:bg-red-50 hover:text-red-700 dark:hover:border-red-900 dark:hover:bg-red-950/40 dark:hover:text-red-200'
+
+// Irreversible delete: red at rest so it never reads like the reversible «Tắt».
+const rowDangerClass = cn(
+  rowOffClass,
+  'border-red-200 text-red-700 dark:border-red-900/70 dark:text-red-300',
+)
 
 function purgeDoneMessage(
   result: { warehouses: number; zones: number; bins: number; assignments: number },
@@ -162,6 +168,7 @@ export function AdminWarehousePage() {
                 <button
                   key={item.id}
                   type="button"
+                  aria-pressed={area === item.id}
                   onClick={() => setArea(item.id)}
                   className={cn(
                     'rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
@@ -192,11 +199,6 @@ export function AdminWarehousePage() {
 
           {area === 'catalog' ? (
             <section className="rounded-xl border border-hairline bg-surface-1">
-              <div className="border-b border-hairline px-4 py-3">
-                <p className="text-sm font-semibold text-ink">
-                  {vi ? 'Sản phẩm' : 'Products — shared by every warehouse'}
-                </p>
-              </div>
               <TabBar
                 tabs={catalogTabs}
                 active={catalogTab}
@@ -353,11 +355,13 @@ function TabBar<T extends string>({
   onChange: (id: T) => void
 }) {
   return (
-    <div className="flex gap-1 overflow-x-auto border-b border-hairline px-2">
+    <div className="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-hairline px-2 [scrollbar-width:none]" role="tablist">
       {tabs.map((item) => (
         <button
           key={item.id}
           type="button"
+          role="tab"
+          aria-selected={active === item.id}
           onClick={() => onChange(item.id)}
           className={cn(
             '-mb-px border-b-2 px-3 py-2.5 text-xs font-medium whitespace-nowrap transition-colors',
@@ -504,7 +508,7 @@ function WarehouseHeader({
             </button>
             <button
               type="button"
-              className={rowOffClass}
+              className={rowDangerClass}
               disabled={api.mutating}
               onClick={() => {
                 const ok = window.confirm(
@@ -787,7 +791,7 @@ function ZonesTab({
             <TableRow>
               <TableHead>{vi ? 'Mã' : 'Code'}</TableHead>
               <TableHead>{vi ? 'Tên' : 'Name'}</TableHead>
-              <TableHead>{vi ? 'Mô tả' : 'Description'}</TableHead>
+              <TableHead className="hidden sm:table-cell">{vi ? 'Mô tả' : 'Description'}</TableHead>
               <TableHead>{vi ? 'Trạng thái' : 'Status'}</TableHead>
               <TableHead />
             </TableRow>
@@ -821,7 +825,7 @@ function ZonesTab({
                     zone.zoneName
                   )}
                 </TableCell>
-                <TableCell className="text-ink-muted">
+                <TableCell className="hidden text-ink-muted sm:table-cell">
                   {editId === zone.id ? (
                     <Input
                       className="h-8"
@@ -895,7 +899,7 @@ function ZonesTab({
                     </button>
                     <button
                       type="button"
-                      className={rowOffClass}
+                      className={rowDangerClass}
                       disabled={api.mutating}
                       onClick={() => {
                         const ok = window.confirm(
@@ -1791,7 +1795,7 @@ function BinsTab({
               <button
                 key={`aisle-${aisle.aisle}`}
                 type="button"
-                className={rowOffClass}
+                className={rowDangerClass}
                 disabled={api.mutating}
                 onClick={() => {
                   const ok = window.confirm(
@@ -1819,7 +1823,7 @@ function BinsTab({
                 <button
                   key={`rack-${label}`}
                   type="button"
-                  className={rowOffClass}
+                  className={rowDangerClass}
                   disabled={api.mutating}
                   onClick={() => {
                     const ok = window.confirm(
@@ -1938,9 +1942,9 @@ function BinsTab({
             <TableRow>
               <TableHead>{vi ? 'Mã kệ' : 'Bin code'}</TableHead>
               <TableHead>{vi ? 'Đăng ký' : 'Designation'}</TableHead>
-              <TableHead>{vi ? 'Sức chứa' : 'Capacity'}</TableHead>
+              <TableHead className="whitespace-nowrap">{vi ? 'Sức chứa' : 'Capacity'}</TableHead>
               <TableHead>SKU</TableHead>
-              <TableHead>{vi ? 'Số lượng' : 'Qty'}</TableHead>
+              <TableHead className="whitespace-nowrap">{vi ? 'Số lượng' : 'Qty'}</TableHead>
               <TableHead />
             </TableRow>
           </TableHeader>
@@ -1953,7 +1957,7 @@ function BinsTab({
                 key={bin.id}
                   className={justOff ? 'bg-amber-50 dark:bg-amber-950/30' : undefined}
                 >
-                  <TableCell className="font-medium text-ink">
+                  <TableCell className="whitespace-nowrap font-medium text-ink">
                     {bin.binCode}
                     {justOff ? (
                       <span className="ml-1 text-[11px] font-medium text-amber-800 dark:text-amber-200">
@@ -1995,6 +1999,7 @@ function BinsTab({
                     )}
                   </TableCell>
                   <TableCell>
+                    <div className="flex gap-1">
                     <button
                       type="button"
                       className={rowActionClass}
@@ -2035,7 +2040,7 @@ function BinsTab({
                     </button>
                     <button
                       type="button"
-                      className={rowOffClass}
+                      className={rowDangerClass}
                       disabled={api.mutating}
                       onClick={(e) => {
                         e.stopPropagation()
@@ -2055,6 +2060,7 @@ function BinsTab({
                     >
                       {vi ? 'Xoá hẳn' : 'Delete'}
                     </button>
+                    </div>
                   </TableCell>
               </TableRow>
               )
@@ -3011,7 +3017,7 @@ function PickingTab({
           <TableHeader>
             <TableRow>
               <TableHead>SKU</TableHead>
-              <TableHead>{vi ? 'Số lượng' : 'Qty'}</TableHead>
+              <TableHead className="whitespace-nowrap">{vi ? 'Số lượng' : 'Qty'}</TableHead>
               <TableHead>{vi ? 'Khu' : 'Zone'}</TableHead>
               <TableHead>{vi ? 'Ô' : 'Bin'}</TableHead>
               <TableHead>{vi ? 'Ô khác' : 'Other bins'}</TableHead>

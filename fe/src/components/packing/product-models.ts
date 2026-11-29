@@ -129,8 +129,11 @@ export function resolveItemModel(profile: Pick<PackingItemProfile, 'productCateg
 }
 
 export function boxModelFor(code: string): string | null {
-  return BOX_MODELS[code] ?? null
+  return BOX_MODELS[code] ?? CARTON_FRAME
 }
+
+/** Khung thùng chung (FEFCO 0201, có 4 nắp gập): mọi mã thùng không có file riêng dùng khung này, co theo kích thước ngoài. */
+export const CARTON_FRAME = '/models/sampleM.glb'
 
 export function categoryColor(category: string | null | undefined): string {
   return (category ? CATEGORY_COLORS[category] : undefined) ?? '#94a3b8'

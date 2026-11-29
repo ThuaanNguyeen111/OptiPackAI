@@ -20,10 +20,14 @@ import {
   CREDIT_TYPES,
   MODEL_KINDS,
   MODEL_SOURCES,
+  PRIMITIVE_CLOSURES,
+  PRIMITIVE_FINISHES,
   PRIMITIVE_SHAPES,
   type CreditType,
   type ModelKind,
   type ModelSource,
+  type PrimitiveClosure,
+  type PrimitiveFinish,
   type PrimitiveShape,
 } from '../schemas/product-model.schema';
 import { PRODUCT_CATEGORY_VALUES, type ProductCategory } from '../../../common/enums/product-category.enum';
@@ -79,9 +83,28 @@ export class CreatePrimitiveModelDto {
   @IsOptional()
   @IsHexColor({ message: 'cap_color phải là mã màu hex' })
   cap_color?: string | null;
+
+  @ApiPropertyOptional({ enum: PRIMITIVE_FINISHES, nullable: true })
+  @IsOptional()
+  @IsIn(PRIMITIVE_FINISHES)
+  finish?: PrimitiveFinish | null;
+
+  /** Kiểu nắp không hợp dáng được bỏ qua (về mặc định). */
+  @ApiPropertyOptional({ enum: PRIMITIVE_CLOSURES, nullable: true })
+  @IsOptional()
+  @IsIn(PRIMITIVE_CLOSURES)
+  closure?: PrimitiveClosure | null;
 }
 
 /** Multipart: `file` + các trường chữ dưới đây (credit gửi dạng chuỗi JSON). */
+export class ModelFromPromptDto {
+  @ApiProperty({ example: 'Đầm suông dài tay' })
+  @IsString()
+  @MinLength(2, { message: 'Mô tả tối thiểu 2 ký tự' })
+  @MaxLength(300)
+  prompt!: string;
+}
+
 export class UploadModelDto {
   @ApiProperty({ example: 'Chai serum thuỷ tinh' })
   @IsString()
@@ -130,6 +153,8 @@ export class UpdateModelDto {
 
   @ApiPropertyOptional() @IsOptional() @IsHexColor() body_color?: string;
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsHexColor() cap_color?: string | null;
+  @ApiPropertyOptional({ enum: PRIMITIVE_FINISHES, nullable: true }) @IsOptional() @IsIn(PRIMITIVE_FINISHES) finish?: PrimitiveFinish | null;
+  @ApiPropertyOptional({ enum: PRIMITIVE_CLOSURES, nullable: true }) @IsOptional() @IsIn(PRIMITIVE_CLOSURES) closure?: PrimitiveClosure | null;
 }
 
 export class ListModelsQueryDto {

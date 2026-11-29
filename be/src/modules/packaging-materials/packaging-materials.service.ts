@@ -5,6 +5,10 @@ import { ClientSession, Connection, Model, Types } from 'mongoose';
 import { AppException } from '../../common/exceptions/app-exception';
 import { PackagingMaterial, PackagingMaterialDocument, usableStock } from './schemas/packaging-material.schema';
 import { PackagingMovement, PackagingMovementDocument } from './schemas/packaging-movement.schema';
+import { MaterialLook, type MaterialLookKind } from './schemas/material-look.schema';
+import type { SetMaterialLookDto } from './dto/packaging-material.dto';
+import { ProductModel } from '../product-models/schemas/product-model.schema';
+import { toSnapshot, type ModelSnapshot, type ProductModelLean } from '../product-models/product-models.service';
 import {
   CreatePackagingMaterialDto, InternalUseDto, PackagingInspectionLineDto, PurchasePackagingDto, UpdatePackagingMaterialDto,
 } from './dto/packaging-material.dto';
@@ -106,6 +110,17 @@ export interface WasteResult {
   stock: { code: string; name: string; before: number; after: number; reorderLevel: number } | null;
 }
 
+export interface MaterialLookRow {
+  code: string;
+  kind: MaterialLookKind;
+  material_type: string | null;
+  color: string | null;
+  opacity: number | null;
+  fold: boolean;
+  animate: boolean;
+  speed: number;
+}
+
 @Injectable()
 export class PackagingMaterialsService {
   constructor(
@@ -116,6 +131,10 @@ export class PackagingMaterialsService {
     @Optional() private readonly stockAlerts?: PackagingStockAlertService,
     // 11/11/2026 — ảnh phiếu NCC + OCR đối chiếu. @Optional để spec cũ không vỡ.
     @Optional() private readonly receiptOcr?: ReceiptOcrService,
+    // 27/11/2026 — đọc thư viện mô hình 3D để gắn hình cho vật tư. @Optional để spec cũ không vỡ.
+    @Optional() @InjectModel(ProductModel.name) private readonly productModelModel?: Model<ProductModel>,
+    // 27/11/2026 — cấu hình hình 3D theo mã. @Optional để spec cũ không vỡ.
+    @Optional() @InjectModel(MaterialLook.name) private readonly lookModel?: Model<MaterialLook>,
   ) {}
 
   // ------------------------------------------------------------ danh mục
@@ -166,6 +185,60 @@ export class PackagingMaterialsService {
     const m = await this.materialModel.findOne({ code });
     if (!m) this.fail(E.NOT_FOUND, `Không tìm thấy vật liệu "${code}".`, HttpStatus.NOT_FOUND);
     return m;
+  }
+
+  /**
+   * 27/11/2026 — gắn / bỏ mô hình 3D cho vật tư (thùng, túi niêm phong, vật liệu chống sốc).
+   * Chỉ là hình hiển thị trong hướng dẫn đóng gói; engine chọn thùng không đọc trường này.
+   */
+  async setModel(code: string, modelId: string | null): Promise<PackagingMaterialDocument> {
+    await this.get(code);
+    let id: Types.ObjectId | null = null;
+    if (modelId) {
+      id = new Types.ObjectId(modelId);
+      const model = await this.models().exists({ _id: id, status: 'active' });
+      if (!model) this.fail(E.MODEL_NOT_USABLE, 'Mô hình 3D không tồn tại hoặc đã ngừng dùng.', HttpStatus.BAD_REQUEST);
+    }
+    return (await this.materialModel.findOneAndUpdate({ code }, { $set: { model_id: id } }, { returnDocument: 'after' })) ?? (await this.get(code));
+  }
+
+  /** Bảng mã vật tư → ảnh chụp mô hình 3D hiện tại, cho màn hướng dẫn đóng gói và trang vật liệu. */
+  async modelMap(): Promise<{ code: string; kind: string; material_type: string | null; model: ModelSnapshot & { name: string } }[]> {
+    const rows = await this.materialModel.find({ model_id: { $ne: null } }, { code: 1, kind: 1, material_type: 1, model_id: 1 }).lean();
+    const ids = rows.map((r) => r.model_id).filter((x): x is Types.ObjectId => x != null);
+    const models = await this.models().find({ _id: { $in: ids } }).lean<ProductModelLean[]>();
+    const byId = new Map(models.map((m) => [m._id.toString(), m]));
+    return rows.flatMap((r) => {
+      const m = r.model_id ? byId.get(r.model_id.toString()) : undefined;
+      return m ? [{ code: r.code, kind: r.kind, material_type: r.material_type ?? null, model: { ...toSnapshot(m), name: m.name } }] : [];
+    });
+  }
+
+  /** 27/11/2026 — cấu hình hình 3D đã lưu của mọi mã (thiếu = mặc định). */
+  async looks(): Promise<MaterialLookRow[]> {
+    const rows = await this.looks_().find({}).lean();
+    return rows.map((r) => ({
+      code: r.code, kind: r.kind, material_type: r.material_type ?? null,
+      color: r.color ?? null, opacity: r.opacity ?? null, fold: r.fold, animate: r.animate, speed: r.speed,
+    }));
+  }
+
+  /** Lưu cấu hình hình 3D cho mã thùng / túi niêm phong / chống sốc (packaging_materials) hoặc túi zip (packaging_bags). */
+  async setLook(code: string, dto: SetMaterialLookDto): Promise<MaterialLookRow> {
+    let kind: MaterialLookKind;
+    let materialType: string | null = null;
+    const material = await this.materialModel.findOne({ code }, { kind: 1, material_type: 1 }).lean();
+    if (material) {
+      kind = material.kind;
+      materialType = material.material_type ?? null;
+    } else if (await this.connection.collection('packaging_bags').findOne({ code }, { projection: { _id: 1 } })) {
+      kind = 'zip';
+    } else {
+      this.fail(E.NOT_FOUND, `Không tìm thấy vật liệu "${code}".`, HttpStatus.NOT_FOUND);
+    }
+    const set = { kind, material_type: materialType, color: dto.color, opacity: dto.opacity, fold: dto.fold, animate: dto.animate, speed: dto.speed };
+    await this.looks_().updateOne({ code }, { $set: set }, { upsert: true });
+    return { code, ...set };
   }
 
   async update(code: string, dto: UpdatePackagingMaterialDto): Promise<PackagingMaterialDocument> {
@@ -531,6 +604,16 @@ export class PackagingMaterialsService {
     await this.movementModel.create([{
       material_code: code, condition, type, delta, saving_vnd: saving, ref_type: refType, ref_id: refId, note, actor_id: actorId, created_at: new Date(),
     }], { session });
+  }
+
+  private looks_(): Model<MaterialLook> {
+    if (!this.lookModel) throw new Error('MaterialLook chưa được đăng ký trong PackagingMaterialsModule.');
+    return this.lookModel;
+  }
+
+  private models(): Model<ProductModel> {
+    if (!this.productModelModel) throw new Error('ProductModel chưa được đăng ký trong PackagingMaterialsModule.');
+    return this.productModelModel;
   }
 
   private fail(code: string, message: string, status: HttpStatus): never {

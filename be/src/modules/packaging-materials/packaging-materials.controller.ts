@@ -1,11 +1,11 @@
-import { Body, Controller, Delete, Get, HttpStatus, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpStatus, Param, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { AppException } from '../../common/exceptions/app-exception';
 import { OCR_STATUSES } from '../receipt-ocr/schemas/receipt-ocr-scan.schema';
 import { PACKAGING_MATERIAL_ERROR_CODES } from './packaging-materials.errors';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { PackagingMaterialsService } from './packaging-materials.service';
 import { PackagingMaterialDocument, usableStock } from './schemas/packaging-material.schema';
-import { CreatePackagingMaterialDto, InternalUseDto, PurchasePackagingDto, UpdatePackagingMaterialDto } from './dto/packaging-material.dto';
+import { CreatePackagingMaterialDto, InternalUseDto, PurchasePackagingDto, SetMaterialLookDto, SetMaterialModelDto, UpdatePackagingMaterialDto } from './dto/packaging-material.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
@@ -23,6 +23,7 @@ function toResponse(m: PackagingMaterialDocument): Record<string, unknown> {
     qtyNew: m.qty_new, qtyReused: m.qty_reused, qtyInternal: m.qty_internal, isActive: m.is_active,
     // 08/11/2026 — ngưỡng + trạng thái tồn (tồn dùng được = mới + tái sử dụng), cùng cách ghi với /packaging/boxes.
     reorderLevel: m.reorder_level,
+    modelId: m.model_id ? m.model_id.toString() : null,
     stockStatus: stockStatusOf(usableStock(m), m.reorder_level),
   };
 }
@@ -48,6 +49,34 @@ export class PackagingMaterialsController {
   @ApiOperation({ summary: 'Danh mục vật liệu kèm tồn MỚI / TÁI SỬ DỤNG. ?include_inactive=true' })
   async list(@Query('include_inactive') inc?: string): Promise<Record<string, unknown>[]> {
     return (await this.service.list(inc === 'true')).map(toResponse);
+  }
+
+  @Get('models')
+  @Roles(...READERS)
+  @ApiOperation({ summary: 'Mã vật tư → mô hình 3D đang gắn (chỉ vật tư có gắn). Màn hướng dẫn đóng gói dùng để vẽ thùng / túi / vật liệu chống sốc.' })
+  modelMap(): ReturnType<PackagingMaterialsService['modelMap']> {
+    return this.service.modelMap();
+  }
+
+  @Get('looks')
+  @Roles(...READERS)
+  @ApiOperation({ summary: 'Cấu hình hình 3D đã lưu theo mã vật tư (màu, gập, chuyển động, tốc độ). Mã không có = mặc định.' })
+  looks(): ReturnType<PackagingMaterialsService['looks']> {
+    return this.service.looks();
+  }
+
+  @Put(':code/look')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({ summary: 'Admin lưu cấu hình hình 3D cho mã thùng / túi niêm phong / chống sốc / túi zip.' })
+  setLook(@Param('code') code: string, @Body() dto: SetMaterialLookDto): ReturnType<PackagingMaterialsService['setLook']> {
+    return this.service.setLook(code, dto);
+  }
+
+  @Put(':code/model')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({ summary: 'Admin gắn mô hình 3D trong thư viện cho vật tư; model_id = null để về hình mặc định.' })
+  async setModel(@Param('code') code: string, @Body() dto: SetMaterialModelDto): Promise<Record<string, unknown>> {
+    return toResponse(await this.service.setModel(code, dto.model_id));
   }
 
   @Get('savings')

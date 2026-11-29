@@ -16,6 +16,12 @@ export type ModelKind = (typeof MODEL_KINDS)[number];
 export const PRIMITIVE_SHAPES = ['box', 'cylinder', 'bottle', 'tube'] as const;
 export type PrimitiveShape = (typeof PRIMITIVE_SHAPES)[number];
 
+/** Chất liệu thân + kiểu nắp của hình cơ bản (chỉ để hiển thị). null = satin / kiểu nắp mặc định của dáng. */
+export const PRIMITIVE_FINISHES = ['matte', 'satin', 'gloss', 'glass', 'frosted_glass', 'metal'] as const;
+export type PrimitiveFinish = (typeof PRIMITIVE_FINISHES)[number];
+export const PRIMITIVE_CLOSURES = ['screw', 'flip', 'pump', 'dropper', 'spray'] as const;
+export type PrimitiveClosure = (typeof PRIMITIVE_CLOSURES)[number];
+
 export const CREDIT_TYPES = ['self_made', 'supplier', 'external'] as const;
 export type CreditType = (typeof CREDIT_TYPES)[number];
 
@@ -41,6 +47,8 @@ export class PrimitiveSpec {
   @Prop({ type: Number, default: null }) crimp_pct!: number | null;
   @Prop({ type: String, required: true }) body_color!: string;
   @Prop({ type: String, default: null }) cap_color!: string | null;
+  @Prop({ type: String, enum: [...PRIMITIVE_FINISHES, null], default: null }) finish!: PrimitiveFinish | null;
+  @Prop({ type: String, enum: [...PRIMITIVE_CLOSURES, null], default: null }) closure!: PrimitiveClosure | null;
 }
 export const PrimitiveSpecSchema = SchemaFactory.createForClass(PrimitiveSpec);
 

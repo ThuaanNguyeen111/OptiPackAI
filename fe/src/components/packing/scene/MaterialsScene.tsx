@@ -1,7 +1,8 @@
-import { Component, Suspense, useEffect, useMemo, useRef, type ReactNode, type Ref } from 'react'
+import { Component, Suspense, useContext, useEffect, useMemo, useRef, type ReactNode, type Ref } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { useGLTF } from '@react-three/drei'
 import {
+  Box3,
   CanvasTexture,
   DoubleSide,
   FrontSide,
@@ -21,6 +22,8 @@ import {
 } from '../../../utils/packing-materials'
 import { MATERIAL_MODELS, TAPE_ROLL_MODEL } from '../product-models'
 import { StepClock, easeInOut } from './model-rigs'
+import { MaterialLooks, MaterialModelOverrides, lookForMaterialType } from './material-model-overrides'
+import { applyTint } from './material-look'
 
 /**
  * Vật tư chèn trong cảnh 3D (model tự dựng bằng Blender, xem fe/blender/make_packing_materials.py).
@@ -72,8 +75,23 @@ function Piece({
   scale?: number | Vec3
   rotation?: Vec3
 }): ReactNode {
-  const gltf = useGLTF(pathOf(kind))
-  const object = useMemo(() => gltf.scene.clone(true), [gltf])
+  const override = useContext(MaterialModelOverrides)[kind]
+  const gltf = useGLTF(override ?? pathOf(kind))
+  const object = useMemo(() => {
+    const clone = gltf.scene.clone(true)
+    if (!override) return clone
+    // File tự tải lên có cỡ/gốc tuỳ ý: thu về đúng mặt bằng của file mặc định, đáy ở y = 0, tâm ở gốc.
+    const box = new Box3().setFromObject(clone)
+    if (box.isEmpty()) return clone
+    const [nx, nz] = NATURAL[kind]
+    const k = Math.max(nx, nz) / Math.max(box.max.x - box.min.x, box.max.z - box.min.z, 1e-6)
+    clone.scale.multiplyScalar(k)
+    clone.position.set(-((box.min.x + box.max.x) / 2) * k, -box.min.y * k, -((box.min.z + box.max.z) / 2) * k)
+    return clone
+  }, [gltf, override, kind])
+  // Màu Admin cấu hình cho loại vật liệu này (trang Vật liệu đóng gói).
+  const color = lookForMaterialType(useContext(MaterialLooks), kind)?.color ?? null
+  useEffect(() => applyTint(object, color), [object, color])
   return (
     <group position={position} rotation={rotation} scale={scale}>
       <primitive object={object} />

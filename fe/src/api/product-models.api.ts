@@ -56,8 +56,30 @@ export async function createPrimitiveModel(input: {
   params: PrimitiveParams
   body_color: string
   cap_color?: string | null
+  finish?: PrimitiveSpec['finish']
+  closure?: PrimitiveSpec['closure']
 }): Promise<ProductModelRow> {
   return unwrap(await apiRequest<unknown>('/product-models/primitive', { method: 'POST', body: input, auth: true }))
+}
+
+/** Khung AI dựng từ câu mô tả — chỉ là nháp, chưa ghi DB. */
+export type ModelPromptDraft =
+  | { type: 'library'; reason: string; model: ProductModelRow; model_name: string }
+  | {
+      type: 'primitive'
+      reason: string
+      name: string
+      shape: PrimitiveSpec['shape']
+      params: PrimitiveParams
+      body_color: string
+      cap_color: string
+      finish: NonNullable<PrimitiveSpec['finish']>
+      closure: PrimitiveSpec['closure']
+      model_name: string
+    }
+
+export async function draftModelFromPrompt(prompt: string): Promise<ModelPromptDraft> {
+  return unwrap(await apiRequest<unknown>('/product-models/from-prompt', { method: 'POST', body: { prompt }, auth: true }))
 }
 
 export async function uploadProductModel(input: {

@@ -1,6 +1,9 @@
-import { Component, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Canvas } from '@react-three/fiber'
-import { Bounds, Center, OrbitControls, useGLTF } from '@react-three/drei'
+import { Component, Suspense, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
+import { Canvas, useFrame, useThree } from '@react-three/fiber'
+import { OrbitControls, useGLTF } from '@react-three/drei'
+import { AnimationMixer, LoopPingPong, Vector3, type Object3D } from 'three'
+import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js'
+import { measureVisible } from './scene/model-rigs'
 import { Loader2 } from 'lucide-react'
 import {
   createPrimitiveModel,
@@ -12,6 +15,7 @@ import {
   type ProductModelRow,
 } from '../../api/product-models.api'
 import { buildPrimitive, type PrimitiveSpec } from './scene/primitives'
+import { usePrimitiveEnvMap } from './scene/primitive-env'
 import { Button } from '../ui/Button'
 import { Input } from '../ui/input'
 
@@ -41,38 +45,104 @@ class PreviewBoundary extends Component<{ children: ReactNode }, { failed: boole
   }
 }
 
-function GlbPreview({ url }: { url: string }): ReactNode {
+const FOV = 40
+
+/**
+ * Đặt tâm hộp bao của vật trùng gốc toạ độ, camera nhìn vào gốc → vật nằm giữa khung và xoay quanh chính nó.
+ * Không dùng Bounds/Center của drei: chúng đo lệch với file có nhiều mảnh / mesh có xương.
+ */
+function Framed({ object, scale = [1, 1, 1] }: { object: Object3D; scale?: [number, number, number] }): ReactNode {
+  const getState = useThree((s) => s.get)
+  const box = useMemo(() => measureVisible(object), [object])
+  const center = useMemo(() => (box.isEmpty() ? new Vector3() : box.getCenter(new Vector3())), [box])
+  const [sx, sy, sz] = scale
+  useLayoutEffect(() => {
+    const { camera } = getState()
+    const controls = getState().controls as { target: Vector3; update: () => void } | null
+    const size = box.isEmpty() ? new Vector3(1, 1, 1) : box.getSize(new Vector3())
+    const radius = Math.max(1e-3, size.multiply(new Vector3(sx, sy, sz)).length() / 2)
+    const d = (radius / Math.sin((FOV * Math.PI) / 360)) * 1.05
+    camera.position.copy(new Vector3(0.6, 0.5, 0.7).normalize().multiplyScalar(d))
+    camera.near = d / 100
+    camera.far = d * 10
+    camera.lookAt(0, 0, 0)
+    camera.updateProjectionMatrix()
+    controls?.target.set(0, 0, 0)
+    controls?.update()
+  }, [box, getState, sx, sy, sz])
+  return (
+    <group scale={scale}>
+      <group position={[-center.x, -center.y, -center.z]}>
+        <primitive object={object} />
+      </group>
+    </group>
+  )
+}
+
+function GlbPreview({
+  url,
+  animate,
+  onHasClip,
+}: {
+  url: string
+  animate: boolean
+  onHasClip: (has: boolean) => void
+}): ReactNode {
   const gltf = useGLTF(url)
-  const scene = useMemo(() => gltf.scene.clone(true), [gltf])
-  return <primitive object={scene} />
+  // SkeletonUtils.clone: clone(true) thường làm mesh có xương (áo có bước gập) mất liên kết khung xương.
+  const scene = useMemo(() => cloneSkinned(gltf.scene), [gltf])
+  const clip = gltf.animations[0]
+  const mixer = useMemo(() => new AnimationMixer(scene), [scene])
+  useEffect(() => {
+    onHasClip(Boolean(clip))
+    if (!animate || !clip) return
+    // Chạy tới rồi chạy lùi (gập → mở → gập…) để vòng lặp không bị giật về đầu.
+    const action = mixer.clipAction(clip).setLoop(LoopPingPong, Infinity)
+    action.play()
+    return () => {
+      action.stop()
+    }
+  }, [animate, clip, mixer, onHasClip])
+  useFrame((_, dt) => mixer.update(dt))
+  return <Framed object={scene} />
 }
 
 function PrimitivePreview({ spec, dims }: { spec: PrimitiveSpec; dims: [number, number, number] }): ReactNode {
-  const object = useMemo(() => buildPrimitive(spec), [spec])
+  const envMap = usePrimitiveEnvMap()
+  const object = useMemo(() => buildPrimitive(spec, envMap), [spec, envMap])
   const [l, w, h] = dims.map((d) => (d > 0 ? d : 10))
-  return <primitive object={object} scale={[l ?? 10, h ?? 10, w ?? 10]} />
+  return <Framed object={object} scale={[l ?? 10, h ?? 10, w ?? 10]} />
 }
 
-export function ModelPreview({ model, dimsCm }: { model: ProductModelRow; dimsCm: [number, number, number] }): ReactNode {
+export function ModelPreview({
+  model,
+  dimsCm,
+  className = 'h-40',
+  animate: animateProp = false,
+}: {
+  model: ProductModelRow
+  dimsCm: [number, number, number]
+  className?: string
+  /** Phát clip có sẵn trong file (gập áo, cho vào hộp…); hình không có clip thì xoay chậm. */
+  animate?: boolean
+}): ReactNode {
   const snap = model.snapshot
+  const [hasClip, setHasClip] = useState(false)
+  const animate = animateProp && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
   return (
-    <div className="h-40 w-full overflow-hidden rounded-md border border-hairline bg-surface-2">
+    <div className={`${className} w-full overflow-hidden rounded-md border border-hairline bg-surface-2`}>
       <PreviewBoundary key={`${model.id}:${String(model.version)}`}>
-        <Canvas camera={{ position: [1.2, 1, 1.4], fov: 40 }} dpr={[1, 1.5]}>
+        <Canvas camera={{ position: [1.2, 1, 1.4], fov: FOV }} dpr={[1, 1.5]}>
           <ambientLight intensity={0.8} />
           <directionalLight position={[2, 3, 2]} intensity={1.2} />
           <Suspense fallback={null}>
-            <Bounds fit clip observe margin={1.3}>
-              <Center>
-                {snap.primitive ? (
-                  <PrimitivePreview spec={snap.primitive} dims={dimsCm} />
-                ) : snap.url ? (
-                  <GlbPreview url={snap.url} />
-                ) : null}
-              </Center>
-            </Bounds>
+            {snap.primitive ? (
+              <PrimitivePreview spec={snap.primitive} dims={dimsCm} />
+            ) : snap.url ? (
+              <GlbPreview url={snap.url} animate={animate} onHasClip={setHasClip} />
+            ) : null}
           </Suspense>
-          <OrbitControls makeDefault enablePan={false} />
+          <OrbitControls makeDefault enablePan={false} autoRotate={animate && !hasClip} autoRotateSpeed={1.5} />
         </Canvas>
       </PreviewBoundary>
     </div>

@@ -9,5 +9,6 @@ export const PACKAGING_MATERIAL_ERROR_CODES = {
   NOT_REUSABLE: 'PKG_MATERIAL_NOT_REUSABLE', // xếp hạng A cho vật liệu không tái sử dụng được
   INSUFFICIENT_INTERNAL: 'PKG_INSUFFICIENT_INTERNAL', // xuất dùng nội bộ vượt tồn hạng B
   INVALID_QUERY: 'PKG_INVALID_QUERY', // 11/11/2026 — ?ocr_status= sai giá trị
+  MODEL_NOT_USABLE: 'PKG_MATERIAL_MODEL_NOT_USABLE', // 27/11/2026 — gắn mô hình 3D không tồn tại / đã ngừng dùng
   INSUFFICIENT_STOCK: 'PKG_MATERIAL_INSUFFICIENT_STOCK', // (04/10/2026) không đủ thùng khi xác nhận đóng gói
 } as const;

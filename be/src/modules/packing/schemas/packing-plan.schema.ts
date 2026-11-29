@@ -431,6 +431,8 @@ export class PlanItemPrimitive {
   @Prop({ type: Number, default: null }) crimp_pct!: number | null;
   @Prop({ type: String, required: true }) body_color!: string;
   @Prop({ type: String, default: null }) cap_color!: string | null;
+  @Prop({ type: String, default: null }) finish!: string | null;
+  @Prop({ type: String, default: null }) closure!: string | null;
 }
 export const PlanItemPrimitiveSchema = SchemaFactory.createForClass(PlanItemPrimitive);
 

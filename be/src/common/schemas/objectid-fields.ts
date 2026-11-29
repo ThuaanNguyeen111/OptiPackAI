@@ -123,6 +123,7 @@ export const OBJECT_ID_FIELDS: ObjectIdFieldEntry[] = [
   // 10/10/2026 — các collection của thi_dev (đóng gói 3D, cài đặt, storefront) khai `Types.ObjectId`
   // (bị hiểu là Mixed) cho tới lúc gộp main; nay đã đổi sang SchemaTypes.ObjectId.
   { collection: 'packaging_material_rules', fields: ['updated_by'] },
+  { collection: 'packaging_materials', fields: ['model_id'] }, // 27/11/2026 — AOFP-352, mô hình 3D Admin gắn cho mã vật tư
   { collection: 'packaging_movements', fields: ['packing_plan_id', 'ocr_scan_id'] }, // 11/11/2026 — ocr_scan_id
   {
     collection: 'packing_plans',

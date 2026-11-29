@@ -9,9 +9,15 @@ import type { BulkAssignModelDto, CreatePrimitiveModelDto, ListModelsQueryDto, U
 import { MAX_MODEL_SIZE_M, MIN_MODEL_SIZE_M, inspectGlb } from './glb-inspect';
 import { isFlatLayout, modelCategoryMismatch, modelSourceLabel } from './model-rules';
 import { deleteModelFile, uploadModelFile } from './model-storage';
-import { PRIMITIVE_PARAM_KEYS, normalizePrimitiveParams, type PrimitiveParams } from './primitive-params';
+import { PRIMITIVE_PARAM_KEYS, normalizeClosure, normalizePrimitiveParams, type PrimitiveParams } from './primitive-params';
 import { PRODUCT_MODEL_ERROR_CODES as E } from './product-models.errors';
-import { ProductModel, type ProductModelDocument, type PrimitiveShape } from './schemas/product-model.schema';
+import {
+  ProductModel,
+  type PrimitiveClosure,
+  type PrimitiveFinish,
+  type PrimitiveShape,
+  type ProductModelDocument,
+} from './schemas/product-model.schema';
 
 export const MAX_MODEL_BYTES = 10 * 1024 * 1024;
 
@@ -35,6 +41,8 @@ export interface ModelSnapshot {
     crimp_pct: number | null;
     body_color: string;
     cap_color: string | null;
+    finish: PrimitiveFinish | null;
+    closure: PrimitiveClosure | null;
   } | null;
 }
 
@@ -64,6 +72,8 @@ export function toSnapshot(
           crimp_pct: m.primitive.crimp_pct ?? null,
           body_color: m.primitive.body_color,
           cap_color: m.primitive.cap_color ?? null,
+          finish: m.primitive.finish ?? null,
+          closure: m.primitive.closure ?? null,
         }
       : null,
   };
@@ -203,7 +213,14 @@ export class ProductModelsService {
       name: dto.name.trim(),
       source: 'primitive',
       kind: 'rigid',
-      primitive: { shape: dto.shape, ...params, body_color: dto.body_color, cap_color: dto.cap_color ?? null },
+      primitive: {
+        shape: dto.shape,
+        ...params,
+        body_color: dto.body_color,
+        cap_color: dto.cap_color ?? null,
+        finish: dto.finish ?? null,
+        closure: normalizeClosure(dto.shape, dto.closure),
+      },
       credit: { type: 'self_made', url: null, license: null },
       created_by: new Types.ObjectId(userId),
       updated_by: new Types.ObjectId(userId),
@@ -316,7 +333,8 @@ export class ProductModelsService {
     const set: Record<string, unknown> = { updated_by: new Types.ObjectId(userId) };
     if (dto.name !== undefined) set.name = dto.name.trim();
     if (dto.credit !== undefined) set.credit = { type: dto.credit.type, url: dto.credit.url ?? null, license: dto.credit.license ?? null };
-    const touchesShape = dto.params !== undefined || dto.body_color !== undefined || dto.cap_color !== undefined;
+    const touchesShape =
+      dto.params !== undefined || dto.body_color !== undefined || dto.cap_color !== undefined || dto.finish !== undefined || dto.closure !== undefined;
     const update: Record<string, unknown> = { $set: set };
     if (touchesShape) {
       if (!model.primitive) {
@@ -335,6 +353,8 @@ export class ProductModelsService {
         ...params,
         body_color: dto.body_color ?? current.body_color,
         cap_color: dto.cap_color === undefined ? current.cap_color : dto.cap_color,
+        finish: dto.finish === undefined ? (current.finish ?? null) : dto.finish,
+        closure: normalizeClosure(current.shape, dto.closure === undefined ? current.closure : dto.closure),
       };
       update.$inc = { version: 1 };
       update.$push = { history: historyEntry(model) };

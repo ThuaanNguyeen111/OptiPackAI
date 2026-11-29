@@ -1,6 +1,17 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
-import { ChevronDown, Loader2, Plus, RefreshCw, Trash2, X } from 'lucide-react'
+import {
+  AlertTriangle,
+  Box,
+  ChevronDown,
+  History,
+  Loader2,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Trash2,
+  X,
+} from 'lucide-react'
 import { ReceiptEvidencePanel } from '../components/warehouse/ReceiptEvidencePanel'
 import {
   EMPTY_RECEIPT_EVIDENCE,
@@ -16,6 +27,13 @@ import {
   getPackagingMaterialsSavings,
   internalUsePackagingMaterial,
   listPackagingMaterialMovements,
+  DEFAULT_MATERIAL_LOOK,
+  listMaterialLooks,
+  listPackagingModelMap,
+  setMaterialLook,
+  type MaterialLook,
+  setPackagingMaterialModel,
+  type PackagingModelEntry,
   listPackagingMaterials,
   purchasePackagingMaterial,
   reactivatePackagingMaterial,
@@ -51,8 +69,16 @@ import {
   type StockStatus,
 } from '../api/packaging-catalog.api'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
+import { CushionFramePreview } from '../components/packing/CushionFramePreview'
+import { cushionMotion } from '../components/packing/scene/material-look'
+import { resetMaterialLooks } from '../components/packing/use-packaging-models'
+import { BagFramePreview } from '../components/packing/BagFramePreview'
+import { CartonFramePreview } from '../components/packing/CartonFramePreview'
+import { CARTON_FRAME, boxModelFor } from '../components/packing/product-models'
 import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
+import { IconButton } from '../components/ui/IconButton'
+import { ModalPanel } from '../components/ui/ModalPanel'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import {
   DropdownMenu,
@@ -348,39 +374,7 @@ function Banner({ error, notice }: { error: string; notice: string }) {
   )
 }
 
-function Dialog({
-  title,
-  onClose,
-  children,
-}: {
-  title: string
-  onClose: () => void
-  children: ReactNode
-}) {
-  return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center">
-      <button
-        type="button"
-        className="absolute inset-0 bg-black/50"
-        aria-label="Đóng"
-        onClick={onClose}
-      />
-      <div
-        role="dialog"
-        aria-modal="true"
-        className="relative z-10 max-h-[90vh] w-full max-w-lg overflow-auto rounded-t-xl border border-hairline bg-surface-1 p-4 shadow-xl sm:rounded-xl"
-      >
-        <div className="mb-3 flex items-center justify-between gap-3">
-          <h2 className="text-sm font-semibold text-ink">{title}</h2>
-          <Button variant="ghost" onClick={onClose}>
-            Đóng
-          </Button>
-        </div>
-        {children}
-      </div>
-    </div>
-  )
-}
+const Dialog = ModalPanel
 
 function Field({
   label,
@@ -441,29 +435,32 @@ export function PackagingMaterialsPage() {
       />
       <div className="flex-1 overflow-auto bg-surface-2 p-4 sm:p-6">
         <div className="mx-auto max-w-7xl space-y-4">
-          <header className="rounded-xl border border-hairline bg-surface-1 p-4">
-            <h1 className="text-base font-semibold text-ink">
+          <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 border-b border-hairline">
+            <h1 className="pb-3 text-lg font-semibold text-ink">
               {tx(vi, 'Vật liệu đóng gói', 'Packaging materials')}
             </h1>
+            <nav
+              className="-mb-px flex max-w-full gap-1 overflow-x-auto"
+              aria-label={tx(vi, 'Loại vật liệu', 'Material type')}
+            >
+              {TABS.map((id) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-current={tab === id ? 'page' : undefined}
+                  className={cn(
+                    'whitespace-nowrap border-b-2 px-3 pb-3 pt-1 text-sm font-medium transition-colors',
+                    tab === id
+                      ? 'border-primary text-ink'
+                      : 'border-transparent text-ink-muted hover:text-ink',
+                  )}
+                  onClick={() => goTab(id)}
+                >
+                  {tabLabel[id]}
+                </button>
+              ))}
+            </nav>
           </header>
-
-          <div className="flex flex-wrap gap-2">
-            {TABS.map((id) => (
-              <button
-                key={id}
-                type="button"
-                className={cn(
-                  'rounded-md px-3 py-2 text-sm',
-                  tab === id
-                    ? 'bg-primary text-on-primary'
-                    : 'border border-hairline bg-surface-1 text-ink',
-                )}
-                onClick={() => goTab(id)}
-              >
-                {tabLabel[id]}
-              </button>
-            ))}
-          </div>
 
           <LowStockSummary
             vi={vi}
@@ -560,15 +557,16 @@ function LowStockSummary({
   const total = entries.reduce((sum, [, value]) => sum + value.low + value.out, 0)
 
   return (
-    <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
-      <p className="font-medium">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
+      <p className="flex items-center gap-2 font-medium">
+        <AlertTriangle className="size-4 shrink-0" aria-hidden />
         {tx(
           vi,
           `${total} vật liệu sắp hết hoặc đã hết`,
           `${total} materials are low or out of stock`,
         )}
       </p>
-      <div className="mt-2 flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2">
         {entries.map(([id, value]) => (
           <button
             key={id}
@@ -994,6 +992,15 @@ function MailersPanel({
                   onLedger={() => void openLedger(item)}
                   onStock={() => setDialog({ kind: 'purchase', item })}
                   onEdit={() => setDialog({ kind: 'edit', item })}
+                  model3d={
+                    <MaterialModelButton
+                      vi={vi}
+                      code={item.code}
+                      kind="mailer"
+                      canManage={access.canManage}
+                      bag={{ widthMm: (item.widthCm ?? 0) * 10, lengthMm: (item.lengthCm ?? 0) * 10 }}
+                    />
+                  }
                 />
               </td>
             </tr>
@@ -1537,6 +1544,15 @@ function BoxesPanel({
                 onLedger={() => void openLedger(item)}
                 onStock={() => setDialog({ kind: 'stock', item })}
                 onEdit={() => setDialog({ kind: 'edit', item })}
+                model3d={
+                  <MaterialModelButton
+                    vi={vi}
+                    code={item.code}
+                    kind="box"
+                    canManage={access.canManage}
+                    carton={item}
+                  />
+                }
               />
             </td>
           </tr>
@@ -1704,6 +1720,15 @@ function BagsPanel({
                 active={item.isActive}
                 onStock={() => setDialog({ kind: 'stock', item })}
                 onEdit={() => setDialog({ kind: 'edit', item })}
+                model3d={
+                  <MaterialModelButton
+                    vi={vi}
+                    code={item.code}
+                    kind="zip"
+                    canManage={access.canManage}
+                    bag={{ widthMm: item.widthMm, lengthMm: item.lengthMm }}
+                  />
+                }
               />
             </td>
           </tr>
@@ -1875,6 +1900,7 @@ function CushionsPanel({
                 }}
                 onStock={() => setDialog({ kind: 'stock', item })}
                 onEdit={() => setDialog({ kind: 'edit', item })}
+                model3d={<MaterialModelButton vi={vi} code={item.code} kind="cushioning" canManage={access.canManage} cushionType={item.type} />}
               />
             </td>
           </tr>
@@ -2042,6 +2068,7 @@ function RowActions({
   onLedger,
   onStock,
   onEdit,
+  model3d,
 }: {
   vi: boolean
   canStock: boolean
@@ -2051,30 +2078,411 @@ function RowActions({
   onLedger?: () => void
   onStock: () => void
   onEdit: () => void
+  /** 27/11/2026 — nút mô hình 3D của vật tư (thùng, túi niêm phong, vật liệu chống sốc). */
+  model3d?: ReactNode
 }) {
   return (
-    <div className="flex justify-end gap-1">
-      {canLedger && onLedger ? (
-        <Button
-          variant="ghost"
-          onClick={onLedger}
-          title={tx(vi, 'Lịch sử nhập/xuất', 'Movement history')}
-          aria-label={tx(vi, 'Lịch sử nhập/xuất', 'Movement history')}
-        >
-          {tx(vi, 'Lịch sử', 'History')}
-        </Button>
-      ) : null}
+    <div className="flex items-center justify-end gap-0.5">
       {canStock && active ? (
-        <Button variant="secondary" onClick={onStock}>
+        <button
+          type="button"
+          onClick={onStock}
+          className="mr-1 inline-flex h-8 items-center gap-1 rounded-md border border-hairline bg-surface-1 px-2.5 text-xs font-medium text-ink hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-primary-focus/50"
+        >
+          <Plus className="size-3.5" aria-hidden />
           {tx(vi, 'Nhập', 'Receive')}
-        </Button>
+        </button>
+      ) : null}
+      {model3d}
+      {canLedger && onLedger ? (
+        <IconButton label={tx(vi, 'Lịch sử nhập/xuất', 'Movement history')} onClick={onLedger}>
+          <History className="size-4" />
+        </IconButton>
       ) : null}
       {canManage ? (
-        <Button variant="ghost" onClick={onEdit}>
-          {tx(vi, 'Sửa', 'Edit')}
-        </Button>
+        <IconButton label={tx(vi, 'Sửa', 'Edit')} onClick={onEdit}>
+          <Pencil className="size-4" />
+        </IconButton>
       ) : null}
     </div>
+  )
+}
+
+type FrameKind = 'box' | 'mailer' | 'cushioning' | 'zip'
+
+/**
+ * 27/11/2026 — hình 3D của 1 mã vật tư: khung chung theo loại, co theo số đo của mã, kèm cấu hình
+ * (màu, gập, chuyển động, tốc độ) Admin lưu theo mã; hướng dẫn đóng gói 3D đọc cùng cấu hình.
+ */
+function MaterialModelButton({
+  vi,
+  code,
+  kind,
+  canManage,
+  carton,
+  bag,
+  cushionType,
+}: {
+  vi: boolean
+  code: string
+  kind: FrameKind
+  canManage: boolean
+  carton?: PackagingBox
+  /** Túi zip / túi niêm phong: khổ trải (mm). */
+  bag?: { widthMm: number; lengthMm: number }
+  /** Vật liệu chống sốc: loại (xốp hơi, gối hơi…) quyết định khung + cách gập. */
+  cushionType?: string
+}) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <IconButton label={tx(vi, 'Mô hình 3D', '3D model')} onClick={() => setOpen(true)}>
+        <Box className="size-4" />
+      </IconButton>
+      {open ? (
+        <ModalPanel size="lg" closeLabel={tx(vi, 'Đóng', 'Close')} title={`${tx(vi, 'Mô hình 3D', '3D model')} · ${code}`} onClose={() => setOpen(false)}>
+          <FrameModelPanel
+            vi={vi}
+            code={code}
+            kind={kind}
+            canManage={canManage}
+            carton={carton}
+            bag={bag}
+            cushionType={cushionType}
+            onDone={() => setOpen(false)}
+          />
+        </ModalPanel>
+      ) : null}
+    </>
+  )
+}
+
+/** Mô hình thư viện đang gắn đè + cấu hình đã lưu của mã (undefined = đang tải). */
+function useFrameState(code: string) {
+  const [override, setOverride] = useState<PackagingModelEntry | null | undefined>(undefined)
+  const [saved, setSaved] = useState<MaterialLook | undefined>(undefined)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let alive = true
+    Promise.all([listPackagingModelMap(), listMaterialLooks()])
+      .then(([map, looks]) => {
+        if (!alive) return
+        setOverride(map.find((m) => m.code === code) ?? null)
+        const row = looks.find((l) => l.code === code)
+        setSaved(row ? { color: row.color, opacity: row.opacity, fold: row.fold, animate: row.animate, speed: row.speed } : DEFAULT_MATERIAL_LOOK)
+      })
+      .catch((err: unknown) => {
+        if (!alive) return
+        setOverride(null)
+        setSaved(DEFAULT_MATERIAL_LOOK)
+        setError(formatApiError(err))
+      })
+    return () => {
+      alive = false
+    }
+  }, [code])
+
+  return { override, saved, setSaved, error, setError }
+}
+
+function foldLabel(kind: FrameKind, cushionType: string | undefined, vi: boolean): string {
+  if (kind === 'box') return tx(vi, 'Gập 4 nắp thùng', 'Close the 4 flaps')
+  if (kind === 'zip') return tx(vi, 'Kéo khoá rồi gập đôi túi', 'Zip, then fold in half')
+  if (kind === 'mailer') return tx(vi, 'Dán nắp + dán tem', 'Seal flap + label')
+  switch (cushionMotion(cushionType ?? '')) {
+    case 'inflate':
+      return tx(vi, 'Bơm phồng gối hơi', 'Inflate')
+    case 'crumple':
+      return tx(vi, 'Vò giấy thành cục', 'Crumple')
+    case 'fitCorner':
+      return tx(vi, 'Lắp vào góc thùng', 'Fit on corner')
+    case 'stick':
+      return tx(vi, 'Dán tem lên thùng', 'Stick on')
+    default:
+      return tx(vi, 'Gấp đôi tấm', 'Fold in half')
+  }
+}
+
+function sameLook(a: MaterialLook, b: MaterialLook): boolean {
+  return a.color === b.color && a.opacity === b.opacity && a.fold === b.fold && a.animate === b.animate && a.speed === b.speed
+}
+
+function FrameModelPanel({
+  vi,
+  code,
+  kind,
+  canManage,
+  carton,
+  bag,
+  cushionType,
+  onDone,
+}: {
+  vi: boolean
+  code: string
+  kind: FrameKind
+  canManage: boolean
+  carton?: PackagingBox
+  bag?: { widthMm: number; lengthMm: number }
+  cushionType?: string
+  onDone: () => void
+}) {
+  const { override, saved, setSaved, error, setError } = useFrameState(code)
+  const [draft, setDraft] = useState<MaterialLook | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState('')
+
+  if (override === undefined || saved === undefined) return <Loader2 className="h-4 w-4 animate-spin text-ink-muted" />
+  const look = draft ?? saved
+  const change = (patch: Partial<MaterialLook>) => {
+    setNotice('')
+    setDraft({ ...look, ...patch })
+  }
+
+  async function run(task: () => Promise<void>, done: string) {
+    setBusy(true)
+    setError('')
+    try {
+      await task()
+      setNotice(done)
+    } catch (err) {
+      setError(formatApiError(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const save = () =>
+    void run(async () => {
+      await setMaterialLook(code, look)
+      resetMaterialLooks()
+      setSaved(look)
+      setDraft(null)
+    }, tx(vi, 'Đã lưu cấu hình. Hướng dẫn đóng gói 3D dùng cấu hình này từ lần mở sau.', 'Saved.'))
+
+  const resetToFrame = () =>
+    void run(async () => {
+      await setPackagingMaterialModel(code, null)
+      onDone()
+    }, '')
+
+  const frameName =
+    kind === 'box'
+      ? tx(vi, 'khung thùng', 'carton frame')
+      : kind === 'zip'
+        ? tx(vi, 'khung túi zip', 'zip bag frame')
+        : kind === 'mailer'
+          ? tx(vi, 'khung túi niêm phong', 'mailer frame')
+          : tx(vi, 'khung theo loại vật liệu', 'material frame')
+  const overrideUrl = override?.model.url ?? undefined
+  const hasBagSize = Boolean(bag && bag.widthMm > 0 && bag.lengthMm > 0)
+
+  let preview: ReactNode
+  let specs: [string, string][]
+  let note: string
+  if (kind === 'box' && carton) {
+    const { inner, outer } = carton
+    const wallMm = Math.min(outer.lengthMm - inner.lengthMm, outer.widthMm - inner.widthMm) / 2
+    preview = (
+      <CartonFramePreview
+        className="h-72"
+        url={overrideUrl ?? boxModelFor(carton.code) ?? CARTON_FRAME}
+        outerMm={[outer.lengthMm, outer.widthMm, outer.heightMm]}
+        look={look}
+      />
+    )
+    specs = [
+      [tx(vi, 'Kiểu thùng', 'Style'), carton.fefcoCode ? `FEFCO ${carton.fefcoCode}` : tx(vi, 'Chưa khai', 'Not set')],
+      [tx(vi, 'Số lớp', 'Ply'), carton.ply ? tx(vi, `${carton.ply} lớp`, `${carton.ply}-ply`) : tx(vi, 'Chưa khai', 'Not set')],
+      [tx(vi, 'Lòng thùng', 'Inner'), formatDimsMmAsCm(inner.lengthMm, inner.widthMm, inner.heightMm)],
+      [tx(vi, 'Ngoài thùng', 'Outer'), formatDimsMmAsCm(outer.lengthMm, outer.widthMm, outer.heightMm)],
+      [tx(vi, 'Vách', 'Wall'), wallMm > 0 ? `≈ ${wallMm.toLocaleString(vi ? 'vi-VN' : 'en-US')} mm` : '—'],
+    ]
+    note = tx(vi, 'Mọi mã thùng dùng chung khung thùng 4 nắp, co theo kích thước ngoài. Đổi số đo / số lớp: bấm Sửa ở dòng thùng.', 'Shared carton frame scaled to the outer size.')
+  } else if ((kind === 'zip' || kind === 'mailer') && bag) {
+    preview = hasBagSize ? (
+      <BagFramePreview className="h-72" kind={kind} widthMm={bag.widthMm} lengthMm={bag.lengthMm} url={kind === 'mailer' ? overrideUrl : undefined} look={look} />
+    ) : (
+      <p className="rounded-md border border-dashed border-hairline p-4 text-sm text-ink-muted">
+        {tx(vi, 'Mã này chưa có khổ trải — bấm Sửa nhập rộng × dài rồi mới dựng được hình.', 'No flat size yet — set it via Edit.')}
+      </p>
+    )
+    specs = [
+      [tx(vi, 'Loại', 'Kind'), kind === 'zip' ? tx(vi, 'Túi zip (khoá kéo)', 'Zip bag') : tx(vi, 'Túi niêm phong', 'Mailer')],
+      [tx(vi, 'Khổ trải', 'Flat size'), hasBagSize ? formatFlatMmAsCm(bag.widthMm, bag.lengthMm) : '—'],
+    ]
+    note = tx(vi, 'Mọi mã cùng loại dùng chung một khung túi, co theo khổ rộng × dài. Đổi khổ: bấm Sửa ở dòng túi.', 'Shared bag frame scaled to the flat size.')
+  } else {
+    preview = <CushionFramePreview className="h-72" type={cushionType ?? ''} url={overrideUrl} look={look} />
+    specs = [[tx(vi, 'Loại', 'Type'), cushionTypeLabel(cushionType ?? '', vi)]]
+    note = tx(vi, 'Mọi mã cùng loại vật liệu dùng chung một khung; hình diễn đúng cách dùng thật của loại đó.', 'Shared frame per material type.')
+  }
+
+  const dirty = !sameLook(look, saved)
+  return (
+    <div className="grid gap-4 whitespace-normal text-left md:grid-cols-[minmax(0,1fr)_260px]">
+      <div className="space-y-3">
+        {override ? (
+          <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
+            <p>
+              {tx(
+                vi,
+                `Mã này đang gắn mô hình «${override.model.name}» thay cho ${frameName}. Hướng dẫn 3D đang vẽ bằng hình đó.`,
+                `This code uses «${override.model.name}» instead of the shared frame.`,
+              )}
+            </p>
+            {canManage ? (
+              <Button variant="secondary" className="mt-2" disabled={busy} onClick={resetToFrame}>
+                {tx(vi, `Bỏ, dùng ${frameName}`, 'Remove, use shared frame')}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+        {preview}
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+          {specs.map(([label, value]) => (
+            <div key={label} className="contents">
+              <dt className="text-ink-muted">{label}</dt>
+              <dd className="tabular-nums text-ink">{value}</dd>
+            </div>
+          ))}
+        </dl>
+        <p className="text-xs text-ink-muted">{note}</p>
+      </div>
+      <LookEditor
+        vi={vi}
+        look={look}
+        foldText={foldLabel(kind, cushionType, vi)}
+        showOpacity={kind === 'zip'}
+        canManage={canManage}
+        busy={busy}
+        dirty={dirty}
+        onChange={change}
+        onSave={save}
+        onReset={() => change(DEFAULT_MATERIAL_LOOK)}
+      />
+      {error || notice ? (
+        <p className={cn('text-xs md:col-span-2', error ? 'text-red-600' : 'text-emerald-700')}>{error || notice}</p>
+      ) : null}
+    </div>
+  )
+}
+
+function LookToggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (next: boolean) => void }) {
+  return (
+    <label className="flex cursor-pointer items-center justify-between gap-3 text-sm text-ink">
+      {label}
+      <input type="checkbox" className="size-4 accent-[var(--color-primary)]" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+    </label>
+  )
+}
+
+function LookEditor({
+  vi,
+  look,
+  foldText,
+  showOpacity,
+  canManage,
+  busy,
+  dirty,
+  onChange,
+  onSave,
+  onReset,
+}: {
+  vi: boolean
+  look: MaterialLook
+  foldText: string
+  showOpacity: boolean
+  canManage: boolean
+  busy: boolean
+  dirty: boolean
+  onChange: (patch: Partial<MaterialLook>) => void
+  onSave: () => void
+  onReset: () => void
+}) {
+  const speedId = useId()
+  const opacityId = useId()
+  return (
+    <section className="space-y-4 rounded-lg border border-hairline bg-surface-2/50 p-3" aria-label={tx(vi, 'Cấu hình hình 3D', '3D look')}>
+      <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-muted">{tx(vi, 'Cấu hình', 'Settings')}</h3>
+      <div className="space-y-2.5">
+        <LookToggle label={foldText} checked={look.fold} onChange={(fold) => onChange({ fold })} />
+        <LookToggle label={tx(vi, 'Chạy chuyển động', 'Animate')} checked={look.animate} onChange={(animate) => onChange({ animate })} />
+      </div>
+      <div className="space-y-1">
+        <div className="flex items-baseline justify-between text-sm">
+          <label htmlFor={speedId} className="text-ink">
+            {tx(vi, 'Tốc độ', 'Speed')}
+          </label>
+          <span className="tabular-nums text-ink-muted">{look.speed.toLocaleString(vi ? 'vi-VN' : 'en-US')}×</span>
+        </div>
+        <input
+          id={speedId}
+          type="range"
+          min={0.25}
+          max={3}
+          step={0.25}
+          disabled={!look.animate}
+          value={look.speed}
+          onChange={(e) => onChange({ speed: Number(e.target.value) })}
+          className="w-full accent-[var(--color-primary)] disabled:opacity-40"
+        />
+      </div>
+      <div className="flex items-center justify-between gap-2 text-sm">
+        <span className="text-ink">{tx(vi, 'Màu thân', 'Body color')}</span>
+        <span className="flex items-center gap-2">
+          {look.color ? (
+            <button type="button" className="cursor-pointer text-xs text-ink-muted underline" onClick={() => onChange({ color: null })}>
+              {tx(vi, 'Màu gốc', 'Original')}
+            </button>
+          ) : (
+            <span className="text-xs text-ink-muted">{tx(vi, 'Màu gốc', 'Original')}</span>
+          )}
+          <input
+            type="color"
+            aria-label={tx(vi, 'Chọn màu thân', 'Pick body color')}
+            value={look.color ?? '#c8a27a'}
+            onChange={(e) => onChange({ color: e.target.value })}
+            className="h-7 w-9 cursor-pointer rounded border border-hairline bg-transparent"
+          />
+        </span>
+      </div>
+      {showOpacity ? (
+        <div className="space-y-1">
+          <div className="flex items-baseline justify-between text-sm">
+            <label htmlFor={opacityId} className="text-ink">
+              {tx(vi, 'Độ đục nilon', 'Film opacity')}
+            </label>
+            <span className="tabular-nums text-ink-muted">{Math.round((look.opacity ?? 0.35) * 100)}%</span>
+          </div>
+          <input
+            id={opacityId}
+            type="range"
+            min={0.1}
+            max={1}
+            step={0.05}
+            value={look.opacity ?? 0.35}
+            onChange={(e) => onChange({ opacity: Number(e.target.value) })}
+            className="w-full accent-[var(--color-primary)]"
+          />
+        </div>
+      ) : null}
+      {canManage ? (
+        <div className="flex flex-wrap gap-2 border-t border-hairline pt-3">
+          <Button disabled={busy || !dirty} onClick={onSave}>
+            {busy ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : null}
+            {tx(vi, 'Lưu cấu hình', 'Save')}
+          </Button>
+          <Button variant="ghost" disabled={busy} onClick={onReset}>
+            {tx(vi, 'Về mặc định', 'Defaults')}
+          </Button>
+        </div>
+      ) : (
+        <p className="border-t border-hairline pt-3 text-xs text-ink-muted">
+          {tx(vi, 'Chỉnh để xem thử; chỉ Admin lưu được.', 'Preview only; Admin can save.')}
+        </p>
+      )}
+    </section>
   )
 }
 

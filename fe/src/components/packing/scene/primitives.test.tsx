@@ -1,7 +1,7 @@
 import { Box3, Vector3 } from 'three'
 import { describe, expect, it } from 'vitest'
 import { orientedFit } from './model-rigs'
-import { buildPrimitive, type PrimitiveSpec } from './primitives'
+import { CLOSURES_BY_SHAPE, buildPrimitive, type PrimitiveSpec } from './primitives'
 
 const base: PrimitiveSpec = {
   shape: 'box',
@@ -30,6 +30,40 @@ describe('AOFP-352 — buildPrimitive dựng đúng khối đơn vị', () => {
   ]
   it.each(cases)('$shape khít 1×1×1', (spec) => {
     for (const v of sizeOf(spec)) expect(v).toBeCloseTo(1, 2)
+  })
+})
+
+describe('Hình cơ bản chi tiết — mọi kiểu nắp/chất liệu vẫn khít khối đơn vị', () => {
+  const combos: PrimitiveSpec[] = []
+  for (const shape of ['box', 'cylinder', 'bottle', 'tube'] as const) {
+    const closures = CLOSURES_BY_SHAPE[shape].length > 0 ? CLOSURES_BY_SHAPE[shape] : [null]
+    for (const closure of closures) {
+      for (const cap of [5, 20, 35]) {
+        combos.push({
+          ...base,
+          shape,
+          closure,
+          finish: 'glass',
+          corner_radius_pct: 3,
+          cap_height_pct: shape === 'cylinder' ? Math.min(cap, 30) : shape === 'tube' ? Math.min(Math.max(cap, 5), 25) : cap,
+          shoulder_pct: 15,
+          neck_height_pct: 20,
+          neck_diameter_pct: 80,
+          crimp_pct: 8,
+        })
+      }
+    }
+  }
+  it.each(combos)('$shape / $closure / nắp $cap_height_pct%', (spec) => {
+    for (const v of sizeOf(spec)) expect(v).toBeCloseTo(1, 2)
+  })
+
+  it('kiểu nắp không hợp dáng → về nắp mặc định, không lỗi', () => {
+    expect(sizeOf({ ...base, shape: 'tube', cap_height_pct: 12, crimp_pct: 8, closure: 'pump' })).toEqual([
+      expect.closeTo(1, 2),
+      expect.closeTo(1, 2),
+      expect.closeTo(1, 2),
+    ])
   })
 })
 

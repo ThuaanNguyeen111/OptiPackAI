@@ -34,6 +34,7 @@ import { bubbleWrapFor, closeNote } from '../../utils/packing-materials'
 import { formatDimsMmAsCm } from '../../utils/units'
 import { categoryLabel } from './product-models'
 import { PackingScene } from './scene/PackingScene'
+import { toModelUrls, usePackagingModels } from './use-packaging-models'
 import { StepCamera, type CameraFocus } from './scene/StepCamera'
 
 function hasWebGL(): boolean {
@@ -117,6 +118,11 @@ function ParcelGuidePlayer({
   const { placements, steps, mailer } = useMemo(
     () => packStepsForParcel(parcel, plan.itemProfiles, bubbleWrapFor(parcel.materials)),
     [parcel, plan.itemProfiles],
+  )
+  const packagingModels = usePackagingModels()
+  const modelUrls = useMemo(
+    () => toModelUrls(packagingModels ?? [], parcel.materials.map((m) => m.code)),
+    [packagingModels, parcel.materials],
   )
   const orderIds = parcel.orderIds
   const shared = (orderIds?.length ?? 0) >= 2
@@ -222,6 +228,7 @@ function ParcelGuidePlayer({
               tintOf={tintOf}
               slipColors={shared ? slipColors : undefined}
               materials={parcel.materials}
+              modelUrls={modelUrls}
             />
           </Suspense>
           <StepCamera focus={focus} resetKey={viewKey} />
