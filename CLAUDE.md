@@ -4967,6 +4967,14 @@ Nghiệp vụ 7 của guide có thêm ghi chú 🔄 (câu "1 đơn = 1 Order Gro
 4. **Website AURELLE:** `storefront_orders.short_ship_confirmation {status pending|accepted|auto_accepted, deadline_at, decided_at}` + `backorder {items, since}`. `POST /storefront/orders/:id/short-ship/accept` (khách đồng ý; không đồng ý = Hủy đơn như cũ) → webhook → OptiPack đồng bộ → mở khóa. Trạng thái kế tiếp (packed…) xoá `backorder` và đổi pending → `auto_accepted`. Trang đơn: khung "Shop cần bạn xác nhận" + 2 nút + hạn; khung vàng "tạm hết — đang bổ sung" + nút hủy có sẵn. Email: giao thiếu có hạn (yêu cầu chọn trước HH:mm), email `backordered` mới.
 5. **Kiểm chứng:** `order-groups.customer-confirmation.spec.ts` (chưa trả lời; đồng ý + hủy → picked; quá hạn → tự giao; nhóm đã lấy lại → bỏ qua; `allocateBackorder`), `aurelle-short-ship-confirmation.spec.ts` (pending, thiếu toàn bộ → hủy, packed → auto_accepted, Open API `short_ship_decision`, email có hạn giờ VN, backordered ghi/xoá/không áp khi đã rời kho, email chờ bổ sung). `tsc` BE + storefront 0 lỗi, eslint file sửa 0 lỗi, `jest` 199 suite / 1842 test pass. FE OptiPack: `FE_UPDATE_CHECKLIST.md` mục 23.
 
+## 🏷️ Nhật ký 27/11/2026 — Danh sách Đơn hàng ghi "Đơn lẻ" dù đơn đã gộp
+
+1. **Lỗi gì?** Đơn `KA-MWY95YQI` gom vào nhóm của `KA-MWY8OQI7` (chi tiết ghi "Đơn gộp (2 đơn)"), nhưng danh sách Đơn hàng vẫn ghi "Đơn lẻ" cho đơn cũ.
+2. **Nguyên nhân?** Danh sách đọc cờ `orders.is_consolidated`. Từ khi nhóm được tạo NGAY lúc đồng bộ, đơn nào cũng đã có nhóm → `tryConsolidate` chỉ bật cờ cho đơn MỚI (nhánh bật cho đơn cũ chỉ chạy khi đơn cũ chưa có nhóm — không còn xảy ra).
+3. **Sửa gì?** `OrderGroupsService.syncConsolidatedFlags(groupId)`: mọi đơn trong nhóm `is_consolidated = (số đơn của nhóm > 1)`; gọi trong `refreshOrderCounts` (chạy sau mỗi lần đồng bộ chạm nhóm, gộp/tách tay). Dữ liệu cũ: `repairConsolidatedFlags()` trong cron backfill 5 phút (≤ 200 nhóm/lượt).
+4. **Không đổi API/FE.**
+5. **Kiểm chứng:** `order-groups.consolidated-flag.spec.ts`; `tsc` 0 lỗi, `jest` 200 suite / 1845 test pass.
+
 ## 📋 VIỆC CÒN LẠI — cập nhật 22/10/2026 (đọc mục này trước khi bắt đầu phiên mới)
 
 **[stated] Quyết định đã chốt (21–22/10/2026):** giao hàng giả lập cho cả Lazada lẫn AURELLE; trả hàng CHỈ còn qua AURELLE (khách tự gửi trên website, Store Owner/Admin duyệt trên OptiPack, các bước nhận → kiểm → đóng giữ nguyên). Phiếu hoàn tự tạo khi giao thất bại giữ cho cả 2 sàn.
