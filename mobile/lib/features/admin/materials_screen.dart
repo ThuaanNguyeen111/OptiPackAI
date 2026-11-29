@@ -65,13 +65,13 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
   }
 
   static Map<String, num> _size(Map<String, dynamic> v, String prefix) => {
-        'length_mm': ((v.remove('${prefix}_l') as num) * 10).round(),
-        'width_mm': ((v.remove('${prefix}_w') as num) * 10).round(),
-        'height_mm': ((v.remove('${prefix}_h') as num) * 10).round(),
+        'length_mm': cmToMm(v.remove('${prefix}_l') as num),
+        'width_mm': cmToMm(v.remove('${prefix}_w') as num),
+        'height_mm': cmToMm(v.remove('${prefix}_h') as num),
       };
 
   static List<FormFieldSpec> _sizeFields(String prefix, String label, Map<String, dynamic>? d) {
-    Object? cm(String key) => d == null ? null : pickDouble(d, [key]) / 10;
+    Object? cm(String key) => d == null ? null : mmToCm(pickDouble(d, [key]));
     return [
       FormFieldSpec('${prefix}_l', '$label: dài (cm)', type: FieldType.decimal, required: true, initial: cm('lengthMm')),
       FormFieldSpec('${prefix}_w', '$label: rộng (cm)', type: FieldType.decimal, required: true, initial: cm('widthMm')),
@@ -86,9 +86,9 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
       ..._sizeFields('inner', 'Lòng trong', asMap(b?['inner'])),
       ..._sizeFields('outer', 'Phủ ngoài', asMap(b?['outer'])),
       FormFieldSpec('tare', 'Bì thùng (kg)',
-          type: FieldType.decimal, required: true, initial: b == null ? null : pickDouble(b, ['tareG']) / 1000),
+          type: FieldType.decimal, required: true, initial: b == null ? null : gToKg(pickDouble(b, ['tareG']))),
       FormFieldSpec('load', 'Tải tối đa (kg)',
-          type: FieldType.decimal, required: true, initial: b == null ? null : pickDouble(b, ['maxLoadG']) / 1000),
+          type: FieldType.decimal, required: true, initial: b == null ? null : gToKg(pickDouble(b, ['maxLoadG']))),
       FormFieldSpec('price_vnd', 'Giá (đ)', type: FieldType.integer, initial: b?['priceVnd']),
       FormFieldSpec('reorder_level', 'Mức cảnh báo tồn', type: FieldType.integer, initial: b?['reorderLevel']),
       FormFieldSpec('storage_location', 'Vị trí cất', initial: b?['storageLocation']),
@@ -109,8 +109,8 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
       ...v,
       'inner': _size(v, 'inner'),
       'outer': _size(v, 'outer'),
-      'tare_g': ((v['tare'] as num) * 1000).round(),
-      'max_load_g': ((v['load'] as num) * 1000).round(),
+      'tare_g': kgToG(v['tare'] as num),
+      'max_load_g': kgToG(v['load'] as num),
       if (b != null || fefco != null) 'fefco_code': fefco,
       if (b != null || ply != null) 'ply': ply,
     }
@@ -124,15 +124,15 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
       if (b == null) const FormFieldSpec('code', 'Mã túi', required: true),
       FormFieldSpec('name', 'Tên', required: true, initial: b?['name']),
       FormFieldSpec('width', 'Rộng khi trải phẳng (cm)',
-          type: FieldType.decimal, required: true, initial: b == null ? null : pickDouble(b, ['widthMm']) / 10),
+          type: FieldType.decimal, required: true, initial: b == null ? null : mmToCm(pickDouble(b, ['widthMm']))),
       FormFieldSpec('length', 'Dài khi trải phẳng (cm)',
-          type: FieldType.decimal, required: true, initial: b == null ? null : pickDouble(b, ['lengthMm']) / 10),
+          type: FieldType.decimal, required: true, initial: b == null ? null : mmToCm(pickDouble(b, ['lengthMm']))),
       FormFieldSpec('price_vnd', 'Giá (đ)', type: FieldType.integer, initial: b?['priceVnd']),
       FormFieldSpec('reorder_level', 'Mức cảnh báo tồn', type: FieldType.integer, initial: b?['reorderLevel']),
     ]);
     if (v == null || !mounted) return;
-    v['width_mm'] = ((v.remove('width') as num) * 10).round();
-    v['length_mm'] = ((v.remove('length') as num) * 10).round();
+    v['width_mm'] = cmToMm(v.remove('width') as num);
+    v['length_mm'] = cmToMm(v.remove('length') as num);
     await _run(() => b == null ? _api.post('/packaging/bags', body: v) : _api.patch('/packaging/bags/${b['id']}', body: v),
         'Đã lưu túi.');
   }
@@ -146,7 +146,7 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
       FormFieldSpec('name', 'Tên', required: true, initial: m?['name']),
       FormFieldSpec('unit', 'Đơn vị', required: true, initial: m?['unit'] ?? 'cái'),
       FormFieldSpec('weight', 'Khối lượng 1 đơn vị (kg)',
-          type: FieldType.decimal, required: true, initial: m == null ? null : pickDouble(m, ['weightGPerUnit']) / 1000),
+          type: FieldType.decimal, required: true, initial: m == null ? null : gToKg(pickDouble(m, ['weightGPerUnit']))),
       FormFieldSpec('price_vnd_per_unit', 'Giá 1 đơn vị (đ)',
           type: FieldType.integer, required: true, initial: m?['priceVndPerUnit']),
       FormFieldSpec('reorder_level', 'Mức cảnh báo tồn', type: FieldType.integer, initial: m?['reorderLevel']),
@@ -154,7 +154,7 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
       FormFieldSpec('reusable', 'Tái sử dụng được', type: FieldType.toggle, initial: m?['reusable']),
     ]);
     if (v == null || !mounted) return;
-    v['weight_g_per_unit'] = ((v.remove('weight') as num) * 1000).round();
+    v['weight_g_per_unit'] = kgToG(v.remove('weight') as num);
     await _run(
         () => m == null ? _api.post('/packaging/materials', body: v) : _api.patch('/packaging/materials/${m['id']}', body: v),
         'Đã lưu vật tư.');
@@ -327,7 +327,7 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
         return [
           for (final b in rows)
             _stockCard(b, [
-              'Trải phẳng ${formatCm(pickDouble(b, ['widthMm']) / 10)} × ${formatCm(pickDouble(b, ['lengthMm']) / 10)} cm',
+              'Trải phẳng ${formatCm(mmToCm(pickDouble(b, ['widthMm'])))} × ${formatCm(mmToCm(pickDouble(b, ['lengthMm'])))} cm',
             ], '/packaging/bags', () => _editBag(b)),
         ];
       case _Tab.cushions:
@@ -407,7 +407,7 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
   }
 
   static String _dims(Map<String, dynamic>? d) => formatDimsCm(
-      pickDouble(d, ['lengthMm']) / 10, pickDouble(d, ['widthMm']) / 10, pickDouble(d, ['heightMm']) / 10);
+      mmToCm(pickDouble(d, ['lengthMm'])), mmToCm(pickDouble(d, ['widthMm'])), mmToCm(pickDouble(d, ['heightMm'])));
 
   @override
   Widget build(BuildContext context) {

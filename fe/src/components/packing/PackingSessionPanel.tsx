@@ -43,7 +43,7 @@ import { SealPhotoPicker } from './SealPhotoPicker'
 import { PhotoThumbs } from '../ui/PhotoThumbs'
 import { useAuth } from '../../context/use-auth'
 import { sessionUserId } from '../../lib/session-user'
-import { formatKg } from '../../utils/units'
+import { formatKg, gToKg } from '../../utils/units'
 
 type BoxOption = { code: string; name: string }
 
@@ -953,7 +953,7 @@ export function PackingSessionPanel({
 /** "Kiện 2 lệch cân: cân 1,6 kg, ước tính 1,2 kg (lệch 33%)." */
 function weightOffCopy(parcel: PackingPlan['parcels'][number], vi: boolean): string {
   const actual = parcel.actualWeightKg
-  const estimatedKg = parcel.estimatedWeightG / 1000
+  const estimatedKg = gToKg(parcel.estimatedWeightG)
   if (actual === null || estimatedKg <= 0) {
     return vi ? `Kiện ${String(parcel.parcelNo)} lệch cân.` : `Parcel ${String(parcel.parcelNo)} weight is off.`
   }

@@ -24,8 +24,8 @@ const plan = {
   failureReason: null,
   orders: [{ overParcelLimit: false, orderId: 'o1' }, { overParcelLimit: false, orderId: 'o2' }],
   parcels: [
-    { parcelNo: 1, box: { code: 'BOX-M', name: 'M', outerMm: { lengthMm: 1, widthMm: 1, heightMm: 1 } }, estimatedWeightG: 1, actualWeightKg: null, materials: [], shippingCostVnd: null, status: 'planned', placements: [placement('TEE#1', 'TEE', 'o1'), placement('TEE#2', 'TEE', 'o1')] },
-    { parcelNo: 2, box: { code: 'BOX-S', name: 'S', outerMm: { lengthMm: 1, widthMm: 1, heightMm: 1 } }, estimatedWeightG: 1, actualWeightKg: null, materials: [], shippingCostVnd: null, status: 'planned', placements: [placement('CAP#1', 'CAP', 'o2')] },
+    { parcelNo: 1, box: { code: 'BOX-M', name: 'M', outerMm: { lengthMm: 1, widthMm: 1, heightMm: 1 } }, estimatedWeightG: 1, volumetricWeightG: 1, billableWeightG: 500, actualWeightKg: null, materials: [], shippingCostVnd: null, status: 'planned', placements: [placement('TEE#1', 'TEE', 'o1'), placement('TEE#2', 'TEE', 'o1')] },
+    { parcelNo: 2, box: { code: 'BOX-S', name: 'S', outerMm: { lengthMm: 1, widthMm: 1, heightMm: 1 } }, estimatedWeightG: 1, volumetricWeightG: 1, billableWeightG: 500, actualWeightKg: null, materials: [], shippingCostVnd: null, status: 'planned', placements: [placement('CAP#1', 'CAP', 'o2')] },
   ],
   totals: { parcels: 2, packagingCostVnd: 0, estimatedWeightG: 2 },
   rejectedAt: '2026-11-19T03:00:00.000Z',

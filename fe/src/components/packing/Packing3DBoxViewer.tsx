@@ -27,6 +27,7 @@ import {
   stepLabel,
   actionNote,
   workAreaFor,
+  MM,
   type SceneMode,
 } from '../../utils/packing-layout'
 import { sharedOrderCodes } from '../../lib/parcel-order-display'
@@ -162,18 +163,18 @@ function ParcelGuidePlayer({
   const guideStep = placement ? parcel.guide?.steps.find((s) => s.step === placement.step) : undefined
   const inner = innerOf(parcel)
   const outer = parcel.box.outerMm
-  const span = Math.max(outer.lengthMm, outer.widthMm, outer.heightMm) / 1000
+  const span = Math.max(outer.lengthMm, outer.widthMm, outer.heightMm) * MM
   // Khung hình gồm thùng/túi + khu chuẩn bị (túi còn nằm ở phía kia trước khi trượt vào).
   const area = workAreaFor(outer, inner, mailer)
   const alongX = inner.lengthMm > inner.widthMm
   // Túi trải phẳng chừa thêm lề trái để không chạm mép khung ở góc gần camera.
-  const minX = -outer.lengthMm / 2000 - (mailer ? 0.16 : 0)
-  const maxX = Math.max(area.center[0] + area.size / 2, mailer && alongX ? (outer.lengthMm * 1.5) / 1000 : outer.lengthMm / 2000)
-  const minZ = -Math.max(outer.widthMm / 2000, area.size / 2)
-  const maxZ = Math.max(area.center[1] + area.size / 2, mailer && !alongX ? (outer.widthMm * 1.5) / 1000 : outer.widthMm / 2000)
+  const minX = -(outer.lengthMm * MM) / 2 - (mailer ? 0.16 : 0)
+  const maxX = Math.max(area.center[0] + area.size / 2, mailer && alongX ? outer.lengthMm * 1.5 * MM : (outer.lengthMm * MM) / 2)
+  const minZ = -Math.max((outer.widthMm * MM) / 2, area.size / 2)
+  const maxZ = Math.max(area.center[1] + area.size / 2, mailer && !alongX ? outer.widthMm * 1.5 * MM : (outer.widthMm * MM) / 2)
   const reach = Math.max(maxX - minX, maxZ - minZ)
   // Nắp thùng mở choãi ra ngoài thân thùng: khung toàn cảnh phải chứa cả phần này.
-  const flap = mailer ? 0 : Math.min(outer.lengthMm, outer.widthMm) / 2000
+  const flap = mailer ? 0 : (Math.min(outer.lengthMm, outer.widthMm) * MM) / 2
   const fullMinX = minX - flap
   // AOFP-350: MỘT khung toàn cảnh (thùng + tấm thảm) cho mọi bước — trước đây bước trên tấm thảm sáp vào
   // rồi bước đặt hàng lùi ra, nên mỗi lần bấm tiếp camera lại zoom. Chuyển động là của món hàng, không phải camera;
@@ -183,7 +184,7 @@ function ParcelGuidePlayer({
       center: [(fullMinX + maxX) / 2, (minZ + maxZ) / 2],
       width: maxX - fullMinX,
       depth: maxZ - minZ,
-      height: outer.heightMm / 1000 + flap,
+      height: outer.heightMm * MM + flap,
     }),
     [fullMinX, maxX, minZ, maxZ, outer.heightMm, flap],
   )

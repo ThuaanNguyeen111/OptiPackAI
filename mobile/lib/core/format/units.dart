@@ -20,4 +20,10 @@ String formatKg(double kg) {
 String formatDimsCm(double l, double w, double h) =>
     '${formatCm(l)} × ${formatCm(w)} × ${formatCm(h)} cm';
 
-String formatGAsKg(num grams) => formatKg(grams / 1000);
+/// Điểm đổi mm ↔ cm, g ↔ kg DUY NHẤT của app (AOFP-358) — màn hình không tự chia /10, /1000.
+double mmToCm(num mm) => mm / 10;
+int cmToMm(num cm) => (cm * 10).round();
+double gToKg(num grams) => grams / 1000;
+int kgToG(num kg) => (kg * 1000).round();
+
+String formatGAsKg(num grams) => formatKg(gToKg(grams));

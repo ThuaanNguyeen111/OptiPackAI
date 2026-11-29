@@ -45,19 +45,35 @@ String humanCarrierError(String text) => text.replaceFirst(RegExp(r'^[A-Z][A-Z0-
 bool hasUnbookedParcels(List<Map<String, dynamic>> parcels) => parcels.any(
     (p) => pickString(p, ['carrierOrderCode']).isEmpty || pickString(p, ['carrierStatus']) == 'cancel');
 
-/// Tổng cân (kg) và thể tích (m³) từ kế hoạch đóng gói; ưu tiên cân thật.
-({double kg, double cbm}) planTotals(Map<String, dynamic>? plan) {
-  var kg = 0.0, cbm = 0.0;
+/// AOFP-358 — 3 số cân hãng dùng (thay "thể tích m³"): cân thật (chưa cân thì ước tính),
+/// cân quy đổi, cân tính cước. Chỉ cộng số BE trả, không tự tính từ kích thước thùng.
+({double actualKg, bool actualIsEstimate, double volumetricKg, double billableKg}) planTotals(
+    Map<String, dynamic>? plan) {
+  var actualKg = 0.0, volumetricG = 0.0, billableG = 0.0;
+  var estimate = false;
   if (plan?['parcels'] case final List parcels) {
     for (final item in parcels) {
       final p = asMap(item);
-      final actual = pickDouble(p, ['actualWeightKg']);
-      kg += actual > 0 ? actual : pickDouble(p, ['estimatedWeightG']) / 1000;
-      final outer = asMap(asMap(p?['box'])?['outerMm']);
-      cbm += pickDouble(outer, ['lengthMm']) * pickDouble(outer, ['widthMm']) * pickDouble(outer, ['heightMm']) / 1e9;
+      final weighed = pickDouble(p, ['actualWeightKg']);
+      if (weighed > 0) {
+        actualKg += weighed;
+      } else {
+        estimate = true;
+        actualKg += gToKg(pickDouble(p, ['estimatedWeightG']));
+      }
+      volumetricG += pickDouble(p, ['volumetricWeightG']);
+      billableG += pickDouble(p, ['billableWeightG']);
     }
   }
-  return (kg: kg, cbm: cbm);
+  return (actualKg: actualKg, actualIsEstimate: estimate, volumetricKg: gToKg(volumetricG), billableKg: gToKg(billableG));
+}
+
+/// "Cân thật 1,02 kg (ước tính) · quy đổi 4,8 kg · tính cước 5 kg (theo cân quy đổi)".
+String planWeightsLine(Map<String, dynamic>? plan) {
+  final t = planTotals(plan);
+  return 'Cân thật ${formatKg(t.actualKg)}${t.actualIsEstimate ? ' (ước tính)' : ''}'
+      ' · quy đổi ${formatKg(t.volumetricKg)}'
+      ' · tính cước ${formatKg(t.billableKg)}${t.volumetricKg > t.actualKg ? ' (theo cân quy đổi)' : ''}';
 }
 
 class _Detail {
@@ -181,7 +197,6 @@ class _ShipmentDetailScreenState extends ConsumerState<ShipmentDetailScreen> {
     final role = ref.read(authControllerProvider).user?.role;
     final managed = s['carrierManaged'] == true;
     final parcels = rowsOf(s['carrierParcels']);
-    final totals = planTotals(d.plan);
     final trip = pickStringOrNull(s, ['tripCode']);
     final failure = pickString(s, ['lastFailureReason']);
     final dueText = dateTimeText(s['dueAt']);
@@ -211,7 +226,7 @@ class _ShipmentDetailScreenState extends ConsumerState<ShipmentDetailScreen> {
           if (failure.isNotEmpty)
             'Lý do gần nhất: ${FailureReason.values.where((r) => r.code == failure).firstOrNull?.label ?? failure}',
           if (d.plan != null)
-            'Tổng cân ${formatKg(totals.kg)} · thể tích ${totals.cbm.toStringAsFixed(4).replaceAll('.', ',')} m³',
+            planWeightsLine(d.plan),
           if (pickString(s, ['shipperName']).isNotEmpty) 'Người giao: ${s['shipperName']} ${pickString(s, ['shipperPhone'])}',
           if (trip != null) 'Chuyến $trip',
           if (dateTimeText(s['pickupAt']).isNotEmpty) 'Hẹn lấy hàng: ${dateTimeText(s['pickupAt'])}',
