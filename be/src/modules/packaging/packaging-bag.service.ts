@@ -83,7 +83,7 @@ export class PackagingBagService {
     if (!Types.ObjectId.isValid(id)) {
       throw new AppException(
         PACKAGING_ERROR_CODES.INVALID_BAG_ID,
-        `"${id}" không đúng định dạng ObjectId hợp lệ.`,
+        'Mã không hợp lệ.',
         HttpStatus.BAD_REQUEST,
         { id },
       );
@@ -128,7 +128,7 @@ export class PackagingBagService {
     if (!Types.ObjectId.isValid(id)) {
       throw new AppException(
         PACKAGING_ERROR_CODES.INVALID_BAG_ID,
-        `"${id}" không đúng định dạng ObjectId hợp lệ.`,
+        'Mã không hợp lệ.',
         HttpStatus.BAD_REQUEST,
         { id },
       );

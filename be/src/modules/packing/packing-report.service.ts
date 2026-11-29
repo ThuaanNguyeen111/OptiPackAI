@@ -89,7 +89,7 @@ export class PackingReportService {
     const filter: Record<string, unknown> = { status: 'packed', packed_at: { $gte: from, $lt: to } };
     if (staffId) {
       if (!Types.ObjectId.isValid(staffId)) {
-        throw new AppException(PACKING_ERROR_CODES.INVALID_ID, `"${staffId}" không đúng định dạng ObjectId.`, HttpStatus.BAD_REQUEST);
+        throw new AppException(PACKING_ERROR_CODES.INVALID_ID, 'Mã không hợp lệ.', HttpStatus.BAD_REQUEST);
       }
       filter.packed_by = new Types.ObjectId(staffId);
     }

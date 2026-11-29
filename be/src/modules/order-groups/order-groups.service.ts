@@ -75,7 +75,7 @@ import { UserRole } from '../../common/enums/user-role.enum';
 import { User, UserDocument } from '../users/schemas/user.schema';
 import { addBusinessHours } from './utils/add-business-hours.util';
 import { groupIdSuffixFilters } from './utils/group-id-search.util';
-import { parseGroupCode } from './utils/group-code.util';
+import { groupCodeLabel, parseGroupCode } from './utils/group-code.util';
 import { StaffAssignmentService } from './staff-assignment.service';
 // Đọc TRỰC TIẾP schema PackingPlan (module packing/) — cùng pattern cross-module
 // đã dùng cho Order/ProductMaster/SkuBinAssignment ở trên, tránh vòng lặp import
@@ -621,7 +621,7 @@ export class OrderGroupsService {
     if (!Types.ObjectId.isValid(groupId)) {
       throw new AppException(
         ORD_GROUP_ERROR_CODES.INVALID_GROUP_ID,
-        `"${groupId}" không đúng định dạng ObjectId hợp lệ.`,
+        'Mã không hợp lệ.',
         HttpStatus.BAD_REQUEST,
         { groupId },
       );
@@ -1143,7 +1143,7 @@ export class OrderGroupsService {
     if (!Types.ObjectId.isValid(groupId)) {
       throw new AppException(
         ORD_GROUP_ERROR_CODES.INVALID_GROUP_ID,
-        `"${groupId}" không đúng định dạng ObjectId hợp lệ.`,
+        'Mã không hợp lệ.',
         HttpStatus.BAD_REQUEST,
         { groupId },
       );
@@ -1307,7 +1307,7 @@ export class OrderGroupsService {
     if (!options.keepPackingPlan) await this.deactivatePackingPlan(group._id);
 
     const { title, message } =
-      this.notificationsService.buildGroupAutoCanceledMessage({ groupId });
+      this.notificationsService.buildGroupAutoCanceledMessage({ groupCode: groupCodeLabel(group.group_code) });
     await this.notificationsService.notify({
       recipientRole: UserRole.STORE_OWNER,
       type: NotificationType.GROUP_AUTO_CANCELED,
@@ -1950,7 +1950,7 @@ export class OrderGroupsService {
     await this.deactivatePackingPlan(group._id);
 
     const { title, message } =
-      this.notificationsService.buildPackagingPlanInvalidatedMessage({ groupId });
+      this.notificationsService.buildPackagingPlanInvalidatedMessage({ groupCode: groupCodeLabel(group.group_code) });
     for (const recipientRole of [UserRole.PACKAGING_STAFF, UserRole.ADMIN]) {
       await this.notificationsService.notify({
         recipientRole,

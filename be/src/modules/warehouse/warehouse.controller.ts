@@ -527,7 +527,7 @@ export class WarehouseController {
     if (groupIds.length === 0 || groupIds.some((id) => !Types.ObjectId.isValid(id))) {
       throw new AppException(
         WAREHOUSE_ERROR_CODES.INVALID_GROUP_IDS,
-        'Tham số group_ids phải là danh sách ObjectId hợp lệ, cách nhau bằng dấu phẩy, ít nhất 1 giá trị.',
+        'Danh sách nhóm đơn không hợp lệ.',
         HttpStatus.BAD_REQUEST,
         { groupIdsCsv },
       );
@@ -955,7 +955,7 @@ export class WarehouseController {
 
   private assertObjectId(value: string, name: string): void {
     if (!Types.ObjectId.isValid(value)) {
-      throw new AppException(WAREHOUSE_ERROR_CODES.WAREHOUSE_NOT_FOUND, `${name} không đúng định dạng ObjectId.`, HttpStatus.BAD_REQUEST, { [name]: value });
+      throw new AppException(WAREHOUSE_ERROR_CODES.WAREHOUSE_NOT_FOUND, 'Mã không hợp lệ.', HttpStatus.BAD_REQUEST, { [name]: value });
     }
   }
 }

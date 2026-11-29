@@ -13,3 +13,8 @@ export function parseGroupCode(value: string): string | null {
   const code = value.trim().toUpperCase();
   return /^NG-\d{6}-[0-9A-F]{10}$/.test(code) ? code : null;
 }
+
+/** Nhãn nhóm cho câu chữ hiển thị (thông báo, phiếu in); nhóm thiếu mã không lộ ID. */
+export function groupCodeLabel(code: string | null | undefined): string {
+  return code ?? 'chưa có mã';
+}

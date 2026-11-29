@@ -835,7 +835,7 @@ export class OrdersService {
     if (!Types.ObjectId.isValid(id)) {
       throw new AppException(
         ORD_ERROR_CODES.INVALID_ORDER_ID,
-        `"${id}" không đúng định dạng ObjectId hợp lệ.`,
+        'Mã không hợp lệ.',
         HttpStatus.BAD_REQUEST,
         { id },
       );

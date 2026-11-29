@@ -7,6 +7,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationType } from '../notifications/enums/notification-type.enum';
 import { UserRole } from '../../common/enums/user-role.enum';
 import { orderSyncPolicy } from './order-sync-policy';
+import { describeError, userFacingError } from '../../common/utils/log-error.util';
 
 const MINUTE_MS = 60 * 1000;
 const DUE_SLACK_MS = 30 * 1000;
@@ -42,8 +43,8 @@ export class TikiOrderSyncScheduler {
         try {
           await this.tikiSync.syncShop(shop.shop_id, { sweep });
         } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
-          this.logger.error(`Tự đồng bộ Tiki shop ${shop.shop_id} thất bại: ${message}`);
+          const message = userFacingError(error);
+          this.logger.error(`Tự đồng bộ Tiki shop ${shop.shop_id} thất bại: ${describeError(error)}`);
           const last = this.lastFailureNotifiedAt.get(shop.shop_id) ?? 0;
           if (now.getTime() - last >= policy.sync.syncFailedCooldownMinutes * MINUTE_MS) {
             this.lastFailureNotifiedAt.set(shop.shop_id, now.getTime());

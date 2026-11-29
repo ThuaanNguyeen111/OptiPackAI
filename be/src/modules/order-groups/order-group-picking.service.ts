@@ -50,6 +50,7 @@ import { NotificationType } from '../notifications/enums/notification-type.enum'
 import { UserRole } from '../../common/enums/user-role.enum';
 import { User, UserDocument } from '../users/schemas/user.schema';
 import { OrderGroupsService } from './order-groups.service';
+import { groupCodeLabel } from './utils/group-code.util';
 
 /** 27/11/2026 — giao thiếu đơn AURELLE: chờ khách xác nhận tối đa ngần này giờ, quá hạn = tự giao phần có sẵn. */
 export const CUSTOMER_CONFIRM_HOURS = 24;
@@ -716,7 +717,7 @@ export class OrderGroupPickingService {
 
     const { title, message } =
       this.notificationsService.buildMissingItemMessage({
-        groupId,
+        groupCode: groupCodeLabel(group.group_code),
         sku,
         requestedQuantity: missingQuantity,
         reportedBy: reporterName,

@@ -194,6 +194,7 @@ export class DocumentsService {
     for (const o of orders) for (const item of o.items) if (!nameOf.has(item.sku)) nameOf.set(item.sku, item.name);
     return renderPickingList({
       groupId,
+      groupCode: group.group_code ?? null,
       shopName: group.shop_name_snapshot,
       warehouseName: warehouse.warehouse_name,
       generatedAt: new Date(),
@@ -300,6 +301,7 @@ export class DocumentsService {
 
     const data: PackingSlipData = {
       groupId,
+      groupCode: group.group_code ?? null,
       shopName: group.shop_name_snapshot,
       generatedAt: new Date(),
       orders: orders.map((order, orderIndex) => {
