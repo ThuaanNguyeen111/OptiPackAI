@@ -1,3 +1,4 @@
+import { assertDemoSeedAllowed, demoOrderCode, demoProduct, demoShop } from './demo-identifiers';
 import { NestFactory } from '@nestjs/core';
 import { getModelToken } from '@nestjs/mongoose';
 import { SchedulerRegistry } from '@nestjs/schedule';
@@ -29,7 +30,8 @@ import {
  *   npx ts-node -r tsconfig-paths/register -r dotenv/config scripts/seed-packing-rules-demo.ts --clean  # chỉ xoá
  */
 
-const SHOP_ID = 'DEMO-PACK-RULES';
+const SHOP = demoShop('DEMO-PACK-RULES');
+const SHOP_ID = SHOP.id;
 const PLATFORM = MarketplacePlatform.LAZADA;
 
 interface DemoProduct {
@@ -73,6 +75,7 @@ const SCENARIOS: [string, string, Record<string, number>, string][] = [
 ];
 
 async function main(): Promise<void> {
+  assertDemoSeedAllowed();
   const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error', 'warn'] });
   // Script chỉ tạo dữ liệu: tắt mọi cron trong tiến trình này để không chạy đồng bộ, không tính trùng.
   const scheduler = app.get(SchedulerRegistry);
@@ -84,12 +87,12 @@ async function main(): Promise<void> {
   const productModel = app.get<Model<ProductMasterDocument>>(getModelToken(ProductMaster.name));
   const planModel = app.get<Model<PackingPlanDocument>>(getModelToken(PackingPlan.name));
 
-  const oldIds = (await groupModel.find({ shop_id: SHOP_ID }).select('_id').lean()).map((g) => g._id);
+  const oldIds = (await groupModel.find({ shop_id: SHOP_ID, is_demo: true }).select('_id').lean()).map((g) => g._id);
   await pickModel.deleteMany({ order_group_id: { $in: oldIds } });
   await planModel.deleteMany({ order_group_id: { $in: oldIds } });
-  await groupModel.deleteMany({ shop_id: SHOP_ID });
-  await orderModel.deleteMany({ shop_id: SHOP_ID });
-  await productModel.deleteMany({ shop_id: SHOP_ID });
+  await groupModel.deleteMany({ shop_id: SHOP_ID, is_demo: true });
+  await orderModel.deleteMany({ shop_id: SHOP_ID, is_demo: true });
+  await productModel.deleteMany({ shop_id: SHOP_ID, is_demo: true });
   console.log(`Đã xoá dữ liệu mẫu cũ: ${String(oldIds.length)} nhóm.`);
   if (process.argv.includes('--clean')) {
     await app.close();
@@ -101,7 +104,9 @@ async function main(): Promise<void> {
     Object.entries(PRODUCTS).map(([sku, p]) => ({
       platform: PLATFORM,
       shop_id: SHOP_ID,
-      seller_sku: sku,
+      is_demo: true,
+      seller_sku: demoProduct(sku).sku,
+      product_name: demoProduct(sku).name,
       dimension: { package_length_cm: p.cm[0], package_width_cm: p.cm[1], package_height_cm: garmentThicknessCm(p.category, null) ?? p.cm[2], package_weight_kg: p.kg },
       is_fragile: p.fragile,
       packaging_profile_status: 'ready',
@@ -117,20 +122,22 @@ async function main(): Promise<void> {
   );
 
   const service = app.get(PackingPlanService);
-  for (const [orderNo, label, lines, expected] of SCENARIOS) {
+  for (const [legacyOrderNo, label, lines, expected] of SCENARIOS) {
+    const orderNo = demoOrderCode(legacyOrderNo);
     const group = await groupModel.create({
       platform: PLATFORM,
       shop_id: SHOP_ID,
+      is_demo: true,
       order_count: 1,
       fulfillment_status: GroupFulfillmentStatus.PICKED,
-      shop_name_snapshot: 'Shop mẫu luật đóng gói',
+      shop_name_snapshot: SHOP.name,
       pick_round: 0,
       last_picked_at: now,
     });
     const items = Object.entries(lines).map(([sku, quantity], i) => ({
       platform_order_item_id: `${orderNo}-${String(i + 1)}`,
-      sku,
-      name: PRODUCTS[sku]?.name ?? sku,
+      sku: demoProduct(sku).sku,
+      name: demoProduct(sku).name,
       quantity,
       unit_price: 100000,
       status: OrderStatus.PENDING,
@@ -138,6 +145,7 @@ async function main(): Promise<void> {
     await orderModel.create({
       platform: PLATFORM,
       shop_id: SHOP_ID,
+      is_demo: true,
       platform_order_id: orderNo,
       status: OrderStatus.PENDING,
       recipient: {

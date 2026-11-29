@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ShieldOff } from 'lucide-react'
 import { Button } from '../ui/Button'
+import { Modal } from '../ui/Modal'
 import {
   listNotifications,
   markNotificationRead,
@@ -65,32 +66,22 @@ export function MfaDisabledNotice() {
   if (!notice) return null
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-end justify-center sm:items-center">
-      <div className="absolute inset-0 bg-black/50" />
-      <div
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby="mfa-disabled-title"
-        className="relative z-10 w-full max-w-sm overflow-hidden rounded-t-xl border border-hairline bg-surface-1 sm:rounded-xl"
-      >
-        <div className="flex h-14 items-center gap-2 border-b border-hairline px-4 text-sm font-medium text-ink">
-          <ShieldOff className="h-4 w-4 text-amber-600" strokeWidth={1.75} />
-          <span id="mfa-disabled-title">{notice.title}</span>
-        </div>
-        <div className="p-4">
-          <p className="text-sm leading-relaxed text-ink-muted">{notice.message}</p>
-        </div>
-        <div className="border-t border-hairline p-4">
-          <Button
-            variant="primary"
-            className="w-full"
-            onClick={() => void handleAck()}
-            disabled={ackLoading}
-          >
-            {vi ? 'Đã hiểu' : 'Got it'}
-          </Button>
-        </div>
-      </div>
-    </div>
+    <Modal
+      open
+      onClose={() => {}}
+      dismissible={false}
+      layer="system"
+      role="alertdialog"
+      size="sm"
+      title={notice.title}
+      icon={<ShieldOff className="text-warning" />}
+      footer={
+        <Button className="w-full" onClick={() => void handleAck()} loading={ackLoading}>
+          {vi ? 'Đã hiểu' : 'Got it'}
+        </Button>
+      }
+    >
+      <p className="text-sm leading-relaxed text-ink-muted">{notice.message}</p>
+    </Modal>
   )
 }

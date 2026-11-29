@@ -1,46 +1,5 @@
 /* Landing + Owner/Pack/Ship/Warehouse/Admin chrome — Deep Teal #152D35 + Soft Sage #D4ECDD. */
 
-:where(.landing-shell, .owner-shell) {
-  --ls-sky-a: #d4ecdd;
-  --ls-sky-b: #c5e3d0;
-  --ls-card: rgba(244, 250, 246, 0.58);
-  --ls-card-solid: rgba(250, 253, 251, 0.8);
-  --ls-card-border: rgba(255, 255, 255, 0.72);
-  --ls-ink: #152d35;
-  --ls-muted: #4a6b6f;
-  --ls-cta: #152d35;
-  --ls-cta-hover: #0f2228;
-  --ls-cta-fg: #d4ecdd;
-  --ls-link: #152d35;
-  --ls-panel: rgba(255, 255, 255, 0.55);
-  --ls-shadow: 0 24px 80px rgba(21, 45, 53, 0.16);
-  /* Button/Badge `primary` — Deep Teal trong chrome Owner/Pack/Ship */
-  --app-primary: #152d35;
-  --app-primary-hover: #0f2228;
-  --app-primary-focus: #152d35;
-  --app-on-primary: #d4ecdd;
-}
-
-html.dark :where(.landing-shell, .owner-shell) {
-  --ls-sky-a: #152d35;
-  --ls-sky-b: #0f2228;
-  --ls-card: rgba(15, 34, 40, 0.72);
-  --ls-card-solid: rgba(12, 28, 33, 0.85);
-  --ls-card-border: rgba(212, 236, 221, 0.18);
-  --ls-ink: #d4ecdd;
-  --ls-muted: #a8c4b8;
-  --ls-cta: #d4ecdd;
-  --ls-cta-hover: #e8f6ee;
-  --ls-cta-fg: #152d35;
-  --ls-link: #d4ecdd;
-  --ls-panel: rgba(18, 40, 48, 0.58);
-  --ls-shadow: 0 28px 90px rgba(0, 0, 0, 0.45);
-  --app-primary: #d4ecdd;
-  --app-primary-hover: #e8f6ee;
-  --app-primary-focus: #d4ecdd;
-  --app-on-primary: #152d35;
-}
-
 .landing-shell,
 .owner-shell {
   color: var(--ls-ink);
@@ -426,39 +385,6 @@ html.dark .landing-nav-pill a:hover {
   padding: 12px;
 }
 
-.owner-sidebar {
-  overflow: hidden;
-  border: 1px solid var(--ls-card-border) !important;
-  border-radius: 28px;
-  background: var(--ls-card) !important;
-  box-shadow: var(--ls-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.35);
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
-}
-
-.owner-sidebar .border-hairline {
-  border-color: var(--ls-card-border) !important;
-}
-
-.owner-sidebar .bg-surface-2,
-.owner-sidebar .hover\:bg-surface-2:hover {
-  background-color: var(--ls-panel) !important;
-}
-
-.owner-sidebar .text-ink {
-  color: var(--ls-ink);
-}
-
-.owner-sidebar .text-ink-subtle,
-.owner-sidebar .text-ink-muted,
-.owner-sidebar .text-ink-tertiary {
-  color: var(--ls-muted);
-}
-
-.owner-topbar .border-hairline {
-  border-color: var(--ls-card-border);
-}
-
 .owner-stage {
   position: relative;
   display: flex;
@@ -473,61 +399,6 @@ html.dark .landing-nav-pill a:hover {
   box-shadow: var(--ls-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.35);
   backdrop-filter: blur(22px);
   -webkit-backdrop-filter: blur(22px);
-}
-
-.owner-topbar {
-  position: relative;
-  display: flex;
-  height: 56px;
-  flex-shrink: 0;
-  align-items: center;
-  gap: 12px;
-  border-bottom: 1px solid var(--ls-card-border);
-  background: transparent;
-  padding: 0 16px;
-}
-
-.owner-topbar nav span,
-.owner-topbar nav a {
-  color: var(--ls-muted);
-}
-
-.owner-topbar nav .font-medium {
-  color: var(--ls-ink) !important;
-}
-
-.owner-shell .owner-nav-active {
-  background: color-mix(in srgb, #d4ecdd 70%, transparent) !important;
-  color: var(--ls-cta) !important;
-  border-color: color-mix(in srgb, var(--ls-cta) 45%, transparent) !important;
-}
-
-html.dark .owner-shell .owner-nav-active {
-  background: color-mix(in srgb, var(--ls-cta) 16%, transparent) !important;
-}
-
-.owner-shell .owner-sidebar nav a {
-  border: 2px solid transparent;
-  transition:
-    background 0.15s ease,
-    border-color 0.15s ease,
-    color 0.15s ease;
-}
-
-.owner-shell .owner-sidebar nav a:hover {
-  background: color-mix(in srgb, var(--ls-cta) 10%, transparent) !important;
-  border-color: color-mix(in srgb, var(--ls-cta) 72%, #0f2228);
-  color: var(--ls-ink) !important;
-}
-
-.owner-shell .owner-sidebar nav a.owner-nav-active:hover {
-  background: color-mix(in srgb, #d4ecdd 80%, transparent) !important;
-  border-color: var(--ls-cta);
-  color: var(--ls-cta) !important;
-}
-
-html.dark .owner-shell .owner-sidebar nav a.owner-nav-active:hover {
-  background: color-mix(in srgb, var(--ls-cta) 20%, transparent) !important;
 }
 
 .owner-hero {
@@ -1099,25 +970,6 @@ html.dark .ship-foot {
    bo 10–12px, tab gạch chân. Khối này đứng cuối file để ghi đè các luật trên.
    =================================================================== */
 
-:where(.owner-shell) {
-  --ls-card: #ffffff;
-  --ls-card-solid: #ffffff;
-  --ls-card-border: #dfe5e3;
-  --ls-panel: #ffffff;
-  --ls-muted: #5b6f72;
-  --ls-shadow: 0 1px 2px rgba(21, 45, 53, 0.06);
-  --ls-subtle: #f4f6f5;
-}
-
-html.dark :where(.owner-shell) {
-  --ls-card: #13252b;
-  --ls-card-solid: #12232a;
-  --ls-card-border: #24393f;
-  --ls-panel: #162b31;
-  --ls-shadow: none;
-  --ls-subtle: #0f1f24;
-}
-
 .owner-shell {
   background: #eef1f0;
   gap: 0;
@@ -1128,7 +980,6 @@ html.dark .owner-shell {
   background: #0c191d;
 }
 
-.owner-sidebar,
 .owner-stage {
   border-radius: 0;
   border: 0 !important;
@@ -1137,39 +988,12 @@ html.dark .owner-shell {
   -webkit-backdrop-filter: none;
 }
 
-.owner-sidebar {
-  border-right: 1px solid var(--ls-card-border) !important;
-}
-
 .owner-stage {
   background: #eef1f0;
 }
 
 html.dark .owner-stage {
   background: #0c191d;
-}
-
-.owner-topbar {
-  background: #ffffff;
-}
-
-html.dark .owner-topbar {
-  background: var(--ls-card-solid);
-}
-
-.owner-shell .owner-sidebar nav a {
-  border-width: 0;
-  border-radius: 8px;
-}
-
-.owner-shell .owner-nav-active {
-  background: var(--ls-subtle) !important;
-  box-shadow: inset 3px 0 0 var(--ls-cta);
-}
-
-.owner-shell .owner-sidebar nav a:hover,
-.owner-shell .owner-sidebar nav a.owner-nav-active:hover {
-  background: var(--ls-subtle) !important;
 }
 
 /* Tiêu đề trang */
@@ -1353,8 +1177,7 @@ html.dark .ship-status-bar button[aria-current='true'] {
 }
 
 /* Nhãn nhỏ in hoa giãn chữ → chữ thường. Giữ nguyên chữ mã (font-mono). */
-.owner-stage .uppercase:not(.font-mono),
-.owner-sidebar .uppercase:not(.font-mono) {
+.owner-stage .uppercase:not(.font-mono) {
   text-transform: none;
   letter-spacing: 0;
 }

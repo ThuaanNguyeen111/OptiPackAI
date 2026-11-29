@@ -12,7 +12,6 @@ import { formatApiError, getApiErrorCode } from '../../lib/api'
 import {
   formatPlatformOrderIds,
   isMultiPlatformGroup,
-  shortGroupCode,
 } from '../../lib/consolidation-display'
 import {
   displayOrderNumber,
@@ -22,6 +21,7 @@ import {
 } from '../../types/marketplace-orders'
 import type { AppNotification } from '../../types/notifications'
 import { formatCurrency, formatDateTime } from '../../utils/format'
+import { displayRef } from '../../utils/displayRef'
 import { SellerCancelPanel } from '../orders/SellerCancelPanel'
 
 function recipientSummary(order: MarketplaceOrderDetail, vi: boolean): string {
@@ -44,7 +44,6 @@ export type MarketplaceOrderDetailScreenProps = {
   listPath: string
   detailPath: (orderId: string) => string
   groupFilterPath: (groupId: string) => string
-  topBarVariant?: 'ops' | 'admin'
   breadcrumbs: (orderLabel: string) => { label: string; to?: string }[]
 }
 
@@ -52,7 +51,6 @@ export function MarketplaceOrderDetailScreen({
   listPath,
   detailPath,
   groupFilterPath,
-  topBarVariant = 'ops',
   breadcrumbs,
 }: MarketplaceOrderDetailScreenProps) {
   const { id } = useParams<{ id: string }>()
@@ -247,7 +245,7 @@ export function MarketplaceOrderDetailScreen({
   const error = matches ? loaded.error : null
   const errorCode = matches ? loaded.errorCode : null
   const loading = Boolean(id) && !matches
-  const orderLabel = order ? displayOrderNumber(order) : (id ?? '—')
+  const orderLabel = order ? displayOrderNumber(order) : '—'
 
   const groupKey = order?.consolidatedGroupId ?? ''
   const siblings = useMemo(() => {
@@ -255,7 +253,7 @@ export function MarketplaceOrderDetailScreen({
   }, [loaded, matches])
 
   const multiPlatform = isMultiPlatformGroup(siblings)
-  const groupCode = groupKey ? shortGroupCode(groupKey) : null
+  const groupCode = groupKey ? displayRef(order?.consolidatedGroupCode) : null
   const platformIdsText = formatPlatformOrderIds(
     siblings.map((s) => ({
       id: s.id,
@@ -289,10 +287,9 @@ export function MarketplaceOrderDetailScreen({
   return (
     <>
       <PortalTopBar
-        variant={topBarVariant}
         breadcrumbs={breadcrumbs(orderLabel)}
       />
-      <main className="flex-1 overflow-auto bg-canvas p-4 sm:p-6">
+      <main className="flex-1 overflow-auto bg-canvas portal-gutter py-6">
         <div className="mx-auto max-w-5xl space-y-4">
           <Link
             to={listPath}
@@ -418,7 +415,7 @@ export function MarketplaceOrderDetailScreen({
                         ) : null}
                         {order.reverseOrderId ? (
                           <p className="font-mono text-[11px] text-rose-800/80 dark:text-rose-200/80">
-                            Reverse ID: {order.reverseOrderId}
+                            {vi ? 'Mã yêu cầu hoàn' : 'Return request'} {displayRef(order.reverseOrderId)}
                           </p>
                         ) : null}
                         <p className="text-[11px] text-rose-800/80 dark:text-rose-200/80">
@@ -792,25 +789,25 @@ export function MarketplaceOrderDetailScreen({
 
               <section className="rounded-xl border border-hairline bg-surface-1 p-5">
                 <h2 className="text-sm font-medium text-ink">
-                  {vi ? 'Thông tin hệ thống' : 'System info'}
+                  {vi ? 'Thông tin đơn hàng' : 'Order information'}
                 </h2>
                 <dl className="mt-3 space-y-2 text-sm">
                   <div>
-                    <dt className="text-ink-subtle">platformOrderId</dt>
+                    <dt className="text-ink-subtle">{vi ? 'Mã đơn sàn' : 'Platform order code'}</dt>
                     <dd className="font-mono text-xs text-ink-muted">
-                      {order.platformOrderId}
+                      {displayOrderNumber(order)}
                     </dd>
                   </div>
                   {order.consolidatedGroupId ? (
                     <div>
-                      <dt className="text-ink-subtle">consolidatedGroupId</dt>
+                      <dt className="text-ink-subtle">{vi ? 'Mã nhóm' : 'Group code'}</dt>
                       <dd className="font-mono text-xs text-ink-muted">
-                        {order.consolidatedGroupId}
+                        {groupCode}
                       </dd>
                     </div>
                   ) : null}
                   <div>
-                    <dt className="text-ink-subtle">createdAt</dt>
+                    <dt className="text-ink-subtle">{vi ? 'Thời gian tạo' : 'Created at'}</dt>
                     <dd className="text-ink-muted">
                       {formatDateTime(order.createdAt)}
                     </dd>

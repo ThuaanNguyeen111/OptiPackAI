@@ -110,7 +110,7 @@ export class MarketplaceIntegrationController {
   @Roles(UserRole.ADMIN)
   @ApiOperation({
     summary:
-      '22/10/2026 — Ngắt kết nối 1 shop: chỉ đặt is_active=false, dừng mọi đồng bộ (đơn, catalog, tồn, trả hàng) của shop. KHÔNG xoá dữ liệu; kết nối lại bằng OAuth như lần đầu. Gọi lại khi đã ngắt vẫn 200 (wasActive=false).',
+      "Ngắt kết nối 1 shop: chỉ đặt is_active=false, dừng mọi đồng bộ (đơn, catalog, tồn, trả hàng) của shop.", description: "KHÔNG xoá dữ liệu; kết nối lại bằng OAuth như lần đầu. Gọi lại khi đã ngắt vẫn 200 (wasActive=false).",
   })
   @ApiParam({ name: 'platform', enum: MarketplacePlatform })
   @ApiParam({ name: 'shopId', description: 'shop_id của sàn (VD 200000000101)' })

@@ -7,8 +7,8 @@ import { useMarketplaceOrders } from '../../hooks/useMarketplaceOrders'
 import {
   formatPlatformOrderIds,
   isMultiPlatformGroup,
-  shortGroupCode,
 } from '../../lib/consolidation-display'
+import { displayRef } from '../../utils/displayRef'
 import {
   displayOrderNumber,
   isMarketplaceOrderStatus,
@@ -26,7 +26,6 @@ export type GroupMeta = {
 export type MarketplaceOrdersScreenProps = {
   detailPath: (orderId: string) => string
   marketplacePath?: string
-  topBarVariant?: 'ops' | 'admin'
   /** ops = gần UI Đơn đa kênh cũ; admin = giao diện quản trị */
   visualStyle?: 'ops' | 'admin'
   breadcrumbs: { label: string; to?: string }[]
@@ -39,7 +38,6 @@ export type MarketplaceOrdersScreenProps = {
 export function MarketplaceOrdersScreen({
   detailPath,
   marketplacePath = '/app/admin/marketplace',
-  topBarVariant = 'ops',
   visualStyle = 'admin',
   breadcrumbs,
   title,
@@ -90,6 +88,7 @@ export function MarketplaceOrdersScreen({
       shop_id: shopFilter === 'all' ? undefined : shopFilter,
       status,
       consolidated_group_id: validGroup,
+      consolidated_group_code: /^NG-\d{6}-[0-9A-F]{10}$/i.test(rawGroup) ? rawGroup : undefined,
     }
   }, [groupId, shopFilter, statusFilter])
 
@@ -102,7 +101,7 @@ export function MarketplaceOrdersScreen({
       connection.hydrateFromOrderShopIds(shopIds)
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [listParams.shop_id, listParams.status, listParams.consolidated_group_id])
+  }, [listParams.shop_id, listParams.status, listParams.consolidated_group_id, listParams.consolidated_group_code])
 
   function showToast(message: string) {
     setToast(message)
@@ -156,7 +155,7 @@ export function MarketplaceOrdersScreen({
       meta.set(key, {
         multiPlatform: isMultiPlatformGroup(members),
         count: members.length,
-        groupCode: shortGroupCode(key),
+        groupCode: displayRef(members.find((row) => row.consolidatedGroupCode)?.consolidatedGroupCode),
         members,
         orderIdsText: formatPlatformOrderIds(
           members.map((m) => ({
@@ -198,7 +197,8 @@ export function MarketplaceOrdersScreen({
       if (consolidateView === 'standalone') {
         if (grouped) continue
       }
-      if (groupId.trim() && order.consolidatedGroupId !== groupId.trim()) {
+      const group = groupId.trim().toUpperCase()
+      if (group && order.consolidatedGroupId?.toUpperCase() !== group && !order.consolidatedGroupCode?.toUpperCase().includes(group)) {
         continue
       }
 
@@ -267,7 +267,6 @@ export function MarketplaceOrdersScreen({
     <MarketplaceOrdersView
       locale={locale}
       ops={ops}
-      topBarVariant={topBarVariant}
       breadcrumbs={breadcrumbs}
       title={title}
       marketplacePath={marketplacePath}
@@ -286,7 +285,8 @@ export function MarketplaceOrdersScreen({
       onSelectShop={connection.selectShop}
       statusFilter={statusFilter}
       onStatusFilterChange={setStatusFilter}
-      groupId={groupId}
+      groupId={displayRef(groupId, groupMetaById.get(groupId)?.groupCode ?? '')}
+      hasGroupFilter={Boolean(groupId)}
       onApplyGroupFilter={applyGroupFilter}
       onResetFilters={resetFilters}
       syncing={ordersApi.syncing}

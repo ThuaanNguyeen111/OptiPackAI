@@ -157,7 +157,7 @@ export class ProductMasterController {
   @Roles(UserRole.ADMIN)
   @ApiOperation({
     summary:
-      '22/10/2026 — Đánh dấu SKU sàn NGỪNG DÙNG (retired=true) hoặc dùng lại (false). Ẩn khỏi "SKU chưa gán", "Chưa đo", "SKU chưa nối", đẩy tồn; không xoá hồ sơ.',
+      "Đánh dấu SKU sàn NGỪNG DÙNG (retired=true) hoặc dùng lại (false).", description: "Ẩn khỏi \"SKU chưa gán\", \"Chưa đo\", \"SKU chưa nối\", đẩy tồn; không xoá hồ sơ.",
   })
   async retire(@Param('id') id: string, @Body() dto: RetireProductMasterDto): Promise<ProductMasterResponse> {
     const doc = await this.productMasterService.setRetired(id, dto.retired, dto.only_this === true);

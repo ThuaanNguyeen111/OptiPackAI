@@ -88,7 +88,7 @@ export class PackagingMaterialsController {
 
   @Get('movements')
   @Roles(...READERS)
-  @ApiOperation({ summary: 'Sổ cái vật liệu (mới -> cũ). ?material_code=BOX-M&limit=100. 11/11/2026: ?ocr_status=mismatch = chỉ lần mua lệch số với phiếu NCC.' })
+  @ApiOperation({ summary: "Sổ cái vật liệu (mới -> cũ).", description: "?material_code=BOX-M&limit=100. ?ocr_status=mismatch = chỉ lần mua lệch số với phiếu NCC." })
   async movements(
     @Query('material_code') code?: string,
     @Query('limit') limit?: string,

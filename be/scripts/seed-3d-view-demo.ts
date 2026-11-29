@@ -1,3 +1,4 @@
+import { assertDemoSeedAllowed, demoOrderCode, demoProduct, demoShop } from './demo-identifiers';
 import { NestFactory } from '@nestjs/core';
 import { getModelToken } from '@nestjs/mongoose';
 import { SchedulerRegistry } from '@nestjs/schedule';
@@ -32,8 +33,9 @@ import {
  *   npx ts-node -r tsconfig-paths/register -r dotenv/config scripts/seed-3d-view-demo.ts --clean  # chỉ xoá
  */
 
-const SHOP_ID = 'DEMO-3D-VIEW';
-const ORDER_NO = 'DEMO-3D-1';
+const SHOP = demoShop('DEMO-3D-VIEW');
+const SHOP_ID = SHOP.id;
+const ORDER_NO = demoOrderCode('DEMO-3D-1');
 const PLATFORM = MarketplacePlatform.LAZADA;
 const ZIP_BAG = { code: 'ZIP-L', name: 'Túi zip L 45×60 cm (mẫu)', width_mm: 450, length_mm: 600, price_vnd: 1200 };
 
@@ -49,6 +51,7 @@ const PRODUCTS: { sku: string; name: string; cm: [number, number, number]; kg: n
 ];
 
 async function main(): Promise<void> {
+  assertDemoSeedAllowed();
   const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error', 'warn'] });
   // Script chỉ tạo dữ liệu: tắt mọi cron trong tiến trình này để không chạy đồng bộ, không tính trùng.
   const scheduler = app.get(SchedulerRegistry);
@@ -62,12 +65,12 @@ async function main(): Promise<void> {
   const bagModel = app.get<Model<PackagingBagDocument>>(getModelToken(PackagingBag.name));
   const materialModel = app.get<Model<PackagingMaterialDocument>>(getModelToken(PackagingMaterial.name));
 
-  const oldIds = (await groupModel.find({ shop_id: SHOP_ID }).select('_id').lean()).map((g) => g._id);
+  const oldIds = (await groupModel.find({ shop_id: SHOP_ID, is_demo: true }).select('_id').lean()).map((g) => g._id);
   await pickModel.deleteMany({ order_group_id: { $in: oldIds } });
   await planModel.deleteMany({ order_group_id: { $in: oldIds } });
-  await groupModel.deleteMany({ shop_id: SHOP_ID });
-  await orderModel.deleteMany({ shop_id: SHOP_ID });
-  await productModel.deleteMany({ shop_id: SHOP_ID });
+  await groupModel.deleteMany({ shop_id: SHOP_ID, is_demo: true });
+  await orderModel.deleteMany({ shop_id: SHOP_ID, is_demo: true });
+  await productModel.deleteMany({ shop_id: SHOP_ID, is_demo: true });
   console.log(`Đã xoá dữ liệu demo cũ: ${String(oldIds.length)} nhóm.`);
   if (process.argv.includes('--clean')) {
     await app.close();
@@ -91,7 +94,9 @@ async function main(): Promise<void> {
     PRODUCTS.map((p) => ({
       platform: PLATFORM,
       shop_id: SHOP_ID,
-      seller_sku: p.sku,
+      is_demo: true,
+      seller_sku: demoProduct(p.sku).sku,
+      product_name: demoProduct(p.sku).name,
       dimension: { package_length_cm: p.cm[0], package_width_cm: p.cm[1], package_height_cm: garmentThicknessCm(p.category, null) ?? p.cm[2], package_weight_kg: p.kg },
       is_fragile: false,
       packaging_profile_status: 'ready',
@@ -109,16 +114,17 @@ async function main(): Promise<void> {
   const group = await groupModel.create({
     platform: PLATFORM,
     shop_id: SHOP_ID,
+    is_demo: true,
     order_count: 1,
     fulfillment_status: GroupFulfillmentStatus.PICKED,
-    shop_name_snapshot: 'Shop demo 3D (dữ liệu mẫu)',
+    shop_name_snapshot: SHOP.name,
     pick_round: 0,
     last_picked_at: now,
   });
   const items = PRODUCTS.map((p, i) => ({
     platform_order_item_id: `${ORDER_NO}-${String(i + 1)}`,
-    sku: p.sku,
-    name: p.name,
+    sku: demoProduct(p.sku).sku,
+    name: demoProduct(p.sku).name,
     quantity: 1,
     unit_price: 100000,
     status: OrderStatus.PENDING,
@@ -126,6 +132,7 @@ async function main(): Promise<void> {
   await orderModel.create({
     platform: PLATFORM,
     shop_id: SHOP_ID,
+    is_demo: true,
     platform_order_id: ORDER_NO,
     status: OrderStatus.PENDING,
     recipient: {
@@ -146,7 +153,7 @@ async function main(): Promise<void> {
   await pickModel.insertMany(
     PRODUCTS.map((p) => ({
       order_group_id: group._id,
-      seller_sku: p.sku,
+      seller_sku: demoProduct(p.sku).sku,
       scanned_quantity: 1,
       scan_method: 'manual',
       remaining_stock_after: 99,

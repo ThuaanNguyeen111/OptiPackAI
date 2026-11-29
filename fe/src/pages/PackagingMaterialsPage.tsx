@@ -86,8 +86,8 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
-} from '../components/ui/dropdown-menu'
-import { Input } from '../components/ui/input'
+} from '../components/ui/DropdownMenu'
+import { Input } from '../components/ui/Input'
 import { useAuth } from '../context/use-auth'
 import { usePortal } from '../context/use-portal'
 import { formatApiError } from '../lib/api'
@@ -102,6 +102,7 @@ import {
   formatFlatMmAsCm,
   gToKgInput,
   kgToG,
+  mmToCm,
   mmToCmInput,
   parseDecimal,
 } from '../utils/units'
@@ -424,7 +425,6 @@ export function PackagingMaterialsPage() {
   return (
     <>
       <PortalTopBar
-        variant={adminShell ? 'admin' : 'ops'}
         breadcrumbs={[
           {
             label: 'OptiPackAI',
@@ -433,7 +433,7 @@ export function PackagingMaterialsPage() {
           { label: tx(vi, 'Vật liệu đóng gói', 'Packaging materials') },
         ]}
       />
-      <div className="flex-1 overflow-auto bg-surface-2 p-4 sm:p-6">
+      <div className="flex-1 overflow-auto bg-surface-sunken portal-gutter py-6">
         <div className="mx-auto max-w-7xl space-y-4">
           <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 border-b border-hairline">
             <h1 className="pb-3 text-lg font-semibold text-ink">
@@ -1206,8 +1206,8 @@ function CreateMaterialDialog({
       maxReuseCycles: 1,
       reusable: false,
       // BE nhận cm cho kích thước túi (số thực), nên gửi lại giá trị cm đã làm tròn theo mm.
-      lengthCm: lengthMm / 10,
-      widthCm: widthMm / 10,
+      lengthCm: mmToCm(lengthMm),
+      widthCm: mmToCm(widthMm),
       tareG,
       maxLoadG: maxLoadG ?? undefined,
     })

@@ -22,6 +22,12 @@ export class ListOrdersQueryDto {
   @IsMongoId()
   consolidated_group_id?: string;
 
+  @ApiPropertyOptional({ description: 'Lọc đơn theo mã nhóm nghiệp vụ.' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  consolidated_group_code?: string;
+
   @ApiPropertyOptional({
     description: 'Cursor phân trang — truyền lại nextCursor của trang trước để lấy trang kế tiếp',
   })

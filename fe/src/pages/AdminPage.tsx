@@ -59,14 +59,13 @@ export default function AdminPage() {
   return (
     <>
       <PortalTopBar
-        variant="admin"
         breadcrumbs={[
           { label: 'OptiPackAI', to: '/app' },
           { label: vi ? 'Quản trị' : 'Admin', to: '/app/admin' },
           { label: vi ? 'Người dùng' : 'Users' },
         ]}
       />
-      <main className="flex-1 overflow-auto bg-canvas p-4 sm:p-6">
+      <main className="flex-1 overflow-auto bg-canvas portal-gutter py-6">
         <div className="mx-auto max-w-6xl space-y-4">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
@@ -101,7 +100,7 @@ export default function AdminPage() {
               className="h-9 min-h-9"
               onClick={() => setCreating(true)}
             >
-              <Plus className="mr-1.5 h-4 w-4" />
+              <Plus className="h-4 w-4" />
               {vi ? 'Tạo tài khoản' : 'Create account'}
             </Button>
           </div>

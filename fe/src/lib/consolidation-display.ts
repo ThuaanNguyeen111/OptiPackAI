@@ -7,6 +7,8 @@
  * Hướng B detach (localStorage) giữ nguyên — không gọi BE.
  */
 
+import { displayOrderNumber } from '../types/marketplace-orders'
+
 const DETACH_STORAGE_KEY = 'optipack.detached-from-group.v1'
 
 export type ConsolidationMember = {
@@ -40,7 +42,7 @@ export function displayPlatformOrderId(member: {
   platformOrderId: string
   platformOrderNumber?: string
 }): string {
-  return member.platformOrderNumber ?? member.platformOrderId
+  return displayOrderNumber(member)
 }
 
 /** Chuỗi mã đơn từng sàn, VD: "Lazada #123 · TikTok #456" */
@@ -103,11 +105,6 @@ export function filterActiveGroupMembers<T extends { id: string }>(
 ): T[] {
   const detached = new Set(getDetachedOrderIds(groupKey))
   return members.filter((m) => !detached.has(m.id))
-}
-
-export function shortGroupCode(groupId: string): string {
-  const tail = groupId.replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase()
-  return `GRP-${tail || 'XXXXXX'}`
 }
 
 export function consolidationBadgeLabel(

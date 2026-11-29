@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from 'react'
 import { Loader2, ShieldCheck } from 'lucide-react'
+import { displayRef } from '../../utils/displayRef'
 import './profile-staff-badge.css'
 
 export type ProfileStaffBadgeProps = {
@@ -19,7 +20,6 @@ export type ProfileStaffBadgeProps = {
   email: string
   phone: string
   mfaEnabled: boolean
-  userId: string
   joinedAt?: string
   loading?: boolean
   vi?: boolean
@@ -52,12 +52,6 @@ function formatJoined(iso: string | undefined, vi: boolean): string {
   })
 }
 
-function shortId(userId: string, employeeCode: string): string {
-  if (employeeCode.trim()) return employeeCode.trim().toUpperCase()
-  if (!userId) return 'OP-XXXX'
-  return `OP-${userId.slice(-6).toUpperCase()}`
-}
-
 const BAR_HEIGHTS = [8, 14, 10, 18, 12, 20, 9, 16, 11, 19, 13, 17, 8, 15, 10, 18, 12]
 
 export function ProfileStaffBadge({
@@ -70,7 +64,6 @@ export function ProfileStaffBadge({
   email,
   phone,
   mfaEnabled,
-  userId,
   joinedAt,
   loading = false,
   vi = true,
@@ -79,10 +72,10 @@ export function ProfileStaffBadge({
   const [flipped, setFlipped] = useState(false)
   const [tilt, setTilt] = useState({ x: 0, y: 0 })
 
-  const displayName = name.trim() || (vi ? 'Nhân viên' : 'Staff')
+  const displayName = displayRef(name, displayRef(email))
   const dept = department.trim() || (vi ? 'Chưa cập nhật' : 'Not set')
   const loc = address.trim() || 'OptiPackAI'
-  const badgeId = shortId(userId, employeeCode)
+  const badgeId = displayRef(employeeCode)
 
   const onMove = useCallback((e: MouseEvent<HTMLDivElement>) => {
     const el = tiltRef.current
@@ -227,7 +220,7 @@ export function ProfileStaffBadge({
                 </li>
                 <li>
                   <strong>{vi ? 'Mã nhân viên' : 'Employee code'}</strong>
-                  <span>{employeeCode.trim() || badgeId}</span>
+                  <span>{badgeId}</span>
                 </li>
                 <li>
                   <strong>MFA</strong>

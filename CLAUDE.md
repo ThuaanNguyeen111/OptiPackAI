@@ -4967,6 +4967,24 @@ Nghiệp vụ 7 của guide có thêm ghi chú 🔄 (câu "1 đơn = 1 Order Gro
 4. **Website AURELLE:** `storefront_orders.short_ship_confirmation {status pending|accepted|auto_accepted, deadline_at, decided_at}` + `backorder {items, since}`. `POST /storefront/orders/:id/short-ship/accept` (khách đồng ý; không đồng ý = Hủy đơn như cũ) → webhook → OptiPack đồng bộ → mở khóa. Trạng thái kế tiếp (packed…) xoá `backorder` và đổi pending → `auto_accepted`. Trang đơn: khung "Shop cần bạn xác nhận" + 2 nút + hạn; khung vàng "tạm hết — đang bổ sung" + nút hủy có sẵn. Email: giao thiếu có hạn (yêu cầu chọn trước HH:mm), email `backordered` mới.
 5. **Kiểm chứng:** `order-groups.customer-confirmation.spec.ts` (chưa trả lời; đồng ý + hủy → picked; quá hạn → tự giao; nhóm đã lấy lại → bỏ qua; `allocateBackorder`), `aurelle-short-ship-confirmation.spec.ts` (pending, thiếu toàn bộ → hủy, packed → auto_accepted, Open API `short_ship_decision`, email có hạn giờ VN, backordered ghi/xoá/không áp khi đã rời kho, email chờ bổ sung). `tsc` BE + storefront 0 lỗi, eslint file sửa 0 lỗi, `jest` 199 suite / 1842 test pass. FE OptiPack: `FE_UPDATE_CHECKLIST.md` mục 23.
 
+## 🏷️ Nhật ký 27/11/2026 — Danh sách Đơn hàng ghi "Đơn lẻ" dù đơn đã gộp
+
+1. **Lỗi gì?** Đơn `KA-MWY95YQI` gom vào nhóm của `KA-MWY8OQI7` (chi tiết ghi "Đơn gộp (2 đơn)"), nhưng danh sách Đơn hàng vẫn ghi "Đơn lẻ" cho đơn cũ.
+2. **Nguyên nhân?** Danh sách đọc cờ `orders.is_consolidated`. Từ khi nhóm được tạo NGAY lúc đồng bộ, đơn nào cũng đã có nhóm → `tryConsolidate` chỉ bật cờ cho đơn MỚI (nhánh bật cho đơn cũ chỉ chạy khi đơn cũ chưa có nhóm — không còn xảy ra).
+3. **Sửa gì?** `OrderGroupsService.syncConsolidatedFlags(groupId)`: mọi đơn trong nhóm `is_consolidated = (số đơn của nhóm > 1)`; gọi trong `refreshOrderCounts` (chạy sau mỗi lần đồng bộ chạm nhóm, gộp/tách tay). Dữ liệu cũ: `repairConsolidatedFlags()` trong cron backfill 5 phút (≤ 200 nhóm/lượt).
+4. **Không đổi API/FE.**
+5. **Kiểm chứng:** `order-groups.consolidated-flag.spec.ts`; `tsc` 0 lỗi, `jest` 200 suite / 1845 test pass.
+
+## 📦 Nhật ký 29/11/2026 — AOFP-359: kệ trống theo ô (`occupancy`)
+
+**Tóm tắt dễ hiểu:** trước đây web/app tự đoán "ô trống" từ bảng gán SKU → ô CHƯA gán SKU không bao giờ hiện là trống, ô gán nhưng hết hàng lại bị coi là đang chứa. **Hướng fix:** BE tự tính cho TỪNG ô (số SKU gán, tổng tồn, tình trạng Trống / Đang chứa / Đầy) và cho lọc thẳng `?occupancy=` — FE chỉ hỏi "cho tôi ô trống", không tự suy nữa. VD kho 3 ô: A chưa gán → Trống (trước: không hiện); B gán 1 SKU tồn 0 → Trống (trước: đang chứa); C 2 SKU có 5 cái → Đang chứa.
+
+1. **Việc gì?** Issue #246 (con của AOFP-355 / #242, Thi giao Thuận): lọc "kệ trống" bỏ sót ô chưa gán SKU vì web/mobile tự suy từ bảng gán SKU.
+2. **Định nghĩa (chốt ở #242):** `empty` = tổng `quantity_on_hand` của ô = 0 (gồm ô chưa gán và ô gán nhưng tồn 0 — theo tiêu chí nghiệm thu, câu "chờ Product xác nhận" vẫn để ngỏ ở issue cha); `in_use` = > 0 và (không có `capacity` hoặc < `capacity`); `full` = có `capacity` và ≥. Giữ chỗ không ảnh hưởng.
+3. **Đã làm:** `bin-occupancy.util.ts` (`binOccupancy`, `isBinOccupancy`), `ListBinLocationsQueryDto`, `WarehouseService.listBinLocationsWithOccupancy(scope, includeInactive, occupancy)` — 1 aggregate `$match {warehouse_id}` (+ `bin_location_id $in` khi theo khu) → `$group` theo ô, ghép bằng Map; 2 route danh sách ô (theo kho, theo khu) trả thêm `assignedSkuCount`, `quantityOnHandTotal`, `occupancy` + `?occupancy=`; sai giá trị → `400 WH_INVALID_OCCUPANCY` (kiểm ở service để có mã riêng). Hàm cũ `listBinLocationsByWarehouse/ByZone` giữ nguyên cho chỗ khác dùng.
+4. **Chưa làm được:** explain plan (cần DB thật) — chạy `db.sku_bin_assignments.explain('executionStats').aggregate([{ $match: { warehouse_id: ObjectId('<kho>') } }, { $group: { _id: '$bin_location_id', sku: { $sum: 1 }, qty: { $sum: '$quantity_on_hand' } } }])` trong Compass rồi dán vào PR. FE: `FE_UPDATE_CHECKLIST.md` mục 24 (issue AOFP-360).
+5. **Kiểm chứng:** `bin-occupancy.spec.ts` (5 ca `binOccupancy`; kho 3 ô A/B/C đúng tiêu chí nghiệm thu; ô tắt; `abc` → 400; theo khu thêm `bin_location_id`). `tsc` 0 lỗi, eslint sạch, `jest` 201 suite / 1871 test pass.
+
 ## 📋 VIỆC CÒN LẠI — cập nhật 22/10/2026 (đọc mục này trước khi bắt đầu phiên mới)
 
 **[stated] Quyết định đã chốt (21–22/10/2026):** giao hàng giả lập cho cả Lazada lẫn AURELLE; trả hàng CHỈ còn qua AURELLE (khách tự gửi trên website, Store Owner/Admin duyệt trên OptiPack, các bước nhận → kiểm → đóng giữ nguyên). Phiếu hoàn tự tạo khi giao thất bại giữ cho cả 2 sàn.
@@ -5090,3 +5108,55 @@ Nhóm `…ace3aeba0e`: BOX-LT cắt còn 50×40×10, lấp 12%. Nguyên nhân ch
 **27/11 — Web: phiên đóng gói tràn ngang.** Ô "Món bị sự cố" ghi `SKU · SKU#n` nên select rộng quá cột, sinh thanh cuộn ngang. Nay nhãn "SKU · cái n"; tách thành 2 khung gập "Đổi sang thùng khác" và "Món có vấn đề? Báo sự cố", ô có nhãn, `w-full min-w-0` (`PackingSessionPanel.tsx`).
 
 **27/11 — Mobile theo kịp AOFP-344/346/348.** (1) Sửa lỗi: lưu luật vật tư trên mobile không gửi `target_fill_ratio`/`unit_fill_ml` nên có luật chèn kín thì mọi lần sửa/xoá bị BE từ chối; nay gửi đủ, có cách tính "Chèn kín theo thể tích" và câu diễn giải (`features/admin/material_rules.dart`). (2) Form thùng có FEFCO + số lớp. (3) So sánh thùng hiện `rankReason`, tô vàng dòng điểm cao hơn mà xếp sau. (4) Gợi ý mã đổi sang CTN-xxx. Gập tư đã có sẵn qua trang web nhúng. Test `test/packing_catalog_updates_test.dart`.
+
+## 🎨 Nhật ký 29/11/2026 — Đồng bộ giao diện web, issue #240 (AOFP-361): đợt 1 + 2
+
+**Nguồn:** issue GitHub #240 của thimao12 (repo công khai, đọc qua API). Việt yêu cầu "điều chỉnh giao diện theo". Lượt này làm đợt 1 (token) và đợt 2 (thành phần). **Chưa làm:** đợt 3 (gộp 2 sidebar, topbar), 4–5 (chuyển màn cũ), 6 (lint CI).
+
+**Đợt 1:** `fe/src/styles/tokens.css` là nguồn màu (sáng + tối), giữ bảng màu đã chốt 04/11; `@theme inline` nên đổi biến theo vùng (sidebar) có tác dụng với lớp token. Tên cũ `--ls-*`, `--app-*`, `--brand*`, `--shell-*` còn là bí danh tới đợt 6. **Lỗi có sẵn đã sửa:** `@theme` cũ tính màu ở `:root` nên biến đặt cho vỏ app không áp vào `bg-surface-1`/`text-ink` (chế độ tối lẫn thẻ xám lạc tông); `bg-surface`, `bg-surface-sunken` được dùng nhưng chưa khai báo. Chưa gộp `--ed-*` (trang giới thiệu) và biến của `login-scene.css`.
+
+**Đợt 2:** `components/ui/` đổi tên PascalCase; mới: Spinner/Skeleton, Field, Input/NumberInput/Textarea, Select (trên Radix DropdownMenu, tìm không dấu), Checkbox/Radio/Switch, Modal/Drawer, Toast (`ToastProvider` ở App), Tooltip, EmptyState, Alert, Pagination, PageHeader, StatusBadge; viết lại Button, Card, Table, Tabs, ConfirmDialog. Trang mẫu `/ui` chỉ khi dev. Không thêm thư viện. Quy tắc: `GUIDE_DOC/UI_GUIDELINES.md`.
+
+**Ảnh hưởng màn cũ:** nút mặc định cao 36 px (trước tối thiểu 40), chữ ô bảng/ô nhập 14 px (trước 12); đã bỏ lề `mr-*` của 43 icon trong `Button`; `MarketplaceOrdersView` dùng `TabsList variant="segmented"` (bỏ lớp màu riêng); 2 trang đổi nền sang `bg-surface-sunken`. Màu theo bước vẫn giữ trong StatusBadge (khác spec "5 tone").
+
+**Kiểm chứng:** `tsc -b`, `vite build`, vitest 70/70 (thêm `ui-components.test.tsx`); eslint 19 lỗi/cảnh báo bằng mức trước khi sửa. Xem bằng Edge headless + API giả (sáng/tối, một số màn); **chưa** xem với dữ liệu thật, chưa xem hết các màn và các hộp thoại của màn cũ.
+
+**Cần hỏi thimao12:** bảng hiện trạng ghi "3 hệ biến CSS" nhưng liệt kê 4; issue nhắc AOFP-354/355/356 trong khi git đã dùng 3 mã này cho việc khác.
+
+### Đợt 3 + vá đợt 1–2 (29/11/2026, issue #240)
+
+**Lỗi do đợt 1–2 gây ra, đã sửa:** (1) `ConfirmDialog` chuyển sang Radix khoá chuột cả trang → hộp "Phiên đăng nhập đã hết hạn" tự viết hiện lên nhưng không bấm / gõ được (kẹt nếu hộp xác nhận đang gửi). Nay `SessionExpiredDialog`, `MfaDisabledNotice` dựng trên `Modal` (`dismissible={false}`, `layer="system"`); test tái hiện `ui-system-dialogs.test.tsx`. (2) `Modal` canh giữa bằng transform giam lớp `fixed` bên trong; câu hỏi "bỏ thay đổi" còn lại khi mở lại. (3) `Button` `shrink-0` làm nút `flex-1` không co. (4) `Tooltip` gắn `aria-describedby` sai phần tử. **Quy tắc rút ra:** thay hộp thoại tự viết bằng Radix thì phải rà mọi lớp phủ tự viết có thể hiện đè lên nó.
+
+**Đợt 3:** một `Sidebar` dùng chung (xoá `PortalSidebar`, `AdminSidebar`, `lib/app-chrome.ts`; danh mục ở `lib/nav-config.ts`, quyền xem giữ nguyên), gỡ ~37 luật CSS cũ của sidebar / topbar; tên, hồ sơ, sáng / tối, đăng xuất chuyển lên menu ảnh đại diện ở thanh trên (Admin nay có lối vào Hồ sơ); thanh trên và bảng thông báo dùng token; bỏ nhãn "Hệ thống ổn định" (chữ viết cứng, không kiểm gì) và prop `variant`. Sửa lỗi có sẵn: chữ viết tắt tên ở menu Admin tách bằng `/s+/`. Sửa kèm: kéo rộng cửa sổ khi ngăn menu đang mở thì đóng hẳn. **Chưa làm:** ô chọn kho trên thanh trên (đổi hành vi nghiệp vụ), số đếm trên menu (chưa có nguồn số), lề trang chung (đợt 4–5).
+
+**Kiểm chứng:** `tsc -b`, build, vitest 77/77, eslint 18 (trước đợt 1: 19). Edge headless + API giả: Admin và Chủ cửa hàng, thu gọn + chú thích, màn 390 px, menu tài khoản → huỷ đăng xuất không kẹt chuột, bảng thông báo, hộp hết phiên; đo 20 trang không nút nào cắt chữ (dữ liệu giả gần như rỗng nên nút chỉ hiện khi có dữ liệu chưa được đo). Chưa xem với dữ liệu thật, chưa thử trang nhúng của mobile.
+
+### Sửa sau khi Việt bấm thử bằng dữ liệu thật (29/11/2026)
+
+- **Lỗi do đợt 2:** nút phân trang mới to hơn nút cũ nên nút "Sau" tràn khỏi cột Hàng đợi 240 px ở trang Đóng gói. `Pagination` nay co theo bề rộng khung chứa (`@container`): dưới 20rem nút chỉ còn mũi tên, chữ giữ cho trình đọc màn hình. **Bài học:** phép đo "nút cắt chữ" không bắt được phần tử tràn khỏi khung cha; phải đo cả hai.
+- **Trang Lấy hàng:** nhãn vị trí kệ (và nhãn chưa gán ô) dùng token `success`/`warning` thay màu cố định bị sáng chói ở nền tối; ô quét hiện "Quét hoặc nhập <mã ô>" cỡ nhỏ, nhạt để không bị tưởng là mã đã quét.
+- Nhận xét nền tối còn để cho đợt 4: nhiều màu nhấn trên một màn (xanh dương của bước lấy hàng lấn màu chính), thẻ/nền 1,17 và viền/thẻ 1,55 (khó phân lớp), nút khoá `−`/`+` rất mờ.
+
+- **Mã ticket (29/11):** đợt 1–3 dùng **AOFP-361** (Việt chốt mã riêng) vì AOFP-353 đã dùng cho commit khác (c54ebf1); AOFP-357..360 là issue của thimao12 (#244–#247). Nội dung commit / issue / PR viết bằng tiếng Việt (Việt yêu cầu).
+
+### Đợt 4 — nhóm 1: Nhóm đơn (29/11/2026, nhánh `feature/AOFP-362-ui-dot-4`)
+
+- PR #249 (đợt 1–3) đã merge vào `main`; #248 đóng, #240 còn mở.
+- `OrderGroupsPage` (3 trang) + `GroupOpsPanel` chuyển hết sang `components/ui`: đo theo luật mục E còn **0** (màu thô, `dark:`, cỡ px, hex, biến cũ, `button/select/input/table` thô, `animate-spin`). Logic, API, câu chữ test kiểm giữ nguyên.
+- Đổi hành vi: `window.confirm` (bỏ liên kết, nhả giữ chỗ) → `ConfirmDialog`; trạng thái thô (`picking`, `pending`) → `StatusBadge`; dòng bảng chọn được bằng Tab + Enter; toast dùng `useToast` (test render trang phải bọc `ToastProvider`); nút "Đặt Hỏa tốc" dùng màu chính thay màu cam.
+- `TableHead` thêm `whitespace-nowrap`. Verify: tsc, build, vitest 80/80 (+3), eslint 18 như trước; xem 3 trang sáng/tối với dữ liệu giả, không cuộn ngang từ 1366 px. Chưa xem với dữ liệu thật.
+- Còn lại đợt 4: Kho (~9.300 dòng), Đóng gói (~6.850), Giao hàng (~2.900).
+
+### Đợt 4 — nhóm 2 (Kho), màn 1: Lấy hàng (29/11/2026)
+
+- `WarehousePage`, `ReportMissingDialog`, `WarehouseReturnsPanel` chuyển sang `components/ui` + token: đo theo luật mục E còn **0**. Logic, API, câu chữ test kiểm giữ nguyên. Nút bước lấy hàng đổi từ xanh dương (`--stage-pick`) sang màu chính để màn chỉ còn một màu nhấn.
+- Đổi hành vi: `window.confirm` (SKU đã ở ô khác) → `ConfirmDialog` chờ người dùng chọn rồi mới gửi lại; thông báo nổi tự viết → `useToast`; lớp phủ phân công → `Modal`. Sửa lỗi có sẵn: hộp chọn khay không thấy khay đang chọn (màu người nhận đè viền và nền) → thêm vòng viền.
+- `WarehouseScannerModal.tsx` **không được nơi nào import** (có kết quả đóng gói giả viết cứng) — chưa chuyển, chưa xoá, chờ Việt quyết.
+- Verify: tsc, build, vitest 82/82 (+2 test xác nhận ô khác), eslint 18 như trước; xem sáng/tối, hộp phân công, báo thiếu, ô chọn nhóm, thẻ Hoàn hàng, màn 390 px với dữ liệu giả. Chưa xem hộp chọn khay / hoàn tất lấy hàng bằng mắt, chưa thử với dữ liệu thật hay máy quét. Chưa commit (mã AOFP-362 còn tạm).
+
+### Đợt 4 — nhóm 2 (Kho), màn 2 và 3: Tồn kho, Cấu hình kho (29/11/2026)
+
+- Việt đồng ý xoá `WarehouseScannerModal.tsx` (bản dựng thử, không nơi nào dùng, không tài liệu nào quy định) → đã xoá cùng `scannerOpen` / `setScannerOpen` trong portal context.
+- Chuyển `WarehouseInventoryPage`, `AdminWarehousePage`, `CatalogPanels` sang `components/ui` + token; cả nhóm Kho còn **0** vi phạm mục E (4 mã hex trong `CatalogPanels` là giá trị mặc định của ô chọn màu sản phẩm, là dữ liệu). Đính chính màn Lấy hàng: 4 khung ảnh dùng chung (`GroupSealPhotos`, `PhotoThumbs`, `ProofPhotoPicker`, `CameraCapture`) trước đó chưa đo — nay đã chuyển cùng `ReceiptEvidencePanel`. `CameraCapture` thành `Modal` (bấm nền cũng đóng, như nút Xong; trang Giao hàng đang dùng chung).
+- Hết `window.confirm` trong nhóm Kho: hook mới `components/ui/use-confirm.tsx` (Cấu hình kho 15 chỗ, thao tác xoá hẳn / tắt SKU nút đỏ); Tồn kho và khung Hoàn hàng dùng `ConfirmDialog` chờ người chọn. Thông báo nổi của Cấu hình kho dùng `useToast`. Logic, API, nội dung câu hỏi giữ nguyên. Danh sách chọn ô khi gán SKU: nhóm theo khu (`optgroup`) nay thành chữ phụ bên phải mỗi dòng.
+- Verify: tsc, build, vitest 86/86 (+6 test xác nhận: hoàn hàng, chuyển ô vượt sức chứa, xoá hẳn kho), eslint 18 như trước; chụp Edge headless + API giả các tab, sáng/tối, 390 px. Chưa thử với dữ liệu thật, chưa thử camera thật, chưa bấm từng hộp xác nhận trong 15 chỗ. Chưa commit.

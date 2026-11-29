@@ -24,6 +24,8 @@ import { effectiveParcelStatus } from './utils/parcels.util';
 import { orderIdsOf } from './utils/shared-parcel.util';
 import { PackingQueueService, type GroupQueueInfo } from './packing-queue.service';
 import { averageFill } from './utils/stock-suggestion.util';
+import { billableWeightG, DEFAULT_CHARGE_RULE } from './solver/objective';
+import { kgToGCeil } from '../../common/utils/units';
 import type { PackingPlanDocument, PlanBoxComparison, PlanItemModel, PlanProofLabel } from './schemas/packing-plan.schema';
 import {
   ApprovePlanDto,
@@ -256,6 +258,11 @@ export interface PackingPlanResponse {
     itemsWeightG: number;
     estimatedWeightG: number;
     volumetricWeightG: number;
+    /**
+     * AOFP-357 — cân tính cước (g) = max(cân thật nếu đã cân, không thì ước tính; cân quy đổi),
+     * làm tròn lên bậc của hãng. FE chỉ đọc, không tự tính.
+     */
+    billableWeightG: number;
     materials: {
       type: string;
       code: string | null;
@@ -407,6 +414,7 @@ export function toPlanResponse(
     null,
   );
   const recipientByOrder = new Map(plan.orders.map((o) => [o.order_id.toString(), o.recipient_name ?? null]));
+  const billingStepG = plan.solver.inputs?.billing_step_g ?? DEFAULT_CHARGE_RULE.billingStepG;
   return {
     id: plan._id.toString(),
     orderGroupId: plan.order_group_id.toString(),
@@ -501,6 +509,11 @@ export function toPlanResponse(
       itemsWeightG: p.items_weight_g,
       estimatedWeightG: p.estimated_weight_g,
       volumetricWeightG: p.volumetric_weight_g,
+      billableWeightG: billableWeightG(
+        p.actual_weight_kg !== null ? kgToGCeil(p.actual_weight_kg) : p.estimated_weight_g,
+        p.volumetric_weight_g,
+        billingStepG,
+      ),
       materials: p.materials.map((m) => ({
         type: m.type,
         code: m.code,
@@ -734,7 +747,7 @@ export class PackingPlanController {
 
   @Get('replacement-warehouses')
   @Roles(UserRole.PACKAGING_STAFF, UserRole.WAREHOUSE_STAFF, UserRole.STORE_OWNER, UserRole.ADMIN)
-  @ApiOperation({ summary: 'AOFP-332 — kho đang hoạt động để chọn chỗ lấy món thay khi báo sự cố lúc đóng. Chỉ đọc.' })
+  @ApiOperation({ summary: "kho đang hoạt động để chọn chỗ lấy món thay khi báo sự cố lúc đóng.", description: "Chỉ đọc." })
   replacementWarehouses(): Promise<ReplacementWarehouse[]> {
     return this.sessionService.replacementWarehouses();
   }
@@ -743,7 +756,7 @@ export class PackingPlanController {
   @Roles(UserRole.PACKAGING_STAFF, UserRole.WAREHOUSE_STAFF, UserRole.STORE_OWNER, UserRole.ADMIN)
   @ApiOperation({
     summary:
-      '(21/10/2026) Mỗi kiện sẽ lấy thùng từ ngăn nào nếu niêm phong ngay (tái sử dụng trước, dễ vỡ chỉ thùng mới), kiện đã niêm phong lấy từ ngăn nào, tồn mới/tái sử dụng của từng mã thùng. Chỉ đọc.',
+      "Mỗi kiện sẽ lấy thùng từ ngăn nào nếu niêm phong ngay (tái sử dụng trước, dễ vỡ chỉ thùng mới), kiện đã niêm phong lấy từ ngăn nào, tồn mới/tái sử dụng của từng mã thùng.", description: "Chỉ đọc.",
   })
   async boxSources(@Param('groupId') groupId: string): Promise<BoxSourcesResponse> {
     const preview = await this.sessionService.boxSourcePreview(groupId);
@@ -902,7 +915,7 @@ export class PackingPlanController {
   @Roles(UserRole.PACKAGING_STAFF, UserRole.WAREHOUSE_STAFF, UserRole.ADMIN)
   @ApiOperation({
     summary:
-      '(05/11/2026) Chấm hướng dẫn của 1 kiện: helpful=true + do AI viết → thành ví dụ mẫu gửi kèm AI ở lần sau; false → gỡ khỏi bộ ví dụ.',
+      "Chấm hướng dẫn của 1 kiện: helpful=true + do AI viết → thành ví dụ mẫu gửi kèm AI ở lần sau; false → gỡ khỏi bộ ví dụ.",
   })
   async rateGuide(
     @Param('groupId') groupId: string,
@@ -915,10 +928,11 @@ export class PackingPlanController {
   }
 
   @Get('parcels/:parcelNo/guide/trace')
-  @Roles(UserRole.PACKAGING_STAFF, UserRole.STORE_OWNER, UserRole.ADMIN)
+  @Roles(UserRole.ADMIN)
   @ApiOperation({
     summary:
-      '(05/11/2026) Lần viết hướng dẫn gần nhất của 1 kiện: system prompt, JSON dữ kiện đã gửi AI, phản hồi thô, model, ví dụ mẫu đã dùng. null = chưa viết / quá 30 ngày.',
+      'Xem dữ liệu tạo hướng dẫn đóng gói gần nhất của kiện.',
+    description: 'Dành cho Admin. Trace trả về null khi chưa tạo hướng dẫn hoặc dữ liệu đã hết hạn lưu trữ.',
   })
   async guideTrace(
     @Param('groupId') groupId: string,
@@ -1250,7 +1264,7 @@ export class PackingSettingsController {
   @Features('analytics')
   @ApiOperation({
     summary:
-      'Vòng phản hồi (08/10/2026): gom các lần nhân viên làm KHÁC gợi ý (chỉnh tay, từ chối, lệch cân) theo lý do × SKU × thùng và ĐỀ XUẤT việc Admin nên sửa (hồ sơ SKU, danh mục thùng, cài đặt). ?from&to ISO (mặc định 30 ngày); ?min_count số lần tối thiểu để sinh đề xuất (mặc định 3).',
+      "Vòng phản hồi gom các lần nhân viên làm KHÁC gợi ý (chỉnh tay, từ chối, lệch cân) theo lý do × SKU × thùng và ĐỀ XUẤT việc Admin nên sửa (hồ sơ SKU, danh mục thùng, cài đặt).", description: "?from&to ISO (mặc định 30 ngày); ?min_count số lần tối thiểu để sinh đề xuất (mặc định 3).",
   })
   async feedback(
     @Query('from') from?: string,

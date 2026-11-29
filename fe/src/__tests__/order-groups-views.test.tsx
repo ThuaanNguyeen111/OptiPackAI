@@ -1,6 +1,7 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ToastProvider } from '../components/ui/Toast'
 import { AuthProvider } from '../context/auth-provider'
 import { PortalProvider } from '../context/portal-provider'
 import { ThemeProvider } from '../hooks/theme-provider'
@@ -42,6 +43,7 @@ function group(id: string, over: Partial<OrderGroup> = {}): OrderGroup {
 }
 
 const SHORT = group('aaaaaaaaaaaaaaaaaaaa0001', {
+  groupCode: 'NG-261129-A2B3C4D5E6',
   stockShortage: true,
   stockShortageItems: [{ sku: 'SKU-THIEU', needed: 2, reserved: 0, shortage: 2 }],
 })
@@ -55,7 +57,9 @@ function show(view: OrderGroupsView) {
       <MemoryRouter>
         <AuthProvider>
           <PortalProvider>
-            <OrderGroupsPage view={view} />
+            <ToastProvider>
+              <OrderGroupsPage view={view} />
+            </ToastProvider>
           </PortalProvider>
         </AuthProvider>
       </MemoryRouter>
@@ -98,6 +102,16 @@ describe('Ba trang nhóm đơn tách riêng', () => {
     expect(list).toHaveBeenCalledWith({})
   })
 
+  it('chọn dòng bằng bàn phím: Enter đổi nhóm đang xem', async () => {
+    show('all')
+    await waitFor(() => expect(rowCount()).toBe(3))
+    const rows = [...document.querySelectorAll<HTMLTableRowElement>('tbody tr')]
+    const target = rows.find((row) => row.getAttribute('aria-selected') !== 'true') as HTMLTableRowElement
+    expect(target.tabIndex).toBe(0)
+    fireEvent.keyDown(target, { key: 'Enter' })
+    await waitFor(() => expect(target.getAttribute('aria-selected')).toBe('true'))
+  })
+
   it('Đơn hỏa tốc: chỉ gọi nhóm hỏa tốc, có cột hạn đóng gói', async () => {
     show('express')
     await waitFor(() => expect(rowCount()).toBe(1))
@@ -111,6 +125,8 @@ describe('Ba trang nhóm đơn tách riêng', () => {
     await waitFor(() => expect(rowCount()).toBe(2))
     expect(screen.getByRole('heading', { name: 'Thiếu hàng' })).toBeTruthy()
     expect(screen.getByText('SKU-THIEU × 2')).toBeTruthy()
+    expect(screen.getByText('NG-261129-A2B3C4D5E6')).toBeTruthy()
+    expect(screen.queryByText(/aaaaaa0001/i)).toBeNull()
     expect(screen.getByText('Chờ duyệt lấy thiếu')).toBeTruthy()
     expect(screen.queryByRole('button', { name: /Đặt Hỏa tốc/ })).toBeNull()
     expect(list).toHaveBeenCalledWith({ stock_shortage: true })

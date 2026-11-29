@@ -13,6 +13,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationType } from '../notifications/enums/notification-type.enum';
 import { UserRole } from '../../common/enums/user-role.enum';
 import { OrderGroupsService } from '../order-groups/order-groups.service';
+import { groupCodeLabel } from '../order-groups/utils/group-code.util';
 
 /** Chữ trong failure_reason khi kế hoạch hỏng vì SKU chưa có hồ sơ đóng gói (order-groups.service). */
 const PROFILE_NOT_READY_TEXT = 'chưa có hồ sơ đóng gói';
@@ -143,7 +144,7 @@ export class PackingJobService {
       const common = {
         type: NotificationType.SLA_WARNING,
         severity: 'critical' as const,
-        title: `Kế hoạch đóng gói bị từ chối quá hạn xử lý — nhóm #${groupId}`,
+        title: `Kế hoạch đóng gói bị từ chối quá hạn xử lý — nhóm ${groupCodeLabel((await this.orderGroupsService?.getGroupCodes([groupId]))?.get(groupId))}`,
         message: `Kế hoạch bị từ chối (${plan.rejection_reason ?? 'không rõ lý do'}) chưa được xử lý. Hãy tính lại, đóng gói thủ công hoặc trả về lấy hàng.`,
         relatedEntityType: 'order_group',
         relatedEntityId: groupId,

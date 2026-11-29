@@ -75,6 +75,7 @@ import { UserRole } from '../../common/enums/user-role.enum';
 import { User, UserDocument } from '../users/schemas/user.schema';
 import { addBusinessHours } from './utils/add-business-hours.util';
 import { groupIdSuffixFilters } from './utils/group-id-search.util';
+import { groupCodeLabel, parseGroupCode } from './utils/group-code.util';
 import { StaffAssignmentService } from './staff-assignment.service';
 // Đọc TRỰC TIẾP schema PackingPlan (module packing/) — cùng pattern cross-module
 // đã dùng cho Order/ProductMaster/SkuBinAssignment ở trên, tránh vòng lặp import
@@ -623,7 +624,7 @@ export class OrderGroupsService {
     if (!Types.ObjectId.isValid(groupId)) {
       throw new AppException(
         ORD_GROUP_ERROR_CODES.INVALID_GROUP_ID,
-        `"${groupId}" không đúng định dạng ObjectId hợp lệ.`,
+        'Mã không hợp lệ.',
         HttpStatus.BAD_REQUEST,
         { groupId },
       );
@@ -815,6 +816,7 @@ export class OrderGroupsService {
     stockShortage?: boolean;
     isOverdue?: boolean;
     packingBlocked?: boolean;
+    hideDemo?: boolean;
     q?: string;
     before?: Date;
     from?: Date;
@@ -822,6 +824,7 @@ export class OrderGroupsService {
     limit?: number;
   }): Promise<OrderGroupDocument[]> {
     const query: Record<string, unknown> = {};
+    if (filter.hideDemo) query.is_demo = { $ne: true };
     // 22/10/2026 — nhóm kẹt đóng gói vì SKU chưa đo.
     if (filter.packingBlocked !== undefined) {
       query.packing_blocked_reason = filter.packingBlocked ? { $type: 'string' } : { $not: { $type: 'string' } };
@@ -890,13 +893,39 @@ export class OrderGroupsService {
     return [...pinnedGroups, ...regular.filter((g) => !pinnedIds.has(String(g._id)))];
   }
 
+  countShortageGroups(): Promise<number> {
+    return this.orderGroupModel
+      .countDocuments({
+        fulfillment_status: { $in: SHORTAGE_RECHECK_STATUSES },
+        $or: [
+          { stock_shortage: true },
+          { fulfillment_status: GroupFulfillmentStatus.PARTIAL_NEEDS_REVIEW },
+        ],
+      })
+      .exec();
+  }
+
+  async getGroupCodes(ids: readonly (Types.ObjectId | string | null | undefined)[]): Promise<Map<string, string>> {
+    const groupIds = [...new Set(ids.flatMap((id) => id && Types.ObjectId.isValid(id) ? [String(id)] : []))];
+    if (groupIds.length === 0) return new Map();
+    const groups = await this.orderGroupModel.find({ _id: { $in: groupIds } }).select('group_code').lean();
+    return new Map(groups.flatMap((group) => group.group_code ? [[String(group._id), group.group_code]] : []));
+  }
+
+  async getGroupIdByCode(value: string): Promise<string | null> {
+    const code = parseGroupCode(value);
+    if (!code) return null;
+    const group = await this.orderGroupModel.findOne({ group_code: code }).select('_id').lean();
+    return group?._id.toHexString() ?? null;
+  }
+
   /**
-   * 22/10/2026 — điều kiện tìm nhóm cho `?q=`: (1) mã nhóm đủ 24 ký tự; (2) ĐUÔI mã nhóm
-   * (4–23 ký tự hex — đúng như màn kho/đóng gói hiện); (3) mã đơn sàn / mã đơn AURELLE
-   * (`platform_order_id` hoặc `platform_order_number`, so khớp CHÍNH XÁC, không regex).
+   * Tìm theo mã nhóm nghiệp vụ, mã đơn sàn hoặc định danh nhóm được các client cũ sử dụng.
    */
   private async buildGroupSearch(search: string): Promise<Record<string, unknown>[]> {
     const or: Record<string, unknown>[] = [];
+    const groupCode = parseGroupCode(search);
+    if (groupCode) or.push({ group_code: groupCode });
     const lower = search.toLowerCase();
     if (/^[0-9a-f]{24}$/.test(lower)) {
       or.push({ _id: new Types.ObjectId(lower) });
@@ -1106,12 +1135,57 @@ export class OrderGroupsService {
           },
         },
       );
+      await this.syncConsolidatedFlags(groupId);
     } catch (error) {
       this.logger.warn(
         `Cập nhật số đơn còn hiệu lực/đã hủy cho nhóm ${groupId.toString()} thất bại (không chặn luồng chính).`,
         error,
       );
     }
+  }
+
+  /**
+   * 27/11/2026 — `is_consolidated` của MỌI đơn trong nhóm = nhóm có > 1 đơn. Trước đây đơn gom đến
+   * muộn vào nhóm ĐÃ CÓ (nhóm tạo ngay lúc đồng bộ) chỉ bật cờ cho đơn mới, đơn cũ vẫn false →
+   * danh sách Đơn hàng ghi "Đơn lẻ" dù trang chi tiết ghi "Đơn gộp (2 đơn)". Gọi sau mỗi lần đếm lại.
+   */
+  async syncConsolidatedFlags(groupId: Types.ObjectId): Promise<number> {
+    const total = await this.orderModel.countDocuments({ consolidated_group_id: groupId });
+    const grouped = total > 1;
+    const res = await this.orderModel.updateMany(
+      { consolidated_group_id: groupId, is_consolidated: { $ne: grouped } },
+      { $set: { is_consolidated: grouped } },
+    );
+    return res.modifiedCount;
+  }
+
+  /** 27/11/2026 — cron: sửa cờ `is_consolidated` lệch của dữ liệu cũ (nhóm > 1 đơn mà có đơn false, hoặc ngược lại). */
+  async repairConsolidatedFlags(limit = 200): Promise<number> {
+    const rows = await this.orderModel.aggregate<{ _id: Types.ObjectId }>([
+      { $match: { consolidated_group_id: { $ne: null } } },
+      {
+        $group: {
+          _id: '$consolidated_group_id',
+          total: { $sum: 1 },
+          flagged: { $sum: { $cond: [{ $eq: ['$is_consolidated', true] }, 1, 0] } },
+        },
+      },
+      {
+        $match: {
+          $expr: {
+            $or: [
+              { $and: [{ $gt: ['$total', 1] }, { $lt: ['$flagged', '$total'] }] },
+              { $and: [{ $eq: ['$total', 1] }, { $gt: ['$flagged', 0] }] },
+            ],
+          },
+        },
+      },
+      { $limit: limit },
+      { $project: { _id: 1 } },
+    ]);
+    let fixed = 0;
+    for (const row of rows) fixed += await this.syncConsolidatedFlags(row._id);
+    return fixed;
   }
 
   versionConflict(groupId: string, expectedVersion: number): AppException {
@@ -1127,7 +1201,7 @@ export class OrderGroupsService {
     if (!Types.ObjectId.isValid(groupId)) {
       throw new AppException(
         ORD_GROUP_ERROR_CODES.INVALID_GROUP_ID,
-        `"${groupId}" không đúng định dạng ObjectId hợp lệ.`,
+        'Mã không hợp lệ.',
         HttpStatus.BAD_REQUEST,
         { groupId },
       );
@@ -1291,7 +1365,7 @@ export class OrderGroupsService {
     if (!options.keepPackingPlan) await this.deactivatePackingPlan(group._id);
 
     const { title, message } =
-      this.notificationsService.buildGroupAutoCanceledMessage({ groupId });
+      this.notificationsService.buildGroupAutoCanceledMessage({ groupCode: groupCodeLabel(group.group_code) });
     await this.notificationsService.notify({
       recipientRole: UserRole.STORE_OWNER,
       type: NotificationType.GROUP_AUTO_CANCELED,
@@ -1934,7 +2008,7 @@ export class OrderGroupsService {
     await this.deactivatePackingPlan(group._id);
 
     const { title, message } =
-      this.notificationsService.buildPackagingPlanInvalidatedMessage({ groupId });
+      this.notificationsService.buildPackagingPlanInvalidatedMessage({ groupCode: groupCodeLabel(group.group_code) });
     for (const recipientRole of [UserRole.PACKAGING_STAFF, UserRole.ADMIN]) {
       await this.notificationsService.notify({
         recipientRole,

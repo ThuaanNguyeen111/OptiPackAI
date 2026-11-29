@@ -139,7 +139,7 @@ export class PackagingBoxController {
 
   @Post(':id/stock-in')
   @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF)
-  @ApiOperation({ summary: 'Nhập thêm thùng vào kho (ghi 1 dòng sổ xuất/nhập). Tồn chỉ đổi qua route này hoặc lúc pack. 11/11/2026: bắt buộc `document_photo_urls` (ảnh phiếu NCC); gửi `ocr_scan_id` + `ocr_line_index` để đối chiếu, lệch phải có `mismatch_reason`.' })
+  @ApiOperation({ summary: "Nhập thêm thùng vào kho (ghi 1 dòng sổ xuất/nhập).", description: "Tồn chỉ đổi qua route này hoặc lúc pack. bắt buộc `document_photo_urls` (ảnh phiếu NCC); gửi `ocr_scan_id` + `ocr_line_index` để đối chiếu, lệch phải có `mismatch_reason`." })
   async stockIn(
     @Param('id') id: string,
     @Body() dto: StockInPackagingBoxDto,

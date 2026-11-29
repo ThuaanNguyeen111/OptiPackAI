@@ -229,7 +229,7 @@ export class UsersController {
 
   @ApiOperation({
     summary:
-      '22/10/2026 — Bật/tắt NGHỈ PHÉP cho nhân viên kho / đóng gói / điều phối vận chuyển. Đang nghỉ: hệ thống không tự giao việc, giao tay bị từ chối (409); vẫn đăng nhập được. until (tùy chọn) qua hạn thì tự tính đi làm lại.',
+      "Bật/tắt NGHỈ PHÉP cho nhân viên kho / đóng gói / điều phối vận chuyển.", description: "Đang nghỉ: hệ thống không tự giao việc, giao tay bị từ chối (409); vẫn đăng nhập được. until (tùy chọn) qua hạn thì tự tính đi làm lại.",
   })
   @Roles(UserRole.ADMIN, UserRole.STORE_OWNER)
   @Patch(':id/leave')

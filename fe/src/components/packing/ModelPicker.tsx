@@ -17,7 +17,7 @@ import {
 import { buildPrimitive, type PrimitiveSpec } from './scene/primitives'
 import { usePrimitiveEnvMap } from './scene/primitive-env'
 import { Button } from '../ui/Button'
-import { Input } from '../ui/input'
+import { Input } from '../ui/Input'
 
 /** AOFP-352 — ngưỡng méo (spec Q13): giãn lệch trục quá 35% thì nhắc kiểm tra hình. */
 const DISTORTION_NOTE = 0.35

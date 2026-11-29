@@ -15,14 +15,13 @@ export function AdminMarketplacePage() {
   return (
     <>
       <PortalTopBar
-        variant="admin"
         breadcrumbs={[
           { label: 'OptiPackAI', to: '/app' },
           { label: vi ? 'Quản trị' : 'Admin', to: '/app/admin' },
           { label: vi ? 'Kết nối sàn' : 'Marketplace' },
         ]}
       />
-      <main className="flex-1 overflow-auto bg-canvas p-4 sm:p-6">
+      <main className="flex-1 overflow-auto bg-canvas portal-gutter py-6">
         <div className="mx-auto max-w-3xl space-y-4">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>

@@ -467,7 +467,7 @@ export class ProductMasterService implements OnModuleInit {
    */
   async setRetired(id: string, retired: boolean, onlyThis = false): Promise<ProductMasterDocument> {
     if (!Types.ObjectId.isValid(id)) {
-      throw new AppException(PRODUCT_MASTER_ERROR_CODES.INVALID_ID, `"${id}" không đúng định dạng ObjectId hợp lệ.`, HttpStatus.BAD_REQUEST, { id });
+      throw new AppException(PRODUCT_MASTER_ERROR_CODES.INVALID_ID, 'Mã không hợp lệ.', HttpStatus.BAD_REQUEST, { id });
     }
     const updated = await this.productMasterModel.findByIdAndUpdate(
       id,
@@ -555,7 +555,7 @@ export class ProductMasterService implements OnModuleInit {
     if (!Types.ObjectId.isValid(id)) {
       throw new AppException(
         PRODUCT_MASTER_ERROR_CODES.INVALID_ID,
-        `"${id}" không đúng định dạng ObjectId hợp lệ.`,
+        'Mã không hợp lệ.',
         HttpStatus.BAD_REQUEST,
         { id },
       );
@@ -585,7 +585,7 @@ export class ProductMasterService implements OnModuleInit {
     if (!Types.ObjectId.isValid(id)) {
       throw new AppException(
         PRODUCT_MASTER_ERROR_CODES.INVALID_ID,
-        `"${id}" không đúng định dạng ObjectId hợp lệ.`,
+        'Mã không hợp lệ.',
         HttpStatus.BAD_REQUEST,
         { id },
       );

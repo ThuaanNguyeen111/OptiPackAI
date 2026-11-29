@@ -283,7 +283,7 @@ Map<String, dynamic> retainProfileStale(Map<String, dynamic>? previous, Map<Stri
 }
 
 String _dimsFromMm(Map<String, dynamic>? mm) =>
-    formatDimsCm(pickDouble(mm, ['lengthMm']) / 10, pickDouble(mm, ['widthMm']) / 10, pickDouble(mm, ['heightMm']) / 10);
+    formatDimsCm(mmToCm(pickDouble(mm, ['lengthMm'])), mmToCm(pickDouble(mm, ['widthMm'])), mmToCm(pickDouble(mm, ['heightMm'])));
 
 String outerDims(Map<String, dynamic> box) => _dimsFromMm(asMap(box['outerMm']));
 
@@ -292,13 +292,13 @@ String boxCutNote(Map<String, dynamic> box) {
   final from = box['cutFromInnerHeightMm'];
   final inner = asMap(box['innerMm']);
   if (from is! num || inner == null) return '';
-  return ' · cắt hạ còn ${formatCm(pickDouble(inner, ['heightMm']) / 10)} cm (gốc ${formatCm(from / 10)} cm)';
+  return ' · cắt hạ còn ${formatCm(mmToCm(pickDouble(inner, ['heightMm'])))} cm (gốc ${formatCm(mmToCm(from))} cm)';
 }
 
 String weightOffCopy(Map<String, dynamic> parcel) {
   final no = parcelNoOf(parcel);
   final actual = parcel['actualWeightKg'];
-  final estimated = pickDouble(parcel, ['estimatedWeightG']) / 1000;
+  final estimated = gToKg(pickDouble(parcel, ['estimatedWeightG']));
   if (actual is! num || estimated <= 0) return 'Kiện $no lệch cân.';
   final pct = ((actual - estimated).abs() / estimated * 100).round();
   return 'Kiện $no lệch cân: cân ${formatKg(actual.toDouble())}, ước tính ${formatKg(estimated)} (lệch $pct%).';

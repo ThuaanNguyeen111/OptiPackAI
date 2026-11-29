@@ -51,3 +51,11 @@ function responseDetail(data: unknown): string {
   }
   return parts.join(', ');
 }
+
+/**
+ * Lỗi hiện cho người dùng (thông báo, màn hình): chỉ câu của AppException (đã viết cho người đọc).
+ * Lỗi khác (Mongoose, axios…) chứa tên trường / id nội bộ → câu chung, chi tiết xem log.
+ */
+export function userFacingError(error: unknown): string {
+  return error instanceof AppException ? error.message : 'lỗi hệ thống, chi tiết trong nhật ký máy chủ';
+}

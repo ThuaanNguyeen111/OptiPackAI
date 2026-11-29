@@ -85,6 +85,7 @@ export async function disconnectMarketplaceShop(
 export type FailedWriteback = {
   id: string
   orderGroupId: string
+  orderGroupCode?: string | null
   orderId: string | null
   kind: string
   status: string

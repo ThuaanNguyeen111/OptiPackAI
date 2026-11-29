@@ -31,7 +31,7 @@ import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { ICON_BUTTON, IconButton } from '../../components/ui/IconButton'
 import { ModalPanel } from '../../components/ui/ModalPanel'
-import { Input } from '../../components/ui/input'
+import { Input } from '../../components/ui/Input'
 import { useAuth } from '../../context/use-auth'
 import { UserRole } from '../../types/auth'
 

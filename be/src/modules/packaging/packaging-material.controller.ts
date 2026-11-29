@@ -173,7 +173,7 @@ export class PackagingMaterialController {
 
   @Post(':id/stock-in')
   @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF)
-  @ApiOperation({ summary: 'Nhập thêm vật tư vào kho (ghi 1 dòng sổ). Tồn chỉ đổi qua route này hoặc lúc pack. 11/11/2026: bắt buộc `document_photo_urls` + đối chiếu OCR như stock-in thùng.' })
+  @ApiOperation({ summary: "Nhập thêm vật tư vào kho (ghi 1 dòng sổ).", description: "Tồn chỉ đổi qua route này hoặc lúc pack. bắt buộc `document_photo_urls` + đối chiếu OCR như stock-in thùng." })
   async stockIn(
     @Param('id') id: string,
     @Body() dto: StockInPackagingMaterialDto,

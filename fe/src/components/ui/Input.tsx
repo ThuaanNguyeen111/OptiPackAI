@@ -1,0 +1,117 @@
+import type { ComponentProps, ReactNode } from 'react'
+import { cn } from '../../lib/cn'
+import { controlClass, controlHeights, type ControlSize } from './control-styles'
+import { Field, type FieldControlProps } from './Field'
+
+type FieldProps = {
+  label?: ReactNode
+  hint?: ReactNode
+  error?: ReactNode
+  /** Lớp cho khung ngoài (nhãn + ô). `className` áp vào chính ô nhập. */
+  wrapperClassName?: string
+}
+
+type InputProps = Omit<ComponentProps<'input'>, 'size' | 'prefix'> &
+  FieldProps & {
+    controlSize?: ControlSize
+    prefix?: ReactNode
+    /** Chữ cuối ô, vd đơn vị "cm", "kg". */
+    suffix?: ReactNode
+  }
+
+/** B6 — ô nhập. Không truyền `label`/`hint`/`error`/`prefix`/`suffix` thì chỉ render `<input>`. */
+export function Input({
+  className,
+  type = 'text',
+  controlSize = 'md',
+  label,
+  hint,
+  error,
+  prefix,
+  suffix,
+  wrapperClassName,
+  id,
+  required,
+  ...props
+}: InputProps) {
+  const render = (control: Partial<FieldControlProps>) => {
+    const input = (
+      <input
+        type={type}
+        required={required}
+        id={id}
+        {...control}
+        className={cn(
+          controlClass,
+          controlHeights[controlSize],
+          Boolean(prefix) && 'pl-9',
+          Boolean(suffix) && 'pr-10',
+          className,
+        )}
+        {...props}
+      />
+    )
+    if (!prefix && !suffix) return input
+    return (
+      <div className="relative">
+        {prefix ? (
+          <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-sm text-ink-subtle [&_svg]:size-4">
+            {prefix}
+          </span>
+        ) : null}
+        {input}
+        {suffix ? (
+          <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-ink-subtle">
+            {suffix}
+          </span>
+        ) : null}
+      </div>
+    )
+  }
+
+  if (!label && !hint && !error) {
+    // Giữ khung ngoài chỉ khi cần prefix/suffix.
+    return render({})
+  }
+  return (
+    <Field label={label} hint={hint} error={error} required={required} id={id} className={wrapperClassName}>
+      {render}
+    </Field>
+  )
+}
+
+/** Ô số: căn phải, chữ số đều nhau. */
+export function NumberInput({ className, ...props }: InputProps) {
+  return (
+    <Input type="number" inputMode="decimal" className={cn('text-right tabular-nums', className)} {...props} />
+  )
+}
+
+export function Textarea({
+  className,
+  label,
+  hint,
+  error,
+  wrapperClassName,
+  id,
+  required,
+  rows = 3,
+  ...props
+}: ComponentProps<'textarea'> & FieldProps) {
+  const render = (control: Partial<FieldControlProps>) => (
+    <textarea
+      rows={rows}
+      required={required}
+      id={id}
+      {...control}
+      className={cn(controlClass, 'min-h-16 py-2', className)}
+      {...props}
+    />
+  )
+  if (!label && !hint && !error) return render({})
+  return (
+    <Field label={label} hint={hint} error={error} required={required} id={id} className={wrapperClassName}>
+      {render}
+    </Field>
+  )
+}

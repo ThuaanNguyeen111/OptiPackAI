@@ -13,7 +13,6 @@ export function PortalProvider({ children }: { children: ReactNode }) {
     localStorage.setItem('optipack-locale', 'vi')
     return 'vi'
   })
-  const [scannerOpen, setScannerOpen] = useState(false)
 
   const toggleSidebar = useCallback(() => {
     setSidebarCollapsed((v) => !v)
@@ -34,8 +33,6 @@ export function PortalProvider({ children }: { children: ReactNode }) {
       setLocale: handleSetLocale,
       mobileNavOpen,
       setMobileNavOpen,
-      scannerOpen,
-      setScannerOpen,
     }),
     [
       sidebarCollapsed,
@@ -43,7 +40,6 @@ export function PortalProvider({ children }: { children: ReactNode }) {
       locale,
       handleSetLocale,
       mobileNavOpen,
-      scannerOpen,
     ],
   )
 

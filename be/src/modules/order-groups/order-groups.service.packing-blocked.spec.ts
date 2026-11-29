@@ -172,6 +172,23 @@ describe('Tên người đóng gói của nhóm', () => {
 });
 
 describe('Tìm nhóm theo ?q=', () => {
+  it('hideDemo → bỏ nhóm dữ liệu mẫu', async () => {
+    const find = jest.fn(() => chain([]));
+    const service = makeService({ groupModel: { find } });
+    await service.listOrderGroups({ hideDemo: true, orderPriority: 'normal' });
+    expect(find).toHaveBeenCalledWith({ is_demo: { $ne: true }, order_priority: 'normal' });
+  });
+
+  it('tìm mã nghiệp vụ không phân biệt hoa thường', async () => {
+    const find = jest.fn(() => chain([]));
+    const service = makeService({
+      groupModel: { find },
+      orderModel: { distinct: jest.fn().mockResolvedValue([]) },
+    });
+    await service.listOrderGroups({ q: ' ng-261129-a2b3c4d5e6 ' });
+    expect(find).toHaveBeenCalledWith({ $or: [{ group_code: 'NG-261129-A2B3C4D5E6' }] });
+  });
+
   it('đuôi mã nhóm (hex) + mã đơn sàn khớp chính xác → $or; không khớp gì → [] mà không truy vấn nhóm', async () => {
     const groupId = new Types.ObjectId();
     const groupFind = jest.fn(() => chain([]));

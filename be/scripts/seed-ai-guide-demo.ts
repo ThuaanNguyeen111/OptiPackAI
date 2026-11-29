@@ -1,3 +1,4 @@
+import { assertDemoSeedAllowed, demoOrderCode, demoProduct, demoShop } from './demo-identifiers';
 import { NestFactory } from '@nestjs/core';
 import { getModelToken } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
@@ -46,7 +47,8 @@ import { GroupFulfillmentStatus } from '../src/modules/order-groups/enums/group-
  * ===================================================================
  */
 
-const SHOP_ID = 'DEMO-AI-GUIDE';
+const SHOP = demoShop('DEMO-AI-GUIDE');
+const SHOP_ID = SHOP.id;
 const PLATFORM = MarketplacePlatform.LAZADA;
 
 interface Profile {
@@ -163,6 +165,7 @@ function mm(values: readonly number[]): { length_mm: number; width_mm: number; h
 }
 
 async function main(): Promise<void> {
+  assertDemoSeedAllowed();
   const cleanOnly = process.argv.includes('--clean');
   const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error', 'warn'] });
   const orderModel = app.get<Model<OrderDocument>>(getModelToken(Order.name));
@@ -176,12 +179,12 @@ async function main(): Promise<void> {
   const bagModel = app.get<Model<PackagingBagDocument>>(getModelToken(PackagingBag.name));
 
   // ---- Xóa dữ liệu demo cũ ----
-  const oldGroupIds = (await groupModel.find({ shop_id: SHOP_ID }).select('_id').lean()).map((g) => g._id);
+  const oldGroupIds = (await groupModel.find({ shop_id: SHOP_ID, is_demo: true }).select('_id').lean()).map((g) => g._id);
   await pickModel.deleteMany({ order_group_id: { $in: oldGroupIds } });
   await planModel.deleteMany({ order_group_id: { $in: oldGroupIds } });
-  await groupModel.deleteMany({ shop_id: SHOP_ID });
-  await orderModel.deleteMany({ shop_id: SHOP_ID });
-  await productModel.deleteMany({ shop_id: SHOP_ID });
+  await groupModel.deleteMany({ shop_id: SHOP_ID, is_demo: true });
+  await orderModel.deleteMany({ shop_id: SHOP_ID, is_demo: true });
+  await productModel.deleteMany({ shop_id: SHOP_ID, is_demo: true });
   console.log(`Đã xóa dữ liệu demo cũ (${String(oldGroupIds.length)} group).`);
   if (cleanOnly) {
     await app.close();
@@ -231,7 +234,9 @@ async function main(): Promise<void> {
     PRODUCTS.map((p) => ({
       platform: PLATFORM,
       shop_id: SHOP_ID,
-      seller_sku: p.sku,
+      is_demo: true,
+      seller_sku: demoProduct(p.sku).sku,
+      product_name: demoProduct(p.sku).name,
       dimension: { package_length_cm: p.cm[0], package_width_cm: p.cm[1], package_height_cm: garmentThicknessCm(p.category, null) ?? p.cm[2], package_weight_kg: p.kg },
       is_fragile: p.fragile,
       packaging_profile_status: 'ready',
@@ -254,16 +259,17 @@ async function main(): Promise<void> {
     const group = await groupModel.create({
       platform: PLATFORM,
       shop_id: SHOP_ID,
+      is_demo: true,
       order_count: spec.orders.length,
       fulfillment_status: GroupFulfillmentStatus.PICKED,
-      shop_name_snapshot: 'Shop demo AI (dữ liệu mẫu)',
+      shop_name_snapshot: SHOP.name,
       pick_round: 0,
       last_picked_at: now,
     });
 
     const picked = new Map<string, number>();
     for (const [oi, lines] of spec.orders.entries()) {
-      const orderNo = `DEMO-AI-${String(gi + 1)}${String(oi + 1)}`;
+      const orderNo = demoOrderCode(`DEMO-AI-${String(gi + 1)}${String(oi + 1)}`);
       let unit = 0;
       const items = lines.flatMap(([sku, qty]) =>
         Array.from({ length: qty }, () => {
@@ -271,8 +277,8 @@ async function main(): Promise<void> {
           const product = productBySku.get(sku);
           return {
             platform_order_item_id: `${orderNo}-${String(unit)}`,
-            sku,
-            name: product?.name ?? sku,
+            sku: demoProduct(sku).sku,
+            name: demoProduct(sku).name,
             quantity: 1,
             unit_price: product?.price ?? 0,
             status: OrderStatus.PENDING,
@@ -283,6 +289,7 @@ async function main(): Promise<void> {
       await orderModel.create({
         platform: PLATFORM,
         shop_id: SHOP_ID,
+        is_demo: true,
         platform_order_id: orderNo,
         status: OrderStatus.PENDING,
         recipient: {
@@ -305,7 +312,7 @@ async function main(): Promise<void> {
     await pickModel.insertMany(
       [...picked].map(([sku, qty]) => ({
         order_group_id: group._id,
-        seller_sku: sku,
+        seller_sku: demoProduct(sku).sku,
         scanned_quantity: qty,
         scan_method: 'manual',
         remaining_stock_after: 99,

@@ -30,11 +30,13 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import type { AuthenticatedUser } from '../auth/interfaces/authenticated-request.interface';
 import { UserRole } from '../../common/enums/user-role.enum';
 import { Features } from '../role-permissions/feature-scope';
+import { OrderGroupsService } from '../order-groups/order-groups.service';
 
 export interface ShipmentResponse {
   id: string;
   shipmentCode: string;
   orderGroupId: string;
+  orderGroupCode: string | null;
   status: ShipmentStatus;
   attemptCount: number;
   maxAttempts: number;
@@ -105,11 +107,12 @@ export interface ShipmentResponse {
   recipientCodVnd: number;
 }
 
-export function toShipmentResponse(doc: ShipmentDocument, recipient?: ShipmentRecipient | null): ShipmentResponse {
+export function toShipmentResponse(doc: ShipmentDocument, recipient?: ShipmentRecipient | null, orderGroupCode: string | null = null): ShipmentResponse {
   return {
     id: doc._id.toString(),
     shipmentCode: doc.shipment_code,
     orderGroupId: doc.order_group_id.toString(),
+    orderGroupCode,
     status: doc.status,
     attemptCount: doc.attempt_count,
     maxAttempts: doc.max_attempts,
@@ -255,7 +258,15 @@ function actorOf(user: AuthenticatedUser): ShipmentActor {
 @Features('shipping', 'packing', 'picking', 'order_groups')
 @Controller('shipments')
 export class ShipmentsController {
-  constructor(private readonly shipmentsService: ShipmentsService) {}
+  constructor(
+    private readonly shipmentsService: ShipmentsService,
+    private readonly groups: OrderGroupsService,
+  ) {}
+
+  private async response(doc: ShipmentDocument, recipient?: ShipmentRecipient | null): Promise<ShipmentResponse> {
+    const codes = await this.groups.getGroupCodes([doc.order_group_id]);
+    return toShipmentResponse(doc, recipient, codes.get(String(doc.order_group_id)) ?? null);
+  }
 
   @Get('reason-codes')
   @Roles(UserRole.ADMIN, UserRole.SHIPPING_COORDINATOR, UserRole.STORE_OWNER, UserRole.WAREHOUSE_STAFF)
@@ -275,7 +286,7 @@ export class ShipmentsController {
   @ApiQuery({ name: 'before', required: false, description: 'Con trỏ: `updatedAt` của vận đơn cuối trang trước (ISO); có thì bỏ qua page' })
   @ApiQuery({ name: 'page', required: false })
   @ApiQuery({ name: 'limit', required: false })
-  @ApiOperation({ summary: 'Danh sách vận đơn (lọc theo trạng thái / nhóm đơn / chuyến / hãng / shipper). 🆕 10/11: `shipper_id=me` cho "Việc của tôi" của shipper trên app; con trỏ `before`.' })
+  @ApiOperation({ summary: "Danh sách vận đơn (lọc theo trạng thái / nhóm đơn / chuyến / hãng / shipper).", description: "`shipper_id=me` cho \"Việc của tôi\" của shipper trên app; con trỏ `before`." })
   async list(
     @Query() q: ListShipmentsQueryDto,
     @CurrentUser() user: AuthenticatedUser,
@@ -293,8 +304,17 @@ export class ShipmentsController {
       page: p,
       limit: l,
     });
-    const recipients = await this.shipmentsService.recipientsByGroup(items.map((s) => s.order_group_id.toString()));
-    return { items: items.map((s) => toShipmentResponse(s, recipients.get(s.order_group_id.toString()))), total, page: p, limit: l };
+    const ids = items.map((row) => row.order_group_id.toString());
+    const [recipients, codes] = await Promise.all([this.shipmentsService.recipientsByGroup(ids), this.groups.getGroupCodes(ids)]);
+    return {
+      items: items.map((row) => {
+        const groupId = String(row.order_group_id);
+        return toShipmentResponse(row, recipients.get(groupId), codes.get(groupId));
+      }),
+      total,
+      page: p,
+      limit: l,
+    };
   }
 
   @Post('overdue-scan')
@@ -309,7 +329,7 @@ export class ShipmentsController {
   @ApiOperation({ summary: 'Vận đơn của 1 nhóm đơn (null nếu chưa có).' })
   async byGroup(@Param('groupId') groupId: string): Promise<ShipmentResponse | null> {
     const doc = await this.shipmentsService.findByGroup(groupId);
-    return doc ? toShipmentResponse(doc) : null;
+    return doc ? this.response(doc) : null;
   }
 
   @Post('batch')
@@ -334,14 +354,14 @@ export class ShipmentsController {
 
   @Get('shippers')
   @Roles(UserRole.ADMIN, UserRole.SHIPPING_COORDINATOR, UserRole.STORE_OWNER)
-  @ApiOperation({ summary: '29/10/2026 — Shipper của shop (Shipping Coordinator đang làm việc) để chọn khi giao hỏa tốc.' })
+  @ApiOperation({ summary: "Shipper của shop (Shipping Coordinator đang làm việc) để chọn khi giao hỏa tốc." })
   async shippers(): Promise<{ id: string; name: string; phone: string | null; email: string }[]> {
     return this.shipmentsService.listShippers();
   }
 
   @Get('carrier/statuses')
   @Roles(UserRole.ADMIN, UserRole.SHIPPING_COORDINATOR, UserRole.STORE_OWNER, UserRole.WAREHOUSE_STAFF)
-  @ApiOperation({ summary: 'C5 — Trạng thái hãng (GHN) mô phỏng được + nhãn tiếng Việt (dropdown nút mô phỏng).' })
+  @ApiOperation({ summary: "Liệt kê trạng thái GHN hỗ trợ mô phỏng." })
   carrierStatuses(): { status: string; label: string }[] {
     // AOFP-325 — rỗng khi cờ mô phỏng tắt (môi trường thật) → web ẩn nút "Mô phỏng GHN".
     return this.shipmentsService.simulatableCarrierStatuses();
@@ -353,7 +373,7 @@ export class ShipmentsController {
   async get(@Param('id') id: string): Promise<ShipmentResponse> {
     const doc = await this.shipmentsService.getShipment(id);
     const recipients = await this.shipmentsService.recipientsByGroup([doc.order_group_id.toString()]);
-    return toShipmentResponse(doc, recipients.get(doc.order_group_id.toString()));
+    return this.response(doc, recipients.get(doc.order_group_id.toString()));
   }
 
   @Get(':id/events')
@@ -365,7 +385,7 @@ export class ShipmentsController {
 
   @Post()
   @Roles(UserRole.SHIPPING_COORDINATOR, UserRole.ADMIN)
-  @ApiOperation({ summary: '[Bắt đầu giao] Tạo vận đơn cho nhóm đơn đã đóng gói (packed) -> out_for_delivery; nhóm đơn -> shipped. 🆕 29/10: nhóm hỏa tốc (requiresSelfDelivery) BẮT BUỘC shipper_id, không chọn hãng.' })
+  @ApiOperation({ summary: "[Bắt đầu giao] Tạo vận đơn cho nhóm đơn đã đóng gói (packed) -> out_for_delivery; nhóm đơn -> shipped.", description: "nhóm hỏa tốc (requiresSelfDelivery) BẮT BUỘC shipper_id, không chọn hãng." })
   async start(@Body() dto: StartShipmentDto, @CurrentUser() user: AuthenticatedUser): Promise<ShipmentResponse> {
     return toShipmentResponse(
       await this.shipmentsService.startDelivery(dto.order_group_id, actorOf(user), dto.note, undefined, carrierChoiceOf(dto), dto.shipper_id),
@@ -381,7 +401,7 @@ export class ShipmentsController {
 
   @Post(':id/deliver')
   @Roles(UserRole.SHIPPING_COORDINATOR, UserRole.ADMIN)
-  @ApiOperation({ summary: '[Giao thành công] out_for_delivery -> delivered; nhóm đơn -> delivered. 🆕 10/11: vận đơn shop tự giao (không có hãng) bắt buộc photo_urls ≥ 1 ảnh (POST /proof-photos) → 400 SHP_PROOF_PHOTO_REQUIRED. 🆕 AOFP-315: + scanned_code (QR nhãn kiện) hoặc scan_skipped_reason → 400 SHP_LABEL_SCAN_REQUIRED; quét nhầm vận đơn → 422 SHP_LABEL_SCAN_MISMATCH.' })
+  @ApiOperation({ summary: "[Giao thành công] out_for_delivery -> delivered; nhóm đơn -> delivered.", description: "vận đơn shop tự giao (không có hãng) bắt buộc photo_urls ≥ 1 ảnh (POST /proof-photos) → 400 SHP_PROOF_PHOTO_REQUIRED. + scanned_code (QR nhãn kiện) hoặc scan_skipped_reason → 400 SHP_LABEL_SCAN_REQUIRED; quét nhầm vận đơn → 422 SHP_LABEL_SCAN_MISMATCH." })
   async deliver(@Param('id') id: string, @Body() dto: DeliverShipmentDto, @CurrentUser() user: AuthenticatedUser): Promise<ShipmentResponse> {
     return toShipmentResponse(await this.shipmentsService.markDelivered(id, dto.expected_version, actorOf(user), dto.note, undefined, {
       photoUrls: dto.photo_urls ?? [], scannedCode: dto.scanned_code, scanSkippedReason: dto.scan_skipped_reason,
@@ -406,35 +426,35 @@ export class ShipmentsController {
 
   @Post(':id/carrier/book')
   @Roles(UserRole.SHIPPING_COORDINATOR, UserRole.ADMIN)
-  @ApiOperation({ summary: 'C4 — Tạo (lại) vận đơn ở hãng cho các kiện CHƯA có mã hãng (gọi lại an toàn, hãng không tạo trùng).' })
+  @ApiOperation({ summary: 'Tạo (lại) vận đơn ở hãng cho các kiện CHƯA có mã hãng (gọi lại an toàn, hãng không tạo trùng).' })
   async carrierBook(@Param('id') id: string): Promise<ShipmentResponse> {
     return toShipmentResponse(await this.shipmentsService.bookCarrierParcels(id));
   }
 
   @Patch(':id/to-location')
   @Roles(UserRole.SHIPPING_COORDINATOR, UserRole.ADMIN)
-  @ApiOperation({ summary: 'C4 — Sửa địa chỉ gửi hãng (số nhà / phường / tỉnh / SĐT) khi hãng báo sai địa chỉ, rồi tự tạo lại ở hãng. Chỉ khi còn kiện chưa có mã hãng.' })
+  @ApiOperation({ summary: 'Sửa địa chỉ gửi hãng (số nhà / phường / tỉnh / SĐT) khi hãng báo sai địa chỉ, rồi tự tạo lại ở hãng. Chỉ khi còn kiện chưa có mã hãng.' })
   async toLocation(@Param('id') id: string, @Body() dto: UpdateToLocationDto): Promise<ShipmentResponse> {
     return toShipmentResponse(await this.shipmentsService.updateToLocation(id, toLocationOf(dto) ?? {}));
   }
 
   @Get(':id/carrier/label')
   @Roles(UserRole.SHIPPING_COORDINATOR, UserRole.WAREHOUSE_STAFF, UserRole.PACKAGING_STAFF, UserRole.ADMIN)
-  @ApiOperation({ summary: 'C4 — Link in nhãn của hãng (GHN A5, sống ~30 phút) cho mọi kiện đã có mã hãng.' })
+  @ApiOperation({ summary: 'Link in nhãn của hãng (GHN A5, sống ~30 phút) cho mọi kiện đã có mã hãng.' })
   async carrierLabel(@Param('id') id: string): Promise<{ url: string; expiresAt: Date; carrierOrderCodes: string[] }> {
     return this.shipmentsService.getCarrierLabel(id);
   }
 
   @Post(':id/carrier/cancel')
   @Roles(UserRole.SHIPPING_COORDINATOR, UserRole.ADMIN)
-  @ApiOperation({ summary: 'C4 — Huỷ vận đơn ở hãng (chỉ khi "chờ lấy hàng"). Vận đơn -> cancelled, nhóm đơn -> packed để tạo lại.' })
+  @ApiOperation({ summary: 'Huỷ vận đơn ở hãng (chỉ khi "chờ lấy hàng"). Vận đơn -> cancelled, nhóm đơn -> packed để tạo lại.' })
   async carrierCancel(@Param('id') id: string, @Body() dto: CancelCarrierDto, @CurrentUser() user: AuthenticatedUser): Promise<ShipmentResponse> {
     return toShipmentResponse(await this.shipmentsService.cancelCarrier(id, actorOf(user), dto.reason_code, dto.note));
   }
 
   @Post(':id/carrier/sync')
   @Roles(UserRole.SHIPPING_COORDINATOR, UserRole.ADMIN)
-  @ApiOperation({ summary: 'C5 — Đồng bộ trạng thái từ hãng (Order Info) — dự phòng khi mất webhook.' })
+  @ApiOperation({ summary: 'Đồng bộ trạng thái từ hãng (Order Info) — dự phòng khi mất webhook.' })
   async carrierSync(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser): Promise<ShipmentResponse> {
     return toShipmentResponse(await this.shipmentsService.syncCarrier(id, actorOf(user)));
   }
@@ -443,7 +463,7 @@ export class ShipmentsController {
   @Roles(UserRole.SHIPPING_COORDINATOR, UserRole.ADMIN)
   @ApiOperation({
     summary:
-      'C5 — [DEMO] Mô phỏng sự kiện của hãng (VD picked, delivering, delivered, delivery_fail, returning, returned). Dựng đúng payload webhook GHN và đi CÙNG hàm xử lý webhook. Chỉ đổi dữ liệu OptiPack, không đổi gì bên GHN. Bật bằng CARRIER_MANUAL_STATUS_ENABLED=true.',
+      'Mô phỏng sự kiện của hãng (VD picked, delivering, delivered, delivery_fail, returning, returned). Dựng đúng payload webhook GHN và đi CÙNG hàm xử lý webhook. Chỉ đổi dữ liệu OptiPack, không đổi gì bên GHN. Bật bằng CARRIER_MANUAL_STATUS_ENABLED=true.',
   })
   async carrierSimulate(
     @Param('id') id: string,

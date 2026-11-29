@@ -298,7 +298,7 @@ export function DashboardPage() {
         ]}
       />
 
-      <main className="flex-1 overflow-y-auto p-4 sm:p-6">
+      <main className="flex-1 overflow-y-auto portal-gutter py-6">
         <div className="mx-auto max-w-7xl space-y-6">
           <section>
             <div className="dash-head">

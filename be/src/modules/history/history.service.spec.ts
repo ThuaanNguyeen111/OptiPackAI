@@ -25,17 +25,19 @@ function model(rows: unknown[] = [], aggregated: unknown[] = []) {
 const user = (role: UserRole) => ({ userId: new Types.ObjectId().toHexString(), email: 'a@b.c', role, mustChangePassword: false });
 
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type -- bộ dựng test
-function build(data: Partial<Record<'activity' | 'movement' | 'receipt' | 'bin' | 'shipEvent' | 'shipment' | 'returns' | 'plan' | 'packaging' | 'login' | 'user' | 'order', unknown[]>> = {}) {
+function build(data: Partial<Record<'activity' | 'movement' | 'receipt' | 'bin' | 'shipEvent' | 'shipment' | 'returns' | 'plan' | 'packaging' | 'login' | 'user' | 'order', unknown[]>> = {}, groupId?: Types.ObjectId) {
   const m = (k: keyof typeof data) => model(data[k] ?? []);
   const models = {
     activity: m('activity'), movement: m('movement'), receipt: m('receipt'), bin: m('bin'), shipEvent: m('shipEvent'),
     shipment: m('shipment'), returns: m('returns'), plan: m('plan'), packaging: m('packaging'), login: m('login'),
     user: m('user'), order: m('order'),
+    group: { findOne: jest.fn(() => ({ select: () => ({ lean: () => Promise.resolve(groupId ? { _id: groupId } : null) }) })) },
   };
   const service = new HistoryService(
     models.activity as never, models.movement as never, models.receipt as never, models.bin as never,
     models.shipEvent as never, models.shipment as never, models.returns as never, models.plan as never,
     models.packaging as never, models.login as never, models.user as never, models.order as never,
+    models.group as never,
   );
   return { service, models };
 }
@@ -68,7 +70,7 @@ describe('HistoryService (23/10/2026)', () => {
     expect(res.nextBefore).toBe(res.items[1]?.occurredAt.toISOString());
     expect(res.items[1]).toMatchObject({
       category: 'picking',
-      summary: 'Lấy 2 AOPOLO-010-DEN-L từ ô KA-D1-T01-T01-1 cho nhóm đơn …g1',
+      summary: 'Lấy 2 AOPOLO-010-DEN-L từ ô KA-D1-T01-T01-1 cho nhóm đơn',
       actor: { name: 'Hải Phượng', role: 'Nhân viên kho' },
     });
   });
@@ -113,16 +115,18 @@ describe('HistoryService (23/10/2026)', () => {
   it('dòng thời gian 1 nhóm: cũ → mới, có đơn về + niêm phong kiện', async () => {
     const gid = new Types.ObjectId();
     const t0 = new Date('2026-10-22T01:00:00Z');
-    const { service } = build({
+    const { service, models } = build({
       order: [{ _id: new Types.ObjectId(), platform: 'aurelle', platform_order_id: '720000001', items: [{ sku: 'AOPOLO-010-DEN-L', quantity: 1 }], created_at: t0, consolidated_group_id: gid, origin: 'marketplace' }],
       plan: [{
         _id: new Types.ObjectId(), order_group_id: gid, revision: 1, source: 'solver', item_profiles: [{ sku: 'AOPOLO-010-DEN-L' }], activity: [],
         parcels: [{ parcel_no: 1, platform_order_id: '720000001', box: { code: 'BOX-S' }, sealed_by: null, sealed_at: new Date('2026-10-22T03:00:00Z'), actual_weight_kg: 0.4, estimated_weight_g: 400 }],
         created_at: new Date('2026-10-22T02:00:00Z'),
       }],
-    });
+    }, gid);
     const res = await service.timeline(gid.toHexString());
     expect(res.items.map((i) => i.action)).toEqual(['order.received', 'packing.plan_generated', 'packing.parcel_sealed']);
     expect(res.items[2]?.summary).toBe('Niêm phong kiện 1: thùng BOX-S, 0,4 kg — đơn 720000001');
+    await expect(service.timeline('ng-261022-a2b3c4d5e6')).resolves.toEqual(res);
+    expect(models.group.findOne).toHaveBeenCalledWith({ group_code: 'NG-261022-A2B3C4D5E6' });
   });
 });

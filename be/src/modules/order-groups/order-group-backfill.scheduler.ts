@@ -47,6 +47,13 @@ export class OrderGroupBackfillScheduler {
       } catch (error) {
         this.logger.warn('Xử lý lại nhóm có đơn đã hủy thất bại.', error);
       }
+      // 27/11/2026 — sửa cờ "Đơn gộp" lệch của dữ liệu cũ (đơn cũ trong nhóm vẫn ghi Đơn lẻ).
+      try {
+        const fixed = await this.orderGroupsService.repairConsolidatedFlags();
+        if (fixed > 0) this.logger.log(`Sửa cờ đơn gộp cho ${String(fixed)} đơn.`);
+      } catch (error) {
+        this.logger.warn('Sửa cờ đơn gộp thất bại.', error);
+      }
       // 22/10/2026 — lưới an toàn: nhóm thiếu hàng tự tính lại (đường chính: ngay sau khi nhập hàng).
       try {
         await this.orderGroupsService.recheckShortageGroups('cron 5 phút');

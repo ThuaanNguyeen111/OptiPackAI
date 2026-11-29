@@ -70,7 +70,7 @@ export function TempPasswordDialog({
         </div>
         <div className="flex gap-2 border-t border-hairline p-4">
           <Button variant="ghost" className="flex-1" onClick={() => void copy()}>
-            <Copy className="mr-1.5 h-3.5 w-3.5" />
+            <Copy className="h-3.5 w-3.5" />
             {copied ? (vi ? 'Đã copy' : 'Copied') : vi ? 'Copy' : 'Copy'}
           </Button>
           <Button variant="primary" className="flex-1" onClick={onClose}>
