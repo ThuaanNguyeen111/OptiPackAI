@@ -230,7 +230,7 @@ void main() {
       }
     }
 
-    await see(find.textContaining('Cân thật 1,02 kg (ước tính) · quy đổi 4,8 kg · tính cước 5 kg (theo cân quy đổi)'));
+    await see(find.textContaining('Nặng thật 1,02 kg (ước tính) · thùng 40 × 30 × 20 cm · tính phí ship theo 5 kg — thùng to so với hàng'));
     await see(find.text('RMA-1'));
     expect(find.text('RMA-2'), findsNothing, reason: 'phiếu của nhóm khác');
     await see(find.textContaining('Chưa tạo được vận đơn cho kiện 2: Sai phường'));
