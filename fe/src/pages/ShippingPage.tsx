@@ -68,7 +68,7 @@ import { useLocalQueuePagination } from '../hooks/useLocalQueuePagination'
 import { QueuePaginationBar } from '../components/ui/QueuePaginationBar'
 import type { OrderGroup } from '../types/order-groups'
 import type { PackingPlan } from '../types/packing-plan'
-import { planVolumeCbm, planWeightKg } from '../types/packing-plan'
+import { planWeightKg, planWeights } from '../types/packing-plan'
 import type {
   DeliveryFailureReason,
   FailureReasonOption,
@@ -274,10 +274,6 @@ function KbdHint({
       {children}
     </kbd>
   )
-}
-
-function boxVolumeCbm(plan: PackingPlan | null): number {
-  return planVolumeCbm(plan)
 }
 
 function boxWeightKg(plan: PackingPlan | null): number {
@@ -695,7 +691,7 @@ export function ShippingPage() {
   const packRec = selected ? (packRecByGroupId[rowGroupId(selected)] ?? null) : null
 
   const sessionTotalWeight = useMemo(() => formatKg(boxWeightKg(packRec)), [packRec])
-  const sessionVolume = useMemo(() => boxVolumeCbm(packRec), [packRec])
+  const sessionWeights = useMemo(() => planWeights(packRec), [packRec])
 
   const handleScanSubmit = (e?: React.FormEvent) => {
     if (e) e.preventDefault()
@@ -2127,32 +2123,43 @@ export function ShippingPage() {
                   ) : null}
                 </div>
 
-                <div className="grid grid-cols-2 gap-2.5 pt-0.5">
-                  <div className="rounded-xl border border-slate-200/60 bg-slate-50/80 p-3 sm:p-3.5 dark:border-[var(--ls-card-border)] dark:bg-[var(--ls-panel)]">
-                    <span className="text-[10px] font-bold tracking-wider text-slate-500 uppercase dark:text-[var(--ls-muted)]">
-                      {vi ? 'Tổng trọng lượng' : 'Total weight'}
-                    </span>
-                    <p className="mt-1.5 font-mono text-3xl font-extrabold leading-none tracking-tight tabular-nums text-slate-900 dark:text-[var(--ls-ink)]">
-                      {formatKgNumber(boxWeightKg(packRec))}
-                      <span className="ml-1 text-sm font-bold text-slate-500 dark:text-[var(--ls-muted)]">
-                        kg
+                {/* AOFP-358: 3 số cân hãng dùng (thay ô "Thể tích ước tính (CBM)") — số BE tính, FE chỉ cộng. */}
+                <div className="grid grid-cols-3 gap-2.5 pt-0.5">
+                  {[
+                    {
+                      key: 'actual',
+                      label: vi ? 'Cân thật' : 'Actual weight',
+                      kg: sessionWeights.actualKg,
+                      note: sessionWeights.actualIsEstimate ? (vi ? 'ước tính' : 'estimated') : null,
+                      strong: false,
+                    },
+                    { key: 'volumetric', label: vi ? 'Cân quy đổi' : 'Volumetric weight', kg: sessionWeights.volumetricKg, note: null, strong: false },
+                    {
+                      key: 'billable',
+                      label: vi ? 'Cân tính cước' : 'Billable weight',
+                      kg: sessionWeights.billableKg,
+                      note: sessionWeights.byVolumetric ? (vi ? 'tính theo cân quy đổi' : 'by volumetric weight') : null,
+                      strong: true,
+                    },
+                  ].map((cell) => (
+                    <div
+                      key={cell.key}
+                      className="rounded-xl border border-slate-200/60 bg-slate-50/80 p-3 sm:p-3.5 dark:border-[var(--ls-card-border)] dark:bg-[var(--ls-panel)]"
+                    >
+                      <span className="text-[10px] font-bold tracking-wider text-slate-500 uppercase dark:text-[var(--ls-muted)]">
+                        {cell.label}
                       </span>
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-slate-200/60 bg-slate-50/80 p-3 sm:p-3.5 dark:border-[var(--ls-card-border)] dark:bg-[var(--ls-panel)]">
-                    <span className="text-[10px] font-bold tracking-wider text-slate-500 uppercase dark:text-[var(--ls-muted)]">
-                      {vi ? 'Thể tích ước tính' : 'Estimated volume'}
-                    </span>
-                    <p className="mt-1.5 font-mono text-3xl font-extrabold leading-none tracking-tight tabular-nums text-slate-900 dark:text-[var(--ls-ink)]">
-                      {sessionVolume.toLocaleString(vi ? 'vi-VN' : 'en-US', {
-                        minimumFractionDigits: 4,
-                        maximumFractionDigits: 4,
-                      })}
-                      <span className="ml-1 text-sm font-bold text-slate-500 dark:text-[var(--ls-muted)]">
-                        CBM
-                      </span>
-                    </p>
-                  </div>
+                      <p
+                        className={`mt-1.5 font-mono text-2xl leading-none tracking-tight tabular-nums text-slate-900 dark:text-[var(--ls-ink)] ${cell.strong ? 'font-extrabold' : 'font-semibold'}`}
+                      >
+                        {formatKgNumber(cell.kg)}
+                        <span className="ml-1 text-sm font-bold text-slate-500 dark:text-[var(--ls-muted)]">kg</span>
+                      </p>
+                      {cell.note ? (
+                        <p className="mt-1 text-[11px] text-slate-500 dark:text-[var(--ls-muted)]">{cell.note}</p>
+                      ) : null}
+                    </div>
+                  ))}
                 </div>
 
                 <div className="space-y-1.5 rounded-xl border border-slate-200/60 bg-slate-50/80 p-3 dark:border-[var(--ls-card-border)] dark:bg-transparent dark:p-0">
