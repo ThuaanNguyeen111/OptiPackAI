@@ -255,7 +255,7 @@ export function OrderSyncSettingsPage() {
           { label: vi ? 'Luật gộp đơn' : 'Sync rules' },
         ]}
       />
-      <main className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
+      <main className="min-h-0 flex-1 overflow-y-auto portal-gutter py-6">
         <div className="mx-auto max-w-3xl space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">

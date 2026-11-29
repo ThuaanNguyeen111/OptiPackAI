@@ -1589,9 +1589,46 @@ export function WarehousePage() {
           { label: 'OptiPackAI', to: '/app' },
           { label: vi ? 'Lấy hàng trong kho' : 'Warehouse picking' },
         ]}
+        warehouseControl={
+          <div className="flex items-center gap-2">
+            <Warehouse aria-hidden className="hidden size-4 shrink-0 text-ink-subtle sm:block" />
+            {warehouses.length > 0 ? (
+              <Select
+                aria-label={vi ? 'Kho đang lấy hàng' : 'Active warehouse'}
+                placeholder={vi ? 'Chọn kho' : 'Choose warehouse'}
+                value={warehouseId}
+                onChange={(value) => {
+                  setWarehouseId(value)
+                  setWarehouseDraft(value)
+                  writeStoredWarehouseId(value)
+                }}
+                options={warehouses.map((row) => ({
+                  value: row.id,
+                  label: `${row.warehouseCode} · ${row.warehouseName}`,
+                }))}
+              />
+            ) : (
+              <>
+                <Input
+                  value={warehouseDraft}
+                  onChange={(e) => setWarehouseDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') applyWarehouseId()
+                  }}
+                  placeholder={vi ? 'ObjectId kho…' : 'Warehouse id…'}
+                  aria-label={vi ? 'Kho đang lấy hàng' : 'Active warehouse'}
+                  className="min-w-0 font-mono"
+                />
+                <Button className="shrink-0" onClick={applyWarehouseId}>
+                  {vi ? 'Dùng' : 'Use'}
+                </Button>
+              </>
+            )}
+          </div>
+        }
       />
 
-      <div className="flex-1 overflow-auto bg-transparent p-4 sm:p-6">
+      <div className="flex-1 overflow-auto bg-transparent portal-gutter py-6">
         <div className="mx-auto max-w-7xl space-y-4">
           <div className="rounded-lg border border-line bg-surface p-3 shadow-xs sm:px-4 sm:py-3">
             <div className="flex flex-col gap-3 text-xs">
@@ -1791,42 +1828,6 @@ export function WarehousePage() {
       </div>
               </>
               )}
-
-              <div className="flex min-w-[12rem] max-w-[18rem] items-center gap-1.5">
-                <Warehouse aria-hidden className="size-4 shrink-0 text-ink-subtle" />
-                {warehouses.length > 0 ? (
-                  <Select
-                    aria-label={vi ? 'Kho đang lấy hàng' : 'Active warehouse'}
-                    placeholder={vi ? 'Chọn kho' : 'Choose warehouse'}
-                    value={warehouseId}
-                    onChange={(value) => {
-                      setWarehouseId(value)
-                      setWarehouseDraft(value)
-                      writeStoredWarehouseId(value)
-                    }}
-                    options={warehouses.map((row) => ({
-                      value: row.id,
-                      label: `${row.warehouseCode} · ${row.warehouseName}`,
-                    }))}
-                  />
-                ) : (
-                  <>
-                    <Input
-                      value={warehouseDraft}
-                      onChange={(e) => setWarehouseDraft(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') applyWarehouseId()
-                      }}
-                      placeholder={vi ? 'ObjectId kho…' : 'Warehouse id…'}
-                      aria-label={vi ? 'Kho đang lấy hàng' : 'Active warehouse'}
-                      className="font-mono"
-                    />
-                    <Button className="shrink-0" onClick={applyWarehouseId}>
-                      {vi ? 'Dùng' : 'Use'}
-                    </Button>
-                  </>
-                )}
-              </div>
 
               <Button
                 variant="secondary"

@@ -45,7 +45,7 @@ export function AnalyticsReportPage() {
           { label: vi ? 'Báo cáo & Xuất file' : 'Analytics & Export' },
         ]}
       />
-      <main className="flex-1 overflow-auto bg-canvas p-4 sm:p-6">
+      <main className="flex-1 overflow-auto bg-canvas portal-gutter py-6">
         <div className="mx-auto max-w-6xl space-y-4">
           <PackingReportsPanel vi={vi} />
           <div>
