@@ -1,6 +1,7 @@
 // AOFP-362 (issue #240, đợt 4) — xoá hẳn kho phải qua hộp xác nhận của hệ thống.
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { MemoryRouter } from 'react-router-dom'
 import { PortalProvider } from '../context/portal-provider'
 import { ToastProvider } from '../components/ui/Toast'
 import { AdminWarehousePage } from '../pages/AdminWarehousePage'
@@ -44,13 +45,15 @@ afterEach(() => {
 
 async function openPurge() {
   render(
-    <PortalProvider>
-      <ToastProvider>
-        <AdminWarehousePage />
-      </ToastProvider>
-    </PortalProvider>,
+    <MemoryRouter>
+      <PortalProvider>
+        <ToastProvider>
+          <AdminWarehousePage />
+        </ToastProvider>
+      </PortalProvider>
+    </MemoryRouter>,
   )
-  fireEvent.mouseDown(screen.getByRole('tab', { name: 'Kho hàng' }), { button: 0 })
+  fireEvent.click(screen.getByRole('button', { name: 'Kho hàng' }))
   fireEvent.click(await screen.findByRole('button', { name: 'Xoá hẳn' }))
   return screen.findByRole('dialog')
 }

@@ -32,6 +32,7 @@ import { PortalTopBar } from '../components/portal/PortalTopBar'
 import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
 import { Input } from '../components/ui/Input'
+import { PageHeader } from '../components/ui/PageHeader'
 import { formatLotReceived } from '../utils/format'
 import { displayRef } from '../utils/displayRef'
 import {
@@ -185,33 +186,34 @@ export function AdminWarehousePage() {
       />
       <main className="flex-1 overflow-auto bg-surface-alt portal-gutter py-6">
         <div className="mx-auto max-w-6xl space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-              <h1 className="text-xl font-semibold tracking-tight text-ink">
-                {vi ? 'Cấu hình kho' : 'Warehouse configuration'}
-              </h1>
-            <div className="inline-flex rounded-lg border border-hairline bg-surface-1 p-1">
-              {(
-                [
-                  { id: 'catalog', labelVi: 'Sản phẩm', labelEn: 'Products' },
-                  { id: 'warehouse', labelVi: 'Kho hàng', labelEn: 'Warehouses' },
-                ] as const
-              ).map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => writeView({ area: item.id })}
-                  className={cn(
-                    'rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
-                    area === item.id
-                      ? 'bg-primary/15 text-primary-hover'
-                      : 'text-ink-subtle hover:text-ink',
-                  )}
-                >
-                  {vi ? item.labelVi : item.labelEn}
-                </button>
-              ))}
-            </div>
-          </div>
+          <PageHeader
+            title={vi ? 'Cấu hình kho' : 'Warehouse configuration'}
+            className="items-center"
+            actions={
+              <div className="inline-flex rounded-lg border border-hairline bg-surface-1 p-1">
+                {(
+                  [
+                    { id: 'catalog', labelVi: 'Sản phẩm', labelEn: 'Products' },
+                    { id: 'warehouse', labelVi: 'Kho hàng', labelEn: 'Warehouses' },
+                  ] as const
+                ).map((item) => (
+                  <Button
+                    key={item.id}
+                    variant="ghost"
+                    size="sm"
+                    aria-pressed={area === item.id}
+                    onClick={() => writeView({ area: item.id })}
+                    className={cn(
+                      'h-auto py-1.5 text-xs',
+                      area === item.id ? 'bg-primary/15 text-primary-hover' : 'text-ink-subtle',
+                    )}
+                  >
+                    {vi ? item.labelVi : item.labelEn}
+                  </Button>
+                ))}
+              </div>
+            }
+          />
 
           {api.error ? (
             <Alert tone="danger" onClose={() => api.setError(null)}>
@@ -2769,21 +2771,24 @@ function StockTab({
                           const destLabel = destHint
                             ? `${dest?.binCode ?? ''} · ${destHint}`
                             : (dest?.binCode ?? '')
-                          const ok = window.confirm(
-                            vi
+                          const ok = await confirm({
+                            title: vi ? 'Sửa gán' : 'Retarget assignment',
+                            message: vi
                               ? `Sửa gán: chuyển cả dòng sang ô ${destLabel}? Hàng còn lại cũng đi theo.`
                               : `Move the whole assignment to ${destLabel}?`,
-                          )
+                            confirmLabel: vi ? 'Chuyển cả dòng' : 'Move all',
+                            cancelLabel: vi ? 'Hủy' : 'Cancel',
+                          })
                           if (!ok) return
                           const input = { to_bin_location_id: destId }
                           void api.moveAssignment(row.id, input).catch(async (err: unknown) => {
                             if (getApiErrorCode(err) !== 'WH_BIN_OVER_CAPACITY') return
                             const force = await confirm({
-  title: vi ? 'Ô vượt sức chứa' : 'Bin over capacity',
-  message: `${formatApiError(err)} ${vi ? 'Vẫn chuyển?' : 'Move anyway?'}`,
-  confirmLabel: vi ? 'Vẫn chuyển' : 'Move anyway',
-  cancelLabel: vi ? 'Hủy' : 'Cancel',
-})
+                              title: vi ? 'Ô vượt sức chứa' : 'Bin over capacity',
+                              message: `${formatApiError(err)} ${vi ? 'Vẫn chuyển?' : 'Move anyway?'}`,
+                              confirmLabel: vi ? 'Vẫn chuyển' : 'Move anyway',
+                              cancelLabel: vi ? 'Hủy' : 'Cancel',
+                            })
                             if (force) void api.moveAssignment(row.id, { ...input, force: true })
                           })
                         }}
