@@ -17,9 +17,10 @@ interface CategoryResponse {
   level: 1 | 2;
   sizeScale: string[];
   isActive: boolean;
+  allowOverCapacity: boolean; // AOFP-368 — false = giày/dép/túi: không xếp vượt sức chứa ô
 }
 function toResponse(doc: CategoryDocument): CategoryResponse {
-  return { code: doc.code, name: doc.name, parentCode: doc.parent_code, level: doc.level, sizeScale: doc.size_scale, isActive: doc.is_active };
+  return { code: doc.code, name: doc.name, parentCode: doc.parent_code, level: doc.level, sizeScale: doc.size_scale, isActive: doc.is_active, allowOverCapacity: doc.allow_over_capacity };
 }
 
 /** K2 (26/09/2026) — danh mục sản phẩm 2 cấp. Dùng `code` làm định danh trên URL (dễ đọc, không đổi). */
@@ -55,7 +56,7 @@ export class CategoriesController {
 
   @Patch(':code')
   @Roles(UserRole.ADMIN)
-  @ApiOperation({ summary: "Sửa tên/thang size.", description: "Bỏ size đang được kệ dùng -> 409 CAT_SIZE_IN_USE." })
+  @ApiOperation({ summary: "Sửa tên/thang size/cờ cho vượt sức chứa.", description: "Bỏ size đang được kệ dùng -> 409 CAT_SIZE_IN_USE. AOFP-368: allow_over_capacity=false (giày, dép, túi) -> xếp vượt sức chứa ô bị chặn cứng 409 WH_BIN_OVER_CAPACITY_HARD." })
   async update(@Param('code') code: string, @Body() dto: UpdateCategoryDto): Promise<CategoryResponse> {
     return toResponse(await this.categoriesService.update(code, dto));
   }

@@ -663,6 +663,8 @@ export class WarehouseService {
     const existing = await this.assignmentModel.findOne(lookup);
     if (existing) return existing;
     // 22/10/2026 — mã đã ở ô khác: báo để người dùng xác nhận (tránh gán nhầm 2 ô).
+    // AOFP-368 — ô đang có hàng của mã khác → chặn (1 ô 1 mã).
+    await this.assertBinHoldsOnlySku(bin, master, dto.platform, dto.shop_id, dto.seller_sku);
     await this.assertNotInOtherBin(filter.warehouse_id, bin._id, master, dto.platform, dto.shop_id, dto.seller_sku, dto.confirm_other_bin === true);
 
     const initial = dto.initial_quantity ?? 0;
@@ -670,11 +672,8 @@ export class WarehouseService {
     const photoUrls = dto.document_photo_urls ?? [];
     if (initial > 0) this.requireReceiptPhotos(photoUrls);
     const photoCheck = initial > 0 && this.receiptOcr ? await this.receiptOcr.checkPhotos(photoUrls) : { suspect: false };
-    // K2 — sức chứa ô tính trên TỔNG hàng của mọi SKU đang nằm trong ô.
-    if (typeof bin.capacity === 'number' && dto.force !== true && initial > 0) {
-      const binTotal = await this.countStockUnits({ bin_location_id: bin._id });
-      if (binTotal + initial > bin.capacity) this.throwOverCapacity(bin.bin_code, bin.capacity, binTotal, initial);
-    }
+    // K2 — sức chứa ô tính trên TỔNG hàng của mọi SKU đang nằm trong ô; AOFP-368 — giày/dép/túi chặn cứng.
+    await this.assertBinCapacity(bin, initial, dto.force === true, [master]);
     try {
       const result = await this.runTx(async (session) => {
         const [created] = await this.assignmentModel.create([{ ...filter, master_sku: master ?? null, quantity_on_hand: initial }], { session });
@@ -740,9 +739,10 @@ export class WarehouseService {
         if (bin?.is_active === false) {
           throw new AppException(WAREHOUSE_ERROR_CODES.BIN_INACTIVE, `Ô "${bin.bin_code}" đã bị vô hiệu hóa.`, HttpStatus.CONFLICT, { binId: bin._id.toString() });
         }
-        if (!force && bin && typeof bin.capacity === 'number') {
-          const binTotal = await this.countStockUnits({ bin_location_id: bin._id });
-          if (binTotal + quantity > bin.capacity) this.throwOverCapacity(bin.bin_code, bin.capacity, binTotal, quantity);
+        if (bin) {
+          // AOFP-368 — ô đã có hàng của mã khác (dữ liệu cũ, hoặc mã này về 0 rồi mã khác vào) → chặn.
+          await this.assertBinHoldsOnlySku(bin, current.master_sku, current.platform, current.shop_id, current.seller_sku);
+          await this.assertBinCapacity(bin, quantity, force, [current.master_sku]);
         }
       }
     }
@@ -1306,6 +1306,92 @@ export class WarehouseService {
     );
   }
 
+  /**
+   * AOFP-368 — dòng tồn `row` có phải CÙNG mã với hàng đang đưa vào không.
+   * Đã nối SKU nội bộ: cùng master_sku (dù khác sàn). Dòng cũ chưa gắn nhãn
+   * (master_sku null) cùng shop + cùng SKU sàn cũng tính là cùng mã.
+   */
+  private isSameStockSku(
+    row: { master_sku?: string | null; platform: string; shop_id: string; seller_sku: string },
+    master: string | null | undefined,
+    platform: string,
+    shopId: string,
+    sellerSku: string,
+  ): boolean {
+    if (master && row.master_sku === master) return true;
+    if (row.master_sku) return false;
+    return row.platform === platform && row.shop_id === shopId && row.seller_sku.trim().toUpperCase() === sellerSku.trim().toUpperCase();
+  }
+
+  /**
+   * AOFP-368 — 1 ô chỉ chứa 1 mã SKU. Ô đang có hàng (tồn > 0) của mã KHÁC → 409
+   * WH_BIN_HAS_OTHER_SKU, không có force. Dòng của mã khác đã về 0 thì không tính
+   * (ô coi như trống). Cùng SKU nội bộ trên nhiều sàn = 1 mã.
+   */
+  private async assertBinHoldsOnlySku(
+    bin: { _id: Types.ObjectId; bin_code: string },
+    master: string | null | undefined,
+    platform: string,
+    shopId: string,
+    sellerSku: string,
+    session?: ClientSession,
+  ): Promise<void> {
+    const rows = await this.assignmentModel
+      .find({ bin_location_id: bin._id, quantity_on_hand: { $gt: 0 } })
+      .select('master_sku platform shop_id seller_sku')
+      .session(session ?? null)
+      .lean();
+    const others = rows.filter((r) => !this.isSameStockSku(r, master, platform, shopId, sellerSku));
+    if (others.length === 0) return;
+    const currentSkus = [...new Set(others.map((r) => r.master_sku ?? r.seller_sku))];
+    const incomingSku = master ?? sellerSku;
+    throw new AppException(
+      WAREHOUSE_ERROR_CODES.BIN_HAS_OTHER_SKU,
+      `Ô "${bin.bin_code}" đang chứa mã ${currentSkus.join(', ')} — mỗi ô chỉ chứa 1 mã SKU. Chọn ô trống hoặc ô đang chứa đúng mã "${incomingSku}".`,
+      HttpStatus.CONFLICT,
+      { binCode: bin.bin_code, currentSkus, incomingSku },
+    );
+  }
+
+  /**
+   * AOFP-368 — hàng của các SKU nội bộ này có được xếp vượt sức chứa không (theo cờ
+   * `allow_over_capacity` của danh mục). Chưa nối SKU nội bộ / không rõ danh mục → cho
+   * (giới hạn mềm như trước).
+   */
+  private async allowsOverCapacity(masters: (string | null | undefined)[]): Promise<boolean> {
+    const codes = [...new Set(masters.filter((m): m is string => typeof m === 'string' && m.length > 0))];
+    if (codes.length === 0 || !this.masterSkuModel) return true;
+    const rows = await this.masterSkuModel.find({ master_sku: { $in: codes } }).select('category_code').lean();
+    const categoryCodes = [...new Set(rows.map((r) => r.category_code).filter(Boolean))];
+    return this.categoriesService.allowsOverCapacity(categoryCodes);
+  }
+
+  /**
+   * AOFP-368 — kiểm sức chứa ô (tính trên TỔNG hàng mọi SKU trong ô — K2).
+   *  - Hàng mềm (quần áo): vượt → 409 WH_BIN_OVER_CAPACITY, force=true vẫn xếp.
+   *  - Hàng cứng (giày, dép, túi): vượt → 409 WH_BIN_OVER_CAPACITY_HARD, bỏ qua force.
+   */
+  private async assertBinCapacity(
+    bin: { _id: Types.ObjectId; bin_code: string; capacity?: number | null },
+    incoming: number,
+    force: boolean,
+    masters: (string | null | undefined)[],
+  ): Promise<void> {
+    if (typeof bin.capacity !== 'number' || incoming <= 0) return;
+    const current = await this.countStockUnits({ bin_location_id: bin._id });
+    if (current + incoming <= bin.capacity) return;
+    if (!(await this.allowsOverCapacity(masters))) {
+      const remaining = Math.max(0, bin.capacity - current);
+      throw new AppException(
+        WAREHOUSE_ERROR_CODES.BIN_OVER_CAPACITY_HARD,
+        `Ô "${bin.bin_code}" chứa tối đa ${String(bin.capacity)}, đang có ${String(current)} — thêm ${String(incoming)} sẽ vượt. Giày, dép, túi không xếp vượt sức chứa được: chỉ còn chỗ cho ${String(remaining)}, phần còn lại chọn ô khác.`,
+        HttpStatus.CONFLICT,
+        { binCode: bin.bin_code, capacity: bin.capacity, current, incoming, remaining },
+      );
+    }
+    if (!force) this.throwOverCapacity(bin.bin_code, bin.capacity, current, incoming);
+  }
+
   private layoutFail(code: string, message: string, details?: Record<string, unknown>): never {
     throw new AppException(code, message, HttpStatus.BAD_REQUEST, details);
   }
@@ -1648,10 +1734,9 @@ export class WarehouseService {
     if (dest.is_active === false) {
       throw new AppException(WAREHOUSE_ERROR_CODES.BIN_INACTIVE, `Ô "${dest.bin_code}" đã bị vô hiệu hóa.`, HttpStatus.CONFLICT, { binId: dto.to_bin_location_id });
     }
-    if (typeof dest.capacity === 'number' && dto.force !== true) {
-      const destTotal = await this.countStockUnits({ bin_location_id: dest._id });
-      if (destTotal + dto.quantity > dest.capacity) this.throwOverCapacity(dest.bin_code, dest.capacity, destTotal, dto.quantity);
-    }
+    // AOFP-368 — ô đích phải trống hoặc đang chứa đúng mã này; giày/dép/túi không vượt sức chứa.
+    await this.assertBinHoldsOnlySku(dest, source.master_sku, source.platform, source.shop_id, source.seller_sku);
+    await this.assertBinCapacity(dest, dto.quantity, dto.force === true, [source.master_sku]);
     const transferId = new Types.ObjectId().toString();
     try {
       return await this.runTx(async (session) => {
@@ -1752,6 +1837,8 @@ export class WarehouseService {
     if (dest.is_active === false) {
       throw new AppException(WAREHOUSE_ERROR_CODES.BIN_INACTIVE, `Ô "${dest.bin_code}" đã bị vô hiệu hóa.`, HttpStatus.CONFLICT, { binId: dto.to_bin_location_id });
     }
+    // AOFP-368 — dời dòng (đã hết hàng) sang ô đang chứa mã khác cũng bị chặn.
+    await this.assertBinHoldsOnlySku(dest, source.master_sku, source.platform, source.shop_id, source.seller_sku);
     // Cùng khoá định danh với transferStock (master_sku nếu đã nối, ngược lại SKU sàn).
     const destFilter = source.master_sku
       ? { warehouse_id: source.warehouse_id, master_sku: source.master_sku, bin_location_id: dest._id }
@@ -1825,6 +1912,10 @@ export class WarehouseService {
     if (!inThisBin) {
       await this.assertNotInOtherBin(bin.warehouse_id, bin._id, master, params.platform, params.shopId, params.sellerSku, params.confirmOtherBin === true, session);
     }
+    // AOFP-368 — hàng hoàn cũng theo luật 1 ô 1 mã; sức chứa: chỉ chặn hàng cứng (giày/dép/túi),
+    // hàng mềm giữ như trước (không chặn — đường hoàn hàng không có force).
+    await this.assertBinHoldsOnlySku(bin, master, params.platform, params.shopId, params.sellerSku, session);
+    await this.assertBinCapacity(bin, params.quantity, true, [master]);
     // 🔄 07/10/2026 — upsert phải dùng bộ lọc KHỚP CHÍNH XÁC (stockUpsertFilterFor).
     // Dùng stockFilterFor (có $or + regex) thì khi ô chưa có dòng tồn, dòng mới tạo ra
     // thiếu master_sku (SKU đã nối) hoặc thiếu seller_sku (SKU chưa nối).
@@ -2025,13 +2116,32 @@ export class WarehouseService {
     if (inactive) {
       throw new AppException(WAREHOUSE_ERROR_CODES.BIN_INACTIVE, `Ô "${inactive.bin_code}" đã bị vô hiệu hóa.`, HttpStatus.CONFLICT, { binId: inactive._id.toString() });
     }
-    if (dto.force !== true) {
-      for (const bin of bins) {
-        if (typeof bin.capacity !== 'number') continue;
-        const adding = perBin.get(bin._id.toString()) ?? 0;
-        const binTotal = await this.countStockUnits({ bin_location_id: bin._id });
-        if (binTotal + adding > bin.capacity) this.throwOverCapacity(bin.bin_code, bin.capacity, binTotal, adding);
+    // AOFP-368 — 1 ô 1 mã: mỗi dòng phiếu phải vào ô trống hoặc ô đang chứa đúng mã đó.
+    const binById = new Map(bins.map((b) => [b._id.toString(), b]));
+    const mastersPerBin = new Map<string, (string | null | undefined)[]>();
+    for (const { doc } of perAssignment.values()) {
+      const key = doc.bin_location_id.toString();
+      const bin = binById.get(key);
+      if (!bin) continue;
+      await this.assertBinHoldsOnlySku(bin, doc.master_sku, doc.platform, doc.shop_id, doc.seller_sku);
+      const sameBin = [...perAssignment.values()].find(
+        (o) => o.doc.bin_location_id.toString() === key && !this.isSameStockSku(o.doc, doc.master_sku, doc.platform, doc.shop_id, doc.seller_sku),
+      );
+      if (sameBin) {
+        const currentSkus = [doc.master_sku ?? doc.seller_sku, sameBin.doc.master_sku ?? sameBin.doc.seller_sku];
+        throw new AppException(
+          WAREHOUSE_ERROR_CODES.BIN_HAS_OTHER_SKU,
+          `Phiếu nhập đưa 2 mã ${currentSkus.join(', ')} vào cùng ô "${bin.bin_code}" — mỗi ô chỉ chứa 1 mã SKU.`,
+          HttpStatus.CONFLICT,
+          { binCode: bin.bin_code, currentSkus, incomingSku: currentSkus[0] },
+        );
       }
+      mastersPerBin.set(key, [...(mastersPerBin.get(key) ?? []), doc.master_sku]);
+    }
+    // Sức chứa theo ô; AOFP-368 — giày/dép/túi chặn cứng dù gửi force.
+    for (const bin of bins) {
+      const key = bin._id.toString();
+      await this.assertBinCapacity(bin, perBin.get(key) ?? 0, dto.force === true, mastersPerBin.get(key) ?? []);
     }
 
     // 2b. 11/11/2026 — đối chiếu với số AI đọc trên phiếu (lệch không chặn, bắt lý do).

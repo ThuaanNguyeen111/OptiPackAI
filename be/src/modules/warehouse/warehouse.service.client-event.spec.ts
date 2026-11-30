@@ -18,13 +18,13 @@ describe('WarehouseService — client_event_id (kiểm kê, chuyển ô, nhập 
     _id: id, warehouse_id: warehouseId, bin_location_id: bin, platform: 'lazada', shop_id: 's1', seller_sku: 'SKU-1', quantity_on_hand: qty,
   });
 
-  let assignmentModel: { findOne: jest.Mock; findOneAndUpdate: jest.Mock; aggregate: jest.Mock };
+  let assignmentModel: { findOne: jest.Mock; findOneAndUpdate: jest.Mock; aggregate: jest.Mock; find: jest.Mock };
   let binModel: { findById: jest.Mock };
   let movementModel: { create: jest.Mock; findOne: jest.Mock };
   let service: WarehouseService;
 
   beforeEach(() => {
-    assignmentModel = { findOne: jest.fn(), findOneAndUpdate: jest.fn(), aggregate: jest.fn().mockResolvedValue([]) };
+    assignmentModel = { findOne: jest.fn(), findOneAndUpdate: jest.fn(), aggregate: jest.fn().mockResolvedValue([]), find: jest.fn(() => ({ select: () => ({ session: () => ({ lean: () => Promise.resolve([]) }) }) })) }; // AOFP-368
     binModel = { findById: jest.fn() };
     movementModel = { create: jest.fn().mockResolvedValue([{}]), findOne: jest.fn().mockResolvedValue(null) };
     const warehouseModel = { findById: jest.fn().mockResolvedValue({ _id: warehouseId, warehouse_code: 'WH', is_active: true }) };

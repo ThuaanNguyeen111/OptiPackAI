@@ -11,16 +11,17 @@ import { NotificationType } from '../notifications/enums/notification-type.enum'
 describe('WarehouseService — phiếu nhập theo lô', () => {
   const warehouseId = new Types.ObjectId();
   const binId = new Types.ObjectId();
+  const binId2 = new Types.ObjectId(); // AOFP-368 — 1 ô 1 mã: QUAN-2 nằm ô riêng
   const actor = new Types.ObjectId().toString();
   // 11/11/2026 — phiếu nhập NCC bắt buộc ảnh phiếu.
   const photo = 'https://res.cloudinary.com/demo/image/upload/v1/optipack/receipts/pn.jpg';
   const document_photo_urls = [photo];
 
-  function makeAssignment(sku: string, qty: number): Record<string, unknown> {
+  function makeAssignment(sku: string, qty: number, bin = binId): Record<string, unknown> {
     return {
       _id: new Types.ObjectId(),
       warehouse_id: warehouseId,
-      bin_location_id: binId,
+      bin_location_id: bin,
       platform: 'lazada',
       shop_id: 'shop-1',
       seller_sku: sku,
@@ -30,7 +31,7 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
   }
 
   let rows: Record<string, unknown>[];
-  let assignmentModel: { findOne: jest.Mock; findOneAndUpdate: jest.Mock };
+  let assignmentModel: { findOne: jest.Mock; findOneAndUpdate: jest.Mock; find: jest.Mock };
   let movementModel: { create: jest.Mock };
   let lotModel: { create: jest.Mock; aggregate: jest.Mock };
   let receiptModel: { create: jest.Mock };
@@ -60,7 +61,7 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
       { findById: jest.fn((id: Types.ObjectId) => ({ lean: () => Promise.resolve(String(id) === String(scanId) ? scan : null) })) } as never,
       { notify } as never,
     );
-    rows = [makeAssignment('AO-1', 0), makeAssignment('QUAN-2', 4)];
+    rows = [makeAssignment('AO-1', 0), makeAssignment('QUAN-2', 4, binId2)];
     assignmentModel = {
       findOne: jest.fn((f: { _id: Types.ObjectId }) => Promise.resolve(rows.find((r) => String(r._id) === String(f._id)) ?? null)),
       findOneAndUpdate: jest.fn((f: { _id: Types.ObjectId }, u: { $inc: { quantity_on_hand: number } }) => {
@@ -68,6 +69,11 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
         if (!row) return Promise.resolve(null);
         row.quantity_on_hand = (row.quantity_on_hand as number) + u.$inc.quantity_on_hand;
         return Promise.resolve({ ...row });
+      }),
+      // AOFP-368 — dòng tồn > 0 trong 1 ô (kiểm "1 ô 1 mã").
+      find: jest.fn((f: { bin_location_id: Types.ObjectId }) => {
+        const inBin = rows.filter((r) => String(r.bin_location_id) === String(f.bin_location_id) && (r.quantity_on_hand as number) > 0);
+        return { select: () => ({ session: () => ({ lean: () => Promise.resolve(inBin) }) }) };
       }),
     };
     movementModel = { create: jest.fn().mockResolvedValue([{}]) };
@@ -77,7 +83,14 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
       aggregate: jest.fn().mockReturnValue(aggregateResult),
     };
     receiptModel = { create: jest.fn((docs: Record<string, unknown>[]) => Promise.resolve(docs)) };
-    binModel = { find: jest.fn().mockReturnValue({ lean: jest.fn().mockResolvedValue([{ _id: binId, bin_code: 'KA-D1-P01-T01-1', capacity: null }]) }) };
+    binModel = {
+      find: jest.fn().mockReturnValue({
+        lean: jest.fn().mockResolvedValue([
+          { _id: binId, bin_code: 'KA-D1-P01-T01-1', capacity: null },
+          { _id: binId2, bin_code: 'KA-D1-P01-T01-2', capacity: null },
+        ]),
+      }),
+    };
     const session = { withTransaction: jest.fn(async (fn: () => Promise<unknown>) => fn()), endSession: jest.fn() };
     service = new WarehouseService(
       { findById: jest.fn().mockResolvedValue({ _id: warehouseId, is_active: true }) } as never,
@@ -137,6 +150,25 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
       service.createReceipt(warehouseId.toString(), { document_photo_urls, received_at: future, lines: [{ assignment_id: String(rows[0]?._id), quantity: 1 }] }, actor),
     ).rejects.toMatchObject({ errorCode: WAREHOUSE_ERROR_CODES.RECEIPT_DATE_IN_FUTURE });
     expect(assignmentModel.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('AOFP-368 — phiếu đưa 2 mã khác nhau vào cùng 1 ô (cả 2 đang 0) → 409 WH_BIN_HAS_OTHER_SKU, không cộng', async () => {
+    rows.push(makeAssignment('AO-9', 0));
+    await expect(
+      service.createReceipt(
+        warehouseId.toString(),
+        { document_photo_urls, lines: [{ assignment_id: String(rows[0]?._id), quantity: 1 }, { assignment_id: String(rows[2]?._id), quantity: 1 }] },
+        actor,
+      ),
+    ).rejects.toMatchObject({ errorCode: WAREHOUSE_ERROR_CODES.BIN_HAS_OTHER_SKU, details: { binCode: 'KA-D1-P01-T01-1' } });
+    expect(assignmentModel.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('AOFP-368 — nhập vào ô đang có hàng của mã khác → 409 WH_BIN_HAS_OTHER_SKU', async () => {
+    rows.push(makeAssignment('AO-9', 5));
+    await expect(
+      service.createReceipt(warehouseId.toString(), { document_photo_urls, lines: [{ assignment_id: String(rows[0]?._id), quantity: 1 }] }, actor),
+    ).rejects.toMatchObject({ errorCode: WAREHOUSE_ERROR_CODES.BIN_HAS_OTHER_SKU, details: { currentSkus: ['AO-9'] } });
   });
 
   it('dòng không có assignment_id lẫn đủ ô + sàn + shop + SKU → WH_RECEIPT_LINE_INVALID', async () => {
