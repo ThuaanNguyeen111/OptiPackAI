@@ -6,9 +6,11 @@ import mongoose from 'mongoose';
  * ===================================================================
  * 1. Danh mục cấp 2 là giày, dép, túi xách → `allow_over_capacity: false`
  *    (xếp vượt sức chứa ô bị chặn cứng, force không có tác dụng).
- *    Mã danh mục do người dùng tự đặt nên script nhận diện theo TÊN danh mục
- *    (giày / dép / sandal / guốc / túi) — hoặc truyền mã cụ thể:
- *    `--codes=GIAY,DEP,TUI` (khi đó KHÔNG đoán theo tên).
+ *    Mã danh mục do người dùng tự đặt nên script nhận diện theo TÊN danh mục cấp 2
+ *    (giày / dép / sandal / guốc / túi xách), hoặc danh mục con của nhóm "Giày dép" —
+ *    hoặc truyền mã cụ thể: `--codes=GIAY,DEP,TUI` (khi đó KHÔNG đoán theo tên).
+ *    30/11/2026 (user chốt): túi mềm — Tote, Hobo, túi vải/canvas — KHÔNG phải hàng
+ *    cứng (gấp, xếp chồng được), nên bị loại dù nằm dưới nhóm "Túi xách".
  *    Danh mục khác giữ nguyên (thiếu field = cho vượt như cũ).
  *    Sau này Admin bật/tắt cờ qua PATCH /categories/:code { allow_over_capacity }.
  * 2. Liệt kê các ô ĐANG chứa hàng của từ 2 mã trở lên (dữ liệu trước luật
@@ -21,7 +23,12 @@ import mongoose from 'mongoose';
  * ===================================================================
  */
 
-const HARD_NAME = /gi[aà]y|d[eé]p|sandal|gu[oố]c|t[uú]i/i;
+/** Tên danh mục cấp 2 là hàng cứng. Chỉ "túi xách" (có form) — không phải mọi loại túi. */
+const HARD_NAME = /gi[aà]y|d[eé]p|sandal|gu[oố]c|t[uú]i x[aá]ch/i;
+/** Nhóm cấp 1 mà mọi con đều là hàng cứng (giày dép). Nhóm "Túi" KHÔNG nằm đây. */
+const HARD_PARENT_NAME = /gi[aà]y|d[eé]p/i;
+/** Túi mềm — loại trừ dù khớp các mẫu trên. */
+const SOFT_NAME = /tote|hobo|canvas|v[aả]i/i;
 
 interface CategoryRow {
   code: string;
@@ -55,7 +62,12 @@ async function main(): Promise<void> {
   const codes = parseCodes();
   const targets = codes
     ? all.filter((c) => codes.includes(c.code))
-    : all.filter((c) => c.level === 2 && (HARD_NAME.test(c.name) || HARD_NAME.test(byCode.get(c.parent_code ?? '')?.name ?? '')));
+    : all.filter(
+        (c) =>
+          c.level === 2 &&
+          !SOFT_NAME.test(c.name) &&
+          (HARD_NAME.test(c.name) || HARD_PARENT_NAME.test(byCode.get(c.parent_code ?? '')?.name ?? '')),
+      );
   if (codes) {
     const missing = codes.filter((c) => !byCode.has(c));
     if (missing.length > 0) console.log(`Không tìm thấy danh mục: ${missing.join(', ')}`);
