@@ -15,7 +15,7 @@ export function EditorialHero(): ReactNode {
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-              className="ed-display m-0 max-w-[18ch] text-[clamp(2.2rem,4.4vw,3.5rem)] text-[var(--ed-ink)]"
+              className="ed-display m-0 max-w-[18ch] text-[clamp(2.2rem,4.4vw,3.5rem)] text-ed-ink"
             >
               Đơn từ mọi sàn, đóng đúng thùng, giao đúng người.
             </motion.h1>
@@ -23,7 +23,7 @@ export function EditorialHero(): ReactNode {
               initial={{ opacity: 0, y: 14 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.12, duration: 0.5 }}
-              className="mt-6 max-w-[34rem] text-lg leading-relaxed text-[var(--ed-ink-soft)]"
+              className="mt-6 max-w-[34rem] text-lg leading-relaxed text-ed-ink-soft"
             >
               OptiPackAI kéo đơn Lazada và AURELLE về một chỗ, gom đơn cùng người nhận,
               chỉ đường lấy hàng theo kệ, tính cách xếp vào thùng nhỏ nhất rồi tạo vận đơn
@@ -39,22 +39,22 @@ export function EditorialHero(): ReactNode {
               <a
                 href="#process"
                 onClick={(e) => handleLandingHashClick(e, '#process')}
-                className="inline-flex h-10 items-center gap-1.5 rounded-full px-2 text-sm font-medium text-[var(--ed-ink)] underline-offset-4 hover:underline"
+                className="inline-flex h-10 items-center gap-1.5 rounded-full px-2 text-sm font-medium text-ed-ink underline-offset-4 hover:underline"
               >
                 Xem một đơn đi qua hệ thống
                 <ArrowDownRight className="h-4 w-4" strokeWidth={2} />
               </a>
             </motion.div>
 
-            <dl className="mt-10 grid max-w-[34rem] grid-cols-3 gap-6 border-t border-[var(--ed-line)] pt-6">
+            <dl className="mt-10 grid max-w-[34rem] grid-cols-3 gap-6 border-t border-ed-line pt-6">
               {[
                 ['2', 'sàn đang kết nối'],
                 ['5', 'vai trò trong kho'],
                 ['1 kiện', '= 1 vận đơn GHN'],
               ].map(([value, label]) => (
                 <div key={label}>
-                  <dt className="ed-display text-2xl text-[var(--ed-ink)]">{value}</dt>
-                  <dd className="m-0 mt-1 text-sm text-[var(--ed-muted)]">{label}</dd>
+                  <dt className="ed-display text-2xl text-ed-ink">{value}</dt>
+                  <dd className="m-0 mt-1 text-sm text-ed-muted">{label}</dd>
                 </div>
               ))}
             </dl>

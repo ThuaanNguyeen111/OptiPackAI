@@ -518,6 +518,18 @@ String dateTimeText(Object? iso) {
   return '${two(t.day)}/${two(t.month)}/${t.year} ${two(t.hour)}:${two(t.minute)}';
 }
 
+/// Nhóm đang chờ khách AURELLE trả lời việc giao thiếu (`customerConfirmation` của BE);
+/// `null` khi không chờ. Trong lúc chờ, BE từ chối "Giao phần có sẵn" (409).
+String? customerWaitText(Map<String, dynamic> group) {
+  final waiting = group['customerConfirmation'];
+  if (waiting is! Map) return null;
+  final deadline = dateTimeText(waiting['deadlineAt']);
+  return 'Đang chờ khách xác nhận giao thiếu${deadline.isEmpty ? '' : ' — hạn $deadline'}';
+}
+
+const customerAskedText = 'Đã báo khách, chờ xác nhận tối đa 24 giờ.';
+const repickedText = 'Đã trả hàng về kệ, nhóm quay lại bước lấy hàng (lượt mới).';
+
 /// Hiện một giá trị chỉ xem được một lần (mật khẩu tạm, mã dự phòng) kèm nút sao chép.
 Future<void> showSecret(BuildContext context, {required String title, required String value, String? note}) =>
     showDialog<void>(

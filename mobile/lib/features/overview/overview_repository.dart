@@ -170,6 +170,7 @@ class OrderDetail {
     required this.code,
     required this.platform,
     required this.status,
+    this.statusCode = '',
     required this.recipient,
     required this.phone,
     required this.address,
@@ -183,6 +184,9 @@ class OrderDetail {
   final String code;
   final String platform;
   final String status;
+
+  /// Giá trị `status` của BE, dùng để chọn màu nhãn.
+  final String statusCode;
   final String recipient;
   final String phone;
   final String address;
@@ -200,6 +204,7 @@ class OrderDetail {
         code: code,
         platform: platform,
         status: status,
+        statusCode: statusCode,
         recipient: recipient,
         phone: phone,
         address: address,

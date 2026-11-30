@@ -5,6 +5,7 @@ import type {
   AssignSkuInput,
   BinDesignation,
   BinLocationRecord,
+  BinOccupancy,
   CategoryRecord,
   CreateRackInput,
   CreateWarehouseInput,
@@ -139,7 +140,21 @@ function mapBin(raw: unknown): BinLocationRecord | null {
         : typeof row.pick_sequence === 'number'
           ? row.pick_sequence
           : null,
+    assignedSkuCount: optionalCount(row.assignedSkuCount, row.assigned_sku_count),
+    quantityOnHandTotal: optionalCount(row.quantityOnHandTotal, row.quantity_on_hand_total),
+    occupancy: binOccupancy(row.occupancy),
   }
+}
+
+function optionalCount(...values: unknown[]): number | undefined {
+  for (const value of values) {
+    if (typeof value === 'number' && Number.isFinite(value)) return value
+  }
+  return undefined
+}
+
+function binOccupancy(value: unknown): BinOccupancy | undefined {
+  return value === 'empty' || value === 'in_use' || value === 'full' ? value : undefined
 }
 
 function mapAssignment(raw: unknown): SkuBinAssignmentRecord | null {
@@ -485,10 +500,14 @@ export async function listBinLocations(
 
 export async function listWarehouseBinLocations(
   warehouseId: string,
-  options?: { includeInactive?: boolean },
+  options?: { includeInactive?: boolean; occupancy?: BinOccupancy },
 ): Promise<BinLocationRecord[]> {
+  const params = new URLSearchParams()
+  if (options?.includeInactive) params.set('include_inactive', 'true')
+  if (options?.occupancy) params.set('occupancy', options.occupancy)
+  const query = params.toString()
   const res = await apiRequest<unknown>(
-    `/warehouse/warehouses/${warehouseId}/bin-locations${inactiveQuery(options?.includeInactive)}`,
+    `/warehouse/warehouses/${warehouseId}/bin-locations${query ? `?${query}` : ''}`,
     { auth: true },
   )
   if (!Array.isArray(res)) return []

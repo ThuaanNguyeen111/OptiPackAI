@@ -13,6 +13,7 @@ import { itemModelFor } from '../components/packing/product-models'
  * three: y hướng lên; mét. Gốc = tâm đáy LÒNG thùng.
  */
 
+/** Đơn vị cảnh 3D (mét) trên 1 mm — hằng số đổi mm → cảnh DUY NHẤT (AOFP-358); kế hoạch luôn là mm. */
 export const MM = 0.001
 
 export type Vec3 = [number, number, number]
@@ -300,8 +301,10 @@ export function workAreaFor(outer: PackingMm, inner: PackingMm, mailer: boolean)
 }
 
 /** Màu theo thứ tự đơn trong kiện gộp, cùng tông với chip người nhận. */
+/* eslint-disable no-restricted-syntax -- màu vật liệu của cảnh 3D, phân biệt đơn */
 const ORDER_COLORS = ['#0ea5e9', '#f59e0b', '#10b981', '#8b5cf6', '#f43f5e', '#14b8a6']
 
 export function orderColor(index: number): string {
   return ORDER_COLORS[index % ORDER_COLORS.length] ?? '#0ea5e9'
 }
+/* eslint-enable no-restricted-syntax */

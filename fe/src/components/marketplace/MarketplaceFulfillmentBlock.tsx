@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Loader2, Printer, Tag } from 'lucide-react'
+import { Printer, Tag } from 'lucide-react'
 import { getMarketplaceLabels } from '../../api/orders.api'
 import { getApiErrorCode, formatApiError } from '../../lib/api'
 import type { MarketplaceFulfillmentInfo } from '../../types/marketplace-orders'
@@ -7,9 +7,9 @@ import { formatDateTime } from '../../utils/format'
 import { Button } from '../ui/Button'
 
 const STATUS_LABEL: Record<MarketplaceFulfillmentInfo['confirmationStatus'], { vi: string; en: string; tone: string }> = {
-  pending: { vi: 'Chờ xác nhận đủ hàng', en: 'Waiting for stock confirmation', tone: 'text-amber-700' },
-  confirmed: { vi: 'Đã xác nhận đủ hàng', en: 'Stock confirmed', tone: 'text-emerald-700' },
-  canceled: { vi: 'Sàn đã hủy', en: 'Canceled by marketplace', tone: 'text-rose-700' },
+  pending: { vi: 'Chờ xác nhận đủ hàng', en: 'Waiting for stock confirmation', tone: 'text-warning' },
+  confirmed: { vi: 'Đã xác nhận đủ hàng', en: 'Stock confirmed', tone: 'text-success' },
+  canceled: { vi: 'Sàn đã hủy', en: 'Canceled by marketplace', tone: 'text-danger' },
   not_required: { vi: 'Không cần xác nhận', en: 'No confirmation needed', tone: 'text-ink-muted' },
 }
 
@@ -54,16 +54,14 @@ export function MarketplaceLabelButtons({
   return (
     <div className="space-y-1">
       <div className="flex flex-wrap gap-2">
-        <Button type="button" variant="secondary" className={size} disabled={busy !== null} onClick={() => open('label')}>
-          {busy === 'label' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Printer className="h-3.5 w-3.5" />}
+        <Button variant="secondary" className={size} loading={busy === 'label'} disabled={busy !== null} icon={<Printer />} onClick={() => open('label')}>
           {vi ? 'In nhãn Tiki (dán ngoài kiện)' : 'Print Tiki label (outside)'}
         </Button>
-        <Button type="button" variant="secondary" className={size} disabled={busy !== null} onClick={() => open('stamp')}>
-          {busy === 'stamp' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Tag className="h-3.5 w-3.5" />}
+        <Button variant="secondary" className={size} loading={busy === 'stamp'} disabled={busy !== null} icon={<Tag />} onClick={() => open('stamp')}>
           {vi ? 'In tem Tiki (bỏ trong kiện)' : 'Print Tiki stamp (inside)'}
         </Button>
       </div>
-      {error ? <p className="text-[11px] text-error">{error}</p> : null}
+      {error ? <p className="text-xs text-danger">{error}</p> : null}
     </div>
   )
 }
@@ -79,7 +77,7 @@ export function MarketplaceFulfillmentBlock({
 }) {
   const status = STATUS_LABEL[info.confirmationStatus]
   return (
-    <div className="mt-3 space-y-2 rounded-lg border border-hairline bg-surface-2 px-3 py-2.5 text-[12px]">
+    <div className="mt-3 space-y-2 rounded-lg border border-line bg-surface-alt px-3 py-2.5 text-xs">
       <p className="font-semibold text-ink">
         {vi ? 'Giao qua sàn (dropship)' : 'Marketplace dropship'}
       </p>
@@ -106,7 +104,7 @@ export function MarketplaceFulfillmentBlock({
         ) : null}
       </dl>
       {info.confirmError ? (
-        <p className="rounded-md border border-error/30 bg-error/5 px-2 py-1.5 text-error">
+        <p className="rounded-md border border-danger/30 bg-danger-soft px-2 py-1.5 text-danger">
           {vi ? 'Lần tự xác nhận gần nhất lỗi: ' : 'Last auto-confirm failed: '}
           {info.confirmError}
         </p>

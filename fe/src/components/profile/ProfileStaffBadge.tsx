@@ -6,8 +6,9 @@ import {
   type MouseEvent,
   type ReactNode,
 } from 'react'
-import { Loader2, ShieldCheck } from 'lucide-react'
+import { ShieldCheck } from 'lucide-react'
 import { displayRef } from '../../utils/displayRef'
+import { Spinner } from '../ui/Spinner'
 import './profile-staff-badge.css'
 
 export type ProfileStaffBadgeProps = {
@@ -146,7 +147,7 @@ export function ProfileStaffBadge({
               <div className="psb-avatar-ring">
                 <div className="psb-avatar">
                   {loading ? (
-                    <Loader2 className="h-5 w-5 animate-spin" />
+                    <Spinner size="md" label="" />
                   ) : isImageUrl(avatar) ? (
                     <img src={avatar.trim()} alt="" />
                   ) : (
@@ -227,7 +228,7 @@ export function ProfileStaffBadge({
                   <span className="inline-flex items-center gap-1.5">
                     {mfaEnabled ? (
                       <>
-                        <ShieldCheck className="h-3.5 w-3.5 text-[#2f9e73]" strokeWidth={2} />
+                        <ShieldCheck className="h-3.5 w-3.5 text-success" strokeWidth={2} />
                         {vi ? 'Đã bật' : 'Enabled'}
                       </>
                     ) : (

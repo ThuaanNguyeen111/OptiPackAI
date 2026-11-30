@@ -7,7 +7,6 @@ import {
   Eye,
   EyeOff,
   KeyRound,
-  Loader2,
   PlugZap,
   XCircle,
 } from 'lucide-react'
@@ -23,7 +22,11 @@ import {
 } from '../../api/ai-settings.api'
 import { formatApiError } from '../../lib/api'
 import { cn } from '../../lib/cn'
-import { FieldLabel, fieldClass, type SaveState, SaveBar, Segmented, SettingsCard, SettingsRow } from './settings-ui'
+import { FieldLabel, type SaveState, SaveBar, Segmented, SettingsCard, SettingsRow } from './settings-ui'
+import { Button } from '../ui/Button'
+import { Input } from '../ui/Input'
+import { Checkbox } from '../ui/Choice'
+import { LoadingSkeleton, Spinner } from '../ui/Spinner'
 
 type Draft = {
   provider: AiProviderKey
@@ -51,9 +54,9 @@ function toDraft(s: AiSettings): Draft {
 
 function SourceBadge({ settings, vi }: { settings: AiSettings; vi: boolean }) {
   const map = {
-    db: { tone: 'border-emerald-600/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300', vi: 'Đang bật · cấu hình trên web', en: 'On · configured here' },
-    env: { tone: 'border-sky-600/30 bg-sky-500/10 text-sky-800 dark:text-sky-300', vi: 'Đang bật · lấy từ .env của server', en: 'On · from server .env' },
-    none: { tone: 'border-amber-600/30 bg-amber-500/10 text-amber-800 dark:text-amber-300', vi: 'Đang tắt · chưa có API key', en: 'Off · no API key' },
+    db: { tone: 'border-success/40 bg-success/10 text-success', vi: 'Đang bật · cấu hình trên web', en: 'On · configured here' },
+    env: { tone: 'border-info/40 bg-info/10 text-info', vi: 'Đang bật · lấy từ .env của server', en: 'On · from server .env' },
+    none: { tone: 'border-warning/40 bg-warning/10 text-warning', vi: 'Đang tắt · chưa có API key', en: 'Off · no API key' },
   } as const
   const item = map[settings.source]
   return (
@@ -187,31 +190,25 @@ export function AiConnectionCard({ vi }: { vi: boolean }) {
           onSave={() => void save()}
           extra={
             draft ? (
-              <button
-                type="button"
+              <Button
+                variant="secondary"
                 onClick={() => void runTest()}
                 disabled={testing || (!draft.apiKey.trim() && !saved?.hasApiKey)}
-                className="inline-flex h-9 items-center gap-2 rounded-lg border border-hairline bg-canvas px-3 text-sm font-medium text-ink transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:cursor-not-allowed disabled:opacity-40"
               >
-                {testing ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <PlugZap className="h-4 w-4" aria-hidden />}
+                {testing ? <Spinner label="" /> : <PlugZap className="h-4 w-4" aria-hidden />}
                 {vi ? 'Kiểm tra kết nối' : 'Test connection'}
-              </button>
+              </Button>
             ) : null
           }
         />
       }
     >
       {!draft || !saved ? (
-        <p className="flex items-center gap-2 py-8 text-sm text-ink-muted">
-          {error ? (
-            <span className="text-rose-600 dark:text-rose-400">{error}</span>
-          ) : (
-            <>
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-              {vi ? 'Đang tải…' : 'Loading…'}
-            </>
-          )}
-        </p>
+        error ? (
+          <p className="py-8 text-sm text-danger">{error}</p>
+        ) : (
+          <LoadingSkeleton label={vi ? 'Đang tải…' : 'Loading…'} rows={4} className="py-6" />
+        )
       ) : (
         <>
           <SettingsRow
@@ -226,7 +223,7 @@ export function AiConnectionCard({ vi }: { vi: boolean }) {
             />
             {draft.provider === 'custom' ? (
               <FieldLabel label={vi ? 'URL API' : 'API URL'} htmlFor="ai-base-url" hint={vi ? 'Ví dụ http://localhost:11434/v1 (Ollama).' : 'e.g. http://localhost:11434/v1 (Ollama).'}>
-                <input
+                <Input
                   id="ai-base-url"
                   type="url"
                   inputMode="url"
@@ -235,7 +232,7 @@ export function AiConnectionCard({ vi }: { vi: boolean }) {
                   placeholder="https://…/v1"
                   value={draft.baseUrl}
                   onChange={(e) => patch({ baseUrl: e.target.value })}
-                  className={cn(fieldClass, 'font-mono')}
+                  className="font-mono"
                 />
               </FieldLabel>
             ) : (
@@ -263,7 +260,7 @@ export function AiConnectionCard({ vi }: { vi: boolean }) {
           >
             <div className="relative">
               <label htmlFor="ai-key" className="sr-only">API key</label>
-              <input
+              <Input
                 id="ai-key"
                 type={showKey ? 'text' : 'password'}
                 autoComplete="new-password"
@@ -272,25 +269,23 @@ export function AiConnectionCard({ vi }: { vi: boolean }) {
                 value={draft.apiKey}
                 disabled={draft.clearKey}
                 onChange={(e) => patch({ apiKey: e.target.value })}
-                className={cn(fieldClass, 'pr-10 font-mono placeholder:font-sans')}
+                className="pr-10 font-mono placeholder:font-sans"
               />
-              <button
-                type="button"
+              <Button
+                variant="ghost"
                 onClick={() => setShowKey((v) => !v)}
                 aria-label={showKey ? (vi ? 'Ẩn key' : 'Hide key') : vi ? 'Hiện key' : 'Show key'}
-                className="absolute inset-y-0 right-0 grid w-9 place-items-center rounded-r-lg text-ink-subtle transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+                className="absolute inset-y-0 right-0 w-9"
               >
                 {showKey ? <EyeOff className="h-4 w-4" aria-hidden /> : <Eye className="h-4 w-4" aria-hidden />}
-              </button>
+              </Button>
             </div>
             {saved.hasApiKey ? <RevealKey vi={vi} /> : null}
             {saved.source === 'db' ? (
               <label className="flex items-center gap-2 text-xs text-ink-muted">
-                <input
-                  type="checkbox"
+                <Checkbox
                   checked={draft.clearKey}
                   onChange={(e) => patch({ clearKey: e.target.checked, apiKey: '' })}
-                  className="h-4 w-4 rounded border-hairline accent-[var(--app-primary)]"
                 />
                 {vi ? 'Xoá key đã lưu (quay về key trong .env, nếu có)' : 'Remove saved key (fall back to .env, if any)'}
               </label>
@@ -302,7 +297,7 @@ export function AiConnectionCard({ vi }: { vi: boolean }) {
             hint={vi ? 'Bấm "Kiểm tra kết nối" để tải danh sách model của nhà cung cấp rồi chọn.' : 'Test the connection to load the provider’s model list.'}
           >
             <FieldLabel label={vi ? 'Model viết chữ' : 'Text model'} htmlFor="ai-model">
-              <input
+              <Input
                 id="ai-model"
                 list="ai-model-options"
                 autoComplete="off"
@@ -310,7 +305,7 @@ export function AiConnectionCard({ vi }: { vi: boolean }) {
                 placeholder={preset?.defaultModel || 'model-id'}
                 value={draft.model}
                 onChange={(e) => patch({ model: e.target.value })}
-                className={cn(fieldClass, 'font-mono')}
+                className="font-mono"
               />
             </FieldLabel>
             <FieldLabel
@@ -318,7 +313,7 @@ export function AiConnectionCard({ vi }: { vi: boolean }) {
               htmlFor="ai-vision-model"
               hint={vi ? 'Bỏ trống = dùng model viết chữ. Model này phải đọc được ảnh.' : 'Empty = use the text model. Must accept images.'}
             >
-              <input
+              <Input
                 id="ai-vision-model"
                 list="ai-model-options"
                 autoComplete="off"
@@ -326,7 +321,7 @@ export function AiConnectionCard({ vi }: { vi: boolean }) {
                 placeholder={preset?.defaultVisionModel || (vi ? 'giống model viết chữ' : 'same as text model')}
                 value={draft.visionModel}
                 onChange={(e) => patch({ visionModel: e.target.value })}
-                className={cn(fieldClass, 'font-mono')}
+                className="font-mono"
               />
             </FieldLabel>
             <datalist id="ai-model-options">
@@ -336,7 +331,7 @@ export function AiConnectionCard({ vi }: { vi: boolean }) {
             </datalist>
             <div className="max-w-[12rem]">
               <FieldLabel label={vi ? 'Chờ tối đa (giây)' : 'Timeout (seconds)'} htmlFor="ai-timeout">
-                <input
+                <Input
                   id="ai-timeout"
                   type="number"
                   min={3}
@@ -344,7 +339,6 @@ export function AiConnectionCard({ vi }: { vi: boolean }) {
                   inputMode="numeric"
                   value={draft.timeoutSec}
                   onChange={(e) => patch({ timeoutSec: Number(e.target.value) })}
-                  className={fieldClass}
                 />
               </FieldLabel>
             </div>
@@ -370,14 +364,14 @@ function TestResult({
   if (!test) return null
   if (!test.ok) {
     return (
-      <p role="alert" className="flex items-start gap-2 rounded-lg border border-rose-600/25 bg-rose-500/10 px-3 py-2 text-sm text-rose-800 dark:text-rose-300">
+      <p role="alert" className="flex items-start gap-2 rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger">
         <XCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
         {test.error ?? (vi ? 'Không kết nối được.' : 'Connection failed.')}
       </p>
     )
   }
   return (
-    <div role="status" className="space-y-1 rounded-lg border border-emerald-600/25 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-900 dark:text-emerald-200">
+    <div role="status" className="space-y-1 rounded-lg border border-success/40 bg-success/10 px-3 py-2 text-sm text-success">
       <p className="flex items-center gap-2">
         <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden />
         {vi
@@ -385,7 +379,7 @@ function TestResult({
           : `Connected · ${String(test.latencyMs)} ms · ${String(test.models.length)} models`}
       </p>
       {test.modelFound === false ? (
-        <p className="flex items-start gap-2 text-amber-800 dark:text-amber-300">
+        <p className="flex items-start gap-2 text-warning">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
           {vi
             ? `Không thấy "${model}" trong danh sách — gõ vào ô model để chọn tên đúng.`
@@ -393,7 +387,7 @@ function TestResult({
         </p>
       ) : null}
       {visionModel && test.models.length > 0 && !test.models.includes(visionModel) ? (
-        <p className="flex items-start gap-2 text-amber-800 dark:text-amber-300">
+        <p className="flex items-start gap-2 text-warning">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
           {vi
             ? `Không thấy model đọc ảnh "${visionModel}" — đọc phiếu nhà cung cấp sẽ lỗi.`
@@ -456,8 +450,8 @@ function RevealKey({ vi }: { vi: boolean }) {
 
   if (revealed) {
     return (
-      <div className="space-y-2 rounded-lg border border-amber-600/30 bg-amber-500/10 px-3 py-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900 dark:text-amber-200">
+      <div className="space-y-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-warning">
           <span>
             {revealed.source === 'env'
               ? vi ? 'Key trong .env của server' : 'Key from the server .env'
@@ -466,24 +460,21 @@ function RevealKey({ vi }: { vi: boolean }) {
             {vi ? `tự ẩn sau ${String(left)} giây` : `hides in ${String(left)}s`}
           </span>
           <div className="flex gap-1">
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="sm"
               onClick={() => {
                 void navigator.clipboard.writeText(revealed.apiKey).then(() => setCopied(true))
               }}
-              className="inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium transition-colors hover:bg-amber-500/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600/40"
+              className="text-xs"
             >
               {copied ? <CheckCircle2 className="h-3.5 w-3.5" aria-hidden /> : <Copy className="h-3.5 w-3.5" aria-hidden />}
               {copied ? (vi ? 'Đã chép' : 'Copied') : vi ? 'Sao chép' : 'Copy'}
-            </button>
-            <button
-              type="button"
-              onClick={hide}
-              className="inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium transition-colors hover:bg-amber-500/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600/40"
-            >
+            </Button>
+            <Button variant="ghost" size="sm" onClick={hide} className="text-xs">
               <EyeOff className="h-3.5 w-3.5" aria-hidden />
               {vi ? 'Ẩn' : 'Hide'}
-            </button>
+            </Button>
           </div>
         </div>
         <code className="block font-mono text-sm break-all text-ink select-all">{revealed.apiKey}</code>
@@ -493,54 +484,45 @@ function RevealKey({ vi }: { vi: boolean }) {
 
   if (!open) {
     return (
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="inline-flex items-center gap-1.5 rounded-md text-xs font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
-      >
+      <Button variant="link" size="sm" onClick={() => setOpen(true)} className="text-xs">
         <KeyRound className="h-3.5 w-3.5" aria-hidden />
         {vi ? 'Xem key đang dùng' : 'Show the key in use'}
-      </button>
+      </Button>
     )
   }
 
   return (
-    <form onSubmit={(e) => void submit(e)} className="space-y-2 rounded-lg border border-hairline bg-canvas px-3 py-3">
+    <form onSubmit={(e) => void submit(e)} className="space-y-2 rounded-lg border border-line bg-surface-sunken px-3 py-3">
       <label htmlFor="reveal-password" className="block text-xs font-medium text-ink-muted">
         {vi ? 'Nhập lại mật khẩu tài khoản để xem key' : 'Re-enter your password to view the key'}
       </label>
       <div className="flex flex-wrap gap-2">
-        <input
+        <Input
           id="reveal-password"
           type="password"
           autoComplete="current-password"
           autoFocus
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          className={cn(fieldClass, 'min-w-0 flex-1 basis-48')}
+          className="min-w-0 flex-1 basis-48"
         />
-        <button
-          type="submit"
-          disabled={busy || !password}
-          className="inline-flex h-9 items-center gap-2 rounded-lg bg-primary px-3 text-sm font-semibold text-on-primary transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
+        <Button variant="primary" type="submit" disabled={busy || !password}>
+          {busy ? <Spinner label="" /> : null}
           {vi ? 'Xem key' : 'Show key'}
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
+          variant="ghost"
           onClick={() => {
             setOpen(false)
             setPassword('')
             setError(null)
           }}
-          className="inline-flex h-9 items-center rounded-lg px-3 text-sm text-ink-muted transition-colors hover:bg-surface-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
         >
           {vi ? 'Huỷ' : 'Cancel'}
-        </button>
+        </Button>
       </div>
       {error ? (
-        <p role="alert" className="text-xs text-rose-600 dark:text-rose-400">
+        <p role="alert" className="text-xs text-danger">
           {error}
         </p>
       ) : (

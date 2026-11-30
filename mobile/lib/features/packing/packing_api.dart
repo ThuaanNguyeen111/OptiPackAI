@@ -75,10 +75,13 @@ class PackingApi {
   Future<List<Map<String, dynamic>>> replacementWarehouses(String groupId) async =>
       rowsOf(await api.get(_path(groupId, '/replacement-warehouses')));
 
-  Future<void> decidePartial(String groupId, bool approve, int expectedVersion) => api.post(
+  /// BE trả nhóm sau quyết định; có `customerConfirmation` nghĩa là còn chờ khách.
+  Future<Map<String, dynamic>> decidePartial(String groupId, bool approve, int expectedVersion) async =>
+      asMap(await api.post(
         '/order-groups/${Uri.encodeComponent(groupId)}/fulfillment/decide-partial',
         body: {'approve': approve, 'expected_version': expectedVersion},
-      );
+      )) ??
+      const {};
 
   Future<List<Map<String, dynamic>>> materials() async => rowsOf(await api.get('/packaging-materials'));
 

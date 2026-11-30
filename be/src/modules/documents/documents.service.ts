@@ -35,6 +35,7 @@ import { WarehouseService } from '../warehouse/warehouse.service';
 import { MasterSku, MasterSkuDocument } from '../master-skus/schemas/master-sku.schema';
 import { DemoRecipientService } from '../carriers/demo-recipient.service';
 import type { DemoRecipientValue } from '../carriers/utils/demo-recipient.util';
+import { kgToGCeil } from '../../common/utils/units';
 
 /** (21/10/2026) Giới hạn tem mỗi lần in — tránh dựng PDF hàng nghìn trang làm treo máy chủ. */
 const MAX_LABELS = 500;
@@ -391,7 +392,7 @@ export class DocumentsService {
           total: 0,
           boxCode: p.boxCode,
           // Nhãn in sau khi đóng: dùng cân thật nếu đã có.
-          weightG: p.actualWeightKg !== null ? Math.ceil(p.actualWeightKg * 1000) : p.estimatedWeightG,
+          weightG: p.actualWeightKg !== null ? kgToGCeil(p.actualWeightKg) : p.estimatedWeightG,
           trackingCode: cp?.carrier_order_code ?? null,
           sortCode: cp?.sort_code ?? null,
         });

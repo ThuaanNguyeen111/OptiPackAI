@@ -1,14 +1,15 @@
+import { cn } from '../../lib/cn'
 import { useEffect, useState } from 'react'
+import { Drawer } from '../ui/Modal'
+import { Spinner } from '../ui/Spinner'
 import { orderStatusTone } from '../../lib/stage-colors'
 import {
   Clock,
   Layers,
-  Loader2,
   MapPin,
   Package,
   Phone,
   User,
-  X,
 } from 'lucide-react'
 import { getOrderById, listOrders } from '../../api/orders.api'
 import { formatApiError } from '../../lib/api'
@@ -23,6 +24,8 @@ import { formatCurrency, formatDateTime } from '../../utils/format'
 import { MarketplaceConsolidationBadge } from '../marketplace/MarketplaceConsolidationBadge'
 import { MarketplaceOrderStatusBadge } from '../marketplace/MarketplaceOrderStatusBadge'
 import { SellerCancelPanel } from './SellerCancelPanel'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/Table'
+import { Button } from '../ui/Button'
 
 type OrderDetailDrawerProps = {
   orderId: string | null
@@ -43,13 +46,13 @@ function ChannelBadge({ platform }: { platform: string }) {
   const label = platformLabel(platform)
   if (platform === 'lazada') {
     return (
-      <span className="inline-flex items-center rounded-md border border-[color-mix(in_srgb,var(--ls-cta,#152D35)_28%,transparent)] bg-[color-mix(in_srgb,#D4ECDD_70%,white)] px-2 py-0.5 text-[10px] font-semibold text-[var(--ls-cta,#152D35)] dark:border-[color-mix(in_srgb,var(--ls-cta,#D4ECDD)_35%,transparent)] dark:bg-[color-mix(in_srgb,var(--ls-cta,#D4ECDD)_12%,transparent)] dark:text-[var(--ls-cta,#D4ECDD)]">
+      <span className="inline-flex items-center rounded-md border border-primary/28 bg-primary-soft px-2 py-0.5 text-xs font-semibold text-primary">
         {label}
       </span>
     )
   }
   return (
-    <span className="inline-flex items-center rounded-md border border-slate-200/60 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-slate-200">
+    <span className="inline-flex items-center rounded-md border border-line bg-surface-alt px-2 py-0.5 text-xs font-semibold text-ink">
       {label}
     </span>
   )
@@ -67,21 +70,24 @@ export function OrderDetailDrawer({
   locale = 'vi',
 }: OrderDetailDrawerProps) {
   const vi = locale === 'vi'
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(Boolean(orderId))
   const [error, setError] = useState<string | null>(null)
   const [order, setOrder] = useState<MarketplaceOrderDetail | null>(null)
   const [siblings, setSiblings] = useState<MarketplaceOrderListItem[]>([])
 
-  useEffect(() => {
-    if (!orderId) {
-      setOrder(null)
-      setSiblings([])
-      setError(null)
-      return
-    }
-    let cancelled = false
-    setLoading(true)
+  // Đổi đơn thì xoá dữ liệu cũ ngay trong lúc render.
+  const [shownId, setShownId] = useState(orderId)
+  if (shownId !== orderId) {
+    setShownId(orderId)
+    setOrder(null)
+    setSiblings([])
     setError(null)
+    setLoading(Boolean(orderId))
+  }
+
+  useEffect(() => {
+    if (!orderId) return
+    let cancelled = false
     void getOrderById(orderId)
       .then(async (detail) => {
         let nextSiblings: MarketplaceOrderListItem[] = []
@@ -123,74 +129,64 @@ export function OrderDetailDrawer({
   if (!orderId) return null
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end">
-      <button
-        type="button"
-        className="absolute inset-0 cursor-pointer bg-black/50 backdrop-blur-[2px] transition-opacity"
-        aria-label={vi ? 'Đóng' : 'Close'}
-        onClick={onClose}
-      />
-
-      <aside className="relative z-10 flex h-full w-full max-w-2xl flex-col border-l border-slate-200/60 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-950">
-        <div className="flex h-14 shrink-0 items-center justify-between border-b border-slate-200/60 px-5 dark:border-zinc-800">
-          <div className="flex min-w-0 items-center gap-3">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[color-mix(in_srgb,#D4ECDD_55%,white)] text-[var(--ls-cta,#152D35)] dark:bg-[color-mix(in_srgb,var(--ls-cta,#D4ECDD)_14%,transparent)] dark:text-[var(--ls-cta,#D4ECDD)]">
+    <Drawer
+      open
+      onClose={onClose}
+      size="lg"
+      className="max-w-2xl"
+      closeLabel={vi ? 'Đóng' : 'Close'}
+      title={
+        <span className="flex min-w-0 items-center gap-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
               <Package className="h-4 w-4" strokeWidth={1.75} />
             </span>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="truncate font-mono text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+                <h2 className="truncate font-mono text-sm font-semibold tracking-tight text-ink">
                   {order ? displayOrderNumber(order) : orderId}
                 </h2>
                 {order ? (
                   <span
-                    className={`inline-flex rounded-md px-2 py-0.5 text-[10px] font-semibold ${statusToneClass(order.status)}`}
+                    className={`inline-flex rounded-md px-2 py-0.5 text-xs font-semibold ${statusToneClass(order.status)}`}
                   >
                     {ORDER_STATUS_LABELS[order.status][locale]}
                   </span>
                 ) : null}
               </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-ink-muted">
                 {vi ? 'Chi tiết đơn · chỉ xem' : 'Order detail · view only'}
                 {order ? ` · ${platformLabel(order.platform)}` : ''}
               </p>
             </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="cursor-pointer rounded-lg p-2 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-zinc-800 dark:hover:text-slate-200"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        <div className="flex-1 space-y-5 overflow-y-auto p-5 text-xs">
+          </span>
+      }
+    >
+      <div className="space-y-5 text-xs">
           {loading ? (
             <div className="flex justify-center py-16">
-              <Loader2 className="h-5 w-5 animate-spin text-slate-400" />
+              <Spinner size="md" />
             </div>
           ) : error || !order ? (
-            <div className="rounded-xl border border-rose-200/80 bg-rose-50 p-4 text-sm text-rose-700 dark:border-rose-900/40 dark:bg-rose-950/30 dark:text-rose-300">
+            <div className="rounded-lg border border-danger/40 bg-danger-soft p-4 text-sm text-danger">
               {error ??
                 (vi ? 'Không tải được đơn hàng.' : 'Could not load order.')}
             </div>
           ) : (
             <>
-              <div className="rounded-xl border border-slate-200/60 bg-slate-50/50 p-4 dark:border-zinc-800 dark:bg-zinc-900/60">
+              <div className="rounded-lg border border-line bg-surface-alt p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
+                  <span className="text-xs font-semibold tracking-wide text-ink-muted uppercase">
                     {vi ? 'Tóm tắt' : 'Summary'}
                   </span>
-                  <span className="font-mono text-sm font-semibold tabular-nums text-[var(--ls-cta,#152D35)] dark:text-[var(--ls-cta,#D4ECDD)]">
+                  <span className="font-mono text-sm font-semibold tabular-nums text-primary">
                     {order.itemCount} {vi ? 'SP' : 'items'} ·{' '}
                     {formatCurrency(order.totalAmount, order.currency)}
                   </span>
                 </div>
-                <div className="mt-3 flex flex-wrap items-center gap-2 text-slate-500">
+                <div className="mt-3 flex flex-wrap items-center gap-2 text-ink-muted">
                   <ChannelBadge platform={order.platform} />
-                  <span className="inline-flex items-center gap-1 font-mono text-[11px]">
-                    <Clock className="h-3.5 w-3.5 text-amber-500" />
+                  <span className="inline-flex items-center gap-1 font-mono text-xs">
+                    <Clock className="h-3.5 w-3.5 text-warning" />
                     {formatDateTime(order.createdAt)}
                   </span>
                   <MarketplaceConsolidationBadge
@@ -211,13 +207,13 @@ export function OrderDetailDrawer({
               <div>
                 <div className="mb-3 flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <User className="h-4 w-4 text-[var(--ls-cta,#152D35)]" />
-                    <h3 className="text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
+                    <User className="h-4 w-4 text-primary" />
+                    <h3 className="text-xs font-semibold tracking-wide text-ink-muted uppercase">
                       {vi ? 'Người nhận' : 'Recipient'}
                     </h3>
                   </div>
                   {order.isConsolidated && siblings.length > 1 ? (
-                    <span className="inline-flex items-center gap-1 rounded-md bg-teal-50 px-2 py-0.5 text-[10px] font-semibold text-teal-700 dark:bg-teal-950/40 dark:text-teal-300">
+                    <span className="inline-flex items-center gap-1 rounded-md bg-primary-soft px-2 py-0.5 text-xs font-semibold text-primary">
                       <Layers className="h-3 w-3" />
                       {vi
                         ? `Gộp · ${siblings.length}`
@@ -226,13 +222,13 @@ export function OrderDetailDrawer({
                   ) : null}
                 </div>
 
-                <div className="mb-4 rounded-xl border border-[color-mix(in_srgb,var(--ls-cta,#152D35)_28%,transparent)] bg-[color-mix(in_srgb,#D4ECDD_40%,white)] p-4 dark:border-[color-mix(in_srgb,var(--ls-cta,#D4ECDD)_28%,transparent)] dark:bg-[color-mix(in_srgb,var(--ls-cta,#D4ECDD)_10%,transparent)]">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[color-mix(in_srgb,var(--ls-cta,#152D35)_18%,transparent)] pb-2.5 dark:border-[color-mix(in_srgb,var(--ls-cta,#D4ECDD)_22%,transparent)]">
+                <div className="mb-4 rounded-lg border border-primary/28 bg-primary-soft p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-primary/18 pb-2.5">
                     <div>
-                      <span className="text-[10px] font-medium tracking-wide text-[var(--ls-cta,#152D35)] uppercase dark:text-[var(--ls-cta,#D4ECDD)]">
+                      <span className="text-xs font-medium tracking-wide text-primary uppercase">
                         {vi ? 'Người nhận' : 'Recipient'}
                       </span>
-                      <h4 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                      <h4 className="text-base font-semibold text-ink">
                         {order.recipientName}
                       </h4>
                     </div>
@@ -240,23 +236,23 @@ export function OrderDetailDrawer({
                   </div>
                   <div className="mt-3 grid gap-3 text-xs sm:grid-cols-2">
                     <div className="flex items-start gap-2">
-                      <Phone className="mt-0.5 h-4 w-4 shrink-0 text-[var(--ls-cta,#152D35)] dark:text-[var(--ls-cta,#D4ECDD)]" />
+                      <Phone className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
                       <div>
-                        <span className="block text-[10px] text-slate-500">
+                        <span className="block text-xs text-ink-muted">
                           {vi ? 'SĐT' : 'Phone'}
                         </span>
-                        <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
+                        <span className="font-mono font-semibold text-ink">
                           {order.recipientPhone || '—'}
                         </span>
                       </div>
                     </div>
                     <div className="flex items-start gap-2">
-                      <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[var(--ls-cta,#152D35)] dark:text-[var(--ls-cta,#D4ECDD)]" />
+                      <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
                       <div>
-                        <span className="block text-[10px] text-slate-500">
+                        <span className="block text-xs text-ink-muted">
                           {vi ? 'Địa chỉ' : 'Address'}
                         </span>
-                        <span className="leading-relaxed font-medium text-slate-800 dark:text-slate-200">
+                        <span className="leading-relaxed font-medium text-ink">
                           {[
                             order.recipientAddressLine1,
                             order.recipientAddressLine2,
@@ -277,47 +273,48 @@ export function OrderDetailDrawer({
                 siblings.length > 0 ? (
                   <div className="space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-xs font-bold tracking-wider text-slate-700 uppercase dark:text-slate-300">
+                      <p className="text-xs font-bold tracking-wider text-ink uppercase">
                         {vi
                           ? `Đơn trong cùng nhóm gộp (${siblings.length}):`
                           : `Orders in this group (${siblings.length}):`}
                       </p>
                       {onFilterGroup && order.consolidatedGroupId ? (
-                        <button
-                          type="button"
-                          className="cursor-pointer text-[11px] font-medium text-[var(--ls-cta,#152D35)] hover:underline dark:text-[var(--ls-cta,#D4ECDD)]"
+                        <Button
+                          variant="link"
+                          size="sm"
                           onClick={() => {
                             const gid = order.consolidatedGroupId
                             if (!gid) return
                             onFilterGroup(gid)
                             onClose()
                           }}
+                          className="text-xs"
                         >
                           {vi ? 'Lọc nhóm trên bảng' : 'Filter group in list'}
-                        </button>
+                        </Button>
                       ) : null}
                     </div>
                     {siblings.map((sibling, idx) => {
                       const current = sibling.id === order.id
                       return (
-                        <button
+                        <Button
+                          variant="ghost"
                           key={sibling.id}
-                          type="button"
                           disabled={current || !onOpenOrder}
                           onClick={() => onOpenOrder?.(sibling.id)}
-                          className={`w-full rounded-xl border p-4 text-left shadow-xs transition-colors ${
+                          className={cn('h-auto', `w-full rounded-lg border p-4 text-left shadow-sm transition-colors ${
                             current
-                              ? 'border-[var(--ls-cta,#152D35)] bg-[color-mix(in_srgb,#D4ECDD_45%,white)] dark:border-[var(--ls-cta,#D4ECDD)] dark:bg-[color-mix(in_srgb,var(--ls-cta,#D4ECDD)_12%,transparent)]'
-                              : 'cursor-pointer border-slate-200 bg-white hover:border-[color-mix(in_srgb,var(--ls-cta,#152D35)_35%,transparent)] hover:bg-slate-50 dark:border-slate-800 dark:bg-surface-1 dark:hover:bg-slate-800/40'
-                          }`}
+                              ? 'border-primary bg-primary-soft'
+                              : 'cursor-pointer border-line bg-surface hover:border-primary/35 hover:bg-surface-alt'
+                          }`)}
                         >
                           <div className="flex flex-wrap items-start justify-between gap-2">
                             <div className="flex items-center gap-2">
-                              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-slate-100 text-[10px] font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-surface-alt text-xs font-bold text-ink">
                                 {idx + 1}
                               </span>
                               <div>
-                                <p className="font-semibold text-slate-900 dark:text-slate-100">
+                                <p className="font-semibold text-ink">
                                   {displayOrderNumber(sibling)}
                                   {current
                                     ? vi
@@ -325,7 +322,7 @@ export function OrderDetailDrawer({
                                       : ' (viewing)'
                                     : ''}
                                 </p>
-                                <p className="mt-0.5 text-[11px] text-slate-500">
+                                <p className="mt-0.5 text-xs text-ink-muted">
                                   {sibling.itemCount} {vi ? 'SP' : 'items'} ·{' '}
                                   {formatDateTime(sibling.createdAt)}
                                 </p>
@@ -336,7 +333,7 @@ export function OrderDetailDrawer({
                                 status={sibling.status}
                                 locale={locale}
                               />
-                              <span className="font-mono text-xs text-slate-600">
+                              <span className="font-mono text-xs text-ink-muted">
                                 {formatCurrency(
                                   sibling.totalAmount,
                                   sibling.currency,
@@ -344,12 +341,12 @@ export function OrderDetailDrawer({
                               </span>
                             </div>
                           </div>
-                        </button>
+                        </Button>
                       )
                     })}
                   </div>
                 ) : (
-                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs text-slate-600 dark:border-slate-800 dark:bg-surface-2/40 dark:text-slate-400">
+                  <div className="rounded-lg border border-line bg-surface-alt p-3.5 text-xs text-ink-muted">
                     {vi
                       ? 'Đơn lẻ — chưa gộp với đơn khác cùng người nhận / điểm giao.'
                       : 'Standalone — not consolidated with another order.'}
@@ -358,99 +355,99 @@ export function OrderDetailDrawer({
               </div>
 
               <div>
-                <h3 className="mb-3 font-semibold tracking-wider text-slate-900 uppercase dark:text-slate-100">
+                <h3 className="mb-3 font-semibold tracking-wider text-ink uppercase">
                   {vi ? 'Sản phẩm' : 'Products'}
                 </h3>
-                <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
-                  <table className="w-full text-xs">
-                    <thead>
-                      <tr className="border-b border-slate-200 bg-slate-50 text-slate-500 dark:border-slate-800 dark:bg-surface-2">
-                        <th className="px-3 py-2.5 text-left font-semibold">
+                <div className="overflow-hidden rounded-lg border border-line">
+                  <Table className="w-full text-xs">
+                    <TableHeader>
+                      <TableRow className="border-b border-line bg-surface-alt text-ink-muted">
+                        <TableHead className="px-3 py-2.5 text-left font-semibold">
                           SKU
-                        </th>
-                        <th className="px-3 py-2.5 text-left font-semibold">
+                        </TableHead>
+                        <TableHead className="px-3 py-2.5 text-left font-semibold">
                           {vi ? 'Tên' : 'Name'}
-                        </th>
-                        <th className="px-3 py-2.5 text-left font-semibold">
+                        </TableHead>
+                        <TableHead className="px-3 py-2.5 text-left font-semibold">
                           {vi ? 'TT' : 'Status'}
-                        </th>
-                        <th className="px-3 py-2.5 text-right font-semibold">
+                        </TableHead>
+                        <TableHead className="px-3 py-2.5 text-right font-semibold">
                           {vi ? 'SL' : 'Qty'}
-                        </th>
-                        <th className="px-3 py-2.5 text-right font-semibold">
+                        </TableHead>
+                        <TableHead className="px-3 py-2.5 text-right font-semibold">
                           {vi ? 'Thành tiền' : 'Line'}
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                        </TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody className="divide-y divide-line">
                       {order.items.map((item) => (
-                        <tr
+                        <TableRow
                           key={`${item.sku}::${item.status}::${item.platformOrderItemIds.join(',')}`}
                         >
-                          <td className="px-3 py-2.5 font-mono text-[11px] text-slate-500">
+                          <TableCell className="px-3 py-2.5 font-mono text-xs text-ink-muted">
                             {item.sku}
-                          </td>
-                          <td className="px-3 py-2.5 text-slate-800 dark:text-slate-100">
+                          </TableCell>
+                          <TableCell className="px-3 py-2.5 text-ink">
                             {item.name}
                             {item.variation ? (
-                              <span className="mt-0.5 block text-[10px] text-slate-500">
+                              <span className="mt-0.5 block text-xs text-ink-muted">
                                 {item.variation}
                               </span>
                             ) : null}
-                          </td>
-                          <td className="px-3 py-2.5">
+                          </TableCell>
+                          <TableCell className="px-3 py-2.5">
                             <MarketplaceOrderStatusBadge
                               status={item.status}
                               locale={locale}
                             />
-                          </td>
-                          <td className="px-3 py-2.5 text-right text-slate-600">
+                          </TableCell>
+                          <TableCell className="px-3 py-2.5 text-right text-ink-muted">
                             {item.quantity}
-                          </td>
-                          <td className="px-3 py-2.5 text-right font-mono text-slate-700">
+                          </TableCell>
+                          <TableCell className="px-3 py-2.5 text-right font-mono text-ink">
                             {formatCurrency(item.lineTotal, order.currency)}
-                          </td>
-                        </tr>
+                          </TableCell>
+                        </TableRow>
                       ))}
-                    </tbody>
+                    </TableBody>
                     <tfoot>
-                      <tr className="border-t border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-surface-2">
-                        <td
+                      <TableRow className="border-t border-line bg-surface-alt">
+                        <TableCell
                           colSpan={4}
-                          className="px-3 py-2.5 text-right text-slate-500"
+                          className="px-3 py-2.5 text-right text-ink-muted"
                         >
                           {vi ? 'Tổng đơn' : 'Order total'}
-                        </td>
-                        <td className="px-3 py-2.5 text-right font-mono font-bold text-slate-900 dark:text-slate-100">
+                        </TableCell>
+                        <TableCell className="px-3 py-2.5 text-right font-mono font-bold text-ink">
                           {formatCurrency(order.totalAmount, order.currency)}
-                        </td>
-                      </tr>
+                        </TableCell>
+                      </TableRow>
                     </tfoot>
-                  </table>
+                  </Table>
                 </div>
               </div>
 
-              <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-surface-1">
-                <h3 className="mb-2 font-semibold text-slate-900 dark:text-slate-100">
+              <div className="rounded-lg border border-line bg-surface p-4">
+                <h3 className="mb-2 font-semibold text-ink">
                   {vi ? 'Thông tin hệ thống' : 'System info'}
                 </h3>
-                <dl className="space-y-1.5 text-[11px]">
+                <dl className="space-y-1.5 text-xs">
                   <div className="flex justify-between gap-3">
-                    <dt className="text-slate-500">platformOrderId</dt>
-                    <dd className="font-mono text-slate-700 dark:text-slate-300">
+                    <dt className="text-ink-muted">platformOrderId</dt>
+                    <dd className="font-mono text-ink">
                       {order.platformOrderId}
                     </dd>
                   </div>
                   <div className="flex justify-between gap-3">
-                    <dt className="text-slate-500">shopId</dt>
-                    <dd className="font-mono text-slate-700 dark:text-slate-300">
+                    <dt className="text-ink-muted">shopId</dt>
+                    <dd className="font-mono text-ink">
                       {order.shopId}
                     </dd>
                   </div>
                   {order.consolidatedGroupId ? (
                     <div className="flex justify-between gap-3">
-                      <dt className="text-slate-500">consolidatedGroupId</dt>
-                      <dd className="truncate font-mono text-slate-700 dark:text-slate-300">
+                      <dt className="text-ink-muted">consolidatedGroupId</dt>
+                      <dd className="truncate font-mono text-ink">
                         {order.consolidatedGroupId}
                       </dd>
                     </div>
@@ -459,8 +456,7 @@ export function OrderDetailDrawer({
               </div>
             </>
           )}
-        </div>
-      </aside>
-    </div>
+      </div>
+    </Drawer>
   )
 }

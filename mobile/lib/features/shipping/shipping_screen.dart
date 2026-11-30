@@ -9,6 +9,7 @@ import '../../app/mock_providers.dart';
 import '../../app/providers.dart';
 import '../../core/json.dart';
 import '../../shared/admin_kit.dart';
+import '../../shared/status_colors.dart';
 import '../auth/auth_models.dart';
 import 'create_shipment_sheet.dart';
 import 'shipment_detail_screen.dart';
@@ -351,7 +352,7 @@ class _ReadyCard extends StatelessWidget {
                   child: Text(g.platform, overflow: TextOverflow.ellipsis, style: TextStyle(color: AppColors.inkSubtle)),
                 ),
                 const Spacer(),
-                if (g.isExpress) const Pill('Hỏa tốc', Colors.deepOrange),
+                if (g.isExpress) Pill('Hỏa tốc', AppColors.express),
               ],
             ),
             const SizedBox(height: 8),
@@ -398,15 +399,6 @@ class _ShipmentCard extends ConsumerWidget {
   final ShipmentView shipment;
   final VoidCallback onChanged;
   final VoidCallback? onDetail;
-
-  Color _color() => switch (shipment.status) {
-        ShipmentStatus.awaitingPickup || ShipmentStatus.inTransit => AppColors.stageShip,
-        ShipmentStatus.outForDelivery => AppColors.stagePick,
-        ShipmentStatus.deliveryFailed => AppColors.warning,
-        ShipmentStatus.returningToWarehouse => AppColors.danger,
-        ShipmentStatus.delivered || ShipmentStatus.returnedToWarehouse => AppColors.good,
-        ShipmentStatus.cancelled => AppColors.inkSubtle,
-      };
 
   Future<void> _run(BuildContext context, Future<ShipmentView> Function() action, String ok) async {
     try {
@@ -456,7 +448,7 @@ class _ShipmentCard extends ConsumerWidget {
                 Expanded(
                   child: Text(s.code, style: const TextStyle(fontFamily: 'monospace', fontWeight: FontWeight.w800)),
                 ),
-                Pill(s.status.label, _color()),
+                Pill(s.status.label, shipmentStatusColor(s.status.code)),
               ],
             ),
             const SizedBox(height: 6),

@@ -1,4 +1,6 @@
+import { LoadingSkeleton } from '../components/ui/Spinner'
 import { useEffect, useState } from 'react'
+import { useToast } from '../components/ui/toast-context'
 import { AlertTriangle, Check, RotateCcw } from 'lucide-react'
 import {
   fetchRolePermissions,
@@ -7,12 +9,14 @@ import {
   type RolePermissions,
 } from '../api/role-permissions.api'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
+import { PageHeader } from '../components/ui/PageHeader'
 import { Button } from '../components/ui/Button'
+import { Switch as UiSwitch } from '../components/ui/Choice'
 import { usePortal } from '../context/use-portal'
 import { formatApiError } from '../lib/api'
 import { FEATURE_LABELS, type Feature } from '../lib/rbac'
-import { AdminToast } from '../modules/admin/components/AdminToast'
 import { USER_ROLE_LABELS, UserRole } from '../types/auth'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/Table'
 
 const GROUPS: { vi: string; en: string; features: Feature[] }[] = [
   { vi: 'Bán hàng', en: 'Sales', features: ['dashboard', 'orders', 'order_groups', 'returns', 'order_sync'] },
@@ -42,24 +46,12 @@ function Switch({
   onChange: (next: boolean) => void
 }) {
   return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={label}
+    <span
       title={label}
-      disabled={disabled}
-      onClick={() => onChange(!checked)}
-      className={`relative h-6 w-11 shrink-0 rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-focus disabled:cursor-not-allowed disabled:opacity-50 ${
-        checked ? 'bg-primary' : 'bg-surface-3'
-      } ${changed ? 'ring-2 ring-amber-500/70 ring-offset-2 ring-offset-surface-1' : ''}`}
+      className={`inline-flex rounded-full ${changed ? 'ring-2 ring-warning/40 ring-offset-2 ring-offset-surface' : ''}`}
     >
-      <span
-        className={`absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-transform ${
-          checked ? 'translate-x-5' : 'translate-x-0'
-        }`}
-      />
-    </button>
+      <UiSwitch checked={checked} onChange={onChange} disabled={disabled} aria-label={label} />
+    </span>
   )
 }
 
@@ -71,7 +63,7 @@ export function AdminRolesPage() {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
-  const [toast, setToast] = useState<string | null>(null)
+  const { toast: pushToast } = useToast()
 
   const [reloadKey, setReloadKey] = useState(0)
 
@@ -144,7 +136,7 @@ export function AdminRolesPage() {
         [...failed].map(([role, msg]) => `${vi ? USER_ROLE_LABELS[role].vi : USER_ROLE_LABELS[role].en}: ${msg}`).join(' · '),
       )
     } else {
-      setToast(vi ? 'Đã lưu phân quyền. Nhân viên nhận quyền mới khi tải lại trang.' : 'Permissions saved. Staff get them on next reload.')
+      pushToast({ message: vi ? 'Đã lưu phân quyền. Nhân viên nhận quyền mới khi tải lại trang.' : 'Permissions saved. Staff get them on next reload.' })
     }
   }
 
@@ -157,21 +149,21 @@ export function AdminRolesPage() {
           { label: vi ? 'Phân quyền' : 'RBAC' },
         ]}
       />
-      <main className="flex-1 overflow-auto bg-canvas portal-gutter py-6">
+      <main className="flex-1 overflow-auto bg-surface-sunken portal-gutter py-6">
         <div className="mx-auto max-w-6xl space-y-4 pb-24">
-          <div className="space-y-1">
-            <h1 className="text-xl font-semibold tracking-tight text-balance text-ink">
-              {vi ? 'Phân quyền theo vai trò' : 'Role-based access'}
-            </h1>
-            <p className="max-w-[70ch] text-sm text-ink-subtle">
-              {vi
-                ? 'Bật hoặc tắt từng trang cho mỗi vai trò. Trang bị tắt sẽ biến khỏi menu, không mở được bằng đường dẫn, và API của trang đó trả lỗi 403 cho vai trò ấy. Admin luôn có toàn quyền.'
-                : 'Turn each page on or off per role. A page that is off disappears from the menu, cannot be opened by URL, and its API returns 403 for that role. Admin always has full access.'}
-            </p>
-          </div>
+          <PageHeader
+            title={vi ? 'Phân quyền theo vai trò' : 'Role-based access'}
+            description={
+              <span className="block max-w-[70ch]">
+                {vi
+                  ? 'Bật hoặc tắt từng trang cho mỗi vai trò. Trang bị tắt sẽ biến khỏi menu, không mở được bằng đường dẫn, và API của trang đó trả lỗi 403 cho vai trò ấy. Admin luôn có toàn quyền.'
+                  : 'Turn each page on or off per role. A page that is off disappears from the menu, cannot be opened by URL, and its API returns 403 for that role. Admin always has full access.'}
+              </span>
+            }
+          />
 
           {loadError ? (
-            <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-error/30 bg-surface-1 p-4">
+            <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-danger/30 bg-surface p-4">
               <p className="text-sm text-ink">
                 {vi ? 'Không tải được phân quyền: ' : 'Could not load permissions: '}
                 {loadError}
@@ -181,84 +173,85 @@ export function AdminRolesPage() {
               </Button>
             </section>
           ) : !saved ? (
-            <section className="rounded-xl border border-hairline bg-surface-1 p-6 text-sm text-ink-subtle" aria-busy="true">
-              {vi ? 'Đang tải phân quyền…' : 'Loading permissions…'}
+            <section className="rounded-lg border border-line bg-surface p-6 text-sm text-ink-subtle" aria-busy="true">
+              <LoadingSkeleton label={vi ? 'Đang tải phân quyền…' : 'Loading permissions…'} rows={6} />
             </section>
           ) : (
-            <section className="rounded-xl border border-hairline bg-surface-1 p-2 sm:p-4">
+            <section className="rounded-lg border border-line bg-surface p-2 sm:p-4">
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[760px] text-left text-sm">
-                  <thead>
-                    <tr className="border-b border-hairline align-bottom text-ink-subtle">
-                      <th scope="col" className="px-3 py-3 font-medium">
+                <Table className="w-full min-w-[760px] text-left text-sm">
+                  <TableHeader>
+                    <TableRow className="border-b border-line align-bottom text-ink-subtle">
+                      <TableHead scope="col" className="px-3 py-3 font-medium">
                         {vi ? 'Trang' : 'Page'}
-                      </th>
+                      </TableHead>
                       {roles.map((role) => {
                         const offDefault = !sameSet(draft[role], saved.defaults[role])
                         const empty = (draft[role] ?? []).length === 0
                         return (
-                          <th key={role} scope="col" className="px-3 py-3 text-center font-medium">
+                          <TableHead key={role} scope="col" className="px-3 py-3 text-center font-medium">
                             <span className="block text-ink">
                               {vi ? USER_ROLE_LABELS[role].vi : USER_ROLE_LABELS[role].en}
                             </span>
                             {offDefault ? (
-                              <button
-                                type="button"
+                              <Button
+                                variant="link"
+                                size="sm"
                                 onClick={() => restoreDefault(role)}
                                 disabled={saving}
-                                className="mt-1 inline-flex items-center gap-1 rounded text-[11px] font-normal text-primary-hover underline-offset-2 hover:underline disabled:opacity-50"
+                                className="mt-1 text-xs"
                               >
                                 <RotateCcw className="h-3 w-3" strokeWidth={2} />
                                 {vi ? 'Về mặc định' : 'Reset to default'}
-                              </button>
+                              </Button>
                             ) : (
-                              <span className="mt-1 block text-[11px] font-normal text-ink-tertiary">
+                              <span className="mt-1 block text-xs font-normal text-ink-tertiary">
                                 {vi ? 'Mặc định' : 'Default'}
                               </span>
                             )}
                             {empty ? (
-                              <span className="mt-1 flex items-center justify-center gap-1 text-[11px] font-normal text-amber-700 dark:text-amber-300">
+                              <span className="mt-1 flex items-center justify-center gap-1 text-xs font-normal text-warning">
                                 <AlertTriangle className="h-3 w-3" strokeWidth={2} />
                                 {vi ? 'Chỉ còn trang hồ sơ' : 'Profile only'}
                               </span>
                             ) : null}
-                          </th>
+                          </TableHead>
                         )
                       })}
-                      <th scope="col" className="px-3 py-3 text-center font-medium">
+                      <TableHead scope="col" className="px-3 py-3 text-center font-medium">
                         <span className="block text-ink">
                           {vi ? USER_ROLE_LABELS[UserRole.ADMIN].vi : USER_ROLE_LABELS[UserRole.ADMIN].en}
                         </span>
-                        <span className="mt-1 block text-[11px] font-normal text-ink-tertiary">
+                        <span className="mt-1 block text-xs font-normal text-ink-tertiary">
                           {vi ? 'Luôn toàn quyền' : 'Always full'}
                         </span>
-                      </th>
-                    </tr>
-                  </thead>
+                      </TableHead>
+                    </TableRow>
+                  </TableHeader>
                   {GROUPS.map((group) => (
-                    <tbody key={group.en}>
-                      <tr>
-                        <th
+                    <TableBody key={group.en}>
+                      <TableRow>
+                        <TableHead
                           scope="colgroup"
                           colSpan={roles.length + 2}
                           className="px-3 pt-5 pb-2 text-xs font-semibold text-ink-subtle"
                         >
                           {vi ? group.vi : group.en}
-                        </th>
-                      </tr>
+                        </TableHead>
+                      </TableRow>
                       {group.features.map((feature) => {
                         const label = vi ? FEATURE_LABELS[feature].vi : FEATURE_LABELS[feature].en
                         return (
-                          <tr key={feature} className="border-t border-hairline/70 hover:bg-surface-2/40">
-                            <th scope="row" className="px-3 py-2.5 font-normal text-ink">
+                          <TableRow key={feature} className="border-t border-line/70 hover:bg-surface-alt/40">
+                            <TableHead scope="row" className="px-3 py-2.5 font-normal text-ink">
                               {label}
-                            </th>
+                            </TableHead>
                             {roles.map((role) => {
                               const on = (draft[role] ?? []).includes(feature)
                               const wasOn = (saved.matrix[role] ?? []).includes(feature)
                               const roleLabel = vi ? USER_ROLE_LABELS[role].vi : USER_ROLE_LABELS[role].en
                               return (
-                                <td key={role} className="px-3 py-2.5 text-center">
+                                <TableCell key={role} className="px-3 py-2.5 text-center">
                                   <span className="inline-flex">
                                     <Switch
                                       checked={on}
@@ -268,23 +261,23 @@ export function AdminRolesPage() {
                                       onChange={(next) => toggle(role, feature, next)}
                                     />
                                   </span>
-                                </td>
+                                </TableCell>
                               )
                             })}
-                            <td className="px-3 py-2.5 text-center">
+                            <TableCell className="px-3 py-2.5 text-center">
                               <span
                                 className="inline-flex h-6 w-6 items-center justify-center rounded-md text-success"
                                 aria-label={vi ? 'Admin: có quyền' : 'Admin: allowed'}
                               >
                                 <Check className="h-4 w-4" strokeWidth={2.5} />
                               </span>
-                            </td>
-                          </tr>
+                            </TableCell>
+                          </TableRow>
                         )
                       })}
-                    </tbody>
+                    </TableBody>
                   ))}
-                </table>
+                </Table>
               </div>
             </section>
           )}
@@ -292,9 +285,9 @@ export function AdminRolesPage() {
       </main>
 
       {dirtyRoles.length > 0 || saveError ? (
-        <div className="sticky bottom-0 z-20 border-t border-hairline bg-surface-1/95 px-4 py-3 backdrop-blur sm:px-6">
+        <div className="sticky bottom-0 z-20 border-t border-line bg-surface/95 px-4 py-3 backdrop-blur sm:px-6">
           <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3">
-            <p className={`text-sm ${saveError ? 'text-error' : 'text-ink'}`} role={saveError ? 'alert' : 'status'}>
+            <p className={`text-sm ${saveError ? 'text-danger' : 'text-ink'}`} role={saveError ? 'alert' : 'status'}>
               {saveError
                 ? `${vi ? 'Chưa lưu được — ' : 'Not saved — '}${saveError}`
                 : vi
@@ -319,8 +312,6 @@ export function AdminRolesPage() {
           </div>
         </div>
       ) : null}
-
-      {toast ? <AdminToast message={toast} onClose={() => setToast(null)} /> : null}
     </>
   )
 }

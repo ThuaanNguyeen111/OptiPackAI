@@ -24,6 +24,9 @@ export type BinDesignation = {
   colorCode: string | null
 }
 
+/** Tình trạng chứa hàng của một ô. BE tính trên tổng tồn mọi SKU trong ô. */
+export type BinOccupancy = 'empty' | 'in_use' | 'full'
+
 export type BinLocationRecord = {
   id: string
   warehouseId: string
@@ -39,6 +42,11 @@ export type BinLocationRecord = {
   capacity: number | null
   designated: BinDesignation | null
   pickSequence: number | null
+  /** Số SKU đang gán. Thiếu khi BE chưa trả field này. */
+  assignedSkuCount?: number
+  /** Tổng tồn mọi SKU trong ô. */
+  quantityOnHandTotal?: number
+  occupancy?: BinOccupancy
 }
 
 export type SkuBinAssignmentRecord = {

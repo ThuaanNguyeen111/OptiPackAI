@@ -6,6 +6,7 @@ import '../../app/providers.dart';
 import '../../core/json.dart';
 import '../../core/network/api_client.dart';
 import '../../shared/admin_kit.dart';
+import '../../shared/status_colors.dart';
 import '../../shared/widgets.dart';
 import '../auth/role_permissions.dart';
 import '../history/history_screen.dart';
@@ -28,10 +29,12 @@ const _groupStatuses = [
 ];
 
 List<Widget> _groupPills(Map<String, dynamic> g) => [
-      Pill(fulfillmentLabel(pickString(g, ['fulfillmentStatus'])), AppColors.primary),
-      if (g['orderPriority'] == 'express') Pill('Hỏa tốc', Colors.deepOrange),
+      Pill(fulfillmentLabel(pickString(g, ['fulfillmentStatus'])),
+          groupStatusColor(pickString(g, ['fulfillmentStatus']))),
+      if (g['orderPriority'] == 'express') Pill('Hỏa tốc', AppColors.express),
       if (g['isOverdue'] == true) Pill('Quá hạn', AppColors.danger),
       if (g['stockShortage'] == true) Pill('Thiếu hàng', AppColors.danger),
+      if (customerWaitText(g) != null) Pill('Chờ khách xác nhận', AppColors.warning),
       if (g['recipientNamesDiffer'] == true) Pill('Nhiều người nhận', AppColors.stagePack),
       if (g['manualLink'] != null) Pill('Liên kết tay', AppColors.primary),
       if (g['packingBlocked'] != null) Pill('Kẹt đóng gói: thiếu số đo', AppColors.warning),
@@ -263,13 +266,26 @@ class _OrderGroupDetailScreenState extends ConsumerState<OrderGroupDetailScreen>
     final ok = await confirmDialog(context,
         title: approve ? 'Giao phần có sẵn?' : 'Lấy lại hàng?',
         message: approve
-            ? 'Nhóm tiếp tục đóng gói với số hàng đã lấy được.'
+            ? 'Nhóm tiếp tục đóng gói với số hàng đã lấy được. Đơn AURELLE bị thiếu phải chờ khách xác nhận (tối đa 24 giờ).'
             : 'Hàng đã lấy được trả về kệ và nhóm bắt đầu lượt lấy mới.');
     if (!ok || !mounted) return;
-    await _act(
-        () => _api.post('$_base/fulfillment/decide-partial',
-            body: {'approve': approve, 'expected_version': version}),
-        'Đã ghi quyết định.');
+    var result = const <String, dynamic>{};
+    final done = await runAction(context, () async {
+      result = asMap(await _api.post('$_base/fulfillment/decide-partial',
+              body: {'approve': approve, 'expected_version': version})) ??
+          const {};
+    });
+    if (done && mounted) {
+      showToast(
+        context,
+        !approve
+            ? repickedText
+            : customerWaitText(result) != null
+                ? customerAskedText
+                : 'Đã giao phần có sẵn.',
+      );
+    }
+    await _reload();
   }
 
   @override
@@ -295,6 +311,7 @@ class _OrderGroupDetailScreenState extends ConsumerState<OrderGroupDetailScreen>
           final orders = rowsOf(g['orders']);
           final regroupable = status == 'awaiting_packaging' || status == 'picking';
           final missing = asMap(g['missingReport']);
+          final waiting = customerWaitText(g);
           return [
             SelectableText('Mã đầy đủ: ${widget.groupId}', style: TextStyle(fontSize: 12, color: AppColors.inkSubtle)),
             const SizedBox(height: 8),
@@ -309,14 +326,20 @@ class _OrderGroupDetailScreenState extends ConsumerState<OrderGroupDetailScreen>
               Text('${pickString(missing, ['sku'])} thiếu ${pickInt(missing, ['quantity'])} · '
                   '${pickString(missing, ['reporterName'])} ${pickString(missing, ['note'])}'),
             ],
-            if (status == 'partial_needs_review' && owner) ...[
+            if (status == 'partial_needs_review' && waiting != null) ...[
+              const SizedBox(height: 10),
+              Text(waiting, style: const TextStyle(fontWeight: FontWeight.w700)),
+            ],
+            if (status == 'partial_needs_review' && owner && waiting == null) ...[
               const SizedBox(height: 10),
               emptyNote('Nhân viên đóng gói hoặc Admin sẽ quyết định giao phần có sẵn hay lấy lại.'),
             ],
             if (status == 'partial_needs_review' && !owner) ...[
               const SizedBox(height: 10),
-              FilledButton(onPressed: () => _decidePartial(true, version), child: const Text('Giao phần có sẵn')),
-              const SizedBox(height: 8),
+              if (waiting == null) ...[
+                FilledButton(onPressed: () => _decidePartial(true, version), child: const Text('Giao phần có sẵn')),
+                const SizedBox(height: 8),
+              ],
               OutlinedButton(
                   onPressed: () => _decidePartial(false, version), child: const Text('Trả hàng về kệ, lấy lại')),
             ],

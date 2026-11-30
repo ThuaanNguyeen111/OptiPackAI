@@ -42,10 +42,10 @@ export function AuthInput({
         <input
           id={inputId}
           type={resolvedType}
-          className={`w-full rounded-md border border-[#27272A] bg-surface-2 text-sm text-ink placeholder:text-ink-tertiary transition-shadow focus:border-primary focus:outline-none focus:ring-2 focus:ring-[#6366F1]/40 ${
+          className={`w-full rounded-md border border-[#27272A] bg-surface-alt text-sm text-ink placeholder:text-ink-tertiary transition-shadow focus:border-primary focus:outline-none focus:ring-2 focus:ring-[#6366F1]/40 ${
             compact ? 'h-9' : 'h-11'
           } ${icon ? 'pl-10' : 'pl-3'} ${passwordToggle ? 'pr-10' : 'pr-3'} ${
-            error ? 'border-error focus:border-error focus:ring-error/30' : ''
+            error ? 'border-danger focus:border-danger focus:ring-danger/30' : ''
           }`}
           aria-invalid={Boolean(error)}
           aria-describedby={error ? `${inputId}-error` : undefined}
@@ -67,7 +67,7 @@ export function AuthInput({
         ) : null}
       </div>
       {error ? (
-        <p id={`${inputId}-error`} className="mt-1 text-xs text-error">
+        <p id={`${inputId}-error`} className="mt-1 text-xs text-danger">
           {error}
         </p>
       ) : null}

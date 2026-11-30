@@ -68,6 +68,8 @@ class _FakeApi implements ApiClient {
             {
               'actualWeightKg': null,
               'estimatedWeightG': 1020,
+              'volumetricWeightG': 4800,
+              'billableWeightG': 5000,
               'box': {
                 'outerMm': {'lengthMm': 400, 'widthMm': 300, 'heightMm': 200},
               },
@@ -228,7 +230,7 @@ void main() {
       }
     }
 
-    await see(find.textContaining('Tổng cân 1,02 kg · thể tích 0,0240 m³'));
+    await see(find.textContaining('Nặng thật 1,02 kg (ước tính) · thùng 40 × 30 × 20 cm · tính phí ship theo 5 kg — thùng to so với hàng'));
     await see(find.text('RMA-1'));
     expect(find.text('RMA-2'), findsNothing, reason: 'phiếu của nhóm khác');
     await see(find.textContaining('Chưa tạo được vận đơn cho kiện 2: Sai phường'));

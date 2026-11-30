@@ -2,6 +2,7 @@ import { AiConnectionCard } from '../components/packaging-rules/AiConnectionCard
 import { PackingRulesCard } from '../components/packaging-rules/PackingRulesCard'
 import { SenderCard } from '../components/packaging-rules/SenderCard'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
+import { PageHeader } from '../components/ui/PageHeader'
 import { useAuth } from '../context/use-auth'
 import { usePortal } from '../context/use-portal'
 import { UserRole } from '../types/auth'
@@ -26,9 +27,9 @@ export function PackagingRulesPage() {
           { label: vi ? 'Cài đặt đóng gói & AI' : 'Packing & AI settings' },
         ]}
       />
-      <main className="flex-1 overflow-auto bg-canvas portal-gutter py-6">
+      <main className="flex-1 overflow-auto portal-gutter py-6">
         <div className="mx-auto max-w-4xl space-y-6">
-          <h1 className="text-xl font-semibold tracking-tight text-ink">{vi ? 'Cài đặt đóng gói & AI' : 'Packing & AI settings'}</h1>
+          <PageHeader title={vi ? 'Cài đặt đóng gói & AI' : 'Packing & AI settings'} />
           <PackingRulesCard vi={vi} canEdit={canEdit} />
           {isAdmin ? <AiConnectionCard vi={vi} /> : null}
           {canEdit ? <SenderCard vi={vi} /> : null}

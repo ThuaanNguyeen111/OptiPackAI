@@ -32,7 +32,7 @@ import { Card } from '../components/ui/Card'
 import { EmptyState } from '../components/ui/EmptyState'
 import { Input, NumberInput } from '../components/ui/Input'
 import { PageHeader } from '../components/ui/PageHeader'
-import { Spinner } from '../components/ui/Spinner'
+import { Spinner, LoadingSkeleton } from '../components/ui/Spinner'
 import { StatusBadge } from '../components/ui/StatusBadge'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/Table'
 import { Tooltip } from '../components/ui/Tooltip'
@@ -55,6 +55,7 @@ import { Pagination } from '../components/ui/Pagination'
 import { GroupOpsPanel } from './order-groups/GroupOpsPanel'
 import { UserRole } from '../types/auth'
 import { PhotoThumbs } from '../components/ui/PhotoThumbs'
+import { Checkbox } from '../components/ui/Choice'
 
 function toIso(value: string | Date | null | undefined): string | null {
   if (!value) return null
@@ -515,7 +516,7 @@ export function OrderGroupsPage({ view = 'all' }: { view?: OrderGroupsView }) {
           </div>
           {role === UserRole.ADMIN ? (
             <label className="inline-flex items-center gap-2 text-sm text-ink">
-              <input type="checkbox" checked={hideDemo} onChange={(event) => setHideDemo(event.target.checked)} />
+              <Checkbox checked={hideDemo} onChange={(event) => setHideDemo(event.target.checked)} />
               {vi ? 'Ẩn dữ liệu mẫu' : 'Hide sample data'}
             </label>
           ) : null}
@@ -535,10 +536,7 @@ export function OrderGroupsPage({ view = 'all' }: { view?: OrderGroupsView }) {
 
             <div className="min-h-0 flex-1 overflow-auto">
               {loading ? (
-                <div className="flex items-center justify-center gap-2 py-16 text-sm text-ink-muted">
-                  <Spinner label="" />
-                  {vi ? 'Đang tải nhóm đơn…' : 'Loading order groups…'}
-                </div>
+                <LoadingSkeleton label={vi ? 'Đang tải nhóm đơn…' : 'Loading order groups…'} rows={6} className="p-4" />
               ) : error ? (
                 <Alert tone="danger" className="m-4">{error}</Alert>
               ) : groups.length === 0 && !searchQuery.trim() ? (

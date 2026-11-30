@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
-import { Loader2, RefreshCw } from 'lucide-react'
+import { RefreshCw } from 'lucide-react'
 import {
   getOrderSyncSettings,
   saveOrderSyncSettings,
@@ -9,6 +9,7 @@ import {
 } from '../api/order-sync-settings.api'
 import { ConsolidationRulesPanel } from '../components/order-sync/ConsolidationRulesPanel'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
+import { PageHeader } from '../components/ui/PageHeader'
 import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
 import { Input } from '../components/ui/Input'
@@ -17,9 +18,11 @@ import { usePortal } from '../context/use-portal'
 import { formatApiError, getApiErrorCode } from '../lib/api'
 import { UserRole } from '../types/auth'
 import { formatDateTime } from '../utils/format'
+import { Checkbox } from '../components/ui/Choice'
+import { Spinner, LoadingSkeleton } from '../components/ui/Spinner'
 
 const fieldClass =
-  'h-9 w-full rounded-md border border-hairline bg-canvas px-3 text-sm text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary'
+  'h-9 w-full rounded-md border border-line bg-surface-sunken px-3 text-sm text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary'
 
 type Draft = {
   platforms: { platform: string; autoSyncEnabled: boolean }[]
@@ -119,12 +122,10 @@ function ChoiceList({
           <label
             key={option.value}
             className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-sm ${
-              checked ? 'border-primary/40 bg-primary/5 text-ink' : 'border-hairline bg-canvas text-ink-muted'
+              checked ? 'border-primary/40 bg-primary/5 text-ink' : 'border-line bg-surface-sunken text-ink-muted'
             } ${disabled ? 'cursor-default' : 'cursor-pointer'}`}
           >
-            <input
-              type="checkbox"
-              className="mt-0.5"
+            <Checkbox
               checked={checked}
               disabled={disabled}
               onChange={() => onChange(toggle(selected, option.value))}
@@ -257,9 +258,11 @@ export function OrderSyncSettingsPage() {
       />
       <main className="min-h-0 flex-1 overflow-y-auto portal-gutter py-6">
         <div className="mx-auto max-w-3xl space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-xl font-semibold text-ink">{vi ? 'Luật gộp đơn' : 'Sync rules'}</h1>
+          <PageHeader
+            className="items-center"
+            title={vi ? 'Luật gộp đơn' : 'Sync rules'}
+            titleExtra={
+              <>
               {settings ? (
                 <Badge tone={settings.isDefault ? 'default' : 'primary'}>
                   {settings.isDefault
@@ -275,35 +278,37 @@ export function OrderSyncSettingsPage() {
                 <span className="text-xs text-ink-tertiary">{formatDateTime(settings.updatedAt)}</span>
               ) : null}
               {!canSave && !loading ? <Badge>{vi ? 'Chỉ xem' : 'Read only'}</Badge> : null}
-            </div>
+              </>
+            }
+            actions={
             <Button className="h-9 min-h-0 text-xs" variant="secondary" onClick={() => void load()}>
               <RefreshCw className="h-3.5 w-3.5" />
               {vi ? 'Tải lại' : 'Refresh'}
             </Button>
-          </div>
+            }
+          />
 
-          {notice ? <p className="text-sm text-emerald-700">{notice}</p> : null}
-          {error ? <p className="text-sm text-red-600">{error}</p> : null}
+          {notice ? <p className="text-sm text-success">{notice}</p> : null}
+          {error ? <p className="text-sm text-danger">{error}</p> : null}
 
           {loading || !draft || !settings ? (
-            <div className="flex items-center gap-2 text-sm text-ink-muted">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              {vi ? 'Đang tải…' : 'Loading…'}
-            </div>
+            /* Tải lỗi thì chỉ còn thông báo lỗi ở trên, không giữ khung chờ. */
+            error && !loading ? null : (
+              <LoadingSkeleton label={vi ? 'Đang tải…' : 'Loading…'} rows={6} />
+            )
           ) : (
             <>
-              <section className="space-y-3 rounded-xl border border-hairline bg-surface-1 p-4">
+              <section className="space-y-3 rounded-lg border border-line bg-surface p-4">
                 <h2 className="text-sm font-semibold text-ink">{vi ? 'Đồng bộ' : 'Sync'}</h2>
                 <div className="grid gap-2 sm:grid-cols-2">
                   {draft.platforms.map((row) => (
                     <label
                       key={row.platform}
                       className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-sm ${
-                        row.autoSyncEnabled ? 'border-primary/40 bg-primary/5 text-ink' : 'border-hairline bg-canvas text-ink-muted'
+                        row.autoSyncEnabled ? 'border-primary/40 bg-primary/5 text-ink' : 'border-line bg-surface-sunken text-ink-muted'
                       }`}
                     >
-                      <input
-                        type="checkbox"
+                      <Checkbox
                         checked={row.autoSyncEnabled}
                         disabled={!canSave}
                         onChange={() =>
@@ -341,12 +346,11 @@ export function OrderSyncSettingsPage() {
                 </div>
               </section>
 
-              <section className="space-y-3 rounded-xl border border-hairline bg-surface-1 p-4">
+              <section className="space-y-3 rounded-lg border border-line bg-surface p-4">
                 <div className="flex items-center justify-between gap-3">
                   <h2 className="text-sm font-semibold text-ink">{vi ? 'Gộp đơn' : 'Merge'}</h2>
                   <label className="flex items-center gap-2 text-sm text-ink">
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       checked={draft.consolidationEnabled}
                       disabled={!canSave}
                       onChange={() => setDraft({ ...draft, consolidationEnabled: !draft.consolidationEnabled })}
@@ -385,7 +389,7 @@ export function OrderSyncSettingsPage() {
                 ) : null}
               </section>
 
-              <section className="space-y-3 rounded-xl border border-hairline bg-surface-1 p-4">
+              <section className="space-y-3 rounded-lg border border-line bg-surface p-4">
                 <h2 className="text-sm font-semibold text-ink">{vi ? 'Trạng thái' : 'Statuses'}</h2>
                 <div className="grid gap-4 lg:grid-cols-2">
                   <div className="space-y-2">
@@ -419,7 +423,7 @@ export function OrderSyncSettingsPage() {
               />
 
               {canSave ? (
-                <section className="space-y-3 rounded-xl border border-hairline bg-surface-1 p-4">
+                <section className="space-y-3 rounded-lg border border-line bg-surface p-4">
                   <label className="block space-y-1">
                     <span className="text-sm text-ink">{vi ? 'Ghi chú' : 'Note'}</span>
                     <Input
@@ -430,7 +434,7 @@ export function OrderSyncSettingsPage() {
                     />
                   </label>
                   {issues.length > 0 ? (
-                    <ul className="space-y-1 text-xs text-red-600">
+                    <ul className="space-y-1 text-xs text-danger">
                       {issues.map((issue) => (
                         <li key={issue}>{issue}</li>
                       ))}
@@ -438,7 +442,7 @@ export function OrderSyncSettingsPage() {
                   ) : null}
                   <div className="flex justify-end">
                     <Button className="h-9 min-h-0 text-xs" disabled={busy || issues.length > 0} onClick={() => void save()}>
-                      {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+                      {busy ? <Spinner label="" className="size-3.5" /> : null}
                       {vi ? 'Lưu' : 'Save'}
                     </Button>
                   </div>

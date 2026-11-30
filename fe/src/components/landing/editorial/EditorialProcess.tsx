@@ -49,19 +49,19 @@ function StepCard({
     <article
       ref={ref}
       id={`process-${step.id}`}
-      className="scroll-mt-28 border-l-2 border-[var(--ed-line)] pl-6"
+      className="scroll-mt-28 border-l-2 border-ed-line pl-6"
     >
       <div className="py-2">
-        <p className="ed-display m-0 mb-1 text-sm tabular-nums text-[var(--ed-muted)]">{step.id}</p>
+        <p className="ed-display m-0 mb-1 text-sm tabular-nums text-ed-muted">{step.id}</p>
         <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h3 className="m-0 text-2xl font-semibold tracking-tight text-[var(--ed-ink)]">
+          <h3 className="m-0 text-2xl font-semibold tracking-tight text-ed-ink">
             {step.title}
           </h3>
-          <span className="text-sm text-[var(--ed-muted)]">
+          <span className="text-sm text-ed-muted">
             {step.meta}
           </span>
         </div>
-        <p className="m-0 text-[15px] leading-relaxed text-[var(--ed-ink-soft)]">
+        <p className="m-0 text-[15px] leading-relaxed text-ed-ink-soft">
           {step.body}
         </p>
       </div>
@@ -91,15 +91,15 @@ export function EditorialProcess(): ReactNode {
                     className={[
                       'flex items-center gap-3 rounded-2xl px-3 py-3 no-underline transition-colors',
                       on
-                        ? 'bg-[var(--ed-ink)] text-white'
-                        : 'text-[var(--ed-muted)] hover:bg-black/[0.03] hover:text-[var(--ed-ink)]',
+                        ? 'bg-ed-ink text-white'
+                        : 'text-ed-muted hover:bg-black/[0.03] hover:text-ed-ink',
                     ].join(' ')}
                     onClick={() => setActive(i)}
                   >
                     <span
                       className={[
                         'ed-display text-lg tabular-nums',
-                        on ? 'text-[var(--ed-sage)]' : '',
+                        on ? 'text-ed-sage' : '',
                       ].join(' ')}
                     >
                       {step.id}

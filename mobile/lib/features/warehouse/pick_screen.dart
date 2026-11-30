@@ -282,7 +282,7 @@ class _PickScreenState extends ConsumerState<PickScreen> {
             padding: const EdgeInsets.only(bottom: 12),
             child: Text(
               'Số trên máy có thể cũ. Báo thiếu và hoàn tất cần có mạng.',
-              style: TextStyle(color: AppColors.warning, fontWeight: FontWeight.w600),
+              style: TextStyle(color: AppColors.warningText, fontWeight: FontWeight.w600),
             ),
           ),
         if (data.groupWarehouseInactive)
@@ -292,7 +292,7 @@ class _PickScreenState extends ConsumerState<PickScreen> {
               'Kho gắn với nhóm này đã ngừng hoạt động — đang xem kho khác.'
               '${lines.isNotEmpty && lines.every((l) => !l.hasBin) ? ' Kho này chưa gán ô cho hàng của nhóm, báo Admin.' : ''}'
               ' Nếu đã quét dở ở kho cũ, nhờ Admin bật lại kho đó.',
-              style: TextStyle(color: AppColors.warning, fontWeight: FontWeight.w600),
+              style: TextStyle(color: AppColors.warningText, fontWeight: FontWeight.w600),
             ),
           ),
         if (data.canChooseWarehouse && data.warehouses.length > 1)
@@ -356,7 +356,7 @@ class _PickScreenState extends ConsumerState<PickScreen> {
             padding: const EdgeInsets.only(bottom: 12),
             child: Text(
               blocked,
-              style: TextStyle(color: AppColors.warning, fontWeight: FontWeight.w600),
+              style: TextStyle(color: AppColors.warningText, fontWeight: FontWeight.w600),
             ),
           ),
         Row(
@@ -702,7 +702,7 @@ class _ConfirmPickSheetState extends State<_ConfirmPickSheet> {
               Text(
                 'Lấy từ ô ${b.binCode} (còn ${b.quantityOnHand}) thay ô chính ${line.binCode}',
                 textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.orange.shade800, fontWeight: FontWeight.w600),
+                style: TextStyle(color: AppColors.warningText, fontWeight: FontWeight.w600),
               ),
             const SizedBox(height: 4),
             Text(
@@ -741,7 +741,7 @@ class _ConfirmPickSheetState extends State<_ConfirmPickSheet> {
               Text(
                 reason,
                 textAlign: TextAlign.center,
-                style: TextStyle(color: AppColors.warning, fontWeight: FontWeight.w600),
+                style: TextStyle(color: AppColors.warningText, fontWeight: FontWeight.w600),
               )
             else
               FilledButton.icon(

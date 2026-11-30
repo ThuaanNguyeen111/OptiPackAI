@@ -39,7 +39,7 @@ export function EditorialNav(): ReactNode {
         <a
           href="#top"
           onClick={(e) => handleLandingHashClick(e, '#top')}
-          className="flex min-w-0 items-center gap-2 text-[var(--ed-ink)]"
+          className="flex min-w-0 items-center gap-2 text-ed-ink"
         >
           <BrandMark />
           <span className="hidden truncate text-sm font-semibold tracking-tight sm:inline">
@@ -53,7 +53,7 @@ export function EditorialNav(): ReactNode {
               key={link.href}
               href={link.href}
               onClick={(e) => handleLandingHashClick(e, link.href)}
-              className="shrink-0 rounded-full px-2.5 py-1.5 text-[12px] font-medium text-[var(--ed-ink-soft)] transition-colors hover:bg-[color-mix(in_srgb,var(--ed-sage)_55%,transparent)] hover:text-[var(--ed-ink)] sm:px-3 sm:text-[13px]"
+              className="shrink-0 rounded-full px-2.5 py-1.5 text-[12px] font-medium text-ed-ink-soft transition-colors hover:bg-ed-sage/55 hover:text-ed-ink sm:px-3 sm:text-[13px]"
             >
               {link.label}
             </a>

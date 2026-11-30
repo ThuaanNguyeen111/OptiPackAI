@@ -2,7 +2,8 @@ import type { ReactNode } from 'react'
 import { AlertTriangle, ChevronDown } from 'lucide-react'
 import type { BoxComparison, BoxComparisonRow } from '../../types/packing-plan'
 import { formatCurrency } from '../../utils/format'
-import { formatGAsKg } from '../../utils/units'
+import { formatGAsKg, gToKg } from '../../utils/units'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/Table'
 
 type CriterionKey = keyof NonNullable<BoxComparisonRow['criteria']>
 
@@ -29,7 +30,7 @@ const fmtScore = (n: number): string => n.toFixed(1)
 /** Số kiểu Việt (dấu phẩy thập phân) cho phép tính hiển thị. */
 const num = (n: number, vi: boolean): string =>
   n.toLocaleString(vi ? 'vi-VN' : 'en-US', { maximumFractionDigits: 1 })
-const kg = (g: number, vi: boolean): string => num(g / 1000, vi)
+const kg = (g: number, vi: boolean): string => num(gToKg(g), vi)
 const pct = (r: number): number => Math.round(r * 100)
 
 /** Số thật + phép tính ra điểm của 1 tiêu chí cho 1 thùng (kết quả lấy đúng điểm BE trả). */
@@ -101,8 +102,8 @@ function singleNote(row: BoxComparisonRow, itemCount: number | null, vi: boolean
 function Metric({ label, value, alert = false }: { label: string; value: string; alert?: boolean }): ReactNode {
   return (
     <div className="min-w-0">
-      <dt className="text-[11px] text-ink-subtle">{label}</dt>
-      <dd className={`font-mono text-[13px] tabular-nums ${alert ? 'font-semibold text-rose-600 dark:text-rose-400' : 'text-ink'}`}>
+      <dt className="text-xs text-ink-subtle">{label}</dt>
+      <dd className={`font-mono text-sm tabular-nums ${alert ? 'font-semibold text-danger' : 'text-ink'}`}>
         {value}
       </dd>
     </div>
@@ -122,12 +123,12 @@ function ScoringRules({
   const ranked = comparison.rows.filter((r) => r.eligible && r.criteria)
   const order = RANK_ORDER[comparison.prefer][vi ? 'vi' : 'en']
   return (
-    <details className="group rounded-lg border border-hairline text-xs">
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-lg px-3 py-2 font-medium text-ink hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden">
+    <details className="group rounded-lg border border-line text-xs">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-lg px-3 py-2 font-medium text-ink hover:bg-surface-alt focus-visible:outline-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden">
         {vi ? 'Cách chấm điểm' : 'How scores work'}
         <ChevronDown className="h-3.5 w-3.5 text-ink-subtle transition-transform group-open:rotate-180" aria-hidden />
       </summary>
-      <div className="space-y-3 border-t border-hairline px-3 py-2.5 leading-snug">
+      <div className="space-y-3 border-t border-line px-3 py-2.5 leading-snug">
         <section>
           <h4 className="font-medium text-ink">{vi ? 'Thứ hạng — quyết định chọn thùng' : 'Rank — what picks the box'}</h4>
           <p className="mt-0.5 text-ink-muted">
@@ -137,7 +138,7 @@ function ScoringRules({
             {order.map((label, i) => (
               <li key={label} className="flex items-center gap-1">
                 {i > 0 ? <span className="text-ink-subtle" aria-hidden>›</span> : null}
-                <span className="rounded bg-surface-2 px-1.5 py-0.5">{label}</span>
+                <span className="rounded bg-surface-alt px-1.5 py-0.5">{label}</span>
               </li>
             ))}
           </ol>
@@ -151,14 +152,14 @@ function ScoringRules({
               : 'Each criterion: the best box gets 10, others scale (formula in each cell). Total = weighted sum. Unusable boxes are not scored.'}
           </p>
           {ranked.length === 1 && ranked[0] ? (
-            <p className="mt-1.5 rounded-md bg-surface-2 px-2 py-1.5 leading-snug text-ink">
+            <p className="mt-1.5 rounded-md bg-surface-alt px-2 py-1.5 leading-snug text-ink">
               {singleNote(ranked[0], itemCount, vi)}
             </p>
           ) : null}
           {/* Màn hẹp: mỗi thùng một khối, tiêu chí xếp dọc — khỏi cuộn ngang. */}
           <div className="mt-2 space-y-2 sm:hidden">
             {ranked.map((r) => (
-              <div key={r.boxCode} className="rounded-md border border-hairline p-2">
+              <div key={r.boxCode} className="rounded-md border border-line p-2">
                 <p className="flex items-baseline justify-between gap-2">
                   <span className="font-mono font-semibold text-ink">{r.boxCode}</span>
                   <span className="font-mono tabular-nums text-ink">
@@ -167,7 +168,7 @@ function ScoringRules({
                   </span>
                 </p>
                 {r.criteria ? (
-                  <p className="font-mono text-[11px] text-ink-subtle">
+                  <p className="font-mono text-xs text-ink-subtle">
                     = {CRITERIA.map((c) => num(comparison.weights[c.key] * (r.criteria?.[c.key] ?? 0), vi)).join(' + ')}
                   </p>
                 ) : null}
@@ -175,18 +176,18 @@ function ScoringRules({
                   {CRITERIA.map((c) => {
                     const d = derivation(c.key, r, ranked, itemCount, vi)
                     return (
-                      <div key={c.key} className="flex items-start justify-between gap-2 border-t border-hairline pt-1">
+                      <div key={c.key} className="flex items-start justify-between gap-2 border-t border-line pt-1">
                         <dt className="min-w-0 text-ink">
                           {vi ? c.vi : c.en}{' '}
                           <span className="text-ink-subtle">{Math.round(comparison.weights[c.key] * 100)}%</span>
-                          <span className="block text-[11px] text-ink-muted">{d.value}</span>
+                          <span className="block text-xs text-ink-muted">{d.value}</span>
                         </dt>
                         <dd className="shrink-0 text-right">
                           <span className="block font-mono font-semibold text-ink">
                             {r.criteria ? fmtScore(r.criteria[c.key]) : '—'}
                           </span>
                           {d.formula ? (
-                            <span className="block font-mono text-[11px] text-ink-subtle">{d.formula}</span>
+                            <span className="block font-mono text-xs text-ink-subtle">{d.formula}</span>
                           ) : null}
                         </dd>
                       </div>
@@ -197,60 +198,60 @@ function ScoringRules({
             ))}
           </div>
           <div className="mt-1.5 hidden overflow-x-auto sm:block">
-          <table className="w-full min-w-[22rem] border-collapse">
-            <thead>
-              <tr className="text-left text-ink-subtle">
-                <th scope="col" className="py-1 pr-2 font-normal">{vi ? 'Tiêu chí' : 'Criterion'}</th>
-                <th scope="col" className="py-1 pr-2 text-right font-normal whitespace-nowrap">{vi ? 'Trọng số' : 'Weight'}</th>
+          <Table className="min-w-[22rem] text-xs">
+            <TableHeader className="[&_tr]:border-0">
+              <TableRow className="border-0 text-left text-ink-subtle hover:bg-transparent">
+                <TableHead scope="col" className="h-auto bg-transparent px-0 text-xs py-1 pr-2 font-normal">{vi ? 'Tiêu chí' : 'Criterion'}</TableHead>
+                <TableHead scope="col" className="h-auto bg-transparent px-0 text-xs py-1 pr-2 text-right font-normal whitespace-nowrap">{vi ? 'Trọng số' : 'Weight'}</TableHead>
                 {ranked.map((r) => (
-                  <th key={r.boxCode} scope="col" className="py-1 pl-5 text-right font-mono font-normal" title={r.boxName}>
+                  <TableHead key={r.boxCode} scope="col" className="h-auto bg-transparent px-0 text-xs py-1 pl-5 text-right font-mono font-normal" title={r.boxName}>
                     {r.boxCode}
-                  </th>
+                  </TableHead>
                 ))}
-              </tr>
-            </thead>
-            <tbody className="tabular-nums">
+              </TableRow>
+            </TableHeader>
+            <TableBody className="tabular-nums">
               {CRITERIA.map((c) => (
-                <tr key={c.key} className="border-t border-hairline">
-                  <th scope="row" className="min-w-[7.5rem] py-1.5 pr-2 text-left align-top font-normal text-ink">
+                <TableRow key={c.key} className="border-t border-b-0 border-line">
+                  <TableHead scope="row" className="h-auto bg-transparent px-0 text-xs min-w-30 whitespace-normal py-1.5 pr-2 text-left align-top font-normal text-ink">
                     {vi ? c.vi : c.en}
-                    <span className="block text-[11px] text-ink-subtle">{vi ? c.ruleVi : c.ruleEn}</span>
-                  </th>
-                  <td className="py-1 pr-2 text-right font-mono text-ink-muted">
+                    <span className="block text-xs text-ink-subtle">{vi ? c.ruleVi : c.ruleEn}</span>
+                  </TableHead>
+                  <TableCell className="h-auto bg-transparent px-0 text-xs py-1 pr-2 text-right font-mono text-ink-muted">
                     {Math.round(comparison.weights[c.key] * 100)}%
-                  </td>
+                  </TableCell>
                   {ranked.map((r) => {
                     const d = derivation(c.key, r, ranked, itemCount, vi)
                     return (
-                      <td key={r.boxCode} className="py-1.5 pl-5 text-right align-top">
+                      <TableCell key={r.boxCode} className="h-auto bg-transparent px-0 text-xs py-1.5 pl-5 text-right align-top">
                         <span className="block font-mono font-semibold text-ink">
                           {r.criteria ? fmtScore(r.criteria[c.key]) : '—'}
                         </span>
-                        <span className="block text-[11px] whitespace-nowrap text-ink-muted">{d.value}</span>
+                        <span className="block text-xs whitespace-nowrap text-ink-muted">{d.value}</span>
                         {d.formula ? (
-                          <span className="block font-mono text-[11px] whitespace-nowrap text-ink-subtle">{d.formula}</span>
+                          <span className="block font-mono text-xs whitespace-nowrap text-ink-subtle">{d.formula}</span>
                         ) : null}
-                      </td>
+                      </TableCell>
                     )
                   })}
-                </tr>
+                </TableRow>
               ))}
-              <tr className="border-t border-hairline font-semibold">
-                <th scope="row" className="py-1 pr-2 text-left text-ink">{vi ? 'Tổng' : 'Total'}</th>
-                <td className="py-1 pr-2 text-right font-mono text-ink-muted">100%</td>
+              <TableRow className="border-t border-line font-semibold">
+                <TableHead scope="row" className="h-auto bg-transparent px-0 text-xs py-1 pr-2 text-left text-ink">{vi ? 'Tổng' : 'Total'}</TableHead>
+                <TableCell className="h-auto bg-transparent px-0 text-xs py-1 pr-2 text-right font-mono text-ink-muted">100%</TableCell>
                 {ranked.map((r) => (
-                  <td key={r.boxCode} className="py-1.5 pl-5 text-right align-top">
+                  <TableCell key={r.boxCode} className="h-auto bg-transparent px-0 text-xs py-1.5 pl-5 text-right align-top">
                     <span className="block font-mono text-ink">{fmtScore(r.score)}</span>
                     {r.criteria ? (
-                      <span className="block font-mono text-[11px] font-normal whitespace-nowrap text-ink-subtle">
+                      <span className="block font-mono text-xs font-normal whitespace-nowrap text-ink-subtle">
                         {CRITERIA.map((c) => num(comparison.weights[c.key] * (r.criteria?.[c.key] ?? 0), vi)).join(' + ')}
                       </span>
                     ) : null}
-                  </td>
+                  </TableCell>
                 ))}
-              </tr>
-            </tbody>
-          </table>
+              </TableRow>
+            </TableBody>
+          </Table>
           </div>
         </section>
       </div>
@@ -283,7 +284,7 @@ export function BoxComparisonTable({
           : `Ranked by the solver's priority rules · ${String(usable.length)} usable, ${String(unusable.length)} unusable`}
       </p>
       {!comparison.scoresConsistent ? (
-        <p className="flex items-start gap-1.5 text-xs leading-snug text-amber-800 dark:text-amber-200">
+        <p className="flex items-start gap-1.5 text-xs leading-snug text-warning">
           <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
           {vi
             ? 'Có thùng điểm cao hơn mà xếp sau — dòng tô vàng ghi rõ nó thua ở tiêu chí nào. Thứ hạng quyết định, điểm chỉ để so nhanh.'
@@ -303,13 +304,13 @@ export function BoxComparisonTable({
             <li
               key={row.boxCode}
               className={`rounded-lg border px-3 py-2.5 text-xs ${
-                row.isChosen ? 'border-primary bg-primary/[0.06]' : 'border-hairline'
+                row.isChosen ? 'border-primary bg-primary/[0.06]' : 'border-line'
               }`}
             >
               <div className="flex items-start gap-2.5">
                 <span
                   className={`mt-px inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-mono text-xs font-semibold tabular-nums ${
-                    row.rank === 1 ? 'bg-primary text-white' : 'bg-surface-2 text-ink'
+                    row.rank === 1 ? 'bg-primary text-on-primary' : 'bg-surface-alt text-ink'
                   }`}
                   aria-label={vi ? `Hạng ${String(row.rank)}` : `Rank ${String(row.rank)}`}
                 >
@@ -317,26 +318,26 @@ export function BoxComparisonTable({
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                    <span className="text-[13px] font-semibold text-ink">{row.boxName}</span>
+                    <span className="text-sm font-semibold text-ink">{row.boxName}</span>
                     {(row.parcels ?? 1) > 1 ? (
-                      <span className="rounded border border-hairline-strong px-1.5 py-px font-mono text-[11px] font-semibold tabular-nums text-ink">
+                      <span className="rounded border border-line-strong px-1.5 py-px font-mono text-xs font-semibold tabular-nums text-ink">
                         × {row.parcels} {vi ? 'thùng' : 'boxes'}
                       </span>
                     ) : null}
                     {row.isChosen ? (
-                      <span className="rounded bg-primary px-1.5 py-px text-[11px] font-semibold text-white">
+                      <span className="rounded bg-primary px-1.5 py-px text-xs font-semibold text-on-primary">
                         {vi ? 'Đang dùng' : 'In use'}
                       </span>
                     ) : null}
                   </p>
-                  <p className="font-mono text-[11px] text-ink-muted">{row.boxCode}</p>
+                  <p className="font-mono text-xs text-ink-muted">{row.boxCode}</p>
                 </div>
                 <div className="shrink-0 text-right" title={vi ? 'Điểm tổng /10 — chỉ để so nhanh' : 'Score /10 — quick comparison only'}>
-                  <p className="font-mono text-[15px] leading-none font-semibold tabular-nums text-ink">
+                  <p className="font-mono text-base leading-none font-semibold tabular-nums text-ink">
                     {fmtScore(row.score)}
-                    <span className="text-[11px] font-normal text-ink-subtle">/10</span>
+                    <span className="text-xs font-normal text-ink-subtle">/10</span>
                   </p>
-                  <span className="mt-1.5 block h-1 w-14 overflow-hidden rounded-full bg-surface-2" aria-hidden>
+                  <span className="mt-1.5 block h-1 w-14 overflow-hidden rounded-full bg-surface-alt" aria-hidden>
                     <span
                       className="block h-full rounded-full bg-primary"
                       style={{ width: `${String(Math.max(0, Math.min(10, row.score)) * 10)}%` }}
@@ -344,7 +345,7 @@ export function BoxComparisonTable({
                   </span>
                 </div>
               </div>
-              <dl className="mt-2.5 grid grid-cols-4 gap-2 border-t border-hairline pt-2">
+              <dl className="mt-2.5 grid grid-cols-4 gap-2 border-t border-line pt-2">
                 <Metric
                   label={(row.parcels ?? 1) > 1 ? (vi ? 'Tổng cước' : 'Total billable') : vi ? 'Cước' : 'Billable'}
                   value={row.billableWeightG != null ? formatGAsKg(row.billableWeightG) : '—'}
@@ -368,7 +369,7 @@ export function BoxComparisonTable({
                 <p
                   className={`mt-1.5 flex items-start gap-1.5 leading-snug ${
                     inverted
-                      ? 'rounded bg-amber-50 px-1.5 py-1 text-amber-900 dark:bg-amber-950/40 dark:text-amber-100'
+                      ? 'rounded bg-warning-soft px-1.5 py-1 text-warning'
                       : 'text-ink-muted'
                   }`}
                 >
@@ -387,20 +388,20 @@ export function BoxComparisonTable({
       ) : null}
 
       {unusable.length > 0 ? (
-        <section className="rounded-lg border border-dashed border-hairline-strong px-3 py-2 text-xs">
+        <section className="rounded-lg border border-dashed border-line-strong px-3 py-2 text-xs">
           <h4 className="font-medium text-ink-muted">
             {vi ? `Không dùng được (${String(unusable.length)})` : `Unusable (${String(unusable.length)})`}
           </h4>
-          <ul className="mt-1 divide-y divide-hairline">
+          <ul className="mt-1 divide-y divide-line">
             {unusable.map((row) => (
               <li key={row.boxCode} className="py-1.5">
                 <p className="text-ink">
                   {row.boxName}
-                  <span className="ml-1.5 font-mono text-[11px] text-ink-subtle">{row.boxCode}</span>
+                  <span className="ml-1.5 font-mono text-xs text-ink-subtle">{row.boxCode}</span>
                 </p>
                 <p className="leading-snug text-ink-muted">{row.verdict}</p>
                 {row.parcels != null && row.billableWeightG != null ? (
-                  <p className="mt-0.5 font-mono text-[11px] tabular-nums text-ink-subtle">
+                  <p className="mt-0.5 font-mono text-xs tabular-nums text-ink-subtle">
                     {vi ? 'Nếu dùng' : 'If used'}: {row.parcels} {vi ? 'thùng' : 'box(es)'} · {vi ? 'cước' : 'billable'}{' '}
                     {formatGAsKg(row.billableWeightG)}
                     {row.packagingCostVnd != null ? ` · ${formatCurrency(row.packagingCostVnd)}` : ''}

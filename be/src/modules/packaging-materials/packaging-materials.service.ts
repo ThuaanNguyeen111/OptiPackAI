@@ -14,6 +14,7 @@ import { ReceiptOcrService } from '../receipt-ocr/receipt-ocr.service';
 import { materialIntakeFields, NOT_CHECKED, requireMaterialPhotos, type MaterialIntakeFields } from '../receipt-ocr/receipt-ocr.util';
 import type { SupplierReceiptEvidenceDto } from '../receipt-ocr/dto/supplier-receipt-evidence.dto';
 import type { OcrStatus } from '../receipt-ocr/schemas/receipt-ocr-scan.schema';
+import { cmToMm } from '../../common/utils/units';
 
 export interface ConsumptionResult {
   consumed: { materialCode: string; condition: 'new' | 'reused'; quantity: number; savingVnd: number }[];
@@ -85,7 +86,7 @@ export interface RecoveryResult {
  */
 /** AOFP-224 — trường riêng của túi niêm phong (cm trên form → mm cho engine). */
 function mailerFields(dto: CreatePackagingMaterialDto): Record<string, unknown> {
-  const mm = (cm: number | undefined): number => Math.round((cm ?? 0) * 10);
+  const mm = (cm: number | undefined): number => cmToMm(cm ?? 0);
   return {
     length_cm: dto.length_cm ?? null,
     width_cm: dto.width_cm ?? null,

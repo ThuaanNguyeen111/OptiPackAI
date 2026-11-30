@@ -286,11 +286,6 @@ body { font-family:'Be Vietnam Pro', Arial, sans-serif; font-weight:400; letter-
 /* 22/10/2026 — người bán hủy / giao thiếu, danh mục Admin */
 .order-seller-notice { margin:18px 0; padding:14px 16px; border:1px solid #e0b79c; background:#fbefe6; color:#6b3a20; font-size:13px; line-height:1.6; }
 .order-seller-notice p { margin:4px 0 0; }
-/* 27/11/2026 — giao thiếu chờ khách xác nhận + chờ bổ sung hàng */
-.order-short-confirm { border-color:#c9a27a; background:#fff7ec; }
-.order-short-actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:12px; }
-.order-short-actions .button { min-height:40px; padding:0 16px; }
-.order-backorder { border-color:#e3c46b; background:#fffbea; color:#5c4a10; }
 .order-item-short { color:#a2482a !important; font-size:12px; }
 .admin-warning { margin:6px 0 0; color:#a2482a; font-size:12px; line-height:1.5; }
 .admin-dim-grid { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:8px; }
@@ -347,14 +342,7 @@ body { font-family:'Be Vietnam Pro', Arial, sans-serif; font-weight:400; letter-
 /* 29/10/2026 — giao hỏa tốc */
 .delivery-option { display:flex; gap:10px; align-items:flex-start; padding:12px 14px; border:1px solid var(--line); background:#fff; cursor:pointer; }
 .delivery-option input { margin-top:4px; }
-.delivery-option.disabled { cursor:not-allowed; color:var(--muted); background:#f6f3ef; }
 .delivery-option-note { display:block; margin-top:4px; color:var(--muted); font-size:12px; line-height:1.5; }
-.order-status-express { color:#7a4b12; border-color:#e6c98f; background:#fdf5e4; }
-.order-status-late { color:#8a5a00; border-color:#e8c766; background:#fff6d6; }
-.order-express-box { margin:0 0 22px; padding:14px 16px; border:1px solid var(--line); background:#fff; font-size:14px; }
-.order-express-box p { margin:6px 0 0; }
-.order-express-box.late { border-color:#e8c766; background:#fff8dd; }
-.order-express-late { display:block; color:#8a5a00; }
 .admin-express table { width:100%; border-collapse:collapse; font-size:13px; }
 .admin-express th, .admin-express td { padding:8px 6px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; }
 .admin-express textarea { width:100%; min-height:180px; padding:10px; border:1px solid var(--line); font:13px/1.5 inherit; }
@@ -382,6 +370,20 @@ body { font-family:'Be Vietnam Pro', Arial, sans-serif; font-weight:400; letter-
 .shop-toggle input { width:16px; height:16px; accent-color:var(--ink); }
 .shop-sort { display:flex; align-items:center; gap:10px; font-size:13px; color:var(--muted); }
 .shop-sort select { min-width:180px; padding:9px 34px 9px 12px; color:var(--ink); border:1px solid var(--line); background:#fff; appearance:none; background-image:linear-gradient(45deg,transparent 50%,var(--ink) 50%),linear-gradient(135deg,var(--ink) 50%,transparent 50%); background-position:calc(100% - 17px) 50%,calc(100% - 12px) 50%; background-size:5px 5px; background-repeat:no-repeat; }
+.shop-layout { display:grid; grid-template-columns:240px minmax(0,1fr); gap:28px 56px; align-items:start; }
+.shop-sidebar { position:sticky; top:108px; }
+.shop-filter + .shop-filter { margin-top:36px; }
+.shop-filter h2 { margin:0 0 8px; color:var(--ink); font:15px Marcellus,serif; font-weight:400; letter-spacing:.04em; }
+.shop-filter ul { margin:0; padding:0; list-style:none; }
+.shop-filter button { display:flex; align-items:center; justify-content:space-between; gap:12px; width:100%; padding:11px 0; color:var(--ink); border:0; border-bottom:1px solid var(--line); background:none; text-align:left; font-size:14px; }
+.shop-filter button:hover { color:var(--accent); }
+.shop-filter button.is-active { font-weight:600; }
+.shop-filter button small { color:var(--muted); font-size:12px; font-weight:400; }
+.shop-results .shop-search { max-width:none; margin-bottom:8px; }
+.shop-results .shop-toolbar { align-items:center; margin-bottom:22px; }
+.shop-layout .product-grid { grid-template-columns:repeat(3,1fr); }
+.product-card.is-sold-out { opacity:.48; }
+.product-card.is-sold-out:hover { opacity:.72; }
 
 /* Ảnh sản phẩm: cùng tỉ lệ, cùng nền; ảnh nền trắng hoà vào nền ô nên lưới trông đều. */
 .product-grid { gap:34px 22px; }
@@ -404,7 +406,11 @@ body { font-family:'Be Vietnam Pro', Arial, sans-serif; font-weight:400; letter-
 .product-card-meta small { color:var(--muted); font-size:12px; white-space:nowrap; }
 .product-card.is-sold-out .product-image img { opacity:.55; }
 .empty .button { margin-top:16px; }
-@media (max-width:1100px) { .product-grid { grid-template-columns:repeat(3,1fr); } }
+@media (max-width:1100px) {
+  .product-grid, .shop-layout .product-grid { grid-template-columns:repeat(3,1fr); }
+  .shop-layout { grid-template-columns:1fr; }
+  .shop-sidebar { position:static; }
+}
 @media (max-width:800px) {
   .product-grid { grid-template-columns:repeat(2,1fr); gap:26px 12px; }
   .shop-search { max-width:none; }
@@ -418,4 +424,96 @@ body { font-family:'Be Vietnam Pro', Arial, sans-serif; font-weight:400; letter-
   .product-card-info h3 { font-size:17px; }
   .product-card-meta { flex-direction:column; gap:2px; }
   .product-quick { display:none; }
+}
+
+/* Trang chi tiết: ảnh khóa theo px (thu phóng làm đổi kích thước), hai cột nằm sát nhau. */
+.product-detail { width:100%; max-width:980px; grid-template-columns:440px minmax(0,1fr); justify-content:start; align-items:start; gap:20px 36px; }
+.gallery-layout { width:100%; max-width:440px; grid-template-columns:56px minmax(0,1fr); gap:10px; }
+.gallery-thumb { width:56px; }
+.gallery-main { height:460px; max-height:460px; aspect-ratio:auto; background:#f6f3ef; }
+.gallery-main img { object-fit:contain; }
+.detail-copy h1 { margin:2px 0 6px; font-size:32px; line-height:1.15; }
+.detail-price { font-size:18px; font-weight:600; }
+.detail-description { margin:10px 0 0; font-size:14px; line-height:1.6; }
+.variant-picker { display:flex; flex-direction:column; gap:14px; margin-top:16px; }
+.variant-group .variant-picker-label { margin-bottom:8px; }
+.variant-picker-label { display:block; margin-bottom:8px; color:var(--muted); font-size:11px; letter-spacing:.12em; text-transform:uppercase; }
+.variant-list { gap:8px; margin-top:0; }
+.variant-button { padding:6px 11px; font-size:13px; line-height:1.3; }
+.variant-button.sold-out,
+.variant-button.sold-out.selected { position:relative; overflow:hidden; color:#a39e97; background:#f3f0ec; border-color:#e4dfd9; opacity:.55; cursor:not-allowed; box-shadow:none; transform:none; pointer-events:none; }
+.variant-button.sold-out::after { position:absolute; inset:0; content:''; background:linear-gradient(to top right, transparent calc(50% - .6px), #c9c3bb, transparent calc(50% + .6px)); }
+.variant-button:disabled:hover { border-color:#e4dfd9; }
+.quantity-row { margin-top:16px; gap:14px; }
+.quantity-row .quantity-control { background:#fff; }
+.quantity-row .quantity-control input { width:32px; padding:0; }
+.stock-note { margin:10px 0 0; color:var(--muted); font-size:13px; line-height:1.5; }
+.button:disabled,
+.button:disabled:hover { color:#fff; background:#c8c3bc; border-color:#c8c3bc; box-shadow:none; transform:none; cursor:not-allowed; }
+.button:disabled::after { display:none; }
+.product-page { display:grid; grid-template-columns:minmax(0,980px) minmax(240px,300px); gap:36px 48px; align-items:start; justify-content:center; }
+.related-rail h2 { margin:4px 0 16px; font:22px Marcellus,serif; font-weight:400; }
+.related-list { display:flex; flex-direction:column; gap:12px; margin:0; padding:0; list-style:none; }
+.related-card { display:grid; grid-template-columns:72px minmax(0,1fr); gap:12px; align-items:center; padding:8px; color:inherit; text-decoration:none; border:1px solid var(--line); background:#fff; }
+.related-card:hover { border-color:#c9c2b8; }
+.related-thumb { position:relative; display:block; width:72px; height:88px; background:#f6f3ef; }
+.related-thumb img { object-fit:cover; }
+.related-copy { display:flex; flex-direction:column; gap:3px; min-width:0; }
+.related-copy small { color:var(--muted); font-size:10px; letter-spacing:.12em; text-transform:uppercase; }
+.related-copy strong { display:-webkit-box; overflow:hidden; -webkit-box-orient:vertical; -webkit-line-clamp:2; font-size:14px; font-weight:500; line-height:1.35; }
+.related-copy em { color:var(--ink); font-size:13px; font-style:normal; }
+.related-card.is-sold-out { opacity:.55; }
+.related-card.is-sold-out .related-copy em { color:var(--muted); }
+@media (max-width:1100px) {
+  .product-page { grid-template-columns:1fr; justify-content:stretch; }
+  .related-list { display:grid; grid-template-columns:1fr 1fr; }
+}
+@media (max-width:800px) {
+  .product-detail { grid-template-columns:1fr; justify-items:start; max-width:none; }
+  .gallery-layout { max-width:320px; }
+  .gallery-main { height:300px; max-height:300px; }
+  .detail-copy { width:100%; max-width:420px; }
+  .detail-copy h1 { font-size:28px; }
+}
+
+.hero { grid-template-columns:minmax(0,1fr) clamp(300px,36vw,540px); align-items:stretch; min-height:560px; }
+.hero-copy { padding:72px 7vw; }
+.hero-image { min-height:560px; }
+.hero-image img { object-fit:cover; object-position:center 8%; }
+.hero-image:hover img { transform:none; }
+.category-strip { grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+.category-tile,
+.category-tile:nth-child(n) { min-height:0; display:flex; align-items:baseline; gap:14px; padding:22px 22px; color:var(--ink); background:#fff; background-image:none; border:1px solid var(--line); text-decoration:none; filter:none; }
+.category-tile span { color:var(--muted); font-size:12px; letter-spacing:.14em; }
+.category-tile h3 { margin:0; color:var(--ink); font-size:32px; font-weight:500; line-height:1; }
+.category-tile::after { position:static; inset:auto; margin-left:auto; content:'→'; background:none; color:var(--muted); font-size:18px; transform:none; transition:transform .3s ease; }
+.category-tile:hover,
+.category-tile:hover h3 { filter:none; transform:none; border-color:#1a1a1a; }
+.category-tile:hover::after { transform:translateX(4px); }
+@media (max-width:800px) {
+  .hero-image { min-height:480px; }
+  .hero-image img { object-position:center 6%; }
+  .category-strip { grid-template-columns:1fr 1fr; }
+}
+
+.cart-link { position:relative; }
+.cart-count { animation:none; }
+.cart-link.is-bumped .cart-count { animation:aurelle-pop .45s cubic-bezier(.22,1,.36,1); }
+.cart-link.is-bumped svg { animation:cart-nudge .55s ease; }
+@keyframes cart-nudge { 40% { transform:translateY(-3px) scale(1.08); } 100% { transform:none; } }
+.quantity-row .button.is-added,
+.quantity-row .button.is-added:hover { color:#fff; background:#8d6a45; border-color:#8d6a45; }
+.cart-notice { position:fixed; top:108px; right:24px; z-index:40; display:grid; gap:12px; width:min(320px, calc(100vw - 32px)); padding:16px 16px 14px; background:#fff; border:1px solid var(--line); box-shadow:0 16px 40px rgba(38,37,34,.12); animation:cart-notice-in .35s ease; }
+.cart-notice p { margin:0; color:var(--muted); font-size:11px; letter-spacing:.14em; text-transform:uppercase; }
+.cart-notice-close { position:absolute; top:8px; right:8px; width:28px; height:28px; padding:0; color:var(--muted); background:none; border:0; font-size:20px; line-height:1; }
+.cart-notice-item { display:grid; grid-template-columns:56px minmax(0,1fr); gap:12px; align-items:center; }
+.cart-notice-thumb { position:relative; display:block; width:56px; height:70px; background:#f6f3ef; }
+.cart-notice-thumb img { object-fit:cover; }
+.cart-notice-item strong { display:block; font-size:14px; font-weight:500; line-height:1.35; }
+.cart-notice-item small { display:block; margin-top:4px; color:var(--muted); font-size:12px; }
+.cart-notice-link { display:block; padding:10px 12px; color:#fff; background:#1a1a1a; text-align:center; font-size:12px; letter-spacing:.12em; text-transform:uppercase; }
+.cart-notice-link:hover { background:#8d6a45; }
+@keyframes cart-notice-in { from { opacity:0; transform:translateY(-8px); } to { opacity:1; transform:none; } }
+@media (prefers-reduced-motion:reduce) {
+  .cart-notice, .cart-link.is-bumped .cart-count, .cart-link.is-bumped svg { animation:none; }
 }
