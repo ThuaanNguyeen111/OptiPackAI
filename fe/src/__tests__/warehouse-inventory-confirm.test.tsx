@@ -49,7 +49,7 @@ function renderInventory() {
 
 it('tải tồn kho của kho vừa chọn từ thanh trên', async () => {
   renderInventory()
-  await screen.findByText('AO-M')
+  await screen.findByText('A-1')
   const picker = within(screen.getByRole('banner', { name: 'Thanh trên' })).getByRole('button', { name: 'Kho' })
   fireEvent.keyDown(picker, { key: 'Enter' })
   fireEvent.click(await screen.findByRole('menuitemradio', { name: 'WH2 · Kho 2' }))
@@ -61,7 +61,7 @@ async function moveOverCapacity() {
   transfer.mockRejectedValueOnce(new ApiError(409, ['Ô đầy'], 'WH_BIN_OVER_CAPACITY'))
   transfer.mockResolvedValue(undefined)
   renderInventory()
-  fireEvent.click(await screen.findByText('AO-M'))
+  fireEvent.click(await screen.findByText('A-1'))
   fireEvent.mouseDown(screen.getByRole('tab', { name: 'Chuyển ô' }), { button: 0 })
   fireEvent.keyDown(await screen.findByRole('button', { name: 'Ô đích' }), { key: 'Enter' })
   fireEvent.click(await screen.findByRole('menuitemradio', { name: 'A-2' }))
