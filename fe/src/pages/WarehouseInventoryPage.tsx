@@ -244,7 +244,7 @@ export function WarehouseInventoryPage() {
         if (b.pickSequence !== null) return 1
         return a.binLabel.localeCompare(b.binLabel, 'en')
       })
-  }, [current, binById, zoneById, vi])
+  }, [current, binById, zoneById])
 
   const filteredRows = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -471,17 +471,16 @@ export function WarehouseInventoryPage() {
                         ['sku', vi ? 'Theo SKU' : 'By SKU'],
                       ] as const
                     ).map(([id, label]) => (
-                      <button
+                      <Button
                         key={id}
-                        type="button"
-                        className={cn(
-                          'cursor-pointer rounded px-2.5 py-1.5 font-medium',
-                          binView === id ? 'bg-primary text-white' : 'text-ink-muted hover:text-ink',
-                        )}
+                        variant={binView === id ? 'primary' : 'ghost'}
+                        size="sm"
+                        aria-pressed={binView === id}
+                        className="h-auto px-2.5 py-1.5 text-xs"
                         onClick={() => setBinView(id)}
                       >
                         {label}
-                      </button>
+                      </Button>
                     ))}
                   </div>
                   <div className="flex rounded-md border border-hairline p-0.5 text-xs">
@@ -494,19 +493,16 @@ export function WarehouseInventoryPage() {
                             ['full', vi ? 'Ô đầy' : 'Full'],
                           ] as const
                         ).map(([id, label]) => (
-                          <button
+                          <Button
                             key={id}
-                            type="button"
-                            className={cn(
-                              'cursor-pointer rounded px-2.5 py-1.5 font-medium',
-                              locationFilter === id
-                                ? 'bg-primary text-white'
-                                : 'text-ink-muted hover:text-ink',
-                            )}
+                            variant={locationFilter === id ? 'primary' : 'ghost'}
+                            size="sm"
+                            aria-pressed={locationFilter === id}
+                            className="h-auto px-2.5 py-1.5 text-xs"
                             onClick={() => setLocationFilter(id)}
                           >
                             {label}
-                          </button>
+                          </Button>
                         ))
                       : (
                           [
@@ -515,17 +511,16 @@ export function WarehouseInventoryPage() {
                             ['empty', vi ? 'SKU hết hàng tại ô' : 'SKU empty at bin'],
                           ] as const
                         ).map(([id, label]) => (
-                          <button
+                          <Button
                             key={id}
-                            type="button"
-                            className={cn(
-                              'cursor-pointer rounded px-2.5 py-1.5 font-medium',
-                              skuFilter === id ? 'bg-primary text-white' : 'text-ink-muted hover:text-ink',
-                            )}
+                            variant={skuFilter === id ? 'primary' : 'ghost'}
+                            size="sm"
+                            aria-pressed={skuFilter === id}
+                            className="h-auto px-2.5 py-1.5 text-xs"
                             onClick={() => setSkuFilter(id)}
                           >
                             {label}
-                          </button>
+                          </Button>
                         ))}
                   </div>
                 </div>
@@ -1542,14 +1537,14 @@ function LocationBinTable({
                     {binCodeLabel(bin.binCode, missing)}
                   </p>
                   {zone ? (
-                    <p className="text-[11px] text-ink-muted">
+                    <p className="text-xs text-ink-muted">
                       {vi ? 'Khu' : 'Zone'} {zone}
                     </p>
                   ) : null}
                 </TableCell>
                 <TableCell>
                   <Badge tone={occupancyTone(occupancy)}>{vi ? viLabel : enLabel}</Badge>
-                  {hint ? <p className="mt-1 text-[11px] text-ink-muted">{hint}</p> : null}
+                  {hint ? <p className="mt-1 text-xs text-ink-muted">{hint}</p> : null}
                 </TableCell>
                 <TableCell className="text-right text-xs text-ink">
                   {vi ? 'Tồn' : 'On hand'} {qty}
