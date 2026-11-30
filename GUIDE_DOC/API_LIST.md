@@ -465,7 +465,7 @@ Lỗi: `PKG_INVALID_MATERIAL_ID` (400), `PKG_MATERIAL_NOT_FOUND` (404), `PKG_MAT
 | GET    | `/categories`                  | Admin, Store Owner, Warehouse, Packaging | Cây danh mục 2 cấp                |
 | GET    | `/categories/:code`            | (như trên)                               | Chi tiết                          |
 | POST   | `/categories`                  | Admin                                    | Tạo (cấp 2 bắt buộc `size_scale`) |
-| PATCH  | `/categories/:code`            | Admin                                    | Tên + thang size                  |
+| PATCH  | `/categories/:code`            | Admin                                    | Tên + thang size. 🆕 **AOFP-368 (30/11/2026)**: nhận thêm `allow_over_capacity` (boolean, cả POST). `false` = giày/dép/túi → xếp vượt sức chứa ô bị chặn cứng `409 WH_BIN_OVER_CAPACITY_HARD`. Response có `allowOverCapacity` |
 | DELETE | `/categories/:code`            | Admin                                    | Vô hiệu hóa                       |
 | POST   | `/categories/:code/reactivate` | Admin                                    | Kích hoạt lại                     |
 

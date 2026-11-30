@@ -27,6 +27,10 @@ export const WAREHOUSE_ERROR_CODES = {
   INVALID_RACK_LAYOUT: 'WH_INVALID_RACK_LAYOUT', // tầng trùng, số màu != số ô...
   SIZE_NOT_IN_SCALE: 'WH_SIZE_NOT_IN_SCALE', // size không thuộc thang size của danh mục
   BIN_OVER_CAPACITY: 'WH_BIN_OVER_CAPACITY', // vượt sức chứa ô (gửi force=true để bỏ qua)
+  // AOFP-368 — hàng cứng (danh mục allow_over_capacity=false: giày, dép, túi) vượt sức chứa: chặn, force KHÔNG có tác dụng
+  BIN_OVER_CAPACITY_HARD: 'WH_BIN_OVER_CAPACITY_HARD', // 409
+  // AOFP-368 — 1 ô chỉ chứa 1 mã SKU: ô đang có hàng của mã khác (không có force)
+  BIN_HAS_OTHER_SKU: 'WH_BIN_HAS_OTHER_SKU', // 409
   // K2 rà soát (26/09/2026)
   ZONE_V2_USE_RACKS: 'WH_ZONE_V2_USE_RACKS', // gọi generate kiểu cũ trong khu chuẩn mới
   BIN_HAS_STOCK_DESIGNATION: 'WH_BIN_HAS_STOCK_DESIGNATION', // đổi danh mục/size/màu của ô đang có hàng
