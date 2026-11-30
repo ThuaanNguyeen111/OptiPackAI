@@ -22,6 +22,13 @@ export type PrimitiveFinish = (typeof PRIMITIVE_FINISHES)[number];
 export const PRIMITIVE_CLOSURES = ['screw', 'flip', 'pump', 'dropper', 'spray'] as const;
 export type PrimitiveClosure = (typeof PRIMITIVE_CLOSURES)[number];
 
+/** Mô hình dùng cho SKU sản phẩm hay cho vật tư đóng gói (thùng, túi niêm phong, chống sốc). Thiếu = product. */
+export const MODEL_USED_FOR = ['product', 'material'] as const;
+export type ModelUsedFor = (typeof MODEL_USED_FOR)[number];
+/** Loại vật tư mà mô hình vật tư thay hình (túi zip dựng bằng code nên không có). */
+export const MATERIAL_MODEL_KINDS = ['box', 'mailer', 'cushioning'] as const;
+export type MaterialModelKind = (typeof MATERIAL_MODEL_KINDS)[number];
+
 export const CREDIT_TYPES = ['self_made', 'supplier', 'external'] as const;
 export type CreditType = (typeof CREDIT_TYPES)[number];
 
@@ -89,6 +96,8 @@ export class ProductModel {
   /** Chỉ với source = category: loại sản phẩm mà mô hình có sẵn này đại diện (khoá migrate). */
   @Prop({ type: String, enum: [...PRODUCT_CATEGORY_VALUES, null], default: null })
   category_key!: ProductCategory | null;
+  @Prop({ type: String, enum: MODEL_USED_FOR, default: 'product' }) used_for?: ModelUsedFor;
+  @Prop({ type: String, enum: [...MATERIAL_MODEL_KINDS, null], default: null }) material_kind?: MaterialModelKind | null;
   /** +1 mỗi lần thay file / sửa thông số — kế hoạch đã lưu chụp số này. */
   @Prop({ type: Number, default: 1, min: 1 }) version!: number;
   @Prop({ type: ModelFileSchema, default: null }) file!: ModelFile | null;

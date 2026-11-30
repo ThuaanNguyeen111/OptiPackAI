@@ -28,7 +28,7 @@ import {
   type ModelSource,
   type PrimitiveClosure,
   type PrimitiveFinish,
-  type PrimitiveShape,
+  type PrimitiveShape, MATERIAL_MODEL_KINDS, MODEL_USED_FOR, type MaterialModelKind, type ModelUsedFor,
 } from '../schemas/product-model.schema';
 import { PRODUCT_CATEGORY_VALUES, type ProductCategory } from '../../../common/enums/product-category.enum';
 
@@ -128,6 +128,16 @@ export class UploadModelDto {
   @ValidateNested()
   @Type(() => ModelCreditDto)
   credit!: ModelCreditDto;
+
+  @ApiPropertyOptional({ enum: MODEL_USED_FOR, default: 'product' })
+  @IsOptional()
+  @IsIn(MODEL_USED_FOR, { message: 'used_for phải là product hoặc material' })
+  used_for?: ModelUsedFor;
+
+  @ApiPropertyOptional({ enum: MATERIAL_MODEL_KINDS, description: 'Bắt buộc khi used_for = material' })
+  @IsOptional()
+  @IsIn(MATERIAL_MODEL_KINDS, { message: 'material_kind phải là box, mailer hoặc cushioning' })
+  material_kind?: MaterialModelKind;
 }
 
 export class UpdateModelDto {
@@ -173,6 +183,16 @@ export class ListModelsQueryDto {
   @IsOptional()
   @IsIn(['active', 'retired', 'all'])
   status?: 'active' | 'retired' | 'all';
+
+  @ApiPropertyOptional({ enum: MODEL_USED_FOR })
+  @IsOptional()
+  @IsIn(MODEL_USED_FOR)
+  used_for?: ModelUsedFor;
+
+  @ApiPropertyOptional({ enum: MATERIAL_MODEL_KINDS })
+  @IsOptional()
+  @IsIn(MATERIAL_MODEL_KINDS)
+  material_kind?: MaterialModelKind;
 
   @ApiPropertyOptional({ description: 'true = chỉ mô hình chưa SKU nào dùng' })
   @IsOptional()

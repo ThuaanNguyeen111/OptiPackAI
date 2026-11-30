@@ -6,6 +6,9 @@ import type { PackingItemModel } from '../types/packing-plan'
 export type ProductModelSource = 'category' | 'upload' | 'primitive'
 export type ProductModelKind = 'garment' | 'rigid'
 export type CreditType = 'self_made' | 'supplier' | 'external'
+/** Mô hình cho SKU sản phẩm hay cho vật tư đóng gói. */
+export type ModelUsedFor = 'product' | 'material'
+export type MaterialModelKind = 'box' | 'mailer' | 'cushioning'
 
 export type ProductModelRow = {
   id: string
@@ -13,6 +16,8 @@ export type ProductModelRow = {
   source: ProductModelSource
   sourceLabel: string
   kind: ProductModelKind
+  usedFor: ModelUsedFor
+  materialKind: MaterialModelKind | null
   categoryKey: string | null
   version: number
   status: 'active' | 'retired'
@@ -23,6 +28,8 @@ export type ProductModelRow = {
   credit: { type: CreditType; url: string | null; license: string | null } | null
   snapshot: PackingItemModel
   usageCount: number | null
+  /** Số mã vật tư đang gắn mô hình này. */
+  materialCount: number | null
 }
 
 export type ModelSuggestion = { reason: 'same_product' | 'same_style' | 'category'; sellerSku: string | null; model: ProductModelRow }
@@ -41,12 +48,16 @@ export async function listProductModels(query: {
   source?: ProductModelSource
   status?: 'active' | 'retired' | 'all'
   unused?: boolean
+  usedFor?: ModelUsedFor
+  materialKind?: MaterialModelKind
 } = {}): Promise<{ items: ProductModelRow[]; total: number }> {
   const params = new URLSearchParams({ limit: '200' })
   if (query.q) params.set('q', query.q)
   if (query.source) params.set('source', query.source)
   if (query.status) params.set('status', query.status)
   if (query.unused) params.set('unused', 'true')
+  if (query.usedFor) params.set('used_for', query.usedFor)
+  if (query.materialKind) params.set('material_kind', query.materialKind)
   return unwrap(await apiRequest<unknown>(`/product-models?${params.toString()}`, { auth: true }))
 }
 
@@ -87,12 +98,18 @@ export async function uploadProductModel(input: {
   name: string
   kind: ProductModelKind
   credit: { type: CreditType; url?: string | null; license?: string | null }
+  /** Mô hình vật tư: kind bị bỏ qua (server coi là hàng cứng). */
+  materialKind?: MaterialModelKind
 }): Promise<ProductModelRow> {
   const form = new FormData()
   form.append('file', input.file, input.file.name)
   form.append('name', input.name)
   form.append('kind', input.kind)
   form.append('credit', JSON.stringify(input.credit))
+  if (input.materialKind) {
+    form.append('used_for', 'material')
+    form.append('material_kind', input.materialKind)
+  }
   return unwrap(await apiRequest<unknown>('/product-models/upload', { method: 'POST', body: form, auth: true, timeoutMs: 90_000 }))
 }
 
@@ -113,7 +130,10 @@ export async function setProductModelStatus(id: string, retired: boolean): Promi
 export type ModelHistoryEntry = { version: number; replacedAt: string; snapshot: PackingItemModel }
 export type ProductModelDetail = ProductModelRow & {
   history: ModelHistoryEntry[]
-  usedBy: { id: string; platform: string; shopId: string; sellerSku: string; productCategory: string | null }[]
+  usedBy: { id: string; platform: string; shopId: string; sellerSku: string; productName: string | null; productCategory: string | null }[]
+  /** Tổng SKU đang dùng (usedBy chỉ trả tối đa 500). */
+  usedByTotal: number
+  materials: { code: string; name: string; kind: string }[]
 }
 
 export async function getProductModel(id: string): Promise<ProductModelDetail> {

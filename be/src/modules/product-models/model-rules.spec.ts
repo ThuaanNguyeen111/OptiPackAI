@@ -23,6 +23,13 @@ describe('AOFP-352 — mô hình hợp loại SKU', () => {
     expect(modelCategoryMismatch(ProductCategory.OTHER, garment)).not.toBeNull();
   });
 
+  it('mô hình vật tư (thùng, túi, chống sốc) không gắn cho SKU nào', () => {
+    const carton = { ...upload, used_for: 'material' as const };
+    expect(modelCategoryMismatch(ProductCategory.OTHER, carton)).not.toBeNull();
+    expect(modelCategoryMismatch(null, carton)).not.toBeNull();
+    expect(modelCategoryMismatch(ProductCategory.OTHER, { ...upload, used_for: 'product' as const })).toBeNull();
+  });
+
   it('nhãn nguồn: hộp không bo góc là hình đại diện', () => {
     const box = { source: 'primitive' as const, kind: 'rigid' as const, has_fold_rig: false, primitive: { shape: 'box', corner_radius_pct: 0 } };
     expect(isPlaceholderBox(box.primitive)).toBe(true);

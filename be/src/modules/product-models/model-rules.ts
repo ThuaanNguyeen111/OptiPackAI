@@ -8,6 +8,7 @@ export interface ModelLike {
   kind: ModelKind;
   has_fold_rig: boolean;
   auto_fold?: boolean;
+  used_for?: 'product' | 'material';
   primitive?: { shape: string; corner_radius_pct?: number | null } | null;
 }
 
@@ -16,6 +17,7 @@ export interface ModelLike {
  * Quần áo cần file có clip gập + túi zip (hướng dẫn gập chạy từ clip trong file); túi xách cần dáng thật.
  */
 export function modelCategoryMismatch(category: string | null | undefined, model: ModelLike): string | null {
+  if (model.used_for === 'material') return 'Mô hình vật tư (thùng, túi, chống sốc) không gắn cho SKU sản phẩm.';
   if (category && FLAT_CATEGORIES.has(category)) {
     if (model.source === 'primitive' || model.kind !== 'garment' || !(model.has_fold_rig || model.auto_fold)) {
       return 'Quần áo cần mô hình có bước gập và túi zip — chọn mô hình theo loại, mô hình riêng có xương gập hoặc file áo trải phẳng (tự tạo bước gập).';

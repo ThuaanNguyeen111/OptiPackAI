@@ -6,6 +6,7 @@ import {
   ChevronDown,
   History,
   Loader2,
+  Upload,
   Pencil,
   Plus,
   RefreshCw,
@@ -71,7 +72,9 @@ import {
 import { PortalTopBar } from '../components/portal/PortalTopBar'
 import { CushionFramePreview } from '../components/packing/CushionFramePreview'
 import { cushionMotion } from '../components/packing/scene/material-look'
-import { resetMaterialLooks } from '../components/packing/use-packaging-models'
+import { resetMaterialLooks, resetPackagingModels } from '../components/packing/use-packaging-models'
+import { listProductModels, uploadProductModel, type MaterialModelKind, type ProductModelRow } from '../api/product-models.api'
+import { Select } from '../components/ui/Select'
 import { BagFramePreview } from '../components/packing/BagFramePreview'
 import { CartonFramePreview } from '../components/packing/CartonFramePreview'
 import { CARTON_FRAME, boxModelFor } from '../components/packing/product-models'
@@ -2170,7 +2173,6 @@ function MaterialModelButton({
             carton={carton}
             bag={bag}
             cushionType={cushionType}
-            onDone={() => setOpen(false)}
           />
         </Modal>
       ) : null}
@@ -2181,6 +2183,7 @@ function MaterialModelButton({
 /** Mô hình thư viện đang gắn đè + cấu hình đã lưu của mã (undefined = đang tải). */
 function useFrameState(code: string) {
   const [override, setOverride] = useState<PackagingModelEntry | null | undefined>(undefined)
+  const [tick, setTick] = useState(0)
   const [saved, setSaved] = useState<MaterialLook | undefined>(undefined)
   const [error, setError] = useState('')
 
@@ -2202,9 +2205,9 @@ function useFrameState(code: string) {
     return () => {
       alive = false
     }
-  }, [code])
+  }, [code, tick])
 
-  return { override, saved, setSaved, error, setError }
+  return { override, saved, setSaved, error, setError, reload: () => setTick((t) => t + 1) }
 }
 
 function foldLabel(kind: FrameKind, cushionType: string | undefined, vi: boolean): string {
@@ -2237,7 +2240,6 @@ function FrameModelPanel({
   carton,
   bag,
   cushionType,
-  onDone,
 }: {
   vi: boolean
   code: string
@@ -2246,9 +2248,8 @@ function FrameModelPanel({
   carton?: PackagingBox
   bag?: { widthMm: number; lengthMm: number }
   cushionType?: string
-  onDone: () => void
 }) {
-  const { override, saved, setSaved, error, setError } = useFrameState(code)
+  const { override, saved, setSaved, error, setError, reload } = useFrameState(code)
   const [draft, setDraft] = useState<MaterialLook | null>(null)
   // Màu gốc của file đang xem — ô chọn màu hiện màu này khi chưa đổi màu.
   const [baseColor, setBaseColor] = useState<string | null>(null)
@@ -2283,11 +2284,13 @@ function FrameModelPanel({
       setDraft(null)
     }, tx(vi, 'Đã lưu cấu hình. Hướng dẫn đóng gói 3D dùng cấu hình này từ lần mở sau.', 'Saved.'))
 
-  const resetToFrame = () =>
+  // Gắn / bỏ mô hình riêng: hướng dẫn đóng gói vẽ bằng hình này thay cho khung chung.
+  const attach = (modelId: string | null, done: string) =>
     void run(async () => {
-      await setPackagingMaterialModel(code, null)
-      onDone()
-    }, '')
+      await setPackagingMaterialModel(code, modelId)
+      resetPackagingModels()
+      reload()
+    }, done)
 
   const frameName =
     kind === 'box'
@@ -2347,16 +2350,7 @@ function FrameModelPanel({
     <div className="grid gap-4 whitespace-normal text-left md:grid-cols-[minmax(0,1fr)_260px]">
       <div className="space-y-3">
         {override ? (
-          <Alert
-            tone="warning"
-            actions={
-              canManage ? (
-                <Button variant="secondary" size="sm" disabled={busy} onClick={resetToFrame}>
-                  {tx(vi, `Bỏ, dùng ${frameName}`, 'Remove, use shared frame')}
-                </Button>
-              ) : null
-            }
-          >
+          <Alert tone="info">
             {tx(
                 vi,
                 `Mã này đang gắn mô hình «${override.model.name}» thay cho ${frameName}. Hướng dẫn 3D đang vẽ bằng hình đó.`,
@@ -2374,6 +2368,19 @@ function FrameModelPanel({
           ))}
         </dl>
         <p className="text-xs text-ink-muted">{note}</p>
+        {kind !== 'zip' ? (
+          <MaterialModelSource
+            vi={vi}
+            code={code}
+            kind={kind}
+            frameName={frameName}
+            currentId={override?.model.id ?? null}
+            canManage={canManage}
+            busy={busy}
+            onAttach={attach}
+            onError={setError}
+          />
+        ) : null}
       </div>
       <LookEditor
         vi={vi}
@@ -2392,6 +2399,121 @@ function FrameModelPanel({
         <p className={cn('text-xs md:col-span-2', error ? 'text-danger' : 'text-success')}>{error || notice}</p>
       ) : null}
     </div>
+  )
+}
+
+/**
+ * Hình dùng trong hướng dẫn cho 1 mã vật tư: khung chung (mặc định) hoặc một mô hình vật tư cùng loại
+ * trong thư viện. Tải GLB mới ngay tại đây thì mô hình vào thư viện (dùng cho vật tư) rồi gắn luôn.
+ */
+function MaterialModelSource({
+  vi,
+  code,
+  kind,
+  frameName,
+  currentId,
+  canManage,
+  busy,
+  onAttach,
+  onError,
+}: {
+  vi: boolean
+  code: string
+  kind: MaterialModelKind
+  frameName: string
+  currentId: string | null
+  canManage: boolean
+  busy: boolean
+  onAttach: (modelId: string | null, done: string) => void
+  onError: (message: string) => void
+}) {
+  const [models, setModels] = useState<ProductModelRow[] | null>(null)
+  const [uploading, setUploading] = useState(false)
+  const fileInput = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    let alive = true
+    listProductModels({ usedFor: 'material', materialKind: kind, status: 'active' })
+      .then((r) => {
+        if (alive) setModels(r.items)
+      })
+      .catch((err: unknown) => {
+        if (!alive) return
+        setModels([])
+        onError(formatApiError(err))
+      })
+    return () => {
+      alive = false
+    }
+  }, [kind, currentId, onError])
+
+  async function upload(file: File) {
+    setUploading(true)
+    try {
+      const created = await uploadProductModel({
+        file,
+        name: `${code} · ${file.name.replace(/\.glb$/i, '')}`.slice(0, 80),
+        kind: 'rigid',
+        credit: { type: 'self_made' },
+        materialKind: kind,
+      })
+      onAttach(created.id, tx(vi, `Đã tải lên và gắn «${created.name}».`, 'Uploaded and attached.'))
+    } catch (err) {
+      onError(formatApiError(err))
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  const options = [
+    { value: '', label: tx(vi, `Dùng ${frameName} (mặc định)`, 'Shared frame (default)') },
+    ...(models ?? []).map((m) => ({ value: m.id, label: m.name, hint: m.version > 1 ? `v${String(m.version)}` : undefined })),
+  ]
+  // Mô hình đang gắn đã ngừng dùng vẫn phải hiện tên trong ô chọn.
+  if (currentId && models && !models.some((m) => m.id === currentId)) options.push({ value: currentId, label: tx(vi, 'Mô hình đang gắn (đã ngừng dùng)', 'Attached (retired)'), hint: undefined })
+
+  return (
+    <section className="space-y-2 border-t border-line pt-3" aria-label={tx(vi, 'Hình dùng trong hướng dẫn', 'Model in guide')}>
+      <div className="flex flex-wrap items-end gap-2">
+        <Select
+          label={tx(vi, 'Hình dùng trong hướng dẫn', 'Model in packing guide')}
+          wrapperClassName="min-w-56 flex-1"
+          value={currentId ?? ''}
+          disabled={!canManage || busy || uploading || models === null}
+          onChange={(v) =>
+            onAttach(v || null, v ? tx(vi, 'Đã gắn mô hình riêng cho mã này.', 'Model attached.') : tx(vi, `Đã về ${frameName}.`, 'Back to the shared frame.'))
+          }
+          options={options}
+        />
+        {canManage ? (
+          <>
+            <Button variant="secondary" icon={<Upload />} loading={uploading} disabled={busy} onClick={() => fileInput.current?.click()}>
+              {tx(vi, 'Tải GLB mới', 'Upload GLB')}
+            </Button>
+            <input
+              ref={fileInput}
+              type="file"
+              accept=".glb,model/gltf-binary"
+              className="sr-only"
+              tabIndex={-1}
+              aria-hidden
+              onChange={(e) => {
+                const f = e.target.files?.[0]
+                e.target.value = ''
+                if (f) void upload(f)
+              }}
+            />
+          </>
+        ) : null}
+      </div>
+      <p className="text-xs text-ink-muted">
+        {tx(
+          vi,
+          'Danh sách chỉ có mô hình vật tư cùng loại trong thư viện (Cấu hình kho → Mô hình 3D → Vật tư đóng gói). File GLB đơn vị mét, ≤ 10 MB.',
+          'Lists material models of the same kind from the library. GLB in meters, ≤ 10 MB.',
+        )}
+      </p>
+    </section>
   )
 }
 

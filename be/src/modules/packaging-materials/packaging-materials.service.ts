@@ -193,12 +193,15 @@ export class PackagingMaterialsService {
    * Chỉ là hình hiển thị trong hướng dẫn đóng gói; engine chọn thùng không đọc trường này.
    */
   async setModel(code: string, modelId: string | null): Promise<PackagingMaterialDocument> {
-    await this.get(code);
+    const material = await this.get(code);
     let id: Types.ObjectId | null = null;
     if (modelId) {
       id = new Types.ObjectId(modelId);
       const model = await this.models().exists({ _id: id, status: 'active' });
       if (!model) this.fail(E.MODEL_NOT_USABLE, 'Mô hình 3D không tồn tại hoặc đã ngừng dùng.', HttpStatus.BAD_REQUEST);
+      // Chỉ nhận mô hình vật tư cùng loại (thùng ↔ thùng…) — mô hình áo / giày không thay được hình thùng.
+      const fits = await this.models().exists({ _id: id, used_for: 'material', material_kind: material.kind });
+      if (!fits) this.fail(E.MODEL_NOT_USABLE, 'Chỉ gắn được mô hình vật tư cùng loại với mã này.', HttpStatus.BAD_REQUEST);
     }
     return (await this.materialModel.findOneAndUpdate({ code }, { $set: { model_id: id } }, { returnDocument: 'after' })) ?? (await this.get(code));
   }

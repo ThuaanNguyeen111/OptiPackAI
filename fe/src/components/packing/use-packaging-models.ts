@@ -27,6 +27,11 @@ export function toModelUrls(entries: PackagingModelEntry[], materialCodes: (stri
 // shortcut: tải 1 lần mỗi lần mở trang; Admin đổi mô hình thì nhân viên tải lại trang mới thấy — đủ vì vật tư hiếm khi đổi hình.
 let cached: Promise<PackagingModelEntry[]> | null = null
 
+/** Trang Vật liệu gọi sau khi gắn / bỏ mô hình riêng để cảnh 3D cùng phiên đọc lại. */
+export function resetPackagingModels(): void {
+  cached = null
+}
+
 export function usePackagingModels(): PackagingModelEntry[] | null {
   const [entries, setEntries] = useState<PackagingModelEntry[] | null>(null)
   useEffect(() => {

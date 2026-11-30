@@ -182,7 +182,7 @@ export function ModelPicker({
   useEffect(() => {
     let alive = true
     // Lấy cả mô hình đã ngừng dùng: SKU đang gắn mô hình đã ngừng phải giữ nguyên (AC11), không bị tự đổi.
-    Promise.all([listProductModels({ status: 'all' }), getModelSuggestions(productMasterId).catch(() => [])])
+    Promise.all([listProductModels({ status: 'all', usedFor: 'product' }), getModelSuggestions(productMasterId).catch(() => [])])
       .then(([list, sugg]) => {
         if (!alive) return
         setModels(list.items)

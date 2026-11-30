@@ -1,7 +1,7 @@
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { createHash } from 'crypto';
-import { Model, Types } from 'mongoose';
+import { Model, Types, type mongo } from 'mongoose';
 import { AppException } from '../../common/exceptions/app-exception';
 import type { ProductCategory } from '../../common/enums/product-category.enum';
 import { ProductMaster, type ProductMasterDocument } from '../product-master/schemas/product-master.schema';
@@ -18,6 +18,8 @@ import {
   type PrimitiveShape,
   type ProductModelDocument,
 } from './schemas/product-model.schema';
+
+interface MaterialRef { code: string; name: string; kind: string; model_id?: Types.ObjectId | null }
 
 export const MAX_MODEL_BYTES = 10 * 1024 * 1024;
 
@@ -79,13 +81,15 @@ export function toSnapshot(
   };
 }
 
-export function toModelResponse(m: ProductModelLean, usageCount?: number): Record<string, unknown> {
+export function toModelResponse(m: ProductModelLean, usageCount?: number, materialCount?: number): Record<string, unknown> {
   return {
     id: m._id.toString(),
     name: m.name,
     source: m.source,
     sourceLabel: modelSourceLabel(m),
     kind: m.kind,
+    usedFor: m.used_for ?? 'product',
+    materialKind: m.material_kind ?? null,
     categoryKey: m.category_key ?? null,
     version: m.version,
     status: m.status,
@@ -95,6 +99,7 @@ export function toModelResponse(m: ProductModelLean, usageCount?: number): Recor
     credit: m.credit ?? null,
     snapshot: toSnapshot(m),
     usageCount: usageCount ?? null,
+    materialCount: materialCount ?? null,
     createdAt: m.created_at ?? null,
     updatedAt: m.updated_at ?? null,
   };
@@ -144,6 +149,18 @@ export class ProductModelsService {
     return new Map(rows.map((r) => [r._id.toString(), r.n]));
   }
 
+  /** Vật tư đang gắn mô hình — đọc thẳng collection để không phụ thuộc PackagingMaterialsModule. */
+  private materials(): mongo.Collection<MaterialRef> {
+    return this.modelModel.db.collection<MaterialRef>('packaging_materials');
+  }
+
+  private async materialCounts(ids: Types.ObjectId[]): Promise<Map<string, number>> {
+    const rows = await this.materials()
+      .aggregate<{ _id: Types.ObjectId; n: number }>([{ $match: { model_id: { $in: ids } } }, { $group: { _id: '$model_id', n: { $sum: 1 } } }])
+      .toArray();
+    return new Map(rows.map((r) => [r._id.toString(), r.n]));
+  }
+
   async list(query: ListModelsQueryDto): Promise<{ items: Record<string, unknown>[]; total: number; page: number; limit: number }> {
     const page = query.page ?? 1;
     const limit = query.limit ?? 50;
@@ -151,6 +168,9 @@ export class ProductModelsService {
     const status = query.status ?? 'active';
     if (status !== 'all') filter.status = status;
     if (query.source) filter.source = query.source;
+    if (query.used_for === 'material') filter.used_for = 'material';
+    if (query.used_for === 'product') filter.used_for = { $ne: 'material' };
+    if (query.material_kind) filter.material_kind = query.material_kind;
     if (query.q?.trim()) filter.name = { $regex: query.q.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
     if (query.unused) {
       const used = await this.productMasterModel.distinct('model_id', { model_id: { $ne: null } });
@@ -165,20 +185,32 @@ export class ProductModelsService {
         .lean<ProductModelLean[]>(),
       this.modelModel.countDocuments(filter),
     ]);
-    const counts = await this.usageCounts(docs.map((d) => d._id));
-    return { items: docs.map((d) => toModelResponse(d, counts.get(d._id.toString()) ?? 0)), total, page, limit };
+    const ids = docs.map((d) => d._id);
+    const [counts, mats] = await Promise.all([this.usageCounts(ids), this.materialCounts(ids)]);
+    return {
+      items: docs.map((d) => toModelResponse(d, counts.get(d._id.toString()) ?? 0, mats.get(d._id.toString()) ?? 0)),
+      total,
+      page,
+      limit,
+    };
   }
 
   async detail(id: string): Promise<Record<string, unknown>> {
     const model = await this.findById(id);
-    const usedBy = await this.productMasterModel
-      .find({ model_id: model._id })
-      .select('platform shop_id seller_sku product_category packaging_profile_status')
-      .sort({ seller_sku: 1 })
-      .limit(500)
-      .lean();
+    const [usedBy, usedByTotal, materials] = await Promise.all([
+      this.productMasterModel
+        .find({ model_id: model._id })
+        .select('platform shop_id seller_sku product_name product_category packaging_profile_status')
+        .sort({ seller_sku: 1 })
+        .limit(500)
+        .lean(),
+      this.productMasterModel.countDocuments({ model_id: model._id }),
+      this.materials().find({ model_id: model._id }, { projection: { code: 1, name: 1, kind: 1 } }).sort({ code: 1 }).toArray(),
+    ]);
     return {
-      ...toModelResponse(model, usedBy.length),
+      ...toModelResponse(model, usedByTotal, materials.length),
+      usedByTotal,
+      materials: materials.map((m) => ({ code: m.code, name: m.name, kind: m.kind })),
       // Đợt 2 — lịch sử phiên bản để xem lại hình cũ (mới nhất trước). File cũ không bị xoá khi thay.
       history: [...model.history]
         .sort((a, b) => b.version - a.version)
@@ -200,6 +232,7 @@ export class ProductModelsService {
         platform: p.platform,
         shopId: p.shop_id,
         sellerSku: p.seller_sku,
+        productName: p.product_name ?? null,
         productCategory: p.product_category ?? null,
         packagingProfileStatus: p.packaging_profile_status,
       })),
@@ -271,13 +304,21 @@ export class ProductModelsService {
   }
 
   async upload(file: ModelFileInput | undefined, dto: UploadModelDto, userId: string): Promise<ProductModelLean> {
-    const { buffer, bbox, hasFoldRig, autoFold } = this.validateFile(file, dto.kind);
+    const forMaterial = dto.used_for === 'material';
+    if (forMaterial && !dto.material_kind) {
+      throw new AppException(E.MATERIAL_KIND_REQUIRED, 'Mô hình vật tư cần chọn loại vật tư (thùng, túi niêm phong, chống sốc).', HttpStatus.BAD_REQUEST);
+    }
+    // Vật tư không có clip gập quần áo: kiểm tra như hàng cứng.
+    const kind = forMaterial ? 'rigid' : dto.kind;
+    const { buffer, bbox, hasFoldRig, autoFold } = this.validateFile(file, kind);
     const stored = await uploadModelFile(buffer);
     try {
       const created = await this.modelModel.create({
         name: dto.name.trim(),
         source: 'upload',
-        kind: dto.kind,
+        kind,
+        used_for: forMaterial ? 'material' : 'product',
+        material_kind: forMaterial ? dto.material_kind : null,
         file: { url: stored.url, public_id: stored.publicId, bytes: stored.bytes, sha256: createHash('sha256').update(buffer).digest('hex') },
         bbox_m: bbox,
         has_fold_rig: hasFoldRig,
