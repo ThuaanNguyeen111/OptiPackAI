@@ -620,6 +620,8 @@ Hệ thống cộng dồn tồn và ghi sổ cái loại `receive` trong cùng m
 | Mã lỗi                   | HTTP      | Nguyên nhân                                                                                                                                                       | Xử lý trên FE                                                                                                           |
 | ------------------------ | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | `WH_BIN_OVER_CAPACITY`   | 409       | Tổng hàng trong ô sau khi nhập vượt `capacity`; `details: { capacity, current, incoming }`                                                                        | Hộp thoại "Ô chứa tối đa 30, đang có 25, thêm 10 sẽ vượt — vẫn nhập?". Đồng ý thì gửi lại cùng body kèm `"force": true` |
+| 🆕 `WH_BIN_OVER_CAPACITY_HARD` (AOFP-368) | 409 | Hàng cứng (danh mục `allow_over_capacity: false` — giày, dép, túi) vượt `capacity`; `details: { binCode, capacity, current, incoming, remaining }`. `force` KHÔNG có tác dụng | Báo lỗi, KHÔNG hỏi "vẫn xếp?". Gợi ý nhập `remaining` vào ô này, phần còn lại chọn ô khác |
+| 🆕 `WH_BIN_HAS_OTHER_SKU` (AOFP-368) | 409 | Ô đang có hàng (tồn > 0) của mã SKU khác — mỗi ô chỉ chứa 1 mã; `details: { binCode, currentSkus, incomingSku }`. Không có force | Báo lỗi kèm `currentSkus`, cho chọn ô khác (lọc `?occupancy=empty`) |
 | `WH_WAREHOUSE_INACTIVE`  | 409       | Kho đã bị vô hiệu hóa                                                                                                                                             | Thông báo và quay về bước 1                                                                                             |
 | `WH_WAREHOUSE_NOT_FOUND` | 400 / 404 | `assignmentId` sai định dạng, hoặc dòng không thuộc kho này (mã lỗi dùng chung, xem B5.5). 🔄 Trước 07/10/2026 route này **luôn** trả 404 do lỗi BE — xem PHẦN B6 | Tải lại danh sách                                                                                                       |
 | (validate)               | 400       | `quantity` không phải số nguyên ≥ 1                                                                                                                               | Chặn ngay ở ô nhập                                                                                                      |
@@ -1352,3 +1354,22 @@ GET /documents/stock-receipt/:warehouseId/:receiptId    Role: Warehouse, Store O
 | SKU nội bộ (danh sách, chọn nhiều) | **In tem SKU** (ô số bản) | `sku-labels?codes=…&copies=` |
 | Lấy hàng (Warehouse Staff) | **In danh sách lấy hàng** | `picking-list/:warehouseId/:groupId` |
 | Phiếu nhập (sau khi tạo + trong chi tiết) | **In phiếu nhập** | `stock-receipt/:warehouseId/:receiptId` |
+
+---
+
+## 🆕 AOFP-368 (30/11/2026) — 1 ô chỉ chứa 1 mã SKU + sức chứa cứng cho giày, dép, túi
+
+**1 ô 1 mã.** Ô đang có hàng (tồn > 0) của mã khác thì không đưa mã mới vào được → `409 WH_BIN_HAS_OTHER_SKU` `{ binCode, currentSkus, incomingSku }`, không có `force`.
+- "Mã" = SKU nội bộ nếu đã nối (cùng SKU nội bộ trên Lazada + AURELLE = 1 mã); chưa nối thì theo SKU sàn + shop.
+- Mã khác trong ô đã về 0 → ô coi như trống, cho vào.
+- Áp dụng: gán SKU vào ô, nhập thêm, phiếu nhập (kể cả 2 dòng khác mã vào cùng 1 ô), chuyển ô, sửa gán nhầm, nhập lại hàng hoàn.
+
+**Sức chứa cứng.** Danh mục cấp 2 có cờ `allow_over_capacity` (mặc định `true`; bản ghi cũ thiếu cờ = `true`).
+- `true` (quần áo): như cũ — vượt → `409 WH_BIN_OVER_CAPACITY`, gửi `force: true` vẫn xếp.
+- `false` (giày, dép, túi xách): vượt → `409 WH_BIN_OVER_CAPACITY_HARD` `{ binCode, capacity, current, incoming, remaining }`, `force` bị bỏ qua.
+- Danh mục lấy theo SKU nội bộ của hàng đang đưa vào; SKU chưa nối (không rõ danh mục) → giới hạn mềm.
+- Hàng hoàn: hàng mềm vẫn không kiểm sức chứa như trước; hàng cứng vượt thì chặn.
+- Admin bật/tắt: `PATCH /categories/:code { "allow_over_capacity": false }`.
+
+**Dữ liệu cũ:** chạy 1 lần `npx ts-node -r dotenv/config scripts/apply-category-capacity-rules.ts` (chạy thử) rồi thêm `--apply` (hoặc `--codes=GIAY,DEP,TUI --apply` để chỉ định mã). Script đặt cờ cho danh mục giày/dép/túi và liệt kê các ô đang lẫn từ 2 mã — những ô này phải "Chuyển ô" bớt mã trước khi nhập thêm.
+

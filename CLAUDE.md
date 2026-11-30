@@ -4985,6 +4985,16 @@ Nghiệp vụ 7 của guide có thêm ghi chú 🔄 (câu "1 đơn = 1 Order Gro
 4. **Chưa làm được:** explain plan (cần DB thật) — chạy `db.sku_bin_assignments.explain('executionStats').aggregate([{ $match: { warehouse_id: ObjectId('<kho>') } }, { $group: { _id: '$bin_location_id', sku: { $sum: 1 }, qty: { $sum: '$quantity_on_hand' } } }])` trong Compass rồi dán vào PR. FE: `FE_UPDATE_CHECKLIST.md` mục 24 (issue AOFP-360).
 5. **Kiểm chứng:** `bin-occupancy.spec.ts` (5 ca `binOccupancy`; kho 3 ô A/B/C đúng tiêu chí nghiệm thu; ô tắt; `abc` → 400; theo khu thêm `bin_location_id`). `tsc` 0 lỗi, eslint sạch, `jest` 201 suite / 1871 test pass.
 
+## 📦 Nhật ký 30/11/2026 — AOFP-368 (#260): 1 ô chỉ chứa 1 mã SKU + sức chứa cứng cho giày, dép, túi
+
+**Tóm tắt dễ hiểu:** trước đây 1 ô nhận bao nhiêu mã cũng được và sức chứa luôn "mềm" (gửi `force` là vượt). Ý ban đầu của nhóm ("mỗi ô 1 mã") chưa từng được kiểm. Giày/túi là khối cứng, nhét quá thì hỏng hộp, hỏng dáng. **Hướng fix:** BE chặn đưa mã thứ 2 vào ô đang có hàng, và cho từng danh mục chọn "cho vượt / không cho vượt". VD ô 10 chỗ đang có 8 đôi giày, nhập thêm 3 kèm force → `409 WH_BIN_OVER_CAPACITY_HARD`, báo chỉ còn chỗ cho 2. Áo thun như cũ: hỏi rồi force được.
+
+1. **Việc gì?** Issue #260. User chốt: "1 món" = 1 mã SKU; túi xách không cho vượt; cờ theo danh mục cấp 2 (cách A).
+2. **Luật:** (a) ô có tồn > 0 của mã khác → `409 WH_BIN_HAS_OTHER_SKU { binCode, currentSkus, incomingSku }`, không force. Mã = SKU nội bộ nếu đã nối (cùng SKU nội bộ khác sàn = 1 mã), chưa nối = SKU sàn + shop. Mã khác đã về 0 → ô coi như trống. (b) `categories.allow_over_capacity` (thiếu = true). false + vượt → `409 WH_BIN_OVER_CAPACITY_HARD { binCode, capacity, current, incoming, remaining }`, bỏ qua force. Danh mục lấy theo SKU nội bộ; chưa nối → mềm.
+3. **Đã làm:** `WarehouseService.assertBinHoldsOnlySku`, `isSameStockSku`, `assertBinCapacity`, `allowsOverCapacity`; áp ở `assignSkuToBin`, `restockSku`, `createReceipt` (kể cả 2 dòng khác mã cùng ô), `transferStock`, `moveAssignment` (dòng 0 tồn), `restockReturnedItem` (hàng mềm vẫn không kiểm sức chứa như trước — đường hoàn không có force; hàng cứng chặn). `CategoriesService.allowsOverCapacity`, DTO tạo/sửa nhận `allow_over_capacity`, response `allowOverCapacity`. Script 1 lần `be/scripts/apply-category-capacity-rules.ts` (đoán theo tên giày/dép/sandal/guốc/túi hoặc `--codes=`; liệt kê ô đang lẫn mã, không tự dời).
+4. **Chưa làm / lưu ý:** dữ liệu cũ có ô lẫn mã → nhập thêm vào ô đó sẽ bị chặn cho tới khi "Chuyển ô" bớt mã (chạy script để xem danh sách). Kiểm "1 ô 1 mã" không atomic (2 người cùng lúc có thể lọt — như sức chứa K2). FE: `FE_UPDATE_CHECKLIST.md` mục 25.
+5. **Kiểm chứng:** `warehouse.service.one-sku-per-bin.spec.ts` (15 ca), +2 ca phiếu nhập, +3 ca danh mục; sửa mock spec cũ (thêm `find`, phiếu nhập tách QUAN-2 sang ô riêng). `tsc` 0 lỗi, eslint sạch, `jest` 203 suite / 1894 test pass.
+
 ## 📋 VIỆC CÒN LẠI — cập nhật 22/10/2026 (đọc mục này trước khi bắt đầu phiên mới)
 
 **[stated] Quyết định đã chốt (21–22/10/2026):** giao hàng giả lập cho cả Lazada lẫn AURELLE; trả hàng CHỈ còn qua AURELLE (khách tự gửi trên website, Store Owner/Admin duyệt trên OptiPack, các bước nhận → kiểm → đóng giữ nguyên). Phiếu hoàn tự tạo khi giao thất bại giữ cho cả 2 sàn.
