@@ -86,4 +86,24 @@ describe('Tồn kho — chuyển ô vượt sức chứa', () => {
     expect(second.force).toBe(true)
     expect(second.client_event_id).toBe(first.client_event_id)
   })
+
+  it('hàng cứng không hỏi vẫn chuyển', async () => {
+    transfer.mockRejectedValueOnce(
+      new ApiError(409, ['hard'], 'WH_BIN_OVER_CAPACITY_HARD', {
+        binCode: 'A-2',
+        capacity: 10,
+        current: 8,
+        remaining: 2,
+      }),
+    )
+    renderInventory()
+    fireEvent.click(await screen.findByText('A-1'))
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Chuyển ô' }), { button: 0 })
+    fireEvent.keyDown(await screen.findByRole('button', { name: 'Ô đích' }), { key: 'Enter' })
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: 'A-2' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Chuyển ô' }))
+    expect(await screen.findByText(/Chỉ còn chỗ cho 2/)).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(transfer).toHaveBeenCalledTimes(1)
+  })
 })

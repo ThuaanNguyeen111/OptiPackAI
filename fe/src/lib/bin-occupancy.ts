@@ -1,5 +1,17 @@
 import type { BinLocationRecord, BinOccupancy } from '../types/warehouse-admin'
 
+export const OCCUPANCY_LABEL: Record<BinOccupancy, [string, string]> = {
+  empty: ['Trống', 'Empty'],
+  in_use: ['Đang chứa', 'In use'],
+  full: ['Đầy', 'Full'],
+}
+
+export function occupancyTone(occupancy: BinOccupancy): 'default' | 'success' | 'warning' {
+  if (occupancy === 'in_use') return 'success'
+  if (occupancy === 'full') return 'warning'
+  return 'default'
+}
+
 /** Cùng quy tắc BE: đầy khi có sức chứa và tổng tồn đạt sức chứa; trống khi tổng = 0. */
 export function deriveBinOccupancy(quantity: number, capacity: number | null): BinOccupancy {
   if (capacity !== null && quantity >= capacity) return 'full'

@@ -51,9 +51,12 @@ import { usePortal } from '../context/use-portal'
 import {
   binCodeLabel,
   binsMatchingOccupancy,
+  OCCUPANCY_LABEL,
+  occupancyTone,
   resolveBinOccupancy,
   skuLocationHint,
 } from '../lib/bin-occupancy'
+import { describeBinPlacementBlock } from '../lib/bin-placement'
 import { cn } from '../lib/cn'
 import { formatApiError, getApiErrorCode } from '../lib/api'
 import { formatDateTime } from '../utils/format'
@@ -75,18 +78,6 @@ type BinView = 'location' | 'sku'
 type LocationFilter = 'all' | BinOccupancy
 type SkuFilter = 'all' | 'in_stock' | 'empty'
 type ActionId = 'count' | 'move' | 'lots' | 'ledger'
-
-const OCCUPANCY_LABEL: Record<BinOccupancy, [string, string]> = {
-  empty: ['Trống', 'Empty'],
-  in_use: ['Đang chứa', 'In use'],
-  full: ['Đầy', 'Full'],
-}
-
-function occupancyTone(occupancy: BinOccupancy): 'default' | 'success' | 'warning' {
-  if (occupancy === 'in_use') return 'success'
-  if (occupancy === 'full') return 'warning'
-  return 'default'
-}
 
 type WarehouseData = {
   key: string
@@ -772,6 +763,8 @@ function ActionPanel({
       try {
         await transferStockAssignment(warehouseId, row.id, input)
       } catch (err: unknown) {
+        const blocked = describeBinPlacementBlock(err, vi)
+        if (blocked) throw new Error(blocked)
         if (!(await confirmOverCapacity(err, vi ? 'Vẫn chuyển?' : 'Move anyway?'))) throw err
         await transferStockAssignment(warehouseId, row.id, { ...input, force: true })
       }
@@ -822,6 +815,8 @@ function ActionPanel({
       try {
         receipt = await createStockReceipt(warehouseId, base)
       } catch (err: unknown) {
+        const blocked = describeBinPlacementBlock(err, vi)
+        if (blocked) throw new Error(blocked)
         if (!(await confirmOverCapacity(err, vi ? 'Vẫn nhập phiếu?' : 'Save the receipt anyway?'))) {
           throw err
         }
