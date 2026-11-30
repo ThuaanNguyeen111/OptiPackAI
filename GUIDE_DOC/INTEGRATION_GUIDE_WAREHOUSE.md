@@ -1371,5 +1371,5 @@ GET /documents/stock-receipt/:warehouseId/:receiptId    Role: Warehouse, Store O
 - Hàng hoàn: hàng mềm vẫn không kiểm sức chứa như trước; hàng cứng vượt thì chặn.
 - Admin bật/tắt: `PATCH /categories/:code { "allow_over_capacity": false }`.
 
-**Dữ liệu cũ:** chạy 1 lần `npx ts-node -r dotenv/config scripts/apply-category-capacity-rules.ts` (chạy thử) rồi thêm `--apply` (hoặc `--codes=GIAY,DEP,TUI --apply` để chỉ định mã). Script đặt cờ cho danh mục giày/dép/túi và liệt kê các ô đang lẫn từ 2 mã — những ô này phải "Chuyển ô" bớt mã trước khi nhập thêm.
+**Dữ liệu cũ:** chạy 1 lần `npx ts-node -r dotenv/config scripts/apply-category-capacity-rules.ts` (chạy thử) rồi thêm `--apply` (hoặc `--codes=GIAY,DEP,TUI --apply` để chỉ định mã). Script đặt cờ cho danh mục giày/dép/guốc/sandal/túi xách (túi mềm như Tote, Hobo, túi vải KHÔNG tính là hàng cứng) và liệt kê các ô đang lẫn từ 2 mã — những ô này phải "Chuyển ô" bớt mã trước khi nhập thêm.
 
