@@ -17,21 +17,27 @@ import {
 import { Input, Textarea } from '../ui/Input'
 import { Button } from '../ui/Button'
 import { LoadingSkeleton } from '../ui/Spinner'
-import { cmToMm, mmToCm } from '../../utils/units'
+import { cmToMm, gToKgInput, mmToCm } from '../../utils/units'
+import { checkTolerance } from '../../lib/weight-tolerance'
+import { WeightToleranceFields } from './WeightToleranceFields'
 
 /** Các trường người dùng sửa được — so với bản đã lưu để biết có thay đổi hay không. */
-type Draft = Omit<PackingSettings, 'version' | 'guideStylePrompt' | 'guideStylePromptIsDefault' | 'guidePromptCoreHead' | 'guidePromptCoreTail' | 'guideStylePromptDefault'> & {
+type Draft = Omit<PackingSettings, 'allowReusedBoxForFragile' | 'weightToleranceMinG' | 'weightToleranceMaxG' | 'version' | 'guideStylePrompt' | 'guideStylePromptIsDefault' | 'guidePromptCoreHead' | 'guidePromptCoreTail' | 'guideStylePromptDefault'> & {
   /** null = khôi phục văn phong mặc định khi lưu. */
   guideStyle: string | null
+  /** Giữ dạng chữ khi đang gõ ("0,05"); rỗng = không đặt. */
+  toleranceMinKg: string
+  toleranceMaxKg: string
 }
 
 function toDraft(s: PackingSettings): Draft {
   return {
     abnormalWeightThreshold: s.abnormalWeightThreshold,
+    toleranceMinKg: s.weightToleranceMinG == null ? '' : gToKgInput(s.weightToleranceMinG),
+    toleranceMaxKg: s.weightToleranceMaxG == null ? '' : gToKgInput(s.weightToleranceMaxG),
     fragileCushionMm: s.fragileCushionMm,
     defaultPrefer: s.defaultPrefer,
     maxParcelsPerOrder: s.maxParcelsPerOrder,
-    allowReusedBoxForFragile: s.allowReusedBoxForFragile,
     requireScan: s.requireScan,
     requireSealPhoto: s.requireSealPhoto ?? false,
     mailerEnabled: s.mailerEnabled,
@@ -47,7 +53,16 @@ function toDraft(s: PackingSettings): Draft {
 
 const round1 = (n: number): number => Math.round(n * 10) / 10
 
-export function PackingRulesCard({ vi, canEdit }: { vi: boolean; canEdit: boolean }) {
+export function PackingRulesCard({
+  vi,
+  canEdit,
+  canEditTolerance,
+}: {
+  vi: boolean
+  canEdit: boolean
+  /** Sai số cân chỉ Admin chỉnh (BE cũng chặn). */
+  canEditTolerance: boolean
+}) {
   const [saved, setSaved] = useState<PackingSettings | null>(null)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [boxes, setBoxes] = useState<PackagingBox[] | null>(null)
@@ -85,17 +100,28 @@ export function PackingRulesCard({ vi, canEdit }: { vi: boolean; canEdit: boolea
 
   async function save() {
     if (!saved || !draft) return
+    const tolerance = checkTolerance(draft.toleranceMinKg, draft.toleranceMaxKg, vi)
+    if (tolerance.minError || tolerance.maxError) {
+      setError(vi ? 'Kiểm tra lại ô sai số cân.' : 'Check the weight tolerance fields.')
+      return
+    }
     setSaving(true)
     setError(null)
     try {
       const styleChanged = draft.guideStyle !== toDraft(saved).guideStyle
       const next = await updatePackingSettings({
         ...(saved.version != null ? { expected_version: saved.version } : {}),
-        abnormal_weight_threshold: draft.abnormalWeightThreshold,
+        // Người không được chỉnh sai số thì không gửi: BE giữ nguyên giá trị đang dùng.
+        ...(canEditTolerance
+          ? {
+              abnormal_weight_threshold: draft.abnormalWeightThreshold,
+              weight_tolerance_min_g: tolerance.minG,
+              weight_tolerance_max_g: tolerance.maxG,
+            }
+          : {}),
         fragile_cushion_mm: draft.fragileCushionMm,
         default_prefer: draft.defaultPrefer,
         max_parcels_per_order: draft.maxParcelsPerOrder,
-        allow_reused_box_for_fragile: draft.allowReusedBoxForFragile,
         require_scan: draft.requireScan,
         require_seal_photo: draft.requireSealPhoto,
         mailer_enabled: draft.mailerEnabled,
@@ -218,34 +244,21 @@ export function PackingRulesCard({ vi, canEdit }: { vi: boolean; canEdit: boolea
                 />
               </FieldLabel>
             </div>
-            <Toggle
-              id="reuse-fragile"
-              checked={draft.allowReusedBoxForFragile}
-              disabled={!canEdit}
-              onChange={(v) => patch({ allowReusedBoxForFragile: v })}
-              label={vi ? 'Cho hàng dễ vỡ dùng thùng tái sử dụng' : 'Allow reused boxes for fragile items'}
-            />
           </SettingsRow>
 
           <SettingsRow
             title={vi ? 'Kiểm tra khi đóng' : 'Checks while packing'}
-            hint={vi ? 'Kiện lệch cân quá ngưỡng sẽ bị giữ lại chờ xem.' : 'Parcels off by more than the threshold are held for review.'}
+            hint={vi ? 'Kiện cân ra ngoài sai số cho phép sẽ bị giữ lại chờ xem.' : 'Parcels outside the accepted difference are held for review.'}
           >
-            <div className="max-w-xs">
-              <FieldLabel label={vi ? 'Ngưỡng lệch cân (%)' : 'Weight deviation (%)'} htmlFor="weight">
-                <Input
-                  id="weight"
-                  type="number"
-                  min={1}
-                  max={100}
-                  step={1}
-                  inputMode="numeric"
-                  disabled={!canEdit}
-                  value={Math.round(draft.abnormalWeightThreshold * 100)}
-                  onChange={(e) => patch({ abnormalWeightThreshold: Number(e.target.value) / 100 })}
-                />
-              </FieldLabel>
-            </div>
+            <WeightToleranceFields
+              vi={vi}
+              canEdit={canEditTolerance}
+              lockedNote={canEdit && !canEditTolerance}
+              ratio={draft.abnormalWeightThreshold}
+              minKg={draft.toleranceMinKg}
+              maxKg={draft.toleranceMaxKg}
+              onChange={patch}
+            />
             <Toggle
               id="require-scan"
               checked={draft.requireScan}

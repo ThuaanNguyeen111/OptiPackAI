@@ -1,8 +1,6 @@
 import { apiRequest } from '../lib/api'
-import { boxSourceBody } from '../types/packing-plan'
 import type {
   AdjustmentReason,
-  BoxSourceInput,
   PackingBoxSources,
   PackingFeedbackReport,
   PackingGuideTrace,
@@ -162,6 +160,17 @@ export function scanParcelItem(
   })
 }
 
+/** Xác nhận đủ mọi món còn lại của một kiện mà không quét (BE ghi "bypass" + nhật ký). */
+export function confirmAllParcelItems(
+  groupId: string,
+  parcelNo: number,
+  expectedVersion: number,
+): Promise<PackingPlan> {
+  return readPlan(groupId, `/parcels/${String(parcelNo)}/confirm-all`, {
+    expected_version: expectedVersion,
+  })
+}
+
 export function unscanParcelItem(
   groupId: string,
   parcelNo: number,
@@ -179,13 +188,11 @@ export function sealParcel(
   parcelNo: number,
   expectedVersion: number,
   weightKg: number,
-  boxSource?: BoxSourceInput,
   photoUrls: string[] = [],
 ): Promise<PackingPlan> {
   return readPlan(groupId, `/parcels/${String(parcelNo)}/seal`, {
     expected_version: expectedVersion,
     weight_kg: weightKg,
-    ...boxSourceBody(boxSource),
     ...(photoUrls.length > 0 ? { photo_urls: photoUrls } : {}),
   })
 }
@@ -310,28 +317,6 @@ export type ReplacementWarehouse = { id: string; code: string; name: string }
 export async function listReplacementWarehouses(groupId: string): Promise<ReplacementWarehouse[]> {
   const rows = await apiRequest<unknown>(groupPath(groupId, '/replacement-warehouses'), { auth: true })
   return Array.isArray(rows) ? (rows as ReplacementWarehouse[]) : []
-}
-
-export async function packPlan(
-  groupId: string,
-  expectedVersion: number,
-  parcels: {
-    parcel_no: number
-    weight_kg: number
-    box_source?: string
-    box_source_reason?: string
-    box_source_note?: string
-    photo_urls?: string[]
-  }[],
-): Promise<{ plan: PackingPlan; completed: boolean }> {
-  return apiRequest<{ plan: PackingPlan; completed: boolean }>(
-    groupPath(groupId, '/pack'),
-    {
-      method: 'POST',
-      auth: true,
-      body: { expected_version: expectedVersion, parcels },
-    },
-  )
 }
 
 export async function listPackingPlanSummaries(

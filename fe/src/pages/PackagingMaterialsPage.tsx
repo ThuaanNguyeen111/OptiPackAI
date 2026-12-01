@@ -674,6 +674,9 @@ function ReuseStockPanel({ vi, access }: { vi: boolean; access: Access }) {
     () => rows.filter((item) => item.reusable && item.kind !== 'mailer'),
     [rows],
   )
+  // Ngăn "dùng nội bộ" không còn nhận thêm từ web; chỉ hiện khi còn tồn cũ (hoặc app mobile ghi vào).
+  const hasInternal = reusableRows.some((item) => item.qtyInternal > 0)
+  const columns = hasInternal ? 5 + 1 : 5
 
   async function openLedger(item: PackagingMaterialStock) {
     setDialog({ kind: 'ledger', item })
@@ -695,8 +698,8 @@ function ReuseStockPanel({ vi, access }: { vi: boolean; access: Access }) {
       <p className="text-xs text-ink-muted">
         {tx(
           vi,
-          'Chỉ gồm hàng hoàn đã kiểm và dùng lại được. Tồn hàng mới của từng vật liệu xem ở tab Thùng, Túi niêm phong và Vật liệu chống sốc.',
-          'Only inspected returned items that can be reused. New stock is on the Boxes, Mailers and Shock protection tabs.',
+          'Hàng hoàn được nhân viên đánh giá dùng lại được. Số này đã tính trong cột Tồn ở tab Thùng và Vật liệu chống sốc.',
+          'Returned items that staff marked as reusable. They are already counted in On hand on the Boxes and Shock protection tabs.',
         )}
       </p>
       {savings ? <SavingsCards vi={vi} savings={savings} /> : null}
@@ -713,8 +716,10 @@ function ReuseStockPanel({ vi, access }: { vi: boolean; access: Access }) {
             <TableRow>
               <TableHead className="px-3 py-2">{tx(vi, 'Mã / tên', 'Code / name')}</TableHead>
               <TableHead className="px-3 py-2">{tx(vi, 'Loại', 'Kind')}</TableHead>
-              <TableHead className="px-3 py-2">{tx(vi, 'Tái sử dụng được', 'Reusable')}</TableHead>
-              <TableHead className="px-3 py-2">{tx(vi, 'Chỉ dùng nội bộ', 'Internal only')}</TableHead>
+              <TableHead className="px-3 py-2">{tx(vi, 'Dùng lại được', 'Reusable')}</TableHead>
+              {hasInternal ? (
+                <TableHead className="px-3 py-2">{tx(vi, 'Tồn cũ dùng nội bộ', 'Older internal stock')}</TableHead>
+              ) : null}
               <TableHead className="px-3 py-2">{tx(vi, 'Đơn giá', 'Unit cost')}</TableHead>
               <TableHead className="px-3 py-2" />
             </TableRow>
@@ -722,14 +727,14 @@ function ReuseStockPanel({ vi, access }: { vi: boolean; access: Access }) {
           <TableBody>
             {loading ? (
               <TableRow>
-                <TableCell colSpan={6} className="px-3 py-6 text-ink-muted">
+                <TableCell colSpan={columns} className="px-3 py-6 text-ink-muted">
                   <LoadingSkeleton label={tx(vi, 'Đang tải…', 'Loading…')} rows={4} />
                 </TableCell>
               </TableRow>
             ) : null}
             {!loading && reusableRows.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={6} className="px-3 py-6 text-ink-muted">
+                <TableCell colSpan={columns} className="px-3 py-6 text-ink-muted">
                   {tx(vi, 'Chưa có hàng hoàn dùng lại được.', 'No reusable returned items yet.')}
                 </TableCell>
               </TableRow>
@@ -755,14 +760,14 @@ function ReuseStockPanel({ vi, access }: { vi: boolean; access: Access }) {
                 </TableCell>
                 <TableCell className="px-3 py-2">{kindLabel(item.kind, vi)}</TableCell>
                 <TableCell className="px-3 py-2">{item.qtyReused}</TableCell>
-                <TableCell className="px-3 py-2">{item.qtyInternal}</TableCell>
+                {hasInternal ? <TableCell className="px-3 py-2">{item.qtyInternal}</TableCell> : null}
                 <TableCell className="px-3 py-2">{formatCurrency(item.unitCostVnd)}</TableCell>
                 <TableCell className="px-3 py-2">
                   <div className="flex flex-wrap justify-end gap-1">
                     <Button variant="ghost" onClick={() => void openLedger(item)}>
                       {tx(vi, 'Lịch sử nhập/xuất', 'Movement history')}
                     </Button>
-                    {access.canStock && item.isActive ? (
+                    {access.canStock && item.isActive && item.qtyInternal > 0 ? (
                       <Button
                         variant="secondary"
                         onClick={() => setDialog({ kind: 'internal', item })}
@@ -850,8 +855,8 @@ function ReuseStockPanel({ vi, access }: { vi: boolean; access: Access }) {
           dialog?.kind === 'deactivate'
             ? tx(
                 vi,
-                `Tắt ${dialog.item.code}? Chỉ tắt được khi cả ba tồn đều bằng 0.`,
-                `Deactivate ${dialog.item.code}? Only when new, reused and internal stock are all zero.`,
+                `Tắt ${dialog.item.code}? Chỉ tắt được khi không còn tồn.`,
+                `Deactivate ${dialog.item.code}? Only when no stock is left.`,
               )
             : ''
         }
@@ -1104,7 +1109,7 @@ function SavingsCards({
     [tx(vi, 'Tỷ lệ tái sử dụng', 'Reuse rate'), `${savings.reuseRate.toLocaleString('vi-VN')}%`],
     [tx(vi, 'Đã dùng mới', 'Used new'), String(savings.unitsConsumedNew)],
     [tx(vi, 'Đã dùng tái sử dụng', 'Used reused'), String(savings.unitsConsumedReused)],
-    [tx(vi, 'Thu hồi hạng A', 'Recovered grade A'), String(savings.unitsRecovered)],
+    [tx(vi, 'Đã thu hồi', 'Recovered'), String(savings.unitsRecovered)],
     [tx(vi, 'Theo gợi ý', 'Followed plan'), `${savings.recommendationFollowRate.toLocaleString('vi-VN')}%`],
   ] as const
   return (
@@ -1307,16 +1312,14 @@ function EditMaterialDialog({
     const data = new FormData(event.currentTarget)
     const name = String(data.get('name') ?? '').trim()
     const unitCost = nonNegativeInt(String(data.get('unitCost') ?? ''))
-    const cycles = positiveInt(String(data.get('cycles') ?? ''))
-    if (name.length < 2 || unitCost === null || cycles === null) {
-      setError(tx(vi, 'Tên, đơn giá hoặc số lần dùng lại chưa hợp lệ.', 'Name, cost or reuse cycles are invalid.'))
+    if (name.length < 2 || unitCost === null) {
+      setError(tx(vi, 'Tên hoặc đơn giá chưa hợp lệ.', 'Name or cost is invalid.'))
       return
     }
     setBusy(true)
     void updatePackagingMaterial(item.code, {
       name,
       unitCostVnd: unitCost,
-      maxReuseCycles: cycles,
       reusable: data.get('reusable') === 'on',
     })
       .then(() => onDone(tx(vi, 'Đã cập nhật.', 'Updated.')))
@@ -1333,9 +1336,6 @@ function EditMaterialDialog({
         </Field>
         <Field label={tx(vi, 'Đơn giá (đ)', 'Unit cost')}>
           <Input name="unitCost" defaultValue={String(item.unitCostVnd)} />
-        </Field>
-        <Field label={tx(vi, 'Số lần dùng lại', 'Reuse cycles')}>
-          <Input name="cycles" defaultValue={String(item.maxReuseCycles)} />
         </Field>
         <Checkbox name="reusable" defaultChecked={item.reusable} label={tx(vi, 'Cho phép tái sử dụng', 'Reusable')} />
         <Button type="submit" disabled={busy}>

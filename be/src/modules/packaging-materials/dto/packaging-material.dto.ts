@@ -52,10 +52,10 @@ export class PurchasePackagingDto extends SupplierReceiptEvidenceDto {
 export class PackagingInspectionLineDto {
   @ApiProperty({ example: 'CTN-009' }) @IsString() @MaxLength(20) material_code!: string;
   @ApiProperty({ example: 1 }) @IsInt() @Min(1) @Max(1000) quantity!: number;
-  @ApiProperty({ enum: ['A', 'B', 'C'], description: 'A: giao lại được · B: chỉ dùng nội bộ · C: tái chế/bỏ' }) @IsIn(['A', 'B', 'C']) grade!: 'A' | 'B' | 'C';
+  @ApiProperty({ enum: ['A', 'B', 'C'], description: 'A: dùng lại được (nhập vào tồn) · C: không dùng được (bỏ). Web chỉ gửi A/C; B (dùng nội bộ) còn nhận cho app mobile' }) @IsIn(['A', 'B', 'C']) grade!: 'A' | 'B' | 'C';
   @ApiPropertyOptional({ example: 1, description: 'Số lần đã tái sử dụng ghi trên nắp thùng (R1, R2...). Không ghi = 0' })
   @IsOptional() @IsInt() @Min(0) @Max(50) reuse_cycle_seen?: number;
-  @ApiPropertyOptional({ example: true, description: 'BẮT BUỘC true để nhận hạng A — nhãn cũ chứa tên/SĐT/địa chỉ khách trước' })
+  @ApiPropertyOptional({ example: true, description: 'BẮT BUỘC true khi dùng lại được (A) — nhãn cũ chứa tên/SĐT/địa chỉ khách trước' })
   @IsOptional() @IsBoolean() old_label_removed?: boolean;
 
   @ApiPropertyOptional({ description: 'AOFP-373 — kho nhận/xuất vật tư. Bỏ trống chỉ được khi hệ thống có đúng 1 kho đang dùng.' })

@@ -30,7 +30,7 @@ export function PackagingRulesPage() {
       <main className="flex-1 overflow-auto portal-gutter py-6">
         <div className="mx-auto max-w-4xl space-y-6">
           <PageHeader title={vi ? 'Cài đặt đóng gói & AI' : 'Packing & AI settings'} />
-          <PackingRulesCard vi={vi} canEdit={canEdit} />
+          <PackingRulesCard vi={vi} canEdit={canEdit} canEditTolerance={isAdmin} />
           {isAdmin ? <AiConnectionCard vi={vi} /> : null}
           {canEdit ? <SenderCard vi={vi} /> : null}
         </div>

@@ -5281,3 +5281,74 @@ Nhóm `…ace3aeba0e`: BOX-LT cắt còn 50×40×10, lấp 12%. Nguyên nhân ch
 - 🔄 BE: thêm `PACKAGING_STAFF` vào `@Roles` của `GET /documents/shipping-label/:groupId` (chỉ đọc). Cần Thuận biết khi review. Mobile chưa đổi.
 - Kiểm chứng: fe tsc, eslint, vitest 118/118, build; be tsc, eslint file sửa, jest documents + guards 37/37. Chưa thử bằng tài khoản thật. Commit ở AOFP-375.
 - **Bổ sung cùng ngày:** chụp màn hình thấy màn Đóng gói không có tab nào chứa nhóm đã đóng nên nút không bấm tới được. Thêm tab "Đã đóng gói" gồm `packed` (Chờ vận đơn) và `shipped` (Đã có vận đơn), tải riêng theo trạng thái, "Việc của tôi" lọc theo người đóng. Tạo vận đơn xong BE chuyển nhóm sang `shipped`, nên nhãn chỉ in được ở nhóm `shipped`. Tab thu chữ 12 px dưới 1536 px để không tràn. Kiểm chứng: tsc, eslint, vitest 118/118, build; chụp API giả (sáng, tối); chưa thử dữ liệu thật. Commit ở AOFP-375.
+
+## 📦 Nhật ký 01/12/2026 (tiếp) — Đóng gói: bỏ tab "Đã lấy hàng", bỏ thùng mới/tái sử dụng
+
+- **[stated] Việt:** bỏ tab "Đã lấy hàng"; xem có cần bỏ dòng đầu thẻ kiện; bỏ phần thùng mới / thùng cũ, "chỉ có thùng dùng được hay không", được chỉnh BE.
+- Tab "Đã lấy hàng" gộp vào "Chờ chấp nhận kế hoạch" (nhóm `picked`: đang tính hoặc bị từ chối, đứng sau nhóm `pending_approval`) để 3 lối xử lý kế hoạch bị từ chối không mất chỗ.
+- Thẻ kiện không bỏ (chỗ duy nhất cho biết lấy thùng nào, đơn nào): bỏ dải xanh tiến độ trùng, đầu thẻ ghi "Kiện i/n · đã quét x/y món", dòng dưới là mã thùng và đơn; kiện đang làm không còn nhãn "Chờ niêm phong".
+- 🔄 ĐÃ THAY ĐỔI so với luật 05/10 và nguồn thùng 21/10: BE bỏ luật "hàng dễ vỡ chỉ dùng thùng mới" (`allow_reused_box_for_fragile` giữ nhưng vô tác dụng, gỡ mã `PACKING_BOX_SOURCE_NOT_ALLOWED`). DB giữ `qty_new` + `qty_reused`; web chỉ hiện tổng "Dùng được", bỏ ô chọn nguồn thùng, công tắc trong cài đặt, mục báo cáo "Thùng tái sử dụng bị thay"; còn cảnh báo "Hết thùng". API `box_source` giữ cho app mobile.
+- Chưa đổi: trang Vật liệu đóng gói (vẫn tách kho tái sử dụng, tỷ lệ tái sử dụng), kiểm hàng hoàn hạng A/B/C, app mobile.
+- Kiểm chứng: be tsc, lint 0 lỗi, jest packing + packaging + packaging-materials 506/506; fe tsc, eslint, vitest 118/118, build; chụp API giả. Chưa thử dữ liệu thật. Chưa commit.
+
+## 📦 Nhật ký 01/12/2026 (tiếp) — Kiểm hàng hoàn: bỏ hạng A/B/C, chỉ còn dùng lại được hay không
+
+- **[stated] Việt:** nhân viên đánh giá thùng dùng lại được hay không; dùng được thì nhập vào tồn ở trang Vật liệu đóng gói; thay xếp hạng A/B/C bằng hai lựa chọn này; mobile chưa chỉnh.
+- Web (`WarehouseReturnsPanel`): hai nút chọn "Dùng lại được, nhập vào tồn" / "Không dùng được, bỏ"; tick "Đã gỡ nhãn" vẫn bắt buộc khi dùng lại (dữ liệu cá nhân). Bỏ ô số lần dùng lại.
+- API giữ nguyên vì mobile dùng A/B/C: web gửi `A` / `C`, không gửi `reuse_cycle_seen`. 🔄 Hệ quả: giới hạn `max_reuse_cycles` không còn áp cho web (đã gỡ ô sửa "Số lần dùng lại"); luật vẫn còn trong BE cho app.
+- Trang Vật liệu: tab "Kho tái sử dụng" giữ lại; cột và nút "dùng nội bộ" chỉ hiện khi còn tồn hạng B. Cột "Tồn" ở tab Thùng / Chống sốc vốn đã cộng cả hàng dùng lại được (`usableStock`).
+- BE chỉ đổi câu chữ (ghi chú sổ kho, thông báo lỗi, gợi ý báo cáo, mô tả DTO); không đổi schema.
+- Kiểm chứng: be tsc, lint 0 lỗi, jest packaging-materials + shipments + packing + history 464/464; fe tsc, eslint, vitest 118/118, build; chụp API giả. Chưa thử dữ liệu thật. Chưa commit.
+
+## 📦 Nhật ký 01/12/2026 (tiếp) — Nút "Đủ cả kiện" khi đóng gói
+
+- **[stated] Việt:** bổ sung nút đồng ý tất cả cho dễ thao tác; chọn "Đủ cả kiện", dùng cho **mọi nhóm, có hỏi lại**.
+- BE: `POST /order-groups/:groupId/packing-plan/parcels/:parcelNo/confirm-all {expected_version}` — món chưa quét của kiện ghi `bypass` + nhật ký `confirm_all`; `requireScan` vẫn chặn (409 `PACKING_SCAN_REQUIRED`).
+- 🔄 ĐÃ THAY ĐỔI so với luật 23/10 và G7 28/10 (nhóm ≥ 2 đơn / khác tên bắt quét): "đóng nhanh" cả nhóm vẫn bị chặn, nhưng từng kiện nay xác nhận được không cần quét. Web liệt kê món theo đơn + người nhận trước khi gửi. Rủi ro: bỏ nhầm món giữa 2 đơn không còn bị máy bắt. Cần báo Thuận.
+- Hệ quả số liệu: món xác nhận kiểu này tính là không quét (tỷ lệ quét giảm), kế hoạch ghi `pack_mode = quick`. App mobile chưa có nút.
+- Kiểm chứng: be tsc, lint 0 lỗi, jest packing + history 266/266; fe tsc, eslint, vitest 119/119, build; chụp API giả. Chưa thử dữ liệu thật. Chưa commit.
+
+## 🎨 Nhật ký 01/12/2026 (tiếp) — Gọn phần hàng hoá ở phiên đóng gói
+
+- **[stated] Việt:** phần hàng hóa trình bày quá nhiều. Gốc: mỗi món 1 khối (SKU, mã món, ô lý do, nút Bỏ quét) — kiện 14 món có 14 ô nhập; lại lặp với khung món theo đơn và mục "Hàng cần đóng".
+- Danh sách đối chiếu mới (`ParcelItemChecklist` + `lib/parcel-item-lines.ts`): gom theo đơn, mỗi SKU 1 dòng "đã quét/cần"; gỡ 1 cái bằng nút icon, lý do hỏi trong hộp xác nhận (gỡ món quét sau cùng của SKU). Kiện đã niêm phong thu vào "Hàng trong kiện".
+- Bỏ khung xanh bao ngoài và viền riêng của phiên đóng gói; ẩn "Hàng cần đóng" khi phiên đã liệt kê; ẩn tiêu đề cụm đơn khi chỉ có 1 cụm.
+- Kiểm chứng: tsc, eslint, vitest 120/120, build; chụp API giả kiện 2 đơn 14 món (sáng, tối, 1440×760). Chưa thử dữ liệu thật. Chưa commit.
+
+## ⚖️ Nhật ký 01/12/2026 (tiếp) — Điền sẵn cân kiện (đã gồm vỏ thùng)
+
+- **[stated] Việt:** ô cân phải tự nhập sẵn, và số đó phải tính cả thùng.
+- **Cân ước tính của BE đã gồm vỏ:** `estimated_weight_g` = hàng + `box.tare_g` (thùng / túi niêm phong) + vật tư chèn (`solver/objective.ts`). **Chưa gồm** túi zip (`packaging_bags` không có trường cân); kế hoạch xếp tay chỉ có hàng + vỏ. Độ đúng phụ thuộc cân vỏ trong danh mục và cân trong hồ sơ SKU. Hệ thống không nối cân điện tử.
+- 🔄 ĐÃ THAY ĐỔI so với AOFP-331 ("không điền ước tính"): web điền sẵn ước tính ở phiên đóng gói và "đóng nhanh" (`fe/src/lib/parcel-weight.ts`), ghi rõ đó là ước tính kèm hàng + thùng + chèn lót (`ParcelWeightNote`). Ô vẫn sửa được. Còn giữ: kiện **đã từng cân** (`weighings` không rỗng: mở ra đóng lại, hoàn tác niêm phong) để trống; ô "Cân lại" kiện bị giữ để trống.
+- **Hạn chế:** nếu nhân viên không cân mà bấm luôn thì số ước tính được lưu thành cân thật và kiểm tra lệch cân không phát hiện được gì; báo cáo tỷ lệ lệch cân sẽ thấp hơn thực tế. BE chưa ghi nguồn số cân (ước tính hay cân thật) — nếu cần thì thêm `weight_source`.
+- Sửa kèm: ô cân phiên đóng gói nhận dấu phẩy; ô "đóng nhanh" đổi từ `type="number"` sang ô chữ nhập số thập phân. BE không đổi. App mobile vẫn theo AOFP-331.
+- Kiểm chứng: tsc, eslint, vitest 121/121, build; chụp API giả (desktop sáng, 390 px tối). Chưa thử dữ liệu thật. Chưa commit.
+
+## ⚖️ Nhật ký 01/12/2026 (tiếp) — Sai số cân có mức sàn / trần, chỉ Admin chỉnh
+
+- **[stated] Việt:** bổ sung sai số cho Admin chỉnh và làm giao diện.
+- **Luật:** được lệch = cân ước tính × tỷ lệ, nâng lên `weight_tolerance_min_g` rồi hạ xuống `weight_tolerance_max_g` (null = không đặt). Khoảng là gam nguyên, làm tròn vào trong, đúng biên vẫn qua. Một hàm dùng chung (`packing/utils/weight-tolerance.util.ts`) cho luật giữ kiện, câu thông báo và `parcels[].allowedWeightG` trả về mọi response kế hoạch. Không có cân ước tính → vẫn luôn giữ.
+- **Quyền:** 🔄 ĐÃ THAY ĐỔI so với trước (Chủ cửa hàng + Admin sửa mọi cài đặt đóng gói): 3 mức sai số chỉ **Admin** đổi được (BE chặn, 403 `PACKING_TOLERANCE_ADMIN_ONLY`); Chủ cửa hàng xem, vẫn sửa các quy tắc khác (đề tài giao Chủ cửa hàng "cấu hình quy tắc đóng gói"). `PackingSettingsService.update` nhận thêm vai trò. Cần báo Thuận.
+- **Web:** cụm "Sai số cân cho phép" ở Cài đặt đóng gói & AI (3 ô, bảng xem trước 0,2 / 1 / 3 / 10 kg, ô khóa + lý do khi không phải Admin); dưới ô cân và ô cân lại hiện "Cho qua: a – b kg", nhập ngoài khoảng thì cảnh báo trước khi niêm phong.
+- **Dữ liệu cũ:** 2 trường mới mặc định null → hành vi như cũ (±20%), không migration. `be/db/init-db.mongosh.js` đã sinh lại. Ví dụ 10% / 50 g / 300 g chỉ dùng khi minh họa, **chưa hiệu chỉnh bằng cân thật** và chưa đặt vào DB.
+- **Chưa đổi:** app mobile chưa có 2 ô mới (gửi lại đúng ngưỡng % cũ nên không bị chặn, không xóa 2 mức mới).
+- Kiểm chứng: be tsc, lint 0 lỗi, jest 205 suite / 1905 test đạt (7 skip có sẵn); fe tsc, eslint, vitest 125/125, build; chụp API giả. Chưa thử dữ liệu thật. Chưa commit.
+
+- 01/12 (tiếp) [stated] "bỏ ghi chú vì quá nhiều": dưới ô cân chỉ còn một dòng "Cho qua: a – b kg" (thêm " · đang điền số ước tính" khi ô còn số điền sẵn); 🔄 bỏ dòng chi tiết hàng + vỏ + chèn lót, bỏ câu gợi ý chụp ảnh (còn "Bắt buộc ít nhất 1 ảnh." khi cài đặt bắt buộc và chưa chụp). Cảnh báo ngoài khoảng và nhắc cân lại vẫn giữ. Kiểm chứng: tsc, eslint, vitest 125/125, build; chụp API giả. Chưa commit.
+
+## ✅ Nhật ký 01/12/2026 (tiếp) — Kiểm tra trước khi niêm phong + hộp kết quả đóng gói
+
+- **[stated] Việt:** bổ sung kiểm tra ở trang đóng gói, nhất là thiếu ảnh chứng minh; thay thông báo nhỏ góc phải bằng hộp giữa màn hình xác nhận đóng gói xong.
+- Nút Niêm phong / Xác nhận đã đóng gói không còn mờ im lặng: bấm khi thiếu thì lỗi hiện tại chỗ (ô cân, khung ảnh) và đưa focus tới đó (`lib/seal-check.ts`, `lib/seal-focus.ts`). Đang tải ảnh thì khóa nút.
+- **Thiếu ảnh:** cài đặt bắt buộc → chặn; KHÔNG bắt buộc → hộp `MissingPhotoDialog` ("Chụp ảnh" là nút chính, "Niêm phong không ảnh"). Không đổi luật BE, không biến ảnh thành bắt buộc — muốn bắt buộc thì Admin bật "Bắt buộc chụp ảnh khi niêm phong". Thêm 1 lần bấm cho mỗi kiện không chụp ảnh.
+- `PackResultDialog` thay thông báo nổi khi nhóm đóng xong (cả phiên và đóng nhanh): từng kiện, mã thùng, cân, ảnh hoặc "Không có ảnh đóng gói"; nút "Xem đơn vừa đóng" mở tab Đã đóng gói. Đóng nhanh còn kiện bị giữ → "Chưa đóng gói xong". Sửa kèm lỗi cũ: dòng lỗi ở tab Đang đóng gói hiện 2 lần.
+- Kiểm chứng: tsc, eslint, vitest, build; chụp API giả (niêm phong giả trong trình duyệt), "Xem đơn vừa đóng" chưa bấm thử với dữ liệu thật. App mobile chưa đổi. Chưa commit.
+
+## 🔁 Nhật ký 01/12/2026 (tiếp) — Một luồng đóng gói duy nhất trên web, đóng xong tự sang "Đã đóng gói"
+
+- **[stated] Việt:** bấm "Đủ cả kiện" thì giao diện đổi sang kiểu khác — sửa lại; đóng xong thì chuyển sang phần đã đóng gói để in vận đơn.
+- **Nguyên nhân:** web có 2 luồng song song — khối "đóng nhanh" (cân + ảnh + "Xác nhận đã đóng gói") hiện khi chưa quét, còn thẻ kiện giấu ô cân; có lượt quét (kể cả "Đủ cả kiện") thì khối dưới biến mất, thẻ kiện mới mọc ô cân.
+- 🔄 **Gỡ "đóng nhanh" khỏi web** (route `POST .../packing-plan/pack` giữ cho app mobile; `packPlan` bỏ khỏi FE). Thẻ kiện đang làm luôn có ảnh + ô cân + "Niêm phong"; chưa quét đủ mà bấm thì báo còn mấy món; "Đủ cả kiện" mờ đi khi đã đủ. Nhóm đã chấp nhận phải bấm "Bắt đầu đóng" trước.
+- **Đóng xong:** chờ tải lại danh sách → tab "Đã đóng gói", chọn đúng đơn vừa đóng, lật tới đúng trang hàng đợi, có thẻ "In vận đơn". Hộp kết quả: "Tới phần in vận đơn" / "Đóng gói đơn tiếp" (bỏ biến thể "còn kiện bị giữ" vì chỉ đóng nhanh dùng).
+- **Giới hạn:** nhãn vẫn chỉ in được sau khi điều phối tạo vận đơn (`DOC_SHIPMENT_NOT_FOUND`) — lúc vừa đóng xong bấm in sẽ báo chờ. Chưa đổi luật này.
+- Kiểm chứng: tsc, eslint, vitest 128/128, build; chạy trọn luồng trong Edge headless với API giả (đủ cả kiện → niêm phong → tab Đã đóng gói → nút In vận đơn). Chưa thử dữ liệu thật. Chưa commit.

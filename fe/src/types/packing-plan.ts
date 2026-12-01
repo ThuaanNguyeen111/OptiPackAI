@@ -80,7 +80,12 @@ export type PackingPlanParcel = {
   fillRatio?: number
   /** Thùng đầy < 80% vì danh mục thiếu cỡ: lòng thùng nhỏ nhất xếp vừa kiện. null = không có gợi ý. */
   fillHint?: { suggestInnerMm: PackingMm; suggestFill: number } | null
+  /** Cân dự kiến của kiện đã đóng: hàng + vỏ thùng/túi + chèn lót. */
   estimatedWeightG: number
+  /** Cân được cho qua theo cài đặt đang dùng (g, BE tính). null = không có cân ước tính. */
+  allowedWeightG?: { min: number; max: number } | null
+  /** Lịch sử cân. Đã có dòng nào thì lần cân sau không điền sẵn ước tính nữa. */
+  weighings?: { weightKg: number; kind: string; isAbnormal: boolean }[]
   actualWeightKg: number | null
   /** Cân quy đổi (g) BE tính theo hệ số chia khối của hãng — FE không tự tính lại. */
   volumetricWeightG: number
@@ -156,34 +161,6 @@ export type PackingPlan = {
   } | null
 }
 
-export const BOX_SOURCE_REASONS = [
-  'REUSED_BOX_WORN',
-  'REUSED_BOX_DIRTY',
-  'OLD_LABEL_NOT_CLEAN',
-  'REUSED_NOT_ON_SHELF',
-  'HIGH_VALUE_ORDER',
-  'OTHER',
-] as const
-
-export type BoxSourceReason = (typeof BOX_SOURCE_REASONS)[number]
-
-export const BOX_SOURCE_REASON_LABELS: Record<BoxSourceReason, { vi: string; en: string }> = {
-  REUSED_BOX_WORN: { vi: 'Thùng tái sử dụng đã sờn', en: 'Reused box is worn' },
-  REUSED_BOX_DIRTY: { vi: 'Thùng tái sử dụng bẩn', en: 'Reused box is dirty' },
-  OLD_LABEL_NOT_CLEAN: { vi: 'Nhãn cũ chưa gỡ sạch', en: 'Old label not removed' },
-  REUSED_NOT_ON_SHELF: { vi: 'Không thấy thùng tái sử dụng trên kệ', en: 'Reused box not on shelf' },
-  HIGH_VALUE_ORDER: { vi: 'Đơn giá trị cao', en: 'High-value order' },
-  OTHER: { vi: 'Khác', en: 'Other' },
-}
-
-export type BoxSourceChoice = 'auto' | 'new' | 'reused'
-
-export type BoxSourceInput = {
-  source: BoxSourceChoice
-  reason?: BoxSourceReason
-  note?: string
-}
-
 export type PackingBoxSourceParcel = {
   parcelNo: number
   boxCode: string
@@ -201,26 +178,6 @@ export type PackingBoxSources = {
   allowReusedForFragile: boolean
   parcels: PackingBoxSourceParcel[]
   stock: { code: string; name: string; qtyNew: number; qtyReused: number; reusable: boolean }[]
-}
-
-/** Lựa chọn khác gợi ý (`planned`) thì cần lý do; `auto` luôn theo gợi ý. */
-export function boxSourceNeedsReason(
-  choice: BoxSourceChoice,
-  planned: 'new' | 'reused' | null | undefined,
-): boolean {
-  if (choice === 'auto') return false
-  return planned != null && choice !== planned
-}
-
-export function boxSourceBody(input?: BoxSourceInput): Record<string, unknown> {
-  if (!input || input.source === 'auto') return {}
-  return {
-    box_source: input.source,
-    ...(input.reason ? { box_source_reason: input.reason } : {}),
-    ...(input.reason === 'OTHER' && input.note?.trim()
-      ? { box_source_note: input.note.trim().slice(0, 300) }
-      : {}),
-  }
 }
 
 export type PackingGuide = {
@@ -310,6 +267,9 @@ export type PackingStaffMember = {
 export type PackingSettings = {
   version: number | null
   abnormalWeightThreshold: number
+  /** Sàn / trần cho độ lệch cân được phép (g); null = không đặt. Chỉ Admin chỉnh. */
+  weightToleranceMinG: number | null
+  weightToleranceMaxG: number | null
   fragileCushionMm: number
   defaultPrefer: 'fewest_parcels' | 'cheapest'
   maxParcelsPerOrder: number | null
@@ -371,11 +331,6 @@ export type PackingFeedbackReport = {
   rejectedPlans: number
   suggestions: { reason: string; count: number; message: string }[]
   waste: { events: number; costVnd: number }
-  boxSource?: {
-    overrides: number
-    byReason: { reason: string; count: number }[]
-    byBox: { boxCode: string; reason: string; count: number }[]
-  }
 }
 
 export const ADJUSTMENT_REASONS = [
