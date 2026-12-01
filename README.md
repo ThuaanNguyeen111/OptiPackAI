@@ -439,7 +439,8 @@ Chạy trong thư mục `be/` bằng `npx ts-node -r tsconfig-paths/register scr
 | `seed-packaging-boxes.ts` | Tạo thùng carton mẫu (hoặc nhập từ file CSV thùng thật) |
 | `seed-packaging-mailers.ts` | Tạo túi gói hàng mẫu |
 | `seed-packaging-materials.ts` | Tạo vật tư chèn mẫu (góc xốp, túi khí...) |
-| `seed-shipping-carriers.ts` | Tạo hãng vận chuyển + bảng cước **mẫu** |
+| `seed-ahamove-carrier.ts` | Tạo hãng Ahamove (giao hỏa tốc, staging) |
+| `remove-sample-carriers.ts` | Xoá 2 hãng mẫu `SAMPLE-EXPRESS` / `SAMPLE-ECONOMY` khỏi DB cũ (`--apply` mới ghi) |
 | `seed-ghn-carrier.ts` | Tạo hãng GHN và dịch vụ sau khi cấu hình biến GHN |
 | `seed-ai-guide-demo.ts` | Tạo các nhóm đơn demo đóng gói 3D/nhiều kiện (`--clean` để xóa) |
 | `sync-product-master-now.ts` | Đồng bộ ngay danh mục sản phẩm từ sàn (`--incremental` = chỉ phần mới) |

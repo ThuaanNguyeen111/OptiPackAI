@@ -5365,3 +5365,13 @@ Nhóm `…ace3aeba0e`: BOX-LT cắt còn 50×40×10, lấp 12%. Nguyên nhân ch
 - **Chưa làm / giới hạn:** FE web + app Flutter còn gọi route/field đã bỏ (FE_UPDATE_CHECKLIST dòng 27 mục 26, MOBILE_UPDATE_CHECKLIST mục 7). Chưa có key Ahamove staging → chưa gọi API thật, mới thử bằng test giả lập. Tài liệu Ahamove không ghi rate limit, chính sách gửi lại webhook, giới hạn cân SGN-BIKE.
 - Hướng dẫn: `GUIDE_DOC/AHAMOVE_INTEGRATION_GUIDE.md`.
 
+## 📝 Nhật ký 02/12/2026 — Bỏ hãng mẫu + rà tài liệu nộp (AOFP-385, AOFP-386)
+
+- **AOFP-385**: bỏ `SAMPLE-EXPRESS` / `SAMPLE-ECONOMY` — xoá `scripts/seed-shipping-carriers.ts`, thêm `scripts/remove-sample-carriers.ts` (chạy thử / `--apply`: xoá 2 hãng, hãng mặc định đang là hãng mẫu → GHN nếu GHN đang bật, không thì để trống; vận đơn đang mở của hãng mẫu chỉ báo, không sửa). Ví dụ Swagger đổi sang GHN / LIGHT.
+- **AOFP-386 (tài liệu nộp `submit/`)**, theo yêu cầu của Thuận:
+  - Xoá mọi câu về **tốc độ lấy thông tin / kéo đơn về** (chu kỳ đồng bộ "mỗi phút / mặc định 5 phút", trang tự tải 30 giây, đẩy trạng thái 15 giây, đẩy tồn mỗi phút, kéo trả hàng 2 phút, "real time", "fast API data synchronization") trong Report 1–7, Design Brief, Commitment, Self Review. **Bỏ NFR-1** (thời gian đơn Lazada mới hiện trong OptiPack) và **TC-NFR1**: giữ nguyên mã NFR-2 … NFR-6 (không đánh lại số); Test Report v1.3 còn 118 ca, 5 NFR; Commitment 74 ca.
+  - Giữ: hiệu năng bộ giải (NFR-2), chu kỳ job nội bộ (tính kế hoạch 10 giây, backfill 5 phút, SLA), giới hạn 600 request/phút. Không sửa Registration Form (đơn đăng ký đề tài đã duyệt, còn câu "near real time").
+  - Cập nhật giao hàng theo code: bỏ shop tự giao, hỏa tốc qua Ahamove (Report 1 FE-10, Report 3 UC-72/78/79 + hệ thống ngoài + giao diện, Report 4 WF-04 + lớp, Report 6 hướng dẫn giao hàng). UC-78 để "(Removed)".
+  - Thêm lỗi AOFP-372 (tỷ lệ tái sử dụng bao bì / theo gợi ý nhân 100 lần — lỗi FE, Việt sửa ở 189c97c4) vào sheet Defects: 49 lỗi (47 đóng, 2 chờ).
+  - Ảnh màn Giao hàng trong Report 6 **chưa chụp lại** — đợi FE làm xong mục 26 của FE_UPDATE_CHECKLIST.
+

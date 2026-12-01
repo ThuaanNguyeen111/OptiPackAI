@@ -1,4 +1,4 @@
-# Ahamove — giao hỏa tốc (01/12/2026, AOFP-381 → AOFP-383)
+# Ahamove — giao hỏa tốc (01/12/2026, AOFP-381 → AOFP-385)
 
 > Từ 01/12/2026 shop **không tự giao** nữa. Nhóm hỏa tốc (khách AURELLE chọn, hẹn nhận trong 3 giờ)
 > giao qua **Ahamove**; nhóm thường giao qua **GHN**. Khâu giao hàng chỉ chạy **môi trường demo**
@@ -78,12 +78,14 @@ Nút **mô phỏng trạng thái hãng** trên màn Giao hàng dùng được ch
    - Chưa có key: để trống → **chế độ mock** (không gọi mạng, cước 30.000đ + 5.000đ/kg trên 3 kg,
      chạy 45 phút). Có thể ép bằng `AHAMOVE_MODE=mock`.
 3. Tạo hãng trong danh mục: `npx ts-node -r dotenv/config scripts/seed-ahamove-carrier.ts`.
-4. Đổi tên trường dữ liệu cũ: `npx ts-node -r dotenv/config scripts/migrate-express-carrier-flag.ts --apply`
+4. Xoá 2 hãng mẫu (AOFP-385): `npx ts-node -r dotenv/config scripts/remove-sample-carriers.ts --apply`
+   (bỏ `--apply` để chạy thử; hãng mặc định đang là hãng mẫu → đổi sang GHN).
+5. Đổi tên trường dữ liệu cũ: `npx ts-node -r dotenv/config scripts/migrate-express-carrier-flag.ts --apply`
    (`requires_self_delivery` → `requires_express_carrier`, bỏ `shipments.shipper_id` + index).
-5. Webhook: trên Business Portal STG (Tích hợp → Webhook) khai URL
+6. Webhook: trên Business Portal STG (Tích hợp → Webhook) khai URL
    `https://<domain API>/carriers/ahamove/webhook`, xác thực kiểu `apikey` hoặc `Bearer`
    với giá trị `AHAMOVE_WEBHOOK_SECRET`.
-6. Đổi trạng thái đơn thử: tab **Kiểm thử** trên Business Portal STG (cần Ahamove cấp quyền),
+7. Đổi trạng thái đơn thử: tab **Kiểm thử** trên Business Portal STG (cần Ahamove cấp quyền),
    hoặc app AhaDriver STG (Android, tài xế trong 1 km quanh kho).
 
 **Token:** lấy token mới làm token cũ hết hạn ngay. BE giữ 1 token trong bộ nhớ và chỉ lấy lại khi

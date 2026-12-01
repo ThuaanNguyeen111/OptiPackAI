@@ -623,6 +623,7 @@ BE: nhóm hỏa tốc AURELLE (hẹn 3 giờ) giao qua **Ahamove**, nhóm thư�
 | 26.5 | Chi tiết vận đơn | `shipperId` đã bỏ. `shipperName` / `shipperPhone` = **tài xế Ahamove** (có khi tài xế nhận đơn) — hiện "Tài xế: …". Nút mô phỏng trạng thái hãng và Đồng bộ dùng được cho vận đơn Ahamove. "In nhãn" Ahamove trả trang HTML (`data:text/html`) ghi mã đơn — mở tab mới để in |
 | 26.6 | Mã lỗi | Mới: `SHP_EXPRESS_CARRIER_REQUIRED` (409, nhóm hỏa tốc chọn hãng khác / gộp chuyến), `SHP_AHAMOVE_EXPRESS_ONLY` (409, nhóm thường chọn Ahamove), `SHP_CARRIER_REQUIRED` (400, thiếu hãng), `SHIP_EXPRESS_CARRIER_MISSING` (409, chưa seed hãng Ahamove), `CARRIER_OUTSIDE_SERVICE_HOURS`, `CARRIER_COD_NOT_ALLOWED`. Đã bỏ: `SHP_EXPRESS_SELF_DELIVERY_REQUIRED`, `SHP_SHIPPER_REQUIRED`, `SHP_SHIPPER_INVALID`, `SHP_NOT_ASSIGNED_SHIPPER`, `SHP_PROOF_PHOTO_REQUIRED`, `SHP_LABEL_SCAN_REQUIRED`, `SHP_LABEL_SCAN_MISMATCH` |
 | 26.7 | Thông báo hạn giao hỏa tốc | Sắp tới / quá giờ hẹn giao giờ báo theo vai trò (Shipping Coordinator; quá hạn thêm Store Owner + Admin), không còn báo riêng shipper |
+| 26.8 | Danh sách hãng / báo giá (02/12, AOFP-385) | Hãng mẫu `SAMPLE-EXPRESS` / `SAMPLE-ECONOMY` đã bỏ khỏi danh mục — chỉ còn GHN và AHAMOVE. Không cần sửa code; nhãn "Cước mẫu" (`isSample`) sẽ không còn xuất hiện. Nếu FE có viết cứng mã `SAMPLE-*` ở đâu thì bỏ |
 
 Website AURELLE (Claude đã sửa trong `storefront/`): trang thanh toán gửi thêm số nhà để tính phí hỏa tốc theo quãng đường; câu chữ "shop tự giao" đổi sang Ahamove.
 

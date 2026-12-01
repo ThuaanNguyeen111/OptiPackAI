@@ -149,6 +149,7 @@ Danh sách nhóm đơn và thông báo gọi `limit` 20–30, cuộn thêm bằn
 > - `shipping_admin_screen.dart`, `create_shipment_sheet.dart`, `api_shipping_repository.dart`: bỏ `GET /shipments/shippers` (route đã bỏ), bỏ `shipper_id` khi `POST /shipments` (gửi → 400) và bộ lọc "Của tôi" `GET /shipments?shipper_id=me` (→ 400). Nhóm hỏa tốc: không chọn hãng = BE tự chọn AHAMOVE; nhóm thường: **bắt chọn hãng** (thiếu → 400 `SHP_CARRIER_REQUIRED`), trừ nhóm Tiki.
 > - Đổi `requiresSelfDelivery` → `requiresExpressCarrier` (`order_groups_screen.dart`, `packing_group_screen.dart`, `shipping_admin_screen.dart`, `api_shipping_repository.dart`); nhãn "Shop tự giao (hỏa tốc)" → "Hỏa tốc — Ahamove".
 > - Giao thành công: bỏ `scanned_code` / `scan_skipped_reason` (gửi → 400), ảnh không bắt buộc; bỏ kiểm "chỉ shipper được giao". `shipperName` / `shipperPhone` giờ là tài xế Ahamove.
+> - 02/12/2026 (AOFP-385): hãng mẫu `SAMPLE-EXPRESS` / `SAMPLE-ECONOMY` đã bỏ — `shipping_repository.dart` dòng 368–369 (báo giá giả) đổi sang `GHN` + `AHAMOVE` (dịch vụ `BIKE`, chỉ hiện cho nhóm hỏa tốc).
 > - Mã lỗi mới / đã bỏ: xem `FE_UPDATE_CHECKLIST.md` mục 26.6. Các dòng bên dưới về shipper, ảnh bắt buộc, quét nhãn là **cũ**.
 
 - Kiện đã đóng: `GET /order-groups?fulfillment_status=packed`.

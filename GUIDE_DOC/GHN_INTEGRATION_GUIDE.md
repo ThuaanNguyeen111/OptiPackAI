@@ -661,7 +661,7 @@ Hai phần **bổ sung cho nhau, không mâu thuẫn** — làm song song nên c
 7. **Chặn nút G1** (`deliver`/`fail`/`retry`) với vận đơn GHN → `409 SHIPMENT_MANAGED_BY_CARRIER`; trạng thái đến từ C5.
 
 **Ví dụ một nhóm đơn 2 kiện:**
-- Hôm nay: quote trả `SAMPLE-ECONOMY/STANDARD` (số mẫu) → `POST /shipments/batch` → vận đơn `SHP-261013-A1B2C3`, nhãn in mã đó, không gọi GHN.
+- (Ví dụ cũ — hãng mẫu `SAMPLE-*` đã bỏ 02/12/2026) Trước đây: quote trả `SAMPLE-ECONOMY/STANDARD` (số mẫu) → `POST /shipments/batch` → vận đơn `SHP-261013-A1B2C3`, nhãn in mã đó, không gọi GHN.
 - Sau C4: quote trả thêm `GHN/2 = 20.900 + 34.100 = 55.000đ` → chọn GHN → 2 đơn GHN (`client_order_code` `SHP-261013-A1B2C3-1`, `-2`) → nhãn in 2 mã GHN → vận đơn `awaiting_pickup` → C5 cập nhật tiếp.
 
 ### 9.4. Đã chốt (14/10/2026)
