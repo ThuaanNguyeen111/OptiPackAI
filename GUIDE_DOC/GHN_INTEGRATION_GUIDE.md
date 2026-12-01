@@ -812,7 +812,7 @@ Ghi chú nút trên UI: **"Mô phỏng GHN: …"** (để không hiểu nhầm s
 | Mã | HTTP | Khi nào |
 |---|---|---|
 | `SHP_MANAGED_BY_CARRIER` | 409 | Bấm nút G1 (giao/thất bại/giao lại) trên vận đơn GHN |
-| `SHP_NOT_CARRIER_SHIPMENT` | 400 | Thao tác hãng trên vận đơn tự giao / hãng mẫu |
+| `SHP_NOT_CARRIER_SHIPMENT` | 400 | Thao tác hãng trên vận đơn không qua hãng API (hãng mẫu / Tiki tới lấy) |
 | `SHP_CARRIER_NOT_BOOKED` | 409 | In nhãn GHN / mô phỏng / đồng bộ khi chưa kiện nào có mã GHN |
 | `SHP_CARRIER_CANCEL_NOT_ALLOWED` | 409 | Huỷ khi đã qua "chờ lấy hàng" |
 | `SHP_CARRIER_CANCEL_REJECTED` | 409 | GHN từ chối huỷ |

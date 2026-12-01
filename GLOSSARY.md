@@ -145,7 +145,7 @@ Số cm³ ứng với 1 kg khi tính cân quy đổi, do hãng quy định (GHN 
 _Tránh_: hệ số quy đổi 6000 (giá trị cũ của engine trước AOFP-357)
 
 **Vận đơn**:
-Một lần giao của một nhóm đơn (hãng GHN hoặc đội tự giao), gồm một hoặc nhiều kiện; tạo tay sau khi đóng gói, không tự tạo.
+Một lần giao của một nhóm đơn (hãng GHN, Ahamove cho hỏa tốc — từ 01/12/2026 shop không tự giao), gồm một hoặc nhiều kiện; tạo tay sau khi đóng gói, không tự tạo.
 _Tránh_: AWB (trong UI), mã ship
 
 **Phiếu trả hàng**:
