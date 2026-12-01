@@ -677,7 +677,7 @@ Trả `application/pdf` (font DejaVu nhúng nên đủ tiếng Việt). FE cần
 | Method | Route | Role | Nội dung |
 | ------ | ----- | ---- | -------- |
 | GET | `/documents/packing-slip/:groupId` | Warehouse, Packaging, Store Owner, Admin | Phiếu đóng gói — mỗi đơn 1 trang A5: người nhận, hàng (ô tích), các kiện/thùng, barcode nhóm |
-| GET | `/documents/shipping-label/:groupId` | Shipping, Warehouse, Admin | Nhãn 100×150 mm — **mỗi kiện 1 nhãn** (k/n), barcode Code128 + QR mã vận đơn, hãng, ETA. Cần đã có vận đơn |
+| GET | `/documents/shipping-label/:groupId` | Shipping, Packaging, Warehouse, Admin | Nhãn 100×150 mm — **mỗi kiện 1 nhãn** (k/n), barcode Code128 + QR mã vận đơn, hãng, ETA. Cần đã có vận đơn |
 | GET | `/documents/manifest/:tripCode` | Shipping, Store Owner, Admin | Bảng kê chuyến A4 — mọi vận đơn cùng mã chuyến, tổng kiện/cân/cước, chỗ ký giao nhận |
 | GET | 🆕 `/documents/bin-labels/:warehouseId` | Warehouse, Store Owner, Admin | Tem ô kệ 70×40 mm — mã ô + Code128 `bin_code`. Query `zone_id?`, `bin_ids?` (id cách dấu phẩy), `copies?` 1–10. Tối đa 500 tem/lần |
 | GET | 🆕 `/documents/sku-labels` | Warehouse, Packaging, Store Owner, Admin | Tem SKU 50×30 mm — tên + Code128 mã SKU. Query `codes` (cách dấu phẩy), `copies?` 1–50 |
