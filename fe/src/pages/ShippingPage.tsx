@@ -1769,7 +1769,7 @@ export function ShippingPage() {
                           <TableCell colSpan={5} className="py-8 text-center text-ink-muted">
                             {tab === 'packed'
                               ? vi
-                                ? 'Chưa có nhóm packed. Packaging cần bấm «Xác nhận đã đóng gói» trước.'
+                                ? 'Chưa có nhóm packed. Packaging cần niêm phong đủ các kiện trước.'
                                 : 'No packed groups. Packaging must confirm packed first.'
                               : vi
                                 ? 'Không có vận đơn ở trạng thái này.'

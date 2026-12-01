@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Alert } from '../ui/Alert'
 import { Button } from '../ui/Button'
 import { Card } from '../ui/Card'
-import { Checkbox } from '../ui/Choice'
+import { Checkbox, Radio } from '../ui/Choice'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { Input, NumberInput } from '../ui/Input'
 import { Select } from '../ui/Select'
@@ -491,9 +491,8 @@ function InspectForm({
 }) {
   const [materialCode, setMaterialCode] = useState('')
   const [materialQty, setMaterialQty] = useState(1)
-  const [materialGrade, setMaterialGrade] = useState<'A' | 'B' | 'C'>('A')
+  const [materialUsable, setMaterialUsable] = useState(true)
   const [labelRemoved, setLabelRemoved] = useState(false)
-  const [reuseCycle, setReuseCycle] = useState(0)
   const [drafts, setDrafts] = useState<InspectDraft[]>(() =>
     items.map((item) => ({
       sellerSku: item.sellerSku,
@@ -560,29 +559,33 @@ function InspectForm({
             controlSize="sm"
             className="w-20"
           />
-          <Select
-            aria-label={vi ? 'Hạng vật tư' : 'Material grade'}
-            controlSize="sm"
-            className="w-20"
-            value={materialGrade}
-            onChange={(value) => setMaterialGrade(value as 'A' | 'B' | 'C')}
-            options={['A', 'B', 'C'].map((grade) => ({ value: grade, label: grade }))}
-          />
-          <Checkbox
-            label={vi ? 'Đã gỡ nhãn cũ' : 'Old label removed'}
-            checked={labelRemoved}
-            onChange={(event) => setLabelRemoved(event.target.checked)}
-          />
-          <NumberInput
-            aria-label={vi ? 'Số lần tái sử dụng trên nắp' : 'Reuse cycle on the lid'}
-            title={vi ? 'Số lần tái sử dụng trên nắp' : 'Reuse cycle on the lid'}
-            min={0}
-            value={reuseCycle}
-            onChange={(event) => setReuseCycle(Number(event.target.value) || 0)}
-            controlSize="sm"
-            className="w-20"
-          />
         </div>
+        <fieldset className="space-y-1.5">
+          <legend className="mb-1 text-xs font-medium text-ink-muted">
+            {vi ? 'Còn dùng lại được không?' : 'Can it be used again?'}
+          </legend>
+          <div className="flex flex-wrap gap-x-5 gap-y-1.5">
+            <Radio
+              name="returned-packaging-usable"
+              label={vi ? 'Dùng lại được, nhập vào tồn' : 'Usable, add to stock'}
+              checked={materialUsable}
+              onChange={() => setMaterialUsable(true)}
+            />
+            <Radio
+              name="returned-packaging-usable"
+              label={vi ? 'Không dùng được, bỏ' : 'Not usable, discard'}
+              checked={!materialUsable}
+              onChange={() => setMaterialUsable(false)}
+            />
+          </div>
+          {materialUsable ? (
+            <Checkbox
+              label={vi ? 'Đã gỡ nhãn vận chuyển cũ' : 'Old shipping label removed'}
+              checked={labelRemoved}
+              onChange={(event) => setLabelRemoved(event.target.checked)}
+            />
+          ) : null}
+        </fieldset>
       </div>
       <Button
         loading={busy}
@@ -592,8 +595,12 @@ function InspectForm({
             return
           }
           const code = materialCode.trim()
-          if (code && materialGrade === 'A' && !labelRemoved) {
-            onError(vi ? 'Hạng A phải xác nhận đã gỡ nhãn cũ.' : 'Grade A needs the old label removed.')
+          if (code && materialUsable && !labelRemoved) {
+            onError(
+              vi
+                ? 'Thùng dùng lại được phải xác nhận đã gỡ nhãn cũ.'
+                : 'A reusable item needs the old label removed.',
+            )
             return
           }
           const packaging = code
@@ -601,9 +608,9 @@ function InspectForm({
                 {
                   material_code: code,
                   quantity: materialQty,
-                  grade: materialGrade,
-                  reuse_cycle_seen: reuseCycle,
-                  ...(materialGrade === 'A' ? { old_label_removed: true } : {}),
+                  // BE vẫn nhận mã hạng (app mobile dùng): A = dùng lại được, C = bỏ.
+                  grade: materialUsable ? ('A' as const) : ('C' as const),
+                  ...(materialUsable ? { old_label_removed: true } : {}),
                 },
               ]
             : undefined

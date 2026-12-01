@@ -17,12 +17,21 @@ export function SealPhotoPicker({
   required,
   vi,
   disabled,
+  id,
+  error: problem,
+  onBusyChange,
 }: {
   value: string[]
   onChange: (urls: string[]) => void
   required: boolean
   vi: boolean
   disabled?: boolean
+  /** Để nơi gọi đưa người dùng tới đây khi thiếu ảnh. */
+  id?: string
+  /** Lỗi do nơi gọi phát hiện lúc bấm niêm phong. */
+  error?: string | null
+  /** Đang tải ảnh lên — nơi gọi khoá nút niêm phong để không gửi thiếu ảnh. */
+  onBusyChange?: (busy: boolean) => void
 }): ReactElement {
   const fileRef = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
@@ -32,6 +41,7 @@ export function SealPhotoPicker({
   async function pick(files: FileList | null) {
     if (!files || files.length === 0 || room <= 0) return
     setBusy(true)
+    onBusyChange?.(true)
     setError(null)
     try {
       const urls = await uploadProofPhotos(Array.from(files).slice(0, room))
@@ -40,12 +50,16 @@ export function SealPhotoPicker({
       setError(formatApiError(err))
     } finally {
       setBusy(false)
+      onBusyChange?.(false)
       if (fileRef.current) fileRef.current.value = ''
     }
   }
 
   return (
-    <div className="mt-2 space-y-1.5">
+    <div
+      id={id}
+      className={`mt-2 space-y-1.5 ${problem ? 'rounded-lg border border-danger bg-danger-soft p-2' : ''}`}
+    >
       <div className="flex flex-wrap items-center gap-2">
         <input
           ref={fileRef}
@@ -67,10 +81,9 @@ export function SealPhotoPicker({
         >
           {vi ? `Chụp ảnh kiện (${String(value.length)}/${String(MAX_PHOTOS)})` : `Parcel photo (${String(value.length)}/${String(MAX_PHOTOS)})`}
         </Button>
-        <span className="text-xs text-ink-muted">
-          {required ? (vi ? 'Bắt buộc ít nhất 1 ảnh. ' : 'At least 1 photo required. ') : ''}
-          {vi ? 'Gợi ý: mở nắp nhìn từ trên, chụp nghiêng, đã dán tem.' : 'Tip: open top view, angled view, labelled.'}
-        </span>
+        {required && value.length === 0 && !problem ? (
+          <span className="text-xs text-ink-muted">{vi ? 'Bắt buộc ít nhất 1 ảnh.' : 'At least 1 photo required.'}</span>
+        ) : null}
       </div>
       {value.length > 0 ? (
         <div className="flex items-start gap-1">
@@ -86,6 +99,11 @@ export function SealPhotoPicker({
             <X />
           </Button>
         </div>
+      ) : null}
+      {problem ? (
+        <p role="alert" className="text-xs font-medium text-danger">
+          {problem}
+        </p>
       ) : null}
       {error ? <p className="text-xs text-danger">{error}</p> : null}
     </div>
