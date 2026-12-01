@@ -475,9 +475,13 @@ export async function getPackingReport(range?: {
   return res.report
 }
 
-export async function getPackingFeedback(): Promise<PackingFeedbackReport> {
+export async function getPackingFeedback(range?: { from?: string; to?: string }): Promise<PackingFeedbackReport> {
+  const qs = new URLSearchParams()
+  if (range?.from) qs.set('from', range.from)
+  if (range?.to) qs.set('to', range.to)
+  const query = qs.toString()
   const res = await apiRequest<{ report: PackingFeedbackReport }>(
-    '/packing/reports/feedback',
+    `/packing/reports/feedback${query ? `?${query}` : ''}`,
     { auth: true },
   )
   return res.report

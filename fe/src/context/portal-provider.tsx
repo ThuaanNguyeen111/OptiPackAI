@@ -1,13 +1,20 @@
 import {
   useCallback,
+  useEffect,
   useMemo,
   useState,
   type ReactNode,
 } from 'react'
 import { PortalContext, type Locale } from './portal-context-value'
 
+const COLLAPSED_KEY = 'optipack-sidebar-collapsed'
+
 export function PortalProvider({ children }: { children: ReactNode }) {
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem(COLLAPSED_KEY) === '1')
+  // Nhớ lựa chọn thu gọn menu qua lần tải lại trang.
+  useEffect(() => {
+    localStorage.setItem(COLLAPSED_KEY, sidebarCollapsed ? '1' : '0')
+  }, [sidebarCollapsed])
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [locale, setLocale] = useState<Locale>(() => {
     localStorage.setItem('optipack-locale', 'vi')

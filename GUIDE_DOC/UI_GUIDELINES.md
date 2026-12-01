@@ -25,7 +25,7 @@ Trang giới thiệu khai màu `--ed-*` trong `editorial-landing.css`; file `.ts
 |---|---|---|
 | Khung | `components/layout/AppLayout.tsx` | menu bên + vùng nội dung. Dùng `portal-gutter py-6` cho vùng nội dung của mỗi trang |
 | Menu bên | `components/layout/Sidebar.tsx` | dùng chung mọi vai trò; thu gọn còn icon + chú thích; màn hẹp là ngăn trượt |
-| Danh mục menu | `lib/nav-config.ts` | thêm / bớt mục ở đây. Admin thấy danh mục riêng; vai trò khác lọc theo quyền trang |
+| Danh mục menu | `lib/nav-config.ts` | thêm / bớt mục ở đây. Admin thấy danh mục riêng; vai trò khác lọc theo quyền trang. Trang thiết lập của Admin nằm trong nhóm đóng/mở (`collapsible`) ở đầu menu, mục con thụt vào; menu Admin phải vừa màn 1366×768; mỗi mục một icon riêng. Hồ sơ chỉ mở từ menu ảnh đại diện |
 | Thanh trên | `components/portal/PortalTopBar.tsx` | mỗi trang truyền `breadcrumbs`. Lấy hàng và Tồn kho truyền ô chọn qua `warehouseControl` |
 | Menu tài khoản | `components/layout/AccountMenu.tsx` | hồ sơ, đổi sáng / tối, đăng xuất |
 
