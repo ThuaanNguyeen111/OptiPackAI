@@ -764,7 +764,7 @@ function ActionPanel({
         await transferStockAssignment(warehouseId, row.id, input)
       } catch (err: unknown) {
         const blocked = describeBinPlacementBlock(err, vi)
-        if (blocked) throw new Error(blocked)
+        if (blocked) throw new Error(blocked, { cause: err })
         if (!(await confirmOverCapacity(err, vi ? 'Vẫn chuyển?' : 'Move anyway?'))) throw err
         await transferStockAssignment(warehouseId, row.id, { ...input, force: true })
       }
@@ -816,7 +816,7 @@ function ActionPanel({
         receipt = await createStockReceipt(warehouseId, base)
       } catch (err: unknown) {
         const blocked = describeBinPlacementBlock(err, vi)
-        if (blocked) throw new Error(blocked)
+        if (blocked) throw new Error(blocked, { cause: err })
         if (!(await confirmOverCapacity(err, vi ? 'Vẫn nhập phiếu?' : 'Save the receipt anyway?'))) {
           throw err
         }
