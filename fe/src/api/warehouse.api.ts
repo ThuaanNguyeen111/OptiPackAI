@@ -921,6 +921,7 @@ function mapCategory(raw: unknown): CategoryRecord | null {
       : Array.isArray(row.size_scale)
         ? row.size_scale.filter((item): item is string => typeof item === 'string')
         : [],
+    allowOverCapacity: row.allowOverCapacity !== false && row.allow_over_capacity !== false,
     isActive: row.isActive !== false && row.is_active !== false,
     children: Array.isArray(childrenRaw)
       ? childrenRaw
@@ -942,6 +943,7 @@ export type CreateCategoryInput = {
   name: string
   parent_code?: string
   size_scale?: string[]
+  allow_over_capacity?: boolean
 }
 
 export async function createCategory(input: CreateCategoryInput): Promise<CategoryRecord> {
@@ -954,7 +956,7 @@ export async function createCategory(input: CreateCategoryInput): Promise<Catego
 
 export async function updateCategory(
   code: string,
-  input: { name?: string; size_scale?: string[] },
+  input: { name?: string; size_scale?: string[]; allow_over_capacity?: boolean },
 ): Promise<CategoryRecord> {
   const updated = mapCategory(
     await apiRequest<unknown>(`/categories/${encodeURIComponent(code)}`, {

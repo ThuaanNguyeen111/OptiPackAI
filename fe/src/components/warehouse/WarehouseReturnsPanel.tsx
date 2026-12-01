@@ -25,6 +25,7 @@ import { GroupSealPhotos } from './GroupSealPhotos'
 import type { Shipment } from '../../types/shipments'
 import { listWarehouseBinLocations } from '../../api/warehouse.api'
 import { formatApiError, getApiErrorCode, getApiErrorDetailList } from '../../lib/api'
+import { describeBinPlacementBlock } from '../../lib/bin-placement'
 import type { BinLocationRecord, WarehouseRecord } from '../../types/warehouse-admin'
 import {
   RETURN_STATUS_LABELS,
@@ -199,6 +200,11 @@ export function WarehouseReturnsPanel({
       setInspectPhotos([])
       await load()
     } catch (err: unknown) {
+      const blocked = describeBinPlacementBlock(err, vi)
+      if (blocked) {
+        setError(blocked)
+        return
+      }
       const prompt = otherBinMessage(err, vi)
       if (prompt && (await askConfirm(`${formatApiError(err)} ${prompt}`))) {
         try {
@@ -256,6 +262,11 @@ export function WarehouseReturnsPanel({
       await send(false)
       await load()
     } catch (err: unknown) {
+      const blocked = describeBinPlacementBlock(err, vi)
+      if (blocked) {
+        setError(blocked)
+        return
+      }
       const prompt = otherBinMessage(err, vi)
       if (prompt && (await askConfirm(`${formatApiError(err)} ${prompt}`))) {
         try {
