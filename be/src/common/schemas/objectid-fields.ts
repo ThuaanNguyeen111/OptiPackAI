@@ -123,7 +123,9 @@ export const OBJECT_ID_FIELDS: ObjectIdFieldEntry[] = [
   // 10/10/2026 — các collection của thi_dev (đóng gói 3D, cài đặt, storefront) khai `Types.ObjectId`
   // (bị hiểu là Mixed) cho tới lúc gộp main; nay đã đổi sang SchemaTypes.ObjectId.
   { collection: 'packaging_material_rules', fields: ['updated_by'] },
-  { collection: 'packaging_movements', fields: ['packing_plan_id', 'ocr_scan_id'] }, // 11/11/2026 — ocr_scan_id
+  { collection: 'packaging_materials', fields: ['model_id'] }, // 27/11/2026 — AOFP-352, mô hình 3D Admin gắn cho mã vật tư
+  { collection: 'packaging_movements', fields: ['packing_plan_id', 'ocr_scan_id', 'warehouse_id'] }, // 11/11/2026 — ocr_scan_id; AOFP-373 — warehouse_id
+  { collection: 'packaging_stocks', fields: ['warehouse_id'] }, // AOFP-373 — tồn vật tư theo kho
   {
     collection: 'packing_plans',
     fields: [
@@ -175,7 +177,8 @@ export const OBJECT_ID_FIELDS: ObjectIdFieldEntry[] = [
   { collection: 'role_permissions', fields: ['updated_by'] }, // 12/11/2026 — phân quyền trang
   { collection: 'ai_settings', fields: ['updated_by'] }, // 13/11/2026 — cấu hình AI trên web
   { collection: 'shipping_settings', fields: ['updated_by'] },
-  { collection: 'product_master', fields: ['profile_confirmed_by'] },
+  { collection: 'product_master', fields: ['profile_confirmed_by', 'model_id'] },
+  { collection: 'product_models', fields: ['created_by', 'updated_by'] },
   { collection: 'storefront_categories', fields: ['parent_id'] },
   { collection: 'storefront_products', fields: ['category_id'] },
   { collection: 'storefront_product_variants', fields: ['product_id'] },

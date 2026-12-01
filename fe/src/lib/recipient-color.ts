@@ -1,3 +1,4 @@
+/* eslint-disable no-restricted-syntax -- sáu màu chỉ để phân biệt người nhận (chốt 04/11/2026), không mang nghĩa trạng thái nên không có token. */
 const BORDER_COLORS = [
   'border-l-sky-500',
   'border-l-amber-500',

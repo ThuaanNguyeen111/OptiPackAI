@@ -119,7 +119,10 @@ describe('WarehouseService — K4b tồn theo SKU nội bộ', () => {
     const assignmentModel = {
       findOne: jest.fn().mockResolvedValue(null),
       create: jest.fn().mockResolvedValue([{ _id: new Types.ObjectId() }]),
-      find: jest.fn(() => ({ select: () => ({ session: () => ({ lean: () => Promise.resolve([{ bin_location_id: otherBin }]) }) }) })),
+      // AOFP-368 — truy vấn "ô này đang chứa mã khác" (lọc quantity_on_hand) → ô trống; truy vấn "mã ở ô khác" → otherBin.
+      find: jest.fn((f: Record<string, unknown>) => ({
+        select: () => ({ session: () => ({ lean: () => Promise.resolve('quantity_on_hand' in f ? [] : [{ bin_location_id: otherBin }]) }) }),
+      })),
     };
     const session = { withTransaction: jest.fn(async (fn: () => Promise<void>) => fn()), endSession: jest.fn() };
     const service = new WarehouseService(
@@ -151,6 +154,7 @@ describe('WarehouseService — K4b tồn theo SKU nội bộ', () => {
       const assignmentModel = {
         findOneAndUpdate: jest.fn().mockResolvedValue({ _id: new Types.ObjectId(), warehouse_id: warehouseId, bin_location_id: binId, platform: 'lazada', shop_id: 's1', seller_sku: 'ATD-M-01', master_sku: null, quantity_on_hand: 1 }),
         exists: jest.fn(() => ({ session: () => Promise.resolve({ _id: 'x' }) })), // 22/10 — ô đã có mã này
+        find: jest.fn(() => ({ select: () => ({ session: () => ({ lean: () => Promise.resolve([]) }) }) })), // AOFP-368 — không có mã khác trong ô
       };
       const service = new WarehouseService(
         {} as never, {} as never,
@@ -186,6 +190,7 @@ describe('WarehouseService — K4b tồn theo SKU nội bộ', () => {
     const assignmentModel = {
       findOne: jest.fn().mockReturnValue({ lean: jest.fn().mockResolvedValue(doc) }),
       findOneAndUpdate: jest.fn().mockResolvedValue(doc),
+      find: jest.fn(() => ({ select: () => ({ session: () => ({ lean: () => Promise.resolve([]) }) }) })), // AOFP-368
     };
     const session = { withTransaction: jest.fn(async (fn: () => Promise<void>) => fn()), endSession: jest.fn() };
     const service = new WarehouseService(

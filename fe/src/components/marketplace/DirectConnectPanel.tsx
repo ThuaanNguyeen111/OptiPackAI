@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Loader2, Plus, RefreshCw, Store, Unplug } from 'lucide-react'
+import { Plus, RefreshCw, Store, Unplug } from 'lucide-react'
 import {
   disconnectMarketplaceShop,
   fetchMarketplaceConnectUrl,
@@ -11,6 +11,8 @@ import { formatApiError } from '../../lib/api'
 import { UserRole } from '../../types/auth'
 import type { ConnectedMarketplaceShop } from '../../types/marketplace-orders'
 import { Button } from '../ui/Button'
+import { useConfirm } from '../ui/use-confirm'
+import { Spinner } from '../ui/Spinner'
 
 type DirectConnectPanelProps = {
   locale: 'vi' | 'en'
@@ -31,6 +33,7 @@ export function DirectConnectPanel({ locale, platform }: DirectConnectPanelProps
   const [busy, setBusy] = useState(false)
   const [syncingId, setSyncingId] = useState<string | null>(null)
   const [disconnectingId, setDisconnectingId] = useState<string | null>(null)
+  const { confirm, confirmDialog } = useConfirm()
 
   async function refresh() {
     const rows = await listMarketplaceShops(platform)
@@ -76,13 +79,17 @@ export function DirectConnectPanel({ locale, platform }: DirectConnectPanelProps
       .finally(() => setBusy(false))
   }
 
-  function disconnect(shopId: string, shopName: string | null) {
+  async function disconnect(shopId: string, shopName: string | null) {
     const label = shopName || shopId
-    const ok = window.confirm(
-      vi
+    const ok = await confirm({
+      title: vi ? 'Ngắt kết nối shop' : 'Disconnect shop',
+      message: vi
         ? `Ngắt kết nối shop ${label}? Token hết hiệu lực, đơn đã kéo vẫn giữ. Kết nối lại bằng nút Kết nối.`
         : `Disconnect ${label}? The token stops working. Orders already pulled stay. Reconnect with the Connect button.`,
-    )
+      confirmLabel: vi ? 'Ngắt kết nối' : 'Disconnect',
+      cancelLabel: vi ? 'Huỷ' : 'Cancel',
+      danger: true,
+    })
     if (!ok) return
     setDisconnectingId(shopId)
     setError(null)
@@ -124,15 +131,15 @@ export function DirectConnectPanel({ locale, platform }: DirectConnectPanelProps
           onClick={startConnect}
         >
           {busy ? (
-            <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+            <Spinner label="" className="size-3.5" />
           ) : (
-            <Plus className="mr-1.5 h-3.5 w-3.5" />
+            <Plus className="h-3.5 w-3.5" />
           )}
           {vi ? `Kết nối shop ${label}` : `Connect ${label} shop`}
         </Button>
       </div>
       {error ? (
-        <p className="rounded-lg border border-error/30 bg-error/5 px-3 py-2 text-xs text-error">
+        <p className="rounded-lg border border-danger/30 bg-danger/5 px-3 py-2 text-xs text-danger">
           {error}
         </p>
       ) : null}
@@ -150,13 +157,13 @@ export function DirectConnectPanel({ locale, platform }: DirectConnectPanelProps
           {shops.map((shop) => (
             <li
               key={shop.shopId}
-              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-hairline px-3 py-2"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line px-3 py-2"
             >
               <div className="min-w-0">
                 <p className="text-sm font-medium text-ink">
                   {shop.shopName || shop.shopId}
                 </p>
-                <p className="text-[11px] text-ink-muted">
+                <p className="text-xs text-ink-muted">
                   {shop.shopId}
                   {shop.isActive
                     ? ''
@@ -174,14 +181,14 @@ export function DirectConnectPanel({ locale, platform }: DirectConnectPanelProps
                     <Button
                       type="button"
                       variant="ghost"
-                      className="h-8 text-xs text-error hover:text-error"
+                      className="h-8 text-xs text-danger hover:text-danger"
                       disabled={disconnectingId === shop.shopId}
-                      onClick={() => disconnect(shop.shopId, shop.shopName)}
+                      onClick={() => void disconnect(shop.shopId, shop.shopName)}
                     >
                       {disconnectingId === shop.shopId ? (
-                        <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                        <Spinner label="" className="size-3.5" />
                       ) : (
-                        <Unplug className="mr-1.5 h-3.5 w-3.5" />
+                        <Unplug className="h-3.5 w-3.5" />
                       )}
                       {vi ? 'Ngắt kết nối' : 'Disconnect'}
                     </Button>
@@ -194,9 +201,9 @@ export function DirectConnectPanel({ locale, platform }: DirectConnectPanelProps
                   onClick={() => syncShop(shop.shopId)}
                 >
                   {syncingId === shop.shopId ? (
-                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                    <Spinner label="" className="size-3.5" />
                   ) : (
-                    <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+                    <RefreshCw className="h-3.5 w-3.5" />
                   )}
                   {vi ? 'Đồng bộ ngay' : 'Sync now'}
                 </Button>
@@ -206,6 +213,7 @@ export function DirectConnectPanel({ locale, platform }: DirectConnectPanelProps
           ))}
         </ul>
       )}
+      {confirmDialog}
     </div>
   )
 }

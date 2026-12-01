@@ -9,6 +9,7 @@ import { Shipment, ShipmentDocument } from '../shipments/schemas/shipment.schema
 import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationType } from '../notifications/enums/notification-type.enum';
 import { UserRole } from '../../common/enums/user-role.enum';
+import { groupCodeLabel } from './utils/group-code.util';
 
 const MINUTE_MS = 60 * 1000;
 /** Đơn hỏa tốc AURELLE (có hạn giao): báo trước mỗi mốc 15 phút (Thuận chốt 29/10/2026). */
@@ -41,11 +42,12 @@ interface SlaGroup {
   packaging_deadline?: Date | null;
   delivery_deadline?: Date | null;
   requires_self_delivery?: boolean;
+  group_code?: string | null;
 }
 
 const timeVn = (d: Date | null | undefined): string =>
   d ? d.toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' }) : '';
-const code = (g: SlaGroup): string => `…${String(g._id).slice(-8)}`;
+const code = (g: SlaGroup): string => groupCodeLabel(g.group_code);
 
 /**
  * ===================================================================
@@ -98,7 +100,7 @@ export class ExpressOrderSlaScheduler {
   private async find(filter: Record<string, unknown>): Promise<SlaGroup[]> {
     return this.orderGroupModel
       .find({ order_priority: 'express', ...filter })
-      .select('_id assigned_staff_id packaging_deadline delivery_deadline requires_self_delivery')
+      .select('_id assigned_staff_id packaging_deadline delivery_deadline requires_self_delivery group_code')
       .lean<SlaGroup[]>();
   }
 

@@ -1,3 +1,4 @@
+import { DEFAULT_VOLUMETRIC_DIVISOR, volumetricWeightG } from '../../../common/utils/units';
 import { selectMaterials } from '../../packaging/engine/material-selector';
 import type {
   BoxSpec,
@@ -18,7 +19,6 @@ export interface ChargeRule {
   billingStepG: number;
 }
 
-export const DEFAULT_VOLUMETRIC_DIVISOR = 5000;
 export const DEFAULT_BILLING_STEP_G = 500;
 export const DEFAULT_CHARGE_RULE: ChargeRule = {
   volumetricDivisor: DEFAULT_VOLUMETRIC_DIVISOR,
@@ -108,13 +108,14 @@ export function summarizePlacements(
   const itemsWeight = units.reduce((s, u) => s + u.weight_g, 0);
   const itemsVolume = placements.reduce((s, p) => s + p.dx * p.dy * p.dz, 0);
   const fill = itemsVolume / innerVolume(box);
-  const lines = materials ? selectMaterials(units, fill, materials) : [];
+  // Túi niêm phong ôm sát hàng: không chèn gối hơi (luật void_fill chỉ cho thùng).
+  const lines = materials
+    ? selectMaterials(units, fill, materials, box.kind === 'mailer' ? 0 : innerVolume(box))
+    : [];
   const materialsWeight = lines.reduce((s, m) => s + m.weight_g, 0);
   const materialsCost = lines.reduce((s, m) => s + m.cost_vnd, 0);
-  const outerCm3 =
-    (box.outer.length_mm * box.outer.width_mm * box.outer.height_mm) / 1000;
   const packageWeight = itemsWeight + box.tare_g + materialsWeight;
-  const volumetricWeight = Math.ceil((outerCm3 / charge.volumetricDivisor) * 1000);
+  const volumetricWeight = volumetricWeightG(box.outer, charge.volumetricDivisor);
   const billable = billableWeightG(packageWeight, volumetricWeight, charge.billingStepG);
   return {
     box,

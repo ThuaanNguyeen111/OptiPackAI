@@ -90,6 +90,8 @@ export class PlanPlacement {
   @Prop({ type: Number, required: true }) dz!: number;
   @Prop({ required: true }) orientation!: string;
   @Prop({ type: Boolean, default: false }) folded!: boolean;
+  /** (AOFP-345) 2 = gập tư; null = gập đôi khi folded (kế hoạch cũ). */
+  @Prop({ type: Number, default: null }) fold_count?: number | null;
   /**
    * AOFP-224 (31/10/2026) — đơn sở hữu món này. Chỉ ghi ở kiện GỘP nhiều đơn
    * (PACKAGING_STANDARD §8); kiện 1 đơn để null (món thuộc `parcel.order_id`).
@@ -272,6 +274,8 @@ export class PlanBoxComparisonRow {
   @Prop({ type: Number, default: null }) estimated_weight_g!: number | null;
   @Prop({ type: Number, default: null }) available!: number | null;
   @Prop({ required: true }) verdict!: string;
+  /** AOFP-348: vì sao xếp sau thùng ngay trên; null = hạng 1 / dữ liệu cũ. */
+  @Prop({ type: String, default: null }) rank_reason!: string | null;
 }
 export const PlanBoxComparisonRowSchema = SchemaFactory.createForClass(PlanBoxComparisonRow);
 
@@ -416,12 +420,44 @@ export class PlanOrder {
 }
 export const PlanOrderSchema = SchemaFactory.createForClass(PlanOrder);
 
+/** AOFP-352 — ảnh chụp hình cơ bản lúc tính kế hoạch. */
+@Schema({ _id: false })
+export class PlanItemPrimitive {
+  @Prop({ type: String, required: true }) shape!: string;
+  @Prop({ type: Number, default: null }) corner_radius_pct!: number | null;
+  @Prop({ type: Number, default: null }) cap_height_pct!: number | null;
+  @Prop({ type: Number, default: null }) shoulder_pct!: number | null;
+  @Prop({ type: Number, default: null }) neck_height_pct!: number | null;
+  @Prop({ type: Number, default: null }) neck_diameter_pct!: number | null;
+  @Prop({ type: Number, default: null }) crimp_pct!: number | null;
+  @Prop({ type: String, required: true }) body_color!: string;
+  @Prop({ type: String, default: null }) cap_color!: string | null;
+  @Prop({ type: String, default: null }) finish!: string | null;
+  @Prop({ type: String, default: null }) closure!: string | null;
+}
+export const PlanItemPrimitiveSchema = SchemaFactory.createForClass(PlanItemPrimitive);
+
+/** AOFP-352 — ảnh chụp mô hình 3D lúc tính kế hoạch: thay/ngừng dùng mô hình sau đó không đổi hình kế hoạch cũ. */
+@Schema({ _id: false })
+export class PlanItemModel {
+  @Prop({ type: String, required: true }) id!: string;
+  @Prop({ type: Number, required: true }) version!: number;
+  @Prop({ type: String, required: true }) source!: string;
+  @Prop({ type: String, required: true }) kind!: string;
+  @Prop({ type: String, default: null }) url!: string | null;
+  @Prop({ type: Boolean, default: false }) auto_fold!: boolean;
+  @Prop({ type: PlanItemPrimitiveSchema, default: null }) primitive!: PlanItemPrimitive | null;
+}
+export const PlanItemModelSchema = SchemaFactory.createForClass(PlanItemModel);
+
 @Schema({ _id: false })
 export class PlanItemProfile {
   @Prop({ required: true }) sku!: string;
   @Prop({ type: String, default: null }) product_category!: string | null;
   @Prop({ type: String, default: null }) zip_bag_code!: string | null;
   @Prop({ type: Boolean, default: false }) zip_bag_folded!: boolean;
+  /** AOFP-352 — null ở kế hoạch tính trước khi có thư viện mô hình (FE rơi về bảng theo loại). */
+  @Prop({ type: PlanItemModelSchema, default: null }) model!: PlanItemModel | null;
 }
 export const PlanItemProfileSchema = SchemaFactory.createForClass(PlanItemProfile);
 
@@ -468,8 +504,8 @@ export const PlanIssueSchema = SchemaFactory.createForClass(PlanIssue);
 /** Nhật ký thao tác phiên đóng gói không thuộc kiện/sự cố riêng (05/10/2026). */
 @Schema({ _id: false })
 export class PlanActivity {
-  @Prop({ type: String, required: true, enum: ['start', 'unscan', 'assign', 'finish', 'unseal', 'undo_approve', 'box_source'] })
-  kind!: 'start' | 'unscan' | 'assign' | 'finish' | 'unseal' | 'undo_approve' | 'box_source';
+  @Prop({ type: String, required: true, enum: ['start', 'unscan', 'assign', 'finish', 'unseal', 'undo_approve', 'box_source', 'confirm_all'] })
+  kind!: 'start' | 'unscan' | 'assign' | 'finish' | 'unseal' | 'undo_approve' | 'box_source' | 'confirm_all';
   @Prop({ type: Number, default: null }) parcel_no!: number | null;
   @Prop({ required: true }) detail!: string;
   @Prop({ type: String, default: null }) reason!: string | null;

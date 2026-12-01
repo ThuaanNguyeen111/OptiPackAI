@@ -71,6 +71,38 @@ describe('PackagingBagService.consumeForParcels', () => {
 });
 
 // 11/11/2026 — nhập túi zip từ NCC phải kèm ảnh phiếu.
+// AOFP-373 — túi zip trừ ở kho của nhóm đơn, không trừ tổng mọi kho.
+describe('PackagingBagService.consumeForParcels — theo kho', () => {
+  const ref = { groupId: new Types.ObjectId(), planId: new Types.ObjectId() };
+
+  it('kho của nhóm hết túi (kho khác còn): trừ 0, báo thiếu; có túi thì trừ qua ledger ở đúng kho', async () => {
+    const whA = new Types.ObjectId();
+    const atA: Record<string, number> = { 'ZIP-M': 0 };
+    const ledger = {
+      warehouseOfGroup: jest.fn(() => Promise.resolve(whA)),
+      counts: jest.fn((_wh: Types.ObjectId, code: string) => Promise.resolve({ qty_new: atA[code] ?? 0, qty_reused: 0, qty_internal: 0 })),
+      take: jest.fn((_s: unknown, _wh: Types.ObjectId, code: string, _pool: string, qty: number) => {
+        if ((atA[code] ?? 0) < qty) return Promise.resolve(false);
+        atA[code] = (atA[code] ?? 0) - qty;
+        return Promise.resolve(true);
+      }),
+    };
+    const { service: base, stock } = setup({ 'ZIP-M': 50 }); // tổng mọi kho còn 50
+    const { bagModel, movementModel } = base as unknown as { bagModel: unknown; movementModel: unknown };
+    const service = new PackagingBagService(bagModel as never, movementModel as never, undefined, undefined, ledger as never);
+
+    const empty = await service.consumeForParcels({} as never, [{ code: 'ZIP-M', quantity: 2, parcelNo: 1 }], ref, 'u1');
+    expect(empty.shortfalls).toEqual([{ parcelNo: 1, code: 'ZIP-M', missing: 2 }]);
+    expect(ledger.take).not.toHaveBeenCalled();
+
+    atA['ZIP-M'] = 5;
+    const out = await service.consumeForParcels({} as never, [{ code: 'ZIP-M', quantity: 2, parcelNo: 1 }], ref, 'u1');
+    expect(ledger.take).toHaveBeenCalledWith({}, whA, 'ZIP-M', 'qty_new', 2, 'bag');
+    expect(out.consumed).toEqual([{ code: 'ZIP-M', name: 'Túi ZIP-M', before: 5, after: 3, reorderLevel: 10 }]);
+    expect(stock['ZIP-M']).toBe(50); // tổng do ledger tự trừ, service không đụng thẳng
+  });
+});
+
 describe('PackagingBagService.stockIn — ảnh phiếu NCC', () => {
   it('thiếu ảnh phiếu → PKG_PURCHASE_PHOTO_REQUIRED, không đụng tồn', async () => {
     const { service, movements } = setup({ 'ZIP-M': 5 });

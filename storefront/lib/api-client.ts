@@ -1,4 +1,4 @@
-import type { AdminCategory, AdminProduct, Category, Customer, SaveAdminCategory, ExchangeOption, Product, SaveAdminProduct, SkuOptions, StorefrontOrder, StorefrontOrderDetail, StorefrontReturn, StorefrontReturnDetail, StorefrontReturnType } from '@/types/storefront'
+import type { AdminCategory, AdminExpressOrder, DeliveryOptionView, AdminProduct, Category, Customer, SaveAdminCategory, ExchangeOption, Product, SaveAdminProduct, SkuOptions, StorefrontOrder, StorefrontOrderDetail, StorefrontReturn, StorefrontReturnDetail, StorefrontReturnType } from '@/types/storefront'
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3000'
 
@@ -62,7 +62,9 @@ export async function uploadAdminImage(file: File) {
   const form = new FormData()
   form.append('file', file)
   const result = await request<{ url: string }>('/storefront/admin/images', { method: 'POST', body: form })
-  return `${API_URL.replace(/\/$/, '')}${result.url}`
+  // Lưu đường dẫn tương đối: DB dùng chung giữa máy dev và production, link tuyệt đối localhost sẽ hỏng trên web thật.
+  // next.config.ts chuyển /storefront/images/* sang API.
+  return result.url
 }
 
 export async function registerCustomer(input: { name: string; email: string; password: string; phone?: string }) {
@@ -81,9 +83,25 @@ export async function logoutCustomer() {
   return request<{ message: string }>('/customer-auth/logout', { method: 'POST' })
 }
 
-export async function checkout(input: { items: { variant_id: string; quantity: number }[]; shippingAddress: Record<string, string>; paymentMethod: 'cod'; customerNote?: string; clientOrderId?: string }) {
-  return request<StorefrontOrder>('/storefront/orders/checkout', { method: 'POST', body: JSON.stringify({ items: input.items, shipping_address: input.shippingAddress, payment_method: input.paymentMethod, customer_note: input.customerNote, client_order_id: input.clientOrderId }) })
+export async function checkout(input: { items: { variant_id: string; quantity: number }[]; shippingAddress: Record<string, string>; paymentMethod: 'cod'; customerNote?: string; clientOrderId?: string; deliveryOption?: 'standard' | 'express' }) {
+  return request<StorefrontOrder>('/storefront/orders/checkout', { method: 'POST', body: JSON.stringify({ items: input.items, shipping_address: input.shippingAddress, payment_method: input.paymentMethod, customer_note: input.customerNote, client_order_id: input.clientOrderId, delivery_option: input.deliveryOption }) })
 }
+
+/** 29/10/2026 — cách giao + phí cho địa chỉ (tên tỉnh, tên phường) và tạm tính. */
+export function getDeliveryOptions(input: { province?: string; ward?: string; subtotal: number }) {
+  const query = new URLSearchParams({ subtotal: String(input.subtotal) })
+  if (input.province) query.set('province', input.province)
+  if (input.ward) query.set('ward', input.ward)
+  return request<{ options: DeliveryOptionView[]; freeShippingThreshold: number }>(`/storefront/delivery-options?${query.toString()}`)
+}
+
+/** 29/10/2026 — Admin: phường giao hỏa tốc + đơn hỏa tốc. */
+export function getAdminExpressWards() { return request<{ wards: string[]; isDefault: boolean }>('/storefront/admin/express/wards') }
+export function saveAdminExpressWards(wards: string[]) {
+  return request<{ wards: string[]; isDefault: boolean }>('/storefront/admin/express/wards', { method: 'PUT', body: JSON.stringify({ wards }) })
+}
+export function resetAdminExpressWards() { return request<{ wards: string[]; isDefault: boolean }>('/storefront/admin/express/wards', { method: 'DELETE' }) }
+export function getAdminExpressOrders(days = 7) { return request<AdminExpressOrder[]>(`/storefront/admin/express/orders?days=${String(days)}`) }
 
 export async function getOrders() {
   return request<StorefrontOrder[]>('/storefront/orders')
@@ -91,6 +109,11 @@ export async function getOrders() {
 
 export async function getOrder(id: string) {
   return request<StorefrontOrderDetail>(`/storefront/orders/${encodeURIComponent(id)}`)
+}
+
+/** 27/11/2026 — đồng ý nhận phần có sẵn khi kho giao thiếu. */
+export async function acceptShortShipment(id: string) {
+  return request<StorefrontOrder>(`/storefront/orders/${encodeURIComponent(id)}/short-ship/accept`, { method: 'POST' })
 }
 
 export async function cancelOrder(id: string, reason?: string) {

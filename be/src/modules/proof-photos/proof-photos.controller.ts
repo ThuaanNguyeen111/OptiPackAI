@@ -32,9 +32,9 @@ export class ProofPhotosController {
   })
   @ApiOperation({
     summary:
-      'Gửi 1–3 ảnh bằng chứng (JPG/PNG/WebP/HEIC, mỗi ảnh ≤ 10 MB, multipart field "files"). Trả URL để gửi kèm `photo_urls` ở: POST /shipments/:id/deliver (đơn shop tự giao: bắt buộc ≥ 1 ảnh), /fail, POST /returns/:id/inspect, POST /order-groups/:groupId/packing-plan/report-issue, …/parcels/:parcelNo/seal và …/pack (13/11: ảnh niêm phong). Ảnh được thu nhỏ ≤ 1600 px và lưu JPG. Chưa cấu hình Cloudinary → 503 PROOF_PHOTO_NOT_CONFIGURED.',
+      "Tải ảnh bằng chứng.", description: "Nhận 1–3 tệp JPG, PNG, WebP hoặc HEIC trong field files, mỗi ảnh tối đa 10 MB. Dùng URL trả về trong photo_urls cho các thao tác giao hàng, kiểm hàng hoàn, báo lỗi và niêm phong kiện. Ảnh đầu ra tối đa 1600 px. Trả 503 PROOF_PHOTO_NOT_CONFIGURED khi dịch vụ ảnh chưa được cấu hình.",
   })
-  @ApiQuery({ name: 'purpose', required: false, enum: ['proof', 'receipt'], description: '11/11/2026 — `receipt` = ảnh phiếu nhập/phiếu giao hàng NCC (gửi kèm `document_photo_urls` khi nhập kho, mua vật liệu). 16/11/2026 — `receipt` nhận thêm file PDF: lưu trang đầu thành ảnh JPG.' })
+  @ApiQuery({ name: 'purpose', required: false, enum: ['proof', 'receipt'], description: "`receipt` = ảnh phiếu nhập/phiếu giao hàng NCC (gửi kèm `document_photo_urls` khi nhập kho, mua vật liệu). `receipt` nhận thêm file PDF: lưu trang đầu thành ảnh JPG." })
   async upload(@UploadedFiles() files?: ProofPhotoFile[], @Query('purpose') purpose?: string): Promise<{ photos: UploadedProofPhoto[] }> {
     if (purpose !== undefined && purpose !== 'proof' && purpose !== 'receipt') {
       throw new AppException(PROOF_PHOTO_ERROR_CODES.INVALID_PURPOSE, 'purpose chỉ nhận "proof" hoặc "receipt".', HttpStatus.BAD_REQUEST);

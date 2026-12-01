@@ -9,7 +9,6 @@ export function AdminOrdersPage() {
     <MarketplaceOrdersScreen
       detailPath={(id) => `/app/admin/orders/${id}`}
       marketplacePath="/app/admin/marketplace"
-      topBarVariant="admin"
       title={vi ? 'Đơn hàng' : 'Orders'}
       canSync
       breadcrumbs={[

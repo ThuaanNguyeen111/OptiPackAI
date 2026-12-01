@@ -1,0 +1,76 @@
+@startuml write_status_back_aurelle
+' Source: marketplace-writeback.scheduler.ts (run, every 15 s)
+'         marketplace-writeback.service.ts (processPending, processOne, processReturn, notifyFailed, retry)
+'         marketplace-writeback.controller.ts (POST /admin/writeback/:id/retry, Admin)
+'         status-outbox.util.ts (enqueueStatusPush, called in the same transaction as each status change)
+' The SYNC_FAILED alert goes through NotificationsService; drawn straight to Admin to stay within 8 columns.
+' Stock push is a separate diagram (Push stock to AURELLE).
+title Sequence Diagram <U+2013> Write Status Back to AURELLE
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam sequenceMessageAlign center
+autonumber "0:"
+
+actor "Admin" as Admin
+participant "MarketplaceWritebackController" as Ctrl
+participant "MarketplaceWritebackService" as Wb
+participant "MarketplaceStatusOutbox" as Outbox
+participant "Order" as Order
+participant "MarketplaceIntegrationService" as Integ
+participant "AurelleAdapter" as Adapter
+participant "AURELLE Website" as Aurelle
+
+[-> Wb : processPending()
+activate Wb
+Wb -> Outbox : find(state = pending, nextAttemptAt <= now)
+Outbox --> Wb : rows
+loop each row
+  alt older row pending
+    Wb -> Wb : skip row
+  else
+    Wb -> Order : find(orderGroupId)
+    Order --> Wb : orders
+    Wb -> Integ : getValidAccessToken(shopId)
+    Integ --> Wb : accessToken
+    alt kind = return_status
+      Wb -> Adapter : updateReturnStatus(returnId, status)
+      Adapter -> Aurelle : POST /reverse/order/update
+    else order / shipment status
+      Wb -> Adapter : updateOrderStatus(orderId, status, trackingCode)
+      Adapter -> Aurelle : POST /order/status/update
+    end
+    Aurelle --> Adapter : success / error
+    Adapter --> Wb : result
+    alt sent
+      Wb -> Outbox : update(state = sent)
+    else error, attempts < 8
+      Wb -> Outbox : update(attempts + 1, nextAttemptAt)
+    else error, 8 attempts failed
+      Wb -> Outbox : update(state = failed)
+      Wb ->> Admin : notify(SYNC_FAILED)
+    end
+  end
+end
+[<-- Wb : result
+deactivate Wb
+
+opt retry failed row
+  Admin -> Ctrl : POST /admin/writeback/{id}/retry
+  activate Ctrl
+  Ctrl -> Wb : retry(id)
+  activate Wb
+  Wb -> Outbox : update(state = pending, attempts = 0)
+  alt row not failed
+    Wb --> Ctrl : MKT_WRITEBACK_NOT_RETRYABLE
+    Ctrl --> Admin : 404 Not Found
+  else row reset
+    Wb --> Ctrl : state = pending
+    Ctrl --> Admin : 201 Created
+  end
+  deactivate Wb
+  deactivate Ctrl
+end
+
+@enduml

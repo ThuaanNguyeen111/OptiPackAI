@@ -1,0 +1,62 @@
+@startuml request_return_aurelle
+' Source: storefront.controller.ts (GET /storefront/orders/{id}/exchange-options, POST /storefront/orders/{id}/returns)
+'         storefront-returns.service.ts (exchangeOptions, create, assertItemsReturnable, resolveExchangeItems)
+'         aurelle-webhook.publisher.ts (notifyReturnRequested)
+' The order event "return requested" is written with the request (8-column limit, no StorefrontOrderEvent column).
+title Sequence Diagram <U+2013> Request Return / Exchange (AURELLE Website)
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam sequenceMessageAlign center
+autonumber "0:"
+
+actor "Customer" as Customer
+participant "Order Detail Screen" as UI
+participant "StorefrontController" as Ctrl
+participant "StorefrontReturnsService" as Svc
+participant "StorefrontOrder" as Order
+participant "StorefrontReturnRequest" as Rma
+participant "AurelleWebhookPublisher" as Pub
+participant "OptiPack AI" as Opti
+
+Customer -> UI : Request return
+activate UI
+opt exchange
+  UI -> Ctrl : GET /storefront/orders/{id}/exchange-options
+  activate Ctrl
+  Ctrl -> Svc : exchangeOptions(customerId, orderId)
+  activate Svc
+  Svc --> Ctrl : variants in stock
+  deactivate Svc
+  Ctrl --> UI : 200 OK
+  deactivate Ctrl
+  Customer -> UI : Choose replacement variant
+end
+UI -> Ctrl : POST /storefront/orders/{id}/returns
+activate Ctrl
+Ctrl -> Svc : create(customerId, orderId, dto)
+activate Svc
+Svc -> Order : findOne(orderId, customerId)
+Order --> Svc : order
+alt order not returnable
+  Svc --> Ctrl : RETURN_ORDER_NOT_DELIVERED / RETURN_WINDOW_EXPIRED
+  Ctrl --> UI : 409 Conflict
+else open request exists
+  Svc --> Ctrl : RETURN_OPEN_EXISTS
+  Ctrl --> UI : 409 Conflict
+else request allowed
+  Svc -> Svc : assertItemsReturnable(), resolveExchangeItems()
+  Svc -> Rma : create(type, items, reason)
+  Svc ->> Pub : notifyReturnRequested(publicOrderId, returnId)
+  activate Pub
+  Pub ->> Opti : POST /marketplace/webhooks/aurelle
+  deactivate Pub
+  Svc --> Ctrl : return request
+  Ctrl --> UI : 201 Created
+  UI --> Customer : Show request
+end
+deactivate Svc
+deactivate Ctrl
+deactivate UI
+@enduml

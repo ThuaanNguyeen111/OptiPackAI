@@ -13,6 +13,9 @@ import { PACKING_ERROR_CODES } from './packing.errors';
 import type { PackingPlanDocument } from './schemas/packing-plan.schema';
 import { toPlanResponse } from './packing-plan.controller';
 import { isFillNote } from './solver';
+import { billableWeightG } from './solver/objective';
+import { volumetricWeightG } from '../../common/utils/units';
+import { expandToUnits } from '../packaging/engine/units';
 
 jest.setTimeout(60_000);
 
@@ -145,6 +148,7 @@ describe('PackingPlanService', () => {
   let orderGroupsService: {
     findOrderGroupById: jest.Mock;
     allocatePickedItemsToOrders: jest.Mock;
+    getGroupCodes: jest.Mock;
     assertHasActiveOrders: jest.Mock;
     transitionFulfillmentStatus: jest.Mock;
     adjustPickedUnits: jest.Mock;
@@ -177,7 +181,7 @@ describe('PackingPlanService', () => {
   let service: PackingPlanService;
   let session: PackingSessionService;
   let settings: ActivePackingSettings;
-  let materialsService: { recoverFromUnpack: jest.Mock; list: jest.Mock };
+  let materialsService: { recoverFromUnpack: jest.Mock; listForGroup: jest.Mock };
   let bagService: { consumeForParcels: jest.Mock };
   let stock: Map<string, number>;
   let transactionSession: { withTransaction: jest.Mock; endSession: jest.Mock };
@@ -198,6 +202,7 @@ describe('PackingPlanService', () => {
     orderGroupsService = {
       findOrderGroupById: jest.fn(() => Promise.resolve({ ...group })),
       allocatePickedItemsToOrders: jest.fn(() => Promise.resolve(allocations)),
+      getGroupCodes: jest.fn(() => Promise.resolve(new Map<string, string>())),
       assertHasActiveOrders: jest.fn(() => Promise.resolve()),
       transitionFulfillmentStatus: jest.fn((_id: string, target: GroupFulfillmentStatus, expected: number) => {
         if (expected !== group.__v) return Promise.reject(new Error('conflict'));
@@ -215,8 +220,8 @@ describe('PackingPlanService', () => {
       recoverFromUnpack: jest.fn((lines: { code: string; quantity: number }[]) =>
         Promise.resolve(lines.map((l) => ({ code: l.code, quantity: l.quantity, outcome: 'reused' }))),
       ),
-      // (21/10/2026) nguồn thùng: mỗi mã thùng mẫu có 5 mới + 2 tái sử dụng.
-      list: jest.fn(() =>
+      // (21/10/2026) nguồn thùng: mỗi mã thùng mẫu có 5 mới + 2 tái sử dụng (AOFP-373: tồn tại kho của nhóm).
+      listForGroup: jest.fn(() =>
         Promise.resolve(
           ['BOX-S', 'BOX-M', 'BOX-L'].map((code) => ({ code, name: code, qty_new: 5, qty_reused: 2, reusable: true })),
         ),
@@ -864,6 +869,35 @@ describe('PackingPlanService', () => {
         expect(group.fulfillment_status).toBe(GroupFulfillmentStatus.PENDING_APPROVAL);
       });
 
+      it('AOFP-357: kiện xếp tay — cân quy đổi = thể tích ngoài cm³ ÷ hệ số hãng, không gấp 1000 lần', () => {
+        interface ManualLayout { manualLayoutParcel: (...args: unknown[]) => { volumetric_weight_g: number } }
+        const [base] = sampleBoxes();
+        if (!base) throw new Error('thiếu thùng mẫu');
+        const box = { ...base, outer: { length_mm: 350, width_mm: 250, height_mm: 200 } };
+        const parcelWith = (divisor: number): number =>
+          (service as unknown as ManualLayout).manualLayoutParcel(box, expandToUnits([tee(1)]), new Types.ObjectId(), null, 1, {
+            volumetricDivisor: divisor,
+            billingStepG: 500,
+          }).volumetric_weight_g;
+        expect(parcelWith(5000)).toBe(3500);
+        expect(parcelWith(6000)).toBe(2917);
+      });
+
+      it('AOFP-357: đóng tay dùng hệ số chia khối của kế hoạch; response trả cân tính cước', async () => {
+        const rejected = await rejectedPlan();
+        if (!rejected.solver.inputs) throw new Error('kế hoạch thiếu solver.inputs');
+        rejected.solver.inputs.volumetric_divisor = 6000;
+        const created = await service.manualPack(
+          groupId,
+          { expected_version: rejected.version, parcels: onePerOrder(rejected, 'BOX-L'), note: 'Hãng hệ số 6000' },
+          userId,
+        );
+        for (const p of created.parcels) expect(p.volumetric_weight_g).toBe(volumetricWeightG(p.box.outer_mm, 6000));
+        for (const p of toPlanResponse(created).parcels) {
+          expect(p.billableWeightG).toBe(billableWeightG(p.estimatedWeightG, p.volumetricWeightG, 500));
+        }
+      });
+
       it('người lập kế hoạch thủ công không tự duyệt được; người khác duyệt được', async () => {
         const rejected = await rejectedPlan();
         const created = await service.manualPack(
@@ -1152,6 +1186,23 @@ describe('PackingPlanService', () => {
       expect(String(after.packing_started_by)).toBe(other);
       expect(after.packing_started_at).toEqual(expect.any(Date));
       expect(after.version).toBe(plan.version + 1);
+    });
+
+    it('01/12/2026 — "đủ cả kiện": ghi bypass + nhật ký, niêm phong được; bắt buộc quét thì chặn', async () => {
+      const plan = await approvedPlan();
+      settings = { ...settings, requireScan: true };
+      await expect(session.confirmParcel(groupId, 1, plan.version, userId)).rejects.toMatchObject({
+        errorCode: PACKING_ERROR_CODES.SCAN_REQUIRED,
+      });
+      settings = { ...settings, requireScan: false };
+      const after = await session.confirmParcel(groupId, 1, plan.version, userId);
+      const parcel = after.parcels.find((p) => p.parcel_no === 1);
+      expect(parcel?.scans).toHaveLength(parcel?.placements.length ?? -1);
+      expect(parcel?.scans.every((x) => x.method === 'bypass')).toBe(true);
+      expect(after.activity.at(-1)).toMatchObject({ kind: 'confirm_all', parcel_no: 1 });
+      // Chỉ kiện được xác nhận; kiện khác giữ nguyên.
+      expect(after.parcels.filter((p) => p.parcel_no !== 1).every((p) => p.scans.length === 0)).toBe(true);
+      await expect(session.confirmParcel(groupId, 1, plan.version, userId)).rejects.toBeDefined();
     });
 
     it('quét sai kiện → chỉ ra kiện đúng; mã lạ → không thuộc kế hoạch; quét thừa → bị chặn', async () => {
@@ -1512,7 +1563,8 @@ describe('PackingPlanService', () => {
       ).rejects.toMatchObject({ errorCode: PACKING_ERROR_CODES.PACK_WEIGHTS_MISMATCH });
     });
 
-    it('kiện có hàng dễ vỡ chỉ lấy thùng mới (allowReused = false) theo cài đặt mặc định', async () => {
+    // (01/12/2026) Thùng chỉ phân biệt dùng được hay không: hàng dễ vỡ lấy được cả thùng tái sử dụng.
+    it('kiện có hàng dễ vỡ không bị ép lấy thùng mới', async () => {
       allocations = [{ order_id: new Types.ObjectId().toString(), platform_order_id: 'F-1', items: [sunglasses(1)] }];
       const plan = await approvedPlan();
       await session.quickPack(
@@ -1521,7 +1573,7 @@ describe('PackingPlanService', () => {
         userId,
       );
       const packages = (boxService.consumeForPack.mock.calls[0] as unknown as [unknown, { allowReused?: boolean }[]])[1];
-      expect(packages.every((p) => p.allowReused === false)).toBe(true);
+      expect(packages.every((p) => p.allowReused === undefined)).toBe(true);
     });
 
     // (21/10/2026) Nhân viên chọn nguồn thùng.
@@ -1563,21 +1615,6 @@ describe('PackingPlanService', () => {
       expect(sealed?.box_source_used).toBe('new');
       expect(sealed?.box_source_override).toMatchObject({ source: 'new', planned: 'reused', reason: 'REUSED_BOX_WORN' });
       expect(result.plan.activity.some((a) => a.kind === 'box_source')).toBe(true);
-    });
-
-    it('chọn thùng tái sử dụng cho kiện dễ vỡ khi cài đặt không cho → 409 BOX_SOURCE_NOT_ALLOWED', async () => {
-      allocations = [{ order_id: new Types.ObjectId().toString(), platform_order_id: 'F-2', items: [sunglasses(1)] }];
-      const plan = await approvedPlan();
-      await expect(
-        session.quickPack(
-          groupId,
-          {
-            parcels: plan.parcels.map((p) => ({ parcel_no: p.parcel_no, weight_kg: weightOf(plan, p.parcel_no), box_source: 'reused' as const })),
-            expected_version: plan.version,
-          },
-          userId,
-        ),
-      ).rejects.toMatchObject({ errorCode: PACKING_ERROR_CODES.BOX_SOURCE_NOT_ALLOWED });
     });
 
     it('chưa duyệt thì không quét/đóng được', async () => {

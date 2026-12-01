@@ -7,7 +7,7 @@ export function PhotoThumbs({ urls, alt, size = 'h-16 w-16' }: { urls: string[];
     <div className="flex flex-wrap gap-2">
       {urls.map((url, i) => (
         <a key={url} href={url} target="_blank" rel="noreferrer" title={`${alt} ${String(i + 1)}`}>
-          <img src={url} alt={`${alt} ${String(i + 1)}`} loading="lazy" className={`${size} rounded border border-hairline object-cover`} />
+          <img src={url} alt={`${alt} ${String(i + 1)}`} loading="lazy" className={`${size} rounded border border-line object-cover`} />
         </a>
       ))}
     </div>

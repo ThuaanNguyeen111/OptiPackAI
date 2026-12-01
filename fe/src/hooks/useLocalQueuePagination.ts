@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 
 /** Số dòng mỗi trang cho hàng đợi dài (phân trang cục bộ FE). */
 export const QUEUE_PAGE_SIZE = 10
@@ -20,9 +20,12 @@ export function useLocalQueuePagination<T>(
 ): LocalQueuePagination<T> {
   const [page, setPage] = useState(1)
 
-  useEffect(() => {
+  // Danh sách đổi thì quay về trang 1 (items phải được ghi nhớ ở nơi gọi).
+  const [seenItems, setSeenItems] = useState(items)
+  if (seenItems !== items) {
+    setSeenItems(items)
     setPage(1)
-  }, [items])
+  }
 
   const total = items.length
   const totalPages = Math.max(1, Math.ceil(total / pageSize))

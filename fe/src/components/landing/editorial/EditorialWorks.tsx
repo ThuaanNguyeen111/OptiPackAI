@@ -39,7 +39,7 @@ export function EditorialWorks(): ReactNode {
       <div className="mt-8 overflow-x-auto">
         <table className="w-full min-w-[640px] border-collapse text-left text-[15px]">
           <thead>
-            <tr className="border-b border-[var(--ed-line)] text-[13px] text-[var(--ed-muted)]">
+            <tr className="border-b border-ed-line text-[13px] text-ed-muted">
               <th className="py-3 pr-6 font-medium">Vai trò</th>
               <th className="py-3 pr-6 font-medium">Nhìn thấy</th>
               <th className="py-3 font-medium">Làm được</th>
@@ -47,12 +47,12 @@ export function EditorialWorks(): ReactNode {
           </thead>
           <tbody>
             {ROLES.map((row) => (
-              <tr key={row.role} className="border-b border-[var(--ed-line)] align-top">
-                <td className="py-4 pr-6 font-semibold whitespace-nowrap text-[var(--ed-ink)]">
+              <tr key={row.role} className="border-b border-ed-line align-top">
+                <td className="py-4 pr-6 font-semibold whitespace-nowrap text-ed-ink">
                   {row.role}
                 </td>
-                <td className="py-4 pr-6 text-[var(--ed-ink-soft)]">{row.sees}</td>
-                <td className="py-4 text-[var(--ed-ink-soft)]">{row.does}</td>
+                <td className="py-4 pr-6 text-ed-ink-soft">{row.sees}</td>
+                <td className="py-4 text-ed-ink-soft">{row.does}</td>
               </tr>
             ))}
           </tbody>

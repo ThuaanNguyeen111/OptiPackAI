@@ -6,6 +6,7 @@ import {
   GroupFulfillmentStatus,
 } from '../enums/group-fulfillment-status.enum';
 import { reverseHexId } from '../utils/group-id-search.util';
+import { generateGroupCode } from '../utils/group-code.util';
 
 /**
  * ===================================================================
@@ -54,6 +55,12 @@ export const MissingReportSchema = SchemaFactory.createForClass(MissingReport);
   versionKey: '__v', // Rule #18 — bật tường minh, không dựa mặc định ngầm
 })
 export class OrderGroup {
+  @Prop({ type: Boolean, default: false })
+  is_demo?: boolean;
+
+  @Prop({ type: String, default: null, immutable: true })
+  group_code?: string | null;
+
   @Prop({ type: String, enum: MarketplacePlatform, required: true })
   platform!: MarketplacePlatform;
 
@@ -223,6 +230,23 @@ export class OrderGroup {
     shortage: number;
   }[];
 
+  /**
+   * 27/11/2026 — kho chọn "Giao phần có sẵn" cho nhóm có đơn AURELLE bị thiếu: nhóm ĐỨNG ở
+   * partial_needs_review chờ khách xác nhận trên website (đồng ý / hủy) tới `deadline_at` (24 giờ).
+   * Mọi đơn trong `order_ids` đã trả lời (hoặc quá hạn = tự đồng ý) → nhóm sang picked để đóng gói.
+   * null = không chờ ai.
+   */
+  @Prop({
+    type: {
+      _id: false,
+      order_ids: { type: [SchemaTypes.ObjectId], default: [] },
+      requested_at: { type: Date, required: true },
+      deadline_at: { type: Date, required: true },
+    },
+    default: null,
+  })
+  customer_confirmation?: { order_ids: Types.ObjectId[]; requested_at: Date; deadline_at: Date } | null;
+
   /** AOFP-329 — báo thiếu hàng gần nhất; ghi đè mỗi lần báo. null/vắng = chưa từng báo. */
   @Prop({ type: MissingReportSchema, default: null })
   missing_report?: MissingReport | null;
@@ -294,7 +318,12 @@ export const OrderGroupSchema = SchemaFactory.createForClass(OrderGroup);
 // 10/11/2026 — ghi id_reversed cho nhóm mới (mọi nhóm đều tạo qua Model.create → chạy validate).
 OrderGroupSchema.pre('validate', function () {
   this.id_reversed ??= reverseHexId(this._id.toHexString());
+  if (this.isNew) this.group_code ??= generateGroupCode(this.created_at);
 });
+OrderGroupSchema.index(
+  { group_code: 1 },
+  { unique: true, partialFilterExpression: { group_code: { $type: 'string' } } },
+);
 // Tìm theo đuôi mã: regex neo đầu `^…` trên id_reversed dùng được index. Không partial:
 // nhánh dự phòng tìm `id_reversed: null` (nhóm chưa backfill) cũng đi qua index này.
 OrderGroupSchema.index({ id_reversed: 1 });

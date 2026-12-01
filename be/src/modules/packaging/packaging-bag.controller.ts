@@ -51,8 +51,9 @@ export class PackagingBagController {
   @Roles(UserRole.PACKAGING_STAFF, UserRole.WAREHOUSE_STAFF, UserRole.STORE_OWNER, UserRole.ADMIN)
   @ApiQuery({ name: 'active', required: false, description: 'true (mặc định) = chỉ túi đang dùng' })
   @ApiOperation({ summary: 'Danh mục túi zip bọc hàng (kích thước trải phẳng, mm).' })
-  async list(@Query('active') active?: string): Promise<PackagingBagResponse[]> {
-    const docs = await this.bagService.list(active !== 'false');
+  @ApiQuery({ name: 'warehouse_id', required: false, description: 'AOFP-373 — tồn tại kho này; trống = tổng mọi kho' })
+  async list(@Query('active') active?: string, @Query('warehouse_id') warehouseId?: string): Promise<PackagingBagResponse[]> {
+    const docs = await this.bagService.list(active !== 'false', warehouseId);
     return docs.map(toBagResponse);
   }
 
@@ -72,7 +73,7 @@ export class PackagingBagController {
 
   @Post(':id/stock-in')
   @Roles(UserRole.WAREHOUSE_STAFF, UserRole.ADMIN)
-  @ApiOperation({ summary: 'Nhập thêm túi zip vào kho (tăng tồn, ghi sổ vật tư). Tồn bị trừ lúc niêm phong kiện. 11/11/2026: bắt buộc `document_photo_urls` + đối chiếu OCR như stock-in thùng.' })
+  @ApiOperation({ summary: "Nhập thêm túi zip vào kho (tăng tồn, ghi sổ vật tư).", description: "Tồn bị trừ lúc niêm phong kiện. bắt buộc `document_photo_urls` + đối chiếu OCR như stock-in thùng." })
   async stockIn(
     @Param('id') id: string,
     @Body() dto: StockInBagDto,

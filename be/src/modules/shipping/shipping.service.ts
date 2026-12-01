@@ -35,6 +35,7 @@ import {
   type ServiceQuote,
   type ShippingStrategy,
 } from './utils/shipping-cost.util';
+import { DEFAULT_VOLUMETRIC_DIVISOR, kgToGCeil } from '../../common/utils/units';
 
 export interface ShippingSettingsView {
   strategy: ShippingStrategy;
@@ -132,7 +133,7 @@ export class ShippingService {
       return await this.carrierModel.create({
         code: dto.code,
         name: dto.name,
-        volumetric_divisor: dto.volumetric_divisor ?? 5000,
+        volumetric_divisor: dto.volumetric_divisor ?? DEFAULT_VOLUMETRIC_DIVISOR,
         weight_step_g: dto.weight_step_g ?? 500,
         services: dto.services.map((s) => this.toServiceDoc(s)),
         is_sample: dto.is_sample ?? false,
@@ -237,7 +238,7 @@ export class ShippingService {
     if (!Types.ObjectId.isValid(id)) {
       throw new AppException(
         SHIP_ERROR_CODES.INVALID_CARRIER_ID,
-        `"${id}" không đúng định dạng ObjectId.`,
+        'Mã không hợp lệ.',
         HttpStatus.BAD_REQUEST,
         { id },
       );
@@ -348,7 +349,7 @@ export class ShippingService {
       cartonIndex: p.indexInOrder,
       parcelNo: p.parcelNo,
       // Cân thật lúc pack nếu có (kg → g); chưa pack thì cân ước tính (hàng + bì + vật tư).
-      actualG: p.actualWeightKg !== null ? Math.ceil(p.actualWeightKg * 1000) : p.estimatedWeightG,
+      actualG: p.actualWeightKg !== null ? kgToGCeil(p.actualWeightKg) : p.estimatedWeightG,
       outer: p.outerMm,
     }));
   }

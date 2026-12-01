@@ -33,6 +33,38 @@ type LoginErrors = {
 
 type MfaMode = 'totp' | 'backup'
 
+type Owl = { mood: LoginOwlMood; message: string }
+
+const OWL_GREET: Owl = {
+  mood: 'greet',
+  message: 'Xin chào! Mình là cú OptiPack — nhập email để bắt đầu nhé.',
+}
+
+const EMAIL_PATTERN = /^[^s@]+@[^s@]+.[^s@]+$/
+
+/** Vẻ mặt và lời nhắn của cú theo trạng thái ô nhập. */
+function owlFor(input: {
+  errors: LoginErrors
+  greetDone: boolean
+  emailFocused: boolean
+  passwordFocused: boolean
+  email: string
+  password: string
+}): Owl {
+  // Lỗi kiểm tra dữ liệu luôn hiện ngay, kể cả lúc đang chào.
+  const problem = input.errors.form || input.errors.email || input.errors.password
+  if (problem) return { mood: 'error', message: problem }
+  if (!input.greetDone) return OWL_GREET
+  if (input.passwordFocused) return { mood: 'shy', message: 'Mình che mắt để bạn gõ mật khẩu nhé.' }
+  if (input.emailFocused) return { mood: 'watch', message: 'Email công việc của bạn…' }
+  const valid = EMAIL_PATTERN.test(input.email.trim())
+  if (valid && input.password.length >= 6) {
+    return { mood: 'ok', message: 'Ổn rồi — bấm Đăng nhập khi sẵn sàng!' }
+  }
+  if (valid) return { mood: 'ok', message: 'Email hợp lệ rồi. Tiếp tục với mật khẩu nhé.' }
+  return { mood: 'idle', message: 'Nhập email và mật khẩu để vào hệ thống.' }
+}
+
 export function LoginPage() {
   const navigate = useNavigate()
   const [params] = useSearchParams()
@@ -57,93 +89,37 @@ export function LoginPage() {
   const [mfaToken, setMfaToken] = useState('')
   const [backupCode, setBackupCode] = useState('')
   const [locked, setLocked] = useState(false)
-  const [owlMood, setOwlMood] = useState<LoginOwlMood>('greet')
-  const [owlMessage, setOwlMessage] = useState(
-    'Xin chào! Mình là cú OptiPack — nhập email để bắt đầu nhé.',
-  )
+  const [owl, setOwl] = useState<Owl>(OWL_GREET)
   const [emailFocused, setEmailFocused] = useState(false)
   const [passwordFocused, setPasswordFocused] = useState(false)
   const [greetDone, setGreetDone] = useState(false)
   const [welcomeBack, setWelcomeBack] = useState<LoginSuccess | null>(null)
 
+  // Cú chỉ phản ứng ở màn nhập email / mật khẩu. Đang MFA, bị khoá hoặc đã
+  // đăng nhập thì giữ nguyên vẻ mặt cuối cùng.
+  const owlPaused = mfaStep || locked || Boolean(welcomeBack)
+  const [seenOwlPaused, setSeenOwlPaused] = useState(owlPaused)
+  if (seenOwlPaused !== owlPaused) {
+    setSeenOwlPaused(owlPaused)
+    if (!owlPaused) setGreetDone(false)
+  }
+
   useEffect(() => {
-    if (mfaStep || locked || welcomeBack) return
-    setGreetDone(false)
-    setOwlMood('greet')
-    setOwlMessage('Xin chào! Mình là cú OptiPack — nhập email để bắt đầu nhé.')
+    if (owlPaused) return
     const timer = window.setTimeout(() => setGreetDone(true), 3200)
     return () => window.clearTimeout(timer)
-  }, [mfaStep, locked, welcomeBack])
+  }, [owlPaused])
 
-  useEffect(() => {
-    if (!welcomeBack) return
-    setOwlMood('welcome')
-    setOwlMessage(
-      welcomeBack.must_change_password
-        ? 'Chào mừng trở lại! Bấm bên dưới để đổi mật khẩu nhé.'
-        : 'Chào mừng trở lại! Bấm bên dưới để vào trang làm việc.',
-    )
-  }, [welcomeBack])
-
-  useEffect(() => {
-    if (mfaStep || locked || welcomeBack) return
-    // Lỗi validate luôn hiện ngay, kể cả lúc đang chào
-    if (errors.form) {
-      setOwlMood('error')
-      setOwlMessage(errors.form)
-      return
-    }
-    if (errors.email) {
-      setOwlMood('error')
-      setOwlMessage(errors.email)
-      return
-    }
-    if (errors.password) {
-      setOwlMood('error')
-      setOwlMessage(errors.password)
-      return
-    }
-    if (!greetDone) return
-    if (passwordFocused) {
-      setOwlMood('shy')
-      setOwlMessage('Mình che mắt để bạn gõ mật khẩu nhé.')
-      return
-    }
-    if (emailFocused) {
-      setOwlMood('watch')
-      setOwlMessage('Email công việc của bạn…')
-      return
-    }
-    const trimmed = email.trim()
-    if (
-      trimmed &&
-      /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed) &&
-      password.length >= 6
-    ) {
-      setOwlMood('ok')
-      setOwlMessage('Ổn rồi — bấm Đăng nhập khi sẵn sàng!')
-      return
-    }
-    if (trimmed && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
-      setOwlMood('ok')
-      setOwlMessage('Email hợp lệ rồi. Tiếp tục với mật khẩu\u00A0nhé.')
-      return
-    }
-    setOwlMood('idle')
-    setOwlMessage('Nhập email và mật khẩu để vào hệ thống.')
-  }, [
-    errors.form,
-    errors.email,
-    errors.password,
-    emailFocused,
-    passwordFocused,
-    email,
-    password,
-    mfaStep,
-    locked,
-    greetDone,
-    welcomeBack,
-  ])
+  const liveOwl = owlPaused
+    ? null
+    : owlFor({ errors, greetDone, emailFocused, passwordFocused, email, password })
+  if (liveOwl && (liveOwl.mood !== owl.mood || liveOwl.message !== owl.message)) {
+    setOwl(liveOwl)
+  }
+  const { mood: owlMood, message: owlMessage } = liveOwl ?? owl
+  const welcomeMessage = welcomeBack?.must_change_password
+    ? 'Chào mừng trở lại! Bấm bên dưới để đổi mật khẩu nhé.'
+    : 'Chào mừng trở lại! Bấm bên dưới để vào trang làm việc.'
 
   function validateCredentials() {
     const next: LoginErrors = {}
@@ -240,7 +216,7 @@ export function LoginPage() {
               Chào mừng trở lại
             </h1>
             <div className="login-owl-cluster">
-              <LoginOwlBubble message={owlMessage} mood="welcome" />
+              <LoginOwlBubble message={welcomeMessage} mood="welcome" />
               <div className="login-owl-shelf" aria-hidden>
                 <LoginOwl mood="welcome" />
               </div>

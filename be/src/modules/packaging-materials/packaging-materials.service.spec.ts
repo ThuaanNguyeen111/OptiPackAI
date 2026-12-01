@@ -145,7 +145,7 @@ describe('PackagingMaterialsService', () => {
         { material_code: 'BOX-M', quantity: 2, grade: 'B' },
         { material_code: 'BOX-M', quantity: 1, grade: 'C' },
       ], 'rma-1', 'wh-1', session);
-      expect(r.map((x) => x.outcome)).toEqual(['Hạng A — vào kho tái sử dụng', 'Hạng B — vào kho vật liệu nội bộ', 'Hạng C — tái chế/loại bỏ']);
+      expect(r.map((x) => x.outcome)).toEqual(['Dùng lại được — đã nhập vào tồn', 'Hạng B — vào kho vật liệu nội bộ', 'Không dùng lại được — loại bỏ']);
       expect(materialModel.updateOne).toHaveBeenCalledWith({ _id: boxM._id }, { $inc: { qty_reused: 1 } }, expect.anything());
       expect(materialModel.updateOne).toHaveBeenCalledWith({ _id: boxM._id }, { $inc: { qty_internal: 2 } }, expect.anything());
       expect(moves().map((m) => [m.type, m.condition])).toEqual([['recover', 'reused'], ['recover', 'internal'], ['discard', 'discarded']]);
@@ -160,7 +160,7 @@ describe('PackagingMaterialsService', () => {
 
   it('xuất dùng nội bộ vượt tồn hạng B -> 409 PKG_INSUFFICIENT_INTERNAL', async () => {
     materialModel.findOne.mockReturnValue(q({ ...boxM, qty_internal: 1 }));
-    materialModel.findOneAndUpdate.mockResolvedValue(null);
+    materialModel.updateOne.mockResolvedValue({ modifiedCount: 0 }); // AOFP-373 — trừ có điều kiện qua updateOne
     await expect(service.internalUse('BOX-M', { quantity: 5, purpose: 'Chia khu' }, 'wh-1')).rejects.toMatchObject({ errorCode: E.INSUFFICIENT_INTERNAL });
   });
 

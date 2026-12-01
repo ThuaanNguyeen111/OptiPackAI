@@ -24,6 +24,12 @@ export class PackingSettings {
   /** Lệch cân thật so với ước tính (tỷ lệ, 0.2 = 20%) vượt mức này → kiện bị giữ chờ xem lại. */
   @Prop({ type: Number, required: true, min: 0.01, max: 1 }) abnormal_weight_threshold!: number;
 
+  /** (01/12/2026) Được lệch ÍT NHẤT bấy nhiêu gam (đỡ cho kiện nhẹ). null = không đặt. Chỉ Admin chỉnh. */
+  @Prop({ type: Number, default: null, min: 0, max: 5000 }) weight_tolerance_min_g?: number | null;
+
+  /** (01/12/2026) Được lệch NHIỀU NHẤT bấy nhiêu gam (siết kiện nặng). null = không đặt. Chỉ Admin chỉnh. */
+  @Prop({ type: Number, default: null, min: 1, max: 100000 }) weight_tolerance_max_g?: number | null;
+
   /** Đệm quanh món dễ vỡ (mm mỗi phía) khi tính phương án. */
   @Prop({ type: Number, required: true, min: 0, max: 50 }) fragile_cushion_mm!: number;
 

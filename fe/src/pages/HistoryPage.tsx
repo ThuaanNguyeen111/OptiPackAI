@@ -1,7 +1,7 @@
 import { useAbortPrevious } from '../hooks/useAbortPrevious'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Clock, Download, Loader2, RefreshCw } from 'lucide-react'
+import { Download, RefreshCw } from 'lucide-react'
 import {
   exportHistoryCsv,
   getOrderGroupTimeline,
@@ -14,14 +14,22 @@ import {
 } from '../api/history.api'
 import { fetchUsers } from '../api/users.api'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
+import { PageHeader } from '../components/ui/PageHeader'
+import { Button } from '../components/ui/Button'
+import { Input } from '../components/ui/Input'
 import { QueuePaginationBar } from '../components/ui/QueuePaginationBar'
 import { useAuth } from '../context/use-auth'
 import { usePortal } from '../context/use-portal'
+import type { Locale } from '../context/portal-context-value'
 import { formatApiError, isRequestCanceled } from '../lib/api'
 import type { AdminUser } from '../types/admin'
 import { UserRole } from '../types/auth'
 import { formatDateTime } from '../utils/format'
+import { activityStatusLabel, formatActivityDetails, hideActivityIds } from '../utils/activity-details'
 import { PhotoThumbs } from '../components/ui/PhotoThumbs'
+import { Select } from '../components/ui/Select'
+import { Checkbox } from '../components/ui/Choice'
+import { Spinner } from '../components/ui/Spinner'
 
 function historyDayKey(iso: string): string {
   const date = new Date(iso)
@@ -57,20 +65,33 @@ function groupHistoryByDay(
   return groups
 }
 
-function formatDetailValue(value: unknown): string {
-  if (value == null) return '—'
-  if (
-    typeof value === 'string' ||
-    typeof value === 'number' ||
-    typeof value === 'boolean'
-  ) {
-    return String(value)
-  }
-  try {
-    return JSON.stringify(value)
-  } catch {
-    return String(value)
-  }
+function ActivityDetails({ item, locale, admin }: { item: HistoryItem; locale: Locale; admin: boolean }) {
+  const { fields, technical } = formatActivityDetails(
+    { fromStatus: item.fromStatus, toStatus: item.toStatus, quantity: item.quantity, ...item.details },
+    locale,
+    admin,
+  )
+  const technicalEntries = Object.entries(technical)
+  return (
+    <>
+      {fields.length > 0 ? (
+        <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 border-t border-line pt-2 text-xs">
+          {fields.map(({ key, label, value }) => (
+            <div key={key} className="contents">
+              <dt className="font-medium text-ink-muted">{label}</dt>
+              <dd className="min-w-0 wrap-break-word text-ink">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+      {technicalEntries.length > 0 ? (
+        <details className="mt-2 text-xs text-ink-muted">
+          <summary className="cursor-pointer">{locale === 'vi' ? 'Chi tiết kỹ thuật' : 'Technical details'}</summary>
+          <pre className="mt-2 overflow-auto rounded-md bg-surface-alt p-3">{JSON.stringify(technical, null, 2)}</pre>
+        </details>
+      ) : null}
+    </>
+  )
 }
 
 const PAGE_SIZES = [20, 50, 100] as const
@@ -94,8 +115,8 @@ export function HistoryPage({
   const { session } = useAuth()
   const [searchParams] = useSearchParams()
   const vi = locale === 'vi'
-  const canExport =
-    session?.role === UserRole.ADMIN || session?.role === UserRole.STORE_OWNER
+  const admin = session?.role === UserRole.ADMIN
+  const canExport = admin || session?.role === UserRole.STORE_OWNER
   const canFilterActor = canExport
   const presetGroup = searchParams.get('group') ?? ''
 
@@ -115,6 +136,7 @@ export function HistoryPage({
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [timelineGroupId, setTimelineGroupId] = useState(presetGroup)
+  const [timelineCode, setTimelineCode] = useState('')
   const [timelineItems, setTimelineItems] = useState<HistoryItem[]>([])
   const [timelineLoading, setTimelineLoading] = useState(false)
   const [timelineError, setTimelineError] = useState<string | null>(null)
@@ -235,7 +257,6 @@ export function HistoryPage({
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-transparent">
       <PortalTopBar
-        variant={shell === 'admin' ? 'admin' : 'ops'}
         breadcrumbs={
           shell === 'admin'
             ? [
@@ -250,139 +271,91 @@ export function HistoryPage({
         }
       />
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4 sm:p-6">
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto portal-gutter py-6">
         <div className="mx-auto flex h-full w-full max-w-7xl flex-col">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <h1 className="flex items-center gap-2 text-lg font-bold text-ink">
-              <Clock className="h-5 w-5 text-primary" />
-              {vi ? 'Lịch sử thao tác' : 'Activity history'}
-            </h1>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
+          <PageHeader
+            className="mb-4 items-center"
+            title={vi ? 'Lịch sử thao tác' : 'Activity history'}
+            actions={
+              <>
+              <Button
+                variant="secondary"
                 onClick={() =>
                   tab === 'list' ? void load() : void loadTimeline(timelineGroupId)
                 }
-                className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-surface px-3 py-2 text-sm"
               >
                 <RefreshCw className="h-4 w-4" />
                 {vi ? 'Tải lại' : 'Reload'}
-              </button>
+              </Button>
               {canExport && tab === 'list' ? (
-                <button
-                  type="button"
-                  disabled={exporting}
-                  onClick={() => void onExport()}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-surface px-3 py-2 text-sm disabled:opacity-50"
-                >
+                <Button variant="secondary" disabled={exporting} onClick={() => void onExport()}>
                   {exporting ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <Spinner label="" />
                   ) : (
                     <Download className="h-4 w-4" />
                   )}
                   {vi ? 'Xuất CSV' : 'Export CSV'}
-                </button>
+                </Button>
               ) : null}
-            </div>
-          </div>
+              </>
+            }
+          />
 
           <div className="mb-4 flex gap-2">
-            <button
-              type="button"
-              onClick={() => setTab('list')}
-              className={`rounded-lg px-3 py-1.5 text-sm font-medium ${
-                tab === 'list'
-                  ? 'bg-primary text-white'
-                  : 'border border-hairline bg-surface text-ink'
-              }`}
-            >
+            <Button variant={tab === 'list' ? 'primary' : 'secondary'} onClick={() => setTab('list')}>
               {vi ? 'Danh sách' : 'List'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('timeline')}
-              className={`rounded-lg px-3 py-1.5 text-sm font-medium ${
-                tab === 'timeline'
-                  ? 'bg-primary text-white'
-                  : 'border border-hairline bg-surface text-ink'
-              }`}
-            >
+            </Button>
+            <Button variant={tab === 'timeline' ? 'primary' : 'secondary'} onClick={() => setTab('timeline')}>
               {vi ? 'Dòng thời gian' : 'Timeline'}
-            </button>
+            </Button>
           </div>
 
           {tab === 'list' ? (
             <>
               <div className="mb-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                <select
-                  value={category}
-                  onChange={(event) => setCategory(event.target.value)}
-                  className="h-9 rounded-lg border border-hairline bg-surface px-2 text-sm"
-                >
-                  <option value="">{vi ? 'Mọi loại' : 'All categories'}</option>
-                  {categories.map((row) => (
-                    <option key={row.code} value={row.code}>
-                      {row.label}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="date"
-                  value={from}
-                  onChange={(event) => setFrom(event.target.value)}
-                  className="h-9 rounded-lg border border-hairline bg-surface px-2 text-sm"
+                <Select
+                  value={String(category)}
+                  onChange={(next) => setCategory(next)}
+                  wrapperClassName="w-auto"
+                  className="w-auto min-w-40"
+                  options={[
+                    { value: '', label: vi ? 'Mọi loại' : 'All categories' },
+                    ...categories.map((row) => ({ value: String(row.code), label: row.label })),
+                  ]}
                 />
-                <input
-                  type="date"
-                  value={to}
-                  onChange={(event) => setTo(event.target.value)}
-                  className="h-9 rounded-lg border border-hairline bg-surface px-2 text-sm"
-                />
-                <input
-                  value={sku}
-                  onChange={(event) => setSku(event.target.value)}
-                  placeholder="SKU"
-                  className="h-9 rounded-lg border border-hairline bg-surface px-2 text-sm"
-                />
-                <input
+                <Input type="date" value={from} onChange={(event) => setFrom(event.target.value)} />
+                <Input type="date" value={to} onChange={(event) => setTo(event.target.value)} />
+                <Input value={sku} onChange={(event) => setSku(event.target.value)} placeholder="SKU" />
+                <Input
                   value={orderCode}
                   onChange={(event) => setOrderCode(event.target.value)}
                   placeholder={vi ? 'Mã đơn sàn' : 'Platform order code'}
-                  className="h-9 rounded-lg border border-hairline bg-surface px-2 text-sm"
                 />
                 {canFilterActor ? (
-                  <select
-                    value={actorId}
-                    onChange={(event) => setActorId(event.target.value)}
-                    className="h-9 rounded-lg border border-hairline bg-surface px-2 text-sm"
-                  >
-                    <option value="">
-                      {vi ? 'Mọi người thao tác' : 'All actors'}
-                    </option>
-                    {actors.map((user) => (
-                      <option key={user.id} value={user.id}>
-                        {user.name} ({user.email})
-                      </option>
-                    ))}
-                  </select>
+                  <Select
+                    value={String(actorId)}
+                    onChange={(next) => setActorId(next)}
+                    wrapperClassName="w-auto"
+                    className="w-auto min-w-40"
+                    options={[
+                      { value: '', label: vi ? 'Mọi người thao tác' : 'All actors' },
+                      ...actors.map((user) => ({ value: String(user.id), label: `${user.name} (${user.email})` })),
+                    ]}
+                  />
                 ) : null}
                 <label className="inline-flex items-center gap-2 text-sm text-ink">
-                  <input
-                    type="checkbox"
-                    checked={mine}
-                    onChange={(event) => setMine(event.target.checked)}
-                  />
+                  <Checkbox checked={mine} onChange={(event) => setMine(event.target.checked)} />
                   {vi ? 'Chỉ việc của tôi' : 'Only my actions'}
                 </label>
               </div>
               {error ? (
-                <p className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">
+                <p className="mb-3 rounded-lg border border-danger/40 bg-danger-soft px-3 py-2 text-sm text-danger">
                   {error}
                 </p>
               ) : null}
               {loading ? (
                 <div className="flex justify-center py-16">
-                  <Loader2 className="h-5 w-5 animate-spin text-ink-muted" />
+                  <Spinner size="md" className="text-ink-muted" />
                 </div>
               ) : items.length === 0 ? (
                 <p className="text-sm text-ink-subtle">
@@ -398,31 +371,29 @@ export function HistoryPage({
                       <ul className="space-y-2">
                   {day.items.map((item) => {
                     const expanded = selectedItemId === item.id
-                    const details = item.details
-                      ? Object.entries(item.details)
-                      : []
                     return (
                     <li
                       key={item.id}
-                      className="rounded-lg border border-hairline bg-surface px-3 py-2 text-sm"
+                      className="rounded-lg border border-line bg-surface px-3 py-2 text-sm"
                     >
-                      <button
-                        type="button"
+                      <Button
+                        variant="ghost"
                         onClick={() =>
                           setSelectedItemId((current) =>
                             current === item.id ? null : item.id,
                           )
                         }
-                        className="w-full text-left"
+                        aria-expanded={expanded}
+                        className="h-auto justify-start whitespace-normal font-normal w-full text-left block"
                       >
-                        <p className="font-medium text-ink">{item.summary || item.action}</p>
+                        <p className="font-medium text-ink">{hideActivityIds(item.summary) || (vi ? 'Thao tác đã ghi nhận' : 'Activity recorded')}</p>
                         <p className="text-xs text-ink-muted">
                           {formatDateTime(item.occurredAt)}
                           {item.categoryLabel ? ` · ${item.categoryLabel}` : ''}
-                          {item.actor?.name ? ` · ${item.actor.name}` : ''}
-                          {item.skus.length > 0 ? ` · ${item.skus.join(', ')}` : ''}
+                          {item.actor?.name ? ` · ${hideActivityIds(item.actor.name)}` : ''}
+                          {item.skus.length > 0 ? ` · ${hideActivityIds(item.skus.join(', '))}` : ''}
                         </p>
-                      </button>
+                      </Button>
                       {item.photoUrls?.length ? (
                         <div className="mt-1.5">
                           <PhotoThumbs urls={item.photoUrls} alt={vi ? 'Ảnh kiện' : 'Parcel photo'} size="h-14 w-14" />
@@ -433,6 +404,7 @@ export function HistoryPage({
                           to={`${shell === 'admin' ? '/app/admin/history' : '/app/history'}?group=${item.orderGroupId}`}
                           onClick={() => {
                             setTimelineGroupId(item.orderGroupId ?? '')
+                            setTimelineCode('')
                             setTab('timeline')
                           }}
                           className="text-xs text-primary"
@@ -440,22 +412,7 @@ export function HistoryPage({
                           {vi ? 'Xem cả đơn' : 'View whole order'}
                         </Link>
                       ) : null}
-                      {expanded && details.length > 0 ? (
-                        <table className="mt-2 w-full text-left text-[11px]">
-                          <tbody>
-                            {details.map(([key, value]) => (
-                              <tr key={key} className="border-t border-hairline">
-                                <th className="py-1 pr-3 font-medium text-ink-muted">
-                                  {key}
-                                </th>
-                                <td className="py-1 break-all text-ink">
-                                  {formatDetailValue(value)}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      ) : null}
+                      {expanded ? <ActivityDetails item={item} locale={locale} admin={admin} /> : null}
                     </li>
                     )
                   })}
@@ -479,78 +436,74 @@ export function HistoryPage({
                 />
                 <label className="inline-flex items-center gap-2 text-xs text-ink-subtle">
                   {vi ? 'Số dòng mỗi trang' : 'Rows per page'}
-                  <select
-                    value={pageSize}
-                    onChange={(event) => setPageSize(Number(event.target.value))}
-                    className="h-8 rounded-lg border border-hairline bg-surface px-2 text-sm text-ink"
-                  >
-                    {PAGE_SIZES.map((size) => (
-                      <option key={size} value={size}>
-                        {size}
-                      </option>
-                    ))}
-                  </select>
+                  <Select
+                    value={String(pageSize)}
+                    onChange={(next) => setPageSize(Number(next))}
+                    controlSize="sm"
+                    wrapperClassName="w-auto"
+                    className="w-auto min-w-40"
+                    options={[
+                      ...PAGE_SIZES.map((size) => ({ value: String(size), label: String(size) })),
+                    ]}
+                  />
                 </label>
               </div>
             </>
           ) : (
             <>
-              <div className="mb-4 flex flex-wrap gap-2">
-                <input
-                  value={timelineGroupId}
-                  onChange={(event) => setTimelineGroupId(event.target.value)}
-                  placeholder={vi ? 'Id nhóm đơn' : 'Order group id'}
-                  className="h-9 min-w-[16rem] flex-1 rounded-lg border border-hairline bg-surface px-2 font-mono text-sm"
+              <form
+                className="mb-4 flex max-w-lg items-center gap-2"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  const code = timelineCode.trim()
+                  if (code === timelineGroupId) void loadTimeline(code)
+                  else if (code) setTimelineGroupId(code)
+                }}
+              >
+                <Input
+                  aria-label={vi ? 'Mã nhóm đơn' : 'Order group code'}
+                  placeholder={vi ? 'Nhập mã nhóm đơn' : 'Enter group code'}
+                  value={timelineCode}
+                  onChange={(event) => setTimelineCode(event.target.value)}
                 />
-                <button
-                  type="button"
-                  disabled={!timelineGroupId.trim() || timelineLoading}
-                  onClick={() => void loadTimeline(timelineGroupId)}
-                  className="h-9 rounded-lg bg-primary px-3 text-sm font-medium text-white disabled:opacity-50"
-                >
+                <Button type="submit" disabled={!timelineCode.trim() || timelineLoading}>
                   {vi ? 'Xem' : 'View'}
-                </button>
-                <button
-                  type="button"
-                  disabled={!timelineGroupId.trim() || timelineLoading}
-                  onClick={() => void loadTimeline(timelineGroupId)}
-                  className="h-9 rounded-lg border border-hairline px-3 text-sm disabled:opacity-50"
-                >
-                  {vi ? 'Tải lại' : 'Reload'}
-                </button>
-              </div>
+                </Button>
+              </form>
               {timelineError ? (
-                <p className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">
+                <p className="mb-3 rounded-lg border border-danger/40 bg-danger-soft px-3 py-2 text-sm text-danger">
                   {timelineError}
                 </p>
               ) : null}
               {timelineLoading ? (
                 <div className="flex justify-center py-16">
-                  <Loader2 className="h-5 w-5 animate-spin text-ink-muted" />
+                  <Spinner size="md" className="text-ink-muted" />
                 </div>
               ) : timelineItems.length === 0 ? (
                 <p className="text-sm text-ink-subtle">
-                  {vi
-                    ? 'Nhập id nhóm đơn để xem dòng thời gian.'
-                    : 'Enter an order group id to view its timeline.'}
+                  {timelineGroupId
+                    ? vi ? 'Chưa có thao tác cho nhóm đơn này.' : 'No activity for this order group.'
+                    : vi
+                      ? 'Nhập mã nhóm hoặc chọn Xem cả đơn từ danh sách thao tác.'
+                      : 'Enter a group code or choose View whole order from the activity list.'}
                 </p>
               ) : (
                 <ol className="space-y-2">
                   {timelineItems.map((item) => (
                     <li
                       key={item.id}
-                      className="rounded-lg border border-hairline bg-surface px-3 py-2 text-sm"
+                      className="rounded-lg border border-line bg-surface px-3 py-2 text-sm"
                     >
-                      <p className="font-medium text-ink">{item.summary || item.action}</p>
+                      <p className="font-medium text-ink">{hideActivityIds(item.summary) || (vi ? 'Thao tác đã ghi nhận' : 'Activity recorded')}</p>
                       <p className="text-xs text-ink-muted">
                         {formatDateTime(item.occurredAt)}
                         {item.categoryLabel ? ` · ${item.categoryLabel}` : ''}
                         {item.fromStatus && item.toStatus
-                          ? ` · ${item.fromStatus} → ${item.toStatus}`
+                          ? ` · ${activityStatusLabel(item.fromStatus, locale)} → ${activityStatusLabel(item.toStatus, locale)}`
                           : ''}
                       </p>
                       {historyShippingLine(item) ? (
-                        <p className="text-xs text-ink-subtle">{historyShippingLine(item)}</p>
+                        <p className="text-xs text-ink-subtle">{hideActivityIds(historyShippingLine(item) ?? '')}</p>
                       ) : null}
                     </li>
                   ))}

@@ -14,7 +14,8 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { Types } from 'mongoose';
-import { WarehouseService, PickingListItem, PurgeResult } from './warehouse.service';
+import { WarehouseService, PickingListItem, PurgeResult, type BinWithOccupancy } from './warehouse.service';
+import { ListBinLocationsQueryDto } from './dto/list-bin-locations-query.dto';
 import { CreateWarehouseDto } from './dto/create-warehouse.dto';
 import { CreateZoneDto } from './dto/create-zone.dto';
 import { GenerateBinLocationsDto } from './dto/generate-bin-locations.dto';
@@ -224,6 +225,20 @@ interface BinLocationResponse {
   } | null;
   pickSequence: number | null;
 }
+/** AOFP-359 — ô kệ trong danh sách theo kho / theo khu: thêm số SKU gán, tổng tồn, tình trạng chứa hàng. */
+interface BinLocationWithOccupancyResponse extends BinLocationResponse {
+  assignedSkuCount: number;
+  quantityOnHandTotal: number;
+  occupancy: 'empty' | 'in_use' | 'full';
+}
+function toBinLocationWithOccupancyResponse(row: BinWithOccupancy): BinLocationWithOccupancyResponse {
+  return {
+    ...toBinLocationResponse(row.bin),
+    assignedSkuCount: row.assignedSkuCount,
+    quantityOnHandTotal: row.quantityOnHandTotal,
+    occupancy: row.occupancy,
+  };
+}
 function toBinLocationResponse(doc: BinLocationDocument): BinLocationResponse {
   return {
     id: doc._id.toString(),
@@ -308,7 +323,7 @@ export class WarehouseController {
 
   @Post('warehouses')
   @Roles(UserRole.ADMIN)
-  @ApiOperation({ summary: 'Tạo kho mới (bước 1/4 trong luồng "add kho")' })
+  @ApiOperation({ summary: "Tạo kho mới." })
   async createWarehouse(
     @Body() dto: CreateWarehouseDto,
   ): Promise<WarehouseResponse> {
@@ -320,7 +335,7 @@ export class WarehouseController {
   @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF)
   @ApiOperation({
     summary:
-      'Danh sách kho. 🔄 SỬA (19/09/2026, báo cáo Hải Phượng) — mở thêm cho Warehouse Staff: trước đây CHỈ Admin xem được, nhưng picking-list/pick-item/report-missing đều BẮT BUỘC warehouse_id — Warehouse Staff không có cách nào (qua API) biết warehouse_id nào để dùng nếu route này vẫn khóa Admin-only.',
+      "Liệt kê các kho.", description: "Admin và nhân viên kho có thể xem danh sách kho.",
   })
   async listWarehouses(
     @CurrentUser() user: AuthenticatedUser,
@@ -335,7 +350,7 @@ export class WarehouseController {
 
   @Post('warehouses/:warehouseId/zones')
   @Roles(UserRole.ADMIN)
-  @ApiOperation({ summary: 'Tạo khu trong 1 kho (bước 2/4)' })
+  @ApiOperation({ summary: "Tạo khu trong 1 kho." })
   async createZone(
     @Param('warehouseId') warehouseId: string,
     @Body() dto: CreateZoneDto,
@@ -362,41 +377,47 @@ export class WarehouseController {
   @Roles(UserRole.ADMIN)
   @ApiOperation({
     summary:
-      'BỔ SUNG (16/09/2026, báo cáo Hải Phượng) — Danh sách kệ đã tạo trong 1 khu. Trước đây chỉ có POST .../generate để TẠO, không có cách XEM LẠI.',
+      'Liệt kê các ô kệ trong khu. 🆕 AOFP-359: mỗi ô có assignedSkuCount, quantityOnHandTotal, occupancy (empty | in_use | full); lọc ?occupancy=.',
   })
+  @ApiQuery({ name: 'occupancy', required: false, enum: ['empty', 'in_use', 'full'], description: 'empty = tổng tồn 0 (kể cả ô chưa gán SKU) · in_use = có hàng, chưa đầy · full = tổng ≥ sức chứa. Sai giá trị → 400 WH_INVALID_OCCUPANCY.' })
+  @ApiQuery({ name: 'include_inactive', required: false, enum: ['true', 'false'] })
   async listBinLocationsByZone(
-    @Query('include_inactive') includeInactive: string | undefined,
+    @Query() query: ListBinLocationsQueryDto,
     @Param('zoneId') zoneId: string,
-  ): Promise<BinLocationResponse[]> {
-    const docs = await this.warehouseService.listBinLocationsByZone(
-      zoneId,
-      includeInactive === 'true',
+  ): Promise<BinLocationWithOccupancyResponse[]> {
+    const rows = await this.warehouseService.listBinLocationsWithOccupancy(
+      { zoneId },
+      query.include_inactive === 'true',
+      query.occupancy,
     );
-    return docs.map(toBinLocationResponse);
+    return rows.map(toBinLocationWithOccupancyResponse);
   }
 
   @Get('warehouses/:warehouseId/bin-locations')
   @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF)
   @ApiOperation({
     summary:
-      'BỔ SUNG (16/09/2026) — Danh sách TOÀN BỘ kệ trong 1 kho (mọi khu gộp lại).',
+      'Danh sách TOÀN BỘ ô kệ trong 1 kho (mọi khu gộp lại). 🆕 AOFP-359: mỗi ô có assignedSkuCount, quantityOnHandTotal, occupancy (empty | in_use | full); lọc ?occupancy= (VD ?occupancy=empty = kệ trống, gồm cả ô chưa gán SKU).',
   })
+  @ApiQuery({ name: 'occupancy', required: false, enum: ['empty', 'in_use', 'full'], description: 'empty = tổng tồn 0 (kể cả ô chưa gán SKU) · in_use = có hàng, chưa đầy · full = tổng ≥ sức chứa. Sai giá trị → 400 WH_INVALID_OCCUPANCY.' })
+  @ApiQuery({ name: 'include_inactive', required: false, enum: ['true', 'false'] })
   async listBinLocationsByWarehouse(
-    @Query('include_inactive') includeInactive: string | undefined,
+    @Query() query: ListBinLocationsQueryDto,
     @Param('warehouseId') warehouseId: string,
-  ): Promise<BinLocationResponse[]> {
-    const docs = await this.warehouseService.listBinLocationsByWarehouse(
-      warehouseId,
-      includeInactive === 'true',
+  ): Promise<BinLocationWithOccupancyResponse[]> {
+    const rows = await this.warehouseService.listBinLocationsWithOccupancy(
+      { warehouseId },
+      query.include_inactive === 'true',
+      query.occupancy,
     );
-    return docs.map(toBinLocationResponse);
+    return rows.map(toBinLocationWithOccupancyResponse);
   }
 
   @Get('warehouses/:warehouseId/sku-bin-assignments')
   @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF)
   @ApiOperation({
     summary:
-      'BỔ SUNG (16/09/2026, báo cáo Hải Phượng) — Danh sách SKU đã gán vị trí trong 1 kho, để Admin xem lại/đối chiếu sau khi gán (trước đây chỉ GET được danh sách CHƯA gán, không GET được danh sách ĐÃ gán).',
+      "Liệt kê SKU đã gán vị trí trong kho.",
   })
   async listSkuBinAssignmentsByWarehouse(
     @Param('warehouseId') warehouseId: string,
@@ -416,7 +437,7 @@ export class WarehouseController {
   @ApiOperation({
     deprecated: true, // K2 — dùng POST zones/:zoneId/racks thay thế
     summary:
-      'Tạo HÀNG LOẠT kệ trong 1 khu theo dãy (bước 3/4) — VD aisle=03, rack 1-10, level 1-4 -> tự sinh 40 kệ, không cần tạo tay từng cái.',
+      "Tạo HÀNG LOẠT kệ trong 1 khu theo dãy — VD aisle=03, rack 1-10, level 1-4 -> tự sinh 40 kệ, không cần tạo tay từng cái.",
   })
   async generateBinLocations(
     @Param('zoneId') zoneId: string,
@@ -427,7 +448,7 @@ export class WarehouseController {
 
   @Post('warehouses/:warehouseId/sku-bin-assignments')
   @Roles(UserRole.ADMIN)
-  @ApiOperation({ summary: 'Gán 1 SKU vào 1 kệ cụ thể (bước 4/4)' })
+  @ApiOperation({ summary: "Gán 1 SKU vào 1 kệ cụ thể." })
   async assignSkuToBin(
     @Param('warehouseId') warehouseId: string,
     @Body() dto: AssignSkuBinDto,
@@ -474,7 +495,7 @@ export class WarehouseController {
   @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF)
   @ApiOperation({
     summary:
-      '09/11/2026 (app mobile) — Tra 1 ô theo mã vừa quét: ô + khu + các SKU và tồn đang nằm trên ô. 404 WH_BIN_NOT_FOUND nếu kho không có ô này.',
+      "Tra 1 ô theo mã vừa quét: ô + khu + các SKU và tồn đang nằm trên ô.", description: "404 WH_BIN_NOT_FOUND nếu kho không có ô này.",
   })
   async findBinByCode(
     @Param('warehouseId') warehouseId: string,
@@ -514,7 +535,7 @@ export class WarehouseController {
   })
   @ApiOperation({
     summary:
-      'MỚI (Mục 9.5) — Picking List GỘP nhiều Order Group (có thể khác sàn, cùng người nhận — xem GET :id/linked) thành 1 lượt đi kệ. Mỗi dòng vẫn ghi rõ order_group_id (thùng nào) — quét hàng vẫn theo từng nhóm.',
+      'Picking List GỘP nhiều Order Group (có thể khác sàn, cùng người nhận — xem GET :id/linked) thành 1 lượt đi kệ. Mỗi dòng vẫn ghi rõ order_group_id (thùng nào) — quét hàng vẫn theo từng nhóm.',
   })
   async pickingListForGroups(
     @Param('warehouseId') warehouseId: string,
@@ -527,7 +548,7 @@ export class WarehouseController {
     if (groupIds.length === 0 || groupIds.some((id) => !Types.ObjectId.isValid(id))) {
       throw new AppException(
         WAREHOUSE_ERROR_CODES.INVALID_GROUP_IDS,
-        'Tham số group_ids phải là danh sách ObjectId hợp lệ, cách nhau bằng dấu phẩy, ít nhất 1 giá trị.',
+        'Danh sách nhóm đơn không hợp lệ.',
         HttpStatus.BAD_REQUEST,
         { groupIdsCsv },
       );
@@ -555,7 +576,7 @@ export class WarehouseController {
 
   @Get('warehouses/:warehouseId')
   @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF)
-  @ApiOperation({ summary: '🆕 K1 — Chi tiết 1 kho (kể cả đã vô hiệu hóa).' })
+  @ApiOperation({ summary: "Chi tiết 1 kho (kể cả đã vô hiệu hóa)." })
   async getWarehouse(
     @Param('warehouseId') warehouseId: string,
   ): Promise<WarehouseResponse> {
@@ -567,7 +588,7 @@ export class WarehouseController {
   @Patch('warehouses/:warehouseId')
   @Roles(UserRole.ADMIN)
   @ApiOperation({
-    summary: '🆕 K1 — Sửa tên/địa chỉ kho. KHÔNG sửa được warehouse_code.',
+    summary: "Sửa tên/địa chỉ kho.", description: "KHÔNG sửa được warehouse_code.",
   })
   async updateWarehouse(
     @Param('warehouseId') warehouseId: string,
@@ -582,7 +603,7 @@ export class WarehouseController {
   @Roles(UserRole.ADMIN)
   @ApiOperation({
     summary:
-      '🆕 K1 — Vô hiệu hóa kho (xóa mềm). Chặn 409 WH_HAS_STOCK nếu còn hàng. Tự vô hiệu hóa toàn bộ khu + kệ bên trong.',
+      "Vô hiệu hóa kho (xóa mềm).", description: "Chặn 409 WH_HAS_STOCK nếu còn hàng. Tự vô hiệu hóa toàn bộ khu + kệ bên trong.",
   })
   async deactivateWarehouse(
     @Param('warehouseId') warehouseId: string,
@@ -596,7 +617,7 @@ export class WarehouseController {
   @Roles(UserRole.ADMIN)
   @ApiOperation({
     summary:
-      '🆕 10/10/2026 — XOÁ HẲN kho tạo nhầm + toàn bộ khu/ô bên trong. Chỉ khi kho CHƯA TỪNG có hàng/nhập–xuất (409 WH_HAS_STOCK / WH_HAS_HISTORY nếu đã dùng → dùng DELETE thường để vô hiệu hoá).',
+      "XOÁ HẲN kho tạo nhầm + toàn bộ khu/ô bên trong.", description: "Chỉ khi kho CHƯA TỪNG có hàng/nhập–xuất (409 WH_HAS_STOCK / WH_HAS_HISTORY nếu đã dùng → dùng DELETE thường để vô hiệu hoá).",
   })
   async purgeWarehouse(@Param('warehouseId') warehouseId: string): Promise<PurgeResult> {
     return this.warehouseService.purgeWarehouse(warehouseId);
@@ -606,7 +627,7 @@ export class WarehouseController {
   @Roles(UserRole.ADMIN)
   @ApiOperation({
     summary:
-      '🆕 K1 — Kích hoạt lại kho. CHỈ kho — các khu vẫn tắt, Admin bật lại từng khu.',
+      "Kích hoạt lại kho.", description: "CHỈ kho — các khu vẫn tắt, Admin bật lại từng khu.",
   })
   async reactivateWarehouse(
     @Param('warehouseId') warehouseId: string,
@@ -620,7 +641,7 @@ export class WarehouseController {
   @Roles(UserRole.ADMIN)
   @ApiOperation({
     summary:
-      '🆕 K1 — Sửa tên/mô tả khu. KHÔNG sửa được zone_code (đã nằm trong mã kệ in trên nhãn).',
+      "Sửa tên/mô tả khu.", description: "KHÔNG sửa được zone_code (đã nằm trong mã kệ in trên nhãn).",
   })
   async updateZone(
     @Param('zoneId') zoneId: string,
@@ -633,7 +654,7 @@ export class WarehouseController {
   @Roles(UserRole.ADMIN)
   @ApiOperation({
     summary:
-      '🆕 K1 — Vô hiệu hóa khu + toàn bộ kệ trong khu. Chặn 409 nếu còn hàng.',
+      "Vô hiệu hóa khu + toàn bộ kệ trong khu.", description: "Chặn 409 nếu còn hàng.",
   })
   async deactivateZone(
     @Param('zoneId') zoneId: string,
@@ -645,7 +666,7 @@ export class WarehouseController {
   @Roles(UserRole.ADMIN)
   @ApiOperation({
     summary:
-      '🆕 10/10/2026 — XOÁ HẲN khu tạo nhầm + toàn bộ ô trong khu. Chỉ khi chưa từng có hàng/nhập–xuất (409 WH_HAS_STOCK / WH_HAS_HISTORY).',
+      "XOÁ HẲN khu tạo nhầm + toàn bộ ô trong khu.", description: "Chỉ khi chưa từng có hàng/nhập–xuất (409 WH_HAS_STOCK / WH_HAS_HISTORY).",
   })
   async purgeZone(@Param('zoneId') zoneId: string): Promise<PurgeResult> {
     return this.warehouseService.purgeZone(zoneId);
@@ -655,7 +676,7 @@ export class WarehouseController {
   @Roles(UserRole.ADMIN)
   @ApiOperation({
     summary:
-      '🆕 K1 — Kích hoạt lại khu + toàn bộ kệ trong khu. Kho phải đang hoạt động.',
+      "Kích hoạt lại khu + toàn bộ kệ trong khu.", description: "Kho phải đang hoạt động.",
   })
   async reactivateZone(
     @Param('zoneId') zoneId: string,
@@ -666,7 +687,7 @@ export class WarehouseController {
   @Delete('bin-locations/:binId')
   @Roles(UserRole.ADMIN)
   @ApiOperation({
-    summary: '🆕 K1 — Vô hiệu hóa 1 kệ. Chặn 409 nếu kệ còn hàng.',
+    summary: "Vô hiệu hóa 1 kệ.", description: "Chặn 409 nếu kệ còn hàng.",
   })
   async deactivateBin(
     @Param('binId') binId: string,
@@ -680,7 +701,7 @@ export class WarehouseController {
   @Roles(UserRole.ADMIN)
   @ApiOperation({
     summary:
-      '🆕 10/10/2026 — XOÁ HẲN 1 ô tạo nhầm (kèm dòng gán thử tồn 0). Chỉ khi chưa từng có hàng/nhập–xuất (409 WH_HAS_STOCK / WH_HAS_HISTORY).',
+      "XOÁ HẲN 1 ô tạo nhầm (kèm dòng gán thử tồn 0).", description: "Chỉ khi chưa từng có hàng/nhập–xuất (409 WH_HAS_STOCK / WH_HAS_HISTORY).",
   })
   async purgeBin(@Param('binId') binId: string): Promise<PurgeResult> {
     return this.warehouseService.purgeBin(binId);
@@ -689,7 +710,7 @@ export class WarehouseController {
   @Post('bin-locations/:binId/reactivate')
   @Roles(UserRole.ADMIN)
   @ApiOperation({
-    summary: '🆕 K1 — Kích hoạt lại 1 kệ. Khu chứa kệ phải đang hoạt động.',
+    summary: "Kích hoạt lại 1 kệ.", description: "Khu chứa kệ phải đang hoạt động.",
   })
   async reactivateBin(
     @Param('binId') binId: string,
@@ -706,7 +727,7 @@ export class WarehouseController {
   @Roles(UserRole.ADMIN)
   @ApiOperation({
     summary:
-      '🆕 K2 — Tạo 1 kệ chuẩn mới (mã KA-D1-P02-T03-1) + toàn bộ ô, mỗi tầng 1 size, mỗi ô 1 màu. Thay thế dần endpoint generate cũ.',
+      "Tạo 1 kệ chuẩn mới (mã KA-D1-P02-T03-1) + toàn bộ ô, mỗi tầng 1 size, mỗi ô 1 màu.", description: "Thay thế dần endpoint generate cũ.",
   })
   async createRack(
     @Param('zoneId') zoneId: string,
@@ -720,7 +741,7 @@ export class WarehouseController {
   @Roles(UserRole.ADMIN)
   @ApiOperation({
     summary:
-      '🆕 10/10/2026 — XOÁ HẲN nguyên KỆ hoặc nguyên DÃY tạo nhầm trong 1 lần gọi. ?aisle=D1 (cả dãy) | &side=P (1 bên) | &bay=2 (đúng 1 kệ). Tất cả hoặc không gì: có 1 ô đã có hàng/nhập–xuất → 409 WH_HAS_STOCK / WH_HAS_HISTORY, không xoá ô nào.',
+      "XOÁ HẲN nguyên KỆ hoặc nguyên DÃY tạo nhầm trong 1 lần gọi.", description: "?aisle=D1 (cả dãy) | &side=P (1 bên) | &bay=2 (đúng 1 kệ). Tất cả hoặc không gì: có 1 ô đã có hàng/nhập–xuất → 409 WH_HAS_STOCK / WH_HAS_HISTORY, không xoá ô nào.",
   })
   async purgeRack(
     @Param('zoneId') zoneId: string,
@@ -733,7 +754,7 @@ export class WarehouseController {
   @Roles(UserRole.ADMIN)
   @ApiOperation({
     summary:
-      '🆕 K2 — Sửa sức chứa + danh mục/size/màu đăng ký của 1 ô. KHÔNG sửa được mã ô.',
+      "Sửa sức chứa + danh mục/size/màu đăng ký của 1 ô.", description: "KHÔNG sửa được mã ô.",
   })
   async updateBin(
     @Param('binId') binId: string,
@@ -748,7 +769,7 @@ export class WarehouseController {
   @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF)
   @ApiOperation({
     summary:
-      '🆕 K2 — Gợi ý ô xếp hàng theo danh mục (bắt buộc), size, màu. Chỉ gợi ý ô còn chỗ.',
+      "Gợi ý ô xếp hàng theo danh mục (bắt buộc), size, màu.", description: "Chỉ gợi ý ô còn chỗ.",
   })
   async suggestBins(
     @Param('warehouseId') warehouseId: string,
@@ -776,7 +797,7 @@ export class WarehouseController {
   @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF)
   @ApiOperation({
     summary:
-      '🆕 K3 — Kiểm kê: nhập số đếm thực tế, hệ thống tự tính chênh lệch + ghi sổ cái (bắt buộc lý do).',
+      "Kiểm kê: nhập số đếm thực tế, hệ thống tự tính chênh lệch + ghi sổ cái (bắt buộc lý do).",
   })
   async adjustStock(
     @Param('warehouseId') warehouseId: string,
@@ -798,7 +819,7 @@ export class WarehouseController {
   @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF)
   @ApiOperation({
     summary:
-      '🆕 K3 — Chuyển hàng sang ô khác cùng kho (trừ nguồn + cộng đích + 2 dòng sổ cái, 1 transaction).',
+      "Chuyển hàng sang ô khác cùng kho (trừ nguồn + cộng đích + 2 dòng sổ cái, 1 transaction).",
   })
   async transferStock(
     @Param('warehouseId') warehouseId: string,
@@ -819,7 +840,7 @@ export class WarehouseController {
   @Roles(UserRole.ADMIN)
   @ApiOperation({
     summary:
-      '🆕 10/10/2026 — SỬA GÁN NHẦM: dời SKU sang ô đúng (cùng kho). Ô hết hàng → chỉ đổi ô; ô còn hàng → chuyển toàn bộ (ghi sổ cái) rồi bỏ dòng cũ. Trả về dòng ở ô đích.',
+      "SỬA GÁN NHẦM: dời SKU sang ô đúng (cùng kho).", description: "Ô hết hàng → chỉ đổi ô; ô còn hàng → chuyển toàn bộ (ghi sổ cái) rồi bỏ dòng cũ. Trả về dòng ở ô đích.",
   })
   async moveAssignment(
     @Param('warehouseId') warehouseId: string,
@@ -836,7 +857,7 @@ export class WarehouseController {
   @Roles(UserRole.ADMIN)
   @ApiOperation({
     summary:
-      '🆕 K3 — Bỏ gán SKU khỏi ô (chỉ khi tồn = 0). Sổ cái cũ giữ nguyên.',
+      "Bỏ gán SKU khỏi ô (chỉ khi tồn = 0).", description: "Sổ cái cũ giữ nguyên.",
   })
   async unassign(
     @Param('warehouseId') warehouseId: string,
@@ -850,7 +871,7 @@ export class WarehouseController {
   @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF, UserRole.STORE_OWNER)
   @ApiOperation({
     summary:
-      '🆕 K3 — Sổ cái của 1 SKU trên 1 ô (mới -> cũ): nhập, lấy, kiểm kê, chuyển, hoàn.',
+      "Sổ cái của 1 SKU trên 1 ô (mới -> cũ): nhập, lấy, kiểm kê, chuyển, hoàn.",
   })
   async listMovements(
     @Param('warehouseId') warehouseId: string,
@@ -893,7 +914,7 @@ export class WarehouseController {
   @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF)
   @ApiOperation({
     summary:
-      '🆕 Phiếu nhập kho theo LÔ (nhiều SKU, cùng mã lô + ngày nhập). Lấy hàng/đóng gói trừ lô có ngày nhập CŨ NHẤT trước (FIFO). 11/11/2026: bắt buộc `document_photo_urls` (ảnh phiếu NCC); gửi `ocr_scan_id` + `lines[].ocr_line_index` để đối chiếu, dòng lệch phải có `mismatch_reason`.',
+      "Phiếu nhập kho theo LÔ (nhiều SKU, cùng mã lô + ngày nhập).", description: "Lấy hàng/đóng gói trừ lô có ngày nhập CŨ NHẤT trước (FIFO). bắt buộc `document_photo_urls` (ảnh phiếu NCC); gửi `ocr_scan_id` + `lines[].ocr_line_index` để đối chiếu, dòng lệch phải có `mismatch_reason`.",
   })
   async createReceipt(
     @Param('warehouseId') warehouseId: string,
@@ -908,7 +929,7 @@ export class WarehouseController {
 
   @Get('warehouses/:warehouseId/receipts')
   @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF, UserRole.STORE_OWNER)
-  @ApiOperation({ summary: '🆕 Danh sách phiếu nhập của kho (mới nhất trước). 11/11/2026: `?ocr_status=mismatch` = chỉ phiếu lệch số với phiếu NCC.' })
+  @ApiOperation({ summary: "Danh sách phiếu nhập của kho (mới nhất trước).", description: "`?ocr_status=mismatch` = chỉ phiếu lệch số với phiếu NCC." })
   async listReceipts(
     @Param('warehouseId') warehouseId: string,
     @Query() query: ListStockReceiptsQueryDto,
@@ -920,7 +941,7 @@ export class WarehouseController {
 
   @Get('warehouses/:warehouseId/receipts/:receiptId')
   @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF, UserRole.STORE_OWNER)
-  @ApiOperation({ summary: '🆕 Chi tiết 1 phiếu nhập.' })
+  @ApiOperation({ summary: "Chi tiết 1 phiếu nhập." })
   async getReceipt(
     @Param('warehouseId') warehouseId: string,
     @Param('receiptId') receiptId: string,
@@ -931,7 +952,7 @@ export class WarehouseController {
 
   @Get('warehouses/:warehouseId/lots')
   @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF, UserRole.STORE_OWNER)
-  @ApiOperation({ summary: '🆕 Tồn theo lô của kho, lô cũ nhất trước (lọc master_sku / seller_sku / lot_code).' })
+  @ApiOperation({ summary: "Tồn theo lô của kho, lô cũ nhất trước (lọc master_sku / seller_sku / lot_code)." })
   async listLots(
     @Param('warehouseId') warehouseId: string,
     @Query() query: ListStockLotsQueryDto,
@@ -943,7 +964,7 @@ export class WarehouseController {
 
   @Get('warehouses/:warehouseId/sku-bin-assignments/:assignmentId/lots')
   @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF, UserRole.STORE_OWNER)
-  @ApiOperation({ summary: '🆕 Các lô của 1 SKU trên 1 ô, theo đúng thứ tự sẽ xuất (cũ nhất trước).' })
+  @ApiOperation({ summary: "Các lô của 1 SKU trên 1 ô, theo đúng thứ tự sẽ xuất (cũ nhất trước)." })
   async listLotsForAssignment(
     @Param('warehouseId') warehouseId: string,
     @Param('assignmentId') assignmentId: string,
@@ -955,7 +976,7 @@ export class WarehouseController {
 
   private assertObjectId(value: string, name: string): void {
     if (!Types.ObjectId.isValid(value)) {
-      throw new AppException(WAREHOUSE_ERROR_CODES.WAREHOUSE_NOT_FOUND, `${name} không đúng định dạng ObjectId.`, HttpStatus.BAD_REQUEST, { [name]: value });
+      throw new AppException(WAREHOUSE_ERROR_CODES.WAREHOUSE_NOT_FOUND, 'Mã không hợp lệ.', HttpStatus.BAD_REQUEST, { [name]: value });
     }
   }
 }

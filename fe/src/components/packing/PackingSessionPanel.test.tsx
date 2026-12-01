@@ -9,6 +9,8 @@ const api = vi.hoisted(() => ({
   scanParcelItem: vi.fn(),
   sealParcel: vi.fn(),
   getPackingBoxSources: vi.fn(),
+  confirmAllParcelItems: vi.fn(),
+  unscanParcelItem: vi.fn(),
 }))
 vi.mock('../../api/packing-plan.api', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -26,6 +28,8 @@ function parcel(no: number, status: string, scanned: number, items: number): Pac
     parcelNo: no,
     box: { code: `BOX-${String(no)}`, name: 'Thùng', outerMm: { length: 300, width: 200, height: 100 } },
     estimatedWeightG: 500,
+    volumetricWeightG: 1800,
+    billableWeightG: 2000,
     actualWeightKg: null,
     materials: [],
     shippingCostVnd: null,
@@ -49,9 +53,17 @@ function planOf(parcels: PackingPlanParcel[], version = 1): PackingPlan {
   } as unknown as PackingPlan
 }
 
-function Harness({ initial, onError = () => {} }: { initial: PackingPlan; onError?: (e: unknown) => void }): ReactElement {
+function Harness({
+  initial,
+  onError = () => {},
+  requireSealPhoto = false,
+}: {
+  initial: PackingPlan
+  onError?: (e: unknown) => void
+  requireSealPhoto?: boolean
+}): ReactElement {
   const [plan, setPlan] = useState(initial)
-  return <PackingSessionPanel groupId="g1" plan={plan} boxes={[]} vi onPlan={setPlan} onError={onError} />
+  return <PackingSessionPanel groupId="g1" plan={plan} boxes={[]} vi requireSealPhoto={requireSealPhoto} onPlan={setPlan} onError={onError} />
 }
 
 const flush = (): Promise<void> => act(async () => { await new Promise((r) => setTimeout(r, 0)) })
@@ -65,19 +77,65 @@ afterEach(() => {
 })
 
 describe('PackingSessionPanel', () => {
-  it('AC1 — niêm phong kiện 1 xong, kiện 2 có ô cân trống và nút "Niêm phong kiện 2" bị khoá', async () => {
+  it('AC1 — niêm phong kiện 1 xong, ô cân kiện 2 điền sẵn ước tính; xoá trắng rồi bấm thì báo lỗi, không gửi', async () => {
     api.sealParcel.mockResolvedValue(planOf([parcel(1, 'sealed', 2, 2), parcel(2, 'pending', 1, 1)], 2))
     render(<Harness initial={planOf([parcel(1, 'pending', 2, 2), parcel(2, 'pending', 1, 1)])} />)
 
     fireEvent.change(screen.getByLabelText(/Cân kiện 1/), { target: { value: '1.2' } })
     fireEvent.click(screen.getByRole('button', { name: 'Niêm phong kiện 1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Niêm phong không ảnh' }))
     await flush()
 
-    expect(api.sealParcel).toHaveBeenCalledWith('g1', 1, 1, 1.2, undefined, [])
-    expect((screen.getByLabelText(/Cân kiện 2/) as HTMLInputElement).value).toBe('')
-    expect((screen.getByRole('button', { name: 'Niêm phong kiện 2' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(api.sealParcel).toHaveBeenCalledWith('g1', 1, 1, 1.2, [])
+    expect((screen.getByLabelText(/Cân kiện 2/) as HTMLInputElement).value).toBe('0,5')
+    fireEvent.change(screen.getByLabelText(/Cân kiện 2/), { target: { value: '' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Niêm phong kiện 2' }))
+    expect(screen.getByRole('alert').textContent).toBe('Chưa nhập cân của kiện.')
+    expect(document.activeElement).toBe(screen.getByLabelText(/Cân kiện 2/))
+    expect(api.sealParcel).toHaveBeenCalledTimes(1)
     fireEvent.change(screen.getByLabelText(/Cân kiện 2/), { target: { value: '0.8' } })
-    expect((screen.getByRole('button', { name: 'Niêm phong kiện 2' }) as HTMLButtonElement).disabled).toBe(false)
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('kiện đã cân trước đó (mở ra đóng lại) thì ô cân trống, phải cân thật; nhận dấu phẩy', async () => {
+    const reopened = {
+      ...parcel(1, 'pending', 1, 1),
+      weighings: [{ weightKg: 2, kind: 'seal', isAbnormal: true }],
+    } as unknown as PackingPlanParcel
+    api.sealParcel.mockResolvedValue(planOf([parcel(1, 'sealed', 1, 1)], 2))
+    render(<Harness initial={planOf([reopened])} />)
+
+    const input = screen.getByLabelText(/Cân kiện 1/) as HTMLInputElement
+    expect(input.value).toBe('')
+    expect(screen.getByText(/Kiện đã cân trước đó/)).toBeTruthy()
+    const seal = screen.getByRole('button', { name: 'Niêm phong kiện 1' }) as HTMLButtonElement
+    fireEvent.click(seal)
+    expect(screen.getByText('Chưa nhập cân của kiện.')).toBeTruthy()
+    expect(api.sealParcel).not.toHaveBeenCalled()
+    fireEvent.change(input, { target: { value: '0,55' } })
+    fireEvent.click(seal)
+    fireEvent.click(screen.getByRole('button', { name: 'Niêm phong không ảnh' }))
+    await flush()
+    expect(api.sealParcel).toHaveBeenCalledWith('g1', 1, 1, 0.55, [])
+  })
+
+  it('cài đặt bắt buộc ảnh: bấm niêm phong khi chưa có ảnh → báo tại chỗ, không có lối bỏ qua', async () => {
+    render(<Harness initial={planOf([parcel(1, 'pending', 1, 1)])} requireSealPhoto />)
+    fireEvent.click(screen.getByRole('button', { name: 'Niêm phong kiện 1' }))
+    expect(screen.getByRole('alert').textContent).toContain('Chưa có ảnh chứng minh đã đóng gói')
+    expect(screen.queryByRole('button', { name: 'Niêm phong không ảnh' })).toBeNull()
+    expect(document.activeElement?.textContent).toContain('Chụp ảnh kiện')
+    expect(api.sealParcel).not.toHaveBeenCalled()
+  })
+
+  it('không bắt buộc ảnh: vẫn hỏi lại giữa màn hình; chọn "Chụp ảnh" thì chưa gửi gì', async () => {
+    render(<Harness initial={planOf([parcel(1, 'pending', 1, 1)])} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Niêm phong kiện 1' }))
+    expect(screen.getByRole('alertdialog').textContent).toContain('Kiện 1 chưa có ảnh')
+    fireEvent.click(screen.getByRole('button', { name: 'Chụp ảnh' }))
+    await flush()
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(api.sealParcel).not.toHaveBeenCalled()
   })
 
   it('AC2 — súng quét gửi mã + Enter → ghi nhận món, báo số món còn lại, ô quét giữ focus', async () => {
@@ -130,6 +188,66 @@ describe('PackingSessionPanel', () => {
     expect(screen.getAllByPlaceholderText(/SKU sàn hoặc SKU nội bộ/)).toHaveLength(1)
     fireEvent.click(screen.getByRole('button', { name: 'Làm kiện 2' }))
     expect(screen.getByText('Kiện 2/2 · đã quét 0/1 món')).toBeTruthy()
+  })
+
+  it('"Đủ cả kiện" hỏi lại rồi mới gửi; ô cân và nút niêm phong có sẵn từ trước, không đổi bố cục', async () => {
+    const withItems = {
+      ...parcel(1, 'pending', 0, 2),
+      placements: [
+        { itemKey: 'TEE#1', sku: 'TEE', step: 1 },
+        { itemKey: 'TEE#2', sku: 'TEE', step: 2 },
+      ],
+    } as unknown as PackingPlanParcel
+    api.confirmAllParcelItems.mockResolvedValue(planOf([parcel(1, 'pending', 2, 2)], 2))
+    render(<Harness initial={planOf([withItems])} />)
+
+    // Chưa quét: ô cân + nút niêm phong đã có; bấm thì báo còn thiếu món, không gửi.
+    expect(screen.getByLabelText(/Cân kiện 1/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Niêm phong kiện 1' }))
+    expect(screen.getByRole('alert').textContent).toContain('Còn 2 món chưa quét')
+    expect(api.sealParcel).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Đủ cả kiện' }))
+    expect(screen.getByRole('dialog').textContent).toContain('TEE×2')
+    expect(api.confirmAllParcelItems).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Đủ 2 món' }))
+    await flush()
+    expect(api.confirmAllParcelItems).toHaveBeenCalledWith('g1', 1, 1)
+    expect(screen.getByLabelText(/Cân kiện 1/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Niêm phong kiện 1' })).toBeTruthy()
+    expect((screen.getByRole('button', { name: 'Đủ cả kiện' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.queryByText(/chưa quét/)).toBeNull()
+  })
+
+  it('mỗi SKU một dòng; gỡ 1 cái phải nhập lý do rồi gửi đúng món quét sau cùng', async () => {
+    const half = {
+      ...parcel(1, 'pending', 2, 3),
+      placements: [
+        { itemKey: 'TEE#1', sku: 'TEE', step: 1 },
+        { itemKey: 'TEE#2', sku: 'TEE', step: 2 },
+        { itemKey: 'TEE#3', sku: 'TEE', step: 3 },
+      ],
+      scans: [
+        { itemKey: 'TEE#1', sku: 'TEE' },
+        { itemKey: 'TEE#3', sku: 'TEE' },
+      ],
+    } as unknown as PackingPlanParcel
+    api.unscanParcelItem.mockResolvedValue(planOf([parcel(1, 'pending', 1, 3)], 2))
+    render(<Harness initial={planOf([half])} />)
+
+    expect(screen.getByLabelText('Đã quét 2 trên 3')).toBeTruthy()
+    expect(screen.queryByLabelText(/Lý do gỡ/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Gỡ 1 cái TEE' }))
+    const confirm = screen.getByRole('button', { name: 'Gỡ món' }) as HTMLButtonElement
+    expect(confirm.disabled).toBe(true)
+    fireEvent.change(screen.getByLabelText(/Lý do gỡ/), { target: { value: 'Quét nhầm' } })
+    fireEvent.click(confirm)
+    await flush()
+    expect(api.unscanParcelItem).toHaveBeenCalledWith('g1', 1, {
+      expectedVersion: 1,
+      itemKey: 'TEE#3',
+      reason: 'Quét nhầm',
+    })
   })
 
   it('AC4 — lỗi mạng / hết giờ là "chưa chắc đã lưu"; lỗi nghiệp vụ và huỷ thì không', () => {

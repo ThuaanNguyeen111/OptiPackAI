@@ -97,6 +97,8 @@ function entryToRule(entry: MaterialRuleEntry): MaterialRule {
     ...(entry.void_bands.length > 0 && {
       void_bands: entry.void_bands.map((b) => ({ min_void_ratio: b.min_void_ratio, quantity: b.quantity })),
     }),
+    ...(entry.target_fill_ratio != null && { target_fill_ratio: entry.target_fill_ratio }),
+    ...(entry.unit_fill_ml != null && { unit_fill_ml: entry.unit_fill_ml }),
   };
 }
 
@@ -162,6 +164,8 @@ export class PackagingMaterialService {
                 basis: r.basis,
                 quantity: r.quantity ?? 0,
                 void_bands: r.void_bands ?? [],
+                target_fill_ratio: r.basis === 'void_fill' ? (r.target_fill_ratio ?? null) : null,
+                unit_fill_ml: r.basis === 'void_fill' ? (r.unit_fill_ml ?? null) : null,
               })),
               updated_by: new Types.ObjectId(userId),
               is_active: true,
@@ -252,10 +256,12 @@ export class PackagingMaterialService {
   // CRUD danh mục
   // ------------------------------------------------------------------
 
-  async list(activeOnly: boolean): Promise<PackagingMaterialDocument[]> {
+  /** `warehouseId` (AOFP-373) = tồn tại kho đó; bỏ trống = tổng mọi kho. */
+  async list(activeOnly: boolean, warehouseId?: string): Promise<PackagingMaterialDocument[]> {
     const query: Record<string, unknown> = { kind: 'cushioning' };
     if (activeOnly) query.is_active = true;
-    return this.materialModel.find(query).sort({ code: 1 });
+    const docs = await this.materialModel.find(query).sort({ code: 1 });
+    return warehouseId ? this.materialsService.applyStockAt(docs, warehouseId) : docs;
   }
 
   async create(dto: CreatePackagingMaterialDto): Promise<PackagingMaterialDocument> {
@@ -329,7 +335,7 @@ export class PackagingMaterialService {
     if (!Types.ObjectId.isValid(id)) {
       throw new AppException(
         PACKAGING_ERROR_CODES.INVALID_MATERIAL_ID,
-        `"${id}" không đúng định dạng ObjectId hợp lệ.`,
+        'Mã không hợp lệ.',
         HttpStatus.BAD_REQUEST,
         { id },
       );

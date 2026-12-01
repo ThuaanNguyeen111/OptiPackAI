@@ -17,6 +17,7 @@ import {
 } from './packing-session.service';
 import type { BoxSourcePlan } from './utils/box-source.util';
 import { PackingSettingsService, type ActivePackingSettings } from './packing-settings.service';
+import { allowedWeightRangeG, type WeightRangeG } from './utils/weight-tolerance.util';
 import { PackingReportService, type PackingReport } from './packing-report.service';
 import { PackingFeedbackService, type FeedbackReport } from './packing-feedback.service';
 import { PackerAssignmentService } from './packer-assignment.service';
@@ -24,7 +25,9 @@ import { effectiveParcelStatus } from './utils/parcels.util';
 import { orderIdsOf } from './utils/shared-parcel.util';
 import { PackingQueueService, type GroupQueueInfo } from './packing-queue.service';
 import { averageFill } from './utils/stock-suggestion.util';
-import type { PackingPlanDocument, PlanBoxComparison, PlanProofLabel } from './schemas/packing-plan.schema';
+import { billableWeightG, DEFAULT_CHARGE_RULE } from './solver/objective';
+import { kgToGCeil } from '../../common/utils/units';
+import type { PackingPlanDocument, PlanBoxComparison, PlanItemModel, PlanProofLabel } from './schemas/packing-plan.schema';
 import {
   ApprovePlanDto,
   ChangeBoxDto,
@@ -104,6 +107,8 @@ export interface BoxComparisonResponse {
     estimatedWeightG: number | null;
     available: number | null;
     verdict: string;
+    /** AOFP-348: "Xếp sau CTN-005: giá thùng + vật tư 3.600 đ so với 3.300 đ."; null = hạng 1 / dữ liệu cũ. */
+    rankReason: string | null;
   }[];
   /** false = có thùng điểm tổng cao hơn thùng xếp trên nó (điểm chỉ tham khảo). */
   scoresConsistent: boolean;
@@ -135,6 +140,7 @@ export function toBoxComparisonResponse(c: PlanBoxComparison | null | undefined)
       estimatedWeightG: r.estimated_weight_g,
       available: r.available,
       verdict: r.verdict,
+      rankReason: r.rank_reason ?? null,
     })),
     scoresConsistent: c.scores_consistent,
     summary: c.summary,
@@ -253,7 +259,14 @@ export interface PackingPlanResponse {
     manualLayout: boolean;
     itemsWeightG: number;
     estimatedWeightG: number;
+    /** Cân được cho qua theo cài đặt đang dùng (g); null = không có cân ước tính. */
+    allowedWeightG: WeightRangeG | null;
     volumetricWeightG: number;
+    /**
+     * AOFP-357 — cân tính cước (g) = max(cân thật nếu đã cân, không thì ước tính; cân quy đổi),
+     * làm tròn lên bậc của hãng. FE chỉ đọc, không tự tính.
+     */
+    billableWeightG: number;
     materials: {
       type: string;
       code: string | null;
@@ -316,6 +329,8 @@ export interface PackingPlanResponse {
     productCategory: string | null;
     zipBagCode: string | null;
     zipBagFolded: boolean;
+    /** AOFP-352 — ảnh chụp mô hình 3D lúc tính kế hoạch; null = kế hoạch cũ, FE dùng mô hình theo loại. */
+    model: PlanItemModel | null;
   }[];
   adjustments: { kind: string; detail: string; reason: string; note: string | null; at: Date; skus: string[]; boxCodes: string[]; oldBoxOutcome: 'unused' | 'damaged' | null; wasteCostVnd: number }[];
   issues: {
@@ -403,6 +418,7 @@ export function toPlanResponse(
     null,
   );
   const recipientByOrder = new Map(plan.orders.map((o) => [o.order_id.toString(), o.recipient_name ?? null]));
+  const billingStepG = plan.solver.inputs?.billing_step_g ?? DEFAULT_CHARGE_RULE.billingStepG;
   return {
     id: plan._id.toString(),
     orderGroupId: plan.order_group_id.toString(),
@@ -478,6 +494,7 @@ export function toPlanResponse(
         dz: q.dz,
         orientation: q.orientation,
         folded: q.folded,
+        foldCount: q.folded ? (q.fold_count ?? 1) : 0,
         orderId: (q.order_id ?? p.order_id).toString(),
         layer: placementLayers(p.placements).get(q.item_key) ?? 1,
       })),
@@ -495,7 +512,13 @@ export function toPlanResponse(
       manualLayout: p.manual_layout,
       itemsWeightG: p.items_weight_g,
       estimatedWeightG: p.estimated_weight_g,
+      allowedWeightG: null,
       volumetricWeightG: p.volumetric_weight_g,
+      billableWeightG: billableWeightG(
+        p.actual_weight_kg !== null ? kgToGCeil(p.actual_weight_kg) : p.estimated_weight_g,
+        p.volumetric_weight_g,
+        billingStepG,
+      ),
       materials: p.materials.map((m) => ({
         type: m.type,
         code: m.code,
@@ -581,6 +604,7 @@ export function toPlanResponse(
       productCategory: i.product_category,
       zipBagCode: i.zip_bag_code,
       zipBagFolded: i.zip_bag_folded,
+      model: i.model ?? null,
     })),
     adjustments: plan.adjustments.map((a) => ({
       kind: a.kind,
@@ -698,13 +722,29 @@ export class PackingPlanController {
     private readonly planService: PackingPlanService,
     private readonly sessionService: PackingSessionService,
     private readonly packerAssignment: PackerAssignmentService,
+    private readonly settingsService: PackingSettingsService,
   ) {}
 
+  /** Mọi response kế hoạch đi qua đây để kiện nào cũng kèm khoảng cân cho qua. */
+  private async present(
+    ...args: Parameters<typeof toPlanResponse>
+  ): Promise<PackingPlanResponse> {
+    const response = toPlanResponse(...args);
+    const settings = await this.settingsService.get();
+    return {
+      ...response,
+      parcels: response.parcels.map((parcel) => ({
+        ...parcel,
+        allowedWeightG: allowedWeightRangeG(parcel.estimatedWeightG, settings),
+      })),
+    };
+  }
+
   /** Trạng thái đóng gói chỉ ghi trong OptiPack (quyết định 10/10/2026). */
-  private toSessionResponse(
+  private async toSessionResponse(
     result: SessionResult,
-  ): { plan: PackingPlanResponse; completed: boolean } {
-    return { plan: toPlanResponse(result.plan), completed: result.completed };
+  ): Promise<{ plan: PackingPlanResponse; completed: boolean }> {
+    return { plan: await this.present(result.plan), completed: result.completed };
   }
 
   @Get()
@@ -723,12 +763,12 @@ export class PackingPlanController {
       this.planService.isProfileStale(plan),
       this.planService.catalogChanges(plan),
     ]);
-    return { plan: toPlanResponse(plan, profileStale, catalogChanges) };
+    return { plan: await this.present(plan, profileStale, catalogChanges) };
   }
 
   @Get('replacement-warehouses')
   @Roles(UserRole.PACKAGING_STAFF, UserRole.WAREHOUSE_STAFF, UserRole.STORE_OWNER, UserRole.ADMIN)
-  @ApiOperation({ summary: 'AOFP-332 — kho đang hoạt động để chọn chỗ lấy món thay khi báo sự cố lúc đóng. Chỉ đọc.' })
+  @ApiOperation({ summary: "kho đang hoạt động để chọn chỗ lấy món thay khi báo sự cố lúc đóng.", description: "Chỉ đọc." })
   replacementWarehouses(): Promise<ReplacementWarehouse[]> {
     return this.sessionService.replacementWarehouses();
   }
@@ -737,11 +777,11 @@ export class PackingPlanController {
   @Roles(UserRole.PACKAGING_STAFF, UserRole.WAREHOUSE_STAFF, UserRole.STORE_OWNER, UserRole.ADMIN)
   @ApiOperation({
     summary:
-      '(21/10/2026) Mỗi kiện sẽ lấy thùng từ ngăn nào nếu niêm phong ngay (tái sử dụng trước, dễ vỡ chỉ thùng mới), kiện đã niêm phong lấy từ ngăn nào, tồn mới/tái sử dụng của từng mã thùng. Chỉ đọc.',
+      "Mỗi kiện sẽ lấy thùng từ ngăn nào nếu niêm phong ngay (tái sử dụng trước, dễ vỡ chỉ thùng mới), kiện đã niêm phong lấy từ ngăn nào, tồn mới/tái sử dụng của từng mã thùng.", description: "Chỉ đọc.",
   })
   async boxSources(@Param('groupId') groupId: string): Promise<BoxSourcesResponse> {
     const preview = await this.sessionService.boxSourcePreview(groupId);
-    const full = toPlanResponse(preview.plan);
+    const full = await this.present(preview.plan);
     const overrideOf = new Map(full.parcels.map((p) => [p.parcelNo, p.boxSourceOverride]));
     return {
       orderGroupId: full.orderGroupId,
@@ -764,7 +804,7 @@ export class PackingPlanController {
   ): Promise<{ plan: PackingPlanResponse }> {
     const { plan, tasks } = await this.planService.recompute(groupId, dto);
     this.planService.runCpSatInBackground(tasks);
-    return { plan: toPlanResponse(plan) };
+    return { plan: await this.present(plan) };
   }
 
   @Post('approve')
@@ -776,7 +816,7 @@ export class PackingPlanController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<{ plan: PackingPlanResponse }> {
     return {
-      plan: toPlanResponse(
+      plan: await this.present(
         await this.planService.approve(groupId, dto.expected_version, user.userId, dto.override_reason),
       ),
     };
@@ -790,7 +830,7 @@ export class PackingPlanController {
     @Body() dto: VersionedDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<{ plan: PackingPlanResponse }> {
-    return { plan: toPlanResponse(await this.planService.undoApprove(groupId, dto.expected_version, user.userId)) };
+    return { plan: await this.present(await this.planService.undoApprove(groupId, dto.expected_version, user.userId)) };
   }
 
   @Post('reject')
@@ -805,7 +845,7 @@ export class PackingPlanController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<{ plan: PackingPlanResponse }> {
     return {
-      plan: toPlanResponse(
+      plan: await this.present(
         await this.planService.reject(groupId, dto.expected_version, dto.reason, dto.note, user.userId, dto.owner_id),
       ),
     };
@@ -822,7 +862,7 @@ export class PackingPlanController {
     @Body() dto: BackToPickingDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<{ plan: PackingPlanResponse }> {
-    return { plan: toPlanResponse(await this.planService.backToPicking(groupId, dto, user.userId)) };
+    return { plan: await this.present(await this.planService.backToPicking(groupId, dto, user.userId)) };
   }
 
   @Post('manual')
@@ -836,7 +876,7 @@ export class PackingPlanController {
     @Body() dto: ManualPackDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<{ plan: PackingPlanResponse }> {
-    return { plan: toPlanResponse(await this.planService.manualPack(groupId, dto, user.userId)) };
+    return { plan: await this.present(await this.planService.manualPack(groupId, dto, user.userId)) };
   }
 
   @Post('parcels/:parcelNo/change-box')
@@ -848,7 +888,7 @@ export class PackingPlanController {
     @Body() dto: ChangeBoxDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<{ plan: PackingPlanResponse }> {
-    return { plan: toPlanResponse(await this.planService.changeBox(groupId, parcelNo, dto, user.userId)) };
+    return { plan: await this.present(await this.planService.changeBox(groupId, parcelNo, dto, user.userId)) };
   }
 
   @Post('parcels/:parcelNo/change-box-in-session')
@@ -863,7 +903,7 @@ export class PackingPlanController {
     @Body() dto: ChangeBoxInSessionDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<{ plan: PackingPlanResponse }> {
-    return { plan: toPlanResponse(await this.planService.changeBoxInSession(groupId, parcelNo, dto, user.userId)) };
+    return { plan: await this.present(await this.planService.changeBoxInSession(groupId, parcelNo, dto, user.userId)) };
   }
 
   @Post('parcels/:parcelNo/move-item')
@@ -875,7 +915,7 @@ export class PackingPlanController {
     @Body() dto: MoveItemDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<{ plan: PackingPlanResponse }> {
-    return { plan: toPlanResponse(await this.planService.moveItem(groupId, parcelNo, dto, user.userId)) };
+    return { plan: await this.present(await this.planService.moveItem(groupId, parcelNo, dto, user.userId)) };
   }
 
   @Post('parcels/:parcelNo/guide')
@@ -888,7 +928,7 @@ export class PackingPlanController {
     @Body() dto: GuideDto,
   ): Promise<{ plan: PackingPlanResponse }> {
     return {
-      plan: toPlanResponse(await this.planService.getOrCreateGuide(groupId, parcelNo, dto.regenerate === true)),
+      plan: await this.present(await this.planService.getOrCreateGuide(groupId, parcelNo, dto.regenerate === true)),
     };
   }
 
@@ -896,7 +936,7 @@ export class PackingPlanController {
   @Roles(UserRole.PACKAGING_STAFF, UserRole.WAREHOUSE_STAFF, UserRole.ADMIN)
   @ApiOperation({
     summary:
-      '(05/11/2026) Chấm hướng dẫn của 1 kiện: helpful=true + do AI viết → thành ví dụ mẫu gửi kèm AI ở lần sau; false → gỡ khỏi bộ ví dụ.',
+      "Chấm hướng dẫn của 1 kiện: helpful=true + do AI viết → thành ví dụ mẫu gửi kèm AI ở lần sau; false → gỡ khỏi bộ ví dụ.",
   })
   async rateGuide(
     @Param('groupId') groupId: string,
@@ -905,14 +945,15 @@ export class PackingPlanController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<{ plan: PackingPlanResponse; savedAsExample: boolean }> {
     const result = await this.planService.rateGuide(groupId, parcelNo, dto, user.userId);
-    return { plan: toPlanResponse(result.plan), savedAsExample: result.savedAsExample };
+    return { plan: await this.present(result.plan), savedAsExample: result.savedAsExample };
   }
 
   @Get('parcels/:parcelNo/guide/trace')
-  @Roles(UserRole.PACKAGING_STAFF, UserRole.STORE_OWNER, UserRole.ADMIN)
+  @Roles(UserRole.ADMIN)
   @ApiOperation({
     summary:
-      '(05/11/2026) Lần viết hướng dẫn gần nhất của 1 kiện: system prompt, JSON dữ kiện đã gửi AI, phản hồi thô, model, ví dụ mẫu đã dùng. null = chưa viết / quá 30 ngày.',
+      'Xem dữ liệu tạo hướng dẫn đóng gói gần nhất của kiện.',
+    description: 'Dành cho Admin. Trace trả về null khi chưa tạo hướng dẫn hoặc dữ liệu đã hết hạn lưu trữ.',
   })
   async guideTrace(
     @Param('groupId') groupId: string,
@@ -944,7 +985,7 @@ export class PackingPlanController {
   @ApiOperation({ summary: 'Giao người đóng (Packaging Staff): auto = ít việc nhất; manual = chỉ định staff_id.' })
   async assign(@Param('groupId') groupId: string, @Body() dto: AssignPackerDto): Promise<{ plan: PackingPlanResponse }> {
     const plan = await this.planService.requireActivePlan(groupId);
-    return { plan: toPlanResponse(await this.packerAssignment.assign(plan, dto.mode, dto.staff_id)) };
+    return { plan: await this.present(await this.packerAssignment.assign(plan, dto.mode, dto.staff_id)) };
   }
 
   @Post('start')
@@ -955,7 +996,7 @@ export class PackingPlanController {
     @Body() dto: StartPackingDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<{ plan: PackingPlanResponse }> {
-    return { plan: toPlanResponse(await this.sessionService.start(groupId, dto.expected_version, user.userId)) };
+    return { plan: await this.present(await this.sessionService.start(groupId, dto.expected_version, user.userId)) };
   }
 
   @Post('parcels/:parcelNo/scan')
@@ -972,7 +1013,22 @@ export class PackingPlanController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<{ plan: PackingPlanResponse; scan: ScanOutcome }> {
     const result = await this.sessionService.scan(groupId, parcelNo, dto, user.userId);
-    return { plan: toPlanResponse(result.plan), scan: result.scan };
+    return { plan: await this.present(result.plan), scan: result.scan };
+  }
+
+  @Post('parcels/:parcelNo/confirm-all')
+  @Roles(UserRole.PACKAGING_STAFF, UserRole.WAREHOUSE_STAFF, UserRole.ADMIN)
+  @ApiOperation({
+    summary:
+      'Xác nhận đủ mọi món còn lại của 1 kiện mà không quét từng món (ghi "bypass" + nhật ký). Dùng cho mọi nhóm; 409 PACKING_SCAN_REQUIRED khi cài đặt bắt buộc quét.',
+  })
+  async confirmParcel(
+    @Param('groupId') groupId: string,
+    @Param('parcelNo', ParseIntPipe) parcelNo: number,
+    @Body() dto: VersionedDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<{ plan: PackingPlanResponse }> {
+    return { plan: await this.present(await this.sessionService.confirmParcel(groupId, parcelNo, dto.expected_version, user.userId)) };
   }
 
   @Post('parcels/:parcelNo/unscan')
@@ -985,7 +1041,7 @@ export class PackingPlanController {
     @Body() dto: UnscanItemDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<{ plan: PackingPlanResponse }> {
-    return { plan: toPlanResponse(await this.sessionService.unscan(groupId, parcelNo, dto, user.userId)) };
+    return { plan: await this.present(await this.sessionService.unscan(groupId, parcelNo, dto, user.userId)) };
   }
 
   @Post('parcels/:parcelNo/seal')
@@ -1029,7 +1085,7 @@ export class PackingPlanController {
     @Body() dto: ReportIssueDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<{ plan: PackingPlanResponse }> {
-    return { plan: toPlanResponse(await this.sessionService.reportIssue(groupId, dto, user.userId)) };
+    return { plan: await this.present(await this.sessionService.reportIssue(groupId, dto, user.userId)) };
   }
 
   @Post('parcels/:parcelNo/unseal')
@@ -1046,7 +1102,7 @@ export class PackingPlanController {
   ): Promise<{ plan: PackingPlanResponse; wasPacked: boolean; warnings: string[] }> {
     const { plan, wasPacked } = await this.sessionService.unseal(groupId, parcelNo, dto, user.userId, user.role);
     return {
-      plan: toPlanResponse(plan),
+      plan: await this.present(plan),
       wasPacked,
       warnings: wasPacked
         ? ['Nếu đơn đã được báo "Đã đóng gói" lên Lazada, Lazada không hỗ trợ hoàn tác — trạng thái trên sàn giữ nguyên.']
@@ -1075,7 +1131,7 @@ export class PackingPlanController {
   }> {
     const result = await this.sessionService.unpack(groupId, parcelNo, dto, user.userId);
     return {
-      plan: toPlanResponse(result.plan),
+      plan: await this.present(result.plan),
       completed: result.completed,
       restocked: result.restocked,
       withoutLocation: result.withoutLocation,
@@ -1221,7 +1277,7 @@ export class PackingSettingsController {
     @Body() dto: UpdatePackingSettingsDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<{ settings: ActivePackingSettings }> {
-    return { settings: await this.settingsService.update(dto, user.userId) };
+    return { settings: await this.settingsService.update(dto, user.userId, user.role) };
   }
 
   @Get('reports/summary')
@@ -1244,7 +1300,7 @@ export class PackingSettingsController {
   @Features('analytics')
   @ApiOperation({
     summary:
-      'Vòng phản hồi (08/10/2026): gom các lần nhân viên làm KHÁC gợi ý (chỉnh tay, từ chối, lệch cân) theo lý do × SKU × thùng và ĐỀ XUẤT việc Admin nên sửa (hồ sơ SKU, danh mục thùng, cài đặt). ?from&to ISO (mặc định 30 ngày); ?min_count số lần tối thiểu để sinh đề xuất (mặc định 3).',
+      "Vòng phản hồi gom các lần nhân viên làm KHÁC gợi ý (chỉnh tay, từ chối, lệch cân) theo lý do × SKU × thùng và ĐỀ XUẤT việc Admin nên sửa (hồ sơ SKU, danh mục thùng, cài đặt).", description: "?from&to ISO (mặc định 30 ngày); ?min_count số lần tối thiểu để sinh đề xuất (mặc định 3).",
   })
   async feedback(
     @Query('from') from?: string,

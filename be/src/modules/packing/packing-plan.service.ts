@@ -14,6 +14,7 @@ import type { PackerConfig } from '../../config/packer.config';
 import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationType } from '../notifications/enums/notification-type.enum';
 import { OrderGroupsService } from '../order-groups/order-groups.service';
+import { groupCodeLabel } from '../order-groups/utils/group-code.util';
 import { ORD_GROUP_ERROR_CODES } from '../order-groups/order-groups.errors';
 import { addBusinessHours } from '../order-groups/utils/add-business-hours.util';
 import { GroupFulfillmentStatus } from '../order-groups/enums/group-fulfillment-status.enum';
@@ -21,13 +22,14 @@ import { PackagingBoxService } from '../packaging/packaging-box.service';
 import { PackagingMaterialService } from '../packaging/packaging-material.service';
 import { PackagingBagService } from '../packaging/packaging-bag.service';
 import { toItemProfiles } from './utils/item-profiles.util';
+import { ProductModelsService } from '../product-models/product-models.service';
 import { PackingGuideAiService } from '../packaging/packing-guide-ai.service';
 import {
   ALL_ORIENTATIONS,
   DEFAULT_FRAGILE_CUSHION_MM,
   describePackingSteps,
   expandToUnits,
-  foldUnit,
+  foldTimes,
   type BoxSpec,
   type ExpandOptions,
   type Orientation,
@@ -82,6 +84,7 @@ import { PackingGuideMemoryService } from './packing-guide-memory.service';
 import { diffCatalog, snapshotCatalog } from './utils/catalog-snapshot.util';
 import { formatGAsKg } from '../../common/utils/measure-format.util';
 import { type SolvePreference } from './solver/types';
+import { volumetricWeightG } from '../../common/utils/units';
 
 /**
  * Đệm hàng dễ vỡ của 1 kế hoạch (05/10/2026: lấy từ packing_settings lúc tính,
@@ -244,6 +247,7 @@ function toPlanParcel(
     placements: p.placements.map((q) => ({
       ...q,
       folded: q.folded === true,
+      fold_count: q.fold_count ?? null,
       order_id: shared.placementOwner ? shared.placementOwner(q.item_key) : null,
     })),
     fill_ratio: p.fill_ratio,
@@ -385,6 +389,8 @@ export class PackingPlanService {
     @Optional() private readonly guideMemory?: PackingGuideMemoryService,
     // 08/11/2026 — cảnh báo tồn khi thùng hỏng lúc đóng (hao hụt).
     @Optional() private readonly stockAlerts?: PackagingStockAlertService,
+    // AOFP-352 — chụp mô hình 3D của từng SKU vào kế hoạch.
+    @Optional() private readonly productModels?: ProductModelsService,
   ) {}
 
   /**
@@ -414,6 +420,18 @@ export class PackingPlanService {
       volumetricDivisor: carrier.volumetric_divisor,
       billingStepG: carrier.weight_step_g ?? DEFAULT_CHARGE_RULE.billingStepG,
     };
+  }
+
+  /**
+   * AOFP-357 — luật cân tính cước của MỘT kế hoạch: đúng hệ số/bước bộ giải đã dùng lúc tính
+   * (solver.inputs); kế hoạch cũ chưa lưu thì lấy luật hãng hiện tại. Xếp lại / đổi thùng /
+   * đóng tay đều dùng hàm này để cân quy đổi khớp với phần còn lại của kế hoạch.
+   */
+  private async chargeOf(plan: Pick<PackingPlan, 'solver'>): Promise<ChargeRule> {
+    const inputs = plan.solver.inputs;
+    return inputs
+      ? { volumetricDivisor: inputs.volumetric_divisor, billingStepG: inputs.billing_step_g }
+      : this.resolveChargeRule();
   }
 
   // ------------------------------------------------------------------ đọc
@@ -720,6 +738,10 @@ export class PackingPlanService {
       }
 
       const zipBags = await this.bagService.list(true);
+      const planItems = allocations.flatMap((a) => a.items);
+      const modelSnapshots = this.productModels
+        ? await this.productModels.snapshots(planItems.map((i) => (i.model_id ? new Types.ObjectId(i.model_id.toString()) : null)))
+        : new Map();
       const saved = await this.runInTransaction(async (session) => {
         const updated = await this.planModel.findOneAndUpdate(
           { _id: plan._id, status: 'computing' },
@@ -728,7 +750,7 @@ export class PackingPlanService {
               status: 'ready',
               orders,
               parcels: renumberParcels(parcels, orders.map((o) => o.order_id)),
-              item_profiles: toItemProfiles(allocations.flatMap((a) => a.items), zipBags),
+              item_profiles: toItemProfiles(planItems, zipBags, modelSnapshots),
               'solver.computation_ms': Date.now() - started,
               'solver.inputs': inputs,
             },
@@ -790,7 +812,7 @@ export class PackingPlanService {
       const common = {
         type: NotificationType.PACKING_BLOCKED,
         severity: 'warning' as const,
-        title: `Nhóm đơn #${groupId} chưa đóng gói được: SKU chưa đo`,
+        title: `Nhóm đơn ${await this.groupCodeOf(groupId)} chưa đóng gói được: SKU chưa đo`,
         message:
           reason === 'missing_product_master'
             ? `SKU ${list} chưa có hồ sơ sản phẩm. Đồng bộ catalog rồi xác nhận số đo ở Cấu hình kho → Sản phẩm.`
@@ -1249,6 +1271,7 @@ export class PackingPlanService {
     }
 
     const materials = await this.materialService.planningData();
+    const charge = await this.chargeOf(plan);
     const parcels: PlanParcel[] = [];
     for (const input of dto.parcels) {
       const box = boxes.get(input.box_code);
@@ -1263,12 +1286,12 @@ export class PackingPlanService {
       }
       const orderId = new Types.ObjectId(input.order_id);
       const platformOrderId = plan.orders.find((o) => o.order_id.equals(orderId))?.platform_order_id ?? null;
-      const solved = solveOrder(units, [box], { materials });
+      const solved = solveOrder(units, [box], { materials, charge });
       const [only] = solved.parcels;
       parcels.push(
         solved.status === 'ok' && solved.parcels.length === 1 && only
           ? toPlanParcel(only, orderId, platformOrderId, parcels.length + 1, fragileKeysOf(units))
-          : this.manualLayoutParcel(box, units, orderId, platformOrderId, parcels.length + 1),
+          : this.manualLayoutParcel(box, units, orderId, platformOrderId, parcels.length + 1, charge),
       );
     }
 
@@ -1347,11 +1370,11 @@ export class PackingPlanService {
     orderId: Types.ObjectId,
     platformOrderId: string | null,
     parcelNo: number,
+    charge: ChargeRule,
   ): PlanParcel {
     const itemsWeight = units.reduce((sum, u) => sum + u.weight_g, 0);
     const itemsVolume = units.reduce((sum, u) => sum + u.length_mm * u.width_mm * u.height_mm, 0);
     const innerVolume = box.inner.length_mm * box.inner.width_mm * box.inner.height_mm;
-    const outerVolume = box.outer.length_mm * box.outer.width_mm * box.outer.height_mm;
     return {
       ...freshParcelSession(units.some((u) => u.is_fragile)),
       parcel_no: parcelNo,
@@ -1383,7 +1406,8 @@ export class PackingPlanService {
       manual_layout: true,
       items_weight_g: itemsWeight,
       estimated_weight_g: itemsWeight + box.tare_g,
-      volumetric_weight_g: Math.round(outerVolume / 5),
+      // AOFP-357: trước đây Math.round(mm³ / 5) — coi mm³ như cm³ (gấp 1000 lần), bỏ qua hệ số hãng.
+      volumetric_weight_g: volumetricWeightG(box.outer, charge.volumetricDivisor),
       materials: [],
       materials_weight_g: 0,
       materials_cost_vnd: 0,
@@ -1415,7 +1439,10 @@ export class PackingPlanService {
     await this.assertBoxInStock(plan, box.code, parcelNo);
 
     const units = await this.unitsOfParcel(groupId, parcel, plan);
-    const result = solveOrder(units, [box], { materials: await this.materialService.planningData() });
+    const result = solveOrder(units, [box], {
+        materials: await this.materialService.planningData(),
+        charge: await this.chargeOf(plan),
+      });
     const [only] = result.parcels;
     if (result.status !== 'ok' || result.parcels.length !== 1 || !only) {
       throw new AppException(
@@ -1457,6 +1484,7 @@ export class PackingPlanService {
     const boxes = await this.boxService.listActiveSpecs();
     const availability = await this.boxService.listAvailability({ planId: plan._id });
     const materials = await this.materialService.planningData();
+    const charge = await this.chargeOf(plan);
     const out: BoxOptionsOfParcel[] = [];
     for (const parcel of plan.parcels) {
       if (parcel.status === 'to_unpack' || parcel.status === 'voided') continue;
@@ -1465,7 +1493,7 @@ export class PackingPlanService {
       const options: BoxOptionsOfParcel['options'] = [];
       if (units.length === keys.size && units.length > 0) {
         for (const box of boxes) {
-          const result = solveOrder(units, [box], { materials });
+          const result = solveOrder(units, [box], { materials, charge });
           const [only] = result.parcels;
           if (result.status !== 'ok' || result.parcels.length !== 1 || !only) continue;
           const usedByOthers = plan.parcels.filter((p) => p.parcel_no !== parcel.parcel_no && p.box.code === box.code).length;
@@ -1548,7 +1576,10 @@ export class PackingPlanService {
     let replaced: PlanParcel = this.plain(parcel);
     if (!sameBox) {
       const units = await this.unitsOfParcel(groupId, parcel, plan);
-      const result = solveOrder(units, [box], { materials: await this.materialService.planningData() });
+      const result = solveOrder(units, [box], {
+        materials: await this.materialService.planningData(),
+        charge: await this.chargeOf(plan),
+      });
       const [only] = result.parcels;
       if (result.status !== 'ok' || result.parcels.length !== 1 || !only) {
         throw new AppException(
@@ -1654,13 +1685,14 @@ export class PackingPlanService {
     if (target?.parcel_no === parcelNo) return plan;
 
     const materials = await this.materialService.planningData();
+    const charge = await this.chargeOf(plan);
     const sourceUnits = await this.unitsOfParcel(groupId, source, plan);
     const moving = sourceUnits.find((u) => u.item_key === dto.item_key);
     if (!moving) throw this.versionConflict(groupId);
     const rest = sourceUnits.filter((u) => u.item_key !== dto.item_key);
 
     const repack = (units: PackingUnit[], boxes: BoxSpec[], where: string, stock?: Map<string, number>): SolvedParcel => {
-      const r = solveOrder(units, boxes, { materials, availability: stock });
+      const r = solveOrder(units, boxes, { materials, availability: stock, charge });
       const [one] = r.parcels;
       if (r.status !== 'ok' || r.parcels.length !== 1 || !one) {
         throw new AppException(
@@ -1803,8 +1835,12 @@ export class PackingPlanService {
         dz: q.dz,
         orientation: ALL_ORIENTATIONS.includes(q.orientation as Orientation) ? (q.orientation as Orientation) : 'LWH',
         folded: q.folded,
+        ...(q.fold_count != null && q.fold_count > 1 && { fold_count: q.fold_count }),
       }));
-      const shaped = ordered.map((u, i) => (p.placements[i]?.folded === true && u.foldable === true ? foldUnit(u) : u));
+      const shaped = ordered.map((u, i) => {
+        const q = p.placements[i];
+        return q?.folded === true && u.foldable === true ? foldTimes(u, q.fold_count ?? 1) : u;
+      });
       const solved = summarizePlacements(boxSpecOf(p), shaped, placements, materials, charge);
       return {
         ...(p as Plain<PlanParcel>),
@@ -1947,6 +1983,7 @@ export class PackingPlanService {
       dz: p.dz,
       orientation: ALL_ORIENTATIONS.includes(p.orientation as Orientation) ? (p.orientation as Orientation) : 'LWH',
       folded: p.folded,
+      ...(p.fold_count != null && p.fold_count > 1 && { fold_count: p.fold_count }),
     }));
     let units: PackingUnit[] = [];
     try {
@@ -2213,7 +2250,7 @@ export class PackingPlanService {
     if (!Types.ObjectId.isValid(id)) {
       throw new AppException(
         PACKING_ERROR_CODES.INVALID_ID,
-        `"${id}" không đúng định dạng ObjectId hợp lệ.`,
+        'Mã không hợp lệ.',
         HttpStatus.BAD_REQUEST,
         { id },
       );
@@ -2244,13 +2281,17 @@ export class PackingPlanService {
     }
   }
 
+  private async groupCodeOf(groupId: string): Promise<string> {
+    return groupCodeLabel((await this.orderGroupsService.getGroupCodes([groupId])).get(groupId));
+  }
+
   private async notifyPendingPlan(groupId: string, plan: PackingPlanDocument): Promise<void> {
     const blocked = plan.orders.filter((o) => o.status !== 'ok').length;
     const boxSummary =
       blocked === 0
         ? `${String(plan.orders.length)} đơn, ${String(plan.parcels.length)} kiện`
         : `${String(plan.orders.length)} đơn, trong đó ${String(blocked)} đơn chưa xếp hết món`;
-    const { title, message } = this.notificationsService.buildPendingPackagingPlanMessage({ groupId, boxSummary });
+    const { title, message } = this.notificationsService.buildPendingPackagingPlanMessage({ groupCode: await this.groupCodeOf(groupId), boxSummary });
     await this.safeNotify({
       recipientRole: UserRole.PACKAGING_STAFF,
       type: NotificationType.PENDING_APPROVAL,
@@ -2263,7 +2304,7 @@ export class PackingPlanService {
   }
 
   private async notifyRejected(groupId: string, reason: string, ownerId: string | null, dueAt: Date): Promise<void> {
-    const base = this.notificationsService.buildPackagingRejectedMessage({ groupId, reason });
+    const base = this.notificationsService.buildPackagingRejectedMessage({ groupCode: await this.groupCodeOf(groupId), reason });
     const common = {
       type: NotificationType.PACKAGING_REJECTED,
       severity: 'warning' as const,

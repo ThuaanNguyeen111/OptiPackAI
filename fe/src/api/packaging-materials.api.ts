@@ -1,6 +1,7 @@
 import { apiRequest } from '../lib/api'
 import { mapIntakeEvidence, type IntakeEvidence, type ReceiptEvidencePayload } from './receipt-evidence.api'
 import type { StockStatus } from './packaging-catalog.api'
+import type { PackingItemModel } from '../types/packing-plan'
 
 export type PackagingMaterialsSavings = {
   totalSavingVnd: number
@@ -130,8 +131,10 @@ function mapMaterial(raw: unknown): PackagingMaterialStock | null {
 /** GET /packaging-materials — Admin, Store Owner, Warehouse, Packaging. */
 export async function listPackagingMaterials(
   includeInactive = false,
+  /** AOFP-373 — tồn tại kho này; bỏ trống = tổng mọi kho. */
+  warehouseId?: string,
 ): Promise<PackagingMaterialStock[]> {
-  const query = includeInactive ? '?include_inactive=true' : ''
+  const query = `?include_inactive=${includeInactive ? 'true' : 'false'}${warehouseId ? `&warehouse_id=${encodeURIComponent(warehouseId)}` : ''}`
   const res = await apiRequest<unknown>(`/packaging-materials${query}`, {
     auth: true,
   })
@@ -271,13 +274,14 @@ export async function purchasePackagingMaterial(
   quantity: number,
   note: string | undefined,
   evidence: ReceiptEvidencePayload,
+  warehouseId?: string,
 ): Promise<PackagingMaterialStock> {
   const res = await apiRequest<unknown>(
     `/packaging-materials/${encodeURIComponent(code)}/purchase`,
     {
       method: 'POST',
       auth: true,
-      body: { ...evidence, quantity, note: note?.trim() || undefined },
+      body: { ...evidence, quantity, note: note?.trim() || undefined, warehouse_id: warehouseId },
     },
   )
   const item = mapMaterial(res)
@@ -289,13 +293,14 @@ export async function internalUsePackagingMaterial(
   code: string,
   quantity: number,
   purpose: string,
+  warehouseId?: string,
 ): Promise<PackagingMaterialStock> {
   const res = await apiRequest<unknown>(
     `/packaging-materials/${encodeURIComponent(code)}/internal-use`,
     {
       method: 'POST',
       auth: true,
-      body: { quantity, purpose: purpose.trim() },
+      body: { quantity, purpose: purpose.trim(), warehouse_id: warehouseId },
     },
   )
   const item = mapMaterial(res)
@@ -337,4 +342,110 @@ export async function getPackagingMaterialsSavings(): Promise<PackagingMaterials
       row.recommendation_follow_rate,
     ),
   }
+}
+
+/** 27/11/2026 — mô hình 3D gắn cho vật tư (thư viện /product-models). */
+export type PackagingModelEntry = {
+  code: string
+  kind: 'box' | 'cushioning' | 'mailer'
+  material_type: string | null
+  model: PackingItemModel & { name: string }
+}
+
+export async function listPackagingModelMap(): Promise<PackagingModelEntry[]> {
+  const res = await apiRequest<unknown>('/packaging-materials/models', { auth: true })
+  const data = asRecord(res)?.data ?? res
+  return Array.isArray(data) ? (data as PackagingModelEntry[]) : []
+}
+
+export async function setPackagingMaterialModel(code: string, modelId: string | null): Promise<void> {
+  await apiRequest<unknown>(`/packaging-materials/${encodeURIComponent(code)}/model`, {
+    method: 'PUT',
+    body: { model_id: modelId },
+    auth: true,
+  })
+}
+
+/** 27/11/2026 — cấu hình hình 3D theo mã vật tư (thùng, túi niêm phong, chống sốc, túi zip). */
+export type MaterialLook = {
+  /** #rrggbb; null = màu gốc của khung. */
+  color: string | null
+  /** Độ đục nilon túi zip (0.1–1); null = mặc định. */
+  opacity: number | null
+  /** Diễn bước gập / đóng theo cách đóng thật của loại vật tư. */
+  fold: boolean
+  /** false = đứng yên ở trạng thái cuối. */
+  animate: boolean
+  /** Hệ số tốc độ 0.25–3. */
+  speed: number
+}
+
+export type MaterialLookEntry = MaterialLook & {
+  code: string
+  kind: 'box' | 'mailer' | 'cushioning' | 'zip'
+  material_type: string | null
+}
+
+export const DEFAULT_MATERIAL_LOOK: MaterialLook = { color: null, opacity: null, fold: true, animate: true, speed: 1 }
+
+export async function listMaterialLooks(): Promise<MaterialLookEntry[]> {
+  const res = await apiRequest<unknown>('/packaging-materials/looks', { auth: true })
+  const data = asRecord(res)?.data ?? res
+  return Array.isArray(data) ? (data as MaterialLookEntry[]) : []
+}
+
+export async function setMaterialLook(code: string, look: MaterialLook): Promise<void> {
+  await apiRequest<unknown>(`/packaging-materials/${encodeURIComponent(code)}/look`, {
+    method: 'PUT',
+    body: { color: look.color, opacity: look.opacity, fold: look.fold, animate: look.animate, speed: look.speed },
+    auth: true,
+  })
+}
+
+/** AOFP-373 — ngăn tồn khi chuyển kho. */
+export type StockPool = 'qty_new' | 'qty_reused' | 'qty_internal'
+
+export type WarehouseStock = {
+  warehouseId: string
+  warehouseCode: string
+  warehouseName: string
+  qtyNew: number
+  qtyReused: number
+  qtyInternal: number
+}
+
+/** GET /packaging-materials/:code/stock — tồn 1 vật tư ở từng kho. */
+export async function getPackagingMaterialStockByWarehouse(code: string): Promise<WarehouseStock[]> {
+  const res = await apiRequest<unknown>(`/packaging-materials/${encodeURIComponent(code)}/stock`, { auth: true })
+  const rows = Array.isArray(res) ? res : []
+  return rows.flatMap((raw) => {
+    const row = asRecord(raw)
+    if (!row || typeof row.warehouseId !== 'string') return []
+    return [{
+      warehouseId: row.warehouseId,
+      warehouseCode: typeof row.warehouseCode === 'string' ? row.warehouseCode : '',
+      warehouseName: typeof row.warehouseName === 'string' ? row.warehouseName : '',
+      qtyNew: pickNumber(row.qtyNew),
+      qtyReused: pickNumber(row.qtyReused),
+      qtyInternal: pickNumber(row.qtyInternal),
+    }]
+  })
+}
+
+/** POST /packaging-materials/:code/transfer — chuyển vật tư giữa 2 kho. */
+export async function transferPackagingMaterial(
+  code: string,
+  input: { fromWarehouseId: string; toWarehouseId: string; pool: StockPool; quantity: number; note?: string },
+): Promise<void> {
+  await apiRequest<unknown>(`/packaging-materials/${encodeURIComponent(code)}/transfer`, {
+    method: 'POST',
+    auth: true,
+    body: {
+      from_warehouse_id: input.fromWarehouseId,
+      to_warehouse_id: input.toWarehouseId,
+      pool: input.pool,
+      quantity: input.quantity,
+      note: input.note?.trim() || undefined,
+    },
+  })
 }

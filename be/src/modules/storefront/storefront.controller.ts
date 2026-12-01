@@ -1,10 +1,11 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { CatalogService } from './catalog.service';
 import { StorefrontOrdersService } from './storefront-orders.service';
-import { AddCartItemDto, CancelOrderDto, CheckoutDto, CreateStorefrontReturnDto, SyncCartDto } from './dto/storefront.dto';
+import { AddCartItemDto, CancelOrderDto, CheckoutDto, CreateStorefrontReturnDto, DeliveryOptionsQueryDto, SyncCartDto } from './dto/storefront.dto';
+import { StorefrontExpressService } from './storefront-express.service';
 import { StorefrontReturnsService } from './storefront-returns.service';
 import { CustomerJwtGuard } from './customer-jwt.guard';
 import { StorefrontCartService } from './storefront-cart.service';
@@ -21,6 +22,7 @@ export class StorefrontController {
     private readonly cart: StorefrontCartService,
     private readonly returns: StorefrontReturnsService,
     private readonly configService: ConfigService,
+    private readonly express: StorefrontExpressService,
   ) {}
   @Get('settings') settings() {
     return {
@@ -28,6 +30,8 @@ export class StorefrontController {
     };
   }
   @Get('categories') categories() { return this.catalog.categories(); }
+  /** 29/10/2026 — các cách giao (tiêu chuẩn / hỏa tốc) + phí cho địa chỉ và giá trị giỏ; hỏa tốc kèm lý do nếu không chọn được. */
+  @Get('delivery-options') deliveryOptions(@Query() query: DeliveryOptionsQueryDto) { return this.express.options(query); }
   @Get('products') products() { return this.catalog.list(); }
   @Get('products/:slug') product(@Param('slug') slug: string) { return this.catalog.findBySlug(slug); }
   @Get('cart') @UseGuards(CustomerJwtGuard) getCart(@Req() req: CustomerRequest) { return this.cart.get(req.user.customerId); }
@@ -38,6 +42,8 @@ export class StorefrontController {
   @Post('cart/sync') @UseGuards(CustomerJwtGuard) syncCart(@Req() req: CustomerRequest, @Body() dto: SyncCartDto) { return this.cart.sync(req.user.customerId, dto); }
   @Post('orders/checkout') @UseGuards(CustomerJwtGuard) checkout(@Req() req: CustomerRequest, @Body() dto: CheckoutDto) { return this.orders.checkout(req.user.customerId, dto); }
   @Get('orders') @UseGuards(CustomerJwtGuard) listOrders(@Req() req: CustomerRequest) { return this.orders.list(req.user.customerId); }
+  // 27/11/2026 — khách đồng ý nhận phần có sẵn khi kho giao thiếu (không đồng ý thì dùng orders/:id/cancel).
+  @Post('orders/:id/short-ship/accept') @UseGuards(CustomerJwtGuard) acceptShortShipment(@Req() req: CustomerRequest, @Param('id') id: string) { return this.orders.acceptShortShipment(req.user.customerId, id); }
   @Post('orders/:id/cancel') @UseGuards(CustomerJwtGuard) cancelOrder(@Req() req: CustomerRequest, @Param('id') id: string, @Body() dto: CancelOrderDto) { return this.orders.cancel(req.user.customerId, id, dto.reason); }
   @Post('orders/:id/returns') @UseGuards(CustomerJwtGuard) createReturn(@Req() req: CustomerRequest, @Param('id') id: string, @Body() dto: CreateStorefrontReturnDto) { return this.returns.create(req.user.customerId, id, dto); }
   @Get('returns') @UseGuards(CustomerJwtGuard) listReturns(@Req() req: CustomerRequest) { return this.returns.list(req.user.customerId); }

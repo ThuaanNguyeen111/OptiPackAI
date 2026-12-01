@@ -1,0 +1,156 @@
+/** Danh mục menu của web nội bộ. Giao diện ở `components/layout/Sidebar.tsx`. */
+import {
+  BarChart3,
+  Boxes,
+  ClipboardList,
+  Clock,
+  Container,
+  Database,
+  LayoutDashboard,
+  Package,
+  PackageOpen,
+  PackageX,
+  RefreshCw,
+  ScanLine,
+  Settings,
+  Shield,
+  ShoppingBag,
+  SlidersHorizontal,
+  Store,
+  Truck,
+  Users,
+  Warehouse,
+  type LucideIcon,
+} from 'lucide-react'
+import { UserRole } from '../types/auth'
+import { canSeeNavItem, type Feature } from './rbac'
+
+export type NavItem = {
+  to: string
+  /** `true`: chỉ sáng khi đúng đường dẫn (không tính trang con). */
+  end?: boolean
+  labelVi: string
+  labelEn: string
+  icon: LucideIcon
+}
+
+export type NavGroup = {
+  id: string
+  /** `null`: các mục hiện thẳng, không có dòng đóng/mở. */
+  label: { vi: string; en: string } | null
+  /** Icon của dòng đóng/mở; nhóm có `label` thì phải có. */
+  icon?: LucideIcon
+  /** Nhóm ít dùng: mặc định đóng. Mọi nhóm đều tự mở khi chuyển tới một trang trong nhóm. */
+  defaultClosed?: boolean
+  items: NavItem[]
+}
+
+/** Mục menu mang số đếm nhóm thiếu hàng (Hỏa tốc và Thiếu hàng là bộ lọc ngay trong trang này). */
+export const ORDER_GROUPS_PATH = '/app/order-groups'
+
+const dashboard: NavItem = { to: '/app', end: true, labelVi: 'Tổng quan', labelEn: 'Dashboard', icon: LayoutDashboard }
+const orderGroups: NavItem[] = [
+  { to: ORDER_GROUPS_PATH, labelVi: 'Nhóm đơn', labelEn: 'Order groups', icon: ClipboardList },
+]
+const picking: NavItem = { to: '/app/warehouse', labelVi: 'Lấy hàng trong kho', labelEn: 'Warehouse picking', icon: ScanLine }
+const inventory: NavItem = { to: '/app/inventory', labelVi: 'Tình trạng kho', labelEn: 'Inventory', icon: Database }
+const packing: NavItem = { to: '/app/packing', labelVi: 'Đóng gói', labelEn: 'Packing station', icon: Boxes }
+const shipping: NavItem = { to: '/app/shipping', labelVi: 'Vận chuyển', labelEn: 'Shipping', icon: Truck }
+const packingSettings: NavItem = { to: '/app/packaging-rules', labelVi: 'Cài đặt đóng gói & AI', labelEn: 'Packing & AI settings', icon: SlidersHorizontal }
+const analytics: NavItem = { to: '/app/analytics', labelVi: 'Báo cáo', labelEn: 'Analytics', icon: BarChart3 }
+
+const warehouseHeader = { id: 'warehouse', label: { vi: 'Vận hành kho', en: 'Warehouse operations' }, icon: Container }
+
+/**
+ * Admin toàn quyền: tổng quan, việc hằng ngày (đơn, kho vận theo thứ tự luồng), rồi "Thiết lập" và cuối cùng là lịch sử thao tác.
+ * Mọi nhóm đóng/mở như nhau; chỉ "Thiết lập" mặc định đóng để cả menu vừa màn 1366×768.
+ */
+const ADMIN_NAV: NavGroup[] = [
+  {
+    id: 'overview',
+    label: null,
+    // Báo cáo là một tab của Tổng quan.
+    items: [dashboard],
+  },
+  {
+    id: 'orders',
+    label: { vi: 'Đơn hàng', en: 'Orders' },
+    icon: ShoppingBag,
+    items: [
+      { to: '/app/admin/orders', labelVi: 'Đơn hàng', labelEn: 'Orders', icon: Package },
+      ...orderGroups,
+      { to: '/app/admin/returns', labelVi: 'Trả hàng', labelEn: 'Returns', icon: PackageX },
+    ],
+  },
+  {
+    ...warehouseHeader,
+    items: [
+      picking,
+      packing,
+      shipping,
+      inventory,
+      { to: '/app/admin/packaging-materials', labelVi: 'Vật liệu đóng gói', labelEn: 'Packaging materials', icon: PackageOpen },
+    ],
+  },
+  {
+    id: 'setup',
+    label: { vi: 'Thiết lập', en: 'Setup' },
+    icon: Settings,
+    defaultClosed: true,
+    items: [
+      { to: '/app/admin', end: true, labelVi: 'Người dùng', labelEn: 'Users', icon: Users },
+      { to: '/app/admin/roles', labelVi: 'Phân quyền', labelEn: 'Role access', icon: Shield },
+      { to: '/app/admin/marketplace', labelVi: 'Kết nối sàn', labelEn: 'Marketplace', icon: Store },
+      { to: '/app/admin/order-sync', labelVi: 'Đồng bộ đơn', labelEn: 'Order sync', icon: RefreshCw },
+      { to: '/app/admin/warehouse', labelVi: 'Cấu hình kho', labelEn: 'Warehouse setup', icon: Warehouse },
+      packingSettings,
+    ],
+  },
+  { id: 'history', label: null, items: [{ to: '/app/admin/history', labelVi: 'Lịch sử thao tác', labelEn: 'Activity history', icon: Clock }] },
+]
+
+/** Vai trò còn lại: lọc theo quyền trang (`@Features`). */
+const STAFF_NAV: NavGroup[] = [
+  {
+    id: 'overview',
+    label: null,
+    items: [dashboard, analytics],
+  },
+  {
+    id: 'store',
+    label: { vi: 'Cửa hàng', en: 'Store' },
+    icon: ShoppingBag,
+    items: [
+      { to: '/app/orders', labelVi: 'Đơn đa kênh', labelEn: 'Omnichannel orders', icon: Package },
+      ...orderGroups,
+      { to: '/app/returns', labelVi: 'Trả hàng', labelEn: 'Returns', icon: PackageX },
+      { to: '/app/order-sync', labelVi: 'Đồng bộ đơn', labelEn: 'Order sync', icon: RefreshCw },
+      packingSettings,
+      { to: '/app/staff', labelVi: 'Nhân viên', labelEn: 'Staff directory', icon: Users },
+    ],
+  },
+  {
+    ...warehouseHeader,
+    items: [
+      picking,
+      packing,
+      shipping,
+      inventory,
+      { to: '/app/packaging-materials', labelVi: 'Vật liệu đóng gói', labelEn: 'Packaging materials', icon: PackageOpen },
+    ],
+  },
+  { id: 'history', label: null, items: [{ to: '/app/history', labelVi: 'Lịch sử thao tác', labelEn: 'Activity history', icon: Clock }] },
+]
+
+/** Menu của một tài khoản; nhóm không còn mục nào thì bỏ. */
+export function buildNav(role: UserRole, features: readonly Feature[] | null): NavGroup[] {
+  if (role === UserRole.ADMIN) return ADMIN_NAV
+  // Báo cáo nằm trong Tổng quan; chỉ hiện mục riêng khi tài khoản không được xem Tổng quan.
+  const hasDashboard = canSeeNavItem(role, dashboard.to, features)
+  return STAFF_NAV.map((group) => ({
+    ...group,
+    items: group.items.filter(
+      (item) => canSeeNavItem(role, item.to, features) && !(item === analytics && hasDashboard),
+    ),
+  })).filter((group) => group.items.length > 0)
+}

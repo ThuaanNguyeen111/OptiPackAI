@@ -17,9 +17,10 @@ interface CategoryResponse {
   level: 1 | 2;
   sizeScale: string[];
   isActive: boolean;
+  allowOverCapacity: boolean; // AOFP-368 — false = giày/dép/túi: không xếp vượt sức chứa ô
 }
 function toResponse(doc: CategoryDocument): CategoryResponse {
-  return { code: doc.code, name: doc.name, parentCode: doc.parent_code, level: doc.level, sizeScale: doc.size_scale, isActive: doc.is_active };
+  return { code: doc.code, name: doc.name, parentCode: doc.parent_code, level: doc.level, sizeScale: doc.size_scale, isActive: doc.is_active, allowOverCapacity: doc.allow_over_capacity };
 }
 
 /** K2 (26/09/2026) — danh mục sản phẩm 2 cấp. Dùng `code` làm định danh trên URL (dễ đọc, không đổi). */
@@ -33,7 +34,7 @@ export class CategoriesController {
 
   @Get()
   @Roles(UserRole.ADMIN, UserRole.STORE_OWNER, UserRole.WAREHOUSE_STAFF, UserRole.PACKAGING_STAFF)
-  @ApiOperation({ summary: '🆕 K2 — Cây danh mục (cấp 1 kèm danh sách cấp 2). ?include_inactive=true để thấy cả mục đã tắt.' })
+  @ApiOperation({ summary: "Cây danh mục (cấp 1 kèm danh sách cấp 2).", description: "?include_inactive=true để thấy cả mục đã tắt." })
   async listTree(@Query('include_inactive') includeInactive?: string): Promise<(CategoryResponse & { children: CategoryResponse[] })[]> {
     const tree = await this.categoriesService.listTree(includeInactive === 'true');
     return tree.map((n) => ({ ...toResponse(n.category), children: n.children.map(toResponse) }));
@@ -41,35 +42,35 @@ export class CategoriesController {
 
   @Get(':code')
   @Roles(UserRole.ADMIN, UserRole.STORE_OWNER, UserRole.WAREHOUSE_STAFF, UserRole.PACKAGING_STAFF)
-  @ApiOperation({ summary: '🆕 K2 — Chi tiết 1 danh mục.' })
+  @ApiOperation({ summary: "Chi tiết 1 danh mục." })
   async get(@Param('code') code: string): Promise<CategoryResponse> {
     return toResponse(await this.categoriesService.getByCode(code));
   }
 
   @Post()
   @Roles(UserRole.ADMIN)
-  @ApiOperation({ summary: '🆕 K2 — Tạo danh mục. Không có parent_code = cấp 1; có = cấp 2 (bắt buộc size_scale).' })
+  @ApiOperation({ summary: "Tạo danh mục.", description: "Không có parent_code = cấp 1; có = cấp 2 (bắt buộc size_scale)." })
   async create(@Body() dto: CreateCategoryDto): Promise<CategoryResponse> {
     return toResponse(await this.categoriesService.create(dto));
   }
 
   @Patch(':code')
   @Roles(UserRole.ADMIN)
-  @ApiOperation({ summary: '🆕 K2 — Sửa tên/thang size. Bỏ size đang được kệ dùng -> 409 CAT_SIZE_IN_USE.' })
+  @ApiOperation({ summary: "Sửa tên/thang size/cờ cho vượt sức chứa.", description: "Bỏ size đang được kệ dùng -> 409 CAT_SIZE_IN_USE. AOFP-368: allow_over_capacity=false (giày, dép, túi) -> xếp vượt sức chứa ô bị chặn cứng 409 WH_BIN_OVER_CAPACITY_HARD." })
   async update(@Param('code') code: string, @Body() dto: UpdateCategoryDto): Promise<CategoryResponse> {
     return toResponse(await this.categoriesService.update(code, dto));
   }
 
   @Delete(':code')
   @Roles(UserRole.ADMIN)
-  @ApiOperation({ summary: '🆕 K2 — Vô hiệu hóa. Chặn nếu còn danh mục con đang bật hoặc ô kệ đang đăng ký.' })
+  @ApiOperation({ summary: "Vô hiệu hóa.", description: "Chặn nếu còn danh mục con đang bật hoặc ô kệ đang đăng ký." })
   async deactivate(@Param('code') code: string): Promise<CategoryResponse> {
     return toResponse(await this.categoriesService.deactivate(code));
   }
 
   @Post(':code/reactivate')
   @Roles(UserRole.ADMIN)
-  @ApiOperation({ summary: '🆕 K2 — Kích hoạt lại (danh mục cha phải đang bật).' })
+  @ApiOperation({ summary: "Kích hoạt lại (danh mục cha phải đang bật)." })
   async reactivate(@Param('code') code: string): Promise<CategoryResponse> {
     return toResponse(await this.categoriesService.reactivate(code));
   }

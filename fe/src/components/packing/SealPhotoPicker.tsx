@@ -1,8 +1,9 @@
 import { useRef, useState, type ReactElement } from 'react'
-import { Camera, Loader2, X } from 'lucide-react'
+import { Camera, X } from 'lucide-react'
 import { uploadProofPhotos } from '../../api/proof-photos.api'
 import { formatApiError } from '../../lib/api'
 import { PhotoThumbs } from '../ui/PhotoThumbs'
+import { Button } from '../ui/Button'
 
 const MAX_PHOTOS = 3
 
@@ -16,12 +17,21 @@ export function SealPhotoPicker({
   required,
   vi,
   disabled,
+  id,
+  error: problem,
+  onBusyChange,
 }: {
   value: string[]
   onChange: (urls: string[]) => void
   required: boolean
   vi: boolean
   disabled?: boolean
+  /** Để nơi gọi đưa người dùng tới đây khi thiếu ảnh. */
+  id?: string
+  /** Lỗi do nơi gọi phát hiện lúc bấm niêm phong. */
+  error?: string | null
+  /** Đang tải ảnh lên — nơi gọi khoá nút niêm phong để không gửi thiếu ảnh. */
+  onBusyChange?: (busy: boolean) => void
 }): ReactElement {
   const fileRef = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
@@ -31,6 +41,7 @@ export function SealPhotoPicker({
   async function pick(files: FileList | null) {
     if (!files || files.length === 0 || room <= 0) return
     setBusy(true)
+    onBusyChange?.(true)
     setError(null)
     try {
       const urls = await uploadProofPhotos(Array.from(files).slice(0, room))
@@ -39,12 +50,16 @@ export function SealPhotoPicker({
       setError(formatApiError(err))
     } finally {
       setBusy(false)
+      onBusyChange?.(false)
       if (fileRef.current) fileRef.current.value = ''
     }
   }
 
   return (
-    <div className="mt-2 space-y-1.5">
+    <div
+      id={id}
+      className={`mt-2 space-y-1.5 ${problem ? 'rounded-lg border border-danger bg-danger-soft p-2' : ''}`}
+    >
       <div className="flex flex-wrap items-center gap-2">
         <input
           ref={fileRef}
@@ -55,35 +70,42 @@ export function SealPhotoPicker({
           className="hidden"
           onChange={(e) => void pick(e.target.files)}
         />
-        <button
-          type="button"
-          disabled={disabled || busy || room <= 0}
+        <Button
+          variant="secondary"
+          size="sm"
+          className="text-xs"
+          disabled={disabled || room <= 0}
+          loading={busy}
+          icon={<Camera />}
           onClick={() => fileRef.current?.click()}
-          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-hairline bg-surface-1 px-2.5 text-xs font-semibold text-ink hover:bg-surface-sunken disabled:opacity-50"
         >
-          {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Camera className="h-3.5 w-3.5" />}
           {vi ? `Chụp ảnh kiện (${String(value.length)}/${String(MAX_PHOTOS)})` : `Parcel photo (${String(value.length)}/${String(MAX_PHOTOS)})`}
-        </button>
-        <span className="text-[11px] text-ink-muted">
-          {required ? (vi ? 'Bắt buộc ít nhất 1 ảnh. ' : 'At least 1 photo required. ') : ''}
-          {vi ? 'Gợi ý: mở nắp nhìn từ trên, chụp nghiêng, đã dán tem.' : 'Tip: open top view, angled view, labelled.'}
-        </span>
+        </Button>
+        {required && value.length === 0 && !problem ? (
+          <span className="text-xs text-ink-muted">{vi ? 'Bắt buộc ít nhất 1 ảnh.' : 'At least 1 photo required.'}</span>
+        ) : null}
       </div>
       {value.length > 0 ? (
         <div className="flex items-start gap-1">
           <PhotoThumbs urls={value} alt={vi ? 'Ảnh kiện' : 'Parcel photo'} size="h-14 w-14" />
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="sm"
+            iconOnly
             aria-label={vi ? 'Bỏ ảnh vừa chụp' : 'Remove photos'}
             disabled={disabled || busy}
             onClick={() => onChange([])}
-            className="rounded p-1 text-ink-muted hover:text-ink"
           >
-            <X className="h-4 w-4" />
-          </button>
+            <X />
+          </Button>
         </div>
       ) : null}
-      {error ? <p className="text-xs text-red-600">{error}</p> : null}
+      {problem ? (
+        <p role="alert" className="text-xs font-medium text-danger">
+          {problem}
+        </p>
+      ) : null}
+      {error ? <p className="text-xs text-danger">{error}</p> : null}
     </div>
   )
 }

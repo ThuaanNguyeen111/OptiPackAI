@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument } from 'mongoose';
+import { HydratedDocument, SchemaTypes, Types } from 'mongoose';
 import { MATERIAL_TYPES, type MaterialType } from '../../packaging/engine/types';
 import { BoxDimensionsMm, BoxDimensionsMmSchema, MailerFlatMm, MailerFlatMmSchema } from './box-dimensions.schema';
 
@@ -24,7 +24,7 @@ export type PackagingMaterialKind = (typeof PACKAGING_MATERIAL_KINDS)[number];
 
 @Schema({ collection: 'packaging_materials', timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } })
 export class PackagingMaterial {
-  @Prop({ required: true, unique: true }) code!: string; // VD BOX-M — KHÓA sau khi tạo
+  @Prop({ required: true, unique: true }) code!: string; // VD CTN-001 — KHÓA sau khi tạo (AOFP-346: không chứa kích thước)
   @Prop({ required: true }) name!: string;
   @Prop({ type: String, enum: PACKAGING_MATERIAL_KINDS, required: true }) kind!: PackagingMaterialKind;
 
@@ -47,6 +47,9 @@ export class PackagingMaterial {
   @Prop({ type: BoxDimensionsMmSchema, default: null }) outer!: BoxDimensionsMm | null;
   @Prop({ type: Number, default: null, min: 0 }) tare_g!: number | null;
   @Prop({ type: Number, default: null, min: 1 }) max_load_g!: number | null;
+  // AOFP-346: kiểu kết cấu thùng theo mã FEFCO (VD 0201 thùng nắp gập) và số lớp giấy (3, 5, 7).
+  @Prop({ type: String, default: null }) fefco_code!: string | null;
+  @Prop({ type: Number, default: null }) ply!: number | null;
   // Túi niêm phong: rộng × dài trải phẳng (mm). Dùng chung tare_g/max_load_g ở trên.
   @Prop({ type: MailerFlatMmSchema, default: null }) flat!: MailerFlatMm | null;
   // Vật tư chèn: loại theo luật chọn vật tư + khối lượng mỗi đơn vị.
@@ -57,6 +60,8 @@ export class PackagingMaterial {
   @Prop({ type: Number, default: 10, min: 0 }) reorder_level!: number; // tồn dùng được ≤ mức này → cảnh báo
   @Prop({ type: String, default: null }) storage_location!: string | null;
   @Prop({ type: Boolean, default: false }) is_sample!: boolean; // số đo/giá mẫu, chưa phải số thật
+  // 27/11/2026 — mô hình 3D trong thư viện product_models. null = hình mặc định (vẽ theo kích thước / file theo loại).
+  @Prop({ type: SchemaTypes.ObjectId, ref: 'ProductModel', default: null }) model_id!: Types.ObjectId | null;
 
   @Prop({ type: Boolean, default: true }) is_active!: boolean;
   created_at?: Date;

@@ -1,3 +1,6 @@
+import type { PrimitiveSpec } from '../components/packing/scene/primitives'
+
+import { formatDimsMmAsCm, gToKg, mmToCm } from '../utils/units'
 /** Khớp response `GET /order-groups/:groupId/packing-plan` — chỉ các field màn đóng gói đang đọc. */
 
 export type PackingMm = {
@@ -29,8 +32,23 @@ export type PackingPlacement = {
   orientation: PackingOrientation
   /** true = thuật toán đã gập đôi món để vừa thùng nhỏ hơn. */
   folded: boolean
+  /** (AOFP-345) Số lần gập: 1 = gập đôi, 2 = gập tư. BE cũ không gửi → coi folded = 1 lần. */
+  foldCount?: number
   /** Kiện gộp nhiều đơn: món này thuộc đơn nào. Kiện 1 đơn = null. */
   orderId?: string | null
+}
+
+/** AOFP-352 — ảnh chụp mô hình 3D lúc tính kế hoạch (thư viện /product-models). */
+export type PackingItemModel = {
+  id: string
+  version: number
+  source: 'category' | 'upload' | 'primitive'
+  kind: 'garment' | 'rigid'
+  /** category: đường dẫn tĩnh /models/…; upload: URL Cloudinary. */
+  url: string | null
+  /** Đợt 2 — file áo trải phẳng không có xương gập: FE tự dựng bước gập. */
+  auto_fold?: boolean
+  primitive: PrimitiveSpec | null
 }
 
 /** Hồ sơ SKU chụp lúc tính kế hoạch — nối với placement theo `sku`. */
@@ -39,6 +57,8 @@ export type PackingItemProfile = {
   productCategory: string | null
   zipBagCode: string | null
   zipBagFolded: boolean
+  /** null/thiếu = kế hoạch trước thư viện mô hình → dùng mô hình theo loại. */
+  model?: PackingItemModel | null
 }
 
 export type PackingPlanParcel = {
@@ -60,8 +80,17 @@ export type PackingPlanParcel = {
   fillRatio?: number
   /** Thùng đầy < 80% vì danh mục thiếu cỡ: lòng thùng nhỏ nhất xếp vừa kiện. null = không có gợi ý. */
   fillHint?: { suggestInnerMm: PackingMm; suggestFill: number } | null
+  /** Cân dự kiến của kiện đã đóng: hàng + vỏ thùng/túi + chèn lót. */
   estimatedWeightG: number
+  /** Cân được cho qua theo cài đặt đang dùng (g, BE tính). null = không có cân ước tính. */
+  allowedWeightG?: { min: number; max: number } | null
+  /** Lịch sử cân. Đã có dòng nào thì lần cân sau không điền sẵn ước tính nữa. */
+  weighings?: { weightKg: number; kind: string; isAbnormal: boolean }[]
   actualWeightKg: number | null
+  /** Cân quy đổi (g) BE tính theo hệ số chia khối của hãng — FE không tự tính lại. */
+  volumetricWeightG: number
+  /** Cân tính cước (g) = max(cân thật/ước tính, quy đổi) làm tròn bậc hãng — BE tính (AOFP-357). */
+  billableWeightG: number
   materials: { name: string; quantity: number; code?: string | null; unit?: string }[]
   shippingCostVnd: number | null
   status: string
@@ -132,34 +161,6 @@ export type PackingPlan = {
   } | null
 }
 
-export const BOX_SOURCE_REASONS = [
-  'REUSED_BOX_WORN',
-  'REUSED_BOX_DIRTY',
-  'OLD_LABEL_NOT_CLEAN',
-  'REUSED_NOT_ON_SHELF',
-  'HIGH_VALUE_ORDER',
-  'OTHER',
-] as const
-
-export type BoxSourceReason = (typeof BOX_SOURCE_REASONS)[number]
-
-export const BOX_SOURCE_REASON_LABELS: Record<BoxSourceReason, { vi: string; en: string }> = {
-  REUSED_BOX_WORN: { vi: 'Thùng tái sử dụng đã sờn', en: 'Reused box is worn' },
-  REUSED_BOX_DIRTY: { vi: 'Thùng tái sử dụng bẩn', en: 'Reused box is dirty' },
-  OLD_LABEL_NOT_CLEAN: { vi: 'Nhãn cũ chưa gỡ sạch', en: 'Old label not removed' },
-  REUSED_NOT_ON_SHELF: { vi: 'Không thấy thùng tái sử dụng trên kệ', en: 'Reused box not on shelf' },
-  HIGH_VALUE_ORDER: { vi: 'Đơn giá trị cao', en: 'High-value order' },
-  OTHER: { vi: 'Khác', en: 'Other' },
-}
-
-export type BoxSourceChoice = 'auto' | 'new' | 'reused'
-
-export type BoxSourceInput = {
-  source: BoxSourceChoice
-  reason?: BoxSourceReason
-  note?: string
-}
-
 export type PackingBoxSourceParcel = {
   parcelNo: number
   boxCode: string
@@ -177,26 +178,6 @@ export type PackingBoxSources = {
   allowReusedForFragile: boolean
   parcels: PackingBoxSourceParcel[]
   stock: { code: string; name: string; qtyNew: number; qtyReused: number; reusable: boolean }[]
-}
-
-/** Lựa chọn khác gợi ý (`planned`) thì cần lý do; `auto` luôn theo gợi ý. */
-export function boxSourceNeedsReason(
-  choice: BoxSourceChoice,
-  planned: 'new' | 'reused' | null | undefined,
-): boolean {
-  if (choice === 'auto') return false
-  return planned != null && choice !== planned
-}
-
-export function boxSourceBody(input?: BoxSourceInput): Record<string, unknown> {
-  if (!input || input.source === 'auto') return {}
-  return {
-    box_source: input.source,
-    ...(input.reason ? { box_source_reason: input.reason } : {}),
-    ...(input.reason === 'OTHER' && input.note?.trim()
-      ? { box_source_note: input.note.trim().slice(0, 300) }
-      : {}),
-  }
 }
 
 export type PackingGuide = {
@@ -234,6 +215,8 @@ export type BoxComparisonRow = {
   /** Thùng trống còn lại. null = không xét tồn. */
   available: number | null
   verdict: string
+  /** AOFP-348: vì sao xếp sau thùng ngay trên, VD "Xếp sau CTN-005: giá thùng + vật tư …". null/thiếu = hạng 1 / dữ liệu cũ. */
+  rankReason?: string | null
 }
 
 export type BoxComparison = {
@@ -284,6 +267,9 @@ export type PackingStaffMember = {
 export type PackingSettings = {
   version: number | null
   abnormalWeightThreshold: number
+  /** Sàn / trần cho độ lệch cân được phép (g); null = không đặt. Chỉ Admin chỉnh. */
+  weightToleranceMinG: number | null
+  weightToleranceMaxG: number | null
   fragileCushionMm: number
   defaultPrefer: 'fewest_parcels' | 'cheapest' | 'lowest_total_vnd'
   maxParcelsPerOrder: number | null
@@ -345,11 +331,6 @@ export type PackingFeedbackReport = {
   rejectedPlans: number
   suggestions: { reason: string; count: number; message: string }[]
   waste: { events: number; costVnd: number }
-  boxSource?: {
-    overrides: number
-    byReason: { reason: string; count: number }[]
-    byBox: { boxCode: string; reason: string; count: number }[]
-  }
 }
 
 export const ADJUSTMENT_REASONS = [
@@ -445,7 +426,7 @@ export const PACKING_REASON_LABELS: Record<
 export function boxCutNote(box: PackingPlanParcel['box'], vi: boolean): string {
   const from = box.cutFromInnerHeightMm
   if (from == null || !box.innerMm) return ''
-  const cm = (mm: number): string => (mm / 10).toLocaleString(vi ? 'vi-VN' : 'en-US')
+  const cm = (mm: number): string => mmToCm(mm).toLocaleString(vi ? 'vi-VN' : 'en-US')
   return vi
     ? ` · cắt hạ còn ${cm(box.innerMm.heightMm)} cm (gốc ${cm(from)} cm)`
     : ` · cut down to ${cm(box.innerMm.heightMm)} cm (from ${cm(from)} cm)`
@@ -457,9 +438,9 @@ export function outerCm(box: PackingPlanParcel['box']): {
   heightCm: number
 } {
   return {
-    lengthCm: box.outerMm.lengthMm / 10,
-    widthCm: box.outerMm.widthMm / 10,
-    heightCm: box.outerMm.heightMm / 10,
+    lengthCm: mmToCm(box.outerMm.lengthMm),
+    widthCm: mmToCm(box.outerMm.widthMm),
+    heightCm: mmToCm(box.outerMm.heightMm),
   }
 }
 
@@ -469,14 +450,36 @@ export function planWeightKg(plan: PackingPlan | null): number {
     if (parcel.actualWeightKg != null && parcel.actualWeightKg > 0) {
       return sum + parcel.actualWeightKg
     }
-    return sum + parcel.estimatedWeightG / 1000
+    return sum + gToKg(parcel.estimatedWeightG)
   }, 0)
 }
 
-export function planVolumeCbm(plan: PackingPlan | null): number {
-  if (!plan) return 0
-  return plan.parcels.reduce((sum, parcel) => {
-    const { lengthCm, widthCm, heightCm } = outerCm(parcel.box)
-    return sum + (lengthCm * widthCm * heightCm) / 1_000_000
-  }, 0)
+export interface PlanWeights {
+  /** Cân thật (kg): kiện đã cân lấy số cân, chưa cân lấy ước tính. */
+  actualKg: number
+  /** Có kiện chưa cân → số cân thật là ước tính. */
+  actualIsEstimate: boolean
+  /** Tổng cân quy đổi (kg) — số BE tính. */
+  volumetricKg: number
+  /** Tổng cân tính cước (kg) — số BE tính, hãng thu theo số này. */
+  billableKg: number
+  /** Cân quy đổi lớn hơn cân thật → thùng to so với hàng, phí ship tính theo kích thước. */
+  byVolumetric: boolean
+  /** Kích thước ngoài từng kiện, "48 × 39 × 30 cm" — hiện thay cho số cân quy đổi (dễ hiểu hơn). */
+  boxSizes: string[]
+}
+
+/** AOFP-358 — nặng thật · kích thước thùng · tính phí ship theo (thay ô "Thể tích ước tính (CBM)"); chỉ cộng số BE trả. */
+export function planWeights(plan: PackingPlan | null): PlanWeights {
+  const parcels = plan?.parcels ?? []
+  const actualKg = planWeightKg(plan)
+  const volumetricKg = gToKg(parcels.reduce((sum, p) => sum + p.volumetricWeightG, 0))
+  return {
+    actualKg,
+    actualIsEstimate: parcels.some((p) => p.actualWeightKg == null || p.actualWeightKg <= 0),
+    volumetricKg,
+    billableKg: gToKg(parcels.reduce((sum, p) => sum + p.billableWeightG, 0)),
+    byVolumetric: volumetricKg > actualKg,
+    boxSizes: parcels.map((p) => formatDimsMmAsCm(p.box.outerMm.lengthMm, p.box.outerMm.widthMm, p.box.outerMm.heightMm)),
+  }
 }

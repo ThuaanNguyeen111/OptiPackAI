@@ -282,6 +282,22 @@ export class UpdatePackingSettingsDto {
   @Max(1, { message: 'abnormal_weight_threshold tối đa 1' })
   abnormal_weight_threshold?: number;
 
+  @ApiProperty({ required: false, nullable: true, example: 50, description: 'Chỉ Admin. Được lệch ít nhất (g, 0–5000); null = không đặt.' })
+  @IsOptional()
+  @ValidateIf((o: UpdatePackingSettingsDto) => o.weight_tolerance_min_g !== null)
+  @IsInt({ message: 'weight_tolerance_min_g phải là số nguyên (g)' })
+  @Min(0, { message: 'weight_tolerance_min_g tối thiểu 0' })
+  @Max(5000, { message: 'weight_tolerance_min_g tối đa 5000' })
+  weight_tolerance_min_g?: number | null;
+
+  @ApiProperty({ required: false, nullable: true, example: 300, description: 'Chỉ Admin. Được lệch nhiều nhất (g, 1–100000); null = không đặt.' })
+  @IsOptional()
+  @ValidateIf((o: UpdatePackingSettingsDto) => o.weight_tolerance_max_g !== null)
+  @IsInt({ message: 'weight_tolerance_max_g phải là số nguyên (g)' })
+  @Min(1, { message: 'weight_tolerance_max_g tối thiểu 1' })
+  @Max(100000, { message: 'weight_tolerance_max_g tối đa 100000' })
+  weight_tolerance_max_g?: number | null;
+
   @ApiProperty({ required: false, example: 5, description: 'Đệm quanh hàng dễ vỡ (mm, 0–50).' })
   @IsOptional()
   @IsInt({ message: 'fragile_cushion_mm phải là số nguyên' })

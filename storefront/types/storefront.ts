@@ -129,10 +129,52 @@ export type StorefrontOrder = {
   shortRefundAmount?: number
   /** 22/10/2026 — tổng tiền đã hoàn (trả hàng / hủy). */
   refundedAmount?: number
+  /** 27/11/2026 — kho đề nghị giao thiếu, chờ khách đồng ý / hủy tới deadlineAt (pending). */
+  shortShipConfirmation?: { status: 'pending' | 'accepted' | 'auto_accepted'; deadlineAt: string | null; decidedAt: string | null } | null
+  /** 27/11/2026 — SKU tạm hết, shop đang bổ sung (tự mất khi đơn đóng gói). */
+  backorder?: { items: { sku: string; missing_quantity: number }[]; since: string } | null
   /** 23/10/2026 — chặng giao chi tiết (processing, in_transit, out_for_delivery...), null với đơn cũ. */
   trackingStage?: string | null
   /** 23/10/2026 — nhãn trạng thái DUY NHẤT (dùng chung danh sách + chi tiết đơn). */
   displayStatus?: OrderDisplayStatus
+  /** 29/10/2026 — cách giao khách chọn. */
+  deliveryOption?: 'standard' | 'express'
+  /** 29/10/2026 — hỏa tốc: giờ hẹn giao (giờ đặt + 3 giờ). */
+  promisedDeliveryAt?: string | null
+  /** 29/10/2026 — hỏa tốc trễ hẹn (chưa giao mà quá giờ, hoặc giao sau giờ hẹn). */
+  isLate?: boolean
+}
+
+/** 29/10/2026 — GET /storefront/delivery-options */
+export type DeliveryOptionView = {
+  code: 'standard' | 'express'
+  label: string
+  feeVnd: number
+  listFeeVnd: number
+  available: boolean
+  unavailableReason: 'missing_address' | 'outside_area' | 'outside_hours' | null
+  unavailableText: string | null
+  promise: string
+  promisedDeliveryAt: string | null
+}
+
+/** 29/10/2026 — Admin: đơn hỏa tốc gần đây. */
+export type AdminExpressOrder = {
+  id: string
+  orderNumber: string
+  publicOrderId: number | null
+  recipientName: string
+  phone: string
+  ward: string
+  placedAt: string | null
+  promisedDeliveryAt: string | null
+  status: string
+  fulfillmentStatus: string
+  trackingStage: string | null
+  deliveredAt: string | null
+  shipperName: string | null
+  shipperPhone: string | null
+  isLate: boolean
 }
 
 export type OrderDisplayStatus = {

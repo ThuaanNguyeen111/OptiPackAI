@@ -148,7 +148,23 @@ export function fitToBlock(box: Box3, size: Vec3, uniform: boolean): Fit {
   const rot = new Matrix4().makeBasis(c0, c1, c2)
   if (rot.determinant() < 0) {
     // Phải đảo một trục để ra phép xoay thật. Đảo trục nằm ngang: đảo trục đứng sẽ lật ngược món hàng.
-    const flip = [0, 1, 2].find((k) => (to[k] ?? k) !== 1) ?? 0
+    const horizontal = [0, 1, 2].filter((k) => (to[k] ?? k) !== 1)
+    let flip = horizontal[0] ?? 0
+    if (uniform && horizontal.length > 1) {
+      // Hàng cứng gần đối xứng trái-phải: chọn trục đảo cho phép xoay NHỎ NHẤT. Đảo trục dài nhất cho phép xoay
+      // 180° quanh một đường chéo — lúc hoạt ảnh nội suy từ tư thế gốc, món lật nhào qua lại, nhìn phi logic.
+      let bestW = -1
+      for (const k of horizontal) {
+        const col = cols[mo[k] ?? k]
+        col?.negate()
+        const w = Math.abs(new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(c0, c1, c2)).w)
+        col?.negate()
+        if (w > bestW + 1e-9) {
+          bestW = w
+          flip = k
+        }
+      }
+    }
     cols[mo[flip] ?? flip]?.negate()
     rot.makeBasis(c0, c1, c2)
   }
@@ -166,6 +182,36 @@ export function fitToBlock(box: Box3, size: Vec3, uniform: boolean): Fit {
     scale,
     offset: center.negate(),
   }
+}
+
+/**
+ * AOFP-352 — khớp mô hình theo đúng hướng bộ giải đặt (placement.orientation), giãn từng trục.
+ * Khung mô hình: +Y = chiều cao SKU (H); trục ngang dài hơn = L, còn lại = W.
+ * orientation đọc theo trục BE (x, y, z↑) — cảnh 3D: x = BE x, y = BE z, z = BE y.
+ */
+export function orientedFit(box: Box3, size: Vec3, orientation: string): Fit {
+  const m = box.isEmpty() ? [1, 1, 1] : box.getSize(new Vector3()).toArray()
+  const center = box.isEmpty() ? new Vector3() : box.getCenter(new Vector3())
+  const longX = (m[0] ?? 0) >= (m[2] ?? 0)
+  const modelAxis: Record<string, number> = { L: longX ? 0 : 2, W: longX ? 2 : 0, H: 1 }
+  const sceneAxis = [0, 2, 1] // ký tự thứ i của orientation ↦ trục cảnh
+  const cols = [new Vector3(), new Vector3(), new Vector3()]
+  const scale = new Vector3()
+  for (let i = 0; i < 3; i++) {
+    const dim = orientation[i] ?? 'LWH'[i] ?? 'L'
+    const from = modelAxis[dim] ?? i
+    const to = sceneAxis[i] ?? i
+    cols[from]?.setComponent(to, 1)
+    scale.setComponent(to, (size[to] ?? 0) / Math.max(m[from] ?? 0, 1e-6))
+  }
+  const [c0, c1, c2] = cols as [Vector3, Vector3, Vector3]
+  const rot = new Matrix4().makeBasis(c0, c1, c2)
+  if (rot.determinant() < 0) {
+    // Hoán vị lẻ: lật theo trục W của mô hình (ít thấy nhất) để ra phép xoay thật.
+    cols[modelAxis.W ?? 2]?.negate()
+    rot.makeBasis(c0, c1, c2)
+  }
+  return { quaternion: new Quaternion().setFromRotationMatrix(rot), scale, offset: center.negate() }
 }
 
 /** Một bản model món hàng: clone riêng, ẩn node thừa, điều khiển thời gian clip. */

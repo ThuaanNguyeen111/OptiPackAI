@@ -1,35 +1,43 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowUpRight, ChevronRight, Loader2, RotateCcw } from 'lucide-react'
+import { ArrowUpRight, ChevronRight, RotateCcw } from 'lucide-react'
 import { listPackagingBoxes, type PackagingBox } from '../../api/packaging-catalog.api'
 import { getPackingSettings, updatePackingSettings } from '../../api/packing-plan.api'
 import { formatApiError } from '../../lib/api'
 import { GUIDE_STYLE_PROMPT_MAX_LENGTH, type PackingSettings } from '../../types/packing-plan'
 import {
   FieldLabel,
-  fieldClass,
   type SaveState,
   SaveBar,
   Segmented,
   SettingsCard,
   SettingsRow,
-  textareaClass,
   Toggle,
 } from './settings-ui'
+import { Input, Textarea } from '../ui/Input'
+import { Button } from '../ui/Button'
+import { LoadingSkeleton } from '../ui/Spinner'
+import { cmToMm, gToKgInput, mmToCm } from '../../utils/units'
+import { checkTolerance } from '../../lib/weight-tolerance'
+import { WeightToleranceFields } from './WeightToleranceFields'
 
 /** Các trường người dùng sửa được — so với bản đã lưu để biết có thay đổi hay không. */
-type Draft = Omit<PackingSettings, 'version' | 'guideStylePrompt' | 'guideStylePromptIsDefault' | 'guidePromptCoreHead' | 'guidePromptCoreTail' | 'guideStylePromptDefault'> & {
+type Draft = Omit<PackingSettings, 'allowReusedBoxForFragile' | 'weightToleranceMinG' | 'weightToleranceMaxG' | 'version' | 'guideStylePrompt' | 'guideStylePromptIsDefault' | 'guidePromptCoreHead' | 'guidePromptCoreTail' | 'guideStylePromptDefault'> & {
   /** null = khôi phục văn phong mặc định khi lưu. */
   guideStyle: string | null
+  /** Giữ dạng chữ khi đang gõ ("0,05"); rỗng = không đặt. */
+  toleranceMinKg: string
+  toleranceMaxKg: string
 }
 
 function toDraft(s: PackingSettings): Draft {
   return {
     abnormalWeightThreshold: s.abnormalWeightThreshold,
+    toleranceMinKg: s.weightToleranceMinG == null ? '' : gToKgInput(s.weightToleranceMinG),
+    toleranceMaxKg: s.weightToleranceMaxG == null ? '' : gToKgInput(s.weightToleranceMaxG),
     fragileCushionMm: s.fragileCushionMm,
     defaultPrefer: s.defaultPrefer,
     maxParcelsPerOrder: s.maxParcelsPerOrder,
-    allowReusedBoxForFragile: s.allowReusedBoxForFragile,
     requireScan: s.requireScan,
     requireSealPhoto: s.requireSealPhoto ?? false,
     mailerEnabled: s.mailerEnabled,
@@ -45,7 +53,16 @@ function toDraft(s: PackingSettings): Draft {
 
 const round1 = (n: number): number => Math.round(n * 10) / 10
 
-export function PackingRulesCard({ vi, canEdit }: { vi: boolean; canEdit: boolean }) {
+export function PackingRulesCard({
+  vi,
+  canEdit,
+  canEditTolerance,
+}: {
+  vi: boolean
+  canEdit: boolean
+  /** Sai số cân chỉ Admin chỉnh (BE cũng chặn). */
+  canEditTolerance: boolean
+}) {
   const [saved, setSaved] = useState<PackingSettings | null>(null)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [boxes, setBoxes] = useState<PackagingBox[] | null>(null)
@@ -83,17 +100,28 @@ export function PackingRulesCard({ vi, canEdit }: { vi: boolean; canEdit: boolea
 
   async function save() {
     if (!saved || !draft) return
+    const tolerance = checkTolerance(draft.toleranceMinKg, draft.toleranceMaxKg, vi)
+    if (tolerance.minError || tolerance.maxError) {
+      setError(vi ? 'Kiểm tra lại ô sai số cân.' : 'Check the weight tolerance fields.')
+      return
+    }
     setSaving(true)
     setError(null)
     try {
       const styleChanged = draft.guideStyle !== toDraft(saved).guideStyle
       const next = await updatePackingSettings({
         ...(saved.version != null ? { expected_version: saved.version } : {}),
-        abnormal_weight_threshold: draft.abnormalWeightThreshold,
+        // Người không được chỉnh sai số thì không gửi: BE giữ nguyên giá trị đang dùng.
+        ...(canEditTolerance
+          ? {
+              abnormal_weight_threshold: draft.abnormalWeightThreshold,
+              weight_tolerance_min_g: tolerance.minG,
+              weight_tolerance_max_g: tolerance.maxG,
+            }
+          : {}),
         fragile_cushion_mm: draft.fragileCushionMm,
         default_prefer: draft.defaultPrefer,
         max_parcels_per_order: draft.maxParcelsPerOrder,
-        allow_reused_box_for_fragile: draft.allowReusedBoxForFragile,
         require_scan: draft.requireScan,
         require_seal_photo: draft.requireSealPhoto,
         mailer_enabled: draft.mailerEnabled,
@@ -138,16 +166,11 @@ export function PackingRulesCard({ vi, canEdit }: { vi: boolean; canEdit: boolea
       }
     >
       {!draft || !saved ? (
-        <p className="flex items-center gap-2 py-8 text-sm text-ink-muted">
-          {error ? (
-            <span className="text-rose-600 dark:text-rose-400">{error}</span>
-          ) : (
-            <>
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-              {vi ? 'Đang tải…' : 'Loading…'}
-            </>
-          )}
-        </p>
+        error ? (
+          <p className="py-8 text-sm text-danger">{error}</p>
+        ) : (
+          <LoadingSkeleton label={vi ? 'Đang tải…' : 'Loading…'} rows={4} className="py-6" />
+        )
       ) : (
         <>
           <SettingsRow
@@ -194,7 +217,7 @@ export function PackingRulesCard({ vi, canEdit }: { vi: boolean; canEdit: boolea
                 htmlFor="max-parcels"
                 hint={vi ? 'Bỏ trống = không giới hạn.' : 'Empty = no limit.'}
               >
-                <input
+                <Input
                   id="max-parcels"
                   type="number"
                   min={1}
@@ -202,7 +225,6 @@ export function PackingRulesCard({ vi, canEdit }: { vi: boolean; canEdit: boolea
                   disabled={!canEdit}
                   value={draft.maxParcelsPerOrder ?? ''}
                   onChange={(e) => patch({ maxParcelsPerOrder: e.target.value === '' ? null : Number(e.target.value) })}
-                  className={fieldClass}
                 />
               </FieldLabel>
               <FieldLabel
@@ -210,7 +232,7 @@ export function PackingRulesCard({ vi, canEdit }: { vi: boolean; canEdit: boolea
                 htmlFor="cushion"
                 hint={vi ? 'Mỗi phía, từ 0 đến 5 cm.' : 'Per side, 0–5 cm.'}
               >
-                <input
+                <Input
                   id="cushion"
                   type="number"
                   min={0}
@@ -218,41 +240,26 @@ export function PackingRulesCard({ vi, canEdit }: { vi: boolean; canEdit: boolea
                   step={0.1}
                   inputMode="decimal"
                   disabled={!canEdit}
-                  value={round1(draft.fragileCushionMm / 10)}
-                  onChange={(e) => patch({ fragileCushionMm: Math.round(Number(e.target.value) * 10) })}
-                  className={fieldClass}
+                  value={round1(mmToCm(draft.fragileCushionMm))}
+                  onChange={(e) => patch({ fragileCushionMm: cmToMm(Number(e.target.value)) })}
                 />
               </FieldLabel>
             </div>
-            <Toggle
-              id="reuse-fragile"
-              checked={draft.allowReusedBoxForFragile}
-              disabled={!canEdit}
-              onChange={(v) => patch({ allowReusedBoxForFragile: v })}
-              label={vi ? 'Cho hàng dễ vỡ dùng thùng tái sử dụng' : 'Allow reused boxes for fragile items'}
-            />
           </SettingsRow>
 
           <SettingsRow
             title={vi ? 'Kiểm tra khi đóng' : 'Checks while packing'}
-            hint={vi ? 'Kiện lệch cân quá ngưỡng sẽ bị giữ lại chờ xem.' : 'Parcels off by more than the threshold are held for review.'}
+            hint={vi ? 'Kiện cân ra ngoài sai số cho phép sẽ bị giữ lại chờ xem.' : 'Parcels outside the accepted difference are held for review.'}
           >
-            <div className="max-w-xs">
-              <FieldLabel label={vi ? 'Ngưỡng lệch cân (%)' : 'Weight deviation (%)'} htmlFor="weight">
-                <input
-                  id="weight"
-                  type="number"
-                  min={1}
-                  max={100}
-                  step={1}
-                  inputMode="numeric"
-                  disabled={!canEdit}
-                  value={Math.round(draft.abnormalWeightThreshold * 100)}
-                  onChange={(e) => patch({ abnormalWeightThreshold: Number(e.target.value) / 100 })}
-                  className={fieldClass}
-                />
-              </FieldLabel>
-            </div>
+            <WeightToleranceFields
+              vi={vi}
+              canEdit={canEditTolerance}
+              lockedNote={canEdit && !canEditTolerance}
+              ratio={draft.abnormalWeightThreshold}
+              minKg={draft.toleranceMinKg}
+              maxKg={draft.toleranceMaxKg}
+              onChange={patch}
+            />
             <Toggle
               id="require-scan"
               checked={draft.requireScan}
@@ -293,16 +300,15 @@ export function PackingRulesCard({ vi, canEdit }: { vi: boolean; canEdit: boolea
                   ] as const
                 ).map(([key, label]) => (
                   <FieldLabel key={key} label={label} htmlFor={key}>
-                    <input
+                    <Input
                       id={key}
                       type="number"
                       min={0}
                       step={0.1}
                       inputMode="decimal"
                       disabled={!canEdit}
-                      value={round1(draft[key] / 10)}
-                      onChange={(e) => patch({ [key]: Math.round(Number(e.target.value) * 10) })}
-                      className={fieldClass}
+                      value={round1(mmToCm(draft[key]))}
+                      onChange={(e) => patch({ [key]: cmToMm(Number(e.target.value)) })}
                     />
                   </FieldLabel>
                 ))}
@@ -314,7 +320,7 @@ export function PackingRulesCard({ vi, canEdit }: { vi: boolean; canEdit: boolea
                   ] as const
                 ).map(([key, label]) => (
                   <FieldLabel key={key} label={label} htmlFor={key}>
-                    <input
+                    <Input
                       id={key}
                       type="number"
                       min={0}
@@ -323,7 +329,6 @@ export function PackingRulesCard({ vi, canEdit }: { vi: boolean; canEdit: boolea
                       disabled={!canEdit}
                       value={draft[key]}
                       onChange={(e) => patch({ [key]: Number(e.target.value) })}
-                      className={fieldClass}
                     />
                   </FieldLabel>
                 ))}
@@ -376,35 +381,31 @@ function GuideStyleRow({
             </span>
           </label>
           {canEdit && !isDefault ? (
-            <button
-              type="button"
-              onClick={() => onChange(null)}
-              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-ink-muted transition-colors hover:bg-surface-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
-            >
+            <Button variant="ghost" size="sm" onClick={() => onChange(null)} className="text-xs">
               <RotateCcw className="h-3 w-3" aria-hidden />
               {vi ? 'Về mặc định' : 'Reset to default'}
-            </button>
+            </Button>
           ) : null}
         </div>
-        <textarea
+        <Textarea
           id="guide-style"
           rows={10}
           disabled={!canEdit}
           maxLength={GUIDE_STYLE_PROMPT_MAX_LENGTH}
           value={text}
           onChange={(e) => onChange(e.target.value)}
-          className={`${textareaClass} font-mono text-[13px]`}
+          className="font-mono"
         />
         <p className="text-right text-xs tabular-nums text-ink-subtle">
           {text.length.toLocaleString(vi ? 'vi-VN' : 'en-US')}/{GUIDE_STYLE_PROMPT_MAX_LENGTH.toLocaleString(vi ? 'vi-VN' : 'en-US')}
         </p>
       </div>
-      <details className="group rounded-lg border border-hairline">
+      <details className="group rounded-lg border border-line">
         <summary className="cursor-pointer list-none rounded-lg px-3 py-2 text-xs font-medium text-ink-muted transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 [&::-webkit-details-marker]:hidden">
           <ChevronRight className="mr-1 inline h-3.5 w-3.5 align-[-2px] transition-transform duration-200 group-open:rotate-90" aria-hidden />
           {vi ? 'Xem toàn bộ prompt gửi cho AI' : 'View the full prompt sent to the AI'}
         </summary>
-        <div className="space-y-2 border-t border-hairline px-3 py-3 font-mono text-xs leading-relaxed whitespace-pre-wrap text-ink-muted">
+        <div className="space-y-2 border-t border-line px-3 py-3 font-mono text-xs leading-relaxed whitespace-pre-wrap text-ink-muted">
           <p>{saved.guidePromptCoreHead}</p>
           <p className="rounded-md bg-primary/10 px-2 py-1 text-ink">{text}</p>
           <p>{saved.guidePromptCoreTail}</p>

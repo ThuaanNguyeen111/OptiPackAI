@@ -1,0 +1,85 @@
+@startuml assign_sku_to_bin
+' Source: warehouse.controller.ts (suggestBins, assignSkuToBin, then notifyStockIn)
+'         warehouse.service.ts (suggestBins, assignSkuToBin, assertBinHoldsOnlySku, assertNotInOtherBin,
+'         assertBinCapacity, notifyStockIn) - AOFP-368: one SKU per bin, hard cap for shoes, sandals, bags
+title Sequence Diagram <U+2013> Assign SKU to Bin
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam sequenceMessageAlign center
+autonumber "0:"
+
+actor "Admin" as Admin
+participant "Bin Assignment Screen" as UI
+participant "WarehouseController" as Ctrl
+participant "WarehouseService" as Svc
+participant "BinLocation" as Bin
+participant "MarketplaceSkuMapping" as Map
+participant "SkuBinAssignment" as Asg
+participant "StockLotLedger" as Lots
+
+Admin -> UI : Select SKU
+activate UI
+UI -> Ctrl : GET /warehouse/warehouses/{id}/bin-suggestions
+activate Ctrl
+Ctrl -> Svc : suggestBins(warehouseId, category, size, color)
+Svc --> Ctrl : bins
+Ctrl --> UI : 200 OK
+deactivate Ctrl
+UI --> Admin : Show suggested bins
+
+Admin -> UI : Assign bin
+UI -> Ctrl : POST /warehouse/warehouses/{id}/sku-bin-assignments
+activate Ctrl
+Ctrl -> Svc : assignSkuToBin(warehouseId, dto)
+activate Svc
+Svc -> Bin : findById(binId)
+Bin --> Svc : bin
+Svc -> Map : resolveMasterSku(sellerSku)
+Map --> Svc : masterSku
+Svc -> Asg : findOne(bin, sku)
+Asg --> Svc : assignment / null
+alt bin invalid
+  Svc --> Ctrl : BIN_NOT_IN_WAREHOUSE / BIN_INACTIVE
+  Ctrl --> UI : 400 / 409
+else SKU already in this bin
+  Svc --> Ctrl : existing assignment
+  Ctrl --> UI : 201 Created
+else bin has other SKU
+  Svc --> Ctrl : BIN_HAS_OTHER_SKU
+  Ctrl --> UI : 409 Conflict
+  UI --> Admin : Show error
+else SKU in other bin
+  Svc --> Ctrl : SKU_IN_OTHER_BIN
+  Ctrl --> UI : 409 Conflict
+  UI --> Admin : Ask confirm
+  Admin -> UI : Confirm
+  UI -> Ctrl : POST (confirmOtherBin = true)
+else over capacity, hard category
+  Svc --> Ctrl : BIN_OVER_CAPACITY_HARD
+  Ctrl --> UI : 409 Conflict
+  UI --> Admin : Show error
+else over capacity
+  Svc --> Ctrl : BIN_OVER_CAPACITY
+  Ctrl --> UI : 409 Conflict
+  UI --> Admin : Ask confirm
+  Admin -> UI : Confirm
+  UI -> Ctrl : POST (force = true)
+else checks passed
+  Svc -> Asg : create(assignment, quantityOnHand)
+  opt initial quantity > 0
+    Svc -> Lots : add(lot, source = initial)
+    Svc -> Svc : recordMovement(assign_initial)
+  end
+  Svc --> Ctrl : assignment
+  opt initial quantity > 0
+    Ctrl -> Svc : notifyStockIn()
+  end
+  Ctrl --> UI : 201 Created
+  UI --> Admin : Show assignment
+end
+deactivate Svc
+deactivate Ctrl
+deactivate UI
+@enduml

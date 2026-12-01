@@ -4935,6 +4935,69 @@ Nghiệp vụ 7 của guide có thêm ghi chú 🔄 (câu "1 đơn = 1 Order Gro
 
 **5. Còn lại / lưu ý gì?** Vẫn còn tranh chấp: 2 yêu cầu cùng đọc 1 refresh token chưa thu hồi trước khi bên kia lưu `is_revoked` → cả 2 cùng đổi được (không còn lỗi 500). Chặn hẳn cần đổi `findOne` + `save` thành 1 lệnh `findOneAndUpdate({ token_hash, is_revoked: false })`; bên thua thì hoặc coi là dùng lại (thu hồi mọi phiên → 2 tab cùng bị đăng xuất) hoặc cho khoảng ân hạn vài giây — **chưa chốt**, cần người dùng quyết. Chạy jest phải đứng trong `be/` (`jest.config.js` gốc trỏ `be/jest.config.js` không tồn tại; `npm test` ở gốc vẫn chạy qua `test:be`).
 
+## 💸 Nhật ký 26/11/2026 — Giao thiếu đơn AURELLE: thu hộ đúng số tiền + email báo khách
+
+1. **Vấn đề gì?** Kho chọn "Giao phần có sẵn" (VD đặt 3 giao 2): website AURELLE đã ghi `short_quantity` + `short_refund_amount`, nhưng OptiPack vẫn gửi GHN thu hộ (COD) bằng **toàn bộ** `total_amount` → shipper thu tiền cả món không giao; dashboard "doanh thu đã giao" cũng tính đủ; khách không được báo, phải tự mở đơn mới thấy.
+2. **Quyết định (user chốt 26/11)?** Phí ship **giữ nguyên** (vẫn 1 kiện) — chỉ trừ tiền món thiếu. Có **gửi email** cho khách.
+3. **Đã làm gì?** `Order.short_shipped_amount` (mặc định 0). `enqueueShortShipments` (decide-partial approve) ghi giá trị này cho đơn AURELLE bị thiếu = Σ `unit_price` × (đặt − giao) qua `OrderGroupPickingService.shortAmountOf()` — cùng công thức website (đơn giá dòng × số thiếu). `codAmountOf()` + `amountAfterShortage()` (`shipping/utils/cod.util.ts`) trừ phần thiếu; select ở `shipments.service.ts` + dashboard doanh thu đã giao dùng số sau trừ. Website: mock server `applyStatusUpdate` → lần đầu nhận `short_shipped` gọi `sendShortShippedEmail()` (`scripts/aurelle-portal/short-shipped-mailer.ts`, SMTP `MAIL_*` dùng chung BE; nội dung dựng bởi hàm thuần `storefront/aurelle-short-shipped-mail.ts`; thiếu toàn bộ → email "đơn đã hủy"). Trang chi tiết đơn storefront thêm dòng "Cần trả khi nhận hàng" (= tổng − giảm trừ). Env mới `STOREFRONT_URL` (link trong email).
+4. **Không làm / giới hạn?** Chỉ đơn AURELLE (Lazada không có kênh báo giao thiếu). "Lấy lại (trả hàng về kệ)" KHÔNG báo website — đơn vẫn đủ món, chỉ mở lượt lấy mới. Doanh thu "đặt hàng" giữ nguyên tổng ban đầu. Vận đơn GHN đã tạo TRƯỚC khi chọn giao thiếu không tự sửa COD (thực tế không xảy ra: giao thiếu chọn ở bước lấy hàng, trước đóng gói/tạo vận đơn).
+5. **Kiểm chứng?** Test mới: `cod.util.spec` (630k − 200k = 430k, không âm, trả trước = 0), `shortAmountOf` (đặt 3 giao 2, bỏ dòng hủy), `aurelle-short-shipped-mail.spec` (tiêu đề, số cần trả, escape HTML, case hủy). `tsc` BE + storefront 0 lỗi, `jest` 195 suite / 1821 test pass.
+
+## 🐞 Nhật ký 26/11/2026 — "Lấy lại (trả hàng đã lấy về kệ)" lỗi 500
+
+1. **Lỗi gì?** `POST /order-groups/:id/fulfillment/decide-partial` với `approve=false` → 500 `MongooseError: Cannot pass an array to query updates unless the updatePipeline option is set` tại `StockReservationService.unconsume()`.
+2. **Nguyên nhân?** Mongoose 9 chặn update dạng pipeline (mảng `[{ $set: … }]`) nếu không bật `updatePipeline: true`. Test cũ đều mock `unconsume` nên không bắt được.
+3. **Sửa gì?** Thêm `updatePipeline: true` vào options của `unconsume()`. Đã rà: chỉ chỗ này dùng pipeline qua Mongoose Model; `storefront-stock.util.ts` cũng dùng pipeline nhưng chạy bằng collection thô của driver (mock server) nên không bị.
+4. **Quy tắc rút ra:** update dạng mảng qua Mongoose Model LUÔN kèm `updatePipeline: true`.
+5. **Kiểm chứng:** `stock-reservation.service.unconsume.spec.ts` dùng Model thật (chặn `exec`) — fail khi chưa sửa, pass sau khi sửa; `tsc` 0 lỗi.
+
+## 📐 Nhật ký 27/11/2026 — Hồ sơ kho (số đo) dùng chung giữa các sàn
+
+1. **Vấn đề gì?** `product_master` khóa theo `{platform, shop_id, seller_sku}` → cùng 1 hàng bán ở Lazada + AURELLE là 2 dòng. Đo dòng Lazada xong, dòng AURELLE kéo về sau vẫn "Chưa đo" → kho phải đo lại cùng 1 món (user báo 27/11, VD `QUANDAI-006-TRANG-M`, `AOTHUN-001-*`).
+2. **Thế nào là "cùng hàng"?** `ProductMasterService.findSameProductRows()`: cùng SKU nội bộ qua `marketplace_sku_mappings` (kể cả mã sàn khác nhau); hoặc dòng CHƯA NỐI mà mã SKU sàn trùng (không phân biệt hoa/thường) / trùng đúng SKU nội bộ. Đã nối sang SKU nội bộ KHÁC thì không tính dù trùng mã.
+3. **Đã làm gì?** Hồ sơ kho = 13 field (`SHARED_PROFILE_FIELDS`: số đo, GSM, dễ vỡ, hướng xếp, tải chồng, loại hàng, túi zip, gập đôi, lớp ngoài, trạng thái, người/lúc xác nhận). (a) `confirmPackagingProfile` → chép sang mọi dòng cùng hàng (đo lại thì ghi đè: cùng 1 món thật) + gỡ kẹt đóng gói của chúng. (b) `inheritSharedProfiles()` — dòng `needs_measurement` (không tính SKU ngừng dùng) nhận hồ sơ MỚI NHẤT của dòng cùng hàng đã đo: chạy sau mỗi `upsertProducts`, cuối `syncCatalogAllShops` (bắt cả SKU vừa nối tay) và lúc khởi động (`onModuleInit`, dữ liệu cũ). Module đăng ký thêm model `MarketplaceSkuMapping` (chỉ đọc).
+4. **API (cập nhật cùng ngày, user chốt "gộp thành 1 dòng" + "ngừng dùng cả nhóm")**: `GET /product-master` mặc định gộp 1 dòng / hàng (`groupSameProduct()`: khóa = SKU nội bộ đã nối, không có thì mã SKU sàn chuẩn hoá; dòng đại diện = dòng đã đo mới nhất) kèm `platforms[]`; `group=false` trả từng dòng sàn như cũ. `PATCH /:id/retire` mặc định áp cho mọi dòng cùng hàng, `only_this: true` = chỉ dòng đó. FE: `FE_UPDATE_CHECKLIST.md` mục 22.
+5. **Kiểm chứng?** `product-master.shared-profile.spec.ts` (trùng mã 2 sàn → nhận số đo; mã khác nhưng cùng SKU nội bộ; trùng mã nhưng khác SKU nội bộ → không; SKU ngừng dùng → không; gộp 2 dòng, đại diện là dòng đã đo). `tsc` 0 lỗi, `jest` 197 suite / 1828 test pass.
+
+## ⏳ Nhật ký 27/11/2026 — Giao thiếu chờ khách xác nhận + báo "chờ bổ sung hàng"
+
+1. **Yêu cầu (user chốt 27/11):** giao thiếu đơn AURELLE thì PHẢI chờ khách xác nhận rồi mới đóng gói; chờ **24 giờ**, quá hạn = **tự giao phần có sẵn** (khách vẫn từ chối nhận được, COD). "Lấy lại" chỉ báo khách khi **tồn thật sự không đủ** (lấy nhầm ô thì không làm phiền).
+2. **OptiPack:** `decidePartial(approve)` — nhóm có đơn AURELLE bị thiếu (`aurelleShortages`) → `holdForCustomerConfirmation`: nhóm Ở LẠI `partial_needs_review`, ghi `OrderGroup.customer_confirmation {order_ids, requested_at, deadline_at}` (`CUSTOMER_CONFIRM_HOURS = 24`), `Order.short_ship_decision = 'pending'`, outbox `short_shipped` kèm `confirm_deadline_at`. Bấm lại lúc đang chờ → 409. `OrderGroupsService.resolveCustomerConfirmation()` mở khóa (→ `picked`, xoá field) khi mọi đơn hỏi đã `accepted` hoặc `canceled`, hoặc quá hạn (ghi `accepted` cho đơn chưa trả lời); gọi sau mỗi lần `ingestMappedOrder` của nhóm đang chờ + cron `CustomerConfirmationScheduler` (5 phút). "Lấy lại" xoá `customer_confirmation`; sau `reconcileReservation` nếu `stock_shortage` → `notifyBackorder` gửi `backordered` + `missing_items` (chia thiếu cho đơn MỚI nhất trước — `allocateBackorder`). Response nhóm có `customerConfirmation`.
+3. **Kênh sàn:** từ vựng thêm `backordered`; outbox thêm `confirm_deadline_at`, `missing_items`; adapter gửi `confirm_deadline`, `missing_items` (JSON). Open API đơn AURELLE thêm phần mở rộng `short_ship_decision` (`pending`/`accepted`) → mapper Lazada-protocol đọc vào `Order.short_ship_decision`.
+4. **Website AURELLE:** `storefront_orders.short_ship_confirmation {status pending|accepted|auto_accepted, deadline_at, decided_at}` + `backorder {items, since}`. `POST /storefront/orders/:id/short-ship/accept` (khách đồng ý; không đồng ý = Hủy đơn như cũ) → webhook → OptiPack đồng bộ → mở khóa. Trạng thái kế tiếp (packed…) xoá `backorder` và đổi pending → `auto_accepted`. Trang đơn: khung "Shop cần bạn xác nhận" + 2 nút + hạn; khung vàng "tạm hết — đang bổ sung" + nút hủy có sẵn. Email: giao thiếu có hạn (yêu cầu chọn trước HH:mm), email `backordered` mới.
+5. **Kiểm chứng:** `order-groups.customer-confirmation.spec.ts` (chưa trả lời; đồng ý + hủy → picked; quá hạn → tự giao; nhóm đã lấy lại → bỏ qua; `allocateBackorder`), `aurelle-short-ship-confirmation.spec.ts` (pending, thiếu toàn bộ → hủy, packed → auto_accepted, Open API `short_ship_decision`, email có hạn giờ VN, backordered ghi/xoá/không áp khi đã rời kho, email chờ bổ sung). `tsc` BE + storefront 0 lỗi, eslint file sửa 0 lỗi, `jest` 199 suite / 1842 test pass. FE OptiPack: `FE_UPDATE_CHECKLIST.md` mục 23.
+
+## 🏷️ Nhật ký 27/11/2026 — Danh sách Đơn hàng ghi "Đơn lẻ" dù đơn đã gộp
+
+1. **Lỗi gì?** Đơn `KA-MWY95YQI` gom vào nhóm của `KA-MWY8OQI7` (chi tiết ghi "Đơn gộp (2 đơn)"), nhưng danh sách Đơn hàng vẫn ghi "Đơn lẻ" cho đơn cũ.
+2. **Nguyên nhân?** Danh sách đọc cờ `orders.is_consolidated`. Từ khi nhóm được tạo NGAY lúc đồng bộ, đơn nào cũng đã có nhóm → `tryConsolidate` chỉ bật cờ cho đơn MỚI (nhánh bật cho đơn cũ chỉ chạy khi đơn cũ chưa có nhóm — không còn xảy ra).
+3. **Sửa gì?** `OrderGroupsService.syncConsolidatedFlags(groupId)`: mọi đơn trong nhóm `is_consolidated = (số đơn của nhóm > 1)`; gọi trong `refreshOrderCounts` (chạy sau mỗi lần đồng bộ chạm nhóm, gộp/tách tay). Dữ liệu cũ: `repairConsolidatedFlags()` trong cron backfill 5 phút (≤ 200 nhóm/lượt).
+4. **Không đổi API/FE.**
+5. **Kiểm chứng:** `order-groups.consolidated-flag.spec.ts`; `tsc` 0 lỗi, `jest` 200 suite / 1845 test pass.
+
+**01/12/2026 — vẫn thấy "Đơn lẻ", nguyên nhân thứ hai nằm ở FE web (đã sửa).** `KA-MX45F1VH` có cờ đúng nhưng đơn cùng nhóm `KA-MVO02FQ2` ở vị trí 609/676, ngoài 20 đơn tải mỗi lượt. Danh sách đếm đơn trong nhóm từ các đơn **đã tải** (`groupMetaById`) → ra 1 → nhãn "Đơn lẻ". Sửa ở `MarketplaceConsolidationBadge`: BE báo gộp thì tính tối thiểu 2 đơn; test `consolidation-badge.test.tsx`. Còn lại: số đơn và chú thích rê chuột vẫn chỉ theo đơn đã tải (muốn đúng thì BE phải trả số đơn của nhóm trong `GET /orders`). Kiểm chứng: `tsc`, eslint, vitest 104/104; chưa xem lại trên trình duyệt, chưa kiểm mobile.
+
+## 📦 Nhật ký 29/11/2026 — AOFP-359: kệ trống theo ô (`occupancy`)
+
+**Tóm tắt dễ hiểu:** trước đây web/app tự đoán "ô trống" từ bảng gán SKU → ô CHƯA gán SKU không bao giờ hiện là trống, ô gán nhưng hết hàng lại bị coi là đang chứa. **Hướng fix:** BE tự tính cho TỪNG ô (số SKU gán, tổng tồn, tình trạng Trống / Đang chứa / Đầy) và cho lọc thẳng `?occupancy=` — FE chỉ hỏi "cho tôi ô trống", không tự suy nữa. VD kho 3 ô: A chưa gán → Trống (trước: không hiện); B gán 1 SKU tồn 0 → Trống (trước: đang chứa); C 2 SKU có 5 cái → Đang chứa.
+
+1. **Việc gì?** Issue #246 (con của AOFP-355 / #242, Thi giao Thuận): lọc "kệ trống" bỏ sót ô chưa gán SKU vì web/mobile tự suy từ bảng gán SKU.
+2. **Định nghĩa (chốt ở #242):** `empty` = tổng `quantity_on_hand` của ô = 0 (gồm ô chưa gán và ô gán nhưng tồn 0 — theo tiêu chí nghiệm thu, câu "chờ Product xác nhận" vẫn để ngỏ ở issue cha); `in_use` = > 0 và (không có `capacity` hoặc < `capacity`); `full` = có `capacity` và ≥. Giữ chỗ không ảnh hưởng.
+3. **Đã làm:** `bin-occupancy.util.ts` (`binOccupancy`, `isBinOccupancy`), `ListBinLocationsQueryDto`, `WarehouseService.listBinLocationsWithOccupancy(scope, includeInactive, occupancy)` — 1 aggregate `$match {warehouse_id}` (+ `bin_location_id $in` khi theo khu) → `$group` theo ô, ghép bằng Map; 2 route danh sách ô (theo kho, theo khu) trả thêm `assignedSkuCount`, `quantityOnHandTotal`, `occupancy` + `?occupancy=`; sai giá trị → `400 WH_INVALID_OCCUPANCY` (kiểm ở service để có mã riêng). Hàm cũ `listBinLocationsByWarehouse/ByZone` giữ nguyên cho chỗ khác dùng.
+4. **Chưa làm được:** explain plan (cần DB thật) — chạy `db.sku_bin_assignments.explain('executionStats').aggregate([{ $match: { warehouse_id: ObjectId('<kho>') } }, { $group: { _id: '$bin_location_id', sku: { $sum: 1 }, qty: { $sum: '$quantity_on_hand' } } }])` trong Compass rồi dán vào PR. FE: `FE_UPDATE_CHECKLIST.md` mục 24 (issue AOFP-360).
+5. **Kiểm chứng:** `bin-occupancy.spec.ts` (5 ca `binOccupancy`; kho 3 ô A/B/C đúng tiêu chí nghiệm thu; ô tắt; `abc` → 400; theo khu thêm `bin_location_id`). `tsc` 0 lỗi, eslint sạch, `jest` 201 suite / 1871 test pass.
+
+## 📦 Nhật ký 30/11/2026 — AOFP-368 (#260): 1 ô chỉ chứa 1 mã SKU + sức chứa cứng cho giày, dép, túi
+
+**Tóm tắt dễ hiểu:** trước đây 1 ô nhận bao nhiêu mã cũng được và sức chứa luôn "mềm" (gửi `force` là vượt). Ý ban đầu của nhóm ("mỗi ô 1 mã") chưa từng được kiểm. Giày/túi là khối cứng, nhét quá thì hỏng hộp, hỏng dáng. **Hướng fix:** BE chặn đưa mã thứ 2 vào ô đang có hàng, và cho từng danh mục chọn "cho vượt / không cho vượt". VD ô 10 chỗ đang có 8 đôi giày, nhập thêm 3 kèm force → `409 WH_BIN_OVER_CAPACITY_HARD`, báo chỉ còn chỗ cho 2. Áo thun như cũ: hỏi rồi force được.
+
+1. **Việc gì?** Issue #260. User chốt: "1 món" = 1 mã SKU; túi xách không cho vượt; cờ theo danh mục cấp 2 (cách A).
+2. **Luật:** (a) ô có tồn > 0 của mã khác → `409 WH_BIN_HAS_OTHER_SKU { binCode, currentSkus, incomingSku }`, không force. Mã = SKU nội bộ nếu đã nối (cùng SKU nội bộ khác sàn = 1 mã), chưa nối = SKU sàn + shop. Mã khác đã về 0 → ô coi như trống. (b) `categories.allow_over_capacity` (thiếu = true). false + vượt → `409 WH_BIN_OVER_CAPACITY_HARD { binCode, capacity, current, incoming, remaining }`, bỏ qua force. Danh mục lấy theo SKU nội bộ; chưa nối → mềm.
+3. **Đã làm:** `WarehouseService.assertBinHoldsOnlySku`, `isSameStockSku`, `assertBinCapacity`, `allowsOverCapacity`; áp ở `assignSkuToBin`, `restockSku`, `createReceipt` (kể cả 2 dòng khác mã cùng ô), `transferStock`, `moveAssignment` (dòng 0 tồn), `restockReturnedItem` (hàng mềm vẫn không kiểm sức chứa như trước — đường hoàn không có force; hàng cứng chặn). `CategoriesService.allowsOverCapacity`, DTO tạo/sửa nhận `allow_over_capacity`, response `allowOverCapacity`. Script 1 lần `be/scripts/apply-category-capacity-rules.ts` (đoán theo tên giày/dép/sandal/guốc/túi hoặc `--codes=`; liệt kê ô đang lẫn mã, không tự dời).
+4. **Chưa làm / lưu ý:** dữ liệu cũ có ô lẫn mã → nhập thêm vào ô đó sẽ bị chặn cho tới khi "Chuyển ô" bớt mã (chạy script để xem danh sách). Kiểm "1 ô 1 mã" không atomic (2 người cùng lúc có thể lọt — như sức chứa K2). FE: `FE_UPDATE_CHECKLIST.md` mục 25.
+4b. **Chạy trên DB thật (30/11/2026 tối):** DB chưa có danh mục cấp 2 cho giày — chỉ nhóm cấp 1 `GIAY` "Giày dép" với con `DEP`, `GUOC`. User chốt **Túi Tote, Túi Hobo là hàng MỀM** (vải/không form, gấp xếp chồng được); chỉ `GUOC`, `DEP`, `TUIXACH` đặt `allow_over_capacity=false`. Script sửa ở AOFP-370 để không tự đoán Tote/Hobo/túi vải là hàng cứng (chỉ khớp "túi xách" theo tên cấp 2, nhóm cha chỉ tính "Giày dép"). 2 ô lẫn mã `A01-01-01-01` (8 mã, 40 cái), `A02-01-01-01` (4 mã, 28 cái) là hàng test shop Lazada `13456944157` (ô mã cũ; `master_sku` chỉ là nhãn chép từ SKU sàn, không có trong `master_skus`; không liên quan AURELLE; 13 đơn từng bán đều đã kết thúc) → đưa 12 dòng về 0 bằng mongosh, có ghi sổ cái `adjust` / `count_correction`, `actor_id: thuan-mongosh` (dữ liệu trước FIFO nên không có lô). Chạy lại script: 0 ô lẫn mã. Muốn có giày sau này: tạo cấp 2 dưới `GIAY` kèm `allow_over_capacity: false`.
+5. **Kiểm chứng:** `warehouse.service.one-sku-per-bin.spec.ts` (15 ca), +2 ca phiếu nhập, +3 ca danh mục; sửa mock spec cũ (thêm `find`, phiếu nhập tách QUAN-2 sang ô riêng). `tsc` 0 lỗi, eslint sạch, `jest` 203 suite / 1894 test pass.
+
 ## 📋 VIỆC CÒN LẠI — cập nhật 22/10/2026 (đọc mục này trước khi bắt đầu phiên mới)
 
 **[stated] Quyết định đã chốt (21–22/10/2026):** giao hàng giả lập cho cả Lazada lẫn AURELLE; trả hàng CHỈ còn qua AURELLE (khách tự gửi trên website, Store Owner/Admin duyệt trên OptiPack, các bước nhận → kiểm → đóng giữ nguyên). Phiếu hoàn tự tạo khi giao thất bại giữ cho cả 2 sàn.
@@ -4982,3 +5045,310 @@ Nghiệp vụ 7 của guide có thêm ghi chú 🔄 (câu "1 đơn = 1 Order Gro
 **Làm (chỉ FE):** `BoxComparisonTable.tsx` (bảng theo đúng thứ tự BE trả, tô dòng đang dùng, mờ dòng không dùng được, ⚠ khi `scoresConsistent=false`, tooltip 4 điểm con), `GuideFeedback.tsx` (`GuideRating` 👍/👎 + góp ý, toast khi `savedAsExample`; `GuideTraceButton` hộp thoại xem system prompt / JSON gửi / phản hồi thô, chỉ Admin), banner `catalogStale` + `catalogChanges` + nút Tính lại cạnh banner `profileStale`; kiểu `BoxComparison`, `PackingGuideTrace`, hàm `rateParcelGuide`, `getParcelGuideTrace`. Bảng đặt dưới khung 3D (cột phải desktop + khối 3D mobile) của kiện đang chọn.
 **Chưa làm:** nút "Đổi sang thùng này" trên dòng hạng 1 (tuỳ chọn; cần chọn lý do đổi thùng).
 **Kiểm chứng:** `tsc -b`, `vite build` đạt; eslint 2 lỗi `set-state-in-effect` ở PackagingWorkbench là có sẵn. Chưa chạy với kế hoạch thật, chưa xem bằng mắt.
+
+## 📱 Nhật ký 26/11/2026 — Mobile: lấy hàng giống web + bổ sung chức năng Admin (chưa commit)
+
+**[stated] Việt yêu cầu:** sửa lỗi mobile không đổi được kho khi `WH_WAREHOUSE_INACTIVE`; làm đợt 1 cho cả web và mobile; thêm đơn + lịch sử như web; rà trang Admin rồi "bổ sung tất cả cho mobile". Không đổi BE.
+
+**Làm:**
+- Màn lấy hàng mobile: chọn kho đang hoạt động (kho của nhóm đã tắt thì cảnh báo). Web + mobile: chỉ quét / hoàn tất khi `picking`, hàng chờ gồm cả nhóm đã bàn giao đóng gói.
+- Mobile: tab "Lấy hàng" lọc/tìm/người được giao, nhận/đổi việc, lấy chung nhóm liên kết, chữ khay, in picking list, lịch sử + dòng thời gian, hồ sơ (sửa, đổi mật khẩu, MFA).
+- Mobile, tab "Thêm" (Admin, `lib/features/admin/`, khung chung `lib/shared/admin_kit.dart`): người dùng, quyền, sàn, đơn, nhóm đơn, quy tắc gộp, trả hàng, cấu hình kho, danh mục/SKU, tồn kho, vật tư, đóng gói, giao hàng, cài đặt, báo cáo.
+
+**Kiểm chứng:** `flutter test` 183 đạt, `flutter analyze` sạch; web `tsc` + vitest đạt. Màn Admin chỉ được test với server giả, **chưa thử với dữ liệu thật**; một số tên field response được suy ra.
+
+**Mobile còn thiếu:** phiếu nhập nhiều dòng; in tem ô/tem SKU/phiếu nhập; tạo hãng + bậc cước; bảng so sánh thùng, chọn thùng mới/tái sử dụng, đánh giá/xem trace hướng dẫn AI; xem khóa AI; gợi ý ô; đóng gói tay không chia lại món; CSV chỉ sao chép; link kết nối sàn phải tự mở.
+
+**Đã sửa cùng ngày (web):** `WarehousePage.tsx` ép dùng kho của nhóm kể cả khi kho đã tắt; dropdown chỉ có kho hoạt động nên hiện tên kho khác với kho thật gửi đi, và báo nhầm "không còn SKU cần lấy". Nay chỉ theo kho của nhóm khi còn hoạt động, có cảnh báo, ẩn khung rỗng khi có lỗi. `tsc` + 42 vitest đạt; chưa xem trên trình duyệt.
+
+**Sửa tiếp (web):** thêm tab "Đã giao vận" (`shipped` + `delivered`) vì trước đó nhóm đã rời kho không thuộc tab nào; ô chọn nhóm nay hỏi thêm `GET /order-groups?q=` (tìm theo mã đơn sàn, mọi tab) và mở đúng tab. Tab chỉ lấy trong 100 nhóm mới nhất; nhóm cũ hơn tìm bằng mã.
+
+**Mobile (cùng ngày):** thêm mục "Đã giao vận" và tìm mã đơn sàn qua BE (kết quả ở "Ở mục khác"). `flutter analyze` sạch, 184 test đạt.
+
+**Thử thật bằng tài khoản Nhân viên kho (web Edge headless + máy ảo, chỉ xem):** tab "Đã giao vận", tìm mã đơn, mở đơn đã giao, cảnh báo kho tắt đều đúng. **Lỗi phát hiện:** nút "Đổi người" trong `Row` làm màn lấy hàng mobile trắng với mọi đơn còn lấy được (theme đặt nút rộng hết cỡ) — đã sửa, thêm `test/pick_screen_layout_test.dart` (187 test đạt). **Bài học:** test widget phải dùng `theme: buildTheme()` và phải dựng đủ các trạng thái hiện thêm nút. Phần Admin và thao tác quét thật vẫn chưa thử.
+
+**Tab Kho mobile giống web:** hiện sẵn danh sách tồn (Theo ô / Theo lô / Phiếu nhập, chọn kho, lọc khu và còn/hết hàng, tìm hoặc quét mã ô; bấm dòng để nhập thêm/kiểm kê/chuyển ô, xem lô, sổ kho tiếng Việt), thay màn bắt quét ô. `StockScreen` chỉ còn dùng cho chế độ dữ liệu mẫu; menu Admin bỏ mục trùng. 191 test đạt; đã xem trên máy ảo bằng dữ liệu thật, chưa bấm xác nhận thao tác ghi nào.
+
+## 🚚 26/11/2026 — Rà trang Giao hàng: mobile so với web (vai trò Điều phối) — mobile ĐÃ bổ sung cùng ngày (chưa commit), lỗi web chưa sửa
+
+Thử bằng tài khoản Điều phối trên web (Edge headless) và máy ảo, chỉ xem. Mobile CHƯA đủ.
+- **Thiếu:** 9 tab trạng thái (mobile chỉ 2; mục "Đang giao" trộn cả đã giao/đã hủy, mặc định "Của tôi" nên trống vì 0/23 vận đơn có `shipperId`); tìm/quét mã; sửa địa chỉ người nhận + cập nhật báo giá khi tạo vận đơn; chọn shipper đơn hỏa tốc (mobile tự gán người đang đăng nhập); ghi chú lúc tạo; xử lý riêng đơn Tiki; thao tác hãng GHN (mô phỏng, đồng bộ, nhãn hãng, tạo lại, hủy, sửa địa chỉ, mã từng kiện); chi tiết vận đơn (dòng thời gian, hạn giao, cân, phiếu trả); hẹn lịch lấy; giao chung chuyến + bảng kê chuyến; so chi phí thùng; xem chiến lược/người gửi; nhãn PDF cho nhóm chưa có vận đơn; xuất CSV, in phiếu bàn giao.
+- **Mobile hơn web:** thẻ vận đơn hiện người nhận, SĐT, địa chỉ, tiền thu hộ; giao thất bại hẹn được giờ giao lại; quét nhãn bằng camera.
+- **Lỗi web phát hiện thêm:** nút "Phiếu đóng gói" hiện cho Điều phối nhưng BE trả 403; vận đơn GHN vẫn ghi điểm đến "Shop tự giao"; giao diện tối, đầu khung "Tổng hợp kiện đang chọn" chữ gần như không đọc được.
+- `features/admin/shipping_admin_screen.dart` (chỉ Admin) đã có một phần thao tác thiếu, có thể tái dùng.
+
+**Đã bổ sung trên mobile (cùng ngày, không đổi BE/web):** 9 tab trạng thái, tìm/quét mã, "Của tôi" (mặc định TẮT), sao chép CSV, form tạo vận đơn (điền sẵn + sửa địa chỉ, cập nhật báo giá, shipper bắt buộc cho hỏa tốc, ghi chú, đơn Tiki, so chi phí thùng), giao chung chuyến (có giờ hẹn lấy), màn chi tiết vận đơn (tổng hợp, kiện GHN, mô phỏng/đồng bộ/nhãn/tạo lại/hủy, dòng thời gian, phiếu trả, hẹn lấy, nhãn PDF, bảng kê chuyến). "Giao của shop" đơn thường không còn tự gán shipper (giống web).
+**Sửa kèm:** `formatDateTime` mobile không đổi giờ UTC sang giờ máy (thẻ vận đơn, thông báo, yêu cầu hoàn hàng hiện sớm 7 giờ). Thể tích hiện 3 chữ số lẻ (web 2 chữ số, kiện nhỏ ra 0.00).
+**Còn khác web:** chưa có "In phiếu bàn giao"; CSV chỉ sao chép; giao chung chuyến không sửa địa chỉ (BE tự lấy theo đơn); sửa hãng/chiến lược ở màn Admin.
+**Kiểm chứng:** `flutter analyze` sạch, 198 test đạt; máy ảo dữ liệu thật chỉ xem (danh sách, form + địa chỉ + báo giá, chi tiết vận đơn GHN), không lỗi. Chưa bấm thao tác ghi nào trên dữ liệu thật, chưa thử quét camera.
+
+## 🚚 26/11/2026 (tối) — Sửa lỗi web trang Giao hàng + bù phần mobile còn khác web (chưa commit)
+
+**[stated] Việt yêu cầu** sửa lỗi web và làm 6 mục "còn khác web". **[stated] Phiếu đóng gói: giữ quyền BE, chỉ ẩn nút** (không mở cho Điều phối; mục "còn khác web" tương ứng giữ nguyên có chủ đích). Câu "web hiện 2 chữ số, ..., mobile còn khác" ở mục trên được thay bằng mục này.
+
+**Web:** nút "Phiếu đóng gói" chỉ hiện cho Admin/Chủ shop/Kho/Đóng gói; cột Điểm đến hiện địa chỉ gửi hãng hoặc địa chỉ người nhận (đọc thêm `recipientAddress`), nhóm chưa có vận đơn ghi "Chưa tạo vận đơn"; ô xác nhận ghi đúng hãng; sửa đầu khung tổng hợp ở giao diện tối (`teal-shell.css`); tab "Sàn đã kết nối" chỉ hiện cho Admin/Chủ shop; thể tích 4 chữ số lẻ (túi niêm phong 21×21×1 cm ≈ 0,0004 m³, 3 chữ số vẫn ra 0).
+**Mobile:** "Lưu CSV" thành file (`file_picker`); "In phiếu bàn giao" PDF (`pdf` + phông DejaVu trong `assets/fonts/`) gồm bảng dòng đang xem + 2 ô ký (web in cả màn hình bằng trình duyệt); giao chung chuyến điền sẵn + sửa được địa chỉ; "Hãng & người gửi" có lối "Sửa hãng & chiến lược" cho Admin và thêm nút "Thêm hãng mẫu" (Điều phối chỉ xem, như web); thể tích 4 chữ số lẻ.
+**Kiểm chứng:** web `tsc`, 42 vitest, build đạt; xem bằng tài khoản Điều phối (chỉ xem, 0 request ghi). Mobile `flutter analyze` sạch, 201 test đạt, APK build được với 2 thư viện mới. **Chưa xác nhận trên máy ảo:** hộp xem trước phiếu bàn giao (chạm nút chưa thấy mở, chưa rõ nguyên nhân), hộp lưu CSV, form giao chung chuyến, hộp "Hãng & người gửi".
+**Sự cố khi kiểm tra:** 18:06:23 vận đơn GHN `SHP-261119-5C19B7` (mã `LYVLQG`, nhóm `…deaff060b7`) được tạo lại bằng tài khoản Bao_shipper đang đăng nhập trên máy ảo, trong lúc đang kiểm tra "chỉ xem". Script chỉ chạm 1 lần vào giữa màn hình (thẻ báo giá, chỉ chọn dịch vụ), nút tạo nằm ngoài màn hình; màn hình còn đổi tab mà script không làm — chưa xác định được ai/cái gì đã bấm. `CARRIER_MODE=ghn_staging`. Chưa hủy (chờ Việt quyết). **Bài học:** phím Back không đóng được form ở lần đó và script chạm tiếp mà không kiểm màn hình trước; khi thử trên dữ liệu thật phải chụp và xác nhận màn hình sau mỗi bước rồi mới chạm tiếp.
+
+## 📦 26/11/2026 — Rà vì sao đơn kính + túi xách + quần bị chọn thùng quá to (CHỈ phân tích, chưa sửa)
+
+Nhóm `…ace3aeba0e`: BOX-LT cắt còn 50×40×10, lấp 12%. Nguyên nhân chính là **dữ liệu**: `QUANDAI-006-TRANG-M` khai 32×26×**0,5** cm và bật "đã gập đôi trong túi zip" nên engine không gập thêm (`units.ts`); rộng 26 cm > lòng BOX-M 25 cm (hụt 1 cm). Chạy bộ giải trong bộ nhớ: tắt cờ gập túi → BOX-M 35×25×10, lấp 28%; thử số đo giả định 25×24×4 → BOX-M cắt 11 cm, lấp 46%, quần ở đáy, kính nằm trên quần; thêm cỡ 33×28×12 → không đổi; thêm 36×36×10 → lấp 19%. Túi xách không được đặt lên quần do luật `mayRestOn` (chốt 16/11, `PACKAGING_STANDARD.md`). Khối xốp trông như lòi ngoài thùng trong ảnh nhiều khả năng do vách trong suốt (toạ độ nằm trong lòng thùng; chưa dựng lại để xác nhận). **Chờ Việt chốt** hướng làm.
+
+
+**26/11 (tiếp) — Việt: mục tiêu là nhân viên nhìn vào biết ngay đây là cách đóng tối ưu; yêu cầu nêu việc cần chỉnh (chưa code).** Đã đề xuất: (1) dữ liệu số đo + cảnh báo bất thường; (2) chọn thùng/sắp xếp: thêm cỡ thùng, xếp gọn thành một khối để chỗ trống liền nhau, xem lại hướng đặt và sàn cắt hạ 10 cm, luật hàng cứng trên quần (cần chốt); (3) khung 3D: vách trước mờ, góc nhìn từ trên, vật chèn nằm đúng chỗ trống, ghi kích thước và mức cắt hạ; (4) bảng giải thích cạnh 3D: thùng nhỏ hơn hụt bao nhiêu cm, mức lấp đầy tốt nhất đạt được, nhãn tối ưu nói đúng phạm vi (số kiện + giá thùng, không phải ít khoảng trống nhất). Lưu ý: với số đo hiện tại và luật hiện hành, thùng đo ni (34×35×10) cũng chỉ lấp 21%, nên mốc 80% không đạt được.
+
+**26/11 (tiếp) — Bảng thống nhất số đo:** đã lập (40 bản ghi đang bán, 3 đã đo) rồi xóa 2 file theo yêu cầu Việt; quy ước đo và thuộc tính đề xuất CHƯA chốt. **Đính chính mục 2 ở trên:** BE đã có cảnh báo độ dày quần áo theo GSM (`garment-thickness.ts`, lệch > 50%); quần dài ước tính 0,8 cm nên 0,5 cm không bị cảnh báo — công thức này là giả định chưa hiệu chỉnh.
+
+**26/11 (tiếp) — Mobile: ẩn sơ đồ 2D theo lớp** (Việt yêu cầu) ở màn xem kế hoạch, "Xem cách xếp" và phần dự phòng khi trang 3D lỗi; xóa `parcel_layer_view.dart`, giữ nút "Xem 3D" + "Hướng dẫn". Hệ quả: không còn hình xếp khi offline / web không chạy.
+
+**26/11 (tiếp) — Web: tách trang Nhóm đơn / Đơn hỏa tốc / Thiếu hàng** (Việt yêu cầu): `/app/order-groups`, `/express`, `/shortage` (chung `OrderGroupsPage` với prop `view`, chung quyền `order_groups`, BE không đổi). Bỏ bộ nút lọc Tất cả/Hỏa tốc/Thường và "Chỉ nhóm thiếu hàng". Nhóm đơn vẫn liệt kê TẤT CẢ (giữ nhãn); đặt Hỏa tốc ở Nhóm đơn. Thiếu hàng = `stock_shortage` ∪ `partial_needs_review` (gọi 2 lần rồi gộp, mỗi lần BE tối đa 100). Link Tổng quan + thông báo chủ shop trỏ đúng trang. Test `order-groups-views.test.tsx`; chưa xem bằng mắt.
+🔄 **ĐÃ THAY ĐỔI (01/12/2026, Việt yêu cầu): web gộp lại còn MỘT trang**, mọi vai trò. Hàng lọc "Hỏa tốc" / "Thiếu hàng" (bật cùng lúc được) nằm trên 13 tab: Tất cả + 12 trạng thái xử lý. Bộ lọc lưu trên địa chỉ `?status=&express=1&shortage=1`; `/express` và `/shortage` chuyển hướng sang bộ lọc tương ứng; menu còn mục "Nhóm đơn", mang số nhóm thiếu hàng. Mỗi tab hỏi BE đúng trạng thái (BE trả mặc định 100 nhóm); tab không có số đếm vì BE chưa có API đếm theo trạng thái; tìm kiếm chỉ trong bộ lọc đang chọn. Cảnh báo chờ quyết định hiện theo trạng thái nhóm, phần đặt Hỏa tốc luôn có. Tổng quan + thông báo trỏ vào bộ lọc. Mobile vẫn 3 màn. Kiểm chứng: `tsc`, eslint, vitest 107/107, build; chụp Edge headless + API giả (sáng, tối); chưa thử dữ liệu thật.
+**01/12/2026 (tiếp) — chỉnh bố cục đầu trang Nhóm đơn:** tab trạng thái nằm một dòng (chữ 12 px dưới 1536 px, dưới ~1280 px thì cuộn ngang và tự cuộn tới tab đang chọn, kể cả sau khi phông web tải xong); nhãn rút thành "Chờ quyết định", "Chờ chấp nhận"; ô tìm + Hỏa tốc + Thiếu hàng chung một thanh; số liệu nhanh chuyển vào đầu thẻ "Danh sách nhóm" (ẩn "0 hỏa tốc", bỏ câu gợi ý lặp); sửa lỗi bảng gần như biến mất ở màn 390 px. Đo: đầu bảng 422 → 294 px ở 1366 px.
+
+**26/11 (tiếp) — Mobile: tách Nhóm đơn / Đơn hỏa tốc / Thiếu hàng** như web (menu "Thêm" của Admin, `OrderGroupsScreen(view:)`, `fetchViewGroups`). Bỏ chip lọc ưu tiên; Thiếu hàng không có chip trạng thái và chi tiết mở từ đó không đặt hỏa tốc. Test `order_groups_views_test.dart`. Chủ cửa hàng trên mobile chưa có màn danh sách nhóm đơn.
+
+**26/11 (tiếp) — Mobile: Chủ cửa hàng khớp web** (Việt yêu cầu): tab Tổng quan, Duyệt hoàn, Lịch sử, Thêm, Thông báo; "Thêm" = `storeOwnerSections` lọc theo `/role-permissions/me`. Dùng chung màn Admin, ẩn theo `isStoreOwnerProvider` đúng @Roles BE: nhóm đơn (ẩn liên kết, quyết định lấy thiếu, nhả giữ chỗ), đồng bộ đơn + vật liệu chỉ xem, trả hàng (ẩn xử lý cách ly), nhân viên (chỉ nghỉ phép), cài đặt (ẩn AI, thêm "Người gửi trên nhãn"). Chưa thử với tài khoản Chủ cửa hàng thật.
+
+**27/11 — Mobile: trang giới thiệu đã GỠ** theo yêu cầu Việt ngay trong ngày (đã làm màn `/welcome` giống web `/` rồi bỏ). Mobile chưa đăng nhập vào thẳng màn đăng nhập như trước. Ghi nhận còn lại, chưa kiểm trên máy thật: màn đăng nhập tràn 12 px ở bề ngang 360 trong môi trường test (phông test rộng hơn phông thật).
+
+**27/11 — Mobile: trang Đóng gói viết lại cho giống web** (Việt yêu cầu "giống hoàn toàn bên fe"). `mobile/lib/features/packing/`: `packing_logic.dart` (quy tắc + nhãn chép từ web — sửa web thì sửa cả đây), `packing_api.dart`, `packing_screens.dart` (6 tab, tìm mã, Việc của tôi/Tất cả, 10 dòng/trang), `packing_group_screen.dart` (giao người đóng, kẹt SKU, thiếu hàng, hàng cần đóng, kế hoạch + cảnh báo cũ, đổi thùng, tồn thùng, chấp nhận/từ chối/hoàn tác, đóng nhanh), `packing_session_panel.dart`, `rejected_plan_panel.dart`, `plan_widgets.dart` (nguồn thùng, so sánh thùng, hướng dẫn, đánh giá, xem dữ liệu AI). Gỡ mô hình rút gọn + repository giả: **đóng gói không còn chế độ USE_MOCK_DATA**. Giữ khung 3D WebView và hàng đợi quét khi mất mạng. Khác web: 3D/hoạt ảnh mở toàn màn hình; chữ hướng dẫn trong app theo từng món (bước thao tác đầy đủ ở trang nhúng); các ô chọn thành tờ trượt; ảnh tải lên lúc bấm niêm phong; hộp xác nhận khi chấp nhận ghi "Chấp nhận kế hoạch với thùng…" (web ghi "Đổi sang thùng…" kể cả khi chấp nhận — nên sửa web). Lỗi tự bắt: chi tiết nhóm trả người nhận ở `recipient.fullName`. 232 test đạt, analyze sạch; **chưa thử với dữ liệu thật** (chưa có tài khoản Nhân viên đóng gói trên máy ảo).
+
+**27/11 — Rà giao diện mobile (vai trò Nhân viên đóng gói, máy ảo, CHƯA SỬA):** lỗi: (1) thông báo: huy hiệu 114 nhưng đầu danh sách ghi "30 chưa đọc" (chỉ đếm trang đã tải, `notifications_screen.dart`); (2) đóng gói không mở được nhóm từ thông báo (nút "Mở nhóm đơn" và `routeForPush` chỉ cho người lấy hàng); (3) chip đang chọn nhạt hơn chip không chọn (chưa có `chipTheme`); (4) hộp chi tiết thông báo hiện "Liên quan: order_group <id>". Cải thiện: phần đầu hàng đợi chiếm gần nửa màn (thanh "Đã đồng bộ" thường trực), 6 tab cuộn ngang, thẻ chỉ có mã hex, thùng cần dùng nằm sau cảnh báo, lặp tên thùng / vật tư / nút "Hướng dẫn", chữ hướng dẫn lặp SKU "(SKU#1)", thẻ giải thích push luôn chiếm chỗ. Dữ liệu: tên thùng chứa "mm lọt lòng" trái quy ước cm. Chưa xem: vai trò khác, nền tối, màn 3D, máy hẹp thật.
+
+**27/11 — ĐÃ SỬA các mục rà giao diện mobile ở trên (Việt yêu cầu "thực hiện điều chỉnh"):** số chưa đọc lấy từ `unread-count`; đóng gói mở được nhóm từ thông báo/push (`/packing/:groupId`, `routeForPush(canPack:)`); `chipTheme` tô màu chính cho chip đang chọn; bỏ dòng "Liên quan", rút mã 24 ký tự còn 8 (`shortenIds`). Hàng đợi: ẩn thanh đồng bộ khi không có việc, 6 tab nhãn ngắn xuống 2 hàng, thẻ thêm người nhận / mã đơn / món (`groups[]` của `/packing-plans/summary`, tìm được theo các trường đó). Chi tiết: kiện + thùng lên trên hàng cần đóng, thay đổi danh mục thu gọn, bỏ tên thùng và vật tư lặp, vật tư thành dòng chữ, nút web đổi tên "Từng thao tác", hướng dẫn bỏ "(SKU#n)" lặp và in đậm mã. Thẻ push thu gọn, thẻ chưa đọc nhạt hơn. Các thay đổi bố cục này làm mobile KHÁC web. Chưa sửa: tên thùng chứa "mm" (dữ liệu). 232 test đạt; chưa xem lại bằng mắt (máy ảo bị đăng xuất).
+
+**27/11 — Web: làm lại hộp "Báo thiếu hàng" (`components/warehouse/ReportMissingDialog.tsx`).** Lỗi cũ: SKU đã lấy đủ vẫn mở được hộp với số thiếu 1 (BE trả 400 `MISSING_REPORT_INVALID`), không chặn trên, lỗi gửi hiện sau lớp phủ. Nay chỉ chọn SKU còn thiếu, số 1..còn cần, hết SKU thiếu thì khoá nút. Giới hạn BE ghi nhận (chưa sửa, chờ chốt): mỗi lần chỉ 1 SKU (nhóm dừng ngay); số `missing_quantity` chỉ để ghi nhận — decide-partial tính phần giao thiếu theo số ĐÃ LẤY; không chỉnh tồn kệ; không báo được món đã quét. Web + mobile CHƯA làm checklist mục 23 (`customerConfirmation`, AOFP-352).
+
+**27/11 — Web: phiên đóng gói tràn ngang.** Ô "Món bị sự cố" ghi `SKU · SKU#n` nên select rộng quá cột, sinh thanh cuộn ngang. Nay nhãn "SKU · cái n"; tách thành 2 khung gập "Đổi sang thùng khác" và "Món có vấn đề? Báo sự cố", ô có nhãn, `w-full min-w-0` (`PackingSessionPanel.tsx`).
+
+**27/11 — Mobile theo kịp AOFP-344/346/348.** (1) Sửa lỗi: lưu luật vật tư trên mobile không gửi `target_fill_ratio`/`unit_fill_ml` nên có luật chèn kín thì mọi lần sửa/xoá bị BE từ chối; nay gửi đủ, có cách tính "Chèn kín theo thể tích" và câu diễn giải (`features/admin/material_rules.dart`). (2) Form thùng có FEFCO + số lớp. (3) So sánh thùng hiện `rankReason`, tô vàng dòng điểm cao hơn mà xếp sau. (4) Gợi ý mã đổi sang CTN-xxx. Gập tư đã có sẵn qua trang web nhúng. Test `test/packing_catalog_updates_test.dart`.
+
+## 🎨 Nhật ký 29/11/2026 — Đồng bộ giao diện web, issue #240 (AOFP-361): đợt 1 + 2
+
+**Nguồn:** issue GitHub #240 của thimao12 (repo công khai, đọc qua API). Việt yêu cầu "điều chỉnh giao diện theo". Lượt này làm đợt 1 (token) và đợt 2 (thành phần). **Chưa làm:** đợt 3 (gộp 2 sidebar, topbar), 4–5 (chuyển màn cũ), 6 (lint CI).
+
+**Đợt 1:** `fe/src/styles/tokens.css` là nguồn màu (sáng + tối), giữ bảng màu đã chốt 04/11; `@theme inline` nên đổi biến theo vùng (sidebar) có tác dụng với lớp token. Tên cũ `--ls-*`, `--app-*`, `--brand*`, `--shell-*` còn là bí danh tới đợt 6. **Lỗi có sẵn đã sửa:** `@theme` cũ tính màu ở `:root` nên biến đặt cho vỏ app không áp vào `bg-surface-1`/`text-ink` (chế độ tối lẫn thẻ xám lạc tông); `bg-surface`, `bg-surface-sunken` được dùng nhưng chưa khai báo. Chưa gộp `--ed-*` (trang giới thiệu) và biến của `login-scene.css`.
+
+**Đợt 2:** `components/ui/` đổi tên PascalCase; mới: Spinner/Skeleton, Field, Input/NumberInput/Textarea, Select (trên Radix DropdownMenu, tìm không dấu), Checkbox/Radio/Switch, Modal/Drawer, Toast (`ToastProvider` ở App), Tooltip, EmptyState, Alert, Pagination, PageHeader, StatusBadge; viết lại Button, Card, Table, Tabs, ConfirmDialog. Trang mẫu `/ui` chỉ khi dev. Không thêm thư viện. Quy tắc: `GUIDE_DOC/UI_GUIDELINES.md`.
+
+**Ảnh hưởng màn cũ:** nút mặc định cao 36 px (trước tối thiểu 40), chữ ô bảng/ô nhập 14 px (trước 12); đã bỏ lề `mr-*` của 43 icon trong `Button`; `MarketplaceOrdersView` dùng `TabsList variant="segmented"` (bỏ lớp màu riêng); 2 trang đổi nền sang `bg-surface-sunken`. Màu theo bước vẫn giữ trong StatusBadge (khác spec "5 tone").
+
+**Kiểm chứng:** `tsc -b`, `vite build`, vitest 70/70 (thêm `ui-components.test.tsx`); eslint 19 lỗi/cảnh báo bằng mức trước khi sửa. Xem bằng Edge headless + API giả (sáng/tối, một số màn); **chưa** xem với dữ liệu thật, chưa xem hết các màn và các hộp thoại của màn cũ.
+
+**Cần hỏi thimao12:** bảng hiện trạng ghi "3 hệ biến CSS" nhưng liệt kê 4; issue nhắc AOFP-354/355/356 trong khi git đã dùng 3 mã này cho việc khác.
+
+### Đợt 3 + vá đợt 1–2 (29/11/2026, issue #240)
+
+**Lỗi do đợt 1–2 gây ra, đã sửa:** (1) `ConfirmDialog` chuyển sang Radix khoá chuột cả trang → hộp "Phiên đăng nhập đã hết hạn" tự viết hiện lên nhưng không bấm / gõ được (kẹt nếu hộp xác nhận đang gửi). Nay `SessionExpiredDialog`, `MfaDisabledNotice` dựng trên `Modal` (`dismissible={false}`, `layer="system"`); test tái hiện `ui-system-dialogs.test.tsx`. (2) `Modal` canh giữa bằng transform giam lớp `fixed` bên trong; câu hỏi "bỏ thay đổi" còn lại khi mở lại. (3) `Button` `shrink-0` làm nút `flex-1` không co. (4) `Tooltip` gắn `aria-describedby` sai phần tử. **Quy tắc rút ra:** thay hộp thoại tự viết bằng Radix thì phải rà mọi lớp phủ tự viết có thể hiện đè lên nó.
+
+**Đợt 3:** một `Sidebar` dùng chung (xoá `PortalSidebar`, `AdminSidebar`, `lib/app-chrome.ts`; danh mục ở `lib/nav-config.ts`, quyền xem giữ nguyên), gỡ ~37 luật CSS cũ của sidebar / topbar; tên, hồ sơ, sáng / tối, đăng xuất chuyển lên menu ảnh đại diện ở thanh trên (Admin nay có lối vào Hồ sơ); thanh trên và bảng thông báo dùng token; bỏ nhãn "Hệ thống ổn định" (chữ viết cứng, không kiểm gì) và prop `variant`. Sửa lỗi có sẵn: chữ viết tắt tên ở menu Admin tách bằng `/s+/`. Sửa kèm: kéo rộng cửa sổ khi ngăn menu đang mở thì đóng hẳn. **Chưa làm:** ô chọn kho trên thanh trên (đổi hành vi nghiệp vụ), số đếm trên menu (chưa có nguồn số), lề trang chung (đợt 4–5).
+
+**Kiểm chứng:** `tsc -b`, build, vitest 77/77, eslint 18 (trước đợt 1: 19). Edge headless + API giả: Admin và Chủ cửa hàng, thu gọn + chú thích, màn 390 px, menu tài khoản → huỷ đăng xuất không kẹt chuột, bảng thông báo, hộp hết phiên; đo 20 trang không nút nào cắt chữ (dữ liệu giả gần như rỗng nên nút chỉ hiện khi có dữ liệu chưa được đo). Chưa xem với dữ liệu thật, chưa thử trang nhúng của mobile.
+
+### Sửa sau khi Việt bấm thử bằng dữ liệu thật (29/11/2026)
+
+- **Lỗi do đợt 2:** nút phân trang mới to hơn nút cũ nên nút "Sau" tràn khỏi cột Hàng đợi 240 px ở trang Đóng gói. `Pagination` nay co theo bề rộng khung chứa (`@container`): dưới 20rem nút chỉ còn mũi tên, chữ giữ cho trình đọc màn hình. **Bài học:** phép đo "nút cắt chữ" không bắt được phần tử tràn khỏi khung cha; phải đo cả hai.
+- **Trang Lấy hàng:** nhãn vị trí kệ (và nhãn chưa gán ô) dùng token `success`/`warning` thay màu cố định bị sáng chói ở nền tối; ô quét hiện "Quét hoặc nhập <mã ô>" cỡ nhỏ, nhạt để không bị tưởng là mã đã quét.
+- Nhận xét nền tối còn để cho đợt 4: nhiều màu nhấn trên một màn (xanh dương của bước lấy hàng lấn màu chính), thẻ/nền 1,17 và viền/thẻ 1,55 (khó phân lớp), nút khoá `−`/`+` rất mờ.
+
+- **Mã ticket (29/11):** đợt 1–3 dùng **AOFP-361** (Việt chốt mã riêng) vì AOFP-353 đã dùng cho commit khác (c54ebf1); AOFP-357..360 là issue của thimao12 (#244–#247). Nội dung commit / issue / PR viết bằng tiếng Việt (Việt yêu cầu).
+
+### Đợt 4 — nhóm 1: Nhóm đơn (29/11/2026, nhánh `feature/AOFP-362-ui-dot-4`)
+
+- PR #249 (đợt 1–3) đã merge vào `main`; #248 đóng, #240 còn mở.
+- `OrderGroupsPage` (3 trang) + `GroupOpsPanel` chuyển hết sang `components/ui`: đo theo luật mục E còn **0** (màu thô, `dark:`, cỡ px, hex, biến cũ, `button/select/input/table` thô, `animate-spin`). Logic, API, câu chữ test kiểm giữ nguyên.
+- Đổi hành vi: `window.confirm` (bỏ liên kết, nhả giữ chỗ) → `ConfirmDialog`; trạng thái thô (`picking`, `pending`) → `StatusBadge`; dòng bảng chọn được bằng Tab + Enter; toast dùng `useToast` (test render trang phải bọc `ToastProvider`); nút "Đặt Hỏa tốc" dùng màu chính thay màu cam.
+- `TableHead` thêm `whitespace-nowrap`. Verify: tsc, build, vitest 80/80 (+3), eslint 18 như trước; xem 3 trang sáng/tối với dữ liệu giả, không cuộn ngang từ 1366 px. Chưa xem với dữ liệu thật.
+- Còn lại đợt 4: Kho (~9.300 dòng), Đóng gói (~6.850), Giao hàng (~2.900).
+
+### Đợt 4 — nhóm 2 (Kho), màn 1: Lấy hàng (29/11/2026)
+
+- `WarehousePage`, `ReportMissingDialog`, `WarehouseReturnsPanel` chuyển sang `components/ui` + token: đo theo luật mục E còn **0**. Logic, API, câu chữ test kiểm giữ nguyên. Nút bước lấy hàng đổi từ xanh dương (`--stage-pick`) sang màu chính để màn chỉ còn một màu nhấn.
+- Đổi hành vi: `window.confirm` (SKU đã ở ô khác) → `ConfirmDialog` chờ người dùng chọn rồi mới gửi lại; thông báo nổi tự viết → `useToast`; lớp phủ phân công → `Modal`. Sửa lỗi có sẵn: hộp chọn khay không thấy khay đang chọn (màu người nhận đè viền và nền) → thêm vòng viền.
+- `WarehouseScannerModal.tsx` **không được nơi nào import** (có kết quả đóng gói giả viết cứng) — chưa chuyển, chưa xoá, chờ Việt quyết.
+- Verify: tsc, build, vitest 82/82 (+2 test xác nhận ô khác), eslint 18 như trước; xem sáng/tối, hộp phân công, báo thiếu, ô chọn nhóm, thẻ Hoàn hàng, màn 390 px với dữ liệu giả. Chưa xem hộp chọn khay / hoàn tất lấy hàng bằng mắt, chưa thử với dữ liệu thật hay máy quét. Chưa commit (mã AOFP-362 còn tạm).
+
+### Đợt 4 — nhóm 2 (Kho), màn 2 và 3: Tồn kho, Cấu hình kho (29/11/2026)
+
+- Việt đồng ý xoá `WarehouseScannerModal.tsx` (bản dựng thử, không nơi nào dùng, không tài liệu nào quy định) → đã xoá cùng `scannerOpen` / `setScannerOpen` trong portal context.
+- Chuyển `WarehouseInventoryPage`, `AdminWarehousePage`, `CatalogPanels` sang `components/ui` + token; cả nhóm Kho còn **0** vi phạm mục E (4 mã hex trong `CatalogPanels` là giá trị mặc định của ô chọn màu sản phẩm, là dữ liệu). Đính chính màn Lấy hàng: 4 khung ảnh dùng chung (`GroupSealPhotos`, `PhotoThumbs`, `ProofPhotoPicker`, `CameraCapture`) trước đó chưa đo — nay đã chuyển cùng `ReceiptEvidencePanel`. `CameraCapture` thành `Modal` (bấm nền cũng đóng, như nút Xong; trang Giao hàng đang dùng chung).
+- Hết `window.confirm` trong nhóm Kho: hook mới `components/ui/use-confirm.tsx` (Cấu hình kho 15 chỗ, thao tác xoá hẳn / tắt SKU nút đỏ); Tồn kho và khung Hoàn hàng dùng `ConfirmDialog` chờ người chọn. Thông báo nổi của Cấu hình kho dùng `useToast`. Logic, API, nội dung câu hỏi giữ nguyên. Danh sách chọn ô khi gán SKU: nhóm theo khu (`optgroup`) nay thành chữ phụ bên phải mỗi dòng.
+- Verify: tsc, build, vitest 86/86 (+6 test xác nhận: hoàn hàng, chuyển ô vượt sức chứa, xoá hẳn kho), eslint 18 như trước; chụp Edge headless + API giả các tab, sáng/tối, 390 px. Chưa thử với dữ liệu thật, chưa thử camera thật, chưa bấm từng hộp xác nhận trong 15 chỗ. Chưa commit.
+
+## 📱 Nhật ký 29/11/2026 — Mobile theo kịp BE: giao thiếu chờ khách, hồ sơ SKU gộp sàn (AOFP-367)
+
+**Sửa (chỉ `mobile/`):** (1) `customerConfirmation` (AOFP-352): màn Đóng gói + chi tiết nhóm Admin hiện hạn chờ, ẩn "Giao phần có sẵn", giữ "Lấy lại"; câu báo sau khi giao đọc từ phản hồi BE (`packing_api.decidePartial` nay trả nhóm). (2) Câu báo "Lấy lại" ghi sai `awaiting_packaging`; BE đưa nhóm về `picking`. (3) Hồ sơ SKU: liệt kê `platforms[]`, ngừng dùng / dùng lại phải xác nhận (BE áp mọi sàn, kể cả sàn bị bộ lọc ẩn), thêm lựa chọn riêng một sàn (`only_this`). (4) `MOBILE_UPDATE_CHECKLIST.md`: bỏ ô trạng thái cũ bị chồng ở 6 dòng, trả lại cột Đợt.
+
+**Kiểm chứng:** `flutter analyze` sạch, 242 test đạt (thêm `partial_and_retire_test.dart` + 1 test ở `packing_screens_test.dart`). **Chưa** thử trên máy ảo / dữ liệu thật.
+
+**Còn lại:** app chưa gửi `include_retired` nên không mở lại được SKU đã ngừng (dùng web). Web chưa làm `customerConfirmation` (`FE_UPDATE_CHECKLIST.md` mục 23). Mã đợt mobile này: AOFP-367.
+
+### Màu nhãn mobile khớp web (29/11/2026, AOFP-367)
+
+- App Flutter nằm ngoài issue #240; bảng màu nền / chữ / viền / bước đã trùng web từ trước. Việt đồng ý sửa 2 điểm lệch.
+- `Pill`: chữ và icon dùng `AppColors.onTint` (68% màu pha đen / trắng, đúng `.tone-*` của web). Trước đó nền sáng chỉ đạt 2,65 (cảnh báo), 3,09 (thành công), 3,75 (lỗi).
+- `shared/status_colors.dart`: chép 4 bảng của `fe/src/lib/stage-colors.ts` (đã so khớp bằng script; sửa web thì sửa cả đây). Nhãn trạng thái nhóm đơn / đơn / vận đơn / phiếu trả dùng theo bước; "Đang giao" từ màu lấy hàng sang màu giao hàng, "Giao thất bại" sang đỏ, "Đang hoàn về kho" sang màu hoàn hàng.
+- Màu cam viết cứng gom về `AppColors.express` / token sẵn có. `OrderDetail` thêm `statusCode`.
+- Chưa làm: bảng màu màn đăng nhập (`login_palette.dart`) còn kiểu cũ; trạng thái kiện đóng gói giữ cách tô cũ.
+- Kiểm chứng: analyze sạch, 246 test (có test tương phản ≥ 4,5 cả sáng và tối). Chưa xem bằng mắt trên máy.
+
+### Số đếm trên menu: mục Thiếu hàng (29/11/2026, AOFP-366)
+
+- Đối chiếu `main` (0b04bf5, PR #252 của thimao12, AOFP-353): ô chọn kho đã lên thanh trên (Lấy hàng, Tồn kho) và lề chung `portal-gutter` đã xong; số đếm mới có API `GET /order-groups/shortage-count`, web chưa dùng.
+- Đã nối web: `getShortageCount`, `hooks/useShortageCount.ts`, `Sidebar` (`SHORTAGE_PATH`). Chỉ gọi khi tài khoản thấy mục menu; quyền API theo trang `order_groups`, không theo vai trò. Thao tác xong ngay trên trang thì số đổi ở lần đổi trang hoặc sau tối đa 1 phút.
+- Kiểm chứng: tsc, 97/97 vitest (+6), build đạt; eslint 18 lỗi cũ, file mới sạch; chụp Edge headless + API giả (menu mở và thu gọn). Chưa thử với BE và dữ liệu thật.
+
+### Đợt 4 — Đóng gói + Giao hàng (29/11/2026, AOFP-366)
+
+- [stated] Việt chọn phạm vi "Đóng gói + Giao hàng" (không làm đợt 5–6, không thêm số đếm menu khác).
+- Đã chuyển: `PackagingWorkbench`, `PackingSessionPanel`, `RejectedPlanPanel`, `Packing3DBoxViewer`, `BoxComparisonTable`, `GuideFeedback`, `GuideSteps`, `BoxSourceFields`, `SealPhotoPicker`, `PackagingMaterialsPage`, `ShippingPage`, `MarketplaceFulfillmentBlock`. Không đổi API / nghiệp vụ. Xoá CSS không còn dùng (`.pack-tabs*`, `.pack-aside-tabs*`, `.ship-foot-btn*`). Token mới `stage-3d*`.
+- Đổi hành vi: hỏi "Từ chối kế hoạch" dùng hộp xác nhận chung; thông báo nổi dùng `useToast` (sửa lỗi cũ: thông báo sau khi đánh giá hướng dẫn không tự tắt); hộp thao tác giao hàng nay đóng được bằng Esc / bấm nền, có hỏi trước khi bỏ dữ liệu đã nhập; ô chọn hãng thành ô chọn chung.
+- Bài học khi sửa hàng loạt bằng script: thay theo số dòng đã làm mất 2 dòng hiện lỗi ở `RejectedPlanPanel` (tsc bắt được); mốc cắt đoạn phải neo đầu dòng. Sau khi sửa phải so chuỗi / trình xử lý / `disabled` với bản gốc.
+- Kiểm chứng: tsc, 97/97 vitest (2 test phiên đóng gói đổi cách chọn trong ô chọn), build đạt; eslint 18 như trước; Edge headless + API giả: hàng đợi đóng gói sáng/tối, hộp từ chối, phiên đóng gói, vật liệu + hộp thêm thùng, giao hàng sáng/tối + hộp bắt đầu giao. Chưa bấm thao tác ghi nào, chưa thử dữ liệu thật; hộp giao thất bại / ảnh bằng chứng chưa xem bằng mắt.
+- Còn lại của issue #240: đợt 5 (màn còn lại), đợt 6 (lint CI, xoá bí danh biến cũ).
+
+### Đợt 5 + 6 — Màn còn lại, lint chặn, gỡ bí danh (29/11/2026, AOFP-366)
+
+- [stated] Việt: "thực hiện luôn các đợt còn lại".
+- **Đợt 5:** Tổng quan, Đơn (danh sách, chi tiết, ngăn bên), Trả hàng, Đồng bộ đơn, Quy tắc đóng gói, Nhân viên, Lịch sử, Hồ sơ, Admin (người dùng, phân quyền, kết nối sàn), thanh trên, menu, trang nhúng chuyển sang `components/ui` + token. Hành vi đổi: hộp tạo người dùng / mật khẩu tạm và ngăn chi tiết đơn dùng `Modal` / `Drawer` chung (đóng bằng Esc), ngắt kết nối shop hỏi bằng hộp trong app, ô chọn cùng một kiểu.
+- **Đợt 6:** sửa 18 lỗi lint cũ; thêm `fe/eslint.ui-rules.js`; bỏ `continue-on-error` của bước lint FE trong CI; xoá bí danh `--ls-*/--app-*/--brand*/--shell-*` và tên lớp cũ. Màn đăng nhập giữ bộ `--ls-*` riêng.
+- Sửa lỗi lint không dùng `eslint-disable` cho code đang chạy: reset state chuyển sang lúc render, lời chú cú ở màn đăng nhập tính từ trạng thái, `boxSourceError` sang file riêng, phím tắt trang Giao hàng gắn lại mỗi lần render. Kèm sửa: ảnh đại diện trang giới thiệu không còn giữ tên của phiên trước.
+- **Làm nốt mục E (Việt yêu cầu, sau khi đối chiếu issue thấy luật còn thiếu):** 44 vòng xoay tự viết → `Spinner`; màu theo bước gom vào `STAGE_COLOR`; thêm luật `animate-spin`, `fixed inset-0`, mã hex, `var(--ed|--stage)`; hex còn lại là dữ liệu (cảnh 3D, ô chọn màu, bản in) có `eslint-disable` kèm lý do. Báo cáo "xong cả 6 đợt" trước bước này là nói quá.
+- **CI:** `main` chưa bật bảo vệ nên lint lỗi không khoá nút merge, nhưng job `image` cần job `fe` → code lỗi lint vào `main` thì không build / deploy cả hệ thống (kể cả BE). Chạy thử job FE trên bản clone sạch (Windows, Node 26) đạt; chưa chạy trên GitHub (Ubuntu, Node 22).
+- Ngoại lệ ghi ở `UI_GUIDELINES.md`; mục "Phạm vi chờ chốt": luật còn loại trang giới thiệu, màn đăng nhập (một phần), file không dùng — rộng hơn issue cho phép, cần thimao12 đồng ý. File không nơi nào dùng (`AuthLayout`, `AuthInput`, `layout/Header`, `Hero3DCanvas`) chưa xoá.
+- Kiểm chứng: tsc, `eslint .` 0 lỗi (file thử xác nhận luật bắt được), 97/97 vitest, build đạt. So ảnh trước / sau khi gỡ bí danh trên 12 trang sáng + tối (Edge headless + API giả): không thấy đổi bố cục hay màu; phần lệch là khử răng cưa chữ, giờ quá hạn và thời điểm chụp. Thử đủ lời thoại cú ở màn đăng nhập. Chưa thử với BE và dữ liệu thật; chưa chạy workflow CI trên GitHub.
+- **Bài học:** công cụ đo nợ tự viết đã bỏ sót 23 chỗ (cỡ chữ px, hex, `.ts`); luật lint mới là thước đo chuẩn. Biểu thức trong bộ chọn của luật `no-restricted-syntax` bị mất dấu gạch chéo ngược.
+
+### Gộp `main` (AOFP-357/358/359/363) vào `feature/viet_ui` (30/11/2026)
+
+- Xung đột 3 file (`PackingRulesCard`, `BoxComparisonTable`, `ShippingPage`): giữ logic đơn vị đo của `main` (`utils/units`, 3 ô "Nặng thật / Kích thước thùng / Tính phí ship theo"), vẽ bằng token và thành phần chung. Chỉ các chuỗi class màu cũ của `main` bị đổi sang token.
+- Kiểm chứng: tsc, `eslint .` 0 lỗi, 100/100 vitest, build, flutter analyze, 248 test mobile. Chưa xem 3 ô mới ở trang Giao hàng bằng mắt.
+
+### Làm nốt issue #240 (30/11/2026)
+
+- **Đính chính:** báo "xong cả 6 đợt" ngày 29/11 là sai — lúc đó chỉ 1 trang dùng `PageHeader`, `/ui` thiếu khung trang + `Field`, còn `rounded-xl`, toast tự viết ở 6 màn, `var(--ed-*)` trong `.tsx`. Nguyên nhân: không đối chiếu từng tiêu chí nghiệm thu; lint không kiểm các mục này.
+- **Đã làm:** mọi đầu trang dùng `PageHeader` (thêm `eyebrow`, `titleExtra`, `actionsClassName`); bỏ `AdminToast` + toast tự viết, dùng `useToast` (lỗi nay tông đỏ, nhắc nhập thiếu tông vàng — trước nhiều lỗi hiện khung xanh); `Button iconOnly` tự có chú thích (`use-tooltip.tsx`); `LoadingSkeleton` cho lần tải đầu; `StatusBadge` thay `Badge` ghép bảng màu; `Pagination` cho trang Nhân viên; màu trang giới thiệu thành lớp `ed-*` (so ảnh lệch 0,00%); `/ui` thêm Sidebar (`previewRole`) + PortalTopBar + Field; lint thêm cấm `<h1>` và `rounded-xl/2xl/3xl`.
+- **Bắt được khi chụp ảnh (tsc / lint / test đều không thấy):** `/ui` trắng trang vì nằm ngoài `PortalProvider`; Luật gộp đơn tải lỗi vẫn giữ khung chờ; 3 ô cân ở trang Giao hàng quá chật → 2 ô số + hàng kích thước thùng riêng (khác bố cục AOFP-358 của thimao12).
+- **Kiểm chứng:** tsc, `eslint .` 0 lỗi (file thử xác nhận 2 luật mới), vitest, build; kiểm bàn phím + ảnh bằng Edge headless + API giả. Chưa thử dữ liệu thật, CI chưa chạy trên GitHub.
+- **Bài học:** trước khi báo xong một issue, đối chiếu từng gạch đầu dòng nghiệm thu bằng phép đo; sửa giao diện phải xem bằng ảnh.
+
+## 🧭 Nhật ký 01/12/2026 — Rà và tối ưu menu bên (web)
+
+- **Lỗi tìm ra (đo ở 1366×768):** menu Admin cao 832 px, khung 653 px, 3 mục cuối bị khuất mà thanh cuộn đang ẩn; mở bằng link tới trang cuối thì mục đang chọn không thấy; "Cài đặt đóng gói & AI" và "Vật liệu đóng gói" trùng icon; thu gọn menu không được nhớ.
+- **[stated] Việt chọn "Gom thiết lập":** Tổng quan → Đơn hàng → Vận hành kho (theo luồng) → Báo cáo → "Thiết lập" đóng/mở được (Người dùng, Phân quyền, Kết nối sàn, Đồng bộ đơn, Cấu hình kho, Cài đặt đóng gói & AI), tự mở khi đang ở trang trong nhóm. Thay thứ tự nhóm cũ.
+- Vai trò thành dòng phụ dưới tên app (bỏ khung chữ); khung "Kết nối sàn" của Chủ cửa hàng xuống đáy menu; bỏ mục "Hồ sơ & Cài đặt" trong menu (đã có ở menu ảnh đại diện); có dấu mờ + mũi tên khi bên dưới còn mục; bỏ vạch dọc ở mục đang chọn; thu gọn có đường ngăn nhóm.
+- Kiểm chứng: `tsc`, eslint, vitest 111/111, build, bộ dò impeccable; đo 5 vai trò ở 1366×768 không mục nào khuất (mở "Thiết lập" thì menu cuộn, có dấu hiệu). Chụp bằng API giả, chưa thử dữ liệu thật. Mobile không đổi.
+
+## 📊 Nhật ký 01/12/2026 (tiếp) — Gộp Báo cáo vào Tổng quan, tìm nguồn số giả
+
+- **[stated] Việt:** gộp "Báo cáo" vào Tổng quan, không gộp thêm cặp nào; "số giả" là số do dữ liệu chạy thử.
+- 🔄 ĐÃ THAY ĐỔI so với mục menu bên cùng ngày: menu Admin không còn nhóm "Báo cáo"; "Lịch sử thao tác" nằm cạnh "Tổng quan". Chủ cửa hàng cũng vậy (cùng trang). Tổng quan có 2 tab ("Tổng quan", "Báo cáo đóng gói", `?tab=report`), dùng chung khoảng ngày; bảng nhân viên đóng gói chuyển sang tab báo cáo; bỏ các ô báo cáo lặp. `/app/analytics` chuyển hướng vào tab; tài khoản chỉ được cấp Báo cáo vẫn có mục riêng. Xoá `AnalyticsReportPage.tsx`.
+- **Lỗi thật đã sửa:** BE trả `reuseRate`, `recommendationFollowRate` đã là phần trăm nhưng Tổng quan, Báo cáo, Vật liệu đóng gói nhân 100 lần nữa. Tỷ lệ của `/packing/reports/*` là 0–1 (giữ nguyên). "Tiết kiệm bao bì" tính từ trước đến nay, nay ghi rõ.
+- **Nguồn số giả (đọc DB, CHƯA SỬA, chờ Việt quyết):** shop Lazada `200185074242` (shop test, đã ngắt) có 572 đơn / 609 nhóm, 2.245.089.567₫, đều ngày 01/11, không gắn `is_demo` → bị cộng vào Tổng quan. Các shop khác trong 30 ngày khoảng 10,66 triệu. Hướng: gắn `is_demo: true` cho đơn + nhóm của shop này (ghi DB dùng chung) — cần Việt/Thuận đồng ý.
+- Kiểm chứng: `tsc`, eslint, vitest 113/113, build; chụp bằng API giả (sáng, tối, 390 px).
+
+## 🧭 Nhật ký 01/12/2026 (tiếp) — Đưa "Thiết lập" lên đầu menu Admin
+
+- **[stated] Việt:** phần Thiết lập chưa phù hợp, đưa lên đầu menu. 🔄 ĐÃ THAY ĐỔI so với "Gom thiết lập" ở đáy cùng ngày: nhóm nằm đầu menu (trên "Tổng quan"), là một dòng menu có icon bánh răng, mục con thụt vào, có vạch ngăn; vẫn mặc định đóng và tự mở khi đang ở trang trong nhóm.
+
+## 🧹 Nhật ký 01/12/2026 (tiếp) — Bỏ dòng mô tả dưới tiêu đề trang
+
+- **[stated] Việt:** "xóa sub header". Đã bỏ dòng giải thích dưới tiêu đề ở 6 trang web: Phân quyền, Nhóm đơn, Đơn hàng, Tình trạng kho, Nhân viên, Trả hàng (khung chữ). Giữ dữ liệu: sàn + mã shop ở chi tiết đơn, ngày cập nhật ở Tổng quan. Trang mới không thêm dòng mô tả giải thích dưới tiêu đề. Chưa commit (sau PR #263).
+
+## 🧭 Nhật ký 01/12/2026 (tiếp) — Menu bên: đóng/mở đồng nhất, "Thiết lập" xuống cuối
+
+- **[stated] Việt:** đưa "Thiết lập" xuống dưới cùng; mọi nhóm phải đồng nhất (cùng đóng/mở, hoặc cùng chỉ có nhãn). 🔄 ĐÃ THAY ĐỔI so với mục "Đưa Thiết lập lên đầu" cùng ngày.
+- Chọn cách mọi nhóm có nhãn đều đóng/mở (nếu chỉ có nhãn thì menu Admin 17 mục lại bị khuất ở 768px). "Đơn hàng", "Vận hành kho", "Cửa hàng" mở sẵn; "Thiết lập" mặc định đóng, nằm cuối. Nhóm đóng mà chứa "Nhóm đơn" thì số thiếu hàng hiện ở dòng nhóm. Lựa chọn nhớ ở `optipack-nav-groups`.
+- Kiểm chứng: tsc, eslint, vitest 116/116, build; đo ở 1366×768 mặc định không mục nào khuất (mở "Thiết lập" cuộn thêm 24 px). API giả, chưa thử dữ liệu thật. Commit ở AOFP-375.
+- 01/12 (tiếp) [stated]: "Lịch sử thao tác" chuyển xuống cuối menu, ngay trên "Thiết lập" (Admin) và cuối menu các vai trò khác; "Tổng quan" đứng một mình ở đầu.
+- 🔄 01/12 (tiếp) [stated]: "Lịch sử thao tác" nằm DƯỚI "Thiết lập" (mục cuối cùng của menu Admin).
+
+## 📊 Nhật ký 01/12/2026 (tiếp) — Tổng quan bỏ số tiền, tập trung hàng hóa
+
+- **[stated] Việt:** ở Tổng quan bỏ những thứ liên quan tới tiền, làm rõ về hàng hóa (đóng gói được bao nhiêu…).
+- Bỏ: doanh thu đặt hàng / đã giao, giá trị đơn trung bình, phí ship, chi phí đóng gói, tiết kiệm bao bì; chi phí + hao hụt (đồng) ở tab Báo cáo. API vẫn trả số tiền, web không hiện.
+- Thêm "Hàng hóa trong kỳ": đơn nhận → đã đóng gói (kèm số kiện, nhóm) → đã gửi đi → đã giao; biểu đồ và phần theo sàn đếm đơn (`OrderChart` thay `RevenueChart`); hàng dưới: hỏa tốc đúng hẹn, giao lần đầu, vận đơn hoàn về kho, sự cố hàng khi đóng. Lọc theo sàn thì ẩn số kiện và sự cố (báo cáo đóng gói không lọc sàn).
+- Chưa có số **sản phẩm** đã đóng: BE chỉ trả đơn / nhóm / kiện.
+- "Đơn nhận" và biểu đồ vẫn bị phồng bởi 572 đơn shop thử (chưa gắn `is_demo`).
+- Kiểm chứng: tsc, eslint, vitest 116/116, build; API giả. Chưa thử dữ liệu thật. Commit ở AOFP-375.
+- 01/12 (tiếp) [stated]: bố cục khi bấm "Tuỳ chọn" ở Tổng quan — hai ô ngày gộp một cụm "từ – đến" rộng cố định cùng hàng với thanh thời gian (trước bị kéo full dòng, đẩy lệch tiêu đề); ô "đến" không chọn được ngày trước ô "từ", không quá hôm nay.
+
+## 🏷️ Nhật ký 01/12/2026 (tiếp) — Nút "In vận đơn" ở màn Đóng gói
+
+- **[stated] Việt:** chuyển in vận đơn sang vai trò đóng gói; làm trước phần thêm nút bên đóng gói. Nút ở màn Vận chuyển **chưa bỏ**, Điều phối vẫn in được (chờ Việt quyết).
+- FE: `PrintLabelCard` hiện ở nhóm `packed` / `shipped` cho Nhân viên đóng gói, Nhân viên kho, Admin. Chưa có vận đơn (`DOC_SHIPMENT_NOT_FOUND`) thì báo chờ điều phối tạo vận đơn (nhân viên đóng gói không được gọi `/shipments/group/:id` nên không khoá nút trước được).
+- 🔄 BE: thêm `PACKAGING_STAFF` vào `@Roles` của `GET /documents/shipping-label/:groupId` (chỉ đọc). Cần Thuận biết khi review. Mobile chưa đổi.
+- Kiểm chứng: fe tsc, eslint, vitest 118/118, build; be tsc, eslint file sửa, jest documents + guards 37/37. Chưa thử bằng tài khoản thật. Commit ở AOFP-375.
+- **Bổ sung cùng ngày:** chụp màn hình thấy màn Đóng gói không có tab nào chứa nhóm đã đóng nên nút không bấm tới được. Thêm tab "Đã đóng gói" gồm `packed` (Chờ vận đơn) và `shipped` (Đã có vận đơn), tải riêng theo trạng thái, "Việc của tôi" lọc theo người đóng. Tạo vận đơn xong BE chuyển nhóm sang `shipped`, nên nhãn chỉ in được ở nhóm `shipped`. Tab thu chữ 12 px dưới 1536 px để không tràn. Kiểm chứng: tsc, eslint, vitest 118/118, build; chụp API giả (sáng, tối); chưa thử dữ liệu thật. Commit ở AOFP-375.
+
+## 📦 Nhật ký 01/12/2026 (tiếp) — Đóng gói: bỏ tab "Đã lấy hàng", bỏ thùng mới/tái sử dụng
+
+- **[stated] Việt:** bỏ tab "Đã lấy hàng"; xem có cần bỏ dòng đầu thẻ kiện; bỏ phần thùng mới / thùng cũ, "chỉ có thùng dùng được hay không", được chỉnh BE.
+- Tab "Đã lấy hàng" gộp vào "Chờ chấp nhận kế hoạch" (nhóm `picked`: đang tính hoặc bị từ chối, đứng sau nhóm `pending_approval`) để 3 lối xử lý kế hoạch bị từ chối không mất chỗ.
+- Thẻ kiện không bỏ (chỗ duy nhất cho biết lấy thùng nào, đơn nào): bỏ dải xanh tiến độ trùng, đầu thẻ ghi "Kiện i/n · đã quét x/y món", dòng dưới là mã thùng và đơn; kiện đang làm không còn nhãn "Chờ niêm phong".
+- 🔄 ĐÃ THAY ĐỔI so với luật 05/10 và nguồn thùng 21/10: BE bỏ luật "hàng dễ vỡ chỉ dùng thùng mới" (`allow_reused_box_for_fragile` giữ nhưng vô tác dụng, gỡ mã `PACKING_BOX_SOURCE_NOT_ALLOWED`). DB giữ `qty_new` + `qty_reused`; web chỉ hiện tổng "Dùng được", bỏ ô chọn nguồn thùng, công tắc trong cài đặt, mục báo cáo "Thùng tái sử dụng bị thay"; còn cảnh báo "Hết thùng". API `box_source` giữ cho app mobile.
+- Chưa đổi: trang Vật liệu đóng gói (vẫn tách kho tái sử dụng, tỷ lệ tái sử dụng), kiểm hàng hoàn hạng A/B/C, app mobile.
+- Kiểm chứng: be tsc, lint 0 lỗi, jest packing + packaging + packaging-materials 506/506; fe tsc, eslint, vitest 118/118, build; chụp API giả. Chưa thử dữ liệu thật. Chưa commit.
+
+## 📦 Nhật ký 01/12/2026 (tiếp) — Kiểm hàng hoàn: bỏ hạng A/B/C, chỉ còn dùng lại được hay không
+
+- **[stated] Việt:** nhân viên đánh giá thùng dùng lại được hay không; dùng được thì nhập vào tồn ở trang Vật liệu đóng gói; thay xếp hạng A/B/C bằng hai lựa chọn này; mobile chưa chỉnh.
+- Web (`WarehouseReturnsPanel`): hai nút chọn "Dùng lại được, nhập vào tồn" / "Không dùng được, bỏ"; tick "Đã gỡ nhãn" vẫn bắt buộc khi dùng lại (dữ liệu cá nhân). Bỏ ô số lần dùng lại.
+- API giữ nguyên vì mobile dùng A/B/C: web gửi `A` / `C`, không gửi `reuse_cycle_seen`. 🔄 Hệ quả: giới hạn `max_reuse_cycles` không còn áp cho web (đã gỡ ô sửa "Số lần dùng lại"); luật vẫn còn trong BE cho app.
+- Trang Vật liệu: tab "Kho tái sử dụng" giữ lại; cột và nút "dùng nội bộ" chỉ hiện khi còn tồn hạng B. Cột "Tồn" ở tab Thùng / Chống sốc vốn đã cộng cả hàng dùng lại được (`usableStock`).
+- BE chỉ đổi câu chữ (ghi chú sổ kho, thông báo lỗi, gợi ý báo cáo, mô tả DTO); không đổi schema.
+- Kiểm chứng: be tsc, lint 0 lỗi, jest packaging-materials + shipments + packing + history 464/464; fe tsc, eslint, vitest 118/118, build; chụp API giả. Chưa thử dữ liệu thật. Chưa commit.
+
+## 📦 Nhật ký 01/12/2026 (tiếp) — Nút "Đủ cả kiện" khi đóng gói
+
+- **[stated] Việt:** bổ sung nút đồng ý tất cả cho dễ thao tác; chọn "Đủ cả kiện", dùng cho **mọi nhóm, có hỏi lại**.
+- BE: `POST /order-groups/:groupId/packing-plan/parcels/:parcelNo/confirm-all {expected_version}` — món chưa quét của kiện ghi `bypass` + nhật ký `confirm_all`; `requireScan` vẫn chặn (409 `PACKING_SCAN_REQUIRED`).
+- 🔄 ĐÃ THAY ĐỔI so với luật 23/10 và G7 28/10 (nhóm ≥ 2 đơn / khác tên bắt quét): "đóng nhanh" cả nhóm vẫn bị chặn, nhưng từng kiện nay xác nhận được không cần quét. Web liệt kê món theo đơn + người nhận trước khi gửi. Rủi ro: bỏ nhầm món giữa 2 đơn không còn bị máy bắt. Cần báo Thuận.
+- Hệ quả số liệu: món xác nhận kiểu này tính là không quét (tỷ lệ quét giảm), kế hoạch ghi `pack_mode = quick`. App mobile chưa có nút.
+- Kiểm chứng: be tsc, lint 0 lỗi, jest packing + history 266/266; fe tsc, eslint, vitest 119/119, build; chụp API giả. Chưa thử dữ liệu thật. Chưa commit.
+
+## 🎨 Nhật ký 01/12/2026 (tiếp) — Gọn phần hàng hoá ở phiên đóng gói
+
+- **[stated] Việt:** phần hàng hóa trình bày quá nhiều. Gốc: mỗi món 1 khối (SKU, mã món, ô lý do, nút Bỏ quét) — kiện 14 món có 14 ô nhập; lại lặp với khung món theo đơn và mục "Hàng cần đóng".
+- Danh sách đối chiếu mới (`ParcelItemChecklist` + `lib/parcel-item-lines.ts`): gom theo đơn, mỗi SKU 1 dòng "đã quét/cần"; gỡ 1 cái bằng nút icon, lý do hỏi trong hộp xác nhận (gỡ món quét sau cùng của SKU). Kiện đã niêm phong thu vào "Hàng trong kiện".
+- Bỏ khung xanh bao ngoài và viền riêng của phiên đóng gói; ẩn "Hàng cần đóng" khi phiên đã liệt kê; ẩn tiêu đề cụm đơn khi chỉ có 1 cụm.
+- Kiểm chứng: tsc, eslint, vitest 120/120, build; chụp API giả kiện 2 đơn 14 món (sáng, tối, 1440×760). Chưa thử dữ liệu thật. Chưa commit.
+
+## ⚖️ Nhật ký 01/12/2026 (tiếp) — Điền sẵn cân kiện (đã gồm vỏ thùng)
+
+- **[stated] Việt:** ô cân phải tự nhập sẵn, và số đó phải tính cả thùng.
+- **Cân ước tính của BE đã gồm vỏ:** `estimated_weight_g` = hàng + `box.tare_g` (thùng / túi niêm phong) + vật tư chèn (`solver/objective.ts`). **Chưa gồm** túi zip (`packaging_bags` không có trường cân); kế hoạch xếp tay chỉ có hàng + vỏ. Độ đúng phụ thuộc cân vỏ trong danh mục và cân trong hồ sơ SKU. Hệ thống không nối cân điện tử.
+- 🔄 ĐÃ THAY ĐỔI so với AOFP-331 ("không điền ước tính"): web điền sẵn ước tính ở phiên đóng gói và "đóng nhanh" (`fe/src/lib/parcel-weight.ts`), ghi rõ đó là ước tính kèm hàng + thùng + chèn lót (`ParcelWeightNote`). Ô vẫn sửa được. Còn giữ: kiện **đã từng cân** (`weighings` không rỗng: mở ra đóng lại, hoàn tác niêm phong) để trống; ô "Cân lại" kiện bị giữ để trống.
+- **Hạn chế:** nếu nhân viên không cân mà bấm luôn thì số ước tính được lưu thành cân thật và kiểm tra lệch cân không phát hiện được gì; báo cáo tỷ lệ lệch cân sẽ thấp hơn thực tế. BE chưa ghi nguồn số cân (ước tính hay cân thật) — nếu cần thì thêm `weight_source`.
+- Sửa kèm: ô cân phiên đóng gói nhận dấu phẩy; ô "đóng nhanh" đổi từ `type="number"` sang ô chữ nhập số thập phân. BE không đổi. App mobile vẫn theo AOFP-331.
+- Kiểm chứng: tsc, eslint, vitest 121/121, build; chụp API giả (desktop sáng, 390 px tối). Chưa thử dữ liệu thật. Chưa commit.
+
+## ⚖️ Nhật ký 01/12/2026 (tiếp) — Sai số cân có mức sàn / trần, chỉ Admin chỉnh
+
+- **[stated] Việt:** bổ sung sai số cho Admin chỉnh và làm giao diện.
+- **Luật:** được lệch = cân ước tính × tỷ lệ, nâng lên `weight_tolerance_min_g` rồi hạ xuống `weight_tolerance_max_g` (null = không đặt). Khoảng là gam nguyên, làm tròn vào trong, đúng biên vẫn qua. Một hàm dùng chung (`packing/utils/weight-tolerance.util.ts`) cho luật giữ kiện, câu thông báo và `parcels[].allowedWeightG` trả về mọi response kế hoạch. Không có cân ước tính → vẫn luôn giữ.
+- **Quyền:** 🔄 ĐÃ THAY ĐỔI so với trước (Chủ cửa hàng + Admin sửa mọi cài đặt đóng gói): 3 mức sai số chỉ **Admin** đổi được (BE chặn, 403 `PACKING_TOLERANCE_ADMIN_ONLY`); Chủ cửa hàng xem, vẫn sửa các quy tắc khác (đề tài giao Chủ cửa hàng "cấu hình quy tắc đóng gói"). `PackingSettingsService.update` nhận thêm vai trò. Cần báo Thuận.
+- **Web:** cụm "Sai số cân cho phép" ở Cài đặt đóng gói & AI (3 ô, bảng xem trước 0,2 / 1 / 3 / 10 kg, ô khóa + lý do khi không phải Admin); dưới ô cân và ô cân lại hiện "Cho qua: a – b kg", nhập ngoài khoảng thì cảnh báo trước khi niêm phong.
+- **Dữ liệu cũ:** 2 trường mới mặc định null → hành vi như cũ (±20%), không migration. `be/db/init-db.mongosh.js` đã sinh lại. Ví dụ 10% / 50 g / 300 g chỉ dùng khi minh họa, **chưa hiệu chỉnh bằng cân thật** và chưa đặt vào DB.
+- **Chưa đổi:** app mobile chưa có 2 ô mới (gửi lại đúng ngưỡng % cũ nên không bị chặn, không xóa 2 mức mới).
+- Kiểm chứng: be tsc, lint 0 lỗi, jest 205 suite / 1905 test đạt (7 skip có sẵn); fe tsc, eslint, vitest 125/125, build; chụp API giả. Chưa thử dữ liệu thật. Chưa commit.
+
+- 01/12 (tiếp) [stated] "bỏ ghi chú vì quá nhiều": dưới ô cân chỉ còn một dòng "Cho qua: a – b kg" (thêm " · đang điền số ước tính" khi ô còn số điền sẵn); 🔄 bỏ dòng chi tiết hàng + vỏ + chèn lót, bỏ câu gợi ý chụp ảnh (còn "Bắt buộc ít nhất 1 ảnh." khi cài đặt bắt buộc và chưa chụp). Cảnh báo ngoài khoảng và nhắc cân lại vẫn giữ. Kiểm chứng: tsc, eslint, vitest 125/125, build; chụp API giả. Chưa commit.
+
+## ✅ Nhật ký 01/12/2026 (tiếp) — Kiểm tra trước khi niêm phong + hộp kết quả đóng gói
+
+- **[stated] Việt:** bổ sung kiểm tra ở trang đóng gói, nhất là thiếu ảnh chứng minh; thay thông báo nhỏ góc phải bằng hộp giữa màn hình xác nhận đóng gói xong.
+- Nút Niêm phong / Xác nhận đã đóng gói không còn mờ im lặng: bấm khi thiếu thì lỗi hiện tại chỗ (ô cân, khung ảnh) và đưa focus tới đó (`lib/seal-check.ts`, `lib/seal-focus.ts`). Đang tải ảnh thì khóa nút.
+- **Thiếu ảnh:** cài đặt bắt buộc → chặn; KHÔNG bắt buộc → hộp `MissingPhotoDialog` ("Chụp ảnh" là nút chính, "Niêm phong không ảnh"). Không đổi luật BE, không biến ảnh thành bắt buộc — muốn bắt buộc thì Admin bật "Bắt buộc chụp ảnh khi niêm phong". Thêm 1 lần bấm cho mỗi kiện không chụp ảnh.
+- `PackResultDialog` thay thông báo nổi khi nhóm đóng xong (cả phiên và đóng nhanh): từng kiện, mã thùng, cân, ảnh hoặc "Không có ảnh đóng gói"; nút "Xem đơn vừa đóng" mở tab Đã đóng gói. Đóng nhanh còn kiện bị giữ → "Chưa đóng gói xong". Sửa kèm lỗi cũ: dòng lỗi ở tab Đang đóng gói hiện 2 lần.
+- Kiểm chứng: tsc, eslint, vitest, build; chụp API giả (niêm phong giả trong trình duyệt), "Xem đơn vừa đóng" chưa bấm thử với dữ liệu thật. App mobile chưa đổi. Chưa commit.
+
+## 🔁 Nhật ký 01/12/2026 (tiếp) — Một luồng đóng gói duy nhất trên web, đóng xong tự sang "Đã đóng gói"
+
+- **[stated] Việt:** bấm "Đủ cả kiện" thì giao diện đổi sang kiểu khác — sửa lại; đóng xong thì chuyển sang phần đã đóng gói để in vận đơn.
+- **Nguyên nhân:** web có 2 luồng song song — khối "đóng nhanh" (cân + ảnh + "Xác nhận đã đóng gói") hiện khi chưa quét, còn thẻ kiện giấu ô cân; có lượt quét (kể cả "Đủ cả kiện") thì khối dưới biến mất, thẻ kiện mới mọc ô cân.
+- 🔄 **Gỡ "đóng nhanh" khỏi web** (route `POST .../packing-plan/pack` giữ cho app mobile; `packPlan` bỏ khỏi FE). Thẻ kiện đang làm luôn có ảnh + ô cân + "Niêm phong"; chưa quét đủ mà bấm thì báo còn mấy món; "Đủ cả kiện" mờ đi khi đã đủ. Nhóm đã chấp nhận phải bấm "Bắt đầu đóng" trước.
+- **Đóng xong:** chờ tải lại danh sách → tab "Đã đóng gói", chọn đúng đơn vừa đóng, lật tới đúng trang hàng đợi, có thẻ "In vận đơn". Hộp kết quả: "Tới phần in vận đơn" / "Đóng gói đơn tiếp" (bỏ biến thể "còn kiện bị giữ" vì chỉ đóng nhanh dùng).
+- **Giới hạn:** nhãn vẫn chỉ in được sau khi điều phối tạo vận đơn (`DOC_SHIPMENT_NOT_FOUND`) — lúc vừa đóng xong bấm in sẽ báo chờ. Chưa đổi luật này.
+- Kiểm chứng: tsc, eslint, vitest 128/128, build; chạy trọn luồng trong Edge headless với API giả (đủ cả kiện → niêm phong → tab Đã đóng gói → nút In vận đơn). Chưa thử dữ liệu thật. Chưa commit.

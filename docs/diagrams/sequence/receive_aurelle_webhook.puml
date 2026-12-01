@@ -1,0 +1,69 @@
+@startuml receive_aurelle_webhook
+' Source: marketplace-webhooks.controller.ts (handle)
+'         marketplace-webhooks.service.ts (handleWebhook, dispatch, handleOrderChanged, handleReturnRequested,
+'         handleProductUpdated, handleAuthorizationRevoked)
+' AURELLE Website is drawn as the incoming edge and the signature check as a self call (8-column limit).
+title Sequence Diagram <U+2013> Receive AURELLE Webhook
+' drawio-edge-actor: AURELLE Website
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam sequenceMessageAlign center
+autonumber "0:"
+
+participant "MarketplaceWebhooksController" as Ctrl
+participant "MarketplaceWebhooksService" as Svc
+participant "ProcessedWebhookEvent" as Event
+participant "MarketplaceIntegrationService" as Integ
+participant "OrdersService" as Orders
+participant "ReturnsMarketplaceSyncService" as Returns
+participant "ProductMasterService" as Products
+participant "NotificationsService" as Notify
+
+[-> Ctrl : POST /marketplace/webhooks/aurelle (signature, payload)
+activate Ctrl
+Ctrl -> Svc : handleWebhook(platform, rawBody, signature, payload)
+activate Svc
+Svc -> Svc : verifyWebhookSignature(rawBody, signature)
+
+alt signature invalid
+  Svc --> Ctrl : WEBHOOK_SIGNATURE_INVALID
+  [<-- Ctrl : 401 Unauthorized
+else messageId already processed
+  Svc -> Event : create(platform, messageId)
+  Event --> Svc : duplicate key
+  Svc --> Ctrl : received
+  [<-- Ctrl : 200 OK
+else new event
+  Svc -> Event : create(platform, messageId)
+  Svc -> Svc : dispatch(messageType)
+  alt order_status_changed / order_updated
+    Svc -> Integ : getConnectedShop(sellerId)
+    Integ --> Svc : shop
+    Svc -> Orders : syncSingleOrder(platform, shopId, orderId)
+    activate Orders
+    ref over Orders : Synchronize and consolidate orders
+    Orders --> Svc : syncResult
+    deactivate Orders
+  else return_requested / return_canceled
+    Svc -> Returns : syncShop(platform, shopId)
+    Returns --> Svc : done
+  else product_updated
+    Svc -> Products : syncProductsForShop(platform, shopId, sellerSkus)
+    Products --> Svc : done
+  else authorization_revoked
+    Svc -> Notify : notify(Store Owner, Admin, CONNECTION_LOST)
+  end
+  alt processing failed
+    Svc -> Event : deleteOne(messageId)
+    Svc --> Ctrl : error
+    [<-- Ctrl : 5xx
+  else processed
+    Svc --> Ctrl : received
+    [<-- Ctrl : 200 OK
+  end
+end
+deactivate Svc
+deactivate Ctrl
+@enduml

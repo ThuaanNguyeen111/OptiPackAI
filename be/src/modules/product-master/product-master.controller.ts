@@ -5,7 +5,8 @@ import {
   type CatalogSyncShopOutcome,
 } from './product-master.service';
 import { MarketplacePlatform } from '../marketplace-integration/enums/platform.enum';
-import { ConfirmPackagingProfileDto } from './dto/confirm-packaging-profile.dto';
+import { ConfirmPackagingProfileDto, SetProductModelDto } from './dto/confirm-packaging-profile.dto';
+import { toModelResponse } from '../product-models/product-models.service';
 import { ListProductMasterQueryDto, RetireProductMasterDto } from './dto/list-product-master-query.dto';
 import { ProductMaster } from './schemas/product-master.schema';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -29,6 +30,8 @@ export interface ProductMasterResponse {
   orientationRule: 'any' | 'upright_only' | null;
   maxStackLoadKg: number | null;
   productCategory: string | null;
+  /** AOFP-352 — mô hình 3D trong thư viện /product-models (null = chưa gắn). */
+  modelId: string | null;
   zipBagCode: string | null;
   zipBagFolded: boolean;
   /** (08/10/2026) Chỉ có ở PUT packaging-profile: túi zip nhỏ nhất còn vừa gói vừa đo (null = không túi nào vừa). */
@@ -46,6 +49,18 @@ export interface ProductMasterResponse {
   /** 22/10/2026 — sàn báo ngừng bán ('inactive') / Admin đánh dấu ngừng dùng. */
   marketplaceStatus: 'active' | 'inactive' | null;
   retired: boolean;
+  /**
+   * 27/11/2026 — chỉ ở danh sách gộp (mặc định): mọi dòng sàn của cùng 1 hàng. Dòng trả về là dòng
+   * đại diện; xác nhận số đo / ngừng dùng trên `id` đại diện tự áp cho cả nhóm.
+   */
+  platforms?: {
+    id: string;
+    platform: string;
+    shopId: string;
+    sellerSku: string;
+    packagingProfileStatus: 'needs_measurement' | 'ready';
+    retired: boolean;
+  }[];
 }
 
 type ProductMasterLike = ProductMaster & { _id: { toString(): string } };
@@ -75,6 +90,7 @@ function toResponse(doc: ProductMasterLike): ProductMasterResponse {
     orientationRule: doc.orientation_rule ?? null,
     maxStackLoadKg: doc.max_stack_load_kg ?? null,
     productCategory: doc.product_category ?? null,
+    modelId: doc.model_id ? doc.model_id.toString() : null,
     zipBagCode: doc.zip_bag_code ?? null,
     zipBagFolded: doc.zip_bag_folded ?? false,
     canFoldInHalf: doc.can_fold_in_half ?? false,
@@ -121,17 +137,30 @@ export class ProductMasterController {
       search: query.search,
       includeRetired: query.include_retired === 'true',
     });
-    return docs.map((d) => toResponse(d as ProductMasterLike));
+    if (query.group === 'false') return docs.map((d) => toResponse(d as ProductMasterLike));
+    // 27/11/2026 — 1 dòng / hàng thật (Lazada + AURELLE cùng SKU không còn hiện 2 dòng).
+    const groups = await this.productMasterService.groupSameProduct(docs as ProductMasterLike[]);
+    return groups.map(({ representative, members }) => ({
+      ...toResponse(representative),
+      platforms: members.map((m) => ({
+        id: m._id.toString(),
+        platform: m.platform,
+        shopId: m.shop_id,
+        sellerSku: m.seller_sku,
+        packagingProfileStatus: m.packaging_profile_status,
+        retired: m.retired === true,
+      })),
+    }));
   }
 
   @Patch(':id/retire')
   @Roles(UserRole.ADMIN)
   @ApiOperation({
     summary:
-      '22/10/2026 — Đánh dấu SKU sàn NGỪNG DÙNG (retired=true) hoặc dùng lại (false). Ẩn khỏi "SKU chưa gán", "Chưa đo", "SKU chưa nối", đẩy tồn; không xoá hồ sơ.',
+      "Đánh dấu SKU sàn NGỪNG DÙNG (retired=true) hoặc dùng lại (false).", description: "Ẩn khỏi \"SKU chưa gán\", \"Chưa đo\", \"SKU chưa nối\", đẩy tồn; không xoá hồ sơ.",
   })
   async retire(@Param('id') id: string, @Body() dto: RetireProductMasterDto): Promise<ProductMasterResponse> {
-    const doc = await this.productMasterService.setRetired(id, dto.retired);
+    const doc = await this.productMasterService.setRetired(id, dto.retired, dto.only_this === true);
     return toResponse(doc.toObject());
   }
 
@@ -183,5 +212,20 @@ export class ProductMasterController {
       height_cm: doc.dimension?.package_height_cm ?? dto.height_cm ?? 0,
     });
     return { ...toResponse(doc), suggestedZipBagCode, warnings };
+  }
+
+  @Put(':id/model')
+  @Roles(UserRole.WAREHOUSE_STAFF, UserRole.ADMIN)
+  @ApiOperation({ summary: 'AOFP-352 — đổi mô hình 3D của SKU (không phải xác nhận lại số đo).' })
+  async setModel(@Param('id') id: string, @Body() dto: SetProductModelDto): Promise<ProductMasterResponse> {
+    return toResponse(await this.productMasterService.setModel(id, dto.model_id));
+  }
+
+  @Get(':id/model-suggestions')
+  @Roles(UserRole.WAREHOUSE_STAFF, UserRole.PACKAGING_STAFF, UserRole.STORE_OWNER, UserRole.ADMIN)
+  @ApiOperation({ summary: 'AOFP-352 — gợi ý mô hình: cùng hàng ở sàn khác → cùng mã mẫu → theo loại.' })
+  async modelSuggestions(@Param('id') id: string): Promise<{ reason: string; sellerSku: string | null; model: Record<string, unknown> }[]> {
+    const rows = await this.productMasterService.modelSuggestions(id);
+    return rows.map((r) => ({ reason: r.reason, sellerSku: r.sellerSku, model: toModelResponse(r.model) }));
   }
 }

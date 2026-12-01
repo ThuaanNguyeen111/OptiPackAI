@@ -107,28 +107,28 @@ export function PackedCartonSvg({ className }: { className?: string }): ReactNod
 
 export function PackedCartonIllustration(): ReactNode {
   return (
-    <div className="relative rounded-[1.75rem] border border-[var(--ed-line)] bg-white/80 p-5 shadow-[0_24px_70px_rgba(21,45,53,0.12)] sm:p-7">
+    <div className="relative rounded-[1.75rem] border border-ed-line bg-white/80 p-5 shadow-[0_24px_70px_rgba(21,45,53,0.12)] sm:p-7">
       <div className="flex items-baseline justify-between gap-3 text-[13px]">
-        <span className="font-semibold text-[var(--ed-ink)]">Kiện 1 / 2 · đơn LZ-5329…</span>
-        <span className="text-[var(--ed-muted)]">thùng M · lòng 30 × 22 × 17 cm</span>
+        <span className="font-semibold text-ed-ink">Kiện 1 / 2 · đơn LZ-5329…</span>
+        <span className="text-ed-muted">thùng M · lòng 30 × 22 × 17 cm</span>
       </div>
 
       <PackedCartonSvg className="mx-auto mt-4 block h-auto w-full max-w-[380px]" />
 
-      <ol className="m-0 mt-2 grid list-none gap-1.5 p-0 text-[13px] text-[var(--ed-ink-soft)] sm:grid-cols-2">
+      <ol className="m-0 mt-2 grid list-none gap-1.5 p-0 text-[13px] text-ed-ink-soft sm:grid-cols-2">
         {['Hộp giày đặt sát đáy', 'Áo thun trong túi zip đặt lên hộp giày', 'Áo polo lấp chỗ trống phía trước', 'Quần jean gập đôi dựng dọc vách phải'].map(
           (text, i) => (
             <li key={text} className="flex gap-2">
-              <span className="font-semibold tabular-nums text-[var(--ed-ink)]">{i + 1}.</span>
+              <span className="font-semibold tabular-nums text-ed-ink">{i + 1}.</span>
               {text}
             </li>
           ),
         )}
       </ol>
 
-      <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-1 border-t border-[var(--ed-line)] pt-3 text-[12px] text-[var(--ed-muted)]">
-        <span>Lấp đầy <b className="text-[var(--ed-ink)]">76%</b></span>
-        <span>Cân ước tính <b className="text-[var(--ed-ink)]">1,42 kg</b></span>
+      <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-1 border-t border-ed-line pt-3 text-[12px] text-ed-muted">
+        <span>Lấp đầy <b className="text-ed-ink">76%</b></span>
+        <span>Cân ước tính <b className="text-ed-ink">1,42 kg</b></span>
         <span>Thùng nhỏ nhất xếp vừa</span>
       </div>
     </div>

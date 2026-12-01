@@ -5,13 +5,14 @@ import {
   AlertTriangle,
   ChevronLeft,
   ChevronRight,
-  Loader2,
   Package,
   Pause,
   Play,
   RotateCcw,
   ZoomIn,
 } from 'lucide-react'
+import { Button } from '../ui/Button'
+import { Spinner } from '../ui/Spinner'
 import { usePortal } from '../../context/use-portal'
 import type { PackingPlacement, PackingPlan, PackingPlanParcel } from '../../types/packing-plan'
 import { boxCutNote } from '../../types/packing-plan'
@@ -19,7 +20,6 @@ import {
   STEP_SECONDS,
   packStepsForParcel,
   innerOf,
-  isWorkAreaStep,
   orderColor,
   profileFor,
   sceneMode,
@@ -28,13 +28,15 @@ import {
   stepLabel,
   actionNote,
   workAreaFor,
+  MM,
   type SceneMode,
 } from '../../utils/packing-layout'
 import { sharedOrderCodes } from '../../lib/parcel-order-display'
-import { bubbleWrapFor } from '../../utils/packing-materials'
+import { bubbleWrapFor, closeNote } from '../../utils/packing-materials'
 import { formatDimsMmAsCm } from '../../utils/units'
 import { categoryLabel } from './product-models'
 import { PackingScene } from './scene/PackingScene'
+import { toModelUrls, usePackagingModels } from './use-packaging-models'
 import { StepCamera, type CameraFocus } from './scene/StepCamera'
 
 function hasWebGL(): boolean {
@@ -75,17 +77,17 @@ function ModeMessage({
   return (
     <div className="flex h-full w-full flex-col items-center justify-center gap-3 p-6 text-center">
       {mode === 'computing' ? (
-        <Loader2 className="h-8 w-8 animate-spin text-slate-400" />
+        <Spinner size="lg" label="" className="size-8 text-stage-3d-muted" />
       ) : mode === 'failed' ? (
-        <AlertTriangle className="h-8 w-8 text-amber-500" />
+        <AlertTriangle className="h-8 w-8 text-warning" />
       ) : (
-        <Package className="h-8 w-8 text-slate-400" />
+        <Package className="h-8 w-8 text-stage-3d-muted" />
       )}
-      <p className="text-sm font-semibold text-slate-100">{title}</p>
+      <p className="text-sm font-semibold text-stage-3d-ink">{title}</p>
       {mode === 'list' && items.length > 0 ? (
-        <ul className="max-h-40 w-full max-w-xs overflow-y-auto text-left text-xs text-slate-300">
+        <ul className="max-h-40 w-full max-w-xs overflow-y-auto text-left text-xs text-stage-3d-muted">
           {items.map((p) => (
-            <li key={p.itemKey} className="border-b border-white/10 py-1 font-mono">
+            <li key={p.itemKey} className="border-b border-stage-3d-muted/20 py-1 font-mono">
               {p.sku}
             </li>
           ))}
@@ -94,6 +96,10 @@ function ModeMessage({
     </div>
   )
 }
+
+/** Nút nổi trên cảnh 3D tối. */
+const stageButton =
+  'bg-stage-3d-control text-stage-3d-ink hover:bg-stage-3d-control-hover hover:text-stage-3d-ink focus-visible:outline-stage-3d-ink'
 
 /** Trình phát hướng dẫn cho 1 kiện — đặt lại về bước đầu khi đổi kiện / kế hoạch (qua `key`). */
 function ParcelGuidePlayer({
@@ -118,6 +124,11 @@ function ParcelGuidePlayer({
   const { placements, steps, mailer } = useMemo(
     () => packStepsForParcel(parcel, plan.itemProfiles, bubbleWrapFor(parcel.materials)),
     [parcel, plan.itemProfiles],
+  )
+  const packagingModels = usePackagingModels()
+  const modelUrls = useMemo(
+    () => toModelUrls(packagingModels ?? [], parcel.materials.map((m) => m.code)),
+    [packagingModels, parcel.materials],
   )
   const orderIds = parcel.orderIds
   const shared = (orderIds?.length ?? 0) >= 2
@@ -163,35 +174,30 @@ function ParcelGuidePlayer({
   const guideStep = placement ? parcel.guide?.steps.find((s) => s.step === placement.step) : undefined
   const inner = innerOf(parcel)
   const outer = parcel.box.outerMm
-  const span = Math.max(outer.lengthMm, outer.widthMm, outer.heightMm) / 1000
+  const span = Math.max(outer.lengthMm, outer.widthMm, outer.heightMm) * MM
   // Khung hình gồm thùng/túi + khu chuẩn bị (túi còn nằm ở phía kia trước khi trượt vào).
   const area = workAreaFor(outer, inner, mailer)
   const alongX = inner.lengthMm > inner.widthMm
   // Túi trải phẳng chừa thêm lề trái để không chạm mép khung ở góc gần camera.
-  const minX = -outer.lengthMm / 2000 - (mailer ? 0.16 : 0)
-  const maxX = Math.max(area.center[0] + area.size / 2, mailer && alongX ? (outer.lengthMm * 1.5) / 1000 : outer.lengthMm / 2000)
-  const minZ = -Math.max(outer.widthMm / 2000, area.size / 2)
-  const maxZ = Math.max(area.center[1] + area.size / 2, mailer && !alongX ? (outer.widthMm * 1.5) / 1000 : outer.widthMm / 2000)
+  const minX = -(outer.lengthMm * MM) / 2 - (mailer ? 0.16 : 0)
+  const maxX = Math.max(area.center[0] + area.size / 2, mailer && alongX ? outer.lengthMm * 1.5 * MM : (outer.lengthMm * MM) / 2)
+  const minZ = -Math.max((outer.widthMm * MM) / 2, area.size / 2)
+  const maxZ = Math.max(area.center[1] + area.size / 2, mailer && !alongX ? outer.widthMm * 1.5 * MM : (outer.widthMm * MM) / 2)
   const reach = Math.max(maxX - minX, maxZ - minZ)
-  const onWorkArea = isWorkAreaStep(current?.kind)
-  const [areaX, areaZ] = area.center
   // Nắp thùng mở choãi ra ngoài thân thùng: khung toàn cảnh phải chứa cả phần này.
-  const flap = mailer ? 0 : Math.min(outer.lengthMm, outer.widthMm) / 2000
+  const flap = mailer ? 0 : (Math.min(outer.lengthMm, outer.widthMm) * MM) / 2
   const fullMinX = minX - flap
-  // Cho vào túi zip / gập đôi là thao tác trên một gói nhỏ: lại gần để thấy rõ nếp gập.
-  const closeUp = current?.kind === 'zip' || current?.kind === 'halfFold' || current?.kind === 'zipFold'
-  const areaView = area.size * (closeUp ? 0.6 : 1)
+  // AOFP-350: MỘT khung toàn cảnh (thùng + tấm thảm) cho mọi bước — trước đây bước trên tấm thảm sáp vào
+  // rồi bước đặt hàng lùi ra, nên mỗi lần bấm tiếp camera lại zoom. Chuyển động là của món hàng, không phải camera;
+  // muốn nhìn gần thì người dùng tự kéo / dùng nút phóng to.
   const focus = useMemo<CameraFocus>(
-    () =>
-      onWorkArea
-        ? { center: [areaX, areaZ], width: areaView, depth: areaView, height: 0.12 }
-        : {
-            center: [(fullMinX + maxX) / 2, (minZ + maxZ) / 2],
-            width: maxX - fullMinX,
-            depth: maxZ - minZ,
-            height: outer.heightMm / 1000 + flap,
-          },
-    [onWorkArea, areaX, areaZ, areaView, fullMinX, maxX, minZ, maxZ, outer.heightMm, flap],
+    () => ({
+      center: [(fullMinX + maxX) / 2, (minZ + maxZ) / 2],
+      width: maxX - fullMinX,
+      depth: maxZ - minZ,
+      height: outer.heightMm * MM + flap,
+    }),
+    [fullMinX, maxX, minZ, maxZ, outer.heightMm, flap],
   )
   const placementOrder = placement && shared ? tintOf?.(placement) : undefined
   const placementOrderCode = placement
@@ -228,6 +234,7 @@ function ParcelGuidePlayer({
               tintOf={tintOf}
               slipColors={shared ? slipColors : undefined}
               materials={parcel.materials}
+              modelUrls={modelUrls}
             />
           </Suspense>
           <StepCamera focus={focus} resetKey={viewKey} />
@@ -244,55 +251,60 @@ function ParcelGuidePlayer({
         </Canvas>
       <div className="absolute top-2 right-2 z-20 flex items-center gap-1.5">
         {onOpenDetail ? (
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="sm"
+            iconOnly
             onClick={onOpenDetail}
-            className="flex h-8 w-8 items-center justify-center rounded-lg bg-black/25 text-white/90 hover:bg-black/40 hover:text-white focus-visible:outline-2 focus-visible:outline-white"
+            className={stageButton}
             title={vi ? 'Xem chi tiết' : 'View details'}
             aria-label={vi ? 'Xem chi tiết' : 'View details'}
           >
-            <ZoomIn className="h-4 w-4" />
-          </button>
+            <ZoomIn />
+          </Button>
         ) : null}
-        <button
-          type="button"
-          onClick={() => setViewKey((k) => k + 1)}
-          className="flex h-8 w-8 items-center justify-center rounded-lg bg-black/25 text-white/90 hover:bg-black/40 hover:text-white focus-visible:outline-2 focus-visible:outline-white"
-          title={vi ? 'Đặt lại góc nhìn' : 'Reset view'}
-          aria-label={vi ? 'Đặt lại góc nhìn' : 'Reset view'}
-        >
-          <RotateCcw className="h-4 w-4" />
-        </button>
+        <Button
+            variant="ghost"
+            size="sm"
+            iconOnly
+            onClick={() => setViewKey((k) => k + 1)}
+            className={stageButton}
+            title={vi ? 'Đặt lại góc nhìn' : 'Reset view'}
+            aria-label={vi ? 'Đặt lại góc nhìn' : 'Reset view'}
+          >
+            <RotateCcw />
+          </Button>
       </div>
       </div>
 
-      <div className="shrink-0 border-t border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+      <div className="shrink-0 border-t border-line bg-surface">
         {/* Lời bước dài/ngắn khác nhau: giới hạn chiều cao + cuộn để thẻ không phình che cảnh 3D. */}
         {showCaption ? (
-        <div className="max-h-28 min-h-[3.25rem] overflow-y-auto overscroll-contain px-3 pt-2.5 pb-2" aria-live="polite">
+        // Cao CỐ ĐỊNH (chữ dài thì cuộn): dải này co giãn theo câu từng bước làm khung 3D đổi cỡ → camera tính lại, nhích zoom.
+        <div className="h-24 shrink-0 overflow-y-auto overscroll-contain px-3 pt-2.5 pb-2" aria-live="polite">
             {current?.kind === 'prepare' ? (
-              <p className="mt-1 text-sm text-slate-800 dark:text-slate-100">
+              <p className="mt-1 text-sm text-ink">
                 {parcel.box.name} ({parcel.box.code}) — {formatDimsMmAsCm(inner.lengthMm, inner.widthMm, inner.heightMm)}{mailer ? (vi ? ' sau khi nhồi' : ' when filled') : ''}{boxCutNote(parcel.box, vi)}
                 {parcel.materials.length > 0
                   ? ` · ${parcel.materials.map((m) => `${m.name} × ${String(m.quantity)}`).join(', ')}`
                   : ''}
               </p>
             ) : current?.kind === 'close' ? (
-              <p className="mt-1 text-sm text-slate-800 dark:text-slate-100">{actionNote('close', vi)}</p>
+              <p className="mt-1 text-sm text-ink">{closeNote(parcel.materials, vi)}</p>
             ) : current?.kind === 'slip' ? (
-              <p className="mt-1 text-sm text-slate-800 dark:text-slate-100">
+              <p className="mt-1 text-sm text-ink">
                 {vi ? 'Đặt phiếu đóng gói của từng đơn lên chồng hàng' : 'Place each order\'s packing slip on the stack'}
                 {orderCodes.length > 0 ? `: ${orderCodes.join(', ')}` : ''}
               </p>
             ) : current && (current.kind === 'bagIn' || current.kind === 'seal' || current.kind === 'label') ? (
-              <p className="mt-1 text-sm text-slate-800 dark:text-slate-100">{actionNote(current.kind, vi)}</p>
+              <p className="mt-1 text-sm text-ink">{actionNote(current.kind, vi)}</p>
             ) : placement ? (
               <>
-                <p className="mt-1 text-sm text-slate-800 dark:text-slate-100">
+                <p className="mt-1 text-sm text-ink">
                   <span className="font-mono font-semibold">{placement.sku}</span>
                   {' · '}
                   {categoryLabel(profile?.productCategory, vi)}
-                  {placement.folded ? (vi ? ' · gập đôi' : ' · folded in half') : ''}
+                  {placement.folded ? ((placement.foldCount ?? 1) > 1 ? (vi ? ' · gập tư' : ' · folded in quarters') : vi ? ' · gập đôi' : ' · folded in half') : ''}
                   {profile?.zipBagCode ? ` · ${vi ? 'túi' : 'bag'} ${profile.zipBagCode}` : ''}
                   {placementOrderCode ? (
                     <span className="font-semibold" style={{ color: placementOrder }}>
@@ -302,20 +314,20 @@ function ParcelGuidePlayer({
                   ) : null}
                 </p>
                 {current?.kind === 'wrap' ? (
-                  <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+                  <p className="mt-1 text-xs text-ink-muted">
                     {vi
                       ? 'Trải tấm xốp hơi, đặt món vào giữa, gập 2 mép dài lên rồi 2 mép ngắn phủ kín mặt trên.'
                       : 'Lay the bubble wrap flat, put the item in the middle, fold the long sides up, then the short sides over the top.'}
                   </p>
                 ) : current?.kind === 'tape' ? (
-                  <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+                  <p className="mt-1 text-xs text-ink-muted">
                     {vi
                       ? 'Dán băng keo ngang mặt trên, kéo rủ xuống hai bên để giữ chặt lớp xốp.'
                       : 'Tape across the top and down both sides to hold the wrap.'}
                   </p>
                 ) : null}
                 {guideStep ? (
-                  <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+                  <p className="mt-1 text-xs text-ink-muted">
                     {guideStep.instruction}
                     {guideStep.tip ? ` — ${guideStep.tip}` : ''}
                   </p>
@@ -323,7 +335,7 @@ function ParcelGuidePlayer({
               </>
             ) : null}
             {shared && orderCodes.length > 0 ? (
-              <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-600 dark:text-slate-300">
+              <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-ink-muted">
                 {orderCodes.map((code, i) => (
                   <span key={code} className="inline-flex items-center gap-1 font-mono">
                     <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: orderColor(i) }} />
@@ -335,43 +347,48 @@ function ParcelGuidePlayer({
         </div>
         ) : null}
         {/* Thanh điều khiển neo đáy thẻ: nút không xê dịch khi đổi bước. */}
-        <div className={`flex items-center justify-between gap-3 px-3 py-1.5 ${showCaption ? 'border-t border-slate-200/80 dark:border-slate-800' : ''}`}>
-          <p className="min-w-0 truncate text-xs font-semibold text-slate-800 dark:text-slate-100">
+        <div className={`flex items-center justify-between gap-3 px-3 py-1.5 ${showCaption ? 'border-t border-line' : ''}`}>
+          <p className="min-w-0 truncate text-xs font-semibold text-ink">
             <span className="tabular-nums">
               {vi ? 'Bước' : 'Step'} {index + 1}/{steps.length}
             </span>
-            {current ? <span className="font-medium text-slate-700 dark:text-slate-300"> · {stepLabel(current.kind, vi, mailer)}</span> : null}
+            {current ? <span className="font-medium text-ink"> · {stepLabel(current.kind, vi, mailer)}</span> : null}
           </p>
           <div className="flex shrink-0 items-center gap-1">
-            <button
-              type="button"
+            <Button
+              variant="secondary"
+              size="sm"
+              iconOnly
+              className="size-7"
               onClick={() => go(-1)}
               disabled={index === 0}
-              className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 text-slate-700 disabled:opacity-40"
               aria-label={vi ? 'Bước trước' : 'Previous step'}
             >
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
+              <ChevronLeft />
+            </Button>
+            <Button
+              size="sm"
+              iconOnly
+              className="size-7"
               onClick={() => {
                 if (index >= last) setIndex(() => 0)
                 setPlaying((p) => !p)
               }}
-              className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#152d35] text-white"
               aria-label={playing ? (vi ? 'Tạm dừng' : 'Pause') : vi ? 'Tự chạy' : 'Play'}
             >
-              {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-            </button>
-            <button
-              type="button"
+              {playing ? <Pause /> : <Play />}
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              iconOnly
+              className="size-7"
               onClick={() => go(1)}
               disabled={index >= last}
-              className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 text-slate-700 disabled:opacity-40"
               aria-label={vi ? 'Bước sau' : 'Next step'}
             >
-              <ChevronRight className="h-4 w-4" />
-            </button>
+              <ChevronRight />
+            </Button>
           </div>
         </div>
       </div>
@@ -443,18 +460,18 @@ export function Packing3DBoxViewer({
     <div
       className={
         className ??
-        'relative h-[380px] w-full select-none overflow-hidden rounded-2xl border border-slate-700 bg-[#24363f] sm:h-[420px]'
+        'relative h-[380px] w-full select-none overflow-hidden rounded-lg border border-line-strong bg-stage-3d sm:h-[420px]'
       }
     >
       <div className="flex h-full flex-col">
-      <div className="flex shrink-0 items-center gap-3 border-b border-slate-200 bg-white px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
-        <p className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-800 dark:text-slate-100" title={label}>
+      <div className="flex shrink-0 items-center gap-3 border-b border-line bg-surface px-3 py-1.5">
+        <p className="min-w-0 flex-1 truncate text-sm font-semibold text-ink" title={label}>
           {label}
-          {sub ? <span className="ml-2 text-xs font-normal text-slate-600 dark:text-slate-300">{sub}</span> : null}
+          {sub ? <span className="ml-2 text-xs font-normal text-ink-muted">{sub}</span> : null}
         </p>
         {hint ? (
           <span
-            className="shrink-0 whitespace-nowrap rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-900 dark:bg-amber-400/15 dark:text-amber-200"
+            className="shrink-0 whitespace-nowrap rounded bg-warning-soft px-1.5 py-0.5 text-xs font-medium text-warning"
             title={
               vi
                 ? `Danh mục không có thùng nhỏ hơn chứa vừa kiện này. Thùng lòng ${hintDims} sẽ đầy ${hintPct}% — nên nhập thêm cỡ này.`
@@ -467,18 +484,16 @@ export function Packing3DBoxViewer({
       {parcels.length > 1 ? (
         <div className="flex shrink-0 flex-wrap gap-1">
           {parcels.map((p) => (
-            <button
+            <Button
               key={p.parcelNo}
-              type="button"
+              variant={p.parcelNo === parcel?.parcelNo ? 'primary' : 'secondary'}
+              size="sm"
+              className="h-7 px-2 text-xs"
+              aria-pressed={p.parcelNo === parcel?.parcelNo}
               onClick={() => pick(p.parcelNo)}
-              className={`rounded-lg border px-2 py-1 text-[11px] font-medium shadow-sm ${
-                p.parcelNo === parcel?.parcelNo
-                  ? 'border-[#152d35] bg-[#152d35] text-white'
-                  : 'border-slate-200 bg-white/95 text-slate-700'
-              }`}
             >
               {vi ? 'Kiện' : 'Parcel'} {p.parcelNo}
-            </button>
+            </Button>
           ))}
         </div>
       ) : null}
@@ -498,7 +513,7 @@ export function Packing3DBoxViewer({
             showCaption={showCaption}
           />
         ) : (
-          <div className="flex flex-1 items-center justify-center p-6 text-center text-sm text-slate-300">
+          <div className="flex flex-1 items-center justify-center p-6 text-center text-sm text-stage-3d-ink">
             {vi
               ? 'Trình duyệt không hỗ trợ WebGL — xem các bước ở danh sách hướng dẫn.'
               : 'WebGL is not available — use the step list instead.'}

@@ -1,5 +1,4 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
-import { Loader2 } from 'lucide-react'
 import {
   confirmPackagingProfile,
   createColor,
@@ -38,14 +37,12 @@ import {
 import { listCategories, openWarehouseDocument, skuLabelsDocumentPath } from '../../api/warehouse.api'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '../../components/ui/dialog'
-import { Input } from '../../components/ui/input'
+import { ModelPicker } from '../../components/packing/ModelPicker'
+import { Checkbox } from '../../components/ui/Choice'
+import { Modal } from '../../components/ui/Modal'
+import { Select } from '../../components/ui/Select'
+import { LoadingSkeleton } from '../../components/ui/Spinner'
+import { Input } from '../../components/ui/Input'
 import {
   Table,
   TableBody,
@@ -53,16 +50,14 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from '../../components/ui/table'
+} from '../../components/ui/Table'
 import { formatApiError, getApiErrorCode } from '../../lib/api'
+import { useConfirm } from '../../components/ui/use-confirm'
 import { formatDimsCm, formatKg } from '../../utils/units'
 import type { CategoryRecord } from '../../types/warehouse-admin'
 
-const fieldClass =
-  'w-full rounded-md border border-hairline bg-surface-1 px-3 py-2 text-sm text-ink placeholder:text-ink-tertiary focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary'
-
-const rowActionClass =
-  'inline-flex h-7 cursor-pointer items-center rounded-md border border-hairline bg-surface-1 px-2 text-[11px] font-medium text-ink transition-colors hover:bg-surface-2'
+// eslint-disable-next-line no-restricted-syntax -- giá trị mặc định của ô chọn màu sản phẩm (dữ liệu)
+const DEFAULT_SWATCH = '#000000'
 
 function matchesMasterSkuSearch(row: MasterSkuRecord, needle: string): boolean {
   if (!needle) return true
@@ -70,6 +65,10 @@ function matchesMasterSkuSearch(row: MasterSkuRecord, needle: string): boolean {
     .join(' ')
     .toLowerCase()
   return hay.includes(needle)
+}
+
+function compareMasterSkuCode(a: MasterSkuRecord, b: MasterSkuRecord): number {
+  return a.masterSku.localeCompare(b.masterSku, 'en', { numeric: true, sensitivity: 'base' })
 }
 
 function matchesProductSearch(row: ProductMasterRow, needle: string): boolean {
@@ -80,9 +79,17 @@ function matchesProductSearch(row: ProductMasterRow, needle: string): boolean {
   return hay.includes(needle)
 }
 
+function genderOptions(vi: boolean) {
+  return [
+    { value: 'unisex', label: 'Unisex' },
+    { value: 'nam', label: vi ? 'Nam' : 'Men' },
+    { value: 'nu', label: vi ? 'Nữ' : 'Women' },
+  ]
+}
+
 function PanelError({ message }: { message: string | null }) {
   if (!message) return null
-  return <p className="text-xs text-red-600">{message}</p>
+  return <p className="text-sm text-danger">{message}</p>
 }
 
 function CopySkuButton({ code, vi }: { code: string; vi: boolean }) {
@@ -93,9 +100,8 @@ function CopySkuButton({ code, vi }: { code: string; vi: boolean }) {
   if (failed) label = vi ? 'Không sao chép được' : 'Copy failed'
 
   return (
-    <button
-      type="button"
-      className={rowActionClass}
+    <Button
+      variant="secondary" size="sm"
       onClick={() => {
         void navigator.clipboard
           .writeText(code)
@@ -111,7 +117,7 @@ function CopySkuButton({ code, vi }: { code: string; vi: boolean }) {
       }}
     >
       {label}
-    </button>
+    </Button>
   )
 }
 
@@ -131,7 +137,7 @@ export function ColorsTab({
   const [rows, setRows] = useState<ColorRecord[]>([])
   const [code, setCode] = useState('')
   const [name, setName] = useState('')
-  const [hex, setHex] = useState('#000000')
+  const [hex, setHex] = useState(DEFAULT_SWATCH)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -156,7 +162,7 @@ export function ColorsTab({
   return (
     <div className="space-y-4">
       <form
-        className="grid gap-2 rounded-lg border border-hairline bg-surface-2/40 p-3 sm:grid-cols-[110px_minmax(0,1fr)_64px_auto]"
+        className="grid gap-2 rounded-lg border border-line bg-surface-alt p-3 sm:grid-cols-[110px_minmax(0,1fr)_64px_auto]"
         onSubmit={(e) => {
           e.preventDefault()
           setBusy(true)
@@ -177,24 +183,21 @@ export function ColorsTab({
         }}
       >
         <Input
-          className={fieldClass}
           placeholder="DEN"
           value={code}
           onChange={(e) => setCode(e.target.value.toUpperCase())}
         />
         <Input
-          className={fieldClass}
           placeholder={vi ? 'Đen' : 'Black'}
           value={name}
           onChange={(e) => setName(e.target.value)}
         />
         <Input
-          className={fieldClass}
           type="color"
-          value={/^#[0-9A-Fa-f]{6}$/.test(hex) ? hex : '#000000'}
+          value={/^#[0-9A-Fa-f]{6}$/.test(hex) ? hex : DEFAULT_SWATCH}
           onChange={(e) => setHex(e.target.value)}
         />
-        <Button type="submit" className="h-9 text-xs" disabled={busy || code.length < 2 || !name.trim()}>
+        <Button type="submit" disabled={busy || code.length < 2 || !name.trim()}>
           {vi ? 'Thêm màu' : 'Add color'}
         </Button>
       </form>
@@ -238,30 +241,29 @@ function ColorRow({
   onError: (message: string) => void
 }) {
   const [name, setName] = useState(row.name)
-  const [hex, setHex] = useState(row.hex || '#000000')
+  const [hex, setHex] = useState(row.hex || DEFAULT_SWATCH)
   return (
     <TableRow>
       <TableCell className="font-medium text-ink">
         <span className="inline-flex items-center gap-2">
-          <span className="h-3 w-3 rounded-full border border-hairline" style={{ background: hex }} />
+          <span className="h-3 w-3 rounded-full border border-line" style={{ background: hex }} />
           {row.code}
           {!row.isActive ? <Badge tone="warning">{vi ? 'tắt' : 'off'}</Badge> : null}
         </span>
       </TableCell>
       <TableCell>
-        <Input className={fieldClass} value={name} onChange={(e) => setName(e.target.value)} />
+        <Input value={name} onChange={(e) => setName(e.target.value)} />
       </TableCell>
       <TableCell>
         <div className="flex flex-wrap gap-1">
           <Input
             className="h-7 w-10 p-0.5"
             type="color"
-            value={/^#[0-9A-Fa-f]{6}$/.test(hex) ? hex : '#000000'}
+            value={/^#[0-9A-Fa-f]{6}$/.test(hex) ? hex : DEFAULT_SWATCH}
             onChange={(e) => setHex(e.target.value)}
           />
-          <button
-            type="button"
-            className={rowActionClass}
+          <Button
+            variant="secondary" size="sm"
             onClick={() => {
               void updateColor(row.code, { name: name.trim(), hex })
                 .then(() => onSaved(vi ? 'Đã sửa màu.' : 'Color updated.'))
@@ -269,10 +271,9 @@ function ColorRow({
             }}
           >
             {vi ? 'Lưu' : 'Save'}
-          </button>
-          <button
-            type="button"
-            className={rowActionClass}
+          </Button>
+          <Button
+            variant="secondary" size="sm"
             onClick={() => {
               void setColorActive(row.code, !row.isActive)
                 .then(() => onSaved(row.isActive ? (vi ? 'Đã tắt màu.' : 'Color off.') : vi ? 'Đã bật màu.' : 'Color on.'))
@@ -280,7 +281,7 @@ function ColorRow({
             }}
           >
             {row.isActive ? (vi ? 'Tắt' : 'Off') : vi ? 'Bật' : 'On'}
-          </button>
+          </Button>
         </div>
       </TableCell>
     </TableRow>
@@ -304,6 +305,7 @@ export function MasterSkuTab({
   const [name, setName] = useState('')
   const [gender, setGender] = useState<'nam' | 'nu' | 'unisex'>('unisex')
   const [search, setSearch] = useState('')
+  const [showInactive, setShowInactive] = useState(false)
   const [selected, setSelected] = useState('')
   const [createdCode, setCreatedCode] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -321,16 +323,21 @@ export function MasterSkuTab({
   const selectedRow = items.find((row) => row.masterSku === selected)
   const visibleItems = useMemo(() => {
     const needle = search.trim().toLowerCase()
-    if (!needle) return items
-    return items.filter((row) => matchesMasterSkuSearch(row, needle))
-  }, [items, search])
+    return items
+      .filter((row) => (showInactive || row.isActive) && matchesMasterSkuSearch(row, needle))
+      .sort(compareMasterSkuCode)
+  }, [items, search, showInactive])
   const canCopyCreated = createdRow === undefined || createdRow.isActive
 
   async function reload(query = search) {
     const [nextCategories, nextColors, nextSkus] = await Promise.all([
       listCategories(),
       listColors(true),
-      listMasterSkus({ search: query.trim() || undefined, includeInactive: true, limit: 50 }),
+      listMasterSkus({
+        search: query.trim() || undefined,
+        includeInactive: showInactive,
+        limit: 50,
+      }),
     ])
     setCategories(nextCategories)
     setColors(nextColors)
@@ -339,16 +346,11 @@ export function MasterSkuTab({
 
   useEffect(() => {
     let cancelled = false
-    void Promise.all([
-      listCategories(),
-      listColors(true),
-      listMasterSkus({ includeInactive: true, limit: 50 }),
-    ])
-      .then(([nextCategories, nextColors, nextSkus]) => {
+    void Promise.all([listCategories(), listColors(true)])
+      .then(([nextCategories, nextColors]) => {
         if (cancelled) return
         setCategories(nextCategories)
         setColors(nextColors)
-        setItems(nextSkus.items)
       })
       .catch((err: unknown) => {
         if (!cancelled) setError(formatApiError(err))
@@ -359,29 +361,29 @@ export function MasterSkuTab({
   }, [])
 
   useEffect(() => {
-    if (skipSearchDebounce.current) {
-      skipSearchDebounce.current = false
-      return
-    }
     let cancelled = false
-    const handle = window.setTimeout(() => {
-      void listMasterSkus({
-        search: search.trim() || undefined,
-        includeInactive: true,
-        limit: 50,
-      })
-        .then((next) => {
-          if (!cancelled) setItems(next.items)
+    const handle = window.setTimeout(
+      () => {
+        void listMasterSkus({
+          search: search.trim() || undefined,
+          includeInactive: showInactive,
+          limit: 50,
         })
-        .catch((err: unknown) => {
-          if (!cancelled) setError(formatApiError(err))
-        })
-    }, 250)
+          .then((next) => {
+            if (!cancelled) setItems(next.items)
+          })
+          .catch((err: unknown) => {
+            if (!cancelled) setError(formatApiError(err))
+          })
+      },
+      skipSearchDebounce.current ? 0 : 250,
+    )
+    skipSearchDebounce.current = false
     return () => {
       cancelled = true
       window.clearTimeout(handle)
     }
-  }, [search])
+  }, [search, showInactive])
 
   useEffect(() => {
     if (!selected) return
@@ -391,7 +393,7 @@ export function MasterSkuTab({
   return (
     <div className="space-y-4">
       <form
-        className="grid gap-2 rounded-lg border border-hairline bg-surface-2/40 p-3 sm:grid-cols-4"
+        className="grid gap-2 rounded-lg border border-line bg-surface-alt p-3 sm:grid-cols-4"
         onSubmit={(e) => {
           e.preventDefault()
           if (!preview) return
@@ -420,84 +422,56 @@ export function MasterSkuTab({
             .finally(() => setBusy(false))
         }}
       >
-        <label className="space-y-1">
-          <span className="text-[11px] text-ink-muted">{vi ? 'Danh mục cấp 2' : 'Level-2 category'}</span>
-          <select
-            className={fieldClass}
-            value={category}
-            onChange={(e) => {
-              setCategory(e.target.value)
-              setSize('')
-            }}
-          >
-            <option value="">{vi ? 'Chọn loại' : 'Choose'}</option>
-            {types.map((row) => (
-              <option key={row.code} value={row.code}>
-                {row.code} · {row.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="space-y-1">
-          <span className="text-[11px] text-ink-muted">{vi ? 'Số mẫu (1–999)' : 'Model number'}</span>
-          <Input
-            className={fieldClass}
+        <Select
+          label={vi ? 'Danh mục cấp 2' : 'Level-2 category'}
+          placeholder={vi ? 'Chọn loại' : 'Choose'}
+          value={category}
+          onChange={(value) => {
+            setCategory(value)
+            setSize('')
+          }}
+          options={types.map((row) => ({ value: row.code, label: `${row.code} · ${row.name}` }))}
+        />
+        <Input
+label={vi ? 'Số mẫu (1–999)' : 'Model number'}
             type="number"
             min={1}
             max={999}
             value={modelNo}
             onChange={(e) => setModelNo(Number(e.target.value))}
           />
-        </label>
-        <label className="space-y-1">
-          <span className="text-[11px] text-ink-muted">{vi ? 'Màu' : 'Color'}</span>
-          <select className={fieldClass} value={color} onChange={(e) => setColor(e.target.value)}>
-            <option value="">{vi ? 'Chọn màu' : 'Choose color'}</option>
-            {activeColors.map((row) => (
-              <option key={row.code} value={row.code}>
-                {row.code} · {row.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="space-y-1">
-          <span className="text-[11px] text-ink-muted">Size</span>
-          <select className={fieldClass} value={size} onChange={(e) => setSize(e.target.value)}>
-            <option value="">{vi ? 'Chọn size' : 'Choose size'}</option>
-            {(chosen?.sizeScale ?? []).map((option) => (
-              <option key={option} value={option}>
-                {option}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="space-y-1 sm:col-span-3">
-          <span className="text-[11px] text-ink-muted">{vi ? 'Tên sản phẩm' : 'Product name'}</span>
-          <Input className={fieldClass} value={name} onChange={(e) => setName(e.target.value)} />
-        </label>
-        <label className="space-y-1">
-          <span className="text-[11px] text-ink-muted">{vi ? 'Giới tính' : 'Gender'}</span>
-          <select
-            className={fieldClass}
-            value={gender}
-            onChange={(e) => {
-              const value = e.target.value
-              if (value === 'nam' || value === 'nu' || value === 'unisex') setGender(value)
-            }}
-          >
-            <option value="unisex">Unisex</option>
-            <option value="nam">{vi ? 'Nam' : 'Men'}</option>
-            <option value="nu">{vi ? 'Nữ' : 'Women'}</option>
-          </select>
-        </label>
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-3 sm:col-span-4">
-          <p className="text-[11px] text-ink-muted">
+        <Select
+          label={vi ? 'Màu' : 'Color'}
+          placeholder={vi ? 'Chọn màu' : 'Choose color'}
+          value={color}
+          onChange={setColor}
+          options={activeColors.map((row) => ({ value: row.code, label: `${row.code} · ${row.name}` }))}
+        />
+        <Select
+          label="Size"
+          placeholder={vi ? 'Chọn size' : 'Choose size'}
+          value={size}
+          onChange={setSize}
+          options={(chosen?.sizeScale ?? []).map((option) => ({ value: option, label: option }))}
+        />
+        <Input
+label={vi ? 'Tên sản phẩm' : 'Product name'}
+wrapperClassName="sm:col-span-3" value={name} onChange={(e) => setName(e.target.value)} />
+        <Select
+          label={vi ? 'Giới tính' : 'Gender'}
+          value={gender}
+          onChange={(value) => {
+            if (value === 'nam' || value === 'nu' || value === 'unisex') setGender(value)
+          }}
+          options={genderOptions(vi)}
+        />
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 sm:col-span-4">
+          <p className="text-xs text-ink-muted">
             {vi ? 'Mã sẽ tạo: ' : 'Code: '}
             <span className="font-mono text-sm font-semibold text-ink">{preview || '—'}</span>
           </p>
           <Button
             type="submit"
-            className="h-9 text-xs"
             disabled={busy || !preview || name.trim().length < 2}
           >
             {vi ? 'Tạo SKU nội bộ' : 'Create internal SKU'}
@@ -505,7 +479,7 @@ export function MasterSkuTab({
         </div>
       </form>
       {createdCode ? (
-        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-primary/25 bg-primary/5 px-3 py-2">
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-primary/25 bg-primary-soft px-3 py-2">
           <span className="text-xs text-ink-muted">{vi ? 'Mã vừa tạo' : 'Just created'}</span>
           <span className="font-mono text-sm font-semibold text-ink">{createdCode}</span>
           {canCopyCreated ? <CopySkuButton code={createdCode} vi={vi} /> : null}
@@ -520,16 +494,15 @@ export function MasterSkuTab({
         }}
       >
         <Input
-          className={fieldClass}
           placeholder={vi ? 'Tìm mã hoặc tên' : 'Search code or name'}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
-        <Button type="submit" variant="secondary" className="h-9 text-xs">
+        <Button type="submit" variant="secondary">
           {vi ? 'Tìm' : 'Search'}
         </Button>
         <Input
-          className={`${fieldClass} w-20`}
+          className="w-20 shrink-0"
           type="number"
           min={1}
           max={50}
@@ -537,10 +510,9 @@ export function MasterSkuTab({
           onChange={(e) => setLabelCopies(Math.min(50, Math.max(1, Number(e.target.value) || 1)))}
           aria-label={vi ? 'Số bản tem' : 'Label copies'}
         />
-        <Button
+        <Button className="shrink-0 whitespace-nowrap"
           type="button"
           variant="secondary"
-          className="h-9 text-xs"
           disabled={printCodes.length === 0}
           onClick={() => {
             void openWarehouseDocument(skuLabelsDocumentPath(printCodes, labelCopies)).catch(
@@ -551,6 +523,11 @@ export function MasterSkuTab({
           {vi ? `In tem SKU (${printCodes.length})` : `Print SKU labels (${printCodes.length})`}
         </Button>
       </form>
+      <Checkbox
+        label={vi ? 'Hiện SKU đã tắt' : 'Show inactive SKUs'}
+        checked={showInactive}
+        onChange={(e) => setShowInactive(e.target.checked)}
+      />
       <Table>
         <TableHeader>
           <TableRow>
@@ -572,8 +549,7 @@ export function MasterSkuTab({
               <Fragment key={row.masterSku}>
                 <TableRow>
                   <TableCell>
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       checked={printCodes.includes(row.masterSku)}
                       aria-label={row.masterSku}
                       onChange={() => {
@@ -586,17 +562,17 @@ export function MasterSkuTab({
                     />
                   </TableCell>
                   <TableCell className="font-medium text-ink">
-                    <span className="inline-flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-2 whitespace-nowrap">
                       {row.masterSku}
                       {row.isActive ? <CopySkuButton code={row.masterSku} vi={vi} /> : null}
                       {autoActorChip(row.createdBy, vi) ? (
-                        <span className="rounded bg-surface-2 px-1.5 py-0.5 text-[10px] text-ink-muted">
+                        <span className="rounded bg-surface-alt px-1.5 py-0.5 text-xs text-ink-muted">
                           {autoActorChip(row.createdBy, vi)}
                         </span>
                       ) : null}
                     </span>
                     {!row.isActive ? (
-                      <span className="ml-1 text-[11px] text-ink-muted">
+                      <span className="ml-1 text-xs text-ink-muted">
                         {row.replacedBy
                           ? `${vi ? 'thay bằng' : 'replaced by'} ${row.replacedBy}`
                           : vi
@@ -606,21 +582,20 @@ export function MasterSkuTab({
                     ) : null}
                   </TableCell>
                   <TableCell>{row.name}</TableCell>
-                  <TableCell>
-                    <button
-                      type="button"
-                      className={rowActionClass}
+                  <TableCell className="whitespace-nowrap">
+                    <Button
+                      variant="secondary" size="sm"
                       onClick={() =>
                         setSelected((current) => (current === row.masterSku ? '' : row.masterSku))
                       }
                     >
                       {vi ? 'Chi tiết' : 'Details'}
-                    </button>
+                    </Button>
                   </TableCell>
                 </TableRow>
                 {selected === row.masterSku ? (
                   <TableRow>
-                    <TableCell colSpan={4} className="bg-surface-2/40 p-3">
+                    <TableCell colSpan={4} className="bg-surface-alt p-3">
                       <div ref={detailRef}>
                         <MasterSkuDetail
                           key={selected}
@@ -665,6 +640,7 @@ function MasterSkuDetail({
   onChanged: () => void
   onDeleted: () => void
 }) {
+  const { confirm, confirmDialog } = useConfirm()
   const [editName, setEditName] = useState(sku?.name ?? '')
   const [editGender, setEditGender] = useState<'nam' | 'nu' | 'unisex'>(
     sku?.gender === 'nam' || sku?.gender === 'nu' ? sku.gender : 'unisex',
@@ -703,13 +679,13 @@ function MasterSkuDetail({
   }, [code])
 
   return (
-    <div className="space-y-3 rounded-lg border border-hairline p-3">
+    <div className="space-y-3 rounded-lg border border-line p-3">
       <div className="flex flex-wrap items-center gap-2">
         <p className="font-mono text-sm font-semibold text-ink">{code}</p>
         {isActive ? <CopySkuButton code={code} vi={vi} /> : null}
       </div>
       <PanelError message={error} />
-      <p className="text-[11px] text-ink-muted">{vi ? 'SKU sàn đã nối' : 'Mapped seller SKUs'}</p>
+      <p className="text-xs text-ink-muted">{vi ? 'SKU sàn đã nối' : 'Mapped seller SKUs'}</p>
       {mappings.length === 0 ? (
         <p className="text-xs text-ink-muted">{vi ? 'Chưa nối SKU sàn nào.' : 'No seller SKU mapped yet.'}</p>
       ) : (
@@ -719,14 +695,13 @@ function MasterSkuDetail({
               <span className="inline-flex flex-wrap items-center gap-1">
                 {row.platform} · {row.shopId} · {row.sellerSku}
                 {autoActorChip(row.createdBy, vi) ? (
-                  <span className="rounded bg-surface-2 px-1.5 py-0.5 text-[10px] text-ink-muted">
+                  <span className="rounded bg-surface-alt px-1.5 py-0.5 text-xs text-ink-muted">
                     {autoActorChip(row.createdBy, vi)}
                   </span>
                 ) : null}
               </span>
-              <button
-                type="button"
-                className={rowActionClass}
+              <Button
+                variant="secondary" size="sm"
                 onClick={() => {
                   void deleteSkuMapping(row.id)
                     .then(async () => {
@@ -737,25 +712,25 @@ function MasterSkuDetail({
                 }}
               >
                 {vi ? 'Bỏ nối' : 'Unmap'}
-              </button>
+              </Button>
             </li>
           ))}
         </ul>
       )}
       <div className="flex flex-wrap gap-2">
-        <select className={fieldClass} value={linkKey} onChange={(e) => setLinkKey(e.target.value)}>
-          <option value="">{vi ? 'Nối thêm từ SKU chưa nối' : 'Map an unmapped seller SKU'}</option>
-          {unmapped.map((row) => {
-            const key = `${row.platform}|${row.shop_id}|${row.seller_sku}`
-            return (
-              <option key={key} value={key}>
-                {row.seller_sku} · {row.shop_id}
-              </option>
-            )
-          })}
-        </select>
+        <Select
+          aria-label={vi ? 'SKU sàn chưa nối' : 'Unmapped seller SKU'}
+          placeholder={vi ? 'Nối thêm từ SKU chưa nối' : 'Map an unmapped seller SKU'}
+          className="min-w-60 flex-1"
+          wrapperClassName="min-w-60 flex-1"
+          value={linkKey}
+          onChange={setLinkKey}
+          options={unmapped.map((row) => ({
+            value: `${row.platform}|${row.shop_id}|${row.seller_sku}`,
+            label: `${row.seller_sku} · ${row.shop_id}`,
+          }))}
+        />
         <Button
-          className="h-9 text-xs"
           disabled={!linkKey}
           onClick={() => {
             const [platform, shopId, sellerSku] = linkKey.split('|')
@@ -792,25 +767,19 @@ function MasterSkuDetail({
         }}
       >
         <Input
-          className={fieldClass}
           value={editName}
           onChange={(e) => setEditName(e.target.value)}
           placeholder={vi ? 'Tên' : 'Name'}
         />
-        <select
-          className={fieldClass}
+        <Select
+          aria-label={vi ? 'Giới tính' : 'Gender'}
           value={editGender}
-          onChange={(e) => {
-            const value = e.target.value
+          onChange={(value) => {
             if (value === 'nam' || value === 'nu' || value === 'unisex') setEditGender(value)
           }}
-        >
-          <option value="unisex">Unisex</option>
-          <option value="nam">{vi ? 'Nam' : 'Men'}</option>
-          <option value="nu">{vi ? 'Nữ' : 'Women'}</option>
-        </select>
+          options={genderOptions(vi)}
+        />
         <Input
-          className={fieldClass}
           type="number"
           min={0}
           step="0.01"
@@ -818,15 +787,12 @@ function MasterSkuDetail({
           onChange={(e) => setEditWeight(e.target.value)}
           placeholder="kg"
         />
-        <label className="flex items-center gap-2 text-xs text-ink">
-          <input
-            type="checkbox"
-            checked={editFragile}
-            onChange={(e) => setEditFragile(e.target.checked)}
-          />
-          {vi ? 'Dễ vỡ' : 'Fragile'}
-        </label>
-        <Button type="submit" className="h-9 text-xs sm:col-span-4" disabled={editName.trim().length < 2}>
+        <Checkbox
+          label={vi ? 'Dễ vỡ' : 'Fragile'}
+          checked={editFragile}
+          onChange={(e) => setEditFragile(e.target.checked)}
+        />
+        <Button type="submit" className="sm:col-span-4" disabled={editName.trim().length < 2}>
           {vi ? 'Lưu thông tin SKU' : 'Save SKU details'}
         </Button>
       </form>
@@ -847,33 +813,34 @@ function MasterSkuDetail({
             .catch((err: unknown) => setError(formatApiError(err)))
         }}
       >
-        <select className={fieldClass} value={color} onChange={(e) => setColor(e.target.value)}>
-          <option value="">{vi ? 'Đổi màu (thay thế SKU)' : 'New color'}</option>
-          {colors.map((row) => (
-            <option key={row.code} value={row.code}>
-              {row.code} · {row.name}
-            </option>
-          ))}
-        </select>
+        <Select
+          aria-label={vi ? 'Màu mới' : 'New color'}
+          placeholder={vi ? 'Đổi màu (thay thế SKU)' : 'New color'}
+          value={color}
+          onChange={setColor}
+          options={colors.map((row) => ({ value: row.code, label: `${row.code} · ${row.name}` }))}
+        />
         <Input
-          className={fieldClass}
           placeholder={vi ? 'Lý do, ví dụ đặt nhầm màu' : 'Reason'}
           value={reason}
           onChange={(e) => setReason(e.target.value)}
         />
-        <Button type="submit" variant="secondary" className="h-9 text-xs" disabled={!color || reason.trim().length < 3}>
+        <Button type="submit" variant="secondary" disabled={!color || reason.trim().length < 3}>
           {vi ? 'Thay thế SKU' : 'Replace SKU'}
         </Button>
       </form>
-      <button
-        type="button"
-        className={rowActionClass}
-        onClick={() => {
-          const ok = window.confirm(
-            vi
+      <Button
+        variant="secondary" size="sm"
+        onClick={async () => {
+          const ok = await confirm({
+  title: vi ? 'Tắt SKU nội bộ' : 'Deactivate internal SKU',
+  message: vi
               ? 'Tắt SKU này? SKU AURELLE đã nối sẽ bị đẩy tồn 0 — website hết hàng.'
               : 'Deactivate this SKU? Linked AURELLE SKUs are pushed to stock 0 and the website shows them as sold out.',
-          )
+  confirmLabel: vi ? 'Tắt SKU' : 'Deactivate',
+  cancelLabel: vi ? 'Hủy' : 'Cancel',
+  danger: true,
+})
           if (!ok) return
           void setMasterSkuActive(code, false)
             .then(() => {
@@ -884,16 +851,19 @@ function MasterSkuDetail({
         }}
       >
         {vi ? 'Tắt SKU này' : 'Deactivate'}
-      </button>
-      <button
-        type="button"
-        className={rowActionClass}
-        onClick={() => {
-          const ok = window.confirm(
-            vi
+      </Button>
+      <Button
+        variant="secondary" size="sm"
+        onClick={async () => {
+          const ok = await confirm({
+  title: vi ? 'Xoá hẳn SKU' : 'Delete SKU',
+  message: vi
               ? `Xoá hẳn SKU ${code}? Không hoàn tác. Chỉ khi chưa nối sàn, chưa nằm trên ô và chưa có nhập–xuất. Đã dùng thì tắt hoặc thay thế.`
               : `Permanently delete SKU ${code}? This cannot be undone.`,
-          )
+  confirmLabel: vi ? 'Xoá hẳn' : 'Delete',
+  cancelLabel: vi ? 'Hủy' : 'Cancel',
+  danger: true,
+})
           if (!ok) return
           void purgeMasterSku(code)
             .then(() => {
@@ -905,7 +875,8 @@ function MasterSkuDetail({
         }}
       >
         {vi ? 'Xoá hẳn' : 'Delete permanently'}
-      </button>
+      </Button>
+      {confirmDialog}
     </div>
   )
 }
@@ -961,18 +932,21 @@ function ProductMasterDetailDialog({
   onClose: () => void
 }) {
   const [row, setRow] = useState<ProductMasterRow | null>(null)
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(Boolean(productId))
   const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
-    if (!productId) {
-      setRow(null)
-      setError(null)
-      return
-    }
-    let cancelled = false
-    setLoading(true)
+  // Đổi sản phẩm thì xoá dữ liệu cũ ngay trong lúc render.
+  const [shownId, setShownId] = useState(productId)
+  if (shownId !== productId) {
+    setShownId(productId)
+    setRow(null)
     setError(null)
+    setLoading(Boolean(productId))
+  }
+
+  useEffect(() => {
+    if (!productId) return
+    let cancelled = false
     void getProductMaster(productId)
       .then((data) => {
         if (!cancelled) setRow(data)
@@ -1043,40 +1017,28 @@ function ProductMasterDetailDialog({
     : []
 
   return (
-    <Dialog
+    <Modal
       open={Boolean(productId)}
-      onOpenChange={(open) => {
-        if (!open) onClose()
-      }}
+      onClose={onClose}
+      closeLabel={vi ? 'Đóng' : 'Close'}
+      title={vi ? 'Chi tiết Product Master' : 'Product Master detail'}
+      description={vi ? 'Thông tin đồng bộ từ sàn — chỉ xem.' : 'Synced from the marketplace — read only.'}
     >
-      <DialogContent className="max-w-lg">
-        <DialogHeader>
-          <DialogTitle>{vi ? 'Chi tiết Product Master' : 'Product Master detail'}</DialogTitle>
-          <DialogDescription>
-            {vi
-              ? 'Thông tin đồng bộ từ sàn — chỉ xem.'
-              : 'Synced from the marketplace — read only.'}
-          </DialogDescription>
-        </DialogHeader>
-        {loading ? (
-          <p className="flex items-center gap-2 text-sm text-slate-500">
-            <Loader2 className="h-4 w-4 animate-spin" />
-            {vi ? 'Đang tải…' : 'Loading…'}
-          </p>
-        ) : error ? (
-          <p className="text-sm text-error">{error}</p>
-        ) : (
-          <dl className="grid max-h-[60vh] grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 overflow-auto text-sm">
-            {rows.map(([label, value]) => (
-              <div key={label} className="contents">
-                <dt className="text-slate-500">{label}</dt>
-                <dd className="font-medium text-slate-800 dark:text-slate-100">{value}</dd>
-              </div>
-            ))}
-          </dl>
-        )}
-      </DialogContent>
-    </Dialog>
+      {loading ? (
+        <LoadingSkeleton label={vi ? 'Đang tải…' : 'Loading…'} rows={4} />
+      ) : error ? (
+        <p className="text-sm text-danger">{error}</p>
+      ) : (
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-sm">
+          {rows.map(([label, value]) => (
+            <div key={label} className="contents">
+              <dt className="text-ink-muted">{label}</dt>
+              <dd className="font-medium text-ink">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </Modal>
   )
 }
 
@@ -1106,6 +1068,7 @@ function PackagingProfileForm({
   const [outer, setOuter] = useState<OuterRequirement | ''>(row?.outerRequirement ?? '')
   const [gsm, setGsm] = useState(row?.fabricGsm != null ? String(row.fabricGsm) : '')
   const [saved, setSaved] = useState<ProductMasterRow | null>(null)
+  const [modelId, setModelId] = useState<string | null>(row?.modelId ?? null)
   const canFold = FOLDABLE_CATEGORIES.has(category)
   // AOFP-318 — quần áo (6 loại gập được) có ô GSM và được bỏ trống độ dày.
   const garment = canFold
@@ -1114,7 +1077,7 @@ function PackagingProfileForm({
 
   return (
     <form
-      className="grid gap-2 rounded-lg border border-hairline bg-surface-2/40 p-3 sm:grid-cols-4"
+      className="grid gap-2 rounded-lg border border-line bg-surface-alt p-3 sm:grid-cols-4"
       onSubmit={(event) => {
         event.preventDefault()
         const length = Number(lengthCm)
@@ -1127,6 +1090,7 @@ function PackagingProfileForm({
           return
         }
         if (gsmValue !== null && !Number.isFinite(gsmValue)) return
+        if (!modelId) return
         setSaved(null)
         void onSave({
           length_cm: length,
@@ -1142,6 +1106,7 @@ function PackagingProfileForm({
           zip_bag_folded: zipBag.trim() !== '' && zipFolded,
           can_fold_in_half: canFold ? fold : false,
           outer_requirement: outer === '' ? null : outer,
+          model_id: modelId,
         }).then((result) => {
           if (!result) return
           setSaved(result)
@@ -1152,125 +1117,108 @@ function PackagingProfileForm({
       <p className="sm:col-span-4 text-xs text-ink">
         {vi ? `Số đo sau gấp/bọc của ${row.sellerSku}` : `Folded size of ${row.sellerSku}`}
       </p>
-      <label className="space-y-1 text-[11px] text-ink-muted">
-        {vi ? 'Dài (cm)' : 'Length (cm)'}
-        <Input className={fieldClass} value={lengthCm} onChange={(e) => setLengthCm(e.target.value)} inputMode="decimal" />
-      </label>
-      <label className="space-y-1 text-[11px] text-ink-muted">
-        {vi ? 'Rộng (cm)' : 'Width (cm)'}
-        <Input className={fieldClass} value={widthCm} onChange={(e) => setWidthCm(e.target.value)} inputMode="decimal" />
-      </label>
-      <label className="space-y-1 text-[11px] text-ink-muted">
-        {garment ? (vi ? 'Cao / độ dày (cm, tuỳ chọn)' : 'Height / thickness (cm, optional)') : vi ? 'Cao (cm)' : 'Height (cm)'}
-        <Input
-          className={fieldClass}
+      <Input
+label={vi ? 'Dài (cm)' : 'Length (cm)'} value={lengthCm} onChange={(e) => setLengthCm(e.target.value)} inputMode="decimal" />
+      <Input
+label={vi ? 'Rộng (cm)' : 'Width (cm)'} value={widthCm} onChange={(e) => setWidthCm(e.target.value)} inputMode="decimal" />
+      <Input
+label={garment ? (vi ? 'Cao / độ dày (cm, tuỳ chọn)' : 'Height / thickness (cm, optional)') : vi ? 'Cao (cm)' : 'Height (cm)'}
           value={heightCm}
           onChange={(e) => setHeightCm(e.target.value)}
           inputMode="decimal"
           placeholder={garment ? (vi ? 'Để trống để tự tính từ GSM' : 'Leave blank to derive from GSM') : undefined}
         />
-      </label>
-      <label className="space-y-1 text-[11px] text-ink-muted">
-        {vi ? 'Nặng (kg)' : 'Weight (kg)'}
-        <Input className={fieldClass} value={weightKg} onChange={(e) => setWeightKg(e.target.value)} inputMode="decimal" />
-      </label>
-      <label className="space-y-1 text-[11px] text-ink-muted sm:col-span-2">
-        {vi ? 'Loại hàng' : 'Category'}
-        <select
-          className={fieldClass}
-          value={category}
-          onChange={(e) => {
-            const next = e.target.value
-            setCategory(next)
-            if (!FOLDABLE_CATEGORIES.has(next)) setFold(false)
-          }}
-        >
-          {PRODUCT_CATEGORIES.map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </select>
-      </label>
+      <Input
+label={vi ? 'Nặng (kg)' : 'Weight (kg)'} value={weightKg} onChange={(e) => setWeightKg(e.target.value)} inputMode="decimal" />
+      <Select
+        label={vi ? 'Loại hàng' : 'Category'}
+        wrapperClassName="sm:col-span-2"
+        value={category}
+        onChange={(next) => {
+          setCategory(next)
+          if (!FOLDABLE_CATEGORIES.has(next)) setFold(false)
+        }}
+        options={PRODUCT_CATEGORIES.map(([value, label]) => ({ value, label }))}
+      />
       {garment ? (
-        <label className="space-y-1 text-[11px] text-ink-muted sm:col-span-2">
-          {vi ? 'Định lượng vải (GSM, 20–1500)' : 'Fabric weight (GSM, 20–1500)'}
-          <Input
-            className={fieldClass}
+        <Input
+label={vi ? 'Định lượng vải (GSM, 20–1500)' : 'Fabric weight (GSM, 20–1500)'}
+wrapperClassName="sm:col-span-2"
             value={gsm}
             onChange={(e) => setGsm(e.target.value)}
             inputMode="numeric"
             placeholder={vi ? 'Trống = GSM mặc định theo loại' : 'Blank = category default'}
           />
-        </label>
       ) : null}
-      <label className="space-y-1 text-[11px] text-ink-muted sm:col-span-2">
-        {vi ? 'Lớp ngoài' : 'Outer layer'}
-        <select
-          className={fieldClass}
-          value={outer}
-          onChange={(e) => {
-            const next = e.target.value
-            setOuter(next === 'mailer_ok' || next === 'box_required' ? next : '')
-          }}
-        >
-          <option value="">{outerRequirementLabel(null, vi)}</option>
-          <option value="mailer_ok">{outerRequirementLabel('mailer_ok', vi)}</option>
-          <option value="box_required">{outerRequirementLabel('box_required', vi)}</option>
-        </select>
-        <span className="block">
-          {fragile
+      <Select
+        label={vi ? 'Lớp ngoài' : 'Outer layer'}
+        wrapperClassName="sm:col-span-2"
+        hint={
+          fragile
             ? vi
               ? 'Hàng dễ vỡ luôn vào thùng.'
               : 'Fragile items always go in a box.'
             : row.effectiveOuterRequirement && category === row.productCategory
               ? `${vi ? 'Đang áp' : 'Applied'}: ${outerRequirementLabel(row.effectiveOuterRequirement, vi)}`
-              : null}
-        </span>
-      </label>
-      <label className="space-y-1 text-[11px] text-ink-muted sm:col-span-2">
-        {vi ? 'Hướng xếp' : 'Orientation'}
-        <select
-          className={fieldClass}
-          value={orientation}
-          onChange={(e) => setOrientation(e.target.value === 'upright_only' ? 'upright_only' : 'any')}
-        >
-          <option value="any">{vi ? 'Xoay tự do' : 'Any'}</option>
-          <option value="upright_only">{vi ? 'Chỉ đứng' : 'Upright only'}</option>
-        </select>
-      </label>
-      <label className="space-y-1 text-[11px] text-ink-muted sm:col-span-2">
-        {vi ? 'Tải chồng tối đa (kg, trống = không chồng)' : 'Max stack (kg, blank = none)'}
-        <Input className={fieldClass} value={stack} onChange={(e) => setStack(e.target.value)} inputMode="decimal" />
-      </label>
-      <label className="space-y-1 text-[11px] text-ink-muted sm:col-span-2">
-        {vi ? 'Mã túi zip' : 'Zip bag code'}
-        <Input className={fieldClass} value={zipBag} onChange={(e) => setZipBag(e.target.value)} />
-      </label>
-      <label className="flex items-center gap-2 text-xs text-ink">
-        <input type="checkbox" checked={fragile} onChange={(e) => setFragile(e.target.checked)} />
-        {vi ? 'Dễ vỡ' : 'Fragile'}
-      </label>
-      <label className="flex items-center gap-2 text-xs text-ink">
-        <input type="checkbox" checked={zipFolded} onChange={(e) => setZipFolded(e.target.checked)} />
-        {vi ? 'Gập đôi túi' : 'Fold bag'}
-      </label>
-      <label className="flex items-center gap-2 text-xs text-ink">
-        <input
-          type="checkbox"
+              : undefined
+        }
+        value={outer}
+        onChange={(next) => setOuter(next === 'mailer_ok' || next === 'box_required' ? next : '')}
+        options={[
+          { value: '', label: outerRequirementLabel(null, vi) },
+          { value: 'mailer_ok', label: outerRequirementLabel('mailer_ok', vi) },
+          { value: 'box_required', label: outerRequirementLabel('box_required', vi) },
+        ]}
+      />
+      <Select
+        label={vi ? 'Hướng xếp' : 'Orientation'}
+        wrapperClassName="sm:col-span-2"
+        value={orientation}
+        onChange={(value) => setOrientation(value === 'upright_only' ? 'upright_only' : 'any')}
+        options={[
+          { value: 'any', label: vi ? 'Xoay tự do' : 'Any' },
+          { value: 'upright_only', label: vi ? 'Chỉ đứng' : 'Upright only' },
+        ]}
+      />
+      <Input
+label={vi ? 'Tải chồng tối đa (kg, trống = không chồng)' : 'Max stack (kg, blank = none)'}
+wrapperClassName="sm:col-span-2" value={stack} onChange={(e) => setStack(e.target.value)} inputMode="decimal" />
+      <Input
+label={vi ? 'Mã túi zip' : 'Zip bag code'}
+wrapperClassName="sm:col-span-2" value={zipBag} onChange={(e) => setZipBag(e.target.value)} />
+      <Checkbox
+        label={vi ? 'Dễ vỡ' : 'Fragile'}
+        checked={fragile}
+        onChange={(e) => setFragile(e.target.checked)}
+      />
+      <Checkbox
+        label={vi ? 'Gập đôi túi' : 'Fold bag'}
+        checked={zipFolded}
+        onChange={(e) => setZipFolded(e.target.checked)}
+      />
+      <div className="flex flex-wrap items-center gap-x-2">
+        <Checkbox
+          label={vi ? 'Có thể gập đôi hàng' : 'Can fold item'}
           checked={canFold ? fold : false}
           disabled={!canFold}
           onChange={(e) => setFold(e.target.checked)}
         />
-        {vi ? 'Có thể gập đôi hàng' : 'Can fold item'}
         {canFold ? null : (
-          <span className="text-[11px] text-ink-muted">
+          <span className="text-xs text-ink-muted">
             {vi ? 'Chỉ quần áo mới gập đôi được' : 'Only clothing can be folded'}
           </span>
         )}
-      </label>
-      <Button type="submit" className="h-9 text-xs" disabled={busy}>
-        {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+      </div>
+      <ModelPicker
+        vi={vi}
+        productMasterId={row.id}
+        sellerSku={row.sellerSku}
+        category={category}
+        dimsCm={[Number(lengthCm) || 0, Number(widthCm) || 0, Number(heightCm) || 0]}
+        value={modelId}
+        onChange={setModelId}
+      />
+      <Button type="submit" loading={busy} disabled={!modelId}>
         {vi ? 'Lưu hồ sơ' : 'Save profile'}
       </Button>
       {saved ? (
@@ -1283,7 +1231,7 @@ function PackagingProfileForm({
           {saved.warnings.map((warning) => (
             <p
               key={warning}
-              className="rounded-md border border-amber-300 bg-amber-50 px-2 py-1 text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100"
+              className="rounded-md border border-warning/40 bg-warning-soft px-2 py-1 text-warning"
             >
               {warning}
             </p>
@@ -1301,6 +1249,7 @@ export function LinkSkuTab({
   vi: boolean
   onNotice: (message: string) => void
 }) {
+  const { confirm, confirmDialog } = useConfirm()
   const [shopId, setShopId] = useState('')
   const [full, setFull] = useState(false)
   const [pending, setPending] = useState<UnmappedSellerSku[]>([])
@@ -1416,31 +1365,28 @@ export function LinkSkuTab({
             .finally(() => setBusy(false))
         }}
       >
-        <label className="space-y-1">
-          <span className="text-[11px] text-ink-muted">
-            {vi ? 'Shop ID (trống = mọi shop)' : 'Shop ID (blank = all shops)'}
-          </span>
-          <Input className={fieldClass} value={shopId} onChange={(e) => setShopId(e.target.value)} placeholder="201171264532" />
-        </label>
-        <label className="flex items-center gap-2 text-xs text-ink">
-          <input type="checkbox" checked={full} onChange={(e) => setFull(e.target.checked)} />
-          {vi ? 'Toàn bộ catalog' : 'Full catalog'}
-        </label>
-        <Button type="submit" className="h-9 text-xs" disabled={busy}>
-          {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+        <Input
+label={vi ? 'Shop ID (trống = mọi shop)' : 'Shop ID (blank = all shops)'} value={shopId} onChange={(e) => setShopId(e.target.value)} placeholder="201171264532" />
+        <div className="flex h-9 items-center">
+          <Checkbox
+            label={vi ? 'Toàn bộ catalog' : 'Full catalog'}
+            checked={full}
+            onChange={(e) => setFull(e.target.checked)}
+          />
+        </div>
+        <Button type="submit" loading={busy}>
           {vi ? 'Đồng bộ sản phẩm từ Lazada' : 'Sync products from Lazada'}
         </Button>
       </form>
       <PanelError message={error} />
       {pending.length > 0 ? (
-        <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+        <div className="rounded-lg border border-warning/40 bg-warning-soft px-3 py-2 text-xs text-warning">
           {vi
             ? `${pending.length} SKU sàn chưa nối SKU nội bộ.`
             : `${pending.length} seller SKUs are not mapped to an internal SKU.`}
         </div>
       ) : null}
       <Input
-        className={fieldClass}
         placeholder={vi ? 'Lọc SKU chưa nối' : 'Filter unmapped SKUs'}
         value={query}
         onChange={(e) => setQuery(e.target.value)}
@@ -1464,22 +1410,15 @@ export function LinkSkuTab({
                 </TableCell>
                 <TableCell>
                   <div className="flex gap-1">
-                    <select
-                      className={fieldClass}
+                    <Select
+                      aria-label={`${vi ? 'SKU nội bộ cho' : 'Internal SKU for'} ${row.seller_sku}`}
+                      placeholder={vi ? 'Chọn SKU nội bộ' : 'Internal SKU'}
+                      className="min-w-48"
                       value={targetByKey[key] ?? ''}
-                      onChange={(e) =>
-                        setTargetByKey((prev) => ({ ...prev, [key]: e.target.value }))
-                      }
-                    >
-                      <option value="">{vi ? 'Chọn SKU nội bộ' : 'Internal SKU'}</option>
-                      {masters.map((sku) => (
-                        <option key={sku.masterSku} value={sku.masterSku}>
-                          {sku.masterSku}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(value) => setTargetByKey((prev) => ({ ...prev, [key]: value }))}
+                      options={masters.map((sku) => ({ value: sku.masterSku, label: sku.masterSku }))}
+                    />
                     <Button
-                      className="h-9 text-xs"
                       disabled={!targetByKey[key]}
                       onClick={() => {
                         const target = targetByKey[key]
@@ -1516,40 +1455,34 @@ export function LinkSkuTab({
         }}
       >
         <Input
-          className={fieldClass}
           placeholder={vi ? 'Tìm SKU catalog' : 'Search catalog SKU'}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
-        <select
-          className={fieldClass}
+        <Select
+          aria-label={vi ? 'Lọc theo hồ sơ' : 'Filter by profile'}
+          className="w-44"
+          wrapperClassName="w-44"
           value={profileStatus}
-          onChange={(e) => {
-            const value = e.target.value
-            setProfileStatus(
-              value === 'needs_measurement' || value === 'ready' ? value : '',
-            )
+          onChange={(value) => {
+            setProfileStatus(value === 'needs_measurement' || value === 'ready' ? value : '')
           }}
-        >
-          <option value="">{vi ? 'Mọi hồ sơ' : 'All profiles'}</option>
-          <option value="needs_measurement">
-            {vi ? 'Chưa đo' : 'Needs measurement'}
-          </option>
-          <option value="ready">{vi ? 'Đã xác nhận' : 'Ready'}</option>
-        </select>
-        <label className="flex items-center gap-2 text-xs text-ink">
-          <input
-            type="checkbox"
-            checked={includeRetired}
-            onChange={(e) => setIncludeRetired(e.target.checked)}
-          />
-          {vi ? 'Hiện cả SKU ngừng dùng' : 'Include retired SKUs'}
-        </label>
-        <Button type="submit" variant="secondary" className="h-9 text-xs" disabled={busy}>
+          options={[
+            { value: '', label: vi ? 'Mọi hồ sơ' : 'All profiles' },
+            { value: 'needs_measurement', label: vi ? 'Chưa đo' : 'Needs measurement' },
+            { value: 'ready', label: vi ? 'Đã xác nhận' : 'Ready' },
+          ]}
+        />
+        <Checkbox
+          label={vi ? 'Hiện cả SKU ngừng dùng' : 'Include retired SKUs'}
+          checked={includeRetired}
+          onChange={(e) => setIncludeRetired(e.target.checked)}
+        />
+        <Button type="submit" variant="secondary" disabled={busy}>
           {vi ? 'Lọc catalog' : 'Filter catalog'}
         </Button>
       </form>
-      <p className="text-[11px] text-ink-muted">
+      <p className="text-xs text-ink-muted">
         {vi
           ? 'Hồ sơ đóng gói. Số đo kho xác nhận mới dùng được khi đóng gói. Số sàn chỉ để tham khảo.'
           : 'Packaging profiles. Only warehouse-confirmed sizes are used when packing.'}
@@ -1578,12 +1511,12 @@ export function LinkSkuTab({
                 <span className="inline-flex flex-wrap items-center gap-1">
                   {row.sellerSku}
                   {marketplaceOffSale(row.marketplaceStatus) ? (
-                    <span className="rounded bg-warning/15 px-1.5 py-0.5 text-[10px] text-ink">
+                    <span className="rounded bg-warning/15 px-1.5 py-0.5 text-xs text-ink">
                       {vi ? 'Sàn ngừng bán' : 'Off sale'}
                     </span>
                   ) : null}
                   {row.retired ? (
-                    <span className="rounded bg-surface-2 px-1.5 py-0.5 text-[10px] text-ink-muted">
+                    <span className="rounded bg-surface-alt px-1.5 py-0.5 text-xs text-ink-muted">
                       {vi ? 'Ngừng dùng' : 'Retired'}
                     </span>
                   ) : null}
@@ -1610,24 +1543,20 @@ export function LinkSkuTab({
               <TableCell>{row.weightKg != null ? formatKg(row.weightKg) : '—'}</TableCell>
               <TableCell>
                 <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    className="text-xs font-medium text-primary"
-                    onClick={() => setDetailId(row.id)}
-                  >
+                  <Button variant="link" size="sm" onClick={() => setDetailId(row.id)}>
                     {vi ? 'Chi tiết' : 'Details'}
-                  </button>
-                  <button
-                    type="button"
-                    className="text-xs font-medium text-primary"
+                  </Button>
+                  <Button
+                    variant="link"
+                    size="sm"
                     onClick={() => setMeasuringId((current) => (current === row.id ? null : row.id))}
                   >
                     {vi ? 'Xác nhận số đo' : 'Confirm size'}
-                  </button>
+                  </Button>
                   {row.retired ? (
-                    <button
-                      type="button"
-                      className="text-xs font-medium text-primary"
+                    <Button
+                      variant="link"
+                      size="sm"
                       onClick={() => {
                         setBusy(true)
                         setError(null)
@@ -1639,17 +1568,22 @@ export function LinkSkuTab({
                       }}
                     >
                       {vi ? 'Dùng lại' : 'Restore'}
-                    </button>
+                    </Button>
                   ) : (
-                    <button
-                      type="button"
-                      className="text-xs font-medium text-error"
-                      onClick={() => {
-                        const ok = window.confirm(
-                          vi
+                    <Button
+                      variant="link"
+                      size="sm"
+                      className="text-danger"
+                      onClick={async () => {
+                        const ok = await confirm({
+                          title: vi ? 'Ngừng dùng SKU' : 'Retire SKU',
+                          message: vi
                             ? `Ngừng dùng SKU ${row.sellerSku}? SKU biến mất khỏi danh sách gán ô và đẩy tồn.`
                             : `Retire ${row.sellerSku}? It leaves the assign list and stock push.`,
-                        )
+                          confirmLabel: vi ? 'Ngừng dùng' : 'Retire',
+                          cancelLabel: vi ? 'Hủy' : 'Cancel',
+                          danger: true,
+                        })
                         if (!ok) return
                         setBusy(true)
                         setError(null)
@@ -1661,7 +1595,7 @@ export function LinkSkuTab({
                       }}
                     >
                       {vi ? 'Ngừng dùng' : 'Retire'}
-                    </button>
+                    </Button>
                   )}
                 </div>
               </TableCell>
@@ -1714,6 +1648,7 @@ export function LinkSkuTab({
         productId={detailId}
         onClose={() => setDetailId(null)}
       />
+      {confirmDialog}
     </div>
   )
 }
@@ -1759,7 +1694,6 @@ export function ReconcileTab({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <Button
-          className="h-9 text-xs"
           disabled={busy}
           onClick={() => {
             setBusy(true)
@@ -1793,7 +1727,7 @@ export function ReconcileTab({
         rows={mappedNotSynced}
       />
       <form
-        className="grid gap-2 rounded-lg border border-hairline bg-surface-2/40 p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
+        className="grid gap-2 rounded-lg border border-line bg-surface-alt p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
         onSubmit={(e) => {
           e.preventDefault()
           setError(null)
@@ -1809,9 +1743,9 @@ export function ReconcileTab({
         <p className="text-xs font-medium text-ink sm:col-span-3">
           {vi ? 'Tra tồn khả dụng' : 'Available stock'}
         </p>
-        <Input className={fieldClass} placeholder="shop_id" value={shopId} onChange={(e) => setShopId(e.target.value)} />
-        <Input className={fieldClass} placeholder="seller SKU" value={sellerSku} onChange={(e) => setSellerSku(e.target.value)} />
-        <Button type="submit" variant="secondary" className="h-9 text-xs" disabled={!shopId.trim() || !sellerSku.trim()}>
+        <Input placeholder="shop_id" value={shopId} onChange={(e) => setShopId(e.target.value)} />
+        <Input placeholder="seller SKU" value={sellerSku} onChange={(e) => setSellerSku(e.target.value)} />
+        <Button type="submit" variant="secondary" disabled={!shopId.trim() || !sellerSku.trim()}>
           {vi ? 'Tra' : 'Look up'}
         </Button>
         {availability ? (

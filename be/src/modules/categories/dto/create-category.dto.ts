@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { ArrayMaxSize, ArrayUnique, IsArray, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import { ArrayMaxSize, ArrayUnique, IsArray, IsBoolean, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
 
 export class CreateCategoryDto {
   @ApiProperty({ example: 'ATHUN', description: '2-12 ký tự CHỮ HOA/SỐ, không dấu. KHÓA sau khi tạo.' })
@@ -25,4 +25,12 @@ export class CreateCategoryDto {
   @IsString({ each: true })
   @Matches(/^[A-Z0-9.]{1,6}$/, { each: true, message: 'mỗi size 1-6 ký tự chữ hoa/số/dấu chấm (VD S, XL, 38, 36.5)' })
   size_scale?: string[];
+
+  @ApiPropertyOptional({
+    example: false,
+    description: 'AOFP-368 — false = hàng cứng (giày, dép, túi): xếp vượt sức chứa ô bị chặn cứng, force không có tác dụng. Mặc định true. Chỉ có tác dụng ở cấp 2.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  allow_over_capacity?: boolean;
 }

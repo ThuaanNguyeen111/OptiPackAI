@@ -13,6 +13,7 @@ export const SF_ERROR_CODES = {
   CART_EMPTY: 'SF_CART_EMPTY', // 400
   ORDER_NOT_FOUND: 'SF_ORDER_NOT_FOUND', // 404 (cả khi id sai định dạng)
   ORDER_NOT_CANCELLABLE: 'SF_ORDER_NOT_CANCELLABLE', // 409 đơn đã đóng gói/giao/đã hủy — không tự hủy được nữa
+  SHORT_SHIP_NOT_PENDING: 'SF_SHORT_SHIP_NOT_PENDING', // 409 (27/11/2026) không có đề nghị giao thiếu đang chờ trả lời
   RETURN_NOT_FOUND: 'SF_RETURN_NOT_FOUND', // 404
   RETURN_ORDER_NOT_DELIVERED: 'SF_RETURN_ORDER_NOT_DELIVERED', // 409 chỉ trả hàng sau khi đã nhận hàng
   RETURN_WINDOW_EXPIRED: 'SF_RETURN_WINDOW_EXPIRED', // 409 quá hạn trả hàng
@@ -20,6 +21,8 @@ export const SF_ERROR_CODES = {
   RETURN_OPEN_EXISTS: 'SF_RETURN_OPEN_EXISTS', // 409 đơn đang có yêu cầu trả hàng chưa xử lý xong
   RETURN_NOT_CANCELLABLE: 'SF_RETURN_NOT_CANCELLABLE', // 21/10/2026 — 409 cửa hàng đã xử lý yêu cầu, không tự hủy được nữa
   EXCHANGE_INVALID: 'SF_EXCHANGE_INVALID', // 21/10/2026 — 400 hàng đổi sang không hợp lệ (thiếu / khác sản phẩm / lệch số lượng)
+  EXPRESS_UNAVAILABLE: 'SF_EXPRESS_UNAVAILABLE', // 29/10/2026 — 400 chọn giao hỏa tốc nhưng phường ngoài danh sách / ngoài 8:00–14:00 thứ 2–7
+  EXPRESS_WARDS_INVALID: 'SF_EXPRESS_WARDS_INVALID', // 29/10/2026 — 400 Admin lưu danh sách phường hỏa tốc rỗng / sai
   EMAIL_IN_USE: 'SF_EMAIL_IN_USE', // 409
   INVALID_CREDENTIALS: 'SF_INVALID_CREDENTIALS', // 401
   ACCOUNT_INACTIVE: 'SF_ACCOUNT_INACTIVE', // 401

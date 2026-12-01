@@ -36,7 +36,7 @@
 | 23 | 🆕 14/11 **Phiếu NCC: nhập mù + chống gian lận ảnh + dự phòng AI**: bỏ điền sẵn số từ phiếu (làm ngay), báo "chụp lại", "Không có trên phiếu", "Nhập không đối chiếu", lọc Chưa đối chiếu / Chưa kiểm + nút Đã kiểm, chặn ảnh dùng lại, nhãn nguồn ảnh | 20.1–20.8 | ~1 ngày | ☐ 20.1 làm ngay; còn lại chờ BE (Thi, R1–R7) |
 | 24 | 🆕 14/11 **Giao thành công phải quét mã nhãn kiện** (shop tự giao): ô quét / nhập mã + "Nhãn hỏng" có lý do, rồi chụp ảnh | 20.9 | ~2 giờ | ☐ Chờ BE (Thi, R9) |
 | 25 | 🆕 13/11 **Độ dày quần áo từ GSM + cảnh báo lấp đầy**: form xác nhận hồ sơ Product Master thêm ô **GSM** (`fabric_gsm`, g/m², chỉ hiện với quần áo); với quần áo cho **bỏ trống độ dày** (`height_cm` không bắt buộc, BE tự tính và trả trong `dimension.heightCm`); hiện `warnings[]` của response PUT (vàng, không chặn). Hàng khác bỏ trống độ dày → 422 `PM_HEIGHT_REQUIRED`. Thẻ kế hoạch đóng gói hiện `orders[].explanation` (hiện chưa màn nào hiện), tô vàng câu chứa "< 80%" | — | ~2 giờ | 🟡 19/11 (AOFP-318): phần form xong — ô GSM chỉ hiện với 6 loại quần áo, độ dày quần áo được bỏ trống, lưu xong form ở lại hiện độ dày hệ thống dùng + `warnings[]` (vàng, không chặn) — `CatalogPanels.tsx` `PackagingProfileForm`. Còn: `orders[].explanation` trên thẻ kế hoạch |
-| 26 | 🆕 16/11 **Danh sách xếp theo lớp**: `parcels[].placements[].layer` (BE mới; sát đáy = 1). Cạnh khung 3D hiện danh sách nhóm theo lớp từ đáy lên — mỗi dòng: tên món, vị trí (cm cách thành trái/trước từ `x`,`y`), nhãn "gập đôi" khi `folded`; bấm dòng thì làm sáng món đó trong 3D. Luật mới (chỉ BE, FE không phải làm gì): hàng cứng không nằm trên quần áo, trừ hàng dễ vỡ | — | ~nửa ngày | ☐ Chưa làm |
+| 26 | 🆕 16/11 **Danh sách xếp theo lớp**: `parcels[].placements[].layer` (BE mới; sát đáy = 1). Cạnh khung 3D hiện danh sách nhóm theo lớp từ đáy lên — mỗi dòng: tên món, vị trí (cm cách thành trái/trước từ `x`,`y`), nhãn "gập đôi" khi `folded`; bấm dòng thì làm sáng món đó trong 3D. Luật xếp chồng (chỉ BE): từ AOFP-345 hàng cứng được nằm trên quần áo. AOFP-345 thêm `foldCount` (2 = gập tư): FE đã hiện nhãn "gập tư" và phát 2 bước gập | — | ~nửa ngày | ☐ Chưa làm |
 
 Không việc nào làm hỏng màn hiện tại: dòng 1 chưa nối thì 4 ô vẫn rỗng và BE vẫn tự lấy địa chỉ của đơn; dòng 2 chưa làm thì khung 3D vẫn hiện cảnh mẫu (nhưng **không đúng kế hoạch** — không nên dùng để minh hoạ "3D bin packing" khi demo).
 
@@ -570,6 +570,45 @@ Spec: `docs/specs/anh-bang-chung-niem-phong.md`. Ảnh chỉ để người xem,
 - Ảnh hiện ở: kiện đã niêm phong, Lịch sử thao tác, dòng thời gian nhóm đơn (`photoUrls` của mốc `packing.parcel_sealed` / `packing.unseal`), màn kiểm hàng hoàn.
 - App mobile: chưa làm — nếu app có niêm phong kiện thì gửi thêm `photo_urls` như web.
 
+## 22. 🆕 27/11/2026 — Hồ sơ kho dùng chung giữa các sàn (Cấu hình kho → Product Master)
+
+BE đã đổi (không đổi API): cùng 1 hàng bán ở Lazada + AURELLE có 2 dòng product_master; giờ đo/xác nhận 1 dòng thì mọi dòng cùng SKU nội bộ (hoặc trùng mã khi chưa nối) tự nhận số đo, SKU mới kéo về cũng tự nhận.
+
+| # | Màn | Việc FE |
+| --- | --- | --- |
+| 22.1 | Bảng SKU (cột SKU / Hồ sơ / cm / kg) | `GET /product-master` nay **mặc định gộp 1 dòng / hàng** (user chốt 27/11) — FE không sửa gì cũng hết hiện 2 dòng. Nên thêm chip sàn từ field mới `platforms[]` (`{ id, platform, shopId, sellerSku, packagingProfileStatus, retired }`), VD "Lazada · AURELLE". Cần bảng từng dòng sàn như cũ thì gửi `group=false` |
+| 22.3 | Nút **Ngừng dùng** / **Dùng lại** | Mặc định áp cho MỌI sàn của hàng đó. Muốn ngừng riêng 1 sàn (VD trong Chi tiết): `PATCH /product-master/:id/retire` với `{ retired: true, only_this: true }` và `id` lấy từ `platforms[]` |
+| 22.2 | Nút **Xác nhận số đo** | Sau khi lưu thành công, tải lại danh sách (dòng cùng hàng ở sàn khác cũng chuyển "Đã đo"); có thể hiện toast "Áp dụng cho N dòng cùng hàng" — đếm lại từ danh sách, BE chưa trả số này |
+
+## 23. 🆕 27/11/2026 — Giao thiếu đơn AURELLE chờ khách xác nhận (Đóng gói → tab Thiếu hàng)
+
+BE: bấm **Giao phần có sẵn** mà nhóm có đơn AURELLE bị thiếu → nhóm KHÔNG sang `picked` ngay, vẫn ở `partial_needs_review` và có `customerConfirmation: { orderIds, requestedAt, deadlineAt }` (24 giờ). Khách bấm Đồng ý / Hủy trên website (hoặc quá hạn = tự đồng ý) → nhóm tự sang `picked` rồi tự tính kế hoạch như cũ. Nhóm chỉ có đơn Lazada → như cũ.
+
+| # | Màn | Việc FE |
+| --- | --- | --- |
+| 23.1 | Khung "Kho đã báo thiếu hàng" (`PackagingWorkbench`) | `group.customerConfirmation` khác null → thay 2 nút bằng dòng **"Đang chờ khách xác nhận giao thiếu — hạn HH:mm dd/MM"** (`deadlineAt`); vẫn cho **Lấy lại** (huỷ đề nghị, mở lượt lấy mới). Gọi lại Giao phần có sẵn lúc đang chờ → 409 `ORD_GROUP_INVALID_TRANSITION` (hiện message BE) |
+| 23.2 | Toast sau khi bấm Giao phần có sẵn | Response có `customerConfirmation` → toast "Đã báo khách, chờ xác nhận tối đa 24 giờ" thay cho "Đã giao phần có sẵn" |
+| 23.3 | Lịch sử thao tác | 3 action mới: `order_group.partial_awaiting_customer`, `order_group.customer_confirmation_resolved`, `order.backordered` (khách được báo "chờ bổ sung hàng" sau Lấy lại khi tồn không đủ) — hiện `summary` như các action khác |
+
+## 24. 🆕 29/11/2026 — Kệ trống theo ô (AOFP-359 BE xong → FE làm AOFP-360)
+
+BE: `GET /warehouse/warehouses/:warehouseId/bin-locations` và `GET /warehouse/zones/:zoneId/bin-locations` mỗi ô trả thêm `assignedSkuCount`, `quantityOnHandTotal`, `occupancy` (`empty` | `in_use` | `full`); lọc `?occupancy=`. `empty` gồm cả ô CHƯA gán SKU và ô gán nhưng tồn 0. Sai giá trị → `400 WH_INVALID_OCCUPANCY`.
+
+| # | Màn | Việc FE (web + mobile) |
+| --- | --- | --- |
+| 24.1 | Bộ lọc Ô trống / đang chứa / đầy | Gọi `?occupancy=empty|in_use|full` thay cho tự suy từ bảng gán SKU (nguyên nhân lỗi #242) |
+| 24.2 | Bảng / sơ đồ ô | Hiện `quantityOnHandTotal` (và `/capacity` nếu có) + màu theo `occupancy` |
+
+## 25. 🆕 30/11/2026 — 1 ô 1 mã SKU + sức chứa cứng giày/dép/túi (AOFP-368 BE xong)
+
+BE: 2 mã lỗi mới ở mọi thao tác đưa hàng vào ô (gán SKU, nhập thêm, phiếu nhập, chuyển ô, sửa gán nhầm, kiểm hoàn). Danh mục có thêm `allowOverCapacity` (GET) / `allow_over_capacity` (POST, PATCH). Chi tiết: `INTEGRATION_GUIDE_WAREHOUSE.md` mục AOFP-368.
+
+| # | Màn | Việc FE (web + mobile) |
+| --- | --- | --- |
+| 25.1 | Gán SKU / Nhập / Chuyển ô / Kiểm hoàn | Bắt `409 WH_BIN_HAS_OTHER_SKU`: báo "Ô X đang chứa mã …" (`details.currentSkus`), KHÔNG hỏi "vẫn xếp?", gợi ý chọn ô trống (`?occupancy=empty`) |
+| 25.2 | Cùng các màn trên | Bắt `409 WH_BIN_OVER_CAPACITY_HARD`: báo lỗi, KHÔNG hiện hộp thoại force (khác `WH_BIN_OVER_CAPACITY`); gợi ý chỉ nhập `details.remaining`, phần còn lại sang ô khác |
+| 25.3 | Cấu hình kho → Danh mục (Admin) | Công tắc "Cho xếp vượt sức chứa" (`allow_over_capacity`) ở form tạo/sửa danh mục cấp 2; hiện nhãn "Hàng cứng" khi `allowOverCapacity = false` |
+
 ## Phụ lục ✅ — đã hoàn thành
 
 Mỗi khối dưới đây đã xong — bấm vào dòng ✅ để mở lại chi tiết request/response và cách làm cũ.
@@ -1034,7 +1073,7 @@ Sổ hoạt động có thêm 3 `action` (loại `orders`): `order_group.split` 
 1. Khi mở phiên đóng và sau mỗi lần niêm phong thành công: gọi `getBoxSources(groupId)`, lưu theo `parcelNo`.
 2. Trên mỗi kiện `pending`, cạnh tên thùng, hiện 1 dòng:
    - `planned = 'reused'` → chip xanh **"Lấy ở kệ tái sử dụng · còn {qtyReused}"**.
-   - `planned = 'new'` → chip xám **"Lấy thùng mới · còn {qtyNew}"** + lý do nhỏ theo `forcedNewReason` (`FRAGILE` "hàng dễ vỡ", `NO_REUSED_STOCK` "kệ tái sử dụng hết", `NOT_REUSABLE` "loại thùng không tái sử dụng").
+   - `planned = 'new'` → chip xám **"Lấy thùng mới · còn {qtyNew}"** + lý do nhỏ theo `forcedNewReason` (`FRAGILE` "hàng dễ vỡ", `NO_REUSED_STOCK` "kệ tái sử dụng hết", `NOT_REUSABLE` "loại thùng không tái sử dụng"). 🔄 01/12/2026: đã bỏ luật "hàng dễ vỡ chỉ dùng thùng mới"; thùng chỉ phân biệt dùng được hay không. Web đã gỡ phần chọn nguồn thùng.
    - `outOfStock = true` → chip đỏ **"Hết thùng"** + gợi ý nút đổi thùng (đã có).
 3. Khi `planned = 'reused'`: thêm nút nhỏ **"Dùng thùng mới thay"** → mở popup chọn lý do (bắt buộc; "Khác" bắt buộc ghi chú) → lưu lựa chọn tạm cho kiện đó. Hiện chip "Sẽ dùng thùng mới — {lý do}" + nút "Bỏ chọn".
 4. Nút **Niêm phong** của kiện: có lựa chọn tạm → gọi `sealParcel(..., { box_source: 'new', box_source_reason, box_source_note })`; không có → gọi như cũ.
@@ -1111,7 +1150,7 @@ Code đã nối (25/10). Các ô dưới đây là **bấm thử với dữ li�
 
 - [x] Kiện thường, kệ tái sử dụng còn hàng → chip "Lấy ở kệ tái sử dụng"; niêm phong → kiện hiện "Thùng: tái sử dụng", trang Vật tư: cột Tái sử dụng giảm 1.
 - [x] "Dùng thùng mới thay" mà không chọn lý do → không gửi được; có lý do → cột Mới giảm 1, kiện hiện "(đổi từ tái sử dụng — …)".
-- [x] Kiện có hàng dễ vỡ → chip "Lấy thùng mới · hàng dễ vỡ", không có nút đổi.
+- [x] Kiện có hàng dễ vỡ → chip "Lấy thùng mới · hàng dễ vỡ", không có nút đổi. 🔄 01/12/2026: đã bỏ luật "hàng dễ vỡ chỉ dùng thùng mới"; thùng chỉ phân biệt dùng được hay không.
 - [x] Lưu người gửi → nhãn có khối NGƯỜI GỬI; xoá trắng → nhãn lấy tên + địa chỉ kho. (Form người gửi đã có ở màn quy tắc đóng gói.)
 - [x] In tem ô 1 khu, tem SKU 2 bản, danh sách lấy hàng, phiếu nhập → PDF mở tab mới; quét thử tem ô ra đúng `bin_code`. (Nút in đã gắn.)
 - [x] Picking List hiện lô xuất trước; màn Tồn theo lô + danh sách phiếu nhập có dữ liệu (đã có từ FE của Việt, AOFP-185).

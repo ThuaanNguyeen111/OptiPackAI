@@ -1,0 +1,55 @@
+@startuml cancel_order_aurelle
+' Source: storefront.controller.ts (POST /storefront/orders/{id}/cancel)
+'         storefront-orders.service.ts (cancel)
+'         aurelle-webhook.publisher.ts (notifyOrderChanged)
+' StorefrontOrder column also covers its StorefrontPayment and StorefrontOrderEvent records (8-column limit).
+title Sequence Diagram <U+2013> Cancel Order (AURELLE Website)
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam sequenceMessageAlign center
+autonumber "0:"
+
+actor "Customer" as Customer
+participant "My Orders Screen" as UI
+participant "StorefrontController" as Ctrl
+participant "StorefrontOrdersService" as Svc
+participant "StorefrontOrder\n(payment, events)" as Order
+participant "StorefrontInventoryStock" as Stock
+participant "AurelleWebhookPublisher" as Pub
+participant "OptiPack AI" as Opti
+
+Customer -> UI : Cancel order
+activate UI
+UI -> Ctrl : POST /storefront/orders/{id}/cancel
+activate Ctrl
+Ctrl -> Svc : cancel(customerId, orderId, reason)
+activate Svc
+Svc -> Order : findOneAndUpdate(status = cancelled)
+alt order not found
+  Svc --> Ctrl : ORDER_NOT_FOUND
+  Ctrl --> UI : 404 Not Found
+else order not cancellable
+  Svc --> Ctrl : ORDER_NOT_CANCELLABLE
+  Ctrl --> UI : 409 Conflict
+  UI --> Customer : Show error
+else cancelled
+  Order --> Svc : cancelled order
+  loop each order item
+    Svc -> Stock : $inc reservedQuantity
+  end
+  Svc -> Order : update(status, payment, event)
+  Svc ->> Pub : notifyOrderChanged(publicOrderId, canceled)
+  activate Pub
+  Pub ->> Opti : POST /marketplace/webhooks/aurelle
+  deactivate Pub
+  ref over Opti : Receive AURELLE webhook
+  Svc --> Ctrl : order
+  Ctrl --> UI : 200 OK
+  UI --> Customer : Show cancelled order
+end
+deactivate Svc
+deactivate Ctrl
+deactivate UI
+@enduml
