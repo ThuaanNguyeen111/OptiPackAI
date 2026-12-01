@@ -191,7 +191,7 @@ export function AdminWarehousePage() {
   const catalogTabs: Array<{ id: CatalogTabId; labelVi: string; labelEn: string }> = [
     { id: 'categories', labelVi: 'Danh mục & màu', labelEn: 'Categories & colors' },
     { id: 'master', labelVi: 'SKU nội bộ', labelEn: 'Internal SKUs' },
-    { id: 'link', labelVi: 'Nối SKU Lazada', labelEn: 'Map Lazada SKUs' },
+    { id: 'link', labelVi: 'Nối SKU sàn', labelEn: 'Map seller SKUs' },
   ]
 
   const warehouseTabs: Array<{ id: WarehouseTabId; labelVi: string; labelEn: string }> = [
@@ -278,9 +278,7 @@ export function AdminWarehousePage() {
                 {catalogTab === 'master' ? <MasterSkuTab vi={vi} onNotice={showToast} /> : null}
                 {catalogTab === 'link' ? (
                   <div className="space-y-6">
-                    <PanelSection title={vi ? 'Đồng bộ và nối SKU sàn' : 'Sync and map seller SKUs'}>
-                      <LinkSkuTab vi={vi} onNotice={showToast} />
-                    </PanelSection>
+                    <LinkSkuTab vi={vi} onNotice={showToast} />
                     <PanelSection title={vi ? 'Gộp tồn' : 'Pool stock'}>
                       <ReconcileTab vi={vi} onNotice={showToast} />
                     </PanelSection>
