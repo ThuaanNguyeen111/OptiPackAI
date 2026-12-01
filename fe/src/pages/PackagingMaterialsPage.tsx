@@ -428,27 +428,24 @@ export function PackagingMaterialsPage() {
           },
           { label: tx(vi, 'Vật liệu đóng gói', 'Packaging materials') },
         ]}
+        warehouseControl={
+          <Select
+            aria-label={tx(vi, 'Kho', 'Warehouse')}
+            placeholder={tx(vi, 'Chọn kho', 'Choose warehouse')}
+            value={warehouseId ?? 'all'}
+            disabled={warehouses.length === 0}
+            onChange={pickWarehouse}
+            options={[
+              ...warehouses.map((w) => ({ value: w.id, label: w.label })),
+              ...(warehouses.length > 1 ? [{ value: 'all', label: tx(vi, 'Tất cả kho (tổng)', 'All warehouses (total)') }] : []),
+            ]}
+          />
+        }
       />
       <div className="flex-1 overflow-auto bg-surface-sunken portal-gutter py-6">
         <div className="mx-auto max-w-7xl space-y-4">
           <PageHeader title={tx(vi, 'Vật liệu đóng gói', 'Packaging materials')} />
 
-          {warehouses.length > 0 ? (
-            <div className="flex flex-wrap items-center gap-2 text-sm">
-              <span className="text-ink-muted">{tx(vi, 'Kho:', 'Warehouse:')}</span>
-              <div className="min-w-64">
-                <Select
-                  aria-label={tx(vi, 'Chọn kho xem tồn vật liệu', 'Warehouse for material stock')}
-                  value={warehouseId ?? 'all'}
-                  onChange={pickWarehouse}
-                  options={[
-                    ...warehouses.map((w) => ({ value: w.id, label: w.label })),
-                    ...(warehouses.length > 1 ? [{ value: 'all', label: tx(vi, 'Tất cả kho (tổng)', 'All warehouses (total)') }] : []),
-                  ]}
-                />
-              </div>
-            </div>
-          ) : null}
 
           <WarehouseScope.Provider value={{ warehouseId, warehouses }}>
           <Tabs value={tab} onValueChange={(next) => goTab(next as TabId)} className="gap-0">
