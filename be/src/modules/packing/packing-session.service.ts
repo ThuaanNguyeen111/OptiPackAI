@@ -32,7 +32,6 @@ import {
 } from './schemas/packing-plan.schema';
 import {
   planBoxSources,
-  reusedAllowedFor,
   type BoxSource,
   type BoxSourcePlan,
   type BoxStock,
@@ -41,6 +40,7 @@ import type { BoxSourceReason } from './dto/packing-plan.dto';
 import { PACKING_ERROR_CODES } from './packing.errors';
 import { PackingPlanService } from './packing-plan.service';
 import { PackingSettingsService, type ActivePackingSettings } from './packing-settings.service';
+import { allowedWeightRangeG, isWeightOutOfRange, type WeightTolerance } from './utils/weight-tolerance.util';
 import { isLiveParcel, type Plain } from './utils/parcels.util';
 import { summarizeRecipientNames } from '../order-groups/utils/recipient-name.util';
 import type { PackPlanDto } from './dto/packing-plan.dto';
@@ -285,6 +285,50 @@ export class PackingSessionService {
     throw this.planService.versionConflict(groupId);
   }
 
+  /**
+   * (01/12/2026) "Đủ cả kiện": nhân viên tự kiểm rồi xác nhận mọi món còn lại của MỘT kiện,
+   * không quét từng món. Dùng được cho mọi nhóm, kể cả kiện chung nhiều đơn (khác "đóng nhanh"
+   * cả nhóm): từng kiện được xác nhận riêng và web liệt kê món theo đơn trước khi gửi.
+   * Các món ghi `bypass` (không phải quét thật) + một dòng nhật ký. Cài đặt bắt buộc quét vẫn chặn.
+   */
+  async confirmParcel(groupId: string, parcelNo: number, expectedVersion: number, userId: string): Promise<PackingPlanDocument> {
+    await this.orderGroupsService.assertHasActiveOrders(groupId);
+    const plan = await this.planService.requireActivePlan(groupId);
+    this.assertSession(plan, 'xác nhận đủ kiện');
+    if (plan.version !== expectedVersion) throw this.planService.versionConflict(groupId);
+    const settings = await this.settingsService.get();
+    if (settings.requireScan) {
+      throw new AppException(
+        PACKING_ERROR_CODES.SCAN_REQUIRED,
+        'Cài đặt đóng gói đang bắt buộc quét từng món — không xác nhận cả kiện được.',
+        HttpStatus.CONFLICT,
+        { groupId, parcelNo },
+      );
+    }
+    const data = this.data(plan);
+    const parcel = this.parcelOf(data, parcelNo);
+    if (parcel.status !== 'pending') throw this.parcelWrongStatus(groupId, parcel, 'xác nhận đủ kiện');
+    const open = this.unscanned(parcel);
+    if (open.length === 0) return plan;
+    const now = new Date();
+    const added: PlanScan[] = open.map((p) => ({
+      item_key: p.item_key,
+      sku: p.sku,
+      method: 'bypass',
+      by: new Types.ObjectId(userId),
+      at: now,
+      client_event_id: null,
+    }));
+    return this.save(plan, {
+      parcels: data.parcels.map((p) => (p.parcel_no === parcelNo ? { ...p, scans: [...p.scans, ...added] } : p)),
+      ...this.startFields(plan, userId),
+      activity: [
+        ...data.activity,
+        this.activity('confirm_all', userId, `Xác nhận đủ ${String(added.length)} món của kiện ${String(parcelNo)} mà không quét`, parcelNo),
+      ],
+    });
+  }
+
   async unscan(groupId: string, parcelNo: number, dto: UnscanItemDto, userId: string): Promise<PackingPlanDocument> {
     const plan = await this.planService.requireActivePlan(groupId);
     this.assertSession(plan, 'gỡ lần quét');
@@ -340,24 +384,23 @@ export class PackingSessionService {
 
   /**
    * (21/10/2026) CHỈ ĐỌC — mỗi kiện sẽ lấy thùng từ ngăn nào nếu niêm phong ngay (tái sử
-   * dụng trước, dễ vỡ chỉ thùng mới), kiện đã niêm phong lấy từ ngăn nào, tồn từng ngăn.
+   * dụng trước), kiện đã niêm phong lấy từ ngăn nào, tồn từng ngăn.
    */
   async boxSourcePreview(groupId: string): Promise<BoxSourcePreview> {
     const plan = await this.planService.requireActivePlan(groupId);
-    const settings = await this.settingsService.get();
     const data = this.data(plan);
-    const { plans, stock } = await this.boxSourcePlans(data, settings);
+    const { plans, stock } = await this.boxSourcePlans(data);
     return {
       plan,
       parcels: plans,
       stock: [...stock.values()],
-      allowReusedForFragile: settings.allowReusedBoxForFragile,
+      // Luật "dễ vỡ chỉ thùng mới" đã bỏ (01/12/2026); giữ trường cho app cũ.
+      allowReusedForFragile: true,
     };
   }
 
   private async boxSourcePlans(
     data: PlanData,
-    settings: ActivePackingSettings,
   ): Promise<{ plans: BoxSourcePlan[]; stock: Map<string, BoxSourcePreview['stock'][number]> }> {
     const codes = new Set(data.parcels.map((p) => p.box.code));
     const stock = new Map<string, BoxSourcePreview['stock'][number]>();
@@ -366,7 +409,7 @@ export class PackingSessionService {
       stock.set(m.code, { code: m.code, name: m.name, qtyNew: m.qty_new, qtyReused: m.qty_reused, reusable: m.reusable });
     }
     const pools = new Map<string, BoxStock>([...stock].map(([code, s]) => [code, s]));
-    return { plans: planBoxSources(data.parcels, pools, settings.allowReusedBoxForFragile), stock };
+    return { plans: planBoxSources(data.parcels, pools), stock };
   }
 
   /**
@@ -377,7 +420,6 @@ export class PackingSessionService {
     data: PlanData,
     targets: ParcelData[],
     choices: Map<number, BoxChoice>,
-    settings: ActivePackingSettings,
     userId: string,
   ): Promise<Map<number, ResolvedBoxChoice>> {
     const out = new Map<number, ResolvedBoxChoice>();
@@ -386,7 +428,7 @@ export class PackingSessionService {
       return c && c.source !== 'auto' ? [{ parcel: p, choice: c, source: c.source }] : [];
     });
     if (explicit.length === 0) return out;
-    const { plans } = await this.boxSourcePlans(data, settings);
+    const { plans } = await this.boxSourcePlans(data);
     const planned = new Map(plans.map((p) => [p.parcelNo, p.planned]));
     for (const { parcel, choice, source } of explicit) {
       const no = parcel.parcel_no;
@@ -394,14 +436,6 @@ export class PackingSessionService {
         throw new AppException(
           PACKING_ERROR_CODES.BOX_ALREADY_CONSUMED,
           `Kiện ${String(no)} đã trừ thùng ở lần niêm phong trước (mở ra đóng lại) — không chọn lại nguồn thùng.`,
-          HttpStatus.CONFLICT,
-          { parcelNo: no },
-        );
-      }
-      if (source === 'reused' && !reusedAllowedFor(parcel, settings.allowReusedBoxForFragile)) {
-        throw new AppException(
-          PACKING_ERROR_CODES.BOX_SOURCE_NOT_ALLOWED,
-          `Kiện ${String(no)} có hàng dễ vỡ — cài đặt đóng gói chỉ cho dùng thùng mới.`,
           HttpStatus.CONFLICT,
           { parcelNo: no },
         );
@@ -527,8 +561,7 @@ export class PackingSessionService {
         );
       }
     }
-    const allowReused = (p: ParcelData): boolean => reusedAllowedFor(p, settings.allowReusedBoxForFragile);
-    const resolved = await this.resolveBoxChoices(data, targets, choices, settings, userId);
+    const resolved = await this.resolveBoxChoices(data, targets, choices, userId);
 
     let consumed: ConsumedBox[] = [];
     let consumedMaterials: ConsumedMaterial[] = [];
@@ -541,7 +574,6 @@ export class PackingSessionService {
           boxCode: p.box.code,
           planId: plan._id,
           parcelNo: p.parcel_no,
-          allowReused: allowReused(p),
           source: resolved.get(p.parcel_no)?.source,
           note: resolved.get(p.parcel_no)?.ledgerNote ?? null,
         })),
@@ -589,7 +621,7 @@ export class PackingSessionService {
       const parcels = data.parcels.map((p): ParcelData => {
         const weight = weights.get(p.parcel_no);
         if (weight === undefined) return p;
-        const abnormal = this.isAbnormal(p.estimated_weight_g, weight, settings.abnormalWeightThreshold);
+        const abnormal = isWeightOutOfRange(p.estimated_weight_g, weight, settings);
         const scanned = new Set(p.scans.map((s) => s.item_key));
         const bypass: PlanScan[] = bypassScan
           ? p.placements
@@ -635,7 +667,7 @@ export class PackingSessionService {
     });
 
     for (const p of outcome.plan.parcels.filter((x) => weights.has(x.parcel_no) && x.status === 'held'))
-      await this.notifyHeld(groupId, p, settings.abnormalWeightThreshold);
+      await this.notifyHeld(groupId, p, settings);
     await this.notifyStock(consumed, consumedMaterials, shortfalls);
     return outcome;
   }
@@ -675,7 +707,7 @@ export class PackingSessionService {
       next = { ...parcel, status: 'sealed', reviews: [...parcel.reviews, review] };
     } else if (dto.action === 'reweigh') {
       const weight = dto.weight_kg ?? 0;
-      const abnormal = this.isAbnormal(parcel.estimated_weight_g, weight, settings.abnormalWeightThreshold);
+      const abnormal = isWeightOutOfRange(parcel.estimated_weight_g, weight, settings);
       next = {
         ...parcel,
         status: abnormal ? 'held' : 'sealed',
@@ -1130,7 +1162,7 @@ export class PackingSessionService {
   }
 
   private activity(
-    kind: 'start' | 'unscan' | 'assign' | 'finish' | 'unseal' | 'box_source',
+    kind: 'start' | 'unscan' | 'assign' | 'finish' | 'unseal' | 'box_source' | 'confirm_all',
     userId: string,
     detail: string,
     parcelNo: number | null = null,
@@ -1198,14 +1230,6 @@ export class PackingSessionService {
     );
   }
 
-  private isAbnormal(estimatedG: number, actualKg: number, threshold: number): boolean {
-    // AOFP-338 F-46 — không có cân ước tính (SKU thiếu cân nặng) thì không so được: giữ để người khác xem lại,
-    // trước đây coi như khớp nên kiện sai hàng vẫn đi.
-    if (estimatedG <= 0) return true;
-    const estimatedKg = estimatedG / 1000;
-    return Math.abs(actualKg - estimatedKg) / estimatedKg > threshold;
-  }
-
   private async runInTransaction<T>(work: (session: ClientSession) => Promise<T>): Promise<T> {
     const session = await this.connection.startSession();
     try {
@@ -1225,14 +1249,15 @@ export class PackingSessionService {
     }
   }
 
-  private async notifyHeld(groupId: string, parcel: PlanParcel, threshold: number): Promise<void> {
+  private async notifyHeld(groupId: string, parcel: PlanParcel, tolerance: WeightTolerance): Promise<void> {
     const estimated = parcel.estimated_weight_g / 1000;
     const actual = parcel.actual_weight_kg ?? 0;
     const label = `${parcel.platform_order_id ?? groupId} (kiện ${String(parcel.parcel_no)})`;
     const title = `Kiện ${label} lệch cân — chờ xem lại`;
+    const range = allowedWeightRangeG(parcel.estimated_weight_g, tolerance);
     const reason =
-      estimated > 0
-        ? `Cân thật ${formatKg(actual)}, ước tính ${formatKg(estimated)} (lệch quá ${String(Math.round(threshold * 100))}%). `
+      range !== null
+        ? `Cân thật ${formatKg(actual)}, ước tính ${formatKg(estimated)} (cho qua từ ${formatKg(range.min / 1000)} đến ${formatKg(range.max / 1000)}). `
         : `Cân thật ${formatKg(actual)}, kiện chưa có cân ước tính (SKU thiếu cân nặng) nên không đối chiếu được. `;
     const message = reason + 'Kiện chưa được bàn giao. Một nhân viên khác cần chấp nhận, cân lại hoặc mở kiện ra kiểm tra.';
     for (const recipientRole of [UserRole.PACKAGING_STAFF, UserRole.STORE_OWNER]) {

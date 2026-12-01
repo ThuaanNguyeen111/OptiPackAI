@@ -502,23 +502,23 @@ export class PackagingMaterialsService {
         continue;
       }
       if (line.grade === 'C') {
-        await this.record(m.code, 'discarded', 'discard', line.quantity, 0, 'return_request', returnRequestId, 'Hạng C — tái chế/loại bỏ', actorId, session);
-        out.push({ line, recoveredToReuse: false, outcome: 'Hạng C — tái chế/loại bỏ' });
+        await this.record(m.code, 'discarded', 'discard', line.quantity, 0, 'return_request', returnRequestId, 'Không dùng lại được — loại bỏ', actorId, session);
+        out.push({ line, recoveredToReuse: false, outcome: 'Không dùng lại được — loại bỏ' });
         continue;
       }
-      if (!m.reusable) this.fail(E.NOT_REUSABLE, `Vật liệu "${m.code}" không tái sử dụng được — không xếp hạng A.`, HttpStatus.BAD_REQUEST);
+      if (!m.reusable) this.fail(E.NOT_REUSABLE, `Vật liệu "${m.code}" không tái sử dụng được — đánh dấu không dùng lại được.`, HttpStatus.BAD_REQUEST);
       // Nhãn cũ có tên/SĐT/địa chỉ khách trước — dùng lại mà còn nhãn là lộ dữ liệu cá nhân.
       if (line.old_label_removed !== true) {
-        this.fail(E.OLD_LABEL_NOT_REMOVED, `"${m.code}": phải gỡ/che nhãn vận chuyển cũ trước khi xếp hạng A.`, HttpStatus.BAD_REQUEST);
+        this.fail(E.OLD_LABEL_NOT_REMOVED, `"${m.code}": phải gỡ/che nhãn vận chuyển cũ trước khi nhập lại tồn.`, HttpStatus.BAD_REQUEST);
       }
       if ((line.reuse_cycle_seen ?? 0) >= m.max_reuse_cycles) {
-        await this.record(m.code, 'discarded', 'discard', line.quantity, 0, 'return_request', returnRequestId, 'Quá số lần tái sử dụng — tự hạ hạng C', actorId, session);
-        out.push({ line, recoveredToReuse: false, outcome: `Đã dùng ${String(line.reuse_cycle_seen)}/${String(m.max_reuse_cycles)} lần — tự hạ hạng C` });
+        await this.record(m.code, 'discarded', 'discard', line.quantity, 0, 'return_request', returnRequestId, 'Quá số lần tái sử dụng — loại bỏ', actorId, session);
+        out.push({ line, recoveredToReuse: false, outcome: `Đã dùng ${String(line.reuse_cycle_seen)}/${String(m.max_reuse_cycles)} lần — loại bỏ` });
         continue;
       }
       await this.materialModel.updateOne({ _id: m._id }, { $inc: { qty_reused: line.quantity } }, { session });
-      await this.record(m.code, 'reused', 'recover', line.quantity, 0, 'return_request', returnRequestId, `Thu hồi hạng A (đã dùng ${String(line.reuse_cycle_seen ?? 0)} lần)`, actorId, session);
-      out.push({ line, recoveredToReuse: true, outcome: 'Hạng A — vào kho tái sử dụng' });
+      await this.record(m.code, 'reused', 'recover', line.quantity, 0, 'return_request', returnRequestId, 'Thu hồi — dùng lại được', actorId, session);
+      out.push({ line, recoveredToReuse: true, outcome: 'Dùng lại được — đã nhập vào tồn' });
     }
     return out;
   }

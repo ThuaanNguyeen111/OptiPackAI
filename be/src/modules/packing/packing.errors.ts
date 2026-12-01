@@ -35,6 +35,8 @@ export const PACKING_ERROR_CODES = {
   NO_PACKER_AVAILABLE: 'PACKING_NO_PACKER_AVAILABLE',
   PACKER_ON_LEAVE: 'PACKING_PACKER_ON_LEAVE', // 22/10/2026 — 409 người đóng đang nghỉ phép
   SETTINGS_CONFLICT: 'PACKING_SETTINGS_CONFLICT',
+  TOLERANCE_ADMIN_ONLY: 'PACKING_TOLERANCE_ADMIN_ONLY', // 01/12/2026 — 403 chỉ Admin chỉnh sai số cân
+  TOLERANCE_INVALID: 'PACKING_TOLERANCE_INVALID', // 400 mức lệch ít nhất lớn hơn mức nhiều nhất
   INVALID_DATE_RANGE: 'PACKING_INVALID_DATE_RANGE',
   UNSEAL_NOT_ALLOWED: 'PACKING_UNSEAL_NOT_ALLOWED', // nhóm đã packed: chỉ Admin/Store Owner hoàn tác niêm phong
   UNDO_APPROVE_NOT_ALLOWED: 'PACKING_UNDO_APPROVE_NOT_ALLOWED', // quay lại chờ chấp nhận khi đã niêm phong hoặc có kiện phải tháo
@@ -43,7 +45,6 @@ export const PACKING_ERROR_CODES = {
   BACK_TO_PICKING_INVALID: 'PACKING_BACK_TO_PICKING_INVALID', // trả về lấy hàng: SKU không thuộc nhóm / vượt số đã lấy
   RECOVER_MATERIAL_INVALID: 'PACKING_RECOVER_MATERIAL_INVALID', // thu hồi vật tư không có trong kiện / vượt số lượng
   // ---- nguồn thùng (21/10/2026)
-  BOX_SOURCE_NOT_ALLOWED: 'PACKING_BOX_SOURCE_NOT_ALLOWED', // chọn thùng tái sử dụng cho kiện dễ vỡ khi cài đặt không cho
   BOX_SOURCE_REASON_REQUIRED: 'PACKING_BOX_SOURCE_REASON_REQUIRED', // chọn nguồn thùng khác gợi ý mà không có lý do
   BOX_ALREADY_CONSUMED: 'PACKING_BOX_ALREADY_CONSUMED', // chọn nguồn thùng cho kiện đã trừ thùng (mở ra đóng lại)
 } as const;

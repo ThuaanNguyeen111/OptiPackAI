@@ -80,6 +80,7 @@ export const PLAN_ACTIVITY_LABELS: Record<string, string> = {
   unseal: 'Mở lại kiện đã niêm phong',
   undo_approve: 'Hủy duyệt kế hoạch',
   box_source: 'Đổi nguồn thùng',
+  confirm_all: 'Xác nhận đủ cả kiện (không quét)',
 };
 
 export const PACKAGING_MOVE_LABELS: Record<string, string> = {

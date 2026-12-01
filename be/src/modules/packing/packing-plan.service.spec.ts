@@ -1188,6 +1188,23 @@ describe('PackingPlanService', () => {
       expect(after.version).toBe(plan.version + 1);
     });
 
+    it('01/12/2026 — "đủ cả kiện": ghi bypass + nhật ký, niêm phong được; bắt buộc quét thì chặn', async () => {
+      const plan = await approvedPlan();
+      settings = { ...settings, requireScan: true };
+      await expect(session.confirmParcel(groupId, 1, plan.version, userId)).rejects.toMatchObject({
+        errorCode: PACKING_ERROR_CODES.SCAN_REQUIRED,
+      });
+      settings = { ...settings, requireScan: false };
+      const after = await session.confirmParcel(groupId, 1, plan.version, userId);
+      const parcel = after.parcels.find((p) => p.parcel_no === 1);
+      expect(parcel?.scans).toHaveLength(parcel?.placements.length ?? -1);
+      expect(parcel?.scans.every((x) => x.method === 'bypass')).toBe(true);
+      expect(after.activity.at(-1)).toMatchObject({ kind: 'confirm_all', parcel_no: 1 });
+      // Chỉ kiện được xác nhận; kiện khác giữ nguyên.
+      expect(after.parcels.filter((p) => p.parcel_no !== 1).every((p) => p.scans.length === 0)).toBe(true);
+      await expect(session.confirmParcel(groupId, 1, plan.version, userId)).rejects.toBeDefined();
+    });
+
     it('quét sai kiện → chỉ ra kiện đúng; mã lạ → không thuộc kế hoạch; quét thừa → bị chặn', async () => {
       const plan = await approvedPlan();
       const shoeParcel = plan.parcels.find((p) => p.placements.some((q) => q.sku === 'SHOE'));
@@ -1546,7 +1563,8 @@ describe('PackingPlanService', () => {
       ).rejects.toMatchObject({ errorCode: PACKING_ERROR_CODES.PACK_WEIGHTS_MISMATCH });
     });
 
-    it('kiện có hàng dễ vỡ chỉ lấy thùng mới (allowReused = false) theo cài đặt mặc định', async () => {
+    // (01/12/2026) Thùng chỉ phân biệt dùng được hay không: hàng dễ vỡ lấy được cả thùng tái sử dụng.
+    it('kiện có hàng dễ vỡ không bị ép lấy thùng mới', async () => {
       allocations = [{ order_id: new Types.ObjectId().toString(), platform_order_id: 'F-1', items: [sunglasses(1)] }];
       const plan = await approvedPlan();
       await session.quickPack(
@@ -1555,7 +1573,7 @@ describe('PackingPlanService', () => {
         userId,
       );
       const packages = (boxService.consumeForPack.mock.calls[0] as unknown as [unknown, { allowReused?: boolean }[]])[1];
-      expect(packages.every((p) => p.allowReused === false)).toBe(true);
+      expect(packages.every((p) => p.allowReused === undefined)).toBe(true);
     });
 
     // (21/10/2026) Nhân viên chọn nguồn thùng.
@@ -1597,21 +1615,6 @@ describe('PackingPlanService', () => {
       expect(sealed?.box_source_used).toBe('new');
       expect(sealed?.box_source_override).toMatchObject({ source: 'new', planned: 'reused', reason: 'REUSED_BOX_WORN' });
       expect(result.plan.activity.some((a) => a.kind === 'box_source')).toBe(true);
-    });
-
-    it('chọn thùng tái sử dụng cho kiện dễ vỡ khi cài đặt không cho → 409 BOX_SOURCE_NOT_ALLOWED', async () => {
-      allocations = [{ order_id: new Types.ObjectId().toString(), platform_order_id: 'F-2', items: [sunglasses(1)] }];
-      const plan = await approvedPlan();
-      await expect(
-        session.quickPack(
-          groupId,
-          {
-            parcels: plan.parcels.map((p) => ({ parcel_no: p.parcel_no, weight_kg: weightOf(plan, p.parcel_no), box_source: 'reused' as const })),
-            expected_version: plan.version,
-          },
-          userId,
-        ),
-      ).rejects.toMatchObject({ errorCode: PACKING_ERROR_CODES.BOX_SOURCE_NOT_ALLOWED });
     });
 
     it('chưa duyệt thì không quét/đóng được', async () => {
