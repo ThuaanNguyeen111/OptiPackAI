@@ -467,11 +467,6 @@ export function OrderGroupsPage() {
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto bg-surface-sunken portal-gutter py-6 lg:overflow-hidden">
         <PageHeader
           title={pageTitle}
-          description={
-            vi
-              ? 'Tiến độ từng nhóm đơn theo trạng thái. Chọn một dòng để xem chi tiết hoặc đặt Hỏa tốc.'
-              : 'Order group progress by status. Select a row to view details or mark it Express.'
-          }
           actions={
             <Button variant="secondary" loading={loading} icon={<RefreshCw />} onClick={() => void load()}>
               {vi ? 'Tải lại' : 'Refresh'}

@@ -139,8 +139,9 @@ export class PackagingMaterialController {
   @ApiOperation({
     summary: 'Danh mục vật tư chèn (góc xốp, tấm ngăn, gối hơi...) kèm tồn kho. Engine chỉ dùng vật tư đang dùng.',
   })
-  async list(@Query('active') active?: string): Promise<PackagingMaterialResponse[]> {
-    const docs = await this.materialService.list(active !== 'false');
+  @ApiQuery({ name: 'warehouse_id', required: false, description: 'AOFP-373 — tồn tại kho này; trống = tổng mọi kho' })
+  async list(@Query('active') active?: string, @Query('warehouse_id') warehouseId?: string): Promise<PackagingMaterialResponse[]> {
+    const docs = await this.materialService.list(active !== 'false', warehouseId);
     return docs.map(toMaterialResponse);
   }
 

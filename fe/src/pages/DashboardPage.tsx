@@ -6,12 +6,12 @@ import {
   ArrowDown,
   ArrowUp,
   Boxes,
+  Inbox,
+  PackageCheck,
+  Send,
   CheckCircle2,
   ClipboardList,
   Clock,
-  Leaf,
-  ReceiptText,
-  ShoppingBag,
   Truck,
   Undo2,
   Warehouse,
@@ -24,13 +24,9 @@ import {
   type DashboardPlatform,
   type DashboardSummary,
 } from '../api/dashboard.api'
-import {
-  getPackagingMaterialsSavings,
-  type PackagingMaterialsSavings,
-} from '../api/packaging-materials.api'
 import { getPackingReport } from '../api/packing-plan.api'
 import { PackingReportTab } from '../components/dashboard/PackingReportTab'
-import { RevenueChart } from '../components/dashboard/RevenueChart'
+import { OrderChart } from '../components/dashboard/OrderChart'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
 import { PageHeader } from '../components/ui/PageHeader'
 import { useAuth } from '../context/use-auth'
@@ -164,10 +160,6 @@ function rangeFor(
   return { from: from.toISOString(), to: to.toISOString() }
 }
 
-function formatVnd(amount: number): string {
-  return new Intl.NumberFormat('vi-VN').format(Math.round(amount))
-}
-
 function formatPct(rate: number | null): string {
   if (rate === null) return '—'
   return `${(rate * 100).toFixed(1)}%`
@@ -260,7 +252,6 @@ export function DashboardPage({ reportOnly = false }: { reportOnly?: boolean } =
   const [platform, setPlatform] = useState<DashboardPlatform | ''>('')
   const [summary, setSummary] = useState<DashboardSummary | null>(null)
   const [packReport, setPackReport] = useState<PackingReport | null>(null)
-  const [savings, setSavings] = useState<PackagingMaterialsSavings | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
@@ -284,10 +275,10 @@ export function DashboardPage({ reportOnly = false }: { reportOnly?: boolean } =
         ? getPackingReport({ from: range.from, to: range.to }).then(setPackReport)
         : Promise.all([
             getDashboardSummary({ from: range.from, to: range.to, platform }),
-            getPackagingMaterialsSavings(),
-          ]).then(([nextSummary, saved]) => {
+            getPackingReport({ from: range.from, to: range.to }),
+          ]).then(([nextSummary, report]) => {
             setSummary(nextSummary)
-            setSavings(saved)
+            setPackReport(report)
           })
       void request
         .catch((err: unknown) => setError(formatApiError(err)))
@@ -302,10 +293,13 @@ export function DashboardPage({ reportOnly = false }: { reportOnly?: boolean } =
         (row) => row.count > 0,
       )
     : []
-  const maxPlatformRevenue = Math.max(
-    1,
-    ...(sales?.byPlatform.map((row) => row.revenuePlacedVnd) ?? [1]),
-  )
+  const maxPlatformOrders = Math.max(1, ...(sales?.byPlatform.map((row) => row.ordersReceived) ?? [1]))
+  const deliveredBefore = sales?.previous.ordersDelivered ?? 0
+  const deliveredChange =
+    sales && deliveredBefore > 0 ? (sales.current.ordersDelivered - deliveredBefore) / deliveredBefore : null
+  // Báo cáo đóng gói không lọc theo sàn: khi đang lọc sàn thì không ghép số của nó vào.
+  const packing = platform === '' ? packReport : null
+  const issueTotal = packing ? packing.issues.damaged + packing.issues.missing + packing.issues.wrongItem : null
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-transparent">
@@ -345,22 +339,27 @@ export function DashboardPage({ reportOnly = false }: { reportOnly?: boolean } =
                   ))}
                 </div>
                 {preset === 'custom' ? (
-                  <>
+                  // Một cụm "từ – đến" gọn trên cùng hàng; ô ngày phải có bề rộng cố định, nếu không sẽ chiếm cả dòng.
+                  <div role="group" aria-label={vi ? 'Khoảng ngày tuỳ chọn' : 'Custom range'} className="flex items-center gap-1.5">
                     <Input
                       type="date"
                       aria-label={vi ? 'Từ ngày' : 'From'}
                       value={customFrom}
+                      max={customTo || today}
                       onChange={(event) => setCustomFrom(event.target.value)}
-                      className="dash-field"
+                      className="dash-field w-40"
                     />
+                    <span aria-hidden className="text-sm text-ink-muted">–</span>
                     <Input
                       type="date"
                       aria-label={vi ? 'Đến ngày' : 'To'}
                       value={customTo}
+                      min={customFrom || undefined}
+                      max={today}
                       onChange={(event) => setCustomTo(event.target.value)}
-                      className="dash-field"
+                      className="dash-field w-40"
                     />
-                  </>
+                  </div>
                 ) : null}
                 {onReport ? null : <Select
                   value={String(platform)}
@@ -479,35 +478,90 @@ export function DashboardPage({ reportOnly = false }: { reportOnly?: boolean } =
                 </div>
               </section>
 
+              <section>
+                <h2 className="dash-section-title">
+                  {vi ? 'Hàng hóa trong kỳ' : 'Goods in range'}
+                  <small>{vi ? 'Đếm theo đơn, theo khoảng ngày đã chọn' : 'Counted in orders, for the selected range'}</small>
+                </h2>
+                <div className="dash-metrics">
+                  <Metric
+                    icon={Inbox}
+                    tone={STAGE_COLOR.pick}
+                    label={vi ? 'Đơn nhận' : 'Orders received'}
+                    value={String(sales?.current.ordersReceived ?? 0)}
+                    change={sales?.change.ordersReceived}
+                    hint={
+                      vi
+                        ? `${sales?.current.ordersCanceled ?? 0} đơn hủy (${formatPct(sales?.current.cancelRate ?? null)})`
+                        : `${sales?.current.ordersCanceled ?? 0} canceled (${formatPct(sales?.current.cancelRate ?? null)})`
+                    }
+                  />
+                  <Metric
+                    hero
+                    icon={PackageCheck}
+                    label={vi ? 'Đơn đã đóng gói' : 'Orders packed'}
+                    value={String(summary.costs.ordersPacked)}
+                    hint={
+                      packing
+                        ? vi
+                          ? `${packing.parcels} kiện · ${packing.groups} nhóm đơn`
+                          : `${packing.parcels} parcels · ${packing.groups} groups`
+                        : vi
+                          ? 'Số kiện chỉ xem được khi chọn tất cả sàn'
+                          : 'Parcel count needs all platforms'
+                    }
+                  />
+                  <Metric
+                    icon={Send}
+                    tone={STAGE_COLOR.ship}
+                    label={vi ? 'Đơn đã gửi đi' : 'Orders shipped'}
+                    value={String(summary.costs.ordersShipped)}
+                    hint={`${summary.delivery.shipmentsCreated} ${vi ? 'vận đơn' : 'shipments'}`}
+                  />
+                  <Metric
+                    icon={CheckCircle2}
+                    tone="var(--status-good)"
+                    label={vi ? 'Đơn đã giao' : 'Orders delivered'}
+                    value={String(sales?.current.ordersDelivered ?? 0)}
+                    change={deliveredChange}
+                    hint={`${summary.delivery.shipmentsDelivered} ${vi ? 'vận đơn giao thành công' : 'shipments delivered'}`}
+                  />
+                </div>
+              </section>
+
+              <section className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+                <div className="dash-card lg:col-span-2">
+                  <h3 className="dash-card-title">{vi ? 'Đơn theo ngày' : 'Orders by day'}</h3>
+                  <OrderChart days={sales?.daily ?? []} vi={vi} />
+                </div>
+                <div className="dash-card">
+                  <h3 className="dash-card-title">{vi ? 'Đơn theo sàn' : 'Orders by platform'}</h3>
+                  {sales && sales.byPlatform.length === 0 ? (
+                    <p className="dash-empty mt-3">{vi ? 'Chưa có đơn trong kỳ.' : 'No orders in range.'}</p>
+                  ) : (
+                    <div className="mt-4">
+                      {sales?.byPlatform.map((row) => (
+                        <div key={row.platform} className="dash-platform">
+                          <div className="dash-platform-row">
+                            <span>{platformLabel(row.platform)}</span>
+                            <b>
+                              {row.ordersReceived} {vi ? 'đơn' : 'orders'}
+                            </b>
+                          </div>
+                          <div className="dash-platform-track">
+                            <span style={{ width: `${(row.ordersReceived / maxPlatformOrders) * 100}%` }} />
+                          </div>
+                          <p className="dash-metric-hint">
+                            {vi ? 'Đã giao' : 'Delivered'} {row.ordersDelivered} · {vi ? 'hủy' : 'canceled'} {row.ordersCanceled}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </section>
+
               <section className="dash-metrics">
-                <Metric
-                  hero
-                  icon={ShoppingBag}
-                  label={vi ? 'Doanh thu đặt hàng' : 'Revenue placed'}
-                  value={`${formatVnd(sales?.current.revenuePlacedVnd ?? 0)}₫`}
-                  change={sales?.change.revenuePlacedVnd}
-                  hint={`${sales?.current.ordersReceived ?? 0} ${vi ? 'đơn nhận · không tính đơn hủy, chưa thanh toán, thất bại, đã hoàn' : 'orders · excludes canceled, unpaid, failed, returned'}`}
-                />
-                <Metric
-                  icon={Truck}
-                  tone={STAGE_COLOR.ship}
-                  label={vi ? 'Doanh thu đã giao' : 'Revenue delivered'}
-                  value={`${formatVnd(sales?.current.revenueDeliveredVnd ?? 0)}₫`}
-                  change={sales?.change.revenueDeliveredVnd}
-                  hint={`${sales?.current.ordersDelivered ?? 0} ${vi ? 'đơn' : 'orders'}`}
-                />
-                <Metric
-                  icon={ReceiptText}
-                  tone={STAGE_COLOR.pick}
-                  label={vi ? 'Giá trị đơn trung bình' : 'Avg order'}
-                  value={
-                    sales?.current.avgOrderValueVnd === null || sales?.current.avgOrderValueVnd === undefined
-                      ? '—'
-                      : `${formatVnd(sales.current.avgOrderValueVnd)}₫`
-                  }
-                  change={sales?.change.avgOrderValueVnd}
-                  hint={`${vi ? 'Hủy' : 'Cancel'} ${formatPct(sales?.current.cancelRate ?? null)}`}
-                />
                 <Metric
                   icon={Zap}
                   tone="var(--status-warning)"
@@ -523,103 +577,38 @@ export function DashboardPage({ reportOnly = false }: { reportOnly?: boolean } =
                         : `${summary.express.onTime} on time · ${summary.express.late} late · ${summary.express.pending} pending`
                   }
                 />
-              </section>
-
-              <section className="grid grid-cols-1 gap-3 lg:grid-cols-3">
-                <div className="dash-card lg:col-span-2">
-                  <h3 className="dash-card-title">{vi ? 'Doanh thu theo ngày' : 'Revenue by day'}</h3>
-                  <RevenueChart days={sales?.daily ?? []} vi={vi} />
-                </div>
-                <div className="dash-card">
-                  <h3 className="dash-card-title">{vi ? 'Doanh thu theo sàn' : 'Revenue by platform'}</h3>
-                  {sales && sales.byPlatform.length === 0 ? (
-                    <p className="dash-empty mt-3">{vi ? 'Chưa có đơn trong kỳ.' : 'No orders in range.'}</p>
-                  ) : (
-                    <div className="mt-4">
-                      {sales?.byPlatform.map((row) => (
-                        <div key={row.platform} className="dash-platform">
-                          <div className="dash-platform-row">
-                            <span>{platformLabel(row.platform)}</span>
-                            <b>{formatVnd(row.revenuePlacedVnd)}₫</b>
-                          </div>
-                          <div className="dash-platform-track">
-                            <span style={{ width: `${(row.revenuePlacedVnd / maxPlatformRevenue) * 100}%` }} />
-                          </div>
-                          <p className="dash-metric-hint">
-                            {row.ordersReceived} {vi ? 'đơn' : 'orders'} · {vi ? 'hủy' : 'canceled'} {row.ordersCanceled}
-                            {' · '}
-                            {vi ? 'đã giao' : 'delivered'} {formatVnd(row.revenueDeliveredVnd)}₫
-                          </p>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </section>
-
-              <section className="dash-metrics">
                 <Metric
                   icon={Truck}
                   tone={STAGE_COLOR.ship}
-                  label={vi ? 'Phí ship' : 'Shipping cost'}
-                  value={`${formatVnd(summary.costs.shippingCostVnd)}₫`}
-                  hint={`${summary.costs.ordersShipped} ${vi ? 'đơn đã gửi' : 'orders shipped'}${
-                    summary.costs.shippingCostPerOrderVnd === null
-                      ? ''
-                      : ` · ${formatVnd(summary.costs.shippingCostPerOrderVnd)}₫/${vi ? 'đơn' : 'order'}`
-                  }`}
-                />
-                <Metric
-                  icon={Boxes}
-                  tone={STAGE_COLOR.pack}
-                  label={vi ? 'Chi phí đóng gói' : 'Pack cost'}
-                  value={`${formatVnd(summary.costs.packagingCostVnd)}₫`}
-                  hint={
-                    vi
-                      ? `${summary.costs.ordersPacked} đơn đã đóng${
-                          summary.costs.packagingCostPerOrderVnd === null
-                            ? ''
-                            : ` · ${formatVnd(summary.costs.packagingCostPerOrderVnd)}₫/đơn`
-                        }${
-                          summary.costs.fulfillmentCostRate === null
-                            ? ''
-                            : ` · chi phí/doanh thu ${formatPct(summary.costs.fulfillmentCostRate)}`
-                        }`
-                      : `${summary.costs.ordersPacked} packed${
-                          summary.costs.packagingCostPerOrderVnd === null
-                            ? ''
-                            : ` · ${formatVnd(summary.costs.packagingCostPerOrderVnd)}₫/order`
-                        }${
-                          summary.costs.fulfillmentCostRate === null
-                            ? ''
-                            : ` · cost/revenue ${formatPct(summary.costs.fulfillmentCostRate)}`
-                        }`
-                  }
-                />
-                <Metric
-                  icon={Leaf}
-                  tone="var(--status-good)"
-                  label={vi ? 'Tiết kiệm bao bì' : 'Pack savings'}
-                  value={savings ? `${formatVnd(savings.totalSavingVnd)}₫` : '…'}
-                  hint={
-                    savings
-                      ? vi
-                        ? `Từ trước đến nay · tái sử dụng ${savings.reuseRate.toLocaleString('vi-VN')}%`
-                        : `All time · reuse ${savings.reuseRate.toLocaleString('en-US')}%`
-                      : undefined
-                  }
-                />
-                <Metric
-                  icon={CheckCircle2}
-                  tone="var(--status-good)"
                   label={vi ? 'Giao lần đầu thành công' : 'First attempt'}
                   value={formatPct(summary.delivery.firstAttemptSuccessRate)}
                   hint={
                     summary.delivery.avgDeliveryHours === null
                       ? `${summary.delivery.shipmentsDelivered}/${summary.delivery.shipmentsCreated}`
                       : vi
-                        ? `TB ${summary.delivery.avgDeliveryHours} giờ · hoàn kho ${summary.delivery.returnedToWarehouse}`
-                        : `Avg ${summary.delivery.avgDeliveryHours}h · returned ${summary.delivery.returnedToWarehouse}`
+                        ? `Giao trung bình ${summary.delivery.avgDeliveryHours} giờ`
+                        : `Avg ${summary.delivery.avgDeliveryHours}h to deliver`
+                  }
+                />
+                <Metric
+                  icon={Undo2}
+                  tone={STAGE_COLOR.return}
+                  label={vi ? 'Vận đơn hoàn về kho' : 'Returned to warehouse'}
+                  value={String(summary.delivery.returnedToWarehouse)}
+                />
+                <Metric
+                  icon={AlertTriangle}
+                  tone="var(--status-warning)"
+                  label={vi ? 'Sự cố hàng khi đóng gói' : 'Packing issues'}
+                  value={issueTotal === null ? '—' : String(issueTotal)}
+                  hint={
+                    packing
+                      ? vi
+                        ? `${packing.issues.damaged} hỏng · ${packing.issues.missing} thiếu · ${packing.issues.wrongItem} sai hàng`
+                        : `${packing.issues.damaged} damaged · ${packing.issues.missing} missing · ${packing.issues.wrongItem} wrong`
+                      : vi
+                        ? 'Chỉ xem được khi chọn tất cả sàn'
+                        : 'Needs all platforms'
                   }
                 />
               </section>

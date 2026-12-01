@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { ChevronDown, Plus, RefreshCw, Trash2, X } from 'lucide-react'
 import { ReceiptEvidencePanel } from '../components/warehouse/ReceiptEvidencePanel'
@@ -13,16 +13,20 @@ import type { ReceiptEvidencePayload } from '../api/receipt-evidence.api'
 import {
   createPackagingMaterial,
   deactivatePackagingMaterial,
+  getPackagingMaterialStockByWarehouse,
   getPackagingMaterialsSavings,
   internalUsePackagingMaterial,
   listPackagingMaterialMovements,
   listPackagingMaterials,
   purchasePackagingMaterial,
   reactivatePackagingMaterial,
+  transferPackagingMaterial,
   updatePackagingMaterial,
   type PackagingMaterialMovement,
   type PackagingMaterialsSavings,
   type PackagingMaterialStock,
+  type StockPool,
+  type WarehouseStock,
 } from '../api/packaging-materials.api'
 import {
   createCushionMaterial,
@@ -59,6 +63,7 @@ import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/Table'
 import { LoadingSkeleton } from '../components/ui/Spinner'
 import { Select } from '../components/ui/Select'
+import { listWarehouses } from '../api/warehouse.api'
 import { Modal } from '../components/ui/Modal'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { Input } from '../components/ui/Input'
@@ -186,6 +191,13 @@ function ruleLabel(map: Record<string, [string, string]>, code: string, vi: bool
 
 /** AOFP-344: mặc định khi chọn void_fill — kín 90%, gối hơi 800 ml. */
 const VOID_FILL_DEFAULT = { targetFillRatio: 0.9, unitFillMl: 800 }
+
+/**
+ * AOFP-373 — kho đang xem: tồn, nhập, xuất nội bộ, chuyển kho trên trang đều theo kho này.
+ * `warehouseId` trống = xem tổng mọi kho (nhập/xuất khi đó BE chỉ nhận nếu hệ thống có 1 kho).
+ */
+type WarehouseOption = { id: string; label: string }
+const WarehouseScope = createContext<{ warehouseId?: string; warehouses: WarehouseOption[] }>({ warehouses: [] })
 
 function tx(vi: boolean, vn: string, en: string): string {
   return vi ? vn : en
@@ -365,6 +377,29 @@ export function PackagingMaterialsPage() {
   const tab: TabId = TABS.includes(rawTab as TabId) ? (rawTab as TabId) : 'boxes'
   const onlyLow = params.get('low') === '1'
   const highlightCode = params.get('code')
+  const [warehouses, setWarehouses] = useState<WarehouseOption[]>([])
+  const whParam = params.get('wh')
+  const warehouseId = whParam === 'all' ? undefined : (whParam ?? warehouses[0]?.id)
+
+  useEffect(() => {
+    let cancelled = false
+    void listWarehouses()
+      .then((list) => {
+        if (!cancelled) setWarehouses(list.map((w) => ({ id: w.id, label: `${w.warehouseCode} · ${w.warehouseName}` })))
+      })
+      .catch(() => {
+        if (!cancelled) setWarehouses([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  function pickWarehouse(id: string) {
+    const next = new URLSearchParams(params)
+    next.set('wh', id)
+    setParams(next, { replace: true })
+  }
 
   const tabLabel: Record<TabId, string> = {
     boxes: tx(vi, 'Thùng', 'Boxes'),
@@ -393,11 +428,26 @@ export function PackagingMaterialsPage() {
           },
           { label: tx(vi, 'Vật liệu đóng gói', 'Packaging materials') },
         ]}
+        warehouseControl={
+          <Select
+            aria-label={tx(vi, 'Kho', 'Warehouse')}
+            placeholder={tx(vi, 'Chọn kho', 'Choose warehouse')}
+            value={warehouseId ?? 'all'}
+            disabled={warehouses.length === 0}
+            onChange={pickWarehouse}
+            options={[
+              ...warehouses.map((w) => ({ value: w.id, label: w.label })),
+              ...(warehouses.length > 1 ? [{ value: 'all', label: tx(vi, 'Tất cả kho (tổng)', 'All warehouses (total)') }] : []),
+            ]}
+          />
+        }
       />
       <div className="flex-1 overflow-auto bg-surface-sunken portal-gutter py-6">
         <div className="mx-auto max-w-7xl space-y-4">
           <PageHeader title={tx(vi, 'Vật liệu đóng gói', 'Packaging materials')} />
 
+
+          <WarehouseScope.Provider value={{ warehouseId, warehouses }}>
           <Tabs value={tab} onValueChange={(next) => goTab(next as TabId)} className="gap-0">
             <TabsList>
               {TABS.map((id) => (
@@ -436,6 +486,7 @@ export function PackagingMaterialsPage() {
             <CushionsPanel vi={vi} access={access} onlyLow={onlyLow} highlightCode={highlightCode} />
           ) : null}
           {tab === 'stock' ? <ReuseStockPanel vi={vi} access={access} /> : null}
+          </WarehouseScope.Provider>
         </div>
       </div>
     </>
@@ -456,6 +507,7 @@ function LowStockSummary({
   tabLabel: Record<TabId, string>
   onPick: (id: TabId) => void
 }) {
+  const { warehouseId } = useContext(WarehouseScope)
   const [counts, setCounts] = useState<Partial<Record<TabId, { low: number; out: number }>> | null>(
     null,
   )
@@ -467,10 +519,10 @@ function LowStockSummary({
       out: list.filter((row) => row.status === 'out_of_stock').length,
     })
     void Promise.all([
-      listPackagingBoxes(true),
-      listPackagingBags(true),
-      listCushionMaterials(true),
-      listPackagingMaterials(false),
+      listPackagingBoxes(true, warehouseId),
+      listPackagingBags(true, warehouseId),
+      listCushionMaterials(true, warehouseId),
+      listPackagingMaterials(false, warehouseId),
     ])
       .then(([boxes, bags, cushions, materials]) => {
         if (cancelled) return
@@ -493,7 +545,7 @@ function LowStockSummary({
     return () => {
       cancelled = true
     }
-  }, [refreshKey])
+  }, [refreshKey, warehouseId])
 
   if (!counts) return null
   const entries = (Object.entries(counts) as [TabId, { low: number; out: number }][]).filter(
@@ -533,6 +585,7 @@ function LowStockSummary({
 
 /** Kho tái sử dụng: chỉ hàng hoàn được kiểm và dùng lại (thùng, vật tư có `reusable`). Tồn mới xem ở tab riêng. */
 function ReuseStockPanel({ vi, access }: { vi: boolean; access: Access }) {
+  const { warehouseId } = useContext(WarehouseScope)
   const [rows, setRows] = useState<PackagingMaterialStock[]>([])
   const [savings, setSavings] = useState<PackagingMaterialsSavings | null>(null)
   const [includeInactive, setIncludeInactive] = useState(false)
@@ -551,7 +604,7 @@ function ReuseStockPanel({ vi, access }: { vi: boolean; access: Access }) {
     setLoading(true)
     setError('')
     try {
-      const list = await listPackagingMaterials(includeInactive)
+      const list = await listPackagingMaterials(includeInactive, warehouseId)
       setRows(list)
       setSavings(access.canSeeSavings ? await getPackagingMaterialsSavings() : null)
     } catch (err) {
@@ -563,7 +616,7 @@ function ReuseStockPanel({ vi, access }: { vi: boolean; access: Access }) {
 
   useEffect(() => {
     let cancelled = false
-    void listPackagingMaterials(includeInactive)
+    void listPackagingMaterials(includeInactive, warehouseId)
       .then(async (list) => {
         if (cancelled) return
         setRows(list)
@@ -584,7 +637,7 @@ function ReuseStockPanel({ vi, access }: { vi: boolean; access: Access }) {
     return () => {
       cancelled = true
     }
-  }, [access.canSeeSavings, includeInactive])
+  }, [access.canSeeSavings, includeInactive, warehouseId])
 
   const reusableRows = useMemo(
     () => rows.filter((item) => item.reusable && item.kind !== 'mailer'),
@@ -804,6 +857,8 @@ function MailersPanel({
   onlyLow: boolean
   highlightCode: string | null
 }) {
+  const { warehouseId } = useContext(WarehouseScope)
+  const [transferCode, setTransferCode] = useState<string | null>(null)
   const [rows, setRows] = useState<PackagingMaterialStock[]>([])
   const [showInactive, setShowInactive] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -821,7 +876,7 @@ function MailersPanel({
     setLoading(true)
     setError('')
     try {
-      setRows((await listPackagingMaterials(showInactive)).filter((row) => row.kind === 'mailer'))
+      setRows((await listPackagingMaterials(showInactive, warehouseId)).filter((row) => row.kind === 'mailer'))
     } catch (err) {
       setError(formatApiError(err))
     } finally {
@@ -831,7 +886,7 @@ function MailersPanel({
 
   useEffect(() => {
     let cancelled = false
-    void listPackagingMaterials(showInactive)
+    void listPackagingMaterials(showInactive, warehouseId)
       .then((list) => {
         if (cancelled) return
         setRows(list.filter((row) => row.kind === 'mailer'))
@@ -846,7 +901,7 @@ function MailersPanel({
     return () => {
       cancelled = true
     }
-  }, [showInactive])
+  }, [showInactive, warehouseId])
 
   async function openLedger(item: PackagingMaterialStock) {
     setDialog({ kind: 'ledger', item })
@@ -929,6 +984,7 @@ function MailersPanel({
                   active={item.isActive}
                   onLedger={() => void openLedger(item)}
                   onStock={() => setDialog({ kind: 'purchase', item })}
+                  onTransfer={() => setTransferCode(item.code)}
                   onEdit={() => setDialog({ kind: 'edit', item })}
                 />
               </TableCell>
@@ -955,6 +1011,18 @@ function MailersPanel({
           onDone={(message) => {
             setNotice(message)
             setDialog(null)
+            void load()
+          }}
+        />
+      ) : null}
+      {transferCode ? (
+        <TransferDialog
+          vi={vi}
+          code={transferCode}
+          onClose={() => setTransferCode(null)}
+          onDone={(message) => {
+            setNotice(message)
+            setTransferCode(null)
             void load()
           }}
         />
@@ -1251,6 +1319,7 @@ function StockActionDialog({
   onClose: () => void
   onDone: (message: string) => void
 }) {
+  const { warehouseId } = useContext(WarehouseScope)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const internal = mode === 'internal'
@@ -1277,8 +1346,8 @@ function StockActionDialog({
     }
     setBusy(true)
     const action = internal
-      ? internalUsePackagingMaterial(item.code, quantity, note)
-      : purchasePackagingMaterial(item.code, quantity, note, receiptEvidencePayload(evidence))
+      ? internalUsePackagingMaterial(item.code, quantity, note, warehouseId)
+      : purchasePackagingMaterial(item.code, quantity, note, receiptEvidencePayload(evidence), warehouseId)
     void action
       .then(() =>
         onDone(
@@ -1349,6 +1418,8 @@ function BoxesPanel({
   onlyLow: boolean
   highlightCode: string | null
 }) {
+  const { warehouseId } = useContext(WarehouseScope)
+  const [transferCode, setTransferCode] = useState<string | null>(null)
   const [rows, setRows] = useState<PackagingBox[]>([])
   const [showInactive, setShowInactive] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -1366,7 +1437,7 @@ function BoxesPanel({
     setLoading(true)
     setError('')
     try {
-      setRows(await listPackagingBoxes(!showInactive))
+      setRows(await listPackagingBoxes(!showInactive, warehouseId))
     } catch (err) {
       setError(formatApiError(err))
     } finally {
@@ -1376,7 +1447,7 @@ function BoxesPanel({
 
   useEffect(() => {
     let cancelled = false
-    void listPackagingBoxes(!showInactive)
+    void listPackagingBoxes(!showInactive, warehouseId)
       .then((next) => {
         if (!cancelled) {
           setRows(next)
@@ -1392,7 +1463,7 @@ function BoxesPanel({
     return () => {
       cancelled = true
     }
-  }, [showInactive])
+  }, [showInactive, warehouseId])
 
   async function openLedger(item: PackagingBox) {
     setDialog({ kind: 'ledger', item })
@@ -1468,6 +1539,7 @@ function BoxesPanel({
                 active={item.isActive}
                 onLedger={() => void openLedger(item)}
                 onStock={() => setDialog({ kind: 'stock', item })}
+                onTransfer={() => setTransferCode(item.code)}
                 onEdit={() => setDialog({ kind: 'edit', item })}
               />
             </TableCell>
@@ -1485,13 +1557,25 @@ function BoxesPanel({
           }}
         />
       ) : null}
+      {transferCode ? (
+        <TransferDialog
+          vi={vi}
+          code={transferCode}
+          onClose={() => setTransferCode(null)}
+          onDone={(message) => {
+            setNotice(message)
+            setTransferCode(null)
+            void load()
+          }}
+        />
+      ) : null}
       {dialog && dialog !== 'create' && dialog.kind === 'stock' ? (
         <QuantityDialog
           vi={vi}
           title={`${tx(vi, 'Nhập thùng', 'Receive boxes')} ${dialog.item.code}`}
           itemCode={dialog.item.code}
           onClose={() => setDialog(null)}
-          onSubmit={(quantity, note, evidence) => stockInPackagingBox(dialog.item.id, quantity, note, evidence)}
+          onSubmit={(quantity, note, evidence) => stockInPackagingBox(dialog.item.id, quantity, note, evidence, warehouseId)}
           onDone={(message) => {
             setNotice(message)
             setDialog(null)
@@ -1531,6 +1615,8 @@ function BagsPanel({
   onlyLow: boolean
   highlightCode: string | null
 }) {
+  const { warehouseId } = useContext(WarehouseScope)
+  const [transferCode, setTransferCode] = useState<string | null>(null)
   const [rows, setRows] = useState<PackagingBag[]>([])
   const [showInactive, setShowInactive] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -1544,7 +1630,7 @@ function BagsPanel({
     setLoading(true)
     setError('')
     try {
-      setRows(await listPackagingBags(!showInactive))
+      setRows(await listPackagingBags(!showInactive, warehouseId))
     } catch (err) {
       setError(formatApiError(err))
     } finally {
@@ -1554,7 +1640,7 @@ function BagsPanel({
 
   useEffect(() => {
     let cancelled = false
-    void listPackagingBags(!showInactive)
+    void listPackagingBags(!showInactive, warehouseId)
       .then((next) => {
         if (!cancelled) {
           setRows(next)
@@ -1570,7 +1656,7 @@ function BagsPanel({
     return () => {
       cancelled = true
     }
-  }, [showInactive])
+  }, [showInactive, warehouseId])
 
   return (
     <section className="space-y-3">
@@ -1635,6 +1721,7 @@ function BagsPanel({
                 canLedger={false}
                 active={item.isActive}
                 onStock={() => setDialog({ kind: 'stock', item })}
+                onTransfer={() => setTransferCode(item.code)}
                 onEdit={() => setDialog({ kind: 'edit', item })}
               />
             </TableCell>
@@ -1653,13 +1740,26 @@ function BagsPanel({
           }}
         />
       ) : null}
+      {transferCode ? (
+        <TransferDialog
+          vi={vi}
+          code={transferCode}
+          newOnly
+          onClose={() => setTransferCode(null)}
+          onDone={(message) => {
+            setNotice(message)
+            setTransferCode(null)
+            void load()
+          }}
+        />
+      ) : null}
       {dialog && dialog !== 'create' && dialog.kind === 'stock' ? (
         <QuantityDialog
           vi={vi}
           title={`${tx(vi, 'Nhập túi', 'Receive bags')} ${dialog.item.code}`}
           itemCode={dialog.item.code}
           onClose={() => setDialog(null)}
-          onSubmit={(quantity, note, evidence) => stockInPackagingBag(dialog.item.id, quantity, note, evidence)}
+          onSubmit={(quantity, note, evidence) => stockInPackagingBag(dialog.item.id, quantity, note, evidence, warehouseId)}
           onDone={(message) => {
             setNotice(message)
             setDialog(null)
@@ -1697,6 +1797,8 @@ function CushionsPanel({
   const [rows, setRows] = useState<CushionMaterial[]>([])
   const [rules, setRules] = useState<MaterialRules | null>(null)
   const [showInactive, setShowInactive] = useState(false)
+  const { warehouseId } = useContext(WarehouseScope)
+  const [transferCode, setTransferCode] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -1711,7 +1813,7 @@ function CushionsPanel({
     setError('')
     try {
       const [materials, ruleSet] = await Promise.all([
-        listCushionMaterials(!showInactive),
+        listCushionMaterials(!showInactive, warehouseId),
         getMaterialRules(),
       ])
       setRows(materials)
@@ -1725,7 +1827,7 @@ function CushionsPanel({
 
   useEffect(() => {
     let cancelled = false
-    void Promise.all([listCushionMaterials(!showInactive), getMaterialRules()])
+    void Promise.all([listCushionMaterials(!showInactive, warehouseId), getMaterialRules()])
       .then(([materials, ruleSet]) => {
         if (!cancelled) {
           setRows(materials)
@@ -1742,7 +1844,7 @@ function CushionsPanel({
     return () => {
       cancelled = true
     }
-  }, [showInactive])
+  }, [showInactive, warehouseId])
 
   return (
     <section className="space-y-4">
@@ -1806,6 +1908,7 @@ function CushionsPanel({
                     .finally(() => setBusy(false))
                 }}
                 onStock={() => setDialog({ kind: 'stock', item })}
+                onTransfer={() => setTransferCode(item.code)}
                 onEdit={() => setDialog({ kind: 'edit', item })}
               />
             </TableCell>
@@ -1836,13 +1939,25 @@ function CushionsPanel({
           }}
         />
       ) : null}
+      {transferCode ? (
+        <TransferDialog
+          vi={vi}
+          code={transferCode}
+          onClose={() => setTransferCode(null)}
+          onDone={(message) => {
+            setNotice(message)
+            setTransferCode(null)
+            void load()
+          }}
+        />
+      ) : null}
       {dialog && dialog !== 'create' && dialog.kind === 'stock' ? (
         <QuantityDialog
           vi={vi}
           title={`${tx(vi, 'Nhập vật liệu chống sốc', 'Receive')} ${dialog.item.code}`}
           itemCode={dialog.item.code}
           onClose={() => setDialog(null)}
-          onSubmit={(quantity, note, evidence) => stockInCushionMaterial(dialog.item.id, quantity, note, evidence)}
+          onSubmit={(quantity, note, evidence) => stockInCushionMaterial(dialog.item.id, quantity, note, evidence, warehouseId)}
           onDone={(message) => {
             setNotice(message)
             setDialog(null)
@@ -1967,6 +2082,7 @@ function RowActions({
   onLedger,
   onStock,
   onEdit,
+  onTransfer,
 }: {
   vi: boolean
   canStock: boolean
@@ -1976,7 +2092,10 @@ function RowActions({
   onLedger?: () => void
   onStock: () => void
   onEdit: () => void
+  /** AOFP-373 — chỉ hiện khi có từ 2 kho. */
+  onTransfer?: () => void
 }) {
+  const { warehouses } = useContext(WarehouseScope)
   return (
     <div className="flex justify-end gap-1">
       {canLedger && onLedger ? (
@@ -1994,12 +2113,150 @@ function RowActions({
           {tx(vi, 'Nhập', 'Receive')}
         </Button>
       ) : null}
+      {canStock && active && onTransfer && warehouses.length > 1 ? (
+        <Button variant="ghost" onClick={onTransfer}>
+          {tx(vi, 'Chuyển kho', 'Transfer')}
+        </Button>
+      ) : null}
       {canManage ? (
         <Button variant="ghost" onClick={onEdit}>
           {tx(vi, 'Sửa', 'Edit')}
         </Button>
       ) : null}
     </div>
+  )
+}
+
+/** AOFP-373 — chuyển vật liệu giữa 2 kho; xem luôn tồn của mã này ở từng kho. */
+function TransferDialog({
+  vi,
+  code,
+  newOnly = false,
+  onClose,
+  onDone,
+}: {
+  vi: boolean
+  code: string
+  /** Túi zip chỉ có ngăn mới — ẩn ô chọn ngăn. */
+  newOnly?: boolean
+  onClose: () => void
+  onDone: (message: string) => void
+}) {
+  const { warehouseId, warehouses } = useContext(WarehouseScope)
+  const [stock, setStock] = useState<WarehouseStock[] | null>(null)
+  const [from, setFrom] = useState(warehouseId ?? warehouses[0]?.id ?? '')
+  const [to, setTo] = useState(warehouses.find((w) => w.id !== (warehouseId ?? warehouses[0]?.id))?.id ?? '')
+  const [pool, setPool] = useState<StockPool>('qty_new')
+  const [qtyText, setQtyText] = useState('')
+  const [note, setNote] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    void getPackagingMaterialStockByWarehouse(code)
+      .then((rows) => {
+        if (!cancelled) setStock(rows)
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setError(formatApiError(err))
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [code])
+
+  const poolLabel: Record<StockPool, string> = {
+    qty_new: tx(vi, 'Mới', 'New'),
+    qty_reused: tx(vi, 'Tái sử dụng', 'Reused'),
+    qty_internal: tx(vi, 'Nội bộ', 'Internal'),
+  }
+  const poolKey: Record<StockPool, 'qtyNew' | 'qtyReused' | 'qtyInternal'> = {
+    qty_new: 'qtyNew',
+    qty_reused: 'qtyReused',
+    qty_internal: 'qtyInternal',
+  }
+  const fromRow = stock?.find((row) => row.warehouseId === from)
+  const available = fromRow ? fromRow[poolKey[pool]] : null
+  const options = warehouses.map((w) => ({ value: w.id, label: w.label }))
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const quantity = positiveInt(qtyText)
+    if (quantity === null) {
+      setError(tx(vi, 'Số lượng phải là số nguyên dương.', 'Quantity must be a positive integer.'))
+      return
+    }
+    if (!from || !to || from === to) {
+      setError(tx(vi, 'Chọn 2 kho khác nhau.', 'Pick two different warehouses.'))
+      return
+    }
+    if (available !== null && quantity > available) {
+      setError(tx(vi, `Kho đi chỉ còn ${available}.`, `Source warehouse only has ${available}.`))
+      return
+    }
+    setBusy(true)
+    void transferPackagingMaterial(code, { fromWarehouseId: from, toWarehouseId: to, pool, quantity, note })
+      .then(() => onDone(tx(vi, `Đã chuyển ${quantity} ${code}.`, `Transferred ${quantity} ${code}.`)))
+      .catch((err: unknown) => setError(formatApiError(err)))
+      .finally(() => setBusy(false))
+  }
+
+  return (
+    <Dialog title={`${tx(vi, 'Chuyển kho', 'Transfer')} ${code}`} onClose={onClose}>
+      <form className="space-y-3" onSubmit={submit}>
+        <Banner error={error} notice="" />
+        {stock ? (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{tx(vi, 'Kho', 'Warehouse')}</TableHead>
+                <TableHead>{poolLabel.qty_new}</TableHead>
+                <TableHead>{poolLabel.qty_reused}</TableHead>
+                <TableHead>{poolLabel.qty_internal}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {stock.map((row) => (
+                <TableRow key={row.warehouseId}>
+                  <TableCell>{row.warehouseCode} · {row.warehouseName}</TableCell>
+                  <TableCell>{row.qtyNew}</TableCell>
+                  <TableCell>{row.qtyReused}</TableCell>
+                  <TableCell>{row.qtyInternal}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        ) : (
+          <LoadingSkeleton label={tx(vi, 'Đang tải tồn theo kho…', 'Loading stock by warehouse…')} />
+        )}
+        <Field label={tx(vi, 'Từ kho', 'From')}>
+          <Select aria-label={tx(vi, 'Từ kho', 'From')} value={from} onChange={setFrom} options={options} />
+        </Field>
+        <Field label={tx(vi, 'Đến kho', 'To')}>
+          <Select aria-label={tx(vi, 'Đến kho', 'To')} value={to} onChange={setTo} options={options} />
+        </Field>
+        {newOnly ? null : (
+          <Field label={tx(vi, 'Ngăn', 'Stock pool')}>
+            <Select
+              aria-label={tx(vi, 'Ngăn', 'Stock pool')}
+              value={pool}
+              onChange={(value) => setPool(value as StockPool)}
+              options={(Object.keys(poolLabel) as StockPool[]).map((key) => ({ value: key, label: poolLabel[key] }))}
+            />
+          </Field>
+        )}
+        <Field label={available !== null ? tx(vi, `Số lượng (còn ${available})`, `Quantity (${available} available)`) : tx(vi, 'Số lượng', 'Quantity')}>
+          <Input inputMode="numeric" required value={qtyText} onChange={(e) => setQtyText(e.target.value)} />
+        </Field>
+        <Field label={tx(vi, 'Ghi chú', 'Note')}>
+          <Input value={note} onChange={(e) => setNote(e.target.value)} />
+        </Field>
+        <Button type="submit" disabled={busy}>
+          {tx(vi, 'Chuyển', 'Transfer')}
+        </Button>
+      </form>
+    </Dialog>
   )
 }
 
