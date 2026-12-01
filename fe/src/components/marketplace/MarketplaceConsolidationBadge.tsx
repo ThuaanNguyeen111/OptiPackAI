@@ -32,9 +32,12 @@ export function MarketplaceConsolidationBadge({
   let tone: 'primary' | 'default' | 'warning'
 
   if (multiPlatform !== undefined) {
+    // `orderCount` của danh sách chỉ đếm các đơn đã tải về; đơn cùng nhóm có thể ở trang sau.
+    // BE đã báo đơn gộp thì nhóm có ít nhất 2 đơn — không được hạ xuống "Đơn lẻ".
+    const count = grouped ? Math.max(orderCount ?? 2, 2) : (orderCount ?? 1)
     const resolved = consolidationBadgeLabel(
       multiPlatform,
-      orderCount ?? (grouped ? 2 : 1),
+      count,
       locale,
       compact,
       platformCount,
