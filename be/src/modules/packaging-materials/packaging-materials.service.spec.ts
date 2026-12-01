@@ -160,7 +160,7 @@ describe('PackagingMaterialsService', () => {
 
   it('xuất dùng nội bộ vượt tồn hạng B -> 409 PKG_INSUFFICIENT_INTERNAL', async () => {
     materialModel.findOne.mockReturnValue(q({ ...boxM, qty_internal: 1 }));
-    materialModel.findOneAndUpdate.mockResolvedValue(null);
+    materialModel.updateOne.mockResolvedValue({ modifiedCount: 0 }); // AOFP-373 — trừ có điều kiện qua updateOne
     await expect(service.internalUse('BOX-M', { quantity: 5, purpose: 'Chia khu' }, 'wh-1')).rejects.toMatchObject({ errorCode: E.INSUFFICIENT_INTERNAL });
   });
 

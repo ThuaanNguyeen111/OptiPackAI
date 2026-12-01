@@ -51,8 +51,9 @@ export class PackagingBagController {
   @Roles(UserRole.PACKAGING_STAFF, UserRole.WAREHOUSE_STAFF, UserRole.STORE_OWNER, UserRole.ADMIN)
   @ApiQuery({ name: 'active', required: false, description: 'true (mặc định) = chỉ túi đang dùng' })
   @ApiOperation({ summary: 'Danh mục túi zip bọc hàng (kích thước trải phẳng, mm).' })
-  async list(@Query('active') active?: string): Promise<PackagingBagResponse[]> {
-    const docs = await this.bagService.list(active !== 'false');
+  @ApiQuery({ name: 'warehouse_id', required: false, description: 'AOFP-373 — tồn tại kho này; trống = tổng mọi kho' })
+  async list(@Query('active') active?: string, @Query('warehouse_id') warehouseId?: string): Promise<PackagingBagResponse[]> {
+    const docs = await this.bagService.list(active !== 'false', warehouseId);
     return docs.map(toBagResponse);
   }
 

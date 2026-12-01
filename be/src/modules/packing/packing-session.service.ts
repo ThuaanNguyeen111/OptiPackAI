@@ -404,7 +404,8 @@ export class PackingSessionService {
   ): Promise<{ plans: BoxSourcePlan[]; stock: Map<string, BoxSourcePreview['stock'][number]> }> {
     const codes = new Set(data.parcels.map((p) => p.box.code));
     const stock = new Map<string, BoxSourcePreview['stock'][number]>();
-    for (const m of await this.materialsService.list(true)) {
+    // AOFP-373 — tồn ở kho của nhóm đang đóng.
+    for (const m of await this.materialsService.listForGroup(data.order_group_id, true)) {
       if (!codes.has(m.code)) continue;
       stock.set(m.code, { code: m.code, name: m.name, qtyNew: m.qty_new, qtyReused: m.qty_reused, reusable: m.reusable });
     }
