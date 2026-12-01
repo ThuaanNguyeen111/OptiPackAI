@@ -1,15 +1,15 @@
 /** B1–B2 — một menu bên dùng chung cho mọi vai trò. Danh mục ở `lib/nav-config.ts`. */
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
-import { PanelLeftClose, PanelLeftOpen, X } from 'lucide-react'
-import { Link, NavLink } from 'react-router-dom'
+import { ChevronRight, PanelLeftClose, PanelLeftOpen, Settings, X } from 'lucide-react'
+import { Link, NavLink, useLocation } from 'react-router-dom'
 import { listMarketplaceShops } from '../../api/marketplace.api'
 import { useAuth } from '../../context/use-auth'
 import { usePortal } from '../../context/use-portal'
 import { usePreserveNavScroll } from '../../hooks/usePreserveNavScroll'
 import { useShortageCount } from '../../hooks/useShortageCount'
 import { cn } from '../../lib/cn'
-import { buildNav, SHORTAGE_PATH, type NavItem } from '../../lib/nav-config'
+import { buildNav, ORDER_GROUPS_PATH, type NavGroup, type NavItem } from '../../lib/nav-config'
 import { stageOfPath, type FulfillmentStage } from '../../lib/stage-colors'
 import { USER_ROLE_LABELS, UserRole } from '../../types/auth'
 import { BrandMark } from '../brand/BrandMark'
@@ -89,12 +89,55 @@ function NavCount({ count, collapsed }: { count: number; collapsed: boolean }) {
       aria-hidden
       className={cn(
         'flex min-w-5 items-center justify-center rounded-full bg-sidebar-accent px-1.5 text-xs font-semibold text-sidebar tabular-nums',
-        collapsed ? 'absolute -top-0.5 right-0.5' : 'ml-auto shrink-0',
+        collapsed ? 'absolute top-0 right-0' : 'ml-auto shrink-0',
       )}
     >
       {count > 99 ? '99+' : count}
     </span>
   )
+}
+
+const SETUP_OPEN_KEY = 'optipack-nav-setup-open'
+
+function containsPath(group: NavGroup, pathname: string): boolean {
+  return group.items.some((item) => pathname === item.to || (!item.end && pathname.startsWith(`${item.to}/`)))
+}
+
+/** Đóng/mở nhóm ít dùng: nhớ lựa chọn của người dùng, và tự mở khi chuyển tới một trang trong nhóm. */
+function useCollapsibleGroup(group: NavGroup | undefined): { open: boolean; toggle: () => void } {
+  const { pathname } = useLocation()
+  const inside = group ? containsPath(group, pathname) : false
+  const [state, setState] = useState(() => ({
+    pathname,
+    open: inside || localStorage.getItem(SETUP_OPEN_KEY) === '1',
+  }))
+  if (state.pathname !== pathname) setState({ pathname, open: inside || state.open })
+  const toggle = useCallback(() => {
+    setState((prev) => {
+      localStorage.setItem(SETUP_OPEN_KEY, prev.open ? '0' : '1')
+      return { ...prev, open: !prev.open }
+    })
+  }, [])
+  return { open: state.open, toggle }
+}
+
+/** Thanh cuộn của menu bị ẩn, nên cần dấu hiệu khác khi bên dưới còn mục. */
+function useMoreBelow(ref: RefObject<HTMLElement | null>): { moreBelow: boolean; measure: () => void } {
+  const [moreBelow, setMoreBelow] = useState(false)
+  const measure = useCallback(() => {
+    const el = ref.current
+    if (el) setMoreBelow(el.scrollHeight - el.clientHeight - el.scrollTop > 4)
+  }, [ref])
+  useEffect(() => {
+    const el = ref.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    // Theo dõi cả khung lẫn từng nhóm: đổi chiều cao cửa sổ hay mở nhóm đều đo lại.
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    for (const child of el.children) observer.observe(child)
+    return () => observer.disconnect()
+  })
+  return { moreBelow, measure }
 }
 
 function SidebarPanel({
@@ -115,13 +158,31 @@ function SidebarPanel({
   const role = previewRole ?? session?.role ?? UserRole.STORE_OWNER
   const groups = buildNav(role, features)
   const closeMobile = () => setMobileNavOpen(false)
+  const { pathname } = useLocation()
+  const setup = useCollapsibleGroup(groups.find((group) => group.collapsible))
+  const scrollRef = useRef<HTMLElement | null>(null)
+  const { moreBelow, measure } = useMoreBelow(scrollRef)
+  const setNav = useCallback(
+    (el: HTMLElement | null) => {
+      scrollRef.current = el
+      navRef.current = el
+    },
+    [navRef],
+  )
+
+  // Mở trang từ link hoặc tải lại: mục đang chọn phải nằm trong tầm nhìn.
+  useEffect(() => {
+    scrollRef.current
+      ?.querySelector<HTMLElement>('[aria-current="page"]')
+      ?.scrollIntoView?.({ block: 'nearest' })
+  }, [pathname, collapsed])
 
   const link = (item: NavItem) => {
     const label = vi ? item.labelVi : item.labelEn
     const stage = stageOfPath(item.to)
     const Icon = item.icon
-    const count = item.to === SHORTAGE_PATH && shortageCount ? shortageCount : 0
-    const countText = count > 0 ? (vi ? `${count} nhóm cần xử lý` : `${count} groups to handle`) : null
+    const count = item.to === ORDER_GROUPS_PATH && shortageCount ? shortageCount : 0
+    const countText = count > 0 ? (vi ? `${count} nhóm thiếu hàng` : `${count} groups short of stock`) : null
     const hint = countText ? `${label}, ${countText}` : label
     const anchor = (
       <NavLink
@@ -139,7 +200,7 @@ function SidebarPanel({
             focusRing,
             collapsed && 'justify-center',
             isActive
-              ? 'bg-sidebar-selected font-medium text-sidebar-ink shadow-[inset_3px_0_0_var(--ui-sidebar-accent)]'
+              ? 'bg-sidebar-selected font-medium text-sidebar-ink'
               : 'text-sidebar-item hover:bg-sidebar-hover hover:text-sidebar-ink',
           )
         }
@@ -167,7 +228,14 @@ function SidebarPanel({
       >
         <Link to="/" className={cn('flex min-w-0 items-center gap-2 rounded-md', focusRing)} aria-label="OptiPackAI — về trang chủ">
           <BrandMark className="size-8 shrink-0" />
-          {collapsed ? null : <span className="truncate text-sm font-semibold text-sidebar-ink">OptiPackAI</span>}
+          {collapsed ? null : (
+            <span className="min-w-0 leading-tight">
+              <span className="block truncate text-sm font-semibold text-sidebar-ink">OptiPackAI</span>
+              <span className="block truncate text-xs text-sidebar-muted">
+                {vi ? USER_ROLE_LABELS[role].vi : USER_ROLE_LABELS[role].en}
+              </span>
+            </span>
+          )}
         </Link>
         {closeButton ?? (
           <Button
@@ -182,37 +250,74 @@ function SidebarPanel({
         )}
       </div>
 
-      {collapsed ? null : (
-        <div className="shrink-0 border-b border-sidebar-line p-3">
-          {role === UserRole.STORE_OWNER ? (
-            <ConnectedPlatforms vi={vi} onNavigate={closeMobile} />
-          ) : (
-            <p className="rounded-md border border-sidebar-line px-3 py-2 text-xs font-medium text-sidebar-accent-ink">
-              {role === UserRole.ADMIN
-                ? vi ? 'Bảng điều khiển Admin' : 'Admin console'
-                : vi ? USER_ROLE_LABELS[role].vi : USER_ROLE_LABELS[role].en}
-            </p>
-          )}
-        </div>
-      )}
-
-      <nav
-        ref={navRef}
-        aria-label={vi ? 'Menu chính' : 'Main menu'}
-        // Cuộn được nhưng ẩn thanh cuộn; không để trình duyệt tự kéo mục đang chọn lên đầu.
-        className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-2 [overflow-anchor:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-      >
-        {groups.map((group) => (
-          <div key={group.id} className="flex flex-col gap-1">
-            {group.label && !collapsed ? (
-              <p className="mt-2 px-2.5 text-xs font-medium text-sidebar-muted">{vi ? group.label.vi : group.label.en}</p>
-            ) : null}
-            {group.items.map((item) => (
-              <div key={item.to}>{link(item)}</div>
-            ))}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <nav
+          ref={setNav}
+          onScroll={measure}
+          aria-label={vi ? 'Menu chính' : 'Main menu'}
+          // Cuộn được nhưng ẩn thanh cuộn; không để trình duyệt tự kéo mục đang chọn lên đầu.
+          className="flex min-h-0 flex-1 flex-col overflow-y-auto p-2 [overflow-anchor:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
+          {groups.map((group, index) => {
+            const text = group.label ? (vi ? group.label.vi : group.label.en) : null
+            // Menu thu gọn chỉ còn icon: luôn hiện đủ, ngăn nhóm bằng một đường kẻ.
+            const toggles = Boolean(group.collapsible) && !collapsed
+            const shown = !toggles || setup.open
+            const hidesActive = toggles && !setup.open && containsPath(group, pathname)
+            return (
+              <div
+                key={group.id}
+                className={cn(
+                  'flex shrink-0 flex-col gap-0.5',
+                  collapsed && index > 0 && 'mt-1.5 border-t border-sidebar-line pt-1.5',
+                  toggles && 'mb-1.5 border-b border-sidebar-line pb-1.5',
+                )}
+              >
+                {toggles ? (
+                  <Button
+                    variant="ghost"
+                    onClick={setup.toggle}
+                    aria-expanded={setup.open}
+                    className={cn(
+                      'h-auto min-h-9 w-full justify-start gap-2.5 px-2.5 py-1.5 text-sm font-medium text-sidebar-item hover:bg-sidebar-hover hover:text-sidebar-ink',
+                      hidesActive && 'bg-sidebar-selected text-sidebar-ink',
+                      focusRing,
+                    )}
+                  >
+                    <Settings aria-hidden className="size-5 shrink-0" strokeWidth={1.75} />
+                    <span className="min-w-0 flex-1 text-left">{text}</span>
+                    <ChevronRight aria-hidden className={cn('size-4 shrink-0 transition-transform', setup.open && 'rotate-90')} />
+                  </Button>
+                ) : text && !collapsed ? (
+                  <p className="mt-3 px-2.5 pb-0.5 text-xs font-medium text-sidebar-muted">{text}</p>
+                ) : null}
+                {shown ? (
+                  // Mục con thụt vào theo một đường dẫn để không lẫn với việc hằng ngày.
+                  <div className={cn('flex flex-col gap-0.5', toggles && 'ml-5 border-l border-sidebar-line pl-2')}>
+                    {group.items.map((item) => (
+                      <div key={item.to}>{link(item)}</div>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            )
+          })}
+        </nav>
+        {moreBelow ? (
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-x-0 bottom-0 flex h-10 items-end justify-center bg-linear-to-t from-sidebar from-45% to-transparent text-sidebar-muted"
+          >
+            <ChevronRight className="size-4 rotate-90" />
           </div>
-        ))}
-      </nav>
+        ) : null}
+      </div>
+
+      {role === UserRole.STORE_OWNER && !collapsed ? (
+        <div className="shrink-0 border-t border-sidebar-line p-2">
+          <ConnectedPlatforms vi={vi} onNavigate={closeMobile} />
+        </div>
+      ) : null}
     </>
   )
 }
@@ -225,7 +330,7 @@ export function Sidebar({ previewRole }: { previewRole?: UserRole } = {}) {
   const shortageCount = useShortageCount(
     previewRole === undefined &&
       session !== null &&
-      buildNav(session.role, features).some((g) => g.items.some((i) => i.to === SHORTAGE_PATH)),
+      buildNav(session.role, features).some((g) => g.items.some((i) => i.to === ORDER_GROUPS_PATH)),
   )
 
   // Kéo rộng cửa sổ khi ngăn đang mở: phải đóng hẳn. Chỉ ẩn bằng CSS thì trang vẫn bị khoá chuột.

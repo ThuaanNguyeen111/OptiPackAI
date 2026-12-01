@@ -6,7 +6,7 @@ import { AuthProvider } from '../context/auth-provider'
 import { PortalProvider } from '../context/portal-provider'
 import { ThemeProvider } from '../hooks/theme-provider'
 import { writeSession } from '../lib/auth-storage'
-import { OrderGroupsPage, type OrderGroupsView } from '../pages/OrderGroupsPage'
+import { OrderGroupsPage } from '../pages/OrderGroupsPage'
 import { UserRole } from '../types/auth'
 import type { ListOrderGroupsParams, OrderGroup } from '../types/order-groups'
 
@@ -17,6 +17,7 @@ vi.mock('../api/order-groups.api', async (importOriginal) => ({
   listOrderGroups: (params: ListOrderGroupsParams) => list(params),
   getOrderGroupById: () => new Promise(() => {}),
 }))
+vi.mock('../hooks/useShortageCount', () => ({ useShortageCount: () => 2 }))
 vi.mock('../pages/order-groups/GroupOpsPanel', () => ({ GroupOpsPanel: () => null }))
 
 function group(id: string, over: Partial<OrderGroup> = {}): OrderGroup {
@@ -51,14 +52,14 @@ const SHORT = group('aaaaaaaaaaaaaaaaaaaa0001', {
 const REVIEW = group('aaaaaaaaaaaaaaaaaaaa0002', { stockShortage: true, fulfillmentStatus: 'partial_needs_review' })
 const EXPRESS = group('aaaaaaaaaaaaaaaaaaaa0003', { orderPriority: 'express' })
 
-function show(view: OrderGroupsView) {
+function show(search = '') {
   return render(
     <ThemeProvider>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[`/app/order-groups${search}`]}>
         <AuthProvider>
           <PortalProvider>
             <ToastProvider>
-              <OrderGroupsPage view={view} />
+              <OrderGroupsPage />
             </ToastProvider>
           </PortalProvider>
         </AuthProvider>
@@ -91,19 +92,24 @@ afterEach(() => {
   localStorage.clear()
 })
 
-describe('Ba trang nhóm đơn tách riêng', () => {
-  it('Nhóm đơn: xem tất cả, đặt được Hỏa tốc, không còn bộ nút lọc', async () => {
-    show('all')
+const calls = () => list.mock.calls.map(([params]) => params)
+// Radix chọn tab bằng mousedown, không phải click.
+const openTab = (name: string) => fireEvent.mouseDown(screen.getByRole('tab', { name }), { button: 0 })
+
+describe('Trang Nhóm đơn gộp: tab trạng thái và bộ lọc', () => {
+  it('mặc định xem tất cả: đủ 13 tab, đặt được Hỏa tốc', async () => {
+    show()
     await waitFor(() => expect(rowCount()).toBe(3))
     expect(screen.getByRole('heading', { name: 'Nhóm đơn' })).toBeTruthy()
-    expect(screen.queryByText('Chỉ nhóm thiếu hàng')).toBeNull()
-    expect(screen.queryByText(/^Tất cả \(/)).toBeNull()
+    expect(screen.getAllByRole('tab')).toHaveLength(13)
+    expect(screen.getByRole('tab', { name: 'Tất cả' }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByRole('columnheader', { name: 'Ưu tiên' })).toBeTruthy()
     expect(await screen.findByRole('button', { name: /Đặt Hỏa tốc/ })).toBeTruthy()
     expect(list).toHaveBeenCalledWith({})
   })
 
   it('chọn dòng bằng bàn phím: Enter đổi nhóm đang xem', async () => {
-    show('all')
+    show()
     await waitFor(() => expect(rowCount()).toBe(3))
     const rows = [...document.querySelectorAll<HTMLTableRowElement>('tbody tr')]
     const target = rows.find((row) => row.getAttribute('aria-selected') !== 'true') as HTMLTableRowElement
@@ -112,24 +118,47 @@ describe('Ba trang nhóm đơn tách riêng', () => {
     await waitFor(() => expect(target.getAttribute('aria-selected')).toBe('true'))
   })
 
-  it('Đơn hỏa tốc: chỉ gọi nhóm hỏa tốc, có cột hạn đóng gói', async () => {
-    show('express')
-    await waitFor(() => expect(rowCount()).toBe(1))
-    expect(screen.getByRole('heading', { name: 'Đơn hỏa tốc' })).toBeTruthy()
-    expect(screen.getByRole('columnheader', { name: 'Hạn đóng gói' })).toBeTruthy()
-    expect(list.mock.calls.every(([p]) => p.order_priority === 'express')).toBe(true)
+  it('bấm tab trạng thái: hỏi BE đúng trạng thái đó', async () => {
+    show()
+    await waitFor(() => expect(rowCount()).toBe(3))
+    openTab('Đang lấy hàng')
+    await waitFor(() => expect(calls()).toContainEqual({ fulfillment_status: 'picking' }))
+    expect(screen.getByRole('tab', { name: 'Đang lấy hàng' }).getAttribute('aria-selected')).toBe('true')
   })
 
-  it('Thiếu hàng: gộp thiếu tồn với chờ duyệt, không trùng, không có nút Hỏa tốc', async () => {
-    show('shortage')
+  it('lọc Hỏa tốc kết hợp với tab trạng thái, có cột hạn đóng gói', async () => {
+    show('?status=picking')
+    await waitFor(() => expect(list).toHaveBeenCalled())
+    fireEvent.click(screen.getByRole('button', { name: 'Hỏa tốc' }))
+    await waitFor(() => expect(calls()).toContainEqual({ fulfillment_status: 'picking', order_priority: 'express' }))
+    expect(await screen.findByRole('columnheader', { name: 'Hạn đóng gói' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Hỏa tốc' }).getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('lọc Thiếu hàng: gộp thiếu tồn với chờ duyệt, không trùng', async () => {
+    show('?shortage=1')
     await waitFor(() => expect(rowCount()).toBe(2))
-    expect(screen.getByRole('heading', { name: 'Thiếu hàng' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Thiếu hàng (2)' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('columnheader', { name: 'Đang thiếu' })).toBeTruthy()
     expect(screen.getByText('SKU-THIEU × 2')).toBeTruthy()
     expect(screen.getByText('NG-261129-A2B3C4D5E6')).toBeTruthy()
     expect(screen.queryByText(/aaaaaa0001/i)).toBeNull()
     expect(screen.getByText('Chờ duyệt lấy thiếu')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: /Đặt Hỏa tốc/ })).toBeNull()
     expect(list).toHaveBeenCalledWith({ stock_shortage: true })
     expect(list).toHaveBeenCalledWith({ fulfillment_status: 'partial_needs_review' })
+  })
+
+  it('Thiếu hàng trong một tab: một lần gọi, thêm điều kiện thiếu tồn', async () => {
+    show('?status=picking&shortage=1')
+    await waitFor(() => expect(list).toHaveBeenCalled())
+    expect(calls()).toEqual([{ fulfillment_status: 'picking', stock_shortage: true }])
+  })
+
+  it('Bỏ lọc: về xem tất cả; trạng thái lạ trên địa chỉ bị bỏ qua', async () => {
+    show('?status=khong-co&express=1')
+    await waitFor(() => expect(calls()).toContainEqual({ order_priority: 'express' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Bỏ lọc' }))
+    await waitFor(() => expect(calls()).toContainEqual({}))
+    expect(screen.queryByRole('button', { name: 'Bỏ lọc' })).toBeNull()
   })
 })

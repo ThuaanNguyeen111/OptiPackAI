@@ -1,6 +1,6 @@
 import { LoadingSkeleton } from '../components/ui/Spinner'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   AlertTriangle,
   ArrowDown,
@@ -29,17 +29,21 @@ import {
   type PackagingMaterialsSavings,
 } from '../api/packaging-materials.api'
 import { getPackingReport } from '../api/packing-plan.api'
+import { PackingReportTab } from '../components/dashboard/PackingReportTab'
 import { RevenueChart } from '../components/dashboard/RevenueChart'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
 import { PageHeader } from '../components/ui/PageHeader'
+import { useAuth } from '../context/use-auth'
 import { usePortal } from '../context/use-portal'
 import { formatApiError } from '../lib/api'
+import { canAccessPath } from '../lib/rbac'
 import { STAGE_COLOR, type FulfillmentStage } from '../lib/stage-colors'
 import type { PackingReport } from '../types/packing-plan'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/Table'
+import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs'
 import { Button } from '../components/ui/Button'
 import { Select } from '../components/ui/Select'
 import { Input } from '../components/ui/Input'
+import { UserRole } from '../types/auth'
 
 type Preset = 'today' | '7' | '30' | 'custom'
 type AlertTone = 'danger' | 'warning'
@@ -55,14 +59,14 @@ type QueueItem = {
 }
 
 const ALERT_ITEMS: (QueueItem & { tone: AlertTone; icon: LucideIcon })[] = [
-  { key: 'expressOverdue', vi: 'Hỏa tốc quá hạn', en: 'Express overdue', to: '/app/order-groups/express', tone: 'danger', icon: Zap },
+  { key: 'expressOverdue', vi: 'Hỏa tốc quá hạn', en: 'Express overdue', to: '/app/order-groups?express=1', tone: 'danger', icon: Zap },
   { key: 'deliveryFailed', vi: 'Giao thất bại', en: 'Delivery failed', to: '/app/shipping', tone: 'danger', icon: Truck },
   { key: 'carrierBookingErrors', vi: 'Lỗi đặt vận đơn', en: 'Booking errors', to: '/app/shipping', tone: 'danger', icon: AlertTriangle },
   { key: 'marketplaceWritebackFailed', vi: 'Ghi ngược sàn lỗi', en: 'Write-back failed', to: '/app/orders', tone: 'danger', icon: AlertTriangle },
-  { key: 'expressDueSoon', vi: 'Hỏa tốc sắp hạn', en: 'Express due soon', to: '/app/order-groups/express', tone: 'warning', icon: Clock },
-  { key: 'partialNeedsReview', vi: 'Thiếu hàng cần duyệt', en: 'Partial review', to: '/app/order-groups/shortage', tone: 'warning', icon: AlertTriangle },
+  { key: 'expressDueSoon', vi: 'Hỏa tốc sắp hạn', en: 'Express due soon', to: '/app/order-groups?express=1', tone: 'warning', icon: Clock },
+  { key: 'partialNeedsReview', vi: 'Thiếu hàng cần duyệt', en: 'Partial review', to: '/app/order-groups?status=partial_needs_review', tone: 'warning', icon: AlertTriangle },
   { key: 'plansWithHeldParcels', vi: 'Kiện lệch cân', en: 'Held parcels', to: '/app/packing', tone: 'warning', icon: Boxes },
-  { key: 'stockShortageGroups', vi: 'Nhóm thiếu tồn', en: 'Stock shortage', to: '/app/order-groups/shortage', tone: 'warning', icon: Warehouse },
+  { key: 'stockShortageGroups', vi: 'Nhóm thiếu tồn', en: 'Stock shortage', to: '/app/order-groups?shortage=1', tone: 'warning', icon: Warehouse },
 ]
 
 const STAGE_GROUPS: {
@@ -78,8 +82,8 @@ const STAGE_GROUPS: {
     en: 'Picking',
     icon: ClipboardList,
     items: [
-      { key: 'awaitingPick', vi: 'Chờ lấy hàng', en: 'Awaiting pick', to: '/app/order-groups' },
-      { key: 'picking', vi: 'Đang lấy hàng', en: 'In progress', to: '/app/order-groups' },
+      { key: 'awaitingPick', vi: 'Chờ lấy hàng', en: 'Awaiting pick', to: '/app/order-groups?status=awaiting_packaging' },
+      { key: 'picking', vi: 'Đang lấy hàng', en: 'In progress', to: '/app/order-groups?status=picking' },
     ],
   },
   {
@@ -236,10 +240,18 @@ function Metric({
   )
 }
 
-export function DashboardPage() {
+/**
+ * Tổng quan và Báo cáo đóng gói chung một trang (`?tab=report`), dùng chung khoảng ngày.
+ * `reportOnly`: tài khoản được cấp Báo cáo nhưng không được cấp Tổng quan.
+ */
+export function DashboardPage({ reportOnly = false }: { reportOnly?: boolean } = {}) {
   const navigate = useNavigate()
   const { locale } = usePortal()
   const vi = locale === 'vi'
+  const { session, features } = useAuth()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const canReport = canAccessPath(session?.role ?? UserRole.STORE_OWNER, '/app/analytics', features)
+  const onReport = reportOnly || (canReport && searchParams.get('tab') === 'report')
   const today = vnTodayKey()
 
   const [preset, setPreset] = useState<Preset>('30')
@@ -268,21 +280,21 @@ export function DashboardPage() {
     const timer = window.setTimeout(() => {
       setLoading(true)
       setError(null)
-      void Promise.all([
-        getDashboardSummary({ from: range.from, to: range.to, platform }),
-        getPackingReport({ from: range.from, to: range.to }),
-        getPackagingMaterialsSavings(),
-      ])
-        .then(([nextSummary, report, saved]) => {
-          setSummary(nextSummary)
-          setPackReport(report)
-          setSavings(saved)
-        })
+      const request = onReport
+        ? getPackingReport({ from: range.from, to: range.to }).then(setPackReport)
+        : Promise.all([
+            getDashboardSummary({ from: range.from, to: range.to, platform }),
+            getPackagingMaterialsSavings(),
+          ]).then(([nextSummary, saved]) => {
+            setSummary(nextSummary)
+            setSavings(saved)
+          })
+      void request
         .catch((err: unknown) => setError(formatApiError(err)))
         .finally(() => setLoading(false))
     }, 0)
     return () => window.clearTimeout(timer)
-  }, [range, platform])
+  }, [range, platform, onReport])
 
   const sales = summary?.sales
   const openAlerts = summary
@@ -300,7 +312,7 @@ export function DashboardPage() {
       <PortalTopBar
         breadcrumbs={[
           { label: 'OptiPackAI', to: '/app' },
-          { label: vi ? 'Tổng quan' : 'Dashboard Overview' },
+          { label: reportOnly ? (vi ? 'Báo cáo' : 'Reports') : vi ? 'Tổng quan' : 'Dashboard Overview' },
         ]}
       />
 
@@ -315,7 +327,7 @@ export function DashboardPage() {
                     day: 'numeric',
                     month: 'long',
                   }).format(new Date())}
-              title={vi ? 'Tổng quan cửa hàng' : 'Store overview'}
+              title={reportOnly ? (vi ? 'Báo cáo đóng gói' : 'Packing report') : vi ? 'Tổng quan cửa hàng' : 'Store overview'}
               actions={
               <div className="dash-controls">
                 <div className="dash-segment" role="group" aria-label={vi ? 'Khoảng thời gian' : 'Date range'}>
@@ -350,7 +362,7 @@ export function DashboardPage() {
                     />
                   </>
                 ) : null}
-                <Select
+                {onReport ? null : <Select
                   value={String(platform)}
                   onChange={(next) => setPlatform(next as DashboardPlatform | '')}
                   aria-label={vi ? 'Sàn' : 'Platform'}
@@ -361,11 +373,23 @@ export function DashboardPage() {
                     { value: 'lazada', label: 'Lazada' },
                     { value: 'aurelle', label: 'AURELLE' },
                   ]}
-                />
+                />}
               </div>
               }
             />
-            {summary ? (
+            {canReport && !reportOnly ? (
+              <Tabs
+                className="mt-4"
+                value={onReport ? 'report' : 'overview'}
+                onValueChange={(value) => setSearchParams(value === 'report' ? { tab: 'report' } : {}, { replace: true })}
+              >
+                <TabsList aria-label={vi ? 'Nội dung trang' : 'Page sections'}>
+                  <TabsTrigger value="overview">{vi ? 'Tổng quan' : 'Overview'}</TabsTrigger>
+                  <TabsTrigger value="report">{vi ? 'Báo cáo đóng gói' : 'Packing report'}</TabsTrigger>
+                </TabsList>
+              </Tabs>
+            ) : null}
+            {summary && !onReport ? (
               <p className="dash-note mt-2">
                 {vi ? 'So với ' : 'Compared to '}
                 {formatDate(summary.range.previousFrom, vi)} – {formatDate(summary.range.previousTo, vi)}
@@ -377,9 +401,13 @@ export function DashboardPage() {
 
           {rangeError ? <p className="text-xs text-danger">{rangeError}</p> : null}
           {error ? <p className="text-xs text-danger">{error}</p> : null}
-          {loading && !summary ? <LoadingSkeleton label={vi ? 'Đang tải số liệu…' : 'Loading…'} rows={6} /> : null}
+          {loading && !(onReport ? packReport : summary) ? (
+            <LoadingSkeleton label={vi ? 'Đang tải số liệu…' : 'Loading…'} rows={6} />
+          ) : null}
 
-          {summary ? (
+          {onReport && range ? <PackingReportTab vi={vi} from={range.from} to={range.to} report={packReport} /> : null}
+
+          {summary && !onReport ? (
             <>
               <section>
                 <h2 className="dash-section-title">
@@ -576,8 +604,8 @@ export function DashboardPage() {
                   hint={
                     savings
                       ? vi
-                        ? `Tái sử dụng ${Math.round(savings.reuseRate * 100)}%`
-                        : `Reuse ${Math.round(savings.reuseRate * 100)}%`
+                        ? `Từ trước đến nay · tái sử dụng ${savings.reuseRate.toLocaleString('vi-VN')}%`
+                        : `All time · reuse ${savings.reuseRate.toLocaleString('en-US')}%`
                       : undefined
                   }
                 />
@@ -666,52 +694,6 @@ export function DashboardPage() {
                 </div>
               </section>
 
-              <section className="dash-card">
-                <h3 className="dash-card-title">
-                  <Boxes className="h-4 w-4" style={{ color: STAGE_COLOR.pack }} aria-hidden />
-                  {vi ? 'Nhân viên đóng gói' : 'Packing staff'}
-                  <span className="dash-note ml-auto font-normal">
-                    {packReport
-                      ? vi
-                        ? `Chờ ${packReport.avgWaitMinutes ?? '—'} phút · đóng ${packReport.avgPackMinutes ?? '—'} phút · quét ${formatPct(packReport.scanRate)} · có ảnh ${formatPct(packReport.sealPhotoRate ?? null)}`
-                        : `Wait ${packReport.avgWaitMinutes ?? '—'} min · pack ${packReport.avgPackMinutes ?? '—'} min · scan ${formatPct(packReport.scanRate)} · photo ${formatPct(packReport.sealPhotoRate ?? null)}`
-                      : '…'}
-                  </span>
-                </h3>
-                {!packReport || packReport.byStaff.length === 0 ? (
-                  <p className="dash-empty mt-3">
-                    {vi ? 'Chưa có dữ liệu đóng gói trong kỳ.' : 'No packing data in this range.'}
-                  </p>
-                ) : (
-                  <div className="mt-3 overflow-x-auto">
-                    <Table className="dash-table w-full text-left">
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>{vi ? 'Nhân viên' : 'Staff'}</TableHead>
-                          <TableHead className="text-right">{vi ? 'Nhóm' : 'Groups'}</TableHead>
-                          <TableHead className="text-right">{vi ? 'Kiện' : 'Parcels'}</TableHead>
-                          <TableHead className="text-right">{vi ? 'TB đóng (phút)' : 'Avg pack min'}</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {packReport.byStaff.map((row) => (
-                          <TableRow key={row.staffId}>
-                            <TableCell className="font-medium">{row.name ?? row.staffId}</TableCell>
-                            <TableCell className="text-right">{row.groups}</TableCell>
-                            <TableCell className="text-right">{row.parcels}</TableCell>
-                            <TableCell className="text-right">{row.avgPackMinutes ?? '—'}</TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  </div>
-                )}
-                <p className="dash-metric-hint mt-3">
-                  {vi
-                    ? 'Thời gian lấy hàng trung bình và hiệu suất nhân viên kho / điều phối chưa có trên hệ thống. Bảng đóng gói không lọc theo sàn.'
-                    : 'Average pick time and warehouse or coordinator efficiency are not available yet. The packing table is not filtered by platform.'}
-                </p>
-              </section>
             </>
           ) : null}
         </div>

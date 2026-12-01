@@ -993,11 +993,11 @@ function SavingsCards({
 }) {
   const cards = [
     [tx(vi, 'Tiết kiệm', 'Saved'), formatCurrency(savings.totalSavingVnd)],
-    [tx(vi, 'Tỷ lệ tái sử dụng', 'Reuse rate'), `${Math.round(savings.reuseRate * 100)}%`],
+    [tx(vi, 'Tỷ lệ tái sử dụng', 'Reuse rate'), `${savings.reuseRate.toLocaleString('vi-VN')}%`],
     [tx(vi, 'Đã dùng mới', 'Used new'), String(savings.unitsConsumedNew)],
     [tx(vi, 'Đã dùng tái sử dụng', 'Used reused'), String(savings.unitsConsumedReused)],
     [tx(vi, 'Thu hồi hạng A', 'Recovered grade A'), String(savings.unitsRecovered)],
-    [tx(vi, 'Theo gợi ý', 'Followed plan'), `${Math.round(savings.recommendationFollowRate * 100)}%`],
+    [tx(vi, 'Theo gợi ý', 'Followed plan'), `${savings.recommendationFollowRate.toLocaleString('vi-VN')}%`],
   ] as const
   return (
     <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
