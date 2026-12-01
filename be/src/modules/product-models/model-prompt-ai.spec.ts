@@ -55,3 +55,27 @@ describe('softGoodsFallback', () => {
     expect(softGoodsFallback('mũ lưỡi trai', lib.slice(0, 1))).toBeNull();
   });
 });
+
+describe('softGoodsFallback — khung phụ kiện cụ thể', () => {
+  const lib = [
+    { name: 'Áo thun (theo loại)', kind: 'garment' as const, category_key: 't_shirt' },
+    { name: 'Phụ kiện trong hộp (theo loại)', kind: 'rigid' as const, category_key: 'accessory' },
+    { name: 'Mũ lưỡi trai', kind: 'rigid' as const, category_key: null },
+    { name: 'Mũ vành / bucket', kind: 'rigid' as const, category_key: null },
+    { name: 'Dép / sandal', kind: 'rigid' as const, category_key: null },
+  ];
+
+  it('AI chọn hình cơ bản hoặc khung chung → khung cụ thể', () => {
+    expect(softGoodsFallback('mũ lưỡi trai đẹp', lib, null)).toBe(2);
+    expect(softGoodsFallback('mũ lưỡi trai đẹp', lib, 1)).toBe(2);
+    expect(softGoodsFallback('mũ bucket kaki', lib, 1)).toBe(3);
+    expect(softGoodsFallback('nón cói đi biển', lib, null)).toBe(3);
+    expect(softGoodsFallback('Dép quai ngang', lib, 1)).toBe(4);
+  });
+
+  it('AI chọn khung khác hợp lý thì giữ; khung chưa có trong thư viện thì về khung chung', () => {
+    expect(softGoodsFallback('áo thun in hình mũ', lib, 0)).toBeNull();
+    expect(softGoodsFallback('ví da nam', lib, null)).toBe(1);
+    expect(softGoodsFallback('ví da nam', lib, 1)).toBeNull();
+  });
+});

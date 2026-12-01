@@ -50,3 +50,17 @@ Tự dựng bằng Blender 5.2 từ script `fe/blender/make_packing_materials.py
 | `materials/tissue_paper.glb` | `tissue_paper` — giấy lót | 250 × 180 mm | Chồng 3 tờ gợn sóng |
 | `materials/tape_roll.glb` | Băng keo dán thùng (không có trong danh mục vật tư) | ⌀ 76 × 48 mm | Cuộn băng keo, lõi giấy |
 | `materials/accessory_case.glb` | `productCategory = accessory` (kính + hộp kính) | Hộp 165 × 62 × 58 mm | Tự dựng bằng Blender 5.2, không dùng asset ngoài; không giữ script dựng, muốn sửa thì mở file `.glb` trong Blender. Có kính (gọng, 2 tròng, càng gập được) và hộp cứng (thân, nắp bản lề, khoá gài). Clip `PackGlasses` 7,2 s: mở nắp → gập càng → nhấc kính nằm ngang → hạ vào hộp → đóng nắp. Sau đó bọc xốp hơi + dán băng keo trước khi đặt vào thùng. Cuối clip kính nằm trong hộp đóng kín |
+
+## Khung phụ kiện cụ thể (`accessories/`, 01/12/2026)
+
+Tự dựng bằng three.js từ script `fe/scripts/make-accessory-models.mjs`, không dùng asset ngoài, không có clip. Đơn vị mét, trục Y hướng lên, đáy ở y = 0. Chạy `node fe/scripts/make-accessory-models.mjs` để dựng lại. Nạp vào thư viện bằng `be/scripts/seed-accessory-models.ts`; AI "Dựng từ mô tả" chọn theo `be/src/modules/product-models/accessory-frames.ts`.
+
+| File | Khung | Khối bao |
+| --- | --- | --- |
+| `accessories/cap.glb` | Mũ lưỡi trai | 198 × 125 × 286 mm |
+| `accessories/bucket_hat.glb` | Mũ vành / bucket | 310 × 96 × 310 mm |
+| `accessories/sandals.glb` | Dép / sandal (2 chiếc) | 228 × 72 × 278 mm |
+| `accessories/wallet.glb` | Ví / bóp | 121 × 23 × 96 mm |
+| `accessories/belt.glb` | Thắt lưng (cuộn) | 119 × 38 × 111 mm |
+| `accessories/scarf.glb` | Khăn (gấp) | 206 × 27 × 143 mm |
+| `accessories/socks.glb` | Tất / vớ (2 đôi cuộn) | 102 × 45 × 111 mm |

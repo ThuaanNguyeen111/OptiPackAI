@@ -1,3 +1,5 @@
+import { accessoryFrameFor } from './accessory-frames';
+import { ProductCategory } from '../../common/enums/product-category.enum';
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import axios from 'axios';
@@ -57,11 +59,17 @@ function paramGuide(): string {
 const SOFT_GOODS = /(?<!\p{L})(mũ|nón|lưỡi trai|dép|tất|vớ|khăn|thắt lưng|dây nịt|ví|găng|cà vạt|kẹp tóc|băng đô|bờm|khẩu trang)(?!\p{L})/iu;
 
 /**
- * AI đôi khi ép hàng mềm vào dáng hũ / trụ (VD "mũ lưỡi trai" → hũ). Câu mô tả là hàng mềm mà AI chọn hình cơ bản
- * thì đổi sang khung phụ kiện trong thư viện. Trả chỉ số khung (0-based) hoặc null khi không áp dụng.
+ * Sửa lựa chọn khung của AI cho hàng mềm. Trả chỉ số khung (0-based) cần dùng thay, hoặc null khi giữ nguyên.
+ * - Câu mô tả khớp một khung phụ kiện cụ thể có trong thư viện (mũ, dép, ví…) mà AI chọn hình cơ bản hoặc khung
+ *   phụ kiện chung (kính + hộp) → dùng khung cụ thể.
+ * - Không có khung cụ thể, AI chọn hình cơ bản cho hàng mềm (VD "mũ lưỡi trai" → hũ) → khung phụ kiện chung.
+ * `aiPick`: chỉ số khung AI chọn, null khi AI chọn hình cơ bản.
  */
-export function softGoodsFallback(prompt: string, candidates: LibraryCandidate[]): number | null {
-  if (!SOFT_GOODS.test(prompt)) return null;
+export function softGoodsFallback(prompt: string, candidates: LibraryCandidate[], aiPick: number | null = null): number | null {
+  const frame = accessoryFrameFor(prompt);
+  const specific = frame ? candidates.findIndex((c) => c.name === frame.name) : -1;
+  if (specific >= 0) return aiPick === null || candidates[aiPick]?.category_key === 'accessory' ? specific : null;
+  if (aiPick !== null || !SOFT_GOODS.test(prompt)) return null;
   const i = candidates.findIndex((c) => c.category_key === 'accessory');
   return i >= 0 ? i : null;
 }
@@ -75,7 +83,7 @@ function systemPrompt(candidates: LibraryCandidate[]): string {
     'Khung chỉ quyết định dáng; kích thước thật luôn lấy theo số đo của từng SKU khi gắn, nên KHÔNG cần đoán kích thước.',
     'Cách 1 — "type": "library": dùng lại một khung trong thư viện dưới đây, ghi số thứ tự vào "library_index".',
     'Quần áo, váy/đầm, áo khoác, túi xách, giày, phụ kiện LUÔN dùng cách 1 (khung quần áo có bước gập); chọn khung gần dáng nhất kể cả khi không trùng hẳn (VD "đầm suông" → khung váy/đầm).',
-    'Mũ, nón, mũ lưỡi trai, dép, tất, khăn, thắt lưng, ví, găng tay và hàng mềm khác không có khung riêng → chọn khung phụ kiện (loại accessory); TUYỆT ĐỐI không dựng thành hũ, trụ hay chai.',
+    'Mũ, nón, dép, tất, khăn, thắt lưng, ví: chọn khung cùng tên trong thư viện nếu có (VD "mũ lưỡi trai" → khung Mũ lưỡi trai); găng tay và hàng mềm khác không có khung riêng → khung phụ kiện (loại accessory). TUYỆT ĐỐI không dựng hàng mềm thành hũ, trụ hay chai.',
     'Cách 2 — "type": "primitive": CHỈ cho hàng cứng thật sự có dáng chai, lọ, hũ, tuýp hoặc hộp (mỹ phẩm, nước hoa, hộp quà…). Dáng ("shape") và thông số % ("params", số nguyên trong khoảng):',
     paramGuide(),
     `Ở cách 2 chọn "finish" (chất liệu thân): matte (nhựa nhám), satin, gloss (nhựa bóng), glass (thuỷ tinh trong), frosted_glass (thuỷ tinh mờ), metal (kim loại/nhôm). Chọn "closure" (kiểu nắp) hợp dáng: ${PRIMITIVE_SHAPES.filter((sh) => CLOSURES_BY_SHAPE[sh].length > 0).map((sh) => `${sh}: ${CLOSURES_BY_SHAPE[sh].join('/')}`).join('; ')} (screw = nắp vặn, flip = nắp bật, pump = vòi bơm, dropper = ống nhỏ giọt, spray = vòi xịt); hộp đặt "screw". Vòi bơm / ống nhỏ giọt cần cap_height_pct 22–35.`,
@@ -192,10 +200,14 @@ export class ModelPromptAiService {
       throw unavailable('AI trả kết quả không dùng được — hãy thử câu mô tả khác hoặc dùng form.');
     }
     const modelName = `${provider.name}/${provider.model}`;
-    const fallback = parsed.type === 'primitive' ? softGoodsFallback(prompt, candidates) : null;
-    const doc = fallback === null ? undefined : docs[fallback];
+    const aiPick = parsed.type === 'library' ? parsed.index : null;
+    const fallback = softGoodsFallback(prompt, candidates, aiPick);
+    const doc = fallback === null || fallback === aiPick ? undefined : docs[fallback];
     if (doc) {
-      const reason = `Chưa có khung riêng cho món này — dùng khung "${doc.name}" (hình cơ bản như hũ, chai không đúng dáng). Có file GLB thật thì tải lên để thay.`;
+      const reason =
+        doc.category_key === ProductCategory.ACCESSORY
+          ? `Chưa có khung riêng cho món này — dùng khung "${doc.name}" (hình cơ bản như hũ, chai không đúng dáng). Có file GLB thật thì tải lên để thay.`
+          : `Dùng khung "${doc.name}" có sẵn trong thư viện.`;
       return { type: 'library', reason, model: toModelResponse(doc), model_name: modelName };
     }
     if (parsed.type === 'library') {
