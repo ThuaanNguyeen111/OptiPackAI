@@ -368,11 +368,6 @@ export function WarehouseInventoryPage() {
           <PageHeader
             className="items-center"
             title={vi ? 'Tồn kho theo vị trí' : 'Stock by bin'}
-            description={
-              vi
-                ? 'Xem hàng đang nằm ở ô nào, nhập hàng, kiểm kê và chuyển ô. Mọi thay đổi đều ghi sổ cái.'
-                : 'See what sits in each bin, receive, count and move stock. Every change is logged.'
-            }
             actions={
               <>
               <Tabs value={stockView} onValueChange={(next) => setStockView(next as typeof stockView)}>

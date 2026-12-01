@@ -510,7 +510,6 @@ export function MarketplaceOrdersView({
             <PageHeader
               className="items-end"
               title={title}
-              description={vi ? 'Đơn đã đồng bộ từ sàn' : 'Synced marketplace orders'}
               actions={
               canSync ? (
                 <div className="flex flex-wrap gap-2">

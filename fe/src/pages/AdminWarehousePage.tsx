@@ -191,7 +191,7 @@ export function AdminWarehousePage() {
   const catalogTabs: Array<{ id: CatalogTabId; labelVi: string; labelEn: string }> = [
     { id: 'categories', labelVi: 'Danh mục & màu', labelEn: 'Categories & colors' },
     { id: 'master', labelVi: 'SKU nội bộ', labelEn: 'Internal SKUs' },
-    { id: 'link', labelVi: 'Nối SKU Lazada', labelEn: 'Map Lazada SKUs' },
+    { id: 'link', labelVi: 'Nối SKU', labelEn: 'Map SKUs' },
   ]
 
   const warehouseTabs: Array<{ id: WarehouseTabId; labelVi: string; labelEn: string }> = [
