@@ -185,6 +185,23 @@ describe('LiveCarrierService', () => {
   // dữ liệu (DemoRecipientService, KHÔNG ghi DB); GHN báo lệch phường với số nhà MÔ PHỎNG →
   // tự gửi lại chỉ phường + tỉnh; địa chỉ thật thì báo lỗi như cũ.
   //!=============================================
+  it('01/12/2026 — hãng AHAMOVE báo giá / tạo vận đơn qua adapter Ahamove (registry), hãng khác qua adapter mặc định', async () => {
+    orderModel.findById.mockResolvedValue(fullOrder);
+    const aha = new MockCarrierAdapter();
+    const ahaPreview = jest.spyOn(aha, 'previewShipment').mockResolvedValue({ carrier_order_code: '', sort_code: null, fee: { total: 41000, service_fee: 41000, insurance_fee: 0, cod_fee: 0, remote_area_fee: 0, other_fee: 0 }, expected_delivery_at: null });
+    const fallback = new MockCarrierAdapter();
+    const fallbackPreview = jest.spyOn(fallback, 'previewShipment');
+    const registry = { forCarrier: jest.fn((code: string) => (code === 'AHAMOVE' ? aha : fallback)) };
+    const svc = new LiveCarrierService(fallback, orderModel as never, configService as never, undefined, registry as never);
+    const parcels = [{ orderId: orderId.toString(), cartonIndex: 0, parcelNo: 1, actualG: 800, outer: { length_mm: 300, width_mm: 200, height_mm: 100 } }];
+    const ref = { carrierCode: 'AHAMOVE', carrierName: 'Ahamove', volumetricDivisor: 6000, serviceCode: 'BIKE', serviceName: 'Siêu tốc', serviceTypeId: null };
+    const quote = await svc.quoteParcels(ref, parcels);
+    expect(quote.totalCostVnd).toBe(41000);
+    expect(ahaPreview).toHaveBeenCalledTimes(1);
+    expect(fallbackPreview).not.toHaveBeenCalled();
+    expect(svc.adapterFor('GHN')).toBe(fallback);
+  });
+
   describe('địa chỉ mô phỏng (demo)', () => {
     const service = { carrierCode: 'GHN', carrierName: 'GHN', volumetricDivisor: 5000, serviceCode: 'LIGHT', serviceName: 'Hàng nhẹ', serviceTypeId: 2 };
     const parcel = { orderId: orderId.toString(), cartonIndex: 0, parcelNo: 1, actualG: 300, outer: { length_mm: 300, width_mm: 250, height_mm: 40 } };

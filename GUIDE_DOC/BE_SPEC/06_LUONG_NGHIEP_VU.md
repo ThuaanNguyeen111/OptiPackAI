@@ -39,7 +39,7 @@ flowchart LR
 | Chuyển dữ liệu id cũ (1 lần mỗi DB, sau khi deploy bản 07/10/2026) | Kỹ thuật | `npx ts-node -r dotenv/config scripts/migrate-objectid-fields.ts --apply` | 35 trường id ở 18 collection |
 | Danh mục vật liệu + nhập | Admin | `POST /packaging-materials` → `POST .../:code/purchase`; thùng/túi/vật tư: `POST /packaging/boxes|bags|materials` → `.../:id/stock-in` | `packaging_materials`, `packaging_boxes`, `packaging_bags`, `packaging_movements` |
 | Hồ sơ đóng gói sản phẩm | Warehouse/Admin | `PUT /product-master/:id/packaging-profile` | `product_master` (kích thước, khối lượng, dễ vỡ…) — engine cần để xếp hộp |
-| Hãng vận chuyển | Admin | `scripts/seed-shipping-carriers.ts`, `scripts/seed-ghn-carrier.ts`; `PUT /shipping/settings` | `shipping_carriers`, cài đặt chiến lược |
+| Hãng vận chuyển | Admin | `scripts/seed-ghn-carrier.ts`, `scripts/seed-ahamove-carrier.ts` (hãng mẫu đã bỏ 02/12/2026); `PUT /shipping/settings` | `shipping_carriers`, cài đặt chiến lược |
 | Cài đặt đóng gói | Owner/Admin | `PUT /packing/settings` | Ngưỡng tự duyệt, phân công |
 
 ---

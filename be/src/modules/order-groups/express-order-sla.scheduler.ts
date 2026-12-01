@@ -5,7 +5,6 @@ import { Model, Types } from 'mongoose';
 import { OrderGroup, OrderGroupDocument } from './schemas/order-group.schema';
 import { GroupFulfillmentStatus } from './enums/group-fulfillment-status.enum';
 import { PackingPlan, PackingPlanDocument } from '../packing/schemas/packing-plan.schema';
-import { Shipment, ShipmentDocument } from '../shipments/schemas/shipment.schema';
 import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationType } from '../notifications/enums/notification-type.enum';
 import { UserRole } from '../../common/enums/user-role.enum';
@@ -41,7 +40,7 @@ interface SlaGroup {
   assigned_staff_id?: Types.ObjectId | null;
   packaging_deadline?: Date | null;
   delivery_deadline?: Date | null;
-  requires_self_delivery?: boolean;
+  requires_express_carrier?: boolean;
   group_code?: string | null;
 }
 
@@ -58,8 +57,9 @@ const code = (g: SlaGroup): string => groupCodeLabel(g.group_code);
  *      xong → nhân viên lấy hàng + người đóng gói đang phụ trách (chưa giao ai → cả 2 vai trò).
  *   2. Quá hạn đóng gói, chưa đóng xong → Store Owner + Shipping Coordinator; `is_overdue = true`.
  *   3. Sắp hết hạn giao tới khách (≤ 15 phút, chỉ nhóm có `delivery_deadline`), chưa giao xong
- *      → shipper của vận đơn + Shipping Coordinator.
- *   4. Quá giờ hẹn giao, chưa giao xong → Store Owner + Admin + shipper; `is_overdue = true`.
+ *      → Shipping Coordinator (theo dõi tài xế Ahamove).
+ *   4. Quá giờ hẹn giao, chưa giao xong → Store Owner + Admin + Shipping Coordinator; `is_overdue = true`.
+ *   🔄 01/12/2026 — bỏ shop tự giao: không còn báo riêng "shipper của vận đơn" (hỏa tốc đi Ahamove).
  *      Website AURELLE tự hiện "Trễ" theo giờ hẹn đã lưu trên đơn (không cần OptiPack báo).
  * ===================================================================
  */
@@ -72,7 +72,6 @@ export class ExpressOrderSlaScheduler {
     @InjectModel(OrderGroup.name) private readonly orderGroupModel: Model<OrderGroupDocument>,
     private readonly notificationsService: NotificationsService,
     @Optional() @InjectModel(PackingPlan.name) private readonly planModel?: Model<PackingPlanDocument>,
-    @Optional() @InjectModel(Shipment.name) private readonly shipmentModel?: Model<ShipmentDocument>,
   ) {}
 
   @Cron('* * * * *', { name: 'express-order-sla-check' })
@@ -100,7 +99,7 @@ export class ExpressOrderSlaScheduler {
   private async find(filter: Record<string, unknown>): Promise<SlaGroup[]> {
     return this.orderGroupModel
       .find({ order_priority: 'express', ...filter })
-      .select('_id assigned_staff_id packaging_deadline delivery_deadline requires_self_delivery group_code')
+      .select('_id assigned_staff_id packaging_deadline delivery_deadline requires_express_carrier group_code')
       .lean<SlaGroup[]>();
   }
 
@@ -191,14 +190,13 @@ export class ExpressOrderSlaScheduler {
     let sent = 0;
     for (const g of groups) {
       if (!(await this.stamp(g._id, 'sla_delivery_warned_at', now))) continue;
-      const shipper = await this.shipperOf(g._id);
       await this.notify(
-        { users: shipper ? [shipper] : [], roles: [UserRole.SHIPPING_COORDINATOR] },
+        { users: [], roles: [UserRole.SHIPPING_COORDINATOR] },
         {
           type: NotificationType.SLA_WARNING,
           severity: 'warning',
           title: `Sắp tới giờ hẹn giao đơn hỏa tốc ${code(g)}`,
-          message: `Khách được hẹn nhận hàng trước ${timeVn(g.delivery_deadline)}. Kiểm tra shipper đang giao.`,
+          message: `Khách được hẹn nhận hàng trước ${timeVn(g.delivery_deadline)}. Kiểm tra vận đơn Ahamove (đã có tài xế, đang giao chưa).`,
         },
         g._id,
       );
@@ -216,9 +214,8 @@ export class ExpressOrderSlaScheduler {
     let sent = 0;
     for (const g of groups) {
       if (!(await this.stamp(g._id, 'sla_delivery_breached_at', now, true))) continue;
-      const shipper = await this.shipperOf(g._id);
       await this.notify(
-        { users: shipper ? [shipper] : [], roles: [UserRole.STORE_OWNER, UserRole.ADMIN] },
+        { users: [], roles: [UserRole.STORE_OWNER, UserRole.ADMIN, UserRole.SHIPPING_COORDINATOR] },
         {
           type: NotificationType.SLA_BREACH,
           severity: 'critical',
@@ -236,11 +233,5 @@ export class ExpressOrderSlaScheduler {
     if (!this.planModel) return null;
     const plan = await this.planModel.findOne({ order_group_id: groupId, is_active: true }).select('assigned_packer_id').lean();
     return plan?.assigned_packer_id ? String(plan.assigned_packer_id) : null;
-  }
-
-  private async shipperOf(groupId: Types.ObjectId): Promise<string | null> {
-    if (!this.shipmentModel) return null;
-    const shipment = await this.shipmentModel.findOne({ order_group_id: groupId, direction: 'forward' }).select('shipper_id').lean();
-    return shipment?.shipper_id ? String(shipment.shipper_id) : null;
   }
 }

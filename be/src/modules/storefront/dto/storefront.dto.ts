@@ -36,6 +36,8 @@ export class CheckoutDto {
 export class DeliveryOptionsQueryDto {
   @IsOptional() @IsString() @MaxLength(100) province?: string;
   @IsOptional() @IsString() @MaxLength(120) ward?: string;
+  /** 01/12/2026 — số nhà, tên đường: Ahamove tính phí hỏa tốc theo quãng đường. */
+  @IsOptional() @IsString() @MaxLength(255) street?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) subtotal?: number;
 }
 

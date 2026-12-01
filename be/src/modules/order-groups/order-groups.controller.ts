@@ -110,8 +110,8 @@ export interface OrderGroupResponse {
   orderPriority: string;
   packagingDeadline: Date | null;
   isOverdue: boolean;
-  /** 29/10/2026 — hỏa tốc khách chọn trên AURELLE: shop tự giao (POST /shipments + shipper_id), hẹn giao `deliveryDeadline`. */
-  requiresSelfDelivery: boolean;
+  /** 29/10/2026 — hỏa tốc khách chọn trên AURELLE, hẹn giao `deliveryDeadline`. 01/12/2026: chỉ giao qua Ahamove (thay `requiresSelfDelivery`). */
+  requiresExpressCarrier: boolean;
   deliveryDeadline: Date | null;
   version: number;
   createdAt: Date;
@@ -205,7 +205,7 @@ export function toResponse(
     packagingDeadline: group.packaging_deadline,
     isOverdue: group.is_overdue,
     // Nhóm tạo trước 29/10/2026 chưa có field (lean) → coi như false.
-    requiresSelfDelivery: (group.requires_self_delivery as boolean | undefined) === true,
+    requiresExpressCarrier: (group.requires_express_carrier as boolean | undefined) === true,
     deliveryDeadline: group.delivery_deadline ?? null,
     version: group.__v,
     createdAt: group.created_at ?? new Date(0),

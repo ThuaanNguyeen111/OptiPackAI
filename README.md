@@ -33,7 +33,7 @@ Trọng tâm của dự án là **giảm chi phí đóng gói và vận chuyển
 - **Giữ chỗ tồn kho theo SKU nội bộ** — gộp tồn của cùng một sản phẩm đăng trên nhiều sàn, phát hiện thiếu hàng ngay khi đơn về.
 - **Đề xuất đóng gói** — gợi ý kích thước thùng và vật liệu đệm theo kích thước, khối lượng và độ dễ vỡ của hàng; nhân viên duyệt, điều chỉnh hoặc từ chối.
 - **Quản lý vật liệu đóng gói** — tồn vật liệu mới và tái sử dụng, tự trừ khi đóng gói, thu hồi khi hàng hoàn, thống kê chi phí tiết kiệm.
-- **Giao hàng, đổi trả khép kín** — báo giá và tạo vận đơn GHN (môi trường staging), vận đơn tự giao, giới hạn số lần giao, cảnh báo quá hạn; phiếu trả hàng có kiểm định, hàng cách ly và đơn đổi hàng.
+- **Giao hàng, đổi trả khép kín** — báo giá và tạo vận đơn GHN (môi trường staging), giao hỏa tốc qua Ahamove (staging, từ 01/12/2026 — shop không tự giao), giới hạn số lần giao, cảnh báo quá hạn; phiếu trả hàng có kiểm định, hàng cách ly và đơn đổi hàng.
 - **Ghi trạng thái ngược về sàn** — trạng thái đơn, trả hàng và tồn khả dụng được đẩy lên AURELLE qua hàng đợi gửi lại tự động; đơn Tiki được tự xác nhận đủ hàng. OptiPack không ghi ngược lên Lazada (quyết định phạm vi đồ án).
 - **Dashboard và lịch sử thao tác** — số liệu vận hành tổng hợp cho Store Owner; nhật ký thao tác theo nhóm đơn, lọc theo vai trò và xuất CSV.
 
@@ -149,7 +149,7 @@ Mọi bước chuyển trạng thái của nhóm đơn đều được kiểm so
 | **SKU & tồn kho**          | SKU nội bộ liên kết SKU trên các sàn, danh mục và bảng màu chuẩn, giữ chỗ tồn kho theo nhóm đơn, cảnh báo thiếu hàng                                                                              |
 | **Đóng gói**               | Tự tính kế hoạch đóng gói 3D cho cả nhóm đơn (nhiều kiện/đơn) bằng BRKGA, chứng minh tối ưu bằng CP-SAT cho đơn nhỏ; chỉ dùng số đo SKU do kho xác nhận; màn làm việc 3D, đổi thùng, chuyển món, hướng dẫn đóng gói từng bước bằng AI, cân từng kiện |
 | **Vật liệu đóng gói**      | Danh mục vật liệu có đơn giá, tồn mới / tái sử dụng / nội bộ, tự trừ khi đóng gói, thu hồi khi kiểm hàng hoàn, thống kê chi phí tiết kiệm                                                         |
-| **Giao hàng & đổi trả**    | Báo giá và tạo vận đơn GHN (staging, nhận trạng thái qua webhook), vận đơn tự giao có ảnh bằng chứng, tối đa hai lần giao, cảnh báo quá hạn; chọn hãng + báo cước theo kiện thật (bảng cước mẫu), giao chung chuyến cho cùng người nhận, lịch lấy hàng; phiếu đóng gói, nhãn từng kiện, bảng kê chuyến (PDF); phiếu trả hàng có kiểm định, tự tạo đơn đổi hàng |
+| **Giao hàng & đổi trả**    | Báo giá và tạo vận đơn GHN (staging, nhận trạng thái qua webhook), hỏa tốc 3 giờ qua Ahamove (staging, từ 01/12/2026 shop không tự giao), tối đa hai lần giao, cảnh báo quá hạn; chọn hãng + báo cước theo kiện thật (bảng cước mẫu), giao chung chuyến cho cùng người nhận, lịch lấy hàng; phiếu đóng gói, nhãn từng kiện, bảng kê chuyến (PDF); phiếu trả hàng có kiểm định, tự tạo đơn đổi hàng |
 | **Ghi ngược về sàn**       | Đẩy trạng thái đơn, trả hàng, đổi hàng và tồn khả dụng lên AURELLE qua hàng đợi (outbox) có gửi lại tự động; tự xác nhận đủ hàng cho đơn Tiki. Không ghi ngược lên Lazada |
 | **Thông báo**              | Thông báo trong ứng dụng và email cho các sự kiện giao thất bại, quá hạn giao, đơn Hỏa Tốc sắp/quá hạn, yêu cầu trả hàng, thiếu hàng                                                              |
 | **Dashboard & lịch sử**    | Số liệu vận hành tổng hợp (`GET /dashboard/summary`); nhật ký thao tác theo nhóm đơn, lọc theo vai trò, xuất CSV (`/history`)                                                                     |
@@ -439,7 +439,8 @@ Chạy trong thư mục `be/` bằng `npx ts-node -r tsconfig-paths/register scr
 | `seed-packaging-boxes.ts` | Tạo thùng carton mẫu (hoặc nhập từ file CSV thùng thật) |
 | `seed-packaging-mailers.ts` | Tạo túi gói hàng mẫu |
 | `seed-packaging-materials.ts` | Tạo vật tư chèn mẫu (góc xốp, túi khí...) |
-| `seed-shipping-carriers.ts` | Tạo hãng vận chuyển + bảng cước **mẫu** |
+| `seed-ahamove-carrier.ts` | Tạo hãng Ahamove (giao hỏa tốc, staging) |
+| `remove-sample-carriers.ts` | Xoá 2 hãng mẫu `SAMPLE-EXPRESS` / `SAMPLE-ECONOMY` khỏi DB cũ (`--apply` mới ghi) |
 | `seed-ghn-carrier.ts` | Tạo hãng GHN và dịch vụ sau khi cấu hình biến GHN |
 | `seed-ai-guide-demo.ts` | Tạo các nhóm đơn demo đóng gói 3D/nhiều kiện (`--clean` để xóa) |
 | `sync-product-master-now.ts` | Đồng bộ ngay danh mục sản phẩm từ sàn (`--incremental` = chỉ phần mới) |

@@ -4492,6 +4492,8 @@ Nghiệp vụ 7 của guide có thêm ghi chú 🔄 (câu "1 đơn = 1 Order Gro
 
 ## 🚀 Nhật ký 29/10/2026 — Giao hỏa tốc AURELLE 3 giờ, shop tự giao (AOFP-214 → 219)
 
+> 🔄 **ĐÃ THAY ĐỔI 01/12/2026 (AOFP-381 → 383):** bỏ shop tự giao — hỏa tốc giao qua **Ahamove**. Xem nhật ký 01/12/2026 "Bỏ shop tự giao" cuối file.
+
 **[stated] Thuận chốt:** website AURELLE có 2 cách giao — Tiêu chuẩn 30.000₫ (GHN) và Hỏa tốc 45.000₫; đơn từ 1 triệu miễn phí cả hai. Hỏa tốc chỉ khi phường thuộc danh sách (16 quận nội thành cũ + TP Thủ Đức + Thủ Dầu Một/Thuận An/Dĩ An, Admin AURELLE sửa được; bỏ phương án tính theo khoảng cách tới kho) và đặt 8:00–14:00 thứ 2 – thứ 7. Hẹn khách giao trước giờ đặt + 3 giờ; đóng gói xong trong 1 giờ, giao trong 2 giờ. Shop tự giao; shipper là 1 tài khoản Shipping Coordinator được chọn đích danh, chỉ người đó (hoặc Admin) bấm giao; tên + SĐT shipper gửi về website. Đơn hỏa tốc không gộp. Khách thấy giờ hẹn trên trang đơn + danh sách đơn; trễ thì hiện cảnh báo, không hoàn tiền. Cảnh báo cả 2 phía. Đơn Lazada hỏa tốc tay giữ nguyên. FE OptiPack ghi vào checklist; FE AURELLE sửa trực tiếp.
 
 **Nghiên cứu trước khi làm:** GHN chỉ nhận `service_type_id` 2 (Hàng nhẹ) và 5 (Hàng nặng), 1 và 3 bị từ chối; nội tỉnh giao trong ngày, không có gói 2–3 giờ (script `be/scripts/ghn-check-services.ts`, Thuận chạy trên Windows vì máy ảo/container không gọi được GHN) → hỏa tốc 3 giờ phải tự giao.
@@ -5352,3 +5354,24 @@ Nhóm `…ace3aeba0e`: BOX-LT cắt còn 50×40×10, lấp 12%. Nguyên nhân ch
 - **Đóng xong:** chờ tải lại danh sách → tab "Đã đóng gói", chọn đúng đơn vừa đóng, lật tới đúng trang hàng đợi, có thẻ "In vận đơn". Hộp kết quả: "Tới phần in vận đơn" / "Đóng gói đơn tiếp" (bỏ biến thể "còn kiện bị giữ" vì chỉ đóng nhanh dùng).
 - **Giới hạn:** nhãn vẫn chỉ in được sau khi điều phối tạo vận đơn (`DOC_SHIPMENT_NOT_FOUND`) — lúc vừa đóng xong bấm in sẽ báo chờ. Chưa đổi luật này.
 - Kiểm chứng: tsc, eslint, vitest 128/128, build; chạy trọn luồng trong Edge headless với API giả (đủ cả kiện → niêm phong → tab Đã đóng gói → nút In vận đơn). Chưa thử dữ liệu thật. Chưa commit.
+
+## 🛵 Nhật ký 01/12/2026 (tối) — Bỏ shop tự giao, hỏa tốc giao qua Ahamove (AOFP-381 → 383)
+
+**[stated] Thuận chốt:** bỏ tự giao (SOF) cho **toàn bộ**, không chỉ hỏa tốc; hỏa tốc phải giao trong 3 giờ → đi Ahamove, giao thường đi GHN; khâu giao hàng **chỉ chạy môi trường demo** (Ahamove staging), không lên production. Làm 3 phần đầu; phần bỏ 2 hãng mẫu SAMPLE-EXPRESS / SAMPLE-ECONOMY để sau.
+
+- **AOFP-381 — adapter Ahamove** (`carriers/adapters/ahamove.adapter.ts`): API v3 (token `POST /v3/accounts/token`, ước tính `POST /v3/orders/estimates`, tạo `POST /v3/orders`, huỷ `DELETE /v3/orders/:id`, tra `GET /v3/orders/:id` và `/tracks/:tracking`). Chế độ mock khi chưa có key. `CarrierRegistry` chọn adapter theo mã hãng (`AHAMOVE` → Ahamove, còn lại GHN/mock). Trạng thái Ahamove đổi sang mã kiểu GHN (`ahamove-status.util.ts`) để dùng chung `processCarrierEvent`, nút mô phỏng, đồng bộ. Webhook `POST /carriers/ahamove/webhook` (khoá `AHAMOVE_WEBHOOK_SECRET`), ghi tài xế lên `shipper_name/phone`. Seed `scripts/seed-ahamove-carrier.ts`.
+- **AOFP-382 — định tuyến + phí**: nhóm hỏa tốc chỉ đi AHAMOVE (bỏ trống hãng = tự chọn; hãng khác → 409 `SHP_EXPRESS_CARRIER_REQUIRED`), nhóm thường không đi AHAMOVE (409 `SHP_AHAMOVE_EXPRESS_ONLY`); báo giá nhóm lọc theo đó. Hạn giao hỏa tốc giữ giờ hẹn khách. Phí hỏa tốc AURELLE = cước Ahamove + 10.000đ, làm tròn lên 5.000đ, tối đa 100.000đ; quá 2 giờ chạy → không cho chọn (`too_far`); Ahamove lỗi mạng → 45.000đ. Website gửi thêm số nhà (`street`).
+- **AOFP-383 — bỏ shop tự giao**: `POST /shipments` bắt chọn hãng (trừ Tiki, vận đơn tạo bù) → 400 `SHP_CARRIER_REQUIRED`; bỏ `shipper_id`, `GET /shipments/shippers`, lọc `shipper_id=me`, ảnh bắt buộc + quét nhãn khi giao, kiểm đúng shipper; `requires_self_delivery` → `requires_express_carrier` (`scripts/migrate-express-carrier-flag.ts`); cron SLA báo theo vai trò.
+- **Chưa làm / giới hạn:** FE web + app Flutter còn gọi route/field đã bỏ (FE_UPDATE_CHECKLIST dòng 27 mục 26, MOBILE_UPDATE_CHECKLIST mục 7). Chưa có key Ahamove staging → chưa gọi API thật, mới thử bằng test giả lập. Tài liệu Ahamove không ghi rate limit, chính sách gửi lại webhook, giới hạn cân SGN-BIKE.
+- Hướng dẫn: `GUIDE_DOC/AHAMOVE_INTEGRATION_GUIDE.md`.
+
+## 📝 Nhật ký 02/12/2026 — Bỏ hãng mẫu + rà tài liệu nộp (AOFP-385, AOFP-386)
+
+- **AOFP-385**: bỏ `SAMPLE-EXPRESS` / `SAMPLE-ECONOMY` — xoá `scripts/seed-shipping-carriers.ts`, thêm `scripts/remove-sample-carriers.ts` (chạy thử / `--apply`: xoá 2 hãng, hãng mặc định đang là hãng mẫu → GHN nếu GHN đang bật, không thì để trống; vận đơn đang mở của hãng mẫu chỉ báo, không sửa). Ví dụ Swagger đổi sang GHN / LIGHT.
+- **AOFP-386 (tài liệu nộp `submit/`)**, theo yêu cầu của Thuận:
+  - Xoá mọi câu về **tốc độ lấy thông tin / kéo đơn về** (chu kỳ đồng bộ "mỗi phút / mặc định 5 phút", trang tự tải 30 giây, đẩy trạng thái 15 giây, đẩy tồn mỗi phút, kéo trả hàng 2 phút, "real time", "fast API data synchronization") trong Report 1–7, Design Brief, Commitment, Self Review. **Bỏ NFR-1** (thời gian đơn Lazada mới hiện trong OptiPack) và **TC-NFR1**: giữ nguyên mã NFR-2 … NFR-6 (không đánh lại số); Test Report v1.3 còn 118 ca, 5 NFR; Commitment 74 ca.
+  - Giữ: hiệu năng bộ giải (NFR-2), chu kỳ job nội bộ (tính kế hoạch 10 giây, backfill 5 phút, SLA), giới hạn 600 request/phút. Không sửa Registration Form (đơn đăng ký đề tài đã duyệt, còn câu "near real time").
+  - Cập nhật giao hàng theo code: bỏ shop tự giao, hỏa tốc qua Ahamove (Report 1 FE-10, Report 3 UC-72/78/79 + hệ thống ngoài + giao diện, Report 4 WF-04 + lớp, Report 6 hướng dẫn giao hàng). UC-78 để "(Removed)".
+  - Thêm lỗi AOFP-372 (tỷ lệ tái sử dụng bao bì / theo gợi ý nhân 100 lần — lỗi FE, Việt sửa ở 189c97c4) vào sheet Defects: 49 lỗi (47 đóng, 2 chờ).
+  - Ảnh màn Giao hàng trong Report 6 **chưa chụp lại** — đợi FE làm xong mục 26 của FE_UPDATE_CHECKLIST.
+

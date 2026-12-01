@@ -49,14 +49,13 @@ export interface ShipmentResponse {
   version: number;
   createdAt: Date | null;
   updatedAt: Date | null;
-  // Gộp thi_dev (04/10/2026) — null khi giao bằng đội xe nhà (không chọn hãng)
+  // Gộp thi_dev (04/10/2026) — null khi không gộp chuyến (vận đơn tạo lẻ)
   tripCode: string | null;
   trackingCode: string;
   note: string | null;
   carrierCode: string | null;
   carrierName: string | null;
-  /** 29/10/2026 — shipper của shop (hỏa tốc tự giao). */
-  shipperId: string | null;
+  /** Tài xế của hãng (Ahamove báo về) — 01/12/2026 bỏ shop tự giao nên không còn shipperId. */
   shipperName: string | null;
   shipperPhone: string | null;
   serviceCode: string | null;
@@ -103,7 +102,7 @@ export interface ShipmentResponse {
   recipientName: string | null;
   recipientPhone: string | null;
   recipientAddress: string | null;
-  /** AOFP-336 — tổng tiền thu hộ (đơn COD) của nhóm; shipper tự giao thu số này. */
+  /** AOFP-336 — tổng tiền thu hộ (đơn COD) của nhóm; người giao (hãng) thu số này. */
   recipientCodVnd: number;
 }
 
@@ -130,7 +129,6 @@ export function toShipmentResponse(doc: ShipmentDocument, recipient?: ShipmentRe
     note: doc.note ?? null,
     carrierCode: doc.carrier_code ?? null,
     carrierName: doc.carrier_name ?? null,
-    shipperId: doc.shipper_id ? doc.shipper_id.toString() : null,
     shipperName: doc.shipper_name ?? null,
     shipperPhone: doc.shipper_phone ?? null,
     serviceCode: doc.service_code ?? null,
@@ -204,7 +202,7 @@ function toLocationOf(dto: ToLocationDto | undefined): ToLocationInput | null {
   return Object.keys(out).length > 0 ? out : null;
 }
 
-/** carrier_code + service_code phải đi cùng nhau (hoặc cùng bỏ trống = đội xe nhà). */
+/** carrier_code + service_code phải đi cùng nhau (hoặc cùng bỏ trống: Tiki tới lấy / hỏa tốc tự chọn Ahamove). */
 function carrierChoiceOf(dto: { carrier_code?: string; service_code?: string; pickup_at?: string; to_location?: ToLocationDto }): CarrierChoice | undefined {
   if (!dto.carrier_code && !dto.service_code) return undefined;
   if (!dto.carrier_code || !dto.service_code) {
@@ -282,14 +280,12 @@ export class ShipmentsController {
   @ApiQuery({ name: 'overdue', required: false, description: 'true = chỉ vận đơn quá hạn giao' })
   @ApiQuery({ name: 'trip_code', required: false })
   @ApiQuery({ name: 'carrier_code', required: false })
-  @ApiQuery({ name: 'shipper_id', required: false, description: '`me` = vận đơn gán cho người đang đăng nhập, hoặc id người dùng' })
   @ApiQuery({ name: 'before', required: false, description: 'Con trỏ: `updatedAt` của vận đơn cuối trang trước (ISO); có thì bỏ qua page' })
   @ApiQuery({ name: 'page', required: false })
   @ApiQuery({ name: 'limit', required: false })
-  @ApiOperation({ summary: "Danh sách vận đơn (lọc theo trạng thái / nhóm đơn / chuyến / hãng / shipper).", description: "`shipper_id=me` cho \"Việc của tôi\" của shipper trên app; con trỏ `before`." })
+  @ApiOperation({ summary: "Danh sách vận đơn (lọc theo trạng thái / nhóm đơn / chuyến / hãng).", description: "Con trỏ `before` cho app." })
   async list(
     @Query() q: ListShipmentsQueryDto,
-    @CurrentUser() user: AuthenticatedUser,
   ): Promise<{ items: ShipmentResponse[]; total: number; page: number; limit: number }> {
     const p = q.page ?? 1;
     const l = q.limit ?? 20;
@@ -299,7 +295,6 @@ export class ShipmentsController {
       overdueOnly: q.overdue === 'true',
       tripCode: q.trip_code,
       carrierCode: q.carrier_code,
-      shipperId: q.shipper_id ? (q.shipper_id.toLowerCase() === 'me' ? user.userId : q.shipper_id) : undefined,
       before: q.before ? new Date(q.before) : undefined,
       page: p,
       limit: l,
@@ -352,13 +347,6 @@ export class ShipmentsController {
     );
   }
 
-  @Get('shippers')
-  @Roles(UserRole.ADMIN, UserRole.SHIPPING_COORDINATOR, UserRole.STORE_OWNER)
-  @ApiOperation({ summary: "Shipper của shop (Shipping Coordinator đang làm việc) để chọn khi giao hỏa tốc." })
-  async shippers(): Promise<{ id: string; name: string; phone: string | null; email: string }[]> {
-    return this.shipmentsService.listShippers();
-  }
-
   @Get('carrier/statuses')
   @Roles(UserRole.ADMIN, UserRole.SHIPPING_COORDINATOR, UserRole.STORE_OWNER, UserRole.WAREHOUSE_STAFF)
   @ApiOperation({ summary: "Liệt kê trạng thái GHN hỗ trợ mô phỏng." })
@@ -385,10 +373,10 @@ export class ShipmentsController {
 
   @Post()
   @Roles(UserRole.SHIPPING_COORDINATOR, UserRole.ADMIN)
-  @ApiOperation({ summary: "[Bắt đầu giao] Tạo vận đơn cho nhóm đơn đã đóng gói (packed) -> out_for_delivery; nhóm đơn -> shipped.", description: "nhóm hỏa tốc (requiresSelfDelivery) BẮT BUỘC shipper_id, không chọn hãng." })
+  @ApiOperation({ summary: "[Bắt đầu giao] Tạo vận đơn cho nhóm đơn đã đóng gói (packed); nhóm đơn -> shipped.", description: "Bắt buộc chọn hãng (carrier_code + service_code) → 400 SHP_CARRIER_REQUIRED, trừ đơn Tiki (shipper Tiki tới lấy). Nhóm hỏa tốc (requiresExpressCarrier) chỉ đi Ahamove: bỏ trống hãng = tự chọn AHAMOVE; chọn hãng khác → 409 SHP_EXPRESS_CARRIER_REQUIRED. Nhóm thường chọn AHAMOVE → 409 SHP_AHAMOVE_EXPRESS_ONLY." })
   async start(@Body() dto: StartShipmentDto, @CurrentUser() user: AuthenticatedUser): Promise<ShipmentResponse> {
     return toShipmentResponse(
-      await this.shipmentsService.startDelivery(dto.order_group_id, actorOf(user), dto.note, undefined, carrierChoiceOf(dto), dto.shipper_id),
+      await this.shipmentsService.startDelivery(dto.order_group_id, actorOf(user), dto.note, undefined, carrierChoiceOf(dto)),
     );
   }
 
@@ -401,11 +389,9 @@ export class ShipmentsController {
 
   @Post(':id/deliver')
   @Roles(UserRole.SHIPPING_COORDINATOR, UserRole.ADMIN)
-  @ApiOperation({ summary: "[Giao thành công] out_for_delivery -> delivered; nhóm đơn -> delivered.", description: "vận đơn shop tự giao (không có hãng) bắt buộc photo_urls ≥ 1 ảnh (POST /proof-photos) → 400 SHP_PROOF_PHOTO_REQUIRED. + scanned_code (QR nhãn kiện) hoặc scan_skipped_reason → 400 SHP_LABEL_SCAN_REQUIRED; quét nhầm vận đơn → 422 SHP_LABEL_SCAN_MISMATCH." })
+  @ApiOperation({ summary: "[Giao thành công] out_for_delivery -> delivered; nhóm đơn -> delivered.", description: "Chỉ vận đơn không do hãng API quản lý (hãng bảng cước, Tiki tới lấy). photo_urls tùy chọn." })
   async deliver(@Param('id') id: string, @Body() dto: DeliverShipmentDto, @CurrentUser() user: AuthenticatedUser): Promise<ShipmentResponse> {
-    return toShipmentResponse(await this.shipmentsService.markDelivered(id, dto.expected_version, actorOf(user), dto.note, undefined, {
-      photoUrls: dto.photo_urls ?? [], scannedCode: dto.scanned_code, scanSkippedReason: dto.scan_skipped_reason,
-    }));
+    return toShipmentResponse(await this.shipmentsService.markDelivered(id, dto.expected_version, actorOf(user), dto.note, undefined, dto.photo_urls));
   }
 
   @Post(':id/fail')

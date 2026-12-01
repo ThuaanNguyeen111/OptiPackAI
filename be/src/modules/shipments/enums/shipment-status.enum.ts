@@ -3,7 +3,7 @@
  * Nhóm đơn giữ mức thô: shipped / delivered / returned.
  *
  * C4 (14/10/2026) — thêm 3 trạng thái cho vận đơn giao qua HÃNG THẬT (GHN):
- * `awaiting_pickup`, `in_transit`, `cancelled`. Vận đơn tự giao / hãng mẫu
+ * `awaiting_pickup`, `in_transit`, `cancelled`. Vận đơn hãng mẫu / Tiki tới lấy
  * (G1, thi_dev) KHÔNG bao giờ vào 3 trạng thái này.
  */
 export enum ShipmentStatus {

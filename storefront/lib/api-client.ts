@@ -87,11 +87,12 @@ export async function checkout(input: { items: { variant_id: string; quantity: n
   return request<StorefrontOrder>('/storefront/orders/checkout', { method: 'POST', body: JSON.stringify({ items: input.items, shipping_address: input.shippingAddress, payment_method: input.paymentMethod, customer_note: input.customerNote, client_order_id: input.clientOrderId, delivery_option: input.deliveryOption }) })
 }
 
-/** 29/10/2026 — cách giao + phí cho địa chỉ (tên tỉnh, tên phường) và tạm tính. */
-export function getDeliveryOptions(input: { province?: string; ward?: string; subtotal: number }) {
+/** 29/10/2026 — cách giao + phí cho địa chỉ (tên tỉnh, tên phường) và tạm tính. 01/12/2026: thêm số nhà — phí hỏa tốc Ahamove theo quãng đường. */
+export function getDeliveryOptions(input: { province?: string; ward?: string; street?: string; subtotal: number }) {
   const query = new URLSearchParams({ subtotal: String(input.subtotal) })
   if (input.province) query.set('province', input.province)
   if (input.ward) query.set('ward', input.ward)
+  if (input.street) query.set('street', input.street)
   return request<{ options: DeliveryOptionView[]; freeShippingThreshold: number }>(`/storefront/delivery-options?${query.toString()}`)
 }
 

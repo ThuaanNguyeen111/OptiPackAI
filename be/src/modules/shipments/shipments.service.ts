@@ -32,12 +32,8 @@ import { codAmountOf, codOrderIdsPerParcel } from '../shipping/utils/cod.util';
 import { LiveCarrierService, type ToLocationInput } from '../shipping/live-carrier.service';
 import { CarrierWebhookEvent, CarrierWebhookEventDocument } from './schemas/carrier-webhook-event.schema';
 import { RawPayload, RawPayloadDocument } from './schemas/raw-payload.schema';
-import { User, UserDocument } from '../users/schemas/user.schema';
 import { Order, OrderDocument } from '../orders/schemas/order.schema';
 import { notPackableStatuses } from '../orders/order-sync-policy';
-import { isOnLeave, notOnLeaveFilter } from '../users/utils/on-leave.util';
-import { ActivityLog, ActivityLogDocument } from '../activity-log/schemas/activity-log.schema';
-import { recordActivity } from '../activity-log/activity-log.util';
 import type { CarrierParcel } from './schemas/shipment.schema';
 import {
   GHN_INCIDENT_STATUSES,
@@ -51,6 +47,12 @@ import {
   carrierStatusOfOrder,
   mapGhnFailureReason,
 } from './carrier-status.util';
+import type { AhamoveOrder } from '../carriers/utils/ahamove-status.util';
+import { ahamoveEventPayload } from './ahamove-event.util';
+import { AHAMOVE_CARRIER_CODE } from '../carriers/carrier-registry';
+
+/** 01/12/2026 — vận đơn / lựa chọn đi hãng Ahamove (giao hỏa tốc). */
+const isAhamove = (carrierCode: string | null | undefined): boolean => carrierCode?.trim().toUpperCase() === AHAMOVE_CARRIER_CODE;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -166,9 +168,6 @@ type ShipmentExtras = Partial<
     | 'carrier_adapter'
     | 'to_location'
     | 'due_at'
-    | 'shipper_id'
-    | 'shipper_name'
-    | 'shipper_phone'
   >
 >;
 
@@ -198,13 +197,6 @@ export function carrierClientCode(shipmentCode: string, round: number, parcelNo:
 export interface ShipmentActor {
   userId: string;
   role: number | null;
-}
-
-/** Bằng chứng "Giao thành công" gửi từ app (10/11 ảnh, AOFP-315 quét nhãn kiện). */
-export interface DeliveryProof {
-  photoUrls: string[];
-  scannedCode?: string;
-  scanSkippedReason?: string;
 }
 
 const SYSTEM_ACTOR: ShipmentActor = { userId: 'system', role: null };
@@ -261,10 +253,6 @@ export class ShipmentsService {
     @Optional() private readonly configService?: ConfigService,
     // 20/10/2026 — hàng đợi ghi ngược trạng thái lên sàn (AURELLE).
     @Optional() @InjectModel(MarketplaceStatusOutbox.name) private readonly statusOutboxModel?: Model<MarketplaceStatusOutboxDocument>,
-    // 29/10/2026 — shipper của shop (hỏa tốc tự giao). Optional: test cũ dựng service bằng tay.
-    @Optional() @InjectModel(User.name) private readonly userModel?: Model<UserDocument>,
-    // AOFP-315 — ghi lý do bỏ quét nhãn kiện. Optional: test cũ dựng service bằng tay.
-    @Optional() @InjectModel(ActivityLog.name) private readonly activityLogModel?: Model<ActivityLogDocument>,
     // AOFP-324 — payload gốc webhook hãng (tách khỏi sổ chống trùng). Optional: test cũ dựng service bằng tay.
     @Optional() @InjectModel(RawPayload.name) private readonly rawPayloadModel?: Model<RawPayloadDocument>,
     // AOFP-336 — người nhận + tiền thu hộ cho app giao hàng. Optional: test cũ dựng service bằng tay.
@@ -303,41 +291,24 @@ export class ShipmentsService {
     return out;
   }
 
-  /** 29/10/2026 — người đi giao được: Shipping Coordinator đang hoạt động, không nghỉ phép. */
-  async listShippers(now: Date = new Date()): Promise<{ id: string; name: string; phone: string | null; email: string }[]> {
-    if (!this.userModel) return [];
-    const users = await this.userModel
-      .find({ role: UserRole.SHIPPING_COORDINATOR, is_active: true, $and: [notOnLeaveFilter(now)] })
-      .select('name phone email')
-      .sort({ name: 1 })
-      .lean();
-    return users.map((u) => ({ id: String(u._id), name: u.name, phone: u.phone?.trim() ? u.phone : null, email: u.email }));
-  }
-
-  private async resolveShipper(shipperId: string): Promise<{ shipper_id: Types.ObjectId; shipper_name: string; shipper_phone: string | null }> {
-    const user = this.userModel !== undefined && Types.ObjectId.isValid(shipperId)
-      ? await this.userModel.findById(shipperId).select('name phone role is_active on_leave on_leave_until').lean()
-      : null;
-    if (user?.role !== UserRole.SHIPPING_COORDINATOR || !user.is_active || isOnLeave(user)) {
+  /** 01/12/2026 — nhóm hỏa tốc chỉ đi Ahamove; Ahamove chỉ nhận nhóm hỏa tốc. */
+  private assertCarrierFitsGroup(orderGroupId: string, express: boolean, carrierCode: string | undefined): void {
+    if (express && !isAhamove(carrierCode)) {
       throw new AppException(
-        SHIPMENT_ERROR_CODES.SHIPPER_INVALID,
-        'Shipper phải là tài khoản Shipping Coordinator đang làm việc (không nghỉ phép, chưa bị khoá).',
-        HttpStatus.UNPROCESSABLE_ENTITY,
-        { shipperId },
+        SHIPMENT_ERROR_CODES.EXPRESS_CARRIER_REQUIRED,
+        'Nhóm giao hỏa tốc (khách hẹn nhận trong 3 giờ) chỉ giao qua Ahamove — bỏ chọn hãng hoặc chọn AHAMOVE.',
+        HttpStatus.CONFLICT,
+        { orderGroupId, carrierCode: carrierCode ?? null },
       );
     }
-    return { shipper_id: user._id, shipper_name: user.name, shipper_phone: user.phone?.trim() ? user.phone : null };
-  }
-
-  /** 29/10/2026 — vận đơn đã giao cho 1 shipper: chỉ người đó (hoặc Admin) bấm các mốc giao. */
-  private assertShipperActor(shipment: ShipmentDocument, actor: ShipmentActor): void {
-    if (!shipment.shipper_id || actor.role === UserRole.ADMIN || String(shipment.shipper_id) === actor.userId) return;
-    throw new AppException(
-      SHIPMENT_ERROR_CODES.NOT_ASSIGNED_SHIPPER,
-      `Vận đơn ${shipment.shipment_code} đang do ${shipment.shipper_name ?? 'shipper khác'} giao — chỉ người đó hoặc Admin cập nhật được.`,
-      HttpStatus.FORBIDDEN,
-      { shipmentId: shipment._id.toString(), shipperId: String(shipment.shipper_id) },
-    );
+    if (!express && isAhamove(carrierCode)) {
+      throw new AppException(
+        SHIPMENT_ERROR_CODES.AHAMOVE_EXPRESS_ONLY,
+        'Ahamove chỉ dùng cho nhóm giao hỏa tốc — nhóm thường giao qua GHN.',
+        HttpStatus.CONFLICT,
+        { orderGroupId, carrierCode },
+      );
+    }
   }
 
   /** (05/10/2026) Nhóm còn kiện của đơn đã hủy chưa tháo → chưa được giao. */
@@ -372,7 +343,6 @@ export class ShipmentsService {
     overdueOnly?: boolean; // lọc vận đơn đã bị cron gắn cờ quá hạn giao
     tripCode?: string; // gộp thi_dev — vận đơn cùng chuyến
     carrierCode?: string;
-    shipperId?: string; // 10/11/2026 — id người dùng đã giải `me` ở controller
     before?: Date; // 10/11/2026 — con trỏ: updated_at < before, bỏ qua page
     page: number;
     limit: number;
@@ -384,10 +354,6 @@ export class ShipmentsService {
     if (params.carrierCode) filter.carrier_code = params.carrierCode;
     if (params.orderGroupId && Types.ObjectId.isValid(params.orderGroupId)) {
       filter.order_group_id = new Types.ObjectId(params.orderGroupId);
-    }
-    if (params.shipperId) {
-      if (!Types.ObjectId.isValid(params.shipperId)) return { items: [], total: 0 };
-      filter.shipper_id = new Types.ObjectId(params.shipperId);
     }
     // total đếm theo bộ lọc, không tính con trỏ — app dùng để hiện "x việc".
     const countFilter = { ...filter };
@@ -414,21 +380,13 @@ export class ShipmentsService {
     note?: string,
     groupExpectedVersion?: number,
     carrier?: CarrierChoice,
-    shipperId?: string,
   ): Promise<ShipmentDocument> {
     const group = await this.orderGroupsService.findOrderGroupById(orderGroupId);
-    // 29/10/2026 — hỏa tốc (khách AURELLE trả phí, hẹn 3 giờ): shop tự giao, bắt buộc chọn shipper.
-    if (group.requires_self_delivery && carrier) {
-      throw new AppException(
-        SHIPMENT_ERROR_CODES.EXPRESS_SELF_DELIVERY_REQUIRED,
-        'Nhóm giao hỏa tốc do shop tự giao — không chọn hãng vận chuyển, hãy chọn shipper.',
-        HttpStatus.CONFLICT,
-        { orderGroupId },
-      );
-    }
-    if (group.requires_self_delivery && !shipperId) {
-      throw new AppException(SHIPMENT_ERROR_CODES.SHIPPER_REQUIRED, 'Nhóm giao hỏa tốc phải chọn shipper (shipper_id).', HttpStatus.BAD_REQUEST, { orderGroupId });
-    }
+    // 01/12/2026 — hỏa tốc (khách AURELLE trả phí, hẹn 3 giờ) giao qua Ahamove: không chọn hãng thì
+    // tự chọn Ahamove; chọn hãng khác bị chặn. Nhóm thường không được đi Ahamove.
+    const express = group.requires_express_carrier;
+    if (express && !carrier) carrier = await this.shippingService.expressCarrierChoice();
+    this.assertCarrierFitsGroup(orderGroupId, express, carrier?.carrierCode);
     // 31/10/2026 — Tiki dropship: shipper của Tiki tới kho lấy hàng theo nhãn Tiki cấp — không đặt hãng khác.
     if (group.platform === MarketplacePlatform.TIKI && carrier) {
       throw new AppException(
@@ -438,11 +396,20 @@ export class ShipmentsService {
         { orderGroupId },
       );
     }
-    const shipper = shipperId ? await this.resolveShipper(shipperId) : null;
+    const isLegacyShipped = group.fulfillment_status === GroupFulfillmentStatus.SHIPPED;
+    // 01/12/2026 — bỏ shop tự giao: vận đơn luôn có hãng, trừ Tiki (shipper Tiki tới lấy) và vận đơn tạo bù
+    // cho nhóm đã "shipped" từ trước G1.
+    if (!carrier && group.platform !== MarketplacePlatform.TIKI && !isLegacyShipped) {
+      throw new AppException(
+        SHIPMENT_ERROR_CODES.CARRIER_REQUIRED,
+        'Chọn hãng vận chuyển (carrier_code + service_code) — shop không tự giao hàng.',
+        HttpStatus.BAD_REQUEST,
+        { orderGroupId },
+      );
+    }
     const reusable = await this.assertNoShipment(group);
     if (carrier?.pickupAt) this.assertPickupNotPast(carrier.pickupAt);
 
-    const isLegacyShipped = group.fulfillment_status === GroupFulfillmentStatus.SHIPPED;
     if (group.fulfillment_status !== GroupFulfillmentStatus.PACKED && !isLegacyShipped) {
       throw new AppException(
         SHIPMENT_ERROR_CODES.GROUP_NOT_READY,
@@ -463,14 +430,11 @@ export class ShipmentsService {
 
     const created = await this.runInTransaction(async (session) => {
       const extras: ShipmentExtras = { note: note ?? null };
-      if (shipper) Object.assign(extras, shipper);
       if (group.platform === MarketplacePlatform.TIKI) Object.assign(extras, { carrier_name: 'Tiki tới lấy hàng', service_name: 'Dropship' });
-      if (group.requires_self_delivery) {
-        // Hạn giao = giờ hẹn khách trên website (giờ đặt + 3 giờ), không theo giờ hành chính.
-        Object.assign(extras, { carrier_name: 'Shop tự giao (hỏa tốc)', service_name: 'Hỏa tốc 3 giờ', due_at: group.delivery_deadline ?? undefined });
-      }
       if (quote) Object.assign(extras, this.quoteExtras(quote, new Date(), carrier?.pickupAt));
-      if (live) Object.assign(extras, this.liveExtras(carrier?.toLocation));
+      // Hạn giao hỏa tốc = giờ hẹn khách trên website (giờ đặt + 3 giờ), không theo giờ hãng báo.
+      if (express && group.delivery_deadline) Object.assign(extras, { due_at: group.delivery_deadline });
+      if (live) Object.assign(extras, this.liveExtras(carrier?.toLocation, quote.carrierCode));
       const shipment = await this.createShipmentDoc(group, actor, session, extras, {
         status: initialStatus,
         reuse: reusable,
@@ -503,71 +467,16 @@ export class ShipmentsService {
   }
 
   /**
-   * [Coordinator] Giao thành công.
-   * 10/11/2026 — `photoUrls`: ảnh bằng chứng. Vận đơn shop tự giao (không có hãng) gọi từ nút
-   * "Giao thành công" (controller luôn truyền mảng) phải có ≥ 1 ảnh; vận đơn hãng mẫu thì không bắt.
-   * AOFP-315 — `proof.scannedCode`: chuỗi QR/mã vạch trên nhãn kiện, phải thuộc vận đơn này;
-   * tem hỏng thì gửi `proof.scanSkippedReason` (ghi activity_logs).
-   * `proof` undefined = gọi nội bộ/test → không kiểm. Route cũ fulfillment/deliver nay truyền `{ photoUrls: [] }` nên bị chặn như route mới.
+   * [Coordinator] Giao thành công — chỉ cho vận đơn KHÔNG do hãng API quản lý (hãng bảng cước,
+   * Tiki tới lấy, vận đơn tạo bù). `photoUrls` (tùy chọn): ảnh đính kèm lịch sử.
+   * 01/12/2026 — bỏ shop tự giao: không còn bắt ảnh bằng chứng / quét nhãn kiện / đúng shipper.
    */
-  async markDelivered(shipmentId: string, expectedVersion: number, actor: ShipmentActor, note?: string, groupExpectedVersion?: number, proof?: DeliveryProof): Promise<ShipmentDocument> {
+  async markDelivered(shipmentId: string, expectedVersion: number, actor: ShipmentActor, note?: string, groupExpectedVersion?: number, photoUrls?: string[]): Promise<ShipmentDocument> {
     const shipment = await this.getShipment(shipmentId);
     this.assertNotCarrierManaged(shipment);
-    this.assertShipperActor(shipment, actor);
-    const selfDelivery = !!proof && !shipment.carrier_code;
-    if (selfDelivery && proof.photoUrls.length === 0) {
-      throw new AppException(
-        SHIPMENT_ERROR_CODES.PROOF_PHOTO_REQUIRED,
-        `Vận đơn ${shipment.shipment_code} do shop tự giao — chụp ít nhất 1 ảnh bằng chứng giao hàng (POST /proof-photos, gửi kèm photo_urls).`,
-        HttpStatus.BAD_REQUEST,
-        { shipmentId: shipment._id.toString() },
-      );
-    }
-    const skipReason = proof?.scanSkippedReason?.trim();
-    if (selfDelivery && !skipReason) this.assertLabelScan(shipment, proof.scannedCode);
     return this.applyTransition(shipment, expectedVersion, [
-      { to: ShipmentStatus.DELIVERED, eventType: ShipmentEventType.DELIVERED, actor, note, photoUrls: proof?.photoUrls },
-    ], { delivered_at: new Date() }, { target: GroupFulfillmentStatus.DELIVERED, expectedVersion: groupExpectedVersion }, false,
-    selfDelivery && skipReason
-      ? (session, updated) => recordActivity(this.activityLogModel, {
-        category: 'shipping',
-        action: 'shipment.label_scan_skipped',
-        summary: `Vận đơn ${updated.shipment_code}: giao thành công không quét nhãn kiện — ${skipReason}`,
-        actorId: actor.userId,
-        orderGroupId: updated.order_group_id,
-        entityType: 'shipment',
-        entityId: updated._id,
-        entityCode: updated.shipment_code,
-        toStatus: ShipmentStatus.DELIVERED,
-        note: skipReason,
-      }, session)
-      : undefined);
-  }
-
-  /**
-   * AOFP-315 — QR nhãn là `mã|chuyến` hoặc `mã hãng|mã vận đơn|chuyến`, mã vạch chỉ có mã.
-   * Khớp khi một đoạn bằng mã của chính vận đơn này. Không so mã chuyến (nhiều vận đơn chung 1 chuyến).
-   */
-  private assertLabelScan(shipment: ShipmentDocument, scannedCode?: string): void {
-    const scanned = scannedCode?.trim();
-    if (!scanned) {
-      throw new AppException(
-        SHIPMENT_ERROR_CODES.LABEL_SCAN_REQUIRED,
-        `Vận đơn ${shipment.shipment_code} do shop tự giao — quét QR trên nhãn kiện (scanned_code) hoặc chọn "Nhãn hỏng" và nêu lý do (scan_skipped_reason).`,
-        HttpStatus.BAD_REQUEST,
-        { shipmentId: shipment._id.toString() },
-      );
-    }
-    const own = new Set([shipment.shipment_code, shipment.tracking_code, ...(shipment.carrier_parcels ?? []).map((p) => p.carrier_order_code)]
-      .filter((c): c is string => !!c).map((c) => c.toUpperCase()));
-    if (!scanned.split('|').some((part) => own.has(part.trim().toUpperCase()))) {
-      throw new AppException(
-        SHIPMENT_ERROR_CODES.LABEL_SCAN_MISMATCH,
-        'Mã nhãn kiện không khớp với đơn hàng đang giao.',
-        HttpStatus.UNPROCESSABLE_ENTITY,
-        { shipmentId: shipment._id.toString(), shipmentCode: shipment.shipment_code, scannedCode: scanned },
-      );
-    }
+      { to: ShipmentStatus.DELIVERED, eventType: ShipmentEventType.DELIVERED, actor, note, ...(photoUrls?.length ? { photoUrls } : {}) },
+    ], { delivered_at: new Date() }, { target: GroupFulfillmentStatus.DELIVERED, expectedVersion: groupExpectedVersion });
   }
 
   /**
@@ -581,7 +490,6 @@ export class ShipmentsService {
     }
     const shipment = await this.getShipment(shipmentId);
     this.assertNotCarrierManaged(shipment);
-    this.assertShipperActor(shipment, actor);
     const autoReturn = reason === DeliveryFailureReason.CUSTOMER_REFUSED || shipment.attempt_count >= shipment.max_attempts;
 
     const steps: TransitionStep[] = [
@@ -622,7 +530,6 @@ export class ShipmentsService {
   async retryDelivery(shipmentId: string, expectedVersion: number, actor: ShipmentActor, note?: string, overrideReason?: string): Promise<ShipmentDocument> {
     const shipment = await this.getShipment(shipmentId);
     this.assertNotCarrierManaged(shipment);
-    this.assertShipperActor(shipment, actor);
     const notBefore = shipment.next_attempt_not_before ?? null;
     const tooEarly = notBefore !== null && notBefore.getTime() > Date.now();
     if (tooEarly && !overrideReason?.trim()) {
@@ -706,8 +613,7 @@ export class ShipmentsService {
   /** POST /order-groups/:id/fulfillment/deliver (cũ). */
   async legacyDeliver(orderGroupId: string, groupVersion: number, actor: ShipmentActor): Promise<void> {
     const shipment = (await this.findByGroup(orderGroupId)) ?? (await this.startDelivery(orderGroupId, actor));
-    // AOFP-315 — route cũ không gửi được ảnh/mã quét → shop tự giao bị chặn như route mới.
-    await this.markDelivered(shipment._id.toString(), shipment.__v, actor, 'Qua route cũ fulfillment/deliver', groupVersion, { photoUrls: [] });
+    await this.markDelivered(shipment._id.toString(), shipment.__v, actor, 'Qua route cũ fulfillment/deliver', groupVersion);
   }
 
   /**
@@ -978,15 +884,16 @@ export class ShipmentsService {
           { orderGroupId: id },
         );
       }
-      // 29/10/2026 — nhóm hỏa tốc không đi hãng, không giao chung chuyến.
-      if (group.requires_self_delivery) {
+      // 01/12/2026 — nhóm hỏa tốc đi Ahamove riêng (POST /shipments), không gộp chuyến; Ahamove không nhận nhóm thường.
+      if (group.requires_express_carrier) {
         throw new AppException(
-          SHIPMENT_ERROR_CODES.EXPRESS_SELF_DELIVERY_REQUIRED,
-          'Có nhóm giao hỏa tốc do shop tự giao — tạo vận đơn riêng và chọn shipper, không gộp vào chuyến của hãng.',
+          SHIPMENT_ERROR_CODES.EXPRESS_CARRIER_REQUIRED,
+          'Có nhóm giao hỏa tốc — tạo vận đơn riêng cho nhóm đó (giao qua Ahamove), không gộp vào chuyến.',
           HttpStatus.CONFLICT,
           { orderGroupId: id },
         );
       }
+      this.assertCarrierFitsGroup(id, false, carrier.carrierCode);
       if (group.fulfillment_status !== GroupFulfillmentStatus.PACKED) {
         throw new AppException(
           SHIPMENT_ERROR_CODES.GROUP_NOT_READY,
@@ -1038,7 +945,7 @@ export class ShipmentsService {
           ...this.quoteExtras(quote, now, carrier.pickupAt),
           trip_code: tripCode,
           note: note ?? null,
-          ...(live ? this.liveExtras(carrier.toLocation) : {}),
+          ...(live ? this.liveExtras(carrier.toLocation, quote.carrierCode) : {}),
         };
         const shipment = await this.createShipmentDoc(group, actor, session, extras, {
           status: initialStatus,
@@ -1161,7 +1068,7 @@ export class ShipmentsService {
     return shipment.carrier_kind === 'live';
   }
 
-  /** Nút G1 (giao thành công / thất bại / giao lại) chỉ dành cho vận đơn tự giao / hãng mẫu. */
+  /** Nút G1 (giao thành công / thất bại / giao lại) chỉ dành cho vận đơn hãng bảng cước / Tiki tới lấy. */
   private assertNotCarrierManaged(shipment: ShipmentDocument): void {
     if (this.isCarrierManaged(shipment)) {
       throw new AppException(
@@ -1184,10 +1091,10 @@ export class ShipmentsService {
     }
   }
 
-  private liveExtras(toLocation?: ToLocationInput | null): ShipmentExtras {
+  private liveExtras(toLocation: ToLocationInput | null | undefined, carrierCode: string): ShipmentExtras {
     return {
       carrier_kind: 'live',
-      carrier_adapter: this.liveCarrier?.adapterCode ?? null,
+      carrier_adapter: this.liveCarrier?.adapterCodeFor(carrierCode) ?? null,
       to_location: toLocation
         ? {
             street: toLocation.street ?? null,
@@ -1367,7 +1274,8 @@ export class ShipmentsService {
       if (booked.length === next.length) set.estimated_cost_vnd = totalFee; // cước THẬT hãng tính khi tạo
       if (latest) {
         set.eta_to = latest;
-        set.due_at = latest; // hạn giao = ngày giao dự kiến của hãng (cron quá hạn dùng)
+        // hạn giao = ngày giao dự kiến của hãng (cron quá hạn dùng); hỏa tốc giữ giờ hẹn khách (01/12/2026).
+        if (!(isAhamove(shipment.carrier_code) && shipment.due_at)) set.due_at = latest;
       }
       if (next.length === 1 && booked[0]?.carrier_order_code) set.tracking_code = booked[0].carrier_order_code;
     }
@@ -1384,7 +1292,7 @@ export class ShipmentsService {
           to: doc.status,
           eventType: ShipmentEventType.CARRIER_BOOKED,
           actor: SYSTEM_ACTOR,
-          note: `Đã tạo vận đơn ${doc.carrier_name ?? ''} (${this.liveCarrier?.adapterCode ?? ''}): ${booked.map((p) => `kiện ${String(p.parcel_no)} = ${p.carrier_order_code ?? ''}`).join(', ')} — tổng phí ${String(totalFee)}đ`,
+          note: `Đã tạo vận đơn ${doc.carrier_name ?? ''} (${this.liveCarrier?.adapterCodeFor(doc.carrier_code) ?? ''}): ${booked.map((p) => `kiện ${String(p.parcel_no)} = ${p.carrier_order_code ?? ''}`).join(', ')} — tổng phí ${String(totalFee)}đ`,
         }, session, { source: 'manual', carrierStatus: 'ready_to_pick', skipWriteback: !awaiting });
       }
       return doc;
@@ -1446,7 +1354,7 @@ export class ShipmentsService {
     if (codes.length === 0) {
       throw new AppException(SHIPMENT_ERROR_CODES.CARRIER_NOT_BOOKED, 'Chưa kiện nào có mã vận đơn ở hãng.', HttpStatus.CONFLICT, { shipmentId });
     }
-    const label = await this.requireLiveCarrier().adapterInstance.createLabel(codes);
+    const label = await this.requireLiveCarrier().adapterFor(shipment.carrier_code).createLabel(codes);
     return { url: label.url, expiresAt: label.expires_at, carrierOrderCodes: codes };
   }
 
@@ -1465,7 +1373,7 @@ export class ShipmentsService {
         { shipmentId, status: shipment.status },
       );
     }
-    const adapter = this.requireLiveCarrier().adapterInstance;
+    const adapter = this.requireLiveCarrier().adapterFor(shipment.carrier_code);
     const rejected: string[] = [];
     for (const p of shipment.carrier_parcels ?? []) {
       if (!p.carrier_order_code || p.carrier_status === 'cancel') continue;
@@ -1569,7 +1477,7 @@ export class ShipmentsService {
   async syncCarrier(shipmentId: string, actor: ShipmentActor): Promise<ShipmentDocument> {
     const shipment = await this.getShipment(shipmentId);
     this.assertCarrierShipment(shipment);
-    const adapter = this.requireLiveCarrier().adapterInstance;
+    const adapter = this.requireLiveCarrier().adapterFor(shipment.carrier_code);
     const booked = (shipment.carrier_parcels ?? []).filter((p) => p.carrier_order_code);
     if (booked.length === 0) {
       throw new AppException(SHIPMENT_ERROR_CODES.CARRIER_NOT_BOOKED, 'Chưa kiện nào có mã vận đơn ở hãng để đồng bộ.', HttpStatus.CONFLICT, { shipmentId });
@@ -1583,10 +1491,13 @@ export class ShipmentsService {
           Type: 'sync',
           Status: detail.carrier_status,
           Time: (detail.updated_at ?? new Date()).toISOString(),
+          ...(detail.reason ? { Reason: detail.reason } : {}),
         },
         'carrier_sync',
         actor,
+        adapter.code,
       );
+      await this.recordCarrierDriver(detail.carrier_order_code, detail.driver_name ?? null, detail.driver_phone ?? null);
     }
     return this.getShipment(shipmentId);
   }
@@ -1647,10 +1558,50 @@ export class ShipmentsService {
   }
 
   /**
+   * 01/12/2026 — webhook Ahamove (callback mỗi lần đơn đổi trạng thái, gửi CẢ đơn). Xác thực bằng
+   * khoá `AHAMOVE_WEBHOOK_SECRET` khai với Ahamove (header `apikey` hoặc `Authorization: Bearer`).
+   * Đổi sang khuôn sự kiện GHN rồi đi CÙNG `processCarrierEvent`; ghi tài xế lên vận đơn để khách
+   * (AURELLE) gọi được. Trạng thái không nhận ra → 200 + bỏ qua (Ahamove không gửi lại).
+   */
+  async handleAhamoveWebhook(
+    body: AhamoveOrder,
+    auth: { apikey?: string; authorization?: string },
+  ): Promise<{ ok: true; result: string }> {
+    const expected = this.configService?.get<string | null>('carrier.ahamove.webhookSecret')?.trim();
+    const bearer = auth.authorization?.replace(/^Bearer\s+/i, '').trim();
+    const given = auth.apikey?.trim() ?? bearer;
+    if (!expected || !secretMatches(given, expected)) {
+      throw new AppException(SHIPMENT_ERROR_CODES.WEBHOOK_UNAUTHORIZED, 'Sai khoá bí mật webhook.', HttpStatus.UNAUTHORIZED);
+    }
+    const evt = ahamoveEventPayload(body);
+    if (!evt) return { ok: true, result: 'ignored:unknown_status' };
+    let result: string;
+    try {
+      result = await this.processCarrierEvent(evt.payload, 'carrier_webhook', { userId: 'carrier:ahamove', role: null }, 'ahamove');
+    } catch (error: unknown) {
+      if (error instanceof AppException && error.errorCode === SHIPMENT_ERROR_CODES.STATE_CONFLICT) {
+        throw new AppException(SHIPMENT_ERROR_CODES.STATE_CONFLICT, error.message, HttpStatus.SERVICE_UNAVAILABLE);
+      }
+      throw error;
+    }
+    await this.recordCarrierDriver(evt.orderCode, evt.driverName, evt.driverPhone);
+    return { ok: true, result };
+  }
+
+  /** 01/12/2026 — tài xế hãng nhận đơn (Ahamove) → tên + SĐT trên vận đơn (báo về AURELLE cho khách). */
+  private async recordCarrierDriver(orderCode: string, name: string | null, phone: string | null): Promise<void> {
+    if (!orderCode || (!name && !phone)) return;
+    const set: Record<string, string> = {};
+    if (name) set.shipper_name = name;
+    if (phone) set.shipper_phone = phone;
+    await this.shipmentModel.updateOne({ 'carrier_parcels.carrier_order_code': orderCode }, { $set: set });
+  }
+
+  /**
    * C5 — điểm vào DUY NHẤT cho mọi sự kiện trạng thái hãng (webhook / đồng bộ / mô phỏng).
    * Ghi sổ chống trùng trước; lỗi tạm thời → xoá bản ghi để lần gửi lại của hãng được xử lý.
    */
-  async processCarrierEvent(evt: CarrierEventPayload, source: CarrierEventSource, actor: ShipmentActor): Promise<string> {
+  async processCarrierEvent(evt: CarrierEventPayload, source: CarrierEventSource, actor: ShipmentActor, carrier = 'ghn'): Promise<string> {
     const orderCode = (evt.OrderCode ?? '').trim();
     if (!orderCode) return 'ignored:no_order_code';
     const dedupeKey = `${orderCode}|${evt.Type ?? ''}|${evt.Status ?? ''}|${evt.Time ?? ''}`;
@@ -1659,7 +1610,7 @@ export class ShipmentsService {
       try {
         const [rec] = await this.webhookEventModel.create([{
           dedupe_key: dedupeKey,
-          carrier: 'ghn',
+          carrier,
           source,
           order_code: orderCode,
           type: evt.Type ?? null,
@@ -1681,7 +1632,7 @@ export class ShipmentsService {
     if (this.rawPayloadModel && source === 'carrier_webhook') {
       // Payload gốc chỉ để đối soát — lỗi ghi không được chặn xử lý sự kiện.
       await this.rawPayloadModel
-        .create([{ source: 'ghn_webhook', ref_key: dedupeKey, payload: JSON.stringify(evt).slice(0, 20000) }])
+        .create([{ source: `${carrier}_webhook`, ref_key: dedupeKey, payload: JSON.stringify(evt).slice(0, 20000) }])
         .catch((error: unknown) => {
           this.logger.warn(`Không lưu được raw payload ${dedupeKey}: ${error instanceof Error ? error.message : String(error)}`);
         });

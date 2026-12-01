@@ -12,6 +12,7 @@ import { StorefrontReturnsService } from './storefront-returns.service';
 import { StorefrontSeedService } from './storefront-seed.service';
 import { Customer, CustomerAddress, CustomerAddressSchema, CustomerSchema, StorefrontCart, StorefrontCartItem, StorefrontCartItemSchema, StorefrontCartSchema, StorefrontCategory, StorefrontCategorySchema, StorefrontCounter, StorefrontCounterSchema, StorefrontInventoryStock, StorefrontInventoryStockSchema, StorefrontOrder, StorefrontOrderItem, StorefrontOrderItemSchema, StorefrontOrderSchema, StorefrontPayment, StorefrontPaymentSchema, StorefrontProduct, StorefrontProductSchema, StorefrontProductVariant, StorefrontProductVariantSchema, StorefrontShipment, StorefrontShipmentSchema, StorefrontOrderEvent, StorefrontOrderEventSchema, StorefrontReturnRequest, StorefrontReturnRequestSchema, StorefrontSetting, StorefrontSettingSchema } from './schemas/storefront.schema';
 import { StorefrontExpressService } from './storefront-express.service';
+import { CarriersModule } from '../carriers/carriers.module';
 import { StorefrontAdminExpressController } from './storefront-admin-express.controller';
 import { StorefrontCartService } from './storefront-cart.service';
 import { AurelleWebhookPublisher } from './aurelle-webhook.publisher';
@@ -27,7 +28,7 @@ import { Category, CategorySchema } from '../categories/schemas/category.schema'
 import { Color, ColorSchema } from '../master-skus/schemas/color.schema';
 
 @Module({
-  imports: [ConfigModule, JwtModule.register({}), MongooseModule.forFeature([
+  imports: [ConfigModule, JwtModule.register({}), CarriersModule /* 01/12/2026 — báo giá hỏa tốc Ahamove */, MongooseModule.forFeature([
     { name: Customer.name, schema: CustomerSchema }, { name: CustomerAddress.name, schema: CustomerAddressSchema }, { name: StorefrontCart.name, schema: StorefrontCartSchema }, { name: StorefrontCartItem.name, schema: StorefrontCartItemSchema }, { name: StorefrontCategory.name, schema: StorefrontCategorySchema }, { name: StorefrontProduct.name, schema: StorefrontProductSchema }, { name: StorefrontProductVariant.name, schema: StorefrontProductVariantSchema }, { name: StorefrontInventoryStock.name, schema: StorefrontInventoryStockSchema }, { name: StorefrontOrder.name, schema: StorefrontOrderSchema }, { name: StorefrontOrderItem.name, schema: StorefrontOrderItemSchema }, { name: StorefrontPayment.name, schema: StorefrontPaymentSchema }, { name: StorefrontShipment.name, schema: StorefrontShipmentSchema },
     { name: StorefrontCounter.name, schema: StorefrontCounterSchema },
     { name: StorefrontOrderEvent.name, schema: StorefrontOrderEventSchema },

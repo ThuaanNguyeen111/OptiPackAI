@@ -318,7 +318,7 @@ export class OrdersService {
       policy.consolidation.keyFields,
       `${shopId}:${mapped.platform_order_id}`,
     );
-    // 29/10/2026 — đơn giao hỏa tốc (AURELLE) không gộp với đơn nào: nhóm riêng, shop tự giao.
+    // 29/10/2026 — đơn giao hỏa tốc (AURELLE) không gộp với đơn nào: nhóm riêng, giao qua Ahamove (01/12/2026).
     if (mapped.delivery_option === 'express') {
       mapped.consolidation_key = expressConsolidationKey(platform, `${shopId}:${mapped.platform_order_id}`);
     }
