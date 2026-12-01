@@ -15,7 +15,7 @@ export class StartShipmentDto {
   note?: string;
 
   // Gộp thi_dev (04/10/2026) — chọn hãng + dịch vụ để ghi cước/ETA lên vận đơn
-  // (GET /shipping/quote/:groupId). Tùy chọn: bỏ trống = giao bằng đội xe nhà.
+  // (GET /shipping/quote/:groupId). 01/12/2026 — bắt buộc (bỏ shop tự giao), trừ đơn Tiki và nhóm hỏa tốc (tự chọn Ahamove).
   @ApiPropertyOptional({ example: 'SAMPLE-EXPRESS' })
   @IsOptional() @IsString() @MaxLength(30)
   carrier_code?: string;
@@ -32,12 +32,7 @@ export class StartShipmentDto {
   @ApiPropertyOptional({ type: () => ToLocationDto })
   @IsOptional() @ValidateNested() @Type(() => ToLocationDto)
   to_location?: ToLocationDto;
-
-  // 29/10/2026 — shipper của shop (GET /shipments/shippers). BẮT BUỘC với nhóm giao hỏa tốc
-  // (`requiresSelfDelivery`); nhóm thường tự giao thì tùy chọn.
-  @ApiPropertyOptional({ example: '66f0...', description: 'Shipping Coordinator đi giao (hỏa tốc: bắt buộc)' })
-  @IsOptional() @IsMongoId()
-  shipper_id?: string;
+  // 01/12/2026 — bỏ shop tự giao: không còn `shipper_id`; nhóm hỏa tốc bỏ trống hãng = tự chọn Ahamove.
 }
 
 /** C4 (14/10/2026) — PATCH /shipments/:id/to-location. */
@@ -88,20 +83,11 @@ export class ShipmentActionDto {
 
 const PHOTO_URLS_EXAMPLE = ['https://res.cloudinary.com/<cloud>/image/upload/v1/optipack/proof/abc.jpg'];
 
-/** 10/11/2026 — Giao thành công: shop tự giao (vận đơn không có hãng) bắt buộc ≥ 1 ảnh. */
+/** Giao thành công (vận đơn hãng bảng cước / Tiki tới lấy). 01/12/2026 — bỏ shop tự giao: ảnh không bắt buộc, bỏ quét nhãn kiện. */
 export class DeliverShipmentDto extends ShipmentActionDto {
-  @ApiPropertyOptional({ type: [String], example: PHOTO_URLS_EXAMPLE, description: 'Ảnh bằng chứng (tối đa 3), URL lấy từ POST /proof-photos. Vận đơn shop tự giao (không có hãng): bắt buộc ≥ 1 ảnh.' })
+  @ApiPropertyOptional({ type: [String], example: PHOTO_URLS_EXAMPLE, description: 'Ảnh đính kèm (tối đa 3), URL lấy từ POST /proof-photos. Không bắt buộc.' })
   @IsOptional() @IsProofPhotoUrls()
   photo_urls?: string[];
-
-  // AOFP-315 — shop tự giao: quét QR/mã vạch trên nhãn kiện, phải thuộc đúng vận đơn này.
-  @ApiPropertyOptional({ example: 'SHP-261119-8F3A1C|TRIP-261119-01', description: 'Chuỗi đọc được từ QR (hoặc mã vạch) trên nhãn kiện. Vận đơn shop tự giao: bắt buộc, trừ khi gửi scan_skipped_reason. Sai vận đơn → 422 SHP_LABEL_SCAN_MISMATCH.' })
-  @IsOptional() @IsString() @MaxLength(300)
-  scanned_code?: string;
-
-  @ApiPropertyOptional({ example: 'Tem rách, không quét được', description: 'Nhãn hỏng không quét được: lý do bỏ quét (≥ 5 ký tự), ghi vào activity_logs. Vẫn bắt ảnh.' })
-  @IsOptional() @IsString() @MinLength(5) @MaxLength(300)
-  scan_skipped_reason?: string;
 }
 
 export class FailShipmentDto extends ShipmentActionDto {

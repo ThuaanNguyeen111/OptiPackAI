@@ -133,7 +133,7 @@ describe('ShippingService', () => {
     const normal = await service.quoteForGroup(groupId);
     expect(new Set(normal.quotes.map((q) => q.carrierCode))).toEqual(new Set(['C1']));
 
-    orderGroupsService.findOrderGroupById.mockResolvedValue({ _id: new Types.ObjectId(groupId), requires_self_delivery: true });
+    orderGroupsService.findOrderGroupById.mockResolvedValue({ _id: new Types.ObjectId(groupId), requires_express_carrier: true });
     const express = await service.quoteForGroup(groupId);
     expect(new Set(express.quotes.map((q) => q.carrierCode))).toEqual(new Set(['AHAMOVE']));
   });

@@ -171,7 +171,7 @@ function isPackagingProfileReady(
 /**
  * 29/10/2026 — Đơn GIAO HỎA TỐC (AURELLE): giờ hẹn khách = giờ đặt + 3 giờ (`promised_delivery_at`
  * do website tính). Kho phải đóng gói xong trước giờ đặt + 1 giờ = giờ hẹn − 2 giờ (2 giờ còn lại
- * cho shipper của shop). Nhóm tạo ra: ưu tiên hỏa tốc, bắt buộc tự giao.
+ * cho tài xế Ahamove). Nhóm tạo ra: ưu tiên hỏa tốc, chỉ giao qua Ahamove (01/12/2026).
  */
 const EXPRESS_DELIVERY_WINDOW_MS = 2 * 60 * 60 * 1000;
 
@@ -179,7 +179,7 @@ export function expressGroupFields(order: { delivery_option?: string | null; pro
   if (order.delivery_option !== 'express' || !order.promised_delivery_at) return {};
   return {
     order_priority: 'express',
-    requires_self_delivery: true,
+    requires_express_carrier: true,
     delivery_deadline: order.promised_delivery_at,
     packaging_deadline: new Date(order.promised_delivery_at.getTime() - EXPRESS_DELIVERY_WINDOW_MS),
     is_overdue: false,
@@ -2201,8 +2201,8 @@ export class OrderGroupsService {
     deadlineHours = 4,
   ): Promise<OrderGroupDocument> {
     // 29/10/2026 — hỏa tốc khách chọn + trả phí trên AURELLE: hạn theo giờ đặt, không đổi tay.
-    const current = await this.orderGroupModel.findById(groupId).select('requires_self_delivery').lean();
-    if (current?.requires_self_delivery) {
+    const current = await this.orderGroupModel.findById(groupId).select('requires_express_carrier').lean();
+    if (current?.requires_express_carrier) {
       throw new AppException(
         ORD_GROUP_ERROR_CODES.PRIORITY_LOCKED,
         'Đơn giao hỏa tốc do khách chọn trên website (đã trả phí, hẹn giao trong 3 giờ) — không đổi mức ưu tiên được.',

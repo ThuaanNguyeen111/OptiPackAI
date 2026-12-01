@@ -2,12 +2,11 @@ import { Types } from 'mongoose';
 import { ShipmentsService } from './shipments.service';
 import { ShipmentStatus } from './enums/shipment-status.enum';
 import { DeliveryFailureReason } from './enums/delivery-failure-reason.enum';
-import { SHIPMENT_ERROR_CODES } from './shipments.errors';
 import { GroupFulfillmentStatus } from '../order-groups/enums/group-fulfillment-status.enum';
 
 //!=============================================
-// 10/11/2026 — ảnh bằng chứng giao hàng (BE_MOBILE_CHECKLIST mục 4):
-// shop tự giao thành công bắt buộc ≥ 1 ảnh; giao thất bại không bắt buộc; ảnh ghi vào lịch sử.
+// 10/11/2026 — ảnh bằng chứng giao hàng (BE_MOBILE_CHECKLIST mục 4): ảnh ghi vào lịch sử.
+// 01/12/2026 — bỏ shop tự giao: ảnh không còn bắt buộc khi giao thành công.
 //!=============================================
 describe('ShipmentsService — ảnh bằng chứng', () => {
   const groupId = new Types.ObjectId();
@@ -42,33 +41,18 @@ describe('ShipmentsService — ảnh bằng chứng', () => {
     );
   });
 
-  it('shop tự giao (không có hãng) bấm "Giao thành công" không kèm ảnh → 400 SHP_PROOF_PHOTO_REQUIRED, không ghi gì', async () => {
-    shipmentModel.findById.mockResolvedValue(shipment());
-    await expect(service.markDelivered(shipmentId.toString(), 0, actor, undefined, undefined, { photoUrls: [] })).rejects.toMatchObject({
-      errorCode: SHIPMENT_ERROR_CODES.PROOF_PHOTO_REQUIRED,
-    });
-    expect(shipmentModel.findOneAndUpdate).not.toHaveBeenCalled();
-    expect(eventModel.create).not.toHaveBeenCalled();
-  });
-
-  it('shop tự giao kèm ảnh → giao thành công, ảnh ghi vào lịch sử vận đơn', async () => {
-    shipmentModel.findById.mockResolvedValue(shipment());
-    shipmentModel.findOneAndUpdate.mockResolvedValue(shipment({ status: ShipmentStatus.DELIVERED }));
-    await service.markDelivered(shipmentId.toString(), 0, actor, undefined, undefined, { photoUrls: [photo], scannedCode: 'SHP-X|TRIP-1' });
-    expect(firstEvent().photo_urls).toEqual([photo]);
-  });
-
-  it('vận đơn hãng mẫu (có carrier_code, cập nhật tay) → không bắt ảnh', async () => {
+  it('01/12/2026 — bỏ shop tự giao: "Giao thành công" không bắt ảnh / quét nhãn', async () => {
     shipmentModel.findById.mockResolvedValue(shipment({ carrier_code: 'SAMPLE-EXPRESS' }));
     shipmentModel.findOneAndUpdate.mockResolvedValue(shipment({ status: ShipmentStatus.DELIVERED }));
-    await service.markDelivered(shipmentId.toString(), 0, actor, undefined, undefined, { photoUrls: [] });
+    await expect(service.markDelivered(shipmentId.toString(), 0, actor)).resolves.toBeDefined();
     expect(firstEvent()).not.toHaveProperty('photo_urls');
   });
 
-  it('gọi nội bộ (không truyền proof) → không kiểm ảnh', async () => {
-    shipmentModel.findById.mockResolvedValue(shipment());
+  it('có ảnh đính kèm → ghi vào lịch sử vận đơn', async () => {
+    shipmentModel.findById.mockResolvedValue(shipment({ carrier_code: 'SAMPLE-EXPRESS' }));
     shipmentModel.findOneAndUpdate.mockResolvedValue(shipment({ status: ShipmentStatus.DELIVERED }));
-    await expect(service.markDelivered(shipmentId.toString(), 0, actor)).resolves.toBeDefined();
+    await service.markDelivered(shipmentId.toString(), 0, actor, undefined, undefined, [photo]);
+    expect(firstEvent().photo_urls).toEqual([photo]);
   });
 
   it('giao thất bại: không bắt ảnh; có ảnh thì ghi vào sự kiện giao thất bại', async () => {

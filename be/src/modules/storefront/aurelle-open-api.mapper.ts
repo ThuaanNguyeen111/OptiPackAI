@@ -51,7 +51,7 @@ export interface StorefrontOrderLike {
   placed_at?: Date | null;
   created_at?: Date;
   updated_at?: Date;
-  /** 29/10/2026 — `express` = giao hỏa tốc (shop tự giao trong 3 giờ). Đơn cũ không có = standard. */
+  /** 29/10/2026 — `express` = giao hỏa tốc trong 3 giờ (01/12/2026: qua Ahamove). Đơn cũ không có = standard. */
   delivery_option?: 'standard' | 'express' | null;
   promised_delivery_at?: Date | null;
   /** 27/11/2026 — đề nghị giao thiếu đang chờ / đã được khách trả lời. */

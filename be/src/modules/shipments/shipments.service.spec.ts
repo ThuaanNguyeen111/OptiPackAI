@@ -37,17 +37,27 @@ describe('ShipmentsService — G1', () => {
     };
     const session = { withTransaction: jest.fn(async (fn: () => Promise<void>) => fn()), endSession: jest.fn() };
     returnsService = { createFromFailedDelivery: jest.fn().mockResolvedValue(undefined) };
-    service = new ShipmentsService(shipmentModel as never, eventModel as never, orderGroupsService as never, { startSession: jest.fn().mockResolvedValue(session) } as never, returnsService as never, { notify: jest.fn().mockResolvedValue({}) } as never, { countParcelsToUnpack: jest.fn().mockResolvedValue(0) } as never);
+    // 01/12/2026 — bỏ shop tự giao: tạo vận đơn phải chọn hãng; test dùng 1 hãng bảng cước (cập nhật tay).
+    const tableQuote = {
+      carrierCode: 'C1', carrierName: 'Hãng bảng cước', serviceCode: 'ECO', serviceName: 'Tiết kiệm', etaMinDays: 2, etaMaxDays: 3,
+      parcels: [], totalChargeableG: 0, totalCostVnd: 30000, isSample: true, isLive: false, unavailableReason: null, assumptions: [],
+    };
+    const shippingService = {
+      countParcelsToUnpack: jest.fn().mockResolvedValue(0),
+      quoteChosenService: jest.fn().mockResolvedValue(tableQuote),
+      persistCosts: jest.fn().mockResolvedValue(undefined),
+    };
+    service = new ShipmentsService(shipmentModel as never, eventModel as never, orderGroupsService as never, { startSession: jest.fn().mockResolvedValue(session) } as never, returnsService as never, { notify: jest.fn().mockResolvedValue({}) } as never, shippingService as never);
   });
 
   const eventTypes = (): string[] => eventModel.create.mock.calls.map((c) => (c as [[{ event_type: string }]])[0][0].event_type);
 
   describe('startDelivery', () => {
-    it('nhóm đơn packed -> tạo vận đơn out_for_delivery, ghi START_DELIVERY, nhóm đơn -> shipped với đúng version', async () => {
+    it('nhóm đơn packed + hãng bảng cước -> tạo vận đơn out_for_delivery, ghi START_DELIVERY, nhóm đơn -> shipped với đúng version', async () => {
       orderGroupsService.findOrderGroupById.mockResolvedValue({ _id: groupId, fulfillment_status: GroupFulfillmentStatus.PACKED, __v: 3 });
       shipmentModel.create.mockResolvedValue([shipment()]);
 
-      await service.startDelivery(groupId.toString(), actor);
+      await service.startDelivery(groupId.toString(), actor, undefined, undefined, { carrierCode: 'C1', serviceCode: 'ECO' });
 
       expect(eventTypes()).toEqual([ShipmentEventType.START_DELIVERY]);
       expect(orderGroupsService.transitionFulfillmentStatus).toHaveBeenCalledWith(groupId.toString(), GroupFulfillmentStatus.SHIPPED, 3, expect.anything());
@@ -56,7 +66,7 @@ describe('ShipmentsService — G1', () => {
     it('nhóm đơn chưa đóng gói (picking) -> 409 SHP_GROUP_NOT_READY, không tạo gì', async () => {
       orderGroupsService.findOrderGroupById.mockResolvedValue({ _id: groupId, fulfillment_status: GroupFulfillmentStatus.PICKING, __v: 1 });
 
-      await expect(service.startDelivery(groupId.toString(), actor)).rejects.toMatchObject({ errorCode: SHIPMENT_ERROR_CODES.GROUP_NOT_READY });
+      await expect(service.startDelivery(groupId.toString(), actor, undefined, undefined, { carrierCode: 'C1', serviceCode: 'ECO' })).rejects.toMatchObject({ errorCode: SHIPMENT_ERROR_CODES.GROUP_NOT_READY });
       expect(shipmentModel.create).not.toHaveBeenCalled();
     });
 

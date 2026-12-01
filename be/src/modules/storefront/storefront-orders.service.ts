@@ -224,7 +224,7 @@ export class StorefrontOrdersService {
       items,
       trackingCode: shipment?.tracking_number && shipment.tracking_number.length > 0 ? shipment.tracking_number : null,
       tripCode: shipment?.trip_code ?? null,
-      // 29/10/2026 — hỏa tốc (shop tự giao): shipper OptiPack báo về.
+      // 29/10/2026 — hỏa tốc: người giao OptiPack báo về (01/12/2026: tài xế Ahamove).
       shipperName: shipment?.shipper_name ?? null,
       shipperPhone: shipment?.shipper_phone ?? null,
       // 21/10/2026 — tên hãng OptiPack báo về; bản ghi cũ ghi sẵn "OptiPack" → coi như chưa biết.

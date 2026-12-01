@@ -141,7 +141,7 @@ export interface MarketplaceAdapter {
       trackingCode?: string;
       tripCode?: string;
       carrier?: string; // (21/10/2026) tên hãng vận chuyển cho khách xem
-      shipperName?: string; // 29/10/2026 — hỏa tốc (shop tự giao)
+      shipperName?: string; // 29/10/2026 — hỏa tốc: người giao (01/12/2026: tài xế Ahamove)
       shipperPhone?: string;
       reason?: string;
       idempotencyKey: string;

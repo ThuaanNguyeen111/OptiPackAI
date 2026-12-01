@@ -390,7 +390,7 @@ export class ShippingService {
         { groupId },
       );
     }
-    const carriers = await this.carriersForGroup(group.requires_self_delivery);
+    const carriers = await this.carriersForGroup(group.requires_express_carrier);
     // (14/10/2026) Các dịch vụ hỏi song song (giữ thứ tự hãng/dịch vụ như trước).
     const pairs = carriers.flatMap((carrier) => carrier.services.map((service) => ({ carrier, service })));
     const quotes: ServiceQuote[] = await Promise.all(

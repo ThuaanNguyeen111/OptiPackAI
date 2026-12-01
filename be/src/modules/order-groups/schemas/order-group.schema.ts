@@ -109,13 +109,15 @@ export class OrderGroup {
   is_overdue!: boolean;
 
   /**
-   * 29/10/2026 — GIAO HỎA TỐC do khách chọn trên AURELLE (Thuận chốt): nhóm riêng 1 đơn, shop TỰ
-   * GIAO (không qua GHN), hạn đóng gói = giờ đặt + 1 giờ (`packaging_deadline`), hạn giao tới khách
-   * = giờ đặt + 3 giờ (`delivery_deadline`, đúng giờ hẹn hiện trên website). Đơn Lazada đánh dấu
-   * hỏa tốc tay: `requires_self_delivery = false`, `delivery_deadline = null` (như trước).
+   * 29/10/2026 — GIAO HỎA TỐC do khách chọn trên AURELLE (Thuận chốt): nhóm riêng 1 đơn, hạn đóng
+   * gói = giờ đặt + 1 giờ (`packaging_deadline`), hạn giao tới khách = giờ đặt + 3 giờ
+   * (`delivery_deadline`, đúng giờ hẹn hiện trên website). Đơn Lazada đánh dấu hỏa tốc tay:
+   * `requires_express_carrier = false`, `delivery_deadline = null` (như trước).
+   * 🔄 01/12/2026 — bỏ shop tự giao: đổi tên từ `requires_self_delivery`; nhóm này chỉ giao qua
+   * Ahamove (scripts/migrate-express-carrier-flag.ts đổi tên trường trên dữ liệu cũ).
    */
   @Prop({ type: Boolean, default: false })
-  requires_self_delivery!: boolean;
+  requires_express_carrier!: boolean;
 
   @Prop({ type: Date, default: null })
   delivery_deadline!: Date | null;

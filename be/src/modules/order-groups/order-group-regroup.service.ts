@@ -381,11 +381,11 @@ export class OrderGroupRegroupService {
       this.core.loadGroupOrThrow(groupId),
       this.core.loadGroupOrThrow(sourceGroupId),
     ]);
-    // 29/10/2026 — nhóm giao hỏa tốc (khách AURELLE trả phí, shop tự giao trong 3 giờ) luôn đi riêng.
-    if (target.requires_self_delivery || source.requires_self_delivery) {
+    // 29/10/2026 — nhóm giao hỏa tốc (khách AURELLE trả phí, Ahamove giao trong 3 giờ) luôn đi riêng.
+    if (target.requires_express_carrier || source.requires_express_carrier) {
       throw new AppException(
         ORD_GROUP_ERROR_CODES.MERGE_EXPRESS,
-        'Nhóm giao hỏa tốc luôn đi riêng (shop tự giao trong 3 giờ) — không gộp với nhóm khác.',
+        'Nhóm giao hỏa tốc luôn đi riêng (giao qua Ahamove trong 3 giờ) — không gộp với nhóm khác.',
         HttpStatus.CONFLICT,
         { groupId, sourceGroupId },
       );

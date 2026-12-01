@@ -242,8 +242,8 @@ export class StorefrontOrder {
   @Prop({ default: '' }) customer_note!: string;
   @Prop({ type: Date, default: null }) placed_at!: Date | null;
   /**
-   * 29/10/2026 — cách giao khách chọn lúc đặt: `standard` (GHN, 30.000đ) | `express` (shop tự giao
-   * trong 3 giờ, 45.000đ; chỉ phường trong danh sách + 8:00–14:00 thứ 2–7 — express-delivery.policy.ts).
+   * 29/10/2026 — cách giao khách chọn lúc đặt: `standard` (GHN, 30.000đ) | `express` (giao trong 3 giờ;
+   * 01/12/2026 qua Ahamove, phí theo quãng đường; chỉ phường trong danh sách + 8:00–14:00 thứ 2–7 — express-delivery.policy.ts).
    * Đơn cũ không có field = standard.
    */
   @Prop({ type: String, enum: ['standard', 'express'], default: 'standard' }) delivery_option!: 'standard' | 'express';
@@ -339,7 +339,7 @@ export class StorefrontShipment {
   @Prop({ default: '' }) carrier!: string;
   @Prop({ default: '' }) tracking_number!: string;
   @Prop({ type: String, default: null }) trip_code!: string | null; // 20/10/2026 — mã chuyến giao chung
-  /** 29/10/2026 — hỏa tốc (shop tự giao): shipper OptiPack báo về để khách gọi khi cần. */
+  /** 29/10/2026 — hỏa tốc: người giao OptiPack báo về để khách gọi khi cần (01/12/2026: tài xế Ahamove). */
   @Prop({ type: String, default: null }) shipper_name!: string | null;
   @Prop({ type: String, default: null }) shipper_phone!: string | null;
   @Prop({ type: String, enum: ['pending', 'picked_up', 'in_transit', 'delivered', 'returned'], default: 'pending' }) status!: string;
