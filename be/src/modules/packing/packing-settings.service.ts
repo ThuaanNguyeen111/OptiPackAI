@@ -14,6 +14,7 @@ import { PackingSettings, PackingSettingsDocument } from './schemas/packing-sett
 import { PACKING_ERROR_CODES } from './packing.errors';
 import { readCloudinaryConfig } from '../proof-photos/proof-photo.util';
 import type { UpdatePackingSettingsDto } from './dto/packing-session.dto';
+import { type SolvePreference } from './solver/types';
 
 export interface ActivePackingSettings {
   /** null = đang dùng mặc định trong code (chưa ai lưu). */
@@ -23,7 +24,7 @@ export interface ActivePackingSettings {
   weightToleranceMinG: number | null;
   weightToleranceMaxG: number | null;
   fragileCushionMm: number;
-  defaultPrefer: 'fewest_parcels' | 'cheapest';
+  defaultPrefer: SolvePreference;
   maxParcelsPerOrder: number | null;
   /** Không còn tác dụng từ 01/12/2026 (bỏ luật dễ vỡ chỉ thùng mới); giữ cho app cũ. */
   allowReusedBoxForFragile: boolean;
