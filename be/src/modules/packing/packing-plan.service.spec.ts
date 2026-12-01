@@ -181,7 +181,7 @@ describe('PackingPlanService', () => {
   let service: PackingPlanService;
   let session: PackingSessionService;
   let settings: ActivePackingSettings;
-  let materialsService: { recoverFromUnpack: jest.Mock; list: jest.Mock };
+  let materialsService: { recoverFromUnpack: jest.Mock; listForGroup: jest.Mock };
   let bagService: { consumeForParcels: jest.Mock };
   let stock: Map<string, number>;
   let transactionSession: { withTransaction: jest.Mock; endSession: jest.Mock };
@@ -220,8 +220,8 @@ describe('PackingPlanService', () => {
       recoverFromUnpack: jest.fn((lines: { code: string; quantity: number }[]) =>
         Promise.resolve(lines.map((l) => ({ code: l.code, quantity: l.quantity, outcome: 'reused' }))),
       ),
-      // (21/10/2026) nguồn thùng: mỗi mã thùng mẫu có 5 mới + 2 tái sử dụng.
-      list: jest.fn(() =>
+      // (21/10/2026) nguồn thùng: mỗi mã thùng mẫu có 5 mới + 2 tái sử dụng (AOFP-373: tồn tại kho của nhóm).
+      listForGroup: jest.fn(() =>
         Promise.resolve(
           ['BOX-S', 'BOX-M', 'BOX-L'].map((code) => ({ code, name: code, qty_new: 5, qty_reused: 2, reusable: true })),
         ),

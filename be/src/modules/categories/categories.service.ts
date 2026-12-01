@@ -47,6 +47,17 @@ export class CategoriesService {
     return cat;
   }
 
+  /**
+   * AOFP-368 — các danh mục này có cho xếp vượt sức chứa ô không. Chỉ cần 1 danh mục
+   * đánh dấu `allow_over_capacity: false` là KHÔNG cho. Không có danh mục / bản ghi cũ
+   * chưa có field → cho (giữ giới hạn mềm như trước).
+   */
+  async allowsOverCapacity(codes: string[]): Promise<boolean> {
+    if (codes.length === 0) return true;
+    const hard = await this.categoryModel.exists({ code: { $in: codes }, allow_over_capacity: false });
+    return !hard;
+  }
+
   async create(dto: CreateCategoryDto): Promise<CategoryDocument> {
     const sizes = dto.size_scale ?? [];
     let level: 1 | 2 = 1;
@@ -67,6 +78,7 @@ export class CategoriesService {
         parent_code: dto.parent_code ?? null,
         level,
         size_scale: sizes,
+        allow_over_capacity: dto.allow_over_capacity ?? true,
       });
     } catch (error: unknown) {
       if (typeof error === 'object' && error !== null && 'code' in error && error.code === 11000) {
@@ -83,12 +95,13 @@ export class CategoriesService {
   }
 
   async update(code: string, dto: UpdateCategoryDto): Promise<CategoryDocument> {
-    if (dto.name === undefined && dto.size_scale === undefined) {
+    if (dto.name === undefined && dto.size_scale === undefined && dto.allow_over_capacity === undefined) {
       this.fail(CATEGORY_ERROR_CODES.NOTHING_TO_UPDATE, 'Không có trường nào để cập nhật.', HttpStatus.BAD_REQUEST);
     }
     const cat = await this.getByCode(code);
     const set: Record<string, unknown> = {};
     if (dto.name !== undefined) set.name = dto.name;
+    if (dto.allow_over_capacity !== undefined) set.allow_over_capacity = dto.allow_over_capacity;
     if (dto.size_scale !== undefined) {
       if (cat.level === 1) this.fail(CATEGORY_ERROR_CODES.SIZE_SCALE_NOT_ALLOWED, 'Danh mục cấp 1 không có thang size.', HttpStatus.BAD_REQUEST);
       if (dto.size_scale.length === 0) this.fail(CATEGORY_ERROR_CODES.SIZE_SCALE_REQUIRED, 'Thang size không được rỗng.', HttpStatus.BAD_REQUEST);

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import {
   AlertTriangle,
   Boxes,
@@ -31,6 +32,7 @@ import { PortalTopBar } from '../components/portal/PortalTopBar'
 import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
 import { Input } from '../components/ui/Input'
+import { PageHeader } from '../components/ui/PageHeader'
 import { formatLotReceived } from '../utils/format'
 import { displayRef } from '../utils/displayRef'
 import {
@@ -54,15 +56,18 @@ import { ProductModelsTab } from './admin-warehouse/ProductModelsTab'
 import { cn } from '../lib/cn'
 import { useConfirm } from '../components/ui/use-confirm'
 import { formatApiError, getApiErrorCode, getApiErrorDetailList } from '../lib/api'
+import { describeBinPlacementBlock } from '../lib/bin-placement'
+import { OCCUPANCY_LABEL, occupancyTone, resolveBinOccupancy } from '../lib/bin-occupancy'
 import { Alert } from '../components/ui/Alert'
-import { Checkbox } from '../components/ui/Choice'
+import { Checkbox, Switch } from '../components/ui/Choice'
 import { EmptyState } from '../components/ui/EmptyState'
 import { Select } from '../components/ui/Select'
-import { Spinner } from '../components/ui/Spinner'
+import { Spinner, LoadingSkeleton } from '../components/ui/Spinner'
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs'
 import { useToast } from '../components/ui/toast-context'
 import type {
   BinLocationRecord,
+  BinOccupancy,
   CategoryRecord,
   InventoryMovementRecord,
   StockAdjustReason,
@@ -92,17 +97,65 @@ const formCardClass = 'rounded-lg border border-line bg-surface-alt p-3'
 
 type StockActionId = 'receive' | 'count' | 'move' | 'retarget'
 
+/** Cùng nhãn dropdown kệ ở tab Gán SKU: SKU × tồn hiện bên phải mã kệ nếu ô đã có hàng. */
+function reportPlacementBlock(
+  err: unknown,
+  vi: boolean,
+  setError: (message: string | null) => void,
+): boolean {
+  const blocked = describeBinPlacementBlock(err, vi)
+  if (!blocked) return false
+  setError(blocked)
+  return true
+}
+
+function binStockHint(
+  binId: string,
+  assignments: ReadonlyArray<{
+    binLocationId: string
+    sellerSku: string
+    quantityOnHand: number
+  }>,
+): string | undefined {
+  const stock = assignments.find((row) => row.binLocationId === binId)
+  return stock ? `${stock.sellerSku} × ${stock.quantityOnHand}` : undefined
+}
+
+function binOptionHint(
+  bin: BinLocationRecord,
+  quantity: number,
+  vi: boolean,
+  assignments: Parameters<typeof binStockHint>[1],
+): string | undefined {
+  const occupancy = resolveBinOccupancy(bin, quantity)
+  if (occupancy === 'empty') return vi ? 'Trống' : 'Empty'
+  if (occupancy === 'full') return vi ? 'Đầy' : 'Full'
+  return binStockHint(bin.id, assignments)
+}
+
 type AreaId = 'catalog' | 'warehouse'
 type CatalogTabId = 'categories' | 'master' | 'link' | 'models'
 type WarehouseTabId = 'layout' | 'assign' | 'stock' | 'picking'
+
+function isCatalogTab(value: string | null): value is CatalogTabId {
+  return value === 'categories' || value === 'master' || value === 'link'
+}
+
+function isWarehouseTab(value: string | null): value is WarehouseTabId {
+  return value === 'layout' || value === 'assign' || value === 'stock' || value === 'picking'
+}
 
 export function AdminWarehousePage() {
   const { locale } = usePortal()
   const vi = locale === 'vi'
   const api = useAdminWarehouse()
-  const [area, setArea] = useState<AreaId>('catalog')
-  const [catalogTab, setCatalogTab] = useState<CatalogTabId>('categories')
-  const [warehouseTab, setWarehouseTab] = useState<WarehouseTabId>('layout')
+  // Tab nằm trên URL để F5 và nút Back giữ đúng chỗ đang xem.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const area: AreaId = searchParams.get('area') === 'warehouse' ? 'warehouse' : 'catalog'
+  const catalogParam = searchParams.get('catalog')
+  const catalogTab: CatalogTabId = isCatalogTab(catalogParam) ? catalogParam : 'categories'
+  const warehouseParam = searchParams.get('warehouse')
+  const warehouseTab: WarehouseTabId = isWarehouseTab(warehouseParam) ? warehouseParam : 'layout'
   const { toast } = useToast()
   const [pickedBinId, setPickedBinId] = useState('')
 
@@ -110,20 +163,36 @@ export function AdminWarehousePage() {
     toast({ message })
   }
 
+  function writeView(next: {
+    area?: AreaId
+    catalog?: CatalogTabId
+    warehouse?: WarehouseTabId
+  }) {
+    const nextArea = next.area ?? area
+    const nextCatalog = next.catalog ?? catalogTab
+    const nextWarehouse = next.warehouse ?? warehouseTab
+    const params = new URLSearchParams(searchParams)
+    if (nextArea === 'warehouse') params.set('area', 'warehouse')
+    else params.delete('area')
+    if (nextCatalog === 'categories') params.delete('catalog')
+    else params.set('catalog', nextCatalog)
+    if (nextWarehouse === 'layout') params.delete('warehouse')
+    else params.set('warehouse', nextWarehouse)
+    setSearchParams(params, { replace: true })
+  }
+
   function openCatalog(next: CatalogTabId) {
-    setArea('catalog')
-    setCatalogTab(next)
+    writeView({ area: 'catalog', catalog: next })
   }
 
   function openWarehouse(next: WarehouseTabId) {
-    setArea('warehouse')
-    setWarehouseTab(next)
+    writeView({ area: 'warehouse', warehouse: next })
   }
 
   const catalogTabs: Array<{ id: CatalogTabId; labelVi: string; labelEn: string }> = [
     { id: 'categories', labelVi: 'Danh mục & màu', labelEn: 'Categories & colors' },
     { id: 'master', labelVi: 'SKU nội bộ', labelEn: 'Internal SKUs' },
-    { id: 'link', labelVi: 'Nối SKU Lazada', labelEn: 'Map Lazada SKUs' },
+    { id: 'link', labelVi: 'Nối SKU', labelEn: 'Map SKUs' },
     { id: 'models', labelVi: 'Mô hình 3D', labelEn: '3D models' },
   ]
 
@@ -145,17 +214,34 @@ export function AdminWarehousePage() {
       />
       <main className="flex-1 overflow-auto bg-surface-alt portal-gutter py-6">
         <div className="mx-auto max-w-6xl space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-              <h1 className="text-xl font-semibold tracking-tight text-ink">
-                {vi ? 'Cấu hình kho' : 'Warehouse configuration'}
-              </h1>
-            <Tabs value={area} onValueChange={(next) => setArea(next as AreaId)}>
-              <TabsList variant="segmented">
-                <TabsTrigger value="catalog">{vi ? 'Sản phẩm' : 'Products'}</TabsTrigger>
-                <TabsTrigger value="warehouse">{vi ? 'Kho hàng' : 'Warehouses'}</TabsTrigger>
-              </TabsList>
-            </Tabs>
-          </div>
+          <PageHeader
+            title={vi ? 'Cấu hình kho' : 'Warehouse configuration'}
+            className="items-center"
+            actions={
+              <div className="inline-flex rounded-lg border border-hairline bg-surface-1 p-1">
+                {(
+                  [
+                    { id: 'catalog', labelVi: 'Sản phẩm', labelEn: 'Products' },
+                    { id: 'warehouse', labelVi: 'Kho hàng', labelEn: 'Warehouses' },
+                  ] as const
+                ).map((item) => (
+                  <Button
+                    key={item.id}
+                    variant="ghost"
+                    size="sm"
+                    aria-pressed={area === item.id}
+                    onClick={() => writeView({ area: item.id })}
+                    className={cn(
+                      'h-auto py-1.5 text-xs',
+                      area === item.id ? 'bg-primary/15 text-primary-hover' : 'text-ink-subtle',
+                    )}
+                  >
+                    {vi ? item.labelVi : item.labelEn}
+                  </Button>
+                ))}
+              </div>
+            }
+          />
 
           {api.error ? (
             <Alert tone="danger" onClose={() => api.setError(null)}>
@@ -174,7 +260,7 @@ export function AdminWarehousePage() {
                 tabs={catalogTabs}
                 active={catalogTab}
                 vi={vi}
-                onChange={setCatalogTab}
+                onChange={(id) => writeView({ catalog: id })}
               />
               <div className="p-4">
                 {catalogTab === 'categories' ? (
@@ -216,7 +302,7 @@ export function AdminWarehousePage() {
               api={api}
               onCreated={() => {
                 showToast(vi ? 'Đã tạo kho.' : 'Warehouse created.')
-                  setWarehouseTab('layout')
+                  writeView({ warehouse: 'layout' })
               }}
             />
 
@@ -235,7 +321,7 @@ export function AdminWarehousePage() {
                       tabs={warehouseTabs}
                       active={warehouseTab}
                       vi={vi}
-                      onChange={setWarehouseTab}
+                      onChange={(id) => writeView({ warehouse: id })}
                     />
                   <div className="p-4">
                       {warehouseTab === 'layout' ? (
@@ -571,10 +657,7 @@ function WarehouseListPanel({
       ) : null}
 
       {api.loading && api.warehouses.length === 0 ? (
-        <div className="flex items-center gap-2 px-3 py-6 text-xs text-ink-muted">
-          <Spinner label="" />
-          {vi ? 'Đang tải…' : 'Loading…'}
-        </div>
+        <LoadingSkeleton label={vi ? 'Đang tải…' : 'Loading…'} rows={4} className="px-3 py-6" />
       ) : api.warehouses.length === 0 ? (
         <p className="px-3 py-6 text-xs text-ink-muted">
           {vi ? 'Chưa có kho. Bấm "Tạo kho" để bắt đầu.' : 'No warehouses yet.'}
@@ -923,6 +1006,8 @@ function CategoriesTab({
   const [editCode, setEditCode] = useState('')
   const [editName, setEditName] = useState('')
   const [editSizes, setEditSizes] = useState('')
+  const [editAllowOver, setEditAllowOver] = useState(true)
+  const [allowOver, setAllowOver] = useState(true)
 
   async function loadTree(includeInactive: boolean) {
     setLoading(true)
@@ -1031,6 +1116,7 @@ label={vi ? 'Tên' : 'Name'}
               name,
               parent_code: parentCode,
               size_scale: sizes,
+              allow_over_capacity: allowOver,
             })
             setTypeCode('')
             setTypeName('')
@@ -1068,6 +1154,11 @@ label={vi ? 'Size' : 'Sizes, comma-separated'}
             value={sizeText}
             onChange={(e) => setSizeText(e.target.value.toUpperCase())}
           />
+        <Switch
+          checked={allowOver}
+          onChange={setAllowOver}
+          label={vi ? 'Cho xếp vượt sức chứa' : 'Allow over capacity'}
+        />
         <Button
           type="submit"
           className="sm:col-span-2 sm:justify-self-end"
@@ -1114,8 +1205,10 @@ label={vi ? 'Size' : 'Sizes, comma-separated'}
                 editing={editCode === group.code}
                 editName={editName}
                 editSizes={editSizes}
+                editAllowOver={editAllowOver}
                 onEditName={setEditName}
                 onEditSizes={setEditSizes}
+                onEditAllowOver={setEditAllowOver}
                 onStartEdit={() => {
                   setEditCode(group.code)
                   setEditName(group.name)
@@ -1158,12 +1251,15 @@ label={vi ? 'Size' : 'Sizes, comma-separated'}
                       editing={editCode === child.code}
                       editName={editName}
                       editSizes={editSizes}
+                      editAllowOver={editAllowOver}
                       onEditName={setEditName}
                       onEditSizes={setEditSizes}
+                      onEditAllowOver={setEditAllowOver}
                       onStartEdit={() => {
                         setEditCode(child.code)
                         setEditName(child.name)
                         setEditSizes(child.sizeScale.join(', '))
+                        setEditAllowOver(child.allowOverCapacity)
                       }}
                       onCancel={() => setEditCode('')}
                       onSave={() => {
@@ -1171,7 +1267,11 @@ label={vi ? 'Size' : 'Sizes, comma-separated'}
                         const sizes = parseSizeScale(editSizes)
                         if (name.length < 2 || !sizesLookValid(sizes)) return
                         void run(async () => {
-                          await updateCategory(child.code, { name, size_scale: sizes })
+                          await updateCategory(child.code, {
+                            name,
+                            size_scale: sizes,
+                            allow_over_capacity: editAllowOver,
+                          })
                           setEditCode('')
                         }, vi ? `Đã sửa loại ${child.code}.` : `Updated ${child.code}.`)
                       }}
@@ -1215,8 +1315,10 @@ function CategoryRow({
   editing,
   editName,
   editSizes,
+  editAllowOver,
   onEditName,
   onEditSizes,
+  onEditAllowOver,
   onStartEdit,
   onCancel,
   onSave,
@@ -1229,8 +1331,10 @@ function CategoryRow({
   editing: boolean
   editName: string
   editSizes: string
+  editAllowOver: boolean
   onEditName: (value: string) => void
   onEditSizes: (value: string) => void
+  onEditAllowOver: (value: boolean) => void
   onStartEdit: () => void
   onCancel: () => void
   onSave: () => void
@@ -1245,17 +1349,27 @@ function CategoryRow({
             {row.level === 1 ? (vi ? 'Nhóm' : 'Group') : vi ? 'Loại' : 'Type'}
             {row.isActive ? '' : vi ? ' · Tắt' : ' · Off'}
           </span>
+          {row.level === 2 && !row.allowOverCapacity ? (
+            <Badge tone="warning" className="ml-2">{vi ? 'Hàng cứng' : 'Rigid'}</Badge>
+          ) : null}
         </p>
         {editing ? (
           <div className="mt-1 flex flex-wrap gap-2">
             <Input controlSize="sm" className="w-40" value={editName} onChange={(e) => onEditName(e.target.value)} />
             {row.level === 2 ? (
-              <Input
-                controlSize="sm" className="w-56"
-                value={editSizes}
-                placeholder="S, M, L"
-                onChange={(e) => onEditSizes(e.target.value.toUpperCase())}
-              />
+              <>
+                <Input
+                  controlSize="sm" className="w-56"
+                  value={editSizes}
+                  placeholder="S, M, L"
+                  onChange={(e) => onEditSizes(e.target.value.toUpperCase())}
+                />
+                <Switch
+                  checked={editAllowOver}
+                  onChange={onEditAllowOver}
+                  label={vi ? 'Cho xếp vượt sức chứa' : 'Allow over capacity'}
+                />
+              </>
             ) : null}
           </div>
         ) : (
@@ -1322,6 +1436,7 @@ function BinsTab({
   const [editCategory, setEditCategory] = useState('')
   const [editSize, setEditSize] = useState('')
   const [editColor, setEditColor] = useState('')
+  const [occupancyFilter, setOccupancyFilter] = useState<'all' | BinOccupancy>('all')
 
   useEffect(() => {
     let cancelled = false
@@ -1393,6 +1508,16 @@ function BinsTab({
     }
     return list
   }, [api.bins, binGhosts])
+
+  const visibleBins = useMemo(
+    () =>
+      binRows.filter((bin) => {
+        if (occupancyFilter === 'all') return true
+        const stock = assignmentByBinId.get(bin.id)
+        return resolveBinOccupancy(bin, stock?.quantityOnHand ?? 0) === occupancyFilter
+      }),
+    [binRows, occupancyFilter, assignmentByBinId],
+  )
 
   const rackGroups = useMemo(() => {
     const racks = new Map<
@@ -1830,6 +1955,27 @@ label={vi ? 'Sức chứa mỗi ô' : 'Capacity per cell'}
               </Button>
             </form>
           ) : null}
+        <div className="flex flex-wrap gap-1">
+          {(
+            [
+              ['all', vi ? 'Tất cả' : 'All'],
+              ['empty', vi ? 'Ô trống' : 'Empty'],
+              ['in_use', vi ? 'Đang chứa' : 'In use'],
+              ['full', vi ? 'Đầy' : 'Full'],
+            ] as const
+          ).map(([id, label]) => (
+            <Button
+              key={id}
+              type="button"
+              size="sm"
+              variant={occupancyFilter === id ? 'primary' : 'secondary'}
+              aria-pressed={occupancyFilter === id}
+              onClick={() => setOccupancyFilter(id)}
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
         <Table>
           <TableHeader>
             <TableRow>
@@ -1838,12 +1984,16 @@ label={vi ? 'Sức chứa mỗi ô' : 'Capacity per cell'}
               <TableHead className="whitespace-nowrap">{vi ? 'Sức chứa' : 'Capacity'}</TableHead>
               <TableHead>SKU</TableHead>
               <TableHead className="whitespace-nowrap">{vi ? 'Số lượng' : 'Qty'}</TableHead>
+              <TableHead>{vi ? 'Tình trạng' : 'Occupancy'}</TableHead>
               <TableHead />
             </TableRow>
           </TableHeader>
           <TableBody>
-            {binRows.map((bin, index) => {
+            {visibleBins.map((bin) => {
               const stock = assignmentByBinId.get(bin.id)
+              const occupancy = resolveBinOccupancy(bin, stock?.quantityOnHand ?? 0)
+              const [occVi, occEn] = OCCUPANCY_LABEL[occupancy]
+              const qty = bin.quantityOnHandTotal ?? stock?.quantityOnHand ?? 0
               const justOff = binGhosts.some((ghost) => ghost.bin.id === bin.id)
               return (
               <TableRow
@@ -1883,13 +2033,13 @@ label={vi ? 'Sức chứa mỗi ô' : 'Capacity per cell'}
                     )}
                   </TableCell>
                   <TableCell>
-                    {stock ? (
-                      <Badge tone={stock.quantityOnHand > 0 ? 'success' : 'warning'}>
-                        {stock.quantityOnHand}
-                      </Badge>
-                    ) : (
-                      <span className="text-ink-muted">—</span>
-                    )}
+                    <span className="text-ink">
+                      {qty}
+                      {bin.capacity != null ? ` / ${bin.capacity}` : ''}
+                    </span>
+                  </TableCell>
+                  <TableCell>
+                    <Badge tone={occupancyTone(occupancy)}>{vi ? occVi : occEn}</Badge>
                   </TableCell>
                   <TableCell className="whitespace-nowrap">
                     <Button
@@ -1909,7 +2059,7 @@ label={vi ? 'Sức chứa mỗi ô' : 'Capacity per cell'}
                       variant="secondary" size="sm" className={bin.isActive ? rowOffClass : undefined}
                       onClick={(e) => {
                         e.stopPropagation()
-                        void toggleBin(bin, index)
+                        void toggleBin(bin, binRows.findIndex((row) => row.id === bin.id))
                       }}
                     >
                       {bin.isActive ? (vi ? 'Tắt' : 'Off') : vi ? 'Bật lại' : 'Turn on'}
@@ -1988,6 +2138,7 @@ function AssignTab({
     Array<{ binId: string; binCode: string; match: string }>
   >([])
   const [suggestError, setSuggestError] = useState<string | null>(null)
+  const [emptyOnly, setEmptyOnly] = useState(false)
 
   const filteredUnassigned = useMemo(() => {
     const query = skuQuery.trim().toLowerCase()
@@ -1999,14 +2150,20 @@ function AssignTab({
   }, [api.unassigned, skuQuery])
 
   const binsByZone = useMemo(() => {
+    const qtyAt = (binId: string) =>
+      api.assignments
+        .filter((row) => row.binLocationId === binId)
+        .reduce((sum, row) => sum + row.quantityOnHand, 0)
+    const keep = (bin: BinLocationRecord) =>
+      !emptyOnly || resolveBinOccupancy(bin, qtyAt(bin.id)) === 'empty'
     const grouped = api.zones.map((zone) => ({
       zone,
-      bins: api.allBins.filter((bin) => bin.zoneId === zone.id),
+      bins: api.allBins.filter((bin) => bin.zoneId === zone.id && keep(bin)),
     }))
     const knownZoneIds = new Set(api.zones.map((zone) => zone.id))
-    const leftover = api.allBins.filter((bin) => !knownZoneIds.has(bin.zoneId))
-    return { grouped, leftover }
-  }, [api.zones, api.allBins])
+    const leftover = api.allBins.filter((bin) => !knownZoneIds.has(bin.zoneId) && keep(bin))
+    return { grouped, leftover, qtyAt }
+  }, [api.zones, api.allBins, api.assignments, emptyOnly])
 
   async function submit(force = false, confirmOtherBin = false) {
     if (!sku || !binId) return
@@ -2022,6 +2179,10 @@ function AssignTab({
       setSku(null)
       onAssigned()
     } catch (err: unknown) {
+      if (reportPlacementBlock(err, vi, api.setError)) {
+        if (getApiErrorCode(err) === 'WH_BIN_HAS_OTHER_SKU') setEmptyOnly(true)
+        return
+      }
       if (!force && getApiErrorCode(err) === 'WH_BIN_OVER_CAPACITY') {
         const ok = await confirm({
   title: vi ? 'Ô vượt sức chứa' : 'Bin over capacity',
@@ -2051,12 +2212,6 @@ function AssignTab({
         if (ok) await submit(force, true)
       }
     }
-  }
-
-  function toBinOption(bin: BinLocationRecord, group: string) {
-    const stock = api.assignments.find((row) => row.binLocationId === bin.id)
-    const stockLabel = stock ? ` · ${stock.sellerSku} × ${stock.quantityOnHand}` : ''
-    return { value: bin.id, label: `${bin.binCode || bin.id}${stockLabel}`, hint: group }
   }
 
   return (
@@ -2238,6 +2393,12 @@ function AssignTab({
             </p>
           ) : null}
           {api.allBins.length > 0 ? (
+            <>
+            <Checkbox
+              label={vi ? 'Chỉ hiện ô trống' : 'Empty bins only'}
+              checked={emptyOnly}
+              onChange={(e) => setEmptyOnly(e.target.checked)}
+            />
             <Select
               aria-label={vi ? 'Kệ để gán' : 'Bin to assign'}
               placeholder={vi ? 'Chọn kệ…' : 'Choose bin…'}
@@ -2245,11 +2406,20 @@ function AssignTab({
               onChange={onBinIdChange}
               options={[
                 ...binsByZone.grouped.flatMap(({ zone, bins }) =>
-                  bins.map((bin) => toBinOption(bin, zone.zoneCode)),
+                  bins.map((bin) => ({
+                    value: bin.id,
+                    label: `${zone.zoneCode} · ${bin.binCode || bin.id}`,
+                    hint: binOptionHint(bin, binsByZone.qtyAt(bin.id), vi, api.assignments),
+                  })),
                 ),
-                ...binsByZone.leftover.map((bin) => toBinOption(bin, vi ? 'Kệ khác' : 'Other')),
+                ...binsByZone.leftover.map((bin) => ({
+                  value: bin.id,
+                  label: bin.binCode || bin.id,
+                  hint: binOptionHint(bin, binsByZone.qtyAt(bin.id), vi, api.assignments),
+                })),
               ]}
             />
+            </>
           ) : (
             <p className="rounded-md border border-dashed border-line px-3 py-2 text-xs text-ink-muted">
               {vi
@@ -2316,11 +2486,17 @@ function stockActionMeta(vi: boolean): Array<{
 
 function BinPick({
   bins,
+  assignments,
   value,
   emptyLabel,
   onChange,
 }: {
   bins: BinLocationRecord[]
+  assignments: ReadonlyArray<{
+    binLocationId: string
+    sellerSku: string
+    quantityOnHand: number
+  }>
   value: string
   emptyLabel: string
   onChange: (binId: string) => void
@@ -2329,11 +2505,14 @@ function BinPick({
     <Select
       aria-label={emptyLabel}
       placeholder={emptyLabel}
-      wrapperClassName="min-w-[10rem] flex-1"
-      className="w-auto min-w-[10rem] flex-1"
+      className="min-w-[16rem] flex-1"
       value={value}
       onChange={onChange}
-      options={bins.map((bin) => ({ value: bin.id, label: bin.binCode }))}
+      options={bins.map((bin) => ({
+        value: bin.id,
+        label: bin.binCode || bin.id,
+        hint: binStockHint(bin.id, assignments),
+      }))}
     />
   )
 }
@@ -2381,6 +2560,7 @@ function StockTab({
     setQtyById((prev) => ({ ...prev, [assignmentId]: 1 }))
     onRestocked()
     } catch (err: unknown) {
+      if (reportPlacementBlock(err, vi, api.setError)) return
       if (!force && getApiErrorCode(err) === 'WH_BIN_OVER_CAPACITY') {
         const ok = await confirm({
   title: vi ? 'Ô vượt sức chứa' : 'Bin over capacity',
@@ -2638,6 +2818,7 @@ function StockTab({
                     <div className="flex flex-wrap items-center gap-2">
                       <BinPick
                         bins={destinations}
+                        assignments={api.assignments}
                         value={transferBinById[row.id] ?? ''}
                         emptyLabel={vi ? 'Ô đích' : 'Destination bin'}
                         onChange={(binId) =>
@@ -2666,6 +2847,7 @@ function StockTab({
                             quantity: transferQtyById[row.id] ?? 1,
                           }
                           void api.transferStock(row.id, input).catch(async (err: unknown) => {
+                            if (reportPlacementBlock(err, vi, api.setError)) return
                             if (getApiErrorCode(err) !== 'WH_BIN_OVER_CAPACITY') return
                             const ok = await confirm({
   title: vi ? 'Ô vượt sức chứa' : 'Bin over capacity',
@@ -2692,6 +2874,7 @@ function StockTab({
                     <div className="flex flex-wrap items-center gap-2">
                       <BinPick
                         bins={destinations}
+                        assignments={api.assignments}
                         value={moveBinById[row.id] ?? ''}
                         emptyLabel={vi ? 'Ô đúng' : 'Correct bin'}
                         onChange={(binId) =>
@@ -2704,24 +2887,29 @@ function StockTab({
                         onClick={async () => {
                           const destId = moveBinById[row.id] ?? ''
                           const dest = api.allBins.find((bin) => bin.id === destId)
+                          const destHint = binStockHint(destId, api.assignments)
+                          const destLabel = destHint
+                            ? `${dest?.binCode ?? ''} · ${destHint}`
+                            : (dest?.binCode ?? '')
                           const ok = await confirm({
-  title: vi ? 'Sửa gán' : 'Retarget',
-  message: vi
-                              ? `Sửa gán: chuyển cả dòng sang ô ${dest?.binCode ?? ''}? Hàng còn lại cũng đi theo.`
-                              : `Move the whole assignment to ${dest?.binCode ?? ''}?`,
-  confirmLabel: vi ? 'Chuyển cả dòng' : 'Move all',
-  cancelLabel: vi ? 'Hủy' : 'Cancel',
-})
+                            title: vi ? 'Sửa gán' : 'Retarget assignment',
+                            message: vi
+                              ? `Sửa gán: chuyển cả dòng sang ô ${destLabel}? Hàng còn lại cũng đi theo.`
+                              : `Move the whole assignment to ${destLabel}?`,
+                            confirmLabel: vi ? 'Chuyển cả dòng' : 'Move all',
+                            cancelLabel: vi ? 'Hủy' : 'Cancel',
+                          })
                           if (!ok) return
                           const input = { to_bin_location_id: destId }
                           void api.moveAssignment(row.id, input).catch(async (err: unknown) => {
+                            if (reportPlacementBlock(err, vi, api.setError)) return
                             if (getApiErrorCode(err) !== 'WH_BIN_OVER_CAPACITY') return
                             const force = await confirm({
-  title: vi ? 'Ô vượt sức chứa' : 'Bin over capacity',
-  message: `${formatApiError(err)} ${vi ? 'Vẫn chuyển?' : 'Move anyway?'}`,
-  confirmLabel: vi ? 'Vẫn chuyển' : 'Move anyway',
-  cancelLabel: vi ? 'Hủy' : 'Cancel',
-})
+                              title: vi ? 'Ô vượt sức chứa' : 'Bin over capacity',
+                              message: `${formatApiError(err)} ${vi ? 'Vẫn chuyển?' : 'Move anyway?'}`,
+                              confirmLabel: vi ? 'Vẫn chuyển' : 'Move anyway',
+                              cancelLabel: vi ? 'Hủy' : 'Cancel',
+                            })
                             if (force) void api.moveAssignment(row.id, { ...input, force: true })
                           })
                         }}
@@ -2944,7 +3132,7 @@ function EmptyHint({
 
 /** Enter / Space chọn dòng như bấm chuột; phím gõ trong ô sửa nằm trên dòng thì bỏ qua. */
 function onRowKey(select: () => void) {
-  return (event: KeyboardEvent) => {
+  return (event: ReactKeyboardEvent<HTMLTableRowElement>) => {
     if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return
     event.preventDefault()
     select()

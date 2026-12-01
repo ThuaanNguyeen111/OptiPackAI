@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import {
   groupStatusTone,
   orderStatusTone,
@@ -29,15 +30,18 @@ export function StatusBadge({
   status,
   locale = 'vi',
   className,
+  icon,
 }: {
   domain: StatusDomain
   status: string
   locale?: 'vi' | 'en'
   className?: string
+  icon?: ReactNode
 }) {
   const { labels, tone } = DOMAINS[domain]
   return (
     <Badge tone={tone(status)} className={className}>
+      {icon}
       {labels[status]?.[locale] ?? status}
     </Badge>
   )

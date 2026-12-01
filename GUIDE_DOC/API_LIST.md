@@ -465,7 +465,7 @@ Lỗi: `PKG_INVALID_MATERIAL_ID` (400), `PKG_MATERIAL_NOT_FOUND` (404), `PKG_MAT
 | GET    | `/categories`                  | Admin, Store Owner, Warehouse, Packaging | Cây danh mục 2 cấp                |
 | GET    | `/categories/:code`            | (như trên)                               | Chi tiết                          |
 | POST   | `/categories`                  | Admin                                    | Tạo (cấp 2 bắt buộc `size_scale`) |
-| PATCH  | `/categories/:code`            | Admin                                    | Tên + thang size                  |
+| PATCH  | `/categories/:code`            | Admin                                    | Tên + thang size. 🆕 **AOFP-368 (30/11/2026)**: nhận thêm `allow_over_capacity` (boolean, cả POST). `false` = giày/dép/túi → xếp vượt sức chứa ô bị chặn cứng `409 WH_BIN_OVER_CAPACITY_HARD`. Response có `allowOverCapacity` |
 | DELETE | `/categories/:code`            | Admin                                    | Vô hiệu hóa                       |
 | POST   | `/categories/:code/reactivate` | Admin                                    | Kích hoạt lại                     |
 
@@ -677,7 +677,7 @@ Trả `application/pdf` (font DejaVu nhúng nên đủ tiếng Việt). FE cần
 | Method | Route | Role | Nội dung |
 | ------ | ----- | ---- | -------- |
 | GET | `/documents/packing-slip/:groupId` | Warehouse, Packaging, Store Owner, Admin | Phiếu đóng gói — mỗi đơn 1 trang A5: người nhận, hàng (ô tích), các kiện/thùng, barcode nhóm |
-| GET | `/documents/shipping-label/:groupId` | Shipping, Warehouse, Admin | Nhãn 100×150 mm — **mỗi kiện 1 nhãn** (k/n), barcode Code128 + QR mã vận đơn, hãng, ETA. Cần đã có vận đơn |
+| GET | `/documents/shipping-label/:groupId` | Shipping, Packaging, Warehouse, Admin | Nhãn 100×150 mm — **mỗi kiện 1 nhãn** (k/n), barcode Code128 + QR mã vận đơn, hãng, ETA. Cần đã có vận đơn |
 | GET | `/documents/manifest/:tripCode` | Shipping, Store Owner, Admin | Bảng kê chuyến A4 — mọi vận đơn cùng mã chuyến, tổng kiện/cân/cước, chỗ ký giao nhận |
 | GET | 🆕 `/documents/bin-labels/:warehouseId` | Warehouse, Store Owner, Admin | Tem ô kệ 70×40 mm — mã ô + Code128 `bin_code`. Query `zone_id?`, `bin_ids?` (id cách dấu phẩy), `copies?` 1–10. Tối đa 500 tem/lần |
 | GET | 🆕 `/documents/sku-labels` | Warehouse, Packaging, Store Owner, Admin | Tem SKU 50×30 mm — tên + Code128 mã SKU. Query `codes` (cách dấu phẩy), `copies?` 1–50 |

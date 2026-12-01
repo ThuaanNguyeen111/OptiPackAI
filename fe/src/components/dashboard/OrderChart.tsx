@@ -1,40 +1,29 @@
 import { useState } from 'react'
 
-export type RevenueDay = {
+export type OrderDay = {
   date: string
-  revenuePlacedVnd: number
-  revenueDeliveredVnd: number
+  ordersReceived: number
+  ordersDelivered: number
 }
 
 const GRID_STEPS = [1, 0.5, 0]
-
-function formatVnd(amount: number): string {
-  return new Intl.NumberFormat('vi-VN').format(Math.round(amount))
-}
-
-function formatCompact(amount: number, vi: boolean): string {
-  if (amount >= 1_000_000) {
-    const value = amount / 1_000_000
-    return `${Number.isInteger(value) ? value : value.toFixed(1)}${vi ? ' tr' : 'M'}`
-  }
-  if (amount >= 1_000) return `${Math.round(amount / 1_000)}k`
-  return String(Math.round(amount))
-}
 
 function formatDay(date: string): string {
   const [, month, day] = date.split('-')
   return `${day}/${month}`
 }
 
-export function RevenueChart({ days, vi }: { days: RevenueDay[]; vi: boolean }) {
+export function OrderChart({ days, vi }: { days: OrderDay[]; vi: boolean }) {
   const [hovered, setHovered] = useState<number | null>(null)
-  const max = Math.max(1, ...days.map((day) => Math.max(day.revenuePlacedVnd, day.revenueDeliveredVnd)))
+  // Làm tròn lên số chẵn để vạch giữa không ra số lẻ.
+  const peak = Math.max(2, ...days.map((day) => Math.max(day.ordersReceived, day.ordersDelivered)))
+  const max = peak + (peak % 2)
   const active = hovered === null ? null : (days[hovered] ?? null)
-  const placedLabel = vi ? 'Đặt hàng' : 'Placed'
+  const placedLabel = vi ? 'Đơn nhận' : 'Received'
   const deliveredLabel = vi ? 'Đã giao' : 'Delivered'
 
   if (days.length === 0) {
-    return <p className="dash-empty mt-3">{vi ? 'Chưa có doanh thu trong kỳ.' : 'No revenue in range.'}</p>
+    return <p className="dash-empty mt-3">{vi ? 'Chưa có đơn trong kỳ.' : 'No orders in range.'}</p>
   }
 
   return (
@@ -53,7 +42,7 @@ export function RevenueChart({ days, vi }: { days: RevenueDay[]; vi: boolean }) 
       <div className="dash-plot" onMouseLeave={() => setHovered(null)}>
         {GRID_STEPS.map((step) => (
           <div key={step} className="dash-grid" style={{ bottom: `${step * 100}%` }}>
-            <span>{formatCompact(max * step, vi)}</span>
+            <span>{max * step}</span>
           </div>
         ))}
 
@@ -66,11 +55,11 @@ export function RevenueChart({ days, vi }: { days: RevenueDay[]; vi: boolean }) 
             >
               <span
                 className="dash-bar dash-bar-placed"
-                style={{ height: `${(day.revenuePlacedVnd / max) * 100}%` }}
+                style={{ height: `${(day.ordersReceived / max) * 100}%` }}
               />
               <span
                 className="dash-bar dash-bar-delivered"
-                style={{ height: `${(day.revenueDeliveredVnd / max) * 100}%` }}
+                style={{ height: `${(day.ordersDelivered / max) * 100}%` }}
               />
             </div>
           ))}
@@ -87,11 +76,11 @@ export function RevenueChart({ days, vi }: { days: RevenueDay[]; vi: boolean }) 
             <strong>{formatDay(active.date)}</strong>
             <p>
               <i className="dash-swatch dash-swatch-placed" aria-hidden />
-              {placedLabel} <b>{formatVnd(active.revenuePlacedVnd)}₫</b>
+              {placedLabel} <b>{active.ordersReceived}</b>
             </p>
             <p>
               <i className="dash-swatch dash-swatch-delivered" aria-hidden />
-              {deliveredLabel} <b>{formatVnd(active.revenueDeliveredVnd)}₫</b>
+              {deliveredLabel} <b>{active.ordersDelivered}</b>
             </p>
           </div>
         ) : null}
@@ -104,8 +93,9 @@ export function RevenueChart({ days, vi }: { days: RevenueDay[]; vi: boolean }) 
 
       {/* sr-only đặt trên div: thẻ table bỏ qua height 1px và làm cả trang dài ra */}
       <div className="sr-only">
+        {/* eslint-disable-next-line no-restricted-syntax -- bảng ẩn cho trình đọc màn hình */}
         <table>
-          <caption>{vi ? 'Doanh thu theo ngày' : 'Revenue by day'}</caption>
+          <caption>{vi ? 'Đơn theo ngày' : 'Orders by day'}</caption>
           <thead>
             <tr>
               <th>{vi ? 'Ngày' : 'Date'}</th>
@@ -117,8 +107,8 @@ export function RevenueChart({ days, vi }: { days: RevenueDay[]; vi: boolean }) 
             {days.map((day) => (
               <tr key={day.date}>
                 <td>{formatDay(day.date)}</td>
-                <td>{formatVnd(day.revenuePlacedVnd)}₫</td>
-                <td>{formatVnd(day.revenueDeliveredVnd)}₫</td>
+                <td>{day.ordersReceived}</td>
+                <td>{day.ordersDelivered}</td>
               </tr>
             ))}
           </tbody>

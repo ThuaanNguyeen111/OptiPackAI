@@ -30,6 +30,17 @@ export class Category {
 
   @Prop({ default: true })
   is_active!: boolean;
+
+  /**
+   * AOFP-368 — hàng danh mục này có được xếp VƯỢT sức chứa ô không.
+   * true (mặc định, kể cả bản ghi cũ chưa có field): quần áo gấp/nén được →
+   * vượt thì 409 WH_BIN_OVER_CAPACITY, gửi force=true vẫn xếp.
+   * false: giày, dép, túi xách (hộp/khối cứng, xếp chồng hỏng dáng) → vượt là
+   * chặn cứng 409 WH_BIN_OVER_CAPACITY_HARD, force không có tác dụng.
+   * Chỉ có tác dụng ở danh mục cấp 2.
+   */
+  @Prop({ type: Boolean, default: true })
+  allow_over_capacity!: boolean;
 }
 
 export type CategoryDocument = HydratedDocument<Category>;

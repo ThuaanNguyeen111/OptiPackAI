@@ -6,6 +6,7 @@ import '../../app/providers.dart';
 import '../../core/json.dart';
 import '../../core/network/api_client.dart';
 import '../../shared/admin_kit.dart';
+import '../../shared/status_colors.dart';
 import '../../shared/widgets.dart';
 import 'marketplace_screen.dart';
 
@@ -125,7 +126,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
                   dateTimeText(o['createdAt']),
                 ],
                 pills: [
-                  Pill(orderStatusLabel(pickString(o, ['status'])), AppColors.primary),
+                  Pill(orderStatusLabel(pickString(o, ['status'])), orderStatusColor(pickString(o, ['status']))),
                   if (o['isConsolidated'] == true) Pill('Đã gộp', AppColors.stagePack),
                 ],
                 onTap: () async {
@@ -220,7 +221,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                 dateTimeText(o['createdAt']),
               ],
               pills: [
-                Pill(orderStatusLabel(status), AppColors.primary),
+                Pill(orderStatusLabel(status), orderStatusColor(status)),
                 if (o['sellerCanceled'] == true) Pill('Người bán đã hủy', AppColors.danger),
                 if (o['needCancelConfirm'] == true) Pill('Chờ xác nhận hủy trên sàn', AppColors.warning),
                 if (o['origin'] == 'replacement') Pill('Đơn đổi hàng', AppColors.stageReturn),

@@ -7,9 +7,9 @@ import { UserRole } from '../../types/auth'
 function RouteSkeleton() {
   return (
     <div className="space-y-3 p-6" role="status" aria-busy="true" aria-label="Đang tải">
-      <div className="h-6 w-48 animate-pulse rounded bg-surface-2" />
-      <div className="h-4 w-full max-w-xl animate-pulse rounded bg-surface-2" />
-      <div className="h-4 w-2/3 max-w-md animate-pulse rounded bg-surface-2" />
+      <div className="h-6 w-48 animate-pulse rounded bg-surface-alt" />
+      <div className="h-4 w-full max-w-xl animate-pulse rounded bg-surface-alt" />
+      <div className="h-4 w-2/3 max-w-md animate-pulse rounded bg-surface-alt" />
     </div>
   )
 }

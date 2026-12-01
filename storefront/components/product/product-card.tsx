@@ -14,7 +14,7 @@ export function ProductCard({ product }: { product: Product }) {
 
   return (
     <article className={`product-card${soldOut ? ' is-sold-out' : ''}`}>
-      <Link href={`/shop/${product.slug}`} aria-label={product.name}>
+      <Link href={`/shop/${product.slug}`} aria-label={soldOut ? `${product.name}, hết hàng` : product.name}>
         <div className="product-image">
           <Image className="product-image-main" src={product.thumbnailUrl} alt={product.name} fill sizes="(max-width: 700px) 50vw, 25vw" />
           {hoverImage ? <Image className="product-image-alt" src={hoverImage} alt="" fill sizes="(max-width: 700px) 50vw, 25vw" /> : null}

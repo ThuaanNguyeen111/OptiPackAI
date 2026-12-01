@@ -599,6 +599,16 @@ BE: `GET /warehouse/warehouses/:warehouseId/bin-locations` và `GET /warehouse/z
 | 24.1 | Bộ lọc Ô trống / đang chứa / đầy | Gọi `?occupancy=empty|in_use|full` thay cho tự suy từ bảng gán SKU (nguyên nhân lỗi #242) |
 | 24.2 | Bảng / sơ đồ ô | Hiện `quantityOnHandTotal` (và `/capacity` nếu có) + màu theo `occupancy` |
 
+## 25. 🆕 30/11/2026 — 1 ô 1 mã SKU + sức chứa cứng giày/dép/túi (AOFP-368 BE xong)
+
+BE: 2 mã lỗi mới ở mọi thao tác đưa hàng vào ô (gán SKU, nhập thêm, phiếu nhập, chuyển ô, sửa gán nhầm, kiểm hoàn). Danh mục có thêm `allowOverCapacity` (GET) / `allow_over_capacity` (POST, PATCH). Chi tiết: `INTEGRATION_GUIDE_WAREHOUSE.md` mục AOFP-368.
+
+| # | Màn | Việc FE (web + mobile) |
+| --- | --- | --- |
+| 25.1 | Gán SKU / Nhập / Chuyển ô / Kiểm hoàn | Bắt `409 WH_BIN_HAS_OTHER_SKU`: báo "Ô X đang chứa mã …" (`details.currentSkus`), KHÔNG hỏi "vẫn xếp?", gợi ý chọn ô trống (`?occupancy=empty`) |
+| 25.2 | Cùng các màn trên | Bắt `409 WH_BIN_OVER_CAPACITY_HARD`: báo lỗi, KHÔNG hiện hộp thoại force (khác `WH_BIN_OVER_CAPACITY`); gợi ý chỉ nhập `details.remaining`, phần còn lại sang ô khác |
+| 25.3 | Cấu hình kho → Danh mục (Admin) | Công tắc "Cho xếp vượt sức chứa" (`allow_over_capacity`) ở form tạo/sửa danh mục cấp 2; hiện nhãn "Hàng cứng" khi `allowOverCapacity = false` |
+
 ## Phụ lục ✅ — đã hoàn thành
 
 Mỗi khối dưới đây đã xong — bấm vào dòng ✅ để mở lại chi tiết request/response và cách làm cũ.

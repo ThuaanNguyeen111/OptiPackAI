@@ -3,6 +3,7 @@ import { Type } from 'class-transformer';
 import { PACKAGING_MATERIAL_KINDS, type PackagingMaterialKind } from '../schemas/packaging-material.schema';
 import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsMongoId, ValidateIf, ValidateNested, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
 import { SupplierReceiptEvidenceDto } from '../../receipt-ocr/dto/supplier-receipt-evidence.dto';
+import { STOCK_POOLS, type StockPool } from '../schemas/packaging-stock.schema';
 
 export class CreatePackagingMaterialDto {
   @ApiProperty({ example: 'CTN-012' }) @Matches(/^[A-Z0-9-]{2,20}$/, { message: 'code 2-20 ký tự CHỮ HOA/số/gạch ngang' }) code!: string;
@@ -40,6 +41,11 @@ export class UpdatePackagingMaterialDto {
 export class PurchasePackagingDto extends SupplierReceiptEvidenceDto {
   @ApiProperty({ example: 100 }) @IsInt() @Min(1) @Max(1_000_000) quantity!: number;
   @ApiPropertyOptional({ example: 'Nhập từ NCC Bao Bì Sài Gòn' }) @IsOptional() @IsString() @MaxLength(500) note?: string;
+
+  @ApiPropertyOptional({ description: 'AOFP-373 — kho nhận/xuất vật tư. Bỏ trống chỉ được khi hệ thống có đúng 1 kho đang dùng.' })
+  @IsOptional()
+  @IsMongoId({ message: 'warehouse_id phải là ObjectId hợp lệ' })
+  warehouse_id?: string;
 }
 
 /** Dùng trong form kiểm hàng hoàn (G3) — kiểm luôn thùng/xốp đi kèm. */
@@ -51,6 +57,11 @@ export class PackagingInspectionLineDto {
   @IsOptional() @IsInt() @Min(0) @Max(50) reuse_cycle_seen?: number;
   @ApiPropertyOptional({ example: true, description: 'BẮT BUỘC true để nhận hạng A — nhãn cũ chứa tên/SĐT/địa chỉ khách trước' })
   @IsOptional() @IsBoolean() old_label_removed?: boolean;
+
+  @ApiPropertyOptional({ description: 'AOFP-373 — kho nhận/xuất vật tư. Bỏ trống chỉ được khi hệ thống có đúng 1 kho đang dùng.' })
+  @IsOptional()
+  @IsMongoId({ message: 'warehouse_id phải là ObjectId hợp lệ' })
+  warehouse_id?: string;
 }
 
 /** Vật liệu nhân viên THỰC TẾ đã dùng khi đóng gói (khai ở bước pack). */
@@ -63,6 +74,11 @@ export class MaterialUsedDto {
 export class InternalUseDto {
   @ApiProperty({ example: 5 }) @IsInt() @Min(1) @Max(100000) quantity!: number;
   @ApiProperty({ example: 'Làm thùng chia hàng khu KA' }) @IsString() @MinLength(3) @MaxLength(300) purpose!: string;
+
+  @ApiPropertyOptional({ description: 'AOFP-373 — kho nhận/xuất vật tư. Bỏ trống chỉ được khi hệ thống có đúng 1 kho đang dùng.' })
+  @IsOptional()
+  @IsMongoId({ message: 'warehouse_id phải là ObjectId hợp lệ' })
+  warehouse_id?: string;
 }
 
 export class MaterialsUsedListDto {
@@ -97,4 +113,14 @@ export class SetMaterialLookDto {
   @ApiProperty({ example: 1 })
   @IsNumber() @Min(0.25) @Max(3)
   speed!: number;
+}
+
+/** AOFP-373 — chuyển vật tư giữa 2 kho (không phiếu NCC; tổng tồn không đổi). */
+export class TransferPackagingDto {
+  @ApiProperty() @IsMongoId({ message: 'from_warehouse_id phải là ObjectId hợp lệ' }) from_warehouse_id!: string;
+  @ApiProperty() @IsMongoId({ message: 'to_warehouse_id phải là ObjectId hợp lệ' }) to_warehouse_id!: string;
+  @ApiProperty({ enum: STOCK_POOLS, description: 'Ngăn chuyển: qty_new (mới) · qty_reused (tái sử dụng) · qty_internal (nội bộ)' })
+  @IsIn(STOCK_POOLS) pool!: StockPool;
+  @ApiProperty({ example: 20 }) @IsInt() @Min(1) @Max(1_000_000) quantity!: number;
+  @ApiPropertyOptional({ example: 'Kho B thiếu thùng' }) @IsOptional() @IsString() @MaxLength(500) note?: string;
 }

@@ -1,5 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { RefreshCw } from 'lucide-react'
+import { cn } from '../../lib/cn'
+import { Button } from '../ui/Button'
 import type { PackingGuide, PackingItemProfile, PackingPlanParcel } from '../../types/packing-plan'
 import { actionNote, packStepsForParcel, stepLabel } from '../../utils/packing-layout'
 import { bubbleWrapFor, closeNote } from '../../utils/packing-materials'
@@ -10,7 +12,7 @@ const CODE = /([A-Z0-9]+(?:-[A-Z0-9]+)+(?:#\d+)?)/g
 function withCodes(text: string): ReactNode[] {
   return text.split(CODE).map((part, i) =>
     i % 2 === 1 ? (
-      <code key={i} className="rounded bg-surface-2 px-1 py-px font-mono text-[0.86em] font-medium whitespace-nowrap text-ink">
+      <code key={i} className="rounded bg-surface-alt px-1 py-px font-mono text-[0.86em] font-medium whitespace-nowrap text-ink">
         {part}
       </code>
     ) : (
@@ -106,21 +108,22 @@ export function GuideSteps({
           {rows.length > 0 ? <span className="ml-1 font-normal text-ink-subtle tabular-nums">({rows.length})</span> : null}
         </h3>
         {onWrite ? (
-          <button
-            type="button"
-            disabled={busy}
+          <Button
+            variant="ghost"
+            size="sm"
+            className="text-xs text-primary hover:text-primary"
+            loading={busy}
+            icon={<RefreshCw aria-hidden />}
             onClick={onWrite}
-            className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-primary hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${busy ? 'animate-spin' : ''}`} aria-hidden />
             {guide ? (vi ? 'Viết lại' : 'Rewrite') : vi ? 'Viết hướng dẫn' : 'Write guide'}
-          </button>
+          </Button>
         ) : null}
       </div>
       ) : null}
 
       {!pack && guide?.summary ? (
-        <p className="mt-2 rounded-lg bg-surface-2 px-3 py-2 text-[13px] leading-relaxed">{withCodes(guide.summary)}</p>
+        <p className="mt-2 rounded-lg bg-surface-alt px-3 py-2 text-sm leading-relaxed">{withCodes(guide.summary)}</p>
       ) : null}
 
       {rows.length > 0 ? (
@@ -131,30 +134,30 @@ export function GuideSteps({
             const content = (
               <>
                 {i < rows.length - 1 ? (
-                  <span className="absolute top-8 bottom-0 left-[1.3125rem] w-px bg-hairline" aria-hidden />
+                  <span className="absolute top-8 bottom-0 left-[1.3125rem] w-px bg-line" aria-hidden />
                 ) : null}
                 <span
                   className={`relative flex h-[1.625rem] w-[1.625rem] shrink-0 items-center justify-center rounded-full text-xs font-semibold tabular-nums transition-colors ${
                     active
-                      ? 'bg-primary text-white ring-4 ring-primary/20'
+                      ? 'bg-primary text-on-primary ring-4 ring-primary/20'
                       : done
                         ? 'bg-primary/15 text-primary'
                         : pack
-                          ? 'border border-hairline bg-canvas text-ink-muted'
-                          : 'bg-primary text-white'
+                          ? 'border border-line bg-surface-sunken text-ink-muted'
+                          : 'bg-primary text-on-primary'
                   }`}
                 >
                   {i + 1}
                 </span>
                 <div className="min-w-0 pt-0.5">
                   {row.title ? (
-                    <p className={`text-[13px] font-semibold ${active ? 'text-primary' : 'text-ink'}`}>
+                    <p className={`text-sm font-semibold ${active ? 'text-primary' : 'text-ink'}`}>
                       {row.title}
                       {row.sku ? <span className="ml-1.5 font-mono text-xs font-normal text-ink-subtle">{row.sku}</span> : null}
                     </p>
                   ) : null}
                   {row.body ? (
-                    <p className={`text-[13px] leading-relaxed ${row.title ? 'mt-0.5 text-ink-muted' : ''}`}>{withCodes(row.body)}</p>
+                    <p className={`text-sm leading-relaxed ${row.title ? 'mt-0.5 text-ink-muted' : ''}`}>{withCodes(row.body)}</p>
                   ) : null}
                   {row.tip ? (
                     <p className="mt-1 text-xs leading-relaxed text-ink-muted">
@@ -168,15 +171,16 @@ export function GuideSteps({
             return (
               <li key={row.key} aria-current={active ? 'step' : undefined}>
                 {pack && onSelect ? (
-                  <button
-                    type="button"
+                  <Button
+                    variant="ghost"
                     onClick={() => onSelect(i)}
-                    className={`relative flex w-full gap-3 rounded-lg px-2 pt-1.5 pb-3 text-left transition-colors hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-primary ${
-                      active ? 'bg-primary/5' : ''
-                    }`}
+                    className={cn(
+                      'relative flex h-auto w-full items-start justify-start gap-3 px-2 pt-1.5 pb-3 text-left font-normal whitespace-normal text-ink [&_svg]:size-auto',
+                      active && 'bg-primary/5',
+                    )}
                   >
                     {content}
-                  </button>
+                  </Button>
                 ) : (
                   <div className="relative flex gap-3 px-2 pt-1.5 pb-3">{content}</div>
                 )}

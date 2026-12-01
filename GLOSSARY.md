@@ -38,6 +38,18 @@ _Tránh_: phiếu nhập kho NCC, receipt (trong UI)
 Số hàng đã hứa cho nhóm đơn đang chờ lấy, tính theo SKU × kho (không theo ô); hàng giữ chỗ không bán hay hứa cho đơn khác.
 _Tránh_: allocated, khoá tồn
 
+**Vật tư**:
+Một loại đồ dùng để đóng gói (thùng carton, túi niêm phong, vật liệu chống sốc, túi zip), có mã cố định như `CTN-003`; thông tin vật tư dùng chung cho mọi kho.
+_Tránh_: vật liệu (khi nói về một mã cụ thể), material (trong UI)
+
+**Tồn vật tư**:
+Số lượng của một vật tư tại một kho, chia ba ngăn: mới, tái sử dụng, nội bộ. Đóng gói chỉ lấy tồn vật tư của kho đang đóng nhóm đơn đó.
+_Tránh_: tồn vật liệu, stock (trong UI)
+
+**Chuyển kho vật tư**:
+Đưa một số vật tư từ kho này sang kho khác, không kèm phiếu nhà cung cấp; tổng tồn vật tư mọi kho không đổi.
+_Tránh_: điều chuyển, nhập kho nội bộ
+
 ## Lấy hàng
 
 **Lượt lấy**:
@@ -117,15 +129,15 @@ _Tránh_: primitive (trong UI), hình khối
 ## Vận chuyển và hoàn
 
 **Cân thật**:
-Khối lượng kiện đọc trên cân lúc niêm phong (kg). Chưa cân thì dùng cân ước tính = hàng + vỏ + vật tư chèn.
+Khối lượng kiện đọc trên cân lúc niêm phong (kg). Chưa cân thì dùng cân ước tính = hàng + vỏ + vật tư chèn. Nhãn trên màn hình: **Nặng thật**.
 _Tránh_: trọng lượng thực, actual weight (trong UI)
 
 **Cân quy đổi**:
-Khối lượng theo thể tích của kiện = dài × rộng × cao **ngoài** (cm) ÷ hệ số chia khối, đổi ra kg.
-_Tránh_: thể tích ước tính, CBM, m³, trọng lượng thể tích
+Khối lượng theo thể tích của kiện = dài × rộng × cao **ngoài** (cm) ÷ hệ số chia khối, đổi ra kg. Chỉ dùng để tính; màn hình **không hiện** số này (dễ hiểu nhầm là sức chứa của thùng) mà hiện **kích thước thùng** (cm), kèm câu "thùng to so với hàng — phí tính theo kích thước" khi nó lớn hơn cân thật.
+_Tránh_: thể tích ước tính, CBM, m³, trọng lượng thể tích, sức chứa
 
 **Cân tính cước**:
-Số lớn hơn giữa cân thật và cân quy đổi, làm tròn lên bậc của hãng (GHN 500 g); hãng thu tiền theo số này.
+Số lớn hơn giữa cân thật và cân quy đổi, làm tròn lên bậc của hãng (GHN 500 g); hãng thu tiền theo số này. Nhãn trên màn hình: **Tính phí ship theo**.
 _Tránh_: cân tính phí, billable weight (trong UI)
 
 **Hệ số chia khối**:

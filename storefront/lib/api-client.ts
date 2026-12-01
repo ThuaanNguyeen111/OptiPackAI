@@ -62,7 +62,9 @@ export async function uploadAdminImage(file: File) {
   const form = new FormData()
   form.append('file', file)
   const result = await request<{ url: string }>('/storefront/admin/images', { method: 'POST', body: form })
-  return `${API_URL.replace(/\/$/, '')}${result.url}`
+  // Lưu đường dẫn tương đối: DB dùng chung giữa máy dev và production, link tuyệt đối localhost sẽ hỏng trên web thật.
+  // next.config.ts chuyển /storefront/images/* sang API.
+  return result.url
 }
 
 export async function registerCustomer(input: { name: string; email: string; password: string; phone?: string }) {

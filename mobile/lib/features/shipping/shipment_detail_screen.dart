@@ -7,6 +7,7 @@ import '../../core/format/units.dart';
 import '../../core/json.dart';
 import '../../core/network/api_client.dart';
 import '../../shared/admin_kit.dart';
+import '../../shared/status_colors.dart';
 import '../../shared/widgets.dart';
 import '../auth/auth_models.dart';
 import '../history/history_screen.dart';
@@ -45,12 +46,13 @@ String humanCarrierError(String text) => text.replaceFirst(RegExp(r'^[A-Z][A-Z0-
 bool hasUnbookedParcels(List<Map<String, dynamic>> parcels) => parcels.any(
     (p) => pickString(p, ['carrierOrderCode']).isEmpty || pickString(p, ['carrierStatus']) == 'cancel');
 
-/// AOFP-358 — 3 số cân hãng dùng (thay "thể tích m³"): cân thật (chưa cân thì ước tính),
-/// cân quy đổi, cân tính cước. Chỉ cộng số BE trả, không tự tính từ kích thước thùng.
-({double actualKg, bool actualIsEstimate, double volumetricKg, double billableKg}) planTotals(
-    Map<String, dynamic>? plan) {
+/// AOFP-358 — thay "thể tích m³": nặng thật (chưa cân thì ước tính), kích thước thùng từng kiện,
+/// số kg tính phí ship. Cân lấy số BE trả, không tự tính từ kích thước thùng.
+({double actualKg, bool actualIsEstimate, double volumetricKg, double billableKg, List<String> boxSizes})
+    planTotals(Map<String, dynamic>? plan) {
   var actualKg = 0.0, volumetricG = 0.0, billableG = 0.0;
   var estimate = false;
+  final boxSizes = <String>[];
   if (plan?['parcels'] case final List parcels) {
     for (final item in parcels) {
       final p = asMap(item);
@@ -63,17 +65,29 @@ bool hasUnbookedParcels(List<Map<String, dynamic>> parcels) => parcels.any(
       }
       volumetricG += pickDouble(p, ['volumetricWeightG']);
       billableG += pickDouble(p, ['billableWeightG']);
+      final outer = asMap(asMap(p?['box'])?['outerMm']);
+      boxSizes.add(formatDimsCm(mmToCm(pickDouble(outer, ['lengthMm'])), mmToCm(pickDouble(outer, ['widthMm'])),
+          mmToCm(pickDouble(outer, ['heightMm']))));
     }
   }
-  return (actualKg: actualKg, actualIsEstimate: estimate, volumetricKg: gToKg(volumetricG), billableKg: gToKg(billableG));
+  return (
+    actualKg: actualKg,
+    actualIsEstimate: estimate,
+    volumetricKg: gToKg(volumetricG),
+    billableKg: gToKg(billableG),
+    boxSizes: boxSizes,
+  );
 }
 
-/// "Cân thật 1,02 kg (ước tính) · quy đổi 4,8 kg · tính cước 5 kg (theo cân quy đổi)".
+/// "Nặng thật 1,02 kg (ước tính) · thùng 40 × 30 × 20 cm · tính phí ship theo 5 kg — thùng to so với hàng…".
+/// Không hiện số "cân quy đổi" (kg tính từ thể tích) vì dễ hiểu nhầm là sức chứa của thùng.
 String planWeightsLine(Map<String, dynamic>? plan) {
   final t = planTotals(plan);
-  return 'Cân thật ${formatKg(t.actualKg)}${t.actualIsEstimate ? ' (ước tính)' : ''}'
-      ' · quy đổi ${formatKg(t.volumetricKg)}'
-      ' · tính cước ${formatKg(t.billableKg)}${t.volumetricKg > t.actualKg ? ' (theo cân quy đổi)' : ''}';
+  final boxes = t.boxSizes.length > 1 ? '${t.boxSizes.length} kiện ${t.boxSizes.join(', ')}' : 'thùng ${t.boxSizes.join()}';
+  return 'Nặng thật ${formatKg(t.actualKg)}${t.actualIsEstimate ? ' (ước tính)' : ''}'
+      ' · $boxes'
+      ' · tính phí ship theo ${formatKg(t.billableKg)}'
+      '${t.volumetricKg > t.actualKg ? ' — thùng to so với hàng, phí tính theo kích thước' : ''}';
 }
 
 class _Detail {
@@ -217,7 +231,7 @@ class _ShipmentDetailScreenState extends ConsumerState<ShipmentDetailScreen> {
         mono: true,
         title: pickString(s, ['shipmentCode']),
         pills: [
-          Pill(status?.label ?? pickString(s, ['status']), AppColors.primary),
+          Pill(status?.label ?? pickString(s, ['status']), shipmentStatusColor(pickString(s, ['status']))),
           if (overdue) Pill('Quá hạn giao', AppColors.danger),
         ],
         lines: [

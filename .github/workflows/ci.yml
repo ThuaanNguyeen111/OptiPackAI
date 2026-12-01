@@ -134,12 +134,10 @@ jobs:
         working-directory: fe
         run: npm test
 
-      # TẠM continue-on-error: bản UI vừa merge từ feature/viet_ui còn 9 lỗi
-      # + 3 cảnh báo ESLint có sẵn (set-state-in-effect, react-refresh...).
-      # Bỏ cờ này ngay khi dọn xong để lint FE thật sự chặn được PR.
+      # Gồm cả luật giao diện của issue #240 (fe/eslint.ui-rules.js). Lint lỗi thì
+      # job này đỏ; job "image" cần nó nên trên main sẽ không build và deploy.
       - name: Lint
         working-directory: fe
-        continue-on-error: true
         run: npm run lint
 
   storefront:

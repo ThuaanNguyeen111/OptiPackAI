@@ -1,6 +1,6 @@
 import { useAbortPrevious } from '../hooks/useAbortPrevious'
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   AlertTriangle,
   Clock3,
@@ -32,15 +32,17 @@ import { Card } from '../components/ui/Card'
 import { EmptyState } from '../components/ui/EmptyState'
 import { Input, NumberInput } from '../components/ui/Input'
 import { PageHeader } from '../components/ui/PageHeader'
-import { Spinner } from '../components/ui/Spinner'
+import { Spinner, LoadingSkeleton } from '../components/ui/Spinner'
 import { StatusBadge } from '../components/ui/StatusBadge'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/Table'
+import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs'
 import { Tooltip } from '../components/ui/Tooltip'
 import { useToast } from '../components/ui/toast-context'
 import { useAuth } from '../context/use-auth'
 import { usePortal } from '../context/use-portal'
 import { cn } from '../lib/cn'
 import { formatApiError, isRequestCanceled } from '../lib/api'
+import { useShortageCount } from '../hooks/useShortageCount'
 import {
   isFullyInactiveGroup,
   isPartiallyCanceledGroup,
@@ -140,75 +142,70 @@ function platformLabel(platform: string): string {
   return platform
 }
 
-/** Ba trang tách riêng: toàn bộ nhóm, đơn hỏa tốc, nhóm thiếu hàng. */
-export type OrderGroupsView = 'all' | 'express' | 'shortage'
-
-const VIEW_TEXT: Record<
-  OrderGroupsView,
-  { title: [string, string]; hint: [string, string]; empty: [string, string] }
-> = {
-  all: {
-    title: ['Nhóm đơn', 'Order groups'],
-    hint: [
-      'Tiến độ từng nhóm đơn. Chọn một dòng để xem chi tiết hoặc đặt Hỏa tốc.',
-      'Progress of every order group. Select a row to view details or mark it Express.',
-    ],
-    empty: ['Chưa có nhóm đơn', 'No order groups yet'],
-  },
-  express: {
-    title: ['Đơn hỏa tốc', 'Express orders'],
-    hint: [
-      'Chỉ các nhóm Hỏa tốc, kèm hạn đóng gói. Nhóm quá hạn nằm trên cùng.',
-      'Express groups only, with packaging deadlines. Overdue groups come first.',
-    ],
-    empty: ['Không có đơn hỏa tốc', 'No express orders'],
-  },
-  shortage: {
-    title: ['Thiếu hàng', 'Stock shortage'],
-    hint: [
-      'Nhóm không giữ đủ tồn kho và nhóm đang chờ duyệt vì báo thiếu khi lấy hàng.',
-      'Groups short of reserved stock, plus groups awaiting review after a missing-item report.',
-    ],
-    empty: ['Không có nhóm nào thiếu hàng', 'No groups are short of stock'],
-  },
-}
-
 const AWAITING_REVIEW = 'partial_needs_review'
 
-function belongsToView(group: OrderGroup, view: OrderGroupsView): boolean {
-  if (view === 'express') return group.orderPriority === 'express'
-  if (view === 'shortage') {
-    return group.stockShortage || group.fulfillmentStatus === AWAITING_REVIEW
+/** Tab trạng thái xử lý nội bộ, xếp theo thứ tự của luồng. Nhãn ngắn để 13 tab nằm một dòng từ bề ngang 1366 px. */
+const STATUS_TABS: { status: string; label: [string, string] }[] = [
+  { status: 'awaiting_packaging', label: ['Đơn mới', 'New'] },
+  { status: 'picking', label: ['Đang lấy hàng', 'Picking'] },
+  { status: AWAITING_REVIEW, label: ['Chờ quyết định', 'Partial review'] },
+  { status: 'picked', label: ['Đã lấy xong', 'Picked'] },
+  { status: 'pending_approval', label: ['Chờ chấp nhận', 'Plan to accept'] },
+  { status: 'approved_for_packing', label: ['Đang đóng gói', 'Packing'] },
+  { status: 'packed', label: ['Đã đóng gói', 'Packed'] },
+  { status: 'shipped', label: ['Đã giao vận', 'Shipped'] },
+  { status: 'delivered', label: ['Đã giao', 'Delivered'] },
+  { status: 'returning', label: ['Chờ duyệt trả', 'Return pending'] },
+  { status: 'returned', label: ['Hoàn hàng', 'Returned'] },
+  { status: 'canceled', label: ['Đã hủy', 'Canceled'] },
+]
+const ALL_TAB = 'all'
+
+/** Bộ lọc của trang, lưu trên địa chỉ: `?status=picking&express=1&shortage=1`. */
+type GroupFilter = { status: string | null; express: boolean; shortage: boolean }
+
+function readFilter(params: URLSearchParams): GroupFilter {
+  const status = params.get('status')
+  return {
+    status: STATUS_TABS.some((tab) => tab.status === status) ? status : null,
+    express: params.get('express') === '1',
+    shortage: params.get('shortage') === '1',
   }
-  return true
 }
 
-/** BE không lọc được "thiếu tồn HOẶC chờ duyệt" nên trang Thiếu hàng gọi 2 lần rồi gộp. */
-async function fetchViewGroups(
-  view: OrderGroupsView,
+/** "Thiếu hàng" = thiếu tồn HOẶC đang chờ duyệt vì báo thiếu lúc lấy. */
+function isShortage(group: OrderGroup): boolean {
+  return group.stockShortage || group.fulfillmentStatus === AWAITING_REVIEW
+}
+
+/** BE không lọc được "thiếu tồn HOẶC chờ duyệt" nên lọc Thiếu hàng ở tab Tất cả gọi 2 lần rồi gộp. */
+async function fetchGroups(
+  filter: GroupFilter,
   signal: AbortSignal,
   extra: ListOrderGroupsParams = {},
 ): Promise<OrderGroup[]> {
-  if (view === 'express') {
-    return listOrderGroups({ ...extra, order_priority: 'express' }, { signal })
+  const params: ListOrderGroupsParams = {
+    ...extra,
+    ...(filter.status ? { fulfillment_status: filter.status } : {}),
+    ...(filter.express ? { order_priority: 'express' } : {}),
   }
-  if (view === 'shortage') {
-    // Tìm theo mã: BE tìm một lần rồi lọc lại ở đây.
-    if (extra.q) {
-      const found = await listOrderGroups(extra, { signal })
-      return found.filter((g) => belongsToView(g, view))
-    }
-    const [short, review] = await Promise.all([
-      listOrderGroups({ ...extra, stock_shortage: true }, { signal }),
-      listOrderGroups({ ...extra, fulfillment_status: AWAITING_REVIEW }, { signal }),
-    ])
-    const seen = new Set(review.map((g) => g.id))
-    return [...review, ...short.filter((g) => !seen.has(g.id))]
+  // Tab "Thiếu, chờ quyết định" vốn đã thuộc nhóm thiếu hàng, không cần lọc thêm.
+  if (!filter.shortage || filter.status === AWAITING_REVIEW) return listOrderGroups(params, { signal })
+  // Tìm theo mã: BE tìm một lần rồi lọc lại ở đây.
+  if (params.q) {
+    const found = await listOrderGroups(params, { signal })
+    return found.filter(isShortage)
   }
-  return listOrderGroups(extra, { signal })
+  if (filter.status) return listOrderGroups({ ...params, stock_shortage: true }, { signal })
+  const [short, review] = await Promise.all([
+    listOrderGroups({ ...params, stock_shortage: true }, { signal }),
+    listOrderGroups({ ...params, fulfillment_status: AWAITING_REVIEW }, { signal }),
+  ])
+  const seen = new Set(review.map((g) => g.id))
+  return [...review, ...short.filter((g) => !seen.has(g.id))]
 }
 
-export function OrderGroupsPage({ view = 'all' }: { view?: OrderGroupsView }) {
+export function OrderGroupsPage() {
   const { locale } = usePortal()
   const { session } = useAuth()
   const vi = locale === 'vi'
@@ -226,8 +223,12 @@ export function OrderGroupsPage({ view = 'all' }: { view?: OrderGroupsView }) {
   const canRecheck =
     role === UserRole.ADMIN || role === UserRole.STORE_OWNER
   const canRelease = role === UserRole.ADMIN
-  const text = VIEW_TEXT[view]
-  const pageTitle = text.title[vi ? 0 : 1]
+  const [searchParams, setSearchParams] = useSearchParams()
+  const filterKey = searchParams.toString()
+  const filter = useMemo(() => readFilter(new URLSearchParams(filterKey)), [filterKey])
+  const filtered = Boolean(filter.status || filter.express || filter.shortage)
+  const shortageCount = useShortageCount(true)
+  const pageTitle = vi ? 'Nhóm đơn' : 'Order groups'
 
   const [groups, setGroups] = useState<OrderGroup[]>([])
   const [loading, setLoading] = useState(true)
@@ -239,7 +240,6 @@ export function OrderGroupsPage({ view = 'all' }: { view?: OrderGroupsView }) {
   const [deadlineHours, setDeadlineHours] = useState('4')
   const [savings, setSavings] = useState<PackagingMaterialsSavings | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
-  const [hideDemo, setHideDemo] = useState(false)
   const [remoteGroups, setRemoteGroups] = useState<OrderGroup[] | null>(null)
   const [remoteSearching, setRemoteSearching] = useState(false)
   const [inlineTimeline, setInlineTimeline] = useState<HistoryItem[]>([])
@@ -247,15 +247,36 @@ export function OrderGroupsPage({ view = 'all' }: { view?: OrderGroupsView }) {
   const [inlineTimelineOpen, setInlineTimelineOpen] = useState(false)
   const [timelineTick, setTimelineTick] = useState(0)
 
+  // Màn hẹp thì hàng tab cuộn ngang: tab đang chọn (kể cả khi mở từ link) phải luôn nhìn thấy.
+  const tabsRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const reveal = () =>
+      tabsRef.current
+        ?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+        ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+    reveal()
+    // Phông web tải xong làm chữ rộng thêm, nên phải cuộn lại một lần.
+    void document.fonts?.ready.then(reveal)
+  }, [filter.status])
+
   const nextSignal = useAbortPrevious()
   const { toast } = useToast()
+
+  function applyFilter(next: GroupFilter): void {
+    const params = new URLSearchParams()
+    if (next.status) params.set('status', next.status)
+    if (next.express) params.set('express', '1')
+    if (next.shortage) params.set('shortage', '1')
+    setRemoteGroups(null)
+    setSearchParams(params, { replace: true })
+  }
 
   const load = useCallback(async () => {
     const signal = nextSignal()
     setLoading(true)
     setError(null)
     try {
-      const rows = await fetchViewGroups(view, signal, hideDemo ? { hide_demo: true } : {})
+      const rows = await fetchGroups(filter, signal)
       setGroups(rows)
       setSelectedId((prev) => {
         if (prev && rows.some((g) => g.id === prev)) return prev
@@ -268,7 +289,7 @@ export function OrderGroupsPage({ view = 'all' }: { view?: OrderGroupsView }) {
     } finally {
       if (!signal.aborted) setLoading(false)
     }
-  }, [view, nextSignal, hideDemo])
+  }, [filter, nextSignal])
 
   useEffect(() => {
     let cancelled = false
@@ -385,7 +406,7 @@ export function OrderGroupsPage({ view = 'all' }: { view?: OrderGroupsView }) {
     const controller = new AbortController()
     const timer = window.setTimeout(() => {
       setRemoteSearching(true)
-      void fetchViewGroups(view, controller.signal, { q: query, ...(hideDemo ? { hide_demo: true } : {}) })
+      void fetchGroups(filter, controller.signal, { q: query })
         .then((rows) => {
           if (!cancelled) setRemoteGroups(rows)
         })
@@ -401,7 +422,7 @@ export function OrderGroupsPage({ view = 'all' }: { view?: OrderGroupsView }) {
       controller.abort()
       window.clearTimeout(timer)
     }
-  }, [searchQuery, localVisibleGroups.length, view, hideDemo])
+  }, [searchQuery, localVisibleGroups.length, filter])
 
   async function applyPriority(priority: OrderPriority): Promise<void> {
     if (!detail) return
@@ -425,8 +446,8 @@ export function OrderGroupsPage({ view = 'all' }: { view?: OrderGroupsView }) {
             ? vi ? 'Đã đánh dấu Hỏa tốc.' : 'Marked as Express.'
             : vi ? 'Đã chuyển về đơn thường.' : 'Set back to Normal.',
       })
-      // Chuyển về thường thì nhóm không còn thuộc trang Hỏa tốc.
-      if (view === 'express') await load()
+      // Chuyển về thường thì nhóm không còn khớp bộ lọc Hỏa tốc.
+      if (filter.express) await load()
     } catch (err: unknown) {
       setActionError(formatApiError(err))
     } finally {
@@ -443,10 +464,9 @@ export function OrderGroupsPage({ view = 'all' }: { view?: OrderGroupsView }) {
         ]}
       />
 
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden bg-surface-sunken portal-gutter py-6">
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto bg-surface-sunken portal-gutter py-6 lg:overflow-hidden">
         <PageHeader
           title={pageTitle}
-          description={text.hint[vi ? 0 : 1]}
           actions={
             <Button variant="secondary" loading={loading} icon={<RefreshCw />} onClick={() => void load()}>
               {vi ? 'Tải lại' : 'Refresh'}
@@ -454,104 +474,135 @@ export function OrderGroupsPage({ view = 'all' }: { view?: OrderGroupsView }) {
           }
         />
 
-        {/* Số liệu nhanh */}
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge tone="neutral" className="gap-1.5">
-            <Layers aria-hidden className="size-3.5" />
-            {vi ? `${stats.total} nhóm` : `${stats.total} groups`}
-          </Badge>
-          {view === 'all' ? (
-            <Badge tone="warning" className="gap-1.5">
-              <Zap aria-hidden className="size-3.5" />
-              {vi ? `${stats.express} hỏa tốc` : `${stats.express} express`}
-            </Badge>
-          ) : null}
-          {stats.overdue > 0 ? (
-            <Badge tone="danger" className="gap-1.5">
-              <AlertTriangle aria-hidden className="size-3.5" />
-              {vi ? `${stats.overdue} quá hạn` : `${stats.overdue} overdue`}
-            </Badge>
-          ) : null}
-          {stats.shortage > 0 ? (
-            <Badge tone="warning" className="gap-1.5">
-              <AlertTriangle aria-hidden className="size-3.5" />
-              {vi ? `${stats.shortage} thiếu hàng` : `${stats.shortage} stock short`}
-            </Badge>
-          ) : null}
-          {view === 'shortage' && stats.review > 0 ? (
-            <Badge tone="danger">
-              {vi ? `${stats.review} chờ duyệt lấy thiếu` : `${stats.review} awaiting review`}
-            </Badge>
-          ) : null}
-          {view === 'all' && savings ? (
-            <Tooltip
-              content={
-                vi
-                  ? `Tái sử dụng ${String(savings.reuseRate)}% · theo gợi ý ${String(savings.recommendationFollowRate)}%`
-                  : `Reuse ${String(savings.reuseRate)}% · followed rec ${String(savings.recommendationFollowRate)}%`
-              }
-            >
-              <span tabIndex={0} className="inline-flex rounded-full">
-                <Badge tone="success">
-                  {vi
-                    ? `Tiết kiệm bao bì ${savings.totalSavingVnd.toLocaleString('vi-VN')}₫`
-                    : `Pack savings ${savings.totalSavingVnd.toLocaleString('en-US')}₫`}
-                </Badge>
-              </span>
-            </Tooltip>
-          ) : null}
-        </div>
+        {/* Thu hẹp danh sách theo hai tầng: trạng thái (tab một dòng), rồi tìm kiếm và bộ lọc ngay bên dưới. */}
+        <div className="flex shrink-0 flex-col gap-3">
+          <Tabs
+            ref={tabsRef}
+            value={filter.status ?? ALL_TAB}
+            onValueChange={(value) => applyFilter({ ...filter, status: value === ALL_TAB ? null : value })}
+            className="gap-0"
+          >
+            <TabsList className="gap-3 *:text-xs 2xl:gap-5 2xl:*:text-sm" aria-label={vi ? 'Trạng thái nhóm đơn' : 'Group status'}>
+              <TabsTrigger value={ALL_TAB}>{vi ? 'Tất cả' : 'All'}</TabsTrigger>
+              {STATUS_TABS.map((tab) => (
+                <TabsTrigger key={tab.status} value={tab.status}>
+                  {tab.label[vi ? 0 : 1]}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
 
-        <div className="flex max-w-2xl flex-wrap items-center gap-3">
-          <div className="w-full max-w-md">
-          <Input
-            aria-label={vi ? 'Tìm nhóm đơn' : 'Search order groups'}
-            value={searchQuery}
-            onChange={(event) => setSearchQuery(event.target.value)}
-            placeholder={vi ? 'Tìm mã nhóm, mã đơn, người nhận…' : 'Search group, order, recipient…'}
-            prefix={<Search aria-hidden />}
-            suffix={remoteSearching ? <Spinner label={vi ? 'Đang tìm' : 'Searching'} /> : undefined}
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="w-full sm:w-80">
+              <Input
+                aria-label={vi ? 'Tìm nhóm đơn' : 'Search order groups'}
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                placeholder={vi ? 'Tìm mã nhóm, mã đơn, người nhận…' : 'Search group, order, recipient…'}
+                prefix={<Search aria-hidden />}
+                suffix={remoteSearching ? <Spinner label={vi ? 'Đang tìm' : 'Searching'} /> : undefined}
+              />
+            </div>
+            <div role="group" aria-label={vi ? 'Lọc thêm' : 'Extra filters'} className="flex flex-wrap items-center gap-2">
+              <Button
+                variant={filter.express ? 'primary' : 'secondary'}
+                aria-pressed={filter.express}
+                icon={<Zap />}
+                onClick={() => applyFilter({ ...filter, express: !filter.express })}
+              >
+                {vi ? 'Hỏa tốc' : 'Express'}
+              </Button>
+              <Button
+                variant={filter.shortage ? 'primary' : 'secondary'}
+                aria-pressed={filter.shortage}
+                icon={<AlertTriangle />}
+                onClick={() => applyFilter({ ...filter, shortage: !filter.shortage })}
+              >
+                {vi ? 'Thiếu hàng' : 'Shortage'}
+                {shortageCount ? ` (${String(shortageCount)})` : ''}
+              </Button>
+              {filtered ? (
+                <Button variant="link" onClick={() => applyFilter({ status: null, express: false, shortage: false })}>
+                  {vi ? 'Bỏ lọc' : 'Clear filters'}
+                </Button>
+              ) : null}
+            </div>
           </div>
-          {role === UserRole.ADMIN ? (
-            <label className="inline-flex items-center gap-2 text-sm text-ink">
-              <input type="checkbox" checked={hideDemo} onChange={(event) => setHideDemo(event.target.checked)} />
-              {vi ? 'Ẩn dữ liệu mẫu' : 'Hide sample data'}
-            </label>
-          ) : null}
         </div>
 
-        <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(300px,360px)]">
+        <div className="grid shrink-0 gap-4 lg:min-h-0 lg:flex-1 lg:shrink lg:grid-cols-[minmax(0,1fr)_minmax(300px,360px)]">
           {/* Danh sách */}
-          <Card className="flex min-h-0 flex-col overflow-hidden">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2.5">
-              <h2 className="text-sm font-semibold">{vi ? 'Danh sách nhóm' : 'Group list'}</h2>
-              <p className="text-xs text-ink-subtle">
-                {view === 'all'
-                  ? vi ? 'Chọn dòng để đặt Hỏa tốc' : 'Select a row to set Express'
-                  : vi ? 'Chọn dòng để xem chi tiết' : 'Select a row for details'}
-              </p>
+          <Card className="flex min-h-0 flex-col overflow-hidden max-lg:h-[32rem]">
+            <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2.5">
+              <h2 className="mr-1 text-sm font-semibold">{vi ? 'Danh sách nhóm' : 'Group list'}</h2>
+              <Badge tone="neutral" className="gap-1.5">
+                <Layers aria-hidden className="size-3.5" />
+                {vi ? `${stats.total} nhóm` : `${stats.total} groups`}
+              </Badge>
+              {!filter.express && stats.express > 0 ? (
+                <Badge tone="warning" className="gap-1.5">
+                  <Zap aria-hidden className="size-3.5" />
+                  {vi ? `${stats.express} hỏa tốc` : `${stats.express} express`}
+                </Badge>
+              ) : null}
+              {stats.overdue > 0 ? (
+                <Badge tone="danger" className="gap-1.5">
+                  <AlertTriangle aria-hidden className="size-3.5" />
+                  {vi ? `${stats.overdue} quá hạn` : `${stats.overdue} overdue`}
+                </Badge>
+              ) : null}
+              {stats.shortage > 0 ? (
+                <Badge tone="warning" className="gap-1.5">
+                  <AlertTriangle aria-hidden className="size-3.5" />
+                  {vi ? `${stats.shortage} thiếu hàng` : `${stats.shortage} stock short`}
+                </Badge>
+              ) : null}
+              {stats.review > 0 ? (
+                <Badge tone="danger">
+                  {vi ? `${stats.review} chờ duyệt lấy thiếu` : `${stats.review} awaiting review`}
+                </Badge>
+              ) : null}
+              {!filtered && savings ? (
+                <span className="ml-auto inline-flex">
+                  <Tooltip
+                    content={
+                      vi
+                        ? `Tái sử dụng ${String(savings.reuseRate)}% · theo gợi ý ${String(savings.recommendationFollowRate)}%`
+                        : `Reuse ${String(savings.reuseRate)}% · followed rec ${String(savings.recommendationFollowRate)}%`
+                    }
+                  >
+                    <span tabIndex={0} className="inline-flex rounded-full">
+                      <Badge tone="success">
+                        {vi
+                          ? `Tiết kiệm bao bì ${savings.totalSavingVnd.toLocaleString('vi-VN')}₫`
+                          : `Pack savings ${savings.totalSavingVnd.toLocaleString('en-US')}₫`}
+                      </Badge>
+                    </span>
+                  </Tooltip>
+                </span>
+              ) : null}
             </div>
 
             <div className="min-h-0 flex-1 overflow-auto">
               {loading ? (
-                <div className="flex items-center justify-center gap-2 py-16 text-sm text-ink-muted">
-                  <Spinner label="" />
-                  {vi ? 'Đang tải nhóm đơn…' : 'Loading order groups…'}
-                </div>
+                <LoadingSkeleton label={vi ? 'Đang tải nhóm đơn…' : 'Loading order groups…'} rows={6} className="p-4" />
               ) : error ? (
                 <Alert tone="danger" className="m-4">{error}</Alert>
               ) : groups.length === 0 && !searchQuery.trim() ? (
                 <EmptyState
                   className="m-4"
                   icon={<Package />}
-                  title={text.empty[vi ? 0 : 1]}
+                  title={
+                    filtered
+                      ? vi ? 'Không có nhóm nào khớp bộ lọc' : 'No groups match these filters'
+                      : vi ? 'Chưa có nhóm đơn' : 'No order groups yet'
+                  }
                   description={
-                    view === 'all'
-                      ? vi
+                    filtered
+                      ? undefined
+                      : vi
                         ? 'Nhóm được tạo khi hệ thống gộp đơn. Tải lại sau khi đồng bộ đơn.'
                         : 'Groups appear after consolidation. Refresh after syncing orders.'
-                      : undefined
                   }
                 />
               ) : visibleGroups.length === 0 ? (
@@ -560,7 +611,18 @@ export function OrderGroupsPage({ view = 'all' }: { view?: OrderGroupsView }) {
                     <Spinner size="md" />
                   </div>
                 ) : (
-                  <EmptyState className="m-4" icon={<Search />} title={vi ? 'Không tìm thấy nhóm đơn' : 'No matching groups'} />
+                  <EmptyState
+                    className="m-4"
+                    icon={<Search />}
+                    title={vi ? 'Không tìm thấy nhóm đơn' : 'No matching groups'}
+                    description={
+                      filtered
+                        ? vi
+                          ? 'Đang tìm trong bộ lọc đã chọn. Bấm "Bỏ lọc" để tìm trong mọi nhóm.'
+                          : 'Searching within the current filters. Clear filters to search every group.'
+                        : undefined
+                    }
+                  />
                 )
               ) : (
                 <Table stickyHeader containerClassName="" className="min-w-[640px] [&_td]:px-3 [&_th]:px-3">
@@ -570,10 +632,10 @@ export function OrderGroupsPage({ view = 'all' }: { view?: OrderGroupsView }) {
                       <TableHead>{vi ? 'Kênh' : 'Channel'}</TableHead>
                       <TableHead>{vi ? 'Trạng thái' : 'Status'}</TableHead>
                       <TableHead>
-                        {view === 'express'
-                          ? vi ? 'Hạn đóng gói' : 'Deadline'
-                          : view === 'shortage'
-                            ? vi ? 'Đang thiếu' : 'Missing'
+                        {filter.shortage
+                          ? vi ? 'Đang thiếu' : 'Missing'
+                          : filter.express
+                            ? vi ? 'Hạn đóng gói' : 'Deadline'
                             : vi ? 'Ưu tiên' : 'Priority'}
                       </TableHead>
                       <TableHead numeric>{vi ? 'Số đơn' : 'Orders'}</TableHead>
@@ -634,12 +696,7 @@ export function OrderGroupsPage({ view = 'all' }: { view?: OrderGroupsView }) {
                             </div>
                           </TableCell>
                           <TableCell>
-                            {view === 'express' ? (
-                              <span className={cn('text-xs whitespace-nowrap tabular-nums', g.isOverdue && 'font-semibold text-danger')}>
-                                {toIso(g.packagingDeadline) ? formatDateTime(toIso(g.packagingDeadline)!) : '—'}
-                                {g.isOverdue ? (vi ? ' · Quá hạn' : ' · Overdue') : ''}
-                              </span>
-                            ) : view === 'shortage' ? (
+                            {filter.shortage ? (
                               <div className="space-y-0.5 text-xs">
                                 {g.fulfillmentStatus === AWAITING_REVIEW ? (
                                   <p className="font-semibold text-danger">{vi ? 'Chờ duyệt lấy thiếu' : 'Awaiting review'}</p>
@@ -650,6 +707,11 @@ export function OrderGroupsPage({ view = 'all' }: { view?: OrderGroupsView }) {
                                   </p>
                                 ))}
                               </div>
+                            ) : filter.express ? (
+                              <span className={cn('text-xs whitespace-nowrap tabular-nums', g.isOverdue && 'font-semibold text-danger')}>
+                                {toIso(g.packagingDeadline) ? formatDateTime(toIso(g.packagingDeadline)!) : '—'}
+                                {g.isOverdue ? (vi ? ' · Quá hạn' : ' · Overdue') : ''}
+                              </span>
                             ) : g.isOverdue ? (
                               <Badge tone="danger" className="gap-1">
                                 <Zap aria-hidden className="size-3.5" />
@@ -697,21 +759,17 @@ export function OrderGroupsPage({ view = 'all' }: { view?: OrderGroupsView }) {
           </Card>
 
           {/* Chi tiết */}
-          <Card className="flex min-h-0 flex-col overflow-hidden">
+          <Card className="flex min-h-0 flex-col overflow-hidden max-lg:h-[32rem]">
             <div className="flex items-center gap-2 border-b border-line px-4 py-3">
               <span aria-hidden className="flex size-8 items-center justify-center rounded-md bg-warning-soft text-warning">
                 <Zap className="size-4" />
               </span>
               <div>
                 <h2 className="text-sm font-semibold">
-                  {view === 'express'
-                    ? vi ? 'Chi tiết đơn hỏa tốc' : 'Express detail'
-                    : vi ? 'Chi tiết nhóm' : 'Group detail'}
+                  {vi ? 'Chi tiết nhóm' : 'Group detail'}
                 </h2>
                 <p className="text-xs text-ink-subtle">
-                  {view === 'shortage'
-                    ? vi ? 'Nhóm đang thiếu hàng' : 'Group short of stock'
-                    : vi ? 'Chỉ Store Owner / Admin đặt Hỏa tốc' : 'Only Store Owner / Admin set Express'}
+                  {vi ? 'Chỉ Store Owner / Admin đặt Hỏa tốc' : 'Only Store Owner / Admin set Express'}
                 </p>
               </div>
             </div>
@@ -870,16 +928,14 @@ export function OrderGroupsPage({ view = 'all' }: { view?: OrderGroupsView }) {
                     }}
                   />
 
-                  {view === 'shortage' ? (
-                    detail.fulfillmentStatus === AWAITING_REVIEW ? (
-                      <Alert tone="danger">
-                        {vi
-                          ? 'Nhóm đang chờ quyết định "Giao phần có sẵn" hoặc "Lấy lại". Nhân viên đóng gói hoặc Admin quyết định ở màn Đóng gói.'
-                          : 'Awaiting "ship available" or "pick again". Packaging Staff or Admin decide on the Packing screen.'}
-                      </Alert>
-                    ) : null
-                  ) : (
-                    <>
+                  {detail.fulfillmentStatus === AWAITING_REVIEW ? (
+                    <Alert tone="danger">
+                      {vi
+                        ? 'Nhóm đang chờ quyết định "Giao phần có sẵn" hoặc "Lấy lại". Nhân viên đóng gói hoặc Admin quyết định ở màn Đóng gói.'
+                        : 'Awaiting "ship available" or "pick again". Packaging Staff or Admin decide on the Packing screen.'}
+                    </Alert>
+                  ) : null}
+
                       <dl className="rounded-lg border border-line p-3 text-sm">
                         <div className="flex items-start justify-between gap-2">
                           <dt className="inline-flex items-center gap-1 text-ink-subtle">
@@ -921,8 +977,6 @@ export function OrderGroupsPage({ view = 'all' }: { view?: OrderGroupsView }) {
                           </Button>
                         </div>
                       </div>
-                    </>
-                  )}
 
                   {actionError ? <Alert tone="danger">{actionError}</Alert> : null}
                 </div>

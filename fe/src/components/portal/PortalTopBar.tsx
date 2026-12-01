@@ -1,3 +1,4 @@
+import { cn } from '../../lib/cn'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   AlertTriangle,
@@ -22,6 +23,7 @@ import {
   type AppNotification,
   type NotificationType,
 } from '../../types/notifications'
+import { Button } from '../ui/Button'
 
 type PortalTopBarProps = {
   breadcrumbs: Array<{ label: string; to?: string }>
@@ -147,14 +149,15 @@ export function PortalTopBar({ breadcrumbs, warehouseControl }: PortalTopBarProp
 
   return (
     <header className="relative flex h-14 shrink-0 items-center gap-3 border-b border-line bg-topbar portal-gutter">
-      <button
-        type="button"
-        className="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-md border border-line text-ink-subtle hover:bg-surface-alt focus-visible:outline-2 focus-visible:outline-focus lg:hidden"
+      <Button
+        variant="secondary"
+        iconOnly
         onClick={() => setMobileNavOpen(true)}
         aria-label="Mở menu"
+        className="shrink-0 text-ink-subtle lg:hidden"
       >
         <Menu className="size-4" />
-      </button>
+      </Button>
 
       <nav className="hidden min-w-0 items-center gap-1.5 text-sm sm:flex">
         {breadcrumbs.map((crumb, i) => (
@@ -176,17 +179,17 @@ export function PortalTopBar({ breadcrumbs, warehouseControl }: PortalTopBarProp
           <div className="min-w-0 max-w-72 flex-1 sm:w-64">{warehouseControl}</div>
         ) : null}
         <div className="relative" ref={notifRef}>
-          <button
-            type="button"
+          <Button
+            variant="ghost"
             onClick={() => setNotifOpen((v) => !v)}
-            className={`relative flex size-9 cursor-pointer items-center justify-center rounded-md border transition-colors focus-visible:outline-2 focus-visible:outline-focus ${
-              notifOpen
-                ? 'border-primary bg-primary-soft text-primary'
-                : 'border-line bg-surface text-ink-subtle hover:bg-surface-alt hover:text-ink'
-            }`}
             aria-label="Thông báo"
             aria-expanded={notifOpen}
             title={vi ? 'Thông báo' : 'Notifications'}
+            className={cn('h-auto', `relative flex size-9 cursor-pointer items-center justify-center rounded-md border transition-colors focus-visible:outline-2 focus-visible:outline-focus ${
+              notifOpen
+                ? 'border-primary bg-primary-soft text-primary'
+                : 'border-line bg-surface text-ink-subtle hover:bg-surface-alt hover:text-ink'
+            }`)}
           >
             <Bell className="h-4 w-4" strokeWidth={1.75} />
             {unreadCount > 0 ? (
@@ -194,7 +197,7 @@ export function PortalTopBar({ breadcrumbs, warehouseControl }: PortalTopBarProp
                 {unreadCount > 99 ? '99+' : unreadCount}
               </span>
             ) : null}
-          </button>
+          </Button>
 
           {notifOpen ? (
             <div className="absolute right-0 z-50 mt-2 w-80 overflow-hidden rounded-lg border border-line bg-surface shadow-lg sm:w-96">
@@ -214,16 +217,17 @@ export function PortalTopBar({ breadcrumbs, warehouseControl }: PortalTopBarProp
                     </div>
                   </div>
                   {unreadCount > 0 ? (
-                    <button
-                      type="button"
+                    <Button
+                      variant="link"
+                      size="sm"
                       onClick={() => {
                         void markAllRead()
                       }}
-                      className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-primary hover:underline"
+                      className="text-xs"
                     >
                       <CheckCheck className="h-3 w-3" />
                       {vi ? 'Đọc tất cả' : 'Mark all'}
-                    </button>
+                    </Button>
                   ) : null}
                 </div>
 
@@ -243,18 +247,15 @@ export function PortalTopBar({ breadcrumbs, warehouseControl }: PortalTopBarProp
                       ],
                     ] as const
                   ).map(([key, label]) => (
-                    <button
+                    <Button
+                      variant={activeTab === key ? 'primary' : 'ghost'}
+                      size="sm"
                       key={key}
-                      type="button"
                       onClick={() => setActiveTab(key)}
-                      className={`flex-1 cursor-pointer rounded-md py-1 text-center transition-colors ${
-                        activeTab === key
-                          ? 'bg-surface font-semibold text-ink shadow-sm'
-                          : 'text-ink-muted hover:text-ink'
-                      }`}
+                      className="flex-1 text-xs"
                     >
                       {label}
-                    </button>
+                    </Button>
                   ))}
                 </div>
               </div>

@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import {
+import { IsMongoId,
   IsBoolean,
   IsInt,
   IsOptional,
@@ -101,4 +101,8 @@ export class StockInBagDto extends SupplierReceiptEvidenceDto {
   @IsOptional()
   @IsString({ message: 'note phải là chuỗi' })
   note?: string;
+  @ApiPropertyOptional({ description: 'AOFP-373 — kho nhận túi. Bỏ trống chỉ được khi hệ thống có đúng 1 kho đang dùng.' })
+  @IsOptional()
+  @IsMongoId({ message: 'warehouse_id phải là ObjectId hợp lệ' })
+  warehouse_id?: string;
 }

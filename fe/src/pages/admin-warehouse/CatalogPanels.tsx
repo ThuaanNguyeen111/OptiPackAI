@@ -41,7 +41,7 @@ import { ModelPicker } from '../../components/packing/ModelPicker'
 import { Checkbox } from '../../components/ui/Choice'
 import { Modal } from '../../components/ui/Modal'
 import { Select } from '../../components/ui/Select'
-import { Spinner } from '../../components/ui/Spinner'
+import { LoadingSkeleton } from '../../components/ui/Spinner'
 import { Input } from '../../components/ui/Input'
 import {
   Table,
@@ -55,6 +55,9 @@ import { formatApiError, getApiErrorCode } from '../../lib/api'
 import { useConfirm } from '../../components/ui/use-confirm'
 import { formatDimsCm, formatKg } from '../../utils/units'
 import type { CategoryRecord } from '../../types/warehouse-admin'
+
+// eslint-disable-next-line no-restricted-syntax -- giá trị mặc định của ô chọn màu sản phẩm (dữ liệu)
+const DEFAULT_SWATCH = '#000000'
 
 function matchesMasterSkuSearch(row: MasterSkuRecord, needle: string): boolean {
   if (!needle) return true
@@ -134,7 +137,7 @@ export function ColorsTab({
   const [rows, setRows] = useState<ColorRecord[]>([])
   const [code, setCode] = useState('')
   const [name, setName] = useState('')
-  const [hex, setHex] = useState('#000000')
+  const [hex, setHex] = useState(DEFAULT_SWATCH)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -191,7 +194,7 @@ export function ColorsTab({
         />
         <Input
           type="color"
-          value={/^#[0-9A-Fa-f]{6}$/.test(hex) ? hex : '#000000'}
+          value={/^#[0-9A-Fa-f]{6}$/.test(hex) ? hex : DEFAULT_SWATCH}
           onChange={(e) => setHex(e.target.value)}
         />
         <Button type="submit" disabled={busy || code.length < 2 || !name.trim()}>
@@ -238,7 +241,7 @@ function ColorRow({
   onError: (message: string) => void
 }) {
   const [name, setName] = useState(row.name)
-  const [hex, setHex] = useState(row.hex || '#000000')
+  const [hex, setHex] = useState(row.hex || DEFAULT_SWATCH)
   return (
     <TableRow>
       <TableCell className="font-medium text-ink">
@@ -256,7 +259,7 @@ function ColorRow({
           <Input
             className="h-7 w-10 p-0.5"
             type="color"
-            value={/^#[0-9A-Fa-f]{6}$/.test(hex) ? hex : '#000000'}
+            value={/^#[0-9A-Fa-f]{6}$/.test(hex) ? hex : DEFAULT_SWATCH}
             onChange={(e) => setHex(e.target.value)}
           />
           <Button
@@ -929,18 +932,21 @@ function ProductMasterDetailDialog({
   onClose: () => void
 }) {
   const [row, setRow] = useState<ProductMasterRow | null>(null)
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(Boolean(productId))
   const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
-    if (!productId) {
-      setRow(null)
-      setError(null)
-      return
-    }
-    let cancelled = false
-    setLoading(true)
+  // Đổi sản phẩm thì xoá dữ liệu cũ ngay trong lúc render.
+  const [shownId, setShownId] = useState(productId)
+  if (shownId !== productId) {
+    setShownId(productId)
+    setRow(null)
     setError(null)
+    setLoading(Boolean(productId))
+  }
+
+  useEffect(() => {
+    if (!productId) return
+    let cancelled = false
     void getProductMaster(productId)
       .then((data) => {
         if (!cancelled) setRow(data)
@@ -1019,10 +1025,7 @@ function ProductMasterDetailDialog({
       description={vi ? 'Thông tin đồng bộ từ sàn — chỉ xem.' : 'Synced from the marketplace — read only.'}
     >
       {loading ? (
-        <p className="flex items-center gap-2 text-sm text-ink-muted">
-          <Spinner label="" />
-          {vi ? 'Đang tải…' : 'Loading…'}
-        </p>
+        <LoadingSkeleton label={vi ? 'Đang tải…' : 'Loading…'} rows={4} />
       ) : error ? (
         <p className="text-sm text-danger">{error}</p>
       ) : (

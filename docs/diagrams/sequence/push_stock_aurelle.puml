@@ -1,23 +1,25 @@
 @startuml push_stock_aurelle
-' Source: marketplace-writeback.scheduler.ts (pushStock, every minute at second 30)
+' Source: marketplace-stock-push.controller.ts (POST /marketplace-writeback/stock/push, Admin / Store Owner)
 '         marketplace-stock-push.service.ts (pushAurelle)
-title Sequence Diagram - Push Stock to AURELLE
+'         marketplace-writeback.scheduler.ts (the same pushAurelle() also runs every minute at second 30)
+title Sequence Diagram <U+2013> Push Stock to AURELLE
 skinparam monochrome true
 skinparam shadowing false
 skinparam defaultFontName Arial
+skinparam defaultFontSize 11
 skinparam sequenceMessageAlign center
 autonumber "0:"
-participant "MarketplaceWritebackScheduler" as Cron
+actor "Admin / Store Owner" as User
+participant "MarketplaceStockPushController" as Ctrl
 participant "MarketplaceStockPushService" as Push
 participant "StockReservationService" as Stock
 participant "MarketplaceIntegrationService" as Integ
 participant "AurelleAdapter" as Adapter
 participant "AURELLE Website" as Aurelle
 
-
-[-> Cron : every minute (second 30)
-activate Cron
-Cron -> Push : pushAurelle()
+User -> Ctrl : POST /marketplace-writeback/stock/push (force)
+activate Ctrl
+Ctrl -> Push : pushAurelle(force)
 activate Push
 Push -> Integ : listConnectedShops(AURELLE)
 Integ --> Push : shops
@@ -25,7 +27,7 @@ loop each connected shop
   loop each active seller SKU
     Push -> Stock : availability(shopId, sellerSku)
     Stock --> Push : available quantity
-    opt quantity changed since last push
+    opt quantity changed or force
       Push -> Push : add to changes
     end
   end
@@ -36,10 +38,11 @@ loop each connected shop
     Adapter -> Aurelle : POST /product/stock/sellable/update
     Aurelle --> Adapter : result per SKU
     Adapter --> Push : results
-    Push -> Push : remember pushed quantities
+    Push -> Push : save pushed quantities
   end
 end
-Push --> Cron : pushed, unchanged, failed
+Push --> Ctrl : result
 deactivate Push
-deactivate Cron
+Ctrl --> User : 201 Created
+deactivate Ctrl
 @enduml

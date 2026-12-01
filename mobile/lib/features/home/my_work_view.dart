@@ -156,7 +156,7 @@ class _WorkListState extends ConsumerState<_WorkList> {
             padding: const EdgeInsets.only(bottom: 12),
             child: Text(
               'Không tìm được trên máy chủ, chỉ lọc trong danh sách đang có.',
-              style: TextStyle(color: AppColors.warning),
+              style: TextStyle(color: AppColors.warningText),
             ),
           ),
         if (groups.isEmpty && elsewhere.isEmpty)
@@ -266,12 +266,12 @@ class _GroupCard extends StatelessWidget {
               spacing: 6,
               runSpacing: 6,
               children: [
-                if (group.isExpress) const Pill('Hỏa tốc', Colors.deepOrange),
+                if (group.isExpress) Pill('Hỏa tốc', AppColors.express),
                 if (deadline != null)
                   Pill(deadline.text, switch (deadline.tone) {
                     DeadlineTone.late => AppColors.danger,
                     DeadlineTone.soon => AppColors.warning,
-                    DeadlineTone.ok => Colors.deepOrange,
+                    DeadlineTone.ok => AppColors.express,
                   }),
                 if (group.isOverdue) Pill('Quá hạn', AppColors.danger),
                 if (group.stockShortage) Pill('Thiếu hàng', AppColors.danger),

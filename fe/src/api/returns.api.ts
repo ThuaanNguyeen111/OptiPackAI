@@ -218,6 +218,8 @@ export type PackagingInspectInput = {
   grade: 'A' | 'B' | 'C'
   reuse_cycle_seen?: number
   old_label_removed?: boolean
+  /** AOFP-373 — kho nhận hàng hoàn (vật tư thu hồi vào kho này). */
+  warehouse_id?: string
 }
 
 export async function inspectReturn(

@@ -11,6 +11,7 @@ import { ThemeProvider } from '../hooks/theme-provider'
 import { writeSession } from '../lib/auth-storage'
 import { initialsOf } from '../lib/initials'
 import { buildNav } from '../lib/nav-config'
+import { FEATURE_VALUES } from '../lib/rbac'
 import { UserRole } from '../types/auth'
 
 const paths = (...args: Parameters<typeof buildNav>) => buildNav(...args).flatMap((g) => g.items.map((i) => i.to))
@@ -62,6 +63,71 @@ describe('buildNav', () => {
     expect(list).not.toContain('/app/shipping')
     expect(list.some((p) => p.startsWith('/app/admin'))).toBe(false)
     expect(groups.every((g) => g.items.length > 0)).toBe(true)
+  })
+})
+
+describe('nhóm Thiết lập của Admin', () => {
+  const toggle = () => screen.getByRole('button', { name: 'Thiết lập' })
+
+  it('mặc định đóng; bấm thì mở và nhớ lựa chọn', () => {
+    shell(UserRole.ADMIN, <Sidebar />, '/app/packing')
+    expect(toggle().getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByRole('link', { name: 'Phân quyền' })).toBeNull()
+
+    fireEvent.click(toggle())
+    expect(screen.getByRole('link', { name: 'Phân quyền' })).toBeTruthy()
+    expect(JSON.parse(localStorage.getItem('optipack-nav-groups') ?? '{}')).toEqual({ setup: true })
+  })
+
+  it('đang ở trang trong nhóm thì tự mở', () => {
+    shell(UserRole.ADMIN, <Sidebar />, '/app/admin/roles')
+    expect(toggle().getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByRole('link', { name: 'Phân quyền' }).getAttribute('aria-current')).toBe('page')
+  })
+
+  it('nhóm việc hằng ngày mở sẵn, đóng được như Thiết lập', () => {
+    shell(UserRole.ADMIN, <Sidebar />, '/app')
+    const orders = screen.getByRole('button', { name: 'Đơn hàng' })
+    expect(orders.getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByRole('link', { name: 'Trả hàng' })).toBeTruthy()
+
+    fireEvent.click(orders)
+    expect(orders.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByRole('link', { name: 'Trả hàng' })).toBeNull()
+  })
+
+  it('cuối menu là Thiết lập rồi tới Lịch sử thao tác', () => {
+    const groups = buildNav(UserRole.ADMIN, null)
+    expect(groups.slice(-2).map((g) => g.id)).toEqual(['setup', 'history'])
+    expect(groups.filter((g) => g.label).every((g) => g.icon)).toBe(true)
+  })
+
+  it('menu thu gọn hiện đủ mọi mục, kể cả mục thiết lập', () => {
+    shell(UserRole.ADMIN, <Sidebar />, '/app/packing')
+    fireEvent.click(screen.getByRole('button', { name: 'Thu gọn sidebar' }))
+    expect(screen.getByRole('link', { name: 'Phân quyền' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Thiết lập' })).toBeNull()
+    expect(localStorage.getItem('optipack-sidebar-collapsed')).toBe('1')
+  })
+})
+
+describe('icon menu', () => {
+  it('không có hai mục trùng icon trong cùng một menu (thu gọn chỉ còn icon)', () => {
+    for (const role of [UserRole.ADMIN, UserRole.STORE_OWNER]) {
+      const icons = buildNav(role, [...FEATURE_VALUES]).flatMap((g) => g.items.map((i) => i.icon))
+      expect(new Set(icons).size).toBe(icons.length)
+    }
+  })
+})
+
+describe('Báo cáo gộp vào Tổng quan', () => {
+  it('Admin và người xem được Tổng quan không còn mục Báo cáo', () => {
+    expect(paths(UserRole.ADMIN, null)).not.toContain('/app/analytics')
+    expect(paths(UserRole.STORE_OWNER, ['dashboard', 'analytics'])).toEqual(['/app'])
+  })
+
+  it('chỉ được cấp Báo cáo thì vẫn có mục menu để vào', () => {
+    expect(paths(UserRole.STORE_OWNER, ['analytics'])).toContain('/app/analytics')
   })
 })
 

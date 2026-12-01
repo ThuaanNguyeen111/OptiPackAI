@@ -1,6 +1,6 @@
 import type { PrimitiveSpec } from '../components/packing/scene/primitives'
 
-import { gToKg, mmToCm } from '../utils/units'
+import { formatDimsMmAsCm, gToKg, mmToCm } from '../utils/units'
 /** Khớp response `GET /order-groups/:groupId/packing-plan` — chỉ các field màn đóng gói đang đọc. */
 
 export type PackingMm = {
@@ -508,11 +508,13 @@ export interface PlanWeights {
   volumetricKg: number
   /** Tổng cân tính cước (kg) — số BE tính, hãng thu theo số này. */
   billableKg: number
-  /** Cân quy đổi lớn hơn cân thật → cước tính theo quy đổi. */
+  /** Cân quy đổi lớn hơn cân thật → thùng to so với hàng, phí ship tính theo kích thước. */
   byVolumetric: boolean
+  /** Kích thước ngoài từng kiện, "48 × 39 × 30 cm" — hiện thay cho số cân quy đổi (dễ hiểu hơn). */
+  boxSizes: string[]
 }
 
-/** AOFP-358 — 3 số cân của kế hoạch (thay ô "Thể tích ước tính (CBM)"); chỉ cộng số BE trả. */
+/** AOFP-358 — nặng thật · kích thước thùng · tính phí ship theo (thay ô "Thể tích ước tính (CBM)"); chỉ cộng số BE trả. */
 export function planWeights(plan: PackingPlan | null): PlanWeights {
   const parcels = plan?.parcels ?? []
   const actualKg = planWeightKg(plan)
@@ -523,5 +525,6 @@ export function planWeights(plan: PackingPlan | null): PlanWeights {
     volumetricKg,
     billableKg: gToKg(parcels.reduce((sum, p) => sum + p.billableWeightG, 0)),
     byVolumetric: volumetricKg > actualKg,
+    boxSizes: parcels.map((p) => formatDimsMmAsCm(p.box.outerMm.lengthMm, p.box.outerMm.widthMm, p.box.outerMm.heightMm)),
   }
 }

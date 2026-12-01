@@ -59,6 +59,9 @@ const FOLD_ANGLE = Math.PI * 0.97
  * gần miệng túi. Con trượt kéo kín khoá; bật gập thì sau đó nửa trên gập đôi xuống như khi gập túi
  * cho vào thùng.
  */
+// eslint-disable-next-line no-restricted-syntax -- màu vật liệu Three.js là dữ liệu của cảnh, không phải màu giao diện
+const ZIP_COLORS = { sheet: '#dbeafe', track: '#93c5fd', closed: '#2563eb', slider: '#1e3a8a' } as const
+
 function ZipBag({ widthM, lengthM, look }: { widthM: number; lengthM: number; look: MaterialLook }): ReactNode {
   const closed = useRef<Mesh>(null)
   const slider = useRef<Mesh>(null)
@@ -68,7 +71,7 @@ function ZipBag({ widthM, lengthM, look }: { widthM: number; lengthM: number; lo
   const halfLen = lengthM / 2
   // Toạ độ trong nửa trên (gốc ở nếp gập giữa túi).
   const zipY = halfLen - Math.min(0.025, lengthM * 0.12)
-  const color = look.color ?? '#dbeafe'
+  const color = look.color ?? ZIP_COLORS.sheet
   const opacity = look.opacity ?? 0.35
   useFrame((_, dt) => {
     const p = previewProgress(look, clock.tick(dt))
@@ -97,16 +100,16 @@ function ZipBag({ widthM, lengthM, look }: { widthM: number; lengthM: number; lo
         {/* Rãnh khoá còn mở. */}
         <mesh position={[0, zipY, 0]}>
           <boxGeometry args={[widthM, ZIP_BAND, ZIP_TRACK]} />
-          <meshStandardMaterial color="#93c5fd" transparent opacity={0.6} />
+          <meshStandardMaterial color={ZIP_COLORS.track} transparent opacity={0.6} />
         </mesh>
         {/* Phần đã kéo kín. */}
         <mesh ref={closed} position={[-half, zipY, 0]}>
           <boxGeometry args={[widthM, ZIP_BAND * 1.05, ZIP_TRACK * 1.4]} />
-          <meshStandardMaterial color="#2563eb" />
+          <meshStandardMaterial color={ZIP_COLORS.closed} />
         </mesh>
         <mesh ref={slider} position={[-half, zipY, 0]}>
           <boxGeometry args={[ZIP_BAND * 1.6, ZIP_BAND * 2.2, ZIP_TRACK * 3]} />
-          <meshStandardMaterial color="#1e3a8a" metalness={0.3} roughness={0.4} />
+          <meshStandardMaterial color={ZIP_COLORS.slider} metalness={0.3} roughness={0.4} />
         </mesh>
       </group>
     </group>

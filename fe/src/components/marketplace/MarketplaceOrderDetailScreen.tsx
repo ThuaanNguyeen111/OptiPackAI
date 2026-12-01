@@ -1,6 +1,8 @@
+import { PageHeader } from '../ui/PageHeader'
+import { cn } from '../../lib/cn'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { AlertTriangle, ArrowLeft, Layers, Loader2 } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Layers } from 'lucide-react'
 import { MarketplaceConsolidationBadge } from './MarketplaceConsolidationBadge'
 import { MarketplaceFulfillmentBlock } from './MarketplaceFulfillmentBlock'
 import { MarketplaceOrderStatusBadge } from './MarketplaceOrderStatusBadge'
@@ -23,6 +25,9 @@ import type { AppNotification } from '../../types/notifications'
 import { formatCurrency, formatDateTime } from '../../utils/format'
 import { displayRef } from '../../utils/displayRef'
 import { SellerCancelPanel } from '../orders/SellerCancelPanel'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/Table'
+import { Button } from '../ui/Button'
+import { Spinner } from '../ui/Spinner'
 
 function recipientSummary(order: MarketplaceOrderDetail, vi: boolean): string {
   const parts = [
@@ -289,7 +294,7 @@ export function MarketplaceOrderDetailScreen({
       <PortalTopBar
         breadcrumbs={breadcrumbs(orderLabel)}
       />
-      <main className="flex-1 overflow-auto bg-canvas portal-gutter py-6">
+      <main className="flex-1 overflow-auto bg-surface-sunken portal-gutter py-6">
         <div className="mx-auto max-w-5xl space-y-4">
           <Link
             to={listPath}
@@ -300,29 +305,29 @@ export function MarketplaceOrderDetailScreen({
           </Link>
 
           {!id ? (
-            <div className="rounded-xl border border-hairline bg-surface-1 p-6 text-sm text-ink-subtle">
+            <div className="rounded-lg border border-line bg-surface p-6 text-sm text-ink-subtle">
               {vi ? 'Thiếu mã đơn.' : 'Missing order id.'}
             </div>
           ) : loading ? (
             <div className="flex justify-center py-16">
-              <Loader2 className="h-6 w-6 animate-spin text-ink-subtle" />
+              <Spinner size="lg" className="text-ink-subtle" />
             </div>
           ) : error || !order ? (
-            <div className="rounded-xl border border-hairline bg-surface-1 p-6 text-sm text-ink-subtle">
+            <div className="rounded-lg border border-line bg-surface p-6 text-sm text-ink-subtle">
               {error ?? (vi ? 'Không tải được đơn.' : 'Could not load order.')}
               {errorCode === 'ORD_INVALID_ORDER_ID' ||
               errorCode === 'ORD_ORDER_NOT_FOUND' ? (
-                <p className="mt-2 text-[11px] text-ink-tertiary">{errorCode}</p>
+                <p className="mt-2 text-xs text-ink-tertiary">{errorCode}</p>
               ) : null}
             </div>
           ) : (
             <div className="grid gap-4 lg:grid-cols-3">
               <section className="space-y-4 lg:col-span-2">
-                <div className="rounded-xl border border-hairline bg-surface-1 p-5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h1 className="text-lg font-semibold text-ink">
-                      {displayOrderNumber(order)}
-                    </h1>
+                <div className="rounded-lg border border-line bg-surface p-5">
+                  <PageHeader
+                    title={displayOrderNumber(order)}
+                    titleExtra={
+                      <>
                     <MarketplaceOrderStatusBadge
                       status={order.status}
                       locale={locale}
@@ -340,10 +345,14 @@ export function MarketplaceOrderDetailScreen({
                       showOrderIds={false}
                       locale={locale}
                     />
-                  </div>
-                  <p className="mt-1 font-mono text-[11px] text-ink-tertiary">
-                    {order.platform} · shop {order.shopId}
-                  </p>
+                      </>
+                    }
+                    description={
+                      <span className="font-mono text-xs text-ink-tertiary">
+                        {order.platform} · shop {order.shopId}
+                      </span>
+                    }
+                  />
                   {siblings.length > 1 ? (
                     <div className="mt-3 space-y-2">
                       {groupCode ? (
@@ -363,10 +372,10 @@ export function MarketplaceOrderDetailScreen({
                             <Link
                               key={s.id}
                               to={detailPath(s.id)}
-                              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 font-mono text-[11px] transition-colors ${
+                              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 font-mono text-xs transition-colors ${
                                 s.id === order.id
-                                  ? 'border-[var(--ls-cta,#152D35)] bg-[color-mix(in_srgb,#D4ECDD_60%,white)] font-semibold text-[var(--ls-cta,#152D35)] dark:border-[var(--ls-cta,#D4ECDD)] dark:bg-[color-mix(in_srgb,var(--ls-cta,#D4ECDD)_14%,transparent)] dark:text-[var(--ls-cta,#D4ECDD)]'
-                                  : 'border-hairline bg-surface-2 text-ink-muted hover:border-primary/40'
+                                  ? 'border-primary bg-primary-soft font-semibold text-primary'
+                                  : 'border-line bg-surface-alt text-ink-muted hover:border-primary/40'
                               }`}
                             >
                               <span className="capitalize">{s.platform}</span>
@@ -389,8 +398,8 @@ export function MarketplaceOrderDetailScreen({
                   {order.needCancelConfirm ||
                   order.isCancelPending ||
                   cancelConfirmNotif ? (
-                    <div className="mt-3 flex gap-2.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2.5 text-[12px] text-rose-950 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-100">
-                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+                    <div className="mt-3 flex gap-2.5 rounded-lg border border-danger/40 bg-danger-soft px-3 py-2.5 text-xs text-danger">
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-danger" />
                       <div className="min-w-0 space-y-1">
                         <p className="font-semibold">
                           {cancelConfirmNotif?.title ||
@@ -399,12 +408,12 @@ export function MarketplaceOrderDetailScreen({
                               : 'Cancel confirmation required on Lazada')}
                         </p>
                         {cancelConfirmNotif?.message ? (
-                          <p className="leading-snug text-rose-900/90 dark:text-rose-100/90">
+                          <p className="leading-snug text-danger">
                             {cancelConfirmNotif.message}
                           </p>
                         ) : null}
                         {order.cancelTriggerTime ? (
-                          <p className="text-[11px] text-rose-800/80 dark:text-rose-200/80">
+                          <p className="text-xs text-danger">
                             {vi ? 'Thời điểm kích hoạt: ' : 'Triggered at: '}
                             {formatDateTime(
                               typeof order.cancelTriggerTime === 'string'
@@ -414,11 +423,11 @@ export function MarketplaceOrderDetailScreen({
                           </p>
                         ) : null}
                         {order.reverseOrderId ? (
-                          <p className="font-mono text-[11px] text-rose-800/80 dark:text-rose-200/80">
+                          <p className="font-mono text-xs text-danger">
                             {vi ? 'Mã yêu cầu hoàn' : 'Return request'} {displayRef(order.reverseOrderId)}
                           </p>
                         ) : null}
-                        <p className="text-[11px] text-rose-800/80 dark:text-rose-200/80">
+                        <p className="text-xs text-danger">
                           {vi
                             ? 'Phản hồi trên Lazada Seller Center trước hạn — hệ thống nội bộ không duyệt hủy thay sàn.'
                             : 'Respond in Lazada Seller Center before the deadline — this app does not approve cancels on the marketplace.'}
@@ -475,7 +484,7 @@ export function MarketplaceOrderDetailScreen({
                 </div>
 
                 {order.isConsolidated && order.consolidatedGroupId ? (
-                  <div className="rounded-xl border border-primary/25 bg-primary/5 p-5">
+                  <div className="rounded-lg border border-primary/25 bg-primary/5 p-5">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
                         <div className="flex items-center gap-2 text-sm font-medium text-ink">
@@ -491,12 +500,12 @@ export function MarketplaceOrderDetailScreen({
                               ? `Đơn gộp · ${siblings.length || '—'} đơn (cùng sàn)`
                               : `Grouped · ${siblings.length || '—'} (same platform)`}
                           {groupCode ? (
-                            <span className="rounded bg-white/80 px-1.5 py-0.5 font-mono text-[10px] text-ink-muted dark:bg-surface-1">
+                            <span className="rounded bg-surface/80 px-1.5 py-0.5 font-mono text-xs text-ink-muted">
                               {groupCode}
                             </span>
                           ) : null}
                         </div>
-                        <p className="mt-1 text-[11px] text-ink-muted">
+                        <p className="mt-1 text-xs text-ink-muted">
                           {platformIdsText}
                         </p>
                       </div>
@@ -510,48 +519,48 @@ export function MarketplaceOrderDetailScreen({
                       </Link>
                     </div>
 
-                    <p className="mt-3 rounded-lg border border-hairline bg-surface-1 px-3 py-2 text-xs text-ink">
+                    <p className="mt-3 rounded-lg border border-line bg-surface px-3 py-2 text-xs text-ink">
                       {recipientSummary(order, vi)}
                     </p>
 
                     {/* Platform tabs — click to see that marketplace's order detail */}
                     {platformsInGroup.length > 0 ? (
                       <div className="mt-3 flex flex-wrap gap-1.5">
-                        <button
-                          type="button"
+                        <Button
+                          variant="ghost"
                           onClick={() => setPlatformTab('all')}
-                          className={`inline-flex h-8 items-center rounded-md px-2.5 text-[11px] font-semibold transition-colors cursor-pointer ${
+                          className={cn('h-auto', `inline-flex h-8 items-center rounded-md px-2.5 text-xs font-semibold transition-colors cursor-pointer ${
                             platformTab === 'all'
-                              ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
-                              : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50 dark:bg-surface-1 dark:text-slate-300 dark:ring-slate-700'
-                          }`}
+                              ? 'bg-ink text-ink-inverse'
+                              : 'bg-surface text-ink-muted ring-1 ring-line hover:bg-surface-alt'
+                          }`)}
                         >
                           {vi ? 'Tất cả sàn' : 'All platforms'} ({siblings.length})
-                        </button>
+                        </Button>
                         {platformsInGroup.map((ch) => {
                           const count = siblings.filter(
                             (s) => s.platform.toLowerCase() === ch,
                           ).length
                           return (
-                            <button
+                            <Button
+                              variant="ghost"
                               key={ch}
-                              type="button"
                               onClick={() => setPlatformTab(ch)}
-                              className={`inline-flex h-8 items-center rounded-md px-2.5 text-[11px] font-semibold capitalize transition-colors cursor-pointer ${
+                              className={cn('h-auto', `inline-flex h-8 items-center rounded-md px-2.5 text-xs font-semibold capitalize transition-colors cursor-pointer ${
                                 platformTab === ch
-                                  ? 'bg-[color-mix(in_srgb,#D4ECDD_55%,white)] font-bold text-[var(--ls-cta,#152D35)] ring-1 ring-[var(--ls-cta,#152D35)] dark:bg-[color-mix(in_srgb,var(--ls-cta,#D4ECDD)_14%,transparent)] dark:text-[var(--ls-cta,#D4ECDD)] dark:ring-[var(--ls-cta,#D4ECDD)]'
-                                  : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50 dark:bg-surface-1 dark:text-slate-300 dark:ring-slate-700'
-                              }`}
+                                  ? 'bg-primary-soft font-bold text-primary ring-1 ring-primary'
+                                  : 'bg-surface text-ink-muted ring-1 ring-line hover:bg-surface-alt'
+                              }`)}
                             >
                               {ch} ({count})
-                            </button>
+                            </Button>
                           )
                         })}
                       </div>
                     ) : null}
 
                     {groupError ? (
-                      <p className="mt-3 text-xs text-error">{groupError}</p>
+                      <p className="mt-3 text-xs text-danger">{groupError}</p>
                     ) : (
                       <ul className="mt-3 space-y-2">
                         {visibleSiblings.map((sibling, index) => {
@@ -562,8 +571,8 @@ export function MarketplaceOrderDetailScreen({
                               <div
                                 className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2.5 text-sm ${
                                   current
-                                    ? 'border-primary/40 bg-surface-1 ring-1 ring-primary/20'
-                                    : 'border-hairline bg-surface-1'
+                                    ? 'border-primary/40 bg-surface ring-1 ring-primary/20'
+                                    : 'border-line bg-surface'
                                 } ${canceled ? 'opacity-80' : ''}`}
                               >
                                 <Link
@@ -582,7 +591,7 @@ export function MarketplaceOrderDetailScreen({
                                         : ' (this order)'
                                       : ''}
                                   </p>
-                                  <p className="mt-0.5 text-[11px] text-ink-subtle">
+                                  <p className="mt-0.5 text-xs text-ink-subtle">
                                     {vi ? 'Đơn' : 'Order'} {index + 1} ·{' '}
                                     {sibling.itemCount}{' '}
                                     {vi ? 'SP' : 'items'} ·{' '}
@@ -608,7 +617,7 @@ export function MarketplaceOrderDetailScreen({
                       </ul>
                     )}
 
-                    <p className="mt-3 text-[11px] leading-snug text-ink-subtle">
+                    <p className="mt-3 text-xs leading-snug text-ink-subtle">
                       {vi
                         ? 'BE gộp đơn khi cùng sàn và cùng khách/địa chỉ. Muốn nối nhóm khác sàn, dùng Liên kết tay ở trang Nhóm đơn.'
                         : 'BE groups orders that share platform, customer and address. Cross-platform groups are linked from the Order groups page.'}
@@ -617,177 +626,177 @@ export function MarketplaceOrderDetailScreen({
                 ) : (null
                 )}
 
-                <div className="rounded-xl border border-hairline bg-surface-1 p-5">
+                <div className="rounded-lg border border-line bg-surface p-5">
                   <h2 className="text-sm font-medium text-ink">
                     {vi ? 'Sản phẩm của đơn này' : 'Items on this order'}
-                    <span className="ml-2 font-mono text-[11px] font-normal text-ink-subtle">
+                    <span className="ml-2 font-mono text-xs font-normal text-ink-subtle">
                       ({order.platform} #{displayOrderNumber(order)})
                     </span>
                   </h2>
                   <div className="mt-3 overflow-x-auto">
-                    <table className="w-full text-sm">
-                      <thead>
-                        <tr className="border-b border-hairline text-ink-subtle">
-                          <th className="pb-2 text-left font-medium">SKU</th>
-                          <th className="pb-2 text-left font-medium">
+                    <Table className="w-full text-sm">
+                      <TableHeader>
+                        <TableRow className="border-b border-line text-ink-subtle">
+                          <TableHead className="pb-2 text-left font-medium">SKU</TableHead>
+                          <TableHead className="pb-2 text-left font-medium">
                             {vi ? 'Tên' : 'Name'}
-                          </th>
-                          <th className="pb-2 text-left font-medium">
+                          </TableHead>
+                          <TableHead className="pb-2 text-left font-medium">
                             {vi ? 'Trạng thái' : 'Status'}
-                          </th>
-                          <th className="pb-2 text-right font-medium">
+                          </TableHead>
+                          <TableHead className="pb-2 text-right font-medium">
                             {vi ? 'SL' : 'Qty'}
-                          </th>
-                          <th className="pb-2 text-right font-medium">
+                          </TableHead>
+                          <TableHead className="pb-2 text-right font-medium">
                             {vi ? 'Đơn giá' : 'Unit'}
-                          </th>
-                          <th className="pb-2 text-right font-medium">
+                          </TableHead>
+                          <TableHead className="pb-2 text-right font-medium">
                             {vi ? 'Thành tiền' : 'Line'}
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody>
+                          </TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
                         {order.items.map((item) => (
-                          <tr
+                          <TableRow
                             key={`${item.sku}::${item.status}::${item.platformOrderItemIds.join(',')}`}
-                            className="border-b border-hairline/50 last:border-0"
+                            className="border-b border-line/50 last:border-0"
                           >
-                            <td className="py-2 font-mono text-xs text-ink-tertiary">
+                            <TableCell className="py-2 font-mono text-xs text-ink-tertiary">
                               {item.sku}
-                            </td>
-                            <td className="py-2 text-ink">
+                            </TableCell>
+                            <TableCell className="py-2 text-ink">
                               {item.name}
                               {item.variation ? (
-                                <span className="mt-0.5 block text-[11px] text-ink-subtle">
+                                <span className="mt-0.5 block text-xs text-ink-subtle">
                                   {item.variation}
                                 </span>
                               ) : null}
-                            </td>
-                            <td className="py-2">
+                            </TableCell>
+                            <TableCell className="py-2">
                               <MarketplaceOrderStatusBadge
                                 status={item.status}
                                 locale={locale}
                               />
-                            </td>
-                            <td className="py-2 text-right text-ink-muted">
+                            </TableCell>
+                            <TableCell className="py-2 text-right text-ink-muted">
                               {item.quantity}
-                            </td>
-                            <td className="py-2 text-right font-mono text-ink-muted">
+                            </TableCell>
+                            <TableCell className="py-2 text-right font-mono text-ink-muted">
                               {formatCurrency(item.unitPrice, order.currency)}
-                            </td>
-                            <td className="py-2 text-right font-mono text-ink-muted">
+                            </TableCell>
+                            <TableCell className="py-2 text-right font-mono text-ink-muted">
                               {formatCurrency(item.lineTotal, order.currency)}
-                            </td>
-                          </tr>
+                            </TableCell>
+                          </TableRow>
                         ))}
-                      </tbody>
+                      </TableBody>
                       <tfoot>
-                        <tr>
-                          <td
+                        <TableRow>
+                          <TableCell
                             colSpan={5}
                             className="pt-3 text-right text-ink-subtle"
                           >
                             {vi ? 'Tổng đơn này' : 'This order'} ·{' '}
                             {order.itemCount} {vi ? 'dòng' : 'lines'}
-                          </td>
-                          <td className="pt-3 text-right font-mono font-medium text-ink">
+                          </TableCell>
+                          <TableCell className="pt-3 text-right font-mono font-medium text-ink">
                             {formatCurrency(
                               order.totalAmount,
                               order.currency,
                             )}
-                          </td>
-                        </tr>
+                          </TableCell>
+                        </TableRow>
                       </tfoot>
-                    </table>
+                    </Table>
                   </div>
                 </div>
 
                 {siblings.length > 1 ? (
-                  <div className="rounded-xl border border-[color-mix(in_srgb,var(--ls-cta,#152D35)_28%,transparent)] bg-[color-mix(in_srgb,#D4ECDD_40%,white)] p-5 dark:border-[color-mix(in_srgb,var(--ls-cta,#D4ECDD)_28%,transparent)] dark:bg-[color-mix(in_srgb,var(--ls-cta,#D4ECDD)_10%,transparent)]">
+                  <div className="rounded-lg border border-primary/28 bg-primary-soft p-5">
                     <h2 className="text-sm font-medium text-ink">
                       {vi
                         ? 'Toàn bộ sản phẩm trong nhóm gộp'
                         : 'All items in consolidated group'}
                       {groupCode ? (
-                        <span className="ml-2 font-mono text-[11px] font-normal text-ink-subtle">
+                        <span className="ml-2 font-mono text-xs font-normal text-ink-subtle">
                           {groupCode}
                         </span>
                       ) : null}
                     </h2>
-                    <p className="mt-1 text-[11px] text-ink-subtle">
+                    <p className="mt-1 text-xs text-ink-subtle">
                       {vi
                         ? 'Mỗi dòng gắn sàn và mã đơn tương ứng.'
                         : 'Each row is tagged with marketplace + that platform order ID.'}
                     </p>
                     <div className="mt-3 overflow-x-auto">
-                      <table className="w-full text-sm">
-                        <thead>
-                          <tr className="border-b border-hairline text-ink-subtle">
-                            <th className="pb-2 text-left font-medium">
+                      <Table className="w-full text-sm">
+                        <TableHeader>
+                          <TableRow className="border-b border-line text-ink-subtle">
+                            <TableHead className="pb-2 text-left font-medium">
                               {vi ? 'Sàn' : 'Channel'}
-                            </th>
-                            <th className="pb-2 text-left font-medium">
+                            </TableHead>
+                            <TableHead className="pb-2 text-left font-medium">
                               {vi ? 'Mã đơn' : 'Order'}
-                            </th>
-                            <th className="pb-2 text-left font-medium">SKU</th>
-                            <th className="pb-2 text-left font-medium">
+                            </TableHead>
+                            <TableHead className="pb-2 text-left font-medium">SKU</TableHead>
+                            <TableHead className="pb-2 text-left font-medium">
                               {vi ? 'Tên' : 'Name'}
-                            </th>
-                            <th className="pb-2 text-right font-medium">
+                            </TableHead>
+                            <TableHead className="pb-2 text-right font-medium">
                               {vi ? 'SL' : 'Qty'}
-                            </th>
-                            <th className="pb-2 text-right font-medium">
+                            </TableHead>
+                            <TableHead className="pb-2 text-right font-medium">
                               {vi ? 'Thành tiền' : 'Line'}
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody>
+                            </TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
                           {visibleGroupItems.map((row) => (
-                            <tr
+                            <TableRow
                               key={`${row.orderId}-${row.item.sku}-${row.item.platformOrderItemIds.join(',')}`}
-                              className="border-b border-hairline/50 last:border-0"
+                              className="border-b border-line/50 last:border-0"
                             >
-                              <td className="py-2 capitalize text-ink-muted">
+                              <TableCell className="py-2 capitalize text-ink-muted">
                                 {row.platform}
-                              </td>
-                              <td className="py-2">
+                              </TableCell>
+                              <TableCell className="py-2">
                                 <Link
                                   to={detailPath(row.orderId)}
-                                  className="font-mono text-xs font-semibold text-[var(--ls-cta,#152D35)] hover:underline dark:text-[var(--ls-cta,#D4ECDD)]"
+                                  className="font-mono text-xs font-semibold text-primary hover:underline"
                                 >
                                   #{row.orderNumber}
                                 </Link>
-                              </td>
-                              <td className="py-2 font-mono text-xs text-ink-tertiary">
+                              </TableCell>
+                              <TableCell className="py-2 font-mono text-xs text-ink-tertiary">
                                 {row.item.sku}
-                              </td>
-                              <td className="py-2 text-ink">
+                              </TableCell>
+                              <TableCell className="py-2 text-ink">
                                 {row.item.name}
                                 {row.item.variation ? (
-                                  <span className="mt-0.5 block text-[11px] text-ink-subtle">
+                                  <span className="mt-0.5 block text-xs text-ink-subtle">
                                     {row.item.variation}
                                   </span>
                                 ) : null}
-                              </td>
-                              <td className="py-2 text-right text-ink-muted">
+                              </TableCell>
+                              <TableCell className="py-2 text-right text-ink-muted">
                                 {row.item.quantity}
-                              </td>
-                              <td className="py-2 text-right font-mono text-ink-muted">
+                              </TableCell>
+                              <TableCell className="py-2 text-right font-mono text-ink-muted">
                                 {formatCurrency(
                                   row.item.lineTotal,
                                   row.currency,
                                 )}
-                              </td>
-                            </tr>
+                              </TableCell>
+                            </TableRow>
                           ))}
-                        </tbody>
-                      </table>
+                        </TableBody>
+                      </Table>
                     </div>
                   </div>
                 ) : null}
               </section>
 
-              <section className="rounded-xl border border-hairline bg-surface-1 p-5">
+              <section className="rounded-lg border border-line bg-surface p-5">
                 <h2 className="text-sm font-medium text-ink">
                   {vi ? 'Thông tin đơn hàng' : 'Order information'}
                 </h2>

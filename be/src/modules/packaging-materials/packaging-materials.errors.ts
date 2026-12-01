@@ -11,4 +11,6 @@ export const PACKAGING_MATERIAL_ERROR_CODES = {
   INVALID_QUERY: 'PKG_INVALID_QUERY', // 11/11/2026 — ?ocr_status= sai giá trị
   MODEL_NOT_USABLE: 'PKG_MATERIAL_MODEL_NOT_USABLE', // 27/11/2026 — gắn mô hình 3D không tồn tại / đã ngừng dùng
   INSUFFICIENT_STOCK: 'PKG_MATERIAL_INSUFFICIENT_STOCK', // (04/10/2026) không đủ thùng khi xác nhận đóng gói
+  WAREHOUSE_REQUIRED: 'PKG_WAREHOUSE_REQUIRED', // AOFP-373 — nhiều kho mà thao tác vật tư không chọn kho
+  SAME_WAREHOUSE: 'PKG_TRANSFER_SAME_WAREHOUSE', // AOFP-373 — chuyển kho mà kho đi = kho đến
 } as const;

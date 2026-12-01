@@ -176,6 +176,7 @@ export function ModelPicker({
   const [error, setError] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
   const [shape, setShape] = useState<PrimitiveSpec['shape']>('bottle')
+  // eslint-disable-next-line no-restricted-syntax -- màu mặc định của ô chọn màu (dữ liệu)
   const [color, setColor] = useState('#e2e8f0')
   const [busy, setBusy] = useState(false)
 

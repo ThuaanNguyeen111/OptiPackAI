@@ -119,15 +119,46 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
     await _run(() => _api.put('/product-master/${p['id']}/packaging-profile', body: v), 'Đã xác nhận số đo.');
   }
 
+  /// Một dòng của một sàn: "AURELLE · shop 2001 · MA-KHAC".
+  static String _platformLine(Map<String, dynamic> row, String title) {
+    final sku = pickString(row, ['sellerSku']);
+    return '${platformNames[row['platform']] ?? row['platform']} · shop ${row['shopId']}'
+        '${sku.isEmpty || sku == title ? '' : ' · $sku'}';
+  }
+
+  /// BE gộp cùng một hàng ở nhiều sàn thành một dòng và ngừng dùng / dùng lại **mọi** sàn
+  /// của hàng đó. `only_this` chỉ áp cho dòng được chọn.
+  Future<void> _setRetired(String id, bool retired, {bool onlyThis = false, required String scope}) async {
+    final verb = retired ? 'Ngừng dùng' : 'Dùng lại';
+    final ok = await confirmDialog(context,
+        title: '$verb SKU?',
+        message: scope,
+        confirmLabel: verb,
+        danger: retired);
+    if (!ok || !mounted) return;
+    await _run(
+        () => _api.patch('/product-master/$id/retire',
+            body: {'retired': retired, if (onlyThis) 'only_this': true}),
+        'Đã cập nhật.');
+  }
+
   Widget _profileCard(Map<String, dynamic> p) {
     final ready = p['packagingProfileStatus'] == 'ready';
     final d = asMap(p['dimension']);
     final retired = p['retired'] == true;
+    final title = pickString(p, ['sellerSku']);
+    final rows = rowsOf(p['platforms']);
+    // BE cũ không gộp thì không có `platforms`: coi chính dòng này là một sàn.
+    final platforms = rows.isEmpty ? [p] : rows;
+    final verb = retired ? 'Dùng lại' : 'Ngừng dùng';
+    // `platforms` chỉ gồm các dòng lọt bộ lọc đang chọn nên luôn nói rõ phạm vi là mọi sàn.
+    final scopeAll = 'Áp dụng cho MỌI sàn đang bán cùng hàng này, kể cả sàn không hiện trong bộ lọc.\n\n'
+        '${platforms.map((r) => '• ${_platformLine(r, title)}').join('\n')}';
     return RecordCard(
       mono: true,
-      title: pickString(p, ['sellerSku']),
+      title: title,
       lines: [
-        '${platformNames[p['platform']] ?? p['platform']} · shop ${p['shopId']}',
+        for (final r in platforms) _platformLine(r, title),
         if (ready && d != null)
           '${formatDimsCm(pickDouble(d, ['lengthCm', 'length_cm']), pickDouble(d, ['widthCm', 'width_cm']), pickDouble(d, ['heightCm', 'height_cm']))}'
               ' · ${formatKg(pickDouble(d, ['weightKg', 'weight_kg']))}',
@@ -140,9 +171,15 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
       onTap: () => _profile(p),
       actions: [
         CardAction('Nhập / sửa số đo', () => _profile(p), icon: Icons.straighten),
-        CardAction(retired ? 'Dùng lại SKU' : 'Ngừng dùng SKU',
-            () => _run(() => _api.patch('/product-master/${p['id']}/retire', body: {'retired': !retired}), 'Đã cập nhật.'),
+        CardAction('$verb SKU', () => _setRetired('${p['id']}', !retired, scope: scopeAll),
             icon: Icons.visibility_off_outlined),
+        if (platforms.length > 1)
+          for (final r in platforms)
+            CardAction(
+                '$verb riêng ${platformNames[r['platform']] ?? r['platform']} · shop ${r['shopId']}',
+                () => _setRetired('${r['id']}', !retired,
+                    onlyThis: true, scope: 'Chỉ áp cho ${_platformLine(r, title)}. Các sàn khác giữ nguyên.'),
+                icon: Icons.storefront_outlined),
       ],
     );
   }

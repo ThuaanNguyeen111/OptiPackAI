@@ -1,10 +1,10 @@
+import { PageHeader } from '../ui/PageHeader'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   ChevronDown,
   ChevronRight,
   Layers,
-  Loader2,
   Package,
   RefreshCw,
   RotateCcw,
@@ -40,12 +40,8 @@ import {
 import { formatCurrency, formatDateTime } from '../../utils/format'
 import { useLocalQueuePagination } from '../../hooks/useLocalQueuePagination'
 import { QueuePaginationBar } from '../ui/QueuePaginationBar'
-
-const adminSelectClass =
-  'h-9 cursor-pointer appearance-none rounded-lg border border-hairline bg-surface-1 pl-3 pr-8 text-xs text-ink focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary/40'
-
-const opsSelectClass =
-  'h-9 cursor-pointer appearance-none rounded-md border border-slate-300 bg-white pl-3 pr-8 text-xs font-medium text-slate-700 shadow-sm transition-colors hover:border-slate-400 focus:border-[var(--ls-cta,#152D35)] focus:outline-none focus:ring-1 focus:ring-[color-mix(in_srgb,var(--ls-cta,#152D35)_30%,transparent)] dark:border-zinc-600 dark:bg-zinc-900 dark:text-slate-300'
+import { Select } from '../ui/Select'
+import { Spinner } from '../ui/Spinner'
 
 /**
  * Ops list = CSS grid (không dùng <table>).
@@ -56,10 +52,10 @@ const OPS_GRID =
 
 /** Header cột — cùng cỡ/đậm cho mọi cột (không gắn font-mono vào đây) */
 const OPS_HEAD_CELL =
-  'px-3 py-3.5 text-center text-[11px] font-medium tracking-wide text-slate-500 uppercase dark:text-slate-400'
+  'px-3 py-3.5 text-center text-xs font-medium tracking-wide text-ink-muted uppercase'
 
 const OPS_BODY_CELL =
-  'flex w-full items-center justify-center px-3 py-3.5 text-xs font-normal text-slate-700 dark:text-slate-200'
+  'flex w-full items-center justify-center px-3 py-3.5 text-xs font-normal text-ink'
 
 const OPS_COL = {
   expand: 'w-8 shrink-0 justify-start self-start pl-1.5 pr-0',
@@ -97,21 +93,21 @@ function isCanceledStatus(status: string): boolean {
 }
 
 const opsFilterInputClass =
-  'border-slate-300 rounded-md shadow-sm text-xs font-medium bg-white focus-visible:border-[var(--ls-cta,#152D35)]'
+  'border-line-strong rounded-md shadow-sm text-xs font-medium bg-surface focus-visible:border-primary'
 
 function PlatformPill({ platform }: { platform: string }) {
   const label = platformLabel(platform)
   const tone =
     platform === 'lazada'
-      ? 'border-[color-mix(in_srgb,var(--ls-cta,#152D35)_28%,transparent)] bg-[color-mix(in_srgb,var(--ls-cta,#152D35)_10%,#D4ECDD)] text-[var(--ls-cta,#152D35)] dark:border-[color-mix(in_srgb,var(--ls-cta,#D4ECDD)_35%,transparent)] dark:bg-[color-mix(in_srgb,var(--ls-cta,#D4ECDD)_12%,transparent)] dark:text-[var(--ls-cta,#D4ECDD)]'
+      ? 'border-primary/28 bg-primary-soft text-primary'
       : platform === 'tiktok'
-        ? 'border-zinc-300 bg-zinc-50 text-zinc-800 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200'
+        ? 'border-line-strong bg-surface-alt text-ink'
         : platform === 'shopee'
-          ? 'border-orange-200 bg-orange-50 text-orange-700 dark:border-orange-800 dark:bg-orange-950/40 dark:text-orange-300'
-        : 'border-slate-200/80 bg-slate-50 text-slate-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-slate-300'
+          ? 'border-warning/40 bg-warning-soft text-warning'
+        : 'border-line bg-surface-alt text-ink'
   return (
     <span
-      className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium leading-none ${tone}`}
+      className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium leading-none ${tone}`}
     >
       {label}
     </span>
@@ -161,21 +157,21 @@ function OrderIdCell({
   return (
     <div className="flex min-w-0 flex-col items-center justify-center text-center">
       {multiPlatform && groupCode ? (
-        <span className="inline-flex items-center rounded border border-[color-mix(in_srgb,var(--ls-cta,#152D35)_30%,transparent)] bg-[color-mix(in_srgb,#D4ECDD_70%,white)] px-1.5 py-0.5 font-mono text-xs font-semibold text-[var(--ls-cta,#152D35)] dark:border-[color-mix(in_srgb,var(--ls-cta,#D4ECDD)_35%,transparent)] dark:bg-[color-mix(in_srgb,var(--ls-cta,#D4ECDD)_14%,transparent)] dark:text-[var(--ls-cta,#D4ECDD)]">
+        <span className="inline-flex items-center rounded border border-primary/30 bg-primary-soft px-1.5 py-0.5 font-mono text-xs font-semibold text-primary">
           {groupCode}
         </span>
       ) : (
-        <button
-          type="button"
-          className="mx-auto block max-w-full cursor-pointer truncate text-center font-mono text-[13px] font-semibold tabular-nums text-[var(--ls-cta,#152D35)] transition-colors hover:opacity-80 hover:underline dark:text-[var(--ls-cta,#D4ECDD)]"
+        <Button
+          variant="link"
           onClick={() => onOpen(primary)}
           title={vi ? 'Xem chi tiết đơn' : 'View order detail'}
+          className="mx-auto block max-w-full truncate font-mono font-semibold tabular-nums"
         >
           #{displayOrderNumber(primary)}
-        </button>
+        </Button>
       )}
       {members.length > 1 ? (
-        <p className="mt-0.5 text-[10px] leading-tight text-slate-400 dark:text-slate-500">
+        <p className="mt-0.5 text-xs leading-tight text-ink-subtle">
           {vi
             ? `${members.length} mã đơn`
             : `${members.length} order IDs`}
@@ -196,13 +192,14 @@ function RowExpandToggle({
   vi: boolean
 }) {
   return (
-    <button
-      type="button"
+    <Button
+      variant="ghost"
+      size="sm"
+      iconOnly
       onClick={(e) => {
         e.stopPropagation()
         onToggle()
       }}
-      className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-slate-100/80 dark:hover:bg-zinc-800/60"
       aria-expanded={expanded}
       aria-label={
         expanded
@@ -213,14 +210,15 @@ function RowExpandToggle({
             ? 'Xem chi tiết dòng'
             : 'Expand row'
       }
+      className="w-8 text-xs"
     >
       <ChevronRight
       className={cn(
-          'h-4 w-4 text-slate-400 transition-transform duration-200 hover:text-slate-600',
-          expanded && 'rotate-90 text-slate-600',
+          'h-4 w-4 text-ink-subtle transition-transform duration-200 hover:text-ink-muted',
+          expanded && 'rotate-90 text-ink-muted',
         )}
       />
-    </button>
+    </Button>
   )
 }
 
@@ -241,29 +239,29 @@ function OrderExpandPanel({
       className={cn(
         'border-b px-3 py-2.5',
         isBrand
-          ? 'border-[color-mix(in_srgb,var(--ls-cta,#152D35)_18%,transparent)] border-l-[3px] border-l-[var(--ls-cta,#152D35)] bg-[color-mix(in_srgb,#D4ECDD_45%,transparent)] dark:border-[color-mix(in_srgb,var(--ls-cta,#D4ECDD)_22%,transparent)] dark:border-l-[var(--ls-cta,#D4ECDD)] dark:bg-[color-mix(in_srgb,var(--ls-cta,#D4ECDD)_10%,transparent)]'
-          : 'border-slate-100 border-l-[3px] border-l-slate-300 bg-slate-50/60 dark:border-zinc-800 dark:border-l-zinc-600 dark:bg-zinc-900/40',
+          ? 'border-primary/18 border-l-[3px] border-l-primary bg-primary-soft'
+          : 'border-line border-l-[3px] border-l-line-strong bg-surface-alt',
       )}
     >
       <p
         className={cn(
-          'mb-2 pl-8 text-[10px] font-semibold uppercase tracking-wider',
+          'mb-2 pl-8 text-xs font-semibold uppercase tracking-wider',
           isBrand
-            ? 'text-[color-mix(in_srgb,var(--ls-cta,#152D35)_75%,transparent)] dark:text-[color-mix(in_srgb,var(--ls-cta,#D4ECDD)_80%,transparent)]'
-            : 'text-slate-400 dark:text-slate-500',
+            ? 'text-primary/75'
+            : 'text-ink-subtle',
         )}
       >
         {vi ? 'Sàn · mã đơn' : 'Channel · order ID'}
       </p>
       <div
         className={cn(
-          'ml-8 overflow-hidden rounded-lg border bg-white dark:bg-zinc-900',
+          'ml-8 overflow-hidden rounded-lg border bg-surface',
           isBrand
-            ? 'border-[color-mix(in_srgb,var(--ls-cta,#152D35)_22%,transparent)] dark:border-[color-mix(in_srgb,var(--ls-cta,#D4ECDD)_28%,transparent)]'
-            : 'border-slate-200/80 dark:border-zinc-700',
+            ? 'border-primary/22'
+            : 'border-line',
         )}
       >
-        <div className="grid grid-cols-[6.5rem_minmax(0,1fr)_3.5rem_7rem] gap-2 border-b border-slate-100 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:border-zinc-800 dark:text-slate-500">
+        <div className="grid grid-cols-[6.5rem_minmax(0,1fr)_3.5rem_7rem] gap-2 border-b border-line px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-ink-subtle">
           <span>{vi ? 'Sàn' : 'Channel'}</span>
           <span>{vi ? 'Mã đơn / SP' : 'Order / Items'}</span>
           <span className="text-center">{vi ? 'SL' : 'Qty'}</span>
@@ -272,15 +270,15 @@ function OrderExpandPanel({
         {members.map((m, idx) => {
           const isLast = idx === members.length - 1
           return (
-            <button
+            <Button
+              variant="ghost"
               key={m.id}
-              type="button"
               onClick={() => onOpen(m)}
-              className="grid w-full cursor-pointer grid-cols-[6.5rem_minmax(0,1fr)_3.5rem_7rem] gap-2 border-b border-slate-50 px-3 py-2 text-left last:border-0 hover:bg-slate-50/80 dark:border-zinc-800/60 dark:hover:bg-zinc-800/40"
+              className="h-auto justify-start whitespace-normal font-normal grid w-full cursor-pointer grid-cols-[6.5rem_minmax(0,1fr)_3.5rem_7rem] gap-2 border-b border-line px-3 py-2 text-left last:border-0 hover:bg-surface-alt"
             >
               <span className="flex items-center gap-1.5">
                 <span
-                  className="w-3 shrink-0 select-none font-mono text-[11px] text-slate-300 dark:text-zinc-600"
+                  className="w-3 shrink-0 select-none font-mono text-xs text-ink-tertiary"
                   aria-hidden
                 >
                   {members.length > 1 ? (isLast ? '└' : '├') : '·'}
@@ -288,20 +286,20 @@ function OrderExpandPanel({
                 <PlatformPill platform={m.platform} />
               </span>
               <span className="min-w-0">
-                <span className="block truncate font-mono text-[12px] font-semibold text-[var(--ls-cta,#152D35)] dark:text-[var(--ls-cta,#D4ECDD)]">
+                <span className="block truncate font-mono text-xs font-semibold text-primary">
                   #{displayOrderNumber(m)}
                 </span>
-                <span className="block truncate text-[11px] text-slate-500 dark:text-slate-400">
+                <span className="block truncate text-xs text-ink-muted">
                   {memberItemSummary(m)}
                 </span>
               </span>
-              <span className="text-center font-mono text-sm tabular-nums text-slate-700 dark:text-slate-300">
+              <span className="text-center font-mono text-sm tabular-nums text-ink">
                 {m.itemCount}
               </span>
-              <span className="text-right font-mono text-[12px] tabular-nums text-slate-800 dark:text-slate-200">
+              <span className="text-right font-mono text-xs tabular-nums text-ink">
                 {formatCurrency(m.totalAmount, m.currency)}
               </span>
-            </button>
+            </Button>
           )
         })}
       </div>
@@ -316,8 +314,6 @@ export type MarketplaceOrdersViewProps = {
   title: string
   marketplacePath: string
   canSync: boolean
-  toast: string | null
-  onDismissToast: () => void
   consolidateView: 'all' | 'grouped' | 'standalone'
   onConsolidateViewChange: (v: 'all' | 'grouped' | 'standalone') => void
   groupedCount: number
@@ -373,8 +369,6 @@ export function MarketplaceOrdersView({
   title,
   marketplacePath,
   canSync,
-  toast,
-  onDismissToast,
   consolidateView,
   onConsolidateViewChange,
   groupedCount,
@@ -413,7 +407,6 @@ export function MarketplaceOrdersView({
   onOpenOrderId,
 }: MarketplaceOrdersViewProps) {
   const vi = locale === 'vi'
-  const selectClass = ops ? opsSelectClass : adminSelectClass
   /** UI-only: accordion mở/đóng cho hàng gộp đa sàn */
   const [expandedGroupIds, setExpandedGroupIds] = useState<Set<string>>(
     () => new Set(),
@@ -436,46 +429,33 @@ export function MarketplaceOrdersView({
       <div
         className={
           ops
-            ? 'flex-1 overflow-auto bg-slate-50/50 portal-gutter py-6 dark:bg-zinc-950'
-            : 'flex-1 overflow-auto bg-canvas portal-gutter py-6'
+            ? 'flex-1 overflow-auto bg-surface-alt portal-gutter py-6'
+            : 'flex-1 overflow-auto bg-surface-sunken portal-gutter py-6'
         }
       >
         <div className="mx-auto max-w-7xl space-y-4">
-          {toast && ops ? (
-            <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800 shadow-xs dark:border-emerald-900/40 dark:bg-emerald-950/30 dark:text-emerald-300">
-              <span>{toast}</span>
-              <button
-                type="button"
-                onClick={onDismissToast}
-                className="cursor-pointer text-emerald-700 hover:text-emerald-900 dark:text-emerald-400"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          ) : null}
-
           {ops ? (
             <Card className="p-4">
               <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
                 <div className="flex items-start gap-3">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--ls-cta,#152D35)] text-[var(--ls-cta-fg,#D4ECDD)] shadow-sm">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary text-on-primary shadow-sm">
                     <Layers className="h-5 w-5" strokeWidth={1.75} />
                   </span>
                   <div className="space-y-1">
-                    <h3 className="text-[11px] font-semibold tracking-[0.08em] text-slate-500 uppercase dark:text-slate-400">
+                    <h3 className="text-xs font-semibold tracking-[0.08em] text-ink-muted uppercase">
                       {vi
                         ? 'Đơn từ các sàn'
                         : 'Orders from all platforms'}
                     </h3>
-                    <p className="text-sm leading-relaxed text-slate-700 dark:text-slate-300">
+                    <p className="text-sm leading-relaxed text-ink">
                       {vi ? (
                         <>
                           Đơn đã đồng bộ từ sàn.{' '}
-                          <span className="font-mono text-[var(--ls-cta,#152D35)] dark:text-[var(--ls-cta,#D4ECDD)]">
+                          <span className="font-mono text-primary">
                             {groupedCount}
                           </span>{' '}
                           đơn gộp ·{' '}
-                          <span className="font-mono text-slate-800 dark:text-slate-100">
+                          <span className="font-mono text-ink">
                             {standaloneCount}
                           </span>{' '}
                           đơn lẻ trên trang này.
@@ -483,7 +463,7 @@ export function MarketplaceOrdersView({
                       ) : (
                         <>
                           Synced marketplace orders.{' '}
-                          <span className="font-mono text-[var(--ls-cta,#152D35)]">
+                          <span className="font-mono text-primary">
                             {groupedCount}
                           </span>{' '}
                           grouped ·{' '}
@@ -527,22 +507,15 @@ export function MarketplaceOrdersView({
               </div>
             </Card>
           ) : (
-            <div className="flex flex-wrap items-end justify-between gap-3">
-              <div>
-                <h1 className="text-xl font-semibold tracking-tight text-ink">
-                  {title}
-                </h1>
-                <p className="mt-1 text-xs text-ink-subtle">
-                  {vi
-                    ? 'Đơn đã đồng bộ từ sàn'
-                    : 'Synced marketplace orders'}
-                </p>
-              </div>
-              {canSync ? (
+            <PageHeader
+              className="items-end"
+              title={title}
+              actions={
+              canSync ? (
                 <div className="flex flex-wrap gap-2">
                   <Link
                     to={marketplacePath}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-md border border-hairline bg-surface-1 px-3 text-xs font-medium text-ink hover:bg-surface-2"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-md border border-line bg-surface px-3 text-xs font-medium text-ink hover:bg-surface-alt"
                   >
                     <Store className="h-3.5 w-3.5" />
                     {vi ? 'Kết nối sàn' : 'Connect shop'}
@@ -555,27 +528,28 @@ export function MarketplaceOrdersView({
                     onClick={onSync}
                   >
                     {syncing ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      <Spinner label="" className="size-3.5" />
                     ) : (
                       <RefreshCw className="h-3.5 w-3.5" />
                     )}
                     {vi ? 'Đồng bộ ngay' : 'Sync now'}
                   </Button>
                 </div>
-              ) : null}
-            </div>
+              ) : null
+              }
+            />
           )}
 
           <Card
             className={
               ops
-                ? 'flex flex-wrap items-center gap-2 rounded-xl p-3'
-                : 'flex flex-wrap items-center gap-2 rounded-xl border-hairline bg-surface-1 p-3 shadow-none'
+                ? 'flex flex-wrap items-center gap-2 rounded-lg p-3'
+                : 'flex flex-wrap items-center gap-2 rounded-lg border-line bg-surface p-3 shadow-none'
             }
           >
             {ops ? (
               <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
-                <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-ink-subtle" />
                 <Input
                   type="text"
                   placeholder={
@@ -594,47 +568,39 @@ export function MarketplaceOrdersView({
             ) : null}
 
             <div className="relative">
-              <select
-                className={selectClass}
-                value={shopFilter}
-                onChange={(e) => {
-                  const value = e.target.value
+              <Select
+                value={String(shopFilter)}
+                onChange={(next) => {
+                  const value = next
                   onShopFilterChange(value)
                   if (value !== 'all') onSelectShop(value)
                 }}
-              >
-                <option value="all">
-                  {vi ? 'Shop: Tất cả' : 'Shop: All'}
-                </option>
-                {shops.map((shop) => (
-                  <option key={shop.shopId} value={shop.shopId}>
-                    {shop.shopName
+                wrapperClassName="w-auto"
+                className="w-auto min-w-40"
+                options={[
+                  { value: 'all', label: vi ? 'Shop: Tất cả' : 'Shop: All' },
+                  ...shops.map((shop) => ({ value: String(shop.shopId), label: shop.shopName
                       ? `${shop.shopName} · ${shop.shopId}`
-                      : `Lazada · ${shop.shopId}`}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                      : `Lazada · ${shop.shopId}` })),
+                ]}
+              />
+              <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-ink-subtle" />
             </div>
 
             <div className="relative">
-              <select
-                className={selectClass}
-                value={statusFilter}
-                onChange={(e) => onStatusFilterChange(e.target.value)}
-              >
-                <option value="all">
-                  {vi ? 'Trạng thái: Tất cả' : 'Status: All'}
-                </option>
-                {ORDER_STATUSES.map((status) => (
-                  <option key={status} value={status}>
-                    {ops
+              <Select
+                value={String(statusFilter)}
+                onChange={(next) => onStatusFilterChange(next)}
+                wrapperClassName="w-auto"
+                className="w-auto min-w-40"
+                options={[
+                  { value: 'all', label: vi ? 'Trạng thái: Tất cả' : 'Status: All' },
+                  ...ORDER_STATUSES.map((status) => ({ value: String(status), label: ops
                       ? `${vi ? 'Trạng thái' : 'Status'}: ${ORDER_STATUS_LABELS[status][locale]}`
-                      : ORDER_STATUS_LABELS[status][locale]}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                      : ORDER_STATUS_LABELS[status][locale] })),
+                ]}
+              />
+              <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-ink-subtle" />
             </div>
 
             <div
@@ -654,18 +620,20 @@ export function MarketplaceOrdersView({
                         'pr-8 font-mono placeholder:font-sans',
                         opsFilterInputClass,
                       )
-                    : 'border-hairline bg-surface-1 pr-8 font-mono text-ink placeholder:font-sans placeholder:text-ink-tertiary focus-visible:border-primary focus-visible:ring-primary/40'
+                    : 'border-line bg-surface pr-8 font-mono text-ink placeholder:font-sans placeholder:text-ink-tertiary focus-visible:border-primary focus-visible:ring-primary/40'
                 }
               />
               {hasGroupFilter ? (
-                <button
-                  type="button"
-                  className="absolute top-1/2 right-2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                <Button
+                  variant="ghost"
                   onClick={() => onApplyGroupFilter('')}
                   aria-label={vi ? 'Xóa lọc nhóm' : 'Clear group filter'}
+                  size="sm"
+                  iconOnly
+                  className="absolute top-1/2 right-1 -translate-y-1/2"
                 >
                   <X className="h-3.5 w-3.5" />
-                </button>
+                </Button>
               ) : null}
             </div>
 
@@ -674,7 +642,7 @@ export function MarketplaceOrdersView({
                 type="button"
                 variant="ghost"
                 onClick={onResetFilters}
-                className="ml-auto h-9 min-h-9 gap-1.5 px-2.5 text-xs font-medium text-slate-600 dark:text-slate-400"
+                className="ml-auto h-9 min-h-9 gap-1.5 px-2.5 text-xs font-medium text-ink-muted"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
                 <span>{vi ? 'Đặt lại bộ lọc' : 'Reset filters'}</span>
@@ -685,7 +653,7 @@ export function MarketplaceOrdersView({
               <div className="flex flex-wrap gap-2">
                 <Link
                   to={marketplacePath}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200/60 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-slate-200"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-xs font-medium text-ink hover:bg-surface-alt"
                 >
                   <Store className="h-3.5 w-3.5" />
                   {vi ? 'Kết nối sàn' : 'Connect'}
@@ -695,10 +663,10 @@ export function MarketplaceOrdersView({
                   variant="primary"
                   disabled={syncing}
                   onClick={onSync}
-                  className="h-9 min-h-9 bg-[var(--ls-cta,#152D35)] px-3 text-xs text-[var(--ls-cta-fg,#D4ECDD)] hover:bg-[var(--ls-cta-hover,#0F2228)]"
+                  className="h-9 min-h-9 bg-primary px-3 text-xs text-on-primary hover:bg-primary-hover"
                 >
                   {syncing ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <Spinner label="" className="size-3.5" />
                   ) : (
                     <RefreshCw className="h-3.5 w-3.5" />
                   )}
@@ -709,7 +677,7 @@ export function MarketplaceOrdersView({
           </Card>
 
           {listParams.consolidated_group_id ? (
-            <p className="text-[11px] text-slate-500">
+            <p className="text-xs text-ink-muted">
               {vi
                 ? `Đang xem các đơn cùng nhóm gộp · ${ordersCount} đơn`
                 : `Showing orders in this consolidation group · ${ordersCount} orders`}
@@ -720,8 +688,8 @@ export function MarketplaceOrdersView({
             <div
               className={
                 ops
-                  ? 'rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-900/40 dark:bg-rose-950/30 dark:text-rose-300'
-                  : 'rounded-lg border border-error/30 bg-error/5 px-3 py-2 text-xs text-error'
+                  ? 'rounded-lg border border-danger/40 bg-danger-soft px-3 py-2 text-xs text-danger'
+                  : 'rounded-lg border border-danger/30 bg-danger/5 px-3 py-2 text-xs text-danger'
               }
             >
               {error}
@@ -738,13 +706,13 @@ export function MarketplaceOrdersView({
 
           {ops ? (
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-              <h2 className="flex items-center gap-2 text-base font-semibold leading-snug text-slate-900 dark:text-slate-100">
+              <h2 className="flex items-center gap-2 text-base font-semibold leading-snug text-ink">
                   <span>
                     {vi ? 'Hàng đợi đơn đa kênh' : 'Omnichannel order queue'}
                   </span>
                   <Badge
                     tone="primary"
-                  className="rounded-md text-[11px] font-medium tabular-nums"
+                  className="rounded-md text-xs font-medium tabular-nums"
                   >
                     {visibleOrders.length}
                   </Badge>
@@ -756,14 +724,14 @@ export function MarketplaceOrdersView({
             className={
               ops
                 ? 'overflow-hidden py-0 shadow-sm'
-                : 'overflow-hidden rounded-xl border-hairline bg-surface-1 py-0 shadow-none'
+                : 'overflow-hidden rounded-lg border-line bg-surface py-0 shadow-none'
             }
           >
             {ops ? (
               <div className="w-full overflow-x-auto">
                 <div className="w-full min-w-[1100px]">
                 <div
-                  className={`${OPS_GRID} border-b border-slate-200/60 dark:border-zinc-800`}
+                  className={`${OPS_GRID} border-b border-line`}
                 >
                   <div
                     className={cn(OPS_HEAD_CELL, OPS_COL.expand, 'px-0')}
@@ -805,11 +773,11 @@ export function MarketplaceOrdersView({
                 </div>
 
                 {loading ? (
-                  <div className="flex items-center justify-center px-4 py-12 text-slate-400">
-                    <Loader2 className="h-5 w-5 animate-spin" />
+                  <div className="flex items-center justify-center px-4 py-12 text-ink-subtle">
+                    <Spinner size="md" />
                   </div>
                 ) : pagedOrders.length === 0 ? (
-                  <div className="px-4 py-12 text-center text-sm text-slate-500">
+                  <div className="px-4 py-12 text-center text-sm text-ink-muted">
                     {emptyMessage}
                   </div>
                 ) : (
@@ -856,17 +824,17 @@ export function MarketplaceOrdersView({
                         <div
                           className={cn(
                             OPS_GRID,
-                            'border-b border-slate-100/90 transition-colors hover:bg-slate-50/70 dark:border-zinc-800/70 dark:hover:bg-zinc-800/30',
+                            'border-b border-line transition-colors hover:bg-surface-alt',
                             isTerminal && !canceled && 'opacity-90',
                             canceled &&
-                              'bg-slate-50/50 text-slate-400 hover:bg-slate-50/80 dark:bg-zinc-900/40 dark:text-slate-500',
+                              'bg-surface-alt text-ink-subtle hover:bg-surface-alt',
                             multiPlatformGroup &&
                               !canceled &&
-                              'border-l-[3px] border-l-[var(--ls-cta,#152D35)] bg-[color-mix(in_srgb,#D4ECDD_40%,transparent)] dark:border-l-[var(--ls-cta,#D4ECDD)] dark:bg-[color-mix(in_srgb,var(--ls-cta,#D4ECDD)_10%,transparent)]',
+                              'border-l-[3px] border-l-primary bg-primary-soft',
                             grouped &&
                               !multiPlatformGroup &&
                               !canceled &&
-                              'border-l-2 border-l-slate-200 dark:border-l-zinc-700',
+                              'border-l-2 border-l-line',
                             expanded && 'border-b-0',
                           )}
                         >
@@ -911,10 +879,10 @@ export function MarketplaceOrdersView({
                             )}
                           >
                             <div className="min-w-0 text-center">
-                              <p className="truncate text-sm font-medium text-slate-800 dark:text-slate-100">
+                              <p className="truncate text-sm font-medium text-ink">
                                 {order.recipientName}
                               </p>
-                              <p className="truncate text-[11px] text-slate-500">
+                              <p className="truncate text-xs text-ink-muted">
                                 {order.recipientCity}
                               </p>
                             </div>
@@ -923,7 +891,7 @@ export function MarketplaceOrdersView({
                             className={cn(
                               OPS_BODY_CELL,
                               OPS_COL.items,
-                              'font-mono text-sm tabular-nums text-slate-700 dark:text-slate-300',
+                              'font-mono text-sm tabular-nums text-ink',
                             )}
                           >
                             {itemCount}
@@ -932,8 +900,8 @@ export function MarketplaceOrdersView({
                             className={cn(
                               OPS_BODY_CELL,
                               OPS_COL.total,
-                              'font-mono text-sm font-medium tabular-nums text-slate-800 dark:text-slate-200',
-                              canceled && 'text-slate-400 dark:text-slate-500',
+                              'font-mono text-sm font-medium tabular-nums text-ink',
+                              canceled && 'text-ink-subtle',
                             )}
                           >
                             {formatCurrency(totalAmount, order.currency)}
@@ -974,8 +942,8 @@ export function MarketplaceOrdersView({
                             className={cn(
                               OPS_BODY_CELL,
                               OPS_COL.created,
-                              'font-mono text-[11px] leading-tight tabular-nums text-slate-500',
-                              canceled && 'text-slate-400',
+                              'font-mono text-xs leading-tight tabular-nums text-ink-muted',
+                              canceled && 'text-ink-subtle',
                             )}
                           >
                             {formatDateTime(order.createdAt)}
@@ -997,7 +965,7 @@ export function MarketplaceOrdersView({
                                     : 'Go to M2 · Picking'
                                 }
                                 onClick={() => onPickOrder(pickableMember.id)}
-                                className="bg-[var(--ls-cta,#152D35)] px-3 py-1.5 text-xs font-semibold text-[var(--ls-cta-fg,#D4ECDD)] hover:bg-[var(--ls-cta-hover,#0F2228)]"
+                                className="bg-primary px-3 py-1.5 text-xs font-semibold text-on-primary hover:bg-primary-hover"
                               >
                                 {vi ? 'Lấy hàng' : 'Pick'}
                               </Button>
@@ -1007,9 +975,9 @@ export function MarketplaceOrdersView({
                                 variant="ghost"
                                 onClick={() => onOpenDetail(order)}
                                 className={cn(
-                                  'h-8 min-h-8 border border-slate-300 bg-transparent px-2.5 text-xs font-medium text-slate-600 shadow-none hover:bg-slate-50 dark:border-zinc-600 dark:text-slate-300 dark:hover:bg-zinc-800',
+                                  'h-8 min-h-8 border border-line-strong bg-transparent px-2.5 text-xs font-medium text-ink-muted shadow-none hover:bg-surface-alt',
                                   canceled &&
-                                    'border-slate-200 text-slate-400 hover:bg-slate-50/80',
+                                    'border-line text-ink-subtle hover:bg-surface-alt',
                                 )}
                               >
                                 {vi ? 'Chi tiết' : 'Detail'}
@@ -1036,7 +1004,7 @@ export function MarketplaceOrdersView({
             ) : (
               <Table className="min-w-[920px] text-center text-sm">
                 <TableHeader>
-                  <TableRow className="border-hairline hover:bg-transparent">
+                  <TableRow className="border-line hover:bg-transparent">
                     <TableHead className="text-center">{vi ? 'Mã đơn' : 'Order'}</TableHead>
                     <TableHead className="text-center">{vi ? 'Người nhận' : 'Recipient'}</TableHead>
                     <TableHead className="text-center">{vi ? 'SP' : 'Items'}</TableHead>
@@ -1051,16 +1019,16 @@ export function MarketplaceOrdersView({
                   <TableRow className="hover:bg-transparent">
                     <TableCell
                       colSpan={colSpan}
-                      className="px-4 py-12 text-center text-slate-400"
+                      className="px-4 py-12 text-center text-ink-subtle"
                     >
-                      <Loader2 className="mx-auto h-5 w-5 animate-spin" />
+                      <Spinner size="md" />
                     </TableCell>
                   </TableRow>
                   ) : pagedOrders.length === 0 ? (
                   <TableRow className="hover:bg-transparent">
                     <TableCell
                       colSpan={colSpan}
-                      className="px-4 py-12 text-center text-sm text-slate-500"
+                      className="px-4 py-12 text-center text-sm text-ink-muted"
                     >
                       {emptyMessage}
                     </TableCell>
@@ -1076,7 +1044,7 @@ export function MarketplaceOrdersView({
                     return (
                       <TableRow
                         key={order.id}
-                          className={`cursor-pointer border-hairline/70 last:border-0 hover:bg-surface-2/60 ${
+                          className={`cursor-pointer border-line/70 last:border-0 hover:bg-surface-alt/60 ${
                                 grouped
                                   ? 'border-l-2 border-l-primary/70 bg-primary/5'
                                   : ''
@@ -1087,13 +1055,13 @@ export function MarketplaceOrdersView({
                               <p className="font-medium text-ink">
                                 {displayOrderNumber(order)}
                               </p>
-                              <p className="font-mono text-[11px] text-ink-tertiary">
+                              <p className="font-mono text-xs text-ink-tertiary">
                                 {order.platform} · {order.shopId}
                               </p>
                         </TableCell>
                           <TableCell className="text-center">
                             <p className="text-ink">{order.recipientName}</p>
-                          <p className="text-[11px] text-slate-500">
+                          <p className="text-xs text-ink-muted">
                             {order.recipientCity}
                           </p>
                         </TableCell>
@@ -1170,8 +1138,8 @@ export function MarketplaceOrdersView({
               <div
                 className={
                   ops
-                    ? 'border-t border-slate-200 px-4 py-3 dark:border-slate-800'
-                    : 'border-t border-hairline px-4 py-3'
+                    ? 'border-t border-line px-4 py-3'
+                    : 'border-t border-line px-4 py-3'
                 }
               >
                 <Button
@@ -1182,7 +1150,7 @@ export function MarketplaceOrdersView({
                   onClick={onLoadMore}
                 >
                   {loadingMore ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <Spinner label="" className="size-3.5" />
                   ) : null}
                   {vi ? 'Xem thêm' : 'Load more'}
                 </Button>
@@ -1202,11 +1170,6 @@ export function MarketplaceOrdersView({
         />
       ) : null}
 
-      {toast && !ops ? (
-        <div className="fixed right-4 bottom-4 z-50 max-w-sm rounded-xl border border-success/30 bg-surface-1 px-4 py-3 text-sm font-medium text-ink shadow-lg">
-          {toast}
-        </div>
-      ) : null}
     </>
   )
 }

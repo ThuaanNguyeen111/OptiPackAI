@@ -1,0 +1,60 @@
+@startuml state_order_group
+' Source of truth: be/src/modules/order-groups/enums/group-fulfillment-status.enum.ts
+' Allowed moves:   be/src/modules/order-groups/enums/allowed-status-transitions.ts
+' Presentation overview: undo moves back to an earlier step (re-pick, re-plan, unpack) are omitted.
+top to bottom direction
+
+title State Machine <U+2013> Order Group
+
+skinparam dpi 200
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam ArrowFontSize 11
+skinparam shadowing false
+skinparam nodesep 60
+skinparam ranksep 40
+skinparam roundCorner 12
+skinparam ArrowColor Black
+skinparam stateBorderColor Black
+skinparam stateBackgroundColor White
+hide empty description
+
+state "awaiting_packaging" as AWAITING
+state "picking" as PICKING
+state "picked" as PICKED
+state "partial_needs_review" as PARTIAL
+state "pending_approval" as PENDING_APPROVAL
+state "approved_for_packing" as APPROVED
+state "packed" as PACKED
+state "shipped" as SHIPPED
+state "delivered" as DELIVERED
+state "returning" as RETURNING
+state "returned" as RETURNED
+state "canceled" as CANCELED
+
+[*] --> AWAITING : Orders consolidated into a group
+AWAITING -down-> PICKING : Start picking
+PICKING -down-> PICKED : All items picked
+PICKING -right-> PARTIAL : Report missing items
+AWAITING -right-> PARTIAL : Report missing items
+PARTIAL -down-> PICKED : Ship available items\n(AURELLE: after customer confirmation, max 24 h)
+PARTIAL -up-> AWAITING : Wait for restock
+PICKED -down-> PENDING_APPROVAL : Packing plan computed
+PENDING_APPROVAL -down-> APPROVED : Plan approved
+APPROVED -down-> PACKED : All parcels sealed
+PACKED -down-> SHIPPED : Shipment booked
+SHIPPED -down-> DELIVERED : Delivered
+SHIPPED -right-> RETURNED : Delivery failed,\nparcel back in warehouse
+DELIVERED -down-> RETURNING : Whole-group return requested
+RETURNING -down-> RETURNED : Return approved
+RETURNING -up-> DELIVERED : Return rejected
+DELIVERED --> [*]
+RETURNED --> [*]
+
+AWAITING -left-> CANCELED : All orders canceled
+PICKED -left-> CANCELED : All orders canceled
+PACKED -left-> CANCELED : All orders canceled
+CANCELED --> [*]
+note left of CANCELED : Also reachable from picking,\npartial_needs_review, pending_approval\nand approved_for_packing.
+
+@enduml

@@ -41,8 +41,8 @@ const AdminRolesPage = lazy(() =>
 const AdminWarehousePage = lazy(() =>
   import('./pages/AdminWarehousePage').then((m) => ({ default: m.AdminWarehousePage })),
 )
-const AnalyticsReportPage = lazy(() =>
-  import('./pages/AnalyticsReportPage').then((m) => ({ default: m.AnalyticsReportPage })),
+const AnalyticsRoute = lazy(() =>
+  import('./pages/AnalyticsRoute').then((m) => ({ default: m.AnalyticsRoute })),
 )
 const DashboardPage = lazy(() =>
   import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage })),
@@ -100,7 +100,7 @@ const UiKitPage = import.meta.env.DEV
 
 function PageFallback() {
   return (
-    <div className="grid min-h-[40vh] place-items-center text-sm text-slate-500" role="status">
+    <div className="grid min-h-[40vh] place-items-center text-sm text-ink-muted" role="status">
       Đang tải…
     </div>
   )
@@ -154,9 +154,10 @@ function App() {
                 <Route index element={<DashboardPage />} />
                 <Route path="orders" element={<OrdersPage />} />
                 <Route path="orders/:id" element={<OrderDetailPage />} />
-                <Route path="order-groups" element={<OrderGroupsPage key="all" view="all" />} />
-                <Route path="order-groups/express" element={<OrderGroupsPage key="express" view="express" />} />
-                <Route path="order-groups/shortage" element={<OrderGroupsPage key="shortage" view="shortage" />} />
+                <Route path="order-groups" element={<OrderGroupsPage />} />
+                {/* Hai trang cũ đã gộp vào một: link cũ mở đúng bộ lọc. */}
+                <Route path="order-groups/express" element={<Navigate to="/app/order-groups?express=1" replace />} />
+                <Route path="order-groups/shortage" element={<Navigate to="/app/order-groups?shortage=1" replace />} />
                 <Route path="returns" element={<ReturnsPage />} />
                 <Route path="order-sync" element={<OrderSyncSettingsPage />} />
                 <Route path="warehouse" element={<WarehousePage />} />
@@ -166,7 +167,7 @@ function App() {
                 <Route path="packaging-rules" element={<PackagingRulesPage />} />
                 <Route path="packaging-materials" element={<PackagingMaterialsPage />} />
                 <Route path="staff" element={<StaffManagementPage />} />
-                <Route path="analytics" element={<AnalyticsReportPage />} />
+                <Route path="analytics" element={<AnalyticsRoute />} />
                 <Route path="history" element={<HistoryPage />} />
                 <Route path="profile" element={<ProfilePage />} />
                 <Route path="settings" element={<ProfilePage />} />

@@ -124,7 +124,8 @@ export const OBJECT_ID_FIELDS: ObjectIdFieldEntry[] = [
   // (bị hiểu là Mixed) cho tới lúc gộp main; nay đã đổi sang SchemaTypes.ObjectId.
   { collection: 'packaging_material_rules', fields: ['updated_by'] },
   { collection: 'packaging_materials', fields: ['model_id'] }, // 27/11/2026 — AOFP-352, mô hình 3D Admin gắn cho mã vật tư
-  { collection: 'packaging_movements', fields: ['packing_plan_id', 'ocr_scan_id'] }, // 11/11/2026 — ocr_scan_id
+  { collection: 'packaging_movements', fields: ['packing_plan_id', 'ocr_scan_id', 'warehouse_id'] }, // 11/11/2026 — ocr_scan_id; AOFP-373 — warehouse_id
+  { collection: 'packaging_stocks', fields: ['warehouse_id'] }, // AOFP-373 — tồn vật tư theo kho
   {
     collection: 'packing_plans',
     fields: [

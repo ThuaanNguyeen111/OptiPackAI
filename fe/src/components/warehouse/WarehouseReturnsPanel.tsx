@@ -8,7 +8,7 @@ import { Checkbox } from '../ui/Choice'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { Input, NumberInput } from '../ui/Input'
 import { Select } from '../ui/Select'
-import { Spinner } from '../ui/Spinner'
+import { LoadingSkeleton } from '../ui/Spinner'
 import { Tabs, TabsList, TabsTrigger } from '../ui/Tabs'
 import { cn } from '../../lib/cn'
 import { displayRef } from '../../utils/displayRef'
@@ -25,6 +25,7 @@ import { GroupSealPhotos } from './GroupSealPhotos'
 import type { Shipment } from '../../types/shipments'
 import { listWarehouseBinLocations } from '../../api/warehouse.api'
 import { formatApiError, getApiErrorCode, getApiErrorDetailList } from '../../lib/api'
+import { describeBinPlacementBlock } from '../../lib/bin-placement'
 import type { BinLocationRecord, WarehouseRecord } from '../../types/warehouse-admin'
 import {
   RETURN_STATUS_LABELS,
@@ -188,7 +189,8 @@ export function WarehouseReturnsPanel({
               }
             : {}),
         })),
-        ...(packaging && packaging.length > 0 ? { packaging } : {}),
+        // AOFP-373 — thùng/vật tư thu hồi vào đúng kho đang nhận hàng hoàn.
+        ...(packaging && packaging.length > 0 ? { packaging: packaging.map((p) => ({ ...p, warehouse_id: warehouseId || undefined })) } : {}),
         photo_urls: photoUrls,
       })
     }
@@ -199,6 +201,11 @@ export function WarehouseReturnsPanel({
       setInspectPhotos([])
       await load()
     } catch (err: unknown) {
+      const blocked = describeBinPlacementBlock(err, vi)
+      if (blocked) {
+        setError(blocked)
+        return
+      }
       const prompt = otherBinMessage(err, vi)
       if (prompt && (await askConfirm(`${formatApiError(err)} ${prompt}`))) {
         try {
@@ -256,6 +263,11 @@ export function WarehouseReturnsPanel({
       await send(false)
       await load()
     } catch (err: unknown) {
+      const blocked = describeBinPlacementBlock(err, vi)
+      if (blocked) {
+        setError(blocked)
+        return
+      }
       const prompt = otherBinMessage(err, vi)
       if (prompt && (await askConfirm(`${formatApiError(err)} ${prompt}`))) {
         try {
@@ -331,10 +343,7 @@ export function WarehouseReturnsPanel({
         </Alert>
       ) : null}
       {loading ? (
-        <p className="mt-4 flex items-center gap-2 text-sm text-ink-muted">
-          <Spinner label="" />
-          {vi ? 'Đang tải phiếu…' : 'Loading slips…'}
-        </p>
+        <LoadingSkeleton label={vi ? 'Đang tải phiếu…' : 'Loading slips…'} rows={4} className="mt-4" />
       ) : null}
       {returning.length > 0 ? (
         <ul className="mt-3 space-y-1">

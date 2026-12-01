@@ -111,7 +111,9 @@ function PrimitiveForm({
   const [name, setName] = useState(initial?.name ?? '')
   const [shape, setShape] = useState<PrimitiveSpec['shape']>(initial?.shape ?? 'bottle')
   const [params, setParams] = useState<PrimitiveParams>(initial?.params ?? {})
+  // eslint-disable-next-line no-restricted-syntax -- màu mặc định của ô chọn màu (dữ liệu)
   const [body, setBody] = useState(initial?.body_color ?? '#e2e8f0')
+  // eslint-disable-next-line no-restricted-syntax -- màu mặc định của ô chọn màu (dữ liệu)
   const [cap, setCap] = useState(initial?.cap_color ?? '#334155')
   const [finish, setFinish] = useState<PrimitiveFinish>(initial?.finish ?? 'satin')
   const closures = CLOSURES_BY_SHAPE[shape]
@@ -210,6 +212,7 @@ function PrimitiveForm({
         {ranges.map((r) => (
           <label key={r.key} className="block space-y-1 text-xs text-ink-muted">
             {r.vi}: {value(r.key, r.def)}% ({r.min}–{r.max})
+            {/* eslint-disable-next-line no-restricted-syntax -- ô trượt: components/ui chưa có Slider */}
             <input
               type="range"
               className="w-full accent-primary"
@@ -1358,6 +1361,7 @@ export function ProductModelsTab({ vi, onNotice }: { vi: boolean; onNotice: (mes
       </div>
 
       {placeholder && (placeholder.usageCount ?? 0) > 0 ? (
+        // eslint-disable-next-line no-restricted-syntax -- dòng chọn trong danh sách, Button chung không có kiểu dòng chọn
         <button
           type="button"
           onClick={() => pick(placeholder.id)}
@@ -1397,6 +1401,7 @@ export function ProductModelsTab({ vi, onNotice }: { vi: boolean; onNotice: (mes
                       const on = shownFrame?.key === f.key
                       return (
                         <li key={f.key}>
+                          {/* eslint-disable-next-line no-restricted-syntax -- dòng chọn trong danh sách, Button chung không có kiểu dòng chọn */}
                           <button
                             type="button"
                             aria-current={on ? 'true' : undefined}
@@ -1424,6 +1429,7 @@ export function ProductModelsTab({ vi, onNotice }: { vi: boolean; onNotice: (mes
                       const on = selected?.id === m.id
                       return (
                         <li key={m.id}>
+                          {/* eslint-disable-next-line no-restricted-syntax -- dòng chọn trong danh sách, Button chung không có kiểu dòng chọn */}
                           <button
                             type="button"
                             aria-current={on ? 'true' : undefined}
