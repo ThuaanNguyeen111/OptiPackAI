@@ -52,6 +52,7 @@ import {
   MasterSkuTab,
   ReconcileTab,
 } from './admin-warehouse/CatalogPanels'
+import { ProductModelsTab } from './admin-warehouse/ProductModelsTab'
 import { cn } from '../lib/cn'
 import { useConfirm } from '../components/ui/use-confirm'
 import { formatApiError, getApiErrorCode, getApiErrorDetailList } from '../lib/api'
@@ -133,7 +134,7 @@ function binOptionHint(
 }
 
 type AreaId = 'catalog' | 'warehouse'
-type CatalogTabId = 'categories' | 'master' | 'link'
+type CatalogTabId = 'categories' | 'master' | 'link' | 'models'
 type WarehouseTabId = 'layout' | 'assign' | 'stock' | 'picking'
 
 function isCatalogTab(value: string | null): value is CatalogTabId {
@@ -192,6 +193,7 @@ export function AdminWarehousePage() {
     { id: 'categories', labelVi: 'Danh mục & màu', labelEn: 'Categories & colors' },
     { id: 'master', labelVi: 'SKU nội bộ', labelEn: 'Internal SKUs' },
     { id: 'link', labelVi: 'Nối SKU', labelEn: 'Map SKUs' },
+    { id: 'models', labelVi: 'Mô hình 3D', labelEn: '3D models' },
   ]
 
   const warehouseTabs: Array<{ id: WarehouseTabId; labelVi: string; labelEn: string }> = [
@@ -276,6 +278,11 @@ export function AdminWarehousePage() {
                   </div>
                 ) : null}
                 {catalogTab === 'master' ? <MasterSkuTab vi={vi} onNotice={showToast} /> : null}
+                {catalogTab === 'models' ? (
+                  <PanelSection title={vi ? 'Thư viện mô hình 3D' : '3D model library'}>
+                    <ProductModelsTab vi={vi} onNotice={showToast} />
+                  </PanelSection>
+                ) : null}
                 {catalogTab === 'link' ? (
                   <div className="space-y-6">
                     <PanelSection title={vi ? 'Đồng bộ và nối SKU sàn' : 'Sync and map seller SKUs'}>
@@ -819,7 +826,7 @@ function ZonesTab({
             <TableRow>
               <TableHead>{vi ? 'Mã' : 'Code'}</TableHead>
               <TableHead>{vi ? 'Tên' : 'Name'}</TableHead>
-              <TableHead>{vi ? 'Mô tả' : 'Description'}</TableHead>
+              <TableHead className="hidden sm:table-cell">{vi ? 'Mô tả' : 'Description'}</TableHead>
               <TableHead>{vi ? 'Trạng thái' : 'Status'}</TableHead>
               <TableHead />
             </TableRow>
@@ -855,7 +862,7 @@ function ZonesTab({
                     zone.zoneName
                   )}
                 </TableCell>
-                <TableCell className="text-ink-muted">
+                <TableCell className="hidden text-ink-muted sm:table-cell">
                   {editId === zone.id ? (
                     <Input
                       controlSize="sm"
@@ -1974,9 +1981,9 @@ label={vi ? 'Sức chứa mỗi ô' : 'Capacity per cell'}
             <TableRow>
               <TableHead>{vi ? 'Mã kệ' : 'Bin code'}</TableHead>
               <TableHead>{vi ? 'Đăng ký' : 'Designation'}</TableHead>
-              <TableHead>{vi ? 'Sức chứa' : 'Capacity'}</TableHead>
+              <TableHead className="whitespace-nowrap">{vi ? 'Sức chứa' : 'Capacity'}</TableHead>
               <TableHead>SKU</TableHead>
-              <TableHead>{vi ? 'Số lượng' : 'Qty'}</TableHead>
+              <TableHead className="whitespace-nowrap">{vi ? 'Số lượng' : 'Qty'}</TableHead>
               <TableHead>{vi ? 'Tình trạng' : 'Occupancy'}</TableHead>
               <TableHead />
             </TableRow>
@@ -1993,7 +2000,7 @@ label={vi ? 'Sức chứa mỗi ô' : 'Capacity per cell'}
                 key={bin.id}
                   className={justOff ? 'bg-warning-soft' : undefined}
                 >
-                  <TableCell className="font-medium text-ink">
+                  <TableCell className="whitespace-nowrap font-medium text-ink">
                     {bin.binCode}
                     {justOff ? (
                       <span className="ml-1 text-xs font-medium text-warning">
@@ -3062,7 +3069,7 @@ function PickingTab({
           <TableHeader>
             <TableRow>
               <TableHead>SKU</TableHead>
-              <TableHead>{vi ? 'Số lượng' : 'Qty'}</TableHead>
+              <TableHead className="whitespace-nowrap">{vi ? 'Số lượng' : 'Qty'}</TableHead>
               <TableHead>{vi ? 'Khu' : 'Zone'}</TableHead>
               <TableHead>{vi ? 'Ô' : 'Bin'}</TableHead>
               <TableHead>{vi ? 'Ô khác' : 'Other bins'}</TableHead>
