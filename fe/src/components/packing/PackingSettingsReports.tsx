@@ -71,15 +71,15 @@ export function PackingReportsPanel({
             <dd className="font-semibold text-ink">{pct(report.heldRate)}</dd>
           </div>
           <div>
-            <dt className="text-ink-subtle">{vi ? 'Chi phí' : 'Cost'}</dt>
-            <dd className="font-semibold text-ink">{report.packagingCostVnd.toLocaleString('vi-VN')} đ</dd>
+            <dt className="text-ink-subtle">{vi ? 'Đơn' : 'Orders'}</dt>
+            <dd className="font-semibold text-ink">{report.orders}</dd>
           </div>
         </dl>
       )}
       {feedback ? (
         <p className="text-xs text-ink-muted">
           {vi
-            ? `Làm theo gợi ý ${pct(feedback.followedRate)} · chỉnh ${String(feedback.adjustedPlans)} · từ chối ${String(feedback.rejectedPlans)} · hao hụt ${feedback.waste.costVnd.toLocaleString('vi-VN')} đ`
+            ? `Làm theo gợi ý ${pct(feedback.followedRate)} · chỉnh ${String(feedback.adjustedPlans)} · từ chối ${String(feedback.rejectedPlans)}`
             : `Followed ${pct(feedback.followedRate)} · adjusted ${String(feedback.adjustedPlans)} · rejected ${String(feedback.rejectedPlans)}`}
         </p>
       ) : null}
