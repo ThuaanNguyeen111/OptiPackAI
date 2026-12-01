@@ -1,0 +1,38 @@
+@startuml state_return
+' Source of truth: be/src/modules/shipments/enums/return.enums.ts (ReturnStatus, ReturnType)
+top to bottom direction
+
+title State Machine <U+2013> Return
+
+skinparam dpi 200
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam ArrowFontSize 11
+skinparam shadowing false
+skinparam nodesep 60
+skinparam ranksep 40
+skinparam roundCorner 12
+skinparam ArrowColor Black
+skinparam stateBorderColor Black
+skinparam stateBackgroundColor White
+hide empty description
+
+state "requested" as REQUESTED
+state "awaiting_receipt" as AWAITING
+state "received" as RECEIVED
+state "closed" as CLOSED
+state "rejected" as REJECTED
+state "canceled" as CANCELED
+
+[*] --> REQUESTED : Customer requests return / exchange
+REQUESTED -down-> AWAITING : Store Owner approves\n(return & refund, exchange)
+REQUESTED -right-> CLOSED : Store Owner approves (refund only)
+REQUESTED -left-> REJECTED : Store Owner rejects
+AWAITING -down-> RECEIVED : Warehouse receives items
+AWAITING -left-> CANCELED : Items never arrive
+RECEIVED -down-> CLOSED : Items inspected, stock updated
+CLOSED --> [*]
+REJECTED --> [*]
+CANCELED --> [*]
+
+@enduml
