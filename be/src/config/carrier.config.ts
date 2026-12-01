@@ -48,4 +48,29 @@ export default registerAs('carrier', () => ({
     webhookSecret: process.env.GHN_WEBHOOK_SECRET,
     timeoutMs: process.env.GHN_TIMEOUT_MS,
   },
+  /**
+   * 01/12/2026 — AHAMOVE (giao hỏa tốc). Chỉ dùng môi trường STAGING (demo, không lên production).
+   * AHAMOVE_MODE: `staging` = gọi partner-apistg.ahamove.com; `mock` = không gọi mạng.
+   * Không đặt → staging nếu có AHAMOVE_TOKEN hoặc AHAMOVE_API_KEY + AHAMOVE_MOBILE, ngược lại mock.
+   * Token: dùng AHAMOVE_TOKEN nếu có; không thì tự lấy bằng API key + SĐT tài khoản (lấy token mới
+   * làm token cũ hết hạn — chỉ để MỘT nơi lấy token).
+   */
+  ahamove: {
+    mode: textOrNull(process.env.AHAMOVE_MODE),
+    baseUrl: textOrNull(process.env.AHAMOVE_BASE_URL),
+    apiKey: textOrNull(process.env.AHAMOVE_API_KEY),
+    mobile: textOrNull(process.env.AHAMOVE_MOBILE),
+    token: textOrNull(process.env.AHAMOVE_TOKEN),
+    serviceId: textOrNull(process.env.AHAMOVE_SERVICE_ID),
+    paymentMethod: textOrNull(process.env.AHAMOVE_PAYMENT_METHOD),
+    pickup: {
+      name: textOrNull(process.env.AHAMOVE_PICKUP_NAME),
+      phone: textOrNull(process.env.AHAMOVE_PICKUP_PHONE),
+      address: textOrNull(process.env.AHAMOVE_PICKUP_ADDRESS),
+      lat: textOrNull(process.env.AHAMOVE_PICKUP_LAT),
+      lng: textOrNull(process.env.AHAMOVE_PICKUP_LNG),
+    },
+    webhookSecret: textOrNull(process.env.AHAMOVE_WEBHOOK_SECRET),
+    timeoutMs: textOrNull(process.env.AHAMOVE_TIMEOUT_MS),
+  },
 }));

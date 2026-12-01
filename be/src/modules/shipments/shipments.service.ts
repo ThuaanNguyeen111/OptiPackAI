@@ -51,6 +51,8 @@ import {
   carrierStatusOfOrder,
   mapGhnFailureReason,
 } from './carrier-status.util';
+import type { AhamoveOrder } from '../carriers/utils/ahamove-status.util';
+import { ahamoveEventPayload } from './ahamove-event.util';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -470,7 +472,7 @@ export class ShipmentsService {
         Object.assign(extras, { carrier_name: 'Shop tự giao (hỏa tốc)', service_name: 'Hỏa tốc 3 giờ', due_at: group.delivery_deadline ?? undefined });
       }
       if (quote) Object.assign(extras, this.quoteExtras(quote, new Date(), carrier?.pickupAt));
-      if (live) Object.assign(extras, this.liveExtras(carrier?.toLocation));
+      if (live) Object.assign(extras, this.liveExtras(carrier?.toLocation, quote.carrierCode));
       const shipment = await this.createShipmentDoc(group, actor, session, extras, {
         status: initialStatus,
         reuse: reusable,
@@ -1038,7 +1040,7 @@ export class ShipmentsService {
           ...this.quoteExtras(quote, now, carrier.pickupAt),
           trip_code: tripCode,
           note: note ?? null,
-          ...(live ? this.liveExtras(carrier.toLocation) : {}),
+          ...(live ? this.liveExtras(carrier.toLocation, quote.carrierCode) : {}),
         };
         const shipment = await this.createShipmentDoc(group, actor, session, extras, {
           status: initialStatus,
@@ -1184,10 +1186,10 @@ export class ShipmentsService {
     }
   }
 
-  private liveExtras(toLocation?: ToLocationInput | null): ShipmentExtras {
+  private liveExtras(toLocation: ToLocationInput | null | undefined, carrierCode: string): ShipmentExtras {
     return {
       carrier_kind: 'live',
-      carrier_adapter: this.liveCarrier?.adapterCode ?? null,
+      carrier_adapter: this.liveCarrier?.adapterCodeFor(carrierCode) ?? null,
       to_location: toLocation
         ? {
             street: toLocation.street ?? null,
@@ -1384,7 +1386,7 @@ export class ShipmentsService {
           to: doc.status,
           eventType: ShipmentEventType.CARRIER_BOOKED,
           actor: SYSTEM_ACTOR,
-          note: `Đã tạo vận đơn ${doc.carrier_name ?? ''} (${this.liveCarrier?.adapterCode ?? ''}): ${booked.map((p) => `kiện ${String(p.parcel_no)} = ${p.carrier_order_code ?? ''}`).join(', ')} — tổng phí ${String(totalFee)}đ`,
+          note: `Đã tạo vận đơn ${doc.carrier_name ?? ''} (${this.liveCarrier?.adapterCodeFor(doc.carrier_code) ?? ''}): ${booked.map((p) => `kiện ${String(p.parcel_no)} = ${p.carrier_order_code ?? ''}`).join(', ')} — tổng phí ${String(totalFee)}đ`,
         }, session, { source: 'manual', carrierStatus: 'ready_to_pick', skipWriteback: !awaiting });
       }
       return doc;
@@ -1446,7 +1448,7 @@ export class ShipmentsService {
     if (codes.length === 0) {
       throw new AppException(SHIPMENT_ERROR_CODES.CARRIER_NOT_BOOKED, 'Chưa kiện nào có mã vận đơn ở hãng.', HttpStatus.CONFLICT, { shipmentId });
     }
-    const label = await this.requireLiveCarrier().adapterInstance.createLabel(codes);
+    const label = await this.requireLiveCarrier().adapterFor(shipment.carrier_code).createLabel(codes);
     return { url: label.url, expiresAt: label.expires_at, carrierOrderCodes: codes };
   }
 
@@ -1465,7 +1467,7 @@ export class ShipmentsService {
         { shipmentId, status: shipment.status },
       );
     }
-    const adapter = this.requireLiveCarrier().adapterInstance;
+    const adapter = this.requireLiveCarrier().adapterFor(shipment.carrier_code);
     const rejected: string[] = [];
     for (const p of shipment.carrier_parcels ?? []) {
       if (!p.carrier_order_code || p.carrier_status === 'cancel') continue;
@@ -1569,7 +1571,7 @@ export class ShipmentsService {
   async syncCarrier(shipmentId: string, actor: ShipmentActor): Promise<ShipmentDocument> {
     const shipment = await this.getShipment(shipmentId);
     this.assertCarrierShipment(shipment);
-    const adapter = this.requireLiveCarrier().adapterInstance;
+    const adapter = this.requireLiveCarrier().adapterFor(shipment.carrier_code);
     const booked = (shipment.carrier_parcels ?? []).filter((p) => p.carrier_order_code);
     if (booked.length === 0) {
       throw new AppException(SHIPMENT_ERROR_CODES.CARRIER_NOT_BOOKED, 'Chưa kiện nào có mã vận đơn ở hãng để đồng bộ.', HttpStatus.CONFLICT, { shipmentId });
@@ -1583,10 +1585,13 @@ export class ShipmentsService {
           Type: 'sync',
           Status: detail.carrier_status,
           Time: (detail.updated_at ?? new Date()).toISOString(),
+          ...(detail.reason ? { Reason: detail.reason } : {}),
         },
         'carrier_sync',
         actor,
+        adapter.code,
       );
+      await this.recordCarrierDriver(detail.carrier_order_code, detail.driver_name ?? null, detail.driver_phone ?? null);
     }
     return this.getShipment(shipmentId);
   }
@@ -1647,10 +1652,50 @@ export class ShipmentsService {
   }
 
   /**
+   * 01/12/2026 — webhook Ahamove (callback mỗi lần đơn đổi trạng thái, gửi CẢ đơn). Xác thực bằng
+   * khoá `AHAMOVE_WEBHOOK_SECRET` khai với Ahamove (header `apikey` hoặc `Authorization: Bearer`).
+   * Đổi sang khuôn sự kiện GHN rồi đi CÙNG `processCarrierEvent`; ghi tài xế lên vận đơn để khách
+   * (AURELLE) gọi được. Trạng thái không nhận ra → 200 + bỏ qua (Ahamove không gửi lại).
+   */
+  async handleAhamoveWebhook(
+    body: AhamoveOrder,
+    auth: { apikey?: string; authorization?: string },
+  ): Promise<{ ok: true; result: string }> {
+    const expected = this.configService?.get<string | null>('carrier.ahamove.webhookSecret')?.trim();
+    const bearer = auth.authorization?.replace(/^Bearer\s+/i, '').trim();
+    const given = auth.apikey?.trim() ?? bearer;
+    if (!expected || !secretMatches(given, expected)) {
+      throw new AppException(SHIPMENT_ERROR_CODES.WEBHOOK_UNAUTHORIZED, 'Sai khoá bí mật webhook.', HttpStatus.UNAUTHORIZED);
+    }
+    const evt = ahamoveEventPayload(body);
+    if (!evt) return { ok: true, result: 'ignored:unknown_status' };
+    let result: string;
+    try {
+      result = await this.processCarrierEvent(evt.payload, 'carrier_webhook', { userId: 'carrier:ahamove', role: null }, 'ahamove');
+    } catch (error: unknown) {
+      if (error instanceof AppException && error.errorCode === SHIPMENT_ERROR_CODES.STATE_CONFLICT) {
+        throw new AppException(SHIPMENT_ERROR_CODES.STATE_CONFLICT, error.message, HttpStatus.SERVICE_UNAVAILABLE);
+      }
+      throw error;
+    }
+    await this.recordCarrierDriver(evt.orderCode, evt.driverName, evt.driverPhone);
+    return { ok: true, result };
+  }
+
+  /** 01/12/2026 — tài xế hãng nhận đơn (Ahamove) → tên + SĐT trên vận đơn (báo về AURELLE cho khách). */
+  private async recordCarrierDriver(orderCode: string, name: string | null, phone: string | null): Promise<void> {
+    if (!orderCode || (!name && !phone)) return;
+    const set: Record<string, string> = {};
+    if (name) set.shipper_name = name;
+    if (phone) set.shipper_phone = phone;
+    await this.shipmentModel.updateOne({ 'carrier_parcels.carrier_order_code': orderCode }, { $set: set });
+  }
+
+  /**
    * C5 — điểm vào DUY NHẤT cho mọi sự kiện trạng thái hãng (webhook / đồng bộ / mô phỏng).
    * Ghi sổ chống trùng trước; lỗi tạm thời → xoá bản ghi để lần gửi lại của hãng được xử lý.
    */
-  async processCarrierEvent(evt: CarrierEventPayload, source: CarrierEventSource, actor: ShipmentActor): Promise<string> {
+  async processCarrierEvent(evt: CarrierEventPayload, source: CarrierEventSource, actor: ShipmentActor, carrier = 'ghn'): Promise<string> {
     const orderCode = (evt.OrderCode ?? '').trim();
     if (!orderCode) return 'ignored:no_order_code';
     const dedupeKey = `${orderCode}|${evt.Type ?? ''}|${evt.Status ?? ''}|${evt.Time ?? ''}`;
@@ -1659,7 +1704,7 @@ export class ShipmentsService {
       try {
         const [rec] = await this.webhookEventModel.create([{
           dedupe_key: dedupeKey,
-          carrier: 'ghn',
+          carrier,
           source,
           order_code: orderCode,
           type: evt.Type ?? null,
@@ -1681,7 +1726,7 @@ export class ShipmentsService {
     if (this.rawPayloadModel && source === 'carrier_webhook') {
       // Payload gốc chỉ để đối soát — lỗi ghi không được chặn xử lý sự kiện.
       await this.rawPayloadModel
-        .create([{ source: 'ghn_webhook', ref_key: dedupeKey, payload: JSON.stringify(evt).slice(0, 20000) }])
+        .create([{ source: `${carrier}_webhook`, ref_key: dedupeKey, payload: JSON.stringify(evt).slice(0, 20000) }])
         .catch((error: unknown) => {
           this.logger.warn(`Không lưu được raw payload ${dedupeKey}: ${error instanceof Error ? error.message : String(error)}`);
         });

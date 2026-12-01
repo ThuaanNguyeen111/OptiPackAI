@@ -56,7 +56,7 @@ describe('AOFP-324 — webhook GHN', () => {
       find = jest.fn(() => chain);
       service = new ShipmentsService(
         { find } as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never,
-        { adapterInstance: {} } as never,
+        { adapterFor: () => ({}) } as never,
       );
     });
 
