@@ -42,14 +42,14 @@ describe('ShipmentsService — ảnh bằng chứng', () => {
   });
 
   it('01/12/2026 — bỏ shop tự giao: "Giao thành công" không bắt ảnh / quét nhãn', async () => {
-    shipmentModel.findById.mockResolvedValue(shipment({ carrier_code: 'SAMPLE-EXPRESS' }));
+    shipmentModel.findById.mockResolvedValue(shipment({ carrier_code: 'C1' }));
     shipmentModel.findOneAndUpdate.mockResolvedValue(shipment({ status: ShipmentStatus.DELIVERED }));
     await expect(service.markDelivered(shipmentId.toString(), 0, actor)).resolves.toBeDefined();
     expect(firstEvent()).not.toHaveProperty('photo_urls');
   });
 
   it('có ảnh đính kèm → ghi vào lịch sử vận đơn', async () => {
-    shipmentModel.findById.mockResolvedValue(shipment({ carrier_code: 'SAMPLE-EXPRESS' }));
+    shipmentModel.findById.mockResolvedValue(shipment({ carrier_code: 'C1' }));
     shipmentModel.findOneAndUpdate.mockResolvedValue(shipment({ status: ShipmentStatus.DELIVERED }));
     await service.markDelivered(shipmentId.toString(), 0, actor, undefined, undefined, [photo]);
     expect(firstEvent().photo_urls).toEqual([photo]);

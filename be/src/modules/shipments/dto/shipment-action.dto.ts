@@ -16,11 +16,11 @@ export class StartShipmentDto {
 
   // Gộp thi_dev (04/10/2026) — chọn hãng + dịch vụ để ghi cước/ETA lên vận đơn
   // (GET /shipping/quote/:groupId). 01/12/2026 — bắt buộc (bỏ shop tự giao), trừ đơn Tiki và nhóm hỏa tốc (tự chọn Ahamove).
-  @ApiPropertyOptional({ example: 'SAMPLE-EXPRESS' })
+  @ApiPropertyOptional({ example: 'GHN' })
   @IsOptional() @IsString() @MaxLength(30)
   carrier_code?: string;
 
-  @ApiPropertyOptional({ example: 'STANDARD' })
+  @ApiPropertyOptional({ example: 'LIGHT' })
   @IsOptional() @IsString() @MaxLength(30)
   service_code?: string;
 
