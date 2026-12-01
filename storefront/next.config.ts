@@ -12,6 +12,11 @@ const nextConfig: NextConfig = {
   // Repo là npm workspaces (node_modules hoist lên gốc) nên phải chỉ rõ
   // gốc để Next trace đúng file, nếu không standalone sẽ thiếu package.
   outputFileTracingRoot: path.join(rootDir, '..'),
+  // Ảnh sản phẩm lưu dạng tương đối /storefront/images/<id> → proxy sang backend.
+  async rewrites() {
+    const apiUrl = (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3000').replace(/\/$/, '')
+    return [{ source: '/storefront/images/:id', destination: `${apiUrl}/storefront/images/:id` }]
+  },
 }
 
 export default nextConfig
