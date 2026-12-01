@@ -6,7 +6,7 @@ import { AppException } from '../../common/exceptions/app-exception';
 import { PackagingMaterial, PackagingMaterialDocument, usableStock } from './schemas/packaging-material.schema';
 import { PackagingMovement, PackagingMovementDocument } from './schemas/packaging-movement.schema';
 import {
-  CreatePackagingMaterialDto, InternalUseDto, PackagingInspectionLineDto, PurchasePackagingDto, UpdatePackagingMaterialDto,
+  CreatePackagingMaterialDto, InternalUseDto, PackagingInspectionLineDto, PurchasePackagingDto, TransferPackagingDto, UpdatePackagingMaterialDto,
 } from './dto/packaging-material.dto';
 import { MaterialCondition, MaterialMovementType } from './schemas/packaging-movement.schema';
 import { PACKAGING_MATERIAL_ERROR_CODES as E } from './packaging-materials.errors';
@@ -15,6 +15,8 @@ import { materialIntakeFields, NOT_CHECKED, requireMaterialPhotos, type Material
 import type { SupplierReceiptEvidenceDto } from '../receipt-ocr/dto/supplier-receipt-evidence.dto';
 import type { OcrStatus } from '../receipt-ocr/schemas/receipt-ocr-scan.schema';
 import { cmToMm } from '../../common/utils/units';
+import { PackagingStockLedger, type PoolCounts } from './packaging-stock.ledger';
+import type { StockPool } from './schemas/packaging-stock.schema';
 
 export interface ConsumptionResult {
   consumed: { materialCode: string; condition: 'new' | 'reused'; quantity: number; savingVnd: number }[];
@@ -117,6 +119,8 @@ export class PackagingMaterialsService {
     @Optional() private readonly stockAlerts?: PackagingStockAlertService,
     // 11/11/2026 — ảnh phiếu NCC + OCR đối chiếu. @Optional để spec cũ không vỡ.
     @Optional() private readonly receiptOcr?: ReceiptOcrService,
+    // AOFP-373 — tồn theo kho. @Optional: spec cũ không có ledger thì đọc/ghi tổng trên danh mục.
+    @Optional() private readonly ledger?: PackagingStockLedger,
   ) {}
 
   // ------------------------------------------------------------ danh mục
@@ -215,13 +219,14 @@ export class PackagingMaterialsService {
    */
   async receiveFromSupplier(
     material: { _id: Types.ObjectId; code: string },
-    dto: SupplierReceiptEvidenceDto & { quantity: number; note?: string },
+    dto: SupplierReceiptEvidenceDto & { quantity: number; note?: string; warehouse_id?: string },
     actorId: string,
   ): Promise<PackagingMaterialDocument | null> {
+    const warehouseId = await this.pickWarehouse(dto.warehouse_id);
     const intake = this.receiptOcr
       ? await this.receiptOcr.prepareMaterialIntake(material.code, dto.quantity, dto)
       : { fields: materialIntakeFields(requireMaterialPhotos(dto.document_photo_urls), dto.supplier, NOT_CHECKED), mismatch: null };
-    const updated = await this.writeStockIn(material._id, dto.quantity, actorId, dto.note, intake.fields);
+    const updated = await this.writeStockIn(material._id, dto.quantity, actorId, dto.note, intake.fields, warehouseId);
     if (updated && intake.mismatch && this.receiptOcr) await this.receiptOcr.notifyMaterialMismatch(material.code, intake.mismatch);
     if (updated && this.receiptOcr) await this.receiptOcr.afterMaterialIntake(material.code, intake.fields);
     return updated;
@@ -300,15 +305,18 @@ export class PackagingMaterialsService {
   ): Promise<ParcelConsumption> {
     const balances = new Map<string, ParcelConsumed>();
     const shortfalls: ParcelConsumption['shortfalls'] = [];
+    // AOFP-373 — trừ ở kho đang đóng gói nhóm này.
+    const warehouseId = needs.some((n) => n.quantity > 0) ? await this.groupWarehouse(groupId, session) : null;
     for (const need of needs) {
       if (need.quantity <= 0) continue;
       const m = await this.materialModel.findOne({ code: need.code }).session(session);
-      const available = m ? usableStock(m) : 0;
+      const pools = m ? await this.poolsAt(m, warehouseId, session) : null;
+      const available = pools ? usableStock(pools) : 0;
       // Ngăn được phép lấy: kiện cấm tái sử dụng hoặc nhân viên chọn "mới" → chỉ hàng MỚI;
       // nhân viên chọn "tái sử dụng" → chỉ hàng TÁI SỬ DỤNG (21/10/2026).
       const reusedAllowed = need.allowReused !== false && need.source !== 'new';
-      const reusedPool = m && m.reusable && reusedAllowed ? m.qty_reused : 0;
-      const newPool = m && need.source !== 'reused' ? m.qty_new : 0;
+      const reusedPool = m && pools && m.reusable && reusedAllowed ? pools.qty_reused : 0;
+      const newPool = pools && need.source !== 'reused' ? pools.qty_new : 0;
       const usable = Math.min(available, reusedPool + newPool);
       const sources: ParcelSourceTaken[] = [];
       if (options.strict && (!m || usable < need.quantity)) {
@@ -319,19 +327,17 @@ export class PackagingMaterialsService {
       let saving = 0;
       if (m && remaining > 0 && reusedPool > 0) {
         const take = Math.min(remaining, reusedPool);
-        const ok = await this.materialModel.updateOne({ _id: m._id, qty_reused: { $gte: take } }, { $inc: { qty_reused: -take } }, { session });
-        if (ok.modifiedCount === 1) {
+        if (await this.takeFrom(session, m, warehouseId, 'qty_reused', take)) {
           saving = take * m.unit_cost_vnd;
-          await this.recordParcel(m, 'reused', -take, saving, groupId, need, available - take, actorId, session);
+          await this.recordParcel(m, 'reused', -take, saving, groupId, need, available - take, actorId, session, warehouseId);
           sources.push({ parcelNo: need.parcelNo, source: 'reused', quantity: take });
           remaining -= take;
         }
       }
       let taken = m ? Math.min(need.quantity, usable) - remaining : 0;
       if (m && remaining > 0) {
-        const ok = await this.materialModel.updateOne({ _id: m._id, qty_new: { $gte: remaining } }, { $inc: { qty_new: -remaining } }, { session });
-        if (ok.modifiedCount === 1) {
-          await this.recordParcel(m, 'new', -remaining, 0, groupId, need, available - taken - remaining, actorId, session);
+        if (await this.takeFrom(session, m, warehouseId, 'qty_new', remaining)) {
+          await this.recordParcel(m, 'new', -remaining, 0, groupId, need, available - taken - remaining, actorId, session, warehouseId);
           sources.push({ parcelNo: need.parcelNo, source: 'new', quantity: remaining });
           taken += remaining;
         } else if (options.strict) {
@@ -373,6 +379,7 @@ export class PackagingMaterialsService {
     session: ClientSession,
   ): Promise<{ code: string; quantity: number; outcome: 'reused' | 'discarded' | 'unknown' }[]> {
     const out: { code: string; quantity: number; outcome: 'reused' | 'discarded' | 'unknown' }[] = [];
+    const warehouseId = lines.some((l) => l.quantity > 0) ? await this.groupWarehouse(ref.groupId, session) : null;
     for (const line of lines) {
       if (line.quantity <= 0) continue;
       const m = await this.materialModel.findOne({ code: line.code }).session(session);
@@ -384,13 +391,14 @@ export class PackagingMaterialsService {
         this.fail(E.NOT_REUSABLE, `Vật tư "${m.code}" không tái sử dụng được — bật "reusable" trong danh mục trước khi thu hồi.`, HttpStatus.BAD_REQUEST);
       }
       const reused = line.condition === 'reusable' && m.reusable;
-      if (reused) await this.materialModel.updateOne({ _id: m._id }, { $inc: { qty_reused: line.quantity } }, { session });
+      const before = usableStock(await this.poolsAt(m, warehouseId, session));
+      if (reused) await this.putInto(session, m, warehouseId, 'qty_reused', line.quantity);
       await this.movementModel.create([{
         material_code: m.code, condition: reused ? 'reused' : 'discarded', type: reused ? 'recover' : 'discard',
         delta: line.quantity, saving_vnd: 0, ref_type: 'order_group', ref_id: ref.groupId.toString(),
         note: reused ? 'Thu hồi khi tháo kiện (đơn hủy sau khi đóng)' : 'Hỏng/không dùng lại khi tháo kiện — bỏ',
-        actor_id: actorId, packing_plan_id: ref.planId, parcel_no: ref.parcelNo,
-        balance_after: usableStock(m) + (reused ? line.quantity : 0), created_at: new Date(),
+        actor_id: actorId, packing_plan_id: ref.planId, parcel_no: ref.parcelNo, warehouse_id: warehouseId,
+        balance_after: before + (reused ? line.quantity : 0), created_at: new Date(),
       }], { session });
       out.push({ code: m.code, quantity: line.quantity, outcome: reused ? 'reused' : 'discarded' });
     }
@@ -413,29 +421,25 @@ export class PackagingMaterialsService {
   ): Promise<WasteResult> {
     const m = await this.materialModel.findOne({ code }).session(session);
     if (!m || quantity <= 0) return { taken: 0, unitCostVnd: 0, stock: null };
+    const warehouseId = await this.groupWarehouse(ref.groupId, session);
+    const pools = await this.poolsAt(m, warehouseId, session);
     let remaining = quantity;
     let taken = 0;
-    const fromNew = Math.min(remaining, m.qty_new);
-    if (fromNew > 0) {
-      const ok = await this.materialModel.updateOne({ _id: m._id, qty_new: { $gte: fromNew } }, { $inc: { qty_new: -fromNew } }, { session });
-      if (ok.modifiedCount === 1) {
-        taken += fromNew;
-        remaining -= fromNew;
-      }
+    const fromNew = Math.min(remaining, pools.qty_new);
+    if (fromNew > 0 && (await this.takeFrom(session, m, warehouseId, 'qty_new', fromNew))) {
+      taken += fromNew;
+      remaining -= fromNew;
     }
-    const fromReused = Math.min(remaining, m.qty_reused);
-    if (fromReused > 0) {
-      const ok = await this.materialModel.updateOne({ _id: m._id, qty_reused: { $gte: fromReused } }, { $inc: { qty_reused: -fromReused } }, { session });
-      if (ok.modifiedCount === 1) taken += fromReused;
-    }
+    const fromReused = Math.min(remaining, pools.qty_reused);
+    if (fromReused > 0 && (await this.takeFrom(session, m, warehouseId, 'qty_reused', fromReused))) taken += fromReused;
+    const before = usableStock(pools);
     await this.movementModel.create([{
       material_code: m.code, condition: 'discarded', type: 'waste', delta: -taken, saving_vnd: 0,
       ref_type: 'order_group', ref_id: ref.groupId.toString(),
       note: taken < quantity ? `${note} (tồn chỉ đủ trừ ${String(taken)}/${String(quantity)})` : note,
-      actor_id: actorId, packing_plan_id: ref.planId, parcel_no: ref.parcelNo,
-      balance_after: usableStock(m) - taken, created_at: new Date(),
+      actor_id: actorId, packing_plan_id: ref.planId, parcel_no: ref.parcelNo, warehouse_id: warehouseId,
+      balance_after: before - taken, created_at: new Date(),
     }], { session });
-    const before = usableStock(m);
     return {
       taken,
       unitCostVnd: m.unit_cost_vnd,
@@ -444,20 +448,31 @@ export class PackagingMaterialsService {
   }
 
   /** Nhập thêm hàng MỚI theo _id, không phiếu NCC — chỉ script seed dùng (route dùng receiveFromSupplier). */
-  async stockInById(id: Types.ObjectId, quantity: number, actorId: string | null, note?: string): Promise<PackagingMaterialDocument | null> {
-    return this.writeStockIn(id, quantity, actorId, note, null);
+  async stockInById(
+    id: Types.ObjectId, quantity: number, actorId: string | null, note?: string, warehouseId?: string,
+  ): Promise<PackagingMaterialDocument | null> {
+    return this.writeStockIn(id, quantity, actorId, note, null, await this.pickWarehouse(warehouseId));
   }
 
   private async writeStockIn(
     id: Types.ObjectId, quantity: number, actorId: string | null, note: string | undefined, evidence: MaterialIntakeFields | null,
+    warehouseId: Types.ObjectId | null,
   ): Promise<PackagingMaterialDocument | null> {
     return this.runTx(async (session) => {
-      const updated = await this.materialModel.findOneAndUpdate({ _id: id }, { $inc: { qty_new: quantity } }, { returnDocument: 'after', session });
+      let updated: PackagingMaterialDocument | null;
+      if (this.ledger && warehouseId) {
+        const m = await this.materialModel.findOne({ _id: id }).session(session);
+        if (!m) return null;
+        await this.ledger.put(session, warehouseId, m.code, 'qty_new', quantity);
+        updated = await this.materialModel.findOne({ _id: id }).session(session);
+      } else {
+        updated = await this.materialModel.findOneAndUpdate({ _id: id }, { $inc: { qty_new: quantity } }, { returnDocument: 'after', session });
+      }
       if (!updated) return null;
       await this.movementModel.create([{
         material_code: updated.code, condition: 'new', type: 'purchase', delta: quantity, saving_vnd: 0,
-        ref_type: null, ref_id: null, note: note?.trim() ? note.trim() : null, actor_id: actorId ?? 'system',
-        balance_after: usableStock(updated), created_at: new Date(), ...evidence,
+        ref_type: null, ref_id: null, note: note?.trim() ? note.trim() : null, actor_id: actorId ?? 'system', warehouse_id: warehouseId,
+        balance_after: usableStock(await this.poolsAt(updated, warehouseId, session)), created_at: new Date(), ...evidence,
       }], { session });
       return updated;
     });
@@ -466,9 +481,10 @@ export class PackagingMaterialsService {
   private async recordParcel(
     m: PackagingMaterialDocument, condition: 'new' | 'reused', delta: number, saving: number,
     groupId: Types.ObjectId, need: ParcelMaterialNeed, balanceAfter: number, actorId: string, session: ClientSession,
+    warehouseId: Types.ObjectId | null,
   ): Promise<void> {
     await this.movementModel.create([{
-      material_code: m.code, condition, type: 'consume', delta, saving_vnd: saving,
+      material_code: m.code, condition, type: 'consume', delta, saving_vnd: saving, warehouse_id: warehouseId,
       ref_type: 'order_group', ref_id: groupId.toString(), note: need.note ?? null, actor_id: actorId,
       packing_plan_id: need.planId, parcel_no: need.parcelNo, balance_after: balanceAfter, created_at: new Date(),
     }], { session });
@@ -477,13 +493,14 @@ export class PackagingMaterialsService {
   /** Xuất vật liệu hạng B dùng nội bộ (đựng hàng, chia khu...). */
   async internalUse(code: string, dto: InternalUseDto, actorId: string): Promise<PackagingMaterialDocument> {
     const m = await this.get(code);
+    const warehouseId = await this.pickWarehouse(dto.warehouse_id);
     return this.runTx(async (session) => {
-      const updated = await this.materialModel.findOneAndUpdate(
-        { code, qty_internal: { $gte: dto.quantity } }, { $inc: { qty_internal: -dto.quantity } }, { returnDocument: 'after', session },
-      );
-      if (!updated) this.fail(E.INSUFFICIENT_INTERNAL, `Tồn nội bộ (hạng B) của "${code}" chỉ còn ${String(m.qty_internal)}.`, HttpStatus.CONFLICT);
-      await this.record(code, 'internal', 'internal_use', -dto.quantity, 0, null, null, dto.purpose, actorId, session);
-      return updated;
+      if (!(await this.takeFrom(session, m, warehouseId, 'qty_internal', dto.quantity))) {
+        const left = (await this.poolsAt(m, warehouseId, session)).qty_internal;
+        this.fail(E.INSUFFICIENT_INTERNAL, `Tồn nội bộ (hạng B) của "${code}" chỉ còn ${String(left)}.`, HttpStatus.CONFLICT);
+      }
+      await this.record(code, 'internal', 'internal_use', -dto.quantity, 0, null, null, dto.purpose, actorId, session, warehouseId);
+      return (await this.materialModel.findOne({ code }).session(session)) ?? m;
     });
   }
 
@@ -494,10 +511,12 @@ export class PackagingMaterialsService {
     const out: RecoveryResult[] = [];
     for (const line of lines) {
       const m = await this.get(line.material_code);
+      // AOFP-373 — thùng thu hồi vào kho NHẬN hàng hoàn (hạng C không vào kho nào).
+      const warehouseId = line.grade === 'C' ? null : await this.pickWarehouse(line.warehouse_id, session);
       if (line.grade === 'B') {
         // Hạng B -> ngăn NỘI BỘ (không bao giờ dùng để giao hàng).
-        await this.materialModel.updateOne({ _id: m._id }, { $inc: { qty_internal: line.quantity } }, { session });
-        await this.record(m.code, 'internal', 'recover', line.quantity, 0, 'return_request', returnRequestId, 'Thu hồi hạng B — dùng nội bộ', actorId, session);
+        await this.putInto(session, m, warehouseId, 'qty_internal', line.quantity);
+        await this.record(m.code, 'internal', 'recover', line.quantity, 0, 'return_request', returnRequestId, 'Thu hồi hạng B — dùng nội bộ', actorId, session, warehouseId);
         out.push({ line, recoveredToReuse: false, outcome: 'Hạng B — vào kho vật liệu nội bộ' });
         continue;
       }
@@ -516,8 +535,8 @@ export class PackagingMaterialsService {
         out.push({ line, recoveredToReuse: false, outcome: `Đã dùng ${String(line.reuse_cycle_seen)}/${String(m.max_reuse_cycles)} lần — tự hạ hạng C` });
         continue;
       }
-      await this.materialModel.updateOne({ _id: m._id }, { $inc: { qty_reused: line.quantity } }, { session });
-      await this.record(m.code, 'reused', 'recover', line.quantity, 0, 'return_request', returnRequestId, `Thu hồi hạng A (đã dùng ${String(line.reuse_cycle_seen ?? 0)} lần)`, actorId, session);
+      await this.putInto(session, m, warehouseId, 'qty_reused', line.quantity);
+      await this.record(m.code, 'reused', 'recover', line.quantity, 0, 'return_request', returnRequestId, `Thu hồi hạng A (đã dùng ${String(line.reuse_cycle_seen ?? 0)} lần)`, actorId, session, warehouseId);
       out.push({ line, recoveredToReuse: true, outcome: 'Hạng A — vào kho tái sử dụng' });
     }
     return out;
@@ -528,10 +547,117 @@ export class PackagingMaterialsService {
   private async record(
     code: string, condition: MaterialCondition, type: MaterialMovementType, delta: number, saving: number,
     refType: string | null, refId: string | null, note: string | null, actorId: string, session: ClientSession,
+    warehouseId: Types.ObjectId | null = null,
   ): Promise<void> {
     await this.movementModel.create([{
-      material_code: code, condition, type, delta, saving_vnd: saving, ref_type: refType, ref_id: refId, note, actor_id: actorId, created_at: new Date(),
+      material_code: code, condition, type, delta, saving_vnd: saving, ref_type: refType, ref_id: refId, note, actor_id: actorId,
+      warehouse_id: warehouseId, created_at: new Date(),
     }], { session });
+  }
+
+  // ------------------------------------------------- tồn theo kho (AOFP-373)
+
+  /** Kho của thao tác nhập/xuất tay (xem PackagingStockLedger.resolveWarehouse). */
+  private async pickWarehouse(id?: string | null, session?: ClientSession): Promise<Types.ObjectId | null> {
+    if (this.ledger) return this.ledger.resolveWarehouse(id, session);
+    return id && Types.ObjectId.isValid(id) ? new Types.ObjectId(id) : null;
+  }
+
+  private async groupWarehouse(groupId: Types.ObjectId, session?: ClientSession): Promise<Types.ObjectId | null> {
+    return this.ledger ? this.ledger.warehouseOfGroup(groupId, session) : null;
+  }
+
+  /** Tồn 3 ngăn của vật tư tại kho; không có ledger = tổng trên danh mục. */
+  private async poolsAt(m: PackagingMaterial, warehouseId: Types.ObjectId | null, session?: ClientSession): Promise<PoolCounts> {
+    if (this.ledger && warehouseId) return this.ledger.counts(warehouseId, m.code, session);
+    return { qty_new: m.qty_new, qty_reused: m.qty_reused, qty_internal: m.qty_internal };
+  }
+
+  private async takeFrom(
+    session: ClientSession, m: PackagingMaterialDocument, warehouseId: Types.ObjectId | null, pool: StockPool, qty: number,
+  ): Promise<boolean> {
+    if (this.ledger && warehouseId) return this.ledger.take(session, warehouseId, m.code, pool, qty);
+    const ok = await this.materialModel.updateOne({ _id: m._id, [pool]: { $gte: qty } }, { $inc: { [pool]: -qty } }, { session });
+    return ok.modifiedCount === 1;
+  }
+
+  private async putInto(
+    session: ClientSession, m: PackagingMaterialDocument, warehouseId: Types.ObjectId | null, pool: StockPool, qty: number,
+  ): Promise<void> {
+    if (this.ledger && warehouseId) return this.ledger.put(session, warehouseId, m.code, pool, qty);
+    await this.materialModel.updateOne({ _id: m._id }, { $inc: { [pool]: qty } }, { session });
+  }
+
+  /** Danh mục kèm tồn tại 1 kho (qty_* thay bằng số của kho đó). */
+  async listAt(warehouseId: string, includeInactive = false): Promise<PackagingMaterialDocument[]> {
+    return this.applyStockAt(await this.list(includeInactive), warehouseId);
+  }
+
+  /** Danh mục kèm tồn tại kho của nhóm đơn (phiên đóng gói xem trước nguồn thùng). */
+  async listForGroup(groupId: Types.ObjectId, includeInactive = false): Promise<PackagingMaterialDocument[]> {
+    return this.overlay(await this.list(includeInactive), await this.groupWarehouse(groupId));
+  }
+
+  /** Thay qty_* của các vật tư bằng tồn tại 1 kho — chỉ trong bộ nhớ để trả về, KHÔNG lưu. */
+  async applyStockAt<T extends PackagingMaterial>(docs: T[], warehouseId: string): Promise<T[]> {
+    return this.overlay(docs, await this.pickWarehouse(warehouseId));
+  }
+
+  private async overlay<T extends PackagingMaterial>(docs: T[], wid: Types.ObjectId | null): Promise<T[]> {
+    if (!this.ledger || !wid) return docs;
+    const counts = await this.ledger.countsAt(wid, docs.map((m) => m.code));
+    for (const d of docs) Object.assign(d, counts.get(d.code) ?? { qty_new: 0, qty_reused: 0, qty_internal: 0 });
+    return docs;
+  }
+
+  /** Tồn 1 mã ở từng kho đang dùng (kho chưa có dòng = 0). */
+  async stockByWarehouse(code: string): Promise<{ warehouseId: string; warehouseCode: string; warehouseName: string; counts: PoolCounts }[]> {
+    await this.get(code);
+    const [warehouses, rows] = await Promise.all([
+      this.connection.collection('warehouses')
+        .find({ is_active: { $ne: false } }, { projection: { warehouse_code: 1, warehouse_name: 1 } })
+        .sort({ warehouse_code: 1 })
+        .toArray(),
+      this.ledger ? this.ledger.byWarehouse(code) : Promise.resolve([]),
+    ]);
+    const byId = new Map(rows.map((r) => [String(r.warehouseId), r.counts]));
+    return warehouses.map((w) => ({
+      warehouseId: String(w._id), warehouseCode: String(w.warehouse_code), warehouseName: String(w.warehouse_name),
+      counts: byId.get(String(w._id)) ?? { qty_new: 0, qty_reused: 0, qty_internal: 0 },
+    }));
+  }
+
+  /** Chuyển vật tư giữa 2 kho: 2 dòng sổ trong 1 transaction, tổng tồn không đổi. */
+  async transfer(code: string, dto: TransferPackagingDto, actorId: string): Promise<{ from: PoolCounts; to: PoolCounts }> {
+    const ledger = this.ledger;
+    if (!ledger) throw new Error('PackagingStockLedger chưa được nạp.');
+    const m = await this.get(code);
+    const from = await ledger.resolveWarehouse(dto.from_warehouse_id);
+    const to = await ledger.resolveWarehouse(dto.to_warehouse_id);
+    if (from.equals(to)) this.fail(E.SAME_WAREHOUSE, 'Kho đi và kho đến phải khác nhau.', HttpStatus.BAD_REQUEST);
+    const condition: MaterialCondition = dto.pool === 'qty_new' ? 'new' : dto.pool === 'qty_reused' ? 'reused' : 'internal';
+    const note = dto.note?.trim() ? dto.note.trim() : null;
+    return this.runTx(async (session) => {
+      if (!(await ledger.take(session, from, code, dto.pool, dto.quantity))) {
+        const left = (await ledger.counts(from, code, session))[dto.pool];
+        this.fail(E.INSUFFICIENT_STOCK, `Kho đi chỉ còn ${String(left)} "${m.code}" ở ngăn này, cần ${String(dto.quantity)}.`, HttpStatus.CONFLICT);
+      }
+      await ledger.put(session, to, code, dto.pool, dto.quantity);
+      const fromAfter = await ledger.counts(from, code, session);
+      const toAfter = await ledger.counts(to, code, session);
+      const at = new Date();
+      await this.movementModel.create([
+        {
+          material_code: code, condition, type: 'transfer_out', delta: -dto.quantity, saving_vnd: 0, ref_type: 'warehouse', ref_id: to.toString(),
+          note, actor_id: actorId, warehouse_id: from, balance_after: usableStock(fromAfter), created_at: at,
+        },
+        {
+          material_code: code, condition, type: 'transfer_in', delta: dto.quantity, saving_vnd: 0, ref_type: 'warehouse', ref_id: from.toString(),
+          note, actor_id: actorId, warehouse_id: to, balance_after: usableStock(toAfter), created_at: at,
+        },
+      ], { session, ordered: true });
+      return { from: fromAfter, to: toAfter };
+    });
   }
 
   private fail(code: string, message: string, status: HttpStatus): never {

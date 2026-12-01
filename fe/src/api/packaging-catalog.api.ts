@@ -200,9 +200,11 @@ function rowsOf(res: unknown): unknown[] {
 
 export async function listPackagingBoxes(
   activeOnly = true,
+  /** AOFP-373 — tồn/giữ chỗ tại kho này; bỏ trống = tổng mọi kho. */
+  warehouseId?: string,
 ): Promise<PackagingBox[]> {
   const res = await apiRequest<unknown>(
-    `/packaging/boxes?active=${activeOnly ? 'true' : 'false'}`,
+    `/packaging/boxes?active=${activeOnly ? 'true' : 'false'}${warehouseId ? `&warehouse_id=${encodeURIComponent(warehouseId)}` : ''}`,
     { auth: true },
   )
   return rowsOf(res).flatMap((raw) => {
@@ -301,13 +303,14 @@ export async function stockInPackagingBox(
   quantity: number,
   note: string | undefined,
   evidence: ReceiptEvidencePayload,
+  warehouseId?: string,
 ): Promise<PackagingBox> {
   const res = await apiRequest<unknown>(
     `/packaging/boxes/${encodeURIComponent(id)}/stock-in`,
     {
       method: 'POST',
       auth: true,
-      body: { ...evidence, quantity, note: note?.trim() || undefined },
+      body: { ...evidence, quantity, note: note?.trim() || undefined, warehouse_id: warehouseId },
     },
   )
   const item = mapBox(res)
@@ -460,9 +463,11 @@ function mapCushion(raw: unknown): CushionMaterial | null {
 
 export async function listCushionMaterials(
   activeOnly = true,
+  /** AOFP-373 — tồn tại kho này; bỏ trống = tổng mọi kho. */
+  warehouseId?: string,
 ): Promise<CushionMaterial[]> {
   const res = await apiRequest<unknown>(
-    `/packaging/materials?active=${activeOnly ? 'true' : 'false'}`,
+    `/packaging/materials?active=${activeOnly ? 'true' : 'false'}${warehouseId ? `&warehouse_id=${encodeURIComponent(warehouseId)}` : ''}`,
     { auth: true },
   )
   return rowsOf(res).flatMap((raw) => {
@@ -538,13 +543,14 @@ export async function stockInCushionMaterial(
   quantity: number,
   note: string | undefined,
   evidence: ReceiptEvidencePayload,
+  warehouseId?: string,
 ): Promise<CushionMaterial> {
   const res = await apiRequest<unknown>(
     `/packaging/materials/${encodeURIComponent(id)}/stock-in`,
     {
       method: 'POST',
       auth: true,
-      body: { ...evidence, quantity, note: note?.trim() || undefined },
+      body: { ...evidence, quantity, note: note?.trim() || undefined, warehouse_id: warehouseId },
     },
   )
   const item = mapCushion(res)
