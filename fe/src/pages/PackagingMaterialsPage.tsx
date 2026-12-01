@@ -1,6 +1,17 @@
-import { createContext, useContext, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
-import { ChevronDown, Plus, RefreshCw, Trash2, X } from 'lucide-react'
+import {
+  AlertTriangle,
+  Box,
+  ChevronDown,
+  History,
+  Upload,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Trash2,
+  X,
+} from 'lucide-react'
 import { ReceiptEvidencePanel } from '../components/warehouse/ReceiptEvidencePanel'
 import {
   EMPTY_RECEIPT_EVIDENCE,
@@ -17,6 +28,13 @@ import {
   getPackagingMaterialsSavings,
   internalUsePackagingMaterial,
   listPackagingMaterialMovements,
+  DEFAULT_MATERIAL_LOOK,
+  listMaterialLooks,
+  listPackagingModelMap,
+  setMaterialLook,
+  type MaterialLook,
+  setPackagingMaterialModel,
+  type PackagingModelEntry,
   listPackagingMaterials,
   purchasePackagingMaterial,
   reactivatePackagingMaterial,
@@ -55,13 +73,22 @@ import {
   type StockStatus,
 } from '../api/packaging-catalog.api'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
+import { CushionFramePreview } from '../components/packing/CushionFramePreview'
+import { cushionMotion } from '../components/packing/scene/material-look'
+import { resetMaterialLooks, resetPackagingModels } from '../components/packing/use-packaging-models'
+import { listProductModels, uploadProductModel, type MaterialModelKind, type ProductModelRow } from '../api/product-models.api'
+import { BagFramePreview } from '../components/packing/BagFramePreview'
+import { CartonFramePreview } from '../components/packing/CartonFramePreview'
+import { CARTON_FRAME, boxModelFor } from '../components/packing/product-models'
+import { Tooltip } from '../components/ui/Tooltip'
+import { Alert } from '../components/ui/Alert'
 import { PageHeader } from '../components/ui/PageHeader'
 import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
-import { Checkbox } from '../components/ui/Choice'
+import { Checkbox, Switch } from '../components/ui/Choice'
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/Table'
-import { LoadingSkeleton } from '../components/ui/Spinner'
+import { LoadingSkeleton, Spinner } from '../components/ui/Spinner'
 import { Select } from '../components/ui/Select'
 import { listWarehouses } from '../api/warehouse.api'
 import { Modal } from '../components/ui/Modal'
@@ -334,19 +361,22 @@ function Banner({ error, notice }: { error: string; notice: string }) {
   )
 }
 
-function Dialog({
-  title,
-  onClose,
-  children,
-}: {
-  title: string
-  onClose: () => void
-  children: ReactNode
-}) {
+function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   return (
     <Modal open onClose={onClose} title={title} closeLabel="Đóng">
       {children}
     </Modal>
+  )
+}
+
+/** Nút chỉ có icon trong dòng bảng: tên đầy đủ ở Tooltip + aria-label. */
+function RowIconButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
+  return (
+    <Tooltip content={label}>
+      <Button variant="ghost" size="sm" iconOnly aria-label={label} onClick={onClick}>
+        {children}
+      </Button>
+    </Tooltip>
   )
 }
 
@@ -555,15 +585,16 @@ function LowStockSummary({
   const total = entries.reduce((sum, [, value]) => sum + value.low + value.out, 0)
 
   return (
-    <div className="rounded-lg border border-warning/40 bg-warning-soft p-3 text-sm text-warning">
-      <p className="font-medium">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-warning/40 bg-warning-soft px-3 py-2 text-sm text-warning">
+      <p className="flex items-center gap-2 font-medium">
+        <AlertTriangle className="size-4 shrink-0" aria-hidden />
         {tx(
           vi,
           `${total} vật liệu sắp hết hoặc đã hết`,
           `${total} materials are low or out of stock`,
         )}
       </p>
-      <div className="mt-2 flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2">
         {entries.map(([id, value]) => (
           <Button
             key={id}
@@ -986,6 +1017,15 @@ function MailersPanel({
                   onStock={() => setDialog({ kind: 'purchase', item })}
                   onTransfer={() => setTransferCode(item.code)}
                   onEdit={() => setDialog({ kind: 'edit', item })}
+                  model3d={
+                    <MaterialModelButton
+                      vi={vi}
+                      code={item.code}
+                      kind="mailer"
+                      canManage={access.canManage}
+                      bag={{ widthMm: (item.widthCm ?? 0) * 10, lengthMm: (item.lengthCm ?? 0) * 10 }}
+                    />
+                  }
                 />
               </TableCell>
             </TableRow>
@@ -1541,6 +1581,15 @@ function BoxesPanel({
                 onStock={() => setDialog({ kind: 'stock', item })}
                 onTransfer={() => setTransferCode(item.code)}
                 onEdit={() => setDialog({ kind: 'edit', item })}
+                model3d={
+                  <MaterialModelButton
+                    vi={vi}
+                    code={item.code}
+                    kind="box"
+                    canManage={access.canManage}
+                    carton={item}
+                  />
+                }
               />
             </TableCell>
           </TableRow>
@@ -1723,6 +1772,15 @@ function BagsPanel({
                 onStock={() => setDialog({ kind: 'stock', item })}
                 onTransfer={() => setTransferCode(item.code)}
                 onEdit={() => setDialog({ kind: 'edit', item })}
+                model3d={
+                  <MaterialModelButton
+                    vi={vi}
+                    code={item.code}
+                    kind="zip"
+                    canManage={access.canManage}
+                    bag={{ widthMm: item.widthMm, lengthMm: item.lengthMm }}
+                  />
+                }
               />
             </TableCell>
           </TableRow>
@@ -1910,6 +1968,7 @@ function CushionsPanel({
                 onStock={() => setDialog({ kind: 'stock', item })}
                 onTransfer={() => setTransferCode(item.code)}
                 onEdit={() => setDialog({ kind: 'edit', item })}
+                model3d={<MaterialModelButton vi={vi} code={item.code} kind="cushioning" canManage={access.canManage} cushionType={item.type} />}
               />
             </TableCell>
           </TableRow>
@@ -2082,6 +2141,7 @@ function RowActions({
   onLedger,
   onStock,
   onEdit,
+  model3d,
   onTransfer,
 }: {
   vi: boolean
@@ -2092,38 +2152,555 @@ function RowActions({
   onLedger?: () => void
   onStock: () => void
   onEdit: () => void
+  /** 27/11/2026 — nút mô hình 3D của vật tư (thùng, túi niêm phong, vật liệu chống sốc). */
+  model3d?: ReactNode
   /** AOFP-373 — chỉ hiện khi có từ 2 kho. */
   onTransfer?: () => void
 }) {
   const { warehouses } = useContext(WarehouseScope)
   return (
-    <div className="flex justify-end gap-1">
-      {canLedger && onLedger ? (
-        <Button
-          variant="ghost"
-          onClick={onLedger}
-          title={tx(vi, 'Lịch sử nhập/xuất', 'Movement history')}
-          aria-label={tx(vi, 'Lịch sử nhập/xuất', 'Movement history')}
-        >
-          {tx(vi, 'Lịch sử', 'History')}
-        </Button>
-      ) : null}
+    <div className="flex items-center justify-end gap-0.5">
       {canStock && active ? (
-        <Button variant="secondary" onClick={onStock}>
+        <Button variant="secondary" size="sm" className="mr-1" icon={<Plus aria-hidden />} onClick={onStock}>
           {tx(vi, 'Nhập', 'Receive')}
         </Button>
       ) : null}
       {canStock && active && onTransfer && warehouses.length > 1 ? (
-        <Button variant="ghost" onClick={onTransfer}>
+        <Button variant="ghost" size="sm" onClick={onTransfer}>
           {tx(vi, 'Chuyển kho', 'Transfer')}
         </Button>
       ) : null}
+      {model3d}
+      {canLedger && onLedger ? (
+        <RowIconButton label={tx(vi, 'Lịch sử nhập/xuất', 'Movement history')} onClick={onLedger}>
+          <History />
+        </RowIconButton>
+      ) : null}
       {canManage ? (
-        <Button variant="ghost" onClick={onEdit}>
-          {tx(vi, 'Sửa', 'Edit')}
-        </Button>
+        <RowIconButton label={tx(vi, 'Sửa', 'Edit')} onClick={onEdit}>
+          <Pencil />
+        </RowIconButton>
       ) : null}
     </div>
+  )
+}
+
+type FrameKind = 'box' | 'mailer' | 'cushioning' | 'zip'
+
+/**
+ * 27/11/2026 — hình 3D của 1 mã vật tư: khung chung theo loại, co theo số đo của mã, kèm cấu hình
+ * (màu, gập, chuyển động, tốc độ) Admin lưu theo mã; hướng dẫn đóng gói 3D đọc cùng cấu hình.
+ */
+function MaterialModelButton({
+  vi,
+  code,
+  kind,
+  canManage,
+  carton,
+  bag,
+  cushionType,
+}: {
+  vi: boolean
+  code: string
+  kind: FrameKind
+  canManage: boolean
+  carton?: PackagingBox
+  /** Túi zip / túi niêm phong: khổ trải (mm). */
+  bag?: { widthMm: number; lengthMm: number }
+  /** Vật liệu chống sốc: loại (xốp hơi, gối hơi…) quyết định khung + cách gập. */
+  cushionType?: string
+}) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <RowIconButton label={tx(vi, 'Mô hình 3D', '3D model')} onClick={() => setOpen(true)}>
+        <Box />
+      </RowIconButton>
+      {open ? (
+        <Modal
+          open
+          size="lg"
+          className="max-w-4xl"
+          closeLabel={tx(vi, 'Đóng', 'Close')}
+          title={`${tx(vi, 'Mô hình 3D', '3D model')} · ${code}`}
+          onClose={() => setOpen(false)}
+        >
+          <FrameModelPanel
+            vi={vi}
+            code={code}
+            kind={kind}
+            canManage={canManage}
+            carton={carton}
+            bag={bag}
+            cushionType={cushionType}
+          />
+        </Modal>
+      ) : null}
+    </>
+  )
+}
+
+/** Mô hình thư viện đang gắn đè + cấu hình đã lưu của mã (undefined = đang tải). */
+function useFrameState(code: string) {
+  const [override, setOverride] = useState<PackagingModelEntry | null | undefined>(undefined)
+  const [tick, setTick] = useState(0)
+  const [saved, setSaved] = useState<MaterialLook | undefined>(undefined)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let alive = true
+    Promise.all([listPackagingModelMap(), listMaterialLooks()])
+      .then(([map, looks]) => {
+        if (!alive) return
+        setOverride(map.find((m) => m.code === code) ?? null)
+        const row = looks.find((l) => l.code === code)
+        setSaved(row ? { color: row.color, opacity: row.opacity, fold: row.fold, animate: row.animate, speed: row.speed } : DEFAULT_MATERIAL_LOOK)
+      })
+      .catch((err: unknown) => {
+        if (!alive) return
+        setOverride(null)
+        setSaved(DEFAULT_MATERIAL_LOOK)
+        setError(formatApiError(err))
+      })
+    return () => {
+      alive = false
+    }
+  }, [code, tick])
+
+  return { override, saved, setSaved, error, setError, reload: () => setTick((t) => t + 1) }
+}
+
+function foldLabel(kind: FrameKind, cushionType: string | undefined, vi: boolean): string {
+  if (kind === 'box') return tx(vi, 'Gập 4 nắp thùng', 'Close the 4 flaps')
+  if (kind === 'zip') return tx(vi, 'Kéo khoá rồi gập đôi túi', 'Zip, then fold in half')
+  if (kind === 'mailer') return tx(vi, 'Dán nắp + dán tem', 'Seal flap + label')
+  switch (cushionMotion(cushionType ?? '')) {
+    case 'inflate':
+      return tx(vi, 'Bơm phồng gối hơi', 'Inflate')
+    case 'crumple':
+      return tx(vi, 'Vò giấy thành cục', 'Crumple')
+    case 'fitCorner':
+      return tx(vi, 'Lắp vào góc thùng', 'Fit on corner')
+    case 'stick':
+      return tx(vi, 'Dán tem lên thùng', 'Stick on')
+    default:
+      return tx(vi, 'Gấp đôi tấm', 'Fold in half')
+  }
+}
+
+function sameLook(a: MaterialLook, b: MaterialLook): boolean {
+  return a.color === b.color && a.opacity === b.opacity && a.fold === b.fold && a.animate === b.animate && a.speed === b.speed
+}
+
+function FrameModelPanel({
+  vi,
+  code,
+  kind,
+  canManage,
+  carton,
+  bag,
+  cushionType,
+}: {
+  vi: boolean
+  code: string
+  kind: FrameKind
+  canManage: boolean
+  carton?: PackagingBox
+  bag?: { widthMm: number; lengthMm: number }
+  cushionType?: string
+}) {
+  const { override, saved, setSaved, error, setError, reload } = useFrameState(code)
+  const [draft, setDraft] = useState<MaterialLook | null>(null)
+  // Màu gốc của file đang xem — ô chọn màu hiện màu này khi chưa đổi màu.
+  const [baseColor, setBaseColor] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState('')
+
+  if (override === undefined || saved === undefined) return <Spinner className="text-ink-muted" />
+  const look = draft ?? saved
+  const change = (patch: Partial<MaterialLook>) => {
+    setNotice('')
+    setDraft({ ...look, ...patch })
+  }
+
+  async function run(task: () => Promise<void>, done: string) {
+    setBusy(true)
+    setError('')
+    try {
+      await task()
+      setNotice(done)
+    } catch (err) {
+      setError(formatApiError(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const save = () =>
+    void run(async () => {
+      await setMaterialLook(code, look)
+      resetMaterialLooks()
+      setSaved(look)
+      setDraft(null)
+    }, tx(vi, 'Đã lưu cấu hình. Hướng dẫn đóng gói 3D dùng cấu hình này từ lần mở sau.', 'Saved.'))
+
+  // Gắn / bỏ mô hình riêng: hướng dẫn đóng gói vẽ bằng hình này thay cho khung chung.
+  const attach = (modelId: string | null, done: string) =>
+    void run(async () => {
+      await setPackagingMaterialModel(code, modelId)
+      resetPackagingModels()
+      reload()
+    }, done)
+
+  const frameName =
+    kind === 'box'
+      ? tx(vi, 'khung thùng', 'carton frame')
+      : kind === 'zip'
+        ? tx(vi, 'khung túi zip', 'zip bag frame')
+        : kind === 'mailer'
+          ? tx(vi, 'khung túi niêm phong', 'mailer frame')
+          : tx(vi, 'khung theo loại vật liệu', 'material frame')
+  const overrideUrl = override?.model.url ?? undefined
+  const hasBagSize = Boolean(bag && bag.widthMm > 0 && bag.lengthMm > 0)
+
+  let preview: ReactNode
+  let specs: [string, string][]
+  let note: string
+  if (kind === 'box' && carton) {
+    const { inner, outer } = carton
+    const wallMm = Math.min(outer.lengthMm - inner.lengthMm, outer.widthMm - inner.widthMm) / 2
+    preview = (
+      <CartonFramePreview
+        className="h-72"
+        url={overrideUrl ?? boxModelFor(carton.code) ?? CARTON_FRAME}
+        outerMm={[outer.lengthMm, outer.widthMm, outer.heightMm]}
+        look={look}
+        onBaseColor={setBaseColor}
+      />
+    )
+    specs = [
+      [tx(vi, 'Kiểu thùng', 'Style'), carton.fefcoCode ? `FEFCO ${carton.fefcoCode}` : tx(vi, 'Chưa khai', 'Not set')],
+      [tx(vi, 'Số lớp', 'Ply'), carton.ply ? tx(vi, `${carton.ply} lớp`, `${carton.ply}-ply`) : tx(vi, 'Chưa khai', 'Not set')],
+      [tx(vi, 'Lòng thùng', 'Inner'), formatDimsMmAsCm(inner.lengthMm, inner.widthMm, inner.heightMm)],
+      [tx(vi, 'Ngoài thùng', 'Outer'), formatDimsMmAsCm(outer.lengthMm, outer.widthMm, outer.heightMm)],
+      [tx(vi, 'Vách', 'Wall'), wallMm > 0 ? `≈ ${wallMm.toLocaleString(vi ? 'vi-VN' : 'en-US')} mm` : '—'],
+    ]
+    note = tx(vi, 'Mọi mã thùng dùng chung khung thùng 4 nắp, co theo kích thước ngoài. Đổi số đo / số lớp: bấm Sửa ở dòng thùng.', 'Shared carton frame scaled to the outer size.')
+  } else if ((kind === 'zip' || kind === 'mailer') && bag) {
+    preview = hasBagSize ? (
+      <BagFramePreview className="h-72" kind={kind} widthMm={bag.widthMm} lengthMm={bag.lengthMm} url={kind === 'mailer' ? overrideUrl : undefined} look={look} onBaseColor={setBaseColor} />
+    ) : (
+      <p className="rounded-md border border-dashed border-line p-4 text-sm text-ink-muted">
+        {tx(vi, 'Mã này chưa có khổ trải — bấm Sửa nhập rộng × dài rồi mới dựng được hình.', 'No flat size yet — set it via Edit.')}
+      </p>
+    )
+    specs = [
+      [tx(vi, 'Loại', 'Kind'), kind === 'zip' ? tx(vi, 'Túi zip (khoá kéo)', 'Zip bag') : tx(vi, 'Túi niêm phong', 'Mailer')],
+      [tx(vi, 'Khổ trải', 'Flat size'), hasBagSize ? formatFlatMmAsCm(bag.widthMm, bag.lengthMm) : '—'],
+    ]
+    note = tx(vi, 'Mọi mã cùng loại dùng chung một khung túi, co theo khổ rộng × dài. Đổi khổ: bấm Sửa ở dòng túi.', 'Shared bag frame scaled to the flat size.')
+  } else {
+    preview = <CushionFramePreview className="h-72" type={cushionType ?? ''} url={overrideUrl} look={look} onBaseColor={setBaseColor} />
+    specs = [[tx(vi, 'Loại', 'Type'), cushionTypeLabel(cushionType ?? '', vi)]]
+    note = tx(vi, 'Mọi mã cùng loại vật liệu dùng chung một khung; hình diễn đúng cách dùng thật của loại đó.', 'Shared frame per material type.')
+  }
+
+  const dirty = !sameLook(look, saved)
+  return (
+    <div className="grid gap-4 whitespace-normal text-left md:grid-cols-[minmax(0,1fr)_260px]">
+      <div className="space-y-3">
+        {override ? (
+          <Alert tone="info">
+            {tx(
+                vi,
+                `Mã này đang gắn mô hình «${override.model.name}» thay cho ${frameName}. Hướng dẫn 3D đang vẽ bằng hình đó.`,
+                `This code uses «${override.model.name}» instead of the shared frame.`,
+            )}
+          </Alert>
+        ) : null}
+        {preview}
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+          {specs.map(([label, value]) => (
+            <div key={label} className="contents">
+              <dt className="text-ink-muted">{label}</dt>
+              <dd className="tabular-nums text-ink">{value}</dd>
+            </div>
+          ))}
+        </dl>
+        <p className="text-xs text-ink-muted">{note}</p>
+        {kind !== 'zip' ? (
+          <MaterialModelSource
+            vi={vi}
+            code={code}
+            kind={kind}
+            frameName={frameName}
+            currentId={override?.model.id ?? null}
+            canManage={canManage}
+            busy={busy}
+            onAttach={attach}
+            onError={setError}
+          />
+        ) : null}
+      </div>
+      <LookEditor
+        vi={vi}
+        look={look}
+        foldText={foldLabel(kind, cushionType, vi)}
+        showOpacity={kind === 'zip'}
+        baseColor={kind === 'zip' ? ZIP_BASE_COLOR : (baseColor ?? CARTON_BASE_COLOR)}
+        canManage={canManage}
+        busy={busy}
+        dirty={dirty}
+        onChange={change}
+        onSave={save}
+        onReset={() => change(DEFAULT_MATERIAL_LOOK)}
+      />
+      {error || notice ? (
+        <p className={cn('text-xs md:col-span-2', error ? 'text-danger' : 'text-success')}>{error || notice}</p>
+      ) : null}
+    </div>
+  )
+}
+
+/**
+ * Hình dùng trong hướng dẫn cho 1 mã vật tư: khung chung (mặc định) hoặc một mô hình vật tư cùng loại
+ * trong thư viện. Tải GLB mới ngay tại đây thì mô hình vào thư viện (dùng cho vật tư) rồi gắn luôn.
+ */
+function MaterialModelSource({
+  vi,
+  code,
+  kind,
+  frameName,
+  currentId,
+  canManage,
+  busy,
+  onAttach,
+  onError,
+}: {
+  vi: boolean
+  code: string
+  kind: MaterialModelKind
+  frameName: string
+  currentId: string | null
+  canManage: boolean
+  busy: boolean
+  onAttach: (modelId: string | null, done: string) => void
+  onError: (message: string) => void
+}) {
+  const [models, setModels] = useState<ProductModelRow[] | null>(null)
+  const [uploading, setUploading] = useState(false)
+  const fileInput = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    let alive = true
+    listProductModels({ usedFor: 'material', materialKind: kind, status: 'active' })
+      .then((r) => {
+        if (alive) setModels(r.items)
+      })
+      .catch((err: unknown) => {
+        if (!alive) return
+        setModels([])
+        onError(formatApiError(err))
+      })
+    return () => {
+      alive = false
+    }
+  }, [kind, currentId, onError])
+
+  async function upload(file: File) {
+    setUploading(true)
+    try {
+      const created = await uploadProductModel({
+        file,
+        name: `${code} · ${file.name.replace(/\.glb$/i, '')}`.slice(0, 80),
+        kind: 'rigid',
+        credit: { type: 'self_made' },
+        materialKind: kind,
+      })
+      onAttach(created.id, tx(vi, `Đã tải lên và gắn «${created.name}».`, 'Uploaded and attached.'))
+    } catch (err) {
+      onError(formatApiError(err))
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  const options = [
+    { value: '', label: tx(vi, `Dùng ${frameName} (mặc định)`, 'Shared frame (default)') },
+    ...(models ?? []).map((m) => ({ value: m.id, label: m.name, hint: m.version > 1 ? `v${String(m.version)}` : undefined })),
+  ]
+  // Mô hình đang gắn đã ngừng dùng vẫn phải hiện tên trong ô chọn.
+  if (currentId && models && !models.some((m) => m.id === currentId)) options.push({ value: currentId, label: tx(vi, 'Mô hình đang gắn (đã ngừng dùng)', 'Attached (retired)'), hint: undefined })
+
+  return (
+    <section className="space-y-2 border-t border-line pt-3" aria-label={tx(vi, 'Hình dùng trong hướng dẫn', 'Model in guide')}>
+      <div className="flex flex-wrap items-end gap-2">
+        <Select
+          label={tx(vi, 'Hình dùng trong hướng dẫn', 'Model in packing guide')}
+          wrapperClassName="min-w-56 flex-1"
+          value={currentId ?? ''}
+          disabled={!canManage || busy || uploading || models === null}
+          onChange={(v) =>
+            onAttach(v || null, v ? tx(vi, 'Đã gắn mô hình riêng cho mã này.', 'Model attached.') : tx(vi, `Đã về ${frameName}.`, 'Back to the shared frame.'))
+          }
+          options={options}
+        />
+        {canManage ? (
+          <>
+            <Button variant="secondary" icon={<Upload />} loading={uploading} disabled={busy} onClick={() => fileInput.current?.click()}>
+              {tx(vi, 'Tải GLB mới', 'Upload GLB')}
+            </Button>
+            <input
+              ref={fileInput}
+              type="file"
+              accept=".glb,model/gltf-binary"
+              className="sr-only"
+              tabIndex={-1}
+              aria-hidden
+              onChange={(e) => {
+                const f = e.target.files?.[0]
+                e.target.value = ''
+                if (f) void upload(f)
+              }}
+            />
+          </>
+        ) : null}
+      </div>
+      <p className="text-xs text-ink-muted">
+        {tx(
+          vi,
+          'Danh sách chỉ có mô hình vật tư cùng loại trong thư viện (Cấu hình kho → Mô hình 3D → Vật tư đóng gói). File GLB đơn vị mét, ≤ 10 MB.',
+          'Lists material models of the same kind from the library. GLB in meters, ≤ 10 MB.',
+        )}
+      </p>
+    </section>
+  )
+}
+
+/** Màu nilon mặc định của túi zip dựng bằng hình cơ bản (BagFramePreview). */
+// eslint-disable-next-line no-restricted-syntax -- màu mặc định của ô chọn màu (dữ liệu)
+const ZIP_BASE_COLOR = '#dbeafe'
+// eslint-disable-next-line no-restricted-syntax -- màu mặc định của ô chọn màu (dữ liệu)
+const CARTON_BASE_COLOR = '#c8a27a'
+
+function LookToggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (next: boolean) => void }) {
+  return (
+    <div className="flex items-center justify-between gap-3 text-sm text-ink">
+      <span>{label}</span>
+      <Switch checked={checked} onChange={onChange} aria-label={label} />
+    </div>
+  )
+}
+
+function LookEditor({
+  vi,
+  look,
+  foldText,
+  showOpacity,
+  baseColor,
+  canManage,
+  busy,
+  dirty,
+  onChange,
+  onSave,
+  onReset,
+}: {
+  vi: boolean
+  look: MaterialLook
+  foldText: string
+  showOpacity: boolean
+  baseColor: string
+  canManage: boolean
+  busy: boolean
+  dirty: boolean
+  onChange: (patch: Partial<MaterialLook>) => void
+  onSave: () => void
+  onReset: () => void
+}) {
+  const speedId = useId()
+  const opacityId = useId()
+  return (
+    <section className="space-y-4 rounded-lg border border-line bg-surface-alt p-3" aria-label={tx(vi, 'Cấu hình hình 3D', '3D look')}>
+      <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-muted">{tx(vi, 'Cấu hình', 'Settings')}</h3>
+      <div className="space-y-2.5">
+        <LookToggle label={foldText} checked={look.fold} onChange={(fold) => onChange({ fold })} />
+        <LookToggle label={tx(vi, 'Chạy chuyển động', 'Animate')} checked={look.animate} onChange={(animate) => onChange({ animate })} />
+      </div>
+      <div className="space-y-1">
+        <div className="flex items-baseline justify-between text-sm">
+          <label htmlFor={speedId} className="text-ink">
+            {tx(vi, 'Tốc độ', 'Speed')}
+          </label>
+          <span className="tabular-nums text-ink-muted">{look.speed.toLocaleString(vi ? 'vi-VN' : 'en-US')}×</span>
+        </div>
+        {/* eslint-disable-next-line no-restricted-syntax -- ô trượt: components/ui chưa có Slider */}
+        <input
+          id={speedId}
+          type="range"
+          min={0.25}
+          max={3}
+          step={0.25}
+          disabled={!look.animate}
+          value={look.speed}
+          onChange={(e) => onChange({ speed: Number(e.target.value) })}
+          className="w-full accent-[var(--color-primary)] disabled:opacity-40"
+        />
+      </div>
+      <div className="flex items-center justify-between gap-2 text-sm">
+        <span className="text-ink">{tx(vi, 'Màu thân', 'Body color')}</span>
+        <span className="flex items-center gap-2">
+          {look.color ? (
+            <Button variant="link" size="sm" className="text-xs" onClick={() => onChange({ color: null })}>
+              {tx(vi, 'Màu gốc', 'Original')}
+            </Button>
+          ) : (
+            <span className="text-xs text-ink-muted">{tx(vi, 'Màu gốc', 'Original')}</span>
+          )}
+          <Input
+            type="color"
+            aria-label={tx(vi, 'Chọn màu thân', 'Pick body color')}
+            value={look.color ?? baseColor}
+            onChange={(e) => onChange({ color: e.target.value })}
+            className="h-8 w-10 cursor-pointer p-0.5"
+          />
+        </span>
+      </div>
+      {showOpacity ? (
+        <div className="space-y-1">
+          <div className="flex items-baseline justify-between text-sm">
+            <label htmlFor={opacityId} className="text-ink">
+              {tx(vi, 'Độ đục nilon', 'Film opacity')}
+            </label>
+            <span className="tabular-nums text-ink-muted">{Math.round((look.opacity ?? 0.35) * 100)}%</span>
+          </div>
+          {/* eslint-disable-next-line no-restricted-syntax -- ô trượt: components/ui chưa có Slider */}
+          <input
+            id={opacityId}
+            type="range"
+            min={0.1}
+            max={1}
+            step={0.05}
+            value={look.opacity ?? 0.35}
+            onChange={(e) => onChange({ opacity: Number(e.target.value) })}
+            className="w-full accent-[var(--color-primary)]"
+          />
+        </div>
+      ) : null}
+      {canManage ? (
+        <div className="flex flex-wrap gap-2 border-t border-line pt-3">
+          <Button loading={busy} disabled={!dirty} onClick={onSave}>
+            {tx(vi, 'Lưu cấu hình', 'Save')}
+          </Button>
+          <Button variant="ghost" disabled={busy} onClick={onReset}>
+            {tx(vi, 'Về mặc định', 'Defaults')}
+          </Button>
+        </div>
+      ) : (
+        <p className="border-t border-line pt-3 text-xs text-ink-muted">
+          {tx(vi, 'Chỉnh để xem thử; chỉ Admin lưu được.', 'Preview only; Admin can save.')}
+        </p>
+      )}
+    </section>
   )
 }
 
