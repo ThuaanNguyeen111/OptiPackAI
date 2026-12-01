@@ -152,7 +152,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
             {shortRefund > 0 && order.status !== 'cancelled' && <p>Số tiền cần trả khi nhận hàng: <strong>{formatVnd(Math.max(0, order.totalAmount - shortRefund))}</strong>.</p>}
           </div>}
 
-          {/* 29/10/2026 — hỏa tốc: giờ hẹn giao, shipper của shop, cảnh báo khi trễ hẹn */}
+          {/* 29/10/2026 — hỏa tốc: giờ hẹn giao, người giao, cảnh báo khi trễ hẹn. 01/12/2026: người giao là tài xế Ahamove */}
           {order.deliveryOption === 'express' && order.status !== 'cancelled' && <div className={order.isLate ? 'order-express-box late' : 'order-express-box'} role="status">
             {order.isLate && <strong className="order-express-late">Giao chậm hơn dự kiến</strong>}
             <p>
@@ -162,7 +162,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
             {order.isLate && order.fulfillmentStatus !== 'delivered' && <p>Đơn của bạn đang được giao chậm hơn giờ hẹn. Shop đã được báo và đang ưu tiên giao sớm nhất; bạn có thể liên hệ người giao bên dưới.</p>}
             {order.shipperName
               ? <p>Người giao: <strong>{order.shipperName}</strong>{order.shipperPhone && <> — <a href={`tel:${order.shipperPhone}`}>{order.shipperPhone}</a></>}</p>
-              : order.fulfillmentStatus !== 'delivered' && <p>Shop sẽ cập nhật tên và số điện thoại người giao khi đơn bắt đầu đi giao.</p>}
+              : order.fulfillmentStatus !== 'delivered' && <p>Tên và số điện thoại tài xế Ahamove sẽ hiện ở đây khi có tài xế nhận đơn.</p>}
           </div>}
 
           {order.progress && <OrderProgressBar progress={order.progress} carrier={order.carrier} trackingCode={order.trackingCode} />}

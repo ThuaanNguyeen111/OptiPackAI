@@ -123,15 +123,26 @@ export class StorefrontOrdersService {
     // 29/10/2026 — giao hỏa tốc: kiểm lại ở BE (phường trong danh sách + 8:00–14:00 thứ 2–7), không tin trình duyệt.
     const deliveryOption = dto.delivery_option ?? 'standard';
     const placedAt = new Date();
+    // 01/12/2026 — phí hỏa tốc theo cước Ahamove (kho → địa chỉ khách), quá xa 3 giờ thì chặn.
+    let expressFee: number | undefined;
     if (deliveryOption === 'express') {
-      const wards = this.express ? (await this.express.wards()).wards : [...DEFAULT_EXPRESS_WARDS];
-      const reason = expressUnavailableReason(dto.shipping_address.province, dto.shipping_address.ward, placedAt, wards);
-      if (reason) throw new BadRequestException(sfError(SF_ERROR_CODES.EXPRESS_UNAVAILABLE, EXPRESS_UNAVAILABLE_TEXT[reason]));
+      const address = dto.shipping_address;
+      if (this.express) {
+        const quote = await this.express.expressQuote(
+          { province: address.province, ward: address.ward, street: address.address_line, phone: address.phone, name: address.recipient_name },
+          placedAt,
+        );
+        if (quote.reason) throw new BadRequestException(sfError(SF_ERROR_CODES.EXPRESS_UNAVAILABLE, EXPRESS_UNAVAILABLE_TEXT[quote.reason]));
+        expressFee = quote.listFeeVnd;
+      } else {
+        const reason = expressUnavailableReason(address.province, address.ward, placedAt, [...DEFAULT_EXPRESS_WARDS]);
+        if (reason) throw new BadRequestException(sfError(SF_ERROR_CODES.EXPRESS_UNAVAILABLE, EXPRESS_UNAVAILABLE_TEXT[reason]));
+      }
     }
 
     const subtotal = itemDocs.reduce((sum, item) => sum + item.line_total, 0);
     const discountAmount = 0;
-    const { shippingFee, total } = calculateOrderTotal(subtotal, discountAmount, deliveryOption);
+    const { shippingFee, total } = calculateOrderTotal(subtotal, discountAmount, deliveryOption, expressFee);
     let order: StorefrontOrderDocument;
     try {
       order = await this.orderModel.create({

@@ -125,6 +125,26 @@ describe('ShippingService', () => {
     expect(eco?.isSample).toBe(true);
   });
 
+  it('01/12/2026 — nhóm hỏa tốc chỉ báo giá Ahamove; nhóm thường không có Ahamove', async () => {
+    const aha = { ...carrier, code: 'AHAMOVE', name: 'Ahamove' };
+    carrierModel.find.mockReturnValue({ sort: jest.fn().mockResolvedValue([carrier, aha]) });
+    planModel.findOne.mockResolvedValue(plan([parcel(1, outerSmall, 400)]));
+
+    const normal = await service.quoteForGroup(groupId);
+    expect(new Set(normal.quotes.map((q) => q.carrierCode))).toEqual(new Set(['C1']));
+
+    orderGroupsService.findOrderGroupById.mockResolvedValue({ _id: new Types.ObjectId(groupId), requires_self_delivery: true });
+    const express = await service.quoteForGroup(groupId);
+    expect(new Set(express.quotes.map((q) => q.carrierCode))).toEqual(new Set(['AHAMOVE']));
+  });
+
+  it('01/12/2026 — hãng mặc định của nhóm hỏa tốc = Ahamove dịch vụ đầu tiên; chưa seed → lỗi rõ ràng', async () => {
+    carrierModel.findOne.mockReturnValue({ select: () => ({ lean: () => Promise.resolve({ code: 'AHAMOVE', services: [{ code: 'BIKE' }] }) }) });
+    expect(await service.expressCarrierChoice()).toEqual({ carrierCode: 'AHAMOVE', serviceCode: 'BIKE' });
+    carrierModel.findOne.mockReturnValue({ select: () => ({ lean: () => Promise.resolve(null) }) });
+    await expect(service.expressCarrierChoice()).rejects.toMatchObject({ errorCode: 'SHIP_EXPRESS_CARRIER_MISSING' });
+  });
+
   it('cân THẬT lúc pack được ưu tiên hơn cân ước tính', async () => {
     planModel.findOne.mockResolvedValue(plan([parcel(1, outerSmall, 400, 1.8)]));
 

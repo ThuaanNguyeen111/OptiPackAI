@@ -104,7 +104,8 @@ export function ExpressManager({ onUnauthorized }: Props) {
   return <section className="admin-categories admin-express" aria-labelledby="admin-express-title">
     <h2 id="admin-express-title">Giao hỏa tốc</h2>
     <p className="admin-hint">
-      Hỏa tốc 45.000₫ (miễn phí từ 1 triệu), shop tự giao trong 3 giờ. Khách chỉ chọn được khi phường nhận hàng nằm trong danh sách dưới đây
+      Hỏa tốc giao qua Ahamove trong 3 giờ, phí theo quãng đường (cước Ahamove + 10.000₫, tối đa 100.000₫; miễn phí từ 1 triệu).
+      Khách chỉ chọn được khi phường nhận hàng nằm trong danh sách dưới đây
       và đặt trong 8:00–14:00, thứ 2 – thứ 7. {isDefault ? 'Đang dùng danh sách mặc định.' : 'Đang dùng danh sách đã chỉnh.'}
     </p>
     {error && <div className="admin-error" role="alert">{error}</div>}
@@ -121,7 +122,7 @@ export function ExpressManager({ onUnauthorized }: Props) {
           <td>{formatDateTime(order.placedAt)}</td>
           <td>{order.promisedDeliveryAt ? formatPromisedTime(order.promisedDeliveryAt) : '—'}</td>
           <td>{formatDateTime(order.deliveredAt)}</td>
-          <td>{order.shipperName ? <>{order.shipperName}{order.shipperPhone && <><br /><small>{order.shipperPhone}</small></>}</> : 'Chưa giao cho shipper'}</td>
+          <td>{order.shipperName ? <>{order.shipperName}{order.shipperPhone && <><br /><small>{order.shipperPhone}</small></>}</> : 'Chưa có tài xế nhận'}</td>
           <td>{order.status === 'cancelled' ? 'Đã hủy' : getFulfillmentStatusLabel(order.fulfillmentStatus)}{order.isLate && <> <span className="order-status order-status-late">Trễ</span></>}</td>
         </tr>)}
         {!orders.length && <tr><td colSpan={8} className="empty">Chưa có đơn hỏa tốc trong 7 ngày.</td></tr>}

@@ -53,6 +53,10 @@ import {
 } from './carrier-status.util';
 import type { AhamoveOrder } from '../carriers/utils/ahamove-status.util';
 import { ahamoveEventPayload } from './ahamove-event.util';
+import { AHAMOVE_CARRIER_CODE } from '../carriers/carrier-registry';
+
+/** 01/12/2026 — vận đơn / lựa chọn đi hãng Ahamove (giao hỏa tốc). */
+const isAhamove = (carrierCode: string | null | undefined): boolean => carrierCode?.trim().toUpperCase() === AHAMOVE_CARRIER_CODE;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -342,6 +346,26 @@ export class ShipmentsService {
     );
   }
 
+  /** 01/12/2026 — nhóm hỏa tốc chỉ đi Ahamove; Ahamove chỉ nhận nhóm hỏa tốc. */
+  private assertCarrierFitsGroup(orderGroupId: string, express: boolean, carrierCode: string | undefined): void {
+    if (express && !isAhamove(carrierCode)) {
+      throw new AppException(
+        SHIPMENT_ERROR_CODES.EXPRESS_CARRIER_REQUIRED,
+        'Nhóm giao hỏa tốc (khách hẹn nhận trong 3 giờ) chỉ giao qua Ahamove — bỏ chọn hãng hoặc chọn AHAMOVE.',
+        HttpStatus.CONFLICT,
+        { orderGroupId, carrierCode: carrierCode ?? null },
+      );
+    }
+    if (!express && isAhamove(carrierCode)) {
+      throw new AppException(
+        SHIPMENT_ERROR_CODES.AHAMOVE_EXPRESS_ONLY,
+        'Ahamove chỉ dùng cho nhóm giao hỏa tốc — nhóm thường giao qua GHN.',
+        HttpStatus.CONFLICT,
+        { orderGroupId, carrierCode },
+      );
+    }
+  }
+
   /** (05/10/2026) Nhóm còn kiện của đơn đã hủy chưa tháo → chưa được giao. */
   private async assertNothingToUnpack(orderGroupId: string): Promise<void> {
     const count = await this.shippingService.countParcelsToUnpack(orderGroupId);
@@ -419,18 +443,11 @@ export class ShipmentsService {
     shipperId?: string,
   ): Promise<ShipmentDocument> {
     const group = await this.orderGroupsService.findOrderGroupById(orderGroupId);
-    // 29/10/2026 — hỏa tốc (khách AURELLE trả phí, hẹn 3 giờ): shop tự giao, bắt buộc chọn shipper.
-    if (group.requires_self_delivery && carrier) {
-      throw new AppException(
-        SHIPMENT_ERROR_CODES.EXPRESS_SELF_DELIVERY_REQUIRED,
-        'Nhóm giao hỏa tốc do shop tự giao — không chọn hãng vận chuyển, hãy chọn shipper.',
-        HttpStatus.CONFLICT,
-        { orderGroupId },
-      );
-    }
-    if (group.requires_self_delivery && !shipperId) {
-      throw new AppException(SHIPMENT_ERROR_CODES.SHIPPER_REQUIRED, 'Nhóm giao hỏa tốc phải chọn shipper (shipper_id).', HttpStatus.BAD_REQUEST, { orderGroupId });
-    }
+    // 01/12/2026 — hỏa tốc (khách AURELLE trả phí, hẹn 3 giờ) giao qua Ahamove: không chọn hãng thì
+    // tự chọn Ahamove; chọn hãng khác bị chặn. Nhóm thường không được đi Ahamove.
+    const express = group.requires_self_delivery;
+    if (express && !carrier) carrier = await this.shippingService.expressCarrierChoice();
+    this.assertCarrierFitsGroup(orderGroupId, express, carrier?.carrierCode);
     // 31/10/2026 — Tiki dropship: shipper của Tiki tới kho lấy hàng theo nhãn Tiki cấp — không đặt hãng khác.
     if (group.platform === MarketplacePlatform.TIKI && carrier) {
       throw new AppException(
@@ -467,11 +484,9 @@ export class ShipmentsService {
       const extras: ShipmentExtras = { note: note ?? null };
       if (shipper) Object.assign(extras, shipper);
       if (group.platform === MarketplacePlatform.TIKI) Object.assign(extras, { carrier_name: 'Tiki tới lấy hàng', service_name: 'Dropship' });
-      if (group.requires_self_delivery) {
-        // Hạn giao = giờ hẹn khách trên website (giờ đặt + 3 giờ), không theo giờ hành chính.
-        Object.assign(extras, { carrier_name: 'Shop tự giao (hỏa tốc)', service_name: 'Hỏa tốc 3 giờ', due_at: group.delivery_deadline ?? undefined });
-      }
       if (quote) Object.assign(extras, this.quoteExtras(quote, new Date(), carrier?.pickupAt));
+      // Hạn giao hỏa tốc = giờ hẹn khách trên website (giờ đặt + 3 giờ), không theo giờ hãng báo.
+      if (express && group.delivery_deadline) Object.assign(extras, { due_at: group.delivery_deadline });
       if (live) Object.assign(extras, this.liveExtras(carrier?.toLocation, quote.carrierCode));
       const shipment = await this.createShipmentDoc(group, actor, session, extras, {
         status: initialStatus,
@@ -980,15 +995,16 @@ export class ShipmentsService {
           { orderGroupId: id },
         );
       }
-      // 29/10/2026 — nhóm hỏa tốc không đi hãng, không giao chung chuyến.
+      // 01/12/2026 — nhóm hỏa tốc đi Ahamove riêng (POST /shipments), không gộp chuyến; Ahamove không nhận nhóm thường.
       if (group.requires_self_delivery) {
         throw new AppException(
-          SHIPMENT_ERROR_CODES.EXPRESS_SELF_DELIVERY_REQUIRED,
-          'Có nhóm giao hỏa tốc do shop tự giao — tạo vận đơn riêng và chọn shipper, không gộp vào chuyến của hãng.',
+          SHIPMENT_ERROR_CODES.EXPRESS_CARRIER_REQUIRED,
+          'Có nhóm giao hỏa tốc — tạo vận đơn riêng cho nhóm đó (giao qua Ahamove), không gộp vào chuyến.',
           HttpStatus.CONFLICT,
           { orderGroupId: id },
         );
       }
+      this.assertCarrierFitsGroup(id, false, carrier.carrierCode);
       if (group.fulfillment_status !== GroupFulfillmentStatus.PACKED) {
         throw new AppException(
           SHIPMENT_ERROR_CODES.GROUP_NOT_READY,
@@ -1369,7 +1385,8 @@ export class ShipmentsService {
       if (booked.length === next.length) set.estimated_cost_vnd = totalFee; // cước THẬT hãng tính khi tạo
       if (latest) {
         set.eta_to = latest;
-        set.due_at = latest; // hạn giao = ngày giao dự kiến của hãng (cron quá hạn dùng)
+        // hạn giao = ngày giao dự kiến của hãng (cron quá hạn dùng); hỏa tốc giữ giờ hẹn khách (01/12/2026).
+        if (!(isAhamove(shipment.carrier_code) && shipment.due_at)) set.due_at = latest;
       }
       if (next.length === 1 && booked[0]?.carrier_order_code) set.tracking_code = booked[0].carrier_order_code;
     }

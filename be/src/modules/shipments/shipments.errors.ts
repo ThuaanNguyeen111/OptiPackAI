@@ -28,8 +28,9 @@ export const SHIPMENT_ERROR_CODES = {
   TO_LOCATION_LOCKED: 'SHP_TO_LOCATION_LOCKED', // mọi kiện đã có mã hãng — không sửa địa chỉ được nữa
   WEBHOOK_UNAUTHORIZED: 'SHP_WEBHOOK_UNAUTHORIZED', // webhook hãng sai khoá bí mật / sai shop
   // 29/10/2026 — giao hỏa tốc (AURELLE): shop tự giao bằng 1 shipper (tài khoản Shipping Coordinator)
-  EXPRESS_SELF_DELIVERY_REQUIRED: 'SHP_EXPRESS_SELF_DELIVERY_REQUIRED', // 409 nhóm hỏa tốc không đi hãng / không giao chung chuyến — dùng POST /shipments + shipper_id
-  SHIPPER_REQUIRED: 'SHP_SHIPPER_REQUIRED', // 400 nhóm hỏa tốc phải chọn shipper
+  // 01/12/2026 — hỏa tốc giao qua Ahamove (bỏ shop tự giao)
+  EXPRESS_CARRIER_REQUIRED: 'SHP_EXPRESS_CARRIER_REQUIRED', // 409 nhóm hỏa tốc chỉ đi Ahamove, tạo vận đơn riêng (không gộp chuyến)
+  AHAMOVE_EXPRESS_ONLY: 'SHP_AHAMOVE_EXPRESS_ONLY', // 409 Ahamove chỉ dành cho nhóm hỏa tốc
   SHIPPER_INVALID: 'SHP_SHIPPER_INVALID', // 422 shipper không phải Shipping Coordinator đang làm việc
   NOT_ASSIGNED_SHIPPER: 'SHP_NOT_ASSIGNED_SHIPPER',
   // 31/10/2026 — đơn Tiki dropship: shipper TIKI tới kho lấy hàng → không đặt hãng / không gộp chuyến

@@ -21,29 +21,45 @@ describe('ShipmentsService — hỏa tốc tự giao', () => {
       findById: jest.fn(() => lean(user)),
       find: jest.fn(() => ({ select: () => ({ sort: () => ({ lean: () => Promise.resolve(user ? [user] : []) }) }) })),
     };
-    const shipmentModel = { findById: jest.fn() };
+    const shipmentModel = { findById: jest.fn(), exists: jest.fn().mockResolvedValue(null) };
     const orderGroupsService = { findOrderGroupById: jest.fn().mockResolvedValue(group) };
+    const shippingService = {
+      countParcelsToUnpack: jest.fn().mockResolvedValue(0),
+      expressCarrierChoice: jest.fn().mockResolvedValue({ carrierCode: 'AHAMOVE', serviceCode: 'BIKE' }),
+      // Dừng sau bước chọn hãng — đủ để kiểm hãng nào được báo giá.
+      quoteChosenService: jest.fn().mockRejectedValue(new Error('stop-after-quote')),
+    };
     const service = new ShipmentsService(
       shipmentModel as never, {} as never, orderGroupsService as never, {} as never, {} as never, {} as never,
-      { countParcelsToUnpack: jest.fn().mockResolvedValue(0) } as never,
+      shippingService as never,
       undefined, undefined, undefined, undefined, userModel as never,
     );
-    return { service, shipmentModel, userModel };
+    return { service, shipmentModel, userModel, shippingService };
   }
 
   const codeOf = async (p: Promise<unknown>): Promise<string | undefined> =>
     p.then(() => undefined, (e: unknown) => (e as { getResponse?: () => { error_code?: string } }).getResponse?.().error_code);
 
-  it('chọn hãng cho nhóm hỏa tốc → EXPRESS_SELF_DELIVERY_REQUIRED', async () => {
+  it('01/12/2026 — nhóm hỏa tốc chọn GHN → EXPRESS_CARRIER_REQUIRED', async () => {
     const { service } = build(null);
     const carrier = { carrierCode: 'GHN', serviceCode: 'LIGHT' };
-    expect(await codeOf(service.startDelivery(String(groupId), actor, undefined, 3, carrier as never, String(shipperId))))
-      .toBe(SHIPMENT_ERROR_CODES.EXPRESS_SELF_DELIVERY_REQUIRED);
+    expect(await codeOf(service.startDelivery(String(groupId), actor, undefined, 3, carrier as never)))
+      .toBe(SHIPMENT_ERROR_CODES.EXPRESS_CARRIER_REQUIRED);
   });
 
-  it('thiếu shipper → SHIPPER_REQUIRED', async () => {
-    const { service } = build(null);
-    expect(await codeOf(service.startDelivery(String(groupId), actor, undefined, 3))).toBe(SHIPMENT_ERROR_CODES.SHIPPER_REQUIRED);
+  it('01/12/2026 — nhóm hỏa tốc không chọn hãng → tự chọn Ahamove rồi báo giá Ahamove', async () => {
+    const { service, shippingService } = build(null);
+    await expect(service.startDelivery(String(groupId), actor, undefined, 3)).rejects.toThrow('stop-after-quote');
+    expect(shippingService.expressCarrierChoice).toHaveBeenCalled();
+    expect(shippingService.quoteChosenService).toHaveBeenCalledWith(String(groupId), 'AHAMOVE', 'BIKE', undefined);
+  });
+
+  it('01/12/2026 — nhóm thường chọn Ahamove → AHAMOVE_EXPRESS_ONLY (cả tạo lẻ lẫn gộp chuyến)', async () => {
+    const normal = { _id: groupId, requires_self_delivery: false, fulfillment_status: GroupFulfillmentStatus.PACKED, __v: 1 };
+    const { service } = build(null, normal);
+    const aha = { carrierCode: 'AHAMOVE', serviceCode: 'BIKE' };
+    expect(await codeOf(service.startDelivery(String(groupId), actor, undefined, 1, aha))).toBe(SHIPMENT_ERROR_CODES.AHAMOVE_EXPRESS_ONLY);
+    expect(await codeOf(service.createBatch([String(groupId)], aha, undefined, actor))).toBe(SHIPMENT_ERROR_CODES.AHAMOVE_EXPRESS_ONLY);
   });
 
   it('shipper không phải Shipping Coordinator / đang nghỉ phép → SHIPPER_INVALID', async () => {
@@ -55,10 +71,10 @@ describe('ShipmentsService — hỏa tốc tự giao', () => {
       .toBe(SHIPMENT_ERROR_CODES.SHIPPER_INVALID);
   });
 
-  it('gộp nhóm hỏa tốc vào chuyến chung → EXPRESS_SELF_DELIVERY_REQUIRED', async () => {
+  it('gộp nhóm hỏa tốc vào chuyến chung → EXPRESS_CARRIER_REQUIRED', async () => {
     const { service } = build(null);
     expect(await codeOf(service.createBatch([String(groupId)], { carrierCode: 'GHN', serviceCode: 'LIGHT' }, undefined, actor)))
-      .toBe(SHIPMENT_ERROR_CODES.EXPRESS_SELF_DELIVERY_REQUIRED);
+      .toBe(SHIPMENT_ERROR_CODES.EXPRESS_CARRIER_REQUIRED);
   });
 
   it('người khác bấm "đã giao" vận đơn đã giao cho shipper → NOT_ASSIGNED_SHIPPER; Admin thì qua bước kiểm', async () => {
