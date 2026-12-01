@@ -1,0 +1,44 @@
+@startuml state_shipment
+' Source of truth: be/src/modules/shipments/enums/shipment-status.enum.ts
+' Carrier updates (forward only): be/src/modules/shipments/carrier-status.util.ts
+' Manual moves by Shipping Coordinator: be/src/modules/shipments/shipment-transitions.ts
+top to bottom direction
+
+title State Machine <U+2013> Shipment
+
+skinparam dpi 200
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam ArrowFontSize 11
+skinparam shadowing false
+skinparam nodesep 60
+skinparam ranksep 40
+skinparam roundCorner 12
+skinparam ArrowColor Black
+skinparam stateBorderColor Black
+skinparam stateBackgroundColor White
+hide empty description
+
+state "awaiting_pickup" as AWAITING
+state "in_transit" as IN_TRANSIT
+state "out_for_delivery" as OUT
+state "delivered" as DELIVERED
+state "delivery_failed" as FAILED
+state "returning_to_warehouse" as RETURNING
+state "returned_to_warehouse" as RETURNED
+state "cancelled" as CANCELLED
+
+[*] --> AWAITING : Shipment created after packing
+AWAITING -down-> IN_TRANSIT : Carrier picks up parcel
+AWAITING --> CANCELLED : Cancel before pickup
+IN_TRANSIT -down-> OUT : Out for delivery
+OUT -down-> DELIVERED : Customer receives parcel
+OUT -right-> FAILED : Delivery failed
+FAILED -up-> OUT : Redeliver
+FAILED -down-> RETURNING : Return to warehouse
+RETURNING -down-> RETURNED : Warehouse receives parcel
+DELIVERED --> [*]
+RETURNED --> [*]
+CANCELLED --> [*]
+
+@enduml

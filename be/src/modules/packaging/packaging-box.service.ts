@@ -13,6 +13,7 @@ import {
   PackagingMovementDocument,
 } from '../packaging-materials/schemas/packaging-movement.schema';
 import { PackagingMaterialsService } from '../packaging-materials/packaging-materials.service';
+import { PackagingStockLedger } from '../packaging-materials/packaging-stock.ledger';
 import {
   PackingPlan,
   PackingPlanDocument,
@@ -24,6 +25,7 @@ import { PACKAGING_ERROR_CODES } from './packaging.errors';
 import type { BoxSpec, MailerSpec } from './engine';
 import { requireMaterialPhotos } from '../receipt-ocr/receipt-ocr.util';
 import type { StockInPackagingBoxDto } from './dto/packaging-box.dto';
+import { mmToCm } from '../../common/utils/units';
 
 /** Tồn một loại thùng: `available` = `onHand` − `reserved` (không âm). */
 export interface BoxAvailability {
@@ -100,7 +102,7 @@ function toBoxSpec(box: PackagingMaterial): BoxSpec {
 
 /** Kích thước ngoài (mm) → cm 1 chữ số thập phân — giữ length/width/height_cm của main đồng bộ. */
 function outerCm(outer: DimensionsMm): { length_cm: number; width_cm: number; height_cm: number } {
-  const cm = (mm: number): number => Math.round(mm) / 10;
+  const cm = (mm: number): number => mmToCm(Math.round(mm));
   return { length_cm: cm(outer.length_mm), width_cm: cm(outer.width_mm), height_cm: cm(outer.height_mm) };
 }
 
@@ -125,23 +127,37 @@ export class PackagingBoxService {
     private readonly materialsService: PackagingMaterialsService,
     // 08/11/2026 — báo khi sửa ngưỡng làm tồn hiện có rơi vào mức sắp hết/dưới ngưỡng.
     @Optional() private readonly stockAlerts?: PackagingStockAlertService,
+    // AOFP-373 — tồn + giữ chỗ theo kho. @Optional: spec cũ không có ledger thì dùng tổng mọi kho.
+    @Optional() private readonly ledger?: PackagingStockLedger,
   ) {}
 
   /**
    * Giữ chỗ mềm: mỗi KIỆN chưa niêm phong của kế hoạch đang hoạt động ở trạng
    * thái `ready`, `approved` hoặc `packing` giữ 1 thùng. `exclude.groupId` = nhóm đang tính lại;
    * `exclude.planId` = kế hoạch đang chỉnh tay.
+   *
+   * AOFP-373 — tồn và giữ chỗ tính ở MỘT kho: `warehouseId` nếu truyền, không thì kho của
+   * nhóm/kế hoạch đang xét. Không truyền gì (danh mục chung) = tổng mọi kho.
    */
   async listAvailability(
     exclude: { groupId?: string; planId?: Types.ObjectId } = {},
+    warehouseId?: string,
   ): Promise<Map<string, BoxAvailability>> {
+    const wid = await this.availabilityWarehouse(exclude, warehouseId);
     const match: Record<string, unknown> = {
       is_active: true,
       status: { $in: RESERVING_PLAN_STATUSES },
     };
     if (exclude.groupId) match.order_group_id = { $ne: new Types.ObjectId(exclude.groupId) };
     if (exclude.planId) match._id = { $ne: exclude.planId };
-    const [boxes, reservedRows] = await Promise.all([
+    // Chỉ kế hoạch của nhóm thuộc kho này mới giữ thùng của kho này.
+    const sameWarehouse = wid
+      ? [
+          { $lookup: { from: 'order_groups', localField: 'order_group_id', foreignField: '_id', as: 'og', pipeline: [{ $project: { warehouse_id: 1 } }] } },
+          { $match: { 'og.warehouse_id': wid } },
+        ]
+      : [];
+    const [boxes, reservedRows, counts] = await Promise.all([
       // AOFP-224 — túi niêm phong giữ chỗ/trừ tồn theo mã giống thùng.
       this.materialModel
         .find({ kind: { $in: ['box', 'mailer'] }, is_active: true })
@@ -149,22 +165,35 @@ export class PackagingBoxService {
         .lean(),
       this.planModel.aggregate<{ _id: string; count: number }>([
         { $match: match },
+        ...sameWarehouse,
         { $unwind: '$parcels' },
         // (05/10/2026) Kiện đã niêm phong đã TRỪ tồn thật — không giữ chỗ thêm lần nữa;
         // kiện đang/đã tháo không còn cần thùng.
         { $match: { 'parcels.box_consumed': { $ne: true }, 'parcels.status': { $nin: ['to_unpack', 'voided'] } } },
         { $group: { _id: '$parcels.box.code', count: { $sum: 1 } } },
       ]),
+      wid && this.ledger ? this.ledger.countsAt(wid) : Promise.resolve(null),
     ]);
     const reservedByCode = new Map(reservedRows.map((r) => [r._id, r.count]));
     return new Map(
       boxes.map((b) => {
-        const onHand = usableStock(b);
+        const onHand = usableStock(counts ? (counts.get(b.code) ?? { qty_new: 0, qty_reused: 0 }) : b);
         const reorderLevel = Number.isFinite(b.reorder_level) ? b.reorder_level : 10;
         const reserved = reservedByCode.get(b.code) ?? 0;
         return [b.code, { onHand, reserved, available: Math.max(0, onHand - reserved), reorderLevel }];
       }),
     );
+  }
+
+  private async availabilityWarehouse(
+    exclude: { groupId?: string; planId?: Types.ObjectId },
+    warehouseId?: string,
+  ): Promise<Types.ObjectId | null> {
+    if (!this.ledger) return null;
+    if (warehouseId) return this.ledger.resolveWarehouse(warehouseId);
+    if (exclude.groupId) return this.ledger.warehouseOfGroup(new Types.ObjectId(exclude.groupId));
+    if (exclude.planId) return this.ledger.warehouseOfPlan(exclude.planId);
+    return null;
   }
 
   /** Nhập thêm thùng MỚI — `$inc qty_new` + 1 dòng sổ trong cùng transaction. */
@@ -311,6 +340,8 @@ export class PackagingBoxService {
         qty_reused: 0,
         reorder_level: dto.reorder_level ?? 10,
         storage_location: dto.storage_location?.trim() ? dto.storage_location.trim() : null,
+        fefco_code: dto.fefco_code ?? null,
+        ply: dto.ply ?? null,
         is_sample: false,
         is_active: true,
       });
@@ -353,6 +384,8 @@ export class PackagingBoxService {
           ...(dto.storage_location !== undefined && {
             storage_location: dto.storage_location?.trim() ? dto.storage_location.trim() : null,
           }),
+          ...(dto.fefco_code !== undefined && { fefco_code: dto.fefco_code }),
+          ...(dto.ply !== undefined && { ply: dto.ply }),
           // Sửa số đo/bì/tải = đã có số thật, bỏ nhãn "giả lập".
           ...(measurementChanged && { is_sample: false }),
         },
@@ -374,7 +407,7 @@ export class PackagingBoxService {
     if (!Types.ObjectId.isValid(id)) {
       throw new AppException(
         PACKAGING_ERROR_CODES.INVALID_BOX_ID,
-        `"${id}" không đúng định dạng ObjectId hợp lệ.`,
+        'Mã không hợp lệ.',
         HttpStatus.BAD_REQUEST,
         { id },
       );

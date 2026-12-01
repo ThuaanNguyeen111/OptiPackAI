@@ -25,11 +25,11 @@ export function GroupSealPhotos({ groupId, vi }: { groupId: string; vi: boolean 
 
   if (seals.length === 0) return null
   return (
-    <div className="space-y-2 rounded-lg border border-hairline bg-surface p-3">
+    <div className="space-y-2 rounded-lg border border-line bg-surface p-3">
       <p className="text-xs font-semibold text-ink">{vi ? 'Ảnh lúc niêm phong (trước khi giao)' : 'Photos at sealing (before shipping)'}</p>
       {seals.map((s) => (
         <div key={s.id} className="space-y-1">
-          <p className="text-[11px] text-ink-muted">{s.summary}</p>
+          <p className="text-xs text-ink-muted">{s.summary}</p>
           <PhotoThumbs urls={s.photoUrls ?? []} alt={vi ? 'Ảnh niêm phong' : 'Seal photo'} size="h-14 w-14" />
         </div>
       ))}

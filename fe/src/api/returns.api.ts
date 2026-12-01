@@ -102,6 +102,7 @@ export function mapReturnRequest(raw: unknown): ReturnRequest | null {
     id,
     rmaCode: pickString(row.rmaCode, row.rma_code),
     orderGroupId: pickString(row.orderGroupId, row.order_group_id),
+    orderGroupCode: pickString(row.orderGroupCode, row.order_group_code) || null,
     shipmentId: pickString(row.shipmentId, row.shipment_id) || null,
     type: pickString(row.type) || 'return_refund',
     source: pickString(row.source),
@@ -121,6 +122,7 @@ export function mapReturnRequest(raw: unknown): ReturnRequest | null {
       pickString(row.replacementStatus, row.replacement_status) || null,
     replacementGroupId:
       pickString(row.replacementGroupId, row.replacement_group_id) || null,
+    replacementGroupCode: pickString(row.replacementGroupCode, row.replacement_group_code) || null,
     replacementError:
       pickString(row.replacementError, row.replacement_error) || null,
     customerNote: pickString(row.customerNote, row.customer_note) || null,
@@ -216,6 +218,8 @@ export type PackagingInspectInput = {
   grade: 'A' | 'B' | 'C'
   reuse_cycle_seen?: number
   old_label_removed?: boolean
+  /** AOFP-373 — kho nhận hàng hoàn (vật tư thu hồi vào kho này). */
+  warehouse_id?: string
 }
 
 export async function inspectReturn(

@@ -130,7 +130,7 @@ describe('DashboardService.summary', () => {
     const { service, report } = build();
     const s = await service.summary(from, to, undefined, now);
     expect(s.costs).toMatchObject({ shippingCostVnd: 45_900, ordersShipped: 2, shippingCostPerOrderVnd: 22_950, packagingCostVnd: 30_000, packagingCostPerOrderVnd: 10_000, fulfillmentCostRate: 0.19 });
-    expect(report).toHaveBeenCalledWith(from, to, undefined, undefined);
+    expect(report).toHaveBeenCalledWith(from, to, undefined, { $nin: [] });
     expect(s.delivery).toMatchObject({ shipmentsCreated: 2, shipmentsDelivered: 1, firstAttemptSuccessRate: 1, avgDeliveryHours: 24 });
     expect(s.returns).toMatchObject({ customerRequests: 1, returnRate: 1 });
   });
@@ -154,8 +154,26 @@ describe('DashboardService.summary', () => {
     group.distinct.mockResolvedValue([g1]);
     const { service, report } = build({ group });
     await service.summary(from, to, 'aurelle', now);
-    expect(report).toHaveBeenCalledWith(from, to, undefined, [g1]);
+    expect(report).toHaveBeenCalledWith(from, to, undefined, { $in: [g1] });
+    expect(group.distinct).toHaveBeenCalledWith('_id', { platform: 'aurelle', is_demo: { $ne: true } });
     await expect(service.summary(from, to, 'shopee', now)).rejects.toMatchObject({ errorCode: DASHBOARD_ERROR_CODES.INVALID_PLATFORM });
+  });
+
+  it('nhóm mẫu (is_demo) không tính vào số liệu vận hành', async () => {
+    const group = model();
+    group.distinct.mockResolvedValue([g2]);
+    const order = model();
+    const shipment = model();
+    const stock = model();
+    const { service, report } = build({ group, order, shipment, stock });
+    await service.summary(from, to, undefined, now);
+    expect(group.distinct).toHaveBeenCalledWith('_id', { is_demo: true });
+    expect(stock.find).toHaveBeenCalledWith({ shop_id: { $nin: [g2] } });
+    expect(report).toHaveBeenCalledWith(from, to, undefined, { $nin: [g2] });
+    expect(shipment.find).toHaveBeenCalledWith(expect.objectContaining({ order_group_id: { $nin: [g2] } }));
+    expect(group.countDocuments).toHaveBeenCalledWith(expect.objectContaining({ is_demo: { $ne: true } }));
+    const [pipeline] = order.aggregate.mock.calls[0] as [[{ $match: Filter }]];
+    expect(pipeline[0].$match).toMatchObject({ is_demo: { $ne: true } });
   });
 
   it('khoảng ngày sai → 400 DASH_INVALID_DATE_RANGE', async () => {

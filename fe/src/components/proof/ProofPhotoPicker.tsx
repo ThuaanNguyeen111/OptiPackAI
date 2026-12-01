@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Camera, ImagePlus, X } from 'lucide-react'
 import { MAX_PROOF_PHOTO_BYTES, MAX_PROOF_PHOTOS } from '../../api/proof-photos.api'
+import { Button } from '../ui/Button'
 import { CameraCapture } from './CameraCapture'
 import { canUseCamera } from './camera'
 
@@ -51,48 +52,49 @@ export function ProofPhotoPicker({
 
   return (
     <div className="space-y-2">
-      <p className={`text-xs font-semibold ${required && files.length === 0 ? 'text-amber-700 dark:text-amber-400' : 'text-slate-600 dark:text-slate-300'}`}>
+      <p className={`text-sm font-semibold ${required && files.length === 0 ? 'text-warning' : 'text-ink-muted'}`}>
         {label} ({files.length}/{MAX_PROOF_PHOTOS}) — {required ? (vi ? 'bắt buộc' : 'required') : vi ? 'không bắt buộc' : 'optional'}
       </p>
       {files.length > 0 ? (
         <div className="flex flex-wrap gap-2">
           {previews.map((url, i) => (
             <div key={url} className="relative">
-              <img src={url} alt={`${label} ${i + 1}`} className="h-16 w-16 rounded-lg border border-slate-200 object-cover dark:border-slate-700" />
-              <button
-                type="button"
+              <img src={url} alt={`${label} ${i + 1}`} className="size-16 rounded-md border border-line object-cover" />
+              <Button
+                variant="secondary"
+                iconOnly
                 disabled={disabled}
                 aria-label={vi ? `Bỏ ảnh ${i + 1}` : `Remove photo ${i + 1}`}
                 onClick={() => onChange(files.filter((_, j) => j !== i))}
-                className="absolute -right-1.5 -top-1.5 rounded-full bg-slate-900/80 p-0.5 text-white hover:bg-slate-900"
+                className="absolute -right-2 -top-2 size-6 rounded-full [&_svg]:size-3"
               >
-                <X className="h-3 w-3" />
-              </button>
+                <X />
+              </Button>
             </div>
           ))}
         </div>
       ) : null}
       <div className="flex flex-wrap gap-2">
         {canUseCamera() ? (
-          <button
-            type="button"
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={<Camera />}
             disabled={disabled || full}
             onClick={() => setCameraOpen(true)}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
           >
-            <Camera className="h-3.5 w-3.5" />
             {vi ? 'Chụp bằng camera' : 'Use camera'}
-          </button>
+          </Button>
         ) : null}
-        <button
-          type="button"
+        <Button
+          variant="secondary"
+          size="sm"
+          icon={<ImagePlus />}
           disabled={disabled || full}
           onClick={() => fileRef.current?.click()}
-          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
         >
-          <ImagePlus className="h-3.5 w-3.5" />
           {vi ? 'Chọn ảnh' : 'Pick photo'}
-        </button>
+        </Button>
         <input
           ref={fileRef}
           type="file"
@@ -105,7 +107,7 @@ export function ProofPhotoPicker({
           }}
         />
       </div>
-      {error ? <p className="text-xs text-red-600">{error}</p> : null}
+      {error ? <p className="text-xs text-danger">{error}</p> : null}
       {cameraOpen ? (
         <CameraCapture
           vi={vi}

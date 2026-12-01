@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { CartItem, Product, ProductVariant } from '@/types/storefront'
 import { addCartItem, clearCart as clearRemoteCart, getCart, removeCartItem, syncCart, updateCartItem } from '@/lib/api-client'
+import { CartAddedNotice, type AddedNotice } from '@/components/cart/cart-added-notice'
 
 type CartContextValue = {
   items: CartItem[]
@@ -23,6 +24,8 @@ function isCustomerLoggedIn() {
 export function CartProvider({ children }: { children: React.ReactNode }) {
   const [items, setItems] = useState<CartItem[]>([])
   const [hydrated, setHydrated] = useState(false)
+  const [notice, setNotice] = useState<AddedNotice | null>(null)
+  const closeNotice = useCallback(() => setNotice(null), [])
   const itemsRef = useRef(items)
 
   useEffect(() => {
@@ -78,22 +81,20 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     count: items.reduce((sum, item) => sum + item.quantity, 0),
     total: items.reduce((sum, item) => sum + item.quantity * item.variant.price, 0),
     add: (product, variant, quantity = 1) => {
-      setItems((current) => {
-        const found = current.find((item) => item.variant.id === variant.id)
-        const nextQuantity = found
-          ? Math.min(found.quantity + quantity, variant.availableQuantity)
-          : Math.min(quantity, variant.availableQuantity)
+      const current = itemsRef.current
+      const found = current.find((item) => item.variant.id === variant.id)
+      const nextQuantity = found
+        ? Math.min(found.quantity + quantity, variant.availableQuantity)
+        : Math.min(quantity, variant.availableQuantity)
+      const added = found ? nextQuantity - found.quantity : nextQuantity
+      if (added <= 0) return
 
-        if (found) {
-          return current.map((item) => item.variant.id === variant.id
-            ? { ...item, quantity: nextQuantity }
-            : item)
-        }
-
-        return nextQuantity > 0
-          ? [...current, { product, variant, quantity: nextQuantity }]
-          : current
-      })
+      const nextItems = found
+        ? current.map((item) => item.variant.id === variant.id ? { ...item, quantity: nextQuantity } : item)
+        : [...current, { product, variant, quantity: nextQuantity }]
+      itemsRef.current = nextItems
+      setItems(nextItems)
+      setNotice({ id: Date.now(), product, variant, quantity: added })
 
       if (isCustomerLoggedIn()) {
         void addCartItem(variant.id, quantity)
@@ -132,7 +133,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     },
   }), [items])
 
-  return <CartContext.Provider value={value}>{children}</CartContext.Provider>
+  return <CartContext.Provider value={value}>{children}{notice && <CartAddedNotice notice={notice} onClose={closeNotice} />}</CartContext.Provider>
 }
 
 export function useCart() {

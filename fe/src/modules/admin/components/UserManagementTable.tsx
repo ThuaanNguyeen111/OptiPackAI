@@ -3,7 +3,6 @@ import {
   ChevronLeft,
   ChevronRight,
   KeyRound,
-  Loader2,
   Pencil,
   ShieldOff,
   ShieldCheck,
@@ -31,6 +30,11 @@ import { usePortal } from '../../../context/use-portal'
 import { formatApiError } from '../../../lib/api'
 import { sessionUserId } from '../../../lib/session-user'
 import { UserFormModal } from './UserFormModal'
+import { Input } from '../../../components/ui/Input'
+import { Button } from '../../../components/ui/Button'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/Table'
+import { Select } from '../../../components/ui/Select'
+import { Spinner } from '../../../components/ui/Spinner'
 
 type StatusFilter = 'all' | UserLockState
 
@@ -82,7 +86,7 @@ function StatusCell({ user }: { user: AdminUser }) {
     return (
       <div className="flex flex-col gap-1">
         <Badge tone="warning">{vi ? 'Khóa cứng 72h' : 'Hard-locked 72h'}</Badge>
-        <span className="text-[10px] text-amber-700 dark:text-amber-300">
+        <span className="text-xs text-warning">
           {vi ? 'Reset PW để mở khóa' : 'Reset PW to unlock'}
         </span>
       </div>
@@ -97,7 +101,7 @@ function StatusCell({ user }: { user: AdminUser }) {
     return (
       <div className="flex flex-col gap-1">
         <Badge tone="success">{vi ? 'Kích hoạt' : 'Active'}</Badge>
-        <span className="text-[10px] text-amber-700 dark:text-amber-300">
+        <span className="text-xs text-warning">
           {vi ? 'Cần đổi mật khẩu' : 'Must change password'}
         </span>
       </div>
@@ -105,9 +109,6 @@ function StatusCell({ user }: { user: AdminUser }) {
   }
   return <Badge tone="success">{vi ? 'Kích hoạt' : 'Active'}</Badge>
 }
-
-const actionBtn =
-  'inline-flex h-8 items-center gap-1 rounded-md border border-hairline bg-canvas px-2.5 text-xs font-medium text-ink-muted transition-colors hover:border-teal-600/40 hover:text-ink'
 
 export function UserManagementTable({
   users,
@@ -204,132 +205,122 @@ export function UserManagementTable({
   return (
     <div className="space-y-3">
       <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-        <div className="flex flex-wrap gap-1 rounded-xl border border-hairline bg-surface-1 p-1">
+        <div className="flex flex-wrap gap-1 rounded-lg border border-line bg-surface p-1">
           {filterTabs.map((tab) => (
-            <button
+            <Button
+              variant={statusFilter === tab.key ? 'primary' : 'ghost'}
+              size="sm"
               key={tab.key}
-              type="button"
               onClick={() => setStatusFilter(tab.key)}
-              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
-                statusFilter === tab.key
-                  ? 'bg-teal-700 text-white shadow-lg shadow-teal-600/20'
-                  : 'text-ink-subtle hover:bg-canvas hover:text-ink'
-              }`}
+              className="text-xs"
             >
               {tab.label}
-            </button>
+            </Button>
           ))}
         </div>
         <label className="flex items-center gap-2 text-xs text-ink-muted">
           <span className="shrink-0">{vi ? 'Vai trò' : 'Role'}</span>
-          <select
-            value={roleFilter === 'all' ? 'all' : String(roleFilter)}
-            onChange={(e) =>
-              onRoleFilterChange(
-                e.target.value === 'all'
+          <Select
+            value={String(roleFilter === 'all' ? 'all' : String(roleFilter))}
+            onChange={(next) => onRoleFilterChange(
+                next === 'all'
                   ? 'all'
-                  : (Number(e.target.value) as Role),
-              )
-            }
-            className="h-9 rounded-lg border border-hairline bg-surface-1 px-2.5 font-mono text-xs text-ink focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/30"
-          >
-            <option value="all">{vi ? 'Tất cả vai trò' : 'All roles'}</option>
-            {ROLE_VALUES.map((r) => (
-              <option key={r} value={r}>
-                {r} · {roleLabels[r]}
-              </option>
-            ))}
-          </select>
+                  : (Number(next) as Role),
+              )}
+            wrapperClassName="w-auto"
+            className="w-auto min-w-40"
+            options={[
+              { value: 'all', label: vi ? 'Tất cả vai trò' : 'All roles' },
+              ...ROLE_VALUES.map((r) => ({ value: String(r), label: `${r} · ${roleLabels[r]}` })),
+            ]}
+          />
         </label>
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-hairline bg-surface-1">
+      <div className="overflow-hidden rounded-lg border border-line bg-surface">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1080px] text-left text-sm text-ink">
-            <thead>
-              <tr className="border-b border-hairline text-ink-subtle">
-                <th className="px-4 py-3 font-medium">
+          <Table className="w-full min-w-[1080px] text-left text-sm text-ink">
+            <TableHeader>
+              <TableRow className="border-b border-line text-ink-subtle">
+                <TableHead className="px-4 py-3 font-medium">
                   {vi ? 'Người dùng' : 'User'}
-                </th>
-                <th className="px-4 py-3 font-medium">
+                </TableHead>
+                <TableHead className="px-4 py-3 font-medium">
                   {vi ? 'Vai trò' : 'Role'}
-                </th>
-                <th className="px-4 py-3 font-medium">
+                </TableHead>
+                <TableHead className="px-4 py-3 font-medium">
                   {vi ? 'Phòng ban' : 'Dept'}
-                </th>
-                <th className="px-4 py-3 font-medium">MFA</th>
-                <th className="px-4 py-3 font-medium">
+                </TableHead>
+                <TableHead className="px-4 py-3 font-medium">MFA</TableHead>
+                <TableHead className="px-4 py-3 font-medium">
                   {vi ? 'Trạng thái' : 'Status'}
-                </th>
-                <th className="px-4 py-3 font-medium">
+                </TableHead>
+                <TableHead className="px-4 py-3 font-medium">
                   {vi ? 'Thao tác' : 'Action'}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {usersLoading ? (
-                <tr>
-                  <td colSpan={6} className="px-4 py-10 text-center">
-                    <Loader2 className="mx-auto h-5 w-5 animate-spin text-primary" />
-                  </td>
-                </tr>
+                <TableRow>
+                  <TableCell colSpan={6} className="px-4 py-10 text-center">
+                    <Spinner size="md" className="text-primary" />
+                  </TableCell>
+                </TableRow>
               ) : (
                 filtered.map((u) => {
                 const state = getUserLockState(u)
                 return (
-                  <tr
+                  <TableRow
                     key={u.id}
-                    className={`border-b border-hairline/70 last:border-0 hover:bg-surface-2/60 ${
-                      state === 'locked_72h' ? 'bg-amber-500/[0.04]' : ''
+                    className={`border-b border-line/70 last:border-0 hover:bg-surface-alt/60 ${
+                      state === 'locked_72h' ? 'bg-warning/[0.04]' : ''
                     }`}
                   >
-                    <td className="px-4 py-3">
+                    <TableCell className="px-4 py-3">
                       <p className="font-medium text-ink">{u.name}</p>
-                      <p className="mt-0.5 font-mono text-[11px] text-ink-tertiary">
+                      <p className="mt-0.5 font-mono text-xs text-ink-tertiary">
                         {u.email}
                       </p>
-                      <p className="mt-0.5 font-mono text-[10px] text-ink-tertiary">
+                      <p className="mt-0.5 font-mono text-xs text-ink-tertiary">
                         {u.id}
                         {u.employeeCode ? ` · ${u.employeeCode}` : ''}
                         {` · ${u.loginType}`}
                       </p>
-                    </td>
-                    <td className="px-4 py-3">
+                    </TableCell>
+                    <TableCell className="px-4 py-3">
                       <RoleBadge role={u.role} />
-                    </td>
-                    <td className="px-4 py-3 text-ink-muted">
+                    </TableCell>
+                    <TableCell className="px-4 py-3 text-ink-muted">
                       {u.department ?? '—'}
-                    </td>
-                    <td className="px-4 py-3">
+                    </TableCell>
+                    <TableCell className="px-4 py-3">
                       {u.mfaEnabled ? (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-success/20 bg-success-bg px-2 py-0.5 text-[10px] font-medium text-success">
+                        <span className="inline-flex items-center gap-1 rounded-full border border-success/20 bg-success-soft px-2 py-0.5 text-xs font-medium text-success">
                           <ShieldCheck className="h-3 w-3" strokeWidth={2} />
                           {vi ? 'Bật' : 'On'}
                         </span>
                       ) : (
-                        <span className="inline-flex items-center rounded-full border border-hairline bg-surface-2 px-2 py-0.5 text-[10px] font-medium text-ink-subtle">
+                        <span className="inline-flex items-center rounded-full border border-line bg-surface-alt px-2 py-0.5 text-xs font-medium text-ink-subtle">
                           {vi ? 'Chưa' : 'Off'}
                         </span>
                       )}
-                    </td>
-                    <td className="px-4 py-3">
+                    </TableCell>
+                    <TableCell className="px-4 py-3">
                       <StatusCell user={u} />
-                    </td>
-                    <td className="px-4 py-3">
+                    </TableCell>
+                    <TableCell className="px-4 py-3">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => setEditing(u)}
-                          className={actionBtn}
-                        >
+                        <Button variant="secondary" size="sm" className="text-xs" onClick={() => setEditing(u)}>
                           <Pencil className="h-3 w-3" />
                           {vi ? 'Sửa' : 'Edit'}
-                        </button>
-                        <button
-                          type="button"
+                        </Button>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          className="text-xs"
                           onClick={() => openConfirm('reset', u)}
                           disabled={u.id === me}
-                          className={`${actionBtn} disabled:cursor-not-allowed disabled:opacity-50`}
                           title={
                             u.id === me
                               ? selfTitle
@@ -346,12 +337,13 @@ export function UserManagementTable({
                             : vi
                             ? 'Cài lại pass'
                             : 'Reset pass'}
-                        </button>
+                        </Button>
                         {u.mfaEnabled ? (
-                          <button
-                            type="button"
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            className="text-xs"
                             onClick={() => void onDisableMfa(u.id)}
-                            className={actionBtn}
                             title={
                               vi
                                 ? 'Tắt MFA hộ'
@@ -360,37 +352,34 @@ export function UserManagementTable({
                           >
                             <ShieldOff className="h-3 w-3" />
                             {vi ? 'Tắt MFA' : 'Disable MFA'}
-                          </button>
+                          </Button>
                         ) : null}
                         {u.active ? (
-                          <button
-                            type="button"
+                          <Button
+                            variant="secondary"
+                            size="sm"
                             onClick={() => openConfirm('deactivate', u)}
                             disabled={u.id === me}
                             title={u.id === me ? selfTitle : undefined}
-                            className="inline-flex h-8 items-center gap-1 rounded-md border border-[#EF4444]/30 px-2.5 text-xs font-medium text-[#EF4444] hover:bg-[#EF4444]/10 disabled:cursor-not-allowed disabled:opacity-50"
+                            className="text-xs text-danger border-danger/40"
                           >
                             <UserX className="h-3 w-3" />
                             {vi ? 'Vô hiệu' : 'Deactivate'}
-                          </button>
+                          </Button>
                         ) : (
-                          <button
-                            type="button"
-                            onClick={() => void onReactivate(u.id)}
-                            className={actionBtn}
-                          >
+                          <Button variant="secondary" size="sm" className="text-xs" onClick={() => void onReactivate(u.id)}>
                             <UserCheck className="h-3 w-3" />
                             {vi ? 'Kích hoạt lại' : 'Reactivate'}
-                          </button>
+                          </Button>
                         )}
                       </div>
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 )
               })
               )}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
           {!usersLoading && filtered.length === 0 ? (
             <p className="px-4 py-8 text-center text-sm text-ink-subtle">
               {vi
@@ -400,34 +389,36 @@ export function UserManagementTable({
           ) : null}
         </div>
         {total > limit ? (
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline px-4 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3">
             <p className="text-xs text-ink-subtle">
               {vi
                 ? `Hiển thị ${rangeStart}–${rangeEnd} / ${total}`
                 : `Showing ${rangeStart}–${rangeEnd} of ${total}`}
             </p>
             <div className="flex items-center gap-2">
-              <button
-                type="button"
+              <Button
+                variant="secondary"
+                size="sm"
                 disabled={page <= 1 || usersLoading}
                 onClick={() => onPageChange(page - 1)}
-                className="inline-flex h-8 items-center gap-1 rounded-md border border-hairline bg-canvas px-2.5 text-xs font-medium text-ink-muted transition-colors hover:border-primary/40 hover:text-ink disabled:cursor-not-allowed disabled:opacity-50"
+                className="text-xs"
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
                 {vi ? 'Trước' : 'Prev'}
-              </button>
+              </Button>
               <span className="font-mono text-xs text-ink-subtle">
                 {page}/{totalPages}
               </span>
-              <button
-                type="button"
+              <Button
+                variant="secondary"
+                size="sm"
                 disabled={page >= totalPages || usersLoading}
                 onClick={() => onPageChange(page + 1)}
-                className="inline-flex h-8 items-center gap-1 rounded-md border border-hairline bg-canvas px-2.5 text-xs font-medium text-ink-muted transition-colors hover:border-primary/40 hover:text-ink disabled:cursor-not-allowed disabled:opacity-50"
+                className="text-xs"
               >
                 {vi ? 'Sau' : 'Next'}
                 <ChevronRight className="h-3.5 w-3.5" />
-              </button>
+              </Button>
             </div>
           </div>
         ) : null}
@@ -467,15 +458,15 @@ export function UserManagementTable({
         {confirm?.kind === 'deactivate' ? (
           <label className="mt-3 block text-xs text-ink-muted">
             {vi ? `Gõ ${confirm.user.email} để xác nhận` : `Type ${confirm.user.email} to confirm`}
-            <input
+            <Input
               value={typedEmail}
               onChange={(e) => setTypedEmail(e.target.value)}
               autoComplete="off"
-              className="mt-1 h-9 w-full rounded-md border border-hairline bg-canvas px-2.5 text-sm text-ink"
+              className="mt-1 w-full"
             />
           </label>
         ) : null}
-        {confirmError ? <p className="mt-2 text-xs text-[#DC2626]">{confirmError}</p> : null}
+        {confirmError ? <p className="mt-2 text-xs text-danger">{confirmError}</p> : null}
       </ConfirmDialog>
       <UserFormModal
         key={creating ? 'create' : (editing?.id ?? 'closed')}

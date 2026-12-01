@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
-import { Camera, Loader2, X } from 'lucide-react'
+import { Camera } from 'lucide-react'
+import { Alert } from '../ui/Alert'
+import { Button } from '../ui/Button'
+import { Modal } from '../ui/Modal'
+import { Spinner } from '../ui/Spinner'
 
 function cameraErrorText(err: unknown, vi: boolean): string {
   const name = err instanceof DOMException ? err.name : ''
@@ -67,14 +70,6 @@ export function CameraCapture({
     }
   }, [vi])
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
-
   function take() {
     const video = videoRef.current
     if (!video || !video.videoWidth) return
@@ -95,60 +90,36 @@ export function CameraCapture({
     )
   }
 
-  return createPortal(
-    <div
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label={vi ? 'Chụp ảnh bằng camera' : 'Take a photo'}
-    >
-      <div className="w-full max-w-xl rounded-2xl bg-white p-4 shadow-2xl dark:bg-surface-1">
-        <div className="mb-3 flex items-center justify-between">
-          <p className="text-sm font-bold text-slate-900 dark:text-slate-100">
-            {vi ? 'Chụp ảnh bằng camera' : 'Take a photo'}
-          </p>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={vi ? 'Đóng' : 'Close'}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-        {error ? (
-          <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">{error}</p>
-        ) : (
-          <div className="relative overflow-hidden rounded-xl bg-black">
-            <video ref={videoRef} playsInline muted className="aspect-video w-full object-contain" />
-            {!ready ? (
-              <div className="absolute inset-0 flex items-center justify-center text-white">
-                <Loader2 className="h-6 w-6 animate-spin" />
-              </div>
-            ) : null}
-          </div>
-        )}
-        {hint ? <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">{hint}</p> : null}
-        <div className="mt-3 flex justify-end gap-2">
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-          >
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={vi ? 'Chụp ảnh bằng camera' : 'Take a photo'}
+      closeLabel={vi ? 'Đóng' : 'Close'}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
             {vi ? 'Xong' : 'Done'}
-          </button>
-          <button
-            type="button"
-            disabled={!ready || taking || error !== null}
-            onClick={take}
-            className="owner-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold disabled:opacity-50"
-          >
-            <Camera className="h-3.5 w-3.5" />
+          </Button>
+          <Button icon={<Camera />} disabled={!ready || taking || error !== null} onClick={take}>
             {vi ? 'Chụp' : 'Capture'}
-          </button>
+          </Button>
+        </>
+      }
+    >
+      {error ? (
+        <Alert tone="danger">{error}</Alert>
+      ) : (
+        <div className="relative overflow-hidden rounded-md bg-black">
+          <video ref={videoRef} playsInline muted className="aspect-video w-full object-contain" />
+          {!ready ? (
+            <div className="absolute inset-0 flex items-center justify-center text-white">
+              <Spinner size="lg" />
+            </div>
+          ) : null}
         </div>
-      </div>
-    </div>,
-    document.body,
+      )}
+      {hint ? <p className="mt-2 text-xs text-ink-muted">{hint}</p> : null}
+    </Modal>
   )
 }

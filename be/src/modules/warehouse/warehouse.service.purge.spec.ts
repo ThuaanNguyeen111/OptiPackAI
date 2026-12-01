@@ -21,7 +21,7 @@ describe('WarehouseService — xoá hẳn + sửa gán nhầm (10/10/2026)', () 
   let warehouseModel: Record<string, jest.Mock>;
   let zoneModel: Record<string, jest.Mock>;
   let binModel: Record<'findById' | 'find' | 'deleteOne' | 'deleteMany', jest.Mock>;
-  let assignmentModel: Record<'aggregate' | 'deleteMany' | 'deleteOne' | 'findOne' | 'findOneAndUpdate', jest.Mock>;
+  let assignmentModel: Record<'aggregate' | 'deleteMany' | 'deleteOne' | 'findOne' | 'findOneAndUpdate' | 'find', jest.Mock>;
   let movementModel: Record<'exists' | 'create', jest.Mock>;
   let session: { withTransaction: jest.Mock; endSession: jest.Mock };
   let service: WarehouseService;
@@ -54,6 +54,7 @@ describe('WarehouseService — xoá hẳn + sửa gán nhầm (10/10/2026)', () 
       deleteOne: jest.fn().mockResolvedValue({ deletedCount: 1 }),
       findOne: jest.fn(),
       findOneAndUpdate: jest.fn(),
+      find: jest.fn(() => ({ select: () => ({ session: () => ({ lean: () => Promise.resolve([]) }) }) })), // AOFP-368 — ô đích không có mã khác
     };
     movementModel = { exists: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue([{}]) };
     session = {

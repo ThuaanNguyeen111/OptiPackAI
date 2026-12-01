@@ -1,52 +1,9 @@
 /* Landing + Owner/Pack/Ship/Warehouse/Admin chrome — Deep Teal #152D35 + Soft Sage #D4ECDD. */
 
-:where(.landing-shell, .owner-shell) {
-  --ls-sky-a: #d4ecdd;
-  --ls-sky-b: #c5e3d0;
-  --ls-card: rgba(244, 250, 246, 0.58);
-  --ls-card-solid: rgba(250, 253, 251, 0.8);
-  --ls-card-border: rgba(255, 255, 255, 0.72);
-  --ls-ink: #152d35;
-  --ls-muted: #4a6b6f;
-  --ls-cta: #152d35;
-  --ls-cta-hover: #0f2228;
-  --ls-cta-fg: #d4ecdd;
-  --ls-link: #152d35;
-  --ls-panel: rgba(255, 255, 255, 0.55);
-  --ls-shadow: 0 24px 80px rgba(21, 45, 53, 0.16);
-  /* Button/Badge `primary` — Deep Teal trong chrome Owner/Pack/Ship */
-  --app-primary: #152d35;
-  --app-primary-hover: #0f2228;
-  --app-primary-focus: #152d35;
-  --app-on-primary: #d4ecdd;
-}
-
-html.dark :where(.landing-shell, .owner-shell) {
-  --ls-sky-a: #152d35;
-  --ls-sky-b: #0f2228;
-  --ls-card: rgba(15, 34, 40, 0.72);
-  --ls-card-solid: rgba(12, 28, 33, 0.85);
-  --ls-card-border: rgba(212, 236, 221, 0.18);
-  --ls-ink: #d4ecdd;
-  --ls-muted: #a8c4b8;
-  --ls-cta: #d4ecdd;
-  --ls-cta-hover: #e8f6ee;
-  --ls-cta-fg: #152d35;
-  --ls-link: #d4ecdd;
-  --ls-panel: rgba(18, 40, 48, 0.58);
-  --ls-shadow: 0 28px 90px rgba(0, 0, 0, 0.45);
-  --app-primary: #d4ecdd;
-  --app-primary-hover: #e8f6ee;
-  --app-primary-focus: #d4ecdd;
-  --app-on-primary: #152d35;
-}
-
 .landing-shell,
 .owner-shell {
-  color: var(--ls-ink);
-  background:
-    radial-gradient(120% 80% at 50% 110%, #b8dcc8 0%, transparent 55%),
-    linear-gradient(180deg, var(--ls-sky-a) 0%, var(--ls-sky-b) 100%);
+  color: var(--ui-ink);
+  background: transparent;
 }
 
 html.dark .landing-shell,
@@ -81,9 +38,9 @@ html.dark .owner-shell {
   display: flex;
   align-items: center;
   gap: 8px;
-  border: 1px solid var(--ls-card-border);
+  border: 1px solid var(--ui-line);
   border-radius: 999px;
-  background: var(--ls-card);
+  background: var(--ui-surface);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
@@ -113,12 +70,12 @@ html.dark .owner-pill {
   border-radius: 999px;
   padding: 7px 12px;
   font-size: 13px;
-  color: var(--ls-muted);
+  color: var(--ui-ink-subtle);
   transition: color 0.15s ease, background 0.15s ease;
 }
 
 .landing-nav-pill a:hover {
-  color: var(--ls-ink);
+  color: var(--ui-ink);
   background: rgba(255, 255, 255, 0.35);
 }
 
@@ -156,27 +113,27 @@ html.dark .landing-nav-pill a:hover {
 .landing-avatar {
   height: 36px !important;
   width: 36px !important;
-  border: 1px solid var(--ls-card-border);
+  border: 1px solid var(--ui-line);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
 }
 
 .landing-avatar-fallback {
-  background: color-mix(in srgb, var(--ls-cta) 16%, transparent) !important;
+  background: color-mix(in srgb, var(--ui-primary) 16%, transparent) !important;
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.02em;
-  color: var(--ls-cta) !important;
+  color: var(--ui-primary) !important;
 }
 
 .landing-cta {
   border-radius: 999px !important;
-  background: var(--ls-cta) !important;
-  color: var(--ls-cta-fg) !important;
+  background: var(--landing-cta, var(--ui-primary)) !important;
+  color: var(--landing-cta-fg, var(--ui-on-primary)) !important;
   border: 0 !important;
 }
 
 .landing-cta:hover {
-  background: var(--ls-cta-hover) !important;
+  background: var(--landing-cta-hover, var(--ui-primary-hover)) !important;
 }
 
 .landing-body {
@@ -201,10 +158,10 @@ html.dark .landing-nav-pill a:hover {
   height: 100%;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid var(--ls-card-border);
+  border: 1px solid var(--ui-line);
   border-radius: 28px;
-  background: var(--ls-card);
-  box-shadow: var(--ls-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  background: var(--ui-surface);
+  box-shadow: var(--ui-shadow-sm), inset 0 1px 0 rgba(255, 255, 255, 0.35);
   backdrop-filter: blur(22px);
   -webkit-backdrop-filter: blur(22px);
 }
@@ -219,7 +176,7 @@ html.dark .landing-nav-pill a:hover {
   display: flex;
   align-items: center;
   gap: 10px;
-  border-bottom: 1px solid var(--ls-card-border);
+  border-bottom: 1px solid var(--ui-line);
   padding: 18px 16px;
 }
 
@@ -235,19 +192,19 @@ html.dark .landing-nav-pill a:hover {
   border-radius: 14px;
   padding: 10px 12px;
   font-size: 14px;
-  color: var(--ls-muted);
+  color: var(--ui-ink-subtle);
 }
 
 .landing-aside nav a:hover {
-  background: color-mix(in srgb, var(--ls-cta) 12%, transparent);
-  color: var(--ls-ink);
+  background: color-mix(in srgb, var(--ui-primary) 12%, transparent);
+  color: var(--ui-ink);
 }
 
 .landing-aside-foot {
-  border-top: 1px solid var(--ls-card-border);
+  border-top: 1px solid var(--ui-line);
   padding: 14px 16px 16px;
   font-size: 12px;
-  color: var(--ls-muted);
+  color: var(--ui-ink-subtle);
 }
 
 .landing-main {
@@ -257,10 +214,10 @@ html.dark .landing-nav-pill a:hover {
   overflow-y: auto;
   overscroll-behavior: contain;
   scroll-behavior: smooth;
-  border: 1px solid var(--ls-card-border);
+  border: 1px solid var(--ui-line);
   border-radius: 28px;
-  background: var(--ls-card-solid);
-  box-shadow: var(--ls-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  background: var(--ui-surface);
+  box-shadow: var(--ui-shadow-sm), inset 0 1px 0 rgba(255, 255, 255, 0.35);
   backdrop-filter: blur(22px);
   -webkit-backdrop-filter: blur(22px);
 }
@@ -292,13 +249,13 @@ html.dark .landing-nav-pill a:hover {
 .landing-kicker {
   display: inline-flex;
   margin-bottom: 16px;
-  border: 1px solid color-mix(in srgb, var(--ls-cta) 35%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ui-primary) 35%, transparent);
   border-radius: 999px;
-  background: color-mix(in srgb, var(--ls-cta) 12%, transparent);
+  background: color-mix(in srgb, var(--ui-primary) 12%, transparent);
   padding: 6px 12px;
   font-size: 12px;
   font-weight: 500;
-  color: var(--ls-cta);
+  color: var(--ui-primary);
 }
 
 .landing-hero h1 {
@@ -308,12 +265,12 @@ html.dark .landing-nav-pill a:hover {
   font-weight: 600;
   letter-spacing: -0.03em;
   line-height: 1.12;
-  color: var(--ls-ink);
+  color: var(--ui-ink);
 }
 
 .landing-hero h1 em {
   font-style: normal;
-  color: var(--ls-cta);
+  color: var(--ui-primary);
 }
 
 .landing-hero-lead {
@@ -321,7 +278,7 @@ html.dark .landing-nav-pill a:hover {
   max-width: 36rem;
   font-size: 1.05rem;
   line-height: 1.6;
-  color: var(--ls-muted);
+  color: var(--ui-ink-subtle);
 }
 
 .landing-hero-ctas {
@@ -343,9 +300,9 @@ html.dark .landing-nav-pill a:hover {
 }
 
 .landing-hero-ghost {
-  border: 1px solid var(--ls-card-border);
+  border: 1px solid var(--ui-line);
   background: transparent;
-  color: var(--ls-ink);
+  color: var(--ui-ink);
 }
 
 .landing-hero-ghost:hover {
@@ -365,19 +322,19 @@ html.dark .landing-nav-pill a:hover {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  border: 1px solid var(--ls-card-border);
+  border: 1px solid var(--ui-line);
   border-radius: 999px;
-  background: var(--ls-panel);
+  background: var(--ui-surface);
   padding: 8px 14px;
   font-size: 13px;
-  color: var(--ls-ink);
+  color: var(--ui-ink);
 }
 
 .landing-steps span {
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 600;
-  color: var(--ls-cta);
+  color: var(--ui-primary);
 }
 
 .lp-section {
@@ -392,9 +349,9 @@ html.dark .landing-nav-pill a:hover {
 }
 
 .lp-card {
-  border: 1px solid var(--ls-card-border);
+  border: 1px solid var(--ui-line);
   border-radius: 20px;
-  background: var(--ls-panel);
+  background: var(--ui-surface);
 }
 
 .lp-mark {
@@ -426,39 +383,6 @@ html.dark .landing-nav-pill a:hover {
   padding: 12px;
 }
 
-.owner-sidebar {
-  overflow: hidden;
-  border: 1px solid var(--ls-card-border) !important;
-  border-radius: 28px;
-  background: var(--ls-card) !important;
-  box-shadow: var(--ls-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.35);
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
-}
-
-.owner-sidebar .border-hairline {
-  border-color: var(--ls-card-border) !important;
-}
-
-.owner-sidebar .bg-surface-2,
-.owner-sidebar .hover\:bg-surface-2:hover {
-  background-color: var(--ls-panel) !important;
-}
-
-.owner-sidebar .text-ink {
-  color: var(--ls-ink);
-}
-
-.owner-sidebar .text-ink-subtle,
-.owner-sidebar .text-ink-muted,
-.owner-sidebar .text-ink-tertiary {
-  color: var(--ls-muted);
-}
-
-.owner-topbar .border-hairline {
-  border-color: var(--ls-card-border);
-}
-
 .owner-stage {
   position: relative;
   display: flex;
@@ -467,67 +391,12 @@ html.dark .landing-nav-pill a:hover {
   flex: 1;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid var(--ls-card-border);
+  border: 1px solid var(--ui-line);
   border-radius: 28px;
-  background: var(--ls-card-solid);
-  box-shadow: var(--ls-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  background: var(--ui-surface);
+  box-shadow: var(--ui-shadow-sm), inset 0 1px 0 rgba(255, 255, 255, 0.35);
   backdrop-filter: blur(22px);
   -webkit-backdrop-filter: blur(22px);
-}
-
-.owner-topbar {
-  position: relative;
-  display: flex;
-  height: 56px;
-  flex-shrink: 0;
-  align-items: center;
-  gap: 12px;
-  border-bottom: 1px solid var(--ls-card-border);
-  background: transparent;
-  padding: 0 16px;
-}
-
-.owner-topbar nav span,
-.owner-topbar nav a {
-  color: var(--ls-muted);
-}
-
-.owner-topbar nav .font-medium {
-  color: var(--ls-ink) !important;
-}
-
-.owner-shell .owner-nav-active {
-  background: color-mix(in srgb, #d4ecdd 70%, transparent) !important;
-  color: var(--ls-cta) !important;
-  border-color: color-mix(in srgb, var(--ls-cta) 45%, transparent) !important;
-}
-
-html.dark .owner-shell .owner-nav-active {
-  background: color-mix(in srgb, var(--ls-cta) 16%, transparent) !important;
-}
-
-.owner-shell .owner-sidebar nav a {
-  border: 2px solid transparent;
-  transition:
-    background 0.15s ease,
-    border-color 0.15s ease,
-    color 0.15s ease;
-}
-
-.owner-shell .owner-sidebar nav a:hover {
-  background: color-mix(in srgb, var(--ls-cta) 10%, transparent) !important;
-  border-color: color-mix(in srgb, var(--ls-cta) 72%, #0f2228);
-  color: var(--ls-ink) !important;
-}
-
-.owner-shell .owner-sidebar nav a.owner-nav-active:hover {
-  background: color-mix(in srgb, #d4ecdd 80%, transparent) !important;
-  border-color: var(--ls-cta);
-  color: var(--ls-cta) !important;
-}
-
-html.dark .owner-shell .owner-sidebar nav a.owner-nav-active:hover {
-  background: color-mix(in srgb, var(--ls-cta) 20%, transparent) !important;
 }
 
 .owner-hero {
@@ -550,7 +419,7 @@ html.dark .owner-shell .owner-sidebar nav a.owner-nav-active:hover {
   font-size: clamp(1.6rem, 2.6vw, 2.2rem);
   font-weight: 600;
   letter-spacing: -0.03em;
-  color: var(--ls-ink);
+  color: var(--ui-ink);
 }
 
 .owner-hero-kicker {
@@ -558,14 +427,14 @@ html.dark .owner-shell .owner-sidebar nav a.owner-nav-active:hover {
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--ls-cta);
+  color: var(--ui-primary);
 }
 
 .owner-hero-lead {
   margin: 8px 0 0;
   max-width: 36rem;
   font-size: 13px;
-  color: var(--ls-muted);
+  color: var(--ui-ink-subtle);
 }
 
 .owner-hero-ctas {
@@ -586,24 +455,24 @@ html.dark .owner-shell .owner-sidebar nav a.owner-nav-active:hover {
 
 .owner-btn-primary {
   border: 0;
-  background: var(--ls-cta);
-  color: var(--ls-cta-fg);
+  background: var(--ui-primary);
+  color: var(--ui-on-primary);
 }
 
 .owner-btn-primary:hover {
-  background: var(--ls-cta-hover);
+  background: var(--ui-primary-hover);
 }
 
 .owner-btn-ghost {
-  border: 1px solid var(--ls-card-border);
-  background: var(--ls-panel);
-  color: var(--ls-ink);
+  border: 1px solid var(--ui-line);
+  background: var(--ui-surface);
+  color: var(--ui-ink);
 }
 
 .owner-btn-link {
   border: 0;
   background: transparent;
-  color: var(--ls-link);
+  color: var(--ui-primary);
 }
 
 .owner-steps {
@@ -619,30 +488,30 @@ html.dark .owner-shell .owner-sidebar nav a.owner-nav-active:hover {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  border: 1px solid var(--ls-card-border);
+  border: 1px solid var(--ui-line);
   border-radius: 999px;
-  background: var(--ls-panel);
+  background: var(--ui-surface);
   padding: 8px 14px;
   font-size: 13px;
-  color: var(--ls-ink);
+  color: var(--ui-ink);
   cursor: pointer;
 }
 
 .owner-steps button:hover {
-  border-color: color-mix(in srgb, var(--ls-cta) 40%, transparent);
+  border-color: color-mix(in srgb, var(--ui-primary) 40%, transparent);
 }
 
 .owner-steps button[aria-current='true'] {
-  border-color: color-mix(in srgb, var(--ls-cta) 45%, transparent);
-  background: color-mix(in srgb, var(--ls-cta) 14%, transparent);
-  color: var(--ls-cta);
+  border-color: color-mix(in srgb, var(--ui-primary) 45%, transparent);
+  background: color-mix(in srgb, var(--ui-primary) 14%, transparent);
+  color: var(--ui-primary);
 }
 
 .owner-steps span {
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 600;
-  color: var(--ls-cta);
+  color: var(--ui-primary);
 }
 
 .pack-bench {
@@ -650,9 +519,9 @@ html.dark .owner-shell .owner-sidebar nav a.owner-nav-active:hover {
   grid-template-columns: 1fr;
   min-height: 28rem;
   overflow: hidden;
-  border: 1px solid var(--ls-card-border);
+  border: 1px solid var(--ui-line);
   border-radius: 24px;
-  background: var(--ls-panel);
+  background: var(--ui-surface);
 }
 
 @media (min-width: 1024px) {
@@ -676,7 +545,7 @@ html.dark .owner-shell .owner-sidebar nav a.owner-nav-active:hover {
   }
 
   .pack-bench-col + .pack-bench-col {
-    border-left: 1px solid var(--ls-card-border);
+    border-left: 1px solid var(--ui-line);
   }
 }
 
@@ -687,8 +556,8 @@ html.dark .owner-shell .owner-sidebar nav a.owner-nav-active:hover {
   justify-content: space-between;
   gap: 10px;
   padding: 14px 16px 12px;
-  border-bottom: 1px solid var(--ls-card-border);
-  background: color-mix(in srgb, var(--ls-cta) 8%, transparent);
+  border-bottom: 1px solid var(--ui-line);
+  background: color-mix(in srgb, var(--ui-primary) 8%, transparent);
 }
 
 .pack-bench-kicker {
@@ -697,7 +566,7 @@ html.dark .owner-shell .owner-sidebar nav a.owner-nav-active:hover {
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--ls-cta);
+  color: var(--ui-primary);
 }
 
 .pack-bench-head h2 {
@@ -705,7 +574,7 @@ html.dark .owner-shell .owner-sidebar nav a.owner-nav-active:hover {
   font-size: 14px;
   font-weight: 600;
   line-height: 1.3;
-  color: var(--ls-ink);
+  color: var(--ui-ink);
 }
 
 .pack-bench-count {
@@ -716,11 +585,11 @@ html.dark .owner-shell .owner-sidebar nav a.owner-nav-active:hover {
   align-items: center;
   justify-content: center;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--ls-cta) 16%, transparent);
+  background: color-mix(in srgb, var(--ui-primary) 16%, transparent);
   padding: 0 8px;
   font-size: 11px;
   font-weight: 700;
-  color: var(--ls-cta);
+  color: var(--ui-primary);
 }
 
 .pack-bench-viewonly {
@@ -729,7 +598,7 @@ html.dark .owner-shell .owner-sidebar nav a.owner-nav-active:hover {
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--ls-muted);
+  color: var(--ui-ink-subtle);
 }
 
 /* Thanh cuộn mảnh, luôn thấy được: người dùng cần biết cột còn nội dung phía dưới. */
@@ -738,7 +607,7 @@ html.dark .owner-shell .owner-sidebar nav a.owner-nav-active:hover {
   flex: 1;
   overflow-y: auto;
   scrollbar-width: thin;
-  scrollbar-color: var(--ls-card-border) transparent;
+  scrollbar-color: var(--ui-line) transparent;
 }
 
 .pack-bench-detail .pack-bench-scroll {
@@ -751,13 +620,13 @@ html.dark .owner-shell .owner-sidebar nav a.owner-nav-active:hover {
   align-items: center;
   justify-content: flex-end;
   gap: 0.5rem;
-  border-top: 1px solid var(--ls-card-border);
+  border-top: 1px solid var(--ui-line);
   background: #fff;
   padding: 0.75rem 1.125rem;
 }
 
 html.dark .pack-action-bar {
-  background: var(--ls-panel);
+  background: var(--ui-surface);
 }
 
 .pack-bench-guide .pack-bench-scroll {
@@ -774,12 +643,12 @@ html.dark .pack-action-bar {
 }
 
 .pack-queue-item:hover {
-  background: color-mix(in srgb, var(--ls-cta) 7%, transparent);
+  background: color-mix(in srgb, var(--ui-primary) 7%, transparent);
 }
 
 .pack-queue-item[aria-current='true'] {
-  background: color-mix(in srgb, var(--ls-cta) 12%, transparent);
-  box-shadow: inset 3px 0 0 var(--ls-cta);
+  background: color-mix(in srgb, var(--ui-primary) 12%, transparent);
+  box-shadow: inset 3px 0 0 var(--ui-primary);
 }
 
 .ship-bench {
@@ -832,7 +701,7 @@ html.dark .ship-bench {
 }
 
 html.dark .ship-bench-side {
-  border-top-color: var(--ls-card-border);
+  border-top-color: var(--ui-line);
   background: transparent;
 }
 
@@ -856,13 +725,18 @@ html.dark .ship-bench-side {
   padding: 0.75rem;
 }
 
+html.dark .owner-stage .ship-bench-side .pack-bench-head {
+  border-bottom-color: var(--ui-line);
+  background: transparent;
+}
+
 .ship-bench-side .pack-bench-kicker {
-  color: var(--ls-muted);
+  color: var(--ui-ink-subtle);
   letter-spacing: 0.08em;
 }
 
 .ship-bench-side .pack-bench-head h2 {
-  color: var(--ls-ink);
+  color: var(--ui-ink);
 }
 
 .ship-bench-side .rounded-xl {
@@ -881,8 +755,8 @@ html.dark .ship-bench-side {
 }
 
 html.dark .ship-bench-side .ship-summary-card {
-  border-color: var(--ls-card-border);
-  background: var(--ls-panel);
+  border-color: var(--ui-line);
+  background: var(--ui-surface);
 }
 
 .ship-status-bar {
@@ -892,7 +766,7 @@ html.dark .ship-bench-side .ship-summary-card {
   max-width: 100%;
   overflow-x: auto;
   padding: 2px;
-  border: 1px solid var(--ls-card-border);
+  border: 1px solid var(--ui-line);
   border-radius: 999px;
   background: #fff;
 }
@@ -934,7 +808,7 @@ html.dark .ship-bench-side .ship-summary-card {
   font-size: 11px;
   font-weight: 600;
   line-height: 1.2;
-  color: var(--ls-ink);
+  color: var(--ui-ink);
   cursor: pointer;
   white-space: nowrap;
 }
@@ -945,13 +819,13 @@ html.dark .ship-bench-side .ship-summary-card {
 }
 
 .ship-status-bar button:hover {
-  border-color: color-mix(in srgb, var(--ls-cta) 40%, transparent);
+  border-color: color-mix(in srgb, var(--ui-primary) 40%, transparent);
 }
 
 .ship-status-bar button[aria-current='true'] {
-  border-color: color-mix(in srgb, var(--ls-cta) 45%, transparent);
-  background: color-mix(in srgb, var(--ls-cta) 14%, transparent);
-  color: var(--ls-cta);
+  border-color: color-mix(in srgb, var(--ui-primary) 45%, transparent);
+  background: color-mix(in srgb, var(--ui-primary) 14%, transparent);
+  color: var(--ui-primary);
 }
 
 .ship-status-bar button span {
@@ -960,56 +834,11 @@ html.dark .ship-bench-side .ship-summary-card {
   align-items: center;
   justify-content: center;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--ls-cta) 12%, transparent);
+  background: color-mix(in srgb, var(--ui-primary) 12%, transparent);
   padding: 0 6px;
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 700;
-}
-
-.ship-foot-btn {
-  display: inline-flex;
-  height: 2.25rem;
-  flex-shrink: 0;
-  align-items: center;
-  gap: 0.375rem;
-  border: 1px solid rgb(203 213 225);
-  border-radius: 999px;
-  background: transparent;
-  padding: 0 0.875rem;
-  font-size: 0.75rem;
-  font-weight: 500;
-  line-height: 1;
-  color: rgb(51 65 85);
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.ship-foot-btn:hover {
-  background: rgb(248 250 252);
-}
-
-.ship-foot-btn:disabled {
-  cursor: not-allowed;
-  opacity: 0.4;
-}
-
-.ship-foot-btn--danger {
-  border-color: rgb(252 165 165);
-  color: rgb(220 38 38);
-}
-
-.ship-foot-btn--danger:hover {
-  background: rgb(254 242 242);
-}
-
-html.dark .ship-foot-btn {
-  border-color: rgb(71 85 105);
-  color: rgb(226 232 240);
-}
-
-html.dark .ship-foot-btn:hover {
-  background: rgb(30 41 59);
 }
 
 .ship-foot {
@@ -1026,66 +855,65 @@ html.dark .ship-foot-btn:hover {
 }
 
 html.dark .ship-foot {
-  border-top-color: var(--ls-card-border);
-  background: color-mix(in srgb, var(--ls-panel) 88%, transparent);
+  border-top-color: var(--ui-line);
+  background: color-mix(in srgb, var(--ui-surface) 88%, transparent);
   box-shadow: none;
   backdrop-filter: blur(16px);
 }
 
 .owner-panel {
-  border: 1px solid var(--ls-card-border);
-  background: var(--ls-panel);
+  border: 1px solid var(--ui-line);
+  background: var(--ui-surface);
 }
 
 .owner-stage .bg-slate-50,
 .owner-stage .bg-slate-50\/50,
-.owner-stage .dark\:bg-slate-950,
-.owner-stage .bg-canvas {
+.owner-stage .dark\:bg-slate-950 {
   background-color: transparent !important;
 }
 
 .owner-shell .text-slate-900,
 .owner-shell .dark\:text-slate-100,
 .owner-shell .dark\:text-white {
-  color: var(--ls-ink);
+  color: var(--ui-ink);
 }
 
 .owner-shell .bg-primary {
-  background-color: var(--ls-cta) !important;
-  color: var(--ls-cta-fg) !important;
+  background-color: var(--ui-primary) !important;
+  color: var(--ui-on-primary) !important;
 }
 
 .owner-shell .text-primary,
 .owner-shell .text-primary-hover {
-  color: var(--ls-cta) !important;
+  color: var(--ui-primary) !important;
 }
 
 .owner-shell .bg-primary\/10,
 .owner-shell .bg-primary\/15 {
-  background-color: color-mix(in srgb, var(--ls-cta) 14%, transparent) !important;
+  background-color: color-mix(in srgb, var(--ui-primary) 14%, transparent) !important;
 }
 
 .owner-shell .border-primary\/20,
 .owner-shell .border-primary\/30 {
-  border-color: color-mix(in srgb, var(--ls-cta) 28%, transparent) !important;
+  border-color: color-mix(in srgb, var(--ui-primary) 28%, transparent) !important;
 }
 
 /* Warehouse / Admin CTAs hard-coded as slate-900 → Deep Teal */
 .owner-shell .bg-slate-900 {
-  background-color: var(--ls-cta) !important;
-  color: var(--ls-cta-fg) !important;
+  background-color: var(--ui-primary) !important;
+  color: var(--ui-on-primary) !important;
 }
 
 .owner-shell .text-slate-600,
 .owner-shell .text-slate-700,
 .owner-shell .dark\:text-slate-300 {
-  color: var(--ls-ink-soft, var(--ls-muted));
+  color: var(--ui-ink-subtle);
 }
 
 .owner-shell .text-slate-500,
 .owner-shell .text-slate-400,
 .owner-shell .dark\:text-slate-400 {
-  color: var(--ls-muted);
+  color: var(--ui-ink-subtle);
 }
 
 /* ===================================================================
@@ -1093,25 +921,6 @@ html.dark .ship-foot {
    Bỏ kính mờ + gradient + bo 28px + nhãn in hoa. Nền đặc, viền mảnh,
    bo 10–12px, tab gạch chân. Khối này đứng cuối file để ghi đè các luật trên.
    =================================================================== */
-
-:where(.owner-shell) {
-  --ls-card: #ffffff;
-  --ls-card-solid: #ffffff;
-  --ls-card-border: #dfe5e3;
-  --ls-panel: #ffffff;
-  --ls-muted: #5b6f72;
-  --ls-shadow: 0 1px 2px rgba(21, 45, 53, 0.06);
-  --ls-subtle: #f4f6f5;
-}
-
-html.dark :where(.owner-shell) {
-  --ls-card: #13252b;
-  --ls-card-solid: #12232a;
-  --ls-card-border: #24393f;
-  --ls-panel: #162b31;
-  --ls-shadow: none;
-  --ls-subtle: #0f1f24;
-}
 
 .owner-shell {
   background: #eef1f0;
@@ -1123,7 +932,6 @@ html.dark .owner-shell {
   background: #0c191d;
 }
 
-.owner-sidebar,
 .owner-stage {
   border-radius: 0;
   border: 0 !important;
@@ -1132,39 +940,12 @@ html.dark .owner-shell {
   -webkit-backdrop-filter: none;
 }
 
-.owner-sidebar {
-  border-right: 1px solid var(--ls-card-border) !important;
-}
-
 .owner-stage {
   background: #eef1f0;
 }
 
 html.dark .owner-stage {
   background: #0c191d;
-}
-
-.owner-topbar {
-  background: #ffffff;
-}
-
-html.dark .owner-topbar {
-  background: var(--ls-card-solid);
-}
-
-.owner-shell .owner-sidebar nav a {
-  border-width: 0;
-  border-radius: 8px;
-}
-
-.owner-shell .owner-nav-active {
-  background: var(--ls-subtle) !important;
-  box-shadow: inset 3px 0 0 var(--ls-cta);
-}
-
-.owner-shell .owner-sidebar nav a:hover,
-.owner-shell .owner-sidebar nav a.owner-nav-active:hover {
-  background: var(--ls-subtle) !important;
 }
 
 /* Tiêu đề trang */
@@ -1188,7 +969,7 @@ html.dark .owner-topbar {
   font-weight: 500;
   letter-spacing: 0;
   text-transform: none;
-  color: var(--ls-muted);
+  color: var(--ui-ink-subtle);
 }
 
 .owner-hero-lead {
@@ -1208,7 +989,7 @@ html.dark .owner-topbar {
 /* Tab: gạch chân thay cho nút viên thuốc có số 01, 02 */
 .owner-steps {
   gap: 0;
-  border-bottom: 1px solid var(--ls-card-border);
+  border-bottom: 1px solid var(--ui-line);
   align-self: stretch;
 }
 
@@ -1225,19 +1006,19 @@ html.dark .owner-topbar {
   background: transparent;
   padding: 8px 12px;
   margin-bottom: -1px;
-  color: var(--ls-muted);
+  color: var(--ui-ink-subtle);
   font-weight: 500;
 }
 
 .owner-steps button:hover {
-  color: var(--ls-ink);
-  border-bottom-color: var(--ls-card-border);
+  color: var(--ui-ink);
+  border-bottom-color: var(--ui-line);
 }
 
 .owner-steps button[aria-current='true'] {
   background: transparent;
-  color: var(--ls-ink);
-  border-bottom-color: var(--ls-cta);
+  color: var(--ui-ink);
+  border-bottom-color: var(--ui-primary);
   font-weight: 600;
 }
 
@@ -1249,11 +1030,11 @@ html.dark .owner-topbar {
 .pack-bench {
   border-radius: 12px;
   background: #ffffff;
-  box-shadow: var(--ls-shadow);
+  box-shadow: var(--ui-shadow-sm);
 }
 
 html.dark .pack-bench {
-  background: var(--ls-card-solid);
+  background: var(--ui-surface);
 }
 
 .pack-bench-head {
@@ -1267,8 +1048,8 @@ html.dark .pack-bench {
 
 .pack-bench-count {
   border-radius: 6px;
-  background: var(--ls-subtle);
-  color: var(--ls-ink);
+  background: var(--ui-surface-alt);
+  color: var(--ui-ink);
 }
 
 .pack-bench-viewonly {
@@ -1279,25 +1060,25 @@ html.dark .pack-bench {
 }
 
 .pack-queue-item {
-  border-bottom: 1px solid var(--ls-card-border);
+  border-bottom: 1px solid var(--ui-line);
 }
 
 .pack-queue-item:hover {
-  background: var(--ls-subtle);
+  background: var(--ui-surface-alt);
 }
 
 .pack-queue-item[aria-current='true'] {
-  background: var(--ls-subtle);
+  background: var(--ui-surface-alt);
 }
 
 /* Thẻ, khung thông tin */
 .owner-panel {
   background: #ffffff;
-  box-shadow: var(--ls-shadow);
+  box-shadow: var(--ui-shadow-sm);
 }
 
 html.dark .owner-panel {
-  background: var(--ls-card-solid);
+  background: var(--ui-surface);
 }
 
 .owner-stage .rounded-2xl,
@@ -1309,27 +1090,27 @@ html.dark .owner-panel {
 .ship-status-bar {
   border-radius: 8px;
   padding: 3px;
-  background: var(--ls-subtle);
+  background: var(--ui-surface-alt);
 }
 
 html.dark .ship-status-bar {
-  background: var(--ls-card-solid);
+  background: var(--ui-surface);
 }
 
 .ship-status-bar button {
   border-radius: 6px;
-  color: var(--ls-muted);
+  color: var(--ui-ink-subtle);
   padding: 5px 10px;
 }
 
 .ship-status-bar button[aria-current='true'] {
   background: #ffffff;
-  color: var(--ls-ink);
+  color: var(--ui-ink);
   box-shadow: 0 1px 2px rgba(21, 45, 53, 0.1);
 }
 
 html.dark .ship-status-bar button[aria-current='true'] {
-  background: var(--ls-panel);
+  background: var(--ui-surface);
 }
 
 .ship-status-bar button span {
@@ -1339,17 +1120,12 @@ html.dark .ship-status-bar button[aria-current='true'] {
   opacity: 0.75;
 }
 
-.ship-foot-btn {
-  border-radius: 8px;
-}
-
 .ship-foot {
   backdrop-filter: none;
 }
 
 /* Nhãn nhỏ in hoa giãn chữ → chữ thường. Giữ nguyên chữ mã (font-mono). */
-.owner-stage .uppercase:not(.font-mono),
-.owner-sidebar .uppercase:not(.font-mono) {
+.owner-stage .uppercase:not(.font-mono) {
   text-transform: none;
   letter-spacing: 0;
 }

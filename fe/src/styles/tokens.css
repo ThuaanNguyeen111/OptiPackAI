@@ -1,0 +1,192 @@
+/* ===================================================================
+   AOFP-361 (issue #240) — Nguồn màu duy nhất của web nội bộ.
+   Mỗi token có giá trị SÁNG và TỐI ngay tại đây nên component không cần
+   viết `dark:`. Quy tắc dùng: GUIDE_DOC/UI_GUIDELINES.md
+   =================================================================== */
+
+:root,
+html.light {
+  --ui-primary: #0f766e;
+  --ui-primary-hover: #115e59;
+  --ui-primary-soft: #ccebe5;
+  --ui-on-primary: #ffffff;
+
+  --ui-ink: #10312f;
+  --ui-ink-muted: #2f514f;
+  --ui-ink-subtle: #456664;
+  --ui-ink-tertiary: #5d7d7a;
+  --ui-ink-inverse: #f0fdfa;
+
+  --ui-surface: #f7fcfb;
+  --ui-surface-alt: #e6f3f0;
+  --ui-surface-strong: #d9ece8;
+  --ui-surface-sunken: #d3e8e4;
+  --ui-topbar: #e4f2ef;
+  /* Khung 3D: cảnh tối ở cả hai giao diện nên không đổi theo .dark. */
+  --ui-stage-3d: #24363f;
+  --ui-stage-3d-ink: #f1f5f9;
+  --ui-stage-3d-muted: #cbd5e1;
+  --ui-stage-3d-control: rgba(0, 0, 0, 0.28);
+  --ui-stage-3d-control-hover: rgba(0, 0, 0, 0.45);
+  --ui-overlay: rgba(8, 30, 33, 0.55);
+
+  --ui-line: #b9d8d3;
+  --ui-line-strong: #9ec8c2;
+  --ui-focus: #0f766e;
+
+  --ui-success: #047857;
+  --ui-success-soft: #d1fae5;
+  --ui-warning: #92580a;
+  --ui-warning-soft: #fdefc8;
+  --ui-danger: #b91c1c;
+  --ui-danger-soft: #fde2e2;
+  --ui-info: #1d4ed8;
+  --ui-info-soft: #dbe7fd;
+  /* Chữ trên nền đặc success/danger (nút nguy hiểm, toast) */
+  --ui-on-danger: #ffffff;
+
+  --ui-shadow-sm: 0 1px 2px rgba(21, 45, 53, 0.08), 0 1px 3px rgba(21, 45, 53, 0.06);
+  --ui-shadow-lg: 0 12px 32px rgba(8, 30, 33, 0.18), 0 2px 8px rgba(8, 30, 33, 0.1);
+
+  /* Màu theo bước xử lý (chốt 04/11/2026) — chỉ dùng qua StatusBadge, menu và biểu đồ */
+  --stage-pick: #1d4ed8;
+  --stage-pack: #d946ef;
+  --stage-ship: #0d9488;
+  --stage-return: #ea580c;
+  --status-danger: #dc2626;
+  --status-warning: #d97706;
+  --status-good: #059669;
+  --chart-placed: #0d9488;
+  --chart-delivered: #d97706;
+  --tone-text-mix: #000000;
+
+  /* Sidebar nền đậm: giống nhau ở cả hai chế độ */
+  --ui-sidebar: #0d3b40;
+  --ui-sidebar-ink: #f0fdfa;
+  --ui-sidebar-muted: #a7c7c5;
+  --ui-sidebar-line: rgba(255, 255, 255, 0.11);
+  --ui-sidebar-active: rgba(255, 255, 255, 0.08);
+  --ui-sidebar-accent: #2dd4bf;
+  --ui-sidebar-on-accent: #06302c;
+  --ui-sidebar-item: #d3e6e4;
+  --ui-sidebar-hover: rgba(255, 255, 255, 0.09);
+  --ui-sidebar-selected: rgba(45, 212, 191, 0.2);
+  --ui-sidebar-accent-ink: #99f6e4;
+  /* Màu bước trên nền đậm (sáng hơn bản dùng trên nền thẻ) */
+  --ui-sidebar-stage-pick: #93c5fd;
+  --ui-sidebar-stage-pack: #f0abfc;
+  --ui-sidebar-stage-ship: #5eead4;
+  --ui-sidebar-stage-return: #fdba74;
+}
+
+html.dark {
+  --ui-primary: #14b8a6;
+  --ui-primary-hover: #2dd4bf;
+  --ui-primary-soft: #134e4a;
+  --ui-on-primary: #06241f;
+
+  --ui-ink: #e6f6f3;
+  --ui-ink-muted: #c4dfdb;
+  --ui-ink-subtle: #9fc4c0;
+  --ui-ink-tertiary: #7fa6a2;
+  --ui-ink-inverse: #06241f;
+
+  --ui-surface: #103138;
+  --ui-surface-alt: #15393e;
+  --ui-surface-strong: #1b444a;
+  --ui-surface-sunken: #0b2428;
+  --ui-topbar: #0e2c31;
+  --ui-overlay: rgba(2, 12, 14, 0.7);
+
+  --ui-line: #235058;
+  --ui-line-strong: #2f646c;
+  --ui-focus: #2dd4bf;
+
+  --ui-success: #34d399;
+  --ui-success-soft: #0f3d31;
+  --ui-warning: #fbbf24;
+  --ui-warning-soft: #3d3112;
+  --ui-danger: #f87171;
+  --ui-danger-soft: #42232a;
+  --ui-info: #7aa7fb;
+  --ui-info-soft: #1b3154;
+  --ui-on-danger: #2a0a0a;
+
+  --ui-shadow-sm: none;
+  --ui-shadow-lg: 0 18px 44px rgba(0, 0, 0, 0.5);
+
+  --stage-pick: #3b82f6;
+  --stage-ship: #2dd4bf;
+  --stage-return: #fb923c;
+  --status-danger: #f87171;
+  --status-warning: #fbbf24;
+  --status-good: #34d399;
+  --tone-text-mix: #ffffff;
+
+  --ui-sidebar: #0a2a2f;
+}
+
+/* ——— Tailwind: lớp tiện ích theo token.
+   `inline` để lớp trỏ thẳng vào biến --ui-*, nên một vùng (vd sidebar) đổi
+   biến là mọi lớp bên trong đổi theo. ——— */
+@theme inline {
+  --color-topbar: var(--ui-topbar);
+  --color-stage-3d: var(--ui-stage-3d);
+  --color-stage-3d-ink: var(--ui-stage-3d-ink);
+  --color-stage-3d-muted: var(--ui-stage-3d-muted);
+  --color-stage-3d-control: var(--ui-stage-3d-control);
+  --color-stage-3d-control-hover: var(--ui-stage-3d-control-hover);
+  --color-surface-3: var(--ui-surface-strong);
+  --color-sidebar: var(--ui-sidebar);
+  --color-sidebar-ink: var(--ui-sidebar-ink);
+  --color-sidebar-item: var(--ui-sidebar-item);
+  --color-sidebar-muted: var(--ui-sidebar-muted);
+  --color-sidebar-line: var(--ui-sidebar-line);
+  --color-sidebar-hover: var(--ui-sidebar-hover);
+  --color-sidebar-selected: var(--ui-sidebar-selected);
+  --color-sidebar-accent: var(--ui-sidebar-accent);
+  --color-sidebar-accent-ink: var(--ui-sidebar-accent-ink);
+
+  --color-primary: var(--ui-primary);
+  --color-primary-hover: var(--ui-primary-hover);
+  --color-primary-focus: var(--ui-focus);
+  --color-primary-soft: var(--ui-primary-soft);
+  --color-on-primary: var(--ui-on-primary);
+  --color-focus: var(--ui-focus);
+
+  --color-ink: var(--ui-ink);
+  --color-ink-muted: var(--ui-ink-muted);
+  --color-ink-subtle: var(--ui-ink-subtle);
+  --color-ink-tertiary: var(--ui-ink-tertiary);
+  --color-ink-inverse: var(--ui-ink-inverse);
+
+  --color-surface: var(--ui-surface);
+  --color-surface-alt: var(--ui-surface-alt);
+  --color-surface-sunken: var(--ui-surface-sunken);
+  --color-overlay: var(--ui-overlay);
+  --color-line: var(--ui-line);
+  --color-line-strong: var(--ui-line-strong);
+
+  --color-success: var(--ui-success);
+  --color-success-soft: var(--ui-success-soft);
+  --color-warning: var(--ui-warning);
+  --color-warning-soft: var(--ui-warning-soft);
+  --color-danger: var(--ui-danger);
+  --color-danger-soft: var(--ui-danger-soft);
+  --color-on-danger: var(--ui-on-danger);
+  --color-info: var(--ui-info);
+  --color-info-soft: var(--ui-info-soft);
+
+  /* Trang giới thiệu có bảng màu riêng, khai ở .editorial-landing. */
+  --color-ed-ink: var(--ed-ink);
+  --color-ed-ink-soft: var(--ed-ink-soft);
+  --color-ed-muted: var(--ed-muted);
+  --color-ed-line: var(--ed-line);
+  --color-ed-sage: var(--ed-sage);
+  --color-ed-sage-deep: var(--ed-sage-deep);
+  --color-ed-sage-70: color-mix(in srgb, var(--ed-sage) 70%, white);
+  --color-ed-sage-85: color-mix(in srgb, var(--ed-sage) 85%, white);
+
+  --shadow-sm: var(--ui-shadow-sm);
+  --shadow-lg: var(--ui-shadow-lg);
+}

@@ -76,7 +76,7 @@ export function useLazadaConnection() {
   }, [])
 
   useEffect(() => {
-    void refreshServerShops()
+    queueMicrotask(() => void refreshServerShops())
   }, [refreshServerShops])
 
   const rememberShop = useCallback((shop: StoredLazadaShop) => {

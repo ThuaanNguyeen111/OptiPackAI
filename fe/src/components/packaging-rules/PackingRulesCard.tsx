@@ -1,21 +1,23 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowUpRight, ChevronRight, Loader2, RotateCcw } from 'lucide-react'
+import { ArrowUpRight, ChevronRight, RotateCcw } from 'lucide-react'
 import { listPackagingBoxes, type PackagingBox } from '../../api/packaging-catalog.api'
 import { getPackingSettings, updatePackingSettings } from '../../api/packing-plan.api'
 import { formatApiError } from '../../lib/api'
 import { GUIDE_STYLE_PROMPT_MAX_LENGTH, type PackingSettings } from '../../types/packing-plan'
 import {
   FieldLabel,
-  fieldClass,
   type SaveState,
   SaveBar,
   Segmented,
   SettingsCard,
   SettingsRow,
-  textareaClass,
   Toggle,
 } from './settings-ui'
+import { Input, Textarea } from '../ui/Input'
+import { Button } from '../ui/Button'
+import { LoadingSkeleton } from '../ui/Spinner'
+import { cmToMm, mmToCm } from '../../utils/units'
 
 /** Các trường người dùng sửa được — so với bản đã lưu để biết có thay đổi hay không. */
 type Draft = Omit<PackingSettings, 'version' | 'guideStylePrompt' | 'guideStylePromptIsDefault' | 'guidePromptCoreHead' | 'guidePromptCoreTail' | 'guideStylePromptDefault'> & {
@@ -138,16 +140,11 @@ export function PackingRulesCard({ vi, canEdit }: { vi: boolean; canEdit: boolea
       }
     >
       {!draft || !saved ? (
-        <p className="flex items-center gap-2 py-8 text-sm text-ink-muted">
-          {error ? (
-            <span className="text-rose-600 dark:text-rose-400">{error}</span>
-          ) : (
-            <>
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-              {vi ? 'Đang tải…' : 'Loading…'}
-            </>
-          )}
-        </p>
+        error ? (
+          <p className="py-8 text-sm text-danger">{error}</p>
+        ) : (
+          <LoadingSkeleton label={vi ? 'Đang tải…' : 'Loading…'} rows={4} className="py-6" />
+        )
       ) : (
         <>
           <SettingsRow
@@ -194,7 +191,7 @@ export function PackingRulesCard({ vi, canEdit }: { vi: boolean; canEdit: boolea
                 htmlFor="max-parcels"
                 hint={vi ? 'Bỏ trống = không giới hạn.' : 'Empty = no limit.'}
               >
-                <input
+                <Input
                   id="max-parcels"
                   type="number"
                   min={1}
@@ -202,7 +199,6 @@ export function PackingRulesCard({ vi, canEdit }: { vi: boolean; canEdit: boolea
                   disabled={!canEdit}
                   value={draft.maxParcelsPerOrder ?? ''}
                   onChange={(e) => patch({ maxParcelsPerOrder: e.target.value === '' ? null : Number(e.target.value) })}
-                  className={fieldClass}
                 />
               </FieldLabel>
               <FieldLabel
@@ -210,7 +206,7 @@ export function PackingRulesCard({ vi, canEdit }: { vi: boolean; canEdit: boolea
                 htmlFor="cushion"
                 hint={vi ? 'Mỗi phía, từ 0 đến 5 cm.' : 'Per side, 0–5 cm.'}
               >
-                <input
+                <Input
                   id="cushion"
                   type="number"
                   min={0}
@@ -218,9 +214,8 @@ export function PackingRulesCard({ vi, canEdit }: { vi: boolean; canEdit: boolea
                   step={0.1}
                   inputMode="decimal"
                   disabled={!canEdit}
-                  value={round1(draft.fragileCushionMm / 10)}
-                  onChange={(e) => patch({ fragileCushionMm: Math.round(Number(e.target.value) * 10) })}
-                  className={fieldClass}
+                  value={round1(mmToCm(draft.fragileCushionMm))}
+                  onChange={(e) => patch({ fragileCushionMm: cmToMm(Number(e.target.value)) })}
                 />
               </FieldLabel>
             </div>
@@ -239,7 +234,7 @@ export function PackingRulesCard({ vi, canEdit }: { vi: boolean; canEdit: boolea
           >
             <div className="max-w-xs">
               <FieldLabel label={vi ? 'Ngưỡng lệch cân (%)' : 'Weight deviation (%)'} htmlFor="weight">
-                <input
+                <Input
                   id="weight"
                   type="number"
                   min={1}
@@ -249,7 +244,6 @@ export function PackingRulesCard({ vi, canEdit }: { vi: boolean; canEdit: boolea
                   disabled={!canEdit}
                   value={Math.round(draft.abnormalWeightThreshold * 100)}
                   onChange={(e) => patch({ abnormalWeightThreshold: Number(e.target.value) / 100 })}
-                  className={fieldClass}
                 />
               </FieldLabel>
             </div>
@@ -293,16 +287,15 @@ export function PackingRulesCard({ vi, canEdit }: { vi: boolean; canEdit: boolea
                   ] as const
                 ).map(([key, label]) => (
                   <FieldLabel key={key} label={label} htmlFor={key}>
-                    <input
+                    <Input
                       id={key}
                       type="number"
                       min={0}
                       step={0.1}
                       inputMode="decimal"
                       disabled={!canEdit}
-                      value={round1(draft[key] / 10)}
-                      onChange={(e) => patch({ [key]: Math.round(Number(e.target.value) * 10) })}
-                      className={fieldClass}
+                      value={round1(mmToCm(draft[key]))}
+                      onChange={(e) => patch({ [key]: cmToMm(Number(e.target.value)) })}
                     />
                   </FieldLabel>
                 ))}
@@ -314,7 +307,7 @@ export function PackingRulesCard({ vi, canEdit }: { vi: boolean; canEdit: boolea
                   ] as const
                 ).map(([key, label]) => (
                   <FieldLabel key={key} label={label} htmlFor={key}>
-                    <input
+                    <Input
                       id={key}
                       type="number"
                       min={0}
@@ -323,7 +316,6 @@ export function PackingRulesCard({ vi, canEdit }: { vi: boolean; canEdit: boolea
                       disabled={!canEdit}
                       value={draft[key]}
                       onChange={(e) => patch({ [key]: Number(e.target.value) })}
-                      className={fieldClass}
                     />
                   </FieldLabel>
                 ))}
@@ -376,35 +368,31 @@ function GuideStyleRow({
             </span>
           </label>
           {canEdit && !isDefault ? (
-            <button
-              type="button"
-              onClick={() => onChange(null)}
-              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-ink-muted transition-colors hover:bg-surface-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
-            >
+            <Button variant="ghost" size="sm" onClick={() => onChange(null)} className="text-xs">
               <RotateCcw className="h-3 w-3" aria-hidden />
               {vi ? 'Về mặc định' : 'Reset to default'}
-            </button>
+            </Button>
           ) : null}
         </div>
-        <textarea
+        <Textarea
           id="guide-style"
           rows={10}
           disabled={!canEdit}
           maxLength={GUIDE_STYLE_PROMPT_MAX_LENGTH}
           value={text}
           onChange={(e) => onChange(e.target.value)}
-          className={`${textareaClass} font-mono text-[13px]`}
+          className="font-mono"
         />
         <p className="text-right text-xs tabular-nums text-ink-subtle">
           {text.length.toLocaleString(vi ? 'vi-VN' : 'en-US')}/{GUIDE_STYLE_PROMPT_MAX_LENGTH.toLocaleString(vi ? 'vi-VN' : 'en-US')}
         </p>
       </div>
-      <details className="group rounded-lg border border-hairline">
+      <details className="group rounded-lg border border-line">
         <summary className="cursor-pointer list-none rounded-lg px-3 py-2 text-xs font-medium text-ink-muted transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 [&::-webkit-details-marker]:hidden">
           <ChevronRight className="mr-1 inline h-3.5 w-3.5 align-[-2px] transition-transform duration-200 group-open:rotate-90" aria-hidden />
           {vi ? 'Xem toàn bộ prompt gửi cho AI' : 'View the full prompt sent to the AI'}
         </summary>
-        <div className="space-y-2 border-t border-hairline px-3 py-3 font-mono text-xs leading-relaxed whitespace-pre-wrap text-ink-muted">
+        <div className="space-y-2 border-t border-line px-3 py-3 font-mono text-xs leading-relaxed whitespace-pre-wrap text-ink-muted">
           <p>{saved.guidePromptCoreHead}</p>
           <p className="rounded-md bg-primary/10 px-2 py-1 text-ink">{text}</p>
           <p>{saved.guidePromptCoreTail}</p>

@@ -1,0 +1,76 @@
+# OptiPackAI Mobile (React Native — đang thay app Flutter ở `mobile/`)
+
+Expo SDK 58 + expo-router + NativeWind 4 (Tailwind 3). App Flutter ở `mobile/` vẫn là bản chạy thật cho tới khi bản này làm đủ màn của mọi vai trò.
+
+## Chạy thử
+
+Cần Node ≥ 20. Lần đầu chạy `npm install`.
+
+```bash
+cd mobile-rn
+npm install
+npx expo start         # hiện mã QR; bấm w = web, a = emulator Android, r = tải lại
+```
+
+- **Điện thoại thật**: cài Expo Go (bản hỗ trợ SDK 58), dùng chung Wi-Fi với máy tính, quét mã QR (Android quét trong Expo Go, iPhone quét bằng Camera). Không kết nối được thì Windows Firewall đang chặn cổng 8081: cho phép Node.js qua, hoặc chạy `npx expo start --tunnel`.
+- **Trình duyệt**: `npx expo start --web`.
+- **Emulator / dev build** (khi thêm thư viện native mà Expo Go không có): `npm run android`, cần Android Studio + SDK.
+- **Màn hình trắng hoặc bản cũ**: `npx expo start --clear`.
+- **Web đổi màu** (`fe/src/styles/tokens.css`): chạy `npm run tokens`, rồi tải lại app.
+
+### Nối BE
+
+Chép `.env.example` thành `.env.local` rồi sửa, sau đó chạy lại `npx expo start --clear`:
+
+- `EXPO_PUBLIC_API_BASE_URL`: để trống thì emulator Android dùng `http://10.0.2.2:3000`, web dùng `http://localhost:3000`. Điện thoại thật phải dùng IP LAN của máy chạy BE, và điện thoại phải cùng Wi-Fi (chế độ `--tunnel` chỉ mở Metro, không mở BE).
+- `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`: client **Web** của BE (`GOOGLE_CLIENT_ID`).
+- **Thử trên web**: BE chỉ cho CORS từ `localhost:5173` và `3001`, nên chạy `npx expo start --web --port 3001` (hoặc thêm `http://localhost:8081` vào `CORS_ORIGIN` của BE).
+- **Đăng nhập Google** không cần Firebase hay `google-services.json`. Cần: OAuth client **Android** (package + SHA-1 của keystore ký app) nằm **cùng dự án Google Cloud** với client Web của BE. Không chạy trên web và Expo Go, phải dùng dev build (`npm run android`). Firebase chỉ cần lại khi làm thông báo đẩy FCM (giai đoạn 5).
+
+Package Android tạm là `vn.optipack.optipack_mobile.rn` để cài song song với app Flutter.
+Lúc thay hẳn: đổi về `vn.optipack.optipack_mobile`, ký bằng keystore trong `mobile/keys`, chép `google-services.json` (nếu khác keystore thì đăng nhập Google hỏng và không cài đè được).
+
+## Kiểm tra
+
+```bash
+npm run typecheck && npm run lint && npm test
+```
+
+## Style lấy từ web
+
+- **Màu**: chỉ có một nguồn là `fe/src/styles/tokens.css`. `npm run tokens` sinh ra `src/theme/tokens.json`. Test `__tests__/tokens-test.ts` báo lỗi khi web đổi màu mà chưa sinh lại. Không sửa màu tay trong mobile.
+- **Tên lớp giống web**: `bg-primary`, `text-ink-muted`, `border-line`, `bg-danger-soft`, `border-success/40`… (lấy từ `@theme inline`), cộng thêm `stage-*`, `status-*`.
+- **Sáng/tối**: `ThemeProvider` đặt bộ biến `--ui-*` ở gốc cây giống `html.light` / `html.dark`. Không dùng biến thể `dark:`.
+- **Phông**: Inter. Dùng `font-medium`, `font-semibold`… như web; trên mobile các lớp này đổi file phông, vì Android không tự chọn đúng file theo độ đậm.
+- **Bo góc** `xs 4 / sm 6 / md 8 / lg 12 / xl 16`, icon `lucide-react-native`.
+- **Kích thước riêng mobile**: nút và ô nhập cao 48–52px (web chỉ 32–40px) để bấm được bằng một tay.
+- **Component** ở `src/components/ui/`, cùng tên với `fe/src/components/ui/`. Màn hình chỉ dùng các component này. Màu cho icon / vòng xoay lấy qua `useTheme().hex['ui-…']`.
+
+## Tiến độ chuyển đổi
+
+| # | Phần | Trạng thái |
+|---|---|---|
+| 0 | Khung Expo + NativeWind + màu từ web + màn đăng nhập (chỉ giao diện) | xong |
+| 1 | ApiClient (refresh xoay vòng), đăng nhập thật + MFA + Google, khoá 72 giờ, quên / đổi mật khẩu, tab theo vai trò | xong, kể cả con cú ở màn đăng nhập (`packages/shared` để lại tới khi dùng chung kiểu dữ liệu ở giai đoạn 2) |
+| 2 | Kho: lấy hàng, quét, hàng đợi offline (giữ 8 quy tắc trong `mobile/README.md`) | chưa |
+| 3 | Đóng gói (3D qua WebView `/embed/packing`, ảnh bằng chứng) | chưa |
+| 4 | Giao hàng (phiếu bàn giao PDF, quét nhãn) | chưa |
+| 5 | Chủ shop / Admin, thông báo + FCM | chưa |
+| 6 | Thay app, xoá `mobile/` | chưa |
+
+Mỗi phần port luôn test Dart tương ứng trong `mobile/test/` sang jest.
+
+## Cấu trúc
+
+```
+src/
+  app/                 route (expo-router). login, forgot-password; (app)/ chỉ vào được khi đã đăng nhập
+    (app)/(tabs)/      thanh tab dưới, đổi theo vai trò + trang Admin bật (features/home/tabs.ts)
+  features/auth/       auth-store (zustand), auth-repository (/auth/*), login-logic, role-permissions, google-sign-in
+  lib/api/             ApiClient (fetch, tự refresh, chỉ 1 lần refresh cùng lúc) + ApiError
+  lib/storage/         token trong SecureStore (Keystore/Keychain)
+  components/ui/       bộ component theo web
+  theme/               màu sinh từ web + ThemeProvider
+```
+
+Quy tắc ApiClient (giống app Flutter, đừng phá): refresh token xoay vòng nên nhiều request 401 cùng lúc chờ chung **một** lần refresh. Mất mạng hoặc BE 5xx lúc refresh thì **không** đăng xuất. BE từ chối refresh thì xoá phiên và về màn đăng nhập.

@@ -11,7 +11,7 @@ import { ShipmentStatus } from '../shipments/enums/shipment-status.enum';
 import { ReturnRequest, ReturnRequestDocument } from '../shipments/schemas/return-request.schema';
 import { ReturnStatus, ReturnType } from '../shipments/enums/return.enums';
 import { PackingPlan, PackingPlanDocument } from '../packing/schemas/packing-plan.schema';
-import { PackingReportService } from '../packing/packing-report.service';
+import { NOT_DEMO, PackingReportService, type GroupScope } from '../packing/packing-report.service';
 import {
   MarketplaceStatusOutbox,
   MarketplaceStatusOutboxDocument,
@@ -24,6 +24,7 @@ import {
 } from '../packaging-materials/schemas/packaging-material.schema';
 import { MarketplacePlatform } from '../marketplace-integration/enums/platform.enum';
 import { DASHBOARD_ERROR_CODES } from './dashboard.errors';
+import { amountAfterShortage } from '../shipping/utils/cod.util';
 import {
   average,
   changeRate,
@@ -78,7 +79,7 @@ export interface SalesTotals {
   revenuePlacedVnd: number;
   /** Đơn thuộc vận đơn giao thành công trong kỳ (theo `delivered_at`). */
   ordersDelivered: number;
-  /** Tổng `total_amount` của các đơn đó ("doanh thu đã giao"). */
+  /** Tổng `total_amount` của các đơn đó ("doanh thu đã giao"); 26/11/2026 — trừ phần kho giao thiếu. */
   revenueDeliveredVnd: number;
   /** revenuePlaced / số đơn còn tính doanh thu. */
   avgOrderValueVnd: number | null;
@@ -199,6 +200,7 @@ interface OrderRow {
   platform: string;
   status: OrderStatus;
   total_amount: number;
+  short_shipped_amount?: number | null;
   created_at?: Date;
   consolidated_group_id?: Types.ObjectId | null;
 }
@@ -260,19 +262,20 @@ export class DashboardService {
       );
     }
     const platform = this.parsePlatform(platformRaw);
-    // Lọc theo sàn: vận đơn / kế hoạch / phiếu trả không có field sàn → lọc qua id nhóm của sàn đó.
-    const groupIds = platform ? await this.groupModel.distinct('_id', { platform }) : null;
+    // Vận đơn / kế hoạch / phiếu trả không có field sàn → lọc qua id nhóm. Nhóm mẫu (is_demo) không tính.
+    const groupIds: Types.ObjectId[] = await this.groupModel.distinct('_id', platform ? { platform, ...NOT_DEMO } : { is_demo: true });
+    const scope: GroupScope = platform ? { $in: groupIds } : { $nin: groupIds };
 
     const [actionQueue, sales, deliveryAndCosts, returnsBlock, express, warehouse] = await Promise.all([
-      this.actionQueue(now, platform, groupIds),
+      this.actionQueue(now, platform, scope),
       this.sales(range, platform),
-      this.deliveryAndCosts(range, groupIds),
-      this.returnsInRange(range, groupIds),
+      this.deliveryAndCosts(range, scope),
+      this.returnsInRange(range, scope),
       this.express(range, now, platform),
-      this.warehouse(platform, groupIds),
+      this.warehouse(platform, scope),
     ]);
     // Bao bì: cùng số của `/packing/reports/summary`, lọc sàn thì chỉ nhóm của sàn đó.
-    const packaging = await this.packingReport.summary(range.from.toISOString(), range.to.toISOString(), undefined, groupIds ?? undefined);
+    const packaging = await this.packingReport.summary(range.from.toISOString(), range.to.toISOString(), undefined, scope);
     const { delivery, shipping } = deliveryAndCosts;
     const packagingCostVnd = packaging.packagingCostVnd;
 
@@ -310,16 +313,15 @@ export class DashboardService {
     return raw as MarketplacePlatform;
   }
 
-  /** `{ order_group_id: { $in } }` khi lọc sàn, `{}` khi không lọc. */
-  private byGroups(groupIds: Types.ObjectId[] | null, field = 'order_group_id'): Record<string, unknown> {
-    return groupIds ? { [field]: { $in: groupIds } } : {};
+  private byGroups(scope: GroupScope, field = 'order_group_id'): Record<string, unknown> {
+    return { [field]: scope };
   }
 
   // ------------------------------------------------------------------ việc cần xử lý
 
-  private async actionQueue(now: Date, platform: MarketplacePlatform | null, groupIds: Types.ObjectId[] | null): Promise<DashboardSummary['actionQueue']> {
-    const g = platform ? { platform } : {};
-    const byGroup = this.byGroups(groupIds);
+  private async actionQueue(now: Date, platform: MarketplacePlatform | null, scope: GroupScope): Promise<DashboardSummary['actionQueue']> {
+    const g = { ...(platform ? { platform } : {}), ...NOT_DEMO };
+    const byGroup = this.byGroups(scope);
     const groups = (filter: Record<string, unknown>): Promise<number> => this.groupModel.countDocuments(filter).exec();
     const plans = (filter: Record<string, unknown>): Promise<number> => this.planModel.countDocuments(filter).exec();
     const shipments = (filter: Record<string, unknown>): Promise<number> => this.shipmentModel.countDocuments(filter).exec();
@@ -393,11 +395,11 @@ export class DashboardService {
     for (const { order, deliveredAt } of delivered) {
       const row = platformRow(order.platform);
       row.ordersDelivered += 1;
-      row.revenueDeliveredVnd += order.total_amount;
+      row.revenueDeliveredVnd += amountAfterShortage(order);
       const day = days.get(vnDayKey(deliveredAt));
       if (day) {
         day.ordersDelivered += 1;
-        day.revenueDeliveredVnd += order.total_amount;
+        day.revenueDeliveredVnd += amountAfterShortage(order);
       }
     }
     return {
@@ -422,7 +424,7 @@ export class DashboardService {
       orders: number;
       amount: number;
     }>([
-      { $match: { created_at: { $gte: from, $lt: to }, origin: { $ne: 'replacement' }, ...(platform ? { platform } : {}) } },
+      { $match: { created_at: { $gte: from, $lt: to }, origin: { $ne: 'replacement' }, ...NOT_DEMO, ...(platform ? { platform } : {}) } },
       {
         $group: {
           _id: {
@@ -454,9 +456,10 @@ export class DashboardService {
         consolidated_group_id: { $in: shipments.map((s) => s.order_group_id) },
         status: { $ne: OrderStatus.CANCELED },
         origin: { $ne: 'replacement' },
+        ...NOT_DEMO,
         ...(platform ? { platform } : {}),
       })
-      .select('_id platform status total_amount consolidated_group_id')
+      .select('_id platform status total_amount short_shipped_amount consolidated_group_id')
       .lean<OrderRow[]>();
     return orders.flatMap((order) => {
       const deliveredAt = deliveredAtByGroup.get(String(order.consolidated_group_id));
@@ -468,9 +471,9 @@ export class DashboardService {
 
   private async deliveryAndCosts(
     range: DashboardRange,
-    groupIds: Types.ObjectId[] | null,
+    scope: GroupScope,
   ): Promise<{ delivery: DashboardSummary['delivery']; shipping: { costVnd: number; orders: number } }> {
-    const byGroup = this.byGroups(groupIds);
+    const byGroup = this.byGroups(scope);
     const [created, delivered, returnedToWarehouse] = await Promise.all([
       this.shipmentModel
         .find({ ...byGroup, created_at: { $gte: range.from, $lt: range.to }, status: { $ne: ShipmentStatus.CANCELLED } })
@@ -504,9 +507,9 @@ export class DashboardService {
 
   // ------------------------------------------------------------------ trả hàng
 
-  private async returnsInRange(range: DashboardRange, groupIds: Types.ObjectId[] | null): Promise<Omit<DashboardSummary['returns'], 'returnRate'>> {
+  private async returnsInRange(range: DashboardRange, scope: GroupScope): Promise<Omit<DashboardSummary['returns'], 'returnRate'>> {
     const rows = await this.returnModel
-      .find({ ...this.byGroups(groupIds), type: { $in: CUSTOMER_RETURN_TYPES }, created_at: { $gte: range.from, $lt: range.to } })
+      .find({ ...this.byGroups(scope), type: { $in: CUSTOMER_RETURN_TYPES }, created_at: { $gte: range.from, $lt: range.to } })
       .select('type')
       .lean<{ type: string }[]>();
     const byType = new Map<string, number>();
@@ -526,6 +529,7 @@ export class DashboardService {
     const groups = await this.groupModel
       .find({
         ...(platform ? { platform } : {}),
+        ...NOT_DEMO,
         order_priority: 'express',
         $or: [{ delivery_deadline: inRange }, { delivery_deadline: null, packaging_deadline: inRange }],
       })
@@ -569,18 +573,19 @@ export class DashboardService {
 
   // ------------------------------------------------------------------ kho
 
-  private async warehouse(platform: MarketplacePlatform | null, groupIds: Types.ObjectId[] | null): Promise<DashboardSummary['warehouse']> {
+  private async warehouse(platform: MarketplacePlatform | null, scope: GroupScope): Promise<DashboardSummary['warehouse']> {
+    const demoShops: string[] = await this.groupModel.distinct('shop_id', { is_demo: true });
     const [shortGroups, stockRows, materials] = await Promise.all([
       this.groupModel
         .find({
-          ...(groupIds ? { _id: { $in: groupIds } } : {}),
+          _id: scope,
           fulfillment_status: { $in: [GroupFulfillmentStatus.AWAITING_PACKAGING, GroupFulfillmentStatus.PICKING] },
           'stock_shortage_items.0': { $exists: true },
         })
         .select('stock_shortage_items')
         .lean<{ stock_shortage_items?: { sku: string; shortage: number }[] }[]>(),
       this.stockModel
-        .find(platform ? { platform } : {})
+        .find({ ...(platform ? { platform } : {}), shop_id: { $nin: demoShops } })
         .select('seller_sku quantity_on_hand')
         .lean<{ seller_sku: string; quantity_on_hand: number }[]>(),
       this.materialModel
@@ -628,7 +633,7 @@ function totals(received: readonly ReceivedBucket[], delivered: readonly OrderRo
     ordersCanceled: canceled,
     revenuePlacedVnd,
     ordersDelivered: delivered.length,
-    revenueDeliveredVnd: delivered.reduce((sum, o) => sum + o.total_amount, 0),
+    revenueDeliveredVnd: delivered.reduce((sum, o) => sum + amountAfterShortage(o), 0),
     avgOrderValueVnd: kept === 0 ? null : Math.round(revenuePlacedVnd / kept),
     cancelRate: ratio(canceled, ordersReceived),
   };

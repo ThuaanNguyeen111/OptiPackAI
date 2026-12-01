@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react'
-import { Loader2 } from 'lucide-react'
 import { ApiError, getApiErrorCode } from '../../lib/api'
-import { BoxSourceFields, boxSourceError } from './BoxSourceFields'
+import { BoxSourceFields } from './BoxSourceFields'
+import { boxSourceError } from './box-source-error'
 import { uploadProofPhotos } from '../../api/proof-photos.api'
 import { ProofPhotoPicker } from '../proof/ProofPhotoPicker'
 import {
@@ -19,7 +19,11 @@ import {
   unsealParcel,
   type ReplacementWarehouse,
 } from '../../api/packing-plan.api'
+import { Button } from '../ui/Button'
+import { Radio } from '../ui/Choice'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
+import { Input } from '../ui/Input'
+import { Select } from '../ui/Select'
 import {
   ADJUSTMENT_REASONS,
   boxCutNote,
@@ -43,7 +47,7 @@ import { SealPhotoPicker } from './SealPhotoPicker'
 import { PhotoThumbs } from '../ui/PhotoThumbs'
 import { useAuth } from '../../context/use-auth'
 import { sessionUserId } from '../../lib/session-user'
-import { formatKg } from '../../utils/units'
+import { formatKg, gToKg } from '../../utils/units'
 
 type BoxOption = { code: string; name: string }
 
@@ -84,6 +88,14 @@ function parcelItems(parcel: PackingPlan['parcels'][number]): { itemKey: string;
   const source = placements.length > 0 ? placements : (parcel.scans ?? [])
   return source.map((p) => ({ itemKey: p.itemKey, sku: p.sku, scanned: scanned.has(p.itemKey) }))
 }
+
+/** "SKU#2" của chính SKU đó → "SKU · cái 2" (không lặp mã SKU trong ô chọn). */
+function issueItemLabel(item: { itemKey: string; sku: string; scanned: boolean }, vi: boolean): string {
+  const ordinal = item.itemKey.startsWith(`${item.sku}#`) ? item.itemKey.slice(item.sku.length + 1) : null
+  const name = ordinal ? `${item.sku} · ${vi ? 'cái' : 'unit'} ${ordinal}` : `${item.sku} · ${item.itemKey}`
+  return item.scanned ? `${name} ${vi ? '(đã quét)' : '(scanned)'}` : name
+}
+
 
 function weightOk(value: string): number | null {
   const weight = Number(value)
@@ -258,7 +270,7 @@ export function PackingSessionPanel({
   }
 
   return (
-    <div className="space-y-3 rounded-lg border border-hairline bg-surface p-4">
+    <div className="min-w-0 space-y-3 rounded-lg border border-line bg-surface p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold text-ink">
           {vi ? 'Phiên đóng gói' : 'Packing session'}
@@ -266,27 +278,25 @@ export function PackingSessionPanel({
         <span className="text-xs text-ink-muted">{statusLabel(PLAN_STATUS_LABELS, plan.status, vi)}</span>
       </div>
       {activeParcel ? (
-        <p className="rounded-md bg-sky-50 px-2 py-1.5 text-xs font-medium text-sky-900 dark:bg-sky-500/10 dark:text-sky-200">
+        <p className="rounded-md bg-info-soft px-2 py-1.5 text-xs font-medium text-info">
           {vi
             ? `Kiện ${String(liveParcels.findIndex((p) => p.parcelNo === activeParcel.parcelNo) + 1)}/${String(liveParcels.length)} · đã quét ${String(activeParcel.scannedCount ?? activeParcel.scans?.length ?? 0)}/${String(activeParcel.itemCount ?? '—')} món`
             : `Parcel ${String(liveParcels.findIndex((p) => p.parcelNo === activeParcel.parcelNo) + 1)}/${String(liveParcels.length)} · scanned ${String(activeParcel.scannedCount ?? activeParcel.scans?.length ?? 0)}/${String(activeParcel.itemCount ?? '—')} items`}
         </p>
       ) : null}
       {canStart ? (
-        <button
-          type="button"
+        <Button
           disabled={busy}
           onClick={() => void run(() => startPackingSession(groupId, plan.version))}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
+          loading={busy}
         >
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
           {vi ? 'Bắt đầu đóng' : 'Start packing'}
-        </button>
+        </Button>
       ) : null}
       {groupParcelsByOrder(plan.parcels).groups.map((bucket) => {
         const layout = groupParcelsByOrder(plan.parcels)
         return (
-          <div key={bucket.key} className="space-y-2">
+          <div key={bucket.key} className="min-w-0 space-y-2">
             {layout.multi ? (
               <p className="text-xs font-semibold text-ink">{parcelOrderHeading(bucket, vi)}</p>
             ) : null}
@@ -312,13 +322,13 @@ export function PackingSessionPanel({
         return (
           <div
             key={parcel.parcelNo}
-            className={`rounded-lg border border-hairline p-3 text-sm ${parcelBorderClass(parcel.recipientName, layout.multi)}`}
+            className={`min-w-0 rounded-lg border border-line p-3 text-sm ${parcelBorderClass(parcel.recipientName, layout.multi)}`}
           >
             <p className="font-medium text-ink">
               #{String(parcel.parcelNo)} {parcel.box.code}
               <MailerBadge parcel={parcel} vi={vi} />
               {caption ? (
-                <span className="ml-2 text-xs font-semibold text-sky-700">{caption}</span>
+                <span className="ml-2 text-xs font-semibold text-info">{caption}</span>
               ) : null}
               <span className="ml-2 text-xs text-ink-muted">{statusLabel(PARCEL_STATUS_LABELS, parcel.status, vi)}</span>
               <span className="ml-2 text-xs text-ink-muted">
@@ -327,22 +337,23 @@ export function PackingSessionPanel({
               </span>
             </p>
             {collapsed ? (
-              <button
-                type="button"
+              <Button
                 disabled={busy}
                 onClick={() => {
                   setChosenNo(parcel.parcelNo)
                   setScanNote(null)
                 }}
-                className="mt-2 rounded-lg border border-hairline px-3 py-1.5 text-xs disabled:opacity-50"
+                variant="secondary"
+                size="sm"
+                className="mt-2 text-xs"
               >
                 {vi ? `Làm kiện ${String(parcel.parcelNo)}` : `Work on parcel ${String(parcel.parcelNo)}`}
-              </button>
+              </Button>
             ) : null}
             {collapsed ? null : <>
             <SharedParcelOrders parcel={parcel} orders={plan.orders} vi={vi} />
             {pending && parcel.box.cutFromInnerHeightMm != null ? (
-              <p className="mt-2 rounded-md bg-amber-50 px-2 py-1.5 text-xs font-medium text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
+              <p className="mt-2 rounded-md bg-warning-soft px-2 py-1.5 text-xs font-medium text-warning">
                 {vi ? 'Cắt hạ thùng trước khi xếp hàng' : 'Cut the box down before packing'}
                 {boxCutNote(parcel.box, vi)}
               </p>
@@ -356,26 +367,25 @@ export function PackingSessionPanel({
                   void scan(parcel.parcelNo)
                 }}
               >
-                <input
+                <Input
                   ref={scanInputRef}
                   autoFocus
                   value={code}
                   onChange={(event) => setCode(event.target.value)}
                   placeholder={vi ? 'SKU sàn hoặc SKU nội bộ' : 'Seller or master SKU'}
                   aria-label={vi ? `Quét món kiện ${String(parcel.parcelNo)}` : `Scan item for parcel ${String(parcel.parcelNo)}`}
-                  className="h-9 min-w-[12rem] rounded-lg border border-hairline bg-canvas px-2 text-sm"
+                  wrapperClassName="min-w-48 flex-1"
                 />
-                <button
+                <Button
                   type="submit"
                   disabled={busy || code.trim().length === 0}
-                  className="rounded-lg bg-primary px-3 py-2 text-sm text-white disabled:opacity-50"
                 >
                   {vi ? 'Quét' : 'Scan'}
-                </button>
+                </Button>
                 {scanNote ? (
                   <p
                     role="status"
-                    className={`basis-full text-xs font-medium ${scanNote.warn ? 'text-amber-800 dark:text-amber-200' : 'text-emerald-700 dark:text-emerald-300'}`}
+                    className={`basis-full text-xs font-medium ${scanNote.warn ? 'text-warning' : 'text-success'}`}
                   >
                     {scanNote.text}
                   </p>
@@ -390,14 +400,15 @@ export function PackingSessionPanel({
                     <span className="text-ink-muted">{scan.itemKey}</span>
                     {pending ? (
                       <>
-                        <input
+                        <Input
+                          controlSize="sm"
+                          aria-label={vi ? 'Lý do gỡ' : 'Unscan reason'}
                           value={unscanReason}
                           onChange={(event) => setUnscanReason(event.target.value)}
                           placeholder={vi ? 'Lý do gỡ (tối thiểu 3 ký tự)' : 'Unscan reason (min 3)'}
-                          className="h-8 rounded border border-hairline bg-canvas px-2"
+                          className="w-64"
                         />
-                        <button
-                          type="button"
+                        <Button
                           disabled={busy || unscanReason.trim().length < 3}
                           onClick={() =>
                             void run(() =>
@@ -409,10 +420,12 @@ export function PackingSessionPanel({
                               () => setUnscanReason(''),
                             )
                           }
-                          className="rounded border border-hairline px-2 py-1 disabled:opacity-50"
+                          variant="secondary"
+                          size="sm"
+                          className="text-xs"
                         >
                           {vi ? 'Bỏ quét' : 'Unscan'}
-                        </button>
+                        </Button>
                       </>
                     ) : null}
                   </li>
@@ -452,17 +465,14 @@ export function PackingSessionPanel({
               <div className="mt-2 flex flex-wrap items-end gap-2">
                 {fullyScanned ? (
                   <>
-                <label className="text-xs text-ink-muted">
-                  {vi ? `Cân kiện ${String(parcel.parcelNo)} (kg)` : `Parcel ${String(parcel.parcelNo)} weight (kg)`}
-                  <input
-                    value={sealWeight}
-                    onChange={(event) => setSealWeights((prev) => ({ ...prev, [photoKey]: event.target.value }))}
-                    inputMode="decimal"
-                    className="mt-1 block h-9 w-28 rounded-lg border border-hairline bg-canvas px-2 text-sm"
-                  />
-                </label>
-                <button
-                  type="button"
+                <Input
+                  label={vi ? `Cân kiện ${String(parcel.parcelNo)} (kg)` : `Parcel ${String(parcel.parcelNo)} weight (kg)`}
+                  wrapperClassName="w-40"
+                  value={sealWeight}
+                  onChange={(event) => setSealWeights((prev) => ({ ...prev, [photoKey]: event.target.value }))}
+                  inputMode="decimal"
+                />
+                <Button
                   disabled={busy || weightOk(sealWeight) == null || (requireSealPhoto && photos.length === 0)}
                   title={requireSealPhoto && photos.length === 0 ? (vi ? 'Chụp ít nhất 1 ảnh kiện trước' : 'Take a parcel photo first') : undefined}
                   onClick={() => {
@@ -491,64 +501,66 @@ export function PackingSessionPanel({
                       },
                     )
                   }}
-                  className="rounded-lg bg-emerald-700 px-3 py-2 text-sm text-white disabled:opacity-50"
                 >
                   {vi ? `Niêm phong kiện ${String(parcel.parcelNo)}` : `Seal parcel ${String(parcel.parcelNo)}`}
-                </button>
+                </Button>
                   </>
                 ) : null}
-                <select
-                  value={boxCode}
-                  onChange={(event) => setBoxCode(event.target.value)}
-                  className="h-9 rounded-lg border border-hairline bg-canvas px-2 text-sm"
-                >
-                  {boxes.map((box) => (
-                    <option key={box.code} value={box.code}>
-                      {box.code}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  value={boxReason}
-                  onChange={(event) => setBoxReason(event.target.value as AdjustmentReason)}
-                  className="h-9 rounded-lg border border-hairline bg-canvas px-2 text-sm"
-                >
-                  {ADJUSTMENT_REASONS.map((reason) => (
-                    <option key={reason} value={reason}>
-                      {vi ? PACKING_REASON_LABELS[reason].vi : PACKING_REASON_LABELS[reason].en}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  value={oldOutcome}
-                  onChange={(event) => setOldOutcome(event.target.value as 'unused' | 'damaged')}
-                  className="h-9 rounded-lg border border-hairline bg-canvas px-2 text-sm"
-                >
-                  <option value="unused">{vi ? 'Thùng cũ chưa dùng' : 'Old box unused'}</option>
-                  <option value="damaged">{vi ? 'Thùng cũ hỏng' : 'Old box damaged'}</option>
-                </select>
-                <button
-                  type="button"
-                  disabled={busy || boxCode.length === 0}
-                  onClick={() =>
-                    void run(() =>
-                      changeParcelBoxInSession(groupId, parcel.parcelNo, {
-                        expectedVersion: plan.version,
-                        boxCode,
-                        reason: boxReason,
-                        oldBoxOutcome: oldOutcome,
-                      }),
-                    )
-                  }
-                  className="rounded-lg border border-hairline px-3 py-2 text-sm disabled:opacity-50"
-                >
-                  {vi ? 'Đổi thùng lúc đóng' : 'Change box while packing'}
-                </button>
               </div>
+            ) : null}
+            {working ? (
+              <details className="mt-2 min-w-0 rounded-lg border border-line">
+                <summary className="cursor-pointer select-none px-3 py-2 text-sm font-medium text-ink">
+                  {vi ? 'Đổi sang thùng khác' : 'Use a different box'}
+                </summary>
+                <div className="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-2 border-t border-line p-3">
+                  <Select
+                    label={vi ? 'Thùng thay thế' : 'New box'}
+                    wrapperClassName="min-w-0"
+                    value={boxCode}
+                    onChange={setBoxCode}
+                    options={boxes.map((box) => ({ value: box.code, label: box.code }))}
+                  />
+                  <Select
+                    label={vi ? 'Lý do đổi' : 'Reason'}
+                    wrapperClassName="min-w-0"
+                    value={boxReason}
+                    onChange={(next) => setBoxReason(next as AdjustmentReason)}
+                    options={ADJUSTMENT_REASONS.map((reason) => ({ value: reason, label: vi ? PACKING_REASON_LABELS[reason].vi : PACKING_REASON_LABELS[reason].en }))}
+                  />
+                  <Select
+                    label={vi ? 'Tình trạng thùng cũ' : 'Old box'}
+                    wrapperClassName="min-w-0"
+                    value={oldOutcome}
+                    onChange={(next) => setOldOutcome(next as 'unused' | 'damaged')}
+                    options={[
+                      { value: 'unused', label: vi ? 'Thùng cũ chưa dùng' : 'Old box unused' },
+                      { value: 'damaged', label: vi ? 'Thùng cũ hỏng' : 'Old box damaged' },
+                    ]}
+                  />
+                  <Button
+                    disabled={busy || boxCode.length === 0}
+                    onClick={() =>
+                      void run(() =>
+                        changeParcelBoxInSession(groupId, parcel.parcelNo, {
+                          expectedVersion: plan.version,
+                          boxCode,
+                          reason: boxReason,
+                          oldBoxOutcome: oldOutcome,
+                        }),
+                      )
+                    }
+                    variant="secondary"
+                    className="col-span-full justify-self-start"
+                  >
+                    {vi ? 'Đổi thùng lúc đóng' : 'Change box while packing'}
+                  </Button>
+                </div>
+              </details>
             ) : null}
             {held ? (
               <div className="mt-2 flex flex-wrap items-end gap-2">
-                <p className="w-full text-xs text-amber-800">
+                <p className="w-full text-xs text-warning">
                   {weightOffCopy(parcel, vi)}
                   {sealedByMe
                     ? vi
@@ -556,27 +568,24 @@ export function PackingSessionPanel({
                       : ' Someone else must review this parcel.'
                     : ''}
                 </p>
-                <select
+                <Select
+                  aria-label={vi ? 'Lý do xem lại kiện' : 'Review reason'}
+                  wrapperClassName="min-w-56"
+                  className="min-w-56"
                   value={reviewReason}
-                  onChange={(event) => setReviewReason(event.target.value as ParcelReviewReason)}
-                  className="h-9 rounded-lg border border-hairline bg-canvas px-2 text-sm"
-                >
-                  {PARCEL_REVIEW_REASONS.map((reason) => (
-                    <option key={reason} value={reason}>
-                      {vi ? PARCEL_REVIEW_LABELS[reason].vi : PARCEL_REVIEW_LABELS[reason].en}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(next) => setReviewReason(next as ParcelReviewReason)}
+                  options={PARCEL_REVIEW_REASONS.map((reason) => ({ value: reason, label: vi ? PARCEL_REVIEW_LABELS[reason].vi : PARCEL_REVIEW_LABELS[reason].en }))}
+                />
                 {sealedByMe ? null : (
                   <>
-                <input
+                <Input
+                  aria-label={vi ? 'Cân mới (kg)' : 'New weight (kg)'}
+                  wrapperClassName="w-28"
                   value={reviewWeight}
                   onChange={(event) => setReviewWeights((prev) => ({ ...prev, [photoKey]: event.target.value }))}
                   placeholder={vi ? 'Cân mới (kg)' : 'New weight (kg)'}
-                  className="h-9 w-28 rounded-lg border border-hairline bg-canvas px-2 text-sm"
                 />
-                <button
-                  type="button"
+                <Button
                   disabled={busy}
                   onClick={() =>
                     void run(() =>
@@ -587,12 +596,10 @@ export function PackingSessionPanel({
                       }),
                     )
                   }
-                  className="rounded-lg bg-primary px-3 py-2 text-sm text-white disabled:opacity-50"
                 >
                   {vi ? 'Chấp nhận' : 'Accept'}
-                </button>
-                <button
-                  type="button"
+                </Button>
+                <Button
                   disabled={busy || weightOk(reviewWeight) == null}
                   onClick={() => {
                     const weight = weightOk(reviewWeight)
@@ -606,14 +613,13 @@ export function PackingSessionPanel({
                       }),
                     )
                   }}
-                  className="rounded-lg border border-hairline px-3 py-2 text-sm disabled:opacity-50"
+                  variant="secondary"
                 >
                   {vi ? 'Cân lại' : 'Reweigh'}
-                </button>
+                </Button>
                   </>
                 )}
-                <button
-                  type="button"
+                <Button
                   disabled={busy}
                   onClick={() =>
                     void run(() =>
@@ -624,90 +630,87 @@ export function PackingSessionPanel({
                       }),
                     )
                   }
-                  className="rounded-lg border border-hairline px-3 py-2 text-sm disabled:opacity-50"
+                  variant="secondary"
                 >
                   {vi ? 'Mở ra đóng lại' : 'Reopen'}
-                </button>
+                </Button>
               </div>
             ) : null}
             {/* Panel chỉ hiện khi kế hoạch approved/packing — kế hoạch packed (Staff bị 403) không tới đây. */}
             {sealed && plan.status === 'packing' ? (
-              <button
-                type="button"
+              <Button
                 disabled={busy}
                 onClick={() => openUnseal(parcel.parcelNo)}
-                className="mt-2 rounded-lg border border-hairline px-3 py-2 text-sm disabled:opacity-50"
+                variant="secondary"
+                className="mt-2"
               >
                 {vi ? 'Mở niêm phong' : 'Unseal'}
-              </button>
+              </Button>
             ) : null}
             {toUnpack ? (
-              <button
-                type="button"
+              <Button
                 disabled={busy}
                 onClick={() => openUnpack(parcel.parcelNo)}
-                className="mt-2 rounded-lg border border-hairline px-3 py-2 text-sm disabled:opacity-50"
+                variant="secondary"
+                className="mt-2"
               >
                 {vi ? 'Tháo kiện đơn hủy' : 'Unpack canceled order'}
-              </button>
+              </Button>
             ) : null}
             {working && parcelItems(parcel).length > 0 ? (
-              <div className="mt-2 flex flex-wrap gap-2">
-                <select
-                  aria-label={vi ? 'Món bị sự cố' : 'Item with issue'}
+              <details className="mt-2 min-w-0 rounded-lg border border-line">
+                <summary className="cursor-pointer select-none px-3 py-2 text-sm font-medium text-ink">
+                  {vi ? 'Món có vấn đề? Báo sự cố' : 'Problem with an item? Report it'}
+                </summary>
+                <div className="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-2 border-t border-line p-3">
+                <Select
+                  label={vi ? 'Món bị sự cố' : 'Item with issue'}
+                  wrapperClassName="col-span-full min-w-0"
                   value={issueItem[parcel.parcelNo] ?? parcelItems(parcel)[0]?.itemKey ?? ''}
-                  onChange={(event) =>
-                    setIssueItem((prev) => ({ ...prev, [parcel.parcelNo]: event.target.value }))
-                  }
-                  className="h-9 rounded-lg border border-hairline bg-canvas px-2 text-sm"
-                >
-                  {parcelItems(parcel).map((item) => (
-                    <option key={item.itemKey} value={item.itemKey}>
-                      {item.sku} · {item.itemKey}
-                      {item.scanned ? (vi ? ' (đã quét)' : ' (scanned)') : ''}
-                    </option>
-                  ))}
-                </select>
-                <select
+                  onChange={(next) => setIssueItem((prev) => ({ ...prev, [parcel.parcelNo]: next }))}
+                  options={parcelItems(parcel).map((item) => ({ value: item.itemKey, label: issueItemLabel(item, vi) }))}
+                />
+                <Select
+                  label={vi ? 'Vấn đề' : 'Issue'}
+                  wrapperClassName="min-w-0"
                   value={issue}
-                  onChange={(event) =>
-                    setIssue(event.target.value as 'damaged' | 'missing' | 'wrong_item')
-                  }
-                  className="h-9 rounded-lg border border-hairline bg-canvas px-2 text-sm"
-                >
-                  <option value="damaged">{vi ? 'Hỏng' : 'Damaged'}</option>
-                  <option value="missing">{vi ? 'Thiếu' : 'Missing'}</option>
-                  <option value="wrong_item">{vi ? 'Nhầm món' : 'Wrong item'}</option>
-                </select>
-                <select
+                  onChange={(next) => setIssue(next as 'damaged' | 'missing' | 'wrong_item')}
+                  options={[
+                    { value: 'damaged', label: vi ? 'Hỏng' : 'Damaged' },
+                    { value: 'missing', label: vi ? 'Thiếu' : 'Missing' },
+                    { value: 'wrong_item', label: vi ? 'Nhầm món' : 'Wrong item' },
+                  ]}
+                />
+                <Select
+                  label={vi ? 'Cách xử lý' : 'Resolution'}
+                  wrapperClassName="min-w-0"
                   value={resolution}
-                  onChange={(event) =>
-                    setResolution(event.target.value as 'replace' | 'back_to_picking')
-                  }
-                  className="h-9 rounded-lg border border-hairline bg-canvas px-2 text-sm"
-                >
-                  <option value="back_to_picking">{vi ? 'Trả về lấy hàng' : 'Back to picking'}</option>
-                  <option value="replace">{vi ? 'Lấy món thay' : 'Replace'}</option>
-                </select>
+                  onChange={(next) => setResolution(next as 'replace' | 'back_to_picking')}
+                  options={[
+                    { value: 'back_to_picking', label: vi ? 'Trả về lấy hàng' : 'Back to picking' },
+                    { value: 'replace', label: vi ? 'Lấy món thay' : 'Replace' },
+                  ]}
+                />
                 {resolution === 'replace' ? (
-                  <select
-                    aria-label={vi ? 'Kho lấy món thay' : 'Replacement warehouse'}
+                  <Select
+                    label={vi ? 'Kho lấy món thay' : 'Replacement warehouse'}
+                    wrapperClassName="col-span-full min-w-0"
+                    placeholder={vi ? 'Chưa có kho' : 'No warehouse'}
                     value={warehouseId || (warehouses[0]?.id ?? '')}
-                    onChange={(event) => setWarehouseId(event.target.value)}
-                    className="h-9 rounded-lg border border-hairline bg-canvas px-2 text-sm"
-                  >
-                    {warehouses.length === 0 ? (
-                      <option value="">{vi ? 'Chưa có kho' : 'No warehouse'}</option>
-                    ) : null}
-                    {warehouses.map((w) => (
-                      <option key={w.id} value={w.id}>
-                        {w.code} · {w.name}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setWarehouseId}
+                    options={warehouses.map((w) => ({ value: w.id, label: `${w.code} · ${w.name}` }))}
+                  />
                 ) : null}
-                <button
-                  type="button"
+                <div className="col-span-full min-w-0">
+                  <ProofPhotoPicker
+                    vi={vi}
+                    files={issuePhotos[parcel.parcelNo] ?? []}
+                    onChange={(files) => setIssuePhotos((prev) => ({ ...prev, [parcel.parcelNo]: files }))}
+                    disabled={busy}
+                    label={vi ? 'Ảnh món lỗi' : 'Issue photo'}
+                  />
+                </div>
+                <Button
                   disabled={busy || (resolution === 'replace' && !(warehouseId || warehouses[0]?.id))}
                   onClick={() => {
                     const itemKey = issueItem[parcel.parcelNo] ?? parcelItems(parcel)[0]?.itemKey
@@ -728,20 +731,13 @@ export function PackingSessionPanel({
                       return next
                     })
                   }}
-                  className="rounded-lg border border-hairline px-3 py-2 text-sm disabled:opacity-50"
+                  variant="secondary"
+                  className="col-span-full justify-self-start border-warning/40 bg-warning-soft text-warning hover:bg-warning-soft"
                 >
                   {vi ? 'Báo sự cố' : 'Report issue'}
-                </button>
-                <div className="basis-full">
-                  <ProofPhotoPicker
-                    vi={vi}
-                    files={issuePhotos[parcel.parcelNo] ?? []}
-                    onChange={(files) => setIssuePhotos((prev) => ({ ...prev, [parcel.parcelNo]: files }))}
-                    disabled={busy}
-                    label={vi ? 'Ảnh món lỗi' : 'Issue photo'}
-                  />
+                </Button>
                 </div>
-              </div>
+              </details>
             ) : null}
             </>}
           </div>
@@ -782,25 +778,22 @@ export function PackingSessionPanel({
         <fieldset className="mt-3 space-y-1 text-sm">
           <legend className="text-xs font-medium text-ink">{vi ? 'Tình trạng thùng' : 'Box condition'}</legend>
           {unpackCut ? (
-            <p className="text-xs text-amber-800">
+            <p className="text-xs text-warning">
               {vi
                 ? 'Thùng đã cắt hạ — không dùng lại như thùng nguyên cỡ, tính là thùng hỏng.'
                 : 'Box was cut down — it cannot be reused as full size, counted as damaged.'}
             </p>
           ) : null}
           {(['reusable', 'damaged'] as const).map((value) => (
-            <label key={value} className="flex items-center gap-2">
-              <input
-                type="radio"
+            <div key={value}>
+              <Radio
                 name="unpack-box-condition"
                 checked={unpackChoice === value}
                 disabled={unpackCut}
                 onChange={() => setUnpackCondition(value)}
+                label={value === 'reusable' ? (vi ? 'Thùng còn dùng được' : 'Box reusable') : vi ? 'Thùng hỏng' : 'Box damaged'}
               />
-              {value === 'reusable'
-                ? vi ? 'Thùng còn dùng được' : 'Box reusable'
-                : vi ? 'Thùng hỏng' : 'Box damaged'}
-            </label>
+            </div>
           ))}
         </fieldset>
         {(unpackParcelRow?.materials ?? []).some((m) => m.code) ? (
@@ -814,7 +807,8 @@ export function PackingSessionPanel({
                   <span>
                     {m.name} ({vi ? 'tối đa' : 'max'} {String(m.quantity)})
                   </span>
-                  <input
+                  <Input
+                    controlSize="sm"
                     type="number"
                     min={0}
                     max={m.quantity}
@@ -823,7 +817,8 @@ export function PackingSessionPanel({
                       const n = Math.max(0, Math.min(m.quantity, Math.floor(Number(event.target.value) || 0)))
                       setRecoverQty((prev) => ({ ...prev, [materialCode]: n }))
                     }}
-                    className="h-8 w-20 rounded border border-hairline bg-canvas px-2"
+                    wrapperClassName="w-20"
+                    className="w-20"
                   />
                 </label>
               )
@@ -860,52 +855,37 @@ export function PackingSessionPanel({
         }}
       >
         <div className="mt-3 space-y-2 text-sm">
-          <label className="block text-xs text-ink-muted">
-            {vi ? 'Lý do' : 'Reason'}
-            <select
-              value={unsealReason}
-              onChange={(event) => setUnsealReason(event.target.value as AdjustmentReason | '')}
-              className="mt-1 block h-9 w-full rounded-lg border border-hairline bg-canvas px-2 text-sm"
-            >
-              <option value="">{vi ? '— Chọn lý do —' : '— Choose a reason —'}</option>
-              {ADJUSTMENT_REASONS.map((reason) => (
-                <option key={reason} value={reason}>
-                  {vi ? PACKING_REASON_LABELS[reason].vi : PACKING_REASON_LABELS[reason].en}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="block text-xs text-ink-muted">
-            {vi ? 'Thùng' : 'Box'}
-            <select
-              value={unsealBoxCondition}
-              onChange={(event) => setUnsealBoxCondition(event.target.value as 'reusable' | 'damaged')}
-              className="mt-1 block h-9 w-full rounded-lg border border-hairline bg-canvas px-2 text-sm"
-            >
-              <option value="reusable">{vi ? 'Thùng còn dùng được' : 'Box reusable'}</option>
-              <option value="damaged">{vi ? 'Thùng hỏng' : 'Box damaged'}</option>
-            </select>
-          </label>
-          <label className="block text-xs text-ink-muted">
-            {unsealReason === 'OTHER' ? (vi ? 'Ghi chú (bắt buộc)' : 'Note (required)') : vi ? 'Ghi chú' : 'Note'}
-            <input
-              value={unsealNote}
-              onChange={(event) => setUnsealNote(event.target.value)}
-              maxLength={500}
-              className="mt-1 block h-9 w-full rounded-lg border border-hairline bg-canvas px-2 text-sm"
-            />
-          </label>
+          <Select
+            label={vi ? 'Lý do' : 'Reason'}
+            placeholder={vi ? '— Chọn lý do —' : '— Choose a reason —'}
+            value={unsealReason}
+            onChange={(next) => setUnsealReason(next as AdjustmentReason | '')}
+            options={ADJUSTMENT_REASONS.map((reason) => ({ value: reason, label: vi ? PACKING_REASON_LABELS[reason].vi : PACKING_REASON_LABELS[reason].en }))}
+          />
+          <Select
+            label={vi ? 'Thùng' : 'Box'}
+            value={unsealBoxCondition}
+            onChange={(next) => setUnsealBoxCondition(next as 'reusable' | 'damaged')}
+            options={[
+              { value: 'reusable', label: vi ? 'Thùng còn dùng được' : 'Box reusable' },
+              { value: 'damaged', label: vi ? 'Thùng hỏng' : 'Box damaged' },
+            ]}
+          />
+          <Input
+            label={unsealReason === 'OTHER' ? (vi ? 'Ghi chú (bắt buộc)' : 'Note (required)') : vi ? 'Ghi chú' : 'Note'}
+            value={unsealNote}
+            onChange={(event) => setUnsealNote(event.target.value)}
+            maxLength={500}
+          />
         </div>
       </ConfirmDialog>
       {canFinish ? (
-        <button
-          type="button"
+        <Button
           disabled={busy}
           onClick={() => void run(() => finishPackingSession(groupId, plan.version))}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
         >
           {vi ? 'Hoàn tất đóng gói' : 'Finish packing'}
-        </button>
+        </Button>
       ) : null}
     </div>
   )
@@ -914,7 +894,7 @@ export function PackingSessionPanel({
 /** "Kiện 2 lệch cân: cân 1,6 kg, ước tính 1,2 kg (lệch 33%)." */
 function weightOffCopy(parcel: PackingPlan['parcels'][number], vi: boolean): string {
   const actual = parcel.actualWeightKg
-  const estimatedKg = parcel.estimatedWeightG / 1000
+  const estimatedKg = gToKg(parcel.estimatedWeightG)
   if (actual === null || estimatedKg <= 0) {
     return vi ? `Kiện ${String(parcel.parcelNo)} lệch cân.` : `Parcel ${String(parcel.parcelNo)} weight is off.`
   }

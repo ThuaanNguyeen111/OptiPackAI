@@ -18,6 +18,7 @@ import {
   type Vec3,
   type WorkArea,
 } from '../../../utils/packing-layout'
+import { foldPoseAt, stagedSpread } from '../../../utils/fold-pose'
 import { MAILER_MODEL, boxModelFor, categoryColor, itemModelFor, type ItemModel } from '../product-models'
 import { CartonRig, ItemRig, MailerRig, StepClock, easeInOut, fitToBlock } from './model-rigs'
 import { BubbleSleeve, CloseMaterials, PrepareTray, WrapAnimation } from './MaterialsScene'
@@ -47,7 +48,11 @@ function Block({ size, color, wire = false }: { size: Vec3; color: string; wire?
 }
 
 /** Trạng thái clip khi xem bước `kind` của chính món đó (đã đặt/đang đặt = trạng thái cuối). */
-/** Phần cuối bước chuẩn bị: cụm đã gọn, phóng về đúng cỡ khối. */
+/**
+ * Bước chuẩn bị có clip (giày vào hộp, túi xách, kính vào hộp): clip chạy hết trong phần đầu của bước
+ * ([0, PREP_SETTLE_FROM]); phần cuối là một động tác riêng — xoay món về đúng tư thế xếp và phóng về đúng cỡ khối.
+ * Hai việc không chạy chồng nhau, nếu không món vừa xoay vừa còn đóng nắp / gập thì nhìn như hỏng.
+ */
 const PREP_SETTLE_FROM = 0.82
 
 /**
@@ -165,6 +170,7 @@ function clipRange(
       return [bagEnd, bagEnd]
     case 'bagPrep':
     case 'shoeBox':
+    case 'caseIn':
       return [0, end]
     default:
       return [rig.finalTime, rig.finalTime]
@@ -242,6 +248,7 @@ function ModelBody({
   const turnRef = useRef<Group>(null)
   const upright = useMemo(() => new Quaternion(), [])
   const drift = useMemo(() => new Vector3(), [])
+  const corner = useMemo(() => new Vector3(), [])
   const startScale = useMemo(() => {
     if (model.kind !== 'garment' || rig.flatBox.isEmpty()) return 1
     const flat = rig.flatBox.getSize(new Vector3()).applyQuaternion(fit.quaternion)
@@ -268,6 +275,8 @@ function ModelBody({
     const scale = Math.min(1, areaSize / Math.max(span.x, span.z, 1e-6))
     return {
       scale,
+      /** Điểm thấp nhất của cụm khi còn ở tư thế gốc (chưa nhân scale). */
+      minY: area.min.y,
       x: -((area.min.x + area.max.x) / 2) * scale,
       z: -((area.min.z + area.max.z) / 2) * scale,
       y: -sy / 2 - area.min.y * scale,
@@ -281,7 +290,10 @@ function ModelBody({
     const folding = role === 'staged' && kind === 'fold'
     const clipSeconds = folding ? seconds * FOLD_CLIP_SHARE : seconds
     const p = clipSeconds > 0 ? Math.min(1, elapsed / clipSeconds) : 1
-    rig.setTime(from + (to - from) * p)
+    const prepStep = role === 'staged' && (kind === 'bagPrep' || kind === 'shoeBox' || kind === 'caseIn')
+    // Bước chuẩn bị: clip chỉ chạy trong phần đầu của bước, phần cuối dành cho xoay về tư thế xếp.
+    const clipP = prepStep ? Math.min(1, p / PREP_SETTLE_FROM) : p
+    rig.setTime(from + (to - from) * clipP)
     if (role === 'staged' && kind === 'zip') {
       // Túi zip nằm yên, gói trượt vào theo clip; vào xong (30% cuối) cả túi mới dời về giữa khu chuẩn bị.
       const settle = easeInOut((p - 0.7) / 0.3)
@@ -294,16 +306,30 @@ function ModelBody({
     const stage = stageRef.current
     if (!stage) return
     turnRef.current?.quaternion.copy(fit.quaternion)
-    if (prepFrame && role === 'staged' && (kind === 'bagPrep' || kind === 'shoeBox')) {
-      const settle = 1 - easeInOut((p - PREP_SETTLE_FROM) / (1 - PREP_SETTLE_FROM))
-      turnRef.current?.quaternion.slerpQuaternions(upright, fit.quaternion, 1 - settle)
+    if (prepFrame && prepStep) {
+      const settle = 1 - easeInOut(MathUtils.clamp((p - PREP_SETTLE_FROM) / (1 - PREP_SETTLE_FROM), 0, 1))
+      const turn = turnRef.current
+      turn?.quaternion.slerpQuaternions(upright, fit.quaternion, 1 - settle)
       stage.rotation.set(0, 0, 0)
-      stage.scale.setScalar(MathUtils.lerp(1, prepFrame.scale, settle))
-      stage.position.set(
-        prepFrame.x * settle,
-        prepFrame.y * settle + sink * (1 - settle),
-        prepFrame.z * settle,
-      )
+      const s = MathUtils.lerp(1, prepFrame.scale, settle)
+      stage.scale.setScalar(s)
+      // Khi xoay, góc thấp nhất của món đổi: giữ nó chạm mặt bàn (không chìm xuống sàn, không lơ lửng) —
+      // món lật quanh cạnh đáy thay vì xuyên qua mặt bàn.
+      let low = prepFrame.minY
+      if (turn && !rig.finalBox.isEmpty()) {
+        const { min, max } = rig.finalBox
+        let lowest = Number.POSITIVE_INFINITY
+        for (const x of [min.x, max.x]) {
+          for (const y of [min.y, max.y]) {
+            for (const z of [min.z, max.z]) {
+              corner.set(x, y, z).add(fit.offset).applyQuaternion(turn.quaternion).multiply(fit.scale)
+              lowest = Math.min(lowest, corner.y)
+            }
+          }
+        }
+        low = MathUtils.lerp(lowest, prepFrame.minY, settle)
+      }
+      stage.position.set(prepFrame.x * settle, -sy / 2 - s * low, prepFrame.z * settle)
       return
     }
     if (!folding) {
@@ -334,16 +360,6 @@ function ModelBody({
   )
 }
 
-/** Hệ số trải [x, _, z] sau khi mở k lần gập đôi: mỗi lần nhân đôi cạnh đang ngắn hơn. */
-function unfolded(size: Vec3, k: number): Vec3 {
-  const f: Vec3 = [1, 1, 1]
-  for (let i = 0; i < k; i++) {
-    if (size[0] * f[0] <= size[2] * f[2]) f[0] *= 2
-    else f[2] *= 2
-  }
-  return f
-}
-
 function PlacedItem({
   placement,
   profile,
@@ -354,7 +370,8 @@ function PlacedItem({
   tint,
   area,
   floorY,
-  pendingFolds,
+  steps,
+  item,
   bubble,
 }: {
   placement: PackingPlacement
@@ -367,8 +384,9 @@ function PlacedItem({
   tint?: string
   area: WorkArea
   floorY: number
-  /** Số lần gập đôi (halfFold/zipFold) của món này còn ở SAU bước hiện tại. */
-  pendingFolds: number
+  /** Mọi bước của kiện + vị trí món — dáng gập tính bằng foldPoseAt (utils/fold-pose). */
+  steps: PackStep[]
+  item: number
   /** Món dễ vỡ: bọc xốp hơi. */
   bubble: boolean
 }): ReactNode {
@@ -402,36 +420,21 @@ function PlacedItem({
     } else {
       g.position.set(staged[0], staged[1], staged[2])
     }
-    // Khối đo là món SAU mọi lần gập đôi. Trước đó món còn "trải" k lần (k = số lần gập còn lại):
-    // mỗi lần trải nhân đôi cạnh ngắn hơn (gập thật xen kẽ hai chiều), mỏng đi một nửa, đáy luôn sát sàn.
-    // Nhờ vậy túi zip ôm đúng gói chưa gập, và tới bước gập không có cú "kéo giãn".
-    const h = size[1]
-    const foldNow = role === 'staged' && (kind === 'halfFold' || kind === 'zipFold')
-    const remain = role === 'staged' ? pendingFolds : 0
-    const after = unfolded(size, remain)
-    if (foldNow && kind) {
-      // Gập thật: cả gói trải dài nằm trên sàn, nửa phía + uốn quanh bản lề lật 180° đè lên nửa kia.
-      const before = unfolded(size, remain + 1)
-      const ax = before[0] !== after[0] ? 0 : 2
-      const e = easeInOut(elapsed / STEP_SECONDS[kind])
-      const half = size[ax] * after[ax]
-      const thickPre = h / 2 ** (remain + 1)
-      // Bản lề ở giữa gói; gói trượt dần để gập xong nằm đúng tâm khu chuẩn bị.
-      const c = (half / 2) * e
-      s.scale.set(before[0], 1 / 2 ** (remain + 1), before[2])
-      s.position.set(ax === 0 ? c : 0, -h / 2 + thickPre / 2, ax === 2 ? c : 0)
-      g.updateWorldMatrix(true, false)
-      setBend(bend, { axis: ax === 0 ? 0 : 1, hingeA: c, hingeY: -h / 2 + thickPre, angle: Math.PI * e, item: g })
-    } else {
-      s.scale.set(after[0], 1 / 2 ** remain, after[2])
-      s.position.set(0, -(h / 2) * (1 - 1 / 2 ** remain), 0)
-      setBend(bend, null)
-    }
+    const kind0 = steps[index]?.kind
+    const e = kind0 ? easeInOut(elapsed / STEP_SECONDS[kind0]) : 1
+    const pose = foldPoseAt(steps, index, item, size, e)
+    s.scale.set(...pose.scale)
+    s.position.set(...pose.position)
+    if (pose.bend) g.updateWorldMatrix(true, false)
+    setBend(bend, pose.bend ? { ...pose.bend, item: g } : null)
   })
 
   const model = itemModelFor(profile?.productCategory)
   const color = tint ?? categoryColor(profile?.productCategory)
   const initial = role === 'placed' ? center : staged
+  // AOFP-350: ModelBody nằm TRONG khối đã trải (pose.scale) — khu chuẩn bị nó thấy phải chia cho hệ số trải,
+  // nếu không áo/quần trải phẳng ở bước gấp to gấp 2–4 lần, tràn khỏi tấm thảm.
+  const localArea = area.size / stagedSpread(foldPoseAt(steps, index, item, size, 0))
 
   return (
     <group ref={motionRef} position={initial} visible={role !== 'hidden'}>
@@ -446,7 +449,7 @@ function PlacedItem({
                 role={role}
                 kind={kind}
                 index={index}
-                areaSize={area.size}
+                areaSize={localArea}
                 bend={bend}
               />
             </Suspense>
@@ -457,10 +460,12 @@ function PlacedItem({
         {bubble ? (
           role === 'staged' && (kind === 'wrap' || kind === 'tape') ? (
             <WrapAnimation size={size} index={index} mode={kind} />
-          ) : (
+          ) : role === 'placing' || role === 'placed' ? (
             // Xốp chỉ hiện ngoài bước bọc khi món đã qua bước dán (đang đặt / đã nằm trong thùng).
-            <BubbleSleeve size={size} taped={role === 'placing' || role === 'placed'} />
-          )
+            // Các bước chuẩn bị TRƯỚC bước bọc (gấp, túi zip, cho kính vào hộp...) chưa có xốp: nếu vẽ ở đây,
+            // khối xốp đứng nguyên tại chỗ trong khi món được dời sang khu chuẩn bị nên chồng lên món.
+            <BubbleSleeve size={size} taped />
+          ) : null
         ) : null}
         {tint && model && (role === 'placed' || role === 'placing') ? (
           <mesh>
@@ -784,9 +789,8 @@ export function PackingScene({
               tint={tintOf?.(placement)}
               area={area}
               floorY={floorY}
-              pendingFolds={steps.filter(
-                (step, j) => j > index && step.item === item && (step.kind === 'halfFold' || step.kind === 'zipFold'),
-              ).length}
+              steps={steps}
+              item={item}
               bubble={needsBubbleSleeve(profileFor(profiles, placement.sku), counts.has('bubble_wrap'))}
             />
           )

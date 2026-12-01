@@ -33,6 +33,9 @@ import { nextPublicOrderId, type CounterCollection } from './storefront-counter.
 import { calculateOrderTotal } from './storefront-pricing';
 import { sellableQuantity } from './storefront-stock.util';
 import { buildOrderProgress, orderDisplayStatus, type ProgressInput } from './storefront-order-progress';
+import { StorefrontExpressService } from './storefront-express.service';
+import { DEFAULT_EXPRESS_WARDS } from './express-delivery-wards';
+import { EXPRESS_UNAVAILABLE_TEXT, expressUnavailableReason, isExpressLate, promisedDeliveryAt } from './express-delivery.policy';
 
 @Injectable()
 export class StorefrontOrdersService {
@@ -49,6 +52,8 @@ export class StorefrontOrdersService {
     private readonly webhookPublisher: AurelleWebhookPublisher,
     // 21/10/2026 — để danh sách/chi tiết đơn biết đơn đang có yêu cầu trả hàng chưa xong (Optional: spec cũ dựng service bằng new).
     @Optional() @InjectModel(StorefrontReturnRequest.name) private readonly returnModel?: Model<StorefrontReturnRequestDocument>,
+    // 29/10/2026 — danh sách phường giao hỏa tốc (Optional: spec cũ dựng service bằng new → dùng danh sách mặc định).
+    @Optional() private readonly express?: StorefrontExpressService,
   ) {}
 
   /** Yêu cầu trả hàng CHƯA xử lý xong của từng đơn (1 truy vấn cho cả danh sách). Mỗi đơn tối đa 1 phiếu mở (index duy nhất). */
@@ -115,11 +120,18 @@ export class StorefrontOrdersService {
       };
     });
 
+    // 29/10/2026 — giao hỏa tốc: kiểm lại ở BE (phường trong danh sách + 8:00–14:00 thứ 2–7), không tin trình duyệt.
+    const deliveryOption = dto.delivery_option ?? 'standard';
     const placedAt = new Date();
+    if (deliveryOption === 'express') {
+      const wards = this.express ? (await this.express.wards()).wards : [...DEFAULT_EXPRESS_WARDS];
+      const reason = expressUnavailableReason(dto.shipping_address.province, dto.shipping_address.ward, placedAt, wards);
+      if (reason) throw new BadRequestException(sfError(SF_ERROR_CODES.EXPRESS_UNAVAILABLE, EXPRESS_UNAVAILABLE_TEXT[reason]));
+    }
 
     const subtotal = itemDocs.reduce((sum, item) => sum + item.line_total, 0);
     const discountAmount = 0;
-    const { shippingFee, total } = calculateOrderTotal(subtotal, discountAmount);
+    const { shippingFee, total } = calculateOrderTotal(subtotal, discountAmount, deliveryOption);
     let order: StorefrontOrderDocument;
     try {
       order = await this.orderModel.create({
@@ -137,9 +149,8 @@ export class StorefrontOrdersService {
         shipping_address_snapshot: dto.shipping_address,
         customer_note: dto.customer_note ?? '',
         placed_at: placedAt,
-        // 22/11/2026 — shop đã gỡ giao hỏa tốc; field giữ cho đơn cũ + Open API gửi OptiPack.
-        delivery_option: 'standard',
-        promised_delivery_at: null,
+        delivery_option: deliveryOption,
+        promised_delivery_at: deliveryOption === 'express' ? promisedDeliveryAt(placedAt) : null,
       });
     } catch (error) {
       if (!dto.client_order_id || !this.isDuplicateKeyError(error)) throw error;
@@ -278,6 +289,45 @@ export class StorefrontOrdersService {
     return this.toResponse(cancelled);
   }
 
+  /**
+   * 27/11/2026 — Khách ĐỒNG Ý nhận phần có sẵn khi kho giao thiếu. Chỉ khi đề nghị còn chờ và đơn
+   * chưa đóng gói. Báo OptiPack (webhook → đồng bộ đơn thấy `short_ship_decision = accepted` →
+   * mở khóa đóng gói ngay). Không đồng ý thì khách dùng nút Hủy đơn (luồng `cancel`).
+   */
+  async acceptShortShipment(customerId: string, id: string) {
+    if (!Types.ObjectId.isValid(id)) {
+      throw new NotFoundException(sfError(SF_ERROR_CODES.ORDER_NOT_FOUND, 'Không tìm thấy đơn hàng'));
+    }
+    const filter = { _id: new Types.ObjectId(id), customer_id: new Types.ObjectId(customerId) };
+    const now = new Date();
+    const accepted = await this.orderModel.findOneAndUpdate(
+      { ...filter, status: 'pending', fulfillment_status: 'awaiting_packaging', 'short_ship_confirmation.status': 'pending' },
+      { $set: { 'short_ship_confirmation.status': 'accepted', 'short_ship_confirmation.decided_at': now } },
+      { returnDocument: 'after' },
+    );
+    if (!accepted) {
+      const exists = await this.orderModel.exists(filter);
+      if (!exists) throw new NotFoundException(sfError(SF_ERROR_CODES.ORDER_NOT_FOUND, 'Không tìm thấy đơn hàng'));
+      throw new ConflictException(
+        sfError(SF_ERROR_CODES.SHORT_SHIP_NOT_PENDING, 'Đơn này không còn chờ bạn xác nhận giao thiếu (đã xác nhận, đã hủy hoặc shop đã đóng gói).'),
+      );
+    }
+    await this.eventModel.create({
+      order_id: accepted._id,
+      public_order_id: accepted.public_order_id,
+      status: 'short_ship_accepted',
+      label: 'Bạn đã đồng ý nhận phần hàng có sẵn',
+      reason: null,
+      occurred_at: now,
+      source: 'customer',
+      idempotency_key: null,
+    });
+    if (accepted.public_order_id !== null) {
+      this.webhookPublisher.notifyOrderChanged(accepted.public_order_id, toOpenApiStatus(accepted));
+    }
+    return this.toResponse(accepted);
+  }
+
   private toResponse(order: StorefrontOrderDocument, activeReturn: { id: string; status: string; statusLabel: string } | null = null) {
     return {
       activeReturn,
@@ -299,9 +349,27 @@ export class StorefrontOrdersService {
       // `as` — đơn cũ chưa có field (schema có default nhưng document cũ thì không)
       shortRefundAmount: (order.short_refund_amount as number | undefined) ?? 0,
       refundedAmount: (order.refunded_amount as number | undefined) ?? 0,
+      // 27/11/2026 — đề nghị giao thiếu chờ khách trả lời / SKU tạm hết đang chờ bổ sung.
+      shortShipConfirmation: order.short_ship_confirmation
+        ? {
+            status: order.short_ship_confirmation.status,
+            deadlineAt: order.short_ship_confirmation.deadline_at,
+            decidedAt: order.short_ship_confirmation.decided_at,
+          }
+        : null,
+      backorder: order.backorder ? { items: order.backorder.items, since: order.backorder.since } : null,
       // 23/10/2026 — chặng chi tiết + nhãn trạng thái DUY NHẤT cho cả danh sách lẫn chi tiết đơn.
       trackingStage: (order.tracking_stage as string | null | undefined) ?? null,
       displayStatus: orderDisplayStatus(this.progressInput(order)),
+      // 29/10/2026 — cách giao + giờ hẹn (hỏa tốc) + trễ hẹn (chưa giao mà quá giờ, hoặc giao sau giờ hẹn).
+      deliveryOption: (order.delivery_option as 'standard' | 'express' | undefined) ?? 'standard',
+      promisedDeliveryAt: (order.promised_delivery_at as Date | null | undefined) ?? null,
+      isLate: isExpressLate({
+        delivery_option: order.delivery_option,
+        promised_delivery_at: order.promised_delivery_at,
+        status: order.status,
+        delivered_at: order.fulfillment_status === 'delivered' ? order.fulfillment_updated_at : null,
+      }, new Date()),
     };
   }
 

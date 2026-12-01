@@ -7,17 +7,17 @@
 ' Presentation overview: TO_SHIP and logistics incident states are omitted.
 top to bottom direction
 
-title Order Lifecycle
+title State Machine <U+2013> Order
 
+skinparam dpi 200
 skinparam defaultFontName Arial
-skinparam defaultFontSize 13
+skinparam defaultFontSize 11
 skinparam ArrowFontSize 11
 skinparam shadowing false
-skinparam linetype ortho
 skinparam nodesep 60
 skinparam ranksep 40
 skinparam roundCorner 12
-skinparam stateFontSize 12
+skinparam stateFontSize 11
 skinparam minClassWidth 120
 skinparam ArrowColor Black
 skinparam stateBorderColor Black
@@ -38,24 +38,26 @@ state "returned" as RETURNED
 state "canceled" as CANCELED
 state "failed" as FAILED
 
-[*] --> UNPAID
-[*] --> PENDING : COD
+[*] --> UNPAID : Order placed (online payment)
+[*] --> PENDING : Order placed (COD)
 UNPAID -down-> PENDING : Paid
-PENDING -down-> TO_PACK
-TO_PACK -down-> PACKED
-PACKED -down-> READY_TO_SHIP
-READY_TO_SHIP -down-> SHIPPED
-SHIPPED -down-> DELIVERED
+PENDING -down-> TO_PACK : Seller accepts order
+TO_PACK -down-> PACKED : Parcel packed
+PACKED -down-> READY_TO_SHIP : Shipment created
+READY_TO_SHIP -down-> SHIPPED : Carrier picks up
+SHIPPED -down-> DELIVERED : Delivered
 DELIVERED --> [*] : Complete
 
 PENDING -left-> CANCELED : Cancel
-UNPAID -right-> FAILED
+UNPAID --> FAILED : Payment failed or expired
+CANCELED --> [*]
+FAILED --> [*]
 
-SHIPPED -left-> FAILED_DELIVERY
-FAILED_DELIVERY -right-> SHIPPED : Retry
-FAILED_DELIVERY -down-> SHIPPED_BACK
-SHIPPED_BACK -down-> SHIPPED_BACK_SUCCESS
-SHIPPED_BACK_SUCCESS -down-> RETURNED
+SHIPPED -left-> FAILED_DELIVERY : Delivery failed
+FAILED_DELIVERY -right-> SHIPPED : Retry delivery
+FAILED_DELIVERY -down-> SHIPPED_BACK : Send back to seller
+SHIPPED_BACK -down-> SHIPPED_BACK_SUCCESS : Seller receives parcel
+SHIPPED_BACK_SUCCESS -down-> RETURNED : Return completed
 DELIVERED -down-> RETURNED : Customer return
 RETURNED -down-> [*]
 

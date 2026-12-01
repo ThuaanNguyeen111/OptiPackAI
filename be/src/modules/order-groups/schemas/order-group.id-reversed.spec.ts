@@ -14,4 +14,17 @@ describe('OrderGroupSchema — id_reversed', () => {
   it('có index cho id_reversed', () => {
     expect(OrderGroupSchema.indexes().some(([keys]) => 'id_reversed' in keys)).toBe(true);
   });
+
+  it('sinh mã nghiệp vụ theo ngày Việt Nam và giữ nguyên qua lần kiểm tra sau', async () => {
+    const doc = new Model({ created_at: new Date('2026-11-28T18:00:00.000Z') });
+    await doc.validate().catch(() => undefined);
+    const code = doc.group_code;
+    expect(code).toMatch(/^NG-261129-[0-9A-F]{10}$/);
+    await doc.validate().catch(() => undefined);
+    expect(doc.group_code).toBe(code);
+    expect(OrderGroupSchema.indexes()).toContainEqual([
+      { group_code: 1 },
+      expect.objectContaining({ unique: true, partialFilterExpression: { group_code: { $type: 'string' } } }),
+    ]);
+  });
 });

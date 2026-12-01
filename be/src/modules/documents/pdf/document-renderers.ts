@@ -66,6 +66,8 @@ const formatKg = (grams: number): string => formatGAsKg(grams);
 
 export interface PackingSlipData {
   groupId: string;
+  /** Mã nhóm nghiệp vụ in trên phiếu; mã vạch vẫn mã hoá groupId để quét. */
+  groupCode?: string | null;
   shopName: string;
   generatedAt: Date;
   orders: {
@@ -93,7 +95,7 @@ export async function renderPackingSlip(data: PackingSlipData): Promise<Buffer> 
     doc.fillColor('#000000').moveDown(0.8);
 
     doc.font('vn-bold').fontSize(10).text(`Đơn ${order.platformOrderId}`);
-    doc.font('vn').fontSize(9).text(`Nhóm ${data.groupId}`);
+    doc.font('vn').fontSize(9).text(`Nhóm ${data.groupCode ?? '—'}`);
     doc.moveDown(0.5);
     doc.font('vn-bold').fontSize(9).text('Người nhận');
     doc.font('vn').fontSize(9).text(`${order.recipient.fullName} · ${order.recipient.phone}`);
@@ -472,6 +474,7 @@ export async function renderSkuLabels(data: SkuLabelData): Promise<Buffer> {
 
 export interface PickingListPrintData {
   groupId: string;
+  groupCode?: string | null;
   shopName: string;
   warehouseName: string;
   generatedAt: Date;
@@ -498,7 +501,7 @@ export async function renderPickingList(data: PickingListPrintData): Promise<Buf
   doc.fillColor('#000000');
   doc.image(barcode, doc.page.width - doc.page.margins.right - mm(55), doc.page.margins.top, { width: mm(55) });
   doc.moveDown(0.6);
-  doc.font('vn-bold').fontSize(10).text(`Nhóm đơn: ${data.groupId}`);
+  doc.font('vn-bold').fontSize(10).text(`Nhóm đơn: ${data.groupCode ?? '—'}`);
   const totalUnits = data.lines.reduce((s, l) => s + l.quantity, 0);
   doc.font('vn').fontSize(9).text(`${String(data.lines.length)} dòng · ${String(totalUnits)} món · đi theo đúng thứ tự dưới đây`);
   doc.moveDown(0.6);

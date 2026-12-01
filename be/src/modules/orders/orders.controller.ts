@@ -16,6 +16,7 @@ import { UserRole } from '../../common/enums/user-role.enum';
 import { MarketplacePlatform } from '../marketplace-integration/enums/platform.enum';
 import { Features } from '../role-permissions/feature-scope';
 import { codAmountOf } from '../shipping/utils/cod.util';
+import { OrderGroupsService } from '../order-groups/order-groups.service';
 
 // Hình dạng response public — KHÔNG trả thẳng OrderDocument ra ngoài
 // (tránh lộ field nội bộ như __v, Mongoose internals). Cùng nguyên tắc
@@ -31,6 +32,7 @@ interface OrderResponse {
   recipientCity: string;
   isConsolidated: boolean;
   consolidatedGroupId: string | null;
+  consolidatedGroupCode: string | null;
   totalAmount: number;
   /** AOFP-319 — cách trả tiền + tiền phải thu khi giao (0 = đã trả trước). */
   paymentMethod: string | null;
@@ -97,6 +99,7 @@ export class OrdersController {
   constructor(
     private readonly ordersService: OrdersService,
     private readonly tikiSync: TikiOrderSyncService, // 31/10/2026
+    private readonly groups: OrderGroupsService,
   ) {}
 
   @Post('lazada/sync')
@@ -136,7 +139,7 @@ export class OrdersController {
   @Roles(UserRole.ADMIN, UserRole.STORE_OWNER, UserRole.WAREHOUSE_STAFF, UserRole.PACKAGING_STAFF, UserRole.SHIPPING_COORDINATOR)
   @ApiOperation({
     summary:
-      '31/10/2026 — Nhãn do sàn cấp cho 1 đơn (hiện chỉ Tiki dropship, sau khi đã xác nhận đủ hàng): shippingLabelUrl (dán ngoài kiện), shippingStampUrl (bỏ trong kiện) — link HTML để in.',
+      "Nhãn do sàn cấp cho 1 đơn (hiện chỉ Tiki dropship, sau khi đã xác nhận đủ hàng).", description: "shippingLabelUrl (dán ngoài kiện), shippingStampUrl (bỏ trong kiện) — link HTML để in.",
   })
   async marketplaceLabels(@Param('id') id: string): Promise<{ platformOrderId: string; shippingLabelUrl: string | null; shippingStampUrl: string | null }> {
     return this.tikiSync.getDropshipLabels(id);
@@ -150,15 +153,20 @@ export class OrdersController {
   async list(
     @Query() query: ListOrdersQueryDto,
   ): Promise<{ orders: OrderResponse[]; nextCursor: string | null }> {
+    const groupId = query.consolidated_group_id ?? (query.consolidated_group_code
+      ? await this.groups.getGroupIdByCode(query.consolidated_group_code)
+      : null);
+    if (query.consolidated_group_code && !groupId) return { orders: [], nextCursor: null };
     const { orders, nextCursor } = await this.ordersService.listOrders({
       shopId: query.shop_id,
       status: query.status,
-      consolidatedGroupId: query.consolidated_group_id,
+      consolidatedGroupId: groupId ?? undefined,
       before: query.before ? new Date(query.before) : undefined,
       q: query.q,
       limit: query.limit ?? 20,
     });
 
+    const codes = await this.groups.getGroupCodes(orders.map((order) => order.consolidated_group_id));
     return {
       orders: orders.map((order) => ({
         id: order._id.toString(),
@@ -170,6 +178,7 @@ export class OrdersController {
         recipientName: order.recipient.full_name,
         recipientCity: order.recipient.city,
         isConsolidated: order.is_consolidated,
+        consolidatedGroupCode: codes.get(String(order.consolidated_group_id)) ?? null,
         consolidatedGroupId: order.consolidated_group_id
           ? order.consolidated_group_id.toString()
           : null,
@@ -195,6 +204,7 @@ export class OrdersController {
   })
   async findOne(@Param('id') id: string): Promise<OrderDetailResponse> {
     const order = await this.ordersService.findOrderDetail(id);
+    const codes = await this.groups.getGroupCodes([order.consolidated_group_id]);
 
     return {
       id: order._id.toString(),
@@ -214,6 +224,7 @@ export class OrdersController {
       recipientDistrict: order.recipient.district_name ?? null,
       recipientWard: order.recipient.ward_name ?? null,
       isConsolidated: order.is_consolidated,
+      consolidatedGroupCode: codes.get(String(order.consolidated_group_id)) ?? null,
       consolidatedGroupId: order.consolidated_group_id
         ? order.consolidated_group_id.toString()
         : null,

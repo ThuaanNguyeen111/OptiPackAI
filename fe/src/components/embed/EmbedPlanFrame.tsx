@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { Loader2, RefreshCw } from 'lucide-react'
+import { RefreshCw } from 'lucide-react'
 import { PortalProvider } from '../../context/portal-provider'
 import { ApiError, formatApiError } from '../../lib/api'
 import { getPackingPlan } from '../../api/packing-plan.api'
 import type { PackingPlan } from '../../types/packing-plan'
+import { Button } from '../ui/Button'
+import { Spinner } from '../ui/Spinner'
 
 /**
  * Khung dùng chung cho các trang nhúng của app mobile (`/embed/packing/...`): tải kế hoạch đóng gói của nhóm,
@@ -57,8 +59,8 @@ function EmbedPlanFrameContent({
 
   if (loading && !plan) {
     return (
-      <div className="flex h-svh items-center justify-center gap-2 bg-[#f8faff] text-sm text-slate-600">
-        <Loader2 className="h-4 w-4 animate-spin" />
+      <div className="flex h-svh items-center justify-center gap-2 bg-surface-sunken text-sm text-ink-muted">
+        <Spinner label="" />
         Đang tải…
       </div>
     )
@@ -66,19 +68,15 @@ function EmbedPlanFrameContent({
 
   if (error) {
     return (
-      <div className="flex h-svh flex-col items-center justify-center gap-3 bg-[#f8faff] p-6 text-center">
-        <p className="text-sm text-slate-700">
+      <div className="flex h-svh flex-col items-center justify-center gap-3 bg-surface-sunken p-6 text-center">
+        <p className="text-sm text-ink">
           {expired ? 'Phiên đăng nhập đã hết hạn. Đóng màn hình này rồi mở lại.' : error}
         </p>
         {expired ? null : (
-          <button
-            type="button"
-            onClick={reload}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700"
-          >
+          <Button variant="secondary" onClick={reload}>
             <RefreshCw className="h-4 w-4" />
             Thử lại
-          </button>
+          </Button>
         )}
       </div>
     )

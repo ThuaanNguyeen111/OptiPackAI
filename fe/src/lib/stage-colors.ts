@@ -1,5 +1,17 @@
 export type FulfillmentStage = 'pick' | 'pack' | 'ship' | 'return'
 
+/** Giá trị CSS của màu theo bước, cho chỗ phải truyền qua `style`. Màn hình không tự viết tên biến. */
+export const STAGE_COLOR: Record<FulfillmentStage, string> = {
+  // eslint-disable-next-line no-restricted-syntax -- nơi duy nhất ánh xạ biến màu theo bước
+  pick: 'var(--stage-pick)',
+  // eslint-disable-next-line no-restricted-syntax -- như trên
+  pack: 'var(--stage-pack)',
+  // eslint-disable-next-line no-restricted-syntax -- như trên
+  ship: 'var(--stage-ship)',
+  // eslint-disable-next-line no-restricted-syntax -- như trên
+  return: 'var(--stage-return)',
+}
+
 const STAGE_PATHS: { stage: FulfillmentStage; paths: string[] }[] = [
   { stage: 'pick', paths: ['/app/order-groups', '/app/warehouse', '/app/inventory', '/app/admin/warehouse'] },
   {
@@ -26,6 +38,8 @@ export type StatusTone =
   | 'warning'
   | 'success'
   | 'primary'
+  | 'info'
+  | 'neutral'
   | 'default'
 
 const GROUP_TONES: Record<string, StatusTone> = {

@@ -39,6 +39,9 @@ export interface PackagingBoxResponse {
   available: number;
   reorderLevel: number;
   storageLocation: string | null;
+  /** AOFP-346: kiểu FEFCO (VD 0201) và số lớp giấy; null = chưa khai. */
+  fefcoCode: string | null;
+  ply: number | null;
   stockStatus: 'in_stock' | 'low_stock' | 'out_of_stock';
 }
 
@@ -75,7 +78,7 @@ const NO_DIMENSIONS = { lengthMm: 0, widthMm: 0, heightMm: 0 };
 function toBoxResponse(doc: PackagingMaterialDocument, stock?: BoxAvailability): PackagingBoxResponse {
   // Kho chung: tồn dùng được = mới + tái sử dụng. Thùng khai từ màn vật liệu (main)
   // chưa có số đo mm → trả 0, engine bỏ qua tới khi khai đủ.
-  const onHand = usableStock(doc);
+  const onHand = stock?.onHand ?? usableStock(doc);
   const reserved = stock?.reserved ?? 0;
   const available = Math.max(0, onHand - reserved);
   return {
@@ -98,6 +101,8 @@ function toBoxResponse(doc: PackagingMaterialDocument, stock?: BoxAvailability):
     available,
     reorderLevel: doc.reorder_level,
     storageLocation: doc.storage_location,
+    fefcoCode: doc.fefco_code ?? null,
+    ply: doc.ply ?? null,
     stockStatus: available === 0 ? 'out_of_stock' : available <= doc.reorder_level ? 'low_stock' : 'in_stock',
   };
 }
@@ -117,10 +122,11 @@ export class PackagingBoxController {
     summary:
       'Danh mục thùng carton (mm/g) kèm tồn kho: quantityOnHand (thực có), reserved (phương án chưa đóng đang giữ chỗ), available (còn trống — engine chỉ chọn thùng available > 0).',
   })
-  async list(@Query('active') active?: string): Promise<PackagingBoxResponse[]> {
+  @ApiQuery({ name: 'warehouse_id', required: false, description: 'AOFP-373 — tồn/giữ chỗ tại kho này; trống = tổng mọi kho' })
+  async list(@Query('active') active?: string, @Query('warehouse_id') warehouseId?: string): Promise<PackagingBoxResponse[]> {
     const [docs, availability] = await Promise.all([
       this.boxService.list(active !== 'false'),
-      this.boxService.listAvailability(),
+      this.boxService.listAvailability({}, warehouseId),
     ]);
     return docs.map((d) => toBoxResponse(d, availability.get(d.code)));
   }
@@ -134,14 +140,14 @@ export class PackagingBoxController {
 
   @Post(':id/stock-in')
   @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF)
-  @ApiOperation({ summary: 'Nhập thêm thùng vào kho (ghi 1 dòng sổ xuất/nhập). Tồn chỉ đổi qua route này hoặc lúc pack. 11/11/2026: bắt buộc `document_photo_urls` (ảnh phiếu NCC); gửi `ocr_scan_id` + `ocr_line_index` để đối chiếu, lệch phải có `mismatch_reason`.' })
+  @ApiOperation({ summary: "Nhập thêm thùng vào kho (ghi 1 dòng sổ xuất/nhập).", description: "Tồn chỉ đổi qua route này hoặc lúc pack. bắt buộc `document_photo_urls` (ảnh phiếu NCC); gửi `ocr_scan_id` + `ocr_line_index` để đối chiếu, lệch phải có `mismatch_reason`." })
   async stockIn(
     @Param('id') id: string,
     @Body() dto: StockInPackagingBoxDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<PackagingBoxResponse> {
     const doc = await this.boxService.stockInFromSupplier(id, dto, user.userId);
-    const availability = await this.boxService.listAvailability();
+    const availability = await this.boxService.listAvailability({}, dto.warehouse_id);
     return toBoxResponse(doc, availability.get(doc.code));
   }
 

@@ -3,6 +3,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { AppException } from '../../common/exceptions/app-exception';
 import { User, UserDocument } from '../users/schemas/user.schema';
+import { OrderGroup, OrderGroupDocument } from '../order-groups/schemas/order-group.schema';
 import { PackingPlan, PackingPlanDocument } from './schemas/packing-plan.schema';
 import { PACKING_ERROR_CODES } from './packing.errors';
 import { isLiveParcel } from './utils/parcels.util';
@@ -46,6 +47,10 @@ export interface PackingReport {
 }
 
 const MINUTE = 60_000;
+/** Dữ liệu mẫu trình diễn (is_demo) không tính vào số liệu vận hành. */
+export const NOT_DEMO = { is_demo: { $ne: true } } as const;
+/** Điều kiện `order_group_id` của báo cáo: chỉ các nhóm này, hoặc trừ các nhóm này. */
+export type GroupScope = { $in: Types.ObjectId[] } | { $nin: Types.ObjectId[] };
 /** Báo cáo đọc tối đa ngần này kế hoạch (quy mô đồ án); vượt thì thu hẹp khoảng ngày. */
 const MAX_PLANS = 5_000;
 
@@ -64,12 +69,13 @@ export class PackingReportService {
   constructor(
     @InjectModel(PackingPlan.name) private readonly planModel: Model<PackingPlanDocument>,
     @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
+    @InjectModel(OrderGroup.name) private readonly groupModel: Model<OrderGroupDocument>,
   ) {}
 
   /**
-   * @param groupIds 28/10/2026 — chỉ tính các nhóm này (Bảng điều khiển lọc theo sàn). Không truyền = mọi nhóm.
+   * @param groupScope điều kiện nhóm (Bảng điều khiển lọc theo sàn). Không truyền = mọi nhóm trừ nhóm mẫu.
    */
-  async summary(fromIso?: string, toIso?: string, staffId?: string, groupIds?: readonly Types.ObjectId[]): Promise<PackingReport> {
+  async summary(fromIso?: string, toIso?: string, staffId?: string, groupScope?: GroupScope): Promise<PackingReport> {
     const to = toIso ? new Date(toIso) : new Date();
     const from = fromIso ? new Date(fromIso) : new Date(to.getTime() - 30 * 24 * 60 * MINUTE);
     if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || from >= to) {
@@ -83,11 +89,12 @@ export class PackingReportService {
     const filter: Record<string, unknown> = { status: 'packed', packed_at: { $gte: from, $lt: to } };
     if (staffId) {
       if (!Types.ObjectId.isValid(staffId)) {
-        throw new AppException(PACKING_ERROR_CODES.INVALID_ID, `"${staffId}" không đúng định dạng ObjectId.`, HttpStatus.BAD_REQUEST);
+        throw new AppException(PACKING_ERROR_CODES.INVALID_ID, 'Mã không hợp lệ.', HttpStatus.BAD_REQUEST);
       }
       filter.packed_by = new Types.ObjectId(staffId);
     }
-    if (groupIds) filter.order_group_id = { $in: groupIds };
+    const scope = groupScope ?? { $nin: await this.groupModel.distinct('_id', { is_demo: true }) };
+    filter.order_group_id = scope;
     const plans = await this.planModel
       .find(filter)
       .select('orders parcels adjustments approved_at packing_started_at packed_at packed_by pack_mode')
@@ -157,7 +164,7 @@ export class PackingReportService {
     // Sự cố đếm theo THỜI ĐIỂM BÁO trên mọi kế hoạch — "trả về lấy hàng" làm kế
     // hoạch bị thay (superseded) nên không nằm trong các kế hoạch packed ở trên.
     const issueFilter: Record<string, unknown> = { 'issues.at': { $gte: from, $lt: to } };
-    if (groupIds) issueFilter.order_group_id = { $in: groupIds };
+    issueFilter.order_group_id = scope;
     const issuePlans = await this.planModel.find(issueFilter).select('issues').lean();
     for (const plan of issuePlans) {
       for (const i of plan.issues) {

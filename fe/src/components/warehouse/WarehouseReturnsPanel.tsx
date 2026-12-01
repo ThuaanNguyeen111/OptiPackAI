@@ -1,7 +1,17 @@
 import { uploadProofPhotos } from '../../api/proof-photos.api'
 import { ProofPhotoPicker } from '../proof/ProofPhotoPicker'
 import { useCallback, useEffect, useState } from 'react'
-import { Loader2 } from 'lucide-react'
+import { Alert } from '../ui/Alert'
+import { Button } from '../ui/Button'
+import { Card } from '../ui/Card'
+import { Checkbox } from '../ui/Choice'
+import { ConfirmDialog } from '../ui/ConfirmDialog'
+import { Input, NumberInput } from '../ui/Input'
+import { Select } from '../ui/Select'
+import { LoadingSkeleton } from '../ui/Spinner'
+import { Tabs, TabsList, TabsTrigger } from '../ui/Tabs'
+import { cn } from '../../lib/cn'
+import { displayRef } from '../../utils/displayRef'
 import {
   inspectReturn,
   listQuarantine,
@@ -15,6 +25,7 @@ import { GroupSealPhotos } from './GroupSealPhotos'
 import type { Shipment } from '../../types/shipments'
 import { listWarehouseBinLocations } from '../../api/warehouse.api'
 import { formatApiError, getApiErrorCode, getApiErrorDetailList } from '../../lib/api'
+import { describeBinPlacementBlock } from '../../lib/bin-placement'
 import type { BinLocationRecord, WarehouseRecord } from '../../types/warehouse-admin'
 import {
   RETURN_STATUS_LABELS,
@@ -31,10 +42,6 @@ type InspectDraft = {
 }
 
 type QueueMode = 'awaiting_receipt' | 'received' | 'quarantine'
-
-function shortId(id: string): string {
-  return id.length > 10 ? id.slice(-10) : id
-}
 
 function otherBinMessage(err: unknown, vi: boolean): string | null {
   if (getApiErrorCode(err) !== 'WH_SKU_IN_OTHER_BIN') return null
@@ -73,6 +80,16 @@ export function WarehouseReturnsPanel({
   /** (13/11/2026) Ảnh tình trạng hàng hoàn, chưa tải lên. */
   const [inspectPhotos, setInspectPhotos] = useState<File[]>([])
   const [loading, setLoading] = useState(true)
+  const [confirmRequest, setConfirmRequest] = useState<{
+    message: string
+    resolve: (accepted: boolean) => void
+  } | null>(null)
+  const askConfirm = (message: string) =>
+    new Promise<boolean>((resolve) => setConfirmRequest({ message, resolve }))
+  const answerConfirm = (accepted: boolean) => {
+    confirmRequest?.resolve(accepted)
+    setConfirmRequest(null)
+  }
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -172,7 +189,8 @@ export function WarehouseReturnsPanel({
               }
             : {}),
         })),
-        ...(packaging && packaging.length > 0 ? { packaging } : {}),
+        // AOFP-373 — thùng/vật tư thu hồi vào đúng kho đang nhận hàng hoàn.
+        ...(packaging && packaging.length > 0 ? { packaging: packaging.map((p) => ({ ...p, warehouse_id: warehouseId || undefined })) } : {}),
         photo_urls: photoUrls,
       })
     }
@@ -183,8 +201,13 @@ export function WarehouseReturnsPanel({
       setInspectPhotos([])
       await load()
     } catch (err: unknown) {
+      const blocked = describeBinPlacementBlock(err, vi)
+      if (blocked) {
+        setError(blocked)
+        return
+      }
       const prompt = otherBinMessage(err, vi)
-      if (prompt && window.confirm(`${formatApiError(err)}\n\n${prompt}`)) {
+      if (prompt && (await askConfirm(`${formatApiError(err)} ${prompt}`))) {
         try {
           await send(true)
           setInspectPhotos([])
@@ -240,8 +263,13 @@ export function WarehouseReturnsPanel({
       await send(false)
       await load()
     } catch (err: unknown) {
+      const blocked = describeBinPlacementBlock(err, vi)
+      if (blocked) {
+        setError(blocked)
+        return
+      }
       const prompt = otherBinMessage(err, vi)
-      if (prompt && window.confirm(`${formatApiError(err)}\n\n${prompt}`)) {
+      if (prompt && (await askConfirm(`${formatApiError(err)} ${prompt}`))) {
         try {
           await send(true)
           await load()
@@ -278,71 +306,56 @@ export function WarehouseReturnsPanel({
   ]
 
   return (
-    <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-surface-1">
+    <Card padded>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+          <h2 className="text-lg font-semibold text-ink">
             {vi ? 'Phiếu trả hàng' : 'Return slips'}
           </h2>
-          <p className="text-xs text-slate-500">
+          <p className="text-sm text-ink-muted">
             {vi
               ? 'Nhận hàng về kho, kiểm từng SKU, rồi xử lý hàng cách ly.'
               : 'Receive the parcel, inspect each SKU, then clear quarantine.'}
           </p>
         </div>
-        <div className="flex rounded-lg bg-slate-50 p-0.5 dark:bg-surface-2">
-          {modes.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setMode(item.id)}
-              className={`rounded-md px-2.5 py-1 text-[11px] font-semibold ${
-                mode === item.id
-                  ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
-                  : 'text-slate-600'
-              }`}
-            >
-              {vi ? item.vi : item.en}
-              {` (${String(item.count)})`}
-            </button>
-          ))}
-        </div>
+        <Tabs value={mode} onValueChange={(next) => setMode(next as QueueMode)}>
+          <TabsList variant="segmented">
+            {modes.map((item) => (
+              <TabsTrigger key={item.id} value={item.id}>
+                {vi ? item.vi : item.en}
+                {` (${String(item.count)})`}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
       </div>
 
       {warehouses.length > 0 && !warehouseId ? (
-        <p className="mt-3 text-xs text-amber-700">
+        <Alert tone="warning" className="mt-3">
           {vi
             ? 'Chọn kho ở thanh phía trên trước khi nhập lại ô.'
             : 'Pick a warehouse above before restocking a bin.'}
-        </p>
+        </Alert>
       ) : null}
       {error ? (
-        <p className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+        <Alert tone="danger" className="mt-3">
           {error}
-        </p>
+        </Alert>
       ) : null}
       {loading ? (
-        <p className="mt-4 flex items-center gap-2 text-sm text-slate-500">
-          <Loader2 className="h-4 w-4 animate-spin" />
-          {vi ? 'Đang tải phiếu…' : 'Loading slips…'}
-        </p>
+        <LoadingSkeleton label={vi ? 'Đang tải phiếu…' : 'Loading slips…'} rows={4} className="mt-4" />
       ) : null}
       {returning.length > 0 ? (
         <ul className="mt-3 space-y-1">
           {returning.map((shipment) => (
             <li
               key={shipment.id}
-              className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs dark:border-slate-700"
+              className="flex items-center justify-between gap-2 rounded-md border border-line px-3 py-2 text-sm"
             >
-              <span className="font-mono">{shipment.shipmentCode || shortId(shipment.id)}</span>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void onReceiveShipment(shipment)}
-                className="h-8 rounded-lg bg-slate-900 px-2 font-semibold text-white disabled:opacity-50 dark:bg-white dark:text-slate-900"
-              >
+              <span className="font-mono">{displayRef(shipment.trackingCode, vi ? 'Chưa tạo vận đơn' : 'No tracking code')}</span>
+              <Button size="sm" disabled={busy} onClick={() => void onReceiveShipment(shipment)}>
                 {vi ? 'Nhận hàng hoàn' : 'Receive return'}
-              </button>
+              </Button>
             </li>
           ))}
         </ul>
@@ -350,7 +363,7 @@ export function WarehouseReturnsPanel({
       {loading ? null : mode === 'quarantine' ? (
         <ul className="mt-4 space-y-2">
           {quarantine.length === 0 ? (
-            <li className="text-sm text-slate-500">
+            <li className="text-sm text-ink-muted">
               {vi ? 'Không có hàng cách ly.' : 'No quarantined lines.'}
             </li>
           ) : (
@@ -367,7 +380,7 @@ export function WarehouseReturnsPanel({
           )}
         </ul>
       ) : slips.length === 0 ? (
-        <p className="mt-4 text-sm text-slate-500">
+        <p className="mt-4 text-sm text-ink-muted">
           {vi ? 'Không có phiếu ở bước này.' : 'No slips in this step.'}
         </p>
       ) : (
@@ -375,62 +388,56 @@ export function WarehouseReturnsPanel({
           <ul className="space-y-1">
             {slips.map((row) => (
               <li key={row.id}>
-                <button
-                  type="button"
+                <Button
+                  variant="ghost"
                   onClick={() => setSelectedId(row.id)}
-                  className={`w-full rounded-lg px-2.5 py-2 text-left text-xs ${
-                    row.id === selectedId
-                      ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
-                      : 'hover:bg-slate-50 dark:hover:bg-slate-800'
-                  }`}
+                  aria-pressed={row.id === selectedId}
+                  className={cn(
+                    'h-auto w-full flex-col items-start gap-0 py-2 text-left text-ink',
+                    row.id === selectedId && 'bg-primary-soft hover:bg-primary-soft',
+                  )}
                 >
-                  <span className="font-mono font-semibold">
-                    {row.rmaCode || shortId(row.id)}
+                  <span className="font-mono text-sm font-semibold">
+                    {displayRef(row.rmaCode)}
                   </span>
-                  <span className="mt-0.5 block opacity-70">
+                  <span className="mt-0.5 block text-xs font-normal text-ink-muted">
                     {RETURN_TYPE_LABELS[row.type]
                       ? vi
                         ? RETURN_TYPE_LABELS[row.type]?.vi
                         : RETURN_TYPE_LABELS[row.type]?.en
                       : row.type}
                   </span>
-                </button>
+                </Button>
               </li>
             ))}
           </ul>
           {selected ? (
             <div className="space-y-3">
-              <p className="text-xs text-slate-500">
+              <p className="text-sm text-ink-muted">
                 {RETURN_STATUS_LABELS[selected.status]
                   ? vi
                     ? RETURN_STATUS_LABELS[selected.status]?.vi
                     : RETURN_STATUS_LABELS[selected.status]?.en
                   : selected.status}
                 {' · '}
-                {shortId(selected.orderGroupId)}
+                {displayRef(selected.orderGroupCode)}
               </p>
               <ul className="space-y-2">
                 {selected.items.map((item) => (
                   <li key={item.sellerSku} className="text-sm">
                     <span className="font-mono font-semibold">{item.sellerSku}</span>
-                    <span className="text-slate-500"> × {item.quantity}</span>
+                    <span className="text-ink-muted"> × {item.quantity}</span>
                     {item.reasonLabel ? (
-                      <span className="text-slate-500"> · {item.reasonLabel}</span>
+                      <span className="text-ink-muted"> · {item.reasonLabel}</span>
                     ) : null}
                   </li>
                 ))}
               </ul>
               <GroupSealPhotos groupId={selected.orderGroupId} vi={vi} />
               {mode === 'awaiting_receipt' ? (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void onReceive()}
-                  className="inline-flex h-9 items-center rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white disabled:opacity-50 dark:bg-white dark:text-slate-900"
-                >
-                  {busy ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
+                <Button loading={busy} onClick={() => void onReceive()}>
                   {vi ? 'Đã nhận hàng về kho' : 'Mark received'}
-                </button>
+                </Button>
               ) : (
                 <div className="space-y-3">
                   <ProofPhotoPicker
@@ -455,7 +462,16 @@ export function WarehouseReturnsPanel({
           ) : null}
         </div>
       )}
-    </div>
+      <ConfirmDialog
+        open={confirmRequest !== null}
+        title={vi ? 'SKU đã nằm ở ô khác' : 'SKU already in another bin'}
+        description={confirmRequest?.message ?? ''}
+        confirmLabel={vi ? 'Vẫn nhập vào ô này' : 'Stock this bin'}
+        cancelLabel={vi ? 'Hủy' : 'Cancel'}
+        onConfirm={() => answerConfirm(true)}
+        onCancel={() => answerConfirm(false)}
+      />
+    </Card>
   )
 }
 
@@ -493,98 +509,84 @@ function InspectForm({
       {drafts.map((line, index) => (
         <div key={line.sellerSku} className="grid gap-2 sm:grid-cols-3">
           <p className="self-center font-mono text-xs">{line.sellerSku}</p>
-          <select
+          <Select
+            aria-label={`${vi ? 'Kết quả kiểm' : 'Result'} ${line.sellerSku}`}
             value={line.result}
-            onChange={(event) =>
+            onChange={(value) =>
               setDrafts((current) =>
                 current.map((row, i) =>
-                  i === index
-                    ? {
-                        ...row,
-                        result: event.target.value as InspectDraft['result'],
-                      }
-                    : row,
+                  i === index ? { ...row, result: value as InspectDraft['result'] } : row,
                 ),
               )
             }
-            className="h-9 rounded-lg border border-slate-200 px-2 text-xs dark:border-slate-700 dark:bg-surface-2"
-          >
-            <option value="restock">{vi ? 'Nhập lại ô bán' : 'Restock'}</option>
-            <option value="quarantine">{vi ? 'Cách ly' : 'Quarantine'}</option>
-            <option value="discard">{vi ? 'Loại bỏ' : 'Discard'}</option>
-          </select>
+            options={[
+              { value: 'restock', label: vi ? 'Nhập lại ô bán' : 'Restock' },
+              { value: 'quarantine', label: vi ? 'Cách ly' : 'Quarantine' },
+              { value: 'discard', label: vi ? 'Loại bỏ' : 'Discard' },
+            ]}
+          />
           {line.result === 'restock' ? (
-            <select
+            <Select
+              aria-label={`${vi ? 'Ô nhập lại' : 'Restock bin'} ${line.sellerSku}`}
+              placeholder={vi ? 'Chọn ô' : 'Bin'}
               value={line.binLocationId}
-              onChange={(event) =>
+              onChange={(value) =>
                 setDrafts((current) =>
-                  current.map((row, i) =>
-                    i === index
-                      ? { ...row, binLocationId: event.target.value }
-                      : row,
-                  ),
+                  current.map((row, i) => (i === index ? { ...row, binLocationId: value } : row)),
                 )
               }
-              className="h-9 rounded-lg border border-slate-200 px-2 text-xs dark:border-slate-700 dark:bg-surface-2"
-            >
-              <option value="">{vi ? 'Chọn ô' : 'Bin'}</option>
-              {bins.map((bin) => (
-                <option key={bin.id} value={bin.id}>
-                  {bin.binCode}
-                </option>
-              ))}
-            </select>
+              options={bins.map((bin) => ({ value: bin.id, label: bin.binCode }))}
+            />
           ) : (
             <span />
           )}
         </div>
       ))}
-      <div className="grid gap-2 rounded-lg border border-slate-200 p-2 text-xs dark:border-slate-700">
-        <p className="font-semibold">{vi ? 'Thùng / vật tư hoàn (tuỳ chọn)' : 'Returned packaging (optional)'}</p>
+      <div className="grid gap-2 rounded-md border border-line p-3">
+        <p className="text-sm font-semibold">{vi ? 'Thùng / vật tư hoàn (tuỳ chọn)' : 'Returned packaging (optional)'}</p>
         <div className="flex flex-wrap items-center gap-2">
-          <input
+          <Input
+            aria-label={vi ? 'Mã thùng hoặc vật tư' : 'Material code'}
             value={materialCode}
             onChange={(event) => setMaterialCode(event.target.value.toUpperCase())}
-            placeholder="BOX-M"
-            className="h-8 w-24 rounded-lg border border-slate-200 px-2 font-mono dark:border-slate-700 dark:bg-surface-2"
+            placeholder="CTN-009"
+            controlSize="sm"
+            className="w-28 font-mono"
           />
-          <input
-            type="number"
+          <NumberInput
+            aria-label={vi ? 'Số lượng vật tư hoàn' : 'Material quantity'}
             min={1}
             value={materialQty}
             onChange={(event) => setMaterialQty(Number(event.target.value) || 1)}
-            className="h-8 w-16 rounded-lg border border-slate-200 px-2 dark:border-slate-700 dark:bg-surface-2"
+            controlSize="sm"
+            className="w-20"
           />
-          <select
+          <Select
+            aria-label={vi ? 'Hạng vật tư' : 'Material grade'}
+            controlSize="sm"
+            className="w-20"
             value={materialGrade}
-            onChange={(event) => setMaterialGrade(event.target.value as 'A' | 'B' | 'C')}
-            className="h-8 rounded-lg border border-slate-200 px-2 dark:border-slate-700 dark:bg-surface-2"
-          >
-            <option value="A">A</option>
-            <option value="B">B</option>
-            <option value="C">C</option>
-          </select>
-          <label className="inline-flex items-center gap-1">
-            <input
-              type="checkbox"
-              checked={labelRemoved}
-              onChange={(event) => setLabelRemoved(event.target.checked)}
-            />
-            {vi ? 'Đã gỡ nhãn cũ' : 'Old label removed'}
-          </label>
-          <input
-            type="number"
+            onChange={(value) => setMaterialGrade(value as 'A' | 'B' | 'C')}
+            options={['A', 'B', 'C'].map((grade) => ({ value: grade, label: grade }))}
+          />
+          <Checkbox
+            label={vi ? 'Đã gỡ nhãn cũ' : 'Old label removed'}
+            checked={labelRemoved}
+            onChange={(event) => setLabelRemoved(event.target.checked)}
+          />
+          <NumberInput
+            aria-label={vi ? 'Số lần tái sử dụng trên nắp' : 'Reuse cycle on the lid'}
+            title={vi ? 'Số lần tái sử dụng trên nắp' : 'Reuse cycle on the lid'}
             min={0}
             value={reuseCycle}
             onChange={(event) => setReuseCycle(Number(event.target.value) || 0)}
-            className="h-8 w-16 rounded-lg border border-slate-200 px-2 dark:border-slate-700 dark:bg-surface-2"
-            title={vi ? 'Số lần tái sử dụng trên nắp' : 'Reuse cycle on the lid'}
+            controlSize="sm"
+            className="w-20"
           />
         </div>
       </div>
-      <button
-        type="button"
-        disabled={busy}
+      <Button
+        loading={busy}
         onClick={() => {
           if (drafts.some((line) => line.result === 'restock' && !line.binLocationId)) {
             onError(vi ? 'Nhập lại kho phải chọn ô.' : 'Restock needs a bin.')
@@ -608,11 +610,9 @@ function InspectForm({
             : undefined
           void onSubmit(drafts, packaging)
         }}
-        className="inline-flex h-9 items-center rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white disabled:opacity-50 dark:bg-white dark:text-slate-900"
       >
-        {busy ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
         {vi ? 'Lưu kết quả kiểm' : 'Save inspection'}
-      </button>
+      </Button>
     </div>
   )
 }
@@ -636,38 +636,25 @@ function QuarantineRow({
 }) {
   const [binLocationId, setBinLocationId] = useState('')
   return (
-    <li className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs dark:border-slate-700">
-      <span className="font-mono font-semibold">{line.rmaCode || shortId(line.returnId)}</span>
+    <li className="flex flex-wrap items-center gap-2 rounded-md border border-line px-3 py-2 text-sm">
+      <span className="font-mono font-semibold">{displayRef(line.rmaCode)}</span>
       <span className="font-mono">{line.sellerSku}</span>
       <span>× {line.quantity}</span>
-      <select
+      <Select
+        aria-label={`${vi ? 'Ô nhập lại' : 'Restock bin'} ${line.sellerSku}`}
+        placeholder={vi ? 'Ô nhập lại' : 'Restock bin'}
+        controlSize="sm"
+        className="w-44"
         value={binLocationId}
-        onChange={(event) => setBinLocationId(event.target.value)}
-        className="h-8 rounded-lg border border-slate-200 px-2 dark:border-slate-700 dark:bg-surface-2"
-      >
-        <option value="">{vi ? 'Ô nhập lại' : 'Restock bin'}</option>
-        {bins.map((bin) => (
-          <option key={bin.id} value={bin.id}>
-            {bin.binCode}
-          </option>
-        ))}
-      </select>
-      <button
-        type="button"
-        disabled={busy}
-        onClick={() => void onResolve(line, 'restock', binLocationId)}
-        className="h-8 rounded-lg bg-slate-900 px-2 font-semibold text-white disabled:opacity-50 dark:bg-white dark:text-slate-900"
-      >
+        onChange={setBinLocationId}
+        options={bins.map((bin) => ({ value: bin.id, label: bin.binCode }))}
+      />
+      <Button size="sm" disabled={busy} onClick={() => void onResolve(line, 'restock', binLocationId)}>
         {vi ? 'Nhập lại' : 'Restock'}
-      </button>
-      <button
-        type="button"
-        disabled={busy}
-        onClick={() => void onResolve(line, 'discard', '')}
-        className="h-8 rounded-lg border border-slate-300 px-2 font-semibold disabled:opacity-50"
-      >
+      </Button>
+      <Button variant="secondary" size="sm" disabled={busy} onClick={() => void onResolve(line, 'discard', '')}>
         {vi ? 'Loại bỏ' : 'Discard'}
-      </button>
+      </Button>
     </li>
   )
 }

@@ -12,6 +12,7 @@ import { PackagingMovement, PackagingMovementSchema } from '../packaging-materia
 import { LoginAuditLog, LoginAuditLogSchema } from '../auth/schemas/login-audit-log.schema';
 import { User, UserSchema } from '../users/schemas/user.schema';
 import { Order, OrderSchema } from '../orders/schemas/order.schema';
+import { OrderGroup, OrderGroupSchema } from '../order-groups/schemas/order-group.schema';
 import { HistoryController } from './history.controller';
 import { HistoryService } from './history.service';
 
@@ -32,6 +33,7 @@ import { HistoryService } from './history.service';
       { name: LoginAuditLog.name, schema: LoginAuditLogSchema },
       { name: User.name, schema: UserSchema },
       { name: Order.name, schema: OrderSchema },
+      { name: OrderGroup.name, schema: OrderGroupSchema },
     ]),
   ],
   controllers: [HistoryController],

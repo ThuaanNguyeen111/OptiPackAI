@@ -86,6 +86,8 @@ describe('WarehouseService — bố cục kho mới K2', () => {
       assignmentModel.findOne.mockReturnValue({ lean: jest.fn().mockResolvedValue({ _id: assignmentId, bin_location_id: binId, quantity_on_hand: 25 }) });
       binModel.findById.mockReturnValue({ lean: jest.fn().mockResolvedValue({ _id: binId, bin_code: 'KA-D1-P02-T01-1', capacity: 30 }) });
       assignmentModel.aggregate.mockResolvedValue([{ total: 25 }]);
+      // AOFP-368 — ô chỉ có đúng mã này (kiểm "1 ô 1 mã" không chặn).
+      assignmentModel.find.mockReturnValue({ select: () => ({ session: () => ({ lean: () => Promise.resolve([]) }) }) });
     });
 
     it('25 + 10 > 30 -> 409 WH_BIN_OVER_CAPACITY, không cộng', async () => {

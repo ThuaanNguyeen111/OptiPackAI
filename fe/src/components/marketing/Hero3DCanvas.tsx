@@ -546,6 +546,8 @@ export function Hero3DCanvas({
     setPaused(false)
     setPacked(false)
     setCompleted(false)
+    // Chỉ phát lại khi replayToken đổi; setPaused được tạo mới ở mỗi lần render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [replayToken])
 
   function handleReplayPause() {
@@ -563,7 +565,7 @@ export function Hero3DCanvas({
     <div
       className={`relative w-full overflow-hidden ${
         framed
-          ? `rounded-xl border border-hairline backdrop-blur-sm ${
+          ? `rounded-xl border border-line backdrop-blur-sm ${
               isDark
                 ? 'bg-[#1a2030]/80 shadow-[0_0_48px_rgba(129,140,248,0.18)]'
                 : 'bg-[#eef1f6] shadow-[0_0_32px_rgba(99,102,241,0.12)]'
@@ -596,13 +598,13 @@ export function Hero3DCanvas({
       ) : null}
 
       {packed && showLabel ? (
-        <p className="pointer-events-none absolute bottom-10 left-1/2 z-20 -translate-x-1/2 rounded-md border border-hairline bg-surface-1/70 px-3 py-1 text-[11px] font-medium text-ink">
+        <p className="pointer-events-none absolute bottom-10 left-1/2 z-20 -translate-x-1/2 rounded-md border border-line bg-surface/70 px-3 py-1 text-[11px] font-medium text-ink">
           📦 Tối ưu không gian: 92% • Đã xếp gọn 5/5 SKU
         </p>
       ) : null}
 
       {completed && showLabel ? (
-        <p className="pointer-events-none absolute bottom-16 left-1/2 z-20 -translate-x-1/2 rounded-md border border-hairline bg-surface-1/70 px-3 py-1 text-[11px] font-medium text-ink">
+        <p className="pointer-events-none absolute bottom-16 left-1/2 z-20 -translate-x-1/2 rounded-md border border-line bg-surface/70 px-3 py-1 text-[11px] font-medium text-ink">
           ✅ Đã đóng gói hoàn tất (Box Sealed)
         </p>
       ) : null}

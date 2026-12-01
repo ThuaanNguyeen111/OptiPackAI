@@ -1,0 +1,73 @@
+@startuml connect_marketplace_shop
+' Source: marketplace-integration.controller.ts (connect, callback)
+'         marketplace-integration.service.ts (createConnectUrl, handleOAuthCallback, saveConnectedShop)
+title Sequence Diagram <U+2013> Connect Marketplace Shop
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam sequenceMessageAlign center
+autonumber "0:"
+
+actor "Admin" as Admin
+participant "Marketplace Connection Screen" as UI
+participant "MarketplaceIntegrationController" as Ctrl
+participant "MarketplaceIntegrationService" as Svc
+participant "LazadaAdapter / AurelleAdapter" as Adapter
+participant "MarketplaceOAuthState" as State
+participant "MarketplaceShop" as Shop
+participant "Marketplace\n(Lazada / AURELLE)" as Mkt
+
+Admin -> UI : Connect shop
+activate UI
+UI -> Ctrl : GET /marketplace/{platform}/connect
+activate Ctrl
+Ctrl -> Svc : createConnectUrl(platform, adminId)
+activate Svc
+Svc -> State : create(state, adminId, platform)
+Svc -> Adapter : buildAuthorizationUrl(state)
+Adapter --> Svc : authUrl
+Svc --> Ctrl : authUrl
+deactivate Svc
+Ctrl --> UI : 200 OK (authUrl)
+deactivate Ctrl
+UI -> Mkt : Redirect to authUrl
+deactivate UI
+
+Admin -> Mkt : Authorize
+activate Mkt
+Mkt -> Ctrl : GET /marketplace/{platform}/callback
+deactivate Mkt
+activate Ctrl
+Ctrl -> Svc : handleOAuthCallback(platform, code, state)
+activate Svc
+Svc -> State : findOneAndDelete(state)
+State --> Svc : stateRecord
+
+alt state invalid
+  Svc --> Ctrl : OAUTH_STATE_INVALID
+  Ctrl --> UI : 302 Redirect
+else state valid
+  Svc -> Adapter : exchangeCodeForToken(code)
+  activate Adapter
+  Adapter -> Mkt : Request token
+  Mkt --> Adapter : accessToken, refreshToken, shopId
+  Adapter --> Svc : tokenResult
+  deactivate Adapter
+  alt token exchange failed
+    Svc --> Ctrl : TOKEN_EXCHANGE_FAILED
+    Ctrl --> UI : 302 Redirect
+  else token received
+    Svc -> Svc : encryptToken(accessToken, refreshToken)
+    Svc -> Shop : findOneAndUpdate(upsert, isActive = true)
+    Shop --> Svc : shop
+    Svc --> Ctrl : shop
+    Ctrl --> UI : 302 Redirect
+  end
+end
+deactivate Svc
+deactivate Ctrl
+activate UI
+UI --> Admin : Show result
+deactivate UI
+@enduml

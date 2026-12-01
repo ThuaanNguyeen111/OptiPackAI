@@ -50,6 +50,11 @@ export class ListOrderGroupsQueryDto {
   @IsIn(['true', 'false'], { message: 'packing_blocked chỉ nhận true/false' })
   packing_blocked?: 'true' | 'false';
 
+  @ApiPropertyOptional({ enum: ['true', 'false'], description: 'true = ẩn nhóm đơn dữ liệu mẫu.' })
+  @IsOptional()
+  @IsIn(['true', 'false'], { message: 'hide_demo chỉ nhận true/false' })
+  hide_demo?: 'true' | 'false';
+
   @ApiPropertyOptional({
     description:
       '22/10/2026 — tìm nhóm: mã nhóm đủ 24 ký tự, ĐUÔI mã nhóm (4–23 ký tự hex, như màn kho/đóng gói hiện) hoặc mã đơn sàn / mã đơn AURELLE (khớp chính xác).',

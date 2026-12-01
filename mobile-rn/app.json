@@ -1,0 +1,36 @@
+{
+  "expo": {
+    "name": "OptiPack",
+    "slug": "optipack-mobile",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/brand/optipack-mark.png",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "vn.optipack.optipackMobile.rn"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#0F766E",
+        "foregroundImage": "./assets/brand/optipack-mark.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "package": "vn.optipack.optipack_mobile.rn"
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "bundler": "metro"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-status-bar",
+      "expo-font",
+      "expo-secure-store"
+    ],
+    "scheme": "optipack",
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

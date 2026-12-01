@@ -1,0 +1,64 @@
+@startuml place_order_aurelle
+' Source: storefront.controller.ts (POST /storefront/orders/checkout)
+'         storefront-orders.service.ts (checkout)
+'         aurelle-webhook.publisher.ts (notifyOrderChanged, signAurelleWebhook)
+' StorefrontOrder column also covers its StorefrontOrderItem and StorefrontPayment records (8-column limit).
+title Sequence Diagram <U+2013> Place Order (AURELLE Website)
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam sequenceMessageAlign center
+autonumber "0:"
+
+actor "Customer" as Customer
+participant "Checkout Screen" as UI
+participant "StorefrontController" as Ctrl
+participant "StorefrontOrdersService" as Svc
+participant "StorefrontProductVariant" as Variant
+participant "StorefrontInventoryStock" as Stock
+participant "StorefrontOrder\n(items, payment)" as Order
+participant "AurelleWebhookPublisher" as Pub
+
+Customer -> UI : Place order
+activate UI
+UI -> Ctrl : POST /storefront/orders/checkout
+activate Ctrl
+Ctrl -> Svc : checkout(customerId, dto)
+activate Svc
+Svc -> Order : findOne(customerId, clientOrderId)
+Order --> Svc : order / null
+alt clientOrderId already used
+  Svc --> Ctrl : existing order
+  Ctrl --> UI : 201 Created
+else new order
+  Svc -> Variant : find(variantIds, isActive)
+  Variant --> Svc : variants
+  Svc -> Stock : find(variantIds)
+  Stock --> Svc : stocks
+  alt variant unavailable or not enough stock
+    Svc --> Ctrl : VARIANT_UNAVAILABLE / OUT_OF_STOCK
+    Ctrl --> UI : 400 Bad Request
+  else express not available
+    Svc --> Ctrl : EXPRESS_UNAVAILABLE
+    Ctrl --> UI : 400 Bad Request
+  else order valid
+    Svc -> Svc : calculateOrderTotal(subtotal, deliveryOption)
+    Svc -> Order : create(order, publicOrderId, items, payment = pending)
+    loop each item
+      Svc -> Stock : $inc reservedQuantity
+    end
+    Svc ->> Pub : notifyOrderChanged(publicOrderId, status)
+    activate Pub
+    Pub -> Pub : signAurelleWebhook(appKey, appSecret, body)
+    Pub ->] : POST /marketplace/webhooks/aurelle
+    deactivate Pub
+    Svc --> Ctrl : order
+    Ctrl --> UI : 201 Created
+  end
+end
+deactivate Svc
+deactivate Ctrl
+UI --> Customer : Show result
+deactivate UI
+@enduml

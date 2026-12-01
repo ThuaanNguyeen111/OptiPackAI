@@ -1,0 +1,80 @@
+@startuml send_notification
+' Source: notifications.service.ts (notify, sendEmailAsync, sendPushAsync, unreadCount, listForUser, markAsRead)
+'         push/push-policy.ts (shouldPush), push/push.service.ts (sendToUsers)
+'         notifications.controller.ts (GET /notifications, GET /notifications/unread-count, PATCH /notifications/{id}/read)
+' The calling business service is drawn as the incoming edge (8-column limit).
+title Sequence Diagram <U+2013> Send and Read Notification
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam sequenceMessageAlign center
+autonumber "0:"
+
+actor "Staff" as Staff
+participant "Notification Bell" as UI
+participant "NotificationsController" as Ctrl
+participant "NotificationsService" as Svc
+participant "Notification" as Noti
+participant "User" as User
+participant "MailService" as Mail
+participant "PushService" as Push
+
+[-> Svc : notify(recipient, type, title, message)
+activate Svc
+Svc -> Noti : create(channelsSent = in_app)
+Noti --> Svc : notification
+[<-- Svc : notification
+par email
+  Svc ->> Svc : sendEmailAsync()
+  Svc -> User : find(recipients)
+  User --> Svc : emails
+  Svc -> Mail : sendNotificationEmail(to, title, message)
+  Svc -> Noti : $addToSet channelsSent = email
+else push
+  Svc ->> Svc : sendPushAsync()
+  opt shouldPush
+    Svc -> User : find(recipients, isActive)
+    User --> Svc : userIds
+    Svc -> Push : sendToUsers(userIds, title, body)
+    Svc -> Noti : $addToSet channelsSent = push
+  end
+end
+deactivate Svc
+
+loop polling
+  UI -> Ctrl : GET /notifications/unread-count
+  activate Ctrl
+  Ctrl -> Svc : unreadCount(userId, role)
+  Svc -> Noti : countDocuments(unread)
+  Noti --> Svc : count
+  Svc --> Ctrl : count
+  Ctrl --> UI : 200 OK
+  deactivate Ctrl
+end
+Staff -> UI : Open bell
+activate UI
+UI -> Ctrl : GET /notifications
+activate Ctrl
+Ctrl -> Svc : listForUser(userId, role)
+Svc -> Noti : find(userId, role)
+Noti --> Svc : notifications
+Svc --> Ctrl : notifications
+Ctrl --> UI : 200 OK
+deactivate Ctrl
+Staff -> UI : Click a notification
+UI -> Ctrl : PATCH /notifications/{id}/read
+activate Ctrl
+Ctrl -> Svc : markAsRead(id, userId, role)
+alt not own notification
+  Svc --> Ctrl : NOT_FOUND
+  Ctrl --> UI : 404 Not Found
+else own notification
+  Svc -> Noti : update(isRead = true)
+  Svc --> Ctrl : notification
+  Ctrl --> UI : 200 OK
+  UI --> Staff : Open related item
+end
+deactivate Ctrl
+deactivate UI
+@enduml

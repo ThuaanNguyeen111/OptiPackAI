@@ -404,7 +404,7 @@ export class MasterSkusService {
    * thì gỡ nhãn các dòng tồn (đều đã = 0) để quay về cách tính theo SKU sàn.
    */
   async deleteMapping(id: string): Promise<void> {
-    if (!Types.ObjectId.isValid(id)) this.fail(E.MAPPING_NOT_FOUND, `"${id}" không đúng định dạng ObjectId.`, HttpStatus.BAD_REQUEST);
+    if (!Types.ObjectId.isValid(id)) this.fail(E.MAPPING_NOT_FOUND, 'Mã không hợp lệ.', HttpStatus.BAD_REQUEST);
     const mapping = await this.mappingModel.findById(id);
     if (!mapping) this.fail(E.MAPPING_NOT_FOUND, 'Không tìm thấy liên kết.', HttpStatus.NOT_FOUND);
     const pooled = await this.pooledUnits(mapping.master_sku);
