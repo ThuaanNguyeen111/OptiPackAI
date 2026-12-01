@@ -256,10 +256,12 @@ export class PackagingMaterialService {
   // CRUD danh mục
   // ------------------------------------------------------------------
 
-  async list(activeOnly: boolean): Promise<PackagingMaterialDocument[]> {
+  /** `warehouseId` (AOFP-373) = tồn tại kho đó; bỏ trống = tổng mọi kho. */
+  async list(activeOnly: boolean, warehouseId?: string): Promise<PackagingMaterialDocument[]> {
     const query: Record<string, unknown> = { kind: 'cushioning' };
     if (activeOnly) query.is_active = true;
-    return this.materialModel.find(query).sort({ code: 1 });
+    const docs = await this.materialModel.find(query).sort({ code: 1 });
+    return warehouseId ? this.materialsService.applyStockAt(docs, warehouseId) : docs;
   }
 
   async create(dto: CreatePackagingMaterialDto): Promise<PackagingMaterialDocument> {

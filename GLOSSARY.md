@@ -38,6 +38,18 @@ _Tránh_: phiếu nhập kho NCC, receipt (trong UI)
 Số hàng đã hứa cho nhóm đơn đang chờ lấy, tính theo SKU × kho (không theo ô); hàng giữ chỗ không bán hay hứa cho đơn khác.
 _Tránh_: allocated, khoá tồn
 
+**Vật tư**:
+Một loại đồ dùng để đóng gói (thùng carton, túi niêm phong, vật liệu chống sốc, túi zip), có mã cố định như `CTN-003`; thông tin vật tư dùng chung cho mọi kho.
+_Tránh_: vật liệu (khi nói về một mã cụ thể), material (trong UI)
+
+**Tồn vật tư**:
+Số lượng của một vật tư tại một kho, chia ba ngăn: mới, tái sử dụng, nội bộ. Đóng gói chỉ lấy tồn vật tư của kho đang đóng nhóm đơn đó.
+_Tránh_: tồn vật liệu, stock (trong UI)
+
+**Chuyển kho vật tư**:
+Đưa một số vật tư từ kho này sang kho khác, không kèm phiếu nhà cung cấp; tổng tồn vật tư mọi kho không đổi.
+_Tránh_: điều chuyển, nhập kho nội bộ
+
 ## Lấy hàng
 
 **Lượt lấy**:

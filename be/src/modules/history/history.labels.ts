@@ -89,4 +89,6 @@ export const PACKAGING_MOVE_LABELS: Record<string, string> = {
   internal_use: 'Dùng nội bộ',
   discard: 'Loại bỏ vật liệu',
   waste: 'Hao hụt',
+  transfer_out: 'Chuyển vật liệu sang kho khác',
+  transfer_in: 'Nhận vật liệu từ kho khác',
 };

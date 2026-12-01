@@ -12,6 +12,7 @@ import { AppException } from '../../common/exceptions/app-exception';
 import { PACKAGING_ERROR_CODES } from './packaging.errors';
 import { ReceiptOcrService } from '../receipt-ocr/receipt-ocr.service';
 import { materialIntakeFields, NOT_CHECKED, requireMaterialPhotos } from '../receipt-ocr/receipt-ocr.util';
+import { PackagingStockLedger } from '../packaging-materials/packaging-stock.ledger';
 
 /**
  * CRUD danh mục túi zip (21/09/2026). Ngừng dùng = xóa mềm (Rule #8);
@@ -28,11 +29,18 @@ export class PackagingBagService {
     @Optional() private readonly stockAlerts?: PackagingStockAlertService,
     // 11/11/2026 — ảnh phiếu NCC + OCR đối chiếu khi nhập túi. @Optional để spec cũ không vỡ.
     @Optional() private readonly receiptOcr?: ReceiptOcrService,
+    // AOFP-373 — tồn túi theo kho; `quantity_on_hand` là tổng mọi kho. @Optional: spec cũ dùng tổng.
+    @Optional() private readonly ledger?: PackagingStockLedger,
   ) {}
 
-  async list(activeOnly: boolean): Promise<PackagingBagDocument[]> {
+  /** `warehouseId` (AOFP-373) = tồn tại kho đó (ghi đè quantity_on_hand trong bộ nhớ, không lưu); trống = tổng. */
+  async list(activeOnly: boolean, warehouseId?: string): Promise<PackagingBagDocument[]> {
     const query = activeOnly ? { is_active: true } : {};
-    return this.bagModel.find(query).sort({ code: 1 });
+    const bags = await this.bagModel.find(query).sort({ code: 1 });
+    if (!warehouseId || !this.ledger) return bags;
+    const counts = await this.ledger.countsAt(await this.ledger.resolveWarehouse(warehouseId), bags.map((b) => b.code));
+    for (const b of bags) b.quantity_on_hand = counts.get(b.code)?.qty_new ?? 0;
+    return bags;
   }
 
   /** Tên túi theo mã (kể cả túi đã ngừng dùng) — dùng cho hướng dẫn đóng gói. */
@@ -141,15 +149,24 @@ export class PackagingBagService {
     const intake = this.receiptOcr
       ? await this.receiptOcr.prepareMaterialIntake(current.code, dto.quantity, dto)
       : { fields: materialIntakeFields(photos, dto.supplier, NOT_CHECKED), mismatch: null };
+    const warehouseId = this.ledger ? await this.ledger.resolveWarehouse(dto.warehouse_id) : null;
     const session = await this.bagModel.db.startSession();
     try {
       let updated = null as PackagingBagDocument | null;
+      let balanceAfter = 0;
       await session.withTransaction(async () => {
-        updated = await this.bagModel.findByIdAndUpdate(
-          id,
-          { $inc: { quantity_on_hand: dto.quantity } },
-          { returnDocument: 'after', session },
-        );
+        if (this.ledger && warehouseId) {
+          await this.ledger.put(session, warehouseId, current.code, 'qty_new', dto.quantity, 'bag');
+          updated = await this.bagModel.findById(id).session(session);
+          balanceAfter = (await this.ledger.counts(warehouseId, current.code, session)).qty_new;
+        } else {
+          updated = await this.bagModel.findByIdAndUpdate(
+            id,
+            { $inc: { quantity_on_hand: dto.quantity } },
+            { returnDocument: 'after', session },
+          );
+          balanceAfter = updated?.quantity_on_hand ?? 0;
+        }
         if (!updated) return;
         await this.movementModel.create(
           [
@@ -163,7 +180,8 @@ export class PackagingBagService {
               ref_id: null,
               note: dto.note?.trim() ? dto.note.trim() : null,
               actor_id: userId,
-              balance_after: updated.quantity_on_hand,
+              warehouse_id: warehouseId,
+              balance_after: balanceAfter,
               created_at: new Date(),
               ...intake.fields,
             },
@@ -203,6 +221,8 @@ export class PackagingBagService {
   }> {
     const consumed = new Map<string, { code: string; name: string; before: number; after: number; reorderLevel: number }>();
     const shortfalls: { parcelNo: number; code: string; missing: number }[] = [];
+    // AOFP-373 — trừ túi ở kho đang đóng gói nhóm này.
+    const warehouseId = this.ledger && needs.some((n) => n.quantity > 0) ? await this.ledger.warehouseOfGroup(ref.groupId, session) : null;
     for (const need of needs) {
       if (need.quantity <= 0) continue;
       const bag = await this.bagModel.findOne({ code: need.code }).session(session);
@@ -210,23 +230,29 @@ export class PackagingBagService {
         shortfalls.push({ parcelNo: need.parcelNo, code: need.code, missing: need.quantity });
         continue;
       }
-      const take = Math.min(need.quantity, bag.quantity_on_hand);
+      // lần đọc nào cũng thấy số đã trừ ở các dòng trước (cùng giao dịch)
+      const onHand = this.ledger && warehouseId ? (await this.ledger.counts(warehouseId, bag.code, session)).qty_new : bag.quantity_on_hand;
+      const take = Math.min(need.quantity, onHand);
       let taken = 0;
       if (take > 0) {
-        const ok = await this.bagModel.updateOne(
-          { _id: bag._id, quantity_on_hand: { $gte: take } },
-          { $inc: { quantity_on_hand: -take } },
-          { session },
-        );
-        if (ok.modifiedCount === 1) taken = take;
+        if (this.ledger && warehouseId) {
+          if (await this.ledger.take(session, warehouseId, bag.code, 'qty_new', take, 'bag')) taken = take;
+        } else {
+          const ok = await this.bagModel.updateOne(
+            { _id: bag._id, quantity_on_hand: { $gte: take } },
+            { $inc: { quantity_on_hand: -take } },
+            { session },
+          );
+          if (ok.modifiedCount === 1) taken = take;
+        }
       }
       if (taken > 0) {
-        const before = consumed.get(bag.code)?.before ?? bag.quantity_on_hand;
+        const before = consumed.get(bag.code)?.before ?? onHand;
         consumed.set(bag.code, {
           code: bag.code,
           name: bag.name,
           before,
-          after: bag.quantity_on_hand - taken, // lần đọc nào cũng thấy số đã trừ ở các dòng trước (cùng giao dịch)
+          after: onHand - taken,
           reorderLevel: bag.reorder_level,
         });
         await this.movementModel.create(
@@ -243,7 +269,8 @@ export class PackagingBagService {
               actor_id: actorId,
               packing_plan_id: ref.planId,
               parcel_no: need.parcelNo,
-              balance_after: bag.quantity_on_hand - taken,
+              warehouse_id: warehouseId,
+              balance_after: onHand - taken,
               created_at: new Date(),
             },
           ],

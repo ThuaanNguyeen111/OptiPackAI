@@ -189,7 +189,8 @@ export function WarehouseReturnsPanel({
               }
             : {}),
         })),
-        ...(packaging && packaging.length > 0 ? { packaging } : {}),
+        // AOFP-373 — thùng/vật tư thu hồi vào đúng kho đang nhận hàng hoàn.
+        ...(packaging && packaging.length > 0 ? { packaging: packaging.map((p) => ({ ...p, warehouse_id: warehouseId || undefined })) } : {}),
         photo_urls: photoUrls,
       })
     }
