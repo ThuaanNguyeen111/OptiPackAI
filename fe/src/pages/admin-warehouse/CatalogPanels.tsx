@@ -37,6 +37,7 @@ import {
 import { listCategories, openWarehouseDocument, skuLabelsDocumentPath } from '../../api/warehouse.api'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
+import { ModelPicker } from '../../components/packing/ModelPicker'
 import { Checkbox } from '../../components/ui/Choice'
 import { Modal } from '../../components/ui/Modal'
 import { Select } from '../../components/ui/Select'
@@ -1067,6 +1068,7 @@ function PackagingProfileForm({
   const [outer, setOuter] = useState<OuterRequirement | ''>(row?.outerRequirement ?? '')
   const [gsm, setGsm] = useState(row?.fabricGsm != null ? String(row.fabricGsm) : '')
   const [saved, setSaved] = useState<ProductMasterRow | null>(null)
+  const [modelId, setModelId] = useState<string | null>(row?.modelId ?? null)
   const canFold = FOLDABLE_CATEGORIES.has(category)
   // AOFP-318 — quần áo (6 loại gập được) có ô GSM và được bỏ trống độ dày.
   const garment = canFold
@@ -1088,6 +1090,7 @@ function PackagingProfileForm({
           return
         }
         if (gsmValue !== null && !Number.isFinite(gsmValue)) return
+        if (!modelId) return
         setSaved(null)
         void onSave({
           length_cm: length,
@@ -1103,6 +1106,7 @@ function PackagingProfileForm({
           zip_bag_folded: zipBag.trim() !== '' && zipFolded,
           can_fold_in_half: canFold ? fold : false,
           outer_requirement: outer === '' ? null : outer,
+          model_id: modelId,
         }).then((result) => {
           if (!result) return
           setSaved(result)
@@ -1205,7 +1209,16 @@ wrapperClassName="sm:col-span-2" value={zipBag} onChange={(e) => setZipBag(e.tar
           </span>
         )}
       </div>
-      <Button type="submit" loading={busy}>
+      <ModelPicker
+        vi={vi}
+        productMasterId={row.id}
+        sellerSku={row.sellerSku}
+        category={category}
+        dimsCm={[Number(lengthCm) || 0, Number(widthCm) || 0, Number(heightCm) || 0]}
+        value={modelId}
+        onChange={setModelId}
+      />
+      <Button type="submit" loading={busy} disabled={!modelId}>
         {vi ? 'Lưu hồ sơ' : 'Save profile'}
       </Button>
       {saved ? (

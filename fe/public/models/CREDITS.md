@@ -8,10 +8,10 @@ Cột "Thông tin trong file" đọc từ phần `asset` của file GLB. Cột "
 
 | File | Dùng cho | Thông tin trong file | Nguồn | Giấy phép |
 | --- | --- | --- | --- | --- |
-| `sampleS.glb` | Thùng `BOX-S` | Xuất từ Blender (glTF I/O 5.2.41); node `carton_*_box` + 4 nắp `flap_*` | | |
-| `sampleM.glb` | Thùng `BOX-M` | Như trên | | |
-| `sampleL.glb` | Thùng `BOX-L` | Như trên | | |
-| `sampleLT.glb` | Thùng `BOX-LT` | Như trên | | |
+| `sampleS.glb` | Thùng `CTN-003` (mã cũ `BOX-S`) | Xuất từ Blender (glTF I/O 5.2.41); node `carton_*_box` + 4 nắp `flap_*` | | |
+| `sampleM.glb` | Thùng `CTN-009` (mã cũ `BOX-M`) | Như trên | | |
+| `sampleL.glb` | Thùng `CTN-011` (mã cũ `BOX-L`) | Như trên | | |
+| `sampleLT.glb` | Thùng `CTN-010` (mã cũ `BOX-LT`) | Như trên | | |
 | `polo.glb` | Không dùng từ 01/11/2026 (loại `shirt` chuyển sang `somi.glb`) | Xuất từ Blender; có khung xương, clip `PackPolo` khoảng 21 s; kèm node tay, túi zip, túi nilon, băng keo, nhãn (ẩn khi đặt vào thùng). Mesh áo đã giảm xuống khoảng 18 nghìn tam giác | | |
 | `tshirt.glb` | `t_shirt` | Dựng lại từ `polo.glb` (bỏ cổ polo, hàng nút, túi ngực; cổ tròn có viền bo); clip `PackTshirt`; cùng cấu trúc `polo.glb` | | |
 | `somi.glb` | `productCategory = shirt` | Bản `tshirt.glb` cũ (áo sơ mi dài tay, clip `PackShirt`); mesh áo đã giảm xuống khoảng 18 nghìn tam giác; thêm node `shirt_card` (bìa cứng 210×247 mm sau lưng áo, tự dựng bằng Blender) | | |
@@ -50,3 +50,17 @@ Tự dựng bằng Blender 5.2 từ script `fe/blender/make_packing_materials.py
 | `materials/tissue_paper.glb` | `tissue_paper` — giấy lót | 250 × 180 mm | Chồng 3 tờ gợn sóng |
 | `materials/tape_roll.glb` | Băng keo dán thùng (không có trong danh mục vật tư) | ⌀ 76 × 48 mm | Cuộn băng keo, lõi giấy |
 | `materials/accessory_case.glb` | `productCategory = accessory` (kính + hộp kính) | Hộp 165 × 62 × 58 mm | Tự dựng bằng Blender 5.2, không dùng asset ngoài; không giữ script dựng, muốn sửa thì mở file `.glb` trong Blender. Có kính (gọng, 2 tròng, càng gập được) và hộp cứng (thân, nắp bản lề, khoá gài). Clip `PackGlasses` 7,2 s: mở nắp → gập càng → nhấc kính nằm ngang → hạ vào hộp → đóng nắp. Sau đó bọc xốp hơi + dán băng keo trước khi đặt vào thùng. Cuối clip kính nằm trong hộp đóng kín |
+
+## Khung phụ kiện cụ thể (`accessories/`, 01/12/2026)
+
+Tự dựng bằng three.js từ script `fe/scripts/make-accessory-models.mjs`, không dùng asset ngoài, không có clip. Đơn vị mét, trục Y hướng lên, đáy ở y = 0. Chạy `node fe/scripts/make-accessory-models.mjs` để dựng lại. Nạp vào thư viện bằng `be/scripts/seed-accessory-models.ts`; AI "Dựng từ mô tả" chọn theo `be/src/modules/product-models/accessory-frames.ts`.
+
+| File | Khung | Khối bao |
+| --- | --- | --- |
+| `accessories/cap.glb` | Mũ lưỡi trai | 198 × 125 × 286 mm |
+| `accessories/bucket_hat.glb` | Mũ vành / bucket | 310 × 96 × 310 mm |
+| `accessories/sandals.glb` | Dép / sandal (2 chiếc) | 228 × 72 × 278 mm |
+| `accessories/wallet.glb` | Ví / bóp | 121 × 23 × 96 mm |
+| `accessories/belt.glb` | Thắt lưng (cuộn) | 119 × 38 × 111 mm |
+| `accessories/scarf.glb` | Khăn (gấp) | 206 × 27 × 143 mm |
+| `accessories/socks.glb` | Tất / vớ (2 đôi cuộn) | 102 × 45 × 111 mm |
