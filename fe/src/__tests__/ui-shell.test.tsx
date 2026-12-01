@@ -76,13 +76,30 @@ describe('nhóm Thiết lập của Admin', () => {
 
     fireEvent.click(toggle())
     expect(screen.getByRole('link', { name: 'Phân quyền' })).toBeTruthy()
-    expect(localStorage.getItem('optipack-nav-setup-open')).toBe('1')
+    expect(JSON.parse(localStorage.getItem('optipack-nav-groups') ?? '{}')).toEqual({ setup: true })
   })
 
   it('đang ở trang trong nhóm thì tự mở', () => {
     shell(UserRole.ADMIN, <Sidebar />, '/app/admin/roles')
     expect(toggle().getAttribute('aria-expanded')).toBe('true')
     expect(screen.getByRole('link', { name: 'Phân quyền' }).getAttribute('aria-current')).toBe('page')
+  })
+
+  it('nhóm việc hằng ngày mở sẵn, đóng được như Thiết lập', () => {
+    shell(UserRole.ADMIN, <Sidebar />, '/app')
+    const orders = screen.getByRole('button', { name: 'Đơn hàng' })
+    expect(orders.getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByRole('link', { name: 'Trả hàng' })).toBeTruthy()
+
+    fireEvent.click(orders)
+    expect(orders.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByRole('link', { name: 'Trả hàng' })).toBeNull()
+  })
+
+  it('cuối menu là Thiết lập rồi tới Lịch sử thao tác', () => {
+    const groups = buildNav(UserRole.ADMIN, null)
+    expect(groups.slice(-2).map((g) => g.id)).toEqual(['setup', 'history'])
+    expect(groups.filter((g) => g.label).every((g) => g.icon)).toBe(true)
   })
 
   it('menu thu gọn hiện đủ mọi mục, kể cả mục thiết lập', () => {

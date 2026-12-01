@@ -334,11 +334,6 @@ export function ReturnsPage({
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto portal-gutter py-6">
         <div className="mx-auto flex h-full w-full max-w-7xl flex-col">
           <PageHeader className="mb-4" title={vi ? 'Phiếu trả hàng' : 'Return requests'} />
-          <p className="mb-4 rounded-lg border border-line bg-surface-alt px-4 py-3 text-sm text-ink-soft">
-            {vi
-              ? 'Phiếu trả/đổi do khách gửi trên website AURELLE và tự hiện ở đây. Giao thất bại thì hệ thống tự tạo phiếu trả hàng.'
-              : 'Return/exchange requests are submitted by customers on the AURELLE website and appear here automatically. Failed deliveries create a return slip automatically.'}
-          </p>
 
           <div className="flex min-h-0 flex-1 flex-col gap-4 lg:flex-row lg:items-stretch">
           <section className="owner-panel flex h-full min-h-[550px] min-w-0 flex-1 flex-col overflow-hidden rounded-lg">

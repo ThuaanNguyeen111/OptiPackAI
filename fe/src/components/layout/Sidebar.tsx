@@ -1,7 +1,7 @@
 /** B1–B2 — một menu bên dùng chung cho mọi vai trò. Danh mục ở `lib/nav-config.ts`. */
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
-import { ChevronRight, PanelLeftClose, PanelLeftOpen, Settings, X } from 'lucide-react'
+import { ChevronRight, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
 import { listMarketplaceShops } from '../../api/marketplace.api'
 import { useAuth } from '../../context/use-auth'
@@ -97,28 +97,37 @@ function NavCount({ count, collapsed }: { count: number; collapsed: boolean }) {
   )
 }
 
-const SETUP_OPEN_KEY = 'optipack-nav-setup-open'
+const OPEN_GROUPS_KEY = 'optipack-nav-groups'
 
 function containsPath(group: NavGroup, pathname: string): boolean {
   return group.items.some((item) => pathname === item.to || (!item.end && pathname.startsWith(`${item.to}/`)))
 }
 
-/** Đóng/mở nhóm ít dùng: nhớ lựa chọn của người dùng, và tự mở khi chuyển tới một trang trong nhóm. */
-function useCollapsibleGroup(group: NavGroup | undefined): { open: boolean; toggle: () => void } {
+function readOpenGroups(): Record<string, boolean> {
+  try {
+    return JSON.parse(localStorage.getItem(OPEN_GROUPS_KEY) ?? '{}') as Record<string, boolean>
+  } catch {
+    return {}
+  }
+}
+
+/** Đóng/mở từng nhóm: nhớ lựa chọn của người dùng, và tự mở khi chuyển tới một trang trong nhóm. */
+function useOpenGroups(groups: NavGroup[]): { isOpen: (group: NavGroup) => boolean; toggle: (group: NavGroup) => void } {
   const { pathname } = useLocation()
-  const inside = group ? containsPath(group, pathname) : false
-  const [state, setState] = useState(() => ({
-    pathname,
-    open: inside || localStorage.getItem(SETUP_OPEN_KEY) === '1',
-  }))
-  if (state.pathname !== pathname) setState({ pathname, open: inside || state.open })
-  const toggle = useCallback(() => {
-    setState((prev) => {
-      localStorage.setItem(SETUP_OPEN_KEY, prev.open ? '0' : '1')
-      return { ...prev, open: !prev.open }
-    })
-  }, [])
-  return { open: state.open, toggle }
+  const openInside = (choices: Record<string, boolean>) => {
+    const active = groups.find((group) => group.label && containsPath(group, pathname))
+    return active ? { ...choices, [active.id]: true } : choices
+  }
+  const [state, setState] = useState(() => ({ pathname, choices: openInside(readOpenGroups()) }))
+  if (state.pathname !== pathname) setState({ pathname, choices: openInside(state.choices) })
+
+  const isOpen = (group: NavGroup) => state.choices[group.id] ?? !group.defaultClosed
+  const toggle = (group: NavGroup) => {
+    const choices = { ...state.choices, [group.id]: !isOpen(group) }
+    localStorage.setItem(OPEN_GROUPS_KEY, JSON.stringify({ ...readOpenGroups(), [group.id]: choices[group.id] }))
+    setState({ pathname, choices })
+  }
+  return { isOpen, toggle }
 }
 
 /** Thanh cuộn của menu bị ẩn, nên cần dấu hiệu khác khi bên dưới còn mục. */
@@ -159,7 +168,7 @@ function SidebarPanel({
   const groups = buildNav(role, features)
   const closeMobile = () => setMobileNavOpen(false)
   const { pathname } = useLocation()
-  const setup = useCollapsibleGroup(groups.find((group) => group.collapsible))
+  const openGroups = useOpenGroups(groups)
   const scrollRef = useRef<HTMLElement | null>(null)
   const { moreBelow, measure } = useMoreBelow(scrollRef)
   const setNav = useCallback(
@@ -261,38 +270,46 @@ function SidebarPanel({
           {groups.map((group, index) => {
             const text = group.label ? (vi ? group.label.vi : group.label.en) : null
             // Menu thu gọn chỉ còn icon: luôn hiện đủ, ngăn nhóm bằng một đường kẻ.
-            const toggles = Boolean(group.collapsible) && !collapsed
-            const shown = !toggles || setup.open
-            const hidesActive = toggles && !setup.open && containsPath(group, pathname)
+            const toggles = text !== null && !collapsed
+            const open = openGroups.isOpen(group)
+            const shown = !toggles || open
+            const hidesActive = toggles && !open && containsPath(group, pathname)
+            // Nhóm đóng vẫn phải cho thấy số nhóm thiếu hàng nằm bên trong.
+            const hiddenCount =
+              !shown && shortageCount && group.items.some((item) => item.to === ORDER_GROUPS_PATH) ? shortageCount : 0
+            const GroupIcon = group.icon
             return (
               <div
                 key={group.id}
                 className={cn(
                   'flex shrink-0 flex-col gap-0.5',
-                  collapsed && index > 0 && 'mt-1.5 border-t border-sidebar-line pt-1.5',
-                  toggles && 'mb-1.5 border-b border-sidebar-line pb-1.5',
+                  index > 0 && (collapsed ? 'mt-1.5 border-t border-sidebar-line pt-1.5' : 'mt-0.5'),
                 )}
               >
                 {toggles ? (
                   <Button
                     variant="ghost"
-                    onClick={setup.toggle}
-                    aria-expanded={setup.open}
+                    onClick={(event) => {
+                      const section = event.currentTarget.parentElement
+                      openGroups.toggle(group)
+                      // Nhóm ở cuối menu: cuộn tới để thấy các mục vừa mở.
+                      if (!open) requestAnimationFrame(() => section?.scrollIntoView?.({ block: 'nearest' }))
+                    }}
+                    aria-expanded={open}
                     className={cn(
                       'h-auto min-h-9 w-full justify-start gap-2.5 px-2.5 py-1.5 text-sm font-medium text-sidebar-item hover:bg-sidebar-hover hover:text-sidebar-ink',
                       hidesActive && 'bg-sidebar-selected text-sidebar-ink',
                       focusRing,
                     )}
                   >
-                    <Settings aria-hidden className="size-5 shrink-0" strokeWidth={1.75} />
-                    <span className="min-w-0 flex-1 text-left">{text}</span>
-                    <ChevronRight aria-hidden className={cn('size-4 shrink-0 transition-transform', setup.open && 'rotate-90')} />
+                    {GroupIcon ? <GroupIcon aria-hidden className="size-5 shrink-0" strokeWidth={1.75} /> : null}
+                    <span className="min-w-0 flex-1 truncate text-left">{text}</span>
+                    {hiddenCount > 0 ? <NavCount count={hiddenCount} collapsed={false} /> : null}
+                    <ChevronRight aria-hidden className={cn('size-4 shrink-0 transition-transform', open && 'rotate-90')} />
                   </Button>
-                ) : text && !collapsed ? (
-                  <p className="mt-3 px-2.5 pb-0.5 text-xs font-medium text-sidebar-muted">{text}</p>
                 ) : null}
                 {shown ? (
-                  // Mục con thụt vào theo một đường dẫn để không lẫn với việc hằng ngày.
+                  // Mục con thụt vào theo một đường dẫn.
                   <div className={cn('flex flex-col gap-0.5', toggles && 'ml-5 border-l border-sidebar-line pl-2')}>
                     {group.items.map((item) => (
                       <div key={item.to}>{link(item)}</div>

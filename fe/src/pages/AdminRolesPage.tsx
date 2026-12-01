@@ -153,13 +153,6 @@ export function AdminRolesPage() {
         <div className="mx-auto max-w-6xl space-y-4 pb-24">
           <PageHeader
             title={vi ? 'Phân quyền theo vai trò' : 'Role-based access'}
-            description={
-              <span className="block max-w-[70ch]">
-                {vi
-                  ? 'Bật hoặc tắt từng trang cho mỗi vai trò. Trang bị tắt sẽ biến khỏi menu, không mở được bằng đường dẫn, và API của trang đó trả lỗi 403 cho vai trò ấy. Admin luôn có toàn quyền.'
-                  : 'Turn each page on or off per role. A page that is off disappears from the menu, cannot be opened by URL, and its API returns 403 for that role. Admin always has full access.'}
-              </span>
-            }
           />
 
           {loadError ? (

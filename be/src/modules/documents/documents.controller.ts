@@ -52,6 +52,7 @@ export class DocumentsController {
   @Get('shipping-label/:groupId')
   @Roles(
     UserRole.SHIPPING_COORDINATOR,
+    UserRole.PACKAGING_STAFF,
     UserRole.WAREHOUSE_STAFF,
     UserRole.ADMIN,
   )
