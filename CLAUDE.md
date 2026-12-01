@@ -5251,3 +5251,33 @@ Nhóm `…ace3aeba0e`: BOX-LT cắt còn 50×40×10, lấp 12%. Nguyên nhân ch
 ## 🧭 Nhật ký 01/12/2026 (tiếp) — Đưa "Thiết lập" lên đầu menu Admin
 
 - **[stated] Việt:** phần Thiết lập chưa phù hợp, đưa lên đầu menu. 🔄 ĐÃ THAY ĐỔI so với "Gom thiết lập" ở đáy cùng ngày: nhóm nằm đầu menu (trên "Tổng quan"), là một dòng menu có icon bánh răng, mục con thụt vào, có vạch ngăn; vẫn mặc định đóng và tự mở khi đang ở trang trong nhóm.
+
+## 🧹 Nhật ký 01/12/2026 (tiếp) — Bỏ dòng mô tả dưới tiêu đề trang
+
+- **[stated] Việt:** "xóa sub header". Đã bỏ dòng giải thích dưới tiêu đề ở 6 trang web: Phân quyền, Nhóm đơn, Đơn hàng, Tình trạng kho, Nhân viên, Trả hàng (khung chữ). Giữ dữ liệu: sàn + mã shop ở chi tiết đơn, ngày cập nhật ở Tổng quan. Trang mới không thêm dòng mô tả giải thích dưới tiêu đề. Chưa commit (sau PR #263).
+
+## 🧭 Nhật ký 01/12/2026 (tiếp) — Menu bên: đóng/mở đồng nhất, "Thiết lập" xuống cuối
+
+- **[stated] Việt:** đưa "Thiết lập" xuống dưới cùng; mọi nhóm phải đồng nhất (cùng đóng/mở, hoặc cùng chỉ có nhãn). 🔄 ĐÃ THAY ĐỔI so với mục "Đưa Thiết lập lên đầu" cùng ngày.
+- Chọn cách mọi nhóm có nhãn đều đóng/mở (nếu chỉ có nhãn thì menu Admin 17 mục lại bị khuất ở 768px). "Đơn hàng", "Vận hành kho", "Cửa hàng" mở sẵn; "Thiết lập" mặc định đóng, nằm cuối. Nhóm đóng mà chứa "Nhóm đơn" thì số thiếu hàng hiện ở dòng nhóm. Lựa chọn nhớ ở `optipack-nav-groups`.
+- Kiểm chứng: tsc, eslint, vitest 116/116, build; đo ở 1366×768 mặc định không mục nào khuất (mở "Thiết lập" cuộn thêm 24 px). API giả, chưa thử dữ liệu thật. Commit ở AOFP-375.
+- 01/12 (tiếp) [stated]: "Lịch sử thao tác" chuyển xuống cuối menu, ngay trên "Thiết lập" (Admin) và cuối menu các vai trò khác; "Tổng quan" đứng một mình ở đầu.
+- 🔄 01/12 (tiếp) [stated]: "Lịch sử thao tác" nằm DƯỚI "Thiết lập" (mục cuối cùng của menu Admin).
+
+## 📊 Nhật ký 01/12/2026 (tiếp) — Tổng quan bỏ số tiền, tập trung hàng hóa
+
+- **[stated] Việt:** ở Tổng quan bỏ những thứ liên quan tới tiền, làm rõ về hàng hóa (đóng gói được bao nhiêu…).
+- Bỏ: doanh thu đặt hàng / đã giao, giá trị đơn trung bình, phí ship, chi phí đóng gói, tiết kiệm bao bì; chi phí + hao hụt (đồng) ở tab Báo cáo. API vẫn trả số tiền, web không hiện.
+- Thêm "Hàng hóa trong kỳ": đơn nhận → đã đóng gói (kèm số kiện, nhóm) → đã gửi đi → đã giao; biểu đồ và phần theo sàn đếm đơn (`OrderChart` thay `RevenueChart`); hàng dưới: hỏa tốc đúng hẹn, giao lần đầu, vận đơn hoàn về kho, sự cố hàng khi đóng. Lọc theo sàn thì ẩn số kiện và sự cố (báo cáo đóng gói không lọc sàn).
+- Chưa có số **sản phẩm** đã đóng: BE chỉ trả đơn / nhóm / kiện.
+- "Đơn nhận" và biểu đồ vẫn bị phồng bởi 572 đơn shop thử (chưa gắn `is_demo`).
+- Kiểm chứng: tsc, eslint, vitest 116/116, build; API giả. Chưa thử dữ liệu thật. Commit ở AOFP-375.
+- 01/12 (tiếp) [stated]: bố cục khi bấm "Tuỳ chọn" ở Tổng quan — hai ô ngày gộp một cụm "từ – đến" rộng cố định cùng hàng với thanh thời gian (trước bị kéo full dòng, đẩy lệch tiêu đề); ô "đến" không chọn được ngày trước ô "từ", không quá hôm nay.
+
+## 🏷️ Nhật ký 01/12/2026 (tiếp) — Nút "In vận đơn" ở màn Đóng gói
+
+- **[stated] Việt:** chuyển in vận đơn sang vai trò đóng gói; làm trước phần thêm nút bên đóng gói. Nút ở màn Vận chuyển **chưa bỏ**, Điều phối vẫn in được (chờ Việt quyết).
+- FE: `PrintLabelCard` hiện ở nhóm `packed` / `shipped` cho Nhân viên đóng gói, Nhân viên kho, Admin. Chưa có vận đơn (`DOC_SHIPMENT_NOT_FOUND`) thì báo chờ điều phối tạo vận đơn (nhân viên đóng gói không được gọi `/shipments/group/:id` nên không khoá nút trước được).
+- 🔄 BE: thêm `PACKAGING_STAFF` vào `@Roles` của `GET /documents/shipping-label/:groupId` (chỉ đọc). Cần Thuận biết khi review. Mobile chưa đổi.
+- Kiểm chứng: fe tsc, eslint, vitest 118/118, build; be tsc, eslint file sửa, jest documents + guards 37/37. Chưa thử bằng tài khoản thật. Commit ở AOFP-375.
+- **Bổ sung cùng ngày:** chụp màn hình thấy màn Đóng gói không có tab nào chứa nhóm đã đóng nên nút không bấm tới được. Thêm tab "Đã đóng gói" gồm `packed` (Chờ vận đơn) và `shipped` (Đã có vận đơn), tải riêng theo trạng thái, "Việc của tôi" lọc theo người đóng. Tạo vận đơn xong BE chuyển nhóm sang `shipped`, nên nhãn chỉ in được ở nhóm `shipped`. Tab thu chữ 12 px dưới 1536 px để không tràn. Kiểm chứng: tsc, eslint, vitest 118/118, build; chụp API giả (sáng, tối); chưa thử dữ liệu thật. Commit ở AOFP-375.
