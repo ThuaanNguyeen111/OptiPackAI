@@ -39,7 +39,7 @@ Số hàng đã hứa cho nhóm đơn đang chờ lấy, tính theo SKU × kho (
 _Tránh_: allocated, khoá tồn
 
 **Vật tư**:
-Một loại đồ dùng để đóng gói (thùng carton, túi niêm phong, vật liệu chống sốc), có mã cố định như `CTN-003`; thông tin vật tư dùng chung cho mọi kho.
+Một loại đồ dùng để đóng gói (thùng carton, túi niêm phong, vật liệu chống sốc, túi zip), có mã cố định như `CTN-003`; thông tin vật tư dùng chung cho mọi kho.
 _Tránh_: vật liệu (khi nói về một mã cụ thể), material (trong UI)
 
 **Tồn vật tư**:

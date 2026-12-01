@@ -7,6 +7,8 @@ import mongoose from 'mongoose';
  * Trước đây tồn vật tư chỉ là 1 số chung trên `packaging_materials.qty_*`. Nay tồn thật
  * nằm ở `packaging_stocks` (vật tư × kho), `qty_*` trên danh mục là TỔNG mọi kho.
  *
+ * Túi zip (`packaging_bags.quantity_on_hand`) cũng vậy: dòng kho chỉ dùng ngăn mới.
+ *
  * Script dồn toàn bộ tồn chung hiện có vào 1 kho (mặc định: kho duy nhất đang dùng),
  * gán kho đó cho các dòng sổ cũ chưa có kho, rồi kiểm tổng trước = tổng sau.
  * Vật tư đã có dòng tồn theo kho thì bỏ qua (chạy lại không cộng 2 lần).
@@ -76,12 +78,18 @@ async function main(): Promise<void> {
   const warehouseId = target._id as mongoose.Types.ObjectId;
   console.log(`Dồn tồn vào kho ${String(target.warehouse_code)} (${String(target.warehouse_name)})`);
 
-  const materials = (await db.collection('packaging_materials').find({}).project({ code: 1, qty_new: 1, qty_reused: 1, qty_internal: 1 }).toArray()) as unknown as MaterialTotals[];
+  const onlyMaterials = (await db.collection('packaging_materials').find({}).project({ code: 1, qty_new: 1, qty_reused: 1, qty_internal: 1 }).toArray()) as unknown as MaterialTotals[];
+  const bags = (await db.collection('packaging_bags').find({}).project({ code: 1, quantity_on_hand: 1 }).toArray())
+    .map((b) => ({ code: String(b.code), qty_new: Number(b.quantity_on_hand) || 0, qty_reused: 0, qty_internal: 0 }));
+  // Tồn theo kho khoá bằng mã — túi và vật tư trùng mã thì không tách được.
+  const clash = bags.filter((b) => onlyMaterials.some((m) => m.code === b.code)).map((b) => b.code);
+  if (clash.length) throw new Error(`Mã vừa là vật tư vừa là túi zip: ${clash.join(', ')} — đổi mã trước khi migrate.`);
+  const materials: MaterialTotals[] = [...onlyMaterials, ...bags];
   const stocks = db.collection('packaging_stocks');
   const existing = await stocks.find({}).toArray();
   const toInsert = planStockRows(materials, new Set(existing.map((r) => String(r.material_code))), warehouseId);
   const movesWithoutWarehouse = await db.collection('packaging_movements').countDocuments({ warehouse_id: null });
-  console.log(`Vật tư: ${String(materials.length)} · đã có dòng theo kho: ${String(materials.length - toInsert.length)} · tạo mới: ${String(toInsert.length)}`);
+  console.log(`Vật tư + túi zip: ${String(materials.length)} · đã có dòng theo kho: ${String(materials.length - toInsert.length)} · tạo mới: ${String(toInsert.length)}`);
   for (const r of toInsert) console.log(`  ${r.material_code}: mới ${String(r.qty_new)} · tái sử dụng ${String(r.qty_reused)} · nội bộ ${String(r.qty_internal)}`);
   console.log(`Dòng sổ chưa có kho → gán kho trên: ${String(movesWithoutWarehouse)}`);
 

@@ -8,6 +8,12 @@ import { PackagingStock, PackagingStockDocument, StockPool } from './schemas/pac
 
 export type PoolCounts = Record<StockPool, number>;
 
+/**
+ * Danh mục giữ TỔNG của mã: vật tư (`packaging_materials.qty_*`) hoặc túi zip
+ * (`packaging_bags.quantity_on_hand`, túi chỉ có ngăn mới).
+ */
+export type StockCatalog = 'material' | 'bag';
+
 const EMPTY: PoolCounts = { qty_new: 0, qty_reused: 0, qty_internal: 0 };
 
 /**
@@ -78,8 +84,16 @@ export class PackagingStockLedger {
     return rows.map((r) => ({ warehouseId: r.warehouse_id, counts: pick(r) }));
   }
 
+  /** Mã thuộc danh mục nào (null = không có) — chuyển kho / xem tồn từng kho dùng chung cho cả túi zip. */
+  async catalogOf(code: string): Promise<StockCatalog | null> {
+    if (await this.materialModel.exists({ code })) return 'material';
+    return (await this.connection.collection('packaging_bags').countDocuments({ code }, { limit: 1 })) > 0 ? 'bag' : null;
+  }
+
   /** Trừ `qty` khỏi 1 ngăn của 1 kho; false = kho không đủ (không đổi gì). */
-  async take(session: ClientSession, warehouseId: Types.ObjectId, code: string, pool: StockPool, qty: number): Promise<boolean> {
+  async take(
+    session: ClientSession, warehouseId: Types.ObjectId, code: string, pool: StockPool, qty: number, catalog: StockCatalog = 'material',
+  ): Promise<boolean> {
     if (qty <= 0) return true;
     const ok = await this.stockModel.updateOne(
       { warehouse_id: warehouseId, material_code: code, [pool]: { $gte: qty } },
@@ -87,20 +101,35 @@ export class PackagingStockLedger {
       { session },
     );
     if (ok.modifiedCount !== 1) return false;
-    const total = await this.materialModel.updateOne({ code, [pool]: { $gte: qty } }, { $inc: { [pool]: -qty } }, { session });
+    const total = await this.incTotal(session, catalog, code, pool, -qty);
     // Tổng nhỏ hơn 1 kho = dữ liệu lệch (chưa migrate?) — huỷ cả transaction thay vì ghi tiếp.
     if (total.modifiedCount !== 1) throw new Error(`Tổng tồn "${code}" lệch với tồn theo kho — chạy scripts/migrate-packaging-stock-per-warehouse.ts.`);
     return true;
   }
 
-  async put(session: ClientSession, warehouseId: Types.ObjectId, code: string, pool: StockPool, qty: number): Promise<void> {
+  async put(
+    session: ClientSession, warehouseId: Types.ObjectId, code: string, pool: StockPool, qty: number, catalog: StockCatalog = 'material',
+  ): Promise<void> {
     if (qty <= 0) return;
     await this.stockModel.updateOne(
       { warehouse_id: warehouseId, material_code: code },
       { $inc: { [pool]: qty } },
       { session, upsert: true },
     );
-    await this.materialModel.updateOne({ code }, { $inc: { [pool]: qty } }, { session });
+    await this.incTotal(session, catalog, code, pool, qty);
+  }
+
+  /** Cộng/trừ tổng trên danh mục; trừ thì có điều kiện không âm. */
+  private async incTotal(
+    session: ClientSession, catalog: StockCatalog, code: string, pool: StockPool, delta: number,
+  ): Promise<{ modifiedCount: number }> {
+    if (catalog === 'bag') {
+      if (pool !== 'qty_new') throw new Error(`Túi zip "${code}" chỉ có ngăn mới.`);
+      const filter = delta < 0 ? { code, quantity_on_hand: { $gte: -delta } } : { code };
+      return this.connection.collection('packaging_bags').updateOne(filter, { $inc: { quantity_on_hand: delta } }, { session });
+    }
+    const filter = delta < 0 ? { code, [pool]: { $gte: -delta } } : { code };
+    return this.materialModel.updateOne(filter, { $inc: { [pool]: delta } }, { session });
   }
 }
 

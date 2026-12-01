@@ -15,7 +15,7 @@ import { materialIntakeFields, NOT_CHECKED, requireMaterialPhotos, type Material
 import type { SupplierReceiptEvidenceDto } from '../receipt-ocr/dto/supplier-receipt-evidence.dto';
 import type { OcrStatus } from '../receipt-ocr/schemas/receipt-ocr-scan.schema';
 import { cmToMm } from '../../common/utils/units';
-import { PackagingStockLedger, type PoolCounts } from './packaging-stock.ledger';
+import { PackagingStockLedger, type PoolCounts, type StockCatalog } from './packaging-stock.ledger';
 import type { StockPool } from './schemas/packaging-stock.schema';
 
 export interface ConsumptionResult {
@@ -612,7 +612,7 @@ export class PackagingMaterialsService {
 
   /** Tồn 1 mã ở từng kho đang dùng (kho chưa có dòng = 0). */
   async stockByWarehouse(code: string): Promise<{ warehouseId: string; warehouseCode: string; warehouseName: string; counts: PoolCounts }[]> {
-    await this.get(code);
+    await this.requireCatalog(code);
     const [warehouses, rows] = await Promise.all([
       this.connection.collection('warehouses')
         .find({ is_active: { $ne: false } }, { projection: { warehouse_code: 1, warehouse_name: 1 } })
@@ -627,22 +627,34 @@ export class PackagingMaterialsService {
     }));
   }
 
+  /** Vật tư hoặc túi zip có mã này; không có → 404. */
+  private async requireCatalog(code: string): Promise<StockCatalog> {
+    if (!this.ledger) {
+      await this.get(code);
+      return 'material';
+    }
+    const catalog = await this.ledger.catalogOf(code);
+    if (!catalog) this.fail(E.NOT_FOUND, `Không tìm thấy vật liệu "${code}".`, HttpStatus.NOT_FOUND);
+    return catalog;
+  }
+
   /** Chuyển vật tư giữa 2 kho: 2 dòng sổ trong 1 transaction, tổng tồn không đổi. */
   async transfer(code: string, dto: TransferPackagingDto, actorId: string): Promise<{ from: PoolCounts; to: PoolCounts }> {
     const ledger = this.ledger;
     if (!ledger) throw new Error('PackagingStockLedger chưa được nạp.');
-    const m = await this.get(code);
+    const catalog = await this.requireCatalog(code);
+    if (catalog === 'bag' && dto.pool !== 'qty_new') this.fail(E.INVALID_DEFINITION, `Túi zip "${code}" chỉ có ngăn mới.`, HttpStatus.BAD_REQUEST);
     const from = await ledger.resolveWarehouse(dto.from_warehouse_id);
     const to = await ledger.resolveWarehouse(dto.to_warehouse_id);
     if (from.equals(to)) this.fail(E.SAME_WAREHOUSE, 'Kho đi và kho đến phải khác nhau.', HttpStatus.BAD_REQUEST);
     const condition: MaterialCondition = dto.pool === 'qty_new' ? 'new' : dto.pool === 'qty_reused' ? 'reused' : 'internal';
     const note = dto.note?.trim() ? dto.note.trim() : null;
     return this.runTx(async (session) => {
-      if (!(await ledger.take(session, from, code, dto.pool, dto.quantity))) {
+      if (!(await ledger.take(session, from, code, dto.pool, dto.quantity, catalog))) {
         const left = (await ledger.counts(from, code, session))[dto.pool];
-        this.fail(E.INSUFFICIENT_STOCK, `Kho đi chỉ còn ${String(left)} "${m.code}" ở ngăn này, cần ${String(dto.quantity)}.`, HttpStatus.CONFLICT);
+        this.fail(E.INSUFFICIENT_STOCK, `Kho đi chỉ còn ${String(left)} "${code}" ở ngăn này, cần ${String(dto.quantity)}.`, HttpStatus.CONFLICT);
       }
-      await ledger.put(session, to, code, dto.pool, dto.quantity);
+      await ledger.put(session, to, code, dto.pool, dto.quantity, catalog);
       const fromAfter = await ledger.counts(from, code, session);
       const toAfter = await ledger.counts(to, code, session);
       const at = new Date();

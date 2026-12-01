@@ -352,9 +352,13 @@ function mapBag(raw: unknown): PackagingBag | null {
   }
 }
 
-export async function listPackagingBags(activeOnly = true): Promise<PackagingBag[]> {
+export async function listPackagingBags(
+  activeOnly = true,
+  /** AOFP-373 — tồn tại kho này; bỏ trống = tổng mọi kho. */
+  warehouseId?: string,
+): Promise<PackagingBag[]> {
   const res = await apiRequest<unknown>(
-    `/packaging/bags?active=${activeOnly ? 'true' : 'false'}`,
+    `/packaging/bags?active=${activeOnly ? 'true' : 'false'}${warehouseId ? `&warehouse_id=${encodeURIComponent(warehouseId)}` : ''}`,
     { auth: true },
   )
   return rowsOf(res).flatMap((raw) => {
@@ -421,13 +425,14 @@ export async function stockInPackagingBag(
   quantity: number,
   note: string | undefined,
   evidence: ReceiptEvidencePayload,
+  warehouseId?: string,
 ): Promise<PackagingBag> {
   const res = await apiRequest<unknown>(
     `/packaging/bags/${encodeURIComponent(id)}/stock-in`,
     {
       method: 'POST',
       auth: true,
-      body: { ...evidence, quantity, note: note?.trim() || undefined },
+      body: { ...evidence, quantity, note: note?.trim() || undefined, warehouse_id: warehouseId },
     },
   )
   const item = mapBag(res)

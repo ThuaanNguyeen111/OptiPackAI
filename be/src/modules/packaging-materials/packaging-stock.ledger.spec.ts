@@ -10,6 +10,7 @@ describe('PackagingStockLedger', () => {
   let stockModel: { updateOne: jest.Mock };
   let materialModel: { updateOne: jest.Mock };
   let warehouses: Record<string, unknown>[];
+  let bagUpdate: jest.Mock;
   let ledger: PackagingStockLedger;
   const session = {} as never;
 
@@ -17,8 +18,9 @@ describe('PackagingStockLedger', () => {
     stockModel = { updateOne: jest.fn().mockResolvedValue({ modifiedCount: 1 }) };
     materialModel = { updateOne: jest.fn().mockResolvedValue({ modifiedCount: 1 }) };
     warehouses = [{ _id: wh }];
+    bagUpdate = jest.fn().mockResolvedValue({ modifiedCount: 1 });
     const connection = {
-      collection: () => ({ find: () => ({ toArray: () => Promise.resolve(warehouses) }) }),
+      collection: () => ({ find: () => ({ toArray: () => Promise.resolve(warehouses) }), updateOne: bagUpdate }),
     };
     ledger = new PackagingStockLedger(stockModel as never, materialModel as never, connection as never);
   });
@@ -48,6 +50,13 @@ describe('PackagingStockLedger', () => {
       { warehouse_id: wh, material_code: 'CTN-003' }, { $inc: { qty_reused: 3 } }, { session, upsert: true },
     );
     expect(materialModel.updateOne).toHaveBeenCalledWith({ code: 'CTN-003' }, { $inc: { qty_reused: 3 } }, { session });
+  });
+
+  it('túi zip: tổng nằm ở packaging_bags.quantity_on_hand, chỉ có ngăn mới', async () => {
+    await expect(ledger.take(session, wh, 'ZIP-M', 'qty_new', 2, 'bag')).resolves.toBe(true);
+    expect(bagUpdate).toHaveBeenCalledWith({ code: 'ZIP-M', quantity_on_hand: { $gte: 2 } }, { $inc: { quantity_on_hand: -2 } }, { session });
+    expect(materialModel.updateOne).not.toHaveBeenCalled();
+    await expect(ledger.put(session, wh, 'ZIP-M', 'qty_reused', 1, 'bag')).rejects.toThrow(/ngăn mới/);
   });
 
   it('resolveWarehouse: không chọn + 1 kho → kho đó; nhiều kho → 400 PKG_WAREHOUSE_REQUIRED', async () => {

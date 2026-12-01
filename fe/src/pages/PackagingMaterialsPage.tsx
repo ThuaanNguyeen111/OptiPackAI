@@ -447,11 +447,6 @@ export function PackagingMaterialsPage() {
                   ]}
                 />
               </div>
-              {tab === 'bags' ? (
-                <span className="text-xs text-ink-muted">
-                  {tx(vi, 'Túi zip chưa tách theo kho — số là tổng mọi kho.', 'Zip bags are not split by warehouse yet — totals shown.')}
-                </span>
-              ) : null}
             </div>
           ) : null}
 
@@ -528,7 +523,7 @@ function LowStockSummary({
     })
     void Promise.all([
       listPackagingBoxes(true, warehouseId),
-      listPackagingBags(true),
+      listPackagingBags(true, warehouseId),
       listCushionMaterials(true, warehouseId),
       listPackagingMaterials(false, warehouseId),
     ])
@@ -1623,6 +1618,8 @@ function BagsPanel({
   onlyLow: boolean
   highlightCode: string | null
 }) {
+  const { warehouseId } = useContext(WarehouseScope)
+  const [transferCode, setTransferCode] = useState<string | null>(null)
   const [rows, setRows] = useState<PackagingBag[]>([])
   const [showInactive, setShowInactive] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -1636,7 +1633,7 @@ function BagsPanel({
     setLoading(true)
     setError('')
     try {
-      setRows(await listPackagingBags(!showInactive))
+      setRows(await listPackagingBags(!showInactive, warehouseId))
     } catch (err) {
       setError(formatApiError(err))
     } finally {
@@ -1646,7 +1643,7 @@ function BagsPanel({
 
   useEffect(() => {
     let cancelled = false
-    void listPackagingBags(!showInactive)
+    void listPackagingBags(!showInactive, warehouseId)
       .then((next) => {
         if (!cancelled) {
           setRows(next)
@@ -1662,7 +1659,7 @@ function BagsPanel({
     return () => {
       cancelled = true
     }
-  }, [showInactive])
+  }, [showInactive, warehouseId])
 
   return (
     <section className="space-y-3">
@@ -1727,6 +1724,7 @@ function BagsPanel({
                 canLedger={false}
                 active={item.isActive}
                 onStock={() => setDialog({ kind: 'stock', item })}
+                onTransfer={() => setTransferCode(item.code)}
                 onEdit={() => setDialog({ kind: 'edit', item })}
               />
             </TableCell>
@@ -1745,13 +1743,26 @@ function BagsPanel({
           }}
         />
       ) : null}
+      {transferCode ? (
+        <TransferDialog
+          vi={vi}
+          code={transferCode}
+          newOnly
+          onClose={() => setTransferCode(null)}
+          onDone={(message) => {
+            setNotice(message)
+            setTransferCode(null)
+            void load()
+          }}
+        />
+      ) : null}
       {dialog && dialog !== 'create' && dialog.kind === 'stock' ? (
         <QuantityDialog
           vi={vi}
           title={`${tx(vi, 'Nhập túi', 'Receive bags')} ${dialog.item.code}`}
           itemCode={dialog.item.code}
           onClose={() => setDialog(null)}
-          onSubmit={(quantity, note, evidence) => stockInPackagingBag(dialog.item.id, quantity, note, evidence)}
+          onSubmit={(quantity, note, evidence) => stockInPackagingBag(dialog.item.id, quantity, note, evidence, warehouseId)}
           onDone={(message) => {
             setNotice(message)
             setDialog(null)
@@ -2123,11 +2134,14 @@ function RowActions({
 function TransferDialog({
   vi,
   code,
+  newOnly = false,
   onClose,
   onDone,
 }: {
   vi: boolean
   code: string
+  /** Túi zip chỉ có ngăn mới — ẩn ô chọn ngăn. */
+  newOnly?: boolean
   onClose: () => void
   onDone: (message: string) => void
 }) {
@@ -2225,14 +2239,16 @@ function TransferDialog({
         <Field label={tx(vi, 'Đến kho', 'To')}>
           <Select aria-label={tx(vi, 'Đến kho', 'To')} value={to} onChange={setTo} options={options} />
         </Field>
-        <Field label={tx(vi, 'Ngăn', 'Stock pool')}>
-          <Select
-            aria-label={tx(vi, 'Ngăn', 'Stock pool')}
-            value={pool}
-            onChange={(value) => setPool(value as StockPool)}
-            options={(Object.keys(poolLabel) as StockPool[]).map((key) => ({ value: key, label: poolLabel[key] }))}
-          />
-        </Field>
+        {newOnly ? null : (
+          <Field label={tx(vi, 'Ngăn', 'Stock pool')}>
+            <Select
+              aria-label={tx(vi, 'Ngăn', 'Stock pool')}
+              value={pool}
+              onChange={(value) => setPool(value as StockPool)}
+              options={(Object.keys(poolLabel) as StockPool[]).map((key) => ({ value: key, label: poolLabel[key] }))}
+            />
+          </Field>
+        )}
         <Field label={available !== null ? tx(vi, `Số lượng (còn ${available})`, `Quantity (${available} available)`) : tx(vi, 'Số lượng', 'Quantity')}>
           <Input inputMode="numeric" required value={qtyText} onChange={(e) => setQtyText(e.target.value)} />
         </Field>

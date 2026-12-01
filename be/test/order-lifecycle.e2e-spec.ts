@@ -374,5 +374,12 @@ describe('Vòng đời đơn hàng (e2e, Mongo replica set)', () => {
       materials.transfer(BOX, { from_warehouse_id: warehouseId.toString(), to_warehouse_id: otherId.toString(), pool: 'qty_new', quantity: 1 }, USER),
     ).rejects.toMatchObject({ errorCode: 'PKG_MATERIAL_INSUFFICIENT_STOCK' });
     expect(await boxStockAt(otherId)).toBe(total);
+    // Túi zip cũng theo kho: chuyển 2 túi sang kho B, tổng trên danh mục túi không đổi.
+    await col('packaging_bags').insertOne({ code: 'ZIP-E2E', name: 'Túi e2e', width_mm: 200, length_mm: 300, quantity_on_hand: 3, reorder_level: 0, is_active: true });
+    await model('PackagingStock').create({ material_code: 'ZIP-E2E', warehouse_id: warehouseId, qty_new: 3 });
+    await materials.transfer('ZIP-E2E', { from_warehouse_id: warehouseId.toString(), to_warehouse_id: otherId.toString(), pool: 'qty_new', quantity: 2 }, USER);
+    expect((await col('packaging_bags').findOne({ code: 'ZIP-E2E' }))?.quantity_on_hand).toBe(3);
+    expect((await col('packaging_stocks').findOne({ material_code: 'ZIP-E2E', warehouse_id: otherId }))?.qty_new).toBe(2);
+    expect((await col('packaging_stocks').findOne({ material_code: 'ZIP-E2E', warehouse_id: warehouseId }))?.qty_new).toBe(1);
   });
 });
