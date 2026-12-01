@@ -52,6 +52,20 @@ function paramGuide(): string {
   }).join('\n');
 }
 
+/** Hàng mềm / dáng không phải chai-lọ-hũ-tuýp-hộp: hình cơ bản không vẽ đúng, dùng khung phụ kiện. */
+// \b của JS chỉ hiểu chữ ASCII ("mũ" không có ranh giới sau "ũ") — dùng lookaround theo chữ Unicode.
+const SOFT_GOODS = /(?<!\p{L})(mũ|nón|lưỡi trai|dép|tất|vớ|khăn|thắt lưng|dây nịt|ví|găng|cà vạt|kẹp tóc|băng đô|bờm|khẩu trang)(?!\p{L})/iu;
+
+/**
+ * AI đôi khi ép hàng mềm vào dáng hũ / trụ (VD "mũ lưỡi trai" → hũ). Câu mô tả là hàng mềm mà AI chọn hình cơ bản
+ * thì đổi sang khung phụ kiện trong thư viện. Trả chỉ số khung (0-based) hoặc null khi không áp dụng.
+ */
+export function softGoodsFallback(prompt: string, candidates: LibraryCandidate[]): number | null {
+  if (!SOFT_GOODS.test(prompt)) return null;
+  const i = candidates.findIndex((c) => c.category_key === 'accessory');
+  return i >= 0 ? i : null;
+}
+
 function systemPrompt(candidates: LibraryCandidate[]): string {
   const list = candidates
     .map((c, i) => `${String(i + 1)}. ${c.name} (${c.kind === 'garment' ? 'quần áo, có bước gập' : 'hàng cứng'}${c.category_key ? `, loại ${c.category_key}` : ''})`)
@@ -61,7 +75,8 @@ function systemPrompt(candidates: LibraryCandidate[]): string {
     'Khung chỉ quyết định dáng; kích thước thật luôn lấy theo số đo của từng SKU khi gắn, nên KHÔNG cần đoán kích thước.',
     'Cách 1 — "type": "library": dùng lại một khung trong thư viện dưới đây, ghi số thứ tự vào "library_index".',
     'Quần áo, váy/đầm, áo khoác, túi xách, giày, phụ kiện LUÔN dùng cách 1 (khung quần áo có bước gập); chọn khung gần dáng nhất kể cả khi không trùng hẳn (VD "đầm suông" → khung váy/đầm).',
-    'Cách 2 — "type": "primitive": dựng hình cơ bản cho hàng cứng không có khung phù hợp (chai, lọ, hũ, tuýp, hộp…). Dáng ("shape") và thông số % ("params", số nguyên trong khoảng):',
+    'Mũ, nón, mũ lưỡi trai, dép, tất, khăn, thắt lưng, ví, găng tay và hàng mềm khác không có khung riêng → chọn khung phụ kiện (loại accessory); TUYỆT ĐỐI không dựng thành hũ, trụ hay chai.',
+    'Cách 2 — "type": "primitive": CHỈ cho hàng cứng thật sự có dáng chai, lọ, hũ, tuýp hoặc hộp (mỹ phẩm, nước hoa, hộp quà…). Dáng ("shape") và thông số % ("params", số nguyên trong khoảng):',
     paramGuide(),
     `Ở cách 2 chọn "finish" (chất liệu thân): matte (nhựa nhám), satin, gloss (nhựa bóng), glass (thuỷ tinh trong), frosted_glass (thuỷ tinh mờ), metal (kim loại/nhôm). Chọn "closure" (kiểu nắp) hợp dáng: ${PRIMITIVE_SHAPES.filter((sh) => CLOSURES_BY_SHAPE[sh].length > 0).map((sh) => `${sh}: ${CLOSURES_BY_SHAPE[sh].join('/')}`).join('; ')} (screw = nắp vặn, flip = nắp bật, pump = vòi bơm, dropper = ống nhỏ giọt, spray = vòi xịt); hộp đặt "screw". Vòi bơm / ống nhỏ giọt cần cap_height_pct 22–35.`,
     'Ở cách 2 đặt "name" ngắn (≤ 60 ký tự, tiếng Việt), "body_color" và "cap_color" dạng #rrggbb theo màu câu nói tới (không nói thì màu trung tính). Thông số không thuộc dáng đã chọn đặt 0.',
@@ -159,7 +174,8 @@ export class ModelPromptAiService {
 
     // Khung theo loại trước (dáng chuẩn, có bước gập), rồi file tải lên, rồi hình cơ bản đã dựng.
     const order: Record<string, number> = { category: 0, upload: 1, primitive: 2 };
-    const docs = (await this.modelModel.find({ status: 'active' }).sort({ updated_at: -1 }).limit(MAX_CANDIDATES).lean<ProductModelLean[]>().exec())
+    // Mô hình vật tư (thùng, túi, chống sốc) không phải dáng sản phẩm.
+    const docs = (await this.modelModel.find({ status: 'active', used_for: { $ne: 'material' } }).sort({ updated_at: -1 }).limit(MAX_CANDIDATES).lean<ProductModelLean[]>().exec())
       .sort((a, b) => (order[a.source] ?? 3) - (order[b.source] ?? 3));
     const candidates: LibraryCandidate[] = docs.map((d) => ({ name: d.name, kind: d.kind, category_key: d.category_key ?? null }));
 
@@ -176,6 +192,12 @@ export class ModelPromptAiService {
       throw unavailable('AI trả kết quả không dùng được — hãy thử câu mô tả khác hoặc dùng form.');
     }
     const modelName = `${provider.name}/${provider.model}`;
+    const fallback = parsed.type === 'primitive' ? softGoodsFallback(prompt, candidates) : null;
+    const doc = fallback === null ? undefined : docs[fallback];
+    if (doc) {
+      const reason = `Chưa có khung riêng cho món này — dùng khung "${doc.name}" (hình cơ bản như hũ, chai không đúng dáng). Có file GLB thật thì tải lên để thay.`;
+      return { type: 'library', reason, model: toModelResponse(doc), model_name: modelName };
+    }
     if (parsed.type === 'library') {
       const doc = docs[parsed.index];
       if (!doc) throw unavailable('AI trả kết quả không dùng được — hãy thử câu mô tả khác hoặc dùng form.');

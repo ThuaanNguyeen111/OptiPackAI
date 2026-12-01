@@ -1,4 +1,4 @@
-import { parseModelPromptDraft } from './model-prompt-ai.service';
+import { parseModelPromptDraft, softGoodsFallback } from './model-prompt-ai.service';
 
 describe('parseModelPromptDraft', () => {
   const base = { name: '', shape: 'box', params: {}, body_color: '#000000', cap_color: '#000000', reason: 'Dáng váy' };
@@ -32,5 +32,26 @@ describe('parseModelPromptDraft', () => {
   it('dáng lạ hoặc thiếu reason → null', () => {
     expect(parseModelPromptDraft({ ...base, type: 'primitive', shape: 'cone' }, 3, 'x')).toBeNull();
     expect(parseModelPromptDraft({ type: 'library', library_index: 1 }, 3, 'x')).toBeNull();
+  });
+});
+
+describe('softGoodsFallback', () => {
+  const lib = [
+    { name: 'Áo thun (theo loại)', kind: 'garment' as const, category_key: 't_shirt' },
+    { name: 'Phụ kiện trong hộp (theo loại)', kind: 'rigid' as const, category_key: 'accessory' },
+  ];
+
+  it('hàng mềm (mũ lưỡi trai, dép, khăn) → khung phụ kiện', () => {
+    expect(softGoodsFallback('mũ lưỡi trai', lib)).toBe(1);
+    expect(softGoodsFallback('Dép quai ngang đen', lib)).toBe(1);
+    expect(softGoodsFallback('khăn lụa', lib)).toBe(1);
+    expect(softGoodsFallback('mũ bucket', lib)).toBe(1);
+    expect(softGoodsFallback('ví da nam', lib)).toBe(1);
+  });
+
+  it('chai, lọ, hũ giữ hình cơ bản; thư viện thiếu khung phụ kiện thì không đổi', () => {
+    expect(softGoodsFallback('lọ serum thuỷ tinh', lib)).toBeNull();
+    expect(softGoodsFallback('hũ kem dưỡng', lib)).toBeNull();
+    expect(softGoodsFallback('mũ lưỡi trai', lib.slice(0, 1))).toBeNull();
   });
 });
