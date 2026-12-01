@@ -11,6 +11,7 @@ import { OrderStatus } from '../src/modules/orders/enums/order-status.enum';
 import type { MappedOrderFields } from '../src/modules/orders/mappers/lazada-order.mapper';
 import { OrdersService } from '../src/modules/orders/orders.service';
 import { PackingPlanService } from '../src/modules/packing/packing-plan.service';
+import { PackagingMaterialsService } from '../src/modules/packaging-materials/packaging-materials.service';
 import { PackingSessionService, type SessionResult } from '../src/modules/packing/packing-session.service';
 import type { PackingPlanDocument } from '../src/modules/packing/schemas/packing-plan.schema';
 import type { OrderGroupDocument } from '../src/modules/order-groups/schemas/order-group.schema';
@@ -41,6 +42,7 @@ describe('Vòng đời đơn hàng (e2e, Mongo replica set)', () => {
   let packing: PackingSessionService;
   let shipments: ShipmentsService;
   let returns: ReturnsService;
+  let materials: PackagingMaterialsService;
   let warehouseId: Types.ObjectId;
   let binId: Types.ObjectId;
 
@@ -50,6 +52,9 @@ describe('Vòng đời đơn hàng (e2e, Mongo replica set)', () => {
   const model = (name: string) => db.model(name);
   const groupOf = (id: string): Promise<OrderGroupDocument> => groups.findOrderGroupById(id);
   const boxStock = async (): Promise<number> => (await col('packaging_materials').findOne({ code: BOX }))?.qty_new as number;
+  // AOFP-373 — tồn thùng mới tại 1 kho.
+  const boxStockAt = async (wid: Types.ObjectId): Promise<number> =>
+    ((await col('packaging_stocks').findOne({ material_code: BOX, warehouse_id: wid }))?.qty_new as number | undefined) ?? 0;
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
@@ -63,6 +68,7 @@ describe('Vòng đời đơn hàng (e2e, Mongo replica set)', () => {
     packing = app.get(PackingSessionService);
     shipments = app.get(ShipmentsService);
     returns = app.get(ReturnsService);
+    materials = app.get(PackagingMaterialsService);
   });
 
   afterAll(async () => {
@@ -132,6 +138,8 @@ describe('Vòng đời đơn hàng (e2e, Mongo replica set)', () => {
       created_at: now,
       updated_at: now,
     });
+    // AOFP-373 — tồn thật nằm theo kho; qty_new trên danh mục là tổng.
+    await model('PackagingStock').create({ material_code: BOX, warehouse_id: warehouseId, qty_new: 5, qty_reused: 0, qty_internal: 0 });
     // Như scripts/seed-ghn-carrier.ts.
     await model('ShippingCarrier').create({
       code: 'GHN',
@@ -225,6 +233,9 @@ describe('Vòng đời đơn hàng (e2e, Mongo replica set)', () => {
     expect(completed).toBe(true);
     expect((await groupOf(groupId)).fulfillment_status).toBe(GroupFulfillmentStatus.PACKED);
     expect(await boxStock()).toBe(stockBefore - plan.parcels.length);
+    expect(await boxStockAt(warehouseId)).toBe(stockBefore - plan.parcels.length);
+    const moves = await col('packaging_movements').find({ material_code: BOX, type: 'consume' }).toArray();
+    expect(moves.every((m) => String(m.warehouse_id) === String(warehouseId))).toBe(true);
     const onHand = (await col('sku_bin_assignments').findOne({ seller_sku: SKU }))?.quantity_on_hand as number;
     expect(onHand).toBe(8);
 
@@ -336,5 +347,39 @@ describe('Vòng đời đơn hàng (e2e, Mongo replica set)', () => {
     expect(await boxStock()).toBe(stockBefore - 1);
     const consumed = await col('packaging_movements').countDocuments({ material_code: BOX, type: 'consume' });
     expect(consumed).toBe(1);
+  });
+
+  it('AOFP-373 — kho khác còn thùng nhưng kho của nhóm hết: không niêm phong được, không trừ kho kia', async () => {
+    const groupId = await groupReadyToPack();
+    const plan = await startAndScan(groupId);
+    const first = plan.parcels[0];
+    if (!first) throw new Error('kế hoạch không có kiện');
+    const otherId = new Types.ObjectId();
+    await model('Warehouse').create({ _id: otherId, warehouse_code: 'WH-E2E-B', warehouse_name: 'Kho e2e B', address: 'HN', is_active: true });
+    const total = await boxStock();
+
+    // Chuyển hết thùng của kho nhóm sang kho B: tổng không đổi, kho nhóm về 0.
+    await materials.transfer(BOX, { from_warehouse_id: warehouseId.toString(), to_warehouse_id: otherId.toString(), pool: 'qty_new', quantity: total }, USER);
+    expect(await boxStock()).toBe(total);
+    expect(await boxStockAt(warehouseId)).toBe(0);
+    expect(await boxStockAt(otherId)).toBe(total);
+    expect(await col('packaging_movements').countDocuments({ material_code: BOX, type: { $in: ['transfer_out', 'transfer_in'] } })).toBe(2);
+
+    await expect(sealParcel(groupId, first.parcel_no)).rejects.toMatchObject({ errorCode: 'PKG_BOX_OUT_OF_STOCK' });
+    expect(await boxStockAt(otherId)).toBe(total);
+    expect(await boxStock()).toBe(total);
+
+    // Kho đi không đủ → 409, không đổi gì.
+    await expect(
+      materials.transfer(BOX, { from_warehouse_id: warehouseId.toString(), to_warehouse_id: otherId.toString(), pool: 'qty_new', quantity: 1 }, USER),
+    ).rejects.toMatchObject({ errorCode: 'PKG_MATERIAL_INSUFFICIENT_STOCK' });
+    expect(await boxStockAt(otherId)).toBe(total);
+    // Túi zip cũng theo kho: chuyển 2 túi sang kho B, tổng trên danh mục túi không đổi.
+    await col('packaging_bags').insertOne({ code: 'ZIP-E2E', name: 'Túi e2e', width_mm: 200, length_mm: 300, quantity_on_hand: 3, reorder_level: 0, is_active: true });
+    await model('PackagingStock').create({ material_code: 'ZIP-E2E', warehouse_id: warehouseId, qty_new: 3 });
+    await materials.transfer('ZIP-E2E', { from_warehouse_id: warehouseId.toString(), to_warehouse_id: otherId.toString(), pool: 'qty_new', quantity: 2 }, USER);
+    expect((await col('packaging_bags').findOne({ code: 'ZIP-E2E' }))?.quantity_on_hand).toBe(3);
+    expect((await col('packaging_stocks').findOne({ material_code: 'ZIP-E2E', warehouse_id: otherId }))?.qty_new).toBe(2);
+    expect((await col('packaging_stocks').findOne({ material_code: 'ZIP-E2E', warehouse_id: warehouseId }))?.qty_new).toBe(1);
   });
 });

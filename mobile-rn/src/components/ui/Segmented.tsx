@@ -1,0 +1,36 @@
+import { Pressable, View } from 'react-native';
+import { cn } from '@/lib/cn';
+import { Text } from './Text';
+
+/** Chọn 1 trong vài lựa chọn (vd "Mã 6 số" / "Mã dự phòng"), kiểu tab của web. */
+export function Segmented<T extends string>({
+  value,
+  options,
+  onChange,
+  disabled,
+}: {
+  value: T;
+  options: { value: T; label: string }[];
+  onChange: (value: T) => void;
+  disabled?: boolean;
+}): React.JSX.Element {
+  return (
+    <View accessibilityRole="tablist" className="flex-row gap-1 rounded-lg border border-line bg-surface-alt p-1">
+      {options.map((o) => {
+        const on = o.value === value;
+        return (
+          <Pressable
+            key={o.value}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: on, disabled }}
+            disabled={disabled}
+            onPress={() => onChange(o.value)}
+            className={cn('h-10 flex-1 items-center justify-center rounded-md', on && 'bg-surface shadow-sm')}
+          >
+            <Text className={cn('font-medium', on ? 'text-ink' : 'text-ink-subtle')}>{o.label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}

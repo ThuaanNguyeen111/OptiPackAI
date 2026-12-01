@@ -51,6 +51,7 @@ skinparam defaultTextAlignment center
 package "Frontend" as FRONTEND {
   rectangle "LOGO_WEB\n<b>Web</b>\n<size:12>React / Vite</size>" as WEB
   rectangle "LOGO_APP\n<b>Mobile</b>\n<size:12>Flutter</size>" as APP
+  rectangle "LOGO_WEB\n<b>AURELLE Website</b>\n<size:12>Next.js</size>" as STORE
 }
 
 package "Backend" as BACKEND {
@@ -67,6 +68,8 @@ package "External Services" as EXTERNAL {
   rectangle "\n\n\n<b>Marketplaces</b>\n<size:12>Lazada / AURELLE</size>\n\n\n" as MKT
   rectangle "\n\n\n<b>Shipping</b>\n<size:12>GHN</size>\n\n\n" as SHIP
   rectangle "LOGO_AI\n<b>AI</b>\n<size:12>Groq</size>" as AI
+  rectangle "\n\n\n<b>Google OAuth</b>\n<size:12>Staff sign-in</size>\n\n\n" as GOOGLE
+  rectangle "\n\n\n<b>Gmail SMTP</b>\n<size:12>Email notifications</size>\n\n\n" as SMTP
 }
 
 ' Connections: solid requests/events and dashed responses/ACKs.
@@ -74,6 +77,8 @@ WEB --> API : HTTPS
 WEB <.. API : HTTPS
 APP --> API : HTTPS
 APP <.. API : HTTPS
+STORE --> API : HTTPS
+STORE <.. API : HTTPS
 API -left-> OPT : Packing request · HTTP
 OPT -[dashed]right-> API : Packing result
 API --> DB : Query · TLS
@@ -89,10 +94,16 @@ API <.. SHIP : HTTPS
 API <-- SHIP : Webhook
 API ..> SHIP : ACK
 API --> AI : HTTPS
-API <.. AI : Packing guide
+API <.. AI : Packing guide,\nreceipt OCR,\nconsolidation rules
+API --> GOOGLE : OAuth · HTTPS
+API <.. GOOGLE : ID token
+API --> SMTP : SMTP · TLS
 
 ' Layout hints only
 APP -[hidden]right-> WEB
+WEB -[hidden]right-> STORE
+GOOGLE -[hidden]right-> SMTP
+SMTP -[hidden]right-> AI
 CACHE -[hidden]right-> DB
 AI -[hidden]right-> SHIP
 SHIP -[hidden]right-> MKT

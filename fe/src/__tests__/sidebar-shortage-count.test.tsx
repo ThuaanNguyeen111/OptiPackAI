@@ -1,4 +1,4 @@
-// Số đếm nhóm thiếu hàng cạnh mục "Thiếu hàng" ở menu bên (GET /order-groups/shortage-count).
+// Số đếm nhóm thiếu hàng cạnh mục "Nhóm đơn" ở menu bên (GET /order-groups/shortage-count).
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -45,24 +45,24 @@ async function renderSidebar(role: UserRole = UserRole.ADMIN) {
   await act(async () => {})
 }
 
-const shortageLink = () => screen.getByRole('link', { name: /^Thiếu hàng/ })
+const shortageLink = () => screen.getByRole('link', { name: /^Nhóm đơn/ })
 
-describe('số đếm cạnh mục Thiếu hàng', () => {
+describe('số nhóm thiếu hàng cạnh mục Nhóm đơn', () => {
   it('hiện số; thu gọn menu vẫn thấy và đọc được', async () => {
     getCount.mockResolvedValue(12)
     await renderSidebar()
-    expect(shortageLink().textContent).toBe('Thiếu hàng12')
-    expect(shortageLink().getAttribute('aria-label')).toBe('Thiếu hàng, 12 nhóm cần xử lý')
+    expect(shortageLink().textContent).toBe('Nhóm đơn12')
+    expect(shortageLink().getAttribute('aria-label')).toBe('Nhóm đơn, 12 nhóm thiếu hàng')
 
     fireEvent.click(screen.getByRole('button', { name: 'Thu gọn sidebar' }))
     expect(shortageLink().textContent).toBe('12')
-    expect(shortageLink().getAttribute('aria-label')).toBe('Thiếu hàng, 12 nhóm cần xử lý')
+    expect(shortageLink().getAttribute('aria-label')).toBe('Nhóm đơn, 12 nhóm thiếu hàng')
   })
 
   it('trên 99 hiện 99+ nhưng vẫn đọc đúng số', async () => {
     getCount.mockResolvedValue(140)
     await renderSidebar()
-    expect(shortageLink().textContent).toBe('Thiếu hàng99+')
+    expect(shortageLink().textContent).toBe('Nhóm đơn99+')
     expect(shortageLink().getAttribute('aria-label')).toContain('140')
   })
 
@@ -73,7 +73,7 @@ describe('số đếm cạnh mục Thiếu hàng', () => {
   ])('%s thì không hiện số', async (_, arrange) => {
     arrange()
     await renderSidebar()
-    expect(shortageLink().textContent).toBe('Thiếu hàng')
+    expect(shortageLink().textContent).toBe('Nhóm đơn')
     expect(shortageLink().getAttribute('aria-label')).toBeNull()
   })
 
@@ -87,18 +87,18 @@ describe('số đếm cạnh mục Thiếu hàng', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(60_000)
     })
-    expect(shortageLink().textContent).toBe('Thiếu hàng3')
+    expect(shortageLink().textContent).toBe('Nhóm đơn3')
 
     getCount.mockResolvedValue(5)
     await act(async () => {
       await vi.advanceTimersByTimeAsync(60_000)
     })
-    expect(shortageLink().textContent).toBe('Thiếu hàng5')
+    expect(shortageLink().textContent).toBe('Nhóm đơn5')
   })
 
   it('tài khoản không có trang Nhóm đơn thì không gọi API', async () => {
     await renderSidebar(UserRole.WAREHOUSE_STAFF)
-    expect(screen.queryByRole('link', { name: /^Thiếu hàng/ })).toBeNull()
+    expect(screen.queryByRole('link', { name: /^Nhóm đơn/ })).toBeNull()
     expect(getCount).not.toHaveBeenCalled()
   })
 })

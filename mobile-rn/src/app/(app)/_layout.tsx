@@ -1,0 +1,27 @@
+import { Stack } from 'expo-router';
+import { useAuth } from '@/features/auth/auth-store';
+import { ChangePasswordScreen } from '@/features/auth/ChangePasswordScreen';
+import { useTheme } from '@/theme/theme';
+
+/** Đã đăng nhập. Tài khoản dùng mật khẩu tạm phải đổi trước — BE chặn mọi API khác (AOFP-335). */
+export default function AppLayout(): React.JSX.Element {
+  const { hex } = useTheme();
+  const mustChangePassword = useAuth((s) => s.mustChangePassword);
+  if (mustChangePassword) return <ChangePasswordScreen forced />;
+  return (
+    <Stack
+      screenOptions={{
+        headerStyle: { backgroundColor: hex['ui-topbar'] },
+        headerTintColor: hex['ui-ink'],
+        headerTitleStyle: { fontFamily: 'Inter_600SemiBold' },
+        headerShadowVisible: false,
+        contentStyle: { backgroundColor: hex['ui-surface-sunken'] },
+      }}
+    >
+      <Stack.Screen name="index" options={{ headerShown: false }} />
+      <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+      <Stack.Screen name="profile" options={{ title: 'Tài khoản' }} />
+      <Stack.Screen name="change-password" options={{ title: 'Đổi mật khẩu' }} />
+    </Stack>
+  );
+}

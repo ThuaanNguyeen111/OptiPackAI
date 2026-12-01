@@ -4975,6 +4975,8 @@ Nghiệp vụ 7 của guide có thêm ghi chú 🔄 (câu "1 đơn = 1 Order Gro
 4. **Không đổi API/FE.**
 5. **Kiểm chứng:** `order-groups.consolidated-flag.spec.ts`; `tsc` 0 lỗi, `jest` 200 suite / 1845 test pass.
 
+**01/12/2026 — vẫn thấy "Đơn lẻ", nguyên nhân thứ hai nằm ở FE web (đã sửa).** `KA-MX45F1VH` có cờ đúng nhưng đơn cùng nhóm `KA-MVO02FQ2` ở vị trí 609/676, ngoài 20 đơn tải mỗi lượt. Danh sách đếm đơn trong nhóm từ các đơn **đã tải** (`groupMetaById`) → ra 1 → nhãn "Đơn lẻ". Sửa ở `MarketplaceConsolidationBadge`: BE báo gộp thì tính tối thiểu 2 đơn; test `consolidation-badge.test.tsx`. Còn lại: số đơn và chú thích rê chuột vẫn chỉ theo đơn đã tải (muốn đúng thì BE phải trả số đơn của nhóm trong `GET /orders`). Kiểm chứng: `tsc`, eslint, vitest 104/104; chưa xem lại trên trình duyệt, chưa kiểm mobile.
+
 ## 📦 Nhật ký 29/11/2026 — AOFP-359: kệ trống theo ô (`occupancy`)
 
 **Tóm tắt dễ hiểu:** trước đây web/app tự đoán "ô trống" từ bảng gán SKU → ô CHƯA gán SKU không bao giờ hiện là trống, ô gán nhưng hết hàng lại bị coi là đang chứa. **Hướng fix:** BE tự tính cho TỪNG ô (số SKU gán, tổng tồn, tình trạng Trống / Đang chứa / Đầy) và cho lọc thẳng `?occupancy=` — FE chỉ hỏi "cho tôi ô trống", không tự suy nữa. VD kho 3 ô: A chưa gán → Trống (trước: không hiện); B gán 1 SKU tồn 0 → Trống (trước: đang chứa); C 2 SKU có 5 cái → Đang chứa.
@@ -5101,6 +5103,8 @@ Nhóm `…ace3aeba0e`: BOX-LT cắt còn 50×40×10, lấp 12%. Nguyên nhân ch
 **26/11 (tiếp) — Mobile: ẩn sơ đồ 2D theo lớp** (Việt yêu cầu) ở màn xem kế hoạch, "Xem cách xếp" và phần dự phòng khi trang 3D lỗi; xóa `parcel_layer_view.dart`, giữ nút "Xem 3D" + "Hướng dẫn". Hệ quả: không còn hình xếp khi offline / web không chạy.
 
 **26/11 (tiếp) — Web: tách trang Nhóm đơn / Đơn hỏa tốc / Thiếu hàng** (Việt yêu cầu): `/app/order-groups`, `/express`, `/shortage` (chung `OrderGroupsPage` với prop `view`, chung quyền `order_groups`, BE không đổi). Bỏ bộ nút lọc Tất cả/Hỏa tốc/Thường và "Chỉ nhóm thiếu hàng". Nhóm đơn vẫn liệt kê TẤT CẢ (giữ nhãn); đặt Hỏa tốc ở Nhóm đơn. Thiếu hàng = `stock_shortage` ∪ `partial_needs_review` (gọi 2 lần rồi gộp, mỗi lần BE tối đa 100). Link Tổng quan + thông báo chủ shop trỏ đúng trang. Test `order-groups-views.test.tsx`; chưa xem bằng mắt.
+🔄 **ĐÃ THAY ĐỔI (01/12/2026, Việt yêu cầu): web gộp lại còn MỘT trang**, mọi vai trò. Hàng lọc "Hỏa tốc" / "Thiếu hàng" (bật cùng lúc được) nằm trên 13 tab: Tất cả + 12 trạng thái xử lý. Bộ lọc lưu trên địa chỉ `?status=&express=1&shortage=1`; `/express` và `/shortage` chuyển hướng sang bộ lọc tương ứng; menu còn mục "Nhóm đơn", mang số nhóm thiếu hàng. Mỗi tab hỏi BE đúng trạng thái (BE trả mặc định 100 nhóm); tab không có số đếm vì BE chưa có API đếm theo trạng thái; tìm kiếm chỉ trong bộ lọc đang chọn. Cảnh báo chờ quyết định hiện theo trạng thái nhóm, phần đặt Hỏa tốc luôn có. Tổng quan + thông báo trỏ vào bộ lọc. Mobile vẫn 3 màn. Kiểm chứng: `tsc`, eslint, vitest 107/107, build; chụp Edge headless + API giả (sáng, tối); chưa thử dữ liệu thật.
+**01/12/2026 (tiếp) — chỉnh bố cục đầu trang Nhóm đơn:** tab trạng thái nằm một dòng (chữ 12 px dưới 1536 px, dưới ~1280 px thì cuộn ngang và tự cuộn tới tab đang chọn, kể cả sau khi phông web tải xong); nhãn rút thành "Chờ quyết định", "Chờ chấp nhận"; ô tìm + Hỏa tốc + Thiếu hàng chung một thanh; số liệu nhanh chuyển vào đầu thẻ "Danh sách nhóm" (ẩn "0 hỏa tốc", bỏ câu gợi ý lặp); sửa lỗi bảng gần như biến mất ở màn 390 px. Đo: đầu bảng 422 → 294 px ở 1366 px.
 
 **26/11 (tiếp) — Mobile: tách Nhóm đơn / Đơn hỏa tốc / Thiếu hàng** như web (menu "Thêm" của Admin, `OrderGroupsScreen(view:)`, `fetchViewGroups`). Bỏ chip lọc ưu tiên; Thiếu hàng không có chip trạng thái và chi tiết mở từ đó không đặt hỏa tốc. Test `order_groups_views_test.dart`. Chủ cửa hàng trên mobile chưa có màn danh sách nhóm đơn.
 
@@ -5228,3 +5232,52 @@ Nhóm `…ace3aeba0e`: BOX-LT cắt còn 50×40×10, lấp 12%. Nguyên nhân ch
 - **Bắt được khi chụp ảnh (tsc / lint / test đều không thấy):** `/ui` trắng trang vì nằm ngoài `PortalProvider`; Luật gộp đơn tải lỗi vẫn giữ khung chờ; 3 ô cân ở trang Giao hàng quá chật → 2 ô số + hàng kích thước thùng riêng (khác bố cục AOFP-358 của thimao12).
 - **Kiểm chứng:** tsc, `eslint .` 0 lỗi (file thử xác nhận 2 luật mới), vitest, build; kiểm bàn phím + ảnh bằng Edge headless + API giả. Chưa thử dữ liệu thật, CI chưa chạy trên GitHub.
 - **Bài học:** trước khi báo xong một issue, đối chiếu từng gạch đầu dòng nghiệm thu bằng phép đo; sửa giao diện phải xem bằng ảnh.
+
+## 🧭 Nhật ký 01/12/2026 — Rà và tối ưu menu bên (web)
+
+- **Lỗi tìm ra (đo ở 1366×768):** menu Admin cao 832 px, khung 653 px, 3 mục cuối bị khuất mà thanh cuộn đang ẩn; mở bằng link tới trang cuối thì mục đang chọn không thấy; "Cài đặt đóng gói & AI" và "Vật liệu đóng gói" trùng icon; thu gọn menu không được nhớ.
+- **[stated] Việt chọn "Gom thiết lập":** Tổng quan → Đơn hàng → Vận hành kho (theo luồng) → Báo cáo → "Thiết lập" đóng/mở được (Người dùng, Phân quyền, Kết nối sàn, Đồng bộ đơn, Cấu hình kho, Cài đặt đóng gói & AI), tự mở khi đang ở trang trong nhóm. Thay thứ tự nhóm cũ.
+- Vai trò thành dòng phụ dưới tên app (bỏ khung chữ); khung "Kết nối sàn" của Chủ cửa hàng xuống đáy menu; bỏ mục "Hồ sơ & Cài đặt" trong menu (đã có ở menu ảnh đại diện); có dấu mờ + mũi tên khi bên dưới còn mục; bỏ vạch dọc ở mục đang chọn; thu gọn có đường ngăn nhóm.
+- Kiểm chứng: `tsc`, eslint, vitest 111/111, build, bộ dò impeccable; đo 5 vai trò ở 1366×768 không mục nào khuất (mở "Thiết lập" thì menu cuộn, có dấu hiệu). Chụp bằng API giả, chưa thử dữ liệu thật. Mobile không đổi.
+
+## 📊 Nhật ký 01/12/2026 (tiếp) — Gộp Báo cáo vào Tổng quan, tìm nguồn số giả
+
+- **[stated] Việt:** gộp "Báo cáo" vào Tổng quan, không gộp thêm cặp nào; "số giả" là số do dữ liệu chạy thử.
+- 🔄 ĐÃ THAY ĐỔI so với mục menu bên cùng ngày: menu Admin không còn nhóm "Báo cáo"; "Lịch sử thao tác" nằm cạnh "Tổng quan". Chủ cửa hàng cũng vậy (cùng trang). Tổng quan có 2 tab ("Tổng quan", "Báo cáo đóng gói", `?tab=report`), dùng chung khoảng ngày; bảng nhân viên đóng gói chuyển sang tab báo cáo; bỏ các ô báo cáo lặp. `/app/analytics` chuyển hướng vào tab; tài khoản chỉ được cấp Báo cáo vẫn có mục riêng. Xoá `AnalyticsReportPage.tsx`.
+- **Lỗi thật đã sửa:** BE trả `reuseRate`, `recommendationFollowRate` đã là phần trăm nhưng Tổng quan, Báo cáo, Vật liệu đóng gói nhân 100 lần nữa. Tỷ lệ của `/packing/reports/*` là 0–1 (giữ nguyên). "Tiết kiệm bao bì" tính từ trước đến nay, nay ghi rõ.
+- **Nguồn số giả (đọc DB, CHƯA SỬA, chờ Việt quyết):** shop Lazada `200185074242` (shop test, đã ngắt) có 572 đơn / 609 nhóm, 2.245.089.567₫, đều ngày 01/11, không gắn `is_demo` → bị cộng vào Tổng quan. Các shop khác trong 30 ngày khoảng 10,66 triệu. Hướng: gắn `is_demo: true` cho đơn + nhóm của shop này (ghi DB dùng chung) — cần Việt/Thuận đồng ý.
+- Kiểm chứng: `tsc`, eslint, vitest 113/113, build; chụp bằng API giả (sáng, tối, 390 px).
+
+## 🧭 Nhật ký 01/12/2026 (tiếp) — Đưa "Thiết lập" lên đầu menu Admin
+
+- **[stated] Việt:** phần Thiết lập chưa phù hợp, đưa lên đầu menu. 🔄 ĐÃ THAY ĐỔI so với "Gom thiết lập" ở đáy cùng ngày: nhóm nằm đầu menu (trên "Tổng quan"), là một dòng menu có icon bánh răng, mục con thụt vào, có vạch ngăn; vẫn mặc định đóng và tự mở khi đang ở trang trong nhóm.
+
+## 🧹 Nhật ký 01/12/2026 (tiếp) — Bỏ dòng mô tả dưới tiêu đề trang
+
+- **[stated] Việt:** "xóa sub header". Đã bỏ dòng giải thích dưới tiêu đề ở 6 trang web: Phân quyền, Nhóm đơn, Đơn hàng, Tình trạng kho, Nhân viên, Trả hàng (khung chữ). Giữ dữ liệu: sàn + mã shop ở chi tiết đơn, ngày cập nhật ở Tổng quan. Trang mới không thêm dòng mô tả giải thích dưới tiêu đề. Chưa commit (sau PR #263).
+
+## 🧭 Nhật ký 01/12/2026 (tiếp) — Menu bên: đóng/mở đồng nhất, "Thiết lập" xuống cuối
+
+- **[stated] Việt:** đưa "Thiết lập" xuống dưới cùng; mọi nhóm phải đồng nhất (cùng đóng/mở, hoặc cùng chỉ có nhãn). 🔄 ĐÃ THAY ĐỔI so với mục "Đưa Thiết lập lên đầu" cùng ngày.
+- Chọn cách mọi nhóm có nhãn đều đóng/mở (nếu chỉ có nhãn thì menu Admin 17 mục lại bị khuất ở 768px). "Đơn hàng", "Vận hành kho", "Cửa hàng" mở sẵn; "Thiết lập" mặc định đóng, nằm cuối. Nhóm đóng mà chứa "Nhóm đơn" thì số thiếu hàng hiện ở dòng nhóm. Lựa chọn nhớ ở `optipack-nav-groups`.
+- Kiểm chứng: tsc, eslint, vitest 116/116, build; đo ở 1366×768 mặc định không mục nào khuất (mở "Thiết lập" cuộn thêm 24 px). API giả, chưa thử dữ liệu thật. Commit ở AOFP-375.
+- 01/12 (tiếp) [stated]: "Lịch sử thao tác" chuyển xuống cuối menu, ngay trên "Thiết lập" (Admin) và cuối menu các vai trò khác; "Tổng quan" đứng một mình ở đầu.
+- 🔄 01/12 (tiếp) [stated]: "Lịch sử thao tác" nằm DƯỚI "Thiết lập" (mục cuối cùng của menu Admin).
+
+## 📊 Nhật ký 01/12/2026 (tiếp) — Tổng quan bỏ số tiền, tập trung hàng hóa
+
+- **[stated] Việt:** ở Tổng quan bỏ những thứ liên quan tới tiền, làm rõ về hàng hóa (đóng gói được bao nhiêu…).
+- Bỏ: doanh thu đặt hàng / đã giao, giá trị đơn trung bình, phí ship, chi phí đóng gói, tiết kiệm bao bì; chi phí + hao hụt (đồng) ở tab Báo cáo. API vẫn trả số tiền, web không hiện.
+- Thêm "Hàng hóa trong kỳ": đơn nhận → đã đóng gói (kèm số kiện, nhóm) → đã gửi đi → đã giao; biểu đồ và phần theo sàn đếm đơn (`OrderChart` thay `RevenueChart`); hàng dưới: hỏa tốc đúng hẹn, giao lần đầu, vận đơn hoàn về kho, sự cố hàng khi đóng. Lọc theo sàn thì ẩn số kiện và sự cố (báo cáo đóng gói không lọc sàn).
+- Chưa có số **sản phẩm** đã đóng: BE chỉ trả đơn / nhóm / kiện.
+- "Đơn nhận" và biểu đồ vẫn bị phồng bởi 572 đơn shop thử (chưa gắn `is_demo`).
+- Kiểm chứng: tsc, eslint, vitest 116/116, build; API giả. Chưa thử dữ liệu thật. Commit ở AOFP-375.
+- 01/12 (tiếp) [stated]: bố cục khi bấm "Tuỳ chọn" ở Tổng quan — hai ô ngày gộp một cụm "từ – đến" rộng cố định cùng hàng với thanh thời gian (trước bị kéo full dòng, đẩy lệch tiêu đề); ô "đến" không chọn được ngày trước ô "từ", không quá hôm nay.
+
+## 🏷️ Nhật ký 01/12/2026 (tiếp) — Nút "In vận đơn" ở màn Đóng gói
+
+- **[stated] Việt:** chuyển in vận đơn sang vai trò đóng gói; làm trước phần thêm nút bên đóng gói. Nút ở màn Vận chuyển **chưa bỏ**, Điều phối vẫn in được (chờ Việt quyết).
+- FE: `PrintLabelCard` hiện ở nhóm `packed` / `shipped` cho Nhân viên đóng gói, Nhân viên kho, Admin. Chưa có vận đơn (`DOC_SHIPMENT_NOT_FOUND`) thì báo chờ điều phối tạo vận đơn (nhân viên đóng gói không được gọi `/shipments/group/:id` nên không khoá nút trước được).
+- 🔄 BE: thêm `PACKAGING_STAFF` vào `@Roles` của `GET /documents/shipping-label/:groupId` (chỉ đọc). Cần Thuận biết khi review. Mobile chưa đổi.
+- Kiểm chứng: fe tsc, eslint, vitest 118/118, build; be tsc, eslint file sửa, jest documents + guards 37/37. Chưa thử bằng tài khoản thật. Commit ở AOFP-375.
+- **Bổ sung cùng ngày:** chụp màn hình thấy màn Đóng gói không có tab nào chứa nhóm đã đóng nên nút không bấm tới được. Thêm tab "Đã đóng gói" gồm `packed` (Chờ vận đơn) và `shipped` (Đã có vận đơn), tải riêng theo trạng thái, "Việc của tôi" lọc theo người đóng. Tạo vận đơn xong BE chuyển nhóm sang `shipped`, nên nhãn chỉ in được ở nhóm `shipped`. Tab thu chữ 12 px dưới 1536 px để không tràn. Kiểm chứng: tsc, eslint, vitest 118/118, build; chụp API giả (sáng, tối); chưa thử dữ liệu thật. Commit ở AOFP-375.

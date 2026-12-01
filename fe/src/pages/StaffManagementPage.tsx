@@ -135,13 +135,6 @@ export function StaffManagementPage() {
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden portal-gutter py-6">
         <PageHeader
           title={vi ? 'Danh sách nhân viên' : 'Staff directory'}
-          description={
-            <span className="block max-w-xl">
-              {vi
-                ? 'Đánh dấu nghỉ phép để hệ thống không tự giao việc cho người đó. Tạo hoặc khóa tài khoản do Admin làm.'
-                : 'Mark someone on leave so the system stops assigning them work. Admins create or lock accounts.'}
-            </span>
-          }
           actions={
             <Button variant="secondary" onClick={() => void load()}>
               <RefreshCw className="h-3.5 w-3.5" />

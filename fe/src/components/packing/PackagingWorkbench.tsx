@@ -100,6 +100,7 @@ import { QueuePaginationBar } from '../ui/QueuePaginationBar'
 import { Packing3DBoxViewer } from './Packing3DBoxViewer'
 import { selectParcel } from '../../utils/packing-layout'
 import { PackingSessionPanel } from './PackingSessionPanel'
+import { PrintLabelCard } from './PrintLabelCard'
 import { BoxSourceFields } from './BoxSourceFields'
 import { boxSourceError } from './box-source-error'
 import { SealPhotoPicker } from './SealPhotoPicker'
@@ -217,6 +218,7 @@ type QueueTab =
   | 'awaiting_packaging'
   | 'pending_approval'
   | 'blocked'
+  | 'packed'
 
 function groupMatchesSearch(group: OrderGroup, query: string): boolean {
   const q = query.trim().toLowerCase()
@@ -312,6 +314,17 @@ function emptyCopy(
       : {
           title: 'No approved plans waiting',
           body: 'After you accept a plan, groups appear here — tap «Confirm packed» when packing is done.',
+        }
+  }
+  if (tab === 'packed') {
+    return vi
+      ? {
+          title: 'Chưa có nhóm đã đóng gói',
+          body: 'Nhóm đóng xong hiện ở đây để in vận đơn dán lên kiện.',
+        }
+      : {
+          title: 'No packed groups',
+          body: 'Packed groups appear here so you can print their shipping labels.',
         }
   }
   if (tab === 'blocked') {
@@ -425,6 +438,8 @@ export function PackagingWorkbench() {
   const vi = locale === 'vi'
   const canAssign =
     session?.role === UserRole.PACKAGING_STAFF || session?.role === UserRole.ADMIN
+  // Khớp vai trò được phép ở `GET /documents/shipping-label/:groupId`.
+  const canPrintLabel = canAssign || session?.role === UserRole.WAREHOUSE_STAFF
 
   const [tab, setTab] = useState<QueueTab>('picked')
   const [queueQuery, setQueueQuery] = useState('')
@@ -483,6 +498,8 @@ export function PackagingWorkbench() {
   /** Ảnh niêm phong của lối đóng nhanh, khoá `${planId}:${parcelNo}`. */
   const [quickSealPhotos, setQuickSealPhotos] = useState<Record<string, string[]>>({})
   const [blockedGroups, setBlockedGroups] = useState<OrderGroup[]>([])
+  // Tải riêng theo trạng thái: nhóm đã đóng dễ rơi khỏi 100 nhóm mới nhất.
+  const [packedGroups, setPackedGroups] = useState<OrderGroup[]>([])
   const [remoteGroups, setRemoteGroups] = useState<OrderGroup[] | null>(null)
   const [remoteSearching, setRemoteSearching] = useState(false)
   const [boxSources, setBoxSources] = useState<PackingBoxSources | null>(null)
@@ -583,6 +600,18 @@ export function PackagingWorkbench() {
           ? (await fetchMyProfile()).id
           : ''
       if (packerId) setMyUserId(packerId)
+      const mineOnly =
+        packerId && queueScope === 'mine' ? { assigned_packer_id: packerId } : {}
+      // Tạo vận đơn xong BE chuyển nhóm sang shipped — nhãn chỉ in được từ lúc đó.
+      const packedRequest = Promise.all(
+        (['packed', 'shipped'] as const).map((status) =>
+          listOrderGroups({ ...mineOnly, fulfillment_status: status }),
+        ),
+      )
+        .then((lists) =>
+          lists.flat().sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+        )
+        .catch((): OrderGroup[] => [])
       let rows: OrderGroup[]
       if (packerId && queueScope === 'mine') {
         // Nhóm chưa có kế hoạch thì chưa có người đóng: lọc theo người sẽ làm các tab này luôn trống.
@@ -598,6 +627,7 @@ export function PackagingWorkbench() {
         rows = await listOrderGroups({})
       }
       setAllGroups(rows)
+      setPackedGroups(await packedRequest)
       const ids = rows.map((row) => row.id)
       if (ids.length > 0) {
         const listed = await listPackingPlanSummaries(ids).catch(() => [])
@@ -610,6 +640,7 @@ export function PackagingWorkbench() {
     } catch (err: unknown) {
       setListError(formatApiError(err))
       setAllGroups([])
+      setPackedGroups([])
     } finally {
       setListLoading(false)
     }
@@ -681,15 +712,17 @@ export function PackagingWorkbench() {
       picked,
       approved,
       blocked: blockedGroups.length,
+      packed: packedGroups.filter(hasPackableOrders).length,
     }
-  }, [allGroups, blockedGroups])
+  }, [allGroups, blockedGroups, packedGroups])
 
   const groups = useMemo(() => {
     if (tab === 'blocked') return blockedGroups
+    if (tab === 'packed') return packedGroups.filter(hasPackableOrders)
     return allGroups.filter(
       (g) => g.fulfillmentStatus === tab && hasPackableOrders(g),
     )
-  }, [allGroups, blockedGroups, tab])
+  }, [allGroups, blockedGroups, packedGroups, tab])
   const localVisibleGroups = useMemo(() => {
     if (!queueQuery.trim()) return groups
     return groups.filter((group) => groupMatchesSearch(group, queueQuery))
@@ -1323,6 +1356,12 @@ export function PackagingWorkbench() {
           false,
         ],
         [
+          'packed',
+          vi ? 'Đã đóng gói' : 'Packed',
+          counts.packed,
+          false,
+        ],
+        [
           'awaiting_packaging',
           vi ? 'Kho đang lấy' : 'In warehouse',
           counts.awaiting,
@@ -1336,6 +1375,7 @@ export function PackagingWorkbench() {
       counts.blocked,
       counts.partial,
       counts.approved,
+      counts.packed,
       counts.awaiting,
     ],
   )
@@ -1431,7 +1471,7 @@ export function PackagingWorkbench() {
       <h1 className="sr-only">{vi ? 'Đóng gói' : 'Packing'}</h1>
       <div className="flex items-end gap-3 shadow-[inset_0_-1px_0_var(--ui-line)]">
         <Tabs value={tab} onValueChange={(next) => setTab(next as typeof tab)} className="min-w-0 flex-1 gap-0">
-          <TabsList className="shadow-none" aria-label={vi ? 'Hàng đợi đóng gói' : 'Packing queues'}>
+          <TabsList className="gap-3 shadow-none *:text-xs 2xl:gap-5 2xl:*:text-sm" aria-label={vi ? 'Hàng đợi đóng gói' : 'Packing queues'}>
             {queueTabs.map(([key, label, count, viewOnly]) => (
               <TabsTrigger key={key} value={key} count={count}>
                 {viewOnly ? <Eye className="size-3.5 shrink-0" aria-hidden /> : null}
@@ -1568,6 +1608,19 @@ export function PackagingWorkbench() {
                         <p className="mt-1 text-xs">
                           <span className="capitalize text-ink-subtle">{g.platform} · </span>
                           <ExpressRemain group={g} nowMs={nowMs} vi={vi} />
+                        </p>
+                      ) : null}
+                      {tab === 'packed' ? (
+                        <p
+                          className={`mt-1 text-xs font-medium ${g.fulfillmentStatus === 'shipped' ? 'text-success' : 'text-ink-subtle'}`}
+                        >
+                          {g.fulfillmentStatus === 'shipped'
+                            ? vi
+                              ? 'Đã có vận đơn'
+                              : 'Shipment created'
+                            : vi
+                              ? 'Chờ vận đơn'
+                              : 'Waiting for shipment'}
                         </p>
                       ) : null}
                       {isPartiallyCanceledGroup(g) ? (
@@ -1845,6 +1898,11 @@ export function PackagingWorkbench() {
                 </div>
               ) : null}
 
+              {(group.fulfillmentStatus === 'packed' || group.fulfillmentStatus === 'shipped') &&
+              canPrintLabel ? (
+                <PrintLabelCard key={group.id} groupId={group.id} vi={vi} />
+              ) : null}
+
               {tab === 'awaiting_packaging' ? (
                 <div className="rounded-lg border border-warning/40 bg-warning-soft p-4 text-sm text-warning">
                   <p className="font-medium">
@@ -1999,7 +2057,7 @@ export function PackagingWorkbench() {
               {packOrders.length > 0 ? (
                 <section aria-labelledby="pack-items-head">
                   <h3 id="pack-items-head" className="text-sm font-semibold text-ink">
-                    {vi ? 'Hàng cần đóng' : 'Items to pack'}{' '}
+                    {tab === 'packed' ? (vi ? 'Hàng đã đóng' : 'Packed items') : vi ? 'Hàng cần đóng' : 'Items to pack'}{' '}
                     <span className="font-normal text-ink-subtle">
                       ({String(packOrders.reduce((n, o) => n + o.items.reduce((m, it) => m + it.quantity, 0), 0))})
                     </span>
