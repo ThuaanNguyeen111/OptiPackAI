@@ -19,6 +19,7 @@ import {
   unsealParcel,
   type ReplacementWarehouse,
 } from '../../api/packing-plan.api'
+import { Alert } from '../ui/Alert'
 import { Button } from '../ui/Button'
 import { Radio } from '../ui/Choice'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
@@ -109,6 +110,7 @@ export function PackingSessionPanel({
   vi,
   onPlan,
   onError,
+  onFailure,
   requireSealPhoto = false,
   requireScan = false,
 }: {
@@ -121,6 +123,8 @@ export function PackingSessionPanel({
   requireScan?: boolean
   onPlan: (plan: PackingPlan) => void
   onError: (err: unknown) => void
+  /** Thao tác quan trọng thất bại: tiêu đề, lỗi và cách chạy lại. */
+  onFailure?: (title: string, err: unknown, retry: () => void) => void
 }): ReactElement {
   const { session } = useAuth()
   const me = sessionUserId(session?.accessToken)
@@ -232,13 +236,15 @@ export function PackingSessionPanel({
         : (pendingNos[0] ?? null)
   const keyOf = (parcelNo: number): string => `${plan.id}:${String(parcelNo)}`
 
-  async function run(task: () => Promise<PackingPlan>, onDone?: () => void): Promise<void> {
+  /** `failTitle`: thao tác quan trọng — lỗi hiện hộp giữa màn hình có nút Thử lại thay vì dòng chữ nhỏ. */
+  async function run(task: () => Promise<PackingPlan>, onDone?: () => void, failTitle?: string): Promise<void> {
     setBusy(true)
     try {
       onPlan(await task())
       onDone?.()
     } catch (err: unknown) {
-      onError(err)
+      if (failTitle && onFailure) onFailure(failTitle, err, () => void run(task, onDone, failTitle))
+      else onError(err)
     } finally {
       setBusy(false)
     }
@@ -255,6 +261,7 @@ export function PackingSessionPanel({
         setTried((prev) => ({ ...prev, [key]: false }))
         setScanNote(null)
       },
+      vi ? `Chưa niêm phong được kiện ${String(parcelNo)}` : `Could not seal parcel ${String(parcelNo)}`,
     )
   }
 
@@ -333,13 +340,30 @@ export function PackingSessionPanel({
         <span className="text-xs text-ink-muted">{statusLabel(PLAN_STATUS_LABELS, plan.status, vi)}</span>
       </div>
       {canStart ? (
-        <Button
-          disabled={busy}
-          onClick={() => void run(() => startPackingSession(groupId, plan.version))}
-          loading={busy}
+        <Alert
+          tone="success"
+          title={vi ? 'Đã chấp nhận kế hoạch' : 'Plan accepted'}
+          actions={
+            <Button
+              autoFocus
+              disabled={busy}
+              onClick={() =>
+                void run(
+                  () => startPackingSession(groupId, plan.version),
+                  undefined,
+                  vi ? 'Chưa bắt đầu đóng được' : 'Could not start packing',
+                )
+              }
+              loading={busy}
+            >
+              {vi ? 'Bắt đầu đóng' : 'Start packing'}
+            </Button>
+          }
         >
-          {vi ? 'Bắt đầu đóng' : 'Start packing'}
-        </Button>
+          {vi
+            ? 'Xem hướng dẫn 3D bên cạnh, rồi bấm «Bắt đầu đóng» để quét hàng.'
+            : 'Check the 3D guide, then tap «Start packing» to scan items.'}
+        </Alert>
       ) : null}
       {groupParcelsByOrder(plan.parcels).groups.map((bucket) => {
         const layout = groupParcelsByOrder(plan.parcels)
@@ -1012,7 +1036,13 @@ export function PackingSessionPanel({
       {canFinish ? (
         <Button
           disabled={busy}
-          onClick={() => void run(() => finishPackingSession(groupId, plan.version))}
+          onClick={() =>
+            void run(
+              () => finishPackingSession(groupId, plan.version),
+              undefined,
+              vi ? 'Chưa hoàn tất đóng gói được' : 'Could not finish packing',
+            )
+          }
         >
           {vi ? 'Hoàn tất đóng gói' : 'Finish packing'}
         </Button>

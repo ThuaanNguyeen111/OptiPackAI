@@ -96,6 +96,7 @@ import { selectParcel } from '../../utils/packing-layout'
 import { PackingSessionPanel } from './PackingSessionPanel'
 import { PrintLabelCard } from './PrintLabelCard'
 import { PackResultDialog } from './PackResultDialog'
+import { ResultDialog, type ResultTone } from '../ui/ResultDialog'
 import { buildPackResult, type PackResult } from '../../lib/pack-result'
 import { BoxComparisonTable } from './BoxComparisonTable'
 import { GuideRating, GuideTraceButton } from './GuideFeedback'
@@ -388,6 +389,12 @@ export function PackagingWorkbench() {
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailError, setDetailError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
+  const [outcome, setOutcome] = useState<{
+    tone: ResultTone
+    title: string
+    message: string
+    retry?: () => void
+  } | null>(null)
   /** Kết quả đóng gói cả nhóm — hiện hộp giữa màn hình. */
   const [packResult, setPackResult] = useState<PackResult | null>(null)
   /** Đơn vừa đóng xong: lật hàng đợi tới đúng trang chứa nó. */
@@ -843,10 +850,31 @@ export function PackagingWorkbench() {
     await loadList()
   }
 
-  function reloadPlanAfterConflict(err: unknown): void {
+  /** Hộp kết quả giữa màn hình cho thao tác quan trọng (thành công hoặc thất bại). */
+  function showSuccess(title: string, message: string): void {
+    setOutcome({ tone: 'success', title, message })
+  }
+
+  function reloadPlanAfterConflict(err: unknown, fail?: { title: string; retry?: () => void }): void {
     // AOFP-323 — mất mạng / hết giờ sau khi bấm: không biết đã lưu chưa → tải lại kế hoạch.
     const uncertain = isUncertainWrite(err)
-    setActionError(uncertain ? (vi ? 'Chưa chắc đã lưu, đang tải lại…' : 'Not sure it was saved, reloading…') : formatApiError(err))
+    if (fail) {
+      // Thao tác quan trọng: hộp riêng, không để dòng chữ đỏ nhỏ bị bỏ sót.
+      setActionError(null)
+      setOutcome({
+        tone: 'danger',
+        title: fail.title,
+        message: uncertain
+          ? vi
+            ? 'Chưa chắc thao tác đã được lưu. Hệ thống đang tải lại kế hoạch — kiểm tra trạng thái rồi làm lại nếu cần.'
+            : 'It is not certain the action was saved. Reloading the plan — check its state, then try again if needed.'
+          : formatApiError(err),
+        // Lỗi không rõ đã lưu chưa thì không cho bấm lại mù quáng.
+        ...(fail.retry && !uncertain ? { retry: fail.retry } : {}),
+      })
+    } else {
+      setActionError(uncertain ? (vi ? 'Chưa chắc đã lưu, đang tải lại…' : 'Not sure it was saved, reloading…') : formatApiError(err))
+    }
     if (!group || !(uncertain || (err instanceof ApiError && err.status === 409))) return
     lastPackagingKeyRef.current = null
     void getPackingPlan(group.id)
@@ -897,17 +925,16 @@ export function PackagingWorkbench() {
         plan.version,
         needsOverride ? overrideReason.trim() : undefined,
       )
-      showToast(
-        vi
-          ? 'Đã chấp nhận — xem hướng dẫn 3D, rồi bấm «Bắt đầu đóng».'
-          : 'Accepted — see the 3D guide, then tap «Start packing».',
-      )
+      // Không dùng toast: tab "Đang đóng gói" tự hiện thông báo kèm nút "Bắt đầu đóng" ngay tại chỗ.
       setGuide3dActive(true)
       setPlanDialog(null)
       await refreshAfterAction()
       setTab('approved_for_packing')
     } catch (err: unknown) {
-      reloadPlanAfterConflict(err)
+      reloadPlanAfterConflict(err, {
+        title: vi ? 'Chưa chấp nhận được kế hoạch' : 'Could not accept the plan',
+        retry: () => void submitApprove(),
+      })
     } finally {
       setActionBusy(false)
     }
@@ -920,17 +947,19 @@ export function PackagingWorkbench() {
     setActionError(null)
     try {
       await undoApprovePackingPlan(group.id, plan.version)
-      showToast(
-        vi
-          ? 'Đã quay lại chờ chấp nhận. Có thể chấp nhận hoặc từ chối lại.'
-          : 'Returned to pending acceptance. You can accept or reject again.',
+      showSuccess(
+        vi ? 'Đã quay lại chờ chấp nhận' : 'Returned to pending acceptance',
+        vi ? 'Kế hoạch chưa còn hiệu lực. Có thể chấp nhận hoặc từ chối lại.' : 'The plan is no longer in force. You can accept or reject it again.',
       )
       setGuide3dActive(false)
       setPlanDialog(null)
       await refreshAfterAction()
       setTab('pending_approval')
     } catch (err: unknown) {
-      reloadPlanAfterConflict(err)
+      reloadPlanAfterConflict(err, {
+        title: vi ? 'Chưa quay lại được' : 'Could not go back',
+        retry: () => void onUndoApprove(),
+      })
     } finally {
       setActionBusy(false)
     }
@@ -973,10 +1002,16 @@ export function PackagingWorkbench() {
         ...(adjustReason === 'OTHER' ? { note: adjustNote.trim() } : {}),
       })
       setPlan((current) => retainProfileStale(current, next))
-      showToast(vi ? 'Đã đổi thùng.' : 'Box changed.')
+      showSuccess(
+        vi ? 'Đã đổi thùng' : 'Box changed',
+        vi ? `Kiện ${String(parcelNo)} đóng bằng thùng ${chosen.code}.` : `Parcel ${String(parcelNo)} will use box ${chosen.code}.`,
+      )
       setPlanDialog(null)
     } catch (err: unknown) {
-      reloadPlanAfterConflict(err)
+      reloadPlanAfterConflict(err, {
+        title: vi ? 'Chưa đổi được thùng' : 'Could not change the box',
+        retry: () => void submitAdjust(),
+      })
     } finally {
       setActionBusy(false)
     }
@@ -1013,10 +1048,9 @@ export function PackagingWorkbench() {
         reason: rejectCode,
         ...(rejectNote.trim() ? { note: rejectNote.trim() } : {}),
       })
-      showToast(
-        vi
-          ? 'Đã từ chối — Admin đã được thông báo.'
-          : 'Rejected — Admin notified.',
+      showSuccess(
+        vi ? 'Đã từ chối kế hoạch' : 'Plan rejected',
+        vi ? 'Admin đã được thông báo. Nhóm quay về bước đã lấy hàng để xử lý lại.' : 'Admin has been notified. The group returns to picked for rework.',
       )
       setRejectNote('')
       setRejectOpen(false)
@@ -1024,7 +1058,9 @@ export function PackagingWorkbench() {
       await refreshAfterAction()
       setTab('pending_approval')
     } catch (err: unknown) {
-      reloadPlanAfterConflict(err)
+      reloadPlanAfterConflict(err, {
+        title: vi ? 'Chưa từ chối được kế hoạch' : 'Could not reject the plan',
+      })
     } finally {
       setActionBusy(false)
     }
@@ -1513,7 +1549,7 @@ export function PackagingWorkbench() {
               {statusDiffers ||
               group.packagingDeadline ||
               group.deliveryDeadline ||
-              group.requiresSelfDelivery ? (
+              group.requiresExpressCarrier ? (
               <div>
                 <dl className="pack-facts">
                   {statusDiffers ? (
@@ -1545,11 +1581,11 @@ export function PackagingWorkbench() {
                     </div>
                   ) : null}
                 </dl>
-                {group.requiresSelfDelivery ? (
+                {group.requiresExpressCarrier ? (
                   <p className="mt-2 text-xs text-ink-muted">
                     {vi
-                      ? 'Shop tự giao — không tạo vận đơn hãng ở bước đóng gói.'
-                      : 'Shop delivers this order itself — no carrier booking at pack time.'}
+                      ? 'Giao hỏa tốc qua Ahamove — vận đơn tạo riêng ở bước giao hàng, không gộp chuyến.'
+                      : 'Express delivery via Ahamove — the shipment is created separately at the delivery step, no shared trip.'}
                   </p>
                 ) : null}
               </div>
@@ -1720,11 +1756,13 @@ export function PackagingWorkbench() {
 
               {tab === 'approved_for_packing' ? (
                 <div className="text-sm text-ink">
-                  <p className="text-ink-muted">
-                    {vi
-                      ? 'Đã chấp nhận kế hoạch. Xem hướng dẫn 3D bên cạnh, quét hàng rồi niêm phong từng kiện.'
-                      : 'Plan accepted. Follow the 3D guide, scan the items, then seal each parcel.'}
-                  </p>
+                  {plan?.status !== 'approved' ? (
+                    <p className="text-ink-muted">
+                      {vi
+                        ? 'Đã chấp nhận kế hoạch. Xem hướng dẫn 3D bên cạnh, quét hàng rồi niêm phong từng kiện.'
+                        : 'Plan accepted. Follow the 3D guide, scan the items, then seal each parcel.'}
+                    </p>
+                  ) : null}
                   {canAssign &&
                   plan &&
                   (plan.status === 'packing' || plan.status === 'approved') ? (
@@ -1759,6 +1797,7 @@ export function PackagingWorkbench() {
                             }
                           }}
                           onError={(err) => reloadPlanAfterConflict(err)}
+                          onFailure={(title, err, retry) => reloadPlanAfterConflict(err, { title, retry })}
                         />
                       ) : null}
                     </div>
@@ -2454,6 +2493,19 @@ export function PackagingWorkbench() {
           setTab('approved_for_packing')
         }}
       />
+
+      {outcome ? (
+        <ResultDialog
+          tone={outcome.tone}
+          title={outcome.title}
+          message={outcome.message}
+          closeLabel={vi ? 'Đóng' : 'Close'}
+          retryLabel={vi ? 'Thử lại' : 'Try again'}
+          okLabel={vi ? 'Đã rõ' : 'Got it'}
+          onClose={() => setOutcome(null)}
+          {...(outcome.retry ? { onRetry: outcome.retry } : {})}
+        />
+      ) : null}
 
       <ConfirmDialog
         open={boxConfirm !== null}
