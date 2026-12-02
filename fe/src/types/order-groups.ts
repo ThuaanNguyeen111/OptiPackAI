@@ -90,9 +90,9 @@ export type OrderGroup = {
   assignedStaffId: string | null
   orderPriority: OrderPriority | string
   packagingDeadline: string | null
-  /** Hỏa tốc AURELLE shop tự giao. Đơn hỏa tốc đánh dấu tay thì false. */
-  requiresSelfDelivery: boolean
-  /** Giờ hẹn giao khách (ISO). Có khi đơn là hỏa tốc tự giao. */
+  /** Hỏa tốc AURELLE chỉ giao qua Ahamove (tên cũ `requiresSelfDelivery`). Đơn hỏa tốc đánh dấu tay thì false. */
+  requiresExpressCarrier: boolean
+  /** Giờ hẹn giao khách (ISO). Có khi đơn là hỏa tốc AURELLE. */
   deliveryDeadline: string | null
   isOverdue: boolean
   stockShortage: boolean

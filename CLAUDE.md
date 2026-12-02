@@ -5375,3 +5375,98 @@ Nhóm `…ace3aeba0e`: BOX-LT cắt còn 50×40×10, lấp 12%. Nguyên nhân ch
   - Thêm lỗi AOFP-372 (tỷ lệ tái sử dụng bao bì / theo gợi ý nhân 100 lần — lỗi FE, Việt sửa ở 189c97c4) vào sheet Defects: 49 lỗi (47 đóng, 2 chờ).
   - Ảnh màn Giao hàng trong Report 6 **chưa chụp lại** — đợi FE làm xong mục 26 của FE_UPDATE_CHECKLIST.
 
+
+## 🔔 Nhật ký 02/12/2026 — Bỏ toast khi chấp nhận kế hoạch đóng gói
+
+- **[stated] Việt:** không muốn thông báo nhỏ ở góc phải sau khi chấp nhận kế hoạch.
+- Bỏ toast "Đã chấp nhận — xem hướng dẫn 3D…". Khi kế hoạch ở trạng thái đã chấp nhận, chưa bắt đầu đóng, `PackingSessionPanel` hiện `Alert` thành công trong khung, chứa nút "Bắt đầu đóng" (có `autoFocus`). Thông báo gắn với trạng thái nên tự mất khi bắt đầu đóng. Câu giải thích trùng ở `PackagingWorkbench` ẩn trong trạng thái này.
+- Chưa đổi: các toast khác của màn (đổi thùng, quay lại chờ chấp nhận, gán người…).
+- Kiểm chứng: `tsc -b`, eslint, vitest 178/178; chụp API giả sáng và tối. Chưa thử với BE và dữ liệu thật. Chưa commit.
+
+## ✅ Nhật ký 02/12/2026 — Hộp kết quả thành công / thất bại cho thao tác đóng gói quan trọng
+
+- **[stated] Việt:** muốn nhân viên biết rõ thao tác nào thành công, thao tác nào thất bại. Chọn: hộp giữa màn hình chỉ cho thao tác quan trọng, hộp lỗi có nút Thử lại (qua AskUserQuestion).
+- Thành phần mới `fe/src/components/ui/ResultDialog.tsx` (+ test): `tone` thành công / thất bại; thất bại dùng `role=alertdialog`, focus vào nút Đóng (tránh Enter dư gửi lại), Thử lại chỉ có khi chạy lại được.
+- **Thất bại → hộp** (trước là dòng chữ đỏ nhỏ): chấp nhận kế hoạch, quay lại chờ chấp nhận, đổi thùng, từ chối kế hoạch (không có Thử lại vì còn hỏi xác nhận), bắt đầu đóng, niêm phong kiện, hoàn tất đóng gói. Lỗi "chưa chắc đã lưu" (mất mạng / hết giờ) không có Thử lại để khỏi gửi trùng; hệ thống tự tải lại kế hoạch.
+- **Thành công → hộp:** quay lại chờ chấp nhận, đổi thùng, từ chối (trước là toast). Đóng xong cả nhóm đã có `PackResultDialog`.
+- **Cố ý không làm hộp:** chấp nhận kế hoạch thành công (đã có thông báo trong khung kèm nút Bắt đầu đóng, 02/12), niêm phong từng kiện thành công (thẻ kiện đổi trạng thái ngay tại chỗ), quét từng món (báo nhẹ tại chỗ để không gián đoạn khi quét). Còn các toast: gán người đóng, tính lại, lấy hướng dẫn.
+- Kiểm chứng: `tsc -b`, eslint, vitest 181/181 (1 test Tồn kho chập chờn khi chạy song song, chạy riêng đạt); chụp hộp thất bại sáng và tối bằng API giả. Chưa xem hộp thành công bằng mắt, chưa thử với BE và dữ liệu thật. Chưa commit.
+
+## 🚚 Nhật ký 02/12/2026 — Hàng đợi trang Giao hàng: ô tích chỉ còn trong chế độ chọn nhiều
+
+- **[stated] Việt:** hàng đợi có một ô tích nhưng không tích vẫn chạy được, cần cải thiện giao diện.
+- Nguyên nhân: ô tích chỉ để giao chung chuyến, nhưng hiện ở mọi dòng, không nhãn, nút kích hoạt lại nằm lẫn trong chân trang; BE chỉ gộp các nhóm cùng người nhận hoặc đã liên kết tay.
+- `ShippingPage.tsx`: mặc định hàng đợi không có ô tích. Nút **Giao chung chuyến** chỉ hiện ở tab Chờ giao khi có từ 2 nhóm gộp được (`canJoinTrip`: không hỏa tốc, không Tiki, `linkedGroupCount > 0` hoặc có liên kết tay). Bật chế độ thì hiện thanh hướng dẫn kèm nút **Tạo chuyến (n nhóm)** (cần ≥ 2 nhóm, đã chọn hãng + dịch vụ) và cột tích; nhóm không gộp được bị khoá, rê chuột để xem lý do. Bỏ nút giao chung chuyến ở chân trang.
+- 🔄 Đổi hành vi: trước đây tạo chuyến với 1 nhóm được; nay cần ít nhất 2 nhóm (1 nhóm thì dùng Bắt đầu giao).
+- Giao diện hàng đợi: dòng được chọn dùng `TableRow selected` (nền primary-soft) thay nền xanh lá + vạch trái (xanh lá dễ nhầm với thành công); dòng chọn được bằng bàn phím (Tab, Enter, Space); "Chờ gán mã" cam đổi thành chữ mờ "Chưa có mã"; "Chưa tạo vận đơn" bỏ biểu tượng ghim và làm mờ.
+- Kiểm chứng: `tsc -b`, eslint, vitest 181/181; chụp sáng và tối bằng API giả (có 4 nhóm đã đóng). Chưa thử tạo chuyến thật với BE. Chưa commit.
+
+## 🏷️ Nhật ký 02/12/2026 — Xác nhận kiện khi giao hàng: chọn quét mã hoặc nhãn hỏng
+
+- **[stated] Việt:** phần giao hàng dư ô tích "Nhãn hỏng", chỉ cần chọn một trong hai: nhập hoặc tích.
+- `ShippingPage.tsx` (hộp xác nhận đã giao, vận đơn shop tự giao): ô tích "Nhãn hỏng, không quét được" bỏ; thay bằng bộ chọn hai nút **Quét mã nhãn** / **Nhãn hỏng** dưới tiêu đề "Xác nhận đúng kiện". Mỗi lúc chỉ một nút có hiệu lực, ô nhập bên dưới đổi theo (mã nhãn, hoặc lý do ≥ 5 ký tự) và nhận focus. Không đổi dữ liệu gửi BE (`scannedCode` hoặc `scanSkippedReason`).
+- Kiểm chứng: `tsc -b`, eslint, vitest 181/181; chụp hai chế độ sáng và tối bằng API giả. Chưa thử giao hàng thật với BE. Chưa commit.
+
+## 🧹 Nhật ký 02/12/2026 — Dọn FE theo BE đã bỏ shop tự giao (AOFP-383)
+
+- **[stated] Việt:** dọn FE theo BE mới. Gốc: Console báo 400 `/shipments/shippers`, 422 `POST /shipments`, 409 `/carrier/simulate`; BE (Thuận, 01/12) đã bỏ shop tự giao, mọi vận đơn qua hãng, hỏa tốc chỉ qua Ahamove.
+- **Tên trường:** `requiresSelfDelivery` đổi thành `requiresExpressCarrier` (kiểu, mapper `order-groups.api.ts`, `PackagingWorkbench`, `ShippingPage`). Vận đơn bỏ `shipperId`; vẫn giữ `shipperName/shipperPhone` (tài xế do hãng báo về).
+- **API:** bỏ `listShippers` / `shipper_id`; `deliverShipment` bỏ `scanned_code` / `scan_skipped_reason`, ảnh không bắt buộc; bảng mã lỗi bỏ `SHP_SHIPPER_*`, `SHP_PROOF_PHOTO_REQUIRED`, thêm `SHP_CARRIER_REQUIRED`, `SHP_EXPRESS_CARRIER_REQUIRED`, `SHP_AHAMOVE_EXPRESS_ONLY`.
+- **Trang Giao hàng:** bỏ lựa chọn "Giao của shop", chọn shipper, bắt ảnh và quét nhãn kiện (gồm bộ chọn "Quét mã nhãn / Nhãn hỏng" làm sáng nay: BE đã bỏ chức năng đó). Hãng mặc định GHN (hoặc hãng đầu tiên), ẩn Ahamove ở nhóm thường; nhóm hỏa tốc hiện khung "Giao hỏa tốc qua Ahamove" và tạo vận đơn không gửi hãng; chưa có hãng nào bật thì báo và khoá nút Bắt đầu giao. Ẩn khung "Mô phỏng" khi vận đơn đã ở trạng thái cuối (BE từ chối → 409).
+- Chưa làm: lọc từng lựa chọn mô phỏng theo bước hợp lệ (BE vẫn có thể trả 409 nếu chọn trạng thái trùng bước hiện tại).
+- **Mobile chưa dọn:** `mobile/lib/features/shipping/*` và `features/admin/shipping_admin_screen.dart` vẫn gọi `/shipments/shippers`, `shipper_id`, `scanned_code`; cả hai checklist trong `GUIDE_DOC` còn mô tả theo kiểu cũ.
+- Kiểm chứng: `tsc -b`, eslint, vitest 181/181; chụp nhóm thường và nhóm hỏa tốc bằng API giả. Chưa thử tạo vận đơn thật với BE. Chưa commit.
+
+## ✨ Nhật ký 02/12/2026 — Cải thiện khối chọn hãng sau khi dọn FE (trang Giao hàng)
+
+- **[stated] Việt:** cải thiện lại phần vừa dọn. Các điểm yếu thấy được: khung hỏa tốc dùng màu cảnh báo cho thông tin bình thường và thiếu giờ hẹn giao; ô chọn hãng luôn là dropdown dù chỉ có 1 hãng; 4 ô địa chỉ luôn mở to và đẩy báo giá xuống dưới, kèm dòng cảnh báo cam luôn hiện; nút bị khoá ghi chung chung.
+- `ShippingPage.tsx`: một khung "Hãng vận chuyển" gồm hãng (1 hãng thì hiện chữ, nhiều hãng mới có dropdown) → **Dịch vụ và cước** (thẻ chọn một, giá căn phải, dịch vụ không dùng được mờ kèm lý do, có "Đang lấy báo giá…") → **Giao tới** (địa chỉ đã điền sẵn + chip địa chỉ mô phỏng, bấm **Sửa địa chỉ** mới mở 4 ô; tự mở khi BE báo lỗi địa chỉ). Khung hỏa tốc: nhãn Hỏa tốc + "Giao qua Ahamove", **giờ hẹn giao và còn bao lâu**, một dòng hướng dẫn. Nút chính bị khoá ghi "Hãng đang xử lý vận đơn" cho vận đơn do hãng quản lý. Nhãn hỏa tốc ở hàng đợi có khung riêng, không bọc dòng (trước đó bóp các cột khác).
+- Kiểm chứng: `tsc -b`, eslint, vitest 181/181; chụp nhóm thường, sửa địa chỉ, hỏa tốc (sáng + tối) bằng API giả. Chưa thử với BE thật. Chưa commit.
+
+## 🧪 Nhật ký 02/12/2026 — Chỉnh phần mô phỏng trạng thái hãng (trang Giao hàng)
+
+- **[stated] Việt:** điều chỉnh lại phần mô phỏng. Gốc: danh sách lặp tiền tố "Mô phỏng GHN:" ở mọi dòng nên chữ bị cắt; nút mô phỏng lẫn trong hàng nút thao tác thật; cho chọn cả trạng thái trùng hiện tại (BE trả 409).
+- `ShippingPage.tsx`: tách thành khung viền đứt "Mô phỏng hãng báo trạng thái" kèm một dòng nói rõ chỉ đổi trạng thái trong OptiPack, không gửi gì cho hãng. Danh sách chỉ ghi tên trạng thái; bỏ trạng thái hãng hiện tại; mặc định chọn bước kế tiếp (bỏ qua các bước thu tiền) và quay về bước kế tiếp khi đổi vận đơn (`simulatePick` gắn với id vận đơn). Ô chọn và nút **Áp dụng** cùng một hàng. Thông báo sau khi áp dụng nêu tên trạng thái.
+- Chưa làm: chặn các bước BE cấm theo bảng chuyển trạng thái (chỉ chặn trùng hiện tại và trạng thái cuối).
+- Kiểm chứng: `tsc -b`, eslint, vitest 181/181; chụp sáng và tối bằng API giả với vận đơn do hãng quản lý. Chưa thử với BE thật. Chưa commit.
+
+## 🔘 Nhật ký 02/12/2026 — Rà nút dư ở khối hãng (trang Giao hàng)
+
+- **[stated] Việt:** kiểm tra nút "Đồng bộ" và "Áp dụng" có dư không.
+- Kết luận: hai nút làm hai việc khác nhau, không trùng. "Đồng bộ" gọi hãng lấy trạng thái thật (Order Info; dự phòng khi chưa có webhook, vẫn dùng khi tắt mô phỏng); "Áp dụng" giả lập trạng thái trong OptiPack (chỉ khi bật `CARRIER_MANUAL_STATUS_ENABLED`).
+- Đổi: "Đồng bộ" thành **Cập nhật từ hãng** (kèm chú thích) để khỏi lẫn với mô phỏng; **Tạo lại ở hãng** chỉ hiện khi còn kiện chưa có mã hoặc đã huỷ ở hãng (trước đó bị khoá gần như mọi lúc).
+- Còn nghi ngờ trùng, chưa đổi: "Nhãn hãng" (nhãn của hãng, GHN A5) và "Nhãn PDF" ở chân trang (nhãn của OptiPack, có mã hãng + mã phân loại) cùng in nhãn cho một vận đơn; "Vận đơn của nhóm" ở chân trang khi đã chọn một vận đơn.
+- Kiểm chứng: `tsc -b`, eslint, vitest 181/181; chụp khối hãng bằng API giả. Chưa commit.
+
+## 🗂️ Nhật ký 02/12/2026 — Rà thanh tab trạng thái trang Giao hàng
+
+- **[stated] Việt:** kiểm tra các tab có dư hoặc vô lý không.
+- Đối chiếu BE (`ShipmentStatus`, `carrier-status.util.ts`): cả 9 tab ứng với một trạng thái thật mà hệ thống tạo ra, không tab nào chết hay trùng. Đổi:
+  - Tab đầu "Chờ giao" đổi thành **Chờ tạo vận đơn** (nhóm đã đóng gói nhưng chưa có vận đơn, việc kế tiếp là bấm Bắt đầu giao) vì dễ lẫn với Chờ hãng lấy / Đang giao. Các nơi khác dùng "Chờ giao" (Tổng quan, nhãn trạng thái nhóm) giữ nguyên.
+  - Số đếm bỏ phông mono (số 0 gạch chéo nhìn như 8), dùng số cùng độ rộng.
+  - Tab trống mờ đi nhưng cùng cỡ với tab khác (trước đó thu nhỏ chữ và đệm làm hàng tab lệch); tab đang chọn không mờ. Bỏ quy tắc CSS `.ship-status-bar button.px-2` không còn dùng.
+- Chưa đổi: gộp bớt tab (9 tab vẫn vừa một hàng ở 1440 px).
+- Kiểm chứng: `tsc -b`, eslint, vitest 181/181; chụp sáng và tối bằng API giả. Chưa commit.
+
+## ➖ Nhật ký 02/12/2026 — Bỏ tab "Trung chuyển" ở trang Giao hàng
+
+- **[stated] Việt:** bỏ bước trung chuyển.
+- Chỉ bỏ ở FE web. BE vẫn có trạng thái `in_transit` (GHN: picked, storing, sorting, transporting) nên vận đơn ở trạng thái này không được biến mất: `ShippingPage.tsx` thêm `tabOfShipmentStatus()` xếp chúng vào tab **Đang giao** (đếm, lọc, quét mã, tạo vận đơn, đổi trạng thái đều dùng chung), dòng vẫn ghi "Đang trung chuyển". Thanh tab còn 8 tab.
+- Chưa đổi: BE, app mobile (còn tab Trung chuyển), nhãn "Đang trung chuyển" của trạng thái. Muốn bỏ hẳn bước thì cần BE gộp các trạng thái GHN này vào `out_for_delivery`.
+- Kiểm chứng: `tsc -b`, eslint, vitest 181/181; chụp vận đơn trung chuyển nằm trong tab Đang giao. Chưa commit.
+
+## 🧭 Nhật ký 02/12/2026 — Trang Giao hàng: khối chọn hãng chỉ hiện khi tạo vận đơn
+
+- **[stated] Việt:** điều chỉnh lại giao diện (ảnh chụp tab đang chọn một vận đơn đã tạo).
+- Gốc: khối "Hãng vận chuyển" + "Cài đặt hãng và chiến lược" chỉ phục vụ việc chọn hãng khi tạo vận đơn, nhưng hiện ở mọi tab, đẩy hàng đợi xuống và chỉ ghi tên hãng đã cố định (thông tin hãng của vận đơn đã tạo nằm ở cột phải).
+- `ShippingPage.tsx`: khối chọn hãng và phần cài đặt chỉ hiện ở tab **Chờ tạo vận đơn**; tab khác hàng đợi lên ngay dưới ô quét (bỏ đường kẻ trên tiêu đề "Hàng đợi" khi không có khối phía trên). Khung **Tiki** (nút in nhãn Tiki cần dùng sau khi tạo vận đơn) vẫn hiện ở mọi tab.
+- Kiểm chứng: `tsc -b`, eslint, vitest 181/181; chụp tab Đang giao và Chờ tạo vận đơn bằng API giả. Chưa thử tab Tiki với dữ liệu thật. Chưa commit.
+
+## 🏷️ Nhật ký 02/12/2026 — Làm lại thanh trạng thái trang Giao hàng
+
+- **[stated] Việt:** kiểm tra lại thanh trạng thái.
+- Vấn đề: dựng bằng CSS cũ (`.ship-status-bar`, chữ 11px viết cứng, nhiều lớp ghi đè chồng nhau) nên tab đang chọn rất yếu; mọi tab trông như nhau kể cả khi có sự cố; ở màn hẹp (1180 px, 900 px) các tab cuối bị cắt mà không có dấu hiệu nào báo còn tab ẩn.
+- `ShippingPage.tsx`: dùng `Tabs` chung (segmented) thay cho nút + CSS cũ; xoá toàn bộ CSS `.ship-status-bar*` (teal-shell.css, stages.css). Tab đang chọn: nền thẻ, chữ màu chính, đậm. Chip số đếm đổi màu khi có việc cần xử lý: **Giao thất bại** > 0 (đỏ), **Đang hoàn về** > 0 (cam), **Đang giao** có vận đơn quá hạn giao (đỏ, rê chuột ghi "n vận đơn quá hạn giao"). Tab trống vẫn mờ. Khi tab bị khuất, mép tương ứng mờ dần; đổi tab (kể cả do quét mã) tự cuộn để tab đang chọn luôn thấy; vẫn kéo/lăn chuột cuộn ngang như trước.
+- `components/ui/Tabs.tsx`: `TabsTrigger` thêm prop `countTone` (default | warning | danger), mặc định giữ nguyên.
+- Vừa khít ở 1440 px; ở 1366 px tab cuối bị cắt nhẹ nhưng có hiệu ứng mờ báo cuộn.
+- Kiểm chứng: `tsc -b`, eslint, vitest, build; chụp 1440/1366/1180/900 px (sáng, tối 1440). Chưa thử với BE thật. Chưa commit.

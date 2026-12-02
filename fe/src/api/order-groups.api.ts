@@ -100,8 +100,8 @@ export function mapOrderGroup(raw: unknown): OrderGroup | null {
     orderPriority: pickString(row.orderPriority, row.order_priority) || 'normal',
     packagingDeadline:
       toIso(row.packagingDeadline) ?? toIso(row.packaging_deadline),
-    requiresSelfDelivery:
-      row.requiresSelfDelivery === true || row.requires_self_delivery === true,
+    requiresExpressCarrier:
+      row.requiresExpressCarrier === true || row.requires_express_carrier === true,
     deliveryDeadline:
       toIso(row.deliveryDeadline) ?? toIso(row.delivery_deadline),
     isOverdue: pickBool(row.isOverdue) || pickBool(row.is_overdue),

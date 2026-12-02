@@ -74,7 +74,6 @@ export function mapShipment(raw: unknown): Shipment | null {
     trackingCode: pickString(row.trackingCode, row.tracking_code) || null,
     carrierCode: pickString(row.carrierCode, row.carrier_code) || null,
     carrierName: pickString(row.carrierName, row.carrier_name) || null,
-    shipperId: pickString(row.shipperId, row.shipper_id) || null,
     shipperName: pickString(row.shipperName, row.shipper_name) || null,
     shipperPhone: pickString(row.shipperPhone, row.shipper_phone) || null,
     serviceCode: pickString(row.serviceCode, row.service_code) || null,
@@ -239,45 +238,16 @@ export type ShipmentToLocation = {
   phone?: string
 }
 
-export type ShipmentShipper = {
-  id: string
-  name: string
-  phone: string | null
-  email: string
-}
-
-export async function listShippers(): Promise<ShipmentShipper[]> {
-  const res = await apiRequest<unknown>('/shipments/shippers', { auth: true })
-  if (!Array.isArray(res)) return []
-  return res.flatMap((item) => {
-    const row = asRecord(item)
-    if (!row) return []
-    const id = pickString(row.id)
-    const name = pickString(row.name)
-    if (!id || !name) return []
-    return [
-      {
-        id,
-        name,
-        phone: pickString(row.phone) || null,
-        email: pickString(row.email),
-      },
-    ]
-  })
-}
-
 export async function startShipment(
   orderGroupId: string,
   note?: string,
   choice?: {
     carrierCode?: string
     serviceCode?: string
-    shipperId?: string
     toLocation?: ShipmentToLocation
   },
 ): Promise<Shipment> {
   const toLocation = compactLocation(choice?.toLocation)
-  const shipperId = choice?.shipperId?.trim()
   return requireShipment(
     await apiRequest<unknown>('/shipments', {
       method: 'POST',
@@ -285,13 +255,9 @@ export async function startShipment(
       body: {
         order_group_id: orderGroupId,
         ...(note?.trim() ? { note: note.trim() } : {}),
-        ...(shipperId
-          ? { shipper_id: shipperId }
-          : {
-              ...(choice?.carrierCode ? { carrier_code: choice.carrierCode } : {}),
-              ...(choice?.serviceCode ? { service_code: choice.serviceCode } : {}),
-              ...(toLocation ? { to_location: toLocation } : {}),
-            }),
+        ...(choice?.carrierCode ? { carrier_code: choice.carrierCode } : {}),
+        ...(choice?.serviceCode ? { service_code: choice.serviceCode } : {}),
+        ...(toLocation ? { to_location: toLocation } : {}),
       },
     }),
   )
@@ -396,10 +362,8 @@ export async function deliverShipment(
   id: string,
   expectedVersion: number,
   note?: string,
-  /** (13/11/2026) Link ảnh từ POST /proof-photos. Vận đơn shop tự giao: BE bắt ≥ 1 ảnh (SHP_PROOF_PHOTO_REQUIRED). */
+  /** Link ảnh từ POST /proof-photos (tối đa 3). Không bắt buộc. */
   photoUrls: string[] = [],
-  /** AOFP-315 — shop tự giao: mã quét trên nhãn kiện, hoặc lý do bỏ quét khi tem hỏng. */
-  labelScan: { scannedCode?: string; scanSkippedReason?: string } = {},
 ): Promise<Shipment> {
   return requireShipment(
     await apiRequest<unknown>(`/shipments/${encodeURIComponent(id)}/deliver`, {
@@ -409,8 +373,6 @@ export async function deliverShipment(
         expected_version: expectedVersion,
         ...(note?.trim() ? { note: note.trim() } : {}),
         ...(photoUrls.length > 0 ? { photo_urls: photoUrls } : {}),
-        ...(labelScan.scannedCode?.trim() ? { scanned_code: labelScan.scannedCode.trim() } : {}),
-        ...(labelScan.scanSkippedReason?.trim() ? { scan_skipped_reason: labelScan.scanSkippedReason.trim() } : {}),
       },
     }),
   )

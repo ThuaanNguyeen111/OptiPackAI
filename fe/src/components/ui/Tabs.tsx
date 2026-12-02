@@ -28,12 +28,23 @@ function TabsList({
   )
 }
 
+const COUNT_TONES = {
+  default: 'bg-surface-3 text-ink-muted',
+  warning: 'bg-warning-soft text-warning',
+  danger: 'bg-danger-soft text-danger',
+} as const
+
 function TabsTrigger({
   className,
   children,
   count,
+  countTone = 'default',
   ...props
-}: React.ComponentProps<typeof TabsPrimitive.Trigger> & { count?: number }) {
+}: React.ComponentProps<typeof TabsPrimitive.Trigger> & {
+  count?: number
+  /** Màu chip số đếm: `warning` / `danger` cho tab đang có việc cần xử lý. */
+  countTone?: keyof typeof COUNT_TONES
+}) {
   return (
     <TabsPrimitive.Trigger
       data-slot="tabs-trigger"
@@ -52,7 +63,7 @@ function TabsTrigger({
     >
       {children}
       {count === undefined ? null : (
-        <span className="rounded-full bg-surface-3 px-1.5 text-xs text-ink-muted tabular-nums">{count}</span>
+        <span className={cn('rounded-full px-1.5 text-xs font-semibold tabular-nums', COUNT_TONES[countTone])}>{count}</span>
       )}
     </TabsPrimitive.Trigger>
   )
