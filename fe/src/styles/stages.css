@@ -105,22 +105,15 @@ html.dark .owner-stage .dark\:border-zinc-800 {
 .owner-stage .bg-surface,
 .pack-action-bar,
 .ship-bench-side .ship-summary-card,
-.ship-status-bar,
 .ship-foot,
 .pack-bench,
 .owner-panel,
 html.dark .pack-action-bar,
 html.dark .ship-bench-side .ship-summary-card,
-html.dark .ship-status-bar,
 html.dark .ship-foot,
 html.dark .pack-bench,
 html.dark .owner-panel {
   background-color: var(--ui-surface) !important;
-}
-
-.ship-status-bar button[aria-current='true'],
-html.dark .ship-status-bar button[aria-current='true'] {
-  background: var(--ui-surface-alt);
 }
 
 /* Màn Đóng gói: cột 3D rộng hơn cột chi tiết, khối cao theo màn hình */
