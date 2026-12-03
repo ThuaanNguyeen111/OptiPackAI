@@ -1,7 +1,7 @@
 import Image from 'next/image'
 import Link from 'next/link'
-import { formatVnd, priceRange, totalAvailable } from '@/lib/product-pricing'
-import type { Product } from '@/types/storefront'
+import { formatVnd, priceRange, totalAvailable } from '@optipack/storefront-core/product-pricing'
+import type { Product } from '@optipack/storefront-core/types'
 
 export function pickRelated(catalog: Product[], current: Product, limit = 4): Product[] {
   const others = catalog.filter((item) => item.id !== current.id && item.slug !== current.slug && item.status !== 'hidden' && item.status !== 'draft')

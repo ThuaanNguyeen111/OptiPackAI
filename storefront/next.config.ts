@@ -6,6 +6,8 @@ const rootDir = path.dirname(fileURLToPath(import.meta.url))
 
 const nextConfig: NextConfig = {
   images: { unoptimized: true },
+  // Gói logic dùng chung viết bằng TS nguồn, Next phải tự biên dịch.
+  transpilePackages: ['@optipack/storefront-core'],
   // Cần cho Dockerfile: gói sẵn server + đúng node_modules tối thiểu vào
   // .next/standalone, không phải copy cả node_modules khổng lồ vào image.
   output: 'standalone',

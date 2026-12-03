@@ -9,11 +9,11 @@ import { Header } from '@/components/layout/header'
 import { OrderProgressBar } from '@/components/order/order-progress'
 import { OrderTimeline } from '@/components/order/order-timeline'
 import { ReturnRequestForm } from '@/components/order/return-request-form'
-import { acceptShortShipment, ApiError, cancelOrder, getOrder, getReturns } from '@/lib/api-client'
-import { getFulfillmentStatusLabel, getOrderStatusLabel, getPaymentMethodLabel, getPaymentStatusLabel } from '@/lib/order-labels'
-import { OPEN_RETURN_STATUSES } from '@/lib/order-labels'
-import { formatPromisedTime } from '@/lib/express-delivery'
-import type { StorefrontOrderDetail, StorefrontReturn } from '@/types/storefront'
+import { acceptShortShipment, ApiError, cancelOrder, getOrder, getReturns } from '@optipack/storefront-core/api-client'
+import { getFulfillmentStatusLabel, getOrderStatusLabel, getPaymentMethodLabel, getPaymentStatusLabel } from '@optipack/storefront-core/order-labels'
+import { OPEN_RETURN_STATUSES } from '@optipack/storefront-core/order-labels'
+import { formatPromisedTime } from '@optipack/storefront-core/express-delivery'
+import type { StorefrontOrderDetail, StorefrontReturn } from '@optipack/storefront-core/types'
 
 function formatVnd(value: number) {
   return `${value.toLocaleString('vi-VN')}₫`

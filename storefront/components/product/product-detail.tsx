@@ -2,7 +2,7 @@
 
 import Image from 'next/image'
 import { useEffect, useState } from 'react'
-import type { Product, ProductVariant } from '@/types/storefront'
+import type { Product, ProductVariant } from '@optipack/storefront-core/types'
 import { useCart } from '@/components/cart/cart-provider'
 
 type VariantOption = { item: ProductVariant; color: string; size: string }
