@@ -46,6 +46,10 @@ export function AdminMarketplacePage() {
           </section>
 
           <section className="rounded-lg border border-line bg-surface p-4">
+            <DirectConnectPanel locale={locale} platform="chophien" />
+          </section>
+
+          <section className="rounded-lg border border-line bg-surface p-4">
             <DirectConnectPanel locale={locale} platform="tiki" />
           </section>
 

@@ -6,7 +6,7 @@ import {
   SYNC_PLATFORMS,
 } from '../order-sync-policy';
 import type { ConsolidationRule, ConsolidationRuleField } from '../order-sync-policy';
-import { isUnusablePhone, normalizeAddressFragment, normalizePhoneNumber } from './consolidation-key.util';
+import { consolidationScope, isUnusablePhone, normalizeAddressFragment, normalizePhoneNumber } from './consolidation-key.util';
 
 /**
  * ===================================================================
@@ -52,7 +52,7 @@ export function computeRuleKey(order: RuleKeyOrderInput, rule: ConsolidationRule
   if (!rule.enabled || isRuleExemptOrder(order)) return null;
   if (rule.platforms.length > 0 && !rule.platforms.includes(order.platform)) return null;
   const matchOf = new Map(rule.fields.map((f) => [f.field, f.match]));
-  const parts: string[] = ['rule', order.platform, rule.id];
+  const parts: string[] = ['rule', consolidationScope(order.platform), rule.id];
   for (const field of CONSOLIDATION_RULE_FIELDS) {
     const match = matchOf.get(field);
     if (!match) continue;

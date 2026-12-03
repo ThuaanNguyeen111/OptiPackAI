@@ -117,7 +117,7 @@ describe('StorefrontReturnsService.create', () => {
       items: [{ sku: 'A-M', quantity: 1, reason_code: 'size_not_fit' }],
     });
     expect(eventCreate.mock.calls[0]?.[0]).toMatchObject({ status: 'return_requested', source: 'customer' });
-    expect(notify).toHaveBeenCalledWith(720000010, expect.any(String));
+    expect(notify).toHaveBeenCalledWith('aurelle', 720000010, expect.any(String));
     expect(result).toMatchObject({ status: 'requested', orderNumber: 'KA-1' });
   });
 

@@ -76,7 +76,7 @@ describe('StorefrontOrdersService.cancel', () => {
       reason: 'Đặt nhầm size',
       public_order_id: 720000005,
     });
-    expect(notify).toHaveBeenCalledWith(720000005, 'canceled');
+    expect(notify).toHaveBeenCalledWith('aurelle', 720000005, 'canceled');
   });
 
   it('đơn đã đóng gói/đã hủy: 409 và KHÔNG trả tồn lần nữa', async () => {

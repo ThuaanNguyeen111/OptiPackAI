@@ -188,6 +188,7 @@ function formatTime(iso: string, vi: boolean): string {
 function platformLabel(platform: string): string {
   if (platform === 'lazada') return 'Lazada'
   if (platform === 'aurelle') return 'AURELLE'
+  if (platform === 'chophien') return 'Chợ Phiên'
   return platform
 }
 
@@ -371,6 +372,7 @@ export function DashboardPage({ reportOnly = false }: { reportOnly?: boolean } =
                     { value: '', label: vi ? 'Tất cả sàn' : 'All platforms' },
                     { value: 'lazada', label: 'Lazada' },
                     { value: 'aurelle', label: 'AURELLE' },
+                    { value: 'chophien', label: 'Chợ Phiên' },
                   ]}
                 />}
               </div>

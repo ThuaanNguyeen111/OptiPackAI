@@ -20,7 +20,6 @@ import {
 } from './schemas/storefront.schema';
 import { CreateStorefrontReturnDto } from './dto/storefront.dto';
 import { AurelleWebhookPublisher } from './aurelle-webhook.publisher';
-import { DEFAULT_STORE_CODE } from './store-context';
 import { EXCHANGE_SHIPMENT_LABELS, STOREFRONT_RETURN_LABELS, STOREFRONT_RETURN_REASON_LABELS } from './aurelle-return-api';
 
 /** Cùng hạn với phía kho (RETURN_WINDOW_DAYS = 15 ngày kể từ khi nhận hàng). */
@@ -106,8 +105,8 @@ export class StorefrontReturnsService {
       source: 'customer',
       idempotency_key: null,
     });
-    if (order.public_order_id !== null && order.store_code === DEFAULT_STORE_CODE) {
-      this.webhookPublisher.notifyReturnRequested(order.public_order_id, created._id.toString());
+    if (order.public_order_id !== null) {
+      this.webhookPublisher.notifyReturnRequested(order.store_code, order.public_order_id, created._id.toString());
     }
     return this.toResponse(created, order.order_number);
   }
@@ -179,7 +178,7 @@ export class StorefrontReturnsService {
       source: 'customer',
       idempotency_key: null,
     });
-    if (doc.public_order_id !== null && doc.store_code === DEFAULT_STORE_CODE) this.webhookPublisher.notifyReturnCanceled(doc.public_order_id, doc._id.toString());
+    if (doc.public_order_id !== null) this.webhookPublisher.notifyReturnCanceled(doc.store_code, doc.public_order_id, doc._id.toString());
     const order = await this.orderModel.findById(doc.order_id).select('order_number').lean();
     return this.toResponse(doc, order?.order_number ?? '');
   }

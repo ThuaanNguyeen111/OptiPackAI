@@ -7,7 +7,6 @@ import { Category, CategoryDocument } from '../categories/schemas/category.schem
 import { Color, ColorDocument } from '../master-skus/schemas/color.schema';
 import { buildMasterSkuCode } from '../master-skus/master-skus.service';
 import { SaveAdminCategoryDto, SaveAdminProductDto } from './dto/storefront-admin.dto';
-import { DEFAULT_STORE_CODE } from './store-context';
 import {
   StorefrontCategory, StorefrontCategoryDocument, StorefrontInventoryStock, StorefrontInventoryStockDocument,
   StorefrontProduct, StorefrontProductDocument, StorefrontProductVariant, StorefrontProductVariantDocument,
@@ -236,8 +235,7 @@ export class StorefrontAdminService {
     // bấm Lưu lại là cách đồng bộ lại với OptiPack khi lần trước webhook bị lỡ.
     const activeSkus = (await this.variants.find({ product_id: productId, is_active: true }).select('sku').lean()).map((v) => v.sku);
     const toNotify = [...new Set([...createdSkus, ...activeSkus])];
-    // shortcut: chỉ AURELLE có sàn trong OptiPack; shop khác báo webhook khi làm sàn mới (AOFP-393).
-    if (toNotify.length > 0 && store === DEFAULT_STORE_CODE) this.publisher?.notifyProductsChanged(toNotify);
+    if (toNotify.length > 0) this.publisher?.notifyProductsChanged(store, toNotify);
     return this.findOne(store, productId.toHexString());
   }
 

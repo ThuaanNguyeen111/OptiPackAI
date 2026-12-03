@@ -469,9 +469,8 @@ export class MarketplaceIntegrationService {
           this.configService.get<boolean>('marketplace.tiki.sandbox') === true
         );
       case MarketplacePlatform.AURELLE:
-        return (
-          this.configService.get<boolean>('marketplace.aurelle.sandbox') === true
-        );
+      case MarketplacePlatform.CHOPHIEN:
+        return this.configService.get<boolean>(`marketplace.${platform}.sandbox`) === true;
       default:
         return true;
     }

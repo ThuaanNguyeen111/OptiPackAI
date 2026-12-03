@@ -10,6 +10,7 @@ import { LoadingSkeleton } from '../ui/Spinner'
 const PLATFORMS = [
   { id: 'lazada', label: 'Lazada' },
   { id: 'aurelle', label: 'AURELLE' },
+  { id: 'chophien', label: 'Chợ Phiên' },
 ] as const
 
 type ShopRow = ConnectedMarketplaceShop & { platformLabel: string }

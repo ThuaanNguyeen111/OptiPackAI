@@ -67,7 +67,7 @@ describe('StorefrontReturnsService.cancel', () => {
     const [filter] = returnModel.findOneAndUpdate.mock.calls[0] as [Record<string, unknown>];
     expect(filter).toMatchObject({ status: 'requested' });
     expect(eventCreate).toHaveBeenCalledWith(expect.objectContaining({ status: 'return_canceled', source: 'customer' }));
-    expect(publisher.notifyReturnCanceled).toHaveBeenCalledWith(720000010, returnId.toString());
+    expect(publisher.notifyReturnCanceled).toHaveBeenCalledWith('aurelle', 720000010, returnId.toString());
   });
 
   it('cửa hàng đã xử lý (không còn "requested") → 409, không báo gì', async () => {

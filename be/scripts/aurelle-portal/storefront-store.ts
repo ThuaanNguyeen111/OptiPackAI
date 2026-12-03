@@ -35,6 +35,7 @@ import type {
   LazadaOrderRaw,
 } from '../../src/modules/marketplace-integration/adapters/lazada-protocol.client';
 import { sendBackorderEmail, sendShortShippedEmail } from './short-shipped-mailer';
+import { MOCK_STORE_CODE } from './mock-store';
 
 /**
  * Lớp đọc dữ liệu THẬT của website AURELLE cho mock Open API (cổng 4000).
@@ -63,10 +64,10 @@ function db(): Connection {
 }
 
 /**
- * 03/12/2026 (AOFP-392) — Open API này là của sàn AURELLE: chỉ đọc/ghi dữ liệu shop `aurelle`.
- * shortcut: mã shop cố định, AOFP-393 truyền theo sàn để shop 2 dùng chung mock.
+ * 03/12/2026 (AOFP-392/393) — mỗi tiến trình mock là Open API của MỘT shop: chỉ đọc/ghi dữ liệu
+ * `store_code` của shop đó (MOCK_STORE_CODE, xem mock-store.ts).
  */
-const STORE = { store_code: 'aurelle' } as const;
+const STORE = { store_code: MOCK_STORE_CODE } as const;
 
 const OPEN_API_ORDER_FILTER = {
   ...STORE,

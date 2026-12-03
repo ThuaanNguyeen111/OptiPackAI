@@ -35,7 +35,6 @@ import { sellableQuantity } from './storefront-stock.util';
 import { buildOrderProgress, orderDisplayStatus, type ProgressInput } from './storefront-order-progress';
 import { StorefrontExpressService } from './storefront-express.service';
 import { DEFAULT_EXPRESS_WARDS } from './express-delivery-wards';
-import { DEFAULT_STORE_CODE } from './store-context';
 import { EXPRESS_UNAVAILABLE_TEXT, expressUnavailableReason, isExpressLate, promisedDeliveryAt } from './express-delivery.policy';
 
 @Injectable()
@@ -191,9 +190,8 @@ export class StorefrontOrdersService {
 
     // Báo ứng dụng đối tác (OptiPack) qua webhook; OptiPack tự gọi Open API
     // lấy đơn. Không còn ghi thẳng vào collection orders (kênh nội bộ đã gỡ).
-    // shortcut: webhook hiện chỉ có sàn AURELLE; shop khác nối ở AOFP-393.
-    if (order.public_order_id !== null && order.store_code === DEFAULT_STORE_CODE) {
-      this.webhookPublisher.notifyOrderChanged(order.public_order_id, toOpenApiStatus(order));
+    if (order.public_order_id !== null) {
+      this.webhookPublisher.notifyOrderChanged(order.store_code, order.public_order_id, toOpenApiStatus(order));
     }
     return this.toResponse(order);
   }
@@ -298,8 +296,8 @@ export class StorefrontOrdersService {
       idempotency_key: null,
     });
 
-    if (cancelled.public_order_id !== null && cancelled.store_code === DEFAULT_STORE_CODE) {
-      this.webhookPublisher.notifyOrderChanged(cancelled.public_order_id, toOpenApiStatus(cancelled));
+    if (cancelled.public_order_id !== null) {
+      this.webhookPublisher.notifyOrderChanged(cancelled.store_code, cancelled.public_order_id, toOpenApiStatus(cancelled));
     }
     return this.toResponse(cancelled);
   }
@@ -337,8 +335,8 @@ export class StorefrontOrdersService {
       source: 'customer',
       idempotency_key: null,
     });
-    if (accepted.public_order_id !== null && accepted.store_code === DEFAULT_STORE_CODE) {
-      this.webhookPublisher.notifyOrderChanged(accepted.public_order_id, toOpenApiStatus(accepted));
+    if (accepted.public_order_id !== null) {
+      this.webhookPublisher.notifyOrderChanged(accepted.store_code, accepted.public_order_id, toOpenApiStatus(accepted));
     }
     return this.toResponse(accepted);
   }

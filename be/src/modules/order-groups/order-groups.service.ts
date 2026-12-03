@@ -31,7 +31,7 @@ import { StockLotLedger, fifoDateOf, netLotsInHand, takeFromLots } from '../ware
 import { OrderGroup, OrderGroupDocument } from './schemas/order-group.schema';
 import { GroupFulfillmentStatus } from './enums/group-fulfillment-status.enum';
 import { isValidStatusTransition } from './enums/allowed-status-transitions';
-import { MarketplacePlatform } from '../marketplace-integration/enums/platform.enum';
+import { isStorefrontPlatform, MarketplacePlatform } from '../marketplace-integration/enums/platform.enum';
 // Đọc TRỰC TIẾP schema Order đã có sẵn (KHÔNG sửa file gốc) — Mongoose/
 // Nest cho phép nhiều module cùng đăng ký MongooseModule.forFeature() cho
 // CÙNG 1 schema/collection, đây là pattern chuẩn khi 1 module khác cần
@@ -2030,6 +2030,34 @@ export class OrderGroupsService {
    * chưa quét xong (awaiting_packaging/picking); từ picked trở đi danh sách
    * đơn đã bị khóa vì lượt lấy hàng và phương án đóng gói dựa trên nó.
    */
+  /**
+   * 03/12/2026 (AOFP-393) — đơn của shop KHÁC (AURELLE ↔ Chợ Phiên) chỉ gộp chung nhóm khi mọi SKU
+   * của đơn mới + các đơn trong nhóm đều nối về CÙNG một SKU nội bộ ở mọi shop liên quan. Nhóm
+   * mang platform/shop_id của một shop và tồn/hồ sơ SKU tra theo shop đó; SKU đã nối thì tồn
+   * tính theo SKU nội bộ (chung mọi shop) nên tra ở shop nào cũng ra cùng kết quả.
+   */
+  async canShareGroupAcrossShops(
+    order: { platform: MarketplacePlatform; shop_id: string; items: { sku: string }[] },
+    sibling: { platform: MarketplacePlatform; shop_id: string; items: { sku: string }[]; consolidated_group_id?: Types.ObjectId | null },
+  ): Promise<boolean> {
+    const groupId = sibling.consolidated_group_id ?? null;
+    const [members, group] = groupId
+      ? await Promise.all([
+        this.orderModel.find({ consolidated_group_id: groupId }).select('platform shop_id items.sku').lean(),
+        this.orderGroupModel.findById(groupId).select('platform shop_id').lean(),
+      ])
+      : [[sibling], null];
+    const owners = [order, sibling, ...members, ...(group ? [group] : [])];
+    const shops = [...new Map(owners.map((o) => [`${o.platform}|${o.shop_id}`, o])).values()];
+    const skus = [...new Set([order, ...members].flatMap((o) => o.items.map((i) => i.sku)))];
+    if (skus.length === 0) return false;
+    const maps = await Promise.all(shops.map((shop) => resolveMasterSkus(this.mappingModel, shop.platform, shop.shop_id, skus)));
+    return skus.every((sku) => {
+      const master = maps[0]?.get(sku);
+      return master !== undefined && maps.every((map) => map.get(sku) === master);
+    });
+  }
+
   async isGroupOpenForNewOrders(groupId: string): Promise<boolean> {
     const group = await this.orderGroupModel
       .findById(groupId)
@@ -2064,8 +2092,8 @@ export class OrderGroupsService {
     const notAllowed = (why: string): never => {
       throw new AppException(ORD_GROUP_ERROR_CODES.SELLER_CANCEL_NOT_ALLOWED, why, HttpStatus.CONFLICT, { orderId });
     };
-    if (order.platform !== MarketplacePlatform.AURELLE || order.origin === 'replacement') {
-      notAllowed('Chỉ hủy được đơn của website AURELLE (Lazada hủy trên Seller Center).');
+    if (!isStorefrontPlatform(order.platform) || order.origin === 'replacement') {
+      notAllowed('Chỉ hủy được đơn của website AURELLE / Chợ Phiên (Lazada hủy trên Seller Center).');
     }
     if (!UNFULFILLED_ORDER_STATUSES.includes(order.status)) notAllowed('Đơn đã hủy hoặc đã giao cho vận chuyển.');
     const group = order.consolidated_group_id ? await this.orderGroupModel.findById(order.consolidated_group_id).lean() : null;
