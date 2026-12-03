@@ -5494,3 +5494,11 @@ Nhóm `…ace3aeba0e`: BOX-LT cắt còn 50×40×10, lấp 12%. Nguyên nhân ch
 - Địa chỉ hiển thị (khung Giao tới, cột Điểm đến): bỏ đoạn phường đã có sẵn trong số nhà (`fe/src/lib/shipping-display.ts` `compactAddress`). Chỉ đổi hiển thị; dữ liệu gửi hãng và ô sửa địa chỉ giữ nguyên.
 - Test FE phải đặt đuôi `.test.tsx` (vite.config chỉ nhận đuôi này).
 - Chưa xem bằng mắt, chưa thử với BE thật. Commit ở AOFP-389 (issue #286).
+
+## 🧾 Nhật ký 03/12/2026 — Trang Vật liệu đóng gói bỏ đơn giá
+
+- **[stated] Việt:** loại bỏ phần nào có đơn giá.
+- Gỡ: cột "Đơn giá" (kho tái sử dụng, túi niêm phong), ô giá ở form thêm / sửa túi niêm phong, thùng, túi zip, vật liệu chống sốc; thẻ "Tiết kiệm" và cột "Tiết kiệm" trong lịch sử (tính từ đơn giá).
+- BE không đổi. Giá đã lưu giữ nguyên (sửa không gửi giá). Tạo mới từ web: thùng và túi zip gửi giá `null`, túi niêm phong và vật liệu chống sốc gửi `0` (BE bắt buộc).
+- ⚠ Bộ giải coi giá trống / 0 là miễn phí khi so chi phí, nên thùng tạo mới từ web có thể được ưu tiên khi hòa các tiêu chí đứng trước — cần chốt với Thuận / Thi.
+- Kiểm chứng: tsc, eslint, vitest. Chưa xem bằng mắt, chưa thử với BE thật. Commit ở AOFP-390 (issue #288).

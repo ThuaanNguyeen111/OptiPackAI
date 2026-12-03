@@ -99,7 +99,7 @@ import { usePortal } from '../context/use-portal'
 import { formatApiError } from '../lib/api'
 import { cn } from '../lib/cn'
 import { UserRole } from '../types/auth'
-import { formatCurrency, formatDateTime } from '../utils/format'
+import { formatDateTime } from '../utils/format'
 import {
   cmToMm,
   formatCm,
@@ -676,7 +676,7 @@ function ReuseStockPanel({ vi, access }: { vi: boolean; access: Access }) {
   )
   // Ngăn "dùng nội bộ" không còn nhận thêm từ web; chỉ hiện khi còn tồn cũ (hoặc app mobile ghi vào).
   const hasInternal = reusableRows.some((item) => item.qtyInternal > 0)
-  const columns = hasInternal ? 5 + 1 : 5
+  const columns = hasInternal ? 5 : 4
 
   async function openLedger(item: PackagingMaterialStock) {
     setDialog({ kind: 'ledger', item })
@@ -720,7 +720,6 @@ function ReuseStockPanel({ vi, access }: { vi: boolean; access: Access }) {
               {hasInternal ? (
                 <TableHead className="px-3 py-2">{tx(vi, 'Tồn cũ dùng nội bộ', 'Older internal stock')}</TableHead>
               ) : null}
-              <TableHead className="px-3 py-2">{tx(vi, 'Đơn giá', 'Unit cost')}</TableHead>
               <TableHead className="px-3 py-2" />
             </TableRow>
           </TableHeader>
@@ -761,7 +760,6 @@ function ReuseStockPanel({ vi, access }: { vi: boolean; access: Access }) {
                 <TableCell className="px-3 py-2">{kindLabel(item.kind, vi)}</TableCell>
                 <TableCell className="px-3 py-2">{item.qtyReused}</TableCell>
                 {hasInternal ? <TableCell className="px-3 py-2">{item.qtyInternal}</TableCell> : null}
-                <TableCell className="px-3 py-2">{formatCurrency(item.unitCostVnd)}</TableCell>
                 <TableCell className="px-3 py-2">
                   <div className="flex flex-wrap justify-end gap-1">
                     <Button variant="ghost" onClick={() => void openLedger(item)}>
@@ -845,7 +843,7 @@ function ReuseStockPanel({ vi, access }: { vi: boolean; access: Access }) {
           title={`${tx(vi, 'Lịch sử nhập/xuất', 'Movement history')} ${dialog.item.code}`}
           onClose={() => setDialog(null)}
         >
-          <MovementTable vi={vi} rows={ledger} busy={busy} g4 />
+          <MovementTable vi={vi} rows={ledger} busy={busy} />
         </Dialog>
       ) : null}
       <ConfirmDialog
@@ -978,7 +976,6 @@ function MailersPanel({
           tx(vi, 'Tồn', 'On hand'),
           tx(vi, 'Ngưỡng', 'Reorder'),
           tx(vi, 'Trạng thái', 'Status'),
-          tx(vi, 'Đơn giá', 'Unit cost'),
           '',
         ]}
       >
@@ -1010,7 +1007,6 @@ function MailersPanel({
               <TableCell className="px-3 py-2">
                 <Badge tone={stockTone(status)}>{stockLabel(status, vi)}</Badge>
               </TableCell>
-              <TableCell className="px-3 py-2">{formatCurrency(item.unitCostVnd)}</TableCell>
               <TableCell className="px-3 py-2">
                 <RowActions
                   vi={vi}
@@ -1090,7 +1086,7 @@ function MailersPanel({
           title={`${tx(vi, 'Lịch sử nhập/xuất', 'Movement history')} ${dialog.item.code}`}
           onClose={() => setDialog(null)}
         >
-          <MovementTable vi={vi} rows={ledger} busy={busy} g4 />
+          <MovementTable vi={vi} rows={ledger} busy={busy} />
         </Dialog>
       ) : null}
     </section>
@@ -1105,7 +1101,6 @@ function SavingsCards({
   savings: PackagingMaterialsSavings
 }) {
   const cards = [
-    [tx(vi, 'Tiết kiệm', 'Saved'), formatCurrency(savings.totalSavingVnd)],
     [tx(vi, 'Tỷ lệ tái sử dụng', 'Reuse rate'), `${savings.reuseRate.toLocaleString('vi-VN')}%`],
     [tx(vi, 'Đã dùng mới', 'Used new'), String(savings.unitsConsumedNew)],
     [tx(vi, 'Đã dùng tái sử dụng', 'Used reused'), String(savings.unitsConsumedReused)],
@@ -1113,7 +1108,7 @@ function SavingsCards({
     [tx(vi, 'Theo gợi ý', 'Followed plan'), `${savings.recommendationFollowRate.toLocaleString('vi-VN')}%`],
   ] as const
   return (
-    <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
+    <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-5">
       {cards.map(([label, value]) => (
         <div key={label} className="rounded-lg border border-line bg-surface p-3">
           <p className="text-xs text-ink-muted">{label}</p>
@@ -1128,12 +1123,10 @@ function MovementTable({
   vi,
   rows,
   busy,
-  g4,
 }: {
   vi: boolean
   rows: Array<PackagingMaterialMovement | CatalogMovement>
   busy: boolean
-  g4?: boolean
 }) {
   if (busy) {
     return <p className="text-sm text-ink-muted">{tx(vi, 'Đang tải sổ…', 'Loading ledger…')}</p>
@@ -1148,7 +1141,6 @@ function MovementTable({
           <TableHead className="py-1 whitespace-nowrap">{tx(vi, 'Thời điểm', 'When')}</TableHead>
           <TableHead className="py-1">{tx(vi, 'Loại', 'Type')}</TableHead>
           <TableHead className="py-1">{tx(vi, 'Lượng', 'Qty')}</TableHead>
-          {g4 ? <TableHead className="py-1">{tx(vi, 'Tiết kiệm', 'Saved')}</TableHead> : null}
           <TableHead className="py-1">{tx(vi, 'Ghi chú', 'Note')}</TableHead>
           <TableHead className="py-1">{tx(vi, 'Phiếu NCC', 'Supplier slip')}</TableHead>
         </TableRow>
@@ -1165,9 +1157,6 @@ function MovementTable({
                 {isG4 ? ` · ${movementLabel(row.condition, vi)}` : ''}
               </TableCell>
               <TableCell className="py-1">{row.delta}</TableCell>
-              {g4 ? (
-                <TableCell className="py-1">{isG4 ? formatCurrency(row.savingVnd) : '—'}</TableCell>
-              ) : null}
               <TableCell className="py-1">{row.note ?? '—'}</TableCell>
               <TableCell className="space-y-0.5 py-1">
                 <OcrStatusBadge status={row.ocrStatus} vi={vi} />
@@ -1211,13 +1200,12 @@ function CreateMaterialDialog({
     const data = new FormData(event.currentTarget)
     const code = String(data.get('code') ?? '').trim().toUpperCase()
     const name = String(data.get('name') ?? '').trim()
-    const unitCost = nonNegativeInt(String(data.get('unitCost') ?? ''))
     if (!/^[A-Z0-9-]{2,20}$/.test(code)) {
       setError(tx(vi, 'Mã chỉ gồm A-Z, số, gạch ngang, 2–20 ký tự.', 'Code must be 2–20 letters, digits or hyphens.'))
       return
     }
-    if (name.length < 2 || unitCost === null) {
-      setError(tx(vi, 'Điền đủ tên và đơn giá.', 'Fill name and cost.'))
+    if (name.length < 2) {
+      setError(tx(vi, 'Điền tên.', 'Fill the name.'))
       return
     }
     const widthMm = cmInputToMm(String(data.get('width') ?? ''))
@@ -1244,7 +1232,7 @@ function CreateMaterialDialog({
       code,
       name,
       kind: 'mailer',
-      unitCostVnd: unitCost,
+      unitCostVnd: 0,
       maxReuseCycles: 1,
       reusable: false,
       // BE nhận cm cho kích thước túi (số thực), nên gửi lại giá trị cm đã làm tròn theo mm.
@@ -1282,9 +1270,6 @@ function CreateMaterialDialog({
             <Input name="maxLoad" inputMode="decimal" />
           </Field>
         </div>
-        <Field label={tx(vi, 'Đơn giá (đ)', 'Unit cost')}>
-          <Input name="unitCost" inputMode="numeric" defaultValue="0" />
-        </Field>
         <Button type="submit" disabled={busy}>
           {tx(vi, 'Lưu', 'Save')}
         </Button>
@@ -1311,15 +1296,13 @@ function EditMaterialDialog({
     event.preventDefault()
     const data = new FormData(event.currentTarget)
     const name = String(data.get('name') ?? '').trim()
-    const unitCost = nonNegativeInt(String(data.get('unitCost') ?? ''))
-    if (name.length < 2 || unitCost === null) {
-      setError(tx(vi, 'Tên hoặc đơn giá chưa hợp lệ.', 'Name or cost is invalid.'))
+    if (name.length < 2) {
+      setError(tx(vi, 'Tên chưa hợp lệ.', 'Name is invalid.'))
       return
     }
     setBusy(true)
     void updatePackagingMaterial(item.code, {
       name,
-      unitCostVnd: unitCost,
       reusable: data.get('reusable') === 'on',
     })
       .then(() => onDone(tx(vi, 'Đã cập nhật.', 'Updated.')))
@@ -1333,9 +1316,6 @@ function EditMaterialDialog({
         <Banner error={error} notice="" />
         <Field label={tx(vi, 'Tên', 'Name')}>
           <Input name="name" defaultValue={item.name} required />
-        </Field>
-        <Field label={tx(vi, 'Đơn giá (đ)', 'Unit cost')}>
-          <Input name="unitCost" defaultValue={String(item.unitCostVnd)} />
         </Field>
         <Checkbox name="reusable" defaultChecked={item.reusable} label={tx(vi, 'Cho phép tái sử dụng', 'Reusable')} />
         <Button type="submit" disabled={busy}>
@@ -2988,19 +2968,17 @@ function BoxForm({
     const outer = readSizeCmAsMm(data, 'out')
     const tare = kgInputToG(String(data.get('tare') ?? '0') || '0')
     const load = kgInputToG(String(data.get('load') ?? ''))
-    const priceRaw = String(data.get('price') ?? '').trim()
-    const price = priceRaw === '' ? null : nonNegativeInt(priceRaw)
     const spec = readCartonSpec(data)
     if (!spec) {
       setError(tx(vi, 'Mã FEFCO là 4 chữ số, VD 0201.', 'FEFCO code is 4 digits, e.g. 0201.'))
       return
     }
-    if (!inner || !outer || tare === null || load === null || load <= 0 || (priceRaw !== '' && price === null)) {
+    if (!inner || !outer || tare === null || load === null || load <= 0) {
       setError(
         tx(
           vi,
-          'Kiểm tra lại kích thước (cm), khối lượng thùng rỗng (kg), tải tối đa (kg) và giá.',
-          'Check sizes (cm), empty box weight (kg), max load (kg) and price.',
+          'Kiểm tra lại kích thước (cm), khối lượng thùng rỗng (kg) và tải tối đa (kg).',
+          'Check sizes (cm), empty box weight (kg) and max load (kg).',
         ),
       )
       return
@@ -3013,7 +2991,6 @@ function BoxForm({
       outer,
       tareG: tare,
       maxLoadG: load,
-      priceVnd: price,
       reorderLevel: positiveInt(String(data.get('reorder') ?? '')) ?? undefined,
       storageLocation: String(data.get('location') ?? ''),
       ...spec,
@@ -3044,9 +3021,6 @@ function BoxForm({
             <Input name="load" inputMode="decimal" required />
           </Field>
         </div>
-        <Field label={tx(vi, 'Giá (đ)', 'Price')}>
-          <Input name="price" />
-        </Field>
         <Field label={tx(vi, 'Ngưỡng cảnh báo', 'Reorder level')}>
           <Input name="reorder" defaultValue="10" />
         </Field>
@@ -3078,11 +3052,9 @@ function BoxEditForm({
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const data = new FormData(event.currentTarget)
-    const priceRaw = String(data.get('price') ?? '').trim()
-    const price = priceRaw === '' ? null : nonNegativeInt(priceRaw)
     const reorder = nonNegativeInt(String(data.get('reorder') ?? '0'))
-    if ((priceRaw !== '' && price === null) || reorder === null) {
-      setError(tx(vi, 'Giá hoặc ngưỡng chưa hợp lệ.', 'Price or reorder level is invalid.'))
+    if (reorder === null) {
+      setError(tx(vi, 'Ngưỡng chưa hợp lệ.', 'Reorder level is invalid.'))
       return
     }
     const spec = readCartonSpec(data)
@@ -3094,7 +3066,6 @@ function BoxEditForm({
     void updatePackagingBox(item.id, {
       ...spec,
       name: String(data.get('name') ?? ''),
-      priceVnd: price,
       reorderLevel: reorder,
       storageLocation: String(data.get('location') ?? '') || null,
       isActive: data.get('active') === 'on',
@@ -3112,9 +3083,6 @@ function BoxEditForm({
           <Input name="name" defaultValue={item.name} required />
         </Field>
         <CartonSpecFields vi={vi} fefco={item.fefcoCode ?? ''} ply={item.ply} />
-        <Field label={tx(vi, 'Giá (đ)', 'Price')}>
-          <Input name="price" defaultValue={item.priceVnd ?? ''} />
-        </Field>
         <Field label={tx(vi, 'Ngưỡng cảnh báo', 'Reorder level')}>
           <Input name="reorder" defaultValue={String(item.reorderLevel)} />
         </Field>
@@ -3147,11 +3115,9 @@ function BagForm({
     const data = new FormData(event.currentTarget)
     const width = cmInputToMm(String(data.get('width') ?? ''))
     const length = cmInputToMm(String(data.get('length') ?? ''))
-    const priceRaw = String(data.get('price') ?? '').trim()
-    const price = priceRaw === '' ? null : nonNegativeInt(priceRaw)
-    if (width === null || length === null || (priceRaw !== '' && price === null)) {
+    if (width === null || length === null) {
       setError(
-        tx(vi, 'Rộng, dài (cm) hoặc giá chưa hợp lệ.', 'Width, length (cm) or price is invalid.'),
+        tx(vi, 'Rộng, dài (cm) chưa hợp lệ.', 'Width or length (cm) is invalid.'),
       )
       return
     }
@@ -3161,7 +3127,6 @@ function BagForm({
       name: String(data.get('name') ?? ''),
       widthMm: width,
       lengthMm: length,
-      priceVnd: price,
       reorderLevel: positiveInt(String(data.get('reorder') ?? '')) ?? undefined,
     })
       .then(() => onDone(tx(vi, 'Đã thêm túi.', 'Bag added.')))
@@ -3187,9 +3152,6 @@ function BagForm({
             <Input name="length" required />
           </Field>
         </div>
-        <Field label={tx(vi, 'Giá (đ)', 'Price')}>
-          <Input name="price" />
-        </Field>
         <Field label={tx(vi, 'Ngưỡng cảnh báo', 'Reorder level')}>
           <Input name="reorder" defaultValue="10" />
         </Field>
@@ -3220,12 +3182,10 @@ function BagEditForm({
     const data = new FormData(event.currentTarget)
     const width = cmInputToMm(String(data.get('width') ?? ''))
     const length = cmInputToMm(String(data.get('length') ?? ''))
-    const priceRaw = String(data.get('price') ?? '').trim()
-    const price = priceRaw === '' ? null : nonNegativeInt(priceRaw)
     const reorder = nonNegativeInt(String(data.get('reorder') ?? '0'))
-    if (width === null || length === null || reorder === null || (priceRaw !== '' && price === null)) {
+    if (width === null || length === null || reorder === null) {
       setError(
-        tx(vi, 'Kích thước (cm) hoặc giá chưa hợp lệ.', 'Size (cm) or price is invalid.'),
+        tx(vi, 'Kích thước (cm) hoặc ngưỡng chưa hợp lệ.', 'Size (cm) or reorder level is invalid.'),
       )
       return
     }
@@ -3234,7 +3194,6 @@ function BagEditForm({
       name: String(data.get('name') ?? ''),
       widthMm: width,
       lengthMm: length,
-      priceVnd: price,
       reorderLevel: reorder,
       isActive: data.get('active') === 'on',
     })
@@ -3264,9 +3223,6 @@ function BagEditForm({
             />
           </Field>
         </div>
-        <Field label={tx(vi, 'Giá (đ)', 'Price')}>
-          <Input name="price" defaultValue={item.priceVnd ?? ''} />
-        </Field>
         <Field label={tx(vi, 'Ngưỡng', 'Reorder')}>
           <Input name="reorder" defaultValue={String(item.reorderLevel)} />
         </Field>
@@ -3295,10 +3251,9 @@ function CushionForm({
     event.preventDefault()
     const data = new FormData(event.currentTarget)
     const weight = kgInputToG(String(data.get('weight') ?? '0') || '0')
-    const price = nonNegativeInt(String(data.get('price') ?? '0'))
     const type = String(data.get('type') ?? '') as CushionMaterialType
-    if (weight === null || price === null || !CUSHION_TYPES.includes(type)) {
-      setError(tx(vi, 'Khối lượng, giá hoặc loại chưa hợp lệ.', 'Weight, price or type is invalid.'))
+    if (weight === null || !CUSHION_TYPES.includes(type)) {
+      setError(tx(vi, 'Khối lượng hoặc loại chưa hợp lệ.', 'Weight or type is invalid.'))
       return
     }
     setBusy(true)
@@ -3308,7 +3263,7 @@ function CushionForm({
       type,
       unit: String(data.get('unit') ?? 'cái'),
       weightGPerUnit: weight,
-      priceVndPerUnit: price,
+      priceVndPerUnit: 0,
       reorderLevel: positiveInt(String(data.get('reorder') ?? '')) ?? undefined,
       storageLocation: String(data.get('location') ?? ''),
       reusable: data.get('reusable') === 'on',
@@ -3339,14 +3294,9 @@ function CushionForm({
         <Field label={tx(vi, 'Đơn vị', 'Unit')}>
           <Input name="unit" defaultValue="cái" required />
         </Field>
-        <div className="grid grid-cols-2 gap-2">
-          <Field label={tx(vi, 'Khối lượng / đơn vị (kg)', 'Weight / unit (kg)')}>
-            <Input name="weight" inputMode="decimal" defaultValue="0,001" />
-          </Field>
-          <Field label={tx(vi, 'Giá / đơn vị', 'Price / unit')}>
-            <Input name="price" defaultValue="0" />
-          </Field>
-        </div>
+        <Field label={tx(vi, 'Khối lượng / đơn vị (kg)', 'Weight / unit (kg)')}>
+          <Input name="weight" inputMode="decimal" defaultValue="0,001" />
+        </Field>
         <Field label={tx(vi, 'Ngưỡng', 'Reorder')}>
           <Input name="reorder" defaultValue="10" />
         </Field>
@@ -3380,9 +3330,8 @@ function CushionEditForm({
     event.preventDefault()
     const data = new FormData(event.currentTarget)
     const weight = kgInputToG(String(data.get('weight') ?? '0') || '0')
-    const price = nonNegativeInt(String(data.get('price') ?? '0'))
     const reorder = nonNegativeInt(String(data.get('reorder') ?? '0'))
-    if (weight === null || price === null || reorder === null) {
+    if (weight === null || reorder === null) {
       setError(tx(vi, 'Số liệu chưa hợp lệ.', 'Numbers are invalid.'))
       return
     }
@@ -3391,7 +3340,6 @@ function CushionEditForm({
       name: String(data.get('name') ?? ''),
       unit: String(data.get('unit') ?? ''),
       weightGPerUnit: weight,
-      priceVndPerUnit: price,
       reorderLevel: reorder,
       storageLocation: String(data.get('location') ?? '') || null,
       reusable: data.get('reusable') === 'on',
@@ -3412,18 +3360,13 @@ function CushionEditForm({
         <Field label={tx(vi, 'Đơn vị', 'Unit')}>
           <Input name="unit" defaultValue={item.unit} required />
         </Field>
-        <div className="grid grid-cols-2 gap-2">
-          <Field label={tx(vi, 'Khối lượng / đơn vị (kg)', 'Weight / unit (kg)')}>
-            <Input
-              name="weight"
-              inputMode="decimal"
-              defaultValue={gToKgInput(item.weightGPerUnit)}
-            />
-          </Field>
-          <Field label={tx(vi, 'Giá / đơn vị', 'Price / unit')}>
-            <Input name="price" defaultValue={String(item.priceVndPerUnit)} />
-          </Field>
-        </div>
+        <Field label={tx(vi, 'Khối lượng / đơn vị (kg)', 'Weight / unit (kg)')}>
+          <Input
+            name="weight"
+            inputMode="decimal"
+            defaultValue={gToKgInput(item.weightGPerUnit)}
+          />
+        </Field>
         <Field label={tx(vi, 'Ngưỡng', 'Reorder')}>
           <Input name="reorder" defaultValue={String(item.reorderLevel)} />
         </Field>
