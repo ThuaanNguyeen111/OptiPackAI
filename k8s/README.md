@@ -53,7 +53,7 @@ kind load docker-image optipackai-be:local optipackai-fe:local optipackai-storef
 
 ---
 
-## Bước 1 — Build 4 image ở máy
+## Bước 1 — Build 5 image ở máy
 
 ```bash
 # Chạy ở thư mục gốc repo. Build context là gốc vì đây là npm workspaces.
@@ -66,6 +66,7 @@ Hoặc build thẳng từng cái:
 docker build -f be/Dockerfile         -t optipackai-be:local .
 docker build -f fe/Dockerfile         -t optipackai-fe:local         --build-arg VITE_API_URL=http://api.optipackai.local .
 docker build -f storefront/Dockerfile -t optipackai-storefront:local --build-arg NEXT_PUBLIC_API_URL=http://api.optipackai.local .
+docker build -f chophien/Dockerfile   -t optipackai-chophien:local   --build-arg NEXT_PUBLIC_API_URL=http://api.optipackai.local .
 docker build -f packer/Dockerfile     -t optipackai-packer:local .   # CP-SAT, service nội bộ (04/10/2026)
 ```
 
@@ -146,10 +147,63 @@ kubectl -n ingress-nginx rollout status deploy/ingress-nginx-controller
 Thêm vào `C:\Windows\System32\drivers\etc\hosts` (mở Notepad bằng quyền Administrator):
 
 ```
-127.0.0.1 app.optipackai.local api.optipackai.local shop.optipackai.local
+127.0.0.1 app.optipackai.local api.optipackai.local shop.optipackai.local chophien.optipackai.local
 ```
 
 → `http://app.optipackai.local`, `http://api.optipackai.local`, `http://shop.optipackai.local`.
+
+---
+
+## Chợ Phiên — shop thứ 2 (AOFP-395)
+
+Hai deployment trong `k8s/base/chophien.yaml`:
+- `chophien`: website, cổng 3002, image `optipackai-chophien`.
+- `chophien-mock`: mock Open API, cổng 4001. Chạy chính image `be`.
+
+CI build và deploy cả hai cùng các app khác. Trước lần deploy đầu, cần làm 3 việc tay sau.
+
+**1. Thêm vào `/root/optipackai/be.env` trên server.** Đây là bí mật nên không để trong repo.
+
+```bash
+# Cặp khoá OptiPack dùng để gọi Open API Chợ Phiên. Mock cũng dùng đúng cặp này để kiểm chữ ký.
+# Tự sinh, ví dụ: openssl rand -hex 12 (key), openssl rand -hex 32 (secret).
+CHOPHIEN_APP_KEY=...
+CHOPHIEN_APP_SECRET=...
+CHOPHIEN_SELLER_ID=200000000201
+# Tài khoản trang /admin của Chợ Phiên. JWT secret phải dài từ 32 ký tự.
+STOREFRONT_ADMIN_EMAIL_CHOPHIEN=...
+STOREFRONT_ADMIN_PASSWORD_HASH_CHOPHIEN=...   # bcrypt
+STOREFRONT_ADMIN_JWT_SECRET_CHOPHIEN=...
+```
+
+Nếu thiếu `CHOPHIEN_APP_KEY` hoặc `CHOPHIEN_APP_SECRET`, pod `chophien-mock` sẽ dừng hẳn và bước deploy báo đỏ.
+Cố ý như vậy: thiếu khoá thì mock rơi về khoá mặc định công khai, và ai cũng có thể đọc đơn của khách.
+
+Các biến không bí mật thì ConfigMap đã đặt sẵn:
+- `STOREFRONT_STORE_CODES`
+- `CHOPHIEN_*_BASE_URL`
+- `CHOPHIEN_REDIRECT_URI`
+- CORS
+
+Không cần ghi các biến này vào `be.env`. Nếu có ghi, ConfigMap vẫn đè lên.
+
+**2. Thêm bản ghi DNS trên Cloudflare.** Bật proxy (đám mây cam) giống các host hiện có.
+
+| Host | Trỏ tới | Dùng cho |
+|---|---|---|
+| `chophien.optipack.io.vn` | IP server (A) | Website Chợ Phiên |
+| `chophien-api.optipack.io.vn` | IP server (A) | Trang cấp quyền của mock Open API |
+
+Origin Certificate trong Secret `optipack-tls` phải phủ được 2 host này.
+Chứng chỉ cấp cho `*.optipack.io.vn` thì đã phủ sẵn. Nếu chứng chỉ chỉ liệt kê từng host, phải cấp lại.
+
+**3. Sau khi deploy, nối sàn trong OptiPack:** ở trang kết nối sàn, chọn Chợ Phiên rồi bấm kết nối.
+Trình duyệt sẽ mở `https://chophien-api.optipack.io.vn/oauth/authorize`, sau đó quay về
+`https://api.optipack.io.vn/marketplace/chophien/callback`.
+
+Dữ liệu DB (chạy tay, theo thứ tự, chỉ một lần):
+1. `be/scripts/migrate-storefront-store-code.ts --apply`
+2. `be/scripts/seed-chophien-catalog.ts --apply`
 
 ---
 
@@ -161,6 +215,7 @@ Thêm vào `C:\Windows\System32\drivers\etc\hosts` (mở Notepad bằng quyền 
 | `be` `CrashLoopBackOff` | `kubectl -n optipackai logs deploy/be` | Thiếu biến trong Secret (JWT secret, MONGODB_URI), hoặc IP máy chưa được whitelist trong Atlas Network Access |
 | `be` chạy nhưng FE gọi API lỗi CORS | `kubectl -n optipackai logs deploy/be` | `CORS_ORIGIN` trong `k8s/base/configmap.yaml` chưa khớp URL đang mở FE |
 | FE gọi sai địa chỉ backend | Xem tab Network của trình duyệt | Image FE build bằng `VITE_API_URL` khác với cách đang truy cập |
+| `chophien-mock` `CrashLoopBackOff`, log "Chưa đặt CHOPHIEN_APP_KEY…" | `kubectl -n optipackai logs deploy/chophien-mock` | Chưa thêm cặp khoá vào `be.env` (mục Chợ Phiên ở trên). Thêm xong thì chạy lại `k8s-create-secret.sh` rồi `rollout restart deploy/chophien-mock deploy/be` |
 | `be` log `ioredis ECONNREFUSED ...:6379` lúc mới deploy | `kubectl -n optipackai logs deploy/be --since=60s` | **Bình thường**: pod `be` khởi động trước pod `redis` vài giây; ioredis tự kết nối lại, log tự dứt. Chỉ đáng lo nếu lỗi CÒN tiếp diễn sau khi `redis` đã `Running`. |
 
 Xoá sạch khi thử xong:

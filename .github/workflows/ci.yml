@@ -1,7 +1,7 @@
 name: CI & Deploy
 
-# Một lượt chạy, một sơ đồ: changes → kiểm tra (be, be-test×2, be-e2e, fe, storefront, packer, k8s)
-#   song song với Build image (4 image, tuần tự) → Deploy lên server (chỉ main, chờ tất cả xanh).
+# Một lượt chạy, một sơ đồ: changes → kiểm tra (be, be-test×2, be-e2e, fe, storefront, chophien, packer, k8s)
+#   song song với Build image (5 image, tuần tự) → Deploy lên server (chỉ main, chờ tất cả xanh).
 # PR: chỉ kiểm tra + build thử image (không push) phần code có đổi. main: build, push ghcr, deploy.
 # Tag v*: build + push image có tag phiên bản, không deploy.
 #
@@ -50,6 +50,7 @@ jobs:
       be: ${{ steps.f.outputs.be }}
       fe: ${{ steps.f.outputs.fe }}
       storefront: ${{ steps.f.outputs.storefront }}
+      chophien: ${{ steps.f.outputs.chophien }}
       packer: ${{ steps.f.outputs.packer }}
       k8s: ${{ steps.f.outputs.k8s }}
     steps:
@@ -60,14 +61,16 @@ jobs:
 
       - id: f
         run: |
-          be=false fe=false storefront=false packer=false k8s=false
-          all() { be=true fe=true storefront=true packer=true k8s=true; }
+          be=false fe=false storefront=false chophien=false packer=false k8s=false
+          all() { be=true fe=true storefront=true chophien=true packer=true k8s=true; }
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             while IFS= read -r f; do
               case "$f" in
                 be/*) be=true ;;
                 fe/*) fe=true ;;
                 storefront/*) storefront=true ;;
+                chophien/*) chophien=true ;;
+                packages/storefront-core/*) storefront=true chophien=true ;;
                 packer/*) packer=true ;;
                 k8s/*|scripts/k8s-*) k8s=true ;;
                 ''|docs/*|GUIDE_DOC/*|submit/*|mobile/*|.claude/*|.husky/*|*.md|.mcp.json|.prettierrc|.env.example|commitlint.config.mjs) ;;
@@ -77,7 +80,7 @@ jobs:
           else
             all
           fi
-          printf '%s\n' "be=$be" "fe=$fe" "storefront=$storefront" "packer=$packer" "k8s=$k8s" | tee -a "$GITHUB_OUTPUT"
+          printf '%s\n' "be=$be" "fe=$fe" "storefront=$storefront" "chophien=$chophien" "packer=$packer" "k8s=$k8s" | tee -a "$GITHUB_OUTPUT"
 
   be:
     name: Backend (typecheck, lint, dataset)
@@ -218,12 +221,39 @@ jobs:
       - *cache-node-modules
       - *npm-ci
 
+      - name: Type check + test storefront-core
+        working-directory: packages/storefront-core
+        run: npm run lint && npm test
+
       - name: Type check
         working-directory: storefront
         run: npm run lint
 
       - name: Build
         working-directory: storefront
+        run: npm run build
+
+  # AOFP-395 — website Chợ Phiên (shop 2), cùng lõi packages/storefront-core (job storefront đã test lõi).
+  chophien:
+    name: Chợ Phiên (typecheck, build)
+    needs: changes
+    if: needs.changes.outputs.chophien == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - *setup-node
+      - *cache-node-modules
+      - *npm-ci
+
+      - name: Type check
+        working-directory: chophien
+        run: npm run lint
+
+      - name: Build
+        working-directory: chophien
+        env:
+          NEXT_PUBLIC_STORE_CODE: chophien
         run: npm run build
 
   packer:
@@ -266,7 +296,8 @@ jobs:
     needs: changes
     if: >-
       needs.changes.outputs.be == 'true' || needs.changes.outputs.fe == 'true' ||
-      needs.changes.outputs.storefront == 'true' || needs.changes.outputs.packer == 'true'
+      needs.changes.outputs.storefront == 'true' || needs.changes.outputs.chophien == 'true' ||
+      needs.changes.outputs.packer == 'true'
     permissions:
       contents: read
       packages: write
@@ -291,11 +322,12 @@ jobs:
       - name: Tính tag, dùng lại image có sẵn
         id: plan
         run: |
-          for APP in be fe storefront packer; do
+          for APP in be fe storefront chophien packer; do
             case "$APP" in
               packer) PATHS="packer"; ARG_NAME="" ;;
               fe) PATHS="fe package.json package-lock.json"; ARG_NAME="VITE_API_URL" ;;
-              storefront) PATHS="storefront package.json package-lock.json"; ARG_NAME="NEXT_PUBLIC_API_URL" ;;
+              storefront) PATHS="storefront packages/storefront-core package.json package-lock.json"; ARG_NAME="NEXT_PUBLIC_API_URL" ;;
+              chophien) PATHS="chophien packages/storefront-core package.json package-lock.json"; ARG_NAME="NEXT_PUBLIC_API_URL" ;;
               *) PATHS="$APP package.json package-lock.json"; ARG_NAME="" ;;
             esac
             IMG="${IMAGE_PREFIX,,}-$APP"
@@ -358,6 +390,19 @@ jobs:
           cache-from: type=gha,scope=storefront
           cache-to: type=gha,mode=max,scope=storefront
 
+      - name: Build chophien
+        if: steps.plan.outputs.chophien_build == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: chophien/Dockerfile
+          push: ${{ env.PUBLISH == 'true' }}
+          build-args: ${{ steps.plan.outputs.chophien_arg }}
+          tags: ${{ steps.plan.outputs.chophien_tags }}
+          labels: org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=chophien
+          cache-to: type=gha,mode=max,scope=chophien
+
       - name: Build packer
         if: steps.plan.outputs.packer_build == 'true'
         uses: docker/build-push-action@v6
@@ -373,7 +418,7 @@ jobs:
   deploy:
     name: Deploy lên server
     # Trên main không job nào bị bỏ qua (changes trả tất cả true), nên cần đủ xanh.
-    needs: [image, be, be-test, be-e2e, fe, storefront, packer, k8s]
+    needs: [image, be, be-test, be-e2e, fe, storefront, chophien, packer, k8s]
     # Chỉ main mới lên server; PR chỉ kiểm tra, tag v* chỉ phát hành image.
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
@@ -409,7 +454,7 @@ jobs:
             tar -xzf - -C "$d" && cd "$d"
             ENV_FILE=/root/optipackai/be.env bash scripts/k8s-create-secret.sh
             kubectl apply -k k8s/overlays/ghcr
-            for x in redis packer be fe storefront aurelle; do
+            for x in redis packer be fe storefront aurelle chophien chophien-mock; do
               kubectl -n optipackai rollout status deploy/$x --timeout=300s
             done
             # Mỗi deploy kéo về 1 bộ image sha-<commit> mới; k3s chỉ tự dọn khi đĩa đầy 85%

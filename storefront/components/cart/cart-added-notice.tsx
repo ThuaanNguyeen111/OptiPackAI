@@ -3,14 +3,8 @@
 import Image from 'next/image'
 import Link from 'next/link'
 import { useEffect } from 'react'
-import type { Product, ProductVariant } from '@/types/storefront'
-
-export type AddedNotice = {
-  id: number
-  product: Product
-  variant: ProductVariant
-  quantity: number
-}
+import type { AddedNotice } from '@optipack/storefront-core/cart-provider'
+import type { ProductVariant } from '@optipack/storefront-core/types'
 
 function variantLabel(variant: ProductVariant): string {
   const parts = [variant.color?.trim(), variant.size?.trim()].filter(Boolean)

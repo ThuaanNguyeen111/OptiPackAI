@@ -5,7 +5,7 @@ import type {
 } from '../types/marketplace-orders'
 
 export async function fetchMarketplaceConnectUrl(
-  platform: 'lazada' | 'aurelle' | 'tiki',
+  platform: 'lazada' | 'aurelle' | 'chophien' | 'tiki',
 ): Promise<LazadaConnectResponse> {
   return apiRequest<LazadaConnectResponse>(`/marketplace/${platform}/connect`, {
     auth: true,
@@ -32,7 +32,7 @@ function pickString(...values: unknown[]): string {
 
 /** Danh sách shop đã từng kết nối OAuth, kể cả shop đã ngắt. */
 export async function listMarketplaceShops(
-  platform: 'lazada' | 'aurelle' | 'tiktok' | 'tiki' = 'lazada',
+  platform: 'lazada' | 'aurelle' | 'chophien' | 'tiktok' | 'tiki' = 'lazada',
 ): Promise<ConnectedMarketplaceShop[]> {
   const res = await apiRequest<unknown>(
     `/marketplace/${platform}/shops`,
@@ -72,7 +72,7 @@ export async function listMarketplaceShops(
 
 /** Ngắt OAuth của shop. Chỉ Admin. Đơn đã kéo vẫn giữ. */
 export async function disconnectMarketplaceShop(
-  platform: 'lazada' | 'aurelle' | 'tiki',
+  platform: 'lazada' | 'aurelle' | 'chophien' | 'tiki',
   shopId: string,
 ): Promise<void> {
   await apiRequest<unknown>(

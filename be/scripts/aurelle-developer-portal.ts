@@ -2,6 +2,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Express, Request, Response, NextFunction } from 'express';
+import { MOCK_APPS_DIR, MOCK_DEVELOPER_URL } from './aurelle-portal/mock-store';
 
 export type AppStatus = 'active' | 'revoked';
 
@@ -16,7 +17,7 @@ export interface DeveloperApp {
   revoked_at?: string | null;
 }
 
-const directory = path.resolve(__dirname, '../.aurelle-local');
+const directory = path.resolve(__dirname, '..', MOCK_APPS_DIR);
 const filename = path.join(directory, 'apps.json');
 
 export function getApplications(): DeveloperApp[] {
@@ -200,7 +201,7 @@ export function mountDeveloperPortal(server: Express): void {
 
   // Chuyển hướng / và /developer sang Storefront (:3001/developer)
   server.get('/', (_req, res) => {
-    res.redirect('http://localhost:3001/developer');
+    res.redirect(MOCK_DEVELOPER_URL);
   });
 
   server.get('/developer', (req, res) => {
@@ -209,7 +210,7 @@ export function mountDeveloperPortal(server: Express): void {
       res.sendFile(path.join(__dirname, 'aurelle-portal/index.html'));
       return;
     }
-    res.redirect('http://localhost:3001/developer');
+    res.redirect(MOCK_DEVELOPER_URL);
   });
 
   server.get('/developer/style.css', (_req, res) => {

@@ -29,6 +29,8 @@ export const MAX_UNITS_PER_ORDER = ORDER_ITEM_ID_MULTIPLIER - 1;
 
 /** Shop/seller duy nhất của website trên Open API (khớp mock). */
 export const DEFAULT_AURELLE_SELLER_ID = '200000000101';
+/** AOFP-393 — seller_id mặc định theo shop; mock Open API và webhook của website phải khớp. */
+export const DEFAULT_SELLER_IDS: Partial<Record<string, string>> = { aurelle: DEFAULT_AURELLE_SELLER_ID, chophien: '200000000201' };
 
 export interface StorefrontAddressLike {
   recipient_name: string;

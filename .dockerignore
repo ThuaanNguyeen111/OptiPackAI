@@ -9,6 +9,7 @@ be/dist
 fe/dist
 storefront/.next
 storefront/out
+chophien/.next
 **/*.tsbuildinfo
 
 # Bí mật — TUYỆT ĐỐI không để lọt vào image

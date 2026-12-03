@@ -25,6 +25,7 @@ const DUE_SLACK_MS = 30 * 1000;
 const POLLING_PLATFORMS: readonly MarketplacePlatform[] = [
   MarketplacePlatform.LAZADA,
   MarketplacePlatform.AURELLE,
+  MarketplacePlatform.CHOPHIEN,
 ];
 
 /**

@@ -41,7 +41,7 @@ function makeRow(overrides: Record<string, unknown> = {}): Record<string, unknow
 
 function build(options: {
   rows: Record<string, unknown>[];
-  orders?: { platform_order_id: string; shop_id: string }[];
+  orders?: { platform: string; platform_order_id: string; shop_id: string }[];
   shipment?: { tracking_code: string | null; trip_code: string | null; shipper_name?: string; shipper_phone?: string } | null;
   updateOrderStatus?: jest.Mock<Promise<void>, [string, Record<string, unknown>]>;
   rma?: Record<string, unknown> | null;
@@ -80,8 +80,8 @@ describe('MarketplaceWritebackService.processPending', () => {
     const { service, updateOrderStatus, outboxUpdate } = build({
       rows: [makeRow({ status: 'shipped', shipment_id: new Types.ObjectId() })],
       orders: [
-        { platform_order_id: '720000001', shop_id: 'S1' },
-        { platform_order_id: '720000002', shop_id: 'S1' },
+        { platform: 'aurelle', platform_order_id: '720000001', shop_id: 'S1' },
+        { platform: 'aurelle', platform_order_id: '720000002', shop_id: 'S1' },
       ],
       shipment: { tracking_code: 'SHP-1', trip_code: 'TRIP-1' },
     });
@@ -103,7 +103,7 @@ describe('MarketplaceWritebackService.processPending', () => {
   it('hỏa tốc (shop tự giao): gửi kèm tên + SĐT shipper cho website', async () => {
     const { service, updateOrderStatus } = build({
       rows: [makeRow({ status: 'shipped', shipment_id: new Types.ObjectId() })],
-      orders: [{ platform_order_id: '720000001', shop_id: 'S1' }],
+      orders: [{ platform: 'aurelle', platform_order_id: '720000001', shop_id: 'S1' }],
       shipment: { tracking_code: 'SHP-H', trip_code: null, shipper_name: 'Cường', shipper_phone: '0901000111' },
     });
     await service.processPending();
@@ -121,7 +121,7 @@ describe('MarketplaceWritebackService.processPending', () => {
   it('giao thất bại kèm lý do; trạng thái khác không gửi lý do', async () => {
     const { service, updateOrderStatus } = build({
       rows: [makeRow({ status: 'failed_delivery', reason: 'customer_not_home' })],
-      orders: [{ platform_order_id: '720000001', shop_id: 'S1' }],
+      orders: [{ platform: 'aurelle', platform_order_id: '720000001', shop_id: 'S1' }],
     });
     await service.processPending();
     expect(updateOrderStatus.mock.calls[0]?.[1]).toMatchObject({ reason: 'customer_not_home' });
@@ -130,7 +130,7 @@ describe('MarketplaceWritebackService.processPending', () => {
   it('lỗi từ sàn: tăng attempts, hẹn thử lại, KHÔNG ném lỗi', async () => {
     const { service, outboxUpdate } = build({
       rows: [makeRow({ attempts: 1 })],
-      orders: [{ platform_order_id: '720000001', shop_id: 'S1' }],
+      orders: [{ platform: 'aurelle', platform_order_id: '720000001', shop_id: 'S1' }],
       updateOrderStatus: jest.fn<Promise<void>, [string, Record<string, unknown>]>().mockRejectedValue(new Error('502')),
     });
     const now = new Date('2026-10-20T03:00:00Z');
@@ -144,7 +144,7 @@ describe('MarketplaceWritebackService.processPending', () => {
   it('quá số lần thử thì đánh dấu failed', async () => {
     const { service, outboxUpdate } = build({
       rows: [makeRow({ attempts: MAX_WRITEBACK_ATTEMPTS - 1 })],
-      orders: [{ platform_order_id: '720000001', shop_id: 'S1' }],
+      orders: [{ platform: 'aurelle', platform_order_id: '720000001', shop_id: 'S1' }],
       updateOrderStatus: jest.fn<Promise<void>, [string, Record<string, unknown>]>().mockRejectedValue(new Error('down')),
     });
     const result = await service.processPending();
@@ -155,7 +155,7 @@ describe('MarketplaceWritebackService.processPending', () => {
   it('lấy token 1 lần cho nhiều dòng cùng shop trong 1 lượt', async () => {
     const { service, integration } = build({
       rows: [makeRow(), makeRow({ idempotency_key: 'grp:g2:packed:1' })],
-      orders: [{ platform_order_id: '720000001', shop_id: 'S1' }],
+      orders: [{ platform: 'aurelle', platform_order_id: '720000001', shop_id: 'S1' }],
     });
     await service.processPending();
     expect(integration.getValidAccessToken).toHaveBeenCalledTimes(1);
@@ -165,7 +165,7 @@ describe('MarketplaceWritebackService.processPending', () => {
 describe('MarketplaceWritebackService — kết quả phiếu trả hàng của khách', () => {
   const returnRow = (overrides: Record<string, unknown> = {}) =>
     makeRow({ kind: 'return_status', return_request_id: new Types.ObjectId(), status: 'approved', note: null, idempotency_key: 'ret:r1:approved:1', ...overrides });
-  const marketplaceRma = { source: 'marketplace', external_ref: 'sf-return-1', shop_id: 'S1', rma_code: 'RMA-261020-AAA111' };
+  const marketplaceRma = { platform: 'aurelle', source: 'marketplace', external_ref: 'sf-return-1', shop_id: 'S1', rma_code: 'RMA-261020-AAA111' };
 
   it('báo duyệt/từ chối ngược cho sàn với id yêu cầu của sàn, mã RMA và ghi chú', async () => {
     const { service, updateReturnStatus, updateOrderStatus, outboxUpdate } = build({
@@ -216,8 +216,8 @@ describe('Vận đơn qua hãng thật (21/10/2026)', () => {
   const orderA = new Types.ObjectId();
   const orderB = new Types.ObjectId();
   const orders = [
-    { _id: orderA, platform_order_id: '720000001', shop_id: 'S1' },
-    { _id: orderB, platform_order_id: '720000002', shop_id: 'S1' },
+    { _id: orderA, platform: 'aurelle', platform_order_id: '720000001', shop_id: 'S1' },
+    { _id: orderB, platform: 'aurelle', platform_order_id: '720000002', shop_id: 'S1' },
   ];
 
   it('GHN chưa trả mã vận đơn → chưa gửi, hẹn lượt sau', async () => {
@@ -278,7 +278,7 @@ describe('G2 — trạng thái giao theo từng đơn của nhóm gộp', () => 
   it('dòng của riêng 1 đơn → chỉ gửi đơn đó, kèm mã GHN của đơn đó', async () => {
     const { service, updateOrderStatus } = build({
       rows: [makeRow({ status: 'delivered', order_id: orderA, shipment_id: new Types.ObjectId(), idempotency_key: `ord:${orderA.toString()}:delivered:1.1` })],
-      single: { _id: orderA, platform_order_id: '720000001', shop_id: 'S1', origin: 'marketplace' },
+      single: { _id: orderA, platform: 'aurelle', platform_order_id: '720000001', shop_id: 'S1', origin: 'marketplace' },
       shipment,
     });
     const result = await service.processPending();
@@ -291,8 +291,8 @@ describe('G2 — trạng thái giao theo từng đơn của nhóm gộp', () => 
     const { service, updateOrderStatus } = build({
       rows: [makeRow({ status: 'returned', shipment_id: new Types.ObjectId() })],
       orders: [
-        { _id: orderA, platform_order_id: '720000001', shop_id: 'S1' },
-        { _id: orderB, platform_order_id: '720000002', shop_id: 'S1' },
+        { _id: orderA, platform: 'aurelle', platform_order_id: '720000001', shop_id: 'S1' },
+        { _id: orderB, platform: 'aurelle', platform_order_id: '720000002', shop_id: 'S1' },
       ] as never,
       shipment,
     });
@@ -326,7 +326,7 @@ describe('trackingCodeForOrder', () => {
 });
 
 describe('MarketplaceWritebackService — AOFP-330 AC3', () => {
-  const orders = [{ _id: new Types.ObjectId(), platform_order_id: '720000001', shop_id: 'S1' }];
+  const orders = [{ _id: new Types.ObjectId(), platform: 'aurelle', platform_order_id: '720000001', shop_id: 'S1' }];
 
   it('còn dòng cũ hơn của cùng nhóm đang chờ → dòng này đợi, không gọi sàn', async () => {
     const { service, updateOrderStatus, outboxModel } = build({ rows: [makeRow()], orders });
@@ -360,5 +360,35 @@ describe('MarketplaceWritebackService — AOFP-330 AC3', () => {
     outboxUpdate.mockResolvedValueOnce({ matchedCount: 0 });
     await expect(service.retry(id)).rejects.toMatchObject({ status: 404 });
     await expect(service.retry('not-an-id')).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+describe('AOFP-393 — nhóm gộp đơn AURELLE + Chợ Phiên', () => {
+  it('mỗi đơn báo về đúng sàn của nó, token lấy theo sàn + shop', async () => {
+    const aurelle = jest.fn<Promise<void>, [string, Record<string, unknown>]>().mockResolvedValue(undefined);
+    const chophien = jest.fn<Promise<void>, [string, Record<string, unknown>]>().mockResolvedValue(undefined);
+    const integration = { getValidAccessToken: jest.fn((shopId: string, platform: string) => Promise.resolve(`tok-${platform}-${shopId}`)) };
+    const service = new MarketplaceWritebackService(
+      { find: jest.fn(() => chain([makeRow()])), updateOne: jest.fn().mockResolvedValue({}), exists: jest.fn().mockResolvedValue(null) } as never,
+      {
+        find: jest.fn(() => chain([
+          { platform: 'aurelle', platform_order_id: '710000001', shop_id: '200000000101' },
+          { platform: 'chophien', platform_order_id: '720000001', shop_id: '200000000201' },
+        ])),
+        findOne: jest.fn(() => chain(null)),
+      } as never,
+      { findById: jest.fn(() => chain(null)) } as never,
+      integration as never,
+      {
+        [MarketplacePlatform.AURELLE]: { updateOrderStatus: aurelle },
+        [MarketplacePlatform.CHOPHIEN]: { updateOrderStatus: chophien },
+      } as never,
+      { findById: jest.fn(() => chain(null)) } as never,
+      undefined,
+    );
+
+    await expect(service.processPending()).resolves.toMatchObject({ sent: 1 });
+    expect(aurelle).toHaveBeenCalledWith('tok-aurelle-200000000101', expect.objectContaining({ orderId: '710000001' }));
+    expect(chophien).toHaveBeenCalledWith('tok-chophien-200000000201', expect.objectContaining({ orderId: '720000001' }));
   });
 });

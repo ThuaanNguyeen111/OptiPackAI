@@ -2,8 +2,8 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { ProductCard } from '@/components/product/product-card'
-import { normalizeText, priceRange, totalAvailable } from '@/lib/product-pricing'
-import type { Category, Product } from '@/types/storefront'
+import { normalizeText, priceRange, totalAvailable } from '@optipack/storefront-core/product-pricing'
+import type { Category, Product } from '@optipack/storefront-core/types'
 
 type SortKey = 'featured' | 'price-asc' | 'price-desc' | 'name'
 

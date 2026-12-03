@@ -129,6 +129,23 @@ describe('chữ ký webhook website → OptiPack', () => {
     expect(adapter.verifyWebhookSignature(Buffer.from(body, 'utf8'), signature)).toBe(true);
     expect(adapter.verifyWebhookSignature(Buffer.from(body + ' ', 'utf8'), signature)).toBe(false);
   });
+
+  it('AOFP-393 — cùng class cho Chợ Phiên: khoá + host đọc theo sàn, thiếu khoá báo đúng tên biến', () => {
+    const values: Record<string, string> = {
+      'marketplace.chophien.appKey': 'cp-key',
+      'marketplace.chophien.appSecret': 'cp-secret',
+      'marketplace.chophien.redirectUri': 'http://localhost:3000/marketplace/chophien/callback',
+      'marketplace.chophien.authPageBaseUrl': 'http://localhost:4001',
+    };
+    const config = { get: (key: string) => values[key] } as unknown as ConfigService;
+    const adapter = new AurelleAdapter(config, MarketplacePlatform.CHOPHIEN);
+    expect(adapter.platform).toBe('chophien');
+    expect(adapter.buildAuthorizationUrl('st')).toMatch(/^http:\/\/localhost:4001\/oauth\/authorize\?.*client_id=cp-key/);
+    const body = '{"message_id":"m2"}';
+    expect(adapter.verifyWebhookSignature(Buffer.from(body, 'utf8'), signAurelleWebhook('cp-key', 'cp-secret', body))).toBe(true);
+    expect(() => new AurelleAdapter({ get: () => undefined } as unknown as ConfigService, MarketplacePlatform.CHOPHIEN))
+      .toThrow('CHOPHIEN_APP_KEY');
+  });
 });
 
 describe('toOpenApiOrder — giao hỏa tốc (29/10/2026)', () => {

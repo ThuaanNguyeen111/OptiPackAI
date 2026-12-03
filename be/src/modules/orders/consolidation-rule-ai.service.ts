@@ -85,7 +85,7 @@ const SYSTEM_PROMPT = [
   'Quy tắc bắt buộc:',
   '- Câu nói "khác X vẫn gộp" nghĩa là KHÔNG đưa X vào "fields".',
   '- "fields" phải có "phone" hoặc "address_line1". Nếu câu chỉ dựa vào tên/tỉnh/quận/phường thì đặt "supported": false và giải thích là dễ gộp nhầm người khác.',
-  '- "platforms": [] nghĩa là mọi sàn; chỉ ghi "lazada" hoặc "aurelle" khi câu nói rõ sàn.',
+  '- "platforms": [] nghĩa là mọi sàn; chỉ ghi "lazada", "aurelle" hoặc "chophien" (Chợ Phiên) khi câu nói rõ sàn.',
   '- "max_window_hours": số giờ nguyên 1–720 nếu câu giới hạn thời gian đặt đơn (VD "trong 6 giờ", "trong ngày" = 24); không nói thì 0.',
   '- Không làm được (đặt "supported": false, ghi lý do ngắn bằng tiếng Việt vào "unsupported_reasons"): gộp theo giá trị đơn, theo sản phẩm/SKU, theo phương thức thanh toán, gộp đơn khác sàn hoặc khác shop, so khớp gần đúng/mờ kiểu "địa chỉ gần giống", hoặc bất kỳ trường nào ngoài danh sách trên.',
   '- "name": tên ngắn ≤ 60 ký tự mô tả quy tắc, tiếng Việt.',

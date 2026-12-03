@@ -1,4 +1,4 @@
-import type { Product } from '@/types/storefront'
+import type { Product } from '@optipack/storefront-core/types'
 
 const image = (name: string) => `/kaira-assets/images/${name}`
 

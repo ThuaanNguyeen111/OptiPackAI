@@ -82,13 +82,13 @@ export class CatalogService {
     };
   }
 
-  async list() {
+  async list(store: string) {
     const [products, categories] = await Promise.all([
       this.productModel
-        .find({ status: 'active', deleted_at: null })
+        .find({ store_code: store, status: 'active', deleted_at: null })
         .sort({ is_featured: -1, created_at: -1 })
         .limit(100),
-      this.categoryModel.find({ is_active: true }).lean(),
+      this.categoryModel.find({ store_code: store, is_active: true }).lean(),
     ]);
     const categoryMap = new Map(categories.map((category) => [category._id.toString(), category.name]));
 
@@ -98,8 +98,9 @@ export class CatalogService {
     )));
   }
 
-  async findBySlug(slug: string) {
+  async findBySlug(store: string, slug: string) {
     const product = await this.productModel.findOne({
+      store_code: store,
       slug: slug.toLowerCase(),
       status: 'active',
       deleted_at: null,
@@ -120,10 +121,10 @@ export class CatalogService {
   }
 
   /** (09/10/2026) camelCase như sản phẩm — trước đây trả document thô (`_id`, `__v`, snake_case). */
-  async categories(): Promise<
+  async categories(store: string): Promise<
     { id: string; name: string; slug: string; parentId: string | null; description: string; imageUrl: string; sortOrder: number }[]
   > {
-    const rows = await this.categoryModel.find({ is_active: true }).sort({ sort_order: 1, name: 1 }).lean();
+    const rows = await this.categoryModel.find({ store_code: store, is_active: true }).sort({ sort_order: 1, name: 1 }).lean();
     return rows.map((c) => ({
       id: c._id.toString(),
       name: c.name,

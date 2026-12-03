@@ -16,12 +16,12 @@ import { Spinner } from '../ui/Spinner'
 
 type DirectConnectPanelProps = {
   locale: 'vi' | 'en'
-  platform: 'aurelle' | 'tiki'
+  platform: 'aurelle' | 'chophien' | 'tiki'
 }
 
-const PLATFORM_LABEL = { aurelle: 'AURELLE', tiki: 'Tiki' } as const
+const PLATFORM_LABEL = { aurelle: 'AURELLE', chophien: 'Chợ Phiên', tiki: 'Tiki' } as const
 
-/** Panel kết nối thẳng bằng app key/secret (AURELLE, Tiki): không có trang đăng nhập sàn. */
+/** Panel kết nối thẳng bằng app key/secret (AURELLE, Chợ Phiên, Tiki): không có trang đăng nhập sàn. */
 export function DirectConnectPanel({ locale, platform }: DirectConnectPanelProps) {
   const label = PLATFORM_LABEL[platform]
   const vi = locale === 'vi'

@@ -1,8 +1,8 @@
 'use client'
 
 import { useState } from 'react'
-import { ApiError, hideAdminCategory, saveAdminCategory } from '@/lib/api-client'
-import type { AdminCategory, SaveAdminCategory, SkuOptions } from '@/types/storefront'
+import { ApiError, hideAdminCategory, saveAdminCategory } from '@optipack/storefront-core/api-client'
+import type { AdminCategory, SaveAdminCategory, SkuOptions } from '@optipack/storefront-core/types'
 
 type Props = {
   categories: AdminCategory[]
