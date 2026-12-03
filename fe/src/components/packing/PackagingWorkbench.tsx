@@ -101,6 +101,8 @@ import { buildPackResult, type PackResult } from '../../lib/pack-result'
 import { BoxComparisonTable } from './BoxComparisonTable'
 import { GuideRating, GuideTraceButton } from './GuideFeedback'
 import { GuideSteps } from './GuideSteps'
+import { LayerList } from './LayerList'
+import { hasLayers } from '../../utils/packing-layout'
 import { MaterialTags } from './MaterialTags'
 import { setVisibleInterval } from '../../utils/visible-interval'
 
@@ -420,7 +422,7 @@ export function PackagingWorkbench() {
   const [rejectOpen, setRejectOpen] = useState(false)
   const [overrideReason, setOverrideReason] = useState('')
   const [guide3dActive, setGuide3dActive] = useState(false)
-  const [asideTab, setAsideTab] = useState<'guide' | 'compare'>('guide')
+  const [asideTab, setAsideTab] = useState<'guide' | 'layers' | 'compare'>('guide')
   const [guideDetailOpen, setGuideDetailOpen] = useState(false)
   /** Khung nội dung app (chừa sidebar) — chi tiết 3D phủ full vùng này. */
   // Khung trang đã nằm trong DOM sau lần vẽ đầu; React tự đọc lại sau khi gắn.
@@ -1141,18 +1143,22 @@ export function PackagingWorkbench() {
     setActionBusy(true)
     setActionError(null)
     try {
-      await decidePartialOrderGroup(group.id, {
+      const next = await decidePartialOrderGroup(group.id, {
         approve,
         expected_version: group.version,
       })
       showToast(
         approve
-          ? vi
-            ? 'Đã giao phần có sẵn.'
-            : 'Shipped available items.'
+          ? next.customerConfirmation
+            ? vi
+              ? 'Đã báo khách, chờ xác nhận tối đa 24 giờ.'
+              : 'Customer asked to confirm, waiting up to 24 hours.'
+            : vi
+              ? 'Đã giao phần có sẵn.'
+              : 'Shipped available items.'
           : vi
-            ? 'Đã hủy — nhóm về awaiting_packaging.'
-            : 'Cancelled — group back to awaiting_packaging.',
+            ? 'Đã trả hàng về kệ, nhóm quay lại lấy hàng.'
+            : 'Items returned to shelves, group is picking again.',
       )
       await refreshAfterAction()
     } catch (err: unknown) {
@@ -1822,10 +1828,18 @@ export function PackagingWorkbench() {
                       {missingReportLine(group.missingReport, vi, formatDateTime)}
                     </p>
                   ) : null}
+                  {group?.customerConfirmation ? (
+                    <p role="status" className="mt-2 text-sm font-semibold text-ink">
+                      {vi ? 'Đang chờ khách xác nhận giao thiếu — hạn ' : 'Waiting for the customer to accept a short delivery — by '}
+                      {formatDateTime(group.customerConfirmation.deadlineAt)}
+                    </p>
+                  ) : null}
                   <div className="mt-3 flex flex-wrap gap-2">
-                    <Button disabled={actionBusy} icon={<CheckCircle2 />} onClick={() => void onDecidePartial(true)}>
-                      {vi ? 'Giao phần có sẵn' : 'Ship available items'}
-                    </Button>
+                    {group?.customerConfirmation ? null : (
+                      <Button disabled={actionBusy} icon={<CheckCircle2 />} onClick={() => void onDecidePartial(true)}>
+                        {vi ? 'Giao phần có sẵn' : 'Ship available items'}
+                      </Button>
+                    )}
                     <Button variant="secondary" disabled={actionBusy} icon={<XCircle />} onClick={() => void onDecidePartial(false)}>
                       {vi ? 'Lấy lại (trả hàng đã lấy về kệ)' : 'Pick again (return picked items)'}
                     </Button>
@@ -2234,6 +2248,9 @@ export function PackagingWorkbench() {
                 <Tabs value={asideTab} onValueChange={(next) => setAsideTab(next as typeof asideTab)} className="min-w-0 flex-1 gap-0">
                   <TabsList className="shadow-none">
                     <TabsTrigger value="guide">{vi ? 'Hướng dẫn' : 'Guide'}</TabsTrigger>
+                    {hasLayers(guideParcel) ? (
+                      <TabsTrigger value="layers">{vi ? 'Theo lớp' : 'Layers'}</TabsTrigger>
+                    ) : null}
                     <TabsTrigger value="compare">{vi ? 'So sánh thùng' : 'Compare boxes'}</TabsTrigger>
                   </TabsList>
                 </Tabs>
@@ -2267,6 +2284,15 @@ export function PackagingWorkbench() {
                     : 'No box comparison is available for this parcel. Recalculate the plan to see options.'}
                 </p>
               ) : null
+            ) : null}
+            {asideTab === 'layers' && plan && guideParcel && hasLayers(guideParcel) ? (
+              <LayerList
+                parcel={guideParcel}
+                profiles={plan.itemProfiles}
+                activeIndex={guideStepIndex}
+                onSelect={setGuideStepIndex}
+                vi={vi}
+              />
             ) : null}
             {asideTab === 'guide' && plan && plan.parcels.length > 0 ? (
               <div className="space-y-3 text-xs text-ink">

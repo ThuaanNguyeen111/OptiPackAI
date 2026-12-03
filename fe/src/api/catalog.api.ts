@@ -112,6 +112,8 @@ export type ProductMasterRow = {
   suggestedZipBagCode?: string | null
   marketplaceStatus: string | null
   retired: boolean
+  /** Các sàn cùng bán hàng này (BE gộp 1 dòng / hàng). Rỗng với BE cũ. */
+  platforms?: { id: string; platform: string }[]
   marketplaceDimension: ProductDimension | null
   profileConfirmedBy: string | null
   profileConfirmedAt: string | null
@@ -534,6 +536,14 @@ function mapProductMaster(raw: unknown): ProductMasterRow | null {
     marketplaceStatus:
       pickString(row.marketplaceStatus, row.marketplace_status) || null,
     retired: row.retired === true,
+    platforms: Array.isArray(row.platforms)
+      ? row.platforms.flatMap((entry) => {
+          const item = asRecord(entry)
+          const platformId = pickString(item?.id)
+          const platform = pickString(item?.platform)
+          return platformId && platform ? [{ id: platformId, platform }] : []
+        })
+      : [],
     marketplaceDimension: mapDimension(
       row.marketplaceDimension ?? row.marketplace_dimension,
     ),

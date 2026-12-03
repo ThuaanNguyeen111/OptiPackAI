@@ -49,19 +49,17 @@ import {
   getShipmentByGroup,
 } from '../api/shipments.api'
 import {
-  createShippingCarrier,
   getShippingRecipients,
-  getShippingSettings,
   listShippingCarriers,
+  openCarrierLabelUrl,
   openShippingDocument,
   quotePackagingOptions,
   quoteShippingGroup,
-  updateShippingCarrier,
-  updateShippingSettings,
   type ShippingCarrier,
   type ShippingServiceQuote,
 } from '../api/shipping.api'
 import { formatApiError, getApiErrorCode } from '../lib/api'
+import { compactAddress, quoteUnavailableText } from '../lib/shipping-display'
 import { useLocalQueuePagination } from '../hooks/useLocalQueuePagination'
 import { QueuePaginationBar } from '../components/ui/QueuePaginationBar'
 import type { OrderGroup } from '../types/order-groups'
@@ -300,9 +298,7 @@ function boxWeightKg(plan: PackingPlan | null): number {
 function rowDestination(row: QueueRow, vi: boolean): string {
   if (row.kind === 'packed') return vi ? 'Chưa tạo vận đơn' : 'No shipment yet'
   const { toLocation, recipientAddress, carrierName, carrierCode } = row.shipment
-  const edited = [toLocation?.street, toLocation?.wardName, toLocation?.provinceName]
-    .filter(Boolean)
-    .join(', ')
+  const edited = compactAddress(toLocation?.street, toLocation?.wardName, toLocation?.provinceName)
   if (edited) return edited
   if (recipientAddress) return recipientAddress
   if (carrierName || carrierCode) return carrierName ?? carrierCode ?? '—'
@@ -426,14 +422,8 @@ export function ShippingPage() {
   // Thanh trạng thái cuộn ngang khi màn hẹp: mờ mép nào còn tab bị khuất để người dùng biết cuộn.
   const statusScrollRef = useRef<HTMLDivElement>(null)
   const [statusFade, setStatusFade] = useState({ left: false, right: false })
-  const [compareText, setCompareText] = useState<string | null>(null)
-  const [shipStrategy, setShipStrategy] = useState<'cheapest' | 'fastest' | 'fixed'>('cheapest')
-  const [senderName, setSenderName] = useState('')
-  const [senderPhone, setSenderPhone] = useState('')
-  const [senderAddress, setSenderAddress] = useState('')
+  const [compare, setCompare] = useState<{ groupId: string; text: string } | null>(null)
   const [pickupAt, setPickupAt] = useState('')
-  const [sampleCode, setSampleCode] = useState('')
-  const [sampleName, setSampleName] = useState('')
 
   const showToast = (
     msg: string,
@@ -536,14 +526,6 @@ export function ShippingPage() {
           setGhnStatuses(rows)
         })
         .catch(() => setGhnStatuses([]))
-      void getShippingSettings()
-        .then((settings) => {
-          setShipStrategy(settings.strategy)
-          setSenderName(settings.sender?.name ?? '')
-          setSenderPhone(settings.sender?.phone ?? '')
-          setSenderAddress(settings.sender?.address ?? '')
-        })
-        .catch(() => undefined)
     }, 0)
     return () => window.clearTimeout(timer)
   }, [])
@@ -615,10 +597,7 @@ export function ShippingPage() {
   const noQuote = expressCarrier || marketplacePickup
   const expressDeadline = expressCarrier ? (selectedGroup?.deliveryDeadline ?? null) : null
   const expressClock = deliveryCountdown(expressDeadline, nowMs, vi)
-  const addressSummary = [addrStreet, addrWard, addrProvince]
-    .map((part) => part.trim())
-    .filter(Boolean)
-    .join(', ')
+  const addressSummary = compactAddress(addrStreet, addrWard, addrProvince)
   const quotes = noQuote ? [] : fetchedQuotes
   const quoteError = noQuote ? null : fetchedQuoteError
 
@@ -1244,14 +1223,15 @@ export function ShippingPage() {
         serviceCode,
         currentLocation(),
       )
-      setCompareText(
-        [
+      setCompare({
+        groupId: packedGroupId,
+        text: [
           ...view.lines,
           `Tổng đang dùng ${view.totalCurrentVnd}đ · tốt nhất ${view.totalBestVnd}đ · chênh ${view.totalSavingVnd}đ`,
         ].join('\n'),
-      )
+      })
     } catch (err: unknown) {
-      setCompareText(null)
+      setCompare(null)
       showToast(
         getApiErrorCode(err) === 'SHP_MARKETPLACE_PICKUP'
           ? vi
@@ -1346,8 +1326,12 @@ export function ShippingPage() {
       const id = selected.shipment.id
       if (action === 'label') {
         const label = await getCarrierLabel(id)
-        if (label.url) window.open(label.url, '_blank', 'noopener')
-        showToast(vi ? 'Đã mở nhãn hãng.' : 'Opened carrier label.')
+        if (label.url) {
+          openCarrierLabelUrl(label.url)
+          showToast(vi ? 'Đã mở nhãn hãng.' : 'Opened carrier label.')
+        } else {
+          showToast(vi ? 'Hãng chưa trả nhãn cho vận đơn này.' : 'The carrier returned no label.')
+        }
       } else if (action === 'location') {
         const next = await updateShipmentLocation(id, locationBody())
         setFixingShipmentId(null)
@@ -1676,14 +1660,17 @@ export function ShippingPage() {
                                     {chosen ? <Check aria-hidden className="size-4 shrink-0 text-primary" /> : null}
                                     {quote.serviceName}
                                   </span>
-                                  <span className="mt-0.5 block text-xs text-ink-subtle">
-                                    {quote.etaMinDays}–{quote.etaMaxDays} {vi ? 'ngày' : 'days'}
-                                    {quote.isSample ? (vi ? ' · cước mẫu' : ' · sample') : ''}
-                                    {quote.isLive ? (vi ? ' · giá hãng' : ' · live') : ''}
-                                  </span>
                                   {quote.unavailableReason ? (
-                                    <span className="mt-1 block text-xs text-danger">{quote.unavailableReason}</span>
-                                  ) : null}
+                                    <span className="mt-0.5 block text-xs text-danger">
+                                      {quoteUnavailableText(quote.unavailableReason, vi)}
+                                    </span>
+                                  ) : (
+                                    <span className="mt-0.5 block text-xs text-ink-subtle">
+                                      {quote.etaMinDays}–{quote.etaMaxDays} {vi ? 'ngày' : 'days'}
+                                      {quote.isSample ? (vi ? ' · cước mẫu' : ' · sample') : ''}
+                                      {quote.isLive ? (vi ? ' · giá hãng' : ' · live') : ''}
+                                    </span>
+                                  )}
                                   {quote.assumptions.length > 0 ? (
                                     <span className="mt-1 block text-xs text-ink-muted">
                                       {quote.assumptions.join(' · ')}
@@ -1691,7 +1678,9 @@ export function ShippingPage() {
                                   ) : null}
                                 </span>
                                 <span className="shrink-0 font-semibold tabular-nums text-ink">
-                                  {formatCurrency(quote.totalCostVnd)}
+                                  {quote.unavailableReason
+                                    ? vi ? 'Không dùng được' : 'Unavailable'
+                                    : formatCurrency(quote.totalCostVnd)}
                                 </span>
                               </Button>
                             )
@@ -1753,140 +1742,21 @@ export function ShippingPage() {
                 </>
                 )}
 
-                {tab === 'packed' ? (
-                <details className="rounded-lg border border-line bg-surface-alt px-3 py-2 text-xs">
-                    <summary className="cursor-pointer font-semibold text-ink">
-                      {vi ? 'Cài đặt hãng và chiến lược' : 'Carrier and strategy settings'}
-                    </summary>
-                    <div className="mt-2 flex flex-wrap items-end gap-2">
-                      <label className="flex flex-col gap-1">
-                        <span className="text-ink-muted">{vi ? 'Chiến lược' : 'Strategy'}</span>
-                        <Select
-                          aria-label={vi ? 'Chiến lược' : 'Strategy'}
-                          wrapperClassName="w-44"
-                          className="w-44"
-                          value={shipStrategy}
-                          onChange={(next) => setShipStrategy(next as 'cheapest' | 'fastest' | 'fixed')}
-                          options={[
-                            { value: 'cheapest', label: vi ? 'Rẻ nhất' : 'Cheapest' },
-                            { value: 'fastest', label: vi ? 'Nhanh nhất' : 'Fastest' },
-                            { value: 'fixed', label: vi ? 'Cố định' : 'Fixed' },
-                          ]}
-                        />
-                      </label>
-                      {isAdmin ? (
-                        <Button
-                          disabled={actionBusy}
-                          onClick={() => {
-                            setActionBusy(true)
-                            void updateShippingSettings({ strategy: shipStrategy })
-                              .then((next) => {
-                                setShipStrategy(next.strategy)
-                                showToast(vi ? 'Đã lưu chiến lược.' : 'Strategy saved.')
-                              })
-                              .catch((err: unknown) => showToast(formatApiError(err)))
-                              .finally(() => setActionBusy(false))
-                          }}
-                        >
-                          {vi ? 'Lưu chiến lược' : 'Save strategy'}
-                        </Button>
-                      ) : null}
-                      <div className="w-full space-y-1 border-t border-line pt-3 text-xs">
-                        <p className="font-semibold text-ink">
-                          {vi ? 'Người gửi trên nhãn' : 'Sender on label'}
-                        </p>
-                        <p className="text-ink-muted">
-                          {vi ? 'Tên' : 'Name'}: {senderName || '—'}
-                        </p>
-                        <p className="text-ink-muted">
-                          {vi ? 'SĐT' : 'Phone'}: {senderPhone || '—'}
-                        </p>
-                        <p className="text-ink-muted">
-                          {vi ? 'Địa chỉ' : 'Address'}: {senderAddress || '—'}
-                        </p>
-                        <p className="text-xs text-ink-muted">
-                          {vi
-                            ? 'Sửa người gửi ở Cài đặt đóng gói & AI (chủ shop / Admin).'
-                            : 'Edit sender on Packaging Rules (Store Owner / Admin).'}
-                        </p>
-                      </div>
-                      {isAdmin && chosenCarrier && chosenCarrier.kind !== 'live' ? (
-                        <Button
-                          disabled={actionBusy}
-                          onClick={() => {
-                            setActionBusy(true)
-                            void updateShippingCarrier(chosenCarrier.id, { is_active: false })
-                              .then(() => listShippingCarriers())
-                              .then((rows) => {
-                                setCarriers(rows)
-                                setCarrierPick('')
-                                showToast(vi ? 'Đã tắt hãng.' : 'Carrier deactivated.')
-                              })
-                              .catch((err: unknown) => showToast(formatApiError(err)))
-                              .finally(() => setActionBusy(false))
-                          }}
-                          variant="secondary"
-                        >
-                          {vi ? 'Tắt hãng đang chọn' : 'Deactivate selected carrier'}
-                        </Button>
-                      ) : null}
+                {tab === 'packed' && compare && compare.groupId === packedGroupId ? (
+                  <section
+                    ref={(el) => el?.scrollIntoView?.({ block: 'nearest' })}
+                    className="rounded-lg border border-line bg-surface-alt px-3 py-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="text-sm font-semibold text-ink">
+                        {vi ? 'So chi phí thùng' : 'Box cost comparison'}
+                      </h2>
+                      <Button variant="ghost" size="sm" onClick={() => setCompare(null)}>
+                        {vi ? 'Đóng' : 'Close'}
+                      </Button>
                     </div>
-                    {isAdmin ? (
-                      <div className="mt-2 flex flex-wrap items-end gap-2">
-                        <Input wrapperClassName="w-36" aria-label={vi ? 'Mã hãng' : 'Carrier code'}
-                          className="w-36 font-mono"
-                          
-                          value={sampleCode}
-                          onChange={(event) => setSampleCode(event.target.value.toUpperCase())}
-                          placeholder="SAMPLE-CODE"
-                        />
-                        <Input wrapperClassName="w-40" aria-label={vi ? 'Tên hãng' : 'Carrier name'}
-                          className="w-40"
-                          
-                          value={sampleName}
-                          onChange={(event) => setSampleName(event.target.value)}
-                          placeholder={vi ? 'Tên hãng' : 'Carrier name'}
-                        />
-                        <Button
-                          disabled={actionBusy || sampleCode.trim().length < 2 || sampleName.trim().length < 2}
-                          onClick={() => {
-                            setActionBusy(true)
-                            void createShippingCarrier({
-                              code: sampleCode.trim(),
-                              name: sampleName.trim(),
-                              is_sample: true,
-                              services: [
-                                {
-                                  code: 'STANDARD',
-                                  name: 'Standard',
-                                  eta_min_days: 2,
-                                  eta_max_days: 4,
-                                  bands: [{ up_to_g: 1000, price_vnd: 20000 }],
-                                },
-                              ],
-                            })
-                              .then(() => listShippingCarriers())
-                              .then((rows) => {
-                                setCarriers(rows)
-                                setSampleCode('')
-                                setSampleName('')
-                                showToast(vi ? 'Đã thêm hãng mẫu.' : 'Sample carrier added.')
-                              })
-                              .catch((err: unknown) => showToast(formatApiError(err)))
-                              .finally(() => setActionBusy(false))
-                          }}
-                          variant="secondary"
-                        >
-                          {vi ? 'Thêm hãng mẫu' : 'Add sample carrier'}
-                        </Button>
-                      </div>
-                    ) : null}
-                    {compareText ? (
-                      <pre className="mt-2 whitespace-pre-wrap text-xs text-ink-muted">
-                        {compareText}
-                      </pre>
-                    ) : null}
-                </details>
+                    <p className="mt-1 whitespace-pre-wrap text-xs text-ink-muted">{compare.text}</p>
+                  </section>
                 ) : null}
                 </>
                 ) : null}

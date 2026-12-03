@@ -5470,3 +5470,27 @@ Nhóm `…ace3aeba0e`: BOX-LT cắt còn 50×40×10, lấp 12%. Nguyên nhân ch
 - `components/ui/Tabs.tsx`: `TabsTrigger` thêm prop `countTone` (default | warning | danger), mặc định giữ nguyên.
 - Vừa khít ở 1440 px; ở 1366 px tab cuối bị cắt nhẹ nhưng có hiệu ứng mờ báo cuộn.
 - Kiểm chứng: `tsc -b`, eslint, vitest, build; chụp 1440/1366/1180/900 px (sáng, tối 1440). Chưa thử với BE thật. Chưa commit.
+
+## 🔗 Nhật ký 03/12/2026 — Web cập nhật theo BE (Ahamove, giao thiếu chờ khách, SKU gộp sàn, danh sách theo lớp)
+
+- **[stated] Việt:** thực hiện cập nhật theo BE.
+- Nhãn Ahamove: BE trả trang `data:text/html`, trình duyệt chặn mở thẳng → `openCarrierLabelUrl` đổi sang blob URL (nhãn https giữ nguyên).
+- Giao thiếu đơn AURELLE: đọc `customerConfirmation` → hiện hạn chờ, ẩn "Giao phần có sẵn", giữ "Lấy lại"; sửa câu báo "Lấy lại" ghi sai awaiting_packaging.
+- Hồ sơ SKU: chip sàn từ `platforms[]`, xác nhận ngừng dùng ghi rõ áp mọi sàn.
+- Khung 3D màn rộng: tab "Theo lớp" (`LayerList`), bấm món thì nhảy tới bước đặt; ẩn khi BE không gửi `layer`. Màn hẹp chưa có.
+- Kiểm chứng: tsc, eslint, vitest 184/184, build. **Chưa xem bằng mắt, chưa thử với BE và dữ liệu thật.** Commit ở AOFP-389 (issue #286). Mobile chưa đổi.
+
+
+## ➖ Nhật ký 03/12/2026 — Bỏ mục "Cài đặt hãng và chiến lược" ở trang Giao hàng
+
+- **[stated] Việt:** loại bỏ mục này.
+- Gỡ khỏi `ShippingPage.tsx`: ô chiến lược + Lưu chiến lược, phần xem người gửi (vẫn sửa ở Cài đặt đóng gói & AI), Tắt hãng đang chọn, Thêm hãng mẫu. Web không còn chỗ đổi chiến lược hay thêm / tắt hãng (BE giữ nguyên route, chiến lược mặc định `cheapest`). Hàm `createShippingCarrier`, `updateShippingCarrier` còn trong `shipping.api.ts`, không nơi nào gọi.
+- Kết quả "So chi phí thùng" trước đây nằm giấu trong mục này: nay hiện thẳng thành một khung có nút Đóng, gắn với đúng nhóm đang chọn.
+- Kiểm chứng: tsc, eslint, vitest 184/184. Chưa xem bằng mắt, chưa thử với BE thật. Commit ở AOFP-389 (issue #286).
+
+## 🚚 Nhật ký 03/12/2026 — Giao hàng: dịch vụ không dùng được và địa chỉ lặp phường
+
+- Dịch vụ hãng không báo giá được: không còn hiện "0 ₫, 0–0 ngày" và mã `CARRIER_…`; hiện "Không dùng được" + "Hãng chưa báo giá được: …".
+- Địa chỉ hiển thị (khung Giao tới, cột Điểm đến): bỏ đoạn phường đã có sẵn trong số nhà (`fe/src/lib/shipping-display.ts` `compactAddress`). Chỉ đổi hiển thị; dữ liệu gửi hãng và ô sửa địa chỉ giữ nguyên.
+- Test FE phải đặt đuôi `.test.tsx` (vite.config chỉ nhận đuôi này).
+- Chưa xem bằng mắt, chưa thử với BE thật. Commit ở AOFP-389 (issue #286).
