@@ -425,23 +425,22 @@ PATCH /order-groups/:id/priority
    đơn giản kiểu "16h + 4h = 20h")
 ```
 
-### 🆕 29/10/2026 — Hỏa tốc do khách AURELLE chọn (shop tự giao 3 giờ)
+### 🆕 29/10/2026 — Hỏa tốc do khách AURELLE chọn (giao trong 3 giờ) — 🔄 01/12/2026 giao qua Ahamove
 
 Khác đơn Lazada đánh dấu tay ở trên (vẫn giữ nguyên): khách tự chọn "Giao hỏa tốc" trên website khi phường thuộc danh sách và đặt 8:00–14:00 thứ 2 – thứ 7.
 
 ```
 Khách đặt lúc T  →  website lưu promised_delivery_at = T + 3h, gửi sang OptiPack qua Open API
 OptiPack nhận đơn → 1 đơn = 1 nhóm (không gộp với đơn khác), tự gắn:
-    order_priority = express, requires_self_delivery = true,
+    order_priority = express, requires_express_carrier = true,
     packaging_deadline = T + 1h, delivery_deadline = T + 3h
 → nhóm ghim đầu mọi hàng chờ (lấy, đóng, tạo vận đơn)
-→ đóng xong → Coordinator tạo vận đơn TỰ GIAO, chọn shipper (tài khoản Shipping Coordinator)
-    POST /shipments { order_group_id, shipper_id }   (không chọn hãng, không gộp chuyến)
-→ chỉ shipper đó (hoặc Admin) bấm giao thành công / thất bại / giao lại
-→ tên + SĐT shipper gửi về website cùng trạng thái giao
+→ đóng xong → Coordinator tạo vận đơn Ahamove (bỏ trống hãng = tự chọn AHAMOVE, không gộp chuyến)
+    POST /shipments { order_group_id }
+→ Ahamove tìm tài xế, báo trạng thái qua webhook; tên + SĐT tài xế gửi về website cùng trạng thái giao
 ```
 
-Vì sao tự giao: GHN chỉ nhận dịch vụ Hàng nhẹ (2) và Hàng nặng (5), nội tỉnh giao trong ngày, không có gói 2–3 giờ (kiểm 28–29/10 bằng `be/scripts/ghn-check-services.ts`).
+Vì sao Ahamove: GHN chỉ nhận dịch vụ Hàng nhẹ (2) và Hàng nặng (5), nội tỉnh giao trong ngày, không có gói 2–3 giờ (kiểm 28–29/10 bằng `be/scripts/ghn-check-services.ts`). 29/10–30/11 shop tự giao (chọn shipper); 01/12/2026 bỏ hẳn shop tự giao — chi tiết, phí và cài đặt ở `AHAMOVE_INTEGRATION_GUIDE.md`.
 
 ### Cron cảnh báo — 🔄 ĐÃ THAY ĐỔI 29/10/2026 (trước: 10 phút/lần, 2 mốc, không xét trạng thái nhóm → nhóm đã đóng/giao xong vẫn bị báo "QUÁ HẠN")
 ```
@@ -450,8 +449,8 @@ Mỗi PHÚT, mỗi mốc chỉ báo 1 lần (ghi mốc sla_*_at có điều ki�
      nhóm CHƯA đóng xong          → nhân viên lấy hàng + người đóng gói (chưa giao ai → cả 2 vai trò)
   2. Quá hạn đóng gói, chưa đóng   → Store Owner + Shipping Coordinator, is_overdue = true
   3. Còn ≤ 15 phút tới giờ hẹn giao, chưa giao xong (chỉ nhóm có delivery_deadline)
-                                   → shipper của vận đơn + Shipping Coordinator
-  4. Quá giờ hẹn giao, chưa giao   → Store Owner + Admin + shipper, is_overdue = true
+                                   → Shipping Coordinator (01/12: bỏ báo "shipper của vận đơn")
+  4. Quá giờ hẹn giao, chưa giao   → Store Owner + Admin + Shipping Coordinator, is_overdue = true
 Website tự hiện "Trễ" theo giờ hẹn đã lưu trên đơn — không cần OptiPack báo.
 ```
 
@@ -462,11 +461,11 @@ Website tự hiện "Trễ" theo giờ hẹn đã lưu trên đơn — không c�
 | `order_priority` | `'normal'\|'express'` | Loại đơn |
 | `packaging_deadline` | Date\|null | Hạn chót đóng gói — CHỈ có giá trị nếu `express` (AURELLE: giờ đặt + 1 giờ) |
 | `is_overdue` | Boolean | Đã quá hạn (đóng gói hoặc giao) — 🔄 29/10 không còn dùng làm cờ "đã báo" |
-| 🆕 `requires_self_delivery` | Boolean | Hỏa tốc AURELLE: shop tự giao, bắt buộc chọn shipper, không gộp |
+| 🆕 `requires_express_carrier` | Boolean | Hỏa tốc AURELLE: chỉ giao qua Ahamove, không gộp. 🔄 01/12/2026 đổi tên từ `requires_self_delivery` (`scripts/migrate-express-carrier-flag.ts`) |
 | 🆕 `delivery_deadline` | Date\|null | Giờ hẹn giao khách (giờ đặt + 3 giờ) |
 | 🆕 `sla_pack_warned_at`, `sla_pack_breached_at`, `sla_delivery_warned_at`, `sla_delivery_breached_at` | Date\|null | Mốc đã báo — chống báo lặp. Đổi ưu tiên tay thì xoá về null |
 
-Trên vận đơn (`shipments`): 🆕 `shipper_id`, `shipper_name`, `shipper_phone`. Trên đơn (`orders`): 🆕 `delivery_option`, `promised_delivery_at`.
+Trên vận đơn (`shipments`): `shipper_name`, `shipper_phone` = tài xế Ahamove (01/12/2026 bỏ `shipper_id`). Trên đơn (`orders`): 🆕 `delivery_option`, `promised_delivery_at`.
 
 ---
 

@@ -47,10 +47,10 @@ describe('Đơn hỏa tốc AURELLE → nhóm đơn', () => {
     expect(expressConsolidationKey('aurelle', 'S1:720000001')).not.toBe(expressConsolidationKey('aurelle', 'S1:720000002'));
   });
 
-  it('nhóm tạo ra: hỏa tốc, tự giao, hạn giao = giờ hẹn, hạn đóng gói = giờ hẹn − 2 giờ (= giờ đặt + 1 giờ)', () => {
+  it('nhóm tạo ra: hỏa tốc, chỉ đi Ahamove, hạn giao = giờ hẹn, hạn đóng gói = giờ hẹn − 2 giờ (= giờ đặt + 1 giờ)', () => {
     expect(expressGroupFields({ delivery_option: 'express', promised_delivery_at: promised })).toEqual({
       order_priority: 'express',
-      requires_self_delivery: true,
+      requires_express_carrier: true,
       delivery_deadline: promised,
       packaging_deadline: new Date('2026-10-29T03:00:00.000Z'),
       is_overdue: false,
@@ -77,13 +77,13 @@ describe('Đơn hỏa tốc AURELLE → nhóm đơn', () => {
   it('gộp tay nhóm hỏa tốc → 409 ORD_GROUP_MERGE_EXPRESS', async () => {
     const a = new Types.ObjectId();
     const b = new Types.ObjectId();
-    const findById = jest.fn((id: Types.ObjectId) => Promise.resolve({ _id: id, platform: 'aurelle', shop_id: 'S1', __v: 0, requires_self_delivery: String(id) === String(b) }));
+    const findById = jest.fn((id: Types.ObjectId) => Promise.resolve({ _id: id, platform: 'aurelle', shop_id: 'S1', __v: 0, requires_express_carrier: String(id) === String(b) }));
     const service = makeService({ findById });
     await expect(regroupFor(service).mergeGroups(a.toString(), b.toString(), 0, 'gộp thử', 'u1')).rejects.toMatchObject({ errorCode: ORD_GROUP_ERROR_CODES.MERGE_EXPRESS });
   });
 
   it('đổi mức ưu tiên nhóm hỏa tốc khách đã trả phí → 409 ORD_GROUP_PRIORITY_LOCKED', async () => {
-    const service = makeService({ findById: jest.fn(() => chain({ requires_self_delivery: true })) });
+    const service = makeService({ findById: jest.fn(() => chain({ requires_express_carrier: true })) });
     await expect(service.setPriority(new Types.ObjectId().toString(), 'normal')).rejects.toMatchObject({ errorCode: ORD_GROUP_ERROR_CODES.PRIORITY_LOCKED });
   });
 });

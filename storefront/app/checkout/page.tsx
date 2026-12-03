@@ -136,14 +136,20 @@ export default function CheckoutPage() {
 
   const provinceName = newProvinces.find((province) => province.idProvince === address.province)?.name ?? ''
   const wardName = newCommunes.find((commune) => commune.idCommune === address.ward)?.name ?? ''
+  // 01/12/2026 — phí hỏa tốc Ahamove theo quãng đường: gửi cả số nhà, chờ khách gõ xong (0,8 giây) mới hỏi lại.
+  const [street, setStreet] = useState('')
+  useEffect(() => {
+    const timer = window.setTimeout(() => setStreet(address.address_line.trim()), 800)
+    return () => window.clearTimeout(timer)
+  }, [address.address_line])
 
   useEffect(() => {
     let current = true
-    getDeliveryOptions({ province: provinceName || undefined, ward: wardName || undefined, subtotal: total })
+    getDeliveryOptions({ province: provinceName || undefined, ward: wardName || undefined, street: street || undefined, subtotal: total })
       .then((result) => { if (current) setDeliveryOptions(result.options) })
       .catch(() => { if (current) setDeliveryOptions([]) })
     return () => { current = false }
-  }, [provinceName, wardName, total, optionsTick])
+  }, [provinceName, wardName, street, total, optionsTick])
 
   // Khung giờ hỏa tốc đóng lúc 14:00 — tải lại mỗi phút để nút không còn chọn được khi hết giờ.
   useEffect(() => {

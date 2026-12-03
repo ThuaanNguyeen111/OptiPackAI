@@ -25,6 +25,7 @@ import type { AppNotification } from '../../types/notifications'
 import { formatCurrency, formatDateTime } from '../../utils/format'
 import { displayRef } from '../../utils/displayRef'
 import { SellerCancelPanel } from '../orders/SellerCancelPanel'
+import { OrderFulfillmentProgress } from '../orders/OrderFulfillmentProgress'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/Table'
 import { Button } from '../ui/Button'
 import { Spinner } from '../ui/Spinner'
@@ -59,6 +60,8 @@ export function MarketplaceOrderDetailScreen({
   breadcrumbs,
 }: MarketplaceOrderDetailScreenProps) {
   const { id } = useParams<{ id: string }>()
+  const historyPathFor = (groupId: string): string =>
+    `${listPath.startsWith('/app/admin') ? '/app/admin/history' : '/app/history'}?group=${encodeURIComponent(groupId)}`
   const { locale } = usePortal()
   const vi = locale === 'vi'
   const [loaded, setLoaded] = useState<{
@@ -796,6 +799,7 @@ export function MarketplaceOrderDetailScreen({
                 ) : null}
               </section>
 
+              <div className="space-y-4">
               <section className="rounded-lg border border-line bg-surface p-5">
                 <h2 className="text-sm font-medium text-ink">
                   {vi ? 'Thông tin đơn hàng' : 'Order information'}
@@ -823,6 +827,12 @@ export function MarketplaceOrderDetailScreen({
                   </div>
                 </dl>
               </section>
+              <OrderFulfillmentProgress
+                groupId={order.consolidatedGroupId ?? null}
+                receivedAt={order.createdAt}
+                historyPath={order.consolidatedGroupId ? historyPathFor(order.consolidatedGroupId) : null}
+              />
+              </div>
             </div>
           )}
         </div>

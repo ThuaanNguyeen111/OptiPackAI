@@ -40,7 +40,7 @@ describe('PackingSettingsService', () => {
   it('lưu: tạo version mới, giữ trường không gửi, tắt bản cũ', async () => {
     const m = model(null);
     const service = new PackingSettingsService(m as never, connection as never);
-    await service.update({ abnormal_weight_threshold: 0.1, max_parcels_per_order: 3 }, userId);
+    await service.update({ abnormal_weight_threshold: 0.1, max_parcels_per_order: 3 }, userId, UserRole.ADMIN);
     const [[created]] = m.create.mock.calls[0] as [[Record<string, unknown>]];
     expect(created).toMatchObject({
       version: 1,
@@ -50,6 +50,50 @@ describe('PackingSettingsService', () => {
       require_scan: false,
     });
     expect(m.updateMany).toHaveBeenCalled();
+  });
+
+  describe('sai số cân — chỉ Admin được chỉnh (01/12/2026)', () => {
+    const saved = {
+      version: 2,
+      abnormal_weight_threshold: 0.2,
+      fragile_cushion_mm: 5,
+      default_prefer: 'fewest_parcels',
+      require_scan: false,
+    };
+
+    it('Chủ cửa hàng đổi 1 trong 3 mức → 403, không ghi gì', async () => {
+      for (const dto of [{ abnormal_weight_threshold: 0.5 }, { weight_tolerance_min_g: 100 }, { weight_tolerance_max_g: 900 }]) {
+        const m = model(saved);
+        const service = new PackingSettingsService(m as never, connection as never);
+        await expect(service.update(dto, userId, UserRole.STORE_OWNER)).rejects.toMatchObject({
+          errorCode: PACKING_ERROR_CODES.TOLERANCE_ADMIN_ONLY,
+        });
+        expect(m.create).not.toHaveBeenCalled();
+      }
+    });
+
+    it('Chủ cửa hàng gửi lại đúng giá trị đang dùng + đổi quy tắc khác → lưu được', async () => {
+      const m = model(saved);
+      await new PackingSettingsService(m as never, connection as never).update(
+        { abnormal_weight_threshold: 0.2, weight_tolerance_min_g: null, require_scan: true },
+        userId,
+        UserRole.STORE_OWNER,
+      );
+      const [[created]] = m.create.mock.calls[0] as [[Record<string, unknown>]];
+      expect(created).toMatchObject({ abnormal_weight_threshold: 0.2, weight_tolerance_min_g: null, require_scan: true });
+    });
+
+    it('Admin đặt sàn và trần; không gửi thì giữ, null thì bỏ; sàn > trần → 400', async () => {
+      const withBounds = { ...saved, weight_tolerance_min_g: 50, weight_tolerance_max_g: 300 };
+      const m = model(withBounds);
+      const service = new PackingSettingsService(m as never, connection as never);
+      await service.update({ weight_tolerance_max_g: null }, userId, UserRole.ADMIN);
+      const [[created]] = m.create.mock.calls[0] as [[Record<string, unknown>]];
+      expect(created).toMatchObject({ weight_tolerance_min_g: 50, weight_tolerance_max_g: null });
+      await expect(service.update({ weight_tolerance_min_g: 400 }, userId, UserRole.ADMIN)).rejects.toMatchObject({
+        errorCode: PACKING_ERROR_CODES.TOLERANCE_INVALID,
+      });
+    });
   });
 
   describe('require_seal_photo (13/11/2026)', () => {
@@ -73,13 +117,13 @@ describe('PackingSettingsService', () => {
       KEYS.forEach(unset);
       const m = model(null);
       const service = new PackingSettingsService(m as never, connection as never);
-      await expect(service.update({ require_seal_photo: true }, userId)).rejects.toMatchObject({
+      await expect(service.update({ require_seal_photo: true }, userId, UserRole.ADMIN)).rejects.toMatchObject({
         errorCode: PACKING_ERROR_CODES.SEAL_PHOTO_STORAGE_MISSING,
       });
       expect(m.create).not.toHaveBeenCalled();
 
       KEYS.forEach((k) => (process.env[k] = 'x'));
-      await service.update({ require_seal_photo: true }, userId);
+      await service.update({ require_seal_photo: true }, userId, UserRole.ADMIN);
       const [[created]] = m.create.mock.calls[0] as [[Record<string, unknown>]];
       expect(created).toMatchObject({ require_seal_photo: true });
     });
@@ -87,7 +131,7 @@ describe('PackingSettingsService', () => {
 
   it('expected_version lệch → PACKING_SETTINGS_CONFLICT', async () => {
     const service = new PackingSettingsService(model(null) as never, connection as never);
-    await expect(service.update({ expected_version: 4 }, userId)).rejects.toMatchObject({
+    await expect(service.update({ expected_version: 4 }, userId, UserRole.ADMIN)).rejects.toMatchObject({
       errorCode: PACKING_ERROR_CODES.SETTINGS_CONFLICT,
     });
   });
@@ -113,13 +157,14 @@ describe('PackingSettingsService', () => {
       await new PackingSettingsService(fresh as never, connection as never).update(
         { guide_style_prompt: '  - Giọng thân thiện.  ' },
         userId,
+        UserRole.ADMIN,
       );
       expect((fresh.create.mock.calls[0] as [[Record<string, unknown>]])[0][0].guide_style_prompt).toBe('- Giọng thân thiện.');
 
       const custom = model({ ...saved, guide_style_prompt: '- Riêng.' });
       const service = new PackingSettingsService(custom as never, connection as never);
-      await service.update({ require_scan: true }, userId);
-      await service.update({ guide_style_prompt: null }, userId);
+      await service.update({ require_scan: true }, userId, UserRole.ADMIN);
+      await service.update({ guide_style_prompt: null }, userId, UserRole.ADMIN);
       const calls = custom.create.mock.calls as [[Record<string, unknown>]][];
       expect(calls[0]?.[0][0].guide_style_prompt).toBe('- Riêng.');
       expect(calls[1]?.[0][0].guide_style_prompt).toBeNull();
@@ -127,7 +172,7 @@ describe('PackingSettingsService', () => {
 
     it('chưa ai lưu, sửa trường khác → vẫn lưu null (không chép mặc định vào DB)', async () => {
       const m = model(null);
-      await new PackingSettingsService(m as never, connection as never).update({ require_scan: true }, userId);
+      await new PackingSettingsService(m as never, connection as never).update({ require_scan: true }, userId, UserRole.ADMIN);
       expect((m.create.mock.calls[0] as [[Record<string, unknown>]])[0][0].guide_style_prompt).toBeNull();
     });
   });

@@ -1,6 +1,17 @@
-import { createContext, useContext, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
-import { ChevronDown, Plus, RefreshCw, Trash2, X } from 'lucide-react'
+import {
+  AlertTriangle,
+  Box,
+  ChevronDown,
+  History,
+  Upload,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Trash2,
+  X,
+} from 'lucide-react'
 import { ReceiptEvidencePanel } from '../components/warehouse/ReceiptEvidencePanel'
 import {
   EMPTY_RECEIPT_EVIDENCE,
@@ -17,6 +28,13 @@ import {
   getPackagingMaterialsSavings,
   internalUsePackagingMaterial,
   listPackagingMaterialMovements,
+  DEFAULT_MATERIAL_LOOK,
+  listMaterialLooks,
+  listPackagingModelMap,
+  setMaterialLook,
+  type MaterialLook,
+  setPackagingMaterialModel,
+  type PackagingModelEntry,
   listPackagingMaterials,
   purchasePackagingMaterial,
   reactivatePackagingMaterial,
@@ -55,13 +73,22 @@ import {
   type StockStatus,
 } from '../api/packaging-catalog.api'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
+import { CushionFramePreview } from '../components/packing/CushionFramePreview'
+import { cushionMotion } from '../components/packing/scene/material-look'
+import { resetMaterialLooks, resetPackagingModels } from '../components/packing/use-packaging-models'
+import { listProductModels, uploadProductModel, type MaterialModelKind, type ProductModelRow } from '../api/product-models.api'
+import { BagFramePreview } from '../components/packing/BagFramePreview'
+import { CartonFramePreview } from '../components/packing/CartonFramePreview'
+import { CARTON_FRAME, boxModelFor } from '../components/packing/product-models'
+import { Tooltip } from '../components/ui/Tooltip'
+import { Alert } from '../components/ui/Alert'
 import { PageHeader } from '../components/ui/PageHeader'
 import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
-import { Checkbox } from '../components/ui/Choice'
+import { Checkbox, Switch } from '../components/ui/Choice'
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/Table'
-import { LoadingSkeleton } from '../components/ui/Spinner'
+import { LoadingSkeleton, Spinner } from '../components/ui/Spinner'
 import { Select } from '../components/ui/Select'
 import { listWarehouses } from '../api/warehouse.api'
 import { Modal } from '../components/ui/Modal'
@@ -72,7 +99,7 @@ import { usePortal } from '../context/use-portal'
 import { formatApiError } from '../lib/api'
 import { cn } from '../lib/cn'
 import { UserRole } from '../types/auth'
-import { formatCurrency, formatDateTime } from '../utils/format'
+import { formatDateTime } from '../utils/format'
 import {
   cmToMm,
   formatCm,
@@ -334,19 +361,22 @@ function Banner({ error, notice }: { error: string; notice: string }) {
   )
 }
 
-function Dialog({
-  title,
-  onClose,
-  children,
-}: {
-  title: string
-  onClose: () => void
-  children: ReactNode
-}) {
+function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   return (
     <Modal open onClose={onClose} title={title} closeLabel="Đóng">
       {children}
     </Modal>
+  )
+}
+
+/** Nút chỉ có icon trong dòng bảng: tên đầy đủ ở Tooltip + aria-label. */
+function RowIconButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
+  return (
+    <Tooltip content={label}>
+      <Button variant="ghost" size="sm" iconOnly aria-label={label} onClick={onClick}>
+        {children}
+      </Button>
+    </Tooltip>
   )
 }
 
@@ -555,15 +585,16 @@ function LowStockSummary({
   const total = entries.reduce((sum, [, value]) => sum + value.low + value.out, 0)
 
   return (
-    <div className="rounded-lg border border-warning/40 bg-warning-soft p-3 text-sm text-warning">
-      <p className="font-medium">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-warning/40 bg-warning-soft px-3 py-2 text-sm text-warning">
+      <p className="flex items-center gap-2 font-medium">
+        <AlertTriangle className="size-4 shrink-0" aria-hidden />
         {tx(
           vi,
           `${total} vật liệu sắp hết hoặc đã hết`,
           `${total} materials are low or out of stock`,
         )}
       </p>
-      <div className="mt-2 flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2">
         {entries.map(([id, value]) => (
           <Button
             key={id}
@@ -643,6 +674,9 @@ function ReuseStockPanel({ vi, access }: { vi: boolean; access: Access }) {
     () => rows.filter((item) => item.reusable && item.kind !== 'mailer'),
     [rows],
   )
+  // Ngăn "dùng nội bộ" không còn nhận thêm từ web; chỉ hiện khi còn tồn cũ (hoặc app mobile ghi vào).
+  const hasInternal = reusableRows.some((item) => item.qtyInternal > 0)
+  const columns = hasInternal ? 5 : 4
 
   async function openLedger(item: PackagingMaterialStock) {
     setDialog({ kind: 'ledger', item })
@@ -664,8 +698,8 @@ function ReuseStockPanel({ vi, access }: { vi: boolean; access: Access }) {
       <p className="text-xs text-ink-muted">
         {tx(
           vi,
-          'Chỉ gồm hàng hoàn đã kiểm và dùng lại được. Tồn hàng mới của từng vật liệu xem ở tab Thùng, Túi niêm phong và Vật liệu chống sốc.',
-          'Only inspected returned items that can be reused. New stock is on the Boxes, Mailers and Shock protection tabs.',
+          'Hàng hoàn được nhân viên đánh giá dùng lại được. Số này đã tính trong cột Tồn ở tab Thùng và Vật liệu chống sốc.',
+          'Returned items that staff marked as reusable. They are already counted in On hand on the Boxes and Shock protection tabs.',
         )}
       </p>
       {savings ? <SavingsCards vi={vi} savings={savings} /> : null}
@@ -682,23 +716,24 @@ function ReuseStockPanel({ vi, access }: { vi: boolean; access: Access }) {
             <TableRow>
               <TableHead className="px-3 py-2">{tx(vi, 'Mã / tên', 'Code / name')}</TableHead>
               <TableHead className="px-3 py-2">{tx(vi, 'Loại', 'Kind')}</TableHead>
-              <TableHead className="px-3 py-2">{tx(vi, 'Tái sử dụng được', 'Reusable')}</TableHead>
-              <TableHead className="px-3 py-2">{tx(vi, 'Chỉ dùng nội bộ', 'Internal only')}</TableHead>
-              <TableHead className="px-3 py-2">{tx(vi, 'Đơn giá', 'Unit cost')}</TableHead>
+              <TableHead className="px-3 py-2">{tx(vi, 'Dùng lại được', 'Reusable')}</TableHead>
+              {hasInternal ? (
+                <TableHead className="px-3 py-2">{tx(vi, 'Tồn cũ dùng nội bộ', 'Older internal stock')}</TableHead>
+              ) : null}
               <TableHead className="px-3 py-2" />
             </TableRow>
           </TableHeader>
           <TableBody>
             {loading ? (
               <TableRow>
-                <TableCell colSpan={6} className="px-3 py-6 text-ink-muted">
+                <TableCell colSpan={columns} className="px-3 py-6 text-ink-muted">
                   <LoadingSkeleton label={tx(vi, 'Đang tải…', 'Loading…')} rows={4} />
                 </TableCell>
               </TableRow>
             ) : null}
             {!loading && reusableRows.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={6} className="px-3 py-6 text-ink-muted">
+                <TableCell colSpan={columns} className="px-3 py-6 text-ink-muted">
                   {tx(vi, 'Chưa có hàng hoàn dùng lại được.', 'No reusable returned items yet.')}
                 </TableCell>
               </TableRow>
@@ -724,14 +759,13 @@ function ReuseStockPanel({ vi, access }: { vi: boolean; access: Access }) {
                 </TableCell>
                 <TableCell className="px-3 py-2">{kindLabel(item.kind, vi)}</TableCell>
                 <TableCell className="px-3 py-2">{item.qtyReused}</TableCell>
-                <TableCell className="px-3 py-2">{item.qtyInternal}</TableCell>
-                <TableCell className="px-3 py-2">{formatCurrency(item.unitCostVnd)}</TableCell>
+                {hasInternal ? <TableCell className="px-3 py-2">{item.qtyInternal}</TableCell> : null}
                 <TableCell className="px-3 py-2">
                   <div className="flex flex-wrap justify-end gap-1">
                     <Button variant="ghost" onClick={() => void openLedger(item)}>
                       {tx(vi, 'Lịch sử nhập/xuất', 'Movement history')}
                     </Button>
-                    {access.canStock && item.isActive ? (
+                    {access.canStock && item.isActive && item.qtyInternal > 0 ? (
                       <Button
                         variant="secondary"
                         onClick={() => setDialog({ kind: 'internal', item })}
@@ -809,7 +843,7 @@ function ReuseStockPanel({ vi, access }: { vi: boolean; access: Access }) {
           title={`${tx(vi, 'Lịch sử nhập/xuất', 'Movement history')} ${dialog.item.code}`}
           onClose={() => setDialog(null)}
         >
-          <MovementTable vi={vi} rows={ledger} busy={busy} g4 />
+          <MovementTable vi={vi} rows={ledger} busy={busy} />
         </Dialog>
       ) : null}
       <ConfirmDialog
@@ -819,8 +853,8 @@ function ReuseStockPanel({ vi, access }: { vi: boolean; access: Access }) {
           dialog?.kind === 'deactivate'
             ? tx(
                 vi,
-                `Tắt ${dialog.item.code}? Chỉ tắt được khi cả ba tồn đều bằng 0.`,
-                `Deactivate ${dialog.item.code}? Only when new, reused and internal stock are all zero.`,
+                `Tắt ${dialog.item.code}? Chỉ tắt được khi không còn tồn.`,
+                `Deactivate ${dialog.item.code}? Only when no stock is left.`,
               )
             : ''
         }
@@ -942,7 +976,6 @@ function MailersPanel({
           tx(vi, 'Tồn', 'On hand'),
           tx(vi, 'Ngưỡng', 'Reorder'),
           tx(vi, 'Trạng thái', 'Status'),
-          tx(vi, 'Đơn giá', 'Unit cost'),
           '',
         ]}
       >
@@ -974,7 +1007,6 @@ function MailersPanel({
               <TableCell className="px-3 py-2">
                 <Badge tone={stockTone(status)}>{stockLabel(status, vi)}</Badge>
               </TableCell>
-              <TableCell className="px-3 py-2">{formatCurrency(item.unitCostVnd)}</TableCell>
               <TableCell className="px-3 py-2">
                 <RowActions
                   vi={vi}
@@ -986,6 +1018,15 @@ function MailersPanel({
                   onStock={() => setDialog({ kind: 'purchase', item })}
                   onTransfer={() => setTransferCode(item.code)}
                   onEdit={() => setDialog({ kind: 'edit', item })}
+                  model3d={
+                    <MaterialModelButton
+                      vi={vi}
+                      code={item.code}
+                      kind="mailer"
+                      canManage={access.canManage}
+                      bag={{ widthMm: (item.widthCm ?? 0) * 10, lengthMm: (item.lengthCm ?? 0) * 10 }}
+                    />
+                  }
                 />
               </TableCell>
             </TableRow>
@@ -1045,7 +1086,7 @@ function MailersPanel({
           title={`${tx(vi, 'Lịch sử nhập/xuất', 'Movement history')} ${dialog.item.code}`}
           onClose={() => setDialog(null)}
         >
-          <MovementTable vi={vi} rows={ledger} busy={busy} g4 />
+          <MovementTable vi={vi} rows={ledger} busy={busy} />
         </Dialog>
       ) : null}
     </section>
@@ -1060,15 +1101,14 @@ function SavingsCards({
   savings: PackagingMaterialsSavings
 }) {
   const cards = [
-    [tx(vi, 'Tiết kiệm', 'Saved'), formatCurrency(savings.totalSavingVnd)],
     [tx(vi, 'Tỷ lệ tái sử dụng', 'Reuse rate'), `${savings.reuseRate.toLocaleString('vi-VN')}%`],
     [tx(vi, 'Đã dùng mới', 'Used new'), String(savings.unitsConsumedNew)],
     [tx(vi, 'Đã dùng tái sử dụng', 'Used reused'), String(savings.unitsConsumedReused)],
-    [tx(vi, 'Thu hồi hạng A', 'Recovered grade A'), String(savings.unitsRecovered)],
+    [tx(vi, 'Đã thu hồi', 'Recovered'), String(savings.unitsRecovered)],
     [tx(vi, 'Theo gợi ý', 'Followed plan'), `${savings.recommendationFollowRate.toLocaleString('vi-VN')}%`],
   ] as const
   return (
-    <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
+    <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-5">
       {cards.map(([label, value]) => (
         <div key={label} className="rounded-lg border border-line bg-surface p-3">
           <p className="text-xs text-ink-muted">{label}</p>
@@ -1083,12 +1123,10 @@ function MovementTable({
   vi,
   rows,
   busy,
-  g4,
 }: {
   vi: boolean
   rows: Array<PackagingMaterialMovement | CatalogMovement>
   busy: boolean
-  g4?: boolean
 }) {
   if (busy) {
     return <p className="text-sm text-ink-muted">{tx(vi, 'Đang tải sổ…', 'Loading ledger…')}</p>
@@ -1103,7 +1141,6 @@ function MovementTable({
           <TableHead className="py-1 whitespace-nowrap">{tx(vi, 'Thời điểm', 'When')}</TableHead>
           <TableHead className="py-1">{tx(vi, 'Loại', 'Type')}</TableHead>
           <TableHead className="py-1">{tx(vi, 'Lượng', 'Qty')}</TableHead>
-          {g4 ? <TableHead className="py-1">{tx(vi, 'Tiết kiệm', 'Saved')}</TableHead> : null}
           <TableHead className="py-1">{tx(vi, 'Ghi chú', 'Note')}</TableHead>
           <TableHead className="py-1">{tx(vi, 'Phiếu NCC', 'Supplier slip')}</TableHead>
         </TableRow>
@@ -1120,9 +1157,6 @@ function MovementTable({
                 {isG4 ? ` · ${movementLabel(row.condition, vi)}` : ''}
               </TableCell>
               <TableCell className="py-1">{row.delta}</TableCell>
-              {g4 ? (
-                <TableCell className="py-1">{isG4 ? formatCurrency(row.savingVnd) : '—'}</TableCell>
-              ) : null}
               <TableCell className="py-1">{row.note ?? '—'}</TableCell>
               <TableCell className="space-y-0.5 py-1">
                 <OcrStatusBadge status={row.ocrStatus} vi={vi} />
@@ -1166,13 +1200,12 @@ function CreateMaterialDialog({
     const data = new FormData(event.currentTarget)
     const code = String(data.get('code') ?? '').trim().toUpperCase()
     const name = String(data.get('name') ?? '').trim()
-    const unitCost = nonNegativeInt(String(data.get('unitCost') ?? ''))
     if (!/^[A-Z0-9-]{2,20}$/.test(code)) {
       setError(tx(vi, 'Mã chỉ gồm A-Z, số, gạch ngang, 2–20 ký tự.', 'Code must be 2–20 letters, digits or hyphens.'))
       return
     }
-    if (name.length < 2 || unitCost === null) {
-      setError(tx(vi, 'Điền đủ tên và đơn giá.', 'Fill name and cost.'))
+    if (name.length < 2) {
+      setError(tx(vi, 'Điền tên.', 'Fill the name.'))
       return
     }
     const widthMm = cmInputToMm(String(data.get('width') ?? ''))
@@ -1199,7 +1232,7 @@ function CreateMaterialDialog({
       code,
       name,
       kind: 'mailer',
-      unitCostVnd: unitCost,
+      unitCostVnd: 0,
       maxReuseCycles: 1,
       reusable: false,
       // BE nhận cm cho kích thước túi (số thực), nên gửi lại giá trị cm đã làm tròn theo mm.
@@ -1237,9 +1270,6 @@ function CreateMaterialDialog({
             <Input name="maxLoad" inputMode="decimal" />
           </Field>
         </div>
-        <Field label={tx(vi, 'Đơn giá (đ)', 'Unit cost')}>
-          <Input name="unitCost" inputMode="numeric" defaultValue="0" />
-        </Field>
         <Button type="submit" disabled={busy}>
           {tx(vi, 'Lưu', 'Save')}
         </Button>
@@ -1266,17 +1296,13 @@ function EditMaterialDialog({
     event.preventDefault()
     const data = new FormData(event.currentTarget)
     const name = String(data.get('name') ?? '').trim()
-    const unitCost = nonNegativeInt(String(data.get('unitCost') ?? ''))
-    const cycles = positiveInt(String(data.get('cycles') ?? ''))
-    if (name.length < 2 || unitCost === null || cycles === null) {
-      setError(tx(vi, 'Tên, đơn giá hoặc số lần dùng lại chưa hợp lệ.', 'Name, cost or reuse cycles are invalid.'))
+    if (name.length < 2) {
+      setError(tx(vi, 'Tên chưa hợp lệ.', 'Name is invalid.'))
       return
     }
     setBusy(true)
     void updatePackagingMaterial(item.code, {
       name,
-      unitCostVnd: unitCost,
-      maxReuseCycles: cycles,
       reusable: data.get('reusable') === 'on',
     })
       .then(() => onDone(tx(vi, 'Đã cập nhật.', 'Updated.')))
@@ -1290,12 +1316,6 @@ function EditMaterialDialog({
         <Banner error={error} notice="" />
         <Field label={tx(vi, 'Tên', 'Name')}>
           <Input name="name" defaultValue={item.name} required />
-        </Field>
-        <Field label={tx(vi, 'Đơn giá (đ)', 'Unit cost')}>
-          <Input name="unitCost" defaultValue={String(item.unitCostVnd)} />
-        </Field>
-        <Field label={tx(vi, 'Số lần dùng lại', 'Reuse cycles')}>
-          <Input name="cycles" defaultValue={String(item.maxReuseCycles)} />
         </Field>
         <Checkbox name="reusable" defaultChecked={item.reusable} label={tx(vi, 'Cho phép tái sử dụng', 'Reusable')} />
         <Button type="submit" disabled={busy}>
@@ -1541,6 +1561,15 @@ function BoxesPanel({
                 onStock={() => setDialog({ kind: 'stock', item })}
                 onTransfer={() => setTransferCode(item.code)}
                 onEdit={() => setDialog({ kind: 'edit', item })}
+                model3d={
+                  <MaterialModelButton
+                    vi={vi}
+                    code={item.code}
+                    kind="box"
+                    canManage={access.canManage}
+                    carton={item}
+                  />
+                }
               />
             </TableCell>
           </TableRow>
@@ -1723,6 +1752,15 @@ function BagsPanel({
                 onStock={() => setDialog({ kind: 'stock', item })}
                 onTransfer={() => setTransferCode(item.code)}
                 onEdit={() => setDialog({ kind: 'edit', item })}
+                model3d={
+                  <MaterialModelButton
+                    vi={vi}
+                    code={item.code}
+                    kind="zip"
+                    canManage={access.canManage}
+                    bag={{ widthMm: item.widthMm, lengthMm: item.lengthMm }}
+                  />
+                }
               />
             </TableCell>
           </TableRow>
@@ -1910,6 +1948,7 @@ function CushionsPanel({
                 onStock={() => setDialog({ kind: 'stock', item })}
                 onTransfer={() => setTransferCode(item.code)}
                 onEdit={() => setDialog({ kind: 'edit', item })}
+                model3d={<MaterialModelButton vi={vi} code={item.code} kind="cushioning" canManage={access.canManage} cushionType={item.type} />}
               />
             </TableCell>
           </TableRow>
@@ -2082,6 +2121,7 @@ function RowActions({
   onLedger,
   onStock,
   onEdit,
+  model3d,
   onTransfer,
 }: {
   vi: boolean
@@ -2092,38 +2132,555 @@ function RowActions({
   onLedger?: () => void
   onStock: () => void
   onEdit: () => void
+  /** 27/11/2026 — nút mô hình 3D của vật tư (thùng, túi niêm phong, vật liệu chống sốc). */
+  model3d?: ReactNode
   /** AOFP-373 — chỉ hiện khi có từ 2 kho. */
   onTransfer?: () => void
 }) {
   const { warehouses } = useContext(WarehouseScope)
   return (
-    <div className="flex justify-end gap-1">
-      {canLedger && onLedger ? (
-        <Button
-          variant="ghost"
-          onClick={onLedger}
-          title={tx(vi, 'Lịch sử nhập/xuất', 'Movement history')}
-          aria-label={tx(vi, 'Lịch sử nhập/xuất', 'Movement history')}
-        >
-          {tx(vi, 'Lịch sử', 'History')}
-        </Button>
-      ) : null}
+    <div className="flex items-center justify-end gap-0.5">
       {canStock && active ? (
-        <Button variant="secondary" onClick={onStock}>
+        <Button variant="secondary" size="sm" className="mr-1" icon={<Plus aria-hidden />} onClick={onStock}>
           {tx(vi, 'Nhập', 'Receive')}
         </Button>
       ) : null}
       {canStock && active && onTransfer && warehouses.length > 1 ? (
-        <Button variant="ghost" onClick={onTransfer}>
+        <Button variant="ghost" size="sm" onClick={onTransfer}>
           {tx(vi, 'Chuyển kho', 'Transfer')}
         </Button>
       ) : null}
+      {model3d}
+      {canLedger && onLedger ? (
+        <RowIconButton label={tx(vi, 'Lịch sử nhập/xuất', 'Movement history')} onClick={onLedger}>
+          <History />
+        </RowIconButton>
+      ) : null}
       {canManage ? (
-        <Button variant="ghost" onClick={onEdit}>
-          {tx(vi, 'Sửa', 'Edit')}
-        </Button>
+        <RowIconButton label={tx(vi, 'Sửa', 'Edit')} onClick={onEdit}>
+          <Pencil />
+        </RowIconButton>
       ) : null}
     </div>
+  )
+}
+
+type FrameKind = 'box' | 'mailer' | 'cushioning' | 'zip'
+
+/**
+ * 27/11/2026 — hình 3D của 1 mã vật tư: khung chung theo loại, co theo số đo của mã, kèm cấu hình
+ * (màu, gập, chuyển động, tốc độ) Admin lưu theo mã; hướng dẫn đóng gói 3D đọc cùng cấu hình.
+ */
+function MaterialModelButton({
+  vi,
+  code,
+  kind,
+  canManage,
+  carton,
+  bag,
+  cushionType,
+}: {
+  vi: boolean
+  code: string
+  kind: FrameKind
+  canManage: boolean
+  carton?: PackagingBox
+  /** Túi zip / túi niêm phong: khổ trải (mm). */
+  bag?: { widthMm: number; lengthMm: number }
+  /** Vật liệu chống sốc: loại (xốp hơi, gối hơi…) quyết định khung + cách gập. */
+  cushionType?: string
+}) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <RowIconButton label={tx(vi, 'Mô hình 3D', '3D model')} onClick={() => setOpen(true)}>
+        <Box />
+      </RowIconButton>
+      {open ? (
+        <Modal
+          open
+          size="lg"
+          className="max-w-4xl"
+          closeLabel={tx(vi, 'Đóng', 'Close')}
+          title={`${tx(vi, 'Mô hình 3D', '3D model')} · ${code}`}
+          onClose={() => setOpen(false)}
+        >
+          <FrameModelPanel
+            vi={vi}
+            code={code}
+            kind={kind}
+            canManage={canManage}
+            carton={carton}
+            bag={bag}
+            cushionType={cushionType}
+          />
+        </Modal>
+      ) : null}
+    </>
+  )
+}
+
+/** Mô hình thư viện đang gắn đè + cấu hình đã lưu của mã (undefined = đang tải). */
+function useFrameState(code: string) {
+  const [override, setOverride] = useState<PackagingModelEntry | null | undefined>(undefined)
+  const [tick, setTick] = useState(0)
+  const [saved, setSaved] = useState<MaterialLook | undefined>(undefined)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let alive = true
+    Promise.all([listPackagingModelMap(), listMaterialLooks()])
+      .then(([map, looks]) => {
+        if (!alive) return
+        setOverride(map.find((m) => m.code === code) ?? null)
+        const row = looks.find((l) => l.code === code)
+        setSaved(row ? { color: row.color, opacity: row.opacity, fold: row.fold, animate: row.animate, speed: row.speed } : DEFAULT_MATERIAL_LOOK)
+      })
+      .catch((err: unknown) => {
+        if (!alive) return
+        setOverride(null)
+        setSaved(DEFAULT_MATERIAL_LOOK)
+        setError(formatApiError(err))
+      })
+    return () => {
+      alive = false
+    }
+  }, [code, tick])
+
+  return { override, saved, setSaved, error, setError, reload: () => setTick((t) => t + 1) }
+}
+
+function foldLabel(kind: FrameKind, cushionType: string | undefined, vi: boolean): string {
+  if (kind === 'box') return tx(vi, 'Gập 4 nắp thùng', 'Close the 4 flaps')
+  if (kind === 'zip') return tx(vi, 'Kéo khoá rồi gập đôi túi', 'Zip, then fold in half')
+  if (kind === 'mailer') return tx(vi, 'Dán nắp + dán tem', 'Seal flap + label')
+  switch (cushionMotion(cushionType ?? '')) {
+    case 'inflate':
+      return tx(vi, 'Bơm phồng gối hơi', 'Inflate')
+    case 'crumple':
+      return tx(vi, 'Vò giấy thành cục', 'Crumple')
+    case 'fitCorner':
+      return tx(vi, 'Lắp vào góc thùng', 'Fit on corner')
+    case 'stick':
+      return tx(vi, 'Dán tem lên thùng', 'Stick on')
+    default:
+      return tx(vi, 'Gấp đôi tấm', 'Fold in half')
+  }
+}
+
+function sameLook(a: MaterialLook, b: MaterialLook): boolean {
+  return a.color === b.color && a.opacity === b.opacity && a.fold === b.fold && a.animate === b.animate && a.speed === b.speed
+}
+
+function FrameModelPanel({
+  vi,
+  code,
+  kind,
+  canManage,
+  carton,
+  bag,
+  cushionType,
+}: {
+  vi: boolean
+  code: string
+  kind: FrameKind
+  canManage: boolean
+  carton?: PackagingBox
+  bag?: { widthMm: number; lengthMm: number }
+  cushionType?: string
+}) {
+  const { override, saved, setSaved, error, setError, reload } = useFrameState(code)
+  const [draft, setDraft] = useState<MaterialLook | null>(null)
+  // Màu gốc của file đang xem — ô chọn màu hiện màu này khi chưa đổi màu.
+  const [baseColor, setBaseColor] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState('')
+
+  if (override === undefined || saved === undefined) return <Spinner className="text-ink-muted" />
+  const look = draft ?? saved
+  const change = (patch: Partial<MaterialLook>) => {
+    setNotice('')
+    setDraft({ ...look, ...patch })
+  }
+
+  async function run(task: () => Promise<void>, done: string) {
+    setBusy(true)
+    setError('')
+    try {
+      await task()
+      setNotice(done)
+    } catch (err) {
+      setError(formatApiError(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const save = () =>
+    void run(async () => {
+      await setMaterialLook(code, look)
+      resetMaterialLooks()
+      setSaved(look)
+      setDraft(null)
+    }, tx(vi, 'Đã lưu cấu hình. Hướng dẫn đóng gói 3D dùng cấu hình này từ lần mở sau.', 'Saved.'))
+
+  // Gắn / bỏ mô hình riêng: hướng dẫn đóng gói vẽ bằng hình này thay cho khung chung.
+  const attach = (modelId: string | null, done: string) =>
+    void run(async () => {
+      await setPackagingMaterialModel(code, modelId)
+      resetPackagingModels()
+      reload()
+    }, done)
+
+  const frameName =
+    kind === 'box'
+      ? tx(vi, 'khung thùng', 'carton frame')
+      : kind === 'zip'
+        ? tx(vi, 'khung túi zip', 'zip bag frame')
+        : kind === 'mailer'
+          ? tx(vi, 'khung túi niêm phong', 'mailer frame')
+          : tx(vi, 'khung theo loại vật liệu', 'material frame')
+  const overrideUrl = override?.model.url ?? undefined
+  const hasBagSize = Boolean(bag && bag.widthMm > 0 && bag.lengthMm > 0)
+
+  let preview: ReactNode
+  let specs: [string, string][]
+  let note: string
+  if (kind === 'box' && carton) {
+    const { inner, outer } = carton
+    const wallMm = Math.min(outer.lengthMm - inner.lengthMm, outer.widthMm - inner.widthMm) / 2
+    preview = (
+      <CartonFramePreview
+        className="h-72"
+        url={overrideUrl ?? boxModelFor(carton.code) ?? CARTON_FRAME}
+        outerMm={[outer.lengthMm, outer.widthMm, outer.heightMm]}
+        look={look}
+        onBaseColor={setBaseColor}
+      />
+    )
+    specs = [
+      [tx(vi, 'Kiểu thùng', 'Style'), carton.fefcoCode ? `FEFCO ${carton.fefcoCode}` : tx(vi, 'Chưa khai', 'Not set')],
+      [tx(vi, 'Số lớp', 'Ply'), carton.ply ? tx(vi, `${carton.ply} lớp`, `${carton.ply}-ply`) : tx(vi, 'Chưa khai', 'Not set')],
+      [tx(vi, 'Lòng thùng', 'Inner'), formatDimsMmAsCm(inner.lengthMm, inner.widthMm, inner.heightMm)],
+      [tx(vi, 'Ngoài thùng', 'Outer'), formatDimsMmAsCm(outer.lengthMm, outer.widthMm, outer.heightMm)],
+      [tx(vi, 'Vách', 'Wall'), wallMm > 0 ? `≈ ${wallMm.toLocaleString(vi ? 'vi-VN' : 'en-US')} mm` : '—'],
+    ]
+    note = tx(vi, 'Mọi mã thùng dùng chung khung thùng 4 nắp, co theo kích thước ngoài. Đổi số đo / số lớp: bấm Sửa ở dòng thùng.', 'Shared carton frame scaled to the outer size.')
+  } else if ((kind === 'zip' || kind === 'mailer') && bag) {
+    preview = hasBagSize ? (
+      <BagFramePreview className="h-72" kind={kind} widthMm={bag.widthMm} lengthMm={bag.lengthMm} url={kind === 'mailer' ? overrideUrl : undefined} look={look} onBaseColor={setBaseColor} />
+    ) : (
+      <p className="rounded-md border border-dashed border-line p-4 text-sm text-ink-muted">
+        {tx(vi, 'Mã này chưa có khổ trải — bấm Sửa nhập rộng × dài rồi mới dựng được hình.', 'No flat size yet — set it via Edit.')}
+      </p>
+    )
+    specs = [
+      [tx(vi, 'Loại', 'Kind'), kind === 'zip' ? tx(vi, 'Túi zip (khoá kéo)', 'Zip bag') : tx(vi, 'Túi niêm phong', 'Mailer')],
+      [tx(vi, 'Khổ trải', 'Flat size'), hasBagSize ? formatFlatMmAsCm(bag.widthMm, bag.lengthMm) : '—'],
+    ]
+    note = tx(vi, 'Mọi mã cùng loại dùng chung một khung túi, co theo khổ rộng × dài. Đổi khổ: bấm Sửa ở dòng túi.', 'Shared bag frame scaled to the flat size.')
+  } else {
+    preview = <CushionFramePreview className="h-72" type={cushionType ?? ''} url={overrideUrl} look={look} onBaseColor={setBaseColor} />
+    specs = [[tx(vi, 'Loại', 'Type'), cushionTypeLabel(cushionType ?? '', vi)]]
+    note = tx(vi, 'Mọi mã cùng loại vật liệu dùng chung một khung; hình diễn đúng cách dùng thật của loại đó.', 'Shared frame per material type.')
+  }
+
+  const dirty = !sameLook(look, saved)
+  return (
+    <div className="grid gap-4 whitespace-normal text-left md:grid-cols-[minmax(0,1fr)_260px]">
+      <div className="space-y-3">
+        {override ? (
+          <Alert tone="info">
+            {tx(
+                vi,
+                `Mã này đang gắn mô hình «${override.model.name}» thay cho ${frameName}. Hướng dẫn 3D đang vẽ bằng hình đó.`,
+                `This code uses «${override.model.name}» instead of the shared frame.`,
+            )}
+          </Alert>
+        ) : null}
+        {preview}
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+          {specs.map(([label, value]) => (
+            <div key={label} className="contents">
+              <dt className="text-ink-muted">{label}</dt>
+              <dd className="tabular-nums text-ink">{value}</dd>
+            </div>
+          ))}
+        </dl>
+        <p className="text-xs text-ink-muted">{note}</p>
+        {kind !== 'zip' ? (
+          <MaterialModelSource
+            vi={vi}
+            code={code}
+            kind={kind}
+            frameName={frameName}
+            currentId={override?.model.id ?? null}
+            canManage={canManage}
+            busy={busy}
+            onAttach={attach}
+            onError={setError}
+          />
+        ) : null}
+      </div>
+      <LookEditor
+        vi={vi}
+        look={look}
+        foldText={foldLabel(kind, cushionType, vi)}
+        showOpacity={kind === 'zip'}
+        baseColor={kind === 'zip' ? ZIP_BASE_COLOR : (baseColor ?? CARTON_BASE_COLOR)}
+        canManage={canManage}
+        busy={busy}
+        dirty={dirty}
+        onChange={change}
+        onSave={save}
+        onReset={() => change(DEFAULT_MATERIAL_LOOK)}
+      />
+      {error || notice ? (
+        <p className={cn('text-xs md:col-span-2', error ? 'text-danger' : 'text-success')}>{error || notice}</p>
+      ) : null}
+    </div>
+  )
+}
+
+/**
+ * Hình dùng trong hướng dẫn cho 1 mã vật tư: khung chung (mặc định) hoặc một mô hình vật tư cùng loại
+ * trong thư viện. Tải GLB mới ngay tại đây thì mô hình vào thư viện (dùng cho vật tư) rồi gắn luôn.
+ */
+function MaterialModelSource({
+  vi,
+  code,
+  kind,
+  frameName,
+  currentId,
+  canManage,
+  busy,
+  onAttach,
+  onError,
+}: {
+  vi: boolean
+  code: string
+  kind: MaterialModelKind
+  frameName: string
+  currentId: string | null
+  canManage: boolean
+  busy: boolean
+  onAttach: (modelId: string | null, done: string) => void
+  onError: (message: string) => void
+}) {
+  const [models, setModels] = useState<ProductModelRow[] | null>(null)
+  const [uploading, setUploading] = useState(false)
+  const fileInput = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    let alive = true
+    listProductModels({ usedFor: 'material', materialKind: kind, status: 'active' })
+      .then((r) => {
+        if (alive) setModels(r.items)
+      })
+      .catch((err: unknown) => {
+        if (!alive) return
+        setModels([])
+        onError(formatApiError(err))
+      })
+    return () => {
+      alive = false
+    }
+  }, [kind, currentId, onError])
+
+  async function upload(file: File) {
+    setUploading(true)
+    try {
+      const created = await uploadProductModel({
+        file,
+        name: `${code} · ${file.name.replace(/\.glb$/i, '')}`.slice(0, 80),
+        kind: 'rigid',
+        credit: { type: 'self_made' },
+        materialKind: kind,
+      })
+      onAttach(created.id, tx(vi, `Đã tải lên và gắn «${created.name}».`, 'Uploaded and attached.'))
+    } catch (err) {
+      onError(formatApiError(err))
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  const options = [
+    { value: '', label: tx(vi, `Dùng ${frameName} (mặc định)`, 'Shared frame (default)') },
+    ...(models ?? []).map((m) => ({ value: m.id, label: m.name, hint: m.version > 1 ? `v${String(m.version)}` : undefined })),
+  ]
+  // Mô hình đang gắn đã ngừng dùng vẫn phải hiện tên trong ô chọn.
+  if (currentId && models && !models.some((m) => m.id === currentId)) options.push({ value: currentId, label: tx(vi, 'Mô hình đang gắn (đã ngừng dùng)', 'Attached (retired)'), hint: undefined })
+
+  return (
+    <section className="space-y-2 border-t border-line pt-3" aria-label={tx(vi, 'Hình dùng trong hướng dẫn', 'Model in guide')}>
+      <div className="flex flex-wrap items-end gap-2">
+        <Select
+          label={tx(vi, 'Hình dùng trong hướng dẫn', 'Model in packing guide')}
+          wrapperClassName="min-w-56 flex-1"
+          value={currentId ?? ''}
+          disabled={!canManage || busy || uploading || models === null}
+          onChange={(v) =>
+            onAttach(v || null, v ? tx(vi, 'Đã gắn mô hình riêng cho mã này.', 'Model attached.') : tx(vi, `Đã về ${frameName}.`, 'Back to the shared frame.'))
+          }
+          options={options}
+        />
+        {canManage ? (
+          <>
+            <Button variant="secondary" icon={<Upload />} loading={uploading} disabled={busy} onClick={() => fileInput.current?.click()}>
+              {tx(vi, 'Tải GLB mới', 'Upload GLB')}
+            </Button>
+            <input
+              ref={fileInput}
+              type="file"
+              accept=".glb,model/gltf-binary"
+              className="sr-only"
+              tabIndex={-1}
+              aria-hidden
+              onChange={(e) => {
+                const f = e.target.files?.[0]
+                e.target.value = ''
+                if (f) void upload(f)
+              }}
+            />
+          </>
+        ) : null}
+      </div>
+      <p className="text-xs text-ink-muted">
+        {tx(
+          vi,
+          'Danh sách chỉ có mô hình vật tư cùng loại trong thư viện (Cấu hình kho → Mô hình 3D → Vật tư đóng gói). File GLB đơn vị mét, ≤ 10 MB.',
+          'Lists material models of the same kind from the library. GLB in meters, ≤ 10 MB.',
+        )}
+      </p>
+    </section>
+  )
+}
+
+/** Màu nilon mặc định của túi zip dựng bằng hình cơ bản (BagFramePreview). */
+// eslint-disable-next-line no-restricted-syntax -- màu mặc định của ô chọn màu (dữ liệu)
+const ZIP_BASE_COLOR = '#dbeafe'
+// eslint-disable-next-line no-restricted-syntax -- màu mặc định của ô chọn màu (dữ liệu)
+const CARTON_BASE_COLOR = '#c8a27a'
+
+function LookToggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (next: boolean) => void }) {
+  return (
+    <div className="flex items-center justify-between gap-3 text-sm text-ink">
+      <span>{label}</span>
+      <Switch checked={checked} onChange={onChange} aria-label={label} />
+    </div>
+  )
+}
+
+function LookEditor({
+  vi,
+  look,
+  foldText,
+  showOpacity,
+  baseColor,
+  canManage,
+  busy,
+  dirty,
+  onChange,
+  onSave,
+  onReset,
+}: {
+  vi: boolean
+  look: MaterialLook
+  foldText: string
+  showOpacity: boolean
+  baseColor: string
+  canManage: boolean
+  busy: boolean
+  dirty: boolean
+  onChange: (patch: Partial<MaterialLook>) => void
+  onSave: () => void
+  onReset: () => void
+}) {
+  const speedId = useId()
+  const opacityId = useId()
+  return (
+    <section className="space-y-4 rounded-lg border border-line bg-surface-alt p-3" aria-label={tx(vi, 'Cấu hình hình 3D', '3D look')}>
+      <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-muted">{tx(vi, 'Cấu hình', 'Settings')}</h3>
+      <div className="space-y-2.5">
+        <LookToggle label={foldText} checked={look.fold} onChange={(fold) => onChange({ fold })} />
+        <LookToggle label={tx(vi, 'Chạy chuyển động', 'Animate')} checked={look.animate} onChange={(animate) => onChange({ animate })} />
+      </div>
+      <div className="space-y-1">
+        <div className="flex items-baseline justify-between text-sm">
+          <label htmlFor={speedId} className="text-ink">
+            {tx(vi, 'Tốc độ', 'Speed')}
+          </label>
+          <span className="tabular-nums text-ink-muted">{look.speed.toLocaleString(vi ? 'vi-VN' : 'en-US')}×</span>
+        </div>
+        {/* eslint-disable-next-line no-restricted-syntax -- ô trượt: components/ui chưa có Slider */}
+        <input
+          id={speedId}
+          type="range"
+          min={0.25}
+          max={3}
+          step={0.25}
+          disabled={!look.animate}
+          value={look.speed}
+          onChange={(e) => onChange({ speed: Number(e.target.value) })}
+          className="w-full accent-[var(--color-primary)] disabled:opacity-40"
+        />
+      </div>
+      <div className="flex items-center justify-between gap-2 text-sm">
+        <span className="text-ink">{tx(vi, 'Màu thân', 'Body color')}</span>
+        <span className="flex items-center gap-2">
+          {look.color ? (
+            <Button variant="link" size="sm" className="text-xs" onClick={() => onChange({ color: null })}>
+              {tx(vi, 'Màu gốc', 'Original')}
+            </Button>
+          ) : (
+            <span className="text-xs text-ink-muted">{tx(vi, 'Màu gốc', 'Original')}</span>
+          )}
+          <Input
+            type="color"
+            aria-label={tx(vi, 'Chọn màu thân', 'Pick body color')}
+            value={look.color ?? baseColor}
+            onChange={(e) => onChange({ color: e.target.value })}
+            className="h-8 w-10 cursor-pointer p-0.5"
+          />
+        </span>
+      </div>
+      {showOpacity ? (
+        <div className="space-y-1">
+          <div className="flex items-baseline justify-between text-sm">
+            <label htmlFor={opacityId} className="text-ink">
+              {tx(vi, 'Độ đục nilon', 'Film opacity')}
+            </label>
+            <span className="tabular-nums text-ink-muted">{Math.round((look.opacity ?? 0.35) * 100)}%</span>
+          </div>
+          {/* eslint-disable-next-line no-restricted-syntax -- ô trượt: components/ui chưa có Slider */}
+          <input
+            id={opacityId}
+            type="range"
+            min={0.1}
+            max={1}
+            step={0.05}
+            value={look.opacity ?? 0.35}
+            onChange={(e) => onChange({ opacity: Number(e.target.value) })}
+            className="w-full accent-[var(--color-primary)]"
+          />
+        </div>
+      ) : null}
+      {canManage ? (
+        <div className="flex flex-wrap gap-2 border-t border-line pt-3">
+          <Button loading={busy} disabled={!dirty} onClick={onSave}>
+            {tx(vi, 'Lưu cấu hình', 'Save')}
+          </Button>
+          <Button variant="ghost" disabled={busy} onClick={onReset}>
+            {tx(vi, 'Về mặc định', 'Defaults')}
+          </Button>
+        </div>
+      ) : (
+        <p className="border-t border-line pt-3 text-xs text-ink-muted">
+          {tx(vi, 'Chỉnh để xem thử; chỉ Admin lưu được.', 'Preview only; Admin can save.')}
+        </p>
+      )}
+    </section>
   )
 }
 
@@ -2411,19 +2968,17 @@ function BoxForm({
     const outer = readSizeCmAsMm(data, 'out')
     const tare = kgInputToG(String(data.get('tare') ?? '0') || '0')
     const load = kgInputToG(String(data.get('load') ?? ''))
-    const priceRaw = String(data.get('price') ?? '').trim()
-    const price = priceRaw === '' ? null : nonNegativeInt(priceRaw)
     const spec = readCartonSpec(data)
     if (!spec) {
       setError(tx(vi, 'Mã FEFCO là 4 chữ số, VD 0201.', 'FEFCO code is 4 digits, e.g. 0201.'))
       return
     }
-    if (!inner || !outer || tare === null || load === null || load <= 0 || (priceRaw !== '' && price === null)) {
+    if (!inner || !outer || tare === null || load === null || load <= 0) {
       setError(
         tx(
           vi,
-          'Kiểm tra lại kích thước (cm), khối lượng thùng rỗng (kg), tải tối đa (kg) và giá.',
-          'Check sizes (cm), empty box weight (kg), max load (kg) and price.',
+          'Kiểm tra lại kích thước (cm), khối lượng thùng rỗng (kg) và tải tối đa (kg).',
+          'Check sizes (cm), empty box weight (kg) and max load (kg).',
         ),
       )
       return
@@ -2436,7 +2991,6 @@ function BoxForm({
       outer,
       tareG: tare,
       maxLoadG: load,
-      priceVnd: price,
       reorderLevel: positiveInt(String(data.get('reorder') ?? '')) ?? undefined,
       storageLocation: String(data.get('location') ?? ''),
       ...spec,
@@ -2467,9 +3021,6 @@ function BoxForm({
             <Input name="load" inputMode="decimal" required />
           </Field>
         </div>
-        <Field label={tx(vi, 'Giá (đ)', 'Price')}>
-          <Input name="price" />
-        </Field>
         <Field label={tx(vi, 'Ngưỡng cảnh báo', 'Reorder level')}>
           <Input name="reorder" defaultValue="10" />
         </Field>
@@ -2501,11 +3052,9 @@ function BoxEditForm({
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const data = new FormData(event.currentTarget)
-    const priceRaw = String(data.get('price') ?? '').trim()
-    const price = priceRaw === '' ? null : nonNegativeInt(priceRaw)
     const reorder = nonNegativeInt(String(data.get('reorder') ?? '0'))
-    if ((priceRaw !== '' && price === null) || reorder === null) {
-      setError(tx(vi, 'Giá hoặc ngưỡng chưa hợp lệ.', 'Price or reorder level is invalid.'))
+    if (reorder === null) {
+      setError(tx(vi, 'Ngưỡng chưa hợp lệ.', 'Reorder level is invalid.'))
       return
     }
     const spec = readCartonSpec(data)
@@ -2517,7 +3066,6 @@ function BoxEditForm({
     void updatePackagingBox(item.id, {
       ...spec,
       name: String(data.get('name') ?? ''),
-      priceVnd: price,
       reorderLevel: reorder,
       storageLocation: String(data.get('location') ?? '') || null,
       isActive: data.get('active') === 'on',
@@ -2535,9 +3083,6 @@ function BoxEditForm({
           <Input name="name" defaultValue={item.name} required />
         </Field>
         <CartonSpecFields vi={vi} fefco={item.fefcoCode ?? ''} ply={item.ply} />
-        <Field label={tx(vi, 'Giá (đ)', 'Price')}>
-          <Input name="price" defaultValue={item.priceVnd ?? ''} />
-        </Field>
         <Field label={tx(vi, 'Ngưỡng cảnh báo', 'Reorder level')}>
           <Input name="reorder" defaultValue={String(item.reorderLevel)} />
         </Field>
@@ -2570,11 +3115,9 @@ function BagForm({
     const data = new FormData(event.currentTarget)
     const width = cmInputToMm(String(data.get('width') ?? ''))
     const length = cmInputToMm(String(data.get('length') ?? ''))
-    const priceRaw = String(data.get('price') ?? '').trim()
-    const price = priceRaw === '' ? null : nonNegativeInt(priceRaw)
-    if (width === null || length === null || (priceRaw !== '' && price === null)) {
+    if (width === null || length === null) {
       setError(
-        tx(vi, 'Rộng, dài (cm) hoặc giá chưa hợp lệ.', 'Width, length (cm) or price is invalid.'),
+        tx(vi, 'Rộng, dài (cm) chưa hợp lệ.', 'Width or length (cm) is invalid.'),
       )
       return
     }
@@ -2584,7 +3127,6 @@ function BagForm({
       name: String(data.get('name') ?? ''),
       widthMm: width,
       lengthMm: length,
-      priceVnd: price,
       reorderLevel: positiveInt(String(data.get('reorder') ?? '')) ?? undefined,
     })
       .then(() => onDone(tx(vi, 'Đã thêm túi.', 'Bag added.')))
@@ -2610,9 +3152,6 @@ function BagForm({
             <Input name="length" required />
           </Field>
         </div>
-        <Field label={tx(vi, 'Giá (đ)', 'Price')}>
-          <Input name="price" />
-        </Field>
         <Field label={tx(vi, 'Ngưỡng cảnh báo', 'Reorder level')}>
           <Input name="reorder" defaultValue="10" />
         </Field>
@@ -2643,12 +3182,10 @@ function BagEditForm({
     const data = new FormData(event.currentTarget)
     const width = cmInputToMm(String(data.get('width') ?? ''))
     const length = cmInputToMm(String(data.get('length') ?? ''))
-    const priceRaw = String(data.get('price') ?? '').trim()
-    const price = priceRaw === '' ? null : nonNegativeInt(priceRaw)
     const reorder = nonNegativeInt(String(data.get('reorder') ?? '0'))
-    if (width === null || length === null || reorder === null || (priceRaw !== '' && price === null)) {
+    if (width === null || length === null || reorder === null) {
       setError(
-        tx(vi, 'Kích thước (cm) hoặc giá chưa hợp lệ.', 'Size (cm) or price is invalid.'),
+        tx(vi, 'Kích thước (cm) hoặc ngưỡng chưa hợp lệ.', 'Size (cm) or reorder level is invalid.'),
       )
       return
     }
@@ -2657,7 +3194,6 @@ function BagEditForm({
       name: String(data.get('name') ?? ''),
       widthMm: width,
       lengthMm: length,
-      priceVnd: price,
       reorderLevel: reorder,
       isActive: data.get('active') === 'on',
     })
@@ -2687,9 +3223,6 @@ function BagEditForm({
             />
           </Field>
         </div>
-        <Field label={tx(vi, 'Giá (đ)', 'Price')}>
-          <Input name="price" defaultValue={item.priceVnd ?? ''} />
-        </Field>
         <Field label={tx(vi, 'Ngưỡng', 'Reorder')}>
           <Input name="reorder" defaultValue={String(item.reorderLevel)} />
         </Field>
@@ -2718,10 +3251,9 @@ function CushionForm({
     event.preventDefault()
     const data = new FormData(event.currentTarget)
     const weight = kgInputToG(String(data.get('weight') ?? '0') || '0')
-    const price = nonNegativeInt(String(data.get('price') ?? '0'))
     const type = String(data.get('type') ?? '') as CushionMaterialType
-    if (weight === null || price === null || !CUSHION_TYPES.includes(type)) {
-      setError(tx(vi, 'Khối lượng, giá hoặc loại chưa hợp lệ.', 'Weight, price or type is invalid.'))
+    if (weight === null || !CUSHION_TYPES.includes(type)) {
+      setError(tx(vi, 'Khối lượng hoặc loại chưa hợp lệ.', 'Weight or type is invalid.'))
       return
     }
     setBusy(true)
@@ -2731,7 +3263,7 @@ function CushionForm({
       type,
       unit: String(data.get('unit') ?? 'cái'),
       weightGPerUnit: weight,
-      priceVndPerUnit: price,
+      priceVndPerUnit: 0,
       reorderLevel: positiveInt(String(data.get('reorder') ?? '')) ?? undefined,
       storageLocation: String(data.get('location') ?? ''),
       reusable: data.get('reusable') === 'on',
@@ -2762,14 +3294,9 @@ function CushionForm({
         <Field label={tx(vi, 'Đơn vị', 'Unit')}>
           <Input name="unit" defaultValue="cái" required />
         </Field>
-        <div className="grid grid-cols-2 gap-2">
-          <Field label={tx(vi, 'Khối lượng / đơn vị (kg)', 'Weight / unit (kg)')}>
-            <Input name="weight" inputMode="decimal" defaultValue="0,001" />
-          </Field>
-          <Field label={tx(vi, 'Giá / đơn vị', 'Price / unit')}>
-            <Input name="price" defaultValue="0" />
-          </Field>
-        </div>
+        <Field label={tx(vi, 'Khối lượng / đơn vị (kg)', 'Weight / unit (kg)')}>
+          <Input name="weight" inputMode="decimal" defaultValue="0,001" />
+        </Field>
         <Field label={tx(vi, 'Ngưỡng', 'Reorder')}>
           <Input name="reorder" defaultValue="10" />
         </Field>
@@ -2803,9 +3330,8 @@ function CushionEditForm({
     event.preventDefault()
     const data = new FormData(event.currentTarget)
     const weight = kgInputToG(String(data.get('weight') ?? '0') || '0')
-    const price = nonNegativeInt(String(data.get('price') ?? '0'))
     const reorder = nonNegativeInt(String(data.get('reorder') ?? '0'))
-    if (weight === null || price === null || reorder === null) {
+    if (weight === null || reorder === null) {
       setError(tx(vi, 'Số liệu chưa hợp lệ.', 'Numbers are invalid.'))
       return
     }
@@ -2814,7 +3340,6 @@ function CushionEditForm({
       name: String(data.get('name') ?? ''),
       unit: String(data.get('unit') ?? ''),
       weightGPerUnit: weight,
-      priceVndPerUnit: price,
       reorderLevel: reorder,
       storageLocation: String(data.get('location') ?? '') || null,
       reusable: data.get('reusable') === 'on',
@@ -2835,18 +3360,13 @@ function CushionEditForm({
         <Field label={tx(vi, 'Đơn vị', 'Unit')}>
           <Input name="unit" defaultValue={item.unit} required />
         </Field>
-        <div className="grid grid-cols-2 gap-2">
-          <Field label={tx(vi, 'Khối lượng / đơn vị (kg)', 'Weight / unit (kg)')}>
-            <Input
-              name="weight"
-              inputMode="decimal"
-              defaultValue={gToKgInput(item.weightGPerUnit)}
-            />
-          </Field>
-          <Field label={tx(vi, 'Giá / đơn vị', 'Price / unit')}>
-            <Input name="price" defaultValue={String(item.priceVndPerUnit)} />
-          </Field>
-        </div>
+        <Field label={tx(vi, 'Khối lượng / đơn vị (kg)', 'Weight / unit (kg)')}>
+          <Input
+            name="weight"
+            inputMode="decimal"
+            defaultValue={gToKgInput(item.weightGPerUnit)}
+          />
+        </Field>
         <Field label={tx(vi, 'Ngưỡng', 'Reorder')}>
           <Input name="reorder" defaultValue={String(item.reorderLevel)} />
         </Field>

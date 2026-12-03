@@ -90,15 +90,17 @@ export type OrderGroup = {
   assignedStaffId: string | null
   orderPriority: OrderPriority | string
   packagingDeadline: string | null
-  /** Hỏa tốc AURELLE shop tự giao. Đơn hỏa tốc đánh dấu tay thì false. */
-  requiresSelfDelivery: boolean
-  /** Giờ hẹn giao khách (ISO). Có khi đơn là hỏa tốc tự giao. */
+  /** Hỏa tốc AURELLE chỉ giao qua Ahamove (tên cũ `requiresSelfDelivery`). Đơn hỏa tốc đánh dấu tay thì false. */
+  requiresExpressCarrier: boolean
+  /** Giờ hẹn giao khách (ISO). Có khi đơn là hỏa tốc AURELLE. */
   deliveryDeadline: string | null
   isOverdue: boolean
   stockShortage: boolean
   stockShortageItems: StockShortageItem[]
   /** AOFP-329 — báo thiếu hàng gần nhất (null = chưa báo / BE cũ). */
   missingReport: MissingReport | null
+  /** Giao thiếu đơn AURELLE đang chờ khách đồng ý (null = không chờ). Quá hạn BE tự coi là đồng ý. */
+  customerConfirmation?: { deadlineAt: string } | null
   /** Liên kết tay (null = không có). Liên kết tự động xem `linkedGroupCount`. */
   manualLink: ManualLink | null
   /** Chỉ có ở chi tiết nhóm. Danh sách trả 0. */

@@ -27,6 +27,7 @@ import {
   type AdjustmentReason,
   type BoxSourceReason,
 } from './packing-plan.dto';
+import { SOLVE_PREFERENCES, type SolvePreference } from '../solver/types';
 
 /** Lý do khi xem lại kiện lệch cân / gỡ lần quét. */
 export const PARCEL_REVIEW_REASONS = [
@@ -281,6 +282,22 @@ export class UpdatePackingSettingsDto {
   @Max(1, { message: 'abnormal_weight_threshold tối đa 1' })
   abnormal_weight_threshold?: number;
 
+  @ApiProperty({ required: false, nullable: true, example: 50, description: 'Chỉ Admin. Được lệch ít nhất (g, 0–5000); null = không đặt.' })
+  @IsOptional()
+  @ValidateIf((o: UpdatePackingSettingsDto) => o.weight_tolerance_min_g !== null)
+  @IsInt({ message: 'weight_tolerance_min_g phải là số nguyên (g)' })
+  @Min(0, { message: 'weight_tolerance_min_g tối thiểu 0' })
+  @Max(5000, { message: 'weight_tolerance_min_g tối đa 5000' })
+  weight_tolerance_min_g?: number | null;
+
+  @ApiProperty({ required: false, nullable: true, example: 300, description: 'Chỉ Admin. Được lệch nhiều nhất (g, 1–100000); null = không đặt.' })
+  @IsOptional()
+  @ValidateIf((o: UpdatePackingSettingsDto) => o.weight_tolerance_max_g !== null)
+  @IsInt({ message: 'weight_tolerance_max_g phải là số nguyên (g)' })
+  @Min(1, { message: 'weight_tolerance_max_g tối thiểu 1' })
+  @Max(100000, { message: 'weight_tolerance_max_g tối đa 100000' })
+  weight_tolerance_max_g?: number | null;
+
   @ApiProperty({ required: false, example: 5, description: 'Đệm quanh hàng dễ vỡ (mm, 0–50).' })
   @IsOptional()
   @IsInt({ message: 'fragile_cushion_mm phải là số nguyên' })
@@ -288,10 +305,10 @@ export class UpdatePackingSettingsDto {
   @Max(50, { message: 'fragile_cushion_mm tối đa 50' })
   fragile_cushion_mm?: number;
 
-  @ApiProperty({ required: false, enum: ['fewest_parcels', 'cheapest'] })
+  @ApiProperty({ required: false, enum: SOLVE_PREFERENCES })
   @IsOptional()
-  @IsIn(['fewest_parcels', 'cheapest'], { message: 'default_prefer chỉ nhận fewest_parcels hoặc cheapest' })
-  default_prefer?: 'fewest_parcels' | 'cheapest';
+  @IsIn(SOLVE_PREFERENCES, { message: 'default_prefer chỉ nhận fewest_parcels, cheapest hoặc lowest_total_vnd' })
+  default_prefer?: SolvePreference;
 
   @ApiProperty({ required: false, nullable: true, description: 'Số kiện tối đa mỗi đơn; null = bỏ giới hạn.' })
   @IsOptional()

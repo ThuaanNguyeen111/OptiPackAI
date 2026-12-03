@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument } from 'mongoose';
+import { HydratedDocument, SchemaTypes, Types } from 'mongoose';
 import { MATERIAL_TYPES, type MaterialType } from '../../packaging/engine/types';
 import { BoxDimensionsMm, BoxDimensionsMmSchema, MailerFlatMm, MailerFlatMmSchema } from './box-dimensions.schema';
 
@@ -60,6 +60,8 @@ export class PackagingMaterial {
   @Prop({ type: Number, default: 10, min: 0 }) reorder_level!: number; // tồn dùng được ≤ mức này → cảnh báo
   @Prop({ type: String, default: null }) storage_location!: string | null;
   @Prop({ type: Boolean, default: false }) is_sample!: boolean; // số đo/giá mẫu, chưa phải số thật
+  // 27/11/2026 — mô hình 3D trong thư viện product_models. null = hình mặc định (vẽ theo kích thước / file theo loại).
+  @Prop({ type: SchemaTypes.ObjectId, ref: 'ProductModel', default: null }) model_id!: Types.ObjectId | null;
 
   @Prop({ type: Boolean, default: true }) is_active!: boolean;
   created_at?: Date;

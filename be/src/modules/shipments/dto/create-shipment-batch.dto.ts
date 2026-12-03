@@ -33,13 +33,13 @@ export class CreateShipmentBatchDto {
   order_group_ids!: string[];
 
   @ApiProperty({
-    example: 'SAMPLE-EXPRESS',
+    example: 'GHN',
     description: 'Mã hãng vận chuyển (GET /shipping/carriers)',
   })
   @Matches(/^[A-Z0-9_-]{2,30}$/, { message: 'carrier_code không hợp lệ' })
   carrier_code!: string;
 
-  @ApiProperty({ example: 'STANDARD', description: 'Mã dịch vụ của hãng' })
+  @ApiProperty({ example: 'LIGHT', description: 'Mã dịch vụ của hãng' })
   @Matches(/^[A-Z0-9_-]{2,30}$/, { message: 'service_code không hợp lệ' })
   service_code!: string;
 

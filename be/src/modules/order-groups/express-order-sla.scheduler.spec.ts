@@ -10,7 +10,6 @@ import { UserRole } from '../../common/enums/user-role.enum';
 describe('ExpressOrderSlaScheduler', () => {
   const now = new Date('2026-10-29T03:50:00.000Z'); // 10:50 VN
   const picker = new Types.ObjectId();
-  const shipper = new Types.ObjectId();
 
   /** Bộ lọc → danh sách nhóm trả về; nhận biết mốc qua field `sla_*` có trong bộ lọc. */
   function build(byStage: Partial<Record<'packWarn' | 'packBreach' | 'deliveryWarn' | 'deliveryBreach', Record<string, unknown>[]>>) {
@@ -31,8 +30,7 @@ describe('ExpressOrderSlaScheduler', () => {
     };
     const notify = jest.fn().mockResolvedValue({});
     const plans = { findOne: () => ({ select: () => ({ lean: () => Promise.resolve(null) }) }) };
-    const shipments = { findOne: () => ({ select: () => ({ lean: () => Promise.resolve({ shipper_id: shipper }) }) }) };
-    const scheduler = new ExpressOrderSlaScheduler(groupModel as never, { notify } as never, plans as never, shipments as never);
+    const scheduler = new ExpressOrderSlaScheduler(groupModel as never, { notify } as never, plans as never);
     return { scheduler, groupModel, notify, filters };
   }
 
@@ -62,13 +60,13 @@ describe('ExpressOrderSlaScheduler', () => {
     expect(notify).not.toHaveBeenCalled();
   });
 
-  it('quá giờ hẹn giao → Store Owner + Admin + shipper, đánh dấu is_overdue', async () => {
+  it('quá giờ hẹn giao → Store Owner + Admin + Shipping Coordinator (01/12/2026: không còn shipper của shop), đánh dấu is_overdue', async () => {
     const g = { _id: new Types.ObjectId(), packaging_deadline: new Date(now.getTime() - 150 * 60_000), delivery_deadline: new Date(now.getTime() - 60_000) };
     const { scheduler, notify, groupModel } = build({ deliveryBreach: [g] });
     await scheduler.checkSlaDeadlines(now);
     expect(groupModel.updateOne).toHaveBeenCalledWith({ _id: g._id, sla_delivery_breached_at: null }, { $set: { sla_delivery_breached_at: now, is_overdue: true } });
     const targets = notify.mock.calls.map((c) => (c as [{ recipientUserId?: string; recipientRole?: UserRole }])[0]);
-    expect(targets.map((t) => t.recipientUserId ?? t.recipientRole)).toEqual([String(shipper), UserRole.STORE_OWNER, UserRole.ADMIN]);
+    expect(targets.map((t) => t.recipientUserId ?? t.recipientRole)).toEqual([UserRole.STORE_OWNER, UserRole.ADMIN, UserRole.SHIPPING_COORDINATOR]);
   });
 
   it('mốc đã ghi (lượt khác ghi trước) → không báo lại', async () => {

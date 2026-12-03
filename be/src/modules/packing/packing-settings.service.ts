@@ -2,6 +2,8 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { Connection, Model, Types } from 'mongoose';
 import { AppException } from '../../common/exceptions/app-exception';
+import { UserRole } from '../../common/enums/user-role.enum';
+import type { WeightTolerance } from './utils/weight-tolerance.util';
 import { DEFAULT_FRAGILE_CUSHION_MM } from '../packaging/engine';
 import {
   DEFAULT_GUIDE_STYLE_PROMPT,
@@ -12,14 +14,19 @@ import { PackingSettings, PackingSettingsDocument } from './schemas/packing-sett
 import { PACKING_ERROR_CODES } from './packing.errors';
 import { readCloudinaryConfig } from '../proof-photos/proof-photo.util';
 import type { UpdatePackingSettingsDto } from './dto/packing-session.dto';
+import { type SolvePreference } from './solver/types';
 
 export interface ActivePackingSettings {
   /** null = đang dùng mặc định trong code (chưa ai lưu). */
   version: number | null;
   abnormalWeightThreshold: number;
+  /** (01/12/2026) Mức sàn / trần cho độ lệch được phép (g). null = không đặt. */
+  weightToleranceMinG: number | null;
+  weightToleranceMaxG: number | null;
   fragileCushionMm: number;
-  defaultPrefer: 'fewest_parcels' | 'cheapest';
+  defaultPrefer: SolvePreference;
   maxParcelsPerOrder: number | null;
+  /** Không còn tác dụng từ 01/12/2026 (bỏ luật dễ vỡ chỉ thùng mới); giữ cho app cũ. */
   allowReusedBoxForFragile: boolean;
   requireScan: boolean;
   /** (13/11/2026) Niêm phong phải kèm ảnh bằng chứng. */
@@ -48,6 +55,8 @@ export interface ActivePackingSettings {
 export const DEFAULT_PACKING_SETTINGS: ActivePackingSettings = {
   version: null,
   abnormalWeightThreshold: 0.2,
+  weightToleranceMinG: null,
+  weightToleranceMaxG: null,
   fragileCushionMm: DEFAULT_FRAGILE_CUSHION_MM,
   defaultPrefer: 'fewest_parcels',
   maxParcelsPerOrder: null,
@@ -99,6 +108,8 @@ export class PackingSettingsService {
     return {
       version: doc.version,
       abnormalWeightThreshold: doc.abnormal_weight_threshold,
+      weightToleranceMinG: doc.weight_tolerance_min_g ?? null,
+      weightToleranceMaxG: doc.weight_tolerance_max_g ?? null,
       fragileCushionMm: doc.fragile_cushion_mm,
       defaultPrefer: doc.default_prefer,
       maxParcelsPerOrder: doc.max_parcels_per_order,
@@ -123,11 +134,12 @@ export class PackingSettingsService {
   }
 
   /** Lưu bản MỚI: trường không gửi giữ giá trị hiện tại. `max_parcels_per_order: null` = bỏ giới hạn. */
-  async update(dto: UpdatePackingSettingsDto, userId: string): Promise<ActivePackingSettings> {
+  async update(dto: UpdatePackingSettingsDto, userId: string, role: UserRole): Promise<ActivePackingSettings> {
     const current = await this.get();
     if (dto.expected_version !== undefined && dto.expected_version !== current.version) {
       throw this.conflict(current.version);
     }
+    const tolerance = this.resolveTolerance(dto, current, role);
     if (dto.require_seal_photo === true && !readCloudinaryConfig(process.env)) {
       throw new AppException(
         PACKING_ERROR_CODES.SEAL_PHOTO_STORAGE_MISSING,
@@ -144,7 +156,9 @@ export class PackingSettingsService {
           [
             {
               version,
-              abnormal_weight_threshold: dto.abnormal_weight_threshold ?? current.abnormalWeightThreshold,
+              abnormal_weight_threshold: tolerance.abnormalWeightThreshold,
+              weight_tolerance_min_g: tolerance.weightToleranceMinG,
+              weight_tolerance_max_g: tolerance.weightToleranceMaxG,
               fragile_cushion_mm: dto.fragile_cushion_mm ?? current.fragileCushionMm,
               default_prefer: dto.default_prefer ?? current.defaultPrefer,
               max_parcels_per_order:
@@ -187,6 +201,49 @@ export class PackingSettingsService {
       await session.endSession();
     }
     return this.get();
+  }
+
+  /**
+   * Sai số cân sau khi áp bản gửi lên. Chỉ Admin được ĐỔI; vai trò khác gửi lại đúng giá trị
+   * đang dùng thì vẫn qua (web và app gửi kèm ngưỡng mỗi lần lưu quy tắc khác).
+   */
+  private resolveTolerance(
+    dto: UpdatePackingSettingsDto,
+    current: ActivePackingSettings,
+    role: UserRole,
+  ): WeightTolerance {
+    const next: WeightTolerance = {
+      abnormalWeightThreshold: dto.abnormal_weight_threshold ?? current.abnormalWeightThreshold,
+      // undefined = giữ nguyên; null = bỏ mức này.
+      weightToleranceMinG:
+        dto.weight_tolerance_min_g === undefined ? current.weightToleranceMinG : dto.weight_tolerance_min_g,
+      weightToleranceMaxG:
+        dto.weight_tolerance_max_g === undefined ? current.weightToleranceMaxG : dto.weight_tolerance_max_g,
+    };
+    const changed =
+      next.abnormalWeightThreshold !== current.abnormalWeightThreshold ||
+      next.weightToleranceMinG !== current.weightToleranceMinG ||
+      next.weightToleranceMaxG !== current.weightToleranceMaxG;
+    if (!changed) return next;
+    if (role !== UserRole.ADMIN) {
+      throw new AppException(
+        PACKING_ERROR_CODES.TOLERANCE_ADMIN_ONLY,
+        'Chỉ Admin được chỉnh sai số cân.',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+    if (
+      next.weightToleranceMinG !== null &&
+      next.weightToleranceMaxG !== null &&
+      next.weightToleranceMinG > next.weightToleranceMaxG
+    ) {
+      throw new AppException(
+        PACKING_ERROR_CODES.TOLERANCE_INVALID,
+        'Mức được lệch ít nhất không được lớn hơn mức được lệch nhiều nhất.',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    return next;
   }
 
   private conflict(version: number | null): AppException {

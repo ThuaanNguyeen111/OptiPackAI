@@ -4492,6 +4492,8 @@ Nghiệp vụ 7 của guide có thêm ghi chú 🔄 (câu "1 đơn = 1 Order Gro
 
 ## 🚀 Nhật ký 29/10/2026 — Giao hỏa tốc AURELLE 3 giờ, shop tự giao (AOFP-214 → 219)
 
+> 🔄 **ĐÃ THAY ĐỔI 01/12/2026 (AOFP-381 → 383):** bỏ shop tự giao — hỏa tốc giao qua **Ahamove**. Xem nhật ký 01/12/2026 "Bỏ shop tự giao" cuối file.
+
 **[stated] Thuận chốt:** website AURELLE có 2 cách giao — Tiêu chuẩn 30.000₫ (GHN) và Hỏa tốc 45.000₫; đơn từ 1 triệu miễn phí cả hai. Hỏa tốc chỉ khi phường thuộc danh sách (16 quận nội thành cũ + TP Thủ Đức + Thủ Dầu Một/Thuận An/Dĩ An, Admin AURELLE sửa được; bỏ phương án tính theo khoảng cách tới kho) và đặt 8:00–14:00 thứ 2 – thứ 7. Hẹn khách giao trước giờ đặt + 3 giờ; đóng gói xong trong 1 giờ, giao trong 2 giờ. Shop tự giao; shipper là 1 tài khoản Shipping Coordinator được chọn đích danh, chỉ người đó (hoặc Admin) bấm giao; tên + SĐT shipper gửi về website. Đơn hỏa tốc không gộp. Khách thấy giờ hẹn trên trang đơn + danh sách đơn; trễ thì hiện cảnh báo, không hoàn tiền. Cảnh báo cả 2 phía. Đơn Lazada hỏa tốc tay giữ nguyên. FE OptiPack ghi vào checklist; FE AURELLE sửa trực tiếp.
 
 **Nghiên cứu trước khi làm:** GHN chỉ nhận `service_type_id` 2 (Hàng nhẹ) và 5 (Hàng nặng), 1 và 3 bị từ chối; nội tỉnh giao trong ngày, không có gói 2–3 giờ (script `be/scripts/ghn-check-services.ts`, Thuận chạy trên Windows vì máy ảo/container không gọi được GHN) → hỏa tốc 3 giờ phải tự giao.
@@ -5281,3 +5283,222 @@ Nhóm `…ace3aeba0e`: BOX-LT cắt còn 50×40×10, lấp 12%. Nguyên nhân ch
 - 🔄 BE: thêm `PACKAGING_STAFF` vào `@Roles` của `GET /documents/shipping-label/:groupId` (chỉ đọc). Cần Thuận biết khi review. Mobile chưa đổi.
 - Kiểm chứng: fe tsc, eslint, vitest 118/118, build; be tsc, eslint file sửa, jest documents + guards 37/37. Chưa thử bằng tài khoản thật. Commit ở AOFP-375.
 - **Bổ sung cùng ngày:** chụp màn hình thấy màn Đóng gói không có tab nào chứa nhóm đã đóng nên nút không bấm tới được. Thêm tab "Đã đóng gói" gồm `packed` (Chờ vận đơn) và `shipped` (Đã có vận đơn), tải riêng theo trạng thái, "Việc của tôi" lọc theo người đóng. Tạo vận đơn xong BE chuyển nhóm sang `shipped`, nên nhãn chỉ in được ở nhóm `shipped`. Tab thu chữ 12 px dưới 1536 px để không tràn. Kiểm chứng: tsc, eslint, vitest 118/118, build; chụp API giả (sáng, tối); chưa thử dữ liệu thật. Commit ở AOFP-375.
+
+## 📦 Nhật ký 01/12/2026 (tiếp) — Đóng gói: bỏ tab "Đã lấy hàng", bỏ thùng mới/tái sử dụng
+
+- **[stated] Việt:** bỏ tab "Đã lấy hàng"; xem có cần bỏ dòng đầu thẻ kiện; bỏ phần thùng mới / thùng cũ, "chỉ có thùng dùng được hay không", được chỉnh BE.
+- Tab "Đã lấy hàng" gộp vào "Chờ chấp nhận kế hoạch" (nhóm `picked`: đang tính hoặc bị từ chối, đứng sau nhóm `pending_approval`) để 3 lối xử lý kế hoạch bị từ chối không mất chỗ.
+- Thẻ kiện không bỏ (chỗ duy nhất cho biết lấy thùng nào, đơn nào): bỏ dải xanh tiến độ trùng, đầu thẻ ghi "Kiện i/n · đã quét x/y món", dòng dưới là mã thùng và đơn; kiện đang làm không còn nhãn "Chờ niêm phong".
+- 🔄 ĐÃ THAY ĐỔI so với luật 05/10 và nguồn thùng 21/10: BE bỏ luật "hàng dễ vỡ chỉ dùng thùng mới" (`allow_reused_box_for_fragile` giữ nhưng vô tác dụng, gỡ mã `PACKING_BOX_SOURCE_NOT_ALLOWED`). DB giữ `qty_new` + `qty_reused`; web chỉ hiện tổng "Dùng được", bỏ ô chọn nguồn thùng, công tắc trong cài đặt, mục báo cáo "Thùng tái sử dụng bị thay"; còn cảnh báo "Hết thùng". API `box_source` giữ cho app mobile.
+- Chưa đổi: trang Vật liệu đóng gói (vẫn tách kho tái sử dụng, tỷ lệ tái sử dụng), kiểm hàng hoàn hạng A/B/C, app mobile.
+- Kiểm chứng: be tsc, lint 0 lỗi, jest packing + packaging + packaging-materials 506/506; fe tsc, eslint, vitest 118/118, build; chụp API giả. Chưa thử dữ liệu thật. Chưa commit.
+
+## 📦 Nhật ký 01/12/2026 (tiếp) — Kiểm hàng hoàn: bỏ hạng A/B/C, chỉ còn dùng lại được hay không
+
+- **[stated] Việt:** nhân viên đánh giá thùng dùng lại được hay không; dùng được thì nhập vào tồn ở trang Vật liệu đóng gói; thay xếp hạng A/B/C bằng hai lựa chọn này; mobile chưa chỉnh.
+- Web (`WarehouseReturnsPanel`): hai nút chọn "Dùng lại được, nhập vào tồn" / "Không dùng được, bỏ"; tick "Đã gỡ nhãn" vẫn bắt buộc khi dùng lại (dữ liệu cá nhân). Bỏ ô số lần dùng lại.
+- API giữ nguyên vì mobile dùng A/B/C: web gửi `A` / `C`, không gửi `reuse_cycle_seen`. 🔄 Hệ quả: giới hạn `max_reuse_cycles` không còn áp cho web (đã gỡ ô sửa "Số lần dùng lại"); luật vẫn còn trong BE cho app.
+- Trang Vật liệu: tab "Kho tái sử dụng" giữ lại; cột và nút "dùng nội bộ" chỉ hiện khi còn tồn hạng B. Cột "Tồn" ở tab Thùng / Chống sốc vốn đã cộng cả hàng dùng lại được (`usableStock`).
+- BE chỉ đổi câu chữ (ghi chú sổ kho, thông báo lỗi, gợi ý báo cáo, mô tả DTO); không đổi schema.
+- Kiểm chứng: be tsc, lint 0 lỗi, jest packaging-materials + shipments + packing + history 464/464; fe tsc, eslint, vitest 118/118, build; chụp API giả. Chưa thử dữ liệu thật. Chưa commit.
+
+## 📦 Nhật ký 01/12/2026 (tiếp) — Nút "Đủ cả kiện" khi đóng gói
+
+- **[stated] Việt:** bổ sung nút đồng ý tất cả cho dễ thao tác; chọn "Đủ cả kiện", dùng cho **mọi nhóm, có hỏi lại**.
+- BE: `POST /order-groups/:groupId/packing-plan/parcels/:parcelNo/confirm-all {expected_version}` — món chưa quét của kiện ghi `bypass` + nhật ký `confirm_all`; `requireScan` vẫn chặn (409 `PACKING_SCAN_REQUIRED`).
+- 🔄 ĐÃ THAY ĐỔI so với luật 23/10 và G7 28/10 (nhóm ≥ 2 đơn / khác tên bắt quét): "đóng nhanh" cả nhóm vẫn bị chặn, nhưng từng kiện nay xác nhận được không cần quét. Web liệt kê món theo đơn + người nhận trước khi gửi. Rủi ro: bỏ nhầm món giữa 2 đơn không còn bị máy bắt. Cần báo Thuận.
+- Hệ quả số liệu: món xác nhận kiểu này tính là không quét (tỷ lệ quét giảm), kế hoạch ghi `pack_mode = quick`. App mobile chưa có nút.
+- Kiểm chứng: be tsc, lint 0 lỗi, jest packing + history 266/266; fe tsc, eslint, vitest 119/119, build; chụp API giả. Chưa thử dữ liệu thật. Chưa commit.
+
+## 🎨 Nhật ký 01/12/2026 (tiếp) — Gọn phần hàng hoá ở phiên đóng gói
+
+- **[stated] Việt:** phần hàng hóa trình bày quá nhiều. Gốc: mỗi món 1 khối (SKU, mã món, ô lý do, nút Bỏ quét) — kiện 14 món có 14 ô nhập; lại lặp với khung món theo đơn và mục "Hàng cần đóng".
+- Danh sách đối chiếu mới (`ParcelItemChecklist` + `lib/parcel-item-lines.ts`): gom theo đơn, mỗi SKU 1 dòng "đã quét/cần"; gỡ 1 cái bằng nút icon, lý do hỏi trong hộp xác nhận (gỡ món quét sau cùng của SKU). Kiện đã niêm phong thu vào "Hàng trong kiện".
+- Bỏ khung xanh bao ngoài và viền riêng của phiên đóng gói; ẩn "Hàng cần đóng" khi phiên đã liệt kê; ẩn tiêu đề cụm đơn khi chỉ có 1 cụm.
+- Kiểm chứng: tsc, eslint, vitest 120/120, build; chụp API giả kiện 2 đơn 14 món (sáng, tối, 1440×760). Chưa thử dữ liệu thật. Chưa commit.
+
+## ⚖️ Nhật ký 01/12/2026 (tiếp) — Điền sẵn cân kiện (đã gồm vỏ thùng)
+
+- **[stated] Việt:** ô cân phải tự nhập sẵn, và số đó phải tính cả thùng.
+- **Cân ước tính của BE đã gồm vỏ:** `estimated_weight_g` = hàng + `box.tare_g` (thùng / túi niêm phong) + vật tư chèn (`solver/objective.ts`). **Chưa gồm** túi zip (`packaging_bags` không có trường cân); kế hoạch xếp tay chỉ có hàng + vỏ. Độ đúng phụ thuộc cân vỏ trong danh mục và cân trong hồ sơ SKU. Hệ thống không nối cân điện tử.
+- 🔄 ĐÃ THAY ĐỔI so với AOFP-331 ("không điền ước tính"): web điền sẵn ước tính ở phiên đóng gói và "đóng nhanh" (`fe/src/lib/parcel-weight.ts`), ghi rõ đó là ước tính kèm hàng + thùng + chèn lót (`ParcelWeightNote`). Ô vẫn sửa được. Còn giữ: kiện **đã từng cân** (`weighings` không rỗng: mở ra đóng lại, hoàn tác niêm phong) để trống; ô "Cân lại" kiện bị giữ để trống.
+- **Hạn chế:** nếu nhân viên không cân mà bấm luôn thì số ước tính được lưu thành cân thật và kiểm tra lệch cân không phát hiện được gì; báo cáo tỷ lệ lệch cân sẽ thấp hơn thực tế. BE chưa ghi nguồn số cân (ước tính hay cân thật) — nếu cần thì thêm `weight_source`.
+- Sửa kèm: ô cân phiên đóng gói nhận dấu phẩy; ô "đóng nhanh" đổi từ `type="number"` sang ô chữ nhập số thập phân. BE không đổi. App mobile vẫn theo AOFP-331.
+- Kiểm chứng: tsc, eslint, vitest 121/121, build; chụp API giả (desktop sáng, 390 px tối). Chưa thử dữ liệu thật. Chưa commit.
+
+## ⚖️ Nhật ký 01/12/2026 (tiếp) — Sai số cân có mức sàn / trần, chỉ Admin chỉnh
+
+- **[stated] Việt:** bổ sung sai số cho Admin chỉnh và làm giao diện.
+- **Luật:** được lệch = cân ước tính × tỷ lệ, nâng lên `weight_tolerance_min_g` rồi hạ xuống `weight_tolerance_max_g` (null = không đặt). Khoảng là gam nguyên, làm tròn vào trong, đúng biên vẫn qua. Một hàm dùng chung (`packing/utils/weight-tolerance.util.ts`) cho luật giữ kiện, câu thông báo và `parcels[].allowedWeightG` trả về mọi response kế hoạch. Không có cân ước tính → vẫn luôn giữ.
+- **Quyền:** 🔄 ĐÃ THAY ĐỔI so với trước (Chủ cửa hàng + Admin sửa mọi cài đặt đóng gói): 3 mức sai số chỉ **Admin** đổi được (BE chặn, 403 `PACKING_TOLERANCE_ADMIN_ONLY`); Chủ cửa hàng xem, vẫn sửa các quy tắc khác (đề tài giao Chủ cửa hàng "cấu hình quy tắc đóng gói"). `PackingSettingsService.update` nhận thêm vai trò. Cần báo Thuận.
+- **Web:** cụm "Sai số cân cho phép" ở Cài đặt đóng gói & AI (3 ô, bảng xem trước 0,2 / 1 / 3 / 10 kg, ô khóa + lý do khi không phải Admin); dưới ô cân và ô cân lại hiện "Cho qua: a – b kg", nhập ngoài khoảng thì cảnh báo trước khi niêm phong.
+- **Dữ liệu cũ:** 2 trường mới mặc định null → hành vi như cũ (±20%), không migration. `be/db/init-db.mongosh.js` đã sinh lại. Ví dụ 10% / 50 g / 300 g chỉ dùng khi minh họa, **chưa hiệu chỉnh bằng cân thật** và chưa đặt vào DB.
+- **Chưa đổi:** app mobile chưa có 2 ô mới (gửi lại đúng ngưỡng % cũ nên không bị chặn, không xóa 2 mức mới).
+- Kiểm chứng: be tsc, lint 0 lỗi, jest 205 suite / 1905 test đạt (7 skip có sẵn); fe tsc, eslint, vitest 125/125, build; chụp API giả. Chưa thử dữ liệu thật. Chưa commit.
+
+- 01/12 (tiếp) [stated] "bỏ ghi chú vì quá nhiều": dưới ô cân chỉ còn một dòng "Cho qua: a – b kg" (thêm " · đang điền số ước tính" khi ô còn số điền sẵn); 🔄 bỏ dòng chi tiết hàng + vỏ + chèn lót, bỏ câu gợi ý chụp ảnh (còn "Bắt buộc ít nhất 1 ảnh." khi cài đặt bắt buộc và chưa chụp). Cảnh báo ngoài khoảng và nhắc cân lại vẫn giữ. Kiểm chứng: tsc, eslint, vitest 125/125, build; chụp API giả. Chưa commit.
+
+## ✅ Nhật ký 01/12/2026 (tiếp) — Kiểm tra trước khi niêm phong + hộp kết quả đóng gói
+
+- **[stated] Việt:** bổ sung kiểm tra ở trang đóng gói, nhất là thiếu ảnh chứng minh; thay thông báo nhỏ góc phải bằng hộp giữa màn hình xác nhận đóng gói xong.
+- Nút Niêm phong / Xác nhận đã đóng gói không còn mờ im lặng: bấm khi thiếu thì lỗi hiện tại chỗ (ô cân, khung ảnh) và đưa focus tới đó (`lib/seal-check.ts`, `lib/seal-focus.ts`). Đang tải ảnh thì khóa nút.
+- **Thiếu ảnh:** cài đặt bắt buộc → chặn; KHÔNG bắt buộc → hộp `MissingPhotoDialog` ("Chụp ảnh" là nút chính, "Niêm phong không ảnh"). Không đổi luật BE, không biến ảnh thành bắt buộc — muốn bắt buộc thì Admin bật "Bắt buộc chụp ảnh khi niêm phong". Thêm 1 lần bấm cho mỗi kiện không chụp ảnh.
+- `PackResultDialog` thay thông báo nổi khi nhóm đóng xong (cả phiên và đóng nhanh): từng kiện, mã thùng, cân, ảnh hoặc "Không có ảnh đóng gói"; nút "Xem đơn vừa đóng" mở tab Đã đóng gói. Đóng nhanh còn kiện bị giữ → "Chưa đóng gói xong". Sửa kèm lỗi cũ: dòng lỗi ở tab Đang đóng gói hiện 2 lần.
+- Kiểm chứng: tsc, eslint, vitest, build; chụp API giả (niêm phong giả trong trình duyệt), "Xem đơn vừa đóng" chưa bấm thử với dữ liệu thật. App mobile chưa đổi. Chưa commit.
+
+## 🔁 Nhật ký 01/12/2026 (tiếp) — Một luồng đóng gói duy nhất trên web, đóng xong tự sang "Đã đóng gói"
+
+- **[stated] Việt:** bấm "Đủ cả kiện" thì giao diện đổi sang kiểu khác — sửa lại; đóng xong thì chuyển sang phần đã đóng gói để in vận đơn.
+- **Nguyên nhân:** web có 2 luồng song song — khối "đóng nhanh" (cân + ảnh + "Xác nhận đã đóng gói") hiện khi chưa quét, còn thẻ kiện giấu ô cân; có lượt quét (kể cả "Đủ cả kiện") thì khối dưới biến mất, thẻ kiện mới mọc ô cân.
+- 🔄 **Gỡ "đóng nhanh" khỏi web** (route `POST .../packing-plan/pack` giữ cho app mobile; `packPlan` bỏ khỏi FE). Thẻ kiện đang làm luôn có ảnh + ô cân + "Niêm phong"; chưa quét đủ mà bấm thì báo còn mấy món; "Đủ cả kiện" mờ đi khi đã đủ. Nhóm đã chấp nhận phải bấm "Bắt đầu đóng" trước.
+- **Đóng xong:** chờ tải lại danh sách → tab "Đã đóng gói", chọn đúng đơn vừa đóng, lật tới đúng trang hàng đợi, có thẻ "In vận đơn". Hộp kết quả: "Tới phần in vận đơn" / "Đóng gói đơn tiếp" (bỏ biến thể "còn kiện bị giữ" vì chỉ đóng nhanh dùng).
+- **Giới hạn:** nhãn vẫn chỉ in được sau khi điều phối tạo vận đơn (`DOC_SHIPMENT_NOT_FOUND`) — lúc vừa đóng xong bấm in sẽ báo chờ. Chưa đổi luật này.
+- Kiểm chứng: tsc, eslint, vitest 128/128, build; chạy trọn luồng trong Edge headless với API giả (đủ cả kiện → niêm phong → tab Đã đóng gói → nút In vận đơn). Chưa thử dữ liệu thật. Chưa commit.
+
+## 🛵 Nhật ký 01/12/2026 (tối) — Bỏ shop tự giao, hỏa tốc giao qua Ahamove (AOFP-381 → 383)
+
+**[stated] Thuận chốt:** bỏ tự giao (SOF) cho **toàn bộ**, không chỉ hỏa tốc; hỏa tốc phải giao trong 3 giờ → đi Ahamove, giao thường đi GHN; khâu giao hàng **chỉ chạy môi trường demo** (Ahamove staging), không lên production. Làm 3 phần đầu; phần bỏ 2 hãng mẫu SAMPLE-EXPRESS / SAMPLE-ECONOMY để sau.
+
+- **AOFP-381 — adapter Ahamove** (`carriers/adapters/ahamove.adapter.ts`): API v3 (token `POST /v3/accounts/token`, ước tính `POST /v3/orders/estimates`, tạo `POST /v3/orders`, huỷ `DELETE /v3/orders/:id`, tra `GET /v3/orders/:id` và `/tracks/:tracking`). Chế độ mock khi chưa có key. `CarrierRegistry` chọn adapter theo mã hãng (`AHAMOVE` → Ahamove, còn lại GHN/mock). Trạng thái Ahamove đổi sang mã kiểu GHN (`ahamove-status.util.ts`) để dùng chung `processCarrierEvent`, nút mô phỏng, đồng bộ. Webhook `POST /carriers/ahamove/webhook` (khoá `AHAMOVE_WEBHOOK_SECRET`), ghi tài xế lên `shipper_name/phone`. Seed `scripts/seed-ahamove-carrier.ts`.
+- **AOFP-382 — định tuyến + phí**: nhóm hỏa tốc chỉ đi AHAMOVE (bỏ trống hãng = tự chọn; hãng khác → 409 `SHP_EXPRESS_CARRIER_REQUIRED`), nhóm thường không đi AHAMOVE (409 `SHP_AHAMOVE_EXPRESS_ONLY`); báo giá nhóm lọc theo đó. Hạn giao hỏa tốc giữ giờ hẹn khách. Phí hỏa tốc AURELLE = cước Ahamove + 10.000đ, làm tròn lên 5.000đ, tối đa 100.000đ; quá 2 giờ chạy → không cho chọn (`too_far`); Ahamove lỗi mạng → 45.000đ. Website gửi thêm số nhà (`street`).
+- **AOFP-383 — bỏ shop tự giao**: `POST /shipments` bắt chọn hãng (trừ Tiki, vận đơn tạo bù) → 400 `SHP_CARRIER_REQUIRED`; bỏ `shipper_id`, `GET /shipments/shippers`, lọc `shipper_id=me`, ảnh bắt buộc + quét nhãn khi giao, kiểm đúng shipper; `requires_self_delivery` → `requires_express_carrier` (`scripts/migrate-express-carrier-flag.ts`); cron SLA báo theo vai trò.
+- **Chưa làm / giới hạn:** FE web + app Flutter còn gọi route/field đã bỏ (FE_UPDATE_CHECKLIST dòng 27 mục 26, MOBILE_UPDATE_CHECKLIST mục 7). Chưa có key Ahamove staging → chưa gọi API thật, mới thử bằng test giả lập. Tài liệu Ahamove không ghi rate limit, chính sách gửi lại webhook, giới hạn cân SGN-BIKE.
+- Hướng dẫn: `GUIDE_DOC/AHAMOVE_INTEGRATION_GUIDE.md`.
+
+## 📝 Nhật ký 02/12/2026 — Bỏ hãng mẫu + rà tài liệu nộp (AOFP-385, AOFP-386)
+
+- **AOFP-385**: bỏ `SAMPLE-EXPRESS` / `SAMPLE-ECONOMY` — xoá `scripts/seed-shipping-carriers.ts`, thêm `scripts/remove-sample-carriers.ts` (chạy thử / `--apply`: xoá 2 hãng, hãng mặc định đang là hãng mẫu → GHN nếu GHN đang bật, không thì để trống; vận đơn đang mở của hãng mẫu chỉ báo, không sửa). Ví dụ Swagger đổi sang GHN / LIGHT.
+- **AOFP-386 (tài liệu nộp `submit/`)**, theo yêu cầu của Thuận:
+  - Xoá mọi câu về **tốc độ lấy thông tin / kéo đơn về** (chu kỳ đồng bộ "mỗi phút / mặc định 5 phút", trang tự tải 30 giây, đẩy trạng thái 15 giây, đẩy tồn mỗi phút, kéo trả hàng 2 phút, "real time", "fast API data synchronization") trong Report 1–7, Design Brief, Commitment, Self Review. **Bỏ NFR-1** (thời gian đơn Lazada mới hiện trong OptiPack) và **TC-NFR1**: giữ nguyên mã NFR-2 … NFR-6 (không đánh lại số); Test Report v1.3 còn 118 ca, 5 NFR; Commitment 74 ca.
+  - Giữ: hiệu năng bộ giải (NFR-2), chu kỳ job nội bộ (tính kế hoạch 10 giây, backfill 5 phút, SLA), giới hạn 600 request/phút. Không sửa Registration Form (đơn đăng ký đề tài đã duyệt, còn câu "near real time").
+  - Cập nhật giao hàng theo code: bỏ shop tự giao, hỏa tốc qua Ahamove (Report 1 FE-10, Report 3 UC-72/78/79 + hệ thống ngoài + giao diện, Report 4 WF-04 + lớp, Report 6 hướng dẫn giao hàng). UC-78 để "(Removed)".
+  - Thêm lỗi AOFP-372 (tỷ lệ tái sử dụng bao bì / theo gợi ý nhân 100 lần — lỗi FE, Việt sửa ở 189c97c4) vào sheet Defects: 49 lỗi (47 đóng, 2 chờ).
+  - Ảnh màn Giao hàng trong Report 6 **chưa chụp lại** — đợi FE làm xong mục 26 của FE_UPDATE_CHECKLIST.
+
+
+## 🔔 Nhật ký 02/12/2026 — Bỏ toast khi chấp nhận kế hoạch đóng gói
+
+- **[stated] Việt:** không muốn thông báo nhỏ ở góc phải sau khi chấp nhận kế hoạch.
+- Bỏ toast "Đã chấp nhận — xem hướng dẫn 3D…". Khi kế hoạch ở trạng thái đã chấp nhận, chưa bắt đầu đóng, `PackingSessionPanel` hiện `Alert` thành công trong khung, chứa nút "Bắt đầu đóng" (có `autoFocus`). Thông báo gắn với trạng thái nên tự mất khi bắt đầu đóng. Câu giải thích trùng ở `PackagingWorkbench` ẩn trong trạng thái này.
+- Chưa đổi: các toast khác của màn (đổi thùng, quay lại chờ chấp nhận, gán người…).
+- Kiểm chứng: `tsc -b`, eslint, vitest 178/178; chụp API giả sáng và tối. Chưa thử với BE và dữ liệu thật. Chưa commit.
+
+## ✅ Nhật ký 02/12/2026 — Hộp kết quả thành công / thất bại cho thao tác đóng gói quan trọng
+
+- **[stated] Việt:** muốn nhân viên biết rõ thao tác nào thành công, thao tác nào thất bại. Chọn: hộp giữa màn hình chỉ cho thao tác quan trọng, hộp lỗi có nút Thử lại (qua AskUserQuestion).
+- Thành phần mới `fe/src/components/ui/ResultDialog.tsx` (+ test): `tone` thành công / thất bại; thất bại dùng `role=alertdialog`, focus vào nút Đóng (tránh Enter dư gửi lại), Thử lại chỉ có khi chạy lại được.
+- **Thất bại → hộp** (trước là dòng chữ đỏ nhỏ): chấp nhận kế hoạch, quay lại chờ chấp nhận, đổi thùng, từ chối kế hoạch (không có Thử lại vì còn hỏi xác nhận), bắt đầu đóng, niêm phong kiện, hoàn tất đóng gói. Lỗi "chưa chắc đã lưu" (mất mạng / hết giờ) không có Thử lại để khỏi gửi trùng; hệ thống tự tải lại kế hoạch.
+- **Thành công → hộp:** quay lại chờ chấp nhận, đổi thùng, từ chối (trước là toast). Đóng xong cả nhóm đã có `PackResultDialog`.
+- **Cố ý không làm hộp:** chấp nhận kế hoạch thành công (đã có thông báo trong khung kèm nút Bắt đầu đóng, 02/12), niêm phong từng kiện thành công (thẻ kiện đổi trạng thái ngay tại chỗ), quét từng món (báo nhẹ tại chỗ để không gián đoạn khi quét). Còn các toast: gán người đóng, tính lại, lấy hướng dẫn.
+- Kiểm chứng: `tsc -b`, eslint, vitest 181/181 (1 test Tồn kho chập chờn khi chạy song song, chạy riêng đạt); chụp hộp thất bại sáng và tối bằng API giả. Chưa xem hộp thành công bằng mắt, chưa thử với BE và dữ liệu thật. Chưa commit.
+
+## 🚚 Nhật ký 02/12/2026 — Hàng đợi trang Giao hàng: ô tích chỉ còn trong chế độ chọn nhiều
+
+- **[stated] Việt:** hàng đợi có một ô tích nhưng không tích vẫn chạy được, cần cải thiện giao diện.
+- Nguyên nhân: ô tích chỉ để giao chung chuyến, nhưng hiện ở mọi dòng, không nhãn, nút kích hoạt lại nằm lẫn trong chân trang; BE chỉ gộp các nhóm cùng người nhận hoặc đã liên kết tay.
+- `ShippingPage.tsx`: mặc định hàng đợi không có ô tích. Nút **Giao chung chuyến** chỉ hiện ở tab Chờ giao khi có từ 2 nhóm gộp được (`canJoinTrip`: không hỏa tốc, không Tiki, `linkedGroupCount > 0` hoặc có liên kết tay). Bật chế độ thì hiện thanh hướng dẫn kèm nút **Tạo chuyến (n nhóm)** (cần ≥ 2 nhóm, đã chọn hãng + dịch vụ) và cột tích; nhóm không gộp được bị khoá, rê chuột để xem lý do. Bỏ nút giao chung chuyến ở chân trang.
+- 🔄 Đổi hành vi: trước đây tạo chuyến với 1 nhóm được; nay cần ít nhất 2 nhóm (1 nhóm thì dùng Bắt đầu giao).
+- Giao diện hàng đợi: dòng được chọn dùng `TableRow selected` (nền primary-soft) thay nền xanh lá + vạch trái (xanh lá dễ nhầm với thành công); dòng chọn được bằng bàn phím (Tab, Enter, Space); "Chờ gán mã" cam đổi thành chữ mờ "Chưa có mã"; "Chưa tạo vận đơn" bỏ biểu tượng ghim và làm mờ.
+- Kiểm chứng: `tsc -b`, eslint, vitest 181/181; chụp sáng và tối bằng API giả (có 4 nhóm đã đóng). Chưa thử tạo chuyến thật với BE. Chưa commit.
+
+## 🏷️ Nhật ký 02/12/2026 — Xác nhận kiện khi giao hàng: chọn quét mã hoặc nhãn hỏng
+
+- **[stated] Việt:** phần giao hàng dư ô tích "Nhãn hỏng", chỉ cần chọn một trong hai: nhập hoặc tích.
+- `ShippingPage.tsx` (hộp xác nhận đã giao, vận đơn shop tự giao): ô tích "Nhãn hỏng, không quét được" bỏ; thay bằng bộ chọn hai nút **Quét mã nhãn** / **Nhãn hỏng** dưới tiêu đề "Xác nhận đúng kiện". Mỗi lúc chỉ một nút có hiệu lực, ô nhập bên dưới đổi theo (mã nhãn, hoặc lý do ≥ 5 ký tự) và nhận focus. Không đổi dữ liệu gửi BE (`scannedCode` hoặc `scanSkippedReason`).
+- Kiểm chứng: `tsc -b`, eslint, vitest 181/181; chụp hai chế độ sáng và tối bằng API giả. Chưa thử giao hàng thật với BE. Chưa commit.
+
+## 🧹 Nhật ký 02/12/2026 — Dọn FE theo BE đã bỏ shop tự giao (AOFP-383)
+
+- **[stated] Việt:** dọn FE theo BE mới. Gốc: Console báo 400 `/shipments/shippers`, 422 `POST /shipments`, 409 `/carrier/simulate`; BE (Thuận, 01/12) đã bỏ shop tự giao, mọi vận đơn qua hãng, hỏa tốc chỉ qua Ahamove.
+- **Tên trường:** `requiresSelfDelivery` đổi thành `requiresExpressCarrier` (kiểu, mapper `order-groups.api.ts`, `PackagingWorkbench`, `ShippingPage`). Vận đơn bỏ `shipperId`; vẫn giữ `shipperName/shipperPhone` (tài xế do hãng báo về).
+- **API:** bỏ `listShippers` / `shipper_id`; `deliverShipment` bỏ `scanned_code` / `scan_skipped_reason`, ảnh không bắt buộc; bảng mã lỗi bỏ `SHP_SHIPPER_*`, `SHP_PROOF_PHOTO_REQUIRED`, thêm `SHP_CARRIER_REQUIRED`, `SHP_EXPRESS_CARRIER_REQUIRED`, `SHP_AHAMOVE_EXPRESS_ONLY`.
+- **Trang Giao hàng:** bỏ lựa chọn "Giao của shop", chọn shipper, bắt ảnh và quét nhãn kiện (gồm bộ chọn "Quét mã nhãn / Nhãn hỏng" làm sáng nay: BE đã bỏ chức năng đó). Hãng mặc định GHN (hoặc hãng đầu tiên), ẩn Ahamove ở nhóm thường; nhóm hỏa tốc hiện khung "Giao hỏa tốc qua Ahamove" và tạo vận đơn không gửi hãng; chưa có hãng nào bật thì báo và khoá nút Bắt đầu giao. Ẩn khung "Mô phỏng" khi vận đơn đã ở trạng thái cuối (BE từ chối → 409).
+- Chưa làm: lọc từng lựa chọn mô phỏng theo bước hợp lệ (BE vẫn có thể trả 409 nếu chọn trạng thái trùng bước hiện tại).
+- **Mobile chưa dọn:** `mobile/lib/features/shipping/*` và `features/admin/shipping_admin_screen.dart` vẫn gọi `/shipments/shippers`, `shipper_id`, `scanned_code`; cả hai checklist trong `GUIDE_DOC` còn mô tả theo kiểu cũ.
+- Kiểm chứng: `tsc -b`, eslint, vitest 181/181; chụp nhóm thường và nhóm hỏa tốc bằng API giả. Chưa thử tạo vận đơn thật với BE. Chưa commit.
+
+## ✨ Nhật ký 02/12/2026 — Cải thiện khối chọn hãng sau khi dọn FE (trang Giao hàng)
+
+- **[stated] Việt:** cải thiện lại phần vừa dọn. Các điểm yếu thấy được: khung hỏa tốc dùng màu cảnh báo cho thông tin bình thường và thiếu giờ hẹn giao; ô chọn hãng luôn là dropdown dù chỉ có 1 hãng; 4 ô địa chỉ luôn mở to và đẩy báo giá xuống dưới, kèm dòng cảnh báo cam luôn hiện; nút bị khoá ghi chung chung.
+- `ShippingPage.tsx`: một khung "Hãng vận chuyển" gồm hãng (1 hãng thì hiện chữ, nhiều hãng mới có dropdown) → **Dịch vụ và cước** (thẻ chọn một, giá căn phải, dịch vụ không dùng được mờ kèm lý do, có "Đang lấy báo giá…") → **Giao tới** (địa chỉ đã điền sẵn + chip địa chỉ mô phỏng, bấm **Sửa địa chỉ** mới mở 4 ô; tự mở khi BE báo lỗi địa chỉ). Khung hỏa tốc: nhãn Hỏa tốc + "Giao qua Ahamove", **giờ hẹn giao và còn bao lâu**, một dòng hướng dẫn. Nút chính bị khoá ghi "Hãng đang xử lý vận đơn" cho vận đơn do hãng quản lý. Nhãn hỏa tốc ở hàng đợi có khung riêng, không bọc dòng (trước đó bóp các cột khác).
+- Kiểm chứng: `tsc -b`, eslint, vitest 181/181; chụp nhóm thường, sửa địa chỉ, hỏa tốc (sáng + tối) bằng API giả. Chưa thử với BE thật. Chưa commit.
+
+## 🧪 Nhật ký 02/12/2026 — Chỉnh phần mô phỏng trạng thái hãng (trang Giao hàng)
+
+- **[stated] Việt:** điều chỉnh lại phần mô phỏng. Gốc: danh sách lặp tiền tố "Mô phỏng GHN:" ở mọi dòng nên chữ bị cắt; nút mô phỏng lẫn trong hàng nút thao tác thật; cho chọn cả trạng thái trùng hiện tại (BE trả 409).
+- `ShippingPage.tsx`: tách thành khung viền đứt "Mô phỏng hãng báo trạng thái" kèm một dòng nói rõ chỉ đổi trạng thái trong OptiPack, không gửi gì cho hãng. Danh sách chỉ ghi tên trạng thái; bỏ trạng thái hãng hiện tại; mặc định chọn bước kế tiếp (bỏ qua các bước thu tiền) và quay về bước kế tiếp khi đổi vận đơn (`simulatePick` gắn với id vận đơn). Ô chọn và nút **Áp dụng** cùng một hàng. Thông báo sau khi áp dụng nêu tên trạng thái.
+- Chưa làm: chặn các bước BE cấm theo bảng chuyển trạng thái (chỉ chặn trùng hiện tại và trạng thái cuối).
+- Kiểm chứng: `tsc -b`, eslint, vitest 181/181; chụp sáng và tối bằng API giả với vận đơn do hãng quản lý. Chưa thử với BE thật. Chưa commit.
+
+## 🔘 Nhật ký 02/12/2026 — Rà nút dư ở khối hãng (trang Giao hàng)
+
+- **[stated] Việt:** kiểm tra nút "Đồng bộ" và "Áp dụng" có dư không.
+- Kết luận: hai nút làm hai việc khác nhau, không trùng. "Đồng bộ" gọi hãng lấy trạng thái thật (Order Info; dự phòng khi chưa có webhook, vẫn dùng khi tắt mô phỏng); "Áp dụng" giả lập trạng thái trong OptiPack (chỉ khi bật `CARRIER_MANUAL_STATUS_ENABLED`).
+- Đổi: "Đồng bộ" thành **Cập nhật từ hãng** (kèm chú thích) để khỏi lẫn với mô phỏng; **Tạo lại ở hãng** chỉ hiện khi còn kiện chưa có mã hoặc đã huỷ ở hãng (trước đó bị khoá gần như mọi lúc).
+- Còn nghi ngờ trùng, chưa đổi: "Nhãn hãng" (nhãn của hãng, GHN A5) và "Nhãn PDF" ở chân trang (nhãn của OptiPack, có mã hãng + mã phân loại) cùng in nhãn cho một vận đơn; "Vận đơn của nhóm" ở chân trang khi đã chọn một vận đơn.
+- Kiểm chứng: `tsc -b`, eslint, vitest 181/181; chụp khối hãng bằng API giả. Chưa commit.
+
+## 🗂️ Nhật ký 02/12/2026 — Rà thanh tab trạng thái trang Giao hàng
+
+- **[stated] Việt:** kiểm tra các tab có dư hoặc vô lý không.
+- Đối chiếu BE (`ShipmentStatus`, `carrier-status.util.ts`): cả 9 tab ứng với một trạng thái thật mà hệ thống tạo ra, không tab nào chết hay trùng. Đổi:
+  - Tab đầu "Chờ giao" đổi thành **Chờ tạo vận đơn** (nhóm đã đóng gói nhưng chưa có vận đơn, việc kế tiếp là bấm Bắt đầu giao) vì dễ lẫn với Chờ hãng lấy / Đang giao. Các nơi khác dùng "Chờ giao" (Tổng quan, nhãn trạng thái nhóm) giữ nguyên.
+  - Số đếm bỏ phông mono (số 0 gạch chéo nhìn như 8), dùng số cùng độ rộng.
+  - Tab trống mờ đi nhưng cùng cỡ với tab khác (trước đó thu nhỏ chữ và đệm làm hàng tab lệch); tab đang chọn không mờ. Bỏ quy tắc CSS `.ship-status-bar button.px-2` không còn dùng.
+- Chưa đổi: gộp bớt tab (9 tab vẫn vừa một hàng ở 1440 px).
+- Kiểm chứng: `tsc -b`, eslint, vitest 181/181; chụp sáng và tối bằng API giả. Chưa commit.
+
+## ➖ Nhật ký 02/12/2026 — Bỏ tab "Trung chuyển" ở trang Giao hàng
+
+- **[stated] Việt:** bỏ bước trung chuyển.
+- Chỉ bỏ ở FE web. BE vẫn có trạng thái `in_transit` (GHN: picked, storing, sorting, transporting) nên vận đơn ở trạng thái này không được biến mất: `ShippingPage.tsx` thêm `tabOfShipmentStatus()` xếp chúng vào tab **Đang giao** (đếm, lọc, quét mã, tạo vận đơn, đổi trạng thái đều dùng chung), dòng vẫn ghi "Đang trung chuyển". Thanh tab còn 8 tab.
+- Chưa đổi: BE, app mobile (còn tab Trung chuyển), nhãn "Đang trung chuyển" của trạng thái. Muốn bỏ hẳn bước thì cần BE gộp các trạng thái GHN này vào `out_for_delivery`.
+- Kiểm chứng: `tsc -b`, eslint, vitest 181/181; chụp vận đơn trung chuyển nằm trong tab Đang giao. Chưa commit.
+
+## 🧭 Nhật ký 02/12/2026 — Trang Giao hàng: khối chọn hãng chỉ hiện khi tạo vận đơn
+
+- **[stated] Việt:** điều chỉnh lại giao diện (ảnh chụp tab đang chọn một vận đơn đã tạo).
+- Gốc: khối "Hãng vận chuyển" + "Cài đặt hãng và chiến lược" chỉ phục vụ việc chọn hãng khi tạo vận đơn, nhưng hiện ở mọi tab, đẩy hàng đợi xuống và chỉ ghi tên hãng đã cố định (thông tin hãng của vận đơn đã tạo nằm ở cột phải).
+- `ShippingPage.tsx`: khối chọn hãng và phần cài đặt chỉ hiện ở tab **Chờ tạo vận đơn**; tab khác hàng đợi lên ngay dưới ô quét (bỏ đường kẻ trên tiêu đề "Hàng đợi" khi không có khối phía trên). Khung **Tiki** (nút in nhãn Tiki cần dùng sau khi tạo vận đơn) vẫn hiện ở mọi tab.
+- Kiểm chứng: `tsc -b`, eslint, vitest 181/181; chụp tab Đang giao và Chờ tạo vận đơn bằng API giả. Chưa thử tab Tiki với dữ liệu thật. Chưa commit.
+
+## 🏷️ Nhật ký 02/12/2026 — Làm lại thanh trạng thái trang Giao hàng
+
+- **[stated] Việt:** kiểm tra lại thanh trạng thái.
+- Vấn đề: dựng bằng CSS cũ (`.ship-status-bar`, chữ 11px viết cứng, nhiều lớp ghi đè chồng nhau) nên tab đang chọn rất yếu; mọi tab trông như nhau kể cả khi có sự cố; ở màn hẹp (1180 px, 900 px) các tab cuối bị cắt mà không có dấu hiệu nào báo còn tab ẩn.
+- `ShippingPage.tsx`: dùng `Tabs` chung (segmented) thay cho nút + CSS cũ; xoá toàn bộ CSS `.ship-status-bar*` (teal-shell.css, stages.css). Tab đang chọn: nền thẻ, chữ màu chính, đậm. Chip số đếm đổi màu khi có việc cần xử lý: **Giao thất bại** > 0 (đỏ), **Đang hoàn về** > 0 (cam), **Đang giao** có vận đơn quá hạn giao (đỏ, rê chuột ghi "n vận đơn quá hạn giao"). Tab trống vẫn mờ. Khi tab bị khuất, mép tương ứng mờ dần; đổi tab (kể cả do quét mã) tự cuộn để tab đang chọn luôn thấy; vẫn kéo/lăn chuột cuộn ngang như trước.
+- `components/ui/Tabs.tsx`: `TabsTrigger` thêm prop `countTone` (default | warning | danger), mặc định giữ nguyên.
+- Vừa khít ở 1440 px; ở 1366 px tab cuối bị cắt nhẹ nhưng có hiệu ứng mờ báo cuộn.
+- Kiểm chứng: `tsc -b`, eslint, vitest, build; chụp 1440/1366/1180/900 px (sáng, tối 1440). Chưa thử với BE thật. Chưa commit.
+
+## 🔗 Nhật ký 03/12/2026 — Web cập nhật theo BE (Ahamove, giao thiếu chờ khách, SKU gộp sàn, danh sách theo lớp)
+
+- **[stated] Việt:** thực hiện cập nhật theo BE.
+- Nhãn Ahamove: BE trả trang `data:text/html`, trình duyệt chặn mở thẳng → `openCarrierLabelUrl` đổi sang blob URL (nhãn https giữ nguyên).
+- Giao thiếu đơn AURELLE: đọc `customerConfirmation` → hiện hạn chờ, ẩn "Giao phần có sẵn", giữ "Lấy lại"; sửa câu báo "Lấy lại" ghi sai awaiting_packaging.
+- Hồ sơ SKU: chip sàn từ `platforms[]`, xác nhận ngừng dùng ghi rõ áp mọi sàn.
+- Khung 3D màn rộng: tab "Theo lớp" (`LayerList`), bấm món thì nhảy tới bước đặt; ẩn khi BE không gửi `layer`. Màn hẹp chưa có.
+- Kiểm chứng: tsc, eslint, vitest 184/184, build. **Chưa xem bằng mắt, chưa thử với BE và dữ liệu thật.** Commit ở AOFP-389 (issue #286). Mobile chưa đổi.
+
+
+## ➖ Nhật ký 03/12/2026 — Bỏ mục "Cài đặt hãng và chiến lược" ở trang Giao hàng
+
+- **[stated] Việt:** loại bỏ mục này.
+- Gỡ khỏi `ShippingPage.tsx`: ô chiến lược + Lưu chiến lược, phần xem người gửi (vẫn sửa ở Cài đặt đóng gói & AI), Tắt hãng đang chọn, Thêm hãng mẫu. Web không còn chỗ đổi chiến lược hay thêm / tắt hãng (BE giữ nguyên route, chiến lược mặc định `cheapest`). Hàm `createShippingCarrier`, `updateShippingCarrier` còn trong `shipping.api.ts`, không nơi nào gọi.
+- Kết quả "So chi phí thùng" trước đây nằm giấu trong mục này: nay hiện thẳng thành một khung có nút Đóng, gắn với đúng nhóm đang chọn.
+- Kiểm chứng: tsc, eslint, vitest 184/184. Chưa xem bằng mắt, chưa thử với BE thật. Commit ở AOFP-389 (issue #286).
+
+## 🚚 Nhật ký 03/12/2026 — Giao hàng: dịch vụ không dùng được và địa chỉ lặp phường
+
+- Dịch vụ hãng không báo giá được: không còn hiện "0 ₫, 0–0 ngày" và mã `CARRIER_…`; hiện "Không dùng được" + "Hãng chưa báo giá được: …".
+- Địa chỉ hiển thị (khung Giao tới, cột Điểm đến): bỏ đoạn phường đã có sẵn trong số nhà (`fe/src/lib/shipping-display.ts` `compactAddress`). Chỉ đổi hiển thị; dữ liệu gửi hãng và ô sửa địa chỉ giữ nguyên.
+- Test FE phải đặt đuôi `.test.tsx` (vite.config chỉ nhận đuôi này).
+- Chưa xem bằng mắt, chưa thử với BE thật. Commit ở AOFP-389 (issue #286).
+
+## 🧾 Nhật ký 03/12/2026 — Trang Vật liệu đóng gói bỏ đơn giá
+
+- **[stated] Việt:** loại bỏ phần nào có đơn giá.
+- Gỡ: cột "Đơn giá" (kho tái sử dụng, túi niêm phong), ô giá ở form thêm / sửa túi niêm phong, thùng, túi zip, vật liệu chống sốc; thẻ "Tiết kiệm" và cột "Tiết kiệm" trong lịch sử (tính từ đơn giá).
+- BE không đổi. Giá đã lưu giữ nguyên (sửa không gửi giá). Tạo mới từ web: thùng và túi zip gửi giá `null`, túi niêm phong và vật liệu chống sốc gửi `0` (BE bắt buộc).
+- ⚠ Bộ giải coi giá trống / 0 là miễn phí khi so chi phí, nên thùng tạo mới từ web có thể được ưu tiên khi hòa các tiêu chí đứng trước — cần chốt với Thuận / Thi.
+- Kiểm chứng: tsc, eslint, vitest. Chưa xem bằng mắt, chưa thử với BE thật. Commit ở AOFP-390 (issue #288).

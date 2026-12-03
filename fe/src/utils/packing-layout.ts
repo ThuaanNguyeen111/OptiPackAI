@@ -5,7 +5,7 @@ import type {
   PackingPlan,
   PackingPlanParcel,
 } from '../types/packing-plan'
-import { itemModelFor } from '../components/packing/product-models'
+import { resolveItemModel } from '../components/packing/product-models'
 
 /**
  * Hàm thuần cho cảnh 3D hướng dẫn đóng gói.
@@ -134,7 +134,7 @@ export function buildPackSteps(
   const steps: PackStep[] = [{ kind: 'prepare', item: null }]
   placements.forEach((p, item) => {
     const profile = profileFor(profiles, p.sku)
-    const model = itemModelFor(profile?.productCategory)
+    const model = resolveItemModel(profile)
     if (model?.kind === 'garment') steps.push({ kind: 'fold', item })
     if (model?.prepStep) steps.push({ kind: model.prepStep, item })
     if (profile?.zipBagCode) {
@@ -308,3 +308,8 @@ export function orderColor(index: number): string {
   return ORDER_COLORS[index % ORDER_COLORS.length] ?? '#0ea5e9'
 }
 /* eslint-enable no-restricted-syntax */
+
+/** Có ít nhất một món mang số lớp thì mới có danh sách theo lớp. */
+export function hasLayers(parcel: PackingPlanParcel | null | undefined): boolean {
+  return parcel?.placements?.some((p) => typeof p.layer === 'number') === true
+}

@@ -94,6 +94,8 @@ export type ProductMasterRow = {
   weightKg: number | null
   isFragile: boolean
   productCategory: string | null
+  /** AOFP-352 — mô hình 3D trong thư viện; null = chưa gắn (chưa đóng gói được). */
+  modelId: string | null
   orientationRule: 'any' | 'upright_only' | null
   maxStackLoadKg: number | null
   zipBagCode: string | null
@@ -110,6 +112,8 @@ export type ProductMasterRow = {
   suggestedZipBagCode?: string | null
   marketplaceStatus: string | null
   retired: boolean
+  /** Các sàn cùng bán hàng này (BE gộp 1 dòng / hàng). Rỗng với BE cũ. */
+  platforms?: { id: string; platform: string }[]
   marketplaceDimension: ProductDimension | null
   profileConfirmedBy: string | null
   profileConfirmedAt: string | null
@@ -132,6 +136,8 @@ export type ConfirmPackagingProfileInput = {
   zip_bag_folded?: boolean
   can_fold_in_half?: boolean
   outer_requirement?: OuterRequirement | null
+  /** AOFP-352 — bắt buộc. */
+  model_id: string
 }
 
 export type StockAvailability = {
@@ -516,6 +522,7 @@ function mapProductMaster(raw: unknown): ProductMasterRow | null {
     weightKg: pickNumber(dimension?.weightKg, dimension?.package_weight_kg, row.weightKg),
     isFragile: row.isFragile === true || row.is_fragile === true,
     productCategory: pickString(row.productCategory, row.product_category) || null,
+    modelId: pickString(row.modelId, row.model_id) || null,
     orientationRule: orientation === 'upright_only' || orientation === 'any' ? orientation : null,
     maxStackLoadKg: pickNumber(row.maxStackLoadKg, row.max_stack_load_kg),
     zipBagCode: pickString(row.zipBagCode, row.zip_bag_code) || null,
@@ -531,6 +538,14 @@ function mapProductMaster(raw: unknown): ProductMasterRow | null {
     marketplaceStatus:
       pickString(row.marketplaceStatus, row.marketplace_status) || null,
     retired: row.retired === true,
+    platforms: Array.isArray(row.platforms)
+      ? row.platforms.flatMap((entry) => {
+          const item = asRecord(entry)
+          const platformId = pickString(item?.id)
+          const platform = pickString(item?.platform)
+          return platformId && platform ? [{ id: platformId, platform }] : []
+        })
+      : [],
     marketplaceDimension: mapDimension(
       row.marketplaceDimension ?? row.marketplace_dimension,
     ),

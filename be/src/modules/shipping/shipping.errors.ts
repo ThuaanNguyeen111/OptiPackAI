@@ -14,4 +14,6 @@ export const SHIP_ERROR_CODES = {
   LIVE_CARRIER_SERVICES_LOCKED: 'SHIP_LIVE_CARRIER_SERVICES_LOCKED', // không sửa danh sách dịch vụ của hãng API (GHN) qua PATCH
   LIVE_CARRIER_UNAVAILABLE: 'SHIP_LIVE_CARRIER_UNAVAILABLE', // module carriers chưa nạp (không gọi được hãng)
   NOT_LIVE_CARRIER: 'SHIP_NOT_LIVE_CARRIER', // thao tác chỉ dành cho hãng API
+  // 01/12/2026
+  EXPRESS_CARRIER_MISSING: 'SHIP_EXPRESS_CARRIER_MISSING', // chưa có hãng AHAMOVE trong danh mục (chạy scripts/seed-ahamove-carrier.ts)
 } as const;

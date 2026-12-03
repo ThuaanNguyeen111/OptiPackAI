@@ -312,7 +312,7 @@ export class MarketplaceWritebackService {
         trackingCode: shipment ? trackingCodeForOrder(shipment, order._id) : undefined,
         tripCode: shipment?.trip_code ?? undefined,
         carrier: shipment?.carrier_name ?? undefined,
-        // 29/10/2026 — hỏa tốc (shop tự giao): shipper cho khách liên hệ.
+        // 29/10/2026 — hỏa tốc: người giao cho khách liên hệ (01/12/2026: tài xế Ahamove).
         shipperName: shipment?.shipper_name ?? undefined,
         shipperPhone: shipment?.shipper_phone ?? undefined,
         reason: row.status === 'failed_delivery' ? (row.reason ?? 'Giao không thành công') : undefined,

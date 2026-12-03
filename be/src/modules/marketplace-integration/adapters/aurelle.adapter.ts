@@ -210,7 +210,7 @@ export class AurelleAdapter implements MarketplaceAdapter {
       tripCode?: string;
       /** (21/10/2026) Tên hãng vận chuyển hiển thị cho khách (GHN...). */
       carrier?: string;
-      /** 29/10/2026 — hỏa tốc (shop tự giao): shipper cho khách liên hệ. */
+      /** 29/10/2026 — hỏa tốc: người giao cho khách liên hệ (01/12/2026: tài xế Ahamove). */
       shipperName?: string;
       shipperPhone?: string;
       reason?: string;

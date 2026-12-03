@@ -222,12 +222,14 @@ Trả `{ "linkedGroups": OrderGroupResponse[] }` — các nhóm đang liên kế
 
 ## B.7. 🆕 Báo giá theo kiện, chọn hãng, giao chung chuyến, in chứng từ (gộp từ thi_dev 04/10/2026)
 
+> ⛔ **02/12/2026 (AOFP-385): đã bỏ 2 hãng mẫu `SAMPLE-EXPRESS` / `SAMPLE-ECONOMY`** và script `seed-shipping-carriers.ts`. Danh mục chỉ còn hãng thật: **GHN** (nhóm thường) và **AHAMOVE** (nhóm hỏa tốc — xem `AHAMOVE_INTEGRATION_GUIDE.md`). Ví dụ JSON bên dưới giữ mã mẫu cho dễ đọc cấu trúc; khi chạy thật thay bằng `GHN` / `LIGHT`. DB cũ: chạy `npx ts-node -r dotenv/config scripts/remove-sample-carriers.ts` (chạy thử) rồi thêm `--apply` để xoá. Không còn vận đơn "không chọn hãng" (trừ Tiki) — xem AOFP-383.
+
 > 🔄 **Cập nhật 14/10/2026 (chiều):** đã có hãng **GHN thật** trong cùng danh sách (`kind: "live"`) — báo giá, tạo vận đơn, in nhãn, trạng thái giao đi qua API GHN. Xem **Phần B.8**. Các hãng mẫu (`SAMPLE-*`, `isSampleRate: true`, mã nội bộ `SHP-...`) vẫn chạy như mô tả dưới đây.
 
 ### B.7.1. Chuẩn bị (Admin, làm 1 lần)
 
-1. Tạo hãng mẫu: trong thư mục `be` chạy `npx ts-node -r dotenv/config scripts/seed-shipping-carriers.ts` (chạy lại không tạo trùng).
-2. Kiểm tra: `GET /shipping/carriers` → thấy `SAMPLE-EXPRESS` (dịch vụ `FAST`, 1–2 ngày) và `SAMPLE-ECONOMY` (`STANDARD` 3–5 ngày, `BULK` 4–7 ngày).
+1. Tạo hãng: trong thư mục `be` chạy `scripts/seed-ghn-carrier.ts` (GHN) và `scripts/seed-ahamove-carrier.ts` (Ahamove). ~~`seed-shipping-carriers.ts` (hãng mẫu)~~ đã xoá 02/12/2026.
+2. Kiểm tra: `GET /shipping/carriers` → thấy `GHN` và `AHAMOVE` (không còn `SAMPLE-*`).
 3. (Tuỳ chọn) Store Owner đặt chiến lược: `PUT /shipping/settings` `{ "strategy": "cheapest" | "fastest" | "fixed", "default_carrier_code": "...", "default_service_code": "..." }`.
 4. 🆕 (21/10/2026) **Người gửi in trên nhãn:** cùng `PUT /shipping/settings`, thêm `sender_name`, `sender_phone`, `sender_address` (tuỳ chọn). Field **không gửi = giữ nguyên**; gửi `""` hoặc `null` = xoá. `GET /shipping/settings` trả thêm `sender: { name, phone, address }`. Bỏ trống thì nhãn tự lấy **tên + địa chỉ kho đang hoạt động đầu tiên**; không có kho thì in tên shop.
 

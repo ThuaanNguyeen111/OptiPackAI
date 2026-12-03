@@ -26,7 +26,7 @@ describe('ShipmentsService — C4/C5 hãng API', () => {
   let orderGroupsService: { findOrderGroupById: jest.Mock; transitionFulfillmentStatus: jest.Mock };
   let shippingService: Record<'countParcelsToUnpack' | 'quoteChosenService' | 'persistCosts' | 'resolveLiveService' | 'parcelsOfGroup', jest.Mock>;
   let adapter: Record<'cancelShipment' | 'createLabel' | 'getShipmentDetail', jest.Mock>;
-  let liveCarrier: { adapterCode: string; adapterInstance: typeof adapter; bookParcel: jest.Mock };
+  let liveCarrier: { adapterCodeFor: jest.Mock; adapterFor: jest.Mock; bookParcel: jest.Mock };
   let webhookEventModel: Record<'create' | 'updateOne' | 'deleteOne' | 'findOneAndUpdate', jest.Mock>;
   let config: Record<string, unknown>;
   let service: ShipmentsService;
@@ -88,7 +88,7 @@ describe('ShipmentsService — C4/C5 hãng API', () => {
       createLabel: jest.fn().mockResolvedValue({ url: 'https://label', expires_at: new Date() }),
       getShipmentDetail: jest.fn(),
     };
-    liveCarrier = { adapterCode: 'mock', adapterInstance: adapter, bookParcel: jest.fn() };
+    liveCarrier = { adapterCodeFor: jest.fn(() => 'mock'), adapterFor: jest.fn(() => adapter), bookParcel: jest.fn() };
     webhookEventModel = {
       create: jest.fn().mockResolvedValue([{ _id: new Types.ObjectId() }]),
       updateOne: jest.fn().mockResolvedValue({}),
@@ -366,6 +366,76 @@ describe('ShipmentsService — C4/C5 hãng API', () => {
       await service.simulateCarrierStatus(shipmentId.toString(), 'picked', actor);
       const rec = (webhookEventModel.create.mock.calls[0] as [Record<string, unknown>[]])[0][0];
       expect(rec).toMatchObject({ source: 'carrier_simulated', order_code: 'GHN1', status: 'picked' });
+    });
+  });
+
+  describe('01/12/2026 — webhook Ahamove (giao hỏa tốc)', () => {
+    const ahaShipment = (over: Record<string, unknown> = {}): Record<string, unknown> => liveShipment({
+      carrier_code: 'AHAMOVE',
+      carrier_name: 'Ahamove (giao hỏa tốc)',
+      carrier_parcels: [{ parcel_no: 1, order_id: orderId, client_order_code: 'SHP-X-1', carrier_order_code: '26AHA1', carrier_status: 'ready_to_pick' }],
+      ...over,
+    });
+    const body = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
+      _id: '26AHA1',
+      status: 'ACCEPTED',
+      sub_status: 'BOARDED',
+      accept_time: 1764560000,
+      supplier_id: '84901234567',
+      supplier_name: 'Tài xế A',
+      path: [{ address: 'Kho' }, { address: 'Khách', tracking_number: 'SHP-X-1', status: '' }],
+      ...over,
+    });
+
+    beforeEach(() => {
+      config['carrier.ahamove.webhookSecret'] = 'aha-secret';
+    });
+
+    it('sai / thiếu khoá → 401, không xử lý', async () => {
+      await expect(service.handleAhamoveWebhook(body() as never, { apikey: 'sai' })).rejects.toMatchObject({ errorCode: SHIPMENT_ERROR_CODES.WEBHOOK_UNAUTHORIZED });
+      await expect(service.handleAhamoveWebhook(body() as never, {})).rejects.toMatchObject({ errorCode: SHIPMENT_ERROR_CODES.WEBHOOK_UNAUTHORIZED });
+      expect(webhookEventModel.create).not.toHaveBeenCalled();
+    });
+
+    it('ACCEPTED → sự kiện "picking" (vận đơn vẫn chờ lấy), ghi tài xế lên vận đơn, sổ ghi hãng ahamove', async () => {
+      shipmentModel.findOne.mockResolvedValue(ahaShipment());
+      const res = await service.handleAhamoveWebhook(body(), { authorization: 'Bearer aha-secret' });
+      expect(res.ok).toBe(true);
+      const rec = (webhookEventModel.create.mock.calls[0] as [Record<string, unknown>[]])[0][0];
+      expect(rec).toMatchObject({ carrier: 'ahamove', order_code: '26AHA1', status: 'picking', source: 'carrier_webhook' });
+      expect(shipmentModel.updateOne).toHaveBeenCalledWith(
+        { 'carrier_parcels.carrier_order_code': '26AHA1' },
+        { $set: { shipper_name: 'Tài xế A', shipper_phone: '0901234567' } },
+      );
+    });
+
+    it('COMPLETED + điểm giao COMPLETED → delivered; nhóm đơn delivered', async () => {
+      shipmentModel.findOne.mockResolvedValue(ahaShipment({ status: ShipmentStatus.OUT_FOR_DELIVERY }));
+      shipmentModel.findOneAndUpdate.mockImplementation((_f: unknown, u: { $set: Record<string, unknown> }) => Promise.resolve(ahaShipment(u.$set)));
+      const res = await service.handleAhamoveWebhook(
+        body({ status: 'COMPLETED', sub_status: '', complete_time: 1764563600, path: [{ address: 'Kho' }, { address: 'Khách', tracking_number: 'SHP-X-1', status: 'COMPLETED' }] }),
+        { apikey: 'aha-secret' },
+      );
+      expect(res.result).toBe('applied:out_for_delivery->delivered');
+      expect(orderGroupsService.transitionFulfillmentStatus).toHaveBeenCalledWith(groupId.toString(), GroupFulfillmentStatus.DELIVERED, 5, expect.anything());
+    });
+
+    it('không có tài xế nhận → Ahamove tự huỷ → kiện "cancel", vận đơn cancelled, nhóm đơn về packed để đặt lại', async () => {
+      shipmentModel.findOne.mockResolvedValue(ahaShipment());
+      shipmentModel.findOneAndUpdate.mockImplementation((_f: unknown, u: { $set: Record<string, unknown> }) => Promise.resolve(ahaShipment(u.$set)));
+      const res = await service.handleAhamoveWebhook(
+        body({ status: 'CANCELLED', sub_status: '', cancel_time: 1764560600, cancel_comment: 'Auto cancel, no driver accepted', supplier_id: '', supplier_name: '' }),
+        { apikey: 'aha-secret' },
+      );
+      expect(res.result).toBe('applied:awaiting_pickup->cancelled');
+      expect(orderGroupsService.transitionFulfillmentStatus).toHaveBeenCalledWith(groupId.toString(), GroupFulfillmentStatus.PACKED, 5, expect.anything());
+      expect(shipmentModel.updateOne).not.toHaveBeenCalledWith({ 'carrier_parcels.carrier_order_code': '26AHA1' }, expect.anything());
+    });
+
+    it('trạng thái lạ → 200, bỏ qua', async () => {
+      const res = await service.handleAhamoveWebhook(body({ status: 'SOMETHING_NEW' }), { apikey: 'aha-secret' });
+      expect(res).toEqual({ ok: true, result: 'ignored:unknown_status' });
+      expect(webhookEventModel.create).not.toHaveBeenCalled();
     });
   });
 

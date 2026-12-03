@@ -13,6 +13,7 @@
 export enum CarrierCode {
   GHN = 'ghn',
   MOCK = 'mock',
+  AHAMOVE = 'ahamove', // 01/12/2026 — giao hỏa tốc (adapters/ahamove.adapter.ts)
 }
 
 /** Kiện hàng sau đóng gói — đơn vị theo chuẩn GHN: gram, cm. */
@@ -96,6 +97,11 @@ export interface CarrierOrderDetail {
   carrier_status: string; // trạng thái gốc của hãng (VD ready_to_pick)
   converted_weight_g: number | null;
   updated_at: Date | null;
+  /** 01/12/2026 — Ahamove: lý do huỷ / giao thất bại của hãng (GHN để trống). */
+  reason?: string | null;
+  /** 01/12/2026 — Ahamove: tài xế đang nhận đơn (GHN để trống). */
+  driver_name?: string | null;
+  driver_phone?: string | null;
 }
 
 export interface CancelShipmentResult {

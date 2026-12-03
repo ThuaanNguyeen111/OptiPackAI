@@ -3,6 +3,8 @@ import { ConfigService } from '@nestjs/config';
 import { CARRIER_ADAPTER, CarrierAdapter } from './carrier-adapter.interface';
 import { GhnAdapter } from './adapters/ghn.adapter';
 import { MockCarrierAdapter } from './adapters/mock.adapter';
+import { AhamoveAdapter } from './adapters/ahamove.adapter';
+import { CarrierRegistry } from './carrier-registry';
 
 /**
  * Chọn adapter theo CARRIER_MODE (08/10/2026, C2):
@@ -10,6 +12,7 @@ import { MockCarrierAdapter } from './adapters/mock.adapter';
  *   ghn_staging / ghn_production  → GhnAdapter (URL lấy từ GHN_BASE_URL)
  *   không đặt                     → GHN nếu có GHN_TOKEN, ngược lại mock (ghi cảnh báo)
  * Các module khác chỉ inject CARRIER_ADAPTER, không biết đang dùng hãng nào.
+ * 01/12/2026 — Ahamove (giao hỏa tốc) có adapter riêng, chọn theo mã hãng qua CarrierRegistry.
  */
 export function selectCarrierAdapter(
   config: ConfigService,
@@ -29,12 +32,14 @@ export function selectCarrierAdapter(
   providers: [
     GhnAdapter,
     MockCarrierAdapter,
+    AhamoveAdapter,
+    CarrierRegistry,
     {
       provide: CARRIER_ADAPTER,
       useFactory: selectCarrierAdapter,
       inject: [ConfigService, GhnAdapter, MockCarrierAdapter],
     },
   ],
-  exports: [CARRIER_ADAPTER],
+  exports: [CARRIER_ADAPTER, CarrierRegistry, AhamoveAdapter],
 })
 export class CarriersModule {}

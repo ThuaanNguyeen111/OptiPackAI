@@ -3,6 +3,8 @@ import { ApiExcludeController } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
 import { ShipmentsService, type CarrierEventPayload } from './shipments.service';
 import { GhnWebhookDto } from './dto/ghn-webhook.dto';
+import { AhamoveWebhookDto } from './dto/ahamove-webhook.dto';
+import type { AhamoveOrder } from '../carriers/utils/ahamove-status.util';
 import { NoFeatureGate } from '../role-permissions/feature-scope';
 
 /**
@@ -15,6 +17,8 @@ import { NoFeatureGate } from '../role-permissions/feature-scope';
  * Trả 200 cho mọi sự kiện đã nhận (kể cả bỏ qua / trùng / cũ) — GHN bỏ hẳn sự kiện khi
  * nhận 4xx; lỗi tạm thời (DB, xung đột phiên bản) trả 5xx để GHN gửi lại.
  * `@SkipThrottle()` vì ThrottlerGuard gắn global (cùng cách marketplace-webhooks).
+ * 01/12/2026 — thêm webhook Ahamove (giao hỏa tốc): khoá `AHAMOVE_WEBHOOK_SECRET` khai trên
+ * Business Portal (mục Tích hợp), gửi qua header `apikey` hoặc `Authorization: Bearer`.
  * ===================================================================
  */
 @ApiExcludeController()
@@ -34,5 +38,20 @@ export class CarrierWebhookController {
     @Headers('x-optipack-secret') secret: string | undefined,
   ): Promise<{ ok: true; result: string }> {
     return this.shipmentsService.handleGhnWebhook(body, secret);
+  }
+
+  @Post('ahamove/webhook')
+  @SkipThrottle()
+  @HttpCode(HttpStatus.OK)
+  async ahamove(
+    @Body(new ValidationPipe({ expectedType: AhamoveWebhookDto, whitelist: false, forbidNonWhitelisted: false }))
+    body: AhamoveOrder,
+    @Headers('apikey') apikey: string | undefined,
+    @Headers('authorization') authorization: string | undefined,
+  ): Promise<{ ok: true; result: string }> {
+    return this.shipmentsService.handleAhamoveWebhook(body, {
+      ...(apikey ? { apikey } : {}),
+      ...(authorization ? { authorization } : {}),
+    });
   }
 }

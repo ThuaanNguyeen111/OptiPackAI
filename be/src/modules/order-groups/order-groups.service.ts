@@ -145,6 +145,7 @@ function isPackagingProfileReady(
     | {
         packaging_profile_status?: string;
         is_fragile?: boolean;
+        model_id?: unknown;
         dimension?: {
           package_length_cm?: number;
           package_width_cm?: number;
@@ -158,6 +159,8 @@ function isPackagingProfileReady(
   return (
     product?.packaging_profile_status === 'ready' &&
     product.is_fragile !== undefined &&
+    // AOFP-352 — thiếu mô hình 3D cũng chặn (migrate đã gắn cho mọi SKU cũ; reason missing_model).
+    product.model_id != null &&
     d?.package_length_cm !== undefined &&
     d.package_width_cm !== undefined &&
     d.package_height_cm !== undefined &&
@@ -168,7 +171,7 @@ function isPackagingProfileReady(
 /**
  * 29/10/2026 — Đơn GIAO HỎA TỐC (AURELLE): giờ hẹn khách = giờ đặt + 3 giờ (`promised_delivery_at`
  * do website tính). Kho phải đóng gói xong trước giờ đặt + 1 giờ = giờ hẹn − 2 giờ (2 giờ còn lại
- * cho shipper của shop). Nhóm tạo ra: ưu tiên hỏa tốc, bắt buộc tự giao.
+ * cho tài xế Ahamove). Nhóm tạo ra: ưu tiên hỏa tốc, chỉ giao qua Ahamove (01/12/2026).
  */
 const EXPRESS_DELIVERY_WINDOW_MS = 2 * 60 * 60 * 1000;
 
@@ -176,7 +179,7 @@ export function expressGroupFields(order: { delivery_option?: string | null; pro
   if (order.delivery_option !== 'express' || !order.promised_delivery_at) return {};
   return {
     order_priority: 'express',
-    requires_self_delivery: true,
+    requires_express_carrier: true,
     delivery_deadline: order.promised_delivery_at,
     packaging_deadline: new Date(order.promised_delivery_at.getTime() - EXPRESS_DELIVERY_WINDOW_MS),
     is_overdue: false,
@@ -737,15 +740,24 @@ export class OrderGroupsService {
     const notReady = skus.filter((sku) => !isPackagingProfileReady(productMap.get(sku)));
     if (notReady.length > 0) {
       const missingMaster = notReady.some((sku) => !productMap.has(sku));
+      // Chỉ thiếu mô hình 3D (số đo đã đủ) → báo riêng để FE dẫn tới mục Mô hình 3D.
+      const onlyModel =
+        !missingMaster &&
+        notReady.every((sku) => {
+          const p = productMap.get(sku);
+          return isPackagingProfileReady({ packaging_profile_status: p?.packaging_profile_status, is_fragile: p?.is_fragile, dimension: p?.dimension, model_id: true });
+        });
       throw new AppException(
         ORD_GROUP_ERROR_CODES.PACKAGING_PROFILE_NOT_READY,
-        `SKU ${notReady.join(', ')} chưa có hồ sơ đóng gói được kho xác nhận (đủ số đo và độ nhạy).`,
+        onlyModel
+          ? `SKU ${notReady.join(', ')} chưa có mô hình 3D — chọn mô hình trong hồ sơ đóng gói.`
+          : `SKU ${notReady.join(', ')} chưa có hồ sơ đóng gói được kho xác nhận (đủ số đo và độ nhạy).`,
         HttpStatus.UNPROCESSABLE_ENTITY,
         {
           groupId,
           sku: notReady[0],
           skus: notReady,
-          reason: missingMaster ? 'missing_product_master' : 'needs_measurement',
+          reason: missingMaster ? 'missing_product_master' : onlyModel ? 'missing_model' : 'needs_measurement',
         },
       );
     }
@@ -779,6 +791,7 @@ export class OrderGroupsService {
         orientation_rule: product.orientation_rule ?? 'any',
         max_stack_load_kg: product.max_stack_load_kg ?? null,
         product_category: product.product_category ?? null,
+        model_id: product.model_id ?? null,
         zip_bag_code: product.zip_bag_code ?? null,
         zip_bag_folded: product.zip_bag_folded ?? false,
         can_fold_in_half: product.can_fold_in_half ?? false,
@@ -2188,8 +2201,8 @@ export class OrderGroupsService {
     deadlineHours = 4,
   ): Promise<OrderGroupDocument> {
     // 29/10/2026 — hỏa tốc khách chọn + trả phí trên AURELLE: hạn theo giờ đặt, không đổi tay.
-    const current = await this.orderGroupModel.findById(groupId).select('requires_self_delivery').lean();
-    if (current?.requires_self_delivery) {
+    const current = await this.orderGroupModel.findById(groupId).select('requires_express_carrier').lean();
+    if (current?.requires_express_carrier) {
       throw new AppException(
         ORD_GROUP_ERROR_CODES.PRIORITY_LOCKED,
         'Đơn giao hỏa tốc do khách chọn trên website (đã trả phí, hẹn giao trong 3 giờ) — không đổi mức ưu tiên được.',

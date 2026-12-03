@@ -196,7 +196,7 @@ interface PackingPlan {
   issues: …[]; activity: …[];
 }
 interface BoxComparison {               // 🆕 05/11/2026 — "vì sao thùng này mà không phải thùng khác" (mục 2.7.1)
-  prefer: 'fewest_parcels' | 'cheapest';
+  prefer: 'fewest_parcels' | 'cheapest' | 'lowest_total_vnd';
   weights: { billable: number; packaging: number; fill: number; handling: number };   // 0.4 / 0.3 / 0.2 / 0.1
   rows: {
     boxCode: string; boxName: string; kind: 'box' | 'mailer';
@@ -224,7 +224,7 @@ interface BoxComparison {               // 🆕 05/11/2026 — "vì sao thùng n
 POST …/packing-plan/recompute                 Role: Packaging, Admin
 { "expected_version": 3,                      // bắt buộc nếu đã có kế hoạch
   "exclude_box_codes": ["BOX-L"],          // tùy chọn: không dùng các thùng này
-  "prefer": "cheapest" }                      // tùy chọn: fewest_parcels (mặc định) | cheapest
+  "prefer": "cheapest" }                      // tùy chọn: fewest_parcels (mặc định) | cheapest | lowest_total_vnd (tổng cước theo bậc từng kiện + bao bì + vật tư)
 → { "plan": … }
 ```
 
@@ -570,7 +570,7 @@ GET …/packing-plan/box-sources      Role: Packaging, Warehouse, Store Owner, A
 |---|---|
 | `state` | `to_consume` = niêm phong sẽ trừ thùng · `consumed` = đã trừ (mở ra đóng lại không trừ lần 2) · `inactive` = kiện hủy/phải tháo |
 | `planned` | `reused` → "Lấy thùng **BOX-M ở kệ tái sử dụng**" · `new` → "Lấy thùng **mới**" · `null` + `outOfStock: true` → "Hết thùng" (đổi thùng bằng 4.1 hoặc nhập thêm) |
-| `forcedNewReason` | Vì sao phải dùng thùng mới: `FRAGILE` (hàng dễ vỡ) · `NOT_REUSABLE` (loại thùng không tái sử dụng) · `NO_REUSED_STOCK` (ngăn tái sử dụng hết) |
+| `forcedNewReason` | Vì sao lấy từ ngăn hàng mới: `NOT_REUSABLE` (loại thùng không tái sử dụng) · `NO_REUSED_STOCK` (ngăn tái sử dụng hết). Giá trị `FRAGILE` đã bỏ từ 01/12/2026 |
 | `used` | Kiện đã niêm phong: thùng thật đã lấy từ ngăn nào |
 | `stock` | Tồn 2 ngăn của từng mã thùng trong kế hoạch |
 
@@ -648,6 +648,8 @@ POST …/packing-plan/pack       Role: Packaging, Warehouse, Admin
 { "expected_version": 6,
   "parcels": [ { "parcel_no": 1, "weight_kg": 0.46 }, { "parcel_no": 2, "weight_kg": 1.2 } ] }   // ĐỦ mọi kiện chưa niêm phong, mỗi kiện 1 lần
 ```
+
+> 🔄 **01/12/2026 — web không còn dùng route này** (chỉ còn một luồng: phiên đóng gói + nút "Đủ cả kiện"). Route giữ cho app mobile.
 
 Tự ghi quét `bypass` (đánh dấu "đóng nhanh"). Kiện lệch cân vẫn `held`. Bị chặn `409 PACKING_SCAN_REQUIRED` khi cài đặt `requireScan = true`. Sai danh sách cân → `400 PACKING_PACK_WEIGHTS_MISMATCH`.
 
@@ -738,14 +740,18 @@ Túi được chọn **khi đo hồ sơ SKU** (`PUT /product-master/:id/packagin
 GET /packing/settings     Role: Packaging, Warehouse, Store Owner, Admin
 PUT /packing/settings     Role: Store Owner, Admin      (field không gửi ⇒ giữ nguyên)
 { "expected_version": 2,
-  "abnormal_weight_threshold": 0.2,       // 0.01–1: ngưỡng lệch cân
+  "abnormal_weight_threshold": 0.2,       // 0.01–1: sai số theo tỷ lệ (CHỈ ADMIN đổi)
+  "weight_tolerance_min_g": 50,           // 0–5000, null = không đặt (CHỈ ADMIN đổi)
+  "weight_tolerance_max_g": 300,          // 1–100000, null = không đặt (CHỈ ADMIN đổi)
   "fragile_cushion_mm": 5,                // 0–50: đệm quanh hàng dễ vỡ (áp cho LẦN TÍNH TIẾP THEO)
-  "default_prefer": "fewest_parcels",     // | cheapest
+  "default_prefer": "fewest_parcels",     // | cheapest | lowest_total_vnd
   "max_parcels_per_order": 3,             // null = bỏ giới hạn
   "allow_reused_box_for_fragile": false,
   "require_scan": true,
   "guide_style_prompt": "- Giọng thân thiện..." } // 09/11: văn phong prompt AI hướng dẫn; null = khôi phục mặc định; ≤ 4000 ký tự
 ```
+
+**Sai số cân (01/12):** được lệch = ước tính × tỷ lệ, nâng lên mức ít nhất rồi hạ xuống mức nhiều nhất; đúng biên vẫn qua. Hiện khoảng cho qua bằng `parcels[].allowedWeightG` (g) BE trả, không tự tính lại ở FE (trừ bảng xem trước khi Admin đang sửa). 3 trường này chỉ Admin đổi: người khác gửi **giá trị khác** → `403 PACKING_TOLERANCE_ADMIN_ONLY` (gửi lại đúng giá trị cũ vẫn lưu được); ít nhất > nhiều nhất → `400 PACKING_TOLERANCE_INVALID`.
 
 `guide_style_prompt` chỉ thay **phần văn phong**. Phần lõi (giữ số bước, mỗi câu có SKU, không đổi vị trí, khuôn JSON) cố định trong code, nên sửa sai cũng không làm hỏng màn đóng gói (`parseGuide()` vẫn kiểm tra, sai thì dùng câu mẫu). GET trả `guideStylePrompt` (đã bù mặc định) và `guideStylePromptIsDefault`. Hướng dẫn đã lưu không tự viết lại, phải gọi viết lại hướng dẫn của kiện.
 

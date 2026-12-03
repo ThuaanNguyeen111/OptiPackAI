@@ -151,7 +151,7 @@ export class Shipment {
   // không có các field này → đọc như `carrier_kind = null` = không do hãng quản lý.
   // ---------------------------------------------------------------------------
 
-  /** 'live' = gọi API hãng (GHN/mock); null/'table' = tự giao hoặc hãng mẫu (bảng cước). */
+  /** 'live' = gọi API hãng (GHN / Ahamove / mock); null/'table' = hãng mẫu (bảng cước), Tiki tới lấy, hoặc vận đơn tự giao cũ (trước 01/12/2026). */
   @Prop({ type: String, default: null, enum: ['table', 'live', null] })
   carrier_kind?: 'table' | 'live' | null;
 
@@ -192,13 +192,9 @@ export class Shipment {
   cancelled_at?: Date | null;
 
   /**
-   * 29/10/2026 — shipper của shop (hỏa tốc tự giao): 1 tài khoản Shipping Coordinator. Có giá trị thì
-   * chỉ CHÍNH người này (hoặc Admin) bấm Giao thành công / Thất bại / Giao lại. Tên + SĐT là ảnh chụp
-   * lúc giao việc, gửi sang AURELLE để khách liên hệ.
+   * Người giao gửi sang AURELLE để khách liên hệ. 01/12/2026 — bỏ shop tự giao: là TÀI XẾ của hãng
+   * (Ahamove báo qua webhook / đồng bộ), không còn gán shipper là nhân viên shop (`shipper_id` đã bỏ).
    */
-  @Prop({ type: SchemaTypes.ObjectId, default: null })
-  shipper_id?: Types.ObjectId | null;
-
   @Prop({ type: String, default: null })
   shipper_name?: string | null;
 
@@ -217,8 +213,6 @@ ShipmentSchema.index({ status: 1, updated_at: -1 });
 // Bảng kê chuyến (documents/manifest/:tripCode) + lọc theo hãng.
 ShipmentSchema.index({ trip_code: 1 }, { partialFilterExpression: { trip_code: { $type: 'string' } } });
 ShipmentSchema.index({ carrier_code: 1, created_at: -1 });
-// 10/11/2026 — "Việc của tôi" của shipper trên app (GET /shipments?shipper_id=me&status=…).
-ShipmentSchema.index({ shipper_id: 1, status: 1, updated_at: -1 }, { partialFilterExpression: { shipper_id: { $type: 'objectId' } } });
 // C5 — webhook GHN tìm vận đơn theo mã hãng của từng kiện.
 ShipmentSchema.index(
   { 'carrier_parcels.carrier_order_code': 1 },

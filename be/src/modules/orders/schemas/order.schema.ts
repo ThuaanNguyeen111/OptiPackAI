@@ -192,7 +192,7 @@ export class Order {
 
   /**
    * 29/10/2026 — cách giao khách chọn trên sàn. Chỉ AURELLE có (`delivery_option` của Open API):
-   * `express` = giao hỏa tốc, shop tự giao, hẹn khách `promised_delivery_at` (giờ đặt + 3 giờ).
+   * `express` = giao hỏa tốc qua Ahamove (01/12/2026, trước là shop tự giao), hẹn khách `promised_delivery_at` (giờ đặt + 3 giờ).
    * Lazada và đơn cũ = `standard` (đơn Lazada vẫn đánh dấu hỏa tốc tay ở cấp nhóm như trước).
    */
   @Prop({ type: String, enum: ['standard', 'express'], default: 'standard' })

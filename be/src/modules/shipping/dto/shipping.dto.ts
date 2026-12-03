@@ -76,13 +76,13 @@ export class CarrierServiceDto {
 }
 
 export class CreateCarrierDto {
-  @ApiProperty({ example: 'SAMPLE-EXPRESS' })
+  @ApiProperty({ example: 'VTP' })
   @Matches(/^[A-Z0-9_-]{2,30}$/, {
     message: 'code chỉ gồm A-Z, 0-9, _ và -, dài 2-30 ký tự',
   })
   code!: string;
 
-  @ApiProperty({ example: 'Hãng mẫu Nhanh' })
+  @ApiProperty({ example: 'Viettel Post' })
   @IsString()
   @MinLength(1)
   @MaxLength(80)

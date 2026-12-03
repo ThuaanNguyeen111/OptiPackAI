@@ -1,5 +1,6 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, SchemaTypes, Types } from 'mongoose';
+import { SOLVE_PREFERENCES, type SolvePreference } from '../solver/types';
 
 export const GUIDE_STYLE_PROMPT_MAX_LENGTH = 4000;
 
@@ -23,12 +24,18 @@ export class PackingSettings {
   /** Lệch cân thật so với ước tính (tỷ lệ, 0.2 = 20%) vượt mức này → kiện bị giữ chờ xem lại. */
   @Prop({ type: Number, required: true, min: 0.01, max: 1 }) abnormal_weight_threshold!: number;
 
+  /** (01/12/2026) Được lệch ÍT NHẤT bấy nhiêu gam (đỡ cho kiện nhẹ). null = không đặt. Chỉ Admin chỉnh. */
+  @Prop({ type: Number, default: null, min: 0, max: 5000 }) weight_tolerance_min_g?: number | null;
+
+  /** (01/12/2026) Được lệch NHIỀU NHẤT bấy nhiêu gam (siết kiện nặng). null = không đặt. Chỉ Admin chỉnh. */
+  @Prop({ type: Number, default: null, min: 1, max: 100000 }) weight_tolerance_max_g?: number | null;
+
   /** Đệm quanh món dễ vỡ (mm mỗi phía) khi tính phương án. */
   @Prop({ type: Number, required: true, min: 0, max: 50 }) fragile_cushion_mm!: number;
 
   /** Mục tiêu mặc định khi tự tính (người dùng vẫn chọn khác được lúc tính lại). */
-  @Prop({ type: String, required: true, enum: ['fewest_parcels', 'cheapest'] })
-  default_prefer!: 'fewest_parcels' | 'cheapest';
+  @Prop({ type: String, required: true, enum: SOLVE_PREFERENCES })
+  default_prefer!: SolvePreference;
 
   /** Số kiện tối đa mỗi đơn; vượt → duyệt phải ghi lý do. null = không giới hạn. */
   @Prop({ type: Number, default: null, min: 1 }) max_parcels_per_order!: number | null;

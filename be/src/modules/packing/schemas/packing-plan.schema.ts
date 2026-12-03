@@ -4,6 +4,7 @@ import {
   BoxDimensionsMm,
   BoxDimensionsMmSchema,
 } from '../../packaging-materials/schemas/box-dimensions.schema';
+import { SOLVE_PREFERENCES, type SolvePreference } from '../solver/types';
 
 /**
  * ===================================================================
@@ -284,7 +285,7 @@ export const PlanBoxComparisonRowSchema = SchemaFactory.createForClass(PlanBoxCo
  */
 @Schema({ _id: false })
 export class PlanBoxComparison {
-  @Prop({ type: String, required: true, enum: ['fewest_parcels', 'cheapest'] }) prefer!: 'fewest_parcels' | 'cheapest';
+  @Prop({ type: String, required: true, enum: SOLVE_PREFERENCES }) prefer!: SolvePreference;
   @Prop({ type: PlanBoxComparisonWeightsSchema, required: true }) weights!: PlanBoxComparisonWeights;
   @Prop({ type: [PlanBoxComparisonRowSchema], default: [] }) rows!: PlanBoxComparisonRow[];
   /** false = điểm tổng ngược thứ hạng ở ít nhất 1 cặp (điểm chỉ tham khảo). */
@@ -419,12 +420,44 @@ export class PlanOrder {
 }
 export const PlanOrderSchema = SchemaFactory.createForClass(PlanOrder);
 
+/** AOFP-352 — ảnh chụp hình cơ bản lúc tính kế hoạch. */
+@Schema({ _id: false })
+export class PlanItemPrimitive {
+  @Prop({ type: String, required: true }) shape!: string;
+  @Prop({ type: Number, default: null }) corner_radius_pct!: number | null;
+  @Prop({ type: Number, default: null }) cap_height_pct!: number | null;
+  @Prop({ type: Number, default: null }) shoulder_pct!: number | null;
+  @Prop({ type: Number, default: null }) neck_height_pct!: number | null;
+  @Prop({ type: Number, default: null }) neck_diameter_pct!: number | null;
+  @Prop({ type: Number, default: null }) crimp_pct!: number | null;
+  @Prop({ type: String, required: true }) body_color!: string;
+  @Prop({ type: String, default: null }) cap_color!: string | null;
+  @Prop({ type: String, default: null }) finish!: string | null;
+  @Prop({ type: String, default: null }) closure!: string | null;
+}
+export const PlanItemPrimitiveSchema = SchemaFactory.createForClass(PlanItemPrimitive);
+
+/** AOFP-352 — ảnh chụp mô hình 3D lúc tính kế hoạch: thay/ngừng dùng mô hình sau đó không đổi hình kế hoạch cũ. */
+@Schema({ _id: false })
+export class PlanItemModel {
+  @Prop({ type: String, required: true }) id!: string;
+  @Prop({ type: Number, required: true }) version!: number;
+  @Prop({ type: String, required: true }) source!: string;
+  @Prop({ type: String, required: true }) kind!: string;
+  @Prop({ type: String, default: null }) url!: string | null;
+  @Prop({ type: Boolean, default: false }) auto_fold!: boolean;
+  @Prop({ type: PlanItemPrimitiveSchema, default: null }) primitive!: PlanItemPrimitive | null;
+}
+export const PlanItemModelSchema = SchemaFactory.createForClass(PlanItemModel);
+
 @Schema({ _id: false })
 export class PlanItemProfile {
   @Prop({ required: true }) sku!: string;
   @Prop({ type: String, default: null }) product_category!: string | null;
   @Prop({ type: String, default: null }) zip_bag_code!: string | null;
   @Prop({ type: Boolean, default: false }) zip_bag_folded!: boolean;
+  /** AOFP-352 — null ở kế hoạch tính trước khi có thư viện mô hình (FE rơi về bảng theo loại). */
+  @Prop({ type: PlanItemModelSchema, default: null }) model!: PlanItemModel | null;
 }
 export const PlanItemProfileSchema = SchemaFactory.createForClass(PlanItemProfile);
 
@@ -471,8 +504,8 @@ export const PlanIssueSchema = SchemaFactory.createForClass(PlanIssue);
 /** Nhật ký thao tác phiên đóng gói không thuộc kiện/sự cố riêng (05/10/2026). */
 @Schema({ _id: false })
 export class PlanActivity {
-  @Prop({ type: String, required: true, enum: ['start', 'unscan', 'assign', 'finish', 'unseal', 'undo_approve', 'box_source'] })
-  kind!: 'start' | 'unscan' | 'assign' | 'finish' | 'unseal' | 'undo_approve' | 'box_source';
+  @Prop({ type: String, required: true, enum: ['start', 'unscan', 'assign', 'finish', 'unseal', 'undo_approve', 'box_source', 'confirm_all'] })
+  kind!: 'start' | 'unscan' | 'assign' | 'finish' | 'unseal' | 'undo_approve' | 'box_source' | 'confirm_all';
   @Prop({ type: Number, default: null }) parcel_no!: number | null;
   @Prop({ required: true }) detail!: string;
   @Prop({ type: String, default: null }) reason!: string | null;
@@ -486,8 +519,8 @@ export const PlanActivitySchema = SchemaFactory.createForClass(PlanActivity);
 @Schema({ _id: false })
 export class PlanSolverOptions {
   @Prop({ type: [String], default: [] }) exclude_box_codes!: string[];
-  @Prop({ type: String, required: true, enum: ['fewest_parcels', 'cheapest'] })
-  prefer!: 'fewest_parcels' | 'cheapest';
+  @Prop({ type: String, required: true, enum: SOLVE_PREFERENCES })
+  prefer!: SolvePreference;
   /** Đệm hàng dễ vỡ (mm) dùng lúc tính — mọi lần dựng lại món của kế hoạch PHẢI dùng đúng số này. */
   @Prop({ type: Number, default: 5 }) fragile_cushion_mm!: number;
 }

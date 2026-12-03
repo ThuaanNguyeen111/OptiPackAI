@@ -661,7 +661,7 @@ Hai phần **bổ sung cho nhau, không mâu thuẫn** — làm song song nên c
 7. **Chặn nút G1** (`deliver`/`fail`/`retry`) với vận đơn GHN → `409 SHIPMENT_MANAGED_BY_CARRIER`; trạng thái đến từ C5.
 
 **Ví dụ một nhóm đơn 2 kiện:**
-- Hôm nay: quote trả `SAMPLE-ECONOMY/STANDARD` (số mẫu) → `POST /shipments/batch` → vận đơn `SHP-261013-A1B2C3`, nhãn in mã đó, không gọi GHN.
+- (Ví dụ cũ — hãng mẫu `SAMPLE-*` đã bỏ 02/12/2026) Trước đây: quote trả `SAMPLE-ECONOMY/STANDARD` (số mẫu) → `POST /shipments/batch` → vận đơn `SHP-261013-A1B2C3`, nhãn in mã đó, không gọi GHN.
 - Sau C4: quote trả thêm `GHN/2 = 20.900 + 34.100 = 55.000đ` → chọn GHN → 2 đơn GHN (`client_order_code` `SHP-261013-A1B2C3-1`, `-2`) → nhãn in 2 mã GHN → vận đơn `awaiting_pickup` → C5 cập nhật tiếp.
 
 ### 9.4. Đã chốt (14/10/2026)
@@ -812,7 +812,7 @@ Ghi chú nút trên UI: **"Mô phỏng GHN: …"** (để không hiểu nhầm s
 | Mã | HTTP | Khi nào |
 |---|---|---|
 | `SHP_MANAGED_BY_CARRIER` | 409 | Bấm nút G1 (giao/thất bại/giao lại) trên vận đơn GHN |
-| `SHP_NOT_CARRIER_SHIPMENT` | 400 | Thao tác hãng trên vận đơn tự giao / hãng mẫu |
+| `SHP_NOT_CARRIER_SHIPMENT` | 400 | Thao tác hãng trên vận đơn không qua hãng API (hãng mẫu / Tiki tới lấy) |
 | `SHP_CARRIER_NOT_BOOKED` | 409 | In nhãn GHN / mô phỏng / đồng bộ khi chưa kiện nào có mã GHN |
 | `SHP_CARRIER_CANCEL_NOT_ALLOWED` | 409 | Huỷ khi đã qua "chờ lấy hàng" |
 | `SHP_CARRIER_CANCEL_REJECTED` | 409 | GHN từ chối huỷ |

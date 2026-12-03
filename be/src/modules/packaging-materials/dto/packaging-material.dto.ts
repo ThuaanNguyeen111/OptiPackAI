@@ -1,7 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { PACKAGING_MATERIAL_KINDS, type PackagingMaterialKind } from '../schemas/packaging-material.schema';
-import { IsMongoId, ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, ValidateNested, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsMongoId, ValidateIf, ValidateNested, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
 import { SupplierReceiptEvidenceDto } from '../../receipt-ocr/dto/supplier-receipt-evidence.dto';
 import { STOCK_POOLS, type StockPool } from '../schemas/packaging-stock.schema';
 
@@ -52,10 +52,10 @@ export class PurchasePackagingDto extends SupplierReceiptEvidenceDto {
 export class PackagingInspectionLineDto {
   @ApiProperty({ example: 'CTN-009' }) @IsString() @MaxLength(20) material_code!: string;
   @ApiProperty({ example: 1 }) @IsInt() @Min(1) @Max(1000) quantity!: number;
-  @ApiProperty({ enum: ['A', 'B', 'C'], description: 'A: giao lại được · B: chỉ dùng nội bộ · C: tái chế/bỏ' }) @IsIn(['A', 'B', 'C']) grade!: 'A' | 'B' | 'C';
+  @ApiProperty({ enum: ['A', 'B', 'C'], description: 'A: dùng lại được (nhập vào tồn) · C: không dùng được (bỏ). Web chỉ gửi A/C; B (dùng nội bộ) còn nhận cho app mobile' }) @IsIn(['A', 'B', 'C']) grade!: 'A' | 'B' | 'C';
   @ApiPropertyOptional({ example: 1, description: 'Số lần đã tái sử dụng ghi trên nắp thùng (R1, R2...). Không ghi = 0' })
   @IsOptional() @IsInt() @Min(0) @Max(50) reuse_cycle_seen?: number;
-  @ApiPropertyOptional({ example: true, description: 'BẮT BUỘC true để nhận hạng A — nhãn cũ chứa tên/SĐT/địa chỉ khách trước' })
+  @ApiPropertyOptional({ example: true, description: 'BẮT BUỘC true khi dùng lại được (A) — nhãn cũ chứa tên/SĐT/địa chỉ khách trước' })
   @IsOptional() @IsBoolean() old_label_removed?: boolean;
 
   @ApiPropertyOptional({ description: 'AOFP-373 — kho nhận/xuất vật tư. Bỏ trống chỉ được khi hệ thống có đúng 1 kho đang dùng.' })
@@ -85,6 +85,34 @@ export class MaterialsUsedListDto {
   @ApiPropertyOptional({ type: [MaterialUsedDto] })
   @IsOptional() @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => MaterialUsedDto)
   materials_used?: MaterialUsedDto[];
+}
+
+/** 27/11/2026 — gắn mô hình 3D (thư viện /product-models) cho vật tư; null = về hình mặc định. */
+export class SetMaterialModelDto {
+  @ApiProperty({ nullable: true, example: '665f1c2e9b1e8a0012345678' })
+  @ValidateIf((_o, v) => v !== null)
+  @IsMongoId({ message: 'model_id không hợp lệ' })
+  model_id!: string | null;
+}
+
+/** 27/11/2026 — cấu hình hình 3D của một mã vật tư (màu, độ đục túi zip, gập, chuyển động, tốc độ). */
+export class SetMaterialLookDto {
+  @ApiProperty({ nullable: true, example: '#b98a55' })
+  @ValidateIf((_o, v) => v !== null)
+  @Matches(/^#[0-9a-fA-F]{6}$/, { message: 'color phải dạng #rrggbb' })
+  color!: string | null;
+
+  @ApiProperty({ nullable: true, example: 0.4 })
+  @ValidateIf((_o, v) => v !== null)
+  @IsNumber() @Min(0.1) @Max(1)
+  opacity!: number | null;
+
+  @ApiProperty() @IsBoolean() fold!: boolean;
+  @ApiProperty() @IsBoolean() animate!: boolean;
+
+  @ApiProperty({ example: 1 })
+  @IsNumber() @Min(0.25) @Max(3)
+  speed!: number;
 }
 
 /** AOFP-373 — chuyển vật tư giữa 2 kho (không phiếu NCC; tổng tồn không đổi). */

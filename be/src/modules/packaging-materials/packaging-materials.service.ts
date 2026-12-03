@@ -5,6 +5,10 @@ import { ClientSession, Connection, Model, Types } from 'mongoose';
 import { AppException } from '../../common/exceptions/app-exception';
 import { PackagingMaterial, PackagingMaterialDocument, usableStock } from './schemas/packaging-material.schema';
 import { PackagingMovement, PackagingMovementDocument } from './schemas/packaging-movement.schema';
+import { MaterialLook, type MaterialLookKind } from './schemas/material-look.schema';
+import type { SetMaterialLookDto } from './dto/packaging-material.dto';
+import { ProductModel } from '../product-models/schemas/product-model.schema';
+import { toSnapshot, type ModelSnapshot, type ProductModelLean } from '../product-models/product-models.service';
 import {
   CreatePackagingMaterialDto, InternalUseDto, PackagingInspectionLineDto, PurchasePackagingDto, TransferPackagingDto, UpdatePackagingMaterialDto,
 } from './dto/packaging-material.dto';
@@ -109,6 +113,17 @@ export interface WasteResult {
   stock: { code: string; name: string; before: number; after: number; reorderLevel: number } | null;
 }
 
+export interface MaterialLookRow {
+  code: string;
+  kind: MaterialLookKind;
+  material_type: string | null;
+  color: string | null;
+  opacity: number | null;
+  fold: boolean;
+  animate: boolean;
+  speed: number;
+}
+
 @Injectable()
 export class PackagingMaterialsService {
   constructor(
@@ -119,6 +134,10 @@ export class PackagingMaterialsService {
     @Optional() private readonly stockAlerts?: PackagingStockAlertService,
     // 11/11/2026 — ảnh phiếu NCC + OCR đối chiếu. @Optional để spec cũ không vỡ.
     @Optional() private readonly receiptOcr?: ReceiptOcrService,
+    // 27/11/2026 — đọc thư viện mô hình 3D để gắn hình cho vật tư. @Optional để spec cũ không vỡ.
+    @Optional() @InjectModel(ProductModel.name) private readonly productModelModel?: Model<ProductModel>,
+    // 27/11/2026 — cấu hình hình 3D theo mã. @Optional để spec cũ không vỡ.
+    @Optional() @InjectModel(MaterialLook.name) private readonly lookModel?: Model<MaterialLook>,
     // AOFP-373 — tồn theo kho. @Optional: spec cũ không có ledger thì đọc/ghi tổng trên danh mục.
     @Optional() private readonly ledger?: PackagingStockLedger,
   ) {}
@@ -171,6 +190,63 @@ export class PackagingMaterialsService {
     const m = await this.materialModel.findOne({ code });
     if (!m) this.fail(E.NOT_FOUND, `Không tìm thấy vật liệu "${code}".`, HttpStatus.NOT_FOUND);
     return m;
+  }
+
+  /**
+   * 27/11/2026 — gắn / bỏ mô hình 3D cho vật tư (thùng, túi niêm phong, vật liệu chống sốc).
+   * Chỉ là hình hiển thị trong hướng dẫn đóng gói; engine chọn thùng không đọc trường này.
+   */
+  async setModel(code: string, modelId: string | null): Promise<PackagingMaterialDocument> {
+    const material = await this.get(code);
+    let id: Types.ObjectId | null = null;
+    if (modelId) {
+      id = new Types.ObjectId(modelId);
+      const model = await this.models().exists({ _id: id, status: 'active' });
+      if (!model) this.fail(E.MODEL_NOT_USABLE, 'Mô hình 3D không tồn tại hoặc đã ngừng dùng.', HttpStatus.BAD_REQUEST);
+      // Chỉ nhận mô hình vật tư cùng loại (thùng ↔ thùng…) — mô hình áo / giày không thay được hình thùng.
+      const fits = await this.models().exists({ _id: id, used_for: 'material', material_kind: material.kind });
+      if (!fits) this.fail(E.MODEL_NOT_USABLE, 'Chỉ gắn được mô hình vật tư cùng loại với mã này.', HttpStatus.BAD_REQUEST);
+    }
+    return (await this.materialModel.findOneAndUpdate({ code }, { $set: { model_id: id } }, { returnDocument: 'after' })) ?? (await this.get(code));
+  }
+
+  /** Bảng mã vật tư → ảnh chụp mô hình 3D hiện tại, cho màn hướng dẫn đóng gói và trang vật liệu. */
+  async modelMap(): Promise<{ code: string; kind: string; material_type: string | null; model: ModelSnapshot & { name: string } }[]> {
+    const rows = await this.materialModel.find({ model_id: { $ne: null } }, { code: 1, kind: 1, material_type: 1, model_id: 1 }).lean();
+    const ids = rows.map((r) => r.model_id).filter((x): x is Types.ObjectId => x != null);
+    const models = await this.models().find({ _id: { $in: ids } }).lean<ProductModelLean[]>();
+    const byId = new Map(models.map((m) => [m._id.toString(), m]));
+    return rows.flatMap((r) => {
+      const m = r.model_id ? byId.get(r.model_id.toString()) : undefined;
+      return m ? [{ code: r.code, kind: r.kind, material_type: r.material_type ?? null, model: { ...toSnapshot(m), name: m.name } }] : [];
+    });
+  }
+
+  /** 27/11/2026 — cấu hình hình 3D đã lưu của mọi mã (thiếu = mặc định). */
+  async looks(): Promise<MaterialLookRow[]> {
+    const rows = await this.looks_().find({}).lean();
+    return rows.map((r) => ({
+      code: r.code, kind: r.kind, material_type: r.material_type ?? null,
+      color: r.color ?? null, opacity: r.opacity ?? null, fold: r.fold, animate: r.animate, speed: r.speed,
+    }));
+  }
+
+  /** Lưu cấu hình hình 3D cho mã thùng / túi niêm phong / chống sốc (packaging_materials) hoặc túi zip (packaging_bags). */
+  async setLook(code: string, dto: SetMaterialLookDto): Promise<MaterialLookRow> {
+    let kind: MaterialLookKind;
+    let materialType: string | null = null;
+    const material = await this.materialModel.findOne({ code }, { kind: 1, material_type: 1 }).lean();
+    if (material) {
+      kind = material.kind;
+      materialType = material.material_type ?? null;
+    } else if (await this.connection.collection('packaging_bags').findOne({ code }, { projection: { _id: 1 } })) {
+      kind = 'zip';
+    } else {
+      this.fail(E.NOT_FOUND, `Không tìm thấy vật liệu "${code}".`, HttpStatus.NOT_FOUND);
+    }
+    const set = { kind, material_type: materialType, color: dto.color, opacity: dto.opacity, fold: dto.fold, animate: dto.animate, speed: dto.speed };
+    await this.looks_().updateOne({ code }, { $set: set }, { upsert: true });
+    return { code, ...set };
   }
 
   async update(code: string, dto: UpdatePackagingMaterialDto): Promise<PackagingMaterialDocument> {
@@ -521,23 +597,23 @@ export class PackagingMaterialsService {
         continue;
       }
       if (line.grade === 'C') {
-        await this.record(m.code, 'discarded', 'discard', line.quantity, 0, 'return_request', returnRequestId, 'Hạng C — tái chế/loại bỏ', actorId, session);
-        out.push({ line, recoveredToReuse: false, outcome: 'Hạng C — tái chế/loại bỏ' });
+        await this.record(m.code, 'discarded', 'discard', line.quantity, 0, 'return_request', returnRequestId, 'Không dùng lại được — loại bỏ', actorId, session);
+        out.push({ line, recoveredToReuse: false, outcome: 'Không dùng lại được — loại bỏ' });
         continue;
       }
-      if (!m.reusable) this.fail(E.NOT_REUSABLE, `Vật liệu "${m.code}" không tái sử dụng được — không xếp hạng A.`, HttpStatus.BAD_REQUEST);
+      if (!m.reusable) this.fail(E.NOT_REUSABLE, `Vật liệu "${m.code}" không tái sử dụng được — đánh dấu không dùng lại được.`, HttpStatus.BAD_REQUEST);
       // Nhãn cũ có tên/SĐT/địa chỉ khách trước — dùng lại mà còn nhãn là lộ dữ liệu cá nhân.
       if (line.old_label_removed !== true) {
-        this.fail(E.OLD_LABEL_NOT_REMOVED, `"${m.code}": phải gỡ/che nhãn vận chuyển cũ trước khi xếp hạng A.`, HttpStatus.BAD_REQUEST);
+        this.fail(E.OLD_LABEL_NOT_REMOVED, `"${m.code}": phải gỡ/che nhãn vận chuyển cũ trước khi nhập lại tồn.`, HttpStatus.BAD_REQUEST);
       }
       if ((line.reuse_cycle_seen ?? 0) >= m.max_reuse_cycles) {
-        await this.record(m.code, 'discarded', 'discard', line.quantity, 0, 'return_request', returnRequestId, 'Quá số lần tái sử dụng — tự hạ hạng C', actorId, session);
-        out.push({ line, recoveredToReuse: false, outcome: `Đã dùng ${String(line.reuse_cycle_seen)}/${String(m.max_reuse_cycles)} lần — tự hạ hạng C` });
+        await this.record(m.code, 'discarded', 'discard', line.quantity, 0, 'return_request', returnRequestId, 'Quá số lần tái sử dụng — loại bỏ', actorId, session);
+        out.push({ line, recoveredToReuse: false, outcome: `Đã dùng ${String(line.reuse_cycle_seen)}/${String(m.max_reuse_cycles)} lần — loại bỏ` });
         continue;
       }
       await this.putInto(session, m, warehouseId, 'qty_reused', line.quantity);
-      await this.record(m.code, 'reused', 'recover', line.quantity, 0, 'return_request', returnRequestId, `Thu hồi hạng A (đã dùng ${String(line.reuse_cycle_seen ?? 0)} lần)`, actorId, session, warehouseId);
-      out.push({ line, recoveredToReuse: true, outcome: 'Hạng A — vào kho tái sử dụng' });
+      await this.record(m.code, 'reused', 'recover', line.quantity, 0, 'return_request', returnRequestId, 'Thu hồi — dùng lại được', actorId, session, warehouseId);
+      out.push({ line, recoveredToReuse: true, outcome: 'Dùng lại được — đã nhập vào tồn' });
     }
     return out;
   }
@@ -553,6 +629,16 @@ export class PackagingMaterialsService {
       material_code: code, condition, type, delta, saving_vnd: saving, ref_type: refType, ref_id: refId, note, actor_id: actorId,
       warehouse_id: warehouseId, created_at: new Date(),
     }], { session });
+  }
+
+  private looks_(): Model<MaterialLook> {
+    if (!this.lookModel) throw new Error('MaterialLook chưa được đăng ký trong PackagingMaterialsModule.');
+    return this.lookModel;
+  }
+
+  private models(): Model<ProductModel> {
+    if (!this.productModelModel) throw new Error('ProductModel chưa được đăng ký trong PackagingMaterialsModule.');
+    return this.productModelModel;
   }
 
   // ------------------------------------------------- tồn theo kho (AOFP-373)

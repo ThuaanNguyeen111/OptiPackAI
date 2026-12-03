@@ -137,12 +137,12 @@ const SETTINGS_REASONS: Record<string, { label: string; message: (n: number) => 
 /** (21/10/2026) Thùng tái sử dụng bị thay bằng thùng mới — gắn với khâu nhận hàng hoàn. */
 const BOX_SOURCE_SUGGESTIONS: Record<string, { label: string; message: (box: string, n: number) => string }> = {
   REUSED_BOX_WORN: {
-    label: 'Siết xếp hạng A khi kiểm hàng hoàn',
-    message: (box, n) => `Thùng tái sử dụng ${box} bị thay bằng thùng mới ${String(n)} lần vì móp/yếu — thùng như vậy nên xếp hạng B.`,
+    label: 'Kiểm kỹ thùng hàng hoàn trước khi cho dùng lại',
+    message: (box, n) => `Thùng tái sử dụng ${box} bị thay bằng thùng mới ${String(n)} lần vì móp/yếu — thùng như vậy nên đánh giá là không dùng lại được.`,
   },
   REUSED_BOX_DIRTY: {
-    label: 'Siết xếp hạng A khi kiểm hàng hoàn',
-    message: (box, n) => `Thùng tái sử dụng ${box} bị thay ${String(n)} lần vì bẩn/ẩm — kiểm kỹ trước khi xếp hạng A.`,
+    label: 'Kiểm kỹ thùng hàng hoàn trước khi cho dùng lại',
+    message: (box, n) => `Thùng tái sử dụng ${box} bị thay ${String(n)} lần vì bẩn/ẩm — kiểm kỹ trước khi đánh giá là dùng lại được.`,
   },
   OLD_LABEL_NOT_CLEAN: {
     label: 'Siết bước gỡ nhãn cũ',

@@ -17,6 +17,7 @@ import {
 } from './packing-session.service';
 import type { BoxSourcePlan } from './utils/box-source.util';
 import { PackingSettingsService, type ActivePackingSettings } from './packing-settings.service';
+import { allowedWeightRangeG, type WeightRangeG } from './utils/weight-tolerance.util';
 import { PackingReportService, type PackingReport } from './packing-report.service';
 import { PackingFeedbackService, type FeedbackReport } from './packing-feedback.service';
 import { PackerAssignmentService } from './packer-assignment.service';
@@ -26,7 +27,7 @@ import { PackingQueueService, type GroupQueueInfo } from './packing-queue.servic
 import { averageFill } from './utils/stock-suggestion.util';
 import { billableWeightG, DEFAULT_CHARGE_RULE } from './solver/objective';
 import { kgToGCeil } from '../../common/utils/units';
-import type { PackingPlanDocument, PlanBoxComparison, PlanProofLabel } from './schemas/packing-plan.schema';
+import type { PackingPlanDocument, PlanBoxComparison, PlanItemModel, PlanProofLabel } from './schemas/packing-plan.schema';
 import {
   ApprovePlanDto,
   ChangeBoxDto,
@@ -56,6 +57,7 @@ import {
 } from './dto/packing-session.dto';
 import { Features } from '../role-permissions/feature-scope';
 import { placementLayers } from '../packaging/engine/packing-guide';
+import { type SolvePreference } from './solver/types';
 
 interface DimsResponse {
   lengthMm: number;
@@ -82,7 +84,7 @@ export interface BoxSourcesResponse {
 
 /** (05/11/2026) Bảng so sánh thùng của 1 kiện — "vì sao thùng này mà không phải thùng khác". */
 export interface BoxComparisonResponse {
-  prefer: 'fewest_parcels' | 'cheapest';
+  prefer: SolvePreference;
   /** Trọng số điểm tổng (tổng = 1). */
   weights: { billable: number; packaging: number; fill: number; handling: number };
   /** Thùng dùng được theo thứ hạng (rank 1 = tốt nhất theo luật bậc), sau đó thùng không dùng được. */
@@ -257,6 +259,8 @@ export interface PackingPlanResponse {
     manualLayout: boolean;
     itemsWeightG: number;
     estimatedWeightG: number;
+    /** Cân được cho qua theo cài đặt đang dùng (g); null = không có cân ước tính. */
+    allowedWeightG: WeightRangeG | null;
     volumetricWeightG: number;
     /**
      * AOFP-357 — cân tính cước (g) = max(cân thật nếu đã cân, không thì ước tính; cân quy đổi),
@@ -325,6 +329,8 @@ export interface PackingPlanResponse {
     productCategory: string | null;
     zipBagCode: string | null;
     zipBagFolded: boolean;
+    /** AOFP-352 — ảnh chụp mô hình 3D lúc tính kế hoạch; null = kế hoạch cũ, FE dùng mô hình theo loại. */
+    model: PlanItemModel | null;
   }[];
   adjustments: { kind: string; detail: string; reason: string; note: string | null; at: Date; skus: string[]; boxCodes: string[]; oldBoxOutcome: 'unused' | 'damaged' | null; wasteCostVnd: number }[];
   issues: {
@@ -506,6 +512,7 @@ export function toPlanResponse(
       manualLayout: p.manual_layout,
       itemsWeightG: p.items_weight_g,
       estimatedWeightG: p.estimated_weight_g,
+      allowedWeightG: null,
       volumetricWeightG: p.volumetric_weight_g,
       billableWeightG: billableWeightG(
         p.actual_weight_kg !== null ? kgToGCeil(p.actual_weight_kg) : p.estimated_weight_g,
@@ -597,6 +604,7 @@ export function toPlanResponse(
       productCategory: i.product_category,
       zipBagCode: i.zip_bag_code,
       zipBagFolded: i.zip_bag_folded,
+      model: i.model ?? null,
     })),
     adjustments: plan.adjustments.map((a) => ({
       kind: a.kind,
@@ -714,13 +722,29 @@ export class PackingPlanController {
     private readonly planService: PackingPlanService,
     private readonly sessionService: PackingSessionService,
     private readonly packerAssignment: PackerAssignmentService,
+    private readonly settingsService: PackingSettingsService,
   ) {}
 
+  /** Mọi response kế hoạch đi qua đây để kiện nào cũng kèm khoảng cân cho qua. */
+  private async present(
+    ...args: Parameters<typeof toPlanResponse>
+  ): Promise<PackingPlanResponse> {
+    const response = toPlanResponse(...args);
+    const settings = await this.settingsService.get();
+    return {
+      ...response,
+      parcels: response.parcels.map((parcel) => ({
+        ...parcel,
+        allowedWeightG: allowedWeightRangeG(parcel.estimatedWeightG, settings),
+      })),
+    };
+  }
+
   /** Trạng thái đóng gói chỉ ghi trong OptiPack (quyết định 10/10/2026). */
-  private toSessionResponse(
+  private async toSessionResponse(
     result: SessionResult,
-  ): { plan: PackingPlanResponse; completed: boolean } {
-    return { plan: toPlanResponse(result.plan), completed: result.completed };
+  ): Promise<{ plan: PackingPlanResponse; completed: boolean }> {
+    return { plan: await this.present(result.plan), completed: result.completed };
   }
 
   @Get()
@@ -739,7 +763,7 @@ export class PackingPlanController {
       this.planService.isProfileStale(plan),
       this.planService.catalogChanges(plan),
     ]);
-    return { plan: toPlanResponse(plan, profileStale, catalogChanges) };
+    return { plan: await this.present(plan, profileStale, catalogChanges) };
   }
 
   @Get('replacement-warehouses')
@@ -757,7 +781,7 @@ export class PackingPlanController {
   })
   async boxSources(@Param('groupId') groupId: string): Promise<BoxSourcesResponse> {
     const preview = await this.sessionService.boxSourcePreview(groupId);
-    const full = toPlanResponse(preview.plan);
+    const full = await this.present(preview.plan);
     const overrideOf = new Map(full.parcels.map((p) => [p.parcelNo, p.boxSourceOverride]));
     return {
       orderGroupId: full.orderGroupId,
@@ -780,7 +804,7 @@ export class PackingPlanController {
   ): Promise<{ plan: PackingPlanResponse }> {
     const { plan, tasks } = await this.planService.recompute(groupId, dto);
     this.planService.runCpSatInBackground(tasks);
-    return { plan: toPlanResponse(plan) };
+    return { plan: await this.present(plan) };
   }
 
   @Post('approve')
@@ -792,7 +816,7 @@ export class PackingPlanController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<{ plan: PackingPlanResponse }> {
     return {
-      plan: toPlanResponse(
+      plan: await this.present(
         await this.planService.approve(groupId, dto.expected_version, user.userId, dto.override_reason),
       ),
     };
@@ -806,7 +830,7 @@ export class PackingPlanController {
     @Body() dto: VersionedDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<{ plan: PackingPlanResponse }> {
-    return { plan: toPlanResponse(await this.planService.undoApprove(groupId, dto.expected_version, user.userId)) };
+    return { plan: await this.present(await this.planService.undoApprove(groupId, dto.expected_version, user.userId)) };
   }
 
   @Post('reject')
@@ -821,7 +845,7 @@ export class PackingPlanController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<{ plan: PackingPlanResponse }> {
     return {
-      plan: toPlanResponse(
+      plan: await this.present(
         await this.planService.reject(groupId, dto.expected_version, dto.reason, dto.note, user.userId, dto.owner_id),
       ),
     };
@@ -838,7 +862,7 @@ export class PackingPlanController {
     @Body() dto: BackToPickingDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<{ plan: PackingPlanResponse }> {
-    return { plan: toPlanResponse(await this.planService.backToPicking(groupId, dto, user.userId)) };
+    return { plan: await this.present(await this.planService.backToPicking(groupId, dto, user.userId)) };
   }
 
   @Post('manual')
@@ -852,7 +876,7 @@ export class PackingPlanController {
     @Body() dto: ManualPackDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<{ plan: PackingPlanResponse }> {
-    return { plan: toPlanResponse(await this.planService.manualPack(groupId, dto, user.userId)) };
+    return { plan: await this.present(await this.planService.manualPack(groupId, dto, user.userId)) };
   }
 
   @Post('parcels/:parcelNo/change-box')
@@ -864,7 +888,7 @@ export class PackingPlanController {
     @Body() dto: ChangeBoxDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<{ plan: PackingPlanResponse }> {
-    return { plan: toPlanResponse(await this.planService.changeBox(groupId, parcelNo, dto, user.userId)) };
+    return { plan: await this.present(await this.planService.changeBox(groupId, parcelNo, dto, user.userId)) };
   }
 
   @Post('parcels/:parcelNo/change-box-in-session')
@@ -879,7 +903,7 @@ export class PackingPlanController {
     @Body() dto: ChangeBoxInSessionDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<{ plan: PackingPlanResponse }> {
-    return { plan: toPlanResponse(await this.planService.changeBoxInSession(groupId, parcelNo, dto, user.userId)) };
+    return { plan: await this.present(await this.planService.changeBoxInSession(groupId, parcelNo, dto, user.userId)) };
   }
 
   @Post('parcels/:parcelNo/move-item')
@@ -891,7 +915,7 @@ export class PackingPlanController {
     @Body() dto: MoveItemDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<{ plan: PackingPlanResponse }> {
-    return { plan: toPlanResponse(await this.planService.moveItem(groupId, parcelNo, dto, user.userId)) };
+    return { plan: await this.present(await this.planService.moveItem(groupId, parcelNo, dto, user.userId)) };
   }
 
   @Post('parcels/:parcelNo/guide')
@@ -904,7 +928,7 @@ export class PackingPlanController {
     @Body() dto: GuideDto,
   ): Promise<{ plan: PackingPlanResponse }> {
     return {
-      plan: toPlanResponse(await this.planService.getOrCreateGuide(groupId, parcelNo, dto.regenerate === true)),
+      plan: await this.present(await this.planService.getOrCreateGuide(groupId, parcelNo, dto.regenerate === true)),
     };
   }
 
@@ -921,7 +945,7 @@ export class PackingPlanController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<{ plan: PackingPlanResponse; savedAsExample: boolean }> {
     const result = await this.planService.rateGuide(groupId, parcelNo, dto, user.userId);
-    return { plan: toPlanResponse(result.plan), savedAsExample: result.savedAsExample };
+    return { plan: await this.present(result.plan), savedAsExample: result.savedAsExample };
   }
 
   @Get('parcels/:parcelNo/guide/trace')
@@ -961,7 +985,7 @@ export class PackingPlanController {
   @ApiOperation({ summary: 'Giao người đóng (Packaging Staff): auto = ít việc nhất; manual = chỉ định staff_id.' })
   async assign(@Param('groupId') groupId: string, @Body() dto: AssignPackerDto): Promise<{ plan: PackingPlanResponse }> {
     const plan = await this.planService.requireActivePlan(groupId);
-    return { plan: toPlanResponse(await this.packerAssignment.assign(plan, dto.mode, dto.staff_id)) };
+    return { plan: await this.present(await this.packerAssignment.assign(plan, dto.mode, dto.staff_id)) };
   }
 
   @Post('start')
@@ -972,7 +996,7 @@ export class PackingPlanController {
     @Body() dto: StartPackingDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<{ plan: PackingPlanResponse }> {
-    return { plan: toPlanResponse(await this.sessionService.start(groupId, dto.expected_version, user.userId)) };
+    return { plan: await this.present(await this.sessionService.start(groupId, dto.expected_version, user.userId)) };
   }
 
   @Post('parcels/:parcelNo/scan')
@@ -989,7 +1013,22 @@ export class PackingPlanController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<{ plan: PackingPlanResponse; scan: ScanOutcome }> {
     const result = await this.sessionService.scan(groupId, parcelNo, dto, user.userId);
-    return { plan: toPlanResponse(result.plan), scan: result.scan };
+    return { plan: await this.present(result.plan), scan: result.scan };
+  }
+
+  @Post('parcels/:parcelNo/confirm-all')
+  @Roles(UserRole.PACKAGING_STAFF, UserRole.WAREHOUSE_STAFF, UserRole.ADMIN)
+  @ApiOperation({
+    summary:
+      'Xác nhận đủ mọi món còn lại của 1 kiện mà không quét từng món (ghi "bypass" + nhật ký). Dùng cho mọi nhóm; 409 PACKING_SCAN_REQUIRED khi cài đặt bắt buộc quét.',
+  })
+  async confirmParcel(
+    @Param('groupId') groupId: string,
+    @Param('parcelNo', ParseIntPipe) parcelNo: number,
+    @Body() dto: VersionedDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<{ plan: PackingPlanResponse }> {
+    return { plan: await this.present(await this.sessionService.confirmParcel(groupId, parcelNo, dto.expected_version, user.userId)) };
   }
 
   @Post('parcels/:parcelNo/unscan')
@@ -1002,7 +1041,7 @@ export class PackingPlanController {
     @Body() dto: UnscanItemDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<{ plan: PackingPlanResponse }> {
-    return { plan: toPlanResponse(await this.sessionService.unscan(groupId, parcelNo, dto, user.userId)) };
+    return { plan: await this.present(await this.sessionService.unscan(groupId, parcelNo, dto, user.userId)) };
   }
 
   @Post('parcels/:parcelNo/seal')
@@ -1046,7 +1085,7 @@ export class PackingPlanController {
     @Body() dto: ReportIssueDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<{ plan: PackingPlanResponse }> {
-    return { plan: toPlanResponse(await this.sessionService.reportIssue(groupId, dto, user.userId)) };
+    return { plan: await this.present(await this.sessionService.reportIssue(groupId, dto, user.userId)) };
   }
 
   @Post('parcels/:parcelNo/unseal')
@@ -1063,7 +1102,7 @@ export class PackingPlanController {
   ): Promise<{ plan: PackingPlanResponse; wasPacked: boolean; warnings: string[] }> {
     const { plan, wasPacked } = await this.sessionService.unseal(groupId, parcelNo, dto, user.userId, user.role);
     return {
-      plan: toPlanResponse(plan),
+      plan: await this.present(plan),
       wasPacked,
       warnings: wasPacked
         ? ['Nếu đơn đã được báo "Đã đóng gói" lên Lazada, Lazada không hỗ trợ hoàn tác — trạng thái trên sàn giữ nguyên.']
@@ -1092,7 +1131,7 @@ export class PackingPlanController {
   }> {
     const result = await this.sessionService.unpack(groupId, parcelNo, dto, user.userId);
     return {
-      plan: toPlanResponse(result.plan),
+      plan: await this.present(result.plan),
       completed: result.completed,
       restocked: result.restocked,
       withoutLocation: result.withoutLocation,
@@ -1238,7 +1277,7 @@ export class PackingSettingsController {
     @Body() dto: UpdatePackingSettingsDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<{ settings: ActivePackingSettings }> {
-    return { settings: await this.settingsService.update(dto, user.userId) };
+    return { settings: await this.settingsService.update(dto, user.userId, user.role) };
   }
 
   @Get('reports/summary')

@@ -53,7 +53,7 @@ POST /packaging-materials/BOX-M/purchase     (Admin, Warehouse)
 
 > 🔄 **ĐÃ THAY ĐỔI (gộp 04/10 + phiên đóng gói 05/10/2026)** — đoạn dưới mô tả route cũ `POST /order-groups/:id/fulfillment/pack` (đã gỡ, giữ làm lịch sử). Hiện nay:
 > - Thùng + vật tư trừ theo **từng kiện lúc niêm phong**: `POST /order-groups/:groupId/packing-plan/parcels/:no/seal` (hoặc lối tắt `POST .../packing-plan/pack`). Sổ `packaging_movements` có `packing_plan_id` + `parcel_no`. Hết thùng → 409 `PKG_BOX_OUT_OF_STOCK` (không niêm phong); thiếu vật tư chèn không chặn (`materialsShortfall` trên kiện).
-> - Luật dễ vỡ: kiện có hàng dễ vỡ (`parcels[].hasFragile`) **chỉ lấy thùng mới**, trừ khi `PUT /packing/settings {allow_reused_box_for_fragile: true}`. Kiện khác vẫn ưu tiên thùng tái sử dụng (ghi tiết kiệm).
+> - 🔄 01/12/2026: đã bỏ luật "hàng dễ vỡ chỉ dùng thùng mới"; thùng chỉ phân biệt dùng được hay không. Mọi kiện ưu tiên lấy thùng tái sử dụng (ghi tiết kiệm), hết thì lấy hàng mới.
 > - Mở kiện đóng lại (`review reopen`) không trừ thùng lần 2.
 > - 🆕 **Thu hồi khi tháo kiện** (đơn hủy sau khi đóng): `POST .../packing-plan/parcels/:no/unpack {box_condition: "reusable"}` → `qty_reused + 1`, sổ `recover`; `damaged` → sổ `discard`. 🔄 (05/10 tối) Vật tư chèn thu hồi được qua `recovered_materials: [{code, quantity}]` nếu vật tư bật `reusable` (`POST/PATCH /packaging/materials` nhận `reusable`, mặc định `false`).
 > - Field `packagingConsumption` trong response cũ không còn; xem kiện trong `GET .../packing-plan`.
@@ -80,6 +80,8 @@ Quy tắc hệ thống tự áp:
 | Chưa khai vật liệu / hết hàng | **Không chặn pack** — `warnings` ghi lý do. FE nên hiện cảnh báo vàng "Nhập thêm vật liệu" |
 
 ## PHẦN D — THU HỒI KHI KIỂM HÀNG HOÀN
+
+> 🔄 **01/12/2026 — web không còn xếp hạng A/B/C.** Nhân viên chỉ chọn **Dùng lại được** (nhập vào tồn, bắt buộc tick đã gỡ nhãn cũ) hoặc **Không dùng được** (bỏ). Số dùng lại được cộng vào cột "Tồn" ở trang Vật liệu đóng gói. API giữ nguyên: web gửi `grade: "A"` / `"C"` và không gửi `reuse_cycle_seen`, nên giới hạn số lần dùng lại không còn áp cho thao tác trên web. App mobile vẫn dùng A/B/C; các mô tả hạng bên dưới là hợp đồng API.
 
 Trong `POST /returns/:id/inspect` thêm mảng tùy chọn `packaging` (xem `INTEGRATION_GUIDE_SHIPPING.md` C.5):
 ```json

@@ -12,6 +12,10 @@ export const CARRIER_ERROR_CODES = {
   UNAUTHORIZED: 'CARRIER_UNAUTHORIZED', // token không thuộc shop / sai token
   ORDER_NOT_FOUND: 'CARRIER_ORDER_NOT_FOUND',
   PARCEL_LIMIT_EXCEEDED: 'CARRIER_PARCEL_LIMIT_EXCEEDED', // vượt 50 kg / 200 cm
+  // 01/12/2026 — Ahamove
+  OUTSIDE_SERVICE_HOURS: 'CARRIER_OUTSIDE_SERVICE_HOURS', // ngoài giờ phục vụ của dịch vụ (INVALID_SERVICE_HOUR)
+  COD_NOT_ALLOWED: 'CARRIER_COD_NOT_ALLOWED', // tài khoản chưa được duyệt thu hộ / vượt hạn mức COD
+  NOT_SUPPORTED: 'CARRIER_NOT_SUPPORTED', // hãng không có chức năng này (VD Ahamove không tính phí theo mã quận)
 } as const;
 
 export type CarrierErrorCode =

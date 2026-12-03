@@ -79,7 +79,7 @@ export interface StatusUpdateInput {
   tripCode?: string | null;
   /** (21/10/2026) Tên hãng vận chuyển (GHN...) — trước đây website luôn ghi "OptiPack". */
   carrier?: string | null;
-  /** 29/10/2026 — hỏa tốc (shop tự giao): tên + SĐT shipper cho khách liên hệ. */
+  /** 29/10/2026 — hỏa tốc: tên + SĐT người giao cho khách liên hệ (01/12/2026: tài xế Ahamove). */
   shipperName?: string | null;
   shipperPhone?: string | null;
   reason?: string | null;

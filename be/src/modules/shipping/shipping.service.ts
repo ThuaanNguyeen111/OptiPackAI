@@ -20,6 +20,7 @@ import {
   ShippingSettingsDocument,
 } from './schemas/shipping-settings.schema';
 import { SHIP_ERROR_CODES } from './shipping.errors';
+import { AHAMOVE_CARRIER_CODE } from '../carriers/carrier-registry';
 import {
   LiveCarrierService,
   QUOTE_CONCURRENCY,
@@ -354,7 +355,32 @@ export class ShippingService {
     }));
   }
 
+  /**
+   * 01/12/2026 — hãng được báo giá cho nhóm: nhóm hỏa tốc (khách AURELLE chọn, hẹn 3 giờ) CHỈ đi
+   * Ahamove; nhóm thường KHÔNG đi Ahamove (GHN / hãng khác).
+   */
+  async carriersForGroup(express: boolean | undefined): Promise<ShippingCarrierDocument[]> {
+    const carriers = await this.listCarriers(true);
+    // nhóm cũ có thể chưa có trường cờ hỏa tốc (undefined) → coi là nhóm thường
+    return carriers.filter((c) => (c.code.toUpperCase() === AHAMOVE_CARRIER_CODE) === (express === true));
+  }
+
+  /** 01/12/2026 — hãng + dịch vụ mặc định cho nhóm hỏa tốc (Ahamove, dịch vụ đầu tiên). */
+  async expressCarrierChoice(): Promise<{ carrierCode: string; serviceCode: string }> {
+    const carrier = await this.carrierModel.findOne({ code: AHAMOVE_CARRIER_CODE, is_active: true }).select('code services').lean();
+    const service = carrier?.services[0];
+    if (!carrier || !service) {
+      throw new AppException(
+        SHIP_ERROR_CODES.EXPRESS_CARRIER_MISSING,
+        'Chưa có hãng Ahamove (giao hỏa tốc) trong danh mục hãng — chạy scripts/seed-ahamove-carrier.ts.',
+        HttpStatus.CONFLICT,
+      );
+    }
+    return { carrierCode: carrier.code, serviceCode: service.code };
+  }
+
   async quoteForGroup(groupId: string, toLocation?: ToLocationInput | null): Promise<GroupQuote> {
+    const group = await this.orderGroupsService.findOrderGroupById(groupId);
     const parcels = await this.parcelsOfGroup(groupId);
     if (parcels.length === 0) {
       throw new AppException(
@@ -364,7 +390,7 @@ export class ShippingService {
         { groupId },
       );
     }
-    const carriers = await this.listCarriers(true);
+    const carriers = await this.carriersForGroup(group.requires_express_carrier);
     // (14/10/2026) Các dịch vụ hỏi song song (giữ thứ tự hãng/dịch vụ như trước).
     const pairs = carriers.flatMap((carrier) => carrier.services.map((service) => ({ carrier, service })));
     const quotes: ServiceQuote[] = await Promise.all(

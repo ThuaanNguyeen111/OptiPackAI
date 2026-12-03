@@ -15,6 +15,7 @@ import { buildCarrierRecipient } from '../carriers/utils/recipient-address.util'
 import { CARRIER_ERROR_CODES } from '../carriers/carriers.errors';
 import type { DemoRecipientValue } from '../carriers/utils/demo-recipient.util';
 import { DemoRecipientService } from '../carriers/demo-recipient.service';
+import { CarrierRegistry } from '../carriers/carrier-registry';
 import { isMaskedValue } from '../orders/utils/vn-administrative-area.util';
 import { notPackableStatuses } from '../orders/order-sync-policy';
 import { Order, OrderDocument } from '../orders/schemas/order.schema';
@@ -127,15 +128,18 @@ export class LiveCarrierService {
     private readonly configService: ConfigService,
     // 28/10/2026 — địa chỉ mô phỏng (chỉ đọc DB); optional để test cũ dựng service không cần.
     @Optional() private readonly demoRecipients?: DemoRecipientService,
+    // 01/12/2026 — Ahamove (hỏa tốc) có adapter riêng; optional: test cũ chỉ có 1 adapter.
+    @Optional() private readonly registry?: CarrierRegistry,
   ) {}
 
-  /** 'ghn' | 'mock' — ghi lên vận đơn để biết đơn được tạo ở đâu. */
-  get adapterCode(): string {
-    return this.adapter.code;
+  /** 'ghn' | 'mock' | 'ahamove' — ghi lên vận đơn để biết đơn được tạo ở đâu. */
+  adapterCodeFor(carrierCode: string | null | undefined): string {
+    return this.adapterFor(carrierCode).code;
   }
 
-  get adapterInstance(): CarrierAdapter {
-    return this.adapter;
+  /** 01/12/2026 — adapter của hãng (mã trong shipping_carriers): AHAMOVE → Ahamove, còn lại → mặc định. */
+  adapterFor(carrierCode: string | null | undefined): CarrierAdapter {
+    return this.registry ? this.registry.forCarrier(carrierCode) : this.adapter;
   }
 
   private defaultProvince(): string | null {
@@ -388,7 +392,7 @@ export class LiveCarrierService {
       const resolved = recipients.get(p.orderId ?? '') ?? (await this.prepareRecipient(order, toLocation));
       const carrierParcel = this.toCarrierParcel(p);
       const { value: preview, assumptions: a } = await this.withDemoStreetFallback(resolved, (recipient) =>
-        this.adapter.previewShipment({
+        this.adapterFor(service.carrierCode).previewShipment({
           client_order_code: `Q-${order.platform_order_id}-${String(p.cartonIndex)}`.slice(0, 50),
           recipient,
           parcel: carrierParcel,
@@ -439,7 +443,7 @@ export class LiveCarrierService {
     const carrierParcel = this.toCarrierParcel(input.parcel);
     const codAmount = await this.codAmountFor(input.codOrderIds ?? [], new Map([[order._id.toString(), order]]));
     const { value: result, assumptions } = await this.withDemoStreetFallback(resolved, (recipient) =>
-      this.adapter.createShipment({
+      this.adapterFor(input.service.carrierCode).createShipment({
         client_order_code: input.clientOrderCode,
         recipient,
         parcel: carrierParcel,
@@ -450,7 +454,7 @@ export class LiveCarrierService {
         ...(input.service.serviceTypeId !== null ? { service_type_id: input.service.serviceTypeId } : {}),
       }),
     );
-    this.logger.log(`Đã tạo vận đơn hãng ${this.adapter.code} ${result.carrier_order_code} cho ${input.clientOrderCode}.`);
+    this.logger.log(`Đã tạo vận đơn hãng ${this.adapterCodeFor(input.service.carrierCode)} ${result.carrier_order_code} cho ${input.clientOrderCode}.`);
     return { carrierParcel, result, assumptions, codAmount };
   }
 

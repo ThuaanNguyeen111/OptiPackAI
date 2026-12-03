@@ -45,8 +45,7 @@ export type Shipment = {
   trackingCode?: string | null
   carrierCode?: string | null
   carrierName?: string | null
-  /** Đơn hỏa tốc AURELLE do shop tự giao — người được giao đích danh. */
-  shipperId?: string | null
+  /** Tài xế do hãng báo về (Ahamove / GHN) — không còn shipper của shop. */
   shipperName?: string | null
   shipperPhone?: string | null
   serviceCode?: string | null
@@ -144,8 +143,6 @@ export const SHIPMENT_ERROR_MESSAGES: Record<string, string> = {
   SHP_INVALID_TRANSITION: 'Không làm được bước này ở trạng thái hiện tại. Tải lại rồi thử nút đúng.',
   SHP_STATE_CONFLICT: 'Dữ liệu vừa đổi (người khác đang thao tác). Tải lại rồi bấm lại.',
   SHP_NOTE_REQUIRED: 'Chọn «Lý do khác» thì bắt buộc ghi chú.',
-  SHP_PROOF_PHOTO_REQUIRED:
-    'Vận đơn shop tự giao cần ít nhất 1 ảnh bằng chứng giao hàng.',
   SHP_RETRY_TOO_EARLY:
     'Chưa tới giờ giao lại. Muốn giao sớm hơn phải ghi lý do (tối thiểu 3 ký tự).',
   SHP_INVALID_RESCHEDULE: 'Giờ hẹn giao lại phải ở tương lai.',
@@ -160,10 +157,8 @@ export const SHIPMENT_ERROR_MESSAGES: Record<string, string> = {
   SHP_CARRIER_SIMULATION_DISABLED: 'Nút mô phỏng GHN đang tắt trên máy chủ.',
   SHP_CARRIER_STATUS_INVALID: 'Trạng thái mô phỏng không hợp lệ.',
   SHP_TO_LOCATION_LOCKED: 'Mọi kiện đã có mã hãng — không sửa địa chỉ được nữa.',
-  SHP_SHIPPER_REQUIRED: 'Đơn hỏa tốc phải chọn shipper.',
-  SHP_EXPRESS_SELF_DELIVERY_REQUIRED:
-    'Đơn hỏa tốc do shop tự giao — không chọn hãng và không gộp chuyến.',
-  SHP_SHIPPER_INVALID: 'Người được chọn không phải điều phối đang làm việc.',
-  SHP_NOT_ASSIGNED_SHIPPER:
-    'Chỉ shipper được giao hoặc Admin mới bấm giao, thất bại, giao lại.',
+  SHP_CARRIER_REQUIRED: 'Chọn hãng và dịch vụ vận chuyển trước khi tạo vận đơn.',
+  SHP_EXPRESS_CARRIER_REQUIRED:
+    'Đơn hỏa tốc chỉ giao qua Ahamove — bỏ chọn hãng, tạo vận đơn riêng, không gộp chuyến.',
+  SHP_AHAMOVE_EXPRESS_ONLY: 'Ahamove chỉ dùng cho đơn hỏa tốc. Đơn thường giao qua GHN.',
 }

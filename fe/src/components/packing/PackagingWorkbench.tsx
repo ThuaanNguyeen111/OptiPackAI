@@ -9,7 +9,6 @@ import {
   CheckCircle2,
   ChevronDown,
   Eye,
-  Package,
   RefreshCw,
   Search,
   Shuffle,
@@ -25,11 +24,9 @@ import {
   getPackingSettings,
   listPackingPlanSummaries,
   listPackingStaff,
-  packPlan,
   rejectPackingPlan,
   requestParcelGuide,
   recomputePackingPlan,
-  getPackingBoxSources,
 } from '../../api/packing-plan.api'
 import {
   decidePartialOrderGroup,
@@ -53,7 +50,7 @@ import { useToast } from '../ui/toast-context'
 import { useConfirm } from '../ui/use-confirm'
 import { usePortal } from '../../context/use-portal'
 import { UserRole } from '../../types/auth'
-import { ApiError, formatApiError, getApiErrorCode, isUncertainWrite } from '../../lib/api'
+import { ApiError, formatApiError, isUncertainWrite } from '../../lib/api'
 import {
   groupParcelsByOrder,
   parcelBorderClass,
@@ -75,10 +72,7 @@ import {
   outerCm,
   PACKING_REASON_LABELS,
   REJECT_REASONS,
-  boxSourceBody,
   type AdjustmentReason,
-  type BoxSourceInput,
-  type PackingBoxSources,
   type PackingPlan,
   type PackingPlanSummary,
   type PackingStaffMember,
@@ -86,8 +80,8 @@ import {
 } from '../../types/packing-plan'
 import { formatCurrency, formatDateTime } from '../../utils/format'
 import { displayRef } from '../../utils/displayRef'
-import { formatDimsCm, formatGAsKg, parseDecimal } from '../../utils/units'
-import { useLocalQueuePagination } from '../../hooks/useLocalQueuePagination'
+import { formatDimsCm, formatGAsKg } from '../../utils/units'
+import { QUEUE_PAGE_SIZE, useLocalQueuePagination } from '../../hooks/useLocalQueuePagination'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -101,12 +95,14 @@ import { Packing3DBoxViewer } from './Packing3DBoxViewer'
 import { selectParcel } from '../../utils/packing-layout'
 import { PackingSessionPanel } from './PackingSessionPanel'
 import { PrintLabelCard } from './PrintLabelCard'
-import { BoxSourceFields } from './BoxSourceFields'
-import { boxSourceError } from './box-source-error'
-import { SealPhotoPicker } from './SealPhotoPicker'
+import { PackResultDialog } from './PackResultDialog'
+import { ResultDialog, type ResultTone } from '../ui/ResultDialog'
+import { buildPackResult, type PackResult } from '../../lib/pack-result'
 import { BoxComparisonTable } from './BoxComparisonTable'
 import { GuideRating, GuideTraceButton } from './GuideFeedback'
 import { GuideSteps } from './GuideSteps'
+import { LayerList } from './LayerList'
+import { hasLayers } from '../../utils/packing-layout'
 import { MaterialTags } from './MaterialTags'
 import { setVisibleInterval } from '../../utils/visible-interval'
 
@@ -199,20 +195,7 @@ function ExpressRemain({
   )
 }
 
-function quickPackBlockedCopy(group: OrderGroup, vi: boolean): string {
-  if (group.recipientNamesDiffer) {
-    return vi
-      ? 'Nhóm gộp nhiều người nhận — phải quét từng món, không đóng nhanh.'
-      : 'This group has different recipient names — scan each item, do not quick-pack.'
-  }
-  const count = group.activeOrderCount > 0 ? group.activeOrderCount : 2
-  return vi
-    ? `Nhóm gộp ${String(count)} đơn — mỗi đơn 1 vận đơn, quét từng món vào đúng kiện rồi niêm phong.`
-    : `Consolidated group of ${String(count)} orders — one shipment per order. Scan each item into the right parcel, then seal.`
-}
-
 type QueueTab =
-  | 'picked'
   | 'partial_needs_review'
   | 'approved_for_packing'
   | 'awaiting_packaging'
@@ -264,24 +247,18 @@ const UNASSIGNED_QUEUE_STATUSES = [
 function emptyCopy(
   tab: QueueTab,
   vi: boolean,
-  counts: { awaiting: number; picked: number },
+  counts: { awaiting: number },
 ): { title: string; body: string } {
   if (tab === 'pending_approval') {
-    if (counts.awaiting > 0 || counts.picked > 0) {
+    if (counts.awaiting > 0) {
       return vi
         ? {
             title: 'Chưa có kế hoạch chờ chấp nhận',
-            body:
-              counts.picked > 0
-                ? `Có ${String(counts.picked)} nhóm đã lấy xong, hệ thống đang tính kế hoạch. Có kế hoạch là nhóm hiện tại đây để bạn chấp nhận.`
-                : `Kho đang lấy ${String(counts.awaiting)} nhóm. Lấy xong, hệ thống tự tính kế hoạch rồi nhóm sẽ hiện tại đây để chấp nhận.`,
+            body: `Kho đang lấy ${String(counts.awaiting)} nhóm. Lấy xong, hệ thống tự tính kế hoạch rồi nhóm sẽ hiện tại đây để chấp nhận.`,
           }
         : {
             title: 'Nothing to approve yet',
-            body:
-              counts.picked > 0
-                ? `${String(counts.picked)} group(s) picked, plans are being computed. They appear here once a plan is ready.`
-                : `Warehouse is picking ${String(counts.awaiting)} group(s). A plan is computed automatically after picking.`,
+            body: `Warehouse is picking ${String(counts.awaiting)} group(s). A plan is computed automatically after picking.`,
           }
     }
     return vi
@@ -309,11 +286,11 @@ function emptyCopy(
     return vi
       ? {
           title: 'Không có nhóm đang đóng gói',
-          body: 'Sau khi bạn chấp nhận kế hoạch, nhóm hiện ở đây — bấm «Xác nhận đã đóng gói» khi gói xong.',
+          body: 'Sau khi bạn chấp nhận kế hoạch, nhóm hiện ở đây — quét hàng rồi niêm phong từng kiện.',
         }
       : {
           title: 'No approved plans waiting',
-          body: 'After you accept a plan, groups appear here — tap «Confirm packed» when packing is done.',
+          body: 'After you accept a plan, groups appear here — scan the items, then seal each parcel.',
         }
   }
   if (tab === 'packed') {
@@ -390,46 +367,6 @@ function boxViewerSub(plan: PackingPlan | null, parcelNo: number | null, vi: boo
     : `${String(count)} items · follow the steps in the 3D view`
 }
 
-/** Giá trị ô cân giữ đúng kiểu cũ ("1,2"). */
-function kgInputValue(kg: number): string {
-  return String(Math.round(kg * 1000) / 1000).replace('.', ',')
-}
-
-/**
- * AOFP-331 — chỉ điền cân THẬT đã có (kiện đã cân). Không điền ước tính: bấm luôn thì
- * "cân thật = ước tính" và kiện không bao giờ bị giữ vì lệch cân.
- */
-function weightPrefill(plan: PackingPlan): Record<number, string> {
-  const next: Record<number, string> = {}
-  for (const parcel of plan.parcels) {
-    const kg = parcel.actualWeightKg ?? 0
-    next[parcel.parcelNo] = kg > 0 ? kgInputValue(kg) : ''
-  }
-  return next
-}
-
-/** AOFP-331 — đã quét món hoặc đã niêm phong/tháo kiện nào → phiên đã bắt đầu, không đóng nhanh nữa. */
-function quickPackStarted(plan: PackingPlan | null): boolean {
-  if (!plan) return false
-  return plan.parcels.some(
-    (p) => p.status !== 'pending' || (p.scannedCount ?? p.scans?.length ?? 0) > 0,
-  )
-}
-
-function readParcelWeights(
-  plan: PackingPlan,
-  weights: Record<number, string>,
-): { parcel_no: number; weight_kg: number }[] | null {
-  const rows: { parcel_no: number; weight_kg: number }[] = []
-  // BE chỉ nhận cân của kiện đang chờ đóng (kiện đã niêm phong/tháo gửi kèm → 400 PACK_WEIGHTS_MISMATCH).
-  for (const parcel of plan.parcels.filter((p) => p.status === 'pending')) {
-    const weight = parseDecimal(weights[parcel.parcelNo] ?? '') ?? Number.NaN
-    if (!Number.isFinite(weight) || weight < 0.001 || weight > 100) return null
-    rows.push({ parcel_no: parcel.parcelNo, weight_kg: weight })
-  }
-  return rows
-}
-
 const noSubscribe = (): (() => void) => () => {}
 
 export function PackagingWorkbench() {
@@ -441,7 +378,7 @@ export function PackagingWorkbench() {
   // Khớp vai trò được phép ở `GET /documents/shipping-label/:groupId`.
   const canPrintLabel = canAssign || session?.role === UserRole.WAREHOUSE_STAFF
 
-  const [tab, setTab] = useState<QueueTab>('picked')
+  const [tab, setTab] = useState<QueueTab>('pending_approval')
   const [queueQuery, setQueueQuery] = useState('')
   const [tabBootstrapped, setTabBootstrapped] = useState(false)
   const [allGroups, setAllGroups] = useState<OrderGroup[]>([])
@@ -454,6 +391,16 @@ export function PackagingWorkbench() {
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailError, setDetailError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
+  const [outcome, setOutcome] = useState<{
+    tone: ResultTone
+    title: string
+    message: string
+    retry?: () => void
+  } | null>(null)
+  /** Kết quả đóng gói cả nhóm — hiện hộp giữa màn hình. */
+  const [packResult, setPackResult] = useState<PackResult | null>(null)
+  /** Đơn vừa đóng xong: lật hàng đợi tới đúng trang chứa nó. */
+  const [revealId, setRevealId] = useState<string | null>(null)
   const [boxConfirm, setBoxConfirm] = useState<{
     code: string
     name: string
@@ -463,7 +410,6 @@ export function PackagingWorkbench() {
   const { toast: pushToast } = useToast()
   const { confirm, confirmDialog } = useConfirm()
 
-  const [parcelWeights, setParcelWeights] = useState<Record<number, string>>({})
   const [planDialog, setPlanDialog] = useState<'approve' | 'adjust' | null>(null)
   const [parcelNo, setParcelNo] = useState<number | null>(null)
   const [boxCode, setBoxCode] = useState('')
@@ -476,7 +422,7 @@ export function PackagingWorkbench() {
   const [rejectOpen, setRejectOpen] = useState(false)
   const [overrideReason, setOverrideReason] = useState('')
   const [guide3dActive, setGuide3dActive] = useState(false)
-  const [asideTab, setAsideTab] = useState<'guide' | 'compare'>('guide')
+  const [asideTab, setAsideTab] = useState<'guide' | 'layers' | 'compare'>('guide')
   const [guideDetailOpen, setGuideDetailOpen] = useState(false)
   /** Khung nội dung app (chừa sidebar) — chi tiết 3D phủ full vùng này. */
   // Khung trang đã nằm trong DOM sau lần vẽ đầu; React tự đọc lại sau khi gắn.
@@ -496,16 +442,11 @@ export function PackagingWorkbench() {
   const [requireScan, setRequireScan] = useState(false)
   const [requireSealPhoto, setRequireSealPhoto] = useState(false)
   /** Ảnh niêm phong của lối đóng nhanh, khoá `${planId}:${parcelNo}`. */
-  const [quickSealPhotos, setQuickSealPhotos] = useState<Record<string, string[]>>({})
   const [blockedGroups, setBlockedGroups] = useState<OrderGroup[]>([])
   // Tải riêng theo trạng thái: nhóm đã đóng dễ rơi khỏi 100 nhóm mới nhất.
   const [packedGroups, setPackedGroups] = useState<OrderGroup[]>([])
   const [remoteGroups, setRemoteGroups] = useState<OrderGroup[] | null>(null)
   const [remoteSearching, setRemoteSearching] = useState(false)
-  const [boxSources, setBoxSources] = useState<PackingBoxSources | null>(null)
-  const [boxSourceInputs, setBoxSourceInputs] = useState<
-    Record<number, BoxSourceInput>
-  >({})
   const [recomputing, setRecomputing] = useState(false)
   const [nowMs, setNowMs] = useState(() => Date.now())
 
@@ -719,9 +660,11 @@ export function PackagingWorkbench() {
   const groups = useMemo(() => {
     if (tab === 'blocked') return blockedGroups
     if (tab === 'packed') return packedGroups.filter(hasPackableOrders)
-    return allGroups.filter(
-      (g) => g.fulfillmentStatus === tab && hasPackableOrders(g),
-    )
+    const inStatus = (status: string): OrderGroup[] =>
+      allGroups.filter((g) => g.fulfillmentStatus === status && hasPackableOrders(g))
+    // Đã lấy xong (đang tính kế hoạch hoặc bị từ chối) đứng sau nhóm đã sẵn sàng chấp nhận.
+    if (tab === 'pending_approval') return [...inStatus('pending_approval'), ...inStatus('picked')]
+    return inStatus(tab)
   }, [allGroups, blockedGroups, packedGroups, tab])
   const localVisibleGroups = useMemo(() => {
     if (!queueQuery.trim()) return groups
@@ -765,7 +708,7 @@ export function PackagingWorkbench() {
   useEffect(() => {
     if (listLoading || tabBootstrapped) return
     const id = window.setTimeout(() => {
-      if (counts.pending > 0) {
+      if (counts.pending + counts.picked > 0) {
         setTab('pending_approval')
       } else if (counts.partial > 0) {
         setTab('partial_needs_review')
@@ -781,6 +724,7 @@ export function PackagingWorkbench() {
     listLoading,
     tabBootstrapped,
     counts.pending,
+    counts.picked,
     counts.partial,
     counts.approved,
   ])
@@ -858,7 +802,6 @@ export function PackagingWorkbench() {
           lastPackagingKeyRef.current = fetchKey
           setPlan(next)
           if (next) {
-            setParcelWeights(weightPrefill(next))
             setParcelNo(next.parcels[0]?.parcelNo ?? null)
             setBoxCode(next.parcels[0]?.box.code ?? '')
           }
@@ -901,34 +844,6 @@ export function PackagingWorkbench() {
     (o) => o.status !== 'canceled',
   )
 
-  const planIdForSources = plan?.id ?? null
-  const planVersionForSources = plan?.version ?? null
-  const groupIdForSources = group?.id ?? null
-  useEffect(() => {
-    if (!groupIdForSources || !planIdForSources) {
-      const clearId = window.setTimeout(() => {
-        setBoxSources(null)
-        setBoxSourceInputs({})
-      }, 0)
-      return () => window.clearTimeout(clearId)
-    }
-    let cancelled = false
-    const timer = window.setTimeout(() => {
-      setBoxSourceInputs({})
-      void getPackingBoxSources(groupIdForSources)
-        .then((next) => {
-          if (!cancelled) setBoxSources(next)
-        })
-        .catch(() => {
-          if (!cancelled) setBoxSources(null)
-        })
-    }, 0)
-    return () => {
-      cancelled = true
-      window.clearTimeout(timer)
-    }
-  }, [groupIdForSources, planIdForSources, planVersionForSources])
-
   function showToast(msg: string) {
     pushToast({ message: msg })
   }
@@ -937,17 +852,37 @@ export function PackagingWorkbench() {
     await loadList()
   }
 
-  function reloadPlanAfterConflict(err: unknown): void {
+  /** Hộp kết quả giữa màn hình cho thao tác quan trọng (thành công hoặc thất bại). */
+  function showSuccess(title: string, message: string): void {
+    setOutcome({ tone: 'success', title, message })
+  }
+
+  function reloadPlanAfterConflict(err: unknown, fail?: { title: string; retry?: () => void }): void {
     // AOFP-323 — mất mạng / hết giờ sau khi bấm: không biết đã lưu chưa → tải lại kế hoạch.
     const uncertain = isUncertainWrite(err)
-    setActionError(uncertain ? (vi ? 'Chưa chắc đã lưu, đang tải lại…' : 'Not sure it was saved, reloading…') : formatApiError(err))
+    if (fail) {
+      // Thao tác quan trọng: hộp riêng, không để dòng chữ đỏ nhỏ bị bỏ sót.
+      setActionError(null)
+      setOutcome({
+        tone: 'danger',
+        title: fail.title,
+        message: uncertain
+          ? vi
+            ? 'Chưa chắc thao tác đã được lưu. Hệ thống đang tải lại kế hoạch — kiểm tra trạng thái rồi làm lại nếu cần.'
+            : 'It is not certain the action was saved. Reloading the plan — check its state, then try again if needed.'
+          : formatApiError(err),
+        // Lỗi không rõ đã lưu chưa thì không cho bấm lại mù quáng.
+        ...(fail.retry && !uncertain ? { retry: fail.retry } : {}),
+      })
+    } else {
+      setActionError(uncertain ? (vi ? 'Chưa chắc đã lưu, đang tải lại…' : 'Not sure it was saved, reloading…') : formatApiError(err))
+    }
     if (!group || !(uncertain || (err instanceof ApiError && err.status === 409))) return
     lastPackagingKeyRef.current = null
     void getPackingPlan(group.id)
       .then((next) => {
         setPlan(next)
         if (next) {
-          setParcelWeights(weightPrefill(next))
           setParcelNo(next.parcels[0]?.parcelNo ?? null)
           setBoxCode(next.parcels[0]?.box.code ?? '')
         }
@@ -992,17 +927,16 @@ export function PackagingWorkbench() {
         plan.version,
         needsOverride ? overrideReason.trim() : undefined,
       )
-      showToast(
-        vi
-          ? 'Đã chấp nhận — xem hướng dẫn 3D, rồi bấm «Xác nhận đã đóng gói» khi gói xong.'
-          : 'Accepted — see 3D guide, then tap «Confirm packed» when done.',
-      )
+      // Không dùng toast: tab "Đang đóng gói" tự hiện thông báo kèm nút "Bắt đầu đóng" ngay tại chỗ.
       setGuide3dActive(true)
       setPlanDialog(null)
       await refreshAfterAction()
       setTab('approved_for_packing')
     } catch (err: unknown) {
-      reloadPlanAfterConflict(err)
+      reloadPlanAfterConflict(err, {
+        title: vi ? 'Chưa chấp nhận được kế hoạch' : 'Could not accept the plan',
+        retry: () => void submitApprove(),
+      })
     } finally {
       setActionBusy(false)
     }
@@ -1015,17 +949,19 @@ export function PackagingWorkbench() {
     setActionError(null)
     try {
       await undoApprovePackingPlan(group.id, plan.version)
-      showToast(
-        vi
-          ? 'Đã quay lại chờ chấp nhận. Có thể chấp nhận hoặc từ chối lại.'
-          : 'Returned to pending acceptance. You can accept or reject again.',
+      showSuccess(
+        vi ? 'Đã quay lại chờ chấp nhận' : 'Returned to pending acceptance',
+        vi ? 'Kế hoạch chưa còn hiệu lực. Có thể chấp nhận hoặc từ chối lại.' : 'The plan is no longer in force. You can accept or reject it again.',
       )
       setGuide3dActive(false)
       setPlanDialog(null)
       await refreshAfterAction()
       setTab('pending_approval')
     } catch (err: unknown) {
-      reloadPlanAfterConflict(err)
+      reloadPlanAfterConflict(err, {
+        title: vi ? 'Chưa quay lại được' : 'Could not go back',
+        retry: () => void onUndoApprove(),
+      })
     } finally {
       setActionBusy(false)
     }
@@ -1068,11 +1004,16 @@ export function PackagingWorkbench() {
         ...(adjustReason === 'OTHER' ? { note: adjustNote.trim() } : {}),
       })
       setPlan((current) => retainProfileStale(current, next))
-      setParcelWeights(weightPrefill(next))
-      showToast(vi ? 'Đã đổi thùng.' : 'Box changed.')
+      showSuccess(
+        vi ? 'Đã đổi thùng' : 'Box changed',
+        vi ? `Kiện ${String(parcelNo)} đóng bằng thùng ${chosen.code}.` : `Parcel ${String(parcelNo)} will use box ${chosen.code}.`,
+      )
       setPlanDialog(null)
     } catch (err: unknown) {
-      reloadPlanAfterConflict(err)
+      reloadPlanAfterConflict(err, {
+        title: vi ? 'Chưa đổi được thùng' : 'Could not change the box',
+        retry: () => void submitAdjust(),
+      })
     } finally {
       setActionBusy(false)
     }
@@ -1109,10 +1050,9 @@ export function PackagingWorkbench() {
         reason: rejectCode,
         ...(rejectNote.trim() ? { note: rejectNote.trim() } : {}),
       })
-      showToast(
-        vi
-          ? 'Đã từ chối — Admin đã được thông báo.'
-          : 'Rejected — Admin notified.',
+      showSuccess(
+        vi ? 'Đã từ chối kế hoạch' : 'Plan rejected',
+        vi ? 'Admin đã được thông báo. Nhóm quay về bước đã lấy hàng để xử lý lại.' : 'Admin has been notified. The group returns to picked for rework.',
       )
       setRejectNote('')
       setRejectOpen(false)
@@ -1120,100 +1060,12 @@ export function PackagingWorkbench() {
       await refreshAfterAction()
       setTab('pending_approval')
     } catch (err: unknown) {
-      reloadPlanAfterConflict(err)
+      reloadPlanAfterConflict(err, {
+        title: vi ? 'Chưa từ chối được kế hoạch' : 'Could not reject the plan',
+      })
     } finally {
       setActionBusy(false)
     }
-  }
-
-  async function submitPack(): Promise<void> {
-    if (!group || !plan) {
-      setActionError(
-        vi ? 'Chưa có kế hoạch để đóng.' : 'No plan to pack.',
-      )
-      return
-    }
-    const parcels = readParcelWeights(plan, parcelWeights)
-    if (!parcels) {
-      setActionError(
-        vi
-          ? 'Nhập cân từng kiện từ 0,001 đến 100 kg.'
-          : 'Enter each parcel weight from 0.001 to 100 kg.',
-      )
-      return
-    }
-    for (const parcel of plan.parcels) {
-      const info = boxSources?.parcels.find((row) => row.parcelNo === parcel.parcelNo)
-      const value = boxSourceInputs[parcel.parcelNo] ?? { source: 'auto' as const }
-      const message = boxSourceError(value, info, vi)
-      if (message) {
-        setActionError(`#${String(parcel.parcelNo)}: ${message}`)
-        return
-      }
-    }
-    const photoOf = (no: number): string[] => quickSealPhotos[`${plan.id}:${String(no)}`] ?? []
-    if (requireSealPhoto) {
-      const missing = parcels.filter((row) => photoOf(row.parcel_no).length === 0).map((row) => `#${String(row.parcel_no)}`)
-      if (missing.length > 0) {
-        setActionError(vi ? `Chụp ít nhất 1 ảnh cho kiện ${missing.join(', ')}.` : `Take a photo of parcel ${missing.join(', ')}.`)
-        return
-      }
-    }
-    const parcelsWithSource = parcels.map((row) => ({
-      ...row,
-      ...(photoOf(row.parcel_no).length > 0 ? { photo_urls: photoOf(row.parcel_no) } : {}),
-      ...(boxSourceBody(boxSourceInputs[row.parcel_no]) as {
-        box_source?: string
-        box_source_reason?: string
-        box_source_note?: string
-      }),
-    }))
-    if (group.packScanRequired) {
-      setActionError(quickPackBlockedCopy(group, vi))
-      return
-    }
-    setActionBusy(true)
-    setActionError(null)
-    try {
-      const result = await packPlan(group.id, plan.version, parcelsWithSource)
-      showToast(
-        result.completed
-          ? vi
-            ? 'Đã xác nhận đóng gói xong — nhóm chuyển sang packed.'
-            : 'Confirmed packed — group is now packed.'
-          : vi
-            ? 'Đã gửi cân. Còn kiện lệch cân, nhóm chưa packed.'
-            : 'Weights saved. A parcel is held, so the group is not packed yet.',
-      )
-      setGuide3dActive(false)
-      await refreshAfterAction()
-      await loadBoxStock()
-    } catch (err: unknown) {
-      if (err instanceof ApiError && err.status === 403) {
-        setActionError(
-          vi
-            ? 'Không có quyền pack. Kiểm tra role PACKAGING_STAFF trên BE.'
-            : 'No pack permission. Check PACKAGING_STAFF role on BE.',
-        )
-      } else if (getApiErrorCode(err) === 'ORD_GROUP_ALL_ORDERS_CANCELED') {
-        setActionError(
-          vi
-            ? 'Nhóm không còn đơn để đóng gói (đã hủy / sự cố).'
-            : 'No active orders left to pack (canceled / exception).',
-        )
-      } else if (getApiErrorCode(err) === 'PACKING_SCAN_REQUIRED') {
-        setActionError(formatApiError(err))
-      } else {
-        reloadPlanAfterConflict(err)
-      }
-    } finally {
-      setActionBusy(false)
-    }
-  }
-
-  async function onConfirmPacked(): Promise<void> {
-    if (!group || group.fulfillmentStatus !== 'approved_for_packing') return
-    await submitPack()
   }
 
   async function onRecompute(): Promise<void> {
@@ -1291,18 +1143,22 @@ export function PackagingWorkbench() {
     setActionBusy(true)
     setActionError(null)
     try {
-      await decidePartialOrderGroup(group.id, {
+      const next = await decidePartialOrderGroup(group.id, {
         approve,
         expected_version: group.version,
       })
       showToast(
         approve
-          ? vi
-            ? 'Đã giao phần có sẵn.'
-            : 'Shipped available items.'
+          ? next.customerConfirmation
+            ? vi
+              ? 'Đã báo khách, chờ xác nhận tối đa 24 giờ.'
+              : 'Customer asked to confirm, waiting up to 24 hours.'
+            : vi
+              ? 'Đã giao phần có sẵn.'
+              : 'Shipped available items.'
           : vi
-            ? 'Đã hủy — nhóm về awaiting_packaging.'
-            : 'Cancelled — group back to awaiting_packaging.',
+            ? 'Đã trả hàng về kệ, nhóm quay lại lấy hàng.'
+            : 'Items returned to shelves, group is picking again.',
       )
       await refreshAfterAction()
     } catch (err: unknown) {
@@ -1314,27 +1170,28 @@ export function PackagingWorkbench() {
 
   const empty = emptyCopy(tab, vi, {
     awaiting: counts.awaiting,
-    picked: counts.picked,
   })
   const canApprove =
     tab === 'pending_approval' &&
     Boolean(plan) &&
     group?.fulfillmentStatus === 'pending_approval'
   const isViewOnlyTab = tab === 'awaiting_packaging' || tab === 'blocked'
-  const scanLocked = requireScan || Boolean(group?.packScanRequired)
+  const sessionListsItems =
+    tab === 'approved_for_packing' &&
+    group?.fulfillmentStatus === 'approved_for_packing' &&
+    (plan?.status === 'approved' || plan?.status === 'packing')
+  // Nhóm đã lấy xong nằm trong tab chờ chấp nhận: khung kế hoạch đã nói rõ đang tính hay bị từ chối.
+  const statusDiffers =
+    group != null &&
+    group.fulfillmentStatus !== tab &&
+    !(tab === 'pending_approval' && group.fulfillmentStatus === 'picked')
   const queueTabs = useMemo(
     () =>
       [
         [
-          'picked',
-          vi ? 'Đã lấy hàng' : 'Picked',
-          counts.picked,
-          false,
-        ],
-        [
           'pending_approval',
           vi ? 'Chờ chấp nhận kế hoạch' : 'Pending plan',
-          counts.pending,
+          counts.pending + counts.picked,
           false,
         ],
         [
@@ -1381,88 +1238,32 @@ export function PackagingWorkbench() {
   )
 
   const queuePaging = useLocalQueuePagination(visibleGroups)
+  const setQueuePage = queuePaging.setPage
+
+  // Chạy sau khi hook phân trang đã tự về trang 1 vì danh sách đổi.
+  useEffect(() => {
+    if (!revealId) return
+    const index = visibleGroups.findIndex((row) => row.id === revealId)
+    if (index < 0) return
+    const timer = window.setTimeout(() => {
+      setQueuePage(Math.floor(index / QUEUE_PAGE_SIZE) + 1)
+      setRevealId(null)
+    }, 0)
+    return () => window.clearTimeout(timer)
+  }, [revealId, visibleGroups, setQueuePage])
+
+  /** Đóng xong cả nhóm → sang tab Đã đóng gói, chọn đúng đơn đó để in vận đơn. */
+  async function goToPacked(groupId: string): Promise<void> {
+    // Phải tải xong danh sách trước, không thì tab mới chưa có đơn này và sẽ chọn nhầm đơn khác.
+    await refreshAfterAction()
+    setQueueQuery('')
+    setTab('packed')
+    setSelectedId(groupId)
+    setRevealId(groupId)
+    await loadBoxStock()
+  }
 
   const overParcelLimit = plan?.orders.some((order) => order.overParcelLimit) ?? false
-
-  function parcelWeightFields(): ReactNode {
-    if (!plan || plan.parcels.length === 0) return null
-    const layout = groupParcelsByOrder(plan.parcels)
-    return (
-      <div className="mt-3 space-y-2">
-        <p className="text-xs font-medium text-ink-muted">
-          {vi ? 'Cân từng kiện (kg)' : 'Weight per parcel (kg)'}
-        </p>
-        {layout.groups.map((bucket) => (
-          <div key={bucket.key} className="space-y-2">
-            {layout.multi ? (
-              <p className="text-xs font-semibold text-ink">
-                {parcelOrderHeading(bucket, vi)}
-              </p>
-            ) : null}
-            {bucket.parcels.map((parcel) => {
-              const caption = parcelOrderCaption(parcel, vi)
-              return (
-          <div
-            key={parcel.parcelNo}
-            className={`space-y-1.5 ${parcelBorderClass(parcel.recipientName, layout.multi)} pl-2`}
-          >
-            <label className="flex items-center gap-2 text-sm text-ink">
-              <span className="w-28 font-mono text-xs">
-                #{String(parcel.parcelNo)} {parcel.box.code}
-              </span>
-              <Input
-                controlSize="sm"
-                aria-label={vi ? `Cân kiện ${String(parcel.parcelNo)} (kg)` : `Parcel ${String(parcel.parcelNo)} weight (kg)`}
-                wrapperClassName="w-28"
-                type="number"
-                min={0.001}
-                max={100}
-                step="0.001"
-                value={parcelWeights[parcel.parcelNo] ?? ''}
-                placeholder={vi ? 'Cân thật' : 'Scale reading'}
-                onChange={(event) =>
-                  setParcelWeights((prev) => ({
-                    ...prev,
-                    [parcel.parcelNo]: event.target.value,
-                  }))
-                }
-                className="w-28"
-              />
-              <span className="text-xs text-ink-muted">kg</span>
-              {parcel.estimatedWeightG > 0 ? (
-                <span className="text-xs text-ink-muted">
-                  {vi ? 'Ước tính' : 'Estimated'} {formatGAsKg(parcel.estimatedWeightG)}
-                </span>
-              ) : null}
-            </label>
-            {caption ? (
-              <p className="pl-1 text-xs text-ink-muted">{caption}</p>
-            ) : null}
-            <SharedParcelOrders parcel={parcel} orders={plan.orders} vi={vi} />
-            <BoxSourceFields
-              vi={vi}
-              info={boxSources?.parcels.find((row) => row.parcelNo === parcel.parcelNo)}
-              value={boxSourceInputs[parcel.parcelNo] ?? { source: 'auto' }}
-              onChange={(next) =>
-                setBoxSourceInputs((prev) => ({ ...prev, [parcel.parcelNo]: next }))
-              }
-            />
-            <SealPhotoPicker
-              vi={vi}
-              required={requireSealPhoto}
-              value={quickSealPhotos[`${plan.id}:${String(parcel.parcelNo)}`] ?? []}
-              onChange={(urls) =>
-                setQuickSealPhotos((prev) => ({ ...prev, [`${plan.id}:${String(parcel.parcelNo)}`]: urls }))
-              }
-            />
-          </div>
-              )
-            })}
-          </div>
-        ))}
-      </div>
-    )
-  }
 
   return (
     <div className="mx-auto flex w-full max-w-[112rem] flex-col gap-4">
@@ -1623,6 +1424,19 @@ export function PackagingWorkbench() {
                               : 'Waiting for shipment'}
                         </p>
                       ) : null}
+                      {tab === 'pending_approval' && g.fulfillmentStatus === 'picked' ? (
+                        <p
+                          className={`mt-1 text-xs font-medium ${summaries[g.id]?.status === 'rejected' ? 'text-warning' : 'text-ink-subtle'}`}
+                        >
+                          {summaries[g.id]?.status === 'rejected'
+                            ? vi
+                              ? 'Kế hoạch bị từ chối'
+                              : 'Plan rejected'
+                            : vi
+                              ? 'Đã lấy hàng, chưa có kế hoạch'
+                              : 'Picked, no plan yet'}
+                        </p>
+                      ) : null}
                       {isPartiallyCanceledGroup(g) ? (
                         <p className="mt-1 text-xs font-semibold text-warning">
                           {vi ? 'Một phần đơn đã hủy' : 'Partially canceled'}
@@ -1738,13 +1552,13 @@ export function PackagingWorkbench() {
           ) : group ? (
             <div className="space-y-5">
               {/* Trạng thái trùng tên tab thì bỏ; chỉ hiện khi khác (vd nhóm đang đóng trong tab Đang đóng gói). */}
-              {group.fulfillmentStatus !== tab ||
+              {statusDiffers ||
               group.packagingDeadline ||
               group.deliveryDeadline ||
-              group.requiresSelfDelivery ? (
+              group.requiresExpressCarrier ? (
               <div>
                 <dl className="pack-facts">
-                  {group.fulfillmentStatus !== tab ? (
+                  {statusDiffers ? (
                     <div>
                       <dt className="text-ink-subtle">
                         {vi ? 'Trạng thái' : 'Status'}
@@ -1773,11 +1587,11 @@ export function PackagingWorkbench() {
                     </div>
                   ) : null}
                 </dl>
-                {group.requiresSelfDelivery ? (
+                {group.requiresExpressCarrier ? (
                   <p className="mt-2 text-xs text-ink-muted">
                     {vi
-                      ? 'Shop tự giao — không tạo vận đơn hãng ở bước đóng gói.'
-                      : 'Shop delivers this order itself — no carrier booking at pack time.'}
+                      ? 'Giao hỏa tốc qua Ahamove — vận đơn tạo riêng ở bước giao hàng, không gộp chuyến.'
+                      : 'Express delivery via Ahamove — the shipment is created separately at the delivery step, no shared trip.'}
                   </p>
                 ) : null}
               </div>
@@ -1947,12 +1761,14 @@ export function PackagingWorkbench() {
               ) : null}
 
               {tab === 'approved_for_packing' ? (
-                <div className="rounded-lg border border-success/40 bg-success-soft p-4 text-sm text-success">
-                  <p className="font-medium">
-                    {vi
-                      ? 'Đã chấp nhận kế hoạch. Xem hướng dẫn 3D bên cạnh, đóng gói xong rồi bấm xác nhận.'
-                      : 'Plan accepted. Follow the 3D guide, then confirm when packing is done.'}
-                  </p>
+                <div className="text-sm text-ink">
+                  {plan?.status !== 'approved' ? (
+                    <p className="text-ink-muted">
+                      {vi
+                        ? 'Đã chấp nhận kế hoạch. Xem hướng dẫn 3D bên cạnh, quét hàng rồi niêm phong từng kiện.'
+                        : 'Plan accepted. Follow the 3D guide, scan the items, then seal each parcel.'}
+                    </p>
+                  ) : null}
                   {canAssign &&
                   plan &&
                   (plan.status === 'packing' || plan.status === 'approved') ? (
@@ -1960,13 +1776,14 @@ export function PackagingWorkbench() {
                       disabled={actionBusy}
                       onClick={() => void onUndoApprove()}
                       variant="secondary"
-                      className="mt-3 border-success/40 text-success"
+                      className="mt-2"
+                      size="sm"
                     >
                       {vi ? 'Quay lại chờ chấp nhận' : 'Return to pending acceptance'}
                     </Button>
                   ) : null}
                   {group?.fulfillmentStatus === 'approved_for_packing' ? (
-                    <>
+                    <div className="mt-4 border-t border-line pt-4">
                       {plan &&
                       (plan.status === 'approved' || plan.status === 'packing') ? (
                         <PackingSessionPanel
@@ -1975,51 +1792,24 @@ export function PackagingWorkbench() {
                           boxes={boxStock.map((row) => ({ code: row.code, name: row.name }))}
                           vi={vi}
                           requireSealPhoto={requireSealPhoto}
+                          requireScan={requireScan}
                           onPlan={(next) => {
                             setPlan((current) => retainProfileStale(current, next))
-                            setParcelWeights(weightPrefill(next))
-                            // Niêm phong kiện cuối → BE tự chuyển nhóm sang packed; làm mới hàng đợi như nút xác nhận đóng gói.
+                            // Niêm phong kiện cuối → BE tự chuyển nhóm sang packed.
                             if (next.status === 'packed') {
-                              showToast(vi ? 'Đã đóng gói xong — nhóm chuyển sang packed.' : 'Packing done — group is now packed.')
+                              setPackResult(buildPackResult(group, next))
                               setGuide3dActive(false)
-                              void refreshAfterAction().then(() => loadBoxStock())
+                              void goToPacked(group.id)
                             }
                           }}
                           onError={(err) => reloadPlanAfterConflict(err)}
+                          onFailure={(title, err, retry) => reloadPlanAfterConflict(err, { title, retry })}
                         />
                       ) : null}
-                      {quickPackStarted(plan) ? (
-                        <p className="mt-3 text-xs text-ink-muted">
-                          {vi
-                            ? 'Đã quét hoặc niêm phong kiện trong phiên — đóng tiếp bằng phiên đóng gói phía trên.'
-                            : 'Items were scanned or parcels sealed — finish with the packing session above.'}
-                        </p>
-                      ) : scanLocked ? (
-                        <p className="mt-3 text-xs text-ink-muted">
-                          {group?.packScanRequired
-                            ? quickPackBlockedCopy(group, vi)
-                            : vi
-                              ? 'Cài đặt đang bắt buộc quét từng món. Dùng phiên đóng gói phía trên, không bấm đóng nhanh.'
-                              : 'Scan is required. Use the packing session above.'}
-                        </p>
-                      ) : (
-                        <>
-                          {parcelWeightFields()}
-                          <Button
-                            className="mt-3"
-                            disabled={Boolean(group?.packScanRequired)}
-                            loading={actionBusy}
-                            icon={<Package />}
-                            onClick={() => void onConfirmPacked()}
-                          >
-                            {vi ? 'Xác nhận đã đóng gói' : 'Confirm packed'}
-                          </Button>
-                        </>
-                      )}
-                    </>
+                    </div>
                   ) : null}
                   {actionError && tab === 'approved_for_packing' ? (
-                    <p className="mt-2 text-sm text-danger">
+                    <p role="alert" className="mt-2 text-sm text-danger">
                       {actionError}
                     </p>
                   ) : null}
@@ -2038,10 +1828,18 @@ export function PackagingWorkbench() {
                       {missingReportLine(group.missingReport, vi, formatDateTime)}
                     </p>
                   ) : null}
+                  {group?.customerConfirmation ? (
+                    <p role="status" className="mt-2 text-sm font-semibold text-ink">
+                      {vi ? 'Đang chờ khách xác nhận giao thiếu — hạn ' : 'Waiting for the customer to accept a short delivery — by '}
+                      {formatDateTime(group.customerConfirmation.deadlineAt)}
+                    </p>
+                  ) : null}
                   <div className="mt-3 flex flex-wrap gap-2">
-                    <Button disabled={actionBusy} icon={<CheckCircle2 />} onClick={() => void onDecidePartial(true)}>
-                      {vi ? 'Giao phần có sẵn' : 'Ship available items'}
-                    </Button>
+                    {group?.customerConfirmation ? null : (
+                      <Button disabled={actionBusy} icon={<CheckCircle2 />} onClick={() => void onDecidePartial(true)}>
+                        {vi ? 'Giao phần có sẵn' : 'Ship available items'}
+                      </Button>
+                    )}
                     <Button variant="secondary" disabled={actionBusy} icon={<XCircle />} onClick={() => void onDecidePartial(false)}>
                       {vi ? 'Lấy lại (trả hàng đã lấy về kệ)' : 'Pick again (return picked items)'}
                     </Button>
@@ -2054,7 +1852,8 @@ export function PackagingWorkbench() {
                 </div>
               ) : null}
 
-              {packOrders.length > 0 ? (
+              {/* Đang đóng thì danh sách trong thẻ kiện đã liệt kê đủ hàng — không lặp lại. */}
+              {packOrders.length > 0 && !sessionListsItems ? (
                 <section aria-labelledby="pack-items-head">
                   <h3 id="pack-items-head" className="text-sm font-semibold text-ink">
                     {tab === 'packed' ? (vi ? 'Hàng đã đóng' : 'Packed items') : vi ? 'Hàng cần đóng' : 'Items to pack'}{' '}
@@ -2273,8 +2072,7 @@ export function PackagingWorkbench() {
                           <TableHeader className="[&_tr]:border-0">
                             <TableRow className="border-0 text-left text-ink-subtle hover:bg-transparent">
                               <TableHead scope="col" className="h-auto bg-transparent px-0 text-xs py-1 pr-2 font-normal">{vi ? 'Thùng' : 'Box'}</TableHead>
-                              <TableHead scope="col" className="h-auto bg-transparent px-0 text-xs py-1 pl-2 text-right font-normal">{vi ? 'Mới' : 'New'}</TableHead>
-                              <TableHead scope="col" className="h-auto bg-transparent px-0 text-xs whitespace-nowrap py-1 pl-2 text-right font-normal">{vi ? 'Tái dùng' : 'Reused'}</TableHead>
+                              <TableHead scope="col" className="h-auto bg-transparent px-0 text-xs whitespace-nowrap py-1 pl-2 text-right font-normal">{vi ? 'Dùng được' : 'Usable'}</TableHead>
                             </TableRow>
                           </TableHeader>
                           <TableBody className="tabular-nums">
@@ -2305,10 +2103,9 @@ export function PackagingWorkbench() {
                                       ) : null}
                                     </span>
                                   </TableHead>
-                                  <TableCell className={`h-auto bg-transparent px-0 text-xs py-1 pl-2 text-right ${row.qtyNew === 0 ? 'text-danger' : ''}`}>
-                                    {row.qtyNew}
+                                  <TableCell className={`h-auto bg-transparent px-0 text-xs py-1 pl-2 text-right ${row.qtyNew + row.qtyReused === 0 ? 'text-danger' : ''}`}>
+                                    {row.qtyNew + row.qtyReused}
                                   </TableCell>
-                                  <TableCell className="h-auto bg-transparent px-0 text-xs py-1 pl-2 text-right">{row.qtyReused}</TableCell>
                                 </TableRow>
                               )
                             })}
@@ -2318,7 +2115,7 @@ export function PackagingWorkbench() {
                     </details>
                   </section>
 
-                  {tab === 'picked' &&
+                  {tab === 'pending_approval' &&
                   group.fulfillmentStatus === 'picked' ? (
                     plan?.status === 'rejected' ? (
                       <RejectedPlanPanel
@@ -2336,8 +2133,8 @@ export function PackagingWorkbench() {
                     ) : (
                       <p className="rounded-lg border border-line bg-surface p-4 text-sm text-ink-muted">
                         {vi
-                          ? 'Kho đã lấy xong — hệ thống đang tính kế hoạch đóng gói. Có kế hoạch nhóm sẽ sang «Chờ chấp nhận kế hoạch».'
-                          : 'Picking finished — the packing plan is being computed. The group moves to pending approval when ready.'}
+                          ? 'Kho đã lấy xong — hệ thống đang tính kế hoạch đóng gói. Có kế hoạch là bạn chấp nhận được ngay tại đây.'
+                          : 'Picking finished — the packing plan is being computed. You can accept it here when it is ready.'}
                       </p>
                     )
                   ) : null}
@@ -2345,7 +2142,8 @@ export function PackagingWorkbench() {
                 </>
               ) : null}
 
-              {actionError ? (
+              {/* Tab đang đóng đã báo lỗi ngay dưới nút xác nhận — không lặp lại ở cuối khung. */}
+              {actionError && tab !== 'approved_for_packing' ? (
                 <p className="text-sm text-danger">{actionError}</p>
               ) : null}
             </div>
@@ -2450,6 +2248,9 @@ export function PackagingWorkbench() {
                 <Tabs value={asideTab} onValueChange={(next) => setAsideTab(next as typeof asideTab)} className="min-w-0 flex-1 gap-0">
                   <TabsList className="shadow-none">
                     <TabsTrigger value="guide">{vi ? 'Hướng dẫn' : 'Guide'}</TabsTrigger>
+                    {hasLayers(guideParcel) ? (
+                      <TabsTrigger value="layers">{vi ? 'Theo lớp' : 'Layers'}</TabsTrigger>
+                    ) : null}
                     <TabsTrigger value="compare">{vi ? 'So sánh thùng' : 'Compare boxes'}</TabsTrigger>
                   </TabsList>
                 </Tabs>
@@ -2483,6 +2284,15 @@ export function PackagingWorkbench() {
                     : 'No box comparison is available for this parcel. Recalculate the plan to see options.'}
                 </p>
               ) : null
+            ) : null}
+            {asideTab === 'layers' && plan && guideParcel && hasLayers(guideParcel) ? (
+              <LayerList
+                parcel={guideParcel}
+                profiles={plan.itemProfiles}
+                activeIndex={guideStepIndex}
+                onSelect={setGuideStepIndex}
+                vi={vi}
+              />
             ) : null}
             {asideTab === 'guide' && plan && plan.parcels.length > 0 ? (
               <div className="space-y-3 text-xs text-ink">
@@ -2699,6 +2509,29 @@ export function PackagingWorkbench() {
         ) : null}
         {actionError ? <p className="mt-3 text-sm text-danger">{actionError}</p> : null}
       </Modal>
+
+      <PackResultDialog
+        result={packResult}
+        vi={vi}
+        onClose={() => setPackResult(null)}
+        onPackNext={() => {
+          setPackResult(null)
+          setTab('approved_for_packing')
+        }}
+      />
+
+      {outcome ? (
+        <ResultDialog
+          tone={outcome.tone}
+          title={outcome.title}
+          message={outcome.message}
+          closeLabel={vi ? 'Đóng' : 'Close'}
+          retryLabel={vi ? 'Thử lại' : 'Try again'}
+          okLabel={vi ? 'Đã rõ' : 'Got it'}
+          onClose={() => setOutcome(null)}
+          {...(outcome.retry ? { onRetry: outcome.retry } : {})}
+        />
+      ) : null}
 
       <ConfirmDialog
         open={boxConfirm !== null}
