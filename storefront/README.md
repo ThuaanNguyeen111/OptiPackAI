@@ -62,3 +62,9 @@ $env:STOREFRONT_ADMIN_TEST_URI = 'mongodb://127.0.0.1:27029/?directConnection=tr
 npm run test --workspace be -- --runInBand --testPathPatterns=storefront-admin.integration
 Remove-Item Env:STOREFRONT_ADMIN_TEST_URI
 ```
+
+## Nhiều shop (AOFP-392)
+
+Backend storefront phục vụ nhiều web bán hàng. Mỗi web gửi header `x-store-code`; thiếu header là AURELLE. Sản phẩm, danh mục, biến thể, khách, đơn và phiếu trả lọc theo `store_code`, nên hai shop bán chung seller SKU và khách đăng ký cùng email được. Cookie đăng nhập (khách và admin) có hậu tố mã shop, riêng AURELLE giữ tên cũ. Cấu hình shop và tài khoản admin xem `be/.env.example` (`STOREFRONT_STORE_CODES`).
+
+Dữ liệu cũ gán `aurelle` bằng `be/scripts/migrate-storefront-store-code.ts`. Chạy trước khi deploy BE mới và chạy lại sau khi deploy.

@@ -111,7 +111,7 @@ describeWithDatabase('storefront admin with an isolated replica-set database', (
     expect(product.name).toBe('Áo thử nghiệm');
     expect(product.variants[0]?.availableQuantity).toBe(10);
     expect(product.galleryImages).toEqual([input().thumbnailUrl]);
-    expect((await catalog.findBySlug(product.slug)).id).toBe(product.id);
+    expect((await catalog.findBySlug('aurelle', product.slug)).id).toBe(product.id);
   });
 
   it('validates request bodies, image paths, categories and variant ownership before saving', async () => {
@@ -125,7 +125,7 @@ describeWithDatabase('storefront admin with an isolated replica-set database', (
     await post({ ...input(), deleted_at: null });
     await request(app.getHttpServer()).patch(`/storefront/admin/products/${product.id}`).set('Origin', origin).set('Cookie', cookie)
       .send({ ...input(), name: 'Không được lưu', variants: [{ ...input().variants[0], id: new Types.ObjectId().toHexString() }] }).expect(400);
-    expect((await service.findOne(product.id)).name).toBe('Áo thử nghiệm');
+    expect((await service.findOne('aurelle', product.id)).name).toBe('Áo thử nghiệm');
   });
 
   it('preserves IDs, metadata and reserved stock and rolls back invalid edits', async () => {
@@ -134,10 +134,10 @@ describeWithDatabase('storefront admin with an isolated replica-set database', (
     await products.updateOne({ _id: product.id }, { $set: { brand: 'Original brand', size_chart: [{ size: 'M', bust_cm: 100 }] } });
     await variants.updateOne({ _id: variant.id }, { $set: { weight_kg: 0.25, compare_at_price: 150000 } });
     await stocks.updateOne({ variant_id: variant.id }, { $set: { reserved_quantity: 3 } });
-    await expect(service.save({ ...input(), name: 'Rollback', variants: [{ id: variant.id, price: 200000, quantityOnHand: 2 }] }, product.id)).rejects.toThrow('giữ chỗ');
-    expect((await service.findOne(product.id)).name).toBe('Áo thử nghiệm');
+    await expect(service.save('aurelle', { ...input(), name: 'Rollback', variants: [{ id: variant.id, price: 200000, quantityOnHand: 2 }] }, product.id)).rejects.toThrow('giữ chỗ');
+    expect((await service.findOne('aurelle', product.id)).name).toBe('Áo thử nghiệm');
     expect((await variants.findById(variant.id))?.price).toBe(100000);
-    const updated = await service.save({ ...input(), name: 'Áo đã sửa', variants: [
+    const updated = await service.save('aurelle', { ...input(), name: 'Áo đã sửa', variants: [
       { id: variant.id, color: 'Xanh', size: 'L', price: 120000, quantityOnHand: 8 },
       { color: 'Đen', size: 'XL', price: 130000, quantityOnHand: 4 },
     ] }, product.id);
@@ -169,15 +169,15 @@ describeWithDatabase('storefront admin with an isolated replica-set database', (
     const dto = input();
     dto.thumbnailUrl = '/kaira-assets/images/product-item-9.jpg';
     dto.galleryImages = [dto.thumbnailUrl];
-    await service.save(dto, seeded.id);
+    await service.save('aurelle', dto, seeded.id);
     await app.get(StorefrontSeedService).onModuleInit();
-    const after = await service.findOne(seeded.id);
+    const after = await service.findOne('aurelle', seeded.id);
     expect(after.thumbnailUrl).toBe(dto.thumbnailUrl);
     expect(after.galleryImages).toEqual(dto.galleryImages);
     expect(after.variants).toHaveLength(1);
-    await service.remove(seeded.id);
+    await service.remove('aurelle', seeded.id);
     await app.get(StorefrontSeedService).onModuleInit();
-    await expect(catalog.findBySlug(seeded.slug)).rejects.toThrow('Không tìm thấy');
+    await expect(catalog.findBySlug('aurelle', seeded.slug)).rejects.toThrow('Không tìm thấy');
   });
 
   it('removes variants and products from sale while preserving old order snapshots', async () => {
@@ -186,12 +186,12 @@ describeWithDatabase('storefront admin with an isolated replica-set database', (
     if (!removed || !kept) throw new Error('Missing test variants');
     const snapshot = { product_id: product.id, variant_id: removed.id, product_name_snapshot: product.name, unit_price: removed.price };
     const stored = await connection.collection('storefront_order_items').insertOne(snapshot);
-    await service.save({ ...input(), variants: [{ id: kept.id, price: kept.price, quantityOnHand: 4 }] }, product.id);
+    await service.save('aurelle', { ...input(), variants: [{ id: kept.id, price: kept.price, quantityOnHand: 4 }] }, product.id);
     expect((await variants.findById(removed.id))?.is_active).toBe(false);
-    expect((await service.findOne(product.id)).variants[0]?.isDefault).toBe(true);
+    expect((await service.findOne('aurelle', product.id)).variants[0]?.isDefault).toBe(true);
     await request(app.getHttpServer()).delete(`/storefront/admin/products/${product.id}`).set('Origin', origin).set('Cookie', cookie).expect(200);
-    expect((await service.list()).some((item) => item.id === product.id)).toBe(false);
-    await expect(catalog.findBySlug(product.slug)).rejects.toThrow('Không tìm thấy');
+    expect((await service.list('aurelle')).some((item) => item.id === product.id)).toBe(false);
+    await expect(catalog.findBySlug('aurelle', product.slug)).rejects.toThrow('Không tìm thấy');
     expect((await products.findById(product.id))?.deleted_at).toBeInstanceOf(Date);
     expect((await variants.findById(kept.id))?.is_active).toBe(false);
     expect(await connection.collection('storefront_order_items').findOne({ _id: stored.insertedId })).toMatchObject(snapshot);

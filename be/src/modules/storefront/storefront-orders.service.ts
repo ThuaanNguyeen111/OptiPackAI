@@ -35,6 +35,7 @@ import { sellableQuantity } from './storefront-stock.util';
 import { buildOrderProgress, orderDisplayStatus, type ProgressInput } from './storefront-order-progress';
 import { StorefrontExpressService } from './storefront-express.service';
 import { DEFAULT_EXPRESS_WARDS } from './express-delivery-wards';
+import { DEFAULT_STORE_CODE } from './store-context';
 import { EXPRESS_UNAVAILABLE_TEXT, expressUnavailableReason, isExpressLate, promisedDeliveryAt } from './express-delivery.policy';
 
 @Injectable()
@@ -71,7 +72,7 @@ export class StorefrontOrdersService {
     return result;
   }
 
-  async checkout(customerId: string, dto: CheckoutDto) {
+  async checkout(store: string, customerId: string, dto: CheckoutDto) {
     if (!dto.items.length) throw new BadRequestException(sfError(SF_ERROR_CODES.CART_EMPTY, 'Giỏ hàng đang trống'));
 
     const customerObjectId = new Types.ObjectId(customerId);
@@ -84,7 +85,7 @@ export class StorefrontOrdersService {
     }
 
     const ids = dto.items.map((item) => new Types.ObjectId(item.variant_id));
-    const variants = await this.variantModel.find({ _id: { $in: ids }, is_active: true });
+    const variants = await this.variantModel.find({ _id: { $in: ids }, store_code: store, is_active: true });
     if (variants.length !== dto.items.length) throw new BadRequestException(sfError(SF_ERROR_CODES.VARIANT_UNAVAILABLE, 'Một sản phẩm không còn khả dụng'));
 
     const products = await this.productModel.find({
@@ -129,6 +130,7 @@ export class StorefrontOrdersService {
       const address = dto.shipping_address;
       if (this.express) {
         const quote = await this.express.expressQuote(
+          store,
           { province: address.province, ward: address.ward, street: address.address_line, phone: address.phone, name: address.recipient_name },
           placedAt,
         );
@@ -146,6 +148,7 @@ export class StorefrontOrdersService {
     let order: StorefrontOrderDocument;
     try {
       order = await this.orderModel.create({
+        store_code: store,
         customer_id: customerObjectId,
         client_order_id: dto.client_order_id,
         order_number: `KA-${Date.now().toString(36).toUpperCase()}`,
@@ -188,7 +191,8 @@ export class StorefrontOrdersService {
 
     // Báo ứng dụng đối tác (OptiPack) qua webhook; OptiPack tự gọi Open API
     // lấy đơn. Không còn ghi thẳng vào collection orders (kênh nội bộ đã gỡ).
-    if (order.public_order_id !== null) {
+    // shortcut: webhook hiện chỉ có sàn AURELLE; shop khác nối ở AOFP-393.
+    if (order.public_order_id !== null && order.store_code === DEFAULT_STORE_CODE) {
       this.webhookPublisher.notifyOrderChanged(order.public_order_id, toOpenApiStatus(order));
     }
     return this.toResponse(order);
@@ -294,7 +298,7 @@ export class StorefrontOrdersService {
       idempotency_key: null,
     });
 
-    if (cancelled.public_order_id !== null) {
+    if (cancelled.public_order_id !== null && cancelled.store_code === DEFAULT_STORE_CODE) {
       this.webhookPublisher.notifyOrderChanged(cancelled.public_order_id, toOpenApiStatus(cancelled));
     }
     return this.toResponse(cancelled);
@@ -333,7 +337,7 @@ export class StorefrontOrdersService {
       source: 'customer',
       idempotency_key: null,
     });
-    if (accepted.public_order_id !== null) {
+    if (accepted.public_order_id !== null && accepted.store_code === DEFAULT_STORE_CODE) {
       this.webhookPublisher.notifyOrderChanged(accepted.public_order_id, toOpenApiStatus(accepted));
     }
     return this.toResponse(accepted);

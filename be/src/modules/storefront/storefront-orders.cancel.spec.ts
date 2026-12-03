@@ -33,6 +33,7 @@ const cancelledDoc = {
   _id: orderId,
   id: orderId.toString(),
   order_number: 'KA-1',
+  store_code: 'aurelle',
   public_order_id: 720000005,
   status: 'cancelled',
   payment_status: 'unpaid',

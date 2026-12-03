@@ -18,7 +18,7 @@ const lean = <T,>(value: T) => ({ lean: () => Promise.resolve(value), select: ()
 
 function build(options: { cancelled?: Record<string, unknown> | null; exists?: boolean; stock?: number; variantActive?: boolean } = {}) {
   const returnDoc = {
-    _id: returnId, id: returnId.toString(), order_id: orderId, public_order_id: 720000010, type: 'return_refund',
+    _id: returnId, id: returnId.toString(), order_id: orderId, store_code: 'aurelle', public_order_id: 720000010, type: 'return_refund',
     status: 'canceled', items: [], exchange_items: [], customer_note: '', rma_code: null, decision_note: null,
   };
   const returnModel = {
