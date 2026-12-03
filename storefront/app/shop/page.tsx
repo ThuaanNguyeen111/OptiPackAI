@@ -1,8 +1,8 @@
 import { Footer } from '@/components/layout/footer'
 import { Header } from '@/components/layout/header'
 import { ShopCatalog } from '@/components/product/shop-catalog'
-import { getCategories, getProducts } from '@/lib/api-client'
-import type { Category } from '@/types/storefront'
+import { getCategories, getProducts } from '@optipack/storefront-core/api-client'
+import type { Category } from '@optipack/storefront-core/types'
 
 export default async function ShopPage({
   searchParams,

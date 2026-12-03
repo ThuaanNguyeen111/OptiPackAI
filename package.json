@@ -6,7 +6,8 @@
   "workspaces": [
     "fe",
     "be",
-    "storefront"
+    "storefront",
+    "packages/*"
   ],
   "scripts": {
     "dev:aurelle": "cd be && npx ts-node -r dotenv/config scripts/aurelle-mock-server.ts",

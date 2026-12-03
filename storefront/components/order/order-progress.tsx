@@ -1,4 +1,4 @@
-import type { OrderProgress } from '@/types/storefront'
+import type { OrderProgress } from '@optipack/storefront-core/types'
 
 function formatTime(value: string) {
   return new Date(value).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })

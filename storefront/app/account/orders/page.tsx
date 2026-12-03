@@ -5,9 +5,9 @@ import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { Footer } from '@/components/layout/footer'
 import { Header } from '@/components/layout/header'
-import type { StorefrontOrder } from '@/types/storefront'
-import { ApiError, getOrders } from '@/lib/api-client'
-import { getFulfillmentStatusLabel, getOrderStatusLabel } from '@/lib/order-labels'
+import type { StorefrontOrder } from '@optipack/storefront-core/types'
+import { ApiError, getOrders } from '@optipack/storefront-core/api-client'
+import { getFulfillmentStatusLabel, getOrderStatusLabel } from '@optipack/storefront-core/order-labels'
 
 export default function OrdersPage() {
   const router = useRouter()

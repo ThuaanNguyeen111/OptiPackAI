@@ -5,9 +5,9 @@ import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { Footer } from '@/components/layout/footer'
 import { Header } from '@/components/layout/header'
-import { ApiError, cancelReturn, getReturn } from '@/lib/api-client'
-import { RETURN_TYPE_LABELS } from '@/lib/order-labels'
-import type { StorefrontReturnDetail } from '@/types/storefront'
+import { ApiError, cancelReturn, getReturn } from '@optipack/storefront-core/api-client'
+import { RETURN_TYPE_LABELS } from '@optipack/storefront-core/order-labels'
+import type { StorefrontReturnDetail } from '@optipack/storefront-core/types'
 
 function formatTime(value: string) {
   return new Date(value).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' })
