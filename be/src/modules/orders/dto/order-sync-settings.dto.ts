@@ -27,7 +27,7 @@ import type { ConsolidationKeyField, OpenGroupStatus } from '../order-sync-polic
 
 export class PlatformSyncToggleDto {
   @ApiPropertyOptional({ enum: SYNC_PLATFORMS })
-  @IsIn(SYNC_PLATFORMS, { message: 'platform chỉ nhận lazada, aurelle hoặc tiki' })
+  @IsIn(SYNC_PLATFORMS, { message: 'platform chỉ nhận lazada, aurelle, chophien hoặc tiki' })
   platform!: string;
 
   @ApiPropertyOptional({ example: true })

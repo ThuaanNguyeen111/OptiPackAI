@@ -5,9 +5,9 @@ import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { Footer } from '@/components/layout/footer'
 import { Header } from '@/components/layout/header'
-import { ApiError, getReturns } from '@/lib/api-client'
-import { RETURN_TYPE_LABELS } from '@/lib/order-labels'
-import type { StorefrontReturn } from '@/types/storefront'
+import { ApiError, getReturns } from '@optipack/storefront-core/api-client'
+import { RETURN_TYPE_LABELS } from '@optipack/storefront-core/order-labels'
+import type { StorefrontReturn } from '@optipack/storefront-core/types'
 
 export default function ReturnsPage() {
   const router = useRouter()

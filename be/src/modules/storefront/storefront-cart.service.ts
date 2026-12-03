@@ -55,10 +55,11 @@ export class StorefrontCartService {
     );
   }
 
-  private async getAvailableQuantity(variantId: Types.ObjectId) {
+  private async getAvailableQuantity(store: string, variantId: Types.ObjectId) {
     const [stock, variant] = await Promise.all([
       this.stockModel.findOne({ variant_id: variantId }).lean(),
-      this.variantModel.findById(variantId).select('stock_source').lean(),
+      // Biến thể của shop khác = coi như không có (bán được 0).
+      this.variantModel.findOne({ _id: variantId, store_code: store }).select('stock_source').lean(),
     ]);
     // 22/10/2026 — chỉ bán SKU có tồn do kho OptiPack quản
     return sellableQuantity(variant, stock);
@@ -122,13 +123,13 @@ export class StorefrontCartService {
     };
   }
 
-  async add(customerId: string, dto: AddCartItemDto) {
+  async add(store: string, customerId: string, dto: AddCartItemDto) {
     const variantId = this.objectId(dto.variant_id);
-    const variant = await this.variantModel.findOne({ _id: variantId, is_active: true });
+    const variant = await this.variantModel.findOne({ _id: variantId, store_code: store, is_active: true });
 
     if (!variant) throw new NotFoundException(sfError(SF_ERROR_CODES.VARIANT_NOT_FOUND, 'Không tìm thấy biến thể'));
 
-    const availableQuantity = await this.getAvailableQuantity(variantId);
+    const availableQuantity = await this.getAvailableQuantity(store, variantId);
     const cart = await this.getOrCreate(customerId);
     const existing = await this.itemModel.findOne({
       cart_id: cart._id,
@@ -156,13 +157,13 @@ export class StorefrontCartService {
     return this.get(customerId);
   }
 
-  async update(customerId: string, variantId: string, quantity: number) {
+  async update(store: string, customerId: string, variantId: string, quantity: number) {
     if (quantity < 1) {
       throw new BadRequestException(sfError(SF_ERROR_CODES.QUANTITY_INVALID, 'Số lượng phải lớn hơn 0'));
     }
 
     const variantObjectId = this.objectId(variantId);
-    const availableQuantity = await this.getAvailableQuantity(variantObjectId);
+    const availableQuantity = await this.getAvailableQuantity(store, variantObjectId);
 
     if (availableQuantity < quantity) {
       throw new BadRequestException(sfError(SF_ERROR_CODES.OUT_OF_STOCK, 'Số lượng vượt quá tồn kho'));
@@ -197,12 +198,12 @@ export class StorefrontCartService {
     return this.get(customerId);
   }
 
-  async sync(customerId: string, dto: SyncCartDto) {
+  async sync(store: string, customerId: string, dto: SyncCartDto) {
     for (const item of dto.items) {
       // 22/10/2026 — giỏ trong trình duyệt có thể còn biến thể đã xoá / đã hết hàng: bỏ qua dòng đó
       // thay vì làm hỏng cả lần đồng bộ (trước đây 404 → khách mất cả giỏ).
       try {
-        await this.add(customerId, item);
+        await this.add(store, customerId, item);
       } catch (error: unknown) {
         if (error instanceof NotFoundException || error instanceof BadRequestException) continue;
         throw error;

@@ -41,6 +41,7 @@ function ConnectedPlatforms({ vi, onNavigate }: { vi: boolean; onNavigate: () =>
     const sources = [
       { id: 'lazada', label: 'Lazada' },
       { id: 'aurelle', label: 'AURELLE' },
+      { id: 'chophien', label: 'Chợ Phiên' },
     ] as const
     void Promise.all(
       sources.map((source) =>
@@ -53,7 +54,7 @@ function ConnectedPlatforms({ vi, onNavigate }: { vi: boolean; onNavigate: () =>
       setPlatforms(
         results.every((r) => r === 'error')
           ? 'error'
-          : results.filter((r): r is 'Lazada' | 'AURELLE' => r !== null && r !== 'error'),
+          : results.filter((r): r is (typeof sources)[number]['label'] => r !== null && r !== 'error'),
       )
     })
     return () => {

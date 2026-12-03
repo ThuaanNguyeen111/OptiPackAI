@@ -1,9 +1,9 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { createReturn, getExchangeOptions } from '@/lib/api-client'
-import { RETURN_REASON_OPTIONS, RETURN_TYPE_LABELS } from '@/lib/order-labels'
-import type { ExchangeOption, StorefrontOrderItem, StorefrontReturn, StorefrontReturnType } from '@/types/storefront'
+import { createReturn, getExchangeOptions } from '@optipack/storefront-core/api-client'
+import { RETURN_REASON_OPTIONS, RETURN_TYPE_LABELS } from '@optipack/storefront-core/order-labels'
+import type { ExchangeOption, StorefrontOrderItem, StorefrontReturn, StorefrontReturnType } from '@optipack/storefront-core/types'
 
 type Props = {
   orderId: string

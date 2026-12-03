@@ -34,7 +34,7 @@ import { StockLotLedger, netLotsInHand } from '../warehouse/stock-lot.ledger';
 import { OrderGroup, OrderGroupDocument } from './schemas/order-group.schema';
 import { GroupFulfillmentStatus } from './enums/group-fulfillment-status.enum';
 import { isValidStatusTransition } from './enums/allowed-status-transitions';
-import { MarketplacePlatform } from '../marketplace-integration/enums/platform.enum';
+import { isStorefrontPlatform } from '../marketplace-integration/enums/platform.enum';
 import { Order, OrderDocument } from '../orders/schemas/order.schema';
 import { OrderStatus } from '../orders/enums/order-status.enum';
 import { AppException } from '../../common/exceptions/app-exception';
@@ -847,7 +847,7 @@ export class OrderGroupPickingService {
     let sent = 0;
     for (const back of OrderGroupPickingService.allocateBackorder(orders, group.stock_shortage_items)) {
       const order = orders.find((o) => String(o._id) === back.orderId);
-      if (order?.platform !== MarketplacePlatform.AURELLE || order.origin === 'replacement') continue;
+      if (!order || order.origin === 'replacement' || !isStorefrontPlatform(order.platform)) continue;
       await enqueueStatusPush(this.statusOutboxModel, {
         orderGroupId: group._id,
         orderId: order._id,
@@ -889,7 +889,7 @@ export class OrderGroupPickingService {
     const out: Awaited<ReturnType<OrderGroupPickingService['aurelleShortages']>> = [];
     for (const short of OrderGroupPickingService.allocateShortage(orders, picked)) {
       const order = orders.find((o) => String(o._id) === short.orderId);
-      if (order?.platform !== MarketplacePlatform.AURELLE || order.origin === 'replacement') continue;
+      if (!order || order.origin === 'replacement' || !isStorefrontPlatform(order.platform)) continue;
       out.push({ order, short });
     }
     return out;

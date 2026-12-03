@@ -218,6 +218,11 @@ jobs:
       - *cache-node-modules
       - *npm-ci
 
+      - name: Type check + test storefront-core
+        if: steps.check.outputs.exists == 'true'
+        working-directory: packages/storefront-core
+        run: npm run lint && npm test
+
       - name: Type check
         working-directory: storefront
         run: npm run lint
@@ -295,7 +300,7 @@ jobs:
             case "$APP" in
               packer) PATHS="packer"; ARG_NAME="" ;;
               fe) PATHS="fe package.json package-lock.json"; ARG_NAME="VITE_API_URL" ;;
-              storefront) PATHS="storefront package.json package-lock.json"; ARG_NAME="NEXT_PUBLIC_API_URL" ;;
+              storefront) PATHS="storefront packages/storefront-core package.json package-lock.json"; ARG_NAME="NEXT_PUBLIC_API_URL" ;;
               *) PATHS="$APP package.json package-lock.json"; ARG_NAME="" ;;
             esac
             IMG="${IMAGE_PREFIX,,}-$APP"

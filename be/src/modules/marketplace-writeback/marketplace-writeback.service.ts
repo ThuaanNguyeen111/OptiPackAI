@@ -9,7 +9,7 @@ import { Order, OrderDocument } from '../orders/schemas/order.schema';
 import { Shipment, ShipmentDocument } from '../shipments/schemas/shipment.schema';
 import { ReturnRequest, ReturnRequestDocument } from '../shipments/schemas/return-request.schema';
 import { MarketplaceIntegrationService } from '../marketplace-integration/marketplace-integration.service';
-import { MarketplacePlatform } from '../marketplace-integration/enums/platform.enum';
+import { MarketplacePlatform, STOREFRONT_PLATFORMS } from '../marketplace-integration/enums/platform.enum';
 import {
   MARKETPLACE_ADAPTERS,
   MarketplaceAdapter,
@@ -237,39 +237,35 @@ export class MarketplaceWritebackService {
     tokens: Map<string, string>,
   ): Promise<'sent' | 'skipped'> {
     if (row.kind === 'return_status') return this.processReturn(row, tokens);
-    const adapter = this.adapters[MarketplacePlatform.AURELLE];
-    if (!adapter?.updateOrderStatus) {
-      await this.markDone(row, 'skipped', 'Adapter AURELLE chưa hỗ trợ updateOrderStatus.');
-      return 'skipped';
-    }
 
     // 28/10/2026 (G2) — trạng thái giao của RIÊNG 1 đơn (sự kiện hãng theo kiện của đơn đó).
-    if (row.order_id && row.shipment_id) return this.processShipmentOrder(row, adapter, tokens);
-    if (row.order_id) return this.processSingleOrder(row, adapter, tokens);
-    // Chỉ đơn AURELLE còn hiệu lực — đơn đã hủy không cần báo "đã đóng gói/giao".
+    if (row.order_id && row.shipment_id) return this.processShipmentOrder(row, tokens);
+    if (row.order_id) return this.processSingleOrder(row, tokens);
+    // Chỉ đơn website (AURELLE, Chợ Phiên — AOFP-393: một nhóm có thể gộp đơn của cả hai)
+    // còn hiệu lực — đơn đã hủy không cần báo "đã đóng gói/giao". Mỗi đơn báo về đúng sàn của nó.
     const orders = await this.orderModel
       .find({
         consolidated_group_id: row.order_group_id,
-        platform: MarketplacePlatform.AURELLE,
+        platform: { $in: STOREFRONT_PLATFORMS },
         status: { $ne: OrderStatus.CANCELED },
         // 21/10/2026 — đơn thay thế khi đổi hàng (mã EXC-...) không có trên website → không báo.
         origin: { $ne: 'replacement' },
       })
-      .select('_id platform_order_id shop_id')
+      .select('_id platform platform_order_id shop_id')
       .lean();
     // 22/10/2026 — đơn thay thế (EXC-…) của yêu cầu ĐỔI HÀNG khách gửi trên AURELLE: không
     // có đơn trên website, nên báo mốc giao về đúng yêu cầu đổi hàng (khách xem hàng đổi đi đâu).
     const exchangeStatus = isExchangeShipmentStatus(row.status) ? row.status : null;
-    const replacements = exchangeStatus && adapter.updateExchangeShipment
+    const replacements = exchangeStatus
       ? await this.orderModel
         .find({
           consolidated_group_id: row.order_group_id,
-          platform: MarketplacePlatform.AURELLE,
+          platform: { $in: STOREFRONT_PLATFORMS },
           status: { $ne: OrderStatus.CANCELED },
           origin: 'replacement',
           source_return_id: { $ne: null },
         })
-        .select('_id shop_id source_return_id')
+        .select('_id platform shop_id source_return_id')
         .lean()
       : [];
     if (orders.length === 0 && replacements.length === 0) {
@@ -302,9 +298,13 @@ export class MarketplaceWritebackService {
       row.status !== 'delivered'
       && (shipment?.carrier_parcels?.length ?? 0) > 0
       && carrierStatusOfOrder(shipment?.carrier_parcels ?? [], String(orderId)) === ShipmentStatus.DELIVERED;
+    let ordersSent = 0;
     for (const order of orders) {
       if (deliveredAlready(order._id)) continue;
-      const token = await this.tokenFor(order.shop_id, tokens);
+      const adapter = this.adapters[order.platform];
+      if (!adapter?.updateOrderStatus) continue;
+      const token = await this.tokenFor(order.platform, order.shop_id, tokens);
+      ordersSent += 1;
       await adapter.updateOrderStatus(token, {
         orderId: order.platform_order_id,
         status: row.status,
@@ -322,9 +322,9 @@ export class MarketplaceWritebackService {
     let exchangeSent = 0;
     for (const order of replacements) {
       if (deliveredAlready(order._id)) continue;
-      if (await this.sendExchange(row, adapter, tokens, shipment, order)) exchangeSent += 1;
+      if (await this.sendExchange(row, tokens, shipment, order)) exchangeSent += 1;
     }
-    if (orders.length === 0 && exchangeSent === 0) {
+    if (ordersSent === 0 && exchangeSent === 0) {
       await this.markDone(row, 'skipped', 'Đơn thay thế không gắn yêu cầu đổi hàng của khách trên sàn.');
       return 'skipped';
     }
@@ -338,19 +338,19 @@ export class MarketplaceWritebackService {
    */
   private async sendExchange(
     row: MarketplaceStatusOutboxDocument,
-    adapter: MarketplaceAdapter,
     tokens: Map<string, string>,
     shipment: ShipmentForWriteback | null,
-    order: { _id: unknown; source_return_id?: unknown },
+    order: { _id: unknown; platform: MarketplacePlatform; source_return_id?: unknown },
   ): Promise<boolean> {
     const exchangeStatus = isExchangeShipmentStatus(row.status) ? row.status : null;
-    if (!exchangeStatus || !adapter.updateExchangeShipment || !order.source_return_id) return false;
+    const adapter = this.adapters[order.platform];
+    if (!exchangeStatus || !adapter?.updateExchangeShipment || !order.source_return_id) return false;
     const rma = await this.returnModel
       .findById(order.source_return_id)
       .select('source external_ref type shop_id')
       .lean();
     if (rma?.source !== 'marketplace' || !rma.external_ref || rma.type !== ReturnType.EXCHANGE) return false;
-    const token = await this.tokenFor(rma.shop_id, tokens);
+    const token = await this.tokenFor(order.platform, rma.shop_id, tokens);
     await adapter.updateExchangeShipment(token, {
       returnId: rma.external_ref,
       status: exchangeStatus,
@@ -369,15 +369,14 @@ export class MarketplaceWritebackService {
    */
   private async processShipmentOrder(
     row: MarketplaceStatusOutboxDocument,
-    adapter: MarketplaceAdapter,
     tokens: Map<string, string>,
   ): Promise<'sent' | 'skipped'> {
     const order = await this.orderModel
-      .findOne({ _id: row.order_id, platform: MarketplacePlatform.AURELLE, status: { $ne: OrderStatus.CANCELED } })
-      .select('_id platform_order_id shop_id origin source_return_id')
+      .findOne({ _id: row.order_id, platform: { $in: STOREFRONT_PLATFORMS }, status: { $ne: OrderStatus.CANCELED } })
+      .select('_id platform platform_order_id shop_id origin source_return_id')
       .lean();
     if (!order) {
-      await this.markDone(row, 'skipped', 'Không phải đơn AURELLE còn hiệu lực để báo ngược.');
+      await this.markDone(row, 'skipped', 'Không phải đơn website còn hiệu lực để báo ngược.');
       return 'skipped';
     }
     const shipment = await this.shipmentModel
@@ -385,15 +384,16 @@ export class MarketplaceWritebackService {
       .select('tracking_code trip_code carrier_name carrier_kind carrier_parcels carrier_booking_error shipper_name shipper_phone')
       .lean();
     if (order.origin === 'replacement') {
-      const sent = await this.sendExchange(row, adapter, tokens, shipment, order);
+      const sent = await this.sendExchange(row, tokens, shipment, order);
       await this.markDone(row, sent ? 'sent' : 'skipped', sent ? null : 'Đơn thay thế không có yêu cầu đổi hàng của sàn để báo.');
       return sent ? 'sent' : 'skipped';
     }
-    if (!adapter.updateOrderStatus) {
-      await this.markDone(row, 'skipped', 'Adapter AURELLE chưa hỗ trợ updateOrderStatus.');
+    const adapter = this.adapters[order.platform];
+    if (!adapter?.updateOrderStatus) {
+      await this.markDone(row, 'skipped', `Adapter ${order.platform} chưa hỗ trợ updateOrderStatus.`);
       return 'skipped';
     }
-    const token = await this.tokenFor(order.shop_id, tokens);
+    const token = await this.tokenFor(order.platform, order.shop_id, tokens);
     await adapter.updateOrderStatus(token, {
       orderId: order.platform_order_id,
       status: row.status,
@@ -416,18 +416,18 @@ export class MarketplaceWritebackService {
    */
   private async processSingleOrder(
     row: MarketplaceStatusOutboxDocument,
-    adapter: MarketplaceAdapter,
     tokens: Map<string, string>,
   ): Promise<'sent' | 'skipped'> {
     const order = await this.orderModel
-      .findOne({ _id: row.order_id, platform: MarketplacePlatform.AURELLE, origin: { $ne: 'replacement' } })
-      .select('_id platform_order_id shop_id')
+      .findOne({ _id: row.order_id, platform: { $in: STOREFRONT_PLATFORMS }, origin: { $ne: 'replacement' } })
+      .select('_id platform platform_order_id shop_id')
       .lean();
-    if (!order || !adapter.updateOrderStatus) {
-      await this.markDone(row, 'skipped', 'Không phải đơn AURELLE để báo ngược.');
+    const adapter = order ? this.adapters[order.platform] : undefined;
+    if (!order || !adapter?.updateOrderStatus) {
+      await this.markDone(row, 'skipped', 'Không phải đơn website để báo ngược.');
       return 'skipped';
     }
-    const token = await this.tokenFor(order.shop_id, tokens);
+    const token = await this.tokenFor(order.platform, order.shop_id, tokens);
     await adapter.updateOrderStatus(token, {
       orderId: order.platform_order_id,
       status: row.status,
@@ -447,15 +447,15 @@ export class MarketplaceWritebackService {
     row: MarketplaceStatusOutboxDocument,
     tokens: Map<string, string>,
   ): Promise<'sent' | 'skipped'> {
-    const adapter = this.adapters[MarketplacePlatform.AURELLE];
     const rma = row.return_request_id ? await this.returnModel.findById(row.return_request_id).lean() : null;
     // Chỉ phiếu do khách gửi trên sàn mới có đích để báo.
     const target = rma?.source === 'marketplace' ? rma : null;
-    if (!adapter?.updateReturnStatus || !target?.external_ref) {
+    const adapter = target ? this.adapters[target.platform] : undefined;
+    if (!target?.external_ref || !adapter?.updateReturnStatus) {
       await this.markDone(row, 'skipped', 'Không có phiếu trả hàng của sàn để báo ngược.');
       return 'skipped';
     }
-    const token = await this.tokenFor(target.shop_id, tokens);
+    const token = await this.tokenFor(target.platform, target.shop_id, tokens);
     await adapter.updateReturnStatus(token, {
       returnId: target.external_ref,
       status: row.status,
@@ -468,14 +468,12 @@ export class MarketplaceWritebackService {
     return 'sent';
   }
 
-  private async tokenFor(shopId: string, cache: Map<string, string>): Promise<string> {
-    const cached = cache.get(shopId);
+  private async tokenFor(platform: MarketplacePlatform, shopId: string, cache: Map<string, string>): Promise<string> {
+    const key = `${platform}:${shopId}`;
+    const cached = cache.get(key);
     if (cached) return cached;
-    const token = await this.marketplaceIntegrationService.getValidAccessToken(
-      shopId,
-      MarketplacePlatform.AURELLE,
-    );
-    cache.set(shopId, token);
+    const token = await this.marketplaceIntegrationService.getValidAccessToken(shopId, platform);
+    cache.set(key, token);
     return token;
   }
 

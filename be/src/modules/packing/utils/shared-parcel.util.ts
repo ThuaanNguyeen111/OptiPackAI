@@ -1,5 +1,5 @@
 import { Types } from 'mongoose';
-import { MarketplacePlatform } from '../../marketplace-integration/enums/platform.enum';
+import { isStorefrontPlatform } from '../../marketplace-integration/enums/platform.enum';
 import type { PackingUnit } from '../../packaging/engine/types';
 import type { PlanParcel } from '../schemas/packing-plan.schema';
 
@@ -47,7 +47,7 @@ export interface BucketableAllocation {
  * chung 1 bài, còn lại mỗi đơn 1 bài. Giữ thứ tự đơn (sớm trước) — đơn đầu bài là đơn chủ.
  */
 export function bucketAllocations<A extends BucketableAllocation>(allocations: A[], platform: string): A[][] {
-  if (platform !== (MarketplacePlatform.AURELLE as string)) return allocations.map((a) => [a]);
+  if (!isStorefrontPlatform(platform)) return allocations.map((a) => [a]);
   const buckets: A[][] = [];
   const byKey = new Map<string, A[]>();
   for (const a of allocations) {

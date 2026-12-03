@@ -17,7 +17,9 @@ WORKDIR /repo
 ENV HUSKY=0
 COPY package.json package-lock.json ./
 COPY storefront/package.json ./storefront/package.json
+COPY packages/storefront-core/package.json ./packages/storefront-core/package.json
 RUN npm ci --workspace storefront --include-workspace-root --ignore-scripts
+COPY packages/storefront-core ./packages/storefront-core
 COPY storefront ./storefront
 ARG NEXT_PUBLIC_API_URL=http://localhost:3000
 ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}

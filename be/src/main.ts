@@ -28,8 +28,9 @@ async function bootstrap(): Promise<void> {
   const corsOrigins = configuredCorsOrigins?.length
     ? configuredCorsOrigins
     : ['http://localhost:5173'];
-  if (process.env.NODE_ENV !== 'production' && !corsOrigins.includes('http://localhost:3001')) {
-    corsOrigins.push('http://localhost:3001');
+  // Dev: storefront AURELLE (3001) + shop 2 (3002, AOFP-394).
+  if (process.env.NODE_ENV !== 'production') {
+    for (const dev of ['http://localhost:3001', 'http://localhost:3002']) if (!corsOrigins.includes(dev)) corsOrigins.push(dev);
   }
   app.enableCors({ origin: corsOrigins, credentials: true });
 

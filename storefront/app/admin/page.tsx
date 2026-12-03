@@ -6,11 +6,11 @@ import { useEffect, useState } from 'react'
 import {
   ApiError, deleteAdminProduct, getAdminCategories, getAdminProduct, getAdminProducts, getAdminSkuOptions,
   getCurrentAdmin, logoutAdmin, saveAdminProduct, uploadAdminImage,
-} from '@/lib/api-client'
+} from '@optipack/storefront-core/api-client'
 import { siteConfig } from '@/lib/site-config'
 import { CategoryManager } from '@/components/admin/category-manager'
 import { ExpressManager } from '@/components/admin/express-manager'
-import type { AdminCategory, AdminProduct, SaveAdminProduct, SkuOptions } from '@/types/storefront'
+import type { AdminCategory, AdminProduct, SaveAdminProduct, SkuOptions } from '@optipack/storefront-core/types'
 
 const statusLabels = { active: 'Đang bán', draft: 'Bản nháp', hidden: 'Đã ẩn' }
 const newVariant = (): SaveAdminProduct['variants'][number] => ({ color: '', size: '', colorCode: '', price: 0, quantityOnHand: 0 })

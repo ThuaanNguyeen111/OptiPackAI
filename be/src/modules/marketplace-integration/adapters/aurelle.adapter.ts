@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable, Logger } from '@nestjs/common';
+import { HttpStatus, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHmac, timingSafeEqual } from 'crypto';
 import { MarketplacePlatform } from '../enums/platform.enum';
@@ -56,44 +56,36 @@ interface AurelleStockUpdateResult {
  * `scripts/aurelle-conformance.ts` (Mục 14) nhắm vào AURELLE BE thật.
  * ===================================================================
  */
-@Injectable()
 export class AurelleAdapter implements MarketplaceAdapter {
-  readonly platform = MarketplacePlatform.AURELLE;
   private readonly logger = new Logger(AurelleAdapter.name);
   private readonly client: LazadaProtocolClient;
   private readonly redirectUri: string;
   private readonly appKey: string;
   private readonly appSecret: string;
   private readonly authPageBaseUrl: string;
+  private readonly label: string;
 
-  constructor(private readonly configService: ConfigService) {
-    this.appKey = requireEnv(
-      this.configService.get<string>('marketplace.aurelle.appKey'),
-      'AURELLE_APP_KEY',
-    );
-    this.appSecret = requireEnv(
-      this.configService.get<string>('marketplace.aurelle.appSecret'),
-      'AURELLE_APP_SECRET',
-    );
-    this.redirectUri = requireEnv(
-      this.configService.get<string>('marketplace.aurelle.redirectUri'),
-      'AURELLE_REDIRECT_URI',
-    );
-    this.authPageBaseUrl = envOrDefault(
-      this.configService.get<string>('marketplace.aurelle.authPageBaseUrl'),
-      'http://localhost:4000',
-    );
-    const authApiBaseUrl = envOrDefault(
-      this.configService.get<string>('marketplace.aurelle.authApiBaseUrl'),
-      'http://localhost:4000/rest',
-    );
-    const apiBaseUrl = envOrDefault(
-      this.configService.get<string>('marketplace.aurelle.apiBaseUrl'),
-      'http://localhost:4000/rest',
-    );
+  /**
+   * 03/12/2026 (AOFP-393) — một class cho mọi website tự xây (AURELLE, Chợ Phiên…): cấu hình
+   * đọc ở `marketplace.<platform>.*`, biến môi trường tiền tố `<PLATFORM>_` (AURELLE_APP_KEY,
+   * CHOPHIEN_APP_KEY…). Không còn @Injectable — module tạo từng instance bằng factory.
+   */
+  constructor(
+    private readonly configService: ConfigService,
+    readonly platform: MarketplacePlatform = MarketplacePlatform.AURELLE,
+  ) {
+    const config = (key: string) => this.configService.get<string>(`marketplace.${platform}.${key}`);
+    const env = platform.toUpperCase();
+    this.label = platform === MarketplacePlatform.CHOPHIEN ? 'Chợ Phiên' : 'AURELLE';
+    this.appKey = requireEnv(config('appKey'), `${env}_APP_KEY`);
+    this.appSecret = requireEnv(config('appSecret'), `${env}_APP_SECRET`);
+    this.redirectUri = requireEnv(config('redirectUri'), `${env}_REDIRECT_URI`);
+    this.authPageBaseUrl = envOrDefault(config('authPageBaseUrl'), 'http://localhost:4000');
+    const authApiBaseUrl = envOrDefault(config('authApiBaseUrl'), 'http://localhost:4000/rest');
+    const apiBaseUrl = envOrDefault(config('apiBaseUrl'), 'http://localhost:4000/rest');
 
     this.client = new LazadaProtocolClient({
-      logLabel: 'Aurelle',
+      logLabel: platform === MarketplacePlatform.AURELLE ? 'Aurelle' : platform,
       authBaseUrl: authApiBaseUrl,
       apiBaseUrl,
       appKey: this.appKey,
@@ -189,7 +181,7 @@ export class AurelleAdapter implements MarketplaceAdapter {
     );
     if (data.code !== '0') {
       this.logger.warn(
-        `Acknowledge đơn AURELLE ${orderId} thất bại (không chặn sync): ${JSON.stringify(data)}`,
+        `Acknowledge đơn ${this.label} ${orderId} thất bại (không chặn sync): ${JSON.stringify(data)}`,
       );
     }
   }
@@ -246,11 +238,11 @@ export class AurelleAdapter implements MarketplaceAdapter {
     );
     if (data.code !== '0') {
       this.logger.warn(
-        `Ghi trạng thái "${input.status}" cho đơn AURELLE ${input.orderId} thất bại: ${JSON.stringify(data)}`,
+        `Ghi trạng thái "${input.status}" cho đơn ${this.label} ${input.orderId} thất bại: ${JSON.stringify(data)}`,
       );
       throw new AppException(
         MKT_ERROR_CODES.SERVER_ERROR,
-        `AURELLE từ chối cập nhật trạng thái đơn ${input.orderId}: ${data.message ?? 'không rõ lý do'}`,
+        `${this.label} từ chối cập nhật trạng thái đơn ${input.orderId}: ${data.message ?? 'không rõ lý do'}`,
         HttpStatus.BAD_GATEWAY,
         { orderId: input.orderId, status: input.status },
       );
@@ -278,7 +270,7 @@ export class AurelleAdapter implements MarketplaceAdapter {
     if (data.code !== '0') {
       throw new AppException(
         MKT_ERROR_CODES.SERVER_ERROR,
-        `AURELLE từ chối trả danh sách yêu cầu trả hàng: ${data.message ?? 'không rõ lý do'}`,
+        `${this.label} từ chối trả danh sách yêu cầu trả hàng: ${data.message ?? 'không rõ lý do'}`,
         HttpStatus.BAD_GATEWAY,
       );
     }
@@ -317,7 +309,7 @@ export class AurelleAdapter implements MarketplaceAdapter {
     if (data.code !== '0') {
       throw new AppException(
         MKT_ERROR_CODES.SERVER_ERROR,
-        `AURELLE từ chối cập nhật yêu cầu trả hàng ${input.returnId}: ${data.message ?? 'không rõ lý do'}`,
+        `${this.label} từ chối cập nhật yêu cầu trả hàng ${input.returnId}: ${data.message ?? 'không rõ lý do'}`,
         HttpStatus.BAD_GATEWAY,
         { returnId: input.returnId, status: input.status },
       );
@@ -354,7 +346,7 @@ export class AurelleAdapter implements MarketplaceAdapter {
     if (data.code !== '0') {
       throw new AppException(
         MKT_ERROR_CODES.SERVER_ERROR,
-        `AURELLE từ chối cập nhật giao hàng đổi cho yêu cầu ${input.returnId}: ${data.message ?? 'không rõ lý do'}`,
+        `${this.label} từ chối cập nhật giao hàng đổi cho yêu cầu ${input.returnId}: ${data.message ?? 'không rõ lý do'}`,
         HttpStatus.BAD_GATEWAY,
         { returnId: input.returnId, status: input.status },
       );
@@ -398,11 +390,11 @@ export class AurelleAdapter implements MarketplaceAdapter {
 
     if (data.code !== '0') {
       this.logger.warn(
-        `Cập nhật tồn bán được trên AURELLE thất bại: ${JSON.stringify(data)}`,
+        `Cập nhật tồn bán được trên ${this.label} thất bại: ${JSON.stringify(data)}`,
       );
       throw new AppException(
         MKT_ERROR_CODES.SERVER_ERROR,
-        `AURELLE từ chối cập nhật tồn: ${data.message ?? 'không rõ lý do'}`,
+        `${this.label} từ chối cập nhật tồn: ${data.message ?? 'không rõ lý do'}`,
         HttpStatus.BAD_GATEWAY,
       );
     }

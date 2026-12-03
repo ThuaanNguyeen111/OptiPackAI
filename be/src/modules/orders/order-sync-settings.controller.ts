@@ -6,7 +6,7 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import type { AuthenticatedUser } from '../auth/interfaces/authenticated-request.interface';
 import { UserRole } from '../../common/enums/user-role.enum';
-import { MarketplacePlatform } from '../marketplace-integration/enums/platform.enum';
+import { PLATFORM_LABELS } from '../marketplace-integration/enums/platform.enum';
 import { OrderStatus, UNFULFILLED_ORDER_STATUSES } from './enums/order-status.enum';
 import {
   CONSOLIDATION_KEY_FIELDS,
@@ -99,7 +99,7 @@ function toResponse(p: OrderSyncPolicy): OrderSyncSettingsResponse {
     consolidation: { ...p.consolidation },
     statuses: { ...p.statuses },
     options: {
-      platforms: SYNC_PLATFORMS.map((v) => ({ value: v, label: v === MarketplacePlatform.LAZADA ? 'Lazada' : v === MarketplacePlatform.TIKI ? 'Tiki' : 'AURELLE' })),
+      platforms: SYNC_PLATFORMS.map((v) => ({ value: v, label: PLATFORM_LABELS[v] })),
       keyFields: CONSOLIDATION_KEY_FIELDS.map((v) => ({ value: v, label: KEY_FIELD_LABELS[v] ?? v })),
       openGroupStatuses: OPEN_GROUP_STATUS_CHOICES.map((v) => ({ value: v, label: OPEN_GROUP_LABELS[v] ?? v })),
       consolidatableStatuses: UNFULFILLED_ORDER_STATUSES.map((v) => ({ value: v, label: STATUS_LABELS[v] })),

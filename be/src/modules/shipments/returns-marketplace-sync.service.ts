@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { MarketplaceIntegrationService } from '../marketplace-integration/marketplace-integration.service';
-import { MarketplacePlatform } from '../marketplace-integration/enums/platform.enum';
+import { MarketplacePlatform, STOREFRONT_PLATFORMS } from '../marketplace-integration/enums/platform.enum';
 import {
   MARKETPLACE_ADAPTERS,
   MarketplaceAdapter,
@@ -107,10 +107,11 @@ export class ReturnsMarketplaceSyncService {
     if (this.isRunning) return;
     this.isRunning = true;
     try {
-      const shops = await this.marketplaceIntegrationService.listConnectedShops(MarketplacePlatform.AURELLE);
+      const shops = (await Promise.all(STOREFRONT_PLATFORMS.map(async (platform) =>
+        (await this.marketplaceIntegrationService.listConnectedShops(platform)).map((shop) => ({ platform, shop_id: shop.shop_id }))))).flat();
       for (const shop of shops) {
         try {
-          const result = await this.syncShop(MarketplacePlatform.AURELLE, shop.shop_id);
+          const result = await this.syncShop(shop.platform, shop.shop_id);
           if (result.created > 0 || result.rejected > 0 || result.canceled > 0) {
             this.logger.log(
               `Trả hàng ${shop.shop_id}: ${String(result.created)} phiếu mới, ${String(result.rejected)} bị từ chối, ${String(result.canceled)} khách hủy, ${String(result.pending)} chờ thử lại.`,

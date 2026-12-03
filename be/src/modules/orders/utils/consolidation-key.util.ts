@@ -1,4 +1,5 @@
 import { createHash } from 'crypto';
+import { isStorefrontPlatform, MarketplacePlatform } from '../../marketplace-integration/enums/platform.enum';
 
 /**
  * ===================================================================
@@ -78,6 +79,15 @@ export function normalizeAddressFragment(text: string): string {
  * "ngủ yên" tới giờ chỉ vì hệ thống mới có Lazada, sẽ phát tác ngay khi
  * thêm TikTok/Tiki nếu không sửa trước).
  */
+/**
+ * 03/12/2026 (AOFP-393) — phần "sàn" trong khoá gộp. Các website tự xây (AURELLE, Chợ Phiên) dùng
+ * CHUNG phần này → đơn cùng người nhận ở hai website ra cùng khoá và gộp được (cùng kho, cùng hãng
+ * giao). Giữ 'aurelle' để khoá đã lưu của đơn AURELLE không đổi (không phải tính lại).
+ */
+export function consolidationScope(platform: string): string {
+  return isStorefrontPlatform(platform) ? MarketplacePlatform.AURELLE : platform;
+}
+
 export function computeConsolidationKey(
   platform: string,
   phoneRaw: string,
@@ -88,7 +98,7 @@ export function computeConsolidationKey(
   const normalizedAddress = normalizeAddressFragment(addressLine1Raw);
   const normalizedCity = normalizeAddressFragment(cityRaw);
 
-  const input = `${platform}|${normalizedPhone}|${normalizedAddress}|${normalizedCity}`;
+  const input = `${consolidationScope(platform)}|${normalizedPhone}|${normalizedAddress}|${normalizedCity}`;
 
   return createHash('sha256').update(input).digest('hex');
 }
@@ -120,7 +130,7 @@ export function computeConsolidationKeyFor(
    */
   orderRef?: string,
 ): string {
-  const parts: string[] = [platform];
+  const parts: string[] = [consolidationScope(platform)];
   if (keyFields.includes('phone')) {
     parts.push(orderRef && isUnusablePhone(recipient.phone) ? `unusable-phone:${orderRef}` : normalizePhoneNumber(recipient.phone ?? ''));
   }

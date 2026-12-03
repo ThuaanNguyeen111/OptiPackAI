@@ -1,6 +1,8 @@
-import type { AdminCategory, AdminExpressOrder, DeliveryOptionView, AdminProduct, Category, Customer, SaveAdminCategory, ExchangeOption, Product, SaveAdminProduct, SkuOptions, StorefrontOrder, StorefrontOrderDetail, StorefrontReturn, StorefrontReturnDetail, StorefrontReturnType } from '@/types/storefront'
+import type { AdminCategory, AdminExpressOrder, DeliveryOptionView, AdminProduct, Category, Customer, SaveAdminCategory, ExchangeOption, Product, SaveAdminProduct, SkuOptions, StorefrontOrder, StorefrontOrderDetail, StorefrontReturn, StorefrontReturnDetail, StorefrontReturnType } from './types'
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3000'
+// Mỗi website (AURELLE, Chợ Phiên…) gửi mã shop của mình; thiếu thì backend coi là AURELLE.
+const STORE_HEADER: Record<string, string> = process.env.NEXT_PUBLIC_STORE_CODE ? { 'x-store-code': process.env.NEXT_PUBLIC_STORE_CODE } : {}
 
 export class ApiError extends Error {
   constructor(message: string, public readonly status: number) { super(message) }
@@ -9,7 +11,7 @@ export class ApiError extends Error {
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API_URL}${path}`, {
     ...init,
-    headers: { ...(init?.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }), ...(init?.headers ?? {}) },
+    headers: { ...STORE_HEADER, ...(init?.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }), ...(init?.headers ?? {}) },
     credentials: 'include',
     cache: 'no-store',
   })
@@ -144,25 +146,25 @@ export async function getReturn(id: string) {
 }
 
 export async function getCart() {
-  return request<{ items: import('@/types/storefront').CartItem[] }>('/storefront/cart')
+  return request<{ items: import('./types').CartItem[] }>('/storefront/cart')
 }
 
 export async function syncCart(items: { variant_id: string; quantity: number }[]) {
-  return request<{ items: import('@/types/storefront').CartItem[] }>('/storefront/cart/sync', { method: 'POST', body: JSON.stringify({ items }) })
+  return request<{ items: import('./types').CartItem[] }>('/storefront/cart/sync', { method: 'POST', body: JSON.stringify({ items }) })
 }
 
 export async function addCartItem(variant_id: string, quantity: number) {
-  return request<{ items: import('@/types/storefront').CartItem[] }>('/storefront/cart/items', { method: 'POST', body: JSON.stringify({ variant_id, quantity }) })
+  return request<{ items: import('./types').CartItem[] }>('/storefront/cart/items', { method: 'POST', body: JSON.stringify({ variant_id, quantity }) })
 }
 
 export async function updateCartItem(variant_id: string, quantity: number) {
-  return request<{ items: import('@/types/storefront').CartItem[] }>(`/storefront/cart/items/${encodeURIComponent(variant_id)}`, { method: 'PATCH', body: JSON.stringify({ variant_id, quantity }) })
+  return request<{ items: import('./types').CartItem[] }>(`/storefront/cart/items/${encodeURIComponent(variant_id)}`, { method: 'PATCH', body: JSON.stringify({ variant_id, quantity }) })
 }
 
 export async function removeCartItem(variant_id: string) {
-  return request<{ items: import('@/types/storefront').CartItem[] }>(`/storefront/cart/items/${encodeURIComponent(variant_id)}`, { method: 'DELETE' })
+  return request<{ items: import('./types').CartItem[] }>(`/storefront/cart/items/${encodeURIComponent(variant_id)}`, { method: 'DELETE' })
 }
 
 export async function clearCart() {
-  return request<{ items: import('@/types/storefront').CartItem[] }>('/storefront/cart', { method: 'DELETE' })
+  return request<{ items: import('./types').CartItem[] }>('/storefront/cart', { method: 'DELETE' })
 }
