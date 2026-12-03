@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Footer } from '@/components/layout/footer'
 import { Header } from '@/components/layout/header'
-import { registerCustomer } from '@/lib/api-client'
+import { registerCustomer } from '@optipack/storefront-core/api-client'
 import { PasswordInput } from '@/components/ui/password-input'
 
 export default function RegisterPage() {

@@ -1,4 +1,4 @@
-import type { AdminCategory, AdminExpressOrder, DeliveryOptionView, AdminProduct, Category, Customer, SaveAdminCategory, ExchangeOption, Product, SaveAdminProduct, SkuOptions, StorefrontOrder, StorefrontOrderDetail, StorefrontReturn, StorefrontReturnDetail, StorefrontReturnType } from '@/types/storefront'
+import type { AdminCategory, AdminExpressOrder, DeliveryOptionView, AdminProduct, Category, Customer, SaveAdminCategory, ExchangeOption, Product, SaveAdminProduct, SkuOptions, StorefrontOrder, StorefrontOrderDetail, StorefrontReturn, StorefrontReturnDetail, StorefrontReturnType } from './types'
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3000'
 
@@ -144,25 +144,25 @@ export async function getReturn(id: string) {
 }
 
 export async function getCart() {
-  return request<{ items: import('@/types/storefront').CartItem[] }>('/storefront/cart')
+  return request<{ items: import('./types').CartItem[] }>('/storefront/cart')
 }
 
 export async function syncCart(items: { variant_id: string; quantity: number }[]) {
-  return request<{ items: import('@/types/storefront').CartItem[] }>('/storefront/cart/sync', { method: 'POST', body: JSON.stringify({ items }) })
+  return request<{ items: import('./types').CartItem[] }>('/storefront/cart/sync', { method: 'POST', body: JSON.stringify({ items }) })
 }
 
 export async function addCartItem(variant_id: string, quantity: number) {
-  return request<{ items: import('@/types/storefront').CartItem[] }>('/storefront/cart/items', { method: 'POST', body: JSON.stringify({ variant_id, quantity }) })
+  return request<{ items: import('./types').CartItem[] }>('/storefront/cart/items', { method: 'POST', body: JSON.stringify({ variant_id, quantity }) })
 }
 
 export async function updateCartItem(variant_id: string, quantity: number) {
-  return request<{ items: import('@/types/storefront').CartItem[] }>(`/storefront/cart/items/${encodeURIComponent(variant_id)}`, { method: 'PATCH', body: JSON.stringify({ variant_id, quantity }) })
+  return request<{ items: import('./types').CartItem[] }>(`/storefront/cart/items/${encodeURIComponent(variant_id)}`, { method: 'PATCH', body: JSON.stringify({ variant_id, quantity }) })
 }
 
 export async function removeCartItem(variant_id: string) {
-  return request<{ items: import('@/types/storefront').CartItem[] }>(`/storefront/cart/items/${encodeURIComponent(variant_id)}`, { method: 'DELETE' })
+  return request<{ items: import('./types').CartItem[] }>(`/storefront/cart/items/${encodeURIComponent(variant_id)}`, { method: 'DELETE' })
 }
 
 export async function clearCart() {
-  return request<{ items: import('@/types/storefront').CartItem[] }>('/storefront/cart', { method: 'DELETE' })
+  return request<{ items: import('./types').CartItem[] }>('/storefront/cart', { method: 'DELETE' })
 }

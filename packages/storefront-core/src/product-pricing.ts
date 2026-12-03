@@ -1,4 +1,4 @@
-import type { Product } from '@/types/storefront'
+import type { Product } from './types'
 
 /** Giá thấp nhất / cao nhất trong các biến thể có giá > 0 (giá lưu theo đồng). */
 export function priceRange(product: Product): { min: number; max: number } {

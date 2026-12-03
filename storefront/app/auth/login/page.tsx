@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Footer } from '@/components/layout/footer'
 import { Header } from '@/components/layout/header'
-import { ApiError, getCurrentCustomer, loginAdmin, loginCustomer } from '@/lib/api-client'
+import { ApiError, getCurrentCustomer, loginAdmin, loginCustomer } from '@optipack/storefront-core/api-client'
 import { PasswordInput } from '@/components/ui/password-input'
 
 export default function LoginPage() {

@@ -3,7 +3,7 @@ import Link from 'next/link'
 import { Footer } from '@/components/layout/footer'
 import { Header } from '@/components/layout/header'
 import { ProductCard } from '@/components/product/product-card'
-import { getProducts } from '@/lib/api-client'
+import { getProducts } from '@optipack/storefront-core/api-client'
 import { siteConfig } from '@/lib/site-config'
 
 export default async function HomePage() {
