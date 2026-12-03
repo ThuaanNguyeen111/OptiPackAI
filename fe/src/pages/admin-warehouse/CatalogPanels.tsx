@@ -727,7 +727,7 @@ function MasterSkuDetail({
           onChange={setLinkKey}
           options={unmapped.map((row) => ({
             value: `${row.platform}|${row.shop_id}|${row.seller_sku}`,
-            label: `${row.seller_sku} · ${row.shop_id}`,
+            label: `${sellerPlatformLabel(row.platform)} · ${row.seller_sku} · ${row.shop_id}`,
           }))}
         />
         <Button
@@ -1249,6 +1249,14 @@ wrapperClassName="sm:col-span-2" value={zipBag} onChange={(e) => setZipBag(e.tar
   )
 }
 
+function sellerPlatformLabel(platform: string): string {
+  if (platform === 'lazada') return 'Lazada'
+  if (platform === 'aurelle') return 'AURELLE'
+  if (platform === 'tiki') return 'Tiki'
+  if (platform === 'tiktok') return 'TikTok Shop'
+  return platform
+}
+
 export function LinkSkuTab({
   vi,
   onNotice,
@@ -1257,8 +1265,6 @@ export function LinkSkuTab({
   onNotice: (message: string) => void
 }) {
   const { confirm, confirmDialog } = useConfirm()
-  const [shopId, setShopId] = useState('')
-  const [full, setFull] = useState(false)
   const [pending, setPending] = useState<UnmappedSellerSku[]>([])
   const [masters, setMasters] = useState<MasterSkuRecord[]>([])
   const [targetByKey, setTargetByKey] = useState<Record<string, string>>({})
@@ -1291,7 +1297,6 @@ export function LinkSkuTab({
       listUnmappedSellerSkus(),
       listMasterSkus({ limit: 100 }),
       listProductMaster({
-        shopId: shopId.trim() || undefined,
         search: query.trim() || undefined,
         status: profileStatus || undefined,
         includeRetired,
@@ -1331,7 +1336,6 @@ export function LinkSkuTab({
     let cancelled = false
     const handle = window.setTimeout(() => {
       void listProductMaster({
-        shopId: shopId.trim() || undefined,
         search: query.trim() || undefined,
         status: profileStatus || undefined,
         includeRetired,
@@ -1347,44 +1351,41 @@ export function LinkSkuTab({
       cancelled = true
       window.clearTimeout(handle)
     }
-  }, [query, profileStatus, includeRetired, shopId])
+  }, [query, profileStatus, includeRetired])
+
+  function syncCatalog() {
+    setBusy(true)
+    setError(null)
+    void syncProductCatalog()
+      .then(async (results) => {
+        const failed = results.find((row) => !row.ok)
+        if (failed) {
+          setError(failed.error || (vi ? 'Đồng bộ thất bại.' : 'Sync failed.'))
+        } else {
+          const synced = results.reduce((sum, row) => sum + row.synced, 0)
+          onNotice(vi ? `Đã đồng bộ ${synced} SKU.` : `Synced ${synced} SKUs.`)
+        }
+        await reload()
+      })
+      .catch((err: unknown) => setError(formatApiError(err)))
+      .finally(() => setBusy(false))
+  }
 
   return (
     <div className="space-y-4">
-      <form
-        className="flex flex-wrap items-end gap-2"
-        onSubmit={(e) => {
-          e.preventDefault()
-          setBusy(true)
-          setError(null)
-          void syncProductCatalog({ shopId: shopId.trim() || undefined, full })
-            .then(async (results) => {
-              const failed = results.find((row) => !row.ok)
-              if (failed) {
-                setError(failed.error || (vi ? 'Đồng bộ shop thất bại.' : 'Shop sync failed.'))
-              } else {
-                const synced = results.reduce((sum, row) => sum + row.synced, 0)
-                onNotice(vi ? `Đã đồng bộ ${synced} SKU.` : `Synced ${synced} SKUs.`)
-              }
-              await reload()
-            })
-            .catch((err: unknown) => setError(formatApiError(err)))
-            .finally(() => setBusy(false))
-        }}
-      >
-        <Input
-label={vi ? 'Shop ID (trống = mọi shop)' : 'Shop ID (blank = all shops)'} value={shopId} onChange={(e) => setShopId(e.target.value)} placeholder="201171264532" />
-        <div className="flex h-9 items-center">
-          <Checkbox
-            label={vi ? 'Toàn bộ catalog' : 'Full catalog'}
-            checked={full}
-            onChange={(e) => setFull(e.target.checked)}
+      <div className="flex items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <Input
+            aria-label={vi ? 'Tìm SKU' : 'Search SKU'}
+            placeholder={vi ? 'Tìm SKU' : 'Search SKU'}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
           />
         </div>
-        <Button type="submit" loading={busy}>
-          {vi ? 'Đồng bộ sản phẩm từ Lazada' : 'Sync products from Lazada'}
+        <Button type="button" className="shrink-0" loading={busy} onClick={syncCatalog}>
+          {vi ? 'Đồng bộ catalog từ sàn' : 'Sync catalog from marketplaces'}
         </Button>
-      </form>
+      </div>
       <PanelError message={error} />
       {pending.length > 0 ? (
         <div className="rounded-lg border border-warning/40 bg-warning-soft px-3 py-2 text-xs text-warning">
@@ -1393,14 +1394,11 @@ label={vi ? 'Shop ID (trống = mọi shop)' : 'Shop ID (blank = all shops)'} va
             : `${pending.length} seller SKUs are not mapped to an internal SKU.`}
         </div>
       ) : null}
-      <Input
-        placeholder={vi ? 'Lọc SKU chưa nối' : 'Filter unmapped SKUs'}
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-      />
+      {filtered.length > 0 ? (
       <Table>
         <TableHeader>
           <TableRow>
+            <TableHead>{vi ? 'Sàn' : 'Platform'}</TableHead>
             <TableHead>SKU sàn</TableHead>
             <TableHead>Shop</TableHead>
             <TableHead>{vi ? 'Nối vào' : 'Map to'}</TableHead>
@@ -1411,10 +1409,9 @@ label={vi ? 'Shop ID (trống = mọi shop)' : 'Shop ID (blank = all shops)'} va
             const key = `${row.platform}|${row.shop_id}|${row.seller_sku}`
             return (
               <TableRow key={key}>
+                <TableCell className="text-xs text-ink">{sellerPlatformLabel(row.platform)}</TableCell>
                 <TableCell className="font-medium text-ink">{row.seller_sku}</TableCell>
-                <TableCell className="text-xs text-ink-muted">
-                  {row.platform} · {row.shop_id}
-                </TableCell>
+                <TableCell className="text-xs text-ink-muted">{row.shop_id}</TableCell>
                 <TableCell>
                   <div className="flex gap-1">
                     <Select
@@ -1451,6 +1448,7 @@ label={vi ? 'Shop ID (trống = mọi shop)' : 'Shop ID (blank = all shops)'} va
           })}
         </TableBody>
       </Table>
+      ) : null}
       <form
         className="flex flex-wrap items-center gap-2"
         onSubmit={(e) => {
@@ -1461,11 +1459,6 @@ label={vi ? 'Shop ID (trống = mọi shop)' : 'Shop ID (blank = all shops)'} va
             .finally(() => setBusy(false))
         }}
       >
-        <Input
-          placeholder={vi ? 'Tìm SKU catalog' : 'Search catalog SKU'}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
         <Select
           aria-label={vi ? 'Lọc theo hồ sơ' : 'Filter by profile'}
           className="w-44"
@@ -1494,67 +1487,69 @@ label={vi ? 'Shop ID (trống = mọi shop)' : 'Shop ID (blank = all shops)'} va
           ? 'Hồ sơ đóng gói. Số đo kho xác nhận mới dùng được khi đóng gói. Số sàn chỉ để tham khảo.'
           : 'Packaging profiles. Only warehouse-confirmed sizes are used when packing.'}
       </p>
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>SKU</TableHead>
-            <TableHead>{vi ? 'Hồ sơ' : 'Profile'}</TableHead>
-            <TableHead>cm</TableHead>
-            <TableHead>kg</TableHead>
-            <TableHead />
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {visibleProducts.length === 0 ? (
-            <TableRow>
-              <TableCell colSpan={5} className="text-xs text-ink-muted">
-                {vi ? 'Không có SKU catalog khớp.' : 'No matching catalog SKUs.'}
-              </TableCell>
-            </TableRow>
-          ) : null}
-          {visibleProducts.map((row) => (
-            <TableRow key={row.id}>
-              <TableCell className="font-medium text-ink">
-                <span className="inline-flex flex-wrap items-center gap-1">
-                  {row.sellerSku}
-                  {row.platforms?.length ? (
-                    <span className="rounded border border-line px-1.5 py-0.5 text-xs font-normal text-ink-muted">
-                      {platformNames(row)}
-                    </span>
-                  ) : null}
-                  {marketplaceOffSale(row.marketplaceStatus) ? (
-                    <span className="rounded bg-warning/15 px-1.5 py-0.5 text-xs text-ink">
-                      {vi ? 'Sàn ngừng bán' : 'Off sale'}
-                    </span>
-                  ) : null}
-                  {row.retired ? (
-                    <span className="rounded bg-surface-alt px-1.5 py-0.5 text-xs text-ink-muted">
-                      {vi ? 'Ngừng dùng' : 'Retired'}
-                    </span>
-                  ) : null}
-                </span>
-              </TableCell>
-              <TableCell>
-                <Badge tone={row.packagingProfileStatus === 'ready' ? 'primary' : 'warning'}>
-                  {row.packagingProfileStatus === 'ready'
-                    ? vi
-                      ? 'Đã đo'
-                      : 'Ready'
-                    : vi
-                      ? 'Chưa đo'
-                      : 'Needs measure'}
-                </Badge>
-              </TableCell>
-              <TableCell className="text-xs">
-                {row.lengthCm == null
+      <div className="grid w-full grid-cols-[max-content_1fr_max-content_1fr_max-content_1fr_max-content_1fr_max-content] overflow-x-auto">
+        <div className="col-span-full grid grid-cols-subgrid items-center border-b border-line bg-surface-alt text-xs font-medium whitespace-nowrap text-ink-muted">
+          <div className="flex h-9 items-center px-4">SKU</div>
+          <div className="min-w-6" />
+          <div className="flex h-9 items-center px-4">{vi ? 'Hồ sơ' : 'Profile'}</div>
+          <div className="min-w-6" />
+          <div className="flex h-9 items-center px-4">{vi ? 'Kích thước' : 'Size'}</div>
+          <div className="min-w-6" />
+          <div className="flex h-9 items-center px-4">{vi ? 'Cân nặng' : 'Weight'}</div>
+          <div className="min-w-6" />
+          <div className="h-9 px-4" />
+        </div>
+        {visibleProducts.length === 0 ? (
+          <div className="col-span-full px-4 py-3 text-xs text-ink-muted">
+            {vi ? 'Không có SKU catalog khớp.' : 'No matching catalog SKUs.'}
+          </div>
+        ) : null}
+        {visibleProducts.map((row) => (
+          <div
+            key={row.id}
+            className="col-span-full grid grid-cols-subgrid items-center border-b border-line whitespace-nowrap hover:bg-surface-alt"
+          >
+            <div className="flex h-11 items-center px-4 font-medium text-ink">
+              <span className="inline-flex items-center gap-1">
+                {row.sellerSku}
+                {marketplaceOffSale(row.marketplaceStatus) ? (
+                  <span className="rounded bg-warning/15 px-1.5 py-0.5 text-xs text-ink">
+                    {vi ? 'Sàn ngừng bán' : 'Off sale'}
+                  </span>
+                ) : null}
+                {row.retired ? (
+                  <span className="rounded bg-surface-alt px-1.5 py-0.5 text-xs text-ink-muted">
+                    {vi ? 'Ngừng dùng' : 'Retired'}
+                  </span>
+                ) : null}
+              </span>
+            </div>
+            <div className="min-w-6" />
+            <div className="flex h-11 items-center px-4">
+              <Badge tone={row.packagingProfileStatus === 'ready' ? 'primary' : 'warning'}>
+                {row.packagingProfileStatus === 'ready'
                   ? vi
-                    ? 'Chưa có kích thước'
-                    : 'No size'
-                  : formatDimsCm(row.lengthCm, row.widthCm ?? 0, row.heightCm ?? 0)}
-              </TableCell>
-              <TableCell>{row.weightKg != null ? formatKg(row.weightKg) : '—'}</TableCell>
-              <TableCell>
-                <div className="flex flex-wrap gap-2">
+                    ? 'Đã đo'
+                    : 'Ready'
+                  : vi
+                    ? 'Chưa đo'
+                    : 'Needs measure'}
+              </Badge>
+            </div>
+            <div className="min-w-6" />
+            <div className="flex h-11 items-center px-4 text-xs text-ink">
+              {row.lengthCm == null
+                ? vi
+                  ? 'Chưa có kích thước'
+                  : 'No size'
+                : formatDimsCm(row.lengthCm, row.widthCm ?? 0, row.heightCm ?? 0)}
+            </div>
+            <div className="min-w-6" />
+            <div className="flex h-11 items-center px-4 text-ink">
+              {row.weightKg != null ? formatKg(row.weightKg) : '—'}
+            </div>
+            <div className="min-w-6" />
+            <div className="flex h-11 items-center gap-8 px-4">
                   <Button variant="link" size="sm" onClick={() => setDetailId(row.id)}>
                     {vi ? 'Chi tiết' : 'Details'}
                   </Button>
@@ -1615,12 +1610,10 @@ label={vi ? 'Shop ID (trống = mọi shop)' : 'Shop ID (blank = all shops)'} va
                       {vi ? 'Ngừng dùng' : 'Retire'}
                     </Button>
                   )}
-                </div>
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+            </div>
+          </div>
+        ))}
+      </div>
       {measuringId ? (
         <PackagingProfileForm
           key={measuringId}
@@ -1731,11 +1724,6 @@ export function ReconcileTab({
         >
           {vi ? 'Đồng bộ tồn' : 'Sync stock'}
         </Button>
-        <span className="text-xs text-ink-muted">
-          {vi
-            ? 'Gắn nhãn và gộp các liên kết đã nối. Bấm lại nhiều lần vẫn an toàn.'
-            : 'Tags and merges mapped stock. Safe to run again.'}
-        </span>
       </div>
       <PanelError message={error} />
       <StockTable vi={vi} title={vi ? 'Chưa nối' : 'Not mapped'} rows={notMapped} />

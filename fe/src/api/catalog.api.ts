@@ -459,12 +459,14 @@ export async function syncPooledStock(): Promise<{
 
 export async function syncProductCatalog(input: {
   shopId?: string
+  platform?: string
   full?: boolean
-}): Promise<Array<{ ok: boolean; shopId: string; synced: number; products: number; error: string }>> {
+} = {}): Promise<Array<{ ok: boolean; shopId: string; synced: number; products: number; error: string }>> {
   const res = asRecord(
     await apiRequest<unknown>(
       `/product-master/sync${qs({
         shop_id: input.shopId,
+        platform: input.shopId ? input.platform : undefined,
         full: input.full ? 'true' : undefined,
       })}`,
       { method: 'POST', auth: true, timeoutMs: 120_000 },

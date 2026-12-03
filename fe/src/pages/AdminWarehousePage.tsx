@@ -285,9 +285,7 @@ export function AdminWarehousePage() {
                 ) : null}
                 {catalogTab === 'link' ? (
                   <div className="space-y-6">
-                    <PanelSection title={vi ? 'Đồng bộ và nối SKU sàn' : 'Sync and map seller SKUs'}>
-                      <LinkSkuTab vi={vi} onNotice={showToast} />
-                    </PanelSection>
+                    <LinkSkuTab vi={vi} onNotice={showToast} />
                     <PanelSection title={vi ? 'Gộp tồn' : 'Pool stock'}>
                       <ReconcileTab vi={vi} onNotice={showToast} />
                     </PanelSection>
