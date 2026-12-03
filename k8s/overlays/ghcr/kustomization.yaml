@@ -27,12 +27,15 @@ images:
   - name: optipackai-storefront
     newName: ghcr.io/thuaannguyeen111/optipackai-storefront
     newTag: latest
+  - name: optipackai-chophien
+    newName: ghcr.io/thuaannguyeen111/optipackai-chophien
+    newTag: latest
   - name: optipackai-packer
     newName: ghcr.io/thuaannguyeen111/optipackai-packer
     newTag: latest
 patches:
   # Trên cụm thật thì kéo image mới nhất theo tag, không dùng bản cache ở node.
-  - target: { kind: Deployment, name: 'be|fe|storefront|packer|aurelle' }
+  - target: { kind: Deployment, name: 'be|fe|storefront|packer|aurelle|chophien|chophien-mock' }
     patch: |-
       - op: replace
         path: /spec/template/spec/containers/0/imagePullPolicy
@@ -51,4 +54,7 @@ patches:
       metadata:
         name: optipackai-be-config
       data:
-        CORS_ORIGIN: 'https://optipack.io.vn,https://shop.optipack.io.vn'
+        CORS_ORIGIN: 'https://optipack.io.vn,https://shop.optipack.io.vn,https://chophien.optipack.io.vn'
+        # Chợ Phiên: trình duyệt mở trang cấp quyền ở domain mock, rồi quay về be.
+        CHOPHIEN_AUTH_PAGE_BASE_URL: 'https://chophien-api.optipack.io.vn'
+        CHOPHIEN_REDIRECT_URI: 'https://api.optipack.io.vn/marketplace/chophien/callback'

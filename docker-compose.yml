@@ -1,7 +1,7 @@
 # ============================================================
 # OptiPackAI — chạy toàn bộ hệ thống bằng Docker Compose
 #
-#   docker compose up -d --build            # redis + packer + be + fe + storefront
+#   docker compose up -d --build            # redis + packer + be + fe + storefront + chophien
 #   docker compose --profile local-db up -d # thêm MongoDB + mongo-express local
 #   docker compose down
 #
@@ -123,6 +123,27 @@ services:
       PORT: 3001
     ports:
       - '${STOREFRONT_PORT:-3001}:3001'
+    depends_on:
+      - be
+    networks:
+      - optipackai-network
+
+  # AOFP-395 — website Chợ Phiên (shop 2). Mock Open API của nó chưa có trong compose:
+  # MOCK_STORE_CODE=chophien npx ts-node -r dotenv/config scripts/aurelle-mock-server.ts (be/).
+  chophien:
+    build:
+      context: .
+      dockerfile: chophien/Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:3000}
+    image: optipackai-chophien:local
+    container_name: optipackai-chophien
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 3002
+    ports:
+      - '${CHOPHIEN_PORT:-3002}:3002'
     depends_on:
       - be
     networks:
