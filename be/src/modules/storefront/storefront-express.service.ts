@@ -23,9 +23,10 @@ import {
 import { AhamoveAdapter } from '../carriers/adapters/ahamove.adapter';
 import { AppException } from '../../common/exceptions/app-exception';
 import { CARRIER_ERROR_CODES } from '../carriers/carriers.errors';
+import { settingId } from './store-context';
 import { SF_ERROR_CODES, sfError } from './storefront.errors';
 
-const SETTINGS_ID = 'express_delivery';
+const SETTINGS_KEY = 'express_delivery';
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** 01/12/2026 — giữ báo giá Ahamove theo địa chỉ 10 phút (khách đổi qua lại phường không gọi lại). */
 const QUOTE_TTL_MS = 10 * 60 * 1000;
@@ -94,8 +95,8 @@ export class StorefrontExpressService {
    * gian chạy từ kho. Không giao được / quá xa (> 3 giờ tính cả 1 giờ đóng gói) → `reason`.
    * Ahamove lỗi mạng / chưa cấu hình → mức cố định 45.000đ (không chặn khách đặt hàng).
    */
-  async expressQuote(address: ExpressAddress, now: Date = new Date()): Promise<ExpressQuote> {
-    const { wards } = await this.wards();
+  async expressQuote(store: string, address: ExpressAddress, now: Date = new Date()): Promise<ExpressQuote> {
+    const { wards } = await this.wards(store);
     const reason = expressUnavailableReason(address.province, address.ward, now, wards);
     if (reason) return { listFeeVnd: EXPRESS_SHIPPING_FEE, reason, carrierFeeVnd: null };
     if (!this.ahamove) return { listFeeVnd: EXPRESS_SHIPPING_FEE, reason: null, carrierFeeVnd: null };
@@ -138,41 +139,42 @@ export class StorefrontExpressService {
   }
 
   /** Phường được giao hỏa tốc: Admin đã lưu thì dùng bản đó, chưa thì danh sách mặc định. */
-  async wards(): Promise<{ wards: string[]; isDefault: boolean }> {
-    const doc = await this.settingModel.findById(SETTINGS_ID).lean();
+  async wards(store: string): Promise<{ wards: string[]; isDefault: boolean }> {
+    const doc = await this.settingModel.findById(settingId(store, SETTINGS_KEY)).lean();
     if (doc?.express_wards?.length) return { wards: doc.express_wards, isDefault: false };
     return { wards: [...DEFAULT_EXPRESS_WARDS], isDefault: true };
   }
 
-  async updateWards(input: string[]): Promise<{ wards: string[]; isDefault: boolean }> {
+  async updateWards(store: string, input: string[]): Promise<{ wards: string[]; isDefault: boolean }> {
     const wards = [...new Set(input.map((w) => w.trim().replace(/\s+/g, ' ')).filter(Boolean))];
     if (wards.length === 0) {
       throw new BadRequestException(sfError(SF_ERROR_CODES.EXPRESS_WARDS_INVALID, 'Danh sách phường giao hỏa tốc không được rỗng.'));
     }
-    await this.settingModel.updateOne({ _id: SETTINGS_ID }, { $set: { express_wards: wards } }, { upsert: true });
+    await this.settingModel.updateOne({ _id: settingId(store, SETTINGS_KEY) }, { $set: { express_wards: wards } }, { upsert: true });
     return { wards, isDefault: false };
   }
 
   /** Quay về danh sách mặc định (xoá bản Admin đã lưu). */
-  async resetWards(): Promise<{ wards: string[]; isDefault: boolean }> {
-    await this.settingModel.deleteOne({ _id: SETTINGS_ID });
+  async resetWards(store: string): Promise<{ wards: string[]; isDefault: boolean }> {
+    await this.settingModel.deleteOne({ _id: settingId(store, SETTINGS_KEY) });
     return { wards: [...DEFAULT_EXPRESS_WARDS], isDefault: true };
   }
 
   async options(
+    store: string,
     query: { province?: string; ward?: string; street?: string; subtotal?: number },
     now: Date = new Date(),
   ): Promise<{ options: DeliveryOptionView[]; freeShippingThreshold: number }> {
-    const { wards } = await this.wards();
-    const express = await this.expressQuote({ province: query.province, ward: query.ward, street: query.street }, now);
+    const { wards } = await this.wards(store);
+    const express = await this.expressQuote(store, { province: query.province, ward: query.ward, street: query.street }, now);
     return deliveryOptionsFor({ province: query.province, ward: query.ward, subtotal: query.subtotal ?? 0, at: now, wards, express });
   }
 
   /** Đơn hỏa tốc đặt trong `days` ngày gần nhất (mới → cũ), kèm shipper và nhãn trễ. */
-  async listExpressOrders(days = 7, now: Date = new Date()): Promise<ExpressOrderRow[]> {
+  async listExpressOrders(store: string, days = 7, now: Date = new Date()): Promise<ExpressOrderRow[]> {
     const span = Math.min(Math.max(Math.floor(days), 1), 90);
     const orders = await this.orderModel
-      .find({ delivery_option: 'express', created_at: { $gte: new Date(now.getTime() - span * DAY_MS) } })
+      .find({ store_code: store, delivery_option: 'express', created_at: { $gte: new Date(now.getTime() - span * DAY_MS) } })
       .sort({ created_at: -1 })
       .limit(500)
       .lean();

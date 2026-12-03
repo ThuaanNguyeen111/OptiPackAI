@@ -7,6 +7,7 @@ import { Category, CategoryDocument } from '../categories/schemas/category.schem
 import { Color, ColorDocument } from '../master-skus/schemas/color.schema';
 import { buildMasterSkuCode } from '../master-skus/master-skus.service';
 import { SaveAdminCategoryDto, SaveAdminProductDto } from './dto/storefront-admin.dto';
+import { DEFAULT_STORE_CODE } from './store-context';
 import {
   StorefrontCategory, StorefrontCategoryDocument, StorefrontInventoryStock, StorefrontInventoryStockDocument,
   StorefrontProduct, StorefrontProductDocument, StorefrontProductVariant, StorefrontProductVariantDocument,
@@ -75,10 +76,10 @@ export class StorefrontAdminService {
     return new Types.ObjectId(id);
   }
 
-  async list(): Promise<AdminCatalogProduct[]> {
+  async list(store: string): Promise<AdminCatalogProduct[]> {
     const [products, categories] = await Promise.all([
-      this.products.find({ deleted_at: null }).sort({ created_at: -1 }),
-      this.categories.find().lean(),
+      this.products.find({ store_code: store, deleted_at: null }).sort({ created_at: -1 }),
+      this.categories.find({ store_code: store }).lean(),
     ]);
     const categoryNames = new Map(categories.map((category) => [category._id.toString(), category.name]));
     return Promise.all(products.map((product) => this.catalog.shape(
@@ -86,8 +87,8 @@ export class StorefrontAdminService {
     )));
   }
 
-  async findOne(id: string): Promise<AdminCatalogProduct> {
-    const product = await this.products.findOne({ _id: this.objectId(id), deleted_at: null });
+  async findOne(store: string, id: string): Promise<AdminCatalogProduct> {
+    const product = await this.products.findOne({ _id: this.objectId(id), store_code: store, deleted_at: null });
     if (!product) throw new NotFoundException('Không tìm thấy sản phẩm');
     const category = product.category_id ? await this.categories.findById(product.category_id).lean() : null;
     return this.catalog.shape(product, category?.name, true);
@@ -104,7 +105,7 @@ export class StorefrontAdminService {
     if (new Set(ids).size !== ids.length) throw new BadRequestException('Biến thể bị lặp');
   }
 
-  async save(dto: SaveAdminProductDto, id?: string): Promise<AdminCatalogProduct> {
+  async save(store: string, dto: SaveAdminProductDto, id?: string): Promise<AdminCatalogProduct> {
     this.validate(dto);
     if (!id && dto.variants.some((variant) => variant.id)) {
       throw new BadRequestException('Sản phẩm mới không được dùng biến thể đã tồn tại');
@@ -114,15 +115,16 @@ export class StorefrontAdminService {
     try {
       await this.connection.transaction(async (session) => {
         const product = id
-          ? await this.products.findOne({ _id: productId, deleted_at: null }).session(session)
+          ? await this.products.findOne({ _id: productId, store_code: store, deleted_at: null }).session(session)
           : new this.products({
             _id: productId,
+            store_code: store,
             slug: `${dto.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd')
               .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 100) || 'san-pham'}-${productId.toHexString()}`,
           });
         if (!product) throw new NotFoundException('Không tìm thấy sản phẩm');
         if (dto.categoryId) {
-          const category = await this.categories.findOne({ _id: dto.categoryId, is_active: true }).session(session).lean();
+          const category = await this.categories.findOne({ _id: dto.categoryId, store_code: store, is_active: true }).session(session).lean();
           if (!category) throw new BadRequestException('Danh mục không tồn tại hoặc đã bị ẩn');
           // 22/10/2026 — danh mục website đã nối danh mục OptiPack → phần đầu SKU phải trùng.
           const linked = category.sku_category_code;
@@ -176,7 +178,7 @@ export class StorefrontAdminService {
             const built = this.buildRuleSku(rule, input, index);
             if (seenSkus.has(built.sku)) throw new BadRequestException(`Biến thể ${String(index + 1)} trùng SKU ${built.sku} với dòng khác.`);
             seenSkus.add(built.sku);
-            const taken = await this.variants.findOne({ sku: built.sku }).session(session);
+            const taken = await this.variants.findOne({ store_code: store, sku: built.sku }).session(session);
             if (taken && !taken.product_id.equals(productId)) {
               // 22/10/2026 — SKU thuộc sản phẩm ĐÃ XOÁ → cho sản phẩm mới dùng lại (chuyển biến thể sang):
               // giữ nguyên tồn và liên kết kho bên OptiPack (cùng mã). Sản phẩm cũ còn bán → vẫn chặn.
@@ -188,7 +190,7 @@ export class StorefrontAdminService {
             }
             if (taken?.is_active) throw new ConflictException(`SKU ${built.sku} đã có trong sản phẩm này.`);
             // Biến thể đã bỏ trước đó cùng mã → dùng lại (giữ liên kết tồn/kệ bên OptiPack).
-            variant = taken ?? new this.variants({ product_id: productId, sku: built.sku });
+            variant = taken ?? new this.variants({ store_code: store, product_id: productId, sku: built.sku });
             variant.set({ is_active: true, sku_color_code: built.colorCode });
             color = built.colorName;
             size = built.size;
@@ -234,8 +236,9 @@ export class StorefrontAdminService {
     // bấm Lưu lại là cách đồng bộ lại với OptiPack khi lần trước webhook bị lỡ.
     const activeSkus = (await this.variants.find({ product_id: productId, is_active: true }).select('sku').lean()).map((v) => v.sku);
     const toNotify = [...new Set([...createdSkus, ...activeSkus])];
-    if (toNotify.length > 0) this.publisher?.notifyProductsChanged(toNotify);
-    return this.findOne(productId.toHexString());
+    // shortcut: chỉ AURELLE có sàn trong OptiPack; shop khác báo webhook khi làm sàn mới (AOFP-393).
+    if (toNotify.length > 0 && store === DEFAULT_STORE_CODE) this.publisher?.notifyProductsChanged(toNotify);
+    return this.findOne(store, productId.toHexString());
   }
 
   /**
@@ -294,11 +297,11 @@ export class StorefrontAdminService {
 
   // ------------------------------------------------ danh mục website (22/10/2026)
 
-  async listCategories(): Promise<AdminCategory[]> {
+  async listCategories(store: string): Promise<AdminCategory[]> {
     const [rows, counts] = await Promise.all([
-      this.categories.find().sort({ sort_order: 1, name: 1 }).lean(),
+      this.categories.find({ store_code: store }).sort({ sort_order: 1, name: 1 }).lean(),
       this.products.aggregate<{ _id: Types.ObjectId | null; n: number }>([
-        { $match: { deleted_at: null } },
+        { $match: { store_code: store, deleted_at: null } },
         { $group: { _id: '$category_id', n: { $sum: 1 } } },
       ]),
     ]);
@@ -316,21 +319,22 @@ export class StorefrontAdminService {
     }));
   }
 
-  async saveCategory(dto: SaveAdminCategoryDto, id?: string): Promise<AdminCategory> {
+  async saveCategory(store: string, dto: SaveAdminCategoryDto, id?: string): Promise<AdminCategory> {
     const name = dto.name.trim();
     if (!name) throw new BadRequestException('Tên danh mục không được để trống');
     const categoryId = id ? this.objectId(id) : new Types.ObjectId();
     const doc = id
-      ? await this.categories.findById(categoryId)
+      ? await this.categories.findOne({ _id: categoryId, store_code: store })
       : new this.categories({
         _id: categoryId,
+        store_code: store,
         slug: `${name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd')
           .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'danh-muc'}-${categoryId.toHexString().slice(-6)}`,
       });
     if (!doc) throw new NotFoundException('Không tìm thấy danh mục');
     if (dto.parentId !== undefined && dto.parentId !== null) {
       if (dto.parentId === categoryId.toHexString()) throw new BadRequestException('Danh mục không thể là cha của chính nó');
-      if (!await this.categories.exists({ _id: dto.parentId })) throw new BadRequestException('Danh mục cha không tồn tại');
+      if (!await this.categories.exists({ _id: dto.parentId, store_code: store })) throw new BadRequestException('Danh mục cha không tồn tại');
     }
     if (dto.skuCategoryCode !== undefined && dto.skuCategoryCode !== null) {
       const ok = await this.skuCategories.exists({ code: dto.skuCategoryCode, level: 2, is_active: true });
@@ -353,27 +357,27 @@ export class StorefrontAdminService {
       ...(dto.skuCategoryCode !== undefined && { sku_category_code: dto.skuCategoryCode }),
     });
     await doc.save();
-    const all = await this.listCategories();
+    const all = await this.listCategories(store);
     const saved = all.find((c) => c.id === categoryId.toHexString());
     if (!saved) throw new NotFoundException('Không tìm thấy danh mục');
     return saved;
   }
 
   /** Ẩn danh mục (không xoá cứng — đơn/sản phẩm cũ vẫn tham chiếu). Còn sản phẩm đang bán thì chặn. */
-  async removeCategory(id: string): Promise<{ message: string }> {
+  async removeCategory(store: string, id: string): Promise<{ message: string }> {
     const categoryId = this.objectId(id);
     const used = await this.products.exists({ category_id: categoryId, deleted_at: null, status: 'active' });
     if (used) throw new ConflictException('Danh mục còn sản phẩm đang bán — chuyển hoặc ẩn sản phẩm trước.');
-    const updated = await this.categories.updateOne({ _id: categoryId }, { $set: { is_active: false } });
+    const updated = await this.categories.updateOne({ _id: categoryId, store_code: store }, { $set: { is_active: false } });
     if (updated.matchedCount === 0) throw new NotFoundException('Không tìm thấy danh mục');
     return { message: 'Đã ẩn danh mục' };
   }
 
-  async remove(id: string): Promise<{ message: string }> {
+  async remove(store: string, id: string): Promise<{ message: string }> {
     const productId = this.objectId(id);
     await this.connection.transaction(async (session) => {
       const product = await this.products.findOneAndUpdate(
-        { _id: productId, deleted_at: null },
+        { _id: productId, store_code: store, deleted_at: null },
         { $set: { deleted_at: new Date(), status: 'hidden' } }, { session },
       );
       if (!product) throw new NotFoundException('Không tìm thấy sản phẩm');
