@@ -5,7 +5,7 @@ describe('store-context (AOFP-392)', () => {
 
   it('AURELLE luôn có; mã sai định dạng bị bỏ; không trùng', () => {
     expect(storeCodes(env)).toEqual(['aurelle', 'shop2']);
-    expect(storeCodes({} as NodeJS.ProcessEnv)).toEqual(['aurelle']);
+    expect(storeCodes({})).toEqual(['aurelle']);
   });
 
   it('thiếu/rỗng header = AURELLE; shop chưa cấu hình = null', () => {
