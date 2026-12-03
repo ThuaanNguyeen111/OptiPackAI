@@ -7,7 +7,10 @@ import { DEFAULT_SELLER_IDS } from '../../src/modules/storefront/aurelle-open-ap
  */
 export const MOCK_STORE_CODE = (process.env.MOCK_STORE_CODE ?? '').trim().toLowerCase() || 'aurelle';
 const isAurelle = MOCK_STORE_CODE === 'aurelle';
-const env = (name: string): string | undefined => process.env[`${MOCK_STORE_CODE.toUpperCase().replace(/-/g, '_')}_${name}`];
+const env = (name: string): string | undefined => {
+  const value = process.env[`${MOCK_STORE_CODE.toUpperCase().replace(/-/g, '_')}_${name}`]?.trim();
+  return value === '' ? undefined : value; // dòng `X=` để trống trong .env = chưa đặt
+};
 
 export const MOCK_SELLER_ID = env('SELLER_ID') ?? DEFAULT_SELLER_IDS[MOCK_STORE_CODE] ?? '';
 export const MOCK_PORT = Number(process.env.AURELLE_MOCK_PORT ?? (isAurelle ? '4000' : '4001'));
