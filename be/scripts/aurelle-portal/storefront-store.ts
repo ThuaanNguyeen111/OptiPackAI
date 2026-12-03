@@ -35,6 +35,7 @@ import type {
   LazadaOrderRaw,
 } from '../../src/modules/marketplace-integration/adapters/lazada-protocol.client';
 import { sendBackorderEmail, sendShortShippedEmail } from './short-shipped-mailer';
+import { MOCK_STORE_CODE } from './mock-store';
 
 /**
  * Lớp đọc dữ liệu THẬT của website AURELLE cho mock Open API (cổng 4000).
@@ -62,7 +63,14 @@ function db(): Connection {
   return connection;
 }
 
+/**
+ * 03/12/2026 (AOFP-392/393) — mỗi tiến trình mock là Open API của MỘT shop: chỉ đọc/ghi dữ liệu
+ * `store_code` của shop đó (MOCK_STORE_CODE, xem mock-store.ts).
+ */
+const STORE = { store_code: MOCK_STORE_CODE } as const;
+
 const OPEN_API_ORDER_FILTER = {
+  ...STORE,
   $or: [{ canonical_order_id: null }, { canonical_order_id: { $exists: false } }],
 };
 
@@ -169,8 +177,8 @@ export async function listProducts(
   updateAfter: Date | null = null,
 ): Promise<{ total_products: string; products: OpenApiProduct[] }> {
   const variantFilter = sellerSkus && sellerSkus.length > 0
-    ? { sku: { $in: sellerSkus.map((sku) => sku.toUpperCase()) } }
-    : {};
+    ? { ...STORE, sku: { $in: sellerSkus.map((sku) => sku.toUpperCase()) } }
+    : { ...STORE };
   const allVariants = (await db()
     .collection('storefront_product_variants')
     .find(variantFilter)
@@ -211,7 +219,7 @@ export async function listProducts(
 export async function setSellableQuantity(sellerSku: string, sellable: number): Promise<boolean> {
   const variant: Doc | null = await db()
     .collection('storefront_product_variants')
-    .findOne({ sku: sellerSku.toUpperCase() });
+    .findOne({ ...STORE, sku: sellerSku.toUpperCase() });
   if (!variant) return false;
   const stock = await db().collection('storefront_inventory_stocks').findOne({ variant_id: variant._id });
   const reserved = typeof stock?.reserved_quantity === 'number' ? stock.reserved_quantity : 0;
@@ -237,6 +245,8 @@ export async function setSellableQuantity(sellerSku: string, sellable: number): 
  * null = không có đơn với `public_order_id` đó.
  */
 export async function applyStatusUpdate(input: StatusUpdateInput): Promise<StatusUpdateResult | null> {
+  // Đơn của shop khác = như không có (không cho sàn này sửa đơn sàn kia).
+  if (!(await db().collection('storefront_orders').countDocuments({ ...STORE, public_order_id: input.publicOrderId }, { limit: 1 }))) return null;
   const result = await applyPartnerStatusUpdate(
     {
       orders: db().collection('storefront_orders') as unknown as MinimalCollection,
@@ -273,7 +283,7 @@ export interface ListReturnsQuery {
 
 /** Yêu cầu trả hàng của khách (đã sắp theo thời điểm cập nhật cũ → mới) cho Open API `/reverse/orders/get`. */
 export async function listReturns(query: ListReturnsQuery): Promise<{ returns: OpenApiReturn[]; count: number }> {
-  const filter: Record<string, unknown> = {};
+  const filter: Record<string, unknown> = { ...STORE };
   if (query.status) filter.status = query.status;
   if (query.updateAfter) filter.updated_at = { $gte: query.updateAfter };
   const col = db().collection('storefront_return_requests');
@@ -291,7 +301,7 @@ export async function listReturns(query: ListReturnsQuery): Promise<{ returns: O
 export async function applyExchangeShipment(
   input: ExchangeShipmentUpdateInput,
 ): Promise<ExchangeShipmentUpdateResult | 'not_exchange' | null> {
-  if (!mongoose.Types.ObjectId.isValid(input.returnId)) return null;
+  if (!(await ownsReturn(input.returnId))) return null;
   return applyExchangeShipmentUpdate(
     {
       returns: db().collection('storefront_return_requests') as unknown as MinimalCollection,
@@ -302,9 +312,15 @@ export async function applyExchangeShipment(
   );
 }
 
+async function ownsReturn(returnId: string): Promise<boolean> {
+  if (!mongoose.Types.ObjectId.isValid(returnId)) return false;
+  const filter = { ...STORE, _id: new mongoose.Types.ObjectId(returnId) };
+  return (await db().collection('storefront_return_requests').countDocuments(filter, { limit: 1 })) > 0;
+}
+
 /** Đối tác báo kết quả xử lý yêu cầu trả hàng. null = không có yêu cầu với `return_id` đó. */
 export async function applyReturnUpdate(input: ReturnUpdateInput): Promise<ReturnUpdateResult | null> {
-  if (!mongoose.Types.ObjectId.isValid(input.returnId)) return null;
+  if (!(await ownsReturn(input.returnId))) return null;
   return applyPartnerReturnUpdate(
     {
       returns: db().collection('storefront_return_requests') as unknown as MinimalCollection,

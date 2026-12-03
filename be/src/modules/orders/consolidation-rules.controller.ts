@@ -7,7 +7,7 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import type { AuthenticatedUser } from '../auth/interfaces/authenticated-request.interface';
 import { UserRole } from '../../common/enums/user-role.enum';
-import { MarketplacePlatform } from '../marketplace-integration/enums/platform.enum';
+import { PLATFORM_LABELS } from '../marketplace-integration/enums/platform.enum';
 import {
   CONSOLIDATION_RULE_FIELDS,
   CONSOLIDATION_RULE_MATCHES,
@@ -55,7 +55,7 @@ function toResponse(state: ConsolidationRulesState): ConsolidationRulesResponse 
     options: {
       fields: CONSOLIDATION_RULE_FIELDS.map((v) => ({ value: v, label: RULE_FIELD_LABELS[v] ?? v })),
       matches: CONSOLIDATION_RULE_MATCHES.map((v) => ({ value: v, label: RULE_MATCH_LABELS[v] ?? v })),
-      platforms: SYNC_PLATFORMS.map((v) => ({ value: v, label: v === MarketplacePlatform.LAZADA ? 'Lazada' : 'AURELLE' })),
+      platforms: SYNC_PLATFORMS.map((v) => ({ value: v, label: PLATFORM_LABELS[v] })),
     },
   };
 }

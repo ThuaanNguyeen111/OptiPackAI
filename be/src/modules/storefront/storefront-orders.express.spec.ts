@@ -42,23 +42,23 @@ describe('StorefrontOrdersService.checkout — giao hỏa tốc', () => {
   it('phường trong danh sách, 9:00 thứ năm → phí 45.000đ, hẹn giao 12:00', async () => {
     jest.useFakeTimers({ now: new Date('2026-10-29T02:00:00.000Z'), doNotFake: ['nextTick', 'setImmediate'] });
     const { service, create } = build();
-    await service.checkout(customerId, dto('Phường Bến Thành'));
+    await service.checkout('aurelle', customerId, dto('Phường Bến Thành'));
     const doc = (create.mock.calls as unknown[][])[0]?.[0] as Record<string, unknown>;
-    expect(doc).toMatchObject({ delivery_option: 'express', shipping_fee: 45_000, total_amount: 345_000 });
+    expect(doc).toMatchObject({ store_code: 'aurelle', delivery_option: 'express', shipping_fee: 45_000, total_amount: 345_000 });
     expect((doc.promised_delivery_at as Date).toISOString()).toBe('2026-10-29T05:00:00.000Z');
   });
 
   it('phường ngoài danh sách → 400 SF_EXPRESS_UNAVAILABLE, không tạo đơn', async () => {
     jest.useFakeTimers({ now: new Date('2026-10-29T02:00:00.000Z'), doNotFake: ['nextTick', 'setImmediate'] });
     const { service, create } = build();
-    await expect(service.checkout(customerId, dto('Phường Vũng Tàu'))).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.checkout('aurelle', customerId, dto('Phường Vũng Tàu'))).rejects.toBeInstanceOf(BadRequestException);
     expect(create).not.toHaveBeenCalled();
   });
 
   it('ngoài giờ (Chủ nhật) → 400', async () => {
     jest.useFakeTimers({ now: new Date('2026-11-01T03:00:00.000Z'), doNotFake: ['nextTick', 'setImmediate'] });
     const { service } = build();
-    await expect(service.checkout(customerId, dto('Phường Bến Thành'))).rejects.toMatchObject({
+    await expect(service.checkout('aurelle', customerId, dto('Phường Bến Thành'))).rejects.toMatchObject({
       response: { error_code: 'SF_EXPRESS_UNAVAILABLE' },
     });
   });
@@ -67,8 +67,9 @@ describe('StorefrontOrdersService.checkout — giao hỏa tốc', () => {
     jest.useFakeTimers({ now: new Date('2026-10-29T02:00:00.000Z'), doNotFake: ['nextTick', 'setImmediate'] });
     const expressQuote = jest.fn().mockResolvedValue({ listFeeVnd: 55_000, reason: null, carrierFeeVnd: 41_000 });
     const { service, create } = build({ expressQuote });
-    await service.checkout(customerId, dto('Phường Bến Thành'));
+    await service.checkout('aurelle', customerId, dto('Phường Bến Thành'));
     expect(expressQuote).toHaveBeenCalledWith(
+      'aurelle',
       { province: 'Thành phố Hồ Chí Minh', ward: 'Phường Bến Thành', street: '12 Lê Lợi', phone: '0901234567', name: 'Lan' },
       expect.any(Date),
     );
@@ -76,7 +77,7 @@ describe('StorefrontOrdersService.checkout — giao hỏa tốc', () => {
     expect(doc).toMatchObject({ shipping_fee: 55_000, total_amount: 355_000 });
 
     const far = build({ expressQuote: jest.fn().mockResolvedValue({ listFeeVnd: 45_000, reason: 'too_far', carrierFeeVnd: 90_000 }) });
-    await expect(far.service.checkout(customerId, dto('Phường Bến Thành'))).rejects.toMatchObject({ response: { error_code: 'SF_EXPRESS_UNAVAILABLE' } });
+    await expect(far.service.checkout('aurelle', customerId, dto('Phường Bến Thành'))).rejects.toMatchObject({ response: { error_code: 'SF_EXPRESS_UNAVAILABLE' } });
     expect(far.create).not.toHaveBeenCalled();
   });
 });

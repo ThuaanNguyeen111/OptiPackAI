@@ -148,7 +148,7 @@ export function canSellerCancelOrder(
   role: Role | null | undefined,
 ): boolean {
   if (role !== UserRole.ADMIN && role !== UserRole.STORE_OWNER) return false
-  if (order.platform !== 'aurelle') return false
+  if (order.platform !== 'aurelle' && order.platform !== 'chophien') return false
   if (order.origin === 'replacement') return false
   if (order.sellerCanceled) return false
   return (SELLER_CANCEL_STATUSES as readonly string[]).includes(order.status)

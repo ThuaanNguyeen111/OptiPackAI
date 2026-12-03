@@ -5,6 +5,7 @@ import { StorefrontAdminGuard, StorefrontAdminOriginGuard } from './storefront-a
 import { StorefrontAdminService } from './storefront-admin.service';
 import type { AdminCategory } from './storefront-admin.service';
 import { NoFeatureGate } from '../role-permissions/feature-scope';
+import { StoreCode } from './store-context';
 
 /**
  * 22/10/2026 — CRUD danh mục hiển thị của website AURELLE. Mỗi danh mục có thể nối 1 danh mục
@@ -18,11 +19,11 @@ import { NoFeatureGate } from '../role-permissions/feature-scope';
 export class StorefrontAdminCategoriesController {
   constructor(private readonly admin: StorefrontAdminService) {}
   @Get() @Header('Cache-Control', 'no-store')
-  list(): Promise<AdminCategory[]> { return this.admin.listCategories(); }
+  list(@StoreCode() store: string): Promise<AdminCategory[]> { return this.admin.listCategories(store); }
   @Post() @Header('Cache-Control', 'no-store')
-  create(@Body() dto: SaveAdminCategoryDto): Promise<AdminCategory> { return this.admin.saveCategory(dto); }
+  create(@StoreCode() store: string, @Body() dto: SaveAdminCategoryDto): Promise<AdminCategory> { return this.admin.saveCategory(store, dto); }
   @Patch(':id') @Header('Cache-Control', 'no-store')
-  update(@Param('id') id: string, @Body() dto: SaveAdminCategoryDto): Promise<AdminCategory> { return this.admin.saveCategory(dto, id); }
+  update(@StoreCode() store: string, @Param('id') id: string, @Body() dto: SaveAdminCategoryDto): Promise<AdminCategory> { return this.admin.saveCategory(store, dto, id); }
   @Delete(':id') @Header('Cache-Control', 'no-store')
-  remove(@Param('id') id: string): Promise<{ message: string }> { return this.admin.removeCategory(id); }
+  remove(@StoreCode() store: string, @Param('id') id: string): Promise<{ message: string }> { return this.admin.removeCategory(store, id); }
 }

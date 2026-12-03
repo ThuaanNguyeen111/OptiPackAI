@@ -14,7 +14,7 @@ import {
 } from './aurelle-portal/storefront-store';
 import { isPartnerStatus } from '../src/modules/storefront/aurelle-status-update';
 import { isExchangeShipmentStatus, isPartnerReturnStatus } from '../src/modules/storefront/aurelle-return-api';
-import { DEFAULT_AURELLE_SELLER_ID } from '../src/modules/storefront/aurelle-open-api.mapper';
+import { MOCK_PORT, MOCK_SELLER_ID, MOCK_STORE_CODE } from './aurelle-portal/mock-store';
 
 /**
  * ===================================================================
@@ -49,12 +49,13 @@ import { DEFAULT_AURELLE_SELLER_ID } from '../src/modules/storefront/aurelle-ope
  * ===================================================================
  */
 
-const PORT = Number(process.env.AURELLE_MOCK_PORT ?? '4000');
+const PORT = MOCK_PORT;
 const APP_KEY = process.env.AURELLE_MOCK_APP_KEY ?? '500123';
 const APP_SECRET = process.env.AURELLE_MOCK_APP_SECRET ?? 'mock-secret';
 const ACCESS_TOKEN = 'mock-access-token';
 const REFRESH_TOKEN = 'mock-refresh-token';
-const SELLER_ID = process.env.AURELLE_SELLER_ID ?? DEFAULT_AURELLE_SELLER_ID;
+const SELLER_ID = MOCK_SELLER_ID;
+const ACCOUNT = `${MOCK_STORE_CODE}.official@${MOCK_STORE_CODE}.vn`;
 
 // Dùng lại ĐÚNG công thức ký của client thật — KHÔNG viết lại HMAC.
 const signVerifier = new LazadaProtocolClient({
@@ -171,7 +172,7 @@ app.post('/rest/auth/token/create', (req: Request, res: Response) => {
       refresh_token: REFRESH_TOKEN,
       expires_in: 604800,
       refresh_expires_in: 2592000,
-      account: 'aurelle.official@aurelle.vn',
+      account: ACCOUNT,
       country: 'vn',
       account_platform: 'seller_center',
       country_user_info: [{ country: 'vn', user_id: '100000101', seller_id: SELLER_ID, short_code: 'VNAUR01' }],
@@ -188,7 +189,7 @@ app.post('/rest/auth/token/refresh', (req: Request, res: Response) => {
       refresh_token: REFRESH_TOKEN,
       expires_in: 604800,
       refresh_expires_in: 2592000,
-      account: 'aurelle.official@aurelle.vn',
+      account: ACCOUNT,
       country: 'vn',
       account_platform: 'seller_center',
       country_user_info: [{ country: 'vn', user_id: '100000101', seller_id: SELLER_ID, short_code: 'VNAUR01' }],
@@ -501,6 +502,6 @@ if (!mongoUri) {
 }
 
 void connectStorefrontStore(mongoUri).then(() => app.listen(PORT, process.env.AURELLE_MOCK_HOST ?? '127.0.0.1', () => {
-  console.log(`AURELLE mock server (tham chiếu Mục 7-8) chạy tại http://localhost:${String(PORT)}`);
+  console.log(`Mock Open API shop ${MOCK_STORE_CODE} (tham chiếu Mục 7-8) chạy tại http://localhost:${String(PORT)}`);
   console.log(`Developer Console: http://localhost:${String(PORT)}/developer`);
 }));

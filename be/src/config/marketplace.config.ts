@@ -67,4 +67,16 @@ export default registerAs('marketplace', () => ({
     // GET nghiệp vụ đã ký (/rest/orders/get, /rest/products/get...).
     apiBaseUrl: process.env.AURELLE_API_BASE_URL,
   },
+
+  // 03/12/2026 (AOFP-393) — Chợ Phiên: cùng giao thức AURELLE, mock riêng (mặc định cổng 4001).
+  // Thiếu CHOPHIEN_APP_KEY = chưa bật sàn này (không đăng ký adapter, BE vẫn khởi động).
+  chophien: {
+    appKey: process.env.CHOPHIEN_APP_KEY,
+    appSecret: process.env.CHOPHIEN_APP_SECRET,
+    redirectUri: process.env.CHOPHIEN_REDIRECT_URI,
+    sandbox: process.env.CHOPHIEN_SANDBOX === 'true',
+    authPageBaseUrl: process.env.CHOPHIEN_AUTH_PAGE_BASE_URL ?? 'http://localhost:4001',
+    authApiBaseUrl: process.env.CHOPHIEN_AUTH_API_BASE_URL ?? 'http://localhost:4001/rest',
+    apiBaseUrl: process.env.CHOPHIEN_API_BASE_URL ?? 'http://localhost:4001/rest',
+  },
 }));

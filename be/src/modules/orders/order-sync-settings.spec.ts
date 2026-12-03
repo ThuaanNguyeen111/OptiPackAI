@@ -98,6 +98,7 @@ describe('OrderSyncSettingsService.update — ràng buộc nghiệp vụ', () =>
       platforms: [
         { platform: 'lazada', auto_sync_enabled: true },
         { platform: 'aurelle', auto_sync_enabled: false },
+        { platform: 'chophien', auto_sync_enabled: true }, // AOFP-393
         { platform: 'tiki', auto_sync_enabled: true }, // 31/10/2026 — Tiki vào danh sách sàn tự đồng bộ
       ],
     });
@@ -193,14 +194,15 @@ describe('LazadaOrderSyncScheduler theo cấu hình', () => {
         { _id: new Types.ObjectId(), shop_id: 'never', last_polled_at: null },
       ],
       aurelle: [{ _id: new Types.ObjectId(), shop_id: 'aurelle-off', last_polled_at: null }],
+      chophien: [],
     };
     const ordersService = { syncShopOrders: jest.fn().mockResolvedValue({ fetched: 0, upserted: 0, newlyConsolidated: 0 }) };
-    const listConnectedShops = jest.fn((p: 'lazada' | 'aurelle') => Promise.resolve(shops[p]));
+    const listConnectedShops = jest.fn((p: 'lazada' | 'aurelle' | 'chophien') => Promise.resolve(shops[p]));
     const scheduler = new LazadaOrderSyncScheduler(ordersService as never, { listConnectedShops } as never, { notify: jest.fn() } as never);
 
     await scheduler.autoSyncAllConnectedShops();
 
     expect(ordersService.syncShopOrders.mock.calls.map((c: unknown[]) => c[1])).toEqual(['due', 'never']);
-    expect(listConnectedShops).toHaveBeenCalledTimes(1); // AURELLE đang tắt → không quét
+    expect(listConnectedShops).toHaveBeenCalledTimes(2); // AURELLE đang tắt → không quét (Lazada + Chợ Phiên)
   });
 });

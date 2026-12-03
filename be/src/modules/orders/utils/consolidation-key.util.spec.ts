@@ -1,8 +1,11 @@
+import { createHash } from 'crypto';
 import {
   computeConsolidationKey,
   computeConsolidationKeyFor,
   computeRecipientKey,
+  consolidationScope,
   isUnusablePhone,
+  normalizeAddressFragment,
   normalizePhoneNumber,
 } from './consolidation-key.util';
 
@@ -172,5 +175,25 @@ describe('G4 — SĐT bị che (Lazada "8**5")', () => {
     const a = computeConsolidationKeyFor('lazada', recipient('8**5'), ['address_line1', 'city'], 'S1:1001');
     const b = computeConsolidationKeyFor('lazada', recipient('8**5'), ['address_line1', 'city'], 'S1:1002');
     expect(a).toBe(b);
+  });
+});
+
+describe('consolidationScope (AOFP-393)', () => {
+  const recipient = { phone: '0901234567', address_line1: '47/88 Nguyễn Văn Đậu', city: 'Hồ Chí Minh' };
+  const fields = ['phone', 'address_line1', 'city'];
+
+  it('AURELLE và Chợ Phiên ra cùng khoá gộp; Lazada vẫn riêng', () => {
+    const aurelle = computeConsolidationKeyFor('aurelle', recipient, fields);
+    expect(computeConsolidationKeyFor('chophien', recipient, fields)).toBe(aurelle);
+    expect(computeConsolidationKeyFor('lazada', recipient, fields)).not.toBe(aurelle);
+    expect(consolidationScope('chophien')).toBe('aurelle');
+  });
+
+  it('khoá AURELLE giữ nguyên công thức cũ (không phải tính lại đơn đã lưu)', () => {
+    const old = createHash('sha256')
+      .update(`aurelle|${normalizePhoneNumber(recipient.phone)}|${normalizeAddressFragment(recipient.address_line1)}|${normalizeAddressFragment(recipient.city)}`)
+      .digest('hex');
+    expect(computeConsolidationKey('aurelle', recipient.phone, recipient.address_line1, recipient.city)).toBe(old);
+    expect(computeConsolidationKeyFor('aurelle', recipient, fields)).toBe(old);
   });
 });

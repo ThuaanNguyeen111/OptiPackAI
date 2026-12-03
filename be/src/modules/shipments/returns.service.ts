@@ -20,7 +20,7 @@ import { OrderStatus } from '../orders/enums/order-status.enum';
 import { OrderGroup, OrderGroupDocument } from '../order-groups/schemas/order-group.schema';
 import { ProductMaster, ProductMasterDocument } from '../product-master/schemas/product-master.schema';
 import { RETURN_ERROR_CODES } from './returns.errors';
-import { MarketplacePlatform } from '../marketplace-integration/enums/platform.enum';
+import { isStorefrontPlatform, MarketplacePlatform } from '../marketplace-integration/enums/platform.enum';
 import type { MarketplaceReturnRaw } from '../marketplace-integration/interfaces/marketplace-adapter.interface';
 import {
   MarketplaceStatusOutbox,
@@ -187,7 +187,7 @@ export class ReturnsService {
     const group = await this.orderGroupsService.findOrderGroupById(dto.order_group_id);
     // 21/10/2026 — đơn AURELLE: khách tự gửi yêu cầu trên website, hệ thống tự nhận
     // phiếu (createFromMarketplace). Chặn Admin giả lập để không ra 2 phiếu cho 1 lần trả.
-    if (extra.source !== 'marketplace' && group.platform === MarketplacePlatform.AURELLE) {
+    if (extra.source !== 'marketplace' && isStorefrontPlatform(group.platform)) {
       this.fail(RETURN_ERROR_CODES.MARKETPLACE_MANAGED, 'Đơn AURELLE: khách tự yêu cầu trả hàng trên website, phiếu tự hiện ở danh sách — không tạo giả lập.', HttpStatus.CONFLICT);
     }
     if (group.fulfillment_status !== GroupFulfillmentStatus.DELIVERED) {

@@ -18,7 +18,7 @@ const lean = <T,>(value: T) => ({ lean: () => Promise.resolve(value), select: ()
 
 function build(options: { cancelled?: Record<string, unknown> | null; exists?: boolean; stock?: number; variantActive?: boolean } = {}) {
   const returnDoc = {
-    _id: returnId, id: returnId.toString(), order_id: orderId, public_order_id: 720000010, type: 'return_refund',
+    _id: returnId, id: returnId.toString(), order_id: orderId, store_code: 'aurelle', public_order_id: 720000010, type: 'return_refund',
     status: 'canceled', items: [], exchange_items: [], customer_note: '', rma_code: null, decision_note: null,
   };
   const returnModel = {
@@ -67,7 +67,7 @@ describe('StorefrontReturnsService.cancel', () => {
     const [filter] = returnModel.findOneAndUpdate.mock.calls[0] as [Record<string, unknown>];
     expect(filter).toMatchObject({ status: 'requested' });
     expect(eventCreate).toHaveBeenCalledWith(expect.objectContaining({ status: 'return_canceled', source: 'customer' }));
-    expect(publisher.notifyReturnCanceled).toHaveBeenCalledWith(720000010, returnId.toString());
+    expect(publisher.notifyReturnCanceled).toHaveBeenCalledWith('aurelle', 720000010, returnId.toString());
   });
 
   it('cửa hàng đã xử lý (không còn "requested") → 409, không báo gì', async () => {

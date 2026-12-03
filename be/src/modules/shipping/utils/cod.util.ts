@@ -1,4 +1,4 @@
-import { MarketplacePlatform } from '../../marketplace-integration/enums/platform.enum';
+import { isStorefrontPlatform } from '../../marketplace-integration/enums/platform.enum';
 
 /**
  * AOFP-319 — tiền hãng phải thu hộ của 1 đơn: đơn COD thu đủ `total_amount`, đơn đã trả trước = 0.
@@ -11,7 +11,7 @@ export function codAmountOf(order: {
   total_amount: number;
   short_shipped_amount?: number | null;
 }): number {
-  const method = order.payment_method?.trim().toUpperCase() ?? (order.platform === (MarketplacePlatform.AURELLE as string) ? 'COD' : '');
+  const method = order.payment_method?.trim().toUpperCase() ?? (isStorefrontPlatform(order.platform) ? 'COD' : '');
   return method === 'COD' ? amountAfterShortage(order) : 0;
 }
 

@@ -890,7 +890,7 @@ const FOLDABLE_CATEGORIES = new Set([
   'dress',
 ])
 
-const PLATFORM_NAMES: Record<string, string> = { lazada: 'Lazada', aurelle: 'AURELLE', tiki: 'Tiki', tiktok: 'TikTok' }
+const PLATFORM_NAMES: Record<string, string> = { lazada: 'Lazada', aurelle: 'AURELLE', chophien: 'Chợ Phiên', tiki: 'Tiki', tiktok: 'TikTok' }
 
 /** "Lazada · AURELLE" — mỗi sàn một lần dù có nhiều dòng sàn. */
 function platformNames(row: ProductMasterRow): string {
