@@ -36,8 +36,8 @@
 | 23 | 🆕 14/11 **Phiếu NCC: nhập mù + chống gian lận ảnh + dự phòng AI**: bỏ điền sẵn số từ phiếu (làm ngay), báo "chụp lại", "Không có trên phiếu", "Nhập không đối chiếu", lọc Chưa đối chiếu / Chưa kiểm + nút Đã kiểm, chặn ảnh dùng lại, nhãn nguồn ảnh | 20.1–20.8 | ~1 ngày | ☐ 20.1 làm ngay; còn lại chờ BE (Thi, R1–R7) |
 | 24 | 🆕 14/11 **Giao thành công phải quét mã nhãn kiện** (shop tự giao): ô quét / nhập mã + "Nhãn hỏng" có lý do, rồi chụp ảnh | 20.9 | ~2 giờ | ☐ Chờ BE (Thi, R9) · ⛔ 01/12/2026 — **không làm**: bỏ shop tự giao nên bỏ quét nhãn khi giao; BE không nhận `scanned_code` / `scan_skipped_reason` nữa (400) |
 | 25 | 🆕 13/11 **Độ dày quần áo từ GSM + cảnh báo lấp đầy**: form xác nhận hồ sơ Product Master thêm ô **GSM** (`fabric_gsm`, g/m², chỉ hiện với quần áo); với quần áo cho **bỏ trống độ dày** (`height_cm` không bắt buộc, BE tự tính và trả trong `dimension.heightCm`); hiện `warnings[]` của response PUT (vàng, không chặn). Hàng khác bỏ trống độ dày → 422 `PM_HEIGHT_REQUIRED`. Thẻ kế hoạch đóng gói hiện `orders[].explanation` (hiện chưa màn nào hiện), tô vàng câu chứa "< 80%" | — | ~2 giờ | 🟡 19/11 (AOFP-318): phần form xong — ô GSM chỉ hiện với 6 loại quần áo, độ dày quần áo được bỏ trống, lưu xong form ở lại hiện độ dày hệ thống dùng + `warnings[]` (vàng, không chặn) — `CatalogPanels.tsx` `PackagingProfileForm`. Còn: `orders[].explanation` trên thẻ kế hoạch |
-| 26 | 🆕 16/11 **Danh sách xếp theo lớp**: `parcels[].placements[].layer` (BE mới; sát đáy = 1). Cạnh khung 3D hiện danh sách nhóm theo lớp từ đáy lên — mỗi dòng: tên món, vị trí (cm cách thành trái/trước từ `x`,`y`), nhãn "gập đôi" khi `folded`; bấm dòng thì làm sáng món đó trong 3D. Luật xếp chồng (chỉ BE): từ AOFP-345 hàng cứng được nằm trên quần áo. AOFP-345 thêm `foldCount` (2 = gập tư): FE đã hiện nhãn "gập tư" và phát 2 bước gập | — | ~nửa ngày | ☐ Chưa làm |
-| 27 | 🆕 01/12 **Bỏ shop tự giao, hỏa tốc giao qua Ahamove** (⚠ **chặn** — màn Giao hàng đang gửi `shipper_id`, BE giờ trả 400): đổi field `requiresSelfDelivery` → `requiresExpressCarrier`; nhóm hỏa tốc: bỏ ô chọn shipper, hãng cố định Ahamove (bỏ trống hãng cũng được); nhóm thường: bắt chọn hãng; bỏ gọi `GET /shipments/shippers`, `shipper_id=me`; bỏ quét nhãn / ảnh bắt buộc; hiện tài xế Ahamove; 3 mã lỗi mới | 26 | ~nửa ngày | ☐ Chưa làm |
+| 26 | 🆕 16/11 **Danh sách xếp theo lớp**: `parcels[].placements[].layer` (BE mới; sát đáy = 1). Cạnh khung 3D hiện danh sách nhóm theo lớp từ đáy lên — mỗi dòng: tên món, vị trí (cm cách thành trái/trước từ `x`,`y`), nhãn "gập đôi" khi `folded`; bấm dòng thì làm sáng món đó trong 3D. Luật xếp chồng (chỉ BE): từ AOFP-345 hàng cứng được nằm trên quần áo. AOFP-345 thêm `foldCount` (2 = gập tư): FE đã hiện nhãn "gập tư" và phát 2 bước gập | — | ~nửa ngày | ✅ Web xong 03/12 (tab "Theo lớp" cạnh khung 3D, màn rộng) |
+| 27 | 🆕 01/12 **Bỏ shop tự giao, hỏa tốc giao qua Ahamove** (⚠ **chặn** — màn Giao hàng đang gửi `shipper_id`, BE giờ trả 400): đổi field `requiresSelfDelivery` → `requiresExpressCarrier`; nhóm hỏa tốc: bỏ ô chọn shipper, hãng cố định Ahamove (bỏ trống hãng cũng được); nhóm thường: bắt chọn hãng; bỏ gọi `GET /shipments/shippers`, `shipper_id=me`; bỏ quét nhãn / ảnh bắt buộc; hiện tài xế Ahamove; 3 mã lỗi mới | 26 | ~nửa ngày | ✅ Web xong 02–03/12 (mobile chưa) |
 
 Không việc nào làm hỏng màn hiện tại: dòng 1 chưa nối thì 4 ô vẫn rỗng và BE vẫn tự lấy địa chỉ của đơn; dòng 2 chưa làm thì khung 3D vẫn hiện cảnh mẫu (nhưng **không đúng kế hoạch** — không nên dùng để minh hoạ "3D bin packing" khi demo).
 
@@ -573,6 +573,8 @@ Spec: `docs/specs/anh-bang-chung-niem-phong.md`. Ảnh chỉ để người xem,
 
 ## 22. 🆕 27/11/2026 — Hồ sơ kho dùng chung giữa các sàn (Cấu hình kho → Product Master)
 
+> ✅ Web 03/12: 22.1 chip sàn, 22.3 câu xác nhận ghi rõ áp mọi sàn. Chưa làm: ngừng riêng một sàn (`only_this`), bảng `group=false`.
+
 BE đã đổi (không đổi API): cùng 1 hàng bán ở Lazada + AURELLE có 2 dòng product_master; giờ đo/xác nhận 1 dòng thì mọi dòng cùng SKU nội bộ (hoặc trùng mã khi chưa nối) tự nhận số đo, SKU mới kéo về cũng tự nhận.
 
 | # | Màn | Việc FE |
@@ -582,6 +584,8 @@ BE đã đổi (không đổi API): cùng 1 hàng bán ở Lazada + AURELLE có 
 | 22.2 | Nút **Xác nhận số đo** | Sau khi lưu thành công, tải lại danh sách (dòng cùng hàng ở sàn khác cũng chuyển "Đã đo"); có thể hiện toast "Áp dụng cho N dòng cùng hàng" — đếm lại từ danh sách, BE chưa trả số này |
 
 ## 23. 🆕 27/11/2026 — Giao thiếu đơn AURELLE chờ khách xác nhận (Đóng gói → tab Thiếu hàng)
+
+> ✅ Web 03/12: 23.1, 23.2. 23.3 dùng `summary` có sẵn.
 
 BE: bấm **Giao phần có sẵn** mà nhóm có đơn AURELLE bị thiếu → nhóm KHÔNG sang `picked` ngay, vẫn ở `partial_needs_review` và có `customerConfirmation: { orderIds, requestedAt, deadlineAt }` (24 giờ). Khách bấm Đồng ý / Hủy trên website (hoặc quá hạn = tự đồng ý) → nhóm tự sang `picked` rồi tự tính kế hoạch như cũ. Nhóm chỉ có đơn Lazada → như cũ.
 

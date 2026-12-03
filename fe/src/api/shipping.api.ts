@@ -338,6 +338,27 @@ export async function getShippingRecipients(
   }
 }
 
+/**
+ * Mở nhãn của hãng. Ahamove không có nhãn thật: BE trả trang HTML dạng `data:` mà trình duyệt
+ * chặn mở thẳng ở tab mới, nên đổi sang blob URL. Nhãn GHN là link https, mở nguyên.
+ */
+export function openCarrierLabelUrl(url: string): void {
+  if (!url.startsWith('data:')) {
+    window.open(url, '_blank', 'noopener')
+    return
+  }
+  const comma = url.indexOf(',')
+  const meta = url.slice(5, comma)
+  const body = url.slice(comma + 1)
+  const type = meta.split(';')[0] || 'text/html'
+  const content = meta.includes('base64')
+    ? Uint8Array.from(atob(body), (c) => c.charCodeAt(0))
+    : decodeURIComponent(body)
+  const blobUrl = URL.createObjectURL(new Blob([content], { type: `${type};charset=utf-8` }))
+  window.open(blobUrl, '_blank', 'noopener')
+  window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000)
+}
+
 export async function openShippingDocument(path: string): Promise<void> {
   const blob = await apiRequestBlob(path)
   const url = URL.createObjectURL(blob)

@@ -890,6 +890,13 @@ const FOLDABLE_CATEGORIES = new Set([
   'dress',
 ])
 
+const PLATFORM_NAMES: Record<string, string> = { lazada: 'Lazada', aurelle: 'AURELLE', tiki: 'Tiki', tiktok: 'TikTok' }
+
+/** "Lazada · AURELLE" — mỗi sàn một lần dù có nhiều dòng sàn. */
+function platformNames(row: ProductMasterRow): string {
+  return [...new Set((row.platforms ?? []).map((p) => PLATFORM_NAMES[p.platform] ?? p.platform))].join(' · ')
+}
+
 function marketplaceOffSale(status: string | null): boolean {
   if (!status) return false
   const normalized = status.trim().toLowerCase()
@@ -1510,6 +1517,11 @@ label={vi ? 'Shop ID (trống = mọi shop)' : 'Shop ID (blank = all shops)'} va
               <TableCell className="font-medium text-ink">
                 <span className="inline-flex flex-wrap items-center gap-1">
                   {row.sellerSku}
+                  {row.platforms?.length ? (
+                    <span className="rounded border border-line px-1.5 py-0.5 text-xs font-normal text-ink-muted">
+                      {platformNames(row)}
+                    </span>
+                  ) : null}
                   {marketplaceOffSale(row.marketplaceStatus) ? (
                     <span className="rounded bg-warning/15 px-1.5 py-0.5 text-xs text-ink">
                       {vi ? 'Sàn ngừng bán' : 'Off sale'}
@@ -1577,9 +1589,15 @@ label={vi ? 'Shop ID (trống = mọi shop)' : 'Shop ID (blank = all shops)'} va
                       onClick={async () => {
                         const ok = await confirm({
                           title: vi ? 'Ngừng dùng SKU' : 'Retire SKU',
-                          message: vi
-                            ? `Ngừng dùng SKU ${row.sellerSku}? SKU biến mất khỏi danh sách gán ô và đẩy tồn.`
-                            : `Retire ${row.sellerSku}? It leaves the assign list and stock push.`,
+                          message:
+                            (vi
+                              ? `Ngừng dùng SKU ${row.sellerSku}? SKU biến mất khỏi danh sách gán ô và đẩy tồn.`
+                              : `Retire ${row.sellerSku}? It leaves the assign list and stock push.`) +
+                            ((row.platforms?.length ?? 0) > 1
+                              ? vi
+                                ? ` Áp dụng cho mọi sàn: ${platformNames(row)}.`
+                                : ` Applies to every platform: ${platformNames(row)}.`
+                              : ''),
                           confirmLabel: vi ? 'Ngừng dùng' : 'Retire',
                           cancelLabel: vi ? 'Hủy' : 'Cancel',
                           danger: true,
