@@ -34,7 +34,8 @@ export const EXPRESS_CLOSE_HOUR = 14;
 export const EXPRESS_PROVINCE = 'Thành phố Hồ Chí Minh';
 
 const HOUR_MS = 60 * 60 * 1000;
-const VN_OFFSET_MS = 7 * HOUR_MS;
+// 04/12/2026 — chỉ vnClock dùng → comment theo. Demo: bỏ comment.
+// const VN_OFFSET_MS = 7 * HOUR_MS;
 
 /** So khớp tên địa danh: bỏ dấu, chữ thường, gộp khoảng trắng ("Phường  Bến thành" = "Phường Bến Thành"). */
 export function normalizePlaceName(value: string): string {
@@ -59,16 +60,26 @@ export function isExpressWard(province: string, ward: string, wards: readonly st
   return wards.some((w) => normalizePlaceName(w) === target);
 }
 
-/** Giờ + thứ theo giờ Việt Nam (0 = Chủ nhật). */
-function vnClock(at: Date): { weekday: number; minutes: number } {
-  const vn = new Date(at.getTime() + VN_OFFSET_MS);
-  return { weekday: vn.getUTCDay(), minutes: vn.getUTCHours() * 60 + vn.getUTCMinutes() };
-}
+// 04/12/2026 — vnClock chỉ hàm gốc dùng → comment theo (tsconfig cấm hàm không dùng). Demo: bỏ comment cùng hàm gốc.
+// /** Giờ + thứ theo giờ Việt Nam (0 = Chủ nhật). */
+// function vnClock(at: Date): { weekday: number; minutes: number } {
+//   const vn = new Date(at.getTime() + VN_OFFSET_MS);
+//   return { weekday: vn.getUTCDay(), minutes: vn.getUTCHours() * 60 + vn.getUTCMinutes() };
+// }
 
+// 04/12/2026 — TẠM TẮT để test hỏa tốc cả ngày. Khi demo: bỏ comment hàm gốc này, XOÁ hàm test bên dưới
+// (và mở lại các test giờ: express-delivery.policy.spec.ts, storefront-express.quote.spec.ts,
+// storefront-orders.express.spec.ts — tìm chữ "04/12/2026").
+// export function isExpressWindowOpen(at: Date): boolean {
+//   const { weekday, minutes } = vnClock(at);
+//   if (weekday === 0) return false;
+//   return minutes >= EXPRESS_OPEN_HOUR * 60 && minutes < EXPRESS_CLOSE_HOUR * 60;
+// }
+
+/** 04/12/2026 — HÀM TEST TẠM: nhận đơn hỏa tốc mọi giờ, mọi ngày (kể cả Chủ nhật). XOÁ trước khi demo. */
 export function isExpressWindowOpen(at: Date): boolean {
-  const { weekday, minutes } = vnClock(at);
-  if (weekday === 0) return false;
-  return minutes >= EXPRESS_OPEN_HOUR * 60 && minutes < EXPRESS_CLOSE_HOUR * 60;
+  void at; // giữ chữ ký như hàm gốc để chỗ gọi không phải sửa
+  return true;
 }
 
 export function promisedDeliveryAt(placedAt: Date): Date {
