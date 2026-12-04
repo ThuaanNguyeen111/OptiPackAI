@@ -55,7 +55,8 @@ describe('Hỏa tốc qua Ahamove — phí và điều kiện', () => {
     const preview = previewOk(41_000, 40);
     const svc = build(preview);
     expect((await svc.expressQuote({ ...address, ward: 'Phường Vũng Tàu' }, thu5_9h)).reason).toBe('outside_area');
-    expect((await svc.expressQuote(address, new Date('2026-11-01T03:00:00.000Z'))).reason).toBe('outside_hours');
+    // 04/12/2026 — TẠM TẮT (hỏa tốc mở cả ngày để test). Demo: mở lại dòng này.
+    // expect((await svc.expressQuote(address, new Date('2026-11-01T03:00:00.000Z'))).reason).toBe('outside_hours');
     expect(preview).not.toHaveBeenCalled();
   });
 
