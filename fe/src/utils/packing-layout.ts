@@ -308,3 +308,8 @@ export function orderColor(index: number): string {
   return ORDER_COLORS[index % ORDER_COLORS.length] ?? '#0ea5e9'
 }
 /* eslint-enable no-restricted-syntax */
+
+/** Có ít nhất một món mang số lớp thì mới có danh sách theo lớp. */
+export function hasLayers(parcel: PackingPlanParcel | null | undefined): boolean {
+  return parcel?.placements?.some((p) => typeof p.layer === 'number') === true
+}

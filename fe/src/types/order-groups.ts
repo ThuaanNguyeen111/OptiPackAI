@@ -99,6 +99,8 @@ export type OrderGroup = {
   stockShortageItems: StockShortageItem[]
   /** AOFP-329 — báo thiếu hàng gần nhất (null = chưa báo / BE cũ). */
   missingReport: MissingReport | null
+  /** Giao thiếu đơn AURELLE đang chờ khách đồng ý (null = không chờ). Quá hạn BE tự coi là đồng ý. */
+  customerConfirmation?: { deadlineAt: string } | null
   /** Liên kết tay (null = không có). Liên kết tự động xem `linkedGroupCount`. */
   manualLink: ManualLink | null
   /** Chỉ có ở chi tiết nhóm. Danh sách trả 0. */

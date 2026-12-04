@@ -1,0 +1,44 @@
+name: Dọn image cũ trên ghcr
+
+# Mỗi lần main deploy đẩy 1 bộ image mới lên ghcr và không bao giờ xoá; workflow này
+# giữ 10 bản mới nhất mỗi app (+ latest, bản phát hành x.y.z) — xem scripts/ghcr-prune.sh.
+# Server chỉ giữ 4 bản (scripts/k8s-prune-images.sh), 10 bản trên ghcr đủ để rollback xa hơn.
+
+on:
+  schedule:
+    - cron: '0 19 * * 0' # 02:00 thứ Hai giờ Việt Nam
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Chỉ in số bản sẽ xoá, không xoá thật'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: ghcr-cleanup
+
+jobs:
+  prune:
+    name: Xoá bản cũ, giữ 10 bản mỗi app
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Dọn ghcr
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OWNER: ${{ github.repository_owner }}
+          KEEP: 10
+          # Chạy theo lịch thì inputs rỗng → xoá thật.
+          DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
+        run: bash scripts/ghcr-prune.sh be fe storefront packer

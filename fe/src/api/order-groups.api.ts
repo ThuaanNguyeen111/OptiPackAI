@@ -66,6 +66,13 @@ function toIso(value: unknown): string | null {
   return null
 }
 
+function mapCustomerConfirmation(raw: unknown): { deadlineAt: string } | null {
+  const row = asRecord(raw)
+  if (!row) return null
+  const deadlineAt = toIso(row.deadlineAt) ?? toIso(row.deadline_at)
+  return deadlineAt ? { deadlineAt } : null
+}
+
 /**
  * `GET /order-groups*` trả camelCase (`toResponse`).
  * `POST /order-groups/:id/assign` hiện trả raw Mongoose (snake_case).
@@ -111,6 +118,7 @@ export function mapOrderGroup(raw: unknown): OrderGroup | null {
       row.stockShortageItems ?? row.stock_shortage_items,
     ),
     missingReport: mapMissingReport(row.missingReport ?? row.missing_report),
+    customerConfirmation: mapCustomerConfirmation(row.customerConfirmation ?? row.customer_confirmation),
     manualLink: mapManualLink(row.manualLink ?? row.manual_link),
     linkedGroupCount: pickNumber(
       row.linkedGroupCount,

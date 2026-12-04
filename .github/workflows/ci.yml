@@ -1,8 +1,8 @@
 name: CI & Deploy
 
-# Một lượt chạy, một sơ đồ: kiểm tra (be, fe, storefront, packer, k8s)
-#   → Build image (4 image, tuần tự) → Deploy lên server (chỉ main).
-# PR: kiểm tra + build thử image (không push). main: build, push ghcr, deploy.
+# Một lượt chạy, một sơ đồ: changes → kiểm tra (be, be-test×2, be-e2e, fe, storefront, packer, k8s)
+#   song song với Build image (4 image, tuần tự) → Deploy lên server (chỉ main, chờ tất cả xanh).
+# PR: chỉ kiểm tra + build thử image (không push) phần code có đổi. main: build, push ghcr, deploy.
 # Tag v*: build + push image có tag phiên bản, không deploy.
 #
 # GitHub → Settings → Secrets and variables → Actions, secret cho job deploy:
@@ -41,20 +41,73 @@ env:
   API_URL: ${{ inputs.api_url || 'https://api.optipack.io.vn' }}
 
 jobs:
+  # PR chỉ chạy job của phần code có đổi; push main/tag/bấm tay luôn chạy đủ.
+  # File ngoài các thư mục đã biết (package-lock, .github, Dockerfile gốc...) → chạy đủ.
+  changes:
+    name: Phần code có đổi
+    runs-on: ubuntu-latest
+    outputs:
+      be: ${{ steps.f.outputs.be }}
+      fe: ${{ steps.f.outputs.fe }}
+      storefront: ${{ steps.f.outputs.storefront }}
+      packer: ${{ steps.f.outputs.packer }}
+      k8s: ${{ steps.f.outputs.k8s }}
+    steps:
+      # HEAD của pull_request là commit merge thử; HEAD^1 là main → diff đúng phần PR đem vào.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - id: f
+        run: |
+          be=false fe=false storefront=false packer=false k8s=false
+          all() { be=true fe=true storefront=true packer=true k8s=true; }
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            while IFS= read -r f; do
+              case "$f" in
+                be/*) be=true ;;
+                fe/*) fe=true ;;
+                storefront/*) storefront=true ;;
+                packer/*) packer=true ;;
+                k8s/*|scripts/k8s-*) k8s=true ;;
+                ''|docs/*|GUIDE_DOC/*|submit/*|mobile/*|.claude/*|.husky/*|*.md|.mcp.json|.prettierrc|.env.example|commitlint.config.mjs) ;;
+                *) all ;;
+              esac
+            done <<< "$(git diff --name-only HEAD^1 HEAD)"
+          else
+            all
+          fi
+          printf '%s\n' "be=$be" "fe=$fe" "storefront=$storefront" "packer=$packer" "k8s=$k8s" | tee -a "$GITHUB_OUTPUT"
+
   be:
-    name: Backend (typecheck, lint, test)
+    name: Backend (typecheck, lint, dataset)
+    needs: changes
+    if: needs.changes.outputs.be == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v4
+      # Cài ở gốc vì đây là npm workspaces (fe + be + storefront dùng chung
+      # 1 package-lock.json). 3 bước dưới được các job Node khác dùng lại qua
+      # YAML anchor (*setup-node, *cache-node-modules, *npm-ci).
+      - &setup-node
+        uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
 
-      # Cài ở gốc vì đây là npm workspaces (fe + be + storefront dùng chung
-      # 1 package-lock.json).
-      - name: Install dependencies
+      # Cache cả node_modules thay vì ~/.npm: trúng cache thì bỏ hẳn npm ci (~60s).
+      # Khoá khớp đúng lockfile, không restore-keys, để không dùng node_modules lệch lockfile.
+      - &cache-node-modules
+        id: node-modules
+        uses: actions/cache@v4
+        with:
+          path: |
+            node_modules
+            */node_modules
+          key: node-modules-${{ runner.os }}-node22-${{ hashFiles('package-lock.json') }}
+
+      - &npm-ci
+        if: steps.node-modules.outputs.cache-hit != 'true'
         run: npm ci --ignore-scripts
 
       - name: Type check (tsc --noEmit)
@@ -67,19 +120,38 @@ jobs:
         working-directory: be
         run: npm run lint:ci
 
-      - name: Unit tests
-        working-directory: be
-        run: npm run test
-
       # AOFP-314 — bộ dữ liệu đóng gói: sinh lại mẫu nhỏ + replay qua solver và validator (offline, không cần DB).
       - name: Packing dataset check
         working-directory: be
         run: npm run dataset:packing -- check
 
+  # Unit test là bước chậm nhất (~80s) nên tách khỏi typecheck/lint và chia đôi
+  # (jest --shard) để chạy song song.
+  be-test:
+    name: Backend unit tests (${{ matrix.shard }}/2)
+    needs: changes
+    if: needs.changes.outputs.be == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@v4
+
+      - *setup-node
+      - *cache-node-modules
+      - *npm-ci
+
+      - name: Unit tests
+        working-directory: be
+        run: npm run test -- --shard=${{ matrix.shard }}/2
+
   # AOFP-312 — e2e trên MongoDB replica set thật (transaction, rollback, khoá phiên bản).
   # Service container không truyền được --replSet nên chạy mongo bằng docker run.
   be-e2e:
     name: Backend e2e (Mongo replica set)
+    needs: changes
+    if: needs.changes.outputs.be == 'true'
     runs-on: ubuntu-latest
     services:
       redis:
@@ -87,11 +159,6 @@ jobs:
         ports: ['6379:6379']
     steps:
       - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
 
       - name: Start MongoDB replica set
         run: |
@@ -102,8 +169,9 @@ jobs:
           done
           until docker exec mongo mongosh --quiet --eval 'quit(db.hello().isWritablePrimary ? 0 : 1)'; do sleep 1; done
 
-      - name: Install dependencies
-        run: npm ci --ignore-scripts
+      - *setup-node
+      - *cache-node-modules
+      - *npm-ci
 
       - name: E2E tests
         working-directory: be
@@ -111,17 +179,15 @@ jobs:
 
   fe:
     name: Frontend (typecheck, build, lint)
+    needs: changes
+    if: needs.changes.outputs.fe == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci --ignore-scripts
+      - *setup-node
+      - *cache-node-modules
+      - *npm-ci
 
       # "npm run build" của fe = tsc -b && vite build, nên bước này bao luôn
       # phần type check.
@@ -142,43 +208,28 @@ jobs:
 
   storefront:
     name: Storefront (typecheck, build)
+    needs: changes
+    if: needs.changes.outputs.storefront == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      # storefront/ có thể chưa được commit — bỏ qua job thay vì báo đỏ.
-      - name: Kiểm tra storefront đã có trong repo chưa
-        id: check
-        run: |
-          if [ -f storefront/package.json ]; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Chưa có storefront/package.json trong repo — bỏ qua job này."
-          fi
-
-      - uses: actions/setup-node@v4
-        if: steps.check.outputs.exists == 'true'
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install dependencies
-        if: steps.check.outputs.exists == 'true'
-        run: npm ci --ignore-scripts
+      - *setup-node
+      - *cache-node-modules
+      - *npm-ci
 
       - name: Type check
-        if: steps.check.outputs.exists == 'true'
         working-directory: storefront
         run: npm run lint
 
       - name: Build
-        if: steps.check.outputs.exists == 'true'
         working-directory: storefront
         run: npm run build
 
   packer:
     name: Packer CP-SAT (ruff, mypy, pytest)
+    needs: changes
+    if: needs.changes.outputs.packer == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -209,14 +260,20 @@ jobs:
   image:
     name: Build image
     runs-on: ubuntu-latest
-    # Chỉ build khi code đã qua kiểm tra — khỏi tốn công build commit chắc chắn hỏng.
-    needs: [be, be-e2e, fe, storefront, packer, k8s]
+    # Build song song với các job kiểm tra để rút ngắn lượt chạy. Image của commit
+    # hỏng có thể lên ghcr (kể cả :latest) nhưng job deploy chờ đủ kiểm tra xanh
+    # và ghim tag sha-<commit>, nên server không bao giờ chạy image chưa qua kiểm tra.
+    needs: changes
+    if: >-
+      needs.changes.outputs.be == 'true' || needs.changes.outputs.fe == 'true' ||
+      needs.changes.outputs.storefront == 'true' || needs.changes.outputs.packer == 'true'
     permissions:
       contents: read
       packages: write
     env:
       # PR chỉ build thử; main/tag/bấm tay thì push lên ghcr.
       PUBLISH: ${{ github.event_name != 'pull_request' }}
+      CHANGED: ${{ toJSON(needs.changes.outputs) }}
     steps:
       - uses: actions/checkout@v4
 
@@ -248,7 +305,9 @@ jobs:
             [ "$GITHUB_REF" = refs/heads/main ] && TAGS="$TAGS,$IMG:latest"
             [ "$GITHUB_REF_TYPE" = tag ] && TAGS="$TAGS,$IMG:${GITHUB_REF_NAME#v}"
             BUILD=true
-            if [ "$PUBLISH" = true ] && docker buildx imagetools inspect "$IMG:src-$KEY" >/dev/null 2>&1; then
+            if [ "$(jq -r --arg a "$APP" '.[$a]' <<< "$CHANGED")" != true ]; then
+              BUILD=false  # PR không đụng app này — khỏi build thử
+            elif [ "$PUBLISH" = true ] && docker buildx imagetools inspect "$IMG:src-$KEY" >/dev/null 2>&1; then
               docker buildx imagetools create $(printf -- '-t %s ' ${TAGS//,/ }) "$IMG:src-$KEY"
               echo "::notice::$APP: mã nguồn không đổi, dùng lại $IMG:src-$KEY"
               BUILD=false
@@ -313,7 +372,8 @@ jobs:
 
   deploy:
     name: Deploy lên server
-    needs: image
+    # Trên main không job nào bị bỏ qua (changes trả tất cả true), nên cần đủ xanh.
+    needs: [image, be, be-test, be-e2e, fe, storefront, packer, k8s]
     # Chỉ main mới lên server; PR chỉ kiểm tra, tag v* chỉ phát hành image.
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
@@ -343,7 +403,7 @@ jobs:
         run: |
           # pipefail: không có thì lỗi ssh bị "| tee" che, bước vẫn báo xanh.
           set -o pipefail
-          tar -czf - k8s scripts/k8s-create-secret.sh | ssh -i ~/.ssh/id_deploy -p "${PORT:-22}" "root@$HOST" '
+          tar -czf - k8s scripts/k8s-create-secret.sh scripts/k8s-prune-images.sh | ssh -i ~/.ssh/id_deploy -p "${PORT:-22}" "root@$HOST" '
             set -euo pipefail
             d=$(mktemp -d); trap "rm -rf $d" EXIT
             tar -xzf - -C "$d" && cd "$d"
@@ -352,6 +412,11 @@ jobs:
             for x in redis packer be fe storefront aurelle; do
               kubectl -n optipackai rollout status deploy/$x --timeout=300s
             done
+            # Mỗi deploy kéo về 1 bộ image sha-<commit> mới; k3s chỉ tự dọn khi đĩa đầy 85%
+            # nên trước đây tích ~75 bản/app (~6 GB). Giữ bản đang chạy + 3 bản trước cho
+            # rollout undo nhanh. Dọn lỗi thì không làm hỏng deploy.
+            bash scripts/k8s-prune-images.sh 3 || echo "::warning::Không dọn được image cũ"
+            df -h / | tail -1
             kubectl -n optipackai get pods' | tee pods.txt
 
       # Trang Summary của lượt chạy: commit nào vừa lên và trạng thái pod.
@@ -367,6 +432,8 @@ jobs:
 
   k8s:
     name: Kubernetes manifests (kustomize + kubeconform)
+    needs: changes
+    if: needs.changes.outputs.k8s == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
