@@ -36,7 +36,9 @@ import { Checkbox } from '../components/ui/Choice'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { EmptyState } from '../components/ui/EmptyState'
 import { Input, NumberInput } from '../components/ui/Input'
+import { BinGridPicker } from '../components/ui/BinGridPicker'
 import { Select } from '../components/ui/Select'
+import { toBinGridOptions } from '../lib/bin-grid-options'
 import { Spinner } from '../components/ui/Spinner'
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs'
 import {
@@ -601,7 +603,7 @@ export function WarehouseInventoryPage() {
                 )}
               </section>
 
-              <aside className="rounded-md border border-line bg-surface lg:sticky lg:top-4 lg:self-start">
+              <aside className="flex min-h-0 max-h-[calc(100dvh-5.5rem)] flex-col overflow-hidden rounded-md border border-line bg-surface lg:sticky lg:top-4 lg:self-start">
                 {selected ? (
                   <ActionPanel
                     key={selected.id}
@@ -609,6 +611,8 @@ export function WarehouseInventoryPage() {
                     warehouseId={activeWarehouseId}
                     row={selected}
                     bins={current?.bins ?? []}
+                    zones={current?.zones ?? []}
+                    assignments={current?.assignments ?? []}
                     onClose={() => setSelectedId('')}
                     onDone={handleDone}
                   />
@@ -650,6 +654,8 @@ function ActionPanel({
   warehouseId,
   row,
   bins,
+  zones,
+  assignments,
   onClose,
   onDone,
 }: {
@@ -657,6 +663,8 @@ function ActionPanel({
   warehouseId: string
   row: StockRow
   bins: BinLocationRecord[]
+  zones: WarehouseZoneRecord[]
+  assignments: SkuBinAssignmentRecord[]
   onClose: () => void
   onDone: (message: string) => void
 }) {
@@ -862,8 +870,8 @@ function ActionPanel({
   }
 
   return (
-    <div>
-      <div className="flex items-start justify-between gap-2 border-b border-line p-4">
+    <div className="flex min-h-0 flex-col">
+      <div className="flex shrink-0 items-start justify-between gap-2 border-b border-line p-4">
         <div className="min-w-0">
           <p className="font-mono text-sm font-semibold text-ink">{row.binLabel}</p>
           <p className="truncate text-xs text-ink">{row.sellerSku}</p>
@@ -881,7 +889,7 @@ function ActionPanel({
       <Tabs
         value={action}
         onValueChange={(next) => switchAction(next as ActionId)}
-        className="px-2"
+        className="shrink-0 px-2"
       >
         <TabsList className="gap-3">
           {tabs.map(([id, label]) => (
@@ -899,7 +907,7 @@ function ActionPanel({
         </TabsList>
       </Tabs>
 
-      <div className="space-y-3 p-4">
+      <div className="min-h-0 space-y-3 overflow-y-auto overscroll-y-contain p-4">
         {action === 'lots' ? (
           <Input
             label={vi ? 'Ngày nhập (để trống = bây giờ)' : 'Received at (blank = now)'}
@@ -1000,15 +1008,26 @@ function ActionPanel({
 
         {action === 'move' ? (
           <>
-            <Select
-              label={vi ? 'Ô đích' : 'Destination bin'}
-              placeholder={vi ? 'Chọn ô' : 'Choose bin'}
-              value={targetBin}
-              onChange={setTargetBin}
-              options={bins
-                .filter((bin) => bin.id !== row.binLocationId && bin.isActive)
-                .map((bin) => ({ value: bin.id, label: bin.binCode }))}
-            />
+            <div className="space-y-1">
+              <p className="text-sm font-medium text-ink">{vi ? 'Ô đích' : 'Destination bin'}</p>
+              <BinGridPicker
+                aria-label={vi ? 'Ô đích' : 'Destination bin'}
+                placeholder={vi ? 'Chọn ô' : 'Choose bin'}
+                title={vi ? 'Chọn ô kệ' : 'Choose a bin'}
+                confirmLabel={vi ? 'Xác nhận' : 'Confirm'}
+                searchPlaceholder={vi ? 'Tìm mã kệ hoặc SKU' : 'Search bin code or SKU'}
+                emptyText={vi ? 'Không có ô khớp.' : 'No matching bin.'}
+                closeLabel={vi ? 'Đóng' : 'Close'}
+                vi={vi}
+                value={targetBin}
+                onChange={setTargetBin}
+                bins={toBinGridOptions(
+                  bins.filter((bin) => bin.id !== row.binLocationId && bin.isActive),
+                  zones,
+                  assignments,
+                )}
+              />
+            </div>
             <NumberInput
               label={vi ? 'Số lượng chuyển' : 'Quantity'}
               min={1}
@@ -1293,10 +1312,10 @@ function ReceiptCatalog({
   }
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
-      <section className="rounded-md border border-line bg-surface">
+    <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <section className="flex max-h-[calc(100dvh-12rem)] min-h-0 flex-col overflow-hidden rounded-md border border-line bg-surface">
         {error ? <ErrorBox message={error} /> : null}
-        <div className="border-b border-line px-4 py-2">
+        <div className="shrink-0 border-b border-line px-4 py-2">
           <Checkbox
             label={vi ? 'Chỉ phiếu lệch số với phiếu nhà cung cấp' : 'Only receipts that differ from the supplier slip'}
             checked={onlyMismatch}
@@ -1311,10 +1330,17 @@ function ReceiptCatalog({
             <Spinner label="" />
             {vi ? 'Đang tải phiếu nhập…' : 'Loading receipts…'}
           </div>
+        ) : rows.length === 0 ? (
+          <p className="py-6 text-center text-xs text-ink-muted">
+            {vi ? 'Kho này chưa có phiếu nhập.' : 'This warehouse has no receipts yet.'}
+          </p>
         ) : (
-          <div className="overflow-x-auto">
-            <Table>
-              <TableHeader>
+          <Table
+            stickyHeader
+            className="border-separate border-spacing-0"
+            containerClassName="min-h-0 overflow-auto overscroll-y-contain"
+          >
+            <TableHeader>
                 <TableRow>
                   <TableHead>{vi ? 'Phiếu' : 'Receipt'}</TableHead>
                   <TableHead>{vi ? 'Ngày nhập' : 'Received'}</TableHead>
@@ -1348,16 +1374,10 @@ function ReceiptCatalog({
                   </TableRow>
                 ))}
               </TableBody>
-            </Table>
-            {rows.length === 0 ? (
-              <p className="py-6 text-center text-xs text-ink-muted">
-                {vi ? 'Kho này chưa có phiếu nhập.' : 'This warehouse has no receipts yet.'}
-              </p>
-            ) : null}
-          </div>
+          </Table>
         )}
       </section>
-      <aside className="rounded-md border border-line bg-surface p-4">
+      <aside className="max-h-[calc(100dvh-12rem)] overflow-y-auto overscroll-y-contain rounded-md border border-line bg-surface p-4 lg:sticky lg:top-4">
         {detail ? (
           <div className="space-y-3">
             <div>

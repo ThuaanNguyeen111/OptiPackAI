@@ -57,14 +57,20 @@ it('tải tồn kho của kho vừa chọn từ thanh trên', async () => {
   expect(readStoredWarehouseId()).toBe('w2')
 })
 
+async function chooseDestination(code: string) {
+  fireEvent.click(await screen.findByRole('button', { name: 'Ô đích' }))
+  const picker = await screen.findByRole('dialog', { name: 'Chọn ô kệ' })
+  fireEvent.click(within(picker).getByRole('button', { name: code }))
+  fireEvent.click(within(picker).getByRole('button', { name: 'Xác nhận' }))
+}
+
 async function moveOverCapacity() {
   transfer.mockRejectedValueOnce(new ApiError(409, ['Ô đầy'], 'WH_BIN_OVER_CAPACITY'))
   transfer.mockResolvedValue(undefined)
   renderInventory()
   fireEvent.click(await screen.findByText('A-1'))
   fireEvent.mouseDown(screen.getByRole('tab', { name: 'Chuyển ô' }), { button: 0 })
-  fireEvent.keyDown(await screen.findByRole('button', { name: 'Ô đích' }), { key: 'Enter' })
-  fireEvent.click(await screen.findByRole('menuitemradio', { name: 'A-2' }))
+  await chooseDestination('A-2')
   fireEvent.click(screen.getByRole('button', { name: 'Chuyển ô' }))
   return screen.findByRole('dialog')
 }
@@ -99,8 +105,7 @@ describe('Tồn kho — chuyển ô vượt sức chứa', () => {
     renderInventory()
     fireEvent.click(await screen.findByText('A-1'))
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Chuyển ô' }), { button: 0 })
-    fireEvent.keyDown(await screen.findByRole('button', { name: 'Ô đích' }), { key: 'Enter' })
-    fireEvent.click(await screen.findByRole('menuitemradio', { name: 'A-2' }))
+    await chooseDestination('A-2')
     fireEvent.click(screen.getByRole('button', { name: 'Chuyển ô' }))
     expect(await screen.findByText(/Chỉ còn chỗ cho 2/)).toBeTruthy()
     expect(screen.queryByRole('dialog')).toBeNull()

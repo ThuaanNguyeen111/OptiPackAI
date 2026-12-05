@@ -1,0 +1,87 @@
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { BinGridPicker, type BinGridOption } from './BinGridPicker'
+
+afterEach(cleanup)
+
+const bins: BinGridOption[] = [
+  { id: 'a', code: 'KA-01-01', sku: null, group: 'KA' },
+  { id: 'b', code: 'KA-01-02', sku: 'ATHUN-001-DEN-M', group: 'KA' },
+  { id: 'c', code: 'KB-02-01', sku: null, group: 'KB' },
+]
+
+describe('BinGridPicker', () => {
+  it('ô đã gán SKU hiện mã trong ô, xác nhận mới ghi lựa chọn, đóng thì bỏ', () => {
+    const onChange = vi.fn()
+    render(
+      <BinGridPicker
+        bins={bins}
+        value=""
+        onChange={onChange}
+        placeholder="Chọn kệ…"
+        title="Chọn ô kệ"
+        confirmLabel="Xác nhận"
+        searchPlaceholder="Tìm mã kệ hoặc SKU"
+        emptyText="Không có ô khớp."
+        aria-label="Kệ để gán"
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Kệ để gán' }))
+    const dialog = screen.getByRole('dialog')
+    expect(dialog.textContent).toContain('KA-01-01')
+    expect(dialog.textContent).toContain('ATHUN-001-DEN-M')
+
+    fireEvent.click(screen.getByRole('button', { name: /KA-01-02/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Đóng' }))
+    expect(onChange).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Kệ để gán' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Tìm mã kệ hoặc SKU' }), {
+      target: { value: 'athun' },
+    })
+    expect(screen.getByRole('dialog').textContent).toContain('KA-01-02')
+    expect(screen.getByRole('dialog').textContent).not.toContain('KB-02-01')
+
+    fireEvent.click(screen.getByRole('button', { name: /KA-01-02/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }))
+    expect(onChange).toHaveBeenCalledWith('b')
+  })
+
+  it('mã 5 phần gom theo dãy và bên kệ, ô chỉ hiện tầng', () => {
+    render(
+      <BinGridPicker
+        bins={[
+          {
+            id: '1',
+            code: 'KB-D1-P01-T01-1',
+            sku: 'SHORT-007-DEN-L',
+            skus: [{ sku: 'SHORT-007-DEN-L', quantity: 6 }],
+            group: 'KB',
+          },
+          { id: '2', code: 'KB-D1-P01-T01-2', sku: 'SHORT-007-BE-L', group: 'KB' },
+          { id: '3', code: 'KB-D1-T02-T01-1', sku: 'QUANDAI-006-DEN-M', group: 'KB' },
+        ]}
+        value=""
+        onChange={vi.fn()}
+        placeholder="Chọn kệ…"
+        title="Chọn ô kệ"
+        confirmLabel="Xác nhận"
+        searchPlaceholder="Tìm mã kệ hoặc SKU"
+        emptyText="Không có ô khớp."
+        aria-label="Kệ để gán"
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Kệ để gán' }))
+    const dialog = screen.getByRole('dialog')
+    expect(dialog.textContent).toContain('Dãy 1 · Phải 01')
+    expect(dialog.textContent).toContain('Dãy 1 · Trái 02')
+    expect(dialog.textContent).toContain('T01-1')
+    expect(dialog.textContent).not.toContain('còn')
+    expect(dialog.textContent).not.toContain('KB-D1-P01-T01-1')
+    expect(
+      screen.getByRole('button', { name: 'KB-D1-P01-T01-1, SHORT-007-DEN-L, 6' }),
+    ).toBeTruthy()
+  })
+})
