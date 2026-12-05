@@ -19,6 +19,7 @@ import {
   isPdf,
   phashDistance,
   proofPhotoFormat,
+  publicIdFromUrl,
   readCloudinaryConfig,
   signCloudinaryParams,
 } from './proof-photo.util';
@@ -57,6 +58,20 @@ const PHASH_SCAN_LIMIT = 2000;
 const UPLOAD_TIMEOUT_MS = 30_000;
 const LIST_TIMEOUT_MS = 15_000;
 export const RECENT_PHOTOS_PAGE = 24;
+
+/** 05/12/2026 — ảnh phiếu tải lên mà quá số ngày này vẫn chưa gắn phiếu nào → ảnh rác, xoá khỏi Cloudinary. */
+export const UNUSED_RECEIPT_PHOTO_DAYS = 7;
+/** Mỗi lượt dọn tối đa N ảnh (lượt sau dọn tiếp) — tránh gọi Cloudinary dồn dập. */
+export const RECEIPT_PHOTO_CLEANUP_BATCH = 200;
+const DESTROY_TIMEOUT_MS = 15_000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export interface ReceiptPhotoCleanupResult {
+  checked: number;
+  deleted: number;
+  skippedReferenced: number;
+  failed: number;
+}
 
 export interface StoredPhoto {
   url: string;
@@ -129,7 +144,7 @@ export class ProofPhotosService {
           const { secure_url: url, public_id: publicId, width, height, bytes, phash } = res.data;
           if (typeof url !== 'string' || typeof publicId !== 'string') throw new Error('Cloudinary không trả secure_url');
           if (folder === RECEIPT_PHOTO_FOLDER) {
-            await this.recordReceiptPhoto(url, createHash('md5').update(file.buffer).digest('hex'), typeof phash === 'string' ? phash : null);
+            await this.recordReceiptPhoto(url, createHash('md5').update(file.buffer).digest('hex'), typeof phash === 'string' ? phash : null, publicId);
           }
           return {
             url,
@@ -150,12 +165,12 @@ export class ProofPhotosService {
   }
 
   /** Lỗi ghi dấu vân tay không làm hỏng lần tải (ảnh vẫn dùng được, chỉ mất khả năng bắt trùng file). */
-  private async recordReceiptPhoto(url: string, md5: string, phash: string | null): Promise<void> {
+  private async recordReceiptPhoto(url: string, md5: string, phash: string | null, publicId: string): Promise<void> {
     if (!this.receiptPhotoModel) return;
     try {
       await this.receiptPhotoModel.updateOne(
         { url },
-        { $setOnInsert: { url, md5, phash, used_by: null, created_at: new Date() } },
+        { $setOnInsert: { url, md5, phash, public_id: publicId, used_by: null, created_at: new Date() } },
         { upsert: true },
       );
     } catch (error: unknown) {
@@ -228,6 +243,92 @@ export class ProofPhotosService {
       HttpStatus.CONFLICT,
       { url, usedBy: { kind: usedBy.kind, ref: usedBy.ref, at: usedBy.at } },
     );
+  }
+
+  /**
+   * 05/12/2026 — DỌN ẢNH RÁC: ảnh phiếu NCC tải lên (có bản ghi lúc tải: md5 khác null) nhưng sau
+   * UNUSED_RECEIPT_PHOTO_DAYS ngày vẫn chưa gắn phiếu nào (bấm "Đổi ảnh", "Bỏ ảnh", thoát giữa chừng)
+   * → xoá file trên Cloudinary + xoá bản ghi. Ảnh đã làm chứng từ (used_by khác null) GIỮ NGUYÊN.
+   * Chốt an toàn: URL còn nằm trong phiếu nhập kho / sổ vật tư / nháp đọc phiếu thì không xoá.
+   * Ảnh tải trước AOFP-311 (không có bản ghi) và thư mục ảnh minh chứng khác (optipack/proof) không đụng tới.
+   */
+  async cleanupUnusedReceiptPhotos(now: Date = new Date()): Promise<ReceiptPhotoCleanupResult> {
+    const result: ReceiptPhotoCleanupResult = { checked: 0, deleted: 0, skippedReferenced: 0, failed: 0 };
+    const config = readCloudinaryConfig(process.env);
+    if (!this.receiptPhotoModel || !config) return result;
+    const cutoff = new Date(now.getTime() - UNUSED_RECEIPT_PHOTO_DAYS * DAY_MS);
+    const candidates = await this.receiptPhotoModel
+      .find({ used_by: null, md5: { $type: 'string' }, created_at: { $lt: cutoff } })
+      .sort({ created_at: 1 })
+      .limit(RECEIPT_PHOTO_CLEANUP_BATCH)
+      .select({ url: 1, public_id: 1 })
+      .lean();
+    result.checked = candidates.length;
+    if (candidates.length === 0) return result;
+
+    const referenced = await this.referencedReceiptPhotoUrls(candidates.map((c) => c.url));
+    for (const photo of candidates) {
+      if (referenced.has(photo.url)) {
+        result.skippedReferenced += 1;
+        continue;
+      }
+      const publicId = photo.public_id ?? publicIdFromUrl(photo.url, config.cloudName, RECEIPT_PHOTO_FOLDER);
+      if (!publicId) {
+        result.failed += 1;
+        continue;
+      }
+      // Giành bản ghi trước (chỉ khi vẫn chưa gắn phiếu) — phiếu vừa lưu kịp thì bỏ qua ảnh này.
+      const claimed = await this.receiptPhotoModel.findOneAndDelete({ _id: photo._id, used_by: null }).lean();
+      if (!claimed) continue;
+      try {
+        await this.destroyCloudinaryImage(config, publicId);
+        result.deleted += 1;
+      } catch (error: unknown) {
+        result.failed += 1;
+        const status = axios.isAxiosError(error) ? error.response?.status : undefined;
+        this.logger.warn(`Không xoá được ảnh rác ${publicId} trên Cloudinary (${String(status ?? '')}) — lượt sau thử lại.`);
+        // Trả bản ghi lại để lượt sau thử tiếp (url unique: trùng thì thôi).
+        await this.receiptPhotoModel
+          .updateOne(
+            { url: claimed.url },
+            { $setOnInsert: { url: claimed.url, md5: claimed.md5, phash: claimed.phash, public_id: claimed.public_id ?? null, used_by: null, created_at: claimed.created_at } },
+            { upsert: true },
+          )
+          .catch(() => undefined);
+      }
+    }
+    return result;
+  }
+
+  /** URL ảnh còn được phiếu nhập kho, sổ vật tư hoặc nháp đọc phiếu tham chiếu (chốt an toàn khi dọn). */
+  private async referencedReceiptPhotoUrls(urls: string[]): Promise<Set<string>> {
+    const found = new Set<string>();
+    if (!this.receiptPhotoModel || urls.length === 0) return found;
+    const db = this.receiptPhotoModel.db;
+    const sources: [string, string][] = [
+      ['stock_receipts', 'document_photo_urls'],
+      ['packaging_movements', 'document_photo_urls'],
+      ['receipt_ocr_scans', 'photo_urls'],
+    ];
+    for (const [collection, field] of sources) {
+      const values = (await db.collection(collection).distinct(field, { [field]: { $in: urls } })) as unknown[];
+      for (const v of values) if (typeof v === 'string' && urls.includes(v)) found.add(v);
+    }
+    return found;
+  }
+
+  /** Xoá 1 ảnh trên Cloudinary; "not found" (đã xoá tay) coi như xong. Lỗi khác ném ra. */
+  private async destroyCloudinaryImage(config: { cloudName: string; apiKey: string; apiSecret: string }, publicId: string): Promise<void> {
+    const params = { invalidate: 'true', public_id: publicId, timestamp: String(Math.floor(Date.now() / 1000)) };
+    const body = new URLSearchParams({ ...params, api_key: config.apiKey, signature: signCloudinaryParams(params, config.apiSecret) });
+    const res = await axios.post<{ result?: unknown }>(
+      `https://api.cloudinary.com/v1_1/${encodeURIComponent(config.cloudName)}/image/destroy`,
+      body.toString(),
+      { headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, timeout: DESTROY_TIMEOUT_MS },
+    );
+    if (res.data.result !== 'ok' && res.data.result !== 'not found') {
+      throw new Error(`Cloudinary trả "${String(res.data.result)}"`);
+    }
   }
 
   /**
