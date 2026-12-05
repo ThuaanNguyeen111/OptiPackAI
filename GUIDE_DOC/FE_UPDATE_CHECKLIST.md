@@ -631,6 +631,18 @@ BE: nhóm hỏa tốc AURELLE (hẹn 3 giờ) giao qua **Ahamove**, nhóm thư�
 
 Website AURELLE (Claude đã sửa trong `storefront/`): trang thanh toán gửi thêm số nhà để tính phí hỏa tốc theo quãng đường; câu chữ "shop tự giao" đổi sang Ahamove.
 
+## 27. 🆕 05/12/2026 — In vận đơn chỉ ở màn Đóng gói (AOFP-399 BE xong)
+
+BE: `GET /documents/shipping-label/:groupId` (nhãn PDF OptiPack) và `GET /shipments/:id/carrier/label` (nhãn A5 của hãng) **chỉ còn Packaging Staff + Admin**. Shipping Coordinator / Warehouse Staff gọi → 403. Bên đóng gói in và dán nhãn ngay ở bước đóng gói (sau khi điều phối tạo vận đơn).
+
+| # | Màn | Việc FE |
+| --- | --- | --- |
+| 27.1 | Giao hàng (`ShippingPage.tsx`) | Bỏ nút **"Nhãn PDF"** ở thanh dưới và nút **"Nhãn hãng"** trong chi tiết vận đơn (`runCarrier('label')`, `getCarrierLabel`). Giữ "Phiếu bàn giao", "Bảng kê chuyến", nhãn Tiki |
+| 27.2 | Đóng gói (`PackagingWorkbench.tsx` ~dòng 378) | `canPrintLabel` = Packaging Staff hoặc Admin (bỏ Warehouse Staff) cho khớp quyền BE. Giữ thẻ "In vận đơn"; nhóm chưa có vận đơn vẫn hiện "Chờ điều phối tạo vận đơn rồi in lại" |
+| 27.3 | (tuỳ chọn) Đóng gói | Thêm nút "Nhãn hãng (GHN)" cạnh "In vận đơn" nếu muốn in nhãn A5 của GHN: `GET /shipments/:id/carrier/label` → mở `url` |
+
+**Ảnh phiếu NCC (AOFP-400, không cần sửa FE):** ảnh tải lên mà **7 ngày** chưa gắn vào phiếu nào bị BE xoá khỏi Cloudinary (job 03:17 mỗi đêm). Danh sách "Ảnh đã tải lên" vì vậy chỉ còn ảnh chưa quá 7 ngày và ảnh đã làm chứng từ.
+
 ## Phụ lục ✅ — đã hoàn thành
 
 Mỗi khối dưới đây đã xong — bấm vào dòng ✅ để mở lại chi tiết request/response và cách làm cũ.
