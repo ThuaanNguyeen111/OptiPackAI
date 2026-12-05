@@ -1,8 +1,11 @@
 @startuml approve_reject_return
-title Sequence Diagram - Approve / Reject Return Request
+' Matches export/approve_reject_return.svg
+' Source: returns.controller.ts (get, approve, reject), returns.service.ts
+title Sequence Diagram <U+2013> Approve / Reject Return Request
 skinparam monochrome true
 skinparam shadowing false
 skinparam defaultFontName Arial
+skinparam defaultFontSize 11
 skinparam sequenceMessageAlign center
 autonumber "0:"
 
@@ -31,32 +34,38 @@ deactivate UI
 
 Owner -> UI : Review request and decide
 activate UI
-alt decision is approve
-  UI -> Ctrl : POST /returns/{id}/approve
-  activate Ctrl
-  Ctrl -> Svc : approve(id, expectedVersion)
-  activate Svc
-  Svc -> Svc : validateApprover()
-  opt creator approves own request
-    Svc --> Ctrl : 403 Forbidden
-    Ctrl --> UI : 403 Forbidden
+UI -> Ctrl : POST /returns/{id}/approve\nor /returns/{id}/reject
+activate Ctrl
+Ctrl -> Svc : approve(id, expectedVersion)\nor reject(id, expectedVersion, note)
+activate Svc
+Svc -> Svc : validateApprover()
+alt decision is approve and approver created the request
+  Svc --> Ctrl : 403 Forbidden
+  Ctrl --> UI : 403 Forbidden
+  UI --> Owner : Show error message
+else else
+  alt decision is reject
+    Svc -> RR : update(status = rejected)
+  else refund only
+    Svc -> RR : update(status = closed)
+  else else
+    Svc -> RR : update(status = awaiting_receipt)
   end
-  Svc -> RR : update(status = awaiting_receipt)
-  Svc -> OG : update(fulfillmentStatus = returned)
-else decision is reject
-  UI -> Ctrl : POST /returns/{id}/reject
-  Ctrl -> Svc : reject(id, expectedVersion, note)
-  Svc -> RR : update(status = rejected)
-  Svc -> OG : update(fulfillmentStatus = delivered)
+  opt whole-group return and decision is approve
+    Svc -> OG : update(fulfillmentStatus = returned)
+  end
+  opt whole-group return and decision is reject
+    Svc -> OG : update(fulfillmentStatus = delivered)
+  end
+  Svc -> Log : create(activityLog)
+  opt return source is marketplace
+    Svc -> Outbox : create(statusOutbox)
+  end
+  Svc --> Ctrl : updated returnRequest
+  deactivate Svc
+  Ctrl --> UI : 200 OK
+  deactivate Ctrl
+  UI --> Owner : Show decision result
+  deactivate UI
 end
-Svc -> Log : create(activityLog)
-opt return source is marketplace
-  Svc -> Outbox : create(statusOutbox)
-end
-Svc --> Ctrl : updated returnRequest
-deactivate Svc
-Ctrl --> UI : 200 OK
-deactivate Ctrl
-UI --> Owner : Show decision result
-deactivate UI
 @enduml
