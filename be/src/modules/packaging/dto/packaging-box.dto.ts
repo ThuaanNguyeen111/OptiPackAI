@@ -8,6 +8,7 @@ import { IsMongoId,
   IsOptional,
   IsString,
   Max,
+  MaxLength,
   Min,
   MinLength,
   ValidateNested,
@@ -105,6 +106,7 @@ export class CreatePackagingBoxDto {
   })
   @IsOptional()
   @IsString({ message: 'storage_location phải là chuỗi' })
+  @MaxLength(100, { message: 'storage_location tối đa 100 ký tự' }) // 07/12/2026 (rà nhập bậy 10.13) — giới hạn độ dài
   storage_location?: string | null;
 
   @ApiPropertyOptional({ example: '0201', nullable: true, description: 'AOFP-346: kiểu thùng theo mã FEFCO (4 chữ số)' })
@@ -181,6 +183,7 @@ export class UpdatePackagingBoxDto {
   })
   @IsOptional()
   @IsString({ message: 'storage_location phải là chuỗi' })
+  @MaxLength(100, { message: 'storage_location tối đa 100 ký tự' }) // 07/12/2026 (rà nhập bậy 10.13) — giới hạn độ dài
   storage_location?: string | null;
 
   @ApiPropertyOptional({ example: '0201', nullable: true, description: 'AOFP-346: kiểu thùng theo mã FEFCO (4 chữ số)' })
@@ -212,6 +215,7 @@ export class StockInPackagingBoxDto extends SupplierReceiptEvidenceDto {
   })
   @IsOptional()
   @IsString({ message: 'note phải là chuỗi' })
+  @MaxLength(500, { message: 'note tối đa 500 ký tự' }) // 07/12/2026 (rà nhập bậy 10.13) — giới hạn độ dài
   note?: string;
 
   @ApiPropertyOptional({ description: 'AOFP-373 — kho nhận/xuất vật tư. Bỏ trống chỉ được khi hệ thống có đúng 1 kho đang dùng.' })

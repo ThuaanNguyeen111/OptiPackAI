@@ -5,6 +5,7 @@ import { IsMongoId,
   IsOptional,
   IsString,
   Max,
+  MaxLength,
   Min,
   MinLength,
 } from 'class-validator';
@@ -103,6 +104,7 @@ export class StockInBagDto extends SupplierReceiptEvidenceDto {
   @ApiPropertyOptional({ description: 'Ghi chú nhập (nhà cung cấp, số phiếu...)' })
   @IsOptional()
   @IsString({ message: 'note phải là chuỗi' })
+  @MaxLength(500, { message: 'note tối đa 500 ký tự' }) // 07/12/2026 (rà nhập bậy 10.13) — giới hạn độ dài
   note?: string;
   @ApiPropertyOptional({ description: 'AOFP-373 — kho nhận túi. Bỏ trống chỉ được khi hệ thống có đúng 1 kho đang dùng.' })
   @IsOptional()

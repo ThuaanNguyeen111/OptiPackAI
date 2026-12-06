@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsIn, IsOptional, IsString, Matches, MinLength } from 'class-validator';
+import { IsIn, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
 import { ZONE_TYPES, type ZoneType } from '../schemas/warehouse-zone.schema';
 
 export class CreateZoneDto {
@@ -15,6 +15,7 @@ export class CreateZoneDto {
   @ApiPropertyOptional({ example: 'Khu chứa cáp sạc, tai nghe, phụ kiện nhỏ' })
   @IsOptional()
   @IsString()
+  @MaxLength(500) // 07/12/2026 (rà nhập bậy 10.13) — giới hạn độ dài (khớp UpdateZoneDto)
   description?: string;
 
   @ApiPropertyOptional({ enum: ZONE_TYPES, default: 'pick', description: '06/12/2026 — pick = khu lấy hàng; reserve = khu dự trữ (hàng nguyên lô, bổ sung sang khu lấy hàng).' })

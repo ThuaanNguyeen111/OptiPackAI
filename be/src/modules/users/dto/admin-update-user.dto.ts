@@ -11,6 +11,7 @@ export class AdminUpdateUserDto {
   @ApiProperty({ required: false, example: 'Nguyễn Văn A' })
   @IsOptional()
   @IsString()
+  @MaxLength(100, { message: 'Tên tối đa 100 ký tự' }) // 07/12/2026 (rà nhập bậy 10.13) — giới hạn độ dài
   name?: string;
 
   @ApiProperty({ required: false, enum: UserRole })

@@ -10,6 +10,7 @@ import { IsMongoId,
   IsOptional,
   IsString,
   Max,
+  MaxLength,
   Min,
   MinLength,
   ValidateIf,
@@ -70,6 +71,7 @@ export class CreatePackagingMaterialDto {
   @ApiPropertyOptional({ example: 'Kệ B-02', nullable: true })
   @IsOptional()
   @IsString({ message: 'storage_location phải là chuỗi' })
+  @MaxLength(100, { message: 'storage_location tối đa 100 ký tự' }) // 07/12/2026 (rà nhập bậy 10.13) — giới hạn độ dài
   storage_location?: string | null;
 
   @ApiPropertyOptional({
@@ -125,6 +127,7 @@ export class UpdatePackagingMaterialDto {
   @ApiPropertyOptional({ nullable: true })
   @IsOptional()
   @IsString({ message: 'storage_location phải là chuỗi' })
+  @MaxLength(100, { message: 'storage_location tối đa 100 ký tự' }) // 07/12/2026 (rà nhập bậy 10.13) — giới hạn độ dài
   storage_location?: string | null;
 
   @ApiPropertyOptional({
@@ -149,6 +152,7 @@ export class StockInPackagingMaterialDto extends SupplierReceiptEvidenceDto {
   @ApiPropertyOptional({ example: 'PO-2026-0928' })
   @IsOptional()
   @IsString({ message: 'note phải là chuỗi' })
+  @MaxLength(500, { message: 'note tối đa 500 ký tự' }) // 07/12/2026 (rà nhập bậy 10.13) — giới hạn độ dài
   note?: string;
 
   @ApiPropertyOptional({ description: 'AOFP-373 — kho nhận/xuất vật tư. Bỏ trống chỉ được khi hệ thống có đúng 1 kho đang dùng.' })
