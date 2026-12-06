@@ -14,7 +14,8 @@ describe('WarehouseService — vòng đời K1', () => {
   const zoneId = new Types.ObjectId().toString();
   const binId = new Types.ObjectId().toString();
 
-  let warehouseModel: { findById: jest.Mock; updateOne: jest.Mock; find: jest.Mock };
+  let warehouseModel: { findById: jest.Mock; updateOne: jest.Mock; find: jest.Mock; exists: jest.Mock; create: jest.Mock; findOne: jest.Mock };
+  let openGroups: jest.Mock;
   let zoneModel: { findById: jest.Mock; updateOne: jest.Mock; updateMany: jest.Mock; find: jest.Mock };
   let binModel: { findById: jest.Mock; updateOne: jest.Mock; updateMany: jest.Mock; find: jest.Mock };
   let assignmentModel: { aggregate: jest.Mock; findOneAndUpdate: jest.Mock };
@@ -24,7 +25,15 @@ describe('WarehouseService — vòng đời K1', () => {
   const activeWarehouse = { _id: new Types.ObjectId(warehouseId), warehouse_code: 'WH-01', is_active: true };
 
   beforeEach(() => {
-    warehouseModel = { findById: jest.fn(), updateOne: jest.fn().mockResolvedValue({}), find: jest.fn() };
+    warehouseModel = {
+      findById: jest.fn(),
+      updateOne: jest.fn().mockResolvedValue({}),
+      find: jest.fn(),
+      exists: jest.fn().mockResolvedValue(null),
+      create: jest.fn((d: Record<string, unknown>) => Promise.resolve(d)),
+      findOne: jest.fn(() => ({ select: () => ({ lean: () => Promise.resolve(null) }) })),
+    };
+    openGroups = jest.fn().mockResolvedValue(0);
     zoneModel = { findById: jest.fn(), updateOne: jest.fn().mockResolvedValue({}), updateMany: jest.fn().mockResolvedValue({}), find: jest.fn() };
     binModel = { findById: jest.fn(), updateOne: jest.fn().mockResolvedValue({}), updateMany: jest.fn().mockResolvedValue({}), find: jest.fn() };
     // find: 22/10/2026 — kiểm "mã đã ở ô khác" (không có ô khác)
@@ -33,7 +42,7 @@ describe('WarehouseService — vòng đời K1', () => {
       withTransaction: jest.fn(async (fn: () => Promise<void>) => fn()),
       endSession: jest.fn().mockResolvedValue(undefined),
     };
-    const connection = { startSession: jest.fn().mockResolvedValue(session) };
+    const connection = { startSession: jest.fn().mockResolvedValue(session), collection: jest.fn(() => ({ countDocuments: openGroups })) };
     service = new WarehouseService(
       warehouseModel as never,
       zoneModel as never,
@@ -140,5 +149,46 @@ describe('WarehouseService — vòng đời K1', () => {
 
     await expect(service.reactivateBin(binId)).rejects.toMatchObject({ errorCode: WAREHOUSE_ERROR_CODES.ZONE_INACTIVE });
     expect(binModel.updateOne).not.toHaveBeenCalled();
+  });
+  // 06/12/2026 — mỗi lúc chỉ 1 kho hoạt động.
+  describe('chỉ 1 kho hoạt động (06/12/2026)', () => {
+    it('chưa có kho nào hoạt động → kho mới tạo ở trạng thái bật', async () => {
+      await service.createWarehouse({ warehouse_code: 'WH-01', warehouse_name: 'Kho 1', address: 'HCM' });
+      expect(warehouseModel.create).toHaveBeenCalledWith(expect.objectContaining({ warehouse_code: 'WH-01', is_active: true }));
+    });
+
+    it('đang có kho hoạt động → kho mới tạo ở trạng thái TẮT (vẫn cấu hình được)', async () => {
+      warehouseModel.exists.mockResolvedValue({ _id: new Types.ObjectId() });
+      await service.createWarehouse({ warehouse_code: 'WH-02', warehouse_name: 'Kho 2', address: 'HN' });
+      expect(warehouseModel.create).toHaveBeenCalledWith(expect.objectContaining({ warehouse_code: 'WH-02', is_active: false }));
+    });
+
+    it('bật kho khi kho khác đang bật → 409 WH_ANOTHER_WAREHOUSE_ACTIVE, không ghi', async () => {
+      warehouseModel.findById.mockResolvedValue({ ...activeWarehouse, is_active: false });
+      warehouseModel.findOne.mockReturnValue({ select: () => ({ lean: () => Promise.resolve({ _id: new Types.ObjectId(otherWarehouseId), warehouse_code: 'WH-OLD' }) }) });
+      await expect(service.reactivateWarehouse(warehouseId)).rejects.toMatchObject({
+        errorCode: WAREHOUSE_ERROR_CODES.ANOTHER_WAREHOUSE_ACTIVE,
+        details: { activeWarehouseCode: 'WH-OLD' },
+      });
+      expect(warehouseModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('không kho nào khác bật → bật được', async () => {
+      warehouseModel.findById.mockResolvedValue({ ...activeWarehouse, is_active: false });
+      await service.reactivateWarehouse(warehouseId);
+      expect(warehouseModel.updateOne).toHaveBeenCalledWith({ _id: warehouseId }, { $set: { is_active: true } });
+    });
+
+    it('tắt kho còn nhóm đơn chưa xuất kho → 409 WH_HAS_OPEN_GROUPS, không ghi', async () => {
+      warehouseModel.findById.mockResolvedValue(activeWarehouse);
+      assignmentModel.aggregate.mockResolvedValue([]);
+      openGroups.mockResolvedValue(2);
+      await expect(service.deactivateWarehouse(warehouseId)).rejects.toMatchObject({ errorCode: WAREHOUSE_ERROR_CODES.HAS_OPEN_GROUPS, details: { openGroups: 2 } });
+      expect(openGroups).toHaveBeenCalledWith({
+        warehouse_id: new Types.ObjectId(warehouseId),
+        fulfillment_status: { $nin: ['shipped', 'delivered', 'returning', 'returned', 'canceled'] },
+      });
+      expect(warehouseModel.updateOne).not.toHaveBeenCalled();
+    });
   });
 });

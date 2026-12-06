@@ -18,6 +18,7 @@ export class ReceiptOcrSnapshot {
   @Prop({ type: Date, required: true }) read_at!: Date;
   @Prop({ type: String, default: null }) supplier!: string | null;
   @Prop({ type: String, default: null }) document_date!: string | null;
+  @Prop({ type: String, default: null }) document_no!: string | null; // 06/12/2026 — số phiếu NCC AI đọc được
   @Prop({ type: [ReceiptOcrLineSchema], default: [] }) lines!: ReceiptOcrLine[];
 }
 export const ReceiptOcrSnapshotSchema = SchemaFactory.createForClass(ReceiptOcrSnapshot);
@@ -54,6 +55,7 @@ export class ReceiptOcrScan {
   @Prop({ type: String, required: true }) ai_model!: string; // `model` trùng method của Mongoose Document
   @Prop({ type: String, default: null }) supplier!: string | null;
   @Prop({ type: String, default: null }) document_date!: string | null;
+  @Prop({ type: String, default: null }) document_no!: string | null; // 06/12/2026
   @Prop({ type: [ReceiptOcrLineSchema], default: [] }) lines!: ReceiptOcrLine[];
   @Prop({ type: String, required: true }) created_by!: string;
   @Prop({ type: Date, required: true }) created_at!: Date;

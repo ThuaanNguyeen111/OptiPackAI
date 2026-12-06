@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsOptional, IsString, Matches, MinLength } from 'class-validator';
+import { IsIn, IsOptional, IsString, Matches, MinLength } from 'class-validator';
+import { ZONE_TYPES, type ZoneType } from '../schemas/warehouse-zone.schema';
 
 export class CreateZoneDto {
   @ApiProperty({ example: 'KA', description: '🔄 K2: bắt buộc dạng K + 1 chữ hoa (KA..KZ). Khu cũ đã tạo giữ nguyên.' })
@@ -15,4 +16,9 @@ export class CreateZoneDto {
   @IsOptional()
   @IsString()
   description?: string;
+
+  @ApiPropertyOptional({ enum: ZONE_TYPES, default: 'pick', description: '06/12/2026 — pick = khu lấy hàng; reserve = khu dự trữ (hàng nguyên lô, bổ sung sang khu lấy hàng).' })
+  @IsOptional()
+  @IsIn(ZONE_TYPES, { message: 'zone_type chỉ nhận pick hoặc reserve' })
+  zone_type?: ZoneType;
 }

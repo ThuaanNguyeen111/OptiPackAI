@@ -425,7 +425,8 @@ export class ShipmentsController {
   }
 
   @Get(':id/carrier/label')
-  @Roles(UserRole.SHIPPING_COORDINATOR, UserRole.WAREHOUSE_STAFF, UserRole.PACKAGING_STAFF, UserRole.ADMIN)
+  // 05/12/2026 — chỉ bên đóng gói in nhãn (cùng quyền với GET /documents/shipping-label/:groupId).
+  @Roles(UserRole.PACKAGING_STAFF, UserRole.ADMIN)
   @ApiOperation({ summary: 'Link in nhãn của hãng (GHN A5, sống ~30 phút) cho mọi kiện đã có mã hãng.' })
   async carrierLabel(@Param('id') id: string): Promise<{ url: string; expiresAt: Date; carrierOrderCodes: string[] }> {
     return this.shipmentsService.getCarrierLabel(id);

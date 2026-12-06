@@ -94,7 +94,7 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
     const session = { withTransaction: jest.fn(async (fn: () => Promise<unknown>) => fn()), endSession: jest.fn() };
     service = new WarehouseService(
       { findById: jest.fn().mockResolvedValue({ _id: warehouseId, is_active: true }) } as never,
-      {} as never,
+      { find: () => ({ select: () => ({ lean: () => Promise.resolve([]) }) }) } as never /* 06/12/2026 — chưa có khu dự trữ */,
       binModel as never,
       assignmentModel as never,
       {} as never,
@@ -350,6 +350,165 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
       expect(savedReceipt().photo_suspect).toBe(true);
       expect(notify).toHaveBeenCalledTimes(2);
       expect(notify).toHaveBeenCalledWith(expect.objectContaining({ title: expect.stringContaining('nghi dùng lại') as unknown }));
+    });
+  });
+  // 06/12/2026 — số phiếu NCC chống nhập khống + trần vượt sức chứa 30% + báo vượt sức chứa.
+  describe('số phiếu NCC + sức chứa (06/12/2026)', () => {
+    let findOne: jest.Mock;
+    let notifyWh: jest.Mock;
+    beforeEach(() => {
+      findOne = jest.fn().mockReturnValue({ select: () => ({ session: () => ({ lean: () => Promise.resolve(null) }) }) });
+      Object.assign(receiptModel, { findOne });
+      notifyWh = jest.fn().mockResolvedValue({});
+      Object.assign(service, { notificationsService: { notify: notifyWh } });
+    });
+    const saved = (): Record<string, unknown> => (receiptModel.create.mock.calls[0] as Record<string, unknown>[][])[0]?.[0] ?? {};
+    const one = (extra: Record<string, unknown> = {}, quantity = 3): Promise<unknown> =>
+      service.createReceipt(
+        warehouseId.toString(),
+        { document_photo_urls, supplier: 'Xưởng A', lines: [{ assignment_id: String(rows[0]?._id), quantity }], ...extra },
+        actor,
+      );
+
+    it('số phiếu (cùng NCC) đã nhập → 409 WH_RECEIPT_DOCUMENT_REUSED, không cộng tồn', async () => {
+      findOne.mockReturnValue({ select: () => ({ session: () => ({ lean: () => Promise.resolve({ receipt_code: 'PN-OLD', received_at: new Date() }) }) }) });
+      await expect(one({ supplier_document_no: ' px-000 123' })).rejects.toMatchObject({
+        errorCode: WAREHOUSE_ERROR_CODES.RECEIPT_DOCUMENT_REUSED,
+        details: { existingReceiptCode: 'PN-OLD' },
+      });
+      expect(findOne).toHaveBeenCalledWith({ supplier_document_key: 'XUONGA|PX000123' });
+      expect(assignmentModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(receiptModel.create).not.toHaveBeenCalled();
+    });
+
+    it('số phiếu mới → lưu số + khoá chống trùng, không cờ', async () => {
+      await one({ supplier_document_no: 'PX-000123' });
+      expect(saved()).toMatchObject({ supplier_document_no: 'PX-000123', supplier_document_key: 'XUONGA|PX000123', document_no_missing: false, document_no_mismatch: false });
+    });
+
+    it('không có số phiếu → vẫn lưu, gắn cờ document_no_missing (cảnh báo, không chặn)', async () => {
+      await one();
+      expect(findOne).not.toHaveBeenCalled();
+      expect(saved()).toMatchObject({ supplier_document_no: null, supplier_document_key: null, document_no_missing: true });
+      expect(rows[0]?.quantity_on_hand).toBe(3);
+    });
+
+    it('bỏ trống → lấy số AI đọc; nhập số khác số AI đọc → gắn cờ document_no_mismatch', async () => {
+      Object.assign(scan, { document_no: 'PX-9' });
+      try {
+        const lines = [
+          { assignment_id: String(rows[0]?._id), quantity: 30, ocr_line_index: 0 },
+          { assignment_id: String(rows[1]?._id), quantity: 10, ocr_line_index: 1 },
+        ];
+        await service.createReceipt(warehouseId.toString(), { document_photo_urls, ocr_scan_id: String(scanId), lines }, actor);
+        expect(saved()).toMatchObject({ supplier: 'Xưởng A', supplier_document_no: 'PX-9', supplier_document_key: 'XUONGA|PX9', document_no_mismatch: false });
+        receiptModel.create.mockClear();
+        await service.createReceipt(warehouseId.toString(), { document_photo_urls, ocr_scan_id: String(scanId), supplier_document_no: 'PX-10', lines }, actor);
+        expect(saved()).toMatchObject({ supplier_document_no: 'PX-10', document_no_mismatch: true });
+      } finally {
+        delete (scan as { document_no?: string }).document_no;
+      }
+    });
+
+    describe('sức chứa ô 10, đang có 9 (hàng mềm)', () => {
+      beforeEach(() => {
+        binModel.find.mockReturnValue({ lean: jest.fn().mockResolvedValue([{ _id: binId, bin_code: 'KA-1', capacity: 10 }]) });
+        Object.assign(assignmentModel, { aggregate: jest.fn().mockResolvedValue([{ total: 9 }]) });
+      });
+
+      it('vượt mà chưa xác nhận → 409 WH_BIN_OVER_CAPACITY kèm số tối đa khi xác nhận', async () => {
+        await expect(one({}, 3)).rejects.toMatchObject({ errorCode: WAREHOUSE_ERROR_CODES.BIN_OVER_CAPACITY, details: { maxWithForce: 13 } });
+      });
+
+      it('xác nhận, trong +30% → lưu, ghi ô vượt, báo Store Owner + Admin', async () => {
+        await one({ force: true }, 3);
+        expect(saved()).toMatchObject({ over_capacity_bins: ['KA-1'] });
+        expect(notifyWh).toHaveBeenCalledTimes(2);
+        expect(notifyWh).toHaveBeenCalledWith(expect.objectContaining({ type: NotificationType.BIN_OVER_CAPACITY, relatedEntityType: 'stock_receipt' }));
+      });
+
+      it('quá +30% → 409 WH_BIN_OVER_CAPACITY_LIMIT dù đã xác nhận, không cộng tồn', async () => {
+        await expect(one({ force: true }, 5)).rejects.toMatchObject({
+          errorCode: WAREHOUSE_ERROR_CODES.BIN_OVER_CAPACITY_LIMIT,
+          details: { maxWithForce: 13, remainingWithForce: 4 },
+        });
+        expect(assignmentModel.findOneAndUpdate).not.toHaveBeenCalled();
+        expect(notifyWh).not.toHaveBeenCalled();
+      });
+    });
+  });
+  // 06/12/2026 — lô lớn chia nhiều ô: dòng phiếu vào ô trống chưa gán → tự gán trong cùng lần lưu.
+  describe('nhập vào ô trống chưa gán (assign_if_missing)', () => {
+    const emptyBin = new Types.ObjectId();
+    let create: jest.Mock;
+    beforeEach(() => {
+      create = jest.fn((docs: Record<string, unknown>[]) => Promise.resolve(docs.map((d) => ({ ...d }))));
+      Object.assign(assignmentModel, { create });
+      binModel.find.mockReturnValue({
+        lean: jest.fn().mockResolvedValue([{ _id: emptyBin, warehouse_id: warehouseId, bin_code: 'KA-9', capacity: null }]),
+      });
+    });
+    const line = (extra: Record<string, unknown> = {}): Record<string, unknown> => ({
+      bin_location_id: String(emptyBin),
+      platform: 'lazada',
+      shop_id: 'shop-1',
+      seller_sku: 'QUAN-NEW',
+      quantity: 300,
+      ...extra,
+    });
+
+    it('không gửi assign_if_missing → 422 WH_RECEIPT_LINE_NOT_ASSIGNED như cũ', async () => {
+      await expect(service.createReceipt(warehouseId.toString(), { document_photo_urls, lines: [line()] } as never, actor)).rejects.toMatchObject({
+        errorCode: WAREHOUSE_ERROR_CODES.RECEIPT_LINE_NOT_ASSIGNED,
+      });
+      expect(create).not.toHaveBeenCalled();
+    });
+
+    it('assign_if_missing → tạo dòng tồn mới với số đã nhập trong transaction, tạo lô + phiếu', async () => {
+      await service.createReceipt(
+        warehouseId.toString(),
+        { document_photo_urls, lines: [line({ assign_if_missing: true }), line({ assign_if_missing: true, quantity: 200 })] } as never,
+        actor,
+      );
+      expect(create).toHaveBeenCalledTimes(1);
+      const [docs, opts] = create.mock.calls[0] as [Record<string, unknown>[], { session: unknown }];
+      expect(docs[0]).toMatchObject({ warehouse_id: warehouseId, bin_location_id: emptyBin, seller_sku: 'QUAN-NEW', master_sku: null, quantity_on_hand: 500 });
+      expect(opts.session).toBeDefined();
+      const lots = lotModel.create.mock.calls.flatMap((c: Record<string, unknown>[][]) => c[0] ?? []).filter((l) => l.source === 'receipt');
+      expect(lots.map((l) => l.quantity_received)).toEqual([500]);
+      expect((receiptModel.create.mock.calls[0] as Record<string, unknown>[][])[0]?.[0]).toMatchObject({ total_quantity: 500 });
+    });
+
+    it('ô không thuộc kho này → 400 WH_BIN_NOT_IN_WAREHOUSE, không tạo', async () => {
+      binModel.find.mockReturnValue({ lean: jest.fn().mockResolvedValue([{ _id: emptyBin, warehouse_id: new Types.ObjectId(), bin_code: 'X', capacity: null }]) });
+      await expect(
+        service.createReceipt(warehouseId.toString(), { document_photo_urls, lines: [line({ assign_if_missing: true })] } as never, actor),
+      ).rejects.toMatchObject({ errorCode: WAREHOUSE_ERROR_CODES.BIN_NOT_IN_WAREHOUSE });
+      expect(create).not.toHaveBeenCalled();
+    });
+
+    it('mã đã có ở ô khác mà chưa xác nhận → 409 WH_SKU_IN_OTHER_BIN; confirm_other_bin → cho', async () => {
+      const otherBin = new Types.ObjectId();
+      assignmentModel.find.mockImplementation((f: { bin_location_id: unknown }) => {
+        const isOtherBinQuery = typeof f.bin_location_id === 'object' && f.bin_location_id !== null && '$ne' in f.bin_location_id;
+        const result = isOtherBinQuery ? [{ bin_location_id: otherBin }] : [];
+        return { select: () => ({ session: () => ({ lean: () => Promise.resolve(result) }) }) };
+      });
+      Object.assign(binModel, {
+        find: jest.fn((f: { _id?: unknown }) => {
+          const otherBins = [{ _id: otherBin, bin_code: 'KA-1' }];
+          const receiptBins = [{ _id: emptyBin, warehouse_id: warehouseId, bin_code: 'KA-9', capacity: null }];
+          const isCodeLookup = typeof f._id === 'object' && f._id !== null && '$in' in f._id && (f._id as { $in: Types.ObjectId[] }).$in.some((id) => String(id) === String(otherBin));
+          return isCodeLookup
+            ? { select: () => ({ session: () => ({ lean: () => Promise.resolve(otherBins) }) }) }
+            : { lean: () => Promise.resolve(receiptBins) };
+        }),
+      });
+      await expect(
+        service.createReceipt(warehouseId.toString(), { document_photo_urls, lines: [line({ assign_if_missing: true })] } as never, actor),
+      ).rejects.toMatchObject({ errorCode: WAREHOUSE_ERROR_CODES.SKU_IN_OTHER_BIN, details: { binCodes: ['KA-1'] } });
+      await service.createReceipt(warehouseId.toString(), { document_photo_urls, lines: [line({ assign_if_missing: true, confirm_other_bin: true })] } as never, actor);
+      expect(create).toHaveBeenCalledTimes(1);
     });
   });
 });

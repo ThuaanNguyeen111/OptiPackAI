@@ -29,6 +29,8 @@ export interface ReceiptOcrScanView {
   model: string;
   supplier: string | null;
   documentDate: string | null;
+  /** 06/12/2026 — số phiếu / số chứng từ in trên phiếu NCC (FE điền sẵn ô "Số phiếu NCC"). */
+  documentNo: string | null;
   lines: { index: number; text: string; code: string | null; quantity: number; unit: string | null }[];
 }
 
@@ -40,17 +42,19 @@ const SYSTEM_PROMPT = [
   'Bạn đọc ảnh phiếu nhập kho / phiếu giao hàng của nhà cung cấp (tiếng Việt) và trả về JSON.',
   'Mỗi mặt hàng trên phiếu là 1 phần tử của "lines": "text" = tên hàng đúng như in, "code" = mã hàng / SKU in trên phiếu (không có thì ""),',
   '"quantity" = số lượng THỰC GIAO dạng số nguyên (không phải đơn giá, không phải thành tiền), "unit" = đơn vị tính (không có thì "").',
-  '"supplier" = tên nhà cung cấp, "document_date" = ngày trên phiếu dạng YYYY-MM-DD; không đọc được thì "".',
+  '"supplier" = tên nhà cung cấp, "document_date" = ngày trên phiếu dạng YYYY-MM-DD,',
+  '"document_no" = số phiếu / số chứng từ / số hoá đơn in trên phiếu (VD "PX-0012", "No. 000123"); không đọc được thì "".',
   'Không bịa dòng không có trên ảnh. Bỏ dòng tổng cộng. Nhiều ảnh là các trang của cùng 1 phiếu.',
 ].join(' ');
 
 const RESPONSE_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['supplier', 'document_date', 'lines'],
+  required: ['supplier', 'document_date', 'document_no', 'lines'],
   properties: {
     supplier: { type: 'string' },
     document_date: { type: 'string' },
+    document_no: { type: 'string' },
     lines: {
       type: 'array',
       items: {
@@ -114,6 +118,7 @@ export class ReceiptOcrService {
       ai_model: `${provider.name}/${model}`,
       supplier: parsed.supplier,
       document_date: parsed.document_date,
+      document_no: parsed.document_no,
       lines: parsed.lines,
       created_by: actorId,
       created_at: new Date(),
@@ -123,6 +128,7 @@ export class ReceiptOcrService {
       model: doc.ai_model,
       supplier: doc.supplier,
       documentDate: doc.document_date,
+      documentNo: doc.document_no ?? null,
       lines: parsed.lines.map((l, index) => ({ index, text: l.text, code: l.code, quantity: l.quantity, unit: l.unit })),
     };
   }
@@ -132,7 +138,7 @@ export class ReceiptOcrService {
    * Ảnh đã OCR phải nằm trong ảnh minh chứng của phiếu — không mượn kết quả đọc của phiếu khác.
    */
   async resolveChecks(scanId: string | undefined, photoUrls: string[], inputs: OcrCheckInput[], options: OcrCheckOptions = {}): Promise<ResolvedOcrChecks> {
-    let scan: { _id: Types.ObjectId; photo_urls: string[]; ai_model: string; supplier: string | null; document_date: string | null; lines: ReceiptOcrLine[]; created_at: Date } | null = null;
+    let scan: { _id: Types.ObjectId; photo_urls: string[]; ai_model: string; supplier: string | null; document_date: string | null; document_no?: string | null; lines: ReceiptOcrLine[]; created_at: Date } | null = null;
     if (scanId) {
       scan = Types.ObjectId.isValid(scanId) ? await this.scanModel.findById(new Types.ObjectId(scanId)).lean() : null;
       if (!scan) {
@@ -172,7 +178,7 @@ export class ReceiptOcrService {
     }
     return {
       scanId: scan?._id ?? null,
-      snapshot: scan ? { ai_model: scan.ai_model, read_at: scan.created_at, supplier: scan.supplier, document_date: scan.document_date, lines: scan.lines } : null,
+      snapshot: scan ? { ai_model: scan.ai_model, read_at: scan.created_at, supplier: scan.supplier, document_date: scan.document_date, document_no: scan.document_no ?? null, lines: scan.lines } : null,
       checks: result.checks,
       status: result.status,
       extraOcrLines: result.extraOcrLines,

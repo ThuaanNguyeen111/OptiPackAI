@@ -1,11 +1,13 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsReceiptPhotoUrls } from '../../proof-photos/is-proof-photo-urls.decorator';
-import { IsBoolean, IsDateString, IsInt, IsOptional, IsString, Matches, MaxLength, Min } from 'class-validator';
+import { IsBoolean, IsDateString, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
+import { MAX_RECEIPT_LINE_QUANTITY } from './stock-receipt.dto';
 
 export class RestockSkuDto {
-  @ApiProperty({ description: 'Số lượng NHẬP THÊM (cộng dồn, không phải set lại toàn bộ)', example: 50 })
+  @ApiProperty({ description: 'Số lượng NHẬP THÊM (cộng dồn, không phải set lại toàn bộ). 06/12/2026 — tối đa 10.000.', example: 50 })
   @IsInt()
   @Min(1)
+  @Max(MAX_RECEIPT_LINE_QUANTITY, { message: `Mỗi lần nhập tối đa ${String(MAX_RECEIPT_LINE_QUANTITY)}` })
   quantity!: number;
 
   // K2 — vượt sức chứa ô thì bị chặn 409 WH_BIN_OVER_CAPACITY; gửi force=true
@@ -45,4 +47,23 @@ export class RestockSkuDto {
   @IsString()
   @MaxLength(300)
   no_photo_reason?: string;
+
+  // 06/12/2026 — số phiếu NCC (giống phiếu nhập nhiều dòng): trùng NCC + số → 409 WH_RECEIPT_DOCUMENT_REUSED.
+  @ApiPropertyOptional({ example: 'Xưởng may Bình Tân' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  supplier?: string;
+
+  @ApiPropertyOptional({ example: 'PX-000123', description: 'Số phiếu NCC. Không có → vẫn lưu, phiếu gắn cờ documentNoMissing.' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  supplier_document_no?: string;
+
+  // 06/12/2026 — ô lấy hàng mà khu dự trữ còn cùng mã → 409 WH_RESERVE_HAS_SAME_SKU; true = đúng là hàng mới từ NCC.
+  @ApiPropertyOptional({ example: false })
+  @IsOptional()
+  @IsBoolean()
+  confirm_new_stock?: boolean;
 }

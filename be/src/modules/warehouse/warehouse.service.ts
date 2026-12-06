@@ -49,6 +49,23 @@ import { ReceiptOcrService, type ResolvedOcrChecks } from '../receipt-ocr/receip
 import { RECEIPT_OCR_ERROR_CODES } from '../receipt-ocr/receipt-ocr.errors';
 import type { OcrStatus } from '../receipt-ocr/schemas/receipt-ocr-scan.schema';
 import { sellerSkuEqualsIgnoreCase, sellerSkuMatch } from '../master-skus/stock-key.util';
+import { resolveSupplierDocument, type ResolvedSupplierDocument } from './supplier-document.util';
+import { NotificationsService } from '../notifications/notifications.service';
+import { NotificationType } from '../notifications/enums/notification-type.enum';
+import { GroupFulfillmentStatus } from '../order-groups/enums/group-fulfillment-status.enum';
+import { UserRole } from '../../common/enums/user-role.enum';
+
+/** 06/12/2026 — nhóm đơn đã rời kho (hoặc kết thúc): không chặn tắt kho. */
+const WAREHOUSE_CLOSED_GROUP_STATUSES: string[] = [
+  GroupFulfillmentStatus.SHIPPED,
+  GroupFulfillmentStatus.DELIVERED,
+  GroupFulfillmentStatus.RETURNING,
+  GroupFulfillmentStatus.RETURNED,
+  GroupFulfillmentStatus.CANCELED,
+];
+
+/** 06/12/2026 — hàng mềm được xếp vượt sức chứa ô tối đa 30% (đã xác nhận force). */
+export const SOFT_OVER_CAPACITY_RATIO = 0.3;
 
 /** Ngày nhập được phép lệch lên tương lai tối đa (đồng hồ máy khách lệch). */
 const RECEIVED_AT_FUTURE_TOLERANCE_MS = 5 * 60 * 1000;
@@ -68,6 +85,61 @@ import { BIN_OCCUPANCY_VALUES, binOccupancy, isBinOccupancy, type BinOccupancy }
 import { AppException } from '../../common/exceptions/app-exception';
 import { OrderGroupsService } from '../order-groups/order-groups.service';
 import { PickableItem } from '../../common/interfaces/packaging.interface';
+
+/** 06/12/2026 — dòng tồn sẽ tạo mới khi lưu phiếu nhập (dòng `assign_if_missing`). */
+interface NewReceiptAssignment {
+  _id: Types.ObjectId;
+  warehouse_id: Types.ObjectId;
+  bin_location_id: Types.ObjectId;
+  platform: MarketplacePlatform;
+  shop_id: string;
+  seller_sku: string;
+  master_sku: string | null;
+}
+
+/** 06/12/2026 — 1 ô trong gợi ý chia lô (GET .../putaway-suggestions). */
+export interface PutawayAllocation {
+  binLocationId: string;
+  binCode: string;
+  zoneId: string;
+  /** Dòng tồn của mã này ở ô (null = ô trống, phiếu gửi bin_location_id + assign_if_missing). */
+  assignmentId: string | null;
+  currentQuantity: number;
+  capacity: number | null;
+  freeCapacity: number | null;
+  quantity: number;
+  matchesCategory: boolean;
+  /** Ô thuộc khu dự trữ (hàng nguyên lô nên cất vào đây trước, bổ sung sang khu lấy hàng sau). */
+  inReserve: boolean;
+}
+
+export interface PutawaySuggestion {
+  masterSku: string | null;
+  categoryCode: string | null;
+  quantity: number;
+  allocated: number;
+  /** Số còn thiếu chỗ (kho không đủ ô trống / ô còn chỗ). */
+  shortfall: number;
+  allocations: PutawayAllocation[];
+}
+
+/** 06/12/2026 — 1 ô lấy hàng cần bổ sung (GET .../replenishment-suggestions). */
+export interface ReplenishmentSuggestion {
+  assignmentId: string;
+  binLocationId: string;
+  binCode: string;
+  masterSku: string | null;
+  sellerSku: string;
+  quantityOnHand: number;
+  minQuantity: number;
+  /** Bổ sung tới mức này (sức chứa ô; ô không giới hạn = gấp đôi mức tối thiểu). */
+  targetQuantity: number;
+  /** Tổng số gợi ý chuyển (≤ hàng còn ở khu dự trữ). 0 = khu dự trữ hết mã này → cần nhập từ NCC. */
+  suggestedQuantity: number;
+  reserveAvailable: number;
+  /** Chuyển từ đâu (lô cũ nhất trước): gọi POST .../sku-bin-assignments/{assignmentId}/transfer. */
+  sources: { assignmentId: string; binLocationId: string; binCode: string; quantityOnHand: number; quantity: number }[];
+}
 
 /** 10/10/2026 — số bản ghi đã xoá hẳn (DELETE .../permanent). */
 export interface PurgeResult {
@@ -148,15 +220,28 @@ export class WarehouseService {
     private readonly masterSkuModel?: Model<MasterSkuDocument>,
     // 11/11/2026 — ảnh phiếu NCC + OCR đối chiếu số lượng. @Optional để spec cũ không vỡ.
     @Optional() private readonly receiptOcr?: ReceiptOcrService,
+    // 06/12/2026 — báo Store Owner + Admin khi phiếu nhập xếp vượt sức chứa ô.
+    @Optional() private readonly notificationsService?: NotificationsService,
   ) {
     this.lots = new StockLotLedger(lotModel);
   }
 
   private readonly lots: StockLotLedger;
 
+  /**
+   * 06/12/2026 — MỖI LÚC CHỈ 1 KHO HOẠT ĐỘNG: hãng vận chuyển lấy hàng ở 1 địa chỉ, nhóm đơn / giữ chỗ /
+   * tồn đẩy lên sàn đều tính theo 1 kho. Đang có kho hoạt động thì kho mới tạo ở trạng thái TẮT
+   * (vẫn cấu hình khu, ô được); khi kho cũ trống thì tắt kho cũ, bật kho mới.
+   */
   async createWarehouse(dto: CreateWarehouseDto): Promise<WarehouseDocument> {
+    const active = await this.warehouseModel.exists({ is_active: { $ne: false } });
     try {
-      return await this.warehouseModel.create(dto);
+      return await this.warehouseModel.create({
+        warehouse_code: dto.warehouse_code,
+        warehouse_name: dto.warehouse_name,
+        address: dto.address,
+        is_active: !active,
+      });
     } catch (error: unknown) {
       // BỔ SUNG (16/09/2026) — báo cáo thật: trước đây lỗi trùng
       // warehouse_code rơi thẳng ra MongoServerError thô (E11000,
@@ -192,6 +277,7 @@ export class WarehouseService {
         zone_code: dto.zone_code,
         zone_name: dto.zone_name,
         description: dto.description,
+        zone_type: dto.zone_type ?? 'pick', // 06/12/2026 — khu dự trữ / khu lấy hàng
       });
     } catch (error: unknown) {
       if (this.isDuplicateKeyError(error)) {
@@ -707,7 +793,17 @@ export class WarehouseService {
     quantity: number,
     force = false,
     actorId = 'system',
-    lot: { receivedAt?: string; lotCode?: string; clientEventId?: string; photoUrls?: string[]; noPhotoReason?: string; isAdmin?: boolean } = {},
+    lot: {
+      receivedAt?: string;
+      lotCode?: string;
+      clientEventId?: string;
+      photoUrls?: string[];
+      noPhotoReason?: string;
+      isAdmin?: boolean;
+      supplier?: string; // 06/12/2026
+      documentNo?: string; // 06/12/2026 — số phiếu NCC
+      confirmNewStock?: boolean; // 06/12/2026 — khu dự trữ còn cùng mã: xác nhận đúng là hàng mới
+    } = {},
   ): Promise<SkuBinAssignmentDocument> {
     await this.assertWarehouseActive(warehouseId); // K1
     // 08/11/2026 — app gửi lại cùng mã thao tác → trả dòng tồn hiện tại, không cộng lần 2.
@@ -724,6 +820,11 @@ export class WarehouseService {
     }
     const photoCheck = photoUrls.length > 0 && this.receiptOcr ? await this.receiptOcr.checkPhotos(photoUrls) : { suspect: false };
     const receivedAt = this.parseReceivedAt(lot.receivedAt);
+    // 06/12/2026 — số phiếu NCC (như phiếu nhập nhiều dòng).
+    const supplier = trimOrNull(lot.supplier);
+    const document = resolveSupplierDocument(lot.documentNo, null, supplier);
+    await this.assertDocumentNoUnused(document);
+    let overBinCode: string | null = null;
     // 🔄 07/10/2026 — SỬA LỖI: trước đây truy vấn `warehouse_id: warehouseId` (chuỗi) trong khi
     // DB lưu ObjectId và schema bị Mongoose hiểu là Mixed (không tự ép kiểu) -> không bao giờ tìm
     // thấy dòng tồn -> "Nhập thêm hàng" luôn 404. Schema nay đã khai đúng SchemaTypes.ObjectId
@@ -742,7 +843,8 @@ export class WarehouseService {
         if (bin) {
           // AOFP-368 — ô đã có hàng của mã khác (dữ liệu cũ, hoặc mã này về 0 rồi mã khác vào) → chặn.
           await this.assertBinHoldsOnlySku(bin, current.master_sku, current.platform, current.shop_id, current.seller_sku);
-          await this.assertBinCapacity(bin, quantity, force, [current.master_sku]);
+          if (await this.assertBinCapacity(bin, quantity, force, [current.master_sku])) overBinCode = bin.bin_code;
+          await this.assertReserveNotHolding(warehouseObjectId, [current], lot.confirmNewStock === true);
         }
       }
     }
@@ -771,7 +873,10 @@ export class WarehouseService {
           const line = await this.receiveIntoLot(doc, quantity, { receivedAt, lotCode, receiptId, clientEventId: lot.clientEventId }, actorId, session);
           await this.receiptOcr?.markPhotosUsed(photoUrls, { kind: 'stock_receipt', ref: receiptId.toString() }, session);
           await this.saveReceipt(
-            { _id: receiptId, receiptCode, warehouseId: doc.warehouse_id, lotCode, receivedAt, supplier: null, note: null, lines: [line], actorId, documentPhotoUrls: photoUrls, photoSuspect: photoCheck.suspect, noPhotoReason },
+            {
+              _id: receiptId, receiptCode, warehouseId: doc.warehouse_id, lotCode, receivedAt, supplier, note: null, lines: [line], actorId,
+              documentPhotoUrls: photoUrls, photoSuspect: photoCheck.suspect, noPhotoReason, document, overCapacityBins: overBinCode ? [overBinCode] : [],
+            },
             session,
           );
         }
@@ -781,6 +886,7 @@ export class WarehouseService {
       // 2 lần gửi cùng mã chạy song song: lần thua đụng unique index → trả kết quả lần thắng.
       const raced = await this.replayAfterDuplicate(error, lot.clientEventId, 'receive', assignmentId);
       if (raced) return this.replayAssignment(raced);
+      if (this.isDuplicateKeyError(error)) await this.assertDocumentNoUnused(document);
       throw error;
     }
     if (!updated) {
@@ -792,6 +898,7 @@ export class WarehouseService {
       );
     }
     if (photoCheck.suspect && this.receiptOcr) await this.receiptOcr.notifyPhotoSuspect(`phiếu nhập ${receiptCode}`, 'stock_receipt', receiptId.toString());
+    if (overBinCode) await this.notifyOverCapacity(receiptCode, [overBinCode], receiptId.toString());
     return updated;
   }
 
@@ -866,10 +973,15 @@ export class WarehouseService {
     // 15/10/2026 — FIFO theo ngày nhập: ô CHÍNH = ô còn hàng có lô cũ nhất; hoà thì theo lộ trình.
     const oldest = await this.lots.oldestLots(assignments.map((a) => a._id));
     const fifoOf = (a: (typeof assignments)[number]): number => (this.lots.enabled ? fifoDateOf(a, oldest) : 0);
+    // 06/12/2026 — ô ở KHU LẤY HÀNG trước ô khu dự trữ (khu dự trữ dùng để bổ sung, chỉ lấy thẳng khi khu lấy hàng hết).
+    const inReserve = (a: (typeof assignments)[number]): number => {
+      const zone = zoneMap.get(binMap.get(a.bin_location_id.toString())?.zone_id.toString() ?? '');
+      return zone?.zone_type === 'reserve' ? 1 : 0;
+    };
     for (const list of assignmentsBySku.values()) {
       list.sort(
         (x, y) =>
-          Number(y.quantity_on_hand > 0) - Number(x.quantity_on_hand > 0) || fifoOf(x) - fifoOf(y) || seqOf(x) - seqOf(y),
+          Number(y.quantity_on_hand > 0) - Number(x.quantity_on_hand > 0) || inReserve(x) - inReserve(y) || fifoOf(x) - fifoOf(y) || seqOf(x) - seqOf(y),
       );
     }
     const lotOf = (a: (typeof assignments)[number] | undefined): PickingLot | null => {
@@ -1056,6 +1168,18 @@ export class WarehouseService {
     const whId = new Types.ObjectId(warehouseId);
     const units = await this.countStockUnits({ warehouse_id: whId });
     if (units > 0) this.throwHasStock(`Kho "${warehouse.warehouse_code}"`, units, { warehouseId });
+    // 06/12/2026 — còn nhóm đơn chưa xuất kho (đang lấy / đóng gói ở kho này) → chặn.
+    const openGroups = await this.connection
+      .collection('order_groups')
+      .countDocuments({ warehouse_id: whId, fulfillment_status: { $nin: WAREHOUSE_CLOSED_GROUP_STATUSES } });
+    if (openGroups > 0) {
+      throw new AppException(
+        WAREHOUSE_ERROR_CODES.HAS_OPEN_GROUPS,
+        `Kho "${warehouse.warehouse_code}" còn ${String(openGroups)} nhóm đơn chưa xuất kho — xử lý xong (giao hãng hoặc huỷ) rồi mới tắt kho.`,
+        HttpStatus.CONFLICT,
+        { warehouseId, openGroups },
+      );
+    }
 
     await this.runInTransaction(async (session) => {
       await this.warehouseModel.updateOne({ _id: whId }, { $set: { is_active: false } }, { session });
@@ -1066,16 +1190,30 @@ export class WarehouseService {
   }
 
   async reactivateWarehouse(warehouseId: string): Promise<WarehouseDocument> {
-    await this.getWarehouse(warehouseId);
+    const warehouse = await this.getWarehouse(warehouseId);
+    if (warehouse.is_active) return warehouse;
+    // 06/12/2026 — mỗi lúc chỉ 1 kho hoạt động: tắt kho đang chạy trước rồi mới bật kho này.
+    const other = await this.warehouseModel
+      .findOne({ _id: { $ne: warehouse._id }, is_active: { $ne: false } })
+      .select('warehouse_code warehouse_name')
+      .lean();
+    if (other) {
+      throw new AppException(
+        WAREHOUSE_ERROR_CODES.ANOTHER_WAREHOUSE_ACTIVE,
+        `Kho "${other.warehouse_code}" đang hoạt động — mỗi lúc chỉ 1 kho hoạt động. Chuyển hết hàng, xử lý xong nhóm đơn và tắt kho "${other.warehouse_code}" trước.`,
+        HttpStatus.CONFLICT,
+        { activeWarehouseId: other._id.toString(), activeWarehouseCode: other.warehouse_code },
+      );
+    }
     await this.warehouseModel.updateOne({ _id: warehouseId }, { $set: { is_active: true } });
     return this.getWarehouse(warehouseId);
   }
 
   async updateZone(zoneId: string, dto: UpdateZoneDto): Promise<WarehouseZoneDocument> {
-    if (dto.zone_name === undefined && dto.description === undefined) {
+    if (dto.zone_name === undefined && dto.description === undefined && dto.zone_type === undefined) {
       throw new AppException(
         WAREHOUSE_ERROR_CODES.NOTHING_TO_UPDATE,
-        'Không có trường nào để cập nhật (chỉ sửa được zone_name, description).',
+        'Không có trường nào để cập nhật (chỉ sửa được zone_name, description, zone_type).',
         HttpStatus.BAD_REQUEST,
       );
     }
@@ -1086,6 +1224,7 @@ export class WarehouseService {
         $set: {
           ...(dto.zone_name !== undefined && { zone_name: dto.zone_name }),
           ...(dto.description !== undefined && { description: dto.description }),
+          ...(dto.zone_type !== undefined && { zone_type: dto.zone_type }), // 06/12/2026
         },
       },
       { returnDocument: 'after' },
@@ -1298,12 +1437,18 @@ export class WarehouseService {
   // ===================================================================
 
   private throwOverCapacity(binCode: string, capacity: number, current: number, incoming: number): never {
+    const maxWithForce = this.maxWithForce(capacity);
     throw new AppException(
       WAREHOUSE_ERROR_CODES.BIN_OVER_CAPACITY,
-      `Ô "${binCode}" chứa tối đa ${String(capacity)}, đang có ${String(current)} — thêm ${String(incoming)} sẽ vượt. Gửi force=true nếu vẫn muốn xếp.`,
+      `Ô "${binCode}" chứa tối đa ${String(capacity)}, đang có ${String(current)} — thêm ${String(incoming)} sẽ vượt. Gửi force=true nếu vẫn muốn xếp (tối đa ${String(maxWithForce)}).`,
       HttpStatus.CONFLICT,
-      { binCode, capacity, current, incoming },
+      { binCode, capacity, current, incoming, maxWithForce },
     );
+  }
+
+  /** 06/12/2026 — số hàng tối đa trong ô khi đã xác nhận xếp vượt (hàng mềm): sức chứa + 30%. */
+  private maxWithForce(capacity: number): number {
+    return Math.floor(capacity * (1 + SOFT_OVER_CAPACITY_RATIO));
   }
 
   /**
@@ -1369,17 +1514,21 @@ export class WarehouseService {
   /**
    * AOFP-368 — kiểm sức chứa ô (tính trên TỔNG hàng mọi SKU trong ô — K2).
    *  - Hàng mềm (quần áo): vượt → 409 WH_BIN_OVER_CAPACITY, force=true vẫn xếp.
+   *    06/12/2026 — nhưng tối đa sức chứa + 30%; quá mức đó → 409 WH_BIN_OVER_CAPACITY_LIMIT, force không qua.
    *  - Hàng cứng (giày, dép, túi): vượt → 409 WH_BIN_OVER_CAPACITY_HARD, bỏ qua force.
+   * Trả true khi hàng được xếp VƯỢT sức chứa (đã force) — để báo Store Owner/Admin.
+   * `noLimit` chỉ dùng cho hàng hoàn về kho (hàng đã có thật, phải cất được).
    */
   private async assertBinCapacity(
     bin: { _id: Types.ObjectId; bin_code: string; capacity?: number | null },
     incoming: number,
     force: boolean,
     masters: (string | null | undefined)[],
-  ): Promise<void> {
-    if (typeof bin.capacity !== 'number' || incoming <= 0) return;
+    options: { noLimit?: boolean } = {},
+  ): Promise<boolean> {
+    if (typeof bin.capacity !== 'number' || incoming <= 0) return false;
     const current = await this.countStockUnits({ bin_location_id: bin._id });
-    if (current + incoming <= bin.capacity) return;
+    if (current + incoming <= bin.capacity) return false;
     if (!(await this.allowsOverCapacity(masters))) {
       const remaining = Math.max(0, bin.capacity - current);
       throw new AppException(
@@ -1389,7 +1538,55 @@ export class WarehouseService {
         { binCode: bin.bin_code, capacity: bin.capacity, current, incoming, remaining },
       );
     }
+    const maxWithForce = this.maxWithForce(bin.capacity);
+    if (options.noLimit !== true && current + incoming > maxWithForce) {
+      const remainingWithForce = Math.max(0, maxWithForce - current);
+      throw new AppException(
+        WAREHOUSE_ERROR_CODES.BIN_OVER_CAPACITY_LIMIT,
+        `Ô "${bin.bin_code}" chứa tối đa ${String(bin.capacity)} (xếp vượt được tới ${String(maxWithForce)}), đang có ${String(current)} — thêm ${String(incoming)} là quá giới hạn. Chỉ xếp thêm được ${String(remainingWithForce)}, phần còn lại chọn ô khác.`,
+        HttpStatus.CONFLICT,
+        { binCode: bin.bin_code, capacity: bin.capacity, current, incoming, maxWithForce, remainingWithForce },
+      );
+    }
     if (!force) this.throwOverCapacity(bin.bin_code, bin.capacity, current, incoming);
+    return true;
+  }
+
+  /** 06/12/2026 — báo Store Owner + Admin: phiếu nhập xếp hàng vượt sức chứa ô. Lỗi chỉ log. */
+  private async notifyOverCapacity(receiptCode: string, binCodes: string[], receiptId: string): Promise<void> {
+    if (!this.notificationsService || binCodes.length === 0) return;
+    for (const role of [UserRole.STORE_OWNER, UserRole.ADMIN]) {
+      try {
+        await this.notificationsService.notify({
+          recipientRole: role,
+          type: NotificationType.BIN_OVER_CAPACITY,
+          severity: 'warning',
+          title: `Phiếu nhập ${receiptCode} xếp vượt sức chứa ô`,
+          message: `Ô ${binCodes.join(', ')} đang chứa nhiều hơn sức chứa — sắp xếp lại hoặc chuyển bớt sang ô khác.`,
+          relatedEntityType: 'stock_receipt',
+          relatedEntityId: receiptId,
+        });
+      } catch (error: unknown) {
+        this.logger.warn(`Không gửi được thông báo vượt sức chứa: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+  }
+
+  /** 06/12/2026 — số phiếu NCC (cùng NCC) đã dùng cho phiếu nhập khác → 409. */
+  private async assertDocumentNoUnused(doc: ResolvedSupplierDocument, session?: ClientSession): Promise<void> {
+    if (!doc.key || !this.receiptModel) return;
+    const existing = await this.receiptModel
+      .findOne({ supplier_document_key: doc.key })
+      .select('receipt_code received_at')
+      .session(session ?? null)
+      .lean();
+    if (!existing) return;
+    throw new AppException(
+      WAREHOUSE_ERROR_CODES.RECEIPT_DOCUMENT_REUSED,
+      `Phiếu NCC số "${doc.documentNo ?? ''}" đã được nhập ở phiếu ${existing.receipt_code} — mỗi tờ phiếu chỉ nhập 1 lần. Hàng chuyển từ ô khác thì dùng "Chuyển ô".`,
+      HttpStatus.CONFLICT,
+      { documentNo: doc.documentNo, existingReceiptCode: existing.receipt_code, existingReceivedAt: existing.received_at },
+    );
   }
 
   private layoutFail(code: string, message: string, details?: Record<string, unknown>): never {
@@ -1552,6 +1749,255 @@ export class WarehouseService {
       )
       .slice(0, 20);
   }
+  /** 06/12/2026 — id các ô thuộc khu dự trữ (đang hoạt động) của kho. Kho chưa có khu dự trữ → rỗng. */
+  private async reserveBinIds(warehouseId: Types.ObjectId): Promise<Set<string>> {
+    const zones = await this.zoneModel.find({ warehouse_id: warehouseId, zone_type: 'reserve', ...ACTIVE_ONLY }).select('_id').lean();
+    if (zones.length === 0) return new Set();
+    const bins = await this.binModel.find({ zone_id: { $in: zones.map((z) => z._id) }, ...ACTIVE_ONLY }).select('_id').lean();
+    return new Set(bins.map((b) => b._id.toString()));
+  }
+
+  /**
+   * 06/12/2026 — chống "nhập lô mới" thay cho "Chuyển ô": nhập vào ô LẤY HÀNG trong khi khu dự trữ còn
+   * hàng cùng mã → 409 WH_RESERVE_HAS_SAME_SKU (kèm ô dự trữ + số lượng). Hàng mới thật từ NCC thì gửi
+   * confirm_new_stock=true; muốn bổ sung thì dùng Chuyển ô từ khu dự trữ (không cộng khống tồn).
+   */
+  private async assertReserveNotHolding(
+    warehouseId: Types.ObjectId,
+    targets: { bin_location_id: Types.ObjectId; master_sku?: string | null; platform: string; shop_id: string; seller_sku: string }[],
+    confirmed: boolean,
+  ): Promise<void> {
+    if (confirmed || targets.length === 0) return;
+    const reserve = await this.reserveBinIds(warehouseId);
+    if (reserve.size === 0) return;
+    for (const t of targets) {
+      if (reserve.has(t.bin_location_id.toString())) continue; // nhập thẳng vào khu dự trữ: bình thường
+      const rows = await this.assignmentModel
+        .find({
+          warehouse_id: warehouseId,
+          bin_location_id: { $in: [...reserve].map((id) => new Types.ObjectId(id)) },
+          quantity_on_hand: { $gt: 0 },
+          ...stockFilterFor(t.master_sku ?? undefined, t.platform, t.shop_id, t.seller_sku),
+        })
+        .select('bin_location_id quantity_on_hand')
+        .lean();
+      if (rows.length === 0) continue;
+      const codes = await this.binCodesByIds(rows.map((r) => r.bin_location_id));
+      const reserveBins = rows.map((r) => ({ binCode: codes.get(r.bin_location_id.toString()) ?? '?', quantity: r.quantity_on_hand }));
+      const sku = t.master_sku ?? t.seller_sku;
+      throw new AppException(
+        WAREHOUSE_ERROR_CODES.RESERVE_HAS_SAME_SKU,
+        `Mã "${sku}" còn ${reserveBins.map((b) => `${String(b.quantity)} ở ô ${b.binCode}`).join(', ')} (khu dự trữ). Đây là hàng MỚI từ nhà cung cấp, hay bổ sung từ khu dự trữ (dùng Chuyển ô)?`,
+        HttpStatus.CONFLICT,
+        { sku, reserveBins },
+      );
+    }
+  }
+
+  /** 06/12/2026 — Admin đặt mức tối thiểu của mã ở ô lấy hàng (null = thôi theo dõi). */
+  async setMinQuantity(warehouseId: string, assignmentId: string, minQuantity: number | null): Promise<SkuBinAssignmentDocument> {
+    const a = await this.getAssignmentInWarehouse(warehouseId, assignmentId);
+    const updated = await this.assignmentModel.findOneAndUpdate(
+      { _id: a._id },
+      { $set: { min_quantity: minQuantity, replenish_notified_at: null } },
+      { returnDocument: 'after' },
+    );
+    return updated ?? a;
+  }
+
+  /**
+   * 06/12/2026 — DANH SÁCH CẦN BỔ SUNG: ô ở khu lấy hàng có mức tối thiểu mà tồn ≤ mức đó.
+   * Gợi ý chuyển từ các ô khu dự trữ cùng mã (lô cũ nhất trước) cho tới đầy ô (sức chứa) hoặc
+   * gấp đôi mức tối thiểu nếu ô không giới hạn. Thực hiện bằng "Chuyển ô" có sẵn (sổ cái + lô FIFO).
+   */
+  async replenishmentSuggestions(warehouseId: string): Promise<ReplenishmentSuggestion[]> {
+    const warehouse = await this.getWarehouse(warehouseId);
+    const whId = warehouse._id;
+    const reserve = await this.reserveBinIds(whId);
+    const low = await this.assignmentModel
+      .find({ warehouse_id: whId, min_quantity: { $ne: null } })
+      .lean();
+    const lowRows = low.filter((r) => typeof r.min_quantity === 'number' && r.quantity_on_hand <= r.min_quantity && !reserve.has(r.bin_location_id.toString()));
+    if (lowRows.length === 0) return [];
+    const reserveRows =
+      reserve.size === 0
+        ? []
+        : await this.assignmentModel
+            .find({ warehouse_id: whId, bin_location_id: { $in: [...reserve].map((id) => new Types.ObjectId(id)) }, quantity_on_hand: { $gt: 0 } })
+            .lean();
+    const binIds = [...lowRows, ...reserveRows].map((r) => r.bin_location_id);
+    const bins = await this.binModel.find({ _id: { $in: binIds } }).select('bin_code capacity pick_sequence is_active').lean();
+    const binMap = new Map(bins.map((b) => [b._id.toString(), b]));
+    const oldest = await this.lots.oldestLots(reserveRows.map((r) => r._id));
+    const fifo = (r: (typeof reserveRows)[number]): number => (this.lots.enabled ? fifoDateOf(r, oldest) : 0);
+
+    const out: ReplenishmentSuggestion[] = [];
+    for (const r of lowRows) {
+      const bin = binMap.get(r.bin_location_id.toString());
+      if (bin?.is_active === false) continue;
+      const min = r.min_quantity ?? 0;
+      const target = typeof bin?.capacity === 'number' ? bin.capacity : Math.max(min * 2, min + 1);
+      const need = Math.max(0, target - r.quantity_on_hand);
+      const sources = reserveRows
+        .filter((x) => this.isSameStockSku(x, r.master_sku, r.platform, r.shop_id, r.seller_sku))
+        .sort((x, y) => fifo(x) - fifo(y) || (binMap.get(x.bin_location_id.toString())?.pick_sequence ?? 0) - (binMap.get(y.bin_location_id.toString())?.pick_sequence ?? 0));
+      let remaining = need;
+      const plan: ReplenishmentSuggestion['sources'] = [];
+      for (const src of sources) {
+        if (remaining <= 0) break;
+        const take = Math.min(remaining, src.quantity_on_hand);
+        remaining -= take;
+        plan.push({ assignmentId: src._id.toString(), binLocationId: src.bin_location_id.toString(), binCode: binMap.get(src.bin_location_id.toString())?.bin_code ?? '?', quantityOnHand: src.quantity_on_hand, quantity: take });
+      }
+      out.push({
+        assignmentId: r._id.toString(),
+        binLocationId: r.bin_location_id.toString(),
+        binCode: bin?.bin_code ?? '?',
+        masterSku: r.master_sku ?? null,
+        sellerSku: r.seller_sku,
+        quantityOnHand: r.quantity_on_hand,
+        minQuantity: min,
+        targetQuantity: target,
+        suggestedQuantity: need - remaining,
+        reserveAvailable: sources.reduce((sum, x) => sum + x.quantity_on_hand, 0),
+        sources: plan,
+      });
+    }
+    // Gấp nhất trước: còn ít nhất so với mức tối thiểu.
+    return out.sort((a, b) => a.quantityOnHand / Math.max(1, a.minQuantity) - b.quantityOnHand / Math.max(1, b.minQuantity));
+  }
+
+  /**
+   * 06/12/2026 — gọi định kỳ (ReplenishmentScheduler): báo Warehouse Staff các ô lấy hàng MỚI xuống dưới mức
+   * tối thiểu mà khu dự trữ còn hàng (mỗi ô báo 1 lần tới khi tồn lên lại trên mức). Trả số ô vừa báo.
+   */
+  async notifyReplenishmentNeeded(): Promise<number> {
+    const warehouses = await this.warehouseModel.find({ is_active: { $ne: false } }).select('_id warehouse_code').lean();
+    let notified = 0;
+    for (const wh of warehouses) {
+      // Tồn đã lên trên mức tối thiểu → xoá dấu đã báo để lần xuống dưới sau báo lại.
+      await this.assignmentModel.updateMany(
+        { warehouse_id: wh._id, replenish_notified_at: { $ne: null }, $expr: { $gt: ['$quantity_on_hand', '$min_quantity'] } },
+        { $set: { replenish_notified_at: null } },
+      );
+      const suggestions = (await this.replenishmentSuggestions(wh._id.toString())).filter((s) => s.suggestedQuantity > 0);
+      if (suggestions.length === 0) continue;
+      const fresh = await this.assignmentModel
+        .find({ _id: { $in: suggestions.map((s) => new Types.ObjectId(s.assignmentId)) }, replenish_notified_at: null })
+        .select('_id')
+        .lean();
+      const freshIds = new Set(fresh.map((f) => f._id.toString()));
+      const toNotify = suggestions.filter((s) => freshIds.has(s.assignmentId));
+      if (toNotify.length === 0) continue;
+      const list = toNotify.slice(0, 5).map((s) => `${s.binCode} (${s.masterSku ?? s.sellerSku} còn ${String(s.quantityOnHand)}/${String(s.minQuantity)})`);
+      try {
+        await this.notificationsService?.notify({
+          recipientRole: UserRole.WAREHOUSE_STAFF,
+          type: NotificationType.REPLENISHMENT_NEEDED,
+          severity: 'warning',
+          title: `${String(toNotify.length)} ô lấy hàng cần bổ sung (kho ${wh.warehouse_code})`,
+          message: `${list.join(', ')}${toNotify.length > 5 ? '…' : ''}. Chuyển hàng từ khu dự trữ sang (Cần bổ sung → Chuyển ô).`,
+          relatedEntityType: 'warehouse',
+          relatedEntityId: wh._id.toString(),
+        });
+      } catch (error: unknown) {
+        this.logger.warn(`Không gửi được thông báo cần bổ sung: ${error instanceof Error ? error.message : String(error)}`);
+        continue;
+      }
+      await this.assignmentModel.updateMany({ _id: { $in: toNotify.map((s) => new Types.ObjectId(s.assignmentId)) } }, { $set: { replenish_notified_at: new Date() } });
+      notified += toNotify.length;
+    }
+    return notified;
+  }
+
+  /**
+   * 06/12/2026 — CHIA LÔ LỚN VÀO NHIỀU Ô (VD nhận 5.000 quần mà mỗi ô chứa 300).
+   * Ô hợp lệ: đang hoạt động, KHÔNG chứa hàng của mã khác (1 ô 1 mã), còn chỗ theo sức chứa
+   * (gợi ý không xếp vượt). Thứ tự: KHU DỰ TRỮ trước (nếu kho có), rồi trong mỗi khu: ô đang chứa
+   * đúng mã này → ô trống đúng danh mục → ô trống chưa đặt danh mục; cùng nhóm thì theo lộ trình
+   * lấy hàng. Không đủ chỗ → `shortfall` > 0.
+   * Chỉ là GỢI Ý: FE điền sẵn các dòng phiếu nhập, nhân viên sửa được.
+   */
+  async suggestPutaway(
+    warehouseId: string,
+    q: { platform: MarketplacePlatform; shop_id: string; seller_sku: string; quantity: number },
+  ): Promise<PutawaySuggestion> {
+    const warehouse = await this.assertWarehouseActive(warehouseId);
+    const master =
+      (await resolveMasterSkus(this.mappingModel, q.platform, q.shop_id, [q.seller_sku])).get(q.seller_sku) ?? (await this.masterByExactCode(q.seller_sku));
+    const categoryCode =
+      master && this.masterSkuModel
+        ? ((await this.masterSkuModel.findOne({ master_sku: master }).select('category_code').lean())?.category_code ?? null)
+        : null;
+    const bins = await this.binModel.find({ warehouse_id: warehouse._id, ...ACTIVE_ONLY }).lean();
+    const reserve = await this.reserveBinIds(warehouse._id);
+    const rows =
+      bins.length === 0
+        ? []
+        : await this.assignmentModel
+            .find({ warehouse_id: warehouse._id, bin_location_id: { $in: bins.map((b) => b._id) } })
+            .select('bin_location_id quantity_on_hand master_sku platform shop_id seller_sku')
+            .lean();
+    const rowsByBin = new Map<string, typeof rows>();
+    for (const r of rows) {
+      const key = r.bin_location_id.toString();
+      rowsByBin.set(key, [...(rowsByBin.get(key) ?? []), r]);
+    }
+
+    const candidates: (PutawayAllocation & { zoneRank: number; rank: number; seq: number })[] = [];
+    for (const bin of bins) {
+      const inBin = rowsByBin.get(bin._id.toString()) ?? [];
+      const same = inBin.find((r) => this.isSameStockSku(r, master, q.platform, q.shop_id, q.seller_sku));
+      const holdsOther = inBin.some((r) => r.quantity_on_hand > 0 && !this.isSameStockSku(r, master, q.platform, q.shop_id, q.seller_sku));
+      if (holdsOther) continue;
+      const designated = bin.designated?.category_code ?? null;
+      const matchesCategory = categoryCode !== null && designated === categoryCode;
+      // Ô trống đã đặt danh mục KHÁC → không gợi ý (giữ quy tắc xếp kệ theo danh mục).
+      if (!same && designated && categoryCode && designated !== categoryCode) continue;
+      const used = inBin.reduce((sum, r) => sum + Math.max(0, r.quantity_on_hand), 0);
+      const capacity = typeof bin.capacity === 'number' ? bin.capacity : null;
+      const free = capacity === null ? null : Math.max(0, capacity - used);
+      if (free === 0) continue;
+      candidates.push({
+        binLocationId: bin._id.toString(),
+        binCode: bin.bin_code,
+        zoneId: bin.zone_id.toString(),
+        assignmentId: same ? same._id.toString() : null,
+        currentQuantity: used,
+        capacity,
+        freeCapacity: free,
+        quantity: 0,
+        matchesCategory,
+        inReserve: reserve.has(bin._id.toString()),
+        zoneRank: reserve.has(bin._id.toString()) ? 0 : 1,
+        rank: same && same.quantity_on_hand > 0 ? 0 : same ? 1 : matchesCategory ? 2 : 3,
+        seq: bin.pick_sequence ?? Number.MAX_SAFE_INTEGER,
+      });
+    }
+    candidates.sort((a, b) => a.zoneRank - b.zoneRank || a.rank - b.rank || a.seq - b.seq || a.binCode.localeCompare(b.binCode));
+
+    let remaining = q.quantity;
+    const allocations: PutawayAllocation[] = [];
+    for (const c of candidates) {
+      if (remaining <= 0) break;
+      const take = c.freeCapacity === null ? remaining : Math.min(remaining, c.freeCapacity);
+      remaining -= take;
+      allocations.push({
+        binLocationId: c.binLocationId,
+        binCode: c.binCode,
+        zoneId: c.zoneId,
+        assignmentId: c.assignmentId,
+        currentQuantity: c.currentQuantity,
+        capacity: c.capacity,
+        freeCapacity: c.freeCapacity,
+        quantity: take,
+        matchesCategory: c.matchesCategory,
+        inReserve: c.inReserve,
+      });
+    }
+    return { masterSku: master ?? null, categoryCode, quantity: q.quantity, allocated: q.quantity - remaining, shortfall: remaining, allocations };
+  }
+
   // ===================================================================
   // K3 (27/09/2026) — SỔ CÁI, KIỂM KÊ, CHUYỂN Ô, BỎ GÁN
   // Mọi thay đổi quantity_on_hand đi kèm 1 dòng inventory_movements trong
@@ -1915,7 +2361,7 @@ export class WarehouseService {
     // AOFP-368 — hàng hoàn cũng theo luật 1 ô 1 mã; sức chứa: chỉ chặn hàng cứng (giày/dép/túi),
     // hàng mềm giữ như trước (không chặn — đường hoàn hàng không có force).
     await this.assertBinHoldsOnlySku(bin, master, params.platform, params.shopId, params.sellerSku, session);
-    await this.assertBinCapacity(bin, params.quantity, true, [master]);
+    await this.assertBinCapacity(bin, params.quantity, true, [master], { noLimit: true }); // hàng hoàn đã có thật — phải cất được
     // 🔄 07/10/2026 — upsert phải dùng bộ lọc KHỚP CHÍNH XÁC (stockUpsertFilterFor).
     // Dùng stockFilterFor (có $or + regex) thì khi ô chưa có dòng tồn, dòng mới tạo ra
     // thiếu master_sku (SKU đã nối) hoặc thiếu seller_sku (SKU chưa nối).
@@ -2036,6 +2482,8 @@ export class WarehouseService {
       photoSuspect?: boolean;
       clientEventId?: string | null;
       noPhotoReason?: string | null;
+      document?: ResolvedSupplierDocument; // 06/12/2026 — số phiếu NCC
+      overCapacityBins?: string[]; // 06/12/2026
     },
     session: ClientSession,
   ): Promise<StockReceiptDocument | null> {
@@ -2063,6 +2511,11 @@ export class WarehouseService {
           ocr_extra_line_indexes: r.ocr?.extraOcrLines ?? [],
           ocr_partial_reason: r.ocr?.partialReason ?? null,
           no_photo_reason: r.noPhotoReason ?? null,
+          supplier_document_no: r.document?.documentNo ?? null,
+          supplier_document_key: r.document?.key ?? null,
+          document_no_missing: r.document?.missing ?? false,
+          document_no_mismatch: r.document?.mismatch ?? false,
+          over_capacity_bins: r.overCapacityBins ?? [],
         },
       ],
       { session },
@@ -2094,13 +2547,16 @@ export class WarehouseService {
     const photoCheck = this.receiptOcr ? await this.receiptOcr.checkPhotos(photoUrls) : { suspect: false };
 
     // 1. Tìm dòng tồn cho từng dòng phiếu; gộp các dòng trùng.
-    const perAssignment = new Map<string, { doc: SkuBinAssignmentDocument; quantity: number }>();
+    // 06/12/2026 — dòng `assign_if_missing`: SKU chưa gán vào ô → dòng tồn MỚI, tạo trong transaction.
+    const perAssignment = new Map<string, { doc: SkuBinAssignmentDocument | NewReceiptAssignment; quantity: number; isNew: boolean }>();
+    const pendingNew = new Map<string, NewReceiptAssignment>();
     const labels: string[] = [];
     for (const [index, line] of dto.lines.entries()) {
-      const doc = await this.resolveReceiptLine(warehouse._id, line, index);
+      const resolved = await this.resolveReceiptLine(warehouse._id, line, index, pendingNew);
+      const doc = resolved.doc;
       labels.push(doc.master_sku ?? doc.seller_sku);
       const key = doc._id.toString();
-      const cur = perAssignment.get(key) ?? { doc, quantity: 0 };
+      const cur = perAssignment.get(key) ?? { doc, quantity: 0, isNew: resolved.isNew };
       cur.quantity += line.quantity;
       perAssignment.set(key, cur);
     }
@@ -2112,6 +2568,19 @@ export class WarehouseService {
       perBin.set(key, (perBin.get(key) ?? 0) + quantity);
     }
     const bins = await this.binModel.find({ _id: { $in: [...perBin.keys()].map((id) => new Types.ObjectId(id)) } }).lean();
+    // 06/12/2026 — dòng tự gán ô: ô phải tồn tại và thuộc kho này.
+    for (const { doc, isNew } of perAssignment.values()) {
+      if (!isNew) continue;
+      const bin = bins.find((b) => b._id.toString() === doc.bin_location_id.toString());
+      if (bin?.warehouse_id.toString() !== warehouse._id.toString()) {
+        throw new AppException(
+          WAREHOUSE_ERROR_CODES.BIN_NOT_IN_WAREHOUSE,
+          `Ô nhận "${doc.seller_sku}" không thuộc kho này.`,
+          HttpStatus.BAD_REQUEST,
+          { binLocationId: doc.bin_location_id.toString(), warehouseId },
+        );
+      }
+    }
     const inactive = bins.find((b) => b.is_active === false);
     if (inactive) {
       throw new AppException(WAREHOUSE_ERROR_CODES.BIN_INACTIVE, `Ô "${inactive.bin_code}" đã bị vô hiệu hóa.`, HttpStatus.CONFLICT, { binId: inactive._id.toString() });
@@ -2138,11 +2607,17 @@ export class WarehouseService {
       }
       mastersPerBin.set(key, [...(mastersPerBin.get(key) ?? []), doc.master_sku]);
     }
-    // Sức chứa theo ô; AOFP-368 — giày/dép/túi chặn cứng dù gửi force.
+    // Sức chứa theo ô; AOFP-368 — giày/dép/túi chặn cứng dù gửi force. 06/12/2026 — hàng mềm tối đa +30%.
+    const overCapacityBins: string[] = [];
     for (const bin of bins) {
       const key = bin._id.toString();
-      await this.assertBinCapacity(bin, perBin.get(key) ?? 0, dto.force === true, mastersPerBin.get(key) ?? []);
+      if (await this.assertBinCapacity(bin, perBin.get(key) ?? 0, dto.force === true, mastersPerBin.get(key) ?? [])) {
+        overCapacityBins.push(bin.bin_code);
+      }
     }
+
+    // 2a. 06/12/2026 — nhập lô MỚI vào ô lấy hàng mà khu dự trữ còn cùng mã → hỏi lại (có thể định bổ sung = Chuyển ô).
+    await this.assertReserveNotHolding(warehouse._id, [...perAssignment.values()].map((v) => v.doc), dto.confirm_new_stock === true);
 
     // 2b. 11/11/2026 — đối chiếu với số AI đọc trên phiếu (lệch không chặn, bắt lý do).
     const ocr: ResolvedOcrChecks = this.receiptOcr
@@ -2154,6 +2629,11 @@ export class WarehouseService {
         )
       : { scanId: null, snapshot: null, checks: [], status: 'not_checked' };
 
+    // 2c. 06/12/2026 — số phiếu NCC: bỏ trống thì lấy số AI đọc; cùng NCC + cùng số đã nhập → 409.
+    const supplier = trimOrNull(dto.supplier) ?? ocr.snapshot?.supplier ?? null;
+    const document = resolveSupplierDocument(dto.supplier_document_no, ocr.snapshot?.document_no, supplier);
+    await this.assertDocumentNoUnused(document);
+
     // 3. Ghi.
     const receiptId = new Types.ObjectId();
     const receiptCode = generateLotCode('PN');
@@ -2162,12 +2642,14 @@ export class WarehouseService {
     try {
       receipt = await this.runTx(async (session) => {
         const lines: StockReceiptLine[] = [];
-        for (const { doc, quantity } of perAssignment.values()) {
-          const updated = await this.assignmentModel.findOneAndUpdate(
-            { _id: doc._id },
-            { $inc: { quantity_on_hand: quantity } },
-            { returnDocument: 'after', session },
-          );
+        for (const { doc, quantity, isNew } of perAssignment.values()) {
+          const updated = isNew
+            ? (await this.assignmentModel.create([{ ...(doc as NewReceiptAssignment), quantity_on_hand: quantity }], { session }))[0]
+            : await this.assignmentModel.findOneAndUpdate(
+                { _id: doc._id },
+                { $inc: { quantity_on_hand: quantity } },
+                { returnDocument: 'after', session },
+              );
           if (!updated) {
             throw new AppException(WAREHOUSE_ERROR_CODES.ASSIGNMENT_NOT_FOUND, `Dòng tồn ${doc._id.toString()} vừa bị bỏ gán.`, HttpStatus.CONFLICT);
           }
@@ -2177,8 +2659,9 @@ export class WarehouseService {
         return this.saveReceipt(
           {
             _id: receiptId, receiptCode, warehouseId: warehouse._id, lotCode, receivedAt,
-            supplier: trimOrNull(dto.supplier) ?? ocr.snapshot?.supplier ?? null, note: trimOrNull(dto.note), lines, actorId,
+            supplier, note: trimOrNull(dto.note), lines, actorId,
             documentPhotoUrls: photoUrls, ocr, photoSuspect: photoCheck.suspect, clientEventId: trimOrNull(dto.client_event_id),
+            document, overCapacityBins,
           },
           session,
         );
@@ -2187,9 +2670,12 @@ export class WarehouseService {
       // 2 lần gửi cùng mã chạy song song: lần thua đụng unique index → trả phiếu lần thắng.
       const raced = this.isDuplicateKeyError(error) ? await this.findReceiptByClientEventId(dto.client_event_id) : null;
       if (raced) return raced;
+      // 06/12/2026 — 2 phiếu cùng số phiếu NCC lưu cùng lúc: bên thua đụng unique index → 409 rõ ràng.
+      if (this.isDuplicateKeyError(error)) await this.assertDocumentNoUnused(document);
       throw error;
     }
     if (!receipt) throw new Error('Tạo phiếu nhập không trả về document');
+    await this.notifyOverCapacity(receiptCode, overCapacityBins, receiptId.toString());
     if (ocr.status === 'mismatch' && this.receiptOcr) {
       const diffs = ocr.checks.filter((c) => c.ocr_quantity !== c.quantity);
       await this.receiptOcr.notifyMismatch({
@@ -2219,13 +2705,14 @@ export class WarehouseService {
     warehouseId: Types.ObjectId,
     line: CreateStockReceiptDto['lines'][number],
     index: number,
-  ): Promise<SkuBinAssignmentDocument> {
+    pendingNew = new Map<string, NewReceiptAssignment>(),
+  ): Promise<{ doc: SkuBinAssignmentDocument | NewReceiptAssignment; isNew: boolean }> {
     if (line.assignment_id) {
       const doc = await this.assignmentModel.findOne({ _id: new Types.ObjectId(line.assignment_id), warehouse_id: warehouseId });
       if (!doc) {
         throw new AppException(WAREHOUSE_ERROR_CODES.ASSIGNMENT_NOT_FOUND, `Dòng ${String(index + 1)}: không tìm thấy SKU trên ô trong kho này.`, HttpStatus.NOT_FOUND, { index, assignmentId: line.assignment_id });
       }
-      return doc;
+      return { doc, isNew: false };
     }
     if (!line.bin_location_id || !line.platform || !line.shop_id || !line.seller_sku) {
       throw new AppException(
@@ -2235,29 +2722,52 @@ export class WarehouseService {
         { index },
       );
     }
-    const master = (await resolveMasterSkus(this.mappingModel, line.platform, line.shop_id, [line.seller_sku])).get(line.seller_sku);
+    // 06/12/2026 — như gán SKU vào ô: chưa nối mà trùng đúng mã 1 SKU nội bộ → tính theo SKU nội bộ đó.
+    const master =
+      (await resolveMasterSkus(this.mappingModel, line.platform, line.shop_id, [line.seller_sku])).get(line.seller_sku) ??
+      (line.assign_if_missing === true ? await this.masterByExactCode(line.seller_sku) : undefined);
     const binId = new Types.ObjectId(line.bin_location_id);
     const doc = await this.assignmentModel.findOne(
       master
         ? { warehouse_id: warehouseId, bin_location_id: binId, master_sku: master }
         : { warehouse_id: warehouseId, bin_location_id: binId, platform: line.platform, shop_id: line.shop_id, ...sellerSkuMatch(line.seller_sku), master_sku: null },
     );
-    if (!doc) {
-      throw new AppException(
-        WAREHOUSE_ERROR_CODES.RECEIPT_LINE_NOT_ASSIGNED,
-        `Dòng ${String(index + 1)}: SKU "${line.seller_sku}" chưa được gán vào ô này — gán SKU vào ô trước rồi nhập.`,
-        HttpStatus.UNPROCESSABLE_ENTITY,
-        { index, binLocationId: line.bin_location_id, sellerSku: line.seller_sku },
-      );
+    if (doc) return { doc, isNew: false };
+    // 06/12/2026 — tự gán SKU vào ô trống ngay trong phiếu nhập (lô lớn chia nhiều ô, không chờ Admin gán từng ô).
+    if (line.assign_if_missing === true) {
+      const pendingKey = `${binId.toString()}|${master ? `M:${master}` : `S:${line.platform}|${line.shop_id}|${normalizeSellerSku(line.seller_sku)}`}`;
+      const pending = pendingNew.get(pendingKey);
+      if (pending) return { doc: pending, isNew: true };
+      await this.assertNotInOtherBin(warehouseId, binId, master, line.platform, line.shop_id, line.seller_sku, line.confirm_other_bin === true);
+      const created: NewReceiptAssignment = {
+        _id: new Types.ObjectId(),
+        warehouse_id: warehouseId,
+        bin_location_id: binId,
+        platform: line.platform,
+        shop_id: line.shop_id,
+        seller_sku: line.seller_sku,
+        master_sku: master ?? null,
+      };
+      pendingNew.set(pendingKey, created);
+      return { doc: created, isNew: true };
     }
-    return doc;
+    throw new AppException(
+      WAREHOUSE_ERROR_CODES.RECEIPT_LINE_NOT_ASSIGNED,
+      `Dòng ${String(index + 1)}: SKU "${line.seller_sku}" chưa được gán vào ô này — gán SKU vào ô trước, hoặc gửi assign_if_missing=true để tự gán khi nhập.`,
+      HttpStatus.UNPROCESSABLE_ENTITY,
+      { index, binLocationId: line.bin_location_id, sellerSku: line.seller_sku },
+    );
   }
 
-  async listReceipts(warehouseId: string, limit = 50, ocrStatus?: OcrStatus): Promise<StockReceiptDocument[]> {
+  async listReceipts(warehouseId: string, limit = 50, ocrStatus?: OcrStatus, flagged = false): Promise<StockReceiptDocument[]> {
     if (!this.receiptModel) return [];
     const warehouse = await this.getWarehouse(warehouseId);
+    // 06/12/2026 — flagged: phiếu cần xem lại (thiếu số phiếu NCC, số phiếu khác ảnh, xếp vượt sức chứa).
+    const flaggedFilter = flagged
+      ? { $or: [{ document_no_missing: true }, { document_no_mismatch: true }, { 'over_capacity_bins.0': { $exists: true } }] }
+      : {};
     return this.receiptModel
-      .find({ warehouse_id: warehouse._id, ...(ocrStatus ? { ocr_status: ocrStatus } : {}) })
+      .find({ warehouse_id: warehouse._id, ...(ocrStatus ? { ocr_status: ocrStatus } : {}), ...flaggedFilter })
       .sort({ received_at: -1, _id: -1 })
       .limit(Math.min(200, Math.max(1, limit)));
   }

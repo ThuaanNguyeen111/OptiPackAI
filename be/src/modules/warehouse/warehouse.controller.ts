@@ -1,5 +1,6 @@
 import { BinSuggestionsQueryDto } from './dto/bin-suggestions-query.dto';
-import { AdjustStockDto, MoveAssignmentDto, TransferStockDto } from './dto/stock-operations.dto';
+import { PutawaySuggestionsQueryDto } from './dto/putaway-suggestions-query.dto';
+import { AdjustStockDto, MoveAssignmentDto, SetMinQuantityDto, TransferStockDto } from './dto/stock-operations.dto';
 import {
   Body,
   Controller,
@@ -14,7 +15,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { Types } from 'mongoose';
-import { WarehouseService, PickingListItem, PurgeResult, type BinWithOccupancy } from './warehouse.service';
+import { WarehouseService, PickingListItem, PurgeResult, type BinWithOccupancy, type PutawaySuggestion, type ReplenishmentSuggestion } from './warehouse.service';
 import { ListBinLocationsQueryDto } from './dto/list-bin-locations-query.dto';
 import { CreateWarehouseDto } from './dto/create-warehouse.dto';
 import { CreateZoneDto } from './dto/create-zone.dto';
@@ -103,11 +104,28 @@ interface StockReceiptResponse {
   /** (AOFP-311) Ảnh phiếu rất giống ảnh đã dùng cho lần nhập trước (nghi dùng lại). */
   photoSuspect: boolean;
   ocrStatus: OcrStatus;
-  ocr: { model: string; readAt: Date; supplier: string | null; documentDate: string | null; lines: { index: number; text: string; code: string | null; quantity: number; unit: string | null }[] } | null;
+  ocr: { model: string; readAt: Date; supplier: string | null; documentDate: string | null; documentNo: string | null; lines: { index: number; text: string; code: string | null; quantity: number; unit: string | null }[] } | null;
   ocrChecks: { lineIndex: number; label: string; ocrLineIndex: number; ocrText: string; ocrQuantity: number; quantity: number; mismatchReason: string | null; codeMismatch: boolean }[];
   ocrExtraLineIndexes: number[];
   ocrPartialReason: string | null;
   noPhotoReason: string | null;
+  /** 06/12/2026 — số phiếu NCC (nhân viên nhập, bỏ trống thì số AI đọc). */
+  supplierDocumentNo: string | null;
+  /** Không có số phiếu NCC → phiếu cần Store Owner/Admin xem lại. */
+  documentNoMissing: boolean;
+  /** Số phiếu nhân viên nhập khác số AI đọc trên ảnh. */
+  documentNoMismatch: boolean;
+  /** Mã ô bị xếp vượt sức chứa (hàng mềm, đã xác nhận, tối đa +30%). */
+  overCapacityBins: string[];
+  /** Mã cảnh báo để FE hiện sau khi lưu: DOCUMENT_NO_MISSING | DOCUMENT_NO_MISMATCH | OVER_CAPACITY. */
+  warnings: string[];
+}
+function receiptWarnings(doc: StockReceiptDocument): string[] {
+  const warnings: string[] = [];
+  if (doc.document_no_missing) warnings.push('DOCUMENT_NO_MISSING');
+  if (doc.document_no_mismatch) warnings.push('DOCUMENT_NO_MISMATCH');
+  if (doc.over_capacity_bins.length > 0) warnings.push('OVER_CAPACITY');
+  return warnings;
 }
 function toReceiptResponse(doc: StockReceiptDocument): StockReceiptResponse {
   return {
@@ -140,6 +158,7 @@ function toReceiptResponse(doc: StockReceiptDocument): StockReceiptResponse {
           readAt: doc.ocr.read_at,
           supplier: doc.ocr.supplier,
           documentDate: doc.ocr.document_date,
+          documentNo: doc.ocr.document_no ?? null,
           lines: doc.ocr.lines.map((l, index) => ({ index, text: l.text, code: l.code, quantity: l.quantity, unit: l.unit })),
         }
       : null,
@@ -157,6 +176,12 @@ function toReceiptResponse(doc: StockReceiptDocument): StockReceiptResponse {
     ocrExtraLineIndexes: doc.ocr_extra_line_indexes,
     ocrPartialReason: doc.ocr_partial_reason,
     noPhotoReason: doc.no_photo_reason,
+    // 06/12/2026 — phiếu cũ không có các field này: schema default (null / false / []) khi đọc ra.
+    supplierDocumentNo: doc.supplier_document_no,
+    documentNoMissing: doc.document_no_missing,
+    documentNoMismatch: doc.document_no_mismatch,
+    overCapacityBins: doc.over_capacity_bins,
+    warnings: receiptWarnings(doc),
   };
 }
 
@@ -192,6 +217,8 @@ interface WarehouseZoneResponse {
   zoneName: string;
   description: string;
   isActive: boolean;
+  /** 06/12/2026 — pick = khu lấy hàng; reserve = khu dự trữ. */
+  zoneType: 'pick' | 'reserve';
 }
 function toZoneResponse(doc: WarehouseZoneDocument): WarehouseZoneResponse {
   return {
@@ -201,6 +228,7 @@ function toZoneResponse(doc: WarehouseZoneDocument): WarehouseZoneResponse {
     zoneName: doc.zone_name,
     description: doc.description,
     isActive: doc.is_active !== false, // document cũ (trước K1) không có field -> coi là hoạt động
+    zoneType: doc.zone_type === 'reserve' ? 'reserve' : 'pick', // khu cũ không có field = khu lấy hàng
   };
 }
 
@@ -275,6 +303,8 @@ interface SkuBinAssignmentResponse {
   masterSku: string | null; // K4b — có giá trị = dòng tồn gộp chung theo SKU nội bộ
   /** (14/10/2026) Mã ô, chỉ có ở danh sách tồn theo kho. */
   binCode?: string;
+  /** 06/12/2026 — mức tối thiểu ở ô lấy hàng (null = không theo dõi bổ sung). */
+  minQuantity: number | null;
 }
 function toAssignmentResponse(
   doc: SkuBinAssignmentDocument,
@@ -290,6 +320,7 @@ function toAssignmentResponse(
     quantityOnHand: doc.quantity_on_hand,
     masterSku: doc.master_sku ?? null, // K4b
     ...(binCode ? { binCode } : {}),
+    minQuantity: doc.min_quantity ?? null, // 06/12/2026
   };
 }
 
@@ -323,7 +354,7 @@ export class WarehouseController {
 
   @Post('warehouses')
   @Roles(UserRole.ADMIN)
-  @ApiOperation({ summary: "Tạo kho mới." })
+  @ApiOperation({ summary: "Tạo kho mới.", description: "06/12/2026 — mỗi lúc chỉ 1 kho hoạt động: đang có kho hoạt động thì kho mới tạo ở trạng thái tắt (`isActive: false`), vẫn cấu hình khu/ô được." })
   async createWarehouse(
     @Body() dto: CreateWarehouseDto,
   ): Promise<WarehouseResponse> {
@@ -485,6 +516,8 @@ export class WarehouseController {
       {
         receivedAt: dto.received_at, lotCode: dto.lot_code, clientEventId: dto.client_event_id, // 15/10/2026 — lô hàng; 08/11 — chống ghi trùng
         photoUrls: dto.document_photo_urls, noPhotoReason: dto.no_photo_reason, isAdmin: user.role === UserRole.ADMIN, // AOFP-328
+        supplier: dto.supplier, documentNo: dto.supplier_document_no, // 06/12/2026 — số phiếu NCC
+        confirmNewStock: dto.confirm_new_stock, // 06/12/2026 — khu dự trữ còn cùng mã
       },
     );
     this.warehouseService.notifyStockIn('nhập thêm hàng'); // 22/10/2026
@@ -603,7 +636,7 @@ export class WarehouseController {
   @Roles(UserRole.ADMIN)
   @ApiOperation({
     summary:
-      "Vô hiệu hóa kho (xóa mềm).", description: "Chặn 409 WH_HAS_STOCK nếu còn hàng. Tự vô hiệu hóa toàn bộ khu + kệ bên trong.",
+      "Vô hiệu hóa kho (xóa mềm).", description: "Chặn 409 WH_HAS_STOCK nếu còn hàng; 06/12/2026: 409 WH_HAS_OPEN_GROUPS nếu còn nhóm đơn chưa xuất kho. Tự vô hiệu hóa toàn bộ khu + kệ bên trong.",
   })
   async deactivateWarehouse(
     @Param('warehouseId') warehouseId: string,
@@ -627,7 +660,7 @@ export class WarehouseController {
   @Roles(UserRole.ADMIN)
   @ApiOperation({
     summary:
-      "Kích hoạt lại kho.", description: "CHỈ kho — các khu vẫn tắt, Admin bật lại từng khu.",
+      "Kích hoạt lại kho.", description: "CHỈ kho — các khu vẫn tắt, Admin bật lại từng khu. 06/12/2026: kho khác đang hoạt động → 409 WH_ANOTHER_WAREHOUSE_ACTIVE (mỗi lúc chỉ 1 kho).",
   })
   async reactivateWarehouse(
     @Param('warehouseId') warehouseId: string,
@@ -641,7 +674,7 @@ export class WarehouseController {
   @Roles(UserRole.ADMIN)
   @ApiOperation({
     summary:
-      "Sửa tên/mô tả khu.", description: "KHÔNG sửa được zone_code (đã nằm trong mã kệ in trên nhãn).",
+      "Sửa tên/mô tả/loại khu.", description: "KHÔNG sửa được zone_code (đã nằm trong mã kệ in trên nhãn). 06/12/2026: `zone_type` = pick (khu lấy hàng) | reserve (khu dự trữ).",
   })
   async updateZone(
     @Param('zoneId') zoneId: string,
@@ -765,6 +798,21 @@ export class WarehouseController {
     );
   }
 
+  @Get('warehouses/:warehouseId/putaway-suggestions')
+  @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF)
+  @ApiOperation({
+    summary: "06/12/2026 — Gợi ý chia 1 mã hàng (số lượng lớn) vào nhiều ô.",
+    description:
+      "Ô đang chứa đúng mã này còn chỗ → ô trống đúng danh mục → ô trống chưa đặt danh mục; không gợi ý ô chứa mã khác, không xếp vượt sức chứa. `shortfall` > 0 = kho không đủ chỗ. Dòng có `assignmentId` gửi phiếu nhập bằng `assignment_id`; dòng `assignmentId: null` gửi `bin_location_id` + sàn + shop + SKU + `assign_if_missing: true` + `confirm_other_bin: true`.",
+  })
+  async suggestPutaway(
+    @Param('warehouseId') warehouseId: string,
+    @Query() q: PutawaySuggestionsQueryDto,
+  ): Promise<PutawaySuggestion> {
+    this.assertObjectId(warehouseId, 'warehouseId');
+    return this.warehouseService.suggestPutaway(warehouseId, q);
+  }
+
   @Get('warehouses/:warehouseId/bin-suggestions')
   @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF)
   @ApiOperation({
@@ -853,6 +901,32 @@ export class WarehouseController {
     );
   }
 
+  @Patch('warehouses/:warehouseId/sku-bin-assignments/:assignmentId/min-quantity')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({
+    summary: "06/12/2026 — Đặt mức tối thiểu của mã ở ô lấy hàng.",
+    description: "Tồn ≤ mức này → vào GET .../replenishment-suggestions và báo Warehouse Staff (1 lần, tới khi tồn lên lại). `min_quantity: null` = thôi theo dõi.",
+  })
+  async setMinQuantity(
+    @Param('warehouseId') warehouseId: string,
+    @Param('assignmentId') assignmentId: string,
+    @Body() dto: SetMinQuantityDto,
+  ): Promise<SkuBinAssignmentResponse> {
+    return toAssignmentResponse(await this.warehouseService.setMinQuantity(warehouseId, assignmentId, dto.min_quantity));
+  }
+
+  @Get('warehouses/:warehouseId/replenishment-suggestions')
+  @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF, UserRole.STORE_OWNER)
+  @ApiOperation({
+    summary: "06/12/2026 — Danh sách ô lấy hàng cần bổ sung từ khu dự trữ.",
+    description:
+      "Ô khu lấy hàng có mức tối thiểu mà tồn ≤ mức đó, gấp nhất trước. `sources` = chuyển từ ô dự trữ nào bao nhiêu (lô cũ nhất trước) — thực hiện bằng POST .../sku-bin-assignments/{sources[].assignmentId}/transfer với `to_bin_location_id` = binLocationId. `suggestedQuantity` = 0: khu dự trữ hết mã này, cần nhập từ NCC.",
+  })
+  async replenishmentSuggestions(@Param('warehouseId') warehouseId: string): Promise<ReplenishmentSuggestion[]> {
+    this.assertObjectId(warehouseId, 'warehouseId');
+    return this.warehouseService.replenishmentSuggestions(warehouseId);
+  }
+
   @Delete('warehouses/:warehouseId/sku-bin-assignments/:assignmentId')
   @Roles(UserRole.ADMIN)
   @ApiOperation({
@@ -914,7 +988,7 @@ export class WarehouseController {
   @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF)
   @ApiOperation({
     summary:
-      "Phiếu nhập kho theo LÔ (nhiều SKU, cùng mã lô + ngày nhập).", description: "Lấy hàng/đóng gói trừ lô có ngày nhập CŨ NHẤT trước (FIFO). bắt buộc `document_photo_urls` (ảnh phiếu NCC); gửi `ocr_scan_id` + `lines[].ocr_line_index` để đối chiếu, dòng lệch phải có `mismatch_reason`.",
+      "Phiếu nhập kho theo LÔ (nhiều SKU, cùng mã lô + ngày nhập).", description: "Lấy hàng/đóng gói trừ lô có ngày nhập CŨ NHẤT trước (FIFO). bắt buộc `document_photo_urls` (ảnh phiếu NCC); gửi `ocr_scan_id` + `lines[].ocr_line_index` để đối chiếu, dòng lệch phải có `mismatch_reason`. 06/12/2026: `supplier_document_no` (số phiếu NCC) trùng → 409 WH_RECEIPT_DOCUMENT_REUSED; bỏ trống → vẫn lưu, `warnings` có DOCUMENT_NO_MISSING. Hàng mềm xếp vượt sức chứa tối đa +30% (409 WH_BIN_OVER_CAPACITY_LIMIT).",
   })
   async createReceipt(
     @Param('warehouseId') warehouseId: string,
@@ -929,13 +1003,13 @@ export class WarehouseController {
 
   @Get('warehouses/:warehouseId/receipts')
   @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF, UserRole.STORE_OWNER)
-  @ApiOperation({ summary: "Danh sách phiếu nhập của kho (mới nhất trước).", description: "`?ocr_status=mismatch` = chỉ phiếu lệch số với phiếu NCC." })
+  @ApiOperation({ summary: "Danh sách phiếu nhập của kho (mới nhất trước).", description: "`?ocr_status=mismatch` = chỉ phiếu lệch số với phiếu NCC. `?flagged=true` = phiếu cần xem lại (thiếu/khác số phiếu NCC, xếp vượt sức chứa)." })
   async listReceipts(
     @Param('warehouseId') warehouseId: string,
     @Query() query: ListStockReceiptsQueryDto,
   ): Promise<StockReceiptResponse[]> {
     this.assertObjectId(warehouseId, 'warehouseId');
-    const docs = await this.warehouseService.listReceipts(warehouseId, query.limit ?? 50, query.ocr_status);
+    const docs = await this.warehouseService.listReceipts(warehouseId, query.limit ?? 50, query.ocr_status, query.flagged === 'true');
     return docs.map(toReceiptResponse);
   }
 

@@ -9,6 +9,119 @@
 
 ## 0. Việc FE đang phải làm
 
+> 06/12/2026: các dòng và mục đã xong được thu vào [phụ lục ✅](#phụ-lục--đã-hoàn-thành) cuối file. Phần còn lại của dòng 10, 22, 25 (chuyển món giữa kiện, ngừng riêng 1 sàn, `orders[].explanation`) đã gom vào mục 29.
+
+| # | Việc | Mục | Ước lượng | Trạng thái |
+|---|---|---|---|---|
+| 19 | 🆕 11/11 **Đăng nhập Google trên app mobile** (nhóm mobile làm, web không đổi): nối nút "Tiếp tục với Google" bằng `google_sign_in` → `POST /auth/google/mobile { id_token }`; đăng xuất gửi thêm `push_token` | 16 | Vừa | ☐ Chờ Thuận tạo client Android (SHA-1 từng máy) |
+| 23 | 🆕 14/11 **Phiếu NCC: nhập mù + chống gian lận ảnh + dự phòng AI**: bỏ điền sẵn số từ phiếu (làm ngay), báo "chụp lại", "Không có trên phiếu", "Nhập không đối chiếu", lọc Chưa đối chiếu / Chưa kiểm + nút Đã kiểm, chặn ảnh dùng lại, nhãn nguồn ảnh | 20.1–20.8 | ~1 ngày | 🟡 20.1 ✅ (web đã bỏ điền sẵn số); 20.2, 20.7 làm được ngay (xem 29.2); 20.3–20.6, 20.8 chờ BE (R2, R4, R5, R7 chưa có) |
+| 30 | 🆕 05/12 **In vận đơn chỉ ở màn Đóng gói** (BE AOFP-411): bỏ "Nhãn PDF" / "Nhãn hãng" ở màn Giao hàng, `canPrintLabel` ở Đóng gói chỉ Packaging + Admin | 27 | ~1 giờ | ☐ Chưa làm (Shipping Coordinator bấm nút cũ sẽ bị 403) |
+| 28 | 🆕 06/12 **Kho: lô lớn nhiều mã, số phiếu NCC, trần sức chứa, khu dự trữ, 1 kho hoạt động** (BE xong): màn **Phiếu nhập nhiều dòng** (5.000 quần + 2.000 áo trong 1 phiếu), ô **Số phiếu NCC**, nút **Tự chia ô**, hộp xác nhận vượt sức chứa ghi "tối đa X", chọn **loại khu**, **mức tối thiểu** ô, màn **Cần bổ sung**, hộp hỏi "Hàng mới hay bổ sung", kho mới tạo ở trạng thái tắt, 2 thông báo mới, ảnh phiếu (nút chọn ảnh, HEIC) | 28 | ~2 ngày | ☐ Chưa làm. Không chặn màn cũ: phiếu 1 dòng vẫn chạy; lỗi mới hiện `message` của BE |
+| 29 | 🆕 06/12 **Rà FE ↔ BE**: việc BE đã có mà web còn thiếu — in vận đơn chỉ ở Đóng gói (mục 27 chưa làm), mã lỗi ảnh phiếu, chi tiết phiếu nhập thiếu field, nút đẩy tồn AURELLE, chuyển món giữa kiện, `orders[].explanation`, ngừng riêng 1 sàn | 29 | ~1 ngày | ☐ Chưa làm |
+
+**Quy ước chung** ở đầu file vẫn áp dụng. Chưa bấm thử trên dữ liệu thật — ô nghiệm thu ở phụ lục vẫn là việc của người test.
+
+---
+
+## 16. 🆕 11/11/2026 — Đăng nhập Google trên app mobile (dòng 19)
+
+**Ai làm gì:** Thuận làm phần Google Cloud (mục 9d bước A trong `MOBILE_UPDATE_CHECKLIST.md`) và gửi cho nhóm **client id Web** (`GOOGLE_CLIENT_ID` của BE — không phải secret). Nhóm mobile làm phần app (mục 9d bước B). **Web (`fe/`) không phải sửa gì** — luồng Google web cũ giữ nguyên.
+
+**Mỗi bạn chạy `flutter run` trên máy mình:** chạy `cd mobile/android` → `.\gradlew signingReport`, gửi Thuận dòng `SHA1:` mục `Variant: debug` để thêm vào Google Cloud. Chưa thêm SHA-1 của máy mình thì chọn tài khoản xong sẽ báo `canceled`.
+
+**Việc trong app (`mobile/`):**
+1. `pubspec.yaml`: thêm `google_sign_in: ^7.2.0` → `flutter pub get`.
+2. Khởi tạo 1 lần (VD trong `main.dart` hoặc lúc mở màn đăng nhập): `await GoogleSignIn.instance.initialize(serverClientId: const String.fromEnvironment('GOOGLE_SERVER_CLIENT_ID'));` — chạy app với `--dart-define=GOOGLE_SERVER_CLIENT_ID=<client id Web>`.
+3. `mobile/lib/features/auth/login_screen.dart` (khoảng dòng 331–337): bỏ chữ "(chờ BE)", mở khoá nút. Bấm nút → `final user = await GoogleSignIn.instance.authenticate();` → `final idToken = user.authentication.idToken;` → gọi `POST /auth/google/mobile` body `{ "id_token": idToken }`.
+4. Response **giống hệt `POST /auth/login`** (`access_token`, `refresh_token`, `must_change_password`, `role`) → đi tiếp đúng đường của đăng nhập mật khẩu trong `AuthController` (lưu token, bắt đổi mật khẩu nếu `must_change_password`, bật push).
+5. Bắt lỗi:
+   - `GoogleSignInException` mã `canceled` → không báo gì (người dùng tự đóng), trừ khi vừa chọn tài khoản xong → thường do thiếu SHA-1 máy mình.
+   - `401 AUTH_GOOGLE_ACCOUNT_NOT_REGISTERED` → "Email này chưa có tài khoản OptiPack, liên hệ Admin".
+   - `401 AUTH_GOOGLE_ID_TOKEN_INVALID` / `AUTH_GOOGLE_AUTH_FAILED` → "Đăng nhập Google thất bại, thử lại".
+   - `401 AUTH_ACCOUNT_INACTIVE`, `403 AUTH_PASSWORD_DEADLINE_LOCKED` → cùng câu như đăng nhập mật khẩu.
+6. Đăng xuất: gọi `GoogleSignIn.instance.signOut()` (để lần sau được chọn lại tài khoản) và gửi `push_token` (FCM token hiện tại) trong body `POST /auth/logout` cùng `refresh_token` → BE gỡ máy khỏi push. Đã gửi `push_token` thì không cần gọi thêm `DELETE /notifications/devices/:token`.
+
+**Thử (người test):**
+| # | Làm | Kết quả đúng |
+|---|---|---|
+| 1 | Đăng nhập Google bằng email trùng 1 user đang hoạt động | Vào đúng màn theo role, có push |
+| 2 | Email Google chưa có trong hệ thống | Báo chưa có tài khoản, vẫn ở màn đăng nhập |
+| 3 | Admin vô hiệu hoá user đó, đăng nhập Google lại | Báo tài khoản bị vô hiệu hoá |
+| 4 | Đăng nhập, đăng xuất, Admin giao việc cho user đó | Điện thoại **không** nhận push nữa |
+| 5 | Đăng xuất xong bấm Google lại | Hiện danh sách chọn tài khoản (không tự vào tài khoản cũ) |
+
+## 20. 🆕 14/11/2026 — Phiếu NCC: chống gian lận ảnh, nhập mù, dự phòng khi AI lỗi (dòng 23, 24)
+
+**Vì sao:** mục 18 đã chạy nhưng còn kẽ hở: (1) web **điền sẵn số trên phiếu** vào ô số lượng (`onQuantityFromSlip` trong `ReceiptEvidencePanel.tsx`) → nhân viên bấm lưu là "khớp", không còn kiểm đếm; (2) chụp ảnh bất kỳ / dùng lại ảnh phiếu cũ vẫn qua; (3) AI hỏng thì chưa có đường đi rõ ràng. BE do **Thi** làm theo `STOCK_RECEIPT_OCR_HANDOFF.md` bản 1.1 mục 3 (R1–R9). **Chỉ nối khi BE xong từng việc** (mã R trong cột cuối); trước đó chỉ làm được 20.1.
+
+| # | Màn | Việc FE | BE |
+|---|---|---|---|
+| 20.1 | Khối ảnh phiếu (`ReceiptEvidencePanel`, cả nhập kho và vật liệu) | **Nhập mù:** bỏ `onQuantityFromSlip`, ô số lượng để trống, **không** hiện số trên phiếu trước khi nhân viên nhập số. Sau khi nhập mới hiện bảng Theo phiếu – Đã nhập – Lệch. Vẫn điền sẵn được nhà cung cấp (không ảnh hưởng kiểm đếm) | Không cần (R3) — ✅ xong AOFP-311 |
+| 20.2 | Khối ảnh phiếu | Lỗi `RECEIPT_OCR_NOT_A_SLIP` → báo đỏ "Ảnh không giống phiếu giao hàng, chụp lại", giữ nút chụp / chọn ảnh | R1 |
+| 20.3 | Khối ảnh phiếu | Dòng không tự khớp (lỗi `WH_RECEIPT_LINE_UNMATCHED`) → ô chọn dòng trên phiếu + lựa chọn **"Không có trên phiếu"** (bắt lý do, tính là lệch). Thay phần tự khớp mã đang làm ở web bằng kết quả BE trả | R2 |
+| 20.4 | Khối ảnh phiếu | Quét lỗi ≥ 2 lần hoặc BE báo AI không khả dụng → hiện nút **"Nhập không đối chiếu"** + ô lý do (AI không khả dụng: BE tự điền, chỉ hiện). Câu giải thích: "Ảnh phiếu vẫn được lưu, chủ shop sẽ kiểm lại". Bỏ câu vàng cũ "Vẫn lưu được…" của mục 18.1 | R4 |
+| 20.5 | Chuông thông báo | Loại mới `stock_receipt_unchecked` ("Nhập hàng chưa đối chiếu phiếu") → mở `/app/inventory?view=receipts` (hoặc trang vật liệu), giống `stock_receipt_mismatch` | R4 |
+| 20.6 | Tồn kho → tab **Phiếu nhập**; Vật liệu → Lịch sử | Bộ lọc thêm **Chưa đối chiếu** (`?ocr_status=not_checked`) và **Chưa kiểm** (`?reviewed=false`). Chi tiết phiếu: nút **"Đã kiểm"** (Store Owner, Admin) + ô ghi chú → `POST …/receipts/:receiptId/review`; đã kiểm thì hiện người kiểm, lúc kiểm | R5 |
+| 20.7 | Khối ảnh phiếu | Lỗi `WH_RECEIPT_PHOTO_REUSED` (409) → "Ảnh này đã dùng cho phiếu <mã> — chụp phiếu thật"; phiếu có cờ `photo_suspect` → nhãn cam "Nghi trùng ảnh" ở danh sách + chi tiết | R6 |
+| 20.8 | Mọi chỗ tải ảnh (`ProofPhotoPicker`, `CameraCapture`) | Gửi `source=camera` khi chụp bằng `CameraCapture`, `source=upload` khi chọn file; ảnh trong chi tiết hiện nhãn nhỏ "Chụp trực tiếp" / "Tải từ máy" (chỉ để xem) | R7 |
+| 20.9 | Vận chuyển → Giao thành công (shop tự giao, `ShippingPage`) | Thêm ô **"Quét / nhập mã trên nhãn"** trước khi chụp ảnh (máy quét cầm tay gõ như bàn phím, không cần thư viện mới) → gửi `scanned_code`. Lỗi `SHIP_LABEL_SCAN_MISMATCH` → "Mã nhãn không phải kiện này". Có lựa chọn "Nhãn hỏng, không quét được" + lý do (`scan_skipped_reason`). Ảnh chụp bằng `CameraCapture` có sẵn | R9 |
+
+**Nghiệm thu:** theo `STOCK_RECEIPT_OCR_HANDOFF.md` mục 6 (phiếu mẫu ở `docs/test-data/supplier-slips/` khi Thi xong R10).
+
+## 27. 🆕 05/12/2026 — In vận đơn chỉ ở màn Đóng gói (AOFP-411 BE xong)
+
+BE: `GET /documents/shipping-label/:groupId` (nhãn PDF OptiPack) và `GET /shipments/:id/carrier/label` (nhãn A5 của hãng) **chỉ còn Packaging Staff + Admin**. Shipping Coordinator / Warehouse Staff gọi → 403. Bên đóng gói in và dán nhãn ngay ở bước đóng gói (sau khi điều phối tạo vận đơn).
+
+| # | Màn | Việc FE |
+| --- | --- | --- |
+| 27.1 | Giao hàng (`ShippingPage.tsx`) | Bỏ nút **"Nhãn PDF"** ở thanh dưới và nút **"Nhãn hãng"** trong chi tiết vận đơn (`runCarrier('label')`, `getCarrierLabel`). Giữ "Phiếu bàn giao", "Bảng kê chuyến", nhãn Tiki |
+| 27.2 | Đóng gói (`PackagingWorkbench.tsx` ~dòng 378) | `canPrintLabel` = Packaging Staff hoặc Admin (bỏ Warehouse Staff) cho khớp quyền BE. Giữ thẻ "In vận đơn"; nhóm chưa có vận đơn vẫn hiện "Chờ điều phối tạo vận đơn rồi in lại" |
+| 27.3 | (tuỳ chọn) Đóng gói | Thêm nút "Nhãn hãng (GHN)" cạnh "In vận đơn" nếu muốn in nhãn A5 của GHN: `GET /shipments/:id/carrier/label` → mở `url` |
+
+**Ảnh phiếu NCC (AOFP-400, không cần sửa FE):** ảnh tải lên mà **7 ngày** chưa gắn vào phiếu nào bị BE xoá khỏi Cloudinary (job 03:17 mỗi đêm). Danh sách "Ảnh đã tải lên" vì vậy chỉ còn ảnh chưa quá 7 ngày và ảnh đã làm chứng từ.
+
+## 28. 🆕 06/12/2026 — Kho: lô lớn nhiều mã, số phiếu NCC, trần sức chứa, khu dự trữ, 1 kho hoạt động (dòng 28)
+
+BE: `API_LIST.md` mục 36. Bài toán: 1 lô NCC giao 5.000 quần + 2.000 áo, mỗi ô chỉ chứa vài trăm, 1 ô 1 mã. Web hiện chỉ nhập **1 dòng / phiếu** (`WarehouseInventoryPage.tsx` ~dòng 811 `lines: [{ assignment_id: row.id, ... }]`), nên mã thứ 2 dùng lại ảnh phiếu bị 409 `WH_RECEIPT_PHOTO_REUSED`.
+
+| # | Màn | Việc FE |
+| --- | --- | --- |
+| 28.1 | Tồn kho → nút mới **"Phiếu nhập"** (Warehouse Staff, Admin) | Màn phiếu nhập NHIỀU dòng: 1 bộ ảnh phiếu (`ReceiptEvidencePanel` dùng lại) + bảng dòng (mã SKU, ô, số đếm, dòng trên phiếu, lý do lệch) → `POST .../receipts` **1 lần** cho cả phiếu. Nhập mù giữ như mục 20.1. Mỗi dòng ≤ **10.000** (chặn ở ô nhập; số lớn hơn thì tự tách thành nhiều dòng cùng ô) |
+| 28.2 | Phiếu nhập | Ô **"Số phiếu NCC"** (`supplier_document_no`), điền sẵn từ `documentNo` của `POST /receipt-ocr`, cho sửa. Lỗi 409 `WH_RECEIPT_DOCUMENT_REUSED` → "Phiếu này đã nhập ở phiếu {details.existingReceiptCode} — hàng chuyển từ ô khác thì dùng Chuyển ô". Bỏ trống vẫn lưu được: sau khi lưu đọc `warnings[]` → toast vàng (`DOCUMENT_NO_MISSING`: "Phiếu không có số — chủ shop sẽ kiểm lại"; `DOCUMENT_NO_MISMATCH`: "Số phiếu khác số trên ảnh"; `OVER_CAPACITY`: "Ô {overCapacityBins} đang vượt sức chứa") |
+| 28.3 | Phiếu nhập | Nút **"Tự chia ô"** cạnh mỗi mã: `GET .../putaway-suggestions?platform&shop_id&seller_sku&quantity` → điền sẵn các dòng theo `allocations[]` (nhân viên sửa được). Dòng có `assignmentId` gửi `assignment_id`; dòng `assignmentId = null` (ô trống) gửi `bin_location_id` + `platform` + `shop_id` + `seller_sku` + **`assign_if_missing: true`** + `confirm_other_bin: true`. `shortfall > 0` → báo đỏ "Kho thiếu chỗ cho {shortfall} cái". Nhãn "Khu dự trữ" khi `inReserve` |
+| 28.4 | Mọi chỗ đưa hàng vào ô (phiếu nhập, nhập thêm, gán SKU, chuyển ô) | Hộp xác nhận vượt sức chứa (`WH_BIN_OVER_CAPACITY`) ghi thêm "tối đa {details.maxWithForce}". Mã mới **`WH_BIN_OVER_CAPACITY_LIMIT`** (vượt quá +30%): KHÔNG hiện hộp force, báo "chỉ xếp thêm được {details.remainingWithForce}, phần còn lại chọn ô khác" — thêm vào `describeBinPlacementBlock` (`lib/bin-placement.ts`) như `WH_BIN_OVER_CAPACITY_HARD` |
+| 28.5 | Tồn kho → tab Phiếu nhập | Bộ lọc **"Cần xem lại"** (`?flagged=true`). Danh sách + chi tiết hiện **Số phiếu NCC** (`supplierDocumentNo`) và nhãn "Thiếu số phiếu" / "Số phiếu khác ảnh" / "Vượt sức chứa ô …" |
+| 28.6 | Cấu hình kho → Khu (Admin) | Form tạo / sửa khu thêm **Loại khu**: Khu lấy hàng (`pick`, mặc định) / Khu dự trữ (`reserve`) → `zone_type`. Hiện nhãn "Khu dự trữ" theo `zoneType` |
+| 28.7 | Cấu hình kho → dòng SKU trên ô (Admin) | Ô **"Mức tối thiểu"** (chỉ ô ở khu lấy hàng) → `PATCH .../sku-bin-assignments/:id/min-quantity { min_quantity }` (bỏ trống = `null`). Hiện `minQuantity` trong bảng tồn |
+| 28.8 | Tồn kho → tab mới **"Cần bổ sung"** (Warehouse Staff, Admin; Store Owner chỉ xem) | `GET .../replenishment-suggestions`: mỗi dòng ô lấy hàng (mã, còn/tối thiểu, bổ sung tới) + danh sách `sources[]`. Nút **"Chuyển"** từng nguồn → `POST .../sku-bin-assignments/{sources[].assignmentId}/transfer { to_bin_location_id: binLocationId, quantity }` (dùng lại hộp Chuyển ô, điền sẵn). `suggestedQuantity = 0` → nhãn "Khu dự trữ hết — cần nhập NCC" |
+| 28.9 | Nhập lô mới (phiếu nhập, nhập thêm) | Bắt 409 **`WH_RESERVE_HAS_SAME_SKU`**: hộp 2 nút với nội dung `message` + `details.reserveBins[]` ({binCode, quantity}): **"Hàng mới từ NCC"** → gửi lại kèm `confirm_new_stock: true`; **"Bổ sung từ khu dự trữ"** → đóng phiếu, mở hộp Chuyển ô với ô nguồn là ô dự trữ |
+| 28.10 | Chuông thông báo | 2 loại mới: `bin_over_capacity` ("Phiếu nhập vượt sức chứa ô" → mở tab Phiếu nhập, `relatedEntityId` = id phiếu) và `replenishment_needed` ("Ô lấy hàng cần bổ sung" → mở tab Cần bổ sung). Thêm vào `NOTIFICATION_TYPES` (`types/notifications.ts`) + `lib/notification-nav.ts` |
+| 28.11 | Cấu hình kho → Kho (Admin) | Mỗi lúc chỉ **1 kho hoạt động**. Tạo kho khi đã có kho hoạt động → BE tạo ở trạng thái tắt: báo "Kho mới đang tắt — chuyển hết hàng khỏi kho cũ, tắt kho cũ rồi bật kho này". Bật kho → 409 `WH_ANOTHER_WAREHOUSE_ACTIVE` (hiện `message`, `details.activeWarehouseCode`). Tắt kho → thêm 409 `WH_HAS_OPEN_GROUPS` (`details.openGroups`). Nhãn "Đang hoạt động" cạnh kho đang bật |
+| 28.12 | Khối ảnh phiếu (`ReceiptEvidencePanel.tsx`) | Thêm nút rõ ràng **"Chọn ảnh từ máy"** (hiện chỉ có ô gạch đứt bấm vào mới mở chọn file); đổi tên mục "Ảnh đã tải lên" (dòng ~225) thành "Ảnh phiếu đã tải (7 ngày gần đây)" cho khỏi nhầm là chọn ảnh trên máy. Nhận ảnh HEIC theo đuôi tệp: dòng ~74 lọc `f.type.startsWith('image/')` bỏ mất ảnh `.heic` trên Windows (type rỗng) → thêm `/\.(heic\|heif)$/i.test(f.name)`; `ProofPhotoPicker.tsx` dòng ~37 cũng vậy |
+
+Danh sách lấy hàng: BE tự xếp ô khu lấy hàng trước ô khu dự trữ (không đổi field) — FE không phải sửa. Ảnh minh chứng (`optipack/proof`) không gắn thao tác nào sau 7 ngày bị BE xoá — không cần sửa FE.
+
+## 29. 🆕 06/12/2026 — Rà FE ↔ BE: BE đã có, web còn thiếu (dòng 29)
+
+Đối chiếu route trong controller BE với `fe/src` (`main` 06/12, sau PR #306). Bỏ qua route chỉ dành cho app mobile (`/auth/google/mobile`, `/notifications/devices`, `bins/by-code`), webhook/callback, website AURELLE và route cũ không dùng (`/order-groups/:id/fulfillment/ship|deliver|return`).
+
+| # | Màn | Việc FE |
+| --- | --- | --- |
+| 29.1 | Giao hàng / Đóng gói | **Mục 27 chưa làm:** `ShippingPage.tsx` vẫn còn nút "Nhãn PDF" (~dòng 2480) và "Nhãn hãng" (`runCarrier('label')` ~dòng 2319) — Shipping Coordinator bấm sẽ bị 403. `PackagingWorkbench.tsx` dòng 379 `canPrintLabel` vẫn gồm Warehouse Staff |
+| 29.2 | Khối ảnh phiếu | Mục 20.2 / 20.7 chưa rẽ nhánh theo mã: `WH_RECEIPT_OCR_NOT_A_SLIP` (422) → "Ảnh không giống phiếu giao hàng, chụp lại"; `WH_RECEIPT_PHOTO_REUSED` (409) → hiện `message` của BE ("Ảnh phiếu đã được sử dụng trên phiếu nhập kho khác…") và giữ nút chụp lại; `WH_RECEIPT_OCR_UNAVAILABLE` (503) → "Chưa cấu hình AI đọc phiếu — nhập tay". (20.3–20.6, 20.8 vẫn chờ BE: chưa có `WH_RECEIPT_LINE_UNMATCHED`, `stock_receipt_unchecked`, `reviewed`, `source`) |
+| 29.3 | Chi tiết phiếu nhập | BE đã trả mà web chưa hiện: `ocrPartialReason` + `ocrExtraLineIndexes` (phiếu khớp một phần — dòng trên phiếu chưa gắn), `ocrChecks[].codeMismatch` (mã in trên phiếu khác SKU đã nhập → nhãn cam), `noPhotoReason` (Admin nhập không ảnh) |
+| 29.4 | Kết nối sàn / AURELLE (Admin, Store Owner) | Nút **"Đẩy tồn lên AURELLE ngay"** → `POST /marketplace-writeback/stock/push` (`?force=true` = gửi lại mọi SKU). Hiện chỉ có màn dòng báo trạng thái lỗi (`/admin/writeback/failed`) |
+| 29.5 | Kế hoạch đóng gói (dòng 10 còn lại) | Chuyển món giữa 2 kiện cùng `shareGroup`: `POST /order-groups/:groupId/packing-plan/parcels/:parcelNo/move-item` — web chưa gọi |
+| 29.6 | Thẻ kế hoạch đóng gói (dòng 25 còn lại) | Hiện `orders[].explanation`, tô vàng câu chứa "< 80%" |
+| 29.7 | Product Master (mục 22 còn lại) | Ngừng riêng 1 sàn: `PATCH /product-master/:id/retire { retired: true, only_this: true }` với `id` trong `platforms[]` |
+
+## Phụ lục ✅ — đã hoàn thành
+
+Mỗi khối dưới đây đã xong — bấm vào dòng ✅ để mở lại chi tiết request/response và cách làm cũ.
+
+<details>
+<summary>✅ Bảng việc dòng 1–27 (28/10 → 03/12) — đã xong trên web</summary>
+
 | # | Việc | Mục | Ước lượng | Trạng thái |
 |---|---|---|---|---|
 | 1 | Màn Giao hàng: **điền sẵn 4 ô địa chỉ** từ `GET /shipping/recipients/:groupId` (đơn AURELLE không phải gõ tay), chip **"Địa chỉ mô phỏng #n"** cho đơn bị che, hiện `assumptions` của báo giá | 1 | ~1 giờ | ✅ 09/11 — `ShippingPage` điền sẵn 4 ô từ `GET /shipping/recipients`, chip "Địa chỉ mô phỏng", hiện `assumptions` |
@@ -29,23 +142,20 @@
 | 16 | 🆕 08/11 **Tối ưu tải trang + chuẩn bị mobile**: tách gói theo trang (`React.lazy`, nhất là trang 3D), dừng polling khi tab ẩn, huỷ request cũ khi đổi bộ lọc; (tuỳ chọn) gửi `client_event_id` khi nhập thêm / kiểm kê / chuyển ô và bắt 409 `WH_CLIENT_EVENT_REUSED` | 13 | ~1 ngày | ✅ 13/11 — `React.lazy`, dừng polling khi tab ẩn, `client_event_id` kho (09/11); huỷ request cũ khi đổi bộ lọc: `apiRequest` nhận `signal` + `useAbortPrevious` ở Nhóm đơn, Trả hàng, Lịch sử, Đơn sàn, 2 ô tìm nhóm (bàn đóng gói, gộp/tách). Chưa bấm thử trên trình duyệt |
 | 17 | 🆕 10/11 **Ảnh bằng chứng** (⚠ **chặn**): màn Giao hàng — nút **Giao thành công** của vận đơn **shop tự giao** (không có hãng, gồm hỏa tốc) phải **mở camera chụp ảnh** (máy tính: webcam qua `getUserMedia`; không có camera thì cho chọn ảnh từ máy), gửi `POST /proof-photos` rồi gửi `photo_urls` kèm `POST /shipments/:id/deliver` — thiếu ảnh BE trả 400 `SHP_PROOF_PHOTO_REQUIRED`. Tuỳ chọn: ảnh ở Giao thất bại, Kiểm hàng hoàn, Báo lỗi kiện; hiện ảnh ở lịch sử vận đơn / phiếu trả / sự cố kiện | 14 | ~nửa ngày | ✅ 13/11 — `ProofPhotoPicker` (webcam `CameraCapture` + chọn file, ≤ 3 ảnh, ≤ 10 MB) ở Giao thành công (shop tự giao: khoá nút tới khi có ảnh, bắt `SHP_PROOF_PHOTO_REQUIRED`), Giao thất bại, Kiểm hàng hoàn, Báo lỗi kiện; `uploadProofPhotos` dùng chung. **Còn:** hiện ảnh ở lịch sử vận đơn / phiếu trả / sự cố kiện. Chưa thử với BE thật · ⛔ 01/12/2026 — ảnh không còn bắt buộc (bỏ shop tự giao): gỡ khoá nút Giao thành công, giữ ô ảnh tuỳ chọn (dòng 27, mục 26) |
 | 18 | 🆕 10/11 tối **Thông báo `picking_assigned`** (BE mới): Warehouse Staff được giao lấy hàng 1 nhóm → BE gửi thông báo loại mới `picking_assigned`. Thêm vào `NOTIFICATION_TYPES`, nhãn ("Được giao lấy hàng"), điều hướng khi bấm giống `packing_assigned` (Warehouse → `/app/warehouse?groupId=`). Chưa thêm thì chuông vẫn hiện nhưng nhãn loại hiện mã thô | 15 | ~15 phút | ✅ 13/11 — nhãn "Được giao lấy hàng", bấm mở `/app/warehouse?groupId=` |
-| 19 | 🆕 11/11 **Đăng nhập Google trên app mobile** (nhóm mobile làm, web không đổi): nối nút "Tiếp tục với Google" bằng `google_sign_in` → `POST /auth/google/mobile { id_token }`; đăng xuất gửi thêm `push_token` | 16 | Vừa | ☐ Chờ Thuận tạo client Android (SHA-1 từng máy) |
 | 20 | 🆕 09/11 **Văn phong prompt AI hướng dẫn đóng gói**: khung soạn `guide_style_prompt` + nút "Khôi phục mặc định" ở trang Cài đặt đóng gói | 17 | ~2 giờ | ✅ 13/11 — khung soạn (≤ 4000 ký tự, nhãn "Mặc định") + nút "Khôi phục mặc định" (gửi `null`) trong `PackingSettingsForm`; chỉ gửi khi có sửa |
 | 21 | 🆕 11/11 **Phiếu NCC có ảnh + AI đối chiếu số lượng** (góp ý hội đồng): nhập kho (Phiếu nhập / lô) và nhập thùng / túi / vật tư chèn / mua vật liệu bắt buộc ảnh phiếu, AI đọc phiếu, bảng Theo phiếu – Đã nhập – Lệch, lý do lệch, nhãn Lệch phiếu, lọc phiếu lệch | 18 | ~1 ngày | 🟡 11/11 — Claude đã làm web (`ReceiptEvidencePanel`); chụp bằng webcam ✅ 13/11 (nút "Chụp bằng camera" dùng chung `CameraCapture`, chụp tới 3 ảnh rồi tải + đọc phiếu); **còn** app mobile |
 | 22 | 🆕 11/11 ⚠ **App mobile gọi sai đường sau khi BE thêm tiền tố `/api`** (⚠ **chặn** — mọi màn app báo 404): sửa địa chỉ mặc định trong `mobile/lib/core/config/env.dart` thành `http://10.0.2.2:3000/api`, mọi lệnh `--dart-define=API_BASE_URL=` thêm `/api` | 19 | Nhỏ | ⛔ 16/11 — bỏ: PR #64 (13/11) đưa BE ra `api.optipack.io.vn`, không còn tiền tố `/api`; `env.dart` đã về `http://10.0.2.2:3000` |
-| 23 | 🆕 14/11 **Phiếu NCC: nhập mù + chống gian lận ảnh + dự phòng AI**: bỏ điền sẵn số từ phiếu (làm ngay), báo "chụp lại", "Không có trên phiếu", "Nhập không đối chiếu", lọc Chưa đối chiếu / Chưa kiểm + nút Đã kiểm, chặn ảnh dùng lại, nhãn nguồn ảnh | 20.1–20.8 | ~1 ngày | ☐ 20.1 làm ngay; còn lại chờ BE (Thi, R1–R7) |
 | 24 | 🆕 14/11 **Giao thành công phải quét mã nhãn kiện** (shop tự giao): ô quét / nhập mã + "Nhãn hỏng" có lý do, rồi chụp ảnh | 20.9 | ~2 giờ | ☐ Chờ BE (Thi, R9) · ⛔ 01/12/2026 — **không làm**: bỏ shop tự giao nên bỏ quét nhãn khi giao; BE không nhận `scanned_code` / `scan_skipped_reason` nữa (400) |
 | 25 | 🆕 13/11 **Độ dày quần áo từ GSM + cảnh báo lấp đầy**: form xác nhận hồ sơ Product Master thêm ô **GSM** (`fabric_gsm`, g/m², chỉ hiện với quần áo); với quần áo cho **bỏ trống độ dày** (`height_cm` không bắt buộc, BE tự tính và trả trong `dimension.heightCm`); hiện `warnings[]` của response PUT (vàng, không chặn). Hàng khác bỏ trống độ dày → 422 `PM_HEIGHT_REQUIRED`. Thẻ kế hoạch đóng gói hiện `orders[].explanation` (hiện chưa màn nào hiện), tô vàng câu chứa "< 80%" | — | ~2 giờ | 🟡 19/11 (AOFP-318): phần form xong — ô GSM chỉ hiện với 6 loại quần áo, độ dày quần áo được bỏ trống, lưu xong form ở lại hiện độ dày hệ thống dùng + `warnings[]` (vàng, không chặn) — `CatalogPanels.tsx` `PackagingProfileForm`. Còn: `orders[].explanation` trên thẻ kế hoạch |
 | 26 | 🆕 16/11 **Danh sách xếp theo lớp**: `parcels[].placements[].layer` (BE mới; sát đáy = 1). Cạnh khung 3D hiện danh sách nhóm theo lớp từ đáy lên — mỗi dòng: tên món, vị trí (cm cách thành trái/trước từ `x`,`y`), nhãn "gập đôi" khi `folded`; bấm dòng thì làm sáng món đó trong 3D. Luật xếp chồng (chỉ BE): từ AOFP-345 hàng cứng được nằm trên quần áo. AOFP-345 thêm `foldCount` (2 = gập tư): FE đã hiện nhãn "gập tư" và phát 2 bước gập | — | ~nửa ngày | ✅ Web xong 03/12 (tab "Theo lớp" cạnh khung 3D, màn rộng) |
 | 27 | 🆕 01/12 **Bỏ shop tự giao, hỏa tốc giao qua Ahamove** (⚠ **chặn** — màn Giao hàng đang gửi `shipper_id`, BE giờ trả 400): đổi field `requiresSelfDelivery` → `requiresExpressCarrier`; nhóm hỏa tốc: bỏ ô chọn shipper, hãng cố định Ahamove (bỏ trống hãng cũng được); nhóm thường: bắt chọn hãng; bỏ gọi `GET /shipments/shippers`, `shipper_id=me`; bỏ quét nhãn / ảnh bắt buộc; hiện tài xế Ahamove; 3 mã lỗi mới | 26 | ~nửa ngày | ✅ Web xong 02–03/12 (mobile chưa) |
 
-Không việc nào làm hỏng màn hiện tại: dòng 1 chưa nối thì 4 ô vẫn rỗng và BE vẫn tự lấy địa chỉ của đơn; dòng 2 chưa làm thì khung 3D vẫn hiện cảnh mẫu (nhưng **không đúng kế hoạch** — không nên dùng để minh hoạ "3D bin packing" khi demo).
+</details>
 
-**Cách đối chiếu 28/10:** với từng dòng, tìm route/field/mã lỗi BE trong `fe/src` và kiểm hàm API có màn nào gọi (VD `splitOrderFromGroup` → `GroupOpsPanel.tsx`, `sellerCancelOrder` → `SellerCancelPanel.tsx`, `getPackingBoxSources` → `PackagingWorkbench.tsx`, 4 hàm in PDF → màn kho, `recipientNamesDiffer` khoá "Đóng nhanh"). Chưa bấm thử trên dữ liệu thật — ô nghiệm thu ở phụ lục vẫn là việc của người test.
+<details>
+<summary>✅ Mục 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 21, 22, 23, 24, 25, 26 (28/10 → 03/12) — đã xong trên web (06/12 thu gọn)</summary>
 
----
-
-## 1. 🆕 28/10/2026 — Điền sẵn địa chỉ gửi hãng, địa chỉ mô phỏng cho đơn bị che
+#### 1. 🆕 28/10/2026 — Điền sẵn địa chỉ gửi hãng, địa chỉ mô phỏng cho đơn bị che
 
 **Vấn đề hiện tại:** `ShippingPage.tsx` luôn hiện 4 ô Tỉnh / Phường / Số nhà / SĐT **rỗng**. BE vốn đã tự lấy địa chỉ từ đơn khi các ô này rỗng (chúng chỉ là ô **sửa đè**), nhưng người dùng không thấy BE sẽ gửi gì nên tưởng phải gõ tay — kể cả đơn AURELLE đã có đủ địa chỉ.
 
@@ -92,9 +202,7 @@ Không việc nào làm hỏng màn hiện tại: dòng 1 chưa nối thì 4 ô 
 
 **Kiểm thử tay:** đơn AURELLE → 4 ô tự có địa chỉ khách, báo giá chạy không cần gõ. Đơn Lazada (bật demo) → ô có `47/10 Nguyễn Văn Đậu`, chip "Địa chỉ mô phỏng #10"; mở lại màn vẫn là `#10` (không nhảy số); đơn Lazada thứ 2 (nhóm khác) → `#11` và SĐT khác.
 
----
-
-## 2. Khung 3D dựng theo kế hoạch thật (dòng 2)
+#### 2. Khung 3D dựng theo kế hoạch thật (dòng 2)
 
 > ✅ **30/10/2026 — đã làm** theo [KE_HOACH_3D_HUONG_DAN_DONG_GOI.md](KE_HOACH_3D_HUONG_DAN_DONG_GOI.md): type đọc `placements`, `box.innerMm`, `manualLayout`, `itemProfiles`; bảng file model `fe/src/components/packing/product-models.ts`; hàm thuần `fe/src/utils/packing-layout.ts`; cảnh `fe/src/components/packing/scene/` (dùng clip gấp áo / túi zip có sẵn trong file GLB, ẩn tay / túi nilon / băng keo / nhãn, khít khối `dx×dy×dz`, hàng cứng co đều, nắp thùng gập); viewer có tab kiện + từng bước + câu hướng dẫn; `PackagingWorkbench` tự xin hướng dẫn 1 lần khi `guide` null, tải lại mỗi 3 giây khi kế hoạch đang tính. Đã chụp màn bằng kế hoạch mẫu (BOX-L, 5 món). **Còn phải làm:** thử với kế hoạch thật đã `ready` trên trình duyệt; điền nguồn / giấy phép model trong `fe/public/models/CREDITS.md`. Phần mô tả bên dưới giữ làm lịch sử.
 
@@ -110,13 +218,11 @@ Không việc nào làm hỏng màn hiện tại: dòng 1 chưa nối thì 4 ô 
 
 **Nghiệm thu:** mở 1 kế hoạch có 2 món → khung 3D hiện đúng 2 khối, đúng vị trí so với bảng số đo; kiện `manualLayout: true` → hiện "Kiện nhập tay, không có hình 3D".
 
----
-
-## 3. 🆕 28/10/2026 — Màn lấy hàng cho đơn gộp (dòng 4, 5)
+#### 3. 🆕 28/10/2026 — Màn lấy hàng cho đơn gộp (dòng 4, 5)
 
 **Hiện trạng (31/10):** `WarehousePage.tsx` đã có khay A/B/C + màu theo người nhận, bảng "Khay của nhóm", hộp chọn khay khi SKU thuộc ≥ 2 đơn, banner khác tên, và nút lấy chung nhóm liên kết (`listLinkedOrderGroups` + `getWarehousePickingListForGroups`). Đếm khay chỉ ở FE. Luồng đơn gộp đầy đủ + giới hạn BE: `INTEGRATION_GUIDE_FULFILLMENT.md` **Nghiệp vụ 9**.
 
-### 3.1 Chia khay theo đơn (dòng 4) — chỉ FE
+##### 3.1 Chia khay theo đơn (dòng 4) — chỉ FE
 
 Dữ liệu đã có: mỗi dòng picking list có `order_allocations: [{ order_id, platform_order_id, recipient_name, quantity }]` (tổng = `quantity` của dòng); nhóm có `orders[]` (xếp theo thời gian tạo) và `recipientNamesDiffer`.
 
@@ -129,7 +235,7 @@ Dữ liệu đã có: mỗi dòng picking list có `order_allocations: [{ order_
 
 **Nghiệm thu:** nhóm 2 đơn (A: áo ×2, B: áo ×1 + quần ×1) → bảng khay A=2, B=2; quét áo 3 lần, chọn A, A, B → A ✓, B còn 1; quét quần → không hỏi (chỉ thuộc B) → B ✓; màu khay A ở màn lấy hàng trùng màu kiện của đơn A ở màn đóng gói.
 
-### 3.2 Lấy chung các nhóm cùng người nhận (dòng 5) — BE đã có
+##### 3.2 Lấy chung các nhóm cùng người nhận (dòng 5) — BE đã có
 
 API (quyền **Warehouse Staff**, Admin): `GET /warehouse/:warehouseId/picking-list?group_ids=G1,G2` → mảng dòng như picking list thường, **mỗi dòng có `order_group_id`** (cùng 1 SKU của 2 nhóm là 2 dòng), đã xếp theo thứ tự đi kệ. Danh sách nhóm cùng người nhận: `GET /order-groups/:id/linked` (nhóm có `linkedGroupCount > 0` hoặc `manualLink` khác null).
 
@@ -142,7 +248,7 @@ API (quyền **Warehouse Staff**, Admin): `GET /warehouse/:warehouseId/picking-l
 
 **Nghiệm thu:** 1 nhóm Lazada + 1 nhóm AURELLE liên kết tay → nút lấy chung hiện ở cả 2; danh sách gộp đúng thứ tự kệ; quét món của nhóm AURELLE chỉ trừ nhóm AURELLE; hoàn tất nhóm Lazada khi nhóm AURELLE còn thiếu vẫn thành công.
 
-### 3.3 Khoá "Đóng nhanh" cho nhóm ≥ 2 đơn (dòng 6) — 🆕 tối 28/10
+##### 3.3 Khoá "Đóng nhanh" cho nhóm ≥ 2 đơn (dòng 6) — 🆕 tối 28/10
 
 **BE đổi (AOFP-210):** mỗi đơn có vận đơn riêng, nên món bỏ nhầm sang kiện của đơn kia sẽ lệch sổ khi khách trả hàng. Trước đây chỉ nhóm **khác tên** người nhận mới bị chặn "đóng nhanh"; giờ nhóm còn **≥ 2 đơn hiệu lực** (kể cả cùng tên) cũng bị chặn.
 
@@ -159,9 +265,7 @@ Việc FE (`PackagingWorkbench.tsx`):
 
 **Không cần đổi FE cho G2, G3, G4:** trạng thái giao theo từng đơn là việc BE gửi AURELLE; nhãn PDF do BE in; khoá gộp tính lúc đồng bộ.
 
----
-
-## 4. 🆕 28/10/2026 (khuya) — Bảng điều khiển dùng số thật (dòng 7)
+#### 4. 🆕 28/10/2026 (khuya) — Bảng điều khiển dùng số thật (dòng 7)
 
 **Hiện trạng (`DashboardPage.tsx` trên `main`):** chỉ 4 số là thật (chi phí đóng gói 30 ngày, tiết kiệm bao bì, nhóm đã đóng, % tái sử dụng). Còn lại là số giả: doanh thu hôm nay/tuần (`OWNER_FINANCE_SUMMARY`), doanh thu theo nền tảng có **Shopee, TikTok Shop** (hệ thống không tích hợp 2 sàn này), bảng nhân viên tên giả, 4 cột "Luồng đơn" mã đơn giả, "4m 32s / -12%", "94.7% / SLA 92%" viết cứng trong JSX.
 
@@ -191,9 +295,7 @@ Việc FE (`PackagingWorkbench.tsx`):
 
 **Nghiệm thu:** không còn chữ Shopee/TikTok và không còn số viết cứng trên Bảng điều khiển; đổi bộ lọc 7 ngày ↔ 30 ngày thì số đổi theo; lọc `platform=aurelle` chỉ còn đơn AURELLE; tạo 1 đơn AURELLE mới → `ordersReceived` tăng 1, `actionQueue.awaitingPick` tăng khi nhóm vào hàng chờ lấy; Packaging/Warehouse Staff gọi API → 403.
 
----
-
-## 5. 🆕 29/10/2026 — Đơn hỏa tốc AURELLE, shop tự giao (dòng 8)
+#### 5. 🆕 29/10/2026 — Đơn hỏa tốc AURELLE, shop tự giao (dòng 8)
 
 **Nghiệp vụ:** khách AURELLE chọn "Giao hỏa tốc" (45.000₫, nội thành TP.HCM + Thủ Dầu Một/Thuận An/Dĩ An, đặt 8:00–14:00 T2–T7). Hẹn khách giao trước **giờ đặt + 3 giờ**; kho phải đóng gói xong trước **giờ đặt + 1 giờ**. Shop tự giao (GHN không có dịch vụ 2–3 giờ), người giao là 1 tài khoản **Shipping Coordinator**. Website (AURELLE) đã làm xong phần khách và Admin website; việc dưới đây là FE **OptiPack** (`fe/`). Đơn Lazada đánh dấu hỏa tốc tay không đổi.
 
@@ -212,9 +314,7 @@ Việc FE (`PackagingWorkbench.tsx`):
 
 **Nghiệm thu:** đặt 1 đơn hỏa tốc trên website (8:00–14:00, phường nội thành) → nhóm hiện đầu hàng chờ lấy hàng có đếm ngược; đóng xong → màn Giao hàng chỉ có ô chọn shipper; tài khoản Coordinator khác không bấm được "Giao thành công"; giao xong → website hiện tên + SĐT shipper; để quá giờ hẹn → website hiện "Giao chậm hơn dự kiến" / "Trễ".
 
----
-
-## 6. 🆕 31/10/2026 — Màn quản lý quy tắc gộp đơn (dòng 9)
+#### 6. 🆕 31/10/2026 — Màn quản lý quy tắc gộp đơn (dòng 9)
 
 **Nghiệp vụ:** Admin mô tả bằng câu chữ ("Gộp đơn cùng SĐT và cùng phường, khác tên vẫn gộp"), AI dịch thành quy tắc, Admin xem trước rồi xác nhận. Lúc đồng bộ đơn hệ thống áp quy tắc đã lưu, **không gọi AI**. Tối đa 10 quy tắc, kết hợp với khoá gom cơ bản (`consolidation_key_fields`) theo kiểu **hoặc**. API, body, response: [`INTEGRATION_GUIDE_ORDERS.md` mục 7c](INTEGRATION_GUIDE_ORDERS.md), bảng route `API_LIST.md` mục 28. BE đã xong (AOFP-223); FE chưa làm thì hệ thống chạy y như trước.
 
@@ -231,9 +331,7 @@ Việc FE (`PackagingWorkbench.tsx`):
 
 **Nghiệm thu:** (1) Gõ "Gộp đơn cùng SĐT và cùng phường, khác tên vẫn gộp" → form tích SĐT + Phường; xem trước có số nhóm giảm và ví dụ; lưu → `version` tăng. (2) Đặt 2 đơn AURELLE cùng SĐT, cùng phường, khác tên, khác số nhà → 2 đơn vào chung 1 nhóm. (3) Gõ "gộp đơn cùng tỉnh" → báo không hỗ trợ. (4) Tắt `AI_API_KEY` → nút dịch báo lỗi và hiện quy tắc mẫu. (5) Mở 2 tab cùng lưu → tab sau nhận 409.
 
----
-
-## 7. 🆕 31/10/2026 — Quy chuẩn đóng gói thời trang (dòng 10, AOFP-224)
+#### 7. 🆕 31/10/2026 — Quy chuẩn đóng gói thời trang (dòng 10, AOFP-224)
 
 **Nghiệp vụ:** [`docs/PACKAGING_STANDARD.md`](../docs/PACKAGING_STANDARD.md). Hàng mềm (áo, quần, đầm) không bắt buộc thùng — engine có thể chọn **túi niêm phong** (cước GHN thấp hơn); hàng cứng/dễ vỡ luôn vào thùng; đơn AURELLE cùng người nhận được **đóng chung kiện**. Lazada không đổi.
 
@@ -248,9 +346,7 @@ Việc FE (`PackagingWorkbench.tsx`):
 
 **Nghiệm thu:** bật `mailer_enabled`, seed túi (`npx ts-node scripts/seed-packaging-mailers.ts`) → đơn 1 áo ra 1 túi niêm phong, khung 3D vẽ túi; đặt 2 đơn AURELLE cùng người nhận (cùng nhóm gộp) → 1 kiện chung 2 đơn, 2 phiếu đóng gói, 1 vận đơn GHN, mã vận đơn hiện ở cả 2 đơn trên website.
 
----
-
-## 8. 🆕 05/11/2026 — Bảng so sánh thùng từng kiện (dòng 11)
+#### 8. 🆕 05/11/2026 — Bảng so sánh thùng từng kiện (dòng 11)
 
 **Vấn đề:** màn đóng gói chỉ hiện thùng AI chọn, người dùng không biết vì sao không phải thùng khác.
 
@@ -258,13 +354,13 @@ Việc FE (`PackagingWorkbench.tsx`):
 
 **FE cần làm:** hiện bảng theo đúng thứ tự `rows[]` (đừng sắp lại theo điểm), hiện `summary` và `verdict` nguyên văn, làm mờ dòng `eligible: false`, đặt ⚠ khi `scoresConsistent: false`. Nút "Đổi sang thùng này" (tuỳ chọn) dùng lại route đổi thùng sẵn có.
 
-## 9. 🆕 05/11/2026 — AI hướng dẫn minh bạch + học từ kho (dòng 12)
+#### 9. 🆕 05/11/2026 — AI hướng dẫn minh bạch + học từ kho (dòng 12)
 
 **BE mới:** `plan.catalogStale` / `plan.catalogChanges[]` (danh mục đổi sau lúc tính), `guide.rating` + `guide.examplesUsed`, `POST …/parcels/:parcelNo/guide/rating`, `GET …/parcels/:parcelNo/guide/trace`. Chi tiết: `INTEGRATION_GUIDE_PACKING.md` mục 2.6.1, 2.6.2 và `API_LIST.md`.
 
 **FE cần làm:** (1) banner "Danh mục thùng/vật tư đã đổi sau khi tính" liệt kê `catalogChanges` + nút Tính lại; (2) 👍/👎 dưới hướng dẫn, toast "Đã thêm làm ví dụ mẫu cho AI" khi `savedAsExample`; (3) Admin: nút "Xem dữ liệu gửi AI" hiện `systemPrompt`, `userPayload` (format JSON), `rawResponse`.
 
-## 10. 🆕 31/10/2026 — Tiki: app Inhouse, đơn dropship (dòng 13)
+#### 10. 🆕 31/10/2026 — Tiki: app Inhouse, đơn dropship (dòng 13)
 
 **Nghiệp vụ:** OptiPack nhận đơn Tiki kiểu **dropship** (shop đóng gói, shipper Tiki tới kho lấy hàng, không qua GHN). Đơn về tự động như Lazada. Khi nhóm đơn giữ đủ tồn, BE **tự xác nhận đủ hàng** lên Tiki; sau đó Tiki cấp **nhãn dán ngoài kiện + tem bỏ trong kiện** (HTML). Chi tiết API: `API_LIST.md` mục 29.
 
@@ -280,13 +376,11 @@ Việc FE (`PackagingWorkbench.tsx`):
 
 **Nghiệm thu:** kết nối Tiki → shop `365980` "OptiPackAI Test Shop" hiện ở màn Kết nối sàn; đặt 1 đơn trên Tiki → trong ~1 phút đơn xuất hiện (sàn Tiki), nhóm đơn vào hàng chờ lấy; đủ tồn → chi tiết đơn chuyển "Đã xác nhận"; bấm "In nhãn Tiki" mở được 2 trang nhãn; màn Giao hàng không có ô chọn hãng cho nhóm Tiki.
 
----
-
-## 11. 🆕 08/11/2026 — Đồng bộ đơn vị đo toàn hệ thống (dòng 14)
+#### 11. 🆕 08/11/2026 — Đồng bộ đơn vị đo toàn hệ thống (dòng 14)
 
 **Yêu cầu của cô:** đồng bộ đơn vị đo trên toàn hệ thống. Mọi màn hình, mọi role phải hiển thị cùng một cách.
 
-### 11.0 Quy tắc chung — áp cho mọi màn
+##### 11.0 Quy tắc chung — áp cho mọi màn
 
 | Loại số | Hiển thị | Ví dụ |
 |---|---|---|
@@ -316,7 +410,7 @@ Việc FE (`PackagingWorkbench.tsx`):
 - Lịch sử thao tác.
 - Phiếu PDF.
 
-### 11.1 Danh sách chỗ phải sửa (số dòng theo `main` ngày 06/11)
+##### 11.1 Danh sách chỗ phải sửa (số dòng theo `main` ngày 06/11)
 
 | # | File | Đang ghi | Sửa thành |
 |---|---|---|---|
@@ -340,9 +434,7 @@ Việc FE (`PackagingWorkbench.tsx`):
 - Không còn chữ "mm", "g", "Gram", "Đường kính". Mọi số lẻ dùng dấu phẩy.
 - Tạo thùng lòng 35 × 25 × 12,5 cm, bì 0,15 kg → `GET /packaging/boxes` trả `inner = 350 × 250 × 125` (mm), `tareG = 150`. Mở form sửa thấy lại đúng 35 / 25 / 12,5 và 0,15.
 
----
-
-## 12. 🆕 08/11/2026 — Sắp lại trang Vật liệu đóng gói: bỏ cột trùng, hiện ngưỡng (dòng 15)
+#### 12. 🆕 08/11/2026 — Sắp lại trang Vật liệu đóng gói: bỏ cột trùng, hiện ngưỡng (dòng 15)
 
 **Yêu cầu của cô:** chỉnh lại tab quản lý vật liệu đóng gói cho hợp lý, bỏ các cột trùng lặp và khó hiểu, thêm ngưỡng cho từng vật liệu, có cảnh báo gửi Admin / Warehouse Staff khi vật liệu sắp chạm ngưỡng.
 
@@ -354,7 +446,7 @@ Việc FE (`PackagingWorkbench.tsx`):
 - Sửa ngưỡng: gửi `PATCH /packaging/{boxes|bags|materials}/:id` với `reorder_level`. Các form sửa hiện tại đã có ô này. **Túi niêm phong:** gửi `PATCH /packaging-materials/:code` với `{ "reorder_level": 50 }`.
 - Cảnh báo `low_box_stock` / `low_material_stock` do BE tự gửi vào chuông thông báo. FE chỉ cần hiển thị như các thông báo khác; khi bấm vào thì mở trang này, đúng tab của mã đó (`relatedEntityType` = `packaging_box` / `packaging_material`, `relatedEntityId` = mã).
 
-### Vấn đề trên màn hiện tại (`pages/PackagingMaterialsPage.tsx`, `main` 06/11)
+##### Vấn đề trên màn hiện tại (`pages/PackagingMaterialsPage.tsx`, `main` 06/11)
 
 1. **Cùng một vật liệu hiện ở 2 tab với 2 kiểu số tồn.** BE lưu thùng, vật tư chèn và túi niêm phong chung một bảng (`packaging_materials`). Tab mặc định "Kho tái sử dụng" (`ReuseStockPanel`) liệt kê **cả bảng đó** với các cột Mới / Tái sử dụng / Nội bộ. Tab "Thùng" và tab "Vật liệu chống sốc" lại liệt kê lần nữa các thùng và vật tư đó với cách ghi tồn khác. Người xem không biết tin số nào. Riêng túi niêm phong hiện **chỉ** có ở tab Kho tái sử dụng.
 2. **Thêm thùng ở 2 nơi, 2 đơn vị.** Form "Thêm vật liệu" ở tab Kho tái sử dụng nhập thùng theo cm. Tab Thùng nhập theo mm. Ghi chú trên form còn phải giải thích sự khác nhau này.
@@ -366,7 +458,7 @@ Việc FE (`PackagingWorkbench.tsx`):
    - Nút "Nội bộ" → nên là "Xuất dùng nội bộ".
    - Cột "Đường kính trong (mm)" → xem mục 11.1.
 
-### Bố cục đề xuất
+##### Bố cục đề xuất
 
 | Tab | Cột | Ghi chú |
 |---|---|---|
@@ -386,30 +478,28 @@ Việc FE (`PackagingWorkbench.tsx`):
 - Đặt ngưỡng của một thùng cao hơn số tồn hiện có → dòng đó chuyển sang "Sắp hết".
 - Đóng gói làm tồn tụt xuống bằng hoặc dưới ngưỡng → chuông thông báo nhận cảnh báo; bấm vào thì mở đúng tab, đúng mã. (Người nhận Warehouse Staff: BE đang bổ sung, xem `CLAUDE.md` nhật ký 08/11.)
 
----
-
-## 13. 🆕 08/11/2026 — Tối ưu tải trang, polling và chống ghi trùng thao tác kho (dòng 16)
+#### 13. 🆕 08/11/2026 — Tối ưu tải trang, polling và chống ghi trùng thao tác kho (dòng 16)
 
 **Bối cảnh:** chuẩn bị app mobile, rà lại cả web. BE đã làm phần của BE (AOFP-238, AOFP-239). Phần dưới là việc của FE. Rà trên `main` 08/11.
 
-### 13.1 Tách gói theo trang (ưu tiên cao)
+##### 13.1 Tách gói theo trang (ưu tiên cao)
 
 - Hiện **không có chỗ nào dùng `React.lazy`**. `three` + `@react-three/fiber` (dùng ở `Packing3DBoxViewer.tsx`, `PackingScene.tsx`, `StepCamera.tsx`, `Hero3DCanvas.tsx`) nằm chung gói với mọi trang, nên màn đăng nhập, danh sách đơn cũng phải tải thư viện 3D.
 - Làm: `const PackingPage = lazy(() => import('./pages/...'))` cho các trang có 3D và các trang lớn (kho, đóng gói, vận chuyển), bọc `<Suspense fallback={…}>` ở router. Riêng `Hero3DCanvas` ở trang giới thiệu cũng lazy.
 - Nghiệm thu: `npx vite build` → gói chính nhỏ đi rõ rệt, `three` nằm ở chunk riêng; mở màn đăng nhập không tải chunk 3D (xem tab Network).
 
-### 13.2 Dừng polling khi tab ẩn (ưu tiên trung bình)
+##### 13.2 Dừng polling khi tab ẩn (ưu tiên trung bình)
 
 - 7 file dùng `setInterval` (`useNotifications.ts`, `MfaDisabledNotice.tsx`, `ShippingPage.tsx`, `PackagingWorkbench.tsx`, `useLazadaConnection.ts`, `DirectConnectPanel.tsx`, `ForgotPasswordPage.tsx`), không file nào nghe `visibilitychange`.
 - Làm: khi `document.hidden` thì dừng interval; khi tab hiện lại thì gọi 1 lần ngay rồi chạy lại interval. Gợi ý viết 1 hook dùng chung `usePolling(fn, ms)`.
 - Lợi ích: giảm request khi nhân viên mở nhiều tab, đỡ chạm giới hạn 600 lần/phút theo IP (cả kho chung 1 IP).
 
-### 13.3 Huỷ request cũ khi đổi bộ lọc (ưu tiên thấp)
+##### 13.3 Huỷ request cũ khi đổi bộ lọc (ưu tiên thấp)
 
 - Chỉ 1 file dùng `AbortController`. Đổi bộ lọc nhanh (tab trạng thái nhóm đơn, ô tìm) có thể để kết quả cũ về sau ghi đè kết quả mới.
 - Làm: mỗi lần gọi danh sách tạo `AbortController` mới, huỷ cái trước.
 
-### 13.4 (Tuỳ chọn) Gửi `client_event_id` cho thao tác kho
+##### 13.4 (Tuỳ chọn) Gửi `client_event_id` cho thao tác kho
 
 - BE (AOFP-239) nhận thêm `client_event_id` (chuỗi ≤ 100 ký tự, gợi ý `crypto.randomUUID()`) ở body của 3 route:
   - `POST /warehouse/warehouses/:warehouseId/sku-bin-assignments/:assignmentId/restock`
@@ -420,16 +510,14 @@ Việc FE (`PackagingWorkbench.tsx`):
 - Web: sinh mã 1 lần khi mở form, giữ nguyên khi bấm lại sau lỗi mạng / timeout, tạo mã mới khi mở form lần sau. Không gửi thì BE chạy như cũ.
 - App mobile: **bắt buộc** gửi (hàng đợi ngoại tuyến).
 
-### 13.5 Ghi nhận, chưa cần làm
+##### 13.5 Ghi nhận, chưa cần làm
 
 - Token lưu ở `localStorage` (`auth-storage.ts`): chấp nhận cho đồ án vì BE đã bật `helmet`; nếu sau này thêm nội dung HTML do người dùng nhập thì cần xem lại.
 - Chưa có lớp cache dữ liệu (React Query / SWR). Nếu làm thì giải luôn 13.2, 13.3; việc lớn, để sau.
 
 **Nghiệm thu chung:** build chạy, đăng nhập không tải chunk 3D; để tab ẩn 2 phút không có request polling nào trong Network; nhập thêm hàng, tắt mạng giữa chừng rồi bấm lại không bị cộng 2 lần (khi làm 13.4).
 
----
-
-## 14. 🆕 10/11/2026 — Ảnh bằng chứng (dòng 17)
+#### 14. 🆕 10/11/2026 — Ảnh bằng chứng (dòng 17)
 
 **Vì sao chặn:** từ 10/11 BE bắt vận đơn shop tự giao (vận đơn **không có `carrierCode`**, gồm giao hỏa tốc có shipper) phải có ≥ 1 ảnh khi bấm Giao thành công. FE web hiện gửi `POST /shipments/:id/deliver` không kèm ảnh → nhận 400 `SHP_PROOF_PHOTO_REQUIRED`. Vận đơn hãng mẫu cập nhật tay và route cũ `fulfillment/deliver` không bị ảnh hưởng.
 
@@ -451,7 +539,7 @@ Việc FE (`PackagingWorkbench.tsx`):
 
 Chi tiết + mã lỗi: `API_LIST.md` mục 30.
 
-## 15. 🆕 10/11/2026 tối — Thông báo `picking_assigned` (dòng 18)
+#### 15. 🆕 10/11/2026 tối — Thông báo `picking_assigned` (dòng 18)
 
 BE vừa thêm push cho app mobile (`API_LIST.md` mục 31). Phía web chỉ cần đúng 1 việc:
 
@@ -464,34 +552,7 @@ Thông báo gửi đích danh người được giao (`related_entity_type: orde
 
 **Không cần FE làm:** `POST/DELETE /notifications/devices` (chỉ app mobile dùng), `GET /shipments?shipper_id=` (bộ lọc mới cho app; web tuỳ chọn dùng nếu muốn có tab "Vận đơn của tôi"), sửa Swagger `JWT-auth` (chỉ ảnh hưởng trang `/api/docs`).
 
-## 16. 🆕 11/11/2026 — Đăng nhập Google trên app mobile (dòng 19)
-
-**Ai làm gì:** Thuận làm phần Google Cloud (mục 9d bước A trong `MOBILE_UPDATE_CHECKLIST.md`) và gửi cho nhóm **client id Web** (`GOOGLE_CLIENT_ID` của BE — không phải secret). Nhóm mobile làm phần app (mục 9d bước B). **Web (`fe/`) không phải sửa gì** — luồng Google web cũ giữ nguyên.
-
-**Mỗi bạn chạy `flutter run` trên máy mình:** chạy `cd mobile/android` → `.\gradlew signingReport`, gửi Thuận dòng `SHA1:` mục `Variant: debug` để thêm vào Google Cloud. Chưa thêm SHA-1 của máy mình thì chọn tài khoản xong sẽ báo `canceled`.
-
-**Việc trong app (`mobile/`):**
-1. `pubspec.yaml`: thêm `google_sign_in: ^7.2.0` → `flutter pub get`.
-2. Khởi tạo 1 lần (VD trong `main.dart` hoặc lúc mở màn đăng nhập): `await GoogleSignIn.instance.initialize(serverClientId: const String.fromEnvironment('GOOGLE_SERVER_CLIENT_ID'));` — chạy app với `--dart-define=GOOGLE_SERVER_CLIENT_ID=<client id Web>`.
-3. `mobile/lib/features/auth/login_screen.dart` (khoảng dòng 331–337): bỏ chữ "(chờ BE)", mở khoá nút. Bấm nút → `final user = await GoogleSignIn.instance.authenticate();` → `final idToken = user.authentication.idToken;` → gọi `POST /auth/google/mobile` body `{ "id_token": idToken }`.
-4. Response **giống hệt `POST /auth/login`** (`access_token`, `refresh_token`, `must_change_password`, `role`) → đi tiếp đúng đường của đăng nhập mật khẩu trong `AuthController` (lưu token, bắt đổi mật khẩu nếu `must_change_password`, bật push).
-5. Bắt lỗi:
-   - `GoogleSignInException` mã `canceled` → không báo gì (người dùng tự đóng), trừ khi vừa chọn tài khoản xong → thường do thiếu SHA-1 máy mình.
-   - `401 AUTH_GOOGLE_ACCOUNT_NOT_REGISTERED` → "Email này chưa có tài khoản OptiPack, liên hệ Admin".
-   - `401 AUTH_GOOGLE_ID_TOKEN_INVALID` / `AUTH_GOOGLE_AUTH_FAILED` → "Đăng nhập Google thất bại, thử lại".
-   - `401 AUTH_ACCOUNT_INACTIVE`, `403 AUTH_PASSWORD_DEADLINE_LOCKED` → cùng câu như đăng nhập mật khẩu.
-6. Đăng xuất: gọi `GoogleSignIn.instance.signOut()` (để lần sau được chọn lại tài khoản) và gửi `push_token` (FCM token hiện tại) trong body `POST /auth/logout` cùng `refresh_token` → BE gỡ máy khỏi push. Đã gửi `push_token` thì không cần gọi thêm `DELETE /notifications/devices/:token`.
-
-**Thử (người test):**
-| # | Làm | Kết quả đúng |
-|---|---|---|
-| 1 | Đăng nhập Google bằng email trùng 1 user đang hoạt động | Vào đúng màn theo role, có push |
-| 2 | Email Google chưa có trong hệ thống | Báo chưa có tài khoản, vẫn ở màn đăng nhập |
-| 3 | Admin vô hiệu hoá user đó, đăng nhập Google lại | Báo tài khoản bị vô hiệu hoá |
-| 4 | Đăng nhập, đăng xuất, Admin giao việc cho user đó | Điện thoại **không** nhận push nữa |
-| 5 | Đăng xuất xong bấm Google lại | Hiện danh sách chọn tài khoản (không tự vào tài khoản cũ) |
-
-## 17. 🆕 09/11/2026 — Cấu hình văn phong prompt AI hướng dẫn đóng gói (dòng 20)
+#### 17. 🆕 09/11/2026 — Cấu hình văn phong prompt AI hướng dẫn đóng gói (dòng 20)
 
 **BE xong.** System prompt gửi AI = **phần lõi cố định** (số bước, mỗi câu có SKU, không đổi vị trí, khuôn JSON) + **phần văn phong** Store Owner/Admin sửa được. Lưu chung bản cài đặt đóng gói (có version, lịch sử).
 
@@ -503,9 +564,7 @@ Thông báo gửi đích danh người được giao (`related_entity_type: orde
 
 **Nghiệm thu:** sửa văn phong → viết lại hướng dẫn 1 kiện → `GET …/guide/trace` thấy đoạn mới trong `systemPrompt` → khôi phục mặc định → nhãn "Mặc định" hiện lại.
 
----
-
-## 18. 🆕 11/11/2026 — Phiếu nhà cung cấp có ảnh + AI đối chiếu số lượng (dòng 21)
+#### 18. 🆕 11/11/2026 — Phiếu nhà cung cấp có ảnh + AI đối chiếu số lượng (dòng 21)
 
 **Vì sao:** hội đồng hỏi "phiếu ghi 50 mà nhân viên nhập 48 thì hệ thống có biết không?". BE + web đã làm (AOFP-277, AOFP-278). API: `API_LIST.md` mục 33.
 
@@ -529,9 +588,7 @@ Thông báo gửi đích danh người được giao (`related_entity_type: orde
 
 **Cấu hình cần trước khi thử:** `CLOUDINARY_*` trong `be/.env` (thiếu thì tải ảnh lỗi 503 → **không nhập kho được**), `AI_API_KEY`, `AI_VISION_MODEL`.
 
----
-
-## 19. 🆕 11/11/2026 — App mobile phải gọi qua tiền tố `/api` (dòng 22) ⛔ đã bỏ
+#### 19. 🆕 11/11/2026 — App mobile phải gọi qua tiền tố `/api` (dòng 22) ⛔ đã bỏ
 
 > ⛔ 16/11: không còn áp dụng. BE đã bỏ `app.setGlobalPrefix('api')` (PR #64, chạy ở gốc `api.optipack.io.vn`) → app gọi `http://10.0.2.2:3000` không có `/api`. Giữ mục này chỉ để tra lịch sử.
 
@@ -544,25 +601,7 @@ Thông báo gửi đích danh người được giao (`related_entity_type: orde
 
 **Thử:** trình duyệt trên điện thoại mở `http://<IP máy BE>:3000/api/health` → `"status":"ok"`; app đăng nhập được, vào "Việc của tôi" có dữ liệu; terminal BE không còn log `Cannot POST /auth/...`.
 
-## 20. 🆕 14/11/2026 — Phiếu NCC: chống gian lận ảnh, nhập mù, dự phòng khi AI lỗi (dòng 23, 24)
-
-**Vì sao:** mục 18 đã chạy nhưng còn kẽ hở: (1) web **điền sẵn số trên phiếu** vào ô số lượng (`onQuantityFromSlip` trong `ReceiptEvidencePanel.tsx`) → nhân viên bấm lưu là "khớp", không còn kiểm đếm; (2) chụp ảnh bất kỳ / dùng lại ảnh phiếu cũ vẫn qua; (3) AI hỏng thì chưa có đường đi rõ ràng. BE do **Thi** làm theo `STOCK_RECEIPT_OCR_HANDOFF.md` bản 1.1 mục 3 (R1–R9). **Chỉ nối khi BE xong từng việc** (mã R trong cột cuối); trước đó chỉ làm được 20.1.
-
-| # | Màn | Việc FE | BE |
-|---|---|---|---|
-| 20.1 | Khối ảnh phiếu (`ReceiptEvidencePanel`, cả nhập kho và vật liệu) | **Nhập mù:** bỏ `onQuantityFromSlip`, ô số lượng để trống, **không** hiện số trên phiếu trước khi nhân viên nhập số. Sau khi nhập mới hiện bảng Theo phiếu – Đã nhập – Lệch. Vẫn điền sẵn được nhà cung cấp (không ảnh hưởng kiểm đếm) | Không cần (R3) — ✅ xong AOFP-311 |
-| 20.2 | Khối ảnh phiếu | Lỗi `RECEIPT_OCR_NOT_A_SLIP` → báo đỏ "Ảnh không giống phiếu giao hàng, chụp lại", giữ nút chụp / chọn ảnh | R1 |
-| 20.3 | Khối ảnh phiếu | Dòng không tự khớp (lỗi `WH_RECEIPT_LINE_UNMATCHED`) → ô chọn dòng trên phiếu + lựa chọn **"Không có trên phiếu"** (bắt lý do, tính là lệch). Thay phần tự khớp mã đang làm ở web bằng kết quả BE trả | R2 |
-| 20.4 | Khối ảnh phiếu | Quét lỗi ≥ 2 lần hoặc BE báo AI không khả dụng → hiện nút **"Nhập không đối chiếu"** + ô lý do (AI không khả dụng: BE tự điền, chỉ hiện). Câu giải thích: "Ảnh phiếu vẫn được lưu, chủ shop sẽ kiểm lại". Bỏ câu vàng cũ "Vẫn lưu được…" của mục 18.1 | R4 |
-| 20.5 | Chuông thông báo | Loại mới `stock_receipt_unchecked` ("Nhập hàng chưa đối chiếu phiếu") → mở `/app/inventory?view=receipts` (hoặc trang vật liệu), giống `stock_receipt_mismatch` | R4 |
-| 20.6 | Tồn kho → tab **Phiếu nhập**; Vật liệu → Lịch sử | Bộ lọc thêm **Chưa đối chiếu** (`?ocr_status=not_checked`) và **Chưa kiểm** (`?reviewed=false`). Chi tiết phiếu: nút **"Đã kiểm"** (Store Owner, Admin) + ô ghi chú → `POST …/receipts/:receiptId/review`; đã kiểm thì hiện người kiểm, lúc kiểm | R5 |
-| 20.7 | Khối ảnh phiếu | Lỗi `WH_RECEIPT_PHOTO_REUSED` (409) → "Ảnh này đã dùng cho phiếu <mã> — chụp phiếu thật"; phiếu có cờ `photo_suspect` → nhãn cam "Nghi trùng ảnh" ở danh sách + chi tiết | R6 |
-| 20.8 | Mọi chỗ tải ảnh (`ProofPhotoPicker`, `CameraCapture`) | Gửi `source=camera` khi chụp bằng `CameraCapture`, `source=upload` khi chọn file; ảnh trong chi tiết hiện nhãn nhỏ "Chụp trực tiếp" / "Tải từ máy" (chỉ để xem) | R7 |
-| 20.9 | Vận chuyển → Giao thành công (shop tự giao, `ShippingPage`) | Thêm ô **"Quét / nhập mã trên nhãn"** trước khi chụp ảnh (máy quét cầm tay gõ như bàn phím, không cần thư viện mới) → gửi `scanned_code`. Lỗi `SHIP_LABEL_SCAN_MISMATCH` → "Mã nhãn không phải kiện này". Có lựa chọn "Nhãn hỏng, không quét được" + lý do (`scan_skipped_reason`). Ảnh chụp bằng `CameraCapture` có sẵn | R9 |
-
-**Nghiệm thu:** theo `STOCK_RECEIPT_OCR_HANDOFF.md` mục 6 (phiếu mẫu ở `docs/test-data/supplier-slips/` khi Thi xong R10).
-
-## 21. 🆕 13/11/2026 — Ảnh bằng chứng lúc niêm phong kiện (FE đã làm)
+#### 21. 🆕 13/11/2026 — Ảnh bằng chứng lúc niêm phong kiện (FE đã làm)
 
 Spec: `docs/specs/anh-bang-chung-niem-phong.md`. Ảnh chỉ để người xem, không AI chấm.
 
@@ -571,7 +610,7 @@ Spec: `docs/specs/anh-bang-chung-niem-phong.md`. Ảnh chỉ để người xem,
 - Ảnh hiện ở: kiện đã niêm phong, Lịch sử thao tác, dòng thời gian nhóm đơn (`photoUrls` của mốc `packing.parcel_sealed` / `packing.unseal`), màn kiểm hàng hoàn.
 - App mobile: chưa làm — nếu app có niêm phong kiện thì gửi thêm `photo_urls` như web.
 
-## 22. 🆕 27/11/2026 — Hồ sơ kho dùng chung giữa các sàn (Cấu hình kho → Product Master)
+#### 22. 🆕 27/11/2026 — Hồ sơ kho dùng chung giữa các sàn (Cấu hình kho → Product Master)
 
 > ✅ Web 03/12: 22.1 chip sàn, 22.3 câu xác nhận ghi rõ áp mọi sàn. Chưa làm: ngừng riêng một sàn (`only_this`), bảng `group=false`.
 
@@ -583,7 +622,7 @@ BE đã đổi (không đổi API): cùng 1 hàng bán ở Lazada + AURELLE có 
 | 22.3 | Nút **Ngừng dùng** / **Dùng lại** | Mặc định áp cho MỌI sàn của hàng đó. Muốn ngừng riêng 1 sàn (VD trong Chi tiết): `PATCH /product-master/:id/retire` với `{ retired: true, only_this: true }` và `id` lấy từ `platforms[]` |
 | 22.2 | Nút **Xác nhận số đo** | Sau khi lưu thành công, tải lại danh sách (dòng cùng hàng ở sàn khác cũng chuyển "Đã đo"); có thể hiện toast "Áp dụng cho N dòng cùng hàng" — đếm lại từ danh sách, BE chưa trả số này |
 
-## 23. 🆕 27/11/2026 — Giao thiếu đơn AURELLE chờ khách xác nhận (Đóng gói → tab Thiếu hàng)
+#### 23. 🆕 27/11/2026 — Giao thiếu đơn AURELLE chờ khách xác nhận (Đóng gói → tab Thiếu hàng)
 
 > ✅ Web 03/12: 23.1, 23.2. 23.3 dùng `summary` có sẵn.
 
@@ -595,7 +634,7 @@ BE: bấm **Giao phần có sẵn** mà nhóm có đơn AURELLE bị thiếu →
 | 23.2 | Toast sau khi bấm Giao phần có sẵn | Response có `customerConfirmation` → toast "Đã báo khách, chờ xác nhận tối đa 24 giờ" thay cho "Đã giao phần có sẵn" |
 | 23.3 | Lịch sử thao tác | 3 action mới: `order_group.partial_awaiting_customer`, `order_group.customer_confirmation_resolved`, `order.backordered` (khách được báo "chờ bổ sung hàng" sau Lấy lại khi tồn không đủ) — hiện `summary` như các action khác |
 
-## 24. 🆕 29/11/2026 — Kệ trống theo ô (AOFP-359 BE xong → FE làm AOFP-360)
+#### 24. 🆕 29/11/2026 — Kệ trống theo ô (AOFP-359 BE xong → FE làm AOFP-360)
 
 BE: `GET /warehouse/warehouses/:warehouseId/bin-locations` và `GET /warehouse/zones/:zoneId/bin-locations` mỗi ô trả thêm `assignedSkuCount`, `quantityOnHandTotal`, `occupancy` (`empty` | `in_use` | `full`); lọc `?occupancy=`. `empty` gồm cả ô CHƯA gán SKU và ô gán nhưng tồn 0. Sai giá trị → `400 WH_INVALID_OCCUPANCY`.
 
@@ -604,7 +643,7 @@ BE: `GET /warehouse/warehouses/:warehouseId/bin-locations` và `GET /warehouse/z
 | 24.1 | Bộ lọc Ô trống / đang chứa / đầy | Gọi `?occupancy=empty|in_use|full` thay cho tự suy từ bảng gán SKU (nguyên nhân lỗi #242) |
 | 24.2 | Bảng / sơ đồ ô | Hiện `quantityOnHandTotal` (và `/capacity` nếu có) + màu theo `occupancy` |
 
-## 25. 🆕 30/11/2026 — 1 ô 1 mã SKU + sức chứa cứng giày/dép/túi (AOFP-368 BE xong)
+#### 25. 🆕 30/11/2026 — 1 ô 1 mã SKU + sức chứa cứng giày/dép/túi (AOFP-368 BE xong)
 
 BE: 2 mã lỗi mới ở mọi thao tác đưa hàng vào ô (gán SKU, nhập thêm, phiếu nhập, chuyển ô, sửa gán nhầm, kiểm hoàn). Danh mục có thêm `allowOverCapacity` (GET) / `allow_over_capacity` (POST, PATCH). Chi tiết: `INTEGRATION_GUIDE_WAREHOUSE.md` mục AOFP-368.
 
@@ -614,7 +653,7 @@ BE: 2 mã lỗi mới ở mọi thao tác đưa hàng vào ô (gán SKU, nhập 
 | 25.2 | Cùng các màn trên | Bắt `409 WH_BIN_OVER_CAPACITY_HARD`: báo lỗi, KHÔNG hiện hộp thoại force (khác `WH_BIN_OVER_CAPACITY`); gợi ý chỉ nhập `details.remaining`, phần còn lại sang ô khác |
 | 25.3 | Cấu hình kho → Danh mục (Admin) | Công tắc "Cho xếp vượt sức chứa" (`allow_over_capacity`) ở form tạo/sửa danh mục cấp 2; hiện nhãn "Hàng cứng" khi `allowOverCapacity = false` |
 
-## 26. 🆕 01/12/2026 — Bỏ shop tự giao, hỏa tốc giao qua Ahamove (AOFP-381 → 383, dòng 27)
+#### 26. 🆕 01/12/2026 — Bỏ shop tự giao, hỏa tốc giao qua Ahamove (AOFP-381 → 383, dòng 27)
 
 BE: nhóm hỏa tốc AURELLE (hẹn 3 giờ) giao qua **Ahamove**, nhóm thường qua **GHN**; shop không tự giao nữa. Chi tiết: `AHAMOVE_INTEGRATION_GUIDE.md`, `API_LIST.md` mục 27.
 
@@ -631,9 +670,7 @@ BE: nhóm hỏa tốc AURELLE (hẹn 3 giờ) giao qua **Ahamove**, nhóm thư�
 
 Website AURELLE (Claude đã sửa trong `storefront/`): trang thanh toán gửi thêm số nhà để tính phí hỏa tốc theo quãng đường; câu chữ "shop tự giao" đổi sang Ahamove.
 
-## Phụ lục ✅ — đã hoàn thành
-
-Mỗi khối dưới đây đã xong — bấm vào dòng ✅ để mở lại chi tiết request/response và cách làm cũ.
+</details>
 
 <details>
 <summary>✅ Bảng việc 21–25/10 (dòng 1–30) — 28/30 đã xong (dòng 6 và 30 chuyển lên trên)</summary>

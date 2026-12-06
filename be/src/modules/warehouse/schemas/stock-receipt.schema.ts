@@ -54,6 +54,16 @@ export class StockReceipt {
   @Prop({ type: [Number], default: [] }) ocr_extra_line_indexes!: number[];
   @Prop({ type: String, default: null }) ocr_partial_reason!: string | null;
   @Prop({ type: String, default: null }) no_photo_reason!: string | null;
+  // 06/12/2026 — số phiếu NCC: nhân viên nhập, bỏ trống thì lấy số AI đọc được. Trùng (cùng NCC) → 409.
+  @Prop({ type: String, default: null }) supplier_document_no!: string | null;
+  // Khoá chống trùng = NCC + số phiếu đã chuẩn hoá (bỏ dấu, khoảng trắng, ký tự ngăn cách, chữ HOA).
+  @Prop({ type: String, default: null }) supplier_document_key!: string | null;
+  // Không có số phiếu → vẫn lưu, gắn cờ để Store Owner/Admin xem lại.
+  @Prop({ type: Boolean, default: false }) document_no_missing!: boolean;
+  // Số nhân viên nhập khác số AI đọc trên ảnh phiếu → gắn cờ.
+  @Prop({ type: Boolean, default: false }) document_no_mismatch!: boolean;
+  // Mã các ô bị xếp vượt sức chứa (hàng mềm, đã xác nhận force, tối đa +30%).
+  @Prop({ type: [String], default: [] }) over_capacity_bins!: string[];
   created_at?: Date;
 }
 
@@ -67,3 +77,5 @@ StockReceiptSchema.index({ warehouse_id: 1, ocr_status: 1, received_at: -1 });
 StockReceiptSchema.index({ created_at: -1 });
 // AOFP-328 — gửi lại cùng client_event_id → trả phiếu cũ (phiếu không mã không bị ràng buộc).
 StockReceiptSchema.index({ client_event_id: 1 }, { unique: true, partialFilterExpression: { client_event_id: { $type: 'string' } } });
+// 06/12/2026 — 1 tờ phiếu NCC chỉ nhập 1 lần (phiếu cũ không có số → không bị ràng buộc).
+StockReceiptSchema.index({ supplier_document_key: 1 }, { unique: true, partialFilterExpression: { supplier_document_key: { $type: 'string' } } });

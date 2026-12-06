@@ -85,3 +85,14 @@ export function isOwnProofPhotoUrl(url: string, cloudName: string, folder: Photo
   if (!/^(v\d+\/)?[A-Za-z0-9_\-./]+$/.test(rest) || rest.includes('..')) return false;
   return rest.replace(/^v\d+\//, '').startsWith(`${folder}/`);
 }
+
+/**
+ * 05/12/2026 — public_id Cloudinary suy từ URL ảnh của mình (bỏ `v<số>/` và đuôi file),
+ * dùng khi xoá ảnh rác mà bản ghi chưa lưu public_id. URL lạ / sai thư mục → null.
+ */
+export function publicIdFromUrl(url: string, cloudName: string, folder: PhotoFolder): string | null {
+  if (!isOwnProofPhotoUrl(url, cloudName, folder)) return null;
+  const rest = url.slice(`https://res.cloudinary.com/${cloudName}/image/upload/`.length).replace(/^v\d+\//, '');
+  const id = rest.replace(/\.[A-Za-z0-9]+$/, '');
+  return id.startsWith(`${folder}/`) && id.length > folder.length + 1 ? id : null;
+}

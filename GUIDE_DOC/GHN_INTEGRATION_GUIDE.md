@@ -386,7 +386,7 @@ be/src/modules/carriers/
 | POST | `/shipments` · `/shipments/batch` (🔄 `carrier_code: "GHN"`, tuỳ chọn `to_location`) | Coordinator, Admin | Tạo vận đơn → `awaiting_pickup`, tạo **mỗi kiện 1 đơn GHN** |
 | POST | 🆕 `/shipments/:id/carrier/book` | Coordinator, Admin | Tạo lại ở hãng cho kiện chưa có mã (sau lỗi) |
 | PATCH | 🆕 `/shipments/:id/to-location` | Coordinator, Admin | Sửa địa chỉ gửi GHN rồi tự tạo lại ở hãng |
-| GET | 🆕 `/shipments/:id/carrier/label` | Coordinator, Warehouse, Packaging, Admin | Link in nhãn A5 của GHN |
+| GET | 🆕 `/shipments/:id/carrier/label` | Packaging, Admin (🔄 05/12/2026) | Link in nhãn A5 của GHN |
 | POST | 🆕 `/shipments/:id/carrier/cancel` | Coordinator, Admin | Huỷ ở hãng (chỉ khi chờ lấy hàng) → nhóm đơn về `packed` |
 | POST | 🆕 `/shipments/:id/carrier/sync` | Coordinator, Admin | Đồng bộ trạng thái từ GHN (Order Info) |
 | POST | 🆕 `/shipments/:id/carrier/simulate` | Coordinator, Admin | **[DEMO]** mô phỏng sự kiện GHN, đi chung hàm với webhook |

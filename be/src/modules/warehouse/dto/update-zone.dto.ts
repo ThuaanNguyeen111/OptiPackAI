@@ -1,5 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import { IsIn, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import { ZONE_TYPES, type ZoneType } from '../schemas/warehouse-zone.schema';
 
 /**
  * K1 (26/09/2026) — CHỈ cho sửa tên + mô tả. `zone_code` KHÔNG sửa được:
@@ -19,4 +20,9 @@ export class UpdateZoneDto {
   @IsString()
   @MaxLength(500)
   description?: string;
+
+  @ApiPropertyOptional({ enum: ZONE_TYPES, description: '06/12/2026 — pick = khu lấy hàng; reserve = khu dự trữ.' })
+  @IsOptional()
+  @IsIn(ZONE_TYPES, { message: 'zone_type chỉ nhận pick hoặc reserve' })
+  zone_type?: ZoneType;
 }

@@ -48,6 +48,15 @@ export class SkuBinAssignment {
   @Prop({ type: String, default: null })
   master_sku?: string | null;
 
+  // 06/12/2026 — BỔ SUNG HÀNG: mức tối thiểu của mã ở ô lấy hàng. Tồn ≤ mức này → vào danh sách
+  // "Cần bổ sung" (chuyển từ khu dự trữ sang). null = không theo dõi.
+  @Prop({ type: Number, default: null, min: 0 })
+  min_quantity?: number | null;
+
+  // 06/12/2026 — lần báo "cần bổ sung" gần nhất (không báo lặp); tồn lên trên mức tối thiểu thì xoá.
+  @Prop({ type: Date, default: null })
+  replenish_notified_at?: Date | null;
+
   created_at?: Date;
   updated_at?: Date;
 }

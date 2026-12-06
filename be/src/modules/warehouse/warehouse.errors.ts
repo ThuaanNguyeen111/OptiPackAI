@@ -52,4 +52,14 @@ export const WAREHOUSE_ERROR_CODES = {
   SKU_IN_OTHER_BIN: 'WH_SKU_IN_OTHER_BIN', // 409
   // 08/11/2026 — client_event_id đã dùng cho 1 thao tác kho KHÁC (khác loại hoặc khác dòng tồn)
   CLIENT_EVENT_REUSED: 'WH_CLIENT_EVENT_REUSED', // 409
+  // 06/12/2026 — số phiếu NCC (cùng NCC) đã dùng cho phiếu nhập khác → chặn nhập khống bằng phiếu cũ
+  RECEIPT_DOCUMENT_REUSED: 'WH_RECEIPT_DOCUMENT_REUSED', // 409
+  // 06/12/2026 — hàng mềm xếp vượt sức chứa ô quá 30% (force cũng không qua)
+  BIN_OVER_CAPACITY_LIMIT: 'WH_BIN_OVER_CAPACITY_LIMIT', // 409
+  // 06/12/2026 — mỗi lúc chỉ 1 kho hoạt động: bật kho khi kho khác đang bật
+  ANOTHER_WAREHOUSE_ACTIVE: 'WH_ANOTHER_WAREHOUSE_ACTIVE', // 409
+  // 06/12/2026 — tắt kho khi còn nhóm đơn chưa xuất kho
+  HAS_OPEN_GROUPS: 'WH_HAS_OPEN_GROUPS', // 409
+  // 06/12/2026 — nhập lô MỚI vào ô lấy hàng trong khi khu dự trữ còn cùng mã: phải xác nhận (confirm_new_stock=true)
+  RESERVE_HAS_SAME_SKU: 'WH_RESERVE_HAS_SAME_SKU', // 409
 } as const;

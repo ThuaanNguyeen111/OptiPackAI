@@ -682,7 +682,7 @@ Trả `application/pdf` (font DejaVu nhúng nên đủ tiếng Việt). FE cần
 | Method | Route | Role | Nội dung |
 | ------ | ----- | ---- | -------- |
 | GET | `/documents/packing-slip/:groupId` | Warehouse, Packaging, Store Owner, Admin | Phiếu đóng gói — mỗi đơn 1 trang A5: người nhận, hàng (ô tích), các kiện/thùng, barcode nhóm |
-| GET | `/documents/shipping-label/:groupId` | Shipping, Packaging, Warehouse, Admin | Nhãn 100×150 mm — **mỗi kiện 1 nhãn** (k/n), barcode Code128 + QR mã vận đơn, hãng, ETA. Cần đã có vận đơn |
+| GET | `/documents/shipping-label/:groupId` | Packaging, Admin (🔄 05/12/2026 — chỉ bên đóng gói in) | Nhãn 100×150 mm — **mỗi kiện 1 nhãn** (k/n), barcode Code128 + QR mã vận đơn, hãng, ETA. Cần đã có vận đơn |
 | GET | `/documents/manifest/:tripCode` | Shipping, Store Owner, Admin | Bảng kê chuyến A4 — mọi vận đơn cùng mã chuyến, tổng kiện/cân/cước, chỗ ký giao nhận |
 | GET | 🆕 `/documents/bin-labels/:warehouseId` | Warehouse, Store Owner, Admin | Tem ô kệ 70×40 mm — mã ô + Code128 `bin_code`. Query `zone_id?`, `bin_ids?` (id cách dấu phẩy), `copies?` 1–10. Tối đa 500 tem/lần |
 | GET | 🆕 `/documents/sku-labels` | Warehouse, Packaging, Store Owner, Admin | Tem SKU 50×30 mm — tên + Code128 mã SKU. Query `codes` (cách dấu phẩy), `copies?` 1–50 |
@@ -978,6 +978,26 @@ Mỗi lần nhập hàng tạo **lô** có **ngày nhập kho** (`received_at`).
 - **Thông báo mới** `consolidation_name_mismatch` (warning) → Store Owner, Shipping Coordinator, nhân viên kho đang giữ nhóm — khi đơn gom đến muộn / gộp tay làm nhóm có ≥ 2 tên khác nhau.
 - **Lịch sử** (`activity_logs`, loại `orders`): `order_group.split`, `order_group.merged`, `order_group.recipient_names_differ`.
 - So tên không phân biệt hoa thường, dấu, khoảng trắng; tên có `*` (sàn che) không đem so.
+
+## 36. 🆕 06/12/2026 — Kho: số phiếu NCC, trần sức chứa, chia lô nhiều ô, khu dự trữ, 1 kho hoạt động
+
+| Method | Route | Role | Mô tả |
+| ------ | ----- | ---- | ----- |
+| 🔄 POST | `/warehouse/warehouses/:warehouseId/receipts` | Admin, Warehouse | Thêm `supplier_document_no?` (≤ 60, số phiếu in trên phiếu NCC; bỏ trống = lấy số AI đọc), `confirm_new_stock?`. Mỗi dòng thêm `assign_if_missing?` (SKU chưa gán vào ô → tự gán trong cùng lần lưu) + `confirm_other_bin?`. `quantity` mỗi dòng tối đa **10.000**. Response thêm `supplierDocumentNo`, `documentNoMissing`, `documentNoMismatch`, `overCapacityBins[]`, `warnings[]` (`DOCUMENT_NO_MISSING` / `DOCUMENT_NO_MISMATCH` / `OVER_CAPACITY`), `ocr.documentNo` |
+| 🔄 GET | `/warehouse/warehouses/:warehouseId/receipts?flagged=true` | Admin, Warehouse, Store Owner | Chỉ phiếu cần xem lại: thiếu số phiếu NCC, số phiếu khác ảnh, xếp vượt sức chứa |
+| 🔄 POST | `/warehouse/warehouses/:warehouseId/sku-bin-assignments/:assignmentId/restock` | Admin, Warehouse | Thêm `supplier?`, `supplier_document_no?`, `confirm_new_stock?`; `quantity` ≤ 10.000 |
+| 🔄 POST | `/receipt-ocr` | Admin, Warehouse Staff | Response thêm `documentNo` (số phiếu AI đọc, có thể `null`) |
+| 🆕 GET | `/warehouse/warehouses/:warehouseId/putaway-suggestions?platform&shop_id&seller_sku&quantity` | Admin, Warehouse | Chia 1 mã hàng (lô lớn) vào các ô còn chỗ: khu dự trữ trước → ô đang chứa đúng mã → ô trống đúng danh mục → ô trống chưa đặt danh mục. Không gợi ý ô chứa mã khác, không xếp vượt. Trả `{ masterSku, categoryCode, quantity, allocated, shortfall, allocations[] { binLocationId, binCode, zoneId, assignmentId \| null, currentQuantity, capacity, freeCapacity, quantity, matchesCategory, inReserve } }` |
+| 🆕 GET | `/warehouse/warehouses/:warehouseId/replenishment-suggestions` | Admin, Warehouse, Store Owner | Ô khu lấy hàng có `min_quantity` mà tồn ≤ mức đó, gấp nhất trước: `{ assignmentId, binLocationId, binCode, masterSku, sellerSku, quantityOnHand, minQuantity, targetQuantity, suggestedQuantity, reserveAvailable, sources[] { assignmentId, binLocationId, binCode, quantityOnHand, quantity } }`. Thực hiện bằng `POST .../sku-bin-assignments/{sources[].assignmentId}/transfer` với `to_bin_location_id = binLocationId` |
+| 🆕 PATCH | `/warehouse/warehouses/:warehouseId/sku-bin-assignments/:assignmentId/min-quantity` | Admin | Body `{ min_quantity: number \| null }` (0–100.000, `null` = thôi theo dõi). Dòng tồn trả thêm `minQuantity` |
+| 🔄 POST · PATCH | `/warehouse/warehouses/:warehouseId/zones` · `/warehouse/zones/:zoneId` | Admin | Thêm `zone_type?`: `pick` (khu lấy hàng, mặc định) \| `reserve` (khu dự trữ). Khu trả thêm `zoneType` (khu cũ = `pick`) |
+| 🔄 POST | `/warehouse/warehouses` | Admin | Đang có kho hoạt động → kho mới tạo ở trạng thái **tắt** (`isActive: false`) |
+| 🔄 POST | `/warehouse/warehouses/:warehouseId/reactivate` | Admin | Kho khác đang hoạt động → 409 `WH_ANOTHER_WAREHOUSE_ACTIVE` (mỗi lúc chỉ 1 kho) |
+| 🔄 DELETE | `/warehouse/warehouses/:warehouseId` | Admin | Thêm chặn 409 `WH_HAS_OPEN_GROUPS` khi còn nhóm đơn chưa xuất kho ở kho này |
+
+- **Luật mới:** hàng mềm xếp vượt sức chứa ô tối đa **+30%** (đã xác nhận `force`); hàng cứng vẫn chặn như AOFP-368. Phiếu nhập xếp vượt → báo Store Owner + Admin (`bin_over_capacity`). Ô lấy hàng xuống ≤ mức tối thiểu mà khu dự trữ còn hàng → báo Warehouse Staff (`replenishment_needed`, mỗi ô 1 lần tới khi tồn lên lại). Danh sách lấy hàng ưu tiên ô khu lấy hàng trước ô khu dự trữ. Hàng hoàn về kho không bị trần 30%.
+- **Mã lỗi mới:** `WH_RECEIPT_DOCUMENT_REUSED` (409 — cùng NCC + cùng số phiếu đã nhập; `details.existingReceiptCode`), `WH_BIN_OVER_CAPACITY_LIMIT` (409 — quá sức chứa + 30%, force không qua; `details.maxWithForce`, `remainingWithForce`), `WH_RESERVE_HAS_SAME_SKU` (409 — nhập vào ô lấy hàng mà khu dự trữ còn cùng mã; `details.reserveBins[]`; gửi `confirm_new_stock: true` nếu đúng là hàng mới), `WH_ANOTHER_WAREHOUSE_ACTIVE` (409), `WH_HAS_OPEN_GROUPS` (409). `WH_BIN_OVER_CAPACITY` thêm `details.maxWithForce`. `WH_RECEIPT_LINE_NOT_ASSIGNED` vẫn trả khi dòng không gửi `assign_if_missing`.
+- **Ảnh minh chứng (`optipack/proof`):** ảnh tải lên mà quá 7 ngày không gắn vào thao tác nào (niêm phong, món lỗi, sự kiện vận đơn, kiểm hàng hoàn) bị BE xoá khỏi Cloudinary, giống ảnh phiếu NCC (AOFP-400). Không đổi API.
 
 ## 35. 🆕 13/11/2026 — Cấu hình AI trên web (`/ai-settings`, chỉ Admin)
 
