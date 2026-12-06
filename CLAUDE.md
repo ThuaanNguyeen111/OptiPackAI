@@ -5503,6 +5503,13 @@ Nhóm `…ace3aeba0e`: BOX-LT cắt còn 50×40×10, lấp 12%. Nguyên nhân ch
 - ⚠ Bộ giải coi giá trống / 0 là miễn phí khi so chi phí, nên thùng tạo mới từ web có thể được ưu tiên khi hòa các tiêu chí đứng trước — cần chốt với Thuận / Thi.
 - Kiểm chứng: tsc, eslint, vitest. Chưa xem bằng mắt, chưa thử với BE thật. Commit ở AOFP-390 (issue #288).
 
+## ↪️ Nhật ký 05/12/2026 — Trang Trả hàng chỉ dẫn bước tiếp theo
+
+- **[stated] Việt:** phiếu "Chờ hàng về kho" không thấy bước tiếp theo. Gốc: nhận và kiểm hàng (kể cả thùng) nằm ở màn kho, tab Hoàn hàng; trang Trả hàng không nhắc tới.
+- Thêm khung "Bước tiếp theo" (phiếu `awaiting_receipt` / `received`) và nút "Xác nhận hoàn hàng" (chỉ tài khoản vào được `/app/warehouse`); màn kho nhận `?tab=returns`. BE không đổi.
+- Chưa làm: nút không chọn sẵn phiếu hay mục "Chờ kiểm"; mã thùng hoàn vẫn tự gõ.
+- Kiểm chứng: tsc, eslint 2 file, vitest returns + warehouse 11/11. Chưa xem bằng mắt. Chưa commit.
+
 ## 🗂️ Nhật ký 04–06/12/2026 — Thuận (BE): hỏa tốc test, in vận đơn ở Đóng gói, dọn ảnh Cloudinary, lô lớn nhiều mã, số phiếu NCC, khu dự trữ, 1 kho hoạt động (AOFP-388, 397, 399–408)
 
 **Đã làm (nhánh `feature/thuan_be`, chưa push lúc ghi — Cowork chặn `git push`, Thuận tự push):**

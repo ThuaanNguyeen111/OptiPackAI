@@ -56,7 +56,9 @@ else else
   end
   Svc -> PM : recoverFromReturn(returnRequest)
   Svc -> RR : update(status = closed, inspection)
-  Svc -> OG : update(fulfillmentStatus = canceled)
+  opt whole-group return
+    Svc -> OG : update(fulfillmentStatus = returned)
+  end
   opt exchange
     Svc -> Svc : createReplacement(returnRequest)
   end

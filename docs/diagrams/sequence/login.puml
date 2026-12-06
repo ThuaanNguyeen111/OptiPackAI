@@ -29,7 +29,11 @@ Auth -> User : findOne(email)
 User --> Auth : user
 Auth -> Auth : validateCredentials()
 
-alt invalid credentials, locked or inactive account
+alt account locked
+  Auth -> Log : create(loginAuditLog)
+  Auth --> Ctrl : 403 Forbidden
+  Ctrl --> UI : 403 Forbidden
+else invalid credentials or inactive account
   Auth -> User : update(failedLoginAttempts)
   Auth -> Log : create(loginAuditLog)
   Auth --> Ctrl : 401 Unauthorized
