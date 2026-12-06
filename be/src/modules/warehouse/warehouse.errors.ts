@@ -64,4 +64,10 @@ export const WAREHOUSE_ERROR_CODES = {
   RESERVE_HAS_SAME_SKU: 'WH_RESERVE_HAS_SAME_SKU', // 409
   // 07/12/2026 (10.14) — route tạo ô hàng loạt kiểu cũ đã khoá
   LEGACY_BIN_GENERATE_RETIRED: 'WH_LEGACY_BIN_GENERATE_RETIRED', // 410
+  // 07/12/2026 (10.7) — luật mức tối thiểu ↔ sức chứa ô
+  MIN_NEEDS_CAPACITY: 'WH_MIN_NEEDS_CAPACITY', // 409 — ô chưa có sức chứa
+  MIN_NOT_BELOW_CAPACITY: 'WH_MIN_NOT_BELOW_CAPACITY', // 400 — mức ≥ sức chứa
+  MIN_IN_RESERVE_ZONE: 'WH_MIN_IN_RESERVE_ZONE', // 409 — ô khu dự trữ
+  CAPACITY_NOT_ABOVE_MIN: 'WH_CAPACITY_NOT_ABOVE_MIN', // 409 — hạ/xoá sức chứa khi ô còn mức
+  ZONE_HAS_MIN_LEVELS: 'WH_ZONE_HAS_MIN_LEVELS', // 409 — đổi khu sang dự trữ khi còn ô đặt mức
 } as const;

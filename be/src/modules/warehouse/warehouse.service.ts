@@ -1145,6 +1145,28 @@ export class WarehouseService {
     return this.getWarehouse(warehouseId);
   }
 
+  /**
+   * 07/12/2026 (10.7 luật e) — đổi khu sang dự trữ khi ô trong khu còn đặt mức tối thiểu → chặn
+   * (khu dự trữ không có mức, luật c). VD khu KA còn ô KA-1 mức 20 → bỏ mức ở KA-1 trước rồi mới đổi.
+   */
+  private async assertZoneHasNoMinLevels(zone: WarehouseZoneDocument): Promise<void> {
+    const binIds = (await this.binModel.find({ zone_id: zone._id }).select('_id').lean()).map((b) => b._id);
+    if (binIds.length === 0) return;
+    const withMin = await this.assignmentModel
+      .find({ bin_location_id: { $in: binIds }, min_quantity: { $ne: null } })
+      .select('bin_location_id')
+      .lean();
+    if (withMin.length === 0) return;
+    const bins = await this.binModel.find({ _id: { $in: withMin.map((r) => r.bin_location_id) } }).select('bin_code').lean();
+    const binCodes = bins.map((b) => b.bin_code).sort();
+    throw new AppException(
+      WAREHOUSE_ERROR_CODES.ZONE_HAS_MIN_LEVELS,
+      `Khu "${zone.zone_code}" còn ${String(binCodes.length)} ô đặt mức tối thiểu (${binCodes.slice(0, 5).join(', ')}${binCodes.length > 5 ? '…' : ''}) — xoá mức tối thiểu ở các ô này trước khi đổi sang khu dự trữ.`,
+      HttpStatus.CONFLICT,
+      { zoneId: zone._id.toString(), zoneCode: zone.zone_code, binCodes },
+    );
+  }
+
   async updateZone(zoneId: string, dto: UpdateZoneDto): Promise<WarehouseZoneDocument> {
     if (dto.zone_name === undefined && dto.description === undefined && dto.zone_type === undefined) {
       throw new AppException(
@@ -1153,7 +1175,8 @@ export class WarehouseService {
         HttpStatus.BAD_REQUEST,
       );
     }
-    await this.assertZoneExists(zoneId);
+    const zone = await this.assertZoneExists(zoneId);
+    if (dto.zone_type === 'reserve' && zone.zone_type !== 'reserve') await this.assertZoneHasNoMinLevels(zone);
     const updated = await this.zoneModel.findByIdAndUpdate(
       zoneId,
       {
@@ -1595,6 +1618,33 @@ export class WarehouseService {
     return this.binModel.find({ zone_id: zone._id, aisle: dto.aisle, side: dto.side, rack: dto.bay, layout_version: 2 }).sort({ pick_sequence: 1 });
   }
 
+  /**
+   * 07/12/2026 (10.7 luật d) — không hạ sức chứa xuống ≤ mức tối thiểu đang đặt trong ô, và không xoá
+   * sức chứa khi ô còn mức (luật a). VD ô sức chứa 50, mức 20 → sửa sức chứa 15 bị chặn; muốn hạ thì
+   * hạ mức trước.
+   */
+  private async assertCapacityAboveMinLevels(bin: BinLocationDocument, capacity: number | null): Promise<void> {
+    const withMin = await this.assignmentModel
+      .find({ bin_location_id: bin._id, min_quantity: { $ne: null } })
+      .select('seller_sku master_sku min_quantity')
+      .lean();
+    const highest = withMin.reduce((m, r) => Math.max(m, r.min_quantity ?? 0), 0);
+    if (withMin.length === 0 || (capacity !== null && capacity > highest)) return;
+    throw new AppException(
+      WAREHOUSE_ERROR_CODES.CAPACITY_NOT_ABOVE_MIN,
+      capacity === null
+        ? `Ô "${bin.bin_code}" đang đặt mức tối thiểu ${String(highest)} — không bỏ sức chứa được. Xoá mức tối thiểu trước.`
+        : `Sức chứa mới (${String(capacity)}) phải lớn hơn mức tối thiểu đang đặt trong ô "${bin.bin_code}" (${String(highest)}). Hạ mức tối thiểu trước.`,
+      HttpStatus.CONFLICT,
+      {
+        binId: bin._id.toString(),
+        binCode: bin.bin_code,
+        capacity,
+        minLevels: withMin.map((r) => ({ assignmentId: r._id.toString(), sku: r.master_sku ?? r.seller_sku, minQuantity: r.min_quantity })),
+      },
+    );
+  }
+
   /** Sửa sức chứa + thuộc tính đăng ký của 1 ô (thiếu chức năng Sửa kệ từ K1). */
   async updateBin(binId: string, dto: UpdateBinDto): Promise<BinLocationDocument> {
     const bin = await this.assertBinExists(binId);
@@ -1605,6 +1655,7 @@ export class WarehouseService {
         const current = await this.countStockUnits({ bin_location_id: bin._id });
         if (current > dto.capacity) this.throwOverCapacity(bin.bin_code, dto.capacity, current, 0);
       }
+      await this.assertCapacityAboveMinLevels(bin, dto.capacity);
       set.capacity = dto.capacity;
     }
 
@@ -1730,9 +1781,45 @@ export class WarehouseService {
     }
   }
 
+  /**
+   * 07/12/2026 (10.7) — mức tối thiểu chỉ có nghĩa khi so được với sức chứa ô:
+   * (c) ô khu dự trữ không đặt mức (khu dự trữ là nơi lấy hàng đi bổ sung, không cần bổ sung);
+   * (a) ô phải có sức chứa; (b) mức < sức chứa. VD ô KA-1 sức chứa 50, đặt mức 80 → chặn, vì ô
+   * đầy cũng chỉ 50 ≤ 80 → ngày nào cũng báo "cần bổ sung".
+   */
+  private async assertMinQuantityFitsBin(binId: string, minQuantity: number): Promise<void> {
+    const bin = await this.assertBinExists(binId);
+    const zone = await this.zoneModel.findById(bin.zone_id).select('zone_code zone_type').lean();
+    if (zone?.zone_type === 'reserve') {
+      throw new AppException(
+        WAREHOUSE_ERROR_CODES.MIN_IN_RESERVE_ZONE,
+        `Ô "${bin.bin_code}" thuộc khu dự trữ — khu dự trữ không đặt mức tối thiểu (chỉ đặt cho ô khu lấy hàng).`,
+        HttpStatus.CONFLICT,
+        { binId, binCode: bin.bin_code, zoneCode: zone.zone_code },
+      );
+    }
+    if (typeof bin.capacity !== 'number') {
+      throw new AppException(
+        WAREHOUSE_ERROR_CODES.MIN_NEEDS_CAPACITY,
+        `Ô "${bin.bin_code}" chưa có sức chứa — đặt sức chứa cho ô trước rồi mới đặt mức tối thiểu.`,
+        HttpStatus.CONFLICT,
+        { binId, binCode: bin.bin_code },
+      );
+    }
+    if (minQuantity >= bin.capacity) {
+      throw new AppException(
+        WAREHOUSE_ERROR_CODES.MIN_NOT_BELOW_CAPACITY,
+        `Mức tối thiểu (${String(minQuantity)}) phải nhỏ hơn sức chứa ô "${bin.bin_code}" (${String(bin.capacity)}).`,
+        HttpStatus.BAD_REQUEST,
+        { binId, binCode: bin.bin_code, capacity: bin.capacity, minQuantity },
+      );
+    }
+  }
+
   /** 06/12/2026 — Admin đặt mức tối thiểu của mã ở ô lấy hàng (null = thôi theo dõi). */
   async setMinQuantity(warehouseId: string, assignmentId: string, minQuantity: number | null): Promise<SkuBinAssignmentDocument> {
     const a = await this.getAssignmentInWarehouse(warehouseId, assignmentId);
+    if (minQuantity !== null) await this.assertMinQuantityFitsBin(a.bin_location_id.toString(), minQuantity);
     const updated = await this.assignmentModel.findOneAndUpdate(
       { _id: a._id },
       { $set: { min_quantity: minQuantity, replenish_notified_at: null } },

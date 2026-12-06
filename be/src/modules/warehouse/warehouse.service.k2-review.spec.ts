@@ -13,7 +13,7 @@ describe('WarehouseService — rà soát K2', () => {
   let binModel: { findById: jest.Mock; updateOne: jest.Mock; bulkWrite: jest.Mock };
   let zoneModel: { findById: jest.Mock };
   let warehouseModel: { findById: jest.Mock };
-  let assignmentModel: { aggregate: jest.Mock };
+  let assignmentModel: { aggregate: jest.Mock; find: jest.Mock };
   let categoriesService: { getActiveLevel2: jest.Mock };
   let service: WarehouseService;
 
@@ -21,7 +21,8 @@ describe('WarehouseService — rà soát K2', () => {
     binModel = { findById: jest.fn(), updateOne: jest.fn().mockResolvedValue({}), bulkWrite: jest.fn() };
     zoneModel = { findById: jest.fn() };
     warehouseModel = { findById: jest.fn().mockResolvedValue({ _id: warehouseId, warehouse_code: 'WH-01', is_active: true }) };
-    assignmentModel = { aggregate: jest.fn() };
+    // 10.7 — sửa sức chứa đọc mức tối thiểu trong ô (ở đây: chưa đặt mức nào)
+    assignmentModel = { aggregate: jest.fn(), find: jest.fn(() => ({ select: () => ({ lean: () => Promise.resolve([]) }) })) };
     categoriesService = { getActiveLevel2: jest.fn().mockResolvedValue({ code: 'ATHUN', size_scale: ['S', 'M', 'L'] }) };
     service = new WarehouseService(
       warehouseModel as never, zoneModel as never, binModel as never, assignmentModel as never,
