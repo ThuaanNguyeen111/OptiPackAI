@@ -83,7 +83,7 @@ describe('Dọn ảnh minh chứng rác (optipack/proof) — 06/12/2026', () => 
     const { service } = build(rows);
     const r = await service.cleanupUnusedProofPhotos(NOW);
     expect(r).toEqual({ checked: 1, deleted: 1, skippedReferenced: 0, failed: 0 });
-    expect(mockedAxios.post).toHaveBeenCalledTimes(1);
+    expect(mockedAxios.post.mock.calls).toHaveLength(1);
     const body = String(mockedAxios.post.mock.calls[0]?.[1]);
     expect(body).toContain('public_id=optipack%2Fproof%2Fold');
     expect(rows.map((x) => x.url)).toEqual([`${base}fresh.jpg`]);
@@ -95,7 +95,7 @@ describe('Dọn ảnh minh chứng rác (optipack/proof) — 06/12/2026', () => 
     const { service, fields } = build(rows, { 'packing_plans.parcels.seal_photo_urls': [used.url] });
     const r = await service.cleanupUnusedProofPhotos(NOW);
     expect(r).toEqual({ checked: 1, deleted: 0, skippedReferenced: 1, failed: 0 });
-    expect(mockedAxios.post).not.toHaveBeenCalled();
+    expect(mockedAxios.post.mock.calls).toHaveLength(0);
     expect(rows).toHaveLength(0);
     expect(fields).toEqual(
       expect.arrayContaining([
