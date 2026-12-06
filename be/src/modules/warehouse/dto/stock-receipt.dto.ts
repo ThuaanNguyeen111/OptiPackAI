@@ -13,6 +13,7 @@ import {
   IsOptional,
   IsString,
   Matches,
+  Max,
   MaxLength,
   Min,
   ValidateNested,
@@ -20,6 +21,9 @@ import {
 import { MarketplacePlatform } from '../../marketplace-integration/enums/platform.enum';
 import { IsReceiptPhotoUrls } from '../../proof-photos/is-proof-photo-urls.decorator';
 import { OCR_STATUSES, type OcrStatus } from '../../receipt-ocr/schemas/receipt-ocr-scan.schema';
+
+/** 06/12/2026 — số lượng tối đa của 1 dòng phiếu nhập / 1 lần nhập thêm. */
+export const MAX_RECEIPT_LINE_QUANTITY = 10_000;
 
 /**
  * 1 dòng phiếu nhập: chỉ định dòng tồn bằng `assignment_id`, HOẶC bằng
@@ -51,9 +55,10 @@ export class StockReceiptLineDto {
   @IsString()
   seller_sku?: string;
 
-  @ApiProperty({ example: 40 })
+  @ApiProperty({ example: 40, description: '06/12/2026 — tối đa 10.000 mỗi dòng; lô lớn hơn thì chia nhiều dòng / nhiều ô (GET .../putaway-suggestions).' })
   @IsInt({ message: 'Số lượng phải là số nguyên' })
   @Min(1, { message: 'Số lượng tối thiểu là 1' })
+  @Max(MAX_RECEIPT_LINE_QUANTITY, { message: `Mỗi dòng tối đa ${String(MAX_RECEIPT_LINE_QUANTITY)} — chia lô ra nhiều dòng / nhiều ô` })
   quantity!: number;
 
   @ApiPropertyOptional({ description: '11/11/2026 — dòng số mấy trên phiếu (`lines[].index` của POST /receipt-ocr). Cần `ocr_scan_id`.', example: 0 })
@@ -89,13 +94,24 @@ export class CreateStockReceiptDto {
   @MaxLength(120)
   supplier?: string;
 
+  @ApiPropertyOptional({
+    example: 'PX-000123',
+    description:
+      '06/12/2026 — số phiếu / số chứng từ in trên phiếu NCC. Bỏ trống = lấy số AI đọc (`documentNo` của POST /receipt-ocr). ' +
+      'Cùng NCC + cùng số đã nhập rồi → 409 WH_RECEIPT_DOCUMENT_REUSED. Không có số → vẫn lưu, phiếu gắn cờ `documentNoMissing`.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  supplier_document_no?: string;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
   @MaxLength(500)
   note?: string;
 
-  @ApiPropertyOptional({ description: 'Bỏ qua kiểm tra sức chứa ô', example: false })
+  @ApiPropertyOptional({ description: 'Xác nhận xếp vượt sức chứa ô (chỉ hàng mềm, tối đa +30%)', example: false })
   @IsOptional()
   @IsBoolean()
   force?: boolean;
@@ -165,4 +181,9 @@ export class ListStockReceiptsQueryDto {
   @IsOptional()
   @IsIn(OCR_STATUSES)
   ocr_status?: OcrStatus;
+
+  @ApiPropertyOptional({ enum: ['true'], description: '06/12/2026 — true = chỉ phiếu cần xem lại (thiếu số phiếu NCC, số phiếu khác ảnh, hoặc xếp vượt sức chứa)' })
+  @IsOptional()
+  @IsIn(['true'])
+  flagged?: 'true';
 }

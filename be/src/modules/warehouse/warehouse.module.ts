@@ -16,6 +16,7 @@ import { OrderGroupsModule } from '../order-groups/order-groups.module';
 import { CategoriesModule } from '../categories/categories.module';
 import { SkuNormalizedBackfillService } from './sku-normalized-backfill.service';
 import { ReceiptOcrModule } from '../receipt-ocr/receipt-ocr.module';
+import { NotificationsModule } from '../notifications/notifications.module';
 
 @Module({
   imports: [
@@ -33,6 +34,7 @@ import { ReceiptOcrModule } from '../receipt-ocr/receipt-ocr.module';
     ]),
     CategoriesModule, // K2 — kiểm tra danh mục/size khi tạo kệ, đăng ký ô
     ReceiptOcrModule, // 11/11/2026 — ảnh phiếu NCC + OCR đối chiếu
+    NotificationsModule, // 06/12/2026 — báo xếp vượt sức chứa
     OrderGroupsModule, // export OrderGroupsService — dùng getPackableItemsForGroup() cho picking-list
   ],
   controllers: [WarehouseController],

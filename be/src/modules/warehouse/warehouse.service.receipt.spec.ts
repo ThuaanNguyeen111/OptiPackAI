@@ -352,4 +352,89 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
       expect(notify).toHaveBeenCalledWith(expect.objectContaining({ title: expect.stringContaining('nghi dùng lại') as unknown }));
     });
   });
+  // 06/12/2026 — số phiếu NCC chống nhập khống + trần vượt sức chứa 30% + báo vượt sức chứa.
+  describe('số phiếu NCC + sức chứa (06/12/2026)', () => {
+    let findOne: jest.Mock;
+    let notifyWh: jest.Mock;
+    beforeEach(() => {
+      findOne = jest.fn().mockReturnValue({ select: () => ({ session: () => ({ lean: () => Promise.resolve(null) }) }) });
+      Object.assign(receiptModel, { findOne });
+      notifyWh = jest.fn().mockResolvedValue({});
+      Object.assign(service, { notificationsService: { notify: notifyWh } });
+    });
+    const saved = (): Record<string, unknown> => (receiptModel.create.mock.calls[0] as Record<string, unknown>[][])[0]?.[0] ?? {};
+    const one = (extra: Record<string, unknown> = {}, quantity = 3): Promise<unknown> =>
+      service.createReceipt(
+        warehouseId.toString(),
+        { document_photo_urls, supplier: 'Xưởng A', lines: [{ assignment_id: String(rows[0]?._id), quantity }], ...extra },
+        actor,
+      );
+
+    it('số phiếu (cùng NCC) đã nhập → 409 WH_RECEIPT_DOCUMENT_REUSED, không cộng tồn', async () => {
+      findOne.mockReturnValue({ select: () => ({ session: () => ({ lean: () => Promise.resolve({ receipt_code: 'PN-OLD', received_at: new Date() }) }) }) });
+      await expect(one({ supplier_document_no: ' px-000 123' })).rejects.toMatchObject({
+        errorCode: WAREHOUSE_ERROR_CODES.RECEIPT_DOCUMENT_REUSED,
+        details: { existingReceiptCode: 'PN-OLD' },
+      });
+      expect(findOne).toHaveBeenCalledWith({ supplier_document_key: 'XUONGA|PX000123' });
+      expect(assignmentModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(receiptModel.create).not.toHaveBeenCalled();
+    });
+
+    it('số phiếu mới → lưu số + khoá chống trùng, không cờ', async () => {
+      await one({ supplier_document_no: 'PX-000123' });
+      expect(saved()).toMatchObject({ supplier_document_no: 'PX-000123', supplier_document_key: 'XUONGA|PX000123', document_no_missing: false, document_no_mismatch: false });
+    });
+
+    it('không có số phiếu → vẫn lưu, gắn cờ document_no_missing (cảnh báo, không chặn)', async () => {
+      await one();
+      expect(findOne).not.toHaveBeenCalled();
+      expect(saved()).toMatchObject({ supplier_document_no: null, supplier_document_key: null, document_no_missing: true });
+      expect(rows[0]?.quantity_on_hand).toBe(3);
+    });
+
+    it('bỏ trống → lấy số AI đọc; nhập số khác số AI đọc → gắn cờ document_no_mismatch', async () => {
+      Object.assign(scan, { document_no: 'PX-9' });
+      try {
+        const lines = [
+          { assignment_id: String(rows[0]?._id), quantity: 30, ocr_line_index: 0 },
+          { assignment_id: String(rows[1]?._id), quantity: 10, ocr_line_index: 1 },
+        ];
+        await service.createReceipt(warehouseId.toString(), { document_photo_urls, ocr_scan_id: String(scanId), lines }, actor);
+        expect(saved()).toMatchObject({ supplier: 'Xưởng A', supplier_document_no: 'PX-9', supplier_document_key: 'XUONGA|PX9', document_no_mismatch: false });
+        receiptModel.create.mockClear();
+        await service.createReceipt(warehouseId.toString(), { document_photo_urls, ocr_scan_id: String(scanId), supplier_document_no: 'PX-10', lines }, actor);
+        expect(saved()).toMatchObject({ supplier_document_no: 'PX-10', document_no_mismatch: true });
+      } finally {
+        delete (scan as { document_no?: string }).document_no;
+      }
+    });
+
+    describe('sức chứa ô 10, đang có 9 (hàng mềm)', () => {
+      beforeEach(() => {
+        binModel.find.mockReturnValue({ lean: jest.fn().mockResolvedValue([{ _id: binId, bin_code: 'KA-1', capacity: 10 }]) });
+        Object.assign(assignmentModel, { aggregate: jest.fn().mockResolvedValue([{ total: 9 }]) });
+      });
+
+      it('vượt mà chưa xác nhận → 409 WH_BIN_OVER_CAPACITY kèm số tối đa khi xác nhận', async () => {
+        await expect(one({}, 3)).rejects.toMatchObject({ errorCode: WAREHOUSE_ERROR_CODES.BIN_OVER_CAPACITY, details: { maxWithForce: 13 } });
+      });
+
+      it('xác nhận, trong +30% → lưu, ghi ô vượt, báo Store Owner + Admin', async () => {
+        await one({ force: true }, 3);
+        expect(saved()).toMatchObject({ over_capacity_bins: ['KA-1'] });
+        expect(notifyWh).toHaveBeenCalledTimes(2);
+        expect(notifyWh).toHaveBeenCalledWith(expect.objectContaining({ type: NotificationType.BIN_OVER_CAPACITY, relatedEntityType: 'stock_receipt' }));
+      });
+
+      it('quá +30% → 409 WH_BIN_OVER_CAPACITY_LIMIT dù đã xác nhận, không cộng tồn', async () => {
+        await expect(one({ force: true }, 5)).rejects.toMatchObject({
+          errorCode: WAREHOUSE_ERROR_CODES.BIN_OVER_CAPACITY_LIMIT,
+          details: { maxWithForce: 13, remainingWithForce: 4 },
+        });
+        expect(assignmentModel.findOneAndUpdate).not.toHaveBeenCalled();
+        expect(notifyWh).not.toHaveBeenCalled();
+      });
+    });
+  });
 });

@@ -52,4 +52,8 @@ export const WAREHOUSE_ERROR_CODES = {
   SKU_IN_OTHER_BIN: 'WH_SKU_IN_OTHER_BIN', // 409
   // 08/11/2026 — client_event_id đã dùng cho 1 thao tác kho KHÁC (khác loại hoặc khác dòng tồn)
   CLIENT_EVENT_REUSED: 'WH_CLIENT_EVENT_REUSED', // 409
+  // 06/12/2026 — số phiếu NCC (cùng NCC) đã dùng cho phiếu nhập khác → chặn nhập khống bằng phiếu cũ
+  RECEIPT_DOCUMENT_REUSED: 'WH_RECEIPT_DOCUMENT_REUSED', // 409
+  // 06/12/2026 — hàng mềm xếp vượt sức chứa ô quá 30% (force cũng không qua)
+  BIN_OVER_CAPACITY_LIMIT: 'WH_BIN_OVER_CAPACITY_LIMIT', // 409
 } as const;

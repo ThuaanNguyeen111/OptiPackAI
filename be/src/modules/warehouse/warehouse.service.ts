@@ -49,6 +49,13 @@ import { ReceiptOcrService, type ResolvedOcrChecks } from '../receipt-ocr/receip
 import { RECEIPT_OCR_ERROR_CODES } from '../receipt-ocr/receipt-ocr.errors';
 import type { OcrStatus } from '../receipt-ocr/schemas/receipt-ocr-scan.schema';
 import { sellerSkuEqualsIgnoreCase, sellerSkuMatch } from '../master-skus/stock-key.util';
+import { resolveSupplierDocument, type ResolvedSupplierDocument } from './supplier-document.util';
+import { NotificationsService } from '../notifications/notifications.service';
+import { NotificationType } from '../notifications/enums/notification-type.enum';
+import { UserRole } from '../../common/enums/user-role.enum';
+
+/** 06/12/2026 — hàng mềm được xếp vượt sức chứa ô tối đa 30% (đã xác nhận force). */
+export const SOFT_OVER_CAPACITY_RATIO = 0.3;
 
 /** Ngày nhập được phép lệch lên tương lai tối đa (đồng hồ máy khách lệch). */
 const RECEIVED_AT_FUTURE_TOLERANCE_MS = 5 * 60 * 1000;
@@ -148,6 +155,8 @@ export class WarehouseService {
     private readonly masterSkuModel?: Model<MasterSkuDocument>,
     // 11/11/2026 — ảnh phiếu NCC + OCR đối chiếu số lượng. @Optional để spec cũ không vỡ.
     @Optional() private readonly receiptOcr?: ReceiptOcrService,
+    // 06/12/2026 — báo Store Owner + Admin khi phiếu nhập xếp vượt sức chứa ô.
+    @Optional() private readonly notificationsService?: NotificationsService,
   ) {
     this.lots = new StockLotLedger(lotModel);
   }
@@ -707,7 +716,16 @@ export class WarehouseService {
     quantity: number,
     force = false,
     actorId = 'system',
-    lot: { receivedAt?: string; lotCode?: string; clientEventId?: string; photoUrls?: string[]; noPhotoReason?: string; isAdmin?: boolean } = {},
+    lot: {
+      receivedAt?: string;
+      lotCode?: string;
+      clientEventId?: string;
+      photoUrls?: string[];
+      noPhotoReason?: string;
+      isAdmin?: boolean;
+      supplier?: string; // 06/12/2026
+      documentNo?: string; // 06/12/2026 — số phiếu NCC
+    } = {},
   ): Promise<SkuBinAssignmentDocument> {
     await this.assertWarehouseActive(warehouseId); // K1
     // 08/11/2026 — app gửi lại cùng mã thao tác → trả dòng tồn hiện tại, không cộng lần 2.
@@ -724,6 +742,11 @@ export class WarehouseService {
     }
     const photoCheck = photoUrls.length > 0 && this.receiptOcr ? await this.receiptOcr.checkPhotos(photoUrls) : { suspect: false };
     const receivedAt = this.parseReceivedAt(lot.receivedAt);
+    // 06/12/2026 — số phiếu NCC (như phiếu nhập nhiều dòng).
+    const supplier = trimOrNull(lot.supplier);
+    const document = resolveSupplierDocument(lot.documentNo, null, supplier);
+    await this.assertDocumentNoUnused(document);
+    let overBinCode: string | null = null;
     // 🔄 07/10/2026 — SỬA LỖI: trước đây truy vấn `warehouse_id: warehouseId` (chuỗi) trong khi
     // DB lưu ObjectId và schema bị Mongoose hiểu là Mixed (không tự ép kiểu) -> không bao giờ tìm
     // thấy dòng tồn -> "Nhập thêm hàng" luôn 404. Schema nay đã khai đúng SchemaTypes.ObjectId
@@ -742,7 +765,7 @@ export class WarehouseService {
         if (bin) {
           // AOFP-368 — ô đã có hàng của mã khác (dữ liệu cũ, hoặc mã này về 0 rồi mã khác vào) → chặn.
           await this.assertBinHoldsOnlySku(bin, current.master_sku, current.platform, current.shop_id, current.seller_sku);
-          await this.assertBinCapacity(bin, quantity, force, [current.master_sku]);
+          if (await this.assertBinCapacity(bin, quantity, force, [current.master_sku])) overBinCode = bin.bin_code;
         }
       }
     }
@@ -771,7 +794,10 @@ export class WarehouseService {
           const line = await this.receiveIntoLot(doc, quantity, { receivedAt, lotCode, receiptId, clientEventId: lot.clientEventId }, actorId, session);
           await this.receiptOcr?.markPhotosUsed(photoUrls, { kind: 'stock_receipt', ref: receiptId.toString() }, session);
           await this.saveReceipt(
-            { _id: receiptId, receiptCode, warehouseId: doc.warehouse_id, lotCode, receivedAt, supplier: null, note: null, lines: [line], actorId, documentPhotoUrls: photoUrls, photoSuspect: photoCheck.suspect, noPhotoReason },
+            {
+              _id: receiptId, receiptCode, warehouseId: doc.warehouse_id, lotCode, receivedAt, supplier, note: null, lines: [line], actorId,
+              documentPhotoUrls: photoUrls, photoSuspect: photoCheck.suspect, noPhotoReason, document, overCapacityBins: overBinCode ? [overBinCode] : [],
+            },
             session,
           );
         }
@@ -781,6 +807,7 @@ export class WarehouseService {
       // 2 lần gửi cùng mã chạy song song: lần thua đụng unique index → trả kết quả lần thắng.
       const raced = await this.replayAfterDuplicate(error, lot.clientEventId, 'receive', assignmentId);
       if (raced) return this.replayAssignment(raced);
+      if (this.isDuplicateKeyError(error)) await this.assertDocumentNoUnused(document);
       throw error;
     }
     if (!updated) {
@@ -792,6 +819,7 @@ export class WarehouseService {
       );
     }
     if (photoCheck.suspect && this.receiptOcr) await this.receiptOcr.notifyPhotoSuspect(`phiếu nhập ${receiptCode}`, 'stock_receipt', receiptId.toString());
+    if (overBinCode) await this.notifyOverCapacity(receiptCode, [overBinCode], receiptId.toString());
     return updated;
   }
 
@@ -1298,12 +1326,18 @@ export class WarehouseService {
   // ===================================================================
 
   private throwOverCapacity(binCode: string, capacity: number, current: number, incoming: number): never {
+    const maxWithForce = this.maxWithForce(capacity);
     throw new AppException(
       WAREHOUSE_ERROR_CODES.BIN_OVER_CAPACITY,
-      `Ô "${binCode}" chứa tối đa ${String(capacity)}, đang có ${String(current)} — thêm ${String(incoming)} sẽ vượt. Gửi force=true nếu vẫn muốn xếp.`,
+      `Ô "${binCode}" chứa tối đa ${String(capacity)}, đang có ${String(current)} — thêm ${String(incoming)} sẽ vượt. Gửi force=true nếu vẫn muốn xếp (tối đa ${String(maxWithForce)}).`,
       HttpStatus.CONFLICT,
-      { binCode, capacity, current, incoming },
+      { binCode, capacity, current, incoming, maxWithForce },
     );
+  }
+
+  /** 06/12/2026 — số hàng tối đa trong ô khi đã xác nhận xếp vượt (hàng mềm): sức chứa + 30%. */
+  private maxWithForce(capacity: number): number {
+    return Math.floor(capacity * (1 + SOFT_OVER_CAPACITY_RATIO));
   }
 
   /**
@@ -1369,17 +1403,21 @@ export class WarehouseService {
   /**
    * AOFP-368 — kiểm sức chứa ô (tính trên TỔNG hàng mọi SKU trong ô — K2).
    *  - Hàng mềm (quần áo): vượt → 409 WH_BIN_OVER_CAPACITY, force=true vẫn xếp.
+   *    06/12/2026 — nhưng tối đa sức chứa + 30%; quá mức đó → 409 WH_BIN_OVER_CAPACITY_LIMIT, force không qua.
    *  - Hàng cứng (giày, dép, túi): vượt → 409 WH_BIN_OVER_CAPACITY_HARD, bỏ qua force.
+   * Trả true khi hàng được xếp VƯỢT sức chứa (đã force) — để báo Store Owner/Admin.
+   * `noLimit` chỉ dùng cho hàng hoàn về kho (hàng đã có thật, phải cất được).
    */
   private async assertBinCapacity(
     bin: { _id: Types.ObjectId; bin_code: string; capacity?: number | null },
     incoming: number,
     force: boolean,
     masters: (string | null | undefined)[],
-  ): Promise<void> {
-    if (typeof bin.capacity !== 'number' || incoming <= 0) return;
+    options: { noLimit?: boolean } = {},
+  ): Promise<boolean> {
+    if (typeof bin.capacity !== 'number' || incoming <= 0) return false;
     const current = await this.countStockUnits({ bin_location_id: bin._id });
-    if (current + incoming <= bin.capacity) return;
+    if (current + incoming <= bin.capacity) return false;
     if (!(await this.allowsOverCapacity(masters))) {
       const remaining = Math.max(0, bin.capacity - current);
       throw new AppException(
@@ -1389,7 +1427,55 @@ export class WarehouseService {
         { binCode: bin.bin_code, capacity: bin.capacity, current, incoming, remaining },
       );
     }
+    const maxWithForce = this.maxWithForce(bin.capacity);
+    if (options.noLimit !== true && current + incoming > maxWithForce) {
+      const remainingWithForce = Math.max(0, maxWithForce - current);
+      throw new AppException(
+        WAREHOUSE_ERROR_CODES.BIN_OVER_CAPACITY_LIMIT,
+        `Ô "${bin.bin_code}" chứa tối đa ${String(bin.capacity)} (xếp vượt được tới ${String(maxWithForce)}), đang có ${String(current)} — thêm ${String(incoming)} là quá giới hạn. Chỉ xếp thêm được ${String(remainingWithForce)}, phần còn lại chọn ô khác.`,
+        HttpStatus.CONFLICT,
+        { binCode: bin.bin_code, capacity: bin.capacity, current, incoming, maxWithForce, remainingWithForce },
+      );
+    }
     if (!force) this.throwOverCapacity(bin.bin_code, bin.capacity, current, incoming);
+    return true;
+  }
+
+  /** 06/12/2026 — báo Store Owner + Admin: phiếu nhập xếp hàng vượt sức chứa ô. Lỗi chỉ log. */
+  private async notifyOverCapacity(receiptCode: string, binCodes: string[], receiptId: string): Promise<void> {
+    if (!this.notificationsService || binCodes.length === 0) return;
+    for (const role of [UserRole.STORE_OWNER, UserRole.ADMIN]) {
+      try {
+        await this.notificationsService.notify({
+          recipientRole: role,
+          type: NotificationType.BIN_OVER_CAPACITY,
+          severity: 'warning',
+          title: `Phiếu nhập ${receiptCode} xếp vượt sức chứa ô`,
+          message: `Ô ${binCodes.join(', ')} đang chứa nhiều hơn sức chứa — sắp xếp lại hoặc chuyển bớt sang ô khác.`,
+          relatedEntityType: 'stock_receipt',
+          relatedEntityId: receiptId,
+        });
+      } catch (error: unknown) {
+        this.logger.warn(`Không gửi được thông báo vượt sức chứa: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+  }
+
+  /** 06/12/2026 — số phiếu NCC (cùng NCC) đã dùng cho phiếu nhập khác → 409. */
+  private async assertDocumentNoUnused(doc: ResolvedSupplierDocument, session?: ClientSession): Promise<void> {
+    if (!doc.key || !this.receiptModel) return;
+    const existing = await this.receiptModel
+      .findOne({ supplier_document_key: doc.key })
+      .select('receipt_code received_at')
+      .session(session ?? null)
+      .lean();
+    if (!existing) return;
+    throw new AppException(
+      WAREHOUSE_ERROR_CODES.RECEIPT_DOCUMENT_REUSED,
+      `Phiếu NCC số "${doc.documentNo ?? ''}" đã được nhập ở phiếu ${existing.receipt_code} — mỗi tờ phiếu chỉ nhập 1 lần. Hàng chuyển từ ô khác thì dùng "Chuyển ô".`,
+      HttpStatus.CONFLICT,
+      { documentNo: doc.documentNo, existingReceiptCode: existing.receipt_code, existingReceivedAt: existing.received_at },
+    );
   }
 
   private layoutFail(code: string, message: string, details?: Record<string, unknown>): never {
@@ -1915,7 +2001,7 @@ export class WarehouseService {
     // AOFP-368 — hàng hoàn cũng theo luật 1 ô 1 mã; sức chứa: chỉ chặn hàng cứng (giày/dép/túi),
     // hàng mềm giữ như trước (không chặn — đường hoàn hàng không có force).
     await this.assertBinHoldsOnlySku(bin, master, params.platform, params.shopId, params.sellerSku, session);
-    await this.assertBinCapacity(bin, params.quantity, true, [master]);
+    await this.assertBinCapacity(bin, params.quantity, true, [master], { noLimit: true }); // hàng hoàn đã có thật — phải cất được
     // 🔄 07/10/2026 — upsert phải dùng bộ lọc KHỚP CHÍNH XÁC (stockUpsertFilterFor).
     // Dùng stockFilterFor (có $or + regex) thì khi ô chưa có dòng tồn, dòng mới tạo ra
     // thiếu master_sku (SKU đã nối) hoặc thiếu seller_sku (SKU chưa nối).
@@ -2036,6 +2122,8 @@ export class WarehouseService {
       photoSuspect?: boolean;
       clientEventId?: string | null;
       noPhotoReason?: string | null;
+      document?: ResolvedSupplierDocument; // 06/12/2026 — số phiếu NCC
+      overCapacityBins?: string[]; // 06/12/2026
     },
     session: ClientSession,
   ): Promise<StockReceiptDocument | null> {
@@ -2063,6 +2151,11 @@ export class WarehouseService {
           ocr_extra_line_indexes: r.ocr?.extraOcrLines ?? [],
           ocr_partial_reason: r.ocr?.partialReason ?? null,
           no_photo_reason: r.noPhotoReason ?? null,
+          supplier_document_no: r.document?.documentNo ?? null,
+          supplier_document_key: r.document?.key ?? null,
+          document_no_missing: r.document?.missing ?? false,
+          document_no_mismatch: r.document?.mismatch ?? false,
+          over_capacity_bins: r.overCapacityBins ?? [],
         },
       ],
       { session },
@@ -2138,10 +2231,13 @@ export class WarehouseService {
       }
       mastersPerBin.set(key, [...(mastersPerBin.get(key) ?? []), doc.master_sku]);
     }
-    // Sức chứa theo ô; AOFP-368 — giày/dép/túi chặn cứng dù gửi force.
+    // Sức chứa theo ô; AOFP-368 — giày/dép/túi chặn cứng dù gửi force. 06/12/2026 — hàng mềm tối đa +30%.
+    const overCapacityBins: string[] = [];
     for (const bin of bins) {
       const key = bin._id.toString();
-      await this.assertBinCapacity(bin, perBin.get(key) ?? 0, dto.force === true, mastersPerBin.get(key) ?? []);
+      if (await this.assertBinCapacity(bin, perBin.get(key) ?? 0, dto.force === true, mastersPerBin.get(key) ?? [])) {
+        overCapacityBins.push(bin.bin_code);
+      }
     }
 
     // 2b. 11/11/2026 — đối chiếu với số AI đọc trên phiếu (lệch không chặn, bắt lý do).
@@ -2153,6 +2249,11 @@ export class WarehouseService {
           { fullCoverage: true, partialReason: dto.partial_reason },
         )
       : { scanId: null, snapshot: null, checks: [], status: 'not_checked' };
+
+    // 2c. 06/12/2026 — số phiếu NCC: bỏ trống thì lấy số AI đọc; cùng NCC + cùng số đã nhập → 409.
+    const supplier = trimOrNull(dto.supplier) ?? ocr.snapshot?.supplier ?? null;
+    const document = resolveSupplierDocument(dto.supplier_document_no, ocr.snapshot?.document_no, supplier);
+    await this.assertDocumentNoUnused(document);
 
     // 3. Ghi.
     const receiptId = new Types.ObjectId();
@@ -2177,8 +2278,9 @@ export class WarehouseService {
         return this.saveReceipt(
           {
             _id: receiptId, receiptCode, warehouseId: warehouse._id, lotCode, receivedAt,
-            supplier: trimOrNull(dto.supplier) ?? ocr.snapshot?.supplier ?? null, note: trimOrNull(dto.note), lines, actorId,
+            supplier, note: trimOrNull(dto.note), lines, actorId,
             documentPhotoUrls: photoUrls, ocr, photoSuspect: photoCheck.suspect, clientEventId: trimOrNull(dto.client_event_id),
+            document, overCapacityBins,
           },
           session,
         );
@@ -2187,9 +2289,12 @@ export class WarehouseService {
       // 2 lần gửi cùng mã chạy song song: lần thua đụng unique index → trả phiếu lần thắng.
       const raced = this.isDuplicateKeyError(error) ? await this.findReceiptByClientEventId(dto.client_event_id) : null;
       if (raced) return raced;
+      // 06/12/2026 — 2 phiếu cùng số phiếu NCC lưu cùng lúc: bên thua đụng unique index → 409 rõ ràng.
+      if (this.isDuplicateKeyError(error)) await this.assertDocumentNoUnused(document);
       throw error;
     }
     if (!receipt) throw new Error('Tạo phiếu nhập không trả về document');
+    await this.notifyOverCapacity(receiptCode, overCapacityBins, receiptId.toString());
     if (ocr.status === 'mismatch' && this.receiptOcr) {
       const diffs = ocr.checks.filter((c) => c.ocr_quantity !== c.quantity);
       await this.receiptOcr.notifyMismatch({
@@ -2253,11 +2358,15 @@ export class WarehouseService {
     return doc;
   }
 
-  async listReceipts(warehouseId: string, limit = 50, ocrStatus?: OcrStatus): Promise<StockReceiptDocument[]> {
+  async listReceipts(warehouseId: string, limit = 50, ocrStatus?: OcrStatus, flagged = false): Promise<StockReceiptDocument[]> {
     if (!this.receiptModel) return [];
     const warehouse = await this.getWarehouse(warehouseId);
+    // 06/12/2026 — flagged: phiếu cần xem lại (thiếu số phiếu NCC, số phiếu khác ảnh, xếp vượt sức chứa).
+    const flaggedFilter = flagged
+      ? { $or: [{ document_no_missing: true }, { document_no_mismatch: true }, { 'over_capacity_bins.0': { $exists: true } }] }
+      : {};
     return this.receiptModel
-      .find({ warehouse_id: warehouse._id, ...(ocrStatus ? { ocr_status: ocrStatus } : {}) })
+      .find({ warehouse_id: warehouse._id, ...(ocrStatus ? { ocr_status: ocrStatus } : {}), ...flaggedFilter })
       .sort({ received_at: -1, _id: -1 })
       .limit(Math.min(200, Math.max(1, limit)));
   }

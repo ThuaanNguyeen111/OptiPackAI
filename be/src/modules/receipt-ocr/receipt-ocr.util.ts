@@ -9,6 +9,7 @@ export const MAX_OCR_LINES = 200;
 export interface ParsedOcrResult {
   supplier: string | null;
   document_date: string | null;
+  document_no: string | null; // 06/12/2026 — số phiếu NCC
   lines: ReceiptOcrLine[];
 }
 
@@ -34,7 +35,7 @@ export function parseOcrResult(raw: unknown): ParsedOcrResult | null {
     if (!name || typeof qty !== 'number' || !Number.isInteger(qty) || qty < 0) continue;
     lines.push({ text: name, code: text(item.code, 80), quantity: qty, unit: text(item.unit, 20) });
   }
-  return { supplier: text(raw.supplier, 120), document_date: text(raw.document_date, 40), lines };
+  return { supplier: text(raw.supplier, 120), document_date: text(raw.document_date, 40), document_no: text(raw.document_no, 60), lines };
 }
 
 /** 1 dòng nhân viên nhập, kèm dòng phiếu (OCR) mà nó ứng với. */

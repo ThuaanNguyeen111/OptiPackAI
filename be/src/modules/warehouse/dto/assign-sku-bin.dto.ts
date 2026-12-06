@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsEnum, IsInt, IsMongoId, IsOptional, IsString, Min } from 'class-validator';
+import { IsBoolean, IsEnum, IsInt, IsMongoId, IsOptional, IsString, Max, Min } from 'class-validator';
+import { MAX_RECEIPT_LINE_QUANTITY } from './stock-receipt.dto';
 import { IsReceiptPhotoUrls } from '../../proof-photos/is-proof-photo-urls.decorator';
 import { MarketplacePlatform } from '../../marketplace-integration/enums/platform.enum';
 
@@ -28,6 +29,7 @@ export class AssignSkuBinDto {
   @IsOptional()
   @IsInt()
   @Min(0)
+  @Max(MAX_RECEIPT_LINE_QUANTITY, { message: `Tồn ban đầu tối đa ${String(MAX_RECEIPT_LINE_QUANTITY)}` }) // 06/12/2026
   initial_quantity?: number;
 
   // AOFP-328 — initial_quantity > 0 là cộng tồn: bắt ảnh phiếu, thiếu → 400 WH_RECEIPT_PHOTO_REQUIRED.

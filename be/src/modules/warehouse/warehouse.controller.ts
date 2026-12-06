@@ -103,11 +103,28 @@ interface StockReceiptResponse {
   /** (AOFP-311) Ảnh phiếu rất giống ảnh đã dùng cho lần nhập trước (nghi dùng lại). */
   photoSuspect: boolean;
   ocrStatus: OcrStatus;
-  ocr: { model: string; readAt: Date; supplier: string | null; documentDate: string | null; lines: { index: number; text: string; code: string | null; quantity: number; unit: string | null }[] } | null;
+  ocr: { model: string; readAt: Date; supplier: string | null; documentDate: string | null; documentNo: string | null; lines: { index: number; text: string; code: string | null; quantity: number; unit: string | null }[] } | null;
   ocrChecks: { lineIndex: number; label: string; ocrLineIndex: number; ocrText: string; ocrQuantity: number; quantity: number; mismatchReason: string | null; codeMismatch: boolean }[];
   ocrExtraLineIndexes: number[];
   ocrPartialReason: string | null;
   noPhotoReason: string | null;
+  /** 06/12/2026 — số phiếu NCC (nhân viên nhập, bỏ trống thì số AI đọc). */
+  supplierDocumentNo: string | null;
+  /** Không có số phiếu NCC → phiếu cần Store Owner/Admin xem lại. */
+  documentNoMissing: boolean;
+  /** Số phiếu nhân viên nhập khác số AI đọc trên ảnh. */
+  documentNoMismatch: boolean;
+  /** Mã ô bị xếp vượt sức chứa (hàng mềm, đã xác nhận, tối đa +30%). */
+  overCapacityBins: string[];
+  /** Mã cảnh báo để FE hiện sau khi lưu: DOCUMENT_NO_MISSING | DOCUMENT_NO_MISMATCH | OVER_CAPACITY. */
+  warnings: string[];
+}
+function receiptWarnings(doc: StockReceiptDocument): string[] {
+  const warnings: string[] = [];
+  if (doc.document_no_missing) warnings.push('DOCUMENT_NO_MISSING');
+  if (doc.document_no_mismatch) warnings.push('DOCUMENT_NO_MISMATCH');
+  if (doc.over_capacity_bins.length > 0) warnings.push('OVER_CAPACITY');
+  return warnings;
 }
 function toReceiptResponse(doc: StockReceiptDocument): StockReceiptResponse {
   return {
@@ -140,6 +157,7 @@ function toReceiptResponse(doc: StockReceiptDocument): StockReceiptResponse {
           readAt: doc.ocr.read_at,
           supplier: doc.ocr.supplier,
           documentDate: doc.ocr.document_date,
+          documentNo: doc.ocr.document_no ?? null,
           lines: doc.ocr.lines.map((l, index) => ({ index, text: l.text, code: l.code, quantity: l.quantity, unit: l.unit })),
         }
       : null,
@@ -157,6 +175,12 @@ function toReceiptResponse(doc: StockReceiptDocument): StockReceiptResponse {
     ocrExtraLineIndexes: doc.ocr_extra_line_indexes,
     ocrPartialReason: doc.ocr_partial_reason,
     noPhotoReason: doc.no_photo_reason,
+    // 06/12/2026 — phiếu cũ không có các field này: schema default (null / false / []) khi đọc ra.
+    supplierDocumentNo: doc.supplier_document_no,
+    documentNoMissing: doc.document_no_missing,
+    documentNoMismatch: doc.document_no_mismatch,
+    overCapacityBins: doc.over_capacity_bins,
+    warnings: receiptWarnings(doc),
   };
 }
 
@@ -485,6 +509,7 @@ export class WarehouseController {
       {
         receivedAt: dto.received_at, lotCode: dto.lot_code, clientEventId: dto.client_event_id, // 15/10/2026 — lô hàng; 08/11 — chống ghi trùng
         photoUrls: dto.document_photo_urls, noPhotoReason: dto.no_photo_reason, isAdmin: user.role === UserRole.ADMIN, // AOFP-328
+        supplier: dto.supplier, documentNo: dto.supplier_document_no, // 06/12/2026 — số phiếu NCC
       },
     );
     this.warehouseService.notifyStockIn('nhập thêm hàng'); // 22/10/2026
@@ -914,7 +939,7 @@ export class WarehouseController {
   @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF)
   @ApiOperation({
     summary:
-      "Phiếu nhập kho theo LÔ (nhiều SKU, cùng mã lô + ngày nhập).", description: "Lấy hàng/đóng gói trừ lô có ngày nhập CŨ NHẤT trước (FIFO). bắt buộc `document_photo_urls` (ảnh phiếu NCC); gửi `ocr_scan_id` + `lines[].ocr_line_index` để đối chiếu, dòng lệch phải có `mismatch_reason`.",
+      "Phiếu nhập kho theo LÔ (nhiều SKU, cùng mã lô + ngày nhập).", description: "Lấy hàng/đóng gói trừ lô có ngày nhập CŨ NHẤT trước (FIFO). bắt buộc `document_photo_urls` (ảnh phiếu NCC); gửi `ocr_scan_id` + `lines[].ocr_line_index` để đối chiếu, dòng lệch phải có `mismatch_reason`. 06/12/2026: `supplier_document_no` (số phiếu NCC) trùng → 409 WH_RECEIPT_DOCUMENT_REUSED; bỏ trống → vẫn lưu, `warnings` có DOCUMENT_NO_MISSING. Hàng mềm xếp vượt sức chứa tối đa +30% (409 WH_BIN_OVER_CAPACITY_LIMIT).",
   })
   async createReceipt(
     @Param('warehouseId') warehouseId: string,
@@ -929,13 +954,13 @@ export class WarehouseController {
 
   @Get('warehouses/:warehouseId/receipts')
   @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF, UserRole.STORE_OWNER)
-  @ApiOperation({ summary: "Danh sách phiếu nhập của kho (mới nhất trước).", description: "`?ocr_status=mismatch` = chỉ phiếu lệch số với phiếu NCC." })
+  @ApiOperation({ summary: "Danh sách phiếu nhập của kho (mới nhất trước).", description: "`?ocr_status=mismatch` = chỉ phiếu lệch số với phiếu NCC. `?flagged=true` = phiếu cần xem lại (thiếu/khác số phiếu NCC, xếp vượt sức chứa)." })
   async listReceipts(
     @Param('warehouseId') warehouseId: string,
     @Query() query: ListStockReceiptsQueryDto,
   ): Promise<StockReceiptResponse[]> {
     this.assertObjectId(warehouseId, 'warehouseId');
-    const docs = await this.warehouseService.listReceipts(warehouseId, query.limit ?? 50, query.ocr_status);
+    const docs = await this.warehouseService.listReceipts(warehouseId, query.limit ?? 50, query.ocr_status, query.flagged === 'true');
     return docs.map(toReceiptResponse);
   }
 
