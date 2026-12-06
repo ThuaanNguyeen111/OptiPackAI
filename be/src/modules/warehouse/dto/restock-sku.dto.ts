@@ -60,4 +60,10 @@ export class RestockSkuDto {
   @IsString()
   @MaxLength(60)
   supplier_document_no?: string;
+
+  // 06/12/2026 — ô lấy hàng mà khu dự trữ còn cùng mã → 409 WH_RESERVE_HAS_SAME_SKU; true = đúng là hàng mới từ NCC.
+  @ApiPropertyOptional({ example: false })
+  @IsOptional()
+  @IsBoolean()
+  confirm_new_stock?: boolean;
 }

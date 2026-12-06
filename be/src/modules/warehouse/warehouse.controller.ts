@@ -1,6 +1,6 @@
 import { BinSuggestionsQueryDto } from './dto/bin-suggestions-query.dto';
 import { PutawaySuggestionsQueryDto } from './dto/putaway-suggestions-query.dto';
-import { AdjustStockDto, MoveAssignmentDto, TransferStockDto } from './dto/stock-operations.dto';
+import { AdjustStockDto, MoveAssignmentDto, SetMinQuantityDto, TransferStockDto } from './dto/stock-operations.dto';
 import {
   Body,
   Controller,
@@ -15,7 +15,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { Types } from 'mongoose';
-import { WarehouseService, PickingListItem, PurgeResult, type BinWithOccupancy, type PutawaySuggestion } from './warehouse.service';
+import { WarehouseService, PickingListItem, PurgeResult, type BinWithOccupancy, type PutawaySuggestion, type ReplenishmentSuggestion } from './warehouse.service';
 import { ListBinLocationsQueryDto } from './dto/list-bin-locations-query.dto';
 import { CreateWarehouseDto } from './dto/create-warehouse.dto';
 import { CreateZoneDto } from './dto/create-zone.dto';
@@ -217,6 +217,8 @@ interface WarehouseZoneResponse {
   zoneName: string;
   description: string;
   isActive: boolean;
+  /** 06/12/2026 — pick = khu lấy hàng; reserve = khu dự trữ. */
+  zoneType: 'pick' | 'reserve';
 }
 function toZoneResponse(doc: WarehouseZoneDocument): WarehouseZoneResponse {
   return {
@@ -226,6 +228,7 @@ function toZoneResponse(doc: WarehouseZoneDocument): WarehouseZoneResponse {
     zoneName: doc.zone_name,
     description: doc.description,
     isActive: doc.is_active !== false, // document cũ (trước K1) không có field -> coi là hoạt động
+    zoneType: doc.zone_type === 'reserve' ? 'reserve' : 'pick', // khu cũ không có field = khu lấy hàng
   };
 }
 
@@ -300,6 +303,8 @@ interface SkuBinAssignmentResponse {
   masterSku: string | null; // K4b — có giá trị = dòng tồn gộp chung theo SKU nội bộ
   /** (14/10/2026) Mã ô, chỉ có ở danh sách tồn theo kho. */
   binCode?: string;
+  /** 06/12/2026 — mức tối thiểu ở ô lấy hàng (null = không theo dõi bổ sung). */
+  minQuantity: number | null;
 }
 function toAssignmentResponse(
   doc: SkuBinAssignmentDocument,
@@ -315,6 +320,7 @@ function toAssignmentResponse(
     quantityOnHand: doc.quantity_on_hand,
     masterSku: doc.master_sku ?? null, // K4b
     ...(binCode ? { binCode } : {}),
+    minQuantity: doc.min_quantity ?? null, // 06/12/2026
   };
 }
 
@@ -511,6 +517,7 @@ export class WarehouseController {
         receivedAt: dto.received_at, lotCode: dto.lot_code, clientEventId: dto.client_event_id, // 15/10/2026 — lô hàng; 08/11 — chống ghi trùng
         photoUrls: dto.document_photo_urls, noPhotoReason: dto.no_photo_reason, isAdmin: user.role === UserRole.ADMIN, // AOFP-328
         supplier: dto.supplier, documentNo: dto.supplier_document_no, // 06/12/2026 — số phiếu NCC
+        confirmNewStock: dto.confirm_new_stock, // 06/12/2026 — khu dự trữ còn cùng mã
       },
     );
     this.warehouseService.notifyStockIn('nhập thêm hàng'); // 22/10/2026
@@ -667,7 +674,7 @@ export class WarehouseController {
   @Roles(UserRole.ADMIN)
   @ApiOperation({
     summary:
-      "Sửa tên/mô tả khu.", description: "KHÔNG sửa được zone_code (đã nằm trong mã kệ in trên nhãn).",
+      "Sửa tên/mô tả/loại khu.", description: "KHÔNG sửa được zone_code (đã nằm trong mã kệ in trên nhãn). 06/12/2026: `zone_type` = pick (khu lấy hàng) | reserve (khu dự trữ).",
   })
   async updateZone(
     @Param('zoneId') zoneId: string,
@@ -892,6 +899,32 @@ export class WarehouseController {
     return toAssignmentResponse(
       await this.warehouseService.moveAssignment(warehouseId, assignmentId, dto, user.userId),
     );
+  }
+
+  @Patch('warehouses/:warehouseId/sku-bin-assignments/:assignmentId/min-quantity')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({
+    summary: "06/12/2026 — Đặt mức tối thiểu của mã ở ô lấy hàng.",
+    description: "Tồn ≤ mức này → vào GET .../replenishment-suggestions và báo Warehouse Staff (1 lần, tới khi tồn lên lại). `min_quantity: null` = thôi theo dõi.",
+  })
+  async setMinQuantity(
+    @Param('warehouseId') warehouseId: string,
+    @Param('assignmentId') assignmentId: string,
+    @Body() dto: SetMinQuantityDto,
+  ): Promise<SkuBinAssignmentResponse> {
+    return toAssignmentResponse(await this.warehouseService.setMinQuantity(warehouseId, assignmentId, dto.min_quantity));
+  }
+
+  @Get('warehouses/:warehouseId/replenishment-suggestions')
+  @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF, UserRole.STORE_OWNER)
+  @ApiOperation({
+    summary: "06/12/2026 — Danh sách ô lấy hàng cần bổ sung từ khu dự trữ.",
+    description:
+      "Ô khu lấy hàng có mức tối thiểu mà tồn ≤ mức đó, gấp nhất trước. `sources` = chuyển từ ô dự trữ nào bao nhiêu (lô cũ nhất trước) — thực hiện bằng POST .../sku-bin-assignments/{sources[].assignmentId}/transfer với `to_bin_location_id` = binLocationId. `suggestedQuantity` = 0: khu dự trữ hết mã này, cần nhập từ NCC.",
+  })
+  async replenishmentSuggestions(@Param('warehouseId') warehouseId: string): Promise<ReplenishmentSuggestion[]> {
+    this.assertObjectId(warehouseId, 'warehouseId');
+    return this.warehouseService.replenishmentSuggestions(warehouseId);
   }
 
   @Delete('warehouses/:warehouseId/sku-bin-assignments/:assignmentId')

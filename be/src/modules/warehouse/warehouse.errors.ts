@@ -60,4 +60,6 @@ export const WAREHOUSE_ERROR_CODES = {
   ANOTHER_WAREHOUSE_ACTIVE: 'WH_ANOTHER_WAREHOUSE_ACTIVE', // 409
   // 06/12/2026 — tắt kho khi còn nhóm đơn chưa xuất kho
   HAS_OPEN_GROUPS: 'WH_HAS_OPEN_GROUPS', // 409
+  // 06/12/2026 — nhập lô MỚI vào ô lấy hàng trong khi khu dự trữ còn cùng mã: phải xác nhận (confirm_new_stock=true)
+  RESERVE_HAS_SAME_SKU: 'WH_RESERVE_HAS_SAME_SKU', // 409
 } as const;

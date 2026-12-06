@@ -125,6 +125,14 @@ export class CreateStockReceiptDto {
   @MaxLength(500)
   note?: string;
 
+  @ApiPropertyOptional({
+    description: '06/12/2026 — nhập vào ô LẤY HÀNG trong khi khu dự trữ còn cùng mã → 409 WH_RESERVE_HAS_SAME_SKU; gửi true khi đúng là hàng MỚI từ NCC (không phải bổ sung từ khu dự trữ).',
+    example: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  confirm_new_stock?: boolean;
+
   @ApiPropertyOptional({ description: 'Xác nhận xếp vượt sức chứa ô (chỉ hàng mềm, tối đa +30%)', example: false })
   @IsOptional()
   @IsBoolean()

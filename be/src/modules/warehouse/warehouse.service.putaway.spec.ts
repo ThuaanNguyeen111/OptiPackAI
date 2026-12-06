@@ -9,12 +9,17 @@ describe('WarehouseService — gợi ý chia lô vào ô (putaway-suggestions)',
   const zoneId = new Types.ObjectId();
   const ids = { same: new Types.ObjectId(), other: new Types.ObjectId(), cat: new Types.ObjectId(), otherCat: new Types.ObjectId(), free: new Types.ObjectId(), full: new Types.ObjectId() };
 
-  function build(bins: Record<string, unknown>[], rows: Record<string, unknown>[]): WarehouseService {
+  const reserveZone = new Types.ObjectId();
+  function build(bins: Record<string, unknown>[], rows: Record<string, unknown>[], reserveZones: Types.ObjectId[] = []): WarehouseService {
     const chain = (value: unknown): Record<string, unknown> => ({ select: () => ({ lean: () => Promise.resolve(value) }), lean: () => Promise.resolve(value) });
     return new WarehouseService(
       { findById: jest.fn().mockResolvedValue({ _id: warehouseId, is_active: true }) } as never,
-      {} as never,
-      { find: jest.fn(() => chain(bins)) } as never,
+      { find: jest.fn(() => chain(reserveZones.map((_id) => ({ _id })))) } as never,
+      {
+        find: jest.fn((f: { zone_id?: { $in: Types.ObjectId[] } }) =>
+          chain(f.zone_id ? bins.filter((b) => f.zone_id?.$in.some((z) => String(z) === String(b.zone_id))) : bins),
+        ),
+      } as never,
       { find: jest.fn(() => chain(rows)) } as never,
       {} as never,
       {} as never,
@@ -74,5 +79,20 @@ describe('WarehouseService — gợi ý chia lô vào ô (putaway-suggestions)',
     const r = await service.suggestPutaway(warehouseId.toString(), query);
     expect(r.allocations.map((a) => a.quantity)).toEqual([300, 200]);
     expect(r).toMatchObject({ allocated: 500, shortfall: 4500 });
+  });
+
+  it('kho có khu dự trữ → cất vào khu dự trữ trước, rồi mới tới khu lấy hàng', async () => {
+    const reserveBin = new Types.ObjectId();
+    const service = build(
+      [bin(ids.cat, 'KA-3', 300, 1, 'QJEAN'), { ...bin(reserveBin, 'KD-1', 2000, 50), zone_id: reserveZone }],
+      [],
+      [reserveZone],
+    );
+    const r = await service.suggestPutaway(warehouseId.toString(), query);
+    expect(r.allocations.map((a) => [a.binCode, a.quantity, a.inReserve])).toEqual([
+      ['KD-1', 2000, true],
+      ['KA-3', 300, false],
+    ]);
+    expect(r.shortfall).toBe(2700);
   });
 });

@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsEnum, IsInt, IsMongoId, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
+import { IsBoolean, IsEnum, IsInt, IsMongoId, IsOptional, IsString, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 import { StockAdjustReason } from '../schemas/inventory-movement.schema';
 
 /** K3 — kiểm kê: nhập SỐ ĐẾM THỰC TẾ, hệ thống tự tính chênh lệch. */
@@ -69,4 +69,14 @@ export class MoveAssignmentDto {
   @ApiPropertyOptional({ example: 'Gán nhầm ô lúc thiết lập kho' })
   @IsOptional() @IsString() @MaxLength(500)
   note?: string;
+}
+
+/** 06/12/2026 — mức tối thiểu của mã ở ô lấy hàng (null = thôi theo dõi bổ sung). */
+export class SetMinQuantityDto {
+  @ApiProperty({ example: 20, nullable: true, description: 'Tồn ≤ mức này → vào danh sách "Cần bổ sung" và báo Warehouse Staff. null = không theo dõi.' })
+  @ValidateIf((o: SetMinQuantityDto) => o.min_quantity !== null)
+  @IsInt({ message: 'min_quantity phải là số nguyên hoặc null' })
+  @Min(0)
+  @Max(100_000)
+  min_quantity!: number | null;
 }

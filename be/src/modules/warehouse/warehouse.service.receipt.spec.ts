@@ -94,7 +94,7 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
     const session = { withTransaction: jest.fn(async (fn: () => Promise<unknown>) => fn()), endSession: jest.fn() };
     service = new WarehouseService(
       { findById: jest.fn().mockResolvedValue({ _id: warehouseId, is_active: true }) } as never,
-      {} as never,
+      { find: () => ({ select: () => ({ lean: () => Promise.resolve([]) }) }) } as never /* 06/12/2026 — chưa có khu dự trữ */,
       binModel as never,
       assignmentModel as never,
       {} as never,

@@ -24,7 +24,7 @@ describe('WarehouseService — bố cục kho mới K2', () => {
 
   beforeEach(() => {
     warehouseModel = { findById: jest.fn().mockResolvedValue(activeWarehouse) };
-    zoneModel = { findById: jest.fn(), find: jest.fn() };
+    zoneModel = { findById: jest.fn(), find: jest.fn(() => ({ select: () => ({ lean: () => Promise.resolve([]) }) })) }; // 06/12/2026 — mặc định chưa có khu dự trữ
     binModel = { countDocuments: jest.fn().mockResolvedValue(0), insertMany: jest.fn().mockResolvedValue([]), find: jest.fn(), findById: jest.fn() };
     assignmentModel = { aggregate: jest.fn().mockResolvedValue([]), findOne: jest.fn(), findOneAndUpdate: jest.fn(), find: jest.fn() };
     categoriesService = { getActiveLevel2: jest.fn().mockResolvedValue(category) };
