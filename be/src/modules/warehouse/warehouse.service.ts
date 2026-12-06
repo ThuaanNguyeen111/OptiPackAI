@@ -52,7 +52,17 @@ import { sellerSkuEqualsIgnoreCase, sellerSkuMatch } from '../master-skus/stock-
 import { resolveSupplierDocument, type ResolvedSupplierDocument } from './supplier-document.util';
 import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationType } from '../notifications/enums/notification-type.enum';
+import { GroupFulfillmentStatus } from '../order-groups/enums/group-fulfillment-status.enum';
 import { UserRole } from '../../common/enums/user-role.enum';
+
+/** 06/12/2026 — nhóm đơn đã rời kho (hoặc kết thúc): không chặn tắt kho. */
+const WAREHOUSE_CLOSED_GROUP_STATUSES: string[] = [
+  GroupFulfillmentStatus.SHIPPED,
+  GroupFulfillmentStatus.DELIVERED,
+  GroupFulfillmentStatus.RETURNING,
+  GroupFulfillmentStatus.RETURNED,
+  GroupFulfillmentStatus.CANCELED,
+];
 
 /** 06/12/2026 — hàng mềm được xếp vượt sức chứa ô tối đa 30% (đã xác nhận force). */
 export const SOFT_OVER_CAPACITY_RATIO = 0.3;
@@ -163,9 +173,20 @@ export class WarehouseService {
 
   private readonly lots: StockLotLedger;
 
+  /**
+   * 06/12/2026 — MỖI LÚC CHỈ 1 KHO HOẠT ĐỘNG: hãng vận chuyển lấy hàng ở 1 địa chỉ, nhóm đơn / giữ chỗ /
+   * tồn đẩy lên sàn đều tính theo 1 kho. Đang có kho hoạt động thì kho mới tạo ở trạng thái TẮT
+   * (vẫn cấu hình khu, ô được); khi kho cũ trống thì tắt kho cũ, bật kho mới.
+   */
   async createWarehouse(dto: CreateWarehouseDto): Promise<WarehouseDocument> {
+    const active = await this.warehouseModel.exists({ is_active: { $ne: false } });
     try {
-      return await this.warehouseModel.create(dto);
+      return await this.warehouseModel.create({
+        warehouse_code: dto.warehouse_code,
+        warehouse_name: dto.warehouse_name,
+        address: dto.address,
+        is_active: !active,
+      });
     } catch (error: unknown) {
       // BỔ SUNG (16/09/2026) — báo cáo thật: trước đây lỗi trùng
       // warehouse_code rơi thẳng ra MongoServerError thô (E11000,
@@ -1084,6 +1105,18 @@ export class WarehouseService {
     const whId = new Types.ObjectId(warehouseId);
     const units = await this.countStockUnits({ warehouse_id: whId });
     if (units > 0) this.throwHasStock(`Kho "${warehouse.warehouse_code}"`, units, { warehouseId });
+    // 06/12/2026 — còn nhóm đơn chưa xuất kho (đang lấy / đóng gói ở kho này) → chặn.
+    const openGroups = await this.connection
+      .collection('order_groups')
+      .countDocuments({ warehouse_id: whId, fulfillment_status: { $nin: WAREHOUSE_CLOSED_GROUP_STATUSES } });
+    if (openGroups > 0) {
+      throw new AppException(
+        WAREHOUSE_ERROR_CODES.HAS_OPEN_GROUPS,
+        `Kho "${warehouse.warehouse_code}" còn ${String(openGroups)} nhóm đơn chưa xuất kho — xử lý xong (giao hãng hoặc huỷ) rồi mới tắt kho.`,
+        HttpStatus.CONFLICT,
+        { warehouseId, openGroups },
+      );
+    }
 
     await this.runInTransaction(async (session) => {
       await this.warehouseModel.updateOne({ _id: whId }, { $set: { is_active: false } }, { session });
@@ -1094,7 +1127,21 @@ export class WarehouseService {
   }
 
   async reactivateWarehouse(warehouseId: string): Promise<WarehouseDocument> {
-    await this.getWarehouse(warehouseId);
+    const warehouse = await this.getWarehouse(warehouseId);
+    if (warehouse.is_active) return warehouse;
+    // 06/12/2026 — mỗi lúc chỉ 1 kho hoạt động: tắt kho đang chạy trước rồi mới bật kho này.
+    const other = await this.warehouseModel
+      .findOne({ _id: { $ne: warehouse._id }, is_active: { $ne: false } })
+      .select('warehouse_code warehouse_name')
+      .lean();
+    if (other) {
+      throw new AppException(
+        WAREHOUSE_ERROR_CODES.ANOTHER_WAREHOUSE_ACTIVE,
+        `Kho "${other.warehouse_code}" đang hoạt động — mỗi lúc chỉ 1 kho hoạt động. Chuyển hết hàng, xử lý xong nhóm đơn và tắt kho "${other.warehouse_code}" trước.`,
+        HttpStatus.CONFLICT,
+        { activeWarehouseId: other._id.toString(), activeWarehouseCode: other.warehouse_code },
+      );
+    }
     await this.warehouseModel.updateOne({ _id: warehouseId }, { $set: { is_active: true } });
     return this.getWarehouse(warehouseId);
   }

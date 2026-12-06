@@ -347,7 +347,7 @@ export class WarehouseController {
 
   @Post('warehouses')
   @Roles(UserRole.ADMIN)
-  @ApiOperation({ summary: "Tạo kho mới." })
+  @ApiOperation({ summary: "Tạo kho mới.", description: "06/12/2026 — mỗi lúc chỉ 1 kho hoạt động: đang có kho hoạt động thì kho mới tạo ở trạng thái tắt (`isActive: false`), vẫn cấu hình khu/ô được." })
   async createWarehouse(
     @Body() dto: CreateWarehouseDto,
   ): Promise<WarehouseResponse> {
@@ -628,7 +628,7 @@ export class WarehouseController {
   @Roles(UserRole.ADMIN)
   @ApiOperation({
     summary:
-      "Vô hiệu hóa kho (xóa mềm).", description: "Chặn 409 WH_HAS_STOCK nếu còn hàng. Tự vô hiệu hóa toàn bộ khu + kệ bên trong.",
+      "Vô hiệu hóa kho (xóa mềm).", description: "Chặn 409 WH_HAS_STOCK nếu còn hàng; 06/12/2026: 409 WH_HAS_OPEN_GROUPS nếu còn nhóm đơn chưa xuất kho. Tự vô hiệu hóa toàn bộ khu + kệ bên trong.",
   })
   async deactivateWarehouse(
     @Param('warehouseId') warehouseId: string,
@@ -652,7 +652,7 @@ export class WarehouseController {
   @Roles(UserRole.ADMIN)
   @ApiOperation({
     summary:
-      "Kích hoạt lại kho.", description: "CHỈ kho — các khu vẫn tắt, Admin bật lại từng khu.",
+      "Kích hoạt lại kho.", description: "CHỈ kho — các khu vẫn tắt, Admin bật lại từng khu. 06/12/2026: kho khác đang hoạt động → 409 WH_ANOTHER_WAREHOUSE_ACTIVE (mỗi lúc chỉ 1 kho).",
   })
   async reactivateWarehouse(
     @Param('warehouseId') warehouseId: string,

@@ -56,4 +56,8 @@ export const WAREHOUSE_ERROR_CODES = {
   RECEIPT_DOCUMENT_REUSED: 'WH_RECEIPT_DOCUMENT_REUSED', // 409
   // 06/12/2026 — hàng mềm xếp vượt sức chứa ô quá 30% (force cũng không qua)
   BIN_OVER_CAPACITY_LIMIT: 'WH_BIN_OVER_CAPACITY_LIMIT', // 409
+  // 06/12/2026 — mỗi lúc chỉ 1 kho hoạt động: bật kho khi kho khác đang bật
+  ANOTHER_WAREHOUSE_ACTIVE: 'WH_ANOTHER_WAREHOUSE_ACTIVE', // 409
+  // 06/12/2026 — tắt kho khi còn nhóm đơn chưa xuất kho
+  HAS_OPEN_GROUPS: 'WH_HAS_OPEN_GROUPS', // 409
 } as const;
