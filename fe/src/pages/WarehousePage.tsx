@@ -600,7 +600,9 @@ export function WarehousePage() {
   const groupIdParam = searchParams.get('groupId') ?? ''
 
   const [meId, setMeId] = useState('')
-  const [tab, setTab] = useState<QueueTab>('to_pick')
+  const [tab, setTab] = useState<QueueTab>(() =>
+    searchParams.get('tab') === 'returns' ? 'returns' : 'to_pick',
+  )
   const [groups, setGroups] = useState<OrderGroup[]>([])
   const [listLoading, setListLoading] = useState(true)
   const [listError, setListError] = useState<string | null>(null)

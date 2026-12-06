@@ -1,5 +1,5 @@
 import { useAbortPrevious } from '../hooks/useAbortPrevious'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   AlertTriangle,
@@ -247,18 +247,6 @@ export function OrderGroupsPage() {
   const [inlineTimelineOpen, setInlineTimelineOpen] = useState(false)
   const [timelineTick, setTimelineTick] = useState(0)
 
-  // Màn hẹp thì hàng tab cuộn ngang: tab đang chọn (kể cả khi mở từ link) phải luôn nhìn thấy.
-  const tabsRef = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const reveal = () =>
-      tabsRef.current
-        ?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
-        ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
-    reveal()
-    // Phông web tải xong làm chữ rộng thêm, nên phải cuộn lại một lần.
-    void document.fonts?.ready.then(reveal)
-  }, [filter.status])
-
   const nextSignal = useAbortPrevious()
   const { toast } = useToast()
 
@@ -477,7 +465,6 @@ export function OrderGroupsPage() {
         {/* Thu hẹp danh sách theo hai tầng: trạng thái (tab một dòng), rồi tìm kiếm và bộ lọc ngay bên dưới. */}
         <div className="flex shrink-0 flex-col gap-3">
           <Tabs
-            ref={tabsRef}
             value={filter.status ?? ALL_TAB}
             onValueChange={(value) => applyFilter({ ...filter, status: value === ALL_TAB ? null : value })}
             className="gap-0"

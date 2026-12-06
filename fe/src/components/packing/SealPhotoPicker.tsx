@@ -1,9 +1,11 @@
-import { useRef, useState, type ReactElement } from 'react'
-import { Camera, X } from 'lucide-react'
+import { useEffect, useRef, useState, type ReactElement } from 'react'
+import { Camera, ImagePlus, X } from 'lucide-react'
 import { uploadProofPhotos } from '../../api/proof-photos.api'
 import { formatApiError } from '../../lib/api'
 import { PhotoThumbs } from '../ui/PhotoThumbs'
 import { Button } from '../ui/Button'
+import { CameraCapture } from '../proof/CameraCapture'
+import { canUseCamera } from '../proof/camera'
 
 const MAX_PHOTOS = 3
 
@@ -36,16 +38,23 @@ export function SealPhotoPicker({
   const fileRef = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [cameraOpen, setCameraOpen] = useState(false)
+  const valueRef = useRef(value)
+  useEffect(() => {
+    valueRef.current = value
+  }, [value])
   const room = MAX_PHOTOS - value.length
 
-  async function pick(files: FileList | null) {
-    if (!files || files.length === 0 || room <= 0) return
+  async function pick(files: File[]) {
+    const room = MAX_PHOTOS - valueRef.current.length
+    if (files.length === 0 || room <= 0) return
     setBusy(true)
     onBusyChange?.(true)
     setError(null)
     try {
-      const urls = await uploadProofPhotos(Array.from(files).slice(0, room))
-      onChange([...value, ...urls])
+      const urls = await uploadProofPhotos(files.slice(0, room))
+      valueRef.current = [...valueRef.current, ...urls]
+      onChange(valueRef.current)
     } catch (err: unknown) {
       setError(formatApiError(err))
     } finally {
@@ -65,21 +74,32 @@ export function SealPhotoPicker({
           ref={fileRef}
           type="file"
           accept="image/*"
-          capture="environment"
           multiple
           className="hidden"
-          onChange={(e) => void pick(e.target.files)}
+          onChange={(e) => void pick(Array.from(e.target.files ?? []))}
         />
+        {canUseCamera() ? (
+          <Button
+            variant="secondary"
+            size="sm"
+            className="text-xs"
+            disabled={disabled || room <= 0}
+            loading={busy}
+            icon={<Camera />}
+            onClick={() => setCameraOpen(true)}
+          >
+          {vi ? `Chụp ảnh kiện (${String(value.length)}/${String(MAX_PHOTOS)})` : `Parcel photo (${String(value.length)}/${String(MAX_PHOTOS)})`}
+          </Button>
+        ) : null}
         <Button
           variant="secondary"
           size="sm"
           className="text-xs"
-          disabled={disabled || room <= 0}
-          loading={busy}
-          icon={<Camera />}
+          disabled={disabled || room <= 0 || busy}
+          icon={<ImagePlus />}
           onClick={() => fileRef.current?.click()}
         >
-          {vi ? `Chụp ảnh kiện (${String(value.length)}/${String(MAX_PHOTOS)})` : `Parcel photo (${String(value.length)}/${String(MAX_PHOTOS)})`}
+          {vi ? 'Chọn ảnh' : 'Pick photo'}
         </Button>
         {required && value.length === 0 && !problem ? (
           <span className="text-xs text-ink-muted">{vi ? 'Bắt buộc ít nhất 1 ảnh.' : 'At least 1 photo required.'}</span>
@@ -106,6 +126,14 @@ export function SealPhotoPicker({
         </p>
       ) : null}
       {error ? <p className="text-xs text-danger">{error}</p> : null}
+      {cameraOpen ? (
+        <CameraCapture
+          vi={vi}
+          onCapture={(file) => void pick([file])}
+          onClose={() => setCameraOpen(false)}
+          hint={vi ? `Đã có ${String(value.length)}/${String(MAX_PHOTOS)} ảnh. Chụp xong bấm "Xong".` : `${String(value.length)}/${String(MAX_PHOTOS)} photos. Press "Done" when finished.`}
+        />
+      ) : null}
     </div>
   )
 }
