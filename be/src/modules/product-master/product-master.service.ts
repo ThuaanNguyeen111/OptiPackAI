@@ -31,6 +31,7 @@ import { describeError } from '../../common/utils/log-error.util';
 import { MarketplaceSkuMapping, MarketplaceSkuMappingDocument } from '../master-skus/schemas/marketplace-sku-mapping.schema';
 import { normalizeSellerSku } from '../master-skus/seller-sku.util';
 import { ProductModelsService, type ProductModelLean } from '../product-models/product-models.service';
+import { findUnusualMeasurement, unusualMeasurementMessage } from './unusual-measurement';
 
 /**
  * 27/11/2026 — các field HỒ SƠ KHO (số đo sau gấp/bọc + quy tắc đóng gói). Cùng 1 hàng thật bán
@@ -599,6 +600,21 @@ export class ProductMasterService implements OnModuleInit {
         HttpStatus.UNPROCESSABLE_ENTITY,
         { productCategory: dto.product_category },
       );
+    }
+    // 07/12/2026 (rà nhập bậy 10.8) — số đo bất thường so với loại hàng (VD áo thun 300 cm, 80 kg do gõ thừa số 0):
+    // hỏi lại thay vì lưu thẳng; xác nhận đúng (confirm_unusual_size) thì lưu như thường.
+    if (dto.confirm_unusual_size !== true) {
+      const unusual = findUnusualMeasurement(dto.product_category, {
+        lengthCm: dto.length_cm,
+        widthCm: dto.width_cm,
+        heightCm: dto.height_cm ?? null,
+        weightKg: dto.weight_kg,
+      });
+      if (unusual) {
+        throw new AppException(PRODUCT_MASTER_ERROR_CODES.UNUSUAL_MEASUREMENT, unusualMeasurementMessage(unusual), HttpStatus.UNPROCESSABLE_ENTITY, {
+          ...unusual,
+        });
+      }
     }
     // (13/11/2026) GSM chỉ có nghĩa với quần áo; bỏ trống độ dày thì tính từ GSM (PACKAGING_STANDARD §5.2).
     const fabricGsm = GARMENT_FABRIC[dto.product_category] ? (dto.fabric_gsm ?? null) : null;

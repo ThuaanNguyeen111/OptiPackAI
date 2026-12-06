@@ -18,7 +18,8 @@ class SkuAttrs {
   @ApiPropertyOptional() @IsOptional() @IsNumber() @Min(0.1) @Max(500) length_cm?: number;
   @ApiPropertyOptional() @IsOptional() @IsNumber() @Min(0.1) @Max(500) width_cm?: number;
   @ApiPropertyOptional() @IsOptional() @IsNumber() @Min(0.1) @Max(500) height_cm?: number;
-  @ApiPropertyOptional() @IsOptional() @IsNumber() @Min(0.001) @Max(200) weight_kg?: number;
+  // 07/12/2026 (rà nhập bậy 10.8, cách a) — hạ từ 200 kg về 100 kg cho khớp hồ sơ đóng gói; ngưỡng theo loại hàng kiểm ở bước xác nhận hồ sơ đóng gói.
+  @ApiPropertyOptional() @IsOptional() @IsNumber() @Min(0.001) @Max(100, { message: 'weight_kg tối đa 100 kg' }) weight_kg?: number;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() is_fragile?: boolean;
 }
 
