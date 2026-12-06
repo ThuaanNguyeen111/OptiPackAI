@@ -7,6 +7,7 @@ import { AppException } from '../../common/exceptions/app-exception';
 import { RECEIPT_OCR_ERROR_CODES } from '../receipt-ocr/receipt-ocr.errors';
 import { PROOF_PHOTO_ERROR_CODES as E } from './proof-photos.errors';
 import { ReceiptPhoto, type ReceiptPhotoDocument, type ReceiptPhotoUsage } from './schemas/receipt-photo.schema';
+import { ProofPhotoUpload, type ProofPhotoUploadDocument } from './schemas/proof-photo-upload.schema';
 import {
   MAX_PROOF_PHOTO_BYTES,
   MAX_PROOF_PHOTOS,
@@ -90,7 +91,11 @@ interface CloudinarySearchResponse {
 export class ProofPhotosService {
   private readonly logger = new Logger(ProofPhotosService.name);
 
-  constructor(@Optional() @InjectModel(ReceiptPhoto.name) private readonly receiptPhotoModel?: Model<ReceiptPhotoDocument>) {}
+  constructor(
+    @Optional() @InjectModel(ReceiptPhoto.name) private readonly receiptPhotoModel?: Model<ReceiptPhotoDocument>,
+    // 06/12/2026 — ảnh minh chứng (optipack/proof) đã tải, để dọn ảnh rác.
+    @Optional() @InjectModel(ProofPhotoUpload.name) private readonly proofUploadModel?: Model<ProofPhotoUploadDocument>,
+  ) {}
 
   async upload(files: ProofPhotoFile[], folder: PhotoFolder = PROOF_PHOTO_FOLDER): Promise<UploadedProofPhoto[]> {
     const config = readCloudinaryConfig(process.env);
@@ -145,6 +150,8 @@ export class ProofPhotosService {
           if (typeof url !== 'string' || typeof publicId !== 'string') throw new Error('Cloudinary không trả secure_url');
           if (folder === RECEIPT_PHOTO_FOLDER) {
             await this.recordReceiptPhoto(url, createHash('md5').update(file.buffer).digest('hex'), typeof phash === 'string' ? phash : null, publicId);
+          } else {
+            await this.recordProofUpload(url, publicId);
           }
           return {
             url,
@@ -175,6 +182,16 @@ export class ProofPhotosService {
       );
     } catch (error: unknown) {
       this.logger.warn(`Không ghi được dấu vân tay ảnh phiếu: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  /** 06/12/2026 — ghi ảnh minh chứng vừa tải (để dọn nếu không dùng). Lỗi chỉ log, ảnh vẫn dùng được. */
+  private async recordProofUpload(url: string, publicId: string): Promise<void> {
+    if (!this.proofUploadModel) return;
+    try {
+      await this.proofUploadModel.updateOne({ url }, { $setOnInsert: { url, public_id: publicId, created_at: new Date() } }, { upsert: true });
+    } catch (error: unknown) {
+      this.logger.warn(`Không ghi được ảnh minh chứng vừa tải: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
@@ -309,6 +326,68 @@ export class ProofPhotosService {
       ['stock_receipts', 'document_photo_urls'],
       ['packaging_movements', 'document_photo_urls'],
       ['receipt_ocr_scans', 'photo_urls'],
+    ];
+    for (const [collection, field] of sources) {
+      const values = (await db.collection(collection).distinct(field, { [field]: { $in: urls } })) as unknown[];
+      for (const v of values) if (typeof v === 'string' && urls.includes(v)) found.add(v);
+    }
+    return found;
+  }
+
+  /**
+   * 06/12/2026 — DỌN ẢNH MINH CHỨNG RÁC (thư mục optipack/proof): ảnh tải lên quá UNUSED_RECEIPT_PHOTO_DAYS
+   * ngày mà không nằm trong thao tác nào (niêm phong kiện, món lỗi, nhật ký đóng gói, sự kiện vận đơn,
+   * kiểm hàng hoàn) → xoá trên Cloudinary. Ảnh đang được dùng: chỉ xoá bản ghi theo dõi, giữ ảnh.
+   */
+  async cleanupUnusedProofPhotos(now: Date = new Date()): Promise<ReceiptPhotoCleanupResult> {
+    const result: ReceiptPhotoCleanupResult = { checked: 0, deleted: 0, skippedReferenced: 0, failed: 0 };
+    const config = readCloudinaryConfig(process.env);
+    if (!this.proofUploadModel || !config) return result;
+    const cutoff = new Date(now.getTime() - UNUSED_RECEIPT_PHOTO_DAYS * DAY_MS);
+    const candidates = await this.proofUploadModel
+      .find({ created_at: { $lt: cutoff } })
+      .sort({ created_at: 1 })
+      .limit(RECEIPT_PHOTO_CLEANUP_BATCH)
+      .select({ url: 1, public_id: 1, created_at: 1 })
+      .lean();
+    result.checked = candidates.length;
+    if (candidates.length === 0) return result;
+
+    const referenced = await this.referencedProofPhotoUrls(candidates.map((c) => c.url));
+    for (const photo of candidates) {
+      if (referenced.has(photo.url)) {
+        result.skippedReferenced += 1;
+        await this.proofUploadModel.deleteOne({ _id: photo._id }); // đã dùng → thôi theo dõi, giữ ảnh
+        continue;
+      }
+      const claimed = await this.proofUploadModel.findOneAndDelete({ _id: photo._id }).lean();
+      if (!claimed) continue;
+      try {
+        await this.destroyCloudinaryImage(config, claimed.public_id);
+        result.deleted += 1;
+      } catch (error: unknown) {
+        result.failed += 1;
+        const status = axios.isAxiosError(error) ? error.response?.status : undefined;
+        this.logger.warn(`Không xoá được ảnh minh chứng rác ${claimed.public_id} trên Cloudinary (${String(status ?? '')}) — lượt sau thử lại.`);
+        await this.proofUploadModel
+          .updateOne({ url: claimed.url }, { $setOnInsert: { url: claimed.url, public_id: claimed.public_id, created_at: claimed.created_at } }, { upsert: true })
+          .catch(() => undefined);
+      }
+    }
+    return result;
+  }
+
+  /** URL ảnh minh chứng còn được kiện hàng, món lỗi, nhật ký đóng gói, sự kiện vận đơn hoặc phiếu trả hàng tham chiếu. */
+  private async referencedProofPhotoUrls(urls: string[]): Promise<Set<string>> {
+    const found = new Set<string>();
+    if (!this.proofUploadModel || urls.length === 0) return found;
+    const db = this.proofUploadModel.db;
+    const sources: [string, string][] = [
+      ['packing_plans', 'parcels.seal_photo_urls'],
+      ['packing_plans', 'issues.photo_urls'],
+      ['packing_plans', 'activity.photo_urls'],
+      ['shipment_events', 'photo_urls'],
+      ['return_requests', 'inspection_photo_urls'],
     ];
     for (const [collection, field] of sources) {
       const values = (await db.collection(collection).distinct(field, { [field]: { $in: urls } })) as unknown[];

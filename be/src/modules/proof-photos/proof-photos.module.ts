@@ -4,10 +4,16 @@ import { ProofPhotosController } from './proof-photos.controller';
 import { ProofPhotosService } from './proof-photos.service';
 import { ReceiptPhotoCleanupScheduler } from './receipt-photo-cleanup.scheduler';
 import { ReceiptPhoto, ReceiptPhotoSchema } from './schemas/receipt-photo.schema';
+import { ProofPhotoUpload, ProofPhotoUploadSchema } from './schemas/proof-photo-upload.schema';
 
 /** 10/11/2026 — Ảnh bằng chứng lưu trên Cloudinary (BE_MOBILE_CHECKLIST mục 4). */
 @Module({
-  imports: [MongooseModule.forFeature([{ name: ReceiptPhoto.name, schema: ReceiptPhotoSchema }])],
+  imports: [
+    MongooseModule.forFeature([
+      { name: ReceiptPhoto.name, schema: ReceiptPhotoSchema },
+      { name: ProofPhotoUpload.name, schema: ProofPhotoUploadSchema }, // 06/12/2026 — dọn ảnh minh chứng rác
+    ]),
+  ],
   controllers: [ProofPhotosController],
   providers: [ProofPhotosService, ReceiptPhotoCleanupScheduler],
   exports: [ProofPhotosService],
