@@ -1,4 +1,5 @@
 import { BinSuggestionsQueryDto } from './dto/bin-suggestions-query.dto';
+import { PutawaySuggestionsQueryDto } from './dto/putaway-suggestions-query.dto';
 import { AdjustStockDto, MoveAssignmentDto, TransferStockDto } from './dto/stock-operations.dto';
 import {
   Body,
@@ -14,7 +15,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { Types } from 'mongoose';
-import { WarehouseService, PickingListItem, PurgeResult, type BinWithOccupancy } from './warehouse.service';
+import { WarehouseService, PickingListItem, PurgeResult, type BinWithOccupancy, type PutawaySuggestion } from './warehouse.service';
 import { ListBinLocationsQueryDto } from './dto/list-bin-locations-query.dto';
 import { CreateWarehouseDto } from './dto/create-warehouse.dto';
 import { CreateZoneDto } from './dto/create-zone.dto';
@@ -788,6 +789,21 @@ export class WarehouseController {
     return toBinLocationResponse(
       await this.warehouseService.updateBin(binId, dto),
     );
+  }
+
+  @Get('warehouses/:warehouseId/putaway-suggestions')
+  @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF)
+  @ApiOperation({
+    summary: "06/12/2026 — Gợi ý chia 1 mã hàng (số lượng lớn) vào nhiều ô.",
+    description:
+      "Ô đang chứa đúng mã này còn chỗ → ô trống đúng danh mục → ô trống chưa đặt danh mục; không gợi ý ô chứa mã khác, không xếp vượt sức chứa. `shortfall` > 0 = kho không đủ chỗ. Dòng có `assignmentId` gửi phiếu nhập bằng `assignment_id`; dòng `assignmentId: null` gửi `bin_location_id` + sàn + shop + SKU + `assign_if_missing: true` + `confirm_other_bin: true`.",
+  })
+  async suggestPutaway(
+    @Param('warehouseId') warehouseId: string,
+    @Query() q: PutawaySuggestionsQueryDto,
+  ): Promise<PutawaySuggestion> {
+    this.assertObjectId(warehouseId, 'warehouseId');
+    return this.warehouseService.suggestPutaway(warehouseId, q);
   }
 
   @Get('warehouses/:warehouseId/bin-suggestions')

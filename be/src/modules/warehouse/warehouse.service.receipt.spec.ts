@@ -437,4 +437,78 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
       });
     });
   });
+  // 06/12/2026 — lô lớn chia nhiều ô: dòng phiếu vào ô trống chưa gán → tự gán trong cùng lần lưu.
+  describe('nhập vào ô trống chưa gán (assign_if_missing)', () => {
+    const emptyBin = new Types.ObjectId();
+    let create: jest.Mock;
+    beforeEach(() => {
+      create = jest.fn((docs: Record<string, unknown>[]) => Promise.resolve(docs.map((d) => ({ ...d }))));
+      Object.assign(assignmentModel, { create });
+      binModel.find.mockReturnValue({
+        lean: jest.fn().mockResolvedValue([{ _id: emptyBin, warehouse_id: warehouseId, bin_code: 'KA-9', capacity: null }]),
+      });
+    });
+    const line = (extra: Record<string, unknown> = {}): Record<string, unknown> => ({
+      bin_location_id: String(emptyBin),
+      platform: 'lazada',
+      shop_id: 'shop-1',
+      seller_sku: 'QUAN-NEW',
+      quantity: 300,
+      ...extra,
+    });
+
+    it('không gửi assign_if_missing → 422 WH_RECEIPT_LINE_NOT_ASSIGNED như cũ', async () => {
+      await expect(service.createReceipt(warehouseId.toString(), { document_photo_urls, lines: [line()] } as never, actor)).rejects.toMatchObject({
+        errorCode: WAREHOUSE_ERROR_CODES.RECEIPT_LINE_NOT_ASSIGNED,
+      });
+      expect(create).not.toHaveBeenCalled();
+    });
+
+    it('assign_if_missing → tạo dòng tồn mới với số đã nhập trong transaction, tạo lô + phiếu', async () => {
+      await service.createReceipt(
+        warehouseId.toString(),
+        { document_photo_urls, lines: [line({ assign_if_missing: true }), line({ assign_if_missing: true, quantity: 200 })] } as never,
+        actor,
+      );
+      expect(create).toHaveBeenCalledTimes(1);
+      const [docs, opts] = create.mock.calls[0] as [Record<string, unknown>[], { session: unknown }];
+      expect(docs[0]).toMatchObject({ warehouse_id: warehouseId, bin_location_id: emptyBin, seller_sku: 'QUAN-NEW', master_sku: null, quantity_on_hand: 500 });
+      expect(opts.session).toBeDefined();
+      const lots = lotModel.create.mock.calls.flatMap((c: Record<string, unknown>[][]) => c[0] ?? []).filter((l) => l.source === 'receipt');
+      expect(lots.map((l) => l.quantity_received)).toEqual([500]);
+      expect((receiptModel.create.mock.calls[0] as Record<string, unknown>[][])[0]?.[0]).toMatchObject({ total_quantity: 500 });
+    });
+
+    it('ô không thuộc kho này → 400 WH_BIN_NOT_IN_WAREHOUSE, không tạo', async () => {
+      binModel.find.mockReturnValue({ lean: jest.fn().mockResolvedValue([{ _id: emptyBin, warehouse_id: new Types.ObjectId(), bin_code: 'X', capacity: null }]) });
+      await expect(
+        service.createReceipt(warehouseId.toString(), { document_photo_urls, lines: [line({ assign_if_missing: true })] } as never, actor),
+      ).rejects.toMatchObject({ errorCode: WAREHOUSE_ERROR_CODES.BIN_NOT_IN_WAREHOUSE });
+      expect(create).not.toHaveBeenCalled();
+    });
+
+    it('mã đã có ở ô khác mà chưa xác nhận → 409 WH_SKU_IN_OTHER_BIN; confirm_other_bin → cho', async () => {
+      const otherBin = new Types.ObjectId();
+      assignmentModel.find.mockImplementation((f: { bin_location_id: unknown }) => {
+        const isOtherBinQuery = typeof f.bin_location_id === 'object' && f.bin_location_id !== null && '$ne' in f.bin_location_id;
+        const result = isOtherBinQuery ? [{ bin_location_id: otherBin }] : [];
+        return { select: () => ({ session: () => ({ lean: () => Promise.resolve(result) }) }) };
+      });
+      Object.assign(binModel, {
+        find: jest.fn((f: { _id?: unknown }) => {
+          const otherBins = [{ _id: otherBin, bin_code: 'KA-1' }];
+          const receiptBins = [{ _id: emptyBin, warehouse_id: warehouseId, bin_code: 'KA-9', capacity: null }];
+          const isCodeLookup = typeof f._id === 'object' && f._id !== null && '$in' in f._id && (f._id as { $in: Types.ObjectId[] }).$in.some((id) => String(id) === String(otherBin));
+          return isCodeLookup
+            ? { select: () => ({ session: () => ({ lean: () => Promise.resolve(otherBins) }) }) }
+            : { lean: () => Promise.resolve(receiptBins) };
+        }),
+      });
+      await expect(
+        service.createReceipt(warehouseId.toString(), { document_photo_urls, lines: [line({ assign_if_missing: true })] } as never, actor),
+      ).rejects.toMatchObject({ errorCode: WAREHOUSE_ERROR_CODES.SKU_IN_OTHER_BIN, details: { binCodes: ['KA-1'] } });
+      await service.createReceipt(warehouseId.toString(), { document_photo_urls, lines: [line({ assign_if_missing: true, confirm_other_bin: true })] } as never, actor);
+      expect(create).toHaveBeenCalledTimes(1);
+    });
+  });
 });

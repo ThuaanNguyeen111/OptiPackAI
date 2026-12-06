@@ -72,6 +72,20 @@ export class StockReceiptLineDto {
   @IsString()
   @MaxLength(300)
   mismatch_reason?: string;
+
+  @ApiPropertyOptional({
+    description:
+      '06/12/2026 — dòng chỉ định bằng ô + sàn + shop + SKU mà SKU CHƯA gán vào ô đó: true = tự gán SKU vào ô (ô phải trống hoặc đang chứa đúng mã này) trong cùng lần lưu phiếu, không phải chờ Admin gán. Thiếu → 422 WH_RECEIPT_LINE_NOT_ASSIGNED như cũ.',
+    example: true,
+  })
+  @IsOptional()
+  @IsBoolean()
+  assign_if_missing?: boolean;
+
+  @ApiPropertyOptional({ description: '06/12/2026 — đi kèm assign_if_missing: mã đã có ở ô khác → 409 WH_SKU_IN_OTHER_BIN; gửi true để xác nhận đặt thêm ô này (chia lô ra nhiều ô).', example: true })
+  @IsOptional()
+  @IsBoolean()
+  confirm_other_bin?: boolean;
 }
 
 export class CreateStockReceiptDto {

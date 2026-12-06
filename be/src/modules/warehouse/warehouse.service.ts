@@ -86,6 +86,41 @@ import { AppException } from '../../common/exceptions/app-exception';
 import { OrderGroupsService } from '../order-groups/order-groups.service';
 import { PickableItem } from '../../common/interfaces/packaging.interface';
 
+/** 06/12/2026 — dòng tồn sẽ tạo mới khi lưu phiếu nhập (dòng `assign_if_missing`). */
+interface NewReceiptAssignment {
+  _id: Types.ObjectId;
+  warehouse_id: Types.ObjectId;
+  bin_location_id: Types.ObjectId;
+  platform: MarketplacePlatform;
+  shop_id: string;
+  seller_sku: string;
+  master_sku: string | null;
+}
+
+/** 06/12/2026 — 1 ô trong gợi ý chia lô (GET .../putaway-suggestions). */
+export interface PutawayAllocation {
+  binLocationId: string;
+  binCode: string;
+  zoneId: string;
+  /** Dòng tồn của mã này ở ô (null = ô trống, phiếu gửi bin_location_id + assign_if_missing). */
+  assignmentId: string | null;
+  currentQuantity: number;
+  capacity: number | null;
+  freeCapacity: number | null;
+  quantity: number;
+  matchesCategory: boolean;
+}
+
+export interface PutawaySuggestion {
+  masterSku: string | null;
+  categoryCode: string | null;
+  quantity: number;
+  allocated: number;
+  /** Số còn thiếu chỗ (kho không đủ ô trống / ô còn chỗ). */
+  shortfall: number;
+  allocations: PutawayAllocation[];
+}
+
 /** 10/10/2026 — số bản ghi đã xoá hẳn (DELETE .../permanent). */
 export interface PurgeResult {
   warehouses: number;
@@ -1685,6 +1720,89 @@ export class WarehouseService {
       )
       .slice(0, 20);
   }
+  /**
+   * 06/12/2026 — CHIA LÔ LỚN VÀO NHIỀU Ô (VD nhận 5.000 quần mà mỗi ô chứa 300).
+   * Ô hợp lệ: đang hoạt động, KHÔNG chứa hàng của mã khác (1 ô 1 mã), còn chỗ theo sức chứa
+   * (gợi ý không xếp vượt). Thứ tự: ô đang chứa đúng mã này → ô trống đúng danh mục → ô trống
+   * chưa đặt danh mục; cùng nhóm thì theo lộ trình lấy hàng. Không đủ chỗ → `shortfall` > 0.
+   * Chỉ là GỢI Ý: FE điền sẵn các dòng phiếu nhập, nhân viên sửa được.
+   */
+  async suggestPutaway(
+    warehouseId: string,
+    q: { platform: MarketplacePlatform; shop_id: string; seller_sku: string; quantity: number },
+  ): Promise<PutawaySuggestion> {
+    const warehouse = await this.assertWarehouseActive(warehouseId);
+    const master =
+      (await resolveMasterSkus(this.mappingModel, q.platform, q.shop_id, [q.seller_sku])).get(q.seller_sku) ?? (await this.masterByExactCode(q.seller_sku));
+    const categoryCode =
+      master && this.masterSkuModel
+        ? ((await this.masterSkuModel.findOne({ master_sku: master }).select('category_code').lean())?.category_code ?? null)
+        : null;
+    const bins = await this.binModel.find({ warehouse_id: warehouse._id, ...ACTIVE_ONLY }).lean();
+    const rows =
+      bins.length === 0
+        ? []
+        : await this.assignmentModel
+            .find({ warehouse_id: warehouse._id, bin_location_id: { $in: bins.map((b) => b._id) } })
+            .select('bin_location_id quantity_on_hand master_sku platform shop_id seller_sku')
+            .lean();
+    const rowsByBin = new Map<string, typeof rows>();
+    for (const r of rows) {
+      const key = r.bin_location_id.toString();
+      rowsByBin.set(key, [...(rowsByBin.get(key) ?? []), r]);
+    }
+
+    const candidates: (PutawayAllocation & { rank: number; seq: number })[] = [];
+    for (const bin of bins) {
+      const inBin = rowsByBin.get(bin._id.toString()) ?? [];
+      const same = inBin.find((r) => this.isSameStockSku(r, master, q.platform, q.shop_id, q.seller_sku));
+      const holdsOther = inBin.some((r) => r.quantity_on_hand > 0 && !this.isSameStockSku(r, master, q.platform, q.shop_id, q.seller_sku));
+      if (holdsOther) continue;
+      const designated = bin.designated?.category_code ?? null;
+      const matchesCategory = categoryCode !== null && designated === categoryCode;
+      // Ô trống đã đặt danh mục KHÁC → không gợi ý (giữ quy tắc xếp kệ theo danh mục).
+      if (!same && designated && categoryCode && designated !== categoryCode) continue;
+      const used = inBin.reduce((sum, r) => sum + Math.max(0, r.quantity_on_hand), 0);
+      const capacity = typeof bin.capacity === 'number' ? bin.capacity : null;
+      const free = capacity === null ? null : Math.max(0, capacity - used);
+      if (free === 0) continue;
+      candidates.push({
+        binLocationId: bin._id.toString(),
+        binCode: bin.bin_code,
+        zoneId: bin.zone_id.toString(),
+        assignmentId: same ? same._id.toString() : null,
+        currentQuantity: used,
+        capacity,
+        freeCapacity: free,
+        quantity: 0,
+        matchesCategory,
+        rank: same && same.quantity_on_hand > 0 ? 0 : same ? 1 : matchesCategory ? 2 : 3,
+        seq: bin.pick_sequence ?? Number.MAX_SAFE_INTEGER,
+      });
+    }
+    candidates.sort((a, b) => a.rank - b.rank || a.seq - b.seq || a.binCode.localeCompare(b.binCode));
+
+    let remaining = q.quantity;
+    const allocations: PutawayAllocation[] = [];
+    for (const c of candidates) {
+      if (remaining <= 0) break;
+      const take = c.freeCapacity === null ? remaining : Math.min(remaining, c.freeCapacity);
+      remaining -= take;
+      allocations.push({
+        binLocationId: c.binLocationId,
+        binCode: c.binCode,
+        zoneId: c.zoneId,
+        assignmentId: c.assignmentId,
+        currentQuantity: c.currentQuantity,
+        capacity: c.capacity,
+        freeCapacity: c.freeCapacity,
+        quantity: take,
+        matchesCategory: c.matchesCategory,
+      });
+    }
+    return { masterSku: master ?? null, categoryCode, quantity: q.quantity, allocated: q.quantity - remaining, shortfall: remaining, allocations };
+  }
+
   // ===================================================================
   // K3 (27/09/2026) — SỔ CÁI, KIỂM KÊ, CHUYỂN Ô, BỎ GÁN
   // Mọi thay đổi quantity_on_hand đi kèm 1 dòng inventory_movements trong
@@ -2234,13 +2352,16 @@ export class WarehouseService {
     const photoCheck = this.receiptOcr ? await this.receiptOcr.checkPhotos(photoUrls) : { suspect: false };
 
     // 1. Tìm dòng tồn cho từng dòng phiếu; gộp các dòng trùng.
-    const perAssignment = new Map<string, { doc: SkuBinAssignmentDocument; quantity: number }>();
+    // 06/12/2026 — dòng `assign_if_missing`: SKU chưa gán vào ô → dòng tồn MỚI, tạo trong transaction.
+    const perAssignment = new Map<string, { doc: SkuBinAssignmentDocument | NewReceiptAssignment; quantity: number; isNew: boolean }>();
+    const pendingNew = new Map<string, NewReceiptAssignment>();
     const labels: string[] = [];
     for (const [index, line] of dto.lines.entries()) {
-      const doc = await this.resolveReceiptLine(warehouse._id, line, index);
+      const resolved = await this.resolveReceiptLine(warehouse._id, line, index, pendingNew);
+      const doc = resolved.doc;
       labels.push(doc.master_sku ?? doc.seller_sku);
       const key = doc._id.toString();
-      const cur = perAssignment.get(key) ?? { doc, quantity: 0 };
+      const cur = perAssignment.get(key) ?? { doc, quantity: 0, isNew: resolved.isNew };
       cur.quantity += line.quantity;
       perAssignment.set(key, cur);
     }
@@ -2252,6 +2373,19 @@ export class WarehouseService {
       perBin.set(key, (perBin.get(key) ?? 0) + quantity);
     }
     const bins = await this.binModel.find({ _id: { $in: [...perBin.keys()].map((id) => new Types.ObjectId(id)) } }).lean();
+    // 06/12/2026 — dòng tự gán ô: ô phải tồn tại và thuộc kho này.
+    for (const { doc, isNew } of perAssignment.values()) {
+      if (!isNew) continue;
+      const bin = bins.find((b) => b._id.toString() === doc.bin_location_id.toString());
+      if (bin?.warehouse_id.toString() !== warehouse._id.toString()) {
+        throw new AppException(
+          WAREHOUSE_ERROR_CODES.BIN_NOT_IN_WAREHOUSE,
+          `Ô nhận "${doc.seller_sku}" không thuộc kho này.`,
+          HttpStatus.BAD_REQUEST,
+          { binLocationId: doc.bin_location_id.toString(), warehouseId },
+        );
+      }
+    }
     const inactive = bins.find((b) => b.is_active === false);
     if (inactive) {
       throw new AppException(WAREHOUSE_ERROR_CODES.BIN_INACTIVE, `Ô "${inactive.bin_code}" đã bị vô hiệu hóa.`, HttpStatus.CONFLICT, { binId: inactive._id.toString() });
@@ -2310,12 +2444,14 @@ export class WarehouseService {
     try {
       receipt = await this.runTx(async (session) => {
         const lines: StockReceiptLine[] = [];
-        for (const { doc, quantity } of perAssignment.values()) {
-          const updated = await this.assignmentModel.findOneAndUpdate(
-            { _id: doc._id },
-            { $inc: { quantity_on_hand: quantity } },
-            { returnDocument: 'after', session },
-          );
+        for (const { doc, quantity, isNew } of perAssignment.values()) {
+          const updated = isNew
+            ? (await this.assignmentModel.create([{ ...(doc as NewReceiptAssignment), quantity_on_hand: quantity }], { session }))[0]
+            : await this.assignmentModel.findOneAndUpdate(
+                { _id: doc._id },
+                { $inc: { quantity_on_hand: quantity } },
+                { returnDocument: 'after', session },
+              );
           if (!updated) {
             throw new AppException(WAREHOUSE_ERROR_CODES.ASSIGNMENT_NOT_FOUND, `Dòng tồn ${doc._id.toString()} vừa bị bỏ gán.`, HttpStatus.CONFLICT);
           }
@@ -2371,13 +2507,14 @@ export class WarehouseService {
     warehouseId: Types.ObjectId,
     line: CreateStockReceiptDto['lines'][number],
     index: number,
-  ): Promise<SkuBinAssignmentDocument> {
+    pendingNew = new Map<string, NewReceiptAssignment>(),
+  ): Promise<{ doc: SkuBinAssignmentDocument | NewReceiptAssignment; isNew: boolean }> {
     if (line.assignment_id) {
       const doc = await this.assignmentModel.findOne({ _id: new Types.ObjectId(line.assignment_id), warehouse_id: warehouseId });
       if (!doc) {
         throw new AppException(WAREHOUSE_ERROR_CODES.ASSIGNMENT_NOT_FOUND, `Dòng ${String(index + 1)}: không tìm thấy SKU trên ô trong kho này.`, HttpStatus.NOT_FOUND, { index, assignmentId: line.assignment_id });
       }
-      return doc;
+      return { doc, isNew: false };
     }
     if (!line.bin_location_id || !line.platform || !line.shop_id || !line.seller_sku) {
       throw new AppException(
@@ -2387,22 +2524,41 @@ export class WarehouseService {
         { index },
       );
     }
-    const master = (await resolveMasterSkus(this.mappingModel, line.platform, line.shop_id, [line.seller_sku])).get(line.seller_sku);
+    // 06/12/2026 — như gán SKU vào ô: chưa nối mà trùng đúng mã 1 SKU nội bộ → tính theo SKU nội bộ đó.
+    const master =
+      (await resolveMasterSkus(this.mappingModel, line.platform, line.shop_id, [line.seller_sku])).get(line.seller_sku) ??
+      (line.assign_if_missing === true ? await this.masterByExactCode(line.seller_sku) : undefined);
     const binId = new Types.ObjectId(line.bin_location_id);
     const doc = await this.assignmentModel.findOne(
       master
         ? { warehouse_id: warehouseId, bin_location_id: binId, master_sku: master }
         : { warehouse_id: warehouseId, bin_location_id: binId, platform: line.platform, shop_id: line.shop_id, ...sellerSkuMatch(line.seller_sku), master_sku: null },
     );
-    if (!doc) {
-      throw new AppException(
-        WAREHOUSE_ERROR_CODES.RECEIPT_LINE_NOT_ASSIGNED,
-        `Dòng ${String(index + 1)}: SKU "${line.seller_sku}" chưa được gán vào ô này — gán SKU vào ô trước rồi nhập.`,
-        HttpStatus.UNPROCESSABLE_ENTITY,
-        { index, binLocationId: line.bin_location_id, sellerSku: line.seller_sku },
-      );
+    if (doc) return { doc, isNew: false };
+    // 06/12/2026 — tự gán SKU vào ô trống ngay trong phiếu nhập (lô lớn chia nhiều ô, không chờ Admin gán từng ô).
+    if (line.assign_if_missing === true) {
+      const pendingKey = `${binId.toString()}|${master ? `M:${master}` : `S:${line.platform}|${line.shop_id}|${normalizeSellerSku(line.seller_sku)}`}`;
+      const pending = pendingNew.get(pendingKey);
+      if (pending) return { doc: pending, isNew: true };
+      await this.assertNotInOtherBin(warehouseId, binId, master, line.platform, line.shop_id, line.seller_sku, line.confirm_other_bin === true);
+      const created: NewReceiptAssignment = {
+        _id: new Types.ObjectId(),
+        warehouse_id: warehouseId,
+        bin_location_id: binId,
+        platform: line.platform,
+        shop_id: line.shop_id,
+        seller_sku: line.seller_sku,
+        master_sku: master ?? null,
+      };
+      pendingNew.set(pendingKey, created);
+      return { doc: created, isNew: true };
     }
-    return doc;
+    throw new AppException(
+      WAREHOUSE_ERROR_CODES.RECEIPT_LINE_NOT_ASSIGNED,
+      `Dòng ${String(index + 1)}: SKU "${line.seller_sku}" chưa được gán vào ô này — gán SKU vào ô trước, hoặc gửi assign_if_missing=true để tự gán khi nhập.`,
+      HttpStatus.UNPROCESSABLE_ENTITY,
+      { index, binLocationId: line.bin_location_id, sellerSku: line.seller_sku },
+    );
   }
 
   async listReceipts(warehouseId: string, limit = 50, ocrStatus?: OcrStatus, flagged = false): Promise<StockReceiptDocument[]> {
