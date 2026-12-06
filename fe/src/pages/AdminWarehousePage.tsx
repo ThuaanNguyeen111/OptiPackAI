@@ -61,6 +61,8 @@ import { OCCUPANCY_LABEL, occupancyTone, resolveBinOccupancy } from '../lib/bin-
 import { Alert } from '../components/ui/Alert'
 import { Checkbox, Switch } from '../components/ui/Choice'
 import { EmptyState } from '../components/ui/EmptyState'
+import { BinGridPicker } from '../components/ui/BinGridPicker'
+import { toBinGridOptions } from '../lib/bin-grid-options'
 import { Select } from '../components/ui/Select'
 import { Spinner, LoadingSkeleton } from '../components/ui/Spinner'
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs'
@@ -97,7 +99,6 @@ const formCardClass = 'rounded-lg border border-line bg-surface-alt p-3'
 
 type StockActionId = 'receive' | 'count' | 'move' | 'retarget'
 
-/** Cùng nhãn dropdown kệ ở tab Gán SKU: SKU × tồn hiện bên phải mã kệ nếu ô đã có hàng. */
 function reportPlacementBlock(
   err: unknown,
   vi: boolean,
@@ -119,18 +120,6 @@ function binStockHint(
 ): string | undefined {
   const stock = assignments.find((row) => row.binLocationId === binId)
   return stock ? `${stock.sellerSku} × ${stock.quantityOnHand}` : undefined
-}
-
-function binOptionHint(
-  bin: BinLocationRecord,
-  quantity: number,
-  vi: boolean,
-  assignments: Parameters<typeof binStockHint>[1],
-): string | undefined {
-  const occupancy = resolveBinOccupancy(bin, quantity)
-  if (occupancy === 'empty') return vi ? 'Trống' : 'Empty'
-  if (occupancy === 'full') return vi ? 'Đầy' : 'Full'
-  return binStockHint(bin.id, assignments)
 }
 
 type AreaId = 'catalog' | 'warehouse'
@@ -2397,25 +2386,25 @@ function AssignTab({
               checked={emptyOnly}
               onChange={(e) => setEmptyOnly(e.target.checked)}
             />
-            <Select
+            <BinGridPicker
               aria-label={vi ? 'Kệ để gán' : 'Bin to assign'}
               placeholder={vi ? 'Chọn kệ…' : 'Choose bin…'}
+              title={vi ? 'Chọn ô kệ' : 'Choose a bin'}
+              confirmLabel={vi ? 'Xác nhận' : 'Confirm'}
+              searchPlaceholder={vi ? 'Tìm mã kệ hoặc SKU' : 'Search bin code or SKU'}
+              emptyText={vi ? 'Không có ô khớp.' : 'No matching bin.'}
+              closeLabel={vi ? 'Đóng' : 'Close'}
+              vi={vi}
               value={binId}
               onChange={onBinIdChange}
-              options={[
-                ...binsByZone.grouped.flatMap(({ zone, bins }) =>
-                  bins.map((bin) => ({
-                    value: bin.id,
-                    label: `${zone.zoneCode} · ${bin.binCode || bin.id}`,
-                    hint: binOptionHint(bin, binsByZone.qtyAt(bin.id), vi, api.assignments),
-                  })),
-                ),
-                ...binsByZone.leftover.map((bin) => ({
-                  value: bin.id,
-                  label: bin.binCode || bin.id,
-                  hint: binOptionHint(bin, binsByZone.qtyAt(bin.id), vi, api.assignments),
-                })),
-              ]}
+              bins={toBinGridOptions(
+                [
+                  ...binsByZone.grouped.flatMap(({ bins }) => bins),
+                  ...binsByZone.leftover,
+                ],
+                api.zones,
+                api.assignments,
+              )}
             />
             </>
           ) : (
@@ -2483,13 +2472,17 @@ function stockActionMeta(vi: boolean): Array<{
 }
 
 function BinPick({
+  vi,
   bins,
+  zones,
   assignments,
   value,
   emptyLabel,
   onChange,
 }: {
+  vi: boolean
   bins: BinLocationRecord[]
+  zones: WarehouseZoneRecord[]
   assignments: ReadonlyArray<{
     binLocationId: string
     sellerSku: string
@@ -2500,17 +2493,19 @@ function BinPick({
   onChange: (binId: string) => void
 }) {
   return (
-    <Select
+    <BinGridPicker
       aria-label={emptyLabel}
       placeholder={emptyLabel}
+      title={vi ? 'Chọn ô kệ' : 'Choose a bin'}
+      confirmLabel={vi ? 'Xác nhận' : 'Confirm'}
+      searchPlaceholder={vi ? 'Tìm mã kệ hoặc SKU' : 'Search bin code or SKU'}
+      emptyText={vi ? 'Không có ô khớp.' : 'No matching bin.'}
+      closeLabel={vi ? 'Đóng' : 'Close'}
+      vi={vi}
       className="min-w-[16rem] flex-1"
       value={value}
       onChange={onChange}
-      options={bins.map((bin) => ({
-        value: bin.id,
-        label: bin.binCode || bin.id,
-        hint: binStockHint(bin.id, assignments),
-      }))}
+      bins={toBinGridOptions(bins, zones, assignments)}
     />
   )
 }
@@ -2815,7 +2810,9 @@ function StockTab({
                   ) : (
                     <div className="flex flex-wrap items-center gap-2">
                       <BinPick
+                        vi={vi}
                         bins={destinations}
+                        zones={api.zones}
                         assignments={api.assignments}
                         value={transferBinById[row.id] ?? ''}
                         emptyLabel={vi ? 'Ô đích' : 'Destination bin'}
@@ -2871,7 +2868,9 @@ function StockTab({
                   ) : (
                     <div className="flex flex-wrap items-center gap-2">
                       <BinPick
+                        vi={vi}
                         bins={destinations}
+                        zones={api.zones}
                         assignments={api.assignments}
                         value={moveBinById[row.id] ?? ''}
                         emptyLabel={vi ? 'Ô đúng' : 'Correct bin'}
