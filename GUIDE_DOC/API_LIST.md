@@ -429,7 +429,7 @@ Lỗi: `PKG_INVALID_MATERIAL_ID` (400), `PKG_MATERIAL_NOT_FOUND` (404), `PKG_MAT
 | GET       | `/warehouse/warehouses`                                                        | Admin, Warehouse Staff | 🔄 Danh sách kho — **mở thêm Warehouse Staff (19/09/2026)**: trước đây chỉ Admin xem được, nhưng picking-list/pick-item/report-missing đều bắt buộc `warehouse_id`, Warehouse Staff không có cách nào biết ID kho nào |
 | POST      | `/warehouse/warehouses/:warehouseId/zones`                                     | Admin                  | Tạo khu trong kho (bước 2/4)                                                                                                                                                                                          |
 | GET       | `/warehouse/warehouses/:warehouseId/zones`                                     | Admin, Warehouse Staff | 🔄 Danh sách khu trong 1 kho — **sửa lỗi 16/09/2026**: trước đây có thể không trả ra dữ liệu dù tạo thành công. 🔄 **Mở thêm Warehouse Staff (01/10/2026)**                                                           |
-| POST      | `/warehouse/zones/:zoneId/bin-locations/generate`                              | Admin                  | Tạo HÀNG LOẠT kệ theo dãy/rack/tầng (bước 3/4)                                                                                                                                                                        |
+| POST      | `/warehouse/zones/:zoneId/bin-locations/generate`                              | Admin                  | ⛔ Đã khoá 07/12/2026 (AOFP-424, mục 37) — luôn 410. Trước: tạo HÀNG LOẠT kệ theo dãy/rack/tầng                                                                                                                                                                        |
 | 🆕 GET    | `/warehouse/zones/:zoneId/bin-locations`                                       | Admin                  | **MỚI (16/09/2026)** — Danh sách kệ đã tạo trong 1 khu (trước đây chỉ tạo được, không xem lại được) 🆕 **AOFP-359 (29/11/2026)**: mỗi ô có `assignedSkuCount`, `quantityOnHandTotal`, `occupancy` (`empty`/`in_use`/`full`); lọc `?occupancy=` |
 | 🆕 GET    | `/warehouse/warehouses/:warehouseId/bin-locations`                             | Admin, Warehouse Staff | **MỚI (16/09/2026)** — Danh sách TOÀN BỘ kệ trong 1 kho (gộp mọi khu). 🔄 **Mở thêm Warehouse Staff (01/10/2026)** 🆕 **AOFP-359 (29/11/2026)**: mỗi ô có `assignedSkuCount`, `quantityOnHandTotal`, `occupancy` — `empty` = tổng tồn 0 (kể cả ô chưa gán SKU), `in_use` = có hàng chưa đầy, `full` = tổng ≥ `capacity`; lọc `?occupancy=empty` để lấy kệ trống; sai giá trị → `400 WH_INVALID_OCCUPANCY` |
 | POST      | `/warehouse/warehouses/:warehouseId/sku-bin-assignments`                       | Admin                  | Gán 1 SKU vào 1 kệ, kèm số lượng ban đầu (bước 4/4)                                                                                                                                                                   |
@@ -979,7 +979,7 @@ Mỗi lần nhập hàng tạo **lô** có **ngày nhập kho** (`received_at`).
 - **Lịch sử** (`activity_logs`, loại `orders`): `order_group.split`, `order_group.merged`, `order_group.recipient_names_differ`.
 - So tên không phân biệt hoa thường, dấu, khoảng trắng; tên có `*` (sàn che) không đem so.
 
-## 37. 🆕 07/12/2026 — Chặn nhập bậy: số đo sản phẩm, hạn hỏa tốc, danh mục thùng/túi, hãng bảng cước, cài đặt cân, độ dài ô chữ (AOFP-417 – 422)
+## 37. 🆕 07/12/2026 — Chặn nhập bậy: số đo sản phẩm, hạn hỏa tốc, danh mục thùng/túi, hãng bảng cước, cài đặt cân, độ dài ô chữ, tạo ô kiểu cũ, mức tối thiểu (AOFP-417 – 425)
 
 | Method | Route | Role | Thay đổi |
 | ------ | ----- | ---- | -------- |
@@ -997,6 +997,10 @@ Mỗi lần nhập hàng tạo **lô** có **ngày nhập kho** (`received_at`).
 | 🔄 POST | `/order-groups/:id/fulfillment/report-missing` | Warehouse | `note` ≤ 500 ký tự |
 | 🔄 POST | `/customer-auth/register` (AURELLE) | Khách | `name` ≤ 100; `phone` không bắt buộc (bỏ trống / `""` = không có), có thì phải `^0\d{9}$` |
 | 🔄 POST | `/storefront/orders/checkout` (AURELLE) | Khách | `customer_note` ≤ 500; `shipping_address.province` ≤ 100, `ward` ≤ 120 |
+| 🔄 POST | `/warehouse/zones/:zoneId/bin-locations/generate` | Admin | **Đã khoá (AOFP-424):** luôn trả 410 **`WH_LEGACY_BIN_GENERATE_RETIRED`**, không tạo ô nào. Tạo ô bằng `POST /warehouse/zones/:zoneId/racks` (khu `KA..KZ`). Ô, khu đang có không bị đổi. `WH_ZONE_V2_USE_RACKS` không còn trả |
+| 🔄 PATCH | `/warehouse/warehouses/:warehouseId/sku-bin-assignments/:assignmentId/min-quantity` | Admin | (AOFP-425) Gửi số (khác `null`): ô thuộc khu dự trữ → 409 **`WH_MIN_IN_RESERVE_ZONE`**; ô chưa có sức chứa → 409 **`WH_MIN_NEEDS_CAPACITY`**; mức ≥ sức chứa → 400 **`WH_MIN_NOT_BELOW_CAPACITY`** (`details.capacity`, `minQuantity`). Gửi `null` (bỏ mức) luôn được |
+| 🔄 PATCH | `/warehouse/bin-locations/:binId` | Admin | (AOFP-425) `capacity` mới ≤ mức tối thiểu đang đặt trong ô, hoặc `capacity: null` khi ô còn mức → 409 **`WH_CAPACITY_NOT_ABOVE_MIN`** (`details.minLevels[] { assignmentId, sku, minQuantity }`) — hạ / bỏ mức trước |
+| 🔄 PATCH | `/warehouse/zones/:zoneId` | Admin | (AOFP-425) `zone_type: "reserve"` khi ô trong khu còn đặt mức tối thiểu → 409 **`WH_ZONE_HAS_MIN_LEVELS`** (`details.binCodes[]`) — bỏ mức ở các ô đó trước |
 
 ## 36. 🆕 06/12/2026 — Kho: số phiếu NCC, trần sức chứa, chia lô nhiều ô, khu dự trữ, 1 kho hoạt động
 

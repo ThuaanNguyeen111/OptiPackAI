@@ -186,7 +186,7 @@ BE: `API_LIST.md` mục 36 (chi tiết màn web ở `FE_UPDATE_CHECKLIST.md` m�
 - **Lấy hàng:** BE tự xếp ô khu lấy hàng trước ô khu dự trữ trong danh sách lấy hàng — app không phải sửa.
 - (Tuỳ chọn) Phiếu nhập nhiều dòng + "Tự chia ô" như web (`GET .../putaway-suggestions`, dòng ô trống gửi `assign_if_missing: true` + `confirm_other_bin: true`) nếu app có màn phiếu nhập.
 
-## 8d. 🆕 07/12/2026 — Chặn nhập bậy (BE AOFP-417 – 422)
+## 8d. 🆕 07/12/2026 — Chặn nhập bậy (BE AOFP-417 – 425)
 
 BE: `API_LIST.md` mục 37 (chi tiết màn web ở `FE_UPDATE_CHECKLIST.md` mục 30).
 
@@ -197,6 +197,7 @@ BE: `API_LIST.md` mục 37 (chi tiết màn web ở `FE_UPDATE_CHECKLIST.md` m�
 - **Vật tư** (`materials_screen.dart`): vị trí cất ≤ 100 ký tự; thùng: vỏ ≤ 5 kg, tải ≤ 50 kg và lớn hơn vỏ (`PKG_BOX_LOAD_NOT_ABOVE_TARE`); vật tư chèn ≤ 1.000 g/đơn vị; ghi chú nhập kho ≤ 500 ký tự.
 - **Cấu hình kho** (`warehouse_config_screen.dart` ~156): mô tả khu ≤ 500 ký tự.
 - **Báo thiếu khi lấy hàng** (`warehouse_repository.dart` ~179): ghi chú ≤ 500 ký tự.
+- AOFP-424 (khoá tạo ô kiểu cũ), AOFP-425 (luật mức tối thiểu): app không gọi các route này → không phải sửa.
 
 ## 9. Việc BE chưa có — mobile chờ, không tự chế
 

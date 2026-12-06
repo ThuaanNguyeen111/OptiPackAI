@@ -17,7 +17,7 @@
 | 23 | 🆕 14/11 **Phiếu NCC: nhập mù + chống gian lận ảnh + dự phòng AI**: bỏ điền sẵn số từ phiếu (làm ngay), báo "chụp lại", "Không có trên phiếu", "Nhập không đối chiếu", lọc Chưa đối chiếu / Chưa kiểm + nút Đã kiểm, chặn ảnh dùng lại, nhãn nguồn ảnh | 20.1–20.8 | ~1 ngày | 🟡 20.1 ✅ (web đã bỏ điền sẵn số); 20.2, 20.7 làm được ngay (xem 29.2); 20.3–20.6, 20.8 chờ BE (R2, R4, R5, R7 chưa có) |
 | 30 | 🆕 05/12 **In vận đơn chỉ ở màn Đóng gói** (BE AOFP-411): bỏ "Nhãn PDF" / "Nhãn hãng" ở màn Giao hàng, `canPrintLabel` ở Đóng gói chỉ Packaging + Admin | 27 | ~1 giờ | ☐ Chưa làm (Shipping Coordinator bấm nút cũ sẽ bị 403) |
 | 28 | 🆕 06/12 **Kho: lô lớn nhiều mã, số phiếu NCC, trần sức chứa, khu dự trữ, 1 kho hoạt động** (BE xong): màn **Phiếu nhập nhiều dòng** (5.000 quần + 2.000 áo trong 1 phiếu), ô **Số phiếu NCC**, nút **Tự chia ô**, hộp xác nhận vượt sức chứa ghi "tối đa X", chọn **loại khu**, **mức tối thiểu** ô, màn **Cần bổ sung**, hộp hỏi "Hàng mới hay bổ sung", kho mới tạo ở trạng thái tắt, 2 thông báo mới, ảnh phiếu (nút chọn ảnh, HEIC) | 28 | ~2 ngày | ☐ Chưa làm. Không chặn màn cũ: phiếu 1 dòng vẫn chạy; lỗi mới hiện `message` của BE |
-| 31 | 🆕 07/12 **Chặn nhập bậy** (BE AOFP-417 – 422): hỏi xác nhận số đo sản phẩm bất thường, hạn hỏa tốc ≤ 24 giờ, trần thùng/túi/vật tư + "tải > vỏ", trần cài đặt cân, giới hạn độ dài ô chữ | 30 | ~3 giờ | ☐ Chưa làm. Không chặn màn cũ: số bình thường vẫn lưu như trước; số vượt thì BE trả lỗi kèm `message` |
+| 31 | 🆕 07/12 **Chặn nhập bậy** (BE AOFP-417 – 425): hỏi xác nhận số đo sản phẩm bất thường, hạn hỏa tốc ≤ 24 giờ, trần thùng/túi/vật tư + "tải > vỏ", trần cài đặt cân, giới hạn độ dài ô chữ, bỏ code tạo ô kiểu cũ, luật mức tối thiểu | 30 | ~3 giờ | ☐ Chưa làm. Không chặn màn cũ: số bình thường vẫn lưu như trước; số vượt thì BE trả lỗi kèm `message` |
 | 29 | 🆕 06/12 **Rà FE ↔ BE**: việc BE đã có mà web còn thiếu — in vận đơn chỉ ở Đóng gói (mục 27 chưa làm), mã lỗi ảnh phiếu, chi tiết phiếu nhập thiếu field, nút đẩy tồn AURELLE, chuyển món giữa kiện, `orders[].explanation`, ngừng riêng 1 sàn | 29 | ~1 ngày | ☐ Chưa làm |
 
 **Quy ước chung** ở đầu file vẫn áp dụng. Chưa bấm thử trên dữ liệu thật — ô nghiệm thu ở phụ lục vẫn là việc của người test.
@@ -102,7 +102,7 @@ BE: `API_LIST.md` mục 36. Bài toán: 1 lô NCC giao 5.000 quần + 2.000 áo,
 
 Danh sách lấy hàng: BE tự xếp ô khu lấy hàng trước ô khu dự trữ (không đổi field) — FE không phải sửa. Ảnh minh chứng (`optipack/proof`) không gắn thao tác nào sau 7 ngày bị BE xoá — không cần sửa FE.
 
-## 30. 🆕 07/12/2026 — Chặn nhập bậy (dòng 31, BE AOFP-417 – 422)
+## 30. 🆕 07/12/2026 — Chặn nhập bậy (dòng 31, BE AOFP-417 – 425)
 
 BE: `API_LIST.md` mục 37. Nguồn: tài liệu "Rà soát unhappy case BE" mục 10.8 – 10.13.
 
@@ -115,6 +115,8 @@ BE: `API_LIST.md` mục 37. Nguồn: tài liệu "Rà soát unhappy case BE" m�
 | 30.5 | Cài đặt đóng gói (`PackingRulesCard.tsx`) | Tỷ lệ lệch cân tối đa **0,5** (±50%), "lệch ít nhất" tối đa **500 g**, số kiện tối đa mỗi đơn **1–20** (để trống = không giới hạn). Ghi chú cho Admin: GET trả giá trị **đang áp dụng** (bản lưu cũ vượt trần hiển thị theo trần) |
 | 30.6 | Ô chữ tự do | Thêm `maxLength`: tên user 100; mô tả khu (tạo) 500; ghi chú báo thiếu khi lấy hàng 500 |
 | 30.7 | Hãng vận chuyển | Web không có nút tạo hãng nên không phải sửa. `POST /shipping/carriers` nay luôn 410 `SHIP_TABLE_CARRIER_RETIRED` |
+| 30.8 | Cấu hình kho (dọn code) | `POST .../bin-locations/generate` nay luôn 410. Xoá hàm `generateBinLocations` (`warehouse.api.ts` ~444) và `handleGenerateBins` / `generateBins` (`useAdminWarehouse.ts` ~391, ~820) — hiện không màn nào gọi tới |
+| 30.9 | Cấu hình kho → "Mức tối thiểu" (làm cùng 28.7) | Chỉ hiện ô nhập cho ô khu lấy hàng **có sức chứa**; `max = sức chứa − 1`. Hiện `message` khi BE trả `WH_MIN_NEEDS_CAPACITY` / `WH_MIN_NOT_BELOW_CAPACITY` / `WH_MIN_IN_RESERVE_ZONE`. Sửa sức chứa ô: bắt `WH_CAPACITY_NOT_ABOVE_MIN` (liệt kê `details.minLevels`). Đổi khu sang dự trữ: bắt `WH_ZONE_HAS_MIN_LEVELS` (liệt kê `details.binCodes`) |
 
 ---
 
