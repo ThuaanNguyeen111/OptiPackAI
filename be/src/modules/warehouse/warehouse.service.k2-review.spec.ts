@@ -63,21 +63,11 @@ describe('WarehouseService — rà soát K2', () => {
     });
   });
 
-  it('generate kiểu cũ trong khu chuẩn mới (KA) -> 409 WH_ZONE_V2_USE_RACKS, không sinh kệ', async () => {
-    zoneModel.findById.mockResolvedValue({ _id: new Types.ObjectId(), zone_code: 'KA', warehouse_id: warehouseId, is_active: true });
-
-    await expect(
-      service.generateBinLocations(new Types.ObjectId().toString(), { aisle: '03', rack_from: 1, rack_to: 2, level_from: 1, level_to: 2 }),
-    ).rejects.toMatchObject({ errorCode: WAREHOUSE_ERROR_CODES.ZONE_V2_USE_RACKS });
+  it('route tạo ô kiểu cũ đã khoá (10.14) -> 410 WH_LEGACY_BIN_GENERATE_RETIRED, không đụng DB', () => {
+    expect(() => service.generateBinLocations()).toThrow(
+      expect.objectContaining({ errorCode: WAREHOUSE_ERROR_CODES.LEGACY_BIN_GENERATE_RETIRED }) as Error,
+    );
     expect(binModel.bulkWrite).not.toHaveBeenCalled();
-  });
-
-  it('generate kiểu cũ trong khu mã cũ (A) -> vẫn chạy (tương thích ngược)', async () => {
-    zoneModel.findById.mockResolvedValue({ _id: new Types.ObjectId(), zone_code: 'A', warehouse_id: warehouseId, is_active: true });
-    binModel.bulkWrite.mockResolvedValue({ upsertedCount: 4 });
-
-    await expect(
-      service.generateBinLocations(new Types.ObjectId().toString(), { aisle: '03', rack_from: 1, rack_to: 2, level_from: 1, level_to: 2 }),
-    ).resolves.toEqual({ created: 4 });
+    expect(zoneModel.findById).not.toHaveBeenCalled();
   });
 });

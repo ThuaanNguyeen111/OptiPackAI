@@ -19,7 +19,6 @@ import { WarehouseService, PickingListItem, PurgeResult, type BinWithOccupancy, 
 import { ListBinLocationsQueryDto } from './dto/list-bin-locations-query.dto';
 import { CreateWarehouseDto } from './dto/create-warehouse.dto';
 import { CreateZoneDto } from './dto/create-zone.dto';
-import { GenerateBinLocationsDto } from './dto/generate-bin-locations.dto';
 import { AssignSkuBinDto } from './dto/assign-sku-bin.dto';
 import { RestockSkuDto } from './dto/restock-sku.dto';
 import { UpdateWarehouseDto } from './dto/update-warehouse.dto';
@@ -466,15 +465,11 @@ export class WarehouseController {
   @Post('zones/:zoneId/bin-locations/generate')
   @Roles(UserRole.ADMIN)
   @ApiOperation({
-    deprecated: true, // K2 — dùng POST zones/:zoneId/racks thay thế
-    summary:
-      "Tạo HÀNG LOẠT kệ trong 1 khu theo dãy — VD aisle=03, rack 1-10, level 1-4 -> tự sinh 40 kệ, không cần tạo tay từng cái.",
+    deprecated: true,
+    summary: 'ĐÃ KHOÁ (07/12/2026) — luôn trả 410 WH_LEGACY_BIN_GENERATE_RETIRED. Tạo ô bằng POST zones/:zoneId/racks.',
   })
-  async generateBinLocations(
-    @Param('zoneId') zoneId: string,
-    @Body() dto: GenerateBinLocationsDto,
-  ): Promise<{ created: number }> {
-    return this.warehouseService.generateBinLocations(zoneId, dto);
+  generateBinLocations(): never {
+    return this.warehouseService.generateBinLocations();
   }
 
   @Post('warehouses/:warehouseId/sku-bin-assignments')

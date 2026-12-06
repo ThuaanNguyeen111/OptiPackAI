@@ -31,7 +31,6 @@ import {
 } from '../product-master/schemas/product-master.schema';
 import { CreateWarehouseDto } from './dto/create-warehouse.dto';
 import { CreateZoneDto } from './dto/create-zone.dto';
-import { GenerateBinLocationsDto } from './dto/generate-bin-locations.dto';
 import { AssignSkuBinDto } from './dto/assign-sku-bin.dto';
 import { UpdateWarehouseDto } from './dto/update-warehouse.dto';
 import { UpdateZoneDto } from './dto/update-zone.dto';
@@ -543,80 +542,17 @@ export class WarehouseService {
   }
 
   /**
-   * Range generator — Admin không tạo tay từng kệ. Ghi bằng bulkWrite()
-   * (Rule #14, CLAUDE.md) — không lặp N lần create() riêng lẻ.
+   * 07/12/2026 (10.14) — ĐÃ KHOÁ route tạo ô hàng loạt kiểu cũ (mã "A01-03-01-01"): 1 lần bấm
+   * rack 1–10.000 × level 1–10.000 sinh 100 triệu ô, sập BE; ô sinh ra không có sức chứa. Mọi khu mã
+   * cũ (A01–A04) đã tắt, ô mới tạo bằng POST /warehouse/zones/:zoneId/racks (khu KA–KZ). Ô đang có
+   * KHÔNG bị đụng — hàm này không đọc/ghi DB. Thân hàm cũ xem ở commit trước AOFP-424.
    */
-  async generateBinLocations(
-    zoneId: string,
-    dto: GenerateBinLocationsDto,
-  ): Promise<{ created: number }> {
-    const zone = await this.assertZoneExists(zoneId);
-    // K1 — không sinh kệ trong khu/kho đã vô hiệu hóa. Lưu ý: kệ đã tồn tại
-    // mà bị vô hiệu hóa thì generate lại KHÔNG kích hoạt lại ($setOnInsert chỉ
-    // chạy khi tạo mới) — muốn dùng lại phải gọi POST .../reactivate.
-    if (zone.is_active === false) {
-      throw new AppException(
-        WAREHOUSE_ERROR_CODES.ZONE_INACTIVE,
-        `Khu "${zone.zone_code}" đã bị vô hiệu hóa — kích hoạt lại trước khi sinh kệ.`,
-        HttpStatus.CONFLICT,
-        { zoneId },
-      );
-    }
-    await this.assertWarehouseActive(zone.warehouse_id.toString());
-    // SỬA (26/09/2026, rà K2) — route cũ (deprecated) vẫn sinh được kệ mã cũ
-    // "KA-03-01-01" TRONG khu chuẩn mới -> 1 khu lẫn 2 kiểu mã, lộ trình lấy
-    // hàng lẫn lộn. Chỉ cho dùng route cũ ở khu mã cũ (tương thích ngược).
-    if (ZONE_CODE_V2_REGEX.test(zone.zone_code)) {
-      throw new AppException(
-        WAREHOUSE_ERROR_CODES.ZONE_V2_USE_RACKS,
-        `Khu "${zone.zone_code}" theo chuẩn mới — dùng POST /warehouse/zones/:zoneId/racks để tạo kệ.`,
-        HttpStatus.CONFLICT,
-        { zoneId },
-      );
-    }
-
-    if (dto.rack_from > dto.rack_to || dto.level_from > dto.level_to) {
-      throw new AppException(
-        WAREHOUSE_ERROR_CODES.INVALID_BIN_RANGE,
-        'rack_from/level_from phải nhỏ hơn hoặc bằng rack_to/level_to.',
-        HttpStatus.BAD_REQUEST,
-        { dto },
-      );
-    }
-
-    const bulkOps: {
-      updateOne: {
-        filter: { warehouse_id: Types.ObjectId; bin_code: string };
-        update: { $setOnInsert: Record<string, unknown> };
-        upsert: true;
-      };
-    }[] = [];
-
-    for (let rack = dto.rack_from; rack <= dto.rack_to; rack++) {
-      for (let level = dto.level_from; level <= dto.level_to; level++) {
-        const rackStr = String(rack).padStart(2, '0');
-        const levelStr = String(level).padStart(2, '0');
-        const binCode = `${zone.zone_code}-${dto.aisle}-${rackStr}-${levelStr}`;
-        bulkOps.push({
-          updateOne: {
-            filter: { warehouse_id: zone.warehouse_id, bin_code: binCode },
-            update: {
-              $setOnInsert: {
-                zone_id: zone._id,
-                bin_code: binCode,
-                aisle: dto.aisle,
-                rack,
-                level,
-              },
-            },
-            upsert: true, // idempotent — gọi lại range đã tạo trước đó không tạo trùng, không lỗi
-          },
-        });
-      }
-    }
-
-    const result = await this.binModel.bulkWrite(bulkOps);
-    return { created: result.upsertedCount };
+  generateBinLocations(): never {
+    throw new AppException(
+      WAREHOUSE_ERROR_CODES.LEGACY_BIN_GENERATE_RETIRED,
+      'Đã ngừng tạo ô hàng loạt kiểu cũ — dùng "Tạo kệ" (POST /warehouse/zones/:zoneId/racks) trong khu chuẩn mới (KA, KB…).',
+      HttpStatus.GONE,
+    );
   }
 
   async findUnassignedSkus(): Promise<

@@ -32,7 +32,7 @@ export const WAREHOUSE_ERROR_CODES = {
   // AOFP-368 — 1 ô chỉ chứa 1 mã SKU: ô đang có hàng của mã khác (không có force)
   BIN_HAS_OTHER_SKU: 'WH_BIN_HAS_OTHER_SKU', // 409
   // K2 rà soát (26/09/2026)
-  ZONE_V2_USE_RACKS: 'WH_ZONE_V2_USE_RACKS', // gọi generate kiểu cũ trong khu chuẩn mới
+  ZONE_V2_USE_RACKS: 'WH_ZONE_V2_USE_RACKS', // (không còn dùng từ AOFP-424) gọi generate kiểu cũ trong khu chuẩn mới
   BIN_HAS_STOCK_DESIGNATION: 'WH_BIN_HAS_STOCK_DESIGNATION', // đổi danh mục/size/màu của ô đang có hàng
   // K3 (27/09/2026) — sổ cái, kiểm kê, chuyển ô
   ASSIGNMENT_NOT_FOUND: 'WH_ASSIGNMENT_NOT_FOUND',
@@ -62,4 +62,6 @@ export const WAREHOUSE_ERROR_CODES = {
   HAS_OPEN_GROUPS: 'WH_HAS_OPEN_GROUPS', // 409
   // 06/12/2026 — nhập lô MỚI vào ô lấy hàng trong khi khu dự trữ còn cùng mã: phải xác nhận (confirm_new_stock=true)
   RESERVE_HAS_SAME_SKU: 'WH_RESERVE_HAS_SAME_SKU', // 409
+  // 07/12/2026 (10.14) — route tạo ô hàng loạt kiểu cũ đã khoá
+  LEGACY_BIN_GENERATE_RETIRED: 'WH_LEGACY_BIN_GENERATE_RETIRED', // 410
 } as const;
