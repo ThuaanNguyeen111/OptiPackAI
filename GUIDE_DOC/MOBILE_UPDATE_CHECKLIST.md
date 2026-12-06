@@ -166,7 +166,7 @@ Danh sách nhóm đơn và thông báo gọi `limit` 20–30, cuộn thêm bằn
 - Duyệt hàng hoàn: `GET /returns`, `POST /returns/:id/approve` · `/reject` (bắt lý do). Người tạo phiếu không tự duyệt được.
 - Tra cứu đơn (chỉ đọc): `GET /orders`, `GET /orders/:id`.
 
-## 8b. 🆕 05/12/2026 — In vận đơn chuyển sang Đóng gói (AOFP-399)
+## 8b. 🆕 05/12/2026 — In vận đơn chuyển sang Đóng gói (AOFP-411)
 
 - BE: `GET /documents/shipping-label/:groupId` và `GET /shipments/:id/carrier/label` chỉ còn **Packaging Staff + Admin** (role khác → 403).
 - Bỏ nút in nhãn ở các màn giao hàng: `shipping_screen.dart` (~dòng 291), `shipment_detail_screen.dart` (~dòng 185, 320), `shipping_admin_screen.dart` (~dòng 186, 240), `api_shipping_repository.dart` (~dòng 254).
