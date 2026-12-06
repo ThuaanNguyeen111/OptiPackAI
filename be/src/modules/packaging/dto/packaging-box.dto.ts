@@ -14,6 +14,11 @@ import { IsMongoId,
 } from 'class-validator';
 import { SupplierReceiptEvidenceDto } from '../../receipt-ocr/dto/supplier-receipt-evidence.dto';
 
+/** 07/12/2026 (rà nhập bậy 10.10) — trần số liệu danh mục thùng/túi (thùng thật: vỏ 60–380 g, tải 5–20 kg, giá 2.100–8.000 đ). */
+export const PACKAGING_MAX_PRICE_VND = 1_000_000;
+export const BOX_MAX_TARE_G = 5_000;
+export const BOX_MAX_LOAD_G = 50_000;
+
 export class BoxDimensionsMmDto {
   @ApiProperty({ example: 300 })
   @IsInt({ message: 'length_mm phải là số nguyên (mm)' })
@@ -64,11 +69,13 @@ export class CreatePackagingBoxDto {
   @ApiProperty({ example: 150, description: 'Cân bì thùng rỗng (g)' })
   @IsInt({ message: 'tare_g phải là số nguyên (g)' })
   @Min(0, { message: 'tare_g không được âm' })
+  @Max(BOX_MAX_TARE_G, { message: `tare_g tối đa ${String(BOX_MAX_TARE_G)} g` })
   tare_g!: number;
 
   @ApiProperty({ example: 10000, description: 'Tải hàng tối đa (g)' })
   @IsInt({ message: 'max_load_g phải là số nguyên (g)' })
   @Min(1, { message: 'max_load_g phải lớn hơn 0' })
+  @Max(BOX_MAX_LOAD_G, { message: `max_load_g tối đa ${String(BOX_MAX_LOAD_G)} g` })
   max_load_g!: number;
 
   @ApiPropertyOptional({
@@ -79,6 +86,7 @@ export class CreatePackagingBoxDto {
   @IsOptional()
   @IsInt({ message: 'price_vnd phải là số nguyên' })
   @Min(0, { message: 'price_vnd không được âm' })
+  @Max(PACKAGING_MAX_PRICE_VND, { message: `price_vnd tối đa ${String(PACKAGING_MAX_PRICE_VND)} đ` })
   price_vnd?: number | null;
 
   @ApiPropertyOptional({
@@ -133,18 +141,21 @@ export class UpdatePackagingBoxDto {
   @IsOptional()
   @IsInt({ message: 'tare_g phải là số nguyên (g)' })
   @Min(0, { message: 'tare_g không được âm' })
+  @Max(BOX_MAX_TARE_G, { message: `tare_g tối đa ${String(BOX_MAX_TARE_G)} g` })
   tare_g?: number;
 
   @ApiPropertyOptional()
   @IsOptional()
   @IsInt({ message: 'max_load_g phải là số nguyên (g)' })
   @Min(1, { message: 'max_load_g phải lớn hơn 0' })
+  @Max(BOX_MAX_LOAD_G, { message: `max_load_g tối đa ${String(BOX_MAX_LOAD_G)} g` })
   max_load_g?: number;
 
   @ApiPropertyOptional({ nullable: true })
   @IsOptional()
   @IsInt({ message: 'price_vnd phải là số nguyên' })
   @Min(0, { message: 'price_vnd không được âm' })
+  @Max(PACKAGING_MAX_PRICE_VND, { message: `price_vnd tối đa ${String(PACKAGING_MAX_PRICE_VND)} đ` })
   price_vnd?: number | null;
 
   @ApiPropertyOptional({

@@ -9,6 +9,7 @@ import { IsMongoId,
   MinLength,
 } from 'class-validator';
 import { SupplierReceiptEvidenceDto } from '../../receipt-ocr/dto/supplier-receipt-evidence.dto';
+import { PACKAGING_MAX_PRICE_VND } from './packaging-box.dto';
 
 export class CreatePackagingBagDto {
   @ApiProperty({ example: 'ZIP-M' })
@@ -41,6 +42,7 @@ export class CreatePackagingBagDto {
   @IsOptional()
   @IsInt({ message: 'price_vnd phải là số nguyên' })
   @Min(0, { message: 'price_vnd không được âm' })
+  @Max(PACKAGING_MAX_PRICE_VND, { message: `price_vnd tối đa ${String(PACKAGING_MAX_PRICE_VND)} đ` })
   price_vnd?: number | null;
 
   @ApiPropertyOptional({ example: 20, description: 'Mức cảnh báo tồn túi (mặc định 20)' })
@@ -75,6 +77,7 @@ export class UpdatePackagingBagDto {
   @IsOptional()
   @IsInt({ message: 'price_vnd phải là số nguyên' })
   @Min(0, { message: 'price_vnd không được âm' })
+  @Max(PACKAGING_MAX_PRICE_VND, { message: `price_vnd tối đa ${String(PACKAGING_MAX_PRICE_VND)} đ` })
   price_vnd?: number | null;
 
   @ApiPropertyOptional()
