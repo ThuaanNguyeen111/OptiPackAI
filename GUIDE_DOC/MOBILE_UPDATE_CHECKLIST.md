@@ -186,6 +186,18 @@ BE: `API_LIST.md` mục 36 (chi tiết màn web ở `FE_UPDATE_CHECKLIST.md` m�
 - **Lấy hàng:** BE tự xếp ô khu lấy hàng trước ô khu dự trữ trong danh sách lấy hàng — app không phải sửa.
 - (Tuỳ chọn) Phiếu nhập nhiều dòng + "Tự chia ô" như web (`GET .../putaway-suggestions`, dòng ô trống gửi `assign_if_missing: true` + `confirm_other_bin: true`) nếu app có màn phiếu nhập.
 
+## 8d. 🆕 07/12/2026 — Chặn nhập bậy (BE AOFP-417 – 422)
+
+BE: `API_LIST.md` mục 37 (chi tiết màn web ở `FE_UPDATE_CHECKLIST.md` mục 30).
+
+- **Quản lý vận chuyển** (`shipping_admin_screen.dart` `_addSampleCarrier`, ~dòng 290): **bỏ nút "Thêm hãng mẫu"**. `POST /shipping/carriers` nay luôn trả 410 `SHIP_TABLE_CARRIER_RETIRED` (đã bỏ hãng bảng cước; GHN, Ahamove thêm bằng script). Danh sách và sửa hãng giữ nguyên.
+- **Xác nhận số đo** (`catalog_screen.dart` ~119, `PUT /product-master/:id/packaging-profile`): bắt 422 `PM_UNUSUAL_MEASUREMENT` → hộp hỏi lại với `message`; đồng ý thì gửi lại kèm `confirm_unusual_size: true`.
+- **Hỏa tốc** (`order_groups_screen.dart` ~223, `api_overview_repository.dart` ~249): `deadline_hours` 1–24.
+- **Cài đặt đóng gói** (`settings_reports_screen.dart` ~66): ngưỡng lệch cân ≤ 0,5; "lệch ít nhất" ≤ 500 g; số kiện tối đa 1–20.
+- **Vật tư** (`materials_screen.dart`): vị trí cất ≤ 100 ký tự; thùng: vỏ ≤ 5 kg, tải ≤ 50 kg và lớn hơn vỏ (`PKG_BOX_LOAD_NOT_ABOVE_TARE`); vật tư chèn ≤ 1.000 g/đơn vị; ghi chú nhập kho ≤ 500 ký tự.
+- **Cấu hình kho** (`warehouse_config_screen.dart` ~156): mô tả khu ≤ 500 ký tự.
+- **Báo thiếu khi lấy hàng** (`warehouse_repository.dart` ~179): ghi chú ≤ 500 ký tự.
+
 ## 9. Việc BE chưa có — mobile chờ, không tự chế
 
 | Việc | Ảnh hưởng mobile | Trạng thái |

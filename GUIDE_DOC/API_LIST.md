@@ -979,6 +979,25 @@ Mỗi lần nhập hàng tạo **lô** có **ngày nhập kho** (`received_at`).
 - **Lịch sử** (`activity_logs`, loại `orders`): `order_group.split`, `order_group.merged`, `order_group.recipient_names_differ`.
 - So tên không phân biệt hoa thường, dấu, khoảng trắng; tên có `*` (sàn che) không đem so.
 
+## 37. 🆕 07/12/2026 — Chặn nhập bậy: số đo sản phẩm, hạn hỏa tốc, danh mục thùng/túi, hãng bảng cước, cài đặt cân, độ dài ô chữ (AOFP-417 – 422)
+
+| Method | Route | Role | Thay đổi |
+| ------ | ----- | ---- | -------- |
+| 🔄 PUT | `/product-master/:id/packaging-profile` | Admin, Warehouse | Số đo vượt **ngưỡng bất thường của loại hàng** → 422 `PM_UNUSUAL_MEASUREMENT` (`message` là câu hỏi lại; `details` = `{ productCategory, label, limits { maxSideCm, maxWeightKg }, given { lengthCm, widthCm, heightCm, weightKg }, exceeded[] }`). Người dùng xác nhận đúng → gửi lại kèm **`confirm_unusual_size: true`** thì lưu. Ngưỡng (mỗi chiều / cân): áo thun, sơ mi ≤ 50 cm / 1 kg; short ≤ 40 / 1; quần dài, váy ≤ 50 / 1,5; áo khoác ≤ 60 / 2,5; giày (hộp) ≤ 45 / 2,5; dép ≤ 40 / 1,5; túi ≤ 60 / 3; phụ kiện ≤ 40 / 1; `other` không có ngưỡng riêng. Độ dày bỏ trống (quần áo tính từ GSM) thì không xét chiều cao |
+| 🔄 POST · PATCH | `/master-skus` · `/master-skus/:code` | Admin | `weight_kg` tối đa **100** kg (trước 200) |
+| 🔄 PATCH | `/order-groups/:id/priority` | Store Owner, Admin | `deadline_hours` 1–**24** (lỗi 400 "Hạn đóng gói hỏa tốc tối đa 24 giờ") |
+| 🔄 POST · PATCH | `/packaging/boxes` · `/packaging/boxes/:id` | Admin | `price_vnd` ≤ 1.000.000; `tare_g` ≤ 5.000; `max_load_g` ≤ 50.000; `storage_location` ≤ 100 ký tự. Tải tối đa ≤ cân vỏ → 400 **`PKG_BOX_LOAD_NOT_ABOVE_TARE`** (`details.tareG`, `maxLoadG`; khi sửa chỉ kiểm nếu lần sửa đụng `tare_g` / `max_load_g`) |
+| 🔄 POST · PATCH | `/packaging/bags` · `/packaging/bags/:id` | Admin | `price_vnd` ≤ 1.000.000 |
+| 🔄 POST · PATCH | `/packaging/materials` · `/packaging/materials/:id` | Admin | `price_vnd_per_unit` ≤ 100.000; `weight_g_per_unit` ≤ 1.000; `storage_location` ≤ 100 ký tự |
+| 🔄 POST | `/packaging/boxes/:id/stock-in` · `/packaging/bags/:id/stock-in` · `/packaging/materials/:id/stock-in` | Admin, Warehouse | `note` ≤ 500 ký tự |
+| 🔄 POST | `/shipping/carriers` | Admin | **Đã khoá:** luôn trả 410 **`SHIP_TABLE_CARRIER_RETIRED`** — bỏ hãng bảng cước tự nhập. GHN, Ahamove thêm bằng `scripts/seed-ghn-carrier.ts`, `seed-ahamove-carrier.ts`. GET/PATCH giữ nguyên |
+| 🔄 PUT | `/packing/settings` | Store Owner, Admin | `abnormal_weight_threshold` 0,01–**0,5**; `weight_tolerance_min_g` 0–**500**; `max_parcels_per_order` 1–**20** (`null` = không giới hạn). Bản đã lưu trước đó vượt trần **vẫn nằm trong DB**, nhưng GET và lúc cân **trả / dùng giá trị đã áp trần** (VD lưu 1 → dùng 0,5) |
+| 🔄 POST · PATCH | `/users` · `/users/:id` | Admin | `name` ≤ 100 ký tự |
+| 🔄 POST | `/warehouse/warehouses/:warehouseId/zones` | Admin | `description` ≤ 500 ký tự (khớp PATCH) |
+| 🔄 POST | `/order-groups/:id/fulfillment/report-missing` | Warehouse | `note` ≤ 500 ký tự |
+| 🔄 POST | `/customer-auth/register` (AURELLE) | Khách | `name` ≤ 100; `phone` không bắt buộc (bỏ trống / `""` = không có), có thì phải `^0\d{9}$` |
+| 🔄 POST | `/storefront/orders/checkout` (AURELLE) | Khách | `customer_note` ≤ 500; `shipping_address.province` ≤ 100, `ward` ≤ 120 |
+
 ## 36. 🆕 06/12/2026 — Kho: số phiếu NCC, trần sức chứa, chia lô nhiều ô, khu dự trữ, 1 kho hoạt động
 
 | Method | Route | Role | Mô tả |
