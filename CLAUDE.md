@@ -5535,6 +5535,11 @@ Nhóm `…ace3aeba0e`: BOX-LT cắt còn 50×40×10, lấp 12%. Nguyên nhân ch
 - **Chờ Thuận chốt:** làm 14 việc nhập bậy; kiểm kê bản nhẹ (trần + thông báo) hay bản có duyệt (ngưỡng lệch?).
 
 **Rà `submit/` (06/12):**
-- `Report4.pdf` cũ hơn `Report4.docx` (thiếu sửa 02/12 + ảnh mới) → xuất lại.
+- `Report4.pdf` cũ hơn `Report4.docx` (thiếu 19 hình + sửa 02/12) → **đã xuất lại từ docx (AOFP-410)**: đủ 48 hình, 51 trang, LibreOffice 24.2 như các PDF khác. Các cặp docx/pdf còn lại đã khớp (chữ + hình; `Report1.docx` có 1 ảnh mồ côi không dùng).
 - `Report7.docx` (báo cáo tổng) chưa đồng bộ với Report 4: 27/48 ảnh của Report 4 khác bản trong Report 7 (gồm 11 ảnh thay 04/12 và sơ đồ Thi sửa 02/12), caption WF-04 khác; ảnh 1 của Report 3 cũng khác. Chữ thân bài Report 1–6 đã có trong Report 7.
 - Nội dung lệch code mới: Shipping Coordinator "print labels" (Report 1 bảng actor, UC "Create shipment"; Report 3 UC-71 / UC-73 actor; Report 6 bước 3 giao hàng bấm "Nhãn PDF"; Report 7 tương ứng); luật nhận hàng vượt sức chứa "rejected unless forced" (Report 3 UC-34 + luật nghiệp vụ, Report 4 WF-06, Report 7) thiếu trần 30% / hàng cứng / số phiếu NCC. Project Tracking + Self Review dừng ở AOFP-372/374 (01/12).
+
+**Sau đó (06/12 tối):**
+- **Đổi số trùng:** Việt push `feat/docs(AOFP-399)` lên `main` sau lúc Thuận commit AOFP-399 (in vận đơn) → đổi commit của Thuận thành **AOFP-411** bằng `git filter-branch --msg-filter` (chỉ đổi tiêu đề; cây code không đổi), merge `origin/main` (PR #308), gỡ xung đột `CLAUDE.md` giữ cả 2 mục (Việt 05/12 trước), **AOFP-412** sửa các chỗ ghi AOFP-399 → AOFP-411 (CLAUDE.md, FE checklist mục 27 + dòng 30, mobile 8b). Bài học: kiểm lại số AOFP lớn nhất trên GitHub ngay trước lúc push, không chỉ lúc commit.
+- **AOFP-413:** CI đỏ ở bước lint — `proof-photo-cleanup.spec.ts` (AOFP-402) dùng `expect(mockedAxios.post)` → lỗi `@typescript-eslint/unbound-method`; sửa sang `mockedAxios.post.mock.calls` + `toHaveLength`. Nguyên nhân: lúc làm chỉ chạy eslint cho `warehouse/`. Từ nay chạy đúng lệnh CI `npm run lint:ci` (`eslint "{src,apps,libs,test}/**/*.ts"`) cho cả BE trước khi commit — hiện 0 lỗi, 105 warning thiếu kiểu trả về có sẵn từ trước (không chặn CI).
+- Còn chờ Thuận: Report 7 vẫn mang 27 hình cũ của Report 4 + hình 1 cũ của Report 3 + caption WF-04 cũ (phải đóng Word, xoá file khoá `~$...Report7.docx`); sửa chữ Report 1/3/4/6/7 (in vận đơn, luật vượt sức chứa); 14 việc nhập bậy; kiểm kê bản nhẹ hay có duyệt.
