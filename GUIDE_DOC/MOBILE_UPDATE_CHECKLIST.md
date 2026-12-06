@@ -172,6 +172,20 @@ Danh sách nhóm đơn và thông báo gọi `limit` 20–30, cuộn thêm bằn
 - Bỏ nút in nhãn ở các màn giao hàng: `shipping_screen.dart` (~dòng 291), `shipment_detail_screen.dart` (~dòng 185, 320), `shipping_admin_screen.dart` (~dòng 186, 240), `api_shipping_repository.dart` (~dòng 254).
 - Thêm nút **"In vận đơn"** vào màn đóng gói (`packing_group_screen.dart` / `packing_session_panel.dart`) khi nhóm đã có vận đơn: `GET /documents/shipping-label/:groupId` → PDF (dùng lại `printPdf`). Chưa có vận đơn → hiện "Chờ điều phối tạo vận đơn".
 
+## 8c. 🆕 06/12/2026 — Kho: số phiếu NCC, trần sức chứa, nhập vào ô trống, khu dự trữ, bổ sung hàng
+
+BE: `API_LIST.md` mục 36 (chi tiết màn web ở `FE_UPDATE_CHECKLIST.md` mục 28). App chỉ làm phần vận hành ở kho; cấu hình loại khu, mức tối thiểu, bật/tắt kho vẫn làm trên web.
+
+- **Nhập thêm** (`api_stock_repository.dart` `restock`, `inventory_screen.dart` "Nhập thêm"): thêm ô **"Số phiếu NCC"** → `supplier_document_no` (kèm `supplier` nếu có). Số lượng ≤ **10.000**. Lỗi mới:
+  - 409 `WH_RECEIPT_DOCUMENT_REUSED` → "Phiếu này đã nhập ở phiếu {details.existingReceiptCode}" (lỗi nghiệp vụ: dừng, không thử lại).
+  - 409 `WH_BIN_OVER_CAPACITY_LIMIT` → "Ô chỉ xếp thêm được {details.remainingWithForce}" — **không** hỏi "vẫn xếp?".
+  - 409 `WH_RESERVE_HAS_SAME_SKU` → hộp 2 nút: "Hàng mới từ NCC" (gửi lại kèm `confirm_new_stock: true`, giữ nguyên `client_event_id`) / "Bổ sung từ khu dự trữ" (mở màn Chuyển ô, ô nguồn = `details.reserveBins[0].binCode`).
+  - 409 `WH_BIN_OVER_CAPACITY` (hàng mềm) nay có `details.maxWithForce` → câu xác nhận ghi "tối đa X".
+- **Cần bổ sung** (Warehouse Staff, tab mới hoặc trong màn Kho): `GET /warehouse/warehouses/:wid/replenishment-suggestions` → danh sách ô lấy hàng còn ít + ô dự trữ nguồn; bấm 1 nguồn → màn Chuyển ô điền sẵn (ô nguồn = `sources[].binCode`, ô đích = `binCode`, số = `sources[].quantity`) → `POST .../sku-bin-assignments/{sources[].assignmentId}/transfer`.
+- **Thông báo** (chuông + push): 2 loại mới `replenishment_needed` (Warehouse Staff → mở Cần bổ sung) và `bin_over_capacity` (Store Owner, Admin → mở danh sách phiếu nhập).
+- **Lấy hàng:** BE tự xếp ô khu lấy hàng trước ô khu dự trữ trong danh sách lấy hàng — app không phải sửa.
+- (Tuỳ chọn) Phiếu nhập nhiều dòng + "Tự chia ô" như web (`GET .../putaway-suggestions`, dòng ô trống gửi `assign_if_missing: true` + `confirm_other_bin: true`) nếu app có màn phiếu nhập.
+
 ## 9. Việc BE chưa có — mobile chờ, không tự chế
 
 | Việc | Ảnh hưởng mobile | Trạng thái |
