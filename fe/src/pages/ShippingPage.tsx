@@ -419,9 +419,6 @@ export function ShippingPage() {
   const [batchIds, setBatchIds] = useState<string[]>([])
   /** Chế độ chọn nhiều nhóm để giao chung một chuyến; ngoài chế độ này hàng đợi không có ô tích. */
   const [batchMode, setBatchMode] = useState(false)
-  // Thanh trạng thái cuộn ngang khi màn hẹp: mờ mép nào còn tab bị khuất để người dùng biết cuộn.
-  const statusScrollRef = useRef<HTMLDivElement>(null)
-  const [statusFade, setStatusFade] = useState({ left: false, right: false })
   const [compare, setCompare] = useState<{ groupId: string; text: string } | null>(null)
   const [pickupAt, setPickupAt] = useState('')
 
@@ -485,36 +482,6 @@ export function ShippingPage() {
     const timer = window.setInterval(() => setNowMs(Date.now()), 30_000)
     return () => window.clearInterval(timer)
   }, [])
-
-  useEffect(() => {
-    const el = statusScrollRef.current
-    if (!el) return
-    const update = () => {
-      const left = el.scrollLeft > 4
-      const right = el.scrollWidth - el.clientWidth - el.scrollLeft > 4
-      setStatusFade((prev) => (prev.left === left && prev.right === right ? prev : { left, right }))
-    }
-    el.addEventListener('scroll', update, { passive: true })
-    const observer = new ResizeObserver(update)
-    observer.observe(el)
-    if (el.firstElementChild) observer.observe(el.firstElementChild)
-    return () => {
-      el.removeEventListener('scroll', update)
-      observer.disconnect()
-    }
-  }, [])
-
-  // Đổi tab (kể cả do quét mã / tạo vận đơn) thì cuộn thanh để tab đang chọn luôn nhìn thấy.
-  useEffect(() => {
-    const el = statusScrollRef.current
-    const active = el?.querySelector<HTMLElement>('[data-state=active]')
-    if (!el || !active) return
-    // Chỉ cuộn thanh tab (không cuộn cả trang như scrollIntoView).
-    const bar = el.getBoundingClientRect()
-    const item = active.getBoundingClientRect()
-    if (item.left < bar.left) el.scrollLeft -= bar.left - item.left + 8
-    else if (item.right > bar.right) el.scrollLeft += item.right - bar.right + 8
-  }, [tab])
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -1388,8 +1355,8 @@ export function ShippingPage() {
         <div className="min-w-0 shrink-0 portal-gutter pt-6 pb-3">
         <div className="mx-auto flex min-w-0 max-w-7xl flex-col gap-3">
           <PageHeader
-            className="min-w-0 flex-nowrap items-center"
-            actionsClassName="min-w-0 flex-1 flex-nowrap"
+            className="min-w-0 items-center"
+            actionsClassName="min-w-0 flex-1"
             title={vi ? 'Giao hàng' : 'Shipping'}
             titleExtra={
               <Button
@@ -1403,45 +1370,7 @@ export function ShippingPage() {
               </Button>
             }
             actions={
-            <div
-              ref={statusScrollRef}
-              className="min-w-0 flex-1 overflow-x-auto [scrollbar-width:none]"
-              style={{
-                maskImage: `linear-gradient(to right, ${statusFade.left ? 'transparent, black 28px' : 'black, black 0'}, ${statusFade.right ? 'black calc(100% - 28px), transparent' : 'black 100%, black 100%'})`,
-              }}
-              onWheel={(event) => {
-                const nav = event.currentTarget
-                if (nav.scrollWidth <= nav.clientWidth) return
-                if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) return
-                nav.scrollLeft += event.deltaY
-              }}
-              onPointerDown={(event) => {
-                if (event.button !== 0) return
-                const nav = event.currentTarget
-                if (nav.scrollWidth <= nav.clientWidth) return
-                const startX = event.clientX
-                const startScroll = nav.scrollLeft
-                let dragged = false
-                const move = (ev: PointerEvent) => {
-                  const dx = ev.clientX - startX
-                  if (Math.abs(dx) > 3) dragged = true
-                  nav.scrollLeft = startScroll - dx
-                }
-                const up = () => {
-                  window.removeEventListener('pointermove', move)
-                  window.removeEventListener('pointerup', up)
-                  if (!dragged) return
-                  const swallow = (ev: Event) => {
-                    ev.preventDefault()
-                    ev.stopPropagation()
-                    nav.removeEventListener('click', swallow, true)
-                  }
-                  nav.addEventListener('click', swallow, true)
-                }
-                window.addEventListener('pointermove', move)
-                window.addEventListener('pointerup', up)
-              }}
-            >
+            <div className="min-w-0 flex-1">
               <Tabs
                 value={tab}
                 className="gap-0"
