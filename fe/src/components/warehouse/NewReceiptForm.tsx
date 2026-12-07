@@ -141,7 +141,8 @@ export function NewReceiptForm({
   })
   const [splitSku, setSplitSku] = useState('')
   const [splitTotal, setSplitTotal] = useState('')
-  const [splitNote, setSplitNote] = useState<string | null>(null)
+  /** warn = chia không được hết / lỗi, phải nổi hơn dòng hướng dẫn. */
+  const [splitNote, setSplitNote] = useState<{ text: string; warn: boolean } | null>(null)
   const [splitting, setSplitting] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -210,7 +211,7 @@ export function NewReceiptForm({
     const row = rows.find((r) => lineSku(r) === splitSku)
     const quantity = Number(splitTotal)
     if (!row || !Number.isInteger(quantity) || quantity < 1) {
-      setSplitNote(t('Chọn mã hàng và nhập tổng số cần cất.', 'Pick a SKU and the total to store.'))
+      setSplitNote({ text: t('Chọn mã hàng và nhập tổng số cần cất.', 'Pick a SKU and the total to store.'), warn: true })
       return
     }
     if (
@@ -255,13 +256,16 @@ export function NewReceiptForm({
       )
       setSplitNote(
         result.shortfall > 0
-          ? t(`Kho thiếu chỗ cho ${result.shortfall} cái.`, `No room for ${result.shortfall} items.`)
+          ? { text: t(`Kho thiếu chỗ cho ${result.shortfall} cái.`, `No room for ${result.shortfall} items.`), warn: true }
           : next.length === 0
-            ? t('Không có ô nào nhận được mã này.', 'No bin can take this SKU.')
-            : t(`Chia vào ${next.length} ô. Cất tới ô nào thì gõ số đếm của ô đó.`, `Split into ${next.length} bins. Type each count as you store.`),
+            ? { text: t('Không có ô nào nhận được mã này.', 'No bin can take this SKU.'), warn: true }
+            : {
+                text: t(`Chia vào ${next.length} ô. Cất tới ô nào thì gõ số đếm của ô đó.`, `Split into ${next.length} bins. Type each count as you store.`),
+                warn: false,
+              },
       )
     } catch (err: unknown) {
-      setSplitNote(formatApiError(err))
+      setSplitNote({ text: formatApiError(err), warn: true })
     } finally {
       setSplitting(false)
     }
@@ -474,8 +478,11 @@ export function NewReceiptForm({
               </Button>
             </div>
             {splitNote ? (
-              <p role="status" className="text-xs text-ink-muted">
-                {splitNote}
+              <p
+                role="status"
+                className={splitNote.warn ? 'rounded-md bg-warning-soft px-2 py-1.5 text-xs font-medium text-warning' : 'text-xs text-ink-muted'}
+              >
+                {splitNote.text}
               </p>
             ) : null}
           </div>
@@ -552,6 +559,14 @@ export function NewReceiptForm({
                         <span className="hidden @2xl:block" />
                       )}
                     </div>
+                    {line.capacity !== null && line.quantity > 0 && line.onHand + line.quantity > line.capacity ? (
+                      <p role="status" className="text-xs font-medium text-warning">
+                        {t(
+                          `Ô sẽ thành ${line.onHand + line.quantity}/${line.capacity}, vượt sức chứa. Lưu phiếu sẽ hỏi lại.`,
+                          `Bin becomes ${line.onHand + line.quantity}/${line.capacity}, over capacity.`,
+                        )}
+                      </p>
+                    ) : null}
                     {showResult ? (
                       <p className={mismatch ? 'text-xs font-semibold text-danger' : 'text-xs text-success'}>
                         {mismatch

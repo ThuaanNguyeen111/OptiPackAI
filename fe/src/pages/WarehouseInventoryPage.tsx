@@ -499,7 +499,7 @@ export function WarehouseInventoryPage() {
               key={activeWarehouseId}
               warehouseId={activeWarehouseId}
               vi={vi}
-              binCodeOf={(id) => binById.get(id)?.binCode ?? ''}
+              binCodeOf={readOnlyOwner ? undefined : (id) => binById.get(id)?.binCode ?? ''}
             />
           ) : null}
 
@@ -509,6 +509,7 @@ export function WarehouseInventoryPage() {
               vi={vi}
               warehouseId={activeWarehouseId}
               canMove={canReceive}
+              canConfigure={isAdmin}
               onMove={(sourceId, binId, quantity) => {
                 setStockView('bins')
                 setBinView('sku')
@@ -527,7 +528,7 @@ export function WarehouseInventoryPage() {
               initialFlagged={params.get('flagged') === 'true'}
               warehouseId={activeWarehouseId}
               vi={vi}
-              binCodeOf={(id) => binById.get(id)?.binCode ?? ''}
+              binCodeOf={readOnlyOwner ? undefined : (id) => binById.get(id)?.binCode ?? ''}
             />
           ) : null}
 
@@ -1163,7 +1164,8 @@ function LotCatalog({
 }: {
   warehouseId: string
   vi: boolean
-  binCodeOf: (binId: string) => string
+  /** Không truyền = người xem không đọc được mã ô, ẩn chỗ hiện mã. */
+  binCodeOf?: (binId: string) => string
 }) {
   const [sellerSku, setSellerSku] = useState('')
   const [masterSku, setMasterSku] = useState('')
@@ -1236,7 +1238,7 @@ function LotCatalog({
                 <TableHead>{vi ? 'Mã lô' : 'Lot'}</TableHead>
                 <TableHead>{vi ? 'Ngày nhập' : 'Received'}</TableHead>
                 <TableHead>SKU</TableHead>
-                <TableHead>{vi ? 'Ô' : 'Bin'}</TableHead>
+                {binCodeOf ? <TableHead>{vi ? 'Ô' : 'Bin'}</TableHead> : null}
                 <TableHead className="text-right">{vi ? 'Còn / nhập' : 'Left / in'}</TableHead>
                 <TableHead>{vi ? 'Nguồn' : 'Source'}</TableHead>
               </TableRow>
@@ -1256,9 +1258,11 @@ function LotCatalog({
                         <p className="text-xs text-ink-muted">{lot.masterSku}</p>
                       ) : null}
                     </TableCell>
-                    <TableCell className="font-mono text-xs">
-                      {displayRef(binCodeOf(lot.binLocationId), '—')}
-                    </TableCell>
+                    {binCodeOf ? (
+                      <TableCell className="font-mono text-xs">
+                        {displayRef(binCodeOf(lot.binLocationId), '—')}
+                      </TableCell>
+                    ) : null}
                     <TableCell className="text-right text-xs tabular-nums">
                       {lot.quantityRemaining}/{lot.quantityReceived}
                     </TableCell>
@@ -1292,7 +1296,8 @@ function ReceiptCatalog({
   initialFlagged: boolean
   warehouseId: string
   vi: boolean
-  binCodeOf: (binId: string) => string
+  /** Không truyền = người xem không đọc được mã ô, ẩn chỗ hiện mã. */
+  binCodeOf?: (binId: string) => string
 }) {
   const [rows, setRows] = useState<StockReceiptRecord[] | null>(null)
   const [detail, setDetail] = useState<StockReceiptRecord | null>(null)
@@ -1581,9 +1586,11 @@ function ReceiptCatalog({
                 <li key={line.lotId} className="flex items-center justify-between py-2">
                   <span>
                     <span className="font-medium text-ink">{line.sellerSku}</span>
-                    <span className="block font-mono text-xs text-ink-muted">
-                      {displayRef(binCodeOf(line.binLocationId), '—')}
-                    </span>
+                    {binCodeOf ? (
+                      <span className="block font-mono text-xs text-ink-muted">
+                        {displayRef(binCodeOf(line.binLocationId), '—')}
+                      </span>
+                    ) : null}
                   </span>
                   <span className="tabular-nums text-ink">{line.quantity}</span>
                 </li>
