@@ -220,9 +220,9 @@ class MockReturnsRepository implements ReturnsRepository {
       groupShortId: '2b9d4e7a11',
       recipientName: 'Trần Quốc Cường',
       status: ShipmentStatus.returningToWarehouse,
-      carrierName: 'Shop tự giao (Hỏa Tốc)',
+      carrierName: 'Ahamove',
+      managedByCarrier: true,
       trackingCode: 'SHP-261109-000042',
-      selfDelivery: true,
     ),
   ];
 

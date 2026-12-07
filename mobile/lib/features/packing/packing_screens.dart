@@ -1,5 +1,5 @@
 /// Hàng đợi đóng gói — cột "Hàng đợi" của trang Đóng gói trên web (`PackagingWorkbench.tsx`):
-/// 6 tab, tìm mã đơn, phạm vi "Việc của tôi / Tất cả", phân trang 10 dòng.
+/// Tìm mã đơn, phạm vi "Việc của tôi / Tất cả", phân trang 10 dòng.
 library;
 
 import 'dart:async';
@@ -191,7 +191,7 @@ class _PackingQueueScreenState extends ConsumerState<PackingQueueScreen> {
 
     return Column(
       children: [
-        // Xuống hàng thay vì cuộn ngang: cả 6 tab và số đếm đều thấy ngay.
+        // Xuống hàng để luôn thấy các tab và số đếm.
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
           child: Wrap(

@@ -9,8 +9,15 @@ import '../../shared/widgets.dart';
 import 'shipping_repository.dart';
 import 'shipping_tools.dart';
 
-/// Tạo vận đơn cho một nhóm đã đóng gói, giống web:
-/// đơn Tiki do sàn tự lấy; đơn hỏa tốc chọn người giao; còn lại chọn hãng và sửa được địa chỉ gửi hãng.
+Future<bool?> showCreateShipmentSheet(BuildContext context, ShipGroup group) => showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      useSafeArea: true,
+      builder: (_) => CreateShipmentSheet(group: group),
+    );
+
+/// Nhóm hỏa tốc đi qua Ahamove. Tiki lấy tại kho. Nhóm thường chọn hãng và dịch vụ.
 class CreateShipmentSheet extends ConsumerStatefulWidget {
   const CreateShipmentSheet({super.key, required this.group});
 
@@ -28,16 +35,11 @@ class _CreateShipmentSheetState extends ConsumerState<CreateShipmentSheet> {
   final _phone = TextEditingController();
 
   List<CarrierQuote>? _quotes;
-  List<ShipperOption>? _shippers;
   RecipientDraft _draft = const RecipientDraft();
   String? _selected;
-  String? _shipperId;
   String? _error;
   bool _quoting = false;
   bool _busy = false;
-
-  bool get _isMarketplacePickup => widget.group.platform.toLowerCase() == 'tiki';
-  bool get _isExpress => widget.group.requiresSelfDelivery;
 
   ShippingRepository get _repo => ref.read(shippingRepositoryProvider);
 
@@ -48,14 +50,13 @@ class _CreateShipmentSheetState extends ConsumerState<CreateShipmentSheet> {
         phone: _phone.text,
       );
 
-  /// Đang chọn một hãng (không phải giao của shop).
-  bool get _viaCarrier => _selected != null && _selected != selfDeliveryQuoteCode;
-
   @override
   void initState() {
     super.initState();
-    if (_isMarketplacePickup) return;
-    _isExpress ? _loadShippers() : _loadAddressThenQuote();
+    if (widget.group.needsCarrierChoice) {
+      _quoting = true;
+      _loadAddressThenQuote();
+    }
   }
 
   @override
@@ -64,20 +65,6 @@ class _CreateShipmentSheetState extends ConsumerState<CreateShipmentSheet> {
       c.dispose();
     }
     super.dispose();
-  }
-
-  Future<void> _loadShippers() async {
-    try {
-      final list = await _repo.shippers();
-      if (!mounted) return;
-      final me = ref.read(authControllerProvider).user?.id;
-      setState(() {
-        _shippers = list;
-        _shipperId = list.any((s) => s.id == me) ? me : null;
-      });
-    } on ShippingException catch (e) {
-      if (mounted) setState(() => _error = e.message);
-    }
   }
 
   Future<void> _loadAddressThenQuote() async {
@@ -114,27 +101,23 @@ class _CreateShipmentSheetState extends ConsumerState<CreateShipmentSheet> {
       if (!mounted) return;
       setState(() {
         _error = e.message;
+        _quotes = null;
+        _selected = null;
         _quoting = false;
       });
     }
   }
 
-  bool get _canCreate {
-    if (_busy) return false;
-    if (_isMarketplacePickup) return true;
-    if (_isExpress) return _shipperId != null;
-    return _selected != null;
-  }
+  bool get _canCreate => !_busy && !_quoting && (!widget.group.needsCarrierChoice || _selected != null);
 
   Future<void> _create() async {
     setState(() => _busy = true);
     try {
       final created = await _repo.create(
         widget.group.id,
-        _isMarketplacePickup || _isExpress ? '' : _selected!,
+        _selected,
         note: _note.text,
-        shipperId: _isExpress ? _shipperId : null,
-        location: _viaCarrier ? _location : null,
+        location: widget.group.needsCarrierChoice ? _location : null,
       );
       if (!mounted) return;
       HapticFeedback.mediumImpact();
@@ -152,6 +135,7 @@ class _CreateShipmentSheetState extends ConsumerState<CreateShipmentSheet> {
         child: TextField(
           controller: controller,
           keyboardType: keyboard,
+          enabled: !_busy && !_quoting,
           decoration: InputDecoration(labelText: label, isDense: true),
         ),
       );
@@ -174,7 +158,7 @@ class _CreateShipmentSheetState extends ConsumerState<CreateShipmentSheet> {
           _field(_street, 'Số nhà, đường'),
           _field(_phone, 'SĐT 10–11 số, bắt đầu bằng 0', keyboard: TextInputType.phone),
           OutlinedButton.icon(
-            onPressed: _quoting ? null : _quote,
+            onPressed: _busy || _quoting ? null : _quote,
             icon: const Icon(Icons.refresh),
             label: const Text('Cập nhật báo giá'),
           ),
@@ -183,6 +167,8 @@ class _CreateShipmentSheetState extends ConsumerState<CreateShipmentSheet> {
       const SizedBox(height: 8),
       if (quotes == null && _error == null || _quoting)
         const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator()))
+      else if (quotes != null && quotes.isEmpty)
+        _hint('Chưa có dịch vụ giao hàng cho nhóm này.', color: AppColors.warning)
       else if (quotes != null)
         RadioGroup<String>(
           groupValue: _selected,
@@ -193,11 +179,10 @@ class _CreateShipmentSheetState extends ConsumerState<CreateShipmentSheet> {
                 Card(
                   child: RadioListTile<String>(
                     value: q.code,
-                    enabled: q.unavailableReason == null,
+                    enabled: !_busy && q.unavailableReason == null,
                     title: Text('${q.name} · ${q.service}', style: const TextStyle(fontWeight: FontWeight.w700)),
                     subtitle: Text(
-                      q.unavailableReason ??
-                          (q.code == selfDeliveryQuoteCode ? q.eta : '${formatVnd(q.feeVnd)} · ${q.eta}'),
+                      q.unavailableReason ?? '${formatVnd(q.feeVnd)} · ${q.eta}',
                       style: q.unavailableReason == null ? null : TextStyle(color: AppColors.danger),
                     ),
                   ),
@@ -205,42 +190,17 @@ class _CreateShipmentSheetState extends ConsumerState<CreateShipmentSheet> {
             ],
           ),
         ),
-      if (_viaCarrier && !ref.watch(useMockDataProvider))
+      if (_selected != null && !_quoting && !ref.watch(useMockDataProvider))
         Align(
           alignment: Alignment.centerLeft,
           child: TextButton.icon(
-            onPressed: () {
+            onPressed: _busy ? null : () {
               final parts = _selected!.split('|');
               showBoxComparison(context, ref.read(apiClientProvider), widget.group.id, parts[0], parts[1], _location);
             },
             icon: const Icon(Icons.savings_outlined),
             label: const Text('So chi phí thùng'),
           ),
-        ),
-    ];
-  }
-
-  List<Widget> _expressSection() {
-    final shippers = _shippers;
-    return [
-      _hint('Đơn hỏa tốc do shop tự giao — không chọn hãng, không gộp chuyến.'),
-      if (shippers == null && _error == null)
-        const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator()))
-      else if (shippers != null && shippers.isEmpty)
-        _hint('Chưa có Điều phối giao hàng nào đang làm.', color: AppColors.warning)
-      else if (shippers != null)
-        DropdownButtonFormField<String>(
-          initialValue: _shipperId,
-          isExpanded: true,
-          decoration: const InputDecoration(labelText: 'Người giao (bắt buộc)'),
-          items: [
-            for (final s in shippers)
-              DropdownMenuItem(
-                value: s.id,
-                child: Text([s.name, if (s.phone != null) s.phone!].join(' · '), overflow: TextOverflow.ellipsis),
-              ),
-          ],
-          onChanged: (v) => setState(() => _shipperId = v),
         ),
     ];
   }
@@ -264,10 +224,10 @@ class _CreateShipmentSheetState extends ConsumerState<CreateShipmentSheet> {
             Text('${widget.group.shortId} · ${widget.group.recipientName}',
                 textAlign: TextAlign.center, style: TextStyle(color: AppColors.inkSubtle)),
             const SizedBox(height: 12),
-            if (_isMarketplacePickup)
+            if (widget.group.marketplacePickup)
               _hint('Đơn Tiki dropship — shipper Tiki tự tới lấy: không chọn hãng, không báo giá, không hẹn lấy hàng.')
-            else if (_isExpress)
-              ..._expressSection()
+            else if (widget.group.requiresExpressCarrier)
+              _hint('Ahamove giao đơn hỏa tốc. Hệ thống tự chọn dịch vụ khi tạo vận đơn.')
             else
               ..._carrierSection(),
             if (_error != null) _hint(_error!, color: AppColors.danger),

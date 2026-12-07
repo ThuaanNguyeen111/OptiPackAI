@@ -32,7 +32,6 @@ import 'providers.dart';
 /// true = các màn dùng dữ liệu giả. Test ghi đè bằng [mockDataOverrides].
 final useMockDataProvider = Provider<bool>((ref) => Env.useMockData);
 
-String? _userId(Ref ref) => ref.read(authControllerProvider).user?.id;
 Future<String?> _warehouseId(Ref ref) => ref.read(warehouseRepositoryProvider).defaultWarehouseId();
 
 final notificationsRepositoryProvider = Provider<NotificationsRepository>((ref) =>
@@ -60,7 +59,7 @@ final returnsRepositoryProvider = Provider<ReturnsRepository>((ref) {
 
 final shippingRepositoryProvider = Provider<ShippingRepository>((ref) => ref.watch(useMockDataProvider)
     ? MockShippingRepository()
-    : ApiShippingRepository(api: ref.watch(apiClientProvider), currentUserId: () => _userId(ref)));
+    : ApiShippingRepository(api: ref.watch(apiClientProvider)));
 
 final overviewRepositoryProvider = Provider<OverviewRepository>((ref) => ref.watch(useMockDataProvider)
     ? MockOverviewRepository()
@@ -97,12 +96,26 @@ final readyToShipProvider = FutureProvider.autoDispose<List<ShipGroup>>(
   (ref) => ref.watch(shippingRepositoryProvider).readyToShip(),
 );
 
-/// Lọc "Của tôi" (`shipper_id=me`). Mặc định tắt, giống web: đa số vận đơn không gán người giao.
-final shipmentsMineOnlyProvider = StateProvider<bool>((ref) => false);
-
-final shipmentsProvider = FutureProvider.autoDispose<List<ShipmentView>>(
-  (ref) => ref.watch(shippingRepositoryProvider).shipments(mine: ref.watch(shipmentsMineOnlyProvider)),
+final shipmentsProvider = AsyncNotifierProvider.autoDispose<ShipmentList, List<ShipmentView>>(
+  ShipmentList.new,
 );
+
+class ShipmentList extends AutoDisposeAsyncNotifier<List<ShipmentView>> {
+  @override
+  Future<List<ShipmentView>> build() => ref.watch(shippingRepositoryProvider).shipments();
+
+  void replace(ShipmentView next) {
+    final current = state.valueOrNull;
+    if (current == null || state.isLoading) {
+      ref.invalidateSelf();
+      return;
+    }
+    state = AsyncData([
+      for (final item in current)
+        if (item.id == next.id && item.version <= next.version) next else item,
+    ]);
+  }
+}
 
 /// Khoảng ngày + sàn đang chọn trên tab Tổng quan.
 final overviewFilterProvider = StateProvider<OverviewFilter>((ref) => const OverviewFilter());

@@ -20,6 +20,7 @@ import '../admin/catalog_screen.dart';
 import '../auth/auth_models.dart';
 import '../proof/proof_photo_field.dart';
 import '../proof/proof_photo_repository.dart';
+import '../shipping/shipping_tools.dart' show printPdf;
 import '../warehouse/warehouse_models.dart';
 import 'packing_api.dart';
 import 'packing_logic.dart';
@@ -543,6 +544,20 @@ class _PackingGroupScreenState extends ConsumerState<PackingGroupScreen> {
                       if (_busy) const LinearProgressIndicator(),
                       if (_loadError != null) Text(_loadError!, style: TextStyle(color: AppColors.danger)),
                       ..._header(group, tab),
+                      if (tab == QueueTab.packed && _canAssign)
+                        if (_status == 'shipped')
+                          OutlinedButton.icon(
+                            onPressed: () => printPdf(
+                              context,
+                              ref.read(apiClientProvider),
+                              '/documents/shipping-label/${Uri.encodeComponent(widget.groupId)}',
+                              'nhan-kien',
+                            ),
+                            icon: const Icon(Icons.print_outlined),
+                            label: const Text('In vận đơn'),
+                          )
+                        else
+                          Text('Chờ điều phối tạo vận đơn để in nhãn.', style: subtle()),
                       ..._assignRow(group),
                       ..._tabPanels(group, tab),
                       if (tab == QueueTab.picked) ..._pickedPanel(),
@@ -612,8 +627,8 @@ class _PackingGroupScreenState extends ConsumerState<PackingGroupScreen> {
       ),
       if (packBy.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text('Hạn đóng gói: $packBy')),
       if (deliverBy.isNotEmpty) Text('Hạn giao khách: $deliverBy'),
-      if (group['requiresSelfDelivery'] == true)
-        Text('Shop tự giao — không tạo vận đơn hãng ở bước đóng gói.', style: subtle()),
+      if (group['requiresExpressCarrier'] == true)
+        Text('Đơn hỏa tốc đi qua Ahamove.', style: subtle()),
     ];
   }
 
