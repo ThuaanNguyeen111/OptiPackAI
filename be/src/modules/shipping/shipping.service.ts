@@ -132,7 +132,7 @@ export class ShippingService {
    * 07/12/2026 (rà nhập bậy 10.11) — KHÔNG tạo hãng mới qua API nữa. Route này chỉ tạo được hãng kiểu
    * BẢNG CƯỚC tự nhập (`kind: 'table'`), mà kiểu này đã bỏ (01/12 xoá 2 hãng mẫu, bỏ tự giao): GHN và
    * Ahamove lấy cước từ API hãng và được thêm bằng scripts/seed-ghn-carrier.ts, seed-ahamove-carrier.ts.
-   * Muốn mở lại: lấy lại thân hàm cũ trong lịch sử git (trước commit AOFP-420).
+   * Muốn mở lại: lấy lại thân hàm cũ trong lịch sử git (trước commit AOFP-423).
    */
   createCarrier(dto: CreateCarrierDto): Promise<ShippingCarrierDocument> {
     throw new AppException(

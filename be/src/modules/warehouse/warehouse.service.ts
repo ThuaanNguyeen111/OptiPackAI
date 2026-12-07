@@ -571,7 +571,7 @@ export class WarehouseService {
    * 07/12/2026 (10.14) — ĐÃ KHOÁ route tạo ô hàng loạt kiểu cũ (mã "A01-03-01-01"): 1 lần bấm
    * rack 1–10.000 × level 1–10.000 sinh 100 triệu ô, sập BE; ô sinh ra không có sức chứa. Mọi khu mã
    * cũ (A01–A04) đã tắt, ô mới tạo bằng POST /warehouse/zones/:zoneId/racks (khu KA–KZ). Ô đang có
-   * KHÔNG bị đụng — hàm này không đọc/ghi DB. Thân hàm cũ xem ở commit trước AOFP-424.
+   * KHÔNG bị đụng — hàm này không đọc/ghi DB. Thân hàm cũ xem ở commit trước AOFP-427.
    */
   generateBinLocations(): never {
     throw new AppException(
