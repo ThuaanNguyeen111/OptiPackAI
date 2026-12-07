@@ -42,7 +42,7 @@ import type { OcrStatus } from '../receipt-ocr/schemas/receipt-ocr-scan.schema';
 import { StockLotDocument } from './schemas/stock-lot.schema';
 import { StockReceiptDocument } from './schemas/stock-receipt.schema';
 import { Features } from '../role-permissions/feature-scope';
-import { NO_PHOTO_REASONS, reasonText } from '../../common/reasons/reason-codes';
+import { BACKDATE_REASONS, NO_PHOTO_REASONS, reasonText } from '../../common/reasons/reason-codes';
 
 // 15/10/2026 — lô hàng + phiếu nhập (FIFO theo ngày nhập kho).
 interface StockLotResponse {
@@ -109,6 +109,7 @@ interface StockReceiptResponse {
   ocrExtraLineIndexes: number[];
   ocrPartialReason: string | null;
   noPhotoReason: string | null;
+  backdateReason: string | null; // 07/12/2026 (10.3)
   /** 06/12/2026 — số phiếu NCC (nhân viên nhập, bỏ trống thì số AI đọc). */
   supplierDocumentNo: string | null;
   /** Không có số phiếu NCC → phiếu cần Store Owner/Admin xem lại. */
@@ -176,6 +177,7 @@ function toReceiptResponse(doc: StockReceiptDocument): StockReceiptResponse {
     ocrExtraLineIndexes: doc.ocr_extra_line_indexes,
     ocrPartialReason: doc.ocr_partial_reason,
     noPhotoReason: doc.no_photo_reason,
+    backdateReason: doc.backdate_reason ?? null,
     // 06/12/2026 — phiếu cũ không có các field này: schema default (null / false / []) khi đọc ra.
     supplierDocumentNo: doc.supplier_document_no,
     documentNoMissing: doc.document_no_missing,
@@ -512,6 +514,7 @@ export class WarehouseController {
       {
         receivedAt: dto.received_at, lotCode: dto.lot_code, clientEventId: dto.client_event_id, // 15/10/2026 — lô hàng; 08/11 — chống ghi trùng
         photoUrls: dto.document_photo_urls, noPhotoReason: reasonText(NO_PHOTO_REASONS, dto.no_photo_reason_code, dto.no_photo_reason_note) ?? undefined, isAdmin: user.role === UserRole.ADMIN, // AOFP-328
+        backdateReason: reasonText(BACKDATE_REASONS, dto.backdate_reason_code, dto.backdate_reason_note) ?? undefined, // 07/12/2026 (10.3)
         supplier: dto.supplier, documentNo: dto.supplier_document_no, // 06/12/2026 — số phiếu NCC
         confirmNewStock: dto.confirm_new_stock, // 06/12/2026 — khu dự trữ còn cùng mã
       },
@@ -992,7 +995,7 @@ export class WarehouseController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<StockReceiptResponse> {
     this.assertObjectId(warehouseId, 'warehouseId');
-    const receipt = await this.warehouseService.createReceipt(warehouseId, dto, user.userId);
+    const receipt = await this.warehouseService.createReceipt(warehouseId, dto, user.userId, { isAdmin: user.role === UserRole.ADMIN }); // 07/12/2026 (10.3)
     this.warehouseService.notifyStockIn('phiếu nhập kho'); // 22/10/2026
     return toReceiptResponse(receipt);
   }

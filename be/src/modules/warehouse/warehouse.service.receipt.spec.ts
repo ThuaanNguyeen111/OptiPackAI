@@ -1,5 +1,5 @@
 import { Types } from 'mongoose';
-import { WarehouseService } from './warehouse.service';
+import { WarehouseService, earliestReceivedAt } from './warehouse.service';
 import { WAREHOUSE_ERROR_CODES } from './warehouse.errors';
 import { ReceiptOcrService } from '../receipt-ocr/receipt-ocr.service';
 import { RECEIPT_OCR_ERROR_CODES } from '../receipt-ocr/receipt-ocr.errors';
@@ -112,11 +112,14 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
 
   it('nhiều SKU → mỗi dòng cộng tồn + 1 lô cùng mã lô và ngày nhập; phiếu lưu tổng số lượng', async () => {
     const [a1, a2] = rows;
+    // 07/12/2026 (10.3) — ngày nhập phải trong 30 ngày: dùng 3 ngày trước thay vì ngày cố định.
+    const receivedAt = new Date(Date.now() - 3 * 24 * 3600 * 1000);
+    receivedAt.setUTCSeconds(0, 0);
     await service.createReceipt(
       warehouseId.toString(),
       {
         document_photo_urls,
-        received_at: '2026-10-10T08:00:00+07:00',
+        received_at: receivedAt.toISOString(),
         lot_code: 'lo-thang-10',
         supplier: 'Xưởng A',
         lines: [
@@ -134,7 +137,7 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
       ['AO-1', 35, 'LO-THANG-10'],
       ['QUAN-2', 10, 'LO-THANG-10'],
     ]);
-    expect((lots[0]?.received_at as Date).toISOString()).toBe('2026-10-10T01:00:00.000Z');
+    expect((lots[0]?.received_at as Date).toISOString()).toBe(receivedAt.toISOString());
     const [receipt] = (receiptModel.create.mock.calls[0] as Record<string, unknown>[][])[0] ?? [];
     expect(receipt).toMatchObject({ lot_code: 'LO-THANG-10', total_quantity: 45, supplier: 'Xưởng A', created_by: actor });
     const types = movementModel.create.mock.calls.map((c: { type: string; ref_type: string }[][]) => [c[0]?.[0]?.type, c[0]?.[0]?.ref_type]);
@@ -150,6 +153,39 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
       service.createReceipt(warehouseId.toString(), { document_photo_urls, received_at: future, lines: [{ assignment_id: String(rows[0]?._id), quantity: 1 }] }, actor),
     ).rejects.toMatchObject({ errorCode: WAREHOUSE_ERROR_CODES.RECEIPT_DATE_IN_FUTURE });
     expect(assignmentModel.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  describe('07/12/2026 (10.3) — ngày nhập lùi quá 30 ngày', () => {
+    const line = (): { assignment_id: string; quantity: number }[] => [{ assignment_id: String(rows[0]?._id), quantity: 20 }];
+
+    it('mốc sớm nhất = 00:00 giờ VN của hôm nay − 30 ngày (07/12 12:00 VN → 07/11 00:00 VN)', () => {
+      expect(earliestReceivedAt(new Date('2026-12-07T05:00:00Z')).toISOString()).toBe('2026-11-06T17:00:00.000Z');
+      expect(earliestReceivedAt(new Date('2026-12-06T18:30:00Z')).toISOString()).toBe('2026-11-06T17:00:00.000Z'); // 01:30 sáng 07/12 VN
+    });
+
+    it('nhân viên chọn 01/01/1990 → 400 WH_RECEIPT_DATE_TOO_OLD kèm ngày sớm nhất, không cộng tồn', async () => {
+      await expect(
+        service.createReceipt(warehouseId.toString(), { document_photo_urls, received_at: '1990-01-01T08:00:00+07:00', lines: line() }, actor),
+      ).rejects.toMatchObject({ errorCode: WAREHOUSE_ERROR_CODES.RECEIPT_DATE_TOO_OLD, details: { earliest: expect.any(String) as string } });
+      expect(assignmentModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('nhân viên chọn 20 ngày trước (hàng về tuần trước) → lưu bình thường, không có lý do', async () => {
+      await service.createReceipt(warehouseId.toString(), { document_photo_urls, received_at: new Date(Date.now() - 20 * 24 * 3600 * 1000).toISOString(), lines: line() }, actor);
+      const [receipt] = (receiptModel.create.mock.calls[0] as Record<string, unknown>[][])[0] ?? [];
+      expect(receipt).toMatchObject({ backdate_reason: null });
+    });
+
+    it('Admin chọn ngày cũ mà không chọn lý do → 400 WH_BACKDATE_REASON_REQUIRED; có lý do → lưu, lý do ghi vào phiếu', async () => {
+      const dto = { document_photo_urls, received_at: '2026-01-01T08:00:00+07:00', lines: line() };
+      await expect(service.createReceipt(warehouseId.toString(), dto, actor, { isAdmin: true })).rejects.toMatchObject({
+        errorCode: WAREHOUSE_ERROR_CODES.BACKDATE_REASON_REQUIRED,
+      });
+      await service.createReceipt(warehouseId.toString(), { ...dto, backdate_reason_code: 'opening_stock' }, actor, { isAdmin: true });
+      const [receipt] = (receiptModel.create.mock.calls[0] as Record<string, unknown>[][])[0] ?? [];
+      expect(receipt).toMatchObject({ backdate_reason: 'Nhập tồn đầu kỳ' });
+      expect(rows[0]?.quantity_on_hand).toBe(20);
+    });
   });
 
   it('AOFP-368 — phiếu đưa 2 mã khác nhau vào cùng 1 ô (cả 2 đang 0) → 409 WH_BIN_HAS_OTHER_SKU, không cộng', async () => {

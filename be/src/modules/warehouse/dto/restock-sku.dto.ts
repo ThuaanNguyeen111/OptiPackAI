@@ -1,7 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsReceiptPhotoUrls } from '../../proof-photos/is-proof-photo-urls.decorator';
 import { IsBoolean, IsDateString, IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
-import { NO_PHOTO_REASONS, OtherNeedsMeaningfulNote, type NoPhotoReasonCode } from '../../../common/reasons/reason-codes';
+import { BACKDATE_REASONS, NO_PHOTO_REASONS, OtherNeedsMeaningfulNote, type BackdateReasonCode, type NoPhotoReasonCode } from '../../../common/reasons/reason-codes';
 import { MAX_RECEIPT_LINE_QUANTITY } from './stock-receipt.dto';
 
 export class RestockSkuDto {
@@ -23,6 +23,22 @@ export class RestockSkuDto {
   @IsOptional()
   @IsDateString({}, { message: 'received_at phải là ngày giờ ISO hợp lệ' })
   received_at?: string;
+
+  @ApiPropertyOptional({
+    enum: Object.keys(BACKDATE_REASONS),
+    description: '07/12/2026 (10.3) — chỉ ADMIN, khi `received_at` cũ hơn 30 ngày (trước 00:00 giờ VN của ngày hôm nay − 30): chọn lý do. Thiếu → 400 WH_BACKDATE_REASON_REQUIRED. Không phải Admin → 400 WH_RECEIPT_DATE_TOO_OLD. `other` thì phải ghi `backdate_reason_note`.',
+    example: 'opening_stock',
+  })
+  @IsOptional()
+  @IsIn(Object.keys(BACKDATE_REASONS), { message: `backdate_reason_code chỉ nhận: ${Object.keys(BACKDATE_REASONS).join(', ')}` })
+  @OtherNeedsMeaningfulNote('backdate_reason_note')
+  backdate_reason_code?: BackdateReasonCode;
+
+  @ApiPropertyOptional({ description: 'Ghi chú lý do ngày nhập cũ — bắt buộc khi chọn `other`.' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  backdate_reason_note?: string;
 
   @ApiPropertyOptional({ example: 'LO-2026-10-A' })
   @IsOptional()

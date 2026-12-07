@@ -21,7 +21,7 @@ import {
 import { MarketplacePlatform } from '../../marketplace-integration/enums/platform.enum';
 import { IsReceiptPhotoUrls } from '../../proof-photos/is-proof-photo-urls.decorator';
 import { OCR_STATUSES, type OcrStatus } from '../../receipt-ocr/schemas/receipt-ocr-scan.schema';
-import { MISMATCH_REASONS, OtherNeedsMeaningfulNote, PARTIAL_REASONS, type MismatchReasonCode, type PartialReasonCode } from '../../../common/reasons/reason-codes';
+import { BACKDATE_REASONS, MISMATCH_REASONS, OtherNeedsMeaningfulNote, PARTIAL_REASONS, type BackdateReasonCode, type MismatchReasonCode, type PartialReasonCode } from '../../../common/reasons/reason-codes';
 
 /** 06/12/2026 — số lượng tối đa của 1 dòng phiếu nhập / 1 lần nhập thêm. */
 export const MAX_RECEIPT_LINE_QUANTITY = 10_000;
@@ -107,6 +107,22 @@ export class CreateStockReceiptDto {
   @IsOptional()
   @IsDateString({}, { message: 'received_at phải là ngày giờ ISO hợp lệ' })
   received_at?: string;
+
+  @ApiPropertyOptional({
+    enum: Object.keys(BACKDATE_REASONS),
+    description: '07/12/2026 (10.3) — chỉ ADMIN, khi `received_at` cũ hơn 30 ngày (trước 00:00 giờ VN của ngày hôm nay − 30): chọn lý do. Thiếu → 400 WH_BACKDATE_REASON_REQUIRED. Không phải Admin → 400 WH_RECEIPT_DATE_TOO_OLD. `other` thì phải ghi `backdate_reason_note`.',
+    example: 'opening_stock',
+  })
+  @IsOptional()
+  @IsIn(Object.keys(BACKDATE_REASONS), { message: `backdate_reason_code chỉ nhận: ${Object.keys(BACKDATE_REASONS).join(', ')}` })
+  @OtherNeedsMeaningfulNote('backdate_reason_note')
+  backdate_reason_code?: BackdateReasonCode;
+
+  @ApiPropertyOptional({ description: 'Ghi chú lý do ngày nhập cũ — bắt buộc khi chọn `other`.' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  backdate_reason_note?: string;
 
   @ApiPropertyOptional({ description: 'Mã lô (chữ HOA, số, gạch ngang). Bỏ trống = mã phiếu nhập.', example: 'LO-2026-10-A' })
   @IsOptional()

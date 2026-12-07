@@ -68,6 +68,18 @@ export const SOFT_OVER_CAPACITY_RATIO = 0.3;
 
 /** Ngày nhập được phép lệch lên tương lai tối đa (đồng hồ máy khách lệch). */
 const RECEIVED_AT_FUTURE_TOLERANCE_MS = 5 * 60 * 1000;
+// 07/12/2026 (10.3) — ngày nhập lùi tối đa 30 ngày (tính theo ngày lịch giờ VN, UTC+7); Admin kèm lý do được lùi hơn.
+const RECEIVED_AT_MAX_AGE_DAYS = 30;
+const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
+/** 00:00 giờ VN của (hôm nay − 30 ngày). VD now = 07/12 12:00 VN → 07/11 00:00 VN. */
+export function earliestReceivedAt(now: Date): Date {
+  const vn = new Date(now.getTime() + VN_OFFSET_MS);
+  return new Date(Date.UTC(vn.getUTCFullYear(), vn.getUTCMonth(), vn.getUTCDate() - RECEIVED_AT_MAX_AGE_DAYS) - VN_OFFSET_MS);
+}
+function formatVnDate(d: Date): string {
+  const vn = new Date(d.getTime() + VN_OFFSET_MS);
+  return `${String(vn.getUTCDate()).padStart(2, '0')}/${String(vn.getUTCMonth() + 1).padStart(2, '0')}/${String(vn.getUTCFullYear())}`;
+}
 
 export interface PickingLot {
   lot_code: string;
@@ -84,7 +96,7 @@ import { BIN_OCCUPANCY_VALUES, binOccupancy, isBinOccupancy, type BinOccupancy }
 import { AppException } from '../../common/exceptions/app-exception';
 import { OrderGroupsService } from '../order-groups/order-groups.service';
 import { PickableItem } from '../../common/interfaces/packaging.interface';
-import { MISMATCH_REASONS, PARTIAL_REASONS, reasonText } from '../../common/reasons/reason-codes';
+import { BACKDATE_REASONS, MISMATCH_REASONS, PARTIAL_REASONS, reasonText } from '../../common/reasons/reason-codes';
 
 /** 06/12/2026 — dòng tồn sẽ tạo mới khi lưu phiếu nhập (dòng `assign_if_missing`). */
 interface NewReceiptAssignment {
@@ -737,6 +749,7 @@ export class WarehouseService {
       photoUrls?: string[];
       noPhotoReason?: string;
       isAdmin?: boolean;
+      backdateReason?: string; // 07/12/2026 (10.3) — Admin lùi ngày nhập > 30 ngày
       supplier?: string; // 06/12/2026
       documentNo?: string; // 06/12/2026 — số phiếu NCC
       confirmNewStock?: boolean; // 06/12/2026 — khu dự trữ còn cùng mã: xác nhận đúng là hàng mới
@@ -756,7 +769,7 @@ export class WarehouseService {
       }
     }
     const photoCheck = photoUrls.length > 0 && this.receiptOcr ? await this.receiptOcr.checkPhotos(photoUrls) : { suspect: false };
-    const receivedAt = this.parseReceivedAt(lot.receivedAt);
+    const { at: receivedAt, backdateReason } = this.parseReceivedAt(lot.receivedAt, { isAdmin: lot.isAdmin, reason: lot.backdateReason });
     // 06/12/2026 — số phiếu NCC (như phiếu nhập nhiều dòng).
     const supplier = trimOrNull(lot.supplier);
     const document = resolveSupplierDocument(lot.documentNo, null, supplier);
@@ -812,7 +825,7 @@ export class WarehouseService {
           await this.saveReceipt(
             {
               _id: receiptId, receiptCode, warehouseId: doc.warehouse_id, lotCode, receivedAt, supplier, note: null, lines: [line], actorId,
-              documentPhotoUrls: photoUrls, photoSuspect: photoCheck.suspect, noPhotoReason, document, overCapacityBins: overBinCode ? [overBinCode] : [],
+              documentPhotoUrls: photoUrls, photoSuspect: photoCheck.suspect, noPhotoReason, backdateReason, document, overCapacityBins: overBinCode ? [overBinCode] : [],
             },
             session,
           );
@@ -2440,9 +2453,14 @@ export class WarehouseService {
   // 15/10/2026 — PHIẾU NHẬP THEO LÔ + XEM TỒN THEO LÔ (FIFO theo ngày nhập)
   // ===================================================================
 
-  /** Ngày nhập kho: bỏ trống = bây giờ; ở tương lai (quá 5 phút) → 400. */
-  private parseReceivedAt(raw?: string): Date {
-    if (!raw) return new Date();
+  /**
+   * Ngày nhập kho: bỏ trống = bây giờ; ở tương lai (quá 5 phút) → 400.
+   * 07/12/2026 (10.3) — cũ hơn 30 ngày (trước 00:00 giờ VN của hôm nay − 30 ngày): chỉ Admin được, kèm lý do.
+   * VD hôm nay 07/12: sớm nhất 07/11 00:00. Nhân viên chọn 01/01/1990 → 400 WH_RECEIPT_DATE_TOO_OLD;
+   * Admin chọn 01/01/2026 + "Nhập tồn đầu kỳ" → lưu, lý do ghi vào phiếu (`backdate_reason`).
+   */
+  private parseReceivedAt(raw?: string, backdate: { isAdmin?: boolean; reason?: string | null } = {}): { at: Date; backdateReason: string | null } {
+    if (!raw) return { at: new Date(), backdateReason: null };
     const at = new Date(raw);
     if (Number.isNaN(at.getTime())) {
       throw new AppException(WAREHOUSE_ERROR_CODES.RECEIPT_DATE_IN_FUTURE, 'Ngày nhập không hợp lệ.', HttpStatus.BAD_REQUEST, { receivedAt: raw });
@@ -2455,7 +2473,27 @@ export class WarehouseService {
         { receivedAt: raw },
       );
     }
-    return at;
+    const earliest = earliestReceivedAt(new Date());
+    if (at.getTime() >= earliest.getTime()) return { at, backdateReason: null };
+    const earliestLabel = formatVnDate(earliest);
+    if (backdate.isAdmin !== true) {
+      throw new AppException(
+        WAREHOUSE_ERROR_CODES.RECEIPT_DATE_TOO_OLD,
+        `Ngày nhập không được cũ hơn ${String(RECEIVED_AT_MAX_AGE_DAYS)} ngày (sớm nhất ${earliestLabel}).`,
+        HttpStatus.BAD_REQUEST,
+        { receivedAt: raw, earliest: earliest.toISOString() },
+      );
+    }
+    const reason = trimOrNull(backdate.reason);
+    if (!reason) {
+      throw new AppException(
+        WAREHOUSE_ERROR_CODES.BACKDATE_REASON_REQUIRED,
+        `Ngày nhập cũ hơn ${String(RECEIVED_AT_MAX_AGE_DAYS)} ngày (sớm nhất ${earliestLabel}) — chọn lý do (backdate_reason_code).`,
+        HttpStatus.BAD_REQUEST,
+        { receivedAt: raw, earliest: earliest.toISOString() },
+      );
+    }
+    return { at, backdateReason: reason };
   }
 
   /** Tạo lô cho phần vừa cộng vào dòng tồn + ghi sổ cái `receive`. `doc` là bản SAU khi cộng. */
@@ -2506,6 +2544,7 @@ export class WarehouseService {
       photoSuspect?: boolean;
       clientEventId?: string | null;
       noPhotoReason?: string | null;
+      backdateReason?: string | null; // 07/12/2026 (10.3)
       document?: ResolvedSupplierDocument; // 06/12/2026 — số phiếu NCC
       overCapacityBins?: string[]; // 06/12/2026
     },
@@ -2535,6 +2574,7 @@ export class WarehouseService {
           ocr_extra_line_indexes: r.ocr?.extraOcrLines ?? [],
           ocr_partial_reason: r.ocr?.partialReason ?? null,
           no_photo_reason: r.noPhotoReason ?? null,
+          backdate_reason: r.backdateReason ?? null,
           supplier_document_no: r.document?.documentNo ?? null,
           supplier_document_key: r.document?.key ?? null,
           document_no_missing: r.document?.missing ?? false,
@@ -2557,7 +2597,7 @@ export class WarehouseService {
    * Phiếu nhập NHIỀU SKU = 1 lô hàng: cùng `lot_code` + ngày nhập cho mọi dòng.
    * Mỗi dòng: cộng tồn + tạo lô + sổ cái `receive`, tất cả 1 transaction.
    */
-  async createReceipt(warehouseId: string, dto: CreateStockReceiptDto, actorId: string): Promise<StockReceiptDocument> {
+  async createReceipt(warehouseId: string, dto: CreateStockReceiptDto, actorId: string, opts: { isAdmin?: boolean } = {}): Promise<StockReceiptDocument> {
     if (!this.receiptModel) throw new Error('StockReceipt model chưa được đăng ký');
     // AOFP-328 — gửi lại cùng mã (mất phản hồi) → trả phiếu cũ, không cộng tồn lần 2.
     const replayed = await this.findReceiptByClientEventId(dto.client_event_id);
@@ -2566,7 +2606,10 @@ export class WarehouseService {
     const photoUrls = dto.document_photo_urls ?? [];
     this.requireReceiptPhotos(photoUrls);
     const warehouse = await this.assertWarehouseActive(warehouseId);
-    const receivedAt = this.parseReceivedAt(dto.received_at);
+    const { at: receivedAt, backdateReason } = this.parseReceivedAt(dto.received_at, {
+      isAdmin: opts.isAdmin,
+      reason: reasonText(BACKDATE_REASONS, dto.backdate_reason_code, dto.backdate_reason_note),
+    });
     // AOFP-311 — ảnh đã dùng cho lần nhập khác → 409; ảnh nghi chụp lại → gắn cờ.
     const photoCheck = this.receiptOcr ? await this.receiptOcr.checkPhotos(photoUrls) : { suspect: false };
 
@@ -2685,7 +2728,7 @@ export class WarehouseService {
             _id: receiptId, receiptCode, warehouseId: warehouse._id, lotCode, receivedAt,
             supplier, note: trimOrNull(dto.note), lines, actorId,
             documentPhotoUrls: photoUrls, ocr, photoSuspect: photoCheck.suspect, clientEventId: trimOrNull(dto.client_event_id),
-            document, overCapacityBins,
+            document, overCapacityBins, backdateReason,
           },
           session,
         );

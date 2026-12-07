@@ -32,9 +32,18 @@ export const NO_PHOTO_REASONS = {
   other: 'Khác',
 } as const;
 
+/** 07/12/2026 (10.3) — Admin chọn ngày nhập cũ hơn 30 ngày. */
+export const BACKDATE_REASONS = {
+  opening_stock: 'Nhập tồn đầu kỳ',
+  late_entry: 'Nhập bù phiếu cũ',
+  slip_date: 'Sửa ngày theo phiếu NCC',
+  other: 'Khác',
+} as const;
+
 export type MismatchReasonCode = keyof typeof MISMATCH_REASONS;
 export type PartialReasonCode = keyof typeof PARTIAL_REASONS;
 export type NoPhotoReasonCode = keyof typeof NO_PHOTO_REASONS;
+export type BackdateReasonCode = keyof typeof BACKDATE_REASONS;
 
 export const MEANINGFUL_NOTE_MIN_LENGTH = 10;
 export const MEANINGFUL_NOTE_MESSAGE = 'Ghi rõ lý do: ít nhất 10 ký tự và ít nhất 2 từ có từ 2 chữ cái trở lên (VD "Thùng bị ướt 5 cái").';
