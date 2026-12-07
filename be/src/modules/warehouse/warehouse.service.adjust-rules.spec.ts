@@ -74,16 +74,22 @@ describe('WarehouseService — kiểm kê bản nhẹ (10.1)', () => {
     expect(notify).toHaveBeenCalledWith(expect.objectContaining({ recipientRole: UserRole.ADMIN, type: NotificationType.BIN_OVER_CAPACITY }));
   });
 
-  it('gõ 12 chưa xác nhận → 409 WH_BIN_OVER_CAPACITY (hỏi); xác nhận force → tồn 12 + báo Store Owner', async () => {
+  it('gõ 12 chưa xác nhận → 409 WH_BIN_OVER_CAPACITY (hỏi); xác nhận force → tồn 12 + báo vượt sức chứa; tăng 7 (≤ 50) không báo "tăng" ngay', async () => {
     await expect(adjust(12, StockAdjustReason.FOUND)).rejects.toMatchObject({ errorCode: WAREHOUSE_ERROR_CODES.BIN_OVER_CAPACITY });
     await adjust(12, StockAdjustReason.FOUND, true);
     expect(assignmentModel.findOneAndUpdate).toHaveBeenCalledWith(expect.anything(), { $set: { quantity_on_hand: 12 } }, expect.anything());
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ type: NotificationType.BIN_OVER_CAPACITY }));
+    expect(notify).not.toHaveBeenCalledWith(expect.objectContaining({ type: NotificationType.STOCK_COUNT_INCREASED }));
+  });
+
+  it('tăng nhiều (5 → 60, +55 > 50) → báo Store Owner NGAY, kèm người làm', async () => {
+    await adjust(60, StockAdjustReason.FOUND, true);
     expect(notify).toHaveBeenCalledWith(expect.objectContaining({
       recipientRole: UserRole.STORE_OWNER,
       type: NotificationType.STOCK_COUNT_INCREASED,
-      title: 'Ô A-01-01 kiểm kê tăng 5 → 12',
+      title: 'Ô A-01-01 kiểm kê tăng 5 → 60',
+      message: expect.stringContaining('lan@kho.vn') as string,
     }));
-    expect((notify.mock.calls[0] as [{ message: string }])[0].message).toContain('lan@kho.vn');
   });
 
   it('chọn "Hư" mà gõ 50 (lớn hơn tồn 5) → 400 WH_ADJUST_REASON_DIRECTION', async () => {
@@ -119,8 +125,9 @@ describe('WarehouseService — kiểm kê bản nhẹ (10.1)', () => {
     expect(notify).not.toHaveBeenCalled();
   });
 
-  it('"Đếm lại" tăng trong sức chứa (5 → 8) → lưu + báo Store Owner', async () => {
+  it('"Đếm lại" tăng ít trong sức chứa (5 → 8) → lưu, không báo ngay (gộp vào tổng 18:00)', async () => {
     await adjust(8, StockAdjustReason.COUNT_CORRECTION);
-    expect(notify).toHaveBeenCalledTimes(1);
+    expect(assignmentModel.findOneAndUpdate).toHaveBeenCalled();
+    expect(notify).not.toHaveBeenCalled();
   });
 });

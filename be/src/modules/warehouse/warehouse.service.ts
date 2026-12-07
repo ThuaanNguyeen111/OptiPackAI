@@ -70,6 +70,8 @@ export const SOFT_OVER_CAPACITY_RATIO = 0.3;
 const RECEIVED_AT_FUTURE_TOLERANCE_MS = 5 * 60 * 1000;
 // 07/12/2026 (10.3) — ngày nhập lùi tối đa 30 ngày (tính theo ngày lịch giờ VN, UTC+7); Admin kèm lý do được lùi hơn.
 const RECEIVED_AT_MAX_AGE_DAYS = 30;
+/** 07/12/2026 — kiểm kê tăng QUÁ số này mới báo Store Owner ngay; tăng ít thì gộp vào thông báo tổng 18:00. */
+const COUNT_INCREASE_NOTIFY_NOW = 50;
 /** 07/12/2026 (10.1) — nhãn lý do kiểm kê (giống web/app) cho câu báo lỗi / thông báo. */
 const ADJUST_REASON_LABELS: Record<StockAdjustReason, string> = {
   [StockAdjustReason.COUNT_CORRECTION]: 'Đếm lại',
@@ -2324,9 +2326,13 @@ export class WarehouseService {
     }
   }
 
-  /** 07/12/2026 (10.1) — kiểm kê làm tồn tăng → báo Store Owner (ô, số cũ → số mới, người làm). Lỗi chỉ log. */
+  /**
+   * 07/12/2026 (10.1) — kiểm kê làm tồn tăng → báo Store Owner (ô, số cũ → số mới, người làm). Lỗi chỉ log.
+   * Sửa chiều 07/12: chỉ báo NGAY khi tăng > 50 cái; tăng ít thì gộp vào thông báo tổng 18:00 (tránh 1 đợt kiểm kê
+   * toàn kho bắn vài chục thông báo). VD ô tăng 5 → 7: không báo ngay; ô tăng 10 → 80: báo ngay.
+   */
   private async notifyCountIncreased(doc: SkuBinAssignmentDocument, binCode: string, before: number, dto: AdjustStockDto, actor: string): Promise<void> {
-    if (!this.notificationsService) return;
+    if (!this.notificationsService || dto.counted_quantity - before <= COUNT_INCREASE_NOTIFY_NOW) return;
     const sku = doc.master_sku ?? doc.seller_sku;
     try {
       await this.notificationsService.notify({
@@ -3030,7 +3036,8 @@ export class WarehouseService {
 
   /**
    * 07/12/2026 (10.4) — 1 thông báo/ngày cho Store Owner thay vì mỗi phiếu 1 cái: số phiếu nhập HÔM NAY (giờ VN)
-   * chưa đối chiếu AI / số phiếu khác ảnh, chưa ai bấm "Đã kiểm". Không có phiếu nào thì không báo. Trả số phiếu đếm được.
+   * chưa đối chiếu AI / số phiếu khác ảnh, chưa ai bấm "Đã kiểm"; (chiều 07/12) + số lần kiểm kê làm tồn tăng.
+   * Không có gì thì không báo. Trả tổng số việc đếm được.
    * VD AI hết lượt cả ngày, kho nhập 300 phiếu → đúng 1 thông báo "300 phiếu nhập chưa đối chiếu AI".
    */
   async notifyDailyReceiptReview(now = new Date()): Promise<number> {
@@ -3038,23 +3045,27 @@ export class WarehouseService {
     const vn = new Date(now.getTime() + VN_OFFSET_MS);
     const from = new Date(Date.UTC(vn.getUTCFullYear(), vn.getUTCMonth(), vn.getUTCDate()) - VN_OFFSET_MS);
     const base = { created_at: { $gte: from, $lte: now }, reviewed_at: null };
-    const [unverified, mismatch] = await Promise.all([
+    const [unverified, mismatch, countUps] = await Promise.all([
       this.receiptModel.countDocuments({ ...base, ai_unverified: true }),
       this.receiptModel.countDocuments({ ...base, document_no_mismatch: true }),
+      // 07/12/2026 (chiều) — lần kiểm kê làm tồn tăng hôm nay (tăng > 50 đã báo ngay, vẫn đếm vào tổng)
+      this.movementModel.countDocuments({ type: 'adjust', delta: { $gt: 0 }, created_at: { $gte: from, $lte: now } }),
     ]);
-    if (unverified + mismatch === 0) return 0;
+    const total = unverified + mismatch + countUps;
+    if (total === 0) return 0;
     const parts = [
       unverified > 0 ? `${String(unverified)} phiếu nhập chưa đối chiếu AI (AI không đọc được, đã nhập tay)` : null,
       mismatch > 0 ? `${String(mismatch)} phiếu số phiếu khác ảnh` : null,
+      countUps > 0 ? `${String(countUps)} lần kiểm kê làm tồn tăng` : null,
     ].filter(Boolean);
     await this.notificationsService.notify({
       recipientRole: UserRole.STORE_OWNER,
       type: NotificationType.RECEIPT_REVIEW_SUMMARY,
       severity: 'info',
-      title: `Hôm nay có ${String(unverified + mismatch)} phiếu nhập nên xem lại`,
-      message: `${parts.join('; ')}. Không bắt buộc kiểm: mở danh sách phiếu "Cần xem lại" để xem ảnh khi cần.`,
+      title: `Tổng hợp kho hôm nay: ${String(total)} việc nên xem lại`,
+      message: `${parts.join('; ')}. Không bắt buộc kiểm: mở danh sách phiếu "Cần xem lại" hoặc lịch sử kiểm kê khi cần.`,
     });
-    return unverified + mismatch;
+    return total;
   }
 
   async getReceipt(warehouseId: string, receiptId: string): Promise<StockReceiptDocument> {
