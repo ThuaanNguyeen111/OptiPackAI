@@ -27,6 +27,8 @@ export const ReceiptOcrSnapshotSchema = SchemaFactory.createForClass(ReceiptOcrS
 @Schema({ _id: false })
 export class ReceiptOcrCheck {
   @Prop({ type: Number, required: true }) line_index!: number; // vị trí dòng trong body gửi lên
+  // 07/12/2026 — mọi dòng nhập gắn dòng phiếu này (chia 1 dòng phiếu ra nhiều ô); `quantity` = tổng các dòng.
+  @Prop({ type: [Number], default: undefined }) line_indexes?: number[];
   @Prop({ type: String, required: true }) label!: string; // SKU sàn / mã vật liệu
   @Prop({ type: Number, required: true }) ocr_line_index!: number;
   @Prop({ type: String, required: true }) ocr_text!: string;

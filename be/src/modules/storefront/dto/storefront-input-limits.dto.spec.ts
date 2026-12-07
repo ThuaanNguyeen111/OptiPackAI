@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import { CheckoutDto, RegisterCustomerDto } from './storefront.dto';
+import { CheckoutDto, RegisterCustomerDto, ShippingAddressDto, normalizeVnPhone } from './storefront.dto';
 
 /** 07/12/2026 (rà nhập bậy 10.13) — giới hạn độ dài + SĐT đăng ký khách AURELLE. */
 describe('Storefront DTO — giới hạn nhập', () => {
@@ -16,6 +16,16 @@ describe('Storefront DTO — giới hạn nhập', () => {
     expect(await messages(RegisterCustomerDto, reg)).toEqual([]);
     expect(await messages(RegisterCustomerDto, { ...reg, phone: '' })).toEqual([]);
     expect(await messages(RegisterCustomerDto, { ...reg, phone: '0912345678' })).toEqual([]);
+  });
+
+  it('07/12/2026 — SĐT dạng +84 / 84 / có dấu cách, chấm → tự đổi về 0xxxxxxxxx (đăng ký và địa chỉ giao hàng)', async () => {
+    expect(normalizeVnPhone('+84 912 345 678')).toBe('0912345678');
+    expect(normalizeVnPhone('84912345678')).toBe('0912345678');
+    expect(normalizeVnPhone('0912.345.678')).toBe('0912345678');
+    expect(normalizeVnPhone('+1 555 0100')).toBe('+15550100'); // không phải số VN → để luật mẫu báo lỗi
+    expect(await messages(RegisterCustomerDto, { ...reg, phone: '+84 912 345 678' })).toEqual([]);
+    expect(plainToInstance(RegisterCustomerDto, { ...reg, phone: '+84 912 345 678' }).phone).toBe('0912345678');
+    expect(plainToInstance(ShippingAddressDto, { phone: '(+84) 912-345-678' }).phone).toBe('0912345678');
   });
 
   it('đăng ký: SĐT "abc123" hoặc 9 số → lỗi; tên 50.000 ký tự → lỗi', async () => {

@@ -81,28 +81,42 @@ export interface OcrCheckOptions {
 export function checkAgainstScan(scanLines: ReceiptOcrLine[] | null, inputs: OcrCheckInput[], options: OcrCheckOptions = {}): OcrCheckResult {
   const checks: ReceiptOcrCheck[] = [];
   const used = new Set<number>();
+  // 07/12/2026 — 1 dòng phiếu có thể chia ra NHIỀU ô (nhiều dòng nhập cùng mã gắn cùng 1 dòng phiếu) → so theo TỔNG.
+  // VD phiếu "Áo thun đen S — 45", cất 3 ô 20/20/5 → 45 khớp, không hỏi gì; 20/15/5 = 40 → lệch 5, bắt 1 lý do cho cả nhóm.
+  // Các dòng trong nhóm phải CÙNG mã (khác mã → lỗi như trước: dòng phiếu đã gắn với dòng khác).
+  const groups = new Map<number, OcrCheckInput[]>();
   for (const input of inputs) {
     if (input.ocrLineIndex === undefined) continue;
     if (!scanLines) return { ok: false, problem: { kind: 'no_scan', lineIndex: input.lineIndex } };
-    const ocr = scanLines[input.ocrLineIndex];
-    if (!ocr) return { ok: false, problem: { kind: 'out_of_range', lineIndex: input.lineIndex, ocrLineIndex: input.ocrLineIndex } };
-    if (used.has(input.ocrLineIndex)) return { ok: false, problem: { kind: 'duplicate', lineIndex: input.lineIndex, ocrLineIndex: input.ocrLineIndex } };
-    used.add(input.ocrLineIndex);
-    const trimmed = input.mismatchReason?.trim() ?? '';
-    const reason = trimmed.length > 0 ? trimmed : null;
-    const differs = ocr.quantity !== input.quantity;
+    if (!scanLines[input.ocrLineIndex]) return { ok: false, problem: { kind: 'out_of_range', lineIndex: input.lineIndex, ocrLineIndex: input.ocrLineIndex } };
+    const group = groups.get(input.ocrLineIndex);
+    if (group && !sameCode(group[0]?.label ?? '', input.label)) {
+      return { ok: false, problem: { kind: 'duplicate', lineIndex: input.lineIndex, ocrLineIndex: input.ocrLineIndex } };
+    }
+    if (group) group.push(input);
+    else groups.set(input.ocrLineIndex, [input]);
+  }
+  for (const [ocrLineIndex, group] of groups) {
+    const first = group[0];
+    const ocr = scanLines?.[ocrLineIndex];
+    if (!first || !ocr) continue;
+    used.add(ocrLineIndex);
+    const quantity = group.reduce((sum, g) => sum + g.quantity, 0);
+    const reason = group.map((g) => g.mismatchReason?.trim() ?? '').find((r) => r.length > 0) ?? null;
+    const differs = ocr.quantity !== quantity;
     if (differs && !reason) {
-      return { ok: false, problem: { kind: 'reason_required', lineIndex: input.lineIndex, label: input.label, ocrQuantity: ocr.quantity, quantity: input.quantity } };
+      return { ok: false, problem: { kind: 'reason_required', lineIndex: first.lineIndex, label: first.label, ocrQuantity: ocr.quantity, quantity } };
     }
     checks.push({
-      line_index: input.lineIndex,
-      label: input.label,
-      ocr_line_index: input.ocrLineIndex,
+      line_index: first.lineIndex,
+      line_indexes: group.map((g) => g.lineIndex),
+      label: first.label,
+      ocr_line_index: ocrLineIndex,
       ocr_text: ocr.text,
       ocr_quantity: ocr.quantity,
-      quantity: input.quantity,
+      quantity,
       mismatch_reason: differs ? reason : null,
-      code_mismatch: ocr.code !== null && !sameCode(ocr.code, input.label),
+      code_mismatch: ocr.code !== null && !sameCode(ocr.code, first.label),
     });
   }
   const extraOcrLines = options.fullCoverage && scanLines ? scanLines.map((_, i) => i).filter((i) => !used.has(i)) : [];
