@@ -1,0 +1,90 @@
+@startuml fe_package_diagram
+' Matches export/fe_package_diagram.svg (layout is drawn in drawio/fe_package_diagram.drawio)
+' Source: fe/src, fe/public
+title OptiPackAI Frontend <U+2014> Package Diagram
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam packageStyle folder
+skinparam nodesep 30
+skinparam ranksep 60
+
+package "src" as src {
+  package "**App.tsx / main.tsx**\nmain.tsx: mount React, ThemeProvider\nApp.tsx: router (react-router-dom), all routes\nindex.css" as entry {
+  }
+  package "**assets**\nhero.png, react.svg, vite.svg" as assets {
+  }
+  package "**pages**\none *.tsx page per route\nLogin, Dashboard, Orders, OrderGroups,\nPacking, Warehouse, Shipping, Returns..." as pages {
+  }
+  package "**modules**\nadmin: components of the admin area" as modules {
+  }
+  package "**components**\nby feature: auth, layout, dashboard,\norders, packing, warehouse, marketplace...\nui: shared UI components\nHero3DCanvas (three.js)" as components {
+  }
+  package "**hooks**\nuseNotifications, useMarketplaceOrders,\nuseLazadaConnection, useAdminUsers,\nuseAdminWarehouse, useTheme" as hooks {
+  }
+  package "**context**\nAuthProvider / useAuth (login session)\nPortalProvider / usePortal" as context {
+  }
+  package "**utils**\nformat.ts\npacking-layout.ts, packing-scene.ts\n(3D carton viewer scene)" as utils {
+  }
+  package "**api**\n*.api.ts clients for the REST back end\norders, order-groups, packing-plan,\nwarehouse, shipments, returns..." as api {
+  }
+  package "**lib**\napi.ts: HTTP client (JWT, timeout)\nrbac.ts, auth-storage.ts, cn.ts,\nstage-colors.ts..." as lib {
+  }
+  package "**types**\nshared TypeScript types:\norder-groups, packing-plan,\nshipments, warehouse-admin..." as types {
+  }
+  package "**data**\ncartons.ts: sample cartons for the 3D scene" as data {
+  }
+  package "**styles**\nstages.css, teal-shell.css" as styles {
+  }
+}
+
+package "**public**\nfavicon.svg, icons.svg,\nimage/, models/ (3D models)" as public {
+}
+
+note as N
+  pages, modules and components also depend on
+  lib and types (not drawn to keep the diagram readable).
+
+  Dashed arrow A <U+2192> B: A imports B.
+end note
+
+' A ..> B: A imports B
+entry ..> pages
+entry ..> components
+entry ..> context
+entry ..> hooks
+entry ..> styles
+
+pages ..> modules
+pages ..> components
+pages ..> context
+pages ..> hooks
+pages ..> api
+pages ..> utils
+
+modules ..> components
+modules ..> hooks
+modules ..> context
+modules ..> api
+
+components ..> hooks
+components ..> context
+components ..> api
+components ..> utils
+
+hooks ..> api
+hooks ..> lib
+hooks ..> types
+
+context ..> api
+context ..> lib
+context ..> types
+
+api ..> lib
+api ..> types
+lib ..> types
+
+utils ..> data
+utils ..> types
+@enduml
