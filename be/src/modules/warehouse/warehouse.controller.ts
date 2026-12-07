@@ -414,6 +414,7 @@ export class WarehouseController {
   })
   @ApiQuery({ name: 'occupancy', required: false, enum: ['empty', 'in_use', 'full'], description: 'empty = tổng tồn 0 (kể cả ô chưa gán SKU) · in_use = có hàng, chưa đầy · full = tổng ≥ sức chứa. Sai giá trị → 400 WH_INVALID_OCCUPANCY.' })
   @ApiQuery({ name: 'include_inactive', required: false, enum: ['true', 'false'] })
+  @ApiQuery({ name: 'missing_capacity', required: false, enum: ['true', 'false'], description: '07/12/2026 (10.15) — true = chỉ ô chưa có sức chứa.' })
   async listBinLocationsByZone(
     @Query() query: ListBinLocationsQueryDto,
     @Param('zoneId') zoneId: string,
@@ -422,6 +423,7 @@ export class WarehouseController {
       { zoneId },
       query.include_inactive === 'true',
       query.occupancy,
+      query.missing_capacity === 'true', // 07/12/2026 (10.15)
     );
     return rows.map(toBinLocationWithOccupancyResponse);
   }
@@ -434,6 +436,7 @@ export class WarehouseController {
   })
   @ApiQuery({ name: 'occupancy', required: false, enum: ['empty', 'in_use', 'full'], description: 'empty = tổng tồn 0 (kể cả ô chưa gán SKU) · in_use = có hàng, chưa đầy · full = tổng ≥ sức chứa. Sai giá trị → 400 WH_INVALID_OCCUPANCY.' })
   @ApiQuery({ name: 'include_inactive', required: false, enum: ['true', 'false'] })
+  @ApiQuery({ name: 'missing_capacity', required: false, enum: ['true', 'false'], description: '07/12/2026 (10.15) — true = chỉ ô chưa có sức chứa.' })
   async listBinLocationsByWarehouse(
     @Query() query: ListBinLocationsQueryDto,
     @Param('warehouseId') warehouseId: string,
@@ -442,6 +445,7 @@ export class WarehouseController {
       { warehouseId },
       query.include_inactive === 'true',
       query.occupancy,
+      query.missing_capacity === 'true', // 07/12/2026 (10.15)
     );
     return rows.map(toBinLocationWithOccupancyResponse);
   }

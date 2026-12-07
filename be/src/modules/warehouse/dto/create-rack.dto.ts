@@ -51,9 +51,9 @@ export class CreateRackDto {
   @Matches(/^[A-Z0-9]{2,10}$/, { each: true })
   cell_colors?: string[];
 
-  @ApiPropertyOptional({ example: 30, description: 'Sức chứa mỗi ô (đơn vị sản phẩm). Bỏ trống = không giới hạn.' })
-  @IsOptional() @IsInt() @Min(1) @Max(100000)
-  capacity_per_cell?: number;
+  @ApiProperty({ example: 30, description: 'Sức chứa mỗi ô (đơn vị sản phẩm), 1–100.000. 07/12/2026 (10.15) — BẮT BUỘC (trước: bỏ trống = không giới hạn).' })
+  @IsInt({ message: 'Nhập sức chứa mỗi ô (số nguyên 1–100.000)' }) @Min(1) @Max(100000)
+  capacity_per_cell!: number;
 }
 
 /**

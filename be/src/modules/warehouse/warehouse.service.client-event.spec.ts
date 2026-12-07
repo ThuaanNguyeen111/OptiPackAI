@@ -78,7 +78,7 @@ describe('WarehouseService — client_event_id (kiểm kê, chuyển ô, nhập 
 
   it('chuyển ô có mã → chỉ dòng transfer_out mang mã', async () => {
     assignmentModel.findOne.mockResolvedValue(assignment(10));
-    binModel.findById.mockResolvedValue({ _id: dstBin, warehouse_id: warehouseId, bin_code: 'D', capacity: null });
+    binModel.findById.mockResolvedValue({ _id: dstBin, warehouse_id: warehouseId, bin_code: 'D', capacity: 1000 /* 10.15: ô phải có sức chứa */ });
     assignmentModel.findOneAndUpdate
       .mockResolvedValueOnce(assignment(6))
       .mockResolvedValueOnce(assignment(4, destAssignmentId, dstBin));
@@ -108,7 +108,7 @@ describe('WarehouseService — client_event_id (kiểm kê, chuyển ô, nhập 
 
   it('nhập thêm vào ô đã tắt → 409 WH_BIN_INACTIVE, không cộng tồn', async () => {
     assignmentModel.findOne.mockReturnValue({ lean: jest.fn().mockResolvedValue(assignment(5)) });
-    binModel.findById.mockReturnValue({ lean: jest.fn().mockResolvedValue({ _id: srcBin, bin_code: 'A-01', is_active: false, capacity: null }) });
+    binModel.findById.mockReturnValue({ lean: jest.fn().mockResolvedValue({ _id: srcBin, bin_code: 'A-01', is_active: false, capacity: 1000 /* 10.15: ô phải có sức chứa */ }) });
     await expect(service.restockSku(warehouseId.toString(), assignmentId.toString(), 5, false, 'u1', { photoUrls: ['https://res.cloudinary.com/x/receipts/a.jpg'] }))
       .rejects.toMatchObject({ errorCode: WAREHOUSE_ERROR_CODES.BIN_INACTIVE });
     expect(assignmentModel.findOneAndUpdate).not.toHaveBeenCalled();

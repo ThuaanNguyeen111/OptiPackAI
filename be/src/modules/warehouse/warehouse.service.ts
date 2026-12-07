@@ -410,6 +410,7 @@ export class WarehouseService {
     scope: { warehouseId: string } | { zoneId: string },
     includeInactive = false,
     occupancy?: string,
+    missingCapacity = false, // 07/12/2026 (10.15 d) — chỉ ô CHƯA có sức chứa (danh sách để Admin điền dần)
   ): Promise<BinWithOccupancy[]> {
     if (occupancy !== undefined && occupancy !== '' && !isBinOccupancy(occupancy)) {
       throw new AppException(
@@ -440,6 +441,7 @@ export class WarehouseService {
       const quantityOnHandTotal = row?.qty ?? 0;
       const state = binOccupancy(quantityOnHandTotal, bin.capacity ?? null);
       if (filter && state !== filter) continue;
+      if (missingCapacity && typeof bin.capacity === 'number') continue;
       result.push({ bin, assignedSkuCount: row?.sku ?? 0, quantityOnHandTotal, occupancy: state });
     }
     return result;
@@ -1508,9 +1510,20 @@ export class WarehouseService {
     incoming: number,
     force: boolean,
     masters: (string | null | undefined)[],
-    options: { noLimit?: boolean } = {},
+    options: { noLimit?: boolean; allowNoCapacity?: boolean } = {},
   ): Promise<boolean> {
-    if (typeof bin.capacity !== 'number' || incoming <= 0) return false;
+    if (incoming <= 0) return false;
+    if (typeof bin.capacity !== 'number') {
+      // 07/12/2026 (10.15 d) — ô chưa có sức chứa (ô cũ) thì chặn nhập / nhập thêm / gán kèm tồn / chuyển vào,
+      // để Admin điền sức chứa trước. Hàng hoàn (noLimit) và kiểm kê (allowNoCapacity) vẫn cho qua.
+      if (options.noLimit === true || options.allowNoCapacity === true) return false;
+      throw new AppException(
+        WAREHOUSE_ERROR_CODES.BIN_CAPACITY_MISSING,
+        `Ô "${bin.bin_code}" chưa có sức chứa — Admin cần điền sức chứa trước khi nhập hàng vào ô này.`,
+        HttpStatus.CONFLICT,
+        { binCode: bin.bin_code },
+      );
+    }
     const current = await this.countStockUnits({ bin_location_id: bin._id });
     if (current + incoming <= bin.capacity) return false;
     if (!(await this.allowsOverCapacity(masters))) {
@@ -1623,7 +1636,7 @@ export class WarehouseService {
           layout_version: 2 as const,
           side: dto.side,
           cell: i + 1,
-          capacity: dto.capacity_per_cell ?? null,
+          capacity: dto.capacity_per_cell, // 07/12/2026 (10.15) — bắt buộc
           designated: { category_code: category.code, size: t.size, color_code: dto.cell_colors?.[i] ?? null },
           pick_sequence: computePickSequence(pos),
           is_active: true,
@@ -1644,22 +1657,19 @@ export class WarehouseService {
   }
 
   /**
-   * 07/12/2026 (10.7 luật d) — không hạ sức chứa xuống ≤ mức tối thiểu đang đặt trong ô, và không xoá
-   * sức chứa khi ô còn mức (luật a). VD ô sức chứa 50, mức 20 → sửa sức chứa 15 bị chặn; muốn hạ thì
-   * hạ mức trước.
+   * 07/12/2026 (10.7 luật d) — không hạ sức chứa xuống ≤ mức tối thiểu đang đặt trong ô. VD ô sức chứa 50,
+   * mức 20 → sửa sức chứa 15 bị chặn; muốn hạ thì hạ mức trước. (Bỏ sức chứa thì DTO đã chặn từ 10.15.)
    */
-  private async assertCapacityAboveMinLevels(bin: BinLocationDocument, capacity: number | null): Promise<void> {
+  private async assertCapacityAboveMinLevels(bin: BinLocationDocument, capacity: number): Promise<void> {
     const withMin = await this.assignmentModel
       .find({ bin_location_id: bin._id, min_quantity: { $ne: null } })
       .select('seller_sku master_sku min_quantity')
       .lean();
     const highest = withMin.reduce((m, r) => Math.max(m, r.min_quantity ?? 0), 0);
-    if (withMin.length === 0 || (capacity !== null && capacity > highest)) return;
+    if (withMin.length === 0 || capacity > highest) return;
     throw new AppException(
       WAREHOUSE_ERROR_CODES.CAPACITY_NOT_ABOVE_MIN,
-      capacity === null
-        ? `Ô "${bin.bin_code}" đang đặt mức tối thiểu ${String(highest)} — không bỏ sức chứa được. Xoá mức tối thiểu trước.`
-        : `Sức chứa mới (${String(capacity)}) phải lớn hơn mức tối thiểu đang đặt trong ô "${bin.bin_code}" (${String(highest)}). Hạ mức tối thiểu trước.`,
+      `Sức chứa mới (${String(capacity)}) phải lớn hơn mức tối thiểu đang đặt trong ô "${bin.bin_code}" (${String(highest)}). Hạ mức tối thiểu trước.`,
       HttpStatus.CONFLICT,
       {
         binId: bin._id.toString(),
@@ -1676,10 +1686,8 @@ export class WarehouseService {
     const set: Record<string, unknown> = {};
 
     if (dto.capacity !== undefined) {
-      if (dto.capacity !== null) {
-        const current = await this.countStockUnits({ bin_location_id: bin._id });
-        if (current > dto.capacity) this.throwOverCapacity(bin.bin_code, dto.capacity, current, 0);
-      }
+      const current = await this.countStockUnits({ bin_location_id: bin._id });
+      if (current > dto.capacity) this.throwOverCapacity(bin.bin_code, dto.capacity, current, 0);
       await this.assertCapacityAboveMinLevels(bin, dto.capacity);
       set.capacity = dto.capacity;
     }
@@ -2182,7 +2190,7 @@ export class WarehouseService {
     // (vượt → hỏi xác nhận, vượt +30% → chặn, giày/dép/túi không vượt). Giảm thì không kiểm.
     const increase = dto.counted_quantity - before;
     const bin = increase > 0 ? await this.binModel.findById(current.bin_location_id) : null;
-    if (bin) await this.assertBinCapacity(bin, increase, dto.force === true, [current.master_sku]);
+    if (bin) await this.assertBinCapacity(bin, increase, dto.force === true, [current.master_sku], { allowNoCapacity: true });
     let result: SkuBinAssignmentDocument;
     try {
       result = await this.runTx(async (session) => {

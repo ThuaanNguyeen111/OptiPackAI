@@ -17,8 +17,8 @@ describe('WarehouseService — khu dự trữ / bổ sung hàng', () => {
 
   const allBins = [
     { _id: pickBin, warehouse_id: warehouseId, zone_id: new Types.ObjectId(), bin_code: 'KA-1', capacity: 100, pick_sequence: 1 },
-    { _id: reserveBin1, warehouse_id: warehouseId, zone_id: reserveZone, bin_code: 'KD-1', capacity: null, pick_sequence: 9 },
-    { _id: reserveBin2, warehouse_id: warehouseId, zone_id: reserveZone, bin_code: 'KD-2', capacity: null, pick_sequence: 8 },
+    { _id: reserveBin1, warehouse_id: warehouseId, zone_id: reserveZone, bin_code: 'KD-1', capacity: 1000 /* 10.15: ô phải có sức chứa */, pick_sequence: 9 },
+    { _id: reserveBin2, warehouse_id: warehouseId, zone_id: reserveZone, bin_code: 'KD-2', capacity: 1000 /* 10.15: ô phải có sức chứa */, pick_sequence: 8 },
   ];
   const row = (bin: Types.ObjectId, qty: number, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
     _id: new Types.ObjectId(),

@@ -126,10 +126,6 @@ describe('WarehouseService — luật mức tối thiểu (10.7)', () => {
       expect(binUpdate).not.toHaveBeenCalled();
     });
 
-    it('bỏ sức chứa (null) khi còn mức → 409 WH_CAPACITY_NOT_ABOVE_MIN', async () => {
-      await expect(service.updateBin(binCap50.toString(), { capacity: null })).rejects.toMatchObject({ errorCode: WAREHOUSE_ERROR_CODES.CAPACITY_NOT_ABOVE_MIN });
-    });
-
     it('hạ sức chứa 50 → 30 (> mức 20) → cho', async () => {
       await service.updateBin(binCap50.toString(), { capacity: 30 });
       expect(binUpdate).toHaveBeenCalledWith({ _id: binCap50 }, { $set: { capacity: 30 } });

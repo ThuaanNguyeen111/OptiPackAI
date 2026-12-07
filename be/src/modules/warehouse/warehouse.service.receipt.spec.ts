@@ -31,7 +31,7 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
   }
 
   let rows: Record<string, unknown>[];
-  let assignmentModel: { findOne: jest.Mock; findOneAndUpdate: jest.Mock; find: jest.Mock };
+  let assignmentModel: { aggregate: jest.Mock; findOne: jest.Mock; findOneAndUpdate: jest.Mock; find: jest.Mock };
   let movementModel: { create: jest.Mock };
   let lotModel: { create: jest.Mock; aggregate: jest.Mock };
   let receiptModel: { create: jest.Mock };
@@ -63,6 +63,7 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
     );
     rows = [makeAssignment('AO-1', 0), makeAssignment('QUAN-2', 4, binId2)];
     assignmentModel = {
+      aggregate: jest.fn().mockResolvedValue([]), // 10.15 — ô có sức chứa: đếm hàng đang trong ô (trống)
       findOne: jest.fn((f: { _id: Types.ObjectId }) => Promise.resolve(rows.find((r) => String(r._id) === String(f._id)) ?? null)),
       findOneAndUpdate: jest.fn((f: { _id: Types.ObjectId }, u: { $inc: { quantity_on_hand: number } }) => {
         const row = rows.find((r) => String(r._id) === String(f._id));
@@ -86,8 +87,8 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
     binModel = {
       find: jest.fn().mockReturnValue({
         lean: jest.fn().mockResolvedValue([
-          { _id: binId, bin_code: 'KA-D1-P01-T01-1', capacity: null },
-          { _id: binId2, bin_code: 'KA-D1-P01-T01-2', capacity: null },
+          { _id: binId, bin_code: 'KA-D1-P01-T01-1', capacity: 1000 /* 10.15: ô phải có sức chứa */ },
+          { _id: binId2, bin_code: 'KA-D1-P01-T01-2', capacity: 1000 /* 10.15: ô phải có sức chứa */ },
         ]),
       }),
     };
@@ -335,7 +336,7 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
 
   // AOFP-328 AC4 — ô đã tắt không nhận hàng.
   it('ô đã tắt → 409 WH_BIN_INACTIVE, không cộng tồn', async () => {
-    binModel.find.mockReturnValue({ lean: jest.fn().mockResolvedValue([{ _id: binId, bin_code: 'KA-D1-P01-T01-1', capacity: null, is_active: false }]) });
+    binModel.find.mockReturnValue({ lean: jest.fn().mockResolvedValue([{ _id: binId, bin_code: 'KA-D1-P01-T01-1', capacity: 1000 /* 10.15: ô phải có sức chứa */, is_active: false }]) });
     await expect(
       service.createReceipt(warehouseId.toString(), { document_photo_urls, lines: [{ assignment_id: String(rows[0]?._id), quantity: 3 }] }, actor),
     ).rejects.toMatchObject({ errorCode: WAREHOUSE_ERROR_CODES.BIN_INACTIVE });
@@ -481,7 +482,7 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
       create = jest.fn((docs: Record<string, unknown>[]) => Promise.resolve(docs.map((d) => ({ ...d }))));
       Object.assign(assignmentModel, { create });
       binModel.find.mockReturnValue({
-        lean: jest.fn().mockResolvedValue([{ _id: emptyBin, warehouse_id: warehouseId, bin_code: 'KA-9', capacity: null }]),
+        lean: jest.fn().mockResolvedValue([{ _id: emptyBin, warehouse_id: warehouseId, bin_code: 'KA-9', capacity: 1000 /* 10.15: ô phải có sức chứa */ }]),
       });
     });
     const line = (extra: Record<string, unknown> = {}): Record<string, unknown> => ({
@@ -516,7 +517,7 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
     });
 
     it('ô không thuộc kho này → 400 WH_BIN_NOT_IN_WAREHOUSE, không tạo', async () => {
-      binModel.find.mockReturnValue({ lean: jest.fn().mockResolvedValue([{ _id: emptyBin, warehouse_id: new Types.ObjectId(), bin_code: 'X', capacity: null }]) });
+      binModel.find.mockReturnValue({ lean: jest.fn().mockResolvedValue([{ _id: emptyBin, warehouse_id: new Types.ObjectId(), bin_code: 'X', capacity: 1000 /* 10.15: ô phải có sức chứa */ }]) });
       await expect(
         service.createReceipt(warehouseId.toString(), { document_photo_urls, lines: [line({ assign_if_missing: true })] } as never, actor),
       ).rejects.toMatchObject({ errorCode: WAREHOUSE_ERROR_CODES.BIN_NOT_IN_WAREHOUSE });
@@ -533,7 +534,7 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
       Object.assign(binModel, {
         find: jest.fn((f: { _id?: unknown }) => {
           const otherBins = [{ _id: otherBin, bin_code: 'KA-1' }];
-          const receiptBins = [{ _id: emptyBin, warehouse_id: warehouseId, bin_code: 'KA-9', capacity: null }];
+          const receiptBins = [{ _id: emptyBin, warehouse_id: warehouseId, bin_code: 'KA-9', capacity: 1000 /* 10.15: ô phải có sức chứa */ }];
           const isCodeLookup = typeof f._id === 'object' && f._id !== null && '$in' in f._id && (f._id as { $in: Types.ObjectId[] }).$in.some((id) => String(id) === String(otherBin));
           return isCodeLookup
             ? { select: () => ({ session: () => ({ lean: () => Promise.resolve(otherBins) }) }) }

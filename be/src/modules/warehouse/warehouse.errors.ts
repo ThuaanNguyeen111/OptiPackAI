@@ -73,4 +73,6 @@ export const WAREHOUSE_ERROR_CODES = {
   MIN_IN_RESERVE_ZONE: 'WH_MIN_IN_RESERVE_ZONE', // 409 — ô khu dự trữ
   CAPACITY_NOT_ABOVE_MIN: 'WH_CAPACITY_NOT_ABOVE_MIN', // 409 — hạ/xoá sức chứa khi ô còn mức
   ZONE_HAS_MIN_LEVELS: 'WH_ZONE_HAS_MIN_LEVELS', // 409 — đổi khu sang dự trữ khi còn ô đặt mức
+  // 07/12/2026 (10.15 d) — nhập / nhập thêm / gán kèm tồn / chuyển vào ô chưa có sức chứa
+  BIN_CAPACITY_MISSING: 'WH_BIN_CAPACITY_MISSING', // 409
 } as const;

@@ -17,4 +17,9 @@ export class ListBinLocationsQueryDto {
   @IsOptional()
   @IsIn(['true', 'false'], { message: 'include_inactive chỉ nhận true/false' })
   include_inactive?: 'true' | 'false';
+
+  @ApiPropertyOptional({ enum: ['true', 'false'], description: '07/12/2026 (10.15) — true = chỉ ô CHƯA có sức chứa (Admin điền dần; ô này bị chặn nhập hàng). Ô cũ đã tắt thì gửi kèm include_inactive=true.' })
+  @IsOptional()
+  @IsIn(['true', 'false'], { message: 'missing_capacity chỉ nhận true/false' })
+  missing_capacity?: 'true' | 'false';
 }
