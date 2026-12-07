@@ -5671,3 +5671,4 @@ Mỗi mục 1 commit, docs 1 commit. Lint full BE: 0 lỗi (105 warning có sẵ
 - Bản vẽ giữ nguyên; `.puml` viết tay cùng nội dung, CHƯA render thử (máy không có PlantUML). `build_drawio.sh` không đụng thư mục này.
 - `common/` (BE) chưa có `reasons`, `throttle`; FE `styles` chưa có `tokens.css`; `Hero3DCanvas` / `packing-scene` / `cartons.ts` là code không còn màn nào dùng (khung 3D thật là `components/packing/Packing3DBoxViewer`). Chưa đưa vào Report. Chưa commit.
 - 07/12 (tối): thay sơ đồ sequence `receive_inspect_return` theo file draw.io mới của Việt (thu hồi bao bì chỉ khi có dòng, nhập lại kho theo từng dòng, cách ly không đổi tồn; khớp `returns.service.ts`). Cập nhật cả `.puml` (chưa render). Chưa đưa vào Report, chưa commit.
+- 07/12 (tối): thay package diagram backend bằng bản draw.io mới của Việt (Arial 11, nối lại 3 mũi tên); nội dung và quan hệ không đổi nên giữ `.puml`. Chưa commit.
