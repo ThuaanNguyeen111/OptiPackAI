@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsBoolean, IsEnum, IsInt, IsMongoId, IsOptional, IsString, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 import { StockAdjustReason } from '../schemas/inventory-movement.schema';
+import { OtherNeedsMeaningfulNote } from '../../../common/reasons/reason-codes';
 
 /** K3 — kiểm kê: nhập SỐ ĐẾM THỰC TẾ, hệ thống tự tính chênh lệch. */
 export class AdjustStockDto {
@@ -8,8 +9,9 @@ export class AdjustStockDto {
   @IsInt() @Min(0) @Max(1000000)
   counted_quantity!: number;
 
-  @ApiProperty({ enum: StockAdjustReason })
+  @ApiProperty({ enum: StockAdjustReason, description: '07/12/2026 (10.5) — `other` thì `note` phải ≥ 10 ký tự và ≥ 2 từ có ≥ 2 chữ cái.' })
   @IsEnum(StockAdjustReason)
+  @OtherNeedsMeaningfulNote('note')
   reason_code!: StockAdjustReason;
 
   @ApiPropertyOptional({ example: '1 cái rách bao bì, đã loại' })

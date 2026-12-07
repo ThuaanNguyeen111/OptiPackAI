@@ -216,7 +216,7 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
         document_photo_urls,
         ocr_scan_id: scanId.toString(),
         lines: [
-          { assignment_id: String(a1?._id), quantity: 28, ocr_line_index: 0, mismatch_reason: 'NCC giao thiếu 2' },
+          { assignment_id: String(a1?._id), quantity: 28, ocr_line_index: 0, mismatch_reason_code: 'supplier_short' },
           { assignment_id: String(a2?._id), quantity: 10, ocr_line_index: 1 },
         ],
       },
@@ -231,7 +231,7 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
       supplier: 'Xưởng A', // lấy từ phiếu khi form bỏ trống
       ocr: { ai_model: 'groq/vision', lines: scan.lines },
       ocr_checks: [
-        { line_index: 0, label: 'AO-1', ocr_line_index: 0, ocr_quantity: 30, quantity: 28, mismatch_reason: 'NCC giao thiếu 2' },
+        { line_index: 0, label: 'AO-1', ocr_line_index: 0, ocr_quantity: 30, quantity: 28, mismatch_reason: 'NCC giao thiếu' },
         { line_index: 1, label: 'QUAN-2', ocr_line_index: 1, ocr_quantity: 10, quantity: 10, mismatch_reason: null },
       ],
     });
@@ -276,9 +276,9 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
       errorCode: RECEIPT_OCR_ERROR_CODES.PARTIAL_REASON_REQUIRED,
     });
     expect(rows[0]?.quantity_on_hand).toBe(0);
-    await service.createReceipt(warehouseId.toString(), { ...dto, partial_reason: 'Quần giao bù tuần sau' }, actor);
+    await service.createReceipt(warehouseId.toString(), { ...dto, partial_reason_code: 'other', partial_reason_note: 'Quần giao bù tuần sau' }, actor);
     const [receipt] = (receiptModel.create.mock.calls[0] as Record<string, unknown>[][])[0] ?? [];
-    expect(receipt).toMatchObject({ ocr_status: 'partial', ocr_extra_line_indexes: [1], ocr_partial_reason: 'Quần giao bù tuần sau' });
+    expect(receipt).toMatchObject({ ocr_status: 'partial', ocr_extra_line_indexes: [1], ocr_partial_reason: 'Khác: Quần giao bù tuần sau' });
   });
 
   // AOFP-328 AC2 — mất phản hồi rồi gửi lại cùng client_event_id → trả phiếu cũ, tồn không cộng lần 2.

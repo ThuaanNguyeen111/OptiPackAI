@@ -42,6 +42,7 @@ import type { OcrStatus } from '../receipt-ocr/schemas/receipt-ocr-scan.schema';
 import { StockLotDocument } from './schemas/stock-lot.schema';
 import { StockReceiptDocument } from './schemas/stock-receipt.schema';
 import { Features } from '../role-permissions/feature-scope';
+import { NO_PHOTO_REASONS, reasonText } from '../../common/reasons/reason-codes';
 
 // 15/10/2026 — lô hàng + phiếu nhập (FIFO theo ngày nhập kho).
 interface StockLotResponse {
@@ -510,7 +511,7 @@ export class WarehouseController {
       user.userId, // K3 — sổ cái
       {
         receivedAt: dto.received_at, lotCode: dto.lot_code, clientEventId: dto.client_event_id, // 15/10/2026 — lô hàng; 08/11 — chống ghi trùng
-        photoUrls: dto.document_photo_urls, noPhotoReason: dto.no_photo_reason, isAdmin: user.role === UserRole.ADMIN, // AOFP-328
+        photoUrls: dto.document_photo_urls, noPhotoReason: reasonText(NO_PHOTO_REASONS, dto.no_photo_reason_code, dto.no_photo_reason_note) ?? undefined, isAdmin: user.role === UserRole.ADMIN, // AOFP-328
         supplier: dto.supplier, documentNo: dto.supplier_document_no, // 06/12/2026 — số phiếu NCC
         confirmNewStock: dto.confirm_new_stock, // 06/12/2026 — khu dự trữ còn cùng mã
       },
@@ -983,7 +984,7 @@ export class WarehouseController {
   @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF)
   @ApiOperation({
     summary:
-      "Phiếu nhập kho theo LÔ (nhiều SKU, cùng mã lô + ngày nhập).", description: "Lấy hàng/đóng gói trừ lô có ngày nhập CŨ NHẤT trước (FIFO). bắt buộc `document_photo_urls` (ảnh phiếu NCC); gửi `ocr_scan_id` + `lines[].ocr_line_index` để đối chiếu, dòng lệch phải có `mismatch_reason`. 06/12/2026: `supplier_document_no` (số phiếu NCC) trùng → 409 WH_RECEIPT_DOCUMENT_REUSED; bỏ trống → vẫn lưu, `warnings` có DOCUMENT_NO_MISSING. Hàng mềm xếp vượt sức chứa tối đa +30% (409 WH_BIN_OVER_CAPACITY_LIMIT).",
+      "Phiếu nhập kho theo LÔ (nhiều SKU, cùng mã lô + ngày nhập).", description: "Lấy hàng/đóng gói trừ lô có ngày nhập CŨ NHẤT trước (FIFO). bắt buộc `document_photo_urls` (ảnh phiếu NCC); gửi `ocr_scan_id` + `lines[].ocr_line_index` để đối chiếu, dòng lệch phải có `mismatch_reason_code` (07/12: chọn từ danh sách, `other` kèm `mismatch_reason_note`). 06/12/2026: `supplier_document_no` (số phiếu NCC) trùng → 409 WH_RECEIPT_DOCUMENT_REUSED; bỏ trống → vẫn lưu, `warnings` có DOCUMENT_NO_MISSING. Hàng mềm xếp vượt sức chứa tối đa +30% (409 WH_BIN_OVER_CAPACITY_LIMIT).",
   })
   async createReceipt(
     @Param('warehouseId') warehouseId: string,

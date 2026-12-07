@@ -46,14 +46,14 @@ describe('PackagingMaterialsService.purchase — ảnh phiếu + OCR', () => {
   it('phiếu ghi 100, nhập 98 có lý do → cộng 98, sổ ghi ảnh + số OCR + lý do, báo lệch', async () => {
     await service.purchase(
       'BOX-M',
-      { quantity: 98, document_photo_urls: [photo], ocr_scan_id: scanId.toString(), ocr_line_index: 0, mismatch_reason: '2 thùng móp, trả NCC' },
+      { quantity: 98, document_photo_urls: [photo], ocr_scan_id: scanId.toString(), ocr_line_index: 0, mismatch_reason_code: 'damaged_returned', mismatch_reason_note: '2 thùng móp' },
       'u1',
     );
     expect(materialModel.findOneAndUpdate).toHaveBeenCalledWith({ _id: boxM._id }, { $inc: { qty_new: 98 } }, expect.anything());
     const [[move]] = movementModel.create.mock.calls[0] as [[Record<string, unknown>]];
     expect(move).toMatchObject({
       type: 'purchase', delta: 98, document_photo_urls: [photo], supplier: 'Bao Bì SG', ocr_status: 'mismatch',
-      ocr_scan_id: scanId, ocr_text: 'Thùng carton M', ocr_quantity: 100, mismatch_reason: '2 thùng móp, trả NCC',
+      ocr_scan_id: scanId, ocr_text: 'Thùng carton M', ocr_quantity: 100, mismatch_reason: 'Hàng hỏng lúc nhận, đã trả NCC — 2 thùng móp',
     });
     expect(notify).toHaveBeenCalledTimes(2);
   });

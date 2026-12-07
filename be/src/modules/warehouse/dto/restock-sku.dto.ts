@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsReceiptPhotoUrls } from '../../proof-photos/is-proof-photo-urls.decorator';
-import { IsBoolean, IsDateString, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
+import { IsBoolean, IsDateString, IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
+import { NO_PHOTO_REASONS, OtherNeedsMeaningfulNote, type NoPhotoReasonCode } from '../../../common/reasons/reason-codes';
 import { MAX_RECEIPT_LINE_QUANTITY } from './stock-receipt.dto';
 
 export class RestockSkuDto {
@@ -37,16 +38,26 @@ export class RestockSkuDto {
   client_event_id?: string;
 
   // AOFP-328 — nhập thêm là cộng tồn từ NCC: bắt ảnh phiếu như phiếu nhập.
-  @ApiPropertyOptional({ type: [String], description: 'Ảnh phiếu NCC (POST /proof-photos?purpose=receipt). Thiếu → 400 WH_RECEIPT_PHOTO_REQUIRED, trừ ADMIN kèm no_photo_reason.' })
+  @ApiPropertyOptional({ type: [String], description: 'Ảnh phiếu NCC (POST /proof-photos?purpose=receipt). Thiếu → 400 WH_RECEIPT_PHOTO_REQUIRED, trừ ADMIN kèm no_photo_reason_code.' })
   @IsOptional()
   @IsReceiptPhotoUrls()
   document_photo_urls?: string[];
 
-  @ApiPropertyOptional({ description: 'Chỉ ADMIN: lý do nhập không có ảnh phiếu (VD "tồn đầu kỳ chuyển từ Excel"). Thiếu cả ảnh lẫn lý do → 400 WH_NO_PHOTO_REASON_REQUIRED.' })
+  @ApiPropertyOptional({
+    enum: Object.keys(NO_PHOTO_REASONS),
+    description: '07/12/2026 (10.5) — chỉ ADMIN: lý do nhập không có ảnh phiếu, chọn từ danh sách. Thiếu cả ảnh lẫn lý do → 400 WH_NO_PHOTO_REASON_REQUIRED. `other` thì phải ghi `no_photo_reason_note`.',
+    example: 'opening_stock',
+  })
+  @IsOptional()
+  @IsIn(Object.keys(NO_PHOTO_REASONS), { message: `no_photo_reason_code chỉ nhận: ${Object.keys(NO_PHOTO_REASONS).join(', ')}` })
+  @OtherNeedsMeaningfulNote('no_photo_reason_note')
+  no_photo_reason_code?: NoPhotoReasonCode;
+
+  @ApiPropertyOptional({ description: 'Ghi chú lý do không có ảnh — bắt buộc khi chọn `other`.', example: 'Chuyển tồn từ file Excel cũ' })
   @IsOptional()
   @IsString()
   @MaxLength(300)
-  no_photo_reason?: string;
+  no_photo_reason_note?: string;
 
   // 06/12/2026 — số phiếu NCC (giống phiếu nhập nhiều dòng): trùng NCC + số → 409 WH_RECEIPT_DOCUMENT_REUSED.
   @ApiPropertyOptional({ example: 'Xưởng may Bình Tân' })

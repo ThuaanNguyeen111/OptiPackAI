@@ -1,5 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsInt, IsMongoId, IsOptional, IsString, MaxLength, Min } from 'class-validator';
+import { IsIn, IsInt, IsMongoId, IsOptional, IsString, MaxLength, Min } from 'class-validator';
+import { MISMATCH_REASONS, OtherNeedsMeaningfulNote, type MismatchReasonCode } from '../../../common/reasons/reason-codes';
 import { IsReceiptPhotoUrls } from '../../proof-photos/is-proof-photo-urls.decorator';
 
 /**
@@ -30,9 +31,15 @@ export class SupplierReceiptEvidenceDto {
   @Min(0)
   ocr_line_index?: number;
 
-  @ApiPropertyOptional({ description: 'BẮT BUỘC khi quantity khác số trên phiếu' })
+  @ApiPropertyOptional({ enum: Object.keys(MISMATCH_REASONS), description: '07/12/2026 (10.5) — BẮT BUỘC khi quantity khác số trên phiếu: chọn lý do có sẵn; `other` thì phải ghi `mismatch_reason_note`.', example: 'supplier_short' })
+  @IsOptional()
+  @IsIn(Object.keys(MISMATCH_REASONS), { message: `mismatch_reason_code chỉ nhận: ${Object.keys(MISMATCH_REASONS).join(', ')}` })
+  @OtherNeedsMeaningfulNote('mismatch_reason_note')
+  mismatch_reason_code?: MismatchReasonCode;
+
+  @ApiPropertyOptional({ description: 'Ghi chú lý do lệch — bắt buộc khi chọn `other`.' })
   @IsOptional()
   @IsString()
   @MaxLength(300)
-  mismatch_reason?: string;
+  mismatch_reason_note?: string;
 }

@@ -21,6 +21,7 @@ import {
 import { MarketplacePlatform } from '../../marketplace-integration/enums/platform.enum';
 import { IsReceiptPhotoUrls } from '../../proof-photos/is-proof-photo-urls.decorator';
 import { OCR_STATUSES, type OcrStatus } from '../../receipt-ocr/schemas/receipt-ocr-scan.schema';
+import { MISMATCH_REASONS, OtherNeedsMeaningfulNote, PARTIAL_REASONS, type MismatchReasonCode, type PartialReasonCode } from '../../../common/reasons/reason-codes';
 
 /** 06/12/2026 — số lượng tối đa của 1 dòng phiếu nhập / 1 lần nhập thêm. */
 export const MAX_RECEIPT_LINE_QUANTITY = 10_000;
@@ -67,11 +68,21 @@ export class StockReceiptLineDto {
   @Min(0)
   ocr_line_index?: number;
 
-  @ApiPropertyOptional({ description: '11/11/2026 — BẮT BUỘC khi `quantity` khác số trên phiếu (VD "NCC giao thiếu 2").', example: 'NCC giao thiếu 2 cái' })
+  @ApiPropertyOptional({
+    enum: Object.keys(MISMATCH_REASONS),
+    description: '07/12/2026 (10.5) — BẮT BUỘC khi `quantity` khác số trên phiếu: chọn lý do có sẵn. `other` (Khác) thì phải ghi `mismatch_reason_note`.',
+    example: 'supplier_short',
+  })
+  @IsOptional()
+  @IsIn(Object.keys(MISMATCH_REASONS), { message: `mismatch_reason_code chỉ nhận: ${Object.keys(MISMATCH_REASONS).join(', ')}` })
+  @OtherNeedsMeaningfulNote('mismatch_reason_note')
+  mismatch_reason_code?: MismatchReasonCode;
+
+  @ApiPropertyOptional({ description: 'Ghi chú lý do lệch — bắt buộc khi chọn `other` (≥ 10 ký tự, ≥ 2 từ có ≥ 2 chữ cái).', example: 'Thùng bị ướt 5 cái' })
   @IsOptional()
   @IsString()
   @MaxLength(300)
-  mismatch_reason?: string;
+  mismatch_reason_note?: string;
 
   @ApiPropertyOptional({
     description:
@@ -148,11 +159,21 @@ export class CreateStockReceiptDto {
   @IsMongoId({ message: 'ocr_scan_id phải là ObjectId hợp lệ' })
   ocr_scan_id?: string;
 
-  @ApiPropertyOptional({ description: 'AOFP-328 — BẮT BUỘC khi phiếu chỉ khớp một phần: phiếu NCC có dòng chưa gắn, hoặc dòng nhập không gắn dòng phiếu. Thiếu → 400 WH_RECEIPT_PARTIAL_REASON_REQUIRED.', example: 'NCC giao thiếu 1 mã, giao bù tuần sau' })
+  @ApiPropertyOptional({
+    enum: Object.keys(PARTIAL_REASONS),
+    description: '07/12/2026 (10.5) — BẮT BUỘC khi phiếu chỉ khớp một phần (phiếu NCC có dòng chưa gắn, hoặc dòng nhập không gắn dòng phiếu). Thiếu → 400 WH_RECEIPT_PARTIAL_REASON_REQUIRED. `other` thì phải ghi `partial_reason_note`.',
+    example: 'supplier_missing_item',
+  })
+  @IsOptional()
+  @IsIn(Object.keys(PARTIAL_REASONS), { message: `partial_reason_code chỉ nhận: ${Object.keys(PARTIAL_REASONS).join(', ')}` })
+  @OtherNeedsMeaningfulNote('partial_reason_note')
+  partial_reason_code?: PartialReasonCode;
+
+  @ApiPropertyOptional({ description: 'Ghi chú phiếu khớp một phần — bắt buộc khi chọn `other`.', example: 'NCC giao bù 1 mã vào tuần sau' })
   @IsOptional()
   @IsString()
   @MaxLength(300)
-  partial_reason?: string;
+  partial_reason_note?: string;
 
   @ApiPropertyOptional({ description: 'AOFP-328 — mã thao tác do app sinh (UUID). Gửi lại cùng mã → trả phiếu cũ, tồn không cộng lần 2.', example: '0b6f7c1e-3a5d-4c1e-9a52-7d1f0c2b9e11' })
   @IsOptional()

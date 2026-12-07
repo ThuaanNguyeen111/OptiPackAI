@@ -23,6 +23,7 @@ import {
 } from './receipt-ocr.util';
 import type { SupplierReceiptEvidenceDto } from './dto/supplier-receipt-evidence.dto';
 import { ReceiptOcrScan, type ReceiptOcrCheck, type ReceiptOcrLine, type ReceiptOcrScanDocument } from './schemas/receipt-ocr-scan.schema';
+import { MISMATCH_REASONS, reasonText } from '../../common/reasons/reason-codes';
 
 export interface ReceiptOcrScanView {
   scanId: string;
@@ -157,13 +158,13 @@ export class ReceiptOcrService {
           p.extraOcrLines.length > 0 ? `phiếu có dòng ${p.extraOcrLines.map((i) => String(i + 1)).join(', ')} chưa gắn` : null,
           p.unlinkedLines.length > 0 ? `dòng nhập ${p.unlinkedLines.map((i) => String(i + 1)).join(', ')} không có trên phiếu` : null,
         ].filter(Boolean);
-        throw new AppException(E.PARTIAL_REASON_REQUIRED, `Phiếu chỉ khớp một phần (${parts.join('; ')}) — ghi lý do.`, HttpStatus.BAD_REQUEST, { ...p });
+        throw new AppException(E.PARTIAL_REASON_REQUIRED, `Phiếu chỉ khớp một phần (${parts.join('; ')}) — chọn lý do (partial_reason_code).`, HttpStatus.BAD_REQUEST, { ...p });
       }
       const line = String(p.lineIndex + 1);
       if (p.kind === 'reason_required') {
         throw new AppException(
           E.MISMATCH_REASON_REQUIRED,
-          `Dòng ${line} (${p.label}): phiếu ghi ${String(p.ocrQuantity)}, nhập ${String(p.quantity)} — ghi lý do lệch.`,
+          `Dòng ${line} (${p.label}): phiếu ghi ${String(p.ocrQuantity)}, nhập ${String(p.quantity)} — chọn lý do lệch (mismatch_reason_code).`,
           HttpStatus.BAD_REQUEST,
           { index: p.lineIndex, ocrQuantity: p.ocrQuantity, quantity: p.quantity },
         );
@@ -205,7 +206,7 @@ export class ReceiptOcrService {
     const photos = requireMaterialPhotos(ev.document_photo_urls);
     const photoCheck = await this.checkPhotos(photos);
     const ocr = await this.resolveChecks(ev.ocr_scan_id, photos, [
-      { lineIndex: 0, label: code, quantity, ocrLineIndex: ev.ocr_line_index, mismatchReason: ev.mismatch_reason },
+      { lineIndex: 0, label: code, quantity, ocrLineIndex: ev.ocr_line_index, mismatchReason: reasonText(MISMATCH_REASONS, ev.mismatch_reason_code, ev.mismatch_reason_note) ?? undefined },
     ]);
     return { fields: materialIntakeFields(photos, ev.supplier, ocr, photoCheck.suspect), mismatch: ocr.status === 'mismatch' ? (ocr.checks[0] ?? null) : null };
   }

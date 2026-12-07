@@ -84,6 +84,7 @@ import { BIN_OCCUPANCY_VALUES, binOccupancy, isBinOccupancy, type BinOccupancy }
 import { AppException } from '../../common/exceptions/app-exception';
 import { OrderGroupsService } from '../order-groups/order-groups.service';
 import { PickableItem } from '../../common/interfaces/packaging.interface';
+import { MISMATCH_REASONS, PARTIAL_REASONS, reasonText } from '../../common/reasons/reason-codes';
 
 /** 06/12/2026 — dòng tồn sẽ tạo mới khi lưu phiếu nhập (dòng `assign_if_missing`). */
 interface NewReceiptAssignment {
@@ -751,7 +752,7 @@ export class WarehouseService {
     if (photoUrls.length === 0) {
       if (lot.isAdmin !== true) this.requireReceiptPhotos(photoUrls);
       if (!noPhotoReason) {
-        throw new AppException(WAREHOUSE_ERROR_CODES.NO_PHOTO_REASON_REQUIRED, 'Nhập không có ảnh phiếu NCC — ghi lý do.', HttpStatus.BAD_REQUEST);
+        throw new AppException(WAREHOUSE_ERROR_CODES.NO_PHOTO_REASON_REQUIRED, 'Nhập không có ảnh phiếu NCC — chọn lý do (no_photo_reason_code).', HttpStatus.BAD_REQUEST);
       }
     }
     const photoCheck = photoUrls.length > 0 && this.receiptOcr ? await this.receiptOcr.checkPhotos(photoUrls) : { suspect: false };
@@ -2647,8 +2648,8 @@ export class WarehouseService {
       ? await this.receiptOcr.resolveChecks(
           dto.ocr_scan_id,
           photoUrls,
-          dto.lines.map((l, i) => ({ lineIndex: i, label: labels[i] ?? '', quantity: l.quantity, ocrLineIndex: l.ocr_line_index, mismatchReason: l.mismatch_reason })),
-          { fullCoverage: true, partialReason: dto.partial_reason },
+          dto.lines.map((l, i) => ({ lineIndex: i, label: labels[i] ?? '', quantity: l.quantity, ocrLineIndex: l.ocr_line_index, mismatchReason: reasonText(MISMATCH_REASONS, l.mismatch_reason_code, l.mismatch_reason_note) ?? undefined })),
+          { fullCoverage: true, partialReason: reasonText(PARTIAL_REASONS, dto.partial_reason_code, dto.partial_reason_note) ?? undefined },
         )
       : { scanId: null, snapshot: null, checks: [], status: 'not_checked' };
 
