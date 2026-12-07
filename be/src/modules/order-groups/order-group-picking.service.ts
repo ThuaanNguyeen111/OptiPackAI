@@ -115,6 +115,7 @@ export class OrderGroupPickingService {
     clientEventId?: string,
     binLocationId?: string, // K3
     actorId = 'system', // K3 — ghi sổ cái
+    expectedPickRound?: number,
   ): Promise<{ sku: string; decrementedBy: number; remainingStock: number }> {
     // Idempotency TRƯỚC mọi kiểm tra khác — Mobile App gửi lại sau khi
     // mất mạng phải nhận lại kết quả CŨ, kể cả khi group đã sang trạng
@@ -125,6 +126,15 @@ export class OrderGroupPickingService {
     }
 
     const group = await this.core.loadGroupOrThrow(groupId);
+    const round = (group.pick_round as number | undefined) ?? 0;
+    if (expectedPickRound !== undefined && round !== expectedPickRound) {
+      throw new AppException(
+        ORD_GROUP_ERROR_CODES.STATE_CONFLICT,
+        'Nhóm đã mở lượt lấy mới. Đối chiếu hàng thực tế và quét lại theo lượt mới.',
+        HttpStatus.CONFLICT,
+        { groupId, expectedPickRound, currentPickRound: round },
+      );
+    }
     // SỬA (21/09/2026, BE-4a): chỉ quét được khi group đang PICKING.
     if (group.fulfillment_status !== GroupFulfillmentStatus.PICKING) {
       throw new AppException(
@@ -149,7 +159,7 @@ export class OrderGroupPickingService {
     }
 
     // 21/10/2026 — giữ chỗ theo kho: quét phải đúng kho của nhóm đơn (đổi kho chỉ khi chưa quét gì).
-    await this.ensurePickWarehouse(group, warehouseId);
+    await this.ensurePickWarehouse(group, warehouseId, round);
 
     // K4b (main) — SKU đã nối SKU nội bộ: trừ vào tồn CHUNG; chưa nối: theo sàn+shop+SKU.
     const masterSku = (
@@ -161,7 +171,6 @@ export class OrderGroupPickingService {
       )
     ).get(sku);
 
-    const round = group.pick_round;
     let result: { sku: string; decrementedBy: number; remainingStock: number };
     const session = await this.connection.startSession();
     try {
@@ -171,8 +180,9 @@ export class OrderGroupPickingService {
         const touched = await this.orderGroupModel.updateOne(
           {
             _id: group._id,
-            pick_round: round,
+            ...this.core.roundFilter(round),
             fulfillment_status: GroupFulfillmentStatus.PICKING,
+            warehouse_id: group.warehouse_id ?? null,
           },
           { $set: { last_picked_at: new Date() } },
           { session },
@@ -180,7 +190,7 @@ export class OrderGroupPickingService {
         if (touched.matchedCount === 0) {
           throw new AppException(
             ORD_GROUP_ERROR_CODES.STATE_CONFLICT,
-            'Order Group vừa đổi trạng thái/lượt lấy — tải lại dữ liệu rồi quét lại.',
+            'Nhóm vừa đổi trạng thái, lượt lấy hoặc kho. Hãy tải lại rồi quét lại.',
             HttpStatus.CONFLICT,
             { groupId },
           );
@@ -573,6 +583,7 @@ export class OrderGroupPickingService {
   private async ensurePickWarehouse(
     group: OrderGroupDocument,
     warehouseId: string,
+    round: number,
   ): Promise<void> {
     if (!Types.ObjectId.isValid(warehouseId)) return;
     const wid = new Types.ObjectId(warehouseId);
@@ -581,7 +592,7 @@ export class OrderGroupPickingService {
     if (current) {
       const scanned = await this.pickEventModel.exists({
         order_group_id: group._id,
-        ...this.core.roundFilter(group.pick_round),
+        ...this.core.roundFilter(round),
       });
       if (scanned) {
         throw new AppException(
@@ -596,7 +607,24 @@ export class OrderGroupPickingService {
         );
       }
     }
-    await this.stockReservationService.setGroupWarehouse(group._id, wid);
+    const changed = await this.orderGroupModel.updateOne(
+      {
+        _id: group._id,
+        ...this.core.roundFilter(round),
+        fulfillment_status: GroupFulfillmentStatus.PICKING,
+        warehouse_id: current,
+        last_picked_at: group.last_picked_at ?? null,
+      },
+      { $set: { warehouse_id: wid } },
+    );
+    if (changed.matchedCount === 0) {
+      throw new AppException(
+        ORD_GROUP_ERROR_CODES.STATE_CONFLICT,
+        'Nhóm đã thay đổi trong lúc chọn kho. Hãy tải lại rồi quét lại.',
+        HttpStatus.CONFLICT,
+        { groupId: group._id.toString() },
+      );
+    }
     group.warehouse_id = wid;
     await this.core.reconcileReservation(group._id.toString());
   }

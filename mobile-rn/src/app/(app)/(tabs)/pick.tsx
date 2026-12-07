@@ -1,5 +1,5 @@
-import { ComingSoon } from '@/components/ComingSoon';
+import { PickQueueScreen } from '@/features/picking/PickQueueScreen';
 
 export default function PickTab(): React.JSX.Element {
-  return <ComingSoon title="Lấy hàng" phase={2} />;
+  return <PickQueueScreen />;
 }

@@ -32,6 +32,12 @@ export class PickItemDto {
   @IsString()
   client_event_id?: string;
 
+  @ApiPropertyOptional({ description: 'Lượt lấy tại thời điểm quét, dùng để chặn hàng đợi cũ khi nhóm đã mở lượt mới.' })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  expected_pick_round?: number;
+
   // K3 (27/09/2026) — 1 SKU có thể nằm nhiều ô: gửi ô THẬT nhân viên lấy (lấy từ
   // Picking List: bin_location_id / other_bins) để trừ đúng ô. Không gửi = hệ
   // thống trừ ở ô bất kỳ đủ hàng (hành vi cũ) — sổ cái vẫn ghi đúng ô đã trừ.
