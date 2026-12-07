@@ -51,10 +51,11 @@ import {
   TableHeader,
   TableRow,
 } from '../../components/ui/Table'
-import { formatApiError, getApiErrorCode } from '../../lib/api'
+import { ApiError, formatApiError, getApiErrorCode } from '../../lib/api'
 import { useConfirm } from '../../components/ui/use-confirm'
 import { formatDimsCm, formatKg } from '../../utils/units'
 import type { CategoryRecord } from '../../types/warehouse-admin'
+import { RetireSkuDialog } from './RetireSkuDialog'
 
 // eslint-disable-next-line no-restricted-syntax -- giá trị mặc định của ô chọn màu sản phẩm (dữ liệu)
 const DEFAULT_SWATCH = '#000000'
@@ -782,6 +783,7 @@ function MasterSkuDetail({
         <Input
           type="number"
           min={0}
+          max={100}
           step="0.01"
           value={editWeight}
           onChange={(e) => setEditWeight(e.target.value)}
@@ -893,10 +895,6 @@ const FOLDABLE_CATEGORIES = new Set([
 const PLATFORM_NAMES: Record<string, string> = { lazada: 'Lazada', aurelle: 'AURELLE', tiki: 'Tiki', tiktok: 'TikTok' }
 
 /** "Lazada · AURELLE" — mỗi sàn một lần dù có nhiều dòng sàn. */
-function platformNames(row: ProductMasterRow): string {
-  return [...new Set((row.platforms ?? []).map((p) => PLATFORM_NAMES[p.platform] ?? p.platform))].join(' · ')
-}
-
 function marketplaceOffSale(status: string | null): boolean {
   if (!status) return false
   const normalized = status.trim().toLowerCase()
@@ -1053,11 +1051,14 @@ function PackagingProfileForm({
   vi,
   row,
   busy,
+  unusual,
   onSave,
 }: {
   vi: boolean
   row: ProductMasterRow | null
   busy: boolean
+  /** Ô BE báo bất thường (length_cm, width_cm, height_cm, weight_kg). */
+  unusual: string[]
   /** Trả SKU đã lưu khi form cần ở lại hiện kết quả (độ dày tự tính / cảnh báo); null = đã đóng. */
   onSave: (input: ConfirmPackagingProfileInput) => Promise<ProductMasterRow | null>
 }) {
@@ -1081,6 +1082,7 @@ function PackagingProfileForm({
   const garment = canFold
 
   if (!row) return null
+  const flag = (field: string) => (unusual.includes(field) ? (vi ? 'Bất thường, kiểm lại' : 'Unusual, check') : undefined)
 
   return (
     <form
@@ -1125,18 +1127,19 @@ function PackagingProfileForm({
         {vi ? `Số đo sau gấp/bọc của ${row.sellerSku}` : `Folded size of ${row.sellerSku}`}
       </p>
       <Input
-label={vi ? 'Dài (cm)' : 'Length (cm)'} value={lengthCm} onChange={(e) => setLengthCm(e.target.value)} inputMode="decimal" />
+label={vi ? 'Dài (cm)' : 'Length (cm)'} error={flag('length_cm')} value={lengthCm} onChange={(e) => setLengthCm(e.target.value)} inputMode="decimal" />
       <Input
-label={vi ? 'Rộng (cm)' : 'Width (cm)'} value={widthCm} onChange={(e) => setWidthCm(e.target.value)} inputMode="decimal" />
+label={vi ? 'Rộng (cm)' : 'Width (cm)'} error={flag('width_cm')} value={widthCm} onChange={(e) => setWidthCm(e.target.value)} inputMode="decimal" />
       <Input
 label={garment ? (vi ? 'Cao / độ dày (cm, tuỳ chọn)' : 'Height / thickness (cm, optional)') : vi ? 'Cao (cm)' : 'Height (cm)'}
+          error={flag('height_cm')}
           value={heightCm}
           onChange={(e) => setHeightCm(e.target.value)}
           inputMode="decimal"
           placeholder={garment ? (vi ? 'Để trống để tự tính từ GSM' : 'Leave blank to derive from GSM') : undefined}
         />
       <Input
-label={vi ? 'Nặng (kg)' : 'Weight (kg)'} value={weightKg} onChange={(e) => setWeightKg(e.target.value)} inputMode="decimal" />
+label={vi ? 'Nặng (kg)' : 'Weight (kg)'} error={flag('weight_kg')} value={weightKg} onChange={(e) => setWeightKg(e.target.value)} inputMode="decimal" />
       <Select
         label={vi ? 'Loại hàng' : 'Category'}
         wrapperClassName="sm:col-span-2"
@@ -1270,6 +1273,8 @@ export function LinkSkuTab({
   const [targetByKey, setTargetByKey] = useState<Record<string, string>>({})
   const [products, setProducts] = useState<ProductMasterRow[]>([])
   const [measuringId, setMeasuringId] = useState<string | null>(null)
+  const [unusual, setUnusual] = useState<string[]>([])
+  const [retiring, setRetiring] = useState<ProductMasterRow | null>(null)
   const [detailId, setDetailId] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [profileStatus, setProfileStatus] = useState<'' | 'needs_measurement' | 'ready'>('')
@@ -1582,17 +1587,15 @@ export function LinkSkuTab({
                       size="sm"
                       className="text-danger"
                       onClick={async () => {
+                        if ((row.platforms?.length ?? 0) > 1) {
+                          setRetiring(row)
+                          return
+                        }
                         const ok = await confirm({
                           title: vi ? 'Ngừng dùng SKU' : 'Retire SKU',
-                          message:
-                            (vi
-                              ? `Ngừng dùng SKU ${row.sellerSku}? SKU biến mất khỏi danh sách gán ô và đẩy tồn.`
-                              : `Retire ${row.sellerSku}? It leaves the assign list and stock push.`) +
-                            ((row.platforms?.length ?? 0) > 1
-                              ? vi
-                                ? ` Áp dụng cho mọi sàn: ${platformNames(row)}.`
-                                : ` Applies to every platform: ${platformNames(row)}.`
-                              : ''),
+                          message: vi
+                            ? `Ngừng dùng SKU ${row.sellerSku}? SKU biến mất khỏi danh sách gán ô và đẩy tồn.`
+                            : `Retire ${row.sellerSku}? It leaves the assign list and stock push.`,
                           confirmLabel: vi ? 'Ngừng dùng' : 'Retire',
                           cancelLabel: vi ? 'Hủy' : 'Cancel',
                           danger: true,
@@ -1620,11 +1623,29 @@ export function LinkSkuTab({
           vi={vi}
           row={products.find((row) => row.id === measuringId) ?? null}
           busy={busy}
+          unusual={unusual}
           onSave={async (input) => {
             setBusy(true)
             setError(null)
+            setUnusual([])
             try {
-              const saved = await confirmPackagingProfile(measuringId, input)
+              let saved: ProductMasterRow
+              try {
+                saved = await confirmPackagingProfile(measuringId, input)
+              } catch (err: unknown) {
+                if (getApiErrorCode(err) !== 'PM_UNUSUAL_MEASUREMENT') throw err
+                const exceeded = err instanceof ApiError ? err.details?.exceeded : null
+                setUnusual(Array.isArray(exceeded) ? exceeded.filter((f): f is string => typeof f === 'string') : [])
+                const ok = await confirm({
+                  title: vi ? 'Số đo bất thường' : 'Unusual measurement',
+                  message: formatApiError(err).replace(/\s*Nếu đúng, gửi lại.*$/, ''),
+                  confirmLabel: vi ? 'Đúng, lưu' : 'Correct, save',
+                  cancelLabel: vi ? 'Sửa lại' : 'Fix it',
+                })
+                if (!ok) return null
+                setUnusual([])
+                saved = await confirmPackagingProfile(measuringId, { ...input, confirm_unusual_size: true })
+              }
               // AOFP-318 — độ dày do BE tự tính hoặc có cảnh báo: giữ form mở để kho thấy kết quả.
               const showResult = saved.warnings.length > 0 || input.height_cm === undefined
               setProducts((current) => current.map((row) => (row.id === saved.id ? saved : row)))
@@ -1651,6 +1672,31 @@ export function LinkSkuTab({
             } finally {
               setBusy(false)
             }
+          }}
+        />
+      ) : null}
+      {retiring ? (
+        <RetireSkuDialog
+          vi={vi}
+          sku={retiring.sellerSku}
+          platforms={(retiring.platforms ?? []).map((p) => ({ id: p.id, name: PLATFORM_NAMES[p.platform] ?? p.platform }))}
+          onClose={() => setRetiring(null)}
+          onConfirm={(only) => {
+            const row = retiring
+            setRetiring(null)
+            setBusy(true)
+            setError(null)
+            void retireProductMaster(only?.id ?? row.id, true, only !== null)
+              .then(() => reload())
+              .then(() =>
+                onNotice(
+                  only
+                    ? vi ? `Đã ngừng dùng SKU ở ${only.name}.` : `Retired on ${only.name}.`
+                    : vi ? 'Đã ngừng dùng SKU.' : 'SKU retired.',
+                ),
+              )
+              .catch((err: unknown) => setError(formatApiError(err)))
+              .finally(() => setBusy(false))
           }}
         />
       ) : null}

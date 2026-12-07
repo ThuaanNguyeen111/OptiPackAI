@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import { Package, Store } from 'lucide-react'
 import { DirectConnectPanel } from '../components/marketplace/DirectConnectPanel'
 import { FailedWritebackPanel } from '../components/marketplace/FailedWritebackPanel'
+import { PushStockPanel } from '../components/marketplace/PushStockPanel'
 import { LazadaConnectPanel } from '../components/marketplace/LazadaConnectPanel'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
 import { PageHeader } from '../components/ui/PageHeader'
@@ -47,6 +48,10 @@ export function AdminMarketplacePage() {
 
           <section className="rounded-lg border border-line bg-surface p-4">
             <DirectConnectPanel locale={locale} platform="tiki" />
+          </section>
+
+          <section className="rounded-lg border border-line bg-surface p-4">
+            <PushStockPanel vi={vi} />
           </section>
 
           <section className="rounded-lg border border-line bg-surface p-4">

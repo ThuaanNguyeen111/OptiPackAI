@@ -804,6 +804,7 @@ function ZonesTab({
         <Input
           placeholder={vi ? 'Mô tả (tuỳ chọn)' : 'Description (optional)'}
           value={description}
+          maxLength={500}
           onChange={(e) => setDescription(e.target.value)}
         />
         <Select

@@ -142,14 +142,6 @@ export type CreateZoneInput = {
   zone_type?: ZoneType
 }
 
-export type GenerateBinsInput = {
-  aisle: string
-  rack_from: number
-  rack_to: number
-  level_from: number
-  level_to: number
-}
-
 export type AssignSkuInput = {
   platform: string
   shop_id: string

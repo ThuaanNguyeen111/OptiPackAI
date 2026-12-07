@@ -11,6 +11,13 @@ export function overCapacityQuestion(err: unknown, vi: boolean, question: string
     const bin = getApiErrorDetailString(err, 'binCode')
     const capacity = detailNumber(err, 'capacity')
     const max = detailNumber(err, 'maxWithForce')
+    const after = detailNumber(err, 'after')
+    if (after != null && capacity != null) {
+      const where = bin ? (vi ? `Ô ${bin}` : `Bin ${bin}`) : vi ? 'Ô này' : 'This bin'
+      return vi
+        ? `${where} chứa tối đa ${capacity}, sau kiểm kê là ${after}. ${question}`
+        : `${where} holds ${capacity}; after the count it is ${after}. ${question}`
+    }
     if (max != null) {
       const where = bin ? (vi ? `Ô ${bin}` : `Bin ${bin}`) : vi ? 'Ô này' : 'This bin'
       const size = capacity != null ? (vi ? ` có sức chứa ${capacity},` : ` holds ${capacity},`) : ''
