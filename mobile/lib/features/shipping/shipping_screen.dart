@@ -163,27 +163,16 @@ class _ShippingScreenState extends ConsumerState<ShippingScreen> {
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
               children: [
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      for (final (code, label) in shippingTabs)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: ChoiceChip(
-                            label: Text('$label ${countOf(code)}'),
-                            selected: !searching && _tab == code,
-                            onSelected: (_) {
-                              _searchField.clear();
-                              setState(() {
-                                _tab = code;
-                                _search = '';
-                              });
-                            },
-                          ),
-                        ),
-                    ],
-                  ),
+                chipRow<String>(
+                  [for (final (code, label) in shippingTabs) (code, '$label ${countOf(code)}')],
+                  searching ? null : _tab,
+                  (code) {
+                    _searchField.clear();
+                    setState(() {
+                      _tab = code;
+                      _search = '';
+                    });
+                  },
                 ),
                 const SizedBox(height: 4),
                 Row(

@@ -44,7 +44,7 @@ import {
 import { MailerBadge } from './SharedParcelOrders'
 import { SealPhotoPicker } from './SealPhotoPicker'
 import { MissingPhotoDialog } from './MissingPhotoDialog'
-import { focusSealField, openPhotoPicker, sealPhotoId, sealWeightId } from '../../lib/seal-focus'
+import { focusSealField, openSealCamera, sealPhotoId, sealWeightId } from '../../lib/seal-focus'
 import { missingPhotoProblem, parseSealWeight, weightProblem } from '../../lib/seal-check'
 import { ParcelItemChecklist } from './ParcelItemChecklist'
 import { AllowedWeightLine, ParcelWeightNote } from './ParcelWeightNote'
@@ -815,7 +815,7 @@ export function PackingSessionPanel({
         vi={vi}
         onClose={() => setNoPhotoFor(null)}
         onTakePhoto={() => {
-          if (noPhotoFor) openPhotoPicker(sealPhotoId(noPhotoFor.parcelNo))
+          if (noPhotoFor) openSealCamera(sealPhotoId(noPhotoFor.parcelNo))
           setNoPhotoFor(null)
         }}
         onProceed={() => {

@@ -376,7 +376,7 @@ export function PackagingWorkbench() {
   const canAssign =
     session?.role === UserRole.PACKAGING_STAFF || session?.role === UserRole.ADMIN
   // Khớp vai trò được phép ở `GET /documents/shipping-label/:groupId`.
-  const canPrintLabel = canAssign || session?.role === UserRole.WAREHOUSE_STAFF
+  const canPrintLabel = canAssign
 
   const [tab, setTab] = useState<QueueTab>('pending_approval')
   const [queueQuery, setQueueQuery] = useState('')

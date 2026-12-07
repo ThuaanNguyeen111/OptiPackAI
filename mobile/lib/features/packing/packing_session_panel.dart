@@ -504,6 +504,7 @@ class _PackingSessionPanelState extends ConsumerState<PackingSessionPanel> {
                 const SizedBox(height: 10),
                 ProofPhotoField(
                   label: 'Ảnh kiện',
+                  cameraOnly: true,
                   required: widget.requireSealPhoto,
                   enabled: !_busy,
                   photos: photos,

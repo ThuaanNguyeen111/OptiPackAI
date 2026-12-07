@@ -9,11 +9,11 @@ function cameraErrorText(err: unknown, vi: boolean): string {
   const name = err instanceof DOMException ? err.name : ''
   if (name === 'NotAllowedError' || name === 'SecurityError') {
     return vi
-      ? 'Trình duyệt chặn camera. Cho phép camera cho trang này rồi thử lại, hoặc dùng "Chọn ảnh".'
-      : 'Camera access was blocked. Allow it for this site or use "Pick photo".'
+      ? 'Trình duyệt chặn camera. Cho phép camera cho trang này rồi thử lại.'
+      : 'Camera access was blocked. Allow it for this site and try again.'
   }
   if (name === 'NotFoundError' || name === 'OverconstrainedError') {
-    return vi ? 'Không tìm thấy camera. Dùng "Chọn ảnh" thay thế.' : 'No camera found. Use "Pick photo" instead.'
+    return vi ? 'Không tìm thấy camera. Kết nối camera rồi thử lại.' : 'No camera found. Connect a camera and try again.'
   }
   if (name === 'NotReadableError') {
     return vi

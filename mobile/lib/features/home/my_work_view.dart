@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../app/providers.dart';
 import '../../core/format/deadline.dart';
 import '../../core/network/api_exception.dart';
+import '../../shared/admin_kit.dart';
 import '../../shared/widgets.dart';
 import '../warehouse/warehouse_logic.dart';
 import '../warehouse/warehouse_models.dart';
@@ -108,21 +109,10 @@ class _WorkListState extends ConsumerState<_WorkList> {
               ),
             ),
           ),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              for (final t in WorkTab.values)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    label: Text('${t.label} ${all.where((g) => inWorkTab(g, t)).length}'),
-                    selected: _tab == t,
-                    onSelected: (_) => setState(() => _tab = t),
-                  ),
-                ),
-            ],
-          ),
+        chipRow<WorkTab>(
+          [for (final t in WorkTab.values) (t, '${t.label} ${all.where((g) => inWorkTab(g, t)).length}')],
+          _tab,
+          (tab) => setState(() => _tab = tab),
         ),
         const SizedBox(height: 8),
         Wrap(

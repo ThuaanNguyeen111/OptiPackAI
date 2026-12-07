@@ -494,18 +494,13 @@ class _FormSheetState extends State<_FormSheet> {
   }
 }
 
-/// Nhãn nhỏ gọn cho hàng bộ lọc cuộn ngang.
-Widget chipRow<T>(List<(T, String)> options, T selected, ValueChanged<T> onSelected) => SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          for (final o in options)
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: ChoiceChip(label: Text(o.$2), selected: o.$1 == selected, onSelected: (_) => onSelected(o.$1)),
-            ),
-        ],
-      ),
+/// Các bộ lọc xuống dòng để mọi lựa chọn đều thấy được trên màn hẹp.
+Widget chipRow<T>(List<(T, String)> options, T? selected, ValueChanged<T> onSelected) => Wrap(
+      spacing: 8,
+      children: [
+        for (final (value, label) in options)
+          ChoiceChip(label: Text(label), selected: value == selected, onSelected: (_) => onSelected(value)),
+      ],
     );
 
 String shortId(String id) => id.length > 10 ? id.substring(id.length - 10) : id;

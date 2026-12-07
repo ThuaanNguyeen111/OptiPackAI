@@ -843,6 +843,7 @@ class _PackingGroupScreenState extends ConsumerState<PackingGroupScreen> {
                 const SizedBox(height: 8),
                 ProofPhotoField(
                   label: 'Ảnh kiện #${parcelNoOf(parcel)}',
+                  cameraOnly: true,
                   required: _requireSealPhoto,
                   enabled: !_busy,
                   photos: _quickPhotos[parcelNoOf(parcel)] ?? const [],

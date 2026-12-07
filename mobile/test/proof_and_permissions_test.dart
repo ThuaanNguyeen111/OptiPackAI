@@ -1,12 +1,48 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:optipack_mobile/core/config/env.dart';
 import 'package:optipack_mobile/features/auth/auth_models.dart';
 import 'package:optipack_mobile/features/auth/role_permissions.dart';
 import 'package:optipack_mobile/features/home/app_shell.dart';
+import 'package:optipack_mobile/features/proof/proof_photo_field.dart';
 import 'package:optipack_mobile/features/proof/proof_photo_repository.dart';
 import 'package:optipack_mobile/features/shipping/shipping_repository.dart';
+import 'package:optipack_mobile/shared/admin_kit.dart';
 
 void main() {
+  testWidgets('ảnh niêm phong chỉ có nút mở camera', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: ProofPhotoField(photos: const [], onChanged: (_) {}, cameraOnly: true),
+      ),
+    ));
+
+    expect(find.text('Chụp ảnh'), findsOneWidget);
+    expect(find.text('Chọn ảnh'), findsNothing);
+  });
+
+  testWidgets('bộ lọc trạng thái hiện hết và xuống dòng trên màn hẹp', (tester) async {
+    String? selected;
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SizedBox(
+          width: 200,
+          child: chipRow<String>(
+            const [('requested', 'Chờ duyệt'), ('received', 'Chờ kiểm'), ('closed', 'Đã đóng phiếu')],
+            'requested',
+            (value) => selected = value,
+          ),
+        ),
+      ),
+    ));
+
+    final first = find.text('Chờ duyệt');
+    final last = find.text('Đã đóng phiếu');
+    expect(tester.getCenter(last).dy, greaterThan(tester.getCenter(first).dy));
+    await tester.tap(last);
+    expect(selected, 'closed');
+  });
+
   test('địa chỉ BE mặc định không có tiền tố /api', () {
     expect(Env.apiBaseUrl, isNot(endsWith('/api')));
   });
