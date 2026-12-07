@@ -16,11 +16,12 @@ enum QueueTab {
   blocked('blocked', 'Kẹt — SKU chưa đo', 'Kẹt SKU', viewOnly: true),
   partial('partial_needs_review', 'Thiếu hàng', 'Thiếu hàng'),
   packing('approved_for_packing', 'Đang đóng gói', 'Đang đóng'),
+  packed('packed', 'Đã đóng gói', 'Đã đóng'),
   awaiting('awaiting_packaging', 'Kho đang lấy', 'Kho đang lấy', viewOnly: true);
 
   const QueueTab(this.status, this.label, this.shortLabel, {this.viewOnly = false});
 
-  /// Nhãn trên nút chọn: đủ ngắn để cả 6 tab cùng nằm trên màn điện thoại.
+  /// Nhãn ngắn trên hàng đợi.
   final String shortLabel;
 
   /// Trạng thái nhóm đơn tương ứng; `blocked` không phải trạng thái BE.
@@ -28,9 +29,11 @@ enum QueueTab {
   final String label;
   final bool viewOnly;
 
+  bool matchesStatus(String value) => value == status || (this == packed && value == 'shipped');
+
   static QueueTab? ofStatus(String status) {
     for (final t in values) {
-      if (t != blocked && t.status == status) return t;
+      if (t != blocked && t.matchesStatus(status)) return t;
     }
     return null;
   }
@@ -54,7 +57,7 @@ List<Map<String, dynamic>> groupsForTab(
         ? blocked
         : [
             for (final g in all)
-              if (g['fulfillmentStatus'] == tab.status && hasPackableOrders(g)) g,
+              if (tab.matchesStatus(pickString(g, ['fulfillmentStatus'])) && hasPackableOrders(g)) g,
           ];
 
 /// Tab mở đầu tiên: ưu tiên việc thao tác được.
@@ -90,6 +93,11 @@ QueueTab initialTab(List<Map<String, dynamic>> all) {
       return (
         title: 'Không có nhóm đang đóng gói',
         body: 'Sau khi bạn chấp nhận kế hoạch, nhóm hiện ở đây — bấm «Xác nhận đã đóng gói» khi gói xong.',
+      );
+    case QueueTab.packed:
+      return (
+        title: 'Chưa có nhóm đã đóng gói',
+        body: 'Khi điều phối tạo vận đơn, mở nhóm đã đóng để in nhãn kiện.',
       );
     case QueueTab.blocked:
       return (

@@ -347,7 +347,7 @@ class _OrderGroupDetailScreenState extends ConsumerState<OrderGroupDetailScreen>
             Wrap(
               spacing: 8,
               children: [
-                if (widget.canSetExpress && g['requiresSelfDelivery'] != true)
+                if (widget.canSetExpress && g['orderPriority'] != 'express')
                   OutlinedButton(
                       onPressed: () => _setExpress(!express),
                       child: Text(express ? 'Bỏ hỏa tốc' : 'Đánh dấu hỏa tốc')),

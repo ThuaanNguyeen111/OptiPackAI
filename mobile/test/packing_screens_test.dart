@@ -119,8 +119,15 @@ class _FakeApi implements ApiClient {
   List<Map<String, dynamic>> blocked = const [];
   final posts = <(String, Map<String, dynamic>)>[];
   final listQueries = <Map<String, dynamic>>[];
+  String? labelPath;
   ApiException? scanError;
   Map<String, dynamic>? decideResult;
+
+  @override
+  Future<List<int>> getBytes(String path, {Map<String, dynamic>? query}) async {
+    labelPath = path;
+    throw const ApiException(message: 'Nhóm chưa có vận đơn.', statusCode: 404, errorCode: 'DOC_SHIPMENT_NOT_FOUND');
+  }
 
   @override
   Future<Object?> get(String path, {Map<String, dynamic>? query, bool public = false}) async {
@@ -241,7 +248,7 @@ Future<void> _scrollTo(WidgetTester tester, Finder finder) async {
 
 void main() {
   group('Hàng đợi', () {
-    testWidgets('đủ 6 tab có số đếm, mở sẵn tab Chờ chấp nhận, thẻ giống web', (tester) async {
+    testWidgets('hiện đủ tab có số đếm, mở sẵn tab Chờ chấp nhận, thẻ giống web', (tester) async {
       final api = _FakeApi(group: _group('pending_approval', {'assignedPackerId': 'me', 'assignedPackerName': 'Tôi'}));
       await _pump(tester, const PackingQueueScreen(), api);
 
@@ -251,9 +258,10 @@ void main() {
         'Kẹt SKU · 0',
         'Thiếu hàng · 0',
         'Đang đóng · 0',
+        'Đã đóng · 0',
         'Kho đang lấy · 0',
       ]) {
-        // Không skipOffstage: cả 6 tab phải thấy được ngay, không phải cuộn ngang.
+        // Tất cả tab hiện ngay trong khung màn hình.
         expect(find.text(label), findsOneWidget, reason: label);
         expect(tester.getRect(find.text(label)).right, lessThanOrEqualTo(720), reason: label);
       }
@@ -269,6 +277,23 @@ void main() {
       api.listQueries.clear();
       await _tapVisible(tester, find.text('Tất cả'));
       expect(api.listQueries, [<String, dynamic>{}]);
+    });
+
+    testWidgets('nhóm đã có vận đơn mở từ tab Đã đóng để in nhãn', (tester) async {
+      final api = _FakeApi(group: _group('shipped'), plan: _plan('packed'));
+      await _pump(tester, const PackingQueueScreen(), api);
+      await _tapVisible(tester, find.text('Đã đóng · 1'));
+      await _tapVisible(tester, find.text('11112222'));
+      await _tapVisible(tester, find.widgetWithText(OutlinedButton, 'In vận đơn'));
+      expect(api.labelPath, '/documents/shipping-label/$_gid');
+      expect(find.text('Nhóm chưa có vận đơn.'), findsOneWidget);
+    });
+
+    testWidgets('nhóm mới đóng xong chờ điều phối tạo vận đơn', (tester) async {
+      final api = _FakeApi(group: _group('packed'), plan: _plan('packed'));
+      await _pump(tester, const PackingGroupScreen(groupId: _gid), api);
+      expect(find.text('Chờ điều phối tạo vận đơn để in nhãn.'), findsOneWidget);
+      expect(find.widgetWithText(OutlinedButton, 'In vận đơn'), findsNothing);
     });
 
     testWidgets('tìm mã không có ở đây thì hỏi BE', (tester) async {

@@ -91,7 +91,7 @@ Bản giả vẫn giữ để trình diễn khi không có BE và để kiểm t
 | Nhập / kiểm kê / chuyển ô | `ApiStockRepository` | `GET /warehouse/warehouses/:wid/bins/by-code/:code`, `POST …/sku-bin-assignments/:aid/restock`, `adjust`, `transfer` (kèm `client_event_id`) |
 | Hàng hoàn (kho) + duyệt hoàn (chủ shop) | `ApiReturnsRepository` | `GET /returns?status=`, `POST /returns/:id/receive`, `inspect` (ô nhập lại + mã thùng thu hồi + ảnh), `approve`, `reject` (gửi `expected_version`) |
 | Đóng gói | `ApiPackingRepository` | `GET /order-groups?fulfillment_status=&assigned_packer_id=`, `GET …/packing-plan`, `POST …/approve`, `reject`, `…/parcels/:no/scan`, `unscan`, `seal`, `…/report-issue` |
-| Giao hàng | `ApiShippingRepository` | `GET /order-groups?fulfillment_status=packed`, `/packing-plans/summary`, `/shipping/quote/:groupId`, `POST /shipments` (hãng hoặc shop tự giao + `shipper_id`), `/shipments/:id/deliver`, `fail`, `retry` |
+| Giao hàng | `ApiShippingRepository` | `GET /order-groups?fulfillment_status=packed`, `/packing-plans/summary`, `/shipping/quote/:groupId`, `POST /shipments` (Ahamove cho hỏa tốc, Tiki lấy tại kho, đơn thường chọn hãng/dịch vụ). Vận đơn cập nhật thủ công dùng `deliver`, `fail`, `retry`. |
 | Tổng quan / tra cứu đơn | `ApiOverviewRepository` | `GET /dashboard/summary` (hôm nay), `GET /order-groups?order_priority=express`, `GET /orders` (lọc trên máy) |
 | Ảnh bằng chứng | `ProofPhotoRepository` | `POST /proof-photos` |
 

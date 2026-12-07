@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:optipack_mobile/app/providers.dart';
 import 'package:optipack_mobile/app/theme.dart';
 import 'package:optipack_mobile/core/network/api_client.dart';
+import 'package:optipack_mobile/features/admin/shipping_admin_screen.dart';
 import 'package:optipack_mobile/features/auth/auth_controller.dart';
 import 'package:optipack_mobile/features/shipping/api_shipping_repository.dart';
 import 'package:optipack_mobile/features/shipping/handover_slip.dart';
@@ -25,6 +26,9 @@ class _FakeApi implements ApiClient {
   final posts = <String, Object?>{};
   bool express = false;
   String platform = 'lazada';
+  bool manual = false;
+  int shipmentReads = 0;
+  int groupReads = 0;
 
   Map<String, dynamic> get _group => {
         'id': _gid,
@@ -32,7 +36,7 @@ class _FakeApi implements ApiClient {
         'fulfillmentStatus': 'packed',
         'recipientNames': ['Khách A'],
         'orderPriority': express ? 'express' : 'normal',
-        'requiresSelfDelivery': express,
+        'requiresExpressCarrier': express,
       };
 
   static const _shipment = {
@@ -56,10 +60,25 @@ class _FakeApi implements ApiClient {
     ],
   };
 
+  Map<String, dynamic> get _currentShipment => manual
+      ? {
+          ..._shipment,
+          'status': 'out_for_delivery',
+          'carrierManaged': false,
+          'carrierCode': null,
+          'carrierName': null,
+          'recipientName': 'Khách A',
+          'recipientCodVnd': 250000,
+        }
+      : _shipment;
+
   @override
   Future<Object?> get(String path, {Map<String, dynamic>? query, bool public = false}) async {
     gets[path] = query;
-    if (path == '/order-groups') return [_group];
+    if (path == '/order-groups') {
+      groupReads++;
+      return [_group];
+    }
     if (path == '/order-groups/$_gid') return _group;
     if (path.endsWith('/packing-plan')) {
       return {
@@ -81,8 +100,11 @@ class _FakeApi implements ApiClient {
     if (path == '/packing-plans/summary') {
       return {'summaries': [{'orderGroupId': _gid, 'parcels': 1}], 'groups': []};
     }
-    if (path == '/shipments') return {'items': [_shipment], 'total': 1};
-    if (path == '/shipments/s1') return _shipment;
+    if (path == '/shipments') {
+      shipmentReads++;
+      return {'items': [_currentShipment], 'total': 1};
+    }
+    if (path == '/shipments/s1') return _currentShipment;
     if (path == '/shipments/s1/events') {
       return [
         {'id': 'e1', 'eventType': 'carrier_booked', 'actorId': 'system', 'occurredAt': '2026-11-22T14:33:00.000Z'},
@@ -112,12 +134,8 @@ class _FakeApi implements ApiClient {
     }
     if (path == '/shipping/carriers') {
       return [
+        {'code': 'AHAMOVE', 'name': 'Ahamove', 'services': [{'code': 'BIKE', 'name': 'Xe máy'}]},
         {'code': 'GHN', 'name': 'GHN', 'services': [{'code': 'LIGHT', 'name': 'Hàng nhẹ'}]},
-      ];
-    }
-    if (path == '/shipments/shippers') {
-      return [
-        {'id': 'u9', 'name': 'Anh Shipper', 'phone': '0900000000'},
       ];
     }
     throw StateError('không mong gọi $path');
@@ -126,6 +144,9 @@ class _FakeApi implements ApiClient {
   @override
   Future<Object?> post(String path, {Object? body, bool public = false, Map<String, dynamic>? query}) async {
     posts[path] = body;
+    if (path == '/shipments/s1/deliver') {
+      return {..._currentShipment, 'status': 'delivered', 'version': 3, 'recipientName': null, 'recipientCodVnd': 0};
+    }
     return _shipment;
   }
 
@@ -164,6 +185,7 @@ void main() {
     expect(find.text('Chờ giao 1'), findsOneWidget);
     expect(find.text('Chờ hãng lấy 1'), findsOneWidget);
     expect(find.text('Đã huỷ 0'), findsOneWidget);
+    expect(find.text('Của tôi'), findsNothing);
     expect(find.text('SHP-261122-967692'), findsNothing);
 
     await tester.enterText(find.byType(TextField).first, 'shp-261122');
@@ -193,20 +215,43 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Đơn hỏa tốc: bắt chọn người giao, chỉ gửi shipper_id', (tester) async {
+  testWidgets('Đơn hỏa tốc: để BE chọn Ahamove và không hiện nút gộp chuyến', (tester) async {
     final api = await _pump(tester, const ShippingScreen(), api: _FakeApi()..express = true);
+    expect(find.text('Chọn giao chung chuyến'), findsNothing);
     await _tapVisible(tester, find.widgetWithText(FilledButton, 'Tạo vận đơn'));
 
-    FilledButton submit() => tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Tạo vận đơn').last);
-    expect(submit().onPressed, isNull);
-    await _tapVisible(tester, find.byType(DropdownButtonFormField<String>));
-    await tester.tap(find.textContaining('Anh Shipper').last);
-    await tester.pumpAndSettle();
+    expect(find.textContaining('Ahamove giao đơn hỏa tốc'), findsOneWidget);
     await _tapVisible(tester, find.widgetWithText(FilledButton, 'Tạo vận đơn').last);
 
-    expect(api.posts['/shipments'], {'order_group_id': _gid, 'shipper_id': 'u9'});
+    expect(api.posts['/shipments'], {'order_group_id': _gid});
+    expect(api.gets.containsKey('/shipments/shippers'), isFalse);
     expect(api.gets.containsKey('/shipping/quote/$_gid'), isFalse);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Admin dùng cùng luồng Ahamove với Điều phối', (tester) async {
+    final api = await _pump(tester, const ShippingAdminScreen(), api: _FakeApi()..express = true);
+    await _tapVisible(tester, find.text('Chờ tạo vận đơn'));
+    expect(find.text('Hỏa tốc · Ahamove'), findsOneWidget);
+    expect(find.byType(Checkbox), findsNothing);
+    await _tapVisible(tester, find.text(_gid.substring(_gid.length - 10)));
+    await _tapVisible(tester, find.widgetWithText(FilledButton, 'Tạo vận đơn'));
+    expect(api.posts['/shipments'], {'order_group_id': _gid});
+  });
+
+  testWidgets('Giao thành công dùng phản hồi API, giữ tên người nhận và không tải lại hai danh sách', (tester) async {
+    final api = await _pump(tester, const ShippingScreen(), api: _FakeApi()..manual = true);
+    await _tapVisible(tester, find.text('Đang giao 1'));
+    await _tapVisible(tester, find.widgetWithText(FilledButton, 'Đã giao'));
+    expect(find.textContaining('Nhãn hỏng'), findsNothing);
+    expect(find.textContaining('Ảnh giao hàng (0/3) — không bắt buộc'), findsOneWidget);
+    await _tapVisible(tester, find.widgetWithText(FilledButton, 'Xác nhận đã giao'));
+    expect(api.posts['/shipments/s1/deliver'], {'expected_version': 2});
+    expect(api.shipmentReads, 1);
+    expect(api.groupReads, 1);
+    expect(find.text('Đã giao 1'), findsOneWidget);
+    expect(find.textContaining('Khách A · Thu 250.000 đ'), findsOneWidget);
+    expect(find.text('SHP-261122-967692'), findsOneWidget);
   });
 
   testWidgets('Đơn Tiki: không báo giá, tạo vận đơn chỉ gửi mã nhóm', (tester) async {
@@ -234,12 +279,13 @@ void main() {
     await see(find.text('RMA-1'));
     expect(find.text('RMA-2'), findsNothing, reason: 'phiếu của nhóm khác');
     await see(find.textContaining('Chưa tạo được vận đơn cho kiện 2: Sai phường'));
-    for (final label in ['Mô phỏng', 'Đồng bộ', 'Nhãn hãng', 'Tạo lại ở hãng', 'Huỷ ở hãng']) {
+    for (final label in ['Mô phỏng', 'Đồng bộ', 'Tạo lại ở hãng', 'Huỷ ở hãng']) {
       await see(find.text(label));
     }
     await see(find.text('Đã tạo vận đơn ở hãng'));
-    await see(find.text('Nhãn PDF'));
-    expect(find.text('Hẹn lấy hàng'), findsOneWidget, reason: 'chưa gán người giao, chưa kết thúc');
+    await see(find.text('Hẹn lấy hàng'));
+    expect(find.text('Nhãn PDF'), findsNothing);
+    expect(find.text('Nhãn hãng'), findsNothing);
     expect(find.text('Phiếu đóng gói'), findsNothing, reason: 'BE không cho Điều phối in');
     expect(tester.takeException(), isNull);
   });
@@ -310,9 +356,6 @@ void main() {
     expect(boxComparisonLines({'parcels': [{'parcelNo': 1, 'current': {'boxCode': 'M'}, 'best': {'boxCode': 'S'}, 'savingVnd': 2000}]}).first,
         'Kiện 1: đang M, rẻ nhất S (−2.000 đ)');
 
-    const mine = ShipmentView(id: 'a', code: 'c', groupShortId: 'g', recipientName: 'r', status: ShipmentStatus.outForDelivery, carrierName: 'x', trackingCode: 't', shipperId: 'u1');
-    expect(mine.actionsAllowedFor('u1', isAdmin: false), isTrue);
-    expect(mine.actionsAllowedFor('u2', isAdmin: false), isFalse);
-    expect(mine.actionsAllowedFor('u2', isAdmin: true), isTrue);
+    expect(carrierServices([{'code': 'AHAMOVE', 'services': [{'code': 'BIKE'}]}]), isEmpty);
   });
 }
