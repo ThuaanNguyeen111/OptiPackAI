@@ -249,35 +249,51 @@ export class ReceiptOcrService {
     ev: SupplierReceiptEvidenceDto,
   ): Promise<{ fields: MaterialIntakeFields; mismatch: ReceiptOcrCheck | null }> {
     const photos = requireMaterialPhotos(ev.document_photo_urls);
-    const photoCheck = await this.checkPhotos(photos);
     const ocr = await this.resolveChecks(ev.ocr_scan_id, photos, [
       { lineIndex: 0, label: code, quantity, ocrLineIndex: ev.ocr_line_index, mismatchReason: reasonText(MISMATCH_REASONS, ev.mismatch_reason_code, ev.mismatch_reason_note) ?? undefined },
     ]);
-    const fields = materialIntakeFields(photos, ev.supplier, ocr, photoCheck.suspect, ev.supplier_document_no);
-    await this.assertMaterialDocumentUnused(fields);
+    const base = materialIntakeFields(photos, ev.supplier, ocr, false, ev.supplier_document_no);
+    await this.assertMaterialDocumentUnused(base, code);
+    // 07/12/2026 — phiếu NCC nhiều dòng, vật tư nhập TỪNG mã: ảnh của cùng phiếu (cùng NCC + số) đã dùng cho mã KHÁC
+    // thì dùng lại được, không bị chặn "ảnh đã dùng". VD PX-0456 có thùng M + thùng L: nhập M rồi nhập L với cùng ảnh → được.
+    const shared = new Set(await this.sameSlipPhotos(base, code, photos));
+    const photoCheck = await this.checkPhotos(photos.filter((u) => !shared.has(u)));
+    const fields = { ...base, photo_suspect: photoCheck.suspect };
     return { fields, mismatch: ocr.status === 'mismatch' ? (ocr.checks[0] ?? null) : null };
   }
 
   /**
-   * 07/12/2026 (10.6) — số phiếu NCC vật tư (gõ tay, không bắt buộc): cùng NCC + cùng số đã nhập vật tư → 409.
+   * 07/12/2026 (10.6, sửa 07/12 chiều) — số phiếu NCC vật tư (gõ tay, không bắt buộc): cùng NCC + cùng số + CÙNG MÃ vật tư
+   * đã nhập → 409. Cùng phiếu nhưng mã khác (phiếu nhiều dòng, nhập từng mã) thì cho.
    * Chỉ so trong các lần nhập vật tư (không chung với phiếu nhập hàng bán); không kiểm số AI đọc.
-   * VD tuần trước nhập 100 thùng theo phiếu PX-0456 của Bao Bì SG; nay gõ lại PX-0456 → "Phiếu này đã nhập ngày …".
+   * VD phiếu PX-0456 của Bao Bì SG có thùng M + thùng L: nhập M, nhập L → được; nhập M lần 2 → "Phiếu này đã nhập ngày …".
    * shortcut: không có unique index — 2 lần lưu cùng phiếu trong cùng tích tắc có thể cùng qua (giống kiểm ảnh).
    */
-  private async assertMaterialDocumentUnused(fields: MaterialIntakeFields): Promise<void> {
+  private async assertMaterialDocumentUnused(fields: MaterialIntakeFields, code: string): Promise<void> {
     if (!fields.supplier_document_key || !this.materialMovementModel) return;
     const existing = await this.materialMovementModel
-      .findOne({ type: 'purchase', supplier_document_key: fields.supplier_document_key })
+      .findOne({ type: 'purchase', supplier_document_key: fields.supplier_document_key, material_code: code })
       .select('material_code created_at')
       .lean();
     if (!existing) return;
     const at = new Date(existing.created_at).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
     throw new AppException(
       E.MATERIAL_DOCUMENT_REUSED,
-      `Phiếu ${fields.supplier_document_no ?? ''}${fields.supplier ? ` của ${fields.supplier}` : ''} đã nhập ngày ${at} (vật tư ${existing.material_code}) — mỗi phiếu chỉ nhập 1 lần.`,
+      `Phiếu ${fields.supplier_document_no ?? ''}${fields.supplier ? ` của ${fields.supplier}` : ''} đã nhập ${existing.material_code} ngày ${at} — mỗi mã trên 1 phiếu chỉ nhập 1 lần.`,
       HttpStatus.CONFLICT,
       { documentNo: fields.supplier_document_no, supplier: fields.supplier, existingMaterialCode: existing.material_code, existingAt: existing.created_at },
     );
+  }
+
+  /** Ảnh (trong `photos`) đã dùng cho lần nhập vật tư MÃ KHÁC của cùng phiếu (cùng NCC + số phiếu). */
+  private async sameSlipPhotos(fields: MaterialIntakeFields, code: string, photos: string[]): Promise<string[]> {
+    if (!fields.supplier_document_key || !this.materialMovementModel || photos.length === 0) return [];
+    const rows = await this.materialMovementModel
+      .find({ type: 'purchase', supplier_document_key: fields.supplier_document_key, material_code: { $ne: code }, document_photo_urls: { $in: photos } })
+      .select('document_photo_urls')
+      .lean();
+    const used = new Set(rows.flatMap((r) => r.document_photo_urls));
+    return photos.filter((u) => used.has(u));
   }
 
   /**
@@ -287,7 +303,9 @@ export class ReceiptOcrService {
    */
   async afterMaterialIntake(code: string, fields: MaterialIntakeFields): Promise<void> {
     try {
-      await this.markPhotosUsed(fields.document_photo_urls, { kind: 'material_intake', ref: code });
+      // ảnh đã gắn cho mã khác của cùng phiếu thì giữ nguyên lần gắn cũ, chỉ gắn ảnh mới
+      const shared = new Set(await this.sameSlipPhotos(fields, code, fields.document_photo_urls));
+      await this.markPhotosUsed(fields.document_photo_urls.filter((u) => !shared.has(u)), { kind: 'material_intake', ref: code });
     } catch (error: unknown) {
       this.logger.warn(`Ảnh phiếu nhập vật tư ${code} trùng lần nhập khác (lưu cùng lúc): ${error instanceof Error ? error.message : String(error)}`);
     }
