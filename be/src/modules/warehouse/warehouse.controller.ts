@@ -106,7 +106,7 @@ interface StockReceiptResponse {
   photoSuspect: boolean;
   ocrStatus: OcrStatus;
   ocr: { model: string; readAt: Date; supplier: string | null; documentDate: string | null; documentNo: string | null; lines: { index: number; text: string; code: string | null; quantity: number; unit: string | null }[] } | null;
-  ocrChecks: { lineIndex: number; label: string; ocrLineIndex: number; ocrText: string; ocrQuantity: number; quantity: number; mismatchReason: string | null; codeMismatch: boolean }[];
+  ocrChecks: { lineIndex: number; lineIndexes: number[]; label: string; ocrLineIndex: number; ocrText: string; ocrQuantity: number; quantity: number; mismatchReason: string | null; codeMismatch: boolean }[];
   ocrExtraLineIndexes: number[];
   ocrPartialReason: string | null;
   noPhotoReason: string | null;
@@ -174,6 +174,7 @@ function toReceiptResponse(doc: StockReceiptDocument): StockReceiptResponse {
       : null,
     ocrChecks: doc.ocr_checks.map((c) => ({
       lineIndex: c.line_index,
+      lineIndexes: c.line_indexes ?? [c.line_index], // 07/12/2026 — 1 dòng phiếu chia nhiều ô
       label: c.label,
       ocrLineIndex: c.ocr_line_index,
       ocrText: c.ocr_text,

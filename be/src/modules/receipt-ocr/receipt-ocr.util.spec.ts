@@ -42,8 +42,8 @@ describe('receipt-ocr.util', () => {
       ok: true,
       status: 'mismatch',
       checks: [
-        { line_index: 0, label: 'A', ocr_line_index: 0, ocr_text: 'Áo thun đỏ M', ocr_quantity: 50, quantity: 48, mismatch_reason: 'NCC giao thiếu', code_mismatch: true },
-        { line_index: 1, label: 'B', ocr_line_index: 1, ocr_text: 'Quần', ocr_quantity: 10, quantity: 10, mismatch_reason: null, code_mismatch: false },
+        { line_index: 0, line_indexes: [0], label: 'A', ocr_line_index: 0, ocr_text: 'Áo thun đỏ M', ocr_quantity: 50, quantity: 48, mismatch_reason: 'NCC giao thiếu', code_mismatch: true },
+        { line_index: 1, line_indexes: [1], label: 'B', ocr_line_index: 1, ocr_text: 'Quần', ocr_quantity: 10, quantity: 10, mismatch_reason: null, code_mismatch: false },
       ],
       extraOcrLines: [],
       unlinkedLines: [],
@@ -64,7 +64,26 @@ describe('receipt-ocr.util', () => {
     expect(checkAgainstScan(lines, one)).toMatchObject({ ok: true, status: 'matched' }); // vật tư: không bật fullCoverage
   });
 
-  it('lệch không lý do / dòng phiếu ngoài phạm vi / 2 dòng cùng 1 dòng phiếu / thiếu scan → lỗi', () => {
+  // 07/12/2026 — 1 dòng phiếu chia ra nhiều ô: các dòng CÙNG mã gắn chung 1 dòng phiếu, so theo TỔNG.
+  it('1 dòng phiếu 50 cất 3 ô 20/20/10 → khớp; 20/20/5 = 45 → bắt 1 lý do cho cả nhóm, ghi ở dòng nào cũng được', () => {
+    const split = (q3: number, reason?: string): Parameters<typeof checkAgainstScan>[1] => [
+      { lineIndex: 0, label: 'A', quantity: 20, ocrLineIndex: 0 },
+      { lineIndex: 1, label: 'A', quantity: 20, ocrLineIndex: 0 },
+      { lineIndex: 2, label: 'a', quantity: q3, ocrLineIndex: 0, mismatchReason: reason },
+    ];
+    expect(checkAgainstScan(lines, split(10), { fullCoverage: true, partialReason: 'x' })).toMatchObject({
+      ok: true, status: 'partial', unlinkedLines: [], checks: [{ line_index: 0, line_indexes: [0, 1, 2], quantity: 50, ocr_quantity: 50, mismatch_reason: null }],
+    });
+    expect(checkAgainstScan(lines, split(10))).toMatchObject({ ok: true, status: 'matched' });
+    expect(checkAgainstScan(lines, split(5))).toEqual({
+      ok: false, problem: { kind: 'reason_required', lineIndex: 0, label: 'A', ocrQuantity: 50, quantity: 45 },
+    });
+    expect(checkAgainstScan(lines, split(5, 'NCC giao thiếu'))).toMatchObject({
+      ok: true, status: 'mismatch', checks: [{ quantity: 45, mismatch_reason: 'NCC giao thiếu' }],
+    });
+  });
+
+  it('lệch không lý do / dòng phiếu ngoài phạm vi / 2 dòng KHÁC MÃ cùng 1 dòng phiếu / thiếu scan → lỗi', () => {
     expect(checkAgainstScan(lines, [{ lineIndex: 2, label: 'A', quantity: 48, ocrLineIndex: 0, mismatchReason: '  ' }])).toEqual({
       ok: false,
       problem: { kind: 'reason_required', lineIndex: 2, label: 'A', ocrQuantity: 50, quantity: 48 },

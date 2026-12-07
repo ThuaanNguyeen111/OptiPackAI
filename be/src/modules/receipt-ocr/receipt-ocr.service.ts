@@ -219,7 +219,7 @@ export class ReceiptOcrService {
           ? `Dòng ${line}: có ocr_line_index nhưng thiếu ocr_scan_id.`
           : p.kind === 'out_of_range'
             ? `Dòng ${line}: phiếu không có dòng số ${String(p.ocrLineIndex + 1)}.`
-            : `Dòng ${line}: dòng phiếu số ${String(p.ocrLineIndex + 1)} đã gắn với dòng khác.`;
+            : `Dòng ${line}: dòng phiếu số ${String(p.ocrLineIndex + 1)} đã gắn với dòng của mã khác — chỉ các dòng cùng mã (chia ra nhiều ô) mới gắn chung 1 dòng phiếu.`;
       throw new AppException(E.OCR_LINE_INVALID, message, HttpStatus.BAD_REQUEST, { ...p });
     }
     return {
