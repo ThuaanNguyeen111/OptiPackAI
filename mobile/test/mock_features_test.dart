@@ -146,10 +146,11 @@ void main() {
 
     test('tạo vận đơn đưa nhóm ra khỏi danh sách chờ giao', () async {
       final repo = MockShippingRepository();
-      final v = await repo.create('sg1', 'GHN');
-      expect(v.status, ShipmentStatus.outForDelivery);
+      final v = await repo.create('sg1', null);
+      expect(v.status, ShipmentStatus.awaitingPickup);
+      expect(v.carrierName, 'AHAMOVE');
       expect((await repo.readyToShip()).any((g) => g.id == 'sg1'), isFalse);
-      await expectLater(repo.create('sg1', 'GHN'), throwsA(isA<ShippingException>()));
+      await expectLater(repo.create('sg1', null), throwsA(isA<ShippingException>()));
     });
 
     test('đã giao thì không giao / thất bại lần nữa', () async {

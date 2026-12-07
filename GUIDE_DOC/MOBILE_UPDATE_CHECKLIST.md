@@ -30,7 +30,7 @@
 | 9 | Packaging Staff — Hàng đợi, xem kế hoạch (2D theo lớp), chấp nhận / từ chối | 5.1 | 2 | ✅ Đã làm — hàng đợi, kế hoạch 2D theo lớp, chấp nhận / từ chối. Có thêm nút xem 3D bằng WebView (mục 9h, ngoài phạm vi ban đầu) |
 | 10 | Packaging Staff — Phiên đóng gói: quét món, niêm phong + nhập cân, báo lỗi kiện | 5.2 | 2 | ✅ Đã làm — quét, gỡ quét, niêm phong + cân, báo lỗi kiện (mới có hướng xử lý "lấy món thay", chưa có "trả về lấy hàng"). 13/11: niêm phong gửi **ảnh niêm phong** (`photo_urls`, theo cài đặt `require_seal_photo`) |
 | 11 | Thông báo: chuông + số chưa đọc + push FCM (đăng ký máy, mở đúng màn khi bấm) | 6, 9b | 2 | ✅ **Đã làm** (15/11) — chuông, số chưa đọc, danh sách, đánh dấu đã đọc, push FCM, tự làm mới số chưa đọc khi mở lại app |
-| 12 | Shipping Coordinator — Kiện đã đóng, tạo vận đơn, mở nhãn PDF, giao thành công / thất bại / giao lại | 7 | 4 | ✅ **Đã làm** (15/11) — hàng chờ, báo giá, tạo vận đơn, giao thành công / thất bại / giao lại, mở nhãn PDF (in qua gói `printing`) |
+| 12 | Shipping Coordinator — Kiện đã đóng, tạo vận đơn, giao thành công / thất bại / giao lại | 7 | 4 | Flutter dùng chung luồng Ahamove/GHN/Tiki cho Điều phối và Admin (AOFP-418). In nhãn tại Đóng gói (mục 8b). |
 | 13 | Store Owner — Tổng quan, đánh dấu Hỏa Tốc, duyệt hàng hoàn, tra cứu đơn | 8 | 4 | ✅ **Đã làm** (15/11) — tổng quan, duyệt / từ chối hoàn, tra cứu đơn, chi tiết đơn, bật / tắt Hỏa Tốc (`PATCH /order-groups/:id/priority`) |
 | 14 | Hỗ trợ máy quét cầm tay / Bluetooth (nhận mã như bàn phím) bên cạnh camera | 4.2 | 1 | 🟡 **Làm một phần** — màn lấy hàng và phiên đóng gói đã có ô nhập luôn được focus cho máy quét; màn nhập kho cũng đã thêm (15/11); màn hoàn hàng chưa |
 
@@ -145,18 +145,11 @@ Danh sách nhóm đơn và thông báo gọi `limit` 20–30, cuộn thêm bằn
 
 ## 7. Shipping Coordinator (đợt 4, dòng 12)
 
-> ⚠ **01/12/2026 — bỏ shop tự giao, hỏa tốc giao qua Ahamove (AOFP-381 → 383). App Flutter đang gọi các chỗ đã bỏ → lỗi:**
-> - `shipping_admin_screen.dart`, `create_shipment_sheet.dart`, `api_shipping_repository.dart`: bỏ `GET /shipments/shippers` (route đã bỏ), bỏ `shipper_id` khi `POST /shipments` (gửi → 400) và bộ lọc "Của tôi" `GET /shipments?shipper_id=me` (→ 400). Nhóm hỏa tốc: không chọn hãng = BE tự chọn AHAMOVE; nhóm thường: **bắt chọn hãng** (thiếu → 400 `SHP_CARRIER_REQUIRED`), trừ nhóm Tiki.
-> - Đổi `requiresSelfDelivery` → `requiresExpressCarrier` (`order_groups_screen.dart`, `packing_group_screen.dart`, `shipping_admin_screen.dart`, `api_shipping_repository.dart`); nhãn "Shop tự giao (hỏa tốc)" → "Hỏa tốc — Ahamove".
-> - Giao thành công: bỏ `scanned_code` / `scan_skipped_reason` (gửi → 400), ảnh không bắt buộc; bỏ kiểm "chỉ shipper được giao". `shipperName` / `shipperPhone` giờ là tài xế Ahamove.
-> - 02/12/2026 (AOFP-385): hãng mẫu `SAMPLE-EXPRESS` / `SAMPLE-ECONOMY` đã bỏ — `shipping_repository.dart` dòng 368–369 (báo giá giả) đổi sang `GHN` + `AHAMOVE` (dịch vụ `BIKE`, chỉ hiện cho nhóm hỏa tốc).
-> - Mã lỗi mới / đã bỏ: xem `FE_UPDATE_CHECKLIST.md` mục 26.6. Các dòng bên dưới về shipper, ảnh bắt buộc, quét nhãn là **cũ**.
-
 - Kiện đã đóng: `GET /order-groups?fulfillment_status=packed`.
-- 🆕 "Việc của tôi" của shipper: `GET /shipments?shipper_id=me&status=out_for_delivery&limit=20`; trang kế: thêm `before=<updatedAt của vận đơn cuối>` (BE xong 10/11/2026).
-- Tạo vận đơn: `POST /shipments`. Nhãn PDF: mở link nhãn để in bằng máy in Bluetooth hoặc gửi sang máy tính.
-- Giao Hỏa Tốc: `POST /shipments/:id/deliver` · `/fail` (chọn lý do từ `GET /shipments/reason-codes`) · `/retry`. Vận đơn có shipper thì chỉ shipper đó (hoặc Admin) bấm được (403 `SHP_NOT_ASSIGNED_SHIPPER`).
-- Ảnh bằng chứng giao hàng (mục 9a): vận đơn **shop tự giao** (không có hãng, gồm Hỏa Tốc) bấm "Giao thành công" **bắt buộc chụp ≥ 1 ảnh** (thiếu → 400 `SHP_PROOF_PHOTO_REQUIRED`). Giao thất bại: bắt chọn lý do, ảnh không bắt buộc.
+- Tạo vận đơn: `POST /shipments`. Với `requiresExpressCarrier`, BE tự chọn Ahamove. Tiki lấy tại kho. Nhóm thường chọn hãng và dịch vụ từ báo giá. Chuyến gộp dành cho các nhóm thường cùng người nhận.
+- Vận đơn GHN/Ahamove do hãng cập nhật. Điều phối/Admin ghi nhận bằng `POST /shipments/:id/deliver|fail|retry` cho vận đơn cập nhật thủ công. Ảnh bằng chứng tùy chọn.
+- Mã nhãn và mã vận đơn dùng để tìm kiếm trong hàng đợi. Khi ghi nhận giao thành công, app dùng phản hồi API để cập nhật vận đơn trong danh sách.
+- Dữ liệu mẫu Flutter dùng GHN/Ahamove thay hai hãng mẫu cũ. Môi trường có hãng mẫu cũ dùng quy trình AOFP-385 trong `AHAMOVE_INTEGRATION_GUIDE.md`.
 - **Không gọi** các route cũ `/order-groups/:id/fulfillment/ship|deliver|return` (đã đánh dấu LEGACY).
 
 ## 8. Store Owner (đợt 4, dòng 13)
@@ -169,8 +162,8 @@ Danh sách nhóm đơn và thông báo gọi `limit` 20–30, cuộn thêm bằn
 ## 8b. 🆕 05/12/2026 — In vận đơn chuyển sang Đóng gói (AOFP-411)
 
 - BE: `GET /documents/shipping-label/:groupId` và `GET /shipments/:id/carrier/label` chỉ còn **Packaging Staff + Admin** (role khác → 403).
-- Bỏ nút in nhãn ở các màn giao hàng: `shipping_screen.dart` (~dòng 291), `shipment_detail_screen.dart` (~dòng 185, 320), `shipping_admin_screen.dart` (~dòng 186, 240), `api_shipping_repository.dart` (~dòng 254).
-- Thêm nút **"In vận đơn"** vào màn đóng gói (`packing_group_screen.dart` / `packing_session_panel.dart`) khi nhóm đã có vận đơn: `GET /documents/shipping-label/:groupId` → PDF (dùng lại `printPdf`). Chưa có vận đơn → hiện "Chờ điều phối tạo vận đơn".
+- Flutter: Packaging Staff/Admin mở **Đóng gói → Đã đóng** để in nhãn PDF sau khi nhóm chuyển sang `shipped`. Nhóm `packed` hiện lời nhắc chờ điều phối tạo vận đơn.
+- Màn Giao hàng giữ phiếu bàn giao và bảng kê chuyến. Nhãn do Tiki cấp có ở chi tiết đơn Tiki.
 
 ## 8c. 🆕 06/12/2026 — Kho: số phiếu NCC, trần sức chứa, nhập vào ô trống, khu dự trữ, bổ sung hàng
 
@@ -191,9 +184,8 @@ BE: `API_LIST.md` mục 36 (chi tiết màn web ở `FE_UPDATE_CHECKLIST.md` m�
 | Việc | Ảnh hưởng mobile | Trạng thái |
 |---|---|---|
 | Đăng ký thiết bị + push FCM trong `NotificationsService.notify()` | Báo đẩy cho mọi role | ☑ BE xong 10/11/2026 (mục 9b) — chạy thật khi có project Firebase |
-| Lọc vận đơn theo shipper | "Việc của tôi" của shipper (mục 7) | ☑ BE xong 10/11/2026 |
 | Đăng nhập Google cho mobile (`POST /auth/google/mobile` nhận `id_token`) | Nút Google trên màn đăng nhập | ☑ BE xong 11/11/2026 (mục 9d) — cần OAuth client Android + SHA-1 |
-| Upload ảnh bằng chứng (giao Hỏa Tốc, kiểm hàng hoàn, báo lỗi kiện) | Các nút chụp ảnh ở mục 4.5, 5.2, 7 | ☑ BE xong 10/11/2026 (mục 9a) |
+| Upload ảnh bằng chứng (cập nhật giao thủ công, kiểm hàng hoàn, báo lỗi kiện) | Các nút chụp ảnh ở mục 4.5, 5.2, 7 | ☑ BE xong 10/11/2026 (mục 9a) |
 | Giới hạn gọi API theo user thay vì theo IP | Mỗi người đăng nhập có 600 lần/phút riêng | ☑ BE xong 09/11/2026 |
 | `GET /health` | App kiểm tra server sống / MongoDB, Redis lỗi (200 hoặc 503) | ☑ BE xong 09/11/2026 |
 | Tìm đơn theo mã / tên người nhận | Bỏ tải 100 đơn rồi lọc trên máy: gọi `GET /orders?q=<chuỗi>` (mã đơn sàn / số đơn khớp từ đầu, tên người nhận chứa chuỗi, không phân biệt hoa thường; phải gõ đúng dấu tiếng Việt; dùng chung `before`/`limit`) | ☑ BE xong 16/11/2026 |
@@ -219,7 +211,7 @@ Chi tiết và mã lỗi: `API_LIST.md` mục 30. Link ảnh là link Cloudinary
 - Kho / hoàn hàng / đóng gói dùng kho đầu tiên đang hoạt động (`GET /warehouse/warehouses`), giống màn lấy hàng.
 - Kiểm hàng hoàn: dòng "Nhập lại kho" phải nhập / quét **ô nhập lại**; thu hồi thùng phải nhập **mã thùng** (BE bắt buộc cả hai).
 - Báo lỗi kiện gửi `resolution: replace` (lấy món thay trên kệ); chưa có lựa chọn "trả về lấy hàng".
-- Giao hàng: đơn Hỏa Tốc chỉ có "Shop tự giao" (người tạo vận đơn là shipper); vận đơn GHN chỉ xem, trạng thái do hãng cập nhật.
+- Giao hàng: Ahamove/GHN cập nhật trạng thái vận đơn. Vận đơn cập nhật thủ công có thể đính kèm ảnh (mục 7).
 - Tra cứu đơn của chủ shop lọc 100 đơn mới nhất trên máy (BE chưa có tìm kiếm theo chữ).
 - Lỗi tải hiện câu của BE + nút "Thử lại" (mất mạng / không có quyền có biểu tượng riêng).
 

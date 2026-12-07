@@ -10,6 +10,9 @@ import '../../shared/admin_kit.dart';
 import '../../shared/status_colors.dart';
 import '../../shared/widgets.dart';
 import '../history/history_screen.dart';
+import '../shipping/api_shipping_repository.dart';
+import '../shipping/create_shipment_sheet.dart';
+import '../shipping/shipping_repository.dart';
 import '../shipping/shipping_tools.dart';
 
 const _statusLabels = {
@@ -25,7 +28,7 @@ const _statusLabels = {
 
 enum _Tab { shipments, ready, carriers }
 
-/// Vận chuyển (quản lý): chọn shipper, chuyến gộp, thao tác với GHN, địa chỉ, hãng và người gửi.
+/// Vận chuyển (quản lý): tạo vận đơn, chuyến gộp, thao tác với hãng và cài đặt người gửi.
 class ShippingAdminScreen extends ConsumerStatefulWidget {
   const ShippingAdminScreen({super.key, this.openCarriers = false});
 
@@ -66,79 +69,18 @@ class _ShippingAdminScreenState extends ConsumerState<ShippingAdminScreen> {
     }
   }
 
-  /// Dịch vụ của các hãng đang bật, khóa dạng `HÃNG|DỊCHVỤ`.
-  Future<Map<String, String>> _services() async {
-    var out = <String, String>{};
-    await runAction(context, () async {
-      out = {
-        for (final c in rowsOf(await _api.get('/shipping/carriers'), 'carriers'))
-          if (c['isActive'] != false && c['is_active'] != false)
-            for (final s in rowsOf(c['services'])) '${c['code']}|${s['code']}': '${c['name']} · ${s['name']}',
-      };
-    });
-    return out;
-  }
-
-  // ---- Tạo vận đơn ----
-
-  Future<void> _create(Map<String, dynamic> group) async {
-    final self = group['requiresSelfDelivery'] == true;
-    var options = <String, String>{};
-    if (self) {
-      await runAction(context, () async {
-        options = {
-          for (final s in rowsOf(await _api.get('/shipments/shippers')))
-            pickString(s, ['id', 'staffId', 'userId']): pickString(s, ['name', 'fullName']),
-        };
-      });
-    } else {
-      options = await _services();
+  Future<void> _create(ShipGroup group) async {
+    if (await showCreateShipmentSheet(context, group) == true && mounted) {
+      setState(() => _selected.remove(group.id));
+      await _reload();
     }
-    if (!mounted) return;
-    final v = await showFormSheet(context, title: 'Tạo vận đơn', submitLabel: 'Tạo', fields: [
-      FormFieldSpec('choice', self ? 'Người giao (shipper)' : 'Hãng & dịch vụ',
-          type: FieldType.choice, required: self, options: options),
-      if (!self) ...const [
-        FormFieldSpec('street', 'Sửa số nhà / đường (nếu cần)'),
-        FormFieldSpec('ward_name', 'Sửa phường'),
-        FormFieldSpec('province_name', 'Sửa tỉnh / thành'),
-        FormFieldSpec('phone', 'Sửa số điện thoại'),
-      ],
-      const FormFieldSpec('note', 'Ghi chú'),
-    ]);
-    if (v == null || !mounted) return;
-    final choice = v.remove('choice') as String?;
-    final note = v.remove('note');
-    final parts = choice?.split('|') ?? const <String>[];
-    await _run(
-        () => _api.post('/shipments', body: {
-              'order_group_id': group['id'],
-              'note': ?note,
-              if (self) 'shipper_id': choice,
-              if (!self && parts.length == 2) ...{'carrier_code': parts[0], 'service_code': parts[1]},
-              if (!self && v.isNotEmpty) 'to_location': v,
-            }),
-        'Đã tạo vận đơn.');
   }
 
-  Future<void> _createBatch() async {
-    final options = await _services();
-    if (!mounted) return;
-    final v = await showFormSheet(context,
-        title: 'Tạo chuyến ${_selected.length} nhóm',
-        note: 'Các nhóm phải cùng người nhận (hoặc đã liên kết).',
-        submitLabel: 'Tạo chuyến',
-        fields: [
-          FormFieldSpec('choice', 'Hãng & dịch vụ', type: FieldType.choice, required: true, options: options),
-          const FormFieldSpec('note', 'Ghi chú'),
-        ]);
-    if (v == null || !mounted) return;
-    final parts = (v.remove('choice') as String).split('|');
-    await _run(
-        () => _api.post('/shipments/batch',
-            body: {...v, 'order_group_ids': _selected.toList(), 'carrier_code': parts[0], 'service_code': parts[1]}),
-        'Đã tạo chuyến.');
-    if (mounted) setState(_selected.clear);
+  Future<void> _createBatch(List<String> ids) async {
+    if (await createShipmentBatch(context, _api, ids) && mounted) {
+      setState(_selected.clear);
+      await _reload();
+    }
   }
 
   // ---- Một vận đơn ----
@@ -179,17 +121,6 @@ class _ShippingAdminScreenState extends ConsumerState<ShippingAdminScreen> {
     ]);
     if (v == null || !mounted) return;
     await _run(() => _api.post('/shipments/$id/carrier/simulate', body: v), 'Đã cập nhật trạng thái.');
-  }
-
-  Future<void> _carrierLabel(String id) async {
-    Map<String, dynamic>? res;
-    await runAction(context, () async => res = asMap(await _api.get('/shipments/$id/carrier/label')));
-    if (res == null || !mounted) return;
-    final text = res!.values.whereType<String>().where((s) => s.startsWith('http')).join('\n');
-    await showSecret(context,
-        title: 'Nhãn của hãng',
-        value: text.isEmpty ? '$res' : text,
-        note: 'Mở liên kết trên trình duyệt để in (hết hạn sau khoảng 25 phút).');
   }
 
   Future<void> _events(String id) => openPage(
@@ -235,10 +166,8 @@ class _ShippingAdminScreenState extends ConsumerState<ShippingAdminScreen> {
         CardAction('Hành trình', () => _events(id), icon: Icons.timeline),
         CardAction('Lịch sử nhóm', () => openPage(context, TimelineScreen(groupId: pickString(s, ['orderGroupId']))),
             icon: Icons.history),
-        CardAction('Hẹn lấy hàng', () => _pickup(id), icon: Icons.schedule),
-        CardAction('In nhãn kiện',
-            () => printPdf(context, _api, '/documents/shipping-label/${s['orderGroupId']}', 'nhan-kien'),
-            icon: Icons.print_outlined),
+        if (pickString(s, ['carrierCode']).isNotEmpty && ShipmentStatus.fromCode(status)?.isFinal == false)
+          CardAction('Hẹn lấy hàng', () => _pickup(id), icon: Icons.schedule),
         CardAction('In phiếu đóng gói',
             () => printPdf(context, _api, '/documents/packing-slip/${s['orderGroupId']}', 'phieu-dong-goi'),
             icon: Icons.description_outlined),
@@ -253,7 +182,6 @@ class _ShippingAdminScreenState extends ConsumerState<ShippingAdminScreen> {
               () => _run(() => _api.post('/shipments/$id/carrier/sync', body: {}), 'Đã đồng bộ.'),
               icon: Icons.sync),
           CardAction('Sửa địa chỉ', () => _address(id), icon: Icons.edit_location_alt_outlined),
-          CardAction('Nhãn của hãng', () => _carrierLabel(id), icon: Icons.receipt_outlined),
           CardAction('Mô phỏng trạng thái', () => _simulate(id), icon: Icons.science_outlined),
           CardAction('Hủy ở hãng', () async {
             if (await confirmDialog(context, title: 'Hủy vận đơn ở hãng?', message: '${s['shipmentCode']}') && mounted) {
@@ -323,24 +251,29 @@ class _ShippingAdminScreenState extends ConsumerState<ShippingAdminScreen> {
       case _Tab.shipments:
         return [if (rows.isEmpty) emptyNote('Không có vận đơn nào.'), for (final s in rows) _shipment(s)];
       case _Tab.ready:
+        final groups = rows.map(parseShipGroup).where((group) => group.id.isNotEmpty);
+        final batchIds = [
+          for (final g in groups)
+            if (g.needsCarrierChoice && _selected.contains(g.id)) g.id,
+        ];
         return [
           if (rows.isEmpty) emptyNote('Không có nhóm nào đã đóng gói đang chờ giao.'),
-          if (_selected.length >= 2)
-            FilledButton(onPressed: _createBatch, child: Text('Tạo chuyến cho ${_selected.length} nhóm')),
-          for (final g in rows)
+          if (batchIds.length >= 2)
+            FilledButton(onPressed: () => _createBatch(batchIds), child: Text('Tạo chuyến cho ${batchIds.length} nhóm')),
+          for (final g in groups)
             RecordCard(
               mono: true,
-              title: shortId(pickString(g, ['id'])),
-              lines: ['${g['platform']} · ${pickInt(g, ['activeOrderCount'])} đơn'],
-              pills: [if (g['requiresSelfDelivery'] == true) Pill('Shop tự giao (hỏa tốc)', AppColors.express)],
+              title: g.shortId,
+              lines: ['${g.platform} · ${g.recipientName}'],
+              pills: [if (g.requiresExpressCarrier) Pill('Hỏa tốc · Ahamove', AppColors.express)],
               onTap: () => _create(g),
-              trailing: g['requiresSelfDelivery'] == true
-                  ? null
-                  : Checkbox(
-                      value: _selected.contains(g['id']),
+              trailing: g.needsCarrierChoice
+                  ? Checkbox(
+                      value: _selected.contains(g.id),
                       onChanged: (v) => setState(
-                          () => v == true ? _selected.add('${g['id']}') : _selected.remove('${g['id']}')),
-                    ),
+                          () => v == true ? _selected.add(g.id) : _selected.remove(g.id)),
+                    )
+                  : null,
             ),
         ];
       case _Tab.carriers:

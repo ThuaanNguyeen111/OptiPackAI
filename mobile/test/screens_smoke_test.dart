@@ -96,7 +96,7 @@ void main() {
     expect(find.text('Từ chối'), findsWidgets);
   });
 
-  testWidgets('Giao hàng: tạo vận đơn; shop tự giao phải có ảnh mới xác nhận được', (tester) async {
+  testWidgets('Giao hàng: Ahamove cập nhật qua hãng, Tiki cho ghi nhận giao thủ công', (tester) async {
     await pumpScreen(tester, const ShippingScreen());
     expect(find.text('Nguyễn Văn An'), findsOneWidget);
     expect(find.text('Tạo vận đơn'), findsWidgets);
@@ -118,23 +118,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('SHP-261109-000041'), findsOneWidget);
     expect(find.text('Quá hạn giao'), findsOneWidget);
-    expect(find.textContaining('giao thành công cần ảnh bằng chứng'), findsOneWidget);
-
-    // Vận đơn đầu tiên (ship40) là shop tự giao: chưa có ảnh thì không xác nhận được.
-    await tester.tap(find.text('Đã giao').first);
+    expect(find.textContaining('Ahamove'), findsWidgets);
+    final deliver = find.widgetWithText(FilledButton, 'Đã giao');
+    expect(deliver, findsOneWidget);
+    await tester.ensureVisible(deliver);
+    await tester.tap(deliver);
     await tester.pumpAndSettle();
-    expect(find.textContaining('Ảnh giao hàng (0/3) — bắt buộc'), findsOneWidget);
-    // AOFP-315: shop tự giao còn phải quét QR nhãn kiện (hoặc báo nhãn hỏng kèm lý do) mới xác nhận được.
-    expect(find.widgetWithText(OutlinedButton, 'Quét QR nhãn kiện'), findsOneWidget);
-    final confirm = tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Quét QR nhãn kiện trước'));
-    expect(confirm.onPressed, isNull);
-
-    // Nhãn hỏng: đổi sang nhập lý do bỏ quét (≥ 5 ký tự), nút vẫn khoá cho tới khi có ảnh và lý do.
-    await tester.tap(find.text('Nhãn hỏng, không quét được'));
-    await tester.pumpAndSettle();
-    expect(find.text('Lý do bỏ quét (bắt buộc)'), findsOneWidget);
-    final needReason = tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Nhập lý do bỏ quét'));
-    expect(needReason.onPressed, isNull);
+    expect(find.textContaining('Ảnh giao hàng (0/3) — không bắt buộc'), findsOneWidget);
+    expect(find.textContaining('Nhãn hỏng'), findsNothing);
+    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Xác nhận đã giao')).onPressed, isNotNull);
   });
 
   testWidgets('Tổng quan: thẻ số, hỏa tốc, tra cứu đơn', (tester) async {

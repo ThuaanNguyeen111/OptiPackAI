@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:image_picker/image_picker.dart';
-import 'package:printing/printing.dart';
 
 import '../../app/mock_providers.dart';
 import '../../app/providers.dart';
@@ -91,23 +90,25 @@ class _ShippingScreenState extends ConsumerState<ShippingScreen> {
   }
 
   Future<void> _create(ShipGroup group) async {
-    final done = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      useSafeArea: true,
-      builder: (_) => CreateShipmentSheet(group: group),
-    );
-    if (done == true) {
+    final done = await showCreateShipmentSheet(context, group);
+    if (done == true && mounted) {
       _batch.remove(group.id);
       _refresh();
     }
   }
 
   Future<void> _createBatch(List<String> ids) async {
-    if (await createShipmentBatch(context, ref.read(apiClientProvider), ids)) {
+    if (await createShipmentBatch(context, ref.read(apiClientProvider), ids) && mounted) {
       setState(_batch.clear);
       _refresh();
+    }
+  }
+
+  void _updateShipment(ShipmentView previous, ShipmentView next) {
+    if (!mounted) return;
+    ref.read(shipmentsProvider.notifier).replace(next);
+    if (_search.isEmpty && _tab == previous.status.code && previous.status != next.status) {
+      setState(() => _tab = next.status.code);
     }
   }
 
@@ -124,14 +125,13 @@ class _ShippingScreenState extends ConsumerState<ShippingScreen> {
       return;
     }
     await openPage(context, ShipmentDetailScreen(shipmentId: id));
-    _refresh();
+    if (mounted) _refresh();
   }
 
   @override
   Widget build(BuildContext context) {
     final ready = ref.watch(readyToShipProvider);
     final shipments = ref.watch(shipmentsProvider);
-    final mine = ref.watch(shipmentsMineOnlyProvider);
     final mock = ref.watch(useMockDataProvider);
     final groups = ready.valueOrNull ?? const <ShipGroup>[];
     final all = shipments.valueOrNull ?? const <ShipmentView>[];
@@ -148,7 +148,7 @@ class _ShippingScreenState extends ConsumerState<ShippingScreen> {
     final AsyncValue<Object?> current = searching || _tab != readyTab ? shipments : ready;
     final batchIds = [
       for (final g in groups)
-        if (_batch.contains(g.id)) g.id,
+        if (g.needsCarrierChoice && _batch.contains(g.id)) g.id,
     ];
 
     int countOf(String tab) => tab == readyTab ? groups.length : all.where((v) => v.status.code == tab).length;
@@ -209,11 +209,6 @@ class _ShippingScreenState extends ConsumerState<ShippingScreen> {
                   spacing: 8,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    FilterChip(
-                      label: const Text('Của tôi'),
-                      selected: mine,
-                      onSelected: (v) => ref.read(shipmentsMineOnlyProvider.notifier).state = v,
-                    ),
                     TextButton.icon(
                       onPressed: () => saveCsvFile(context, 'shipping-queue-${searching ? 'tim-kiem' : _tab}.csv',
                           shipmentQueueCsv(shownGroups, shownShipments)),
@@ -248,8 +243,6 @@ class _ShippingScreenState extends ConsumerState<ShippingScreen> {
                       ),
                   ],
                 ),
-                if (mine)
-                  Text('Chỉ đếm vận đơn giao cho bạn.', style: TextStyle(fontSize: 12, color: AppColors.inkSubtle)),
                 if (!mock && batchIds.isNotEmpty && (_tab == readyTab || searching)) ...[
                   const SizedBox(height: 8),
                   FilledButton.icon(
@@ -281,14 +274,10 @@ class _ShippingScreenState extends ConsumerState<ShippingScreen> {
                       group: g,
                       selected: _batch.contains(g.id),
                       // Đơn hỏa tốc và đơn Tiki không gộp chuyến.
-                      onSelect: mock || g.requiresSelfDelivery || g.platform.toLowerCase() == 'tiki'
+                      onSelect: mock || !g.needsCarrierChoice
                           ? null
                           : (v) => setState(() => v ? _batch.add(g.id) : _batch.remove(g.id)),
                       onCreate: () => _create(g),
-                      onLabel: mock
-                          ? null
-                          : () => printPdf(context, ref.read(apiClientProvider),
-                              '/documents/shipping-label/${g.id}', 'nhan-kien'),
                       onShipment: mock ? null : () => _openGroupShipment(g.id),
                     ),
                     const SizedBox(height: 12),
@@ -297,12 +286,12 @@ class _ShippingScreenState extends ConsumerState<ShippingScreen> {
                     _ShipmentCard(
                       key: ValueKey(v.id),
                       shipment: v,
-                      onChanged: _refresh,
+                      onChanged: (next) => _updateShipment(v, next),
                       onDetail: mock
                           ? null
                           : () async {
                               await openPage(context, ShipmentDetailScreen(shipmentId: v.id));
-                              _refresh();
+                              if (mounted) _refresh();
                             },
                     ),
                     const SizedBox(height: 12),
@@ -323,7 +312,6 @@ class _ReadyCard extends StatelessWidget {
     required this.selected,
     required this.onSelect,
     required this.onCreate,
-    required this.onLabel,
     required this.onShipment,
   });
 
@@ -331,7 +319,6 @@ class _ReadyCard extends StatelessWidget {
   final bool selected;
   final ValueChanged<bool>? onSelect;
   final VoidCallback onCreate;
-  final VoidCallback? onLabel;
   final VoidCallback? onShipment;
 
   @override
@@ -369,16 +356,11 @@ class _ReadyCard extends StatelessWidget {
                 onChanged: (v) => select(v ?? false),
                 title: const Text('Chọn giao chung chuyến'),
               ),
-            if (onLabel != null || onShipment != null)
-              Wrap(
-                spacing: 4,
-                children: [
-                  if (onLabel != null)
-                    TextButton.icon(onPressed: onLabel, icon: const Icon(Icons.print_outlined), label: const Text('Nhãn PDF')),
-                  if (onShipment != null)
-                    TextButton.icon(
-                        onPressed: onShipment, icon: const Icon(Icons.folder_outlined), label: const Text('Vận đơn của nhóm')),
-                ],
+            if (onShipment != null)
+              TextButton.icon(
+                onPressed: onShipment,
+                icon: const Icon(Icons.folder_outlined),
+                label: const Text('Vận đơn của nhóm'),
               ),
             const SizedBox(height: 8),
             FilledButton(
@@ -393,50 +375,47 @@ class _ReadyCard extends StatelessWidget {
   }
 }
 
-class _ShipmentCard extends ConsumerWidget {
+class _ShipmentCard extends ConsumerStatefulWidget {
   const _ShipmentCard({super.key, required this.shipment, required this.onChanged, this.onDetail});
 
   final ShipmentView shipment;
-  final VoidCallback onChanged;
+  final ValueChanged<ShipmentView> onChanged;
   final VoidCallback? onDetail;
 
-  Future<void> _run(BuildContext context, Future<ShipmentView> Function() action, String ok) async {
+  @override
+  ConsumerState<_ShipmentCard> createState() => _ShipmentCardState();
+}
+
+class _ShipmentCardState extends ConsumerState<_ShipmentCard> {
+  bool _busy = false;
+
+  Future<void> _run(Future<ShipmentView> Function() action, String ok) async {
+    if (_busy) return;
+    final onChanged = widget.onChanged;
+    setState(() => _busy = true);
     try {
-      await action();
+      final next = await action();
       HapticFeedback.mediumImpact();
-      onChanged();
-      if (context.mounted) showToast(context, ok);
+      if (mounted) showToast(context, ok);
+      onChanged(next);
     } on ShippingException catch (e) {
-      if (context.mounted) showToast(context, e.message, error: true);
+      if (mounted) {
+        if (e.code == 'SHP_STATE_CONFLICT') ref.invalidate(shipmentsProvider);
+        showToast(context, e.message, error: true);
+      }
     } on ApiException catch (e) {
       // Lỗi tải ảnh (mất mạng, ảnh quá lớn, BE chưa cấu hình Cloudinary…).
-      if (context.mounted) showToast(context, e.message, error: true);
-    }
-  }
-
-  /// Mở PDF nhãn kiện (mỗi kiện 1 nhãn) để in bằng máy in Bluetooth / máy in hệ thống hoặc gửi sang máy tính.
-  Future<void> _printLabel(BuildContext context, ShippingRepository repo) async {
-    try {
-      final bytes = await repo.shippingLabel(shipment.groupId);
-      await Printing.layoutPdf(
-        name: 'nhan-${shipment.code}',
-        onLayout: (_) async => Uint8List.fromList(bytes),
-      );
-    } on ShippingException catch (e) {
-      if (context.mounted) showToast(context, e.message, error: true);
-    } on ApiException catch (e) {
-      if (context.mounted) showToast(context, e.message, error: true);
+      if (mounted) showToast(context, e.message, error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final repo = ref.read(shippingRepositoryProvider);
-    final s = shipment;
+    final s = widget.shipment;
     final overdue = s.isOverdueAt(DateTime.now());
-    final user = ref.watch(authControllerProvider.select((a) => a.user));
-    // Vận đơn đã giao đích danh người khác thì chỉ Admin ghi nhận được (giống web).
-    final allowed = s.actionsAllowedFor(user?.id, isAdmin: user?.role == UserRole.admin);
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -453,18 +432,13 @@ class _ShipmentCard extends ConsumerWidget {
             ),
             const SizedBox(height: 6),
             Text(recipientLine(s), style: const TextStyle(fontWeight: FontWeight.w600)),
-            Text('${s.carrierName} · ${s.trackingCode}', style: TextStyle(color: AppColors.inkSubtle)),
+            Text([s.carrierName, s.trackingCode].where((value) => value.isNotEmpty).join(' · '),
+                style: TextStyle(color: AppColors.inkSubtle)),
             Text('Lần giao ${s.attempt}/$maxDeliveryAttempts', style: TextStyle(color: AppColors.inkSubtle, fontSize: 12)),
             if (s.dueAt != null && !s.status.isFinal)
               Text('Hạn giao: ${formatDateTime(s.dueAt!)}', style: TextStyle(color: AppColors.inkSubtle, fontSize: 12)),
             if (s.shipperName != null)
               Text('Người giao: ${s.shipperName}', style: TextStyle(color: AppColors.inkSubtle, fontSize: 12)),
-            if (!allowed && !s.status.isFinal && !s.managedByCarrier)
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Text('Vận đơn giao cho người khác — chỉ người đó hoặc Admin ghi nhận được.',
-                    style: TextStyle(fontSize: 12, color: AppColors.warningText)),
-              ),
             if (s.failureReason != null)
               Text('Lý do thất bại: ${s.failureReason!.label}', style: TextStyle(color: AppColors.warningText, fontSize: 13)),
             if (overdue) Padding(padding: EdgeInsets.only(top: 6), child: Pill('Quá hạn giao', AppColors.danger)),
@@ -479,37 +453,20 @@ class _ShipmentCard extends ConsumerWidget {
                 child: Text('Trạng thái do ${s.carrierName} cập nhật.',
                     style: TextStyle(fontSize: 12, color: AppColors.inkSubtle)),
               ),
-            Wrap(
-              spacing: 4,
-              children: [
-                if (onDetail != null)
-                  TextButton.icon(
-                    onPressed: onDetail,
-                    icon: const Icon(Icons.info_outline),
-                    label: Text(s.managedByCarrier ? 'Chi tiết & thao tác hãng' : 'Chi tiết'),
-                  ),
-                if (s.groupId.isNotEmpty && s.status != ShipmentStatus.cancelled)
-                  TextButton.icon(
-                    onPressed: () => _printLabel(context, repo),
-                    icon: const Icon(Icons.print_outlined),
-                    label: const Text('In nhãn kiện'),
-                  ),
-              ],
-            ),
-            if (s.status == ShipmentStatus.outForDelivery && !s.managedByCarrier && allowed) ...[
-              if (s.selfDelivery)
-                Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Text('Shop tự giao — giao thành công cần ảnh bằng chứng.',
-                      style: TextStyle(fontSize: 12, color: AppColors.inkSubtle)),
-                ),
+            if (widget.onDetail != null)
+              TextButton.icon(
+                onPressed: _busy ? null : widget.onDetail,
+                icon: const Icon(Icons.info_outline),
+                label: Text(s.managedByCarrier ? 'Chi tiết & thao tác hãng' : 'Chi tiết'),
+              ),
+            if (s.status == ShipmentStatus.outForDelivery && !s.managedByCarrier) ...[
               const SizedBox(height: 12),
               Row(
                 children: [
                   Expanded(
                     child: OutlinedButton(
                       style: OutlinedButton.styleFrom(minimumSize: const Size(0, 46)),
-                      onPressed: () async {
+                      onPressed: _busy ? null : () async {
                         final fail = await showModalBottomSheet<({FailureReason reason, String note, List<XFile> photos, DateTime? rescheduleAt})>(
                           context: context,
                           isScrollControlled: true,
@@ -519,7 +476,6 @@ class _ShipmentCard extends ConsumerWidget {
                         if (fail == null || !context.mounted) return;
                         final photos = ref.read(proofPhotoRepositoryProvider);
                         await _run(
-                          context,
                           () async => repo.fail(
                             s.id,
                             fail.reason,
@@ -537,8 +493,8 @@ class _ShipmentCard extends ConsumerWidget {
                   Expanded(
                     child: FilledButton(
                       style: FilledButton.styleFrom(minimumSize: const Size(0, 46), backgroundColor: AppColors.good),
-                      onPressed: () async {
-                        final picked = await showModalBottomSheet<_DeliverResult>(
+                      onPressed: _busy ? null : () async {
+                        final picked = await showModalBottomSheet<List<XFile>>(
                           context: context,
                           isScrollControlled: true,
                           showDragHandle: true,
@@ -547,12 +503,9 @@ class _ShipmentCard extends ConsumerWidget {
                         if (picked == null || !context.mounted) return;
                         final photos = ref.read(proofPhotoRepositoryProvider);
                         await _run(
-                          context,
                           () async => repo.deliver(
                             s.id,
-                            photoUrls: await photos.upload(picked.photos),
-                            scannedCode: picked.scannedCode,
-                            scanSkippedReason: picked.scanSkippedReason,
+                            photoUrls: await photos.upload(picked),
                           ),
                           'Đã ghi nhận giao thành công.',
                         );
@@ -563,18 +516,18 @@ class _ShipmentCard extends ConsumerWidget {
                 ],
               ),
             ],
-            if (s.canRetry && !s.managedByCarrier && allowed) ...[
+            if (s.canRetry && !s.managedByCarrier) ...[
               const SizedBox(height: 12),
               FilledButton(
                 style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(46)),
-                onPressed: () async {
+                onPressed: _busy ? null : () async {
                   // AOFP-336 — chưa tới giờ giao lại: hỏi lý do rồi gửi override_reason (BE bắt ≥ 3 ký tự).
                   String? reason;
                   if (s.retryTooEarly(DateTime.now())) {
                     reason = await _askEarlyReason(context);
                     if (reason == null || !context.mounted) return;
                   }
-                  await _run(context, () => repo.retry(s.id, overrideReason: reason), 'Đã chuyển sang giao lại.');
+                  await _run(() => repo.retry(s.id, overrideReason: reason), 'Đã chuyển sang giao lại.');
                 },
                 child: Text(s.retryTooEarly(DateTime.now())
                     ? 'Giao lại từ ${formatClock(s.nextAttemptAt!)}'
@@ -688,7 +641,7 @@ class _FailSheetState extends State<_FailSheet> {
   }
 }
 
-/// Xác nhận giao thành công kèm ảnh. Shop tự giao: phải có ít nhất 1 ảnh (BE bắt `SHP_PROOF_PHOTO_REQUIRED`).
+/// Ghi nhận giao thành công cho vận đơn cập nhật thủ công, ảnh đính kèm tùy chọn.
 class _DeliverSheet extends StatefulWidget {
   const _DeliverSheet({required this.shipment});
 
@@ -698,40 +651,12 @@ class _DeliverSheet extends StatefulWidget {
   State<_DeliverSheet> createState() => _DeliverSheetState();
 }
 
-/// AOFP-315 — kết quả sheet giao thành công: ảnh + mã quét nhãn (hoặc lý do bỏ quét).
-class _DeliverResult {
-  const _DeliverResult(this.photos, {this.scannedCode, this.scanSkippedReason});
-  final List<XFile> photos;
-  final String? scannedCode;
-  final String? scanSkippedReason;
-}
-
 class _DeliverSheetState extends State<_DeliverSheet> {
   List<XFile> _photos = const [];
-  String? _scanned;
-  bool _labelBroken = false;
-  final _reason = TextEditingController();
-
-  @override
-  void dispose() {
-    _reason.dispose();
-    super.dispose();
-  }
-
-  Future<void> _scan() async {
-    final code = await Navigator.of(context).push<String>(
-      MaterialPageRoute(builder: (_) => const ScannerScreen(title: 'Quét QR nhãn kiện')),
-    );
-    if (code != null && mounted) setState(() => _scanned = code);
-  }
 
   @override
   Widget build(BuildContext context) {
     final s = widget.shipment;
-    final needPhoto = s.selfDelivery;
-    // Shop tự giao: phải quét nhãn kiện, hoặc báo nhãn hỏng kèm lý do (≥ 5 ký tự).
-    final scanMissing = s.selfDelivery &&
-        (_labelBroken ? _reason.text.trim().length < 5 : (_scanned ?? '').isEmpty);
     return SafeArea(
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
@@ -745,59 +670,16 @@ class _DeliverSheetState extends State<_DeliverSheet> {
             Text('${s.code} — ${s.recipientName}',
                 textAlign: TextAlign.center, style: TextStyle(color: AppColors.inkSubtle)),
             const SizedBox(height: 16),
-            if (s.selfDelivery) ...[
-              if (_labelBroken)
-                TextField(
-                  controller: _reason,
-                  onChanged: (_) => setState(() {}),
-                  decoration: const InputDecoration(
-                    labelText: 'Lý do bỏ quét (bắt buộc)',
-                    hintText: 'VD: Tem rách, không quét được',
-                  ),
-                )
-              else
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46)),
-                  onPressed: _scan,
-                  icon: Icon(
-                    _scanned == null ? Icons.qr_code_scanner : Icons.check_circle,
-                    color: _scanned == null ? null : AppColors.good,
-                  ),
-                  label: Text(_scanned == null ? 'Quét QR nhãn kiện' : 'Đã quét: $_scanned'),
-                ),
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                controlAffinity: ListTileControlAffinity.leading,
-                value: _labelBroken,
-                onChanged: (v) => setState(() => _labelBroken = v ?? false),
-                title: const Text('Nhãn hỏng, không quét được'),
-              ),
-              const SizedBox(height: 8),
-            ],
             ProofPhotoField(
               label: 'Ảnh giao hàng',
-              required: needPhoto,
               photos: _photos,
               onChanged: (p) => setState(() => _photos = p),
             ),
             const SizedBox(height: 16),
             FilledButton(
               style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48), backgroundColor: AppColors.good),
-              onPressed: (needPhoto && _photos.isEmpty) || scanMissing
-                  ? null
-                  : () => Navigator.pop(
-                        context,
-                        _DeliverResult(
-                          _photos,
-                          scannedCode: _labelBroken ? null : _scanned,
-                          scanSkippedReason: _labelBroken ? _reason.text.trim() : null,
-                        ),
-                      ),
-              child: Text(scanMissing
-                  ? (_labelBroken ? 'Nhập lý do bỏ quét' : 'Quét QR nhãn kiện trước')
-                  : needPhoto && _photos.isEmpty
-                      ? 'Chụp ít nhất 1 ảnh'
-                      : 'Xác nhận đã giao'),
+              onPressed: () => Navigator.pop(context, _photos),
+              child: const Text('Xác nhận đã giao'),
             ),
           ],
         ),
