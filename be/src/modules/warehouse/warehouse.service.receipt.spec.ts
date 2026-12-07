@@ -32,7 +32,7 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
 
   let rows: Record<string, unknown>[];
   let assignmentModel: { aggregate: jest.Mock; findOne: jest.Mock; findOneAndUpdate: jest.Mock; find: jest.Mock };
-  let movementModel: { create: jest.Mock };
+  let movementModel: { create: jest.Mock; countDocuments: jest.Mock };
   let lotModel: { create: jest.Mock; aggregate: jest.Mock };
   let receiptModel: { create: jest.Mock };
   let binModel: { find: jest.Mock };
@@ -84,7 +84,7 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
         return { select: () => ({ session: () => ({ lean: () => Promise.resolve(inBin) }) }) };
       }),
     };
-    movementModel = { create: jest.fn().mockResolvedValue([{}]) };
+    movementModel = { create: jest.fn().mockResolvedValue([{}]), countDocuments: jest.fn().mockResolvedValue(0) };
     const aggregateResult = Object.assign(Promise.resolve([{ total: 4 }]), { session: () => Promise.resolve([{ total: 4 }]) });
     lotModel = {
       create: jest.fn((docs: Record<string, unknown>[]) => Promise.resolve(docs.map((d) => ({ _id: new Types.ObjectId(), ...d })))),
@@ -529,7 +529,13 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
       );
       await expect(service.notifyDailyReceiptReview(new Date('2026-12-07T11:00:00Z'))).resolves.toBe(300);
       expect(notifyWh).toHaveBeenCalledTimes(1);
-      expect(notifyWh).toHaveBeenCalledWith(expect.objectContaining({ title: 'Hôm nay có 300 phiếu nhập nên xem lại' }));
+      expect(notifyWh).toHaveBeenCalledWith(expect.objectContaining({ title: 'Tổng hợp kho hôm nay: 300 việc nên xem lại' }));
+      // chiều 07/12 — kiểm kê tăng gộp vào tổng
+      movementModel.countDocuments.mockResolvedValue(8);
+      notifyWh.mockClear();
+      await expect(service.notifyDailyReceiptReview(new Date('2026-12-07T11:00:00Z'))).resolves.toBe(308);
+      expect(notifyWh).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('8 lần kiểm kê làm tồn tăng') as string }));
+      expect(movementModel.countDocuments).toHaveBeenCalledWith(expect.objectContaining({ type: 'adjust', delta: { $gt: 0 } }));
       // từ 00:00 giờ VN hôm nay
       expect((countDocuments.mock.calls[0] as [{ created_at: { $gte: Date } }])[0].created_at.$gte.toISOString()).toBe('2026-12-06T17:00:00.000Z');
     });

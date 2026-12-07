@@ -17,6 +17,7 @@
 | 23 | 🆕 14/11 **Phiếu NCC: nhập mù + chống gian lận ảnh + dự phòng AI**: bỏ điền sẵn số từ phiếu (làm ngay), báo "chụp lại", "Không có trên phiếu", "Nhập không đối chiếu", lọc Chưa đối chiếu / Chưa kiểm + nút Đã kiểm, chặn ảnh dùng lại, nhãn nguồn ảnh | 20.1–20.8 | ~1 ngày | 🟡 20.1 ✅ (web đã bỏ điền sẵn số); 20.2, 20.7 làm được ngay (xem 29.2); 20.3–20.6, 20.8 chờ BE (R2, R4, R5, R7 chưa có) |
 | 30 | 🆕 05/12 **In vận đơn chỉ ở màn Đóng gói** (BE AOFP-411): bỏ "Nhãn PDF" / "Nhãn hãng" ở màn Giao hàng, `canPrintLabel` ở Đóng gói chỉ Packaging + Admin | 27 | ~1 giờ | ☐ Chưa làm (Shipping Coordinator bấm nút cũ sẽ bị 403) |
 | 28 | 🆕 06/12 **Kho: lô lớn nhiều mã, số phiếu NCC, trần sức chứa, khu dự trữ, 1 kho hoạt động** (BE xong): màn **Phiếu nhập nhiều dòng** (5.000 quần + 2.000 áo trong 1 phiếu), ô **Số phiếu NCC**, nút **Tự chia ô**, hộp xác nhận vượt sức chứa ghi "tối đa X", chọn **loại khu**, **mức tối thiểu** ô, màn **Cần bổ sung**, hộp hỏi "Hàng mới hay bổ sung", kho mới tạo ở trạng thái tắt, 2 thông báo mới, ảnh phiếu (nút chọn ảnh, HEIC) | 28 | ~2 ngày | ☐ Chưa làm. Không chặn màn cũ: phiếu 1 dòng vẫn chạy; lỗi mới hiện `message` của BE |
+| 33 | 🆕 07/12 tối **Sửa tình huống kho bình thường** (BE AOFP-442 – 447): 1 dòng phiếu chia nhiều ô so theo tổng, kiểm kê vượt sức chứa chỉ hỏi, Chủ cửa hàng xem được kho | 32 | ~2 giờ | ☐ Chưa làm. Không gãy màn cũ |
 | 32 | 🆕 07/12 **Chặn nhập bậy mức cao** (BE AOFP-430 – 436): lý do chọn từ danh sách, ngày nhập lùi ≤ 30 ngày, kiểm kê (trần, sức chứa, chiều lệch), ô bắt buộc có sức chứa, vật tư (trần + số phiếu), công tắc bắt buộc thử đọc AI + "Đã kiểm" | 31 | ~1 ngày | ☐ Chưa làm. ⚠ **Gãy ngay khi BE lên:** web đang gửi `mismatch_reason` / `partial_reason` / `no_photo_reason` (chữ) → BE trả 400. Làm 31.1 trước |
 | 31 | 🆕 07/12 **Chặn nhập bậy** (BE AOFP-420 – 428): hỏi xác nhận số đo sản phẩm bất thường, hạn hỏa tốc ≤ 24 giờ, trần thùng/túi/vật tư + "tải > vỏ", trần cài đặt cân, giới hạn độ dài ô chữ, bỏ code tạo ô kiểu cũ, luật mức tối thiểu | 30 | ~3 giờ | ☐ Chưa làm. Không chặn màn cũ: số bình thường vẫn lưu như trước; số vượt thì BE trả lỗi kèm `message` |
 | 29 | 🆕 06/12 **Rà FE ↔ BE**: việc BE đã có mà web còn thiếu — in vận đơn chỉ ở Đóng gói (mục 27 chưa làm), mã lỗi ảnh phiếu, chi tiết phiếu nhập thiếu field, nút đẩy tồn AURELLE, chuyển món giữa kiện, `orders[].explanation`, ngừng riêng 1 sàn | 29 | ~1 ngày | ☐ Chưa làm |
@@ -102,6 +103,19 @@ BE: `API_LIST.md` mục 36. Bài toán: 1 lô NCC giao 5.000 quần + 2.000 áo,
 | 28.12 | Khối ảnh phiếu (`ReceiptEvidencePanel.tsx`) | Thêm nút rõ ràng **"Chọn ảnh từ máy"** (hiện chỉ có ô gạch đứt bấm vào mới mở chọn file); đổi tên mục "Ảnh đã tải lên" (dòng ~225) thành "Ảnh phiếu đã tải (7 ngày gần đây)" cho khỏi nhầm là chọn ảnh trên máy. Nhận ảnh HEIC theo đuôi tệp: dòng ~74 lọc `f.type.startsWith('image/')` bỏ mất ảnh `.heic` trên Windows (type rỗng) → thêm `/\.(heic\|heif)$/i.test(f.name)`; `ProofPhotoPicker.tsx` dòng ~37 cũng vậy |
 
 Danh sách lấy hàng: BE tự xếp ô khu lấy hàng trước ô khu dự trữ (không đổi field) — FE không phải sửa. Ảnh minh chứng (`optipack/proof`) không gắn thao tác nào sau 7 ngày bị BE xoá — không cần sửa FE.
+
+## 32. 🆕 07/12/2026 (tối) — Sửa tình huống kho bình thường (dòng 33, BE AOFP-442 – 447)
+
+BE: `API_LIST.md` mục 39.
+
+| # | Màn | Việc FE |
+|---|---|---|
+| 32.1 | Phiếu nhập → "Tự chia ô" / chia 1 mã ra nhiều ô | Gắn **mọi** dòng nhập của cùng mã vào **cùng** dòng phiếu (`ocr_line_index` giống nhau) thay vì để trống — BE so theo tổng. Hiện "Theo phiếu – Đã nhập (tổng các ô) – Lệch" theo nhóm; lệch thì chỉ hỏi **1** lý do cho cả nhóm. Kết quả `ocrChecks[].lineIndexes` cho biết dòng nào thuộc nhóm. Bỏ việc bắt "khớp một phần" cho các ô này |
+| 32.2 | Kiểm kê (sửa 31.3) | Vượt sức chứa **không còn bị chặn**: chỉ có `WH_BIN_OVER_CAPACITY` → hỏi "Ô X chứa tối đa 10, sau kiểm kê là 12 — vẫn lưu?" (`details.after`) → gửi lại `force: true`. Bỏ nhánh `_LIMIT` / `_HARD` ở kiểm kê |
+| 32.3 | Chủ cửa hàng → Phiếu nhập / Cần bổ sung / Tồn theo lô | BE đã mở `GET /warehouse/warehouses` (+ chi tiết) cho Store Owner — kiểm lại các màn đã chuẩn bị chạy được |
+| 32.4 | Chuông thông báo | `receipt_review_summary` nay là "Tổng hợp kho hôm nay" (thêm số lần kiểm kê tăng); `bin_over_capacity` có thêm loại từ kiểm kê (`relatedEntityType: sku_bin_assignment` → mở tồn của ô) |
+
+---
 
 ## 31. 🆕 07/12/2026 — Chặn nhập bậy mức cao (dòng 32, BE AOFP-430 – 436)
 

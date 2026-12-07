@@ -106,7 +106,7 @@ interface StockReceiptResponse {
   photoSuspect: boolean;
   ocrStatus: OcrStatus;
   ocr: { model: string; readAt: Date; supplier: string | null; documentDate: string | null; documentNo: string | null; lines: { index: number; text: string; code: string | null; quantity: number; unit: string | null }[] } | null;
-  ocrChecks: { lineIndex: number; label: string; ocrLineIndex: number; ocrText: string; ocrQuantity: number; quantity: number; mismatchReason: string | null; codeMismatch: boolean }[];
+  ocrChecks: { lineIndex: number; lineIndexes: number[]; label: string; ocrLineIndex: number; ocrText: string; ocrQuantity: number; quantity: number; mismatchReason: string | null; codeMismatch: boolean }[];
   ocrExtraLineIndexes: number[];
   ocrPartialReason: string | null;
   noPhotoReason: string | null;
@@ -174,6 +174,7 @@ function toReceiptResponse(doc: StockReceiptDocument): StockReceiptResponse {
       : null,
     ocrChecks: doc.ocr_checks.map((c) => ({
       lineIndex: c.line_index,
+      lineIndexes: c.line_indexes ?? [c.line_index], // 07/12/2026 — 1 dòng phiếu chia nhiều ô
       label: c.label,
       ocrLineIndex: c.ocr_line_index,
       ocrText: c.ocr_text,
@@ -379,10 +380,11 @@ export class WarehouseController {
   }
 
   @Get('warehouses')
-  @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF)
+  // 07/12/2026 — Store Owner chỉ XEM (để mở phiếu nhập / cần bổ sung / tồn theo lô của kho); kho đã tắt vẫn chỉ Admin thấy.
+  @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF, UserRole.STORE_OWNER)
   @ApiOperation({
     summary:
-      "Liệt kê các kho.", description: "Admin và nhân viên kho có thể xem danh sách kho.",
+      "Liệt kê các kho.", description: "Admin, nhân viên kho và chủ cửa hàng (chỉ xem) xem được danh sách kho đang hoạt động; `include_inactive=true` chỉ có tác dụng với Admin.",
   })
   async listWarehouses(
     @CurrentUser() user: AuthenticatedUser,
@@ -625,7 +627,7 @@ export class WarehouseController {
   // ===================================================================
 
   @Get('warehouses/:warehouseId')
-  @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF)
+  @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF, UserRole.STORE_OWNER) // 07/12/2026 — Store Owner chỉ xem
   @ApiOperation({ summary: "Chi tiết 1 kho (kể cả đã vô hiệu hóa)." })
   async getWarehouse(
     @Param('warehouseId') warehouseId: string,

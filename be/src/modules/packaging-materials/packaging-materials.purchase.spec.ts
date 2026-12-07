@@ -22,6 +22,9 @@ describe('PackagingMaterialsService.purchase — ảnh phiếu + OCR', () => {
   let movementModel: { create: jest.Mock };
   let notify: jest.Mock;
   let usedDocLookup: jest.Mock;
+  let sameSlipLookup: jest.Mock;
+  let checkReceiptPhotos: jest.Mock;
+  let markReceiptPhotosUsed: jest.Mock;
   let service: PackagingMaterialsService;
 
   beforeEach(() => {
@@ -29,13 +32,16 @@ describe('PackagingMaterialsService.purchase — ảnh phiếu + OCR', () => {
     movementModel = { create: jest.fn().mockResolvedValue([{}]) };
     notify = jest.fn().mockResolvedValue({});
     usedDocLookup = jest.fn(() => ({ select: () => ({ lean: () => Promise.resolve(null) }) }));
+    sameSlipLookup = jest.fn(() => ({ select: () => ({ lean: () => Promise.resolve([]) }) }));
+    checkReceiptPhotos = jest.fn().mockResolvedValue({ suspect: false, similarTo: [] });
+    markReceiptPhotosUsed = jest.fn().mockResolvedValue(undefined);
     const session = { withTransaction: jest.fn(async (fn: () => Promise<void>) => fn()), endSession: jest.fn() };
     const receiptOcr = new ReceiptOcrService(
       { getProvider: jest.fn() } as never,
       { findById: jest.fn(() => ({ lean: () => Promise.resolve(scan) })) } as never,
       { notify } as never,
-      undefined,
-      { findOne: usedDocLookup } as never, // 10.6 — tra số phiếu NCC vật tư đã nhập
+      { checkReceiptPhotos, markReceiptPhotosUsed } as never,
+      { findOne: usedDocLookup, find: sameSlipLookup } as never, // 10.6 — tra số phiếu NCC vật tư đã nhập
     );
     service = new PackagingMaterialsService(
       materialModel as never, movementModel as never, { startSession: jest.fn().mockResolvedValue(session) } as never, undefined, receiptOcr,
@@ -57,8 +63,19 @@ describe('PackagingMaterialsService.purchase — ảnh phiếu + OCR', () => {
       await expect(
         service.purchase('BOX-M', { quantity: 100, document_photo_urls: [photo], supplier: 'Bao Bì SG', supplier_document_no: 'px 0456' }, 'u1'),
       ).rejects.toMatchObject({ errorCode: RECEIPT_OCR_ERROR_CODES.MATERIAL_DOCUMENT_REUSED, details: { existingMaterialCode: 'BOX-M' } });
-      expect(usedDocLookup).toHaveBeenCalledWith({ type: 'purchase', supplier_document_key: 'BAOBISG|PX0456' });
+      expect(usedDocLookup).toHaveBeenCalledWith({ type: 'purchase', supplier_document_key: 'BAOBISG|PX0456', material_code: 'BOX-M' });
       expect(materialModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('phiếu PX-0456 có thùng M + thùng L: nhập L sau M với CÙNG ảnh và cùng số → được (ảnh của cùng phiếu, mã khác không bị chặn)', async () => {
+      sameSlipLookup.mockReturnValue({ select: () => ({ lean: () => Promise.resolve([{ document_photo_urls: [photo] }]) }) });
+      await service.purchase('BOX-M', { quantity: 50, document_photo_urls: [photo], supplier: 'Bao Bì SG', supplier_document_no: 'PX-0456' }, 'u1');
+      expect(sameSlipLookup).toHaveBeenCalledWith({
+        type: 'purchase', supplier_document_key: 'BAOBISG|PX0456', material_code: { $ne: 'BOX-M' }, document_photo_urls: { $in: [photo] },
+      });
+      expect(checkReceiptPhotos).toHaveBeenCalledWith([]); // ảnh đã dùng cho mã khác của cùng phiếu → không kiểm "ảnh dùng lại"
+      expect(markReceiptPhotosUsed).toHaveBeenCalledWith([], expect.anything(), undefined);
+      expect(materialModel.findOneAndUpdate).toHaveBeenCalled();
     });
 
     it('bỏ trống số phiếu → vẫn lưu, không tra trùng; có số mới → lưu kèm số + khoá', async () => {
