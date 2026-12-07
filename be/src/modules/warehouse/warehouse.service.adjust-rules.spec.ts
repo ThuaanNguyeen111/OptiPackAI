@@ -61,9 +61,17 @@ describe('WarehouseService — kiểm kê bản nhẹ (10.1)', () => {
     expect(validateSync(plainToInstance(AdjustStockDto, { counted_quantity: 10_000, reason_code: 'found' }))).toEqual([]);
   });
 
-  it('gõ 14 (vượt 13 = 10 + 30%) → 409 WH_BIN_OVER_CAPACITY_LIMIT, tồn vẫn 5', async () => {
-    await expect(adjust(14, StockAdjustReason.FOUND, true)).rejects.toMatchObject({ errorCode: WAREHOUSE_ERROR_CODES.BIN_OVER_CAPACITY_LIMIT });
+  it('sửa 07/12 chiều — gõ 14 (quá 13 = 10 + 30%): KHÔNG chặn cứng; chưa xác nhận → hỏi, xác nhận → lưu 14 + báo vượt sức chứa', async () => {
+    await expect(adjust(14, StockAdjustReason.FOUND)).rejects.toMatchObject({ errorCode: WAREHOUSE_ERROR_CODES.BIN_OVER_CAPACITY, details: { capacity: 10, after: 14 } });
     expect(assignmentModel.findOneAndUpdate).not.toHaveBeenCalled();
+    await adjust(14, StockAdjustReason.FOUND, true);
+    expect(assignmentModel.findOneAndUpdate).toHaveBeenCalledWith(expect.anything(), { $set: { quantity_on_hand: 14 } }, expect.anything());
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({
+      recipientRole: UserRole.STORE_OWNER,
+      type: NotificationType.BIN_OVER_CAPACITY,
+      title: 'Ô A-01-01 vượt sức chứa sau kiểm kê (14/10)',
+    }));
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ recipientRole: UserRole.ADMIN, type: NotificationType.BIN_OVER_CAPACITY }));
   });
 
   it('gõ 12 chưa xác nhận → 409 WH_BIN_OVER_CAPACITY (hỏi); xác nhận force → tồn 12 + báo Store Owner', async () => {
