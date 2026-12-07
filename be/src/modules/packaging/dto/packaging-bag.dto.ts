@@ -11,6 +11,7 @@ import { IsMongoId,
 } from 'class-validator';
 import { SupplierReceiptEvidenceDto } from '../../receipt-ocr/dto/supplier-receipt-evidence.dto';
 import { PACKAGING_MAX_PRICE_VND } from './packaging-box.dto';
+import { MATERIAL_INTAKE_CAPS } from '../../receipt-ocr/receipt-ocr.util';
 
 export class CreatePackagingBagDto {
   @ApiProperty({ example: 'ZIP-M' })
@@ -98,7 +99,7 @@ export class StockInBagDto extends SupplierReceiptEvidenceDto {
   @ApiProperty({ example: 200, description: 'Số túi nhập thêm' })
   @IsInt({ message: 'quantity phải là số nguyên' })
   @Min(1, { message: 'quantity phải ≥ 1' })
-  @Max(100000, { message: 'quantity không vượt quá 100000' })
+  @Max(MATERIAL_INTAKE_CAPS.mailer, { message: `Tối đa ${MATERIAL_INTAKE_CAPS.mailer.toLocaleString('vi-VN')} túi mỗi lần nhập` }) // 07/12/2026 (10.6)
   quantity!: number;
 
   @ApiPropertyOptional({ description: 'Ghi chú nhập (nhà cung cấp, số phiếu...)' })

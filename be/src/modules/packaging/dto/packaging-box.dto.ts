@@ -14,6 +14,7 @@ import { IsMongoId,
   ValidateNested,
 } from 'class-validator';
 import { SupplierReceiptEvidenceDto } from '../../receipt-ocr/dto/supplier-receipt-evidence.dto';
+import { MATERIAL_INTAKE_CAPS } from '../../receipt-ocr/receipt-ocr.util';
 
 /** 07/12/2026 (rà nhập bậy 10.10) — trần số liệu danh mục thùng/túi (thùng thật: vỏ 60–380 g, tải 5–20 kg, giá 2.100–8.000 đ). */
 export const PACKAGING_MAX_PRICE_VND = 1_000_000;
@@ -206,7 +207,7 @@ export class StockInPackagingBoxDto extends SupplierReceiptEvidenceDto {
   @ApiProperty({ example: 50, description: 'Số thùng nhập thêm' })
   @IsInt({ message: 'quantity phải là số nguyên' })
   @Min(1, { message: 'quantity phải lớn hơn 0' })
-  @Max(100000, { message: 'quantity quá lớn' })
+  @Max(MATERIAL_INTAKE_CAPS.box, { message: `Tối đa ${MATERIAL_INTAKE_CAPS.box.toLocaleString('vi-VN')} thùng mỗi lần nhập` }) // 07/12/2026 (10.6)
   quantity!: number;
 
   @ApiPropertyOptional({

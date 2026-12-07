@@ -24,6 +24,7 @@ import {
 import type { SupplierReceiptEvidenceDto } from './dto/supplier-receipt-evidence.dto';
 import { ReceiptOcrScan, type ReceiptOcrCheck, type ReceiptOcrLine, type ReceiptOcrScanDocument } from './schemas/receipt-ocr-scan.schema';
 import { MISMATCH_REASONS, reasonText } from '../../common/reasons/reason-codes';
+import { PackagingMovement, type PackagingMovementDocument } from '../packaging-materials/schemas/packaging-movement.schema';
 
 export interface ReceiptOcrScanView {
   scanId: string;
@@ -86,6 +87,8 @@ export class ReceiptOcrService {
     @InjectModel(ReceiptOcrScan.name) private readonly scanModel: Model<ReceiptOcrScanDocument>,
     @Optional() private readonly notificationsService?: NotificationsService,
     @Optional() private readonly proofPhotos?: ProofPhotosService,
+    // 07/12/2026 (10.6) — tra số phiếu NCC vật tư đã nhập chưa. @Optional: spec cũ không có → không kiểm trùng.
+    @Optional() @InjectModel(PackagingMovement.name) private readonly materialMovementModel?: Model<PackagingMovementDocument>,
   ) {}
 
   async scan(photoUrls: string[], actorId: string): Promise<ReceiptOcrScanView> {
@@ -208,7 +211,31 @@ export class ReceiptOcrService {
     const ocr = await this.resolveChecks(ev.ocr_scan_id, photos, [
       { lineIndex: 0, label: code, quantity, ocrLineIndex: ev.ocr_line_index, mismatchReason: reasonText(MISMATCH_REASONS, ev.mismatch_reason_code, ev.mismatch_reason_note) ?? undefined },
     ]);
-    return { fields: materialIntakeFields(photos, ev.supplier, ocr, photoCheck.suspect), mismatch: ocr.status === 'mismatch' ? (ocr.checks[0] ?? null) : null };
+    const fields = materialIntakeFields(photos, ev.supplier, ocr, photoCheck.suspect, ev.supplier_document_no);
+    await this.assertMaterialDocumentUnused(fields);
+    return { fields, mismatch: ocr.status === 'mismatch' ? (ocr.checks[0] ?? null) : null };
+  }
+
+  /**
+   * 07/12/2026 (10.6) — số phiếu NCC vật tư (gõ tay, không bắt buộc): cùng NCC + cùng số đã nhập vật tư → 409.
+   * Chỉ so trong các lần nhập vật tư (không chung với phiếu nhập hàng bán); không kiểm số AI đọc.
+   * VD tuần trước nhập 100 thùng theo phiếu PX-0456 của Bao Bì SG; nay gõ lại PX-0456 → "Phiếu này đã nhập ngày …".
+   * shortcut: không có unique index — 2 lần lưu cùng phiếu trong cùng tích tắc có thể cùng qua (giống kiểm ảnh).
+   */
+  private async assertMaterialDocumentUnused(fields: MaterialIntakeFields): Promise<void> {
+    if (!fields.supplier_document_key || !this.materialMovementModel) return;
+    const existing = await this.materialMovementModel
+      .findOne({ type: 'purchase', supplier_document_key: fields.supplier_document_key })
+      .select('material_code created_at')
+      .lean();
+    if (!existing) return;
+    const at = new Date(existing.created_at).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+    throw new AppException(
+      E.MATERIAL_DOCUMENT_REUSED,
+      `Phiếu ${fields.supplier_document_no ?? ''}${fields.supplier ? ` của ${fields.supplier}` : ''} đã nhập ngày ${at} (vật tư ${existing.material_code}) — mỗi phiếu chỉ nhập 1 lần.`,
+      HttpStatus.CONFLICT,
+      { documentNo: fields.supplier_document_no, supplier: fields.supplier, existingMaterialCode: existing.material_code, existingAt: existing.created_at },
+    );
   }
 
   /**

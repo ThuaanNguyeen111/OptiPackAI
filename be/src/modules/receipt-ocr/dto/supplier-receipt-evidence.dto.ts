@@ -20,6 +20,15 @@ export class SupplierReceiptEvidenceDto {
   @MaxLength(120)
   supplier?: string;
 
+  @ApiPropertyOptional({
+    example: 'PX-0456',
+    description: '07/12/2026 (10.6) — số phiếu NCC in trên phiếu, KHÔNG bắt buộc. Có gõ thì cùng NCC + cùng số đã nhập vật tư rồi → 409 PKG_SUPPLIER_DOCUMENT_REUSED. Không lấy số AI đọc.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  supplier_document_no?: string;
+
   @ApiPropertyOptional({ description: '`scanId` của POST /receipt-ocr' })
   @IsOptional()
   @IsMongoId({ message: 'ocr_scan_id phải là ObjectId hợp lệ' })

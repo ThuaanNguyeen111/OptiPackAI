@@ -22,6 +22,7 @@ import {
   MATERIAL_RULE_SCOPES,
 } from '../schemas/packaging-material-rules.schema';
 import { SupplierReceiptEvidenceDto } from '../../receipt-ocr/dto/supplier-receipt-evidence.dto';
+import { MATERIAL_INTAKE_CAPS } from '../../receipt-ocr/receipt-ocr.util';
 
 /** 07/12/2026 (rà nhập bậy 10.10) — trần vật tư chèn (thật: 1–40 g, 200–1.000 đ mỗi đơn vị). */
 export const MATERIAL_MAX_PRICE_PER_UNIT_VND = 100_000;
@@ -146,7 +147,7 @@ export class StockInPackagingMaterialDto extends SupplierReceiptEvidenceDto {
   @ApiProperty({ example: 200, description: 'Số đơn vị nhập thêm' })
   @IsInt({ message: 'quantity phải là số nguyên' })
   @Min(1, { message: 'quantity phải lớn hơn 0' })
-  @Max(1000000, { message: 'quantity quá lớn' })
+  @Max(MATERIAL_INTAKE_CAPS.cushioning, { message: `Tối đa ${MATERIAL_INTAKE_CAPS.cushioning.toLocaleString('vi-VN')} đơn vị vật tư chèn mỗi lần nhập` }) // 07/12/2026 (10.6)
   quantity!: number;
 
   @ApiPropertyOptional({ example: 'PO-2026-0928' })
