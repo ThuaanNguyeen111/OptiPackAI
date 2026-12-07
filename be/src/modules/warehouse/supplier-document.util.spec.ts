@@ -20,4 +20,9 @@ describe('supplier-document.util (06/12/2026 — số phiếu NCC)', () => {
     expect(resolveSupplierDocument('PX-10', 'PX-9', 'A')).toMatchObject({ documentNo: 'PX-10', mismatch: true });
     expect(resolveSupplierDocument('', null, 'A')).toEqual({ documentNo: null, key: null, missing: true, mismatch: false });
   });
+  it('07/12/2026 (10.4 c) — số dưới 3 ký tự coi như không có số', () => {
+    expect(resolveSupplierDocument('12', null, 'Xưởng A')).toMatchObject({ documentNo: null, missing: true });
+    expect(resolveSupplierDocument(' 1-2 ', 'PX-0456', 'Xưởng A')).toMatchObject({ documentNo: 'PX-0456', mismatch: false });
+    expect(resolveSupplierDocument('PX1', null, 'Xưởng A')).toMatchObject({ documentNo: 'PX1', missing: false });
+  });
 });

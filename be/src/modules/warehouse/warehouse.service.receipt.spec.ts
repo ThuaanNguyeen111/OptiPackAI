@@ -38,6 +38,8 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
   let binModel: { find: jest.Mock };
   let service: WarehouseService;
   let notify: jest.Mock;
+  let ocrRequired: jest.Mock; // 10.4 — công tắc bắt buộc thử đọc AI
+  let attempts: { _id: Types.ObjectId; photo_urls: string[]; created_by: string; created_at: Date }[];
   let receiptOcr: ReceiptOcrService;
   // Phiếu NCC AI đọc: dòng 0 "Áo thun AO-1" 30 cái, dòng 1 "Quần QUAN-2" 10 cái.
   const scanId = new Types.ObjectId();
@@ -56,10 +58,15 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
 
   beforeEach(() => {
     notify = jest.fn().mockResolvedValue({});
+    ocrRequired = jest.fn().mockResolvedValue(false);
+    attempts = [];
     receiptOcr = new ReceiptOcrService(
-      { getProvider: jest.fn() } as never,
+      { getProvider: jest.fn(), isReceiptOcrRequired: ocrRequired } as never,
       { findById: jest.fn((id: Types.ObjectId) => ({ lean: () => Promise.resolve(String(id) === String(scanId) ? scan : null) })) } as never,
       { notify } as never,
+      undefined,
+      undefined,
+      { findById: jest.fn((id: string) => ({ lean: () => Promise.resolve(attempts.find((x) => String(x._id) === id) ?? null) })) } as never, // 10.4
     );
     rows = [makeAssignment('AO-1', 0), makeAssignment('QUAN-2', 4, binId2)];
     assignmentModel = {
@@ -154,6 +161,49 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
       service.createReceipt(warehouseId.toString(), { document_photo_urls, received_at: future, lines: [{ assignment_id: String(rows[0]?._id), quantity: 1 }] }, actor),
     ).rejects.toMatchObject({ errorCode: WAREHOUSE_ERROR_CODES.RECEIPT_DATE_IN_FUTURE });
     expect(assignmentModel.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  describe('07/12/2026 (10.4 b) — công tắc "bắt buộc thử đọc AI"', () => {
+    const line = (): { assignment_id: string; quantity: number }[] => [{ assignment_id: String(rows[0]?._id), quantity: 20 }];
+    const failed = (overrides: Partial<{ photo_urls: string[]; created_by: string; created_at: Date }> = {}): string => {
+      const a = { _id: new Types.ObjectId(), photo_urls: [photo], created_by: actor, created_at: new Date(), ...overrides };
+      attempts.push(a);
+      return a._id.toString();
+    };
+
+    it('công tắc TẮT: không đọc phiếu vẫn lưu như cũ, không gắn cờ', async () => {
+      await service.createReceipt(warehouseId.toString(), { document_photo_urls, lines: line() }, actor);
+      const [receipt] = (receiptModel.create.mock.calls[0] as Record<string, unknown>[][])[0] ?? [];
+      expect(receipt).toMatchObject({ ai_unverified: false });
+    });
+
+    it('công tắc BẬT: không đọc, không có lần thử → 400 WH_RECEIPT_OCR_REQUIRED, không cộng tồn', async () => {
+      ocrRequired.mockResolvedValue(true);
+      await expect(service.createReceipt(warehouseId.toString(), { document_photo_urls, lines: line() }, actor)).rejects.toMatchObject({
+        errorCode: RECEIPT_OCR_ERROR_CODES.OCR_REQUIRED,
+      });
+      expect(rows[0]?.quantity_on_hand).toBe(0);
+    });
+
+    it('công tắc BẬT: Lan đọc ảnh X lỗi → Lan lưu với ảnh X trong 30 phút → được, cờ "Chưa đối chiếu AI"', async () => {
+      ocrRequired.mockResolvedValue(true);
+      await service.createReceipt(warehouseId.toString(), { document_photo_urls, ocr_attempt_id: failed(), lines: line() }, actor);
+      const [receipt] = (receiptModel.create.mock.calls[0] as Record<string, unknown>[][])[0] ?? [];
+      expect(receipt).toMatchObject({ ai_unverified: true, ocr_status: 'not_checked' });
+      expect(rows[0]?.quantity_on_hand).toBe(20);
+    });
+
+    it.each([
+      ['Minh dùng mã lần thử của Lan', { created_by: 'minh' }],
+      ['quá 30 phút', { created_at: new Date(Date.now() - 31 * 60 * 1000) }],
+      ['đổi sang ảnh khác', { photo_urls: ['https://res.cloudinary.com/demo/image/upload/v1/optipack/receipts/khac.jpg'] }],
+    ])('công tắc BẬT: %s → 400 WH_RECEIPT_OCR_ATTEMPT_INVALID', async (_label, overrides) => {
+      ocrRequired.mockResolvedValue(true);
+      await expect(
+        service.createReceipt(warehouseId.toString(), { document_photo_urls, ocr_attempt_id: failed(overrides), lines: line() }, actor),
+      ).rejects.toMatchObject({ errorCode: RECEIPT_OCR_ERROR_CODES.OCR_ATTEMPT_INVALID });
+      expect(rows[0]?.quantity_on_hand).toBe(0);
+    });
   });
 
   describe('07/12/2026 (10.3) — ngày nhập lùi quá 30 ngày', () => {
@@ -440,11 +490,54 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
         await service.createReceipt(warehouseId.toString(), { document_photo_urls, ocr_scan_id: String(scanId), lines }, actor);
         expect(saved()).toMatchObject({ supplier: 'Xưởng A', supplier_document_no: 'PX-9', supplier_document_key: 'XUONGA|PX9', document_no_mismatch: false });
         receiptModel.create.mockClear();
-        await service.createReceipt(warehouseId.toString(), { document_photo_urls, ocr_scan_id: String(scanId), supplier_document_no: 'PX-10', lines }, actor);
-        expect(saved()).toMatchObject({ supplier_document_no: 'PX-10', document_no_mismatch: true });
+        // 07/12/2026 (10.4 a) — số gõ khác số AI đọc, cả 2 chưa nhập → bắt chọn lý do; có lý do → lưu + cờ.
+        const differ = { document_photo_urls, ocr_scan_id: String(scanId), supplier_document_no: 'PX-10', lines };
+        await expect(service.createReceipt(warehouseId.toString(), differ, actor)).rejects.toMatchObject({
+          errorCode: WAREHOUSE_ERROR_CODES.DOCUMENT_NO_MISMATCH_REASON_REQUIRED,
+          details: { typedDocumentNo: 'PX-10', photoDocumentNo: 'PX-9' },
+        });
+        await service.createReceipt(warehouseId.toString(), { ...differ, document_no_mismatch_reason_code: 'ai_misread_document_no' }, actor);
+        expect(saved()).toMatchObject({ supplier_document_no: 'PX-10', document_no_mismatch: true, document_no_mismatch_reason: 'AI đọc sai số phiếu' });
+        // Cách D: AI đọc ra PX-9 (đã nhập), gõ PX-10 (bịa) → chặn vì số trên ảnh đã dùng
+        findOne.mockImplementation((f: { supplier_document_key: string }) => ({
+          select: () => ({ session: () => ({ lean: () => Promise.resolve(f.supplier_document_key === 'XUONGA|PX9' ? { receipt_code: 'PN-OLD', received_at: new Date('2026-12-01T03:00:00Z') } : null) }) }),
+        }));
+        await expect(service.createReceipt(warehouseId.toString(), { ...differ, document_no_mismatch_reason_code: 'slip_wrong' }, actor)).rejects.toMatchObject({
+          errorCode: WAREHOUSE_ERROR_CODES.RECEIPT_DOCUMENT_REUSED,
+          details: { existingReceiptCode: 'PN-OLD', fromPhoto: true },
+        });
       } finally {
         delete (scan as { document_no?: string }).document_no;
       }
+    });
+
+    it('10.4 (c) — số phiếu dưới 3 ký tự ("12") coi như không có số → lưu, cờ thiếu số phiếu', async () => {
+      await one({ supplier_document_no: '12' });
+      expect(findOne).not.toHaveBeenCalled();
+      expect(saved()).toMatchObject({ supplier_document_no: null, document_no_missing: true });
+    });
+
+    it('10.4 — "Đã kiểm": đánh dấu nhiều phiếu một lần; tổng hợp cuối ngày chỉ 1 thông báo', async () => {
+      const updateMany = jest.fn().mockResolvedValue({ modifiedCount: 2 });
+      const countDocuments = jest.fn((f: Record<string, unknown>) => Promise.resolve('ai_unverified' in f ? 300 : 0));
+      Object.assign(receiptModel, { updateMany, countDocuments });
+      const ids = [new Types.ObjectId().toString(), new Types.ObjectId().toString()];
+      await expect(service.reviewReceipts(warehouseId.toString(), ids, 'owner-1')).resolves.toBe(2);
+      expect(updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({ warehouse_id: warehouseId, reviewed_at: null }),
+        { $set: { reviewed_at: expect.any(Date) as Date, reviewed_by: 'owner-1' } },
+      );
+      await expect(service.notifyDailyReceiptReview(new Date('2026-12-07T11:00:00Z'))).resolves.toBe(300);
+      expect(notifyWh).toHaveBeenCalledTimes(1);
+      expect(notifyWh).toHaveBeenCalledWith(expect.objectContaining({ title: 'Hôm nay có 300 phiếu nhập nên xem lại' }));
+      // từ 00:00 giờ VN hôm nay
+      expect((countDocuments.mock.calls[0] as [{ created_at: { $gte: Date } }])[0].created_at.$gte.toISOString()).toBe('2026-12-06T17:00:00.000Z');
+    });
+
+    it('10.4 — tổng hợp cuối ngày: không có phiếu nào → không báo', async () => {
+      Object.assign(receiptModel, { countDocuments: jest.fn().mockResolvedValue(0) });
+      await expect(service.notifyDailyReceiptReview()).resolves.toBe(0);
+      expect(notifyWh).not.toHaveBeenCalled();
     });
 
     describe('sức chứa ô 10, đang có 9 (hàng mềm)', () => {

@@ -40,10 +40,18 @@ export const BACKDATE_REASONS = {
   other: 'Khác',
 } as const;
 
+/** 07/12/2026 (10.4 a) — số phiếu nhân viên gõ khác số AI đọc trên ảnh (cả 2 số đều chưa từng nhập). */
+export const DOCUMENT_NO_MISMATCH_REASONS = {
+  ai_misread_document_no: 'AI đọc sai số phiếu',
+  slip_wrong: 'Phiếu NCC ghi sai',
+  other: 'Khác',
+} as const;
+
 export type MismatchReasonCode = keyof typeof MISMATCH_REASONS;
 export type PartialReasonCode = keyof typeof PARTIAL_REASONS;
 export type NoPhotoReasonCode = keyof typeof NO_PHOTO_REASONS;
 export type BackdateReasonCode = keyof typeof BACKDATE_REASONS;
+export type DocumentNoMismatchReasonCode = keyof typeof DOCUMENT_NO_MISMATCH_REASONS;
 
 export const MEANINGFUL_NOTE_MIN_LENGTH = 10;
 export const MEANINGFUL_NOTE_MESSAGE = 'Ghi rõ lý do: ít nhất 10 ký tự và ít nhất 2 từ có từ 2 chữ cái trở lên (VD "Thùng bị ướt 5 cái").';

@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsIn, IsInt, IsNotEmpty, IsOptional, IsString, IsUrl, Max, MaxLength, Min, ValidateIf } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, IsUrl, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 import {
   AI_PROVIDER_VALUES,
   AI_TIMEOUT_MAX_MS,
@@ -48,6 +48,11 @@ export class UpdateAiSettingsDto {
   @Min(AI_TIMEOUT_MIN_MS)
   @Max(AI_TIMEOUT_MAX_MS)
   timeout_ms?: number;
+
+  @ApiPropertyOptional({ description: '07/12/2026 (10.4) — true = phiếu nhập kho hàng bán BẮT BUỘC thử đọc phiếu bằng AI trước khi lưu (AI lỗi thì gửi `ocr_attempt_id`). Mặc định false.' })
+  @IsOptional()
+  @IsBoolean()
+  require_receipt_ocr?: boolean;
 }
 
 /** Thử kết nối với giá trị đang nhập (chưa lưu). api_key bỏ trống = dùng key đã lưu. */

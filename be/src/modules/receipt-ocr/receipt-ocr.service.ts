@@ -25,6 +25,7 @@ import type { SupplierReceiptEvidenceDto } from './dto/supplier-receipt-evidence
 import { ReceiptOcrScan, type ReceiptOcrCheck, type ReceiptOcrLine, type ReceiptOcrScanDocument } from './schemas/receipt-ocr-scan.schema';
 import { MISMATCH_REASONS, reasonText } from '../../common/reasons/reason-codes';
 import { PackagingMovement, type PackagingMovementDocument } from '../packaging-materials/schemas/packaging-movement.schema';
+import { RECEIPT_OCR_ATTEMPT_VALID_MS, ReceiptOcrAttempt, type ReceiptOcrAttemptDocument } from './schemas/receipt-ocr-attempt.schema';
 
 export interface ReceiptOcrScanView {
   scanId: string;
@@ -89,9 +90,50 @@ export class ReceiptOcrService {
     @Optional() private readonly proofPhotos?: ProofPhotosService,
     // 07/12/2026 (10.6) — tra số phiếu NCC vật tư đã nhập chưa. @Optional: spec cũ không có → không kiểm trùng.
     @Optional() @InjectModel(PackagingMovement.name) private readonly materialMovementModel?: Model<PackagingMovementDocument>,
+    // 07/12/2026 (10.4) — lần thử đọc thất bại. @Optional: spec cũ không có → không ghi lần thử.
+    @Optional() @InjectModel(ReceiptOcrAttempt.name) private readonly attemptModel?: Model<ReceiptOcrAttemptDocument>,
   ) {}
 
+  /**
+   * 07/12/2026 (10.4) — đọc phiếu; AI không đọc được (503 chưa cấu hình / 502 lỗi / 422 không phải phiếu) thì GHI LẠI
+   * lần thử và trả `details.ocrAttemptId` để nhân viên nhập tay rồi lưu phiếu kèm mã này (khi công tắc bắt buộc đang bật).
+   */
   async scan(photoUrls: string[], actorId: string): Promise<ReceiptOcrScanView> {
+    try {
+      return await this.scanOnce(photoUrls, actorId);
+    } catch (error: unknown) {
+      const failed = error instanceof AppException && [E.OCR_UNAVAILABLE, E.OCR_FAILED, E.NOT_A_SLIP].includes(error.errorCode as never);
+      if (!failed || !this.attemptModel) throw error;
+      const attempt = await this.attemptModel.create({ photo_urls: photoUrls, created_by: actorId, error_code: error.errorCode, created_at: new Date() });
+      throw new AppException(error.errorCode, error.message, error.getStatus(), { ...(error.details ?? {}), ocrAttemptId: attempt._id.toString() });
+    }
+  }
+
+  /**
+   * 07/12/2026 (10.4) — lưu phiếu không có scan khi AI không đọc được: mã lần thử phải là của ĐÚNG người lưu,
+   * còn trong 30 phút, và mọi ảnh phiếu gửi kèm phải nằm trong ảnh đã đem đi đọc.
+   * VD Lan đọc ảnh X lỗi → Lan lưu với ảnh X: được. Lan đổi ảnh Y, hoặc Minh dùng mã của Lan: bị chặn.
+   */
+  async assertFailedAttempt(attemptId: string, actorId: string, photoUrls: string[]): Promise<void> {
+    const invalid = (message: string): never => {
+      throw new AppException(E.OCR_ATTEMPT_INVALID, message, HttpStatus.BAD_REQUEST, { ocrAttemptId: attemptId });
+    };
+    if (!this.attemptModel) return;
+    if (!Types.ObjectId.isValid(attemptId)) invalid('Mã lần đọc phiếu không hợp lệ — bấm "Đọc phiếu" lại.');
+    const attempt = await this.attemptModel.findById(attemptId).lean();
+    if (!attempt) return invalid('Không tìm thấy lần đọc phiếu này — bấm "Đọc phiếu" lại.');
+    if (attempt.created_by !== actorId) invalid('Lần đọc phiếu này của người khác — bạn cần tự bấm "Đọc phiếu".');
+    if (Date.now() - attempt.created_at.getTime() > RECEIPT_OCR_ATTEMPT_VALID_MS) invalid('Lần đọc phiếu đã quá 30 phút — bấm "Đọc phiếu" lại.');
+    const read = new Set(attempt.photo_urls);
+    if (photoUrls.some((u) => !read.has(u))) invalid('Ảnh phiếu khác ảnh đã đem đi đọc — bấm "Đọc phiếu" với ảnh này.');
+  }
+
+  /** 07/12/2026 (10.4) — công tắc "bắt buộc thử đọc AI" (Cài đặt AI). */
+  async isOcrRequired(): Promise<boolean> {
+    return this.aiSettings.isReceiptOcrRequired();
+  }
+
+  private async scanOnce(photoUrls: string[], actorId: string): Promise<ReceiptOcrScanView> {
     const provider = await this.aiSettings.getProvider();
     if (!provider) {
       throw new AppException(E.OCR_UNAVAILABLE, 'Chưa cấu hình AI đọc phiếu (Admin nhập API key ở Cài đặt đóng gói & AI) — hãy nhập số tay.', HttpStatus.SERVICE_UNAVAILABLE);

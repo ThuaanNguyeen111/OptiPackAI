@@ -21,7 +21,7 @@ import {
 import { MarketplacePlatform } from '../../marketplace-integration/enums/platform.enum';
 import { IsReceiptPhotoUrls } from '../../proof-photos/is-proof-photo-urls.decorator';
 import { OCR_STATUSES, type OcrStatus } from '../../receipt-ocr/schemas/receipt-ocr-scan.schema';
-import { BACKDATE_REASONS, MISMATCH_REASONS, OtherNeedsMeaningfulNote, PARTIAL_REASONS, type BackdateReasonCode, type MismatchReasonCode, type PartialReasonCode } from '../../../common/reasons/reason-codes';
+import { BACKDATE_REASONS, DOCUMENT_NO_MISMATCH_REASONS, MISMATCH_REASONS, OtherNeedsMeaningfulNote, PARTIAL_REASONS, type BackdateReasonCode, type DocumentNoMismatchReasonCode, type MismatchReasonCode, type PartialReasonCode } from '../../../common/reasons/reason-codes';
 
 /** 06/12/2026 — số lượng tối đa của 1 dòng phiếu nhập / 1 lần nhập thêm. */
 export const MAX_RECEIPT_LINE_QUANTITY = 10_000;
@@ -169,6 +169,31 @@ export class CreateStockReceiptDto {
   @IsOptional()
   @IsReceiptPhotoUrls()
   document_photo_urls?: string[];
+
+  @ApiPropertyOptional({
+    description:
+      '07/12/2026 (10.4 b) — `details.ocrAttemptId` của lỗi POST /receipt-ocr (503 / 502 / 422). Khi công tắc "bắt buộc thử đọc AI" bật và không có `ocr_scan_id`: ' +
+      'phải gửi mã này (đúng người đã bấm đọc, đúng ảnh, trong 30 phút) — thiếu → 400 WH_RECEIPT_OCR_REQUIRED, sai → 400 WH_RECEIPT_OCR_ATTEMPT_INVALID. Phiếu gắn cờ `aiUnverified`.',
+  })
+  @IsOptional()
+  @IsMongoId({ message: 'ocr_attempt_id phải là ObjectId hợp lệ' })
+  ocr_attempt_id?: string;
+
+  @ApiPropertyOptional({
+    enum: Object.keys(DOCUMENT_NO_MISMATCH_REASONS),
+    description: '07/12/2026 (10.4 a) — BẮT BUỘC khi số phiếu gõ khác số AI đọc (và cả 2 số chưa từng nhập). Thiếu → 400 WH_DOCUMENT_NO_MISMATCH_REASON_REQUIRED. `other` thì ghi `document_no_mismatch_reason_note`.',
+    example: 'ai_misread_document_no',
+  })
+  @IsOptional()
+  @IsIn(Object.keys(DOCUMENT_NO_MISMATCH_REASONS), { message: `document_no_mismatch_reason_code chỉ nhận: ${Object.keys(DOCUMENT_NO_MISMATCH_REASONS).join(', ')}` })
+  @OtherNeedsMeaningfulNote('document_no_mismatch_reason_note')
+  document_no_mismatch_reason_code?: DocumentNoMismatchReasonCode;
+
+  @ApiPropertyOptional({ description: 'Ghi chú lý do số phiếu khác ảnh — bắt buộc khi chọn `other`.' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  document_no_mismatch_reason_note?: string;
 
   @ApiPropertyOptional({ description: '11/11/2026 — `scanId` của POST /receipt-ocr. Bỏ trống (OCR lỗi / không đọc) → phiếu "chưa đối chiếu".' })
   @IsOptional()

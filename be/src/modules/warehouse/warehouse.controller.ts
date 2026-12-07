@@ -43,6 +43,7 @@ import { StockLotDocument } from './schemas/stock-lot.schema';
 import { StockReceiptDocument } from './schemas/stock-receipt.schema';
 import { Features } from '../role-permissions/feature-scope';
 import { BACKDATE_REASONS, NO_PHOTO_REASONS, reasonText } from '../../common/reasons/reason-codes';
+import { ReviewReceiptsDto } from './dto/review-receipts.dto';
 
 // 15/10/2026 — lô hàng + phiếu nhập (FIFO theo ngày nhập kho).
 interface StockLotResponse {
@@ -118,7 +119,14 @@ interface StockReceiptResponse {
   documentNoMismatch: boolean;
   /** Mã ô bị xếp vượt sức chứa (hàng mềm, đã xác nhận, tối đa +30%). */
   overCapacityBins: string[];
-  /** Mã cảnh báo để FE hiện sau khi lưu: DOCUMENT_NO_MISSING | DOCUMENT_NO_MISMATCH | OVER_CAPACITY. */
+  /** 07/12/2026 (10.4) — AI không đọc được phiếu, nhập tay (cờ "Chưa đối chiếu AI"). */
+  aiUnverified: boolean;
+  /** 07/12/2026 (10.4 a) — lý do số phiếu gõ khác số AI đọc. */
+  documentNoMismatchReason: string | null;
+  /** 07/12/2026 (10.4) — Store Owner / Admin đã bấm "Đã kiểm" (null = chưa). */
+  reviewedAt: Date | null;
+  reviewedBy: string | null;
+  /** Mã cảnh báo để FE hiện sau khi lưu: DOCUMENT_NO_MISSING | DOCUMENT_NO_MISMATCH | OVER_CAPACITY | AI_UNVERIFIED. */
   warnings: string[];
 }
 function receiptWarnings(doc: StockReceiptDocument): string[] {
@@ -126,6 +134,7 @@ function receiptWarnings(doc: StockReceiptDocument): string[] {
   if (doc.document_no_missing) warnings.push('DOCUMENT_NO_MISSING');
   if (doc.document_no_mismatch) warnings.push('DOCUMENT_NO_MISMATCH');
   if (doc.over_capacity_bins.length > 0) warnings.push('OVER_CAPACITY');
+  if (doc.ai_unverified) warnings.push('AI_UNVERIFIED'); // 07/12/2026 (10.4)
   return warnings;
 }
 function toReceiptResponse(doc: StockReceiptDocument): StockReceiptResponse {
@@ -183,6 +192,11 @@ function toReceiptResponse(doc: StockReceiptDocument): StockReceiptResponse {
     documentNoMissing: doc.document_no_missing,
     documentNoMismatch: doc.document_no_mismatch,
     overCapacityBins: doc.over_capacity_bins,
+    // 07/12/2026 (10.4) — phiếu cũ: schema default false / null.
+    aiUnverified: doc.ai_unverified,
+    documentNoMismatchReason: doc.document_no_mismatch_reason,
+    reviewedAt: doc.reviewed_at,
+    reviewedBy: doc.reviewed_by,
     warnings: receiptWarnings(doc),
   };
 }
@@ -1007,7 +1021,7 @@ export class WarehouseController {
 
   @Get('warehouses/:warehouseId/receipts')
   @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF, UserRole.STORE_OWNER)
-  @ApiOperation({ summary: "Danh sách phiếu nhập của kho (mới nhất trước).", description: "`?ocr_status=mismatch` = chỉ phiếu lệch số với phiếu NCC. `?flagged=true` = phiếu cần xem lại (thiếu/khác số phiếu NCC, xếp vượt sức chứa)." })
+  @ApiOperation({ summary: "Danh sách phiếu nhập của kho (mới nhất trước).", description: "`?ocr_status=mismatch` = chỉ phiếu lệch số với phiếu NCC. `?flagged=true` = phiếu cần xem lại CHƯA bấm \"Đã kiểm\" (thiếu/khác số phiếu NCC, xếp vượt sức chứa, 07/12: chưa đối chiếu AI)." })
   async listReceipts(
     @Param('warehouseId') warehouseId: string,
     @Query() query: ListStockReceiptsQueryDto,
@@ -1015,6 +1029,21 @@ export class WarehouseController {
     this.assertObjectId(warehouseId, 'warehouseId');
     const docs = await this.warehouseService.listReceipts(warehouseId, query.limit ?? 50, query.ocr_status, query.flagged === 'true');
     return docs.map(toReceiptResponse);
+  }
+
+  @Post('warehouses/:warehouseId/receipts/review')
+  @Roles(UserRole.STORE_OWNER, UserRole.ADMIN)
+  @ApiOperation({
+    summary: '07/12/2026 (10.4) — "Đã kiểm" (không bắt buộc): đánh dấu 1 hoặc nhiều phiếu nhập đã xem ảnh bằng mắt.',
+    description: 'Body `{ receipt_ids: string[] }` (1–200). Phiếu đã kiểm ra khỏi `?flagged=true`. Phiếu đã kiểm rồi / không thuộc kho này thì bỏ qua. Trả `{ reviewed }` = số phiếu vừa đánh dấu.',
+  })
+  async reviewReceipts(
+    @Param('warehouseId') warehouseId: string,
+    @Body() dto: ReviewReceiptsDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<{ reviewed: number }> {
+    this.assertObjectId(warehouseId, 'warehouseId');
+    return { reviewed: await this.warehouseService.reviewReceipts(warehouseId, dto.receipt_ids, user.userId) };
   }
 
   @Get('warehouses/:warehouseId/receipts/:receiptId')

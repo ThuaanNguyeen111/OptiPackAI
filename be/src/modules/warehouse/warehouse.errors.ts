@@ -75,4 +75,6 @@ export const WAREHOUSE_ERROR_CODES = {
   ZONE_HAS_MIN_LEVELS: 'WH_ZONE_HAS_MIN_LEVELS', // 409 — đổi khu sang dự trữ khi còn ô đặt mức
   // 07/12/2026 (10.15 d) — nhập / nhập thêm / gán kèm tồn / chuyển vào ô chưa có sức chứa
   BIN_CAPACITY_MISSING: 'WH_BIN_CAPACITY_MISSING', // 409
+  // 07/12/2026 (10.4 a) — số phiếu gõ khác số AI đọc mà không chọn lý do
+  DOCUMENT_NO_MISMATCH_REASON_REQUIRED: 'WH_DOCUMENT_NO_MISMATCH_REASON_REQUIRED', // 400
 } as const;

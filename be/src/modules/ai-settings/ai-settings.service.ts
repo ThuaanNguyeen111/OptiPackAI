@@ -37,6 +37,8 @@ export interface AiSettingsView {
   hasApiKey: boolean;
   /** 4 ký tự cuối key đã lưu trên web; null nếu key đến từ .env hoặc chưa có. */
   apiKeyLast4: string | null;
+  /** 07/12/2026 (10.4) — phiếu nhập kho bắt buộc thử đọc AI trước khi lưu. */
+  requireReceiptOcr: boolean;
   source: AiSettingsSource;
   presets: readonly AiProviderPreset[];
   updatedAt: Date | null;
@@ -116,6 +118,11 @@ export class AiSettingsService {
     return (await this.resolve()).provider;
   }
 
+  /** 07/12/2026 (10.4) — phiếu nhập kho hàng bán có bắt buộc thử đọc AI trước khi lưu không (mặc định không). */
+  async isReceiptOcrRequired(): Promise<boolean> {
+    return (await this.findDoc())?.require_receipt_ocr === true;
+  }
+
   /** Model đọc ảnh phiếu NCC. */
   async getVisionModel(): Promise<string> {
     return (await this.resolve()).visionModel;
@@ -133,6 +140,7 @@ export class AiSettingsService {
         timeoutMs: doc.timeout_ms,
         hasApiKey: true,
         apiKeyLast4: doc.api_key_last4,
+        requireReceiptOcr: doc.require_receipt_ocr === true, // document cũ (lean) chưa có field → false
         source: 'db',
         presets,
         updatedAt: doc.updatedAt,
@@ -149,6 +157,7 @@ export class AiSettingsService {
       timeoutMs: base?.timeout_ms ?? env.provider?.timeoutMs ?? AI_TIMEOUT_DEFAULT_MS,
       hasApiKey: env.provider !== null,
       apiKeyLast4: null,
+      requireReceiptOcr: base?.require_receipt_ocr === true,
       source: env.provider ? 'env' : 'none',
       presets,
       updatedAt: base?.updatedAt ?? null,
@@ -178,6 +187,7 @@ export class AiSettingsService {
       model,
       vision_model: visionModel,
       timeout_ms: dto.timeout_ms ?? current.timeoutMs,
+      require_receipt_ocr: dto.require_receipt_ocr ?? current.requireReceiptOcr, // 07/12/2026 (10.4)
       updated_by: new Types.ObjectId(actorId),
     };
     if (dto.api_key !== undefined) {
@@ -189,7 +199,8 @@ export class AiSettingsService {
     this.cache = null;
 
     const keyNote =
-      dto.api_key === undefined ? '' : trimmed(dto.api_key) ? ', đổi API key' : ', xoá API key';
+      (dto.api_key === undefined ? '' : trimmed(dto.api_key) ? ', đổi API key' : ', xoá API key') +
+      (dto.require_receipt_ocr === undefined ? '' : dto.require_receipt_ocr ? ', bật bắt buộc đọc phiếu AI' : ', tắt bắt buộc đọc phiếu AI');
     await recordActivity(this.activityModel, {
       category: 'auth',
       action: 'ai_settings.updated',
@@ -346,6 +357,7 @@ export class AiSettingsService {
         api_key_enc: 1,
         api_key_last4: 1,
         timeout_ms: 1,
+        require_receipt_ocr: 1,
         updatedAt: 1,
       })
       .lean<AiSettings>();
