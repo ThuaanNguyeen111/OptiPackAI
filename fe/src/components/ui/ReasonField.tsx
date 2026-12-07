@@ -43,6 +43,7 @@ export function ReasonField({
         <Input
           label={vi ? 'Ghi rõ lý do' : 'Describe the reason'}
           maxLength={300}
+          hint={hint}
           value={value.note}
           error={noteError}
           placeholder={vi ? 'VD: Thùng bị ướt 5 cái' : 'e.g. 5 items arrived wet'}

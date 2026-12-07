@@ -21,6 +21,8 @@ export type ReceiptScan = {
   model: string
   supplier: string | null
   documentDate: string | null
+  /** Số phiếu AI đọc trên ảnh. */
+  documentNo?: string | null
   lines: ReceiptScanLine[]
 }
 
@@ -99,6 +101,7 @@ export async function scanReceipt(photoUrls: string[]): Promise<ReceiptScan> {
     model: str(res.model) ?? '',
     supplier: str(res.supplier),
     documentDate: str(res.documentDate),
+    documentNo: str(res.documentNo),
     lines: lines.flatMap((raw, i) => {
       const line = asRecord(raw)
       const quantity = num(line?.quantity)

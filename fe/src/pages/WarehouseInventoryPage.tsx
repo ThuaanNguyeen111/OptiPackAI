@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, useCallback } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { MapPin, PackageSearch, RefreshCw, Search, X } from 'lucide-react'
+import { MapPin, PackageSearch, Plus, RefreshCw, Search, X } from 'lucide-react'
 import {
   adjustStockAssignment,
   listSkuBinAssignments,
@@ -9,7 +9,6 @@ import {
   listStockLots,
   listStockReceipts,
   getStockReceipt,
-  createStockReceipt,
   openWarehouseDocument,
   stockReceiptDocumentPath,
   listWarehouseBinLocations,
@@ -21,13 +20,6 @@ import {
 } from '../api/warehouse.api'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
 import { PageHeader } from '../components/ui/PageHeader'
-import { ReceiptEvidencePanel } from '../components/warehouse/ReceiptEvidencePanel'
-import {
-  EMPTY_RECEIPT_EVIDENCE,
-  receiptEvidencePayload,
-  receiptEvidenceProblem,
-  type ReceiptEvidenceState,
-} from '../components/warehouse/receipt-evidence'
 import { OcrStatusBadge, PhotoSuspectBadge } from '../components/warehouse/OcrStatusBadge'
 import { Alert } from '../components/ui/Alert'
 import { Badge } from '../components/ui/Badge'
@@ -75,8 +67,10 @@ import type {
   WarehouseRecord,
   WarehouseZoneRecord,
 } from '../types/warehouse-admin'
-import { EMPTY_REASON, PARTIAL_REASONS, isReasonComplete, reasonNote, type ReasonValue } from '../lib/reason-codes'
-import { ReasonField } from '../components/ui/ReasonField'
+import { useConfirm } from '../components/ui/use-confirm'
+import { NewReceiptForm } from '../components/warehouse/NewReceiptForm'
+import { useAuth } from '../context/use-auth'
+import { UserRole } from '../types/auth'
 
 type BinView = 'location' | 'sku'
 type LocationFilter = 'all' | BinOccupancy
@@ -141,7 +135,19 @@ export function WarehouseInventoryPage() {
     params.get('view') === 'receipts' ? 'receipts' : 'bins',
   )
   const [selectedId, setSelectedId] = useState('')
+  const { session } = useAuth()
+  const isAdmin = session?.role === UserRole.ADMIN
+  const canReceive = isAdmin || session?.role === UserRole.WAREHOUSE_STAFF
+  /** null = không lập phiếu; rowId rỗng = phiếu mới trắng. */
+  const [receiptDraft, setReceiptDraft] = useState<{ rowId: string } | null>(null)
+  /** Mở khung bên phải ở tab Chuyển ô (bổ sung từ khu dự trữ). */
+  const [panelAction, setPanelAction] = useState<ActionId>('lots')
   const [notice, setNotice] = useState<string | null>(null)
+  const { confirm, confirmDialog } = useConfirm()
+  const draftDirty = useRef(false)
+  const trackDraft = useCallback((dirty: boolean) => {
+    draftDirty.current = dirty
+  }, [])
 
   const activeWarehouseId = useMemo(() => {
     if (!warehouses || warehouses.length === 0) return ''
@@ -316,7 +322,22 @@ export function WarehouseInventoryPage() {
     return [...codes].sort()
   }, [current, zoneById, rows])
 
-  function changeWarehouse(next: string) {
+  async function changeWarehouse(next: string) {
+    if (next === activeWarehouseId) return
+    if (
+      receiptDraft &&
+      draftDirty.current &&
+      !(await confirm({
+        title: vi ? 'Đổi kho và bỏ phiếu đang nhập?' : 'Switch and discard the receipt?',
+        message: vi ? 'Ảnh phiếu và số đã đếm sẽ không được lưu.' : 'The photo and counts will be lost.',
+        confirmLabel: vi ? 'Đổi kho' : 'Switch',
+        cancelLabel: vi ? 'Nhập tiếp' : 'Keep editing',
+        danger: true,
+      }))
+    ) {
+      return
+    }
+    setReceiptDraft(null)
     setWarehouseId(next)
     writeStoredWarehouseId(next)
     setSelectedId('')
@@ -327,6 +348,7 @@ export function WarehouseInventoryPage() {
   function selectLocationBin(bin: BinLocationRecord) {
     const assignment = rows.find((row) => row.binLocationId === bin.id)
     if (assignment) {
+      setPanelAction('lots')
       setSelectedId(assignment.id)
       setSelectedEmptyBinId('')
       return
@@ -346,6 +368,7 @@ export function WarehouseInventoryPage() {
 
   return (
     <>
+      {confirmDialog}
       <PortalTopBar
         breadcrumbs={[
           { label: 'OptiPackAI', to: '/app' },
@@ -358,7 +381,7 @@ export function WarehouseInventoryPage() {
             placeholder={vi ? 'Chọn kho' : 'Choose warehouse'}
             value={activeWarehouseId}
             disabled={!warehouses || warehouses.length === 0}
-            onChange={changeWarehouse}
+            onChange={(next) => void changeWarehouse(next)}
             options={(warehouses ?? []).map((row) => ({
               value: row.id,
               label: `${row.warehouseCode} · ${row.warehouseName}`,
@@ -369,6 +392,7 @@ export function WarehouseInventoryPage() {
 
       <div className="flex-1 overflow-auto bg-surface-sunken portal-gutter py-6">
         <div className="mx-auto max-w-7xl space-y-4">
+          {receiptDraft && current && !loadError ? null : (
           <PageHeader
             className="items-center"
             title={vi ? 'Tồn kho theo vị trí' : 'Stock by bin'}
@@ -381,6 +405,19 @@ export function WarehouseInventoryPage() {
                   <TabsTrigger value="receipts">{vi ? 'Phiếu nhập' : 'Receipts'}</TabsTrigger>
                 </TabsList>
               </Tabs>
+              {canReceive ? (
+                <Button
+                  icon={<Plus />}
+                  className="shrink-0 whitespace-nowrap"
+                  disabled={!activeWarehouseId}
+                  onClick={() => {
+                    setNotice(null)
+                    setReceiptDraft({ rowId: '' })
+                  }}
+                >
+                  {vi ? 'Lập phiếu nhập' : 'New receipt'}
+                </Button>
+              ) : null}
               <Button
                 variant="secondary"
                 icon={<RefreshCw />}
@@ -394,6 +431,7 @@ export function WarehouseInventoryPage() {
               </>
             }
           />
+          )}
 
           {notice ? (
             <Alert tone="success" onClose={() => setNotice(null)}>
@@ -410,7 +448,33 @@ export function WarehouseInventoryPage() {
           ) : null}
           {loadError ? <ErrorBox message={loadError} /> : null}
 
-          {activeWarehouseId && !loadError && stockView === 'lots' ? (
+          {activeWarehouseId && !loadError && receiptDraft && current ? (
+            <NewReceiptForm
+              key={`${activeWarehouseId}:${receiptDraft.rowId}`}
+              vi={vi}
+              isAdmin={isAdmin}
+              warehouseId={activeWarehouseId}
+              rows={rows}
+              initialRowId={receiptDraft.rowId}
+              onClose={() => setReceiptDraft(null)}
+              onSaved={(message) => {
+                setReceiptDraft(null)
+                handleDone(message)
+              }}
+              onDirtyChange={trackDraft}
+              onTransferFromReserve={(sellerSku, binCode) => {
+                const source = rows.find((row) => row.sellerSku === sellerSku && row.binLabel === binCode)
+                setReceiptDraft(null)
+                setStockView('bins')
+                setBinView('sku')
+                setSearch(sellerSku)
+                setPanelAction('move')
+                if (source) setSelectedId(source.id)
+              }}
+            />
+          ) : null}
+
+          {activeWarehouseId && !loadError && !receiptDraft && stockView === 'lots' ? (
             <LotCatalog
               key={activeWarehouseId}
               warehouseId={activeWarehouseId}
@@ -419,7 +483,7 @@ export function WarehouseInventoryPage() {
             />
           ) : null}
 
-          {activeWarehouseId && !loadError && stockView === 'receipts' ? (
+          {activeWarehouseId && !loadError && !receiptDraft && stockView === 'receipts' ? (
             <ReceiptCatalog
               key={activeWarehouseId}
               warehouseId={activeWarehouseId}
@@ -428,14 +492,14 @@ export function WarehouseInventoryPage() {
             />
           ) : null}
 
-          {activeWarehouseId && !loadError && stockView === 'bins' ? (
+          {activeWarehouseId && !loadError && !receiptDraft && stockView === 'bins' ? (
             <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
               <section className="rounded-md border border-line bg-surface">
-                <div className="flex flex-col gap-2 border-b border-line p-3 lg:flex-row lg:items-center">
+                <div className="flex flex-col gap-2 border-b border-line p-3 lg:flex-row lg:flex-wrap lg:items-center">
                   <Input
                     aria-label={vi ? 'Tìm dòng tồn' : 'Search stock'}
                     prefix={<Search />}
-                    wrapperClassName="flex-1"
+                    wrapperClassName="lg:min-w-64 lg:flex-1"
                     value={search}
                     placeholder={vi ? 'Tìm SKU sàn, SKU nội bộ, mã ô…' : 'Search SKU or bin…'}
                     onChange={(e) => setSearch(e.target.value)}
@@ -454,7 +518,7 @@ export function WarehouseInventoryPage() {
                       })),
                     ]}
                   />
-                  <div className="flex rounded-md border border-hairline p-0.5 text-xs">
+                  <div className="flex w-fit max-w-full flex-wrap rounded-md border border-hairline p-0.5 text-xs">
                     {(
                       [
                         ['location', vi ? 'Theo ô' : 'By bin'],
@@ -466,14 +530,14 @@ export function WarehouseInventoryPage() {
                         variant={binView === id ? 'primary' : 'ghost'}
                         size="sm"
                         aria-pressed={binView === id}
-                        className="h-auto px-2.5 py-1.5 text-xs"
+                        className="h-auto px-2.5 py-1.5 text-xs whitespace-nowrap"
                         onClick={() => setBinView(id)}
                       >
                         {label}
                       </Button>
                     ))}
                   </div>
-                  <div className="flex rounded-md border border-hairline p-0.5 text-xs">
+                  <div className="flex w-fit max-w-full flex-wrap rounded-md border border-hairline p-0.5 text-xs">
                     {binView === 'location'
                       ? (
                           [
@@ -488,7 +552,7 @@ export function WarehouseInventoryPage() {
                             variant={locationFilter === id ? 'primary' : 'ghost'}
                             size="sm"
                             aria-pressed={locationFilter === id}
-                            className="h-auto px-2.5 py-1.5 text-xs"
+                            className="h-auto px-2.5 py-1.5 text-xs whitespace-nowrap"
                             onClick={() => setLocationFilter(id)}
                           >
                             {label}
@@ -506,7 +570,7 @@ export function WarehouseInventoryPage() {
                             variant={skuFilter === id ? 'primary' : 'ghost'}
                             size="sm"
                             aria-pressed={skuFilter === id}
-                            className="h-auto px-2.5 py-1.5 text-xs"
+                            className="h-auto px-2.5 py-1.5 text-xs whitespace-nowrap"
                             onClick={() => setSkuFilter(id)}
                           >
                             {label}
@@ -565,6 +629,7 @@ export function WarehouseInventoryPage() {
                               row.id === selectedId && 'bg-primary/5',
                             )}
                             onClick={() => {
+                              setPanelAction('lots')
                               setSelectedId(row.id)
                               setSelectedEmptyBinId('')
                             }}
@@ -608,6 +673,12 @@ export function WarehouseInventoryPage() {
               <aside className="flex min-h-0 max-h-[calc(100dvh-5.5rem)] flex-col overflow-hidden rounded-md border border-line bg-surface lg:sticky lg:top-4 lg:self-start">
                 {selected ? (
                   <ActionPanel
+                    initialAction={panelAction}
+                    canReceive={canReceive}
+                    onNewReceipt={(rowId) => {
+                      setNotice(null)
+                      setReceiptDraft({ rowId })
+                    }}
                     key={selected.id}
                     vi={vi}
                     warehouseId={activeWarehouseId}
@@ -660,6 +731,9 @@ function ActionPanel({
   assignments,
   onClose,
   onDone,
+  initialAction,
+  canReceive,
+  onNewReceipt,
 }: {
   vi: boolean
   warehouseId: string
@@ -669,10 +743,13 @@ function ActionPanel({
   assignments: SkuBinAssignmentRecord[]
   onClose: () => void
   onDone: (message: string) => void
+  initialAction: ActionId
+  canReceive: boolean
+  onNewReceipt: (rowId: string) => void
 }) {
-  const [action, setAction] = useState<ActionId>('lots')
+  const [action, setAction] = useState<ActionId>(initialAction)
   // Mỗi loại thao tác giữ một mã tới khi thành công: bấm lại sau lỗi mạng sẽ không ghi trùng.
-  const eventIds = useRef<Partial<Record<'receive' | 'count' | 'move', string>>>({})
+  const eventIds = useRef<Partial<Record<'count' | 'move', string>>>({})
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -683,37 +760,20 @@ function ActionPanel({
   const [moveQty, setMoveQty] = useState(1)
   const [movements, setMovements] = useState<InventoryMovementRecord[] | null>(null)
   const [lots, setLots] = useState<StockLotRecord[] | null>(null)
-  const [receivedAt, setReceivedAt] = useState('')
-  const [lotCode, setLotCode] = useState('')
-  const [supplier, setSupplier] = useState('')
-  const [partialReason, setPartialReason] = useState<ReasonValue>(EMPTY_REASON)
-  const [receiptQty, setReceiptQty] = useState(0)
-  const [evidence, setEvidence] = useState<ReceiptEvidenceState>(EMPTY_RECEIPT_EVIDENCE)
-  // AOFP-328 — phiếu NCC nhiều dòng mà phiếu nhập này chỉ gắn 1 → BE ghi "khớp một phần", bắt lý do.
-  const partialLines =
-    evidence.scan && evidence.ocrLineIndex !== null ? evidence.scan.lines.length - 1 : 0
-  const evidenceProblem =
-    receiptEvidenceProblem(evidence, receiptQty, vi) ??
-    (partialLines > 0 && !isReasonComplete(partialReason)
-      ? vi
-        ? `Phiếu NCC còn ${partialLines} dòng chưa gắn — chọn lý do khớp một phần.`
-        : `${partialLines} supplier slip line(s) not linked — choose a partial-match reason.`
-      : null)
-
-  // Mở bảng là vào thẳng "Lập phiếu nhập" → tải lô của ô ngay.
+  // Mở bảng là thấy ngay các lô đang nằm trong ô.
   useEffect(() => {
     listAssignmentLots(warehouseId, row.id)
       .then(setLots)
       .catch((err: unknown) => setError(formatApiError(err)))
   }, [warehouseId, row.id])
 
-  function eventIdFor(kind: 'receive' | 'count' | 'move'): string {
+  function eventIdFor(kind: 'count' | 'move'): string {
     const current = eventIds.current[kind] ?? newClientEventId(kind)
     eventIds.current[kind] = current
     return current
   }
 
-  async function run(task: () => Promise<string>, kind?: 'receive' | 'count' | 'move') {
+  async function run(task: () => Promise<string>, kind?: 'count' | 'move') {
     setBusy(true)
     setError(null)
     try {
@@ -807,67 +867,8 @@ function ActionPanel({
       .catch((err: unknown) => setError(formatApiError(err)))
   }
 
-  function saveReceipt() {
-    if (evidenceProblem) {
-      setError(evidenceProblem)
-      return
-    }
-    const { ocr_line_index, mismatch_reason_code, mismatch_reason_note, ...header } = receiptEvidencePayload(evidence)
-    const base = {
-      ...header,
-      received_at: toReceivedAtIso(receivedAt),
-      lot_code: lotCode.trim() || undefined,
-      supplier: supplier.trim() || undefined,
-      note: note.trim() || undefined,
-      partial_reason_code: partialLines > 0 ? partialReason.code : undefined,
-      partial_reason_note: partialLines > 0 ? reasonNote(partialReason) : undefined,
-      lines: [{ assignment_id: row.id, quantity: receiptQty, ocr_line_index, mismatch_reason_code, mismatch_reason_note }],
-      // AOFP-328 — giữ mã tới khi lưu được: mất phản hồi rồi bấm lại thì BE trả phiếu cũ.
-      client_event_id: eventIdFor('receive'),
-    }
-    void run(async () => {
-      const code = lotCode.trim()
-      let receipt: Awaited<ReturnType<typeof createStockReceipt>>
-      try {
-        receipt = await createStockReceipt(warehouseId, base)
-      } catch (err: unknown) {
-        const blocked = describeBinPlacementBlock(err, vi)
-        if (blocked) throw new Error(blocked, { cause: err })
-        if (!(await confirmOverCapacity(err, vi ? 'Vẫn nhập phiếu?' : 'Save the receipt anyway?'))) {
-          throw err
-        }
-        receipt = await createStockReceipt(warehouseId, { ...base, force: true })
-      }
-      // Xoá form sau khi lưu; gửi lại cùng mã (mất phản hồi) đã được BE chống trùng.
-      setEvidence(EMPTY_RECEIPT_EVIDENCE)
-      setReceiptQty(0)
-      setSupplier('')
-      setPartialReason(EMPTY_REASON)
-      setNote('')
-      setLotCode('')
-      setReceivedAt('')
-      listAssignmentLots(warehouseId, row.id)
-        .then(setLots)
-        .catch(() => {
-          // Danh sách lô tải lại khi mở lại tab.
-        })
-      await openWarehouseDocument(stockReceiptDocumentPath(warehouseId, receipt.id)).catch(() => {
-        // Phiếu đã lưu. In lại được ở tab Phiếu nhập.
-      })
-      const flag =
-        receipt.ocrStatus === 'mismatch'
-          ? vi ? ' · đã ghi LỆCH PHIẾU và báo chủ shop' : ' · flagged as MISMATCH'
-          : receipt.ocrStatus === 'partial'
-            ? vi ? ' · khớp một phần' : ' · partial match'
-            : ''
-      return vi
-        ? `Đã lập phiếu nhập ${receipt.receiptCode} · ${receiptQty} cái ${row.sellerSku}${code ? ` · lô ${code}` : ''}${flag}.`
-        : `Receipt ${receipt.receiptCode} saved for ${receiptQty} × ${row.sellerSku}${code ? ` · lot ${code}` : ''}${flag}.`
-    }, 'receive')
-  }
-
   const tabs: [ActionId, string][] = [
-    ['lots', vi ? 'Lập phiếu nhập' : 'New receipt'],
+    ['lots', vi ? 'Lô trong ô' : 'Lots'],
     ['count', vi ? 'Kiểm kê' : 'Count'],
     ['move', vi ? 'Chuyển ô' : 'Move'],
     ['ledger', vi ? 'Sổ cái' : 'Ledger'],
@@ -891,7 +892,7 @@ function ActionPanel({
           <p className="text-xs text-ink-muted">
             {vi ? 'Đang có' : 'On hand'}: <strong className="text-ink">{row.quantityOnHand}</strong>
             {row.capacity !== null ? ` / ${row.capacity}` : ''}
-            {row.masterSku ? ` · ${row.masterSku}` : ''}
+            {row.masterSku && row.masterSku !== row.sellerSku ? ` · ${row.masterSku}` : ''}
           </p>
         </div>
         <Button variant="ghost" size="sm" iconOnly aria-label={vi ? 'Đóng' : 'Close'} onClick={onClose}>
@@ -922,54 +923,12 @@ function ActionPanel({
 
       <div className="min-h-0 space-y-3 overflow-y-auto overscroll-y-contain p-4">
         {action === 'lots' ? (
-          <Input
-            label={vi ? 'Ngày nhập (để trống = bây giờ)' : 'Received at (blank = now)'}
-            type="datetime-local"
-            value={receivedAt}
-            onChange={(e) => setReceivedAt(e.target.value)}
-          />
-        ) : null}
-
-        {action === 'lots' ? (
           <>
-            <ReceiptEvidencePanel
-              vi={vi}
-              itemCodes={[row.sellerSku, row.masterSku ?? '']}
-              quantity={receiptQty}
-              onQuantityChange={setReceiptQty}
-              value={evidence}
-              onChange={(next) => {
-                setEvidence(next)
-                if (next.scan?.supplier && !supplier.trim()) setSupplier(next.scan.supplier)
-              }}
-            >
-              {partialLines > 0 ? (
-                <ReasonField
-                  vi={vi}
-                  label={
-                    vi
-                      ? `Lý do khớp một phần (phiếu còn ${partialLines} dòng chưa gắn)`
-                      : `Partial-match reason (${partialLines} line(s) not linked)`
-                  }
-                  options={PARTIAL_REASONS}
-                  value={partialReason}
-                  onChange={setPartialReason}
-                />
-              ) : null}
-            </ReceiptEvidencePanel>
-            <Input
-              label={vi ? 'Nhà cung cấp' : 'Supplier'}
-              value={supplier}
-              maxLength={120}
-              onChange={(e) => setSupplier(e.target.value)}
-            />
-            <Input
-              label={vi ? 'Mã lô (để trống thì hệ thống tự đặt)' : 'Lot code (blank = system)'}
-              value={lotCode}
-              maxLength={40}
-              onChange={(e) => setLotCode(e.target.value)}
-            />
-            <Input label={vi ? 'Ghi chú' : 'Note'} value={note} onChange={(e) => setNote(e.target.value)} />
+            {canReceive ? (
+              <Button className="w-full" icon={<Plus />} onClick={() => onNewReceipt(row.id)}>
+                {vi ? 'Lập phiếu nhập cho ô này' : 'New receipt for this bin'}
+              </Button>
+            ) : null}
             {lots === null && !error ? (
               <div className="flex items-center gap-2 text-xs text-ink-muted">
                 <Spinner label="" />
@@ -982,12 +941,16 @@ function ActionPanel({
             ) : (
               <ul className="max-h-40 divide-y divide-line overflow-y-auto text-xs">
                 {(lots ?? []).map((lot) => (
-                  <li key={lot.id} className="flex items-center justify-between py-1.5">
-                    <span className="font-mono text-ink">{lot.lotCode}</span>
-                    <span className="text-ink-muted">
-                      {lot.quantityRemaining}/{lot.quantityReceived}
-                      {lot.receivedAt ? ` · ${formatDateTime(lot.receivedAt)}` : ''}
-                    </span>
+                  <li key={lot.id} className="py-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-ink">{lot.lotCode}</span>
+                      <span className="shrink-0 text-ink tabular-nums">
+                        {vi
+                          ? `Còn ${lot.quantityRemaining} / nhập ${lot.quantityReceived}`
+                          : `${lot.quantityRemaining} left of ${lot.quantityReceived}`}
+                      </span>
+                    </div>
+                    {lot.receivedAt ? <p className="text-ink-muted">{formatDateTime(lot.receivedAt)}</p> : null}
                   </li>
                 ))}
               </ul>
@@ -1093,32 +1056,21 @@ function ActionPanel({
 
         {error ? <Alert tone="danger">{error}</Alert> : null}
 
-        {action !== 'ledger' ? (
+        {action !== 'ledger' && action !== 'lots' ? (
           <div className="flex flex-wrap items-center justify-end gap-3 border-t border-line pt-3">
-            {action === 'lots' && evidenceProblem ? (
-              <p role="status" className="min-w-0 flex-1 text-xs text-ink-muted">
-                {evidenceProblem}
-              </p>
-            ) : null}
             <Button
               loading={busy}
               disabled={
                 busy ||
                 (action === 'move' && (!targetBin || moveQty > row.quantityOnHand)) ||
-                (action === 'count' && counted === row.quantityOnHand) ||
-                (action === 'lots' && evidenceProblem !== null)
+                (action === 'count' && counted === row.quantityOnHand)
               }
               onClick={() => {
                 if (action === 'count') count()
-                else if (action === 'lots') saveReceipt()
                 else move()
               }}
             >
-              {action === 'lots'
-                ? vi
-                  ? 'Lưu phiếu nhập'
-                  : 'Save receipt'
-                : action === 'count'
+              {action === 'count'
                   ? vi
                     ? 'Lưu kiểm kê'
                     : 'Save count'
@@ -1149,13 +1101,6 @@ function onRowKey(select: () => void) {
     event.preventDefault()
     select()
   }
-}
-
-function toReceivedAtIso(value: string): string | undefined {
-  const trimmed = value.trim()
-  if (!trimmed) return undefined
-  const date = new Date(trimmed)
-  return Number.isNaN(date.getTime()) ? undefined : date.toISOString()
 }
 
 const LOT_SOURCE: Record<string, [string, string]> = {
@@ -1406,7 +1351,18 @@ function ReceiptCatalog({
                 {vi ? 'Lô' : 'Lot'} {detail.lotCode}
                 {detail.receivedAt ? ` · ${formatDateTime(detail.receivedAt)}` : ''}
               </p>
+              {detail.supplierDocumentNo ? (
+                <p className="text-xs text-ink-muted">
+                  {vi ? 'Số phiếu NCC' : 'Supplier no.'} <span className="font-mono text-ink">{detail.supplierDocumentNo}</span>
+                </p>
+              ) : null}
               {detail.note ? <p className="mt-1 text-xs text-ink">{detail.note}</p> : null}
+              {detail.noPhotoReason ? (
+                <p className="mt-1 text-xs text-warning">{vi ? 'Nhập không ảnh phiếu' : 'No slip photo'}: {detail.noPhotoReason}</p>
+              ) : null}
+              {detail.backdateReason ? (
+                <p className="mt-1 text-xs text-warning">{vi ? 'Lùi ngày nhập' : 'Backdated'}: {detail.backdateReason}</p>
+              ) : null}
               <div className="mt-1">
                 <OcrStatusBadge status={detail.ocrStatus} vi={vi} />
                 <PhotoSuspectBadge suspect={detail.photoSuspect} vi={vi} />
@@ -1442,6 +1398,11 @@ function ReceiptCatalog({
                       <TableCell>
                         <span className="font-medium text-ink">{c.label}</span>
                         <span className="block text-xs text-ink-muted">{c.ocrText}</span>
+                        {c.codeMismatch ? (
+                          <span className="mt-0.5 inline-block rounded bg-warning-soft px-1.5 text-xs text-warning">
+                            {vi ? 'Mã trên phiếu khác SKU' : 'Slip code differs'}
+                          </span>
+                        ) : null}
                         {c.mismatchReason ? (
                           <span className="block text-xs text-danger">
                             {vi ? 'Lý do' : 'Reason'}: {c.mismatchReason}
@@ -1459,6 +1420,14 @@ function ReceiptCatalog({
                   ))}
                 </TableBody>
               </Table>
+            ) : null}
+            {detail.ocrPartialReason || (detail.ocrExtraLines ?? []).length > 0 ? (
+              <div className="rounded-md bg-warning-soft px-3 py-2 text-xs text-warning">
+                <p className="font-semibold">{vi ? 'Khớp một phần' : 'Partial match'}{detail.ocrPartialReason ? `: ${detail.ocrPartialReason}` : ''}</p>
+                {(detail.ocrExtraLines ?? []).map((line, i) => (
+                  <p key={i}>{vi ? 'Trên phiếu chưa gắn' : 'Unused slip line'}: {line.text} × {line.quantity}</p>
+                ))}
+              </div>
             ) : null}
             <Button
               variant="secondary"

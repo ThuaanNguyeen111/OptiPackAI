@@ -31,6 +31,21 @@ export const NO_PHOTO_REASONS: ReasonOption[] = [
   OTHER,
 ]
 
+/** Admin chọn ngày nhập cũ hơn 30 ngày. */
+export const BACKDATE_REASONS: ReasonOption[] = [
+  { value: 'opening_stock', vi: 'Nhập tồn đầu kỳ', en: 'Opening stock' },
+  { value: 'late_entry', vi: 'Nhập bù phiếu cũ', en: 'Late entry' },
+  { value: 'slip_date', vi: 'Sửa ngày theo phiếu NCC', en: 'Date from the slip' },
+  OTHER,
+]
+
+/** Số phiếu gõ khác số AI đọc trên ảnh. */
+export const DOCUMENT_NO_MISMATCH_REASONS: ReasonOption[] = [
+  { value: 'ai_misread_document_no', vi: 'AI đọc sai số phiếu', en: 'AI misread the number' },
+  { value: 'slip_wrong', vi: 'Phiếu NCC ghi sai', en: 'Slip is wrong' },
+  OTHER,
+]
+
 export type ReasonValue = { code: string; note: string }
 
 export const EMPTY_REASON: ReasonValue = { code: '', note: '' }

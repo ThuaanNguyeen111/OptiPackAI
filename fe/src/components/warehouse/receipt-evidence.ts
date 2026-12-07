@@ -12,6 +12,10 @@ export type ReceiptEvidenceState = {
   ocrLineIndex: number | null
   mismatchReason: ReasonValue
   ocrError: string | null
+  /** Mã lần AI đọc lỗi — gửi kèm khi lưu phiếu nhập kho nhập tay. */
+  ocrAttemptId?: string | null
+  /** Đang tải ảnh hoặc AI đang đọc — chưa cho lưu, kẻo phiếu không được đối chiếu. */
+  pending?: boolean
 }
 
 export const EMPTY_RECEIPT_EVIDENCE: ReceiptEvidenceState = {
@@ -24,7 +28,7 @@ export const EMPTY_RECEIPT_EVIDENCE: ReceiptEvidenceState = {
 
 export const MAX_PHOTOS = 3
 
-function normalizeCode(value: string | null | undefined): string {
+export function normalizeCode(value: string | null | undefined): string {
   return (value ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '')
 }
 
@@ -48,6 +52,9 @@ export function selectedLine(ev: ReceiptEvidenceState) {
 export function receiptEvidenceProblem(ev: ReceiptEvidenceState, quantity: number, vi: boolean): string | null {
   if (ev.photoUrls.length === 0) {
     return vi ? 'Tải ảnh phiếu của nhà cung cấp trước khi lưu.' : 'Upload the supplier slip photo first.'
+  }
+  if (ev.pending) {
+    return vi ? 'Chờ AI đọc xong phiếu.' : 'Wait until the slip has been read.'
   }
   if (quantity < 1) {
     return vi ? 'Nhập số lượng đếm được.' : 'Enter the counted quantity.'

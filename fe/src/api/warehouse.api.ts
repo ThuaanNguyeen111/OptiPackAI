@@ -19,6 +19,7 @@ import type {
   PurgeResult,
   SkuBinAssignmentRecord,
   StockLotRecord,
+  PutawaySuggestion,
   StockReceiptRecord,
   CreateStockReceiptInput,
   TransferStockInput,
@@ -857,10 +858,28 @@ function mapStockReceipt(raw: unknown): StockReceiptRecord | null {
           ocrQuantity: pickNumber(c.ocrQuantity),
           quantity: pickNumber(c.quantity),
           mismatchReason: pickString(c.mismatchReason) || null,
+          codeMismatch: c.codeMismatch === true,
         },
       ]
     }),
+    supplierDocumentNo: pickString(row.supplierDocumentNo) || null,
+    ocrPartialReason: pickString(row.ocrPartialReason) || null,
+    ocrExtraLines: extraSlipLines(row),
+    noPhotoReason: pickString(row.noPhotoReason) || null,
+    backdateReason: pickString(row.backdateReason) || null,
+    warnings: Array.isArray(row.warnings) ? row.warnings.filter((w): w is string => typeof w === 'string') : [],
+    overCapacityBins: Array.isArray(row.overCapacityBins) ? row.overCapacityBins.filter((w): w is string => typeof w === 'string') : [],
   }
+}
+
+function extraSlipLines(row: Record<string, unknown>): { text: string; quantity: number }[] {
+  const indexes = Array.isArray(row.ocrExtraLineIndexes) ? row.ocrExtraLineIndexes : []
+  const ocr = asRecord(row.ocr)
+  const lines = Array.isArray(ocr?.lines) ? ocr.lines : []
+  return indexes.flatMap((index) => {
+    const line = typeof index === 'number' ? asRecord(lines[index]) : null
+    return line ? [{ text: pickString(line.text), quantity: pickNumber(line.quantity) }] : []
+  })
 }
 
 export async function listStockReceipts(
@@ -890,6 +909,41 @@ export async function createStockReceipt(
   const receipt = mapStockReceipt(res)
   if (!receipt) throw new Error('Phiếu nhập không đúng định dạng.')
   return receipt
+}
+
+/** Gợi ý chia một mã (số lượng lớn) vào các ô còn chỗ. */
+export async function getPutawaySuggestion(
+  warehouseId: string,
+  params: { platform: string; shopId: string; sellerSku: string; quantity: number },
+): Promise<PutawaySuggestion> {
+  const query = new URLSearchParams({
+    platform: params.platform,
+    shop_id: params.shopId,
+    seller_sku: params.sellerSku,
+    quantity: String(params.quantity),
+  })
+  const res = asRecord(
+    await apiRequest<unknown>(`/warehouse/warehouses/${warehouseId}/putaway-suggestions?${query.toString()}`, { auth: true }),
+  )
+  const list = Array.isArray(res?.allocations) ? res.allocations : []
+  return {
+    shortfall: pickNumber(res?.shortfall),
+    allocations: list.flatMap((item) => {
+      const row = asRecord(item)
+      if (!row) return []
+      return [
+        {
+          binLocationId: pickString(row.binLocationId),
+          binCode: pickString(row.binCode),
+          assignmentId: pickString(row.assignmentId) || null,
+          currentQuantity: pickNumber(row.currentQuantity),
+          capacity: typeof row.capacity === 'number' ? row.capacity : null,
+          quantity: pickNumber(row.quantity),
+          inReserve: row.inReserve === true,
+        },
+      ]
+    }),
+  }
 }
 
 export async function getStockReceipt(

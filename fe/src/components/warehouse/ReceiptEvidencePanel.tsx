@@ -8,7 +8,7 @@ import { Spinner } from '../ui/Spinner'
 import { CameraCapture } from '../proof/CameraCapture'
 import { canUseCamera } from '../proof/camera'
 import { listReceiptPhotos, scanReceipt, uploadReceiptPhotos, type StoredReceiptPhoto } from '../../api/receipt-evidence.api'
-import { formatApiError } from '../../lib/api'
+import { ApiError, formatApiError, getApiErrorCode, getApiErrorDetailString } from '../../lib/api'
 import { cn } from '../../lib/cn'
 import {
   EMPTY_RECEIPT_EVIDENCE,
@@ -25,6 +25,18 @@ import { ReasonField } from '../ui/ReasonField'
  * nhập số đếm thật → so với phiếu → lý do nếu lệch. Ô số lượng nằm trong panel để
  * số đếm luôn đứng cạnh số trên phiếu.
  */
+/** Câu báo riêng cho từng kiểu lỗi đọc phiếu. */
+function ocrErrorText(err: unknown, vi: boolean): string {
+  const code = getApiErrorCode(err)
+  if (code === 'WH_RECEIPT_OCR_NOT_A_SLIP') {
+    return vi ? 'Ảnh không giống phiếu giao hàng. Thử chụp lại cho rõ.' : 'This does not look like a delivery slip.'
+  }
+  if (code === 'WH_RECEIPT_OCR_UNAVAILABLE') {
+    return vi ? 'Chưa cấu hình AI đọc phiếu.' : 'Slip reading is not set up. Enter counts by hand.'
+  }
+  return formatApiError(err)
+}
+
 export function ReceiptEvidencePanel({
   vi,
   itemCodes,
@@ -33,6 +45,7 @@ export function ReceiptEvidencePanel({
   value,
   onChange,
   children,
+  photosOnly = false,
 }: {
   vi: boolean
   /** Mã của hàng đang nhập (SKU sàn, SKU nội bộ, mã vật tư) — để tự chọn dòng phiếu. */
@@ -45,6 +58,8 @@ export function ReceiptEvidencePanel({
   onChange: (next: ReceiptEvidenceState) => void
   /** Ô bổ sung thuộc về phiếu (VD lý do khớp một phần). */
   children?: ReactNode
+  /** Phiếu nhiều dòng: khung này chỉ lo ảnh + AI đọc, đối chiếu làm ở từng dòng. */
+  photosOnly?: boolean
 }) {
   const fileRef = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState<'upload' | 'scan' | null>(null)
@@ -60,13 +75,15 @@ export function ReceiptEvidencePanel({
 
   async function read(photoUrls: string[], base: ReceiptEvidenceState) {
     setBusy('scan')
+    onChange({ ...base, photoUrls, pending: true })
     try {
       const scan = await scanReceipt(photoUrls)
       const index = guessLine(scan, itemCodes)
       // Nhập mù (R3, AOFP-311): không điền số trên phiếu — nhân viên đếm và nhập trước, rồi mới đối chiếu.
-      onChange({ ...base, photoUrls, scan, ocrLineIndex: index, ocrError: null })
+      onChange({ ...base, photoUrls, scan, ocrLineIndex: index, ocrError: null, pending: false })
     } catch (err: unknown) {
-      onChange({ ...base, photoUrls, scan: null, ocrLineIndex: null, ocrError: formatApiError(err) })
+      const attempt = err instanceof ApiError ? getApiErrorDetailString(err, 'ocrAttemptId') : null
+      onChange({ ...base, photoUrls, scan: null, ocrLineIndex: null, ocrError: ocrErrorText(err, vi), ocrAttemptId: attempt, pending: false })
     } finally {
       setBusy(null)
     }
@@ -74,7 +91,7 @@ export function ReceiptEvidencePanel({
 
   async function pick(files: FileList | File[] | null) {
     if (!files || files.length === 0) return
-    const images = Array.from(files).filter((f) => f.type.startsWith('image/') || f.type === 'application/pdf')
+    const images = Array.from(files).filter((f) => f.type.startsWith('image/') || f.type === 'application/pdf' || /\.(heic|heif)$/i.test(f.name))
     if (images.length === 0) {
       setUploadError(t('Chỉ nhận ảnh (JPG, PNG, WebP, HEIC) hoặc file PDF.', 'Images (JPG, PNG, WebP, HEIC) or PDF only.'))
       return
@@ -82,13 +99,14 @@ export function ReceiptEvidencePanel({
     const chosen = images.slice(0, MAX_PHOTOS)
     setUploadError(images.length > MAX_PHOTOS ? t(`Chỉ lấy ${MAX_PHOTOS} ảnh đầu.`, `Only the first ${MAX_PHOTOS} photos are used.`) : null)
     setBusy('upload')
+    onChange({ ...value, pending: true })
     try {
       const photoUrls = await uploadReceiptPhotos(chosen)
       const base = { ...EMPTY_RECEIPT_EVIDENCE, photoUrls }
-      onChange(base)
       await read(photoUrls, base)
     } catch (err: unknown) {
       setUploadError(formatApiError(err))
+      onChange({ ...value, pending: false })
       setBusy(null)
     } finally {
       if (fileRef.current) fileRef.current.value = ''
@@ -113,7 +131,7 @@ export function ReceiptEvidencePanel({
       <input
         ref={fileRef}
         type="file"
-        accept="image/*,application/pdf"
+        accept="image/*,application/pdf,.heic,.heif"
         multiple
         className="hidden"
         onChange={(e) => void pick(e.target.files)}
@@ -179,10 +197,10 @@ export function ReceiptEvidencePanel({
         >
           {busy === 'upload' ? <Spinner size="md" label="" className="text-primary" /> : <Camera className="text-primary" />}
           <span className="text-sm font-semibold text-ink">
-            {busy === 'upload' ? t('Đang tải ảnh…', 'Uploading…') : t('Tải ảnh / PDF từ máy hoặc chụp phiếu', 'Upload a photo / PDF or take one')}
+            {busy === 'upload' ? t('Đang tải ảnh…', 'Uploading…') : t('Chọn ảnh hoặc PDF phiếu', 'Choose a slip photo or PDF')}
           </span>
           <span className="text-xs font-normal text-ink-muted">
-            {t('Kéo thả vào đây · PDF lấy trang đầu · AI đọc số lượng trên phiếu', 'Drop files here · PDF uses page 1 · AI reads the quantities')}
+            {t('Bấm hoặc kéo thả vào đây · PDF lấy trang đầu', 'Click or drop here · PDF uses page 1')}
           </span>
         </Button>
       )}
@@ -195,7 +213,6 @@ export function ReceiptEvidencePanel({
             setLibraryOpen(false)
             setUploadError(null)
             const base = { ...EMPTY_RECEIPT_EVIDENCE, photoUrls }
-            onChange(base)
             void read(photoUrls, base)
           }}
         />
@@ -225,7 +242,7 @@ export function ReceiptEvidencePanel({
             onClick={() => setLibraryOpen(true)}
             className="flex-auto whitespace-nowrap"
           >
-            {t('Ảnh đã tải lên', 'Uploaded photos')}
+            {t('Ảnh 7 ngày qua', 'Last 7 days')}
           </Button>
         </div>
       )}
@@ -273,11 +290,17 @@ export function ReceiptEvidencePanel({
             </Button>
           }
         >
-          {t('Vẫn lưu được bằng số đếm tay.', 'You can still save with a manual count.')}
+          {t('Bạn vẫn tự đếm và lưu được.', 'You can still count and save.')}
         </Alert>
       ) : null}
 
-      {value.scan && busy === null ? (
+      {photosOnly && value.scan && busy === null ? (
+        <p role="status" className="text-xs text-ink-muted">
+          {t(`AI đọc được ${value.scan.lines.length} dòng hàng${value.scan.documentNo ? ` · phiếu số ${value.scan.documentNo}` : ''}.`, `AI read ${value.scan.lines.length} line(s).`)}
+        </p>
+      ) : null}
+
+      {!photosOnly && value.scan && busy === null ? (
         <Select
           label={t('Dòng trên phiếu ứng với hàng này', 'Slip line for this item')}
           hint={
@@ -300,6 +323,8 @@ export function ReceiptEvidencePanel({
         />
       ) : null}
 
+      {photosOnly ? null : (
+        <>
       <NumberInput
         label={t('Số lượng đếm thực tế', 'Counted quantity')}
         inputMode="numeric"
@@ -353,6 +378,8 @@ export function ReceiptEvidencePanel({
         />
       ) : null}
 
+        </>
+      )}
       {children}
     </section>
   )
