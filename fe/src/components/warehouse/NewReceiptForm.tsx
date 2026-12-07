@@ -33,13 +33,15 @@ import {
   autoLinkSlip,
   buildReceiptInput,
   documentNoDiffers,
+  groupReason,
   isBackdated,
   isMismatch,
   lineSku,
+  mismatchGroups,
   partialInfo,
   receiptProblems,
+  slipGroup,
   slipQuantity,
-  splitSkus,
   type ReceiptHeader,
   type ReceiptLine,
 } from './receipt-form'
@@ -162,9 +164,7 @@ export function NewReceiptForm({
   const partial = partialInfo(evidence, lines)
   const total = lines.reduce((sum, line) => sum + line.quantity, 0)
   const docDiffers = documentNoDiffers(header.documentNo, evidence.scan?.documentNo)
-  const mismatchCount = lines.filter((line) => isMismatch(evidence, line)).length
-  const many = splitSkus(lines)
-  const splitUnlinked = lines.some((line) => line.slipIndex === null && many.has(lineSku(line)))
+  const mismatchCount = mismatchGroups(evidence, lines).length
 
   const skuOptions = useMemo(() => {
     const map = new Map<string, ReceiptStockRow>()
@@ -489,7 +489,12 @@ export function NewReceiptForm({
             <ul className="divide-y divide-line">
               {lines.map((line) => {
                 const slip = slipQuantity(evidence, line.slipIndex)
-                const mismatch = isMismatch(evidence, line)
+                const group = slipGroup(lines, line)
+                // Kết quả đối chiếu hiện một lần, dưới ô cuối của nhóm, khi đã đếm đủ các ô.
+                const showResult = slip !== null && group[group.length - 1] === line && group.every((l) => l.quantity > 0)
+                const counted = group.reduce((sum, l) => sum + l.quantity, 0)
+                const mismatch = isMismatch(evidence, lines, line)
+                const across = group.length > 1 ? t(` (cộng ${group.length} ô)`, ` (${group.length} bins)`) : ''
                 return (
                   <li key={line.key} className="space-y-2 p-3">
                     <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 @2xl:grid-cols-[minmax(0,1fr)_6.5rem_minmax(0,1.1fr)_auto]">
@@ -535,11 +540,11 @@ export function NewReceiptForm({
                           onChange={(next) => patchLine(line.key, { slipIndex: next === '' ? null : Number(next) })}
                           options={[
                             { value: '', label: t('— Không gắn —', '— None —') },
-                            // Một dòng phiếu chỉ gắn được với một dòng nhập.
+                            // Một dòng phiếu chia được ra nhiều ô, nhưng chỉ cho cùng một mã.
                             ...evidence.scan.lines.map((l) => ({
                               value: String(l.index),
                               label: `${l.index + 1}. ${l.text}${l.code ? ` (${l.code})` : ''}`,
-                              disabled: lines.some((other) => other.key !== line.key && other.slipIndex === l.index),
+                              disabled: lines.some((other) => other.slipIndex === l.index && lineSku(other) !== lineSku(line)),
                             })),
                           ]}
                         />
@@ -547,23 +552,23 @@ export function NewReceiptForm({
                         <span className="hidden @2xl:block" />
                       )}
                     </div>
-                    {slip !== null && line.quantity > 0 ? (
+                    {showResult ? (
                       <p className={mismatch ? 'text-xs font-semibold text-danger' : 'text-xs text-success'}>
                         {mismatch
                           ? t(
-                              `Phiếu ghi ${slip}, đếm ${line.quantity}: ${line.quantity > slip ? 'dư' : 'thiếu'} ${Math.abs(line.quantity - slip)}`,
-                              `Slip ${slip}, counted ${line.quantity}`,
+                              `Phiếu ghi ${slip}, đếm ${counted}${across}: ${counted > slip ? 'dư' : 'thiếu'} ${Math.abs(counted - slip)}`,
+                              `Slip ${slip}, counted ${counted}${across}`,
                             )
-                          : t(`Khớp phiếu: ${slip} cái`, `Matches the slip: ${slip}`)}
+                          : t(`Khớp phiếu: ${slip} cái${across}`, `Matches the slip: ${slip}${across}`)}
                       </p>
                     ) : null}
-                    {mismatch ? (
+                    {showResult && mismatch ? (
                       <ReasonField
                         vi={vi}
                         label={t('Lý do lệch', 'Mismatch reason')}
                         options={MISMATCH_REASONS}
-                        value={line.reason}
-                        onChange={(reason) => patchLine(line.key, { reason })}
+                        value={groupReason(lines, line)}
+                        onChange={(reason) => patchLine((group[0] ?? line).key, { reason })}
                       />
                     ) : null}
                   </li>
@@ -585,11 +590,6 @@ export function NewReceiptForm({
                     .join(', ')}`,
                   'Partial match with the slip',
                 )}
-                hint={
-                  splitUnlinked
-                    ? t('Chia một mã ra nhiều ô thì chọn "Khác" và ghi: chia một dòng phiếu ra nhiều ô.', 'For a lot split across bins, pick "Other".')
-                    : undefined
-                }
                 options={PARTIAL_REASONS}
                 value={header.partialReason}
                 onChange={(partialReason) => patch({ partialReason })}
@@ -607,7 +607,7 @@ export function NewReceiptForm({
                 {mismatchCount > 0 ? (
                   <p className="text-xs font-semibold text-danger">
                     {t(
-                      `${mismatchCount} dòng lệch: phiếu sẽ gắn nhãn "Lệch phiếu" và báo chủ shop.`,
+                      `${mismatchCount} mục lệch: phiếu sẽ gắn nhãn "Lệch phiếu" và báo chủ shop.`,
                       `${mismatchCount} mismatched line(s): the owner will be notified.`,
                     )}
                   </p>

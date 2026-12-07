@@ -8,7 +8,6 @@ import {
   deactivateBin,
   deactivateWarehouse,
   deactivateWarehouseZone,
-  generateBinLocations,
   listAllWarehouseBins,
   listSkuBinAssignments,
   listWarehouseZones,
@@ -40,7 +39,6 @@ import type {
   CreateRackInput,
   CreateWarehouseInput,
   CreateZoneInput,
-  GenerateBinsInput,
   MoveAssignmentInput,
   PurgeRackQuery,
   PurgeResult,
@@ -383,41 +381,6 @@ export function useAdminWarehouse() {
           'Mã khu có thể đã tồn tại trong kho này. Bấm Tải lại — khu đã lưu sẽ hiện trong danh sách.',
         ),
       )
-      throw err
-    } finally {
-      setMutating(false)
-    }
-  }
-
-  async function handleGenerateBins(
-    input: GenerateBinsInput,
-  ): Promise<{ created: number }> {
-    if (!selectedZoneId) {
-      throw new Error('Chưa chọn khu.')
-    }
-    setMutating(true)
-    setError(null)
-    try {
-      const result = await generateBinLocations(selectedZoneId, input)
-      if (selectedWarehouseId) {
-        const zoneIds = Array.from(
-          new Set(
-            [...zones.map((row) => row.id), selectedZoneId].filter(
-              (id): id is string => Boolean(id),
-            ),
-          ),
-        )
-        try {
-          setAllBins(
-            await reloadBins(selectedWarehouseId, zoneIds, showInactive),
-          )
-        } catch (err: unknown) {
-          setError(formatApiError(err))
-        }
-      }
-      return result
-    } catch (err: unknown) {
-      setError(formatApiError(err))
       throw err
     } finally {
       setMutating(false)
@@ -832,7 +795,6 @@ export function useAdminWarehouse() {
     createZone: handleCreateZone,
     updateZone: handleUpdateZone,
     setZoneActive: handleSetZoneActive,
-    generateBins: handleGenerateBins,
     createRack: handleCreateRack,
     setBinActive: handleSetBinActive,
     assignSku: handleAssignSku,

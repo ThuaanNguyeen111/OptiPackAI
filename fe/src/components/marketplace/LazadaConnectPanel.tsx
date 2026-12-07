@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { useAuth } from '../../context/use-auth'
 import type { useLazadaConnection } from '../../hooks/useLazadaConnection'
 import { formatApiError } from '../../lib/api'
+import { formatDateTime } from '../../utils/format'
 import { UserRole } from '../../types/auth'
 import { Button } from '../ui/Button'
 import { useConfirm } from '../ui/use-confirm'
@@ -161,16 +162,16 @@ export function LazadaConnectPanel({ api, locale }: LazadaConnectPanelProps) {
                         ? 'Đang kết nối'
                         : 'Connected'}
                     {shop.isActive === false && shop.disconnectedAt
-                      ? ` ${shop.disconnectedAt.slice(0, 16).replace('T', ' ')}`
+                      ? ` ${formatDateTime(shop.disconnectedAt)}`
                       : ''}
                     {shop.lastPolledAt
-                      ? ` · ${vi ? 'đồng bộ' : 'synced'} ${shop.lastPolledAt.slice(0, 16).replace('T', ' ')}`
+                      ? ` · ${vi ? 'đồng bộ' : 'synced'} ${formatDateTime(shop.lastPolledAt)}`
                       : ''}
                   </p>
                   {shop.accessTokenExpiresAt ? (
                     <p className="text-xs text-ink-subtle">
                       {vi ? 'Token tới' : 'Token until'}{' '}
-                      {shop.accessTokenExpiresAt.slice(0, 16).replace('T', ' ')}
+                      {formatDateTime(shop.accessTokenExpiresAt)}
                     </p>
                   ) : null}
                 </Button>
