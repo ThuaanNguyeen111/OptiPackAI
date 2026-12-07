@@ -5623,3 +5623,23 @@ Mỗi mục 1 commit, docs 1 commit. Lint full BE: 0 lỗi (105 warning có sẵ
 - **AOFP-437** — chú thích trong code nhắc số commit (423, 427). **AOFP-438 (docs)** — API_LIST mục 38 (+ sửa số mục 37), FE checklist dòng 32 + mục 31, mobile 8e + **rà lại mobile checklist theo code**: viết lại 9g (bỏ R4/R7/R9, `stock_receipt_unchecked` — BE không có), sửa mục 7 / 9a / 9f còn hướng dẫn shop tự giao, shipper, ảnh bắt buộc (đã bỏ 01/12), bảng mục 9.
 - **Kiểm tra:** tsc 0; lint full 0 lỗi (106 warning, +1 là spec mới cùng kiểu spec cũ); jest full qua trừ `glb-inspect` (chỉ lỗi ở máy ảo vì thiếu `fe/public/models`).
 - **Còn chờ Thuận:** đổi "Nhập thêm" chỉ còn Admin (BE chưa đổi — mobile chưa có màn phiếu nhập); bật công tắc `require_receipt_ocr` khi web + app xong.
+
+## 🔧 Nhật ký 07/12/2026 — Web theo BE mới, đợt 1 (chỗ đang lệch)
+
+- **[stated] Việt:** chia 5 đợt, làm đợt 1 trước.
+- Lý do lệch / khớp một phần / không ảnh: chọn từ danh sách (`lib/reason-codes.ts`, `ui/ReasonField.tsx`), gửi `*_reason_code` + `*_reason_note`.
+- Sức chứa ô bắt buộc khi tạo kệ và sửa ô; kiểm kê tối đa 10.000, vượt sức chứa thì hỏi rồi gửi `force`; xử lý `WH_BIN_OVER_CAPACITY_LIMIT`.
+- In vận đơn: bỏ "Nhãn PDF", "Nhãn hãng" ở Giao hàng; chỉ Đóng gói + Admin. **Web tạm không còn chỗ in nhãn của hãng** cho tới khi làm 27.3 (đợt 5).
+- Kiểm chứng: tsc, eslint, vitest 194; thử giao diện bằng Admin (thao tác ghi bị chặn ở trình duyệt, kết quả đọc phiếu AI giả lập), BE từ chối tên trường cũ. Chưa lưu thật, chưa thử vai trò khác. Chưa commit.
+- **07/12 (tiếp) — rà UI đợt 1 bằng /impeccable, Việt chọn sửa cả 5:** hộp vượt sức chứa một câu, không kèm dải lỗi đỏ; dòng "còn thiếu gì" cạnh nút lưu; lý do khớp một phần nằm trong khung phiếu; hàng Nhập thêm / Kiểm kê / Sửa ô có nhãn; màn Vận chuyển chỉ sang Đóng gói; nút "Nhãn hãng" ở Đóng gói **chỉ Admin** (BE chưa cho Nhân viên đóng gói gọi `GET /shipments/group/:groupId` — cần Thuận nếu muốn mở). Thử bằng Admin, ghi dữ liệu bị chặn. Chưa commit.
+
+## 🔧 Nhật ký 07/12/2026 (tiếp) — Web theo BE mới, đợt 2: phiếu nhập nhiều dòng
+
+- **[stated] Việt:** một màn phiếu nhập chung; khung theo ô bỏ form một dòng, chỉ còn "Lô trong ô" + nút "Lập phiếu nhập cho ô này".
+- Mới: `components/warehouse/NewReceiptForm.tsx` + `receipt-form.ts` (luật thuần, có test): số phiếu NCC, tự chia ô, khớp một phần, lý do số phiếu khác ảnh, lùi ngày, `ocr_attempt_id` khi AI lỗi, hỏi vượt sức chứa / khu dự trữ còn cùng mã. Chi tiết phiếu hiện số phiếu, khớp một phần, mã khác SKU, lý do không ảnh / lùi ngày. Nút "Chọn ảnh từ máy", nhận HEIC.
+- BE: một dòng phiếu chỉ gắn một dòng nhập → chia lô nhiều ô luôn cần lý do khớp một phần. Nhân viên kho không đọc được công tắc bắt buộc AI (`/ai-settings` chỉ Admin).
+- Hạn chế: chỉ chọn được mã đã gán ít nhất một ô. Hộp khu dự trữ và các trường mới ở chi tiết phiếu chưa thử trên giao diện.
+- Kiểm chứng: tsc, eslint, vitest 199; thử giao diện bằng Admin, ghi bị chặn, AI giả lập. Chưa commit.
+- **07/12 (tiếp) — chỉnh màn phiếu nhập sau khi Việt xem trực tiếp:** "Tự chia ô" để trống số đếm, chỉ hiện "Gợi ý: n"; mã chia nhiều ô không tự gắn dòng phiếu (BE so từng dòng nên gắn một ô sẽ báo lệch giả); chân phiếu báo hậu quả khi có dòng lệch; hộp "khu dự trữ còn cùng mã" 3 lựa chọn, Esc chỉ quay lại (trước đó mất phiếu); sửa câu chữ. Chờ Thuận: BE cộng gộp nhiều ô để so một dòng phiếu, thêm mã lý do "chia một dòng phiếu ra nhiều ô". Chưa commit.
+- **07/12 (tiếp) — sửa lỗi tìm ra khi rà lại đợt 2:** chưa đọc xong phiếu thì chưa lưu được (áp cho mọi màn dùng khung ảnh phiếu); đổi ảnh phiếu thì xoá số phiếu, nhà cung cấp, lý do của tờ cũ; đổi kho khi đang lập phiếu thì hỏi; "Tự chia ô" lại hỏi trước khi xoá số đã đếm; hộp vượt sức chứa nêu mọi ô; máy chủ trả phiếu của lần lưu trước thì báo lỗi rõ là số vừa sửa chưa ghi. Hỏi khi đổi kho chưa thử được (chỉ có 1 kho). Chưa commit.
+- **07/12 (tiếp) — chỉnh bố cục theo rà soát (Việt chọn mục 1–5):** bộ lọc Tồn kho không bẻ chữ (xuống hàng cả cụm); khung ảnh phiếu bỏ "Chọn ảnh từ máy" (ô nét đứt đã chọn được), camera + "Ảnh 7 ngày qua" một hàng; Ngày nhập / Mã lô / Ghi chú thu vào "Thông tin thêm" (tự mở khi lùi ngày quá 30); khung ô bỏ mã lặp, lô ghi "Còn n / nhập m"; "Về tồn kho" cùng hàng tiêu đề. Chưa commit.

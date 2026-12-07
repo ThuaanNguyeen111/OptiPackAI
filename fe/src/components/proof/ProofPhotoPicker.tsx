@@ -34,7 +34,7 @@ export function ProofPhotoPicker({
 
   function add(next: File[]) {
     const tooBig = next.filter((f) => f.size > MAX_PROOF_PHOTO_BYTES)
-    const ok = next.filter((f) => f.size <= MAX_PROOF_PHOTO_BYTES && f.type.startsWith('image/'))
+    const ok = next.filter((f) => f.size <= MAX_PROOF_PHOTO_BYTES && (f.type.startsWith('image/') || /\.(heic|heif)$/i.test(f.name)))
     const room = MAX_PROOF_PHOTOS - files.length
     setError(
       tooBig.length > 0
@@ -98,7 +98,7 @@ export function ProofPhotoPicker({
         <input
           ref={fileRef}
           type="file"
-          accept="image/*"
+          accept="image/*,.heic,.heif"
           multiple
           className="hidden"
           onChange={(e) => {

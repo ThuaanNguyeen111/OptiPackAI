@@ -1419,6 +1419,11 @@ function StockActionDialog({
         <Field label={internal ? tx(vi, 'Mục đích', 'Purpose') : tx(vi, 'Ghi chú', 'Note')}>
           <Input name="note" />
         </Field>
+        {evidenceProblem ? (
+          <p role="status" className="text-xs text-ink-muted">
+            {evidenceProblem}
+          </p>
+        ) : null}
         <Button type="submit" disabled={busy || evidenceProblem !== null}>
           {tx(vi, 'Xác nhận', 'Confirm')}
         </Button>
@@ -2873,6 +2878,11 @@ function QuantityDialog({
         <Field label={tx(vi, 'Ghi chú', 'Note')}>
           <Input name="note" />
         </Field>
+        {evidenceProblem ? (
+          <p role="status" className="text-xs text-ink-muted">
+            {evidenceProblem}
+          </p>
+        ) : null}
         <Button type="submit" disabled={busy || evidenceProblem !== null}>
           {tx(vi, 'Xác nhận', 'Confirm')}
         </Button>
