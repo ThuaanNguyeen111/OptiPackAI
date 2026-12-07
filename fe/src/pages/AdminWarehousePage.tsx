@@ -77,6 +77,8 @@ import type {
   UnassignedSku,
   WarehousePickingListItem,
   WarehouseZoneRecord,
+  ZoneType,
+  WarehouseRecord,
 } from '../types/warehouse-admin'
 import { EMPTY_REASON, NO_PHOTO_REASONS, isReasonComplete, reasonNote, type ReasonValue } from '../lib/reason-codes'
 import { ReasonField } from '../components/ui/ReasonField'
@@ -100,7 +102,7 @@ function purgeDoneMessage(
 
 const formCardClass = 'rounded-lg border border-line bg-surface-alt p-3'
 
-type StockActionId = 'receive' | 'count' | 'move' | 'retarget'
+type StockActionId = 'receive' | 'count' | 'move' | 'retarget' | 'min'
 
 function reportPlacementBlock(
   err: unknown,
@@ -290,8 +292,16 @@ export function AdminWarehousePage() {
             <WarehouseListPanel
               vi={vi}
               api={api}
-              onCreated={() => {
-                showToast(vi ? 'Đã tạo kho.' : 'Warehouse created.')
+              onCreated={(created) => {
+                showToast(
+                  created.isActive
+                    ? vi
+                      ? 'Đã tạo kho.'
+                      : 'Warehouse created.'
+                    : vi
+                      ? 'Đã tạo kho ở trạng thái tắt vì mỗi lúc chỉ một kho hoạt động. Muốn dùng: chuyển hết hàng khỏi kho cũ, tắt kho cũ rồi bật kho này.'
+                      : 'Created switched off: only one warehouse can be active.',
+                )
                   writeView({ warehouse: 'layout' })
               }}
             />
@@ -488,9 +498,9 @@ function WarehouseHeader({
           <div className="min-w-0">
             <p className="flex items-center gap-2 text-sm font-semibold text-ink">
               {warehouse.warehouseName}
-              {warehouse.isActive ? null : (
-                <Badge tone="warning">{vi ? 'Đang tắt' : 'Inactive'}</Badge>
-              )}
+              <Badge tone={warehouse.isActive ? 'success' : 'warning'}>
+                {warehouse.isActive ? (vi ? 'Đang hoạt động' : 'Active') : vi ? 'Đang tắt' : 'Inactive'}
+              </Badge>
             </p>
             <p className="mt-0.5 truncate text-xs text-ink-muted">
               {warehouse.warehouseCode} · {warehouse.address}
@@ -582,7 +592,7 @@ function WarehouseListPanel({
 }: {
   vi: boolean
   api: Api
-  onCreated: () => void
+  onCreated: (created: WarehouseRecord) => void
 }) {
   const [open, setOpen] = useState(false)
   const [code, setCode] = useState('')
@@ -591,7 +601,7 @@ function WarehouseListPanel({
 
   async function submit() {
     if (!code.trim() || !name.trim() || !address.trim()) return
-    await api.createWarehouse({
+    const created = await api.createWarehouse({
       warehouse_code: code.trim(),
       warehouse_name: name.trim(),
       address: address.trim(),
@@ -600,7 +610,7 @@ function WarehouseListPanel({
     setName('')
     setAddress('')
     setOpen(false)
-    onCreated()
+    onCreated(created)
   }
 
   return (
@@ -670,7 +680,7 @@ function WarehouseListPanel({
                   <span className="block max-w-full truncate text-sm font-medium">{row.warehouseName}</span>
                   <span className="block max-w-full truncate text-xs font-normal text-ink-muted">
                     {row.warehouseCode}
-                    {row.isActive ? '' : vi ? ' · đang tắt' : ' · inactive'}
+                    {row.isActive ? (vi ? ' · đang hoạt động' : ' · active') : vi ? ' · đang tắt' : ' · inactive'}
                   </span>
                 </Button>
               </li>
@@ -705,6 +715,8 @@ function ZonesTab({
   const [code, setCode] = useState('')
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
+  const [zoneType, setZoneType] = useState<ZoneType>('pick')
+  const [editType, setEditType] = useState<ZoneType>('pick')
   const [editId, setEditId] = useState('')
   const [editName, setEditName] = useState('')
   const [editDescription, setEditDescription] = useState('')
@@ -761,7 +773,9 @@ function ZonesTab({
       zone_code: code.trim(),
       zone_name: name.trim(),
       description: description.trim() || undefined,
+      zone_type: zoneType,
     })
+    setZoneType('pick')
     setCode('')
     setName('')
     setDescription('')
@@ -771,7 +785,7 @@ function ZonesTab({
   return (
     <div className="space-y-4">
       <form
-        className={cn(formCardClass, 'grid gap-2 sm:grid-cols-[110px_minmax(0,1fr)_minmax(0,1fr)_auto]')}
+        className={cn(formCardClass, 'grid gap-2 sm:grid-cols-[110px_minmax(0,1fr)_minmax(0,1fr)_11rem_auto]')}
         onSubmit={(e) => {
           e.preventDefault()
           void submit()
@@ -791,6 +805,12 @@ function ZonesTab({
           placeholder={vi ? 'Mô tả (tuỳ chọn)' : 'Description (optional)'}
           value={description}
           onChange={(e) => setDescription(e.target.value)}
+        />
+        <Select
+          aria-label={vi ? 'Loại khu' : 'Zone type'}
+          value={zoneType}
+          onChange={(next) => setZoneType(next as ZoneType)}
+          options={zoneTypeOptions(vi)}
         />
         <Button
           type="submit"
@@ -851,6 +871,18 @@ function ZonesTab({
                   ) : (
                     zone.zoneName
                   )}
+                  {editId === zone.id ? (
+                    <div className="mt-1" onClick={(e) => e.stopPropagation()}>
+                      <Select
+                        aria-label={vi ? 'Loại khu' : 'Zone type'}
+                        value={editType}
+                        onChange={(next) => setEditType(next as ZoneType)}
+                        options={zoneTypeOptions(vi)}
+                      />
+                    </div>
+                  ) : zone.zoneType === 'reserve' ? (
+                    <Badge tone="info" className="ml-2">{vi ? 'Khu dự trữ' : 'Reserve'}</Badge>
+                  ) : null}
                 </TableCell>
                 <TableCell className="hidden text-ink-muted sm:table-cell">
                   {editId === zone.id ? (
@@ -883,6 +915,7 @@ function ZonesTab({
                             .updateZone(zone.id, {
                               zone_name: editName.trim(),
                               description: editDescription.trim(),
+                              zone_type: editType,
                             })
                             .then(() => setEditId(''))
                         }}
@@ -896,6 +929,7 @@ function ZonesTab({
                           setEditId(zone.id)
                           setEditName(zone.zoneName)
                           setEditDescription(zone.description)
+                          setEditType(zone.zoneType ?? 'pick')
                         }}
                       >
                         {vi ? 'Sửa' : 'Edit'}
@@ -1427,6 +1461,8 @@ function BinsTab({
   const [editSize, setEditSize] = useState('')
   const [editColor, setEditColor] = useState('')
   const [occupancyFilter, setOccupancyFilter] = useState<'all' | BinOccupancy>('all')
+  const [onlyNoCapacity, setOnlyNoCapacity] = useState(false)
+  const noCapacityInWarehouse = api.allBins.filter((bin) => bin.capacity === null && bin.isActive).length
 
   useEffect(() => {
     let cancelled = false
@@ -1502,11 +1538,12 @@ function BinsTab({
   const visibleBins = useMemo(
     () =>
       binRows.filter((bin) => {
+        if (onlyNoCapacity && bin.capacity !== null) return false
         if (occupancyFilter === 'all') return true
         const stock = assignmentByBinId.get(bin.id)
         return resolveBinOccupancy(bin, stock?.quantityOnHand ?? 0) === occupancyFilter
       }),
-    [binRows, occupancyFilter, assignmentByBinId],
+    [binRows, occupancyFilter, onlyNoCapacity, assignmentByBinId],
   )
 
   const rackGroups = useMemo(() => {
@@ -1969,15 +2006,30 @@ label={vi ? 'Sức chứa mỗi ô' : 'Capacity per cell'}
               {label}
             </Button>
           ))}
+          <Button
+            type="button"
+            size="sm"
+            variant={onlyNoCapacity ? 'primary' : 'secondary'}
+            aria-pressed={onlyNoCapacity}
+            onClick={() => setOnlyNoCapacity((on) => !on)}
+          >
+            {vi ? 'Chưa có sức chứa' : 'No capacity'}
+          </Button>
         </div>
+        {noCapacityInWarehouse > 0 ? (
+          <p className="text-xs text-warning">
+            {vi
+              ? `Cả kho còn ${noCapacityInWarehouse} ô chưa có sức chứa; các ô này không nhận hàng được cho tới khi điền.`
+              : `${noCapacityInWarehouse} bins have no capacity and cannot receive stock.`}
+          </p>
+        ) : null}
         <Table>
           <TableHeader>
             <TableRow>
               <TableHead>{vi ? 'Mã kệ' : 'Bin code'}</TableHead>
               <TableHead>{vi ? 'Đăng ký' : 'Designation'}</TableHead>
-              <TableHead className="whitespace-nowrap">{vi ? 'Sức chứa' : 'Capacity'}</TableHead>
               <TableHead>SKU</TableHead>
-              <TableHead className="whitespace-nowrap">{vi ? 'Số lượng' : 'Qty'}</TableHead>
+              <TableHead className="whitespace-nowrap">{vi ? 'Tồn / chứa' : 'Qty / cap.'}</TableHead>
               <TableHead>{vi ? 'Tình trạng' : 'Occupancy'}</TableHead>
               <TableHead />
             </TableRow>
@@ -2013,7 +2065,6 @@ label={vi ? 'Sức chứa mỗi ô' : 'Capacity per cell'}
                         ? 'Kệ cũ'
                         : 'Legacy'}
                   </TableCell>
-                  <TableCell>{bin.capacity ?? '—'}</TableCell>
                   <TableCell>
                     {stock ? (
                       <span className="font-medium text-ink">
@@ -2027,15 +2078,15 @@ label={vi ? 'Sức chứa mỗi ô' : 'Capacity per cell'}
                     )}
                   </TableCell>
                   <TableCell>
-                    <span className="text-ink">
-                      {qty}
-                      {bin.capacity != null ? ` / ${bin.capacity}` : ''}
+                    <span className="whitespace-nowrap tabular-nums text-ink">
+                      {qty} / {bin.capacity ?? '—'}
                     </span>
                   </TableCell>
                   <TableCell>
                     <Badge tone={occupancyTone(occupancy)}>{vi ? occVi : occEn}</Badge>
                   </TableCell>
-                  <TableCell className="whitespace-nowrap">
+                  <TableCell>
+                    <div className="grid w-max grid-cols-2 gap-1.5">
                     <Button
                       variant="secondary" size="sm"
                       onClick={(e) => {
@@ -2096,6 +2147,7 @@ label={vi ? 'Sức chứa mỗi ô' : 'Capacity per cell'}
                     >
                       {vi ? 'Xoá hẳn' : 'Delete'}
                     </Button>
+                    </div>
                   </TableCell>
               </TableRow>
               )
@@ -2476,6 +2528,13 @@ function stockActionMeta(vi: boolean): Array<{
         ? 'Đổi ô của cả dòng. Hàng còn lại đi theo.'
         : 'Point the whole line at another bin. Remaining stock moves with it.',
     },
+    {
+      id: 'min',
+      label: vi ? 'Mức tối thiểu' : 'Minimum level',
+      hint: vi
+        ? 'Tồn ≤ mức này thì vào "Cần bổ sung". Để trống là không theo dõi.'
+        : 'At or below this level it is listed for refilling. Blank = not tracked.',
+    },
   ]
 }
 
@@ -2516,6 +2575,52 @@ function BinPick({
       bins={toBinGridOptions(bins, zones, assignments)}
     />
   )
+}
+
+/** Mức tối thiểu chỉ đặt cho ô ở khu lấy hàng và đã có sức chứa; null = ô không đặt được. */
+function minLevelMax(api: Api, binLocationId: string): number | null {
+  const bin = api.allBins.find((item) => item.id === binLocationId)
+  const zone = api.zones.find((item) => item.id === bin?.zoneId)
+  if (!bin || bin.capacity === null || !zone || zone.zoneType === 'reserve') return null
+  return bin.capacity - 1
+}
+
+function MinLevelForm({ vi, api, row, max }: { vi: boolean; api: Api; row: Api['assignments'][number]; max: number }) {
+  const [value, setValue] = useState(typeof row.minQuantity === 'number' ? String(row.minQuantity) : '')
+  const parsed = value.trim() === '' ? null : Number(value)
+  const invalid = parsed !== null && (!Number.isInteger(parsed) || parsed < 0 || parsed > max)
+  const unchanged = parsed === (row.minQuantity ?? null)
+
+  return (
+    <form
+      className="flex flex-wrap items-start gap-2"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (!invalid && !unchanged) void api.setMinQuantity(row.id, parsed).catch(() => undefined)
+      }}
+    >
+      <Input
+        wrapperClassName="w-40"
+        type="number"
+        min={0}
+        max={max}
+        label={vi ? 'Mức tối thiểu' : 'Minimum level'}
+        value={value}
+        error={invalid ? (vi ? `Từ 0 đến ${max}.` : `0 to ${max}.`) : undefined}
+        onChange={(e) => setValue(e.target.value)}
+      />
+      <Button type="submit" variant="secondary" className="mt-6" disabled={invalid || unchanged || api.mutating}>
+        {vi ? 'Lưu mức' : 'Save level'}
+      </Button>
+    </form>
+  )
+}
+
+function zoneTypeOptions(vi: boolean) {
+  return [
+    { value: 'pick', label: vi ? 'Khu lấy hàng' : 'Pick zone' },
+    { value: 'reserve', label: vi ? 'Khu dự trữ' : 'Reserve zone' },
+  ]
 }
 
 function StockTab({
@@ -2621,7 +2726,8 @@ function StockTab({
   return (
     <div className="space-y-3">
       {api.assignments.map((row) => {
-        const actions = stockActionMeta(vi)
+        const minMax = minLevelMax(api, row.binLocationId)
+        const actions = stockActionMeta(vi).filter((item) => item.id !== 'min' || minMax !== null)
         const action = actionById[row.id] ?? 'receive'
         const active = actions.find((item) => item.id === action)
         const addQty = qtyById[row.id] ?? 1
@@ -2663,6 +2769,11 @@ function StockTab({
               <Badge tone={row.quantityOnHand > 0 ? 'success' : 'warning'}>
                 {row.quantityOnHand}
               </Badge>
+              {typeof row.minQuantity === 'number' ? (
+                <p className="mt-0.5 text-xs text-ink-muted">
+                  {vi ? 'tối thiểu' : 'min'} {row.minQuantity}
+                </p>
+              ) : null}
               </div>
             </div>
 
@@ -2768,6 +2879,10 @@ function StockTab({
                       </p>
                     ) : null}
               </div>
+                ) : null}
+
+                {action === 'min' && minMax !== null ? (
+                  <MinLevelForm key={`${row.id}:${row.minQuantity ?? ''}`} vi={vi} api={api} row={row} max={minMax} />
                 ) : null}
 
                 {action === 'count' ? (

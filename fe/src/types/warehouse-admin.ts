@@ -16,6 +16,21 @@ export type WarehouseZoneRecord = {
   zoneName: string
   description: string
   isActive: boolean
+  /** `reserve` = khu dự trữ; còn lại là khu lấy hàng. */
+  zoneType?: ZoneType
+}
+
+export type ZoneType = 'pick' | 'reserve'
+
+export type ReplenishmentSuggestion = {
+  assignmentId: string
+  binLocationId: string
+  binCode: string
+  sellerSku: string
+  quantityOnHand: number
+  minQuantity: number
+  targetQuantity: number
+  sources: { assignmentId: string; binCode: string; quantityOnHand: number; quantity: number }[]
 }
 
 export type BinDesignation = {
@@ -50,6 +65,8 @@ export type BinLocationRecord = {
 }
 
 export type SkuBinAssignmentRecord = {
+  /** Mức tối thiểu của ô lấy hàng; null = không theo dõi bổ sung. */
+  minQuantity?: number | null
   id: string
   warehouseId: string
   platform: string
@@ -122,6 +139,7 @@ export type CreateZoneInput = {
   zone_code: string
   zone_name: string
   description?: string
+  zone_type?: ZoneType
 }
 
 export type GenerateBinsInput = {
@@ -151,6 +169,7 @@ export type UpdateWarehouseInput = {
 export type UpdateZoneInput = {
   zone_name?: string
   description?: string
+  zone_type?: ZoneType
 }
 
 export type CreateRackInput = {
@@ -295,6 +314,9 @@ export type StockReceiptRecord = {
   backdateReason?: string | null
   warnings?: string[]
   overCapacityBins?: string[]
+  aiUnverified?: boolean
+  documentNoMismatchReason?: string | null
+  reviewedAt?: string | null
 }
 
 export type CreateStockReceiptInput = ReceiptEvidenceHeader & {

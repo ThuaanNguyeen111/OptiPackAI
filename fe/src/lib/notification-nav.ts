@@ -22,6 +22,19 @@ export function resolveNotificationPath(
     }
     return '/app/inventory?view=receipts'
   }
+  // Trang tồn kho cần danh sách kho: BE mới mở cho Admin và Nhân viên kho.
+  if (
+    type === 'bin_over_capacity' ||
+    type === 'replenishment_needed' ||
+    type === 'stock_count_increased' ||
+    type === 'receipt_review_summary'
+  ) {
+    if (role !== UserRole.ADMIN && role !== UserRole.WAREHOUSE_STAFF) return '/app'
+    if (type === 'bin_over_capacity') return '/app/inventory?view=receipts'
+    if (type === 'replenishment_needed') return '/app/inventory?view=replenish'
+    if (type === 'receipt_review_summary') return '/app/inventory?view=receipts&flagged=true'
+    return entityId ? `/app/inventory?assignment=${entityId}` : '/app/inventory'
+  }
   if (type === 'cancel_confirmation_required') {
     return entityId ? `/app/orders/${entityId}` : '/app/orders'
   }

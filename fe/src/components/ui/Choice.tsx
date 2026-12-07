@@ -11,6 +11,10 @@ function NativeChoice({ type, label, className, disabled, ...props }: ChoiceProp
       disabled={disabled}
       className={cn(
         'size-4 shrink-0 cursor-pointer accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed',
+        // Nền tối: ô chưa chọn mặc định của trình duyệt là khối xám đặc, trông như bị khoá.
+        type === 'checkbox'
+          ? 'not-checked:not-indeterminate:appearance-none not-checked:not-indeterminate:rounded-xs not-checked:not-indeterminate:border not-checked:not-indeterminate:border-ink-muted not-checked:not-indeterminate:disabled:opacity-40'
+          : 'not-checked:appearance-none not-checked:rounded-full not-checked:border not-checked:border-ink-muted not-checked:disabled:opacity-40',
         className,
       )}
       {...props}

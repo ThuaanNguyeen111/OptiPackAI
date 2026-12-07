@@ -21,6 +21,7 @@ import type {
   StockLotRecord,
   PutawaySuggestion,
   StockReceiptRecord,
+  ReplenishmentSuggestion,
   CreateStockReceiptInput,
   TransferStockInput,
   UnassignedSku,
@@ -103,6 +104,7 @@ function mapZone(raw: unknown): WarehouseZoneRecord | null {
     zoneName: pickString(row.zoneName, row.zone_name),
     description: pickString(row.description),
     isActive: row.isActive !== false && row.is_active !== false,
+    zoneType: (row.zoneType ?? row.zone_type) === 'reserve' ? 'reserve' : 'pick',
   }
 }
 
@@ -173,6 +175,7 @@ function mapAssignment(raw: unknown): SkuBinAssignmentRecord | null {
     quantityOnHand: pickNumber(row.quantityOnHand, row.quantity_on_hand),
     masterSku: pickString(row.masterSku, row.master_sku) || null,
     binCode: pickString(row.binCode, row.bin_code) || undefined,
+    minQuantity: typeof row.minQuantity === 'number' ? row.minQuantity : null,
   }
 }
 
@@ -869,6 +872,9 @@ function mapStockReceipt(raw: unknown): StockReceiptRecord | null {
     backdateReason: pickString(row.backdateReason) || null,
     warnings: Array.isArray(row.warnings) ? row.warnings.filter((w): w is string => typeof w === 'string') : [],
     overCapacityBins: Array.isArray(row.overCapacityBins) ? row.overCapacityBins.filter((w): w is string => typeof w === 'string') : [],
+    aiUnverified: row.aiUnverified === true,
+    documentNoMismatchReason: pickString(row.documentNoMismatchReason) || null,
+    reviewedAt: pickString(row.reviewedAt) || null,
   }
 }
 
@@ -886,8 +892,9 @@ export async function listStockReceipts(
   warehouseId: string,
   limit = 50,
   ocrStatus?: OcrStatus,
+  flagged = false,
 ): Promise<StockReceiptRecord[]> {
-  const filter = ocrStatus ? `&ocr_status=${ocrStatus}` : ''
+  const filter = `${ocrStatus ? `&ocr_status=${ocrStatus}` : ''}${flagged ? '&flagged=true' : ''}`
   const res = await apiRequest<unknown>(
     `/warehouse/warehouses/${warehouseId}/receipts?limit=${limit}${filter}`,
     { auth: true },
@@ -1205,4 +1212,66 @@ export function pickingListDocumentPath(warehouseId: string, groupId: string): s
 
 export function stockReceiptDocumentPath(warehouseId: string, receiptId: string): string {
   return `/documents/stock-receipt/${encodeURIComponent(warehouseId)}/${encodeURIComponent(receiptId)}`
+}
+
+/** "Đã kiểm" nhiều phiếu một lần (Store Owner / Admin). */
+export async function reviewStockReceipts(warehouseId: string, receiptIds: string[]): Promise<number> {
+  const res = asRecord(
+    await apiRequest<unknown>(`/warehouse/warehouses/${warehouseId}/receipts/review`, {
+      method: 'POST',
+      body: { receipt_ids: receiptIds },
+      auth: true,
+    }),
+  )
+  return pickNumber(res?.reviewed)
+}
+
+/** null = thôi theo dõi bổ sung. */
+export async function setAssignmentMinQuantity(
+  warehouseId: string,
+  assignmentId: string,
+  minQuantity: number | null,
+): Promise<SkuBinAssignmentRecord> {
+  const updated = mapAssignment(
+    await apiRequest<unknown>(
+      `/warehouse/warehouses/${warehouseId}/sku-bin-assignments/${assignmentId}/min-quantity`,
+      { method: 'PATCH', body: { min_quantity: minQuantity }, auth: true },
+    ),
+  )
+  if (!updated) throw new Error('Lưu mức tối thiểu thành công nhưng server không trả dữ liệu.')
+  return updated
+}
+
+export async function listReplenishmentSuggestions(warehouseId: string): Promise<ReplenishmentSuggestion[]> {
+  const res = await apiRequest<unknown>(`/warehouse/warehouses/${warehouseId}/replenishment-suggestions`, {
+    auth: true,
+  })
+  return (Array.isArray(res) ? res : []).flatMap((item) => {
+    const row = asRecord(item)
+    if (!row) return []
+    return [
+      {
+        assignmentId: pickString(row.assignmentId),
+        binLocationId: pickString(row.binLocationId),
+        binCode: pickString(row.binCode),
+        sellerSku: pickString(row.sellerSku),
+        quantityOnHand: pickNumber(row.quantityOnHand),
+        minQuantity: pickNumber(row.minQuantity),
+        targetQuantity: pickNumber(row.targetQuantity),
+        sources: (Array.isArray(row.sources) ? row.sources : []).flatMap((s) => {
+          const source = asRecord(s)
+          return source
+            ? [
+                {
+                  assignmentId: pickString(source.assignmentId),
+                  binCode: pickString(source.binCode),
+                  quantityOnHand: pickNumber(source.quantityOnHand),
+                  quantity: pickNumber(source.quantity),
+                },
+              ]
+            : []
+        }),
+      },
+    ]
+  })
 }
