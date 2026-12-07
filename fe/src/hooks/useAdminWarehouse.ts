@@ -23,6 +23,7 @@ import {
   reactivateWarehouse,
   reactivateWarehouseZone,
   restockSkuAssignment,
+  setAssignmentMinQuantity,
   transferStockAssignment,
   unassignSkuFromBin,
   updateBin,
@@ -633,6 +634,20 @@ export function useAdminWarehouse() {
     }
   }
 
+  async function handleSetMinQuantity(assignmentId: string, minQuantity: number | null): Promise<void> {
+    if (!selectedWarehouseId) return
+    setMutating(true)
+    setError(null)
+    try {
+      replaceAssignment(await setAssignmentMinQuantity(selectedWarehouseId, assignmentId, minQuantity))
+    } catch (err: unknown) {
+      setError(formatApiError(err))
+      throw err
+    } finally {
+      setMutating(false)
+    }
+  }
+
   async function handleRestock(
     assignmentId: string,
     quantity: number,
@@ -822,6 +837,7 @@ export function useAdminWarehouse() {
     setBinActive: handleSetBinActive,
     assignSku: handleAssignSku,
     restock: handleRestock,
+    setMinQuantity: handleSetMinQuantity,
     adjustStock: handleAdjust,
     transferStock: handleTransfer,
     unassignSku: handleUnassign,

@@ -8,6 +8,7 @@ import {
   listAssignmentLots,
   listStockLots,
   listStockReceipts,
+  reviewStockReceipts,
   getStockReceipt,
   openWarehouseDocument,
   stockReceiptDocumentPath,
@@ -69,6 +70,8 @@ import type {
 } from '../types/warehouse-admin'
 import { useConfirm } from '../components/ui/use-confirm'
 import { NewReceiptForm } from '../components/warehouse/NewReceiptForm'
+import { ReceiptFlags } from '../components/warehouse/ReceiptFlags'
+import { ReplenishmentPanel } from '../components/warehouse/ReplenishmentPanel'
 import { useAuth } from '../context/use-auth'
 import { UserRole } from '../types/auth'
 
@@ -108,6 +111,12 @@ function movementLabel(type: string, vi: boolean): string {
   return vi ? label[0] : label[1]
 }
 
+type StockView = 'bins' | 'lots' | 'receipts' | 'replenish'
+
+function viewFromParam(value: string | null): StockView {
+  return value === 'receipts' || value === 'replenish' || value === 'lots' ? value : 'bins'
+}
+
 export function WarehouseInventoryPage() {
   const { locale } = usePortal()
   const vi = locale === 'vi'
@@ -131,10 +140,17 @@ export function WarehouseInventoryPage() {
   const [selectedEmptyBinId, setSelectedEmptyBinId] = useState('')
   const [params] = useSearchParams()
   // 11/11/2026 — thông báo "lệch phiếu" mở thẳng tab Phiếu nhập (?view=receipts).
-  const [stockView, setStockView] = useState<'bins' | 'lots' | 'receipts'>(
-    params.get('view') === 'receipts' ? 'receipts' : 'bins',
-  )
-  const [selectedId, setSelectedId] = useState('')
+  const [stockView, setStockView] = useState<StockView>(viewFromParam(params.get('view')))
+  const [selectedId, setSelectedId] = useState(params.get('assignment') ?? '')
+  // Đang ở trang mà bấm thông báo khác: chuyển theo địa chỉ mới.
+  const [seenParams, setSeenParams] = useState(params.toString())
+  if (params.toString() !== seenParams) {
+    setSeenParams(params.toString())
+    setStockView(viewFromParam(params.get('view')))
+    setSelectedId(params.get('assignment') ?? '')
+  }
+  /** Điền sẵn ô đích và số lượng khi đi từ tab "Cần bổ sung". */
+  const [movePrefill, setMovePrefill] = useState<{ rowId: string; binId: string; quantity: number } | null>(null)
   const { session } = useAuth()
   const isAdmin = session?.role === UserRole.ADMIN
   const canReceive = isAdmin || session?.role === UserRole.WAREHOUSE_STAFF
@@ -403,6 +419,7 @@ export function WarehouseInventoryPage() {
                   <TabsTrigger value="bins">{vi ? 'Theo ô' : 'By bin'}</TabsTrigger>
                   <TabsTrigger value="lots">{vi ? 'Theo lô' : 'By lot'}</TabsTrigger>
                   <TabsTrigger value="receipts">{vi ? 'Phiếu nhập' : 'Receipts'}</TabsTrigger>
+                  <TabsTrigger value="replenish">{vi ? 'Cần bổ sung' : 'Refill'}</TabsTrigger>
                 </TabsList>
               </Tabs>
               {canReceive ? (
@@ -483,9 +500,28 @@ export function WarehouseInventoryPage() {
             />
           ) : null}
 
+          {activeWarehouseId && !loadError && !receiptDraft && stockView === 'replenish' ? (
+            <ReplenishmentPanel
+              key={dataKey}
+              vi={vi}
+              warehouseId={activeWarehouseId}
+              canMove={canReceive}
+              onMove={(sourceId, binId, quantity) => {
+                setStockView('bins')
+                setBinView('sku')
+                setSearch('')
+                setPanelAction('move')
+                setMovePrefill({ rowId: sourceId, binId, quantity })
+                setSelectedId(sourceId)
+              }}
+            />
+          ) : null}
+
           {activeWarehouseId && !loadError && !receiptDraft && stockView === 'receipts' ? (
             <ReceiptCatalog
-              key={activeWarehouseId}
+              key={`${activeWarehouseId}:${params.get('flagged') ?? ''}`}
+              canReview={isAdmin || session?.role === UserRole.STORE_OWNER}
+              initialFlagged={params.get('flagged') === 'true'}
               warehouseId={activeWarehouseId}
               vi={vi}
               binCodeOf={(id) => binById.get(id)?.binCode ?? ''}
@@ -630,6 +666,7 @@ export function WarehouseInventoryPage() {
                             )}
                             onClick={() => {
                               setPanelAction('lots')
+                              setMovePrefill(null)
                               setSelectedId(row.id)
                               setSelectedEmptyBinId('')
                             }}
@@ -674,6 +711,7 @@ export function WarehouseInventoryPage() {
                 {selected ? (
                   <ActionPanel
                     initialAction={panelAction}
+                    movePrefill={movePrefill?.rowId === selected.id ? movePrefill : null}
                     canReceive={canReceive}
                     onNewReceipt={(rowId) => {
                       setNotice(null)
@@ -732,6 +770,7 @@ function ActionPanel({
   onClose,
   onDone,
   initialAction,
+  movePrefill,
   canReceive,
   onNewReceipt,
 }: {
@@ -744,6 +783,7 @@ function ActionPanel({
   onClose: () => void
   onDone: (message: string) => void
   initialAction: ActionId
+  movePrefill: { binId: string; quantity: number } | null
   canReceive: boolean
   onNewReceipt: (rowId: string) => void
 }) {
@@ -756,8 +796,8 @@ function ActionPanel({
   const [counted, setCounted] = useState(row.quantityOnHand)
   const [reason, setReason] = useState<StockAdjustReason>('count_correction')
   const [note, setNote] = useState('')
-  const [targetBin, setTargetBin] = useState('')
-  const [moveQty, setMoveQty] = useState(1)
+  const [targetBin, setTargetBin] = useState(movePrefill?.binId ?? '')
+  const [moveQty, setMoveQty] = useState(movePrefill?.quantity ?? 1)
   const [movements, setMovements] = useState<InventoryMovementRecord[] | null>(null)
   const [lots, setLots] = useState<StockLotRecord[] | null>(null)
   // Mở bảng là thấy ngay các lô đang nằm trong ô.
@@ -893,6 +933,7 @@ function ActionPanel({
             {vi ? 'Đang có' : 'On hand'}: <strong className="text-ink">{row.quantityOnHand}</strong>
             {row.capacity !== null ? ` / ${row.capacity}` : ''}
             {row.masterSku && row.masterSku !== row.sellerSku ? ` · ${row.masterSku}` : ''}
+            {typeof row.minQuantity === 'number' ? ` · ${vi ? 'tối thiểu' : 'min'} ${row.minQuantity}` : ''}
           </p>
         </div>
         <Button variant="ghost" size="sm" iconOnly aria-label={vi ? 'Đóng' : 'Close'} onClick={onClose}>
@@ -1238,10 +1279,14 @@ function LotCatalog({
 }
 
 function ReceiptCatalog({
+  canReview,
+  initialFlagged,
   warehouseId,
   vi,
   binCodeOf,
 }: {
+  canReview: boolean
+  initialFlagged: boolean
   warehouseId: string
   vi: boolean
   binCodeOf: (binId: string) => string
@@ -1250,10 +1295,14 @@ function ReceiptCatalog({
   const [detail, setDetail] = useState<StockReceiptRecord | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [onlyMismatch, setOnlyMismatch] = useState(false)
+  const [onlyFlagged, setOnlyFlagged] = useState(initialFlagged)
+  const [picked, setPicked] = useState<string[]>([])
+  const [reviewing, setReviewing] = useState(false)
+  const [version, setVersion] = useState(0)
 
   useEffect(() => {
     let alive = true
-    listStockReceipts(warehouseId, 50, onlyMismatch ? 'mismatch' : undefined)
+    listStockReceipts(warehouseId, 50, onlyMismatch ? 'mismatch' : undefined, onlyFlagged)
       .then((next) => {
         if (alive) setRows(next)
       })
@@ -1265,7 +1314,25 @@ function ReceiptCatalog({
     return () => {
       alive = false
     }
-  }, [warehouseId, onlyMismatch])
+  }, [warehouseId, onlyMismatch, onlyFlagged, version])
+
+  const reviewable = (rows ?? []).filter((receipt) => !receipt.reviewedAt).map((receipt) => receipt.id)
+  const allPicked = reviewable.length > 0 && reviewable.every((id) => picked.includes(id))
+
+  async function review() {
+    setReviewing(true)
+    setError(null)
+    try {
+      await reviewStockReceipts(warehouseId, picked)
+      setPicked([])
+      setDetail(null)
+      setVersion((v) => v + 1)
+    } catch (err: unknown) {
+      setError(formatApiError(err))
+    } finally {
+      setReviewing(false)
+    }
+  }
 
   async function open(receiptId: string) {
     setError(null)
@@ -1280,15 +1347,30 @@ function ReceiptCatalog({
     <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
       <section className="flex max-h-[calc(100dvh-12rem)] min-h-0 flex-col overflow-hidden rounded-md border border-line bg-surface">
         {error ? <ErrorBox message={error} /> : null}
-        <div className="shrink-0 border-b border-line px-4 py-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-4 py-2">
+          <Checkbox
+            label={vi ? 'Cần xem lại' : 'Needs review'}
+            checked={onlyFlagged}
+            onChange={(e) => {
+              setRows(null)
+              setPicked([])
+              setOnlyFlagged(e.target.checked)
+            }}
+          />
           <Checkbox
             label={vi ? 'Chỉ phiếu lệch số với phiếu nhà cung cấp' : 'Only receipts that differ from the supplier slip'}
             checked={onlyMismatch}
             onChange={(e) => {
               setRows(null)
+              setPicked([])
               setOnlyMismatch(e.target.checked)
             }}
           />
+          {canReview && picked.length > 0 ? (
+            <Button size="sm" className="ml-auto" loading={reviewing} onClick={() => void review()}>
+              {vi ? `Đã kiểm ${picked.length} phiếu` : `Mark ${picked.length} reviewed`}
+            </Button>
+          ) : null}
         </div>
         {rows === null ? (
           <div className="flex items-center gap-2 p-6 text-xs text-ink-muted">
@@ -1297,7 +1379,13 @@ function ReceiptCatalog({
           </div>
         ) : rows.length === 0 ? (
           <p className="py-6 text-center text-xs text-ink-muted">
-            {vi ? 'Kho này chưa có phiếu nhập.' : 'This warehouse has no receipts yet.'}
+            {onlyFlagged || onlyMismatch
+              ? vi
+                ? 'Không có phiếu nào khớp bộ lọc.'
+                : 'No receipt matches the filter.'
+              : vi
+                ? 'Kho này chưa có phiếu nhập.'
+                : 'This warehouse has no receipts yet.'}
           </p>
         ) : (
           <Table
@@ -1307,6 +1395,20 @@ function ReceiptCatalog({
           >
             <TableHeader>
                 <TableRow>
+                  {canReview ? (
+                    <TableHead className="w-8">
+                      <Checkbox
+                        aria-label={vi ? 'Chọn tất cả phiếu chưa kiểm' : 'Select all unreviewed receipts'}
+                        title={vi ? 'Chọn tất cả phiếu chưa kiểm' : 'Select all unreviewed receipts'}
+                        ref={(el) => {
+                          if (el) el.indeterminate = picked.length > 0 && !allPicked
+                        }}
+                        checked={allPicked}
+                        disabled={reviewable.length === 0}
+                        onChange={(e) => setPicked(e.target.checked ? reviewable : [])}
+                      />
+                    </TableHead>
+                  ) : null}
                   <TableHead>{vi ? 'Phiếu' : 'Receipt'}</TableHead>
                   <TableHead>{vi ? 'Ngày nhập' : 'Received'}</TableHead>
                   <TableHead>{vi ? 'Nhà cung cấp' : 'Supplier'}</TableHead>
@@ -1324,7 +1426,26 @@ function ReceiptCatalog({
                     onKeyDown={onRowKey(() => void open(receipt.id))}
                     onClick={() => void open(receipt.id)}
                   >
-                    <TableCell className="font-mono text-xs">{receipt.receiptCode}</TableCell>
+                    {canReview ? (
+                      <TableCell onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+                        <Checkbox
+                          aria-label={`${vi ? 'Chọn phiếu' : 'Select'} ${receipt.receiptCode}`}
+                          checked={picked.includes(receipt.id)}
+                          disabled={Boolean(receipt.reviewedAt)}
+                          onChange={(e) =>
+                            setPicked((prev) =>
+                              e.target.checked ? [...prev, receipt.id] : prev.filter((id) => id !== receipt.id),
+                            )
+                          }
+                        />
+                      </TableCell>
+                    ) : null}
+                    <TableCell className="font-mono text-xs">
+                      {receipt.receiptCode}
+                      {receipt.supplierDocumentNo ? (
+                        <span className="block text-ink-muted">{receipt.supplierDocumentNo}</span>
+                      ) : null}
+                    </TableCell>
                     <TableCell className="text-xs">
                       {receipt.receivedAt ? formatDateTime(receipt.receivedAt) : '—'}
                     </TableCell>
@@ -1332,6 +1453,7 @@ function ReceiptCatalog({
                     <TableCell>
                       <OcrStatusBadge status={receipt.ocrStatus} vi={vi} />
                       <PhotoSuspectBadge suspect={receipt.photoSuspect} vi={vi} />
+                      <ReceiptFlags receipt={receipt} vi={vi} />
                     </TableCell>
                     <TableCell className="text-right text-xs tabular-nums">
                       {receipt.totalQuantity}
@@ -1366,7 +1488,18 @@ function ReceiptCatalog({
               <div className="mt-1">
                 <OcrStatusBadge status={detail.ocrStatus} vi={vi} />
                 <PhotoSuspectBadge suspect={detail.photoSuspect} vi={vi} />
+                <ReceiptFlags receipt={detail} vi={vi} />
               </div>
+              {detail.documentNoMismatchReason ? (
+                <p className="mt-1 text-xs text-warning">
+                  {vi ? 'Số phiếu khác ảnh' : 'Number differs'}: {detail.documentNoMismatchReason}
+                </p>
+              ) : null}
+              {detail.reviewedAt ? (
+                <p className="mt-1 text-xs text-ink-muted">
+                  {vi ? 'Đã kiểm lúc' : 'Reviewed'} {formatDateTime(detail.reviewedAt)}
+                </p>
+              ) : null}
             </div>
             {detail.documentPhotoUrls.length > 0 ? (
               <div className="flex flex-wrap gap-2">
