@@ -1,4 +1,4 @@
-import { act, cleanup, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import type { ComponentType } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -44,6 +44,22 @@ afterEach(() => {
   localStorage.clear()
 })
 
+function renderPage(path: string, Page: ComponentType) {
+  return render(
+    <ThemeProvider>
+      <MemoryRouter initialEntries={[path]}>
+        <AuthProvider>
+          <PortalProvider>
+            <ToastProvider>
+              <Page />
+            </ToastProvider>
+          </PortalProvider>
+        </AuthProvider>
+      </MemoryRouter>
+    </ThemeProvider>,
+  )
+}
+
 describe('smoke: các màn chính render được', () => {
   it.each(PAGES)('%s', async (_name, path, Page) => {
     const errors: unknown[] = []
@@ -51,19 +67,7 @@ describe('smoke: các màn chính render được', () => {
       errors.push(e.error)
     }
     window.addEventListener('error', onError)
-    const { container } = render(
-      <ThemeProvider>
-        <MemoryRouter initialEntries={[path]}>
-          <AuthProvider>
-            <PortalProvider>
-              <ToastProvider>
-                <Page />
-              </ToastProvider>
-            </PortalProvider>
-          </AuthProvider>
-        </MemoryRouter>
-      </ThemeProvider>,
-    )
+    const { container } = renderPage(path, Page)
     // Chờ các request (đều lỗi) xử lý xong và màn hình vẽ lại trạng thái lỗi / rỗng.
     await act(async () => {
       await new Promise((r) => setTimeout(r, 50))
@@ -72,4 +76,28 @@ describe('smoke: các màn chính render được', () => {
     expect(errors).toEqual([])
     expect(container.textContent?.trim()).not.toBe('')
   })
+})
+
+it('xác nhận giao chuyển đúng vận đơn sang Đã giao mà không tải lại hàng đợi', async () => {
+  const shipment = { id: 's1', shipmentCode: 'SHP-1', orderGroupId: 'g1', status: 'out_for_delivery', version: 1 }
+  const listShipments = vi.fn(() => Response.json([shipment]))
+  vi.stubGlobal('fetch', vi.fn((input: string) => {
+    const path = new URL(input, 'http://localhost').pathname
+    if (path.endsWith('/shipments')) return Promise.resolve(listShipments())
+    if (path.endsWith('/shipments/s1/deliver')) {
+      return Promise.resolve(Response.json({ ...shipment, status: 'delivered', version: 2 }))
+    }
+    return Promise.resolve(Response.json([]))
+  }))
+  renderPage('/app/shipping', ShippingPage)
+  fireEvent.mouseDown(await screen.findByRole('tab', { name: /Đang giao\s*1/ }), { button: 0 })
+  fireEvent.click(await screen.findByRole('button', { name: /Giao thành công/ }))
+  const dialog = screen.getByRole('dialog', { name: 'Xác nhận đã giao' })
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Xác nhận' }))
+
+  const result = await screen.findByRole('alertdialog', { name: 'Giao hàng thành công' })
+  expect(result.textContent).toContain('SHP-1')
+  fireEvent.click(within(result).getByText('Đóng', { selector: 'button' }))
+  expect(screen.getByRole('tab', { name: /Đã giao/ }).getAttribute('aria-selected')).toBe('true')
+  expect(listShipments).toHaveBeenCalledTimes(1)
 })

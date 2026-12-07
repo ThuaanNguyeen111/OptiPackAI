@@ -6,7 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import '../../app/colors.dart';
 import 'proof_photo_repository.dart';
 
-/// Chọn tối đa [maxProofPhotos] ảnh bằng chứng (chụp hoặc lấy từ máy). Ảnh được thu nhỏ 1600 px
+/// Chụp tối đa [maxProofPhotos] ảnh bằng chứng, có thể chọn từ máy nếu màn hình cho phép. Ảnh được thu nhỏ 1600 px
 /// trước khi gửi; việc tải lên do màn hình gọi [ProofPhotoRepository.upload] lúc xác nhận.
 class ProofPhotoField extends StatelessWidget {
   const ProofPhotoField({
@@ -16,6 +16,7 @@ class ProofPhotoField extends StatelessWidget {
     this.label = 'Ảnh bằng chứng',
     this.required = false,
     this.enabled = true,
+    this.cameraOnly = false,
     this.picker,
   });
 
@@ -24,6 +25,7 @@ class ProofPhotoField extends StatelessWidget {
   final String label;
   final bool required;
   final bool enabled;
+  final bool cameraOnly;
   final ImagePicker? picker;
 
   Future<void> _pick(BuildContext context, ImageSource source) async {
@@ -34,7 +36,7 @@ class ProofPhotoField extends StatelessWidget {
         maxHeight: 1600,
         imageQuality: 80,
       );
-      if (file != null) onChanged([...photos, file]);
+      if (file != null && context.mounted) onChanged([...photos, file]);
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -99,15 +101,17 @@ class ProofPhotoField extends StatelessWidget {
                 label: const Text('Chụp ảnh'),
               ),
             ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44)),
-                onPressed: enabled && !full ? () => _pick(context, ImageSource.gallery) : null,
-                icon: const Icon(Icons.photo_library_outlined),
-                label: const Text('Chọn ảnh'),
+            if (!cameraOnly) ...[
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44)),
+                  onPressed: enabled && !full ? () => _pick(context, ImageSource.gallery) : null,
+                  icon: const Icon(Icons.photo_library_outlined),
+                  label: const Text('Chọn ảnh'),
+                ),
               ),
-            ),
+            ],
           ],
         ),
       ],

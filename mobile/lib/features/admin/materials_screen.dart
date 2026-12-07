@@ -231,8 +231,6 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
   Future<void> _editReorder(Map<String, dynamic> m) async {
     final v = await showFormSheet(context, title: 'Sửa ${m['code']}', fields: [
       FormFieldSpec('name', 'Tên', required: true, initial: m['name']),
-      FormFieldSpec('unit_cost_vnd', 'Đơn giá mua mới (đ)',
-          type: FieldType.integer, required: true, initial: m['unitCostVnd']),
       FormFieldSpec('reorder_level', 'Mức cảnh báo tồn', type: FieldType.integer, initial: m['reorderLevel']),
       FormFieldSpec('max_reuse_cycles', 'Số lần tái sử dụng tối đa',
           type: FieldType.integer, initial: m['maxReuseCycles']),

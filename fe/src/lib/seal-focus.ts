@@ -5,14 +5,16 @@ export const sealPhotoId = (parcelNo: number): string => `seal-photo-${String(pa
 export function focusSealField(id: string): void {
   const node = document.getElementById(id)
   if (!node) return
-  const target = node.matches('input') ? node : node.querySelector<HTMLElement>('button')
+  const target = node.querySelector<HTMLElement>('[data-seal-camera]') ?? node
   node.scrollIntoView?.({ block: 'center' })
-  target?.focus()
+  target.focus()
 }
 
-/** Mở thẳng máy ảnh / chọn tệp. Phải gọi ngay trong sự kiện bấm, không thì trình duyệt chặn. */
-export function openPhotoPicker(id: string): void {
+/** Mở camera từ hộp nhắc ảnh. */
+export function openSealCamera(id: string): void {
   const node = document.getElementById(id)
   node?.scrollIntoView?.({ block: 'center' })
-  node?.querySelector<HTMLInputElement>('input[type="file"]')?.click()
+  const camera = node?.querySelector<HTMLButtonElement>('[data-seal-camera]')
+  if (camera) camera.click()
+  else node?.focus()
 }

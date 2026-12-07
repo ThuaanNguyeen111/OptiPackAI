@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PackingSessionPanel } from './PackingSessionPanel'
 import { ApiError, isUncertainWrite, RequestCanceledError } from '../../lib/api'
 import type { PackingPlan, PackingPlanParcel } from '../../types/packing-plan'
+import * as camera from '../proof/camera'
 
 const api = vi.hoisted(() => ({
   scanParcelItem: vi.fn(),
@@ -18,6 +19,7 @@ vi.mock('../../api/packing-plan.api', async (importOriginal) => ({
 }))
 // AOFP-331: panel đọc người đang đăng nhập (người niêm phong không tự xem lại kiện lệch cân).
 vi.mock('../../context/use-auth', () => ({ useAuth: () => ({ session: null }) }))
+vi.mock('../proof/CameraCapture', () => ({ CameraCapture: () => <div>Camera đang mở</div> }))
 
 /**
  * AOFP-323 — phiên đóng gói: ô cân riêng từng kiện (xoá sau niêm phong), ô quét nhận Enter và
@@ -73,6 +75,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  vi.restoreAllMocks()
   vi.clearAllMocks()
 })
 
@@ -120,21 +123,25 @@ describe('PackingSessionPanel', () => {
   })
 
   it('cài đặt bắt buộc ảnh: bấm niêm phong khi chưa có ảnh → báo tại chỗ, không có lối bỏ qua', async () => {
+    vi.spyOn(camera, 'canUseCamera').mockReturnValue(true)
     render(<Harness initial={planOf([parcel(1, 'pending', 1, 1)])} requireSealPhoto />)
     fireEvent.click(screen.getByRole('button', { name: 'Niêm phong kiện 1' }))
     expect(screen.getByRole('alert').textContent).toContain('Chưa có ảnh chứng minh đã đóng gói')
     expect(screen.queryByRole('button', { name: 'Niêm phong không ảnh' })).toBeNull()
-    expect(document.activeElement?.textContent).toContain('Chọn ảnh')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: /Chụp ảnh kiện/ }))
+    expect(screen.queryByRole('button', { name: 'Chọn ảnh' })).toBeNull()
     expect(api.sealParcel).not.toHaveBeenCalled()
   })
 
-  it('không bắt buộc ảnh: vẫn hỏi lại giữa màn hình; chọn "Chụp ảnh" thì chưa gửi gì', async () => {
+  it('nút "Chụp ảnh" trong hộp nhắc mở camera và chưa niêm phong', async () => {
+    vi.spyOn(camera, 'canUseCamera').mockReturnValue(true)
     render(<Harness initial={planOf([parcel(1, 'pending', 1, 1)])} />)
     fireEvent.click(screen.getByRole('button', { name: 'Niêm phong kiện 1' }))
     expect(screen.getByRole('alertdialog').textContent).toContain('Kiện 1 chưa có ảnh')
     fireEvent.click(screen.getByRole('button', { name: 'Chụp ảnh' }))
     await flush()
     expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(screen.getByText('Camera đang mở')).toBeTruthy()
     expect(api.sealParcel).not.toHaveBeenCalled()
   })
 

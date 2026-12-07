@@ -4,7 +4,8 @@ const { buildTokens, render, CSS_PATH, OUT_PATH } = require('../scripts/tokens.j
 
 describe('màu lấy từ web', () => {
   it('src/theme/tokens.json khớp fe/src/styles/tokens.css (lệch thì chạy npm run tokens)', () => {
-    expect(fs.readFileSync(OUT_PATH, 'utf8')).toBe(render(fs.readFileSync(CSS_PATH, 'utf8')));
+    const tokens = fs.readFileSync(OUT_PATH, 'utf8').replace(/\r\n/g, '\n');
+    expect(tokens).toBe(render(fs.readFileSync(CSS_PATH, 'utf8')));
   });
 
   it('đọc đúng sáng/tối, tên lớp theo @theme inline, hex thành kênh rgb', () => {
