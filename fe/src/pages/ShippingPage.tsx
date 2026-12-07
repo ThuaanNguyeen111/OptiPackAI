@@ -32,7 +32,6 @@ import {
   cancelCarrierShipment,
   deliverShipment,
   failShipment,
-  getCarrierLabel,
   listCarrierStatuses,
   listFailureReasonCodes,
   listShipmentEvents,
@@ -51,7 +50,6 @@ import {
 import {
   getShippingRecipients,
   listShippingCarriers,
-  openCarrierLabelUrl,
   openShippingDocument,
   quotePackagingOptions,
   quoteShippingGroup,
@@ -1285,21 +1283,13 @@ export function ShippingPage() {
   }
 
   const runCarrier = async (
-    action: 'book' | 'sync' | 'cancel' | 'simulate' | 'label' | 'location',
+    action: 'book' | 'sync' | 'cancel' | 'simulate' | 'location',
   ) => {
     if (selected?.kind !== 'shipment') return
     setActionBusy(true)
     try {
       const id = selected.shipment.id
-      if (action === 'label') {
-        const label = await getCarrierLabel(id)
-        if (label.url) {
-          openCarrierLabelUrl(label.url)
-          showToast(vi ? 'Đã mở nhãn hãng.' : 'Opened carrier label.')
-        } else {
-          showToast(vi ? 'Hãng chưa trả nhãn cho vận đơn này.' : 'The carrier returned no label.')
-        }
-      } else if (action === 'location') {
+      if (action === 'location') {
         const next = await updateShipmentLocation(id, locationBody())
         setFixingShipmentId(null)
         focusShipment(next)
@@ -2243,15 +2233,6 @@ export function ShippingPage() {
                         >
                           {vi ? 'Cập nhật từ hãng' : 'Refresh from carrier'}
                         </Button>
-                        <Button
-                          disabled={actionBusy}
-                          onClick={() => void runCarrier('label')}
-                          variant="secondary"
-                          size="sm"
-                          className="text-xs"
-                        >
-                          {vi ? 'Nhãn hãng' : 'Carrier label'}
-                        </Button>
                         {hasUnbookedParcels(selected.shipment) ? (
                           <Button
                             disabled={actionBusy}
@@ -2393,21 +2374,11 @@ export function ShippingPage() {
                 {vi ? 'Phiếu đóng gói' : 'Packing slip'}
               </Button>
             ) : null}
-            <Button
-              disabled={!documentGroupId || actionBusy}
-              onClick={() => {
-                if (!documentGroupId) return
-                void openShippingDocument(
-                  `/documents/shipping-label/${encodeURIComponent(documentGroupId)}`,
-                ).catch((err: unknown) => showToast(formatApiError(err)))
-              }}
-              variant="secondary"
-              size="sm"
-              className="shrink-0 whitespace-nowrap text-xs"
-            >
-              <Printer className="h-3.5 w-3.5 shrink-0" />
-              {vi ? 'Nhãn PDF' : 'PDF label'}
-            </Button>
+            {documentGroupId ? (
+              <span className="self-center text-xs text-ink-muted">
+                {vi ? 'Nhãn vận đơn in ở màn Đóng gói.' : 'Shipping labels are printed on the Packing page.'}
+              </span>
+            ) : null}
             {selected?.kind === 'shipment' && selected.shipment.tripCode ? (
               <Button
                 disabled={actionBusy}

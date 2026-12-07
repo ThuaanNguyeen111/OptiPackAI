@@ -29,7 +29,8 @@ export type ReceiptEvidencePayload = {
   document_photo_urls: string[]
   ocr_scan_id?: string
   ocr_line_index?: number
-  mismatch_reason?: string
+  mismatch_reason_code?: string
+  mismatch_reason_note?: string
 }
 
 /** Phần "phiếu NCC" BE trả trong lịch sử nhập vật tư. */

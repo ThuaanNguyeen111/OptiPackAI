@@ -375,8 +375,8 @@ export function PackagingWorkbench() {
   const vi = locale === 'vi'
   const canAssign =
     session?.role === UserRole.PACKAGING_STAFF || session?.role === UserRole.ADMIN
-  // Khớp vai trò được phép ở `GET /documents/shipping-label/:groupId`.
-  const canPrintLabel = canAssign || session?.role === UserRole.WAREHOUSE_STAFF
+  // Khớp vai trò được phép ở `GET /documents/shipping-label/:groupId` (Đóng gói + Admin).
+  const canPrintLabel = canAssign
 
   const [tab, setTab] = useState<QueueTab>('pending_approval')
   const [queueQuery, setQueueQuery] = useState('')
@@ -1714,7 +1714,12 @@ export function PackagingWorkbench() {
 
               {(group.fulfillmentStatus === 'packed' || group.fulfillmentStatus === 'shipped') &&
               canPrintLabel ? (
-                <PrintLabelCard key={group.id} groupId={group.id} vi={vi} />
+                <PrintLabelCard
+                  key={group.id}
+                  groupId={group.id}
+                  vi={vi}
+                  carrierLabel={session?.role === UserRole.ADMIN}
+                />
               ) : null}
 
               {tab === 'awaiting_packaging' ? (

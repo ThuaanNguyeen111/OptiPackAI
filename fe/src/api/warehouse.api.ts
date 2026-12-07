@@ -596,8 +596,8 @@ export async function restockSkuAssignment(
   assignmentId: string,
   quantity: number,
   force = false,
-  // AOFP-328 — BE bắt ảnh phiếu; chỉ ADMIN nhập không ảnh và phải gửi no_photo_reason.
-  extra?: { received_at?: string; lot_code?: string; client_event_id?: string; no_photo_reason?: string },
+  // AOFP-328 — BE bắt ảnh phiếu; chỉ ADMIN nhập không ảnh và phải gửi no_photo_reason_code.
+  extra?: { received_at?: string; lot_code?: string; client_event_id?: string; no_photo_reason_code?: string; no_photo_reason_note?: string },
 ): Promise<SkuBinAssignmentRecord> {
   const updated = mapAssignment(
     await apiRequest<unknown>(
@@ -609,7 +609,8 @@ export async function restockSkuAssignment(
           force,
           ...(extra?.received_at ? { received_at: extra.received_at } : {}),
           ...(extra?.lot_code ? { lot_code: extra.lot_code } : {}),
-          ...(extra?.no_photo_reason ? { no_photo_reason: extra.no_photo_reason } : {}),
+          ...(extra?.no_photo_reason_code ? { no_photo_reason_code: extra.no_photo_reason_code } : {}),
+          ...(extra?.no_photo_reason_note ? { no_photo_reason_note: extra.no_photo_reason_note } : {}),
           client_event_id: extra?.client_event_id ?? newClientEventId('restock'),
         },
         auth: true,

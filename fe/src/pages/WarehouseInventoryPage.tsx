@@ -58,7 +58,7 @@ import {
   resolveBinOccupancy,
   skuLocationHint,
 } from '../lib/bin-occupancy'
-import { describeBinPlacementBlock } from '../lib/bin-placement'
+import { describeBinPlacementBlock, overCapacityQuestion } from '../lib/bin-placement'
 import { cn } from '../lib/cn'
 import { formatApiError, getApiErrorCode } from '../lib/api'
 import { formatDateTime } from '../utils/format'
@@ -75,6 +75,8 @@ import type {
   WarehouseRecord,
   WarehouseZoneRecord,
 } from '../types/warehouse-admin'
+import { EMPTY_REASON, PARTIAL_REASONS, isReasonComplete, reasonNote, type ReasonValue } from '../lib/reason-codes'
+import { ReasonField } from '../components/ui/ReasonField'
 
 type BinView = 'location' | 'sku'
 type LocationFilter = 'all' | BinOccupancy
@@ -684,7 +686,7 @@ function ActionPanel({
   const [receivedAt, setReceivedAt] = useState('')
   const [lotCode, setLotCode] = useState('')
   const [supplier, setSupplier] = useState('')
-  const [partialReason, setPartialReason] = useState('')
+  const [partialReason, setPartialReason] = useState<ReasonValue>(EMPTY_REASON)
   const [receiptQty, setReceiptQty] = useState(0)
   const [evidence, setEvidence] = useState<ReceiptEvidenceState>(EMPTY_RECEIPT_EVIDENCE)
   // AOFP-328 — phiếu NCC nhiều dòng mà phiếu nhập này chỉ gắn 1 → BE ghi "khớp một phần", bắt lý do.
@@ -692,10 +694,10 @@ function ActionPanel({
     evidence.scan && evidence.ocrLineIndex !== null ? evidence.scan.lines.length - 1 : 0
   const evidenceProblem =
     receiptEvidenceProblem(evidence, receiptQty, vi) ??
-    (partialLines > 0 && !partialReason.trim()
+    (partialLines > 0 && !isReasonComplete(partialReason)
       ? vi
-        ? `Phiếu NCC còn ${partialLines} dòng chưa gắn — ghi lý do khớp một phần.`
-        : `${partialLines} supplier slip line(s) not linked — enter a partial-match reason.`
+        ? `Phiếu NCC còn ${partialLines} dòng chưa gắn — chọn lý do khớp một phần.`
+        : `${partialLines} supplier slip line(s) not linked — choose a partial-match reason.`
       : null)
 
   // Mở bảng là vào thẳng "Lập phiếu nhập" → tải lô của ô ngay.
@@ -737,18 +739,28 @@ function ActionPanel({
 
   function confirmOverCapacity(err: unknown, question: string): Promise<boolean> {
     if (getApiErrorCode(err) !== 'WH_BIN_OVER_CAPACITY') return Promise.resolve(false)
-    const message = `${formatApiError(err)} ${question}`
+    const message = overCapacityQuestion(err, vi, question)
     return new Promise((resolve) => setConfirmRequest({ message, resolve }))
   }
 
   function count() {
     void run(async () => {
-      await adjustStockAssignment(warehouseId, row.id, {
+      const input = {
         counted_quantity: counted,
         reason_code: reason,
         note: note.trim() || undefined,
         client_event_id: eventIdFor('count'),
-      })
+      }
+      try {
+        await adjustStockAssignment(warehouseId, row.id, input)
+      } catch (err: unknown) {
+        const blocked = describeBinPlacementBlock(err, vi)
+        if (blocked) throw new Error(blocked, { cause: err })
+        if (!(await confirmOverCapacity(err, vi ? `Vẫn lưu số đếm ${counted}?` : `Save the count of ${counted}?`))) {
+          throw err
+        }
+        await adjustStockAssignment(warehouseId, row.id, { ...input, force: true })
+      }
       return vi
         ? `Đã lưu kiểm kê ô ${row.binLabel}: ${row.quantityOnHand} → ${counted}.`
         : `Count saved for ${row.binLabel}: ${row.quantityOnHand} → ${counted}.`
@@ -800,15 +812,16 @@ function ActionPanel({
       setError(evidenceProblem)
       return
     }
-    const { ocr_line_index, mismatch_reason, ...header } = receiptEvidencePayload(evidence)
+    const { ocr_line_index, mismatch_reason_code, mismatch_reason_note, ...header } = receiptEvidencePayload(evidence)
     const base = {
       ...header,
       received_at: toReceivedAtIso(receivedAt),
       lot_code: lotCode.trim() || undefined,
       supplier: supplier.trim() || undefined,
       note: note.trim() || undefined,
-      partial_reason: partialLines > 0 ? partialReason.trim() : undefined,
-      lines: [{ assignment_id: row.id, quantity: receiptQty, ocr_line_index, mismatch_reason }],
+      partial_reason_code: partialLines > 0 ? partialReason.code : undefined,
+      partial_reason_note: partialLines > 0 ? reasonNote(partialReason) : undefined,
+      lines: [{ assignment_id: row.id, quantity: receiptQty, ocr_line_index, mismatch_reason_code, mismatch_reason_note }],
       // AOFP-328 — giữ mã tới khi lưu được: mất phản hồi rồi bấm lại thì BE trả phiếu cũ.
       client_event_id: eventIdFor('receive'),
     }
@@ -829,7 +842,7 @@ function ActionPanel({
       setEvidence(EMPTY_RECEIPT_EVIDENCE)
       setReceiptQty(0)
       setSupplier('')
-      setPartialReason('')
+      setPartialReason(EMPTY_REASON)
       setNote('')
       setLotCode('')
       setReceivedAt('')
@@ -929,20 +942,21 @@ function ActionPanel({
                 setEvidence(next)
                 if (next.scan?.supplier && !supplier.trim()) setSupplier(next.scan.supplier)
               }}
-            />
-            {partialLines > 0 ? (
-              <Input
-                label={
-                  vi
-                    ? `Lý do khớp một phần (phiếu NCC còn ${partialLines} dòng chưa gắn)`
-                    : `Partial-match reason (${partialLines} slip line(s) not linked)`
-                }
-                value={partialReason}
-                maxLength={300}
-                placeholder={vi ? 'VD: các dòng khác nhập ở ô khác' : 'e.g. other lines go to other bins'}
-                onChange={(e) => setPartialReason(e.target.value)}
-              />
-            ) : null}
+            >
+              {partialLines > 0 ? (
+                <ReasonField
+                  vi={vi}
+                  label={
+                    vi
+                      ? `Lý do khớp một phần (phiếu còn ${partialLines} dòng chưa gắn)`
+                      : `Partial-match reason (${partialLines} line(s) not linked)`
+                  }
+                  options={PARTIAL_REASONS}
+                  value={partialReason}
+                  onChange={setPartialReason}
+                />
+              ) : null}
+            </ReceiptEvidencePanel>
             <Input
               label={vi ? 'Nhà cung cấp' : 'Supplier'}
               value={supplier}
@@ -988,7 +1002,8 @@ function ActionPanel({
               hint={`${vi ? 'Chênh lệch' : 'Difference'}: ${counted - row.quantityOnHand > 0 ? '+' : ''}${counted - row.quantityOnHand}`}
               min={0}
               value={counted}
-              onChange={(e) => setCounted(Math.max(0, Number(e.target.value) || 0))}
+              max={10000}
+              onChange={(e) => setCounted(Math.min(10000, Math.max(0, Number(e.target.value) || 0)))}
             />
             <Select
               label={vi ? 'Lý do' : 'Reason'}
@@ -1079,7 +1094,12 @@ function ActionPanel({
         {error ? <Alert tone="danger">{error}</Alert> : null}
 
         {action !== 'ledger' ? (
-          <div className="flex justify-end border-t border-line pt-3">
+          <div className="flex flex-wrap items-center justify-end gap-3 border-t border-line pt-3">
+            {action === 'lots' && evidenceProblem ? (
+              <p role="status" className="min-w-0 flex-1 text-xs text-ink-muted">
+                {evidenceProblem}
+              </p>
+            ) : null}
             <Button
               loading={busy}
               disabled={

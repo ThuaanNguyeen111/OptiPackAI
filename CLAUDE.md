@@ -5623,3 +5623,12 @@ Mỗi mục 1 commit, docs 1 commit. Lint full BE: 0 lỗi (105 warning có sẵ
 - **AOFP-437** — chú thích trong code nhắc số commit (423, 427). **AOFP-438 (docs)** — API_LIST mục 38 (+ sửa số mục 37), FE checklist dòng 32 + mục 31, mobile 8e + **rà lại mobile checklist theo code**: viết lại 9g (bỏ R4/R7/R9, `stock_receipt_unchecked` — BE không có), sửa mục 7 / 9a / 9f còn hướng dẫn shop tự giao, shipper, ảnh bắt buộc (đã bỏ 01/12), bảng mục 9.
 - **Kiểm tra:** tsc 0; lint full 0 lỗi (106 warning, +1 là spec mới cùng kiểu spec cũ); jest full qua trừ `glb-inspect` (chỉ lỗi ở máy ảo vì thiếu `fe/public/models`).
 - **Còn chờ Thuận:** đổi "Nhập thêm" chỉ còn Admin (BE chưa đổi — mobile chưa có màn phiếu nhập); bật công tắc `require_receipt_ocr` khi web + app xong.
+
+## 🔧 Nhật ký 07/12/2026 — Web theo BE mới, đợt 1 (chỗ đang lệch)
+
+- **[stated] Việt:** chia 5 đợt, làm đợt 1 trước.
+- Lý do lệch / khớp một phần / không ảnh: chọn từ danh sách (`lib/reason-codes.ts`, `ui/ReasonField.tsx`), gửi `*_reason_code` + `*_reason_note`.
+- Sức chứa ô bắt buộc khi tạo kệ và sửa ô; kiểm kê tối đa 10.000, vượt sức chứa thì hỏi rồi gửi `force`; xử lý `WH_BIN_OVER_CAPACITY_LIMIT`.
+- In vận đơn: bỏ "Nhãn PDF", "Nhãn hãng" ở Giao hàng; chỉ Đóng gói + Admin. **Web tạm không còn chỗ in nhãn của hãng** cho tới khi làm 27.3 (đợt 5).
+- Kiểm chứng: tsc, eslint, vitest 194; thử giao diện bằng Admin (thao tác ghi bị chặn ở trình duyệt, kết quả đọc phiếu AI giả lập), BE từ chối tên trường cũ. Chưa lưu thật, chưa thử vai trò khác. Chưa commit.
+- **07/12 (tiếp) — rà UI đợt 1 bằng /impeccable, Việt chọn sửa cả 5:** hộp vượt sức chứa một câu, không kèm dải lỗi đỏ; dòng "còn thiếu gì" cạnh nút lưu; lý do khớp một phần nằm trong khung phiếu; hàng Nhập thêm / Kiểm kê / Sửa ô có nhãn; màn Vận chuyển chỉ sang Đóng gói; nút "Nhãn hãng" ở Đóng gói **chỉ Admin** (BE chưa cho Nhân viên đóng gói gọi `GET /shipments/group/:groupId` — cần Thuận nếu muốn mở). Thử bằng Admin, ghi dữ liệu bị chặn. Chưa commit.

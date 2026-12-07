@@ -175,6 +175,8 @@ export type AdjustStockInput = {
   counted_quantity: number
   reason_code: StockAdjustReason
   note?: string
+  /** Xác nhận tồn đếm được vượt sức chứa ô. */
+  force?: boolean
   /** Mã thao tác chống ghi trùng khi gửi lại. */
   client_event_id?: string
 }
@@ -291,7 +293,8 @@ export type CreateStockReceiptInput = ReceiptEvidenceHeader & {
   supplier?: string
   note?: string
   force?: boolean
-  partial_reason?: string // AOFP-328 — bắt buộc khi phiếu NCC còn dòng chưa gắn
+  partial_reason_code?: string // bắt buộc khi phiếu NCC còn dòng chưa gắn
+  partial_reason_note?: string
   client_event_id?: string // AOFP-328 — gửi lại cùng mã → BE trả phiếu cũ
   lines: {
     assignment_id?: string
@@ -301,11 +304,12 @@ export type CreateStockReceiptInput = ReceiptEvidenceHeader & {
     seller_sku?: string
     quantity: number
     ocr_line_index?: number
-    mismatch_reason?: string
+    mismatch_reason_code?: string
+    mismatch_reason_note?: string
   }[]
 }
 
-/** Phần phiếu NCC ở đầu body phiếu nhập (dòng phiếu mang `ocr_line_index` / `mismatch_reason`). */
+/** Phần phiếu NCC ở đầu body phiếu nhập (dòng phiếu mang `ocr_line_index` / `mismatch_reason_code`). */
 type ReceiptEvidenceHeader = {
   document_photo_urls: string[]
   ocr_scan_id?: string

@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState, type DragEvent } from 'react'
-import { AlertTriangle, Camera, Check, CheckCircle2, Images, Info, RefreshCw, ScanText, X } from 'lucide-react'
+import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { AlertTriangle, Camera, Check, CheckCircle2, Images, RefreshCw, ScanText, X } from 'lucide-react'
 import { Alert } from '../ui/Alert'
 import { Button } from '../ui/Button'
-import { Input, NumberInput } from '../ui/Input'
+import { NumberInput } from '../ui/Input'
 import { Select } from '../ui/Select'
 import { Spinner } from '../ui/Spinner'
 import { CameraCapture } from '../proof/CameraCapture'
@@ -14,10 +14,11 @@ import {
   EMPTY_RECEIPT_EVIDENCE,
   guessLine,
   MAX_PHOTOS,
-  receiptEvidenceProblem,
   selectedLine,
   type ReceiptEvidenceState,
 } from './receipt-evidence'
+import { MISMATCH_REASONS } from '../../lib/reason-codes'
+import { ReasonField } from '../ui/ReasonField'
 
 /**
  * 16/11/2026 — một khối theo đúng thứ tự làm việc: ảnh phiếu → AI đọc → chọn dòng →
@@ -31,6 +32,7 @@ export function ReceiptEvidencePanel({
   onQuantityChange,
   value,
   onChange,
+  children,
 }: {
   vi: boolean
   /** Mã của hàng đang nhập (SKU sàn, SKU nội bộ, mã vật tư) — để tự chọn dòng phiếu. */
@@ -41,6 +43,8 @@ export function ReceiptEvidencePanel({
   onQuantityChange: (quantity: number) => void
   value: ReceiptEvidenceState
   onChange: (next: ReceiptEvidenceState) => void
+  /** Ô bổ sung thuộc về phiếu (VD lý do khớp một phần). */
+  children?: ReactNode
 }) {
   const fileRef = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState<'upload' | 'scan' | null>(null)
@@ -52,7 +56,6 @@ export function ReceiptEvidencePanel({
   const [shots, setShots] = useState<File[]>([])
   const line = selectedLine(value)
   const diff = line && quantity > 0 ? quantity - line.quantity : 0
-  const problem = busy ? null : receiptEvidenceProblem(value, quantity, vi)
   const t = (a: string, b: string) => (vi ? a : b)
 
   async function read(photoUrls: string[], base: ReceiptEvidenceState) {
@@ -340,22 +343,17 @@ export function ReceiptEvidencePanel({
       ) : null}
 
       {line && diff !== 0 && busy === null ? (
-        <Input
+        <ReasonField
+          vi={vi}
           label={t('Lý do lệch (bắt buộc)', 'Reason (required)')}
           hint={t('Phiếu sẽ gắn nhãn "Lệch phiếu" và báo chủ shop.', 'The receipt is flagged and the owner notified.')}
-          maxLength={300}
+          options={MISMATCH_REASONS}
           value={value.mismatchReason}
-          placeholder={t('VD: NCC giao thiếu 2, 1 cái lỗi trả lại', 'e.g. supplier short by 2')}
-          onChange={(e) => onChange({ ...value, mismatchReason: e.target.value })}
+          onChange={(mismatchReason) => onChange({ ...value, mismatchReason })}
         />
       ) : null}
 
-      {problem && !(line && diff !== 0) ? (
-        <p className="flex items-start gap-1.5 text-xs text-ink-muted">
-          <Info className="mt-px h-3.5 w-3.5 shrink-0" />
-          {problem}
-        </p>
-      ) : null}
+      {children}
     </section>
   )
 }
