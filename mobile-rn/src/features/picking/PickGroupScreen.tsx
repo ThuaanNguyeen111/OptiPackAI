@@ -2,6 +2,7 @@ import { useCallback, useRef, useState, type ComponentRef } from 'react';
 import { ActivityIndicator, ScrollView, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { randomUUID } from 'expo-crypto';
+import { ScanCamera } from '@/components/ScanCamera';
 import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { Card, CardTitle } from '@/components/ui/Card';
@@ -15,7 +16,6 @@ import { useTheme } from '@/theme/theme';
 import { pendingQuantity, type LocalPick } from './pick-outbox';
 import { findPick, groupBucket, groupStatusLabels, makePickWrite, remaining, type PickDetail, type ScanMethod } from './picking-model';
 import { picking } from './picking-repository';
-import { ScanCamera } from './ScanCamera';
 
 export function PickGroupScreen({ owner, groupId }: { owner: string; groupId: string }) {
   const { hex } = useTheme();

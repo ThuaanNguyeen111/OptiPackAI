@@ -1,5 +1,1 @@
-import { ComingSoon } from '@/components/ComingSoon';
-
-export default function StockTab(): React.JSX.Element {
-  return <ComingSoon title="Kho" phase={2} />;
-}
+export { StockScreen as default } from '@/features/stock/StockScreen';

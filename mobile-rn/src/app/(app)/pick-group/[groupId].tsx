@@ -2,8 +2,8 @@ import { useLocalSearchParams } from 'expo-router';
 import { Alert } from '@/components/ui/Alert';
 import { useAuth } from '@/features/auth/auth-store';
 import { PickGroupScreen } from '@/features/picking/PickGroupScreen';
-import { isId } from '@/features/picking/picking-model';
 import { pickingOwner } from '@/features/picking/picking-repository';
+import { isId } from '@/lib/api/response';
 
 export default function PickGroupRoute(): React.JSX.Element {
   const { groupId } = useLocalSearchParams<{ groupId?: string }>();
