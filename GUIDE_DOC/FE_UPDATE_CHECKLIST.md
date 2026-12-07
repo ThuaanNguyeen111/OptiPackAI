@@ -17,7 +17,8 @@
 | 23 | 🆕 14/11 **Phiếu NCC: nhập mù + chống gian lận ảnh + dự phòng AI**: bỏ điền sẵn số từ phiếu (làm ngay), báo "chụp lại", "Không có trên phiếu", "Nhập không đối chiếu", lọc Chưa đối chiếu / Chưa kiểm + nút Đã kiểm, chặn ảnh dùng lại, nhãn nguồn ảnh | 20.1–20.8 | ~1 ngày | 🟡 20.1 ✅ (web đã bỏ điền sẵn số); 20.2, 20.7 làm được ngay (xem 29.2); 20.3–20.6, 20.8 chờ BE (R2, R4, R5, R7 chưa có) |
 | 30 | 🆕 05/12 **In vận đơn chỉ ở màn Đóng gói** (BE AOFP-411): bỏ "Nhãn PDF" / "Nhãn hãng" ở màn Giao hàng, `canPrintLabel` ở Đóng gói chỉ Packaging + Admin | 27 | ~1 giờ | ☐ Chưa làm (Shipping Coordinator bấm nút cũ sẽ bị 403) |
 | 28 | 🆕 06/12 **Kho: lô lớn nhiều mã, số phiếu NCC, trần sức chứa, khu dự trữ, 1 kho hoạt động** (BE xong): màn **Phiếu nhập nhiều dòng** (5.000 quần + 2.000 áo trong 1 phiếu), ô **Số phiếu NCC**, nút **Tự chia ô**, hộp xác nhận vượt sức chứa ghi "tối đa X", chọn **loại khu**, **mức tối thiểu** ô, màn **Cần bổ sung**, hộp hỏi "Hàng mới hay bổ sung", kho mới tạo ở trạng thái tắt, 2 thông báo mới, ảnh phiếu (nút chọn ảnh, HEIC) | 28 | ~2 ngày | ☐ Chưa làm. Không chặn màn cũ: phiếu 1 dòng vẫn chạy; lỗi mới hiện `message` của BE |
-| 31 | 🆕 07/12 **Chặn nhập bậy** (BE AOFP-417 – 425): hỏi xác nhận số đo sản phẩm bất thường, hạn hỏa tốc ≤ 24 giờ, trần thùng/túi/vật tư + "tải > vỏ", trần cài đặt cân, giới hạn độ dài ô chữ, bỏ code tạo ô kiểu cũ, luật mức tối thiểu | 30 | ~3 giờ | ☐ Chưa làm. Không chặn màn cũ: số bình thường vẫn lưu như trước; số vượt thì BE trả lỗi kèm `message` |
+| 32 | 🆕 07/12 **Chặn nhập bậy mức cao** (BE AOFP-430 – 436): lý do chọn từ danh sách, ngày nhập lùi ≤ 30 ngày, kiểm kê (trần, sức chứa, chiều lệch), ô bắt buộc có sức chứa, vật tư (trần + số phiếu), công tắc bắt buộc thử đọc AI + "Đã kiểm" | 31 | ~1 ngày | ☐ Chưa làm. ⚠ **Gãy ngay khi BE lên:** web đang gửi `mismatch_reason` / `partial_reason` / `no_photo_reason` (chữ) → BE trả 400. Làm 31.1 trước |
+| 31 | 🆕 07/12 **Chặn nhập bậy** (BE AOFP-420 – 428): hỏi xác nhận số đo sản phẩm bất thường, hạn hỏa tốc ≤ 24 giờ, trần thùng/túi/vật tư + "tải > vỏ", trần cài đặt cân, giới hạn độ dài ô chữ, bỏ code tạo ô kiểu cũ, luật mức tối thiểu | 30 | ~3 giờ | ☐ Chưa làm. Không chặn màn cũ: số bình thường vẫn lưu như trước; số vượt thì BE trả lỗi kèm `message` |
 | 29 | 🆕 06/12 **Rà FE ↔ BE**: việc BE đã có mà web còn thiếu — in vận đơn chỉ ở Đóng gói (mục 27 chưa làm), mã lỗi ảnh phiếu, chi tiết phiếu nhập thiếu field, nút đẩy tồn AURELLE, chuyển món giữa kiện, `orders[].explanation`, ngừng riêng 1 sàn | 29 | ~1 ngày | ☐ Chưa làm |
 
 **Quy ước chung** ở đầu file vẫn áp dụng. Chưa bấm thử trên dữ liệu thật — ô nghiệm thu ở phụ lục vẫn là việc của người test.
@@ -102,7 +103,27 @@ BE: `API_LIST.md` mục 36. Bài toán: 1 lô NCC giao 5.000 quần + 2.000 áo,
 
 Danh sách lấy hàng: BE tự xếp ô khu lấy hàng trước ô khu dự trữ (không đổi field) — FE không phải sửa. Ảnh minh chứng (`optipack/proof`) không gắn thao tác nào sau 7 ngày bị BE xoá — không cần sửa FE.
 
-## 30. 🆕 07/12/2026 — Chặn nhập bậy (dòng 31, BE AOFP-417 – 425)
+## 31. 🆕 07/12/2026 — Chặn nhập bậy mức cao (dòng 32, BE AOFP-430 – 436)
+
+BE: `API_LIST.md` mục 38. Nguồn: tài liệu "Rà soát unhappy case BE" mục 10.1 – 10.6, 10.15.
+
+| # | Màn | Việc FE |
+|---|---|---|
+| 31.1 | **Mọi ô lý do** — phiếu nhập (`receipt-evidence.ts` ~65, `receipt-evidence.api.ts`, `warehouse.api.ts`, `useAdminWarehouse.ts`, `AdminWarehousePage.tsx`, `WarehouseInventoryPage.tsx`, `types/warehouse-admin.ts`) | ⚠ **Làm trước:** đổi ô gõ thành **danh sách chọn** + ô ghi chú khi chọn "Khác". Gửi `mismatch_reason_code` (+ `mismatch_reason_note`), `partial_reason_code` (+ `_note`), `no_photo_reason_code` (+ `_note`) thay cho 3 trường chữ cũ. Danh sách mã ở `API_LIST.md` mục 38. "Khác": ≥ 10 ký tự và ≥ 2 từ có ≥ 2 chữ cái (VD "Thùng bị ướt 5 cái") — kiểm luôn ở form cho người dùng biết sớm |
+| 31.2 | Phiếu nhập / Nhập thêm → ô "Ngày nhập" | Nhân viên: chặn chọn ngày trước (hôm nay − 30 ngày) (`min` của ô ngày); BE trả 400 `WH_RECEIPT_DATE_TOO_OLD` (`details.earliest`). Admin: chọn cũ hơn thì hiện thêm danh sách lý do `backdate_reason_code` (Nhập tồn đầu kỳ / Nhập bù phiếu cũ / Sửa ngày theo phiếu NCC / Khác + ghi chú); thiếu → `WH_BACKDATE_REASON_REQUIRED`. Chi tiết phiếu hiện `backdateReason` |
+| 31.3 | Kiểm kê (web nhân viên kho + trang Kho Admin) | Số đếm tối đa **10.000**. Lý do khớp chiều lệch: lỗi `WH_ADJUST_REASON_DIRECTION` → hiện `message`. Tồn tăng vượt sức chứa → dùng lại hộp `confirmOverCapacity` (đang có cho nhập hàng / chuyển ô): `WH_BIN_OVER_CAPACITY` → hỏi rồi gửi lại kèm `force: true`; `WH_BIN_OVER_CAPACITY_LIMIT` / `_HARD` → chỉ báo lỗi |
+| 31.4 | Cấu hình kho → Tạo kệ (`AdminWarehousePage.tsx`) | Ô "Sức chứa mỗi ô" **bắt buộc** 1–100.000. Sửa ô: bỏ lựa chọn "không giới hạn" (BE không nhận `capacity: null`) |
+| 31.5 | Cấu hình kho → danh sách ô | Nút lọc **"Ô chưa có sức chứa"** → `GET .../bin-locations?missing_capacity=true` (ô cũ đã tắt: thêm `include_inactive=true`) để Admin điền dần. Nhập / nhập thêm / gán kèm tồn / chuyển vào ô đó → 409 `WH_BIN_CAPACITY_MISSING` → hiện `message` |
+| 31.6 | Vật tư đóng gói → Nhập thêm (`PackagingMaterialsPage.tsx`) | Trần mỗi lần: thùng **2.000**, túi **5.000**, vật tư chèn **10.000** (`max` của ô số; route `purchase` trả `PKG_INTAKE_QUANTITY_TOO_LARGE`). Thêm ô **"Số phiếu NCC"** (không bắt buộc) → `supplier_document_no`; trùng → 409 `PKG_SUPPLIER_DOCUMENT_REUSED` → hiện `message`. Lý do lệch dùng mã như 31.1 |
+| 31.7 | Phiếu nhập → bước "Đọc phiếu bằng AI" | Khi Cài đặt AI bật `requireReceiptOcr`: **khoá nút Lưu tới khi đã bấm "Đọc phiếu"**. AI trả lỗi 503 / 502 / 422 → lấy `details.ocrAttemptId`, báo "AI đọc phiếu đang tạm ngưng — bạn vẫn lưu được, phiếu sẽ ghi Chưa đối chiếu AI", mở nhập tay và gửi `ocr_attempt_id` khi lưu (đổi ảnh thì phải đọc lại). Lỗi `WH_RECEIPT_OCR_REQUIRED` / `WH_RECEIPT_OCR_ATTEMPT_INVALID` → hiện `message`. Công tắc tắt: giữ như hiện nay |
+| 31.8 | Phiếu nhập → số phiếu NCC | Số gõ khác số AI đọc: hiện cả 2 số, bắt chọn `document_no_mismatch_reason_code` (AI đọc sai số phiếu / Phiếu NCC ghi sai / Khác); thiếu → `WH_DOCUMENT_NO_MISMATCH_REASON_REQUIRED`. Số trên ảnh đã nhập → 409 `WH_RECEIPT_DOCUMENT_REUSED` có `details.fromPhoto: true` → hiện `message` ("Ảnh này là phiếu …") |
+| 31.9 | Danh sách phiếu nhập (Store Owner, Admin) | Nhãn **"Chưa đối chiếu AI"** (`aiUnverified`), cảnh báo `AI_UNVERIFIED`. Chọn nhiều phiếu → nút **"Đã kiểm"** (không bắt buộc) → `POST .../receipts/review { receipt_ids }`; bộ lọc "Cần xem lại" (`?flagged=true`) tự bỏ phiếu đã kiểm. Hiện `reviewedAt` / người kiểm, `documentNoMismatchReason` |
+| 31.10 | Cài đặt AI (`/ai-settings`, Admin) | Công tắc **"Bắt buộc thử đọc phiếu AI khi nhập kho"** → `PUT /ai-settings { require_receipt_ocr }`, mặc định tắt. Chỉ bật sau khi 31.7 xong (web) và app mobile đã có màn phiếu nhập |
+| 31.11 | Chuông thông báo | 2 loại mới: `stock_count_increased` ("Kiểm kê làm tồn tăng" → mở tồn của ô, `relatedEntityId` = dòng tồn) và `receipt_review_summary` ("Phiếu nhập hôm nay nên xem lại" → mở danh sách phiếu `?flagged=true`). Thêm vào `NOTIFICATION_TYPES` |
+
+---
+
+## 30. 🆕 07/12/2026 — Chặn nhập bậy (dòng 31, BE AOFP-420 – 428)
 
 BE: `API_LIST.md` mục 37. Nguồn: tài liệu "Rà soát unhappy case BE" mục 10.8 – 10.13.
 
