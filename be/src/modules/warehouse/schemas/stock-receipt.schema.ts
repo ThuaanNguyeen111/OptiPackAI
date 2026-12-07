@@ -54,6 +54,15 @@ export class StockReceipt {
   @Prop({ type: [Number], default: [] }) ocr_extra_line_indexes!: number[];
   @Prop({ type: String, default: null }) ocr_partial_reason!: string | null;
   @Prop({ type: String, default: null }) no_photo_reason!: string | null;
+  // 07/12/2026 (10.3) — lý do Admin chọn ngày nhập cũ hơn 30 ngày (null = ngày nhập trong 30 ngày)
+  @Prop({ type: String, default: null }) backdate_reason!: string | null;
+  // 07/12/2026 (10.4) — AI không đọc được phiếu (đã thử, có mã lần thử) → nhập tay, cờ "Chưa đối chiếu AI".
+  @Prop({ type: Boolean, default: false }) ai_unverified!: boolean;
+  // 07/12/2026 (10.4 a) — lý do số phiếu gõ khác số AI đọc
+  @Prop({ type: String, default: null }) document_no_mismatch_reason!: string | null;
+  // 07/12/2026 (10.4) — Store Owner / Admin bấm "Đã kiểm" (không bắt buộc): phiếu ra khỏi danh sách cần xem lại.
+  @Prop({ type: Date, default: null }) reviewed_at!: Date | null;
+  @Prop({ type: String, default: null }) reviewed_by!: string | null;
   // 06/12/2026 — số phiếu NCC: nhân viên nhập, bỏ trống thì lấy số AI đọc được. Trùng (cùng NCC) → 409.
   @Prop({ type: String, default: null }) supplier_document_no!: string | null;
   // Khoá chống trùng = NCC + số phiếu đã chuẩn hoá (bỏ dấu, khoảng trắng, ký tự ngăn cách, chữ HOA).

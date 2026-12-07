@@ -4,6 +4,7 @@ import { PACKAGING_MATERIAL_KINDS, type PackagingMaterialKind } from '../schemas
 import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsMongoId, ValidateIf, ValidateNested, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
 import { SupplierReceiptEvidenceDto } from '../../receipt-ocr/dto/supplier-receipt-evidence.dto';
 import { STOCK_POOLS, type StockPool } from '../schemas/packaging-stock.schema';
+import { MATERIAL_INTAKE_CAPS } from '../../receipt-ocr/receipt-ocr.util';
 
 export class CreatePackagingMaterialDto {
   @ApiProperty({ example: 'CTN-012' }) @Matches(/^[A-Z0-9-]{2,20}$/, { message: 'code 2-20 ký tự CHỮ HOA/số/gạch ngang' }) code!: string;
@@ -39,7 +40,8 @@ export class UpdatePackagingMaterialDto {
 }
 
 export class PurchasePackagingDto extends SupplierReceiptEvidenceDto {
-  @ApiProperty({ example: 100 }) @IsInt() @Min(1) @Max(1_000_000) quantity!: number;
+  // 07/12/2026 (10.6) — trần chung 10.000; service áp trần theo loại (thùng 2.000, túi 5.000, vật tư chèn 10.000).
+  @ApiProperty({ example: 100 }) @IsInt() @Min(1) @Max(MATERIAL_INTAKE_CAPS.cushioning, { message: `Tối đa ${MATERIAL_INTAKE_CAPS.cushioning.toLocaleString('vi-VN')} mỗi lần nhập` }) quantity!: number;
   @ApiPropertyOptional({ example: 'Nhập từ NCC Bao Bì Sài Gòn' }) @IsOptional() @IsString() @MaxLength(500) note?: string;
 
   @ApiPropertyOptional({ description: 'AOFP-373 — kho nhận/xuất vật tư. Bỏ trống chỉ được khi hệ thống có đúng 1 kho đang dùng.' })

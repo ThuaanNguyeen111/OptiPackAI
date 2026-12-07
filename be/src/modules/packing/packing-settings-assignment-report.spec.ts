@@ -1,3 +1,6 @@
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
+import { UpdatePackingSettingsDto } from './dto/packing-session.dto';
 import { Types } from 'mongoose';
 import { UserRole } from '../../common/enums/user-role.enum';
 import { PackingSettingsService, DEFAULT_PACKING_SETTINGS } from './packing-settings.service';
@@ -50,6 +53,35 @@ describe('PackingSettingsService', () => {
       require_scan: false,
     });
     expect(m.updateMany).toHaveBeenCalled();
+  });
+
+  // 07/12/2026 (rà nhập bậy 10.12, cách b) — bản lưu cũ vượt trần: DB giữ nguyên, khi dùng thì áp trần.
+  it('bản lưu cũ tỷ lệ 1, lệch ít nhất 5.000 g, 50 kiện → khi đọc thành 0,5 / 500 g / 20 kiện; không ghi DB', async () => {
+    const m = model({ version: 3, abnormal_weight_threshold: 1, weight_tolerance_min_g: 5000, weight_tolerance_max_g: null, fragile_cushion_mm: 5, default_prefer: 'fewest_parcels', max_parcels_per_order: 50 });
+    const service = new PackingSettingsService(m as never, connection as never);
+    const s = await service.get();
+    expect(s).toMatchObject({ abnormalWeightThreshold: 0.5, weightToleranceMinG: 500, weightToleranceMaxG: null, maxParcelsPerOrder: 20 });
+    expect(m.create).not.toHaveBeenCalled();
+    expect(m.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('bản lưu trong trần (0,2 / không đặt / 4 kiện) → giữ nguyên', async () => {
+    const service = new PackingSettingsService(
+      model({ version: 5, abnormal_weight_threshold: 0.2, weight_tolerance_min_g: null, weight_tolerance_max_g: null, fragile_cushion_mm: 5, default_prefer: 'fewest_parcels', max_parcels_per_order: 4 }) as never,
+      connection as never,
+    );
+    expect(await service.get()).toMatchObject({ abnormalWeightThreshold: 0.2, weightToleranceMinG: null, maxParcelsPerOrder: 4 });
+  });
+
+  it('DTO: tỷ lệ 1, lệch ít nhất 5.000 g, 21 kiện → 3 lỗi; 0,5 / 500 / 20 → hợp lệ', async () => {
+    const errs = async (body: Record<string, unknown>): Promise<string[]> =>
+      (await validate(plainToInstance(UpdatePackingSettingsDto, body))).flatMap((e) => Object.values(e.constraints ?? {}));
+    expect(await errs({ abnormal_weight_threshold: 1, weight_tolerance_min_g: 5000, max_parcels_per_order: 21 })).toEqual([
+      'Tỷ lệ lệch cân tối đa 0.5 (±50%)',
+      '"Lệch ít nhất" tối đa 500 g',
+      'Số kiện tối đa mỗi đơn không quá 20',
+    ]);
+    expect(await errs({ abnormal_weight_threshold: 0.5, weight_tolerance_min_g: 500, max_parcels_per_order: 20 })).toEqual([]);
   });
 
   describe('sai số cân — chỉ Admin được chỉnh (01/12/2026)', () => {

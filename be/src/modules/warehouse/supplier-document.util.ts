@@ -31,13 +31,20 @@ export interface ResolvedSupplierDocument {
   mismatch: boolean;
 }
 
+/** 07/12/2026 (10.4 c) — số phiếu dưới 3 ký tự (sau khi bỏ dấu cách, gạch…) coi như KHÔNG có số: "1", "12" → null. */
+export const MIN_DOCUMENT_NO_LENGTH = 3;
+function usableDocumentNo(value: string | null | undefined): string | null {
+  const t = value?.trim() ?? '';
+  return normalizeDocumentToken(t).length >= MIN_DOCUMENT_NO_LENGTH ? t : null;
+}
+
 export function resolveSupplierDocument(
   typed: string | null | undefined,
   ocrDocumentNo: string | null | undefined,
   supplier: string | null | undefined,
 ): ResolvedSupplierDocument {
-  const typedNo = typed?.trim() ? typed.trim() : null;
-  const ocrNo = ocrDocumentNo?.trim() ? ocrDocumentNo.trim() : null;
+  const typedNo = usableDocumentNo(typed);
+  const ocrNo = usableDocumentNo(ocrDocumentNo);
   const documentNo = typedNo ?? ocrNo;
   const key = supplierDocumentKey(supplier, documentNo);
   const mismatch = typedNo !== null && ocrNo !== null && normalizeDocumentToken(typedNo) !== normalizeDocumentToken(ocrNo);

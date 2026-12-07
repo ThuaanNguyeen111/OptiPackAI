@@ -73,6 +73,16 @@ describe('AiSettingsService', () => {
     expect(view).toMatchObject({ provider: 'gemini', model: 'gemini-2.5-pro', visionModel: 'gemini-2.5-flash', apiKeyLast4: '9999' });
   });
 
+  it('07/12/2026 (10.4) — công tắc "bắt buộc thử đọc AI": mặc định tắt; bật thì giữ khi đổi trường khác', async () => {
+    expect(await service.isReceiptOcrRequired()).toBe(false);
+    expect((await service.view()).requireReceiptOcr).toBe(false);
+    await service.update({ require_receipt_ocr: true }, actor);
+    expect(await service.isReceiptOcrRequired()).toBe(true);
+    const view = await service.update({ model: 'llama-x' }, actor);
+    expect(view.requireReceiptOcr).toBe(true);
+    expect(activity.create).toHaveBeenCalledWith(expect.objectContaining({ summary: expect.stringContaining('bật bắt buộc đọc phiếu AI') as string }));
+  });
+
   it('xoá key (null) → quay về .env', async () => {
     await service.update({ provider: 'openai', api_key: 'sk-x-0000' }, actor);
     const view = await service.update({ api_key: null }, actor);

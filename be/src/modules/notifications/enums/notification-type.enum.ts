@@ -62,4 +62,8 @@ export enum NotificationType {
   BIN_OVER_CAPACITY = 'bin_over_capacity',
   // 06/12/2026 — ô lấy hàng xuống ≤ mức tối thiểu mà khu dự trữ còn hàng cùng mã — báo Warehouse Staff bổ sung.
   REPLENISHMENT_NEEDED = 'replenishment_needed',
+  // 07/12/2026 (10.1) — kiểm kê làm tồn ô TĂNG (ô, số cũ → số mới, người làm) — báo Store Owner.
+  STOCK_COUNT_INCREASED = 'stock_count_increased',
+  // 07/12/2026 (10.4) — 1 thông báo/ngày: số phiếu nhập hôm nay chưa đối chiếu AI / số phiếu khác ảnh (chưa "Đã kiểm").
+  RECEIPT_REVIEW_SUMMARY = 'receipt_review_summary',
 }

@@ -3,6 +3,7 @@ import type { Types } from 'mongoose';
 import { AppException } from '../../common/exceptions/app-exception';
 import { RECEIPT_OCR_ERROR_CODES } from './receipt-ocr.errors';
 import type { OcrStatus, ReceiptOcrCheck, ReceiptOcrLine, ReceiptOcrSnapshot } from './schemas/receipt-ocr-scan.schema';
+import { supplierDocumentKey } from '../warehouse/supplier-document.util';
 
 export const MAX_OCR_LINES = 200;
 
@@ -132,6 +133,13 @@ export interface ResolvedOcrChecks {
 
 export const NOT_CHECKED: ResolvedOcrChecks = { scanId: null, snapshot: null, checks: [], status: 'not_checked' };
 
+/**
+ * 07/12/2026 (10.6) — trần số lượng MỖI LẦN nhập vật tư từ NCC (chặn gõ thừa nhiều số 0).
+ * Thùng 2.000; túi (mailer / túi niêm phong) 5.000; vật tư chèn (góc xốp, gối hơi, giấy…) 10.000.
+ * VD phiếu 100 thùng, gõ 10000 → chặn. Gõ thừa 1 số 0 (1000) thì lọt trần — bước "lệch với phiếu → chọn lý do" bắt.
+ */
+export const MATERIAL_INTAKE_CAPS = { box: 2_000, mailer: 5_000, cushioning: 10_000 } as const;
+
 /** Các field ghi vào 1 dòng sổ `packaging_movements` loại purchase. */
 export interface MaterialIntakeFields {
   document_photo_urls: string[];
@@ -142,6 +150,9 @@ export interface MaterialIntakeFields {
   ocr_quantity: number | null;
   mismatch_reason: string | null;
   photo_suspect: boolean; // (AOFP-311) ảnh phiếu nghi chụp lại phiếu đã dùng
+  // 07/12/2026 (10.6) — số phiếu NCC nhân viên GÕ (không bắt buộc, không lấy số AI đọc) + khoá chống trùng NCC|số.
+  supplier_document_no: string | null;
+  supplier_document_key: string | null;
 }
 
 /** Nhập vật tư từ NCC phải kèm ảnh phiếu (Q3). Trả mảng ảnh đã kiểm. */
@@ -152,12 +163,18 @@ export function requireMaterialPhotos(urls: string[] | undefined): string[] {
   return urls;
 }
 
-export function materialIntakeFields(photoUrls: string[], supplier: string | undefined, ocr: ResolvedOcrChecks, photoSuspect = false): MaterialIntakeFields {
+export function materialIntakeFields(
+  photoUrls: string[], supplier: string | undefined, ocr: ResolvedOcrChecks, photoSuspect = false, documentNo?: string,
+): MaterialIntakeFields {
   const check = ocr.checks[0];
   const typed = supplier?.trim() ?? '';
+  const resolvedSupplier = typed.length > 0 ? typed : (ocr.snapshot?.supplier ?? null);
+  const no = documentNo?.trim() ? documentNo.trim() : null;
   return {
+    supplier_document_no: no,
+    supplier_document_key: supplierDocumentKey(resolvedSupplier, no),
     document_photo_urls: photoUrls,
-    supplier: typed.length > 0 ? typed : (ocr.snapshot?.supplier ?? null),
+    supplier: resolvedSupplier,
     ocr_status: ocr.status,
     ocr_scan_id: ocr.scanId,
     ocr_text: check?.ocr_text ?? null,

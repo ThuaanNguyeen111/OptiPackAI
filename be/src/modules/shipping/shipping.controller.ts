@@ -123,7 +123,7 @@ export class ShippingController {
   @Post('carriers')
   @Roles(UserRole.ADMIN)
   @ApiOperation({
-    summary: 'Thêm hãng vận chuyển + dịch vụ + bảng cước theo bậc khối lượng.',
+    summary: '07/12/2026 — ĐÃ KHOÁ: luôn trả 410 SHIP_TABLE_CARRIER_RETIRED (bỏ hãng bảng cước tự nhập; GHN/Ahamove thêm bằng script seed).',
   })
   async createCarrier(
     @Body() body: CreateCarrierDto,

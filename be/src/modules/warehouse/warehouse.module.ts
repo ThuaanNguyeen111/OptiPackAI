@@ -16,6 +16,7 @@ import { OrderGroupsModule } from '../order-groups/order-groups.module';
 import { CategoriesModule } from '../categories/categories.module';
 import { SkuNormalizedBackfillService } from './sku-normalized-backfill.service';
 import { ReplenishmentScheduler } from './replenishment.scheduler';
+import { ReceiptReviewScheduler } from './receipt-review.scheduler';
 import { ReceiptOcrModule } from '../receipt-ocr/receipt-ocr.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 
@@ -40,7 +41,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
   ],
   controllers: [WarehouseController],
   // 10/11/2026 (BE-5) — bổ sung seller_sku_normalized lúc khởi động; 06/12/2026 — báo cần bổ sung hàng
-  providers: [WarehouseService, SkuNormalizedBackfillService, ReplenishmentScheduler],
+  providers: [WarehouseService, SkuNormalizedBackfillService, ReplenishmentScheduler, ReceiptReviewScheduler],
   exports: [WarehouseService],
 })
 export class WarehouseModule {}

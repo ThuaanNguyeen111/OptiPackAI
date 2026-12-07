@@ -10,6 +10,7 @@ import { IsMongoId,
   IsOptional,
   IsString,
   Max,
+  MaxLength,
   Min,
   MinLength,
   ValidateIf,
@@ -21,6 +22,11 @@ import {
   MATERIAL_RULE_SCOPES,
 } from '../schemas/packaging-material-rules.schema';
 import { SupplierReceiptEvidenceDto } from '../../receipt-ocr/dto/supplier-receipt-evidence.dto';
+import { MATERIAL_INTAKE_CAPS } from '../../receipt-ocr/receipt-ocr.util';
+
+/** 07/12/2026 (rà nhập bậy 10.10) — trần vật tư chèn (thật: 1–40 g, 200–1.000 đ mỗi đơn vị). */
+export const MATERIAL_MAX_PRICE_PER_UNIT_VND = 100_000;
+export const MATERIAL_MAX_WEIGHT_PER_UNIT_G = 1_000;
 
 export class CreatePackagingMaterialDto {
   @ApiProperty({ example: 'FOAM-CORNER' })
@@ -45,11 +51,13 @@ export class CreatePackagingMaterialDto {
   @ApiProperty({ example: 8, description: 'Khối lượng 1 đơn vị (g)' })
   @IsInt({ message: 'weight_g_per_unit phải là số nguyên (g)' })
   @Min(0, { message: 'weight_g_per_unit không được âm' })
+  @Max(MATERIAL_MAX_WEIGHT_PER_UNIT_G, { message: `weight_g_per_unit tối đa ${String(MATERIAL_MAX_WEIGHT_PER_UNIT_G)} g` })
   weight_g_per_unit!: number;
 
   @ApiProperty({ example: 500, description: 'Giá 1 đơn vị (VND)' })
   @IsInt({ message: 'price_vnd_per_unit phải là số nguyên' })
   @Min(0, { message: 'price_vnd_per_unit không được âm' })
+  @Max(MATERIAL_MAX_PRICE_PER_UNIT_VND, { message: `price_vnd_per_unit tối đa ${String(MATERIAL_MAX_PRICE_PER_UNIT_VND)} đ` })
   price_vnd_per_unit!: number;
 
   @ApiPropertyOptional({
@@ -64,6 +72,7 @@ export class CreatePackagingMaterialDto {
   @ApiPropertyOptional({ example: 'Kệ B-02', nullable: true })
   @IsOptional()
   @IsString({ message: 'storage_location phải là chuỗi' })
+  @MaxLength(100, { message: 'storage_location tối đa 100 ký tự' }) // 07/12/2026 (rà nhập bậy 10.13) — giới hạn độ dài
   storage_location?: string | null;
 
   @ApiPropertyOptional({
@@ -93,12 +102,14 @@ export class UpdatePackagingMaterialDto {
   @IsOptional()
   @IsInt({ message: 'weight_g_per_unit phải là số nguyên (g)' })
   @Min(0, { message: 'weight_g_per_unit không được âm' })
+  @Max(MATERIAL_MAX_WEIGHT_PER_UNIT_G, { message: `weight_g_per_unit tối đa ${String(MATERIAL_MAX_WEIGHT_PER_UNIT_G)} g` })
   weight_g_per_unit?: number;
 
   @ApiPropertyOptional()
   @IsOptional()
   @IsInt({ message: 'price_vnd_per_unit phải là số nguyên' })
   @Min(0, { message: 'price_vnd_per_unit không được âm' })
+  @Max(MATERIAL_MAX_PRICE_PER_UNIT_VND, { message: `price_vnd_per_unit tối đa ${String(MATERIAL_MAX_PRICE_PER_UNIT_VND)} đ` })
   price_vnd_per_unit?: number;
 
   @ApiPropertyOptional({
@@ -117,6 +128,7 @@ export class UpdatePackagingMaterialDto {
   @ApiPropertyOptional({ nullable: true })
   @IsOptional()
   @IsString({ message: 'storage_location phải là chuỗi' })
+  @MaxLength(100, { message: 'storage_location tối đa 100 ký tự' }) // 07/12/2026 (rà nhập bậy 10.13) — giới hạn độ dài
   storage_location?: string | null;
 
   @ApiPropertyOptional({
@@ -135,12 +147,13 @@ export class StockInPackagingMaterialDto extends SupplierReceiptEvidenceDto {
   @ApiProperty({ example: 200, description: 'Số đơn vị nhập thêm' })
   @IsInt({ message: 'quantity phải là số nguyên' })
   @Min(1, { message: 'quantity phải lớn hơn 0' })
-  @Max(1000000, { message: 'quantity quá lớn' })
+  @Max(MATERIAL_INTAKE_CAPS.cushioning, { message: `Tối đa ${MATERIAL_INTAKE_CAPS.cushioning.toLocaleString('vi-VN')} đơn vị vật tư chèn mỗi lần nhập` }) // 07/12/2026 (10.6)
   quantity!: number;
 
   @ApiPropertyOptional({ example: 'PO-2026-0928' })
   @IsOptional()
   @IsString({ message: 'note phải là chuỗi' })
+  @MaxLength(500, { message: 'note tối đa 500 ký tự' }) // 07/12/2026 (rà nhập bậy 10.13) — giới hạn độ dài
   note?: string;
 
   @ApiPropertyOptional({ description: 'AOFP-373 — kho nhận/xuất vật tư. Bỏ trống chỉ được khi hệ thống có đúng 1 kho đang dùng.' })

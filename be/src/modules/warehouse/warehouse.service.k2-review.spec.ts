@@ -13,7 +13,7 @@ describe('WarehouseService — rà soát K2', () => {
   let binModel: { findById: jest.Mock; updateOne: jest.Mock; bulkWrite: jest.Mock };
   let zoneModel: { findById: jest.Mock };
   let warehouseModel: { findById: jest.Mock };
-  let assignmentModel: { aggregate: jest.Mock };
+  let assignmentModel: { aggregate: jest.Mock; find: jest.Mock };
   let categoriesService: { getActiveLevel2: jest.Mock };
   let service: WarehouseService;
 
@@ -21,7 +21,8 @@ describe('WarehouseService — rà soát K2', () => {
     binModel = { findById: jest.fn(), updateOne: jest.fn().mockResolvedValue({}), bulkWrite: jest.fn() };
     zoneModel = { findById: jest.fn() };
     warehouseModel = { findById: jest.fn().mockResolvedValue({ _id: warehouseId, warehouse_code: 'WH-01', is_active: true }) };
-    assignmentModel = { aggregate: jest.fn() };
+    // 10.7 — sửa sức chứa đọc mức tối thiểu trong ô (ở đây: chưa đặt mức nào)
+    assignmentModel = { aggregate: jest.fn(), find: jest.fn(() => ({ select: () => ({ lean: () => Promise.resolve([]) }) })) };
     categoriesService = { getActiveLevel2: jest.fn().mockResolvedValue({ code: 'ATHUN', size_scale: ['S', 'M', 'L'] }) };
     service = new WarehouseService(
       warehouseModel as never, zoneModel as never, binModel as never, assignmentModel as never,
@@ -63,21 +64,11 @@ describe('WarehouseService — rà soát K2', () => {
     });
   });
 
-  it('generate kiểu cũ trong khu chuẩn mới (KA) -> 409 WH_ZONE_V2_USE_RACKS, không sinh kệ', async () => {
-    zoneModel.findById.mockResolvedValue({ _id: new Types.ObjectId(), zone_code: 'KA', warehouse_id: warehouseId, is_active: true });
-
-    await expect(
-      service.generateBinLocations(new Types.ObjectId().toString(), { aisle: '03', rack_from: 1, rack_to: 2, level_from: 1, level_to: 2 }),
-    ).rejects.toMatchObject({ errorCode: WAREHOUSE_ERROR_CODES.ZONE_V2_USE_RACKS });
+  it('route tạo ô kiểu cũ đã khoá (10.14) -> 410 WH_LEGACY_BIN_GENERATE_RETIRED, không đụng DB', () => {
+    expect(() => service.generateBinLocations()).toThrow(
+      expect.objectContaining({ errorCode: WAREHOUSE_ERROR_CODES.LEGACY_BIN_GENERATE_RETIRED }) as Error,
+    );
     expect(binModel.bulkWrite).not.toHaveBeenCalled();
-  });
-
-  it('generate kiểu cũ trong khu mã cũ (A) -> vẫn chạy (tương thích ngược)', async () => {
-    zoneModel.findById.mockResolvedValue({ _id: new Types.ObjectId(), zone_code: 'A', warehouse_id: warehouseId, is_active: true });
-    binModel.bulkWrite.mockResolvedValue({ upsertedCount: 4 });
-
-    await expect(
-      service.generateBinLocations(new Types.ObjectId().toString(), { aisle: '03', rack_from: 1, rack_to: 2, level_from: 1, level_to: 2 }),
-    ).resolves.toEqual({ created: 4 });
+    expect(zoneModel.findById).not.toHaveBeenCalled();
   });
 });

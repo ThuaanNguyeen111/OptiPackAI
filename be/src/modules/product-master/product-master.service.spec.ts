@@ -247,4 +247,15 @@ describe('ProductMasterService', () => {
     expect(update?.$set.packaging_profile_status).toBeUndefined();
     expect(update?.$setOnInsert.packaging_profile_status).toBe('needs_measurement');
   });
+  // 07/12/2026 (rà nhập bậy 10.8) — số đo bất thường theo loại hàng: hỏi lại, xác nhận thì lưu.
+  it('áo thun 300 × 200 × 100 cm, 80 kg → PM_UNUSUAL_MEASUREMENT, không lưu; gửi confirm_unusual_size → lưu', async () => {
+    const odd = Object.assign(makeDto(), { length_cm: 300, width_cm: 200, height_cm: 100, weight_kg: 80 });
+    productMasterModel.findByIdAndUpdate.mockResolvedValue({ seller_sku: 'AO-M', shop_id: 's1' });
+    await expect(service.confirmPackagingProfile(new Types.ObjectId().toString(), new Types.ObjectId().toString(), odd)).rejects.toMatchObject({
+      errorCode: PRODUCT_MASTER_ERROR_CODES.UNUSUAL_MEASUREMENT,
+    });
+    expect(productMasterModel.findByIdAndUpdate).not.toHaveBeenCalled();
+    await service.confirmPackagingProfile(new Types.ObjectId().toString(), new Types.ObjectId().toString(), Object.assign(odd, { confirm_unusual_size: true }));
+    expect(productMasterModel.findByIdAndUpdate).toHaveBeenCalled();
+  });
 });

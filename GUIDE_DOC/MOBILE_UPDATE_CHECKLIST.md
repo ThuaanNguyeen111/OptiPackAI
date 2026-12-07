@@ -112,7 +112,7 @@ Danh sách nhóm đơn và thông báo gọi `limit` 20–30, cuộn thêm bằn
 - **Bắt buộc gửi `client_event_id`** (chuỗi ≤ 100 ký tự). Gửi lại cùng mã → BE trả đúng kết quả lần trước (200), không cộng / trừ lần 2.
 - Quét mã ô → `GET /warehouse/warehouses/:warehouseId/bins/by-code/:binCode` (🆕 09/11) trả ô + các SKU và tồn trên ô; 404 `WH_BIN_NOT_FOUND` = kho không có ô này.
 - Luồng: quét mã ô → chọn SKU trên ô → nhập số → xác nhận lại ("Nhập thêm 12 cái vào ô A-03-02-01?") → gửi.
-- Kiểm kê bắt nhập lý do. Chuyển ô quét cả ô nguồn và ô đích.
+- Kiểm kê bắt nhập lý do (🔄 07/12: luật mới ở mục 8e). Chuyển ô quét cả ô nguồn và ô đích.
 
 ### 4.5 Nhận kiện hoàn, kiểm hàng hoàn (dòng 8)
 
@@ -150,13 +150,13 @@ Danh sách nhóm đơn và thông báo gọi `limit` 20–30, cuộn thêm bằn
 > - Đổi `requiresSelfDelivery` → `requiresExpressCarrier` (`order_groups_screen.dart`, `packing_group_screen.dart`, `shipping_admin_screen.dart`, `api_shipping_repository.dart`); nhãn "Shop tự giao (hỏa tốc)" → "Hỏa tốc — Ahamove".
 > - Giao thành công: bỏ `scanned_code` / `scan_skipped_reason` (gửi → 400), ảnh không bắt buộc; bỏ kiểm "chỉ shipper được giao". `shipperName` / `shipperPhone` giờ là tài xế Ahamove.
 > - 02/12/2026 (AOFP-385): hãng mẫu `SAMPLE-EXPRESS` / `SAMPLE-ECONOMY` đã bỏ — `shipping_repository.dart` dòng 368–369 (báo giá giả) đổi sang `GHN` + `AHAMOVE` (dịch vụ `BIKE`, chỉ hiện cho nhóm hỏa tốc).
-> - Mã lỗi mới / đã bỏ: xem `FE_UPDATE_CHECKLIST.md` mục 26.6. Các dòng bên dưới về shipper, ảnh bắt buộc, quét nhãn là **cũ**.
+> - Mã lỗi mới / đã bỏ: xem `FE_UPDATE_CHECKLIST.md` mục 26.6. 🔄 07/12/2026: các dòng bên dưới đã sửa theo luồng mới (bỏ shipper, ảnh không bắt buộc, bỏ quét nhãn).
 
 - Kiện đã đóng: `GET /order-groups?fulfillment_status=packed`.
-- 🆕 "Việc của tôi" của shipper: `GET /shipments?shipper_id=me&status=out_for_delivery&limit=20`; trang kế: thêm `before=<updatedAt của vận đơn cuối>` (BE xong 10/11/2026).
+- ~~"Việc của tôi" của shipper (`shipper_id=me`)~~ — **đã bỏ 01/12** (AOFP-381): gửi `shipper_id` → 400. Danh sách vận đơn: `GET /shipments?status=…&limit=20&before=…`.
 - Tạo vận đơn: `POST /shipments`. Nhãn PDF: mở link nhãn để in bằng máy in Bluetooth hoặc gửi sang máy tính.
-- Giao Hỏa Tốc: `POST /shipments/:id/deliver` · `/fail` (chọn lý do từ `GET /shipments/reason-codes`) · `/retry`. Vận đơn có shipper thì chỉ shipper đó (hoặc Admin) bấm được (403 `SHP_NOT_ASSIGNED_SHIPPER`).
-- Ảnh bằng chứng giao hàng (mục 9a): vận đơn **shop tự giao** (không có hãng, gồm Hỏa Tốc) bấm "Giao thành công" **bắt buộc chụp ≥ 1 ảnh** (thiếu → 400 `SHP_PROOF_PHOTO_REQUIRED`). Giao thất bại: bắt chọn lý do, ảnh không bắt buộc.
+- Giao thành công / thất bại bấm tay: `POST /shipments/:id/deliver` · `/fail` (chọn lý do từ `GET /shipments/reason-codes`) · `/retry` — 🔄 07/12: **chỉ vận đơn không do hãng API quản lý** (VD Tiki tới lấy); GHN và Ahamove (hỏa tốc) trạng thái do hãng cập nhật. Đã bỏ kiểm "chỉ shipper được giao" (`SHP_NOT_ASSIGNED_SHIPPER`).
+- Ảnh bằng chứng giao hàng (mục 9a): 🔄 07/12 — **không bắt buộc** nữa (bỏ shop tự giao 01/12; `SHP_PROOF_PHOTO_REQUIRED` đã gỡ). Giao thất bại: bắt chọn lý do, ảnh không bắt buộc.
 - **Không gọi** các route cũ `/order-groups/:id/fulfillment/ship|deliver|return` (đã đánh dấu LEGACY).
 
 ## 8. Store Owner (đợt 4, dòng 13)
@@ -186,28 +186,54 @@ BE: `API_LIST.md` mục 36 (chi tiết màn web ở `FE_UPDATE_CHECKLIST.md` m�
 - **Lấy hàng:** BE tự xếp ô khu lấy hàng trước ô khu dự trữ trong danh sách lấy hàng — app không phải sửa.
 - (Tuỳ chọn) Phiếu nhập nhiều dòng + "Tự chia ô" như web (`GET .../putaway-suggestions`, dòng ô trống gửi `assign_if_missing: true` + `confirm_other_bin: true`) nếu app có màn phiếu nhập.
 
+## 8d. 🆕 07/12/2026 — Chặn nhập bậy (BE AOFP-420 – 428)
+
+BE: `API_LIST.md` mục 37 (chi tiết màn web ở `FE_UPDATE_CHECKLIST.md` mục 30).
+
+- **Quản lý vận chuyển** (`shipping_admin_screen.dart` `_addSampleCarrier`, ~dòng 290): **bỏ nút "Thêm hãng mẫu"**. `POST /shipping/carriers` nay luôn trả 410 `SHIP_TABLE_CARRIER_RETIRED` (đã bỏ hãng bảng cước; GHN, Ahamove thêm bằng script). Danh sách và sửa hãng giữ nguyên.
+- **Xác nhận số đo** (`catalog_screen.dart` ~119, `PUT /product-master/:id/packaging-profile`): bắt 422 `PM_UNUSUAL_MEASUREMENT` → hộp hỏi lại với `message`; đồng ý thì gửi lại kèm `confirm_unusual_size: true`.
+- **Hỏa tốc** (`order_groups_screen.dart` ~223, `api_overview_repository.dart` ~249): `deadline_hours` 1–24.
+- **Cài đặt đóng gói** (`settings_reports_screen.dart` ~66): ngưỡng lệch cân ≤ 0,5; "lệch ít nhất" ≤ 500 g; số kiện tối đa 1–20.
+- **Vật tư** (`materials_screen.dart`): vị trí cất ≤ 100 ký tự; thùng: vỏ ≤ 5 kg, tải ≤ 50 kg và lớn hơn vỏ (`PKG_BOX_LOAD_NOT_ABOVE_TARE`); vật tư chèn ≤ 1.000 g/đơn vị; ghi chú nhập kho ≤ 500 ký tự.
+- **Cấu hình kho** (`warehouse_config_screen.dart` ~156): mô tả khu ≤ 500 ký tự.
+- **Báo thiếu khi lấy hàng** (`warehouse_repository.dart` ~179): ghi chú ≤ 500 ký tự.
+- AOFP-427 (khoá tạo ô kiểu cũ), AOFP-428 (luật mức tối thiểu): app không gọi các route này → không phải sửa.
+
+## 8e. 🆕 07/12/2026 — Chặn nhập bậy mức cao (BE AOFP-430 – 436)
+
+BE: `API_LIST.md` mục 38 (màn web ở `FE_UPDATE_CHECKLIST.md` mục 31). Đối chiếu code app 07/12/2026.
+
+- ⚠ **Gãy ngay khi BE lên — làm trước:** `intake_sheet.dart` dòng ~80 gửi `no_photo_reason` (chữ) → BE trả 400. Đổi thành danh sách chọn → `no_photo_reason_code` (`opening_stock` Nhập tồn đầu kỳ / `slip_lost` Phiếu NCC bị mất / `other` Khác) + `no_photo_reason_note` khi chọn Khác (≥ 10 ký tự, ≥ 2 từ có ≥ 2 chữ cái). Sheet này dùng cho Nhập thêm (`inventory_screen.dart` ~138) và nhập vật tư (`materials_screen.dart` ~164); nhập vật tư có lệch phiếu thì dùng `mismatch_reason_code` (+ `_note`).
+- **Kiểm kê** (`api_stock_repository.dart` `adjust`, `StockActionSheet`): số đếm ≤ **10.000**; lý do "Hư"/"Mất" phải nhỏ hơn tồn, "Tìm thấy" phải lớn hơn → lỗi `WH_ADJUST_REASON_DIRECTION` (lỗi nghiệp vụ: dừng, không thử lại, hiện `message`). Tăng vượt sức chứa: `WH_BIN_OVER_CAPACITY` → hỏi "vẫn lưu?" rồi gửi lại kèm `force: true`, **giữ nguyên `client_event_id`**; `WH_BIN_OVER_CAPACITY_LIMIT` / `_HARD` → báo lỗi. Chọn "Khác" → ghi chú theo luật trên.
+- **Ngày nhập** (Nhập thêm): app hiện không gửi `received_at` → không bị ảnh hưởng. Nếu thêm ô ngày: không quá 30 ngày trước (`WH_RECEIPT_DATE_TOO_OLD`).
+- **Ô chưa có sức chứa:** nhập thêm / chuyển ô vào ô đó → 409 `WH_BIN_CAPACITY_MISSING` → hiện `message`. Cấu hình kho (`warehouse_config_screen.dart` ~173): ô "Sức chứa mỗi ô" khi tạo kệ **bắt buộc**; sửa ô (~232) không cho để trống.
+- **Vật tư** (`materials_screen.dart`): trần mỗi lần thùng 2.000 / túi 5.000 / vật tư chèn 10.000; thêm ô **"Số phiếu NCC"** (không bắt buộc) → `supplier_document_no`; trùng → 409 `PKG_SUPPLIER_DOCUMENT_REUSED`.
+- **Thông báo:** thêm nhãn `stock_count_increased` (Store Owner) và `receipt_review_summary` (Store Owner, 18:00 hằng ngày → mở danh sách phiếu nhập).
+- **Nhập thêm chỉ còn Admin** (đã chốt trong tài liệu rà soát, **BE chưa đổi** — chờ Thuận chốt thời điểm): khi đổi, nhân viên kho trên app hết đường nhập hàng. Thứ tự: làm màn phiếu nhập (mục 9g) **trước**, rồi mới ẩn "Nhập thêm" với Warehouse Staff.
+
+
 ## 9. Việc BE chưa có — mobile chờ, không tự chế
 
 | Việc | Ảnh hưởng mobile | Trạng thái |
 |---|---|---|
 | Đăng ký thiết bị + push FCM trong `NotificationsService.notify()` | Báo đẩy cho mọi role | ☑ BE xong 10/11/2026 (mục 9b) — chạy thật khi có project Firebase |
-| Lọc vận đơn theo shipper | "Việc của tôi" của shipper (mục 7) | ☑ BE xong 10/11/2026 |
+| Lọc vận đơn theo shipper | "Việc của tôi" của shipper (mục 7) | ✖ Bỏ 01/12/2026 (AOFP-381 — bỏ shop tự giao, không còn shipper) |
 | Đăng nhập Google cho mobile (`POST /auth/google/mobile` nhận `id_token`) | Nút Google trên màn đăng nhập | ☑ BE xong 11/11/2026 (mục 9d) — cần OAuth client Android + SHA-1 |
 | Upload ảnh bằng chứng (giao Hỏa Tốc, kiểm hàng hoàn, báo lỗi kiện) | Các nút chụp ảnh ở mục 4.5, 5.2, 7 | ☑ BE xong 10/11/2026 (mục 9a) |
 | Giới hạn gọi API theo user thay vì theo IP | Mỗi người đăng nhập có 600 lần/phút riêng | ☑ BE xong 09/11/2026 |
 | `GET /health` | App kiểm tra server sống / MongoDB, Redis lỗi (200 hoặc 503) | ☑ BE xong 09/11/2026 |
 | Tìm đơn theo mã / tên người nhận | Bỏ tải 100 đơn rồi lọc trên máy: gọi `GET /orders?q=<chuỗi>` (mã đơn sàn / số đơn khớp từ đầu, tên người nhận chứa chuỗi, không phân biệt hoa thường; phải gõ đúng dấu tiếng Việt; dùng chung `before`/`limit`) | ☑ BE xong 16/11/2026 |
 | Danh sách Hỏa Tốc ở Tổng quan lọc theo sàn + khoảng ngày | `GET /order-groups?order_priority=express&platform=<sàn>&from=<ISO>&to=<ISO>` — lọc theo ngày tạo nhóm, `from` tính cả mốc, `to` không tính (`platform` đã có từ trước) | ☑ BE xong 16/11/2026 |
-| Ảnh phiếu NCC chống gian lận, nhập không đối chiếu, quét nhãn khi giao (handoff OCR bản 1.1, R1–R9) | Màn nhập kho có phiếu, giao thành công (mục 9g) | ☐ Thi đang làm (giao 14/11/2026) |
+| Ảnh phiếu NCC chống gian lận, nhập không đối chiếu, quét nhãn khi giao (handoff OCR bản 1.1, R1–R9) | Màn nhập kho có phiếu (mục 9g) | 🔄 07/12/2026: BE **có** ảnh dùng lại (R6), AI đọc phiếu + "không phải phiếu" (R1), số phiếu NCC; **không làm** R4 / R7 / R9 — thay bằng lần thử thất bại `ocrAttemptId` + cờ "Chưa đối chiếu AI" (AOFP-436); quét nhãn khi giao đã bỏ cùng shop tự giao |
 | `GET /app/version` (phiên bản app tối thiểu) | Bắt cập nhật app cũ; không cần khi chỉ demo trên máy nhóm | ✖ Bỏ 10/11/2026 (app không đưa lên store) |
 
 ### 9a. Ảnh bằng chứng (BE xong 10/11/2026)
 
-🟡 **App đã nối 13/11/2026 (chưa thử trên máy thật):** `features/proof/` (`ProofPhotoField` chụp / chọn ≤ 3 ảnh, thu nhỏ 1600 px, JPG 80; `ProofPhotoRepository.upload` gọi `POST /proof-photos`), `ApiClient.upload` (multipart, gửi tối đa 60 giây). Đã gắn: giao thành công (shop tự giao bắt buộc ≥ 1 ảnh, nút xác nhận khoá tới khi có ảnh), giao thất bại, kiểm hàng hoàn, báo lỗi kiện (không bắt buộc). Ảnh tải lên lúc bấm xác nhận, **chưa** vào hàng đợi ngoại tuyến (bước 4 dưới chưa làm): mất mạng thì báo lỗi, người dùng bấm lại. Repository giao hàng / hoàn hàng / đóng gói vẫn là dữ liệu giả, nên `photo_urls` mới chỉ kiểm ở mock; riêng tải ảnh gọi BE thật.
+🟡 **App đã nối 13/11/2026 (chưa thử trên máy thật):** `features/proof/` (`ProofPhotoField` chụp / chọn ≤ 3 ảnh, thu nhỏ 1600 px, JPG 80; `ProofPhotoRepository.upload` gọi `POST /proof-photos`), `ApiClient.upload` (multipart, gửi tối đa 60 giây). Đã gắn: giao thành công (🔄 07/12: ảnh không còn bắt buộc — bỏ khoá nút), giao thất bại, kiểm hàng hoàn, báo lỗi kiện (không bắt buộc). Ảnh tải lên lúc bấm xác nhận, **chưa** vào hàng đợi ngoại tuyến (bước 4 dưới chưa làm): mất mạng thì báo lỗi, người dùng bấm lại. Repository giao hàng / hoàn hàng / đóng gói vẫn là dữ liệu giả, nên `photo_urls` mới chỉ kiểm ở mock; riêng tải ảnh gọi BE thật.
 
 1. Chụp ảnh (tối đa 3), **nén trước khi gửi** (VD cạnh dài ~1600 px, JPG chất lượng ~80) để gửi nhanh và đỡ tốn dung lượng. BE nhận JPG / PNG / WebP / HEIC, mỗi ảnh ≤ 10 MB.
 2. `POST /proof-photos` (`multipart/form-data`, field `files`) → `{ photos: [{ url, ... }] }`.
-3. Gửi `photo_urls: [url, ...]` kèm thao tác: `POST /shipments/:id/deliver` (shop tự giao: bắt buộc ≥ 1), `/shipments/:id/fail`, `POST /returns/:id/inspect`, `.../packing-plan/report-issue` (không bắt buộc).
+3. Gửi `photo_urls: [url, ...]` kèm thao tác: `POST /shipments/:id/deliver` (🔄 07/12: không còn bắt buộc), `/shipments/:id/fail`, `POST /returns/:id/inspect`, `.../packing-plan/report-issue` (không bắt buộc).
 4. Mất mạng: giữ ảnh trong hàng đợi ngoại tuyến cùng thao tác, có mạng thì gửi ảnh trước rồi mới gửi thao tác (các route này dùng `expected_version`, 409 → tải lại). Lỗi `PROOF_PHOTO_UPLOAD_FAILED` (502) → cho thử lại; `PROOF_PHOTO_NOT_CONFIGURED` (503) → server chưa cấu hình, báo Admin.
 5. Xem lại ảnh: `GET /shipments/:id/events` (`photoUrls`), phiếu trả `inspectionPhotoUrls`, kế hoạch đóng gói `issues[].photoUrls`.
 
@@ -219,20 +245,19 @@ Chi tiết và mã lỗi: `API_LIST.md` mục 30. Link ảnh là link Cloudinary
 - Kho / hoàn hàng / đóng gói dùng kho đầu tiên đang hoạt động (`GET /warehouse/warehouses`), giống màn lấy hàng.
 - Kiểm hàng hoàn: dòng "Nhập lại kho" phải nhập / quét **ô nhập lại**; thu hồi thùng phải nhập **mã thùng** (BE bắt buộc cả hai).
 - Báo lỗi kiện gửi `resolution: replace` (lấy món thay trên kệ); chưa có lựa chọn "trả về lấy hàng".
-- Giao hàng: đơn Hỏa Tốc chỉ có "Shop tự giao" (người tạo vận đơn là shipper); vận đơn GHN chỉ xem, trạng thái do hãng cập nhật.
+- Giao hàng: 🔄 07/12 — đơn Hỏa Tốc giao qua **Ahamove** (bỏ "Shop tự giao" 01/12, mục 7); vận đơn GHN / Ahamove chỉ xem, trạng thái do hãng cập nhật.
 - Tra cứu đơn của chủ shop lọc 100 đơn mới nhất trên máy (BE chưa có tìm kiếm theo chữ).
 - Lỗi tải hiện câu của BE + nút "Thử lại" (mất mạng / không có quyền có biểu tượng riêng).
 
-### 9g. Phiếu NCC khi nhập kho + quét nhãn khi giao (14/11/2026)
+### 9g. Màn phiếu nhập kho có phiếu NCC (viết lại 07/12/2026 theo API thật)
 
-☐ **Chưa làm.** BE ảnh phiếu + AI đọc phiếu đã có (`API_LIST.md` mục 33, web làm ở `FE_UPDATE_CHECKLIST.md` mục 18); việc BE mới do **Thi** làm theo `STOCK_RECEIPT_OCR_HANDOFF.md` bản 1.1 (mã R ở cuối mỗi dòng). Làm theo đúng luật web mục 20, app chỉ khác cách chụp:
+☐ **Chưa làm** (app chưa có màn phiếu nhập; nhân viên đang cộng tồn bằng "Nhập thêm"). 🔄 07/12: bản 14/11 ghi theo `STOCK_RECEIPT_OCR_HANDOFF.md` các API BE **không có** — nút "Nhập không đối chiếu" (R4), `source=camera` (R7), `scanned_code` / `scan_skipped_reason` khi giao (R9), thông báo `stock_receipt_unchecked`; đã bỏ, thay bằng luồng dưới. Làm theo luật web (`FE_UPDATE_CHECKLIST.md` mục 20, 28, 31):
 
-1. **Màn nhập kho có ảnh phiếu** (Warehouse Staff, tab Kho; hiện app chưa có): chọn ô / SKU → chụp 1–3 ảnh phiếu → `POST /proof-photos?purpose=receipt` → `POST /receipt-ocr` → nhân viên **tự đếm và nhập số** (nhập mù: không điền số từ phiếu, không hiện số trên phiếu trước khi nhập) → hiện Theo phiếu – Đã nhập – Lệch, lệch bắt lý do → lưu phiếu nhập (`document_photo_urls`, `ocr_scan_id`, `ocr_line_index`, `mismatch_reason`).
-2. **Chỉ chụp bằng camera** ở màn nhập kho và giao thành công: `ProofPhotoField` thêm tuỳ chọn ẩn nút thư viện ảnh (`ImageSource.gallery`); các màn khác giữ nguyên. Gửi `source=camera` (R7).
-3. Lỗi `RECEIPT_OCR_NOT_A_SLIP` → "Ảnh không giống phiếu giao hàng, chụp lại" (R1). Dòng không khớp → chọn dòng trên phiếu hoặc "Không có trên phiếu" + lý do (R2). `WH_RECEIPT_PHOTO_REUSED` → "Ảnh này đã dùng cho phiếu khác" (R6).
-4. **Dự phòng:** quét lỗi ≥ 2 lần hoặc AI không khả dụng → nút "Nhập không đối chiếu" + lý do (BE tự điền khi AI hỏng) (R4). Mất mạng: không cho lưu phiếu nhập ngoại tuyến (phải có ảnh lên Cloudinary và đọc phiếu trước), báo "Cần có mạng để nhập kho có phiếu".
-5. **Giao thành công (shop tự giao):** trước khi chụp ảnh, mở `ScannerScreen` có sẵn quét QR trên nhãn kiện → gửi `scanned_code` cùng `POST /shipments/:id/deliver`. Lỗi `SHIP_LABEL_SCAN_MISMATCH` → "Mã nhãn không phải kiện này". Nút "Nhãn hỏng, không quét được" + lý do (`scan_skipped_reason`) (R9).
-6. Thông báo mới `stock_receipt_unchecked` ("Nhập hàng chưa đối chiếu phiếu") cho Store Owner: thêm nhãn vào danh sách loại thông báo (R4).
+1. **Màn nhập kho** (Warehouse Staff, tab Kho): chụp 1–3 ảnh phiếu → `POST /proof-photos?purpose=receipt` → `POST /receipt-ocr` → nhân viên **tự đếm và nhập số** (nhập mù: không điền số trên phiếu) → hiện Theo phiếu – Đã nhập – Lệch → lưu `POST /warehouse/warehouses/:wid/receipts` (`document_photo_urls`, `ocr_scan_id`, `lines[].ocr_line_index`, `supplier`, `supplier_document_no`, lý do bằng mã: `mismatch_reason_code`, `partial_reason_code`, `document_no_mismatch_reason_code` — danh sách ở `API_LIST.md` mục 38). Chia ô / ô trống: như mục 8c.
+2. **AI không đọc được** (503 / 502 / 422 `WH_RECEIPT_OCR_NOT_A_SLIP`): lấy `details.ocrAttemptId`, báo "AI đọc phiếu đang tạm ngưng — vẫn lưu được", mở nhập tay, lưu kèm `ocr_attempt_id` (đúng người, đúng ảnh, trong 30 phút; đổi ảnh thì đọc lại). Khi Admin bật công tắc `requireReceiptOcr`: không đọc mà lưu → 400 `WH_RECEIPT_OCR_REQUIRED`.
+3. **Lỗi cần hiện:** `WH_RECEIPT_PHOTO_REUSED` ("Ảnh này đã dùng cho phiếu khác"), `WH_RECEIPT_DOCUMENT_REUSED` (có `details.fromPhoto` = số trên ảnh đã nhập), `WH_DOCUMENT_NO_MISMATCH_REASON_REQUIRED`, `WH_RECEIPT_OCR_ATTEMPT_INVALID`, `WH_BIN_CAPACITY_MISSING`, `WH_RECEIPT_DATE_TOO_OLD`, `WH_RESERVE_HAS_SAME_SKU` (mục 8c). Đều là lỗi nghiệp vụ: dừng, không thử lại.
+4. **Mất mạng:** không cho lưu phiếu nhập ngoại tuyến (phải có ảnh lên Cloudinary và đọc phiếu trước), báo "Cần có mạng để nhập kho có phiếu".
+5. (Tuỳ chọn, chỉ phía app) màn nhập kho chỉ cho chụp bằng camera — BE không kiểm.
 
 ### 9e. Quyền trang theo vai trò (BE AOFP-283)
 

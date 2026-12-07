@@ -3,7 +3,7 @@ import { PackagingStockAlertService } from './packaging-stock-alert.service';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Connection, Model, Types } from 'mongoose';
 import { AppException } from '../../common/exceptions/app-exception';
-import { PackagingMaterial, PackagingMaterialDocument, usableStock } from './schemas/packaging-material.schema';
+import { PackagingMaterial, PackagingMaterialDocument, usableStock, type PackagingMaterialKind } from './schemas/packaging-material.schema';
 import { PackagingMovement, PackagingMovementDocument } from './schemas/packaging-movement.schema';
 import { MaterialLook, type MaterialLookKind } from './schemas/material-look.schema';
 import type { SetMaterialLookDto } from './dto/packaging-material.dto';
@@ -15,7 +15,8 @@ import {
 import { MaterialCondition, MaterialMovementType } from './schemas/packaging-movement.schema';
 import { PACKAGING_MATERIAL_ERROR_CODES as E } from './packaging-materials.errors';
 import { ReceiptOcrService } from '../receipt-ocr/receipt-ocr.service';
-import { materialIntakeFields, NOT_CHECKED, requireMaterialPhotos, type MaterialIntakeFields } from '../receipt-ocr/receipt-ocr.util';
+import { MATERIAL_INTAKE_CAPS, materialIntakeFields, NOT_CHECKED, requireMaterialPhotos, type MaterialIntakeFields } from '../receipt-ocr/receipt-ocr.util';
+import { RECEIPT_OCR_ERROR_CODES } from '../receipt-ocr/receipt-ocr.errors';
 import type { SupplierReceiptEvidenceDto } from '../receipt-ocr/dto/supplier-receipt-evidence.dto';
 import type { OcrStatus } from '../receipt-ocr/schemas/receipt-ocr-scan.schema';
 import { cmToMm } from '../../common/utils/units';
@@ -294,10 +295,11 @@ export class PackagingMaterialsService {
    * null = vật liệu vừa bị xoá.
    */
   async receiveFromSupplier(
-    material: { _id: Types.ObjectId; code: string },
+    material: { _id: Types.ObjectId; code: string; kind?: PackagingMaterialKind },
     dto: SupplierReceiptEvidenceDto & { quantity: number; note?: string; warehouse_id?: string },
     actorId: string,
   ): Promise<PackagingMaterialDocument | null> {
+    this.assertIntakeCap(material, dto.quantity);
     const warehouseId = await this.pickWarehouse(dto.warehouse_id);
     const intake = this.receiptOcr
       ? await this.receiptOcr.prepareMaterialIntake(material.code, dto.quantity, dto)
@@ -306,6 +308,21 @@ export class PackagingMaterialsService {
     if (updated && intake.mismatch && this.receiptOcr) await this.receiptOcr.notifyMaterialMismatch(material.code, intake.mismatch);
     if (updated && this.receiptOcr) await this.receiptOcr.afterMaterialIntake(material.code, intake.fields);
     return updated;
+  }
+
+  /** 07/12/2026 (10.6) — trần mỗi lần nhập theo loại: thùng 2.000, túi 5.000, vật tư chèn 10.000. */
+  private assertIntakeCap(material: { code: string; kind?: PackagingMaterialKind }, quantity: number): void {
+    const kind = material.kind; // caller luôn truyền document vật tư đầy đủ (purchase, stock-in thùng / vật tư)
+    if (!kind) return;
+    const cap = MATERIAL_INTAKE_CAPS[kind];
+    if (quantity <= cap) return;
+    const unit = kind === 'box' ? 'thùng' : kind === 'mailer' ? 'túi' : 'đơn vị vật tư chèn';
+    throw new AppException(
+      RECEIPT_OCR_ERROR_CODES.MATERIAL_QUANTITY_TOO_LARGE,
+      `Tối đa ${cap.toLocaleString('vi-VN')} ${unit} mỗi lần nhập (${material.code}). Phiếu lớn hơn thì nhập nhiều lần.`,
+      HttpStatus.BAD_REQUEST,
+      { code: material.code, kind, quantity, max: cap },
+    );
   }
 
   async listMovements(code?: string, limit = 100, ocrStatus?: OcrStatus): Promise<PackagingMovementDocument[]> {
