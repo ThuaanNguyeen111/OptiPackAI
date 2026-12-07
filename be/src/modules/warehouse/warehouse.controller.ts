@@ -380,10 +380,11 @@ export class WarehouseController {
   }
 
   @Get('warehouses')
-  @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF)
+  // 07/12/2026 — Store Owner chỉ XEM (để mở phiếu nhập / cần bổ sung / tồn theo lô của kho); kho đã tắt vẫn chỉ Admin thấy.
+  @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF, UserRole.STORE_OWNER)
   @ApiOperation({
     summary:
-      "Liệt kê các kho.", description: "Admin và nhân viên kho có thể xem danh sách kho.",
+      "Liệt kê các kho.", description: "Admin, nhân viên kho và chủ cửa hàng (chỉ xem) xem được danh sách kho đang hoạt động; `include_inactive=true` chỉ có tác dụng với Admin.",
   })
   async listWarehouses(
     @CurrentUser() user: AuthenticatedUser,
@@ -626,7 +627,7 @@ export class WarehouseController {
   // ===================================================================
 
   @Get('warehouses/:warehouseId')
-  @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF)
+  @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF, UserRole.STORE_OWNER) // 07/12/2026 — Store Owner chỉ xem
   @ApiOperation({ summary: "Chi tiết 1 kho (kể cả đã vô hiệu hóa)." })
   async getWarehouse(
     @Param('warehouseId') warehouseId: string,
