@@ -105,6 +105,7 @@ import { AppException } from '../../common/exceptions/app-exception';
 import { OrderGroupsService } from '../order-groups/order-groups.service';
 import { PickableItem } from '../../common/interfaces/packaging.interface';
 import { BACKDATE_REASONS, MISMATCH_REASONS, PARTIAL_REASONS, reasonText } from '../../common/reasons/reason-codes';
+import { StockReservationService } from '../order-groups/stock-reservation.service';
 
 /** 06/12/2026 — dòng tồn sẽ tạo mới khi lưu phiếu nhập (dòng `assign_if_missing`). */
 interface NewReceiptAssignment {
@@ -242,6 +243,8 @@ export class WarehouseService {
     @Optional() private readonly receiptOcr?: ReceiptOcrService,
     // 06/12/2026 — báo Store Owner + Admin khi phiếu nhập xếp vượt sức chứa ô.
     @Optional() private readonly notificationsService?: NotificationsService,
+    // 07/12/2026 (10.2) — kiểm kê giảm → tính lại giữ chỗ của các nhóm đơn đang giữ mã đó.
+    @Optional() private readonly stockReservations?: StockReservationService,
   ) {
     this.lots = new StockLotLedger(lotModel);
   }
@@ -2211,7 +2214,36 @@ export class WarehouseService {
       throw error;
     }
     if (increase > 0) await this.notifyCountIncreased(result, bin?.bin_code ?? '?', before, dto, actorLabel ?? actorId);
+    if (increase < 0) await this.rebalanceReservationsAfterCount(result, before, dto.counted_quantity);
     return result;
+  }
+
+  /**
+   * 07/12/2026 (10.2) — kiểm kê GIẢM: tổng tồn của mã trong kho < tổng đang giữ cho các nhóm đơn → nhóm tạo sau
+   * nhả trước, nhóm thiếu gắn cờ, Store Owner nhận 1 thông báo để xử lý TRƯỚC khi nhân viên đi lấy hàng.
+   * VD "Ô B-02 kiểm kê giảm 8 → 2: 2 nhóm đơn thiếu hàng (G1 thiếu 1, G2 thiếu 4)". Lỗi chỉ log (tồn đã lưu).
+   */
+  private async rebalanceReservationsAfterCount(doc: SkuBinAssignmentDocument, before: number, after: number): Promise<void> {
+    if (!this.stockReservations) return;
+    try {
+      const changed = await this.stockReservations.rebalanceAfterDecrease(doc.warehouse_id, {
+        master: doc.master_sku, platform: doc.platform, shopId: doc.shop_id, sku: doc.seller_sku,
+      });
+      if (changed.length === 0 || !this.notificationsService) return;
+      const bin = await this.binModel.findById(doc.bin_location_id);
+      const list = changed.map((c) => `${c.groupCode ?? c.groupId} thiếu ${String(c.shortage)}`).join(', ');
+      await this.notificationsService.notify({
+        recipientRole: UserRole.STORE_OWNER,
+        type: NotificationType.STOCK_SHORTAGE,
+        severity: 'critical',
+        title: `Ô ${bin?.bin_code ?? '?'} kiểm kê giảm ${String(before)} → ${String(after)}: ${String(changed.length)} nhóm đơn thiếu hàng`,
+        message: `${doc.master_sku ?? doc.seller_sku}: ${list}. Nhập thêm, lấy từ ô khác hoặc báo khách trước khi đi lấy hàng.`,
+        relatedEntityType: 'order_group',
+        relatedEntityId: changed[0]?.groupId,
+      });
+    } catch (error: unknown) {
+      this.logger.warn(`Kiểm kê giảm: tính lại giữ chỗ / báo thiếu hàng lỗi: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 
   /** 07/12/2026 (10.1) — "Hư"/"Mất" chỉ khi đếm được ÍT hơn tồn; "Tìm thấy" chỉ khi NHIỀU hơn. "Đếm lại"/"Khác": tùy. */

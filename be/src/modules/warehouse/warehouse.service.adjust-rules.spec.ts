@@ -23,6 +23,7 @@ describe('WarehouseService — kiểm kê bản nhẹ (10.1)', () => {
   let onHand: number;
   let assignmentModel: { findOne: jest.Mock; findOneAndUpdate: jest.Mock; aggregate: jest.Mock };
   let notify: jest.Mock;
+  let rebalanceAfterDecrease: jest.Mock;
   let service: WarehouseService;
 
   beforeEach(() => {
@@ -33,6 +34,7 @@ describe('WarehouseService — kiểm kê bản nhẹ (10.1)', () => {
       aggregate: jest.fn(() => Promise.resolve([{ total: onHand }])),
     };
     notify = jest.fn().mockResolvedValue({});
+    rebalanceAfterDecrease = jest.fn().mockResolvedValue([]);
     const session = { withTransaction: jest.fn(async (fn: () => Promise<void>) => fn()), endSession: jest.fn() };
     service = new WarehouseService(
       { findById: jest.fn().mockResolvedValue({ _id: warehouseId, warehouse_code: 'WH', is_active: true }) } as never,
@@ -46,6 +48,7 @@ describe('WarehouseService — kiểm kê bản nhẹ (10.1)', () => {
       { find: jest.fn().mockReturnValue({ select: jest.fn().mockReturnValue({ lean: jest.fn().mockResolvedValue([]) }) }) } as never,
       undefined, undefined, undefined, undefined,
       { notify } as never,
+      { rebalanceAfterDecrease } as never, // 10.2
     );
   });
 
@@ -85,6 +88,26 @@ describe('WarehouseService — kiểm kê bản nhẹ (10.1)', () => {
   it('gõ 3, chọn "Hư" → lưu như cũ, không kiểm sức chứa, không báo "tăng"', async () => {
     await adjust(3, StockAdjustReason.DAMAGED);
     expect(assignmentModel.findOneAndUpdate).toHaveBeenCalledWith(expect.anything(), { $set: { quantity_on_hand: 3 } }, expect.anything());
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it('10.2 — kiểm kê giảm 5 → 2 làm 2 nhóm thiếu → 1 thông báo Store Owner liệt kê nhóm thiếu', async () => {
+    rebalanceAfterDecrease.mockResolvedValue([
+      { groupId: new Types.ObjectId().toString(), groupCode: 'G1', sku: 'AO-TRANG', needed: 3, reserved: 2, shortage: 1 },
+      { groupId: new Types.ObjectId().toString(), groupCode: 'G2', sku: 'AO-TRANG', needed: 4, reserved: 0, shortage: 4 },
+    ]);
+    await adjust(2, StockAdjustReason.DAMAGED);
+    expect(rebalanceAfterDecrease).toHaveBeenCalledWith(warehouseId, { master: null, platform: 'lazada', shopId: 's1', sku: 'AO-TRANG' });
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({
+      type: NotificationType.STOCK_SHORTAGE,
+      title: 'Ô A-01-01 kiểm kê giảm 5 → 2: 2 nhóm đơn thiếu hàng',
+      message: expect.stringContaining('G1 thiếu 1, G2 thiếu 4') as string,
+    }));
+  });
+
+  it('10.2 — kiểm kê giảm mà tổng kho vẫn đủ → không báo', async () => {
+    await adjust(4, StockAdjustReason.LOST);
+    expect(rebalanceAfterDecrease).toHaveBeenCalledTimes(1);
     expect(notify).not.toHaveBeenCalled();
   });
 
