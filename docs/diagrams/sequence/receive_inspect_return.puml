@@ -48,13 +48,13 @@ alt counted quantity does not match
   Ctrl --> UI : 400 Bad Request
   UI --> Staff : Show error message
 else else
-  opt restock
-    Svc -> WH : restockReturnedItem(items)
+  opt packaging lines sent
+    Svc -> PM : recoverFromReturn(packagingLines)
   end
-  opt quarantine
-    Svc -> WH : restockReturnedItem(items, quarantineBin)
+  loop each line with result = restock
+    Svc -> WH : restockReturnedItem(line)
   end
-  Svc -> PM : recoverFromReturn(returnRequest)
+  note over Svc, PM : Quarantine lines are saved as pending; no stock change.
   Svc -> RR : update(status = closed, inspection)
   opt whole-group return
     Svc -> OG : update(fulfillmentStatus = returned)

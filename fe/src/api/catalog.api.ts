@@ -138,6 +138,8 @@ export type ConfirmPackagingProfileInput = {
   outer_requirement?: OuterRequirement | null
   /** AOFP-352 — bắt buộc. */
   model_id: string
+  /** 07/12 — gửi true sau khi người dùng xác nhận số đo bất thường là đúng. */
+  confirm_unusual_size?: boolean
 }
 
 export type StockAvailability = {
@@ -615,10 +617,10 @@ export async function confirmPackagingProfile(
   return saved
 }
 
-export async function retireProductMaster(id: string, retired: boolean): Promise<void> {
+export async function retireProductMaster(id: string, retired: boolean, onlyThis = false): Promise<void> {
   await apiRequest<unknown>(`/product-master/${encodeURIComponent(id)}/retire`, {
     method: 'PATCH',
-    body: { retired },
+    body: { retired, ...(onlyThis ? { only_this: true } : {}) },
     auth: true,
   })
 }

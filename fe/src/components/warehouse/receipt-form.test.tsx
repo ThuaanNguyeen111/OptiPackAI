@@ -59,7 +59,7 @@ describe('phiếu nhập nhiều dòng', () => {
 
   it('số lệch và số phiếu khác ảnh đều cần lý do', () => {
     expect(receiptProblems(scanned, { ...header, documentNo: 'PX-999' }, [line({ quantity: 8 })], staff)).toEqual([
-      'lý do lệch (1 dòng)',
+      'lý do lệch (1 mục)',
       'lý do số phiếu khác ảnh',
     ])
     expect(documentNoDiffers('px 001', 'PX-001')).toBe(false)
@@ -74,13 +74,25 @@ describe('phiếu nhập nhiều dòng', () => {
     ).toEqual([])
   })
 
-  it('mã chia nhiều ô không tự gắn dòng phiếu (tránh báo lệch giả)', () => {
+  it('một mã cất nhiều ô gắn chung một dòng phiếu và so theo tổng', () => {
     const scan = { ...scanned.scan, lines: [{ index: 0, text: 'Ao', code: 'AO', quantity: 45, unit: null }] }
-    const one = autoLinkSlip([line({ slipIndex: null })], scan)
-    expect(one[0]?.slipIndex).toBe(0)
-    const two = autoLinkSlip([...one, line({ key: 'a2', binLocationId: 'b2', slipIndex: null })], scan, 'lazada|s|AO')
-    expect(two.map((l) => l.slipIndex)).toEqual([null, null])
+    const ev = { ...scanned, scan }
+    const three = autoLinkSlip(
+      [20, 20, 5].map((quantity, i) => line({ key: `k${i}`, binLocationId: `b${i}`, quantity, slipIndex: null })),
+      scan,
+    )
+    expect(three.map((l) => l.slipIndex)).toEqual([0, 0, 0])
+    expect(receiptProblems(ev, header, three, staff)).toEqual([])
     expect(autoLinkSlip([line({ sellerSku: 'KHAC', slipIndex: null })], scan)[0]?.slipIndex).toBeNull()
+
+    const short = three.map((l, i) => (i === 1 ? { ...l, quantity: 15 } : l))
+    expect(receiptProblems(ev, header, short, staff)).toEqual(['lý do lệch (1 mục)'])
+    const withReason = short.map((l, i) => (i === 0 ? { ...l, reason: { code: 'supplier_short', note: '' } } : l))
+    expect(buildReceiptInput(ev, header, withReason, 'e3').lines.map((l) => l.mismatch_reason_code)).toEqual([
+      'supplier_short',
+      'supplier_short',
+      'supplier_short',
+    ])
   })
 
   it('đang đọc phiếu thì chưa lưu được', () => {

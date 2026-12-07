@@ -13,7 +13,13 @@ describe('thông báo kho mới', () => {
     expect(resolveNotificationPath(notif('stock_count_increased', 'a1'), UserRole.ADMIN)).toBe('/app/inventory?assignment=a1')
   })
 
-  it('Chủ cửa hàng chưa vào được trang tồn kho (BE chưa mở danh sách kho)', () => {
-    expect(resolveNotificationPath(notif('bin_over_capacity', 'r1'), UserRole.STORE_OWNER)).toBe('/app')
+  it('Chủ cửa hàng vào phiếu / lô, không vào màn theo ô', () => {
+    expect(resolveNotificationPath(notif('bin_over_capacity', 'r1'), UserRole.STORE_OWNER)).toBe('/app/inventory?view=receipts')
+    expect(resolveNotificationPath(notif('stock_count_increased', 'a1'), UserRole.STORE_OWNER)).toBe('/app/inventory?view=lots')
+  })
+
+  it('vượt sức chứa do kiểm kê mở đúng ô', () => {
+    const fromCount = { ...notif('bin_over_capacity', 'a1'), relatedEntityType: 'sku_bin_assignment' }
+    expect(resolveNotificationPath(fromCount, UserRole.ADMIN)).toBe('/app/inventory?assignment=a1')
   })
 })

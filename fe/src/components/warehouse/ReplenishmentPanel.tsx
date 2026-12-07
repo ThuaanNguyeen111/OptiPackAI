@@ -14,11 +14,14 @@ export function ReplenishmentPanel({
   vi,
   warehouseId,
   canMove,
+  canConfigure,
   onMove,
 }: {
   vi: boolean
   warehouseId: string
   canMove: boolean
+  /** Có trang Cấu hình kho để tự đặt mức tối thiểu. */
+  canConfigure: boolean
   onMove: (sourceAssignmentId: string, toBinLocationId: string, quantity: number) => void
 }) {
   const [rows, setRows] = useState<ReplenishmentSuggestion[] | null>(null)
@@ -46,10 +49,15 @@ export function ReplenishmentPanel({
     <section className="overflow-x-auto rounded-md border border-line bg-surface">
       {rows.length === 0 ? (
         <p className="px-4 py-8 text-center text-sm text-ink-muted">
-          {t(
-            'Không có ô nào cần bổ sung. Đặt mức tối thiểu cho mã ở Cấu hình kho để được theo dõi.',
-            'No bin needs refilling. Set a minimum level in warehouse setup to track one.',
-          )}
+          {canConfigure
+            ? t(
+                'Không có ô nào cần bổ sung. Đặt mức tối thiểu cho mã ở Cấu hình kho để được theo dõi.',
+                'No bin needs refilling. Set a minimum level in warehouse setup to track one.',
+              )
+            : t(
+                'Không có ô nào cần bổ sung. Mã được theo dõi khi quản trị viên đặt mức tối thiểu.',
+                'No bin needs refilling. A SKU is tracked once an Admin sets its minimum level.',
+              )}
         </p>
       ) : (
         <Table>

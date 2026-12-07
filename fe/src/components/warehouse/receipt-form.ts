@@ -43,36 +43,32 @@ export type ReceiptHeader = {
 export const lineSku = (line: { platform: string; shopId: string; sellerSku: string }) =>
   `${line.platform}|${line.shopId}|${line.sellerSku}`
 
-/** Các mã đang nằm trên nhiều dòng (một lô chia ra nhiều ô). */
-export function splitSkus(lines: ReceiptLine[]): Set<string> {
-  const seen = new Set<string>()
-  const many = new Set<string>()
-  for (const line of lines) {
-    const key = lineSku(line)
-    if (seen.has(key)) many.add(key)
-    seen.add(key)
-  }
-  return many
-}
-
 /**
- * Tự gắn dòng phiếu theo mã. Mã chia nhiều ô thì không gắn: BE so từng dòng nhập với dòng phiếu,
- * gắn một ô sẽ báo lệch giả. `only` = mã vừa đổi (bỏ trống = mọi dòng).
+ * Tự gắn dòng phiếu theo mã. Một mã cất nhiều ô thì mọi ô gắn CHUNG một dòng phiếu (BE so theo tổng).
+ * `only` = mã vừa đổi (bỏ trống = mọi dòng).
  */
 export function autoLinkSlip(lines: ReceiptLine[], scan: ReceiptScan | null, only?: string): ReceiptLine[] {
   if (!scan) return lines
-  const many = splitSkus(lines)
-  const touched = (line: ReceiptLine) => only === undefined || lineSku(line) === only
-  const cleared = lines.map((line) => (touched(line) && many.has(lineSku(line)) ? { ...line, slipIndex: null } : line))
-  const used = new Set(cleared.map((line) => line.slipIndex).filter((i): i is number => i !== null))
-  return cleared.map((line) => {
-    if (!touched(line) || line.slipIndex !== null || many.has(lineSku(line))) return line
+  const bySku = new Map<string, number>()
+  const owner = new Map<number, string>()
+  for (const line of lines) {
+    if (line.slipIndex === null) continue
+    bySku.set(lineSku(line), line.slipIndex)
+    owner.set(line.slipIndex, lineSku(line))
+  }
+  const oneSku = new Set(lines.map(lineSku)).size === 1
+  return lines.map((line) => {
+    const key = lineSku(line)
+    if (line.slipIndex !== null || (only !== undefined && key !== only)) return line
+    const linked = bySku.get(key)
+    if (linked !== undefined) return { ...line, slipIndex: linked }
     const guess = guessLine(scan, [line.sellerSku])
-    if (guess === null || used.has(guess)) return line
-    // Dòng không in mã chỉ gắn khi phiếu và màn hình đều có một dòng.
+    if (guess === null || owner.has(guess)) return line
+    // Dòng không in mã chỉ gắn khi phiếu và màn hình đều có một mã.
     const code = normalizeCode(scan.lines.find((l) => l.index === guess)?.code)
-    if (code ? code !== normalizeCode(line.sellerSku) : cleared.length !== 1) return line
-    used.add(guess)
+    if (code ? code !== normalizeCode(line.sellerSku) : !oneSku) return line
+    bySku.set(key, guess)
+    owner.set(guess, key)
     return { ...line, slipIndex: guess }
   })
 }
@@ -109,9 +105,27 @@ export function slipQuantity(ev: ReceiptEvidenceState, index: number | null): nu
   return ev.scan?.lines.find((l) => l.index === index)?.quantity ?? null
 }
 
-export function isMismatch(ev: ReceiptEvidenceState, line: ReceiptLine): boolean {
+/** Các dòng nhập cùng gắn một dòng phiếu (dòng không gắn đứng một mình). */
+export function slipGroup(lines: ReceiptLine[], line: ReceiptLine): ReceiptLine[] {
+  return line.slipIndex === null ? [line] : lines.filter((l) => l.slipIndex === line.slipIndex)
+}
+
+/** Lệch theo TỔNG của nhóm, chỉ xét khi đã đếm đủ mọi ô (nhập mù). */
+export function isMismatch(ev: ReceiptEvidenceState, lines: ReceiptLine[], line: ReceiptLine): boolean {
   const slip = slipQuantity(ev, line.slipIndex)
-  return slip !== null && line.quantity > 0 && slip !== line.quantity
+  const group = slipGroup(lines, line)
+  if (slip === null || group.some((l) => l.quantity < 1)) return false
+  return group.reduce((sum, l) => sum + l.quantity, 0) !== slip
+}
+
+/** Lý do lệch dùng chung cho cả nhóm, lưu ở dòng đầu nhóm. */
+export function groupReason(lines: ReceiptLine[], line: ReceiptLine): ReasonValue {
+  return slipGroup(lines, line)[0]?.reason ?? line.reason
+}
+
+/** Mỗi nhóm lệch tính một lần. */
+export function mismatchGroups(ev: ReceiptEvidenceState, lines: ReceiptLine[]): ReceiptLine[] {
+  return lines.filter((line) => slipGroup(lines, line)[0] === line && isMismatch(ev, lines, line))
 }
 
 /** Phiếu NCC còn dòng chưa gắn, hoặc có dòng nhập không gắn dòng phiếu. */
@@ -140,8 +154,8 @@ export function receiptProblems(
   if (lines.some((l) => l.quantity < 1 || l.quantity > MAX_LINE_QUANTITY)) {
     out.push(t('số đếm của mọi dòng', 'a count on every line'))
   }
-  const noReason = lines.filter((l) => isMismatch(ev, l) && !isReasonComplete(l.reason)).length
-  if (noReason > 0) out.push(t(`lý do lệch (${noReason} dòng)`, `mismatch reason (${noReason} lines)`))
+  const noReason = mismatchGroups(ev, lines).filter((l) => !isReasonComplete(l.reason)).length
+  if (noReason > 0) out.push(t(`lý do lệch (${noReason} mục)`, `mismatch reason (${noReason})`))
   const partial = partialInfo(ev, lines)
   if (partial.extra + partial.unlinked > 0 && !isReasonComplete(header.partialReason)) {
     out.push(t('lý do khớp một phần', 'partial-match reason'))
@@ -184,7 +198,8 @@ export function buildReceiptInput(
     partial_reason_note: isPartial ? reasonNote(header.partialReason) : undefined,
     client_event_id: clientEventId,
     lines: lines.map((line) => {
-      const mismatch = isMismatch(ev, line)
+      const mismatch = isMismatch(ev, lines, line)
+      const reason = groupReason(lines, line)
       return {
         ...(line.assignmentId
           ? { assignment_id: line.assignmentId }
@@ -198,8 +213,8 @@ export function buildReceiptInput(
             }),
         quantity: line.quantity,
         ocr_line_index: line.slipIndex ?? undefined,
-        mismatch_reason_code: mismatch ? line.reason.code : undefined,
-        mismatch_reason_note: mismatch ? reasonNote(line.reason) : undefined,
+        mismatch_reason_code: mismatch ? reason.code : undefined,
+        mismatch_reason_note: mismatch ? reasonNote(reason) : undefined,
       }
     }),
   }

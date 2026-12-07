@@ -140,7 +140,7 @@ export function WarehouseInventoryPage() {
   const [selectedEmptyBinId, setSelectedEmptyBinId] = useState('')
   const [params] = useSearchParams()
   // 11/11/2026 — thông báo "lệch phiếu" mở thẳng tab Phiếu nhập (?view=receipts).
-  const [stockView, setStockView] = useState<StockView>(viewFromParam(params.get('view')))
+  const [pickedView, setStockView] = useState<StockView>(viewFromParam(params.get('view')))
   const [selectedId, setSelectedId] = useState(params.get('assignment') ?? '')
   // Đang ở trang mà bấm thông báo khác: chuyển theo địa chỉ mới.
   const [seenParams, setSeenParams] = useState(params.toString())
@@ -154,6 +154,9 @@ export function WarehouseInventoryPage() {
   const { session } = useAuth()
   const isAdmin = session?.role === UserRole.ADMIN
   const canReceive = isAdmin || session?.role === UserRole.WAREHOUSE_STAFF
+  // Chủ cửa hàng chỉ xem: BE không cho đọc khu / ô / dòng tồn nên không có màn "Theo ô".
+  const readOnlyOwner = session?.role === UserRole.STORE_OWNER
+  const stockView: StockView = readOnlyOwner && pickedView === 'bins' ? 'lots' : pickedView
   /** null = không lập phiếu; rowId rỗng = phiếu mới trắng. */
   const [receiptDraft, setReceiptDraft] = useState<{ rowId: string } | null>(null)
   /** Mở khung bên phải ở tab Chuyển ô (bổ sung từ khu dự trữ). */
@@ -191,9 +194,9 @@ export function WarehouseInventoryPage() {
     if (!dataKey) return
     let cancelled = false
     Promise.all([
-      listWarehouseZones(activeWarehouseId),
-      listWarehouseBinLocations(activeWarehouseId),
-      listSkuBinAssignments(activeWarehouseId),
+      readOnlyOwner ? Promise.resolve([]) : listWarehouseZones(activeWarehouseId),
+      readOnlyOwner ? Promise.resolve([]) : listWarehouseBinLocations(activeWarehouseId),
+      readOnlyOwner ? Promise.resolve([]) : listSkuBinAssignments(activeWarehouseId),
     ])
       .then(([zones, bins, assignments]) => {
         if (!cancelled) setData({ key: dataKey, zones, bins, assignments })
@@ -204,7 +207,7 @@ export function WarehouseInventoryPage() {
     return () => {
       cancelled = true
     }
-  }, [dataKey, activeWarehouseId])
+  }, [dataKey, activeWarehouseId, readOnlyOwner])
 
   const occupancyKey =
     binView === 'location' && locationFilter !== 'all' && dataKey
@@ -416,7 +419,7 @@ export function WarehouseInventoryPage() {
               <>
               <Tabs value={stockView} onValueChange={(next) => setStockView(next as typeof stockView)}>
                 <TabsList variant="segmented">
-                  <TabsTrigger value="bins">{vi ? 'Theo ô' : 'By bin'}</TabsTrigger>
+                  {readOnlyOwner ? null : <TabsTrigger value="bins">{vi ? 'Theo ô' : 'By bin'}</TabsTrigger>}
                   <TabsTrigger value="lots">{vi ? 'Theo lô' : 'By lot'}</TabsTrigger>
                   <TabsTrigger value="receipts">{vi ? 'Phiếu nhập' : 'Receipts'}</TabsTrigger>
                   <TabsTrigger value="replenish">{vi ? 'Cần bổ sung' : 'Refill'}</TabsTrigger>
@@ -496,7 +499,7 @@ export function WarehouseInventoryPage() {
               key={activeWarehouseId}
               warehouseId={activeWarehouseId}
               vi={vi}
-              binCodeOf={(id) => binById.get(id)?.binCode ?? ''}
+              binCodeOf={readOnlyOwner ? undefined : (id) => binById.get(id)?.binCode ?? ''}
             />
           ) : null}
 
@@ -506,6 +509,7 @@ export function WarehouseInventoryPage() {
               vi={vi}
               warehouseId={activeWarehouseId}
               canMove={canReceive}
+              canConfigure={isAdmin}
               onMove={(sourceId, binId, quantity) => {
                 setStockView('bins')
                 setBinView('sku')
@@ -524,7 +528,7 @@ export function WarehouseInventoryPage() {
               initialFlagged={params.get('flagged') === 'true'}
               warehouseId={activeWarehouseId}
               vi={vi}
-              binCodeOf={(id) => binById.get(id)?.binCode ?? ''}
+              binCodeOf={readOnlyOwner ? undefined : (id) => binById.get(id)?.binCode ?? ''}
             />
           ) : null}
 
@@ -1160,7 +1164,8 @@ function LotCatalog({
 }: {
   warehouseId: string
   vi: boolean
-  binCodeOf: (binId: string) => string
+  /** Không truyền = người xem không đọc được mã ô, ẩn chỗ hiện mã. */
+  binCodeOf?: (binId: string) => string
 }) {
   const [sellerSku, setSellerSku] = useState('')
   const [masterSku, setMasterSku] = useState('')
@@ -1233,7 +1238,7 @@ function LotCatalog({
                 <TableHead>{vi ? 'Mã lô' : 'Lot'}</TableHead>
                 <TableHead>{vi ? 'Ngày nhập' : 'Received'}</TableHead>
                 <TableHead>SKU</TableHead>
-                <TableHead>{vi ? 'Ô' : 'Bin'}</TableHead>
+                {binCodeOf ? <TableHead>{vi ? 'Ô' : 'Bin'}</TableHead> : null}
                 <TableHead className="text-right">{vi ? 'Còn / nhập' : 'Left / in'}</TableHead>
                 <TableHead>{vi ? 'Nguồn' : 'Source'}</TableHead>
               </TableRow>
@@ -1253,9 +1258,11 @@ function LotCatalog({
                         <p className="text-xs text-ink-muted">{lot.masterSku}</p>
                       ) : null}
                     </TableCell>
-                    <TableCell className="font-mono text-xs">
-                      {displayRef(binCodeOf(lot.binLocationId), vi ? 'Chưa có mã' : 'No code')}
-                    </TableCell>
+                    {binCodeOf ? (
+                      <TableCell className="font-mono text-xs">
+                        {displayRef(binCodeOf(lot.binLocationId), '—')}
+                      </TableCell>
+                    ) : null}
                     <TableCell className="text-right text-xs tabular-nums">
                       {lot.quantityRemaining}/{lot.quantityReceived}
                     </TableCell>
@@ -1289,7 +1296,8 @@ function ReceiptCatalog({
   initialFlagged: boolean
   warehouseId: string
   vi: boolean
-  binCodeOf: (binId: string) => string
+  /** Không truyền = người xem không đọc được mã ô, ẩn chỗ hiện mã. */
+  binCodeOf?: (binId: string) => string
 }) {
   const [rows, setRows] = useState<StockReceiptRecord[] | null>(null)
   const [detail, setDetail] = useState<StockReceiptRecord | null>(null)
@@ -1578,9 +1586,11 @@ function ReceiptCatalog({
                 <li key={line.lotId} className="flex items-center justify-between py-2">
                   <span>
                     <span className="font-medium text-ink">{line.sellerSku}</span>
-                    <span className="block font-mono text-xs text-ink-muted">
-                      {displayRef(binCodeOf(line.binLocationId), vi ? 'Chưa có mã' : 'No code')}
-                    </span>
+                    {binCodeOf ? (
+                      <span className="block font-mono text-xs text-ink-muted">
+                        {displayRef(binCodeOf(line.binLocationId), '—')}
+                      </span>
+                    ) : null}
                   </span>
                   <span className="tabular-nums text-ink">{line.quantity}</span>
                 </li>

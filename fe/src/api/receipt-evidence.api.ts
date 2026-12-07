@@ -33,6 +33,8 @@ export type ReceiptEvidencePayload = {
   ocr_line_index?: number
   mismatch_reason_code?: string
   mismatch_reason_note?: string
+  /** Số phiếu NCC khi nhập vật tư (không bắt buộc). */
+  supplier_document_no?: string
 }
 
 /** Phần "phiếu NCC" BE trả trong lịch sử nhập vật tư. */

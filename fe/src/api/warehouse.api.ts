@@ -10,7 +10,6 @@ import type {
   CreateRackInput,
   CreateWarehouseInput,
   CreateZoneInput,
-  GenerateBinsInput,
   InventoryMovementRecord,
   MoveAssignmentInput,
   OldestLot,
@@ -443,16 +442,6 @@ export async function reactivateWarehouseZone(
   )
   if (!updated) throw new Error('Bật khu thành công nhưng server không trả dữ liệu.')
   return updated
-}
-
-export async function generateBinLocations(
-  zoneId: string,
-  input: GenerateBinsInput,
-): Promise<{ created: number }> {
-  return apiRequest<{ created: number }>(
-    `/warehouse/zones/${zoneId}/bin-locations/generate`,
-    { method: 'POST', body: input, auth: true },
-  )
 }
 
 export async function createRack(
