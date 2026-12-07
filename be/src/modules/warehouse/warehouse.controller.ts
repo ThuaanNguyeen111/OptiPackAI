@@ -857,6 +857,7 @@ export class WarehouseController {
       assignmentId,
       dto,
       user.userId,
+      user.email, // 07/12/2026 (10.1) — "người làm" trong thông báo kiểm kê tăng
     );
     this.warehouseService.notifyStockIn('kiểm kê'); // 22/10/2026 — kiểm kê tăng có thể đủ hàng
     return toAssignmentResponse(adjusted);

@@ -2,11 +2,12 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsBoolean, IsEnum, IsInt, IsMongoId, IsOptional, IsString, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 import { StockAdjustReason } from '../schemas/inventory-movement.schema';
 import { OtherNeedsMeaningfulNote } from '../../../common/reasons/reason-codes';
+import { MAX_RECEIPT_LINE_QUANTITY } from './stock-receipt.dto';
 
 /** K3 — kiểm kê: nhập SỐ ĐẾM THỰC TẾ, hệ thống tự tính chênh lệch. */
 export class AdjustStockDto {
-  @ApiProperty({ example: 11, description: 'Số lượng đếm được thực tế trên ô' })
-  @IsInt() @Min(0) @Max(1000000)
+  @ApiProperty({ example: 11, description: 'Số lượng đếm được thực tế trên ô. 07/12/2026 (10.1) — tối đa 10.000 (bằng 1 dòng phiếu nhập).' })
+  @IsInt() @Min(0) @Max(MAX_RECEIPT_LINE_QUANTITY, { message: `Số đếm tối đa ${MAX_RECEIPT_LINE_QUANTITY.toLocaleString('vi-VN')}` })
   counted_quantity!: number;
 
   @ApiProperty({ enum: StockAdjustReason, description: '07/12/2026 (10.5) — `other` thì `note` phải ≥ 10 ký tự và ≥ 2 từ có ≥ 2 chữ cái.' })
@@ -17,6 +18,11 @@ export class AdjustStockDto {
   @ApiPropertyOptional({ example: '1 cái rách bao bì, đã loại' })
   @IsOptional() @IsString() @MaxLength(500)
   note?: string;
+
+  // 07/12/2026 (10.1) — kiểm kê làm tồn TĂNG mà vượt sức chứa ô: hàng mềm gửi force=true để xác nhận (tối đa +30%).
+  @ApiPropertyOptional({ example: false, description: '07/12/2026 (10.1) — xác nhận kiểm kê tăng vượt sức chứa ô (chỉ hàng mềm, tối đa +30%).' })
+  @IsOptional() @IsBoolean()
+  force?: boolean;
 
   // 08/11/2026 — chống ghi trùng khi app gửi lại.
   @ApiPropertyOptional({

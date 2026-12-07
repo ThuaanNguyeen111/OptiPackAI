@@ -70,6 +70,14 @@ export const SOFT_OVER_CAPACITY_RATIO = 0.3;
 const RECEIVED_AT_FUTURE_TOLERANCE_MS = 5 * 60 * 1000;
 // 07/12/2026 (10.3) — ngày nhập lùi tối đa 30 ngày (tính theo ngày lịch giờ VN, UTC+7); Admin kèm lý do được lùi hơn.
 const RECEIVED_AT_MAX_AGE_DAYS = 30;
+/** 07/12/2026 (10.1) — nhãn lý do kiểm kê (giống web/app) cho câu báo lỗi / thông báo. */
+const ADJUST_REASON_LABELS: Record<StockAdjustReason, string> = {
+  [StockAdjustReason.COUNT_CORRECTION]: 'Đếm lại',
+  [StockAdjustReason.DAMAGED]: 'Hư',
+  [StockAdjustReason.LOST]: 'Mất',
+  [StockAdjustReason.FOUND]: 'Tìm thấy',
+  [StockAdjustReason.OTHER]: 'Khác',
+};
 const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
 /** 00:00 giờ VN của (hôm nay − 30 ngày). VD now = 07/12 12:00 VN → 07/11 00:00 VN. */
 export function earliestReceivedAt(now: Date): Date {
@@ -2154,7 +2162,7 @@ export class WarehouseService {
    * Chống ghi đè: chỉ ghi nếu tồn KHÔNG đổi kể từ lúc đọc (nếu vừa có người
    * lấy hàng giữa chừng -> 409, đếm lại).
    */
-  async adjustStock(warehouseId: string, assignmentId: string, dto: AdjustStockDto, actorId: string): Promise<SkuBinAssignmentDocument> {
+  async adjustStock(warehouseId: string, assignmentId: string, dto: AdjustStockDto, actorId: string, actorLabel?: string): Promise<SkuBinAssignmentDocument> {
     await this.assertWarehouseActive(warehouseId);
     if (dto.reason_code === StockAdjustReason.OTHER && !dto.note?.trim()) {
       throw new AppException(WAREHOUSE_ERROR_CODES.NOTE_REQUIRED, 'Chọn "Lý do khác" thì bắt buộc ghi chú.', HttpStatus.BAD_REQUEST);
@@ -2164,8 +2172,17 @@ export class WarehouseService {
     if (replay) return this.replayAssignment(replay);
     const current = await this.getAssignmentInWarehouse(warehouseId, assignmentId);
     const before = current.quantity_on_hand;
+    // 07/12/2026 (10.1) — lý do phải khớp chiều lệch: Hư/Mất → số đếm NHỎ hơn tồn, Tìm thấy → LỚN hơn.
+    // VD ô dự trữ R-01 đang 180, chọn "Hư" mà gõ 1800 (thừa số 0) → chặn.
+    this.assertAdjustReasonDirection(dto.reason_code, before, dto.counted_quantity);
+    // 07/12/2026 (10.1) — kiểm kê làm tồn TĂNG phải qua đúng luật sức chứa của phiếu nhập
+    // (vượt → hỏi xác nhận, vượt +30% → chặn, giày/dép/túi không vượt). Giảm thì không kiểm.
+    const increase = dto.counted_quantity - before;
+    const bin = increase > 0 ? await this.binModel.findById(current.bin_location_id) : null;
+    if (bin) await this.assertBinCapacity(bin, increase, dto.force === true, [current.master_sku]);
+    let result: SkuBinAssignmentDocument;
     try {
-      return await this.runTx(async (session) => {
+      result = await this.runTx(async (session) => {
         const updated = await this.assignmentModel.findOneAndUpdate(
           { _id: current._id, quantity_on_hand: before },
           { $set: { quantity_on_hand: dto.counted_quantity } },
@@ -2192,6 +2209,49 @@ export class WarehouseService {
       const raced = await this.replayAfterDuplicate(error, dto.client_event_id, 'adjust', assignmentId);
       if (raced) return this.replayAssignment(raced);
       throw error;
+    }
+    if (increase > 0) await this.notifyCountIncreased(result, bin?.bin_code ?? '?', before, dto, actorLabel ?? actorId);
+    return result;
+  }
+
+  /** 07/12/2026 (10.1) — "Hư"/"Mất" chỉ khi đếm được ÍT hơn tồn; "Tìm thấy" chỉ khi NHIỀU hơn. "Đếm lại"/"Khác": tùy. */
+  private assertAdjustReasonDirection(reason: StockAdjustReason, before: number, counted: number): void {
+    const label = ADJUST_REASON_LABELS[reason];
+    const shrink = reason === StockAdjustReason.DAMAGED || reason === StockAdjustReason.LOST;
+    if (shrink && counted >= before) {
+      throw new AppException(
+        WAREHOUSE_ERROR_CODES.ADJUST_REASON_DIRECTION,
+        `Lý do "${label}" chỉ dùng khi đếm được ít hơn tồn hiện tại (${String(before)}). Đếm ra nhiều hơn thì chọn "Tìm thấy" hoặc "Đếm lại".`,
+        HttpStatus.BAD_REQUEST,
+        { reasonCode: reason, current: before, counted },
+      );
+    }
+    if (reason === StockAdjustReason.FOUND && counted <= before) {
+      throw new AppException(
+        WAREHOUSE_ERROR_CODES.ADJUST_REASON_DIRECTION,
+        `Lý do "${label}" chỉ dùng khi đếm được nhiều hơn tồn hiện tại (${String(before)}). Đếm ra ít hơn thì chọn "Hư", "Mất" hoặc "Đếm lại".`,
+        HttpStatus.BAD_REQUEST,
+        { reasonCode: reason, current: before, counted },
+      );
+    }
+  }
+
+  /** 07/12/2026 (10.1) — kiểm kê làm tồn tăng → báo Store Owner (ô, số cũ → số mới, người làm). Lỗi chỉ log. */
+  private async notifyCountIncreased(doc: SkuBinAssignmentDocument, binCode: string, before: number, dto: AdjustStockDto, actor: string): Promise<void> {
+    if (!this.notificationsService) return;
+    const sku = doc.master_sku ?? doc.seller_sku;
+    try {
+      await this.notificationsService.notify({
+        recipientRole: UserRole.STORE_OWNER,
+        type: NotificationType.STOCK_COUNT_INCREASED,
+        severity: 'warning',
+        title: `Ô ${binCode} kiểm kê tăng ${String(before)} → ${String(dto.counted_quantity)}`,
+        message: `${sku}: +${String(dto.counted_quantity - before)} (lý do ${ADJUST_REASON_LABELS[dto.reason_code]}${dto.note?.trim() ? `: ${dto.note.trim()}` : ''}), người làm: ${actor}.`,
+        relatedEntityType: 'sku_bin_assignment',
+        relatedEntityId: doc._id.toString(),
+      });
+    } catch (error: unknown) {
+      this.logger.warn(`Không gửi được thông báo kiểm kê tăng: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
