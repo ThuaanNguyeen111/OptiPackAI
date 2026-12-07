@@ -38,6 +38,7 @@ type Draft = {
   apiKey: string
   /** true = xoá key đã lưu trên web khi bấm lưu. */
   clearKey: boolean
+  requireReceiptOcr: boolean
 }
 
 function toDraft(s: AiSettings): Draft {
@@ -49,6 +50,7 @@ function toDraft(s: AiSettings): Draft {
     timeoutSec: Math.round(s.timeoutMs / 1000),
     apiKey: '',
     clearKey: false,
+    requireReceiptOcr: s.requireReceiptOcr === true,
   }
 }
 
@@ -146,6 +148,7 @@ export function AiConnectionCard({ vi }: { vi: boolean }) {
         model: draft.model.trim(),
         vision_model: draft.visionModel.trim() || null,
         timeout_ms: draft.timeoutSec * 1000,
+        require_receipt_ocr: draft.requireReceiptOcr,
         ...(draft.clearKey ? { api_key: null } : draft.apiKey.trim() ? { api_key: draft.apiKey.trim() } : {}),
       })
       setSaved(next)
@@ -343,6 +346,20 @@ export function AiConnectionCard({ vi }: { vi: boolean }) {
               </FieldLabel>
             </div>
             <TestResult test={test} model={draft.model.trim()} visionModel={draft.visionModel.trim()} vi={vi} />
+          </SettingsRow>
+
+          <SettingsRow
+            title={vi ? 'Đọc phiếu khi nhập kho' : 'Slip reading on intake'}
+            hint={
+              vi
+                ? 'Bật thì phiếu nhập phải được AI thử đọc trước khi lưu; AI lỗi vẫn lưu được bằng tay. Chỉ bật khi app điện thoại đã có màn phiếu nhập.'
+                : 'When on, a receipt can only be saved after AI has tried to read the slip.'
+            }
+          >
+            <label className="flex items-center gap-2 text-sm text-ink">
+              <Checkbox checked={draft.requireReceiptOcr} onChange={(e) => patch({ requireReceiptOcr: e.target.checked })} />
+              {vi ? 'Bắt buộc thử đọc phiếu bằng AI' : 'Require an AI read attempt'}
+            </label>
           </SettingsRow>
         </>
       )}

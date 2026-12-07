@@ -21,6 +21,8 @@ export type ReceiptScan = {
   model: string
   supplier: string | null
   documentDate: string | null
+  /** Số phiếu AI đọc trên ảnh. */
+  documentNo?: string | null
   lines: ReceiptScanLine[]
 }
 
@@ -29,7 +31,8 @@ export type ReceiptEvidencePayload = {
   document_photo_urls: string[]
   ocr_scan_id?: string
   ocr_line_index?: number
-  mismatch_reason?: string
+  mismatch_reason_code?: string
+  mismatch_reason_note?: string
 }
 
 /** Phần "phiếu NCC" BE trả trong lịch sử nhập vật tư. */
@@ -98,6 +101,7 @@ export async function scanReceipt(photoUrls: string[]): Promise<ReceiptScan> {
     model: str(res.model) ?? '',
     supplier: str(res.supplier),
     documentDate: str(res.documentDate),
+    documentNo: str(res.documentNo),
     lines: lines.flatMap((raw, i) => {
       const line = asRecord(raw)
       const quantity = num(line?.quantity)

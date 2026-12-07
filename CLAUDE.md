@@ -5624,15 +5624,32 @@ Mỗi mục 1 commit, docs 1 commit. Lint full BE: 0 lỗi (105 warning có sẵ
 - **Kiểm tra:** tsc 0; lint full 0 lỗi (106 warning, +1 là spec mới cùng kiểu spec cũ); jest full qua trừ `glb-inspect` (chỉ lỗi ở máy ảo vì thiếu `fe/public/models`).
 - **Còn chờ Thuận:** đổi "Nhập thêm" chỉ còn Admin (BE chưa đổi — mobile chưa có màn phiếu nhập); bật công tắc `require_receipt_ocr` khi web + app xong.
 
-## 🔁 Nhật ký 07/12/2026 (tối) — Thuận (BE): sửa các tình huống kho bình thường bị xử lý sai (AOFP-442 – 448)
+## 🔧 Nhật ký 07/12/2026 — Web theo BE mới, đợt 1 (chỗ đang lệch)
 
-- **Nguồn:** Việt báo (16:46) "1 dòng phiếu 45 cái cất 3 ô 20/20/5 — BE chỉ cho 1 dòng nhập gắn dòng phiếu" → đã kiểm `checkAgainstScan` đúng như vậy (dòng thứ 2 gắn cùng dòng phiếu → lỗi `duplicate`). Thuận yêu cầu rà lại toàn bộ 10.1 – 10.15 tìm lỗi cùng kiểu → tìm thêm 4 chỗ + Việt báo thêm (18:11) Chủ cửa hàng không lấy được danh sách kho (`GET /warehouse/warehouses` chỉ Admin + Warehouse, trong khi phiếu nhập / cần bổ sung / lô đã mở cho Store Owner; `@Features` của controller Store Owner qua nhờ `order_groups`). Thuận ok cả 6; điểm "đúng người" ở 10.4: không cần đổi.
-- **Số AOFP:** lúc chép code thấy Việt đã push `AOFP-439` → `441` (nhánh `feature/viet_ui`) → dùng 442 – 448.
-- **AOFP-442** — `checkAgainstScan` gom các dòng nhập theo `ocr_line_index`; cùng mã (so như mã phiếu) → 1 nhóm, so TỔNG, lý do lệch lấy lý do đầu tiên có ghi trong nhóm; khác mã → `duplicate` như cũ. `ReceiptOcrCheck.line_indexes` (mới), response `ocrChecks[].lineIndexes`. VD 20/20/5 vs 45 → khớp; 20/15/5 → lệch 5, 1 lý do.
-- **AOFP-443** — `assertMaterialDocumentUnused` thêm `material_code` vào điều kiện (cùng phiếu khác mã → cho). `sameSlipPhotos`: ảnh đã dùng cho mã khác của cùng NCC + số phiếu → bỏ khỏi kiểm "ảnh dùng lại" và không gắn lại. Lỗi do chính AOFP-435 gây ra (chặn mã thứ 2 của cùng phiếu) + lỗi ảnh có từ AOFP-311.
-- **AOFP-444** — kiểm kê tăng: `countOverCapacity` thay `assertBinCapacity` — vượt sức chứa chỉ hỏi (`WH_BIN_OVER_CAPACITY`, `details.after`), xác nhận thì lưu + `bin_over_capacity` cho Store Owner + Admin; không còn trần +30% / hàng cứng ở kiểm kê (kiểm kê ghi số thật trên ô). VD ô giày 10, thật có 12 → trước: chặn, máy kẹt ở 10; sau: hỏi → lưu 12 + báo chuyển bớt 2.
-- **AOFP-445** — `COUNT_INCREASE_NOTIFY_NOW = 50`: tăng > 50 mới báo ngay; `notifyDailyReceiptReview` đếm thêm `inventory_movements` loại `adjust` có `delta > 0` hôm nay, tiêu đề "Tổng hợp kho hôm nay: N việc nên xem lại". Ngưỡng 50 lấy từ đề xuất mình gửi Thuận (đổi được).
-- **AOFP-446** — `normalizeVnPhone` (`storefront.dto.ts`) + `@Transform` cho SĐT đăng ký và địa chỉ giao hàng; trang đăng ký + thanh toán AURELLE: `pattern` nhận `+84`, đổi `+84`/`84` → `0` trước khi gửi (`tsc --noEmit` storefront qua).
-- **AOFP-447** — `GET /warehouse/warehouses` + `/:warehouseId` thêm `STORE_OWNER` (chỉ xem; kho tắt vẫn chỉ Admin thấy trong danh sách). Spec kiểm metadata `@Roles`.
-- **AOFP-448 (docs)** — API_LIST mục 39; FE checklist dòng 33 + mục 32; mobile 8e (kiểm kê chỉ hỏi).
-- **Kiểm tra:** tsc 0; lint full 0 lỗi (106 warning như trước); jest full qua trừ `glb-inspect` (môi trường).
+- **[stated] Việt:** chia 5 đợt, làm đợt 1 trước.
+- Lý do lệch / khớp một phần / không ảnh: chọn từ danh sách (`lib/reason-codes.ts`, `ui/ReasonField.tsx`), gửi `*_reason_code` + `*_reason_note`.
+- Sức chứa ô bắt buộc khi tạo kệ và sửa ô; kiểm kê tối đa 10.000, vượt sức chứa thì hỏi rồi gửi `force`; xử lý `WH_BIN_OVER_CAPACITY_LIMIT`.
+- In vận đơn: bỏ "Nhãn PDF", "Nhãn hãng" ở Giao hàng; chỉ Đóng gói + Admin. **Web tạm không còn chỗ in nhãn của hãng** cho tới khi làm 27.3 (đợt 5).
+- Kiểm chứng: tsc, eslint, vitest 194; thử giao diện bằng Admin (thao tác ghi bị chặn ở trình duyệt, kết quả đọc phiếu AI giả lập), BE từ chối tên trường cũ. Chưa lưu thật, chưa thử vai trò khác. Chưa commit.
+- **07/12 (tiếp) — rà UI đợt 1 bằng /impeccable, Việt chọn sửa cả 5:** hộp vượt sức chứa một câu, không kèm dải lỗi đỏ; dòng "còn thiếu gì" cạnh nút lưu; lý do khớp một phần nằm trong khung phiếu; hàng Nhập thêm / Kiểm kê / Sửa ô có nhãn; màn Vận chuyển chỉ sang Đóng gói; nút "Nhãn hãng" ở Đóng gói **chỉ Admin** (BE chưa cho Nhân viên đóng gói gọi `GET /shipments/group/:groupId` — cần Thuận nếu muốn mở). Thử bằng Admin, ghi dữ liệu bị chặn. Chưa commit.
+
+## 🔧 Nhật ký 07/12/2026 (tiếp) — Web theo BE mới, đợt 2: phiếu nhập nhiều dòng
+
+- **[stated] Việt:** một màn phiếu nhập chung; khung theo ô bỏ form một dòng, chỉ còn "Lô trong ô" + nút "Lập phiếu nhập cho ô này".
+- Mới: `components/warehouse/NewReceiptForm.tsx` + `receipt-form.ts` (luật thuần, có test): số phiếu NCC, tự chia ô, khớp một phần, lý do số phiếu khác ảnh, lùi ngày, `ocr_attempt_id` khi AI lỗi, hỏi vượt sức chứa / khu dự trữ còn cùng mã. Chi tiết phiếu hiện số phiếu, khớp một phần, mã khác SKU, lý do không ảnh / lùi ngày. Nút "Chọn ảnh từ máy", nhận HEIC.
+- BE: một dòng phiếu chỉ gắn một dòng nhập → chia lô nhiều ô luôn cần lý do khớp một phần. Nhân viên kho không đọc được công tắc bắt buộc AI (`/ai-settings` chỉ Admin).
+- Hạn chế: chỉ chọn được mã đã gán ít nhất một ô. Hộp khu dự trữ và các trường mới ở chi tiết phiếu chưa thử trên giao diện.
+- Kiểm chứng: tsc, eslint, vitest 199; thử giao diện bằng Admin, ghi bị chặn, AI giả lập. Chưa commit.
+- **07/12 (tiếp) — chỉnh màn phiếu nhập sau khi Việt xem trực tiếp:** "Tự chia ô" để trống số đếm, chỉ hiện "Gợi ý: n"; mã chia nhiều ô không tự gắn dòng phiếu (BE so từng dòng nên gắn một ô sẽ báo lệch giả); chân phiếu báo hậu quả khi có dòng lệch; hộp "khu dự trữ còn cùng mã" 3 lựa chọn, Esc chỉ quay lại (trước đó mất phiếu); sửa câu chữ. Chờ Thuận: BE cộng gộp nhiều ô để so một dòng phiếu, thêm mã lý do "chia một dòng phiếu ra nhiều ô". Chưa commit.
+- **07/12 (tiếp) — sửa lỗi tìm ra khi rà lại đợt 2:** chưa đọc xong phiếu thì chưa lưu được (áp cho mọi màn dùng khung ảnh phiếu); đổi ảnh phiếu thì xoá số phiếu, nhà cung cấp, lý do của tờ cũ; đổi kho khi đang lập phiếu thì hỏi; "Tự chia ô" lại hỏi trước khi xoá số đã đếm; hộp vượt sức chứa nêu mọi ô; máy chủ trả phiếu của lần lưu trước thì báo lỗi rõ là số vừa sửa chưa ghi. Hỏi khi đổi kho chưa thử được (chỉ có 1 kho). Chưa commit.
+- **07/12 (tiếp) — chỉnh bố cục theo rà soát (Việt chọn mục 1–5):** bộ lọc Tồn kho không bẻ chữ (xuống hàng cả cụm); khung ảnh phiếu bỏ "Chọn ảnh từ máy" (ô nét đứt đã chọn được), camera + "Ảnh 7 ngày qua" một hàng; Ngày nhập / Mã lô / Ghi chú thu vào "Thông tin thêm" (tự mở khi lùi ngày quá 30); khung ô bỏ mã lặp, lô ghi "Còn n / nhập m"; "Về tồn kho" cùng hàng tiêu đề. Chưa commit.
+
+## 🔧 Nhật ký 07/12/2026 (tiếp) — Web theo BE mới, đợt 3: khu dự trữ, cần bổ sung, xem lại phiếu
+
+- Cấu hình kho: loại khu (lấy hàng / dự trữ), mức tối thiểu (chỉ ô khu lấy hàng có sức chứa), nhãn kho đang hoạt động + báo khi kho mới bị tạo ở trạng thái tắt, lọc ô chưa có sức chứa (lọc trên dữ liệu đã tải).
+- Tình trạng kho: tab "Cần bổ sung" (nút Chuyển mở Chuyển ô điền sẵn), lọc "Cần xem lại", nhãn cảnh báo, "Đã kiểm" nhiều phiếu. Công tắc bắt buộc AI đọc phiếu (Admin, mặc định tắt). 4 loại thông báo mới.
+- **Chờ Thuận:** `GET /warehouse/warehouses` chỉ cho Admin + Nhân viên kho nên Chủ cửa hàng chưa dùng được phần xem phiếu / cần bổ sung (thông báo của họ đưa về trang chủ).
+- Kiểm chứng: tsc, eslint, vitest, build; xem bằng Admin, ghi bị chặn, danh sách cần bổ sung giả lập (DB chưa có khu dự trữ / mức tối thiểu). Chưa lưu thật. Chưa commit.
+- **07/12 (tiếp) — rà giao diện đợt 3 (1366×768 sáng/tối, 390 px; chưa sửa):** desktop ổn, trang không lỗi JS. Nên sửa: (1) màn 390 px, tab "Cần bổ sung" bị khuất nút "Chuyển"; (2) "Phiếu nhập" thiếu ô chọn tất cả khi đánh dấu "Đã kiểm"; (3) "Mức tối thiểu" chiếm một dải riêng ở mọi thẻ tồn (Cấu hình kho). Có từ trước: bảng ô ở 1366 px cắt nút thao tác; ô tích chưa chọn ở nền tối trông như bị khoá. Chưa thấy với dữ liệu thật: nhãn cảnh báo phiếu, khu dự trữ.
+- **07/12 (tiếp) — đã sửa 3 chỗ vừa rà:** màn hẹp (< 768 px) mỗi dòng "Cần bổ sung" xếp dọc nên nút "Chuyển" luôn thấy; đầu bảng Phiếu nhập có ô chọn tất cả phiếu chưa kiểm (chỉ trong danh sách đang hiện, tối đa 50); "Mức tối thiểu" thành tab thao tác (chỉ ô khu lấy hàng có sức chứa), mức đang đặt hiện dưới số tồn. Xem ở 1366×768 và 390 px, chưa lưu thật. Chưa commit.
+- **07/12 (tiếp) — sửa luôn 2 lỗi có từ trước:** bảng ô (Cấu hình kho) bỏ cột "Sức chứa" trùng, gộp thành "Tồn / chứa", 4 nút xếp 2×2 nên vừa 1366 px; ô tích / nút chọn chưa chọn (`ui/Choice.tsx`, dùng toàn app) vẽ bằng viền thay khối xám mặc định ở nền tối. Chưa commit.

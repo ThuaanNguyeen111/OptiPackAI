@@ -24,6 +24,8 @@ export type AiSettings = {
   apiKeyLast4: string | null
   source: AiSettingsSource
   presets: AiProviderPreset[]
+  /** Bắt buộc thử đọc phiếu bằng AI khi nhập kho. */
+  requireReceiptOcr?: boolean
   updatedAt: string | null
 }
 
@@ -43,6 +45,7 @@ export type AiSettingsInput = {
   /** Không gửi = giữ key cũ · null = xoá key. */
   api_key?: string | null
   timeout_ms?: number
+  require_receipt_ocr?: boolean
 }
 
 export async function getAiSettings(): Promise<AiSettings> {

@@ -11,6 +11,7 @@ import { WarehouseInventoryPage } from '../pages/WarehouseInventoryPage'
 const transfer = vi.fn()
 const listZones = vi.fn<(warehouseId: string) => Promise<[]>>().mockResolvedValue([])
 
+vi.mock('../context/use-auth', () => ({ useAuth: () => ({ session: { role: 4 } }) }))
 vi.mock('../components/portal/PortalTopBar', () => ({
   PortalTopBar: ({ warehouseControl }: { warehouseControl?: ReactNode }) => (
     <header aria-label="Thanh trên">{warehouseControl}</header>

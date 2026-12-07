@@ -19,7 +19,9 @@ import type {
   PurgeResult,
   SkuBinAssignmentRecord,
   StockLotRecord,
+  PutawaySuggestion,
   StockReceiptRecord,
+  ReplenishmentSuggestion,
   CreateStockReceiptInput,
   TransferStockInput,
   UnassignedSku,
@@ -102,6 +104,7 @@ function mapZone(raw: unknown): WarehouseZoneRecord | null {
     zoneName: pickString(row.zoneName, row.zone_name),
     description: pickString(row.description),
     isActive: row.isActive !== false && row.is_active !== false,
+    zoneType: (row.zoneType ?? row.zone_type) === 'reserve' ? 'reserve' : 'pick',
   }
 }
 
@@ -172,6 +175,7 @@ function mapAssignment(raw: unknown): SkuBinAssignmentRecord | null {
     quantityOnHand: pickNumber(row.quantityOnHand, row.quantity_on_hand),
     masterSku: pickString(row.masterSku, row.master_sku) || null,
     binCode: pickString(row.binCode, row.bin_code) || undefined,
+    minQuantity: typeof row.minQuantity === 'number' ? row.minQuantity : null,
   }
 }
 
@@ -596,8 +600,8 @@ export async function restockSkuAssignment(
   assignmentId: string,
   quantity: number,
   force = false,
-  // AOFP-328 — BE bắt ảnh phiếu; chỉ ADMIN nhập không ảnh và phải gửi no_photo_reason.
-  extra?: { received_at?: string; lot_code?: string; client_event_id?: string; no_photo_reason?: string },
+  // AOFP-328 — BE bắt ảnh phiếu; chỉ ADMIN nhập không ảnh và phải gửi no_photo_reason_code.
+  extra?: { received_at?: string; lot_code?: string; client_event_id?: string; no_photo_reason_code?: string; no_photo_reason_note?: string },
 ): Promise<SkuBinAssignmentRecord> {
   const updated = mapAssignment(
     await apiRequest<unknown>(
@@ -609,7 +613,8 @@ export async function restockSkuAssignment(
           force,
           ...(extra?.received_at ? { received_at: extra.received_at } : {}),
           ...(extra?.lot_code ? { lot_code: extra.lot_code } : {}),
-          ...(extra?.no_photo_reason ? { no_photo_reason: extra.no_photo_reason } : {}),
+          ...(extra?.no_photo_reason_code ? { no_photo_reason_code: extra.no_photo_reason_code } : {}),
+          ...(extra?.no_photo_reason_note ? { no_photo_reason_note: extra.no_photo_reason_note } : {}),
           client_event_id: extra?.client_event_id ?? newClientEventId('restock'),
         },
         auth: true,
@@ -856,18 +861,40 @@ function mapStockReceipt(raw: unknown): StockReceiptRecord | null {
           ocrQuantity: pickNumber(c.ocrQuantity),
           quantity: pickNumber(c.quantity),
           mismatchReason: pickString(c.mismatchReason) || null,
+          codeMismatch: c.codeMismatch === true,
         },
       ]
     }),
+    supplierDocumentNo: pickString(row.supplierDocumentNo) || null,
+    ocrPartialReason: pickString(row.ocrPartialReason) || null,
+    ocrExtraLines: extraSlipLines(row),
+    noPhotoReason: pickString(row.noPhotoReason) || null,
+    backdateReason: pickString(row.backdateReason) || null,
+    warnings: Array.isArray(row.warnings) ? row.warnings.filter((w): w is string => typeof w === 'string') : [],
+    overCapacityBins: Array.isArray(row.overCapacityBins) ? row.overCapacityBins.filter((w): w is string => typeof w === 'string') : [],
+    aiUnverified: row.aiUnverified === true,
+    documentNoMismatchReason: pickString(row.documentNoMismatchReason) || null,
+    reviewedAt: pickString(row.reviewedAt) || null,
   }
+}
+
+function extraSlipLines(row: Record<string, unknown>): { text: string; quantity: number }[] {
+  const indexes = Array.isArray(row.ocrExtraLineIndexes) ? row.ocrExtraLineIndexes : []
+  const ocr = asRecord(row.ocr)
+  const lines = Array.isArray(ocr?.lines) ? ocr.lines : []
+  return indexes.flatMap((index) => {
+    const line = typeof index === 'number' ? asRecord(lines[index]) : null
+    return line ? [{ text: pickString(line.text), quantity: pickNumber(line.quantity) }] : []
+  })
 }
 
 export async function listStockReceipts(
   warehouseId: string,
   limit = 50,
   ocrStatus?: OcrStatus,
+  flagged = false,
 ): Promise<StockReceiptRecord[]> {
-  const filter = ocrStatus ? `&ocr_status=${ocrStatus}` : ''
+  const filter = `${ocrStatus ? `&ocr_status=${ocrStatus}` : ''}${flagged ? '&flagged=true' : ''}`
   const res = await apiRequest<unknown>(
     `/warehouse/warehouses/${warehouseId}/receipts?limit=${limit}${filter}`,
     { auth: true },
@@ -889,6 +916,41 @@ export async function createStockReceipt(
   const receipt = mapStockReceipt(res)
   if (!receipt) throw new Error('Phiếu nhập không đúng định dạng.')
   return receipt
+}
+
+/** Gợi ý chia một mã (số lượng lớn) vào các ô còn chỗ. */
+export async function getPutawaySuggestion(
+  warehouseId: string,
+  params: { platform: string; shopId: string; sellerSku: string; quantity: number },
+): Promise<PutawaySuggestion> {
+  const query = new URLSearchParams({
+    platform: params.platform,
+    shop_id: params.shopId,
+    seller_sku: params.sellerSku,
+    quantity: String(params.quantity),
+  })
+  const res = asRecord(
+    await apiRequest<unknown>(`/warehouse/warehouses/${warehouseId}/putaway-suggestions?${query.toString()}`, { auth: true }),
+  )
+  const list = Array.isArray(res?.allocations) ? res.allocations : []
+  return {
+    shortfall: pickNumber(res?.shortfall),
+    allocations: list.flatMap((item) => {
+      const row = asRecord(item)
+      if (!row) return []
+      return [
+        {
+          binLocationId: pickString(row.binLocationId),
+          binCode: pickString(row.binCode),
+          assignmentId: pickString(row.assignmentId) || null,
+          currentQuantity: pickNumber(row.currentQuantity),
+          capacity: typeof row.capacity === 'number' ? row.capacity : null,
+          quantity: pickNumber(row.quantity),
+          inReserve: row.inReserve === true,
+        },
+      ]
+    }),
+  }
 }
 
 export async function getStockReceipt(
@@ -1150,4 +1212,66 @@ export function pickingListDocumentPath(warehouseId: string, groupId: string): s
 
 export function stockReceiptDocumentPath(warehouseId: string, receiptId: string): string {
   return `/documents/stock-receipt/${encodeURIComponent(warehouseId)}/${encodeURIComponent(receiptId)}`
+}
+
+/** "Đã kiểm" nhiều phiếu một lần (Store Owner / Admin). */
+export async function reviewStockReceipts(warehouseId: string, receiptIds: string[]): Promise<number> {
+  const res = asRecord(
+    await apiRequest<unknown>(`/warehouse/warehouses/${warehouseId}/receipts/review`, {
+      method: 'POST',
+      body: { receipt_ids: receiptIds },
+      auth: true,
+    }),
+  )
+  return pickNumber(res?.reviewed)
+}
+
+/** null = thôi theo dõi bổ sung. */
+export async function setAssignmentMinQuantity(
+  warehouseId: string,
+  assignmentId: string,
+  minQuantity: number | null,
+): Promise<SkuBinAssignmentRecord> {
+  const updated = mapAssignment(
+    await apiRequest<unknown>(
+      `/warehouse/warehouses/${warehouseId}/sku-bin-assignments/${assignmentId}/min-quantity`,
+      { method: 'PATCH', body: { min_quantity: minQuantity }, auth: true },
+    ),
+  )
+  if (!updated) throw new Error('Lưu mức tối thiểu thành công nhưng server không trả dữ liệu.')
+  return updated
+}
+
+export async function listReplenishmentSuggestions(warehouseId: string): Promise<ReplenishmentSuggestion[]> {
+  const res = await apiRequest<unknown>(`/warehouse/warehouses/${warehouseId}/replenishment-suggestions`, {
+    auth: true,
+  })
+  return (Array.isArray(res) ? res : []).flatMap((item) => {
+    const row = asRecord(item)
+    if (!row) return []
+    return [
+      {
+        assignmentId: pickString(row.assignmentId),
+        binLocationId: pickString(row.binLocationId),
+        binCode: pickString(row.binCode),
+        sellerSku: pickString(row.sellerSku),
+        quantityOnHand: pickNumber(row.quantityOnHand),
+        minQuantity: pickNumber(row.minQuantity),
+        targetQuantity: pickNumber(row.targetQuantity),
+        sources: (Array.isArray(row.sources) ? row.sources : []).flatMap((s) => {
+          const source = asRecord(s)
+          return source
+            ? [
+                {
+                  assignmentId: pickString(source.assignmentId),
+                  binCode: pickString(source.binCode),
+                  quantityOnHand: pickNumber(source.quantityOnHand),
+                  quantity: pickNumber(source.quantity),
+                },
+              ]
+            : []
+        }),
+      },
+    ]
+  })
 }
