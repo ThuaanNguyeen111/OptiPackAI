@@ -416,6 +416,10 @@ class _ShipmentCardState extends ConsumerState<_ShipmentCard> {
     final repo = ref.read(shippingRepositoryProvider);
     final s = widget.shipment;
     final overdue = s.isOverdueAt(DateTime.now());
+    final tracking = [
+      if (s.carrierName.isNotEmpty) s.carrierName,
+      if (s.trackingCode.isNotEmpty && s.trackingCode != s.code) s.trackingCode,
+    ].join(' · ');
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -432,8 +436,7 @@ class _ShipmentCardState extends ConsumerState<_ShipmentCard> {
             ),
             const SizedBox(height: 6),
             Text(recipientLine(s), style: const TextStyle(fontWeight: FontWeight.w600)),
-            Text([s.carrierName, s.trackingCode].where((value) => value.isNotEmpty).join(' · '),
-                style: TextStyle(color: AppColors.inkSubtle)),
+            if (tracking.isNotEmpty) Text(tracking, style: TextStyle(color: AppColors.inkSubtle)),
             Text('Lần giao ${s.attempt}/$maxDeliveryAttempts', style: TextStyle(color: AppColors.inkSubtle, fontSize: 12)),
             if (s.dueAt != null && !s.status.isFinal)
               Text('Hạn giao: ${formatDateTime(s.dueAt!)}', style: TextStyle(color: AppColors.inkSubtle, fontSize: 12)),
