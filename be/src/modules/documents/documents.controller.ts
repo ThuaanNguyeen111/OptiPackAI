@@ -49,6 +49,13 @@ export class DocumentsController {
     );
   }
 
+  @Get('shipping-label/:groupId/codes')
+  @Roles(UserRole.PACKAGING_STAFF, UserRole.ADMIN)
+  @ApiOperation({ summary: 'Mã in trên nhãn kiện. Trả null khi nhóm chưa có vận đơn.' })
+  async shippingLabelCodes(@Param('groupId') groupId: string) {
+    return this.documentsService.shippingLabelCodes(groupId);
+  }
+
   @Get('shipping-label/:groupId')
   // 05/12/2026 — in vận đơn là việc của bên ĐÓNG GÓI (in và dán ngay khi niêm phong kiện);
   // Shipping Coordinator / Warehouse Staff không in nữa.

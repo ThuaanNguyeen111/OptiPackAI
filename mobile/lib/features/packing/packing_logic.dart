@@ -388,26 +388,30 @@ class ParcelBucket {
   return (multi: names.length >= 2 || anyShared, groups: groups);
 }
 
-/// Kiện gộp: món của từng đơn. Kiện 1 đơn trả rỗng.
-List<String> sharedOrderLines(Map<String, dynamic> parcel, List<Map<String, dynamic>> orders) {
-  if (!_isShared(parcel)) return const [];
-  final ids = _strings(parcel['orderIds']);
+/// SKU trong kiện theo từng đơn, kể cả kiện xếp tay chỉ có dữ liệu quét.
+List<String> parcelItemLines(Map<String, dynamic> parcel, List<Map<String, dynamic>> orders) {
+  final orderIds = _strings(parcel['orderIds']);
+  final ids = orderIds.isEmpty ? [pickString(parcel, ['orderId'])] : orderIds;
   final codes = parcel['platformOrderIds'];
+  final placements = rowsOf(parcel['placements']);
+  final itemsInParcel = placements.isEmpty ? rowsOf(parcel['scans']) : placements;
+  if (itemsInParcel.isEmpty) return const [];
   return [
     for (final (index, orderId) in ids.indexed)
       () {
         final order = orders.where((o) => o['orderId'] == orderId).firstOrNull;
         final counts = <String, int>{};
-        for (final p in rowsOf(parcel['placements'])) {
-          if (pickString(p, ['orderId'], pickString(parcel, ['orderId'])) != orderId) continue;
+        for (final p in itemsInParcel) {
+          if (pickString(p, ['orderId'], ids.length == 1 ? orderId : '') != orderId) continue;
           final sku = pickString(p, ['sku']);
           counts[sku] = (counts[sku] ?? 0) + 1;
         }
-        final fallback = codes is List && index < codes.length && codes[index] != null ? '${codes[index]}' : tail(orderId);
+        final fallback = codes is List && index < codes.length && codes[index] != null
+            ? '${codes[index]}'
+            : (ids.length == 1 ? pickString(parcel, ['platformOrderId']) : '');
         final code = pickString(order, ['platformOrderId'], fallback);
-        final name = pickString(order, ['recipientName']);
         final items = counts.entries.map((e) => '${e.key} ×${e.value}').join(', ');
-        return 'Đơn $code${name.isEmpty ? '' : ' · $name'} — ${items.isEmpty ? '—' : items}';
+        return '${code.isEmpty ? 'Đơn chưa rõ mã' : 'Đơn sàn $code'} · ${items.isEmpty ? '—' : items}';
       }(),
   ];
 }

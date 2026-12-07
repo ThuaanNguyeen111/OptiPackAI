@@ -1,5 +1,5 @@
 import { StatusBadge } from '../ui/StatusBadge'
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../../context/use-auth'
@@ -34,6 +34,9 @@ import {
   listOrderGroups,
 } from '../../api/order-groups.api'
 import { fetchMyProfile } from '../../api/users.api'
+import { getShippingLabelCodes, type ShippingLabelCodes } from '../../api/shipping.api'
+import { groupParcelItems } from '../../lib/parcel-item-lines'
+import { ParcelItemChecklist } from './ParcelItemChecklist'
 import {
   listPackagingMaterials,
   type PackagingMaterialStock,
@@ -57,7 +60,7 @@ import {
   parcelOrderCaption,
   parcelOrderHeading,
 } from '../../lib/parcel-order-display'
-import { MailerBadge, SharedParcelOrders } from './SharedParcelOrders'
+import { MailerBadge } from './SharedParcelOrders'
 import { RejectedPlanPanel } from './RejectedPlanPanel'
 import { missingReportLine } from '../../utils/missing-report'
 import {
@@ -91,7 +94,6 @@ import {
   DropdownMenuTrigger,
 } from '../ui/DropdownMenu'
 import { QueuePaginationBar } from '../ui/QueuePaginationBar'
-import { Packing3DBoxViewer } from './Packing3DBoxViewer'
 import { selectParcel } from '../../utils/packing-layout'
 import { PackingSessionPanel } from './PackingSessionPanel'
 import { PrintLabelCard } from './PrintLabelCard'
@@ -367,22 +369,34 @@ function boxViewerSub(plan: PackingPlan | null, parcelNo: number | null, vi: boo
     : `${String(count)} items · follow the steps in the 3D view`
 }
 
+const Packing3DBoxViewer = lazy(() =>
+  import('./Packing3DBoxViewer').then((module) => ({ default: module.Packing3DBoxViewer })),
+)
+
+const desktopQuery = '(min-width: 64rem)'
+function subscribeDesktop(onChange: () => void) {
+  const media = window.matchMedia(desktopQuery)
+  media.addEventListener('change', onChange)
+  return () => media.removeEventListener('change', onChange)
+}
+
 const noSubscribe = (): (() => void) => () => {}
 
 export function PackagingWorkbench() {
   const { locale } = usePortal()
   const { session } = useAuth()
   const vi = locale === 'vi'
+  const desktop = useSyncExternalStore(subscribeDesktop, () => window.matchMedia(desktopQuery).matches, () => false)
   const canAssign =
     session?.role === UserRole.PACKAGING_STAFF || session?.role === UserRole.ADMIN
-  // Khớp vai trò được phép ở `GET /documents/shipping-label/:groupId`.
-  const canPrintLabel = canAssign || session?.role === UserRole.WAREHOUSE_STAFF
 
   const [tab, setTab] = useState<QueueTab>('pending_approval')
   const [queueQuery, setQueueQuery] = useState('')
   const [tabBootstrapped, setTabBootstrapped] = useState(false)
   const [allGroups, setAllGroups] = useState<OrderGroup[]>([])
   const [listLoading, setListLoading] = useState(true)
+  const [packedLoading, setPackedLoading] = useState(true)
+  const listRequest = useRef(0)
   const [listError, setListError] = useState<string | null>(null)
 
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -404,7 +418,6 @@ export function PackagingWorkbench() {
   const [boxConfirm, setBoxConfirm] = useState<{
     code: string
     name: string
-    action: 'approve' | 'adjust'
   } | null>(null)
   const [actionBusy, setActionBusy] = useState(false)
   const { toast: pushToast } = useToast()
@@ -533,13 +546,16 @@ export function PackagingWorkbench() {
   }, [loadBlocked])
 
   const loadList = useCallback(async () => {
+    const request = ++listRequest.current
     setListLoading(true)
+    setPackedLoading(true)
     setListError(null)
     try {
       const packerId =
         session?.role === UserRole.PACKAGING_STAFF
           ? (await fetchMyProfile()).id
           : ''
+      if (request !== listRequest.current) return
       if (packerId) setMyUserId(packerId)
       const mineOnly =
         packerId && queueScope === 'mine' ? { assigned_packer_id: packerId } : {}
@@ -553,6 +569,12 @@ export function PackagingWorkbench() {
           lists.flat().sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
         )
         .catch((): OrderGroup[] => [])
+        .then((packed) => {
+          if (request === listRequest.current) {
+            setPackedGroups(packed)
+            setPackedLoading(false)
+          }
+        })
       let rows: OrderGroup[]
       if (packerId && queueScope === 'mine') {
         // Nhóm chưa có kế hoạch thì chưa có người đóng: lọc theo người sẽ làm các tab này luôn trống.
@@ -567,25 +589,32 @@ export function PackagingWorkbench() {
       } else {
         rows = await listOrderGroups({})
       }
+      if (request !== listRequest.current) return
       setAllGroups(rows)
-      setPackedGroups(await packedRequest)
-      const ids = rows.map((row) => row.id)
-      if (ids.length > 0) {
-        const listed = await listPackingPlanSummaries(ids).catch(() => [])
-        const next: Record<string, PackingPlanSummary> = {}
-        for (const item of listed) next[item.orderGroupId] = item
-        setSummaries(next)
-      } else {
-        setSummaries({})
+      setListLoading(false)
+
+      // Tóm tắt chỉ bổ sung thông tin cho thẻ, nên hàng đợi có thể hiển thị trước.
+      setSummaries({})
+      if (rows.length > 0) {
+        void listPackingPlanSummaries(rows.map((row) => row.id))
+          .then((items) => {
+            if (request === listRequest.current) {
+              setSummaries(Object.fromEntries(items.map((item) => [item.orderGroupId, item])))
+            }
+          })
+          .catch(() => undefined)
       }
+      await packedRequest
     } catch (err: unknown) {
+      if (request !== listRequest.current) return
       setListError(formatApiError(err))
       setAllGroups([])
       setPackedGroups([])
-    } finally {
       setListLoading(false)
+      setPackedLoading(false)
     }
-  }, [session, queueScope])
+  }, [session?.role, queueScope])
+  const queueLoading = tab === 'packed' ? packedLoading : listLoading
 
   const loadBoxStock = useCallback(async () => {
     try {
@@ -601,8 +630,11 @@ export function PackagingWorkbench() {
     const timer = window.setTimeout(() => {
       void loadList()
       void loadBoxStock()
-    }, 150)
-    return () => window.clearTimeout(timer)
+    }, 0)
+    return () => {
+      window.clearTimeout(timer)
+      listRequest.current += 1
+    }
   }, [loadList, loadBoxStock])
 
   useEffect(() => {
@@ -815,7 +847,7 @@ export function PackagingWorkbench() {
         .finally(() => {
           if (!cancelled) setDetailLoading(false)
         })
-    }, 250)
+    }, 0)
 
     return () => {
       cancelled = true
@@ -843,6 +875,27 @@ export function PackagingWorkbench() {
   const packOrders = (groupOrders?.id === selectedId ? groupOrders.orders : []).filter(
     (o) => o.status !== 'canceled',
   )
+  const labelGroupId = canAssign && tab === 'packed' && group?.id === selectedId && group.fulfillmentStatus === 'shipped'
+    ? group.id
+    : null
+  const [labelCodes, setLabelCodes] = useState<{
+    groupId: string
+    codes: ShippingLabelCodes | null
+    failed?: boolean
+  } | null>(null)
+  useEffect(() => {
+    if (!labelGroupId) return
+    let cancelled = false
+    void getShippingLabelCodes(labelGroupId)
+      .then((codes) => {
+        if (!cancelled) setLabelCodes({ groupId: labelGroupId, codes })
+      })
+      .catch(() => {
+        if (!cancelled) setLabelCodes({ groupId: labelGroupId, codes: null, failed: true })
+      })
+    return () => { cancelled = true }
+  }, [labelGroupId, group?.version])
+  const labels = labelCodes?.groupId === labelGroupId ? labelCodes : null
 
   function showToast(msg: string) {
     pushToast({ message: msg })
@@ -908,11 +961,6 @@ export function PackagingWorkbench() {
       )
       return
     }
-    const first = plan.parcels[0]
-    if (first) {
-      setBoxConfirm({ code: first.box.code, name: first.box.name, action: 'approve' })
-      return
-    }
     await submitApprove()
   }
 
@@ -922,15 +970,21 @@ export function PackagingWorkbench() {
     setActionBusy(true)
     setActionError(null)
     try {
-      await approvePackingPlan(
+      const next = await approvePackingPlan(
         group.id,
         plan.version,
         needsOverride ? overrideReason.trim() : undefined,
       )
-      // Không dùng toast: tab "Đang đóng gói" tự hiện thông báo kèm nút "Bắt đầu đóng" ngay tại chỗ.
+      const updatedGroup: OrderGroup = { ...group, fulfillmentStatus: 'approved_for_packing' }
+      setPlan(next)
+      setGroup(updatedGroup)
+      setAllGroups((rows) => rows.some((row) => row.id === group.id)
+        ? rows.map((row) => row.id === group.id ? updatedGroup : row)
+        : [...rows, updatedGroup])
+      setQueueQuery('')
+      setRevealId(group.id)
       setGuide3dActive(true)
       setPlanDialog(null)
-      await refreshAfterAction()
       setTab('approved_for_packing')
     } catch (err: unknown) {
       reloadPlanAfterConflict(err, {
@@ -987,7 +1041,7 @@ export function PackagingWorkbench() {
       )
       return
     }
-    setBoxConfirm({ code: chosen.code, name: chosen.name, action: 'adjust' })
+    setBoxConfirm({ code: chosen.code, name: chosen.name })
   }
 
   async function submitAdjust(): Promise<void> {
@@ -1173,8 +1227,10 @@ export function PackagingWorkbench() {
   })
   const canApprove =
     tab === 'pending_approval' &&
-    Boolean(plan) &&
-    group?.fulfillmentStatus === 'pending_approval'
+    plan?.status === 'ready' &&
+    plan.orderGroupId === selectedId &&
+    group?.id === selectedId &&
+    group.fulfillmentStatus === 'pending_approval'
   const isViewOnlyTab = tab === 'awaiting_packaging' || tab === 'blocked'
   const sessionListsItems =
     tab === 'approved_for_packing' &&
@@ -1271,7 +1327,10 @@ export function PackagingWorkbench() {
       {/* eslint-disable-next-line no-restricted-syntax -- tiêu đề ẩn cho trình đọc màn hình, trang này không có đầu trang */}
       <h1 className="sr-only">{vi ? 'Đóng gói' : 'Packing'}</h1>
       <div className="flex items-end gap-3 shadow-[inset_0_-1px_0_var(--ui-line)]">
-        <Tabs value={tab} onValueChange={(next) => setTab(next as typeof tab)} className="min-w-0 flex-1 gap-0">
+        <Tabs value={tab} onValueChange={(next) => {
+          setTabBootstrapped(true)
+          setTab(next as typeof tab)
+        }} className="min-w-0 flex-1 gap-0">
           <TabsList className="gap-3 shadow-none *:text-xs 2xl:gap-5 2xl:*:text-sm" aria-label={vi ? 'Hàng đợi đóng gói' : 'Packing queues'}>
             {queueTabs.map(([key, label, count, viewOnly]) => (
               <TabsTrigger key={key} value={key} count={count}>
@@ -1339,7 +1398,7 @@ export function PackagingWorkbench() {
             <span className="pack-bench-count">{String(visibleGroups.length)}</span>
           </div>
           <div className="pack-bench-scroll">
-            {listLoading ? (
+            {queueLoading ? (
               <LoadingSkeleton label={vi ? 'Đang tải…' : 'Loading…'} rows={5} className="p-3" />
             ) : listError ? (
               <p className="p-3 text-sm text-danger">{listError}</p>
@@ -1454,7 +1513,7 @@ export function PackagingWorkbench() {
               </ul>
             )}
           </div>
-          {!listLoading && !listError && visibleGroups.length > 0 ? (
+          {!queueLoading && !listError && visibleGroups.length > 0 ? (
             <QueuePaginationBar
               vi={vi}
               variant="pack"
@@ -1712,9 +1771,8 @@ export function PackagingWorkbench() {
                 </div>
               ) : null}
 
-              {(group.fulfillmentStatus === 'packed' || group.fulfillmentStatus === 'shipped') &&
-              canPrintLabel ? (
-                <PrintLabelCard key={group.id} groupId={group.id} vi={vi} />
+              {tab === 'packed' && canAssign ? (
+                <PrintLabelCard key={group.id} groupId={group.id} vi={vi} ready={group.fulfillmentStatus === 'shipped'} />
               ) : null}
 
               {tab === 'awaiting_packaging' ? (
@@ -1853,7 +1911,9 @@ export function PackagingWorkbench() {
               ) : null}
 
               {/* Đang đóng thì danh sách trong thẻ kiện đã liệt kê đủ hàng — không lặp lại. */}
-              {packOrders.length > 0 && !sessionListsItems ? (
+              {packOrders.length > 0 && !sessionListsItems &&
+              !(tab === 'packed' && plan && plan.parcels.length > 0 &&
+                plan.parcels.every((parcel) => groupParcelItems(parcel, plan.orders).length > 0)) ? (
                 <section aria-labelledby="pack-items-head">
                   <h3 id="pack-items-head" className="text-sm font-semibold text-ink">
                     {tab === 'packed' ? (vi ? 'Hàng đã đóng' : 'Packed items') : vi ? 'Hàng cần đóng' : 'Items to pack'}{' '}
@@ -2043,7 +2103,23 @@ export function PackagingWorkbench() {
                                     ? ` · ${formatCurrency(parcel.shippingCostVnd)}`
                                     : ''}
                                 </p>
-                                <SharedParcelOrders parcel={parcel} orders={plan.orders} vi={vi} />
+                                {!sessionListsItems ? (
+                                  <div className="mt-2 space-y-1">
+                                    {canAssign ? (
+                                      <p className="text-xs text-ink-muted">
+                                        {vi ? 'Mã vận đơn' : 'Tracking code'} ·{' '}
+                                        {labels?.codes?.parcels.find((row) => row.parcelNo === parcel.parcelNo)?.trackingCode ??
+                                          labels?.codes?.trackingCode ??
+                                          (labels?.failed
+                                            ? (vi ? 'Chưa tải được mã' : 'Could not load code')
+                                            : labelGroupId && !labels
+                                              ? (vi ? 'Đang tải mã' : 'Loading code')
+                                              : (vi ? 'Chờ tạo vận đơn' : 'Waiting for shipment'))}
+                                      </p>
+                                    ) : null}
+                                    <ParcelItemChecklist blocks={groupParcelItems(parcel, plan.orders)} vi={vi} showScanProgress={false} />
+                                  </div>
+                                ) : null}
                                 <MaterialTags materials={parcel.materials} />
                               </li>
                             )
@@ -2160,17 +2236,19 @@ export function PackagingWorkbench() {
                     ? 'Xem trước 3D'
                     : '3D preview'}
               </p>
-              <Packing3DBoxViewer
-                plan={plan}
-                parcelNo={parcelNo}
-                onParcelChange={setParcelNo}
-                stepIndex={guideStepIndex}
-                onStepIndexChange={setGuideStepIndex}
-                autoRotate={
-                  guide3dActive || tab === 'approved_for_packing'
-                }
-                onOpenDetail={() => setGuideDetailOpen(true)}
-              />
+              {!desktop && guideParcel ? (
+                <Suspense fallback={<LoadingSkeleton label={vi ? 'Đang tải 3D…' : 'Loading 3D…'} rows={2} />}>
+                  <Packing3DBoxViewer
+                    plan={plan}
+                    parcelNo={parcelNo}
+                    onParcelChange={setParcelNo}
+                    stepIndex={guideStepIndex}
+                    onStepIndexChange={setGuideStepIndex}
+                    autoRotate={guide3dActive || tab === 'approved_for_packing'}
+                    onOpenDetail={() => setGuideDetailOpen(true)}
+                  />
+                </Suspense>
+              ) : null}
               <MaterialTags materials={selectParcel(plan, parcelNo)?.materials ?? []} />
               <BoxComparisonTable
                 comparison={selectParcel(plan, parcelNo)?.boxComparison}
@@ -2207,7 +2285,7 @@ export function PackagingWorkbench() {
                   } else void onApprove()
                 }}
               >
-                {vi ? 'Chấp nhận thực hiện' : 'Accept & follow guide'}
+                {vi ? 'Bắt đầu đóng gói' : 'Start packing'}
               </Button>
             </div>
           ) : null}
@@ -2230,19 +2308,21 @@ export function PackagingWorkbench() {
           </div>
           {/* 3D ghim trên, danh sách bước cuộn riêng bên dưới: tự cuộn theo bước đang phát không đẩy 3D ra khỏi màn hình. */}
           <div className="flex min-h-0 flex-1 flex-col px-3 pt-3">
-            <Packing3DBoxViewer
-              showCaption={false}
-              plan={plan}
-              parcelNo={parcelNo}
-              onParcelChange={setParcelNo}
-                stepIndex={guideStepIndex}
-                onStepIndexChange={setGuideStepIndex}
-              autoRotate={
-                guide3dActive || tab === 'approved_for_packing'
-              }
-              className="pack-viewer relative w-full shrink-0 select-none overflow-hidden rounded-lg border border-line-strong bg-stage-3d"
-              onOpenDetail={() => setGuideDetailOpen(true)}
-            />
+            {desktop && guideParcel ? (
+              <Suspense fallback={<LoadingSkeleton label={vi ? 'Đang tải 3D…' : 'Loading 3D…'} rows={2} />}>
+                <Packing3DBoxViewer
+                  showCaption={false}
+                  plan={plan}
+                  parcelNo={parcelNo}
+                  onParcelChange={setParcelNo}
+                  stepIndex={guideStepIndex}
+                  onStepIndexChange={setGuideStepIndex}
+                  autoRotate={guide3dActive || tab === 'approved_for_packing'}
+                  className="pack-viewer relative w-full shrink-0 select-none overflow-hidden rounded-lg border border-line-strong bg-stage-3d"
+                  onOpenDetail={() => setGuideDetailOpen(true)}
+                />
+              </Suspense>
+            ) : null}
             {plan && plan.parcels.length > 0 ? (
               <div className="mt-2.5 mb-2 flex shrink-0 items-center gap-2 shadow-[inset_0_-1px_0_var(--ui-line)]">
                 <Tabs value={asideTab} onValueChange={(next) => setAsideTab(next as typeof asideTab)} className="min-w-0 flex-1 gap-0">
@@ -2350,16 +2430,18 @@ export function PackagingWorkbench() {
               </div>
               <div className="grid min-h-0 flex-1 lg:grid-cols-[minmax(0,1.6fr)_22rem]">
                 <div className="min-h-0 bg-surface-sunken p-3">
-                  <Packing3DBoxViewer
-                    plan={plan}
-                    parcelNo={parcelNo}
-                    onParcelChange={setParcelNo}
-                stepIndex={guideStepIndex}
-                onStepIndexChange={setGuideStepIndex}
-                    autoRotate={guide3dActive || tab === 'approved_for_packing'}
-                    showCaption={false}
-                    className="relative h-full min-h-[280px] w-full select-none overflow-hidden rounded-lg border border-line-strong bg-stage-3d"
-                  />
+                  <Suspense fallback={<LoadingSkeleton label={vi ? 'Đang tải 3D…' : 'Loading 3D…'} rows={2} />}>
+                    <Packing3DBoxViewer
+                      plan={plan}
+                      parcelNo={parcelNo}
+                      onParcelChange={setParcelNo}
+                      stepIndex={guideStepIndex}
+                      onStepIndexChange={setGuideStepIndex}
+                      autoRotate={guide3dActive || tab === 'approved_for_packing'}
+                      showCaption={false}
+                      className="relative h-full min-h-[280px] w-full select-none overflow-hidden rounded-lg border border-line-strong bg-stage-3d"
+                    />
+                  </Suspense>
                 </div>
                 <aside data-guide-scroll className="min-h-0 overflow-y-auto border-t border-line p-5 lg:border-t-0 lg:border-l">
                   <p className="text-xs font-semibold tracking-wide text-ink-muted uppercase">
@@ -2410,7 +2492,7 @@ export function PackagingWorkbench() {
             </Button>
             {planDialog === 'approve' ? (
               <Button loading={actionBusy} onClick={() => void onApprove()}>
-                {vi ? 'Chấp nhận thực hiện' : 'Accept & follow guide'}
+                {vi ? 'Bắt đầu đóng gói' : 'Start packing'}
               </Button>
             ) : (
               <Button loading={actionBusy} onClick={() => void onAdjust()}>
@@ -2550,10 +2632,8 @@ export function PackagingWorkbench() {
           if (!actionBusy) setBoxConfirm(null)
         }}
         onConfirm={() => {
-          const action = boxConfirm?.action
           setBoxConfirm(null)
-          if (action === 'approve') void submitApprove()
-          else if (action === 'adjust') void submitAdjust()
+          void submitAdjust()
         }}
       />
 

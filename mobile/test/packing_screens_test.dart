@@ -350,10 +350,9 @@ void main() {
       await _scrollTo(tester, find.text('Cách chấm điểm'));
       expect(find.text('Không dùng được (1)'), findsOneWidget);
 
-      await tester.tap(find.widgetWithText(FilledButton, 'Chấp nhận thực hiện'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Bắt đầu đóng gói'));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, 'Xác nhận'));
-      await tester.pumpAndSettle();
+      expect(find.text('Xác nhận thùng'), findsNothing);
       expect(_lastPost(api, '/approve').$2, {'expected_version': 3});
     });
 

@@ -100,27 +100,28 @@ class _PackingQueueScreenState extends ConsumerState<PackingQueueScreen> {
       } else {
         rows = await _api.listGroups();
       }
-      var summaries = <String, Map<String, dynamic>>{};
-      var withInfo = rows;
-      try {
-        final res = await _api.summaries([for (final r in rows) pickString(r, ['id'])]);
-        summaries = res.plans;
-        withInfo = [
-          for (final r in rows) {...r, 'queueInfo': ?res.groups[pickString(r, ['id'])]},
-        ];
-      } on ApiException {
-        // Không có tóm tắt thì chỉ thiếu số kiện trên thẻ.
-      }
       if (!mounted || request != _request) return;
       setState(() {
-        _all = withInfo;
-        _summaries = summaries;
+        _all = rows;
+        _summaries = const {};
         _loading = false;
         if (!_tabChosen) {
           _tab = initialTab(rows);
           _tabChosen = true;
         }
       });
+      try {
+        final res = await _api.summaries([for (final r in rows) pickString(r, ['id'])]);
+        if (!mounted || request != _request) return;
+        setState(() {
+          _summaries = res.plans;
+          _all = [
+            for (final r in rows) {...r, 'queueInfo': ?res.groups[pickString(r, ['id'])]},
+          ];
+        });
+      } on ApiException {
+        // Tóm tắt chỉ bổ sung thông tin cho thẻ hàng đợi.
+      }
     } catch (e) {
       if (!mounted || request != _request) return;
       setState(() {

@@ -440,7 +440,7 @@ class _PackingSessionPanelState extends ConsumerState<PackingSessionPanel> {
               ),
             )
           else ...[
-            ...sharedOrderWidgets(parcel, widget.plan),
+            ...parcelItemWidgets(parcel, widget.plan),
             if (pending && boxOf(parcel)['cutFromInnerHeightMm'] != null)
               Padding(
                 padding: const EdgeInsets.only(top: 8),

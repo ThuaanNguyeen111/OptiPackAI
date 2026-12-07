@@ -76,9 +76,9 @@ class Choice<T> extends StatelessWidget {
       );
 }
 
-/// Kiện gộp nhiều đơn: liệt kê món từng đơn.
-List<Widget> sharedOrderWidgets(Map<String, dynamic> parcel, Map<String, dynamic> plan) => [
-      for (final line in sharedOrderLines(parcel, rowsOf(plan['orders'])))
+/// Liệt kê món theo đơn sàn trong mỗi kiện.
+List<Widget> parcelItemWidgets(Map<String, dynamic> parcel, Map<String, dynamic> plan) => [
+      for (final line in parcelItemLines(parcel, rowsOf(plan['orders'])))
         Padding(padding: const EdgeInsets.only(top: 4), child: Text(line, style: const TextStyle(fontSize: 12.5))),
     ];
 
@@ -155,13 +155,19 @@ class PackItemsList extends StatelessWidget {
 
 /// Các kiện của kế hoạch, nhóm theo đơn khi có nhiều người nhận.
 class PlanParcelList extends StatelessWidget {
-  const PlanParcelList({super.key, required this.plan});
+  const PlanParcelList({super.key, required this.plan, this.labelCodes, required this.labelStatus});
 
   final Map<String, dynamic> plan;
+  final Map<String, dynamic>? labelCodes;
+  final String? labelStatus;
 
   @override
   Widget build(BuildContext context) {
     final layout = groupParcelsByOrder(parcelsOf(plan));
+    final codesByParcel = {
+      for (final row in rowsOf(labelCodes?['parcels'])) pickInt(row, ['parcelNo']): pickString(row, ['trackingCode']),
+    };
+    final sharedCode = pickString(labelCodes, ['trackingCode'], labelStatus ?? '');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -192,7 +198,9 @@ class PlanParcelList extends StatelessWidget {
                         '${parcel['shippingCostVnd'] is num ? ' · ${formatVnd(parcel['shippingCostVnd'] as num)}' : ''}',
                         style: subtle(),
                       ),
-                      ...sharedOrderWidgets(parcel, plan),
+                      if (labelStatus != null)
+                        Text('Mã vận đơn · ${codesByParcel[parcelNoOf(parcel)] ?? sharedCode}', style: subtle()),
+                      ...parcelItemWidgets(parcel, plan),
                       MaterialTags(materials: rowsOf(parcel['materials'])),
                     ],
                   ),

@@ -8,7 +8,7 @@ import { Button } from '../ui/Button'
 const NO_SHIPMENT_CODE = 'DOC_SHIPMENT_NOT_FOUND'
 
 /** Nhóm đã đóng gói: in nhãn vận đơn để dán lên từng kiện. */
-export function PrintLabelCard({ groupId, vi }: { groupId: string; vi: boolean }) {
+export function PrintLabelCard({ groupId, vi, ready }: { groupId: string; vi: boolean; ready: boolean }) {
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
 
@@ -36,10 +36,12 @@ export function PrintLabelCard({ groupId, vi }: { groupId: string; vi: boolean }
         <div className="min-w-0">
           <p className="text-sm font-semibold text-ink">{vi ? 'Nhãn vận đơn' : 'Shipping label'}</p>
           <p className="text-xs text-ink-muted">
-            {vi ? 'Mỗi kiện một nhãn. In được khi đã có vận đơn.' : 'One label per parcel. Needs a shipment.'}
+            {ready
+              ? (vi ? 'Mã vận đơn có trên mã vạch và QR của từng nhãn kiện.' : 'Find the tracking code on the barcode and QR of each parcel label.')
+              : (vi ? 'Chờ điều phối tạo vận đơn để in nhãn.' : 'The coordinator must create the shipment before the labels can be printed.')}
           </p>
         </div>
-        <Button icon={<Printer />} loading={busy} onClick={() => void print()}>
+        <Button icon={<Printer />} disabled={!ready} loading={busy} onClick={() => void print()}>
           {vi ? 'In vận đơn' : 'Print label'}
         </Button>
       </div>
