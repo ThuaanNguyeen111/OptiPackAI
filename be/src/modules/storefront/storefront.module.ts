@@ -30,7 +30,7 @@ import { StorefrontImagesController } from './storefront-images.controller';
 import { Category, CategorySchema } from '../categories/schemas/category.schema';
 import { Color, ColorSchema } from '../master-skus/schemas/color.schema';
 import { DEFAULT_STORE_CODE } from './store-context';
-import { StoreDatabaseInitializer, storeModel, storeProviders } from './store-database';
+import { StoreCollectionsInitializer, storeModel, storeProviders } from './store-collections';
 
 @Module({
   imports: [ConfigModule, JwtModule.register({}), CarriersModule /* 01/12/2026 — báo giá hỏa tốc Ahamove */, MongooseModule.forFeature([
@@ -41,8 +41,8 @@ import { StoreDatabaseInitializer, storeModel, storeProviders } from './store-da
   ])],
   controllers: [StorefrontController, CustomerAuthController, StorefrontAdminAuthController, StorefrontAdminController, StorefrontAdminCategoriesController, StorefrontImagesController, StorefrontAdminExpressController],
   providers: [CatalogService, CustomerAuthService, CustomerJwtStrategy, StorefrontOrdersService, StorefrontReturnsService, StorefrontCartService, AurelleWebhookPublisher, StorefrontAdminAuthService, StorefrontAdminGuard, StorefrontAdminOriginGuard, StorefrontAdminService, StorefrontExpressService,
-    ...storeProviders, StoreDatabaseInitializer,
-    // Dữ liệu mẫu chỉ nạp cho AURELLE lúc khởi động (không có request) → nhận model database chính.
+    ...storeProviders, StoreCollectionsInitializer,
+    // Dữ liệu mẫu chỉ nạp cho AURELLE lúc khởi động (không có request) → nhận model của AURELLE.
     {
       provide: StorefrontSeedService,
       inject: [getConnectionToken()],

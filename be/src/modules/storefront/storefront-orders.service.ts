@@ -30,7 +30,7 @@ import { AurelleWebhookPublisher } from './aurelle-webhook.publisher';
 import { toOpenApiStatus } from './aurelle-open-api.mapper';
 import { STOREFRONT_RETURN_LABELS } from './aurelle-return-api';
 import { DEFAULT_STORE_CODE } from './store-context';
-import { InjectStoreCode } from './store-database';
+import { InjectStoreCode } from './store-collections';
 import { nextPublicOrderId, type CounterCollection } from './storefront-counter.util';
 import { calculateOrderTotal } from './storefront-pricing';
 import { sellableQuantity } from './storefront-stock.util';

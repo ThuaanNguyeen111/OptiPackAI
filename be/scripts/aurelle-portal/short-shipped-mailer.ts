@@ -1,6 +1,7 @@
 import * as nodemailer from 'nodemailer';
 import type { Transporter } from 'nodemailer';
-import type { Connection, Types } from 'mongoose';
+import type { Types } from 'mongoose';
+import type { StoreDb } from '../../src/modules/storefront/store-collections';
 import { buildBackorderEmail, buildShortShippedEmail } from '../../src/modules/storefront/aurelle-short-shipped-mail';
 
 /**
@@ -44,7 +45,7 @@ interface OrderMailContext {
   orderUrl: string;
 }
 
-async function loadContext(conn: Connection, publicOrderId: number): Promise<OrderMailContext | null> {
+async function loadContext(conn: StoreDb, publicOrderId: number): Promise<OrderMailContext | null> {
   const mailer = getTransporter();
   if (!mailer) {
     console.warn('[AURELLE] Chưa cấu hình MAIL_* — bỏ qua email cho khách.');
@@ -74,7 +75,7 @@ async function send(ctx: OrderMailContext, mail: { subject: string; html: string
   await ctx.mailer.sendMail({ from: `"${fromName}" <${fromAddress}>`, to: ctx.to, ...mail });
 }
 
-export async function sendShortShippedEmail(conn: Connection, publicOrderId: number): Promise<void> {
+export async function sendShortShippedEmail(conn: StoreDb, publicOrderId: number): Promise<void> {
   try {
     const ctx = await loadContext(conn, publicOrderId);
     if (!ctx) return;
@@ -106,7 +107,7 @@ export async function sendShortShippedEmail(conn: Connection, publicOrderId: num
 }
 
 /** 27/11/2026 — đơn đang chờ shop bổ sung hàng (kho lấy lại mà tồn không đủ). */
-export async function sendBackorderEmail(conn: Connection, publicOrderId: number): Promise<void> {
+export async function sendBackorderEmail(conn: StoreDb, publicOrderId: number): Promise<void> {
   try {
     const ctx = await loadContext(conn, publicOrderId);
     if (!ctx) return;

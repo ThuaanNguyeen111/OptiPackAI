@@ -1,4 +1,4 @@
-import mongoose, { type Connection } from 'mongoose';
+import mongoose from 'mongoose';
 import {
   toOpenApiOrder,
   toOpenApiOrderItems,
@@ -35,7 +35,7 @@ import type {
   LazadaOrderRaw,
 } from '../../src/modules/marketplace-integration/adapters/lazada-protocol.client';
 import { sendBackorderEmail, sendShortShippedEmail } from './short-shipped-mailer';
-import { storeConnection } from '../../src/modules/storefront/store-database';
+import { storeDb, type StoreDb } from '../../src/modules/storefront/store-collections';
 import { MOCK_STORE_CODE } from './mock-store';
 
 /**
@@ -53,14 +53,14 @@ import { MOCK_STORE_CODE } from './mock-store';
 
 type Doc = Record<string, unknown> & { _id: mongoose.Types.ObjectId };
 
-let connection: Connection | null = null;
+let connection: StoreDb | null = null;
 
 export async function connectStorefrontStore(uri: string): Promise<void> {
-  // Mỗi tiến trình mock là Open API của MỘT shop, đọc đúng database của shop đó (store-database.ts).
-  connection = storeConnection(await mongoose.createConnection(uri).asPromise(), MOCK_STORE_CODE);
+  // Mỗi tiến trình mock là Open API của MỘT shop, đọc đúng collection của shop đó (store-collections.ts).
+  connection = storeDb(await mongoose.createConnection(uri).asPromise(), MOCK_STORE_CODE);
 }
 
-function db(): Connection {
+function db(): StoreDb {
   if (!connection) throw new Error('Chưa kết nối MongoDB cho mock AURELLE.');
   return connection;
 }

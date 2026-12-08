@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
 import { createHmac, randomUUID } from 'crypto';
 import { DEFAULT_STORE_CODE } from './store-context';
-import { InjectStoreCode } from './store-database';
+import { InjectStoreCode } from './store-collections';
 
 interface AurelleWebhookConfig {
   url: string;

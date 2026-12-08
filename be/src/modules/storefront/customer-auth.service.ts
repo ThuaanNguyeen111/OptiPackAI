@@ -7,7 +7,7 @@ import * as bcrypt from 'bcrypt';
 import { Model } from 'mongoose';
 import { requireEnv } from '../../common/utils/env.util';
 import { Customer, CustomerDocument } from './schemas/storefront.schema';
-import { InjectStoreCode } from './store-database';
+import { InjectStoreCode } from './store-collections';
 import { LoginCustomerDto, RegisterCustomerDto } from './dto/storefront.dto';
 
 @Injectable()

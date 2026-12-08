@@ -15,8 +15,9 @@ import {
 import { DEFAULT_STORE_CODE, requireStoreCode, storeCodes } from './store-context';
 
 /**
- * 08/12/2026 (AOFP-392) — mỗi shop một database, chung một bản logic. AURELLE ở database chính như
- * cũ; shop khác ở `<database chính>_<mã shop>` (VD optipackai_chophien) trên cùng cụm MongoDB.
+ * 08/12/2026 (AOFP-392) — mỗi shop một bộ collection trong cùng database, chung một bản logic.
+ * AURELLE giữ tên cũ (storefront_products, customers…); shop khác mang tiền tố mã shop
+ * (chophien_products, chophien_customers…).
  * Model storefront được cấp THEO REQUEST (header x-store-code) nên service không cần biết mình
  * đang phục vụ shop nào và không thể đọc nhầm dữ liệu shop khác.
  */
@@ -34,14 +35,26 @@ const STORE_SCHEMAS = new Map<string, Schema>([
   [StorefrontSetting.name, StorefrontSettingSchema],
 ]);
 
-/** Dùng chung cho BE, mock Open API và script nạp dữ liệu. */
-export function storeConnection(connection: Connection, store: string): Connection {
-  return store === DEFAULT_STORE_CODE ? connection : connection.useDb(`${connection.name}_${store}`, { useCache: true });
+/** Tên collection của shop, tính từ tên collection AURELLE. */
+export function storeCollectionName(store: string, name: string): string {
+  return store === DEFAULT_STORE_CODE ? name : `${store}_${name.replace(/^storefront_/, '')}`;
+}
+
+export type StoreDb = Pick<Connection, 'collection'>;
+
+/** Cho mock Open API và script đọc thẳng collection: gọi bằng tên AURELLE, nhận collection của shop. */
+export function storeDb(connection: Connection, store: string): StoreDb {
+  return { collection: (name, options) => connection.collection(storeCollectionName(store, name), options) };
 }
 
 export function storeModel<T>(connection: Connection, store: string, name: string): Model<T> {
-  const db = storeConnection(connection, store);
-  return (db.models[name] ?? db.model(name, STORE_SCHEMAS.get(name))) as unknown as Model<T>;
+  const schema = STORE_SCHEMAS.get(name);
+  if (!schema) throw new Error(`Model ${name} không thuộc storefront.`);
+  // Hai shop chung kết nối nên tên model phải khác nhau, nếu không shop sau nhận nhầm model AURELLE.
+  const modelName = store === DEFAULT_STORE_CODE ? name : `${store}:${name}`;
+  const model = connection.models[modelName]
+    ?? connection.model(modelName, schema, storeCollectionName(store, String(schema.get('collection'))));
+  return model as unknown as Model<T>;
 }
 
 export const storeProviders: Provider[] = [
@@ -58,17 +71,17 @@ export const InjectStoreCode = (): ParameterDecorator & PropertyDecorator => Inj
 
 /** Tạo sẵn collection + index của mọi shop lúc khởi động, không đợi request đầu tiên. */
 @Injectable()
-export class StoreDatabaseInitializer implements OnModuleInit {
-  private readonly logger = new Logger(StoreDatabaseInitializer.name);
+export class StoreCollectionsInitializer implements OnModuleInit {
+  private readonly logger = new Logger(StoreCollectionsInitializer.name);
 
   constructor(@InjectConnection() private readonly connection: Connection) {}
 
   async onModuleInit(): Promise<void> {
     for (const store of storeCodes()) {
       const ready = Promise.all([...STORE_SCHEMAS.keys()].map((name) => storeModel(this.connection, store, name).init()));
-      // Database của một shop lỗi (VD tài khoản Mongo thiếu quyền) không được kéo sập cả OptiPack.
+      // Collection của một shop lỗi (VD index trùng dữ liệu) không được kéo sập cả OptiPack.
       await ready.catch((error: unknown) => {
-        this.logger.error(`Không chuẩn bị được database shop ${store}: ${error instanceof Error ? error.message : String(error)}`);
+        this.logger.error(`Không chuẩn bị được collection của shop ${store}: ${error instanceof Error ? error.message : String(error)}`);
       });
     }
   }

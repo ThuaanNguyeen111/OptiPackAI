@@ -22,7 +22,7 @@ export class CustomerJwtStrategy extends PassportStrategy(Strategy, 'customer-jw
     // Token cũ (trước AOFP-392) không có `store` = AURELLE. Token shop này không dùng được ở shop khác.
     const store = storeCodeOf(request);
     if (!store || (payload.store ?? DEFAULT_STORE_CODE) !== store) throw new UnauthorizedException();
-    // Strategy của passport là singleton, còn CustomerAuthService gắn với database của request.
+    // Strategy của passport là singleton, còn CustomerAuthService gắn với shop của request.
     const auth = await this.moduleRef.resolve(CustomerAuthService, ContextIdFactory.getByRequest(request));
     const customer = await auth.findById(payload.sub);
     return { customerId: customer.id, email: customer.email };

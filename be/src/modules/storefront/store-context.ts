@@ -4,7 +4,7 @@ import { BadRequestException, createParamDecorator, type ExecutionContext } from
  * 03/12/2026 (AOFP-392) — một module storefront phục vụ nhiều shop. Mỗi web bán hàng gửi
  * header `x-store-code`; thiếu header = AURELLE (web cũ không phải sửa). Shop được phép lấy từ
  * `STOREFRONT_STORE_CODES` (danh sách cách nhau dấu phẩy), AURELLE luôn có. Dữ liệu mỗi shop ở
- * một database riêng (store-database.ts).
+ * một bộ collection riêng (store-collections.ts).
  */
 export const DEFAULT_STORE_CODE = 'aurelle';
 export const STORE_HEADER = 'x-store-code';

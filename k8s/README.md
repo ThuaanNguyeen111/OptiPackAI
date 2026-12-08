@@ -201,8 +201,8 @@ Chứng chỉ cấp cho `*.optipack.io.vn` thì đã phủ sẵn. Nếu chứng 
 Trình duyệt sẽ mở `https://chophien-api.optipack.io.vn/oauth/authorize`, sau đó quay về
 `https://api.optipack.io.vn/marketplace/chophien/callback`.
 
-Dữ liệu: Chợ Phiên có database riêng `<database trong MONGODB_URI>_chophien` trên cùng cụm Atlas, backend tự
-tạo khi khởi động. Tài khoản Mongo phải có quyền đọc/ghi database đó. Dữ liệu AURELLE không phải migrate.
+Dữ liệu: Chợ Phiên nằm cùng database với OptiPack và AURELLE, ở các collection `chophien_*` (`chophien_products`,
+`chophien_orders`, `chophien_customers`…). Backend tự tạo khi khởi động. Dữ liệu AURELLE không phải migrate.
 Nạp hàng mẫu (chạy tay một lần): `be/scripts/seed-chophien-catalog.ts --apply`.
 
 ---

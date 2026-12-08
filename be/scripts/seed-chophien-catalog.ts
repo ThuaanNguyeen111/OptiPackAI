@@ -1,19 +1,19 @@
 import assert from 'node:assert/strict';
 import mongoose, { type Types } from 'mongoose';
-import { storeConnection } from '../src/modules/storefront/store-database';
+import { storeCollectionName, storeDb } from '../src/modules/storefront/store-collections';
 
 /**
  * ===================================================================
  * AOFP-393 (03/12/2026) — nạp catalog Chợ Phiên từ hàng AURELLE (CHUNG seller SKU).
  * ===================================================================
- * Chép 12 sản phẩm đang bán chạy nhất của AURELLE (+ danh mục, biến thể, tồn, ảnh) sang DATABASE
- * RIÊNG của Chợ Phiên (`<database chính>_chophien`), chỉ ĐỌC dữ liệu AURELLE. Cùng SKU biến thể để OptiPack nối về cùng SKU nội bộ → đơn hai sàn gộp được.
+ * Chép 12 sản phẩm đang bán chạy nhất của AURELLE (+ danh mục, biến thể, tồn, ảnh) sang các
+ * collection `chophien_*` (cùng database), chỉ ĐỌC dữ liệu AURELLE. Cùng SKU biến thể để OptiPack nối về cùng SKU nội bộ → đơn hai sàn gộp được.
  * Giá riêng của sàn: giá Chợ Phiên = 85% giá AURELLE (làm tròn xuống nghìn), giá gốc gạch ngang
  * = giá AURELLE. Chạy lại an toàn: chỉ tạo phần còn thiếu, không ghi đè giá/tồn Admin đã sửa.
  *
  * Chạy:  npx ts-node -r dotenv/config scripts/seed-chophien-catalog.ts           (chạy thử)
  *        npx ts-node -r dotenv/config scripts/seed-chophien-catalog.ts --apply   (ghi thật)
- * Hoàn tác (khi shop chưa có đơn): xoá database `<database chính>_chophien`.
+ * Hoàn tác (khi shop chưa có đơn): xoá các collection `chophien_*`.
  * ===================================================================
  */
 
@@ -23,6 +23,7 @@ const PRODUCT_COUNT = 12;
 export const dealPrice = (price: number): number => Math.max(1000, Math.floor((price * 0.85) / 1000) * 1000);
 
 function selfCheck(): void {
+  assert.equal(storeCollectionName(TARGET, 'storefront_products'), 'chophien_products');
   assert.equal(dealPrice(459000), 390000);
   assert.equal(dealPrice(100000), 85000);
   assert.equal(dealPrice(500), 1000);
@@ -42,8 +43,7 @@ async function main(): Promise<void> {
   if (!uri) throw new Error('Thiếu MONGODB_URI');
   await mongoose.connect(uri);
   const source = mongoose.connection;
-  const target = storeConnection(source, TARGET);
-  assert.notEqual(source.name, target.name);
+  const target = storeDb(source, TARGET);
   const from = (name: string) => source.collection<Doc>(name);
   const to = (name: string) => target.collection<Doc>(name);
   const categories = to('storefront_categories');
@@ -76,7 +76,7 @@ async function main(): Promise<void> {
   }
   // Ảnh Admin tải lên nằm trong DB (/storefront/images/<id>): chép theo, giữ nguyên _id nên link không đổi.
   const imageIds = [...new Set([...JSON.stringify([picked, pickedVariants, sourceCategories]).matchAll(/storefront\/images\/([0-9a-f]{24})/g)].map((m) => String(m[1])))];
-  console.log(`Ảnh: ${String(imageIds.length)} | ${source.name} → ${target.name}`);
+  console.log(`Ảnh: ${String(imageIds.length)} | ${source.name}: storefront_* → ${TARGET}_*`);
   if (!apply) { await mongoose.disconnect(); return; }
 
   for (const id of imageIds) {
