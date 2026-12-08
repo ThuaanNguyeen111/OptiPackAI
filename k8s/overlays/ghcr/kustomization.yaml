@@ -54,7 +54,7 @@ patches:
       metadata:
         name: optipackai-be-config
       data:
-        CORS_ORIGIN: 'https://optipack.io.vn,https://shop.optipack.io.vn,https://chophien.optipack.io.vn'
+        CORS_ORIGIN: 'https://optipack.io.vn,https://shop.optipack.io.vn,https://store.optipack.io.vn'
         # Chợ Phiên: trình duyệt mở trang cấp quyền ở domain mock, rồi quay về be.
-        CHOPHIEN_AUTH_PAGE_BASE_URL: 'https://chophien-api.optipack.io.vn'
+        CHOPHIEN_AUTH_PAGE_BASE_URL: 'https://chophien.optipack.io.vn'
         CHOPHIEN_REDIRECT_URI: 'https://api.optipack.io.vn/marketplace/chophien/callback'

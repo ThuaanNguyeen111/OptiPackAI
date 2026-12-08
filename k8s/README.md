@@ -147,7 +147,7 @@ kubectl -n ingress-nginx rollout status deploy/ingress-nginx-controller
 Thêm vào `C:\Windows\System32\drivers\etc\hosts` (mở Notepad bằng quyền Administrator):
 
 ```
-127.0.0.1 app.optipackai.local api.optipackai.local shop.optipackai.local chophien.optipackai.local
+127.0.0.1 app.optipackai.local api.optipackai.local shop.optipackai.local store.optipackai.local
 ```
 
 → `http://app.optipackai.local`, `http://api.optipackai.local`, `http://shop.optipackai.local`.
@@ -191,14 +191,14 @@ Không cần ghi các biến này vào `be.env`. Nếu có ghi, ConfigMap vẫn 
 
 | Host | Trỏ tới | Dùng cho |
 |---|---|---|
-| `chophien.optipack.io.vn` | IP server (A) | Website Chợ Phiên |
-| `chophien-api.optipack.io.vn` | IP server (A) | Trang cấp quyền của mock Open API |
+| `store.optipack.io.vn` | IP server (A) | Website Chợ Phiên |
+| `chophien.optipack.io.vn` | IP server (A) | Trang cấp quyền của mock Open API |
 
 Origin Certificate trong Secret `optipack-tls` phải phủ được 2 host này.
 Chứng chỉ cấp cho `*.optipack.io.vn` thì đã phủ sẵn. Nếu chứng chỉ chỉ liệt kê từng host, phải cấp lại.
 
 **3. Sau khi deploy, nối sàn trong OptiPack:** ở trang kết nối sàn, chọn Chợ Phiên rồi bấm kết nối.
-Trình duyệt sẽ mở `https://chophien-api.optipack.io.vn/oauth/authorize`, sau đó quay về
+Trình duyệt sẽ mở `https://chophien.optipack.io.vn/oauth/authorize`, sau đó quay về
 `https://api.optipack.io.vn/marketplace/chophien/callback`.
 
 Dữ liệu: Chợ Phiên nằm cùng database với OptiPack và AURELLE, ở các collection `chophien_*` (`chophien_products`,
