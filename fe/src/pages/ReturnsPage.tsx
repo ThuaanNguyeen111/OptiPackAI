@@ -41,6 +41,7 @@ import { displayRef } from '../utils/displayRef'
 import { Input, Textarea } from '../components/ui/Input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/Table'
 import { Spinner, LoadingSkeleton } from '../components/ui/Spinner'
+import { platformName } from '../lib/platforms'
 
 const STATUS_FILTERS = [
   'requested',
@@ -496,7 +497,8 @@ export function ReturnsPage({
                   </h2>
                   {selected.source === 'marketplace' ? (
                     <p className="mt-1 text-xs text-ink-muted">
-                      {vi ? 'Khách tự yêu cầu trên AURELLE' : 'Requested by the customer on AURELLE'}
+                      {vi ? 'Khách tự yêu cầu trên ' : 'Requested by the customer on '}
+                      {platformName(selected.platform) || 'website'}
                       {selected.externalRef ? ` · #${selected.externalRef}` : ''}
                     </p>
                   ) : null}

@@ -6,6 +6,7 @@ import '../../app/providers.dart';
 import '../../core/json.dart';
 import '../../core/network/api_client.dart';
 import '../../shared/admin_kit.dart';
+import '../../shared/platforms.dart';
 import '../../shared/widgets.dart';
 
 const _all = {'include_inactive': 'true'};
@@ -282,7 +283,7 @@ class _WarehouseDetailScreenState extends ConsumerState<WarehouseDetailScreen> {
     }
     final v = await showFormSheet(context, title: 'Gán SKU vào ô', submitLabel: 'Gán', fields: [
       FormFieldSpec('sku', 'SKU chưa gán', type: FieldType.choice, required: true, options: {
-        for (final e in unassigned.entries) e.key: '${e.value['seller_sku']} (${e.value['platform']})',
+        for (final e in unassigned.entries) e.key: '${e.value['seller_sku']} (${platformName(e.value['platform'])})',
       }),
       const FormFieldSpec('bin_code', 'Mã ô', required: true),
       const FormFieldSpec('confirm_other_bin', 'Cho phép dù SKU đã nằm ở ô khác', type: FieldType.toggle),
@@ -294,7 +295,7 @@ class _WarehouseDetailScreenState extends ConsumerState<WarehouseDetailScreen> {
     if (binId == null || sku == null || !mounted) return;
     await _run(
         () => _api.post('$_base/sku-bin-assignments', body: {
-              'platform': pickString(sku, ['platform'], 'lazada'),
+              'platform': sku['platform'],
               'shop_id': sku['shop_id'],
               'seller_sku': sku['seller_sku'],
               'bin_location_id': binId,
@@ -321,7 +322,7 @@ class _WarehouseDetailScreenState extends ConsumerState<WarehouseDetailScreen> {
         title: pickString(a, ['sellerSku']),
         lines: [
           'Ô ${pickString(a, ['binCode'], '—')} · tồn ${pickInt(a, ['quantityOnHand'])}',
-          '${a['platform']} · shop ${a['shopId']}',
+          '${platformName(a['platform'])} · shop ${a['shopId']}',
           if (a['masterSku'] != null) 'Tồn chung ${a['masterSku']}',
         ],
         actions: [

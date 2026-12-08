@@ -56,6 +56,7 @@ import { useConfirm } from '../../components/ui/use-confirm'
 import { formatDimsCm, formatKg } from '../../utils/units'
 import type { CategoryRecord } from '../../types/warehouse-admin'
 import { RetireSkuDialog } from './RetireSkuDialog'
+import { platformName, PLATFORM_OPTIONS } from '../../lib/platforms'
 
 // eslint-disable-next-line no-restricted-syntax -- giá trị mặc định của ô chọn màu sản phẩm (dữ liệu)
 const DEFAULT_SWATCH = '#000000'
@@ -694,7 +695,7 @@ function MasterSkuDetail({
           {mappings.map((row) => (
             <li key={row.id} className="flex items-center justify-between gap-2">
               <span className="inline-flex flex-wrap items-center gap-1">
-                {row.platform} · {row.shopId} · {row.sellerSku}
+                {platformName(row.platform)} · {row.shopId} · {row.sellerSku}
                 {autoActorChip(row.createdBy, vi) ? (
                   <span className="rounded bg-surface-alt px-1.5 py-0.5 text-xs text-ink-muted">
                     {autoActorChip(row.createdBy, vi)}
@@ -728,7 +729,7 @@ function MasterSkuDetail({
           onChange={setLinkKey}
           options={unmapped.map((row) => ({
             value: `${row.platform}|${row.shop_id}|${row.seller_sku}`,
-            label: `${sellerPlatformLabel(row.platform)} · ${row.seller_sku} · ${row.shop_id}`,
+            label: `${platformName(row.platform)} · ${row.seller_sku} · ${row.shop_id}`,
           }))}
         />
         <Button
@@ -837,8 +838,8 @@ function MasterSkuDetail({
           const ok = await confirm({
   title: vi ? 'Tắt SKU nội bộ' : 'Deactivate internal SKU',
   message: vi
-              ? 'Tắt SKU này? SKU AURELLE đã nối sẽ bị đẩy tồn 0 — website hết hàng.'
-              : 'Deactivate this SKU? Linked AURELLE SKUs are pushed to stock 0 and the website shows them as sold out.',
+              ? 'Tắt SKU này? SKU website đã nối sẽ bị đẩy tồn 0 — website hiện hết hàng.'
+              : 'Deactivate this SKU? Linked storefront SKUs are pushed to stock 0 and shown as sold out.',
   confirmLabel: vi ? 'Tắt SKU' : 'Deactivate',
   cancelLabel: vi ? 'Hủy' : 'Cancel',
   danger: true,
@@ -891,8 +892,6 @@ const FOLDABLE_CATEGORIES = new Set([
   'trousers',
   'dress',
 ])
-
-const PLATFORM_NAMES: Record<string, string> = { lazada: 'Lazada', aurelle: 'AURELLE', chophien: 'Chợ Phiên', tiki: 'Tiki', tiktok: 'TikTok' }
 
 /** "Lazada · AURELLE" — mỗi sàn một lần dù có nhiều dòng sàn. */
 function marketplaceOffSale(status: string | null): boolean {
@@ -1252,14 +1251,6 @@ wrapperClassName="sm:col-span-2" value={zipBag} onChange={(e) => setZipBag(e.tar
   )
 }
 
-function sellerPlatformLabel(platform: string): string {
-  if (platform === 'lazada') return 'Lazada'
-  if (platform === 'aurelle') return 'AURELLE'
-  if (platform === 'tiki') return 'Tiki'
-  if (platform === 'tiktok') return 'TikTok Shop'
-  return platform
-}
-
 export function LinkSkuTab({
   vi,
   onNotice,
@@ -1287,7 +1278,7 @@ export function LinkSkuTab({
     const needle = query.trim().toLowerCase()
     if (!needle) return pending
     return pending.filter((row) =>
-      `${row.seller_sku} ${row.shop_id} ${row.platform}`.toLowerCase().includes(needle),
+      `${row.seller_sku} ${row.shop_id} ${platformName(row.platform)}`.toLowerCase().includes(needle),
     )
   }, [pending, query])
 
@@ -1414,7 +1405,7 @@ export function LinkSkuTab({
             const key = `${row.platform}|${row.shop_id}|${row.seller_sku}`
             return (
               <TableRow key={key}>
-                <TableCell className="text-xs text-ink">{sellerPlatformLabel(row.platform)}</TableCell>
+                <TableCell className="text-xs text-ink">{platformName(row.platform)}</TableCell>
                 <TableCell className="font-medium text-ink">{row.seller_sku}</TableCell>
                 <TableCell className="text-xs text-ink-muted">{row.shop_id}</TableCell>
                 <TableCell>
@@ -1679,7 +1670,7 @@ export function LinkSkuTab({
         <RetireSkuDialog
           vi={vi}
           sku={retiring.sellerSku}
-          platforms={(retiring.platforms ?? []).map((p) => ({ id: p.id, name: PLATFORM_NAMES[p.platform] ?? p.platform }))}
+          platforms={(retiring.platforms ?? []).map((p) => ({ id: p.id, name: platformName(p.platform) }))}
           onClose={() => setRetiring(null)}
           onConfirm={(only) => {
             const row = retiring
@@ -1719,6 +1710,7 @@ export function ReconcileTab({
 }) {
   const [notMapped, setNotMapped] = useState<UnpooledStockRow[]>([])
   const [mappedNotSynced, setMappedNotSynced] = useState<UnpooledStockRow[]>([])
+  const [platform, setPlatform] = useState('')
   const [shopId, setShopId] = useState('')
   const [sellerSku, setSellerSku] = useState('')
   const [availability, setAvailability] = useState<StockAvailability | null>(null)
@@ -1779,12 +1771,12 @@ export function ReconcileTab({
         rows={mappedNotSynced}
       />
       <form
-        className="grid gap-2 rounded-lg border border-line bg-surface-alt p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
+        className="grid gap-2 rounded-lg border border-line bg-surface-alt p-3 sm:grid-cols-[10rem_minmax(0,1fr)_minmax(0,1fr)_auto]"
         onSubmit={(e) => {
           e.preventDefault()
           setError(null)
           void lookupStockAvailability({
-            platform: 'lazada',
+            platform,
             shop_id: shopId.trim(),
             seller_sku: sellerSku.trim(),
           })
@@ -1792,16 +1784,23 @@ export function ReconcileTab({
             .catch((err: unknown) => setError(formatApiError(err)))
         }}
       >
-        <p className="text-xs font-medium text-ink sm:col-span-3">
+        <p className="text-xs font-medium text-ink sm:col-span-4">
           {vi ? 'Tra tồn khả dụng' : 'Available stock'}
         </p>
+        <Select
+          aria-label={vi ? 'Sàn' : 'Platform'}
+          placeholder={vi ? 'Chọn sàn' : 'Platform'}
+          value={platform}
+          onChange={setPlatform}
+          options={PLATFORM_OPTIONS}
+        />
         <Input placeholder="shop_id" value={shopId} onChange={(e) => setShopId(e.target.value)} />
         <Input placeholder="seller SKU" value={sellerSku} onChange={(e) => setSellerSku(e.target.value)} />
-        <Button type="submit" variant="secondary" disabled={!shopId.trim() || !sellerSku.trim()}>
+        <Button type="submit" variant="secondary" disabled={!platform || !shopId.trim() || !sellerSku.trim()}>
           {vi ? 'Tra' : 'Look up'}
         </Button>
         {availability ? (
-          <p className="text-sm text-ink sm:col-span-3">
+          <p className="text-sm text-ink sm:col-span-4">
             {vi ? 'Tồn thực' : 'On hand'} {availability.onHand} · {vi ? 'Đã giữ' : 'Reserved'}{' '}
             {availability.reserved} · {vi ? 'Khả dụng' : 'Available'} {availability.available}
             {availability.masterSku ? ` · ${availability.masterSku}` : ''}

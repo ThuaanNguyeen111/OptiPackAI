@@ -113,8 +113,8 @@ export const NOTIFICATION_TYPE_LABELS: Record<
     en: 'Consolidated group has different recipient names',
   },
   marketplace_confirm_required: {
-    vi: 'Sắp hết hạn xác nhận đủ hàng (Tiki)',
-    en: 'Stock confirmation due soon (Tiki)',
+    vi: 'Sắp hết hạn xác nhận đủ hàng',
+    en: 'Stock confirmation due soon',
   },
   stock_receipt_mismatch: { vi: 'Nhập hàng lệch phiếu NCC', en: 'Receipt differs from supplier slip' },
   carrier_booking_failed: { vi: 'Chưa tạo được vận đơn ở hãng', en: 'Carrier booking failed' },

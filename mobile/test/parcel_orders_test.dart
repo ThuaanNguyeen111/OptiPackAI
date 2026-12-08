@@ -32,7 +32,7 @@ void main() {
     final shown = withPlatforms(plan, group)!;
     expect(parcelItemLines(parcelsOf(shown).first, (shown['orders'] as List).cast()), [
       'Đơn Lazada 111 · AO ×2',
-      'Đơn Aurelle 222 · QUAN ×1',
+      'Đơn AURELLE 222 · QUAN ×1',
     ]);
   });
 

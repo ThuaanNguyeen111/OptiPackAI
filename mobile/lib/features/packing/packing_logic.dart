@@ -7,6 +7,7 @@ import '../../core/format/deadline.dart';
 import '../../core/format/units.dart';
 import '../../core/json.dart';
 import '../../shared/admin_kit.dart';
+import '../../shared/platforms.dart';
 
 // ---- Hàng đợi ----
 
@@ -136,7 +137,7 @@ bool matchesSearch(Map<String, dynamic> g, String query) {
     for (final s in rowsOf(info?['skus'])) pickString(s, ['sku']),
     id,
     tail(id),
-    pickString(g, ['platform']),
+    platformName(g['platform']),
     if (names is List) for (final n in names) '$n',
     for (final o in rowsOf(g['orders'])) ...[
       pickString(o, ['id']),
@@ -410,10 +411,6 @@ String? mailerNotice(Map<String, dynamic> plan) {
   ];
   return mailers.isEmpty ? null : 'Đóng bằng túi, không dùng thùng. ${mailers.join(' · ')}';
 }
-
-/// "lazada" → "Lazada".
-String platformName(String platform) =>
-    platform.isEmpty ? '' : '${platform[0].toUpperCase()}${platform.substring(1).toLowerCase()}';
 
 /// SKU trong kiện theo từng đơn, kể cả kiện xếp tay chỉ có dữ liệu quét.
 List<String> parcelItemLines(Map<String, dynamic> parcel, List<Map<String, dynamic>> orders) {

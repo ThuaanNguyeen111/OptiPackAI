@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { Upload } from 'lucide-react'
-import { pushAurelleStock, type StockPushResult } from '../../api/marketplace.api'
+import { pushStorefrontStock, type StockPushResult } from '../../api/marketplace.api'
 import { formatApiError } from '../../lib/api'
 import { Button } from '../ui/Button'
 import { Checkbox } from '../ui/Choice'
 
-/** Đẩy tồn bán được sang website AURELLE ngay, không chờ lượt tự chạy mỗi phút. */
+/** Đẩy tồn bán được sang các website đã kết nối ngay, không chờ lượt tự chạy mỗi phút. */
 export function PushStockPanel({ vi }: { vi: boolean }) {
   const [force, setForce] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -17,7 +17,7 @@ export function PushStockPanel({ vi }: { vi: boolean }) {
     setError(null)
     setResult(null)
     try {
-      setResult(await pushAurelleStock(force))
+      setResult(await pushStorefrontStock(force))
     } catch (err: unknown) {
       setError(formatApiError(err))
     } finally {
@@ -27,13 +27,13 @@ export function PushStockPanel({ vi }: { vi: boolean }) {
 
   return (
     <div className="space-y-2">
-      <p className="text-sm font-semibold text-ink">{vi ? 'Tồn trên website AURELLE' : 'Stock on AURELLE'}</p>
+      <p className="text-sm font-semibold text-ink">{vi ? 'Tồn trên website bán hàng' : 'Stock on storefronts'}</p>
       <p className="text-xs text-ink-muted">
         {vi ? 'Hệ thống tự đẩy mỗi phút. Bấm khi cần website cập nhật ngay.' : 'Pushed every minute. Use this to update now.'}
       </p>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <Button variant="secondary" size="sm" loading={busy} icon={<Upload />} onClick={() => void push()}>
-          {vi ? 'Đẩy tồn lên AURELLE ngay' : 'Push stock now'}
+          {vi ? 'Đẩy tồn lên website ngay' : 'Push stock now'}
         </Button>
         <Checkbox
           label={vi ? 'Gửi lại cả mã không đổi số' : 'Resend unchanged SKUs too'}

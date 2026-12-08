@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObjec
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { ChevronRight, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
-import { listMarketplaceShops } from '../../api/marketplace.api'
+import { listAllMarketplaceShops } from '../../api/marketplace.api'
 import { useAuth } from '../../context/use-auth'
 import { usePortal } from '../../context/use-portal'
 import { usePreserveNavScroll } from '../../hooks/usePreserveNavScroll'
@@ -16,6 +16,7 @@ import { BrandMark } from '../brand/BrandMark'
 import { HandlingMarks } from '../landing/editorial/PackedCartonIllustration'
 import { Tooltip } from '../ui/Tooltip'
 import { Button } from '../ui/Button'
+import { platformName } from '../../lib/platforms'
 
 const STAGE_ICON: Record<FulfillmentStage, string> = {
   pick: 'text-(--ui-sidebar-stage-pick)',
@@ -39,25 +40,14 @@ function ConnectedPlatforms({ vi, onNavigate }: { vi: boolean; onNavigate: () =>
 
   useEffect(() => {
     let cancelled = false
-    const sources = [
-      { id: 'lazada', label: 'Lazada' },
-      { id: 'aurelle', label: 'AURELLE' },
-      { id: 'chophien', label: 'Chợ Phiên' },
-    ] as const
-    void Promise.all(
-      sources.map((source) =>
-        listMarketplaceShops(source.id)
-          .then((list) => (list.some((shop) => shop.isActive) ? source.label : null))
-          .catch(() => 'error' as const),
-      ),
-    ).then((results) => {
-      if (cancelled) return
-      setPlatforms(
-        results.every((r) => r === 'error')
-          ? 'error'
-          : results.filter((r): r is (typeof sources)[number]['label'] => r !== null && r !== 'error'),
-      )
-    })
+    void listAllMarketplaceShops()
+      .then((shops) => {
+        if (cancelled) return
+        setPlatforms([...new Set(shops.filter((shop) => shop.isActive).map((shop) => platformName(shop.platform)))])
+      })
+      .catch(() => {
+        if (!cancelled) setPlatforms('error')
+      })
     return () => {
       cancelled = true
     }

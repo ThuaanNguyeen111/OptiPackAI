@@ -108,7 +108,7 @@ export class StorefrontExpressService {
       const preview = await this.ahamove.previewShipment({
         client_order_code: 'AURELLE-QUOTE',
         recipient: {
-          name: address.name?.trim() ? address.name.trim() : 'Khách AURELLE',
+          name: address.name?.trim() ? address.name.trim() : 'Khách hàng',
           phone: address.phone?.trim() ? address.phone.trim() : '0900000000',
           address: [street, address.ward, address.province].filter((v): v is string => !!v?.trim()).join(', '),
           ward_name: address.ward ?? '',

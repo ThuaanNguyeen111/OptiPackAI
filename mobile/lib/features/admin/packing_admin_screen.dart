@@ -7,6 +7,7 @@ import '../../core/format/units.dart';
 import '../../core/json.dart';
 import '../../core/network/api_client.dart';
 import '../../shared/admin_kit.dart';
+import '../../shared/platforms.dart';
 import '../../shared/widgets.dart';
 import '../history/history_screen.dart';
 import '../warehouse/warehouse_models.dart';
@@ -90,7 +91,7 @@ class _PackingAdminScreenState extends ConsumerState<PackingAdminScreen> {
               mono: true,
               title: shortId(pickString(g, ['id'])),
               lines: [
-                '${g['platform']} · ${pickInt(g, ['activeOrderCount'])} đơn',
+                '${platformName(g['platform'])} · ${pickInt(g, ['activeOrderCount'])} đơn',
                 if (g['assignedPackerName'] != null) 'Người đóng: ${g['assignedPackerName']}',
               ],
               pills: [

@@ -37,6 +37,7 @@ import { Button } from '../components/ui/Button'
 import { Select } from '../components/ui/Select'
 import { Input } from '../components/ui/Input'
 import { UserRole } from '../types/auth'
+import { platformName, PLATFORM_OPTIONS } from '../lib/platforms'
 
 type Preset = 'today' | '7' | '30' | 'custom'
 type AlertTone = 'danger' | 'warning'
@@ -175,13 +176,6 @@ function formatTime(iso: string, vi: boolean): string {
     hour: '2-digit',
     minute: '2-digit',
   }).format(at)
-}
-
-function platformLabel(platform: string): string {
-  if (platform === 'lazada') return 'Lazada'
-  if (platform === 'aurelle') return 'AURELLE'
-  if (platform === 'chophien') return 'Chợ Phiên'
-  return platform
 }
 
 function Metric({
@@ -350,9 +344,7 @@ export function DashboardPage({ reportOnly = false }: { reportOnly?: boolean } =
                   className="dash-field w-auto min-w-40"
                   options={[
                     { value: '', label: vi ? 'Tất cả sàn' : 'All platforms' },
-                    { value: 'lazada', label: 'Lazada' },
-                    { value: 'aurelle', label: 'AURELLE' },
-                    { value: 'chophien', label: 'Chợ Phiên' },
+                    ...PLATFORM_OPTIONS,
                   ]}
                 />}
               </div>
@@ -515,7 +507,7 @@ export function DashboardPage({ reportOnly = false }: { reportOnly?: boolean } =
                       {sales?.byPlatform.map((row) => (
                         <div key={row.platform} className="dash-platform">
                           <div className="dash-platform-row">
-                            <span>{platformLabel(row.platform)}</span>
+                            <span>{platformName(row.platform)}</span>
                             <b>
                               {row.ordersReceived} {vi ? 'đơn' : 'orders'}
                             </b>

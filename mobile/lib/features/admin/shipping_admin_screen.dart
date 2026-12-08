@@ -7,6 +7,7 @@ import '../../core/format/units.dart';
 import '../../core/json.dart';
 import '../../core/network/api_client.dart';
 import '../../shared/admin_kit.dart';
+import '../../shared/platforms.dart';
 import '../../shared/status_colors.dart';
 import '../../shared/widgets.dart';
 import '../history/history_screen.dart';
@@ -233,7 +234,7 @@ class _ShippingAdminScreenState extends ConsumerState<ShippingAdminScreen> {
             RecordCard(
               mono: true,
               title: g.shortId,
-              lines: ['${g.platform} · ${g.recipientName}'],
+              lines: ['${platformName(g.platform)} · ${g.recipientName}'],
               pills: [if (g.requiresExpressCarrier) Pill('Hỏa tốc · Ahamove', AppColors.express)],
               onTap: () => _create(g),
               trailing: g.needsCarrierChoice

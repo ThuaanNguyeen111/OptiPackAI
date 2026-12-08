@@ -6,6 +6,7 @@ import type {
   MarketplaceOrderDetail,
   SyncLazadaResult,
 } from '../types/marketplace-orders'
+import type { MarketplacePlatform } from '../lib/platforms'
 
 function toQuery(params: Record<string, string | number | undefined>): string {
   const qs = new URLSearchParams()
@@ -39,7 +40,7 @@ export async function getOrderById(
 }
 
 export async function syncPlatformOrders(
-  platform: 'lazada' | 'aurelle' | 'chophien' | 'tiki',
+  platform: MarketplacePlatform,
   shopId: string,
 ): Promise<SyncLazadaResult> {
   const query = toQuery({ shop_id: shopId })

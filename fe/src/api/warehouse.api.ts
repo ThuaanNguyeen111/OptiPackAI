@@ -49,22 +49,15 @@ function pickString(...values: unknown[]): string {
   return ''
 }
 
-function parseMarketplacePlatform(value: string): 'tiktok' | 'lazada' | 'tiki' {
-  const normalized = value.trim().toLowerCase()
-  if (normalized === 'tiktok' || normalized === 'lazada' || normalized === 'tiki') {
-    return normalized
-  }
-  return 'lazada'
-}
-
 function mapUnassignedSku(raw: unknown): UnassignedSku | null {
   const row = asRecord(raw)
   if (!row) return null
   const shop_id = pickString(row.shop_id, row.shopId)
   const seller_sku = pickString(row.seller_sku, row.sellerSku)
-  if (!shop_id || !seller_sku) return null
+  const platform = pickString(row.platform)
+  if (!platform || !shop_id || !seller_sku) return null
   return {
-    platform: parseMarketplacePlatform(pickString(row.platform)),
+    platform,
     shop_id,
     seller_sku,
   }
@@ -557,10 +550,7 @@ export async function assignSkuToBin(
       `/warehouse/warehouses/${warehouseId}/sku-bin-assignments`,
       {
         method: 'POST',
-        body: {
-          ...input,
-          platform: parseMarketplacePlatform(input.platform),
-        },
+        body: input,
         auth: true,
       },
     ),

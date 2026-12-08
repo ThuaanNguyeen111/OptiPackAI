@@ -13,6 +13,7 @@ import '../../core/format/deadline.dart';
 import '../../core/json.dart';
 import '../../core/network/api_exception.dart';
 import '../../shared/admin_kit.dart';
+import '../../shared/platforms.dart';
 import '../../shared/widgets.dart';
 import '../auth/auth_models.dart';
 import 'packing_api.dart';
@@ -361,7 +362,7 @@ class QueueCard extends StatelessWidget {
                     if (express)
                       Pill('Hỏa tốc', AppColors.warning)
                     else
-                      Text(pickString(group, ['platform']), style: subtle()),
+                      Text(platformName(group['platform']), style: subtle()),
                   ],
                 ),
                 if (info != null) ...[
@@ -403,7 +404,7 @@ class QueueCard extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.only(top: 6),
                     child: Text.rich(TextSpan(children: [
-                      TextSpan(text: '${pickString(group, ['platform'])} · ', style: subtle()),
+                      TextSpan(text: '${platformName(group['platform'])} · ', style: subtle()),
                       if (clock != null)
                         TextSpan(
                           text: clock.text,

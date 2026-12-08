@@ -8,6 +8,7 @@
  */
 
 import { displayOrderNumber } from '../types/marketplace-orders'
+import { platformName } from './platforms'
 
 const DETACH_STORAGE_KEY = 'optipack.detached-from-group.v1'
 
@@ -43,11 +44,6 @@ export function displayPlatformOrderId(member: {
   platformOrderNumber?: string
 }): string {
   return displayOrderNumber(member)
-}
-
-/** "lazada" → "Lazada". */
-export function platformName(platform: string): string {
-  return platform.charAt(0).toUpperCase() + platform.slice(1).toLowerCase()
 }
 
 /** Chuỗi mã đơn từng sàn, VD: "Lazada #123 · TikTok #456" */
@@ -115,17 +111,17 @@ export function consolidationBadgeLabel(
   compact = false,
   platformCount?: number,
 ): { label: string; tone: 'primary' | 'default' | 'warning' } {
-  // Demo FE only — live BE không tạo nhóm đa sàn.
+  // Đơn của các website (AURELLE, Chợ Phiên) cùng người nhận được BE gộp chung nhóm.
   if (multiPlatform) {
     const platforms = platformCount ?? orderCount
     return {
       label: compact
         ? locale === 'vi'
-          ? `Demo ${platforms} sàn`
-          : `Demo ${platforms}ch`
+          ? `Gộp ${platforms} sàn`
+          : `${platforms} platforms`
         : locale === 'vi'
-          ? `Demo đa sàn (${orderCount} đơn)`
-          : `Demo multi-platform (${orderCount})`,
+          ? `Gộp đa sàn (${orderCount} đơn)`
+          : `Multi-platform (${orderCount})`,
       tone: 'warning',
     }
   }

@@ -57,6 +57,7 @@ import { Pagination } from '../components/ui/Pagination'
 import { GroupOpsPanel } from './order-groups/GroupOpsPanel'
 import { UserRole } from '../types/auth'
 import { PhotoThumbs } from '../components/ui/PhotoThumbs'
+import { platformName } from '../lib/platforms'
 
 function toIso(value: string | Date | null | undefined): string | null {
   if (!value) return null
@@ -132,14 +133,6 @@ function CancelBadges({ group, vi }: { group: OrderGroup; vi: boolean }) {
       {isFullyInactiveGroup(group) ? <Badge tone="danger">{vi ? 'Đã hủy hết' : 'All canceled'}</Badge> : null}
     </>
   )
-}
-
-function platformLabel(platform: string): string {
-  const p = platform.toLowerCase()
-  if (p === 'lazada') return 'Lazada'
-  if (p === 'tiktok') return 'TikTok'
-  if (p === 'tiki') return 'Tiki'
-  return platform
 }
 
 const AWAITING_REVIEW = 'partial_needs_review'
@@ -668,7 +661,7 @@ export function OrderGroupsPage() {
                             </div>
                           </TableCell>
                           <TableCell>
-                            <Badge tone="primary">{platformLabel(g.platform)}</Badge>
+                            <Badge tone="primary">{platformName(g.platform)}</Badge>
                           </TableCell>
                           <TableCell>
                             <div className="flex flex-wrap items-center gap-1">
@@ -837,7 +830,7 @@ export function OrderGroupsPage() {
                   <dl className="grid gap-3 rounded-lg border border-line p-3 text-sm">
                     <div className="flex items-start justify-between gap-2">
                       <dt className="text-ink-subtle">{vi ? 'Kênh' : 'Channel'}</dt>
-                      <dd className="font-medium">{platformLabel(detail.platform)}</dd>
+                      <dd className="font-medium">{platformName(detail.platform)}</dd>
                     </div>
                     <div className="flex items-start justify-between gap-2">
                       <dt className="text-ink-subtle">{vi ? 'Trạng thái' : 'Status'}</dt>

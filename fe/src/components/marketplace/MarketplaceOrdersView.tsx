@@ -42,6 +42,7 @@ import { useLocalQueuePagination } from '../../hooks/useLocalQueuePagination'
 import { QueuePaginationBar } from '../ui/QueuePaginationBar'
 import { Select } from '../ui/Select'
 import { Spinner } from '../ui/Spinner'
+import { platformName } from '../../lib/platforms'
 
 /**
  * Ops list = CSS grid (không dùng <table>).
@@ -70,14 +71,6 @@ const OPS_COL = {
   action: 'justify-end text-right whitespace-nowrap pl-3 pr-6',
 } as const
 
-function platformLabel(platform: string): string {
-  if (platform === 'lazada') return 'Lazada'
-  if (platform === 'tiktok') return 'TikTok'
-  if (platform === 'tiki') return 'Tiki'
-  if (platform === 'shopee') return 'Shopee'
-  return platform
-}
-
 function canStartPicking(status: string): boolean {
   return ![
     'canceled',
@@ -96,7 +89,7 @@ const opsFilterInputClass =
   'border-line-strong rounded-md shadow-sm text-xs font-medium bg-surface focus-visible:border-primary'
 
 function PlatformPill({ platform }: { platform: string }) {
-  const label = platformLabel(platform)
+  const label = platformName(platform)
   const tone =
     platform === 'lazada'
       ? 'border-primary/28 bg-primary-soft text-primary'
@@ -322,8 +315,7 @@ export type MarketplaceOrdersViewProps = {
   onSearchTermChange: (v: string) => void
   shopFilter: string
   onShopFilterChange: (v: string) => void
-  shops: { shopId: string; shopName?: string | null }[]
-  onSelectShop: (shopId: string) => void
+  shops: { platform: string; shopId: string; shopName: string | null }[]
   statusFilter: string
   onStatusFilterChange: (v: string) => void
   groupId: string
@@ -378,7 +370,6 @@ export function MarketplaceOrdersView({
   shopFilter,
   onShopFilterChange,
   shops,
-  onSelectShop,
   statusFilter,
   onStatusFilterChange,
   groupId,
@@ -570,18 +561,15 @@ export function MarketplaceOrdersView({
             <div className="relative">
               <Select
                 value={String(shopFilter)}
-                onChange={(next) => {
-                  const value = next
-                  onShopFilterChange(value)
-                  if (value !== 'all') onSelectShop(value)
-                }}
+                onChange={onShopFilterChange}
                 wrapperClassName="w-auto"
-                className="w-auto min-w-40"
+                className="w-auto min-w-64"
                 options={[
                   { value: 'all', label: vi ? 'Shop: Tất cả' : 'Shop: All' },
-                  ...shops.map((shop) => ({ value: String(shop.shopId), label: shop.shopName
-                      ? `${shop.shopName} · ${shop.shopId}`
-                      : `Lazada · ${shop.shopId}` })),
+                  ...shops.map((shop) => ({
+                    value: shop.shopId,
+                    label: `${platformName(shop.platform)} · ${shop.shopName ?? shop.shopId}`,
+                  })),
                 ]}
               />
               <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-ink-subtle" />
@@ -1056,7 +1044,7 @@ export function MarketplaceOrdersView({
                                 {displayOrderNumber(order)}
                               </p>
                               <p className="font-mono text-xs text-ink-tertiary">
-                                {order.platform} · {order.shopId}
+                                {platformName(order.platform)} · {order.shopId}
                               </p>
                         </TableCell>
                           <TableCell>

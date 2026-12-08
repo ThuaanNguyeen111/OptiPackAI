@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { OrdersService } from './orders.service';
 import { MarketplaceIntegrationService } from '../marketplace-integration';
-import { MarketplacePlatform } from '../marketplace-integration/enums/platform.enum';
+import { MarketplacePlatform, PLATFORM_LABELS } from '../marketplace-integration/enums/platform.enum';
 import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationType } from '../notifications/enums/notification-type.enum';
 import { UserRole } from '../../common/enums/user-role.enum';
@@ -137,8 +137,8 @@ export class LazadaOrderSyncScheduler {
                 recipientRole: UserRole.STORE_OWNER,
                 type: NotificationType.SYNC_FAILED,
                 severity: 'warning',
-                title: `Đồng bộ đơn ${platform} (shop ${shop.shop_id}) đang thất bại`,
-                message: `Tự động đồng bộ đơn hàng từ ${platform} đang gặp lỗi liên tục: ${message}. Vui lòng kiểm tra kết nối shop (token có thể đã hết hạn).`,
+                title: `Đồng bộ đơn ${PLATFORM_LABELS[platform]} (shop ${shop.shop_id}) đang thất bại`,
+                message: `Tự động đồng bộ đơn hàng từ ${PLATFORM_LABELS[platform]} đang gặp lỗi liên tục: ${message}. Vui lòng kiểm tra kết nối shop (token có thể đã hết hạn).`,
                 relatedEntityType: 'marketplace_shop',
                 // 🔄 07/10/2026 (main) — id document marketplace_shops (ObjectId); mã shop vẫn nằm trong title.
                 relatedEntityId: String(shop._id),

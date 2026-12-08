@@ -24,7 +24,7 @@ it('mỗi khối món ghi sàn, mã đơn và người nhận', () => {
   const blocks = groupParcelItems(parcel('mailer', 'M', 'Túi'), orders, (id) => (id === 'o1' ? 'lazada' : 'aurelle'))
   expect(blocks.map((b) => [b.heading, b.items[0].sku])).toEqual([
     ['Lazada · 111 · An', 'AO'],
-    ['Aurelle · 222 · An', 'QUAN'],
+    ['AURELLE · 222 · An', 'QUAN'],
   ])
 })
 

@@ -72,7 +72,7 @@ export function SenderCard({ vi }: { vi: boolean }) {
         <FieldLabel label={vi ? 'Tên shop' : 'Shop name'} htmlFor="sender-name">
           <Input
             id="sender-name"
-            placeholder="AURELLE Store"
+            placeholder={vi ? 'Ví dụ: Cửa hàng Minh Anh' : 'Example: Minh Anh Store'}
             autoComplete="organization"
             maxLength={120}
             value={draft.name}
