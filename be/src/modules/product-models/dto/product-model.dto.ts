@@ -2,11 +2,9 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
   IsBoolean,
-  IsHexColor,
   IsIn,
   IsInt,
   IsMongoId,
-  IsNumber,
   IsOptional,
   IsString,
   IsUrl,
@@ -20,15 +18,10 @@ import {
   CREDIT_TYPES,
   MODEL_KINDS,
   MODEL_SOURCES,
-  PRIMITIVE_CLOSURES,
-  PRIMITIVE_FINISHES,
-  PRIMITIVE_SHAPES,
   type CreditType,
   type ModelKind,
   type ModelSource,
-  type PrimitiveClosure,
-  type PrimitiveFinish,
-  type PrimitiveShape, MATERIAL_MODEL_KINDS, MODEL_USED_FOR, type MaterialModelKind, type ModelUsedFor,
+  MATERIAL_MODEL_KINDS, MODEL_USED_FOR, type MaterialModelKind, type ModelUsedFor,
 } from '../schemas/product-model.schema';
 import { PRODUCT_CATEGORY_VALUES, type ProductCategory } from '../../../common/enums/product-category.enum';
 
@@ -49,53 +42,6 @@ export class ModelCreditDto {
   license?: string | null;
 }
 
-export class PrimitiveParamsDto {
-  @ApiPropertyOptional() @IsOptional() @IsNumber() corner_radius_pct?: number;
-  @ApiPropertyOptional() @IsOptional() @IsNumber() cap_height_pct?: number;
-  @ApiPropertyOptional() @IsOptional() @IsNumber() shoulder_pct?: number;
-  @ApiPropertyOptional() @IsOptional() @IsNumber() neck_height_pct?: number;
-  @ApiPropertyOptional() @IsOptional() @IsNumber() neck_diameter_pct?: number;
-  @ApiPropertyOptional() @IsOptional() @IsNumber() crimp_pct?: number;
-}
-
-export class CreatePrimitiveModelDto {
-  @ApiProperty({ example: 'Chai tròn cổ ngắn' })
-  @IsString()
-  @MinLength(2, { message: 'Tên mô hình tối thiểu 2 ký tự' })
-  @MaxLength(80)
-  name!: string;
-
-  @ApiProperty({ enum: PRIMITIVE_SHAPES })
-  @IsIn(PRIMITIVE_SHAPES, { message: 'shape phải là box, cylinder, bottle hoặc tube' })
-  shape!: PrimitiveShape;
-
-  @ApiProperty({ type: PrimitiveParamsDto, required: false })
-  @IsOptional()
-  @ValidateNested()
-  @Type(() => PrimitiveParamsDto)
-  params?: PrimitiveParamsDto;
-
-  @ApiProperty({ example: '#e2e8f0' })
-  @IsHexColor({ message: 'body_color phải là mã màu hex' })
-  body_color!: string;
-
-  @ApiPropertyOptional({ nullable: true, example: '#111827' })
-  @IsOptional()
-  @IsHexColor({ message: 'cap_color phải là mã màu hex' })
-  cap_color?: string | null;
-
-  @ApiPropertyOptional({ enum: PRIMITIVE_FINISHES, nullable: true })
-  @IsOptional()
-  @IsIn(PRIMITIVE_FINISHES)
-  finish?: PrimitiveFinish | null;
-
-  /** Kiểu nắp không hợp dáng được bỏ qua (về mặc định). */
-  @ApiPropertyOptional({ enum: PRIMITIVE_CLOSURES, nullable: true })
-  @IsOptional()
-  @IsIn(PRIMITIVE_CLOSURES)
-  closure?: PrimitiveClosure | null;
-}
-
 /** Multipart: `file` + các trường chữ dưới đây (credit gửi dạng chuỗi JSON). */
 export class ModelFromPromptDto {
   @ApiProperty({ example: 'Đầm suông dài tay' })
@@ -106,7 +52,7 @@ export class ModelFromPromptDto {
 }
 
 export class UploadModelDto {
-  @ApiProperty({ example: 'Chai serum thuỷ tinh' })
+  @ApiProperty({ example: 'Mũ lưỡi trai thêu logo' })
   @IsString()
   @MinLength(2, { message: 'Tên mô hình tối thiểu 2 ký tự' })
   @MaxLength(80)
@@ -153,18 +99,6 @@ export class UpdateModelDto {
   @ValidateNested()
   @Type(() => ModelCreditDto)
   credit?: ModelCreditDto;
-
-  /** Chỉ với mô hình dựng từ hình cơ bản: đổi thông số → phiên bản mới. */
-  @ApiPropertyOptional({ type: PrimitiveParamsDto })
-  @IsOptional()
-  @ValidateNested()
-  @Type(() => PrimitiveParamsDto)
-  params?: PrimitiveParamsDto;
-
-  @ApiPropertyOptional() @IsOptional() @IsHexColor() body_color?: string;
-  @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsHexColor() cap_color?: string | null;
-  @ApiPropertyOptional({ enum: PRIMITIVE_FINISHES, nullable: true }) @IsOptional() @IsIn(PRIMITIVE_FINISHES) finish?: PrimitiveFinish | null;
-  @ApiPropertyOptional({ enum: PRIMITIVE_CLOSURES, nullable: true }) @IsOptional() @IsIn(PRIMITIVE_CLOSURES) closure?: PrimitiveClosure | null;
 }
 
 export class ListModelsQueryDto {

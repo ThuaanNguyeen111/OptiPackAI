@@ -5,7 +5,6 @@ import {
   LineSegments,
   Mesh,
   MeshLambertMaterial,
-  MeshPhongMaterial,
   SkinnedMesh,
   type BufferGeometry,
   type Material,
@@ -69,9 +68,11 @@ const PALETTE: Record<string, string> = {
   belt_buckle: '#d9c48a',
   bucket_body: '#d9b04c',
   bucket_band: '#8a5a38',
-  cap_crown: '#3f7a70',
-  cap_button: '#265149',
-  cap_brim: '#32665d',
+  cap_crown: '#c8604a',
+  cap_brim: '#b14f3b',
+  cap_stitch: '#f1e3c6',
+  cap_strap: '#97402e',
+  cap_button: '#f1e3c6',
   sandal_sole_l: '#e2b07a',
   sandal_sole_r: '#e2b07a',
   sandal_strap_l: '#c8604a',
@@ -110,7 +111,7 @@ export function paletteColor(materialName: string): string | null {
   return PALETTE[materialName.replace(/\.\d+$/, '')] ?? null
 }
 
-export function flatMaterial(source: Material, gloss: boolean): Material {
+export function flatMaterial(source: Material): Material {
   const m = source as MeshPhysicalMaterial
   if (!m.color) return source.clone()
   const palette = paletteColor(m.name)
@@ -128,9 +129,6 @@ export function flatMaterial(source: Material, gloss: boolean): Material {
     opacity: glass ? Math.min(m.opacity, 0.45) : m.opacity,
     depthWrite: m.depthWrite,
   }
-  const shiny = gloss && ((m.roughness ?? 1) < 0.4 || (m.clearcoat ?? 0) > 0.5)
-  // Hình cơ bản có ô chọn chất liệu: loại bóng giữ một vệt sáng gọn để còn phân biệt với loại nhám.
-  if (shiny) return new MeshPhongMaterial({ ...shared, specular: new Color((m.metalness ?? 0) > 0.5 ? '#b8c4c6' : '#5f6b6d'), shininess: 70 })
   return new MeshLambertMaterial(shared)
 }
 
@@ -156,10 +154,10 @@ function edgesOf(geometry: BufferGeometry): EdgesGeometry | null {
  * Áp cho bản clone của file, không sửa vật liệu trong cache của useGLTF.
  * `edges: false` cho lưới sắp bị shader gập uốn: nét viền không uốn theo được.
  */
-export function illustrate<T extends Object3D>(root: T, { edges = true, gloss = false } = {}): T {
+export function illustrate<T extends Object3D>(root: T, { edges = true } = {}): T {
   const done = new Map<Material, Material>()
   const convert = (m: Material): Material => {
-    const made = done.get(m) ?? flatMaterial(m, gloss)
+    const made = done.get(m) ?? flatMaterial(m)
     done.set(m, made)
     return made
   }

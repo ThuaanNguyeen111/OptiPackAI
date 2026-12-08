@@ -1,6 +1,6 @@
 import { Component, Suspense, useContext, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { ContactShadows, Edges, useGLTF } from '@react-three/drei'
+import { Edges, useGLTF } from '@react-three/drei'
 import { Box3, Euler, MathUtils, Matrix4, Mesh, MeshLambertMaterial, Quaternion, Vector3, type Group, type Material } from 'three'
 import type { PackingItemProfile, PackingMm, PackingPlacement } from '../../../types/packing-plan'
 import {
@@ -33,7 +33,7 @@ import { DrawnCarton } from './DrawnCarton'
 import { DrawnGarment } from './DrawnGarment'
 import { DrawnItem } from './DrawnItem'
 import { illustrate } from './flat-style'
-import { StudioLight } from './StudioLight'
+import { FloorShadow, StudioLight } from './StudioLight'
 import { artFor } from './item-art'
 import { BubbleSleeve, CloseMaterials, PrepareTray, WrapAnimation } from './MaterialsScene'
 import { MaterialLooks, MaterialModelOverrides } from './material-model-overrides'
@@ -263,9 +263,9 @@ function clipRange(
   }
 }
 
-/** AOFP-352 — hình cơ bản dựng trong khối đơn vị, xoay theo orientation rồi giãn khớp khối. */
+/** AOFP-352 — hình đại diện dựng trong khối đơn vị, xoay theo orientation rồi giãn khớp khối. */
 function PrimitiveBody({ spec, size, orientation }: { spec: PrimitiveSpec; size: Vec3; orientation: string }): ReactNode {
-  const object = useMemo(() => illustrate(buildPrimitive(spec), { gloss: true }), [spec])
+  const object = useMemo(() => illustrate(buildPrimitive(spec)), [spec])
   useEffect(
     () => () => {
       object.traverse((o) => {
@@ -1051,17 +1051,8 @@ export function PackingScene({
   return (
     <MaterialLooks.Provider value={looks}>
     <MaterialModelOverrides.Provider value={modelUrls?.byMaterialType ?? NO_OVERRIDES}>
-      <color attach="background" args={['#d4ecdd']} />
       <StudioLight />
-      <ContactShadows
-        position={[0, 0.0005, 0]}
-        scale={Math.max(outer[0], outer[2]) * 4}
-        opacity={0.3}
-        blur={2.4}
-        far={Math.max(outer[1], 0.2) * 2}
-        resolution={512}
-        color="#1d4640"
-      />
+      <FloorShadow y={0.0005} scale={Math.max(outer[0], outer[2]) * 4} far={Math.max(outer[1], 0.2) * 2} resolution={512} />
       {/* Khu chuẩn bị: gấp, cho vào túi zip ở đây rồi mới đặt vào thùng. */}
       <group position={[area.center[0], 0.001, area.center[1]]} rotation={[-Math.PI / 2, 0, 0]}>
         <mesh>

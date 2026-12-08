@@ -42,11 +42,11 @@ describe('AOFP-352 — resolveForConfirm (app mobile chưa gửi model_id)', () 
 });
 
 describe('Đợt 2 — gắn mô hình hàng loạt theo bộ lọc', () => {
-  const bottle = { _id: new Types.ObjectId(), source: 'primitive', kind: 'rigid', has_fold_rig: false, status: 'active', primitive: { shape: 'bottle' } };
+  const cap = { _id: new Types.ObjectId(), source: 'upload', kind: 'rigid', has_fold_rig: false, status: 'active', primitive: null };
   const assignable = { _id: new Types.ObjectId(), product_category: 'other', model_id: placeholder._id };
   const rows = [
     assignable,
-    { _id: new Types.ObjectId(), product_category: 'other', model_id: bottle._id },
+    { _id: new Types.ObjectId(), product_category: 'other', model_id: cap._id },
     { _id: new Types.ObjectId(), product_category: 't_shirt', model_id: tshirt._id },
     { _id: new Types.ObjectId(), product_category: 't_shirt', model_id: tshirt._id },
   ];
@@ -54,13 +54,13 @@ describe('Đợt 2 — gắn mô hình hàng loạt theo bộ lọc', () => {
     const lean = (v: unknown) => ({ lean: () => Promise.resolve(v) });
     const find = jest.fn(() => ({ select: () => lean(rows) }));
     const updateMany = jest.fn(() => Promise.resolve({}));
-    const modelModel = { findById: (id: Types.ObjectId) => lean([bottle, placeholder].find((d) => d._id.equals(id)) ?? null) };
+    const modelModel = { findById: (id: Types.ObjectId) => lean([cap, placeholder].find((d) => d._id.equals(id)) ?? null) };
     return { svc: new ProductModelsService(modelModel as never, { find, updateMany } as never), updateMany, find };
   }
 
   it('bỏ qua SKU khác loại, không đếm SKU đã dùng sẵn; dry_run không ghi', async () => {
     const { svc, updateMany } = make();
-    const r = await svc.bulkAssign(bottle._id.toString(), { q: 'A', dry_run: true }, new Types.ObjectId().toString());
+    const r = await svc.bulkAssign(cap._id.toString(), { q: 'A', dry_run: true }, new Types.ObjectId().toString());
     expect(r).toMatchObject({ matched: 4, assigned: 1, alreadyUsing: 1, dryRun: true });
     expect(r.skipped).toEqual([{ productCategory: 't_shirt', count: 2, reason: expect.any(String) as string }]);
     expect(updateMany).not.toHaveBeenCalled();
@@ -68,14 +68,14 @@ describe('Đợt 2 — gắn mô hình hàng loạt theo bộ lọc', () => {
 
   it('ghi thật chỉ cập nhật SKU hợp loại', async () => {
     const { svc, updateMany, find } = make();
-    await svc.bulkAssign(bottle._id.toString(), { from_model_id: placeholder._id.toString() }, new Types.ObjectId().toString());
+    await svc.bulkAssign(cap._id.toString(), { from_model_id: placeholder._id.toString() }, new Types.ObjectId().toString());
     expect(find).toHaveBeenCalledWith({ model_id: placeholder._id });
-    expect(updateMany).toHaveBeenCalledWith({ _id: { $in: [assignable._id] } }, { $set: { model_id: bottle._id } });
+    expect(updateMany).toHaveBeenCalledWith({ _id: { $in: [assignable._id] } }, { $set: { model_id: cap._id } });
   });
 
   it('không có bộ lọc → từ chối', async () => {
     const { svc } = make();
-    await expect(svc.bulkAssign(bottle._id.toString(), {}, new Types.ObjectId().toString())).rejects.toMatchObject({
+    await expect(svc.bulkAssign(cap._id.toString(), {}, new Types.ObjectId().toString())).rejects.toMatchObject({
       errorCode: 'PM3D_BULK_FILTER_REQUIRED',
     });
   });
@@ -95,8 +95,8 @@ describe('Đợt 2 — khôi phục bản cũ', () => {
     has_fold_rig: false,
     auto_fold: false,
     history: [
-      { version: 2, file: file(2), primitive: null, bbox_m: { x: 0.05, y: 0.2, z: 0.05 }, has_fold_rig: false, auto_fold: false, replaced_at: new Date() },
-      { version: 1, file: file(1), primitive: null, bbox_m: null, has_fold_rig: null, auto_fold: null, replaced_at: new Date() },
+      { version: 2, file: file(2), bbox_m: { x: 0.05, y: 0.2, z: 0.05 }, has_fold_rig: false, auto_fold: false, replaced_at: new Date() },
+      { version: 1, file: file(1), bbox_m: null, has_fold_rig: null, auto_fold: null, replaced_at: new Date() },
     ],
   };
   function make(): { svc: ProductModelsService; update: jest.Mock } {

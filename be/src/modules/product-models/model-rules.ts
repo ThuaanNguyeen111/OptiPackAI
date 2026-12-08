@@ -1,6 +1,5 @@
 import { FLAT_CATEGORIES } from '../packaging/engine/units';
 import { ProductCategory } from '../../common/enums/product-category.enum';
-import { isPlaceholderBox } from './primitive-params';
 import type { ModelKind, ModelSource } from './schemas/product-model.schema';
 
 export interface ModelLike {
@@ -9,7 +8,6 @@ export interface ModelLike {
   has_fold_rig: boolean;
   auto_fold?: boolean;
   used_for?: 'product' | 'material';
-  primitive?: { shape: string; corner_radius_pct?: number | null } | null;
 }
 
 /**
@@ -25,7 +23,7 @@ export function modelCategoryMismatch(category: string | null | undefined, model
     return null;
   }
   if (category === ProductCategory.BAG && model.source === 'primitive') {
-    return 'Túi xách cần mô hình đúng dáng (theo loại hoặc tải lên) — không dùng hình cơ bản.';
+    return 'Túi xách cần mô hình đúng dáng (theo loại hoặc tải lên) — không dùng hình đại diện.';
   }
   if (model.kind === 'garment') return 'Mô hình quần áo chỉ dùng cho SKU quần áo.';
   return null;
@@ -35,7 +33,7 @@ export function modelCategoryMismatch(category: string | null | undefined, model
 export function modelSourceLabel(model: ModelLike): string {
   if (model.source === 'category') return 'Mô hình theo loại';
   if (model.source === 'upload') return model.auto_fold ? 'Mô hình riêng — bước gập tự tạo' : 'Mô hình riêng';
-  return isPlaceholderBox(model.primitive) ? 'Hình đại diện — dựng từ kích thước' : 'Dựng từ hình cơ bản';
+  return 'Hình đại diện — dựng từ kích thước';
 }
 
 /** Độ dày tối đa so với cạnh ngắn của mặt sàn để coi là "trải phẳng" (đợt 2, gập tự động). */

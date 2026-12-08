@@ -24,9 +24,9 @@ export type ItemModel = {
   path: string
   kind: ItemModelKind
   prepStep?: 'bagPrep' | 'shoeBox' | 'caseIn'
-  /** AOFP-352 — dựng bằng code thay cho file GLB. */
+  /** AOFP-352 — hình đại diện, dựng bằng code thay cho file GLB. */
   primitive?: PrimitiveSpec
-  /** AOFP-352 — giãn từng trục theo placement.orientation (mô hình riêng / hình cơ bản). */
+  /** AOFP-352 — giãn từng trục theo placement.orientation (mô hình riêng / hình đại diện). */
   stretch?: boolean
   /** Đợt 2 — file áo trải phẳng, bước gập dựng bằng shader (nhãn "Bước gập tự tạo"). */
   autoFold?: boolean

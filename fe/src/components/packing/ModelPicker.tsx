@@ -5,7 +5,6 @@ import { AnimationMixer, LoopPingPong, Vector3, type Object3D } from 'three'
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { measureVisible } from './scene/model-rigs'
 import {
-  createPrimitiveModel,
   getModelSuggestions,
   listProductModels,
   distortion,
@@ -15,20 +14,11 @@ import {
 } from '../../api/product-models.api'
 import { buildPrimitive, type PrimitiveSpec } from './scene/primitives'
 import { illustrate } from './scene/flat-style'
-import { StudioLight } from './scene/StudioLight'
-import { Button } from '../ui/Button'
-import { Input } from '../ui/Input'
+import { FloorShadow, StudioLight } from './scene/StudioLight'
 import { Select } from '../ui/Select'
 
 /** AOFP-352 — ngưỡng méo (spec Q13): giãn lệch trục quá 35% thì nhắc kiểm tra hình. */
 const DISTORTION_NOTE = 0.35
-
-const SHAPES: { value: PrimitiveSpec['shape']; vi: string; en: string }[] = [
-  { value: 'box', vi: 'Hộp', en: 'Box' },
-  { value: 'cylinder', vi: 'Hũ / lon (trụ)', en: 'Jar / can' },
-  { value: 'bottle', vi: 'Chai', en: 'Bottle' },
-  { value: 'tube', vi: 'Tuýp', en: 'Tube' },
-]
 
 const REASON: Record<ModelSuggestion['reason'], { vi: string; en: string }> = {
   same_product: { vi: 'cùng hàng ở sàn khác', en: 'same product, other channel' },
@@ -47,36 +37,63 @@ class PreviewBoundary extends Component<{ children: ReactNode }, { failed: boole
 }
 
 const FOV = 40
+const VIEW = new Vector3(0.6, 0.5, 0.7).normalize()
+
+/** Khoảng cách camera gần nhất mà hộp `size` vẫn nằm trọn khung khi xoay quanh trục đứng. */
+function orbitDistance(size: Vector3, aspect: number): number {
+  const tan = Math.tan((FOV * Math.PI) / 360)
+  const sin = VIEW.y
+  const cos = Math.sqrt(1 - sin * sin)
+  const r = Math.hypot(size.x, size.z) / 2
+  const h = size.y / 2
+  const vertical = [r, -r].flatMap((z) => [h, -h].map((y) => Math.abs(y * cos - z * sin) / tan + z * cos + y * sin))
+  return Math.max(...vertical, r / (tan * aspect) + h * sin) * 1.06
+}
 
 /**
  * Đặt tâm hộp bao của vật trùng gốc toạ độ, camera nhìn vào gốc → vật nằm giữa khung và xoay quanh chính nó.
  * Không dùng Bounds/Center của drei: chúng đo lệch với file có nhiều mảnh / mesh có xương.
  */
-function Framed({ object, scale = [1, 1, 1] }: { object: Object3D; scale?: [number, number, number] }): ReactNode {
+function Framed({
+  object,
+  scale = [1, 1, 1],
+  moving = false,
+}: {
+  object: Object3D
+  scale?: [number, number, number]
+  /** File có hoạt ảnh: chừa chỗ theo quả cầu bao vì lúc gập vật cao hơn lúc đứng yên. */
+  moving?: boolean
+}): ReactNode {
   const getState = useThree((s) => s.get)
   const box = useMemo(() => measureVisible(object), [object])
   const center = useMemo(() => (box.isEmpty() ? new Vector3() : box.getCenter(new Vector3())), [box])
   const [sx, sy, sz] = scale
   useLayoutEffect(() => {
-    const { camera } = getState()
+    const { camera, size: canvas } = getState()
     const controls = getState().controls as { target: Vector3; update: () => void } | null
     const size = box.isEmpty() ? new Vector3(1, 1, 1) : box.getSize(new Vector3())
-    const radius = Math.max(1e-3, size.multiply(new Vector3(sx, sy, sz)).length() / 2)
-    const d = (radius / Math.sin((FOV * Math.PI) / 360)) * 1.05
-    camera.position.copy(new Vector3(0.6, 0.5, 0.7).normalize().multiplyScalar(d))
+    size.multiply(new Vector3(sx, sy, sz))
+    const radius = Math.max(1e-3, size.length() / 2)
+    const d = moving ? (radius / Math.sin((FOV * Math.PI) / 360)) * 1.05 : Math.max(1e-3, orbitDistance(size, canvas.width / canvas.height))
+    camera.position.copy(VIEW).multiplyScalar(d)
     camera.near = d / 100
     camera.far = d * 10
     camera.lookAt(0, 0, 0)
     camera.updateProjectionMatrix()
     controls?.target.set(0, 0, 0)
     controls?.update()
-  }, [box, getState, sx, sy, sz])
+  }, [box, getState, moving, sx, sy, sz])
+  const extent = box.isEmpty() ? new Vector3(1, 1, 1) : box.getSize(new Vector3()).multiply(new Vector3(sx, sy, sz))
+  const longest = Math.max(extent.x, extent.y, extent.z)
   return (
-    <group scale={scale}>
-      <group position={[-center.x, -center.y, -center.z]}>
-        <primitive object={object} />
+    <>
+      <FloorShadow y={-extent.y * 0.505} scale={longest * 2} far={longest} resolution={256} />
+      <group scale={scale}>
+        <group position={[-center.x, -center.y, -center.z]}>
+          <primitive object={object} />
+        </group>
       </group>
-    </group>
+    </>
   )
 }
 
@@ -105,11 +122,11 @@ function GlbPreview({
     }
   }, [animate, clip, mixer, onHasClip])
   useFrame((_, dt) => mixer.update(dt))
-  return <Framed object={scene} />
+  return <Framed object={scene} moving={Boolean(clip)} />
 }
 
 function PrimitivePreview({ spec, dims }: { spec: PrimitiveSpec; dims: [number, number, number] }): ReactNode {
-  const object = useMemo(() => illustrate(buildPrimitive(spec), { gloss: true }), [spec])
+  const object = useMemo(() => illustrate(buildPrimitive(spec)), [spec])
   const [l, w, h] = dims.map((d) => (d > 0 ? d : 10))
   return <Framed object={object} scale={[l ?? 10, h ?? 10, w ?? 10]} />
 }
@@ -155,7 +172,6 @@ export function ModelPreview({
 export function ModelPicker({
   vi,
   productMasterId,
-  sellerSku,
   category,
   dimsCm,
   value,
@@ -163,7 +179,6 @@ export function ModelPicker({
 }: {
   vi: boolean
   productMasterId: string
-  sellerSku: string
   category: string
   dimsCm: [number, number, number]
   value: string | null
@@ -173,11 +188,6 @@ export function ModelPicker({
   const [suggestions, setSuggestions] = useState<ModelSuggestion[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [creating, setCreating] = useState(false)
-  const [shape, setShape] = useState<PrimitiveSpec['shape']>('bottle')
-  // eslint-disable-next-line no-restricted-syntax -- màu mặc định của ô chọn màu (dữ liệu)
-  const [color, setColor] = useState('#e2e8f0')
-  const [busy, setBusy] = useState(false)
 
   useEffect(() => {
     let alive = true
@@ -211,24 +221,7 @@ export function ModelPicker({
     if (first !== value) onChange(first)
   }, [loading, value, selectedFits, fittingSuggestions, fitting, category, onChange])
 
-  const canPrimitive = category !== 'bag' && !['t_shirt', 'shirt', 'jacket', 'shorts', 'trousers', 'dress'].includes(category)
   const warp = selected && selected.source !== 'category' && selected.kind === 'rigid' ? distortion(selected.bboxM, dimsCm) : 0
-
-  async function createShape(): Promise<void> {
-    setBusy(true)
-    setError(null)
-    try {
-      const label = SHAPES.find((s) => s.value === shape)?.vi ?? shape
-      const created = await createPrimitiveModel({ name: `${label} – ${sellerSku}`, shape, params: {}, body_color: color })
-      setModels((prev) => [created, ...prev])
-      onChange(created.id)
-      setCreating(false)
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : String(e))
-    } finally {
-      setBusy(false)
-    }
-  }
 
   return (
     <div className="space-y-2 sm:col-span-4 rounded-md border border-line p-2">
@@ -256,30 +249,7 @@ export function ModelPicker({
               })),
           ]}
         />
-        {canPrimitive ? (
-          <Button variant="secondary" onClick={() => setCreating((v) => !v)}>
-            {vi ? 'Dựng hình cơ bản' : 'Build basic shape'}
-          </Button>
-        ) : null}
       </div>
-      {creating ? (
-        <div className="flex flex-wrap items-end gap-2 rounded-md bg-surface-alt p-2">
-          <Select
-            label={vi ? 'Dáng' : 'Shape'}
-            wrapperClassName="min-w-40"
-            value={shape}
-            onChange={(v) => setShape(v as PrimitiveSpec['shape'])}
-            options={SHAPES.map((s) => ({ value: s.value, label: vi ? s.vi : s.en }))}
-          />
-          <Input type="color" label={vi ? 'Màu' : 'Color'} className="w-14 p-1" value={color} onChange={(e) => setColor(e.target.value)} />
-          <Button loading={busy} onClick={() => void createShape()}>
-            {vi ? 'Tạo và chọn' : 'Create & select'}
-          </Button>
-          <span className="text-xs text-ink-muted">
-            {vi ? 'Chỉnh tỉ lệ cổ/vai ở tab Mô hình 3D.' : 'Fine-tune proportions in the 3D models tab.'}
-          </span>
-        </div>
-      ) : null}
       {selected ? <ModelPreview model={selected} dimsCm={dimsCm} /> : null}
       {selected && warp > DISTORTION_NOTE ? (
         <p className="text-xs text-warning">

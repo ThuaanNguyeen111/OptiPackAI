@@ -14,7 +14,7 @@ function config(): NonNullable<ReturnType<typeof readCloudinaryConfig>> {
   if (!cfg) {
     throw new AppException(
       E.STORAGE_NOT_CONFIGURED,
-      'Chưa cấu hình nơi lưu file (CLOUDINARY_*). Vẫn chọn được mô hình có sẵn hoặc dựng từ hình cơ bản.',
+      'Chưa cấu hình nơi lưu file (CLOUDINARY_*). Vẫn chọn được mô hình có sẵn trong thư viện.',
       HttpStatus.SERVICE_UNAVAILABLE,
     );
   }
