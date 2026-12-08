@@ -129,15 +129,18 @@ function binStockHint(
 }
 
 type AreaId = 'catalog' | 'warehouse'
-type CatalogTabId = 'categories' | 'master' | 'link' | 'models'
-type WarehouseTabId = 'layout' | 'assign' | 'stock' | 'picking'
+// Một danh sách cho cả kiểu lẫn chỗ đọc URL: thêm tab ở đây là mở được bằng link.
+const CATALOG_TAB_IDS = ['categories', 'master', 'link', 'models'] as const
+const WAREHOUSE_TAB_IDS = ['layout', 'assign', 'stock', 'picking'] as const
+type CatalogTabId = (typeof CATALOG_TAB_IDS)[number]
+type WarehouseTabId = (typeof WAREHOUSE_TAB_IDS)[number]
 
 function isCatalogTab(value: string | null): value is CatalogTabId {
-  return value === 'categories' || value === 'master' || value === 'link'
+  return CATALOG_TAB_IDS.some((id) => id === value)
 }
 
 function isWarehouseTab(value: string | null): value is WarehouseTabId {
-  return value === 'layout' || value === 'assign' || value === 'stock' || value === 'picking'
+  return WAREHOUSE_TAB_IDS.some((id) => id === value)
 }
 
 export function AdminWarehousePage() {
