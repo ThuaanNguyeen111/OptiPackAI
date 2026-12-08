@@ -10,6 +10,10 @@ import '../../core/network/api_exception.dart';
 /// BE nhận tối đa 3 ảnh mỗi thao tác, mỗi ảnh ≤ 10 MB (`POST /proof-photos`).
 const maxProofPhotos = 3;
 
+/// Ảnh thu nhỏ do Cloudinary cắt sẵn, dùng cho ô ảnh nhỏ.
+String photoThumbUrl(String url) =>
+    url.replaceFirst('/image/upload/', '/image/upload/c_fill,w_160,h_160,q_auto/');
+
 /// Đọc `{ photos: [{ url, ... }] }` của `POST /proof-photos`.
 List<String> parseProofPhotoUrls(Object? response) {
   final photos = asMap(response)?['photos'];

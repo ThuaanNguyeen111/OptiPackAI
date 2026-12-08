@@ -864,10 +864,8 @@ export function ShippingPage() {
             ? `Đã tạo vận đơn ${created.shipmentCode}`
             : `Started shipment ${created.shipmentCode}`,
         )
-        const createdTab = tabOfShipmentStatus(created.status)
-        const nextTab = TABS.some((item) => item.id === createdTab) ? createdTab : 'out_for_delivery'
-        setTab(nextTab)
-        setSelectedKey(`shp:${created.id}`)
+        focusShipment(created)
+        setPackedGroups((rows) => rows.filter((row) => row.id !== created.orderGroupId))
         setSearchParams({}, { replace: true })
       } else if (selected.kind === 'shipment') {
         const id = selected.shipment.id
@@ -929,7 +927,8 @@ export function ShippingPage() {
       setModalMode(null)
       setActionNote('')
       setProofFiles([])
-      await reload()
+      // Giao thất bại có thể sinh phiếu hoàn.
+      if (modalMode === 'fail') await reload()
     } catch (err: unknown) {
       const reason =
         getApiErrorCode(err) === 'SHP_MARKETPLACE_PICKUP'

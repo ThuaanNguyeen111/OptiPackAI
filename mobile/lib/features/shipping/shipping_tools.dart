@@ -68,10 +68,10 @@ Future<void> showBoxComparison(BuildContext context, ApiClient api, String group
   );
 }
 
-/// Dịch vụ của các hãng đang bật, khóa dạng `HÃNG|DỊCH_VỤ`.
+/// Dịch vụ dùng được cho chuyến gộp, khóa dạng `HÃNG|DỊCH_VỤ`.
 Map<String, String> carrierServices(Object? raw) => {
       for (final c in rowsOf(raw, 'carriers'))
-        if (c['isActive'] != false)
+        if (c['isActive'] != false && pickString(c, ['code']).toUpperCase() != 'AHAMOVE')
           for (final s in rowsOf(c['services']))
             '${c['code']}|${s['code']}': '${c['name']} · ${pickString(s, ['name'], '${s['code']}')}',
     };

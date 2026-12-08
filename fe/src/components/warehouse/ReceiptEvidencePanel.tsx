@@ -7,6 +7,7 @@ import { Select } from '../ui/Select'
 import { Spinner } from '../ui/Spinner'
 import { CameraCapture } from '../proof/CameraCapture'
 import { canUseCamera } from '../proof/camera'
+import { cloudinaryThumb } from '../../lib/cloudinary-thumb'
 import { listReceiptPhotos, scanReceipt, uploadReceiptPhotos, type StoredReceiptPhoto } from '../../api/receipt-evidence.api'
 import { ApiError, formatApiError, getApiErrorCode, getApiErrorDetailString } from '../../lib/api'
 import { cn } from '../../lib/cn'
@@ -150,7 +151,7 @@ export function ReceiptEvidencePanel({
                 title={t('Mở ảnh cỡ lớn', 'Open full size')}
               >
                 <img
-                  src={url}
+                  src={thumbUrl(url)}
                   alt={t(`Ảnh phiếu ${i + 1}`, `Slip photo ${i + 1}`)}
                   className="h-28 w-20 bg-surface-alt object-cover object-top"
                 />
@@ -387,7 +388,7 @@ export function ReceiptEvidencePanel({
 
 /** Ảnh nhỏ cắt sẵn trên Cloudinary (giữ phần đầu phiếu) để lưới tải nhanh. */
 function thumbUrl(url: string): string {
-  return url.replace('/image/upload/', '/image/upload/c_fill,w_200,h_260,g_north/')
+  return cloudinaryThumb(url, 'c_fill,w_200,h_260,g_north')
 }
 
 function shortTime(iso: string | null, vi: boolean): string {

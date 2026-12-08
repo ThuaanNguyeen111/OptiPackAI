@@ -30,8 +30,8 @@ export { DEFAULT_FEE_ESTIMATE, estimateFeeVnd, type FeeEstimate };
  * docs/PACKAGING_STANDARD.md §4 + §6. Bộ giải 3D vẫn chỉ xếp THÙNG; hàm này
  * bọc ngoài, sinh thêm phương án túi niêm phong cho các món `mailer_ok` rồi
  * chọn:
- *  - Đơn toàn hàng mềm: so phương án túi với phương án thùng bằng
- *    `compareObjective` (số kiện → bậc cước → giá bao bì).
+ *  - Đơn toàn hàng mềm: mặc định ưu tiên túi nếu số kiện không tăng.
+ *    Khi chọn ưu tiên chi phí, so túi và thùng theo chiến lược đó.
  *  - Đơn trộn mềm + cứng: phương án TÁCH (thùng cho hàng cứng + túi cho hàng
  *    mềm) chỉ thắng khi tổng chi phí ước tính rẻ hơn ít nhất
  *    `splitMinSavingVnd` — mặc định nghiêng về 1 kiện (khách nhận nhiều kiện
@@ -336,7 +336,6 @@ function solveWithMailersCore(
   if (mailerOptions.mailers.length === 0 || soft.length === 0) return boxResult;
 
   const charge = options.charge ?? DEFAULT_CHARGE_RULE;
-  const prefer = options.prefer ?? 'fewest_parcels';
   const softParcels = packIntoMailers(soft, mailerOptions.mailers, {
     fit: mailerOptions.fit,
     charge,
@@ -352,14 +351,18 @@ function solveWithMailersCore(
     const candidate = resultOf(boxResult, softParcels, [
       `Toàn bộ hàng mềm (đi túi niêm phong được) → túi ${mailerCodes} thay cho thùng (PACKAGING_STANDARD §4).`,
     ]);
+    const prefer = options.prefer ?? 'fewest_parcels';
     const better =
-      boxResult.unplaced.length > 0 || compareObjective(candidate.objective, boxResult.objective, prefer) <= 0;
+      boxResult.unplaced.length > 0 ||
+      (prefer === 'fewest_parcels'
+        ? candidate.parcels.length <= boxResult.parcels.length
+        : compareObjective(candidate.objective, boxResult.objective, prefer) <= 0);
     if (!better) {
       return {
         ...boxResult,
         explanation: [
           ...boxResult.explanation,
-          `Đã xét túi niêm phong ${mailerCodes} nhưng phương án thùng tốt hơn (số kiện / bậc cước / giá bao bì).`,
+          `Đã xét túi niêm phong ${mailerCodes} nhưng phương án thùng tốt hơn theo chiến lược đang chọn.`,
         ],
       };
     }

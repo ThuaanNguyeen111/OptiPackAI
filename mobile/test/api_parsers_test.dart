@@ -68,8 +68,8 @@ void main() {
     expect(r.orderCode, '1227a7eeeca4'.substring(2));
   });
 
-  test('giao hàng: vận đơn shop tự giao / hãng GHN, báo giá', () {
-    final self = parseShipment({
+  test('giao hàng: vận đơn cập nhật thủ công / hãng GHN, báo giá', () {
+    final manual = parseShipment({
       'id': 's1',
       'shipmentCode': 'SHP-261113-000001',
       'orderGroupId': 'g1',
@@ -80,8 +80,9 @@ void main() {
       'version': 2,
       'carrierManaged': false,
     })!;
-    expect(self.selfDelivery, isTrue);
-    expect(self.version, 2);
+    expect(manual.managedByCarrier, isFalse);
+    expect(manual.carrierName, isEmpty);
+    expect(manual.version, 2);
 
     final ghn = parseShipment({
       'id': 's2',
@@ -94,7 +95,6 @@ void main() {
     })!;
     expect(ghn.status, ShipmentStatus.awaitingPickup);
     expect(ghn.managedByCarrier, isTrue);
-    expect(ghn.selfDelivery, isFalse);
 
     final q = parseQuote({
       'carrierCode': 'GHN',

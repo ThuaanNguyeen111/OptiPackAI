@@ -12,10 +12,13 @@ const NO_SHIPMENT_CODE = 'DOC_SHIPMENT_NOT_FOUND'
 export function PrintLabelCard({
   groupId,
   vi,
+  ready,
   carrierLabel = false,
 }: {
   groupId: string
   vi: boolean
+  /** Đã có vận đơn (nhóm ở trạng thái shipped). */
+  ready: boolean
   /** Nhãn của hãng: cần tra vận đơn của nhóm, BE hiện chỉ cho Admin gọi cả hai bước. */
   carrierLabel?: boolean
 }) {
@@ -65,16 +68,18 @@ export function PrintLabelCard({
         <div className="min-w-0">
           <p className="text-sm font-semibold text-ink">{vi ? 'Nhãn vận đơn' : 'Shipping label'}</p>
           <p className="text-xs text-ink-muted">
-            {vi ? 'Mỗi kiện một nhãn. In được khi đã có vận đơn.' : 'One label per parcel. Needs a shipment.'}
+            {ready
+              ? (vi ? 'Mã vận đơn có trên mã vạch và QR của từng nhãn kiện.' : 'Find the tracking code on the barcode and QR of each parcel label.')
+              : (vi ? 'Chờ điều phối tạo vận đơn để in nhãn.' : 'The coordinator must create the shipment before the labels can be printed.')}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           {carrierLabel ? (
-            <Button variant="secondary" disabled={busy} onClick={() => void printCarrier()}>
+            <Button variant="secondary" disabled={busy || !ready} onClick={() => void printCarrier()}>
               {vi ? 'Nhãn hãng' : 'Carrier label'}
             </Button>
           ) : null}
-          <Button icon={<Printer />} loading={busy} onClick={() => void print()}>
+          <Button icon={<Printer />} disabled={!ready} loading={busy} onClick={() => void print()}>
             {vi ? 'In vận đơn' : 'Print label'}
           </Button>
         </div>

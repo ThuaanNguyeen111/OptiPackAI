@@ -63,7 +63,7 @@ export const DEFAULT_PACKING_SETTINGS: ActivePackingSettings = {
   allowReusedBoxForFragile: false,
   requireScan: false,
   requireSealPhoto: false,
-  mailerEnabled: false,
+  mailerEnabled: true,
   mailerMarginWidthMm: 20,
   mailerMarginLengthMm: 30,
   mailerMaxThicknessMm: 80,

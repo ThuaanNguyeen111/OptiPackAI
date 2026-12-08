@@ -359,6 +359,18 @@ export function openCarrierLabelUrl(url: string): void {
   window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000)
 }
 
+export type ShippingLabelCodes = {
+  trackingCode: string
+  parcels: { parcelNo: number; trackingCode: string }[]
+}
+
+export function getShippingLabelCodes(groupId: string): Promise<ShippingLabelCodes | null> {
+  return apiRequest<ShippingLabelCodes | null>(
+    `/documents/shipping-label/${encodeURIComponent(groupId)}/codes`,
+    { auth: true },
+  )
+}
+
 export async function openShippingDocument(path: string): Promise<void> {
   const blob = await apiRequestBlob(path)
   const url = URL.createObjectURL(blob)

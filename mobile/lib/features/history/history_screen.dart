@@ -9,6 +9,7 @@ import '../../app/providers.dart';
 import '../../core/json.dart';
 import '../../shared/admin_kit.dart';
 import '../auth/auth_models.dart';
+import '../proof/proof_photo_repository.dart';
 import '../../shared/widgets.dart';
 import 'history_repository.dart';
 
@@ -365,7 +366,7 @@ class _Thumb extends StatelessWidget {
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(8),
-        child: Image.network(url, width: 64, height: 64, fit: BoxFit.cover, errorBuilder: _broken),
+        child: Image.network(photoThumbUrl(url), width: 64, height: 64, fit: BoxFit.cover, errorBuilder: _broken),
       ),
     );
   }

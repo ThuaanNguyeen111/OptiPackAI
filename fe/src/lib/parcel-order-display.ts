@@ -28,35 +28,6 @@ function isShared(parcel: ParcelOrderFields): boolean {
   return (parcel.orderIds?.length ?? 0) >= 2
 }
 
-export type ParcelOrderLine = {
-  orderId: string
-  platformOrderId: string | null
-  recipientName: string | null
-  items: { sku: string; quantity: number }[]
-}
-
-/** Kiện gộp: món của từng đơn, để nhân viên biết món nào thuộc phiếu nào. */
-export function parcelOrderLines(
-  parcel: ParcelOrderFields & { placements?: { sku: string; orderId?: string | null }[] },
-  orders: { orderId?: string; platformOrderId?: string | null; recipientName?: string | null }[],
-): ParcelOrderLine[] {
-  if (!isShared(parcel)) return []
-  return (parcel.orderIds ?? []).map((orderId, index) => {
-    const order = orders.find((row) => row.orderId === orderId)
-    const counts = new Map<string, number>()
-    for (const placement of parcel.placements ?? []) {
-      if ((placement.orderId ?? parcel.orderId) !== orderId) continue
-      counts.set(placement.sku, (counts.get(placement.sku) ?? 0) + 1)
-    }
-    return {
-      orderId,
-      platformOrderId: order?.platformOrderId ?? parcel.platformOrderIds?.[index] ?? null,
-      recipientName: order?.recipientName ?? null,
-      items: [...counts].map(([sku, quantity]) => ({ sku, quantity })),
-    }
-  })
-}
-
 export function groupParcelsByOrder<T extends ParcelOrderFields>(
   parcels: T[],
 ): { multi: boolean; groups: ParcelOrderGroup<T>[] } {
