@@ -29,7 +29,7 @@ function lastState(outboxUpdate: OutboxUpdate): unknown {
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type -- bộ dựng test, kiểu suy ra đủ rõ
 function build(opts: { status: string; rma: Record<string, unknown> | null; withAdapter?: boolean }) {
   const returnId = new Types.ObjectId();
-  const replacement = { _id: new Types.ObjectId(), shop_id: 'S1', source_return_id: returnId };
+  const replacement = { _id: new Types.ObjectId(), platform: 'aurelle', shop_id: 'S1', source_return_id: returnId };
   const row = {
     _id: new Types.ObjectId(),
     order_group_id: new Types.ObjectId(),
@@ -60,7 +60,7 @@ function build(opts: { status: string; rma: Record<string, unknown> | null; with
 }
 
 describe('MarketplaceWritebackService — hành trình hàng đổi (22/10/2026)', () => {
-  const exchangeRma = { source: 'marketplace', external_ref: 'ret-aurelle-1', type: 'exchange', shop_id: 'S1' };
+  const exchangeRma = { platform: 'aurelle', source: 'marketplace', external_ref: 'ret-aurelle-1', type: 'exchange', shop_id: 'S1' };
 
   it('đơn thay thế đang giao → báo về đúng yêu cầu đổi hàng kèm hãng + mã vận đơn, không gọi updateOrderStatus', async () => {
     const { service, updateExchangeShipment, updateOrderStatus, outboxUpdate } = build({ status: 'shipped', rma: exchangeRma });
@@ -122,7 +122,7 @@ describe('MarketplaceWritebackService — sự kiện riêng 1 đơn (22/10/2026
     const updateOrderStatus = jest.fn().mockResolvedValue(undefined);
     const orderModel = {
       find: jest.fn(),
-      findOne: jest.fn(() => chain({ _id: orderId, platform_order_id: '720000009', shop_id: 'S1' })),
+      findOne: jest.fn(() => chain({ _id: orderId, platform: 'aurelle', platform_order_id: '720000009', shop_id: 'S1' })),
     };
     const service = new MarketplaceWritebackService(
       { find: jest.fn(() => chain([row])), updateOne: outboxUpdate, exists: jest.fn().mockResolvedValue(null) } as never,

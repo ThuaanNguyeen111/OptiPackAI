@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
 import {
   MarketplaceShop,
@@ -28,17 +29,21 @@ import { TikiAdapter } from './adapters/tiki.adapter'; // 31/10/2026 — Tiki ap
   providers: [
     MarketplaceIntegrationService,
     LazadaAdapter,
-    AurelleAdapter,
+    { provide: AurelleAdapter, useFactory: (config: ConfigService) => new AurelleAdapter(config), inject: [ConfigService] },
     TikiAdapter,
 
     {
       provide: MARKETPLACE_ADAPTERS,
-      useFactory: (lazadaAdapter: LazadaAdapter, aurelleAdapter: AurelleAdapter, tikiAdapter: TikiAdapter) => ({
+      useFactory: (lazadaAdapter: LazadaAdapter, aurelleAdapter: AurelleAdapter, tikiAdapter: TikiAdapter, config: ConfigService) => ({
         [MarketplacePlatform.LAZADA]: lazadaAdapter,
         [MarketplacePlatform.AURELLE]: aurelleAdapter,
         [MarketplacePlatform.TIKI]: tikiAdapter,
+        // AOFP-393 — Chợ Phiên dùng lại adapter AURELLE; chưa có app key thì chưa bật sàn.
+        ...(config.get<string>('marketplace.chophien.appKey')
+          ? { [MarketplacePlatform.CHOPHIEN]: new AurelleAdapter(config, MarketplacePlatform.CHOPHIEN) }
+          : {}),
       }),
-      inject: [LazadaAdapter, AurelleAdapter, TikiAdapter],
+      inject: [LazadaAdapter, AurelleAdapter, TikiAdapter, ConfigService],
     },
   ],
   // BỔ SUNG (29/09/2026) — MARKETPLACE_ADAPTERS giờ CŨNG export: orders/

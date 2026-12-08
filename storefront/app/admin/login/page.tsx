@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
-import { loginAdmin } from '@/lib/api-client'
+import { loginAdmin } from '@optipack/storefront-core/api-client'
 import { siteConfig } from '@/lib/site-config'
 import { PasswordInput } from '@/components/ui/password-input'
 

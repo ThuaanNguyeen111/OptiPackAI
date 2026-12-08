@@ -17,7 +17,7 @@ import {
   extractAdministrativeAreas,
   isMaskedValue,
 } from './utils/vn-administrative-area.util';
-import { MarketplacePlatform } from '../marketplace-integration/enums/platform.enum';
+import { isStorefrontPlatform, MarketplacePlatform, STOREFRONT_PLATFORMS } from '../marketplace-integration/enums/platform.enum';
 import { AppException } from '../../common/exceptions/app-exception';
 import { ORD_ERROR_CODES } from './orders.errors';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -540,7 +540,7 @@ export class OrdersService {
     }
 
     // Cùng platform + shop: nhóm mang platform/shop_id của MỘT shop, gộp
-    // đơn khác shop vào sẽ trừ tồn/tra hồ sơ SKU sai phạm vi.
+    // đơn khác shop vào sẽ trừ tồn/tra hồ sơ SKU sai phạm vi (trừ website tự xây, xem scope).
     // 31/10/2026 — gộp theo khoá cơ bản HOẶC khoá của bất kỳ quy tắc bổ sung nào đang bật
     // (GUIDE_DOC/CONSOLIDATION_RULES_DESIGN.md mục 5.2). Mỗi nhánh $or mang giới hạn thời
     // gian riêng và dùng 1 partial index riêng (consolidation_key / consolidation_keys).
@@ -558,10 +558,14 @@ export class OrdersService {
       orBranches.push({ consolidation_keys: key, ...sinceFor(rule.maxWindowHours ?? consolidation.timeWindowHours) });
     }
 
+    // AOFP-393 — website tự xây (AURELLE, Chợ Phiên) tìm cả đơn của shop kia; đơn khác shop
+    // chỉ nhận khi SKU nối chung SKU nội bộ (canShareGroupAcrossShops, kiểm ở vòng dưới).
+    const scope = isStorefrontPlatform(order.platform)
+      ? { platform: { $in: STOREFRONT_PLATFORMS } }
+      : { platform: order.platform, shop_id: order.shop_id };
     const candidates = await this.orderModel
       .find({
-        platform: order.platform,
-        shop_id: order.shop_id,
+        ...scope,
         // Giữ nguyên điều kiện của partial index (đủ 6 trạng thái) để Mongo dùng index;
         // điều kiện thứ 2 lọc theo tập con Admin chọn.
         status: { $in: UNFULFILLED_ORDER_STATUSES },
@@ -578,6 +582,8 @@ export class OrdersService {
     // nhóm mới thay vì chen vào phương án đã tính.
     let sibling: OrderDocument | null = null;
     for (const candidate of candidates) {
+      const otherShop = candidate.platform !== order.platform || candidate.shop_id !== order.shop_id;
+      if (otherShop && !(await this.orderGroupsService.canShareGroupAcrossShops(order, candidate))) continue;
       if (
         !candidate.consolidated_group_id ||
         (await this.orderGroupsService.isGroupOpenForNewOrders(

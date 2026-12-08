@@ -1,0 +1,119 @@
+# Chợ Phiên (AOFP-395) — shop thứ 2: website (chophien/, cổng 3002) + mock Open API (cổng 4001).
+#
+# Mock chạy CHÍNH image be (be/scripts/aurelle-mock-server.ts với MOCK_STORE_CODE=chophien),
+# giống deployment aurelle. Khác aurelle: không dùng Developer Console, app key/secret của mock
+# lấy thẳng CHOPHIEN_APP_KEY/SECRET trong Secret optipackai-be-env (be dùng đúng cặp đó để gọi
+# Open API), nên không cần PVC.
+#   /oauth/authorize : trình duyệt mở (ingress ra ngoài ở overlay ghcr)
+#   /rest/...        : be gọi nội bộ http://chophien-mock:4001/rest (configmap.yaml)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: chophien
+  labels: { app: chophien }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: chophien }
+  template:
+    metadata:
+      labels: { app: chophien }
+    spec:
+      containers:
+        - name: chophien
+          image: optipackai-chophien:local
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 3002
+          env:
+            - name: NODE_ENV
+              value: production
+            - name: PORT
+              value: '3002'
+          # /healthz không gọi API (AOFP-378): be khởi động lại thì web không bị restart theo.
+          readinessProbe:
+            httpGet: { path: /healthz, port: 3002 }
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            failureThreshold: 6
+          livenessProbe:
+            httpGet: { path: /healthz, port: 3002 }
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 512Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: chophien
+spec:
+  selector: { app: chophien }
+  ports:
+    - port: 3002
+      targetPort: 3002
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: chophien-mock
+  labels: { app: chophien-mock }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: chophien-mock }
+  template:
+    metadata:
+      labels: { app: chophien-mock }
+    spec:
+      containers:
+        - name: chophien-mock
+          image: optipackai-be:local
+          imagePullPolicy: IfNotPresent
+          # Thiếu key thì mock rơi về khoá mặc định công khai (500123/mock-secret), ai cũng ký
+          # được request đọc đơn của khách — nên dừng hẳn thay vì chạy với khoá đó.
+          command:
+            - sh
+            - -c
+            - >-
+              [ -n "$AURELLE_MOCK_APP_KEY" ] && [ -n "$AURELLE_MOCK_APP_SECRET" ]
+              || { echo 'Chưa đặt CHOPHIEN_APP_KEY/CHOPHIEN_APP_SECRET trong Secret optipackai-be-env' >&2; exit 1; };
+              exec node dist/scripts/aurelle-mock-server.js
+          ports:
+            - containerPort: 4001
+          # MONGODB_URI, CHOPHIEN_SELLER_ID lấy chung Secret với be.
+          envFrom:
+            - secretRef: { name: optipackai-be-env }
+          env:
+            - { name: MOCK_STORE_CODE, value: chophien }
+            # Email giao thiếu / chờ hàng gửi khách Chợ Phiên: đúng tên và link của shop này.
+            - { name: STOREFRONT_NAME, value: Chợ Phiên }
+            - { name: STOREFRONT_URL, value: 'https://chophien.optipack.io.vn' }
+            - { name: AURELLE_MOCK_HOST, value: '0.0.0.0' }
+            - { name: AURELLE_MOCK_PORT, value: '4001' }
+            - name: AURELLE_MOCK_APP_KEY
+              valueFrom: { secretKeyRef: { name: optipackai-be-env, key: CHOPHIEN_APP_KEY, optional: true } }
+            - name: AURELLE_MOCK_APP_SECRET
+              valueFrom: { secretKeyRef: { name: optipackai-be-env, key: CHOPHIEN_APP_SECRET, optional: true } }
+          readinessProbe:
+            tcpSocket: { port: 4001 }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: { port: 4001 }
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 25m, memory: 64Mi }
+            limits: { cpu: 250m, memory: 256Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: chophien-mock
+spec:
+  selector: { app: chophien-mock }
+  ports:
+    - port: 4001
+      targetPort: 4001

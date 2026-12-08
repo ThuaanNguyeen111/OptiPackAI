@@ -29,6 +29,8 @@ import { CheckoutDto } from './dto/storefront.dto';
 import { AurelleWebhookPublisher } from './aurelle-webhook.publisher';
 import { toOpenApiStatus } from './aurelle-open-api.mapper';
 import { STOREFRONT_RETURN_LABELS } from './aurelle-return-api';
+import { DEFAULT_STORE_CODE } from './store-context';
+import { InjectStoreCode } from './store-collections';
 import { nextPublicOrderId, type CounterCollection } from './storefront-counter.util';
 import { calculateOrderTotal } from './storefront-pricing';
 import { sellableQuantity } from './storefront-stock.util';
@@ -54,6 +56,7 @@ export class StorefrontOrdersService {
     @Optional() @InjectModel(StorefrontReturnRequest.name) private readonly returnModel?: Model<StorefrontReturnRequestDocument>,
     // 29/10/2026 — danh sách phường giao hỏa tốc (Optional: spec cũ dựng service bằng new → dùng danh sách mặc định).
     @Optional() private readonly express?: StorefrontExpressService,
+    @Optional() @InjectStoreCode() private readonly store: string = DEFAULT_STORE_CODE,
   ) {}
 
   /** Yêu cầu trả hàng CHƯA xử lý xong của từng đơn (1 truy vấn cho cả danh sách). Mỗi đơn tối đa 1 phiếu mở (index duy nhất). */
@@ -151,6 +154,7 @@ export class StorefrontOrdersService {
         order_number: `KA-${Date.now().toString(36).toUpperCase()}`,
         public_order_id: await nextPublicOrderId(
           this.counterModel.collection as unknown as CounterCollection,
+          this.store,
         ),
         subtotal,
         discount_amount: discountAmount,

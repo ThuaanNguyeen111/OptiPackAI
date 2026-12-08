@@ -1,0 +1,26 @@
+{
+  "name": "@optipack/storefront-core",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Logic dùng chung cho các web bán hàng (API client, giỏ, giá, nhãn đơn) — không chứa giao diện.",
+  "type": "module",
+  "exports": {
+    "./*": {
+      "types": "./src/*.ts",
+      "default": "./src/*.ts"
+    },
+    "./cart-provider": "./src/cart-provider.tsx"
+  },
+  "scripts": {
+    "lint": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "react": "^19.1.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "typescript": "^5.7.3",
+    "vitest": "^5.1.1"
+  }
+}

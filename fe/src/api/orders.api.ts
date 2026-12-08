@@ -39,7 +39,7 @@ export async function getOrderById(
 }
 
 export async function syncPlatformOrders(
-  platform: 'lazada' | 'aurelle' | 'tiki',
+  platform: 'lazada' | 'aurelle' | 'chophien' | 'tiki',
   shopId: string,
 ): Promise<SyncLazadaResult> {
   const query = toQuery({ shop_id: shopId })

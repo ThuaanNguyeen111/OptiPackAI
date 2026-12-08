@@ -1,6 +1,6 @@
 import { apiRequest } from '../lib/api'
 
-export type DashboardPlatform = 'lazada' | 'aurelle'
+export type DashboardPlatform = 'lazada' | 'aurelle' | 'chophien'
 
 export type SalesTotals = {
   ordersReceived: number

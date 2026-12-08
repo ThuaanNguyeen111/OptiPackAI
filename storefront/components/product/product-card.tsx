@@ -1,7 +1,7 @@
 import Image from 'next/image'
 import Link from 'next/link'
-import { formatVnd, maxDiscountPercent, priceRange, totalAvailable } from '@/lib/product-pricing'
-import type { Product } from '@/types/storefront'
+import { formatVnd, maxDiscountPercent, priceRange, totalAvailable } from '@optipack/storefront-core/product-pricing'
+import type { Product } from '@optipack/storefront-core/types'
 
 export function ProductCard({ product }: { product: Product }) {
   const { min, max } = priceRange(product)

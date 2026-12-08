@@ -14,7 +14,7 @@ import { PackingPlan, PackingPlanDocument } from '../packing/schemas/packing-pla
 import { bagFits, suggestSmallestBag } from '../packaging/bag-fit.util';
 import { FLAT_CATEGORIES } from '../packaging/engine/units';
 import { GARMENT_FABRIC, garmentThicknessCm, thicknessWarning } from './garment-thickness';
-import { MarketplacePlatform } from '../marketplace-integration/enums/platform.enum';
+import { isStorefrontPlatform, MarketplacePlatform } from '../marketplace-integration/enums/platform.enum';
 import { MarketplaceIntegrationService } from '../marketplace-integration';
 // 🔄 ĐÃ ĐỔI (29/09/2026, AURELLE_MARKETPLACE_DESIGN.md Mục 9.3 #7) —
 // trước đây inject thẳng LazadaAdapter (class cụ thể) vì getProducts()
@@ -91,6 +91,7 @@ const CATALOG_SYNC_OVERLAP_MS = 10 * 60 * 1000; // lùi mốc 10 phút để kh�
 export const PRODUCT_SYNC_PLATFORMS = [
   MarketplacePlatform.LAZADA,
   MarketplacePlatform.AURELLE,
+  MarketplacePlatform.CHOPHIEN,
 ] as const;
 
 export interface CatalogSyncResult {
@@ -426,7 +427,7 @@ export class ProductMasterService implements OnModuleInit {
     if (bulkOps.length === 0) return 0;
     const result = await this.productMasterModel.bulkWrite(bulkOps);
     // 22/10/2026 — AURELLE đặt SKU đúng quy tắc mà OptiPack chưa có SKU nội bộ → tự tạo trước khi nối.
-    if (platform === MarketplacePlatform.AURELLE) {
+    if (isStorefrontPlatform(platform)) {
       await this.autoCreateMasters(rawProducts);
     }
     await this.autoMap(platform, shopId, skus.filter((sku) => sku.Status !== 'inactive').map((sku) => sku.SellerSku));

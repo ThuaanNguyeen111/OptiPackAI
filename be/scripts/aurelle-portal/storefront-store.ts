@@ -1,4 +1,4 @@
-import mongoose, { type Connection } from 'mongoose';
+import mongoose from 'mongoose';
 import {
   toOpenApiOrder,
   toOpenApiOrderItems,
@@ -35,6 +35,8 @@ import type {
   LazadaOrderRaw,
 } from '../../src/modules/marketplace-integration/adapters/lazada-protocol.client';
 import { sendBackorderEmail, sendShortShippedEmail } from './short-shipped-mailer';
+import { storeDb, type StoreDb } from '../../src/modules/storefront/store-collections';
+import { MOCK_STORE_CODE } from './mock-store';
 
 /**
  * Lớp đọc dữ liệu THẬT của website AURELLE cho mock Open API (cổng 4000).
@@ -51,13 +53,14 @@ import { sendBackorderEmail, sendShortShippedEmail } from './short-shipped-maile
 
 type Doc = Record<string, unknown> & { _id: mongoose.Types.ObjectId };
 
-let connection: Connection | null = null;
+let connection: StoreDb | null = null;
 
 export async function connectStorefrontStore(uri: string): Promise<void> {
-  connection = await mongoose.createConnection(uri).asPromise();
+  // Mỗi tiến trình mock là Open API của MỘT shop, đọc đúng collection của shop đó (store-collections.ts).
+  connection = storeDb(await mongoose.createConnection(uri).asPromise(), MOCK_STORE_CODE);
 }
 
-function db(): Connection {
+function db(): StoreDb {
   if (!connection) throw new Error('Chưa kết nối MongoDB cho mock AURELLE.');
   return connection;
 }
@@ -70,6 +73,7 @@ async function ensurePublicId(order: Doc): Promise<number> {
   if (typeof order.public_order_id === 'number') return order.public_order_id;
   const assigned = await nextPublicOrderId(
     db().collection('storefront_counters') as unknown as CounterCollection,
+    MOCK_STORE_CODE,
   );
   // Chỉ ghi khi vẫn chưa có (2 request cùng lúc → 1 bên thắng, bên kia đọc lại).
   const result = await db()

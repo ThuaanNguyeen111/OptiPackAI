@@ -4,7 +4,7 @@ import {
   ProductMasterService,
   type CatalogSyncShopOutcome,
 } from './product-master.service';
-import { MarketplacePlatform } from '../marketplace-integration/enums/platform.enum';
+import { isStorefrontPlatform, MarketplacePlatform } from '../marketplace-integration/enums/platform.enum';
 import { ConfirmPackagingProfileDto, SetProductModelDto } from './dto/confirm-packaging-profile.dto';
 import { toModelResponse } from '../product-models/product-models.service';
 import { ListProductMasterQueryDto, RetireProductMasterDto } from './dto/list-product-master-query.dto';
@@ -180,7 +180,7 @@ export class ProductMasterController {
   ): Promise<{ results: CatalogSyncShopOutcome[] }> {
     const options = { full: full === 'true' };
     if (shopId) {
-      const target = platform === MarketplacePlatform.AURELLE ? MarketplacePlatform.AURELLE : MarketplacePlatform.LAZADA;
+      const target = isStorefrontPlatform(platform) ? (platform as MarketplacePlatform) : MarketplacePlatform.LAZADA;
       return {
         results: [{ ok: true, ...(await this.productMasterService.syncCatalogForShop(target, shopId, options)) }],
       };

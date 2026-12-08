@@ -4,8 +4,8 @@ import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { Footer } from '@/components/layout/footer'
 import { Header } from '@/components/layout/header'
-import type { Customer } from '@/types/storefront'
-import { getCurrentCustomer, logoutCustomer } from '@/lib/api-client'
+import type { Customer } from '@optipack/storefront-core/types'
+import { getCurrentCustomer, logoutCustomer } from '@optipack/storefront-core/api-client'
 
 export default function AccountPage() {
   const [customer, setCustomer] = useState<Customer | null>(null)

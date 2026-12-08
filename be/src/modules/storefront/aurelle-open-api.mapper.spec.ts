@@ -111,8 +111,14 @@ describe('nextPublicOrderId', () => {
   it('cộng PUBLIC_ORDER_ID_START với seq (driver trả document hoặc { value })', async () => {
     const direct: CounterCollection = { findOneAndUpdate: jest.fn().mockResolvedValue({ _id: 'x', seq: 5 }) };
     const wrapped: CounterCollection = { findOneAndUpdate: jest.fn().mockResolvedValue({ value: { seq: 6 } }) };
-    await expect(nextPublicOrderId(direct)).resolves.toBe(PUBLIC_ORDER_ID_START + 5);
-    await expect(nextPublicOrderId(wrapped)).resolves.toBe(PUBLIC_ORDER_ID_START + 6);
+    await expect(nextPublicOrderId(direct, 'aurelle')).resolves.toBe(PUBLIC_ORDER_ID_START + 5);
+    await expect(nextPublicOrderId(wrapped, 'aurelle')).resolves.toBe(PUBLIC_ORDER_ID_START + 6);
+  });
+
+  it('shop khác dải mã với AURELLE; shop chưa khai dải thì báo lỗi, không cấp mã trùng', async () => {
+    const counters: CounterCollection = { findOneAndUpdate: jest.fn().mockResolvedValue({ seq: 5 }) };
+    await expect(nextPublicOrderId(counters, 'chophien')).resolves.toBe(820_000_005);
+    await expect(nextPublicOrderId(counters, 'shop-la')).rejects.toThrow('dải mã đơn');
   });
 });
 
@@ -128,6 +134,23 @@ describe('chữ ký webhook website → OptiPack', () => {
     const signature = signAurelleWebhook('5557435b929a7628bb1b7ac5', 'secret-test', body);
     expect(adapter.verifyWebhookSignature(Buffer.from(body, 'utf8'), signature)).toBe(true);
     expect(adapter.verifyWebhookSignature(Buffer.from(body + ' ', 'utf8'), signature)).toBe(false);
+  });
+
+  it('AOFP-393 — cùng class cho Chợ Phiên: khoá + host đọc theo sàn, thiếu khoá báo đúng tên biến', () => {
+    const values: Record<string, string> = {
+      'marketplace.chophien.appKey': 'cp-key',
+      'marketplace.chophien.appSecret': 'cp-secret',
+      'marketplace.chophien.redirectUri': 'http://localhost:3000/marketplace/chophien/callback',
+      'marketplace.chophien.authPageBaseUrl': 'http://localhost:4001',
+    };
+    const config = { get: (key: string) => values[key] } as unknown as ConfigService;
+    const adapter = new AurelleAdapter(config, MarketplacePlatform.CHOPHIEN);
+    expect(adapter.platform).toBe('chophien');
+    expect(adapter.buildAuthorizationUrl('st')).toMatch(/^http:\/\/localhost:4001\/oauth\/authorize\?.*client_id=cp-key/);
+    const body = '{"message_id":"m2"}';
+    expect(adapter.verifyWebhookSignature(Buffer.from(body, 'utf8'), signAurelleWebhook('cp-key', 'cp-secret', body))).toBe(true);
+    expect(() => new AurelleAdapter({ get: () => undefined } as unknown as ConfigService, MarketplacePlatform.CHOPHIEN))
+      .toThrow('CHOPHIEN_APP_KEY');
   });
 });
 

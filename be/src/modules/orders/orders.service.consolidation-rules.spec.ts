@@ -65,8 +65,9 @@ describe('tryConsolidate — gộp theo khoá cơ bản HOẶC khoá quy tắc',
   it('$or có nhánh khoá cơ bản (giới hạn chung) + nhánh quy tắc đang bật (giới hạn riêng)', async () => {
     setOrderSyncPolicy(policyWith([PHONE_WARD, DISABLED], 48));
     await run();
-    const [filter] = orderModel.find.mock.calls[0] as [{ status: unknown; platform: string; shop_id: string; $or: Record<string, unknown>[] }];
-    expect(filter).toMatchObject({ platform: 'aurelle', shop_id: 'shop-1' });
+    const [filter] = orderModel.find.mock.calls[0] as [{ status: unknown; platform: unknown; $or: Record<string, unknown>[] }];
+    // AOFP-393 — đơn website tìm cả đơn của website kia (AURELLE ↔ Chợ Phiên).
+    expect(filter).toMatchObject({ platform: { $in: ['aurelle', 'chophien'] } });
     expect(filter.status).toEqual({ $in: UNFULFILLED_ORDER_STATUSES });
     expect(filter.$or).toEqual([
       { consolidation_key: 'base-2', created_at: { $gte: new Date(created.getTime() - 48 * 3_600_000) } },
@@ -91,7 +92,7 @@ describe('tryConsolidate — gộp theo khoá cơ bản HOẶC khoá quy tắc',
   it('khớp qua quy tắc (khác khoá cơ bản, ví dụ khác tên) → gộp vào nhóm của đơn đó', async () => {
     setOrderSyncPolicy(policyWith([PHONE_WARD]));
     const groupId = new Types.ObjectId();
-    mockCandidates([{ _id: new Types.ObjectId(), platform_order_id: 'AU-1', consolidation_key: 'base-1', consolidation_keys: [ruleKey], consolidated_group_id: groupId }]);
+    mockCandidates([{ _id: new Types.ObjectId(), platform: 'aurelle', shop_id: 'shop-1', platform_order_id: 'AU-1', consolidation_key: 'base-1', consolidation_keys: [ruleKey], consolidated_group_id: groupId }]);
     expect(await run()).toBe(true);
     expect(orderModel.updateOne).toHaveBeenCalledWith(
       { _id: order._id, consolidated_group_id: null },

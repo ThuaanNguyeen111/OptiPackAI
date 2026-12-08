@@ -25,3 +25,15 @@ authentication, secret encryption, real OAuth codes and per-application tokens.
 
 If a secret is lost, create a new application; secret recovery and key rotation
 are not implemented in this sandbox.
+
+## Chợ Phiên (AOFP-393)
+
+The same mock serves one shop per process. Run a second copy for Chợ Phiên:
+
+    MOCK_STORE_CODE=chophien npx ts-node -r dotenv/config scripts/aurelle-mock-server.ts
+
+It listens on port 4001, reads only the Chợ Phiên collections (`chophien_*`), uses seller
+`200000000201` (`CHOPHIEN_SELLER_ID`) and keeps its keys in `.chophien-local/`.
+Put the key pair it issues into `CHOPHIEN_APP_KEY` / `CHOPHIEN_APP_SECRET`.
+Seed the catalog (reads AURELLE, writes only the `chophien_*` collections):
+`npx ts-node -r dotenv/config scripts/seed-chophien-catalog.ts` (add `--apply` to write).

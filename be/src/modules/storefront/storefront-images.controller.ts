@@ -2,13 +2,15 @@ import {
   BadRequestException, Controller, Get, NotFoundException, Param, Post, Res,
   UploadedFile, UseGuards, UseInterceptors,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
-import { Model, Types } from 'mongoose';
+import { Connection, Model, Types } from 'mongoose';
 import { StorefrontImage, StorefrontImageDocument } from './schemas/storefront.schema';
 import { StorefrontAdminGuard, StorefrontAdminOriginGuard } from './storefront-admin.guard';
+import { storeCodes } from './store-context';
+import { storeModel } from './store-collections';
 import { NoFeatureGate } from '../role-permissions/feature-scope';
 
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -25,7 +27,10 @@ export function imageContentType(data: Buffer): string | null {
 @NoFeatureGate('Ảnh công khai của website AURELLE')
 @Controller('storefront')
 export class StorefrontImagesController {
-  constructor(@InjectModel(StorefrontImage.name) private readonly images: Model<StorefrontImageDocument>) {}
+  constructor(
+    @InjectModel(StorefrontImage.name) private readonly images: Model<StorefrontImageDocument>,
+    @InjectConnection() private readonly connection?: Connection,
+  ) {}
 
   @Post('admin/images') @UseGuards(StorefrontAdminOriginGuard, StorefrontAdminGuard)
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_IMAGE_BYTES, files: 1 } }))
@@ -44,7 +49,11 @@ export class StorefrontImagesController {
   @Get('images/:id')
   async image(@Param('id') id: string, @Res() response: Response): Promise<void> {
     if (!Types.ObjectId.isValid(id)) throw new NotFoundException('Không tìm thấy ảnh');
-    const image = await this.images.findById(id);
+    // Thẻ <img> không gửi được header x-store-code, và OptiPack cũng hiện ảnh của mọi shop → tìm theo id ở từng shop.
+    let image = await this.images.findById(id);
+    if (!image && this.connection) {
+      for (const store of storeCodes()) image ??= await storeModel<StorefrontImageDocument>(this.connection, store, StorefrontImage.name).findById(id);
+    }
     if (!image) throw new NotFoundException('Không tìm thấy ảnh');
     response.set({
       'Content-Type': image.content_type, 'X-Content-Type-Options': 'nosniff',

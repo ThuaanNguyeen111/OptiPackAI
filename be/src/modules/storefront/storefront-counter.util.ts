@@ -1,4 +1,4 @@
-import { PUBLIC_ORDER_ID_START } from './aurelle-open-api.mapper';
+import { publicOrderIdStart } from './aurelle-open-api.mapper';
 
 /** Tối thiểu cái cần của 1 collection để $inc bộ đếm (mongoose hoặc driver gốc). */
 export interface CounterCollection {
@@ -13,7 +13,8 @@ export interface CounterCollection {
  * Cấp mã số đơn công khai kế tiếp (atomic $inc, không trùng kể cả khi 2
  * đơn đặt cùng lúc). Dùng chung cho checkout và mock Open API (cấp bù đơn cũ).
  */
-export async function nextPublicOrderId(counters: CounterCollection): Promise<number> {
+export async function nextPublicOrderId(counters: CounterCollection, store: string): Promise<number> {
+  const start = publicOrderIdStart(store);
   const result = await counters.findOneAndUpdate(
     { _id: 'public_order_id' },
     { $inc: { seq: 1 } },
@@ -25,5 +26,5 @@ export async function nextPublicOrderId(counters: CounterCollection): Promise<nu
   const doc = unwrapped as { seq?: unknown } | null;
   const seq = typeof doc?.seq === 'number' ? doc.seq : NaN;
   if (!Number.isFinite(seq)) throw new Error('Không cấp được public_order_id từ storefront_counters.');
-  return PUBLIC_ORDER_ID_START + seq;
+  return start + seq;
 }

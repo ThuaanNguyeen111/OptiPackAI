@@ -41,4 +41,4 @@ jobs:
           KEEP: 10
           # Chạy theo lịch thì inputs rỗng → xoá thật.
           DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
-        run: bash scripts/ghcr-prune.sh be fe storefront packer
+        run: bash scripts/ghcr-prune.sh be fe storefront chophien packer
