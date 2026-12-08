@@ -1364,12 +1364,12 @@ export function PackagingWorkbench() {
       {/* Breadcrumb đã ghi "Đóng gói" — tiêu đề chỉ giữ cho trình đọc màn hình. */}
       {/* eslint-disable-next-line no-restricted-syntax -- tiêu đề ẩn cho trình đọc màn hình, trang này không có đầu trang */}
       <h1 className="sr-only">{vi ? 'Đóng gói' : 'Packing'}</h1>
-      <div className="flex items-end gap-3 shadow-[inset_0_-1px_0_var(--ui-line)]">
+      <div className="flex items-end gap-3 border-b border-frame">
         <Tabs value={tab} onValueChange={(next) => {
           setTabBootstrapped(true)
           setTab(next as typeof tab)
         }} className="min-w-0 flex-1 gap-0">
-          <TabsList className="gap-3 shadow-none *:text-xs 2xl:gap-5 2xl:*:text-sm" aria-label={vi ? 'Hàng đợi đóng gói' : 'Packing queues'}>
+          <TabsList className="gap-3 border-b-0 *:text-xs 2xl:gap-5 2xl:*:text-sm" aria-label={vi ? 'Hàng đợi đóng gói' : 'Packing queues'}>
             {queueTabs.map(([key, label, count, viewOnly]) => (
               <TabsTrigger key={key} value={key} count={count}>
                 {viewOnly ? <Eye className="size-3.5 shrink-0" aria-hidden /> : null}
@@ -2387,9 +2387,9 @@ export function PackagingWorkbench() {
               </Suspense>
             ) : null}
             {plan && plan.parcels.length > 0 ? (
-              <div className="mt-2.5 mb-2 flex shrink-0 items-center gap-2 shadow-[inset_0_-1px_0_var(--ui-line)]">
+              <div className="mt-2.5 mb-2 flex shrink-0 items-center gap-2 border-b border-frame">
                 <Tabs value={asideTab} onValueChange={(next) => setAsideTab(next as typeof asideTab)} className="min-w-0 flex-1 gap-0">
-                  <TabsList className="shadow-none">
+                  <TabsList className="border-b-0">
                     <TabsTrigger value="guide">{vi ? 'Hướng dẫn' : 'Guide'}</TabsTrigger>
                     {hasLayers(guideParcel) ? (
                       <TabsTrigger value="layers">{vi ? 'Theo lớp' : 'Layers'}</TabsTrigger>

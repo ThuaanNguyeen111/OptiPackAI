@@ -1,136 +1,126 @@
 import type { ReactNode } from 'react'
+import { ItemBlock } from './Garments'
+import { CARTON, onPlane, PAINT_ORDER, poly } from './iso'
 
-/**
- * Minh hoạ tĩnh 1 kiện đã xếp (chiếu đẳng trắc). Số đo lấy theo đơn mẫu:
- * thùng lòng 300 × 220 × 170 mm, 4 món. Chỉ để minh hoạ trang chủ — không gọi API.
- */
-
-type P3 = [number, number, number]
-
-const COS = Math.cos(Math.PI / 6)
-const SIN = 0.5
-
-function iso([x, y, z]: P3): string {
-  return `${((x - y) * COS).toFixed(1)},${((x + y) * SIN - z).toFixed(1)}`
-}
-
-function project([x, y, z]: P3): [number, number] {
-  return [(x - y) * COS, (x + y) * SIN - z]
-}
-
-function viewBoxOf(points: P3[], pad: number): string {
-  const xy = points.map(project)
-  const xs = xy.map((p) => p[0])
-  const ys = xy.map((p) => p[1])
-  const minX = Math.min(...xs) - pad
-  const minY = Math.min(...ys) - pad
-  return `${minX.toFixed(0)} ${minY.toFixed(0)} ${(Math.max(...xs) - minX + pad).toFixed(0)} ${(Math.max(...ys) - minY + pad).toFixed(0)}`
-}
-
-function poly(points: P3[]): string {
-  return points.map(iso).join(' ')
-}
-
-type Item = {
-  key: string
-  at: P3
-  size: P3
-  top: string
-  left: string
-  right: string
-  label?: string
-}
-
-const L = 300
-const W = 220
-const H = 170
-
+const { L, W, H } = CARTON
 const FLAP = 60
-const VIEW_BOX = viewBoxOf(
-  [[0, 0, 0], [L, 0, 0], [L, W, 0], [0, W, 0], [-FLAP, W, H + 45], [-FLAP, 0, H + 45], [L, -FLAP, H + 45], [L, W, H]],
-  6,
-)
+const EDGE = 'rgba(80,55,25,0.55)'
 
-const ITEMS: Item[] = [
-  { key: 'shoe', at: [0, 0, 0], size: [200, 125, 95], top: '#e2b07a', left: '#b9824a', right: '#cf9659', label: 'Hộp giày' },
-  { key: 'tee', at: [0, 0, 95], size: [200, 125, 34], top: '#eef3f0', left: '#c9d6cf', right: '#dbe5df', label: 'Áo thun · túi zip' },
-  { key: 'polo', at: [0, 125, 0], size: [200, 95, 46], top: '#f1e3c6', left: '#cdb88f', right: '#e0cca5' },
-  { key: 'jeans', at: [200, 0, 0], size: [100, 220, 58], top: '#5d7f9e', left: '#3b5873', right: '#4a6b89', label: 'Quần jean gập đôi' },
-]
+/** Sóng giấy: các đường đứng rất nhạt trên mặt carton. */
+function flutes(width: number): string {
+  let d = ''
+  for (let u = 9; u < width; u += 9) d += `M${u} 0 V${H} `
+  return d
+}
 
-function Block({ item }: { item: Item }): ReactNode {
-  const [x, y, z] = item.at
-  const [dx, dy, dz] = item.size
-  const x1 = x + dx
-  const y1 = y + dy
-  const z1 = z + dz
-  const stroke = 'rgba(21,45,53,0.35)'
+/** Sàn và 2 vách sau của thùng. */
+export function CartonBack(): ReactNode {
+  const mouth = poly([[0, W, H - 3], [0, 0, H - 3], [L, 0, H - 3]])
   return (
-    <g strokeWidth={0.9} stroke={stroke} strokeLinejoin="round">
-      <polygon points={poly([[x, y1, z], [x1, y1, z], [x1, y1, z1], [x, y1, z1]])} fill={item.left} />
-      <polygon points={poly([[x1, y, z], [x1, y1, z], [x1, y1, z1], [x1, y, z1]])} fill={item.right} />
-      <polygon points={poly([[x, y, z1], [x1, y, z1], [x1, y1, z1], [x, y1, z1]])} fill={item.top} />
+    <g fill="none">
+      <g stroke={EDGE}>
+        <polygon points={poly([[0, 0, 0], [L, 0, 0], [L, W, 0], [0, W, 0]])} fill="#e7d3b6" />
+        <polygon points={poly([[0, 0, 0], [0, W, 0], [0, W, H], [0, 0, H]])} fill="#a8834f" />
+        <polygon points={poly([[0, 0, 0], [L, 0, 0], [L, 0, H], [0, 0, H]])} fill="#c9a477" />
+      </g>
+      <g stroke="rgba(80,55,25,0.1)" strokeWidth={1.4}>
+        <path d={flutes(L)} transform={onPlane('front', [0, 0, H])} />
+        <path d={flutes(W)} transform={onPlane('side', [0, W, H])} />
+      </g>
+      <polyline points={poly([[0, W / 2, 0], [L, W / 2, 0]])} stroke="rgba(80,55,25,0.35)" strokeWidth={1.6} />
+      {/* bề dày miếng bìa ở miệng thùng */}
+      <polyline points={mouth} stroke="#ecd9b8" strokeWidth={4} />
+      <polyline points={mouth} stroke="rgba(80,55,25,0.5)" strokeWidth={3} strokeDasharray="1.4 3" />
     </g>
   )
 }
 
-/** Chỉ phần hình thùng đã xếp — dùng ở trang chủ và trang đăng nhập. */
-export function PackedCartonSvg({ className }: { className?: string }): ReactNode {
-  const ordered = [...ITEMS].sort(
-    (a, b) => a.at[0] + a.at[1] + a.at[2] - (b.at[0] + b.at[1] + b.at[2]),
-  )
-  const kraft = '#c9a477'
-  const kraftDark = '#a8834f'
-  const edge = 'rgba(80,55,25,0.55)'
-
+/** 2 vách trước, trong suốt để thấy cách xếp. */
+export function CartonFront(): ReactNode {
   return (
-    <svg viewBox={VIEW_BOX} className={className} role="img" aria-label="Thùng carton đã xếp 4 món: hộp giày, áo thun trong túi zip, áo polo và quần jean gập đôi">
-      {/* sàn + 2 vách sau */}
-      <polygon points={poly([[0, 0, 0], [L, 0, 0], [L, W, 0], [0, W, 0]])} fill="#e7d3b6" stroke={edge} strokeWidth={1} />
-      <polygon points={poly([[0, 0, 0], [0, W, 0], [0, W, H], [0, 0, H]])} fill={kraftDark} stroke={edge} strokeWidth={1} />
-      <polygon points={poly([[0, 0, 0], [L, 0, 0], [L, 0, H], [0, 0, H]])} fill={kraft} stroke={edge} strokeWidth={1} />
-      {/* nắp sau mở ra ngoài */}
-      <polygon points={poly([[0, 0, H], [0, W, H], [-FLAP, W, H + 45], [-FLAP, 0, H + 45]])} fill="#b8925f" stroke={edge} strokeWidth={1} />
-      <polygon points={poly([[0, 0, H], [L, 0, H], [L, -FLAP, H + 45], [0, -FLAP, H + 45]])} fill="#d4b083" stroke={edge} strokeWidth={1} />
+    <g stroke={EDGE}>
+      <polygon points={poly([[0, W, 0], [L, W, 0], [L, W, H], [0, W, H]])} fill="rgba(201,164,119,0.14)" strokeDasharray="4 3" />
+      <polygon points={poly([[L, 0, 0], [L, W, 0], [L, W, H], [L, 0, H]])} fill="rgba(201,164,119,0.1)" strokeDasharray="4 3" />
+      <polyline points={poly([[0, W, H], [L, W, H], [L, 0, H]])} fill="none" strokeWidth={2} />
+    </g>
+  )
+}
 
-      {ordered.map((item) => (
-        <Block key={item.key} item={item} />
-      ))}
+/** 2 vách trước khi đã đóng kín: sóng giấy và ký hiệu in trên thùng. */
+export function CartonSealedWalls(): ReactNode {
+  return (
+    <g>
+      <g stroke={EDGE}>
+        <polygon points={poly([[0, W, 0], [L, W, 0], [L, W, H], [0, W, H]])} fill="#b8925f" />
+        <polygon points={poly([[L, 0, 0], [L, W, 0], [L, W, H], [L, 0, H]])} fill="#c9a477" />
+      </g>
+      <g stroke="rgba(80,55,25,0.1)" strokeWidth={1.4} fill="none">
+        <path d={flutes(L)} transform={onPlane('front', [0, W, H])} />
+        <path d={flutes(W)} transform={onPlane('side', [L, W, H])} />
+      </g>
+      <g transform={`${onPlane('side', [L, W, H])} translate(30 98)`}>
+        <HandlingMarks />
+      </g>
+    </g>
+  )
+}
 
-      {/* 2 vách trước: trong suốt để thấy cách xếp */}
-      <polygon points={poly([[0, W, 0], [L, W, 0], [L, W, H], [0, W, H]])} fill="rgba(201,164,119,0.18)" stroke={edge} strokeWidth={1} strokeDasharray="4 3" />
-      <polygon points={poly([[L, 0, 0], [L, W, 0], [L, W, H], [L, 0, H]])} fill="rgba(201,164,119,0.14)" stroke={edge} strokeWidth={1} strokeDasharray="4 3" />
-      <polyline points={poly([[0, W, H], [L, W, H], [L, 0, H]])} fill="none" stroke={edge} strokeWidth={1.4} />
+/** Ba ký hiệu in trên thùng: chiều đặt, tránh ướt, dễ vỡ. Khung 160 × 48. */
+export function HandlingMarks(): ReactNode {
+  return (
+    <g fill="none" stroke="#4d3717" strokeWidth={3.2} strokeLinecap="round" strokeLinejoin="round">
+      <path d="M11 36 V8 M4 16 L11 7 L18 16 M31 36 V8 M24 16 L31 7 L38 16 M2 43 H40" />
+      <path d="M60 24 C62 12 72 8 80 8 C88 8 98 12 100 24 Z M80 24 V38 C80 45 71 45 71 38 M66 5 l-2 -3 M94 5 l2 -3" />
+      <path d="M124 4 H150 C151 18 146 25 137 25 C128 25 123 18 124 4 Z M137 25 V41 M127 43 H147 M139 5 l-4 7 l6 4 l-4 6" />
+    </g>
+  )
+}
+
+/** Hai nắp sau mở ra ngoài. */
+function OpenFlaps(): ReactNode {
+  return (
+    <g stroke={EDGE}>
+      <polygon points={poly([[0, 0, H], [0, W, H], [-FLAP, W, H + 45], [-FLAP, 0, H + 45]])} fill="#b8925f" />
+      <polygon points={poly([[0, 0, H], [L, 0, H], [L, -FLAP, H + 45], [0, -FLAP, H + 45]])} fill="#d4b083" />
+    </g>
+  )
+}
+
+/** Thùng trống, dùng cho danh sách rỗng. Chữ bên cạnh đã nói đủ nên ẩn với trình đọc màn hình. */
+export function EmptyCartonSvg({ className }: { className?: string }): ReactNode {
+  return (
+    <svg viewBox="-249 -252 567 518" className={className} aria-hidden>
+      <CartonBack />
+      <OpenFlaps />
+      <CartonFront />
     </svg>
   )
 }
 
-export function PackedCartonIllustration(): ReactNode {
+/** Thùng mở nắp, đồ xếp khít bên trong. */
+export function PackedCarton(): ReactNode {
   return (
-    <div className="relative rounded-[1.75rem] border border-ed-line bg-white/80 p-5 shadow-[0_24px_70px_rgba(21,45,53,0.12)] sm:p-7">
-      <div className="flex items-baseline justify-between gap-3 text-[13px]">
-        <span className="font-semibold text-ed-ink">Kiện 1 / 2 · đơn LZ-5329…</span>
-        <span className="text-ed-muted">thùng M · lòng 30 × 22 × 17 cm</span>
-      </div>
+    <g>
+      <CartonBack />
+      <OpenFlaps />
+      {PAINT_ORDER.map((item) => (
+        <ItemBlock key={item.id} item={item} />
+      ))}
+      <CartonFront />
+    </g>
+  )
+}
 
-      <PackedCartonSvg className="mx-auto mt-4 block h-auto w-full max-w-[380px]" />
-
-      <ol className="m-0 mt-2 grid list-none gap-1.5 p-0 text-[13px] text-ed-ink-soft sm:grid-cols-2">
-        {['Hộp giày đặt sát đáy', 'Áo thun trong túi zip đặt lên hộp giày', 'Áo polo lấp chỗ trống phía trước', 'Quần jean gập đôi dựng dọc vách phải'].map(
-          (text, i) => (
-            <li key={text} className="flex gap-2">
-              <span className="font-semibold tabular-nums text-ed-ink">{i + 1}.</span>
-              {text}
-            </li>
-          ),
-        )}
-      </ol>
-
-      <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-1 border-t border-ed-line pt-3 text-[12px] text-ed-muted">
-        <span>Lấp đầy <b className="text-ed-ink">76%</b></span>
-        <span>Cân ước tính <b className="text-ed-ink">1,42 kg</b></span>
-        <span>Thùng nhỏ nhất xếp vừa</span>
-      </div>
-    </div>
+/** Hình tĩnh thùng đã xếp, dùng ở trang đăng nhập. */
+export function PackedCartonSvg({ className }: { className?: string }): ReactNode {
+  return (
+    <svg
+      viewBox="-249 -252 567 518"
+      className={className}
+      role="img"
+      aria-label="Thùng carton mở nắp, quần áo và hộp giày xếp khít bên trong"
+    >
+      <PackedCarton />
+    </svg>
   )
 }

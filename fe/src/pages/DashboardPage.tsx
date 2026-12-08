@@ -6,11 +6,7 @@ import {
   ArrowDown,
   ArrowUp,
   Boxes,
-  Inbox,
-  PackageCheck,
-  Send,
   CheckCircle2,
-  ClipboardList,
   Clock,
   Truck,
   Undo2,
@@ -27,6 +23,7 @@ import {
 import { getPackingReport } from '../api/packing-plan.api'
 import { PackingReportTab } from '../components/dashboard/PackingReportTab'
 import { OrderChart } from '../components/dashboard/OrderChart'
+import { StageArt } from '../components/dashboard/StageArt'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
 import { PageHeader } from '../components/ui/PageHeader'
 import { useAuth } from '../context/use-auth'
@@ -69,14 +66,12 @@ const STAGE_GROUPS: {
   stage: FulfillmentStage
   vi: string
   en: string
-  icon: LucideIcon
   items: QueueItem[]
 }[] = [
   {
     stage: 'pick',
     vi: 'Lấy hàng',
     en: 'Picking',
-    icon: ClipboardList,
     items: [
       { key: 'awaitingPick', vi: 'Chờ lấy hàng', en: 'Awaiting pick', to: '/app/order-groups?status=awaiting_packaging' },
       { key: 'picking', vi: 'Đang lấy hàng', en: 'In progress', to: '/app/order-groups?status=picking' },
@@ -86,7 +81,6 @@ const STAGE_GROUPS: {
     stage: 'pack',
     vi: 'Đóng gói',
     en: 'Packing',
-    icon: Boxes,
     items: [
       { key: 'plansAwaitingApproval', vi: 'Kế hoạch chờ duyệt', en: 'Plans to approve', to: '/app/packing' },
       { key: 'plansAwaitingPacking', vi: 'Chờ đóng gói', en: 'Awaiting pack', to: '/app/packing' },
@@ -96,7 +90,6 @@ const STAGE_GROUPS: {
     stage: 'ship',
     vi: 'Giao hàng',
     en: 'Shipping',
-    icon: Truck,
     items: [
       { key: 'readyToShip', vi: 'Chờ giao', en: 'Ready to ship', to: '/app/shipping' },
       { key: 'shipmentsInFlight', vi: 'Đang giao', en: 'In transit', to: '/app/shipping' },
@@ -106,7 +99,6 @@ const STAGE_GROUPS: {
     stage: 'return',
     vi: 'Hoàn và hủy',
     en: 'Returns and cancels',
-    icon: Undo2,
     items: [
       { key: 'returningToWarehouse', vi: 'Đang hoàn kho', en: 'Returning', to: '/app/shipping' },
       { key: 'ordersAwaitingCancelConfirm', vi: 'Chờ xác nhận hủy', en: 'Cancel confirm', to: '/app/orders' },
@@ -197,30 +189,18 @@ function Metric({
   value,
   hint,
   change,
-  icon: Icon,
-  tone,
   hero = false,
 }: {
   label: string
   value: string
   hint?: ReactNode
   change?: number | null
-  icon: LucideIcon
-  tone?: string
   hero?: boolean
 }) {
   const up = change !== undefined && change !== null && change >= 0
   return (
-    <div
-      className={`dash-metric ${hero ? 'dash-metric-hero' : ''}`}
-      style={tone ? ({ '--tone': tone } as React.CSSProperties) : undefined}
-    >
-      <div className="dash-metric-top">
-        <span>{label}</span>
-        <span className="dash-metric-icon">
-          <Icon className="h-4 w-4" strokeWidth={2} aria-hidden />
-        </span>
-      </div>
+    <div className={`dash-metric ${hero ? 'carton dash-metric-hero' : ''}`}>
+      <p className="dash-metric-top">{label}</p>
       <p className="dash-metric-value">{value}</p>
       {change !== undefined && change !== null ? (
         <p className="dash-metric-change" data-up={up}>
@@ -446,7 +426,6 @@ export function DashboardPage({ reportOnly = false }: { reportOnly?: boolean } =
                 <h2 className="dash-section-title">{vi ? 'Việc theo bước' : 'Work by stage'}</h2>
                 <div className="dash-stages">
                   {STAGE_GROUPS.map((group) => {
-                    const Icon = group.icon
                     const rows = group.items
                       .map((item) => ({ item, count: summary.actionQueue[item.key] }))
                       .filter((row) => row.count > 0)
@@ -454,11 +433,9 @@ export function DashboardPage({ reportOnly = false }: { reportOnly?: boolean } =
                     return (
                       <div key={group.stage} className="dash-stage" data-stage={group.stage}>
                         <div className="dash-stage-head">
-                          <span className="dash-stage-icon">
-                            <Icon className="h-5 w-5" strokeWidth={2} aria-hidden />
-                          </span>
                           <span className="dash-stage-name">{vi ? group.vi : group.en}</span>
                           <span className="dash-stage-total">{total}</span>
+                          <StageArt stage={group.stage} />
                         </div>
                         {rows.length === 0 ? (
                           <p className="dash-stage-idle">{vi ? 'Không có việc.' : 'Nothing waiting.'}</p>
@@ -487,8 +464,6 @@ export function DashboardPage({ reportOnly = false }: { reportOnly?: boolean } =
                 </h2>
                 <div className="dash-metrics">
                   <Metric
-                    icon={Inbox}
-                    tone={STAGE_COLOR.pick}
                     label={vi ? 'Đơn nhận' : 'Orders received'}
                     value={String(sales?.current.ordersReceived ?? 0)}
                     change={sales?.change.ordersReceived}
@@ -500,7 +475,6 @@ export function DashboardPage({ reportOnly = false }: { reportOnly?: boolean } =
                   />
                   <Metric
                     hero
-                    icon={PackageCheck}
                     label={vi ? 'Đơn đã đóng gói' : 'Orders packed'}
                     value={String(summary.costs.ordersPacked)}
                     hint={
@@ -514,15 +488,11 @@ export function DashboardPage({ reportOnly = false }: { reportOnly?: boolean } =
                     }
                   />
                   <Metric
-                    icon={Send}
-                    tone={STAGE_COLOR.ship}
                     label={vi ? 'Đơn đã gửi đi' : 'Orders shipped'}
                     value={String(summary.costs.ordersShipped)}
                     hint={`${summary.delivery.shipmentsCreated} ${vi ? 'vận đơn' : 'shipments'}`}
                   />
                   <Metric
-                    icon={CheckCircle2}
-                    tone="var(--status-good)"
                     label={vi ? 'Đơn đã giao' : 'Orders delivered'}
                     value={String(sales?.current.ordersDelivered ?? 0)}
                     change={deliveredChange}
@@ -565,8 +535,6 @@ export function DashboardPage({ reportOnly = false }: { reportOnly?: boolean } =
 
               <section className="dash-metrics">
                 <Metric
-                  icon={Zap}
-                  tone="var(--status-warning)"
                   label={vi ? 'Hỏa tốc đúng hẹn' : 'Express on time'}
                   value={formatPct(summary.express.onTimeRate)}
                   hint={
@@ -580,8 +548,6 @@ export function DashboardPage({ reportOnly = false }: { reportOnly?: boolean } =
                   }
                 />
                 <Metric
-                  icon={Truck}
-                  tone={STAGE_COLOR.ship}
                   label={vi ? 'Giao lần đầu thành công' : 'First attempt'}
                   value={formatPct(summary.delivery.firstAttemptSuccessRate)}
                   hint={
@@ -593,14 +559,10 @@ export function DashboardPage({ reportOnly = false }: { reportOnly?: boolean } =
                   }
                 />
                 <Metric
-                  icon={Undo2}
-                  tone={STAGE_COLOR.return}
                   label={vi ? 'Vận đơn hoàn về kho' : 'Returned to warehouse'}
                   value={String(summary.delivery.returnedToWarehouse)}
                 />
                 <Metric
-                  icon={AlertTriangle}
-                  tone="var(--status-warning)"
                   label={vi ? 'Sự cố hàng khi đóng gói' : 'Packing issues'}
                   value={issueTotal === null ? '—' : String(issueTotal)}
                   hint={
