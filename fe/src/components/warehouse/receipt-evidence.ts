@@ -1,29 +1,34 @@
 import type { ReceiptEvidencePayload, ReceiptScan } from '../../api/receipt-evidence.api'
+import { EMPTY_REASON, isReasonComplete, reasonNote, type ReasonValue } from '../../lib/reason-codes'
 
 /**
  * 11/11/2026 — Ảnh phiếu nhà cung cấp (bắt buộc) + AI đọc phiếu để đối chiếu số lượng.
  * Luồng: chọn/chụp ảnh → tải lên → AI đọc → tự chọn dòng phiếu khớp mã → so số đã đếm.
- * Lệch không chặn nhưng phải ghi lý do. AI lỗi → vẫn lưu được, phiếu "chưa đối chiếu".
+ * Lệch không chặn nhưng phải chọn lý do. AI lỗi → vẫn lưu được, phiếu "chưa đối chiếu".
  */
 export type ReceiptEvidenceState = {
   photoUrls: string[]
   scan: ReceiptScan | null
   ocrLineIndex: number | null
-  mismatchReason: string
+  mismatchReason: ReasonValue
   ocrError: string | null
+  /** Mã lần AI đọc lỗi — gửi kèm khi lưu phiếu nhập kho nhập tay. */
+  ocrAttemptId?: string | null
+  /** Đang tải ảnh hoặc AI đang đọc — chưa cho lưu, kẻo phiếu không được đối chiếu. */
+  pending?: boolean
 }
 
 export const EMPTY_RECEIPT_EVIDENCE: ReceiptEvidenceState = {
   photoUrls: [],
   scan: null,
   ocrLineIndex: null,
-  mismatchReason: '',
+  mismatchReason: EMPTY_REASON,
   ocrError: null,
 }
 
 export const MAX_PHOTOS = 3
 
-function normalizeCode(value: string | null | undefined): string {
+export function normalizeCode(value: string | null | undefined): string {
   return (value ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '')
 }
 
@@ -48,22 +53,27 @@ export function receiptEvidenceProblem(ev: ReceiptEvidenceState, quantity: numbe
   if (ev.photoUrls.length === 0) {
     return vi ? 'Tải ảnh phiếu của nhà cung cấp trước khi lưu.' : 'Upload the supplier slip photo first.'
   }
+  if (ev.pending) {
+    return vi ? 'Chờ AI đọc xong phiếu.' : 'Wait until the slip has been read.'
+  }
   if (quantity < 1) {
     return vi ? 'Nhập số lượng đếm được.' : 'Enter the counted quantity.'
   }
   const line = selectedLine(ev)
-  if (line && line.quantity !== quantity && ev.mismatchReason.trim() === '') {
-    return vi ? 'Số nhập khác số trên phiếu — ghi lý do lệch.' : 'Quantity differs from the slip — enter a reason.'
+  if (line && line.quantity !== quantity && !isReasonComplete(ev.mismatchReason)) {
+    return vi ? 'Số nhập khác số trên phiếu — chọn lý do lệch.' : 'Quantity differs from the slip — choose a reason.'
   }
   return null
 }
 
 export function receiptEvidencePayload(ev: ReceiptEvidenceState): ReceiptEvidencePayload {
   const line = selectedLine(ev)
+  const code = line ? ev.mismatchReason.code : ''
   return {
     document_photo_urls: ev.photoUrls,
     ocr_scan_id: ev.scan && line ? ev.scan.scanId : undefined,
     ocr_line_index: line ? line.index : undefined,
-    mismatch_reason: line && ev.mismatchReason.trim() ? ev.mismatchReason.trim() : undefined,
+    mismatch_reason_code: code || undefined,
+    mismatch_reason_note: code ? reasonNote(ev.mismatchReason) : undefined,
   }
 }

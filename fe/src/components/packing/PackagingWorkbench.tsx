@@ -20,6 +20,7 @@ import {
   undoApprovePackingPlan,
   assignPacker,
   changeParcelBox,
+  movePlanItem,
   getPackingPlan,
   getPackingSettings,
   listPackingPlanSummaries,
@@ -61,6 +62,9 @@ import {
   parcelOrderHeading,
 } from '../../lib/parcel-order-display'
 import { MailerBadge } from './SharedParcelOrders'
+import { MoveItemDialog, type MoveItemInput } from './MoveItemDialog'
+import { PlanExplanation } from './PlanExplanation'
+import { canMoveAnyItem } from './move-item'
 import { RejectedPlanPanel } from './RejectedPlanPanel'
 import { missingReportLine } from '../../utils/missing-report'
 import {
@@ -389,6 +393,8 @@ export function PackagingWorkbench() {
   const desktop = useSyncExternalStore(subscribeDesktop, () => window.matchMedia(desktopQuery).matches, () => false)
   const canAssign =
     session?.role === UserRole.PACKAGING_STAFF || session?.role === UserRole.ADMIN
+  // Khớp vai trò được phép ở `GET /documents/shipping-label/:groupId` (Đóng gói + Admin).
+  const canPrintLabel = canAssign
 
   const [tab, setTab] = useState<QueueTab>('pending_approval')
   const [queueQuery, setQueueQuery] = useState('')
@@ -426,6 +432,7 @@ export function PackagingWorkbench() {
   const [planDialog, setPlanDialog] = useState<'approve' | 'adjust' | null>(null)
   const [parcelNo, setParcelNo] = useState<number | null>(null)
   const [boxCode, setBoxCode] = useState('')
+  const [moveOpen, setMoveOpen] = useState(false)
   const [adjustReason, setAdjustReason] = useState<AdjustmentReason>(
     'RECOMMENDED_BOX_NOT_IN_STOCK',
   )
@@ -1068,6 +1075,34 @@ export function PackagingWorkbench() {
         title: vi ? 'Chưa đổi được thùng' : 'Could not change the box',
         retry: () => void submitAdjust(),
       })
+    } finally {
+      setActionBusy(false)
+    }
+  }
+
+  async function submitMove(input: MoveItemInput): Promise<void> {
+    if (!group || !plan) return
+    setActionBusy(true)
+    setActionError(null)
+    try {
+      const next = await movePlanItem(group.id, input.parcelNo, {
+        expectedVersion: plan.version,
+        itemKey: input.itemKey,
+        toParcelNo: input.toParcelNo,
+        reason: input.reason,
+        note: input.note,
+      })
+      setPlan((current) => retainProfileStale(current, next))
+      // Số kiện có thể đổi (gộp / tách) nên về kiện đầu.
+      setParcelNo(next.parcels[0]?.parcelNo ?? null)
+      setMoveOpen(false)
+      showSuccess(
+        vi ? 'Đã chuyển món' : 'Item moved',
+        vi ? `Kế hoạch hiện có ${String(next.parcels.length)} kiện.` : `The plan now has ${String(next.parcels.length)} parcels.`,
+      )
+    } catch (err: unknown) {
+      setMoveOpen(false)
+      reloadPlanAfterConflict(err, { title: vi ? 'Chưa chuyển được món' : 'Could not move the item' })
     } finally {
       setActionBusy(false)
     }
@@ -1771,8 +1806,15 @@ export function PackagingWorkbench() {
                 </div>
               ) : null}
 
-              {tab === 'packed' && canAssign ? (
-                <PrintLabelCard key={group.id} groupId={group.id} vi={vi} ready={group.fulfillmentStatus === 'shipped'} />
+              {(group.fulfillmentStatus === 'packed' || group.fulfillmentStatus === 'shipped') &&
+              canPrintLabel ? (
+                <PrintLabelCard
+                  key={group.id}
+                  groupId={group.id}
+                  vi={vi}
+                  ready={group.fulfillmentStatus === 'shipped'}
+                  carrierLabel={session?.role === UserRole.ADMIN}
+                />
               ) : null}
 
               {tab === 'awaiting_packaging' ? (
@@ -1994,6 +2036,20 @@ export function PackagingWorkbench() {
                             {vi ? 'Đổi thùng' : 'Change box'}
                           </Button>
                         ) : null}
+                        {plan && canMoveAnyItem(plan) ? (
+                          <Button
+                            disabled={actionBusy}
+                            onClick={() => {
+                              setActionError(null)
+                              setMoveOpen(true)
+                            }}
+                            variant="secondary"
+                            size="sm"
+                            className="text-xs"
+                          >
+                            {vi ? 'Chuyển món' : 'Move item'}
+                          </Button>
+                        ) : null}
                         </div>
                       ) : null}
                     </div>
@@ -2129,6 +2185,7 @@ export function PackagingWorkbench() {
                         </ul>
                       </div>
                     )}
+                    {plan ? <PlanExplanation orders={plan.orders} vi={vi} /> : null}
                     <details className="mt-3 border-t border-line pt-3">
                       <summary className="cursor-pointer text-xs font-medium text-ink-muted hover:text-ink">
                         {vi ? 'Tồn thùng' : 'Box stock'}
@@ -2550,6 +2607,17 @@ export function PackagingWorkbench() {
       )}
         {actionError ? <p className="mt-3 text-sm text-danger">{actionError}</p> : null}
       </Modal>
+
+      {moveOpen && plan ? (
+        <MoveItemDialog
+          vi={vi}
+          plan={plan}
+          initialParcelNo={parcelNo}
+          busy={actionBusy}
+          onClose={() => setMoveOpen(false)}
+          onSubmit={(input) => void submitMove(input)}
+        />
+      ) : null}
 
       <Modal
         open={rejectOpen}

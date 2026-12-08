@@ -941,6 +941,8 @@ export function OrderGroupsPage() {
                           hint={vi ? 'Mặc định 4h · khung 8h–17h, tính cả Thứ 7' : 'Default 4h · 8–17, includes Saturday'}
                           suffix={vi ? 'giờ' : 'h'}
                           min={1}
+                          max={24}
+                          error={Number(deadlineHours) > 24 ? (vi ? 'Tối đa 24 giờ.' : 'At most 24 hours.') : undefined}
                           value={deadlineHours}
                           onChange={(e) => setDeadlineHours(e.target.value)}
                         />
@@ -949,7 +951,7 @@ export function OrderGroupsPage() {
                             className="w-full"
                             icon={<Zap />}
                             loading={busy}
-                            disabled={detail.orderPriority === 'express'}
+                            disabled={detail.orderPriority === 'express' || Number(deadlineHours) > 24}
                             onClick={() => void applyPriority('express')}
                           >
                             {vi ? 'Đặt Hỏa tốc' : 'Set Express'}

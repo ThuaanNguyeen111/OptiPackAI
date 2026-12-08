@@ -28,7 +28,7 @@ export function WeightToleranceFields({
   onChange: (next: { abnormalWeightThreshold?: number; toleranceMinKg?: string; toleranceMaxKg?: string }) => void
 }): ReactElement {
   const check = checkTolerance(minKg, maxKg, vi)
-  const previewReady = !check.minError && !check.maxError && ratio >= 0.01 && ratio <= 1
+  const previewReady = !check.minError && !check.maxError && ratio >= 0.01 && ratio <= 0.5
   return (
     <fieldset className="space-y-3">
       <legend className="mb-2 text-sm font-medium text-ink">
@@ -46,13 +46,15 @@ export function WeightToleranceFields({
             id="weight"
             type="number"
             min={1}
-            max={100}
+            max={50}
             step={1}
             inputMode="numeric"
             disabled={!canEdit}
             value={Math.round(ratio * 100)}
+            aria-invalid={ratio > 0.5 ? true : undefined}
             onChange={(e) => onChange({ abnormalWeightThreshold: Number(e.target.value) / 100 })}
           />
+          {ratio > 0.5 ? <p className="text-xs text-danger">{vi ? 'Tối đa 50%.' : 'At most 50%.'}</p> : null}
         </FieldLabel>
         <FieldLabel label={vi ? 'Được lệch ít nhất (kg)' : 'At least (kg)'} htmlFor="tolerance-min">
           <Input

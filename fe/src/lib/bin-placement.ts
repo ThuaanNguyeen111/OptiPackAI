@@ -1,16 +1,50 @@
-import { ApiError, getApiErrorCode, getApiErrorDetailList, getApiErrorDetailString } from './api'
+import { ApiError, formatApiError, getApiErrorCode, getApiErrorDetailList, getApiErrorDetailString } from './api'
 
 function detailNumber(err: ApiError, key: string): number | null {
   const value = err.details?.[key]
   return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
 
+/** Câu hỏi khi ô vượt sức chứa nhưng BE còn cho xếp (`force`). */
+export function overCapacityQuestion(err: unknown, vi: boolean, question: string): string {
+  if (err instanceof ApiError) {
+    const bin = getApiErrorDetailString(err, 'binCode')
+    const capacity = detailNumber(err, 'capacity')
+    const max = detailNumber(err, 'maxWithForce')
+    const after = detailNumber(err, 'after')
+    if (after != null && capacity != null) {
+      const where = bin ? (vi ? `Ô ${bin}` : `Bin ${bin}`) : vi ? 'Ô này' : 'This bin'
+      return vi
+        ? `${where} chứa tối đa ${capacity}, sau kiểm kê là ${after}. ${question}`
+        : `${where} holds ${capacity}; after the count it is ${after}. ${question}`
+    }
+    if (max != null) {
+      const where = bin ? (vi ? `Ô ${bin}` : `Bin ${bin}`) : vi ? 'Ô này' : 'This bin'
+      const size = capacity != null ? (vi ? ` có sức chứa ${capacity},` : ` holds ${capacity},`) : ''
+      return vi
+        ? `${where}${size} xếp vượt được tối đa ${max}. ${question}`
+        : `${where}${size} can be overfilled up to ${max}. ${question}`
+    }
+  }
+  return `${formatApiError(err)} ${question}`
+}
+
 /**
- * Lỗi chặn xếp hàng: ô đã có mã khác, hoặc hàng cứng vượt sức chứa.
+ * Lỗi chặn xếp hàng: ô đã có mã khác, hàng cứng vượt sức chứa, hoặc vượt quá mức cho phép (+30%).
  * Trả câu có mã ô / số còn chỗ. Không hỏi "vẫn xếp" và không gửi `force`.
  */
 export function describeBinPlacementBlock(err: unknown, vi: boolean): string | null {
   const code = getApiErrorCode(err)
+  if (code === 'WH_BIN_OVER_CAPACITY_LIMIT') {
+    const room = err instanceof ApiError ? detailNumber(err, 'remainingWithForce') : null
+    const bin = getApiErrorDetailString(err, 'binCode')
+    const where = bin ? (vi ? `Ô ${bin}` : `Bin ${bin}`) : vi ? 'Ô này' : 'This bin'
+    const left =
+      room != null ? (vi ? ` Chỉ xếp thêm được ${room}.` : ` Only ${room} more fit.`) : ''
+    return vi
+      ? `${where} vượt quá mức cho phép.${left} Phần còn lại chọn ô khác.`
+      : `${where} is past the allowed overflow.${left} Put the rest in another bin.`
+  }
   if (code !== 'WH_BIN_HAS_OTHER_SKU' && code !== 'WH_BIN_OVER_CAPACITY_HARD') return null
   if (!(err instanceof ApiError)) {
     return code === 'WH_BIN_HAS_OTHER_SKU'

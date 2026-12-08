@@ -70,6 +70,8 @@ export const SOFT_OVER_CAPACITY_RATIO = 0.3;
 const RECEIVED_AT_FUTURE_TOLERANCE_MS = 5 * 60 * 1000;
 // 07/12/2026 (10.3) — ngày nhập lùi tối đa 30 ngày (tính theo ngày lịch giờ VN, UTC+7); Admin kèm lý do được lùi hơn.
 const RECEIVED_AT_MAX_AGE_DAYS = 30;
+/** 07/12/2026 — kiểm kê tăng QUÁ số này mới báo Store Owner ngay; tăng ít thì gộp vào thông báo tổng 18:00. */
+const COUNT_INCREASE_NOTIFY_NOW = 50;
 /** 07/12/2026 (10.1) — nhãn lý do kiểm kê (giống web/app) cho câu báo lỗi / thông báo. */
 const ADJUST_REASON_LABELS: Record<StockAdjustReason, string> = {
   [StockAdjustReason.COUNT_CORRECTION]: 'Đếm lại',
@@ -2188,11 +2190,12 @@ export class WarehouseService {
     // 07/12/2026 (10.1) — lý do phải khớp chiều lệch: Hư/Mất → số đếm NHỎ hơn tồn, Tìm thấy → LỚN hơn.
     // VD ô dự trữ R-01 đang 180, chọn "Hư" mà gõ 1800 (thừa số 0) → chặn.
     this.assertAdjustReasonDirection(dto.reason_code, before, dto.counted_quantity);
-    // 07/12/2026 (10.1) — kiểm kê làm tồn TĂNG phải qua đúng luật sức chứa của phiếu nhập
-    // (vượt → hỏi xác nhận, vượt +30% → chặn, giày/dép/túi không vượt). Giảm thì không kiểm.
+    // 07/12/2026 (10.1, sửa chiều 07/12) — kiểm kê GHI ĐÚNG số đang có trên ô: tồn tăng vượt sức chứa thì KHÔNG chặn
+    // (kể cả hàng cứng, kể cả quá +30%) — chỉ hỏi xác nhận (force=true) rồi báo Store Owner + Admin để chuyển bớt.
+    // VD ô giày sức chứa 10, thật sự có 12 đôi: đếm 12 → hỏi → xác nhận → tồn 12 + báo "Ô X vượt sức chứa (12/10)".
     const increase = dto.counted_quantity - before;
     const bin = increase > 0 ? await this.binModel.findById(current.bin_location_id) : null;
-    if (bin) await this.assertBinCapacity(bin, increase, dto.force === true, [current.master_sku], { allowNoCapacity: true });
+    const overCapacity = bin ? await this.countOverCapacity(bin, increase, dto.force === true) : null;
     let result: SkuBinAssignmentDocument;
     try {
       result = await this.runTx(async (session) => {
@@ -2224,6 +2227,7 @@ export class WarehouseService {
       throw error;
     }
     if (increase > 0) await this.notifyCountIncreased(result, bin?.bin_code ?? '?', before, dto, actorLabel ?? actorId);
+    if (overCapacity) await this.notifyCountOverCapacity(result, overCapacity);
     if (increase < 0) await this.rebalanceReservationsAfterCount(result, before, dto.counted_quantity);
     return result;
   }
@@ -2256,6 +2260,50 @@ export class WarehouseService {
     }
   }
 
+  /**
+   * 07/12/2026 — kiểm kê tăng mà ô vượt sức chứa: chưa xác nhận → 409 WH_BIN_OVER_CAPACITY (hỏi); đã xác nhận → trả số
+   * để báo. Ô không có sức chứa → bỏ qua. Không có trần +30% / hàng cứng như phiếu nhập: hàng đã nằm trên ô thật.
+   */
+  private async countOverCapacity(
+    bin: { _id: Types.ObjectId; bin_code: string; capacity?: number | null },
+    increase: number,
+    force: boolean,
+  ): Promise<{ binCode: string; capacity: number; after: number } | null> {
+    if (typeof bin.capacity !== 'number') return null;
+    const current = await this.countStockUnits({ bin_location_id: bin._id });
+    const after = current + increase;
+    if (after <= bin.capacity) return null;
+    if (!force) {
+      throw new AppException(
+        WAREHOUSE_ERROR_CODES.BIN_OVER_CAPACITY,
+        `Ô "${bin.bin_code}" chứa tối đa ${String(bin.capacity)}, sau kiểm kê là ${String(after)}. Kiểm kê ghi đúng số đang có trên ô — xác nhận để lưu (force=true), rồi nên chuyển bớt sang ô khác.`,
+        HttpStatus.CONFLICT,
+        { binCode: bin.bin_code, capacity: bin.capacity, current, incoming: increase, after },
+      );
+    }
+    return { binCode: bin.bin_code, capacity: bin.capacity, after };
+  }
+
+  /** 07/12/2026 — sau kiểm kê ô vượt sức chứa → báo Store Owner + Admin (dùng loại `bin_over_capacity` sẵn có). Lỗi chỉ log. */
+  private async notifyCountOverCapacity(doc: SkuBinAssignmentDocument, over: { binCode: string; capacity: number; after: number }): Promise<void> {
+    if (!this.notificationsService) return;
+    for (const role of [UserRole.STORE_OWNER, UserRole.ADMIN]) {
+      try {
+        await this.notificationsService.notify({
+          recipientRole: role,
+          type: NotificationType.BIN_OVER_CAPACITY,
+          severity: 'warning',
+          title: `Ô ${over.binCode} vượt sức chứa sau kiểm kê (${String(over.after)}/${String(over.capacity)})`,
+          message: `${doc.master_sku ?? doc.seller_sku}: kiểm kê ghi đúng số đang có trên ô — nên chuyển bớt ${String(over.after - over.capacity)} sang ô khác.`,
+          relatedEntityType: 'sku_bin_assignment',
+          relatedEntityId: doc._id.toString(),
+        });
+      } catch (error: unknown) {
+        this.logger.warn(`Không gửi được thông báo vượt sức chứa sau kiểm kê: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+  }
+
   /** 07/12/2026 (10.1) — "Hư"/"Mất" chỉ khi đếm được ÍT hơn tồn; "Tìm thấy" chỉ khi NHIỀU hơn. "Đếm lại"/"Khác": tùy. */
   private assertAdjustReasonDirection(reason: StockAdjustReason, before: number, counted: number): void {
     const label = ADJUST_REASON_LABELS[reason];
@@ -2278,9 +2326,13 @@ export class WarehouseService {
     }
   }
 
-  /** 07/12/2026 (10.1) — kiểm kê làm tồn tăng → báo Store Owner (ô, số cũ → số mới, người làm). Lỗi chỉ log. */
+  /**
+   * 07/12/2026 (10.1) — kiểm kê làm tồn tăng → báo Store Owner (ô, số cũ → số mới, người làm). Lỗi chỉ log.
+   * Sửa chiều 07/12: chỉ báo NGAY khi tăng > 50 cái; tăng ít thì gộp vào thông báo tổng 18:00 (tránh 1 đợt kiểm kê
+   * toàn kho bắn vài chục thông báo). VD ô tăng 5 → 7: không báo ngay; ô tăng 10 → 80: báo ngay.
+   */
   private async notifyCountIncreased(doc: SkuBinAssignmentDocument, binCode: string, before: number, dto: AdjustStockDto, actor: string): Promise<void> {
-    if (!this.notificationsService) return;
+    if (!this.notificationsService || dto.counted_quantity - before <= COUNT_INCREASE_NOTIFY_NOW) return;
     const sku = doc.master_sku ?? doc.seller_sku;
     try {
       await this.notificationsService.notify({
@@ -2984,7 +3036,8 @@ export class WarehouseService {
 
   /**
    * 07/12/2026 (10.4) — 1 thông báo/ngày cho Store Owner thay vì mỗi phiếu 1 cái: số phiếu nhập HÔM NAY (giờ VN)
-   * chưa đối chiếu AI / số phiếu khác ảnh, chưa ai bấm "Đã kiểm". Không có phiếu nào thì không báo. Trả số phiếu đếm được.
+   * chưa đối chiếu AI / số phiếu khác ảnh, chưa ai bấm "Đã kiểm"; (chiều 07/12) + số lần kiểm kê làm tồn tăng.
+   * Không có gì thì không báo. Trả tổng số việc đếm được.
    * VD AI hết lượt cả ngày, kho nhập 300 phiếu → đúng 1 thông báo "300 phiếu nhập chưa đối chiếu AI".
    */
   async notifyDailyReceiptReview(now = new Date()): Promise<number> {
@@ -2992,23 +3045,27 @@ export class WarehouseService {
     const vn = new Date(now.getTime() + VN_OFFSET_MS);
     const from = new Date(Date.UTC(vn.getUTCFullYear(), vn.getUTCMonth(), vn.getUTCDate()) - VN_OFFSET_MS);
     const base = { created_at: { $gte: from, $lte: now }, reviewed_at: null };
-    const [unverified, mismatch] = await Promise.all([
+    const [unverified, mismatch, countUps] = await Promise.all([
       this.receiptModel.countDocuments({ ...base, ai_unverified: true }),
       this.receiptModel.countDocuments({ ...base, document_no_mismatch: true }),
+      // 07/12/2026 (chiều) — lần kiểm kê làm tồn tăng hôm nay (tăng > 50 đã báo ngay, vẫn đếm vào tổng)
+      this.movementModel.countDocuments({ type: 'adjust', delta: { $gt: 0 }, created_at: { $gte: from, $lte: now } }),
     ]);
-    if (unverified + mismatch === 0) return 0;
+    const total = unverified + mismatch + countUps;
+    if (total === 0) return 0;
     const parts = [
       unverified > 0 ? `${String(unverified)} phiếu nhập chưa đối chiếu AI (AI không đọc được, đã nhập tay)` : null,
       mismatch > 0 ? `${String(mismatch)} phiếu số phiếu khác ảnh` : null,
+      countUps > 0 ? `${String(countUps)} lần kiểm kê làm tồn tăng` : null,
     ].filter(Boolean);
     await this.notificationsService.notify({
       recipientRole: UserRole.STORE_OWNER,
       type: NotificationType.RECEIPT_REVIEW_SUMMARY,
       severity: 'info',
-      title: `Hôm nay có ${String(unverified + mismatch)} phiếu nhập nên xem lại`,
-      message: `${parts.join('; ')}. Không bắt buộc kiểm: mở danh sách phiếu "Cần xem lại" để xem ảnh khi cần.`,
+      title: `Tổng hợp kho hôm nay: ${String(total)} việc nên xem lại`,
+      message: `${parts.join('; ')}. Không bắt buộc kiểm: mở danh sách phiếu "Cần xem lại" hoặc lịch sử kiểm kê khi cần.`,
     });
-    return unverified + mismatch;
+    return total;
   }
 
   async getReceipt(warehouseId: string, receiptId: string): Promise<StockReceiptDocument> {

@@ -32,6 +32,10 @@ export const NOTIFICATION_TYPES = [
   'marketplace_confirm_required',
   'stock_receipt_mismatch',
   'carrier_booking_failed',
+  'bin_over_capacity',
+  'replenishment_needed',
+  'stock_count_increased',
+  'receipt_review_summary',
 ] as const
 
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number]
@@ -114,6 +118,10 @@ export const NOTIFICATION_TYPE_LABELS: Record<
   },
   stock_receipt_mismatch: { vi: 'Nhập hàng lệch phiếu NCC', en: 'Receipt differs from supplier slip' },
   carrier_booking_failed: { vi: 'Chưa tạo được vận đơn ở hãng', en: 'Carrier booking failed' },
+  bin_over_capacity: { vi: 'Phiếu nhập vượt sức chứa ô', en: 'Receipt over bin capacity' },
+  replenishment_needed: { vi: 'Ô lấy hàng cần bổ sung', en: 'Pick bins need refilling' },
+  stock_count_increased: { vi: 'Kiểm kê làm tồn tăng', en: 'Stock count increased' },
+  receipt_review_summary: { vi: 'Phiếu nhập nên xem lại', en: 'Receipts to review' },
 }
 
 export function mapNotificationRaw(raw: NotificationApiRaw): AppNotification | null {

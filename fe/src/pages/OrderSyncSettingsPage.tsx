@@ -15,6 +15,7 @@ import { Button } from '../components/ui/Button'
 import { Input } from '../components/ui/Input'
 import { useAuth } from '../context/use-auth'
 import { usePortal } from '../context/use-portal'
+import { PushStockPanel } from '../components/marketplace/PushStockPanel'
 import { formatApiError, getApiErrorCode } from '../lib/api'
 import { UserRole } from '../types/auth'
 import { formatDateTime } from '../utils/format'
@@ -412,6 +413,13 @@ export function OrderSyncSettingsPage() {
                   </div>
                 </div>
               </section>
+
+              {/* Chủ cửa hàng không có trang Kết nối sàn nên đẩy tồn tại đây. */}
+              {session?.role === UserRole.STORE_OWNER ? (
+                <section className="rounded-lg border border-line bg-surface p-4">
+                  <PushStockPanel vi={vi} />
+                </section>
+              ) : null}
 
               <ConsolidationRulesPanel
                 vi={vi}

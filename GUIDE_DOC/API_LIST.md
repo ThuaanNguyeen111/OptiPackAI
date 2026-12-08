@@ -979,6 +979,18 @@ Mỗi lần nhập hàng tạo **lô** có **ngày nhập kho** (`received_at`).
 - **Lịch sử** (`activity_logs`, loại `orders`): `order_group.split`, `order_group.merged`, `order_group.recipient_names_differ`.
 - So tên không phân biệt hoa thường, dấu, khoảng trắng; tên có `*` (sàn che) không đem so.
 
+## 39. 🆕 07/12/2026 (tối) — Sửa các tình huống kho bình thường bị xử lý sai (AOFP-442 – 447)
+
+Rà lại 10.1 – 10.15 sau báo lỗi của Việt (1 dòng phiếu cất nhiều ô).
+
+| Method | Route | Role | Thay đổi |
+| ------ | ----- | ---- | -------- |
+| 🔄 POST | `/warehouse/warehouses/:warehouseId/receipts` · nhập vật tư | như cũ | **(AOFP-442)** Nhiều dòng nhập **cùng mã** gắn chung 1 dòng phiếu (`ocr_line_index` giống nhau — chia 1 dòng phiếu ra nhiều ô) → so **tổng** với số trên phiếu. VD phiếu 45, cất 20/20/5 → khớp; 20/15/5 = 40 → lệch, cần 1 `mismatch_reason_code` cho cả nhóm (ghi ở dòng nào trong nhóm cũng được). Khác mã gắn chung → 400 `WH_RECEIPT_OCR_LINE_INVALID` như cũ. `ocrChecks[]` thêm `lineIndexes` (mọi dòng nhập của nhóm), `quantity` = tổng |
+| 🔄 POST | `/packaging/boxes|bags|materials/:id/stock-in` · `/packaging-materials/:code/purchase` | Admin, Warehouse | **(AOFP-443)** Phiếu NCC nhiều dòng, nhập từng mã: kiểm trùng theo **NCC + số phiếu + mã vật tư** (`PKG_SUPPLIER_DOCUMENT_REUSED` chỉ khi cùng mã); ảnh phiếu đã dùng cho mã **khác** của cùng phiếu (cùng NCC + số) dùng lại được, không bị `WH_RECEIPT_PHOTO_REUSED` |
+| 🔄 POST | `/warehouse/warehouses/:warehouseId/sku-bin-assignments/:assignmentId/adjust` | Admin, Warehouse | **(AOFP-444)** Kiểm kê tăng vượt sức chứa **không chặn nữa** (bỏ `WH_BIN_OVER_CAPACITY_LIMIT` / `_HARD` ở kiểm kê, kể cả hàng cứng): chưa xác nhận → 409 `WH_BIN_OVER_CAPACITY` (`details.capacity`, `current`, `incoming`, `after`); gửi lại `force: true` → lưu + báo Store Owner, Admin (`bin_over_capacity`, "Ô X vượt sức chứa sau kiểm kê (12/10)"). **(AOFP-445)** `stock_count_increased` chỉ báo ngay khi tăng **> 50**; tăng ít gộp vào thông báo tổng 18:00 (`receipt_review_summary`, thêm "N lần kiểm kê làm tồn tăng", tiêu đề "Tổng hợp kho hôm nay: …") |
+| 🔄 POST | `/customer-auth/register` · `/storefront/orders/checkout` (AURELLE) | Khách | **(AOFP-446)** SĐT tự chuẩn hoá trước khi kiểm: bỏ dấu cách / chấm / gạch / ngoặc, `+84` / `84` đầu số → `0` (VD "+84 912 345 678" → "0912345678") |
+| 🔄 GET | `/warehouse/warehouses` · `/warehouse/warehouses/:warehouseId` | Admin, Warehouse, **Store Owner** | **(AOFP-447)** Chủ cửa hàng chỉ xem (để mở phiếu nhập, cần bổ sung, tồn theo lô). Kho đã tắt trong danh sách vẫn chỉ Admin thấy; sửa / tạo / tắt kho vẫn chỉ Admin |
+
 ## 38. 🆕 07/12/2026 — Chặn nhập bậy mức cao: lý do chọn từ danh sách, ngày nhập lùi, kiểm kê, ô phải có sức chứa, vật tư, bắt buộc thử đọc AI (AOFP-430 – 436)
 
 **Lý do chọn từ danh sách (AOFP-430).** Các ô lý do gõ tự do đổi thành **mã lý do** + ghi chú. Chọn `other` (Khác) thì ghi chú phải ≥ 10 ký tự **và** có ≥ 2 từ dài ≥ 2 chữ cái (VD "Thùng bị ướt 5 cái" qua; ".", "a b c d e", "aaaaaaaaaa" bị chặn — lỗi validate 400). Tên trường cũ (`mismatch_reason`, `partial_reason`, `no_photo_reason`) **không còn nhận** (400 "property should not exist"). Lưu xuống phiếu vẫn là chữ: nhãn, hoặc `Khác: <ghi chú>`.

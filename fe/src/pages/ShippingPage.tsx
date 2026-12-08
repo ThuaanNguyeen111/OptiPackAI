@@ -2373,6 +2373,11 @@ export function ShippingPage() {
                 {vi ? 'Phiếu đóng gói' : 'Packing slip'}
               </Button>
             ) : null}
+            {documentGroupId ? (
+              <span className="self-center text-xs text-ink-muted">
+                {vi ? 'Nhãn vận đơn in ở màn Đóng gói.' : 'Shipping labels are printed on the Packing page.'}
+              </span>
+            ) : null}
             {selected?.kind === 'shipment' && selected.shipment.tripCode ? (
               <Button
                 disabled={actionBusy}

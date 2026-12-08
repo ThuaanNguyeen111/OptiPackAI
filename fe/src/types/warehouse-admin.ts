@@ -16,6 +16,21 @@ export type WarehouseZoneRecord = {
   zoneName: string
   description: string
   isActive: boolean
+  /** `reserve` = khu dự trữ; còn lại là khu lấy hàng. */
+  zoneType?: ZoneType
+}
+
+export type ZoneType = 'pick' | 'reserve'
+
+export type ReplenishmentSuggestion = {
+  assignmentId: string
+  binLocationId: string
+  binCode: string
+  sellerSku: string
+  quantityOnHand: number
+  minQuantity: number
+  targetQuantity: number
+  sources: { assignmentId: string; binCode: string; quantityOnHand: number; quantity: number }[]
 }
 
 export type BinDesignation = {
@@ -50,6 +65,8 @@ export type BinLocationRecord = {
 }
 
 export type SkuBinAssignmentRecord = {
+  /** Mức tối thiểu của ô lấy hàng; null = không theo dõi bổ sung. */
+  minQuantity?: number | null
   id: string
   warehouseId: string
   platform: string
@@ -122,14 +139,7 @@ export type CreateZoneInput = {
   zone_code: string
   zone_name: string
   description?: string
-}
-
-export type GenerateBinsInput = {
-  aisle: string
-  rack_from: number
-  rack_to: number
-  level_from: number
-  level_to: number
+  zone_type?: ZoneType
 }
 
 export type AssignSkuInput = {
@@ -151,6 +161,7 @@ export type UpdateWarehouseInput = {
 export type UpdateZoneInput = {
   zone_name?: string
   description?: string
+  zone_type?: ZoneType
 }
 
 export type CreateRackInput = {
@@ -175,6 +186,8 @@ export type AdjustStockInput = {
   counted_quantity: number
   reason_code: StockAdjustReason
   note?: string
+  /** Xác nhận tồn đếm được vượt sức chứa ô. */
+  force?: boolean
   /** Mã thao tác chống ghi trùng khi gửi lại. */
   client_event_id?: string
 }
@@ -282,16 +295,37 @@ export type StockReceiptRecord = {
     ocrQuantity: number
     quantity: number
     mismatchReason: string | null
+    /** Mã in trên phiếu khác SKU đã nhập. */
+    codeMismatch?: boolean
   }[]
+  supplierDocumentNo?: string | null
+  ocrPartialReason?: string | null
+  /** Dòng trên phiếu NCC không gắn dòng nhập nào (đã kèm chữ đọc được). */
+  ocrExtraLines?: { text: string; quantity: number }[]
+  noPhotoReason?: string | null
+  backdateReason?: string | null
+  warnings?: string[]
+  overCapacityBins?: string[]
+  aiUnverified?: boolean
+  documentNoMismatchReason?: string | null
+  reviewedAt?: string | null
 }
 
 export type CreateStockReceiptInput = ReceiptEvidenceHeader & {
   received_at?: string
+  backdate_reason_code?: string
+  backdate_reason_note?: string
   lot_code?: string
   supplier?: string
+  supplier_document_no?: string
+  document_no_mismatch_reason_code?: string
+  document_no_mismatch_reason_note?: string
+  ocr_attempt_id?: string
+  confirm_new_stock?: boolean
   note?: string
   force?: boolean
-  partial_reason?: string // AOFP-328 — bắt buộc khi phiếu NCC còn dòng chưa gắn
+  partial_reason_code?: string // bắt buộc khi phiếu NCC còn dòng chưa gắn
+  partial_reason_note?: string
   client_event_id?: string // AOFP-328 — gửi lại cùng mã → BE trả phiếu cũ
   lines: {
     assignment_id?: string
@@ -301,11 +335,26 @@ export type CreateStockReceiptInput = ReceiptEvidenceHeader & {
     seller_sku?: string
     quantity: number
     ocr_line_index?: number
-    mismatch_reason?: string
+    mismatch_reason_code?: string
+    mismatch_reason_note?: string
+    assign_if_missing?: boolean
+    confirm_other_bin?: boolean
   }[]
 }
 
-/** Phần phiếu NCC ở đầu body phiếu nhập (dòng phiếu mang `ocr_line_index` / `mismatch_reason`). */
+export type PutawayAllocation = {
+  binLocationId: string
+  binCode: string
+  assignmentId: string | null
+  currentQuantity: number
+  capacity: number | null
+  quantity: number
+  inReserve: boolean
+}
+
+export type PutawaySuggestion = { shortfall: number; allocations: PutawayAllocation[] }
+
+/** Phần phiếu NCC ở đầu body phiếu nhập (dòng phiếu mang `ocr_line_index` / `mismatch_reason_code`). */
 type ReceiptEvidenceHeader = {
   document_photo_urls: string[]
   ocr_scan_id?: string

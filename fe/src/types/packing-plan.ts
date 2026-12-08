@@ -136,6 +136,8 @@ export type PackingPlan = {
   catalogChanges?: string[]
   failureReason: string | null
   orders: {
+    /** Câu giải thích vì sao chọn phương án (BE viết sẵn). */
+    explanation?: string[]
     overParcelLimit: boolean
     orderId?: string
     platformOrderId?: string | null
