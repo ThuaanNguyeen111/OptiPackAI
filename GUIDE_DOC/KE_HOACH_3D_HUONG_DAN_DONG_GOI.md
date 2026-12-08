@@ -165,10 +165,7 @@ File nằm trong `fe/public/models/`, trình duyệt tải bằng đường dẫ
 
 | Dữ liệu trên kế hoạch | File |
 | --- | --- |
-| `box.code = BOX-S` | `/models/sampleS.glb` |
-| `BOX-M` | `/models/sampleM.glb` |
-| `BOX-L` | `/models/sampleL.glb` |
-| `BOX-LT` | `/models/sampleLT.glb` |
+| `box.code` (mọi thùng) | Vẽ bằng code theo `innerMm`, `outerMm` (`scene/DrawnCarton.tsx`); mã có gắn mô hình riêng thì dùng file đó |
 | `productCategory = shirt` | `/models/polo.glb` |
 | `trousers` | `/models/pants.glb` |
 | `t_shirt` | `/models/tshirt.glb` |
@@ -177,7 +174,12 @@ File nằm trong `fe/public/models/`, trình duyệt tải bằng đường dẫ
 | `jacket` | `/models/bomber.glb` |
 | `shoes` | `/models/shoepack.glb` |
 | `sandals`, `accessory`, `other`, hoặc `productCategory` null | Khối màu, không cần file |
-| Mã thùng không có trong bảng | Vẽ thùng bằng code theo `innerMm` |
+
+Kiểu vẽ chung là hình minh hoạ (màu phẳng, viền nét mảnh):
+
+- Quần áo theo loại không tải file GLB trong hướng dẫn. Bước gấp, túi zip, gập đôi và gói đã xếp đều vẽ bằng code theo `dx`, `dy`, `dz` (`scene/DrawnGarment.tsx`, rập gấp ở `utils/garment-fold.ts`, nét vẽ ở `scene/item-art.ts`). File theo loại ở bảng trên chỉ còn dùng ở thư viện mô hình.
+- Giày: file diễn bước đóng hộp, đóng xong là hộp vẽ (`scene/DrawnItem.tsx`).
+- Mọi file còn lại (túi xách, kính, phụ kiện, túi niêm phong, vật liệu chống sốc, mô hình riêng của SKU) giữ dáng và hoạt ảnh, đổi vật liệu qua `illustrate()` ở `scene/flat-style.ts`. File có sẵn theo bảng màu chung, file tải lên giữ màu của file.
 
 Không có loại `polo`. Áo polo trên kho phải gắn `productCategory = "shirt"` thì mới ra `polo.glb`. Hai SKU cùng loại dùng chung một file. Mỗi món scale theo `dx`, `dy`, `dz` của chính nó.
 

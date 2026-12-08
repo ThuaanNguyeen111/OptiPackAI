@@ -143,7 +143,7 @@ Ngoài phạm vi: `components/ui/`, `components/packing/scene/`, trang giới th
 - Bản in của trang Trả hàng viết HTML và CSS dạng chuỗi (cửa sổ in không có token). Bảng ẩn cho trình đọc màn hình ở `RevenueChart`.
 - `EmbedPackingPage` phủ toàn màn hình vì nhúng trong app mobile; lớp phủ menu của `Sidebar` dùng Radix.
 - Ô chọn file ẩn (`ProofPhotoPicker`, `SealPhotoPicker`) và ô ẩn mang giá trị cho form.
-- Cảnh 3D (`components/packing/scene/`): màu vật liệu viết bằng mã hex. Khung bao quanh cảnh dùng token `stage-3d*` (nền tối ở cả hai giao diện, không theo `.dark`).
+- Cảnh 3D (`components/packing/scene/`): màu vật liệu viết bằng mã hex. Khung bao quanh cảnh dùng token `stage-3d*` (nền sáng ở cả hai giao diện, không theo `.dark`).
 - Chữ trắng đè lên hình camera (`CameraCapture`).
 - Thanh lọc trạng thái ở trang Giao hàng giữ khung kéo ngang riêng, không dùng `Tabs`: `Tabs` đổi tab ngay khi nhấn chuột xuống nên kéo để cuộn sẽ đổi tab.
 

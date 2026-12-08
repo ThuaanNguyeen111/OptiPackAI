@@ -79,7 +79,6 @@ import { resetMaterialLooks, resetPackagingModels } from '../components/packing/
 import { listProductModels, uploadProductModel, type MaterialModelKind, type ProductModelRow } from '../api/product-models.api'
 import { BagFramePreview } from '../components/packing/BagFramePreview'
 import { CartonFramePreview } from '../components/packing/CartonFramePreview'
-import { CARTON_FRAME, boxModelFor } from '../components/packing/product-models'
 import { Tooltip } from '../components/ui/Tooltip'
 import { Alert } from '../components/ui/Alert'
 import { PageHeader } from '../components/ui/PageHeader'
@@ -2382,8 +2381,9 @@ function FrameModelPanel({
     preview = (
       <CartonFramePreview
         className="h-72"
-        url={overrideUrl ?? boxModelFor(carton.code) ?? CARTON_FRAME}
-        outerMm={[outer.lengthMm, outer.widthMm, outer.heightMm]}
+        url={overrideUrl}
+        innerMm={inner}
+        outerMm={outer}
         look={look}
         onBaseColor={setBaseColor}
       />
