@@ -75,7 +75,9 @@ package "src/modules (feature modules <U+2013> logical layer view)" as mods {
     }
     package "**pdf**\ndocuments/pdf renderers\npdfkit, bwip-js, qrcode" as pdf {
     }
-    package "**ai guide**\nPackingGuideAiService (Groq)" as ai {
+    package "**ai services**\nPackingGuideAiService,\nReceiptOcrService,\nConsolidationRuleAiService,\nModelPromptAiService (Groq)" as ai {
+    }
+    package "**file storage**\nProofPhotosService,\nmodel-storage (Cloudinary)" as fsto {
     }
   }
 }
@@ -143,5 +145,5 @@ car ..> x_aha
 pkc ..> x_pk
 ai ..> x_groq
 mail ..> x_smtp
-inf ..> x_cld
+fsto ..> x_cld
 @enduml
