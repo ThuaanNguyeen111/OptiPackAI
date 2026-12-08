@@ -31,7 +31,7 @@ export function Table({
 }
 
 export function TableHeader({ className, ...props }: HTMLAttributes<HTMLTableSectionElement>) {
-  return <thead className={cn('[&_tr]:border-b', className)} {...props} />
+  return <thead className={cn('[&_tr]:border-b [&_tr]:border-frame', className)} {...props} />
 }
 
 export function TableBody({ className, ...props }: HTMLAttributes<HTMLTableSectionElement>) {
@@ -39,7 +39,7 @@ export function TableBody({ className, ...props }: HTMLAttributes<HTMLTableSecti
 }
 
 export function TableFooter({ className, ...props }: HTMLAttributes<HTMLTableSectionElement>) {
-  return <tfoot className={cn('border-t border-line bg-surface-alt font-medium', className)} {...props} />
+  return <tfoot className={cn('border-t border-frame bg-surface-alt font-medium', className)} {...props} />
 }
 
 export function TableRow({
@@ -64,7 +64,7 @@ export function TableHead({
   return (
     <th
       className={cn(
-        'h-9 bg-surface-alt px-4 text-left align-middle text-xs font-medium whitespace-nowrap text-ink-muted',
+        'h-9 bg-surface-alt px-4 text-left align-middle text-xs font-semibold whitespace-nowrap text-ink',
         numeric && 'text-right',
         className,
       )}

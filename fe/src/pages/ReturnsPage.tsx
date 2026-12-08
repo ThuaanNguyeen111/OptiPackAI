@@ -6,7 +6,6 @@ import type { NoticeTone } from '../components/ui/tone-styles'
 import {
   AlertTriangle,
   CheckCircle2,
-  PackageX,
   Printer,
   RefreshCw,
   Search,
@@ -26,6 +25,7 @@ import { UserRole } from '../types/auth'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
 import { PageHeader } from '../components/ui/PageHeader'
 import { Button } from '../components/ui/Button'
+import { EmptyState } from '../components/ui/EmptyState'
 import { usePortal } from '../context/use-portal'
 import { formatApiError, isRequestCanceled } from '../lib/api'
 import { cn } from '../lib/cn'
@@ -343,7 +343,7 @@ export function ReturnsPage({
           <div className="flex min-h-0 flex-1 flex-col gap-4 lg:flex-row lg:items-stretch">
           <section className="owner-panel flex h-full min-h-[550px] min-w-0 flex-1 flex-col overflow-hidden rounded-lg">
             <div className="flex w-full min-w-0 flex-nowrap items-center gap-3 overflow-hidden border-b border-line px-4 py-3">
-              <div className="flex min-w-0 flex-1 flex-wrap gap-1 rounded-lg bg-surface-alt p-1">
+              <div className="flex min-w-0 flex-wrap gap-1 rounded-lg border border-frame bg-surface p-1">
                 {STATUS_FILTERS.map((id) => {
                   const label =
                     id === 'all'
@@ -362,7 +362,7 @@ export function ReturnsPage({
                   )
                 })}
               </div>
-              <div className="flex shrink-0 items-center gap-2">
+              <div className="ml-auto flex shrink-0 items-center gap-2">
                 <div className="relative w-44 lg:w-64">
                   <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted" />
                   <Input
@@ -394,18 +394,18 @@ export function ReturnsPage({
                   {error}
                 </div>
               ) : visibleItems.length === 0 ? (
-                <div className="flex flex-col items-center gap-2 px-6 py-16 text-center">
-                  <PackageX className="h-8 w-8 text-ink-subtle" />
-                  <p className="text-sm font-medium text-ink">
-                    {query.trim()
+                <EmptyState
+                  className="h-full justify-center border-0"
+                  title={
+                    query.trim()
                       ? vi
                         ? `Không có phiếu khớp «${query.trim()}».`
                         : `No slip matches “${query.trim()}”.`
                       : vi
                         ? 'Không có phiếu trả'
-                        : 'No return requests'}
-                  </p>
-                </div>
+                        : 'No return requests'
+                  }
+                />
               ) : (
                 <Table className="w-full min-w-[560px] text-left text-sm">
                   <TableHeader className="sticky top-0 z-10 border-b border-line bg-surface-alt/95">

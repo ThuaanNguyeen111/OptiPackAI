@@ -7,7 +7,7 @@ export function Card({
   padded = false,
   ...props
 }: HTMLAttributes<HTMLDivElement> & { padded?: boolean }) {
-  return <div className={cn('rounded-lg border border-line bg-surface text-ink', padded && 'p-4', className)} {...props} />
+  return <div className={cn('rounded-lg border-[1.5px] border-frame bg-surface text-ink', padded && 'p-4', className)} {...props} />
 }
 
 /** Tiêu đề + mô tả bên trái; nút (nếu có) truyền qua `actions`. */
@@ -26,7 +26,7 @@ export function CardHeader({
 }
 
 export function CardTitle({ className, ...props }: HTMLAttributes<HTMLHeadingElement>) {
-  return <h3 className={cn('text-lg font-semibold text-ink', className)} {...props} />
+  return <h3 className={cn('text-lg font-bold text-ink', className)} {...props} />
 }
 
 export function CardDescription({ className, ...props }: HTMLAttributes<HTMLParagraphElement>) {
@@ -38,5 +38,5 @@ export function CardContent({ className, ...props }: HTMLAttributes<HTMLDivEleme
 }
 
 export function CardFooter({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('flex items-center justify-end gap-2 border-t border-line p-4', className)} {...props} />
+  return <div className={cn('flex items-center justify-end gap-2 border-t border-frame p-4', className)} {...props} />
 }

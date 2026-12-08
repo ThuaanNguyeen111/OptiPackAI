@@ -6,10 +6,10 @@ import { cn } from '../../lib/cn'
 
 /** Ô nhập theo token của app (không dùng màu slate/zinc cứng như ui/input). */
 export const fieldClass =
-  'h-9 w-full rounded-lg border border-line bg-surface-sunken px-3 text-sm text-ink tabular-nums placeholder:text-ink-subtle transition-colors focus-visible:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25 disabled:cursor-not-allowed disabled:opacity-60'
+  'h-9 w-full rounded-lg border border-line-strong bg-surface px-3 text-sm text-ink tabular-nums placeholder:text-ink-subtle transition-colors focus-visible:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25 disabled:cursor-not-allowed disabled:opacity-60'
 
 export const textareaClass =
-  'w-full rounded-lg border border-line bg-surface-sunken px-3 py-2 text-sm leading-relaxed text-ink placeholder:text-ink-subtle transition-colors focus-visible:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25 disabled:cursor-not-allowed disabled:opacity-60'
+  'w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm leading-relaxed text-ink placeholder:text-ink-subtle transition-colors focus-visible:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25 disabled:cursor-not-allowed disabled:opacity-60'
 
 /** Một khối cài đặt: tiêu đề + nội dung, các nhóm bên trong ngăn bằng đường kẻ mảnh. */
 export function SettingsCard({
@@ -29,7 +29,7 @@ export function SettingsCard({
     <section className="rounded-lg border border-line bg-surface">
       <header className="flex flex-wrap items-start justify-between gap-3 px-5 pt-5 pb-1">
         <div className="min-w-0">
-          <h2 className="text-base font-semibold text-ink text-balance">{title}</h2>
+          <h2 className="text-lg font-bold text-ink text-balance">{title}</h2>
           {description ? <p className="mt-1 max-w-[65ch] text-sm text-ink-muted">{description}</p> : null}
         </div>
         {aside}
@@ -53,7 +53,7 @@ export function SettingsRow({
   return (
     <div className="grid gap-3 py-5 md:grid-cols-[14rem_minmax(0,1fr)] md:gap-8">
       <div>
-        <h3 className="text-sm font-medium text-ink">{title}</h3>
+        <h3 className="text-sm font-semibold text-ink">{title}</h3>
         {hint ? <p className="mt-1 text-xs leading-relaxed text-ink-muted">{hint}</p> : null}
       </div>
       <div className="min-w-0 space-y-3">{children}</div>
@@ -132,7 +132,7 @@ export function Segmented<T extends string>({
   onChange: (next: T) => void
 }) {
   return (
-    <div role="radiogroup" aria-labelledby={labelledBy} className="inline-flex flex-wrap gap-1 rounded-lg border border-line bg-surface-sunken p-1">
+    <div role="radiogroup" aria-labelledby={labelledBy} className="inline-flex flex-wrap gap-1 rounded-lg border border-frame bg-surface p-1">
       {options.map((opt) => {
         const active = opt.value === value
         return (
@@ -140,7 +140,7 @@ export function Segmented<T extends string>({
             key={opt.value}
             className={cn(
               'relative rounded-md px-3 py-1.5 text-sm transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary/30',
-              active ? 'bg-surface font-medium text-ink shadow-[0_1px_2px_rgb(0_0_0/0.08)]' : 'text-ink-muted hover:text-ink',
+              active ? 'bg-primary font-semibold text-on-primary' : 'text-ink-muted hover:text-ink',
               disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer',
             )}
           >

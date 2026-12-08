@@ -12,7 +12,7 @@ export function Badge({ children, tone = 'default', className }: BadgeProps) {
   return (
     <span
       className={cn(
-        'inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium',
+        'inline-flex items-center whitespace-nowrap rounded-xs px-2 py-0.5 text-xs font-semibold',
         `tone-${tone}`,
         className,
       )}

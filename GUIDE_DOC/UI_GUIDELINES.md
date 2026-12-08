@@ -17,6 +17,13 @@ Xem mọi thành phần ở cả sáng và tối: chạy `npm run dev -w fe`, m�
 
 Bí danh biến cũ (`--ls-*`, `--app-*`, `--brand*`, `--shell-*`) và tên lớp cũ (`canvas`, `surface-1/2`, `hairline`, `ghost-border`, `success-bg`, `error`) đã xoá. `teal-shell.css` / `stages.css` còn các luật bố cục và vài luật ghi đè cho lớp Tailwind cũ.
 
+**08/12/2026 — đồng bộ với trang giới thiệu.** Hai chất liệu dùng chung, khai ở cuối `teal-shell.css`:
+
+- **Bìa carton** (`.carton`, mép sóng giấy `carton-edge-right` / `carton-edge-top`): chân trang giới thiệu và ô nổi bật ở Tổng quan. Menu bên giữ nền xanh đậm, chỉ dùng mép sóng giấy.
+- **Tờ nhãn** (viền mực `border-frame`, ô kẻ bằng khe 1 px): thẻ, bảng, hộp thoại, ô số liệu ở Tổng quan, form đăng nhập. Thẻ lồng trong thẻ giữ viền nhạt `border-line`.
+
+Phông là Be Vietnam Pro. Phông này không có chữ số đều bề ngang, nên cột số phải có lớp `tabular-nums` (hoặc `numeric` của `Table`); lớp đó lấy riêng chữ số từ Inter.
+
 Trang giới thiệu khai màu `--ed-*` trong `editorial-landing.css`; file `.tsx` dùng lớp `text-ed-ink`, `border-ed-line`… (khai ở `tokens.css`). Chưa gộp bộ biến `--ls-*` riêng của `login-scene.css` (chỉ dùng trong màn đăng nhập).
 
 ### Khung trang (B1–B3)
@@ -42,7 +49,8 @@ Mỗi token có giá trị sáng và tối, nên màn hình **không viết `dar
 | Hành động | `primary`, `primary-hover`, `primary-soft`, `on-primary` | nút chính, liên kết, mục đang chọn |
 | Chữ | `ink`, `ink-muted`, `ink-subtle`, `ink-inverse` | chính / phụ / chú thích / trên nền đậm |
 | Bề mặt | `surface` (thẻ), `surface-alt` (đầu bảng, rê chuột), `surface-sunken` (nền trang), `overlay` | |
-| Viền | `line`, `line-strong` | |
+| Viền | `frame` (viền mực của thẻ, bảng, hộp thoại, nút phụ), `line` (kẻ trong thẻ), `line-strong` (ô nhập) | |
+| Liên kết | `text-primary` | màu xanh riêng (`--ui-link`), vì `primary` trùng màu mực của chữ. Không đặt `text-primary` trên nền `bg-primary`, dùng `text-on-primary` |
 | Trạng thái | `success`, `warning`, `danger`, `info` và bản `-soft`; `on-danger` | |
 | Focus | `focus` | viền khi dùng bàn phím |
 
@@ -68,9 +76,9 @@ Ví dụ: `bg-surface`, `text-ink-muted`, `border-line`, `bg-danger-soft`.
 
 ### Chữ, khoảng cách, bo góc, bóng, kích thước
 
-- Chữ: `text-xs` 12 (chú thích, badge) · `text-sm` 14 (**mặc định**) · `text-base` 16 · `text-lg` 18 (tiêu đề thẻ, hộp thoại) · `text-xl` 20 (tiêu đề trang) · `text-2xl` trở lên cho chỉ số lớn. Đậm: 400 thường, 500 nhãn và nút, 600 tiêu đề. Số trong bảng dùng `tabular-nums`.
+- Chữ: `text-xs` 12 (chú thích, badge) · `text-sm` 14 (**mặc định**) · `text-base` 16 · `text-lg` 18 (tiêu đề thẻ, hộp thoại) · `text-2xl` 24 trở lên cho tiêu đề trang và chỉ số lớn. Đậm: 400 thường, 500 nhãn, 600 nút, 700 tiêu đề. Số trong bảng dùng `tabular-nums`.
 - Khoảng cách: thẻ `p-4` (gọn `p-3`) · giữa khối `gap-4`/`gap-6` · giữa ô trong form `gap-3` · nhóm nút `gap-2` · lề ngang `portal-gutter` (16 px trên màn hẹp, 24 px từ `sm`) · lề dọc `py-6`.
-- Bo góc: `rounded-md` (nút, ô nhập) · `rounded-lg` (thẻ, hộp thoại, menu) · `rounded-full` (nhãn tròn, avatar).
+- Bo góc: `rounded-md` (nút, ô nhập) · `rounded-lg` (thẻ, hộp thoại, menu) đều 8 px · `rounded-xs` 4 px (nhãn trạng thái) · `rounded-full` (số đếm, avatar).
 - Bóng: không bóng (thẻ trong trang) · `shadow-sm` (thẻ nổi) · `shadow-lg` (menu, hộp thoại, toast).
 - Cao của nút, ô nhập, ô chọn: `sm` 32 · `md` 36 (mặc định) · `lg` 40 px. Icon trong điều khiển 16 px, đứng riêng 20 px. Chỉ dùng `lucide-react`.
 
