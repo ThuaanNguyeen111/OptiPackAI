@@ -121,8 +121,8 @@ kế hoạch backup — không phải chuyện thêm một Deployment là xong.
 
 ### Build image + deploy (cùng `.github/workflows/ci.yml`)
 
-Một lượt chạy, một sơ đồ: các job kiểm tra → **Build image** (4 image tuần tự, image nào mã
-nguồn không đổi thì chỉ gắn tag mới) → **Deploy lên server**.
+Một lượt chạy, một sơ đồ: các job kiểm tra → **Build image** (5 image song song, mỗi image
+một job; image nào mã nguồn không đổi thì chỉ gắn tag mới) → **Deploy lên server**.
 
 - PR: kiểm tra + build thử image, không push, không deploy.
 - Push `main`: push image lên ghcr (`sha-<commit>`, `latest`) rồi SSH vào k3s apply, nạp lại
