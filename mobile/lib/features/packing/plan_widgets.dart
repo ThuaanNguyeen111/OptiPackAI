@@ -120,9 +120,10 @@ class PackItemsList extends StatelessWidget {
               children: [
                 for (final (index, order) in orders.indexed) ...[
                   if (index > 0) const Divider(height: 18),
-                  if (orders.length > 1)
-                    Text('${pickString(order, ['platformOrderId'])} · ${recipientNameOf(order)}',
-                        style: subtle()),
+                  Text(
+                      '${platformName(pickString(order, ['platform']))} · '
+                      '${pickString(order, ['platformOrderId'])} · ${recipientNameOf(order)}',
+                      style: subtle()),
                   for (final item in rowsOf(order['items']))
                     Padding(
                       padding: const EdgeInsets.only(top: 4),

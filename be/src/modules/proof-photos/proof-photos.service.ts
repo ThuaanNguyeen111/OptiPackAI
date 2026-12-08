@@ -16,6 +16,7 @@ import {
   PROOF_PHOTO_TRANSFORMATION,
   RECEIPT_PHOTO_FOLDER,
   type PhotoFolder,
+  cloudinaryUploadForm,
   isOwnProofPhotoUrl,
   isPdf,
   phashDistance,
@@ -133,18 +134,13 @@ export class ProofPhotosService {
           transformation: PROOF_PHOTO_TRANSFORMATION,
           ...(folder === RECEIPT_PHOTO_FOLDER ? { phash: 'true' } : {}),
         };
-        const body = new URLSearchParams({
-          ...params,
-          api_key: config.apiKey,
-          signature: signCloudinaryParams(params, config.apiSecret),
-          // shortcut: PDF chỉ lấy trang đầu (mặc định Cloudinary); phiếu nhiều trang thì tải thêm ảnh trang sau.
-          file: `data:${format === 'pdf' ? 'application/pdf' : `image/${format}`};base64,${file.buffer.toString('base64')}`,
-        });
+        // shortcut: PDF chỉ lấy trang đầu (mặc định Cloudinary); phiếu nhiều trang thì tải thêm ảnh trang sau.
+        const body = cloudinaryUploadForm(params, config, file.buffer, format === 'pdf' ? 'application/pdf' : `image/${format}`);
         try {
           const res = await axios.post<CloudinaryUploadResponse>(
             `https://api.cloudinary.com/v1_1/${encodeURIComponent(config.cloudName)}/image/upload`,
-            body.toString(),
-            { headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, timeout: UPLOAD_TIMEOUT_MS, maxBodyLength: Infinity },
+            body,
+            { timeout: UPLOAD_TIMEOUT_MS, maxBodyLength: Infinity },
           );
           const { secure_url: url, public_id: publicId, width, height, bytes, phash } = res.data;
           if (typeof url !== 'string' || typeof publicId !== 'string') throw new Error('Cloudinary không trả secure_url');

@@ -52,7 +52,7 @@ export class DocumentsController {
   @Get('shipping-label/:groupId/codes')
   @Roles(UserRole.PACKAGING_STAFF, UserRole.ADMIN)
   @ApiOperation({ summary: 'Mã in trên nhãn kiện. Trả null khi nhóm chưa có vận đơn.' })
-  async shippingLabelCodes(@Param('groupId') groupId: string) {
+  async shippingLabelCodes(@Param('groupId') groupId: string): ReturnType<DocumentsService['shippingLabelCodes']> {
     return this.documentsService.shippingLabelCodes(groupId);
   }
 

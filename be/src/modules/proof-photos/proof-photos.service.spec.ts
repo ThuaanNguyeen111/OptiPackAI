@@ -45,14 +45,16 @@ describe('ProofPhotosService.upload', () => {
     });
     const photos = await service.upload([jpeg()]);
     expect(photos).toEqual([{ url: 'https://res.cloudinary.com/demo/image/upload/v1/optipack/proof/a.jpg', publicId: 'optipack/proof/a', width: 800, height: 600, bytes: 1234 }]);
-    const [url, body] = mockedAxios.post.mock.calls[0] as [string, string];
+    const [url, form] = mockedAxios.post.mock.calls[0] as [string, FormData];
     expect(url).toBe('https://api.cloudinary.com/v1_1/demo/image/upload');
-    const form = new URLSearchParams(body);
     expect(form.get('folder')).toBe('optipack/proof');
     expect(form.get('api_key')).toBe('key-1');
     expect(form.get('signature')).toMatch(/^[0-9a-f]{40}$/);
-    expect(form.get('file')?.startsWith('data:image/jpeg;base64,')).toBe(true);
-    expect(body).not.toContain('secret-1');
+    // Gửi đúng số byte của ảnh, không phình vì base64.
+    const sent = form.get('file') as File;
+    expect(sent.type).toBe('image/jpeg');
+    expect(Buffer.from(await sent.arrayBuffer())).toEqual(jpeg().buffer);
+    expect([...form.values()]).not.toContain('secret-1');
   });
 
   it('phiếu NCC nhận PDF (gửi application/pdf, lưu JPG); ảnh bằng chứng vẫn chặn PDF', async () => {
@@ -61,8 +63,8 @@ describe('ProofPhotosService.upload', () => {
     });
     const pdf = Buffer.from('%PDF-1.7 ...', 'ascii');
     await service.upload([{ buffer: pdf, size: pdf.length }], 'optipack/receipts');
-    const form = new URLSearchParams((mockedAxios.post.mock.calls[0] as [string, string])[1]);
-    expect(form.get('file')?.startsWith('data:application/pdf;base64,')).toBe(true);
+    const form = (mockedAxios.post.mock.calls[0] as [string, FormData])[1];
+    expect((form.get('file') as File).type).toBe('application/pdf');
     expect(form.get('format')).toBe('jpg');
     await expect(service.upload([{ buffer: pdf, size: pdf.length }], 'optipack/proof')).rejects.toMatchObject({ errorCode: E.INVALID_TYPE });
   });

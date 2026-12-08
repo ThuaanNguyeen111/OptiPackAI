@@ -59,6 +59,17 @@ export function signCloudinaryParams(params: Record<string, string>, apiSecret: 
   return createHash('sha1').update(toSign + apiSecret).digest('hex');
 }
 
+/** Form multipart đã ký. Gửi nhị phân: base64 trong form-urlencoded làm file phình ~40%. */
+export function cloudinaryUploadForm(params: Record<string, string>, config: CloudinaryConfig, data: Buffer, contentType: string): FormData {
+  const form = new FormData();
+  for (const [key, value] of Object.entries(params)) form.append(key, value);
+  form.append('api_key', config.apiKey);
+  form.append('signature', signCloudinaryParams(params, config.apiSecret));
+  // Tên không có đuôi: file raw (GLB) giữ public_id như trước.
+  form.append('file', new Blob([new Uint8Array(data)], { type: contentType }), 'file');
+  return form;
+}
+
 /** (AOFP-311) pHash cách nhau ≤ 5 bit → ảnh nghi chụp lại cùng phiếu: gắn cờ, không chặn. */
 export const PHASH_SUSPECT_DISTANCE = 5;
 

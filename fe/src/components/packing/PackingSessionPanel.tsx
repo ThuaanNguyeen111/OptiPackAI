@@ -41,7 +41,7 @@ import {
   parcelBorderClass,
   parcelOrderHeading,
 } from '../../lib/parcel-order-display'
-import { MailerBadge } from './SharedParcelOrders'
+import { MailerBadge } from './MailerBadge'
 import { SealPhotoPicker } from './SealPhotoPicker'
 import { MissingPhotoDialog } from './MissingPhotoDialog'
 import { focusSealField, openPhotoPicker, sealPhotoId, sealWeightId } from '../../lib/seal-focus'
@@ -113,6 +113,7 @@ export function PackingSessionPanel({
   onFailure,
   requireSealPhoto = false,
   requireScan = false,
+  platformOf,
 }: {
   groupId: string
   plan: PackingPlan
@@ -121,6 +122,8 @@ export function PackingSessionPanel({
   requireSealPhoto?: boolean
   /** Cài đặt bắt buộc quét: ẩn nút "Đủ cả kiện". */
   requireScan?: boolean
+  /** Sàn của đơn, hiện cạnh mã đơn trong danh sách món. */
+  platformOf?: (orderId: string) => string
   onPlan: (plan: PackingPlan) => void
   onError: (err: unknown) => void
   /** Thao tác quan trọng thất bại: tiêu đề, lỗi và cách chạy lại. */
@@ -288,7 +291,7 @@ export function PackingSessionPanel({
 
   const confirmParcel = plan.parcels.find((p) => p.parcelNo === confirmAllFor)
   const confirmLines = confirmParcel
-    ? groupParcelItems(confirmParcel, plan.orders)
+    ? groupParcelItems(confirmParcel, plan.orders, platformOf)
         .map((block) => ({
           ...block,
           items: block.items
@@ -491,7 +494,7 @@ export function PackingSessionPanel({
             <div className="mt-2">
               {pending ? (
                 <ParcelItemChecklist
-                  blocks={groupParcelItems(parcel, plan.orders)}
+                  blocks={groupParcelItems(parcel, plan.orders, platformOf)}
                   vi={vi}
                   disabled={busy}
                   onUnscan={(line) => {
@@ -506,7 +509,7 @@ export function PackingSessionPanel({
                     {vi ? 'Hàng trong kiện' : 'Items in this parcel'}
                   </summary>
                   <div className="mt-2">
-                    <ParcelItemChecklist blocks={groupParcelItems(parcel, plan.orders)} vi={vi} />
+                    <ParcelItemChecklist blocks={groupParcelItems(parcel, plan.orders, platformOf)} vi={vi} />
                   </div>
                 </details>
               )}

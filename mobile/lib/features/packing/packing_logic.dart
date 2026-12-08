@@ -388,6 +388,33 @@ class ParcelBucket {
   return (multi: names.length >= 2 || anyShared, groups: groups);
 }
 
+/// Kế hoạch không lưu tên sàn: gắn sàn từ nhóm đơn vào từng đơn để hiện cạnh mã đơn.
+Map<String, dynamic>? withPlatforms(Map<String, dynamic>? plan, Map<String, dynamic>? group) {
+  if (plan == null || group == null) return plan;
+  final byId = {for (final o in rowsOf(group['orders'])) pickString(o, ['id', '_id']): pickString(o, ['platform'])};
+  return {
+    ...plan,
+    'orders': [
+      for (final o in rowsOf(plan['orders']))
+        {...o, 'platform': byId[pickString(o, ['orderId'])] ?? pickString(group, ['platform'])},
+    ],
+  };
+}
+
+/// Kiện nào đóng bằng túi. Chỉ để biết, không cần xác nhận. Không có túi thì null.
+String? mailerNotice(Map<String, dynamic> plan) {
+  final mailers = [
+    for (final p in parcelsOf(plan))
+      if (boxOf(p)['kind'] == 'mailer' && !const {'voided', 'to_unpack'}.contains(parcelStatusOf(p)))
+        'Kiện ${parcelNoOf(p)}: ${pickString(boxOf(p), ['name'])} (${pickString(boxOf(p), ['code'])})',
+  ];
+  return mailers.isEmpty ? null : 'Đóng bằng túi, không dùng thùng. ${mailers.join(' · ')}';
+}
+
+/// "lazada" → "Lazada".
+String platformName(String platform) =>
+    platform.isEmpty ? '' : '${platform[0].toUpperCase()}${platform.substring(1).toLowerCase()}';
+
 /// SKU trong kiện theo từng đơn, kể cả kiện xếp tay chỉ có dữ liệu quét.
 List<String> parcelItemLines(Map<String, dynamic> parcel, List<Map<String, dynamic>> orders) {
   final orderIds = _strings(parcel['orderIds']);
@@ -411,7 +438,8 @@ List<String> parcelItemLines(Map<String, dynamic> parcel, List<Map<String, dynam
             : (ids.length == 1 ? pickString(parcel, ['platformOrderId']) : '');
         final code = pickString(order, ['platformOrderId'], fallback);
         final items = counts.entries.map((e) => '${e.key} ×${e.value}').join(', ');
-        return '${code.isEmpty ? 'Đơn chưa rõ mã' : 'Đơn sàn $code'} · ${items.isEmpty ? '—' : items}';
+        final platform = platformName(pickString(order, ['platform'], 'sàn'));
+        return '${code.isEmpty ? 'Đơn chưa rõ mã' : 'Đơn $platform $code'} · ${items.isEmpty ? '—' : items}';
       }(),
   ];
 }

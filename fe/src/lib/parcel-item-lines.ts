@@ -1,3 +1,4 @@
+import { platformName } from './consolidation-display'
 import type { PackingPlan, PackingPlanParcel } from '../types/packing-plan'
 
 export type ParcelSkuLine = {
@@ -10,7 +11,7 @@ export type ParcelSkuLine = {
 
 export type ParcelOrderBlock = {
   key: string
-  /** "mã đơn · người nhận"; rỗng khi kế hoạch không có thông tin. */
+  /** "sàn · mã đơn · người nhận"; rỗng khi kế hoạch không có thông tin. */
   heading: string
   items: ParcelSkuLine[]
 }
@@ -19,6 +20,8 @@ export type ParcelOrderBlock = {
 export function groupParcelItems(
   parcel: PackingPlanParcel,
   orders: PackingPlan['orders'],
+  /** Kế hoạch không lưu tên sàn; nơi gọi tra từ nhóm đơn. */
+  platformOf?: (orderId: string) => string,
 ): ParcelOrderBlock[] {
   const scans = parcel.scans ?? []
   const placements = parcel.placements ?? []
@@ -53,7 +56,7 @@ export function groupParcelItems(
     const name = order?.recipientName ?? (singleOrder ? parcel.recipientName : null)
     return {
       key: orderId,
-      heading: [code, name].filter(Boolean).join(' · '),
+      heading: [code && platformOf ? platformName(platformOf(orderId)) : null, code, name].filter(Boolean).join(' · '),
       items: [...lines.values()].map(({ sku, total, scanned, lastScannedKey }) => ({
         sku,
         total,

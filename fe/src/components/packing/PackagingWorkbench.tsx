@@ -36,6 +36,7 @@ import {
 } from '../../api/order-groups.api'
 import { fetchMyProfile } from '../../api/users.api'
 import { getShippingLabelCodes, type ShippingLabelCodes } from '../../api/shipping.api'
+import { platformName } from '../../lib/consolidation-display'
 import { groupParcelItems } from '../../lib/parcel-item-lines'
 import { ParcelItemChecklist } from './ParcelItemChecklist'
 import {
@@ -61,7 +62,7 @@ import {
   parcelOrderCaption,
   parcelOrderHeading,
 } from '../../lib/parcel-order-display'
-import { MailerBadge } from './SharedParcelOrders'
+import { MailerBadge, MailerNotice } from './MailerBadge'
 import { MoveItemDialog, type MoveItemInput } from './MoveItemDialog'
 import { PlanExplanation } from './PlanExplanation'
 import { canMoveAnyItem } from './move-item'
@@ -903,6 +904,8 @@ export function PackagingWorkbench() {
     return () => { cancelled = true }
   }, [labelGroupId, group?.version])
   const labels = labelCodes?.groupId === labelGroupId ? labelCodes : null
+  const platformOf = (orderId: string): string =>
+    group?.orders?.find((order) => order.id === orderId)?.platform ?? group?.platform ?? ''
 
   function showToast(msg: string) {
     pushToast({ message: msg })
@@ -1860,6 +1863,10 @@ export function PackagingWorkbench() {
                 </div>
               ) : null}
 
+              {plan && (tab === 'pending_approval' || tab === 'approved_for_packing') ? (
+                <MailerNotice parcels={plan.parcels} vi={vi} />
+              ) : null}
+
               {tab === 'approved_for_packing' ? (
                 <div className="text-sm text-ink">
                   {plan?.status !== 'approved' ? (
@@ -1893,6 +1900,7 @@ export function PackagingWorkbench() {
                           vi={vi}
                           requireSealPhoto={requireSealPhoto}
                           requireScan={requireScan}
+                          platformOf={platformOf}
                           onPlan={(next) => {
                             setPlan((current) => retainProfileStale(current, next))
                             // Niêm phong kiện cuối → BE tự chuyển nhóm sang packed.
@@ -1966,11 +1974,9 @@ export function PackagingWorkbench() {
                   <div className="mt-2 divide-y divide-line rounded-lg border border-line">
                     {packOrders.map((order) => (
                       <div key={order.id} className="px-3 py-2">
-                        {packOrders.length > 1 ? (
-                          <p className="mb-1 text-xs text-ink-subtle">
-                            {displayRef(order.platformOrderId)} · {order.recipientName}
-                          </p>
-                        ) : null}
+                        <p className="mb-1 text-xs text-ink-subtle">
+                          {platformName(order.platform)} · {displayRef(order.platformOrderId)} · {order.recipientName}
+                        </p>
                         <ul className="space-y-1">
                           {order.items.map((item, idx) => (
                             <li key={`${item.sku}-${String(idx)}`} className="flex items-baseline gap-3 text-sm">
@@ -2173,7 +2179,7 @@ export function PackagingWorkbench() {
                                               : (vi ? 'Chờ tạo vận đơn' : 'Waiting for shipment'))}
                                       </p>
                                     ) : null}
-                                    <ParcelItemChecklist blocks={groupParcelItems(parcel, plan.orders)} vi={vi} showScanProgress={false} />
+                                    <ParcelItemChecklist blocks={groupParcelItems(parcel, plan.orders, platformOf)} vi={vi} showScanProgress={false} />
                                   </div>
                                 ) : null}
                                 <MaterialTags materials={parcel.materials} />

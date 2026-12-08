@@ -214,37 +214,6 @@ class _ShippingAdminScreenState extends ConsumerState<ShippingAdminScreen> {
     await _run(() => _api.put('/shipping/settings', body: v), 'Đã lưu.');
   }
 
-  /// Như "Thêm hãng mẫu" của web: một dịch vụ STANDARD, một bậc cước.
-  Future<void> _addSampleCarrier() async {
-    final v = await showFormSheet(context,
-        title: 'Thêm hãng mẫu',
-        note: 'Tạo kèm dịch vụ Standard 2–4 ngày, 20.000 đ đến 1 kg.',
-        submitLabel: 'Thêm',
-        fields: const [
-          FormFieldSpec('code', 'Mã hãng (VD SAMPLE-CODE)', required: true),
-          FormFieldSpec('name', 'Tên hãng', required: true),
-        ]);
-    if (v == null || !mounted) return;
-    await _run(
-        () => _api.post('/shipping/carriers', body: {
-              'code': '${v['code']}'.trim().toUpperCase(),
-              'name': '${v['name']}'.trim(),
-              'is_sample': true,
-              'services': [
-                {
-                  'code': 'STANDARD',
-                  'name': 'Standard',
-                  'eta_min_days': 2,
-                  'eta_max_days': 4,
-                  'bands': [
-                    {'up_to_g': 1000, 'price_vnd': 20000},
-                  ],
-                },
-              ],
-            }),
-        'Đã thêm hãng mẫu.');
-  }
-
   List<Widget> _content(Map<String, dynamic> data) {
     final rows = rowsOf(data['rows']);
     switch (_tab) {
@@ -289,11 +258,6 @@ class _ShippingAdminScreenState extends ConsumerState<ShippingAdminScreen> {
             ],
             onTap: () => _sender(settings),
             actions: [CardAction('Sửa', () => _sender(settings), icon: Icons.edit_outlined)],
-          ),
-          OutlinedButton.icon(
-            onPressed: _addSampleCarrier,
-            icon: const Icon(Icons.add),
-            label: const Text('Thêm hãng mẫu'),
           ),
           for (final c in rows)
             RecordCard(

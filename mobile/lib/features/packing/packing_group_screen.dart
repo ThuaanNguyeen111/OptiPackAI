@@ -771,7 +771,7 @@ class _PackingGroupScreenState extends ConsumerState<PackingGroupScreen> {
   }
 
   Widget _approvedPanel(Map<String, dynamic> group) {
-    final plan = _plan;
+    final plan = withPlatforms(_plan, _group);
     final canSession = plan != null && (plan['status'] == 'approved' || plan['status'] == 'packing');
     final scanLocked = _requireScan || group['packScanRequired'] == true;
     return Column(
@@ -889,7 +889,7 @@ class _PackingGroupScreenState extends ConsumerState<PackingGroupScreen> {
   }
 
   List<Widget> _planSection(Map<String, dynamic> group, bool canApprove) {
-    final plan = _plan;
+    final plan = withPlatforms(_plan, _group);
     final stale = plan?['profileStale'] == true;
     final catalogStale = plan?['catalogStale'] == true;
     final changes = [if (plan?['catalogChanges'] is List) for (final c in plan!['catalogChanges'] as List) '$c'];
@@ -911,6 +911,9 @@ class _PackingGroupScreenState extends ConsumerState<PackingGroupScreen> {
         ),
         if (plan['status'] == 'computing')
           const Padding(padding: EdgeInsets.only(top: 6), child: LinearProgressIndicator()),
+        if (_tab == QueueTab.pendingApproval || _tab == QueueTab.packing)
+          if (mailerNotice(plan) case final notice?)
+            Panel(color: AppColors.primary, children: [Text(notice)]),
         PlanParcelList(
           plan: plan,
           labelCodes: _status == 'shipped' ? _labelCodes : null,
