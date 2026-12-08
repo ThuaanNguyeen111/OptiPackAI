@@ -1,7 +1,7 @@
 name: CI & Deploy
 
-# Một lượt chạy, một sơ đồ: changes → kiểm tra (be, be-test×2, be-e2e, fe, storefront, chophien, packer, k8s)
-#   song song với Build image (5 image, tuần tự) → Deploy lên server (chỉ main, chờ tất cả xanh).
+# Một lượt chạy, một sơ đồ: changes → kiểm tra (be, be-test×2, be-e2e, fe, fe-lint, storefront, chophien, packer, k8s)
+#   song song với Build image (mỗi image một job) → Deploy lên server (chỉ main, chờ tất cả xanh).
 # PR: chỉ kiểm tra + build thử image (không push) phần code có đổi. main: build, push ghcr, deploy.
 # Tag v*: build + push image có tag phiên bản, không deploy.
 #
@@ -53,11 +53,13 @@ jobs:
       chophien: ${{ steps.f.outputs.chophien }}
       packer: ${{ steps.f.outputs.packer }}
       k8s: ${{ steps.f.outputs.k8s }}
+      images: ${{ steps.f.outputs.images }}
     steps:
       # HEAD của pull_request là commit merge thử; HEAD^1 là main → diff đúng phần PR đem vào.
       - uses: actions/checkout@v4
         with:
           fetch-depth: 2
+          sparse-checkout: .github # chỉ cần danh sách file đổi, không cần nội dung
 
       - id: f
         run: |
@@ -76,11 +78,16 @@ jobs:
                 ''|docs/*|GUIDE_DOC/*|submit/*|mobile/*|.claude/*|.husky/*|*.md|.mcp.json|.prettierrc|.env.example|commitlint.config.mjs) ;;
                 *) all ;;
               esac
-            done <<< "$(git diff --name-only HEAD^1 HEAD)"
+            done <<< "$(git diff --name-only --no-renames HEAD^1 HEAD)"
           else
             all
           fi
-          printf '%s\n' "be=$be" "fe=$fe" "storefront=$storefront" "chophien=$chophien" "packer=$packer" "k8s=$k8s" | tee -a "$GITHUB_OUTPUT"
+          images=""
+          for app in be fe storefront chophien packer; do
+            [ "${!app}" = true ] && images="$images,\"$app\""
+          done
+          printf '%s\n' "be=$be" "fe=$fe" "storefront=$storefront" "chophien=$chophien" "packer=$packer" "k8s=$k8s" \
+            "images=[${images#,}]" | tee -a "$GITHUB_OUTPUT"
 
   be:
     name: Backend (typecheck, lint, dataset)
@@ -88,7 +95,16 @@ jobs:
     if: needs.changes.outputs.be == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      # submit/ + docs/ chiếm ~3/4 dung lượng repo mà không job nào dùng → không tải.
+      - &checkout
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/submit/
+            !/docs/
+            !/mobile/
 
       # Cài ở gốc vì đây là npm workspaces (fe + be + storefront dùng chung
       # 1 package-lock.json). 3 bước dưới được các job Node khác dùng lại qua
@@ -139,7 +155,7 @@ jobs:
       matrix:
         shard: [1, 2]
     steps:
-      - uses: actions/checkout@v4
+      - *checkout
 
       - *setup-node
       - *cache-node-modules
@@ -161,7 +177,7 @@ jobs:
         image: redis:7-alpine
         ports: ['6379:6379']
     steps:
-      - uses: actions/checkout@v4
+      - *checkout
 
       - name: Start MongoDB replica set
         run: |
@@ -181,12 +197,12 @@ jobs:
         run: npm run test:e2e -- --forceExit
 
   fe:
-    name: Frontend (typecheck, build, lint)
+    name: Frontend (typecheck, build, test)
     needs: changes
     if: needs.changes.outputs.fe == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - *checkout
 
       - *setup-node
       - *cache-node-modules
@@ -203,8 +219,21 @@ jobs:
         working-directory: fe
         run: npm test
 
+  # Lint (~45s) tách khỏi build + test để chạy song song.
+  fe-lint:
+    name: Frontend lint
+    needs: changes
+    if: needs.changes.outputs.fe == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - *checkout
+
+      - *setup-node
+      - *cache-node-modules
+      - *npm-ci
+
       # Gồm cả luật giao diện của issue #240 (fe/eslint.ui-rules.js). Lint lỗi thì
-      # job này đỏ; job "image" cần nó nên trên main sẽ không build và deploy.
+      # job này đỏ; job "deploy" cần nó nên trên main sẽ không deploy.
       - name: Lint
         working-directory: fe
         run: npm run lint
@@ -215,7 +244,7 @@ jobs:
     if: needs.changes.outputs.storefront == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - *checkout
 
       - *setup-node
       - *cache-node-modules
@@ -240,7 +269,7 @@ jobs:
     if: needs.changes.outputs.chophien == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - *checkout
 
       - *setup-node
       - *cache-node-modules
@@ -265,7 +294,7 @@ jobs:
       run:
         working-directory: packer
     steps:
-      - uses: actions/checkout@v4
+      - *checkout
 
       - uses: actions/setup-python@v5
         with:
@@ -288,27 +317,30 @@ jobs:
         run: pytest -q
 
   image:
-    name: Build image
+    name: Build image (${{ matrix.app }})
     runs-on: ubuntu-latest
     # Build song song với các job kiểm tra để rút ngắn lượt chạy. Image của commit
     # hỏng có thể lên ghcr (kể cả :latest) nhưng job deploy chờ đủ kiểm tra xanh
     # và ghim tag sha-<commit>, nên server không bao giờ chạy image chưa qua kiểm tra.
     needs: changes
-    if: >-
-      needs.changes.outputs.be == 'true' || needs.changes.outputs.fe == 'true' ||
-      needs.changes.outputs.storefront == 'true' || needs.changes.outputs.chophien == 'true' ||
-      needs.changes.outputs.packer == 'true'
+    # PR chỉ build thử image của app có đổi; main/tag/bấm tay đủ 5 image.
+    if: needs.changes.outputs.images != '[]'
+    strategy:
+      matrix:
+        app: ${{ fromJSON(needs.changes.outputs.images) }}
     permissions:
       contents: read
       packages: write
     env:
+      APP: ${{ matrix.app }}
       # PR chỉ build thử; main/tag/bấm tay thì push lên ghcr.
       PUBLISH: ${{ github.event_name != 'pull_request' }}
-      CHANGED: ${{ toJSON(needs.changes.outputs) }}
     steps:
-      - uses: actions/checkout@v4
+      - *checkout
 
       - uses: docker/setup-buildx-action@v3
+        with:
+          cleanup: false # máy chạy bị xoá sau job, khỏi tốn tới ~20s tự dọn
 
       - uses: docker/login-action@v3
         if: env.PUBLISH == 'true'
@@ -322,103 +354,50 @@ jobs:
       - name: Tính tag, dùng lại image có sẵn
         id: plan
         run: |
-          for APP in be fe storefront chophien packer; do
-            case "$APP" in
-              packer) PATHS="packer"; ARG_NAME="" ;;
-              fe) PATHS="fe package.json package-lock.json"; ARG_NAME="VITE_API_URL" ;;
-              storefront) PATHS="storefront packages/storefront-core package.json package-lock.json"; ARG_NAME="NEXT_PUBLIC_API_URL" ;;
-              chophien) PATHS="chophien packages/storefront-core package.json package-lock.json"; ARG_NAME="NEXT_PUBLIC_API_URL" ;;
-              *) PATHS="$APP package.json package-lock.json"; ARG_NAME="" ;;
-            esac
-            IMG="${IMAGE_PREFIX,,}-$APP"
-            ARG=""; [ -n "$ARG_NAME" ] && ARG="$ARG_NAME=$API_URL"
-            KEY=$( { for p in $PATHS; do git rev-parse "HEAD:$p"; done; echo "$ARG"; } | sha256sum | cut -c1-16)
-            TAGS="$IMG:sha-${GITHUB_SHA::7}"
-            [ "$GITHUB_REF" = refs/heads/main ] && TAGS="$TAGS,$IMG:latest"
-            [ "$GITHUB_REF_TYPE" = tag ] && TAGS="$TAGS,$IMG:${GITHUB_REF_NAME#v}"
-            BUILD=true
-            if [ "$(jq -r --arg a "$APP" '.[$a]' <<< "$CHANGED")" != true ]; then
-              BUILD=false  # PR không đụng app này — khỏi build thử
-            elif [ "$PUBLISH" = true ] && docker buildx imagetools inspect "$IMG:src-$KEY" >/dev/null 2>&1; then
-              docker buildx imagetools create $(printf -- '-t %s ' ${TAGS//,/ }) "$IMG:src-$KEY"
-              echo "::notice::$APP: mã nguồn không đổi, dùng lại $IMG:src-$KEY"
-              BUILD=false
-            fi
-            {
-              echo "${APP}_build=$BUILD"
-              echo "${APP}_tags=$IMG:src-$KEY,$TAGS"
-              echo "${APP}_arg=$ARG"
-            } >> "$GITHUB_OUTPUT"
-          done
+          case "$APP" in
+            packer) PATHS="packer"; ARG_NAME="" ;;
+            fe) PATHS="fe package.json package-lock.json"; ARG_NAME="VITE_API_URL" ;;
+            storefront|chophien) PATHS="$APP packages/storefront-core package.json package-lock.json"; ARG_NAME="NEXT_PUBLIC_API_URL" ;;
+            *) PATHS="$APP package.json package-lock.json"; ARG_NAME="" ;;
+          esac
+          IMG="${IMAGE_PREFIX,,}-$APP"
+          ARG=""; [ -n "$ARG_NAME" ] && ARG="$ARG_NAME=$API_URL"
+          KEY=$( { for p in $PATHS; do git rev-parse "HEAD:$p"; done; echo "$ARG"; } | sha256sum | cut -c1-16)
+          TAGS="$IMG:sha-${GITHUB_SHA::7}"
+          [ "$GITHUB_REF" = refs/heads/main ] && TAGS="$TAGS,$IMG:latest"
+          [ "$GITHUB_REF_TYPE" = tag ] && TAGS="$TAGS,$IMG:${GITHUB_REF_NAME#v}"
+          BUILD=true
+          if [ "$PUBLISH" = true ] && docker buildx imagetools inspect "$IMG:src-$KEY" >/dev/null 2>&1; then
+            docker buildx imagetools create $(printf -- '-t %s ' ${TAGS//,/ }) "$IMG:src-$KEY"
+            echo "::notice::$APP: mã nguồn không đổi, dùng lại $IMG:src-$KEY"
+            BUILD=false
+          fi
+          {
+            echo "build=$BUILD"
+            echo "tags=$IMG:src-$KEY,$TAGS"
+            echo "arg=$ARG"
+          } >> "$GITHUB_OUTPUT"
 
       # Build context là THƯ MỤC GỐC cho mọi image (npm workspaces).
-      - name: Build be
-        if: steps.plan.outputs.be_build == 'true'
+      # PR đọc cache của main nhưng không ghi: cache PR không dùng lại được ở nhánh khác,
+      # tốn ~40s/lượt và đẩy cache của main ra khỏi hạn mức 10 GB.
+      - name: Build
+        if: steps.plan.outputs.build == 'true'
         uses: docker/build-push-action@v6
         with:
           context: .
-          file: be/Dockerfile
+          file: ${{ matrix.app }}/Dockerfile
           push: ${{ env.PUBLISH == 'true' }}
-          tags: ${{ steps.plan.outputs.be_tags }}
+          build-args: ${{ steps.plan.outputs.arg }}
+          tags: ${{ steps.plan.outputs.tags }}
           labels: org.opencontainers.image.revision=${{ github.sha }}
-          cache-from: type=gha,scope=be
-          cache-to: type=gha,mode=max,scope=be
-
-      - name: Build fe
-        if: steps.plan.outputs.fe_build == 'true'
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: fe/Dockerfile
-          push: ${{ env.PUBLISH == 'true' }}
-          build-args: ${{ steps.plan.outputs.fe_arg }}
-          tags: ${{ steps.plan.outputs.fe_tags }}
-          labels: org.opencontainers.image.revision=${{ github.sha }}
-          cache-from: type=gha,scope=fe
-          cache-to: type=gha,mode=max,scope=fe
-
-      - name: Build storefront
-        if: steps.plan.outputs.storefront_build == 'true'
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: storefront/Dockerfile
-          push: ${{ env.PUBLISH == 'true' }}
-          build-args: ${{ steps.plan.outputs.storefront_arg }}
-          tags: ${{ steps.plan.outputs.storefront_tags }}
-          labels: org.opencontainers.image.revision=${{ github.sha }}
-          cache-from: type=gha,scope=storefront
-          cache-to: type=gha,mode=max,scope=storefront
-
-      - name: Build chophien
-        if: steps.plan.outputs.chophien_build == 'true'
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: chophien/Dockerfile
-          push: ${{ env.PUBLISH == 'true' }}
-          build-args: ${{ steps.plan.outputs.chophien_arg }}
-          tags: ${{ steps.plan.outputs.chophien_tags }}
-          labels: org.opencontainers.image.revision=${{ github.sha }}
-          cache-from: type=gha,scope=chophien
-          cache-to: type=gha,mode=max,scope=chophien
-
-      - name: Build packer
-        if: steps.plan.outputs.packer_build == 'true'
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: packer/Dockerfile
-          push: ${{ env.PUBLISH == 'true' }}
-          tags: ${{ steps.plan.outputs.packer_tags }}
-          labels: org.opencontainers.image.revision=${{ github.sha }}
-          cache-from: type=gha,scope=packer
-          cache-to: type=gha,mode=max,scope=packer
+          cache-from: type=gha,scope=${{ matrix.app }}
+          cache-to: ${{ env.PUBLISH == 'true' && format('type=gha,mode=max,scope={0}', matrix.app) || '' }}
 
   deploy:
     name: Deploy lên server
     # Trên main không job nào bị bỏ qua (changes trả tất cả true), nên cần đủ xanh.
-    needs: [image, be, be-test, be-e2e, fe, storefront, chophien, packer, k8s]
+    needs: [image, be, be-test, be-e2e, fe, fe-lint, storefront, chophien, packer, k8s]
     # Chỉ main mới lên server; PR chỉ kiểm tra, tag v* chỉ phát hành image.
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
@@ -426,7 +405,7 @@ jobs:
       group: deploy-production
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v4
+      - *checkout
 
       - name: Ghim tag image theo commit
         run: |
@@ -481,7 +460,7 @@ jobs:
     if: needs.changes.outputs.k8s == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - *checkout
 
       - name: Render kustomize
         run: kubectl kustomize k8s/overlays/local > /tmp/rendered.yaml

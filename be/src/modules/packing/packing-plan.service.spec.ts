@@ -19,6 +19,28 @@ import { expandToUnits } from '../packaging/engine/units';
 
 jest.setTimeout(60_000);
 
+// Bộ giải vẫn là bản THẬT, nhưng gần như test nào cũng giải lại cùng một đơn (~0,4 s/lần). Bộ giải tất
+// định theo đầu vào → nhớ kết quả theo đầu vào, trả bản sao để test này sửa không lọt sang test khác.
+jest.mock('./solver', () => {
+  const { serialize, deserialize } = jest.requireActual<typeof import('node:v8')>('node:v8');
+  const actual = jest.requireActual<typeof import('./solver')>('./solver');
+  const remember = <A extends unknown[], R>(solve: (...args: A) => R): ((...args: A) => R) => {
+    const results = new Map<string, Buffer>();
+    return (...args) => {
+      const key = serialize(args).toString('latin1');
+      const known = results.get(key) ?? serialize(solve(...args));
+      results.set(key, known);
+      return deserialize(known) as R;
+    };
+  };
+  return {
+    ...actual,
+    solveOrder: remember(actual.solveOrder),
+    solveWithMailers: remember(actual.solveWithMailers),
+    compareBoxes: remember(actual.compareBoxes),
+  };
+});
+
 /**
  * ===================================================================
  * PackingPlanService — kế hoạch 1/nhóm (04/10/2026, đợt 3)
