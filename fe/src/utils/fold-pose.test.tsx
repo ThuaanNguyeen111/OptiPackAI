@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { PackingItemProfile, PackingPlacement } from '../types/packing-plan'
-import { foldPoseAt, sideFoldAt, sideFoldAxis, stagedSpread, type FoldPose } from './fold-pose'
+import { drawnAt, foldPoseAt, sideFoldAt, sideFoldAxis, stagedSpread, type FoldPose } from './fold-pose'
 import { buildPackSteps, type PackStep, type Vec3 } from './packing-layout'
 
 /**
@@ -111,5 +111,23 @@ describe('Đợt 2 — gập hai mép tự động (file áo trải phẳng)', (
     // 30×4×20: trải 1 lần → nhân đôi cạnh ngắn (z: 20→40) → x (30) ngắn hơn.
     expect(sideFoldAxis([0.3, 0.04, 0.2], 1)).toBe(0)
     expect(sideFoldAxis([0.3, 0.04, 0.2], 0)).toBe(2)
+  })
+})
+
+describe('drawnAt — mô hình chuyển sang khối vẽ', () => {
+  it.each(CASES)('%s: khung cuối bước này = khung đầu bước sau, không hiện mô hình trở lại', (_, p, prof) => {
+    const steps = buildPackSteps([p], [prof])
+    const own = steps.flatMap((s, i) => (s.item === 0 ? [i] : []))
+    expect(drawnAt(steps, own[0] ?? -1, 0, 0)).toBe(0)
+    for (const i of own.slice(0, -1)) expect(drawnAt(steps, i, 0, 1)).toBe(drawnAt(steps, i + 1, 0, 0))
+    for (let i = own.at(-1) ?? 0; i < steps.length; i++) expect(drawnAt(steps, i, 0, 0)).toBe(1)
+  })
+
+  it('món phải bọc xốp: đã là khối vẽ trước khi bọc', () => {
+    const steps = buildPackSteps([placement(false)], [profile(false)], { wrapItem: () => true })
+    const wrap = steps.findIndex((s) => s.kind === 'wrap')
+    expect(drawnAt(steps, wrap - 1, 0, 1)).toBe(1)
+    expect(drawnAt(steps, wrap, 0, 0)).toBe(1)
+    expect(drawnAt(steps, wrap + 1, 0, 0)).toBe(1)
   })
 })

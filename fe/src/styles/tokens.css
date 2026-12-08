@@ -22,12 +22,12 @@ html.light {
   --ui-surface-strong: #d9ece8;
   --ui-surface-sunken: #d3e8e4;
   --ui-topbar: #e4f2ef;
-  /* Khung 3D: cảnh tối ở cả hai giao diện nên không đổi theo .dark. */
-  --ui-stage-3d: #24363f;
-  --ui-stage-3d-ink: #f1f5f9;
-  --ui-stage-3d-muted: #cbd5e1;
-  --ui-stage-3d-control: rgba(0, 0, 0, 0.28);
-  --ui-stage-3d-control-hover: rgba(0, 0, 0, 0.45);
+  /* Khung 3D: cảnh nền sáng ở cả hai giao diện nên không đổi theo .dark. */
+  --ui-stage-3d: #d4ecdd;
+  --ui-stage-3d-ink: #10312f;
+  --ui-stage-3d-muted: #456664;
+  --ui-stage-3d-control: rgba(255, 255, 255, 0.6);
+  --ui-stage-3d-control-hover: rgba(255, 255, 255, 0.9);
   --ui-overlay: rgba(8, 30, 33, 0.55);
 
   --ui-line: #b9d8d3;
