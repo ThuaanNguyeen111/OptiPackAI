@@ -420,20 +420,11 @@ export class PlanOrder {
 }
 export const PlanOrderSchema = SchemaFactory.createForClass(PlanOrder);
 
-/** AOFP-352 — ảnh chụp hình cơ bản lúc tính kế hoạch. */
+/** AOFP-352 — ảnh chụp hình đại diện (hộp trơn) lúc tính kế hoạch. */
 @Schema({ _id: false })
 export class PlanItemPrimitive {
   @Prop({ type: String, required: true }) shape!: string;
-  @Prop({ type: Number, default: null }) corner_radius_pct!: number | null;
-  @Prop({ type: Number, default: null }) cap_height_pct!: number | null;
-  @Prop({ type: Number, default: null }) shoulder_pct!: number | null;
-  @Prop({ type: Number, default: null }) neck_height_pct!: number | null;
-  @Prop({ type: Number, default: null }) neck_diameter_pct!: number | null;
-  @Prop({ type: Number, default: null }) crimp_pct!: number | null;
   @Prop({ type: String, required: true }) body_color!: string;
-  @Prop({ type: String, default: null }) cap_color!: string | null;
-  @Prop({ type: String, default: null }) finish!: string | null;
-  @Prop({ type: String, default: null }) closure!: string | null;
 }
 export const PlanItemPrimitiveSchema = SchemaFactory.createForClass(PlanItemPrimitive);
 

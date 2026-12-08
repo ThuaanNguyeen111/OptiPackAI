@@ -1,7 +1,6 @@
 import {
   Body,
   Controller,
-  ForbiddenException,
   Get,
   Param,
   ParseIntPipe,
@@ -22,7 +21,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import type { AuthenticatedUser } from '../auth/interfaces/authenticated-request.interface';
 import { Features } from '../role-permissions/feature-scope';
-import { BulkAssignModelDto, CreatePrimitiveModelDto, ListModelsQueryDto, ModelFromPromptDto, UpdateModelDto, UploadModelDto } from './dto/product-model.dto';
+import { BulkAssignModelDto, ListModelsQueryDto, ModelFromPromptDto, UpdateModelDto, UploadModelDto } from './dto/product-model.dto';
 import { ModelPromptAiService } from './model-prompt-ai.service';
 import { MAX_MODEL_BYTES, ProductModelsService, toModelResponse, type ModelFileInput } from './product-models.service';
 
@@ -58,16 +57,9 @@ export class ProductModelsController {
 
   @Post('from-prompt')
   @Roles(UserRole.WAREHOUSE_STAFF, UserRole.ADMIN)
-  @ApiOperation({ summary: 'AI đọc câu mô tả, chọn khung trong thư viện hoặc đặt thông số hình cơ bản. Chỉ trả nháp, không ghi DB.' })
+  @ApiOperation({ summary: 'AI đọc câu mô tả, chọn khung trong thư viện. Không có khung hợp → 422. Không ghi DB.' })
   fromPrompt(@Body() dto: ModelFromPromptDto): ReturnType<ModelPromptAiService['draft']> {
     return this.promptAi.draft(dto.prompt);
-  }
-
-  @Post('primitive')
-  @Roles(UserRole.WAREHOUSE_STAFF, UserRole.ADMIN)
-  @ApiOperation({ summary: 'Tạo mô hình dựng từ hình cơ bản (hộp / trụ / chai / tuýp).' })
-  async createPrimitive(@Body() dto: CreatePrimitiveModelDto, @CurrentUser() user: AuthenticatedUser): Promise<Record<string, unknown>> {
-    return toModelResponse(await this.service.createPrimitive(dto, user.userId), 0);
   }
 
   @Post('upload')
@@ -85,13 +77,8 @@ export class ProductModelsController {
 
   @Patch(':id')
   @Roles(UserRole.WAREHOUSE_STAFF, UserRole.ADMIN)
-  @ApiOperation({ summary: 'Sửa tên / nguồn; đổi thông số hình cơ bản (chỉ Admin — đổi hình của mọi SKU đang dùng).' })
+  @ApiOperation({ summary: 'Sửa tên / nguồn.' })
   async update(@Param('id') id: string, @Body() dto: UpdateModelDto, @CurrentUser() user: AuthenticatedUser): Promise<Record<string, unknown>> {
-    const touchesShape =
-      dto.params !== undefined || dto.body_color !== undefined || dto.cap_color !== undefined || dto.finish !== undefined || dto.closure !== undefined;
-    if (touchesShape && user.role !== UserRole.ADMIN) {
-      throw new ForbiddenException('Chỉ Admin được đổi thông số hình — thay đổi áp cho mọi SKU đang dùng mô hình.');
-    }
     return toModelResponse(await this.service.update(id, dto, user.userId));
   }
 

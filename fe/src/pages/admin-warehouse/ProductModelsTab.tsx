@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { Archive, ArchiveRestore, FileUp, MoreHorizontal, Plus, Shapes, Sparkles, TriangleAlert } from 'lucide-react'
+import { Archive, ArchiveRestore, FileUp, MoreHorizontal, Plus, Sparkles, TriangleAlert } from 'lucide-react'
 import {
   bulkAssignModel,
-  createPrimitiveModel,
   draftModelFromPrompt,
   getProductModel,
   restoreModelVersion,
@@ -17,7 +16,6 @@ import {
   type ProductModelDetail,
   type ModelHistoryEntry,
   type ModelPromptDraft,
-  type PrimitiveParams,
   type ProductModelKind,
   type ProductModelRow,
 } from '../../api/product-models.api'
@@ -32,13 +30,6 @@ import {
 import { resetPackagingModels } from '../../components/packing/use-packaging-models'
 import { ModelPreview } from '../../components/packing/ModelPicker'
 import { CARTON_FRAME, MAILER_MODEL, MATERIAL_MODELS, PRODUCT_CATEGORY_KEYS, categoryLabel } from '../../components/packing/product-models'
-import {
-  CLOSURES_BY_SHAPE,
-  PRIMITIVE_FINISHES,
-  type PrimitiveClosure,
-  type PrimitiveFinish,
-  type PrimitiveSpec,
-} from '../../components/packing/scene/primitives'
 import { Alert } from '../../components/ui/Alert'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
@@ -55,209 +46,25 @@ import { useAuth } from '../../context/use-auth'
 import { cn } from '../../lib/cn'
 import { UserRole } from '../../types/auth'
 
-/** Khớp PRIMITIVE_PARAM_RANGES ở BE (product-models/primitive-params.ts). */
-const PARAM_RANGES: Record<PrimitiveSpec['shape'], { key: keyof PrimitiveParams; vi: string; min: number; max: number; def: number }[]> = {
-  box: [{ key: 'corner_radius_pct', vi: 'Bo góc', min: 0, max: 20, def: 0 }],
-  cylinder: [{ key: 'cap_height_pct', vi: 'Cao nắp', min: 0, max: 30, def: 0 }],
-  bottle: [
-    { key: 'shoulder_pct', vi: 'Cao vai', min: 5, max: 30, def: 15 },
-    { key: 'neck_height_pct', vi: 'Cao cổ', min: 5, max: 40, def: 20 },
-    { key: 'neck_diameter_pct', vi: 'Rộng cổ', min: 15, max: 80, def: 40 },
-    { key: 'cap_height_pct', vi: 'Cao nắp', min: 0, max: 35, def: 8 },
-  ],
-  tube: [
-    { key: 'cap_height_pct', vi: 'Cao nắp', min: 5, max: 25, def: 12 },
-    { key: 'crimp_pct', vi: 'Mép dán', min: 5, max: 15, def: 8 },
-  ],
-}
+/** Số đo mẫu (cm) để xem trước hình đại diện. */
+const PLACEHOLDER_DIMS: [number, number, number] = [20, 15, 8]
 
-const FINISH_LABEL: Record<PrimitiveFinish, string> = {
-  matte: 'Nhựa nhám',
-  satin: 'Nhựa mờ bóng',
-  gloss: 'Nhựa bóng',
-  glass: 'Thuỷ tinh trong',
-  frosted_glass: 'Thuỷ tinh mờ',
-  metal: 'Kim loại',
-}
-const CLOSURE_LABEL: Record<PrimitiveClosure, string> = {
-  screw: 'Nắp vặn',
-  flip: 'Nắp bật',
-  pump: 'Vòi bơm',
-  dropper: 'Ống nhỏ giọt',
-  spray: 'Vòi xịt',
-}
-const SHAPE_LABEL: Record<PrimitiveSpec['shape'], string> = { box: 'Hộp', cylinder: 'Hũ / lon (trụ)', bottle: 'Chai', tube: 'Tuýp' }
-const PREVIEW_DIMS: Record<PrimitiveSpec['shape'], [number, number, number]> = {
-  box: [20, 15, 8],
-  cylinder: [8, 8, 10],
-  bottle: [6, 6, 20],
-  tube: [5, 3, 18],
-}
 function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
 }
 
-type PrimitiveInitial = Pick<Extract<ModelPromptDraft, { type: 'primitive' }>, 'name' | 'shape' | 'params' | 'body_color' | 'cap_color' | 'finish' | 'closure'>
-
-function PrimitiveForm({
-  vi,
-  onCreated,
-  initial,
-}: {
-  vi: boolean
-  onCreated: (m: ProductModelRow) => void
-  initial?: PrimitiveInitial
-}): ReactNode {
-  const [name, setName] = useState(initial?.name ?? '')
-  const [shape, setShape] = useState<PrimitiveSpec['shape']>(initial?.shape ?? 'bottle')
-  const [params, setParams] = useState<PrimitiveParams>(initial?.params ?? {})
-  // eslint-disable-next-line no-restricted-syntax -- màu mặc định của ô chọn màu (dữ liệu)
-  const [body, setBody] = useState(initial?.body_color ?? '#e2e8f0')
-  // eslint-disable-next-line no-restricted-syntax -- màu mặc định của ô chọn màu (dữ liệu)
-  const [cap, setCap] = useState(initial?.cap_color ?? '#334155')
-  const [finish, setFinish] = useState<PrimitiveFinish>(initial?.finish ?? 'satin')
-  const closures = CLOSURES_BY_SHAPE[shape]
-  const [closurePick, setClosure] = useState<PrimitiveClosure | null>(initial?.closure ?? null)
-  const closure = closurePick && closures.includes(closurePick) ? closurePick : (closures[0] ?? null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const ranges = PARAM_RANGES[shape]
-  const value = (k: keyof PrimitiveParams, def: number): number => params[k] ?? def
-  const preview = useMemo<ProductModelRow>(() => {
-    const spec: PrimitiveSpec = {
-      shape,
-      corner_radius_pct: null,
-      cap_height_pct: null,
-      shoulder_pct: null,
-      neck_height_pct: null,
-      neck_diameter_pct: null,
-      crimp_pct: null,
-      body_color: body,
-      cap_color: cap,
-      finish,
-      closure,
-    }
-    for (const r of ranges) spec[r.key] = params[r.key] ?? r.def
-    return {
-      id: `draft-${JSON.stringify(spec)}`,
-      name,
-      source: 'primitive',
-      sourceLabel: '',
-      kind: 'rigid',
-      categoryKey: null,
-      version: 1,
-      status: 'active',
-      hasFoldRig: false,
-      bboxM: null,
-      credit: null,
-      usageCount: 0,
-      usedFor: 'product',
-      materialKind: null,
-      materialCount: 0,
-      snapshot: { id: 'draft', version: 1, source: 'primitive', kind: 'rigid', url: null, primitive: spec },
-    }
-  }, [shape, params, body, cap, ranges, name, finish, closure])
-
-  async function submit(event: FormEvent): Promise<void> {
-    event.preventDefault()
-    if (name.trim().length < 2) return
-    setBusy(true)
-    setError(null)
-    try {
-      const picked: PrimitiveParams = {}
-      for (const r of ranges) picked[r.key] = value(r.key, r.def)
-      onCreated(await createPrimitiveModel({ name: name.trim(), shape, params: picked, body_color: body, cap_color: cap, finish, closure }))
-      setName('')
-    } catch (e: unknown) {
-      setError(message(e))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <form className="grid gap-2 sm:grid-cols-2" onSubmit={(e) => void submit(e)}>
-      <div className="space-y-2">
-        <Input
-          label={vi ? 'Tên mô hình' : 'Name'}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="Chai serum cổ hẹp"
-        />
-        <Select
-          label={vi ? 'Dáng' : 'Shape'}
-          value={shape}
-          onChange={(v) => {
-            setShape(v as PrimitiveSpec['shape'])
-            setParams({})
-          }}
-          options={(Object.keys(SHAPE_LABEL) as PrimitiveSpec['shape'][]).map((s) => ({ value: s, label: SHAPE_LABEL[s] }))}
-        />
-        <div className="grid grid-cols-2 gap-2">
-          <Select
-            label={vi ? 'Chất liệu' : 'Finish'}
-            value={finish}
-            onChange={(v) => setFinish(v as PrimitiveFinish)}
-            options={PRIMITIVE_FINISHES.map((f) => ({ value: f, label: FINISH_LABEL[f] }))}
-          />
-          {closures.length > 1 ? (
-            <Select
-              label={vi ? 'Kiểu nắp' : 'Closure'}
-              value={closure ?? ''}
-              onChange={(v) => setClosure(v as PrimitiveClosure)}
-              options={closures.map((c) => ({ value: c, label: CLOSURE_LABEL[c] }))}
-            />
-          ) : null}
-        </div>
-        {ranges.map((r) => (
-          <label key={r.key} className="block space-y-1 text-xs text-ink-muted">
-            {r.vi}: {value(r.key, r.def)}% ({r.min}–{r.max})
-            {/* eslint-disable-next-line no-restricted-syntax -- ô trượt: components/ui chưa có Slider */}
-            <input
-              type="range"
-              className="w-full accent-primary"
-              min={r.min}
-              max={r.max}
-              value={value(r.key, r.def)}
-              onChange={(e) => setParams((p) => ({ ...p, [r.key]: Number(e.target.value) }))}
-            />
-          </label>
-        ))}
-        <div className="flex gap-3">
-          <Input type="color" label={vi ? 'Màu thân' : 'Body'} className="w-14 p-1" value={body} onChange={(e) => setBody(e.target.value)} />
-          {shape !== 'box' ? (
-            <Input type="color" label={vi ? 'Màu nắp' : 'Cap'} className="w-14 p-1" value={cap} onChange={(e) => setCap(e.target.value)} />
-          ) : null}
-        </div>
-        <Button type="submit" loading={busy} disabled={name.trim().length < 2}>
-          {vi ? 'Tạo mô hình' : 'Create model'}
-        </Button>
-        {error ? <p className="text-xs text-danger">{error}</p> : null}
-      </div>
-      <div className="space-y-1">
-        <ModelPreview model={preview} dimsCm={PREVIEW_DIMS[shape]} className="h-72" />
-        <p className="text-xs text-ink-muted">
-          {vi ? 'Xem trước với số đo mẫu — khi gắn cho SKU, hình giãn theo số đo của SKU.' : 'Sample size — stretched to each SKU’s size.'}
-        </p>
-      </div>
-    </form>
-  )
-}
-
 /**
- * Gõ mô tả ("đầm suông dài", "chai serum cổ hẹp") → AI chọn khung trong thư viện hoặc đặt sẵn thông số hình cơ bản.
+ * Gõ mô tả ("đầm suông dài", "mũ lưỡi trai") → AI chọn khung trong thư viện.
  * Khung chỉ là dáng; khi gắn cho SKU, hình giãn theo số đo của SKU đó.
  */
 function PromptForm({
   vi,
-  onCreated,
   onUseModel,
-  onManual,
+  onUpload,
 }: {
   vi: boolean
-  onCreated: (m: ProductModelRow) => void
   onUseModel: (m: ProductModelRow) => void
-  onManual: () => void
+  onUpload: () => void
 }): ReactNode {
   const [prompt, setPrompt] = useState('')
   const [draft, setDraft] = useState<ModelPromptDraft | null>(null)
@@ -289,7 +96,7 @@ function PromptForm({
           value={prompt}
           maxLength={300}
           onChange={(e) => setPrompt(e.target.value)}
-          placeholder={vi ? 'VD: đầm suông dài tay, chai serum cổ hẹp, hộp kính…' : 'e.g. long shift dress, slim serum bottle…'}
+          placeholder={vi ? 'VD: đầm suông dài tay, mũ lưỡi trai, hộp kính…' : 'e.g. long shift dress, baseball cap…'}
         />
         <Button type="submit" loading={busy} disabled={!ready} icon={<Sparkles />}>
           {vi ? 'Dựng khung' : 'Build frame'}
@@ -298,8 +105,8 @@ function PromptForm({
       {error ? (
         <p className="text-xs text-danger">
           {error}{' '}
-          <Button variant="link" className="text-xs" onClick={onManual}>
-            {vi ? 'Mở form dựng hình cơ bản' : 'Open basic shape form'}
+          <Button variant="link" className="text-xs" onClick={onUpload}>
+            {vi ? 'Tải file GLB' : 'Upload GLB'}
           </Button>
         </p>
       ) : null}
@@ -307,33 +114,23 @@ function PromptForm({
         <div className="space-y-2">
           <p className="text-xs text-ink-muted">
             <span className="font-medium text-ink">
-              {draft.type === 'library'
-                ? vi
-                  ? `Khung có sẵn: ${draft.model.name}`
-                  : `Library frame: ${draft.model.name}`
-                : vi
-                  ? `Hình cơ bản: ${SHAPE_LABEL[draft.shape]}`
-                  : `Basic shape: ${draft.shape}`}
+              {vi ? `Khung có sẵn: ${draft.model.name}` : `Library frame: ${draft.model.name}`}
             </span>
             {draft.reason ? ` — ${draft.reason}` : null}
           </p>
-          {draft.type === 'library' ? (
-            <div className="grid gap-2 sm:grid-cols-2">
-              <div className="space-y-2">
-                <p className="text-xs text-ink-muted">
-                  {vi
-                    ? 'Dùng khung này cho SKU: chọn rồi gắn ở cột bên phải (hoặc trong hồ sơ đóng gói của SKU). Hình tự giãn theo số đo từng SKU.'
-                    : 'Use this frame, then assign it to SKUs — it stretches to each SKU’s size.'}
-                </p>
-                <Button onClick={() => onUseModel(draft.model)}>
-                  {vi ? 'Dùng khung này' : 'Use this frame'}
-                </Button>
-              </div>
-              <ModelPreview model={draft.model} dimsCm={[0, 0, 0]} className="h-72" />
+          <div className="grid gap-2 sm:grid-cols-2">
+            <div className="space-y-2">
+              <p className="text-xs text-ink-muted">
+                {vi
+                  ? 'Dùng khung này cho SKU: chọn rồi gắn ở cột bên phải (hoặc trong hồ sơ đóng gói của SKU). Hình tự giãn theo số đo từng SKU.'
+                  : 'Use this frame, then assign it to SKUs — it stretches to each SKU’s size.'}
+              </p>
+              <Button onClick={() => onUseModel(draft.model)}>
+                {vi ? 'Dùng khung này' : 'Use this frame'}
+              </Button>
             </div>
-          ) : (
-            <PrimitiveForm key={JSON.stringify(draft)} vi={vi} onCreated={onCreated} initial={draft} />
-          )}
+            <ModelPreview model={draft.model} dimsCm={[0, 0, 0]} className="h-72" />
+          </div>
         </div>
       ) : null}
     </div>
@@ -626,7 +423,7 @@ function FilePickButton({ label, accept, onFile, children }: { label: string; ac
 }
 
 type Library = 'product' | 'material'
-type CreateMode = 'prompt' | 'primitive' | 'upload'
+type CreateMode = 'prompt' | 'upload'
 type Group = { key: string; title: string; items: ProductModelRow[] }
 
 const MATERIAL_KIND_LABEL: Record<MaterialModelKind, string> = { box: 'Thùng carton', mailer: 'Túi niêm phong', cushioning: 'Vật liệu chống sốc' }
@@ -1302,10 +1099,9 @@ export function ProductModelsTab({ vi, onNotice }: { vi: boolean; onNotice: (mes
 
   const createLabels: Record<CreateMode, string> = {
     prompt: vi ? 'Dựng từ mô tả' : 'From description',
-    primitive: vi ? 'Dựng hình cơ bản' : 'Basic shape',
     upload: vi ? 'Tải file GLB' : 'Upload GLB',
   }
-  const createModes: CreateMode[] = library === 'material' ? ['upload'] : ['prompt', 'primitive', 'upload']
+  const createModes: CreateMode[] = library === 'material' ? ['upload'] : ['prompt', 'upload']
 
   return (
     <div className="space-y-4">
@@ -1347,9 +1143,6 @@ export function ProductModelsTab({ vi, onNotice }: { vi: boolean; onNotice: (mes
               <DropdownMenuContent align="end">
                 <DropdownMenuItem onSelect={() => setMode('prompt')}>
                   <Sparkles /> {createLabels.prompt}
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => setMode('primitive')}>
-                  <Shapes /> {createLabels.primitive}
                 </DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => setMode('upload')}>
                   <FileUp /> {createLabels.upload}
@@ -1520,7 +1313,7 @@ export function ProductModelsTab({ vi, onNotice }: { vi: boolean; onNotice: (mes
             <ModelPreview
               key={`${shown.id}:${String(shown.version)}`}
               model={shown}
-              dimsCm={shown.snapshot.primitive ? PREVIEW_DIMS[shown.snapshot.primitive.shape] : [0, 0, 0]}
+              dimsCm={shown.snapshot.primitive ? PLACEHOLDER_DIMS : [0, 0, 0]}
               className="h-72 rounded-lg"
               animate
             />
@@ -1608,8 +1401,7 @@ export function ProductModelsTab({ vi, onNotice }: { vi: boolean; onNotice: (mes
           {mode === 'prompt' ? (
             <PromptForm
               vi={vi}
-              onCreated={created}
-              onManual={() => setMode('primitive')}
+              onUpload={() => setMode('upload')}
               onUseModel={(m) => {
                 setMode(null)
                 setQ('')
@@ -1617,8 +1409,6 @@ export function ProductModelsTab({ vi, onNotice }: { vi: boolean; onNotice: (mes
                 pick(m.id)
               }}
             />
-          ) : mode === 'primitive' ? (
-            <PrimitiveForm vi={vi} onCreated={created} />
           ) : (
             <UploadForm vi={vi} forMaterial={library === 'material'} onCreated={created} />
           )}

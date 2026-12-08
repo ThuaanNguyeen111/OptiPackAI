@@ -40,7 +40,7 @@ const OWL_GREET: Owl = {
   message: 'Xin chào! Mình là cú OptiPack — nhập email để bắt đầu nhé.',
 }
 
-const EMAIL_PATTERN = /^[^s@]+@[^s@]+.[^s@]+$/
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 /** Vẻ mặt và lời nhắn của cú theo trạng thái ô nhập. */
 function owlFor(input: {
@@ -54,14 +54,16 @@ function owlFor(input: {
   // Lỗi kiểm tra dữ liệu luôn hiện ngay, kể cả lúc đang chào.
   const problem = input.errors.form || input.errors.email || input.errors.password
   if (problem) return { mood: 'error', message: problem }
-  if (!input.greetDone) return OWL_GREET
   if (input.passwordFocused) return { mood: 'shy', message: 'Mình che mắt để bạn gõ mật khẩu nhé.' }
   if (input.emailFocused) return { mood: 'watch', message: 'Email công việc của bạn…' }
+  // Chào sau hai ô nhập: vừa mở trang đã bấm ô mật khẩu thì cú che mắt ngay.
+  if (!input.greetDone) return OWL_GREET
   const valid = EMAIL_PATTERN.test(input.email.trim())
   if (valid && input.password.length >= 6) {
     return { mood: 'ok', message: 'Ổn rồi — bấm Đăng nhập khi sẵn sàng!' }
   }
   if (valid) return { mood: 'ok', message: 'Email hợp lệ rồi. Tiếp tục với mật khẩu nhé.' }
+  if (input.email.trim()) return { mood: 'idle', message: 'Email chưa đúng dạng, ví dụ ten@congty.vn.' }
   return { mood: 'idle', message: 'Nhập email và mật khẩu để vào hệ thống.' }
 }
 
@@ -124,13 +126,20 @@ export function LoginPage() {
   function validateCredentials() {
     const next: LoginErrors = {}
     if (!email.trim()) next.email = 'Vui lòng nhập email.'
-    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+    else if (!EMAIL_PATTERN.test(email.trim())) {
       next.email = 'Email không hợp lệ.'
     }
     if (!password) next.password = 'Vui lòng nhập mật khẩu.'
     else if (password.length < 6) next.password = 'Mật khẩu tối thiểu 6 ký tự.'
     setErrors(next)
-    return Object.keys(next).length === 0
+    const firstInvalid = next.email ? 'email' : next.password ? 'password' : null
+    if (firstInvalid) document.getElementById(firstInvalid)?.focus()
+    return !firstInvalid
+  }
+
+  /** Đang sửa ô nào thì bỏ lỗi của ô đó và lỗi chung từ lần gửi trước. */
+  function clearError(field: 'email' | 'password' | 'mfa') {
+    setErrors((prev) => ({ ...prev, [field]: undefined, form: undefined }))
   }
 
   function enterWorkspace(result: LoginSuccess) {
@@ -299,7 +308,10 @@ export function LoginPage() {
                   autoComplete="username"
                   placeholder="ten@congty.vn"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => {
+                    setEmail(e.target.value)
+                    clearError('email')
+                  }}
                   onFocus={() => setEmailFocused(true)}
                   onBlur={() => setEmailFocused(false)}
                   className={`login-field${errors.email ? ' is-invalid' : ''}`}
@@ -324,7 +336,10 @@ export function LoginPage() {
               <FlashlightPasswordField
                 name="password"
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                onChange={(e) => {
+                  setPassword(e.target.value)
+                  clearError('password')
+                }}
                 error={errors.password}
                 showErrorMessage={false}
                 errorDescribedBy="login-owl-status"
@@ -380,7 +395,11 @@ export function LoginPage() {
                 autoComplete="one-time-code"
                 placeholder="482913"
                 value={mfaToken}
-                onChange={(e) => setMfaToken(e.target.value)}
+                onChange={(e) => {
+                  setMfaToken(e.target.value)
+                  clearError('mfa')
+                }}
+                aria-label="Mã xác thực 6 số"
                 className={`login-field${errors.mfa ? ' is-invalid' : ''}`}
                 aria-invalid={Boolean(errors.mfa)}
               />
@@ -390,12 +409,16 @@ export function LoginPage() {
                 name="backup_code"
                 placeholder="48213096"
                 value={backupCode}
-                onChange={(e) => setBackupCode(e.target.value)}
+                onChange={(e) => {
+                  setBackupCode(e.target.value)
+                  clearError('mfa')
+                }}
+                aria-label="Mã dự phòng"
                 className={`login-field${errors.mfa ? ' is-invalid' : ''}`}
                 aria-invalid={Boolean(errors.mfa)}
               />
             )}
-            {errors.mfa ? <p className="login-error">{errors.mfa}</p> : null}
+            {errors.mfa ? <p role="alert" className="login-error">{errors.mfa}</p> : null}
 
             <button
               type="button"

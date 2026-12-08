@@ -13,15 +13,6 @@ export type ModelSource = (typeof MODEL_SOURCES)[number];
 export const MODEL_KINDS = ['garment', 'rigid'] as const;
 export type ModelKind = (typeof MODEL_KINDS)[number];
 
-export const PRIMITIVE_SHAPES = ['box', 'cylinder', 'bottle', 'tube'] as const;
-export type PrimitiveShape = (typeof PRIMITIVE_SHAPES)[number];
-
-/** Chất liệu thân + kiểu nắp của hình cơ bản (chỉ để hiển thị). null = satin / kiểu nắp mặc định của dáng. */
-export const PRIMITIVE_FINISHES = ['matte', 'satin', 'gloss', 'glass', 'frosted_glass', 'metal'] as const;
-export type PrimitiveFinish = (typeof PRIMITIVE_FINISHES)[number];
-export const PRIMITIVE_CLOSURES = ['screw', 'flip', 'pump', 'dropper', 'spray'] as const;
-export type PrimitiveClosure = (typeof PRIMITIVE_CLOSURES)[number];
-
 /** Mô hình dùng cho SKU sản phẩm hay cho vật tư đóng gói (thùng, túi niêm phong, chống sốc). Thiếu = product. */
 export const MODEL_USED_FOR = ['product', 'material'] as const;
 export type ModelUsedFor = (typeof MODEL_USED_FOR)[number];
@@ -42,20 +33,11 @@ export class ModelFile {
 }
 export const ModelFileSchema = SchemaFactory.createForClass(ModelFile);
 
+/** Hình đại diện: hộp trơn giãn theo số đo, cho SKU chưa có mô hình. Không tạo thêm được, chỉ có bản ghi migrate. */
 @Schema({ _id: false })
 export class PrimitiveSpec {
-  @Prop({ type: String, enum: PRIMITIVE_SHAPES, required: true }) shape!: PrimitiveShape;
-  /** Phần trăm bên trong dáng; dáng nào dùng trường nào + khoảng hợp lệ: primitive-params.ts. */
-  @Prop({ type: Number, default: null }) corner_radius_pct!: number | null;
-  @Prop({ type: Number, default: null }) cap_height_pct!: number | null;
-  @Prop({ type: Number, default: null }) shoulder_pct!: number | null;
-  @Prop({ type: Number, default: null }) neck_height_pct!: number | null;
-  @Prop({ type: Number, default: null }) neck_diameter_pct!: number | null;
-  @Prop({ type: Number, default: null }) crimp_pct!: number | null;
+  @Prop({ type: String, enum: ['box'], required: true }) shape!: 'box';
   @Prop({ type: String, required: true }) body_color!: string;
-  @Prop({ type: String, default: null }) cap_color!: string | null;
-  @Prop({ type: String, enum: [...PRIMITIVE_FINISHES, null], default: null }) finish!: PrimitiveFinish | null;
-  @Prop({ type: String, enum: [...PRIMITIVE_CLOSURES, null], default: null }) closure!: PrimitiveClosure | null;
 }
 export const PrimitiveSpecSchema = SchemaFactory.createForClass(PrimitiveSpec);
 
@@ -79,7 +61,6 @@ export const ModelCreditSchema = SchemaFactory.createForClass(ModelCredit);
 export class ModelFileVersion {
   @Prop({ type: Number, required: true }) version!: number;
   @Prop({ type: ModelFileSchema, default: null }) file!: ModelFile | null;
-  @Prop({ type: PrimitiveSpecSchema, default: null }) primitive!: PrimitiveSpec | null;
   /** Đợt 2 — kèm thông số file để khôi phục được bản cũ. null = bản ghi trước khi có khôi phục. */
   @Prop({ type: ModelBBoxSchema, default: null }) bbox_m!: ModelBBox | null;
   @Prop({ type: Boolean, default: null }) has_fold_rig!: boolean | null;

@@ -4,7 +4,7 @@
 
 ## 0. Tóm tắt một đoạn
 
-Mỗi SKU người bán (`product_master`) muốn được đóng gói phải trỏ tới **một mô hình 3D trong thư viện dùng chung** (`product_models`). Mô hình chỉ quyết định **dáng** để hiển thị; kích thước luôn lấy theo số đo SKU, bộ giải vẫn tính bằng khối hộp như hiện nay. Có 4 nguồn mô hình: **mô hình theo loại** (9 file GLB có sẵn), **mô hình riêng** (tải file GLB), **dựng từ hình cơ bản** (hộp/trụ/chai/tuýp, vẽ từ thông số, không cần file), và **hình đại diện** (hộp dựng từ kích thước). Quần áo, đầm, túi xách bắt buộc dùng mô hình có dáng thật vì bước gập/cho vào túi cần dáng đó. MVP có thêm tab "Mô hình 3D" tối thiểu để tra SKU đang dùng và thay/ngừng dùng an toàn.
+Mỗi SKU người bán (`product_master`) muốn được đóng gói phải trỏ tới **một mô hình 3D trong thư viện dùng chung** (`product_models`). Mô hình chỉ quyết định **dáng** để hiển thị; kích thước luôn lấy theo số đo SKU, bộ giải vẫn tính bằng khối hộp như hiện nay. Có 3 nguồn mô hình: **mô hình theo loại** (9 file GLB có sẵn), **mô hình riêng** (tải file GLB), và **hình đại diện** (hộp dựng từ kích thước). Dựng chai / hũ / tuýp đã gỡ 09/12/2026 vì shop không bán mặt hàng đó. Quần áo, đầm, túi xách bắt buộc dùng mô hình có dáng thật vì bước gập/cho vào túi cần dáng đó. MVP có thêm tab "Mô hình 3D" tối thiểu để tra SKU đang dùng và thay/ngừng dùng an toàn.
 
 ---
 
@@ -68,8 +68,8 @@ Mỗi SKU người bán (`product_master`) muốn được đóng gói phải tr
 | Q12, Q13 | Theo Q16: thay file hay sửa số đo **không** bị chặn vì tỉ lệ. |
 | Q14 | Không thêm loại sản phẩm. Loại vẫn quyết định bước hướng dẫn; mô hình chỉ quyết định hình. |
 | Q15 | Bản ghi chỉ tạo khi tải + kiểm tra xong; mô hình chưa gắn giữ lại, lọc được, không tự xoá. |
-| Q17 | Dựng từ hình cơ bản: hộp (bo góc), trụ, chai, tuýp; lưu thông số vào thư viện. |
-| Q18 | 4 nhãn nguồn (xem 3.2). |
+| Q17 | Đã bỏ 09/12/2026: không dựng trụ, chai, tuýp, hộp bo góc. Món không có khung hợp thì tải file GLB hoặc dùng hình đại diện. |
+| Q18 | 3 nhãn nguồn (xem 3.2). |
 | Q19 | MVP: mô hình quần áo tải lên phải có xương gập; thiếu thì từ chối. Đợt 2: "Gập tự động" cho file trải phẳng. |
 
 ---
@@ -99,15 +99,14 @@ Mỗi SKU người bán (`product_master`) muốn được đóng gói phải tr
 |---|---|
 | `category` | **Mô hình theo loại** |
 | `upload` | **Mô hình riêng** |
-| `primitive` trụ / chai / tuýp / hộp bo góc | **Dựng từ hình cơ bản** |
-| `primitive` hộp không bo góc | **Hình đại diện — dựng từ kích thước** |
+| `primitive` (hộp trơn) | **Hình đại diện — dựng từ kích thước** |
 
 ### 3.3 Bảng quy tắc
 
 | # | Điều kiện | Hành vi UI | Kiểm tra backend | Thông báo / mã lỗi |
 |---|---|---|---|---|
 | R1 | Xác nhận hồ sơ đóng gói mà chưa chọn mô hình | Nút "Xác nhận" bị khoá, mục Mô hình 3D viền đỏ | `confirmPackagingProfile`: `model_id` bắt buộc | `PM_MODEL_REQUIRED` — "Chọn mô hình 3D trước khi xác nhận hồ sơ đóng gói" |
-| R2 | Mô hình không hợp với loại SKU (vd. áo thun + chai) | Mô hình không đúng bị làm mờ trong danh sách chọn, kèm lý do | `confirmPackagingProfile`, `PUT /product-master/:id/model` | `PM_MODEL_CATEGORY_MISMATCH` — "Áo thun cần mô hình quần áo có bước gập" |
+| R2 | Mô hình không hợp với loại SKU (vd. áo thun + mũ) | Mô hình không đúng bị làm mờ trong danh sách chọn, kèm lý do | `confirmPackagingProfile`, `PUT /product-master/:id/model` | `PM_MODEL_CATEGORY_MISMATCH` — "Áo thun cần mô hình quần áo có bước gập" |
 | R3 | Nhóm đơn chứa SKU `ready` nhưng `model_id` rỗng (dữ liệu lỗi/ngoại lệ sau migrate) | Nhóm đơn hiện "Bị chặn: thiếu mô hình 3D", nút tới form SKU | `isPackagingProfileReady` | `ORD_GROUP_PACKAGING_PROFILE_NOT_READY`, `reason: missing_model` |
 | R4 | Gắn/đổi mô hình cho SKU đã `ready` | Không phải xác nhận lại số đo | `PUT /product-master/:id/model`; **không** đổi `profile_confirmed_at` (dáng không ảnh hưởng tính) | — |
 | R5 | Đồng bộ sàn / webhook / API | Không có UI | `upsertProducts` **không bao giờ** ghi `model_id` hay `ready` | — |
@@ -121,7 +120,7 @@ Mỗi SKU người bán (`product_master`) muốn được đóng gói phải tr
 | R13 | Ngừng dùng mô hình (Admin) | Ẩn khỏi danh sách chọn; SKU đang dùng **vẫn hợp lệ**, có cờ "đang dùng mô hình đã ngừng" | `POST /product-models/:id/retire` | — |
 | R14 | Xoá hẳn mô hình | Không có nút | Không có API xoá cứng | — |
 | R15 | Tải lên lỗi giữa chừng | Báo lỗi, không có mục nào được tạo | Tải Cloudinary trước, tạo document sau; tạo document lỗi → xoá asset Cloudinary (best-effort, ghi log) | `PM3D_UPLOAD_FAILED` |
-| R16 | Cloudinary chưa cấu hình | Tab Tải lên báo không khả dụng; vẫn chọn có sẵn / dựng hình được | như `PROOF_PHOTO_NOT_CONFIGURED` | `PM3D_STORAGE_NOT_CONFIGURED` (503) |
+| R16 | Cloudinary chưa cấu hình | Tab Tải lên báo không khả dụng; vẫn chọn có sẵn được | như `PROOF_PHOTO_NOT_CONFIGURED` | `PM3D_STORAGE_NOT_CONFIGURED` (503) |
 | R17 | Kế hoạch đã lưu khi mô hình bị thay / ngừng dùng | Kế hoạch cũ hiển thị đúng hình lúc tính | `item_profiles[].model` chụp id + version + url/thông số | — |
 | R18 | Kế hoạch cũ chưa có ảnh chụp mô hình | Hiển thị theo bảng loại như hiện nay | FE rơi về `ITEM_MODELS` | — |
 
@@ -135,10 +134,10 @@ Trong `PackagingProfileForm`, ngay dưới khối số đo, thêm mục **Mô h�
 
 ```
 ┌ Mô hình 3D ─────────────────────────────────────────────┐
-│ [Gợi ý] [Thư viện] [Tải lên] [Dựng hình cơ bản]          │
-│ ┌───────────────┐  Chai tròn cổ ngắn                     │
-│ │  xem trước 3D │  Dựng từ hình cơ bản · dùng bởi 3 SKU  │
-│ │  (kéo xoay)   │  Hiển thị theo số đo 4 × 4 × 12 cm     │
+│ [Gợi ý] [Thư viện] [Tải lên]                             │
+│ ┌───────────────┐  Mũ lưỡi trai                          │
+│ │  xem trước 3D │  Mô hình riêng · dùng bởi 3 SKU        │
+│ │  (kéo xoay)   │  Hiển thị theo số đo 26 × 19 × 12 cm   │
 │ └───────────────┘  [Đổi mô hình]                          │
 │ ⚠ Hình đang bị kéo giãn so với dáng gốc… (chỉ khi > 35%) │
 └──────────────────────────────────────────────────────────┘
@@ -148,16 +147,14 @@ Trong `PackagingProfileForm`, ngay dưới khối số đo, thêm mục **Mô h�
 - **Gợi ý:** mô hình của SKU cùng `master_sku`, rồi cùng tiền tố mã mẫu, rồi mô hình theo loại của SKU. Bấm một lần để chọn.
 - **Thư viện:** tìm theo tên, lọc theo nguồn; mục không hợp loại bị làm mờ + lý do (R2).
 - **Tải lên:** kéo thả GLB, ô Tên, ô Nguồn (tự dựng / nhà cung cấp / đường dẫn + giấy phép), chọn `Quần áo (có bước gập)` hoặc `Hàng cứng`. Trạng thái: *Đang tải lên… → Đang kiểm tra mô hình… → Xong* / lỗi R6–R9.
-- **Dựng hình cơ bản:** chọn dáng (hộp / trụ / chai / tuýp), vài thanh trượt thông số, màu thân/nắp, tên để lưu vào thư viện.
-- Loại quần áo/đầm: tab Dựng hình cơ bản bị ẩn; tab Tải lên ghi chú "cần xương gập".
+- Loại quần áo/đầm: tab Tải lên ghi chú "cần xương gập".
 
-### 4.2 SKU mới (ví dụ chai)
+### 4.2 SKU mới (ví dụ mũ)
 
-1. Đồng bộ sàn tạo `SERUM-30ML` (`needs_measurement`, chưa có mô hình) → danh sách "Cần đo".
-2. Kho mở form, nhập 4 × 4 × 12 cm, 0,08 kg, dễ vỡ, loại `other`.
-3. Mục Mô hình 3D: không có gợi ý → chọn **Dựng hình cơ bản → Chai**, cổ cao 25%, đường kính cổ 40%, nắp đen, tên "Chai tròn cổ ngắn" → xem trước đúng dáng chai đứng.
-4. Bấm **Xác nhận** → BE tạo mô hình `primitive`, gắn `model_id`, chuyển `ready`, gỡ chặn nhóm đơn.
-5. Lần tính kế hoạch tiếp theo: chai được bọc xốp hơi + chèn theo luật vật tư, hiển thị bằng hình chai.
+1. Đồng bộ sàn tạo `MU-011-DEN-54` (`needs_measurement`, chưa có mô hình) → danh sách "Cần đo".
+2. Kho mở form, nhập 26 × 19 × 12 cm, 0,12 kg, loại `accessory`.
+3. Mục Mô hình 3D: chọn **Mũ lưỡi trai** trong thư viện → xem trước đúng dáng, giãn theo số đo.
+4. Bấm **Xác nhận** → BE gắn `model_id`, chuyển `ready`, gỡ chặn nhóm đơn.
 
 ### 4.3 SKU biến thể (ví dụ áo thun size L)
 
@@ -195,21 +192,17 @@ Thư viện dùng chung (Q1) là mặc định: 39 SKU Lazada hiện chỉ có v
 ```ts
 {
   _id: ObjectId,
-  name: string,                       // "Chai tròn cổ ngắn"
+  name: string,                       // "Mũ lưỡi trai"
   source: 'category' | 'upload' | 'primitive',
   kind: 'garment' | 'rigid',          // garment = có bước gập/túi zip trong file
   category_key: ProductCategory | null, // chỉ với source=category
-  version: number,                    // +1 mỗi lần thay file / sửa thông số
+  version: number,                    // +1 mỗi lần thay file
   file: {                             // source = category | upload
     url: string,                      // category: '/models/tshirt.glb' (file tĩnh FE); upload: Cloudinary raw
     public_id: string | null,
     bytes: number, sha256: string,
   } | null,
-  primitive: {                        // source = primitive
-    shape: 'box' | 'cylinder' | 'bottle' | 'tube',
-    params: Record<string, number>,   // xem 5.3
-    body_color: string, cap_color: string | null,
-  } | null,
+  primitive: { shape: 'box', body_color: string } | null, // source = primitive (hình đại diện)
   bbox_m: { x: number, y: number, z: number } | null, // từ file; null với primitive
   has_fold_rig: boolean,
   preview_url: string | null,         // ảnh PNG do FE chụp khi tạo
@@ -238,8 +231,8 @@ Ghi tại `utils/item-profiles.util.ts` khi tạo kế hoạch.
 | `GET /product-models?q&source&status&unused&page` | `product_models` hoặc quyền xác nhận hồ sơ | kèm `usage_count` |
 | `GET /product-models/:id` | như trên | kèm danh sách SKU đang dùng (phân trang) |
 | `POST /product-models/upload` (multipart `file`, `name`, `kind`, `credit`) | quyền xác nhận hồ sơ | R6–R9, R15; multer `FileInterceptor('file', { limits: { fileSize: 10 MB } })` |
-| `POST /product-models/primitive` | quyền xác nhận hồ sơ | `{ name, shape, params, body_color, cap_color }` |
-| `PATCH /product-models/:id` | người tạo hoặc Admin | tên, nguồn; thông số primitive → `version + 1` |
+| `POST /product-models/from-prompt` `{ prompt }` | quyền xác nhận hồ sơ | AI chọn khung trong thư viện; không có khung hợp → 422 `PM3D_PROMPT_NO_MATCH` |
+| `PATCH /product-models/:id` | người tạo hoặc Admin | tên, nguồn |
 | `PUT /product-models/:id/file` | Admin | R12 |
 | `POST /product-models/:id/retire`, `/restore` | Admin | R13 |
 | `POST /product-models/:id/assign` `{ product_category?, from_model_id?, q?, dry_run }` | Admin | Đợt 2 — gắn hàng loạt; cần ≥ 1 bộ lọc; SKU khác loại bị bỏ qua, trả `{ matched, assigned, alreadyUsing, skipped[] }` |
@@ -253,24 +246,9 @@ Mọi controller mới phải có `@Features(...)` hoặc `@NoFeatureGate` (quy 
 
 Phản hồi kế hoạch (`toPlanResponse`, `packing-plan.controller.ts:582`) thêm `itemProfiles[].model` từ ảnh chụp.
 
-### 5.3 Hình cơ bản (`buildPrimitive`)
+### 5.3 Hình đại diện (`buildPrimitive`)
 
-Một hàm thuần ở FE, `fe/src/components/packing/scene/primitives.ts`:
-
-```ts
-buildPrimitive(shape, params, colors): THREE.Group  // dựng trong khối đơn vị 1×1×1, +Y là chiều cao
-```
-
-Sau đó dùng chung bước giãn theo số đo (5.4). Thông số:
-
-| Dáng | Thông số (khoảng hợp lệ) | Cách dựng |
-|---|---|---|
-| `box` | `corner_radius_pct` 0–20 (0 = **Hình đại diện**) | `BoxGeometry` / `RoundedBoxGeometry` |
-| `cylinder` | `cap_height_pct` 0–30 | `CylinderGeometry` + nắp |
-| `bottle` | `shoulder_pct` 5–30, `neck_height_pct` 5–40, `neck_diameter_pct` 15–80, `cap_height_pct` 0–20 | `LatheGeometry` từ đường viền thân → vai → cổ, nắp là trụ riêng |
-| `tube` | `cap_height_pct` 5–25, `crimp_pct` 5–15 | `LatheGeometry` đầu tròn + đuôi ép dẹt |
-
-BE kiểm tra cùng bảng khoảng này (DTO `class-validator`). Có unit test vitest cho mỗi dáng: khối bao sau khi dựng đúng 1×1×1.
+Hàm thuần ở FE, `fe/src/components/packing/scene/primitives.ts`: dựng hộp trơn mép bo nhẹ trong khối đơn vị 1×1×1, rồi giãn theo số đo (5.4). Có unit test cho khối bao.
 
 ### 5.4 Thay đổi trình xem 3D
 
@@ -302,22 +280,22 @@ BE kiểm tra cùng bảng khoảng này (DTO `class-validator`). Có unit test 
 Ví dụ xuyên suốt:
 
 - **A. `VI-DA-NAU`** — ví da trong hộp, loại `accessory`, 20 × 12 × 4 cm, không dễ vỡ.
-- **B. `SERUM-30ML`** — chai thuỷ tinh, loại `other`, 4 × 4 × 12 cm, dễ vỡ, chỉ dựng đứng; **`SERUM-50ML`** 5 × 5 × 14 cm dùng chung dáng.
+- **B. `MU-011-DEN-54`** — mũ lưỡi trai, loại `accessory`, 26 × 19 × 12 cm; **`MU-011-XANHDUONG-54`** dùng chung dáng.
 - **C. `TS-BASIC-M` / `TS-BASIC-L`** — áo thun, biến thể size.
 
 | # | Tiêu chí |
 |---|---|
 | AC1 | A: chọn **Hình đại diện** → xác nhận được, xem trước là hộp 20 × 12 × 4 có nhãn "Hình đại diện — dựng từ kích thước". |
 | AC2 | A: chọn **Mô hình theo loại** (hộp phụ kiện) → cảnh đóng gói chạy bước `caseIn` như hiện nay. |
-| AC3 | B: dựng **Chai** với cổ 25% / đường kính cổ 40% → xem trước là chai đứng cao 12 cm; xác nhận → `ready`; mô hình xuất hiện trong thư viện với nhãn "Dựng từ hình cơ bản". |
-| AC4 | B: `SERUM-50ML` chọn lại "Chai tròn cổ ngắn" từ thư viện → hình giãn đúng 5 × 5 × 14; tab Mô hình 3D hiện "dùng bởi 2 SKU". |
-| AC5 | B: trong kế hoạch, nếu bộ giải đặt chai nằm (`orientation` khác `LWH`) thì hình chai cũng nằm đúng trục; nếu chai `upright_only` thì luôn đứng. |
-| AC6 | C: mở form `TS-BASIC-L` → tab Gợi ý đề xuất mô hình của `TS-BASIC-M`; chọn hình cơ bản bị ẩn; xác nhận → bước gập + túi zip chạy như hiện nay. |
+| AC3 | B: gõ "mũ lưỡi trai" → ra khung Mũ lưỡi trai; gắn cho SKU → hình giãn theo số đo. Gõ "chai serum" → báo chưa có khung, không dựng hình. |
+| AC4 | B: `MU-011-XANHDUONG-54` chọn lại "Mũ lưỡi trai" từ thư viện → hình giãn đúng số đo; tab Mô hình 3D hiện "dùng bởi 2 SKU". |
+| AC5 | B: trong kế hoạch, nếu bộ giải đặt món nằm (`orientation` khác `LWH`) thì hình cũng nằm đúng trục; món `upright_only` thì luôn đứng. |
+| AC6 | C: mở form `TS-BASIC-L` → tab Gợi ý đề xuất mô hình của `TS-BASIC-M`; không chọn được hình đại diện; xác nhận → bước gập + túi zip chạy như hiện nay. |
 | AC7 | C: tải một GLB áo không có xương `fold_*` và **không trải phẳng** với `kind=garment` → lỗi `PM3D_GARMENT_RIG_MISSING`, không tạo mục thư viện. (Từ đợt 2: áo trải phẳng không xương được nhận với bước gập tự tạo — §8, §10.) |
 | AC8 | Xác nhận hồ sơ không có `model_id` qua API → 4xx `PM_MODEL_REQUIRED`; đồng bộ sàn không bao giờ tạo SKU `ready`. |
 | AC9 | SKU `ready` bị xoá `model_id` (giả lập) → tính kế hoạch trả `ORD_GROUP_PACKAGING_PROFILE_NOT_READY` với `reason: missing_model`, nhóm đơn có `packing_blocked_reason`. |
 | AC10 | Admin thay file mô hình B → kế hoạch đã lưu trước đó vẫn hiển thị hình cũ (ảnh chụp version cũ); kế hoạch mới dùng hình mới. |
-| AC11 | Ngừng dùng mô hình B → không còn trong danh sách chọn; `SERUM-30ML` vẫn đóng gói được và có cờ "đang dùng mô hình đã ngừng". |
+| AC11 | Ngừng dùng mô hình B → không còn trong danh sách chọn; `MU-011-DEN-54` vẫn đóng gói được và có cờ "đang dùng mô hình đã ngừng". |
 | AC12 | Tải file 15 MB / file `.obj` / GLB rộng 150 m → lỗi R6/R7, không có asset mồ côi trên Cloudinary (hoặc có log xoá). |
 | AC13 | Sau migrate trên bản sao DB thật: 100% `product_master` có `model_id`; số SKU bị chặn đóng gói trước = sau. |
 | AC14 | Kế hoạch cũ (không có `item_profiles[].model`) vẫn hiển thị như trước triển khai. |
@@ -330,7 +308,7 @@ Ví dụ xuyên suốt:
 | Bước | Nội dung | Kiểm chứng |
 |---|---|---|
 | 1 | BE: schema `product_models`, `product_master.model_id`, quyền `product_models` | jest schema + RBAC |
-| 2 | BE: API thư viện + `primitive` + gợi ý | jest service, e2e Mongo replica set |
+| 2 | BE: API thư viện + gợi ý | jest service, e2e Mongo replica set |
 | 3 | BE: tải GLB (Cloudinary raw + `@gltf-transform/core` + kiểm tra xương) | jest với 4 file mẫu: GLB tốt, sai đơn vị, áo thiếu xương, file rác |
 | 4 | BE: script migrate (`--dry-run`) | chạy trên bản sao DB, so AC13 |
 | 5 | FE: `buildPrimitive` + viewer chọn theo SKU, giãn từng trục, đọc `orientation` | vitest khối bao; xem tay 3 kế hoạch thật |
@@ -338,7 +316,7 @@ Ví dụ xuyên suốt:
 | 7 | FE: mục Mô hình 3D trong form SKU + xem trước | xem tay AC1–AC7 |
 | 8 | FE: tab Mô hình 3D | xem tay AC4, AC11 |
 | 9 | Chạy migrate DB thật → bật cổng R1/R3 (deploy BE + FE cùng lúc) | AC8, AC9, AC13 — migrate đã chạy 27/11 (900 SKU); SKU tạo sau đó trước khi deploy: chạy lại script (an toàn) |
-| 10 | Tài liệu: `GLOSSARY.md` (mô hình, hình đại diện, hình cơ bản), quy ước xương quần áo, cập nhật `CREDITS.md` | review |
+| 10 | Tài liệu: `GLOSSARY.md` (mô hình, hình đại diện), quy ước xương quần áo, cập nhật `CREDITS.md` | review |
 
 Chạy jest sau mỗi lần merge (xung đột ngữ nghĩa không bị tsc bắt).
 
@@ -368,8 +346,8 @@ Ghi lại để người đọc spec không tìm thứ không có trong code. C�
 | Đọc GLB bằng `@gltf-transform/core` (Q5, §5.5) | Tự đọc header + JSON chunk (`glb-inspect.ts`) | Chỉ cần khối bao, số mesh, tên node xương — không đáng thêm phụ thuộc | Khi cần sửa / nén file ở server |
 | `POST /product-models/:id/preview`, trường `preview_url` (§5.1–5.2) | Không có; xem trước vẽ trực tiếp bằng canvas (`ModelPreview`) | Thư viện nhỏ, vẽ trực tiếp đủ nhanh | Khi danh sách lớn làm chậm màn chọn |
 | `model_id` bắt buộc khi xác nhận hồ sơ (R1–R2) | Tuỳ chọn; thiếu thì giữ mô hình đang gắn nếu hợp loại, không thì lấy mô hình theo loại (`resolveForConfirm`) | App mobile chưa gửi `model_id` | Khi app mobile có bước chọn mô hình |
-| `PATCH /product-models/:id`: người tạo hoặc Admin | Kho + Admin sửa tên / nguồn; đổi thông số hình chỉ Admin | Không lưu "người tạo" để so khi kiểm quyền; đổi hình ảnh hưởng mọi SKU nên giữ cho Admin | Khi cần khoá sửa tên theo người tạo |
-| Viewer giãn mọi mô hình theo `orientation` (§5.4) | Chỉ mô hình riêng + hình cơ bản dùng `orientedFit`; mô hình theo loại giữ cách khớp cũ (`fitToBlock`) | Clip gập của file theo loại căn theo cách khớp cũ; đổi sẽ lệch mọi kế hoạch đang có | Sau khi so ảnh trước/sau trên kế hoạch thật |
+| `PATCH /product-models/:id`: người tạo hoặc Admin | Kho + Admin sửa tên / nguồn | Không lưu "người tạo" để so khi kiểm quyền | Khi cần khoá sửa tên theo người tạo |
+| Viewer giãn mọi mô hình theo `orientation` (§5.4) | Chỉ mô hình riêng + hình đại diện dùng `orientedFit`; mô hình theo loại giữ cách khớp cũ (`fitToBlock`) | Clip gập của file theo loại căn theo cách khớp cũ; đổi sẽ lệch mọi kế hoạch đang có | Sau khi so ảnh trước/sau trên kế hoạch thật |
 | Gập tự động sinh clip biến dạng (§8) | Uốn bằng shader khi vẽ: bản lề mép `uSide*` trong `PackingScene`, hàm thuần `sideFoldAt` / `sideFoldAxis` (`fe/src/utils/fold-pose.ts`); gập đôi / gập tư dùng chung `foldPoseAt`. Trải phẳng = trục Y ≤ 20% cạnh ngắn mặt sàn (`isFlatLayout`) | Chạy với mọi file, server không phải xử lý file | Khi nơi khác (app mobile) cần phát động tác gập không qua trình xem này |
 | Túi zip dùng file túi chung tách từ mô hình có sẵn (§8) | Khối trong suốt ôm món, mờ dần vào ở bước túi zip, gập theo món; không có clip kéo khoá | Chưa có SKU nào dùng gập tự động | Khi có SKU thật dùng mô hình gập tự động |
 | Lịch sử phiên bản "có xem lại" (§8) | Xem lại + Admin khôi phục: nội dung bản cũ thành phiên bản **mới** (không lùi số), bản đang dùng vào lịch sử | Kế hoạch đã chụp số phiên bản — lùi số sẽ trùng số với nội dung khác | — |

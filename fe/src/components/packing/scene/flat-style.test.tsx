@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BoxGeometry, Group, LineSegments, Mesh, MeshLambertMaterial, MeshPhongMaterial, MeshStandardMaterial, SphereGeometry } from 'three'
+import { BoxGeometry, Group, LineSegments, Mesh, MeshLambertMaterial, MeshStandardMaterial, SphereGeometry } from 'three'
 import { illustrate, paletteColor } from './flat-style'
 
 const groupOf = (mesh: Mesh): Group => new Group().add(mesh)
@@ -29,14 +29,5 @@ describe('illustrate — đổi mô hình sang kiểu minh hoạ', () => {
     illustrate(groupOf(bent), { edges: false })
     illustrate(groupOf(smooth))
     expect([solid, film, bent, smooth].map(lines)).toEqual([1, 0, 0, 0])
-  })
-
-  it('hình cơ bản bóng vẫn khác hình nhám', () => {
-    const make = (roughness: number): Mesh => new Mesh(new BoxGeometry(), new MeshStandardMaterial({ roughness }))
-    const [gloss, matte] = [make(0.2), make(0.85)]
-    illustrate(groupOf(gloss), { gloss: true })
-    illustrate(groupOf(matte), { gloss: true })
-    expect(gloss.material).toBeInstanceOf(MeshPhongMaterial)
-    expect(matte.material).toBeInstanceOf(MeshLambertMaterial)
   })
 })

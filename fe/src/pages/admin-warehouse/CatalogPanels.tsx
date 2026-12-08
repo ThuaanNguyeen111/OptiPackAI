@@ -1221,7 +1221,6 @@ wrapperClassName="sm:col-span-2" value={zipBag} onChange={(e) => setZipBag(e.tar
       <ModelPicker
         vi={vi}
         productMasterId={row.id}
-        sellerSku={row.sellerSku}
         category={category}
         dimsCm={[Number(lengthCm) || 0, Number(widthCm) || 0, Number(heightCm) || 0]}
         value={modelId}
