@@ -23,12 +23,17 @@ import {
 } from './receipt-ocr.util';
 import type { SupplierReceiptEvidenceDto } from './dto/supplier-receipt-evidence.dto';
 import { ReceiptOcrScan, type ReceiptOcrCheck, type ReceiptOcrLine, type ReceiptOcrScanDocument } from './schemas/receipt-ocr-scan.schema';
+import { MISMATCH_REASONS, reasonText } from '../../common/reasons/reason-codes';
+import { PackagingMovement, type PackagingMovementDocument } from '../packaging-materials/schemas/packaging-movement.schema';
+import { RECEIPT_OCR_ATTEMPT_VALID_MS, ReceiptOcrAttempt, type ReceiptOcrAttemptDocument } from './schemas/receipt-ocr-attempt.schema';
 
 export interface ReceiptOcrScanView {
   scanId: string;
   model: string;
   supplier: string | null;
   documentDate: string | null;
+  /** 06/12/2026 — số phiếu / số chứng từ in trên phiếu NCC (FE điền sẵn ô "Số phiếu NCC"). */
+  documentNo: string | null;
   lines: { index: number; text: string; code: string | null; quantity: number; unit: string | null }[];
 }
 
@@ -40,17 +45,19 @@ const SYSTEM_PROMPT = [
   'Bạn đọc ảnh phiếu nhập kho / phiếu giao hàng của nhà cung cấp (tiếng Việt) và trả về JSON.',
   'Mỗi mặt hàng trên phiếu là 1 phần tử của "lines": "text" = tên hàng đúng như in, "code" = mã hàng / SKU in trên phiếu (không có thì ""),',
   '"quantity" = số lượng THỰC GIAO dạng số nguyên (không phải đơn giá, không phải thành tiền), "unit" = đơn vị tính (không có thì "").',
-  '"supplier" = tên nhà cung cấp, "document_date" = ngày trên phiếu dạng YYYY-MM-DD; không đọc được thì "".',
+  '"supplier" = tên nhà cung cấp, "document_date" = ngày trên phiếu dạng YYYY-MM-DD,',
+  '"document_no" = số phiếu / số chứng từ / số hoá đơn in trên phiếu (VD "PX-0012", "No. 000123"); không đọc được thì "".',
   'Không bịa dòng không có trên ảnh. Bỏ dòng tổng cộng. Nhiều ảnh là các trang của cùng 1 phiếu.',
 ].join(' ');
 
 const RESPONSE_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['supplier', 'document_date', 'lines'],
+  required: ['supplier', 'document_date', 'document_no', 'lines'],
   properties: {
     supplier: { type: 'string' },
     document_date: { type: 'string' },
+    document_no: { type: 'string' },
     lines: {
       type: 'array',
       items: {
@@ -81,9 +88,52 @@ export class ReceiptOcrService {
     @InjectModel(ReceiptOcrScan.name) private readonly scanModel: Model<ReceiptOcrScanDocument>,
     @Optional() private readonly notificationsService?: NotificationsService,
     @Optional() private readonly proofPhotos?: ProofPhotosService,
+    // 07/12/2026 (10.6) — tra số phiếu NCC vật tư đã nhập chưa. @Optional: spec cũ không có → không kiểm trùng.
+    @Optional() @InjectModel(PackagingMovement.name) private readonly materialMovementModel?: Model<PackagingMovementDocument>,
+    // 07/12/2026 (10.4) — lần thử đọc thất bại. @Optional: spec cũ không có → không ghi lần thử.
+    @Optional() @InjectModel(ReceiptOcrAttempt.name) private readonly attemptModel?: Model<ReceiptOcrAttemptDocument>,
   ) {}
 
+  /**
+   * 07/12/2026 (10.4) — đọc phiếu; AI không đọc được (503 chưa cấu hình / 502 lỗi / 422 không phải phiếu) thì GHI LẠI
+   * lần thử và trả `details.ocrAttemptId` để nhân viên nhập tay rồi lưu phiếu kèm mã này (khi công tắc bắt buộc đang bật).
+   */
   async scan(photoUrls: string[], actorId: string): Promise<ReceiptOcrScanView> {
+    try {
+      return await this.scanOnce(photoUrls, actorId);
+    } catch (error: unknown) {
+      const failed = error instanceof AppException && [E.OCR_UNAVAILABLE, E.OCR_FAILED, E.NOT_A_SLIP].includes(error.errorCode as never);
+      if (!failed || !this.attemptModel) throw error;
+      const attempt = await this.attemptModel.create({ photo_urls: photoUrls, created_by: actorId, error_code: error.errorCode, created_at: new Date() });
+      throw new AppException(error.errorCode, error.message, error.getStatus(), { ...(error.details ?? {}), ocrAttemptId: attempt._id.toString() });
+    }
+  }
+
+  /**
+   * 07/12/2026 (10.4) — lưu phiếu không có scan khi AI không đọc được: mã lần thử phải là của ĐÚNG người lưu,
+   * còn trong 30 phút, và mọi ảnh phiếu gửi kèm phải nằm trong ảnh đã đem đi đọc.
+   * VD Lan đọc ảnh X lỗi → Lan lưu với ảnh X: được. Lan đổi ảnh Y, hoặc Minh dùng mã của Lan: bị chặn.
+   */
+  async assertFailedAttempt(attemptId: string, actorId: string, photoUrls: string[]): Promise<void> {
+    const invalid = (message: string): never => {
+      throw new AppException(E.OCR_ATTEMPT_INVALID, message, HttpStatus.BAD_REQUEST, { ocrAttemptId: attemptId });
+    };
+    if (!this.attemptModel) return;
+    if (!Types.ObjectId.isValid(attemptId)) invalid('Mã lần đọc phiếu không hợp lệ — bấm "Đọc phiếu" lại.');
+    const attempt = await this.attemptModel.findById(attemptId).lean();
+    if (!attempt) return invalid('Không tìm thấy lần đọc phiếu này — bấm "Đọc phiếu" lại.');
+    if (attempt.created_by !== actorId) invalid('Lần đọc phiếu này của người khác — bạn cần tự bấm "Đọc phiếu".');
+    if (Date.now() - attempt.created_at.getTime() > RECEIPT_OCR_ATTEMPT_VALID_MS) invalid('Lần đọc phiếu đã quá 30 phút — bấm "Đọc phiếu" lại.');
+    const read = new Set(attempt.photo_urls);
+    if (photoUrls.some((u) => !read.has(u))) invalid('Ảnh phiếu khác ảnh đã đem đi đọc — bấm "Đọc phiếu" với ảnh này.');
+  }
+
+  /** 07/12/2026 (10.4) — công tắc "bắt buộc thử đọc AI" (Cài đặt AI). */
+  async isOcrRequired(): Promise<boolean> {
+    return this.aiSettings.isReceiptOcrRequired();
+  }
+
+  private async scanOnce(photoUrls: string[], actorId: string): Promise<ReceiptOcrScanView> {
     const provider = await this.aiSettings.getProvider();
     if (!provider) {
       throw new AppException(E.OCR_UNAVAILABLE, 'Chưa cấu hình AI đọc phiếu (Admin nhập API key ở Cài đặt đóng gói & AI) — hãy nhập số tay.', HttpStatus.SERVICE_UNAVAILABLE);
@@ -114,6 +164,7 @@ export class ReceiptOcrService {
       ai_model: `${provider.name}/${model}`,
       supplier: parsed.supplier,
       document_date: parsed.document_date,
+      document_no: parsed.document_no,
       lines: parsed.lines,
       created_by: actorId,
       created_at: new Date(),
@@ -123,6 +174,7 @@ export class ReceiptOcrService {
       model: doc.ai_model,
       supplier: doc.supplier,
       documentDate: doc.document_date,
+      documentNo: doc.document_no ?? null,
       lines: parsed.lines.map((l, index) => ({ index, text: l.text, code: l.code, quantity: l.quantity, unit: l.unit })),
     };
   }
@@ -132,7 +184,7 @@ export class ReceiptOcrService {
    * Ảnh đã OCR phải nằm trong ảnh minh chứng của phiếu — không mượn kết quả đọc của phiếu khác.
    */
   async resolveChecks(scanId: string | undefined, photoUrls: string[], inputs: OcrCheckInput[], options: OcrCheckOptions = {}): Promise<ResolvedOcrChecks> {
-    let scan: { _id: Types.ObjectId; photo_urls: string[]; ai_model: string; supplier: string | null; document_date: string | null; lines: ReceiptOcrLine[]; created_at: Date } | null = null;
+    let scan: { _id: Types.ObjectId; photo_urls: string[]; ai_model: string; supplier: string | null; document_date: string | null; document_no?: string | null; lines: ReceiptOcrLine[]; created_at: Date } | null = null;
     if (scanId) {
       scan = Types.ObjectId.isValid(scanId) ? await this.scanModel.findById(new Types.ObjectId(scanId)).lean() : null;
       if (!scan) {
@@ -151,13 +203,13 @@ export class ReceiptOcrService {
           p.extraOcrLines.length > 0 ? `phiếu có dòng ${p.extraOcrLines.map((i) => String(i + 1)).join(', ')} chưa gắn` : null,
           p.unlinkedLines.length > 0 ? `dòng nhập ${p.unlinkedLines.map((i) => String(i + 1)).join(', ')} không có trên phiếu` : null,
         ].filter(Boolean);
-        throw new AppException(E.PARTIAL_REASON_REQUIRED, `Phiếu chỉ khớp một phần (${parts.join('; ')}) — ghi lý do.`, HttpStatus.BAD_REQUEST, { ...p });
+        throw new AppException(E.PARTIAL_REASON_REQUIRED, `Phiếu chỉ khớp một phần (${parts.join('; ')}) — chọn lý do (partial_reason_code).`, HttpStatus.BAD_REQUEST, { ...p });
       }
       const line = String(p.lineIndex + 1);
       if (p.kind === 'reason_required') {
         throw new AppException(
           E.MISMATCH_REASON_REQUIRED,
-          `Dòng ${line} (${p.label}): phiếu ghi ${String(p.ocrQuantity)}, nhập ${String(p.quantity)} — ghi lý do lệch.`,
+          `Dòng ${line} (${p.label}): phiếu ghi ${String(p.ocrQuantity)}, nhập ${String(p.quantity)} — chọn lý do lệch (mismatch_reason_code).`,
           HttpStatus.BAD_REQUEST,
           { index: p.lineIndex, ocrQuantity: p.ocrQuantity, quantity: p.quantity },
         );
@@ -167,12 +219,12 @@ export class ReceiptOcrService {
           ? `Dòng ${line}: có ocr_line_index nhưng thiếu ocr_scan_id.`
           : p.kind === 'out_of_range'
             ? `Dòng ${line}: phiếu không có dòng số ${String(p.ocrLineIndex + 1)}.`
-            : `Dòng ${line}: dòng phiếu số ${String(p.ocrLineIndex + 1)} đã gắn với dòng khác.`;
+            : `Dòng ${line}: dòng phiếu số ${String(p.ocrLineIndex + 1)} đã gắn với dòng của mã khác — chỉ các dòng cùng mã (chia ra nhiều ô) mới gắn chung 1 dòng phiếu.`;
       throw new AppException(E.OCR_LINE_INVALID, message, HttpStatus.BAD_REQUEST, { ...p });
     }
     return {
       scanId: scan?._id ?? null,
-      snapshot: scan ? { ai_model: scan.ai_model, read_at: scan.created_at, supplier: scan.supplier, document_date: scan.document_date, lines: scan.lines } : null,
+      snapshot: scan ? { ai_model: scan.ai_model, read_at: scan.created_at, supplier: scan.supplier, document_date: scan.document_date, document_no: scan.document_no ?? null, lines: scan.lines } : null,
       checks: result.checks,
       status: result.status,
       extraOcrLines: result.extraOcrLines,
@@ -197,11 +249,51 @@ export class ReceiptOcrService {
     ev: SupplierReceiptEvidenceDto,
   ): Promise<{ fields: MaterialIntakeFields; mismatch: ReceiptOcrCheck | null }> {
     const photos = requireMaterialPhotos(ev.document_photo_urls);
-    const photoCheck = await this.checkPhotos(photos);
     const ocr = await this.resolveChecks(ev.ocr_scan_id, photos, [
-      { lineIndex: 0, label: code, quantity, ocrLineIndex: ev.ocr_line_index, mismatchReason: ev.mismatch_reason },
+      { lineIndex: 0, label: code, quantity, ocrLineIndex: ev.ocr_line_index, mismatchReason: reasonText(MISMATCH_REASONS, ev.mismatch_reason_code, ev.mismatch_reason_note) ?? undefined },
     ]);
-    return { fields: materialIntakeFields(photos, ev.supplier, ocr, photoCheck.suspect), mismatch: ocr.status === 'mismatch' ? (ocr.checks[0] ?? null) : null };
+    const base = materialIntakeFields(photos, ev.supplier, ocr, false, ev.supplier_document_no);
+    await this.assertMaterialDocumentUnused(base, code);
+    // 07/12/2026 — phiếu NCC nhiều dòng, vật tư nhập TỪNG mã: ảnh của cùng phiếu (cùng NCC + số) đã dùng cho mã KHÁC
+    // thì dùng lại được, không bị chặn "ảnh đã dùng". VD PX-0456 có thùng M + thùng L: nhập M rồi nhập L với cùng ảnh → được.
+    const shared = new Set(await this.sameSlipPhotos(base, code, photos));
+    const photoCheck = await this.checkPhotos(photos.filter((u) => !shared.has(u)));
+    const fields = { ...base, photo_suspect: photoCheck.suspect };
+    return { fields, mismatch: ocr.status === 'mismatch' ? (ocr.checks[0] ?? null) : null };
+  }
+
+  /**
+   * 07/12/2026 (10.6, sửa 07/12 chiều) — số phiếu NCC vật tư (gõ tay, không bắt buộc): cùng NCC + cùng số + CÙNG MÃ vật tư
+   * đã nhập → 409. Cùng phiếu nhưng mã khác (phiếu nhiều dòng, nhập từng mã) thì cho.
+   * Chỉ so trong các lần nhập vật tư (không chung với phiếu nhập hàng bán); không kiểm số AI đọc.
+   * VD phiếu PX-0456 của Bao Bì SG có thùng M + thùng L: nhập M, nhập L → được; nhập M lần 2 → "Phiếu này đã nhập ngày …".
+   * shortcut: không có unique index — 2 lần lưu cùng phiếu trong cùng tích tắc có thể cùng qua (giống kiểm ảnh).
+   */
+  private async assertMaterialDocumentUnused(fields: MaterialIntakeFields, code: string): Promise<void> {
+    if (!fields.supplier_document_key || !this.materialMovementModel) return;
+    const existing = await this.materialMovementModel
+      .findOne({ type: 'purchase', supplier_document_key: fields.supplier_document_key, material_code: code })
+      .select('material_code created_at')
+      .lean();
+    if (!existing) return;
+    const at = new Date(existing.created_at).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+    throw new AppException(
+      E.MATERIAL_DOCUMENT_REUSED,
+      `Phiếu ${fields.supplier_document_no ?? ''}${fields.supplier ? ` của ${fields.supplier}` : ''} đã nhập ${existing.material_code} ngày ${at} — mỗi mã trên 1 phiếu chỉ nhập 1 lần.`,
+      HttpStatus.CONFLICT,
+      { documentNo: fields.supplier_document_no, supplier: fields.supplier, existingMaterialCode: existing.material_code, existingAt: existing.created_at },
+    );
+  }
+
+  /** Ảnh (trong `photos`) đã dùng cho lần nhập vật tư MÃ KHÁC của cùng phiếu (cùng NCC + số phiếu). */
+  private async sameSlipPhotos(fields: MaterialIntakeFields, code: string, photos: string[]): Promise<string[]> {
+    if (!fields.supplier_document_key || !this.materialMovementModel || photos.length === 0) return [];
+    const rows = await this.materialMovementModel
+      .find({ type: 'purchase', supplier_document_key: fields.supplier_document_key, material_code: { $ne: code }, document_photo_urls: { $in: photos } })
+      .select('document_photo_urls')
+      .lean();
+    const used = new Set(rows.flatMap((r) => r.document_photo_urls));
+    return photos.filter((u) => used.has(u));
   }
 
   /**
@@ -211,7 +303,9 @@ export class ReceiptOcrService {
    */
   async afterMaterialIntake(code: string, fields: MaterialIntakeFields): Promise<void> {
     try {
-      await this.markPhotosUsed(fields.document_photo_urls, { kind: 'material_intake', ref: code });
+      // ảnh đã gắn cho mã khác của cùng phiếu thì giữ nguyên lần gắn cũ, chỉ gắn ảnh mới
+      const shared = new Set(await this.sameSlipPhotos(fields, code, fields.document_photo_urls));
+      await this.markPhotosUsed(fields.document_photo_urls.filter((u) => !shared.has(u)), { kind: 'material_intake', ref: code });
     } catch (error: unknown) {
       this.logger.warn(`Ảnh phiếu nhập vật tư ${code} trùng lần nhập khác (lưu cùng lúc): ${error instanceof Error ? error.message : String(error)}`);
     }

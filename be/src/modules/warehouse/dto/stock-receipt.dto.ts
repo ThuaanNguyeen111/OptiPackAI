@@ -13,6 +13,7 @@ import {
   IsOptional,
   IsString,
   Matches,
+  Max,
   MaxLength,
   Min,
   ValidateNested,
@@ -20,6 +21,10 @@ import {
 import { MarketplacePlatform } from '../../marketplace-integration/enums/platform.enum';
 import { IsReceiptPhotoUrls } from '../../proof-photos/is-proof-photo-urls.decorator';
 import { OCR_STATUSES, type OcrStatus } from '../../receipt-ocr/schemas/receipt-ocr-scan.schema';
+import { BACKDATE_REASONS, DOCUMENT_NO_MISMATCH_REASONS, MISMATCH_REASONS, OtherNeedsMeaningfulNote, PARTIAL_REASONS, type BackdateReasonCode, type DocumentNoMismatchReasonCode, type MismatchReasonCode, type PartialReasonCode } from '../../../common/reasons/reason-codes';
+
+/** 06/12/2026 — số lượng tối đa của 1 dòng phiếu nhập / 1 lần nhập thêm. */
+export const MAX_RECEIPT_LINE_QUANTITY = 10_000;
 
 /**
  * 1 dòng phiếu nhập: chỉ định dòng tồn bằng `assignment_id`, HOẶC bằng
@@ -51,9 +56,10 @@ export class StockReceiptLineDto {
   @IsString()
   seller_sku?: string;
 
-  @ApiProperty({ example: 40 })
+  @ApiProperty({ example: 40, description: '06/12/2026 — tối đa 10.000 mỗi dòng; lô lớn hơn thì chia nhiều dòng / nhiều ô (GET .../putaway-suggestions).' })
   @IsInt({ message: 'Số lượng phải là số nguyên' })
   @Min(1, { message: 'Số lượng tối thiểu là 1' })
+  @Max(MAX_RECEIPT_LINE_QUANTITY, { message: `Mỗi dòng tối đa ${String(MAX_RECEIPT_LINE_QUANTITY)} — chia lô ra nhiều dòng / nhiều ô` })
   quantity!: number;
 
   @ApiPropertyOptional({ description: '11/11/2026 — dòng số mấy trên phiếu (`lines[].index` của POST /receipt-ocr). Cần `ocr_scan_id`.', example: 0 })
@@ -62,11 +68,35 @@ export class StockReceiptLineDto {
   @Min(0)
   ocr_line_index?: number;
 
-  @ApiPropertyOptional({ description: '11/11/2026 — BẮT BUỘC khi `quantity` khác số trên phiếu (VD "NCC giao thiếu 2").', example: 'NCC giao thiếu 2 cái' })
+  @ApiPropertyOptional({
+    enum: Object.keys(MISMATCH_REASONS),
+    description: '07/12/2026 (10.5) — BẮT BUỘC khi `quantity` khác số trên phiếu: chọn lý do có sẵn. `other` (Khác) thì phải ghi `mismatch_reason_note`.',
+    example: 'supplier_short',
+  })
+  @IsOptional()
+  @IsIn(Object.keys(MISMATCH_REASONS), { message: `mismatch_reason_code chỉ nhận: ${Object.keys(MISMATCH_REASONS).join(', ')}` })
+  @OtherNeedsMeaningfulNote('mismatch_reason_note')
+  mismatch_reason_code?: MismatchReasonCode;
+
+  @ApiPropertyOptional({ description: 'Ghi chú lý do lệch — bắt buộc khi chọn `other` (≥ 10 ký tự, ≥ 2 từ có ≥ 2 chữ cái).', example: 'Thùng bị ướt 5 cái' })
   @IsOptional()
   @IsString()
   @MaxLength(300)
-  mismatch_reason?: string;
+  mismatch_reason_note?: string;
+
+  @ApiPropertyOptional({
+    description:
+      '06/12/2026 — dòng chỉ định bằng ô + sàn + shop + SKU mà SKU CHƯA gán vào ô đó: true = tự gán SKU vào ô (ô phải trống hoặc đang chứa đúng mã này) trong cùng lần lưu phiếu, không phải chờ Admin gán. Thiếu → 422 WH_RECEIPT_LINE_NOT_ASSIGNED như cũ.',
+    example: true,
+  })
+  @IsOptional()
+  @IsBoolean()
+  assign_if_missing?: boolean;
+
+  @ApiPropertyOptional({ description: '06/12/2026 — đi kèm assign_if_missing: mã đã có ở ô khác → 409 WH_SKU_IN_OTHER_BIN; gửi true để xác nhận đặt thêm ô này (chia lô ra nhiều ô).', example: true })
+  @IsOptional()
+  @IsBoolean()
+  confirm_other_bin?: boolean;
 }
 
 export class CreateStockReceiptDto {
@@ -77,6 +107,22 @@ export class CreateStockReceiptDto {
   @IsOptional()
   @IsDateString({}, { message: 'received_at phải là ngày giờ ISO hợp lệ' })
   received_at?: string;
+
+  @ApiPropertyOptional({
+    enum: Object.keys(BACKDATE_REASONS),
+    description: '07/12/2026 (10.3) — chỉ ADMIN, khi `received_at` cũ hơn 30 ngày (trước 00:00 giờ VN của ngày hôm nay − 30): chọn lý do. Thiếu → 400 WH_BACKDATE_REASON_REQUIRED. Không phải Admin → 400 WH_RECEIPT_DATE_TOO_OLD. `other` thì phải ghi `backdate_reason_note`.',
+    example: 'opening_stock',
+  })
+  @IsOptional()
+  @IsIn(Object.keys(BACKDATE_REASONS), { message: `backdate_reason_code chỉ nhận: ${Object.keys(BACKDATE_REASONS).join(', ')}` })
+  @OtherNeedsMeaningfulNote('backdate_reason_note')
+  backdate_reason_code?: BackdateReasonCode;
+
+  @ApiPropertyOptional({ description: 'Ghi chú lý do ngày nhập cũ — bắt buộc khi chọn `other`.' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  backdate_reason_note?: string;
 
   @ApiPropertyOptional({ description: 'Mã lô (chữ HOA, số, gạch ngang). Bỏ trống = mã phiếu nhập.', example: 'LO-2026-10-A' })
   @IsOptional()
@@ -89,13 +135,32 @@ export class CreateStockReceiptDto {
   @MaxLength(120)
   supplier?: string;
 
+  @ApiPropertyOptional({
+    example: 'PX-000123',
+    description:
+      '06/12/2026 — số phiếu / số chứng từ in trên phiếu NCC. Bỏ trống = lấy số AI đọc (`documentNo` của POST /receipt-ocr). ' +
+      'Cùng NCC + cùng số đã nhập rồi → 409 WH_RECEIPT_DOCUMENT_REUSED. Không có số → vẫn lưu, phiếu gắn cờ `documentNoMissing`.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  supplier_document_no?: string;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
   @MaxLength(500)
   note?: string;
 
-  @ApiPropertyOptional({ description: 'Bỏ qua kiểm tra sức chứa ô', example: false })
+  @ApiPropertyOptional({
+    description: '06/12/2026 — nhập vào ô LẤY HÀNG trong khi khu dự trữ còn cùng mã → 409 WH_RESERVE_HAS_SAME_SKU; gửi true khi đúng là hàng MỚI từ NCC (không phải bổ sung từ khu dự trữ).',
+    example: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  confirm_new_stock?: boolean;
+
+  @ApiPropertyOptional({ description: 'Xác nhận xếp vượt sức chứa ô (chỉ hàng mềm, tối đa +30%)', example: false })
   @IsOptional()
   @IsBoolean()
   force?: boolean;
@@ -105,16 +170,51 @@ export class CreateStockReceiptDto {
   @IsReceiptPhotoUrls()
   document_photo_urls?: string[];
 
+  @ApiPropertyOptional({
+    description:
+      '07/12/2026 (10.4 b) — `details.ocrAttemptId` của lỗi POST /receipt-ocr (503 / 502 / 422). Khi công tắc "bắt buộc thử đọc AI" bật và không có `ocr_scan_id`: ' +
+      'phải gửi mã này (đúng người đã bấm đọc, đúng ảnh, trong 30 phút) — thiếu → 400 WH_RECEIPT_OCR_REQUIRED, sai → 400 WH_RECEIPT_OCR_ATTEMPT_INVALID. Phiếu gắn cờ `aiUnverified`.',
+  })
+  @IsOptional()
+  @IsMongoId({ message: 'ocr_attempt_id phải là ObjectId hợp lệ' })
+  ocr_attempt_id?: string;
+
+  @ApiPropertyOptional({
+    enum: Object.keys(DOCUMENT_NO_MISMATCH_REASONS),
+    description: '07/12/2026 (10.4 a) — BẮT BUỘC khi số phiếu gõ khác số AI đọc (và cả 2 số chưa từng nhập). Thiếu → 400 WH_DOCUMENT_NO_MISMATCH_REASON_REQUIRED. `other` thì ghi `document_no_mismatch_reason_note`.',
+    example: 'ai_misread_document_no',
+  })
+  @IsOptional()
+  @IsIn(Object.keys(DOCUMENT_NO_MISMATCH_REASONS), { message: `document_no_mismatch_reason_code chỉ nhận: ${Object.keys(DOCUMENT_NO_MISMATCH_REASONS).join(', ')}` })
+  @OtherNeedsMeaningfulNote('document_no_mismatch_reason_note')
+  document_no_mismatch_reason_code?: DocumentNoMismatchReasonCode;
+
+  @ApiPropertyOptional({ description: 'Ghi chú lý do số phiếu khác ảnh — bắt buộc khi chọn `other`.' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  document_no_mismatch_reason_note?: string;
+
   @ApiPropertyOptional({ description: '11/11/2026 — `scanId` của POST /receipt-ocr. Bỏ trống (OCR lỗi / không đọc) → phiếu "chưa đối chiếu".' })
   @IsOptional()
   @IsMongoId({ message: 'ocr_scan_id phải là ObjectId hợp lệ' })
   ocr_scan_id?: string;
 
-  @ApiPropertyOptional({ description: 'AOFP-328 — BẮT BUỘC khi phiếu chỉ khớp một phần: phiếu NCC có dòng chưa gắn, hoặc dòng nhập không gắn dòng phiếu. Thiếu → 400 WH_RECEIPT_PARTIAL_REASON_REQUIRED.', example: 'NCC giao thiếu 1 mã, giao bù tuần sau' })
+  @ApiPropertyOptional({
+    enum: Object.keys(PARTIAL_REASONS),
+    description: '07/12/2026 (10.5) — BẮT BUỘC khi phiếu chỉ khớp một phần (phiếu NCC có dòng chưa gắn, hoặc dòng nhập không gắn dòng phiếu). Thiếu → 400 WH_RECEIPT_PARTIAL_REASON_REQUIRED. `other` thì phải ghi `partial_reason_note`.',
+    example: 'supplier_missing_item',
+  })
+  @IsOptional()
+  @IsIn(Object.keys(PARTIAL_REASONS), { message: `partial_reason_code chỉ nhận: ${Object.keys(PARTIAL_REASONS).join(', ')}` })
+  @OtherNeedsMeaningfulNote('partial_reason_note')
+  partial_reason_code?: PartialReasonCode;
+
+  @ApiPropertyOptional({ description: 'Ghi chú phiếu khớp một phần — bắt buộc khi chọn `other`.', example: 'NCC giao bù 1 mã vào tuần sau' })
   @IsOptional()
   @IsString()
   @MaxLength(300)
-  partial_reason?: string;
+  partial_reason_note?: string;
 
   @ApiPropertyOptional({ description: 'AOFP-328 — mã thao tác do app sinh (UUID). Gửi lại cùng mã → trả phiếu cũ, tồn không cộng lần 2.', example: '0b6f7c1e-3a5d-4c1e-9a52-7d1f0c2b9e11' })
   @IsOptional()
@@ -165,4 +265,9 @@ export class ListStockReceiptsQueryDto {
   @IsOptional()
   @IsIn(OCR_STATUSES)
   ocr_status?: OcrStatus;
+
+  @ApiPropertyOptional({ enum: ['true'], description: '06/12/2026 — true = chỉ phiếu cần xem lại (thiếu số phiếu NCC, số phiếu khác ảnh, hoặc xếp vượt sức chứa)' })
+  @IsOptional()
+  @IsIn(['true'])
+  flagged?: 'true';
 }

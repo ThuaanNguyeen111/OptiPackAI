@@ -1,12 +1,13 @@
 import { uploadProofPhotos } from '../../api/proof-photos.api'
 import { ProofPhotoPicker } from '../proof/ProofPhotoPicker'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Alert } from '../ui/Alert'
 import { Button } from '../ui/Button'
 import { Card } from '../ui/Card'
 import { Checkbox, Radio } from '../ui/Choice'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { Input, NumberInput } from '../ui/Input'
+import { BinGridPicker, type BinGridOption } from '../ui/BinGridPicker'
 import { Select } from '../ui/Select'
 import { LoadingSkeleton } from '../ui/Spinner'
 import { Tabs, TabsList, TabsTrigger } from '../ui/Tabs'
@@ -23,10 +24,16 @@ import {
 import { listShipments, receiveReturnedShipment } from '../../api/shipments.api'
 import { GroupSealPhotos } from './GroupSealPhotos'
 import type { Shipment } from '../../types/shipments'
-import { listWarehouseBinLocations } from '../../api/warehouse.api'
+import { listSkuBinAssignments, listWarehouseBinLocations, listWarehouseZones } from '../../api/warehouse.api'
+import { toBinGridOptions } from '../../lib/bin-grid-options'
 import { formatApiError, getApiErrorCode, getApiErrorDetailList } from '../../lib/api'
 import { describeBinPlacementBlock } from '../../lib/bin-placement'
-import type { BinLocationRecord, WarehouseRecord } from '../../types/warehouse-admin'
+import type {
+  BinLocationRecord,
+  SkuBinAssignmentRecord,
+  WarehouseRecord,
+  WarehouseZoneRecord,
+} from '../../types/warehouse-admin'
 import {
   RETURN_STATUS_LABELS,
   RETURN_TYPE_LABELS,
@@ -75,6 +82,8 @@ export function WarehouseReturnsPanel({
   const [returning, setReturning] = useState<Shipment[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [bins, setBins] = useState<BinLocationRecord[]>([])
+  const [zones, setZones] = useState<WarehouseZoneRecord[]>([])
+  const [assignments, setAssignments] = useState<SkuBinAssignmentRecord[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   /** (13/11/2026) Ảnh tình trạng hàng hoàn, chưa tải lên. */
@@ -135,12 +144,22 @@ export function WarehouseReturnsPanel({
   useEffect(() => {
     if (!warehouseId) return
     let cancelled = false
-    void listWarehouseBinLocations(warehouseId)
-      .then((rows) => {
-        if (!cancelled) setBins(rows.filter((row) => row.isActive))
+    void Promise.all([
+      listWarehouseBinLocations(warehouseId),
+      listWarehouseZones(warehouseId),
+      listSkuBinAssignments(warehouseId),
+    ])
+      .then(([binRows, zoneRows, assignmentRows]) => {
+        if (cancelled) return
+        setBins(binRows.filter((row) => row.isActive))
+        setZones(zoneRows.filter((row) => row.isActive))
+        setAssignments(assignmentRows)
       })
       .catch(() => {
-        if (!cancelled) setBins([])
+        if (cancelled) return
+        setBins([])
+        setZones([])
+        setAssignments([])
       })
     return () => {
       cancelled = true
@@ -149,7 +168,10 @@ export function WarehouseReturnsPanel({
 
   const slips = mode === 'received' ? receivedSlips : receiptSlips
   const selected = slips.find((row) => row.id === selectedId) ?? null
-  const visibleBins = warehouseId ? bins : []
+  const binOptions = useMemo(
+    () => (warehouseId ? toBinGridOptions(bins, zones, assignments) : []),
+    [warehouseId, bins, zones, assignments],
+  )
 
   async function onReceive(): Promise<void> {
     if (!selected) return
@@ -372,7 +394,7 @@ export function WarehouseReturnsPanel({
                 key={`${line.returnId}-${String(line.lineIndex)}`}
                 vi={vi}
                 line={line}
-                bins={visibleBins}
+                bins={binOptions}
                 busy={busy}
                 onResolve={onResolve}
               />
@@ -451,7 +473,7 @@ export function WarehouseReturnsPanel({
                     key={`${selected.id}:${String(selected.version)}`}
                     vi={vi}
                     items={selected.items}
-                    bins={visibleBins}
+                    bins={binOptions}
                     busy={busy}
                     onError={setError}
                     onSubmit={onInspect}
@@ -485,7 +507,7 @@ function InspectForm({
 }: {
   vi: boolean
   items: ReturnRequest['items']
-  bins: BinLocationRecord[]
+  bins: BinGridOption[]
   busy: boolean
   onError: (message: string) => void
   onSubmit: (drafts: InspectDraft[], packaging?: PackagingInspectInput[]) => Promise<void>
@@ -525,16 +547,22 @@ function InspectForm({
             ]}
           />
           {line.result === 'restock' ? (
-            <Select
+            <BinGridPicker
               aria-label={`${vi ? 'Ô nhập lại' : 'Restock bin'} ${line.sellerSku}`}
               placeholder={vi ? 'Chọn ô' : 'Bin'}
+              title={vi ? 'Chọn ô kệ' : 'Choose a bin'}
+              confirmLabel={vi ? 'Xác nhận' : 'Confirm'}
+              searchPlaceholder={vi ? 'Tìm mã kệ hoặc SKU' : 'Search bin code or SKU'}
+              emptyText={vi ? 'Không có ô khớp.' : 'No matching bin.'}
+              closeLabel={vi ? 'Đóng' : 'Close'}
+              vi={vi}
               value={line.binLocationId}
               onChange={(value) =>
                 setDrafts((current) =>
                   current.map((row, i) => (i === index ? { ...row, binLocationId: value } : row)),
                 )
               }
-              options={bins.map((bin) => ({ value: bin.id, label: bin.binCode }))}
+              bins={bins}
             />
           ) : (
             <span />
@@ -633,7 +661,7 @@ function QuarantineRow({
 }: {
   vi: boolean
   line: QuarantineLine
-  bins: BinLocationRecord[]
+  bins: BinGridOption[]
   busy: boolean
   onResolve: (
     line: QuarantineLine,
@@ -647,14 +675,19 @@ function QuarantineRow({
       <span className="font-mono font-semibold">{displayRef(line.rmaCode)}</span>
       <span className="font-mono">{line.sellerSku}</span>
       <span>× {line.quantity}</span>
-      <Select
+      <BinGridPicker
         aria-label={`${vi ? 'Ô nhập lại' : 'Restock bin'} ${line.sellerSku}`}
         placeholder={vi ? 'Ô nhập lại' : 'Restock bin'}
-        controlSize="sm"
+        title={vi ? 'Chọn ô kệ' : 'Choose a bin'}
+        confirmLabel={vi ? 'Xác nhận' : 'Confirm'}
+        searchPlaceholder={vi ? 'Tìm mã kệ hoặc SKU' : 'Search bin code or SKU'}
+        emptyText={vi ? 'Không có ô khớp.' : 'No matching bin.'}
+        closeLabel={vi ? 'Đóng' : 'Close'}
+        vi={vi}
         className="w-44"
         value={binLocationId}
         onChange={setBinLocationId}
-        options={bins.map((bin) => ({ value: bin.id, label: bin.binCode }))}
+        bins={bins}
       />
       <Button size="sm" disabled={busy} onClick={() => void onResolve(line, 'restock', binLocationId)}>
         {vi ? 'Nhập lại' : 'Restock'}

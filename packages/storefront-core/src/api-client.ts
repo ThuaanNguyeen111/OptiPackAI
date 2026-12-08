@@ -60,9 +60,28 @@ export function hideAdminCategory(id: string) {
 export function deleteAdminProduct(id: string) {
   return request<{ message: string }>(`/storefront/admin/products/${encodeURIComponent(id)}`, { method: 'DELETE' })
 }
+/** Thu ảnh sản phẩm về ≤ 1600 px trước khi gửi. PNG/WebP giữ nền trong suốt. Không thu được thì gửi file gốc. */
+async function shrinkImage(file: File): Promise<File> {
+  if (file.size <= 400 * 1024) return file
+  try {
+    const bitmap = await createImageBitmap(file)
+    const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.round(bitmap.width * scale)
+    canvas.height = Math.round(bitmap.height * scale)
+    canvas.getContext('2d')?.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+    bitmap.close()
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, file.type === 'image/jpeg' ? 'image/jpeg' : 'image/webp', 0.85))
+    // API so kiểu khai báo với nội dung: dùng đúng kiểu trình duyệt xuất ra (Safari không xuất WebP).
+    return blob && blob.size < file.size ? new File([blob], file.name, { type: blob.type }) : file
+  } catch {
+    return file
+  }
+}
+
 export async function uploadAdminImage(file: File) {
   const form = new FormData()
-  form.append('file', file)
+  form.append('file', await shrinkImage(file))
   const result = await request<{ url: string }>('/storefront/admin/images', { method: 'POST', body: form })
   // Lưu đường dẫn tương đối: DB dùng chung giữa máy dev và production, link tuyệt đối localhost sẽ hỏng trên web thật.
   // next.config.ts chuyển /storefront/images/* sang API.

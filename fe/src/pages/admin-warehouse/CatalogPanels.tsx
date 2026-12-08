@@ -51,10 +51,11 @@ import {
   TableHeader,
   TableRow,
 } from '../../components/ui/Table'
-import { formatApiError, getApiErrorCode } from '../../lib/api'
+import { ApiError, formatApiError, getApiErrorCode } from '../../lib/api'
 import { useConfirm } from '../../components/ui/use-confirm'
 import { formatDimsCm, formatKg } from '../../utils/units'
 import type { CategoryRecord } from '../../types/warehouse-admin'
+import { RetireSkuDialog } from './RetireSkuDialog'
 
 // eslint-disable-next-line no-restricted-syntax -- giá trị mặc định của ô chọn màu sản phẩm (dữ liệu)
 const DEFAULT_SWATCH = '#000000'
@@ -727,7 +728,7 @@ function MasterSkuDetail({
           onChange={setLinkKey}
           options={unmapped.map((row) => ({
             value: `${row.platform}|${row.shop_id}|${row.seller_sku}`,
-            label: `${row.seller_sku} · ${row.shop_id}`,
+            label: `${sellerPlatformLabel(row.platform)} · ${row.seller_sku} · ${row.shop_id}`,
           }))}
         />
         <Button
@@ -782,6 +783,7 @@ function MasterSkuDetail({
         <Input
           type="number"
           min={0}
+          max={100}
           step="0.01"
           value={editWeight}
           onChange={(e) => setEditWeight(e.target.value)}
@@ -893,10 +895,6 @@ const FOLDABLE_CATEGORIES = new Set([
 const PLATFORM_NAMES: Record<string, string> = { lazada: 'Lazada', aurelle: 'AURELLE', chophien: 'Chợ Phiên', tiki: 'Tiki', tiktok: 'TikTok' }
 
 /** "Lazada · AURELLE" — mỗi sàn một lần dù có nhiều dòng sàn. */
-function platformNames(row: ProductMasterRow): string {
-  return [...new Set((row.platforms ?? []).map((p) => PLATFORM_NAMES[p.platform] ?? p.platform))].join(' · ')
-}
-
 function marketplaceOffSale(status: string | null): boolean {
   if (!status) return false
   const normalized = status.trim().toLowerCase()
@@ -1053,11 +1051,14 @@ function PackagingProfileForm({
   vi,
   row,
   busy,
+  unusual,
   onSave,
 }: {
   vi: boolean
   row: ProductMasterRow | null
   busy: boolean
+  /** Ô BE báo bất thường (length_cm, width_cm, height_cm, weight_kg). */
+  unusual: string[]
   /** Trả SKU đã lưu khi form cần ở lại hiện kết quả (độ dày tự tính / cảnh báo); null = đã đóng. */
   onSave: (input: ConfirmPackagingProfileInput) => Promise<ProductMasterRow | null>
 }) {
@@ -1081,6 +1082,7 @@ function PackagingProfileForm({
   const garment = canFold
 
   if (!row) return null
+  const flag = (field: string) => (unusual.includes(field) ? (vi ? 'Bất thường, kiểm lại' : 'Unusual, check') : undefined)
 
   return (
     <form
@@ -1125,18 +1127,19 @@ function PackagingProfileForm({
         {vi ? `Số đo sau gấp/bọc của ${row.sellerSku}` : `Folded size of ${row.sellerSku}`}
       </p>
       <Input
-label={vi ? 'Dài (cm)' : 'Length (cm)'} value={lengthCm} onChange={(e) => setLengthCm(e.target.value)} inputMode="decimal" />
+label={vi ? 'Dài (cm)' : 'Length (cm)'} error={flag('length_cm')} value={lengthCm} onChange={(e) => setLengthCm(e.target.value)} inputMode="decimal" />
       <Input
-label={vi ? 'Rộng (cm)' : 'Width (cm)'} value={widthCm} onChange={(e) => setWidthCm(e.target.value)} inputMode="decimal" />
+label={vi ? 'Rộng (cm)' : 'Width (cm)'} error={flag('width_cm')} value={widthCm} onChange={(e) => setWidthCm(e.target.value)} inputMode="decimal" />
       <Input
 label={garment ? (vi ? 'Cao / độ dày (cm, tuỳ chọn)' : 'Height / thickness (cm, optional)') : vi ? 'Cao (cm)' : 'Height (cm)'}
+          error={flag('height_cm')}
           value={heightCm}
           onChange={(e) => setHeightCm(e.target.value)}
           inputMode="decimal"
           placeholder={garment ? (vi ? 'Để trống để tự tính từ GSM' : 'Leave blank to derive from GSM') : undefined}
         />
       <Input
-label={vi ? 'Nặng (kg)' : 'Weight (kg)'} value={weightKg} onChange={(e) => setWeightKg(e.target.value)} inputMode="decimal" />
+label={vi ? 'Nặng (kg)' : 'Weight (kg)'} error={flag('weight_kg')} value={weightKg} onChange={(e) => setWeightKg(e.target.value)} inputMode="decimal" />
       <Select
         label={vi ? 'Loại hàng' : 'Category'}
         wrapperClassName="sm:col-span-2"
@@ -1249,6 +1252,14 @@ wrapperClassName="sm:col-span-2" value={zipBag} onChange={(e) => setZipBag(e.tar
   )
 }
 
+function sellerPlatformLabel(platform: string): string {
+  if (platform === 'lazada') return 'Lazada'
+  if (platform === 'aurelle') return 'AURELLE'
+  if (platform === 'tiki') return 'Tiki'
+  if (platform === 'tiktok') return 'TikTok Shop'
+  return platform
+}
+
 export function LinkSkuTab({
   vi,
   onNotice,
@@ -1257,13 +1268,13 @@ export function LinkSkuTab({
   onNotice: (message: string) => void
 }) {
   const { confirm, confirmDialog } = useConfirm()
-  const [shopId, setShopId] = useState('')
-  const [full, setFull] = useState(false)
   const [pending, setPending] = useState<UnmappedSellerSku[]>([])
   const [masters, setMasters] = useState<MasterSkuRecord[]>([])
   const [targetByKey, setTargetByKey] = useState<Record<string, string>>({})
   const [products, setProducts] = useState<ProductMasterRow[]>([])
   const [measuringId, setMeasuringId] = useState<string | null>(null)
+  const [unusual, setUnusual] = useState<string[]>([])
+  const [retiring, setRetiring] = useState<ProductMasterRow | null>(null)
   const [detailId, setDetailId] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [profileStatus, setProfileStatus] = useState<'' | 'needs_measurement' | 'ready'>('')
@@ -1291,7 +1302,6 @@ export function LinkSkuTab({
       listUnmappedSellerSkus(),
       listMasterSkus({ limit: 100 }),
       listProductMaster({
-        shopId: shopId.trim() || undefined,
         search: query.trim() || undefined,
         status: profileStatus || undefined,
         includeRetired,
@@ -1331,7 +1341,6 @@ export function LinkSkuTab({
     let cancelled = false
     const handle = window.setTimeout(() => {
       void listProductMaster({
-        shopId: shopId.trim() || undefined,
         search: query.trim() || undefined,
         status: profileStatus || undefined,
         includeRetired,
@@ -1347,44 +1356,41 @@ export function LinkSkuTab({
       cancelled = true
       window.clearTimeout(handle)
     }
-  }, [query, profileStatus, includeRetired, shopId])
+  }, [query, profileStatus, includeRetired])
+
+  function syncCatalog() {
+    setBusy(true)
+    setError(null)
+    void syncProductCatalog()
+      .then(async (results) => {
+        const failed = results.find((row) => !row.ok)
+        if (failed) {
+          setError(failed.error || (vi ? 'Đồng bộ thất bại.' : 'Sync failed.'))
+        } else {
+          const synced = results.reduce((sum, row) => sum + row.synced, 0)
+          onNotice(vi ? `Đã đồng bộ ${synced} SKU.` : `Synced ${synced} SKUs.`)
+        }
+        await reload()
+      })
+      .catch((err: unknown) => setError(formatApiError(err)))
+      .finally(() => setBusy(false))
+  }
 
   return (
     <div className="space-y-4">
-      <form
-        className="flex flex-wrap items-end gap-2"
-        onSubmit={(e) => {
-          e.preventDefault()
-          setBusy(true)
-          setError(null)
-          void syncProductCatalog({ shopId: shopId.trim() || undefined, full })
-            .then(async (results) => {
-              const failed = results.find((row) => !row.ok)
-              if (failed) {
-                setError(failed.error || (vi ? 'Đồng bộ shop thất bại.' : 'Shop sync failed.'))
-              } else {
-                const synced = results.reduce((sum, row) => sum + row.synced, 0)
-                onNotice(vi ? `Đã đồng bộ ${synced} SKU.` : `Synced ${synced} SKUs.`)
-              }
-              await reload()
-            })
-            .catch((err: unknown) => setError(formatApiError(err)))
-            .finally(() => setBusy(false))
-        }}
-      >
-        <Input
-label={vi ? 'Shop ID (trống = mọi shop)' : 'Shop ID (blank = all shops)'} value={shopId} onChange={(e) => setShopId(e.target.value)} placeholder="201171264532" />
-        <div className="flex h-9 items-center">
-          <Checkbox
-            label={vi ? 'Toàn bộ catalog' : 'Full catalog'}
-            checked={full}
-            onChange={(e) => setFull(e.target.checked)}
+      <div className="flex items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <Input
+            aria-label={vi ? 'Tìm SKU' : 'Search SKU'}
+            placeholder={vi ? 'Tìm SKU' : 'Search SKU'}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
           />
         </div>
-        <Button type="submit" loading={busy}>
-          {vi ? 'Đồng bộ sản phẩm từ Lazada' : 'Sync products from Lazada'}
+        <Button type="button" className="shrink-0" loading={busy} onClick={syncCatalog}>
+          {vi ? 'Đồng bộ catalog từ sàn' : 'Sync catalog from marketplaces'}
         </Button>
-      </form>
+      </div>
       <PanelError message={error} />
       {pending.length > 0 ? (
         <div className="rounded-lg border border-warning/40 bg-warning-soft px-3 py-2 text-xs text-warning">
@@ -1393,14 +1399,11 @@ label={vi ? 'Shop ID (trống = mọi shop)' : 'Shop ID (blank = all shops)'} va
             : `${pending.length} seller SKUs are not mapped to an internal SKU.`}
         </div>
       ) : null}
-      <Input
-        placeholder={vi ? 'Lọc SKU chưa nối' : 'Filter unmapped SKUs'}
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-      />
+      {filtered.length > 0 ? (
       <Table>
         <TableHeader>
           <TableRow>
+            <TableHead>{vi ? 'Sàn' : 'Platform'}</TableHead>
             <TableHead>SKU sàn</TableHead>
             <TableHead>Shop</TableHead>
             <TableHead>{vi ? 'Nối vào' : 'Map to'}</TableHead>
@@ -1411,10 +1414,9 @@ label={vi ? 'Shop ID (trống = mọi shop)' : 'Shop ID (blank = all shops)'} va
             const key = `${row.platform}|${row.shop_id}|${row.seller_sku}`
             return (
               <TableRow key={key}>
+                <TableCell className="text-xs text-ink">{sellerPlatformLabel(row.platform)}</TableCell>
                 <TableCell className="font-medium text-ink">{row.seller_sku}</TableCell>
-                <TableCell className="text-xs text-ink-muted">
-                  {row.platform} · {row.shop_id}
-                </TableCell>
+                <TableCell className="text-xs text-ink-muted">{row.shop_id}</TableCell>
                 <TableCell>
                   <div className="flex gap-1">
                     <Select
@@ -1451,6 +1453,7 @@ label={vi ? 'Shop ID (trống = mọi shop)' : 'Shop ID (blank = all shops)'} va
           })}
         </TableBody>
       </Table>
+      ) : null}
       <form
         className="flex flex-wrap items-center gap-2"
         onSubmit={(e) => {
@@ -1461,11 +1464,6 @@ label={vi ? 'Shop ID (trống = mọi shop)' : 'Shop ID (blank = all shops)'} va
             .finally(() => setBusy(false))
         }}
       >
-        <Input
-          placeholder={vi ? 'Tìm SKU catalog' : 'Search catalog SKU'}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
         <Select
           aria-label={vi ? 'Lọc theo hồ sơ' : 'Filter by profile'}
           className="w-44"
@@ -1494,67 +1492,69 @@ label={vi ? 'Shop ID (trống = mọi shop)' : 'Shop ID (blank = all shops)'} va
           ? 'Hồ sơ đóng gói. Số đo kho xác nhận mới dùng được khi đóng gói. Số sàn chỉ để tham khảo.'
           : 'Packaging profiles. Only warehouse-confirmed sizes are used when packing.'}
       </p>
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>SKU</TableHead>
-            <TableHead>{vi ? 'Hồ sơ' : 'Profile'}</TableHead>
-            <TableHead>cm</TableHead>
-            <TableHead>kg</TableHead>
-            <TableHead />
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {visibleProducts.length === 0 ? (
-            <TableRow>
-              <TableCell colSpan={5} className="text-xs text-ink-muted">
-                {vi ? 'Không có SKU catalog khớp.' : 'No matching catalog SKUs.'}
-              </TableCell>
-            </TableRow>
-          ) : null}
-          {visibleProducts.map((row) => (
-            <TableRow key={row.id}>
-              <TableCell className="font-medium text-ink">
-                <span className="inline-flex flex-wrap items-center gap-1">
-                  {row.sellerSku}
-                  {row.platforms?.length ? (
-                    <span className="rounded border border-line px-1.5 py-0.5 text-xs font-normal text-ink-muted">
-                      {platformNames(row)}
-                    </span>
-                  ) : null}
-                  {marketplaceOffSale(row.marketplaceStatus) ? (
-                    <span className="rounded bg-warning/15 px-1.5 py-0.5 text-xs text-ink">
-                      {vi ? 'Sàn ngừng bán' : 'Off sale'}
-                    </span>
-                  ) : null}
-                  {row.retired ? (
-                    <span className="rounded bg-surface-alt px-1.5 py-0.5 text-xs text-ink-muted">
-                      {vi ? 'Ngừng dùng' : 'Retired'}
-                    </span>
-                  ) : null}
-                </span>
-              </TableCell>
-              <TableCell>
-                <Badge tone={row.packagingProfileStatus === 'ready' ? 'primary' : 'warning'}>
-                  {row.packagingProfileStatus === 'ready'
-                    ? vi
-                      ? 'Đã đo'
-                      : 'Ready'
-                    : vi
-                      ? 'Chưa đo'
-                      : 'Needs measure'}
-                </Badge>
-              </TableCell>
-              <TableCell className="text-xs">
-                {row.lengthCm == null
+      <div className="grid w-full grid-cols-[max-content_1fr_max-content_1fr_max-content_1fr_max-content_1fr_max-content] overflow-x-auto">
+        <div className="col-span-full grid grid-cols-subgrid items-center border-b border-line bg-surface-alt text-xs font-medium whitespace-nowrap text-ink-muted">
+          <div className="flex h-9 items-center px-4">SKU</div>
+          <div className="min-w-6" />
+          <div className="flex h-9 items-center px-4">{vi ? 'Hồ sơ' : 'Profile'}</div>
+          <div className="min-w-6" />
+          <div className="flex h-9 items-center px-4">{vi ? 'Kích thước' : 'Size'}</div>
+          <div className="min-w-6" />
+          <div className="flex h-9 items-center px-4">{vi ? 'Cân nặng' : 'Weight'}</div>
+          <div className="min-w-6" />
+          <div className="h-9 px-4" />
+        </div>
+        {visibleProducts.length === 0 ? (
+          <div className="col-span-full px-4 py-3 text-xs text-ink-muted">
+            {vi ? 'Không có SKU catalog khớp.' : 'No matching catalog SKUs.'}
+          </div>
+        ) : null}
+        {visibleProducts.map((row) => (
+          <div
+            key={row.id}
+            className="col-span-full grid grid-cols-subgrid items-center border-b border-line whitespace-nowrap hover:bg-surface-alt"
+          >
+            <div className="flex h-11 items-center px-4 font-medium text-ink">
+              <span className="inline-flex items-center gap-1">
+                {row.sellerSku}
+                {marketplaceOffSale(row.marketplaceStatus) ? (
+                  <span className="rounded bg-warning/15 px-1.5 py-0.5 text-xs text-ink">
+                    {vi ? 'Sàn ngừng bán' : 'Off sale'}
+                  </span>
+                ) : null}
+                {row.retired ? (
+                  <span className="rounded bg-surface-alt px-1.5 py-0.5 text-xs text-ink-muted">
+                    {vi ? 'Ngừng dùng' : 'Retired'}
+                  </span>
+                ) : null}
+              </span>
+            </div>
+            <div className="min-w-6" />
+            <div className="flex h-11 items-center px-4">
+              <Badge tone={row.packagingProfileStatus === 'ready' ? 'primary' : 'warning'}>
+                {row.packagingProfileStatus === 'ready'
                   ? vi
-                    ? 'Chưa có kích thước'
-                    : 'No size'
-                  : formatDimsCm(row.lengthCm, row.widthCm ?? 0, row.heightCm ?? 0)}
-              </TableCell>
-              <TableCell>{row.weightKg != null ? formatKg(row.weightKg) : '—'}</TableCell>
-              <TableCell>
-                <div className="flex flex-wrap gap-2">
+                    ? 'Đã đo'
+                    : 'Ready'
+                  : vi
+                    ? 'Chưa đo'
+                    : 'Needs measure'}
+              </Badge>
+            </div>
+            <div className="min-w-6" />
+            <div className="flex h-11 items-center px-4 text-xs text-ink">
+              {row.lengthCm == null
+                ? vi
+                  ? 'Chưa có kích thước'
+                  : 'No size'
+                : formatDimsCm(row.lengthCm, row.widthCm ?? 0, row.heightCm ?? 0)}
+            </div>
+            <div className="min-w-6" />
+            <div className="flex h-11 items-center px-4 text-ink">
+              {row.weightKg != null ? formatKg(row.weightKg) : '—'}
+            </div>
+            <div className="min-w-6" />
+            <div className="flex h-11 items-center gap-8 px-4">
                   <Button variant="link" size="sm" onClick={() => setDetailId(row.id)}>
                     {vi ? 'Chi tiết' : 'Details'}
                   </Button>
@@ -1587,17 +1587,15 @@ label={vi ? 'Shop ID (trống = mọi shop)' : 'Shop ID (blank = all shops)'} va
                       size="sm"
                       className="text-danger"
                       onClick={async () => {
+                        if ((row.platforms?.length ?? 0) > 1) {
+                          setRetiring(row)
+                          return
+                        }
                         const ok = await confirm({
                           title: vi ? 'Ngừng dùng SKU' : 'Retire SKU',
-                          message:
-                            (vi
-                              ? `Ngừng dùng SKU ${row.sellerSku}? SKU biến mất khỏi danh sách gán ô và đẩy tồn.`
-                              : `Retire ${row.sellerSku}? It leaves the assign list and stock push.`) +
-                            ((row.platforms?.length ?? 0) > 1
-                              ? vi
-                                ? ` Áp dụng cho mọi sàn: ${platformNames(row)}.`
-                                : ` Applies to every platform: ${platformNames(row)}.`
-                              : ''),
+                          message: vi
+                            ? `Ngừng dùng SKU ${row.sellerSku}? SKU biến mất khỏi danh sách gán ô và đẩy tồn.`
+                            : `Retire ${row.sellerSku}? It leaves the assign list and stock push.`,
                           confirmLabel: vi ? 'Ngừng dùng' : 'Retire',
                           cancelLabel: vi ? 'Hủy' : 'Cancel',
                           danger: true,
@@ -1615,23 +1613,39 @@ label={vi ? 'Shop ID (trống = mọi shop)' : 'Shop ID (blank = all shops)'} va
                       {vi ? 'Ngừng dùng' : 'Retire'}
                     </Button>
                   )}
-                </div>
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+            </div>
+          </div>
+        ))}
+      </div>
       {measuringId ? (
         <PackagingProfileForm
           key={measuringId}
           vi={vi}
           row={products.find((row) => row.id === measuringId) ?? null}
           busy={busy}
+          unusual={unusual}
           onSave={async (input) => {
             setBusy(true)
             setError(null)
+            setUnusual([])
             try {
-              const saved = await confirmPackagingProfile(measuringId, input)
+              let saved: ProductMasterRow
+              try {
+                saved = await confirmPackagingProfile(measuringId, input)
+              } catch (err: unknown) {
+                if (getApiErrorCode(err) !== 'PM_UNUSUAL_MEASUREMENT') throw err
+                const exceeded = err instanceof ApiError ? err.details?.exceeded : null
+                setUnusual(Array.isArray(exceeded) ? exceeded.filter((f): f is string => typeof f === 'string') : [])
+                const ok = await confirm({
+                  title: vi ? 'Số đo bất thường' : 'Unusual measurement',
+                  message: formatApiError(err).replace(/\s*Nếu đúng, gửi lại.*$/, ''),
+                  confirmLabel: vi ? 'Đúng, lưu' : 'Correct, save',
+                  cancelLabel: vi ? 'Sửa lại' : 'Fix it',
+                })
+                if (!ok) return null
+                setUnusual([])
+                saved = await confirmPackagingProfile(measuringId, { ...input, confirm_unusual_size: true })
+              }
               // AOFP-318 — độ dày do BE tự tính hoặc có cảnh báo: giữ form mở để kho thấy kết quả.
               const showResult = saved.warnings.length > 0 || input.height_cm === undefined
               setProducts((current) => current.map((row) => (row.id === saved.id ? saved : row)))
@@ -1658,6 +1672,31 @@ label={vi ? 'Shop ID (trống = mọi shop)' : 'Shop ID (blank = all shops)'} va
             } finally {
               setBusy(false)
             }
+          }}
+        />
+      ) : null}
+      {retiring ? (
+        <RetireSkuDialog
+          vi={vi}
+          sku={retiring.sellerSku}
+          platforms={(retiring.platforms ?? []).map((p) => ({ id: p.id, name: PLATFORM_NAMES[p.platform] ?? p.platform }))}
+          onClose={() => setRetiring(null)}
+          onConfirm={(only) => {
+            const row = retiring
+            setRetiring(null)
+            setBusy(true)
+            setError(null)
+            void retireProductMaster(only?.id ?? row.id, true, only !== null)
+              .then(() => reload())
+              .then(() =>
+                onNotice(
+                  only
+                    ? vi ? `Đã ngừng dùng SKU ở ${only.name}.` : `Retired on ${only.name}.`
+                    : vi ? 'Đã ngừng dùng SKU.' : 'SKU retired.',
+                ),
+              )
+              .catch((err: unknown) => setError(formatApiError(err)))
+              .finally(() => setBusy(false))
           }}
         />
       ) : null}
@@ -1731,11 +1770,6 @@ export function ReconcileTab({
         >
           {vi ? 'Đồng bộ tồn' : 'Sync stock'}
         </Button>
-        <span className="text-xs text-ink-muted">
-          {vi
-            ? 'Gắn nhãn và gộp các liên kết đã nối. Bấm lại nhiều lần vẫn an toàn.'
-            : 'Tags and merges mapped stock. Safe to run again.'}
-        </span>
       </div>
       <PanelError message={error} />
       <StockTable vi={vi} title={vi ? 'Chưa nối' : 'Not mapped'} rows={notMapped} />

@@ -1,5 +1,5 @@
 /// Hàng đợi đóng gói — cột "Hàng đợi" của trang Đóng gói trên web (`PackagingWorkbench.tsx`):
-/// 6 tab, tìm mã đơn, phạm vi "Việc của tôi / Tất cả", phân trang 10 dòng.
+/// Tìm mã đơn, phạm vi "Việc của tôi / Tất cả", phân trang 10 dòng.
 library;
 
 import 'dart:async';
@@ -100,27 +100,28 @@ class _PackingQueueScreenState extends ConsumerState<PackingQueueScreen> {
       } else {
         rows = await _api.listGroups();
       }
-      var summaries = <String, Map<String, dynamic>>{};
-      var withInfo = rows;
-      try {
-        final res = await _api.summaries([for (final r in rows) pickString(r, ['id'])]);
-        summaries = res.plans;
-        withInfo = [
-          for (final r in rows) {...r, 'queueInfo': ?res.groups[pickString(r, ['id'])]},
-        ];
-      } on ApiException {
-        // Không có tóm tắt thì chỉ thiếu số kiện trên thẻ.
-      }
       if (!mounted || request != _request) return;
       setState(() {
-        _all = withInfo;
-        _summaries = summaries;
+        _all = rows;
+        _summaries = const {};
         _loading = false;
         if (!_tabChosen) {
           _tab = initialTab(rows);
           _tabChosen = true;
         }
       });
+      try {
+        final res = await _api.summaries([for (final r in rows) pickString(r, ['id'])]);
+        if (!mounted || request != _request) return;
+        setState(() {
+          _summaries = res.plans;
+          _all = [
+            for (final r in rows) {...r, 'queueInfo': ?res.groups[pickString(r, ['id'])]},
+          ];
+        });
+      } on ApiException {
+        // Tóm tắt chỉ bổ sung thông tin cho thẻ hàng đợi.
+      }
     } catch (e) {
       if (!mounted || request != _request) return;
       setState(() {
@@ -191,7 +192,7 @@ class _PackingQueueScreenState extends ConsumerState<PackingQueueScreen> {
 
     return Column(
       children: [
-        // Xuống hàng thay vì cuộn ngang: cả 6 tab và số đếm đều thấy ngay.
+        // Xuống hàng để luôn thấy các tab và số đếm.
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
           child: Wrap(

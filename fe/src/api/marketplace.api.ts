@@ -81,6 +81,22 @@ export async function disconnectMarketplaceShop(
   )
 }
 
+export type StockPushResult = {
+  checked: number
+  pushed: number
+  unchanged: number
+  unmanaged: number
+  failed: number
+}
+
+/** Đẩy tồn bán được sang AURELLE ngay; force = gửi lại cả mã không đổi số. */
+export function pushAurelleStock(force: boolean): Promise<StockPushResult> {
+  return apiRequest<StockPushResult>(`/marketplace-writeback/stock/push${force ? '?force=true' : ''}`, {
+    method: 'POST',
+    auth: true,
+  })
+}
+
 /** AOFP-330 — dòng báo trạng thái lên website đã dừng sau 8 lần lỗi (BE `GET /admin/writeback/failed`). */
 export type FailedWriteback = {
   id: string

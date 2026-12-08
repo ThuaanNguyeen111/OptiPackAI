@@ -47,6 +47,17 @@ describe('ReceiptOcrService.scan', () => {
   });
 
   // R1 (AOFP-311): 0 dòng, hoặc không đọc được cả NCC lẫn ngày → 422, không lưu scan.
+  it('10.4 — AI không đọc được (503 / 502 / 422) → ghi lần thử thất bại, lỗi trả kèm details.ocrAttemptId', async () => {
+    const attemptCreate = jest.fn((doc: Record<string, unknown>) => Promise.resolve({ _id: new Types.ObjectId(), ...doc }));
+    const config = { getProvider: jest.fn(() => Promise.resolve(null)), getVisionModel: jest.fn() };
+    const service = new ReceiptOcrService(config as never, { create: jest.fn() } as never, undefined, undefined, undefined, { create: attemptCreate } as never);
+    await expect(service.scan([photo], 'lan')).rejects.toMatchObject({
+      errorCode: E.OCR_UNAVAILABLE,
+      details: { ocrAttemptId: expect.any(String) as string },
+    });
+    expect(attemptCreate).toHaveBeenCalledWith(expect.objectContaining({ photo_urls: [photo], created_by: 'lan', error_code: E.OCR_UNAVAILABLE }));
+  });
+
   it('ảnh không phải phiếu → 422 WH_RECEIPT_OCR_NOT_A_SLIP', async () => {
     const line = { text: 'Áo thun', code: '', quantity: 5, unit: '' };
     post.mockResolvedValue(reply({ supplier: 'Xưởng A', document_date: '2026-11-10', lines: [] }));

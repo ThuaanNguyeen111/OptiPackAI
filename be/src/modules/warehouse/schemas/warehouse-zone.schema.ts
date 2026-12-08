@@ -1,6 +1,10 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, SchemaTypes, Types } from 'mongoose';
 
+/** 06/12/2026 — loại khu: `pick` = khu lấy hàng (ô nhỏ, gần đường đi); `reserve` = khu dự trữ (hàng nguyên lô, bổ sung sang khu lấy hàng). */
+export const ZONE_TYPES = ['pick', 'reserve'] as const;
+export type ZoneType = (typeof ZONE_TYPES)[number];
+
 /**
  * warehouse_zones — tầng 2/4 ("khu", VD "Khu A - Phụ kiện điện tử").
  */
@@ -23,6 +27,10 @@ export class WarehouseZone {
   // document cũ là đang hoạt động — KHÔNG cần script migration.
   @Prop({ default: true })
   is_active?: boolean; // optional ở tầng TYPE: document cũ thật sự không có field
+
+  // 06/12/2026 — khu dự trữ / khu lấy hàng. Khu cũ không có field = khu lấy hàng.
+  @Prop({ type: String, enum: ZONE_TYPES, default: 'pick' })
+  zone_type?: ZoneType;
 
   created_at?: Date;
   updated_at?: Date;

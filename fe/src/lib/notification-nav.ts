@@ -22,6 +22,23 @@ export function resolveNotificationPath(
     }
     return '/app/inventory?view=receipts'
   }
+  // Chủ cửa hàng xem được phiếu, lô, cần bổ sung nhưng không đọc được danh sách ô.
+  if (
+    type === 'bin_over_capacity' ||
+    type === 'replenishment_needed' ||
+    type === 'stock_count_increased' ||
+    type === 'receipt_review_summary'
+  ) {
+    const owner = role === UserRole.STORE_OWNER
+    if (!owner && role !== UserRole.ADMIN && role !== UserRole.WAREHOUSE_STAFF) return '/app'
+    // Vượt sức chứa do kiểm kê trỏ vào dòng tồn; do phiếu nhập trỏ vào phiếu.
+    const aboutBin = type === 'stock_count_increased' || notif.relatedEntityType === 'sku_bin_assignment'
+    if (type === 'bin_over_capacity' && !aboutBin) return '/app/inventory?view=receipts'
+    if (type === 'replenishment_needed') return '/app/inventory?view=replenish'
+    if (type === 'receipt_review_summary') return '/app/inventory?view=receipts&flagged=true'
+    if (owner) return '/app/inventory?view=lots'
+    return entityId ? `/app/inventory?assignment=${entityId}` : '/app/inventory'
+  }
   if (type === 'cancel_confirmation_required') {
     return entityId ? `/app/orders/${entityId}` : '/app/orders'
   }

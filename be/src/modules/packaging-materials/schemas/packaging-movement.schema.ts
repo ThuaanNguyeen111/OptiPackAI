@@ -30,6 +30,9 @@ export class PackagingMovement {
   // 11/11/2026 — chỉ dòng `purchase`: ảnh phiếu NCC + đối chiếu OCR. Dòng khác: [] / null.
   @Prop({ type: [String], default: [] }) document_photo_urls!: string[];
   @Prop({ type: String, default: null }) supplier!: string | null;
+  // 07/12/2026 (10.6) — số phiếu NCC (gõ tay, không bắt buộc) + khoá NCC|số để chặn nhập 1 phiếu 2 lần
+  @Prop({ type: String, default: null }) supplier_document_no!: string | null;
+  @Prop({ type: String, default: null }) supplier_document_key!: string | null;
   @Prop({ type: String, enum: [...OCR_STATUSES, null], default: null }) ocr_status!: OcrStatus | null;
   @Prop({ type: SchemaTypes.ObjectId, default: null }) ocr_scan_id!: Types.ObjectId | null;
   @Prop({ type: String, default: null }) ocr_text!: string | null;
@@ -43,6 +46,8 @@ export type PackagingMovementDocument = HydratedDocument<PackagingMovement>;
 export const PackagingMovementSchema = SchemaFactory.createForClass(PackagingMovement);
 PackagingMovementSchema.index({ ref_type: 1, ref_id: 1, type: 1 });
 PackagingMovementSchema.index({ material_code: 1, created_at: -1 });
+// 07/12/2026 (10.6) — tra nhanh "phiếu NCC này đã nhập vật tư chưa" (chỉ dòng có số phiếu)
+PackagingMovementSchema.index({ supplier_document_key: 1 }, { partialFilterExpression: { supplier_document_key: { $type: 'string' } } });
 // 11/11/2026 — GET /packaging-materials/movements?ocr_status=mismatch
 PackagingMovementSchema.index({ ocr_status: 1, created_at: -1 });
 // 13/11/2026 — GET /history: cửa sổ created_at, sắp mới → cũ + đếm tổng.

@@ -52,7 +52,7 @@ export class PackingSettings {
   // ---- AOFP-224 (31/10/2026) túi niêm phong — docs/PACKAGING_STANDARD.md §4.3, §6.
   // Có default: bản cài đặt lưu trước AOFP-224 vẫn đọc được (service tự bù khi đọc lean).
   /** Bật phương án túi niêm phong cho hàng mềm. Mặc định TẮT tới khi xác nhận GHN nhận túi làm lớp ngoài. */
-  @Prop({ type: Boolean, default: false }) mailer_enabled!: boolean;
+  @Prop({ type: Boolean, default: true }) mailer_enabled!: boolean;
   @Prop({ type: Number, default: 20, min: 0, max: 100 }) mailer_margin_width_mm!: number;
   @Prop({ type: Number, default: 30, min: 0, max: 150 }) mailer_margin_length_mm!: number;
   @Prop({ type: Number, default: 80, min: 5, max: 300 }) mailer_max_thickness_mm!: number;

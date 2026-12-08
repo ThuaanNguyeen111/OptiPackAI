@@ -158,6 +158,7 @@ describe('PackingPlanService', () => {
   };
   let boxService: {
     listActiveSpecs: jest.Mock;
+    listActiveMailerSpecs: jest.Mock;
     findActiveSpecByCode: jest.Mock;
     listAvailability: jest.Mock;
     consumeForPack: jest.Mock;
@@ -229,6 +230,7 @@ describe('PackingPlanService', () => {
     };
     boxService = {
       listActiveSpecs: jest.fn(() => Promise.resolve(sampleBoxes())),
+      listActiveMailerSpecs: jest.fn(() => Promise.resolve([])),
       findActiveSpecByCode: jest.fn((code: string) =>
         Promise.resolve(sampleBoxes().find((b) => b.code === code)),
       ),

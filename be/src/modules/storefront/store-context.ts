@@ -3,7 +3,8 @@ import { BadRequestException, createParamDecorator, type ExecutionContext } from
 /**
  * 03/12/2026 (AOFP-392) — một module storefront phục vụ nhiều shop. Mỗi web bán hàng gửi
  * header `x-store-code`; thiếu header = AURELLE (web cũ không phải sửa). Shop được phép lấy từ
- * `STOREFRONT_STORE_CODES` (danh sách cách nhau dấu phẩy), AURELLE luôn có.
+ * `STOREFRONT_STORE_CODES` (danh sách cách nhau dấu phẩy), AURELLE luôn có. Dữ liệu mỗi shop ở
+ * một database riêng (store-database.ts).
  */
 export const DEFAULT_STORE_CODE = 'aurelle';
 export const STORE_HEADER = 'x-store-code';
@@ -38,8 +39,6 @@ export const StoreCode = createParamDecorator((_data: unknown, context: Executio
 const suffix = (store: string) => (store === DEFAULT_STORE_CODE ? '' : `_${store}`);
 export const customerCookieName = (store: string) => `storefront_access_token${suffix(store)}`;
 export const adminCookieName = (store: string) => `storefront_admin_access_token${suffix(store)}`;
-/** Khoá document `storefront_settings`; AURELLE giữ khoá cũ để khỏi migrate. */
-export const settingId = (store: string, key: string) => (store === DEFAULT_STORE_CODE ? key : `${store}:${key}`);
 
 export function readCookie(cookieHeader: string | undefined, name: string): string | null {
   const entry = cookieHeader?.split(';').map((value) => value.trim()).find((value) => value.startsWith(`${name}=`));

@@ -59,6 +59,17 @@ export function signCloudinaryParams(params: Record<string, string>, apiSecret: 
   return createHash('sha1').update(toSign + apiSecret).digest('hex');
 }
 
+/** Form multipart đã ký. Gửi nhị phân: base64 trong form-urlencoded làm file phình ~40%. */
+export function cloudinaryUploadForm(params: Record<string, string>, config: CloudinaryConfig, data: Buffer, contentType: string): FormData {
+  const form = new FormData();
+  for (const [key, value] of Object.entries(params)) form.append(key, value);
+  form.append('api_key', config.apiKey);
+  form.append('signature', signCloudinaryParams(params, config.apiSecret));
+  // Tên không có đuôi: file raw (GLB) giữ public_id như trước.
+  form.append('file', new Blob([new Uint8Array(data)], { type: contentType }), 'file');
+  return form;
+}
+
 /** (AOFP-311) pHash cách nhau ≤ 5 bit → ảnh nghi chụp lại cùng phiếu: gắn cờ, không chặn. */
 export const PHASH_SUSPECT_DISTANCE = 5;
 
@@ -84,4 +95,15 @@ export function isOwnProofPhotoUrl(url: string, cloudName: string, folder: Photo
   // Cloudinary có thể chèn `v<số>/` (phiên bản) trước thư mục.
   if (!/^(v\d+\/)?[A-Za-z0-9_\-./]+$/.test(rest) || rest.includes('..')) return false;
   return rest.replace(/^v\d+\//, '').startsWith(`${folder}/`);
+}
+
+/**
+ * 05/12/2026 — public_id Cloudinary suy từ URL ảnh của mình (bỏ `v<số>/` và đuôi file),
+ * dùng khi xoá ảnh rác mà bản ghi chưa lưu public_id. URL lạ / sai thư mục → null.
+ */
+export function publicIdFromUrl(url: string, cloudName: string, folder: PhotoFolder): string | null {
+  if (!isOwnProofPhotoUrl(url, cloudName, folder)) return null;
+  const rest = url.slice(`https://res.cloudinary.com/${cloudName}/image/upload/`.length).replace(/^v\d+\//, '');
+  const id = rest.replace(/\.[A-Za-z0-9]+$/, '');
+  return id.startsWith(`${folder}/`) && id.length > folder.length + 1 ? id : null;
 }

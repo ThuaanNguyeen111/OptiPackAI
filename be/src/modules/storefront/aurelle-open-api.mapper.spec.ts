@@ -111,8 +111,14 @@ describe('nextPublicOrderId', () => {
   it('cộng PUBLIC_ORDER_ID_START với seq (driver trả document hoặc { value })', async () => {
     const direct: CounterCollection = { findOneAndUpdate: jest.fn().mockResolvedValue({ _id: 'x', seq: 5 }) };
     const wrapped: CounterCollection = { findOneAndUpdate: jest.fn().mockResolvedValue({ value: { seq: 6 } }) };
-    await expect(nextPublicOrderId(direct)).resolves.toBe(PUBLIC_ORDER_ID_START + 5);
-    await expect(nextPublicOrderId(wrapped)).resolves.toBe(PUBLIC_ORDER_ID_START + 6);
+    await expect(nextPublicOrderId(direct, 'aurelle')).resolves.toBe(PUBLIC_ORDER_ID_START + 5);
+    await expect(nextPublicOrderId(wrapped, 'aurelle')).resolves.toBe(PUBLIC_ORDER_ID_START + 6);
+  });
+
+  it('shop khác dải mã với AURELLE; shop chưa khai dải thì báo lỗi, không cấp mã trùng', async () => {
+    const counters: CounterCollection = { findOneAndUpdate: jest.fn().mockResolvedValue({ seq: 5 }) };
+    await expect(nextPublicOrderId(counters, 'chophien')).resolves.toBe(820_000_005);
+    await expect(nextPublicOrderId(counters, 'shop-la')).rejects.toThrow('dải mã đơn');
   });
 });
 

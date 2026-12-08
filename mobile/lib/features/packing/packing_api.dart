@@ -36,6 +36,9 @@ class PackingApi {
     return (plans: byGroup('summaries'), groups: byGroup('groups'));
   }
 
+  Future<Map<String, dynamic>?> labelCodes(String groupId) async =>
+      asMap(await api.get('/documents/shipping-label/${Uri.encodeComponent(groupId)}/codes'));
+
   Future<Map<String, dynamic>?> plan(String groupId) async => asMap(asMap(await api.get(_path(groupId)))?['plan']);
 
   /// POST trả `{ plan }`.

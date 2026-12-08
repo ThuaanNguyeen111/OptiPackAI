@@ -18,6 +18,13 @@ import type {
 /** Mã số đơn công khai bắt đầu từ đây. Tránh dải 710.xxx.xxx: đơn mẫu cố định cũ
  * của mock (710000017) đã nằm trong `orders` — trùng mã sẽ đè lên đơn đó. */
 export const PUBLIC_ORDER_ID_START = 720_000_000;
+/** Mỗi shop một database, một bộ đếm riêng → dải mã phải tách để đơn hai shop không trùng mã khi gộp trong OptiPack. */
+const PUBLIC_ORDER_ID_STARTS: Partial<Record<string, number>> = { aurelle: PUBLIC_ORDER_ID_START, chophien: 820_000_000 };
+export function publicOrderIdStart(store: string): number {
+  const start = PUBLIC_ORDER_ID_STARTS[store];
+  if (start === undefined) throw new Error(`Shop ${store} chưa có dải mã đơn (PUBLIC_ORDER_ID_STARTS).`);
+  return start;
+}
 
 /**
  * order_item_id = public_order_id × 1000 + số thứ tự đơn vị (1..999).

@@ -440,7 +440,7 @@ class _PackingSessionPanelState extends ConsumerState<PackingSessionPanel> {
               ),
             )
           else ...[
-            ...sharedOrderWidgets(parcel, widget.plan),
+            ...parcelItemWidgets(parcel, widget.plan),
             if (pending && boxOf(parcel)['cutFromInnerHeightMm'] != null)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
@@ -485,7 +485,7 @@ class _PackingSessionPanelState extends ConsumerState<PackingSessionPanel> {
                     for (final url in photoUrls)
                       ClipRRect(
                         borderRadius: BorderRadius.circular(8),
-                        child: Image.network(url,
+                        child: Image.network(photoThumbUrl(url),
                             width: 60,
                             height: 60,
                             fit: BoxFit.cover,

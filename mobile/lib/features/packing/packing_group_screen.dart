@@ -20,6 +20,7 @@ import '../admin/catalog_screen.dart';
 import '../auth/auth_models.dart';
 import '../proof/proof_photo_field.dart';
 import '../proof/proof_photo_repository.dart';
+import '../shipping/shipping_tools.dart' show printPdf;
 import '../warehouse/warehouse_models.dart';
 import 'packing_api.dart';
 import 'packing_logic.dart';
@@ -44,6 +45,8 @@ class PackingGroupScreen extends ConsumerStatefulWidget {
 class _PackingGroupScreenState extends ConsumerState<PackingGroupScreen> {
   Map<String, dynamic>? _group;
   Map<String, dynamic>? _plan;
+  Map<String, dynamic>? _labelCodes;
+  bool _labelLoadFailed = false;
   bool _loading = true;
   String? _loadError;
   String? _actionError;
@@ -87,7 +90,9 @@ class _PackingGroupScreenState extends ConsumerState<PackingGroupScreen> {
       if (mounted) setState(() {});
     });
     _reload();
-    _loadStatic();
+    unawaited(_loadSettings());
+    unawaited(_loadBoxes());
+    if (_canAssign) unawaited(_loadStaff());
   }
 
   @override
@@ -97,8 +102,7 @@ class _PackingGroupScreenState extends ConsumerState<PackingGroupScreen> {
     super.dispose();
   }
 
-  /// Cài đặt và danh sách người đóng không đổi theo thao tác trên nhóm.
-  Future<void> _loadStatic() async {
+  Future<void> _loadSettings() async {
     try {
       final settings = await _api.settings();
       if (mounted) {
@@ -110,8 +114,6 @@ class _PackingGroupScreenState extends ConsumerState<PackingGroupScreen> {
     } on ApiException {
       // Không đọc được cài đặt thì không chặn phía máy, BE vẫn kiểm.
     }
-    await _loadBoxes();
-    if (_canAssign) await _loadStaff();
   }
 
   Future<void> _loadBoxes() async {
@@ -143,6 +145,7 @@ class _PackingGroupScreenState extends ConsumerState<PackingGroupScreen> {
       if (!mounted) return;
       _group = group;
       final tab = _tab;
+      if (_status == 'shipped' && _canAssign) unawaited(_loadLabelCodes());
       // Thiếu hàng / kho đang lấy / kẹt: không cần kế hoạch để thao tác.
       final needsPlan = tab != QueueTab.partial && tab != QueueTab.awaiting && tab != QueueTab.blocked;
       Map<String, dynamic>? plan;
@@ -168,6 +171,19 @@ class _PackingGroupScreenState extends ConsumerState<PackingGroupScreen> {
     }
   }
 
+  Future<void> _loadLabelCodes() async {
+    try {
+      final codes = await _api.labelCodes(widget.groupId);
+      if (!mounted) return;
+      setState(() {
+        _labelCodes = codes ?? const {};
+        _labelLoadFailed = false;
+      });
+    } on ApiException {
+      if (mounted) setState(() => _labelLoadFailed = true);
+    }
+  }
+
   /// Gán kế hoạch mới (gọi trong setState) rồi chạy các việc kéo theo.
   void _applyPlan(Map<String, dynamic>? plan, {bool resetWeights = false}) {
     final versionChanged = plan?['version'] != _plan?['version'] || plan?['id'] != _plan?['id'];
@@ -179,7 +195,7 @@ class _PackingGroupScreenState extends ConsumerState<PackingGroupScreen> {
     if (resetWeights) _weights = {for (final p in parcels) parcelNoOf(p): weightPrefill(p)};
     if (versionChanged) {
       _quickSources.clear();
-      _loadBoxSources();
+      if (_tab == QueueTab.packing) unawaited(_loadBoxSources());
     }
     _watchComputing();
     _autoGuide();
@@ -281,9 +297,9 @@ class _PackingGroupScreenState extends ConsumerState<PackingGroupScreen> {
     if (overParcelLimit(plan)) {
       final form = await showFormSheet(
         context,
-        title: 'Chấp nhận kế hoạch',
+        title: 'Bắt đầu đóng gói',
         note: 'Kế hoạch vượt số kiện cho phép.',
-        submitLabel: 'Chấp nhận thực hiện',
+        submitLabel: 'Bắt đầu đóng gói',
         fields: const [FormFieldSpec('reason', 'Lý do chấp nhận khi vượt số kiện', required: true)],
       );
       if (form == null || !mounted) return;
@@ -293,20 +309,12 @@ class _PackingGroupScreenState extends ConsumerState<PackingGroupScreen> {
         return;
       }
     }
-    final first = parcelsOf(plan).firstOrNull;
-    if (first != null) {
-      final ok = await confirmDialog(
-        context,
-        title: 'Xác nhận thùng',
-        message: 'Chấp nhận kế hoạch với thùng ${pickString(boxOf(first), ['name', 'code'])} '
-            '(${pickString(boxOf(first), ['code'])})?',
-        confirmLabel: 'Xác nhận',
-      );
-      if (!ok || !mounted) return;
-    }
     await _act(
-      () => _writePlan('/approve', {'override_reason': ?override}),
-      success: 'Đã chấp nhận — xem hướng dẫn 3D, rồi bấm «Xác nhận đã đóng gói» khi gói xong.',
+      () => _api.write(widget.groupId, '/approve', {
+        'expected_version': pickInt(plan, ['version']),
+        'override_reason': ?override,
+      }),
+      success: 'Đã bắt đầu đóng gói.',
     );
   }
 
@@ -543,6 +551,20 @@ class _PackingGroupScreenState extends ConsumerState<PackingGroupScreen> {
                       if (_busy) const LinearProgressIndicator(),
                       if (_loadError != null) Text(_loadError!, style: TextStyle(color: AppColors.danger)),
                       ..._header(group, tab),
+                      if (tab == QueueTab.packed && _canAssign)
+                        if (_status == 'shipped')
+                          OutlinedButton.icon(
+                            onPressed: () => printPdf(
+                              context,
+                              ref.read(apiClientProvider),
+                              '/documents/shipping-label/${Uri.encodeComponent(widget.groupId)}',
+                              'nhan-kien',
+                            ),
+                            icon: const Icon(Icons.print_outlined),
+                            label: const Text('In vận đơn'),
+                          )
+                        else
+                          Text('Chờ điều phối tạo vận đơn để in nhãn.', style: subtle()),
                       ..._assignRow(group),
                       ..._tabPanels(group, tab),
                       if (tab == QueueTab.picked) ..._pickedPanel(),
@@ -576,7 +598,7 @@ class _PackingGroupScreenState extends ConsumerState<PackingGroupScreen> {
                       child: FilledButton(
                         onPressed: _busy ? null : _approve,
                         style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 6)),
-                        child: const Text('Chấp nhận thực hiện', textAlign: TextAlign.center),
+                        child: const Text('Bắt đầu đóng gói', textAlign: TextAlign.center),
                       ),
                     ),
                   ],
@@ -612,8 +634,8 @@ class _PackingGroupScreenState extends ConsumerState<PackingGroupScreen> {
       ),
       if (packBy.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text('Hạn đóng gói: $packBy')),
       if (deliverBy.isNotEmpty) Text('Hạn giao khách: $deliverBy'),
-      if (group['requiresSelfDelivery'] == true)
-        Text('Shop tự giao — không tạo vận đơn hãng ở bước đóng gói.', style: subtle()),
+      if (group['requiresExpressCarrier'] == true)
+        Text('Đơn hỏa tốc đi qua Ahamove.', style: subtle()),
     ];
   }
 
@@ -749,7 +771,7 @@ class _PackingGroupScreenState extends ConsumerState<PackingGroupScreen> {
   }
 
   Widget _approvedPanel(Map<String, dynamic> group) {
-    final plan = _plan;
+    final plan = withPlatforms(_plan, _group);
     final canSession = plan != null && (plan['status'] == 'approved' || plan['status'] == 'packing');
     final scanLocked = _requireScan || group['packScanRequired'] == true;
     return Column(
@@ -832,7 +854,7 @@ class _PackingGroupScreenState extends ConsumerState<PackingGroupScreen> {
                   onChanged: (v) => _weights[parcelNoOf(parcel)] = v,
                 ),
                 if (parcelOrderCaption(parcel) case final caption?) Text(caption, style: subtle()),
-                ...sharedOrderWidgets(parcel, plan),
+                ...parcelItemWidgets(parcel, plan),
                 BoxSourceFields(
                   info: rowsOf(_boxSources?['parcels'])
                       .where((p) => pickInt(p, ['parcelNo']) == parcelNoOf(parcel))
@@ -867,7 +889,7 @@ class _PackingGroupScreenState extends ConsumerState<PackingGroupScreen> {
   }
 
   List<Widget> _planSection(Map<String, dynamic> group, bool canApprove) {
-    final plan = _plan;
+    final plan = withPlatforms(_plan, _group);
     final stale = plan?['profileStale'] == true;
     final catalogStale = plan?['catalogStale'] == true;
     final changes = [if (plan?['catalogChanges'] is List) for (final c in plan!['catalogChanges'] as List) '$c'];
@@ -889,7 +911,18 @@ class _PackingGroupScreenState extends ConsumerState<PackingGroupScreen> {
         ),
         if (plan['status'] == 'computing')
           const Padding(padding: EdgeInsets.only(top: 6), child: LinearProgressIndicator()),
-        PlanParcelList(plan: plan),
+        if (_tab == QueueTab.pendingApproval || _tab == QueueTab.packing)
+          if (mailerNotice(plan) case final notice?)
+            Panel(color: AppColors.primary, children: [Text(notice)]),
+        PlanParcelList(
+          plan: plan,
+          labelCodes: _status == 'shipped' ? _labelCodes : null,
+          labelStatus: !_canAssign
+              ? null
+              : (_status == 'shipped' && _labelCodes == null
+                  ? (_labelLoadFailed ? 'Chưa tải được mã' : 'Đang tải mã')
+                  : 'Chờ tạo vận đơn'),
+        ),
         if (canApprove)
           Padding(
             padding: const EdgeInsets.only(top: 8),

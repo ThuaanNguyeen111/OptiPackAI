@@ -237,6 +237,19 @@ function positiveInt(raw: string): number | null {
   return Number.isSafeInteger(value) && value > 0 ? value : null
 }
 
+/** Trần mỗi lần nhập và giới hạn số đo, khớp DTO của BE (rà nhập bậy 07/12). */
+const INTAKE_CAPS: Record<string, number> = { box: 2000, mailer: 5000, cushioning: 10000 }
+const BOX_MAX_TARE_G = 5000
+const BOX_MAX_LOAD_G = 50000
+const CUSHION_MAX_UNIT_G = 1000
+
+function intakeCapProblem(vi: boolean, kind: string, quantity: number | null): string | null {
+  const cap = INTAKE_CAPS[kind]
+  if (cap === undefined || quantity === null || quantity <= cap) return null
+  const text = cap.toLocaleString('vi-VN')
+  return vi ? `Tối đa ${text} mỗi lần nhập. Nhiều hơn thì nhập nhiều lần.` : `At most ${text} per intake.`
+}
+
 function nonNegativeInt(raw: string): number | null {
   const trimmed = raw.trim()
   if (!/^\d+$/.test(trimmed)) return null
@@ -1345,6 +1358,7 @@ function StockActionDialog({
   const internal = mode === 'internal'
   const [qtyText, setQtyText] = useState('')
   const [evidence, setEvidence] = useState<ReceiptEvidenceState>(EMPTY_RECEIPT_EVIDENCE)
+  const capProblem = internal ? null : intakeCapProblem(vi, item.kind, positiveInt(qtyText))
   const evidenceProblem = internal ? null : receiptEvidenceProblem(evidence, positiveInt(qtyText) ?? 0, vi)
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -1360,14 +1374,20 @@ function StockActionDialog({
       setError(tx(vi, 'Mục đích xuất nội bộ cần ít nhất 3 ký tự.', 'Internal-use purpose needs at least 3 characters.'))
       return
     }
-    if (evidenceProblem) {
-      setError(evidenceProblem)
+    if (capProblem ?? evidenceProblem) {
+      setError(capProblem ?? evidenceProblem ?? '')
       return
     }
     setBusy(true)
     const action = internal
       ? internalUsePackagingMaterial(item.code, quantity, note, warehouseId)
-      : purchasePackagingMaterial(item.code, quantity, note, receiptEvidencePayload(evidence), warehouseId)
+      : purchasePackagingMaterial(
+          item.code,
+          quantity,
+          note,
+          { ...receiptEvidencePayload(evidence), supplier_document_no: String(data.get('documentNo') ?? '').trim() || undefined },
+          warehouseId,
+        )
     void action
       .then(() =>
         onDone(
@@ -1414,12 +1434,19 @@ function StockActionDialog({
             onQuantityChange={(q) => setQtyText(q > 0 ? String(q) : '')}
             value={evidence}
             onChange={setEvidence}
-          />
+          >
+            <SlipExtras vi={vi} capProblem={capProblem} />
+          </ReceiptEvidencePanel>
         )}
         <Field label={internal ? tx(vi, 'Mục đích', 'Purpose') : tx(vi, 'Ghi chú', 'Note')}>
-          <Input name="note" />
+          <Input name="note" maxLength={500} />
         </Field>
-        <Button type="submit" disabled={busy || evidenceProblem !== null}>
+        {evidenceProblem ? (
+          <p role="status" className="text-xs text-ink-muted">
+            {evidenceProblem}
+          </p>
+        ) : null}
+        <Button type="submit" disabled={busy || capProblem !== null || evidenceProblem !== null}>
           {tx(vi, 'Xác nhận', 'Confirm')}
         </Button>
       </form>
@@ -1603,6 +1630,7 @@ function BoxesPanel({
           vi={vi}
           title={`${tx(vi, 'Nhập thùng', 'Receive boxes')} ${dialog.item.code}`}
           itemCode={dialog.item.code}
+          kind="box"
           onClose={() => setDialog(null)}
           onSubmit={(quantity, note, evidence) => stockInPackagingBox(dialog.item.id, quantity, note, evidence, warehouseId)}
           onDone={(message) => {
@@ -1796,6 +1824,7 @@ function BagsPanel({
           vi={vi}
           title={`${tx(vi, 'Nhập túi', 'Receive bags')} ${dialog.item.code}`}
           itemCode={dialog.item.code}
+          kind="mailer"
           onClose={() => setDialog(null)}
           onSubmit={(quantity, note, evidence) => stockInPackagingBag(dialog.item.id, quantity, note, evidence, warehouseId)}
           onDone={(message) => {
@@ -1995,6 +2024,7 @@ function CushionsPanel({
           vi={vi}
           title={`${tx(vi, 'Nhập vật liệu chống sốc', 'Receive')} ${dialog.item.code}`}
           itemCode={dialog.item.code}
+          kind="cushioning"
           onClose={() => setDialog(null)}
           onSubmit={(quantity, note, evidence) => stockInCushionMaterial(dialog.item.id, quantity, note, evidence, warehouseId)}
           onDone={(message) => {
@@ -2817,10 +2847,26 @@ function TransferDialog({
   )
 }
 
+function SlipExtras({ vi, capProblem }: { vi: boolean; capProblem: string | null }) {
+  return (
+    <>
+      {capProblem ? (
+        <p role="alert" className="text-xs font-medium text-danger">
+          {capProblem}
+        </p>
+      ) : null}
+      <Field label={tx(vi, 'Số phiếu nhà cung cấp (không bắt buộc)', 'Supplier slip number (optional)')}>
+        <Input name="documentNo" maxLength={60} />
+      </Field>
+    </>
+  )
+}
+
 function QuantityDialog({
   vi,
   title,
   itemCode,
+  kind,
   onClose,
   onSubmit,
   onDone,
@@ -2829,6 +2875,8 @@ function QuantityDialog({
   title: string
   /** Mã vật tư — để tự chọn dòng trên phiếu NCC. */
   itemCode: string
+  /** Loại vật tư — quyết định trần mỗi lần nhập. */
+  kind: 'box' | 'mailer' | 'cushioning'
   onClose: () => void
   onSubmit: (quantity: number, note: string | undefined, evidence: ReceiptEvidencePayload) => Promise<unknown>
   onDone: (message: string) => void
@@ -2837,6 +2885,7 @@ function QuantityDialog({
   const [busy, setBusy] = useState(false)
   const [qtyText, setQtyText] = useState('')
   const [evidence, setEvidence] = useState<ReceiptEvidenceState>(EMPTY_RECEIPT_EVIDENCE)
+  const capProblem = intakeCapProblem(vi, kind, positiveInt(qtyText))
   const evidenceProblem = receiptEvidenceProblem(evidence, positiveInt(qtyText) ?? 0, vi)
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -2847,12 +2896,15 @@ function QuantityDialog({
       setError(tx(vi, 'Số lượng phải là số nguyên dương.', 'Quantity must be a positive integer.'))
       return
     }
-    if (evidenceProblem) {
-      setError(evidenceProblem)
+    if (capProblem ?? evidenceProblem) {
+      setError(capProblem ?? evidenceProblem ?? '')
       return
     }
     setBusy(true)
-    void onSubmit(quantity, String(data.get('note') ?? ''), receiptEvidencePayload(evidence))
+    void onSubmit(quantity, String(data.get('note') ?? ''), {
+      ...receiptEvidencePayload(evidence),
+      supplier_document_no: String(data.get('documentNo') ?? '').trim() || undefined,
+    })
       .then(() => onDone(tx(vi, 'Đã nhập kho.', 'Stock received.')))
       .catch((err: unknown) => setError(formatApiError(err)))
       .finally(() => setBusy(false))
@@ -2869,11 +2921,18 @@ function QuantityDialog({
           onQuantityChange={(q) => setQtyText(q > 0 ? String(q) : '')}
           value={evidence}
           onChange={setEvidence}
-        />
+        >
+          <SlipExtras vi={vi} capProblem={capProblem} />
+        </ReceiptEvidencePanel>
         <Field label={tx(vi, 'Ghi chú', 'Note')}>
-          <Input name="note" />
+          <Input name="note" maxLength={500} />
         </Field>
-        <Button type="submit" disabled={busy || evidenceProblem !== null}>
+        {evidenceProblem ? (
+          <p role="status" className="text-xs text-ink-muted">
+            {evidenceProblem}
+          </p>
+        ) : null}
+        <Button type="submit" disabled={busy || capProblem !== null || evidenceProblem !== null}>
           {tx(vi, 'Xác nhận', 'Confirm')}
         </Button>
       </form>
@@ -2983,6 +3042,16 @@ function BoxForm({
       )
       return
     }
+    if (tare > BOX_MAX_TARE_G || load > BOX_MAX_LOAD_G || load <= tare) {
+      setError(
+        tx(
+          vi,
+          'Vỏ thùng tối đa 5 kg, tải tối đa 50 kg và phải lớn hơn khối lượng vỏ.',
+          'Empty box up to 5 kg; max load up to 50 kg and above the empty weight.',
+        ),
+      )
+      return
+    }
     setBusy(true)
     void createPackagingBox({
       code: String(data.get('code') ?? ''),
@@ -3025,7 +3094,7 @@ function BoxForm({
           <Input name="reorder" defaultValue="10" />
         </Field>
         <Field label={tx(vi, 'Vị trí để', 'Storage')}>
-          <Input name="location" />
+          <Input name="location" maxLength={100} />
         </Field>
         <Button type="submit" disabled={busy}>
           {tx(vi, 'Lưu', 'Save')}
@@ -3087,7 +3156,7 @@ function BoxEditForm({
           <Input name="reorder" defaultValue={String(item.reorderLevel)} />
         </Field>
         <Field label={tx(vi, 'Vị trí để', 'Storage')}>
-          <Input name="location" defaultValue={item.storageLocation ?? ''} />
+          <Input name="location" maxLength={100} defaultValue={item.storageLocation ?? ''} />
         </Field>
         <Checkbox name="active" defaultChecked={item.isActive} label={tx(vi, 'Đang dùng', 'Active')} />
         <Button type="submit" disabled={busy}>
@@ -3252,8 +3321,8 @@ function CushionForm({
     const data = new FormData(event.currentTarget)
     const weight = kgInputToG(String(data.get('weight') ?? '0') || '0')
     const type = String(data.get('type') ?? '') as CushionMaterialType
-    if (weight === null || !CUSHION_TYPES.includes(type)) {
-      setError(tx(vi, 'Khối lượng hoặc loại chưa hợp lệ.', 'Weight or type is invalid.'))
+    if (weight === null || weight > CUSHION_MAX_UNIT_G || !CUSHION_TYPES.includes(type)) {
+      setError(tx(vi, 'Khối lượng mỗi đơn vị tối đa 1 kg; kiểm lại loại.', 'Unit weight up to 1 kg; check the type.'))
       return
     }
     setBusy(true)
@@ -3301,7 +3370,7 @@ function CushionForm({
           <Input name="reorder" defaultValue="10" />
         </Field>
         <Field label={tx(vi, 'Vị trí để', 'Storage')}>
-          <Input name="location" />
+          <Input name="location" maxLength={100} />
         </Field>
         <Checkbox name="reusable" label={tx(vi, 'Thu hồi được khi kiểm hàng hoàn', 'Recoverable on return inspection')} />
         <Button type="submit" disabled={busy}>
@@ -3331,8 +3400,8 @@ function CushionEditForm({
     const data = new FormData(event.currentTarget)
     const weight = kgInputToG(String(data.get('weight') ?? '0') || '0')
     const reorder = nonNegativeInt(String(data.get('reorder') ?? '0'))
-    if (weight === null || reorder === null) {
-      setError(tx(vi, 'Số liệu chưa hợp lệ.', 'Numbers are invalid.'))
+    if (weight === null || weight > CUSHION_MAX_UNIT_G || reorder === null) {
+      setError(tx(vi, 'Số liệu chưa hợp lệ. Khối lượng mỗi đơn vị tối đa 1 kg.', 'Numbers are invalid. Unit weight up to 1 kg.'))
       return
     }
     setBusy(true)
@@ -3371,7 +3440,7 @@ function CushionEditForm({
           <Input name="reorder" defaultValue={String(item.reorderLevel)} />
         </Field>
         <Field label={tx(vi, 'Vị trí để', 'Storage')}>
-          <Input name="location" defaultValue={item.storageLocation ?? ''} />
+          <Input name="location" maxLength={100} defaultValue={item.storageLocation ?? ''} />
         </Field>
         <Checkbox name="reusable" defaultChecked={item.reusable} label={tx(vi, 'Thu hồi được', 'Recoverable')} />
         <Checkbox name="active" defaultChecked={item.isActive} label={tx(vi, 'Đang dùng', 'Active')} />

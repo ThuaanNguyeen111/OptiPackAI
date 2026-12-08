@@ -4,7 +4,6 @@ import { UpdateExpressWardsDto } from './dto/storefront.dto';
 import { StorefrontAdminGuard, StorefrontAdminOriginGuard } from './storefront-admin.guard';
 import { StorefrontExpressService, type ExpressOrderRow } from './storefront-express.service';
 import { NoFeatureGate } from '../role-permissions/feature-scope';
-import { StoreCode } from './store-context';
 
 /** 29/10/2026 — Admin AURELLE: phường được giao hỏa tốc + theo dõi đơn hỏa tốc (nhãn "Trễ"). */
 @ApiTags('Storefront Admin')
@@ -15,14 +14,14 @@ export class StorefrontAdminExpressController {
   constructor(private readonly express: StorefrontExpressService) {}
 
   @Get('wards') @Header('Cache-Control', 'no-store')
-  wards(@StoreCode() store: string): Promise<{ wards: string[]; isDefault: boolean }> { return this.express.wards(store); }
+  wards(): Promise<{ wards: string[]; isDefault: boolean }> { return this.express.wards(); }
 
   @Put('wards') @Header('Cache-Control', 'no-store')
-  updateWards(@StoreCode() store: string, @Body() dto: UpdateExpressWardsDto): Promise<{ wards: string[]; isDefault: boolean }> { return this.express.updateWards(store, dto.wards); }
+  updateWards(@Body() dto: UpdateExpressWardsDto): Promise<{ wards: string[]; isDefault: boolean }> { return this.express.updateWards(dto.wards); }
 
   @Delete('wards') @Header('Cache-Control', 'no-store')
-  resetWards(@StoreCode() store: string): Promise<{ wards: string[]; isDefault: boolean }> { return this.express.resetWards(store); }
+  resetWards(): Promise<{ wards: string[]; isDefault: boolean }> { return this.express.resetWards(); }
 
   @Get('orders') @Header('Cache-Control', 'no-store')
-  orders(@StoreCode() store: string, @Query('days') days?: string): Promise<ExpressOrderRow[]> { return this.express.listExpressOrders(store, Number(days) || 7); }
+  orders(@Query('days') days?: string): Promise<ExpressOrderRow[]> { return this.express.listExpressOrders(Number(days) || 7); }
 }

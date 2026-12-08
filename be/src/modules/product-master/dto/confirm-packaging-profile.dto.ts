@@ -126,6 +126,15 @@ export class ConfirmPackagingProfileDto {
   @IsOptional()
   @IsMongoId({ message: 'model_id không hợp lệ' })
   model_id?: string;
+
+  @ApiPropertyOptional({
+    example: false,
+    description:
+      '07/12/2026 — số đo vượt ngưỡng bất thường của loại hàng (VD áo thun > 50 cm hoặc > 1 kg) thì BE trả 422 PM_UNUSUAL_MEASUREMENT kèm ngưỡng; người dùng xác nhận đúng thì gửi lại với true.',
+  })
+  @IsOptional()
+  @IsBoolean({ message: 'confirm_unusual_size phải là true/false' })
+  confirm_unusual_size?: boolean;
 }
 
 /** AOFP-352 — đổi mô hình cho SKU đã đo, không phải xác nhận lại số đo (R4). */

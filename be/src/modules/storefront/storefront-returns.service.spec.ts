@@ -10,7 +10,6 @@ function orderDoc(overrides: Record<string, unknown> = {}) {
   return {
     _id: orderId,
     order_number: 'KA-1',
-    store_code: 'aurelle',
     public_order_id: 720000010,
     fulfillment_status: 'delivered',
     fulfillment_updated_at: new Date(Date.now() - 2 * 86_400_000),
@@ -110,14 +109,13 @@ describe('StorefrontReturnsService.create', () => {
     const result = await service.create(customerId, orderId.toString(), dto([{ sku: 'A-M', quantity: 1 }]));
 
     expect(returnCreate.mock.calls[0]?.[0]).toMatchObject({
-      store_code: 'aurelle',
       type: 'return_refund',
       public_order_id: 720000010,
       customer_note: 'Chật quá',
       items: [{ sku: 'A-M', quantity: 1, reason_code: 'size_not_fit' }],
     });
     expect(eventCreate.mock.calls[0]?.[0]).toMatchObject({ status: 'return_requested', source: 'customer' });
-    expect(notify).toHaveBeenCalledWith('aurelle', 720000010, expect.any(String));
+    expect(notify).toHaveBeenCalledWith(720000010, expect.any(String));
     expect(result).toMatchObject({ status: 'requested', orderNumber: 'KA-1' });
   });
 

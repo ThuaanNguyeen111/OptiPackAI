@@ -1,8 +1,6 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
-// Dữ liệu mẫu chỉ cho AURELLE; upsert theo filter tự ghi store_code khi tạo mới.
-import { DEFAULT_STORE_CODE } from './store-context';
 import {
   StorefrontCategory,
   StorefrontCategoryDocument,
@@ -30,32 +28,32 @@ export class StorefrontSeedService implements OnModuleInit {
   async onModuleInit() {
     const categories = await Promise.all([
       this.categoryModel.findOneAndUpdate(
-        { store_code: DEFAULT_STORE_CODE, slug: 'tops' },
+        { slug: 'tops' },
         { $setOnInsert: { name: 'Tops', slug: 'tops', sort_order: 1, is_active: true } },
         { upsert: true, returnDocument: 'after' },
       ),
       this.categoryModel.findOneAndUpdate(
-        { store_code: DEFAULT_STORE_CODE, slug: 'dresses' },
+        { slug: 'dresses' },
         { $setOnInsert: { name: 'Dresses', slug: 'dresses', sort_order: 2, is_active: true } },
         { upsert: true, returnDocument: 'after' },
       ),
       this.categoryModel.findOneAndUpdate(
-        { store_code: DEFAULT_STORE_CODE, slug: 'bags' },
+        { slug: 'bags' },
         { $setOnInsert: { name: 'Bags', slug: 'bags', sort_order: 3, is_active: true } },
         { upsert: true, returnDocument: 'after' },
       ),
       this.categoryModel.findOneAndUpdate(
-        { store_code: DEFAULT_STORE_CODE, slug: 'accessories' },
+        { slug: 'accessories' },
         { $setOnInsert: { name: 'Accessories', slug: 'accessories', sort_order: 4, is_active: true } },
         { upsert: true, returnDocument: 'after' },
       ),
       this.categoryModel.findOneAndUpdate(
-        { store_code: DEFAULT_STORE_CODE, slug: 'jewelry' },
+        { slug: 'jewelry' },
         { $setOnInsert: { name: 'Jewelry', slug: 'jewelry', sort_order: 5, is_active: true } },
         { upsert: true, returnDocument: 'after' },
       ),
       this.categoryModel.findOneAndUpdate(
-        { store_code: DEFAULT_STORE_CODE, slug: 'shoes' },
+        { slug: 'shoes' },
         { $setOnInsert: { name: 'Shoes', slug: 'shoes', sort_order: 6, is_active: true } },
         { upsert: true, returnDocument: 'after' },
       ),
@@ -196,7 +194,7 @@ export class StorefrontSeedService implements OnModuleInit {
 
     for (const record of records) {
       const product = await this.productModel.findOneAndUpdate(
-        { store_code: DEFAULT_STORE_CODE, slug: record.slug },
+        { slug: record.slug },
         {
           $setOnInsert: {
             gallery_images: record.gallery_images,
@@ -220,7 +218,7 @@ export class StorefrontSeedService implements OnModuleInit {
 
       for (const item of record.variants) {
         const variant = await this.variantModel.findOneAndUpdate(
-          { store_code: DEFAULT_STORE_CODE, sku: item.sku },
+          { sku: item.sku },
           {
             $setOnInsert: {
               product_id: product._id,

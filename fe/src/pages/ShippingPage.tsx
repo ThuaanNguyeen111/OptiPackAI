@@ -32,7 +32,6 @@ import {
   cancelCarrierShipment,
   deliverShipment,
   failShipment,
-  getCarrierLabel,
   listCarrierStatuses,
   listFailureReasonCodes,
   listShipmentEvents,
@@ -51,7 +50,6 @@ import {
 import {
   getShippingRecipients,
   listShippingCarriers,
-  openCarrierLabelUrl,
   openShippingDocument,
   quotePackagingOptions,
   quoteShippingGroup,
@@ -419,9 +417,6 @@ export function ShippingPage() {
   const [batchIds, setBatchIds] = useState<string[]>([])
   /** Chế độ chọn nhiều nhóm để giao chung một chuyến; ngoài chế độ này hàng đợi không có ô tích. */
   const [batchMode, setBatchMode] = useState(false)
-  // Thanh trạng thái cuộn ngang khi màn hẹp: mờ mép nào còn tab bị khuất để người dùng biết cuộn.
-  const statusScrollRef = useRef<HTMLDivElement>(null)
-  const [statusFade, setStatusFade] = useState({ left: false, right: false })
   const [compare, setCompare] = useState<{ groupId: string; text: string } | null>(null)
   const [pickupAt, setPickupAt] = useState('')
 
@@ -485,36 +480,6 @@ export function ShippingPage() {
     const timer = window.setInterval(() => setNowMs(Date.now()), 30_000)
     return () => window.clearInterval(timer)
   }, [])
-
-  useEffect(() => {
-    const el = statusScrollRef.current
-    if (!el) return
-    const update = () => {
-      const left = el.scrollLeft > 4
-      const right = el.scrollWidth - el.clientWidth - el.scrollLeft > 4
-      setStatusFade((prev) => (prev.left === left && prev.right === right ? prev : { left, right }))
-    }
-    el.addEventListener('scroll', update, { passive: true })
-    const observer = new ResizeObserver(update)
-    observer.observe(el)
-    if (el.firstElementChild) observer.observe(el.firstElementChild)
-    return () => {
-      el.removeEventListener('scroll', update)
-      observer.disconnect()
-    }
-  }, [])
-
-  // Đổi tab (kể cả do quét mã / tạo vận đơn) thì cuộn thanh để tab đang chọn luôn nhìn thấy.
-  useEffect(() => {
-    const el = statusScrollRef.current
-    const active = el?.querySelector<HTMLElement>('[data-state=active]')
-    if (!el || !active) return
-    // Chỉ cuộn thanh tab (không cuộn cả trang như scrollIntoView).
-    const bar = el.getBoundingClientRect()
-    const item = active.getBoundingClientRect()
-    if (item.left < bar.left) el.scrollLeft -= bar.left - item.left + 8
-    else if (item.right > bar.right) el.scrollLeft += item.right - bar.right + 8
-  }, [tab])
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -899,10 +864,8 @@ export function ShippingPage() {
             ? `Đã tạo vận đơn ${created.shipmentCode}`
             : `Started shipment ${created.shipmentCode}`,
         )
-        const createdTab = tabOfShipmentStatus(created.status)
-        const nextTab = TABS.some((item) => item.id === createdTab) ? createdTab : 'out_for_delivery'
-        setTab(nextTab)
-        setSelectedKey(`shp:${created.id}`)
+        focusShipment(created)
+        setPackedGroups((rows) => rows.filter((row) => row.id !== created.orderGroupId))
         setSearchParams({}, { replace: true })
       } else if (selected.kind === 'shipment') {
         const id = selected.shipment.id
@@ -964,7 +927,8 @@ export function ShippingPage() {
       setModalMode(null)
       setActionNote('')
       setProofFiles([])
-      await reload()
+      // Giao thất bại có thể sinh phiếu hoàn.
+      if (modalMode === 'fail') await reload()
     } catch (err: unknown) {
       const reason =
         getApiErrorCode(err) === 'SHP_MARKETPLACE_PICKUP'
@@ -1318,21 +1282,13 @@ export function ShippingPage() {
   }
 
   const runCarrier = async (
-    action: 'book' | 'sync' | 'cancel' | 'simulate' | 'label' | 'location',
+    action: 'book' | 'sync' | 'cancel' | 'simulate' | 'location',
   ) => {
     if (selected?.kind !== 'shipment') return
     setActionBusy(true)
     try {
       const id = selected.shipment.id
-      if (action === 'label') {
-        const label = await getCarrierLabel(id)
-        if (label.url) {
-          openCarrierLabelUrl(label.url)
-          showToast(vi ? 'Đã mở nhãn hãng.' : 'Opened carrier label.')
-        } else {
-          showToast(vi ? 'Hãng chưa trả nhãn cho vận đơn này.' : 'The carrier returned no label.')
-        }
-      } else if (action === 'location') {
+      if (action === 'location') {
         const next = await updateShipmentLocation(id, locationBody())
         setFixingShipmentId(null)
         focusShipment(next)
@@ -1388,8 +1344,8 @@ export function ShippingPage() {
         <div className="min-w-0 shrink-0 portal-gutter pt-6 pb-3">
         <div className="mx-auto flex min-w-0 max-w-7xl flex-col gap-3">
           <PageHeader
-            className="min-w-0 flex-nowrap items-center"
-            actionsClassName="min-w-0 flex-1 flex-nowrap"
+            className="min-w-0 items-center"
+            actionsClassName="min-w-0 flex-1"
             title={vi ? 'Giao hàng' : 'Shipping'}
             titleExtra={
               <Button
@@ -1403,45 +1359,7 @@ export function ShippingPage() {
               </Button>
             }
             actions={
-            <div
-              ref={statusScrollRef}
-              className="min-w-0 flex-1 overflow-x-auto [scrollbar-width:none]"
-              style={{
-                maskImage: `linear-gradient(to right, ${statusFade.left ? 'transparent, black 28px' : 'black, black 0'}, ${statusFade.right ? 'black calc(100% - 28px), transparent' : 'black 100%, black 100%'})`,
-              }}
-              onWheel={(event) => {
-                const nav = event.currentTarget
-                if (nav.scrollWidth <= nav.clientWidth) return
-                if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) return
-                nav.scrollLeft += event.deltaY
-              }}
-              onPointerDown={(event) => {
-                if (event.button !== 0) return
-                const nav = event.currentTarget
-                if (nav.scrollWidth <= nav.clientWidth) return
-                const startX = event.clientX
-                const startScroll = nav.scrollLeft
-                let dragged = false
-                const move = (ev: PointerEvent) => {
-                  const dx = ev.clientX - startX
-                  if (Math.abs(dx) > 3) dragged = true
-                  nav.scrollLeft = startScroll - dx
-                }
-                const up = () => {
-                  window.removeEventListener('pointermove', move)
-                  window.removeEventListener('pointerup', up)
-                  if (!dragged) return
-                  const swallow = (ev: Event) => {
-                    ev.preventDefault()
-                    ev.stopPropagation()
-                    nav.removeEventListener('click', swallow, true)
-                  }
-                  nav.addEventListener('click', swallow, true)
-                }
-                window.addEventListener('pointermove', move)
-                window.addEventListener('pointerup', up)
-              }}
-            >
+            <div className="min-w-0 flex-1">
               <Tabs
                 value={tab}
                 className="gap-0"
@@ -2314,15 +2232,6 @@ export function ShippingPage() {
                         >
                           {vi ? 'Cập nhật từ hãng' : 'Refresh from carrier'}
                         </Button>
-                        <Button
-                          disabled={actionBusy}
-                          onClick={() => void runCarrier('label')}
-                          variant="secondary"
-                          size="sm"
-                          className="text-xs"
-                        >
-                          {vi ? 'Nhãn hãng' : 'Carrier label'}
-                        </Button>
                         {hasUnbookedParcels(selected.shipment) ? (
                           <Button
                             disabled={actionBusy}
@@ -2464,21 +2373,11 @@ export function ShippingPage() {
                 {vi ? 'Phiếu đóng gói' : 'Packing slip'}
               </Button>
             ) : null}
-            <Button
-              disabled={!documentGroupId || actionBusy}
-              onClick={() => {
-                if (!documentGroupId) return
-                void openShippingDocument(
-                  `/documents/shipping-label/${encodeURIComponent(documentGroupId)}`,
-                ).catch((err: unknown) => showToast(formatApiError(err)))
-              }}
-              variant="secondary"
-              size="sm"
-              className="shrink-0 whitespace-nowrap text-xs"
-            >
-              <Printer className="h-3.5 w-3.5 shrink-0" />
-              {vi ? 'Nhãn PDF' : 'PDF label'}
-            </Button>
+            {documentGroupId ? (
+              <span className="self-center text-xs text-ink-muted">
+                {vi ? 'Nhãn vận đơn in ở màn Đóng gói.' : 'Shipping labels are printed on the Packing page.'}
+              </span>
+            ) : null}
             {selected?.kind === 'shipment' && selected.shipment.tripCode ? (
               <Button
                 disabled={actionBusy}

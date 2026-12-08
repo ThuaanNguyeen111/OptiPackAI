@@ -1,5 +1,6 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { ContextIdFactory, ModuleRef } from '@nestjs/core';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { requireEnv } from '../../common/utils/env.util';
@@ -15,13 +16,15 @@ function cookieExtractor(request: Request): string | null {
 
 @Injectable()
 export class CustomerJwtStrategy extends PassportStrategy(Strategy, 'customer-jwt') {
-  constructor(config: ConfigService, private readonly auth: CustomerAuthService) { super({ jwtFromRequest: ExtractJwt.fromExtractors([cookieExtractor, ExtractJwt.fromAuthHeaderAsBearerToken()]), ignoreExpiration: false, secretOrKey: requireEnv(config.get<string>('jwt.accessSecret'), 'JWT_ACCESS_SECRET'), algorithms: ['HS256'] as const, passReqToCallback: true }); }
+  constructor(config: ConfigService, private readonly moduleRef: ModuleRef) { super({ jwtFromRequest: ExtractJwt.fromExtractors([cookieExtractor, ExtractJwt.fromAuthHeaderAsBearerToken()]), ignoreExpiration: false, secretOrKey: requireEnv(config.get<string>('jwt.accessSecret'), 'JWT_ACCESS_SECRET'), algorithms: ['HS256'] as const, passReqToCallback: true }); }
   async validate(request: Request, payload: { sub: string; email: string; type: string; store?: string }) {
     if (payload.type !== 'customer') throw new UnauthorizedException();
     // Token cũ (trước AOFP-392) không có `store` = AURELLE. Token shop này không dùng được ở shop khác.
     const store = storeCodeOf(request);
     if (!store || (payload.store ?? DEFAULT_STORE_CODE) !== store) throw new UnauthorizedException();
-    const customer = await this.auth.findById(store, payload.sub);
-    return { customerId: customer.id, email: customer.email, storeCode: store };
+    // Strategy của passport là singleton, còn CustomerAuthService gắn với database của request.
+    const auth = await this.moduleRef.resolve(CustomerAuthService, ContextIdFactory.getByRequest(request));
+    const customer = await auth.findById(payload.sub);
+    return { customerId: customer.id, email: customer.email };
   }
 }

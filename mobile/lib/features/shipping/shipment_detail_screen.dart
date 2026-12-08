@@ -180,14 +180,6 @@ class _ShipmentDetailScreenState extends ConsumerState<ShipmentDetailScreen> {
     await _run(() => _api.post('$_path/carrier/simulate', body: v), 'Đã mô phỏng trạng thái trên OptiPack.');
   }
 
-  Future<void> _carrierLabel() async {
-    var url = '';
-    await runAction(context, () async => url = pickString(asMap(await _api.get('$_path/carrier/label')), ['url']));
-    if (url.isEmpty || !mounted) return;
-    await showSecret(context,
-        title: 'Nhãn của hãng', value: url, note: 'Mở liên kết trên trình duyệt để in (hết hạn sau khoảng 25 phút).');
-  }
-
   Future<void> _cancelCarrier(Map<String, dynamic> s) async {
     final name = pickString(s, ['carrierName'], 'hãng');
     final ok = await confirmDialog(context,
@@ -286,7 +278,6 @@ class _ShipmentDetailScreenState extends ConsumerState<ShipmentDetailScreen> {
             _action('Mô phỏng', Icons.science_outlined, _simulate),
             _action('Đồng bộ', Icons.sync,
                 () => _run(() => _api.post('$_path/carrier/sync', body: {}), 'Đã đồng bộ trạng thái hãng.')),
-            _action('Nhãn hãng', Icons.receipt_outlined, _carrierLabel),
             if (hasUnbookedParcels(parcels)) ...[
               _action('Tạo lại ở hãng', Icons.send_outlined,
                   () => _run(() => _api.post('$_path/carrier/book', body: {}), 'Đã đặt lại vận đơn ở hãng.')),
@@ -313,11 +304,8 @@ class _ShipmentDetailScreenState extends ConsumerState<ShipmentDetailScreen> {
         spacing: 8,
         runSpacing: 8,
         children: [
-          // Web: chỉ hẹn lấy khi vận đơn chưa gán người giao và không phải đơn Tiki.
-          if (pickString(s, ['shipperId']).isEmpty && d.platform != 'tiki' && status != null && !status.isFinal)
+          if (d.platform != 'tiki' && pickString(s, ['carrierCode']).isNotEmpty && status != null && !status.isFinal)
             _action('Hẹn lấy hàng', Icons.schedule, _schedulePickup),
-          _action('Nhãn PDF', Icons.print_outlined,
-              () => printPdf(context, _api, '/documents/shipping-label/$groupId', 'nhan-kien')),
           if (canPrintSlip)
             _action('Phiếu đóng gói', Icons.description_outlined,
                 () => printPdf(context, _api, '/documents/packing-slip/$groupId', 'phieu-dong-goi')),

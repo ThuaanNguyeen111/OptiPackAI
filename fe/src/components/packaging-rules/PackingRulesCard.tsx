@@ -105,6 +105,14 @@ export function PackingRulesCard({
       setError(vi ? 'Kiểm tra lại ô sai số cân.' : 'Check the weight tolerance fields.')
       return
     }
+    if (canEditTolerance && (draft.abnormalWeightThreshold < 0.01 || draft.abnormalWeightThreshold > 0.5)) {
+      setError(vi ? 'Tỷ lệ lệch cân từ 1% đến 50%.' : 'Weight ratio must be 1–50%.')
+      return
+    }
+    if (badParcels) {
+      setError(vi ? 'Số kiện tối đa mỗi đơn từ 1 đến 20, hoặc để trống.' : 'Max parcels is 1–20, or empty.')
+      return
+    }
     setSaving(true)
     setError(null)
     try {
@@ -143,6 +151,9 @@ export function PackingRulesCard({
       setSaving(false)
     }
   }
+
+  const parcelLimit = draft?.maxParcelsPerOrder ?? null
+  const badParcels = parcelLimit !== null && (!Number.isInteger(parcelLimit) || parcelLimit < 1 || parcelLimit > 20)
 
   const lowBoxes = boxes?.filter((b) => b.stockStatus !== 'in_stock').length ?? 0
 
@@ -221,11 +232,14 @@ export function PackingRulesCard({
                   id="max-parcels"
                   type="number"
                   min={1}
+                  max={20}
                   inputMode="numeric"
                   disabled={!canEdit}
                   value={draft.maxParcelsPerOrder ?? ''}
+                  aria-invalid={badParcels ? true : undefined}
                   onChange={(e) => patch({ maxParcelsPerOrder: e.target.value === '' ? null : Number(e.target.value) })}
                 />
+                {badParcels ? <p className="text-xs text-danger">{vi ? 'Từ 1 đến 20.' : '1 to 20.'}</p> : null}
               </FieldLabel>
               <FieldLabel
                 label={vi ? 'Đệm quanh hàng dễ vỡ (cm)' : 'Fragile cushion (cm)'}

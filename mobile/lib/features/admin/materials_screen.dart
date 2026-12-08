@@ -89,7 +89,6 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
           type: FieldType.decimal, required: true, initial: b == null ? null : gToKg(pickDouble(b, ['tareG']))),
       FormFieldSpec('load', 'Tải tối đa (kg)',
           type: FieldType.decimal, required: true, initial: b == null ? null : gToKg(pickDouble(b, ['maxLoadG']))),
-      FormFieldSpec('price_vnd', 'Giá (đ)', type: FieldType.integer, initial: b?['priceVnd']),
       FormFieldSpec('reorder_level', 'Mức cảnh báo tồn', type: FieldType.integer, initial: b?['reorderLevel']),
       FormFieldSpec('storage_location', 'Vị trí cất', initial: b?['storageLocation']),
       // AOFP-346: kiểu thùng FEFCO + số lớp giấy; sửa mà để trống = xoá giá trị cũ.
@@ -127,7 +126,6 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
           type: FieldType.decimal, required: true, initial: b == null ? null : mmToCm(pickDouble(b, ['widthMm']))),
       FormFieldSpec('length', 'Dài khi trải phẳng (cm)',
           type: FieldType.decimal, required: true, initial: b == null ? null : mmToCm(pickDouble(b, ['lengthMm']))),
-      FormFieldSpec('price_vnd', 'Giá (đ)', type: FieldType.integer, initial: b?['priceVnd']),
       FormFieldSpec('reorder_level', 'Mức cảnh báo tồn', type: FieldType.integer, initial: b?['reorderLevel']),
     ]);
     if (v == null || !mounted) return;
@@ -147,14 +145,14 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
       FormFieldSpec('unit', 'Đơn vị', required: true, initial: m?['unit'] ?? 'cái'),
       FormFieldSpec('weight', 'Khối lượng 1 đơn vị (kg)',
           type: FieldType.decimal, required: true, initial: m == null ? null : gToKg(pickDouble(m, ['weightGPerUnit']))),
-      FormFieldSpec('price_vnd_per_unit', 'Giá 1 đơn vị (đ)',
-          type: FieldType.integer, required: true, initial: m?['priceVndPerUnit']),
       FormFieldSpec('reorder_level', 'Mức cảnh báo tồn', type: FieldType.integer, initial: m?['reorderLevel']),
       FormFieldSpec('storage_location', 'Vị trí cất', initial: m?['storageLocation']),
       FormFieldSpec('reusable', 'Tái sử dụng được', type: FieldType.toggle, initial: m?['reusable']),
     ]);
     if (v == null || !mounted) return;
     v['weight_g_per_unit'] = kgToG(v.remove('weight') as num);
+    // BE bắt buộc có giá khi tạo; app không nhập giá nên gửi 0 như web.
+    if (m == null) v['price_vnd_per_unit'] = 0;
     await _run(
         () => m == null ? _api.post('/packaging/materials', body: v) : _api.patch('/packaging/materials/${m['id']}', body: v),
         'Đã lưu vật tư.');
@@ -312,8 +310,7 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
           for (final b in rows)
             _stockCard(b, [
               'Lòng ${_dims(asMap(b['inner']))} · phủ ngoài ${_dims(asMap(b['outer']))}',
-              'Bì ${formatGAsKg(pickInt(b, ['tareG']))} · tải ${formatGAsKg(pickInt(b, ['maxLoadG']))}'
-                  '${b['priceVnd'] == null ? '' : ' · ${formatVnd(pickDouble(b, ['priceVnd']))}'}',
+              'Bì ${formatGAsKg(pickInt(b, ['tareG']))} · tải ${formatGAsKg(pickInt(b, ['maxLoadG']))}',
               if (b['fefcoCode'] != null || b['ply'] != null)
                 [
                   if (b['fefcoCode'] != null) 'FEFCO ${b['fefcoCode']}',
@@ -335,7 +332,7 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
           for (final m in rows)
             _stockCard(m, [
               materialTypeLabels[m['type']] ?? '${m['type']}',
-              '${formatGAsKg(pickDouble(m, ['weightGPerUnit']))}/${m['unit']} · ${formatVnd(pickDouble(m, ['priceVndPerUnit']))}',
+              '${formatGAsKg(pickDouble(m, ['weightGPerUnit']))}/${m['unit']}',
               'Mới ${pickInt(m, ['quantityNew'])} · tái sử dụng ${pickInt(m, ['quantityReused'])}',
             ], '/packaging/materials', () => _editCushion(m)),
         ];

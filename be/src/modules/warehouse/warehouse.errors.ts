@@ -32,7 +32,7 @@ export const WAREHOUSE_ERROR_CODES = {
   // AOFP-368 — 1 ô chỉ chứa 1 mã SKU: ô đang có hàng của mã khác (không có force)
   BIN_HAS_OTHER_SKU: 'WH_BIN_HAS_OTHER_SKU', // 409
   // K2 rà soát (26/09/2026)
-  ZONE_V2_USE_RACKS: 'WH_ZONE_V2_USE_RACKS', // gọi generate kiểu cũ trong khu chuẩn mới
+  ZONE_V2_USE_RACKS: 'WH_ZONE_V2_USE_RACKS', // (không còn dùng từ AOFP-427) gọi generate kiểu cũ trong khu chuẩn mới
   BIN_HAS_STOCK_DESIGNATION: 'WH_BIN_HAS_STOCK_DESIGNATION', // đổi danh mục/size/màu của ô đang có hàng
   // K3 (27/09/2026) — sổ cái, kiểm kê, chuyển ô
   ASSIGNMENT_NOT_FOUND: 'WH_ASSIGNMENT_NOT_FOUND',
@@ -41,10 +41,13 @@ export const WAREHOUSE_ERROR_CODES = {
   INSUFFICIENT_STOCK: 'WH_INSUFFICIENT_STOCK', // chuyển nhiều hơn số đang có
   SAME_BIN: 'WH_SAME_BIN', // chuyển sang chính ô đang đứng
   NOTE_REQUIRED: 'WH_NOTE_REQUIRED', // lý do "other" phải có ghi chú
+  ADJUST_REASON_DIRECTION: 'WH_ADJUST_REASON_DIRECTION', // 07/12/2026 (10.1) — Hư/Mất phải giảm, Tìm thấy phải tăng
   // 10/10/2026 — xoá hẳn mục tạo nhầm (báo cáo Hải Phượng)
   HAS_HISTORY: 'WH_HAS_HISTORY', // đã có nhập–xuất → chỉ vô hiệu hoá được, không xoá hẳn
   // 15/10/2026 — phiếu nhập theo lô (FIFO theo ngày nhập)
   RECEIPT_DATE_IN_FUTURE: 'WH_RECEIPT_DATE_IN_FUTURE', // ngày nhập ở tương lai
+  RECEIPT_DATE_TOO_OLD: 'WH_RECEIPT_DATE_TOO_OLD', // 07/12/2026 (10.3) — ngày nhập cũ hơn 30 ngày (không phải Admin)
+  BACKDATE_REASON_REQUIRED: 'WH_BACKDATE_REASON_REQUIRED', // 07/12/2026 (10.3) — Admin chọn ngày cũ hơn 30 ngày mà không chọn lý do
   RECEIPT_LINE_INVALID: 'WH_RECEIPT_LINE_INVALID', // dòng thiếu assignment_id lẫn (ô + sàn + shop + SKU)
   RECEIPT_LINE_NOT_ASSIGNED: 'WH_RECEIPT_LINE_NOT_ASSIGNED', // SKU chưa được gán vào ô đó
   RECEIPT_NOT_FOUND: 'WH_RECEIPT_NOT_FOUND',
@@ -52,4 +55,26 @@ export const WAREHOUSE_ERROR_CODES = {
   SKU_IN_OTHER_BIN: 'WH_SKU_IN_OTHER_BIN', // 409
   // 08/11/2026 — client_event_id đã dùng cho 1 thao tác kho KHÁC (khác loại hoặc khác dòng tồn)
   CLIENT_EVENT_REUSED: 'WH_CLIENT_EVENT_REUSED', // 409
+  // 06/12/2026 — số phiếu NCC (cùng NCC) đã dùng cho phiếu nhập khác → chặn nhập khống bằng phiếu cũ
+  RECEIPT_DOCUMENT_REUSED: 'WH_RECEIPT_DOCUMENT_REUSED', // 409
+  // 06/12/2026 — hàng mềm xếp vượt sức chứa ô quá 30% (force cũng không qua)
+  BIN_OVER_CAPACITY_LIMIT: 'WH_BIN_OVER_CAPACITY_LIMIT', // 409
+  // 06/12/2026 — mỗi lúc chỉ 1 kho hoạt động: bật kho khi kho khác đang bật
+  ANOTHER_WAREHOUSE_ACTIVE: 'WH_ANOTHER_WAREHOUSE_ACTIVE', // 409
+  // 06/12/2026 — tắt kho khi còn nhóm đơn chưa xuất kho
+  HAS_OPEN_GROUPS: 'WH_HAS_OPEN_GROUPS', // 409
+  // 06/12/2026 — nhập lô MỚI vào ô lấy hàng trong khi khu dự trữ còn cùng mã: phải xác nhận (confirm_new_stock=true)
+  RESERVE_HAS_SAME_SKU: 'WH_RESERVE_HAS_SAME_SKU', // 409
+  // 07/12/2026 (10.14) — route tạo ô hàng loạt kiểu cũ đã khoá
+  LEGACY_BIN_GENERATE_RETIRED: 'WH_LEGACY_BIN_GENERATE_RETIRED', // 410
+  // 07/12/2026 (10.7) — luật mức tối thiểu ↔ sức chứa ô
+  MIN_NEEDS_CAPACITY: 'WH_MIN_NEEDS_CAPACITY', // 409 — ô chưa có sức chứa
+  MIN_NOT_BELOW_CAPACITY: 'WH_MIN_NOT_BELOW_CAPACITY', // 400 — mức ≥ sức chứa
+  MIN_IN_RESERVE_ZONE: 'WH_MIN_IN_RESERVE_ZONE', // 409 — ô khu dự trữ
+  CAPACITY_NOT_ABOVE_MIN: 'WH_CAPACITY_NOT_ABOVE_MIN', // 409 — hạ/xoá sức chứa khi ô còn mức
+  ZONE_HAS_MIN_LEVELS: 'WH_ZONE_HAS_MIN_LEVELS', // 409 — đổi khu sang dự trữ khi còn ô đặt mức
+  // 07/12/2026 (10.15 d) — nhập / nhập thêm / gán kèm tồn / chuyển vào ô chưa có sức chứa
+  BIN_CAPACITY_MISSING: 'WH_BIN_CAPACITY_MISSING', // 409
+  // 07/12/2026 (10.4 a) — số phiếu gõ khác số AI đọc mà không chọn lý do
+  DOCUMENT_NO_MISMATCH_REASON_REQUIRED: 'WH_DOCUMENT_NO_MISMATCH_REASON_REQUIRED', // 400
 } as const;

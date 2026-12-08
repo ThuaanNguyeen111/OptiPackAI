@@ -8,6 +8,7 @@ import {
 import { syncPlatformOrders } from '../../api/orders.api'
 import { useAuth } from '../../context/use-auth'
 import { formatApiError } from '../../lib/api'
+import { formatDateTime } from '../../utils/format'
 import { UserRole } from '../../types/auth'
 import type { ConnectedMarketplaceShop } from '../../types/marketplace-orders'
 import { Button } from '../ui/Button'
@@ -171,7 +172,7 @@ export function DirectConnectPanel({ locale, platform }: DirectConnectPanelProps
                       ? ` · Đã ngắt${shop.disconnectedAt ? ` ${shop.disconnectedAt.slice(0, 16).replace('T', ' ')}` : ''}`
                       : ` · Disconnected${shop.disconnectedAt ? ` ${shop.disconnectedAt.slice(0, 16).replace('T', ' ')}` : ''}`}
                   {shop.lastPolledAt
-                    ? ` · ${vi ? 'đồng bộ' : 'synced'} ${shop.lastPolledAt}`
+                    ? ` · ${vi ? 'đồng bộ' : 'synced'} ${formatDateTime(shop.lastPolledAt)}`
                     : ''}
                 </p>
               </div>

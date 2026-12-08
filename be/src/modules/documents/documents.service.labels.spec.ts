@@ -16,7 +16,10 @@ describe('DocumentsService.buildShippingLabels — người nhận theo từng k
     const service = new DocumentsService(
       { find: jest.fn(() => ({ sort: jest.fn().mockResolvedValue([orderA, orderB]) })) } as never,
       {} as never,
-      { findOne: jest.fn().mockResolvedValue({ _id: new Types.ObjectId(), shipment_code: 'SHP-1', carrier_parcels: [], carrier_name: 'GHN', service_name: '', trip_code: null, eta_to: null, tracking_code: null }) } as never,
+      { findOne: jest.fn().mockResolvedValue({ _id: new Types.ObjectId(), shipment_code: 'SHP-1', carrier_parcels: [
+        { parcel_no: 2, carrier_order_code: 'GHN-2', carrier_status: 'ready_to_pick' },
+        { parcel_no: 1, carrier_order_code: 'CANCELLED', carrier_status: 'cancel' },
+      ], carrier_name: 'GHN', service_name: '', trip_code: null, eta_to: null, tracking_code: null }) } as never,
       { findOne: jest.fn(() => ({ lean: jest.fn().mockResolvedValue({ sender_name: 'Kho', sender_address: 'Q1' }) })) } as never,
       {} as never, {} as never, {} as never, {} as never,
       { findOrderGroupById: jest.fn().mockResolvedValue({ _id: groupId, shop_name_snapshot: 'AURELLE' }) } as never,
@@ -32,6 +35,11 @@ describe('DocumentsService.buildShippingLabels — người nhận theo từng k
 
     const data = render.mock.calls[0]?.[0];
     expect(data?.parcels.map((p) => p.recipient?.fullName)).toEqual(['Lan', 'Hùng']);
+    expect(data?.parcels.map((p) => p.trackingCode ?? data.trackingCode)).toEqual(['SHP-1', 'GHN-2']);
+    await expect(service.shippingLabelCodes(groupId.toString())).resolves.toEqual({
+      trackingCode: 'SHP-1',
+      parcels: [{ parcelNo: 2, trackingCode: 'GHN-2' }],
+    });
     render.mockRestore();
   });
 });

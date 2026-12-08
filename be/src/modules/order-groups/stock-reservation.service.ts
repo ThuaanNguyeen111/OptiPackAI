@@ -129,6 +129,62 @@ export class StockReservationService {
   }
 
   /**
+   * 07/12/2026 (10.2) — KIỂM KÊ GIẢM tồn của 1 mã trong 1 kho: tính lại giữ chỗ của mọi nhóm đang giữ mã đó.
+   * Giữ chỗ tính theo TỔNG kho của mã (không theo ô). Tổng tồn còn ≥ tổng đang giữ → không đổi gì.
+   * Thiếu → nhóm TẠO TRƯỚC giữ trước, nhóm tạo sau nhả trước; nhóm thiếu gắn cờ `stock_shortage`.
+   * Chỉ tính phần CHƯA quét (`quantity_reserved`); phần đã quét không đụng.
+   * VD kho có 8 quần, G1 (trước) giữ 3, G2 giữ 4; kiểm kê còn 2 → G1 giữ 2 (thiếu 1), G2 giữ 0 (thiếu 4).
+   * Trả các nhóm bị giảm giữ chỗ để caller báo Store Owner.
+   */
+  async rebalanceAfterDecrease(
+    warehouseId: Types.ObjectId,
+    item: { master: string | null | undefined; platform: string; shopId: string; sku: string },
+  ): Promise<{ groupId: string; groupCode: string | null; sku: string; needed: number; reserved: number; shortage: number }[]> {
+    const key = stockKeyOf(item.master ?? undefined, item.platform, item.shopId, item.sku);
+    const changed = await this.runTx(async (session) => {
+      const totalId = reservationTotalId(key, warehouseId);
+      // "Chạm" document tổng → giao dịch giữ chỗ khác cùng khóa sẽ xung đột và chạy lại sau.
+      await this.totalModel.updateOne(
+        { _id: totalId },
+        { $set: { touched_at: new Date(), stock_key: key, warehouse_id: warehouseId }, $setOnInsert: { reserved: 0 } },
+        { upsert: true, session },
+      );
+      const rows = await this.reservationModel.find({ stock_key: key, warehouse_id: warehouseId, status: 'active', quantity_reserved: { $gt: 0 } }).session(session);
+      const held = rows.reduce((sum, r) => sum + r.quantity_reserved, 0);
+      const onHand = await this.onHand(item.master ?? undefined, item.platform, item.shopId, item.sku, warehouseId, session);
+      if (onHand >= held) return [];
+      const groups = await this.groupModel.find({ _id: { $in: rows.map((r) => r.order_group_id) } }).select('created_at group_code').session(session).lean();
+      const createdAt = new Map(groups.map((g) => [g._id.toString(), { at: g.created_at?.getTime() ?? 0, code: g.group_code ?? null }]));
+      const ordered = [...rows].sort(
+        (a, b) => (createdAt.get(a.order_group_id.toString())?.at ?? 0) - (createdAt.get(b.order_group_id.toString())?.at ?? 0) || a._id.toString().localeCompare(b._id.toString()),
+      );
+      let remaining = onHand;
+      const out: { groupId: string; groupCode: string | null; sku: string; needed: number; reserved: number; shortage: number }[] = [];
+      for (const r of ordered) {
+        const keep = Math.min(r.quantity_reserved, remaining);
+        remaining -= keep;
+        if (keep === r.quantity_reserved) continue;
+        await this.reservationModel.updateOne({ _id: r._id }, { $set: { quantity_reserved: keep } }, { session });
+        const needed = Math.max(0, r.quantity_needed - r.quantity_picked);
+        out.push({ groupId: r.order_group_id.toString(), groupCode: createdAt.get(r.order_group_id.toString())?.code ?? null, sku: r.seller_sku, needed, reserved: keep, shortage: needed - keep });
+      }
+      const released = held - onHand;
+      await this.totalModel.updateOne({ _id: totalId }, { $inc: { reserved: -released } }, { session });
+      return out;
+    });
+    // Gắn cờ thiếu hàng cho từng nhóm (giữ các món thiếu khác đã có, thay dòng của mã này).
+    for (const c of changed) {
+      const group = await this.groupModel.findById(c.groupId).select('stock_shortage_items').lean();
+      const others = (group?.stock_shortage_items ?? []).filter((x) => x.sku !== c.sku);
+      await this.groupModel.updateOne(
+        { _id: c.groupId },
+        { $set: { stock_shortage: true, stock_shortage_items: [...others, { sku: c.sku, needed: c.needed, reserved: c.reserved, shortage: c.shortage }] } },
+      );
+    }
+    return changed;
+  }
+
+  /**
    * 21/10/2026 — Đổi kho lấy hàng của nhóm đơn (nhân viên lấy ở kho khác kho hệ thống chọn).
    * Chỉ khi lượt hiện tại CHƯA quét món nào (caller kiểm tra); giữ chỗ tính lại ở caller.
    */

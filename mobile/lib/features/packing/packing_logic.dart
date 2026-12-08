@@ -16,11 +16,12 @@ enum QueueTab {
   blocked('blocked', 'Kẹt — SKU chưa đo', 'Kẹt SKU', viewOnly: true),
   partial('partial_needs_review', 'Thiếu hàng', 'Thiếu hàng'),
   packing('approved_for_packing', 'Đang đóng gói', 'Đang đóng'),
+  packed('packed', 'Đã đóng gói', 'Đã đóng'),
   awaiting('awaiting_packaging', 'Kho đang lấy', 'Kho đang lấy', viewOnly: true);
 
   const QueueTab(this.status, this.label, this.shortLabel, {this.viewOnly = false});
 
-  /// Nhãn trên nút chọn: đủ ngắn để cả 6 tab cùng nằm trên màn điện thoại.
+  /// Nhãn ngắn trên hàng đợi.
   final String shortLabel;
 
   /// Trạng thái nhóm đơn tương ứng; `blocked` không phải trạng thái BE.
@@ -28,9 +29,11 @@ enum QueueTab {
   final String label;
   final bool viewOnly;
 
+  bool matchesStatus(String value) => value == status || (this == packed && value == 'shipped');
+
   static QueueTab? ofStatus(String status) {
     for (final t in values) {
-      if (t != blocked && t.status == status) return t;
+      if (t != blocked && t.matchesStatus(status)) return t;
     }
     return null;
   }
@@ -54,7 +57,7 @@ List<Map<String, dynamic>> groupsForTab(
         ? blocked
         : [
             for (final g in all)
-              if (g['fulfillmentStatus'] == tab.status && hasPackableOrders(g)) g,
+              if (tab.matchesStatus(pickString(g, ['fulfillmentStatus'])) && hasPackableOrders(g)) g,
           ];
 
 /// Tab mở đầu tiên: ưu tiên việc thao tác được.
@@ -90,6 +93,11 @@ QueueTab initialTab(List<Map<String, dynamic>> all) {
       return (
         title: 'Không có nhóm đang đóng gói',
         body: 'Sau khi bạn chấp nhận kế hoạch, nhóm hiện ở đây — bấm «Xác nhận đã đóng gói» khi gói xong.',
+      );
+    case QueueTab.packed:
+      return (
+        title: 'Chưa có nhóm đã đóng gói',
+        body: 'Khi điều phối tạo vận đơn, mở nhóm đã đóng để in nhãn kiện.',
       );
     case QueueTab.blocked:
       return (
@@ -380,26 +388,58 @@ class ParcelBucket {
   return (multi: names.length >= 2 || anyShared, groups: groups);
 }
 
-/// Kiện gộp: món của từng đơn. Kiện 1 đơn trả rỗng.
-List<String> sharedOrderLines(Map<String, dynamic> parcel, List<Map<String, dynamic>> orders) {
-  if (!_isShared(parcel)) return const [];
-  final ids = _strings(parcel['orderIds']);
+/// Kế hoạch không lưu tên sàn: gắn sàn từ nhóm đơn vào từng đơn để hiện cạnh mã đơn.
+Map<String, dynamic>? withPlatforms(Map<String, dynamic>? plan, Map<String, dynamic>? group) {
+  if (plan == null || group == null) return plan;
+  final byId = {for (final o in rowsOf(group['orders'])) pickString(o, ['id', '_id']): pickString(o, ['platform'])};
+  return {
+    ...plan,
+    'orders': [
+      for (final o in rowsOf(plan['orders']))
+        {...o, 'platform': byId[pickString(o, ['orderId'])] ?? pickString(group, ['platform'])},
+    ],
+  };
+}
+
+/// Kiện nào đóng bằng túi. Chỉ để biết, không cần xác nhận. Không có túi thì null.
+String? mailerNotice(Map<String, dynamic> plan) {
+  final mailers = [
+    for (final p in parcelsOf(plan))
+      if (boxOf(p)['kind'] == 'mailer' && !const {'voided', 'to_unpack'}.contains(parcelStatusOf(p)))
+        'Kiện ${parcelNoOf(p)}: ${pickString(boxOf(p), ['name'])} (${pickString(boxOf(p), ['code'])})',
+  ];
+  return mailers.isEmpty ? null : 'Đóng bằng túi, không dùng thùng. ${mailers.join(' · ')}';
+}
+
+/// "lazada" → "Lazada".
+String platformName(String platform) =>
+    platform.isEmpty ? '' : '${platform[0].toUpperCase()}${platform.substring(1).toLowerCase()}';
+
+/// SKU trong kiện theo từng đơn, kể cả kiện xếp tay chỉ có dữ liệu quét.
+List<String> parcelItemLines(Map<String, dynamic> parcel, List<Map<String, dynamic>> orders) {
+  final orderIds = _strings(parcel['orderIds']);
+  final ids = orderIds.isEmpty ? [pickString(parcel, ['orderId'])] : orderIds;
   final codes = parcel['platformOrderIds'];
+  final placements = rowsOf(parcel['placements']);
+  final itemsInParcel = placements.isEmpty ? rowsOf(parcel['scans']) : placements;
+  if (itemsInParcel.isEmpty) return const [];
   return [
     for (final (index, orderId) in ids.indexed)
       () {
         final order = orders.where((o) => o['orderId'] == orderId).firstOrNull;
         final counts = <String, int>{};
-        for (final p in rowsOf(parcel['placements'])) {
-          if (pickString(p, ['orderId'], pickString(parcel, ['orderId'])) != orderId) continue;
+        for (final p in itemsInParcel) {
+          if (pickString(p, ['orderId'], ids.length == 1 ? orderId : '') != orderId) continue;
           final sku = pickString(p, ['sku']);
           counts[sku] = (counts[sku] ?? 0) + 1;
         }
-        final fallback = codes is List && index < codes.length && codes[index] != null ? '${codes[index]}' : tail(orderId);
+        final fallback = codes is List && index < codes.length && codes[index] != null
+            ? '${codes[index]}'
+            : (ids.length == 1 ? pickString(parcel, ['platformOrderId']) : '');
         final code = pickString(order, ['platformOrderId'], fallback);
-        final name = pickString(order, ['recipientName']);
         final items = counts.entries.map((e) => '${e.key} ×${e.value}').join(', ');
-        return 'Đơn $code${name.isEmpty ? '' : ' · $name'} — ${items.isEmpty ? '—' : items}';
+        final platform = platformName(pickString(order, ['platform'], 'sàn'));
+        return '${code.isEmpty ? 'Đơn chưa rõ mã' : 'Đơn $platform $code'} · ${items.isEmpty ? '—' : items}';
       }(),
   ];
 }

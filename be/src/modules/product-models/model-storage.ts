@@ -1,7 +1,7 @@
 import { HttpStatus, Logger } from '@nestjs/common';
 import axios from 'axios';
 import { AppException } from '../../common/exceptions/app-exception';
-import { readCloudinaryConfig, signCloudinaryParams } from '../proof-photos/proof-photo.util';
+import { cloudinaryUploadForm, readCloudinaryConfig, signCloudinaryParams } from '../proof-photos/proof-photo.util';
 import { PRODUCT_MODEL_ERROR_CODES as E } from './product-models.errors';
 
 /** AOFP-352 — file GLB lưu nguyên gốc (resource_type raw) trên Cloudinary; không biến đổi như ảnh. */
@@ -24,17 +24,12 @@ function config(): NonNullable<ReturnType<typeof readCloudinaryConfig>> {
 export async function uploadModelFile(buffer: Buffer): Promise<{ url: string; publicId: string; bytes: number }> {
   const cfg = config();
   const params = { folder: MODEL_FOLDER, timestamp: String(Math.floor(Date.now() / 1000)) };
-  const body = new URLSearchParams({
-    ...params,
-    api_key: cfg.apiKey,
-    signature: signCloudinaryParams(params, cfg.apiSecret),
-    file: `data:model/gltf-binary;base64,${buffer.toString('base64')}`,
-  });
+  const body = cloudinaryUploadForm(params, cfg, buffer, 'model/gltf-binary');
   try {
     const res = await axios.post<{ secure_url?: unknown; public_id?: unknown; bytes?: unknown }>(
       `https://api.cloudinary.com/v1_1/${encodeURIComponent(cfg.cloudName)}/raw/upload`,
-      body.toString(),
-      { headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, timeout: UPLOAD_TIMEOUT_MS, maxBodyLength: Infinity },
+      body,
+      { timeout: UPLOAD_TIMEOUT_MS, maxBodyLength: Infinity },
     );
     const { secure_url: url, public_id: publicId, bytes } = res.data;
     if (typeof url !== 'string' || typeof publicId !== 'string') throw new Error('Cloudinary không trả secure_url');

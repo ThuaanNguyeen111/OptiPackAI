@@ -33,7 +33,6 @@ const cancelledDoc = {
   _id: orderId,
   id: orderId.toString(),
   order_number: 'KA-1',
-  store_code: 'aurelle',
   public_order_id: 720000005,
   status: 'cancelled',
   payment_status: 'unpaid',
@@ -76,7 +75,7 @@ describe('StorefrontOrdersService.cancel', () => {
       reason: 'Đặt nhầm size',
       public_order_id: 720000005,
     });
-    expect(notify).toHaveBeenCalledWith('aurelle', 720000005, 'canceled');
+    expect(notify).toHaveBeenCalledWith(720000005, 'canceled');
   });
 
   it('đơn đã đóng gói/đã hủy: 409 và KHÔNG trả tồn lần nữa', async () => {

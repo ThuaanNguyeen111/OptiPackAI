@@ -1,10 +1,3 @@
-import 'dart:convert';
-
-/// Giao hàng cho Shipping Coordinator. **Đang là dữ liệu giả.**
-/// BE đã có: `GET /order-groups?fulfillment_status=packed`, `GET /shipping/quote/:groupId`, `POST /shipments`,
-/// `POST /shipments/:id/deliver|fail|retry`, `GET /shipments/reason-codes`.
-/// Ảnh bằng chứng: tải lên `POST /proof-photos` rồi gửi `photo_urls` kèm deliver / fail.
-/// BE bắt ảnh khi giao thành công vận đơn **shop tự giao** (không qua hãng): thiếu → 400 `SHP_PROOF_PHOTO_REQUIRED`.
 enum ShipmentStatus {
   awaitingPickup('awaiting_pickup', 'Chờ hãng lấy hàng'),
   inTransit('in_transit', 'Đang trung chuyển'),
@@ -62,7 +55,7 @@ class ShipGroup {
     required this.parcelCount,
     this.isExpress = false,
     this.deadline,
-    this.requiresSelfDelivery = false,
+    this.requiresExpressCarrier = false,
   });
 
   final String id;
@@ -74,12 +67,10 @@ class ShipGroup {
   final bool isExpress;
   final DateTime? deadline;
 
-  /// Đơn Hỏa Tốc AURELLE: shop tự giao, không qua hãng (BE chặn chọn hãng).
-  final bool requiresSelfDelivery;
+  final bool requiresExpressCarrier;
+  bool get marketplacePickup => platform.toLowerCase() == 'tiki';
+  bool get needsCarrierChoice => !requiresExpressCarrier && !marketplacePickup;
 }
-
-/// Mã lựa chọn "shop tự giao" trong danh sách báo giá (không phải hãng thật).
-const selfDeliveryQuoteCode = 'SELF';
 
 class CarrierQuote {
   const CarrierQuote({
@@ -114,14 +105,12 @@ class ShipmentView {
     this.attempt = 1,
     this.dueAt,
     this.failureReason,
-    this.selfDelivery = false,
     this.managedByCarrier = false,
     this.version = 0,
     this.recipientPhone,
     this.recipientAddress,
     this.codVnd = 0,
     this.nextAttemptAt,
-    this.shipperId,
     this.shipperName,
     this.tripCode,
     this.overdueFlag = false,
@@ -135,16 +124,12 @@ class ShipmentView {
   final String carrierName;
   final String trackingCode;
 
-  /// Id đầy đủ của nhóm đơn (để mở nhãn `GET /documents/shipping-label/:groupId`).
   final String groupId;
   final int attempt;
   final DateTime? dueAt;
   final FailureReason? failureReason;
 
-  /// Shop tự giao (đơn Hỏa Tốc, không có hãng): giao thành công bắt buộc có ảnh.
-  final bool selfDelivery;
-
-  /// Vận đơn hãng API (GHN): trạng thái do hãng báo, không bấm giao / thất bại tay được.
+  /// Vận đơn API như GHN và Ahamove nhận trạng thái từ hãng.
   final bool managedByCarrier;
 
   /// `version` của vận đơn: gửi làm `expected_version`.
@@ -161,8 +146,6 @@ class ShipmentView {
   /// Còn phải chờ tới [nextAttemptAt] mới được giao lại (theo [now]).
   bool retryTooEarly(DateTime now) => nextAttemptAt != null && now.isBefore(nextAttemptAt!);
 
-  /// Người được giao. Khác người đang đăng nhập thì chỉ Admin được ghi nhận giao.
-  final String? shipperId;
   final String? shipperName;
   final String? tripCode;
   final bool overdueFlag;
@@ -170,10 +153,6 @@ class ShipmentView {
   /// Giống `isShipmentDeliveryOverdue` của web, thêm cờ BE đã đánh dấu.
   bool isOverdueAt(DateTime now) =>
       !status.isFinal && (overdueFlag || (dueAt != null && dueAt!.isBefore(now)));
-
-  /// Người này có được ghi nhận giao / thất bại / giao lại không.
-  bool actionsAllowedFor(String? userId, {required bool isAdmin}) =>
-      isAdmin || shipperId == null || shipperId == userId;
 
   bool get canRetry => status == ShipmentStatus.deliveryFailed && attempt < maxDeliveryAttempts;
 
@@ -189,14 +168,12 @@ class ShipmentView {
         attempt: attempt ?? this.attempt,
         dueAt: dueAt,
         failureReason: failureReason ?? this.failureReason,
-        selfDelivery: selfDelivery,
         managedByCarrier: managedByCarrier,
         version: version,
         recipientPhone: recipientPhone,
         recipientAddress: recipientAddress,
         codVnd: codVnd,
         nextAttemptAt: nextAttemptAt,
-        shipperId: shipperId,
         shipperName: shipperName,
         tripCode: tripCode,
         overdueFlag: overdueFlag,
@@ -233,13 +210,6 @@ class RecipientDraft {
   final String? error;
 }
 
-class ShipperOption {
-  const ShipperOption({required this.id, required this.name, this.phone});
-  final String id;
-  final String name;
-  final String? phone;
-}
-
 class ShippingException implements Exception {
   const ShippingException(this.message, {this.code});
   final String message;
@@ -251,22 +221,15 @@ class ShippingException implements Exception {
 abstract class ShippingRepository {
   Future<List<ShipGroup>> readyToShip();
   Future<List<CarrierQuote>> quote(String groupId, {ShipLocation? location});
-  /// [carrierCode] = `HÃNG|DỊCH_VỤ`, [selfDeliveryQuoteCode] (giao của shop) hoặc rỗng (sàn tự lấy).
-  /// [shipperId] chỉ dùng cho đơn hỏa tốc; [location] chỉ gửi khi đi hãng.
-  Future<ShipmentView> create(String groupId, String carrierCode,
-      {String? note, ShipLocation? location, String? shipperId});
+  /// [carrierCode] = `HÃNG|DỊCH_VỤ`. Hỏa tốc và Tiki để trống để backend chọn cách giao.
+  Future<ShipmentView> create(String groupId, String? carrierCode, {String? note, ShipLocation? location});
   Future<RecipientDraft> recipient(String groupId);
-  Future<List<ShipperOption>> shippers();
-  /// [mine] = chỉ vận đơn giao cho người đang đăng nhập.
-  Future<List<ShipmentView>> shipments({bool mine = false});
-  /// AOFP-315 — shop tự giao: `scannedCode` đọc từ QR/mã vạch nhãn kiện, hoặc `scanSkippedReason` khi tem hỏng.
-  Future<ShipmentView> deliver(String id, {List<String> photoUrls = const [], String? scannedCode, String? scanSkippedReason});
+  Future<List<ShipmentView>> shipments();
+  Future<ShipmentView> deliver(String id, {List<String> photoUrls = const []});
   Future<ShipmentView> fail(String id, FailureReason reason, {String? note, List<String> photoUrls = const [], DateTime? rescheduleAt});
   /// [overrideReason] bắt buộc khi giao lại sớm hơn [ShipmentView.nextAttemptAt].
   Future<ShipmentView> retry(String id, {String? overrideReason});
 
-  /// PDF nhãn kiện của nhóm đơn (mỗi kiện 1 nhãn). Cần đã có vận đơn.
-  Future<List<int>> shippingLabel(String groupId);
 }
 
 class MockShippingRepository implements ShippingRepository {
@@ -281,6 +244,7 @@ class MockShippingRepository implements ShippingRepository {
         address: '47/10 Nguyễn Văn Đậu, Phường Gia Định, TP Hồ Chí Minh',
         parcelCount: 2,
         isExpress: true,
+        requiresExpressCarrier: true,
         deadline: now.add(const Duration(hours: 2)),
       ),
       const ShipGroup(
@@ -299,10 +263,10 @@ class MockShippingRepository implements ShippingRepository {
         groupShortId: '5d2e8b1f07',
         recipientName: 'Phạm Minh Đức',
         status: ShipmentStatus.outForDelivery,
-        carrierName: 'Shop tự giao (Hỏa Tốc)',
+        carrierName: 'Ahamove',
         trackingCode: 'SHP-261109-000040',
         dueAt: now.add(const Duration(minutes: 50)),
-        selfDelivery: true,
+        managedByCarrier: true,
       ),
       ShipmentView(
         id: 'ship41',
@@ -310,8 +274,8 @@ class MockShippingRepository implements ShippingRepository {
         groupShortId: '7f3a1c9e00',
         recipientName: 'Lê Thị Bích',
         status: ShipmentStatus.outForDelivery,
-        carrierName: 'GHN',
-        trackingCode: 'GHNL88K7P',
+        carrierName: 'Tiki',
+        trackingCode: 'TIKI88K7P',
         dueAt: now.subtract(const Duration(minutes: 18)),
       ),
       const ShipmentView(
@@ -320,8 +284,8 @@ class MockShippingRepository implements ShippingRepository {
         groupShortId: '2b9d4e7a11',
         recipientName: 'Trần Quốc Cường',
         status: ShipmentStatus.deliveryFailed,
-        carrierName: 'GHN',
-        trackingCode: 'GHNL88K9Q',
+        carrierName: 'Tiki',
+        trackingCode: 'TIKI88K9Q',
         failureReason: FailureReason.customerUnreachable,
       ),
     ];
@@ -355,37 +319,36 @@ class MockShippingRepository implements ShippingRepository {
   }
 
   @override
-  Future<List<ShipperOption>> shippers() async {
-    await _latency();
-    return const [ShipperOption(id: 'u1', name: 'Shipper mẫu')];
-  }
-
-  @override
   Future<List<CarrierQuote>> quote(String groupId, {ShipLocation? location}) async {
     await _latency();
-    return const [
-      CarrierQuote(code: 'GHN', name: 'GHN', service: 'Hàng nhẹ', feeVnd: 20900, eta: 'Giao trong ngày'),
-      CarrierQuote(code: 'SAMPLE-EXPRESS', name: 'Nhanh (mẫu)', service: 'Nhanh', feeVnd: 28000, eta: '2–4 giờ'),
-      CarrierQuote(code: 'SAMPLE-ECONOMY', name: 'Tiết kiệm (mẫu)', service: 'Tiết kiệm', feeVnd: 15500, eta: '1–2 ngày'),
-    ];
+    final group = _ready.firstWhere((g) => g.id == groupId);
+    if (group.marketplacePickup) return const [];
+    return group.requiresExpressCarrier
+        ? const [CarrierQuote(code: 'AHAMOVE|BIKE', name: 'Ahamove', service: 'Xe máy', feeVnd: 28000, eta: 'Trong ngày')]
+        : const [CarrierQuote(code: 'GHN|LIGHT', name: 'GHN', service: 'Hàng nhẹ', feeVnd: 20900, eta: 'Giao trong ngày')];
   }
 
   @override
-  Future<ShipmentView> create(String groupId, String carrierCode,
-      {String? note, ShipLocation? location, String? shipperId}) async {
+  Future<ShipmentView> create(String groupId, String? carrierCode, {String? note, ShipLocation? location}) async {
     await _latency();
     final group = _ready.firstWhere(
       (g) => g.id == groupId,
       orElse: () => throw const ShippingException('Nhóm đơn không còn ở bước chờ giao.', code: 'SHP_GROUP_NOT_PACKED'),
     );
+    if (group.needsCarrierChoice && carrierCode == null) {
+      throw const ShippingException('Chọn hãng và dịch vụ giao hàng.', code: 'SHP_CARRIER_REQUIRED');
+    }
+    final carrier = group.marketplacePickup ? 'Tiki' : (carrierCode ?? 'AHAMOVE|BIKE').split('|').first;
     final n = _seq++;
     final v = ShipmentView(
       id: 'ship$n',
       code: 'SHP-261109-${n.toString().padLeft(6, '0')}',
       groupShortId: group.shortId,
       recipientName: group.recipientName,
-      status: ShipmentStatus.outForDelivery,
-      carrierName: carrierCode,
+      groupId: groupId,
+      status: group.marketplacePickup ? ShipmentStatus.outForDelivery : ShipmentStatus.awaitingPickup,
+      carrierName: carrier,
+      managedByCarrier: !group.marketplacePickup,
       trackingCode: 'OPK-${n.toString().padLeft(10, '0')}',
     );
     _ready = [for (final g in _ready) if (g.id != groupId) g];
@@ -394,30 +357,17 @@ class MockShippingRepository implements ShippingRepository {
   }
 
   @override
-  Future<List<ShipmentView>> shipments({bool mine = false}) async {
+  Future<List<ShipmentView>> shipments() async {
     await _latency();
     return List.unmodifiable(_shipments);
   }
 
   @override
-  Future<ShipmentView> deliver(String id, {List<String> photoUrls = const [], String? scannedCode, String? scanSkippedReason}) async {
+  Future<ShipmentView> deliver(String id, {List<String> photoUrls = const []}) async {
     await _latency();
-    final s = _get(id);
+    final s = _manualShipment(id);
     if (s.status != ShipmentStatus.outForDelivery) {
       throw const ShippingException('Vận đơn không ở trạng thái đang giao.', code: 'SHP_INVALID_TRANSITION');
-    }
-    if (s.selfDelivery && photoUrls.isEmpty) {
-      throw const ShippingException('Vận đơn shop tự giao cần ít nhất 1 ảnh bằng chứng.', code: 'SHP_PROOF_PHOTO_REQUIRED');
-    }
-    if (s.selfDelivery && (scanSkippedReason ?? '').trim().isEmpty) {
-      final scanned = (scannedCode ?? '').trim().toUpperCase();
-      if (scanned.isEmpty) {
-        throw const ShippingException('Quét QR trên nhãn kiện hoặc chọn "Nhãn hỏng".', code: 'SHP_LABEL_SCAN_REQUIRED');
-      }
-      final own = {s.code.toUpperCase(), s.trackingCode.toUpperCase()};
-      if (!scanned.split('|').any((p) => own.contains(p.trim()))) {
-        throw const ShippingException('Mã nhãn kiện không khớp với đơn hàng đang giao.', code: 'SHP_LABEL_SCAN_MISMATCH');
-      }
     }
     final v = s.copyWith(status: ShipmentStatus.delivered);
     _set(v);
@@ -427,7 +377,7 @@ class MockShippingRepository implements ShippingRepository {
   @override
   Future<ShipmentView> fail(String id, FailureReason reason, {String? note, List<String> photoUrls = const [], DateTime? rescheduleAt}) async {
     await _latency();
-    final s = _get(id);
+    final s = _manualShipment(id);
     if (s.status != ShipmentStatus.outForDelivery) {
       throw const ShippingException('Vận đơn không ở trạng thái đang giao.', code: 'SHP_INVALID_TRANSITION');
     }
@@ -442,21 +392,18 @@ class MockShippingRepository implements ShippingRepository {
     return v;
   }
 
-  @override
-  Future<List<int>> shippingLabel(String groupId) async {
-    await _latency();
-    // PDF tối thiểu hợp lệ (1 trang trắng) để thử luồng in ở chế độ dữ liệu giả.
-    return utf8.encode(
-      '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n'
-      '3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 283 425]>>endobj\n'
-      'trailer<</Root 1 0 R>>\n%%EOF',
-    );
+  ShipmentView _manualShipment(String id) {
+    final shipment = _get(id);
+    if (shipment.managedByCarrier) {
+      throw const ShippingException('Vận đơn do hãng cập nhật trạng thái.', code: 'SHP_MANAGED_BY_CARRIER');
+    }
+    return shipment;
   }
 
   @override
   Future<ShipmentView> retry(String id, {String? overrideReason}) async {
     await _latency();
-    final s = _get(id);
+    final s = _manualShipment(id);
     if (!s.canRetry) {
       throw const ShippingException('Không giao lại được (đã đủ lần giao hoặc đang hoàn về).', code: 'SHP_RETRY_NOT_ALLOWED');
     }

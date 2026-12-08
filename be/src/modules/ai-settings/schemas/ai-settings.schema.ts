@@ -20,6 +20,11 @@ export class AiSettings {
   /** 4 ký tự cuối của key, để Admin nhận ra key nào đang dùng. */
   @Prop({ type: String, default: null }) api_key_last4!: string | null;
   @Prop({ type: Number, required: true }) timeout_ms!: number;
+  /**
+   * 07/12/2026 (10.4 b) — công tắc "bắt buộc thử đọc phiếu bằng AI" trước khi lưu PHIẾU NHẬP KHO hàng bán.
+   * Mặc định TẮT (web/app chưa có bước đọc bắt buộc); bật khi FE + mobile đã sửa.
+   */
+  @Prop({ type: Boolean, default: false }) require_receipt_ocr?: boolean; // document cũ đọc .lean() có thể thiếu
   @Prop({ type: SchemaTypes.ObjectId, default: null }) updated_by!: Types.ObjectId | null;
 
   createdAt!: Date;

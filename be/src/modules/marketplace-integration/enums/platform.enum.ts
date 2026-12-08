@@ -7,13 +7,13 @@ export enum MarketplacePlatform {
   // xây, Open API tương thích Lazada (xem lazada-protocol.client.ts).
   AURELLE = 'aurelle',
   // 03/12/2026 (AOFP-393) — Chợ Phiên: shop thứ 2 chạy cùng code website AURELLE
-  // (store_code = 'chophien'), cùng Open API + webhook, adapter dùng chung AurelleAdapter.
+  // (mã shop 'chophien'), cùng Open API + webhook, adapter dùng chung AurelleAdapter.
   CHOPHIEN = 'chophien',
 }
 
 /**
  * Sàn là website tự xây (module storefront): có webhook, ghi trạng thái/tồn ngược,
- * khách tự gửi trả hàng, người bán hủy được. Mã sàn = `store_code` của website.
+ * khách tự gửi trả hàng, người bán hủy được. Mã sàn = mã shop của website (store-context.ts).
  */
 export const STOREFRONT_PLATFORMS: readonly MarketplacePlatform[] = [MarketplacePlatform.AURELLE, MarketplacePlatform.CHOPHIEN];
 

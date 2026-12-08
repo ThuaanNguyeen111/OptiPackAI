@@ -3,7 +3,7 @@ import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { Connection, Model, Types } from 'mongoose';
 import { AppException } from '../../common/exceptions/app-exception';
 import { UserRole } from '../../common/enums/user-role.enum';
-import type { WeightTolerance } from './utils/weight-tolerance.util';
+import { capToleranceSettings, type WeightTolerance } from './utils/weight-tolerance.util';
 import { DEFAULT_FRAGILE_CUSHION_MM } from '../packaging/engine';
 import {
   DEFAULT_GUIDE_STYLE_PROMPT,
@@ -63,7 +63,7 @@ export const DEFAULT_PACKING_SETTINGS: ActivePackingSettings = {
   allowReusedBoxForFragile: false,
   requireScan: false,
   requireSealPhoto: false,
-  mailerEnabled: false,
+  mailerEnabled: true,
   mailerMarginWidthMm: 20,
   mailerMarginLengthMm: 30,
   mailerMaxThicknessMm: 80,
@@ -105,7 +105,8 @@ export class PackingSettingsService {
     >;
     const d = DEFAULT_PACKING_SETTINGS;
     const stylePrompt = m.guide_style_prompt ?? null;
-    return {
+    // 07/12/2026 (rà nhập bậy 10.12) — bản lưu cũ vượt trần mới vẫn giữ trong DB, khi dùng thì áp trần.
+    return capToleranceSettings({
       version: doc.version,
       abnormalWeightThreshold: doc.abnormal_weight_threshold,
       weightToleranceMinG: doc.weight_tolerance_min_g ?? null,
@@ -130,7 +131,7 @@ export class PackingSettingsService {
       guideStylePromptDefault: d.guideStylePromptDefault,
       updatedBy: doc.updated_by?.toString() ?? null,
       updatedAt: doc.created_at ?? null,
-    };
+    });
   }
 
   /** Lưu bản MỚI: trường không gửi giữ giá trị hiện tại. `max_parcels_per_order: null` = bỏ giới hạn. */

@@ -345,11 +345,45 @@ export class DocumentsService {
     return renderPackingSlip(data);
   }
 
+  private findLabelShipment(groupId: Types.ObjectId) {
+    return this.shipmentModel.findOne({
+      order_group_id: groupId,
+      direction: { $in: ['forward', null] },
+    });
+  }
+
+  private shipmentLabelReference(shipment: ShipmentDocument) {
+    const carrierByParcel = new Map(
+      (shipment.carrier_parcels ?? [])
+        .filter((parcel) => parcel.carrier_order_code && parcel.carrier_status !== 'cancel')
+        .map((parcel) => [parcel.parcel_no, parcel]),
+    );
+    const trackingCode = carrierByParcel.size > 0
+      ? shipment.shipment_code
+      : (shipment.tracking_code ?? shipment.shipment_code);
+    return { trackingCode, carrierByParcel };
+  }
+
+  async shippingLabelCodes(groupId: string): Promise<{
+    trackingCode: string;
+    parcels: { parcelNo: number; trackingCode: string }[];
+  } | null> {
+    const group = await this.orderGroupsService.findOrderGroupById(groupId);
+    const shipment = await this.findLabelShipment(group._id);
+    if (!shipment) return null;
+
+    const { trackingCode, carrierByParcel } = this.shipmentLabelReference(shipment);
+    return {
+      trackingCode,
+      parcels: [...carrierByParcel.values()].flatMap((parcel) => parcel.carrier_order_code
+        ? [{ parcelNo: parcel.parcel_no, trackingCode: parcel.carrier_order_code }]
+        : []),
+    };
+  }
+
   async buildShippingLabels(groupId: string): Promise<Buffer> {
     const group = await this.orderGroupsService.findOrderGroupById(groupId);
-    const shipment = await this.shipmentModel.findOne({
-      order_group_id: group._id,
-    });
+    const shipment = await this.findLabelShipment(group._id);
     if (!shipment) {
       throw new AppException(
         DOC_ERROR_CODES.SHIPMENT_NOT_FOUND,
@@ -365,12 +399,7 @@ export class DocumentsService {
       ? printRecipientOf(recipientOrder, await this.demoOf(recipientOrder))
       : { fullName: '—', phone: '—', address: '—' };
 
-    // C4 (14/10/2026) — vận đơn qua hãng API: mỗi kiện in mã vận đơn của hãng (GHN) cho đúng kiện.
-    const carrierByParcel = new Map(
-      (shipment.carrier_parcels ?? [])
-        .filter((cp) => cp.carrier_order_code && cp.carrier_status !== 'cancel')
-        .map((cp) => [cp.parcel_no, cp]),
-    );
+    const { trackingCode, carrierByParcel } = this.shipmentLabelReference(shipment);
     const parcels: ShippingLabelData['parcels'] = [];
     for (const order of orders) {
       const own = parcelsByOrder.get(String(order._id)) ?? [];
@@ -409,8 +438,7 @@ export class DocumentsService {
       sender: await this.resolveSender(group.shop_name_snapshot),
       carrierName: shipment.carrier_name ?? 'Chưa chọn hãng',
       serviceName: shipment.service_name ?? '',
-      // Mã chung = mã vận đơn OptiPack (SHP-...); kiện có mã hãng thì in mã hãng (xem trên).
-      trackingCode: carrierByParcel.size > 0 ? shipment.shipment_code : (shipment.tracking_code ?? shipment.shipment_code),
+      trackingCode,
       tripCode: shipment.trip_code ?? '—',
       recipient,
       parcels,

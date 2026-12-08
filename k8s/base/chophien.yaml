@@ -87,6 +87,9 @@ spec:
             - secretRef: { name: optipackai-be-env }
           env:
             - { name: MOCK_STORE_CODE, value: chophien }
+            # Email giao thiếu / chờ hàng gửi khách Chợ Phiên: đúng tên và link của shop này.
+            - { name: STOREFRONT_NAME, value: Chợ Phiên }
+            - { name: STOREFRONT_URL, value: 'https://chophien.optipack.io.vn' }
             - { name: AURELLE_MOCK_HOST, value: '0.0.0.0' }
             - { name: AURELLE_MOCK_PORT, value: '4001' }
             - name: AURELLE_MOCK_APP_KEY

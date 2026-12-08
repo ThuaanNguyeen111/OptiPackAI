@@ -101,8 +101,8 @@ describe('WarehouseService — K4b tồn theo SKU nội bộ', () => {
     };
     const session = { withTransaction: jest.fn(async (fn: () => Promise<void>) => fn()), endSession: jest.fn() };
     const service = new WarehouseService(
-      { findById: jest.fn().mockResolvedValue({ _id: warehouseId, is_active: true }) } as never, {} as never,
-      { findById: jest.fn().mockResolvedValue({ _id: binId, warehouse_id: warehouseId, bin_code: 'X', capacity: null }) } as never,
+      { findById: jest.fn().mockResolvedValue({ _id: warehouseId, is_active: true }) } as never, { find: () => ({ select: () => ({ lean: () => Promise.resolve([]) }) }) } as never /* 06/12/2026 — chưa có khu dự trữ */,
+      { findById: jest.fn().mockResolvedValue({ _id: binId, warehouse_id: warehouseId, bin_code: 'X', capacity: 1000 /* 10.15: ô phải có sức chứa */ }) } as never,
       assignmentModel as never, {} as never, {} as never, { startSession: jest.fn().mockResolvedValue(session) } as never, {} as never,
       { create: jest.fn() } as never,
       mapped([{ seller_sku_normalized: 'ATD-M-01', master_sku: 'ATHUN-005-DEN-M' }]) as never,
@@ -128,7 +128,7 @@ describe('WarehouseService — K4b tồn theo SKU nội bộ', () => {
     const service = new WarehouseService(
       { findById: jest.fn().mockResolvedValue({ _id: warehouseId, is_active: true }) } as never, {} as never,
       {
-        findById: jest.fn().mockResolvedValue({ _id: binId, warehouse_id: warehouseId, bin_code: 'X', capacity: null }),
+        findById: jest.fn().mockResolvedValue({ _id: binId, warehouse_id: warehouseId, bin_code: 'X', capacity: 1000 /* 10.15: ô phải có sức chứa */ }),
         find: jest.fn(() => ({ select: () => ({ session: () => ({ lean: () => Promise.resolve([{ bin_code: 'KA-D1-T01-T01-1' }]) }) }) })),
       } as never,
       assignmentModel as never, {} as never, {} as never, { startSession: jest.fn().mockResolvedValue(session) } as never, {} as never,
@@ -188,14 +188,16 @@ describe('WarehouseService — K4b tồn theo SKU nội bộ', () => {
     const assignmentId = new Types.ObjectId();
     const doc = { _id: assignmentId, warehouse_id: warehouseId, bin_location_id: binId, platform: 'lazada', shop_id: 's1', seller_sku: 'ATD-M-01', master_sku: null, quantity_on_hand: 15 };
     const assignmentModel = {
+      aggregate: jest.fn().mockResolvedValue([]), // 10.15 — ô có sức chứa: đếm hàng trong ô
       findOne: jest.fn().mockReturnValue({ lean: jest.fn().mockResolvedValue(doc) }),
       findOneAndUpdate: jest.fn().mockResolvedValue(doc),
       find: jest.fn(() => ({ select: () => ({ session: () => ({ lean: () => Promise.resolve([]) }) }) })), // AOFP-368
     };
     const session = { withTransaction: jest.fn(async (fn: () => Promise<void>) => fn()), endSession: jest.fn() };
     const service = new WarehouseService(
-      { findById: jest.fn().mockResolvedValue({ _id: warehouseId, is_active: true }) } as never, {} as never,
-      { findById: jest.fn().mockReturnValue({ lean: jest.fn().mockResolvedValue({ _id: binId, capacity: null }) }) } as never,
+      { findById: jest.fn().mockResolvedValue({ _id: warehouseId, is_active: true }) } as never,
+      { find: () => ({ select: () => ({ lean: () => Promise.resolve([]) }) }) } as never /* 06/12/2026 — chưa có khu dự trữ */,
+      { findById: jest.fn().mockReturnValue({ lean: jest.fn().mockResolvedValue({ _id: binId, capacity: 1000 /* 10.15: ô phải có sức chứa */ }) }) } as never,
       assignmentModel as never, {} as never, {} as never, { startSession: jest.fn().mockResolvedValue(session) } as never, {} as never,
       { create: jest.fn().mockResolvedValue([{}]) } as never,
       mapped([]) as never,

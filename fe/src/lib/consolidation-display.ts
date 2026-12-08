@@ -45,6 +45,11 @@ export function displayPlatformOrderId(member: {
   return displayOrderNumber(member)
 }
 
+/** "lazada" → "Lazada". */
+export function platformName(platform: string): string {
+  return platform.charAt(0).toUpperCase() + platform.slice(1).toLowerCase()
+}
+
 /** Chuỗi mã đơn từng sàn, VD: "Lazada #123 · TikTok #456" */
 export function formatPlatformOrderIds(
   members: ConsolidationMember[],
@@ -52,11 +57,7 @@ export function formatPlatformOrderIds(
 ): string {
   if (members.length === 0) return locale === 'vi' ? 'Chưa có mã đơn' : 'No order IDs'
   return members
-    .map((m) => {
-      const platform =
-        m.platform.charAt(0).toUpperCase() + m.platform.slice(1).toLowerCase()
-      return `${platform} #${displayPlatformOrderId(m)}`
-    })
+    .map((m) => `${platformName(m.platform)} #${displayPlatformOrderId(m)}`)
     .join(' · ')
 }
 

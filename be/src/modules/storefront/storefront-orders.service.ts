@@ -29,6 +29,8 @@ import { CheckoutDto } from './dto/storefront.dto';
 import { AurelleWebhookPublisher } from './aurelle-webhook.publisher';
 import { toOpenApiStatus } from './aurelle-open-api.mapper';
 import { STOREFRONT_RETURN_LABELS } from './aurelle-return-api';
+import { DEFAULT_STORE_CODE } from './store-context';
+import { InjectStoreCode } from './store-database';
 import { nextPublicOrderId, type CounterCollection } from './storefront-counter.util';
 import { calculateOrderTotal } from './storefront-pricing';
 import { sellableQuantity } from './storefront-stock.util';
@@ -54,6 +56,7 @@ export class StorefrontOrdersService {
     @Optional() @InjectModel(StorefrontReturnRequest.name) private readonly returnModel?: Model<StorefrontReturnRequestDocument>,
     // 29/10/2026 — danh sách phường giao hỏa tốc (Optional: spec cũ dựng service bằng new → dùng danh sách mặc định).
     @Optional() private readonly express?: StorefrontExpressService,
+    @Optional() @InjectStoreCode() private readonly store: string = DEFAULT_STORE_CODE,
   ) {}
 
   /** Yêu cầu trả hàng CHƯA xử lý xong của từng đơn (1 truy vấn cho cả danh sách). Mỗi đơn tối đa 1 phiếu mở (index duy nhất). */
@@ -71,7 +74,7 @@ export class StorefrontOrdersService {
     return result;
   }
 
-  async checkout(store: string, customerId: string, dto: CheckoutDto) {
+  async checkout(customerId: string, dto: CheckoutDto) {
     if (!dto.items.length) throw new BadRequestException(sfError(SF_ERROR_CODES.CART_EMPTY, 'Giỏ hàng đang trống'));
 
     const customerObjectId = new Types.ObjectId(customerId);
@@ -84,7 +87,7 @@ export class StorefrontOrdersService {
     }
 
     const ids = dto.items.map((item) => new Types.ObjectId(item.variant_id));
-    const variants = await this.variantModel.find({ _id: { $in: ids }, store_code: store, is_active: true });
+    const variants = await this.variantModel.find({ _id: { $in: ids }, is_active: true });
     if (variants.length !== dto.items.length) throw new BadRequestException(sfError(SF_ERROR_CODES.VARIANT_UNAVAILABLE, 'Một sản phẩm không còn khả dụng'));
 
     const products = await this.productModel.find({
@@ -129,7 +132,6 @@ export class StorefrontOrdersService {
       const address = dto.shipping_address;
       if (this.express) {
         const quote = await this.express.expressQuote(
-          store,
           { province: address.province, ward: address.ward, street: address.address_line, phone: address.phone, name: address.recipient_name },
           placedAt,
         );
@@ -147,12 +149,12 @@ export class StorefrontOrdersService {
     let order: StorefrontOrderDocument;
     try {
       order = await this.orderModel.create({
-        store_code: store,
         customer_id: customerObjectId,
         client_order_id: dto.client_order_id,
         order_number: `KA-${Date.now().toString(36).toUpperCase()}`,
         public_order_id: await nextPublicOrderId(
           this.counterModel.collection as unknown as CounterCollection,
+          this.store,
         ),
         subtotal,
         discount_amount: discountAmount,
@@ -191,7 +193,7 @@ export class StorefrontOrdersService {
     // Báo ứng dụng đối tác (OptiPack) qua webhook; OptiPack tự gọi Open API
     // lấy đơn. Không còn ghi thẳng vào collection orders (kênh nội bộ đã gỡ).
     if (order.public_order_id !== null) {
-      this.webhookPublisher.notifyOrderChanged(order.store_code, order.public_order_id, toOpenApiStatus(order));
+      this.webhookPublisher.notifyOrderChanged(order.public_order_id, toOpenApiStatus(order));
     }
     return this.toResponse(order);
   }
@@ -297,7 +299,7 @@ export class StorefrontOrdersService {
     });
 
     if (cancelled.public_order_id !== null) {
-      this.webhookPublisher.notifyOrderChanged(cancelled.store_code, cancelled.public_order_id, toOpenApiStatus(cancelled));
+      this.webhookPublisher.notifyOrderChanged(cancelled.public_order_id, toOpenApiStatus(cancelled));
     }
     return this.toResponse(cancelled);
   }
@@ -336,7 +338,7 @@ export class StorefrontOrdersService {
       idempotency_key: null,
     });
     if (accepted.public_order_id !== null) {
-      this.webhookPublisher.notifyOrderChanged(accepted.store_code, accepted.public_order_id, toOpenApiStatus(accepted));
+      this.webhookPublisher.notifyOrderChanged(accepted.public_order_id, toOpenApiStatus(accepted));
     }
     return this.toResponse(accepted);
   }

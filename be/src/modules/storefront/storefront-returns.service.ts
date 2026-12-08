@@ -78,7 +78,6 @@ export class StorefrontReturnsService {
     let created: StorefrontReturnRequestDocument;
     try {
       created = await this.returnModel.create({
-        store_code: order.store_code,
         customer_id: new Types.ObjectId(customerId),
         order_id: order._id,
         public_order_id: order.public_order_id,
@@ -106,7 +105,7 @@ export class StorefrontReturnsService {
       idempotency_key: null,
     });
     if (order.public_order_id !== null) {
-      this.webhookPublisher.notifyReturnRequested(order.store_code, order.public_order_id, created._id.toString());
+      this.webhookPublisher.notifyReturnRequested(order.public_order_id, created._id.toString());
     }
     return this.toResponse(created, order.order_number);
   }
@@ -178,7 +177,7 @@ export class StorefrontReturnsService {
       source: 'customer',
       idempotency_key: null,
     });
-    if (doc.public_order_id !== null) this.webhookPublisher.notifyReturnCanceled(doc.store_code, doc.public_order_id, doc._id.toString());
+    if (doc.public_order_id !== null) this.webhookPublisher.notifyReturnCanceled(doc.public_order_id, doc._id.toString());
     const order = await this.orderModel.findById(doc.order_id).select('order_number').lean();
     return this.toResponse(doc, order?.order_number ?? '');
   }
@@ -239,8 +238,7 @@ export class StorefrontReturnsService {
     const orderItems = await this.itemModel.find({ order_id: orderId }).lean();
     const returnedSkus = new Set(dto.items.map((item) => item.sku));
     const products = new Set(orderItems.filter((item) => returnedSkus.has(item.sku_snapshot)).map((item) => item.product_id.toString()));
-    // Cùng SKU có thể có ở nhiều shop: chỉ lấy biến thể của chính sản phẩm trong đơn.
-    const variants = await variantModel.find({ sku: { $in: [...wanted.keys()] }, product_id: { $in: [...products].map((id) => new Types.ObjectId(id)) } }).lean();
+    const variants = await variantModel.find({ sku: { $in: [...wanted.keys()] } }).lean();
     const bySku = new Map(variants.map((variant) => [variant.sku, variant]));
     const available = await this.sellableByVariant(variants.map((variant) => variant._id));
     for (const [sku, quantity] of wanted) {

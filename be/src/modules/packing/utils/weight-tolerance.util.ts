@@ -15,6 +15,26 @@ export interface WeightRangeG {
   max: number;
 }
 
+/**
+ * 07/12/2026 (rà nhập bậy 10.12) — trần cài đặt cân. "Lệch nhiều nhất" không cần trần: nó chỉ siết lại.
+ * DTO chặn khi lưu; bản đã lưu trước đó vượt trần vẫn nằm nguyên trong DB nhưng khi TÍNH thì áp trần
+ * (`capToleranceSettings`), nên cân có tác dụng ngay mà không sửa dữ liệu.
+ */
+export const PACKING_SETTINGS_CAPS = {
+  abnormalWeightThreshold: 0.5,
+  weightToleranceMinG: 500,
+  maxParcelsPerOrder: 20,
+} as const;
+
+export function capToleranceSettings<T extends { abnormalWeightThreshold: number; weightToleranceMinG: number | null; maxParcelsPerOrder: number | null }>(s: T): T {
+  return {
+    ...s,
+    abnormalWeightThreshold: Math.min(s.abnormalWeightThreshold, PACKING_SETTINGS_CAPS.abnormalWeightThreshold),
+    weightToleranceMinG: s.weightToleranceMinG === null ? null : Math.min(s.weightToleranceMinG, PACKING_SETTINGS_CAPS.weightToleranceMinG),
+    maxParcelsPerOrder: s.maxParcelsPerOrder === null ? null : Math.min(s.maxParcelsPerOrder, PACKING_SETTINGS_CAPS.maxParcelsPerOrder),
+  };
+}
+
 /** Bỏ sai số dấu phẩy động (540 × 0.2 = 108.00000000000001) trước khi làm tròn. */
 const clean = (value: number): number => Math.round(value * 1000) / 1000;
 

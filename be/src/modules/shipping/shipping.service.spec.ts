@@ -275,8 +275,11 @@ describe('ShippingService', () => {
       ],
       ...overrides,
     });
-    const create = (services: Record<string, unknown>[]): Promise<unknown> =>
-      service.createCarrier({ code: 'NEW', name: 'New', services } as never);
+    // 07/12/2026 (10.11) — tạo hãng đã bị khoá; kiểm bảng cước qua PATCH hãng bảng cước cũ.
+    const create = (services: Record<string, unknown>[]): Promise<unknown> => {
+      carrierModel.findById.mockResolvedValue({ _id: new Types.ObjectId(), code: 'OLD-TABLE', kind: 'table' });
+      return service.updateCarrier(new Types.ObjectId().toString(), { services } as never);
+    };
 
     it('bậc không tăng dần → SHIP_INVALID_RATE_TABLE', async () => {
       await expect(
@@ -322,11 +325,11 @@ describe('ShippingService', () => {
       });
     });
 
-    it('mã hãng trùng (E11000) → SHIP_CARRIER_CODE_IN_USE', async () => {
-      carrierModel.create.mockRejectedValue({ code: 11000 });
-      await expect(create([svc()])).rejects.toMatchObject({
-        errorCode: SHIP_ERROR_CODES.CARRIER_CODE_IN_USE,
-      });
+    it('07/12/2026 (10.11) — tạo hãng mới (bảng cước tự nhập) → SHIP_TABLE_CARRIER_RETIRED, không ghi DB', () => {
+      expect(() => service.createCarrier({ code: 'NEW', name: 'New', services: [svc()] } as never)).toThrow(
+        expect.objectContaining({ errorCode: SHIP_ERROR_CODES.TABLE_CARRIER_RETIRED }) as Error,
+      );
+      expect(carrierModel.create).not.toHaveBeenCalled();
     });
   });
 

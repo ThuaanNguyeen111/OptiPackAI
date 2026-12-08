@@ -1,0 +1,147 @@
+@startuml be_package_diagram
+' Matches export/be_package_diagram.svg (layout is drawn in drawio/be_package_diagram.drawio)
+' Source: be/src (main.ts, app.module.ts, modules, common, config), be/scripts, be/test
+title OptiPackAI Backend <U+2014> Package Diagram
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam packageStyle folder
+skinparam nodesep 30
+skinparam ranksep 60
+
+package "bootstrap (src)" as boot {
+  package "**main.ts**\nNestFactory, rawBody,\nValidationPipe, Swagger" as main_ts {
+  }
+  package "**app.module.ts**\nimports all feature modules,\nScheduleModule,\nThrottlerGuard (global)" as app_module {
+  }
+}
+
+package "src/modules (feature modules <U+2013> logical layer view)" as mods {
+
+  package "presentation" as pres {
+    package "**controllers**\n*.controller.ts\nREST + Swagger\norders, order-groups,\npacking-plan, shipments<U+2026>" as ctl {
+    }
+    package "**webhooks / callbacks**\nPOST /marketplace/webhooks/:platform\nPOST /carriers/ghn/webhook\nPOST /carriers/ahamove/webhook\nLazada OAuth callback" as wh {
+    }
+    package "**schedulers**\n*.scheduler.ts / @Cron\norder sync, Product Master, SLA\nexpress, backfill, packing job" as sch {
+    }
+    package "**guards & strategies**\nJwtAuthGuard, RolesGuard,\nThrottlerGuard\njwt / google strategy" as grd {
+    }
+    package "**decorators**\n@Roles, @CurrentUser,\n@SkipThrottle" as dec {
+    }
+  }
+
+  package "application" as appl {
+    package "**dto**\nrequests: *.dto.ts\n(class-validator)\nresponses: toResponse()\n<U+2192> camelCase" as dto {
+    }
+    package "**interfaces**\nMarketplaceAdapter\nCarrierAdapter\nPackableItem\n(packaging.interface)" as itf {
+    }
+    package "**services**\n*.service.ts\nOrdersService,\nOrderGroupsService,\nPackingPlanService,\nWarehouseService,\nShipmentsService,\nReturnsService<U+2026>" as svc {
+    }
+    package "**mappers & publishers**\nlazada-order.mapper\naurelle-open-api.mapper\nAurelleWebhookPublisher" as mapr {
+    }
+    package "**errors**\n*.errors.ts\nORD_, PKG_, WH_, SHP_, MKT_<U+2026>" as err {
+    }
+  }
+
+  package "domain" as dom {
+    package "**enums**\nGroupFulfillmentStatus, OrderStatus,\nUserRole, ProductCategory" as den {
+    }
+    package "**state machine**\nallowed-status-transitions.ts\ncarrier-status.util.ts" as dsm {
+    }
+    package "**packing/solver**\nBRKGA + EMS decoder,\nobjective, proof" as dps {
+    }
+    package "**packaging/engine**\nunits, material-selector,\npacking-guide, validator,\nlower-bound,\nmulti-carton-packer" as dpe {
+    }
+    package "**utils**\nconsolidation-key, add-business-hours,\nrecipient-name, bag-fit (*.util.ts)" as dut {
+    }
+    package "**policy & ledger**\nexpress-delivery.policy\nstock-lot.ledger (FIFO)" as dpl {
+    }
+  }
+
+  package "infrastructure" as inf {
+    package "**persistence**\nschemas/*.schema.ts\nMongoose models" as per {
+    }
+    package "**marketplace adapters**\nlazada, aurelle, tiki adapter\nlazada-protocol.client (HMAC)" as mkt {
+    }
+    package "**carrier adapters**\nghn.adapter, ahamove.adapter,\nmock.adapter, carrier-registry" as car {
+    }
+    package "**packer client**\ncp-sat.ts <U+2192> POST /v1/check-combos" as pkc {
+    }
+    package "**cache**\nRedisCacheService (auth state)" as cch {
+    }
+    package "**mail**\nMailService + mail.templates\n(nodemailer)" as mail {
+    }
+    package "**pdf**\ndocuments/pdf renderers\npdfkit, bwip-js, qrcode" as pdf {
+    }
+    package "**ai guide**\nPackingGuideAiService (Groq)" as ai {
+    }
+  }
+}
+
+package "common" as com {
+  package "constants" as c1 {
+  }
+  package "enums" as c2 {
+  }
+  package "**exceptions**\nAppException" as c3 {
+  }
+  package "**filters**\nGlobalExceptionFilter" as c4 {
+  }
+  package "interfaces" as c5 {
+  }
+  package "redis" as c6 {
+  }
+  package "**schemas**\nobjectid-fields, webhook\nevents" as c7 {
+  }
+  package "**utils**\nenv.util, concurrency" as c8 {
+  }
+}
+
+package "**config**\ndatabase, jwt, redis, mail, google,\nmarketplace, carrier, packer, ai, storefront\n(*.config.ts <U+2014> ConfigService)" as cfg {
+}
+package "**assets / templates**\nassets/logo (email)\nmail.templates.ts" as ast {
+}
+package "**scripts (migrations / seed)**\nmigrate-*, seed-*, backfill-*\naurelle-mock-server, benchmark" as scr {
+}
+package "**tests**\n*.spec.ts (Jest unit, next to each file)\ntest/*.e2e-spec.ts" as tst {
+}
+package "**docs**\nSwagger /api/docs\nGUIDE_DOC/*.md, API_LIST.md" as doc {
+}
+
+database "MongoDB Atlas" as x_mongo
+database "Redis" as x_redis
+rectangle "Lazada Open API" as x_laz
+rectangle "AURELLE Open API" as x_aur
+rectangle "GHN API" as x_ghn
+rectangle "packer service\n(Python, OR-Tools CP-SAT)" as x_pk
+rectangle "Groq LLM API" as x_groq
+rectangle "SMTP server" as x_smtp
+rectangle "Ahamove API" as x_aha
+rectangle "Cloudinary" as x_cld
+
+' Dependencies inside the backend
+boot ..> mods
+pres ..> appl : call
+appl ..> dom
+inf ..> appl : implements
+inf ..> dom
+mods ..> com
+mods ..> cfg
+mail ..> ast
+scr ..> mods
+tst ..> mods
+
+' External systems
+per ..> x_mongo
+cch ..> x_redis
+mkt ..> x_laz
+mkt ..> x_aur
+car ..> x_ghn
+car ..> x_aha
+pkc ..> x_pk
+ai ..> x_groq
+mail ..> x_smtp
+inf ..> x_cld
+@enduml

@@ -573,7 +573,7 @@ export class PackingPlanService {
         this.boxService.listAvailability({ groupId }),
         this.materialService.planningData(),
         this.resolveChargeRule(),
-        // AOFP-224 — túi niêm phong chỉ vào bài khi Store Owner/Admin bật trong packing_settings.
+        // Store Owner/Admin có thể tắt túi niêm phong trong packing_settings.
         settings.mailerEnabled ? this.boxService.listActiveMailerSpecs() : Promise.resolve([]),
         this.materialService.getActiveRules(),
       ]);

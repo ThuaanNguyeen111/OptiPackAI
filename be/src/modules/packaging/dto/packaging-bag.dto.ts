@@ -5,10 +5,13 @@ import { IsMongoId,
   IsOptional,
   IsString,
   Max,
+  MaxLength,
   Min,
   MinLength,
 } from 'class-validator';
 import { SupplierReceiptEvidenceDto } from '../../receipt-ocr/dto/supplier-receipt-evidence.dto';
+import { PACKAGING_MAX_PRICE_VND } from './packaging-box.dto';
+import { MATERIAL_INTAKE_CAPS } from '../../receipt-ocr/receipt-ocr.util';
 
 export class CreatePackagingBagDto {
   @ApiProperty({ example: 'ZIP-M' })
@@ -41,6 +44,7 @@ export class CreatePackagingBagDto {
   @IsOptional()
   @IsInt({ message: 'price_vnd phải là số nguyên' })
   @Min(0, { message: 'price_vnd không được âm' })
+  @Max(PACKAGING_MAX_PRICE_VND, { message: `price_vnd tối đa ${String(PACKAGING_MAX_PRICE_VND)} đ` })
   price_vnd?: number | null;
 
   @ApiPropertyOptional({ example: 20, description: 'Mức cảnh báo tồn túi (mặc định 20)' })
@@ -75,6 +79,7 @@ export class UpdatePackagingBagDto {
   @IsOptional()
   @IsInt({ message: 'price_vnd phải là số nguyên' })
   @Min(0, { message: 'price_vnd không được âm' })
+  @Max(PACKAGING_MAX_PRICE_VND, { message: `price_vnd tối đa ${String(PACKAGING_MAX_PRICE_VND)} đ` })
   price_vnd?: number | null;
 
   @ApiPropertyOptional()
@@ -94,12 +99,13 @@ export class StockInBagDto extends SupplierReceiptEvidenceDto {
   @ApiProperty({ example: 200, description: 'Số túi nhập thêm' })
   @IsInt({ message: 'quantity phải là số nguyên' })
   @Min(1, { message: 'quantity phải ≥ 1' })
-  @Max(100000, { message: 'quantity không vượt quá 100000' })
+  @Max(MATERIAL_INTAKE_CAPS.mailer, { message: `Tối đa ${MATERIAL_INTAKE_CAPS.mailer.toLocaleString('vi-VN')} túi mỗi lần nhập` }) // 07/12/2026 (10.6)
   quantity!: number;
 
   @ApiPropertyOptional({ description: 'Ghi chú nhập (nhà cung cấp, số phiếu...)' })
   @IsOptional()
   @IsString({ message: 'note phải là chuỗi' })
+  @MaxLength(500, { message: 'note tối đa 500 ký tự' }) // 07/12/2026 (rà nhập bậy 10.13) — giới hạn độ dài
   note?: string;
   @ApiPropertyOptional({ description: 'AOFP-373 — kho nhận túi. Bỏ trống chỉ được khi hệ thống có đúng 1 kho đang dùng.' })
   @IsOptional()

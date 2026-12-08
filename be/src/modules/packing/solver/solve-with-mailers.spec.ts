@@ -38,6 +38,16 @@ describe('solveWithMailers — túi niêm phong trong bộ giải', () => {
     expect(boxOnly.parcels[0]?.billable_weight_g).toBe(1000);
   });
 
+  it('ưu tiên túi vừa hàng mềm khi số kiện bằng nhau, dù giá túi cao hơn', () => {
+    const units = expandToUnits([tee(1)]);
+    const boxes = [priced(customBox('TIGHT', [340, 260, 75]), 0)];
+    const mailers = MAILERS.map((mailer) => ({ ...mailer, price_vnd: 10000 }));
+    const result = solveWithMailers(units, boxes, {}, { mailers });
+    expect(result.parcels.map((parcel) => parcel.box.kind)).toEqual(['mailer']);
+    const cheapest = solveWithMailers(units, boxes, { prefer: 'lowest_total_vnd' }, { mailers });
+    expect(cheapest.parcels.map((parcel) => parcel.box.code)).toEqual(['TIGHT']);
+  });
+
   it('không có túi trong danh mục → đúng kết quả bộ giải thùng cũ', () => {
     const units = expandToUnits([tee(2)]);
     const r = solveWithMailers(units, sampleBoxes(), {}, { mailers: [] });

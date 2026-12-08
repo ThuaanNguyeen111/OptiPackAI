@@ -18,6 +18,7 @@ import {
   MinLength,
   ValidateIf,
 } from 'class-validator';
+import { PACKING_SETTINGS_CAPS } from '../utils/weight-tolerance.util';
 import { GUIDE_STYLE_PROMPT_MAX_LENGTH } from '../schemas/packing-settings.schema';
 import { IsProofPhotoUrls } from '../../proof-photos/is-proof-photo-urls.decorator';
 import {
@@ -275,19 +276,20 @@ export class UpdatePackingSettingsDto {
   @IsInt({ message: 'expected_version phải là số nguyên' })
   expected_version?: number;
 
-  @ApiProperty({ required: false, example: 0.2, description: 'Tỷ lệ lệch cân cho phép (0.01–1).' })
+  // 07/12/2026 (rà nhập bậy 10.12) — trần mới: tỷ lệ ≤ 0,5; "lệch ít nhất" ≤ 500 g; số kiện ≤ 20 (PACKING_SETTINGS_CAPS).
+  @ApiProperty({ required: false, example: 0.2, description: 'Tỷ lệ lệch cân cho phép (0.01–0.5).' })
   @IsOptional()
   @IsNumber({}, { message: 'abnormal_weight_threshold phải là số' })
   @Min(0.01, { message: 'abnormal_weight_threshold tối thiểu 0.01' })
-  @Max(1, { message: 'abnormal_weight_threshold tối đa 1' })
+  @Max(PACKING_SETTINGS_CAPS.abnormalWeightThreshold, { message: `Tỷ lệ lệch cân tối đa ${String(PACKING_SETTINGS_CAPS.abnormalWeightThreshold)} (±50%)` })
   abnormal_weight_threshold?: number;
 
-  @ApiProperty({ required: false, nullable: true, example: 50, description: 'Chỉ Admin. Được lệch ít nhất (g, 0–5000); null = không đặt.' })
+  @ApiProperty({ required: false, nullable: true, example: 50, description: 'Chỉ Admin. Được lệch ít nhất (g, 0–500); null = không đặt.' })
   @IsOptional()
   @ValidateIf((o: UpdatePackingSettingsDto) => o.weight_tolerance_min_g !== null)
   @IsInt({ message: 'weight_tolerance_min_g phải là số nguyên (g)' })
   @Min(0, { message: 'weight_tolerance_min_g tối thiểu 0' })
-  @Max(5000, { message: 'weight_tolerance_min_g tối đa 5000' })
+  @Max(PACKING_SETTINGS_CAPS.weightToleranceMinG, { message: `"Lệch ít nhất" tối đa ${String(PACKING_SETTINGS_CAPS.weightToleranceMinG)} g` })
   weight_tolerance_min_g?: number | null;
 
   @ApiProperty({ required: false, nullable: true, example: 300, description: 'Chỉ Admin. Được lệch nhiều nhất (g, 1–100000); null = không đặt.' })
@@ -310,11 +312,12 @@ export class UpdatePackingSettingsDto {
   @IsIn(SOLVE_PREFERENCES, { message: 'default_prefer chỉ nhận fewest_parcels, cheapest hoặc lowest_total_vnd' })
   default_prefer?: SolvePreference;
 
-  @ApiProperty({ required: false, nullable: true, description: 'Số kiện tối đa mỗi đơn; null = bỏ giới hạn.' })
+  @ApiProperty({ required: false, nullable: true, description: 'Số kiện tối đa mỗi đơn (1–20); null = bỏ giới hạn.' })
   @IsOptional()
   @ValidateIf((o: UpdatePackingSettingsDto) => o.max_parcels_per_order !== null)
   @IsInt({ message: 'max_parcels_per_order phải là số nguyên' })
   @Min(1, { message: 'max_parcels_per_order phải ≥ 1' })
+  @Max(PACKING_SETTINGS_CAPS.maxParcelsPerOrder, { message: `Số kiện tối đa mỗi đơn không quá ${String(PACKING_SETTINGS_CAPS.maxParcelsPerOrder)}` })
   max_parcels_per_order?: number | null;
 
   @ApiProperty({ required: false })

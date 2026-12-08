@@ -198,7 +198,7 @@ export default function CheckoutPage() {
       const shippingAddress = addressMode === 'post-merger'
         ? {
             recipient_name: address.recipient_name.trim(),
-            phone: address.phone.replace(/[\s.-]/g, ''),
+            phone: address.phone.replace(/[\s.()-]/g, '').replace(/^\+?84(?=\d{9}$)/, '0'), // 07/12/2026: nhận cả +84
             province: selectedProvince?.name ?? address.province,
             ward: selectedWard?.name ?? address.ward,
             address_line: address.address_line,
@@ -253,7 +253,7 @@ export default function CheckoutPage() {
             </label>
             <label className="form-field">
               Số điện thoại
-              <input required type="tel" inputMode="tel" maxLength={13} pattern="0[0-9\s.\-]{9,12}" title="10 số, bắt đầu bằng 0" value={address.phone} placeholder="VD 0912345678" onChange={(event) => changeAddress('phone', event.target.value)} />
+              <input required type="tel" inputMode="tel" maxLength={17} pattern="(\+?84|0)[0-9\s.\-]{9,13}" title="10 số bắt đầu bằng 0, hoặc +84" value={address.phone} placeholder="VD 0912345678" onChange={(event) => changeAddress('phone', event.target.value)} />
             </label>
           </div>
 

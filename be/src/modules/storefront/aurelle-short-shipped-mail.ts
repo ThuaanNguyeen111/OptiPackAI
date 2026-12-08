@@ -93,7 +93,7 @@ export function buildShortShippedEmail(input: ShortShippedMailInput): { subject:
   const html = `<!doctype html>
 <html lang="vi"><body style="margin:0;background:#fff;font-family:Arial,Helvetica,sans-serif;color:#222">
 <div style="max-width:560px;margin:0 auto;padding:24px 16px">
-  <p style="font-size:18px;letter-spacing:2px;margin:0 0 24px"><strong>AURELLE</strong></p>
+  <p style="font-size:18px;letter-spacing:2px;margin:0 0 24px"><strong>${process.env.STOREFRONT_NAME ?? 'AURELLE'}</strong></p>
   <p style="margin:0 0 12px">Chào ${escapeHtml(input.customerName)},</p>
   <p style="margin:0 0 16px">${intro}</p>
   <table style="width:100%;border-collapse:collapse;font-size:14px">
@@ -131,7 +131,7 @@ export function buildBackorderEmail(input: BackorderMailInput): { subject: strin
   const html = `<!doctype html>
 <html lang="vi"><body style="margin:0;background:#fff;font-family:Arial,Helvetica,sans-serif;color:#222">
 <div style="max-width:560px;margin:0 auto;padding:24px 16px">
-  <p style="font-size:18px;letter-spacing:2px;margin:0 0 24px"><strong>AURELLE</strong></p>
+  <p style="font-size:18px;letter-spacing:2px;margin:0 0 24px"><strong>${process.env.STOREFRONT_NAME ?? 'AURELLE'}</strong></p>
   <p style="margin:0 0 12px">Chào ${escapeHtml(input.customerName)},</p>
   <p style="margin:0 0 16px">Một số sản phẩm trong đơn <strong>${order}</strong> hiện tạm hết hàng. Shop đang bổ sung và sẽ giao ngay khi có đủ hàng.</p>
   <table style="width:100%;border-collapse:collapse;font-size:14px;margin-bottom:16px">${rows}</table>

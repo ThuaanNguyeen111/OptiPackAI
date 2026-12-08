@@ -1,35 +1,29 @@
 @startchen erd
 
-' Conceptual Chen ERD. This file is the source of
-' https://drive.google.com/file/d/1-3tipOe1VMrd3ARNdyPH0gsK2IVJ3GJX/view
-' PlantUML places the shapes; names, relationships and cardinalities match that diagram.
+' Conceptual Chen ERD. Entities, relationships and cardinalities match
+' drawio/erd_logical.png. PlantUML places the shapes on its own.
 left to right direction
 
+' Sales and orders
 entity Customer {
 }
 entity Website {
-}
-entity "Store Owner" as StoreOwner {
 }
 entity "Marketplace Shop" as MarketplaceShop {
 }
 entity Order {
 }
-entity Shipment {
-}
-entity "Delivery Service" as DeliveryService {
-}
-entity Carrier {
-}
-entity "Shipping Coordinator" as ShippingCoordinator {
-}
 entity "Order Group" as OrderGroup {
 }
-entity "Warehouse Staff" as WarehouseStaff {
+entity "Return Request" as ReturnRequest {
 }
+
+' Staff: one entity, the role is written on the relationship
+entity User {
+}
+
+' Packing
 entity "Packing Plan" as PackingPlan {
-}
-entity "Packaging Staff" as PackagingStaff {
 }
 entity "Packaging Material" as PackagingMaterial {
 }
@@ -39,100 +33,150 @@ entity Cushioning {
 }
 entity "Zip Bag" as ZipBag {
 }
-entity "Return Request" as ReturnRequest {
+
+' Shipping
+entity Shipment {
 }
+entity "Delivery Service" as DeliveryService {
+}
+entity Carrier {
+}
+
+' Catalogue and stock
 entity Product {
 }
 entity "Variant (SKU)" as Variant {
 }
-entity "Stock Lot" as StockLot {
+entity "Master SKU" as MasterSku {
 }
 entity "Stock Receipt" as StockReceipt {
 }
-
-relationship places {
+entity "Stock Lot" as StockLot {
 }
+entity "Inventory Movement" as InventoryMovement {
+}
+
+' Warehouse layout
+entity Warehouse {
+}
+entity Zone {
+}
+entity "Bin Location" as BinLocation {
+}
+entity "SKU-Bin Assignment" as SkuBinAssignment {
+}
+
 relationship "sold via" as soldVia {
 }
-relationship connects {
+relationship "connects\n(Store Owner)" as connects {
 }
 relationship supplies {
 }
-relationship "ships on" as shipsOn {
-}
-relationship "booked on" as bookedOn {
-}
-relationship offers {
-}
-relationship dispatches {
+relationship places {
 }
 relationship requests {
 }
 relationship concerns {
 }
-relationship "assigned to" as assignedTo {
+relationship "contains" as orderContains {
 }
 relationship "belongs to" as belongsTo {
 }
-relationship packs {
-}
 relationship "has" as groupHas {
+}
+relationship "assigned to\n(Warehouse Staff)" as pickAssignedTo {
+}
+relationship "packs\n(Packaging Staff)" as packs {
 }
 relationship consumes {
 }
-relationship "contains" as orderContains {
+relationship "ships on" as shipsOn {
+}
+relationship "dispatches\n(Shipping Coordinator)" as dispatches {
+}
+relationship "booked on" as bookedOn {
+}
+relationship offers {
 }
 relationship "has" as productHas {
 }
-relationship tracks {
+relationship "maps to" as mapsTo {
+}
+relationship "records\n(Warehouse Staff)" as receiptRecords {
 }
 relationship "contains" as receiptContains {
 }
-relationship records {
+relationship tracks {
+}
+relationship "records" as skuRecords {
+}
+relationship "assigned to" as skuAssignedTo {
+}
+relationship holds {
+}
+relationship "has" as warehouseHas {
+}
+relationship "contains" as zoneContains {
 }
 
-Customer -1- places
-places -N- Order
 Website -(0,1)- soldVia
 soldVia -N- Order
-StoreOwner -1- connects
+User -1- connects
 connects -N- MarketplaceShop
 MarketplaceShop -1- supplies
 supplies -N- Order
-Order -N- shipsOn
-shipsOn -(0,1)- Shipment
-Shipment -N- bookedOn
-bookedOn -1- DeliveryService
-DeliveryService -N- offers
-offers -1- Carrier
-ShippingCoordinator -1- dispatches
-dispatches -N- Shipment
+Customer -1- places
+places -N- Order
 Customer -1- requests
 requests -N- ReturnRequest
-ReturnRequest -N- concerns
-concerns -1- Order
-WarehouseStaff -(0,1)- assignedTo
-assignedTo -N- OrderGroup
+Order -1- concerns
+concerns -N- ReturnRequest
+Order -N- orderContains
+orderContains -N- Variant
 Order -N- belongsTo
 belongsTo -1- OrderGroup
-PackagingStaff -(0,1)- packs
-packs -N- PackingPlan
+
 OrderGroup -1- groupHas
-groupHas -(0,1)- PackingPlan
+groupHas -N- PackingPlan
+User -(0,1)- pickAssignedTo
+pickAssignedTo -N- OrderGroup
+User -(0,1)- packs
+packs -N- PackingPlan
 PackingPlan -N- consumes
 consumes -N- PackagingMaterial
 PackagingMaterial ->- Carton
 PackagingMaterial ->- Cushioning
 PackagingMaterial ->- ZipBag
-Order -N- orderContains
-orderContains -N- Variant
+
+OrderGroup -1- shipsOn
+shipsOn -(0,1)- Shipment
+User -1- dispatches
+dispatches -N- Shipment
+Shipment -N- bookedOn
+bookedOn -1- DeliveryService
+DeliveryService -N- offers
+offers -1- Carrier
+
 Product -1- productHas
 productHas -N- Variant
+Variant -N- mapsTo
+mapsTo -1- MasterSku
+User -1- receiptRecords
+receiptRecords -N- StockReceipt
+StockReceipt -1- receiptContains
+receiptContains -N- StockLot
 Variant -1- tracks
 tracks -N- StockLot
-StockLot -N- receiptContains
-receiptContains -1- StockReceipt
-WarehouseStaff -1- records
-records -N- StockReceipt
+
+MasterSku -1- skuRecords
+skuRecords -N- InventoryMovement
+MasterSku -1- skuAssignedTo
+skuAssignedTo -N- SkuBinAssignment
+SkuBinAssignment -(0,1)- holds
+holds -1- BinLocation
+Warehouse -1- warehouseHas
+warehouseHas -N- Zone
+Zone -1- zoneContains
+zoneContains -N- BinLocation
 
 @endchen

@@ -50,40 +50,15 @@ void main() {
     expect(parseProofPhotoUrls(null), isEmpty);
   });
 
-  group('giao thành công vận đơn shop tự giao', () {
-    test('thiếu ảnh thì bị chặn', () async {
-      final repo = MockShippingRepository();
-      final self = (await repo.shipments()).firstWhere((s) => s.selfDelivery);
-      await expectLater(
-        repo.deliver(self.id),
-        throwsA(isA<ShippingException>().having((e) => e.code, 'code', 'SHP_PROOF_PHOTO_REQUIRED')),
-      );
-      final done = await repo.deliver(self.id, photoUrls: const ['https://res.cloudinary.com/x/a.jpg'], scannedCode: '${self.code}|TRIP-1');
-      expect(done.status, ShipmentStatus.delivered);
-    });
-
-    // AOFP-315 — quét nhãn kiện.
-    test('quét nhãn của vận đơn khác bị chặn; nhãn hỏng có lý do thì giao được', () async {
-      final repo = MockShippingRepository();
-      final self = (await repo.shipments()).firstWhere((s) => s.selfDelivery);
-      const photos = ['https://res.cloudinary.com/x/a.jpg'];
-      await expectLater(
-        repo.deliver(self.id, photoUrls: photos),
-        throwsA(isA<ShippingException>().having((e) => e.code, 'code', 'SHP_LABEL_SCAN_REQUIRED')),
-      );
-      await expectLater(
-        repo.deliver(self.id, photoUrls: photos, scannedCode: 'SHP-KHAC|TRIP-1'),
-        throwsA(isA<ShippingException>().having((e) => e.code, 'code', 'SHP_LABEL_SCAN_MISMATCH')),
-      );
-      final done = await repo.deliver(self.id, photoUrls: photos, scanSkippedReason: 'Tem rách không quét được');
-      expect(done.status, ShipmentStatus.delivered);
-    });
-
-    test('vận đơn qua hãng không bắt ảnh', () async {
-      final repo = MockShippingRepository();
-      final carrier = (await repo.shipments())
-          .firstWhere((s) => !s.selfDelivery && s.status == ShipmentStatus.outForDelivery);
-      expect((await repo.deliver(carrier.id)).status, ShipmentStatus.delivered);
-    });
+  test('giao thành công cập nhật thủ công cho phép ảnh tùy chọn, Ahamove nhận trạng thái từ hãng', () async {
+    final repo = MockShippingRepository();
+    final shipments = await repo.shipments();
+    final carrier = shipments.firstWhere((s) => s.managedByCarrier && s.status == ShipmentStatus.outForDelivery);
+    final manual = shipments.firstWhere((s) => !s.managedByCarrier && s.status == ShipmentStatus.outForDelivery);
+    await expectLater(
+      repo.deliver(carrier.id),
+      throwsA(isA<ShippingException>().having((e) => e.code, 'code', 'SHP_MANAGED_BY_CARRIER')),
+    );
+    expect((await repo.deliver(manual.id)).status, ShipmentStatus.delivered);
   });
 }

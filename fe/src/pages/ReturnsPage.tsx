@@ -20,6 +20,8 @@ import {
   rejectReturn,
 } from '../api/returns.api'
 import { useAuth } from '../context/use-auth'
+import { useNavigate } from 'react-router-dom'
+import { canAccessPath } from '../lib/rbac'
 import { UserRole } from '../types/auth'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
 import { PageHeader } from '../components/ui/PageHeader'
@@ -117,12 +119,15 @@ export function ReturnsPage({
   shell?: 'portal' | 'admin'
 } = {}) {
   const { locale } = usePortal()
-  const { session } = useAuth()
+  const { session, features } = useAuth()
+  const navigate = useNavigate()
   const vi = locale === 'vi'
   // AOFP-336 — duyệt / từ chối / hủy phiếu: chỉ Admin + chủ shop (BE trả 403 cho vai trò khác).
   const canDecide =
     session?.role === UserRole.ADMIN || session?.role === UserRole.STORE_OWNER
   const canCancelSlip = canDecide
+  // Nhận và kiểm hàng làm ở màn kho, không phải ở trang này.
+  const canOpenWarehouse = Boolean(session && canAccessPath(session.role, '/app/warehouse', features))
 
   const [items, setItems] = useState<ReturnRequest[]>([])
   const [loading, setLoading] = useState(true)
@@ -338,41 +343,7 @@ export function ReturnsPage({
           <div className="flex min-h-0 flex-1 flex-col gap-4 lg:flex-row lg:items-stretch">
           <section className="owner-panel flex h-full min-h-[550px] min-w-0 flex-1 flex-col overflow-hidden rounded-lg">
             <div className="flex w-full min-w-0 flex-nowrap items-center gap-3 overflow-hidden border-b border-line px-4 py-3">
-              <div
-                className="flex w-0 min-w-0 max-w-full flex-1 cursor-grab touch-pan-x flex-nowrap overflow-x-auto overflow-y-hidden rounded-lg bg-surface-alt p-0.5 [scrollbar-width:none] active:cursor-grabbing [&::-webkit-scrollbar]:hidden"
-                onWheel={(event) => {
-                  const row = event.currentTarget
-                  if (row.scrollWidth <= row.clientWidth) return
-                  if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) return
-                  row.scrollLeft += event.deltaY
-                }}
-                onPointerDown={(event) => {
-                  if (event.button !== 0) return
-                  const row = event.currentTarget
-                  if (row.scrollWidth <= row.clientWidth) return
-                  const startX = event.clientX
-                  const startScroll = row.scrollLeft
-                  let dragged = false
-                  const move = (ev: PointerEvent) => {
-                    const dx = ev.clientX - startX
-                    if (Math.abs(dx) > 3) dragged = true
-                    row.scrollLeft = startScroll - dx
-                  }
-                  const up = () => {
-                    window.removeEventListener('pointermove', move)
-                    window.removeEventListener('pointerup', up)
-                    if (!dragged) return
-                    const swallow = (ev: Event) => {
-                      ev.preventDefault()
-                      ev.stopPropagation()
-                      row.removeEventListener('click', swallow, true)
-                    }
-                    row.addEventListener('click', swallow, true)
-                  }
-                  window.addEventListener('pointermove', move)
-                  window.addEventListener('pointerup', up)
-                }}
-              >
+              <div className="flex min-w-0 flex-1 flex-wrap gap-1 rounded-lg bg-surface-alt p-1">
                 {STATUS_FILTERS.map((id) => {
                   const label =
                     id === 'all'
@@ -629,6 +600,32 @@ export function ReturnsPage({
                     ))}
                   </ul>
                 </div>
+
+                {selected.status === 'awaiting_receipt' || selected.status === 'received' ? (
+                  <div className="space-y-2 border-t border-line pt-3">
+                    <p className="text-xs font-semibold text-ink">
+                      {vi ? 'Bước tiếp theo' : 'Next step'}
+                    </p>
+                    <p className="text-xs text-ink-muted">
+                      {selected.status === 'awaiting_receipt'
+                        ? vi
+                          ? 'Kho nhận hàng ở tab Hoàn hàng, mục Chờ nhận.'
+                          : 'The warehouse receives the goods in Returns, To receive.'
+                        : vi
+                          ? 'Kho kiểm hàng và thùng ở tab Hoàn hàng, mục Chờ kiểm.'
+                          : 'The warehouse inspects goods and packaging in Returns, To inspect.'}
+                    </p>
+                    {canOpenWarehouse ? (
+                      <Button
+                        type="button"
+                        className="w-full"
+                        onClick={() => navigate('/app/warehouse?tab=returns')}
+                      >
+                        {vi ? 'Xác nhận hoàn hàng' : 'Confirm return'}
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : null}
 
                 {canCancelSlip && selected.status === 'awaiting_receipt' ? (
                   <div className="space-y-2 border-t border-line pt-3">

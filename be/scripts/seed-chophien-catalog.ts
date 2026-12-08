@@ -1,29 +1,24 @@
 import assert from 'node:assert/strict';
 import mongoose, { type Types } from 'mongoose';
+import { storeConnection } from '../src/modules/storefront/store-database';
 
 /**
  * ===================================================================
  * AOFP-393 (03/12/2026) — nạp catalog Chợ Phiên từ hàng AURELLE (CHUNG seller SKU).
  * ===================================================================
- * Chép 12 sản phẩm đang bán chạy nhất của AURELLE (+ danh mục, biến thể, tồn) sang shop
- * `chophien`: cùng SKU biến thể để OptiPack nối về cùng SKU nội bộ → đơn hai sàn gộp được.
+ * Chép 12 sản phẩm đang bán chạy nhất của AURELLE (+ danh mục, biến thể, tồn, ảnh) sang DATABASE
+ * RIÊNG của Chợ Phiên (`<database chính>_chophien`), chỉ ĐỌC dữ liệu AURELLE. Cùng SKU biến thể để OptiPack nối về cùng SKU nội bộ → đơn hai sàn gộp được.
  * Giá riêng của sàn: giá Chợ Phiên = 85% giá AURELLE (làm tròn xuống nghìn), giá gốc gạch ngang
  * = giá AURELLE. Chạy lại an toàn: chỉ tạo phần còn thiếu, không ghi đè giá/tồn Admin đã sửa.
  *
- * CẦN chạy `migrate-storefront-store-code.ts --apply` trước (index sku_1 cũ chặn trùng SKU).
- *
  * Chạy:  npx ts-node -r dotenv/config scripts/seed-chophien-catalog.ts           (chạy thử)
  *        npx ts-node -r dotenv/config scripts/seed-chophien-catalog.ts --apply   (ghi thật)
- * Hoàn tác: xoá document `store_code: 'chophien'` ở storefront_categories/products/
- * product_variants + dòng storefront_inventory_stocks có variant_id thuộc các biến thể đó.
+ * Hoàn tác (khi shop chưa có đơn): xoá database `<database chính>_chophien`.
  * ===================================================================
  */
 
-const SOURCE = 'aurelle';
 const TARGET = 'chophien';
 const PRODUCT_COUNT = 12;
-// Dữ liệu chưa migrate (thiếu store_code) là của AURELLE — để chạy thử được trước khi migrate.
-const FROM_SOURCE = { $or: [{ store_code: SOURCE }, { store_code: { $exists: false } }] };
 
 export const dealPrice = (price: number): number => Math.max(1000, Math.floor((price * 0.85) / 1000) * 1000);
 
@@ -46,29 +41,27 @@ async function main(): Promise<void> {
   const uri = process.env.MONGODB_URI;
   if (!uri) throw new Error('Thiếu MONGODB_URI');
   await mongoose.connect(uri);
-  const db = mongoose.connection.db;
-  if (!db) throw new Error('Không kết nối được DB');
-  const categories = db.collection<Doc>('storefront_categories');
-  const products = db.collection<Doc>('storefront_products');
-  const variants = db.collection<Doc>('storefront_product_variants');
-  const stocks = db.collection<Doc>('storefront_inventory_stocks');
+  const source = mongoose.connection;
+  const target = storeConnection(source, TARGET);
+  assert.notEqual(source.name, target.name);
+  const from = (name: string) => source.collection<Doc>(name);
+  const to = (name: string) => target.collection<Doc>(name);
+  const categories = to('storefront_categories');
+  const products = to('storefront_products');
+  const variants = to('storefront_product_variants');
+  const stocks = to('storefront_inventory_stocks');
 
-  const notMigrated = (await variants.indexes()).some((i) => i.name === 'sku_1');
-  const migrateHint = 'Còn index sku_1 cũ — chạy scripts/migrate-storefront-store-code.ts --apply trước.';
-  if (notMigrated && apply) throw new Error(migrateHint);
-  if (notMigrated) console.warn(`⚠ ${migrateHint}`);
-
-  const picked = await products
-    .find({ ...FROM_SOURCE, status: 'active', deleted_at: null })
+  const picked = await from('storefront_products')
+    .find({ status: 'active', deleted_at: null })
     .sort({ sold_count: -1, created_at: -1 })
     .limit(PRODUCT_COUNT)
     .toArray();
-  const pickedVariants = await variants.find({ ...FROM_SOURCE, product_id: { $in: picked.map((p) => p._id) }, is_active: true }).toArray();
+  const pickedVariants = await from('storefront_product_variants').find({ product_id: { $in: picked.map((p) => p._id) }, is_active: true }).toArray();
   const usedCategoryIds = new Set(picked.map((p) => idOf(p.category_id)));
-  const sourceCategories = (await categories.find(FROM_SOURCE).toArray())
+  const sourceCategories = (await from('storefront_categories').find().toArray())
     .filter((c) => usedCategoryIds.has(idOf(c._id)));
   // Danh mục cha của danh mục được dùng cũng phải sang để cây danh mục không gãy.
-  const allSource = await categories.find(FROM_SOURCE).toArray();
+  const allSource = await from('storefront_categories').find().toArray();
   for (const category of [...sourceCategories]) {
     const parent = allSource.find((c) => idOf(c._id) === idOf(category.parent_id));
     if (parent && !sourceCategories.some((c) => c._id.equals(parent._id))) sourceCategories.push(parent);
@@ -81,7 +74,15 @@ async function main(): Promise<void> {
     const sample = own[0];
     console.log(`  ${String(p.slug)} — ${String(own.length)} biến thể${sample ? `, VD ${String(sample.sku)} ${String(sample.price)}đ → ${String(dealPrice(Number(sample.price)))}đ` : ''}`);
   }
+  // Ảnh Admin tải lên nằm trong DB (/storefront/images/<id>): chép theo, giữ nguyên _id nên link không đổi.
+  const imageIds = [...new Set([...JSON.stringify([picked, pickedVariants, sourceCategories]).matchAll(/storefront\/images\/([0-9a-f]{24})/g)].map((m) => String(m[1])))];
+  console.log(`Ảnh: ${String(imageIds.length)} | ${source.name} → ${target.name}`);
   if (!apply) { await mongoose.disconnect(); return; }
+
+  for (const id of imageIds) {
+    const image = await from('storefront_images').findOne({ _id: new mongoose.Types.ObjectId(id) });
+    if (image) { const { _id, ...rest } = image; await to('storefront_images').updateOne({ _id }, { $setOnInsert: rest }, { upsert: true }); }
+  }
 
   // Danh mục: cha trước con (parent_id trỏ về bản của Chợ Phiên).
   const categoryMap = new Map<string, Types.ObjectId>();
@@ -89,8 +90,8 @@ async function main(): Promise<void> {
   for (const c of ordered) {
     const parent = categoryMap.get(idOf(c.parent_id)) ?? null;
     const saved = await categories.findOneAndUpdate(
-      { store_code: TARGET, slug: c.slug },
-      { $setOnInsert: { ...strip(c), store_code: TARGET, parent_id: parent, created_at: new Date(), updated_at: new Date() } },
+      { slug: c.slug },
+      { $setOnInsert: { ...strip(c), parent_id: parent, created_at: new Date(), updated_at: new Date() } },
       { upsert: true, returnDocument: 'after' },
     );
     if (saved) categoryMap.set(idOf(c._id), saved._id);
@@ -99,11 +100,10 @@ async function main(): Promise<void> {
   let createdVariants = 0;
   for (const p of picked) {
     const saved = await products.findOneAndUpdate(
-      { store_code: TARGET, slug: p.slug },
+      { slug: p.slug },
       {
         $setOnInsert: {
           ...strip(p),
-          store_code: TARGET,
           category_id: categoryMap.get(idOf(p.category_id)) ?? null,
           view_count: 0,
           sold_count: 0,
@@ -117,11 +117,10 @@ async function main(): Promise<void> {
     for (const v of pickedVariants.filter((x) => idOf(x.product_id) === idOf(p._id))) {
       const price = Number(v.price);
       const result = await variants.findOneAndUpdate(
-        { store_code: TARGET, sku: v.sku },
+        { sku: v.sku },
         {
           $setOnInsert: {
             ...strip(v),
-            store_code: TARGET,
             product_id: saved._id,
             price: dealPrice(price),
             compare_at_price: price,
@@ -136,7 +135,7 @@ async function main(): Promise<void> {
       if (!variant) continue;
       if (!result.lastErrorObject?.updatedExisting) createdVariants += 1;
       // Tồn ban đầu = tồn AURELLE hiện tại; nối kho OptiPack xong thì OptiPack đẩy tồn thật sang.
-      for (const s of await stocks.find({ variant_id: v._id }).toArray()) {
+      for (const s of await from('storefront_inventory_stocks').find({ variant_id: v._id }).toArray()) {
         await stocks.updateOne(
           { variant_id: variant._id, warehouse_id: s.warehouse_id },
           { $setOnInsert: { ...strip(s), variant_id: variant._id, reserved_quantity: 0, created_at: new Date(), updated_at: new Date() } },
@@ -145,7 +144,7 @@ async function main(): Promise<void> {
       }
     }
   }
-  const total = await variants.countDocuments({ store_code: TARGET });
+  const total = await variants.countDocuments();
   console.log(`Xong: tạo mới ${String(createdVariants)} biến thể; Chợ Phiên hiện có ${String(total)} biến thể.`);
   await mongoose.disconnect();
 }

@@ -50,11 +50,11 @@ export type ToleranceCheck = {
   maxError: string | null
 }
 
-/** Giới hạn khớp DTO của BE: ít nhất 0–5 kg, nhiều nhất 0,001–100 kg, và ít nhất ≤ nhiều nhất. */
+/** Giới hạn khớp DTO của BE: ít nhất 0–0,5 kg, nhiều nhất 0,001–100 kg, và ít nhất ≤ nhiều nhất. */
 export function checkTolerance(minKg: string, maxKg: string, vi: boolean): ToleranceCheck {
-  const min = parseToleranceKg(minKg, 0, 5000)
+  const min = parseToleranceKg(minKg, 0, 500)
   const max = parseToleranceKg(maxKg, 1, 100000)
-  const minError = min === 'invalid' ? (vi ? 'Nhập từ 0 đến 5 kg.' : 'Enter 0–5 kg.') : null
+  const minError = min === 'invalid' ? (vi ? 'Nhập từ 0 đến 0,5 kg.' : 'Enter 0–0.5 kg.') : null
   let maxError = max === 'invalid' ? (vi ? 'Nhập từ 0,001 đến 100 kg.' : 'Enter 0.001–100 kg.') : null
   const minG = min === 'invalid' ? null : min
   const maxG = max === 'invalid' ? null : max

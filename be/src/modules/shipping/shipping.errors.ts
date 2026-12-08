@@ -15,5 +15,7 @@ export const SHIP_ERROR_CODES = {
   LIVE_CARRIER_UNAVAILABLE: 'SHIP_LIVE_CARRIER_UNAVAILABLE', // module carriers chưa nạp (không gọi được hãng)
   NOT_LIVE_CARRIER: 'SHIP_NOT_LIVE_CARRIER', // thao tác chỉ dành cho hãng API
   // 01/12/2026
+  // 07/12/2026 (rà nhập bậy 10.11) — đã bỏ hãng bảng cước tự nhập (tự giao, hãng mẫu); hãng mới chỉ thêm bằng script seed (GHN, Ahamove)
+  TABLE_CARRIER_RETIRED: 'SHIP_TABLE_CARRIER_RETIRED',
   EXPRESS_CARRIER_MISSING: 'SHIP_EXPRESS_CARRIER_MISSING', // chưa có hãng AHAMOVE trong danh mục (chạy scripts/seed-ahamove-carrier.ts)
 } as const;

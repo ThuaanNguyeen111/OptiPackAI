@@ -3,10 +3,8 @@ import { HydratedDocument, SchemaTypes, Types } from 'mongoose';
 
 @Schema({ collection: 'storefront_categories', timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } })
 export class StorefrontCategory {
-  /** 03/12/2026 (AOFP-392) — shop sở hữu (store-context.ts). */
-  @Prop({ type: String, required: true }) store_code!: string;
   @Prop({ required: true, trim: true }) name!: string;
-  @Prop({ required: true, trim: true, lowercase: true }) slug!: string;
+  @Prop({ required: true, unique: true, trim: true, lowercase: true }) slug!: string;
   @Prop({ type: SchemaTypes.ObjectId, ref: 'StorefrontCategory', default: null }) parent_id!: Types.ObjectId | null;
   @Prop({ default: '' }) description!: string;
   @Prop({ default: '' }) image_url!: string;
@@ -22,7 +20,6 @@ export class StorefrontCategory {
 }
 export type StorefrontCategoryDocument = HydratedDocument<StorefrontCategory>;
 export const StorefrontCategorySchema = SchemaFactory.createForClass(StorefrontCategory);
-StorefrontCategorySchema.index({ store_code: 1, slug: 1 }, { unique: true });
 
 @Schema({ _id: false })
 export class StorefrontSizeChartRow {
@@ -36,10 +33,8 @@ export const StorefrontSizeChartRowSchema = SchemaFactory.createForClass(Storefr
 
 @Schema({ collection: 'storefront_products', timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } })
 export class StorefrontProduct {
-  /** 03/12/2026 (AOFP-392) — shop sở hữu (store-context.ts). */
-  @Prop({ type: String, required: true }) store_code!: string;
   @Prop({ required: true, trim: true }) name!: string;
-  @Prop({ required: true, trim: true, lowercase: true }) slug!: string;
+  @Prop({ required: true, unique: true, trim: true, lowercase: true }) slug!: string;
   @Prop({ default: '' }) description!: string;
   @Prop({ type: SchemaTypes.ObjectId, ref: 'StorefrontCategory', default: null }) category_id!: Types.ObjectId | null;
   @Prop({ default: '' }) brand!: string;
@@ -65,8 +60,7 @@ export class StorefrontProduct {
 }
 export type StorefrontProductDocument = HydratedDocument<StorefrontProduct>;
 export const StorefrontProductSchema = SchemaFactory.createForClass(StorefrontProduct);
-StorefrontProductSchema.index({ store_code: 1, slug: 1 }, { unique: true });
-StorefrontProductSchema.index({ store_code: 1, status: 1, is_featured: 1, created_at: -1 });
+StorefrontProductSchema.index({ status: 1, is_featured: 1, created_at: -1 });
 
 @Schema({ collection: 'storefront_images', timestamps: { createdAt: 'created_at', updatedAt: false } })
 export class StorefrontImage {
@@ -79,9 +73,7 @@ export const StorefrontImageSchema = SchemaFactory.createForClass(StorefrontImag
 @Schema({ collection: 'storefront_product_variants', timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } })
 export class StorefrontProductVariant {
   @Prop({ type: SchemaTypes.ObjectId, ref: 'StorefrontProduct', required: true, index: true }) product_id!: Types.ObjectId;
-  /** 03/12/2026 (AOFP-392) — shop sở hữu; hai shop được bán cùng seller SKU (store-context.ts). */
-  @Prop({ type: String, required: true }) store_code!: string;
-  @Prop({ required: true, uppercase: true, trim: true }) sku!: string;
+  @Prop({ required: true, unique: true, uppercase: true, trim: true }) sku!: string;
   @Prop({ default: '' }) barcode!: string;
   @Prop({ required: true, trim: true }) variant_name!: string;
   @Prop({ type: String, default: null }) color!: string | null;
@@ -110,7 +102,6 @@ export class StorefrontProductVariant {
 }
 export type StorefrontProductVariantDocument = HydratedDocument<StorefrontProductVariant>;
 export const StorefrontProductVariantSchema = SchemaFactory.createForClass(StorefrontProductVariant);
-StorefrontProductVariantSchema.index({ store_code: 1, sku: 1 }, { unique: true });
 
 @Schema({ collection: 'storefront_inventory_stocks', timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } })
 export class StorefrontInventoryStock {
@@ -128,10 +119,8 @@ StorefrontInventoryStockSchema.index({ variant_id: 1, warehouse_id: 1 }, { uniqu
 
 @Schema({ collection: 'customers', timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } })
 export class Customer {
-  /** 03/12/2026 (AOFP-392) — shop của tài khoản; mỗi shop đăng ký riêng (store-context.ts). */
-  @Prop({ type: String, required: true }) store_code!: string;
   @Prop({ required: true, trim: true }) name!: string;
-  @Prop({ required: true, lowercase: true, trim: true }) email!: string;
+  @Prop({ required: true, unique: true, lowercase: true, trim: true }) email!: string;
   @Prop({ required: true }) password_hash!: string;
   @Prop({ default: '' }) phone!: string;
   @Prop({ default: '' }) avatar!: string;
@@ -144,7 +133,6 @@ export class Customer {
 }
 export type CustomerDocument = HydratedDocument<Customer>;
 export const CustomerSchema = SchemaFactory.createForClass(Customer);
-CustomerSchema.index({ store_code: 1, email: 1 }, { unique: true });
 
 @Schema({ _id: false })
 export class CustomerAddressSnapshot {
@@ -194,8 +182,6 @@ StorefrontCartItemSchema.index({ cart_id: 1, variant_id: 1 }, { unique: true });
 
 @Schema({ collection: 'storefront_orders', timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } })
 export class StorefrontOrder {
-  /** 03/12/2026 (AOFP-392) — shop sở hữu (store-context.ts). */
-  @Prop({ type: String, required: true }) store_code!: string;
   @Prop({ type: SchemaTypes.ObjectId, ref: 'Customer', default: null }) customer_id!: Types.ObjectId | null;
   @Prop({ type: String }) client_order_id?: string;
   @Prop({ required: true, unique: true }) order_number!: string;
@@ -282,7 +268,6 @@ StorefrontOrderSchema.index(
 );
 // Phục vụ Open API GetOrders (update_after) — mock aurelle-mock-server.ts
 StorefrontOrderSchema.index({ updated_at: 1 });
-StorefrontOrderSchema.index({ store_code: 1, updated_at: 1 });
 
 /**
  * 29/10/2026 — Cấu hình website do Admin AURELLE chỉnh (1 document / khóa). Hiện có:
@@ -421,8 +406,6 @@ export const OPEN_RETURN_STATUS_VALUES = ['requested', 'approved', 'received'] a
 
 @Schema({ collection: 'storefront_return_requests', timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } })
 export class StorefrontReturnRequest {
-  /** 03/12/2026 (AOFP-392) — shop sở hữu (store-context.ts). */
-  @Prop({ type: String, required: true }) store_code!: string;
   @Prop({ type: SchemaTypes.ObjectId, ref: 'Customer', required: true }) customer_id!: Types.ObjectId;
   @Prop({ type: SchemaTypes.ObjectId, ref: 'StorefrontOrder', required: true }) order_id!: Types.ObjectId;
   @Prop({ type: Number, default: null }) public_order_id!: number | null;
@@ -463,7 +446,6 @@ export const StorefrontReturnRequestSchema = SchemaFactory.createForClass(Storef
 StorefrontReturnRequestSchema.index({ customer_id: 1, created_at: -1 });
 // Phục vụ: Open API kéo theo thời gian cập nhật / theo trạng thái 'requested'.
 StorefrontReturnRequestSchema.index({ updated_at: 1 });
-StorefrontReturnRequestSchema.index({ store_code: 1, updated_at: 1 });
 StorefrontReturnRequestSchema.index({ status: 1, created_at: 1 });
 // Mỗi đơn chỉ có 1 yêu cầu đang xử lý — chặn ở tầng DB để 2 lần bấm cùng lúc không tạo 2 phiếu.
 StorefrontReturnRequestSchema.index(

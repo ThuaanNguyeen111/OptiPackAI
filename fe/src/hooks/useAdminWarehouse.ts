@@ -8,7 +8,6 @@ import {
   deactivateBin,
   deactivateWarehouse,
   deactivateWarehouseZone,
-  generateBinLocations,
   listAllWarehouseBins,
   listSkuBinAssignments,
   listWarehouseZones,
@@ -23,6 +22,7 @@ import {
   reactivateWarehouse,
   reactivateWarehouseZone,
   restockSkuAssignment,
+  setAssignmentMinQuantity,
   transferStockAssignment,
   unassignSkuFromBin,
   updateBin,
@@ -39,7 +39,6 @@ import type {
   CreateRackInput,
   CreateWarehouseInput,
   CreateZoneInput,
-  GenerateBinsInput,
   MoveAssignmentInput,
   PurgeRackQuery,
   PurgeResult,
@@ -388,41 +387,6 @@ export function useAdminWarehouse() {
     }
   }
 
-  async function handleGenerateBins(
-    input: GenerateBinsInput,
-  ): Promise<{ created: number }> {
-    if (!selectedZoneId) {
-      throw new Error('Chưa chọn khu.')
-    }
-    setMutating(true)
-    setError(null)
-    try {
-      const result = await generateBinLocations(selectedZoneId, input)
-      if (selectedWarehouseId) {
-        const zoneIds = Array.from(
-          new Set(
-            [...zones.map((row) => row.id), selectedZoneId].filter(
-              (id): id is string => Boolean(id),
-            ),
-          ),
-        )
-        try {
-          setAllBins(
-            await reloadBins(selectedWarehouseId, zoneIds, showInactive),
-          )
-        } catch (err: unknown) {
-          setError(formatApiError(err))
-        }
-      }
-      return result
-    } catch (err: unknown) {
-      setError(formatApiError(err))
-      throw err
-    } finally {
-      setMutating(false)
-    }
-  }
-
   async function handleAssignSku(input: AssignSkuInput): Promise<void> {
     if (!selectedWarehouseId) return
     setMutating(true)
@@ -633,11 +597,25 @@ export function useAdminWarehouse() {
     }
   }
 
+  async function handleSetMinQuantity(assignmentId: string, minQuantity: number | null): Promise<void> {
+    if (!selectedWarehouseId) return
+    setMutating(true)
+    setError(null)
+    try {
+      replaceAssignment(await setAssignmentMinQuantity(selectedWarehouseId, assignmentId, minQuantity))
+    } catch (err: unknown) {
+      setError(formatApiError(err))
+      throw err
+    } finally {
+      setMutating(false)
+    }
+  }
+
   async function handleRestock(
     assignmentId: string,
     quantity: number,
     force = false,
-    extra?: { received_at?: string; lot_code?: string; no_photo_reason?: string },
+    extra?: { received_at?: string; lot_code?: string; no_photo_reason_code?: string; no_photo_reason_note?: string },
   ): Promise<void> {
     if (!selectedWarehouseId) return
     setMutating(true)
@@ -817,11 +795,11 @@ export function useAdminWarehouse() {
     createZone: handleCreateZone,
     updateZone: handleUpdateZone,
     setZoneActive: handleSetZoneActive,
-    generateBins: handleGenerateBins,
     createRack: handleCreateRack,
     setBinActive: handleSetBinActive,
     assignSku: handleAssignSku,
     restock: handleRestock,
+    setMinQuantity: handleSetMinQuantity,
     adjustStock: handleAdjust,
     transferStock: handleTransfer,
     unassignSku: handleUnassign,

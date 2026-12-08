@@ -72,7 +72,7 @@ describe('WarehouseService — K3 sổ cái', () => {
   describe('transferStock (chuyển ô)', () => {
     beforeEach(() => {
       assignmentModel.findOne.mockResolvedValue(assignment(10));
-      binModel.findById.mockResolvedValue({ _id: dstBin, warehouse_id: warehouseId, bin_code: 'KA-D1-P02-T03-2', capacity: null });
+      binModel.findById.mockResolvedValue({ _id: dstBin, warehouse_id: warehouseId, bin_code: 'KA-D1-P02-T03-2', capacity: 1000 /* 10.15: ô phải có sức chứa */ });
     });
 
     it('chuyển 4 -> nguồn trừ có điều kiện đủ hàng, đích cộng, 2 dòng sổ cái cùng mã chuyển', async () => {
@@ -104,8 +104,16 @@ describe('WarehouseService — K3 sổ cái', () => {
     it('ô đích đầy (capacity) -> 409 WH_BIN_OVER_CAPACITY; force=true thì cho', async () => {
       binModel.findById.mockResolvedValue({ _id: dstBin, warehouse_id: warehouseId, bin_code: 'D', capacity: 5 });
       assignmentModel.aggregate.mockResolvedValue([{ total: 4 }]);
-      await expect(service.transferStock(warehouseId.toString(), assignmentId.toString(), { to_bin_location_id: dstBin.toString(), quantity: 3 }, 'u1'))
+      await expect(service.transferStock(warehouseId.toString(), assignmentId.toString(), { to_bin_location_id: dstBin.toString(), quantity: 2 }, 'u1'))
         .rejects.toMatchObject({ errorCode: WAREHOUSE_ERROR_CODES.BIN_OVER_CAPACITY });
+    });
+
+    it('06/12/2026 — hàng mềm vượt quá sức chứa + 30% → 409 WH_BIN_OVER_CAPACITY_LIMIT, force cũng không qua', async () => {
+      binModel.findById.mockResolvedValue({ _id: dstBin, warehouse_id: warehouseId, bin_code: 'D', capacity: 5 });
+      assignmentModel.aggregate.mockResolvedValue([{ total: 4 }]);
+      await expect(
+        service.transferStock(warehouseId.toString(), assignmentId.toString(), { to_bin_location_id: dstBin.toString(), quantity: 3, force: true }, 'u1'),
+      ).rejects.toMatchObject({ errorCode: WAREHOUSE_ERROR_CODES.BIN_OVER_CAPACITY_LIMIT, details: { maxWithForce: 6, remainingWithForce: 2 } });
     });
   });
 

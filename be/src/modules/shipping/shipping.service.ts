@@ -36,7 +36,7 @@ import {
   type ServiceQuote,
   type ShippingStrategy,
 } from './utils/shipping-cost.util';
-import { DEFAULT_VOLUMETRIC_DIVISOR, kgToGCeil } from '../../common/utils/units';
+import { kgToGCeil } from '../../common/utils/units';
 
 export interface ShippingSettingsView {
   strategy: ShippingStrategy;
@@ -128,33 +128,19 @@ export class ShippingService {
       .sort({ code: 1 });
   }
 
-  async createCarrier(dto: CreateCarrierDto): Promise<ShippingCarrierDocument> {
-    this.assertValidServices(dto.services);
-    try {
-      return await this.carrierModel.create({
-        code: dto.code,
-        name: dto.name,
-        volumetric_divisor: dto.volumetric_divisor ?? DEFAULT_VOLUMETRIC_DIVISOR,
-        weight_step_g: dto.weight_step_g ?? 500,
-        services: dto.services.map((s) => this.toServiceDoc(s)),
-        is_sample: dto.is_sample ?? false,
-      });
-    } catch (error: unknown) {
-      if (
-        typeof error === 'object' &&
-        error !== null &&
-        'code' in error &&
-        error.code === 11000
-      ) {
-        throw new AppException(
-          SHIP_ERROR_CODES.CARRIER_CODE_IN_USE,
-          `Mã hãng "${dto.code}" đã tồn tại.`,
-          HttpStatus.CONFLICT,
-          { code: dto.code },
-        );
-      }
-      throw error;
-    }
+  /**
+   * 07/12/2026 (rà nhập bậy 10.11) — KHÔNG tạo hãng mới qua API nữa. Route này chỉ tạo được hãng kiểu
+   * BẢNG CƯỚC tự nhập (`kind: 'table'`), mà kiểu này đã bỏ (01/12 xoá 2 hãng mẫu, bỏ tự giao): GHN và
+   * Ahamove lấy cước từ API hãng và được thêm bằng scripts/seed-ghn-carrier.ts, seed-ahamove-carrier.ts.
+   * Muốn mở lại: lấy lại thân hàm cũ trong lịch sử git (trước commit AOFP-423).
+   */
+  createCarrier(dto: CreateCarrierDto): Promise<ShippingCarrierDocument> {
+    throw new AppException(
+      SHIP_ERROR_CODES.TABLE_CARRIER_RETIRED,
+      'Không tạo hãng bảng cước tự nhập nữa — hệ thống chỉ dùng hãng lấy cước từ API (GHN, Ahamove), thêm bằng script seed.',
+      HttpStatus.GONE,
+      { code: dto.code },
+    );
   }
 
   async updateCarrier(

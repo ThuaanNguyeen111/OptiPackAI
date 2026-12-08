@@ -1,4 +1,5 @@
 import { apiRequest } from '../lib/api'
+import { shrinkImage } from '../lib/shrink-image'
 
 /** BE nhận 1–3 ảnh mỗi lần, mỗi ảnh ≤ 10 MB (JPG / PNG / WebP / HEIC). */
 export const MAX_PROOF_PHOTOS = 3
@@ -20,8 +21,11 @@ export async function uploadProofPhotos(
   purpose: ProofPhotoPurpose = 'proof',
 ): Promise<string[]> {
   if (files.length === 0) return []
+  const picked = files.slice(0, MAX_PROOF_PHOTOS)
+  // Ảnh phiếu gửi nguyên file: BE so md5 file gốc để chặn dùng lại phiếu cũ (AOFP-311).
+  const ready = purpose === 'receipt' ? picked : await Promise.all(picked.map(shrinkImage))
   const form = new FormData()
-  for (const file of files.slice(0, MAX_PROOF_PHOTOS)) form.append('files', file, file.name)
+  for (const file of ready) form.append('files', file, file.name)
   const res = await apiRequest<unknown>(`/proof-photos${purpose === 'receipt' ? '?purpose=receipt' : ''}`, {
     method: 'POST',
     auth: true,

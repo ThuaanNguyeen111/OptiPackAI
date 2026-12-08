@@ -19,6 +19,8 @@ export const ReceiptPhotoUsageSchema = SchemaFactory.createForClass(ReceiptPhoto
 export class ReceiptPhoto {
   @Prop({ type: String, required: true }) url!: string;
   @Prop({ type: String, default: null }) md5!: string | null;
+  // 05/12/2026 — để xoá ảnh rác trên Cloudinary (ảnh tải trước ngày này: suy từ URL).
+  @Prop({ type: String, default: null }) public_id!: string | null;
   @Prop({ type: String, default: null }) phash!: string | null; // 16 ký tự hex (64 bit)
   @Prop({ type: ReceiptPhotoUsageSchema, default: null }) used_by!: ReceiptPhotoUsage | null;
   @Prop({ type: Date, required: true }) created_at!: Date;
@@ -31,3 +33,5 @@ ReceiptPhotoSchema.index({ url: 1 }, { unique: true });
 ReceiptPhotoSchema.index({ md5: 1 }, { partialFilterExpression: { md5: { $type: 'string' } } });
 // Quét pHash của ảnh đã dùng để gắn cờ nghi trùng.
 ReceiptPhotoSchema.index({ 'used_by.at': -1 }, { partialFilterExpression: { phash: { $type: 'string' } } });
+// 05/12/2026 — job dọn ảnh rác: ảnh chưa gắn phiếu, cũ nhất trước.
+ReceiptPhotoSchema.index({ used_by: 1, created_at: 1 });

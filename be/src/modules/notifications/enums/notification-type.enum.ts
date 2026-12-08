@@ -58,4 +58,12 @@ export enum NotificationType {
   STOCK_RECEIPT_MISMATCH = 'stock_receipt_mismatch',
   // 19/11/2026 (AOFP-325) — đặt vận đơn ở hãng (GHN) lỗi cho ít nhất 1 kiện — báo Coordinator.
   CARRIER_BOOKING_FAILED = 'carrier_booking_failed',
+  // 06/12/2026 — phiếu nhập xếp hàng mềm vượt sức chứa ô (đã xác nhận, tối đa +30%) — báo Store Owner + Admin.
+  BIN_OVER_CAPACITY = 'bin_over_capacity',
+  // 06/12/2026 — ô lấy hàng xuống ≤ mức tối thiểu mà khu dự trữ còn hàng cùng mã — báo Warehouse Staff bổ sung.
+  REPLENISHMENT_NEEDED = 'replenishment_needed',
+  // 07/12/2026 (10.1) — kiểm kê làm tồn ô TĂNG (ô, số cũ → số mới, người làm) — báo Store Owner.
+  STOCK_COUNT_INCREASED = 'stock_count_increased',
+  // 07/12/2026 (10.4) — 1 thông báo/ngày: số phiếu nhập hôm nay chưa đối chiếu AI / số phiếu khác ảnh (chưa "Đã kiểm").
+  RECEIPT_REVIEW_SUMMARY = 'receipt_review_summary',
 }

@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
 import { createHmac, randomUUID } from 'crypto';
 import { DEFAULT_STORE_CODE } from './store-context';
+import { InjectStoreCode } from './store-database';
 
 interface AurelleWebhookConfig {
   url: string;
@@ -23,10 +24,10 @@ interface AurelleWebhookConfig {
 export class AurelleWebhookPublisher {
   private readonly logger = new Logger(AurelleWebhookPublisher.name);
 
-  constructor(private readonly configService: ConfigService) {}
+  constructor(private readonly configService: ConfigService, @InjectStoreCode() private readonly store: string) {}
 
-  notifyOrderChanged(store: string, publicOrderId: number, orderStatus: string): void {
-    this.send(store, 'order_status_changed', publicOrderId, {
+  notifyOrderChanged(publicOrderId: number, orderStatus: string): void {
+    this.send('order_status_changed', publicOrderId, {
       trade_order_id: String(publicOrderId),
       order_status: orderStatus,
       status_update_time: Math.floor(Date.now() / 1000),
@@ -34,8 +35,8 @@ export class AurelleWebhookPublisher {
   }
 
   /** 20/10/2026 — khách gửi yêu cầu trả hàng: OptiPack kéo phiếu qua Open API (`/reverse/orders/get`). */
-  notifyReturnRequested(store: string, publicOrderId: number, returnId: string): void {
-    this.send(store, 'return_requested', publicOrderId, {
+  notifyReturnRequested(publicOrderId: number, returnId: string): void {
+    this.send('return_requested', publicOrderId, {
       trade_order_id: String(publicOrderId),
       return_id: returnId,
       status_update_time: Math.floor(Date.now() / 1000),
@@ -43,8 +44,8 @@ export class AurelleWebhookPublisher {
   }
 
   /** 21/10/2026 — khách tự hủy yêu cầu trả hàng: OptiPack kéo lại để hủy phiếu bên kho. */
-  notifyReturnCanceled(store: string, publicOrderId: number, returnId: string): void {
-    this.send(store, 'return_canceled', publicOrderId, {
+  notifyReturnCanceled(publicOrderId: number, returnId: string): void {
+    this.send('return_canceled', publicOrderId, {
       trade_order_id: String(publicOrderId),
       return_id: returnId,
       status_update_time: Math.floor(Date.now() / 1000),
@@ -55,10 +56,10 @@ export class AurelleWebhookPublisher {
    * 22/10/2026 — Admin website vừa thêm/đổi biến thể: báo đối tác kéo hồ sơ SKU ngay
    * (OptiPack tự nối SKU trùng mã SKU nội bộ và đẩy tồn kho của mình sang).
    */
-  notifyProductsChanged(store: string, sellerSkus: string[]): void {
+  notifyProductsChanged(sellerSkus: string[]): void {
     if (sellerSkus.length === 0) return;
     this.logger.log(`Báo đối tác ${String(sellerSkus.length)} SKU vừa lưu: ${sellerSkus.slice(0, 5).join(', ')}${sellerSkus.length > 5 ? ', …' : ''}`);
-    this.send(store, 'product_updated', 0, { seller_skus: sellerSkus, status_update_time: Math.floor(Date.now() / 1000) });
+    this.send('product_updated', 0, { seller_skus: sellerSkus, status_update_time: Math.floor(Date.now() / 1000) });
   }
 
   /**
@@ -66,7 +67,8 @@ export class AurelleWebhookPublisher {
    * cũ; shop khác đọc `<MÃ>_WEBHOOK_URL` / `_APP_KEY` / `_APP_SECRET` / `_SELLER_ID`
    * (VD CHOPHIEN_APP_KEY — cùng cặp khoá OptiPack dùng gọi Open API của shop đó).
    */
-  private configFor(store: string): AurelleWebhookConfig | undefined {
+  private config(): AurelleWebhookConfig | undefined {
+    const store = this.store;
     if (store === DEFAULT_STORE_CODE) return this.configService.get<AurelleWebhookConfig>('storefront.aurelleWebhook');
     // Dòng `CHOPHIEN_WEBHOOK_URL=` để trống = chưa đặt, không phải URL rỗng (lỗi AURELLE 22/10).
     const env = (name: string): string | undefined => {
@@ -81,10 +83,10 @@ export class AurelleWebhookPublisher {
     };
   }
 
-  private send(store: string, messageType: string, publicOrderId: number, data: Record<string, unknown>): void {
-    const config = this.configFor(store);
+  private send(messageType: string, publicOrderId: number, data: Record<string, unknown>): void {
+    const config = this.config();
     if (!config?.url || !config.appKey || !config.appSecret || !config.sellerId) {
-      this.logger.debug(`Bỏ qua webhook ${store} — thiếu URL, seller id hoặc app key/secret.`);
+      this.logger.debug(`Bỏ qua webhook ${this.store} — thiếu URL, seller id hoặc app key/secret.`);
       return;
     }
     const body = JSON.stringify({

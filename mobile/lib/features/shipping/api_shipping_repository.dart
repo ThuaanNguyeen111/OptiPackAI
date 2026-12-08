@@ -6,7 +6,7 @@ import 'shipping_repository.dart';
 String _short(String id) => id.length > 10 ? id.substring(id.length - 10) : id;
 
 /// Một vận đơn của BE (`ShipmentResponse`) → [ShipmentView].
-ShipmentView? parseShipment(Object? raw) {
+ShipmentView? parseShipment(Object? raw, {ShipmentView? previous}) {
   final m = asMap(raw);
   final id = pickString(m, ['id', '_id']);
   final status = ShipmentStatus.fromCode(pickString(m, ['status']));
@@ -19,26 +19,40 @@ ShipmentView? parseShipment(Object? raw) {
     code: pickString(m, ['shipmentCode'], id),
     groupShortId: _short(pickString(m, ['orderGroupId'])),
     groupId: pickString(m, ['orderGroupId']),
-    // AOFP-336 — thẻ hiện người nhận (BE trả từ đơn của nhóm), không phải tên shipper.
     recipientName: pickStringOrNull(m, ['recipientName']) ??
-        (shipper != null ? 'Shipper: $shipper' : 'Nhóm ${_short(pickString(m, ['orderGroupId']))}'),
-    recipientPhone: pickStringOrNull(m, ['recipientPhone']),
-    recipientAddress: pickStringOrNull(m, ['recipientAddress']),
-    codVnd: pickInt(m, ['recipientCodVnd']),
+        previous?.recipientName ?? 'Nhóm ${_short(pickString(m, ['orderGroupId']))}',
+    recipientPhone: pickStringOrNull(m, ['recipientPhone']) ?? previous?.recipientPhone,
+    recipientAddress: pickStringOrNull(m, ['recipientAddress']) ?? previous?.recipientAddress,
+    codVnd: previous?.codVnd ?? pickInt(m, ['recipientCodVnd']),
     nextAttemptAt: pickDate(m, ['nextAttemptNotBefore']),
     status: status,
-    carrierName: carrierCode == null ? 'Shop tự giao' : pickString(m, ['carrierName'], carrierCode),
+    carrierName: pickString(m, ['carrierName'], carrierCode ?? ''),
     trackingCode: pickString(m, ['trackingCode'], pickString(m, ['shipmentCode'])),
     attempt: pickInt(m, ['attemptCount'], 1).clamp(1, 99),
     dueAt: pickDate(m, ['dueAt']),
     failureReason: FailureReason.values.where((r) => r.code == failure).firstOrNull,
-    selfDelivery: carrierCode == null,
     managedByCarrier: pickBool(m, ['carrierManaged']),
     version: pickInt(m, ['version']),
-    shipperId: pickStringOrNull(m, ['shipperId']),
     shipperName: shipper,
     tripCode: pickStringOrNull(m, ['tripCode']),
     overdueFlag: pickBool(m, ['isOverdue']),
+  );
+}
+
+ShipGroup parseShipGroup(Map<String, dynamic> row, {int parcelCount = 0, Map<String, dynamic>? summary}) {
+  final id = pickString(row, ['id', '_id']);
+  final names = row['recipientNames'] is List ? (row['recipientNames'] as List).join(', ') : '';
+  final orders = summary?['orderNumbers'] is List ? (summary!['orderNumbers'] as List).join(', ') : '';
+  return ShipGroup(
+    id: id,
+    shortId: _short(id),
+    platform: pickString(row, ['platform']),
+    recipientName: pickString(summary, ['recipientName'], names.isEmpty ? 'Người nhận' : names),
+    address: orders.isEmpty ? '' : 'Đơn $orders',
+    parcelCount: parcelCount,
+    isExpress: row['orderPriority'] == 'express',
+    deadline: pickDate(row, ['deliveryDeadline', 'packagingDeadline']),
+    requiresExpressCarrier: pickBool(row, ['requiresExpressCarrier']),
   );
 }
 
@@ -87,13 +101,11 @@ CarrierQuote? parseQuote(Object? raw) {
 
 /// Giao hàng gọi BE thật (`/shipping/quote`, `/shipments*`). Vận đơn gửi `expected_version`.
 class ApiShippingRepository implements ShippingRepository {
-  ApiShippingRepository({required this.api, required this.currentUserId});
+  ApiShippingRepository({required this.api});
 
   final ApiClient api;
-  final String? Function() currentUserId;
 
   final Map<String, ShipmentView> _known = {};
-  final Map<String, ShipGroup> _groups = {};
 
   Future<T> _guard<T>(Future<T> Function() call) async {
     try {
@@ -103,8 +115,8 @@ class ApiShippingRepository implements ShippingRepository {
     }
   }
 
-  ShipmentView _keep(Object? raw) {
-    final v = parseShipment(raw);
+  ShipmentView _keep(Object? raw, {ShipmentView? previous}) {
+    final v = parseShipment(raw, previous: previous);
     if (v == null) throw const ShippingException('Máy chủ trả vận đơn không đọc được.');
     return _known[v.id] = v;
   }
@@ -132,22 +144,8 @@ class ApiShippingRepository implements ShippingRepository {
         };
         return [
           for (final r in rows)
-            _groups[pickString(r, ['id', '_id'])] = () {
-              final id = pickString(r, ['id', '_id']);
-              final names = r['recipientNames'] is List ? (r['recipientNames'] as List).join(', ') : '';
-              final orders = (info[id]?['orderNumbers'] as List? ?? const []).join(', ');
-              return ShipGroup(
-                id: id,
-                shortId: _short(id),
-                platform: pickString(r, ['platform']),
-                recipientName: pickString(info[id], ['recipientName'], names.isEmpty ? 'Người nhận' : names),
-                address: orders.isEmpty ? '' : 'Đơn $orders',
-                parcelCount: parcels[id] ?? 0,
-                isExpress: pickString(r, ['orderPriority']) == 'express',
-                deadline: pickDate(r, ['deliveryDeadline', 'packagingDeadline']),
-                requiresSelfDelivery: pickBool(r, ['requiresSelfDelivery']),
-              );
-            }(),
+            if (pickStringOrNull(r, ['id', '_id']) case final id?)
+              parseShipGroup(r, parcelCount: parcels[id] ?? 0, summary: info[id]),
         ];
       });
 
@@ -156,60 +154,37 @@ class ApiShippingRepository implements ShippingRepository {
       parseRecipientDraft(await api.get('/shipping/recipients/${Uri.encodeComponent(groupId)}')));
 
   @override
-  Future<List<ShipperOption>> shippers() => _guard(() async {
-        final raw = await api.get('/shipments/shippers');
-        return [
-          if (raw is List)
-            for (final r in raw)
-              if (asMap(r) case final m?)
-                if (pickStringOrNull(m, ['id']) case final id?)
-                  ShipperOption(id: id, name: pickString(m, ['name'], id), phone: pickStringOrNull(m, ['phone'])),
-        ];
-      });
-
-  @override
   Future<List<CarrierQuote>> quote(String groupId, {ShipLocation? location}) => _guard(() async {
-        const self = CarrierQuote(
-          code: selfDeliveryQuoteCode,
-          name: 'Giao của shop',
-          service: 'Shop tự giao',
-          feeVnd: 0,
-          eta: 'Theo hẹn với khách',
-        );
-        // Đơn Hỏa Tốc: BE chặn chọn hãng, chỉ shop tự giao.
-        if (_groups[groupId]?.requiresSelfDelivery ?? false) return const [self];
         final raw = asMap(await api.get('/shipping/quote/${Uri.encodeComponent(groupId)}',
             query: locationQuery(location)));
-        final quotes = [
+        return [
           for (final q in (raw?['quotes'] as List? ?? const [])) ?parseQuote(q),
         ];
-        return [...quotes, self];
       });
 
   @override
-  Future<ShipmentView> create(String groupId, String carrierCode,
-          {String? note, ShipLocation? location, String? shipperId}) =>
+  Future<ShipmentView> create(String groupId, String? carrierCode, {String? note, ShipLocation? location}) =>
       _guard(() async {
-        // Giống web: đơn hỏa tốc chỉ gửi shipper; đi hãng thì gửi hãng + địa chỉ; còn lại chỉ gửi nhóm.
-        final parts = carrierCode.split('|');
-        final toCarrier = shipperId == null && parts.length == 2;
+        final parts = carrierCode?.split('|');
+        if (parts != null && (parts.length != 2 || parts.any((part) => part.trim().isEmpty))) {
+          throw const ShippingException('Chọn hãng và dịch vụ giao hàng.');
+        }
         return _keep(await api.post('/shipments', body: {
           'order_group_id': groupId,
           if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
-          'shipper_id': ?shipperId,
-          if (toCarrier) ...{'carrier_code': parts[0], 'service_code': parts[1]},
-          if (toCarrier && location != null && !location.isEmpty) 'to_location': location.toBody(),
+          if (parts != null) ...{'carrier_code': parts[0], 'service_code': parts[1]},
+          if (parts != null && location != null && !location.isEmpty) 'to_location': location.toBody(),
         }));
       });
 
   @override
-  Future<List<ShipmentView>> shipments({bool mine = false}) => _guard(() async {
-        final raw = asMap(await api.get('/shipments', query: {'limit': 100, if (mine) 'shipper_id': 'me'}));
+  Future<List<ShipmentView>> shipments() => _guard(() async {
+        final raw = asMap(await api.get('/shipments', query: {'limit': 100}));
         final list = [
           for (final r in (raw?['items'] as List? ?? const [])) ?parseShipment(r),
         ];
         for (final v in list) {
-          _known[v.id] = v;
+          if ((_known[v.id]?.version ?? -1) <= v.version) _known[v.id] = v;
         }
         // Việc còn mở lên trước; đã xong thì để cuối.
         return [...list.where((v) => !v.status.isFinal), ...list.where((v) => v.status.isFinal)];
@@ -217,10 +192,11 @@ class ApiShippingRepository implements ShippingRepository {
 
   Future<ShipmentView> _act(String id, String action, Map<String, dynamic> extra) => _guard(() async {
         try {
+          final version = await _version(id);
           return _keep(await api.post('/shipments/${Uri.encodeComponent(id)}/$action', body: {
-            'expected_version': await _version(id),
+            'expected_version': version,
             ...extra,
-          }));
+          }), previous: _known[id]);
         } on ApiException catch (e) {
           if (e.isConflict) _known.remove(id);
           rethrow;
@@ -228,12 +204,8 @@ class ApiShippingRepository implements ShippingRepository {
       });
 
   @override
-  Future<ShipmentView> deliver(String id, {List<String> photoUrls = const [], String? scannedCode, String? scanSkippedReason}) =>
-      _act(id, 'deliver', {
-        if (photoUrls.isNotEmpty) 'photo_urls': photoUrls,
-        if (scannedCode != null && scannedCode.trim().isNotEmpty) 'scanned_code': scannedCode.trim(),
-        if (scanSkippedReason != null && scanSkippedReason.trim().isNotEmpty) 'scan_skipped_reason': scanSkippedReason.trim(),
-      });
+  Future<ShipmentView> deliver(String id, {List<String> photoUrls = const []}) =>
+      _act(id, 'deliver', {if (photoUrls.isNotEmpty) 'photo_urls': photoUrls});
 
   @override
   Future<ShipmentView> fail(String id, FailureReason reason, {String? note, List<String> photoUrls = const [], DateTime? rescheduleAt}) =>
@@ -249,8 +221,4 @@ class ApiShippingRepository implements ShippingRepository {
         if (overrideReason != null && overrideReason.trim().isNotEmpty) 'override_reason': overrideReason.trim(),
       });
 
-  @override
-  Future<List<int>> shippingLabel(String groupId) => _guard(
-        () => api.getBytes('/documents/shipping-label/${Uri.encodeComponent(groupId)}'),
-      );
 }
