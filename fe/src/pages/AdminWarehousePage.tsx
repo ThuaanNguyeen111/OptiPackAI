@@ -206,13 +206,13 @@ export function AdminWarehousePage() {
           { label: vi ? 'Cấu hình kho' : 'Warehouse' },
         ]}
       />
-      <main className="flex-1 overflow-auto bg-surface-alt portal-gutter py-6">
+      <main className="flex-1 overflow-auto bg-surface-sunken portal-gutter py-6">
         <div className="mx-auto max-w-6xl space-y-4">
           <PageHeader
             title={vi ? 'Cấu hình kho' : 'Warehouse configuration'}
             className="items-center"
             actions={
-              <div className="inline-flex rounded-lg border border-hairline bg-surface-1 p-1">
+              <div className="inline-flex gap-1 rounded-lg border border-frame bg-surface p-1">
                 {(
                   [
                     { id: 'catalog', labelVi: 'Sản phẩm', labelEn: 'Products' },
@@ -227,7 +227,7 @@ export function AdminWarehousePage() {
                     onClick={() => writeView({ area: item.id })}
                     className={cn(
                       'h-auto py-1.5 text-xs',
-                      area === item.id ? 'bg-primary/15 text-primary-hover' : 'text-ink-subtle',
+                      area === item.id ? 'bg-primary text-on-primary hover:bg-primary hover:text-on-primary' : 'text-ink-subtle',
                     )}
                   >
                     {vi ? item.labelVi : item.labelEn}

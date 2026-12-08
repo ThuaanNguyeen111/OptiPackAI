@@ -1613,7 +1613,7 @@ export function WarehousePage() {
             <div className="flex flex-col gap-3 text-xs">
               <div className="-mx-1 flex items-center gap-1 px-1">
                 <Tabs value={tab} onValueChange={(next) => selectQueueTab(next as QueueTab)} className="min-w-0">
-                  <TabsList className="shadow-none">
+                  <TabsList className="border-b-0">
                     {visibleTabs.map((item) => (
                       <TabsTrigger
                         key={item.id}

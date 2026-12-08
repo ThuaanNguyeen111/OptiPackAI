@@ -26,7 +26,7 @@ export function PageHeader({
       <div className="flex min-w-0 flex-col gap-1">
         {eyebrow ? <p className="text-sm font-medium text-primary">{eyebrow}</p> : null}
         <div className="flex flex-wrap items-center gap-2">
-          <h1 className="text-xl font-semibold text-ink">{title}</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-ink">{title}</h1>
           {titleExtra}
         </div>
         {description ? <p className="text-sm text-ink-muted">{description}</p> : null}

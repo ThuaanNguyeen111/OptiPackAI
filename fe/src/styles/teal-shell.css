@@ -126,7 +126,7 @@ html.dark .landing-nav-pill a:hover {
 }
 
 .landing-cta {
-  border-radius: 999px !important;
+  border-radius: var(--radius-md) !important;
   background: var(--landing-cta, var(--ui-primary)) !important;
   color: var(--landing-cta-fg, var(--ui-on-primary)) !important;
   border: 0 !important;
@@ -717,17 +717,10 @@ html.dark .ship-bench-side {
 }
 
 .owner-stage .ship-bench-side .pack-bench-head {
-  border-bottom: 1px solid rgb(226 232 240 / 0.6);
-  border-top-left-radius: 0.75rem;
-  border-top-right-radius: 0.75rem;
-  background: rgb(248 250 252 / 0.8);
+  border-bottom: 1px solid var(--ui-frame);
+  background: transparent;
   box-shadow: none;
   padding: 0.75rem;
-}
-
-html.dark .owner-stage .ship-bench-side .pack-bench-head {
-  border-bottom-color: var(--ui-line);
-  background: transparent;
 }
 
 .ship-bench-side .pack-bench-kicker {
@@ -1012,4 +1005,57 @@ html.dark .owner-panel {
 .owner-stage .uppercase:not(.font-mono) {
   text-transform: none;
   letter-spacing: 0;
+}
+
+/* ===================================================================
+   08/12/2026 — Chất liệu dùng chung với trang giới thiệu:
+   `.carton` là mặt bìa (chân trang, ô nổi bật ở Tổng quan), thẻ trong app là tờ nhãn viền mực.
+   =================================================================== */
+
+.carton,
+.owner-stage .dash-metric.carton {
+  background:
+    repeating-linear-gradient(90deg, var(--carton-flute) 0 1.5px, transparent 1.5px 12px),
+    var(--carton);
+}
+
+.carton-edge-top::before,
+.carton-edge-right::after {
+  content: '';
+  position: absolute;
+  background: repeating-linear-gradient(115deg, var(--carton-edge) 0 2px, var(--carton-edge-light) 2px 8px);
+  pointer-events: none;
+}
+
+.carton-edge-top::before {
+  inset: 0 0 auto;
+  height: 9px;
+  border-block: 2px solid var(--carton-edge);
+}
+
+.carton-edge-right::after {
+  inset: 0 0 0 auto;
+  width: 8px;
+  border-inline: 1.5px solid var(--carton-edge);
+  background: repeating-linear-gradient(155deg, var(--carton-edge) 0 2px, var(--carton-edge-light) 2px 8px);
+}
+
+/* Thẻ viết tay trong các trang cũng nhận viền mực; thẻ lồng bên trong giữ viền nhạt. */
+.owner-stage .rounded-lg.border-line.bg-surface:not(.border-dashed),
+.owner-stage :is(section, aside).rounded-md.border-line.bg-surface,
+.owner-stage .owner-panel,
+.owner-stage .pack-bench {
+  border-color: var(--ui-frame);
+  border-width: 1.5px;
+  box-shadow: none;
+}
+
+/* Nút và liên kết dạng nút viết tay: viền mực như nút phụ. */
+.owner-stage :is(a, button).border-line.bg-surface:not(:disabled) {
+  border-color: var(--ui-frame);
+}
+
+.owner-stage :is(.rounded-lg.bg-surface, section.rounded-md.bg-surface, .owner-panel, .pack-bench) .rounded-lg.border-line.bg-surface {
+  border-color: var(--ui-line);
+  border-width: 1px;
 }

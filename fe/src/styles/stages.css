@@ -140,14 +140,14 @@ html.dark .owner-panel {
 .dash-segment {
   display: inline-flex;
   gap: 2px;
-  border: 1px solid var(--ui-line);
-  border-radius: 10px;
+  border: 1px solid var(--ui-frame);
+  border-radius: 8px;
   background: var(--ui-surface);
   padding: 3px;
 }
 
 .dash-segment button {
-  border-radius: 7px;
+  border-radius: 5px;
   padding: 6px 12px;
   font-size: 13px;
   font-weight: 500;
@@ -164,8 +164,8 @@ html.dark .owner-panel {
 }
 
 .dash-field {
-  border: 1px solid var(--ui-line);
-  border-radius: 10px;
+  border: 1px solid var(--ui-line-strong);
+  border-radius: 8px;
   background: var(--ui-surface);
   padding: 7px 10px;
   font-size: 13px;
@@ -179,8 +179,8 @@ html.dark .owner-panel {
 
 .dash-section-title {
   margin: 0 0 10px;
-  font-size: 15px;
-  font-weight: 600;
+  font-size: 18px;
+  font-weight: 700;
   color: var(--ui-ink);
 }
 
@@ -196,18 +196,28 @@ html.dark .owner-panel {
   color: var(--ui-ink-subtle);
 }
 
-/* Việc gấp */
-.dash-alerts {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+/* Tờ nhãn kẻ ô: khe 1px để lộ nền mực thành đường kẻ. Ô cuối hàng tự giãn nên không hở ô trống. */
+.dash-alerts,
+.dash-stages,
+.dash-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px;
+  overflow: hidden;
+  border: 1.5px solid var(--ui-frame);
+  border-radius: 6px;
+  background: var(--ui-frame);
 }
 
-@media (min-width: 1100px) {
-  .dash-alerts {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
+.owner-stage :is(.dash-alerts > .dash-alert, .dash-stage, .dash-metric) {
+  flex: 1 1 220px;
+  width: auto;
+  min-width: 0;
+  border: 0;
+  border-radius: 0;
 }
+
+/* Việc gấp */
 
 .dash-alert {
   --tone: var(--status-warning);
@@ -221,12 +231,11 @@ html.dark .owner-panel {
   padding: 12px 14px;
   text-align: left;
   color: var(--ui-ink);
-  transition: background 0.15s ease, transform 0.15s ease;
+  transition: background 0.15s ease;
 }
 
 .dash-alert:hover {
   background: color-mix(in srgb, var(--tone) 16%, var(--ui-surface));
-  transform: translateY(-1px);
 }
 
 .dash-alert[data-tone='danger'] {
@@ -271,18 +280,8 @@ html.dark .owner-panel {
 }
 
 /* Việc theo bước */
-.dash-stages {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
-  gap: 12px;
-}
-
 .dash-stage {
   --tone: var(--stage-ship);
-  overflow: hidden;
-  border: 1px solid var(--ui-line);
-  border-top: 3px solid var(--tone);
-  border-radius: 12px;
   background: var(--ui-surface);
 }
 
@@ -298,45 +297,45 @@ html.dark .owner-panel {
   --tone: var(--stage-return);
 }
 
+/* Tên và con số bên trái, cảnh minh hoạ của bước bên phải. */
 .dash-stage-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 14px 14px 10px;
-}
-
-.dash-stage-icon {
-  display: flex;
-  height: 36px;
-  width: 36px;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--tone) 14%, transparent);
-  color: var(--tone);
+  display: grid;
+  grid-template: auto 1fr / minmax(0, 1fr) 124px;
+  column-gap: 8px;
+  padding: 16px 12px 8px 16px;
 }
 
 .dash-stage-name {
-  min-width: 0;
-  flex: 1;
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 16px;
+  font-weight: 700;
   color: var(--ui-ink);
 }
 
 .dash-stage-total {
-  font-size: 26px;
+  align-self: end;
+  font-size: 44px;
   font-weight: 700;
-  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
   line-height: 1;
   color: var(--ui-ink);
 }
 
+.dash-stage-art {
+  grid-area: 1 / 2 / 3 / 3;
+  width: 124px;
+  height: 112px;
+}
+
+/* Đèn đêm chỉ dành cho câu chuyện ở trang giới thiệu. */
+.dash-stage-art .s-night {
+  display: none;
+}
+
 .dash-stage-rows {
+  border-top: 1px solid var(--ui-line);
   margin: 0;
   list-style: none;
-  padding: 0 6px 8px;
+  padding: 6px 8px 8px;
 }
 
 .dash-stage-rows button {
@@ -363,52 +362,32 @@ html.dark .owner-panel {
 }
 
 .dash-stage-idle {
-  padding: 0 14px 14px;
+  margin: 0;
+  border-top: 1px solid var(--ui-line);
+  padding: 12px 16px 14px;
   font-size: 13px;
   color: var(--ui-ink-subtle);
 }
 
 /* Số liệu */
-.dash-metrics {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-  gap: 12px;
-}
-
 .dash-metric {
-  --tone: var(--ui-primary);
-  border: 1px solid var(--ui-line);
-  border-radius: 12px;
   background: var(--ui-surface);
-  padding: 14px 16px;
+  padding: 16px;
 }
 
 .dash-metric-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 13px;
-  color: var(--ui-ink-subtle);
-}
-
-.dash-metric-icon {
-  display: flex;
-  height: 30px;
-  width: 30px;
-  align-items: center;
-  justify-content: center;
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--tone) 13%, transparent);
-  color: var(--tone);
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ui-ink-muted);
 }
 
 .dash-metric-value {
-  margin: 8px 0 0;
-  font-size: 26px;
+  margin: 10px 0 0;
+  font-size: 34px;
   font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
   color: var(--ui-ink);
 }
 
@@ -436,23 +415,17 @@ html.dark .owner-panel {
 }
 
 .owner-stage .dash-metric-hero {
-  --tone: #ffffff;
-  --ui-ink: #ffffff;
-  --ui-ink-subtle: #ccfbf1;
-  --status-good: #99f6e4;
-  --status-danger: #fecaca;
-  border-color: transparent;
-  background: #0f766e;
-}
-
-html.dark .owner-stage .dash-metric-hero {
-  background: #115e59;
+  --ui-ink: #152d35;
+  --ui-ink-muted: #2f2a1c;
+  --ui-ink-subtle: #3d3018;
+  --status-good: #14532d;
+  --status-danger: #7f1d1d;
 }
 
 /* Khối chung */
 .dash-card {
-  border: 1px solid var(--ui-line);
-  border-radius: 12px;
+  border: 1.5px solid var(--ui-frame);
+  border-radius: 6px;
   background: var(--ui-surface);
   padding: 16px;
 }
@@ -462,16 +435,16 @@ html.dark .owner-stage .dash-metric-hero {
   align-items: center;
   gap: 8px;
   margin: 0;
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 16px;
+  font-weight: 700;
   color: var(--ui-ink);
 }
 
 .dash-link {
   margin-left: auto;
   font-size: 12px;
-  font-weight: 500;
-  color: var(--ui-primary);
+  font-weight: 600;
+  color: var(--ui-link);
 }
 
 .dash-link:hover {
@@ -516,7 +489,7 @@ html.dark .owner-stage .dash-metric-hero {
 
 .dash-plot {
   position: relative;
-  height: 170px;
+  height: 210px;
   margin-top: 12px;
 }
 

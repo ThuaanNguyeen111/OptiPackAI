@@ -33,8 +33,8 @@ export function PackingReportsPanel({
   }, [from, to])
 
   return (
-    <section className="owner-panel space-y-3 rounded-lg p-4">
-      <h2 className="text-sm font-semibold text-ink">
+    <section className="space-y-3">
+      <h2 className="dash-section-title">
         {vi ? 'Kết quả đóng gói trong kỳ' : 'Packing results in range'}
       </h2>
       {error ? <p className="text-xs text-danger">{error}</p> : null}
@@ -44,22 +44,22 @@ export function PackingReportsPanel({
           {vi ? 'Đang tải…' : 'Loading…'}
         </p>
       ) : (
-        <dl className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
-          <div>
-            <dt className="text-ink-subtle">{vi ? 'Nhóm' : 'Groups'}</dt>
-            <dd className="font-semibold text-ink">{report.groups}</dd>
+        <dl className="dash-metrics">
+          <div className="dash-metric">
+            <dt className="dash-metric-top">{vi ? 'Nhóm' : 'Groups'}</dt>
+            <dd className="dash-metric-value">{report.groups}</dd>
           </div>
-          <div>
-            <dt className="text-ink-subtle">{vi ? 'Kiện' : 'Parcels'}</dt>
-            <dd className="font-semibold text-ink">{report.parcels}</dd>
+          <div className="dash-metric">
+            <dt className="dash-metric-top">{vi ? 'Kiện' : 'Parcels'}</dt>
+            <dd className="dash-metric-value">{report.parcels}</dd>
           </div>
-          <div>
-            <dt className="text-ink-subtle">{vi ? 'Lệch cân' : 'Held'}</dt>
-            <dd className="font-semibold text-ink">{pct(report.heldRate)}</dd>
+          <div className="dash-metric">
+            <dt className="dash-metric-top">{vi ? 'Lệch cân' : 'Held'}</dt>
+            <dd className="dash-metric-value">{pct(report.heldRate)}</dd>
           </div>
-          <div>
-            <dt className="text-ink-subtle">{vi ? 'Đơn' : 'Orders'}</dt>
-            <dd className="font-semibold text-ink">{report.orders}</dd>
+          <div className="dash-metric">
+            <dt className="dash-metric-top">{vi ? 'Đơn' : 'Orders'}</dt>
+            <dd className="dash-metric-value">{report.orders}</dd>
           </div>
         </dl>
       )}
