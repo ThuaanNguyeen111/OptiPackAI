@@ -6,9 +6,9 @@ import '../../app/providers.dart';
 import '../../core/json.dart';
 import '../../core/network/api_client.dart';
 import '../../shared/admin_kit.dart';
+import '../../shared/platforms.dart';
 import '../../shared/status_colors.dart';
 import '../../shared/widgets.dart';
-import 'marketplace_screen.dart';
 
 const orderStatusLabels = {
   'unpaid': 'Chưa thanh toán',
@@ -121,7 +121,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
                 title: pickString(o, ['platformOrderNumber', 'platformOrderId']),
                 lines: [
                   '${pickString(o, ['recipientName'])} · ${pickString(o, ['recipientCity'])}',
-                  '${platformNames[o['platform']] ?? o['platform']} · ${pickInt(o, ['itemCount'])} món · '
+                  '${platformName(o['platform'])} · ${pickInt(o, ['itemCount'])} món · '
                       '${formatVnd(pickDouble(o, ['totalAmount']))}',
                   dateTimeText(o['createdAt']),
                 ],
@@ -201,7 +201,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
         builder: (context, o, _) {
           final platform = pickString(o, ['platform']);
           final status = pickString(o, ['status']);
-          final cancellable = platform == 'aurelle' &&
+          final cancellable = const {'aurelle', 'chophien'}.contains(platform) &&
               o['sellerCanceled'] != true &&
               const {'unpaid', 'pending', 'packed', 'ready_to_ship', 'topack', 'toship'}.contains(status);
           final area = [o['recipientWard'], o['recipientDistrict'], o['recipientProvince'], o['recipientCity']]
@@ -213,7 +213,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
             RecordCard(
               title: pickString(o, ['platformOrderNumber', 'platformOrderId']),
               lines: [
-                '${platformNames[platform] ?? platform} · shop ${pickString(o, ['shopId'])}',
+                '${platformName(platform)} · shop ${pickString(o, ['shopId'])}',
                 '${pickString(o, ['recipientName'])} · ${pickString(o, ['recipientPhone'], '—')}',
                 area,
                 'Tổng tiền ${formatVnd(pickDouble(o, ['totalAmount']))} · ${pickString(o, ['paymentMethod'], '—')}',

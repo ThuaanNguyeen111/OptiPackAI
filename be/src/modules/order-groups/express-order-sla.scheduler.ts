@@ -220,7 +220,7 @@ export class ExpressOrderSlaScheduler {
           type: NotificationType.SLA_BREACH,
           severity: 'critical',
           title: `TRỄ HẸN giao đơn hỏa tốc ${code(g)}`,
-          message: `Đã quá giờ hẹn giao ${timeVn(g.delivery_deadline)} mà đơn chưa tới tay khách. Website AURELLE đang hiện "Giao chậm hơn dự kiến" cho khách.`,
+          message: `Đã quá giờ hẹn giao ${timeVn(g.delivery_deadline)} mà đơn chưa tới tay khách. Website đang hiện "Giao chậm hơn dự kiến" cho khách.`,
         },
         g._id,
       );

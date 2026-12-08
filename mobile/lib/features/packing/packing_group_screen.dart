@@ -14,6 +14,7 @@ import '../../core/format/units.dart';
 import '../../core/json.dart';
 import '../../core/network/api_exception.dart';
 import '../../shared/admin_kit.dart';
+import '../../shared/platforms.dart';
 import '../../shared/status_colors.dart';
 import '../../shared/widgets.dart';
 import '../admin/catalog_screen.dart';
@@ -535,7 +536,7 @@ class _PackingGroupScreenState extends ConsumerState<PackingGroupScreen> {
     final canApprove = tab == QueueTab.pendingApproval && _plan != null;
     return Scaffold(
       appBar: AppBar(
-        title: Text(group == null ? 'Đóng gói' : '${pickString(group, ['platform'])} #${tail(widget.groupId)}'),
+        title: Text(group == null ? 'Đóng gói' : '${platformName(group['platform'])} #${tail(widget.groupId)}'),
         actions: [IconButton(tooltip: 'Tải lại', onPressed: _reload, icon: const Icon(Icons.refresh))],
       ),
       body: _loading
@@ -761,7 +762,7 @@ class _PackingGroupScreenState extends ConsumerState<PackingGroupScreen> {
           const SizedBox(height: 6),
           Text(
               waiting == null
-                  ? 'Đơn AURELLE thiếu hàng: website hỏi khách trước, chờ tối đa 24 giờ rồi mới đóng gói.'
+                  ? 'Đơn mua trên website thiếu hàng: website hỏi khách trước, chờ tối đa 24 giờ rồi mới đóng gói.'
                   : 'Khách trả lời hoặc quá hạn thì nhóm tự sang đóng gói. Chọn "Lấy lại" sẽ hủy yêu cầu đang chờ.',
               style: subtle()),
         ]),

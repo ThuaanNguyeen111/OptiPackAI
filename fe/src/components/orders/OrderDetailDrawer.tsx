@@ -26,6 +26,7 @@ import { MarketplaceOrderStatusBadge } from '../marketplace/MarketplaceOrderStat
 import { SellerCancelPanel } from './SellerCancelPanel'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/Table'
 import { Button } from '../ui/Button'
+import { platformName } from '../../lib/platforms'
 
 type OrderDetailDrawerProps = {
   orderId: string | null
@@ -35,15 +36,8 @@ type OrderDetailDrawerProps = {
   locale?: 'vi' | 'en'
 }
 
-function platformLabel(platform: string): string {
-  if (platform === 'lazada') return 'Lazada'
-  if (platform === 'tiktok') return 'TikTok Shop'
-  if (platform === 'tiki') return 'Tiki'
-  return platform
-}
-
 function ChannelBadge({ platform }: { platform: string }) {
-  const label = platformLabel(platform)
+  const label = platformName(platform)
   if (platform === 'lazada') {
     return (
       <span className="inline-flex items-center rounded-md border border-primary/28 bg-primary-soft px-2 py-0.5 text-xs font-semibold text-primary">
@@ -155,7 +149,7 @@ export function OrderDetailDrawer({
               </div>
               <p className="text-xs text-ink-muted">
                 {vi ? 'Chi tiết đơn · chỉ xem' : 'Order detail · view only'}
-                {order ? ` · ${platformLabel(order.platform)}` : ''}
+                {order ? ` · ${platformName(order.platform)}` : ''}
               </p>
             </div>
           </span>
@@ -197,10 +191,12 @@ export function OrderDetailDrawer({
               </div>
               <SellerCancelPanel
                 order={order}
+                groupOrders={siblings}
                 vi={vi}
-                onDone={async () => {
+                onDone={async (canceledIds) => {
                   const next = await getOrderById(order.id)
                   setOrder(next)
+                  setSiblings((rows) => rows.map((s) => (canceledIds.includes(s.id) ? { ...s, status: next.status } : s)))
                 }}
               />
 

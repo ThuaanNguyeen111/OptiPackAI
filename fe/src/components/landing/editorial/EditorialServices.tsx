@@ -4,7 +4,7 @@ const SERVICES = [
   {
     no: '01',
     title: 'Đồng bộ đơn sàn',
-    body: 'Lazada qua Open Platform, AURELLE qua Open API ký HMAC. Đơn về theo lịch 5 phút hoặc ngay khi sàn báo.',
+    body: 'Nối với sàn và website của shop qua Open API. Đơn về theo lịch 5 phút hoặc ngay khi sàn báo.',
   },
   {
     no: '02',
@@ -29,7 +29,7 @@ const SERVICES = [
   {
     no: '06',
     title: 'Trả hàng và tái dùng thùng',
-    body: 'Khách gửi yêu cầu trên AURELLE, kho nhận và kiểm. Thùng còn tốt được nhập lại để dùng cho đơn sau.',
+    body: 'Khách gửi yêu cầu trên website, kho nhận và kiểm. Thùng còn tốt được nhập lại để dùng cho đơn sau.',
   },
 ] as const
 

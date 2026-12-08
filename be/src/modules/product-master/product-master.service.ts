@@ -14,7 +14,7 @@ import { PackingPlan, PackingPlanDocument } from '../packing/schemas/packing-pla
 import { bagFits, suggestSmallestBag } from '../packaging/bag-fit.util';
 import { FLAT_CATEGORIES } from '../packaging/engine/units';
 import { GARMENT_FABRIC, garmentThicknessCm, thicknessWarning } from './garment-thickness';
-import { isStorefrontPlatform, MarketplacePlatform } from '../marketplace-integration/enums/platform.enum';
+import { isStorefrontPlatform, MarketplacePlatform, PLATFORM_LABELS } from '../marketplace-integration/enums/platform.enum';
 import { MarketplaceIntegrationService } from '../marketplace-integration';
 // 🔄 ĐÃ ĐỔI (29/09/2026, AURELLE_MARKETPLACE_DESIGN.md Mục 9.3 #7) —
 // trước đây inject thẳng LazadaAdapter (class cụ thể) vì getProducts()
@@ -272,7 +272,7 @@ export class ProductMasterService implements OnModuleInit {
     if (!adapter?.getProducts) {
       throw new AppException(
         PRODUCT_MASTER_ERROR_CODES.UNSUPPORTED_PLATFORM,
-        `Sàn "${platform}" chưa hỗ trợ đồng bộ sản phẩm (adapter chưa implement getProducts).`,
+        `Sàn ${PLATFORM_LABELS[platform]} chưa hỗ trợ đồng bộ sản phẩm (adapter chưa implement getProducts).`,
         HttpStatus.NOT_IMPLEMENTED,
         { platform },
       );
@@ -316,7 +316,7 @@ export class ProductMasterService implements OnModuleInit {
     if (!adapter?.listProductsPage) {
       throw new AppException(
         PRODUCT_MASTER_ERROR_CODES.UNSUPPORTED_PLATFORM,
-        `Sàn "${platform}" chưa hỗ trợ đồng bộ catalog sản phẩm.`,
+        `Sàn ${PLATFORM_LABELS[platform]} chưa hỗ trợ đồng bộ catalog sản phẩm.`,
         HttpStatus.NOT_IMPLEMENTED,
         { platform },
       );

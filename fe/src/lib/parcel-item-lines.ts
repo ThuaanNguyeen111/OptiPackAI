@@ -1,4 +1,4 @@
-import { platformName } from './consolidation-display'
+import { platformName } from './platforms'
 import type { PackingPlan, PackingPlanParcel } from '../types/packing-plan'
 
 export type ParcelSkuLine = {

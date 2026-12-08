@@ -87,6 +87,7 @@ import { formatDimsCm, formatKg } from '../utils/units'
 import { newClientEventId } from '../utils/client-event-id'
 import { createPickEventIds, matchPickScan, pickScanLabel } from '../utils/pick-scan'
 import { setVisibleInterval } from '../utils/visible-interval'
+import { platformName } from '../lib/platforms'
 
 type QueueTab =
   | 'to_pick'
@@ -247,14 +248,6 @@ function expressClockClass(tone: ExpressClock['tone']): string {
   if (tone === 'late') return 'border-danger/40 bg-danger-soft text-danger'
   if (tone === 'soon') return 'border-warning/40 bg-warning-soft text-warning'
   return 'border-warning/40 bg-warning-soft text-warning'
-}
-
-function platformLabel(platform: string): string {
-  const p = platform.toLowerCase()
-  if (p === 'lazada') return 'Lazada'
-  if (p === 'tiktok') return 'TikTok'
-  if (p === 'tiki') return 'Tiki'
-  return platform
 }
 
 function readProgress(groupId: string): PickProgress {
@@ -773,7 +766,7 @@ export function WarehousePage() {
       const hay = [
         row.id,
         row.groupCode ?? '',
-        platformLabel(row.platform),
+        platformName(row.platform),
         row.platform,
         String(row.orderCount),
         String(row.activeOrderCount),
@@ -855,7 +848,7 @@ export function WarehousePage() {
         : ''
     return `${row.stockShortage ? '⚠ ' : ''}${row.orderPriority === 'express' ? '⚡ ' : ''}${
       meId && row.assignedStaffId === meId ? '● ' : ''
-    }${displayRef(row.groupCode)} · ${platformLabel(row.platform)}${
+    }${displayRef(row.groupCode)} · ${platformName(row.platform)}${
       row.activeOrderCount !== row.orderCount
         ? ` · ${row.activeOrderCount}/${row.orderCount} ${vi ? 'đơn còn' : 'active'}`
         : ''
@@ -1756,7 +1749,7 @@ export function WarehousePage() {
                                     {displayRef(row.groupCode)}
                                   </span>
                                   <span className="mt-0.5 block text-xs font-normal text-ink-muted">
-                                    {platformLabel(row.platform)} ·{' '}
+                                    {platformName(row.platform)} ·{' '}
                                     {row.activeOrderCount}/{row.orderCount}{' '}
                                     {vi ? 'còn/tổng' : 'active/total'}
                                     {isPartiallyCanceledGroup(row) ? (
@@ -1792,7 +1785,7 @@ export function WarehousePage() {
                                 {displayRef(row.groupCode)}
                               </span>
                               <span className="mt-0.5 block text-xs font-normal text-ink-muted">
-                                {platformLabel(row.platform)} ·{' '}
+                                {platformName(row.platform)} ·{' '}
                                 {statusLabel(row.fulfillmentStatus, vi)} ·{' '}
                                 {vi ? 'ở tab ' : 'in tab '}
                                 {vi ? target?.labelVi : target?.labelEn}
@@ -1883,7 +1876,7 @@ export function WarehousePage() {
                         {displayRef(group?.groupCode)}
         </span>
                       <span className="rounded-md bg-surface-3 px-2.5 py-0.5 text-xs font-bold text-ink">
-                        {platformLabel(group?.platform ?? '')}
+                        {platformName(group?.platform ?? '')}
         </span>
                       <StatusBadge domain="group" status={status} locale={vi ? 'vi' : 'en'} className="font-semibold" />
                       {group && isPartiallyCanceledGroup(group) ? (
@@ -2327,7 +2320,7 @@ export function WarehousePage() {
                               : !isVerified
                                 ? vi
                                   ? 'Quét đúng mã kệ hoặc SKU.'
-                                  : 'Scan the bin code or seller SKU — Lazada does not provide product barcodes.'
+                                  : 'Scan the bin code or seller SKU.'
                                 : remainingForActive <= 0
                                   ? vi
                                     ? 'SKU này đã lấy đủ số lượng trên phiên hiện tại.'

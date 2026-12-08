@@ -11,7 +11,7 @@ import {
   CreateColorDto, CreateMappingDto, CreateMasterSkuDto, ReplaceMasterSkuDto, UpdateColorDto, UpdateMasterSkuDto,
 } from './dto/master-sku.dto';
 import { MASTER_SKU_ERROR_CODES as E } from './master-skus.errors';
-import { MarketplacePlatform } from '../marketplace-integration/enums/platform.enum';
+import { MarketplacePlatform, PLATFORM_LABELS } from '../marketplace-integration/enums/platform.enum';
 import { SkuBinAssignment, SkuBinAssignmentDocument } from '../warehouse/schemas/sku-bin-assignment.schema';
 import { InventoryMovement, InventoryMovementDocument } from '../warehouse/schemas/inventory-movement.schema';
 import { StockLot, StockLotDocument } from '../warehouse/schemas/stock-lot.schema';
@@ -371,7 +371,7 @@ export class MasterSkusService {
     // Chỉ nối SKU sàn ĐÃ ĐỒNG BỘ về — không cho gõ tay mã chưa từng thấy.
     const synced = await this.productMasterModel.findOne({ platform: dto.platform, shop_id: dto.shop_id, seller_sku: dto.seller_sku }).select('_id').lean();
     if (!synced) {
-      this.fail(E.SELLER_SKU_UNKNOWN, `SKU "${dto.seller_sku}" chưa từng đồng bộ về từ ${dto.platform}/${dto.shop_id} — kiểm tra lại mã hoặc chờ đồng bộ.`, HttpStatus.BAD_REQUEST);
+      this.fail(E.SELLER_SKU_UNKNOWN, `SKU "${dto.seller_sku}" chưa từng đồng bộ về từ ${PLATFORM_LABELS[dto.platform]}/${dto.shop_id} — kiểm tra lại mã hoặc chờ đồng bộ.`, HttpStatus.BAD_REQUEST);
     }
     const normalized = normalizeSellerSku(dto.seller_sku);
     const existing = await this.mappingModel.findOne({ platform: dto.platform, shop_id: dto.shop_id, seller_sku_normalized: normalized });

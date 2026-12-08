@@ -47,7 +47,9 @@ export type ReturnRequest = {
   shipmentId: string | null
   type: ReturnType | string
   source: string
-  /** 21/10/2026 — phiếu do khách tạo trên AURELLE (source = 'marketplace'). */
+  /** Mã sàn của đơn bị trả. */
+  platform: string
+  /** Mã yêu cầu bên website khi khách tự tạo phiếu (source = 'marketplace'). */
   externalRef: string | null
   sourceOrderId: string | null
   status: ReturnStatus | string

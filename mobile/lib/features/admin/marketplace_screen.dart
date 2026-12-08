@@ -6,9 +6,8 @@ import '../../app/providers.dart';
 import '../../core/json.dart';
 import '../../core/network/api_client.dart';
 import '../../shared/admin_kit.dart';
+import '../../shared/platforms.dart';
 import '../../shared/widgets.dart';
-
-const platformNames = {'lazada': 'Lazada', 'aurelle': 'AURELLE', 'tiki': 'Tiki'};
 
 class _MarketData {
   const _MarketData(this.shops, this.failed, this.errors);

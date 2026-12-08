@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { motion } from 'framer-motion'
 import { ArrowRight, Check, Package, Store, Warehouse } from 'lucide-react'
+import { PLATFORM_OPTIONS } from '../../../lib/platforms'
 
 const STORY_POINTS = [
   'Đơn của cùng một người nhận được lấy chung một lượt, kể cả khi đặt ở hai sàn khác nhau.',
@@ -12,7 +13,7 @@ const FLOW_STEPS = [
   {
     key: 'marketplace',
     label: 'Sàn TMĐT',
-    hint: 'Lazada · AURELLE',
+    hint: PLATFORM_OPTIONS.map((platform) => platform.label).join(' · '),
     icon: Store,
   },
   {

@@ -7,8 +7,8 @@ import '../../core/format/units.dart';
 import '../../core/json.dart';
 import '../../core/network/api_client.dart';
 import '../../shared/admin_kit.dart';
+import '../../shared/platforms.dart';
 import '../../shared/widgets.dart';
-import 'marketplace_screen.dart';
 
 const productCategoryLabels = {
   't_shirt': 'Áo thun',
@@ -122,7 +122,7 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
   /// Một dòng của một sàn: "AURELLE · shop 2001 · MA-KHAC".
   static String _platformLine(Map<String, dynamic> row, String title) {
     final sku = pickString(row, ['sellerSku']);
-    return '${platformNames[row['platform']] ?? row['platform']} · shop ${row['shopId']}'
+    return '${platformName(row['platform'])} · shop ${row['shopId']}'
         '${sku.isEmpty || sku == title ? '' : ' · $sku'}';
   }
 
@@ -176,7 +176,7 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
         if (platforms.length > 1)
           for (final r in platforms)
             CardAction(
-                '$verb riêng ${platformNames[r['platform']] ?? r['platform']} · shop ${r['shopId']}',
+                '$verb riêng ${platformName(r['platform'])} · shop ${r['shopId']}',
                 () => _setRetired('${r['id']}', !retired,
                     onlyThis: true, scope: 'Chỉ áp cho ${_platformLine(r, title)}. Các sàn khác giữ nguyên.'),
                 icon: Icons.storefront_outlined),
@@ -280,7 +280,7 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
                 RecordCard(
                   mono: true,
                   title: pickString(m, ['sellerSku']),
-                  lines: ['${platformNames[m['platform']] ?? m['platform']} · shop ${m['shopId']}'],
+                  lines: ['${platformName(m['platform'])} · shop ${m['shopId']}'],
                   actions: [
                     CardAction('Bỏ nối', () async {
                       await runAction(ctx, () async => _api.delete('/master-skus/mappings/${m['id']}'),
@@ -388,7 +388,7 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
         _Tab.unmapped => RecordCard(
             mono: true,
             title: pickString(r, ['seller_sku']),
-            lines: ['${platformNames[r['platform']] ?? r['platform']} · shop ${r['shop_id']}'],
+            lines: ['${platformName(r['platform'])} · shop ${r['shop_id']}'],
             actions: [CardAction('Nối vào SKU nội bộ', () => _mapUnmapped(r), icon: Icons.add_link)],
           ),
         _Tab.categories => _codeCard(r, '/categories', () => _editCategory(r), [

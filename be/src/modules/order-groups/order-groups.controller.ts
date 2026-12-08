@@ -19,7 +19,7 @@ import { TransitionOrderGroupDto } from './dto/transition-order-group.dto';
 import { PickItemDto } from './dto/pick-item.dto';
 import { ReportMissingDto } from './dto/report-missing.dto';
 import { DecidePartialDto } from './dto/decide-partial.dto';
-import { SellerCancelOrderDto } from './dto/seller-cancel-order.dto';
+import { SellerCancelGroupDto, SellerCancelOrderDto } from './dto/seller-cancel-order.dto';
 import { SetPriorityDto } from './dto/set-priority.dto';
 import { LinkOrderGroupDto } from './dto/link-order-group.dto';
 import { MergeOrderGroupsDto, SplitOrderFromGroupDto } from './dto/regroup-order-group.dto';
@@ -556,7 +556,7 @@ export class OrderGroupsController {
   @Roles(UserRole.STORE_OWNER, UserRole.ADMIN)
   @ApiOperation({
     summary:
-      "Người bán hủy 1 đơn AURELLE khi hàng chưa rời kho (hết hàng, sai địa chỉ…).", description: "Nhóm tự trả hàng dư/tháo kiện/nhả giữ chỗ; website hiện \"Người bán đã hủy đơn\" + lý do, đơn đã thanh toán chuyển \"đã hoàn tiền\". 409 ORD_GROUP_SELLER_CANCEL_NOT_ALLOWED: không phải đơn AURELLE / đã giao vận chuyển / đã hủy.",
+      "Người bán hủy 1 đơn website (AURELLE, Chợ Phiên) khi hàng chưa rời kho (hết hàng, sai địa chỉ…).", description: "Nhóm tự trả hàng dư/tháo kiện/nhả giữ chỗ; website hiện \"Người bán đã hủy đơn\" + lý do, đơn đã thanh toán chuyển \"đã hoàn tiền\". 409 ORD_GROUP_SELLER_CANCEL_NOT_ALLOWED: không phải đơn website / đã giao vận chuyển / đã hủy.",
   })
   async sellerCancel(
     @Param('orderId') orderId: string,
@@ -564,6 +564,20 @@ export class OrderGroupsController {
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.orderGroupsService.sellerCancelOrder(orderId, body.reason, user.userId);
+  }
+
+  @Post(':id/seller-cancel')
+  @Roles(UserRole.STORE_OWNER, UserRole.ADMIN)
+  @ApiOperation({
+    summary: 'Người bán hủy MỌI đơn còn xử lý của nhóm gộp, cùng một lý do, trong một transaction.',
+    description: '409 ORD_GROUP_SELLER_CANCEL_NOT_ALLOWED: order_ids lệch với các đơn còn xử lý của nhóm / có đơn không phải của website / đã giao vận chuyển — không đơn nào bị hủy.',
+  })
+  async sellerCancelGroup(
+    @Param('id') id: string,
+    @Body() body: SellerCancelGroupDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<{ group_id: string; order_ids: string[] }> {
+    return this.orderGroupsService.sellerCancelGroup(id, body.order_ids, body.reason, user.userId);
   }
 
   @Post(':id/fulfillment/pick')

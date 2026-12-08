@@ -4,7 +4,8 @@ import type { NoticeTone } from '../ui/tone-styles'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { MarketplaceOrdersView } from './MarketplaceOrdersView'
 import { usePortal } from '../../context/use-portal'
-import { useLazadaConnection } from '../../hooks/useLazadaConnection'
+import { listAllMarketplaceShops, type PlatformShop } from '../../api/marketplace.api'
+import { formatApiError } from '../../lib/api'
 import { useMarketplaceOrders } from '../../hooks/useMarketplaceOrders'
 import {
   formatPlatformOrderIds,
@@ -16,6 +17,7 @@ import {
   isMarketplaceOrderStatus,
   type MarketplaceOrderListItem,
 } from '../../types/marketplace-orders'
+import { platformName } from '../../lib/platforms'
 
 export type GroupMeta = {
   multiPlatform: boolean
@@ -51,7 +53,7 @@ export function MarketplaceOrdersScreen({
   const { locale } = usePortal()
   const vi = locale === 'vi'
   const ops = visualStyle === 'ops'
-  const connection = useLazadaConnection()
+  const [shops, setShops] = useState<PlatformShop[]>([])
   const ordersApi = useMarketplaceOrders()
 
   const [statusFilter, setStatusFilter] = useState<string>('all')
@@ -95,40 +97,46 @@ export function MarketplaceOrdersScreen({
   }, [groupId, shopFilter, statusFilter])
 
   useEffect(() => {
-    void ordersApi.load(listParams).then((res) => {
-      if (!res) return
-      const shopIds = [
-        ...new Set(res.orders.map((o) => o.shopId).filter(Boolean)),
-      ]
-      connection.hydrateFromOrderShopIds(shopIds)
-    })
+    void ordersApi.load(listParams)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [listParams.shop_id, listParams.status, listParams.consolidated_group_id, listParams.consolidated_group_code])
+
+  useEffect(() => {
+    let cancelled = false
+    listAllMarketplaceShops()
+      .then((rows) => {
+        if (!cancelled) setShops(rows)
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) pushToast({ message: formatApiError(err), tone: 'warning' })
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [pushToast])
 
   function showToast(message: string, tone: NoticeTone = 'success') {
     pushToast({ message, tone })
   }
 
   async function handleSync() {
-    const shopId =
-      shopFilter !== 'all'
-        ? shopFilter
-        : connection.activeShopId ?? connection.shops[0]?.shopId
-    if (!shopId) {
+    const targets = shops.filter((shop) =>
+      shopFilter === 'all' ? shop.isActive : shop.shopId === shopFilter,
+    )
+    if (targets.length === 0) {
       showToast(
-        vi
-          ? 'Chưa có shopId. Kết nối shop hoặc tải danh sách đơn trước.'
-          : 'No shopId yet. Connect a shop or load orders first.', 'warning')
+        vi ? 'Chưa có shop nào đang kết nối để đồng bộ.' : 'No connected shop to sync.',
+        'warning',
+      )
       return
     }
-    const result = await ordersApi.sync(shopId, listParams)
+    const result = await ordersApi.sync(targets, listParams)
     if (!result) return
     showToast(
       vi
         ? `Đã đồng bộ ${result.fetched} đơn, ${result.newlyConsolidated} đơn được gộp`
         : `Synced ${result.fetched} orders, ${result.newlyConsolidated} newly consolidated`,
     )
-    connection.hydrateFromOrderShopIds([shopId])
   }
 
   const needsConnect =
@@ -209,7 +217,7 @@ export function MarketplaceOrdersScreen({
               [
                 displayOrderNumber(m),
                 m.platformOrderId,
-                m.platform,
+                platformName(m.platform),
                 m.recipientName,
               ].join(' '),
             )
@@ -220,7 +228,7 @@ export function MarketplaceOrdersScreen({
           order.recipientName,
           order.recipientCity,
           order.shopId,
-          order.platform,
+          platformName(order.platform),
           meta?.orderIdsText ?? '',
           meta?.groupCode ?? '',
           memberHay,
@@ -279,8 +287,7 @@ export function MarketplaceOrdersScreen({
       onSearchTermChange={setSearchTerm}
       shopFilter={shopFilter}
       onShopFilterChange={setShopFilter}
-      shops={connection.shops}
-      onSelectShop={connection.selectShop}
+      shops={shops}
       statusFilter={statusFilter}
       onStatusFilterChange={setStatusFilter}
       groupId={displayRef(groupId, groupMetaById.get(groupId)?.groupCode ?? '')}

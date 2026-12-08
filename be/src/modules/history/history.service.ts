@@ -23,6 +23,7 @@ import {
   RETURN_TYPE_LABELS, ROLE_HISTORY_CATEGORIES, ROLE_LABELS, SHIPMENT_STATUS_LABELS,
 } from './history.labels';
 import { formatKg } from '../../common/utils/measure-format.util';
+import { PLATFORM_LABELS } from '../marketplace-integration/enums/platform.enum';
 
 type Detail = string | number | boolean | null;
 
@@ -757,7 +758,7 @@ export class HistoryService {
       occurredAt: (o as { created_at?: Date }).created_at ?? new Date(0),
       category: 'orders' as const,
       action: 'order.received',
-      summary: `${o.origin === 'replacement' ? 'Tạo đơn thay thế (đổi hàng)' : `Đơn ${o.platform_order_id} từ ${o.platform.toUpperCase()} về hệ thống`}: ${items.map((i) => `${i.sku}×${String(i.quantity)}`).join(', ')}`,
+      summary: `${o.origin === 'replacement' ? 'Tạo đơn thay thế (đổi hàng)' : `Đơn ${o.platform_order_id} từ ${PLATFORM_LABELS[o.platform]} về hệ thống`}: ${items.map((i) => `${i.sku}×${String(i.quantity)}`).join(', ')}`,
       actorId: 'system',
       orderGroupId: idStr(o.consolidated_group_id),
       entity: { type: 'order', id: String(o._id), code: o.platform_order_id },

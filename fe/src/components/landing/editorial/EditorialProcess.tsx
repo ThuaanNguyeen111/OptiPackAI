@@ -7,7 +7,7 @@ const STEPS = [
     id: '01',
     title: 'Đơn về và được gom',
     meta: 'Store Owner',
-    body: 'Khách đặt trên Lazada hoặc AURELLE. Đơn về OptiPack, đơn cùng người nhận vào chung một nhóm và được giao cho một nhân viên kho.',
+    body: 'Khách đặt trên sàn hoặc website của shop. Đơn về OptiPack, đơn cùng người nhận vào chung một nhóm và được giao cho một nhân viên kho.',
   },
   {
     id: '02',
@@ -25,7 +25,7 @@ const STEPS = [
     id: '04',
     title: 'Giao và theo dõi',
     meta: 'Shipping Coordinator',
-    body: 'Báo giá GHN theo từng kiện, tạo vận đơn, in nhãn. Khách AURELLE thấy đơn đi tới đâu ngay trên trang đơn hàng.',
+    body: 'Báo giá GHN theo từng kiện, tạo vận đơn, in nhãn. Khách mua trên website thấy đơn đi tới đâu ngay trên trang đơn hàng.',
   },
 ] as const
 

@@ -88,7 +88,7 @@ export function mapOrderGroup(raw: unknown): OrderGroup | null {
   return {
     id,
     groupCode: pickString(row.groupCode, row.group_code) || null,
-    platform: pickString(row.platform) || 'lazada',
+    platform: pickString(row.platform),
     shopId: pickString(row.shopId, row.shop_id),
     orderCount: pickNumber(row.orderCount, row.order_count),
     // BE AOFP-52 luôn gửi 2 field này; thiếu (client cũ) → coi toàn bộ orderCount là còn xử lý.
@@ -193,7 +193,7 @@ function mapGroupOrders(raw: unknown): GroupOrderView[] {
     return [
       {
         id,
-        platform: pickString(row.platform) || 'lazada',
+        platform: pickString(row.platform),
         platformOrderId: pickString(
           row.platformOrderId,
           row.platform_order_id,
@@ -646,6 +646,15 @@ export async function sellerCancelOrder(orderId: string, reason: string): Promis
     method: 'POST',
     auth: true,
     body: { reason: reason.trim() },
+  })
+}
+
+/** Hủy mọi đơn còn xử lý của nhóm. `orderIds` = các đơn đang hiện trên màn hình; nhóm đã đổi thì BE trả 409. */
+export async function sellerCancelGroup(groupId: string, orderIds: string[], reason: string): Promise<void> {
+  await apiRequest(`/order-groups/${encodeURIComponent(groupId)}/seller-cancel`, {
+    method: 'POST',
+    auth: true,
+    body: { reason: reason.trim(), order_ids: orderIds },
   })
 }
 

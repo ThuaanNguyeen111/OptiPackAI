@@ -254,7 +254,7 @@ export function toOpenApiProducts(
     .map((product) => ({
       item_id: product._id.toString(),
       status: product.status === 'active' ? 'live' : 'inactive',
-      attributes: { name: product.name, brand: product.brand || 'AURELLE' },
+      attributes: { name: product.name, brand: product.brand || (process.env.STOREFRONT_NAME ?? 'AURELLE') },
       skus: (byProduct.get(product._id.toString()) ?? []).map((variant) => {
         const variantId = variant._id.toString();
         return {

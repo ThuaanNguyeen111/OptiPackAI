@@ -82,6 +82,7 @@ import type {
 } from '../types/warehouse-admin'
 import { EMPTY_REASON, NO_PHOTO_REASONS, isReasonComplete, reasonNote, type ReasonValue } from '../lib/reason-codes'
 import { ReasonField } from '../components/ui/ReasonField'
+import { platformName } from '../lib/platforms'
 
 /** Nút thao tác phá huỷ trong bảng: đỏ khi rê chuột. */
 const rowOffClass = 'hover:border-danger/40 hover:bg-danger-soft hover:text-danger'
@@ -2191,7 +2192,7 @@ function AssignTab({
     const query = skuQuery.trim().toLowerCase()
     if (!query) return api.unassigned
     return api.unassigned.filter((row) => {
-      const haystack = `${row.seller_sku} ${row.shop_id} ${row.platform}`.toLowerCase()
+      const haystack = `${row.seller_sku} ${row.shop_id} ${platformName(row.platform)}`.toLowerCase()
       return haystack.includes(query)
     })
   }, [api.unassigned, skuQuery])
@@ -2399,7 +2400,7 @@ function AssignTab({
                       {row.seller_sku}
                     </TableCell>
                     <TableCell className="text-ink-muted">{row.shop_id}</TableCell>
-                    <TableCell>{row.platform}</TableCell>
+                    <TableCell>{platformName(row.platform)}</TableCell>
                   </TableRow>
                 )
               })}
@@ -2436,8 +2437,8 @@ function AssignTab({
           {sku ? (
             <p className="text-xs text-ink-muted">
               {vi
-                ? `Sàn: ${sku.platform}`
-                : `Marketplace: ${sku.platform} (from catalog, not a picker)`}
+                ? `Sàn: ${platformName(sku.platform)}`
+                : `Marketplace: ${platformName(sku.platform)} (from catalog, not a picker)`}
             </p>
           ) : null}
           {api.allBins.length > 0 ? (
@@ -2749,7 +2750,7 @@ function StockTab({
                   {row.sellerSku}
                 </p>
                 <p className="mt-0.5 truncate text-xs text-ink-muted">
-                {row.platform} · {row.shopId}
+                {platformName(row.platform)} · {row.shopId}
                   {row.masterSku
                     ? ` · ${vi ? 'Tồn chung' : 'Pooled'} ${row.masterSku}`
                     : ''}

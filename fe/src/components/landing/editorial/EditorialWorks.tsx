@@ -4,7 +4,7 @@ const ROLES = [
   {
     role: 'Store Owner',
     sees: 'Doanh thu, việc đang tồn, đơn trễ hạn',
-    does: 'Đánh dấu hỏa tốc, duyệt trả hàng, hủy đơn AURELLE khi hết hàng',
+    does: 'Đánh dấu hỏa tốc, duyệt trả hàng, hủy đơn website khi hết hàng',
   },
   {
     role: 'Warehouse Staff',

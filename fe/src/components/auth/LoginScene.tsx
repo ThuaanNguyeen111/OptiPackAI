@@ -17,7 +17,7 @@ export function LoginScene({
   night = false,
   children,
   artTitle = 'Đơn từ mọi sàn, đóng đúng thùng, giao đúng người.',
-  artDescription = 'Đơn Lazada và AURELLE, lấy hàng theo kệ, xếp thùng 3D và vận đơn GHN trong cùng một hệ thống.',
+  artDescription = 'Đơn từ mọi sàn, lấy hàng theo kệ, xếp thùng 3D và vận đơn GHN trong cùng một hệ thống.',
   closeTo = '/',
 }: LoginSceneProps): ReactNode {
   return (

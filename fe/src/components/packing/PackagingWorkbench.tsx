@@ -36,7 +36,7 @@ import {
 } from '../../api/order-groups.api'
 import { fetchMyProfile } from '../../api/users.api'
 import { getShippingLabelCodes, type ShippingLabelCodes } from '../../api/shipping.api'
-import { platformName } from '../../lib/consolidation-display'
+import { platformName } from '../../lib/platforms'
 import { groupParcelItems } from '../../lib/parcel-item-lines'
 import { ParcelItemChecklist } from './ParcelItemChecklist'
 import {
@@ -1472,7 +1472,7 @@ export function PackagingWorkbench() {
                             {vi ? 'Hỏa tốc' : 'Express'}
                           </span>
                         ) : (
-                          <span className="text-xs capitalize text-ink-subtle">{g.platform}</span>
+                          <span className="text-xs text-ink-subtle">{platformName(g.platform)}</span>
                         )}
                       </div>
                       <div className="mt-1.5 flex items-center gap-2 text-xs">
@@ -1504,7 +1504,7 @@ export function PackagingWorkbench() {
                       </div>
                       {g.orderPriority === 'express' ? (
                         <p className="mt-1 text-xs">
-                          <span className="capitalize text-ink-subtle">{g.platform} · </span>
+                          <span className="text-ink-subtle">{platformName(g.platform)} · </span>
                           <ExpressRemain group={g} nowMs={nowMs} vi={vi} />
                         </p>
                       ) : null}
@@ -1577,7 +1577,7 @@ export function PackagingWorkbench() {
                 {group && group.id === selectedId ? (
                   <>
                     <span>
-                      <span className="capitalize">{group.platform}</span>{' '}
+                      {platformName(group.platform)}{' '}
                       <span className="font-mono">
                         {displayRef(group.groupCode)}
                       </span>
@@ -1954,8 +1954,8 @@ export function PackagingWorkbench() {
                   </div>
                   <p className="mt-2 text-xs text-warning">
                     {vi
-                      ? 'Đơn AURELLE thiếu hàng sẽ được báo giao thiếu (short_shipped) về website.'
-                      : 'Short AURELLE orders are reported as short_shipped to the website.'}
+                      ? 'Đơn mua trên website của shop bị thiếu hàng sẽ được báo giao thiếu cho khách.'
+                      : 'Customers are told about short deliveries on storefront orders.'}
                   </p>
                 </div>
               ) : null}

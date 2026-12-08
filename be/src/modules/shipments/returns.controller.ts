@@ -25,6 +25,7 @@ function toReturnResponse(d: ReturnRequestDocument, codes?: ReadonlyMap<string, 
     shipmentId: d.shipment_id?.toString() ?? null,
     type: d.type,
     source: d.source,
+    platform: d.platform,
     externalRef: d.external_ref ?? null, // 21/10/2026 — id yêu cầu trả bên sàn (AURELLE) khi source = marketplace
     sourceOrderId: d.source_order_id?.toString() ?? null,
     status: d.status,
@@ -157,7 +158,7 @@ export class ReturnsController {
   create(): never {
     throw new AppException(
       RETURN_ERROR_CODES.SIMULATION_DISABLED,
-      'Đã bỏ giả lập trả hàng. Khách tự gửi yêu cầu trả/đổi trên website AURELLE, phiếu tự hiện ở danh sách; giao thất bại thì hệ thống tự tạo phiếu hoàn.',
+      'Đã bỏ giả lập trả hàng. Khách tự gửi yêu cầu trả/đổi trên website bán hàng, phiếu tự hiện ở danh sách; giao thất bại thì hệ thống tự tạo phiếu hoàn.',
       HttpStatus.GONE,
     );
   }

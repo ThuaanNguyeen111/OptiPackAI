@@ -961,7 +961,7 @@ export class OrderGroupPickingService {
     await recordActivity(this.activityLogModel, {
       category: 'picking',
       action: 'order_group.partial_awaiting_customer',
-      summary: `Thiếu hàng — chọn GIAO PHẦN CÓ SẴN, chờ khách xác nhận trên website tới ${deadline.toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })} (${String(orderIds.length)} đơn AURELLE)`,
+      summary: `Thiếu hàng — chọn GIAO PHẦN CÓ SẴN, chờ khách xác nhận trên website tới ${deadline.toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })} (${String(orderIds.length)} đơn website)`,
       actorId,
       orderGroupId: held._id,
       entityType: 'order_group',

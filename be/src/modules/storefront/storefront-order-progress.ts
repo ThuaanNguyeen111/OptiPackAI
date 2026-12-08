@@ -84,7 +84,7 @@ const HINTS: Record<ProgressStepKey, string> = {
   shipped: 'Đã tạo vận đơn — đơn vị vận chuyển sẽ đến lấy hàng.',
   in_transit: 'Đơn vị vận chuyển đã lấy hàng và đang chuyển tới khu vực của bạn.',
   out_for_delivery: 'Shipper đang giao hàng tới bạn — vui lòng để ý điện thoại.',
-  delivered: 'Bạn đã nhận hàng. Cảm ơn bạn đã mua sắm tại AURELLE!',
+  delivered: 'Bạn đã nhận hàng. Cảm ơn bạn đã mua sắm!',
 };
 
 /** Nhãn ngắn cho danh sách đơn / đầu trang chi tiết. */

@@ -7,6 +7,7 @@ import '../../core/json.dart';
 import '../../core/network/api_client.dart';
 import '../../core/network/api_exception.dart';
 import '../../shared/admin_kit.dart';
+import '../../shared/platforms.dart';
 import '../../shared/status_colors.dart';
 import '../../shared/widgets.dart';
 import '../auth/role_permissions.dart';
@@ -138,7 +139,7 @@ class _ReturnsManageScreenState extends ConsumerState<ReturnsManageScreen> {
       ],
       pills: [
         Pill(returnStatusLabels[status] ?? status, returnStatusColor(status)),
-        if (r['source'] == 'marketplace') Pill('Từ AURELLE', AppColors.primary),
+        if (r['source'] == 'marketplace') Pill('Khách tạo trên ${r['platform'] == null ? 'website' : platformName(r['platform'])}', AppColors.primary),
         if (r['replacementStatus'] == 'failed') Pill('Tạo đơn đổi lỗi', AppColors.danger),
       ],
       actions: [

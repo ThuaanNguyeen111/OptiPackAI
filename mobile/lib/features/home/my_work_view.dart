@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../app/providers.dart';
 import '../../core/format/deadline.dart';
 import '../../core/network/api_exception.dart';
+import '../../shared/platforms.dart';
 import '../../shared/widgets.dart';
 import '../warehouse/warehouse_logic.dart';
 import '../warehouse/warehouse_models.dart';
@@ -252,7 +253,7 @@ class _GroupCard extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    _platform(group.platform),
+                    platformName(group.platform),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: AppColors.inkSubtle),
@@ -293,14 +294,6 @@ class _GroupCard extends StatelessWidget {
       ),
     );
   }
-
-  static String _platform(String p) => switch (p.toLowerCase()) {
-    'lazada' => 'Lazada',
-    'tiktok' => 'TikTok',
-    'tiki' => 'Tiki',
-    'aurelle' => 'AURELLE',
-    _ => p,
-  };
 }
 
 class _ErrorView extends StatelessWidget {

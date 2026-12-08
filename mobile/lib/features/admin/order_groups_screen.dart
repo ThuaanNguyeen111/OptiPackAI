@@ -6,12 +6,12 @@ import '../../app/providers.dart';
 import '../../core/json.dart';
 import '../../core/network/api_client.dart';
 import '../../shared/admin_kit.dart';
+import '../../shared/platforms.dart';
 import '../../shared/status_colors.dart';
 import '../../shared/widgets.dart';
 import '../auth/role_permissions.dart';
 import '../history/history_screen.dart';
 import '../warehouse/warehouse_models.dart';
-import 'marketplace_screen.dart';
 import 'orders_screen.dart';
 
 const _groupStatuses = [
@@ -149,7 +149,7 @@ class _OrderGroupsScreenState extends ConsumerState<OrderGroupsScreen> {
               mono: true,
               title: shortId(pickString(g, ['id'])),
               lines: [
-                '${platformNames[g['platform']] ?? g['platform']} · '
+                '${platformName(g['platform'])} · '
                     '${pickInt(g, ['activeOrderCount'])}/${pickInt(g, ['orderCount'])} đơn còn hiệu lực',
                 ..._viewLines(g, view),
                 dateTimeText(g['createdAt']),
@@ -266,7 +266,7 @@ class _OrderGroupDetailScreenState extends ConsumerState<OrderGroupDetailScreen>
     final ok = await confirmDialog(context,
         title: approve ? 'Giao phần có sẵn?' : 'Lấy lại hàng?',
         message: approve
-            ? 'Nhóm tiếp tục đóng gói với số hàng đã lấy được. Đơn AURELLE bị thiếu phải chờ khách xác nhận (tối đa 24 giờ).'
+            ? 'Nhóm tiếp tục đóng gói với số hàng đã lấy được. Đơn mua trên website bị thiếu phải chờ khách xác nhận (tối đa 24 giờ).'
             : 'Hàng đã lấy được trả về kệ và nhóm bắt đầu lượt lấy mới.');
     if (!ok || !mounted) return;
     var result = const <String, dynamic>{};

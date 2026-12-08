@@ -5,7 +5,7 @@ import {
   ProcessedWebhookEvent,
   ProcessedWebhookEventDocument,
 } from '../../common/schemas/processed-webhook-event.schema';
-import { MarketplacePlatform } from '../marketplace-integration/enums/platform.enum';
+import { MarketplacePlatform, PLATFORM_LABELS } from '../marketplace-integration/enums/platform.enum';
 import {
   MARKETPLACE_ADAPTERS,
   MarketplaceAdapter,
@@ -225,8 +225,8 @@ export class MarketplaceWebhooksService {
     this.logger.warn(
       `Webhook ${platform}: shop ${body.seller_id} vừa thu hồi quyền truy cập (authorization_revoked).`,
     );
-    const title = `Shop đã thu hồi quyền kết nối — ${platform}`;
-    const message = `Shop ${body.seller_id} (${platform}) vừa thu hồi quyền truy cập của OptiPackAI. Các lượt đồng bộ đơn hàng/sản phẩm cho shop này sẽ thất bại cho tới khi kết nối lại.`;
+    const title = `Shop đã thu hồi quyền kết nối — ${PLATFORM_LABELS[platform]}`;
+    const message = `Shop ${body.seller_id} (${PLATFORM_LABELS[platform]}) vừa thu hồi quyền truy cập của OptiPackAI. Các lượt đồng bộ đơn hàng/sản phẩm cho shop này sẽ thất bại cho tới khi kết nối lại.`;
     await this.notificationsService.notify({
       recipientRole: UserRole.STORE_OWNER,
       type: NotificationType.CONNECTION_LOST,

@@ -1,11 +1,12 @@
 import { apiRequest } from '../lib/api'
+import { MARKETPLACE_PLATFORMS, type MarketplacePlatform } from '../lib/platforms'
 import type {
   ConnectedMarketplaceShop,
   LazadaConnectResponse,
 } from '../types/marketplace-orders'
 
 export async function fetchMarketplaceConnectUrl(
-  platform: 'lazada' | 'aurelle' | 'chophien' | 'tiki',
+  platform: MarketplacePlatform,
 ): Promise<LazadaConnectResponse> {
   return apiRequest<LazadaConnectResponse>(`/marketplace/${platform}/connect`, {
     auth: true,
@@ -32,7 +33,7 @@ function pickString(...values: unknown[]): string {
 
 /** Danh sách shop đã từng kết nối OAuth, kể cả shop đã ngắt. */
 export async function listMarketplaceShops(
-  platform: 'lazada' | 'aurelle' | 'chophien' | 'tiktok' | 'tiki' = 'lazada',
+  platform: MarketplacePlatform,
 ): Promise<ConnectedMarketplaceShop[]> {
   const res = await apiRequest<unknown>(
     `/marketplace/${platform}/shops`,
@@ -70,9 +71,21 @@ export async function listMarketplaceShops(
   })
 }
 
+export type PlatformShop = ConnectedMarketplaceShop & { platform: MarketplacePlatform }
+
+/** Shop của mọi sàn, theo thứ tự MARKETPLACE_PLATFORMS. */
+export async function listAllMarketplaceShops(): Promise<PlatformShop[]> {
+  const lists = await Promise.all(
+    MARKETPLACE_PLATFORMS.map(async (platform) =>
+      (await listMarketplaceShops(platform)).map((shop) => ({ ...shop, platform })),
+    ),
+  )
+  return lists.flat()
+}
+
 /** Ngắt OAuth của shop. Chỉ Admin. Đơn đã kéo vẫn giữ. */
 export async function disconnectMarketplaceShop(
-  platform: 'lazada' | 'aurelle' | 'chophien' | 'tiki',
+  platform: MarketplacePlatform,
   shopId: string,
 ): Promise<void> {
   await apiRequest<unknown>(
@@ -89,8 +102,8 @@ export type StockPushResult = {
   failed: number
 }
 
-/** Đẩy tồn bán được sang AURELLE ngay; force = gửi lại cả mã không đổi số. */
-export function pushAurelleStock(force: boolean): Promise<StockPushResult> {
+/** Đẩy tồn bán được sang các website đã kết nối ngay; force = gửi lại cả mã không đổi số. */
+export function pushStorefrontStock(force: boolean): Promise<StockPushResult> {
   return apiRequest<StockPushResult>(`/marketplace-writeback/stock/push${force ? '?force=true' : ''}`, {
     method: 'POST',
     auth: true,

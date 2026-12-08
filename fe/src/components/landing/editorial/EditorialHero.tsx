@@ -3,6 +3,7 @@ import { motion } from 'framer-motion'
 import { ArrowDownRight } from 'lucide-react'
 import { handleLandingHashClick } from '../scroll-landing'
 import { LandingAuthCta } from '../LandingAuthCta'
+import { MARKETPLACE_PLATFORMS } from '../../../lib/platforms'
 import { PackedCartonIllustration } from './PackedCartonIllustration'
 
 export function EditorialHero(): ReactNode {
@@ -25,7 +26,7 @@ export function EditorialHero(): ReactNode {
               transition={{ delay: 0.12, duration: 0.5 }}
               className="mt-6 max-w-[34rem] text-lg leading-relaxed text-ed-ink-soft"
             >
-              OptiPackAI kéo đơn Lazada và AURELLE về một chỗ, gom đơn cùng người nhận,
+              OptiPackAI kéo đơn từ các sàn về một chỗ, gom đơn cùng người nhận,
               chỉ đường lấy hàng theo kệ, tính cách xếp vào thùng nhỏ nhất rồi tạo vận đơn
               GHN cho từng kiện.
             </motion.p>
@@ -48,7 +49,7 @@ export function EditorialHero(): ReactNode {
 
             <dl className="mt-10 grid max-w-[34rem] grid-cols-3 gap-6 border-t border-ed-line pt-6">
               {[
-                ['2', 'sàn đang kết nối'],
+                [String(MARKETPLACE_PLATFORMS.length), 'sàn kết nối được'],
                 ['5', 'vai trò trong kho'],
                 ['1 kiện', '= 1 vận đơn GHN'],
               ].map(([value, label]) => (

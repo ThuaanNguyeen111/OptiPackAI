@@ -197,7 +197,7 @@ export function autoActorChip(
 ): string | null {
   if (!createdBy) return null
   if (createdBy.startsWith('system:auto-create')) {
-    return vi ? 'Tự tạo từ AURELLE' : 'Auto-created from AURELLE'
+    return vi ? 'Tự tạo từ SKU website' : 'Auto-created from website SKU'
   }
   if (createdBy.startsWith('system:auto-map')) return vi ? 'Tự nối' : 'Auto-mapped'
   return null
@@ -411,8 +411,9 @@ export async function listUnmappedSellerSkus(): Promise<UnmappedSellerSku[]> {
     if (!row) return []
     const seller_sku = pickString(row.seller_sku, row.sellerSku)
     const shop_id = pickString(row.shop_id, row.shopId)
-    if (!seller_sku || !shop_id) return []
-    return [{ platform: pickString(row.platform) || 'lazada', shop_id, seller_sku }]
+    const platform = pickString(row.platform)
+    if (!seller_sku || !shop_id || !platform) return []
+    return [{ platform, shop_id, seller_sku }]
   })
 }
 

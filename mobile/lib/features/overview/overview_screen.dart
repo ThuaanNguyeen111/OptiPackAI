@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/mock_providers.dart';
 import '../../core/format/deadline.dart';
 import '../../core/network/api_exception.dart';
+import '../../shared/platforms.dart';
 import '../../shared/status_colors.dart';
 import '../../shared/widgets.dart';
 import 'overview_repository.dart';
@@ -135,7 +136,7 @@ class _OverviewScreenState extends ConsumerState<OverviewScreen> {
                                 child: ListTile(
                                   onTap: () => _openOrder(o),
                                   title: Text(o.code, style: const TextStyle(fontFamily: 'monospace', fontWeight: FontWeight.w700)),
-                                  subtitle: Text('${o.recipient} · ${o.platform}'),
+                                  subtitle: Text('${o.recipient} · ${platformName(o.platform)}'),
                                   trailing: Column(
                                     mainAxisAlignment: MainAxisAlignment.center,
                                     crossAxisAlignment: CrossAxisAlignment.end,
@@ -309,7 +310,7 @@ class _OrderDetailSheetState extends ConsumerState<_OrderDetailSheet> {
                     ],
                   ),
                   const SizedBox(height: 4),
-                  Text(d.platform, style: TextStyle(color: AppColors.inkSubtle)),
+                  Text(platformName(d.platform), style: TextStyle(color: AppColors.inkSubtle)),
                   if (d.needCancelConfirm) ...[
                     const SizedBox(height: 8),
                     Pill('Khách yêu cầu hủy — chờ xác nhận', AppColors.warning),
@@ -419,20 +420,9 @@ class _SectionTitle extends StatelessWidget {
       );
 }
 
-String _platformName(String p) => switch (p.toLowerCase()) {
-      'lazada' => 'Lazada',
-      'tiktok' => 'TikTok',
-      'tiki' => 'Tiki',
-      'aurelle' => 'AURELLE',
-      '' => 'Khác',
-      _ => p,
-    };
-
 /// Chọn khoảng ngày và sàn; đổi là tải lại số liệu.
 class _FilterBar extends ConsumerWidget {
   const _FilterBar();
-
-  static const _platforms = ['lazada', 'tiki', 'aurelle'];
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -460,10 +450,10 @@ class _FilterBar extends ConsumerWidget {
                 selected: filter.platform == null,
                 onSelected: (_) => set(filter.copyWith(clearPlatform: true)),
               ),
-              for (final p in _platforms) ...[
+              for (final p in platformNames.keys) ...[
                 const SizedBox(width: 8),
                 ChoiceChip(
-                  label: Text(_platformName(p)),
+                  label: Text(platformName(p)),
                   selected: filter.platform == p,
                   onSelected: (_) => set(filter.copyWith(platform: p)),
                 ),
@@ -655,7 +645,7 @@ class _PlatformBlock extends StatelessWidget {
             for (final p in items) ...[
               Row(
                 children: [
-                  Expanded(child: Text(_platformName(p.platform), style: const TextStyle(fontWeight: FontWeight.w700))),
+                  Expanded(child: Text(p.platform.isEmpty ? 'Khác' : platformName(p.platform), style: const TextStyle(fontWeight: FontWeight.w700))),
                   Text('${p.orders} đơn · ${formatVnd(p.revenueVnd)}', style: TextStyle(color: AppColors.inkSubtle)),
                 ],
               ),

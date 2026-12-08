@@ -30,6 +30,7 @@ import {
   type StockAvailability,
   type StockReservationLine,
 } from '../../types/order-groups'
+import { platformName } from '../../lib/platforms'
 
 type GroupOpsPanelProps = {
   detail: OrderGroup
@@ -182,7 +183,7 @@ export function GroupOpsPanel({
             {linked.map((group) => (
               <li key={group.id} className="flex items-center justify-between gap-2 text-xs">
                 <span className="truncate font-mono">
-                  {group.platform} · {displayRef(group.groupCode)}
+                  {platformName(group.platform)} · {displayRef(group.groupCode)}
                 </span>
                 <StatusBadge domain="group" status={group.fulfillmentStatus} locale={locale} />
               </li>
@@ -212,13 +213,13 @@ export function GroupOpsPanel({
             <Select
               id="manual-link-target"
               controlSize="sm"
-              label={vi ? 'Liên kết với nhóm khác (Lazada bị che + AURELLE)' : 'Link another group'}
+              label={vi ? 'Liên kết với nhóm khác cùng người nhận' : 'Link another group'}
               placeholder={vi ? 'Chọn nhóm…' : 'Choose a group…'}
               value={targetId}
               onChange={setTargetId}
               options={linkable.map((group) => ({
                 value: group.id,
-                label: `${group.platform} · ${group.shopId} · ${displayRef(group.groupCode)}`,
+                label: `${platformName(group.platform)} · ${group.shopId} · ${displayRef(group.groupCode)}`,
                 hint: statusText(group.fulfillmentStatus),
               }))}
             />

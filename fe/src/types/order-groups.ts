@@ -331,7 +331,7 @@ export const ORDER_GROUPS_ERROR_MESSAGES: Record<string, string> = {
   ORD_GROUP_ALL_ORDERS_CANCELED:
     'Nhóm đơn này không còn hàng cần lấy (đơn đã hủy hoặc gặp sự cố logistics).',
   ORD_GROUP_LAZADA_PACK_NOT_ALLOWED:
-    'Không gửi lại được lên Lazada (nhóm chưa packed hoặc đã báo thành công).',
+    'Không gửi lại được lên sàn (nhóm chưa đóng gói hoặc đã báo thành công).',
   ORD_GROUP_LINK_SELF: 'Không liên kết một nhóm với chính nó.',
   ORD_GROUP_LINK_NOT_ALLOWED:
     'Không liên kết được — một trong hai nhóm đã giao, đã hoàn hoặc đã hủy.',

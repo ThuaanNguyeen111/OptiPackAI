@@ -230,24 +230,6 @@ export function useLazadaConnection() {
     [refreshServerShops],
   )
 
-  const hydrateFromOrderShopIds = useCallback((shopIds: string[]) => {
-    if (shopIds.length === 0) return
-    let next = loadLazadaShops()
-    let changed = false
-    for (const shopId of shopIds) {
-      if (!shopId || next.some((s) => s.shopId === shopId)) continue
-      next = upsertLazadaShop({
-        shopId,
-        shopName: null,
-        connectedAt: new Date().toISOString(),
-      })
-      changed = true
-    }
-    if (!changed) return
-    setShops(next)
-    setActiveShopIdState(getActiveLazadaShopId())
-  }, [])
-
   const activeShop =
     shops.find((shop) => shop.shopId === activeShopId) ?? shops[0] ?? null
 
@@ -268,7 +250,6 @@ export function useLazadaConnection() {
     lastSync,
     syncShop,
     refreshServerShops,
-    hydrateFromOrderShopIds,
     refreshFromStorage,
     rememberShop,
   }

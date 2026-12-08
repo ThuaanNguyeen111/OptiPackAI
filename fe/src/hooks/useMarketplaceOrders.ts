@@ -1,6 +1,6 @@
 import { useAbortPrevious } from './useAbortPrevious'
 import { useCallback, useState } from 'react'
-import { getOrderById, listOrders, syncLazadaOrders } from '../api/orders.api'
+import { getOrderById, listOrders, syncPlatformOrders } from '../api/orders.api'
 import { formatApiError, getApiErrorCode, isRequestCanceled } from '../lib/api'
 import type {
   ListOrdersParams,
@@ -8,6 +8,7 @@ import type {
   MarketplaceOrderListItem,
   SyncLazadaResult,
 } from '../types/marketplace-orders'
+import type { MarketplacePlatform } from '../lib/platforms'
 
 const PAGE_LIMIT = 20
 
@@ -71,22 +72,36 @@ export function useMarketplaceOrders() {
     [captureError, loadingMore, nextCursor],
   )
 
-  const sync = useCallback(async (shopId: string, after?: ListOrdersParams) => {
+  /** Đồng bộ lần lượt từng shop; shop lỗi không chặn shop sau. null = mọi shop đều lỗi. */
+  const sync = useCallback(async (
+    shops: { platform: MarketplacePlatform; shopId: string }[],
+    after: ListOrdersParams,
+  ) => {
     setSyncing(true)
     setError(null)
     setErrorCode(null)
     setLastSync(null)
-    try {
-      const result = await syncLazadaOrders(shopId)
-      setLastSync(result)
-      await load(after ?? { shop_id: shopId })
-      return result
-    } catch (err: unknown) {
-      captureError(err)
-      return null
-    } finally {
-      setSyncing(false)
+    const total: SyncLazadaResult = { fetched: 0, upserted: 0, newlyConsolidated: 0 }
+    const failures: unknown[] = []
+    for (const { platform, shopId } of shops) {
+      try {
+        const result = await syncPlatformOrders(platform, shopId)
+        total.fetched += result.fetched
+        total.upserted += result.upserted
+        total.newlyConsolidated += result.newlyConsolidated
+      } catch (err: unknown) {
+        failures.push(err)
+      }
     }
+    const synced = failures.length < shops.length
+    if (synced) {
+      setLastSync(total)
+      await load(after)
+    }
+    // Sau load() vì load() xoá lỗi cũ.
+    if (failures.length > 0) captureError(failures[0])
+    setSyncing(false)
+    return synced ? total : null
   }, [captureError, load])
 
   const loadDetail = useCallback(
