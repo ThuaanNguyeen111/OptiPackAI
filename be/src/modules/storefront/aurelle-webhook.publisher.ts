@@ -68,7 +68,11 @@ export class AurelleWebhookPublisher {
    */
   private configFor(store: string): AurelleWebhookConfig | undefined {
     if (store === DEFAULT_STORE_CODE) return this.configService.get<AurelleWebhookConfig>('storefront.aurelleWebhook');
-    const env = (name: string) => this.configService.get<string>(`${store.toUpperCase().replace(/-/g, '_')}_${name}`)?.trim();
+    // Dòng `CHOPHIEN_WEBHOOK_URL=` để trống = chưa đặt, không phải URL rỗng (lỗi AURELLE 22/10).
+    const env = (name: string): string | undefined => {
+      const value = this.configService.get<string>(`${store.toUpperCase().replace(/-/g, '_')}_${name}`)?.trim();
+      return value === '' ? undefined : value;
+    };
     return {
       url: env('WEBHOOK_URL') ?? `http://localhost:${this.configService.get<string>('PORT') ?? '3000'}/marketplace/webhooks/${store}`,
       appKey: env('APP_KEY'),
