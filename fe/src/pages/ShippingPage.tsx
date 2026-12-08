@@ -1387,7 +1387,7 @@ export function ShippingPage() {
                         countTone={tone}
                         title={overdue > 0 ? (vi ? `${String(overdue)} vận đơn quá hạn giao` : `${String(overdue)} overdue`) : undefined}
                         className={cn(
-                          'group-data-[variant=segmented]/tabs:px-2 group-data-[variant=segmented]/tabs:data-[state=active]:font-semibold group-data-[variant=segmented]/tabs:data-[state=active]:text-primary',
+                          'group-data-[variant=segmented]/tabs:px-2',
                           count === 0 && 'data-[state=inactive]:opacity-60',
                         )}
                       >

@@ -7,7 +7,7 @@ import {
   DoubleSide,
   FrontSide,
   MathUtils,
-  MeshStandardMaterial,
+  MeshLambertMaterial,
   RepeatWrapping,
   SRGBColorSpace,
   type Group,
@@ -24,6 +24,7 @@ import { MATERIAL_MODELS, TAPE_ROLL_MODEL } from '../product-models'
 import { StepClock, easeInOut } from './model-rigs'
 import { MaterialLooks, MaterialModelOverrides, lookForMaterialType } from './material-model-overrides'
 import { applyTint } from './material-look'
+import { illustrate } from './flat-style'
 
 /**
  * Vật tư chèn trong cảnh 3D (model tự dựng bằng Blender, xem fe/blender/make_packing_materials.py).
@@ -78,7 +79,7 @@ function Piece({
   const override = useContext(MaterialModelOverrides)[kind]
   const gltf = useGLTF(override ?? pathOf(kind))
   const object = useMemo(() => {
-    const clone = gltf.scene.clone(true)
+    const clone = illustrate(gltf.scene.clone(true))
     if (!override) return clone
     // File tự tải lên có cỡ/gốc tuỳ ý: thu về đúng mặt bằng của file mặc định, đáy ở y = 0, tâm ở gốc.
     const box = new Box3().setFromObject(clone)
@@ -259,7 +260,7 @@ function bubbleTexture(): CanvasTexture | null {
 }
 
 /** Vật liệu xốp hơi cho 1 mặt kích thước u × v (m): lặp texture bong bóng theo cạnh thật. */
-function makeBubbleMaterial(u: number, v: number, doubleSided = false): MeshStandardMaterial {
+function makeBubbleMaterial(u: number, v: number, doubleSided = false): MeshLambertMaterial {
   const base = bubbleTexture()
   const map = base ? base.clone() : null
   if (map) {
@@ -267,12 +268,11 @@ function makeBubbleMaterial(u: number, v: number, doubleSided = false): MeshStan
     map.repeat.set(Math.max(1, u / BUBBLE_TILE_M), Math.max(1, v / BUBBLE_TILE_M))
   }
   // Độ đục lấy từ texture: màng mỏng nhìn xuyên thấy món bên trong, chỉ viền bong bóng đậm hơn.
-  return new MeshStandardMaterial({
+  return new MeshLambertMaterial({
     color: '#ffffff',
     map,
     transparent: true,
     opacity: 1,
-    roughness: 0.2,
     depthWrite: false,
     side: doubleSided ? DoubleSide : FrontSide,
   })
@@ -292,7 +292,7 @@ function TapeBand({
   dropsRef,
 }: {
   size: Vec3
-  material: MeshStandardMaterial
+  material: MeshLambertMaterial
   topRef?: Ref<Mesh>
   dropsRef?: Ref<Group>
 }): ReactNode {
@@ -317,8 +317,8 @@ function TapeBand({
   )
 }
 
-function makeTapeMaterial(): MeshStandardMaterial {
-  return new MeshStandardMaterial({ color: TAPE_COLOR, transparent: true, opacity: 0.85, roughness: 0.3, side: DoubleSide })
+function makeTapeMaterial(): MeshLambertMaterial {
+  return new MeshLambertMaterial({ color: TAPE_COLOR, transparent: true, opacity: 0.85, side: DoubleSide })
 }
 
 /** Lớp xốp hơi bọc kín món (6 mặt, mỗi mặt lặp texture theo cạnh thật); `taped` giữ dải băng keo đã dán. */
@@ -328,7 +328,7 @@ export function BubbleSleeve({ size, taped = false }: { size: Vec3; taped?: bool
   const pad = 0.004
   const dims: Vec3 = [size[0] + pad * 2, size[1] + pad * 2, size[2] + pad * 2]
   const materials = useMemo(() => {
-    const face = (u: number, v: number): MeshStandardMaterial => makeBubbleMaterial(u, v)
+    const face = (u: number, v: number): MeshLambertMaterial => makeBubbleMaterial(u, v)
     const [x, y, z] = dims
     // Thứ tự mặt của BoxGeometry: +x, -x, +y, -y, +z, -z.
     return [face(z, y), face(z, y), face(x, z), face(x, z), face(x, y), face(x, y)]
@@ -599,7 +599,7 @@ export function CloseMaterials({
       </group>
       {/* Tem dán lên nắp thùng khi đã gập (hệ cảnh, không tính cao đáy). */}
       {counts.has('fragile_tape') ? (
-        <group ref={labelRef} visible={false} position={[0, outerSize[1] + 0.0008, outerSize[2] * 0.2]}>
+        <group ref={labelRef} visible={false} position={[0, outerSize[1] + 0.0018, outerSize[2] * 0.2]}>
           <SilentBoundary>
             <Suspense fallback={null}>
               <Piece kind="fragile_tape" position={[0, 0, 0]} scale={labelScale} />

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useToast } from '../components/ui/toast-context'
 import type { NoticeTone } from '../components/ui/tone-styles'
-import { Plus, Search, Shield, UserCheck, UserX, Users } from 'lucide-react'
+import { Plus, Search } from 'lucide-react'
 import { checkHealth } from '../api/health.api'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
 import { PageHeader } from '../components/ui/PageHeader'
@@ -107,41 +107,28 @@ export default function AdminPage() {
             }
           />
 
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="dash-metrics">
             {[
               {
                 label: vi ? 'Tổng tài khoản' : 'Total accounts',
                 value: stats.total,
-                icon: Users,
               },
               {
                 label: vi ? 'Đang hoạt động' : 'Active',
                 value: stats.active,
-                icon: UserCheck,
               },
               {
                 label: vi ? 'Khóa cứng 72h' : 'Hard-locked 72h',
                 value: stats.locked72,
-                icon: UserX,
               },
               {
                 label: 'Admin',
                 value: stats.admins,
-                icon: Shield,
               },
             ].map((card) => (
-              <div
-                key={card.label}
-                className="rounded-lg border border-line bg-surface p-5"
-              >
-                <card.icon
-                  className="h-4 w-4 text-primary-hover"
-                  strokeWidth={1.75}
-                />
-                <p className="mt-3 text-sm text-ink-subtle">{card.label}</p>
-                <p className="mt-1 text-2xl font-semibold tabular-nums text-ink">
-                  {card.value}
-                </p>
+              <div key={card.label} className="dash-metric">
+                <p className="dash-metric-top">{card.label}</p>
+                <p className="dash-metric-value">{card.value}</p>
               </div>
             ))}
           </div>

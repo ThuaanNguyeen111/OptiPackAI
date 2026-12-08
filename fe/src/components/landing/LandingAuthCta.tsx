@@ -9,19 +9,16 @@ const CLASS_BY_VARIANT: Record<LandingAuthCtaVariant, string> = {
   mobile:
     'landing-cta mt-1 inline-flex h-10 items-center justify-center text-sm font-medium',
   hero: 'landing-cta',
-  footer:
-    'landing-cta inline-flex items-center rounded-full px-3 py-1.5 text-sm font-medium',
+  footer: 'landing-cta',
 }
 
 function guestLabel(variant: LandingAuthCtaVariant): string {
   if (variant === 'hero') return 'Đăng nhập hệ thống'
-  if (variant === 'footer') return 'Đăng nhập →'
   return 'Đăng nhập'
 }
 
 function signedInLabel(variant: LandingAuthCtaVariant): string {
   if (variant === 'hero') return 'Vào trang làm việc'
-  if (variant === 'footer') return 'Vào làm việc →'
   return 'Vào làm việc'
 }
 

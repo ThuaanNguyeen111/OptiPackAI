@@ -1,25 +1,33 @@
 import type { ReactNode } from 'react'
+import { handleLandingHashClick } from '../scroll-landing'
 import { LandingAuthCta } from '../LandingAuthCta'
+import { LANDING_LINKS } from './landing-links'
 
 export function EditorialFooter(): ReactNode {
   return (
-    <footer className="ed-section border-t border-ed-line pt-12 pb-8">
-      <div className="flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
-        <div className="max-w-xl">
-          <h2 className="ed-title text-[clamp(1.85rem,3.5vw,2.75rem)]">
-            Có tài khoản rồi thì đăng nhập để vào việc.
-          </h2>
-          <p className="ed-lead mb-0">
-            Tài khoản do Admin cấp. Quên mật khẩu thì tự đặt lại qua email.
-          </p>
+    <footer className="carton carton-edge-top ed-carton">
+      <div className="ed-wrap flex flex-col items-start gap-8 pt-16 pb-14 lg:flex-row lg:items-end lg:justify-between">
+        <div>
+          <h2 className="ed-title">Có tài khoản rồi thì đăng nhập để vào việc.</h2>
+          <p className="ed-lead">Tài khoản do Admin cấp. Quên mật khẩu thì tự đặt lại qua email.</p>
         </div>
-        <div className="ed-footer-cta flex flex-wrap items-center gap-3">
-          <LandingAuthCta variant="footer" />
-        </div>
+        <LandingAuthCta variant="footer" />
       </div>
-      <div className="mt-10 flex flex-col gap-2 border-t border-ed-line pt-5 text-xs text-ed-muted sm:flex-row sm:items-center sm:justify-between">
-        <span>© {new Date().getFullYear()} OptiPackAI · AOFP Capstone</span>
+      <div className="ed-wrap flex flex-col gap-x-8 gap-y-3 border-t border-ed-line py-5 text-sm sm:flex-row sm:items-center">
+        <nav aria-label="Mục trong trang, chân trang" className="flex gap-6 sm:mr-auto">
+          {LANDING_LINKS.map((link) => (
+            <a
+              key={link.href}
+              href={link.href}
+              onClick={(e) => handleLandingHashClick(e, link.href)}
+              className="ed-link py-2 font-medium"
+            >
+              {link.label}
+            </a>
+          ))}
+        </nav>
         <span>Đồ án tốt nghiệp FA26SE036</span>
+        <span>© {new Date().getFullYear()} OptiPackAI · AOFP Capstone</span>
       </div>
     </footer>
   )

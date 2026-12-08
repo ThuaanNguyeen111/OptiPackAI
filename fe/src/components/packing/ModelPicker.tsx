@@ -14,7 +14,8 @@ import {
   type ProductModelRow,
 } from '../../api/product-models.api'
 import { buildPrimitive, type PrimitiveSpec } from './scene/primitives'
-import { usePrimitiveEnvMap } from './scene/primitive-env'
+import { illustrate } from './scene/flat-style'
+import { StudioLight } from './scene/StudioLight'
 import { Button } from '../ui/Button'
 import { Input } from '../ui/Input'
 import { Select } from '../ui/Select'
@@ -90,7 +91,7 @@ function GlbPreview({
 }): ReactNode {
   const gltf = useGLTF(url)
   // SkeletonUtils.clone: clone(true) thường làm mesh có xương (áo có bước gập) mất liên kết khung xương.
-  const scene = useMemo(() => cloneSkinned(gltf.scene), [gltf])
+  const scene = useMemo(() => illustrate(cloneSkinned(gltf.scene)), [gltf])
   const clip = gltf.animations[0]
   const mixer = useMemo(() => new AnimationMixer(scene), [scene])
   useEffect(() => {
@@ -108,8 +109,7 @@ function GlbPreview({
 }
 
 function PrimitivePreview({ spec, dims }: { spec: PrimitiveSpec; dims: [number, number, number] }): ReactNode {
-  const envMap = usePrimitiveEnvMap()
-  const object = useMemo(() => buildPrimitive(spec, envMap), [spec, envMap])
+  const object = useMemo(() => illustrate(buildPrimitive(spec), { gloss: true }), [spec])
   const [l, w, h] = dims.map((d) => (d > 0 ? d : 10))
   return <Framed object={object} scale={[l ?? 10, h ?? 10, w ?? 10]} />
 }
@@ -132,9 +132,8 @@ export function ModelPreview({
   return (
     <div className={`${className} w-full overflow-hidden rounded-md border border-line bg-surface-alt`}>
       <PreviewBoundary key={`${model.id}:${String(model.version)}`}>
-        <Canvas camera={{ position: [1.2, 1, 1.4], fov: FOV }} dpr={[1, 1.5]}>
-          <ambientLight intensity={0.8} />
-          <directionalLight position={[2, 3, 2]} intensity={1.2} />
+        <Canvas flat camera={{ position: [1.2, 1, 1.4], fov: FOV }} dpr={[1, 1.5]}>
+          <StudioLight />
           <Suspense fallback={null}>
             {snap.primitive ? (
               <PrimitivePreview spec={snap.primitive} dims={dimsCm} />

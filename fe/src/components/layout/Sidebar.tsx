@@ -13,6 +13,7 @@ import { buildNav, ORDER_GROUPS_PATH, type NavGroup, type NavItem } from '../../
 import { stageOfPath, type FulfillmentStage } from '../../lib/stage-colors'
 import { USER_ROLE_LABELS, UserRole } from '../../types/auth'
 import { BrandMark } from '../brand/BrandMark'
+import { HandlingMarks } from '../landing/editorial/PackedCartonIllustration'
 import { Tooltip } from '../ui/Tooltip'
 import { Button } from '../ui/Button'
 import { platformName } from '../../lib/platforms'
@@ -79,7 +80,7 @@ function NavCount({ count, collapsed }: { count: number; collapsed: boolean }) {
     <span
       aria-hidden
       className={cn(
-        'flex min-w-5 items-center justify-center rounded-full bg-sidebar-accent px-1.5 text-xs font-semibold text-sidebar tabular-nums',
+        'flex min-w-5 items-center justify-center rounded-full bg-danger px-1.5 text-xs font-semibold text-on-danger tabular-nums',
         collapsed ? 'absolute top-0 right-0' : 'ml-auto shrink-0',
       )}
     >
@@ -200,14 +201,19 @@ function SidebarPanel({
             focusRing,
             collapsed && 'justify-center',
             isActive
-              ? 'bg-sidebar-selected font-medium text-sidebar-ink'
+              ? 'bg-sidebar-selected font-semibold text-sidebar-selected-ink'
               : 'text-sidebar-item hover:bg-sidebar-hover hover:text-sidebar-ink',
           )
         }
       >
-        <Icon aria-hidden className={cn('size-5 shrink-0', stage && STAGE_ICON[stage])} strokeWidth={1.75} />
-        {collapsed ? null : <span className="min-w-0">{label}</span>}
-        {count > 0 ? <NavCount count={count} collapsed={collapsed} /> : null}
+        {({ isActive }) => (
+          <>
+            {/* Mục đang chọn nền sáng: icon theo màu chữ, màu bước sẽ chìm. */}
+            <Icon aria-hidden className={cn('size-5 shrink-0', !isActive && stage && STAGE_ICON[stage])} strokeWidth={1.75} />
+            {collapsed ? null : <span className="min-w-0">{label}</span>}
+            {count > 0 ? <NavCount count={count} collapsed={collapsed} /> : null}
+          </>
+        )}
       </NavLink>
     )
     if (!collapsed) return anchor
@@ -222,16 +228,19 @@ function SidebarPanel({
     <>
       <div
         className={cn(
-          'flex shrink-0 border-b border-sidebar-line',
-          collapsed ? 'flex-col items-center gap-1.5 py-2.5' : 'h-14 items-center justify-between gap-2 px-3',
+          'flex shrink-0',
+          // Mở rộng: tên hệ thống nằm trên một tờ nhãn.
+          collapsed
+            ? 'flex-col items-center gap-1.5 border-b border-sidebar-line py-2.5'
+            : 'm-2 mb-1 h-14 items-center justify-between gap-2 rounded-xs border-[1.5px] border-frame bg-surface pr-1.5 pl-2.5',
         )}
       >
         <Link to="/" className={cn('flex min-w-0 items-center gap-2 rounded-md', focusRing)} aria-label="OptiPackAI — về trang chủ">
           <BrandMark className="size-8 shrink-0" />
           {collapsed ? null : (
             <span className="min-w-0 leading-tight">
-              <span className="block truncate text-sm font-semibold text-sidebar-ink">OptiPackAI</span>
-              <span className="block truncate text-xs text-sidebar-muted">
+              <span className="block truncate text-base font-bold text-ink">OptiPackAI</span>
+              <span className="block truncate text-xs text-ink-muted">
                 {vi ? USER_ROLE_LABELS[role].vi : USER_ROLE_LABELS[role].en}
               </span>
             </span>
@@ -243,7 +252,7 @@ function SidebarPanel({
             onClick={toggleSidebar}
             aria-expanded={!collapsed}
             aria-label={collapsed ? 'Mở rộng sidebar' : 'Thu gọn sidebar'}
-            className={cn('h-auto', iconButton)}
+            className={cn('h-auto', iconButton, !collapsed && 'text-ink-muted hover:bg-surface-alt hover:text-ink')}
           >
             {collapsed ? <PanelLeftOpen className="size-4" /> : <PanelLeftClose className="size-4" />}
           </Button>
@@ -289,7 +298,7 @@ function SidebarPanel({
                     aria-expanded={open}
                     className={cn(
                       'h-auto min-h-9 w-full justify-start gap-2.5 px-2.5 py-1.5 text-sm font-medium text-sidebar-item hover:bg-sidebar-hover hover:text-sidebar-ink',
-                      hidesActive && 'bg-sidebar-selected text-sidebar-ink',
+                      hidesActive && 'bg-sidebar-selected text-sidebar-selected-ink',
                       focusRing,
                     )}
                   >
@@ -310,6 +319,12 @@ function SidebarPanel({
               </div>
             )
           })}
+          {/* Ký hiệu in trên thùng hàng; màn thấp thì nhường chỗ cho menu. */}
+          {collapsed ? null : (
+            <svg viewBox="-2 -2 158 50" aria-hidden className="mx-auto mt-auto hidden w-32 shrink-0 pt-6 pb-2 opacity-50 [@media(min-height:900px)]:block [&_g]:stroke-sidebar-muted">
+              <HandlingMarks />
+            </svg>
+          )}
         </nav>
         {moreBelow ? (
           <div
@@ -357,7 +372,7 @@ export function Sidebar({ previewRole }: { previewRole?: UserRole } = {}) {
     <>
       <aside
         className={cn(
-          'hidden shrink-0 flex-col overflow-hidden bg-sidebar transition-[width] lg:flex',
+          'carton-edge-right relative hidden bg-sidebar shrink-0 flex-col overflow-hidden pr-2 transition-[width] lg:flex',
           sidebarCollapsed ? 'w-[72px]' : 'w-60',
         )}
       >
@@ -376,7 +391,7 @@ export function Sidebar({ previewRole }: { previewRole?: UserRole } = {}) {
           <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-overlay lg:hidden" />
           <DialogPrimitive.Content
             aria-describedby={undefined}
-            className="fixed inset-y-0 left-0 z-50 flex w-60 flex-col bg-sidebar shadow-lg lg:hidden"
+            className="fixed inset-y-0 left-0 z-50 carton-edge-right flex w-60 bg-sidebar flex-col pr-2 shadow-lg lg:hidden"
           >
             <DialogPrimitive.Title className="sr-only">Menu</DialogPrimitive.Title>
             <SidebarPanel

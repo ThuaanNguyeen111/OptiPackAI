@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowLeft, Boxes, ClipboardList, Truck } from 'lucide-react'
+import { Barcode } from '../landing/editorial/Barcode'
 import { PackedCartonSvg } from '../landing/editorial/PackedCartonIllustration'
 import { BrandMark } from '../brand/BrandMark'
 import './login-scene.css'
@@ -17,13 +18,13 @@ export function LoginScene({
   night = false,
   children,
   artTitle = 'Đơn từ mọi sàn, đóng đúng thùng, giao đúng người.',
-  artDescription = 'Đơn từ mọi sàn, lấy hàng theo kệ, xếp thùng 3D và vận đơn GHN trong cùng một hệ thống.',
+  artDescription = 'Đơn từ các sàn về một chỗ, chỉ đường lấy hàng, tính cách xếp thùng và tạo vận đơn.',
   closeTo = '/',
 }: LoginSceneProps): ReactNode {
   return (
     <div className={`login-scene${night ? ' is-night' : ''}`}>
       <div className="login-card">
-        <aside className="login-art">
+        <aside className="login-art carton-edge-right">
           <Link to="/" className="login-art-brand">
             <BrandMark variant="login" />
             OptiPackAI
@@ -43,7 +44,7 @@ export function LoginScene({
               </li>
               <li data-stage="ship">
                 <Truck size={15} strokeWidth={2} aria-hidden />
-                Vận đơn GHN
+                Vận đơn và nhãn
               </li>
             </ul>
           </div>
@@ -54,7 +55,10 @@ export function LoginScene({
             <ArrowLeft size={15} strokeWidth={2} aria-hidden />
             {closeTo === '/' ? 'Trang chủ' : 'Quay lại'}
           </Link>
-          {children}
+          <div className="login-slip">
+            <div className="login-slip-body">{children}</div>
+            <Barcode className="login-slip-barcode" />
+          </div>
         </section>
       </div>
     </div>

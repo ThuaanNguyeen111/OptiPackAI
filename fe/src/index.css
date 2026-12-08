@@ -1,12 +1,26 @@
-@import '@fontsource/inter/400.css';
-@import '@fontsource/inter/500.css';
-@import '@fontsource/inter/600.css';
 @import '@fontsource/jetbrains-mono/400.css';
 @import '@fontsource/jetbrains-mono/500.css';
 @import 'tailwindcss';
 @import './styles/tokens.css';
 @import './styles/teal-shell.css';
 @import './styles/stages.css';
+
+/* Be Vietnam Pro không có bộ chữ số đều bề ngang, cột số sẽ lệch. Riêng chữ số trong bảng lấy từ Inter. */
+@font-face {
+  font-family: 'OptiPack Digits';
+  src: url('@fontsource/inter/files/inter-latin-400-normal.woff2') format('woff2');
+  font-weight: 400 500;
+  font-display: swap;
+  unicode-range: U+0030-0039;
+}
+
+@font-face {
+  font-family: 'OptiPack Digits';
+  src: url('@fontsource/inter/files/inter-latin-600-normal.woff2') format('woff2');
+  font-weight: 600 700;
+  font-display: swap;
+  unicode-range: U+0030-0039;
+}
 
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -16,12 +30,12 @@
 
 /* Màu: styles/tokens.css. Ở đây chỉ còn phông chữ và bo góc. */
 @theme {
-  --font-sans: 'Inter', -apple-system, system-ui, 'Segoe UI', Roboto, sans-serif;
+  --font-sans: 'Be Vietnam Pro', 'Segoe UI', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   --radius-xs: 4px;
   --radius-sm: 6px;
   --radius-md: 8px;
-  --radius-lg: 12px;
+  --radius-lg: 8px;
   --radius-xl: 16px;
 }
 
@@ -46,7 +60,6 @@
     font-family: var(--font-sans);
     font-size: 14px;
     line-height: 1.5;
-    letter-spacing: -0.01em;
     color: var(--ui-ink);
     background-color: var(--ui-surface-sunken);
     -webkit-font-smoothing: antialiased;
@@ -59,6 +72,12 @@
 
   button {
     font-family: inherit;
+  }
+
+  .tabular-nums:not(.font-mono),
+  .dash-table td,
+  .dash-stage-rows b {
+    font-family: 'OptiPack Digits', var(--font-sans);
   }
 
   a {

@@ -283,7 +283,7 @@ export function workAreaFor(outer: PackingMm, inner: PackingMm, mailer: boolean)
   const lengthM = outer.lengthMm * MM
   const widthM = outer.widthMm * MM
   const heightM = outer.heightMm * MM
-  const size = Math.max(0.55, Math.max(lengthM, widthM) * 1.25)
+  const size = Math.max(0.5, Math.max(lengthM, widthM) * 1.2)
   if (mailer) {
     const alongX = inner.lengthMm > inner.widthMm
     const gap = 0.08
@@ -293,11 +293,37 @@ export function workAreaFor(outer: PackingMm, inner: PackingMm, mailer: boolean)
   }
   // Nắp thùng mở choãi ra ngoài: chừa khe và nhấc cao hơn đầu nắp.
   const flap = Math.min(lengthM, widthM) / 2
+  const x = lengthM / 2 + flap * 0.55 + 0.06 + size / 2
   return {
-    center: [lengthM / 2 + flap * 0.55 + 0.06 + size / 2, 0],
+    // Nhìn chéo thì +x đi xuống góc phải: lùi khu chuẩn bị về sau để nó nằm ngang hàng với thùng, thùng hiện to hơn.
+    center: [x, -x * 0.45],
     size,
-    clearance: heightM + flap + 0.08,
+    clearance: heightM + flap * 0.7 + 0.05,
   }
+}
+
+/** Các góc của thùng (kể cả nắp mở) hoặc túi, cùng khu chuẩn bị: camera phải thấy đủ các điểm này. */
+export function sceneCorners(outer: PackingMm, inner: PackingMm, mailer: boolean): Vec3[] {
+  const [length, height, width] = boxSize(outer)
+  const area = workAreaFor(outer, inner, mailer)
+  const corners: Vec3[] = []
+  const add = (x0: number, x1: number, z0: number, z1: number, y: number): void => {
+    for (const x of [x0, x1]) for (const z of [z0, z1]) corners.push([x, 0, z], [x, y, z])
+  }
+  add(-length / 2, length / 2, -width / 2, width / 2, height)
+  const half = area.size / 2
+  add(area.center[0] - half, area.center[0] + half, area.center[1] - half, area.center[1] + half, 0)
+  if (mailer) {
+    // Túi rộng hơn chồng hàng, nằm phía + của cạnh dài trước khi trượt vào.
+    if (inner.lengthMm > inner.widthMm) add(-length / 2, length * 1.5 + 0.14, -width / 2 - 0.02, width / 2 + 0.02, height)
+    else add(-length / 2 - 0.02, length / 2 + 0.02, -width / 2, width * 1.5 + 0.14, height)
+  } else {
+    // Chỉ nắp của hai vách phía xa mở ra trong hình.
+    const flap = Math.min(length, width) / 2
+    corners.push([-length / 2 - flap * 0.75, height + flap * 0.67, -width / 2], [-length / 2 - flap * 0.75, height + flap * 0.67, width / 2])
+    corners.push([-length / 2, height + flap * 0.67, -width / 2 - flap * 0.75], [length / 2, height + flap * 0.67, -width / 2 - flap * 0.75])
+  }
+  return corners
 }
 
 /** Màu theo thứ tự đơn trong kiện gộp, cùng tông với chip người nhận. */

@@ -83,7 +83,7 @@ function Overlay({
           }}
           {...(description ? {} : { 'aria-describedby': undefined })}
           className={cn(
-            'fixed flex w-full flex-col border border-line bg-surface text-ink shadow-lg',
+            'fixed flex w-full flex-col border-2 border-frame bg-surface text-ink shadow-lg',
             zIndex,
             // Canh giữa không dùng transform: transform sẽ giam mọi lớp `fixed` nằm bên trong.
             side === 'center'
@@ -93,10 +93,10 @@ function Overlay({
             className,
           )}
         >
-          <div className="flex items-start gap-3 border-b border-line px-4 py-3">
+          <div className="flex items-start gap-3 border-b-2 border-frame px-4 py-3">
             {icon ? <span className="mt-0.5 shrink-0 [&_svg]:size-5">{icon}</span> : null}
             <div className="min-w-0 flex-1">
-              <DialogPrimitive.Title className="text-lg font-semibold text-ink">{title}</DialogPrimitive.Title>
+              <DialogPrimitive.Title className="text-lg font-bold text-ink">{title}</DialogPrimitive.Title>
               {description ? (
                 <DialogPrimitive.Description className="mt-0.5 text-sm text-ink-muted">
                   {description}
@@ -128,7 +128,7 @@ function Overlay({
               </Button>
             </div>
           ) : null}
-          {footer ? <div className="flex flex-wrap justify-end gap-2 border-t border-line px-4 py-3">{footer}</div> : null}
+          {footer ? <div className="flex flex-wrap justify-end gap-2 border-t border-frame px-4 py-3">{footer}</div> : null}
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>

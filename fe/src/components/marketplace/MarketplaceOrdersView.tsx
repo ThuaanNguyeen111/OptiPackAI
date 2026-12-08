@@ -990,16 +990,16 @@ export function MarketplaceOrdersView({
                 </div>
               </div>
             ) : (
-              <Table className="min-w-[920px] text-center text-sm">
+              <Table className="min-w-[920px] text-sm">
                 <TableHeader>
                   <TableRow className="border-line hover:bg-transparent">
-                    <TableHead className="text-center">{vi ? 'Mã đơn' : 'Order'}</TableHead>
-                    <TableHead className="text-center">{vi ? 'Người nhận' : 'Recipient'}</TableHead>
-                    <TableHead className="text-center">{vi ? 'SP' : 'Items'}</TableHead>
-                    <TableHead className="text-center">{vi ? 'Tổng' : 'Total'}</TableHead>
-                    <TableHead className="text-center">{vi ? 'Loại đơn' : 'Order type'}</TableHead>
-                    <TableHead className="text-center">{vi ? 'Trạng thái' : 'Status'}</TableHead>
-                    <TableHead className="text-center">{vi ? 'Ghi nhận' : 'Created'}</TableHead>
+                    <TableHead>{vi ? 'Mã đơn' : 'Order'}</TableHead>
+                    <TableHead>{vi ? 'Người nhận' : 'Recipient'}</TableHead>
+                    <TableHead numeric>{vi ? 'SP' : 'Items'}</TableHead>
+                    <TableHead numeric>{vi ? 'Tổng' : 'Total'}</TableHead>
+                    <TableHead>{vi ? 'Loại đơn' : 'Order type'}</TableHead>
+                    <TableHead>{vi ? 'Trạng thái' : 'Status'}</TableHead>
+                    <TableHead numeric>{vi ? 'Ghi nhận' : 'Created'}</TableHead>
                 </TableRow>
               </TableHeader>
                 <TableBody>
@@ -1039,31 +1039,31 @@ export function MarketplaceOrdersView({
                           }`}
                                   onClick={() => onOpenDetail(order)}
                         >
-                          <TableCell className="text-center">
-                              <p className="font-medium text-ink">
+                          <TableCell>
+                              <p className="font-semibold text-ink">
                                 {displayOrderNumber(order)}
                               </p>
                               <p className="font-mono text-xs text-ink-tertiary">
                                 {platformName(order.platform)} · {order.shopId}
                               </p>
                         </TableCell>
-                          <TableCell className="text-center">
+                          <TableCell>
                             <p className="text-ink">{order.recipientName}</p>
                           <p className="text-xs text-ink-muted">
                             {order.recipientCity}
                           </p>
                         </TableCell>
-                          <TableCell className="text-center text-ink-muted">
+                          <TableCell numeric className="text-ink-muted">
                           {order.itemCount}
                         </TableCell>
-                          <TableCell className="text-center font-mono text-ink-muted">
+                          <TableCell numeric className="font-semibold">
                             {formatCurrency(
                               order.totalAmount,
                               order.currency,
                             )}
                         </TableCell>
-                          <TableCell className="text-center">
-                            <div className="flex justify-center">
+                          <TableCell>
+                            <div className="flex">
                           <MarketplaceConsolidationBadge
                             grouped={grouped}
                               multiPlatform={
@@ -1087,15 +1087,15 @@ export function MarketplaceOrdersView({
                           />
                             </div>
                         </TableCell>
-                          <TableCell className="text-center">
-                            <div className="flex justify-center">
+                          <TableCell>
+                            <div className="flex">
                           <MarketplaceOrderStatusBadge
                             status={order.status}
                             locale={locale}
                           />
                             </div>
                         </TableCell>
-                          <TableCell className="text-center text-xs text-ink-subtle">
+                          <TableCell numeric className="text-xs text-ink-subtle">
                           {formatDateTime(order.createdAt)}
                         </TableCell>
                       </TableRow>

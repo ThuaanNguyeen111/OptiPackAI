@@ -4,6 +4,8 @@ import { OrbitControls, useGLTF } from '@react-three/drei'
 import type { Group, Mesh } from 'three'
 import { MAILER_MODEL } from './product-models'
 import { MailerRig, StepClock, measureVisible } from './scene/model-rigs'
+import { StudioLight } from './scene/StudioLight'
+import { illustrate } from './scene/flat-style'
 import { applyTint, previewProgress } from './scene/material-look'
 import { DEFAULT_MATERIAL_LOOK, type MaterialLook } from '../../api/packaging-materials.api'
 
@@ -25,7 +27,11 @@ function Mailer({
   onBaseColor?: (hex: string) => void
 }): ReactNode {
   const gltf = useGLTF(url)
-  const rig = useMemo(() => new MailerRig(gltf.scene, gltf.animations[0]), [gltf])
+  const rig = useMemo(() => {
+    const r = new MailerRig(gltf.scene, gltf.animations[0])
+    illustrate(r.root)
+    return r
+  }, [gltf])
   const sx = widthM / rig.size.x
   const sz = lengthM / rig.size.z
   // Độ dày giữ tỉ lệ file gốc theo cạnh trung bình — API chỉ có khổ trải phẳng.
@@ -60,7 +66,7 @@ const FOLD_ANGLE = Math.PI * 0.97
  * cho vào thùng.
  */
 // eslint-disable-next-line no-restricted-syntax -- màu vật liệu Three.js là dữ liệu của cảnh, không phải màu giao diện
-const ZIP_COLORS = { sheet: '#dbeafe', track: '#93c5fd', closed: '#2563eb', slider: '#1e3a8a' } as const
+const ZIP_COLORS = { sheet: '#cfe6ea', track: '#b9dbe2', closed: '#5f9aa6', slider: '#3b7c8a' } as const
 
 function ZipBag({ widthM, lengthM, look }: { widthM: number; lengthM: number; look: MaterialLook }): ReactNode {
   const closed = useRef<Mesh>(null)
@@ -89,7 +95,7 @@ function ZipBag({ widthM, lengthM, look }: { widthM: number; lengthM: number; lo
     [-1, 1].map((side) => (
       <mesh key={`${key}${String(side)}`} position={[0, y, side * 0.0015]}>
         <boxGeometry args={[widthM, halfLen, 0.0006]} />
-        <meshStandardMaterial color={color} transparent opacity={opacity} roughness={0.15} depthWrite={false} />
+        <meshLambertMaterial color={color} transparent opacity={opacity} depthWrite={false} />
       </mesh>
     ))
   return (
@@ -100,16 +106,16 @@ function ZipBag({ widthM, lengthM, look }: { widthM: number; lengthM: number; lo
         {/* Rãnh khoá còn mở. */}
         <mesh position={[0, zipY, 0]}>
           <boxGeometry args={[widthM, ZIP_BAND, ZIP_TRACK]} />
-          <meshStandardMaterial color={ZIP_COLORS.track} transparent opacity={0.6} />
+          <meshLambertMaterial color={ZIP_COLORS.track} transparent opacity={0.6} />
         </mesh>
         {/* Phần đã kéo kín. */}
         <mesh ref={closed} position={[-half, zipY, 0]}>
           <boxGeometry args={[widthM, ZIP_BAND * 1.05, ZIP_TRACK * 1.4]} />
-          <meshStandardMaterial color={ZIP_COLORS.closed} />
+          <meshLambertMaterial color={ZIP_COLORS.closed} />
         </mesh>
         <mesh ref={slider} position={[-half, zipY, 0]}>
           <boxGeometry args={[ZIP_BAND * 1.6, ZIP_BAND * 2.2, ZIP_TRACK * 3]} />
-          <meshStandardMaterial color={ZIP_COLORS.slider} metalness={0.3} roughness={0.4} />
+          <meshLambertMaterial color={ZIP_COLORS.slider} />
         </mesh>
       </group>
     </group>
@@ -147,12 +153,12 @@ export function BagFramePreview({
   return (
     <div className={`${className} w-full overflow-hidden rounded-md border border-hairline bg-surface-2`}>
       <Canvas
+        flat
         key={`${kind}-${String(widthMm)}x${String(lengthMm)}`}
         camera={{ position: [(dir[0] / n) * d, (dir[1] / n) * d, (dir[2] / n) * d], fov: 40, near: d / 100, far: d * 10 }}
         dpr={[1, 1.5]}
       >
-        <ambientLight intensity={0.8} />
-        <directionalLight position={[2, 3, 2]} intensity={1.2} />
+        <StudioLight />
         <Suspense fallback={null}>
           {kind === 'zip' ? (
             <ZipBag widthM={widthM} lengthM={lengthM} look={look} />
