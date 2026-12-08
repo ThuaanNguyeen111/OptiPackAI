@@ -18,7 +18,7 @@ data:
   REDIS_PORT: '6379'
   # Service CP-SAT nội bộ (k8s/base/packer.yaml).
   PACKER_URL: 'http://packer:8000'
-  CORS_ORIGIN: 'http://app.optipackai.local,http://shop.optipackai.local,http://chophien.optipackai.local'
+  CORS_ORIGIN: 'http://app.optipackai.local,http://shop.optipackai.local,http://store.optipackai.local'
   # Chợ Phiên (AOFP-395): web gửi x-store-code=chophien; be gọi mock Open API trong cụm.
   # CHOPHIEN_APP_KEY/SECRET là bí mật, nằm ở Secret optipackai-be-env.
   STOREFRONT_STORE_CODES: 'chophien'
