@@ -1,19 +1,33 @@
-import { useEffect, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, Fragment } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { Pagination } from '../components/ui/Pagination'
 import {
   AlertTriangle,
   Boxes,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Layers,
   MapPin,
+  MoreHorizontal,
   PackagePlus,
+  Pencil,
   Plus,
+  Power,
   Printer,
   RefreshCw,
   ScanLine,
   Search,
+  Trash2,
   X,
 } from 'lucide-react'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '../components/ui/DropdownMenu'
 import {
   createCategory,
   deactivateCategory,
@@ -103,7 +117,7 @@ function purgeDoneMessage(
 
 const formCardClass = 'rounded-lg border border-line bg-surface-alt p-3'
 
-type StockActionId = 'receive' | 'count' | 'move' | 'retarget' | 'min'
+type StockActionId = 'receive' | 'count' | 'move' | 'retarget' | 'min' | 'ledger'
 
 function reportPlacementBlock(
   err: unknown,
@@ -156,6 +170,7 @@ export function AdminWarehousePage() {
   const warehouseTab: WarehouseTabId = isWarehouseTab(warehouseParam) ? warehouseParam : 'layout'
   const { toast } = useToast()
   const [pickedBinId, setPickedBinId] = useState('')
+  const [linkRefreshKey, setLinkRefreshKey] = useState(0)
 
   function showToast(message: string) {
     toast({ message })
@@ -249,11 +264,6 @@ export function AdminWarehousePage() {
 
           {area === 'catalog' ? (
             <section className="rounded-md border border-line bg-surface">
-              <div className="border-b border-line px-4 py-3">
-                <p className="text-sm font-semibold text-ink">
-                  {vi ? 'Sản phẩm' : 'Products — shared by every warehouse'}
-                </p>
-              </div>
               <TabBar
                 tabs={catalogTabs}
                 active={catalogTab}
@@ -282,12 +292,20 @@ export function AdminWarehousePage() {
                   </PanelSection>
                 ) : null}
                 {catalogTab === 'link' ? (
-                  <div className="space-y-6">
-                    <LinkSkuTab vi={vi} onNotice={showToast} />
-                    <PanelSection title={vi ? 'Gộp tồn' : 'Pool stock'}>
-                      <ReconcileTab vi={vi} onNotice={showToast} />
-                    </PanelSection>
-                  </div>
+                  <LinkSkuTab
+                    vi={vi}
+                    onNotice={showToast}
+                    onCatalogChanged={() => setLinkRefreshKey((n) => n + 1)}
+                    between={
+                      <section className="border-t border-line pt-6">
+                        <ReconcileTab
+                          vi={vi}
+                          onNotice={showToast}
+                          refreshKey={linkRefreshKey}
+                        />
+                      </section>
+                    }
+                  />
                 ) : null}
               </div>
             </section>
@@ -331,38 +349,33 @@ export function AdminWarehousePage() {
                       {warehouseTab === 'layout' ? (
                         <div className="space-y-6">
                           <PanelSection
-                            title={vi ? 'Khu' : 'Zones'}
-                            hint={vi ? 'Bấm một khu để xem và tạo kệ trong khu đó.' : 'Click a zone to manage its racks.'}
+                            title={vi ? 'Khu và kệ' : 'Zones and racks'}
+                            hint={vi ? 'Bấm một khu để mở danh sách kệ của khu đó ngay bên dưới; bấm lại để thu gọn.' : 'Click a zone to open its racks right below; click again to collapse.'}
                           >
-                      <ZonesTab
-                        vi={vi}
-                        api={api}
+                            <ZonesTab
+                              vi={vi}
+                              api={api}
                               onNotice={showToast}
                               onCreated={() => showToast(vi ? 'Đã tạo khu.' : 'Zone created.')}
+                              expanded={
+                                api.selectedZone ? (
+                                  <div className="space-y-3">
+                                    <h3 className="text-sm font-semibold text-ink">
+                                      {vi ? `Kệ trong khu ${api.selectedZone.zoneCode}` : `Racks in zone ${api.selectedZone.zoneCode}`}
+                                    </h3>
+                                    <BinsTab
+                                      vi={vi}
+                                      api={api}
+                                      onNotice={showToast}
+                                      onOpenCategories={() => openCatalog('categories')}
+                                      onGenerated={(created) =>
+                                        showToast(vi ? `Đã tạo ${created} ô mới.` : `Created ${created} new bins.`)
+                                      }
+                                    />
+                                  </div>
+                                ) : null
+                              }
                             />
-                          </PanelSection>
-                          <PanelSection
-                            title={
-                              api.selectedZone
-                                ? vi
-                                  ? `Kệ trong khu ${api.selectedZone.zoneCode}`
-                                  : `Racks in zone ${api.selectedZone.zoneCode}`
-                                : vi
-                                  ? 'Kệ'
-                                  : 'Racks'
-                            }
-                          >
-                      <BinsTab
-                        vi={vi}
-                        api={api}
-                              onNotice={showToast}
-                              onOpenCategories={() => openCatalog('categories')}
-                        onGenerated={(created) =>
-                          showToast(
-                                  vi ? `Đã tạo ${created} ô mới.` : `Created ${created} new bins.`,
-                          )
-                        }
-                      />
                           </PanelSection>
                         </div>
                     ) : null}
@@ -413,8 +426,8 @@ function TabBar<T extends string>({
   onChange: (id: T) => void
 }) {
   return (
-    <Tabs value={active} onValueChange={(next) => onChange(next as T)} className="px-2">
-      <TabsList>
+    <Tabs value={active} onValueChange={(next) => onChange(next as T)}>
+      <TabsList className="px-4">
         {tabs.map((item) => (
           <TabsTrigger key={item.id} value={item.id}>
             {vi ? item.labelVi : item.labelEn}
@@ -704,16 +717,31 @@ function WarehouseListPanel({
   )
 }
 
+const ZONE_PAGE_SIZE = 5
+const BIN_PAGE_SIZE = 5
+const STOCK_PAGE_SIZE = 10
+
+/** Cắt trang đang xem; trang tự co lại khi số dòng giảm (lọc, xoá). */
+function pageSlice<T>(items: T[], page: number, size: number) {
+  const totalPages = Math.max(1, Math.ceil(items.length / size))
+  const current = Math.min(Math.max(1, page), totalPages)
+  const start = (current - 1) * size
+  return { rows: items.slice(start, start + size), current, totalPages, start, end: Math.min(start + size, items.length) }
+}
+
 function ZonesTab({
   vi,
   api,
   onCreated,
   onNotice,
+  expanded,
 }: {
   vi: boolean
   api: Api
   onCreated: () => void
   onNotice: (message: string) => void
+  /** Nội dung mở ra ngay dưới dòng khu đang chọn (kệ của khu đó). */
+  expanded?: ReactNode
 }) {
   const { confirm, confirmDialog } = useConfirm()
   const [code, setCode] = useState('')
@@ -728,7 +756,8 @@ function ZonesTab({
     Array<{ zone: WarehouseZoneRecord; index: number }>
   >([])
 
-  const rows = useMemo(() => {
+  const [zonePage, setZonePage] = useState(1)
+  const allRows = useMemo(() => {
     const list = [...api.zones]
     const pending = [...ghosts].sort((a, b) => b.index - a.index)
     for (const ghost of pending) {
@@ -737,6 +766,8 @@ function ZonesTab({
     }
     return list
   }, [api.zones, ghosts])
+  const zonePaged = pageSlice(allRows, zonePage, ZONE_PAGE_SIZE)
+  const rows = zonePaged.rows
 
   function rememberOff(zone: WarehouseZoneRecord, index: number) {
     if (api.showInactive) return
@@ -825,7 +856,7 @@ function ZonesTab({
         </Button>
       </form>
 
-      {rows.length === 0 ? (
+      {allRows.length === 0 ? (
         <EmptyHint
           icon={<Layers className="h-5 w-5" />}
           title={vi ? 'Chưa có khu' : 'No zones'}
@@ -849,9 +880,11 @@ function ZonesTab({
           <TableBody>
             {rows.map((zone, index) => {
               const justOff = ghosts.some((ghost) => ghost.zone.id === zone.id)
+              const isOpen = zone.id === api.selectedZoneId
               return (
+              <Fragment key={zone.id}>
               <TableRow
-                key={zone.id}
+                aria-expanded={isOpen}
                 className={cn(
                   'cursor-pointer',
                   justOff
@@ -861,10 +894,19 @@ function ZonesTab({
                       : '',
                 )}
                 tabIndex={0}
-                onKeyDown={onRowKey(() => api.selectZone(zone.id))}
-                onClick={() => api.selectZone(zone.id)}
+                onKeyDown={onRowKey(() => api.selectZone(isOpen ? null : zone.id))}
+                onClick={() => api.selectZone(isOpen ? null : zone.id)}
               >
-                <TableCell className="font-medium text-ink">{zone.zoneCode}</TableCell>
+                <TableCell className="font-medium text-ink">
+                  <span className="inline-flex items-center gap-1.5">
+                    {isOpen ? (
+                      <ChevronDown aria-hidden className="size-4 text-primary" />
+                    ) : (
+                      <ChevronRight aria-hidden className="size-4 text-ink-tertiary" />
+                    )}
+                    {zone.zoneCode}
+                  </span>
+                </TableCell>
                 <TableCell>
                   {editId === zone.id ? (
                     <Input
@@ -911,7 +953,7 @@ function ZonesTab({
                   )}
                 </TableCell>
                 <TableCell>
-                  <div className="flex gap-1 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                  <div className="flex items-center justify-end gap-1.5 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                     {editId === zone.id ? (
                       <Button
                         variant="secondary" size="sm"
@@ -930,6 +972,7 @@ function ZonesTab({
                     ) : (
                       <Button
                         variant="secondary" size="sm"
+                        icon={<Pencil aria-hidden />}
                         onClick={() => {
                           setEditId(zone.id)
                           setEditName(zone.zoneName)
@@ -940,57 +983,91 @@ function ZonesTab({
                         {vi ? 'Sửa' : 'Edit'}
                       </Button>
                     )}
-                    <Button
-                      variant="secondary" size="sm" className={zone.isActive ? rowOffClass : undefined}
-                      onClick={() => void toggleZone(zone, index)}
-                    >
-                      {zone.isActive ? (vi ? 'Tắt' : 'Off') : vi ? 'Bật lại' : 'Turn on'}
-                    </Button>
-                    <Button
-                      variant="secondary" size="sm"
-                      disabled={!api.selectedWarehouse}
-                      onClick={() => {
-                        const warehouseId = api.selectedWarehouse?.id
-                        if (!warehouseId) return
-                        void openWarehouseDocument(
-                          binLabelsDocumentPath(warehouseId, { zoneId: zone.id }),
-                        ).catch((err: unknown) => onNotice(formatApiError(err)))
-                      }}
-                    >
-                      {vi ? 'In tem ô' : 'Print bin labels'}
-                    </Button>
-                    <Button
-                      variant="secondary" size="sm" className={rowOffClass}
-                      disabled={api.mutating}
-                      onClick={async () => {
-                        const ok = await confirm({
-  title: vi ? 'Xoá hẳn khu' : 'Delete zone',
-  message: vi
-                            ? `Xoá hẳn khu ${zone.zoneCode}? Không hoàn tác. Chỉ khi khu chưa từng nhập–xuất. Nếu đã dùng, hãy tắt khu.`
-                            : `Permanently delete zone ${zone.zoneCode}? This cannot be undone.`,
-  confirmLabel: vi ? 'Xoá hẳn' : 'Delete',
-  cancelLabel: vi ? 'Hủy' : 'Cancel',
-  danger: true,
-})
-                        if (!ok) return
-                        void api
-                          .purgeZone(zone.id)
-                          .then((result) => {
-                            onNotice(purgeDoneMessage(result, vi))
-                          })
-                          .catch(() => undefined)
-                      }}
-                    >
-                      {vi ? 'Xoá hẳn' : 'Delete'}
-                    </Button>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          iconOnly
+                          aria-label={vi ? `Thêm thao tác cho khu ${zone.zoneCode}` : `More actions for zone ${zone.zoneCode}`}
+                        >
+                          <MoreHorizontal aria-hidden />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="min-w-44">
+                        <DropdownMenuItem onSelect={() => void toggleZone(zone, index)}>
+                          <Power aria-hidden />
+                          {zone.isActive ? (vi ? 'Tắt khu' : 'Turn off') : vi ? 'Bật lại khu' : 'Turn on'}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          disabled={!api.selectedWarehouse}
+                          onSelect={() => {
+                            const warehouseId = api.selectedWarehouse?.id
+                            if (!warehouseId) return
+                            void openWarehouseDocument(
+                              binLabelsDocumentPath(warehouseId, { zoneId: zone.id }),
+                            ).catch((err: unknown) => onNotice(formatApiError(err)))
+                          }}
+                        >
+                          <Printer aria-hidden />
+                          {vi ? 'In tem ô' : 'Print bin labels'}
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          destructive
+                          disabled={api.mutating}
+                          onSelect={async () => {
+                            const ok = await confirm({
+                              title: vi ? 'Xoá hẳn khu' : 'Delete zone',
+                              message: vi
+                                ? `Xoá hẳn khu ${zone.zoneCode}? Không hoàn tác. Chỉ khi khu chưa từng nhập–xuất. Nếu đã dùng, hãy tắt khu.`
+                                : `Permanently delete zone ${zone.zoneCode}? This cannot be undone.`,
+                              confirmLabel: vi ? 'Xoá hẳn' : 'Delete',
+                              cancelLabel: vi ? 'Hủy' : 'Cancel',
+                              danger: true,
+                            })
+                            if (!ok) return
+                            void api
+                              .purgeZone(zone.id)
+                              .then((result) => {
+                                onNotice(purgeDoneMessage(result, vi))
+                              })
+                              .catch(() => undefined)
+                          }}
+                        >
+                          <Trash2 aria-hidden />
+                          {vi ? 'Xoá hẳn' : 'Delete'}
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
                   </div>
                 </TableCell>
               </TableRow>
+              {isOpen && expanded ? (
+                <TableRow className="hover:bg-transparent">
+                  <TableCell colSpan={5} className="border-l-2 border-primary bg-surface-alt/40 p-4">
+                    {/* w-0 + min-w-full: nội dung bên trong không làm bảng khu rộng ra, nên không phải cuộn ngang. */}
+                    <div className="w-0 min-w-full">{expanded}</div>
+                  </TableCell>
+                </TableRow>
+              ) : null}
+              </Fragment>
               )
             })}
           </TableBody>
         </Table>
       )}
+      {allRows.length > ZONE_PAGE_SIZE ? (
+        <Pagination
+          rangeStart={zonePaged.start + 1}
+          rangeEnd={zonePaged.end}
+          total={allRows.length}
+          page={zonePaged.current}
+          totalPages={zonePaged.totalPages}
+          onPageChange={setZonePage}
+          locale={vi ? 'vi' : 'en'}
+        />
+      ) : null}
       {confirmDialog}
     </div>
   )
@@ -1156,7 +1233,7 @@ label={vi ? 'Tên' : 'Name'}
         <p className="text-xs font-medium text-ink sm:col-span-2">
           {vi ? 'Tạo loại (cấp 2)' : 'New type (level 2) — with sizes, used for racks'}
         </p>
-        <Select
+        <Select searchable
           label={vi ? 'Nhóm' : 'Parent group'}
           placeholder={vi ? 'Chọn nhóm' : 'Choose group'}
           value={parentCode}
@@ -1540,7 +1617,8 @@ function BinsTab({
     return list
   }, [api.bins, binGhosts])
 
-  const visibleBins = useMemo(
+  const [binPage, setBinPage] = useState(1)
+  const allVisibleBins = useMemo(
     () =>
       binRows.filter((bin) => {
         if (onlyNoCapacity && bin.capacity !== null) return false
@@ -1550,6 +1628,8 @@ function BinsTab({
       }),
     [binRows, occupancyFilter, onlyNoCapacity, assignmentByBinId],
   )
+  const binPaged = pageSlice(allVisibleBins, binPage, BIN_PAGE_SIZE)
+  const visibleBins = binPaged.rows
 
   const rackGroups = useMemo(() => {
     const racks = new Map<
@@ -1688,7 +1768,7 @@ label={vi ? 'Số kệ' : 'Bay'}
                 </Button>
               </div>
             ) : (
-              <Select
+              <Select searchable
                 aria-label={vi ? 'Loại hàng' : 'Product type'}
                 placeholder={vi ? 'Chọn loại' : 'Choose type'}
                 value={rackCategory}
@@ -1705,7 +1785,7 @@ label={vi ? 'Số kệ' : 'Bay'}
           </div>
         </div>
 
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="grid gap-4 lg:grid-cols-[repeat(2,minmax(0,1fr))]">
           <div className="space-y-2">
             <p className="text-xs text-ink-muted">
               {vi ? 'Size theo tầng (tầng 1 sát sàn)' : 'Size per tier (tier 1 at floor)'}
@@ -1753,7 +1833,7 @@ label={vi ? 'Số kệ' : 'Bay'}
           </div>
 
           <div className="space-y-2">
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-2">
               <Input
 label={vi ? 'Số ô mỗi tầng' : 'Cells per tier'}
             type="number"
@@ -1786,7 +1866,7 @@ label={vi ? 'Sức chứa mỗi ô' : 'Capacity per cell'}
                 <p className="text-xs text-ink-muted">
                   {vi ? 'Màu từng ô (tuỳ chọn, phải chọn đủ mọi ô)' : 'Cell colors (optional, all or none)'}
                 </p>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-[repeat(3,minmax(0,1fr))] gap-2">
                   {cellColors.map((value, index) => (
                     <Select
                       key={index}
@@ -2006,7 +2086,10 @@ label={vi ? 'Sức chứa mỗi ô' : 'Capacity per cell'}
               size="sm"
               variant={occupancyFilter === id ? 'primary' : 'secondary'}
               aria-pressed={occupancyFilter === id}
-              onClick={() => setOccupancyFilter(id)}
+              onClick={() => {
+                setOccupancyFilter(id)
+                setBinPage(1)
+              }}
             >
               {label}
             </Button>
@@ -2016,7 +2099,10 @@ label={vi ? 'Sức chứa mỗi ô' : 'Capacity per cell'}
             size="sm"
             variant={onlyNoCapacity ? 'primary' : 'secondary'}
             aria-pressed={onlyNoCapacity}
-            onClick={() => setOnlyNoCapacity((on) => !on)}
+            onClick={() => {
+              setOnlyNoCapacity((on) => !on)
+              setBinPage(1)
+            }}
           >
             {vi ? 'Chưa có sức chứa' : 'No capacity'}
           </Button>
@@ -2063,7 +2149,7 @@ label={vi ? 'Sức chứa mỗi ô' : 'Capacity per cell'}
                       </span>
                     ) : null}
                   </TableCell>
-                  <TableCell className="text-xs text-ink-muted">
+                  <TableCell className="whitespace-nowrap text-xs text-ink-muted">
                     {bin.layoutVersion === 2
                       ? `${bin.designated?.categoryCode ?? '—'} · ${bin.designated?.size ?? '—'} · ${bin.designated?.colorCode ?? '—'}`
                       : vi
@@ -2072,7 +2158,7 @@ label={vi ? 'Sức chứa mỗi ô' : 'Capacity per cell'}
                   </TableCell>
                   <TableCell>
                     {stock ? (
-                      <span className="font-medium text-ink">
+                      <span className="whitespace-nowrap font-medium text-ink">
                         {stock.sellerSku}
                         {stock.extra > 0 ? ` +${stock.extra}` : ''}
                       </span>
@@ -2091,67 +2177,81 @@ label={vi ? 'Sức chứa mỗi ô' : 'Capacity per cell'}
                     <Badge tone={occupancyTone(occupancy)}>{vi ? occVi : occEn}</Badge>
                   </TableCell>
                   <TableCell>
-                    <div className="grid w-max grid-cols-2 gap-1.5">
-                    <Button
-                      variant="secondary" size="sm"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        setEditBin(bin)
-                        setEditCapacity(bin.capacity == null ? '' : String(bin.capacity))
-                        setEditCategory(bin.designated?.categoryCode ?? '')
-                        setEditSize(bin.designated?.size ?? '')
-                        setEditColor(bin.designated?.colorCode ?? '')
-                      }}
-                    >
-                      {vi ? 'Sửa ô' : 'Edit bin'}
-                    </Button>
-                    <Button
-                      variant="secondary" size="sm" className={bin.isActive ? rowOffClass : undefined}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        void toggleBin(bin, binRows.findIndex((row) => row.id === bin.id))
-                      }}
-                    >
-                      {bin.isActive ? (vi ? 'Tắt' : 'Off') : vi ? 'Bật lại' : 'Turn on'}
-                    </Button>
-                    <Button
-                      variant="secondary" size="sm"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        const warehouseId = api.selectedWarehouse?.id
-                        if (!warehouseId) return
-                        void openWarehouseDocument(
-                          binLabelsDocumentPath(warehouseId, { binId: bin.id }),
-                        ).catch((err: unknown) => onNotice(formatApiError(err)))
-                      }}
-                    >
-                      {vi ? 'In lại tem' : 'Reprint label'}
-                    </Button>
-                    <Button
-                      variant="secondary" size="sm" className={rowOffClass}
-                      disabled={api.mutating}
-                      onClick={async (e) => {
-                        e.stopPropagation()
-                        const ok = await confirm({
-  title: vi ? 'Xoá hẳn ô' : 'Delete bin',
-  message: vi
-                            ? `Xoá hẳn ô ${bin.binCode}? Không hoàn tác. Chỉ khi ô chưa từng nhập–xuất. Nếu đã dùng, hãy tắt ô.`
-                            : `Permanently delete bin ${bin.binCode}? This cannot be undone.`,
-  confirmLabel: vi ? 'Xoá hẳn' : 'Delete',
-  cancelLabel: vi ? 'Hủy' : 'Cancel',
-  danger: true,
-})
-                        if (!ok) return
-                        void api
-                          .purgeBin(bin.id)
-                          .then((result) => {
-                            onNotice(purgeDoneMessage(result, vi))
-                          })
-                          .catch(() => undefined)
-                      }}
-                    >
-                      {vi ? 'Xoá hẳn' : 'Delete'}
-                    </Button>
+                    <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        icon={<Pencil aria-hidden />}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setEditBin(bin)
+                          setEditCapacity(bin.capacity == null ? '' : String(bin.capacity))
+                          setEditCategory(bin.designated?.categoryCode ?? '')
+                          setEditSize(bin.designated?.size ?? '')
+                          setEditColor(bin.designated?.colorCode ?? '')
+                        }}
+                      >
+                        {vi ? 'Sửa' : 'Edit'}
+                      </Button>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            iconOnly
+                            aria-label={vi ? `Thêm thao tác cho ô ${bin.binCode}` : `More actions for bin ${bin.binCode}`}
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <MoreHorizontal aria-hidden />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="min-w-44">
+                          <DropdownMenuItem
+                            onSelect={() => void toggleBin(bin, binRows.findIndex((row) => row.id === bin.id))}
+                          >
+                            <Power aria-hidden />
+                            {bin.isActive ? (vi ? 'Tắt ô' : 'Turn off') : vi ? 'Bật lại ô' : 'Turn on'}
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            onSelect={() => {
+                              const warehouseId = api.selectedWarehouse?.id
+                              if (!warehouseId) return
+                              void openWarehouseDocument(
+                                binLabelsDocumentPath(warehouseId, { binId: bin.id }),
+                              ).catch((err: unknown) => onNotice(formatApiError(err)))
+                            }}
+                          >
+                            <Printer aria-hidden />
+                            {vi ? 'In lại tem' : 'Reprint label'}
+                          </DropdownMenuItem>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem
+                            destructive
+                            disabled={api.mutating}
+                            onSelect={async () => {
+                              const ok = await confirm({
+                                title: vi ? 'Xoá hẳn ô' : 'Delete bin',
+                                message: vi
+                                  ? `Xoá hẳn ô ${bin.binCode}? Không hoàn tác. Chỉ khi ô chưa từng nhập–xuất. Nếu đã dùng, hãy tắt ô.`
+                                  : `Permanently delete bin ${bin.binCode}? This cannot be undone.`,
+                                confirmLabel: vi ? 'Xoá hẳn' : 'Delete',
+                                cancelLabel: vi ? 'Hủy' : 'Cancel',
+                                danger: true,
+                              })
+                              if (!ok) return
+                              void api
+                                .purgeBin(bin.id)
+                                .then((result) => {
+                                  onNotice(purgeDoneMessage(result, vi))
+                                })
+                                .catch(() => undefined)
+                            }}
+                          >
+                            <Trash2 aria-hidden />
+                            {vi ? 'Xoá hẳn' : 'Delete'}
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     </div>
                   </TableCell>
               </TableRow>
@@ -2159,6 +2259,17 @@ label={vi ? 'Sức chứa mỗi ô' : 'Capacity per cell'}
             })}
           </TableBody>
         </Table>
+        {allVisibleBins.length > BIN_PAGE_SIZE ? (
+          <Pagination
+            rangeStart={binPaged.start + 1}
+            rangeEnd={binPaged.end}
+            total={allVisibleBins.length}
+            page={binPaged.current}
+            totalPages={binPaged.totalPages}
+            onPageChange={setBinPage}
+            locale={vi ? 'vi' : 'en'}
+          />
+        ) : null}
         </div>
       )}
       {confirmDialog}
@@ -2540,7 +2651,42 @@ function stockActionMeta(vi: boolean): Array<{
         ? 'Tồn ≤ mức này thì vào "Cần bổ sung". Để trống là không theo dõi.'
         : 'At or below this level it is listed for refilling. Blank = not tracked.',
     },
+    {
+      id: 'ledger',
+      label: vi ? 'Sổ cái' : 'Ledger',
+      hint: vi
+        ? 'Lịch sử biến động tồn kho của dòng này.'
+        : 'Inventory movement history for this line.',
+    },
   ]
+}
+
+const STOCK_MOVEMENT_LABELS: Record<string, [string, string]> = {
+  assign_initial: ['Gán lần đầu', 'Initial assign'],
+  receive: ['Nhập hàng', 'Receive'],
+  pick: ['Lấy hàng', 'Pick'],
+  adjust: ['Kiểm kê', 'Count'],
+  transfer_out: ['Chuyển đi', 'Moved out'],
+  transfer_in: ['Chuyển đến', 'Moved in'],
+  return_restock: ['Hàng hoàn nhập lại', 'Return restock'],
+  sku_merge: ['Gộp tồn', 'Stock merge'],
+}
+
+function formatMovementTime(iso: string, vi: boolean): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return ''
+  return new Intl.DateTimeFormat(vi ? 'vi-VN' : 'en-GB', {
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(date)
+}
+
+function stockMovementLabel(type: string, vi: boolean): string {
+  const entry = STOCK_MOVEMENT_LABELS[type]
+  if (!entry) return type
+  return vi ? entry[0] : entry[1]
 }
 
 function BinPick({
@@ -2598,14 +2744,14 @@ function MinLevelForm({ vi, api, row, max }: { vi: boolean; api: Api; row: Api['
 
   return (
     <form
-      className="flex flex-wrap items-start gap-2"
+      className="flex flex-wrap items-end gap-2.5"
       onSubmit={(e) => {
         e.preventDefault()
         if (!invalid && !unchanged) void api.setMinQuantity(row.id, parsed).catch(() => undefined)
       }}
     >
       <Input
-        wrapperClassName="w-40"
+        wrapperClassName="w-44"
         type="number"
         min={0}
         max={max}
@@ -2614,7 +2760,7 @@ function MinLevelForm({ vi, api, row, max }: { vi: boolean; api: Api; row: Api['
         error={invalid ? (vi ? `Từ 0 đến ${max}.` : `0 to ${max}.`) : undefined}
         onChange={(e) => setValue(e.target.value)}
       />
-      <Button type="submit" variant="secondary" className="mt-6" disabled={invalid || unchanged || api.mutating}>
+      <Button type="submit" variant="secondary" disabled={invalid || unchanged || api.mutating}>
         {vi ? 'Lưu mức' : 'Save level'}
       </Button>
     </form>
@@ -2628,6 +2774,8 @@ function zoneTypeOptions(vi: boolean) {
   ]
 }
 
+type StockFilterId = 'all' | 'low' | 'in_stock'
+
 function StockTab({
   vi,
   api,
@@ -2638,6 +2786,10 @@ function StockTab({
   onRestocked: () => void
 }) {
   const { confirm, confirmDialog } = useConfirm()
+  const [search, setSearch] = useState('')
+  const [filter, setFilter] = useState<StockFilterId>('all')
+  const [page, setPage] = useState(1)
+  const [expandedId, setExpandedId] = useState<string | null>(null)
   const [qtyById, setQtyById] = useState<Record<string, number>>({})
   const [receivedAtById, setReceivedAtById] = useState<Record<string, string>>({})
   const [lotCodeById, setLotCodeById] = useState<Record<string, string>>({})
@@ -2649,11 +2801,79 @@ function StockTab({
   const [transferQtyById, setTransferQtyById] = useState<Record<string, number>>({})
   const [moveBinById, setMoveBinById] = useState<Record<string, string>>({})
   const [actionById, setActionById] = useState<Record<string, StockActionId>>({})
-  const [ledgerId, setLedgerId] = useState('')
-  const [movements, setMovements] = useState<InventoryMovementRecord[]>([])
+  const [ledgerLoadingId, setLedgerLoadingId] = useState<string | null>(null)
+  const [movementsById, setMovementsById] = useState<Record<string, InventoryMovementRecord[]>>({})
+
+  const isLowStock = (row: Api['assignments'][number]) =>
+    row.quantityOnHand === 0 || (typeof row.minQuantity === 'number' && row.quantityOnHand <= row.minQuantity)
+
+  const lowCount = useMemo(
+    () => api.assignments.filter((row) => isLowStock(row)).length,
+    [api.assignments],
+  )
+
+  const filteredRows = useMemo(() => {
+    const needle = search.trim().toLowerCase()
+    return api.assignments.filter((row) => {
+      if (filter === 'low' && !isLowStock(row)) return false
+      if (filter === 'in_stock' && row.quantityOnHand <= 0) return false
+      if (!needle) return true
+      const hay = [
+        row.sellerSku,
+        row.masterSku ?? '',
+        row.binCode ?? '',
+        row.shopId,
+        platformName(row.platform),
+      ]
+        .join(' ')
+        .toLowerCase()
+      return hay.includes(needle)
+    })
+  }, [api.assignments, search, filter])
+
+  const totalOnHand = useMemo(
+    () => filteredRows.reduce((sum, row) => sum + row.quantityOnHand, 0),
+    [filteredRows],
+  )
+
+  const paged = pageSlice(filteredRows, page, STOCK_PAGE_SIZE)
+
+  async function loadLedger(assignmentId: string) {
+    if (!api.selectedWarehouse) return
+    setLedgerLoadingId(assignmentId)
+    try {
+      const list = await listStockMovements(api.selectedWarehouse.id, assignmentId)
+      setMovementsById((prev) => ({ ...prev, [assignmentId]: list }))
+    } catch (err: unknown) {
+      api.setError(formatApiError(err))
+    } finally {
+      setLedgerLoadingId((current) => (current === assignmentId ? null : current))
+    }
+  }
+
+  function openRowAction(assignmentId: string, nextAction: StockActionId) {
+    const isSame = expandedId === assignmentId && (actionById[assignmentId] ?? 'receive') === nextAction
+    if (isSame) {
+      setExpandedId(null)
+      return
+    }
+    setExpandedId(assignmentId)
+    setActionById((prev) => ({ ...prev, [assignmentId]: nextAction }))
+    if (nextAction === 'ledger') void loadLedger(assignmentId)
+  }
+
+  function toggleRow(assignmentId: string) {
+    if (expandedId === assignmentId) {
+      setExpandedId(null)
+      return
+    }
+    const nextAction = actionById[assignmentId] ?? 'receive'
+    setExpandedId(assignmentId)
+    if (nextAction === 'ledger') void loadLedger(assignmentId)
+  }
 
   async function submit(assignmentId: string, force = false) {
-    const qty = qtyById[assignmentId] ?? 0
+    const qty = qtyById[assignmentId] ?? 1
     if (qty < 1) return
     const received = receivedAtById[assignmentId]?.trim()
     const parsed = received ? new Date(received) : null
@@ -2669,17 +2889,17 @@ function StockTab({
     }
     try {
       await api.restock(assignmentId, qty, force, extra)
-    setQtyById((prev) => ({ ...prev, [assignmentId]: 1 }))
-    onRestocked()
+      setQtyById((prev) => ({ ...prev, [assignmentId]: 1 }))
+      onRestocked()
     } catch (err: unknown) {
       if (reportPlacementBlock(err, vi, api.setError)) return
       if (!force && getApiErrorCode(err) === 'WH_BIN_OVER_CAPACITY') {
         const ok = await confirm({
-  title: vi ? 'Ô vượt sức chứa' : 'Bin over capacity',
-  message: overCapacityQuestion(err, vi, vi ? 'Vẫn nhập?' : 'Receive anyway?'),
-  confirmLabel: vi ? 'Vẫn nhập' : 'Receive anyway',
-  cancelLabel: vi ? 'Hủy' : 'Cancel',
-})
+          title: vi ? 'Ô vượt sức chứa' : 'Bin over capacity',
+          message: overCapacityQuestion(err, vi, vi ? 'Vẫn nhập?' : 'Receive anyway?'),
+          confirmLabel: vi ? 'Vẫn nhập' : 'Receive anyway',
+          cancelLabel: vi ? 'Hủy' : 'Cancel',
+        })
         if (ok) await submit(assignmentId, true)
       }
     }
@@ -2694,24 +2914,16 @@ function StockTab({
       api.setError(null)
       const ok = await confirm({
         title: vi ? 'Ô vượt sức chứa' : 'Bin over capacity',
-        message: overCapacityQuestion(err, vi, vi ? `Vẫn lưu số đếm ${input.counted_quantity}?` : `Save the count of ${input.counted_quantity}?`),
+        message: overCapacityQuestion(
+          err,
+          vi,
+          vi ? `Vẫn lưu số đếm ${input.counted_quantity}?` : `Save the count of ${input.counted_quantity}?`,
+        ),
         confirmLabel: vi ? 'Vẫn lưu' : 'Save anyway',
         cancelLabel: vi ? 'Hủy' : 'Cancel',
       })
       if (ok) await saveCount(assignmentId, { ...input, force: true })
     }
-  }
-
-  async function openLedger(assignmentId: string) {
-    if (!api.selectedWarehouse) return
-    if (ledgerId === assignmentId) {
-      setLedgerId('')
-      return
-    }
-    setMovements(
-      await listStockMovements(api.selectedWarehouse.id, assignmentId),
-    )
-    setLedgerId(assignmentId)
   }
 
   if (api.assignments.length === 0) {
@@ -2730,380 +2942,537 @@ function StockTab({
 
   return (
     <div className="space-y-3">
-      {api.assignments.map((row) => {
-        const minMax = minLevelMax(api, row.binLocationId)
-        const actions = stockActionMeta(vi).filter((item) => item.id !== 'min' || minMax !== null)
-        const action = actionById[row.id] ?? 'receive'
-        const active = actions.find((item) => item.id === action)
-        const addQty = qtyById[row.id] ?? 1
-        const counted = countedById[row.id] ?? row.quantityOnHand
-        const delta = counted - row.quantityOnHand
-        const destinations = api.allBins.filter(
-          (bin) => bin.id !== row.binLocationId && bin.isActive,
-        )
-        const binLabel = displayRef(row.binCode, vi ? 'Chưa có mã' : 'No code')
-        return (
-          <article
-            key={row.id}
-            className="overflow-hidden rounded-md border border-line bg-surface"
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Input
+            wrapperClassName="w-full min-w-52 sm:w-64"
+            aria-label={vi ? 'Tìm SKU hoặc mã kệ' : 'Search SKU or bin'}
+            placeholder={vi ? 'Tìm SKU, kệ hoặc shop…' : 'Search SKU, bin, shop…'}
+            prefix={<Search aria-hidden className="size-4" />}
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value)
+              setPage(1)
+            }}
+          />
+          <Tabs
+            value={filter}
+            onValueChange={(next) => {
+              setFilter(next as StockFilterId)
+              setPage(1)
+            }}
           >
-            <div className="grid gap-3 px-4 py-3 sm:grid-cols-[minmax(0,1.6fr)_minmax(8rem,1fr)_auto] sm:items-center">
-              <div className="min-w-0">
-                <p className="truncate font-medium text-ink" title={row.sellerSku}>
-                  {row.sellerSku}
-                </p>
-                <p className="mt-0.5 truncate text-xs text-ink-muted">
-                {platformName(row.platform)} · {row.shopId}
-                  {row.masterSku
-                    ? ` · ${vi ? 'Tồn chung' : 'Pooled'} ${row.masterSku}`
-                    : ''}
-                </p>
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs font-medium uppercase tracking-wide text-ink-muted">
-                  {vi ? 'Kệ' : 'Bin'}
-                </p>
-                <p className="truncate text-sm font-medium text-ink" title={binLabel}>
-                  {binLabel}
-                </p>
-              </div>
-              <div className="sm:text-right">
-                <p className="text-xs font-medium uppercase tracking-wide text-ink-muted">
-                  {vi ? 'Tồn' : 'On hand'}
-                </p>
-              <Badge tone={row.quantityOnHand > 0 ? 'success' : 'warning'}>
-                {row.quantityOnHand}
-              </Badge>
-              {typeof row.minQuantity === 'number' ? (
-                <p className="mt-0.5 text-xs text-ink-muted">
-                  {vi ? 'tối thiểu' : 'min'} {row.minQuantity}
-                </p>
-              ) : null}
-              </div>
-            </div>
+            <TabsList variant="segmented" aria-label={vi ? 'Lọc trạng thái tồn' : 'Filter stock status'}>
+              <TabsTrigger value="all">{vi ? 'Tất cả' : 'All'}</TabsTrigger>
+              <TabsTrigger
+                value="low"
+                count={lowCount > 0 ? lowCount : undefined}
+                countTone="warning"
+              >
+                {vi ? 'Cần bổ sung' : 'Low / empty'}
+              </TabsTrigger>
+              <TabsTrigger value="in_stock">{vi ? 'Còn hàng' : 'In stock'}</TabsTrigger>
+            </TabsList>
+          </Tabs>
+        </div>
+        <p className="text-xs text-ink-muted tabular-nums">
+          {vi
+            ? `${filteredRows.length} dòng · Tổng tồn ${totalOnHand}`
+            : `${filteredRows.length} lines · Total ${totalOnHand}`}
+        </p>
+      </div>
 
-            <div className="border-t border-line px-4 py-3">
-              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-                <Tabs
-                  value={action}
-                  onValueChange={(next) =>
-                    setActionById((prev) => ({ ...prev, [row.id]: next as StockActionId }))
-                  }
-                >
-                  <TabsList variant="segmented">
-                    {actions.map((item) => (
-                      <TabsTrigger key={item.id} value={item.id}>
-                        {item.label}
-                      </TabsTrigger>
-                    ))}
-                  </TabsList>
-                </Tabs>
-                <div className="flex items-center gap-3">
-                  <Button variant="ghost" size="sm" onClick={() => void openLedger(row.id)}>
-                    {ledgerId === row.id
-                      ? vi
-                        ? 'Ẩn sổ cái'
-                        : 'Hide ledger'
-                      : vi
-                        ? 'Sổ cái'
-                        : 'Ledger'}
-                  </Button>
-                  {row.quantityOnHand === 0 ? (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="hover:text-danger"
-                      onClick={() => void api.unassignSku(row.id)}
-                    >
-                      {vi ? 'Bỏ gán' : 'Unassign'}
-                    </Button>
-                  ) : null}
-                </div>
-              </div>
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>SKU</TableHead>
+            <TableHead>{vi ? 'Kệ' : 'Bin'}</TableHead>
+            <TableHead numeric>{vi ? 'Tồn' : 'On hand'}</TableHead>
+            <TableHead className="w-44" />
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {filteredRows.length === 0 ? (
+            <TableRow>
+              <TableCell colSpan={4} className="text-xs text-ink-muted">
+                {vi ? 'Không có dòng tồn kho nào khớp.' : 'No matching stock lines.'}
+              </TableCell>
+            </TableRow>
+          ) : (
+            paged.rows.map((row) => {
+              const expanded = expandedId === row.id
+              const minMax = minLevelMax(api, row.binLocationId)
+              const actions = stockActionMeta(vi).filter((item) => item.id !== 'min' || minMax !== null)
+              const rawAction = actionById[row.id] ?? 'receive'
+              const action: StockActionId = actions.some((item) => item.id === rawAction) ? rawAction : 'receive'
+              const active = actions.find((item) => item.id === action)
+              const addQty = qtyById[row.id] ?? 1
+              const counted = countedById[row.id] ?? row.quantityOnHand
+              const delta = counted - row.quantityOnHand
+              const destinations = api.allBins.filter(
+                (bin) => bin.id !== row.binLocationId && bin.isActive,
+              )
+              const binLabel = displayRef(row.binCode, vi ? 'Chưa có mã' : 'No code')
+              const low = isLowStock(row)
+              const sameMaster = row.masterSku && row.masterSku === row.sellerSku
+              const movements = movementsById[row.id] ?? []
+              const ledgerLoading = ledgerLoadingId === row.id
 
-              {active ? (
-                <p className="mt-2 text-xs leading-5 text-ink-muted">{active.hint}</p>
-              ) : null}
-
-              <div className="mt-2">
-                {action === 'receive' ? (
-                  <div className="flex flex-wrap items-start gap-2">
-                <Input
-                      wrapperClassName="w-28"
-                  type="number"
-                  min={1}
-                      label={vi ? 'Số lượng' : 'Quantity'}
-                      hint={`${vi ? 'Sau nhập' : 'After'} ${row.quantityOnHand + (Number.isFinite(addQty) ? addQty : 0)}`}
-                      value={addQty}
-                  onChange={(e) =>
-                    setQtyById((prev) => ({
-                      ...prev,
-                      [row.id]: Number(e.target.value),
-                    }))
-                  }
-                />
-                    <Input
-                      wrapperClassName="w-52"
-                      type="datetime-local"
-                      label={vi ? 'Ngày nhập' : 'Received at'}
-                      value={receivedAtById[row.id] ?? ''}
-                      onChange={(e) =>
-                        setReceivedAtById((prev) => ({ ...prev, [row.id]: e.target.value }))
-                      }
-                    />
-                    <Input
-                      wrapperClassName="w-28"
-                      label={vi ? 'Mã lô' : 'Lot code'}
-                      placeholder={vi ? 'Tự đặt' : 'Auto'}
-                      maxLength={40}
-                      value={lotCodeById[row.id] ?? ''}
-                      onChange={(e) =>
-                        setLotCodeById((prev) => ({ ...prev, [row.id]: e.target.value }))
-                      }
-                    />
-                    <ReasonField
-                      vi={vi}
-                      className="w-56"
-                      label={vi ? 'Lý do nhập không ảnh phiếu' : 'Reason (no slip photo)'}
-                      options={NO_PHOTO_REASONS}
-                      value={noPhotoReasonById[row.id] ?? EMPTY_REASON}
-                      onChange={(next) =>
-                        setNoPhotoReasonById((prev) => ({ ...prev, [row.id]: next }))
-                      }
-                    />
-                <Button
-                      className="mt-6 sm:ml-auto"
-                  disabled={api.mutating || !isReasonComplete(noPhotoReasonById[row.id] ?? EMPTY_REASON)}
-                  onClick={() => void submit(row.id)}
-                >
-                  {vi ? 'Nhập' : 'Add'}
-                </Button>
-                    {!isReasonComplete(noPhotoReasonById[row.id] ?? EMPTY_REASON) ? (
-                      <p role="status" className="w-full text-right text-xs text-ink-muted">
-                        {vi ? 'Chọn lý do để nhập.' : 'Choose a reason to receive.'}
+              return (
+                <Fragment key={row.id}>
+                  <TableRow selected={expanded}>
+                    <TableCell className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-mono text-sm font-medium text-ink">{row.sellerSku}</span>
+                        {row.masterSku ? (
+                          <Badge tone="neutral">
+                            {sameMaster
+                              ? vi
+                                ? 'Tồn chung'
+                                : 'Pooled'
+                              : `${vi ? 'Tồn chung' : 'Pooled'} ${row.masterSku}`}
+                          </Badge>
+                        ) : null}
+                      </div>
+                      <p className="mt-0.5 text-xs text-ink-muted">
+                        {platformName(row.platform)} · {row.shopId}
                       </p>
-                    ) : null}
-              </div>
-                ) : null}
-
-                {action === 'min' && minMax !== null ? (
-                  <MinLevelForm key={`${row.id}:${row.minQuantity ?? ''}`} vi={vi} api={api} row={row} max={minMax} />
-                ) : null}
-
-                {action === 'count' ? (
-                  <div className="flex flex-wrap items-start gap-2">
-                    <Input
-                      wrapperClassName="w-32"
-                      type="number"
-                      min={0}
-                      max={10000}
-                      label={vi ? 'Số đếm' : 'Counted'}
-                      hint={`${vi ? 'Sức chứa' : 'Capacity'}: ${api.allBins.find((bin) => bin.id === row.binLocationId)?.capacity ?? '—'}`}
-                      value={counted}
-                      onChange={(e) =>
-                        setCountedById((prev) => ({
-                          ...prev,
-                          [row.id]: Number(e.target.value),
-                        }))
-                      }
-                    />
-                    <Select
-                      label={vi ? 'Lý do' : 'Reason'}
-                      wrapperClassName="w-36"
-                      value={reasonById[row.id] ?? 'count_correction'}
-                      onChange={(value) =>
-                        setReasonById((prev) => ({ ...prev, [row.id]: value as StockAdjustReason }))
-                      }
-                      options={[
-                        { value: 'count_correction', label: vi ? 'Đếm lại' : 'Recount' },
-                        { value: 'damaged', label: vi ? 'Hư' : 'Damaged' },
-                        { value: 'lost', label: vi ? 'Mất' : 'Lost' },
-                        { value: 'found', label: vi ? 'Tìm thấy' : 'Found' },
-                        { value: 'other', label: vi ? 'Khác' : 'Other' },
-                      ]}
-                    />
-                    <Input
-                      wrapperClassName="min-w-36 flex-1"
-                      label={vi ? 'Ghi chú' : 'Note'}
-                      value={noteById[row.id] ?? ''}
-                      onChange={(e) =>
-                        setNoteById((prev) => ({ ...prev, [row.id]: e.target.value }))
-                      }
-                    />
-                    <span className="mt-8 text-xs tabular-nums text-ink-muted">
-                      {delta > 0 ? '+' : ''}
-                      {Number.isFinite(delta) ? delta : 0}
-                    </span>
-                    <Button
-                      className="mt-6"
-                      variant="secondary"
-                      disabled={api.mutating}
-                      onClick={() =>
-                        void saveCount(row.id, {
-                          counted_quantity: countedById[row.id] ?? row.quantityOnHand,
-                          reason_code: reasonById[row.id] ?? 'count_correction',
-                          note: noteById[row.id]?.trim() || undefined,
-                        })
-                      }
-                    >
-                      {vi ? 'Lưu' : 'Save'}
-                    </Button>
-                  </div>
-                ) : null}
-
-                {action === 'move' ? (
-                  destinations.length === 0 ? (
-                    <p className="text-xs text-ink-muted">
-                      {vi ? 'Không còn ô khác để chuyển.' : 'No other active bin to move to.'}
-                    </p>
-                  ) : (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <BinPick
-                        vi={vi}
-                        bins={destinations}
-                        zones={api.zones}
-                        assignments={api.assignments}
-                        value={transferBinById[row.id] ?? ''}
-                        emptyLabel={vi ? 'Ô đích' : 'Destination bin'}
-                        onChange={(binId) =>
-                          setTransferBinById((prev) => ({ ...prev, [row.id]: binId }))
-                        }
-                      />
-                      <Input
-                        className="w-24"
-                        type="number"
-                        min={1}
-                        aria-label={vi ? 'Số lượng chuyển' : 'Quantity to move'}
-                        value={transferQtyById[row.id] ?? 1}
-                        onChange={(e) =>
-                          setTransferQtyById((prev) => ({
-                            ...prev,
-                            [row.id]: Number(e.target.value),
-                          }))
-                        }
-                      />
-                      <Button
-                        variant="secondary"
-                        disabled={api.mutating || !transferBinById[row.id]}
-                        onClick={() => {
-                          const input = {
-                            to_bin_location_id: transferBinById[row.id] ?? '',
-                            quantity: transferQtyById[row.id] ?? 1,
-                          }
-                          void api.transferStock(row.id, input).catch(async (err: unknown) => {
-                            if (reportPlacementBlock(err, vi, api.setError)) return
-                            if (getApiErrorCode(err) !== 'WH_BIN_OVER_CAPACITY') return
-                            const ok = await confirm({
-  title: vi ? 'Ô vượt sức chứa' : 'Bin over capacity',
-  message: `${formatApiError(err)} ${vi ? 'Vẫn chuyển?' : 'Move anyway?'}`,
-  confirmLabel: vi ? 'Vẫn chuyển' : 'Move anyway',
-  cancelLabel: vi ? 'Hủy' : 'Cancel',
-})
-                            if (ok) void api.transferStock(row.id, { ...input, force: true })
-                          })
-                        }}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      <span className="font-mono text-sm font-medium text-ink">{binLabel}</span>
+                      {typeof row.minQuantity === 'number' ? (
+                        <p className="mt-0.5 text-xs text-ink-muted tabular-nums">
+                          {vi ? 'Tối thiểu' : 'Min'} {row.minQuantity}
+                        </p>
+                      ) : null}
+                    </TableCell>
+                    <TableCell numeric className="whitespace-nowrap">
+                      <Badge
+                        tone={row.quantityOnHand === 0 ? 'danger' : low ? 'warning' : 'success'}
+                        className="tabular-nums"
                       >
-                        {vi ? 'Chuyển' : 'Move'}
-                      </Button>
-                    </div>
-                  )
-                ) : null}
+                        {row.quantityOnHand}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      <div className="flex items-center justify-end gap-1.5">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => openRowAction(row.id, 'ledger')}
+                        >
+                          {vi ? 'Sổ cái' : 'Ledger'}
+                        </Button>
+                        <Button
+                          variant={expanded ? 'primary' : 'secondary'}
+                          size="sm"
+                          aria-expanded={expanded}
+                          onClick={() => toggleRow(row.id)}
+                        >
+                          {expanded ? (vi ? 'Thu gọn' : 'Close') : vi ? 'Thao tác' : 'Actions'}
+                          <ChevronDown
+                            aria-hidden
+                            className={cn('transition-transform', expanded && 'rotate-180')}
+                          />
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
 
-                {action === 'retarget' ? (
-                  destinations.length === 0 ? (
-                    <p className="text-xs text-ink-muted">
-                      {vi ? 'Không còn ô khác để sửa gán.' : 'No other active bin to retarget.'}
-                    </p>
-                  ) : (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <BinPick
-                        vi={vi}
-                        bins={destinations}
-                        zones={api.zones}
-                        assignments={api.assignments}
-                        value={moveBinById[row.id] ?? ''}
-                        emptyLabel={vi ? 'Ô đúng' : 'Correct bin'}
-                        onChange={(binId) =>
-                          setMoveBinById((prev) => ({ ...prev, [row.id]: binId }))
-                        }
-                      />
-                      <Button
-                        variant="secondary"
-                        disabled={api.mutating || !moveBinById[row.id]}
-                        onClick={async () => {
-                          const destId = moveBinById[row.id] ?? ''
-                          const dest = api.allBins.find((bin) => bin.id === destId)
-                          const destHint = binStockHint(destId, api.assignments)
-                          const destLabel = destHint
-                            ? `${dest?.binCode ?? ''} · ${destHint}`
-                            : (dest?.binCode ?? '')
-                          const ok = await confirm({
-                            title: vi ? 'Sửa gán' : 'Retarget assignment',
-                            message: vi
-                              ? `Sửa gán: chuyển cả dòng sang ô ${destLabel}? Hàng còn lại cũng đi theo.`
-                              : `Move the whole assignment to ${destLabel}?`,
-                            confirmLabel: vi ? 'Chuyển cả dòng' : 'Move all',
-                            cancelLabel: vi ? 'Hủy' : 'Cancel',
-                          })
-                          if (!ok) return
-                          const input = { to_bin_location_id: destId }
-                          void api.moveAssignment(row.id, input).catch(async (err: unknown) => {
-                            if (reportPlacementBlock(err, vi, api.setError)) return
-                            if (getApiErrorCode(err) !== 'WH_BIN_OVER_CAPACITY') return
-                            const force = await confirm({
-                              title: vi ? 'Ô vượt sức chứa' : 'Bin over capacity',
-                              message: `${formatApiError(err)} ${vi ? 'Vẫn chuyển?' : 'Move anyway?'}`,
-                              confirmLabel: vi ? 'Vẫn chuyển' : 'Move anyway',
-                              cancelLabel: vi ? 'Hủy' : 'Cancel',
-                            })
-                            if (force) void api.moveAssignment(row.id, { ...input, force: true })
-                          })
-                        }}
-                      >
-                        {vi ? 'Chuyển cả dòng' : 'Move all'}
-                      </Button>
-                    </div>
-                  )
-                ) : null}
-              </div>
+                  {expanded ? (
+                    <TableRow className="hover:bg-surface-alt">
+                      <TableCell colSpan={4} className="bg-surface-alt p-4">
+                        <div className="space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <Tabs
+                              value={action}
+                              onValueChange={(next) => {
+                                const nextAction = next as StockActionId
+                                setActionById((prev) => ({ ...prev, [row.id]: nextAction }))
+                                if (nextAction === 'ledger') void loadLedger(row.id)
+                              }}
+                            >
+                              <TabsList variant="segmented">
+                                {actions.map((item) => (
+                                  <TabsTrigger key={item.id} value={item.id}>
+                                    {item.label}
+                                  </TabsTrigger>
+                                ))}
+                              </TabsList>
+                            </Tabs>
+                            <div className="flex items-center gap-1.5">
+                              {row.quantityOnHand === 0 ? (
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  className="text-danger hover:text-danger"
+                                  disabled={api.mutating}
+                                  onClick={() => void api.unassignSku(row.id)}
+                                >
+                                  {vi ? 'Bỏ gán' : 'Unassign'}
+                                </Button>
+                              ) : null}
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                iconOnly
+                                aria-label={vi ? 'Đóng khung thao tác' : 'Close actions'}
+                                onClick={() => setExpandedId(null)}
+                              >
+                                <X aria-hidden />
+                              </Button>
+                            </div>
+                          </div>
 
-              {ledgerId === row.id ? (
-                <ul className="mt-3 divide-y divide-line rounded-lg border border-line text-xs">
-                  {movements.length === 0 ? (
-                    <li className="px-3 py-2 text-ink-muted">
-                      {vi ? 'Chưa có dòng sổ.' : 'No movements yet.'}
-                    </li>
-                  ) : (
-                    movements.map((move) => (
-                      <li
-                        key={move.id}
-                        className="flex items-baseline justify-between gap-3 px-3 py-2"
-                      >
-                        <span className="min-w-0 text-ink">
-                          {move.type}
-                          {move.refType === 'sku_merge' || move.type === 'sku_merge'
-                            ? vi
-                              ? ' · Gộp tồn'
-                              : ' · Stock merge'
-                            : ''}
-                          {move.masterSku ? ` · ${move.masterSku}` : ''}
-                        </span>
-                        <span className="shrink-0 tabular-nums text-ink-muted">
-                          {move.delta > 0 ? '+' : ''}
-                          {move.delta}
-                          <span className="ml-2">
-                            {move.quantityBefore}→{move.quantityAfter}
-                          </span>
-                        </span>
-                      </li>
-                    ))
-                  )}
-                </ul>
-              ) : null}
-            </div>
-          </article>
-        )
-      })}
+                          {active ? (
+                            <p className="text-xs leading-5 text-ink-muted">{active.hint}</p>
+                          ) : null}
+
+                          {action === 'receive' ? (
+                            <div className="space-y-3">
+                              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                                <Input
+                                  type="number"
+                                  min={1}
+                                  label={vi ? 'Số lượng' : 'Quantity'}
+                                  value={addQty}
+                                  onChange={(e) =>
+                                    setQtyById((prev) => ({
+                                      ...prev,
+                                      [row.id]: Number(e.target.value),
+                                    }))
+                                  }
+                                />
+                                <Input
+                                  type="datetime-local"
+                                  label={vi ? 'Ngày nhập' : 'Received at'}
+                                  value={receivedAtById[row.id] ?? ''}
+                                  onChange={(e) =>
+                                    setReceivedAtById((prev) => ({ ...prev, [row.id]: e.target.value }))
+                                  }
+                                />
+                                <Input
+                                  label={vi ? 'Mã lô' : 'Lot code'}
+                                  placeholder={vi ? 'Tự đặt' : 'Auto'}
+                                  maxLength={40}
+                                  value={lotCodeById[row.id] ?? ''}
+                                  onChange={(e) =>
+                                    setLotCodeById((prev) => ({ ...prev, [row.id]: e.target.value }))
+                                  }
+                                />
+                                <ReasonField
+                                  vi={vi}
+                                  label={vi ? 'Lý do nhập không ảnh phiếu' : 'Reason (no slip photo)'}
+                                  options={NO_PHOTO_REASONS}
+                                  value={noPhotoReasonById[row.id] ?? EMPTY_REASON}
+                                  onChange={(next) =>
+                                    setNoPhotoReasonById((prev) => ({ ...prev, [row.id]: next }))
+                                  }
+                                />
+                              </div>
+                              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
+                                <p className="text-xs text-ink-muted tabular-nums">
+                                  {vi ? 'Tồn sau nhập' : 'After receive'}:{' '}
+                                  <strong className="text-ink">
+                                    {row.quantityOnHand + (Number.isFinite(addQty) ? addQty : 0)}
+                                  </strong>
+                                  {!isReasonComplete(noPhotoReasonById[row.id] ?? EMPTY_REASON)
+                                    ? ` · ${vi ? 'Chọn lý do để nhập.' : 'Choose a reason to receive.'}`
+                                    : ''}
+                                </p>
+                                <Button
+                                  disabled={
+                                    api.mutating ||
+                                    !isReasonComplete(noPhotoReasonById[row.id] ?? EMPTY_REASON)
+                                  }
+                                  onClick={() => void submit(row.id)}
+                                >
+                                  {vi ? 'Nhập hàng' : 'Receive'}
+                                </Button>
+                              </div>
+                            </div>
+                          ) : null}
+
+                          {action === 'min' && minMax !== null ? (
+                            <MinLevelForm
+                              key={`${row.id}:${row.minQuantity ?? ''}`}
+                              vi={vi}
+                              api={api}
+                              row={row}
+                              max={minMax}
+                            />
+                          ) : null}
+
+                          {action === 'count' ? (
+                            <div className="space-y-3">
+                              <div className="grid items-end gap-3 sm:grid-cols-[8rem_10rem_minmax(0,1fr)]">
+                                <Input
+                                  type="number"
+                                  min={0}
+                                  max={10000}
+                                  label={vi ? 'Số đếm' : 'Counted'}
+                                  value={counted}
+                                  onChange={(e) =>
+                                    setCountedById((prev) => ({
+                                      ...prev,
+                                      [row.id]: Number(e.target.value),
+                                    }))
+                                  }
+                                />
+                                <Select
+                                  label={vi ? 'Lý do' : 'Reason'}
+                                  value={reasonById[row.id] ?? 'count_correction'}
+                                  onChange={(value) =>
+                                    setReasonById((prev) => ({
+                                      ...prev,
+                                      [row.id]: value as StockAdjustReason,
+                                    }))
+                                  }
+                                  options={[
+                                    { value: 'count_correction', label: vi ? 'Đếm lại' : 'Recount' },
+                                    { value: 'damaged', label: vi ? 'Hư' : 'Damaged' },
+                                    { value: 'lost', label: vi ? 'Mất' : 'Lost' },
+                                    { value: 'found', label: vi ? 'Tìm thấy' : 'Found' },
+                                    { value: 'other', label: vi ? 'Khác' : 'Other' },
+                                  ]}
+                                />
+                                <Input
+                                  label={vi ? 'Ghi chú' : 'Note'}
+                                  placeholder={vi ? 'Ghi chú kiểm kê (tuỳ chọn)' : 'Optional note'}
+                                  value={noteById[row.id] ?? ''}
+                                  onChange={(e) =>
+                                    setNoteById((prev) => ({ ...prev, [row.id]: e.target.value }))
+                                  }
+                                />
+                              </div>
+                              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
+                                <p className="text-xs text-ink-muted tabular-nums">
+                                  {vi ? 'Chênh lệch' : 'Difference'}:{' '}
+                                  <strong className="text-ink">
+                                    {delta > 0 ? '+' : ''}
+                                    {Number.isFinite(delta) ? delta : 0}
+                                  </strong>
+                                  {' · '}
+                                  {vi ? 'Sức chứa ô' : 'Bin capacity'}:{' '}
+                                  {api.allBins.find((bin) => bin.id === row.binLocationId)?.capacity ?? '—'}
+                                </p>
+                                <Button
+                                  variant="secondary"
+                                  disabled={api.mutating}
+                                  onClick={() =>
+                                    void saveCount(row.id, {
+                                      counted_quantity: countedById[row.id] ?? row.quantityOnHand,
+                                      reason_code: reasonById[row.id] ?? 'count_correction',
+                                      note: noteById[row.id]?.trim() || undefined,
+                                    })
+                                  }
+                                >
+                                  {vi ? 'Lưu kiểm kê' : 'Save count'}
+                                </Button>
+                              </div>
+                            </div>
+                          ) : null}
+
+                          {action === 'move' ? (
+                            destinations.length === 0 ? (
+                              <p className="text-xs text-ink-muted">
+                                {vi ? 'Không còn ô khác để chuyển.' : 'No other active bin to move to.'}
+                              </p>
+                            ) : (
+                              <div className="flex flex-wrap items-end gap-2.5">
+                                <BinPick
+                                  vi={vi}
+                                  bins={destinations}
+                                  zones={api.zones}
+                                  assignments={api.assignments}
+                                  value={transferBinById[row.id] ?? ''}
+                                  emptyLabel={vi ? 'Ô đích' : 'Destination bin'}
+                                  onChange={(binId) =>
+                                    setTransferBinById((prev) => ({ ...prev, [row.id]: binId }))
+                                  }
+                                />
+                                <Input
+                                  wrapperClassName="w-28"
+                                  type="number"
+                                  min={1}
+                                  label={vi ? 'Số lượng' : 'Quantity'}
+                                  value={transferQtyById[row.id] ?? 1}
+                                  onChange={(e) =>
+                                    setTransferQtyById((prev) => ({
+                                      ...prev,
+                                      [row.id]: Number(e.target.value),
+                                    }))
+                                  }
+                                />
+                                <Button
+                                  variant="secondary"
+                                  disabled={api.mutating || !transferBinById[row.id]}
+                                  onClick={() => {
+                                    const input = {
+                                      to_bin_location_id: transferBinById[row.id] ?? '',
+                                      quantity: transferQtyById[row.id] ?? 1,
+                                    }
+                                    void api.transferStock(row.id, input).catch(async (err: unknown) => {
+                                      if (reportPlacementBlock(err, vi, api.setError)) return
+                                      if (getApiErrorCode(err) !== 'WH_BIN_OVER_CAPACITY') return
+                                      const ok = await confirm({
+                                        title: vi ? 'Ô vượt sức chứa' : 'Bin over capacity',
+                                        message: `${formatApiError(err)} ${vi ? 'Vẫn chuyển?' : 'Move anyway?'}`,
+                                        confirmLabel: vi ? 'Vẫn chuyển' : 'Move anyway',
+                                        cancelLabel: vi ? 'Hủy' : 'Cancel',
+                                      })
+                                      if (ok) void api.transferStock(row.id, { ...input, force: true })
+                                    })
+                                  }}
+                                >
+                                  {vi ? 'Chuyển' : 'Move'}
+                                </Button>
+                              </div>
+                            )
+                          ) : null}
+
+                          {action === 'retarget' ? (
+                            destinations.length === 0 ? (
+                              <p className="text-xs text-ink-muted">
+                                {vi ? 'Không còn ô khác để sửa gán.' : 'No other active bin to retarget.'}
+                              </p>
+                            ) : (
+                              <div className="flex flex-wrap items-end gap-2.5">
+                                <BinPick
+                                  vi={vi}
+                                  bins={destinations}
+                                  zones={api.zones}
+                                  assignments={api.assignments}
+                                  value={moveBinById[row.id] ?? ''}
+                                  emptyLabel={vi ? 'Ô đúng' : 'Correct bin'}
+                                  onChange={(binId) =>
+                                    setMoveBinById((prev) => ({ ...prev, [row.id]: binId }))
+                                  }
+                                />
+                                <Button
+                                  variant="secondary"
+                                  disabled={api.mutating || !moveBinById[row.id]}
+                                  onClick={async () => {
+                                    const destId = moveBinById[row.id] ?? ''
+                                    const dest = api.allBins.find((bin) => bin.id === destId)
+                                    const destHint = binStockHint(destId, api.assignments)
+                                    const destLabel = destHint
+                                      ? `${dest?.binCode ?? ''} · ${destHint}`
+                                      : (dest?.binCode ?? '')
+                                    const ok = await confirm({
+                                      title: vi ? 'Sửa gán' : 'Retarget assignment',
+                                      message: vi
+                                        ? `Sửa gán: chuyển cả dòng sang ô ${destLabel}? Hàng còn lại cũng đi theo.`
+                                        : `Move the whole assignment to ${destLabel}?`,
+                                      confirmLabel: vi ? 'Chuyển cả dòng' : 'Move all',
+                                      cancelLabel: vi ? 'Hủy' : 'Cancel',
+                                    })
+                                    if (!ok) return
+                                    const input = { to_bin_location_id: destId }
+                                    void api.moveAssignment(row.id, input).catch(async (err: unknown) => {
+                                      if (reportPlacementBlock(err, vi, api.setError)) return
+                                      if (getApiErrorCode(err) !== 'WH_BIN_OVER_CAPACITY') return
+                                      const force = await confirm({
+                                        title: vi ? 'Ô vượt sức chứa' : 'Bin over capacity',
+                                        message: `${formatApiError(err)} ${vi ? 'Vẫn chuyển?' : 'Move anyway?'}`,
+                                        confirmLabel: vi ? 'Vẫn chuyển' : 'Move anyway',
+                                        cancelLabel: vi ? 'Hủy' : 'Cancel',
+                                      })
+                                      if (force) void api.moveAssignment(row.id, { ...input, force: true })
+                                    })
+                                  }}
+                                >
+                                  {vi ? 'Chuyển cả dòng' : 'Move all'}
+                                </Button>
+                              </div>
+                            )
+                          ) : null}
+
+                          {action === 'ledger' ? (
+                            ledgerLoading ? (
+                              <LoadingSkeleton label={vi ? 'Đang tải sổ cái…' : 'Loading ledger…'} rows={3} />
+                            ) : movements.length === 0 ? (
+                              <p className="rounded-md border border-line bg-surface px-3 py-2 text-xs text-ink-muted">
+                                {vi ? 'Chưa có biến động tồn kho nào.' : 'No movements yet.'}
+                              </p>
+                            ) : (
+                              <ul className="divide-y divide-line rounded-lg border border-line bg-surface text-xs">
+                                {movements.map((move) => (
+                                  <li
+                                    key={move.id}
+                                    className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-3 py-2"
+                                  >
+                                    <div className="min-w-0">
+                                      <span className="font-medium text-ink">
+                                        {stockMovementLabel(move.type, vi)}
+                                      </span>
+                                      {move.refType === 'sku_merge' && move.type !== 'sku_merge'
+                                        ? vi
+                                          ? ' · Gộp tồn'
+                                          : ' · Stock merge'
+                                        : ''}
+                                      {move.masterSku ? (
+                                        <span className="ml-1.5 font-mono text-ink-muted">
+                                          {move.masterSku}
+                                        </span>
+                                      ) : null}
+                                      {move.note ? (
+                                        <span className="ml-1.5 text-ink-muted">· {move.note}</span>
+                                      ) : null}
+                                      {move.createdAt ? (
+                                        <span className="ml-2 text-ink-tertiary tabular-nums">
+                                          {formatMovementTime(move.createdAt, vi)}
+                                        </span>
+                                      ) : null}
+                                    </div>
+                                    <span className="shrink-0 tabular-nums">
+                                      <strong
+                                        className={
+                                          move.delta > 0
+                                            ? 'text-success'
+                                            : move.delta < 0
+                                              ? 'text-danger'
+                                              : 'text-ink-muted'
+                                        }
+                                      >
+                                        {move.delta > 0 ? '+' : ''}
+                                        {move.delta}
+                                      </strong>
+                                      <span className="ml-2 text-ink-muted">
+                                        {move.quantityBefore} → {move.quantityAfter}
+                                      </span>
+                                    </span>
+                                  </li>
+                                ))}
+                              </ul>
+                            )
+                          ) : null}
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ) : null}
+                </Fragment>
+              )
+            })
+          )}
+        </TableBody>
+      </Table>
+
+      {filteredRows.length > STOCK_PAGE_SIZE ? (
+        <Pagination
+          rangeStart={paged.start + 1}
+          rangeEnd={paged.end}
+          total={filteredRows.length}
+          page={paged.current}
+          totalPages={paged.totalPages}
+          onPageChange={(next) => {
+            setPage(next)
+            setExpandedId(null)
+          }}
+          locale={vi ? 'vi' : 'en'}
+        />
+      ) : null}
+
       {confirmDialog}
     </div>
   )

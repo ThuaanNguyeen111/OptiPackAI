@@ -203,6 +203,19 @@ export function unscanParcelItem(
   })
 }
 
+/** AOFP-474 — ghi nhận đã in phiếu đơn hàng của 1 kiện (bỏ trống = mọi kiện chờ niêm phong). */
+export function markSlipsPrinted(groupId: string, expectedVersion: number, parcelNo?: number): Promise<PackingPlan> {
+  return readPlan(groupId, '/slips-printed', {
+    expected_version: expectedVersion,
+    ...(parcelNo !== undefined ? { parcel_no: parcelNo } : {}),
+  })
+}
+
+/** AOFP-474 — đường dẫn PDF phiếu đơn hàng của 1 kiện (mỗi đơn trong kiện 1 tờ). */
+export function parcelSlipPath(groupId: string, parcelNo: number): string {
+  return `/documents/packing-slip/${encodeURIComponent(groupId)}?parcel=${String(parcelNo)}`
+}
+
 export function sealParcel(
   groupId: string,
   parcelNo: number,
@@ -490,4 +503,75 @@ export async function getPackingFeedback(range?: { from?: string; to?: string })
     { auth: true },
   )
   return res.report
+}
+
+export type GuideFeedbackTopic = 'wrong_step' | 'unclear' | 'missing_step' | 'too_long' | 'box_choice' | 'other'
+
+export type GuideFeedbackItem = {
+  id: string
+  orderGroupId: string
+  parcelNo: number
+  topic: GuideFeedbackTopic
+  comment: string
+  /** null = góp ý chọn thùng gửi khi kiện chưa có hướng dẫn. */
+  guideSource: 'ai' | 'template' | null
+  aiModel: string | null
+  guideSummary: string
+  stepCount: number
+  boxCode: string | null
+  steps: { step: number; instruction: string; tip: string | null }[]
+  submittedByEmail: string
+  createdAt: string | null
+  reviewedAt: string | null
+  /** AOFP-490 — loại sản phẩm trong kiện; luật thùng áp cho kiện cùng tập loại này. */
+  productTypes: string[]
+  suggestedBoxCode: string | null
+  /** null = chưa duyệt; chỉ 'approved' mới được AI dùng. */
+  decision: 'approved' | 'rejected' | null
+  /** Lưu ý gửi kèm prompt viết hướng dẫn (góp ý đã duyệt, không phải chọn thùng). */
+  aiNote: string | null
+  /** Luật ưu tiên thùng đang bật (góp ý chọn thùng đã duyệt). */
+  ruleActive: boolean
+}
+
+/** Nhân viên đóng gói góp ý cho 1 kiện; `box_choice` kèm mã thùng thấy hợp hơn (AOFP-490). */
+export async function sendGuideFeedback(
+  groupId: string,
+  parcelNo: number,
+  input: { topic: GuideFeedbackTopic; comment: string; suggestedBoxCode?: string },
+): Promise<void> {
+  await apiRequest(groupPath(groupId, `/parcels/${String(parcelNo)}/guide/feedback`), {
+    method: 'POST',
+    auth: true,
+    body: {
+      topic: input.topic,
+      comment: input.comment.trim(),
+      ...(input.topic === 'box_choice' && input.suggestedBoxCode ? { suggested_box_code: input.suggestedBoxCode } : {}),
+    },
+  })
+}
+
+/** Admin / Chủ shop: góp ý về hướng dẫn AI (mới nhất trước). */
+export async function listGuideFeedback(
+  opts: { unreviewed?: boolean; limit?: number } = {},
+): Promise<{ items: GuideFeedbackItem[]; unreviewed: number }> {
+  const params = new URLSearchParams()
+  if (opts.unreviewed) params.set('unreviewed', 'true')
+  if (opts.limit) params.set('limit', String(opts.limit))
+  const query = params.toString()
+  return apiRequest(`/packing/guide-feedback${query ? `?${query}` : ''}`, { auth: true })
+}
+
+/** AOFP-490 — Admin duyệt / từ chối; `note` = lưu ý cho AI (bỏ trống = dùng nội dung góp ý). */
+export async function decideGuideFeedback(id: string, decision: 'approved' | 'rejected', note?: string): Promise<void> {
+  await apiRequest(`/packing/guide-feedback/${id}/review`, {
+    method: 'POST',
+    auth: true,
+    body: { decision, ...(note?.trim() ? { note: note.trim() } : {}) },
+  })
+}
+
+/** AOFP-490 — tắt / bật lại luật ưu tiên thùng của góp ý chọn thùng đã duyệt. */
+export async function setGuideFeedbackRule(id: string, active: boolean): Promise<void> {
+  await apiRequest(`/packing/guide-feedback/${id}/rule`, { method: 'POST', auth: true, body: { active } })
 }

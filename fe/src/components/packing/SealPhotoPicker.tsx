@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react'
-import { Camera, ImagePlus, X } from 'lucide-react'
+import { Camera, ImagePlus } from 'lucide-react'
 import { uploadProofPhotos } from '../../api/proof-photos.api'
 import { formatApiError } from '../../lib/api'
-import { PhotoThumbs } from '../ui/PhotoThumbs'
+import { cloudinaryThumb } from '../../lib/cloudinary-thumb'
+import { RemovablePhoto } from '../ui/RemovablePhoto'
 import { Button } from '../ui/Button'
 import { CameraCapture } from '../proof/CameraCapture'
 import { canUseCamera } from '../proof/camera'
@@ -106,18 +107,22 @@ export function SealPhotoPicker({
         ) : null}
       </div>
       {value.length > 0 ? (
-        <div className="flex items-start gap-1">
-          <PhotoThumbs urls={value} alt={vi ? 'Ảnh kiện' : 'Parcel photo'} size="h-14 w-14" />
-          <Button
-            variant="ghost"
-            size="sm"
-            iconOnly
-            aria-label={vi ? 'Bỏ ảnh vừa chụp' : 'Remove photos'}
-            disabled={disabled || busy}
-            onClick={() => onChange([])}
-          >
-            <X />
-          </Button>
+        <div className="flex flex-wrap gap-2 pt-2">
+          {value.map((url, i) => (
+            <RemovablePhoto
+              key={url}
+              src={cloudinaryThumb(url)}
+              href={url}
+              alt={`${vi ? 'Ảnh kiện' : 'Parcel photo'} ${String(i + 1)}`}
+              imgClassName="size-14 rounded-md object-cover"
+              disabled={disabled || busy}
+              removeLabel={vi ? `Bỏ ảnh ${String(i + 1)}` : `Remove photo ${String(i + 1)}`}
+              onRemove={() => {
+                valueRef.current = value.filter((_, j) => j !== i)
+                onChange(valueRef.current)
+              }}
+            />
+          ))}
         </div>
       ) : null}
       {problem ? (

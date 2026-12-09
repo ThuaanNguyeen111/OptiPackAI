@@ -16,6 +16,7 @@ export interface ActivityEntry {
   skus?: string[];
   quantity?: number | null;
   note?: string | null;
+  photoUrls?: string[];
   occurredAt?: Date;
 }
 
@@ -47,6 +48,7 @@ export async function recordActivity(
     skus: entry.skus ?? [],
     quantity: entry.quantity ?? null,
     note: entry.note ?? null,
+    photo_urls: entry.photoUrls ?? [],
   };
   if (session) {
     await model.create([doc], { session });

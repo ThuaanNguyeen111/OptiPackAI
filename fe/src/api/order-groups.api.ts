@@ -10,6 +10,7 @@ import type {
   PackingBlocked,
   PickItemInput,
   PickItemResult,
+  ReportDamagedInput,
   ReportMissingInput,
   SetPriorityInput,
   StockAvailability,
@@ -311,6 +312,111 @@ export async function getShortageCount(): Promise<number | null> {
   return typeof count === 'number' && Number.isInteger(count) && count >= 0 ? count : null
 }
 
+export type IncidentSummary = {
+  /** Sự cố CHƯA giải quyết: thiếu hàng chờ quyết định + hàng hỏng chưa lấy xong món thay. */
+  count: number
+  openMissing: number
+  openDamaged: number
+  /** Nhóm có báo hỏng mà món thay chưa lấy xong. */
+  openDamagedGroupIds: string[]
+}
+
+export async function getIncidentSummary(): Promise<IncidentSummary | null> {
+  const raw = asRecord(await apiRequest<unknown>('/order-groups/incident-count', { auth: true }))
+  const int = (v: unknown): number | null => (typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : null)
+  const count = int(raw?.count)
+  if (count === null) return null
+  return {
+    count,
+    openMissing: int(raw?.openMissing) ?? 0,
+    openDamaged: int(raw?.openDamaged) ?? 0,
+    openDamagedGroupIds: Array.isArray(raw?.openDamagedGroupIds)
+      ? raw.openDamagedGroupIds.filter((id): id is string => typeof id === 'string')
+      : [],
+  }
+}
+
+/** Một sự cố lấy hàng chưa giải quyết: bước gặp phải, người đang thực hiện, người báo, ảnh bằng chứng. */
+export type OpenIncident = {
+  groupId: string
+  groupCode: string | null
+  kind: 'missing' | 'damaged'
+  step: string
+  stepLabel: string
+  assigneeId: string | null
+  assigneeName: string | null
+  /** Ai cần hành động tiếp: nhân viên đóng gói / Admin quyết định, hay nhân viên lấy hàng lấy món thay. */
+  waitingOn: 'packaging_or_admin' | 'picker'
+  detail: string
+  note: string | null
+  reporterName: string | null
+  reportedAt: string | null
+  /** Ảnh của mọi lần báo (tối đa 9). */
+  photoUrls: string[]
+  /** Hàng hỏng: từng lần báo trong sự cố — báo thêm món vẫn nằm chung một sự cố. */
+  reports: IncidentReportEntry[]
+  /** Thời điểm lần báo đầu tiên (mốc bắt đầu lịch sử xử lý). */
+  startedAt: string | null
+}
+
+export type IncidentReportEntry = {
+  detail: string
+  reporterName: string | null
+  at: string
+  photoUrls: string[]
+}
+
+/** GET /order-groups/incidents/open — chỉ Admin và Chủ cửa hàng (vai trò khác bị 403). */
+export async function listOpenIncidents(): Promise<OpenIncident[]> {
+  const raw = asRecord(await apiRequest<unknown>('/order-groups/incidents/open', { auth: true }))
+  const rows = Array.isArray(raw?.items) ? raw.items : []
+  const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : null)
+  return rows.flatMap((row): OpenIncident[] => {
+    const r = asRecord(row)
+    const groupId = str(r?.groupId)
+    const kind = r?.kind === 'missing' || r?.kind === 'damaged' ? r.kind : null
+    if (!r || !groupId || !kind) return []
+    return [
+      {
+        groupId,
+        groupCode: str(r.groupCode),
+        kind,
+        step: str(r.step) ?? '',
+        stepLabel: str(r.stepLabel) ?? str(r.step) ?? '',
+        assigneeId: str(r.assigneeId),
+        assigneeName: str(r.assigneeName),
+        waitingOn: r.waitingOn === 'picker' ? 'picker' : 'packaging_or_admin',
+        detail: str(r.detail) ?? '',
+        note: str(r.note),
+        reporterName: str(r.reporterName),
+        reportedAt: str(r.reportedAt),
+        photoUrls: Array.isArray(r.photoUrls) ? r.photoUrls.filter((u): u is string => typeof u === 'string') : [],
+        reports: Array.isArray(r.reports)
+          ? r.reports.flatMap((entry): IncidentReportEntry[] => {
+              const e = asRecord(entry)
+              const at = str(e?.at)
+              if (!e || !at) return []
+              return [
+                {
+                  detail: str(e.detail) ?? '',
+                  reporterName: str(e.reporterName),
+                  at,
+                  photoUrls: Array.isArray(e.photoUrls) ? e.photoUrls.filter((u): u is string => typeof u === 'string') : [],
+                },
+              ]
+            })
+          : [],
+        startedAt: str(r.startedAt),
+      },
+    ]
+  })
+}
+
+/** Số sự cố chưa giải quyết, cho số đếm trên menu Sự cố. */
+export async function getIncidentCount(): Promise<number | null> {
+  return (await getIncidentSummary())?.count ?? null
+}
+
 export async function listOrderGroups(
   params: ListOrderGroupsParams = {},
   /** (13/11/2026) Huỷ khi đổi bộ lọc. */
@@ -449,6 +555,33 @@ export async function reportMissingOrderGroupItem(
   )
 }
 
+export async function reportDamagedOrderGroupItem(
+  id: string,
+  input: ReportDamagedInput,
+): Promise<OrderGroup> {
+  return requireOrderGroup(
+    await apiRequest<unknown>(
+      `/order-groups/${encodeURIComponent(id)}/fulfillment/report-damaged`,
+      {
+        method: 'POST',
+        body: {
+          items: input.items.map((item) => ({
+            sku: item.sku,
+            quantity: item.quantity,
+            already_scanned: item.already_scanned,
+            photo_urls: item.photo_urls,
+            ...(item.bin_location_id ? { bin_location_id: item.bin_location_id } : {}),
+          })),
+          warehouse_id: input.warehouse_id,
+          expected_version: input.expected_version,
+          ...(input.note ? { note: input.note } : {}),
+        },
+        auth: true,
+      },
+    ),
+  )
+}
+
 async function postFulfillmentTransition(
   id: string,
   action: 'pick' | 'return',
@@ -517,6 +650,17 @@ export async function decidePartialOrderGroup(
         auth: true,
       },
     ),
+  )
+}
+
+/** Nhân viên lấy hàng xử lý sự cố thiếu hàng: nhóm về lại "đang lấy hàng" để lấy bổ sung (mỗi lần quét bổ sung trừ thêm tồn kho). */
+export async function resumeMissingOrderGroup(id: string, expectedVersion: number): Promise<OrderGroup> {
+  return requireOrderGroup(
+    await apiRequest<unknown>(`/order-groups/${encodeURIComponent(id)}/fulfillment/resume-missing`, {
+      method: 'POST',
+      body: { expected_version: expectedVersion },
+      auth: true,
+    }),
   )
 }
 

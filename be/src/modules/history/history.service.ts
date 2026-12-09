@@ -72,6 +72,8 @@ interface Ctx {
   categories: Set<ActivityCategory>;
   actorId: string | null;
   sku: RegExp | null;
+  /** Chỉ lấy các mốc trong sổ hoạt động có đúng mã hành động (VD order_group.damage_reported). */
+  actions: string[] | null;
   /** null = không lọc theo đơn. */
   groupIds: Types.ObjectId[] | null;
   /** Phiếu trả hàng của các nhóm (để lọc sổ cái/vật liệu theo đơn). */
@@ -171,6 +173,7 @@ export class HistoryService {
       categories: new Set(ACTIVITY_CATEGORIES.filter((c) => c !== 'auth')),
       actorId: null,
       sku: null,
+      actions: null,
       groupIds,
       returnIds: returns.map((r) => r._id),
       timeline: true,
@@ -230,6 +233,7 @@ export class HistoryService {
       categories,
       actorId: query.mine === 'true' ? user.userId : (query.actor_id ?? null),
       sku: query.sku?.trim() ? new RegExp(`^${escapeRegex(query.sku.trim())}$`, 'i') : null,
+      actions: query.action ? query.action.split(',') : null,
       groupIds,
       returnIds,
       timeline: false,
@@ -252,6 +256,8 @@ export class HistoryService {
       { name: 'packaging_movements', on: has('packaging_materials'), fetch: () => this.fromPackaging(ctx), count: () => this.countOf(this.packagingModel, this.packagingFilter(ctx)) },
       { name: 'login_audit_logs', on: has('auth'), fetch: () => this.fromLogins(ctx), count: () => this.countOf(this.loginModel, this.loginFilter(ctx)) },
     ];
+    // Lọc theo mã hành động: chỉ sổ hoạt động có mã này, các nguồn khác bỏ qua.
+    if (ctx.actions) return all.filter((s) => s.name === 'activity_logs');
     return all.filter((s) => s.on);
   }
 
@@ -304,6 +310,7 @@ export class HistoryService {
     if (ctx.actorId) filter.actor_id = ctx.actorId;
     if (ctx.groupIds) filter.order_group_id = { $in: ctx.groupIds };
     if (ctx.sku) filter.skus = ctx.sku;
+    if (ctx.actions) filter.action = { $in: ctx.actions };
     return filter;
   }
 
@@ -447,7 +454,10 @@ export class HistoryService {
 
   private async fromActivity(ctx: Ctx): Promise<RawItem[]> {
     const rows = await this.activityModel.find(this.activityFilter(ctx)).sort({ occurred_at: -1 }).limit(ctx.limit).lean();
-    return rows.map((r) => ({
+    return rows.map((r) => {
+      // Bản ghi cũ (trước khi có cột ảnh) không có trường này dù kiểu khai là mảng.
+      const photos = r.photo_urls as string[] | undefined;
+      return {
       id: `act:${String(r._id)}`,
       occurredAt: r.occurred_at,
       category: r.category,
@@ -461,7 +471,9 @@ export class HistoryService {
       fromStatus: r.from_status,
       toStatus: r.to_status,
       details: { note: r.note },
-    }));
+      ...(photos?.length ? { photoUrls: photos } : {}),
+    };
+    });
   }
 
   private async fromMovements(ctx: Ctx): Promise<RawItem[]> {

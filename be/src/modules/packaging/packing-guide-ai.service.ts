@@ -52,6 +52,8 @@ export interface PackingGuideInput {
   examples?: GuideExample[];
   /** (09/11/2026) Phần văn phong của system prompt (từ packing_settings); bỏ qua = mặc định. */
   style_prompt?: string;
+  /** AOFP-490 — lưu ý từ góp ý của nhân viên đã được Admin duyệt; bỏ qua = không có. */
+  staff_notes?: string[];
 }
 
 /** Trần số ví dụ gửi kèm — giữ prompt ngắn (tốc độ + hạn token bậc miễn phí). */
@@ -90,9 +92,23 @@ export const DEFAULT_GUIDE_STYLE_PROMPT = [
 export const GUIDE_PROMPT_CORE_TAIL =
   'Chỉ trả về JSON dạng {"summary": string, "steps": [{"step": number, "instruction": string, "tip": string}]}, không kèm chữ nào khác.';
 
-/** System prompt gửi model = lõi + văn phong + khuôn JSON. */
-export function buildGuideSystemPrompt(style: string = DEFAULT_GUIDE_STYLE_PROMPT): string {
-  return [GUIDE_PROMPT_CORE_HEAD, style, GUIDE_PROMPT_CORE_TAIL].join('\n');
+/** System prompt gửi model = lõi + văn phong + lưu ý đã duyệt + khuôn JSON. */
+export function buildGuideSystemPrompt(style: string = DEFAULT_GUIDE_STYLE_PROMPT, notes: string[] = []): string {
+  const section = guideNotesSection(notes);
+  return [GUIDE_PROMPT_CORE_HEAD, style, ...(section ? [section] : []), GUIDE_PROMPT_CORE_TAIL].join('\n');
+}
+
+/**
+ * AOFP-490 — lưu ý nhân viên đã được Admin duyệt. Đứng SAU văn phong, TRƯỚC khuôn JSON, và nói rõ chỉ áp dụng cho
+ * cách diễn đạt: lõi (số bước, thứ tự, SKU, thùng) vẫn thắng — parseGuide() còn kiểm lại đầu ra.
+ */
+export function guideNotesSection(notes: string[]): string | null {
+  const lines = notes.map((n) => n.replace(/\s+/g, ' ').trim()).filter((n) => n !== '');
+  if (lines.length === 0) return null;
+  return [
+    'Lưu ý từ nhân viên kho đã được quản trị viên duyệt — áp dụng khi diễn đạt nếu hợp với kiện này; không đổi thùng, số bước, thứ tự, vị trí hay món:',
+    ...lines.map((n) => `- ${n}`),
+  ].join('\n');
 }
 
 // Không dùng kiểu hợp (string|null) để tương thích nhiều model;
@@ -155,7 +171,7 @@ export class PackingGuideAiService {
   async writeGuide(input: PackingGuideInput): Promise<PackingGuideResult> {
     const started = Date.now();
     const examples = (input.examples ?? []).slice(0, MAX_GUIDE_EXAMPLES);
-    const systemPrompt = buildGuideSystemPrompt(input.style_prompt);
+    const systemPrompt = buildGuideSystemPrompt(input.style_prompt, input.staff_notes);
     const userPayload = payloadOf(
       { code: input.box.code, name: input.box.name, inner_mm: input.box.inner },
       input.fill_ratio,

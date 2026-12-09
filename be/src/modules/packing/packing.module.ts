@@ -35,6 +35,8 @@ import { PackingGuideMemoryService } from './packing-guide-memory.service';
 import {
   PackingGuideExample,
   PackingGuideExampleSchema,
+  PackingGuideFeedback,
+  PackingGuideFeedbackSchema,
   PackingGuideLog,
   PackingGuideLogSchema,
 } from './schemas/packing-guide-memory.schema';
@@ -62,6 +64,7 @@ import {
       // (05/11/2026) nhật ký dữ liệu gửi AI (TTL 30 ngày) + ví dụ mẫu đã chấm tốt.
       { name: PackingGuideLog.name, schema: PackingGuideLogSchema },
       { name: PackingGuideExample.name, schema: PackingGuideExampleSchema },
+      { name: PackingGuideFeedback.name, schema: PackingGuideFeedbackSchema },
       // AOFP-332 — chỉ đọc danh sách kho cho ô "lấy món thay" khi báo sự cố.
       { name: Warehouse.name, schema: WarehouseSchema },
     ]),

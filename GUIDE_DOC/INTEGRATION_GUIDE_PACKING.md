@@ -393,6 +393,22 @@ POST …/packing-plan/parcels/:parcelNo/guide/rating     Role: Packaging, Wareho
 - Chưa có hướng dẫn → `409 PACKING_GUIDE_NOT_AVAILABLE`. Không tăng `version`.
 - Gợi ý UI: 2 nút 👍 "Dễ làm theo" / 👎 "Khó hiểu" dưới hướng dẫn, ô góp ý tuỳ chọn.
 
+#### 2.6.1b 🆕 AOFP-490 — Góp ý của nhân viên, Admin duyệt rồi AI mới học
+
+```
+POST …/packing-plan/parcels/:parcelNo/guide/feedback      Role: Packaging, Warehouse, Admin
+{ "topic": "box_choice", "comment": "áo + quần gập tư vừa CTN-002", "suggested_box_code": "CTN-002" }
+POST /packing/guide-feedback/:id/review                   Role: Admin
+{ "decision": "approved", "note": "Nói rõ gập áo theo chiều dài trước khi cho vào túi" }
+POST /packing/guide-feedback/:id/rule   { "active": false }   Role: Admin
+```
+
+- Nút "Góp ý cho AI" ở mỗi kiện. Chủ đề **Có thùng hợp hơn** (`box_choice`) chọn thùng trong bảng so sánh thùng của kiện (chỉ thùng xếp vừa); gửi được cả khi kiện chưa có hướng dẫn.
+- Góp ý mới ở trạng thái **chờ duyệt**; AI không dùng góp ý chưa duyệt hoặc bị từ chối.
+- Duyệt góp ý **chọn thùng** → luật "kiện gồm đúng các loại sản phẩm này (VD áo thun + quần dài) thì thử thùng đề xuất trước". Lần tính kế hoạch sau, bộ giải giải lại đơn chỉ với thùng đó và **chỉ nhận khi vẫn xếp đủ mọi món, không thêm kiện, kho còn thùng**; không đạt thì giữ phương án cũ. Cả hai trường hợp đều ghi 1 câu vào `orders[].explanation` ("Góp ý đã duyệt: … đã áp dụng / chưa áp dụng: …"). Nhiều luật cùng tập loại → luật duyệt gần nhất thắng. Admin tắt luật bằng `…/rule`.
+- Duyệt góp ý **chủ đề khác** → lưu ý (`note`) gửi kèm system prompt viết hướng dẫn cho kiện cùng loại sản phẩm (hoặc góp ý không ghi loại), tối đa 3 lưu ý, đặt sau văn phong và trước khuôn JSON; lõi (số bước, thứ tự, SKU, thùng) vẫn thắng và `parseGuide()` vẫn kiểm đầu ra. Xem ở `…/guide/trace`.
+- Duyệt / từ chối chỉ 1 lần; Store Owner xem được danh sách nhưng không duyệt.
+
 #### 2.6.2 🆕 05/11/2026 — Xem dữ liệu đã gửi cho AI
 
 ```
@@ -535,6 +551,21 @@ POST …/parcels/:parcelNo/unscan
 { "expected_version": 7, "item_key": "TEE-M-WHITE#2", "reason": "Quét nhầm món" }
 ```
 
+### 3.3b In phiếu đơn hàng — bước cuối trước khi gập nắp (AOFP-474, 09/12/2026)
+
+Mọi kiện (kể cả kiện 1 đơn) phải **in phiếu đơn hàng** rồi mới niêm phong: mỗi đơn có hàng trong kiện 1 tờ A5 (tên sàn + mã đơn + mã vạch mã đơn + danh sách món). Nhân viên đặt phiếu **lên trên hàng**, gập nắp, rồi niêm phong. Kiện gộp AURELLE + Chợ Phiên in 2 tờ, mỗi tờ ghi đúng sàn.
+
+```
+GET  /documents/packing-slip/:groupId?parcel=N            PDF, chỉ các đơn có hàng trong kiện N
+POST …/packing-plan/slips-printed                         Role: Packaging, Warehouse, Admin
+{ "expected_version": 8, "parcel_no": 1 }                 // bỏ parcel_no = mọi kiện đang chờ niêm phong (đóng nhanh)
+→ { "plan": … }                                           // parcels[].slipPrintedAt, slipPrintedBy
+```
+
+- Tải PDF trước, in xong mới gọi `slips-printed` (FE web: nút "In phiếu đơn hàng" trong thẻ kiện; mobile: nút cùng tên, đóng nhanh in từng kiện rồi ghi nhận cả nhóm).
+- Chưa ghi nhận ⇒ `seal` / `pack` trả `409 PACKING_SLIP_NOT_PRINTED` (`details.parcelNos`), không trừ thùng.
+- Kiện đã niêm phong ⇒ `409 PACKING_PARCEL_WRONG_STATUS`. Mở ra đóng lại (unseal / review reopen) **giữ** lần in vì phiếu vẫn trong thùng; kiện dựng mới (tính lại, chỉnh tay) phải in lại.
+
 ### 3.4 Niêm phong + cân một kiện
 
 ```
@@ -544,6 +575,7 @@ POST …/packing-plan/parcels/:parcelNo/seal     Role: Packaging, Warehouse, Adm
 ```
 
 - Phải **quét đủ** trước, thiếu → `409 PACKING_PARCEL_NOT_FULLY_SCANNED` (`details.missing`).
+- Phải **in phiếu đơn hàng** trước (3.3b), chưa in → `409 PACKING_SLIP_NOT_PRINTED`.
 - Trừ thùng, vật tư chèn, túi zip của kiện. Hết thùng → **rollback**, `409 PKG_BOX_OUT_OF_STOCK` (đổi thùng bằng mục 4.1). Thiếu vật tư/túi **không chặn** — xem `materialsShortfall`.
 - **Lệch cân** vượt ngưỡng (mặc định 20% so với `estimatedWeightG`) ⇒ kiện thành **`held`**, `isAbnormal: true` → chờ người khác xem (3.6).
 - Kiện cuối cùng niêm phong xong ⇒ `completed: true`, kế hoạch + nhóm sang `packed`. `lazadaPackSync` cho biết kết quả báo "Đã đóng gói" lên Lazada (xem 3.8).

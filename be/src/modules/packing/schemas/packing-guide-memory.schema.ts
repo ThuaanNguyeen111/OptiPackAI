@@ -67,3 +67,60 @@ export type PackingGuideExampleDocument = HydratedDocument<PackingGuideExample>;
 export const PackingGuideExampleSchema = SchemaFactory.createForClass(PackingGuideExample);
 PackingGuideExampleSchema.index({ plan_id: 1, parcel_no: 1 }, { unique: true });
 PackingGuideExampleSchema.index({ step_count: 1, created_at: -1 });
+
+/** Chủ đề góp ý (AOFP-489). `box_choice` (AOFP-490) = nhân viên có thùng hợp hơn — duyệt thì thành luật ưu tiên thùng. */
+export const GUIDE_FEEDBACK_TOPICS = ['wrong_step', 'unclear', 'missing_step', 'too_long', 'box_choice', 'other'] as const;
+export type GuideFeedbackTopic = (typeof GUIDE_FEEDBACK_TOPICS)[number];
+export const FEEDBACK_DECISIONS = ['approved', 'rejected'] as const;
+export type FeedbackDecision = (typeof FEEDBACK_DECISIONS)[number];
+
+/** Khoá so luật ưu tiên thùng: tập loại sản phẩm của kiện, sắp xếp, nối bằng '+'. */
+export function productTypesKey(types: string[]): string {
+  return [...new Set(types)].sort().join('+');
+}
+
+/**
+ * Góp ý của nhân viên đóng gói về hướng dẫn AI (AOFP-489). Chỉ thêm, không sửa lời;
+ * Admin/Chủ shop xem ở "Cài đặt đóng gói & AI" và đánh dấu đã xem. Lưu kèm bản chụp
+ * hướng dẫn để vẫn đọc được khi kế hoạch bị thay hoặc nhật ký 30 ngày đã hết hạn.
+ */
+@Schema({ collection: 'packing_guide_feedback', timestamps: { createdAt: 'created_at', updatedAt: false } })
+export class PackingGuideFeedback {
+  @Prop({ type: SchemaTypes.ObjectId, required: true }) plan_id!: Types.ObjectId;
+  @Prop({ type: SchemaTypes.ObjectId, required: true }) order_group_id!: Types.ObjectId;
+  @Prop({ type: Number, required: true }) parcel_no!: number;
+  @Prop({ type: String, required: true, enum: GUIDE_FEEDBACK_TOPICS }) topic!: GuideFeedbackTopic;
+  @Prop({ type: String, required: true }) comment!: string;
+  /** null = góp ý chọn thùng gửi khi kiện chưa có hướng dẫn (AOFP-490). */
+  @Prop({ type: String, default: null, enum: ['ai', 'template', null] }) guide_source!: 'ai' | 'template' | null;
+  @Prop({ type: String, default: null }) ai_model!: string | null;
+  @Prop({ type: String, default: '' }) guide_summary!: string;
+  @Prop({ type: Number, default: 0 }) step_count!: number;
+  @Prop({ type: String, default: null }) box_code!: string | null;
+  /** Hướng dẫn tại thời điểm góp ý, dạng chuỗi JSON [{step, instruction, tip}]. */
+  @Prop({ type: String, default: '[]' }) steps_snapshot!: string;
+  @Prop({ type: SchemaTypes.ObjectId, required: true }) submitted_by!: Types.ObjectId;
+  @Prop({ type: String, default: '' }) submitted_by_email!: string;
+  @Prop({ type: Date, default: null }) reviewed_at!: Date | null;
+  @Prop({ type: SchemaTypes.ObjectId, default: null }) reviewed_by!: Types.ObjectId | null;
+  /**
+   * AOFP-490 — AI chỉ học từ góp ý Admin đã duyệt:
+   * - chủ đề khác `box_choice`: `ai_note` được đưa vào prompt viết hướng dẫn cho kiện cùng loại sản phẩm;
+   * - `box_choice`: thành luật "kiện gồm `product_types` thì thử `suggested_box_code` trước" (bật/tắt bằng `rule_active`).
+   * Bản ghi AOFP-489 không có các trường này (đọc .lean() không điền mặc định) → khai báo optional; thiếu `decision` = chưa quyết định.
+   */
+  @Prop({ type: [String], default: [] }) product_types?: string[];
+  @Prop({ type: String, default: '' }) type_key?: string;
+  @Prop({ type: String, default: null }) suggested_box_code?: string | null;
+  @Prop({ type: String, default: null, enum: [...FEEDBACK_DECISIONS, null] }) decision?: FeedbackDecision | null;
+  @Prop({ type: String, default: null }) ai_note?: string | null;
+  @Prop({ type: Boolean, default: false }) rule_active?: boolean;
+  created_at?: Date;
+}
+export type PackingGuideFeedbackDocument = HydratedDocument<PackingGuideFeedback>;
+export const PackingGuideFeedbackSchema = SchemaFactory.createForClass(PackingGuideFeedback);
+PackingGuideFeedbackSchema.index({ reviewed_at: 1, created_at: -1 });
+PackingGuideFeedbackSchema.index({ plan_id: 1, parcel_no: 1, created_at: -1 });
+// AOFP-490 — tìm luật ưu tiên thùng theo tập loại sản phẩm; lấy lưu ý đã duyệt mới nhất.
+PackingGuideFeedbackSchema.index({ type_key: 1, topic: 1, rule_active: 1, reviewed_at: -1 });
+PackingGuideFeedbackSchema.index({ decision: 1, topic: 1, reviewed_at: -1 });

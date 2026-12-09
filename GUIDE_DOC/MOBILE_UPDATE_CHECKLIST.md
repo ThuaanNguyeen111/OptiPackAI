@@ -213,6 +213,23 @@ BE: `API_LIST.md` mục 38 (màn web ở `FE_UPDATE_CHECKLIST.md` mục 31). Đ�
 - **Nhập thêm chỉ còn Admin** (đã chốt trong tài liệu rà soát, **BE chưa đổi** — chờ Thuận chốt thời điểm): khi đổi, nhân viên kho trên app hết đường nhập hàng. Thứ tự: làm màn phiếu nhập (mục 9g) **trước**, rồi mới ẩn "Nhập thêm" với Warehouse Staff.
 
 
+## 8f. 🆕 09/12/2026 — Bỏ Kiểm kê, khu dự trữ 500, tạo kho theo Tỉnh/Quận, phiếu chưa xác minh ảnh (BE AOFP-478 – 481)
+
+BE: `API_LIST.md` mục 40 (màn web ở `FE_UPDATE_CHECKLIST.md` mục 33).
+
+- ⚠ **Gãy ngay khi BE lên — làm trước:**
+  - **Bỏ Kiểm kê:** `api_stock_repository.dart` ~dòng 124 gọi `.../adjust` → BE đã gỡ (404). Xoá hàm `adjust` trong `stock_repository.dart` + `api_stock_repository.dart`, nút Kiểm kê ở `stock_screen.dart` và `features/admin/inventory_screen.dart`, và mục kiểm kê trong hàng đợi ngoại tuyến (thao tác kiểm kê còn kẹt trong hàng đợi sẽ bị 404 → bỏ khỏi hàng đợi, báo người dùng).
+  - **Tạo kho:** `warehouse_config_screen.dart` ~dòng 43 gửi `warehouse_code` → BE trả 400. Đổi form: dropdown Tỉnh/TP (`GET /warehouse/warehouse-locations/provinces`) → Quận/Huyện (`.../provinces/{code}/districts`), mã kho chỉ đọc (`GET /warehouse/warehouse-locations/next-code?province_code=`), ô Địa chỉ = số nhà/đường (5–255); gửi `province_code`, `district_code`, `address`, `warehouse_name` (2–120), `warehouse_code` (mã vừa xem). Hoặc để việc tạo kho chỉ trên web và ẩn nút ở app.
+- **Tạo kệ** (`warehouse_config_screen.dart` ~168–170): dãy chỉ D1..D5, số kệ 1..5 (dropdown). Tên khu (~156) 2–60 ký tự.
+- **Cần bổ sung:** thêm nút **"Bổ sung"** → `POST /warehouse/warehouses/{wid}/replenishment/{assignmentId}/confirm` (không body) → báo "Đã chuyển {moved}". 409 `WH_NOTHING_TO_REPLENISH` → hiện `message`. Thông báo `replenishment_needed` nay ghi thêm "dự trữ có N". 🔄 AOFP-484: dòng có `reasons` chứa `short_for_orders` (kệ không đủ cho đơn đang giữ) → nhãn "Kệ thiếu cho đơn", `minQuantity` có thể `null`.
+- **Khu dự trữ** (tuỳ chọn, Store Owner / Admin xem): `GET /warehouse/warehouses/{wid}/reserve-stock` — bảng mã, ô, tồn, tối đa 500, còn chỗ, trạng thái (`low` = Sắp hết < 5).
+- **Nhập thêm / chuyển ô vào ô dự trữ:** lỗi mới 409 `WH_RESERVE_LIMIT` (vượt 500 / mã) → hiện `message`, lỗi nghiệp vụ, dừng.
+- **Nhập thêm** (`restock`): vẫn có thể trả 409 `WH_RESERVE_HAS_SAME_SKU` khi khu dự trữ còn cùng mã → làm hộp 2 nút như mục 8c (app hiện chỉ hiện lỗi). Phiếu nhập lô không còn hỏi (AOFP-486).
+- **Đọc phiếu:** ảnh không phải phiếu → 422 `WH_RECEIPT_OCR_NOT_A_SLIP` **không có** `ocrAttemptId` → bắt chụp lại, không cho lưu.
+- **Phiếu nhập** (nếu app có màn phiếu nhập): `supplier` + `supplier_document_no` bắt buộc; luôn phải bấm "Đọc phiếu" trước khi lưu (AOFP-483, gửi `ocr_scan_id` hoặc `ocr_attempt_id`, thiếu → 400 `WH_RECEIPT_OCR_REQUIRED`). Nhập thêm 1 dòng (`restock`) không đổi. Phiếu có `retakeRequestedAt` → nút "Gửi ảnh phiếu mới" → `POST .../receipts/{id}/photos { document_photo_urls }`.
+- **Thông báo:** 4 nhãn mới, đều mở chi tiết phiếu nhập: `receipt_ai_unverified` (Admin, Store Owner), `receipt_retake_requested` (nhân viên lập phiếu), `receipt_photo_resubmitted` (Admin, Store Owner), `receipt_cancelled` (nhân viên lập phiếu).
+- Store Owner trên app (tuỳ chọn): nút Duyệt / Yêu cầu chụp lại / Huỷ phiếu như web mục 33.6.
+
 ## 9. Việc BE chưa có — mobile chờ, không tự chế
 
 | Việc | Ảnh hưởng mobile | Trạng thái |

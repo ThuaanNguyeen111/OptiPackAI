@@ -14,6 +14,9 @@ import { MasterSku, MasterSkuDocument } from '../master-skus/schemas/master-sku.
 /** Số SKU mỗi lần gọi `/product/stock/sellable/update` (Lazada khuyến nghị ≤ 20). */
 const PUSH_CHUNK = 20;
 
+/** Website tự xây + Tiki. Lazada không đẩy (quyết định cũ). */
+const STOCK_PUSH_PLATFORMS: readonly MarketplacePlatform[] = [...STOREFRONT_PLATFORMS, MarketplacePlatform.TIKI];
+
 export interface StockPushResult {
   checked: number;
   pushed: number;
@@ -35,6 +38,7 @@ export interface StockPushResult {
  * - Chỉ đẩy khi số đổi so với lần đẩy thành công trước (nhớ trong bộ nhớ;
  *   khởi động lại thì đẩy lại 1 lượt — an toàn vì là ghi đè).
  * - Lazada KHÔNG đẩy (quyết định cũ: OptiPack không ghi ngược Lazada).
+ * - Tiki (10/12/2026): cùng số bán được, ghi vào kho nhà bán. Không kéo số Tiki về kệ.
  * - Không bao giờ ném lỗi ra ngoài; lỗi 1 shop không chặn shop khác.
  * ===================================================================
  */
@@ -65,7 +69,7 @@ export class MarketplaceStockPushService {
         ? (await this.masterSkuModel.find({ is_active: false }).select('master_sku').lean()).map((m) => m.master_sku)
         : [],
     );
-    for (const platform of STOREFRONT_PLATFORMS) {
+    for (const platform of STOCK_PUSH_PLATFORMS) {
       const adapter = this.adapters[platform];
       if (!adapter?.updateSellableQuantity) continue;
       const shops = await this.marketplaceIntegrationService.listConnectedShops(platform);
@@ -74,7 +78,7 @@ export class MarketplaceStockPushService {
       }
     }
     if (result.pushed > 0 || result.failed > 0) {
-      this.logger.log(`Đẩy tồn website: ${String(result.pushed)} SKU đã đẩy, ${String(result.failed)} lỗi, ${String(result.unchanged)} không đổi, ${String(result.unmanaged)} kho chưa quản.`);
+      this.logger.log(`Đẩy tồn sàn: ${String(result.pushed)} SKU đã đẩy, ${String(result.failed)} lỗi, ${String(result.unchanged)} không đổi, ${String(result.unmanaged)} kho chưa quản.`);
     }
     return result;
   }

@@ -143,7 +143,7 @@ export const OBJECT_ID_FIELDS: ObjectIdFieldEntry[] = [
   {
     collection: 'packing_plans',
     fields: [],
-    arrayPath: { array: 'parcels', fields: ['order_id', 'sealed_by'] },
+    arrayPath: { array: 'parcels', fields: ['order_id', 'sealed_by', 'slip_printed_by'] },
     nested: [
       'parcels.scans.by',
       'parcels.weighings.by',
@@ -172,6 +172,7 @@ export const OBJECT_ID_FIELDS: ObjectIdFieldEntry[] = [
   // 05/11/2026 — nhật ký dữ liệu gửi AI + ví dụ mẫu đã chấm tốt (collection mới, chưa từng có dữ liệu chuỗi).
   { collection: 'packing_guide_logs', fields: ['plan_id', 'order_group_id'] },
   { collection: 'packing_guide_examples', fields: ['plan_id', 'rated_by'] },
+  { collection: 'packing_guide_feedback', fields: ['plan_id', 'order_group_id', 'submitted_by', 'reviewed_by'] },
   { collection: 'packing_settings', fields: ['updated_by'] },
   { collection: 'order_sync_settings', fields: ['updated_by'] }, // 15/10/2026
   { collection: 'role_permissions', fields: ['updated_by'] }, // 12/11/2026 — phân quyền trang

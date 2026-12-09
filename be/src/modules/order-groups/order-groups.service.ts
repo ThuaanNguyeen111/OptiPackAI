@@ -197,6 +197,49 @@ export const EXPRESS_PINNED_EXCLUDED_STATUSES: GroupFulfillmentStatus[] = [
   GroupFulfillmentStatus.CANCELED,
 ];
 
+/** Hàng hỏng chưa giải quyết của một nhóm: mọi lần báo từ lần "lấy xong" gần nhất. */
+interface OpenDamage {
+  groupId: string;
+  /** Lần báo gần nhất / đầu tiên. */
+  at: Date;
+  firstAt: Date;
+  reports: { summary: string; at: Date; actorId: string | null; photoUrls: string[] }[];
+}
+
+/** Một lần báo trong một sự cố hàng hỏng. */
+export interface IncidentReport {
+  detail: string;
+  reporterName: string | null;
+  at: Date;
+  photoUrls: string[];
+}
+
+/** Một sự cố lấy hàng chưa giải quyết (cảnh báo ở trang Đơn hàng, danh sách ở trang Sự cố). */
+export interface OpenIncident {
+  groupId: string;
+  groupCode: string | null;
+  kind: 'missing' | 'damaged';
+  /** Bước nhóm đơn đang ở (mã trạng thái) và nhãn tiếng Việt. */
+  step: string;
+  stepLabel: string;
+  /** Người đang giữ bước (nhân viên lấy hàng được giao); null = chưa giao ai. */
+  assigneeId: string | null;
+  assigneeName: string | null;
+  assigneeRole: 'picker';
+  /** Ai cần hành động tiếp: nhân viên đóng gói / Admin quyết định, hay nhân viên lấy hàng lấy món thay. */
+  waitingOn: 'packaging_or_admin' | 'picker';
+  detail: string;
+  note: string | null;
+  reporterName: string | null;
+  reportedAt: Date | null;
+  /** Ảnh của MỌI lần báo (tối đa 9). */
+  photoUrls: string[];
+  /** Hàng hỏng: từng lần báo trong sự cố (báo thêm món vẫn nằm chung một sự cố). Thiếu hàng: rỗng. */
+  reports: IncidentReport[];
+  /** Thời điểm lần báo đầu tiên của sự cố (mốc bắt đầu lịch sử xử lý). */
+  startedAt: Date | null;
+}
+
 @Injectable()
 export class OrderGroupsService {
   private readonly logger = new Logger(OrderGroupsService.name);
@@ -893,6 +936,177 @@ export class OrderGroupsService {
     return [...pinnedGroups, ...regular.filter((g) => !pinnedIds.has(String(g._id)))];
   }
 
+  /**
+   * Hàng hỏng chưa giải quyết, GOM THEO NHÓM: nhóm đang lấy hàng mà chưa có lần chuyển sang "đã lấy xong"
+   * nào sau lần báo gần nhất. Báo hỏng thêm món trong nhóm đã từng báo hỏng vẫn là MỘT sự cố, gồm mọi lần
+   * báo kể từ lần "lấy xong" gần nhất (mỗi lần có người báo, giờ, ghi chú và ảnh riêng).
+   */
+  private async openDamageReports(): Promise<OpenDamage[]> {
+    if (!this.activityLogModel) return [];
+    const since = new Date(Date.now() - 30 * 86_400_000);
+    const rows = await this.activityLogModel
+      .aggregate<{ _id: Types.ObjectId; at: Date; items?: { at: Date; summary: string; actor: string | null; photos?: string[] }[]; summary?: string; actor?: string | null; photos?: string[] }>([
+        { $match: { action: 'order_group.damage_reported', occurred_at: { $gte: since }, order_group_id: { $ne: null } } },
+        { $sort: { occurred_at: 1 } },
+        {
+          $group: {
+            _id: '$order_group_id',
+            at: { $max: '$occurred_at' },
+            items: { $push: { at: '$occurred_at', summary: '$summary', actor: '$actor_id', photos: '$photo_urls' } },
+          },
+        },
+      ])
+      .exec();
+    if (rows.length === 0) return [];
+    const picking = await this.orderGroupModel
+      .find({ _id: { $in: rows.map((r) => r._id) }, fulfillment_status: GroupFulfillmentStatus.PICKING })
+      .select('_id')
+      .lean()
+      .exec();
+    const pickingIds = new Set(picking.map((g) => String(g._id)));
+    if (pickingIds.size === 0) return [];
+    const donePicks = await this.activityLogModel
+      .aggregate<{ _id: Types.ObjectId; at: Date }>([
+        {
+          $match: {
+            action: 'order_group.status_changed',
+            to_status: GroupFulfillmentStatus.PICKED,
+            occurred_at: { $gte: since },
+            order_group_id: { $in: [...pickingIds].map((id) => new Types.ObjectId(id)) },
+          },
+        },
+        { $group: { _id: '$order_group_id', at: { $max: '$occurred_at' } } },
+      ])
+      .exec();
+    const lastPicked = new Map(donePicks.map((r) => [String(r._id), r.at.getTime()]));
+    const out: OpenDamage[] = [];
+    for (const row of rows) {
+      const id = String(row._id);
+      if (!pickingIds.has(id)) continue;
+      const items = row.items ?? [{ at: row.at, summary: row.summary ?? '', actor: row.actor ?? null, photos: row.photos }];
+      const after = items.filter((i) => i.at.getTime() > (lastPicked.get(id) ?? 0));
+      if (after.length === 0) continue;
+      const reports = after.map((i) => ({ summary: i.summary, at: i.at, actorId: i.actor ?? null, photoUrls: i.photos ?? [] }));
+      out.push({
+        groupId: id,
+        at: reports[reports.length - 1]?.at ?? row.at,
+        firstAt: reports[0]?.at ?? row.at,
+        reports,
+      });
+    }
+    return out;
+  }
+
+  /**
+   * Sự cố khi lấy hàng CHƯA giải quyết (cho số đếm trên menu và bộ lọc trang Sự cố):
+   * - thiếu hàng: nhóm đang chờ quyết định giao phần có sẵn hoặc lấy lại;
+   * - hàng hỏng: nhóm đã báo hỏng trong 30 ngày, đang lấy hàng và chưa lấy xong món thay
+   *   (chưa có lần chuyển sang "đã lấy xong" nào sau lần báo hỏng gần nhất).
+   */
+  async getOpenIncidents(): Promise<{ count: number; openMissing: number; openDamaged: number; openDamagedGroupIds: string[] }> {
+    const openMissing = await this.orderGroupModel.countDocuments({ fulfillment_status: GroupFulfillmentStatus.PARTIAL_NEEDS_REVIEW }).exec();
+    const openDamagedGroupIds = (await this.openDamageReports()).map((r) => r.groupId);
+    return {
+      count: openMissing + openDamagedGroupIds.length,
+      openMissing,
+      openDamaged: openDamagedGroupIds.length,
+      openDamagedGroupIds,
+    };
+  }
+
+  /**
+   * Danh sách sự cố chưa giải quyết kèm: gặp ở bước nào, ai đang thực hiện bước đó, ai báo và ảnh bằng chứng.
+   * Dùng cho cảnh báo ở trang Đơn hàng. Thiếu hàng: bước "chờ quyết định" do nhân viên đóng gói hoặc Admin
+   * xử lý, người đang giữ nhóm là nhân viên lấy hàng được giao. Hàng hỏng: bước "đang lấy hàng", nhân viên
+   * lấy hàng được giao lấy món thay.
+   */
+  async listOpenIncidents(): Promise<OpenIncident[]> {
+    const damage = await this.openDamageReports();
+    const missingGroups = await this.orderGroupModel
+      .find({ fulfillment_status: GroupFulfillmentStatus.PARTIAL_NEEDS_REVIEW })
+      .select('group_code fulfillment_status assigned_staff_id missing_report')
+      .sort({ updated_at: -1 })
+      .limit(100)
+      .lean()
+      .exec();
+    const damageGroups = damage.length
+      ? await this.orderGroupModel
+          .find({ _id: { $in: damage.map((d) => new Types.ObjectId(d.groupId)) } })
+          .select('group_code fulfillment_status assigned_staff_id')
+          .lean()
+          .exec()
+      : [];
+    const damageGroupById = new Map(damageGroups.map((g) => [String(g._id), g]));
+
+    const nameIds = new Set<string>();
+    for (const g of [...missingGroups, ...damageGroups]) if (g.assigned_staff_id) nameIds.add(String(g.assigned_staff_id));
+    for (const d of damage) for (const r of d.reports) if (r.actorId && Types.ObjectId.isValid(r.actorId)) nameIds.add(r.actorId);
+    const names = new Map<string, string>();
+    if (nameIds.size > 0) {
+      const users = await this.userModel.find({ _id: { $in: [...nameIds] } }).select('name').lean().exec();
+      for (const u of users) names.set(String(u._id), u.name);
+    }
+    const stepLabel = (status: string): string => GROUP_STATUS_LABELS[status] ?? status;
+    const staffOf = (id: Types.ObjectId | null | undefined): { id: string | null; name: string | null } => ({
+      id: id ? String(id) : null,
+      name: id ? (names.get(String(id)) ?? null) : null,
+    });
+
+    const out: OpenIncident[] = [];
+    for (const g of missingGroups) {
+      const report = g.missing_report;
+      const staff = staffOf(g.assigned_staff_id);
+      out.push({
+        groupId: String(g._id),
+        groupCode: g.group_code ?? null,
+        kind: 'missing',
+        step: g.fulfillment_status,
+        stepLabel: stepLabel(g.fulfillment_status),
+        assigneeId: staff.id,
+        assigneeName: staff.name,
+        assigneeRole: 'picker',
+        waitingOn: 'packaging_or_admin',
+        detail: report ? `Thiếu ${String(report.quantity)}/${String(report.still_needed)} ${report.sku}` : 'Báo thiếu hàng',
+        note: report?.note ?? null,
+        reporterName: report?.reporter_name ?? null,
+        reportedAt: report?.at ?? null,
+        photoUrls: [],
+        reports: [],
+        startedAt: report?.at ?? null,
+      });
+    }
+    for (const d of damage) {
+      const g = damageGroupById.get(d.groupId);
+      const staff = staffOf(g?.assigned_staff_id);
+      const reports: IncidentReport[] = d.reports.map((r) => ({
+        detail: r.summary,
+        reporterName: r.actorId ? (names.get(r.actorId) ?? null) : null,
+        at: r.at,
+        photoUrls: r.photoUrls,
+      }));
+      const latest = reports[reports.length - 1];
+      out.push({
+        groupId: d.groupId,
+        groupCode: g?.group_code ?? null,
+        kind: 'damaged',
+        step: g?.fulfillment_status ?? GroupFulfillmentStatus.PICKING,
+        stepLabel: stepLabel(g?.fulfillment_status ?? GroupFulfillmentStatus.PICKING),
+        assigneeId: staff.id,
+        assigneeName: staff.name,
+        assigneeRole: 'picker',
+        waitingOn: 'picker',
+        detail: reports.length > 1 ? `Báo hỏng ${String(reports.length)} lần — lần gần nhất: ${latest?.detail ?? ''}` : (latest?.detail ?? ''),
+        note: null,
+        reporterName: latest?.reporterName ?? null,
+        reportedAt: d.at,
+        photoUrls: [...new Set(reports.flatMap((r) => r.photoUrls))].slice(0, 9),
+        reports,
+        startedAt: d.firstAt,
+      });
+    }
+    return out;
+  }
+
   countShortageGroups(): Promise<number> {
     return this.orderGroupModel
       .countDocuments({
@@ -1418,7 +1632,7 @@ export class OrderGroupsService {
     lines: { sku: string; quantity: number }[],
     options: {
       restock: boolean;
-      kind: 'pack_issue' | 'unpack' | 'cancel_return' | 'reject_return';
+      kind: 'pack_issue' | 'pick_damage' | 'unpack' | 'cancel_return' | 'reject_return';
       note: string;
       actorId: string;
       session: ClientSession;
@@ -1736,6 +1950,71 @@ export class OrderGroupsService {
   }
 
   /**
+   * 12/2026 — món hỏng CÒN TRÊN KỆ (chưa quét): trừ `quantity` xuất hủy khỏi ô, ghi sổ kho `adjust` lý do
+   * `damaged`. Món thay được quét như bình thường (pick-item) nên mỗi món hỏng tốn 2 trong kho.
+   * Trừ có điều kiện đủ tồn (như pick-item). Chạy TRONG transaction của caller.
+   */
+  async writeOffDamagedUnits(
+    groupId: string,
+    sku: string,
+    quantity: number,
+    warehouseId: string,
+    binLocationId: string | undefined,
+    actorId: string,
+    note: string,
+    session: ClientSession,
+  ): Promise<{ binLocationId: string; remainingStock: number }> {
+    const group = await this.loadGroupOrThrow(groupId);
+    const masterSku = (await resolveMasterSkus(this.mappingModel, group.platform, group.shop_id, [sku])).get(sku);
+    const scope = {
+      warehouse_id: new Types.ObjectId(warehouseId),
+      ...stockFilterFor(masterSku, group.platform, group.shop_id, sku),
+      ...(binLocationId ? { bin_location_id: new Types.ObjectId(binLocationId) } : {}),
+    };
+    const fifoId = binLocationId ? null : await this.pickFifoAssignmentId(scope, quantity, session);
+    const doc = await this.skuBinAssignmentModel.findOneAndUpdate(
+      { ...scope, ...(fifoId ? { _id: fifoId } : {}), quantity_on_hand: { $gte: quantity } },
+      { $inc: { quantity_on_hand: -quantity } },
+      { returnDocument: 'after', session },
+    );
+    if (!doc) {
+      throw new AppException(
+        ORD_GROUP_ERROR_CODES.INSUFFICIENT_STOCK,
+        `Ô không còn đủ ${String(quantity)} "${sku}" để xuất hủy — kiểm kê lại ô hoặc chọn ô khác.`,
+        HttpStatus.CONFLICT,
+        { sku, warehouseId, binLocationId: binLocationId ?? null },
+      );
+    }
+    const lotAllocations = await this.lots.consume(doc, quantity, doc.quantity_on_hand + quantity, session);
+    await this.inventoryMovementModel.create(
+      [
+        {
+          warehouse_id: doc.warehouse_id,
+          assignment_id: doc._id,
+          bin_location_id: doc.bin_location_id,
+          platform: doc.platform,
+          shop_id: doc.shop_id,
+          seller_sku: doc.seller_sku,
+          master_sku: doc.master_sku ?? null,
+          type: 'adjust',
+          lot_allocations: lotAllocations,
+          delta: -quantity,
+          quantity_before: doc.quantity_on_hand + quantity,
+          quantity_after: doc.quantity_on_hand,
+          reason_code: 'damaged',
+          note,
+          ref_type: 'order_group',
+          ref_id: groupId,
+          actor_id: actorId,
+          created_at: new Date(),
+        },
+      ],
+      { session },
+    );
+    return { binLocationId: doc.bin_location_id.toString(), remainingStock: doc.quantity_on_hand };
+  }
+
+  /**
    * 21/10/2026 — Số đã lấy THẬT theo SKU của đơn (lượt hiện tại, đã trừ món rút ra khi đóng
    * gói / trả kệ) — cho phiếu hoàn khi giao thất bại. Đọc pick_events nên mang đúng mã SKU
    * trong đơn, không phải mã SKU của dòng tồn gộp chung.
@@ -1979,6 +2258,11 @@ export class OrderGroupsService {
     }
     this.logger.warn(`Order Group ${groupId}: không đánh dấu được kiện phải tháo (kế hoạch đổi liên tục).`);
     return true;
+  }
+
+  /** Cho luồng báo hỏng khi lấy hàng: nhóm quay lại lấy hàng thì kế hoạch đóng gói cũ không còn đúng. */
+  async supersedePlansForRework(groupId: string): Promise<void> {
+    await this.deactivatePackingPlan(new Types.ObjectId(groupId));
   }
 
   /** Kế hoạch đóng gói đang hoạt động (chưa đóng) → superseded, nhả giữ chỗ thùng. */

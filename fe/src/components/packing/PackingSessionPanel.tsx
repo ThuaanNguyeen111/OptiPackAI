@@ -1,14 +1,13 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react'
-import { CheckCheck } from 'lucide-react'
+import { CheckCheck, Printer } from 'lucide-react'
 import { ApiError, getApiErrorCode } from '../../lib/api'
-import { uploadProofPhotos } from '../../api/proof-photos.api'
-import { ProofPhotoPicker } from '../proof/ProofPhotoPicker'
+import { useDraft } from '../../lib/draft-store'
 import {
   changeParcelBoxInSession,
   finishPackingSession,
   getPackingBoxSources,
-  listReplacementWarehouses,
-  reportPackingIssue,
+  markSlipsPrinted,
+  parcelSlipPath,
   reviewParcel,
   confirmAllParcelItems,
   scanParcelItem,
@@ -17,8 +16,9 @@ import {
   unpackParcel,
   unscanParcelItem,
   unsealParcel,
-  type ReplacementWarehouse,
 } from '../../api/packing-plan.api'
+import { openShippingDocument } from '../../api/shipping.api'
+import { parcelSlipLines } from '../../lib/parcel-order-display'
 import { Alert } from '../ui/Alert'
 import { Button } from '../ui/Button'
 import { Radio } from '../ui/Choice'
@@ -43,8 +43,9 @@ import {
 } from '../../lib/parcel-order-display'
 import { MailerBadge } from './MailerBadge'
 import { SealPhotoPicker } from './SealPhotoPicker'
+import { boxSelectOption, boxSpecLine, type BoxSpec } from './box-option'
 import { MissingPhotoDialog } from './MissingPhotoDialog'
-import { focusSealField, openPhotoPicker, sealPhotoId, sealWeightId } from '../../lib/seal-focus'
+import { focusSealField, openPhotoPicker, sealPhotoId, sealSlipId, sealWeightId } from '../../lib/seal-focus'
 import { missingPhotoProblem, parseSealWeight, weightProblem } from '../../lib/seal-check'
 import { ParcelItemChecklist } from './ParcelItemChecklist'
 import { AllowedWeightLine, ParcelWeightNote } from './ParcelWeightNote'
@@ -55,7 +56,10 @@ import { useAuth } from '../../context/use-auth'
 import { sessionUserId } from '../../lib/session-user'
 import { formatKg, gToKg } from '../../utils/units'
 
-type BoxOption = { code: string; name: string }
+type BoxOption = BoxSpec
+
+/** Giá trị rỗng cố định cho bản nháp ảnh (đổi trang rồi quay lại vẫn còn ảnh đã thêm). */
+const NO_SEAL_PHOTOS: Record<string, string[]> = {}
 
 function newEventId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -87,20 +91,9 @@ function isLiveParcel(parcel: { status: string }): boolean {
   return parcel.status !== 'to_unpack' && parcel.status !== 'voided'
 }
 
-/** AOFP-332 — mọi món của kiện (cả chưa quét) để báo sự cố; kiện không có toạ độ thì dùng món đã quét. */
-function parcelItems(parcel: PackingPlan['parcels'][number]): { itemKey: string; sku: string; scanned: boolean }[] {
-  const scanned = new Set((parcel.scans ?? []).map((s) => s.itemKey))
-  const placements = parcel.placements ?? []
-  const source = placements.length > 0 ? placements : (parcel.scans ?? [])
-  return source.map((p) => ({ itemKey: p.itemKey, sku: p.sku, scanned: scanned.has(p.itemKey) }))
-}
 
-/** "SKU#2" của chính SKU đó → "SKU · cái 2" (không lặp mã SKU trong ô chọn). */
-function issueItemLabel(item: { itemKey: string; sku: string; scanned: boolean }, vi: boolean): string {
-  const ordinal = item.itemKey.startsWith(`${item.sku}#`) ? item.itemKey.slice(item.sku.length + 1) : null
-  const name = ordinal ? `${item.sku} · ${vi ? 'cái' : 'unit'} ${ordinal}` : `${item.sku} · ${item.itemKey}`
-  return item.scanned ? `${name} ${vi ? '(đã quét)' : '(scanned)'}` : name
-}
+
+
 
 
 export function PackingSessionPanel({
@@ -148,11 +141,6 @@ export function PackingSessionPanel({
   const [boxCode, setBoxCode] = useState(boxes[0]?.code ?? '')
   const [boxReason, setBoxReason] = useState<AdjustmentReason>('BOX_TOO_TIGHT')
   const [oldOutcome, setOldOutcome] = useState<'unused' | 'damaged'>('unused')
-  const [issue, setIssue] = useState<'damaged' | 'missing' | 'wrong_item'>('damaged')
-  const [resolution, setResolution] = useState<'replace' | 'back_to_picking'>('back_to_picking')
-  const [warehouseId, setWarehouseId] = useState('')
-  const [warehouses, setWarehouses] = useState<ReplacementWarehouse[]>([])
-  const [issueItem, setIssueItem] = useState<Record<number, string>>({})
   /** Kiện đang hỏi lại trước khi xác nhận đủ mà không quét. */
   const [confirmAllFor, setConfirmAllFor] = useState<number | null>(null)
   // AOFP-332 — tháo kiện / hoàn tác niêm phong qua hộp xác nhận.
@@ -163,11 +151,9 @@ export function PackingSessionPanel({
   const [unsealReason, setUnsealReason] = useState<AdjustmentReason | ''>('')
   const [unsealNote, setUnsealNote] = useState('')
   const [unsealBoxCondition, setUnsealBoxCondition] = useState<'reusable' | 'damaged'>('reusable')
-  /** (13/11/2026) Ảnh món lỗi theo kiện, chưa tải lên. */
-  const [issuePhotos, setIssuePhotos] = useState<Record<number, File[]>>({})
   const [sources, setSources] = useState<PackingBoxSources | null>(null)
   // Khoá theo kế hoạch + kiện: đổi kế hoạch thì ảnh cũ không dính sang.
-  const [sealPhotos, setSealPhotos] = useState<Record<string, string[]>>({})
+  const [sealPhotos, setSealPhotos] = useDraft<Record<string, string[]>>(`packing-seal-photos:${groupId}`, NO_SEAL_PHOTOS)
   /** Kiện đã bấm Niêm phong khi còn thiếu — từ lúc đó lỗi hiện tại chỗ cho tới khi sửa xong. */
   const [tried, setTried] = useState<Record<string, boolean>>({})
   const [uploading, setUploading] = useState(false)
@@ -187,21 +173,6 @@ export function PackingSessionPanel({
       cancelled = true
     }
   }, [groupId, plan.status, plan.version])
-
-  useEffect(() => {
-    if (plan.status !== 'packing') return
-    let cancelled = false
-    listReplacementWarehouses(groupId)
-      .then((rows) => {
-        if (!cancelled) window.setTimeout(() => setWarehouses(rows), 0)
-      })
-      .catch(() => {
-        if (!cancelled) window.setTimeout(() => setWarehouses([]), 0)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [groupId, plan.status])
 
   const unpackParcelRow = plan.parcels.find((p) => p.parcelNo === unpackFor)
   const unpackCut = unpackParcelRow?.box.cutFromInnerHeightMm != null
@@ -268,11 +239,28 @@ export function PackingSessionPanel({
     )
   }
 
+  /** AOFP-474 — mở PDF phiếu đơn hàng của kiện để in, rồi ghi nhận đã in (BE mới cho niêm phong). */
+  function printSlips(parcelNo: number): void {
+    void run(
+      async () => {
+        await openShippingDocument(parcelSlipPath(groupId, parcelNo))
+        return markSlipsPrinted(groupId, plan.version, parcelNo)
+      },
+      undefined,
+      vi ? `Chưa in được phiếu đơn hàng kiện ${String(parcelNo)}` : `Could not print order slips for parcel ${String(parcelNo)}`,
+    )
+  }
+
   /** Kiểm trước khi gửi: thiếu gì thì chỉ đúng chỗ đó; ảnh không bắt buộc thì hỏi lại. */
-  function trySeal(parcelNo: number, rawWeight: string, photos: string[], missingItems: number): void {
+  function trySeal(parcelNo: number, rawWeight: string, photos: string[], missingItems: number, slipPrinted: boolean): void {
     if (missingItems > 0) {
       setTried((prev) => ({ ...prev, [keyOf(parcelNo)]: true }))
       scanInputRef.current?.focus()
+      return
+    }
+    if (!slipPrinted) {
+      setTried((prev) => ({ ...prev, [keyOf(parcelNo)]: true }))
+      focusSealField(sealSlipId(parcelNo))
       return
     }
     const weight = parseSealWeight(rawWeight)
@@ -397,6 +385,8 @@ export function PackingSessionPanel({
         // Gõ sai thì báo ngay; để trống chỉ báo sau khi đã bấm Niêm phong.
         const weightError = tried[photoKey] || sealWeight.trim() !== '' ? weightProblem(sealWeight, vi) : null
         const photoError = tried[photoKey] && requireSealPhoto && photos.length === 0 ? missingPhotoProblem(vi) : null
+        const slipPrinted = parcel.slipPrintedAt != null
+        const slipLines = parcelSlipLines(parcel, platformOf)
         return (
           <div
             key={parcel.parcelNo}
@@ -527,6 +517,46 @@ export function PackingSessionPanel({
               </div>
             ) : null}
             {working ? (
+              <div id={sealSlipId(parcel.parcelNo)} className="mt-2 rounded-md border border-line px-3 py-2">
+                <p className="text-xs font-semibold text-ink">
+                  {vi ? 'Bước cuối trước khi gập nắp' : 'Last step before closing'}
+                </p>
+                <p className="mt-0.5 text-xs text-ink-muted">
+                  {vi
+                    ? `In ${String(slipLines.length)} tờ phiếu đơn hàng, đặt lên trên hàng, gập nắp rồi niêm phong.`
+                    : `Print ${String(slipLines.length)} order slip(s), lay them on top of the items, close the flaps, then seal.`}
+                </p>
+                <ul className="mt-1 font-mono text-xs text-ink">
+                  {slipLines.map((line, i) => (
+                    <li key={`${String(i)}-${line}`}>{line}</li>
+                  ))}
+                </ul>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant={slipPrinted ? 'secondary' : 'primary'}
+                    icon={<Printer aria-hidden />}
+                    disabled={busy}
+                    onClick={() => printSlips(parcel.parcelNo)}
+                  >
+                    {slipPrinted ? (vi ? 'In lại phiếu' : 'Reprint slips') : vi ? 'In phiếu đơn hàng' : 'Print order slips'}
+                  </Button>
+                  {slipPrinted ? (
+                    <span className="text-xs font-medium text-success">
+                      {vi ? 'Đã in. Đặt phiếu lên trên hàng trước khi gập nắp.' : 'Printed. Lay the slips on top before closing.'}
+                    </span>
+                  ) : null}
+                </div>
+                {tried[photoKey] && !slipPrinted && missingItems === 0 ? (
+                  <p role="alert" className="mt-1 text-xs font-medium text-danger">
+                    {vi
+                      ? 'Chưa in phiếu đơn hàng. In, đặt lên trên hàng rồi mới niêm phong.'
+                      : 'Order slips not printed yet. Print them and lay them on top before sealing.'}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+            {working ? (
               <SealPhotoPicker
                 vi={vi}
                 id={sealPhotoId(parcel.parcelNo)}
@@ -549,7 +579,7 @@ export function PackingSessionPanel({
                   onChange={(event) => setSealWeights((prev) => ({ ...prev, [photoKey]: event.target.value }))}
                   inputMode="decimal"
                 />
-                <Button disabled={busy || uploading} onClick={() => trySeal(parcel.parcelNo, sealWeight, photos, missingItems)}>
+                <Button disabled={busy || uploading} onClick={() => trySeal(parcel.parcelNo, sealWeight, photos, missingItems, slipPrinted)}>
                   {vi ? `Niêm phong kiện ${String(parcel.parcelNo)}` : `Seal parcel ${String(parcel.parcelNo)}`}
                 </Button>
                 {tried[photoKey] && missingItems > 0 ? (
@@ -573,12 +603,13 @@ export function PackingSessionPanel({
                   {vi ? 'Đổi sang thùng khác' : 'Use a different box'}
                 </summary>
                 <div className="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-2 border-t border-line p-3">
-                  <Select
+                  <Select searchable
                     label={vi ? 'Thùng thay thế' : 'New box'}
                     wrapperClassName="min-w-0"
                     value={boxCode}
                     onChange={setBoxCode}
-                    options={boxes.map((box) => ({ value: box.code, label: box.code }))}
+                    hint={boxSpecLine(boxes.find((box) => box.code === boxCode), vi)}
+                    options={boxes.map((box) => boxSelectOption(box, vi))}
                   />
                   <Select
                     label={vi ? 'Lý do đổi' : 'Reason'}
@@ -723,88 +754,6 @@ export function PackingSessionPanel({
               >
                 {vi ? 'Tháo kiện đơn hủy' : 'Unpack canceled order'}
               </Button>
-            ) : null}
-            {working && parcelItems(parcel).length > 0 ? (
-              <details className="mt-2 min-w-0 rounded-lg border border-line">
-                <summary className="cursor-pointer select-none px-3 py-2 text-sm font-medium text-ink">
-                  {vi ? 'Món có vấn đề? Báo sự cố' : 'Problem with an item? Report it'}
-                </summary>
-                <div className="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-2 border-t border-line p-3">
-                <Select
-                  label={vi ? 'Món bị sự cố' : 'Item with issue'}
-                  wrapperClassName="col-span-full min-w-0"
-                  value={issueItem[parcel.parcelNo] ?? parcelItems(parcel)[0]?.itemKey ?? ''}
-                  onChange={(next) => setIssueItem((prev) => ({ ...prev, [parcel.parcelNo]: next }))}
-                  options={parcelItems(parcel).map((item) => ({ value: item.itemKey, label: issueItemLabel(item, vi) }))}
-                />
-                <Select
-                  label={vi ? 'Vấn đề' : 'Issue'}
-                  wrapperClassName="min-w-0"
-                  value={issue}
-                  onChange={(next) => setIssue(next as 'damaged' | 'missing' | 'wrong_item')}
-                  options={[
-                    { value: 'damaged', label: vi ? 'Hỏng' : 'Damaged' },
-                    { value: 'missing', label: vi ? 'Thiếu' : 'Missing' },
-                    { value: 'wrong_item', label: vi ? 'Nhầm món' : 'Wrong item' },
-                  ]}
-                />
-                <Select
-                  label={vi ? 'Cách xử lý' : 'Resolution'}
-                  wrapperClassName="min-w-0"
-                  value={resolution}
-                  onChange={(next) => setResolution(next as 'replace' | 'back_to_picking')}
-                  options={[
-                    { value: 'back_to_picking', label: vi ? 'Trả về lấy hàng' : 'Back to picking' },
-                    { value: 'replace', label: vi ? 'Lấy món thay' : 'Replace' },
-                  ]}
-                />
-                {resolution === 'replace' ? (
-                  <Select
-                    label={vi ? 'Kho lấy món thay' : 'Replacement warehouse'}
-                    wrapperClassName="col-span-full min-w-0"
-                    placeholder={vi ? 'Chưa có kho' : 'No warehouse'}
-                    value={warehouseId || (warehouses[0]?.id ?? '')}
-                    onChange={setWarehouseId}
-                    options={warehouses.map((w) => ({ value: w.id, label: `${w.code} · ${w.name}` }))}
-                  />
-                ) : null}
-                <div className="col-span-full min-w-0">
-                  <ProofPhotoPicker
-                    vi={vi}
-                    files={issuePhotos[parcel.parcelNo] ?? []}
-                    onChange={(files) => setIssuePhotos((prev) => ({ ...prev, [parcel.parcelNo]: files }))}
-                    disabled={busy}
-                    label={vi ? 'Ảnh món lỗi' : 'Issue photo'}
-                  />
-                </div>
-                <Button
-                  disabled={busy || (resolution === 'replace' && !(warehouseId || warehouses[0]?.id))}
-                  onClick={() => {
-                    const itemKey = issueItem[parcel.parcelNo] ?? parcelItems(parcel)[0]?.itemKey
-                    if (!itemKey) return
-                    const replaceFrom = warehouseId || warehouses[0]?.id
-                    void run(async () => {
-                      const photoUrls = await uploadProofPhotos(issuePhotos[parcel.parcelNo] ?? [])
-                      const next = await reportPackingIssue(groupId, {
-                        expectedVersion: plan.version,
-                        parcelNo: parcel.parcelNo,
-                        itemKey,
-                        issue,
-                        resolution,
-                        warehouseId: resolution === 'replace' ? replaceFrom : undefined,
-                        photoUrls,
-                      })
-                      setIssuePhotos((prev) => ({ ...prev, [parcel.parcelNo]: [] }))
-                      return next
-                    })
-                  }}
-                  variant="secondary"
-                  className="col-span-full justify-self-start border-warning/40 bg-warning-soft text-warning hover:bg-warning-soft"
-                >
-                  {vi ? 'Báo sự cố' : 'Report issue'}
-                </Button>
-                </div>
-              </details>
             ) : null}
             </>}
           </div>

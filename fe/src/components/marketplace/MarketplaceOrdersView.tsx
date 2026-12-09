@@ -2,7 +2,6 @@ import { PageHeader } from '../ui/PageHeader'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  ChevronDown,
   ChevronRight,
   Layers,
   Package,
@@ -14,6 +13,8 @@ import {
 } from 'lucide-react'
 import { MarketplaceConsolidationBadge } from './MarketplaceConsolidationBadge'
 import { MarketplaceOrderStatusBadge } from './MarketplaceOrderStatusBadge'
+import { IncidentChip } from '../incidents/IncidentWarning'
+import type { OpenIncident } from '../../api/order-groups.api'
 import { OrderDetailDrawer } from '../orders/OrderDetailDrawer'
 import { PortalTopBar } from '../portal/PortalTopBar'
 import { Badge } from '../ui/Badge'
@@ -329,6 +330,8 @@ export type MarketplaceOrdersViewProps = {
   error: string | null
   needsConnect: boolean
   visibleOrders: MarketplaceOrderListItem[]
+  /** Sự cố lấy hàng chưa giải quyết theo nhóm đơn (chỉ Admin / Chủ cửa hàng có dữ liệu). */
+  incidentsByGroup?: Map<string, OpenIncident[]>
   groupMetaById?: Map<
     string,
     {
@@ -384,6 +387,7 @@ export function MarketplaceOrdersView({
   needsConnect,
   visibleOrders,
   groupMetaById,
+  incidentsByGroup,
   loading,
   loadingMore,
   nextCursor,
@@ -572,7 +576,6 @@ export function MarketplaceOrdersView({
                   })),
                 ]}
               />
-              <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-ink-subtle" />
             </div>
 
             <div className="relative">
@@ -588,7 +591,6 @@ export function MarketplaceOrdersView({
                       : ORDER_STATUS_LABELS[status][locale] })),
                 ]}
               />
-              <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-ink-subtle" />
             </div>
 
             <div
@@ -925,6 +927,7 @@ export function MarketplaceOrdersView({
                               status={statusOrder.status}
                               locale={locale}
                             />
+                            <IncidentChip incidents={order.consolidatedGroupId ? incidentsByGroup?.get(order.consolidatedGroupId) : undefined} vi={vi} />
                           </div>
                           <div
                             className={cn(
@@ -1094,6 +1097,7 @@ export function MarketplaceOrdersView({
                             locale={locale}
                           />
                             </div>
+                            <IncidentChip incidents={order.consolidatedGroupId ? incidentsByGroup?.get(order.consolidatedGroupId) : undefined} vi={vi} />
                         </TableCell>
                           <TableCell numeric className="text-xs text-ink-subtle">
                           {formatDateTime(order.createdAt)}

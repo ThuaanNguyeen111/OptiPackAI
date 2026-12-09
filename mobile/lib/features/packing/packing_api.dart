@@ -67,6 +67,17 @@ class PackingApi {
         createdAt: DateTime.now(),
       );
 
+  /// AOFP-474 — PDF phiếu đơn hàng của 1 kiện (mỗi đơn trong kiện 1 tờ).
+  static String slipPath(String groupId, int parcelNo) =>
+      '/documents/packing-slip/${Uri.encodeComponent(groupId)}?parcel=$parcelNo';
+
+  /// AOFP-474 — ghi nhận đã in phiếu (bỏ `parcelNo` = mọi kiện chờ niêm phong). Trả version mới của kế hoạch.
+  Future<int> markSlipsPrinted(String groupId, int expectedVersion, [int? parcelNo]) async {
+    final res = await api.post(_path(groupId, '/slips-printed'),
+        body: {'expected_version': expectedVersion, 'parcel_no': ?parcelNo});
+    return pickInt(asMap(asMap(res)?['plan']), ['version'], expectedVersion + 1);
+  }
+
   Future<bool> pack(String groupId, int expectedVersion, List<Map<String, dynamic>> parcels) async {
     final res = await api.post(_path(groupId, '/pack'), body: {'expected_version': expectedVersion, 'parcels': parcels});
     return asMap(res)?['completed'] == true;

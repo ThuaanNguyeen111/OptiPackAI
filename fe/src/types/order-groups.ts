@@ -255,6 +255,25 @@ export type ReportMissingInput = {
   expected_version: number
 }
 
+/** Báo hàng hỏng khi lấy hàng: bỏ món hỏng, lấy món thay — mỗi món hỏng trừ 2 trong kho. */
+export type DamagedItemInput = {
+  sku: string
+  quantity: number
+  bin_location_id?: string
+  /** true = món hỏng đã quét; false = còn trên kệ (chưa quét). */
+  already_scanned: boolean
+  /** Ảnh tình trạng CỦA SẢN PHẨM NÀY (bắt buộc 1–3 ảnh, link từ POST /proof-photos). */
+  photo_urls: string[]
+}
+
+export type ReportDamagedInput = {
+  /** Các sản phẩm hỏng của MỘT nhóm đơn. */
+  items: DamagedItemInput[]
+  warehouse_id: string
+  note?: string
+  expected_version: number
+}
+
 export type TransitionOrderGroupInput = {
   expected_version: number
 }

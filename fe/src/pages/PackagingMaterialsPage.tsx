@@ -9,10 +9,12 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  Search,
   Trash2,
   X,
 } from 'lucide-react'
 import { ReceiptEvidencePanel } from '../components/warehouse/ReceiptEvidencePanel'
+import { clearDraft, useDraft } from '../lib/draft-store'
 import {
   EMPTY_RECEIPT_EVIDENCE,
   receiptEvidencePayload,
@@ -105,8 +107,6 @@ import {
   formatDimsCm,
   formatDimsMmAsCm,
   formatFlatMmAsCm,
-  gToKgInput,
-  kgToG,
   mmToCm,
   mmToCmInput,
   parseDecimal,
@@ -264,11 +264,25 @@ function cmInputToMm(raw: string): number | null {
   return mm > 0 ? mm : null
 }
 
-/** Ô nhập kg (cho phép dấu phẩy, ≥ 0) → g số nguyên gửi API. */
+/** Ô nhập gam (số ≥ 0, làm tròn số nguyên) → g gửi API. Trang này nhập khối lượng bao bì bằng gam. */
+function gramInputToG(raw: string): number | null {
+  const g = parseDecimal(raw)
+  if (g === null || g < 0) return null
+  return Math.round(g)
+}
+
+/** Ô nhập kg (số ≥ 0, dấu phẩy được) → g số nguyên gửi API. Dùng cho tải tối đa (vài kg tới vài chục kg). */
 function kgInputToG(raw: string): number | null {
   const kg = parseDecimal(raw)
   if (kg === null || kg < 0) return null
-  return kgToG(kg)
+  return Math.round(kg * 1000)
+}
+
+/** Gợi ý đổi gam → kg dưới ô nhập, vd 50000 → "= 50 kg". Rỗng khi chưa nhập số hợp lệ. */
+function gramToKgHint(raw: string, vi: boolean): string | undefined {
+  const g = gramInputToG(raw)
+  if (g === null || g <= 0) return undefined
+  return `= ${(g / 1000).toLocaleString(vi ? 'vi-VN' : 'en-US', { maximumFractionDigits: 3 })} kg`
 }
 
 /** Túi zip không có `stockStatus` từ BE → tự tính theo tồn và ngưỡng. */
@@ -279,6 +293,16 @@ function computeStockStatus(onHand: number, reorderLevel: number | null): StockS
 }
 
 /** Túi niêm phong: ưu tiên trạng thái BE (tính trên tồn mới + tái sử dụng); BE bản cũ thì tự tính. */
+/** Tìm theo mã hoặc tên, không phân biệt hoa thường và dấu tiếng Việt. */
+function foldText(value: string): string {
+  return value.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd').toLowerCase()
+}
+
+function matchesQuery(item: { code: string; name: string }, query: string): boolean {
+  const needle = foldText(query.trim())
+  return needle === '' || foldText(`${item.code} ${item.name}`).includes(needle)
+}
+
 function mailerStatus(item: PackagingMaterialStock): StockStatus {
   return item.stockStatus ?? computeStockStatus(item.qtyNew + item.qtyReused, item.reorderLevel)
 }
@@ -394,15 +418,18 @@ function RowIconButton({ label, onClick, children }: { label: string; onClick: (
 
 function Field({
   label,
+  hint,
   children,
 }: {
   label: string
+  hint?: string
   children: ReactNode
 }) {
   return (
     <label className="block space-y-1 text-xs text-ink-muted">
       <span>{label}</span>
       {children}
+      {hint ? <span className="block text-ink-subtle">{hint}</span> : null}
     </label>
   )
 }
@@ -418,6 +445,7 @@ export function PackagingMaterialsPage() {
   const rawTab = params.get('tab')
   const tab: TabId = TABS.includes(rawTab as TabId) ? (rawTab as TabId) : 'boxes'
   const onlyLow = params.get('low') === '1'
+  const [query, setQuery] = useState('')
   const highlightCode = params.get('code')
   const [warehouses, setWarehouses] = useState<WarehouseOption[]>([])
   const whParam = params.get('wh')
@@ -452,6 +480,7 @@ export function PackagingMaterialsPage() {
   }
 
   function goTab(id: TabId, low = false) {
+    setQuery('')
     const next = new URLSearchParams(params)
     next.set('tab', id)
     next.delete('code')
@@ -500,6 +529,20 @@ export function PackagingMaterialsPage() {
             </TabsList>
           </Tabs>
 
+          {tab !== 'stock' ? (
+            <div className="relative max-w-sm">
+              <Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-tertiary" />
+              <Input
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                className="pl-9"
+                aria-label={tx(vi, 'Tìm theo mã hoặc tên', 'Search by code or name')}
+                placeholder={tx(vi, 'Tìm theo mã hoặc tên…', 'Search by code or name…')}
+              />
+            </div>
+          ) : null}
+
           <LowStockSummary
             vi={vi}
             refreshKey={tab}
@@ -516,16 +559,16 @@ export function PackagingMaterialsPage() {
           ) : null}
 
           {tab === 'boxes' ? (
-            <BoxesPanel vi={vi} access={access} onlyLow={onlyLow} highlightCode={highlightCode} />
+            <BoxesPanel vi={vi} access={access} onlyLow={onlyLow} query={query} highlightCode={highlightCode} />
           ) : null}
           {tab === 'bags' ? (
-            <BagsPanel vi={vi} access={access} onlyLow={onlyLow} highlightCode={highlightCode} />
+            <BagsPanel vi={vi} access={access} onlyLow={onlyLow} query={query} highlightCode={highlightCode} />
           ) : null}
           {tab === 'mailers' ? (
-            <MailersPanel vi={vi} access={access} onlyLow={onlyLow} highlightCode={highlightCode} />
+            <MailersPanel vi={vi} access={access} onlyLow={onlyLow} query={query} highlightCode={highlightCode} />
           ) : null}
           {tab === 'cushions' ? (
-            <CushionsPanel vi={vi} access={access} onlyLow={onlyLow} highlightCode={highlightCode} />
+            <CushionsPanel vi={vi} access={access} onlyLow={onlyLow} query={query} highlightCode={highlightCode} />
           ) : null}
           {tab === 'stock' ? <ReuseStockPanel vi={vi} access={access} /> : null}
           </WarehouseScope.Provider>
@@ -896,11 +939,13 @@ function MailersPanel({
   vi,
   access,
   onlyLow,
+  query,
   highlightCode,
 }: {
   vi: boolean
   access: Access
   onlyLow: boolean
+  query: string
   highlightCode: string | null
 }) {
   const { warehouseId } = useContext(WarehouseScope)
@@ -963,7 +1008,7 @@ function MailersPanel({
   }
 
   const visible = rows.filter(
-    (item) => !onlyLow || mailerStatus(item) !== 'in_stock',
+    (item) => (!onlyLow || mailerStatus(item) !== 'in_stock') && matchesQuery(item, query),
   )
 
   return (
@@ -1222,15 +1267,15 @@ function CreateMaterialDialog({
     }
     const widthMm = cmInputToMm(String(data.get('width') ?? ''))
     const lengthMm = cmInputToMm(String(data.get('length') ?? ''))
-    const tareG = kgInputToG(String(data.get('tare') ?? ''))
+    const tareG = gramInputToG(String(data.get('tare') ?? ''))
     const maxLoadText = String(data.get('maxLoad') ?? '').trim()
     const maxLoadG = maxLoadText === '' ? null : kgInputToG(maxLoadText)
     if (widthMm === null || lengthMm === null || tareG === null) {
       setError(
         tx(
           vi,
-          'Túi niêm phong cần rộng, dài (cm) và khối lượng túi (kg).',
-          'A mailer needs width, length (cm) and bag weight (kg).',
+          'Túi niêm phong cần rộng, dài (cm) và khối lượng túi (g).',
+          'A mailer needs width, length (cm) and bag weight (g).',
         ),
       )
       return
@@ -1275,7 +1320,7 @@ function CreateMaterialDialog({
           <Field label={tx(vi, 'Dài khổ trải (cm)', 'Flat length (cm)')}>
             <Input name="length" inputMode="decimal" />
           </Field>
-          <Field label={tx(vi, 'Khối lượng túi (kg)', 'Bag weight (kg)')}>
+          <Field label={tx(vi, 'Khối lượng túi (g)', 'Bag weight (g)')}>
             <Input name="tare" inputMode="decimal" />
           </Field>
           <Field label={tx(vi, 'Tải tối đa (kg, có thể để trống)', 'Max load (kg, optional)')}>
@@ -1356,7 +1401,8 @@ function StockActionDialog({
   const [busy, setBusy] = useState(false)
   const internal = mode === 'internal'
   const [qtyText, setQtyText] = useState('')
-  const [evidence, setEvidence] = useState<ReceiptEvidenceState>(EMPTY_RECEIPT_EVIDENCE)
+  const evidenceKey = `receipt-evidence:material:${item.code}`
+  const [evidence, setEvidence] = useDraft<ReceiptEvidenceState>(evidenceKey, EMPTY_RECEIPT_EVIDENCE)
   const capProblem = internal ? null : intakeCapProblem(vi, item.kind, positiveInt(qtyText))
   const evidenceProblem = internal ? null : receiptEvidenceProblem(evidence, positiveInt(qtyText) ?? 0, vi)
 
@@ -1388,13 +1434,14 @@ function StockActionDialog({
           warehouseId,
         )
     void action
-      .then(() =>
+      .then(() => {
+        if (!internal) clearDraft(evidenceKey)
         onDone(
           internal
             ? tx(vi, 'Đã xuất nội bộ.', 'Issued for internal use.')
             : tx(vi, 'Đã nhập hàng mới.', 'New stock received.'),
-        ),
-      )
+        )
+      })
       .catch((err: unknown) => setError(formatApiError(err)))
       .finally(() => setBusy(false))
   }
@@ -1457,11 +1504,13 @@ function BoxesPanel({
   vi,
   access,
   onlyLow,
+  query,
   highlightCode,
 }: {
   vi: boolean
   access: Access
   onlyLow: boolean
+  query: string
   highlightCode: string | null
 }) {
   const { warehouseId } = useContext(WarehouseScope)
@@ -1552,7 +1601,7 @@ function BoxesPanel({
         ]}
       >
         {rows
-          .filter((item) => !onlyLow || item.stockStatus !== 'in_stock')
+          .filter((item) => (!onlyLow || item.stockStatus !== 'in_stock') && matchesQuery(item, query))
           .map((item) => (
           <TableRow
             key={item.id}
@@ -1664,11 +1713,13 @@ function BagsPanel({
   vi,
   access,
   onlyLow,
+  query,
   highlightCode,
 }: {
   vi: boolean
   access: Access
   onlyLow: boolean
+  query: string
   highlightCode: string | null
 }) {
   const { warehouseId } = useContext(WarehouseScope)
@@ -1742,8 +1793,8 @@ function BagsPanel({
         {rows
           .filter(
             (item) =>
-              !onlyLow ||
-              computeStockStatus(item.quantityOnHand, item.reorderLevel) !== 'in_stock',
+              (!onlyLow || computeStockStatus(item.quantityOnHand, item.reorderLevel) !== 'in_stock') &&
+              matchesQuery(item, query),
           )
           .map((item) => {
           const status = computeStockStatus(item.quantityOnHand, item.reorderLevel)
@@ -1853,11 +1904,13 @@ function CushionsPanel({
   vi,
   access,
   onlyLow,
+  query,
   highlightCode,
 }: {
   vi: boolean
   access: Access
   onlyLow: boolean
+  query: string
   highlightCode: string | null
 }) {
   const [rows, setRows] = useState<CushionMaterial[]>([])
@@ -1938,7 +1991,7 @@ function CushionsPanel({
         ]}
       >
         {rows
-          .filter((item) => !onlyLow || item.stockStatus !== 'in_stock')
+          .filter((item) => (!onlyLow || item.stockStatus !== 'in_stock') && matchesQuery(item, query))
           .map((item) => (
           <TableRow
             key={item.id}
@@ -2389,11 +2442,13 @@ function FrameModelPanel({
       />
     )
     specs = [
-      [tx(vi, 'Kiểu thùng', 'Style'), carton.fefcoCode ? `FEFCO ${carton.fefcoCode}` : tx(vi, 'Chưa khai', 'Not set')],
+      [tx(vi, 'Kiểu thùng', 'Style'), carton.fefcoCode ? carton.fefcoCode : tx(vi, 'Chưa khai', 'Not set')],
       [tx(vi, 'Số lớp', 'Ply'), carton.ply ? tx(vi, `${carton.ply} lớp`, `${carton.ply}-ply`) : tx(vi, 'Chưa khai', 'Not set')],
       [tx(vi, 'Lòng thùng', 'Inner'), formatDimsMmAsCm(inner.lengthMm, inner.widthMm, inner.heightMm)],
       [tx(vi, 'Ngoài thùng', 'Outer'), formatDimsMmAsCm(outer.lengthMm, outer.widthMm, outer.heightMm)],
       [tx(vi, 'Vách', 'Wall'), wallMm > 0 ? `≈ ${wallMm.toLocaleString(vi ? 'vi-VN' : 'en-US')} mm` : '—'],
+      [tx(vi, 'Cân thùng rỗng', 'Empty weight'), `${carton.tareG.toLocaleString(vi ? 'vi-VN' : 'en-US')} g`],
+      [tx(vi, 'Tải tối đa (chỉ hàng)', 'Max load (goods only)'), `${(carton.maxLoadG / 1000).toLocaleString(vi ? 'vi-VN' : 'en-US', { maximumFractionDigits: 3 })} kg`],
     ]
     note = tx(vi, 'Mọi mã thùng dùng chung khung thùng 4 nắp, co theo kích thước ngoài. Đổi số đo / số lớp: bấm Sửa ở dòng thùng.', 'Shared carton frame scaled to the outer size.')
   } else if ((kind === 'zip' || kind === 'mailer') && bag) {
@@ -2884,7 +2939,8 @@ function QuantityDialog({
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [qtyText, setQtyText] = useState('')
-  const [evidence, setEvidence] = useState<ReceiptEvidenceState>(EMPTY_RECEIPT_EVIDENCE)
+  const evidenceKey = `receipt-evidence:material:${itemCode}`
+  const [evidence, setEvidence] = useDraft<ReceiptEvidenceState>(evidenceKey, EMPTY_RECEIPT_EVIDENCE)
   const capProblem = intakeCapProblem(vi, kind, positiveInt(qtyText))
   const evidenceProblem = receiptEvidenceProblem(evidence, positiveInt(qtyText) ?? 0, vi)
 
@@ -2905,7 +2961,10 @@ function QuantityDialog({
       ...receiptEvidencePayload(evidence),
       supplier_document_no: String(data.get('documentNo') ?? '').trim() || undefined,
     })
-      .then(() => onDone(tx(vi, 'Đã nhập kho.', 'Stock received.')))
+      .then(() => {
+        clearDraft(evidenceKey)
+        onDone(tx(vi, 'Đã nhập kho.', 'Stock received.'))
+      })
       .catch((err: unknown) => setError(formatApiError(err)))
       .finally(() => setBusy(false))
   }
@@ -2941,21 +3000,34 @@ function QuantityDialog({
 }
 
 /** Form nhập cm (D×R×C); lưu API vẫn mm. */
-function sizeFieldsCm(key: 'in' | 'out', label: string) {
+function sizeFieldsCm(
+  key: 'in' | 'out',
+  label: string,
+  vi: boolean,
+  placeholders: [string, string, string] = ['VD: 24', 'VD: 23', 'VD: 10'],
+  hint?: string,
+) {
   return (
-    <div className="grid grid-cols-3 gap-2">
-      <Field label={`${label} D`}>
-        <Input name={`${key}-l`} inputMode="decimal" required />
-      </Field>
-      <Field label={`${label} R`}>
-        <Input name={`${key}-w`} inputMode="decimal" required />
-      </Field>
-      <Field label={`${label} C`}>
-        <Input name={`${key}-h`} inputMode="decimal" required />
-      </Field>
-    </div>
+    <fieldset className="space-y-1">
+      <legend className="text-xs text-ink-muted">{label}</legend>
+      <div className="grid grid-cols-3 gap-2">
+        <Field label={tx(vi, 'Dài', 'Length')}>
+          <Input name={`${key}-l`} inputMode="decimal" required placeholder={placeholders[0]} />
+        </Field>
+        <Field label={tx(vi, 'Rộng', 'Width')}>
+          <Input name={`${key}-w`} inputMode="decimal" required placeholder={placeholders[1]} />
+        </Field>
+        <Field label={tx(vi, 'Cao', 'Height')}>
+          <Input name={`${key}-h`} inputMode="decimal" required placeholder={placeholders[2]} />
+        </Field>
+      </div>
+      {hint ? <p className="text-xs text-ink-subtle">{hint}</p> : null}
+    </fieldset>
   )
 }
+
+/** Vách thùng 3 lớp ≈ 3 mm mỗi bên: dùng để tự tính kích thước ngoài từ kích thước trong. */
+const AUTO_WALL_MM = 3
 
 function readSizeCmAsMm(
   data: FormData,
@@ -2972,7 +3044,7 @@ function readSizeCmAsMm(
 function CartonSpecFields({ vi, fefco, ply }: { vi: boolean; fefco: string; ply: number | null }) {
   return (
     <div className="grid grid-cols-2 gap-2">
-      <Field label={tx(vi, 'Kiểu thùng (mã FEFCO)', 'Box style (FEFCO code)')}>
+      <Field label={tx(vi, 'Kiểu thùng', 'Box style')}>
         <Input
           name="fefco"
           defaultValue={fefco}
@@ -3019,35 +3091,47 @@ function BoxForm({
 }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [tareText, setTareText] = useState('')
+  const [loadText, setLoadText] = useState('')
+  const [manualOuter, setManualOuter] = useState(false)
+  const [innerPreview, setInnerPreview] = useState<ReturnType<typeof readSizeCmAsMm>>(null)
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const data = new FormData(event.currentTarget)
     const inner = readSizeCmAsMm(data, 'in')
-    const outer = readSizeCmAsMm(data, 'out')
-    const tare = kgInputToG(String(data.get('tare') ?? '0') || '0')
+    const outer = manualOuter
+      ? readSizeCmAsMm(data, 'out')
+      : inner
+        ? {
+            lengthMm: inner.lengthMm + 2 * AUTO_WALL_MM,
+            widthMm: inner.widthMm + 2 * AUTO_WALL_MM,
+            heightMm: inner.heightMm + 2 * AUTO_WALL_MM,
+          }
+        : null
+    const tare = gramInputToG(String(data.get('tare') ?? ''))
     const load = kgInputToG(String(data.get('load') ?? ''))
     const spec = readCartonSpec(data)
     if (!spec) {
       setError(tx(vi, 'Mã FEFCO là 4 chữ số, VD 0201.', 'FEFCO code is 4 digits, e.g. 0201.'))
       return
     }
-    if (!inner || !outer || tare === null || load === null || load <= 0) {
+    if (!inner || !outer || tare === null || tare <= 0 || load === null || load <= 0) {
       setError(
         tx(
           vi,
-          'Kiểm tra lại kích thước (cm), khối lượng thùng rỗng (kg) và tải tối đa (kg).',
-          'Check sizes (cm), empty box weight (kg) and max load (kg).',
+          'Kiểm tra lại kích thước (cm), khối lượng thùng rỗng (phải lớn hơn 0 g) và tải tối đa (kg).',
+          'Check sizes (cm), empty box weight (must be above 0 g) and max load (kg).',
         ),
       )
       return
     }
-    if (tare > BOX_MAX_TARE_G || load > BOX_MAX_LOAD_G || load <= tare) {
+    if (tare > BOX_MAX_TARE_G || load > BOX_MAX_LOAD_G) {
       setError(
         tx(
           vi,
-          'Vỏ thùng tối đa 5 kg, tải tối đa 50 kg và phải lớn hơn khối lượng vỏ.',
-          'Empty box up to 5 kg; max load up to 50 kg and above the empty weight.',
+          'Vỏ thùng tối đa 5.000 g, tải tối đa 50 kg.',
+          'Empty box up to 5,000 g; max load up to 50 kg.',
         ),
       )
       return
@@ -3071,30 +3155,57 @@ function BoxForm({
 
   return (
     <Dialog title={tx(vi, 'Thêm thùng', 'Add box')} onClose={onClose}>
-      <form className="space-y-3" onSubmit={submit}>
+      <form
+        className="space-y-3"
+        onSubmit={submit}
+        onChange={(event) => setInnerPreview(readSizeCmAsMm(new FormData(event.currentTarget), 'in'))}
+      >
         <Banner error={error} notice="" />
         <Field label={tx(vi, 'Mã', 'Code')}>
-          <Input name="code" required />
+          <Input name="code" required placeholder="VD: CTN-001" />
         </Field>
         <Field label={tx(vi, 'Tên', 'Name')}>
-          <Input name="name" required />
+          <Input name="name" required placeholder={tx(vi, 'VD: Thùng carton 24 × 23 × 10', 'e.g. Carton 24 × 23 × 10')} />
         </Field>
-        {sizeFieldsCm('in', tx(vi, 'Kích thước trong (cm)', 'Inner size (cm)'))}
-        {sizeFieldsCm('out', tx(vi, 'Kích thước ngoài (cm)', 'Outer size (cm)'))}
+        {sizeFieldsCm('in', tx(vi, 'Kích thước trong — lòng thùng (cm)', 'Inner size — inside the box (cm)'), vi)}
+        {manualOuter ? (
+          sizeFieldsCm('out', tx(vi, 'Kích thước ngoài (cm)', 'Outer size (cm)'), vi, ['VD: 24,6', 'VD: 23,6', 'VD: 10,6'])
+        ) : (
+          <p className="text-xs text-ink-subtle">
+            {innerPreview
+              ? tx(
+                  vi,
+                  `Kích thước ngoài tự tính: ${formatDimsMmAsCm(innerPreview.lengthMm + 2 * AUTO_WALL_MM, innerPreview.widthMm + 2 * AUTO_WALL_MM, innerPreview.heightMm + 2 * AUTO_WALL_MM)} (vách ${String(AUTO_WALL_MM)} mm mỗi bên).`,
+                  `Outer size is calculated: ${formatDimsMmAsCm(innerPreview.lengthMm + 2 * AUTO_WALL_MM, innerPreview.widthMm + 2 * AUTO_WALL_MM, innerPreview.heightMm + 2 * AUTO_WALL_MM)} (${String(AUTO_WALL_MM)} mm walls).`,
+                )
+              : tx(vi, `Kích thước ngoài tự tính từ kích thước trong (vách ${String(AUTO_WALL_MM)} mm mỗi bên).`, `Outer size is calculated from the inner size (${String(AUTO_WALL_MM)} mm walls).`)}
+          </p>
+        )}
+        <Checkbox
+          checked={manualOuter}
+          onChange={(event) => setManualOuter(event.target.checked)}
+          label={tx(vi, 'Thùng dày hơn 3 lớp — tự nhập kích thước ngoài', 'Thicker box — enter outer size manually')}
+        />
         <CartonSpecFields vi={vi} fefco="0201" ply={null} />
         <div className="grid grid-cols-2 gap-2">
-          <Field label={tx(vi, 'Khối lượng thùng rỗng (kg)', 'Empty box weight (kg)')}>
-            <Input name="tare" inputMode="decimal" defaultValue="0" />
+          <Field
+            label={tx(vi, 'Khối lượng thùng rỗng (g)', 'Empty box weight (g)')}
+            hint={gramToKgHint(tareText, vi) ?? tx(vi, 'Cân thùng rỗng thực tế', 'Weigh an empty box')}
+          >
+            <Input name="tare" inputMode="decimal" required placeholder="VD: 60" value={tareText} onChange={(event) => setTareText(event.target.value)} />
           </Field>
-          <Field label={tx(vi, 'Tải tối đa (kg)', 'Max load (kg)')}>
-            <Input name="load" inputMode="decimal" required />
+          <Field
+            label={tx(vi, 'Tải tối đa (kg)', 'Max load (kg)')}
+            hint={tx(vi, 'Chỉ hàng, không gồm vỏ', 'Goods only, no box')}
+          >
+            <Input name="load" inputMode="decimal" required placeholder="VD: 20" value={loadText} onChange={(event) => setLoadText(event.target.value)} />
           </Field>
         </div>
         <Field label={tx(vi, 'Ngưỡng cảnh báo', 'Reorder level')}>
           <Input name="reorder" defaultValue="10" />
         </Field>
         <Field label={tx(vi, 'Vị trí để', 'Storage')}>
-          <Input name="location" maxLength={100} />
+          <Input name="location" maxLength={100} placeholder={tx(vi, 'VD: Kệ B2 — tầng 1', 'e.g. Shelf B2 — level 1')} />
         </Field>
         <Button type="submit" disabled={busy}>
           {tx(vi, 'Lưu', 'Save')}
@@ -3319,10 +3430,10 @@ function CushionForm({
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const data = new FormData(event.currentTarget)
-    const weight = kgInputToG(String(data.get('weight') ?? '0') || '0')
+    const weight = gramInputToG(String(data.get('weight') ?? '0') || '0')
     const type = String(data.get('type') ?? '') as CushionMaterialType
     if (weight === null || weight > CUSHION_MAX_UNIT_G || !CUSHION_TYPES.includes(type)) {
-      setError(tx(vi, 'Khối lượng mỗi đơn vị tối đa 1 kg; kiểm lại loại.', 'Unit weight up to 1 kg; check the type.'))
+      setError(tx(vi, 'Khối lượng mỗi đơn vị tối đa 1.000 g; kiểm lại loại.', 'Unit weight up to 1,000 g; check the type.'))
       return
     }
     setBusy(true)
@@ -3363,7 +3474,7 @@ function CushionForm({
         <Field label={tx(vi, 'Đơn vị', 'Unit')}>
           <Input name="unit" defaultValue="cái" required />
         </Field>
-        <Field label={tx(vi, 'Khối lượng / đơn vị (kg)', 'Weight / unit (kg)')}>
+        <Field label={tx(vi, 'Khối lượng / đơn vị (g)', 'Weight / unit (g)')}>
           <Input name="weight" inputMode="decimal" defaultValue="0,001" />
         </Field>
         <Field label={tx(vi, 'Ngưỡng', 'Reorder')}>
@@ -3398,10 +3509,10 @@ function CushionEditForm({
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const data = new FormData(event.currentTarget)
-    const weight = kgInputToG(String(data.get('weight') ?? '0') || '0')
+    const weight = gramInputToG(String(data.get('weight') ?? '0') || '0')
     const reorder = nonNegativeInt(String(data.get('reorder') ?? '0'))
     if (weight === null || weight > CUSHION_MAX_UNIT_G || reorder === null) {
-      setError(tx(vi, 'Số liệu chưa hợp lệ. Khối lượng mỗi đơn vị tối đa 1 kg.', 'Numbers are invalid. Unit weight up to 1 kg.'))
+      setError(tx(vi, 'Số liệu chưa hợp lệ. Khối lượng mỗi đơn vị tối đa 1.000 g.', 'Numbers are invalid. Unit weight up to 1,000 g.'))
       return
     }
     setBusy(true)
@@ -3429,11 +3540,11 @@ function CushionEditForm({
         <Field label={tx(vi, 'Đơn vị', 'Unit')}>
           <Input name="unit" defaultValue={item.unit} required />
         </Field>
-        <Field label={tx(vi, 'Khối lượng / đơn vị (kg)', 'Weight / unit (kg)')}>
+        <Field label={tx(vi, 'Khối lượng / đơn vị (g)', 'Weight / unit (g)')}>
           <Input
             name="weight"
             inputMode="decimal"
-            defaultValue={gToKgInput(item.weightGPerUnit)}
+            defaultValue={String(item.weightGPerUnit)}
           />
         </Field>
         <Field label={tx(vi, 'Ngưỡng', 'Reorder')}>

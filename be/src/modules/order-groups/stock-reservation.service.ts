@@ -289,6 +289,22 @@ export class StockReservationService {
   }
 
   /**
+   * 09/12/2026 — số đang giữ cho đơn (chưa lấy) của nhiều khóa tồn trong 1 kho. Lấy hàng xong là trừ khỏi tổng
+   * (consume), nên số này = hàng đơn còn cần lấy từ kệ. Dùng cho "Cần bổ sung": kệ không đủ cho đơn đang giữ.
+   */
+  async reservedInWarehouse(warehouseId: Types.ObjectId, stockKeys: string[]): Promise<Map<string, number>> {
+    const out = new Map<string, number>();
+    if (stockKeys.length === 0) return out;
+    const byId = new Map(stockKeys.map((k) => [reservationTotalId(k, warehouseId), k]));
+    const rows = await this.totalModel.find({ _id: { $in: [...byId.keys()] } }).select('reserved').lean();
+    for (const r of rows) {
+      const key = byId.get(r._id);
+      if (key && r.reserved > 0) out.set(key, r.reserved);
+    }
+    return out;
+  }
+
+  /**
    * Tồn thực / đã giữ / khả dụng cho 1 SKU sàn (tự tra K4b) — MỌI kho (dùng để đẩy tồn sang sàn).
    * (21/10/2026) `managed` = kho OptiPack đã có ít nhất 1 dòng tồn (ô) cho SKU này,
    * kể cả đang 0 — chỉ SKU managed mới được đẩy tồn sang sàn (tránh xoá về 0 tồn

@@ -200,6 +200,9 @@ describe('PackingPlanService', () => {
     pickExamples: jest.Mock;
     saveExample: jest.Mock;
     removeExample: jest.Mock;
+    boxPreferenceFor: jest.Mock;
+    pickGuideNotes: jest.Mock;
+    addFeedback: jest.Mock;
   };
   let service: PackingPlanService;
   let session: PackingSessionService;
@@ -208,6 +211,8 @@ describe('PackingPlanService', () => {
   let bagService: { consumeForParcels: jest.Mock };
   let stock: Map<string, number>;
   let transactionSession: { withTransaction: jest.Mock; endSession: jest.Mock };
+  /** AOFP-474 — test viết trước bước in phiếu: true = coi như đã in phiếu mọi kiện ngay trước khi niêm phong. */
+  let autoSlip: boolean;
 
   beforeEach(() => {
     group = { _id: new Types.ObjectId(), fulfillment_status: GroupFulfillmentStatus.PICKED, __v: 3 };
@@ -297,6 +302,9 @@ describe('PackingPlanService', () => {
       ),
       saveExample: jest.fn(() => Promise.resolve(true)),
       removeExample: jest.fn(() => Promise.resolve()),
+      boxPreferenceFor: jest.fn(() => Promise.resolve(null)),
+      pickGuideNotes: jest.fn(() => Promise.resolve([])),
+      addFeedback: jest.fn(() => Promise.resolve()),
     };
     transactionSession = {
       withTransaction: jest.fn((fn: () => Promise<unknown>) => fn()),
@@ -334,6 +342,23 @@ describe('PackingPlanService', () => {
       bagService as never,
       new PackagingStockAlertService(notificationsService as never),
     );
+    // AOFP-474 — đánh dấu thẳng trong kho giả (không tăng version) để test cũ giữ nguyên số version;
+    // luật chặn niêm phong khi chưa in có test riêng (autoSlip = false).
+    autoSlip = true;
+    const printAll = (): void => {
+      if (!autoSlip) return;
+      for (const d of planModel.docs) for (const p of (d.parcels as Doc[] | undefined) ?? []) p.slip_printed_at ??= new Date();
+    };
+    const seal = session.seal.bind(session);
+    const quickPack = session.quickPack.bind(session);
+    session.seal = (...args) => {
+      printAll();
+      return seal(...args);
+    };
+    session.quickPack = (...args) => {
+      printAll();
+      return quickPack(...args);
+    };
   });
 
   async function computed(): Promise<PackingPlanDocument> {
@@ -477,6 +502,20 @@ describe('PackingPlanService', () => {
       const plan = await computed();
       expect(plan.parcels).toHaveLength(2);
       expect(plan.parcels.every((p) => (p.order_ids ?? []).length === 1 && p.share_group === null)).toBe(true);
+    });
+
+    it('AOFP-490: có luật ưu tiên thùng từ góp ý đã duyệt → dùng thùng đó và ghi lý do', async () => {
+      guideMemory.boxPreferenceFor.mockResolvedValue({ feedbackId: 'f1', boxCode: 'BOX-L', productTypes: [] });
+      const { plan } = await service.compute(groupId);
+      expect(plan.parcels.every((p) => p.box.code === 'BOX-L')).toBe(true);
+      expect(plan.orders.every((o) => o.explanation.some((l) => l.includes('Góp ý đã duyệt') && l.includes('BOX-L')))).toBe(true);
+    });
+
+    it('AOFP-490: luật trỏ tới thùng không còn trong danh mục → giữ phương án bộ giải, ghi chưa áp dụng', async () => {
+      guideMemory.boxPreferenceFor.mockResolvedValue({ feedbackId: 'f1', boxCode: 'BOX-GONE', productTypes: [] });
+      const { plan } = await service.compute(groupId);
+      expect(plan.parcels.some((p) => p.box.code === 'BOX-GONE')).toBe(false);
+      expect(plan.orders[0]?.explanation.some((l) => l.includes('chưa áp dụng'))).toBe(true);
     });
 
     it('tôn trọng loại trừ thùng khi tính lại có điều kiện', async () => {
@@ -1259,6 +1298,66 @@ describe('PackingPlanService', () => {
       expect(again.plan.parcels[0]?.scans).toHaveLength(1);
     });
 
+    describe('AOFP-474 — phiếu đơn hàng trước khi niêm phong', () => {
+      beforeEach(() => {
+        autoSlip = false;
+      });
+
+      it('chưa in phiếu → niêm phong bị chặn, không trừ thùng; in phiếu kiện đó → ghi người + giờ, niêm phong được', async () => {
+        let plan = await approvedPlan();
+        const no = plan.parcels[0]?.parcel_no ?? 1;
+        plan = await scanAll(no);
+        await expect(
+          session.seal(groupId, no, { weight_kg: weightOf(plan, no), expected_version: plan.version }, userId),
+        ).rejects.toMatchObject({ errorCode: PACKING_ERROR_CODES.SLIP_NOT_PRINTED, details: { parcelNos: [no] } });
+        expect(boxService.consumeForPack).not.toHaveBeenCalled();
+
+        plan = await session.markSlipsPrinted(groupId, { expected_version: plan.version, parcel_no: no }, userId);
+        const printed = plan.parcels.find((p) => p.parcel_no === no);
+        expect(printed?.slip_printed_at).toBeInstanceOf(Date);
+        expect(String(printed?.slip_printed_by)).toBe(userId);
+        // Chỉ kiện vừa in — kiện khác vẫn chưa.
+        expect(plan.parcels.filter((p) => p.parcel_no !== no).every((p) => !p.slip_printed_at)).toBe(true);
+
+        const result = await session.seal(groupId, no, { weight_kg: weightOf(plan, no), expected_version: plan.version }, userId);
+        expect(result.plan.parcels.find((p) => p.parcel_no === no)?.status).toBe('sealed');
+      });
+
+      it('đóng nhanh cũng bị chặn; in không chọn kiện = mọi kiện chờ niêm phong → đóng nhanh được', async () => {
+        allocations = [{ order_id: new Types.ObjectId().toString(), platform_order_id: 'DEMO-1', items: [tee(2), jean(1), shoebox(2)] }];
+        let plan = await approvedPlan();
+        const weights = plan.parcels.map((p) => ({ parcel_no: p.parcel_no, weight_kg: weightOf(plan, p.parcel_no) }));
+        await expect(session.quickPack(groupId, { parcels: weights, expected_version: plan.version }, userId)).rejects.toMatchObject({
+          errorCode: PACKING_ERROR_CODES.SLIP_NOT_PRINTED,
+        });
+        plan = await session.markSlipsPrinted(groupId, { expected_version: plan.version }, userId);
+        expect(plan.parcels.every((p) => p.slip_printed_at instanceof Date)).toBe(true);
+        const result = await session.quickPack(groupId, { parcels: weights, expected_version: plan.version }, userId);
+        expect(result.completed).toBe(true);
+      });
+
+      it('in phiếu kiện đã niêm phong → PARCEL_WRONG_STATUS; mở ra đóng lại vẫn giữ lần in (phiếu còn trong thùng)', async () => {
+        let plan = await approvedPlan();
+        const no = plan.parcels[0]?.parcel_no ?? 1;
+        plan = await scanAll(no);
+        plan = await session.markSlipsPrinted(groupId, { expected_version: plan.version, parcel_no: no }, userId);
+        plan = (await session.seal(groupId, no, { weight_kg: weightOf(plan, no), expected_version: plan.version }, userId)).plan;
+        await expect(
+          session.markSlipsPrinted(groupId, { expected_version: plan.version, parcel_no: no }, userId),
+        ).rejects.toMatchObject({ errorCode: PACKING_ERROR_CODES.PARCEL_WRONG_STATUS });
+        plan = (
+          await session.unseal(
+            groupId,
+            no,
+            { expected_version: plan.version, reason: 'OTHER', note: 'kiểm lại', box_condition: 'reusable' } as never,
+            userId,
+            UserRole.ADMIN,
+          )
+        ).plan;
+        expect(plan.parcels.find((p) => p.parcel_no === no)?.slip_printed_at).toBeInstanceOf(Date);
+      });
+    });
+
     it('niêm phong khi chưa quét đủ → bị chặn', async () => {
       const plan = await approvedPlan();
       await expect(
@@ -1814,6 +1913,34 @@ describe('PackingPlanService', () => {
         expect.objectContaining({ parcelNo: 1, source: 'ai', model: 'groq/test', exampleRefs: ['p:1'] }),
       );
       expect(plan.parcels[0]?.guide?.examples_used).toBe(1);
+    });
+
+    it('AOFP-490 — gửi kèm lưu ý đã duyệt cho AI viết hướng dẫn', async () => {
+      guideMemory.pickGuideNotes.mockResolvedValue(['Gập áo theo chiều dài']);
+      await computed();
+      await service.getOrCreateGuide(groupId, 1, false);
+      const calls = guideAi.writeGuide.mock.calls as [{ staff_notes?: string[] }][];
+      expect(calls[0]?.[0].staff_notes).toEqual(['Gập áo theo chiều dài']);
+    });
+
+    it('AOFP-490 — góp ý chọn thùng: gửi được khi chưa có hướng dẫn, thùng phải có trong danh mục và khác thùng đang dùng', async () => {
+      const plan = await computed();
+      const current = plan.parcels[0]?.box.code ?? '';
+      const other = sampleBoxes().find((b) => b.code !== current)?.code ?? '';
+      const user = { userId, email: 'nv@x.vn' };
+      await expect(
+        service.submitGuideFeedback(groupId, 1, { topic: 'box_choice', comment: 'thùng khác hợp hơn', suggested_box_code: 'KHONG-CO' }, user),
+      ).rejects.toMatchObject({ errorCode: PACKING_ERROR_CODES.FEEDBACK_BOX_INVALID });
+      await expect(
+        service.submitGuideFeedback(groupId, 1, { topic: 'box_choice', comment: 'thùng khác hợp hơn', suggested_box_code: current }, user),
+      ).rejects.toMatchObject({ errorCode: PACKING_ERROR_CODES.FEEDBACK_BOX_INVALID });
+      await expect(service.submitGuideFeedback(groupId, 1, { topic: 'unclear', comment: 'khó hiểu quá' }, user)).rejects.toMatchObject({
+        errorCode: PACKING_ERROR_CODES.GUIDE_NOT_AVAILABLE,
+      });
+      await service.submitGuideFeedback(groupId, 1, { topic: 'box_choice', comment: 'thùng khác hợp hơn', suggested_box_code: other }, user);
+      expect(guideMemory.addFeedback).toHaveBeenCalledWith(
+        expect.objectContaining({ topic: 'box_choice', suggestedBoxCode: other, guideSource: null, boxCode: current }),
+      );
     });
 
     it('05/11/2026 — chấm "dễ làm theo" → lưu đánh giá + thành ví dụ mẫu; chấm lại "khó hiểu" → gỡ khỏi bộ ví dụ', async () => {

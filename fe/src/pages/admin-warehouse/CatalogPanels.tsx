@@ -1,4 +1,6 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Check, CheckCircle2, Copy, MoreHorizontal, Power, RefreshCw, Search } from 'lucide-react'
+import { listAllMarketplaceShops, type PlatformShop } from '../../api/marketplace.api'
 import {
   confirmPackagingProfile,
   createColor,
@@ -40,6 +42,14 @@ import { Button } from '../../components/ui/Button'
 import { ModelPicker } from '../../components/packing/ModelPicker'
 import { Checkbox } from '../../components/ui/Choice'
 import { Modal } from '../../components/ui/Modal'
+import { Pagination } from '../../components/ui/Pagination'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '../../components/ui/DropdownMenu'
+import { Tabs, TabsList, TabsTrigger } from '../../components/ui/Tabs'
 import { Select } from '../../components/ui/Select'
 import { LoadingSkeleton } from '../../components/ui/Spinner'
 import { Input } from '../../components/ui/Input'
@@ -60,6 +70,17 @@ import { platformName, PLATFORM_OPTIONS } from '../../lib/platforms'
 
 // eslint-disable-next-line no-restricted-syntax -- giá trị mặc định của ô chọn màu sản phẩm (dữ liệu)
 const DEFAULT_SWATCH = '#000000'
+
+const SKU_PAGE_SIZE = 10
+const CATALOG_PAGE_SIZE = 10
+
+/** Cắt trang đang xem; trang tự co lại khi số dòng giảm (lọc, tìm). */
+function pageSlice<T>(items: T[], page: number, size: number) {
+  const totalPages = Math.max(1, Math.ceil(items.length / size))
+  const current = Math.min(Math.max(1, page), totalPages)
+  const start = (current - 1) * size
+  return { rows: items.slice(start, start + size), current, totalPages, start, end: Math.min(start + size, items.length) }
+}
 
 function matchesMasterSkuSearch(row: MasterSkuRecord, needle: string): boolean {
   if (!needle) return true
@@ -103,7 +124,11 @@ function CopySkuButton({ code, vi }: { code: string; vi: boolean }) {
 
   return (
     <Button
-      variant="secondary" size="sm"
+      variant="ghost"
+      size="sm"
+      iconOnly
+      aria-label={label}
+      className={copied ? 'text-success' : undefined}
       onClick={() => {
         void navigator.clipboard
           .writeText(code)
@@ -118,7 +143,7 @@ function CopySkuButton({ code, vi }: { code: string; vi: boolean }) {
           })
       }}
     >
-      {label}
+      {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
     </Button>
   )
 }
@@ -314,6 +339,7 @@ export function MasterSkuTab({
   const [busy, setBusy] = useState(false)
   const [printCodes, setPrintCodes] = useState<string[]>([])
   const [labelCopies, setLabelCopies] = useState(1)
+  const [page, setPage] = useState(1)
   const detailRef = useRef<HTMLDivElement | null>(null)
   const skipSearchDebounce = useRef(true)
 
@@ -330,6 +356,10 @@ export function MasterSkuTab({
       .sort(compareMasterSkuCode)
   }, [items, search, showInactive])
   const canCopyCreated = createdRow === undefined || createdRow.isActive
+  const paged = pageSlice(visibleItems, page, SKU_PAGE_SIZE)
+  const pageCodes = paged.rows.map((row) => row.masterSku)
+  const allPageSelected = pageCodes.length > 0 && pageCodes.every((code) => printCodes.includes(code))
+  const somePageSelected = pageCodes.some((code) => printCodes.includes(code))
 
   async function reload(query = search) {
     const [nextCategories, nextColors, nextSkus] = await Promise.all([
@@ -424,7 +454,7 @@ export function MasterSkuTab({
             .finally(() => setBusy(false))
         }}
       >
-        <Select
+        <Select searchable
           label={vi ? 'Danh mục cấp 2' : 'Level-2 category'}
           placeholder={vi ? 'Chọn loại' : 'Choose'}
           value={category}
@@ -442,7 +472,7 @@ label={vi ? 'Số mẫu (1–999)' : 'Model number'}
             value={modelNo}
             onChange={(e) => setModelNo(Number(e.target.value))}
           />
-        <Select
+        <Select searchable
           label={vi ? 'Màu' : 'Color'}
           placeholder={vi ? 'Chọn màu' : 'Choose color'}
           value={color}
@@ -488,31 +518,38 @@ wrapperClassName="sm:col-span-3" value={name} onChange={(e) => setName(e.target.
         </div>
       ) : null}
       <PanelError message={error} />
-      <form
-        className="flex gap-2"
-        onSubmit={(e) => {
-          e.preventDefault()
-          void reload().catch((err: unknown) => setError(formatApiError(err)))
-        }}
-      >
+      <div className="flex flex-wrap items-center gap-2">
+        <form
+          className="min-w-64 flex-1"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void reload().catch((err: unknown) => setError(formatApiError(err)))
+          }}
+        >
+          <Input
+            aria-label={vi ? 'Tìm mã hoặc tên SKU' : 'Search code or name'}
+            placeholder={vi ? 'Tìm mã hoặc tên' : 'Search code or name'}
+            prefix={<Search aria-hidden className="size-4" />}
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value)
+              setPage(1)
+            }}
+          />
+        </form>
         <Input
-          placeholder={vi ? 'Tìm mã hoặc tên' : 'Search code or name'}
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
-        <Button type="submit" variant="secondary">
-          {vi ? 'Tìm' : 'Search'}
-        </Button>
-        <Input
-          className="w-20 shrink-0"
+          wrapperClassName="w-32 shrink-0"
+          className="text-right tabular-nums"
           type="number"
           min={1}
           max={50}
+          suffix={vi ? 'bản' : 'copies'}
           value={labelCopies}
           onChange={(e) => setLabelCopies(Math.min(50, Math.max(1, Number(e.target.value) || 1)))}
-          aria-label={vi ? 'Số bản tem' : 'Label copies'}
+          aria-label={vi ? 'Số bản tem mỗi SKU' : 'Label copies per SKU'}
         />
-        <Button className="shrink-0 whitespace-nowrap"
+        <Button
+          className="shrink-0 whitespace-nowrap"
           type="button"
           variant="secondary"
           disabled={printCodes.length === 0}
@@ -524,19 +561,50 @@ wrapperClassName="sm:col-span-3" value={name} onChange={(e) => setName(e.target.
         >
           {vi ? `In tem SKU (${printCodes.length})` : `Print SKU labels (${printCodes.length})`}
         </Button>
-      </form>
-      <Checkbox
-        label={vi ? 'Hiện SKU đã tắt' : 'Show inactive SKUs'}
-        checked={showInactive}
-        onChange={(e) => setShowInactive(e.target.checked)}
-      />
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Checkbox
+          label={vi ? 'Hiện SKU đã tắt' : 'Show inactive SKUs'}
+          checked={showInactive}
+          onChange={(e) => {
+            setShowInactive(e.target.checked)
+            setPage(1)
+          }}
+        />
+        <p className="text-xs text-ink-muted tabular-nums">
+          {vi ? `${visibleItems.length} SKU` : `${visibleItems.length} SKUs`}
+          {printCodes.length > 0 ? (
+            <>
+              {' · '}
+              <Button variant="link" size="sm" className="h-auto" onClick={() => setPrintCodes([])}>
+                {vi ? `Bỏ chọn ${printCodes.length}` : `Clear ${printCodes.length} selected`}
+              </Button>
+            </>
+          ) : null}
+        </p>
+      </div>
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead className="w-8" />
+            <TableHead className="w-10">
+              <Checkbox
+                aria-label={vi ? 'Chọn mọi SKU ở trang này' : 'Select all SKUs on this page'}
+                checked={allPageSelected}
+                ref={(el) => {
+                  if (el) el.indeterminate = somePageSelected && !allPageSelected
+                }}
+                onChange={() => {
+                  setPrintCodes((prev) =>
+                    allPageSelected
+                      ? prev.filter((code) => !pageCodes.includes(code))
+                      : [...new Set([...prev, ...pageCodes])],
+                  )
+                }}
+              />
+            </TableHead>
             <TableHead>SKU</TableHead>
             <TableHead>{vi ? 'Tên' : 'Name'}</TableHead>
-            <TableHead />
+            <TableHead className="w-24" />
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -547,9 +615,9 @@ wrapperClassName="sm:col-span-3" value={name} onChange={(e) => setName(e.target.
               </TableCell>
             </TableRow>
           ) : (
-            visibleItems.map((row) => (
+            paged.rows.map((row) => (
               <Fragment key={row.masterSku}>
-                <TableRow>
+                <TableRow selected={selected === row.masterSku}>
                   <TableCell>
                     <Checkbox
                       checked={printCodes.includes(row.masterSku)}
@@ -564,34 +632,34 @@ wrapperClassName="sm:col-span-3" value={name} onChange={(e) => setName(e.target.
                     />
                   </TableCell>
                   <TableCell className="font-medium text-ink">
-                    <span className="inline-flex items-center gap-2 whitespace-nowrap">
-                      {row.masterSku}
+                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                      <span className="font-mono text-sm">{row.masterSku}</span>
                       {row.isActive ? <CopySkuButton code={row.masterSku} vi={vi} /> : null}
                       {autoActorChip(row.createdBy, vi) ? (
-                        <span className="rounded bg-surface-alt px-1.5 py-0.5 text-xs text-ink-muted">
-                          {autoActorChip(row.createdBy, vi)}
-                        </span>
+                        <Badge tone="neutral">{autoActorChip(row.createdBy, vi)}</Badge>
+                      ) : null}
+                      {!row.isActive ? (
+                        <Badge tone="neutral">
+                          {row.replacedBy
+                            ? `${vi ? 'Thay bằng' : 'Replaced by'} ${row.replacedBy}`
+                            : vi
+                              ? 'Đã tắt'
+                              : 'Off'}
+                        </Badge>
                       ) : null}
                     </span>
-                    {!row.isActive ? (
-                      <span className="ml-1 text-xs text-ink-muted">
-                        {row.replacedBy
-                          ? `${vi ? 'thay bằng' : 'replaced by'} ${row.replacedBy}`
-                          : vi
-                            ? 'tắt'
-                            : 'off'}
-                      </span>
-                    ) : null}
                   </TableCell>
-                  <TableCell>{row.name}</TableCell>
-                  <TableCell className="whitespace-nowrap">
+                  <TableCell className="text-ink">{row.name}</TableCell>
+                  <TableCell className="whitespace-nowrap text-right">
                     <Button
-                      variant="secondary" size="sm"
+                      variant="secondary"
+                      size="sm"
+                      aria-expanded={selected === row.masterSku}
                       onClick={() =>
                         setSelected((current) => (current === row.masterSku ? '' : row.masterSku))
                       }
                     >
-                      {vi ? 'Chi tiết' : 'Details'}
+                      {selected === row.masterSku ? (vi ? 'Thu gọn' : 'Collapse') : vi ? 'Chi tiết' : 'Details'}
                     </Button>
                   </TableCell>
                 </TableRow>
@@ -619,6 +687,17 @@ wrapperClassName="sm:col-span-3" value={name} onChange={(e) => setName(e.target.
           )}
         </TableBody>
       </Table>
+      {visibleItems.length > SKU_PAGE_SIZE ? (
+        <Pagination
+          rangeStart={paged.start + 1}
+          rangeEnd={paged.end}
+          total={visibleItems.length}
+          page={paged.current}
+          totalPages={paged.totalPages}
+          onPageChange={setPage}
+          locale={vi ? 'vi' : 'en'}
+        />
+      ) : null}
     </div>
   )
 }
@@ -720,7 +799,7 @@ function MasterSkuDetail({
         </ul>
       )}
       <div className="flex flex-wrap gap-2">
-        <Select
+        <Select searchable
           aria-label={vi ? 'SKU sàn chưa nối' : 'Unmapped seller SKU'}
           placeholder={vi ? 'Nối thêm từ SKU chưa nối' : 'Map an unmapped seller SKU'}
           className="min-w-60 flex-1"
@@ -816,7 +895,7 @@ function MasterSkuDetail({
             .catch((err: unknown) => setError(formatApiError(err)))
         }}
       >
-        <Select
+        <Select searchable
           aria-label={vi ? 'Màu mới' : 'New color'}
           placeholder={vi ? 'Đổi màu (thay thế SKU)' : 'New color'}
           value={color}
@@ -1051,6 +1130,7 @@ function PackagingProfileForm({
   row,
   busy,
   unusual,
+  onCancel,
   onSave,
 }: {
   vi: boolean
@@ -1058,6 +1138,7 @@ function PackagingProfileForm({
   busy: boolean
   /** Ô BE báo bất thường (length_cm, width_cm, height_cm, weight_kg). */
   unusual: string[]
+  onCancel?: () => void
   /** Trả SKU đã lưu khi form cần ở lại hiện kết quả (độ dày tự tính / cảnh báo); null = đã đóng. */
   onSave: (input: ConfirmPackagingProfileInput) => Promise<ProductMasterRow | null>
 }) {
@@ -1085,7 +1166,7 @@ function PackagingProfileForm({
 
   return (
     <form
-      className="grid gap-2 rounded-lg border border-line bg-surface-alt p-3 sm:grid-cols-4"
+      className="grid gap-3 sm:grid-cols-4"
       onSubmit={(event) => {
         event.preventDefault()
         const length = Number(lengthCm)
@@ -1122,9 +1203,6 @@ function PackagingProfileForm({
         })
       }}
     >
-      <p className="sm:col-span-4 text-xs text-ink">
-        {vi ? `Số đo sau gấp/bọc của ${row.sellerSku}` : `Folded size of ${row.sellerSku}`}
-      </p>
       <Input
 label={vi ? 'Dài (cm)' : 'Length (cm)'} error={flag('length_cm')} value={lengthCm} onChange={(e) => setLengthCm(e.target.value)} inputMode="decimal" />
       <Input
@@ -1226,26 +1304,39 @@ wrapperClassName="sm:col-span-2" value={zipBag} onChange={(e) => setZipBag(e.tar
         value={modelId}
         onChange={setModelId}
       />
-      <Button type="submit" loading={busy} disabled={!modelId}>
-        {vi ? 'Lưu hồ sơ' : 'Save profile'}
-      </Button>
       {saved ? (
         <div className="sm:col-span-4 space-y-1 text-xs">
-          <p className="text-ink">
+          <p className="rounded-md border border-success/30 bg-success-soft px-3 py-2 text-ink">
             {vi ? 'Đã lưu. Độ dày hệ thống dùng: ' : 'Saved. Thickness used: '}
-            <strong>{saved.heightCm != null ? `${saved.heightCm} cm` : '—'}</strong>
-            {saved.fabricGsm != null ? ` (GSM ${saved.fabricGsm})` : garment ? (vi ? ' (GSM mặc định theo loại)' : ' (category default GSM)') : null}
+            <strong className="tabular-nums">{saved.heightCm != null ? `${saved.heightCm} cm` : '—'}</strong>
+            {saved.fabricGsm != null
+              ? ` (GSM ${saved.fabricGsm})`
+              : garment
+                ? vi
+                  ? ' (GSM mặc định theo loại)'
+                  : ' (category default GSM)'
+                : null}
           </p>
           {saved.warnings.map((warning) => (
             <p
               key={warning}
-              className="rounded-md border border-warning/40 bg-warning-soft px-2 py-1 text-warning"
+              className="rounded-md border border-warning/40 bg-warning-soft px-3 py-2 text-warning"
             >
               {warning}
             </p>
           ))}
         </div>
       ) : null}
+      <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line pt-3 sm:col-span-4">
+        {onCancel ? (
+          <Button type="button" variant="secondary" disabled={busy} onClick={onCancel}>
+            {saved ? (vi ? 'Đóng' : 'Close') : vi ? 'Hủy' : 'Cancel'}
+          </Button>
+        ) : null}
+        <Button type="submit" loading={busy} disabled={!modelId}>
+          {vi ? 'Lưu hồ sơ' : 'Save profile'}
+        </Button>
+      </div>
     </form>
   )
 }
@@ -1253,9 +1344,14 @@ wrapperClassName="sm:col-span-2" value={zipBag} onChange={(e) => setZipBag(e.tar
 export function LinkSkuTab({
   vi,
   onNotice,
+  onCatalogChanged,
+  between,
 }: {
   vi: boolean
   onNotice: (message: string) => void
+  onCatalogChanged?: () => void
+  /** Nội dung chèn giữa mục Nối SKU sàn và Hồ sơ đóng gói (vd: Gộp tồn & Tra tồn). */
+  between?: ReactNode
 }) {
   const { confirm, confirmDialog } = useConfirm()
   const [pending, setPending] = useState<UnmappedSellerSku[]>([])
@@ -1266,26 +1362,77 @@ export function LinkSkuTab({
   const [unusual, setUnusual] = useState<string[]>([])
   const [retiring, setRetiring] = useState<ProductMasterRow | null>(null)
   const [detailId, setDetailId] = useState<string | null>(null)
+  const [pendingQuery, setPendingQuery] = useState('')
   const [query, setQuery] = useState('')
   const [profileStatus, setProfileStatus] = useState<'' | 'needs_measurement' | 'ready'>('')
   const [includeRetired, setIncludeRetired] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [catalogPage, setCatalogPage] = useState(1)
   const skipCatalogDebounce = useRef(true)
 
-  const filtered = useMemo(() => {
-    const needle = query.trim().toLowerCase()
+  const filteredPending = useMemo(() => {
+    const needle = pendingQuery.trim().toLowerCase()
     if (!needle) return pending
     return pending.filter((row) =>
       `${row.seller_sku} ${row.shop_id} ${platformName(row.platform)}`.toLowerCase().includes(needle),
     )
-  }, [pending, query])
+  }, [pending, pendingQuery])
 
   const visibleProducts = useMemo(() => {
     const needle = query.trim().toLowerCase()
     if (!needle) return products
     return products.filter((row) => matchesProductSearch(row, needle))
   }, [products, query])
+
+  const catalogPaged = pageSlice(visibleProducts, catalogPage, CATALOG_PAGE_SIZE)
+  const needMeasureCount = visibleProducts.filter((row) => row.packagingProfileStatus !== 'ready').length
+  const measuringRow = useMemo(
+    () => (measuringId ? products.find((row) => row.id === measuringId) ?? null : null),
+    [measuringId, products],
+  )
+
+  function retireRow(row: ProductMasterRow) {
+    void (async () => {
+      if ((row.platforms?.length ?? 0) > 1) {
+        setRetiring(row)
+        return
+      }
+      const ok = await confirm({
+        title: vi ? 'Ngừng dùng SKU' : 'Retire SKU',
+        message: vi
+          ? `Ngừng dùng SKU ${row.sellerSku}? SKU biến mất khỏi danh sách gán ô và đẩy tồn.`
+          : `Retire ${row.sellerSku}? It leaves the assign list and stock push.`,
+        confirmLabel: vi ? 'Ngừng dùng' : 'Retire',
+        cancelLabel: vi ? 'Hủy' : 'Cancel',
+        danger: true,
+      })
+      if (!ok) return
+      setBusy(true)
+      setError(null)
+      void retireProductMaster(row.id, true)
+        .then(async () => {
+          await reload()
+          onCatalogChanged?.()
+        })
+        .then(() => onNotice(vi ? 'Đã ngừng dùng SKU.' : 'SKU retired.'))
+        .catch((err: unknown) => setError(formatApiError(err)))
+        .finally(() => setBusy(false))
+    })()
+  }
+
+  function restoreRow(row: ProductMasterRow) {
+    setBusy(true)
+    setError(null)
+    void retireProductMaster(row.id, false)
+      .then(async () => {
+        await reload()
+        onCatalogChanged?.()
+      })
+      .then(() => onNotice(vi ? 'Đã dùng lại SKU.' : 'SKU restored.'))
+      .catch((err: unknown) => setError(formatApiError(err)))
+      .finally(() => setBusy(false))
+  }
 
   async function reload() {
     const [unmapped, skuPage, catalog] = await Promise.all([
@@ -1361,310 +1508,396 @@ export function LinkSkuTab({
           onNotice(vi ? `Đã đồng bộ ${synced} SKU.` : `Synced ${synced} SKUs.`)
         }
         await reload()
+        onCatalogChanged?.()
       })
       .catch((err: unknown) => setError(formatApiError(err)))
       .finally(() => setBusy(false))
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center gap-2">
-        <div className="min-w-0 flex-1">
-          <Input
-            aria-label={vi ? 'Tìm SKU' : 'Search SKU'}
-            placeholder={vi ? 'Tìm SKU' : 'Search SKU'}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
+    <div className="space-y-6">
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-0.5">
+            <h3 className="text-sm font-semibold text-ink">
+              {vi ? 'Nối SKU sàn' : 'Map marketplace SKUs'}
+            </h3>
+            <p className="text-xs text-ink-muted">
+              {vi
+                ? 'Liên kết SKU trên các sàn về SKU nội bộ để dùng chung hồ sơ đóng gói và tồn kho.'
+                : 'Link marketplace seller SKUs to an internal SKU to share profiles and pooled stock.'}
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            className="shrink-0"
+            loading={busy}
+            icon={<RefreshCw aria-hidden />}
+            onClick={syncCatalog}
+          >
+            {vi ? 'Đồng bộ catalog từ sàn' : 'Sync catalog from marketplaces'}
+          </Button>
+        </div>
+        <PanelError message={error} />
+        {pending.length === 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-surface-alt px-3.5 py-2.5 text-xs">
+            <span className="inline-flex items-center gap-2 font-medium text-ink">
+              <CheckCircle2 aria-hidden className="size-4 shrink-0 text-success" />
+              {vi
+                ? 'Tất cả SKU sàn đã nối vào SKU nội bộ.'
+                : 'All marketplace SKUs are mapped to an internal SKU.'}
+            </span>
+            <span className="text-ink-muted tabular-nums">
+              {vi ? '0 chờ nối' : '0 unmapped'}
+            </span>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning-soft px-3.5 py-2 text-xs text-warning">
+              <span className="font-medium">
+                {vi
+                  ? `${pending.length} SKU sàn chưa nối SKU nội bộ.`
+                  : `${pending.length} seller SKUs are not mapped to an internal SKU.`}
+              </span>
+              {pending.length > 5 ? (
+                <Input
+                  wrapperClassName="w-56"
+                  controlSize="sm"
+                  aria-label={vi ? 'Lọc SKU chưa nối' : 'Filter unmapped SKUs'}
+                  placeholder={vi ? 'Lọc SKU chưa nối…' : 'Filter unmapped…'}
+                  prefix={<Search aria-hidden className="size-3.5" />}
+                  value={pendingQuery}
+                  onChange={(e) => setPendingQuery(e.target.value)}
+                />
+              ) : null}
+            </div>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{vi ? 'Sàn' : 'Platform'}</TableHead>
+                  <TableHead>{vi ? 'SKU sàn' : 'Seller SKU'}</TableHead>
+                  <TableHead>Shop</TableHead>
+                  <TableHead>{vi ? 'Nối vào SKU nội bộ' : 'Map to internal SKU'}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {filteredPending.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={4} className="text-xs text-ink-muted">
+                      {vi ? 'Không có SKU chưa nối nào khớp.' : 'No matching unmapped SKUs.'}
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  filteredPending.map((row) => {
+                    const key = `${row.platform}|${row.shop_id}|${row.seller_sku}`
+                    return (
+                      <TableRow key={key}>
+                        <TableCell className="text-xs text-ink">{platformName(row.platform)}</TableCell>
+                        <TableCell className="font-mono text-sm font-medium text-ink">{row.seller_sku}</TableCell>
+                        <TableCell className="font-mono text-xs text-ink-muted">{row.shop_id}</TableCell>
+                        <TableCell>
+                          <div className="flex items-center gap-1.5">
+                            <Select
+                              searchable
+                              controlSize="sm"
+                              aria-label={`${vi ? 'SKU nội bộ cho' : 'Internal SKU for'} ${row.seller_sku}`}
+                              placeholder={vi ? 'Chọn SKU nội bộ' : 'Internal SKU'}
+                              className="min-w-48"
+                              value={targetByKey[key] ?? ''}
+                              onChange={(value) => setTargetByKey((prev) => ({ ...prev, [key]: value }))}
+                              options={masters.map((sku) => ({ value: sku.masterSku, label: sku.masterSku }))}
+                            />
+                            <Button
+                              size="sm"
+                              disabled={!targetByKey[key] || busy}
+                              onClick={() => {
+                                const target = targetByKey[key]
+                                if (!target) return
+                                setBusy(true)
+                                setError(null)
+                                void createSkuMapping(target, {
+                                  platform: row.platform,
+                                  shop_id: row.shop_id,
+                                  seller_sku: row.seller_sku,
+                                })
+                                  .then(async () => {
+                                    await reload()
+                                    onCatalogChanged?.()
+                                    onNotice(vi ? `Đã nối ${row.seller_sku}.` : `Mapped ${row.seller_sku}.`)
+                                  })
+                                  .catch((err: unknown) => setError(formatApiError(err)))
+                                  .finally(() => setBusy(false))
+                              }}
+                            >
+                              {vi ? 'Nối' : 'Map'}
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    )
+                  })
+                )}
+              </TableBody>
+            </Table>
+          </div>
+        )}
+      </section>
+
+      {between}
+
+      <section className="space-y-3 border-t border-line pt-6">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="space-y-0.5">
+            <h3 className="text-sm font-semibold text-ink">{vi ? 'Hồ sơ đóng gói' : 'Packaging profiles'}</h3>
+            <p className="text-xs text-ink-muted">
+              {vi
+                ? 'Chỉ số đo do kho xác nhận mới được dùng khi đóng gói. Số đo từ sàn chỉ để tham khảo.'
+                : 'Only warehouse-confirmed sizes are used when packing. Marketplace sizes are for reference.'}
+            </p>
+          </div>
+          <div className="flex items-center gap-2 text-xs text-ink-muted tabular-nums">
+            <span>{vi ? `${visibleProducts.length} SKU` : `${visibleProducts.length} SKUs`}</span>
+            {profileStatus === '' && needMeasureCount > 0 ? (
+              <Badge tone="warning">
+                {vi ? `${needMeasureCount} chưa đo` : `${needMeasureCount} not measured`}
+              </Badge>
+            ) : null}
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Input
+              wrapperClassName="w-full min-w-56 sm:w-64"
+              aria-label={vi ? 'Tìm SKU trong hồ sơ đóng gói' : 'Search SKU'}
+              placeholder={vi ? 'Tìm SKU, shop hoặc sàn…' : 'Search SKU, shop, platform…'}
+              prefix={<Search aria-hidden className="size-4" />}
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value)
+                setCatalogPage(1)
+              }}
+            />
+            <Tabs
+              value={profileStatus || 'all'}
+              onValueChange={(value) => {
+                setProfileStatus(value === 'needs_measurement' || value === 'ready' ? value : '')
+                setCatalogPage(1)
+              }}
+            >
+              <TabsList variant="segmented" aria-label={vi ? 'Lọc theo hồ sơ' : 'Filter by profile'}>
+                <TabsTrigger value="all">{vi ? 'Tất cả' : 'All'}</TabsTrigger>
+                <TabsTrigger value="needs_measurement">{vi ? 'Chưa đo' : 'Needs measurement'}</TabsTrigger>
+                <TabsTrigger value="ready">{vi ? 'Đã đo' : 'Ready'}</TabsTrigger>
+              </TabsList>
+            </Tabs>
+          </div>
+          <Checkbox
+            label={vi ? 'Hiện cả SKU ngừng dùng' : 'Include retired SKUs'}
+            checked={includeRetired}
+            onChange={(e) => {
+              setIncludeRetired(e.target.checked)
+              setCatalogPage(1)
+            }}
           />
         </div>
-        <Button type="button" className="shrink-0" loading={busy} onClick={syncCatalog}>
-          {vi ? 'Đồng bộ catalog từ sàn' : 'Sync catalog from marketplaces'}
-        </Button>
-      </div>
-      <PanelError message={error} />
-      {pending.length > 0 ? (
-        <div className="rounded-lg border border-warning/40 bg-warning-soft px-3 py-2 text-xs text-warning">
-          {vi
-            ? `${pending.length} SKU sàn chưa nối SKU nội bộ.`
-            : `${pending.length} seller SKUs are not mapped to an internal SKU.`}
-        </div>
-      ) : null}
-      {filtered.length > 0 ? (
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>{vi ? 'Sàn' : 'Platform'}</TableHead>
-            <TableHead>SKU sàn</TableHead>
-            <TableHead>Shop</TableHead>
-            <TableHead>{vi ? 'Nối vào' : 'Map to'}</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {filtered.map((row) => {
-            const key = `${row.platform}|${row.shop_id}|${row.seller_sku}`
-            return (
-              <TableRow key={key}>
-                <TableCell className="text-xs text-ink">{platformName(row.platform)}</TableCell>
-                <TableCell className="font-medium text-ink">{row.seller_sku}</TableCell>
-                <TableCell className="text-xs text-ink-muted">{row.shop_id}</TableCell>
-                <TableCell>
-                  <div className="flex gap-1">
-                    <Select
-                      aria-label={`${vi ? 'SKU nội bộ cho' : 'Internal SKU for'} ${row.seller_sku}`}
-                      placeholder={vi ? 'Chọn SKU nội bộ' : 'Internal SKU'}
-                      className="min-w-48"
-                      value={targetByKey[key] ?? ''}
-                      onChange={(value) => setTargetByKey((prev) => ({ ...prev, [key]: value }))}
-                      options={masters.map((sku) => ({ value: sku.masterSku, label: sku.masterSku }))}
-                    />
-                    <Button
-                      disabled={!targetByKey[key]}
-                      onClick={() => {
-                        const target = targetByKey[key]
-                        if (!target) return
-                        void createSkuMapping(target, {
-                          platform: row.platform,
-                          shop_id: row.shop_id,
-                          seller_sku: row.seller_sku,
-                        })
-                          .then(async () => {
-                            await reload()
-                            onNotice(vi ? `Đã nối ${row.seller_sku}.` : `Mapped ${row.seller_sku}.`)
-                          })
-                          .catch((err: unknown) => setError(formatApiError(err)))
-                      }}
-                    >
-                      {vi ? 'Nối' : 'Map'}
-                    </Button>
-                  </div>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>SKU</TableHead>
+              <TableHead>{vi ? 'Hồ sơ' : 'Profile'}</TableHead>
+              <TableHead>{vi ? 'Kích thước' : 'Size'}</TableHead>
+              <TableHead numeric>{vi ? 'Cân nặng' : 'Weight'}</TableHead>
+              <TableHead className="w-64" />
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {visibleProducts.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={5} className="text-xs text-ink-muted">
+                  {vi ? 'Không có SKU catalog khớp.' : 'No matching catalog SKUs.'}
                 </TableCell>
               </TableRow>
-            )
-          })}
-        </TableBody>
-      </Table>
-      ) : null}
-      <form
-        className="flex flex-wrap items-center gap-2"
-        onSubmit={(e) => {
-          e.preventDefault()
-          setBusy(true)
-          void reload()
-            .catch((err: unknown) => setError(formatApiError(err)))
-            .finally(() => setBusy(false))
-        }}
-      >
-        <Select
-          aria-label={vi ? 'Lọc theo hồ sơ' : 'Filter by profile'}
-          className="w-44"
-          wrapperClassName="w-44"
-          value={profileStatus}
-          onChange={(value) => {
-            setProfileStatus(value === 'needs_measurement' || value === 'ready' ? value : '')
-          }}
-          options={[
-            { value: '', label: vi ? 'Mọi hồ sơ' : 'All profiles' },
-            { value: 'needs_measurement', label: vi ? 'Chưa đo' : 'Needs measurement' },
-            { value: 'ready', label: vi ? 'Đã xác nhận' : 'Ready' },
-          ]}
-        />
-        <Checkbox
-          label={vi ? 'Hiện cả SKU ngừng dùng' : 'Include retired SKUs'}
-          checked={includeRetired}
-          onChange={(e) => setIncludeRetired(e.target.checked)}
-        />
-        <Button type="submit" variant="secondary" disabled={busy}>
-          {vi ? 'Lọc catalog' : 'Filter catalog'}
-        </Button>
-      </form>
-      <p className="text-xs text-ink-muted">
-        {vi
-          ? 'Hồ sơ đóng gói. Số đo kho xác nhận mới dùng được khi đóng gói. Số sàn chỉ để tham khảo.'
-          : 'Packaging profiles. Only warehouse-confirmed sizes are used when packing.'}
-      </p>
-      <div className="grid w-full grid-cols-[max-content_1fr_max-content_1fr_max-content_1fr_max-content_1fr_max-content] overflow-x-auto">
-        <div className="col-span-full grid grid-cols-subgrid items-center border-b border-line bg-surface-alt text-xs font-medium whitespace-nowrap text-ink-muted">
-          <div className="flex h-9 items-center px-4">SKU</div>
-          <div className="min-w-6" />
-          <div className="flex h-9 items-center px-4">{vi ? 'Hồ sơ' : 'Profile'}</div>
-          <div className="min-w-6" />
-          <div className="flex h-9 items-center px-4">{vi ? 'Kích thước' : 'Size'}</div>
-          <div className="min-w-6" />
-          <div className="flex h-9 items-center px-4">{vi ? 'Cân nặng' : 'Weight'}</div>
-          <div className="min-w-6" />
-          <div className="h-9 px-4" />
-        </div>
-        {visibleProducts.length === 0 ? (
-          <div className="col-span-full px-4 py-3 text-xs text-ink-muted">
-            {vi ? 'Không có SKU catalog khớp.' : 'No matching catalog SKUs.'}
-          </div>
+            ) : null}
+            {catalogPaged.rows.map((row) => {
+              const ready = row.packagingProfileStatus === 'ready'
+              return (
+                <TableRow key={row.id} selected={measuringId === row.id}>
+                  <TableCell className="font-medium text-ink">
+                    <span className="inline-flex flex-wrap items-center gap-1.5">
+                      <span className="font-mono text-sm">{row.sellerSku}</span>
+                      {marketplaceOffSale(row.marketplaceStatus) ? (
+                        <Badge tone="warning">{vi ? 'Sàn ngừng bán' : 'Off sale'}</Badge>
+                      ) : null}
+                      {row.retired ? <Badge tone="neutral">{vi ? 'Ngừng dùng' : 'Retired'}</Badge> : null}
+                    </span>
+                  </TableCell>
+                  <TableCell>
+                    <Badge tone={ready ? 'success' : 'warning'}>
+                      {ready ? (vi ? 'Đã đo' : 'Ready') : vi ? 'Chưa đo' : 'Needs measure'}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap tabular-nums text-ink">
+                    {row.lengthCm == null ? (
+                      <span className="text-xs text-ink-muted">{vi ? 'Chưa có kích thước' : 'No size'}</span>
+                    ) : (
+                      formatDimsCm(row.lengthCm, row.widthCm ?? 0, row.heightCm ?? 0)
+                    )}
+                  </TableCell>
+                  <TableCell numeric className="whitespace-nowrap text-ink">
+                    {row.weightKg != null ? formatKg(row.weightKg) : '—'}
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
+                      <Button variant="ghost" size="sm" onClick={() => setDetailId(row.id)}>
+                        {vi ? 'Chi tiết' : 'Details'}
+                      </Button>
+                      <Button
+                        variant={ready ? 'secondary' : 'primary'}
+                        size="sm"
+                        onClick={() => {
+                          setUnusual([])
+                          setMeasuringId(row.id)
+                        }}
+                      >
+                        {ready ? (vi ? 'Sửa số đo' : 'Edit size') : vi ? 'Nhập số đo' : 'Enter size'}
+                      </Button>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            iconOnly
+                            aria-label={
+                              vi ? `Thêm thao tác cho ${row.sellerSku}` : `More actions for ${row.sellerSku}`
+                            }
+                          >
+                            <MoreHorizontal aria-hidden />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="min-w-44">
+                          {row.retired ? (
+                            <DropdownMenuItem disabled={busy} onSelect={() => restoreRow(row)}>
+                              <Power aria-hidden />
+                              {vi ? 'Dùng lại SKU' : 'Restore SKU'}
+                            </DropdownMenuItem>
+                          ) : (
+                            <DropdownMenuItem destructive disabled={busy} onSelect={() => retireRow(row)}>
+                              <Power aria-hidden />
+                              {vi ? 'Ngừng dùng SKU' : 'Retire SKU'}
+                            </DropdownMenuItem>
+                          )}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              )
+            })}
+          </TableBody>
+        </Table>
+        {visibleProducts.length > CATALOG_PAGE_SIZE ? (
+          <Pagination
+            rangeStart={catalogPaged.start + 1}
+            rangeEnd={catalogPaged.end}
+            total={visibleProducts.length}
+            page={catalogPaged.current}
+            totalPages={catalogPaged.totalPages}
+            onPageChange={setCatalogPage}
+            locale={vi ? 'vi' : 'en'}
+          />
         ) : null}
-        {visibleProducts.map((row) => (
-          <div
-            key={row.id}
-            className="col-span-full grid grid-cols-subgrid items-center border-b border-line whitespace-nowrap hover:bg-surface-alt"
-          >
-            <div className="flex h-11 items-center px-4 font-medium text-ink">
-              <span className="inline-flex items-center gap-1">
-                {row.sellerSku}
-                {marketplaceOffSale(row.marketplaceStatus) ? (
-                  <span className="rounded bg-warning/15 px-1.5 py-0.5 text-xs text-ink">
-                    {vi ? 'Sàn ngừng bán' : 'Off sale'}
-                  </span>
-                ) : null}
-                {row.retired ? (
-                  <span className="rounded bg-surface-alt px-1.5 py-0.5 text-xs text-ink-muted">
-                    {vi ? 'Ngừng dùng' : 'Retired'}
-                  </span>
-                ) : null}
-              </span>
-            </div>
-            <div className="min-w-6" />
-            <div className="flex h-11 items-center px-4">
-              <Badge tone={row.packagingProfileStatus === 'ready' ? 'primary' : 'warning'}>
-                {row.packagingProfileStatus === 'ready'
-                  ? vi
-                    ? 'Đã đo'
-                    : 'Ready'
-                  : vi
-                    ? 'Chưa đo'
-                    : 'Needs measure'}
-              </Badge>
-            </div>
-            <div className="min-w-6" />
-            <div className="flex h-11 items-center px-4 text-xs text-ink">
-              {row.lengthCm == null
-                ? vi
-                  ? 'Chưa có kích thước'
-                  : 'No size'
-                : formatDimsCm(row.lengthCm, row.widthCm ?? 0, row.heightCm ?? 0)}
-            </div>
-            <div className="min-w-6" />
-            <div className="flex h-11 items-center px-4 text-ink">
-              {row.weightKg != null ? formatKg(row.weightKg) : '—'}
-            </div>
-            <div className="min-w-6" />
-            <div className="flex h-11 items-center gap-8 px-4">
-                  <Button variant="link" size="sm" onClick={() => setDetailId(row.id)}>
-                    {vi ? 'Chi tiết' : 'Details'}
-                  </Button>
-                  <Button
-                    variant="link"
-                    size="sm"
-                    onClick={() => setMeasuringId((current) => (current === row.id ? null : row.id))}
-                  >
-                    {vi ? 'Xác nhận số đo' : 'Confirm size'}
-                  </Button>
-                  {row.retired ? (
-                    <Button
-                      variant="link"
-                      size="sm"
-                      onClick={() => {
-                        setBusy(true)
-                        setError(null)
-                        void retireProductMaster(row.id, false)
-                          .then(() => reload())
-                          .then(() => onNotice(vi ? 'Đã dùng lại SKU.' : 'SKU restored.'))
-                          .catch((err: unknown) => setError(formatApiError(err)))
-                          .finally(() => setBusy(false))
-                      }}
-                    >
-                      {vi ? 'Dùng lại' : 'Restore'}
-                    </Button>
-                  ) : (
-                    <Button
-                      variant="link"
-                      size="sm"
-                      className="text-danger"
-                      onClick={async () => {
-                        if ((row.platforms?.length ?? 0) > 1) {
-                          setRetiring(row)
-                          return
-                        }
-                        const ok = await confirm({
-                          title: vi ? 'Ngừng dùng SKU' : 'Retire SKU',
-                          message: vi
-                            ? `Ngừng dùng SKU ${row.sellerSku}? SKU biến mất khỏi danh sách gán ô và đẩy tồn.`
-                            : `Retire ${row.sellerSku}? It leaves the assign list and stock push.`,
-                          confirmLabel: vi ? 'Ngừng dùng' : 'Retire',
-                          cancelLabel: vi ? 'Hủy' : 'Cancel',
-                          danger: true,
-                        })
-                        if (!ok) return
-                        setBusy(true)
-                        setError(null)
-                        void retireProductMaster(row.id, true)
-                          .then(() => reload())
-                          .then(() => onNotice(vi ? 'Đã ngừng dùng SKU.' : 'SKU retired.'))
-                          .catch((err: unknown) => setError(formatApiError(err)))
-                          .finally(() => setBusy(false))
-                      }}
-                    >
-                      {vi ? 'Ngừng dùng' : 'Retire'}
-                    </Button>
-                  )}
-            </div>
-          </div>
-        ))}
-      </div>
-      {measuringId ? (
-        <PackagingProfileForm
-          key={measuringId}
-          vi={vi}
-          row={products.find((row) => row.id === measuringId) ?? null}
-          busy={busy}
-          unusual={unusual}
-          onSave={async (input) => {
-            setBusy(true)
-            setError(null)
-            setUnusual([])
-            try {
-              let saved: ProductMasterRow
-              try {
-                saved = await confirmPackagingProfile(measuringId, input)
-              } catch (err: unknown) {
-                if (getApiErrorCode(err) !== 'PM_UNUSUAL_MEASUREMENT') throw err
-                const exceeded = err instanceof ApiError ? err.details?.exceeded : null
-                setUnusual(Array.isArray(exceeded) ? exceeded.filter((f): f is string => typeof f === 'string') : [])
-                const ok = await confirm({
-                  title: vi ? 'Số đo bất thường' : 'Unusual measurement',
-                  message: formatApiError(err).replace(/\s*Nếu đúng, gửi lại.*$/, ''),
-                  confirmLabel: vi ? 'Đúng, lưu' : 'Correct, save',
-                  cancelLabel: vi ? 'Sửa lại' : 'Fix it',
-                })
-                if (!ok) return null
-                setUnusual([])
-                saved = await confirmPackagingProfile(measuringId, { ...input, confirm_unusual_size: true })
-              }
-              // AOFP-318 — độ dày do BE tự tính hoặc có cảnh báo: giữ form mở để kho thấy kết quả.
-              const showResult = saved.warnings.length > 0 || input.height_cm === undefined
-              setProducts((current) => current.map((row) => (row.id === saved.id ? saved : row)))
-              const hint = saved.suggestedZipBagCode
-                ? vi
-                  ? ` Túi vừa nhất: ${saved.suggestedZipBagCode}.`
-                  : ` Smallest bag: ${saved.suggestedZipBagCode}.`
-                : ''
-              onNotice(
-                (vi ? `Đã xác nhận hồ sơ ${saved.sellerSku}.` : `Confirmed ${saved.sellerSku}.`) + hint,
-              )
-              if (showResult) return saved
+      </section>
+
+      <Modal
+        open={Boolean(measuringRow)}
+        onClose={() => {
+          setUnusual([])
+          setMeasuringId(null)
+        }}
+        busy={busy}
+        size="lg"
+        closeLabel={vi ? 'Đóng' : 'Close'}
+        title={
+          measuringRow
+            ? vi
+              ? `Hồ sơ đóng gói · ${measuringRow.sellerSku}`
+              : `Packaging profile · ${measuringRow.sellerSku}`
+            : ''
+        }
+        description={
+          vi
+            ? 'Số đo sau gấp/bọc do kho xác nhận để tính túi, thùng và tải chồng khi đóng gói.'
+            : 'Warehouse-confirmed folded dimensions used for packing selection.'
+        }
+      >
+        {measuringRow ? (
+          <PackagingProfileForm
+            key={measuringRow.id}
+            vi={vi}
+            row={measuringRow}
+            busy={busy}
+            unusual={unusual}
+            onCancel={() => {
+              setUnusual([])
               setMeasuringId(null)
-              return null
-            } catch (err: unknown) {
-              setError(
-                getApiErrorCode(err) === 'PM_FOLD_NOT_ALLOWED'
+            }}
+            onSave={async (input) => {
+              setBusy(true)
+              setError(null)
+              setUnusual([])
+              try {
+                let saved: ProductMasterRow
+                try {
+                  saved = await confirmPackagingProfile(measuringRow.id, input)
+                } catch (err: unknown) {
+                  if (getApiErrorCode(err) !== 'PM_UNUSUAL_MEASUREMENT') throw err
+                  const exceeded = err instanceof ApiError ? err.details?.exceeded : null
+                  setUnusual(
+                    Array.isArray(exceeded) ? exceeded.filter((f): f is string => typeof f === 'string') : [],
+                  )
+                  const ok = await confirm({
+                    title: vi ? 'Số đo bất thường' : 'Unusual measurement',
+                    message: formatApiError(err).replace(/\s*Nếu đúng, gửi lại.*$/, ''),
+                    confirmLabel: vi ? 'Đúng, lưu' : 'Correct, save',
+                    cancelLabel: vi ? 'Sửa lại' : 'Fix it',
+                  })
+                  if (!ok) return null
+                  setUnusual([])
+                  saved = await confirmPackagingProfile(measuringRow.id, { ...input, confirm_unusual_size: true })
+                }
+                // AOFP-318 — độ dày do BE tự tính hoặc có cảnh báo: giữ form mở để kho thấy kết quả.
+                const showResult = saved.warnings.length > 0 || input.height_cm === undefined
+                setProducts((current) => current.map((row) => (row.id === saved.id ? saved : row)))
+                const hint = saved.suggestedZipBagCode
                   ? vi
-                    ? 'Chỉ quần áo (áo, quần, váy) mới gập đôi được. Bỏ chọn "Có thể gập đôi hàng" rồi lưu lại.'
-                    : 'Only clothing can be folded in half. Clear the fold option and save again.'
-                  : formatApiError(err),
-              )
-              return null
-            } finally {
-              setBusy(false)
-            }
-          }}
-        />
-      ) : null}
+                    ? ` Túi vừa nhất: ${saved.suggestedZipBagCode}.`
+                    : ` Smallest bag: ${saved.suggestedZipBagCode}.`
+                  : ''
+                onNotice(
+                  (vi ? `Đã xác nhận hồ sơ ${saved.sellerSku}.` : `Confirmed ${saved.sellerSku}.`) + hint,
+                )
+                if (showResult) return saved
+                setMeasuringId(null)
+                return null
+              } catch (err: unknown) {
+                setError(
+                  getApiErrorCode(err) === 'PM_FOLD_NOT_ALLOWED'
+                    ? vi
+                      ? 'Chỉ quần áo (áo, quần, váy) mới gập đôi được. Bỏ chọn "Có thể gập đôi hàng" rồi lưu lại.'
+                      : 'Only clothing can be folded in half. Clear the fold option and save again.'
+                    : formatApiError(err),
+                )
+                return null
+              } finally {
+                setBusy(false)
+              }
+            }}
+          />
+        ) : null}
+      </Modal>
+
       {retiring ? (
         <RetireSkuDialog
           vi={vi}
@@ -1677,12 +1910,19 @@ export function LinkSkuTab({
             setBusy(true)
             setError(null)
             void retireProductMaster(only?.id ?? row.id, true, only !== null)
-              .then(() => reload())
+              .then(async () => {
+                await reload()
+                onCatalogChanged?.()
+              })
               .then(() =>
                 onNotice(
                   only
-                    ? vi ? `Đã ngừng dùng SKU ở ${only.name}.` : `Retired on ${only.name}.`
-                    : vi ? 'Đã ngừng dùng SKU.' : 'SKU retired.',
+                    ? vi
+                      ? `Đã ngừng dùng SKU ở ${only.name}.`
+                      : `Retired on ${only.name}.`
+                    : vi
+                      ? 'Đã ngừng dùng SKU.'
+                      : 'SKU retired.',
                 ),
               )
               .catch((err: unknown) => setError(formatApiError(err)))
@@ -1703,18 +1943,23 @@ export function LinkSkuTab({
 export function ReconcileTab({
   vi,
   onNotice,
+  refreshKey = 0,
 }: {
   vi: boolean
   onNotice: (message: string) => void
+  refreshKey?: number
 }) {
   const [notMapped, setNotMapped] = useState<UnpooledStockRow[]>([])
   const [mappedNotSynced, setMappedNotSynced] = useState<UnpooledStockRow[]>([])
+  const [shops, setShops] = useState<PlatformShop[]>([])
+  const [catalogRows, setCatalogRows] = useState<ProductMasterRow[]>([])
   const [platform, setPlatform] = useState('')
   const [shopId, setShopId] = useState('')
   const [sellerSku, setSellerSku] = useState('')
   const [availability, setAvailability] = useState<StockAvailability | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [lookupBusy, setLookupBusy] = useState(false)
 
   async function reload() {
     const report = await listUnpooledStock()
@@ -1724,11 +1969,17 @@ export function ReconcileTab({
 
   useEffect(() => {
     let cancelled = false
-    void listUnpooledStock()
-      .then((report) => {
+    void Promise.all([
+      listUnpooledStock(),
+      listAllMarketplaceShops().catch(() => [] as PlatformShop[]),
+      listProductMaster({}).then((res) => res.items).catch(() => [] as ProductMasterRow[]),
+    ])
+      .then(([report, shopList, products]) => {
         if (cancelled) return
         setNotMapped(report.notMapped)
         setMappedNotSynced(report.mappedNotSynced)
+        setShops(shopList)
+        setCatalogRows(products)
       })
       .catch((err: unknown) => {
         if (!cancelled) setError(formatApiError(err))
@@ -1736,13 +1987,95 @@ export function ReconcileTab({
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [refreshKey])
+
+  const shopsForPlatform = useMemo(
+    () => (platform ? shops.filter((s) => s.platform === platform) : shops),
+    [shops, platform],
+  )
+
+  const shopOptions = useMemo(
+    () =>
+      shopsForPlatform.map((shop) => ({
+        value: shop.shopId,
+        label: shop.shopName ? `${shop.shopName}` : shop.shopId,
+        hint: shop.shopName
+          ? `${platformName(shop.platform)} · ${shop.shopId}`
+          : platformName(shop.platform),
+      })),
+    [shopsForPlatform],
+  )
+
+  const skuOptions = useMemo(() => {
+    const seen = new Set<string>()
+    const list: string[] = []
+    const add = (sku: string) => {
+      const trimmed = sku.trim()
+      if (!trimmed || seen.has(trimmed)) return
+      seen.add(trimmed)
+      list.push(trimmed)
+    }
+    for (const row of catalogRows) {
+      const entries =
+        row.platforms && row.platforms.length > 0
+          ? row.platforms.map((p) => ({
+              platform: p.platform,
+              shopId: p.shopId ?? row.shopId,
+              sellerSku: p.sellerSku ?? row.sellerSku,
+            }))
+          : [{ platform: row.platform, shopId: row.shopId, sellerSku: row.sellerSku }]
+      for (const entry of entries) {
+        if (platform && entry.platform !== platform) continue
+        if (shopId && entry.shopId !== shopId) continue
+        add(entry.sellerSku)
+      }
+    }
+    list.sort((a, b) => a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' }))
+    return list.map((sku) => ({ value: sku, label: sku }))
+  }, [catalogRows, platform, shopId])
+
+  const allPooled = notMapped.length === 0 && mappedNotSynced.length === 0
+  const needsSync = mappedNotSynced.length > 0
+
+  function handlePlatformChange(nextPlatform: string) {
+    setPlatform(nextPlatform)
+    setAvailability(null)
+    const matching = shops.filter((s) => s.platform === nextPlatform)
+    if (matching.length === 1 && matching[0]) {
+      setShopId(matching[0].shopId)
+    } else if (!matching.some((s) => s.shopId === shopId)) {
+      setShopId('')
+    }
+    setSellerSku('')
+  }
+
+  function handleShopChange(nextShopId: string) {
+    setShopId(nextShopId)
+    setAvailability(null)
+    const matched = shops.find((s) => s.shopId === nextShopId && (!platform || s.platform === platform))
+    if (matched && !platform) setPlatform(matched.platform)
+    setSellerSku('')
+  }
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="space-y-0.5">
+          <h3 className="text-sm font-semibold text-ink">
+            {vi ? 'Gộp tồn kho đa sàn' : 'Pool cross-channel stock'}
+          </h3>
+          <p className="text-xs text-ink-muted">
+            {vi
+              ? 'Gộp tồn các SKU sàn đã nối chung một SKU nội bộ để các sàn dùng chung một quỹ tồn.'
+              : 'Merge bin stock for marketplace SKUs linked to the same internal SKU.'}
+          </p>
+        </div>
         <Button
-          disabled={busy}
+          variant={needsSync ? 'primary' : 'secondary'}
+          size="sm"
+          className="shrink-0"
+          loading={busy}
+          icon={<RefreshCw aria-hidden />}
           onClick={() => {
             setBusy(true)
             setError(null)
@@ -1762,18 +2095,43 @@ export function ReconcileTab({
           {vi ? 'Đồng bộ tồn' : 'Sync stock'}
         </Button>
       </div>
+
       <PanelError message={error} />
-      <StockTable vi={vi} title={vi ? 'Chưa nối' : 'Not mapped'} rows={notMapped} />
-      <StockTable
-        vi={vi}
-        title={vi ? 'Đã nối, chưa đồng bộ tồn' : 'Mapped, stock not synced'}
-        rows={mappedNotSynced}
-      />
+
+      {allPooled ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-surface-alt px-3.5 py-2.5 text-xs">
+          <span className="inline-flex items-center gap-2 font-medium text-ink">
+            <CheckCircle2 aria-hidden className="size-4 shrink-0 text-success" />
+            {vi
+              ? 'Tất cả tồn kho đã được gộp theo SKU nội bộ.'
+              : 'All bin stock is pooled by internal SKU.'}
+          </span>
+          <span className="text-ink-muted tabular-nums">
+            {vi ? 'Chưa nối: 0 · Chờ đồng bộ: 0' : 'Not mapped: 0 · Pending sync: 0'}
+          </span>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {notMapped.length > 0 ? (
+            <StockTable vi={vi} title={vi ? 'Tồn kho chưa nối SKU nội bộ' : 'Stock not mapped'} tone="warning" rows={notMapped} />
+          ) : null}
+          {mappedNotSynced.length > 0 ? (
+            <StockTable
+              vi={vi}
+              title={vi ? 'Đã nối, chờ đồng bộ tồn' : 'Mapped, pending stock sync'}
+              tone="info"
+              rows={mappedNotSynced}
+            />
+          ) : null}
+        </div>
+      )}
+
       <form
-        className="grid gap-2 rounded-lg border border-line bg-surface-alt p-3 sm:grid-cols-[10rem_minmax(0,1fr)_minmax(0,1fr)_auto]"
+        className="space-y-3 rounded-lg border border-line bg-surface-alt p-3.5"
         onSubmit={(e) => {
           e.preventDefault()
           setError(null)
+          setLookupBusy(true)
           void lookupStockAvailability({
             platform,
             shop_id: shopId.trim(),
@@ -1781,29 +2139,112 @@ export function ReconcileTab({
           })
             .then(setAvailability)
             .catch((err: unknown) => setError(formatApiError(err)))
+            .finally(() => setLookupBusy(false))
         }}
       >
-        <p className="text-xs font-medium text-ink sm:col-span-4">
-          {vi ? 'Tra tồn khả dụng' : 'Available stock'}
-        </p>
-        <Select
-          aria-label={vi ? 'Sàn' : 'Platform'}
-          placeholder={vi ? 'Chọn sàn' : 'Platform'}
-          value={platform}
-          onChange={setPlatform}
-          options={PLATFORM_OPTIONS}
-        />
-        <Input placeholder="shop_id" value={shopId} onChange={(e) => setShopId(e.target.value)} />
-        <Input placeholder="seller SKU" value={sellerSku} onChange={(e) => setSellerSku(e.target.value)} />
-        <Button type="submit" variant="secondary" disabled={!platform || !shopId.trim() || !sellerSku.trim()}>
-          {vi ? 'Tra' : 'Look up'}
-        </Button>
-        {availability ? (
-          <p className="text-sm text-ink sm:col-span-4">
-            {vi ? 'Tồn thực' : 'On hand'} {availability.onHand} · {vi ? 'Đã giữ' : 'Reserved'}{' '}
-            {availability.reserved} · {vi ? 'Khả dụng' : 'Available'} {availability.available}
-            {availability.masterSku ? ` · ${availability.masterSku}` : ''}
+        <div className="space-y-0.5">
+          <p className="text-xs font-semibold text-ink">
+            {vi ? 'Tra tồn khả dụng theo SKU sàn' : 'Check sellable stock by seller SKU'}
           </p>
+          <p className="text-xs text-ink-muted">
+            {vi
+              ? 'Kiểm tra tồn thực, tồn đang giữ cho đơn và tồn khả dụng đẩy lên sàn.'
+              : 'Verify on-hand, reserved, and sellable stock pushed to the channel.'}
+          </p>
+        </div>
+        <div className="grid items-end gap-2.5 sm:grid-cols-[10rem_minmax(0,1fr)_minmax(0,1fr)_auto]">
+          <Select
+            label={vi ? 'Sàn' : 'Platform'}
+            placeholder={vi ? 'Chọn sàn' : 'Select platform'}
+            value={platform}
+            onChange={handlePlatformChange}
+            options={PLATFORM_OPTIONS}
+          />
+          {shopOptions.length > 0 ? (
+            <Select
+              searchable
+              label={vi ? 'Cửa hàng' : 'Shop'}
+              placeholder={vi ? 'Chọn cửa hàng' : 'Select shop'}
+              value={shopId}
+              onChange={handleShopChange}
+              options={shopOptions}
+            />
+          ) : (
+            <Input
+              label={vi ? 'Cửa hàng' : 'Shop'}
+              placeholder={vi ? 'Nhập mã cửa hàng' : 'Enter shop ID'}
+              value={shopId}
+              onChange={(e) => {
+                setShopId(e.target.value)
+                setAvailability(null)
+              }}
+            />
+          )}
+          {skuOptions.length > 0 ? (
+            <Select
+              searchable
+              label={vi ? 'SKU sàn' : 'Seller SKU'}
+              placeholder={vi ? 'Chọn hoặc tìm SKU sàn' : 'Select seller SKU'}
+              value={sellerSku}
+              onChange={(value) => {
+                setSellerSku(value)
+                setAvailability(null)
+              }}
+              options={skuOptions}
+            />
+          ) : (
+            <Input
+              label={vi ? 'SKU sàn' : 'Seller SKU'}
+              placeholder={vi ? 'Nhập mã SKU sàn' : 'Enter seller SKU'}
+              value={sellerSku}
+              onChange={(e) => {
+                setSellerSku(e.target.value)
+                setAvailability(null)
+              }}
+            />
+          )}
+          <Button
+            type="submit"
+            variant="secondary"
+            loading={lookupBusy}
+            disabled={!platform || !shopId.trim() || !sellerSku.trim()}
+          >
+            {vi ? 'Tra tồn' : 'Look up'}
+          </Button>
+        </div>
+        {availability ? (
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-line pt-3 text-sm">
+            <div className="flex items-baseline gap-1.5">
+              <span className="text-xs text-ink-muted">{vi ? 'Tồn thực' : 'On hand'}</span>
+              <span className="font-semibold tabular-nums text-ink">{availability.onHand}</span>
+            </div>
+            <div className="flex items-baseline gap-1.5">
+              <span className="text-xs text-ink-muted">{vi ? 'Đã giữ' : 'Reserved'}</span>
+              <span className="font-semibold tabular-nums text-ink">{availability.reserved}</span>
+            </div>
+            <div className="flex items-baseline gap-1.5">
+              <span className="text-xs text-ink-muted">{vi ? 'Khả dụng' : 'Available'}</span>
+              <span
+                className={
+                  availability.available > 0
+                    ? 'font-semibold tabular-nums text-success'
+                    : 'font-semibold tabular-nums text-ink-muted'
+                }
+              >
+                {availability.available}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs text-ink-muted">{vi ? 'SKU nội bộ' : 'Internal SKU'}</span>
+              {availability.masterSku ? (
+                <Badge tone="neutral" className="font-mono">
+                  {availability.masterSku}
+                </Badge>
+              ) : (
+                <Badge tone="warning">{vi ? 'Chưa nối' : 'Not mapped'}</Badge>
+              )}
+            </div>
+          </div>
         ) : null}
       </form>
     </div>
@@ -1813,39 +2254,42 @@ export function ReconcileTab({
 function StockTable({
   vi,
   title,
+  tone,
   rows,
 }: {
   vi: boolean
   title: string
+  tone: 'warning' | 'info'
   rows: UnpooledStockRow[]
 }) {
   return (
-    <div className="space-y-1">
-      <p className="text-xs font-medium text-ink">
-        {title} ({rows.length})
-      </p>
-      {rows.length === 0 ? (
-        <p className="text-xs text-ink-muted">{vi ? 'Không có dòng nào.' : 'None.'}</p>
-      ) : (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>SKU</TableHead>
-              <TableHead>Shop</TableHead>
-              <TableHead>{vi ? 'Tồn' : 'Qty'}</TableHead>
+    <div className="space-y-2">
+      <div className="flex items-center gap-2">
+        <p className="text-xs font-semibold text-ink">{title}</p>
+        <Badge tone={tone} className="tabular-nums">
+          {rows.length}
+        </Badge>
+      </div>
+      <Table dense>
+        <TableHeader>
+          <TableRow>
+            <TableHead>{vi ? 'Sàn' : 'Platform'}</TableHead>
+            <TableHead>{vi ? 'SKU sàn' : 'Seller SKU'}</TableHead>
+            <TableHead>Shop</TableHead>
+            <TableHead numeric>{vi ? 'Tồn' : 'Qty'}</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.map((row) => (
+            <TableRow key={row.assignmentId || `${row.sellerSku}-${row.binLocationId}`}>
+              <TableCell className="text-xs text-ink">{platformName(row.platform)}</TableCell>
+              <TableCell className="font-mono text-sm font-medium text-ink">{row.sellerSku}</TableCell>
+              <TableCell className="font-mono text-xs text-ink-muted">{row.shopId}</TableCell>
+              <TableCell numeric className="text-ink">{row.quantityOnHand}</TableCell>
             </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((row) => (
-              <TableRow key={row.assignmentId || `${row.sellerSku}-${row.binLocationId}`}>
-                <TableCell className="font-medium text-ink">{row.sellerSku}</TableCell>
-                <TableCell className="text-xs">{row.shopId}</TableCell>
-                <TableCell>{row.quantityOnHand}</TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      )}
+          ))}
+        </TableBody>
+      </Table>
     </div>
   )
 }

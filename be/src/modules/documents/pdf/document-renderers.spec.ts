@@ -28,6 +28,7 @@ describe('document-renderers', () => {
       generatedAt: new Date(),
       orders: [1, 2].map((n) => ({
         platformOrderId: `ORD-${String(n)}`,
+        platformName: 'AURELLE',
         recipient,
         items: [
           { sku: 'SKU-1', name: 'Giày thể thao', variation: '42', quantity: 2 },

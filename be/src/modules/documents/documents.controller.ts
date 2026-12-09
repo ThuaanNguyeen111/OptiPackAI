@@ -6,7 +6,7 @@ import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { UserRole } from '../../common/enums/user-role.enum';
 import { DocumentsService } from './documents.service';
-import { BinLabelsQueryDto, SkuLabelsQueryDto } from './dto/document-query.dto';
+import { BinLabelsQueryDto, PackingSlipQueryDto, SkuLabelsQueryDto } from './dto/document-query.dto';
 import { Features } from '../role-permissions/feature-scope';
 
 function sendPdf(res: Response, buffer: Buffer, filename: string): void {
@@ -36,16 +36,17 @@ export class DocumentsController {
   )
   @ApiOperation({
     summary:
-      'Phiếu đóng gói (PDF) — mỗi đơn một trang: hàng, ô tích, các kiện/thùng.',
+      'Phiếu đóng gói (PDF) — mỗi đơn một trang: tên sàn + mã đơn (kèm mã vạch), hàng, ô tích, các kiện/thùng. AOFP-474: `?parcel=N` chỉ in các đơn có hàng trong kiện N (bước cuối trước khi niêm phong).',
   })
   async packingSlip(
     @Param('groupId') groupId: string,
+    @Query() q: PackingSlipQueryDto,
     @Res() res: Response,
   ): Promise<void> {
     sendPdf(
       res,
-      await this.documentsService.buildPackingSlip(groupId),
-      `packing-slip-${groupId}.pdf`,
+      await this.documentsService.buildPackingSlip(groupId, q.parcel),
+      q.parcel === undefined ? `packing-slip-${groupId}.pdf` : `packing-slip-${groupId}-kien-${String(q.parcel)}.pdf`,
     );
   }
 

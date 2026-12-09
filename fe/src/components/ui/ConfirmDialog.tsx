@@ -44,20 +44,27 @@ export function ConfirmDialog({
       busy={loading}
       closeLabel={cancelLabel}
       footer={
-        <>
-          <Button variant="secondary" className="flex-1" onClick={onCancel} disabled={loading}>
+        <div className="flex w-full flex-wrap items-center justify-end gap-2">
+          <Button
+            variant="secondary"
+            className="shrink-0 whitespace-nowrap"
+            data-autofocus={danger ? '' : undefined}
+            onClick={onCancel}
+            disabled={loading}
+          >
             {cancelLabel}
           </Button>
           <Button
             variant={danger ? 'danger' : 'primary'}
-            className="flex-1"
+            className="shrink-0 whitespace-nowrap"
+            data-autofocus={danger ? undefined : ''}
             onClick={onConfirm}
             loading={loading}
             disabled={confirmDisabled}
           >
             {confirmLabel}
           </Button>
-        </>
+        </div>
       }
     >
       <p className="text-sm leading-relaxed text-ink-muted">{description}</p>

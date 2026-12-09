@@ -4,12 +4,13 @@ import { Model } from 'mongoose';
 import { Order, OrderDocument } from './schemas/order.schema';
 import { OrdersService, type SyncResult } from './orders.service';
 import { mapTikiOrder } from './mappers/tiki-order.mapper';
+import type { MappedOrderFields } from './mappers/lazada-order.mapper';
 import { orderSyncPolicy } from './order-sync-policy';
 import { UNFULFILLED_ORDER_STATUSES } from './enums/order-status.enum';
 import { ORD_ERROR_CODES } from './orders.errors';
 import { MarketplaceIntegrationService } from '../marketplace-integration';
 import { MarketplacePlatform } from '../marketplace-integration/enums/platform.enum';
-import { TikiAdapter, TikiApiError } from '../marketplace-integration/adapters/tiki.adapter';
+import { TikiAdapter } from '../marketplace-integration/adapters/tiki.adapter';
 import {
   TIKI_NOT_ACCEPTED_STATUSES,
   TIKI_ORDER_EVENT_TYPES,
@@ -182,6 +183,13 @@ export class TikiOrderSyncService {
     const mapped = mapTikiOrder(raw);
     if (!mapped) return null; // không còn món ở kho nhà bán
     const { consolidated } = await this.ordersService.ingestMappedOrder(MarketplacePlatform.TIKI, shop.shop_id, shop._id, mapped);
+    // Tiki không còn chờ xác nhận → lỗi xác nhận cũ không còn đúng, bỏ để màn chi tiết không báo đỏ.
+    if (mapped.marketplace_meta && mapped.marketplace_meta.confirmation_status !== 'pending') {
+      await this.orderModel.updateOne(
+        { platform: MarketplacePlatform.TIKI, shop_id: shop.shop_id, platform_order_id: raw.code, marketplace_confirm_error: { $ne: null } },
+        { $set: { marketplace_confirm_error: null } },
+      );
+    }
     return { consolidated };
   }
 
@@ -299,13 +307,19 @@ export class TikiOrderSyncService {
     try {
       await this.tiki.dropshipConfirmAvailable(token, order.platform_order_id, 'seller_confirmed', inventoryId);
     } catch (error) {
-      await this.recordConfirmError(order, errorText(error), now);
-      // 400 thường do đơn đã được xác nhận / không còn chờ — đọc lại đơn để cập nhật trạng thái thật.
-      if (error instanceof TikiApiError && error.status === 400) {
-        const raw = await this.tiki.getOrder(token, order.platform_order_id);
-        const mapped = mapTikiOrder(raw);
-        if (mapped?.marketplace_meta) await this.orderModel.updateOne({ _id: order._id }, { $set: { marketplace_meta: mapped.marketplace_meta } });
+      // Lỗi (kể cả 500/421) không có nghĩa là chưa xác nhận: Tiki có thể đã ghi nhận, hoặc đơn
+      // đã được xác nhận ở nơi khác — đọc lại đơn rồi theo trạng thái thật của Tiki.
+      const meta = await this.readBackMeta(token, order.platform_order_id);
+      if (meta?.confirmation_status === 'confirmed') {
+        await this.orderModel.updateOne(
+          { _id: order._id },
+          { $set: { marketplace_meta: meta, marketplace_confirm_attempted_at: now, marketplace_confirm_error: null } },
+        );
+        this.logger.log(`Tiki: đơn ${order.platform_order_id} đã được xác nhận trên Tiki (lệnh xác nhận trả lỗi: ${errorText(error)}).`);
+        return true;
       }
+      await this.recordConfirmError(order, errorText(error), now);
+      if (meta) await this.orderModel.updateOne({ _id: order._id }, { $set: { marketplace_meta: meta } });
       return false;
     }
     await this.orderModel.updateOne(
@@ -314,6 +328,15 @@ export class TikiOrderSyncService {
     );
     this.logger.log(`Tiki: đã xác nhận đủ hàng đơn ${order.platform_order_id} (kho nhà bán ${String(inventoryId)}).`);
     return true;
+  }
+
+  private async readBackMeta(token: string, code: string): Promise<MappedOrderFields['marketplace_meta'] | null> {
+    try {
+      return mapTikiOrder(await this.tiki.getOrder(token, code))?.marketplace_meta ?? null;
+    } catch (error) {
+      this.logger.warn(`Tiki: đọc lại đơn ${code} sau khi xác nhận lỗi thất bại — ${errorText(error)}`);
+      return null;
+    }
   }
 
   private async recordConfirmError(order: OrderDocument, message: string, now: Date): Promise<void> {

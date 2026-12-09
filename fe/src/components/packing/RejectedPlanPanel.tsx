@@ -185,7 +185,7 @@ function BackToPickingForm({
     <div className="space-y-2 rounded-lg border border-line bg-surface p-3 text-sm">
       <p className="font-semibold text-ink">{t('Món phải lấy lại', 'Items to pick again')}</p>
       <div className="grid gap-2 sm:grid-cols-[1fr_6rem]">
-        <Select
+        <Select searchable
           aria-label="SKU"
           controlSize="sm"
           wrapperClassName="w-64"

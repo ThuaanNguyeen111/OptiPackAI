@@ -13,6 +13,8 @@ export const PACKING_ERROR_CODES = {
   NOTE_REQUIRED: 'PACKING_NOTE_REQUIRED', // lý do "Khác" phải ghi chú
   PACK_WEIGHTS_MISMATCH: 'PACKING_PACK_WEIGHTS_MISMATCH', // danh sách cân không khớp đúng các kiện
   GUIDE_NOT_AVAILABLE: 'PACKING_GUIDE_NOT_AVAILABLE',
+  /** AOFP-490 — góp ý chọn thùng thiếu mã thùng / mã thùng không còn dùng / trùng thùng đang dùng. */
+  FEEDBACK_BOX_INVALID: 'PACKING_FEEDBACK_BOX_INVALID',
   // ---- phiên đóng gói (05/10/2026)
   PARCEL_WRONG_STATUS: 'PACKING_PARCEL_WRONG_STATUS', // thao tác không hợp với trạng thái KIỆN
   SCAN_NOT_IN_PLAN: 'PACKING_SCAN_NOT_IN_PLAN', // mã quét không thuộc kế hoạch
@@ -21,6 +23,7 @@ export const PACKING_ERROR_CODES = {
   SCAN_NOT_FOUND: 'PACKING_SCAN_NOT_FOUND', // gỡ lần quét không tồn tại
   PARCEL_NOT_FULLY_SCANNED: 'PACKING_PARCEL_NOT_FULLY_SCANNED', // niêm phong khi chưa quét đủ
   SCAN_REQUIRED: 'PACKING_SCAN_REQUIRED', // cài đặt bắt buộc quét — lối tắt pack bị chặn
+  SLIP_NOT_PRINTED: 'PACKING_SLIP_NOT_PRINTED', // AOFP-474 — niêm phong khi chưa in phiếu đơn hàng của kiện
   SEAL_PHOTO_REQUIRED: 'PACKING_SEAL_PHOTO_REQUIRED', // (13/11/2026) cài đặt bắt buộc ảnh — niêm phong thiếu ảnh
   SEAL_PHOTO_STORAGE_MISSING: 'PACKING_SEAL_PHOTO_STORAGE_MISSING', // bật bắt buộc ảnh khi server chưa có Cloudinary
   WEIGHT_REQUIRED: 'PACKING_WEIGHT_REQUIRED', // cân lại mà không gửi cân

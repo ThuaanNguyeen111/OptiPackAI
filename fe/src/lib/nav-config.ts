@@ -3,6 +3,7 @@ import {
   BarChart3,
   Boxes,
   ClipboardList,
+  AlertTriangle,
   Clock,
   Container,
   Database,
@@ -47,6 +48,7 @@ export type NavGroup = {
 
 /** Mục menu mang số đếm nhóm thiếu hàng (Hỏa tốc và Thiếu hàng là bộ lọc ngay trong trang này). */
 export const ORDER_GROUPS_PATH = '/app/order-groups'
+export const INCIDENTS_PATH = '/app/admin/incidents'
 
 const dashboard: NavItem = { to: '/app', end: true, labelVi: 'Tổng quan', labelEn: 'Dashboard', icon: LayoutDashboard }
 const orderGroups: NavItem[] = [
@@ -79,6 +81,7 @@ const ADMIN_NAV: NavGroup[] = [
     items: [
       { to: '/app/admin/orders', labelVi: 'Đơn hàng', labelEn: 'Orders', icon: Package },
       ...orderGroups,
+      { to: INCIDENTS_PATH, labelVi: 'Sự cố', labelEn: 'Incidents', icon: AlertTriangle },
       { to: '/app/admin/returns', labelVi: 'Trả hàng', labelEn: 'Returns', icon: PackageX },
     ],
   },

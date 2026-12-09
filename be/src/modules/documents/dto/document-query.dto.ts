@@ -39,3 +39,13 @@ export class SkuLabelsQueryDto {
   @Max(50, { message: 'copies tối đa 50' })
   copies?: number;
 }
+
+/** AOFP-474 — GET /documents/packing-slip/:groupId — in phiếu của riêng 1 kiện. */
+export class PackingSlipQueryDto {
+  @ApiProperty({ required: false, example: 1, description: 'Số kiện: chỉ in các đơn có hàng trong kiện này. Bỏ trống = mọi đơn của nhóm.' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt({ message: 'parcel phải là số nguyên' })
+  @Min(1, { message: 'parcel phải ≥ 1' })
+  parcel?: number;
+}

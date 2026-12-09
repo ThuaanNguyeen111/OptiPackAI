@@ -142,7 +142,18 @@ export class PackerAssignmentService {
    */
   async listPackers(
     search?: string,
-  ): Promise<{ staffId: string; fullName: string; email: string; activeWorkload: number; onLeave: boolean; onLeaveUntil: Date | null }[]> {
+  ): Promise<
+    {
+      staffId: string;
+      fullName: string;
+      email: string;
+      activeWorkload: number;
+      /** Tách số kế hoạch đang mở theo bước: chờ chấp nhận (ready), chờ đóng (approved), đang đóng (packing). */
+      workloadByStatus: { ready: number; approved: number; packing: number };
+      onLeave: boolean;
+      onLeaveUntil: Date | null;
+    }[]
+  > {
     const filter: Record<string, unknown> = { role: UserRole.PACKAGING_STAFF, is_active: true };
     const q = search?.trim();
     if (q) {
@@ -154,7 +165,7 @@ export class PackerAssignmentService {
     }
     const staff = await this.userModel.find(filter).select('_id name email on_leave on_leave_until').sort({ name: 1 }).lean();
     if (staff.length === 0) return [];
-    const rows = await this.planModel.aggregate<{ _id: Types.ObjectId; count: number }>([
+    const rows = await this.planModel.aggregate<{ _id: { packer: Types.ObjectId; status: string }; count: number }>([
       {
         $match: {
           assigned_packer_id: { $in: staff.map((s) => s._id) },
@@ -162,18 +173,28 @@ export class PackerAssignmentService {
           status: { $in: OPEN_PLAN_STATUSES },
         },
       },
-      { $group: { _id: '$assigned_packer_id', count: { $sum: 1 } } },
+      { $group: { _id: { packer: '$assigned_packer_id', status: '$status' }, count: { $sum: 1 } } },
     ]);
-    const load = new Map(rows.map((r) => [r._id.toString(), r.count]));
-    return staff.map((s) => ({
+    const load = new Map<string, { ready: number; approved: number; packing: number }>();
+    for (const r of rows) {
+      const key = r._id.packer.toString();
+      const entry = load.get(key) ?? { ready: 0, approved: 0, packing: 0 };
+      if (r._id.status === 'ready' || r._id.status === 'approved' || r._id.status === 'packing') entry[r._id.status] += r.count;
+      load.set(key, entry);
+    }
+    return staff.map((s) => {
+      const by = load.get(s._id.toString()) ?? { ready: 0, approved: 0, packing: 0 };
+      return {
       staffId: s._id.toString(),
       fullName: s.name,
       email: s.email,
-      activeWorkload: load.get(s._id.toString()) ?? 0,
+      activeWorkload: by.ready + by.approved + by.packing,
+      workloadByStatus: by,
       // 22/10/2026 — người đang nghỉ vẫn hiện (thấy việc đang giữ) nhưng FE khoá chọn.
       onLeave: isOnLeave(s),
       onLeaveUntil: isOnLeave(s) ? (s.on_leave_until ?? null) : null,
-    }));
+      };
+    });
   }
 
   /** `expectedPrevious` (khi có) = chỉ ghi nếu người đang giữ kế hoạch chưa đổi (null = chưa có ai). */

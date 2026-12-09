@@ -1,11 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { Check } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { AlertTriangle, Check, ChevronRight, X } from 'lucide-react'
+import { useAuth } from '../../context/use-auth'
+import { UserRole } from '../../types/auth'
 import { getOrderGroupTimeline, type HistoryItem } from '../../api/history.api'
 import { usePortal } from '../../context/use-portal'
 import { cn } from '../../lib/cn'
 import { formatDateTime } from '../../utils/format'
 import { Skeleton } from '../ui/Spinner'
+import { PhotoThumbs } from '../ui/PhotoThumbs'
+import { cleanIncidentDetail } from '../../lib/incident-text'
 
 type Step = {
   key: string
@@ -13,14 +17,33 @@ type Step = {
   at: string | null
   actor: string | null
   note: string | null
+  /** Sự cố (báo thiếu / báo hỏng) xảy ra trong bước này, kèm ảnh bằng chứng. */
+  incidents: Incident[]
+}
+
+type Incident = {
+  key: string
+  kind: 'missing' | 'damaged'
+  detail: string
+  note: string | null
+  actor: string | null
+  at: string
+  photoUrls: string[]
+}
+
+const INCIDENT_ACTIONS: Record<string, Incident['kind']> = {
+  'order_group.damage_reported': 'damaged',
+  'order_group.missing_reported': 'missing',
 }
 
 type Props = {
   /** Nhóm đơn chứa đơn này; không có thì chỉ hiện mốc nhận đơn. */
   groupId: string | null
   receivedAt: string
-  /** Đường dẫn trang lịch sử đã lọc theo nhóm (tuỳ vai trò). */
-  historyPath: string | null
+  /** Đơn đã bị hủy: dòng tiến trình dừng ở bước đã làm xong, kèm một mốc "Đơn đã hủy". */
+  canceled?: boolean
+  /** Đơn do người bán hủy trong OptiPack (khác với sàn / khách hủy). */
+  canceledBySeller?: boolean
 }
 
 function actorName(item: HistoryItem | undefined, vi: boolean): string | null {
@@ -69,7 +92,7 @@ function buildSteps(items: HistoryItem[], receivedAt: string, vi: boolean): Step
         .join(' · ')
     : ''
 
-  return [
+  const steps: Omit<Step, 'incidents'>[] = [
     { key: 'received', label: vi ? 'Nhận đơn' : 'Order received', at: receivedAt, actor: null, note: null },
     {
       key: 'pick-start',
@@ -128,11 +151,30 @@ function buildSteps(items: HistoryItem[], receivedAt: string, vi: boolean): Step
       note: null,
     },
   ]
+  const withIncidents: Step[] = steps.map((step) => ({ ...step, incidents: [] }))
+  // Mỗi sự cố gắn vào bước nhóm đơn đang ở lúc báo: bước đã có mốc gần nhất trước giờ báo.
+  for (const item of sorted) {
+    const kind = INCIDENT_ACTIONS[item.action]
+    if (!kind) continue
+    const at = new Date(item.occurredAt).getTime()
+    let target = withIncidents[0]
+    for (const step of withIncidents) {
+      if (step.at !== null && new Date(step.at).getTime() <= at) target = step
+    }
+    const actor = item.actor?.name ?? null
+    const cleaned = cleanIncidentDetail(item.summary, actor, typeof item.details?.note === 'string' ? item.details.note : null)
+    target?.incidents.push({ key: item.id, kind, detail: cleaned.detail, note: cleaned.note, actor, at: item.occurredAt, photoUrls: item.photoUrls ?? [] })
+  }
+  return withIncidents
 }
 
-export function OrderFulfillmentProgress({ groupId, receivedAt, historyPath }: Props) {
+export function OrderFulfillmentProgress({ groupId, receivedAt, canceled = false, canceledBySeller = false }: Props) {
   const { locale } = usePortal()
   const vi = locale === 'vi'
+  const navigate = useNavigate()
+  const { session } = useAuth()
+  // Trang quản lý sự cố chỉ dành cho Admin: các vai trò khác chỉ xem khối sự cố, không bấm sang được.
+  const incidentPath = groupId && session?.role === UserRole.ADMIN ? `/app/admin/incidents?group=${encodeURIComponent(groupId)}` : null
   const [state, setState] = useState<{ groupId: string | null; items: HistoryItem[]; failed: boolean } | null>(null)
 
   useEffect(() => {
@@ -156,18 +198,19 @@ export function OrderFulfillmentProgress({ groupId, receivedAt, historyPath }: P
     () => buildSteps(state !== null && state.groupId === groupId ? state.items : [], receivedAt, vi),
     [state, groupId, receivedAt, vi],
   )
-  const currentIndex = steps.findIndex((step) => step.at === null)
+  const timelineItems = state !== null && state.groupId === groupId ? state.items : []
+  // Mốc hủy: người bán hủy trong OptiPack, hoặc nhóm chuyển sang "đã hủy". Sàn / khách hủy thì không có mốc → chỉ ghi "đơn đã hủy".
+  const cancelEvent = [...timelineItems]
+    .sort((a, b) => new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime())
+    .find((i) => i.action === 'order.seller_canceled' || (i.action === 'order_group.status_changed' && i.toStatus === 'canceled'))
+  const lastDone = steps.reduce((acc, step, index) => (step.at !== null ? index : acc), 0)
+  // Đơn hủy: bỏ các bước chưa tới (không còn "đang chờ"), kết thúc bằng mốc hủy.
+  const visibleSteps = canceled ? steps.slice(0, lastDone + 1) : steps
+  const currentIndex = canceled ? -1 : steps.findIndex((step) => step.at === null)
 
   return (
     <section className="rounded-lg border border-line bg-surface p-5">
-      <div className="flex items-baseline justify-between gap-2">
-        <h2 className="text-sm font-medium text-ink">{vi ? 'Tiến trình xử lý' : 'Fulfillment progress'}</h2>
-        {historyPath ? (
-          <Link to={historyPath} className="text-xs text-primary hover:underline">
-            {vi ? 'Xem lịch sử' : 'View history'}
-          </Link>
-        ) : null}
-      </div>
+      <h2 className="text-sm font-medium text-ink">{vi ? 'Tiến trình xử lý' : 'Fulfillment progress'}</h2>
 
       {loading ? (
         <div className="mt-4 space-y-3" aria-busy="true">
@@ -183,10 +226,10 @@ export function OrderFulfillmentProgress({ groupId, receivedAt, historyPath }: P
             </p>
           ) : null}
           <ol className="mt-4">
-            {steps.map((step, index) => {
+            {visibleSteps.map((step, index) => {
               const done = step.at !== null
               const current = index === currentIndex
-              const last = index === steps.length - 1
+              const last = index === visibleSteps.length - 1 && !canceled
               return (
                 <li key={step.key} className="relative flex gap-3 pb-4 last:pb-0">
                   {!last ? (
@@ -230,10 +273,84 @@ export function OrderFulfillmentProgress({ groupId, receivedAt, historyPath }: P
                       </p>
                     )}
                     {done && step.note ? <p className="mt-0.5 text-xs text-ink-subtle">{step.note}</p> : null}
+                    {step.incidents.length > 0 ? (
+                      <div
+                        className={cn(
+                          'mt-2 overflow-hidden rounded-md border border-danger/30 bg-danger-soft text-xs',
+                          incidentPath && 'cursor-pointer transition-colors hover:border-danger/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-danger',
+                        )}
+                        role={incidentPath ? 'link' : undefined}
+                        tabIndex={incidentPath ? 0 : undefined}
+                        aria-label={incidentPath ? (vi ? 'Xem chi tiết sự cố ở trang quản lý sự cố' : 'Open this incident in incident management') : undefined}
+                        onClick={incidentPath ? () => navigate(incidentPath) : undefined}
+                        onKeyDown={
+                          incidentPath
+                            ? (event) => {
+                                if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
+                                  event.preventDefault()
+                                  navigate(incidentPath)
+                                }
+                              }
+                            : undefined
+                        }
+                      >
+                        <p className="flex items-center gap-1.5 px-2.5 py-1.5 font-semibold text-danger">
+                          <AlertTriangle aria-hidden className="size-3.5 shrink-0" />
+                          {vi ? 'Sự cố ở bước này' : 'Incident at this step'}
+                          {step.incidents.length > 1 ? ` (${String(step.incidents.length)} ${vi ? 'lần báo' : 'reports'})` : ''}
+                        </p>
+                        <ul className="divide-y divide-danger/20 border-t border-danger/20">
+                          {step.incidents.map((incident) => (
+                            <li key={incident.key} className="space-y-1.5 px-2.5 py-2">
+                              <p className="font-medium text-ink">
+                                <span className="text-danger">{incident.kind === 'damaged' ? (vi ? 'Hàng hỏng' : 'Damaged') : (vi ? 'Thiếu hàng' : 'Missing')}</span>
+                                {' · '}{incident.detail.replace(/^Báo (hỏng|thiếu)\s+/i, '')}
+                              </p>
+                              {incident.note ? <p className="text-ink-muted">{incident.note}</p> : null}
+                              {incident.photoUrls.length > 0 ? (
+                                <span className="block" onClick={(event) => event.stopPropagation()}>
+                                  <PhotoThumbs urls={incident.photoUrls} alt={vi ? 'Ảnh báo lỗi' : 'Incident photo'} size="h-16 w-16" />
+                                </span>
+                              ) : incident.kind === 'damaged' ? (
+                                <p className="text-ink-subtle">{vi ? 'Không kèm ảnh' : 'No photo'}</p>
+                              ) : null}
+                              <p className="text-ink-muted">
+                                {incident.actor ?? (vi ? 'Hệ thống' : 'System')} · {formatDateTime(incident.at)}
+                              </p>
+                            </li>
+                          ))}
+                        </ul>
+                        {incidentPath ? (
+                          <p className="flex items-center justify-end gap-0.5 border-t border-danger/20 px-2.5 py-1.5 font-medium text-danger">
+                            {vi ? 'Xem chi tiết sự cố' : 'View incident details'}
+                            <ChevronRight aria-hidden className="size-3.5" />
+                          </p>
+                        ) : null}
+                      </div>
+                    ) : null}
                   </div>
                 </li>
               )
             })}
+            {canceled ? (
+              <li className="relative flex gap-3">
+                <span aria-hidden className="relative mt-0.5 flex size-[1.375rem] shrink-0 items-center justify-center rounded-full border border-danger bg-danger text-on-danger">
+                  <X className="size-3 stroke-[3]" />
+                </span>
+                <div className="min-w-0 flex-1 text-sm">
+                  <p className="font-medium text-danger">{vi ? 'Đơn đã hủy' : 'Order canceled'}</p>
+                  <p className="text-xs text-ink-muted">
+                    {cancelEvent ? formatDateTime(cancelEvent.occurredAt) : vi ? 'Không rõ giờ hủy' : 'Cancel time unknown'}
+                    {cancelEvent?.actor?.name ? ` · ${cancelEvent.actor.name}` : ''}
+                  </p>
+                  <p className="mt-0.5 text-xs text-ink-subtle">
+                    {canceledBySeller
+                      ? vi ? 'Người bán hủy trong OptiPack. Các bước sau không còn thực hiện.' : 'Canceled by the seller in OptiPack. Later steps are skipped.'
+                      : vi ? 'Đơn bị hủy trên sàn. Các bước sau không còn thực hiện.' : 'Canceled on the marketplace. Later steps are skipped.'}
+                  </p>
+                </div>
+              </li>
+            ) : null}
           </ol>
         </>
       )}

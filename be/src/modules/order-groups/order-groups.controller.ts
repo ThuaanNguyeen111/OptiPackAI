@@ -11,13 +11,14 @@ import {
 } from '@nestjs/common';
 import { SkipThrottle } from '@nestjs/throttler';
 import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { OrderGroupsService, GroupOrderCounts, type GroupOrderView } from './order-groups.service';
+import { OrderGroupsService, GroupOrderCounts, type GroupOrderView, type OpenIncident } from './order-groups.service';
 import { OrderGroupRegroupService } from './order-group-regroup.service';
 import { OrderGroupPickingService } from './order-group-picking.service';
 import { ListOrderGroupsQueryDto } from './dto/list-order-groups-query.dto';
 import { TransitionOrderGroupDto } from './dto/transition-order-group.dto';
 import { PickItemDto } from './dto/pick-item.dto';
 import { ReportMissingDto } from './dto/report-missing.dto';
+import { ReportDamagedDto } from './dto/report-damaged.dto';
 import { DecidePartialDto } from './dto/decide-partial.dto';
 import { SellerCancelGroupDto, SellerCancelOrderDto } from './dto/seller-cancel-order.dto';
 import { SetPriorityDto } from './dto/set-priority.dto';
@@ -309,13 +310,16 @@ export class OrderGroupsController {
   })
   async list(
     @Query() query: ListOrderGroupsQueryDto,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<OrderGroupResponse[]> {
+    // Nhân viên đóng gói chỉ thấy việc được giao cho chính mình: BE ép bộ lọc, không tin tham số gửi lên.
+    const assignedPackerId = user.role === UserRole.PACKAGING_STAFF ? user.userId : query.assigned_packer_id;
     const groups = await this.orderGroupsService.listOrderGroups({
       fulfillmentStatus: query.fulfillment_status,
       platform: query.platform,
       orderPriority: query.order_priority,
       assignedStaffId: query.assigned_staff_id,
-      assignedPackerId: query.assigned_packer_id,
+      assignedPackerId,
       stockShortage: query.stock_shortage === undefined ? undefined : query.stock_shortage === 'true',
       isOverdue: query.is_overdue === undefined ? undefined : query.is_overdue === 'true',
       packingBlocked: query.packing_blocked === undefined ? undefined : query.packing_blocked === 'true',
@@ -343,6 +347,34 @@ export class OrderGroupsController {
   async shortageCount(): Promise<{ count: number }> {
     const count = await this.orderGroupsService.countShortageGroups();
     return { count };
+  }
+
+  @Get('incidents/open')
+  @Features('order_groups')
+  @Roles(UserRole.STORE_OWNER, UserRole.ADMIN)
+  @ApiOperation({ summary: 'Sự cố lấy hàng chưa giải quyết kèm bước gặp phải, người đang thực hiện, người báo và ảnh bằng chứng (cảnh báo ở trang Đơn hàng).' })
+  async openIncidents(): Promise<{ items: OpenIncident[] }> {
+    return { items: await this.orderGroupsService.listOpenIncidents() };
+  }
+
+  @Get('incident-count')
+  @Features('order_groups')
+  @Roles(UserRole.STORE_OWNER, UserRole.ADMIN)
+  @ApiOperation({ summary: 'Đếm sự cố lấy hàng CHƯA giải quyết (thiếu hàng chờ quyết định + hàng hỏng chưa lấy xong món thay) cho sidebar và trang Sự cố.' })
+  @ApiOkResponse({
+    schema: {
+      type: 'object',
+      required: ['count'],
+      properties: {
+        count: { type: 'integer', minimum: 0, example: 3 },
+        openMissing: { type: 'integer', minimum: 0, example: 1 },
+        openDamaged: { type: 'integer', minimum: 0, example: 2 },
+        openDamagedGroupIds: { type: 'array', items: { type: 'string' } },
+      },
+    },
+  })
+  async incidentCount(): Promise<{ count: number; openMissing: number; openDamaged: number; openDamagedGroupIds: string[] }> {
+    return this.orderGroupsService.getOpenIncidents();
   }
 
   @Get(':id')
@@ -529,6 +561,47 @@ export class OrderGroupsController {
       body.note,
       body.warehouse_id,
     );
+    return buildOrderGroupResponse(this.orderGroupsService, group);
+  }
+
+  @Post(':id/fulfillment/report-damaged')
+  @Roles(UserRole.WAREHOUSE_STAFF, UserRole.ADMIN)
+  @ApiOperation({
+    summary:
+      'Báo hàng hỏng khi lấy hàng — bỏ món hỏng, lấy món mới thay (mỗi món hỏng trừ 2 trong kho), nhóm ở / quay lại bước lấy hàng, báo Admin + Chủ cửa hàng.',
+  })
+  async reportDamaged(
+    @Param('id') id: string,
+    @Body() body: ReportDamagedDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<OrderGroupResponse> {
+    const group = await this.pickingService.reportDamaged(id, user.userId, {
+      items: body.items.map((item) => ({
+        sku: item.sku,
+        quantity: item.quantity,
+        binLocationId: item.bin_location_id,
+        alreadyScanned: item.already_scanned,
+        photoUrls: item.photo_urls,
+      })),
+      warehouseId: body.warehouse_id,
+      note: body.note,
+      expectedVersion: body.expected_version,
+    });
+    return buildOrderGroupResponse(this.orderGroupsService, group);
+  }
+
+  @Post(':id/fulfillment/resume-missing')
+  @Roles(UserRole.WAREHOUSE_STAFF, UserRole.ADMIN)
+  @ApiOperation({
+    summary:
+      'Nhân viên lấy hàng xử lý sự cố thiếu hàng: đưa nhóm "partial_needs_review" về "picking" để lấy bổ sung (giữ lượt lấy và số đã quét; mỗi lần quét bổ sung trừ thêm tồn kho). Không dùng được khi đang chờ khách AURELLE xác nhận giao thiếu.',
+  })
+  async resumeMissing(
+    @Param('id') id: string,
+    @Body() body: TransitionOrderGroupDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<OrderGroupResponse> {
+    const group = await this.pickingService.resumeAfterMissing(id, user.userId, body.expected_version);
     return buildOrderGroupResponse(this.orderGroupsService, group);
   }
 
