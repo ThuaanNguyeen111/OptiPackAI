@@ -2,14 +2,15 @@ import gsap from 'gsap'
 import { ScrollTrigger } from 'gsap/ScrollTrigger'
 import { ITEMS, project, type P3 } from '../iso'
 import {
+  BIKE,
   DOOR,
   doorQuad,
   DRIVE,
   findItem,
   flapPoints,
   LANE,
+  ON_BIKE,
   ON_STEP,
-  ON_TRUCK,
   PICK_ORDER,
   shelfPosition,
   SHOTS,
@@ -116,7 +117,7 @@ export function createStory(
 
   /* ——— Trạng thái lúc mở trang ——— */
   // autoAlpha ẩn hẳn cảnh chưa tới, trình duyệt khỏi phải vẽ.
-  gsap.set($('.s-rack, .s-phone, .s-truck, .s-street, .s-house, .s-station, .s-floor'), { autoAlpha: 0 })
+  gsap.set($('.s-rack, .s-phone, .s-bike, .s-street, .s-house, .s-station, .s-floor'), { autoAlpha: 0 })
   gsap.set($('.s-slip-a, .s-slip-b, .s-board'), { opacity: 0 })
   gsap.set($('.s-page-b'), { x: 134 })
   gsap.set($('.s-slip-a'), move([-640, -90, 0]))
@@ -249,23 +250,23 @@ export function createStory(
 
   tl.to($('.s-weight-ok'), { opacity: 1, duration: 0.1 }, 14.45)
 
-  /* ——— 6. Lên xe, trời sáng dần ——— */
+  /* ——— 6. Buộc lên baga xe máy, trời sáng dần ——— */
   sky(NIGHT, '#ffffff', 14.7, 0.4)
   look(SHOTS.loading, 14.7, 0.8)
-  tl.to($('.s-truck, .s-street'), { autoAlpha: 1, duration: 0.35 }, 14.8)
+  tl.to($('.s-bike, .s-street'), { autoAlpha: 1, duration: 0.35 }, 14.8)
   tl.to($('.s-station, .s-floor'), { autoAlpha: 0, duration: 0.3 }, 14.8)
   tl.to($('.s-carton-shadow'), { opacity: 1, duration: 0.3 }, 14.8)
   tl.to($('.s-carton-shadow'), { opacity: 0, duration: 0.3 }, 15.4)
   say(6, 15, 16.5)
   const carton = $('.s-carton')
   tl.to(carton, { ...move([0, 0, 170]), duration: 0.3, ease: 'power2.out' }, 15.4)
-  tl.to(carton, { ...move(add(ON_TRUCK, [0, 0, 92])), duration: 0.4 }, 15.65)
-  tl.to(carton, { ...move(ON_TRUCK), duration: 0.2, ease: 'power2.in' }, 16.05)
+  tl.to(carton, { ...move(add(ON_BIKE, [0, 0, 92])), duration: 0.4 }, 15.65)
+  tl.to(carton, { ...move(ON_BIKE), duration: 0.2, ease: 'power2.in' }, 16.05)
 
   const driving = { duration: 2.1, ease: 'power2.inOut' }
-  tl.to($('.s-truck'), { ...move([DRIVE, 0, 0]), ...driving }, 16.4)
-  tl.to(carton, { ...move(add(ON_TRUCK, [DRIVE, 0, 0])), ...driving }, 16.4)
-  tl.to($('.s-wheel'), { rotation: (DRIVE / 40) * (180 / Math.PI), svgOrigin: '0 0', ...driving }, 16.4)
+  tl.to($('.s-bike'), { ...move([DRIVE, 0, 0]), ...driving }, 16.4)
+  tl.to(carton, { ...move(add(ON_BIKE, [DRIVE, 0, 0])), ...driving }, 16.4)
+  tl.to($('.s-wheel'), { rotation: (DRIVE / BIKE.wheel) * (180 / Math.PI), svgOrigin: '0 0', ...driving }, 16.4)
   tl.to($('.s-bob'), { y: -3, duration: 0.09, ease: 'sine.inOut', repeat: 19, yoyo: true }, 16.6)
   look(SHOTS.arriving, 16.4, driving.duration)
   tl.to($('.s-night'), { opacity: 0, duration: 0.8, ease: 'none' }, 17)
@@ -280,9 +281,9 @@ export function createStory(
 
   /* ——— 7. Tới cửa nhà ——— */
   look(SHOTS.home, 18.5, 0.8)
-  tl.to(carton, { ...move(add(ON_TRUCK, [DRIVE, 0, 130])), duration: 0.25, ease: 'power2.out' }, 18.5)
-  tl.to($('.s-truck'), { ...move([DRIVE + 1900, 0, 0]), duration: 0.9, ease: 'power2.in' }, 18.6)
-  tl.to($('.s-truck'), { autoAlpha: 0, duration: 0.2 }, 19.3)
+  tl.to(carton, { ...move(add(ON_BIKE, [DRIVE, 0, 130])), duration: 0.25, ease: 'power2.out' }, 18.5)
+  tl.to($('.s-bike'), { ...move([DRIVE + 1900, 0, 0]), duration: 0.9, ease: 'power2.in' }, 18.6)
+  tl.to($('.s-bike'), { autoAlpha: 0, duration: 0.2 }, 19.3)
   tl.set($('.s-carton-shadow'), move(ON_STEP), 18.9)
   tl.to($('.s-carton-shadow'), { opacity: 1, duration: 0.25, ease: 'power2.in' }, 19.45)
   tl.to(carton, { ...move(add(ON_STEP, [0, 0, 120])), duration: 0.45 }, 19)
