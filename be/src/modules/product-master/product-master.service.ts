@@ -92,6 +92,7 @@ export const PRODUCT_SYNC_PLATFORMS = [
   MarketplacePlatform.LAZADA,
   MarketplacePlatform.AURELLE,
   MarketplacePlatform.CHOPHIEN,
+  MarketplacePlatform.TIKI,
 ] as const;
 
 export interface CatalogSyncResult {

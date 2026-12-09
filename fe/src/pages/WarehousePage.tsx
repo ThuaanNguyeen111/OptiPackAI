@@ -87,6 +87,7 @@ import {
 } from '../types/order-groups'
 import type { WarehousePickingListItem, WarehouseRecord } from '../types/warehouse-admin'
 import { formatDateTime, formatLotReceived } from '../utils/format'
+import { placedOnTray } from './warehouse-tray-count'
 import { displayRef } from '../utils/displayRef'
 import { formatDimsCm, formatKg } from '../utils/units'
 import { newClientEventId } from '../utils/client-event-id'
@@ -457,7 +458,12 @@ function trayPlaced(
   let total = 0
   for (const line of nextLines) {
     if (line.group_id !== tray.groupId) continue
-    total += counts[trayCountKey(line, tray.orderId)] ?? 0
+    total += placedOnTray(
+      line.order_allocations,
+      tray.orderId,
+      line.qtyPicked,
+      counts[trayCountKey(line, tray.orderId)] ?? 0,
+    )
   }
   return total
 }
@@ -481,7 +487,12 @@ function AllocationChips({
         const tray = trays.find(
           (item) => item.groupId === line.group_id && item.orderId === row.order_id,
         )
-        const placed = counts[trayCountKey(line, row.order_id)] ?? 0
+        const placed = placedOnTray(
+          rows,
+          row.order_id,
+          line.qtyPicked,
+          counts[trayCountKey(line, row.order_id)] ?? 0,
+        )
         const done = placed >= row.quantity
         const prefix = combined && tray?.groupCode ? `${displayRef(tray.groupCode)} · ` : ''
         return (

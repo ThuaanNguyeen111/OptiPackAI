@@ -27,13 +27,15 @@ export function PushStockPanel({ vi }: { vi: boolean }) {
 
   return (
     <div className="space-y-2">
-      <p className="text-sm font-semibold text-ink">{vi ? 'Tồn trên website bán hàng' : 'Stock on storefronts'}</p>
+      <p className="text-sm font-semibold text-ink">{vi ? 'Tồn trên website và Tiki' : 'Stock on storefronts and Tiki'}</p>
       <p className="text-xs text-ink-muted">
-        {vi ? 'Hệ thống tự đẩy mỗi phút. Bấm khi cần website cập nhật ngay.' : 'Pushed every minute. Use this to update now.'}
+        {vi
+          ? 'Hệ thống tự đẩy mỗi phút. Số bán được của kho ghi lên AURELLE, Chợ Phiên và kho nhà bán trên Tiki.'
+          : 'Pushed every minute. Sellable warehouse stock is written to AURELLE, Chợ Phiên, and the Tiki seller warehouse.'}
       </p>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <Button variant="secondary" size="sm" loading={busy} icon={<Upload />} onClick={() => void push()}>
-          {vi ? 'Đẩy tồn lên website ngay' : 'Push stock now'}
+          {vi ? 'Đẩy tồn lên sàn ngay' : 'Push stock now'}
         </Button>
         <Checkbox
           label={vi ? 'Gửi lại cả mã không đổi số' : 'Resend unchanged SKUs too'}
