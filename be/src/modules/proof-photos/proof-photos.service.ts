@@ -248,6 +248,12 @@ export class ProofPhotosService {
     }
   }
 
+  /** 09/12/2026 — phiếu bị huỷ: gỡ dấu "đã dùng" khỏi ảnh của phiếu đó (ảnh vẫn giữ trên Cloudinary). */
+  async releaseReceiptPhotos(usage: { kind: ReceiptPhotoUsage['kind']; ref: string }, session?: ClientSession): Promise<void> {
+    if (!this.receiptPhotoModel) return;
+    await this.receiptPhotoModel.updateMany({ 'used_by.kind': usage.kind, 'used_by.ref': usage.ref }, { $set: { used_by: null } }, { session });
+  }
+
   private reusedError(url: string, usedBy: ReceiptPhotoUsage): AppException {
     const where = usedBy.kind === 'stock_receipt' ? 'phiếu nhập kho khác' : `lần nhập vật tư ${usedBy.ref}`;
     return new AppException(

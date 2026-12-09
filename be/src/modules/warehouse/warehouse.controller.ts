@@ -45,6 +45,7 @@ import { StockReceiptDocument } from './schemas/stock-receipt.schema';
 import { Features } from '../role-permissions/feature-scope';
 import { BACKDATE_REASONS, NO_PHOTO_REASONS, reasonText } from '../../common/reasons/reason-codes';
 import { ReviewReceiptsDto } from './dto/review-receipts.dto';
+import { CancelReceiptDto, RequestReceiptRetakeDto, ResubmitReceiptPhotosDto } from './dto/receipt-actions.dto';
 
 // 15/10/2026 — lô hàng + phiếu nhập (FIFO theo ngày nhập kho).
 interface StockLotResponse {
@@ -127,6 +128,15 @@ interface StockReceiptResponse {
   /** 07/12/2026 (10.4) — Store Owner / Admin đã bấm "Đã kiểm" (null = chưa). */
   reviewedAt: Date | null;
   reviewedBy: string | null;
+  /** 09/12/2026 — phiếu đã huỷ (tồn của phiếu đã trừ) / yêu cầu chụp lại ảnh. Phiếu cũ: active, null. */
+  status: 'active' | 'cancelled';
+  cancelledAt: Date | null;
+  cancelledBy: string | null;
+  cancelReason: string | null;
+  retakeRequestedAt: Date | null;
+  retakeNote: string | null;
+  retakeSubmittedAt: Date | null;
+  previousPhotoUrls: string[];
   /** Mã cảnh báo để FE hiện sau khi lưu: DOCUMENT_NO_MISSING | DOCUMENT_NO_MISMATCH | OVER_CAPACITY | AI_UNVERIFIED. */
   warnings: string[];
 }
@@ -136,6 +146,7 @@ function receiptWarnings(doc: StockReceiptDocument): string[] {
   if (doc.document_no_mismatch) warnings.push('DOCUMENT_NO_MISMATCH');
   if (doc.over_capacity_bins.length > 0) warnings.push('OVER_CAPACITY');
   if (doc.ai_unverified) warnings.push('AI_UNVERIFIED'); // 07/12/2026 (10.4)
+  if (doc.retake_requested_at) warnings.push('RETAKE_REQUESTED'); // 09/12/2026
   return warnings;
 }
 function toReceiptResponse(doc: StockReceiptDocument): StockReceiptResponse {
@@ -199,6 +210,14 @@ function toReceiptResponse(doc: StockReceiptDocument): StockReceiptResponse {
     documentNoMismatchReason: doc.document_no_mismatch_reason,
     reviewedAt: doc.reviewed_at,
     reviewedBy: doc.reviewed_by,
+    status: doc.status,
+    cancelledAt: doc.cancelled_at,
+    cancelledBy: doc.cancelled_by,
+    cancelReason: doc.cancel_reason,
+    retakeRequestedAt: doc.retake_requested_at,
+    retakeNote: doc.retake_note,
+    retakeSubmittedAt: doc.retake_submitted_at,
+    previousPhotoUrls: doc.previous_photo_urls,
     warnings: receiptWarnings(doc),
   };
 }
@@ -1102,6 +1121,75 @@ export class WarehouseController {
   ): Promise<StockReceiptResponse> {
     this.assertObjectId(warehouseId, 'warehouseId');
     return toReceiptResponse(await this.warehouseService.getReceipt(warehouseId, receiptId));
+  }
+
+  // ===================================================================
+  // 09/12/2026 — XỬ LÝ PHIẾU "CHƯA XÁC MINH ẢNH": Duyệt / Yêu cầu chụp lại ảnh / Huỷ phiếu
+  // ===================================================================
+
+  @Get('warehouses/:warehouseId/receipts/:receiptId/actions')
+  @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF, UserRole.STORE_OWNER)
+  @ApiOperation({
+    summary: '09/12/2026 — Nút nào hiện cho phiếu này (Duyệt / Yêu cầu chụp lại / Huỷ).',
+    description: '`canCancel` = false khi đã có sản phẩm của phiếu rời ô (`unitsOut` > 0: lấy hàng, chuyển ô, xuất) — VD nhập 500 đã bán 10 → chỉ Duyệt / Yêu cầu chụp lại.',
+  })
+  async receiptActions(@Param('warehouseId') warehouseId: string, @Param('receiptId') receiptId: string): Promise<Awaited<ReturnType<WarehouseService['receiptActions']>>> {
+    this.assertObjectId(warehouseId, 'warehouseId');
+    return this.warehouseService.receiptActions(warehouseId, receiptId);
+  }
+
+  @Post('warehouses/:warehouseId/receipts/:receiptId/approve')
+  @Roles(UserRole.ADMIN, UserRole.STORE_OWNER)
+  @ApiOperation({ summary: '09/12/2026 — Duyệt phiếu: bỏ cờ cần xem lại (Chưa xác minh ảnh / chờ ảnh mới).' })
+  async approveReceipt(@Param('warehouseId') warehouseId: string, @Param('receiptId') receiptId: string, @CurrentUser() user: AuthenticatedUser): Promise<StockReceiptResponse> {
+    this.assertObjectId(warehouseId, 'warehouseId');
+    return toReceiptResponse(await this.warehouseService.approveReceipt(warehouseId, receiptId, user.userId));
+  }
+
+  @Post('warehouses/:warehouseId/receipts/:receiptId/request-retake')
+  @Roles(UserRole.ADMIN, UserRole.STORE_OWNER)
+  @ApiOperation({ summary: '09/12/2026 — Yêu cầu nhân viên lập phiếu chụp lại ảnh (tồn không đổi, phiếu vẫn cần duyệt).' })
+  async requestReceiptRetake(
+    @Param('warehouseId') warehouseId: string,
+    @Param('receiptId') receiptId: string,
+    @Body() dto: RequestReceiptRetakeDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<StockReceiptResponse> {
+    this.assertObjectId(warehouseId, 'warehouseId');
+    return toReceiptResponse(await this.warehouseService.requestReceiptRetake(warehouseId, receiptId, dto.note, user.userId));
+  }
+
+  @Post('warehouses/:warehouseId/receipts/:receiptId/photos')
+  @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF)
+  @ApiOperation({
+    summary: '09/12/2026 — Gửi ảnh phiếu mới cho phiếu đã bị yêu cầu chụp lại.',
+    description: 'Chưa ai yêu cầu → 409 WH_RECEIPT_RETAKE_NOT_REQUESTED. Ảnh cũ chuyển sang previousPhotoUrls; phiếu vẫn cần Admin / Store Owner duyệt.',
+  })
+  async resubmitReceiptPhotos(
+    @Param('warehouseId') warehouseId: string,
+    @Param('receiptId') receiptId: string,
+    @Body() dto: ResubmitReceiptPhotosDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<StockReceiptResponse> {
+    this.assertObjectId(warehouseId, 'warehouseId');
+    return toReceiptResponse(await this.warehouseService.resubmitReceiptPhotos(warehouseId, receiptId, dto.document_photo_urls, user.userId));
+  }
+
+  @Post('warehouses/:warehouseId/receipts/:receiptId/cancel')
+  @Roles(UserRole.ADMIN, UserRole.STORE_OWNER)
+  @ApiOperation({
+    summary: '09/12/2026 — Huỷ phiếu nhập (bắt buộc lý do): trừ đúng lô của phiếu, báo nhân viên lập lại phiếu.',
+    description:
+      'Chỉ khi chưa có sản phẩm nào của phiếu rời ô; có rồi → 409 WH_RECEIPT_STOCK_ALREADY_OUT. Đang giữ cho đơn mà chưa lấy vẫn huỷ được: giữ chỗ tính lại, nhóm thiếu hàng gắn cờ + báo Store Owner. Số phiếu NCC + ảnh được gỡ khoá để lập lại.',
+  })
+  async cancelReceipt(
+    @Param('warehouseId') warehouseId: string,
+    @Param('receiptId') receiptId: string,
+    @Body() dto: CancelReceiptDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<StockReceiptResponse> {
+    this.assertObjectId(warehouseId, 'warehouseId');
+    return toReceiptResponse(await this.warehouseService.cancelReceipt(warehouseId, receiptId, dto.reason, user.userId));
   }
 
   @Get('warehouses/:warehouseId/lots')

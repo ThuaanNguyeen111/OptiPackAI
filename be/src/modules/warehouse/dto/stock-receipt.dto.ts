@@ -15,11 +15,13 @@ import {
   Matches,
   Max,
   MaxLength,
+  MinLength,
   Min,
   ValidateNested,
 } from 'class-validator';
 import { MarketplacePlatform } from '../../marketplace-integration/enums/platform.enum';
 import { IsReceiptPhotoUrls } from '../../proof-photos/is-proof-photo-urls.decorator';
+import { TrimText } from './trim-text.transform';
 import { OCR_STATUSES, type OcrStatus } from '../../receipt-ocr/schemas/receipt-ocr-scan.schema';
 import { BACKDATE_REASONS, DOCUMENT_NO_MISMATCH_REASONS, MISMATCH_REASONS, OtherNeedsMeaningfulNote, PARTIAL_REASONS, type BackdateReasonCode, type DocumentNoMismatchReasonCode, type MismatchReasonCode, type PartialReasonCode } from '../../../common/reasons/reason-codes';
 
@@ -129,22 +131,26 @@ export class CreateStockReceiptDto {
   @Matches(/^[A-Za-z0-9-]{3,40}$/, { message: 'Mã lô chỉ gồm chữ, số, gạch ngang (3–40 ký tự)' })
   lot_code?: string;
 
-  @ApiPropertyOptional({ example: 'Xưởng may Bình Tân' })
-  @IsOptional()
-  @IsString()
-  @MaxLength(120)
+  @ApiProperty({ example: 'Xưởng may Bình Tân', description: '09/12/2026 — BẮT BUỘC (2–120 ký tự).' })
+  @TrimText()
+  @IsString({ message: 'Nhập tên nhà cung cấp' })
+  @MinLength(2, { message: 'Tên nhà cung cấp tối thiểu 2 ký tự' })
+  @MaxLength(120, { message: 'Tên nhà cung cấp tối đa 120 ký tự' })
+  // 09/12/2026 — bắt buộc ở API (ValidationPipe chặn khi thiếu). Kiểu TS để `?` vì service vẫn xử lý phiếu thiếu
+  // (spec cũ + dữ liệu cũ); thiếu thì vẫn gắn cờ như trước.
   supplier?: string;
 
-  @ApiPropertyOptional({
+  @ApiProperty({
     example: 'PX-000123',
     description:
-      '06/12/2026 — số phiếu / số chứng từ in trên phiếu NCC. Bỏ trống = lấy số AI đọc (`documentNo` của POST /receipt-ocr). ' +
-      'Cùng NCC + cùng số đã nhập rồi → 409 WH_RECEIPT_DOCUMENT_REUSED. Không có số → vẫn lưu, phiếu gắn cờ `documentNoMissing`.',
+      '06/12/2026 — số phiếu / số chứng từ in trên phiếu NCC (FE điền sẵn số AI đọc `documentNo` của POST /receipt-ocr). ' +
+      'Cùng NCC + cùng số đã nhập rồi → 409 WH_RECEIPT_DOCUMENT_REUSED. 09/12/2026 — BẮT BUỘC (3–60 ký tự).',
   })
-  @IsOptional()
-  @IsString()
-  @MaxLength(60)
-  supplier_document_no?: string;
+  @TrimText()
+  @IsString({ message: 'Nhập số phiếu NCC' })
+  @MinLength(3, { message: 'Số phiếu NCC tối thiểu 3 ký tự' })
+  @MaxLength(60, { message: 'Số phiếu NCC tối đa 60 ký tự' })
+  supplier_document_no?: string; // 09/12/2026 — bắt buộc ở API, xem ghi chú `supplier`
 
   @ApiPropertyOptional()
   @IsOptional()

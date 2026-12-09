@@ -4,6 +4,8 @@ import { validate } from 'class-validator';
 import { CreateZoneDto } from './create-zone.dto';
 import { CreateWarehouseDto } from './create-warehouse.dto';
 import { CreateRackDto } from './create-rack.dto';
+import { CreateStockReceiptDto } from './stock-receipt.dto';
+import { CancelReceiptDto } from './receipt-actions.dto';
 import { UserRole } from '../../../common/enums/user-role.enum';
 import { ReportMissingDto } from '../../order-groups/dto/report-missing.dto';
 import { CreateUserDto } from '../../users/dto/create-user.dto';
@@ -67,5 +69,17 @@ describe('Giới hạn độ dài ô chữ', () => {
     expect(await messages(CreateRackDto, rack)).toEqual([]);
     expect(await messages(CreateRackDto, { ...rack, aisle: 'D6' })).toEqual(['Mỗi khu tối đa 5 dãy: aisle phải là D1..D5']);
     expect(await messages(CreateRackDto, { ...rack, bay: 6 })).toEqual(['Mỗi bên dãy tối đa 5 kệ: bay 1..5']);
+  });
+
+  it('09/12/2026 — phiếu nhập: tên NCC + số phiếu NCC bắt buộc, không toàn dấu cách; huỷ phiếu bắt buộc lý do', async () => {
+    const line = { assignment_id: '66f0aa0aa0aa0aa0aa0aa0aa', quantity: 5 };
+    const base = { lines: [line], supplier: 'Xưởng A', supplier_document_no: 'PX-0045' };
+    expect(await messages(CreateStockReceiptDto, base)).toEqual([]);
+    expect(await messages(CreateStockReceiptDto, { lines: [line], supplier_document_no: 'PX-0045' })).toContain('Nhập tên nhà cung cấp');
+    expect(await messages(CreateStockReceiptDto, { ...base, supplier: '   ' })).toEqual(['Tên nhà cung cấp tối thiểu 2 ký tự']);
+    expect(await messages(CreateStockReceiptDto, { lines: [line], supplier: 'Xưởng A' })).toContain('Nhập số phiếu NCC');
+    expect(await messages(CreateStockReceiptDto, { ...base, supplier_document_no: '12' })).toEqual(['Số phiếu NCC tối thiểu 3 ký tự']);
+    expect(await messages(CancelReceiptDto, {})).toContain('Nhập lý do huỷ phiếu');
+    expect(await messages(CancelReceiptDto, { reason: '    ' })).toEqual(['Lý do huỷ tối thiểu 5 ký tự']);
   });
 });

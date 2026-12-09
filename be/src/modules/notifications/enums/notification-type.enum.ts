@@ -66,4 +66,12 @@ export enum NotificationType {
   STOCK_COUNT_INCREASED = 'stock_count_increased',
   // 07/12/2026 (10.4) — 1 thông báo/ngày: số phiếu nhập hôm nay chưa đối chiếu AI / số phiếu khác ảnh (chưa "Đã kiểm").
   RECEIPT_REVIEW_SUMMARY = 'receipt_review_summary',
+  // 09/12/2026 — AI lỗi / không phân loại được ảnh phiếu: phiếu vẫn lưu + cộng tồn, cờ "Chưa xác minh ảnh" — báo Admin + Store Owner ngay.
+  RECEIPT_AI_UNVERIFIED = 'receipt_ai_unverified',
+  // 09/12/2026 — Admin / Store Owner yêu cầu chụp lại ảnh phiếu — báo đích danh nhân viên lập phiếu.
+  RECEIPT_RETAKE_REQUESTED = 'receipt_retake_requested',
+  // 09/12/2026 — nhân viên đã gửi ảnh phiếu mới — báo Admin + Store Owner duyệt.
+  RECEIPT_PHOTO_RESUBMITTED = 'receipt_photo_resubmitted',
+  // 09/12/2026 — phiếu nhập bị huỷ (đã trừ tồn) — báo đích danh nhân viên lập phiếu để lập lại.
+  RECEIPT_CANCELLED = 'receipt_cancelled',
 }

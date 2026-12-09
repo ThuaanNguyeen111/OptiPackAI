@@ -12,6 +12,8 @@ export interface ParsedOcrResult {
   document_date: string | null;
   document_no: string | null; // 06/12/2026 — số phiếu NCC
   lines: ReceiptOcrLine[];
+  /** 09/12/2026 — AI phân loại ảnh có phải phiếu giao hàng / phiếu nhập không. null = AI không trả trường này. */
+  is_delivery_slip: boolean | null;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -36,7 +38,13 @@ export function parseOcrResult(raw: unknown): ParsedOcrResult | null {
     if (!name || typeof qty !== 'number' || !Number.isInteger(qty) || qty < 0) continue;
     lines.push({ text: name, code: text(item.code, 80), quantity: qty, unit: text(item.unit, 20) });
   }
-  return { supplier: text(raw.supplier, 120), document_date: text(raw.document_date, 40), document_no: text(raw.document_no, 60), lines };
+  return {
+    supplier: text(raw.supplier, 120),
+    document_date: text(raw.document_date, 40),
+    document_no: text(raw.document_no, 60),
+    lines,
+    is_delivery_slip: typeof raw.is_delivery_slip === 'boolean' ? raw.is_delivery_slip : null,
+  };
 }
 
 /** 1 dòng nhân viên nhập, kèm dòng phiếu (OCR) mà nó ứng với. */

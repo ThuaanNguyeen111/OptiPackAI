@@ -3,6 +3,7 @@ import { WarehouseService, earliestReceivedAt } from './warehouse.service';
 import { WAREHOUSE_ERROR_CODES } from './warehouse.errors';
 import { ReceiptOcrService } from '../receipt-ocr/receipt-ocr.service';
 import { RECEIPT_OCR_ERROR_CODES } from '../receipt-ocr/receipt-ocr.errors';
+import { UserRole } from '../../common/enums/user-role.enum';
 import { NotificationType } from '../notifications/enums/notification-type.enum';
 
 //!=============================================
@@ -187,10 +188,14 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
 
     it('công tắc BẬT: Lan đọc ảnh X lỗi → Lan lưu với ảnh X trong 30 phút → được, cờ "Chưa đối chiếu AI"', async () => {
       ocrRequired.mockResolvedValue(true);
+      const sent = jest.spyOn(service as unknown as { safeNotify: (input: unknown) => Promise<void> }, 'safeNotify');
       await service.createReceipt(warehouseId.toString(), { document_photo_urls, ocr_attempt_id: failed(), lines: line() }, actor);
       const [receipt] = (receiptModel.create.mock.calls[0] as Record<string, unknown>[][])[0] ?? [];
       expect(receipt).toMatchObject({ ai_unverified: true, ocr_status: 'not_checked' });
       expect(rows[0]?.quantity_on_hand).toBe(20);
+      // 09/12/2026 — báo Admin + Store Owner NGAY (không đợi tổng hợp cuối ngày).
+      expect(sent.mock.calls.map((c) => (c[0] as { recipientRole: UserRole; type: NotificationType }).recipientRole)).toEqual([UserRole.ADMIN, UserRole.STORE_OWNER]);
+      expect(sent).toHaveBeenCalledWith(expect.objectContaining({ type: NotificationType.RECEIPT_AI_UNVERIFIED, relatedEntityType: 'stock_receipt' }));
     });
 
     it.each([

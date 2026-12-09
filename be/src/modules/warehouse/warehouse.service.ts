@@ -9,6 +9,7 @@ import {
 } from '../master-skus/stock-key.util';
 import { MarketplacePlatform } from '../marketplace-integration/enums/platform.enum';
 import { HttpStatus, Injectable, Logger, Optional } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Connection, Model, Types } from 'mongoose';
 import { Warehouse, WarehouseDocument } from './schemas/warehouse.schema';
@@ -100,6 +101,7 @@ import { BIN_OCCUPANCY_VALUES, binOccupancy, isBinOccupancy, type BinOccupancy }
 import { AppException } from '../../common/exceptions/app-exception';
 import { findDistrict, findProvince, warehouseCodeFor, warehouseCodeSeq, type VnDistrict, type VnProvince } from './vn-admin-units';
 import { OrderGroupsService } from '../order-groups/order-groups.service';
+import { StockReservationService } from '../order-groups/stock-reservation.service';
 import { PickableItem } from '../../common/interfaces/packaging.interface';
 import { BACKDATE_REASONS, DOCUMENT_NO_MISMATCH_REASONS, MISMATCH_REASONS, PARTIAL_REASONS, reasonText } from '../../common/reasons/reason-codes';
 
@@ -262,6 +264,9 @@ export class WarehouseService {
     @Optional() private readonly receiptOcr?: ReceiptOcrService,
     // 06/12/2026 — báo Store Owner + Admin khi phiếu nhập xếp vượt sức chứa ô.
     @Optional() private readonly notificationsService?: NotificationsService,
+    // 09/12/2026 — huỷ phiếu nhập: tính lại giữ chỗ đơn (StockReservationService không provide trong WarehouseModule
+    // vì vòng phụ thuộc → lấy qua ModuleRef lúc chạy). @Optional để spec cũ không vỡ.
+    @Optional() private readonly moduleRef?: ModuleRef,
   ) {
     this.lots = new StockLotLedger(lotModel);
   }
@@ -2946,6 +2951,21 @@ export class WarehouseService {
       });
     }
     if (photoCheck.suspect && this.receiptOcr) await this.receiptOcr.notifyPhotoSuspect(`phiếu nhập ${receiptCode}`, 'stock_receipt', receiptId.toString());
+    // 09/12/2026 — AI lỗi / không phân loại được ảnh: phiếu đã lưu + cộng tồn, cờ "Chưa xác minh ảnh" → báo Admin + Store Owner NGAY
+    // để Duyệt / Yêu cầu chụp lại ảnh / Huỷ phiếu (không đợi bản tổng hợp cuối ngày).
+    if (aiUnverified) {
+      for (const role of [UserRole.ADMIN, UserRole.STORE_OWNER]) {
+        await this.safeNotify({
+          recipientRole: role,
+          type: NotificationType.RECEIPT_AI_UNVERIFIED,
+          severity: 'warning',
+          title: `Phiếu nhập ${receiptCode} chưa xác minh ảnh`,
+          message: `AI không kiểm được ảnh phiếu, tồn đã cộng ${String(receipt.total_quantity)}. Mở phiếu để Duyệt, Yêu cầu chụp lại ảnh hoặc Huỷ phiếu.`,
+          relatedEntityType: 'stock_receipt',
+          relatedEntityId: receiptId.toString(),
+        });
+      }
+    }
     return receipt;
   }
 
@@ -3121,7 +3141,11 @@ export class WarehouseService {
     const warehouse = await this.getWarehouse(warehouseId);
     // 06/12/2026 — flagged: phiếu cần xem lại (thiếu số phiếu NCC, số phiếu khác ảnh, xếp vượt sức chứa).
     const flaggedFilter = flagged
-      ? { reviewed_at: null, $or: [{ document_no_missing: true }, { document_no_mismatch: true }, { 'over_capacity_bins.0': { $exists: true } }, { ai_unverified: true }] }
+      ? {
+          reviewed_at: null,
+          status: { $ne: 'cancelled' as const }, // 09/12/2026 — phiếu đã huỷ không còn "cần xem lại"
+          $or: [{ document_no_missing: true }, { document_no_mismatch: true }, { 'over_capacity_bins.0': { $exists: true } }, { ai_unverified: true }, { retake_requested_at: { $ne: null } }],
+        }
       : {};
     return this.receiptModel
       .find({ warehouse_id: warehouse._id, ...(ocrStatus ? { ocr_status: ocrStatus } : {}), ...flaggedFilter })
@@ -3134,10 +3158,228 @@ export class WarehouseService {
     if (!this.receiptModel) return 0;
     const warehouse = await this.getWarehouse(warehouseId);
     const res = await this.receiptModel.updateMany(
-      { _id: { $in: receiptIds.map((id) => new Types.ObjectId(id)) }, warehouse_id: warehouse._id, reviewed_at: null },
+      { _id: { $in: receiptIds.map((id) => new Types.ObjectId(id)) }, warehouse_id: warehouse._id, reviewed_at: null, status: { $ne: 'cancelled' as const } },
       { $set: { reviewed_at: new Date(), reviewed_by: actorId } },
     );
     return res.modifiedCount;
+  }
+
+  // ===================================================================
+  // 09/12/2026 — XỬ LÝ PHIẾU "CHƯA XÁC MINH ẢNH" (Admin + Store Owner): Duyệt / Yêu cầu chụp lại ảnh / Huỷ phiếu.
+  // Huỷ chỉ khi CHƯA có cái nào của phiếu rời ô (lấy hàng, chuyển ô, xuất): lô của phiếu còn nguyên. Đang giữ cho
+  // đơn mà chưa lấy vẫn huỷ được — huỷ xong tính lại giữ chỗ, nhóm thiếu hàng bị gắn cờ + báo Store Owner.
+  // VD nhập 500, đã bán (lấy) 10 → lô còn 490 → không huỷ được, chỉ Duyệt hoặc Yêu cầu chụp lại ảnh.
+  // ===================================================================
+
+  /** Phiếu này còn huỷ được không: từng dòng, đã rời ô bao nhiêu (nhận − còn trong lô của phiếu). */
+  async receiptActions(warehouseId: string, receiptId: string): Promise<{ canApprove: boolean; canRequestRetake: boolean; canCancel: boolean; unitsOut: number; lines: { lotId: string; sellerSku: string; masterSku: string | null; received: number; remaining: number }[] }> {
+    const receipt = await this.getReceipt(warehouseId, receiptId);
+    const lines = await this.receiptLotUsage(receipt);
+    const unitsOut = lines.reduce((sum, l) => sum + (l.received - l.remaining), 0);
+    const active = receipt.status !== 'cancelled';
+    return {
+      canApprove: active && receipt.reviewed_at === null,
+      canRequestRetake: active,
+      canCancel: active && this.lots.enabled && unitsOut === 0,
+      unitsOut,
+      lines,
+    };
+  }
+
+  private async receiptLotUsage(receipt: StockReceiptDocument): Promise<{ lotId: string; sellerSku: string; masterSku: string | null; received: number; remaining: number }[]> {
+    const lots = this.lotModel ? await this.lotModel.find({ _id: { $in: receipt.lines.map((l) => l.lot_id) } }).lean() : [];
+    const byId = new Map(lots.map((l) => [l._id.toString(), l]));
+    return receipt.lines.map((l) => {
+      const lot = byId.get(l.lot_id.toString());
+      return { lotId: l.lot_id.toString(), sellerSku: l.seller_sku, masterSku: l.master_sku, received: l.quantity, remaining: lot ? Math.min(l.quantity, lot.quantity_remaining) : 0 };
+    });
+  }
+
+  private assertReceiptActive(receipt: StockReceiptDocument): void {
+    if (receipt.status === 'cancelled') {
+      throw new AppException(WAREHOUSE_ERROR_CODES.RECEIPT_CANCELLED, `Phiếu ${receipt.receipt_code} đã bị huỷ.`, HttpStatus.CONFLICT, { receiptId: receipt._id.toString() });
+    }
+  }
+
+  /** Duyệt: bỏ cờ cần xem lại (giống "Đã kiểm" 1 phiếu). */
+  async approveReceipt(warehouseId: string, receiptId: string, actorId: string): Promise<StockReceiptDocument> {
+    const receipt = await this.getReceipt(warehouseId, receiptId);
+    this.assertReceiptActive(receipt);
+    const updated = await this.receiptModel?.findOneAndUpdate(
+      { _id: receipt._id, reviewed_at: null },
+      { $set: { reviewed_at: new Date(), reviewed_by: actorId, retake_requested_at: null } },
+      { returnDocument: 'after' },
+    );
+    return updated ?? receipt;
+  }
+
+  /** Yêu cầu chụp lại ảnh: tồn giữ nguyên, phiếu vẫn ở danh sách cần xem lại tới khi được duyệt; báo đích danh người lập phiếu. */
+  async requestReceiptRetake(warehouseId: string, receiptId: string, note: string | undefined, actorId: string): Promise<StockReceiptDocument> {
+    const receipt = await this.getReceipt(warehouseId, receiptId);
+    this.assertReceiptActive(receipt);
+    const updated = await this.receiptModel?.findOneAndUpdate(
+      { _id: receipt._id },
+      { $set: { retake_requested_at: new Date(), retake_requested_by: actorId, retake_note: note ?? null, reviewed_at: null, reviewed_by: null } },
+      { returnDocument: 'after' },
+    );
+    await this.safeNotify({
+      recipientUserId: receipt.created_by,
+      type: NotificationType.RECEIPT_RETAKE_REQUESTED,
+      severity: 'warning',
+      title: `Chụp lại ảnh phiếu ${receipt.receipt_code}`,
+      message: `${note ? `${note}. ` : ''}Mở phiếu ${receipt.receipt_code}, bấm "Gửi ảnh phiếu mới". Tồn kho không đổi.`,
+      relatedEntityType: 'stock_receipt',
+      relatedEntityId: receipt._id.toString(),
+    });
+    return updated ?? receipt;
+  }
+
+  /** Nhân viên gửi ảnh phiếu mới cho phiếu đã bị yêu cầu chụp lại; ảnh cũ giữ ở previous_photo_urls. */
+  async resubmitReceiptPhotos(warehouseId: string, receiptId: string, photoUrls: string[], actorId: string): Promise<StockReceiptDocument> {
+    const receipt = await this.getReceipt(warehouseId, receiptId);
+    this.assertReceiptActive(receipt);
+    if (!receipt.retake_requested_at) {
+      throw new AppException(
+        WAREHOUSE_ERROR_CODES.RECEIPT_RETAKE_NOT_REQUESTED,
+        `Phiếu ${receipt.receipt_code} chưa được yêu cầu chụp lại ảnh.`,
+        HttpStatus.CONFLICT,
+        { receiptId },
+      );
+    }
+    this.requireReceiptPhotos(photoUrls);
+    await this.receiptOcr?.checkPhotos(photoUrls);
+    const updated = await this.runTx(async (session) => {
+      await this.receiptOcr?.markPhotosUsed(photoUrls, { kind: 'stock_receipt', ref: receipt._id.toString() }, session);
+      return this.receiptModel?.findOneAndUpdate(
+        { _id: receipt._id },
+        {
+          $set: { document_photo_urls: photoUrls, retake_requested_at: null, retake_submitted_at: new Date() },
+          $push: { previous_photo_urls: { $each: receipt.document_photo_urls } },
+        },
+        { returnDocument: 'after', session },
+      );
+    });
+    for (const role of [UserRole.ADMIN, UserRole.STORE_OWNER]) {
+      await this.safeNotify({
+        recipientRole: role,
+        type: NotificationType.RECEIPT_PHOTO_RESUBMITTED,
+        severity: 'info',
+        title: `Phiếu ${receipt.receipt_code} đã có ảnh mới`,
+        message: `Nhân viên đã gửi lại ảnh phiếu — mở phiếu để Duyệt hoặc Huỷ.`,
+        relatedEntityType: 'stock_receipt',
+        relatedEntityId: receipt._id.toString(),
+      });
+    }
+    this.logger.log(`Phiếu ${receipt.receipt_code}: ${actorId} gửi ${String(photoUrls.length)} ảnh mới`);
+    return updated ?? receipt;
+  }
+
+  /**
+   * Huỷ phiếu: trừ đúng lô của phiếu khỏi ô (sổ cái `receipt_cancel`), phiếu thành `cancelled`, gỡ khoá số phiếu NCC +
+   * ảnh để lập lại. Đã có cái nào rời ô → 409 WH_RECEIPT_STOCK_ALREADY_OUT (chỉ Duyệt / Yêu cầu chụp lại).
+   */
+  async cancelReceipt(warehouseId: string, receiptId: string, reason: string, actorId: string): Promise<StockReceiptDocument> {
+    const receipt = await this.getReceipt(warehouseId, receiptId);
+    this.assertReceiptActive(receipt);
+    const usage = await this.receiptLotUsage(receipt);
+    const out = usage.filter((l) => l.remaining < l.received);
+    if (!this.lots.enabled || out.length > 0) {
+      const unitsOut = out.reduce((sum, l) => sum + (l.received - l.remaining), 0);
+      throw new AppException(
+        WAREHOUSE_ERROR_CODES.RECEIPT_STOCK_ALREADY_OUT,
+        `Phiếu ${receipt.receipt_code} đã có ${String(unitsOut)} sản phẩm rời ô (lấy hàng / chuyển ô / xuất) — không huỷ được. Chỉ Duyệt hoặc Yêu cầu chụp lại ảnh.`,
+        HttpStatus.CONFLICT,
+        { receiptId, unitsOut, lines: out },
+      );
+    }
+    const refId = receipt._id.toString();
+    const cancelled = await this.runTx(async (session) => {
+      for (const line of receipt.lines) {
+        const before = await this.assignmentModel.findOneAndUpdate(
+          { _id: line.assignment_id, quantity_on_hand: { $gte: line.quantity } },
+          { $inc: { quantity_on_hand: -line.quantity } },
+          { returnDocument: 'before', session },
+        );
+        const lot = await this.lotModel?.findOneAndUpdate(
+          { _id: line.lot_id, quantity_remaining: line.quantity },
+          { $set: { quantity_remaining: 0 } },
+          { returnDocument: 'before', session },
+        );
+        if (!before || !lot) {
+          throw new AppException(
+            WAREHOUSE_ERROR_CODES.RECEIPT_STOCK_ALREADY_OUT,
+            `Phiếu ${receipt.receipt_code}: hàng của mã ${line.master_sku ?? line.seller_sku} vừa bị lấy / chuyển — không huỷ được.`,
+            HttpStatus.CONFLICT,
+            { receiptId },
+          );
+        }
+        await this.recordMovement(before, 'receipt_cancel', -line.quantity, before.quantity_on_hand, actorId, session, {
+          note: reason,
+          refType: 'stock_receipt',
+          refId,
+          lotAllocations: [{ lot_id: lot._id, lot_code: lot.lot_code, received_at: lot.received_at, quantity: line.quantity }],
+        });
+      }
+      await this.receiptOcr?.releasePhotos({ kind: 'stock_receipt', ref: refId }, session);
+      return this.receiptModel?.findOneAndUpdate(
+        { _id: receipt._id, status: { $ne: 'cancelled' } },
+        { $set: { status: 'cancelled', cancelled_at: new Date(), cancelled_by: actorId, cancel_reason: reason, supplier_document_key: null, retake_requested_at: null } },
+        { returnDocument: 'after', session },
+      );
+    });
+    await this.rebalanceAfterReceiptCancel(receipt);
+    await this.safeNotify({
+      recipientUserId: receipt.created_by,
+      type: NotificationType.RECEIPT_CANCELLED,
+      severity: 'warning',
+      title: `Phiếu ${receipt.receipt_code} đã bị huỷ — lập lại phiếu`,
+      message: `Lý do: ${reason}. Tồn của phiếu đã được trừ. Lập phiếu nhập mới (dùng lại được ảnh và số phiếu NCC cũ).`,
+      relatedEntityType: 'stock_receipt',
+      relatedEntityId: refId,
+    });
+    return cancelled ?? receipt;
+  }
+
+  /** Sau khi huỷ phiếu: mỗi mã của phiếu tính lại giữ chỗ (nhóm đơn cũ giữ trước); nhóm thiếu hàng → báo Store Owner. */
+  private async rebalanceAfterReceiptCancel(receipt: StockReceiptDocument): Promise<void> {
+    let reservations: StockReservationService | undefined;
+    try {
+      reservations = this.moduleRef?.get(StockReservationService, { strict: false });
+    } catch {
+      reservations = undefined;
+    }
+    if (!reservations) return;
+    const seen = new Set<string>();
+    for (const line of receipt.lines) {
+      const key = `${line.master_sku ?? ''}|${line.platform}|${line.shop_id}|${line.seller_sku}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      try {
+        const changed = await reservations.rebalanceAfterDecrease(receipt.warehouse_id, { master: line.master_sku, platform: line.platform, shopId: line.shop_id, sku: line.seller_sku });
+        if (changed.length === 0) continue;
+        const list = changed.map((c) => `${c.groupCode ?? c.groupId} thiếu ${String(c.shortage)}`).join(', ');
+        await this.safeNotify({
+          recipientRole: UserRole.STORE_OWNER,
+          type: NotificationType.STOCK_SHORTAGE,
+          severity: 'critical',
+          title: `Huỷ phiếu ${receipt.receipt_code}: ${String(changed.length)} nhóm đơn thiếu hàng`,
+          message: `${line.master_sku ?? line.seller_sku}: ${list}. Nhập thêm, lấy từ ô khác hoặc báo khách trước khi đi lấy hàng.`,
+          relatedEntityType: 'order_group',
+          relatedEntityId: changed[0]?.groupId,
+        });
+      } catch (error: unknown) {
+        this.logger.warn(`Huỷ phiếu ${receipt.receipt_code}: tính lại giữ chỗ lỗi: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+  }
+
+  /** Gửi thông báo, lỗi chỉ log (không làm hỏng thao tác chính). */
+  private async safeNotify(input: Parameters<NotificationsService['notify']>[0]): Promise<void> {
+    try {
+      await this.notificationsService?.notify(input);
+    } catch (error: unknown) {
+      this.logger.warn(`Không gửi được thông báo "${input.title}": ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 
   /**
@@ -3150,7 +3392,7 @@ export class WarehouseService {
     if (!this.receiptModel || !this.notificationsService) return 0;
     const vn = new Date(now.getTime() + VN_OFFSET_MS);
     const from = new Date(Date.UTC(vn.getUTCFullYear(), vn.getUTCMonth(), vn.getUTCDate()) - VN_OFFSET_MS);
-    const base = { created_at: { $gte: from, $lte: now }, reviewed_at: null };
+    const base = { created_at: { $gte: from, $lte: now }, reviewed_at: null, status: { $ne: 'cancelled' as const } };
     const [unverified, mismatch] = await Promise.all([
       this.receiptModel.countDocuments({ ...base, ai_unverified: true }),
       this.receiptModel.countDocuments({ ...base, document_no_mismatch: true }),
