@@ -107,6 +107,10 @@ export type MarketplaceOrderDetail = MarketplaceOrderListItem & {
   cancelTriggerTime?: string | null
   reverseOrderId?: string | null
   sellerCanceled?: boolean
+  /** Tiền hàng, giảm giá (mã giảm giá), phí vận chuyển — có khi nguồn đơn cung cấp (website AURELLE), null nếu sàn không trả. */
+  subtotalAmount?: number | null
+  discountAmount?: number | null
+  shippingFee?: number | null
   origin?: 'marketplace' | 'replacement'
   /** 31/10/2026 — đơn Tiki dropship: trạng thái xác nhận đủ hàng. null với sàn khác. */
   marketplace?: MarketplaceFulfillmentInfo | null

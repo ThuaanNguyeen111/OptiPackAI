@@ -262,6 +262,8 @@ export type DamagedItemInput = {
   bin_location_id?: string
   /** true = món hỏng đã quét; false = còn trên kệ (chưa quét). */
   already_scanned: boolean
+  /** Ảnh tình trạng CỦA SẢN PHẨM NÀY (bắt buộc 1–3 ảnh, link từ POST /proof-photos). */
+  photo_urls: string[]
 }
 
 export type ReportDamagedInput = {
@@ -269,8 +271,6 @@ export type ReportDamagedInput = {
   items: DamagedItemInput[]
   warehouse_id: string
   note?: string
-  /** Ảnh tình trạng món hỏng (link từ POST /proof-photos). */
-  photo_urls?: string[]
   expected_version: number
 }
 

@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import { Check, Clock, RefreshCw } from 'lucide-react'
 import { getOrderGroupTimeline, listHistory, type HistoryItem } from '../api/history.api'
-import { getIncidentSummary, listOrderGroups } from '../api/order-groups.api'
-import type { OrderGroup } from '../types/order-groups'
+import { listOpenIncidents, type IncidentReportEntry, type OpenIncident } from '../api/order-groups.api'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
 import { PageHeader } from '../components/ui/PageHeader'
 import { Button } from '../components/ui/Button'
@@ -14,6 +13,8 @@ import { EmptyState } from '../components/ui/EmptyState'
 import { Spinner } from '../components/ui/Spinner'
 import { Drawer } from '../components/ui/Modal'
 import { PhotoThumbs } from '../components/ui/PhotoThumbs'
+import { EvidenceButton } from '../components/incidents/IncidentWarning'
+import { cleanIncidentDetail } from '../lib/incident-text'
 import { Select } from '../components/ui/Select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/Table'
 import { usePortal } from '../context/use-portal'
@@ -40,6 +41,10 @@ type Incident = {
   actor: string | null
   at: string
   photoUrls: string[]
+  /** Hàng hỏng chưa giải quyết: mọi lần báo gom chung một sự cố. */
+  reports: IncidentReportEntry[]
+  /** Mốc bắt đầu lịch sử xử lý (lần báo đầu tiên). */
+  startedAt: string | null
 }
 
 type StateFilter = 'all' | 'open' | StatusKey
@@ -50,27 +55,20 @@ function statusKeyOf(row: Incident): StatusKey {
   return row.kind === 'missing' ? 'missing_open' : 'damaged_open'
 }
 
-function groupLabel(group: OrderGroup): string {
-  return group.groupCode || group.id.slice(-8)
-}
-
-function fromOpenGroup(group: OrderGroup, vi: boolean): Incident {
-  const report = group.missingReport
+function fromOpen(item: OpenIncident): Incident {
   return {
-    id: `open:${group.id}`,
-    kind: 'missing',
+    id: `open:${item.kind}:${item.groupId}`,
+    kind: item.kind,
     state: 'open',
-    groupId: group.id,
-    groupLabel: groupLabel(group),
-    detail: report
-      ? vi
-        ? `Thiếu ${String(report.quantity)}/${String(report.stillNeeded)} ${report.sku}`
-        : `Missing ${String(report.quantity)}/${String(report.stillNeeded)} ${report.sku}`
-      : vi ? 'Chưa có chi tiết báo thiếu' : 'No report detail',
-    note: report?.note ?? null,
-    actor: report?.reporterName ?? null,
-    at: report?.at ?? new Date(0).toISOString(),
-    photoUrls: [],
+    groupId: item.groupId,
+    groupLabel: item.groupCode || item.groupId.slice(-8),
+    detail: item.detail,
+    note: item.note,
+    actor: item.reporterName,
+    at: item.reportedAt ?? new Date(0).toISOString(),
+    photoUrls: item.photoUrls,
+    reports: item.reports,
+    startedAt: item.startedAt,
   }
 }
 
@@ -86,6 +84,8 @@ function fromHistory(item: HistoryItem): Incident {
     actor: item.actor?.name ?? null,
     at: item.occurredAt,
     photoUrls: item.photoUrls ?? [],
+    reports: [],
+    startedAt: null,
   }
 }
 
@@ -94,7 +94,7 @@ type Resolution = { by: string | null; text: string; at: string } | null
 /** Ai đã giải quyết sự cố và giải quyết thế nào, suy ra từ dòng thời gian của nhóm sau lúc báo. */
 function findResolution(incident: Incident, after: HistoryItem[], vi: boolean): Resolution {
   if (incident.kind === 'missing') {
-    const hit = after.find((i) => i.action === 'order_group.partial_approved' || i.action === 'order_group.pick_round_restarted')
+    const hit = after.find((i) => i.action === 'order_group.partial_approved' || i.action === 'order_group.pick_round_restarted' || i.action === 'order_group.missing_resumed')
     if (!hit) return null
     return {
       by: hit.actor?.name ?? null,
@@ -102,7 +102,9 @@ function findResolution(incident: Incident, after: HistoryItem[], vi: boolean): 
       text:
         hit.action === 'order_group.partial_approved'
           ? vi ? 'Chọn giao phần có sẵn' : 'Chose to ship what is available'
-          : vi ? 'Chọn lấy lại (hủy lượt lấy, nhập lại hàng về kệ)' : 'Chose to pick again',
+          : hit.action === 'order_group.missing_resumed'
+            ? vi ? 'Nhân viên lấy hàng đã lấy bổ sung phần thiếu (trừ thêm tồn kho)' : 'Picker picked the missing part (stock deducted again)'
+            : vi ? 'Chọn lấy lại (hủy lượt lấy, nhập lại hàng về kệ)' : 'Chose to pick again',
     }
   }
   const hit = after.find((i) => i.action === 'order_group.status_changed' && i.toStatus === 'picked')
@@ -140,7 +142,7 @@ function DrawerSection({ title, children }: { title: string; children: React.Rea
   )
 }
 
-function IncidentDrawer({ incident, vi, onClose, onOpenGroup }: { incident: Incident; vi: boolean; onClose: () => void; onOpenGroup: () => void }) {
+function IncidentDrawer({ incident, vi, onClose }: { incident: Incident; vi: boolean; onClose: () => void }) {
   const [timeline, setTimeline] = useState<HistoryItem[] | null>(null)
   const [failed, setFailed] = useState(false)
   const [showSystem, setShowSystem] = useState(false)
@@ -161,7 +163,7 @@ function IncidentDrawer({ incident, vi, onClose, onOpenGroup }: { incident: Inci
     }
   }, [incident.groupId])
 
-  const reportedAt = new Date(incident.at).getTime()
+  const reportedAt = new Date(incident.startedAt ?? incident.at).getTime()
   const after = (timeline ?? [])
     .filter((i) => reportedAt <= 0 || new Date(i.occurredAt).getTime() >= reportedAt)
     .sort((a, b) => new Date(a.occurredAt).getTime() - new Date(b.occurredAt).getTime())
@@ -174,8 +176,8 @@ function IncidentDrawer({ incident, vi, onClose, onOpenGroup }: { incident: Inci
 
   const owner =
     incident.kind === 'missing'
-      ? vi ? 'Nhân viên đóng gói hoặc Admin quyết định: giao phần có sẵn, hoặc lấy lại. Đơn AURELLE giao thiếu còn chờ khách đồng ý trong 24 giờ.' : 'Packaging staff or Admin decides: ship what is available, or pick again.'
-      : vi ? 'Nhân viên kho lấy món mới thay trong chính nhóm này. Nếu kệ hết món thay, họ báo thiếu hàng để Admin hoặc nhân viên đóng gói quyết định.' : 'Warehouse staff pick a replacement. If the shelf has none, they report it missing.'
+      ? vi ? 'Nhân viên lấy hàng xử lý ngay trong danh sách lấy hàng khi có hàng để lấy bổ sung; hoặc nhân viên đóng gói quyết định giao phần có sẵn / lấy lại (đơn AURELLE giao thiếu chờ khách đồng ý tối đa 24 giờ). Admin chỉ xem.' : 'The picker handles it from the picking list once stock is available, or packaging staff decide. Admin is view-only.'
+      : vi ? 'Nhân viên lấy hàng bấm "Xử lý" ở dòng sản phẩm hỏng trong danh sách lấy hàng rồi quét món thay (trừ thêm tồn kho). Nếu kệ hết món thay, họ báo thiếu hàng. Admin chỉ xem.' : 'The picker handles it from the picking list and scans the replacement (stock deducted again). Admin is view-only.'
   const open = !resolution
 
   return (
@@ -189,7 +191,6 @@ function IncidentDrawer({ incident, vi, onClose, onOpenGroup }: { incident: Inci
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>{vi ? 'Đóng' : 'Close'}</Button>
-          {incident.groupId ? <Button onClick={onOpenGroup}>{vi ? 'Mở nhóm đơn' : 'Open group'}</Button> : null}
         </>
       }
     >
@@ -203,11 +204,35 @@ function IncidentDrawer({ incident, vi, onClose, onOpenGroup }: { incident: Inci
               {new Date(incident.at).getTime() > 0 ? ` · ${formatDateTime(incident.at)}` : ''}
             </p>
             {incident.kind === 'damaged' ? (
-              incident.photoUrls.length > 0 ? (
+              incident.reports.length > 0 ? (
+                <ul className="space-y-3 border-t border-line pt-3">
+                  {incident.reports.map((report, index) => {
+                    const cleaned = cleanIncidentDetail(report.detail, report.reporterName, null)
+                    return (
+                      <li key={`${report.at}:${String(index)}`} className="space-y-1.5">
+                        <p className="text-ink">
+                          <span className="font-medium">{vi ? `Lần ${String(index + 1)}` : `Report ${String(index + 1)}`}</span>
+                          {' · '}{cleaned.detail}
+                          {cleaned.note ? <span className="text-ink-muted"> ({cleaned.note})</span> : null}
+                        </p>
+                        <p className="text-xs text-ink-muted">{report.reporterName ?? '—'} · {formatDateTime(report.at)}</p>
+                        {report.photoUrls.length > 0 ? (
+                          <PhotoThumbs urls={report.photoUrls} alt={vi ? 'Ảnh hàng hỏng' : 'Damaged item'} size="h-20 w-20" />
+                        ) : (
+                          <p className="text-xs text-ink-subtle">{vi ? 'Lần này không kèm ảnh.' : 'No photos with this report.'}</p>
+                        )}
+                      </li>
+                    )
+                  })}
+                </ul>
+              ) : incident.photoUrls.length > 0 ? (
                 <PhotoThumbs urls={incident.photoUrls} alt={vi ? 'Ảnh hàng hỏng' : 'Damaged item'} size="h-24 w-24" />
               ) : (
                 <p className="text-xs text-ink-subtle">{vi ? 'Không kèm ảnh tình trạng.' : 'No photos attached.'}</p>
               )
+            ) : null}
+            {incident.kind === 'damaged' && incident.photoUrls.length > 0 ? (
+              <EvidenceButton urls={incident.photoUrls} label={vi ? 'Ảnh bằng chứng hàng hỏng' : 'Damage evidence'} vi={vi} />
             ) : null}
           </div>
         </DrawerSection>
@@ -284,35 +309,34 @@ function IncidentDrawer({ incident, vi, onClose, onOpenGroup }: { incident: Inci
 export function AdminIncidentsPage() {
   const { locale } = usePortal()
   const vi = locale === 'vi'
-  const navigate = useNavigate()
-  const [open, setOpen] = useState<OrderGroup[]>([])
+  const [open, setOpen] = useState<OpenIncident[]>([])
   const [history, setHistory] = useState<HistoryItem[]>([])
-  const [openDamaged, setOpenDamaged] = useState<Set<string>>(new Set())
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [version, setVersion] = useState(0)
   const [stateFilter, setStateFilter] = useState<StateFilter>('all')
   const [kindFilter, setKindFilter] = useState<KindFilter>('all')
   const [selected, setSelected] = useState<Incident | null>(null)
+  // Từ trang chi tiết đơn: ?group=<id> mở thẳng chi tiết sự cố của nhóm đó (ưu tiên sự cố chưa giải quyết).
+  const [searchParams, setSearchParams] = useSearchParams()
+  const groupParam = searchParams.get('group')
 
   const reload = useCallback(() => setVersion((v) => v + 1), [])
 
   useEffect(() => {
     let cancelled = false
     void Promise.all([
-      listOrderGroups({ fulfillment_status: 'partial_needs_review', limit: 100 }),
+      listOpenIncidents(),
       listHistory({
         action: `${MISSING_ACTION},${DAMAGE_ACTION}`,
         from: new Date(Date.now() - HISTORY_DAYS * 86_400_000).toISOString(),
         limit: 100,
       }),
-      getIncidentSummary().catch(() => null),
     ])
-      .then(([groups, hist, summary]) => {
+      .then(([incidentsOpen, hist]) => {
         if (cancelled) return
-        setOpen(groups)
+        setOpen(incidentsOpen)
         setHistory(hist.items)
-        setOpenDamaged(new Set(summary?.openDamagedGroupIds ?? []))
         setError(null)
       })
       .catch((err: unknown) => {
@@ -327,25 +351,32 @@ export function AdminIncidentsPage() {
   }, [version])
 
   const incidents = useMemo(() => {
-    const openIds = new Set(open.map((g) => g.id))
-    // Lần báo hỏng gần nhất của nhóm chưa lấy xong món thay = chưa giải quyết (các lần cũ hơn coi như đã qua).
-    const latestDamage = new Map<string, string>()
-    for (const h of history) {
-      if (h.action === DAMAGE_ACTION && h.orderGroupId && !latestDamage.has(h.orderGroupId)) latestDamage.set(h.orderGroupId, h.id)
-    }
+    const openMissing = new Set(open.filter((i) => i.kind === 'missing').map((i) => i.groupId))
+    const openDamage = new Map(open.filter((i) => i.kind === 'damaged').map((i) => [i.groupId, new Date(i.startedAt ?? 0).getTime()]))
     const rows = [
-      ...open.map((g) => fromOpenGroup(g, vi)),
-      // Báo thiếu của nhóm vẫn đang chờ đã có dòng "chờ xử lý" ở trên, không lặp lại.
-      ...history.filter((h) => !(h.action === MISSING_ACTION && h.orderGroupId && openIds.has(h.orderGroupId))).map((h) => {
-        const row = fromHistory(h)
-        if (h.action === DAMAGE_ACTION && h.orderGroupId && openDamaged.has(h.orderGroupId) && latestDamage.get(h.orderGroupId) === h.id) {
-          return { ...row, state: 'open' as const }
-        }
-        return row
-      }),
+      ...open.map(fromOpen),
+      ...history
+        // Báo thiếu của nhóm vẫn đang chờ, và các lần báo hỏng nằm trong sự cố đang mở, đã gom ở dòng "chờ xử lý".
+        .filter((h) => {
+          if (!h.orderGroupId) return true
+          if (h.action === MISSING_ACTION) return !openMissing.has(h.orderGroupId)
+          const start = openDamage.get(h.orderGroupId)
+          return start === undefined || new Date(h.occurredAt).getTime() < start
+        })
+        .map(fromHistory),
     ]
     return rows.sort((a, b) => (a.state === b.state ? new Date(b.at).getTime() - new Date(a.at).getTime() : a.state === 'open' ? -1 : 1))
-  }, [open, history, openDamaged, vi])
+  }, [open, history])
+
+  // Mở từ liên kết ?group=: chọn sự cố chưa giải quyết của nhóm đó, không có thì sự cố gần nhất.
+  const paramIncident = groupParam
+    ? (incidents.find((row) => row.groupId === groupParam && row.state === 'open') ?? incidents.find((row) => row.groupId === groupParam) ?? null)
+    : null
+  const drawerIncident = selected ?? paramIncident
+  const closeDrawer = () => {
+    setSelected(null)
+    if (groupParam) setSearchParams({}, { replace: true })
+  }
 
   const byKind = incidents.filter((row) => kindFilter === 'all' || row.kind === kindFilter)
   const count = (pred: (row: Incident) => boolean) => byKind.filter(pred).length
@@ -454,6 +485,11 @@ export function AdminIncidentsPage() {
                       <TableCell className="max-w-md">
                         <p className="text-ink">{row.detail}</p>
                         {row.note ? <p className="text-xs text-ink-muted">{row.note}</p> : null}
+                        {row.photoUrls.length > 0 ? (
+                          <div className="mt-1.5" onClick={(e) => e.stopPropagation()}>
+                            <PhotoThumbs urls={row.photoUrls.slice(0, 3)} alt={vi ? 'Ảnh bằng chứng' : 'Evidence'} size="h-10 w-10" />
+                          </div>
+                        ) : null}
                       </TableCell>
                       <TableCell>
                         <Badge tone={row.kind === 'missing' ? 'warning' : 'danger'}>
@@ -482,12 +518,11 @@ export function AdminIncidentsPage() {
           </Card>
         </div>
       </div>
-      {selected ? (
+      {drawerIncident ? (
         <IncidentDrawer
-          incident={selected}
+          incident={drawerIncident}
           vi={vi}
-          onClose={() => setSelected(null)}
-          onOpenGroup={() => navigate(`/app/packing/${selected.groupId ?? ''}`)}
+          onClose={closeDrawer}
         />
       ) : null}
     </div>
