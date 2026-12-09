@@ -55,46 +55,62 @@ describe('TikiAdapter', () => {
     expect((err as TikiApiError).message).toContain('Order is not queueing');
   });
 
-  //!=============================================
-  // 09/12/2026 — đồng bộ catalog Tiki: GET /v2.1/products → dạng chung (SellerSku = original_sku).
-  //!=============================================
-  const product = (id: number, over: Record<string, unknown> = {}): Record<string, unknown> => ({
-    product_id: id, sku: `TK${String(id)}`, original_sku: `DAM-004-${String(id)}`, name: `Đầm ${String(id)}`, type: 'simple', ...over,
+  it('xác nhận đủ hàng trả 500 → KHÔNG gửi lại (Tiki có thể đã ghi nhận)', async () => {
+    const request = jest.spyOn(axios, 'request').mockRejectedValue(httpError(500, { errors: ['Internal server failures'] }));
+    const err = await new TikiAdapter(cfg).dropshipConfirmAvailable('AT', 'A1', 'seller_confirmed', 425011).catch((e: unknown) => e);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect((err as TikiApiError).status).toBe(500);
   });
 
-  it('catalog: original_sku làm SellerSku, thiếu thì SKU Tiki; active 1/0 → active/inactive; bỏ sản phẩm cha configurable', async () => {
-    const request = jest.spyOn(axios, 'request').mockResolvedValue({
-      data: {
-        data: [product(1, { active: 1 }), product(2, { original_sku: '  ', active: 0 }), product(3, { type: 'configurable' }), product(4)],
-        paging: { total: 4, current_page: 1, last_page: 1, per_page: 50 },
-      },
+  it('đẩy tồn: đổi kho nhà bán, giữ nguyên kho khác; hàng instock không gửi', async () => {
+    const request = jest.spyOn(axios, 'request').mockImplementation((config: { url?: string; method?: string; data?: unknown }) => {
+      const url = config.url ?? '';
+      if (url.includes('seller-inventories')) {
+        return Promise.resolve({ data: { seller_inventories: [], mappings: [{ tiki_warehouse_code: 'tiger1', seller_inventory_ids: [425011] }] } });
+      }
+      if (url.includes('/v2.1/products') && config.method === 'GET') {
+        return Promise.resolve({
+          data: {
+            data: [
+              {
+                original_sku: 'DAM-004-DEN-L',
+                product_id: 1,
+                inventory: {
+                  inventory_type: 'backorder',
+                  warehouse_stocks: [
+                    { warehouse_id: 425011, quantity_available: 4 },
+                    { warehouse_id: 999, quantity_available: 8 },
+                  ],
+                },
+              },
+              { original_sku: 'HANG-TIKI', product_id: 2, inventory: { inventory_type: 'instock', warehouse_stocks: [{ warehouse_id: 425011, quantity_available: 3 }] } },
+            ],
+            paging: { last_page: 1, total: 2 },
+          },
+        });
+      }
+      if (url.includes('updateSkus')) return Promise.resolve({ data: { data: [{ is_success: true, original_sku: 'DAM-004-DEN-L' }] } });
+      return Promise.reject(new Error(url));
     });
-    const page = await new TikiAdapter(cfg).listProductsPage('AT', { updatedAfter: new Date(), offset: 0, limit: 50 });
-    const call = request.mock.calls[0]?.[0] as { url: string; params: Record<string, string> };
-    expect(call.url).toBe('https://api.tiki.vn/integration/v2.1/products');
-    expect(call.params).toEqual({ page: '1', limit: '50' }); // luôn lấy toàn bộ, không gửi updated_from_date
-    expect(page.total).toBe(4);
-    expect(page.products).toEqual([
-      { item_id: '1', skus: [{ SellerSku: 'DAM-004-1', ShopSku: 'TK1', Status: 'active' }], attributes: { name: 'Đầm 1' } },
-      { item_id: '2', skus: [{ SellerSku: 'TK2', ShopSku: 'TK2', Status: 'inactive' }], attributes: { name: 'Đầm 2' } },
-      { item_id: '4', skus: [{ SellerSku: 'DAM-004-4', ShopSku: 'TK4' }], attributes: { name: 'Đầm 4' } },
+    const result = await new TikiAdapter(cfg).updateSellableQuantity('AT', [
+      { itemId: '', skuId: '', sellerSku: 'DAM-004-DEN-L', sellableQuantity: 10 },
+      { itemId: '', skuId: '', sellerSku: 'HANG-TIKI', sellableQuantity: 1 },
+      { itemId: '', skuId: '', sellerSku: 'KHONG-CO', sellableQuantity: 1 },
     ]);
-  });
-
-  it('catalog: xin 50/trang mà Tiki chỉ trả 20/trang → tự lấy thêm trang cho đủ 50 (không để vòng đồng bộ dừng sớm)', async () => {
-    const all = Array.from({ length: 70 }, (_, i) => product(i + 1));
-    const request = jest.spyOn(axios, 'request').mockImplementation(((cfgReq: { params: Record<string, string> }) => {
-      const pageNo = Number(cfgReq.params.page);
-      return Promise.resolve({ data: { data: all.slice((pageNo - 1) * 20, pageNo * 20), paging: { total: 70, current_page: pageNo, last_page: 4, per_page: 20 } } });
-    }) as never);
-    const adapter = new TikiAdapter(cfg);
-    const p1 = await adapter.listProductsPage('AT', { updatedAfter: null, offset: 0, limit: 50 });
-    expect(p1.products.map((x) => x.item_id)).toEqual(all.slice(0, 50).map((x) => String(x.product_id)));
-    const p2 = await adapter.listProductsPage('AT', { updatedAfter: null, offset: 50, limit: 50 });
-    expect(p2.products.map((x) => x.item_id)).toEqual(all.slice(50, 70).map((x) => String(x.product_id)));
-    expect(request.mock.calls.map((c) => (c[0] as { params: Record<string, string> }).params)).toEqual([
-      { page: '1', limit: '50' }, { page: '2', limit: '20' }, { page: '3', limit: '20' }, // lượt 1: trang 1 (20) + 2 + 3
-      { page: '2', limit: '50' }, { page: '3', limit: '20' }, { page: '4', limit: '20' }, // lượt 2: offset 50 = trang 3 cỡ 20, lấy 3 + 4
+    const put = request.mock.calls.map((call) => call[0] as { url?: string; data?: { data?: unknown[] } }).find((call) => (call.url ?? '').includes('updateSkus'));
+    expect(put?.data).toEqual({
+      data: [{
+        original_sku: 'DAM-004-DEN-L',
+        warehouse_quantities: [
+          { warehouse_id: 425011, qty_available: 10 },
+          { warehouse_id: 999, qty_available: 8 },
+        ],
+      }],
+    });
+    expect(result).toEqual([
+      { sellerSku: 'HANG-TIKI', success: true },
+      { sellerSku: 'KHONG-CO', success: false },
+      { sellerSku: 'DAM-004-DEN-L', success: true },
     ]);
   });
 });

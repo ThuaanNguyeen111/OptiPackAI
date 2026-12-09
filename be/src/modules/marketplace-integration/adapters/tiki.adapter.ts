@@ -8,18 +8,20 @@ import {
 } from '../interfaces/marketplace-adapter.interface';
 import { envOrDefault } from '../../../common/utils/env.util';
 import type { LazadaProductRaw } from './lazada-protocol.client';
-import type {
-  TikiDropshipLabelsRaw,
-  TikiOrderListRaw,
-  TikiOrderRaw,
-  TikiProductListRaw,
-  TikiProductRaw,
-  TikiPullResult,
-  TikiQueueRaw,
-  TikiSellerInventoriesRaw,
-  TikiSellerRaw,
-  TikiSubscriptionRaw,
-  TikiTokenResponse,
+import {
+  formatTikiTime,
+  mergeTikiWarehouseQuantities,
+  type TikiDropshipLabelsRaw,
+  type TikiOrderListRaw,
+  type TikiOrderRaw,
+  type TikiProductPageRaw,
+  type TikiProductRaw,
+  type TikiPullResult,
+  type TikiQueueRaw,
+  type TikiSellerInventoriesRaw,
+  type TikiSellerRaw,
+  type TikiSubscriptionRaw,
+  type TikiTokenResponse,
 } from './tiki.types';
 
 /** Lỗi gọi Tiki — giữ HTTP status + danh sách `errors` Tiki trả (body `{ errors: [...] }`). */
@@ -31,18 +33,6 @@ export class TikiApiError extends Error {
   ) {
     super(message);
   }
-}
-
-/** 09/12/2026 — sản phẩm Tiki → dạng chung của đồng bộ catalog (1 sản phẩm Tiki = 1 SKU). */
-function toCatalogProduct(p: TikiProductRaw): LazadaProductRaw {
-  const own = p.original_sku?.trim();
-  const sellerSku = own !== undefined && own !== '' ? own : p.sku; // chuỗi rỗng / toàn dấu cách cũng lấy SKU Tiki
-  const status = p.active === 1 ? 'active' : p.active === 0 ? 'inactive' : undefined;
-  return {
-    item_id: String(p.product_id),
-    skus: [{ SellerSku: sellerSku, ShopSku: p.sku, ...(status && { Status: status }) }],
-    attributes: { name: p.name ?? undefined },
-  };
 }
 
 /** Refresh token "giả" lưu vào marketplace_shops (cột bắt buộc) — app Inhouse KHÔNG có refresh token. */
@@ -163,46 +153,131 @@ export class TikiAdapter implements MarketplaceAdapter {
     return this.call<TikiSellerInventoriesRaw>(accessToken, 'GET', '/v2/seller-inventories', { tiki_warehouse_codes: tikiWarehouseCodes.join(',') });
   }
 
-  // ---------------------------------------------------------------- sản phẩm (catalog)
+  /**
+   * Danh mục + tồn theo kho nhà bán. `page` bắt đầu từ 1.
+   * Hàng `instock` nằm trong kho Tiki — nhà bán không được sửa số.
+   */
+  listProducts(
+    accessToken: string,
+    params: { page: number; limit: number; updatedAfter?: Date | null; includeInventory?: boolean },
+  ): Promise<TikiProductPageRaw> {
+    const query: Record<string, string> = {
+      page: String(params.page),
+      limit: String(params.limit),
+    };
+    if (params.includeInventory) query.include = 'inventory';
+    if (params.updatedAfter) query.updated_from_date = formatTikiTime(params.updatedAfter);
+    return this.call<TikiProductPageRaw>(accessToken, 'GET', '/v2.1/products', query);
+  }
 
   /**
-   * 09/12/2026 — ĐỒNG BỘ CATALOG Tiki (trước chỉ có đơn → SKU Tiki không vào hồ sơ sản phẩm, màn nối SKU
-   * không có dòng Tiki). Gọi GET /v2.1/products (doc "Get latest products"), đổi sang dạng chung
-   * `LazadaProductRaw` mà ProductMasterService.upsertProducts đang dùng (mỗi sản phẩm Tiki là 1 biến thể,
-   * nên 1 sản phẩm = 1 SKU).
-   * - SellerSku = `original_sku` (mã nhà bán, trùng mã nội bộ thì tự nối); thiếu thì SKU Tiki — giống mapper đơn.
-   * - LUÔN lấy toàn bộ (bỏ `updatedAfter`): doc không nói định dạng ngày của `updated_from_date`, catalog shop nhỏ.
-   * - `offset/limit` của OptiPack đổi sang `page/limit` của Tiki; doc không nói số dòng tối đa/trang — Tiki trả
-   *   `per_page` nhỏ hơn số xin thì tự lấy thêm trang cho đủ, để vòng lặp phía trên không dừng sớm.
+   * Catalog chung (`listProductsPage`): Tiki phân trang theo `page`, offset của hợp đồng = (page-1)*limit.
+   * `original_sku` là mã nhà bán (DAM-004-DEN-L). Không kéo số tồn Tiki vào kệ.
    */
   async listProductsPage(
     accessToken: string,
     params: { updatedAfter: Date | null; offset: number; limit: number },
   ): Promise<{ products: LazadaProductRaw[]; total: number }> {
-    const wanted = Math.max(1, params.limit);
-    const first = await this.getProductPage(accessToken, Math.floor(params.offset / wanted) + 1, wanted);
-    const perPage = first.paging.per_page > 0 ? first.paging.per_page : wanted;
-    let rows: TikiProductRaw[];
-    if (perPage === wanted) {
-      rows = first.data;
-    } else {
-      // Tiki giới hạn số dòng/trang thấp hơn → đọc lại theo đúng cỡ trang của Tiki cho khoảng [offset, offset + limit).
-      rows = [];
-      let page = Math.floor(params.offset / perPage) + 1;
-      const skip = params.offset % perPage;
-      for (;;) {
-        const res = page === first.paging.current_page && perPage === first.paging.per_page ? first : await this.getProductPage(accessToken, page, perPage);
-        rows.push(...res.data);
-        if (rows.length - skip >= wanted || res.data.length < perPage || page >= res.paging.last_page) break;
-        page += 1;
-      }
-      rows = rows.slice(skip, skip + wanted);
-    }
-    return { products: rows.filter((p) => p.type !== 'configurable').map(toCatalogProduct), total: first.paging.total };
+    const limit = Math.max(1, params.limit);
+    const page = Math.floor(params.offset / limit) + 1;
+    const raw = await this.listProducts(accessToken, { page, limit, updatedAfter: params.updatedAfter });
+    const products = (raw.data ?? []).flatMap((product) => this.toCatalogProduct(product));
+    return { products, total: raw.paging?.total ?? products.length };
   }
 
-  private getProductPage(accessToken: string, page: number, limit: number): Promise<TikiProductListRaw> {
-    return this.call<TikiProductListRaw>(accessToken, 'GET', '/v2.1/products', { page: String(page), limit: String(limit) });
+  /**
+   * Đẩy số bán được của OptiPack lên kho nhà bán. Đọc tồn Tiki trước rồi gửi lại đủ mọi kho,
+   * chỉ đổi kho nhà bán của shop — kho khác giữ số cũ (thiếu kho trong mảng thì Tiki đưa về 0).
+   */
+  async updateSellableQuantity(
+    accessToken: string,
+    updates: { itemId: string; skuId: string; sellerSku: string; sellableQuantity: number }[],
+  ): Promise<{ sellerSku: string; success: boolean }[]> {
+    if (updates.length === 0) return [];
+    const inventoryIds = await this.sellerInventoryIds(accessToken);
+    const bySku = await this.productsByOriginalSku(accessToken);
+    const payload: { original_sku: string; warehouse_quantities: { warehouse_id: number; qty_available: number }[] }[] = [];
+    const results: { sellerSku: string; success: boolean }[] = [];
+    for (const update of updates) {
+      const product = bySku.get(update.sellerSku);
+      if (!product) {
+        results.push({ sellerSku: update.sellerSku, success: false });
+        continue;
+      }
+      if (product.inventory?.inventory_type === 'instock') {
+        this.logger.warn(`Tiki SKU ${update.sellerSku} là hàng kho Tiki (instock) — không ghi tồn.`);
+        results.push({ sellerSku: update.sellerSku, success: true });
+        continue;
+      }
+      const quantities = mergeTikiWarehouseQuantities(product.inventory?.warehouse_stocks ?? [], inventoryIds, update.sellableQuantity);
+      if (!quantities) {
+        results.push({ sellerSku: update.sellerSku, success: false });
+        continue;
+      }
+      payload.push({ original_sku: update.sellerSku, warehouse_quantities: quantities });
+    }
+    if (payload.length === 0) return results;
+    const response = await this.call<{ data?: { is_success?: boolean; original_sku?: string }[] }>(
+      accessToken,
+      'PUT',
+      '/v2.1/products/updateSkus',
+      undefined,
+      { data: payload },
+    );
+    const ok = new Set((response.data ?? []).filter((row) => row.is_success === true).map((row) => row.original_sku ?? ''));
+    for (const row of payload) results.push({ sellerSku: row.original_sku, success: ok.has(row.original_sku) });
+    return results;
+  }
+
+  private toCatalogProduct(product: TikiProductRaw): LazadaProductRaw[] {
+    const sellerSku = product.original_sku?.trim() ?? '';
+    if (!sellerSku) return [];
+    return [{
+      item_id: String(product.product_id ?? sellerSku),
+      attributes: product.name ? { name: product.name } : undefined,
+      skus: [{ SellerSku: sellerSku, Status: product.active === 0 ? 'inactive' : 'active' }],
+    }];
+  }
+
+  /** Mã kho Tiki để hỏi kho nhà bán (API bắt buộc `tiki_warehouse_codes`). */
+  private static readonly INVENTORY_WAREHOUSE_CODES = ['sgn', 'sgn2', 'sgn3', 'hn4', 'hn5', 'dn', 'tiger1'];
+
+  private async sellerInventoryIds(accessToken: string): Promise<number[]> {
+    try {
+      return this.inventoryIdsOf(await this.getSellerInventories(accessToken, TikiAdapter.INVENTORY_WAREHOUSE_CODES));
+    } catch (error) {
+      this.logger.warn(`Tiki hỏi kho nhà bán lỗi (${error instanceof Error ? error.message : String(error)}) — thử lại sgn, sgn3, tiger1.`);
+      return this.inventoryIdsOf(await this.getSellerInventories(accessToken, ['sgn', 'sgn3', 'tiger1']));
+    }
+  }
+
+  private inventoryIdsOf(inv: TikiSellerInventoriesRaw): number[] {
+    const ids: number[] = [];
+    const seen = new Set<number>();
+    const push = (id: number): void => {
+      if (!Number.isInteger(id) || seen.has(id)) return;
+      seen.add(id);
+      ids.push(id);
+    };
+    for (const mapping of inv.mappings) {
+      for (const id of mapping.seller_inventory_ids) push(id);
+    }
+    for (const row of inv.seller_inventories) push(row.id);
+    return ids;
+  }
+
+  private async productsByOriginalSku(accessToken: string): Promise<Map<string, TikiProductRaw>> {
+    const bySku = new Map<string, TikiProductRaw>();
+    for (let page = 1; page <= 20; page += 1) {
+      const raw = await this.listProducts(accessToken, { page, limit: 50, includeInventory: true });
+      for (const product of raw.data ?? []) {
+        const sku = product.original_sku?.trim();
+        if (sku) bySku.set(sku, product);
+      }
+      const last = raw.paging?.last_page ?? page;
+      if (page >= last || (raw.data ?? []).length === 0) break;
+    }
+    return bySku;
   }
 
   // ---------------------------------------------------------------- đơn
@@ -227,17 +302,24 @@ export class TikiAdapter implements MarketplaceAdapter {
     return this.call<TikiOrderRaw>(accessToken, 'GET', `/v2/orders/${encodeURIComponent(code)}`);
   }
 
-  /** Dropship: xác nhận CẢ đơn đủ hàng (`seller_confirmed`) hoặc không (`seller_canceled`). Tiki tự chọn giờ lấy hàng từ 10/07/2023. */
+  /**
+   * Dropship: xác nhận CẢ đơn đủ hàng (`seller_confirmed`) hoặc không (`seller_canceled`). Tiki tự chọn giờ lấy hàng từ 10/07/2023.
+   * Không tự gửi lại: Tiki có thể đã ghi nhận dù trả 500 (gửi lại → "đã được xác nhận") — người gọi đọc lại đơn.
+   */
   async dropshipConfirmAvailable(
     accessToken: string,
     code: string,
     confirmationStatus: 'seller_confirmed' | 'seller_canceled',
     sellerInventoryId: number,
   ): Promise<void> {
-    await this.call<unknown>(accessToken, 'POST', `/v2/orders/${encodeURIComponent(code)}/dropship/confirm-available`, undefined, {
-      confirmation_status: confirmationStatus,
-      seller_inventory_id: sellerInventoryId,
-    });
+    await this.call<unknown>(
+      accessToken,
+      'POST',
+      `/v2/orders/${encodeURIComponent(code)}/dropship/confirm-available`,
+      undefined,
+      { confirmation_status: confirmationStatus, seller_inventory_id: sellerInventoryId },
+      { retry: false },
+    );
   }
 
   /** Nhãn dropship: `shipping_label_url` dán ngoài kiện, `shipping_stamp_url` bỏ trong kiện (HTML). */
@@ -276,14 +358,16 @@ export class TikiAdapter implements MarketplaceAdapter {
 
   // ---------------------------------------------------------------- HTTP
 
-  /** Thử lại lỗi mạng / 429 / 5xx (tối đa 2 lần, 500ms → 1s); lỗi 4xx khác ném ngay. */
+  /** Thử lại lỗi mạng / 429 / 5xx (tối đa 2 lần, 500ms → 1s); lỗi 4xx khác ném ngay. `retry: false` = không thử lại. */
   private async call<T>(
     accessToken: string,
     method: Method,
     path: string,
     params?: Record<string, string>,
     body?: unknown,
+    options: { retry?: boolean } = {},
   ): Promise<T> {
+    const maxRetries = options.retry === false ? 0 : TikiAdapter.MAX_RETRIES;
     for (let attempt = 0; ; attempt++) {
       try {
         const res = await axios.request<T>({
@@ -298,7 +382,7 @@ export class TikiAdapter implements MarketplaceAdapter {
       } catch (error) {
         const status = error instanceof AxiosError ? (error.response?.status ?? null) : null;
         const retryable = status === null || status === 429 || status >= 500;
-        if (!retryable || attempt >= TikiAdapter.MAX_RETRIES) throw this.toTikiError(error, `${method} ${path}`);
+        if (!retryable || attempt >= maxRetries) throw this.toTikiError(error, `${method} ${path}`);
         const delay = TikiAdapter.BASE_DELAY_MS * 2 ** attempt;
         this.logger.warn(`Tiki ${method} ${path} lỗi tạm thời (${String(status ?? 'mạng')}), thử lại sau ${String(delay)}ms.`);
         await new Promise((resolve) => setTimeout(resolve, delay));

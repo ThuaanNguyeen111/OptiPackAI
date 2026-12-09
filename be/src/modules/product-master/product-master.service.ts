@@ -92,7 +92,7 @@ export const PRODUCT_SYNC_PLATFORMS = [
   MarketplacePlatform.LAZADA,
   MarketplacePlatform.AURELLE,
   MarketplacePlatform.CHOPHIEN,
-  MarketplacePlatform.TIKI, // 09/12/2026 — TikiAdapter.listProductsPage (GET /v2.1/products)
+  MarketplacePlatform.TIKI,
 ] as const;
 
 export interface CatalogSyncResult {
