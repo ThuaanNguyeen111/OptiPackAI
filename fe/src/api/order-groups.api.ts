@@ -469,6 +469,7 @@ export async function reportDamagedOrderGroupItem(
           warehouse_id: input.warehouse_id,
           expected_version: input.expected_version,
           ...(input.note ? { note: input.note } : {}),
+          ...(input.photo_urls?.length ? { photo_urls: input.photo_urls } : {}),
         },
         auth: true,
       },

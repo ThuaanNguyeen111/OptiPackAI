@@ -14,6 +14,7 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
+import { IsProofPhotoUrls } from '../../proof-photos/is-proof-photo-urls.decorator';
 
 /** Một sản phẩm hỏng trong lần báo. */
 export class DamagedItemDto {
@@ -62,6 +63,11 @@ export class ReportDamagedDto {
   @IsString()
   @MaxLength(500, { message: 'Ghi chú tối đa 500 ký tự' })
   note?: string;
+
+  @ApiProperty({ required: false, type: [String], description: 'Ảnh tình trạng món hỏng (tối đa 3, URL từ POST /proof-photos).' })
+  @IsOptional()
+  @IsProofPhotoUrls()
+  photo_urls?: string[];
 
   @ApiProperty({ description: 'Version hiện tại của nhóm đơn (Rule #18)', example: 1 })
   @IsInt()

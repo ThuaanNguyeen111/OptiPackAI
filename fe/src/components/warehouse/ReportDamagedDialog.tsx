@@ -5,6 +5,7 @@ import { Button } from '../ui/Button'
 import { Checkbox } from '../ui/Choice'
 import { Textarea } from '../ui/Input'
 import { Modal } from '../ui/Modal'
+import { SealPhotoPicker } from '../packing/SealPhotoPicker'
 import { cn } from '../../lib/cn'
 
 /** BE cắt ghi chú ở 500 ký tự (order-group-picking.service.ts → reportDamaged). */
@@ -40,6 +41,8 @@ export type DamagedLine = {
 export type DamagedSubmit = {
   lines: DamagedLine[]
   note: string
+  /** Ảnh tình trạng món hỏng (link đã tải lên, tối đa 3). */
+  photoUrls: string[]
 }
 
 type Props = {
@@ -88,6 +91,8 @@ export function ReportDamagedDialog({
   const [selected, setSelected] = useState<string[]>(() => (candidates.some((row) => row.key === initialKey) ? [initialKey] : []))
   const [choices, setChoices] = useState<Record<string, RowChoice>>({})
   const [note, setNote] = useState('')
+  const [photos, setPhotos] = useState<string[]>([])
+  const [uploading, setUploading] = useState(false)
   const t = (a: string, b: string) => (vi ? a : b)
 
   const picked = candidates.filter((row) => selected.includes(row.key))
@@ -120,8 +125,8 @@ export function ReportDamagedDialog({
           </Button>
           <Button
             variant="danger"
-            onClick={() => onSubmit({ lines, note })}
-            disabled={!canSubmit || lines.length === 0}
+            onClick={() => onSubmit({ lines, note, photoUrls: photos })}
+            disabled={!canSubmit || lines.length === 0 || uploading}
             loading={busy}
           >
             {busy
@@ -225,6 +230,14 @@ export function ReportDamagedDialog({
             })}
           </ul>
         </fieldset>
+
+        <div>
+          <p className="text-sm font-semibold">
+            {t('Ảnh tình trạng', 'Photos of the damage')}{' '}
+            <span className="font-normal text-ink-muted">{t('(không bắt buộc, tối đa 3 ảnh)', '(optional, up to 3)')}</span>
+          </p>
+          <SealPhotoPicker value={photos} onChange={setPhotos} required={false} vi={vi} disabled={busy} onBusyChange={setUploading} />
+        </div>
 
         <div>
           <label htmlFor="damaged-note" className="block text-sm font-semibold">

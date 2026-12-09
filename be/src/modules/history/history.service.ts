@@ -468,6 +468,7 @@ export class HistoryService {
       fromStatus: r.from_status,
       toStatus: r.to_status,
       details: { note: r.note },
+      ...(r.photo_urls?.length ? { photoUrls: r.photo_urls } : {}),
     }));
   }
 

@@ -552,6 +552,7 @@ export class OrderGroupsController {
         alreadyScanned: item.already_scanned,
       })),
       warehouseId: body.warehouse_id,
+      photoUrls: body.photo_urls,
       note: body.note,
       expectedVersion: body.expected_version,
     });

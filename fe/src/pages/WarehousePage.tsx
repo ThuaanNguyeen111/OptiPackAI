@@ -1404,7 +1404,7 @@ export function WarehousePage() {
     }
   }
 
-  async function handleReportDamaged({ lines: reported, note }: DamagedSubmit) {
+  async function handleReportDamaged({ lines: reported, note, photoUrls }: DamagedSubmit) {
     if (!warehouseId || reported.length === 0) return
     // BE nhận một nhóm đơn mỗi lần: khi lấy chung nhiều nhóm thì gửi lần lượt từng nhóm.
     const byGroup = new Map<string, DamagedSubmit['lines']>()
@@ -1430,6 +1430,7 @@ export function WarehousePage() {
           })),
           warehouse_id: warehouseId,
           note: note.trim() || undefined,
+          photo_urls: photoUrls,
           expected_version: target.version,
         })
         lastId = latest.id
