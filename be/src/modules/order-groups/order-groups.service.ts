@@ -893,6 +893,60 @@ export class OrderGroupsService {
     return [...pinnedGroups, ...regular.filter((g) => !pinnedIds.has(String(g._id)))];
   }
 
+  /**
+   * Sự cố khi lấy hàng CHƯA giải quyết (cho số đếm trên menu và bộ lọc trang Sự cố):
+   * - thiếu hàng: nhóm đang chờ quyết định giao phần có sẵn hoặc lấy lại;
+   * - hàng hỏng: nhóm đã báo hỏng trong 30 ngày, đang lấy hàng và chưa lấy xong món thay
+   *   (chưa có lần chuyển sang "đã lấy xong" nào sau lần báo hỏng gần nhất).
+   */
+  async getOpenIncidents(): Promise<{ count: number; openMissing: number; openDamaged: number; openDamagedGroupIds: string[] }> {
+    const openMissing = await this.orderGroupModel.countDocuments({ fulfillment_status: GroupFulfillmentStatus.PARTIAL_NEEDS_REVIEW }).exec();
+    const openDamagedGroupIds: string[] = [];
+    if (this.activityLogModel) {
+      const since = new Date(Date.now() - 30 * 86_400_000);
+      const reports = await this.activityLogModel
+        .aggregate<{ _id: Types.ObjectId; at: Date }>([
+          { $match: { action: 'order_group.damage_reported', occurred_at: { $gte: since }, order_group_id: { $ne: null } } },
+          { $group: { _id: '$order_group_id', at: { $max: '$occurred_at' } } },
+        ])
+        .exec();
+      if (reports.length > 0) {
+        const picking = await this.orderGroupModel
+          .find({ _id: { $in: reports.map((r) => r._id) }, fulfillment_status: GroupFulfillmentStatus.PICKING })
+          .select('_id')
+          .lean()
+          .exec();
+        const pickingIds = new Set(picking.map((g) => String(g._id)));
+        const donePicks = pickingIds.size
+          ? await this.activityLogModel
+              .aggregate<{ _id: Types.ObjectId; at: Date }>([
+                {
+                  $match: {
+                    action: 'order_group.status_changed',
+                    to_status: GroupFulfillmentStatus.PICKED,
+                    occurred_at: { $gte: since },
+                    order_group_id: { $in: [...pickingIds].map((id) => new Types.ObjectId(id)) },
+                  },
+                },
+                { $group: { _id: '$order_group_id', at: { $max: '$occurred_at' } } },
+              ])
+              .exec()
+          : [];
+        const lastPicked = new Map(donePicks.map((r) => [String(r._id), r.at.getTime()]));
+        for (const report of reports) {
+          const id = String(report._id);
+          if (pickingIds.has(id) && (lastPicked.get(id) ?? 0) < report.at.getTime()) openDamagedGroupIds.push(id);
+        }
+      }
+    }
+    return {
+      count: openMissing + openDamagedGroupIds.length,
+      openMissing,
+      openDamaged: openDamagedGroupIds.length,
+      openDamagedGroupIds,
+    };
+  }
+
   countShortageGroups(): Promise<number> {
     return this.orderGroupModel
       .countDocuments({

@@ -346,6 +346,26 @@ export class OrderGroupsController {
     return { count };
   }
 
+  @Get('incident-count')
+  @Features('order_groups')
+  @Roles(UserRole.STORE_OWNER, UserRole.ADMIN)
+  @ApiOperation({ summary: 'Đếm sự cố lấy hàng CHƯA giải quyết (thiếu hàng chờ quyết định + hàng hỏng chưa lấy xong món thay) cho sidebar và trang Sự cố.' })
+  @ApiOkResponse({
+    schema: {
+      type: 'object',
+      required: ['count'],
+      properties: {
+        count: { type: 'integer', minimum: 0, example: 3 },
+        openMissing: { type: 'integer', minimum: 0, example: 1 },
+        openDamaged: { type: 'integer', minimum: 0, example: 2 },
+        openDamagedGroupIds: { type: 'array', items: { type: 'string' } },
+      },
+    },
+  })
+  async incidentCount(): Promise<{ count: number; openMissing: number; openDamaged: number; openDamagedGroupIds: string[] }> {
+    return this.orderGroupsService.getOpenIncidents();
+  }
+
   @Get(':id')
   @Roles(
     UserRole.WAREHOUSE_STAFF,
