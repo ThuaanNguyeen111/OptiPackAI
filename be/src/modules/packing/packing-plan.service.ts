@@ -55,6 +55,8 @@ import {
   type SolvedParcel,
 } from './solver';
 import { cutBoxToLoad, summarizePlacements, uncutBox } from './solver/objective';
+import { applyBoxPreference } from './solver/box-preference';
+import { PRODUCT_CATEGORY_LABELS, PRODUCT_CATEGORY_VALUES } from '../../common/enums/product-category.enum';
 import {
   PackingPlan,
   PackingPlanDocument,
@@ -615,12 +617,16 @@ export class PackingPlanService {
         });
         const fragileKeys = new Set(units.filter((u) => u.is_fragile).map((u) => u.item_key));
         const stockForOrder = new Map(remaining);
-        const result = solveWithMailers(
-          units,
-          boxes,
-          { availability: stockForOrder, materials, excludeBoxCodes: exclude, prefer, charge, fee: mailerOptions.fee },
-          mailerOptions,
-        );
+        const solveOptions = { availability: stockForOrder, materials, excludeBoxCodes: exclude, prefer, charge, fee: mailerOptions.fee };
+        let result = solveWithMailers(units, boxes, solveOptions, mailerOptions);
+        // AOFP-490 — luật ưu tiên thùng học từ góp ý nhân viên (Admin đã duyệt), cùng tập loại sản phẩm.
+        const types = [...new Set(units.map((u) => u.product_category).filter((c): c is string => typeof c === 'string' && c !== ''))];
+        const preference = await this.guideMemory?.boxPreferenceFor(types);
+        if (preference) {
+          const label = types.map((t) => (isProductCategory(t) ? PRODUCT_CATEGORY_LABELS[t] : t)).join(' + ');
+          const tried = applyBoxPreference(units, boxes, solveOptions, mailerOptions, result, { boxCode: preference.boxCode, label });
+          result = tried.note ? { ...tried.result, explanation: [...tried.result.explanation, tried.note] } : tried.result;
+        }
         for (const p of result.parcels) remaining.set(p.box.code, (remaining.get(p.box.code) ?? 0) - 1);
         const [head] = bucket;
         if (!head) continue;
@@ -1952,17 +1958,22 @@ export class PackingPlanService {
     return { plan: updated, savedAsExample };
   }
 
-  /** AOFP-489 — nhân viên góp ý cho hướng dẫn AI của 1 kiện; hiện ở Cài đặt đóng gói & AI. */
+  /**
+   * AOFP-489 — nhân viên góp ý cho 1 kiện; hiện ở Cài đặt đóng gói & AI.
+   * AOFP-490 — chủ đề `box_choice` (có thùng hợp hơn) gửi được cả khi kiện chưa có hướng dẫn, kèm mã thùng đề xuất;
+   * Admin duyệt thì thành luật ưu tiên thùng cho kiện cùng tập loại sản phẩm.
+   */
   async submitGuideFeedback(
     groupId: string,
     parcelNo: number,
-    dto: { topic: GuideFeedbackTopic; comment: string },
+    dto: { topic: GuideFeedbackTopic; comment: string; suggested_box_code?: string },
     user: { userId: string; email: string },
   ): Promise<void> {
     const plan = await this.requireActivePlan(groupId);
     const parcel = this.findParcel(plan, parcelNo);
     const guide = parcel.guide;
-    if (!guide) {
+    const boxChoice = dto.topic === 'box_choice';
+    if (!guide && !boxChoice) {
       throw new AppException(
         PACKING_ERROR_CODES.GUIDE_NOT_AVAILABLE,
         'Kiện này chưa có hướng dẫn để góp ý — mở hướng dẫn trước.',
@@ -1970,20 +1981,40 @@ export class PackingPlanService {
         { groupId, parcelNo },
       );
     }
+    const suggested = boxChoice ? await this.validSuggestedBox(dto.suggested_box_code, parcel.box.code) : null;
+    const skus = new Set(parcel.placements.map((p) => p.sku));
+    const productTypes = plan.item_profiles
+      .filter((p) => skus.has(p.sku))
+      .map((p) => p.product_category)
+      .filter((c): c is string => typeof c === 'string' && c !== '');
     await this.guideMemory?.addFeedback({
       planId: plan._id,
       groupId: new Types.ObjectId(groupId),
       parcelNo,
       topic: dto.topic,
       comment: dto.comment.trim(),
-      guideSource: guide.source,
-      aiModel: guide.model ?? null,
-      summary: guide.summary,
-      steps: guide.steps.map((s) => ({ step: s.step, instruction: s.instruction, tip: s.tip })),
+      guideSource: guide?.source ?? null,
+      aiModel: guide?.model ?? null,
+      summary: guide?.summary ?? '',
+      steps: (guide?.steps ?? []).map((s) => ({ step: s.step, instruction: s.instruction, tip: s.tip })),
       boxCode: parcel.box.code,
       userId: user.userId,
       email: user.email,
+      productTypes,
+      suggestedBoxCode: suggested,
     });
+  }
+
+  private async validSuggestedBox(code: string | undefined, current: string): Promise<string> {
+    const wanted = code?.trim() ?? '';
+    const fail = (message: string): never => {
+      throw new AppException(PACKING_ERROR_CODES.FEEDBACK_BOX_INVALID, message, HttpStatus.BAD_REQUEST, { code: wanted });
+    };
+    if (wanted === '') fail('Chọn thùng bạn thấy hợp hơn.');
+    if (wanted === current) fail(`Kiện đang dùng ${current} rồi — chọn thùng khác.`);
+    const boxes = await this.boxService.listActiveSpecs();
+    if (!boxes.some((b) => b.code === wanted)) fail(`Không có thùng ${wanted} đang dùng trong kho vật tư.`);
+    return wanted;
   }
 
   /** (05/11/2026) Lần viết hướng dẫn gần nhất của 1 kiện: đúng dữ liệu đã gửi cho AI và phản hồi thô. */
@@ -2049,6 +2080,8 @@ export class PackingPlanService {
     // (05/11/2026) Ví dụ mẫu do nhân viên chấm tốt — giống kiện này nhất (loại sản phẩm).
     const productTypes = [...new Set(facts.map((f) => f.product_type).filter((t): t is string => t !== null))];
     const picked = (await this.guideMemory?.pickExamples(productTypes, { planId: plan._id, parcelNo })) ?? [];
+    // AOFP-490 — lưu ý từ góp ý đã được Admin duyệt (cùng loại sản phẩm).
+    const staffNotes = (await this.guideMemory?.pickGuideNotes(productTypes)) ?? [];
     const guide = await this.guideAi.writeGuide({
       box,
       facts,
@@ -2056,6 +2089,7 @@ export class PackingPlanService {
       materials: parcel.materials.map((m) => ({ name: m.name, quantity: m.quantity, unit: m.unit })),
       examples: picked.map((p) => p.example),
       style_prompt: (await this.settingsService.get()).guideStylePrompt,
+      staff_notes: staffNotes,
     });
     await this.recordGuideLog(plan, parcelNo, guide, picked.map((p) => p.ref));
     const index = plan.parcels.findIndex((p) => p.parcel_no === parcelNo);
@@ -2355,4 +2389,9 @@ export class PackingPlanService {
     await this.safeNotify({ ...common, recipientRole: UserRole.ADMIN });
     await this.safeNotify({ ...common, recipientRole: UserRole.STORE_OWNER });
   }
+}
+
+const CATEGORY_SET: ReadonlySet<string> = new Set(PRODUCT_CATEGORY_VALUES);
+function isProductCategory(value: string): value is (typeof PRODUCT_CATEGORY_VALUES)[number] {
+  return CATEGORY_SET.has(value);
 }

@@ -2512,10 +2512,17 @@ export function PackagingWorkbench() {
                     onToast={showToast}
                   />
                 ) : null}
-                {guideParcel?.guide && group ? (
+                {guideParcel && group ? (
                   <div className="flex flex-wrap items-center gap-2">
-                    <GuideFeedbackButton groupId={group.id} parcelNo={guideParcel.parcelNo} vi={vi} />
-                    {session?.role === UserRole.ADMIN ? (
+                    <GuideFeedbackButton
+                      key={guideParcel.parcelNo}
+                      groupId={group.id}
+                      parcelNo={guideParcel.parcelNo}
+                      vi={vi}
+                      hasGuide={Boolean(guideParcel.guide)}
+                      boxRows={guideParcel.boxComparison?.rows}
+                    />
+                    {guideParcel.guide && session?.role === UserRole.ADMIN ? (
                       <GuideTraceButton groupId={group.id} parcelNo={guideParcel.parcelNo} vi={vi} />
                     ) : null}
                   </div>

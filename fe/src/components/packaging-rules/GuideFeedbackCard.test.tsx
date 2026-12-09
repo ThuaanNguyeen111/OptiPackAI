@@ -4,9 +4,11 @@ import { GuideFeedbackCard } from './GuideFeedbackCard'
 
 const list = vi.fn()
 const review = vi.fn()
+const rule = vi.fn()
 vi.mock('../../api/packing-plan.api', () => ({
   listGuideFeedback: (...args: unknown[]) => list(...args) as unknown,
-  markGuideFeedbackReviewed: (...args: unknown[]) => review(...args) as unknown,
+  decideGuideFeedback: (...args: unknown[]) => review(...args) as unknown,
+  setGuideFeedbackRule: (...args: unknown[]) => rule(...args) as unknown,
 }))
 
 const item = {
@@ -24,6 +26,11 @@ const item = {
   submittedByEmail: 'nv@x.vn',
   createdAt: '2026-12-09T03:00:00.000Z',
   reviewedAt: null,
+  productTypes: ['t_shirt'],
+  suggestedBoxCode: null,
+  decision: null,
+  aiNote: null,
+  ruleActive: false,
 }
 
 describe('GuideFeedbackCard', () => {
@@ -31,6 +38,8 @@ describe('GuideFeedbackCard', () => {
   beforeEach(() => {
     list.mockReset()
     review.mockReset()
+    rule.mockReset()
+    rule.mockResolvedValue(undefined)
     list.mockResolvedValue({ items: [item], unreviewed: 1 })
     review.mockResolvedValue(undefined)
   })
@@ -43,11 +52,37 @@ describe('GuideFeedbackCard', () => {
     expect(screen.getByText('Gấp áo')).toBeTruthy()
   })
 
-  it('đánh dấu đã xem rồi tải lại danh sách', async () => {
-    render(<GuideFeedbackCard vi />)
-    fireEvent.click(await screen.findByRole('button', { name: /Đánh dấu đã xem/ }))
-    await waitFor(() => expect(review).toHaveBeenCalledWith('f1'))
+  it('AOFP-490: Admin sửa lưu ý rồi duyệt cho AI, tải lại danh sách', async () => {
+    render(<GuideFeedbackCard vi canDecide />)
+    const note = await screen.findByLabelText(/Lưu ý cho AI/)
+    fireEvent.change(note, { target: { value: 'Nói rõ gập áo trước khi cho vào túi' } })
+    fireEvent.click(screen.getByRole('button', { name: /Duyệt cho AI/ }))
+    await waitFor(() => expect(review).toHaveBeenCalledWith('f1', 'approved', 'Nói rõ gập áo trước khi cho vào túi'))
     await waitFor(() => expect(list).toHaveBeenCalledTimes(2))
+  })
+
+  it('AOFP-490: từ chối; không phải Admin thì không có nút duyệt', async () => {
+    const { unmount } = render(<GuideFeedbackCard vi canDecide />)
+    fireEvent.click(await screen.findByRole('button', { name: /Từ chối/ }))
+    await waitFor(() => expect(review).toHaveBeenCalledWith('f1', 'rejected'))
+    unmount()
+    render(<GuideFeedbackCard vi />)
+    expect(await screen.findByText('Chờ duyệt')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Duyệt cho AI/ })).toBeNull()
+  })
+
+  it('AOFP-490: góp ý chọn thùng hiện luật sẽ tạo; đã duyệt thì tắt được luật', async () => {
+    const box = { ...item, topic: 'box_choice', productTypes: ['t_shirt', 'trousers'], suggestedBoxCode: 'CTN-002', boxCode: 'CTN-003' }
+    list.mockResolvedValue({ items: [box], unreviewed: 1 })
+    const { unmount } = render(<GuideFeedbackCard vi canDecide />)
+    expect(await screen.findByText(/thử CTN-002 trước \(đang dùng CTN-003\)/)).toBeTruthy()
+    expect(screen.queryByLabelText(/Lưu ý cho AI/)).toBeNull()
+    unmount()
+    list.mockResolvedValue({ items: [{ ...box, decision: 'approved', ruleActive: true, reviewedAt: '2026-12-09T04:00:00.000Z' }], unreviewed: 0 })
+    render(<GuideFeedbackCard vi canDecide />)
+    expect(await screen.findByText('AI đang dùng')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /Tắt luật thùng/ }))
+    await waitFor(() => expect(rule).toHaveBeenCalledWith('f1', false))
   })
 
   it('có từ 6 góp ý trở lên thì chia trang 5 góp ý một trang', async () => {

@@ -13,6 +13,8 @@ export const PACKING_ERROR_CODES = {
   NOTE_REQUIRED: 'PACKING_NOTE_REQUIRED', // lý do "Khác" phải ghi chú
   PACK_WEIGHTS_MISMATCH: 'PACKING_PACK_WEIGHTS_MISMATCH', // danh sách cân không khớp đúng các kiện
   GUIDE_NOT_AVAILABLE: 'PACKING_GUIDE_NOT_AVAILABLE',
+  /** AOFP-490 — góp ý chọn thùng thiếu mã thùng / mã thùng không còn dùng / trùng thùng đang dùng. */
+  FEEDBACK_BOX_INVALID: 'PACKING_FEEDBACK_BOX_INVALID',
   // ---- phiên đóng gói (05/10/2026)
   PARCEL_WRONG_STATUS: 'PACKING_PARCEL_WRONG_STATUS', // thao tác không hợp với trạng thái KIỆN
   SCAN_NOT_IN_PLAN: 'PACKING_SCAN_NOT_IN_PLAN', // mã quét không thuộc kế hoạch

@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsProofPhotoUrls } from '../../proof-photos/is-proof-photo-urls.decorator';
 import {
@@ -263,7 +263,7 @@ export class RateGuideDto {
 }
 
 /** AOFP-489 — góp ý cho hướng dẫn AI của 1 kiện (hiện ở Cài đặt đóng gói & AI). */
-export const GUIDE_FEEDBACK_TOPIC_VALUES = ['wrong_step', 'unclear', 'missing_step', 'too_long', 'other'] as const;
+export const GUIDE_FEEDBACK_TOPIC_VALUES = ['wrong_step', 'unclear', 'missing_step', 'too_long', 'box_choice', 'other'] as const;
 
 export class GuideFeedbackDto {
   @ApiProperty({ enum: GUIDE_FEEDBACK_TOPIC_VALUES, description: 'Hướng dẫn gặp vấn đề gì.' })
@@ -275,6 +275,31 @@ export class GuideFeedbackDto {
   @MinLength(5, { message: 'Góp ý cần ít nhất 5 ký tự' })
   @MaxLength(500, { message: 'comment tối đa 500 ký tự' })
   comment!: string;
+
+  @ApiPropertyOptional({ description: 'AOFP-490 — bắt buộc khi topic = box_choice: mã thùng nhân viên thấy hợp hơn.' })
+  @IsOptional()
+  @IsString({ message: 'suggested_box_code phải là chuỗi' })
+  @MaxLength(40)
+  suggested_box_code?: string;
+}
+
+/** AOFP-490 — Admin duyệt / từ chối góp ý; chỉ góp ý đã duyệt mới được AI dùng. */
+export class DecideGuideFeedbackDto {
+  @ApiProperty({ enum: ['approved', 'rejected'] })
+  @IsIn(['approved', 'rejected'], { message: 'decision phải là approved hoặc rejected' })
+  decision!: 'approved' | 'rejected';
+
+  @ApiPropertyOptional({ maxLength: 300, description: 'Lưu ý đưa cho AI viết hướng dẫn (mặc định = nội dung góp ý).' })
+  @IsOptional()
+  @IsString({ message: 'note phải là chuỗi' })
+  @MaxLength(300, { message: 'note tối đa 300 ký tự' })
+  note?: string;
+}
+
+export class FeedbackRuleDto {
+  @ApiProperty()
+  @IsBoolean({ message: 'active phải là true/false' })
+  active!: boolean;
 }
 
 export class ParcelWeightDto {

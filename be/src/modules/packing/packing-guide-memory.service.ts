@@ -6,6 +6,8 @@ import {
   PackingGuideExample,
   PackingGuideFeedback,
   PackingGuideLog,
+  productTypesKey,
+  type FeedbackDecision,
   type GuideFeedbackTopic,
   type PackingGuideExampleDocument,
   type PackingGuideFeedbackDocument,
@@ -54,7 +56,7 @@ export interface GuideFeedbackView {
   parcelNo: number;
   topic: GuideFeedbackTopic;
   comment: string;
-  guideSource: 'ai' | 'template';
+  guideSource: 'ai' | 'template' | null;
   aiModel: string | null;
   guideSummary: string;
   stepCount: number;
@@ -63,7 +65,25 @@ export interface GuideFeedbackView {
   submittedByEmail: string;
   createdAt: Date | null;
   reviewedAt: Date | null;
+  /** AOFP-490 */
+  productTypes: string[];
+  suggestedBoxCode: string | null;
+  decision: FeedbackDecision | null;
+  aiNote: string | null;
+  ruleActive: boolean;
 }
+
+/** AOFP-490 — luật ưu tiên thùng lấy từ góp ý chọn thùng đã duyệt. */
+export interface BoxPreference {
+  feedbackId: string;
+  boxCode: string;
+  productTypes: string[];
+}
+
+/** Số lưu ý đã duyệt tối đa đưa vào 1 prompt — giữ prompt ngắn. */
+export const MAX_GUIDE_NOTES = 3;
+/** Lưu ý quá dài thì cắt — Admin sửa lại được lúc duyệt. */
+export const MAX_NOTE_LENGTH = 300;
 
 function parseSteps(raw: string): GuideFeedbackView['steps'] {
   try {
@@ -95,13 +115,15 @@ export class PackingGuideMemoryService {
     parcelNo: number;
     topic: GuideFeedbackTopic;
     comment: string;
-    guideSource: 'ai' | 'template';
+    guideSource: 'ai' | 'template' | null;
     aiModel: string | null;
     summary: string;
     steps: { step: number; instruction: string; tip: string | null }[];
     boxCode: string | null;
     userId: string;
     email: string;
+    productTypes: string[];
+    suggestedBoxCode: string | null;
   }): Promise<void> {
     await this.feedbackModel?.create({
       plan_id: input.planId,
@@ -117,6 +139,9 @@ export class PackingGuideMemoryService {
       steps_snapshot: JSON.stringify(input.steps),
       submitted_by: new Types.ObjectId(input.userId),
       submitted_by_email: input.email,
+      product_types: [...new Set(input.productTypes)],
+      type_key: productTypesKey(input.productTypes),
+      suggested_box_code: input.suggestedBoxCode,
     });
   }
 
@@ -146,19 +171,92 @@ export class PackingGuideMemoryService {
         submittedByEmail: r.submitted_by_email,
         createdAt: r.created_at ?? null,
         reviewedAt: r.reviewed_at ?? null,
+        productTypes: r.product_types ?? [],
+        suggestedBoxCode: r.suggested_box_code ?? null,
+        decision: r.decision ?? null,
+        aiNote: r.ai_note ?? null,
+        ruleActive: r.rule_active ?? false,
       })),
     };
   }
 
-  /** Trả false khi không có góp ý đó. */
-  async markFeedbackReviewed(id: string, userId: string): Promise<boolean> {
+  /**
+   * AOFP-490 — Admin duyệt / từ chối 1 góp ý chưa quyết định. Duyệt góp ý chọn thùng thì bật luật ưu tiên;
+   * duyệt chủ đề khác thì `note` (mặc định = nội dung góp ý) thành lưu ý cho AI viết hướng dẫn.
+   * 'missing' = không có góp ý; 'decided' = đã quyết định rồi (không đổi lại, tránh hai Admin bấm chồng).
+   */
+  async decideFeedback(
+    id: string,
+    input: { decision: FeedbackDecision; note?: string | null },
+    userId: string,
+  ): Promise<'ok' | 'missing' | 'decided'> {
+    if (!this.feedbackModel || !Types.ObjectId.isValid(id)) return 'missing';
+    const _id = new Types.ObjectId(id);
+    const row = await this.feedbackModel.findById(_id).select('topic comment decision suggested_box_code').lean();
+    if (!row) return 'missing';
+    if (row.decision) return 'decided';
+    const approved = input.decision === 'approved';
+    const isRule = row.topic === 'box_choice' && row.suggested_box_code !== null;
+    const edited = input.note?.trim() ?? '';
+    const note = (edited === '' ? row.comment : edited).slice(0, MAX_NOTE_LENGTH);
+    const res = await this.feedbackModel.updateOne(
+      { _id, decision: null },
+      {
+        $set: {
+          decision: input.decision,
+          ai_note: approved && !isRule ? note : null,
+          rule_active: approved && isRule,
+          reviewed_at: new Date(),
+          reviewed_by: new Types.ObjectId(userId),
+        },
+      },
+    );
+    return res.matchedCount > 0 ? 'ok' : 'decided';
+  }
+
+  /** AOFP-490 — Admin tắt / bật lại luật ưu tiên thùng (chỉ góp ý chọn thùng đã duyệt). */
+  async setRuleActive(id: string, active: boolean): Promise<boolean> {
     if (!this.feedbackModel || !Types.ObjectId.isValid(id)) return false;
     const res = await this.feedbackModel.updateOne(
-      { _id: new Types.ObjectId(id), reviewed_at: null },
-      { $set: { reviewed_at: new Date(), reviewed_by: new Types.ObjectId(userId) } },
+      { _id: new Types.ObjectId(id), topic: 'box_choice', decision: 'approved' },
+      { $set: { rule_active: active } },
     );
-    if (res.matchedCount > 0) return true;
-    return Boolean(await this.feedbackModel.exists({ _id: new Types.ObjectId(id) }));
+    return res.matchedCount > 0;
+  }
+
+  /** AOFP-490 — luật ưu tiên thùng đang bật, mới duyệt nhất, cho đúng tập loại sản phẩm này. */
+  async boxPreferenceFor(productTypes: string[]): Promise<BoxPreference | null> {
+    const key = productTypesKey(productTypes);
+    if (!this.feedbackModel || key === '') return null;
+    const row = await this.feedbackModel
+      .findOne({ type_key: key, topic: 'box_choice', rule_active: true })
+      .sort({ reviewed_at: -1 })
+      .select('suggested_box_code product_types')
+      .lean();
+    if (!row?.suggested_box_code) return null;
+    return { feedbackId: String(row._id), boxCode: row.suggested_box_code, productTypes: row.product_types ?? [] };
+  }
+
+  /**
+   * AOFP-490 — lưu ý đã duyệt gửi kèm prompt viết hướng dẫn: góp ý cùng loại sản phẩm (trùng nhiều nhất, mới nhất),
+   * hoặc góp ý chung (kiện không ghi loại). Tối đa MAX_GUIDE_NOTES câu.
+   */
+  async pickGuideNotes(productTypes: string[]): Promise<string[]> {
+    if (!this.feedbackModel) return [];
+    const pool = await this.feedbackModel
+      .find({ decision: 'approved', topic: { $ne: 'box_choice' }, ai_note: { $ne: null } })
+      .sort({ reviewed_at: -1 })
+      .limit(EXAMPLE_POOL)
+      .select('ai_note product_types')
+      .lean();
+    const wanted = new Set(productTypes);
+    return pool
+      .map((r, order) => ({ note: r.ai_note ?? '', order, types: r.product_types ?? [] }))
+      .map((r) => ({ ...r, overlap: r.types.filter((t) => wanted.has(t)).length }))
+      .filter((r) => r.note !== '' && (r.overlap > 0 || r.types.length === 0))
+      .sort((a, b) => b.overlap - a.overlap || a.order - b.order)
+      .slice(0, MAX_GUIDE_NOTES)
+      .map((r) => r.note);
   }
 
   async recordLog(entry: GuideLogEntry): Promise<void> {
