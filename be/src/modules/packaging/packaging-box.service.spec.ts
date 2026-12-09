@@ -116,21 +116,10 @@ describe('PackagingBoxService', () => {
     expect(boxModel.create).not.toHaveBeenCalled();
   });
 
-  // 07/12/2026 (rà nhập bậy 10.10) — tải tối đa phải lớn hơn cân vỏ.
-  it('tải tối đa ≤ cân vỏ (vỏ 300 g, tải 100 g) → PKG_BOX_LOAD_NOT_ABOVE_TARE, không tạo', async () => {
-    await expect(
-      service.create(Object.assign(new CreatePackagingBoxDto(), validDto, { tare_g: 300, max_load_g: 100 })),
-    ).rejects.toMatchObject({ errorCode: PACKAGING_ERROR_CODES.BOX_LOAD_NOT_ABOVE_TARE });
-    expect(boxModel.create).not.toHaveBeenCalled();
-  });
-
-  it('sửa chỉ cân vỏ lên 12.000 g trong khi tải đang 10.000 g → PKG_BOX_LOAD_NOT_ABOVE_TARE; sửa tên thì không kiểm', async () => {
-    const id = new Types.ObjectId().toString();
-    boxModel.findOne.mockResolvedValue({ _id: id, kind: 'box', inner: validDto.inner, outer: validDto.outer, tare_g: 200, max_load_g: 10000 });
-    await expect(service.update(id, { tare_g: 12000 })).rejects.toMatchObject({
-      errorCode: PACKAGING_ERROR_CODES.BOX_LOAD_NOT_ABOVE_TARE,
-    });
-    expect(boxModel.findByIdAndUpdate).not.toHaveBeenCalled();
+  // 09/12/2026 — tải tối đa chỉ tính hàng bên trong, không so với cân vỏ: thùng nhỏ vỏ nặng hơn tải vẫn hợp lệ.
+  it('tải tối đa nhỏ hơn cân vỏ (vỏ 300 g, tải 100 g) vẫn tạo được', async () => {
+    await service.create(Object.assign(new CreatePackagingBoxDto(), validDto, { tare_g: 300, max_load_g: 100 }));
+    expect(boxModel.create).toHaveBeenCalled();
   });
 
   it('trùng mã thùng (E11000) → PKG_BOX_CODE_IN_USE thay vì 500', async () => {

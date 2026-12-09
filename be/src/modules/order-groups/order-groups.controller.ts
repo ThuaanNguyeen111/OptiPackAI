@@ -310,13 +310,16 @@ export class OrderGroupsController {
   })
   async list(
     @Query() query: ListOrderGroupsQueryDto,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<OrderGroupResponse[]> {
+    // Nhân viên đóng gói chỉ thấy việc được giao cho chính mình: BE ép bộ lọc, không tin tham số gửi lên.
+    const assignedPackerId = user.role === UserRole.PACKAGING_STAFF ? user.userId : query.assigned_packer_id;
     const groups = await this.orderGroupsService.listOrderGroups({
       fulfillmentStatus: query.fulfillment_status,
       platform: query.platform,
       orderPriority: query.order_priority,
       assignedStaffId: query.assigned_staff_id,
-      assignedPackerId: query.assigned_packer_id,
+      assignedPackerId,
       stockShortage: query.stock_shortage === undefined ? undefined : query.stock_shortage === 'true',
       isOverdue: query.is_overdue === undefined ? undefined : query.is_overdue === 'true',
       packingBlocked: query.packing_blocked === undefined ? undefined : query.packing_blocked === 'true',

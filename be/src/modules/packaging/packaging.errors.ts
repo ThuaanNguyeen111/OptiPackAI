@@ -10,7 +10,7 @@ export const PACKAGING_ERROR_CODES = {
   BOX_NOT_FOUND: 'PKG_BOX_NOT_FOUND',
   BOX_CODE_IN_USE: 'PKG_BOX_CODE_IN_USE',
   BOX_INVALID_DIMENSIONS: 'PKG_BOX_INVALID_DIMENSIONS', // kích thước ngoài nhỏ hơn lòng thùng
-  BOX_LOAD_NOT_ABOVE_TARE: 'PKG_BOX_LOAD_NOT_ABOVE_TARE', // 07/12/2026 (rà nhập bậy 10.10) — tải tối đa ≤ cân vỏ
+  BOX_LOAD_NOT_ABOVE_TARE: 'PKG_BOX_LOAD_NOT_ABOVE_TARE', // 07/12/2026 — đã bỏ luật 09/12/2026, giữ mã để dữ liệu cũ
   BOX_OUT_OF_STOCK: 'PKG_BOX_OUT_OF_STOCK', // (22/09/2026) thùng không còn trống (tồn − đang giữ chỗ) khi đổi thùng/đóng gói
   // Danh mục túi zip (21/09/2026)
   INVALID_BAG_ID: 'PKG_INVALID_BAG_ID',

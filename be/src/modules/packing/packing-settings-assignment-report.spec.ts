@@ -310,7 +310,11 @@ describe('PackerAssignmentService', () => {
     ).rejects.toMatchObject({ errorCode: PACKING_ERROR_CODES.PACKER_INVALID });
   });
 
-  it('listPackers: chỉ Packaging Staff đang hoạt động, kèm số kế hoạch đang mở, tìm có escape regex', async () => {
+  it('listPackers: chỉ Packaging Staff đang hoạt động, kèm số kế hoạch đang mở (tách theo bước), tìm có escape regex', async () => {
+    planModel.aggregate.mockResolvedValueOnce([
+      { _id: { packer: packerA, status: 'ready' }, count: 2 },
+      { _id: { packer: packerA, status: 'approved' }, count: 1 },
+    ]);
     userModel.find.mockReturnValue({
       select: () => ({
         sort: () => ({
@@ -324,8 +328,8 @@ describe('PackerAssignmentService', () => {
     });
     const list = await service.listPackers('a.(');
     expect(list).toEqual([
-      { staffId: String(packerA), fullName: 'An', email: 'an@x.vn', activeWorkload: 3, onLeave: false, onLeaveUntil: null },
-      { staffId: String(packerB), fullName: 'Bình', email: 'binh@x.vn', activeWorkload: 0, onLeave: false, onLeaveUntil: null },
+      { staffId: String(packerA), fullName: 'An', email: 'an@x.vn', activeWorkload: 3, workloadByStatus: { ready: 2, approved: 1, packing: 0 }, onLeave: false, onLeaveUntil: null },
+      { staffId: String(packerB), fullName: 'Bình', email: 'binh@x.vn', activeWorkload: 0, workloadByStatus: { ready: 0, approved: 0, packing: 0 }, onLeave: false, onLeaveUntil: null },
     ]);
     const [filter] = userModel.find.mock.calls[0] as [{ role: UserRole; $or: { name: { $regex: string } }[] }];
     expect(filter.role).toBe(UserRole.PACKAGING_STAFF);

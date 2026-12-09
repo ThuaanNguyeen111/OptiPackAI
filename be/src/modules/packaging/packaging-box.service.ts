@@ -324,7 +324,6 @@ export class PackagingBoxService {
 
   async create(dto: CreatePackagingBoxDto): Promise<PackagingMaterialDocument> {
     this.assertOuterNotSmaller(dto.inner, dto.outer);
-    this.assertLoadAboveTare(dto.tare_g, dto.max_load_g);
     try {
       return await this.materialModel.create({
         code: dto.code,
@@ -364,12 +363,6 @@ export class PackagingBoxService {
     const inner = dto.inner ?? box.inner;
     const outer = dto.outer ?? box.outer;
     if (inner && outer) this.assertOuterNotSmaller(inner, outer);
-    // 07/12/2026 (10.10) — chỉ kiểm khi lần sửa này đụng tới vỏ hoặc tải (sửa tên không bị chặn vì dữ liệu cũ).
-    if (dto.tare_g !== undefined || dto.max_load_g !== undefined) {
-      const tare = dto.tare_g ?? box.tare_g;
-      const load = dto.max_load_g ?? box.max_load_g;
-      if (typeof tare === 'number' && typeof load === 'number') this.assertLoadAboveTare(tare, load);
-    }
     const measurementChanged =
       dto.inner !== undefined ||
       dto.outer !== undefined ||
@@ -444,18 +437,6 @@ export class PackagingBoxService {
         'Kích thước ngoài của thùng phải lớn hơn hoặc bằng lòng thùng ở cả 3 chiều.',
         HttpStatus.BAD_REQUEST,
         { inner, outer },
-      );
-    }
-  }
-
-  /** 07/12/2026 (rà nhập bậy 10.10) — thùng phải chở được nhiều hơn chính nó (VD vỏ 300 g mà tải 100 g là gõ nhầm). */
-  private assertLoadAboveTare(tareG: number, maxLoadG: number): void {
-    if (maxLoadG <= tareG) {
-      throw new AppException(
-        PACKAGING_ERROR_CODES.BOX_LOAD_NOT_ABOVE_TARE,
-        `Tải tối đa (${String(maxLoadG)} g) phải lớn hơn cân vỏ thùng (${String(tareG)} g).`,
-        HttpStatus.BAD_REQUEST,
-        { tareG, maxLoadG },
       );
     }
   }
