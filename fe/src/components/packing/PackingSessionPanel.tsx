@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactElement } from 'react'
 import { CheckCheck } from 'lucide-react'
 import { ApiError, getApiErrorCode } from '../../lib/api'
 import { uploadProofPhotos } from '../../api/proof-photos.api'
+import { useDraft } from '../../lib/draft-store'
 import { ProofPhotoPicker } from '../proof/ProofPhotoPicker'
 import {
   changeParcelBoxInSession,
@@ -56,6 +57,10 @@ import { sessionUserId } from '../../lib/session-user'
 import { formatKg, gToKg } from '../../utils/units'
 
 type BoxOption = { code: string; name: string }
+
+/** Giá trị rỗng cố định cho bản nháp ảnh (đổi trang rồi quay lại vẫn còn ảnh đã thêm). */
+const NO_ISSUE_PHOTOS: Record<number, File[]> = {}
+const NO_SEAL_PHOTOS: Record<string, string[]> = {}
 
 function newEventId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -164,10 +169,10 @@ export function PackingSessionPanel({
   const [unsealNote, setUnsealNote] = useState('')
   const [unsealBoxCondition, setUnsealBoxCondition] = useState<'reusable' | 'damaged'>('reusable')
   /** (13/11/2026) Ảnh món lỗi theo kiện, chưa tải lên. */
-  const [issuePhotos, setIssuePhotos] = useState<Record<number, File[]>>({})
+  const [issuePhotos, setIssuePhotos] = useDraft<Record<number, File[]>>(`packing-issue-photos:${groupId}`, NO_ISSUE_PHOTOS)
   const [sources, setSources] = useState<PackingBoxSources | null>(null)
   // Khoá theo kế hoạch + kiện: đổi kế hoạch thì ảnh cũ không dính sang.
-  const [sealPhotos, setSealPhotos] = useState<Record<string, string[]>>({})
+  const [sealPhotos, setSealPhotos] = useDraft<Record<string, string[]>>(`packing-seal-photos:${groupId}`, NO_SEAL_PHOTOS)
   /** Kiện đã bấm Niêm phong khi còn thiếu — từ lúc đó lỗi hiện tại chỗ cho tới khi sửa xong. */
   const [tried, setTried] = useState<Record<string, boolean>>({})
   const [uploading, setUploading] = useState(false)

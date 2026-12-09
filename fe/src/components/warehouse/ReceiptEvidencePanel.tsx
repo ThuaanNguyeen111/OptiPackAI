@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
-import { AlertTriangle, Camera, Check, CheckCircle2, Images, RefreshCw, ScanText, X } from 'lucide-react'
+import { AlertTriangle, Camera, Check, CheckCircle2, Images, RefreshCw, ScanText } from 'lucide-react'
 import { Alert } from '../ui/Alert'
 import { Button } from '../ui/Button'
 import { NumberInput } from '../ui/Input'
+import { RemovablePhoto } from '../ui/RemovablePhoto'
 import { Select } from '../ui/Select'
 import { Spinner } from '../ui/Spinner'
 import { CameraCapture } from '../proof/CameraCapture'
@@ -114,6 +115,17 @@ export function ReceiptEvidencePanel({
     }
   }
 
+  /** Bỏ riêng 1 ảnh: còn ảnh thì AI đọc lại trên các ảnh còn lại, hết ảnh thì về trạng thái trống. */
+  function removePhoto(index: number) {
+    const rest = value.photoUrls.filter((_, j) => j !== index)
+    setUploadError(null)
+    if (rest.length === 0) {
+      onChange(EMPTY_RECEIPT_EVIDENCE)
+      return
+    }
+    void read(rest, { ...EMPTY_RECEIPT_EVIDENCE, photoUrls: rest })
+  }
+
   function onDrop(e: DragEvent<HTMLButtonElement>) {
     e.preventDefault()
     setDragging(false)
@@ -142,20 +154,16 @@ export function ReceiptEvidencePanel({
         <div className="flex items-start gap-2">
           <div className="flex min-w-0 flex-1 flex-wrap gap-2">
             {value.photoUrls.map((url, i) => (
-              <a
+              <RemovablePhoto
                 key={url}
+                src={thumbUrl(url)}
                 href={url}
-                target="_blank"
-                rel="noreferrer"
-                className="block overflow-hidden rounded-md border border-line focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                title={t('Mở ảnh cỡ lớn', 'Open full size')}
-              >
-                <img
-                  src={thumbUrl(url)}
-                  alt={t(`Ảnh phiếu ${i + 1}`, `Slip photo ${i + 1}`)}
-                  className="h-28 w-20 bg-surface-alt object-cover object-top"
-                />
-              </a>
+                alt={t(`Ảnh phiếu ${i + 1}`, `Slip photo ${i + 1}`)}
+                imgClassName="h-28 w-20 rounded-md bg-surface-alt object-cover object-top"
+                disabled={busy !== null}
+                removeLabel={t(`Bỏ ảnh phiếu ${i + 1}`, `Remove slip photo ${i + 1}`)}
+                onRemove={() => removePhoto(i)}
+              />
             ))}
           </div>
           <div className="flex shrink-0 flex-col items-end gap-1">
@@ -168,15 +176,6 @@ export function ReceiptEvidencePanel({
               onClick={() => fileRef.current?.click()}
             >
               {busy === 'upload' ? t('Đang tải…', 'Uploading…') : t('Đổi ảnh', 'Replace')}
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              icon={<X />}
-              disabled={busy !== null}
-              onClick={() => onChange(EMPTY_RECEIPT_EVIDENCE)}
-            >
-              {t('Bỏ ảnh', 'Remove')}
             </Button>
           </div>
         </div>

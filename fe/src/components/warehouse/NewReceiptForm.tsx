@@ -25,6 +25,7 @@ import { ReasonField } from '../ui/ReasonField'
 import { Select } from '../ui/Select'
 import { useConfirm } from '../ui/use-confirm'
 import { ReceiptEvidencePanel } from './ReceiptEvidencePanel'
+import { clearDraft, useDraft } from '../../lib/draft-store'
 import { EMPTY_RECEIPT_EVIDENCE, type ReceiptEvidenceState } from './receipt-evidence'
 import {
   BACKDATE_LIMIT_DAYS,
@@ -133,7 +134,9 @@ export function NewReceiptForm({
   /** Báo trang đang có dữ liệu chưa lưu (để hỏi trước khi đổi kho). */
   onDirtyChange?: (dirty: boolean) => void
 }) {
-  const [evidence, setEvidence] = useState<ReceiptEvidenceState>(EMPTY_RECEIPT_EVIDENCE)
+  // Ảnh phiếu giữ theo kho: đổi trang rồi quay lại vẫn còn, lưu xong mới xoá.
+  const evidenceKey = `receipt-evidence:new-receipt:${warehouseId}`
+  const [evidence, setEvidence] = useDraft<ReceiptEvidenceState>(evidenceKey, EMPTY_RECEIPT_EVIDENCE)
   const [header, setHeader] = useState<ReceiptHeader>(EMPTY_HEADER)
   const [lines, setLines] = useState<ReceiptLine[]>(() => {
     const row = rows.find((r) => r.id === initialRowId)
@@ -350,6 +353,7 @@ export function NewReceiptForm({
         )
         return
       }
+      clearDraft(evidenceKey)
       const flags = (receipt.warnings ?? []).map((code) => warningText(code, receipt, vi))
       if (receipt.ocrStatus === 'mismatch') flags.unshift(t('lệch phiếu, đã báo chủ shop', 'flagged as mismatch'))
       onSaved(

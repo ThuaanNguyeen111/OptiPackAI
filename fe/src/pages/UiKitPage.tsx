@@ -27,6 +27,7 @@ import { StatusBadge, type StatusDomain } from '../components/ui/StatusBadge'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/Table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/Tabs'
 import { Tooltip } from '../components/ui/Tooltip'
+import { RemovablePhoto } from '../components/ui/RemovablePhoto'
 import { useToast } from '../components/ui/toast-context'
 import { useTheme } from '../hooks/useTheme'
 import { Sidebar } from '../components/layout/Sidebar'
@@ -60,6 +61,10 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 const row = 'flex flex-wrap items-center gap-2'
 
+const SAMPLE_PHOTOS = ['seagreen', 'peru', 'steelblue'].map(
+  (fill) => `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='64' height='64'><rect width='64' height='64' fill='${fill}'/></svg>`)}`,
+)
+
 export function UiKitPage() {
   const { theme, toggleTheme } = useTheme()
   const { toast } = useToast()
@@ -72,6 +77,7 @@ export function UiKitPage() {
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
   const [bannerOpen, setBannerOpen] = useState(true)
+  const [photos, setPhotos] = useState(SAMPLE_PHOTOS)
   const close = () => {
     setOverlay(null)
     setNote('')
@@ -301,6 +307,22 @@ export function UiKitPage() {
                 Toast {tone}
               </Button>
             ))}
+          </div>
+        </Section>
+
+        <Section title="Ảnh bằng chứng (nút X bỏ từng ảnh)">
+          <div className={`${row} pt-2`}>
+            {photos.map((src, i) => (
+              <RemovablePhoto
+                key={src}
+                src={src}
+                alt={`Ảnh mẫu ${String(i + 1)}`}
+                imgClassName="size-16 rounded-md object-cover"
+                removeLabel={`Bỏ ảnh ${String(i + 1)}`}
+                onRemove={() => setPhotos((prev) => prev.filter((_, j) => j !== i))}
+              />
+            ))}
+            {photos.length === 0 ? <p className="text-sm text-ink-muted">Đã bỏ hết ảnh.</p> : null}
           </div>
         </Section>
 

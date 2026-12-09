@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react'
 import { ReceiptEvidencePanel } from '../components/warehouse/ReceiptEvidencePanel'
+import { clearDraft, useDraft } from '../lib/draft-store'
 import {
   EMPTY_RECEIPT_EVIDENCE,
   receiptEvidencePayload,
@@ -1356,7 +1357,8 @@ function StockActionDialog({
   const [busy, setBusy] = useState(false)
   const internal = mode === 'internal'
   const [qtyText, setQtyText] = useState('')
-  const [evidence, setEvidence] = useState<ReceiptEvidenceState>(EMPTY_RECEIPT_EVIDENCE)
+  const evidenceKey = `receipt-evidence:material:${item.code}`
+  const [evidence, setEvidence] = useDraft<ReceiptEvidenceState>(evidenceKey, EMPTY_RECEIPT_EVIDENCE)
   const capProblem = internal ? null : intakeCapProblem(vi, item.kind, positiveInt(qtyText))
   const evidenceProblem = internal ? null : receiptEvidenceProblem(evidence, positiveInt(qtyText) ?? 0, vi)
 
@@ -1388,13 +1390,14 @@ function StockActionDialog({
           warehouseId,
         )
     void action
-      .then(() =>
+      .then(() => {
+        if (!internal) clearDraft(evidenceKey)
         onDone(
           internal
             ? tx(vi, 'Đã xuất nội bộ.', 'Issued for internal use.')
             : tx(vi, 'Đã nhập hàng mới.', 'New stock received.'),
-        ),
-      )
+        )
+      })
       .catch((err: unknown) => setError(formatApiError(err)))
       .finally(() => setBusy(false))
   }
@@ -2884,7 +2887,8 @@ function QuantityDialog({
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [qtyText, setQtyText] = useState('')
-  const [evidence, setEvidence] = useState<ReceiptEvidenceState>(EMPTY_RECEIPT_EVIDENCE)
+  const evidenceKey = `receipt-evidence:material:${itemCode}`
+  const [evidence, setEvidence] = useDraft<ReceiptEvidenceState>(evidenceKey, EMPTY_RECEIPT_EVIDENCE)
   const capProblem = intakeCapProblem(vi, kind, positiveInt(qtyText))
   const evidenceProblem = receiptEvidenceProblem(evidence, positiveInt(qtyText) ?? 0, vi)
 
@@ -2905,7 +2909,10 @@ function QuantityDialog({
       ...receiptEvidencePayload(evidence),
       supplier_document_no: String(data.get('documentNo') ?? '').trim() || undefined,
     })
-      .then(() => onDone(tx(vi, 'Đã nhập kho.', 'Stock received.')))
+      .then(() => {
+        clearDraft(evidenceKey)
+        onDone(tx(vi, 'Đã nhập kho.', 'Stock received.'))
+      })
       .catch((err: unknown) => setError(formatApiError(err)))
       .finally(() => setBusy(false))
   }
