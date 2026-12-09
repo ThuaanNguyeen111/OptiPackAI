@@ -126,4 +126,38 @@ describe('TikiOrderSyncService', () => {
     await second.service.syncShop('365980', { sweep: false });
     expect(second.tiki.dropshipConfirmAvailable).not.toHaveBeenCalled();
   });
+
+  it('xác nhận trả 500 nhưng Tiki đã ghi nhận (đơn 5473435287) → đọc lại, đánh dấu đã xác nhận, xoá lỗi', async () => {
+    const order = pendingOrder();
+    const { service, tiki, orderModel } = build({ pendingOrders: [order] });
+    tiki.dropshipConfirmAvailable.mockRejectedValueOnce(new TikiApiError('Đơn hàng #A1 đã được xác nhận, không thể xác nhận lại', 500, []));
+    tiki.getOrder.mockImplementation((_t: string, code: string) =>
+      Promise.resolve(rawOrder(code, { status: 'picking', items: [{ id: 11, product: { sku: 'T1', name: 'Áo', seller_product_code: 'SKU-1', inventory_type: 'backorder' }, invoice: { price: 100, quantity: 1 }, confirmation: { status: 'seller_confirmed' } }] })),
+    );
+    const res = await service.syncShop('365980', { sweep: false });
+    expect(orderModel.updateOne).toHaveBeenCalledWith(
+      { _id: order._id },
+      { $set: expect.objectContaining({ marketplace_confirm_error: null, marketplace_meta: expect.objectContaining({ confirmation_status: 'confirmed' }) as unknown }) as unknown },
+    );
+    expect(orderModel.updateOne).not.toHaveBeenCalledWith({ _id: order._id }, { $set: expect.objectContaining({ marketplace_confirm_error: expect.any(String) as unknown }) as unknown });
+    expect(res.confirmed).toBe(1);
+  });
+
+  it('đồng bộ thấy Tiki không còn chờ xác nhận → xoá lỗi xác nhận cũ của đơn', async () => {
+    const { service, tiki, orderModel } = build({ existing: true });
+    tiki.getOrder.mockImplementation((_t: string, code: string) =>
+      Promise.resolve(rawOrder(code, { status: 'picking', items: [{ id: 11, product: { sku: 'T1', name: 'Áo', seller_product_code: 'SKU-1', inventory_type: 'backorder' }, invoice: { price: 100, quantity: 1 }, confirmation: { status: 'seller_confirmed' } }] })),
+    );
+    await service.syncShop('365980', { sweep: false });
+    expect(orderModel.updateOne).toHaveBeenCalledWith(
+      { platform: MarketplacePlatform.TIKI, shop_id: '365980', platform_order_id: 'A1', marketplace_confirm_error: { $ne: null } },
+      { $set: { marketplace_confirm_error: null } },
+    );
+  });
+
+  it('đơn còn chờ xác nhận → không đụng lỗi xác nhận', async () => {
+    const { service, orderModel } = build();
+    await service.syncShop('365980', { sweep: false });
+    expect(orderModel.updateOne).not.toHaveBeenCalledWith(expect.objectContaining({ platform_order_id: 'A1' }), expect.anything());
+  });
 });

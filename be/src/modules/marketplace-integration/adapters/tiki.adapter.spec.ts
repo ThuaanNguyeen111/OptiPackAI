@@ -54,4 +54,63 @@ describe('TikiAdapter', () => {
     expect((err as TikiApiError).status).toBe(400);
     expect((err as TikiApiError).message).toContain('Order is not queueing');
   });
+
+  it('xác nhận đủ hàng trả 500 → KHÔNG gửi lại (Tiki có thể đã ghi nhận)', async () => {
+    const request = jest.spyOn(axios, 'request').mockRejectedValue(httpError(500, { errors: ['Internal server failures'] }));
+    const err = await new TikiAdapter(cfg).dropshipConfirmAvailable('AT', 'A1', 'seller_confirmed', 425011).catch((e: unknown) => e);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect((err as TikiApiError).status).toBe(500);
+  });
+
+  it('đẩy tồn: đổi kho nhà bán, giữ nguyên kho khác; hàng instock không gửi', async () => {
+    const request = jest.spyOn(axios, 'request').mockImplementation((config: { url?: string; method?: string; data?: unknown }) => {
+      const url = config.url ?? '';
+      if (url.includes('seller-inventories')) {
+        return Promise.resolve({ data: { seller_inventories: [], mappings: [{ tiki_warehouse_code: 'tiger1', seller_inventory_ids: [425011] }] } });
+      }
+      if (url.includes('/v2.1/products') && config.method === 'GET') {
+        return Promise.resolve({
+          data: {
+            data: [
+              {
+                original_sku: 'DAM-004-DEN-L',
+                product_id: 1,
+                inventory: {
+                  inventory_type: 'backorder',
+                  warehouse_stocks: [
+                    { warehouse_id: 425011, quantity_available: 4 },
+                    { warehouse_id: 999, quantity_available: 8 },
+                  ],
+                },
+              },
+              { original_sku: 'HANG-TIKI', product_id: 2, inventory: { inventory_type: 'instock', warehouse_stocks: [{ warehouse_id: 425011, quantity_available: 3 }] } },
+            ],
+            paging: { last_page: 1, total: 2 },
+          },
+        });
+      }
+      if (url.includes('updateSkus')) return Promise.resolve({ data: { data: [{ is_success: true, original_sku: 'DAM-004-DEN-L' }] } });
+      return Promise.reject(new Error(url));
+    });
+    const result = await new TikiAdapter(cfg).updateSellableQuantity('AT', [
+      { itemId: '', skuId: '', sellerSku: 'DAM-004-DEN-L', sellableQuantity: 10 },
+      { itemId: '', skuId: '', sellerSku: 'HANG-TIKI', sellableQuantity: 1 },
+      { itemId: '', skuId: '', sellerSku: 'KHONG-CO', sellableQuantity: 1 },
+    ]);
+    const put = request.mock.calls.map((call) => call[0] as { url?: string; data?: { data?: unknown[] } }).find((call) => (call.url ?? '').includes('updateSkus'));
+    expect(put?.data).toEqual({
+      data: [{
+        original_sku: 'DAM-004-DEN-L',
+        warehouse_quantities: [
+          { warehouse_id: 425011, qty_available: 10 },
+          { warehouse_id: 999, qty_available: 8 },
+        ],
+      }],
+    });
+    expect(result).toEqual([
+      { sellerSku: 'HANG-TIKI', success: true },
+      { sellerSku: 'KHONG-CO', success: false },
+      { sellerSku: 'DAM-004-DEN-L', success: true },
+    ]);
+  });
 });

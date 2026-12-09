@@ -180,7 +180,9 @@ export class ProductMasterController {
   ): Promise<{ results: CatalogSyncShopOutcome[] }> {
     const options = { full: full === 'true' };
     if (shopId) {
-      const target = isStorefrontPlatform(platform) ? (platform as MarketplacePlatform) : MarketplacePlatform.LAZADA;
+      const target = platform === MarketplacePlatform.TIKI || isStorefrontPlatform(platform)
+        ? (platform as MarketplacePlatform)
+        : MarketplacePlatform.LAZADA;
       return {
         results: [{ ok: true, ...(await this.productMasterService.syncCatalogForShop(target, shopId, options)) }],
       };

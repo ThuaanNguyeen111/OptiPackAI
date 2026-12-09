@@ -35,6 +35,57 @@ export interface TikiSellerInventoriesRaw {
   mappings: { tiki_warehouse_code: string; seller_inventory_ids: number[] }[];
 }
 
+/** GET /integration/v2.1/products?include=inventory — `warehouse_id` là id kho nhà bán. */
+export interface TikiWarehouseStockRaw {
+  warehouse_id: number;
+  quantity?: number;
+  quantity_available?: number;
+  quantity_sellable?: number;
+  quantity_reserved?: number;
+}
+
+export interface TikiProductRaw {
+  product_id?: number;
+  original_sku?: string | null;
+  name?: string;
+  /** 1 = đang bán, 0 = tắt. Thiếu thì coi là đang bán. */
+  active?: number;
+  inventory?: {
+    inventory_type?: string | null;
+    fulfillment_type?: string | null;
+    warehouse_stocks?: TikiWarehouseStockRaw[];
+  } | null;
+}
+
+export interface TikiProductPageRaw {
+  data?: TikiProductRaw[];
+  paging?: { total?: number; current_page?: number; last_page?: number; per_page?: number };
+}
+
+/**
+ * Ghép số bán được của OptiPack vào một kho nhà bán, giữ nguyên số các kho còn lại.
+ * Tiki xóa tồn kho nào không có trong mảng gửi lên, nên phải gửi đủ danh sách đang có.
+ * Không có id kho nhà bán → null (không gửi, kẻo xóa nhầm).
+ */
+export function mergeTikiWarehouseQuantities(
+  current: readonly { warehouse_id: number; quantity_available?: number | null }[],
+  sellerInventoryIds: readonly number[],
+  available: number,
+): { warehouse_id: number; qty_available: number }[] | null {
+  const target = sellerInventoryIds[0];
+  if (target === undefined) return null;
+  const seen = new Set<number>();
+  const out: { warehouse_id: number; qty_available: number }[] = [];
+  for (const row of current) {
+    if (!Number.isInteger(row.warehouse_id) || seen.has(row.warehouse_id)) continue;
+    seen.add(row.warehouse_id);
+    const kept = row.warehouse_id === target ? available : Math.max(0, row.quantity_available ?? 0);
+    out.push({ warehouse_id: row.warehouse_id, qty_available: kept });
+  }
+  if (!seen.has(target)) out.push({ warehouse_id: target, qty_available: available });
+  return out;
+}
+
 export interface TikiOrderItemRaw {
   id: number;
   product: {
