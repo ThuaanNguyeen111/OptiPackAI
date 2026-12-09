@@ -30,6 +30,15 @@ import {
 } from './packing-plan.dto';
 import { SOLVE_PREFERENCES, type SolvePreference } from '../solver/types';
 
+/** AOFP-474 — ghi nhận đã in phiếu đơn hàng (1 kiện, hoặc mọi kiện chờ niêm phong khi bỏ trống). */
+export class SlipsPrintedDto extends VersionedDto {
+  @ApiProperty({ required: false, example: 1, description: 'Số kiện vừa in phiếu. Bỏ trống = mọi kiện đang chờ niêm phong.' })
+  @IsOptional()
+  @IsInt({ message: 'parcel_no phải là số nguyên' })
+  @Min(1, { message: 'parcel_no phải ≥ 1' })
+  parcel_no?: number;
+}
+
 /** Lý do khi xem lại kiện lệch cân / gỡ lần quét. */
 export const PARCEL_REVIEW_REASONS = [
   'SCALE_ERROR', // cân lỗi / đặt lệch

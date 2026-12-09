@@ -208,6 +208,8 @@ describe('PackingPlanService', () => {
   let bagService: { consumeForParcels: jest.Mock };
   let stock: Map<string, number>;
   let transactionSession: { withTransaction: jest.Mock; endSession: jest.Mock };
+  /** AOFP-474 — test viết trước bước in phiếu: true = coi như đã in phiếu mọi kiện ngay trước khi niêm phong. */
+  let autoSlip: boolean;
 
   beforeEach(() => {
     group = { _id: new Types.ObjectId(), fulfillment_status: GroupFulfillmentStatus.PICKED, __v: 3 };
@@ -334,6 +336,23 @@ describe('PackingPlanService', () => {
       bagService as never,
       new PackagingStockAlertService(notificationsService as never),
     );
+    // AOFP-474 — đánh dấu thẳng trong kho giả (không tăng version) để test cũ giữ nguyên số version;
+    // luật chặn niêm phong khi chưa in có test riêng (autoSlip = false).
+    autoSlip = true;
+    const printAll = (): void => {
+      if (!autoSlip) return;
+      for (const d of planModel.docs) for (const p of (d.parcels as Doc[] | undefined) ?? []) p.slip_printed_at ??= new Date();
+    };
+    const seal = session.seal.bind(session);
+    const quickPack = session.quickPack.bind(session);
+    session.seal = (...args) => {
+      printAll();
+      return seal(...args);
+    };
+    session.quickPack = (...args) => {
+      printAll();
+      return quickPack(...args);
+    };
   });
 
   async function computed(): Promise<PackingPlanDocument> {
@@ -1257,6 +1276,66 @@ describe('PackingPlanService', () => {
       const again = await session.scan(groupId, 1, dto, userId);
       expect(again.scan.duplicate).toBe(true);
       expect(again.plan.parcels[0]?.scans).toHaveLength(1);
+    });
+
+    describe('AOFP-474 — phiếu đơn hàng trước khi niêm phong', () => {
+      beforeEach(() => {
+        autoSlip = false;
+      });
+
+      it('chưa in phiếu → niêm phong bị chặn, không trừ thùng; in phiếu kiện đó → ghi người + giờ, niêm phong được', async () => {
+        let plan = await approvedPlan();
+        const no = plan.parcels[0]?.parcel_no ?? 1;
+        plan = await scanAll(no);
+        await expect(
+          session.seal(groupId, no, { weight_kg: weightOf(plan, no), expected_version: plan.version }, userId),
+        ).rejects.toMatchObject({ errorCode: PACKING_ERROR_CODES.SLIP_NOT_PRINTED, details: { parcelNos: [no] } });
+        expect(boxService.consumeForPack).not.toHaveBeenCalled();
+
+        plan = await session.markSlipsPrinted(groupId, { expected_version: plan.version, parcel_no: no }, userId);
+        const printed = plan.parcels.find((p) => p.parcel_no === no);
+        expect(printed?.slip_printed_at).toBeInstanceOf(Date);
+        expect(String(printed?.slip_printed_by)).toBe(userId);
+        // Chỉ kiện vừa in — kiện khác vẫn chưa.
+        expect(plan.parcels.filter((p) => p.parcel_no !== no).every((p) => !p.slip_printed_at)).toBe(true);
+
+        const result = await session.seal(groupId, no, { weight_kg: weightOf(plan, no), expected_version: plan.version }, userId);
+        expect(result.plan.parcels.find((p) => p.parcel_no === no)?.status).toBe('sealed');
+      });
+
+      it('đóng nhanh cũng bị chặn; in không chọn kiện = mọi kiện chờ niêm phong → đóng nhanh được', async () => {
+        allocations = [{ order_id: new Types.ObjectId().toString(), platform_order_id: 'DEMO-1', items: [tee(2), jean(1), shoebox(2)] }];
+        let plan = await approvedPlan();
+        const weights = plan.parcels.map((p) => ({ parcel_no: p.parcel_no, weight_kg: weightOf(plan, p.parcel_no) }));
+        await expect(session.quickPack(groupId, { parcels: weights, expected_version: plan.version }, userId)).rejects.toMatchObject({
+          errorCode: PACKING_ERROR_CODES.SLIP_NOT_PRINTED,
+        });
+        plan = await session.markSlipsPrinted(groupId, { expected_version: plan.version }, userId);
+        expect(plan.parcels.every((p) => p.slip_printed_at instanceof Date)).toBe(true);
+        const result = await session.quickPack(groupId, { parcels: weights, expected_version: plan.version }, userId);
+        expect(result.completed).toBe(true);
+      });
+
+      it('in phiếu kiện đã niêm phong → PARCEL_WRONG_STATUS; mở ra đóng lại vẫn giữ lần in (phiếu còn trong thùng)', async () => {
+        let plan = await approvedPlan();
+        const no = plan.parcels[0]?.parcel_no ?? 1;
+        plan = await scanAll(no);
+        plan = await session.markSlipsPrinted(groupId, { expected_version: plan.version, parcel_no: no }, userId);
+        plan = (await session.seal(groupId, no, { weight_kg: weightOf(plan, no), expected_version: plan.version }, userId)).plan;
+        await expect(
+          session.markSlipsPrinted(groupId, { expected_version: plan.version, parcel_no: no }, userId),
+        ).rejects.toMatchObject({ errorCode: PACKING_ERROR_CODES.PARCEL_WRONG_STATUS });
+        plan = (
+          await session.unseal(
+            groupId,
+            no,
+            { expected_version: plan.version, reason: 'OTHER', note: 'kiểm lại', box_condition: 'reusable' } as never,
+            userId,
+            UserRole.ADMIN,
+          )
+        ).plan;
+        expect(plan.parcels.find((p) => p.parcel_no === no)?.slip_printed_at).toBeInstanceOf(Date);
+      });
     });
 
     it('niêm phong khi chưa quét đủ → bị chặn', async () => {

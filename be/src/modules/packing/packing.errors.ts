@@ -21,6 +21,7 @@ export const PACKING_ERROR_CODES = {
   SCAN_NOT_FOUND: 'PACKING_SCAN_NOT_FOUND', // gỡ lần quét không tồn tại
   PARCEL_NOT_FULLY_SCANNED: 'PACKING_PARCEL_NOT_FULLY_SCANNED', // niêm phong khi chưa quét đủ
   SCAN_REQUIRED: 'PACKING_SCAN_REQUIRED', // cài đặt bắt buộc quét — lối tắt pack bị chặn
+  SLIP_NOT_PRINTED: 'PACKING_SLIP_NOT_PRINTED', // AOFP-474 — niêm phong khi chưa in phiếu đơn hàng của kiện
   SEAL_PHOTO_REQUIRED: 'PACKING_SEAL_PHOTO_REQUIRED', // (13/11/2026) cài đặt bắt buộc ảnh — niêm phong thiếu ảnh
   SEAL_PHOTO_STORAGE_MISSING: 'PACKING_SEAL_PHOTO_STORAGE_MISSING', // bật bắt buộc ảnh khi server chưa có Cloudinary
   WEIGHT_REQUIRED: 'PACKING_WEIGHT_REQUIRED', // cân lại mà không gửi cân

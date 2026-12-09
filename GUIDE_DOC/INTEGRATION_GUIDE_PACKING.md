@@ -535,6 +535,21 @@ POST …/parcels/:parcelNo/unscan
 { "expected_version": 7, "item_key": "TEE-M-WHITE#2", "reason": "Quét nhầm món" }
 ```
 
+### 3.3b In phiếu đơn hàng — bước cuối trước khi gập nắp (AOFP-474, 09/12/2026)
+
+Mọi kiện (kể cả kiện 1 đơn) phải **in phiếu đơn hàng** rồi mới niêm phong: mỗi đơn có hàng trong kiện 1 tờ A5 (tên sàn + mã đơn + mã vạch mã đơn + danh sách món). Nhân viên đặt phiếu **lên trên hàng**, gập nắp, rồi niêm phong. Kiện gộp AURELLE + Chợ Phiên in 2 tờ, mỗi tờ ghi đúng sàn.
+
+```
+GET  /documents/packing-slip/:groupId?parcel=N            PDF, chỉ các đơn có hàng trong kiện N
+POST …/packing-plan/slips-printed                         Role: Packaging, Warehouse, Admin
+{ "expected_version": 8, "parcel_no": 1 }                 // bỏ parcel_no = mọi kiện đang chờ niêm phong (đóng nhanh)
+→ { "plan": … }                                           // parcels[].slipPrintedAt, slipPrintedBy
+```
+
+- Tải PDF trước, in xong mới gọi `slips-printed` (FE web: nút "In phiếu đơn hàng" trong thẻ kiện; mobile: nút cùng tên, đóng nhanh in từng kiện rồi ghi nhận cả nhóm).
+- Chưa ghi nhận ⇒ `seal` / `pack` trả `409 PACKING_SLIP_NOT_PRINTED` (`details.parcelNos`), không trừ thùng.
+- Kiện đã niêm phong ⇒ `409 PACKING_PARCEL_WRONG_STATUS`. Mở ra đóng lại (unseal / review reopen) **giữ** lần in vì phiếu vẫn trong thùng; kiện dựng mới (tính lại, chỉnh tay) phải in lại.
+
 ### 3.4 Niêm phong + cân một kiện
 
 ```
@@ -544,6 +559,7 @@ POST …/packing-plan/parcels/:parcelNo/seal     Role: Packaging, Warehouse, Adm
 ```
 
 - Phải **quét đủ** trước, thiếu → `409 PACKING_PARCEL_NOT_FULLY_SCANNED` (`details.missing`).
+- Phải **in phiếu đơn hàng** trước (3.3b), chưa in → `409 PACKING_SLIP_NOT_PRINTED`.
 - Trừ thùng, vật tư chèn, túi zip của kiện. Hết thùng → **rollback**, `409 PKG_BOX_OUT_OF_STOCK` (đổi thùng bằng mục 4.1). Thiếu vật tư/túi **không chặn** — xem `materialsShortfall`.
 - **Lệch cân** vượt ngưỡng (mặc định 20% so với `estimatedWeightG`) ⇒ kiện thành **`held`**, `isAbnormal: true` → chờ người khác xem (3.6).
 - Kiện cuối cùng niêm phong xong ⇒ `completed: true`, kế hoạch + nhóm sang `packed`. `lazadaPackSync` cho biết kết quả báo "Đã đóng gói" lên Lazada (xem 3.8).

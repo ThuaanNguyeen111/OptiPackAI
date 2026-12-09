@@ -50,6 +50,7 @@ import type {
   ReviewParcelDto,
   ScanItemDto,
   SealParcelDto,
+  SlipsPrintedDto,
   UnpackParcelDto,
   UnscanItemDto,
 } from './dto/packing-session.dto';
@@ -356,6 +357,33 @@ export class PackingSessionService {
     });
   }
 
+  // ------------------------------------------------------------------ phiếu đơn hàng (AOFP-474)
+
+  /**
+   * Ghi nhận đã in phiếu đơn hàng (mỗi đơn có hàng trong kiện 1 tờ) — bước cuối trước khi gập
+   * nắp: đặt phiếu lên trên hàng rồi niêm phong. In lại thì ghi đè lần in mới nhất.
+   */
+  async markSlipsPrinted(groupId: string, dto: SlipsPrintedDto, userId: string): Promise<PackingPlanDocument> {
+    const plan = await this.planService.requireActivePlan(groupId);
+    this.assertSession(plan, 'in phiếu đơn hàng');
+    if (plan.version !== dto.expected_version) throw this.planService.versionConflict(groupId);
+    const data = this.data(plan);
+    const targets =
+      dto.parcel_no !== undefined
+        ? [this.parcelOf(data, dto.parcel_no)]
+        : data.parcels.filter((p) => p.status === 'pending');
+    for (const p of targets) {
+      if (p.status !== 'pending') throw this.parcelWrongStatus(groupId, p, 'in phiếu đơn hàng');
+    }
+    const nos = new Set(targets.map((p) => p.parcel_no));
+    const by = new Types.ObjectId(userId);
+    const now = new Date();
+    return this.save(plan, {
+      parcels: data.parcels.map((p) => (nos.has(p.parcel_no) ? { ...p, slip_printed_at: now, slip_printed_by: by } : p)),
+      ...this.startFields(plan, userId),
+    });
+  }
+
   // ------------------------------------------------------------------ niêm phong + cân
 
   async seal(groupId: string, parcelNo: number, dto: SealParcelDto, userId: string): Promise<SessionResult> {
@@ -561,6 +589,15 @@ export class PackingSessionService {
           { parcelNos: missing },
         );
       }
+    }
+    const noSlip = targets.filter((p) => !p.slip_printed_at).map((p) => p.parcel_no);
+    if (noSlip.length > 0) {
+      throw new AppException(
+        PACKING_ERROR_CODES.SLIP_NOT_PRINTED,
+        `In phiếu đơn hàng của kiện ${noSlip.join(', ')}, đặt lên trên hàng rồi mới niêm phong.`,
+        HttpStatus.CONFLICT,
+        { parcelNos: noSlip },
+      );
     }
     const resolved = await this.resolveBoxChoices(data, targets, choices, userId);
 

@@ -11,10 +11,16 @@ const api = vi.hoisted(() => ({
   getPackingBoxSources: vi.fn(),
   confirmAllParcelItems: vi.fn(),
   unscanParcelItem: vi.fn(),
+  markSlipsPrinted: vi.fn(),
 }))
 vi.mock('../../api/packing-plan.api', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   ...api,
+}))
+const shippingApi = vi.hoisted(() => ({ openShippingDocument: vi.fn() }))
+vi.mock('../../api/shipping.api', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  ...shippingApi,
 }))
 // AOFP-331: panel đọc người đang đăng nhập (người niêm phong không tự xem lại kiện lệch cân).
 vi.mock('../../context/use-auth', () => ({ useAuth: () => ({ session: null }) }))
@@ -37,6 +43,8 @@ function parcel(no: number, status: string, scanned: number, items: number): Pac
     scannedCount: scanned,
     itemCount: items,
     scans: [],
+    // AOFP-474 — test cũ coi như đã in phiếu đơn hàng; test riêng bên dưới cho trường hợp chưa in.
+    slipPrintedAt: '2026-12-09T08:00:00.000Z',
   } as unknown as PackingPlanParcel
 }
 
@@ -77,6 +85,25 @@ afterEach(() => {
 })
 
 describe('PackingSessionPanel', () => {
+  it('AOFP-474 — chưa in phiếu đơn hàng thì không gửi niêm phong; bấm In phiếu → mở PDF của kiện rồi ghi nhận', async () => {
+    const unprinted = { ...parcel(1, 'pending', 1, 1), slipPrintedAt: null } as unknown as PackingPlanParcel
+    shippingApi.openShippingDocument.mockResolvedValue(undefined)
+    api.markSlipsPrinted.mockResolvedValue(planOf([parcel(1, 'pending', 1, 1)], 2))
+    render(<Harness initial={planOf([unprinted])} />)
+
+    fireEvent.change(screen.getByLabelText(/Cân kiện 1/), { target: { value: '0.5' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Niêm phong kiện 1' }))
+    expect(screen.getByRole('alert').textContent).toMatch(/Chưa in phiếu đơn hàng/)
+    expect(api.sealParcel).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'In phiếu đơn hàng' }))
+    await flush()
+    expect(shippingApi.openShippingDocument).toHaveBeenCalledWith('/documents/packing-slip/g1?parcel=1')
+    expect(api.markSlipsPrinted).toHaveBeenCalledWith('g1', 1, 1)
+    expect(screen.getByRole('button', { name: 'In lại phiếu' })).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
   it('AC1 — niêm phong kiện 1 xong, ô cân kiện 2 điền sẵn ước tính; xoá trắng rồi bấm thì báo lỗi, không gửi', async () => {
     api.sealParcel.mockResolvedValue(planOf([parcel(1, 'sealed', 2, 2), parcel(2, 'pending', 1, 1)], 2))
     render(<Harness initial={planOf([parcel(1, 'pending', 2, 2), parcel(2, 'pending', 1, 1)])} />)

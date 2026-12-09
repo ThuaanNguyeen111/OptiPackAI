@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react'
-import { CheckCheck } from 'lucide-react'
+import { CheckCheck, Printer } from 'lucide-react'
 import { ApiError, getApiErrorCode } from '../../lib/api'
 import { useDraft } from '../../lib/draft-store'
 import {
   changeParcelBoxInSession,
   finishPackingSession,
   getPackingBoxSources,
+  markSlipsPrinted,
+  parcelSlipPath,
   reviewParcel,
   confirmAllParcelItems,
   scanParcelItem,
@@ -15,6 +17,8 @@ import {
   unscanParcelItem,
   unsealParcel,
 } from '../../api/packing-plan.api'
+import { openShippingDocument } from '../../api/shipping.api'
+import { parcelSlipLines } from '../../lib/parcel-order-display'
 import { Alert } from '../ui/Alert'
 import { Button } from '../ui/Button'
 import { Radio } from '../ui/Choice'
@@ -41,7 +45,7 @@ import { MailerBadge } from './MailerBadge'
 import { SealPhotoPicker } from './SealPhotoPicker'
 import { boxSelectOption, boxSpecLine, type BoxSpec } from './box-option'
 import { MissingPhotoDialog } from './MissingPhotoDialog'
-import { focusSealField, openPhotoPicker, sealPhotoId, sealWeightId } from '../../lib/seal-focus'
+import { focusSealField, openPhotoPicker, sealPhotoId, sealSlipId, sealWeightId } from '../../lib/seal-focus'
 import { missingPhotoProblem, parseSealWeight, weightProblem } from '../../lib/seal-check'
 import { ParcelItemChecklist } from './ParcelItemChecklist'
 import { AllowedWeightLine, ParcelWeightNote } from './ParcelWeightNote'
@@ -235,11 +239,28 @@ export function PackingSessionPanel({
     )
   }
 
+  /** AOFP-474 — mở PDF phiếu đơn hàng của kiện để in, rồi ghi nhận đã in (BE mới cho niêm phong). */
+  function printSlips(parcelNo: number): void {
+    void run(
+      async () => {
+        await openShippingDocument(parcelSlipPath(groupId, parcelNo))
+        return markSlipsPrinted(groupId, plan.version, parcelNo)
+      },
+      undefined,
+      vi ? `Chưa in được phiếu đơn hàng kiện ${String(parcelNo)}` : `Could not print order slips for parcel ${String(parcelNo)}`,
+    )
+  }
+
   /** Kiểm trước khi gửi: thiếu gì thì chỉ đúng chỗ đó; ảnh không bắt buộc thì hỏi lại. */
-  function trySeal(parcelNo: number, rawWeight: string, photos: string[], missingItems: number): void {
+  function trySeal(parcelNo: number, rawWeight: string, photos: string[], missingItems: number, slipPrinted: boolean): void {
     if (missingItems > 0) {
       setTried((prev) => ({ ...prev, [keyOf(parcelNo)]: true }))
       scanInputRef.current?.focus()
+      return
+    }
+    if (!slipPrinted) {
+      setTried((prev) => ({ ...prev, [keyOf(parcelNo)]: true }))
+      focusSealField(sealSlipId(parcelNo))
       return
     }
     const weight = parseSealWeight(rawWeight)
@@ -364,6 +385,8 @@ export function PackingSessionPanel({
         // Gõ sai thì báo ngay; để trống chỉ báo sau khi đã bấm Niêm phong.
         const weightError = tried[photoKey] || sealWeight.trim() !== '' ? weightProblem(sealWeight, vi) : null
         const photoError = tried[photoKey] && requireSealPhoto && photos.length === 0 ? missingPhotoProblem(vi) : null
+        const slipPrinted = parcel.slipPrintedAt != null
+        const slipLines = parcelSlipLines(parcel, platformOf)
         return (
           <div
             key={parcel.parcelNo}
@@ -494,6 +517,46 @@ export function PackingSessionPanel({
               </div>
             ) : null}
             {working ? (
+              <div id={sealSlipId(parcel.parcelNo)} className="mt-2 rounded-md border border-line px-3 py-2">
+                <p className="text-xs font-semibold text-ink">
+                  {vi ? 'Bước cuối trước khi gập nắp' : 'Last step before closing'}
+                </p>
+                <p className="mt-0.5 text-xs text-ink-muted">
+                  {vi
+                    ? `In ${String(slipLines.length)} tờ phiếu đơn hàng, đặt lên trên hàng, gập nắp rồi niêm phong.`
+                    : `Print ${String(slipLines.length)} order slip(s), lay them on top of the items, close the flaps, then seal.`}
+                </p>
+                <ul className="mt-1 font-mono text-xs text-ink">
+                  {slipLines.map((line, i) => (
+                    <li key={`${String(i)}-${line}`}>{line}</li>
+                  ))}
+                </ul>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant={slipPrinted ? 'secondary' : 'primary'}
+                    icon={<Printer aria-hidden />}
+                    disabled={busy}
+                    onClick={() => printSlips(parcel.parcelNo)}
+                  >
+                    {slipPrinted ? (vi ? 'In lại phiếu' : 'Reprint slips') : vi ? 'In phiếu đơn hàng' : 'Print order slips'}
+                  </Button>
+                  {slipPrinted ? (
+                    <span className="text-xs font-medium text-success">
+                      {vi ? 'Đã in. Đặt phiếu lên trên hàng trước khi gập nắp.' : 'Printed. Lay the slips on top before closing.'}
+                    </span>
+                  ) : null}
+                </div>
+                {tried[photoKey] && !slipPrinted && missingItems === 0 ? (
+                  <p role="alert" className="mt-1 text-xs font-medium text-danger">
+                    {vi
+                      ? 'Chưa in phiếu đơn hàng. In, đặt lên trên hàng rồi mới niêm phong.'
+                      : 'Order slips not printed yet. Print them and lay them on top before sealing.'}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+            {working ? (
               <SealPhotoPicker
                 vi={vi}
                 id={sealPhotoId(parcel.parcelNo)}
@@ -516,7 +579,7 @@ export function PackingSessionPanel({
                   onChange={(event) => setSealWeights((prev) => ({ ...prev, [photoKey]: event.target.value }))}
                   inputMode="decimal"
                 />
-                <Button disabled={busy || uploading} onClick={() => trySeal(parcel.parcelNo, sealWeight, photos, missingItems)}>
+                <Button disabled={busy || uploading} onClick={() => trySeal(parcel.parcelNo, sealWeight, photos, missingItems, slipPrinted)}>
                   {vi ? `Niêm phong kiện ${String(parcel.parcelNo)}` : `Seal parcel ${String(parcel.parcelNo)}`}
                 </Button>
                 {tried[photoKey] && missingItems > 0 ? (

@@ -292,7 +292,7 @@ POST /shipments/batch
 
 | Route | Nội dung | Điều kiện |
 |---|---|---|
-| `GET /documents/packing-slip/:groupId` | Phiếu đóng gói A5, mỗi đơn 1 trang: người nhận, danh sách hàng có ô tích, các kiện/thùng, mã vạch nhóm | Nhóm còn đơn (`DOC_NO_ORDERS`) |
+| `GET /documents/packing-slip/:groupId` | Phiếu đóng gói A5, mỗi đơn 1 trang: tên sàn + mã đơn (mã vạch), người nhận, danh sách hàng có ô tích, các kiện/thùng, mã vạch nhóm. `?parcel=N` (AOFP-474): chỉ đơn trong kiện N — in lúc đóng gói, trước niêm phong | Nhóm còn đơn (`DOC_NO_ORDERS`); kiện không có (`DOC_PARCEL_NOT_FOUND`) |
 | `GET /documents/shipping-label/:groupId` | Nhãn 100×150 mm, **mỗi kiện 1 nhãn** (k/n), Code128 + QR của mã vận đơn, hãng, dịch vụ, ETA, mã chuyến; 🆕 21/10: khối **NGƯỜI GỬI** (tên · SĐT, địa chỉ — B.7.1 bước 4) dưới người nhận | Đã có vận đơn (`DOC_SHIPMENT_NOT_FOUND`) |
 | `GET /documents/manifest/:tripCode` | Bảng kê chuyến A4: mọi vận đơn cùng mã chuyến, tổng kiện/cân/cước, chỗ ký giao nhận | Có vận đơn thuộc chuyến (`DOC_TRIP_NOT_FOUND`) |
 
