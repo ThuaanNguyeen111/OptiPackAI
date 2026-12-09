@@ -259,10 +259,10 @@ export class TikiAdapter implements MarketplaceAdapter {
       seen.add(id);
       ids.push(id);
     };
-    for (const mapping of inv.mappings ?? []) {
-      for (const id of mapping.seller_inventory_ids ?? []) push(id);
+    for (const mapping of inv.mappings) {
+      for (const id of mapping.seller_inventory_ids) push(id);
     }
-    for (const row of inv.seller_inventories ?? []) push(row.id);
+    for (const row of inv.seller_inventories) push(row.id);
     return ids;
   }
 
