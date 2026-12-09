@@ -32,6 +32,9 @@ const AdminMarketplacePage = lazy(() =>
 const AdminOrderDetailPage = lazy(() =>
   import('./pages/AdminOrderDetailPage').then((m) => ({ default: m.AdminOrderDetailPage })),
 )
+const AdminIncidentsPage = lazy(() =>
+  import('./pages/AdminIncidentsPage').then((m) => ({ default: m.AdminIncidentsPage })),
+)
 const AdminOrdersPage = lazy(() =>
   import('./pages/AdminOrdersPage').then((m) => ({ default: m.AdminOrdersPage })),
 )
@@ -177,6 +180,7 @@ function App() {
                   <Route path="roles" element={<AdminRolesPage />} />
                   <Route path="marketplace" element={<AdminMarketplacePage />} />
                   <Route path="orders" element={<AdminOrdersPage />} />
+                  <Route path="incidents" element={<AdminIncidentsPage />} />
                   <Route path="orders/:id" element={<AdminOrderDetailPage />} />
                   <Route path="order-sync" element={<OrderSyncSettingsPage />} />
                   <Route path="ai" element={<Navigate to="/app/admin" replace />} />

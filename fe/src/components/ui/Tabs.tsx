@@ -20,7 +20,7 @@ function TabsList({
       data-variant={variant}
       className={cn(
         'group/tabs flex max-w-full shrink-0 flex-wrap items-center text-ink-muted',
-        variant === 'line' ? 'gap-4 shadow-[inset_0_-1px_0_var(--ui-line)]' : 'w-fit gap-1 rounded-lg bg-surface-alt p-1',
+        variant === 'line' ? 'gap-4 border-b border-frame' : 'w-fit gap-1 rounded-lg border border-frame bg-surface p-1',
         className,
       )}
       {...props}
@@ -52,11 +52,11 @@ function TabsTrigger({
         'inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 text-sm font-medium whitespace-nowrap transition-colors hover:text-ink',
         'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus disabled:pointer-events-none disabled:opacity-50',
         // gạch chân
-        'group-data-[variant=line]/tabs:h-10 group-data-[variant=line]/tabs:border-b-2 group-data-[variant=line]/tabs:border-transparent',
-        'group-data-[variant=line]/tabs:data-[state=active]:border-primary group-data-[variant=line]/tabs:data-[state=active]:text-primary',
+        'group-data-[variant=line]/tabs:-mb-px group-data-[variant=line]/tabs:h-10 group-data-[variant=line]/tabs:border-b-3 group-data-[variant=line]/tabs:border-transparent',
+        'group-data-[variant=line]/tabs:data-[state=active]:border-primary group-data-[variant=line]/tabs:data-[state=active]:font-semibold group-data-[variant=line]/tabs:data-[state=active]:text-ink',
         // phân đoạn
         'group-data-[variant=segmented]/tabs:h-7 group-data-[variant=segmented]/tabs:rounded-md group-data-[variant=segmented]/tabs:px-3',
-        'group-data-[variant=segmented]/tabs:data-[state=active]:bg-surface group-data-[variant=segmented]/tabs:data-[state=active]:text-ink group-data-[variant=segmented]/tabs:data-[state=active]:shadow-sm',
+        'group-data-[variant=segmented]/tabs:data-[state=active]:bg-primary group-data-[variant=segmented]/tabs:data-[state=active]:text-on-primary',
         className,
       )}
       {...props}

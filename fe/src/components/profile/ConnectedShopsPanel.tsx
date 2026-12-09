@@ -1,19 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Store } from 'lucide-react'
-import { listMarketplaceShops } from '../../api/marketplace.api'
+import { listAllMarketplaceShops, type PlatformShop } from '../../api/marketplace.api'
 import { formatApiError } from '../../lib/api'
-import type { ConnectedMarketplaceShop } from '../../types/marketplace-orders'
+import { platformName } from '../../lib/platforms'
 import { Badge } from '../ui/Badge'
 import { LoadingSkeleton } from '../ui/Spinner'
-
-const PLATFORMS = [
-  { id: 'lazada', label: 'Lazada' },
-  { id: 'aurelle', label: 'AURELLE' },
-  { id: 'chophien', label: 'Chợ Phiên' },
-] as const
-
-type ShopRow = ConnectedMarketplaceShop & { platformLabel: string }
 
 function formatDateTime(iso: string | null): string {
   if (!iso) return '—'
@@ -31,20 +23,14 @@ function formatDateTime(iso: string | null): string {
 
 /** Danh sách shop đọc từ BE. Kết nối và ngắt kết nối do Admin làm ở trang Kết nối sàn. */
 export function ConnectedShopsPanel({ isAdmin, vi }: { isAdmin: boolean; vi: boolean }) {
-  const [rows, setRows] = useState<ShopRow[] | null>(null)
+  const [rows, setRows] = useState<PlatformShop[] | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     let cancelled = false
-    void Promise.all(
-      PLATFORMS.map((platform) =>
-        listMarketplaceShops(platform.id).then((shops) =>
-          shops.map((shop) => ({ ...shop, platformLabel: platform.label })),
-        ),
-      ),
-    )
-      .then((lists) => {
-        if (!cancelled) setRows(lists.flat())
+    void listAllMarketplaceShops()
+      .then((shops) => {
+        if (!cancelled) setRows(shops)
       })
       .catch((err: unknown) => {
         if (!cancelled) setError(formatApiError(err))
@@ -95,7 +81,7 @@ export function ConnectedShopsPanel({ isAdmin, vi }: { isAdmin: boolean; vi: boo
         <ul className="space-y-2">
           {rows.map((shop) => (
             <li
-              key={`${shop.platformLabel}-${shop.shopId}`}
+              key={`${shop.platform}-${shop.shopId}`}
               className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line px-3 py-2.5"
             >
               <div className="min-w-0">
@@ -103,7 +89,7 @@ export function ConnectedShopsPanel({ isAdmin, vi }: { isAdmin: boolean; vi: boo
                   {shop.shopName ?? shop.shopId}
                 </p>
                 <p className="text-xs text-ink-subtle">
-                  {shop.platformLabel} · {vi ? 'Đồng bộ gần nhất' : 'Last sync'}{' '}
+                  {platformName(shop.platform)} · {vi ? 'Đồng bộ gần nhất' : 'Last sync'}{' '}
                   {formatDateTime(shop.lastPolledAt)}
                 </p>
               </div>

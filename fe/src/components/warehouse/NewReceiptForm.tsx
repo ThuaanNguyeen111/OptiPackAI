@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, Plus, Trash2, Wand2 } from 'lucide-react'
+import { ArrowLeft, Plus, Trash2 } from 'lucide-react'
 import {
   createStockReceipt,
   getPutawaySuggestion,
@@ -25,6 +25,7 @@ import { ReasonField } from '../ui/ReasonField'
 import { Select } from '../ui/Select'
 import { useConfirm } from '../ui/use-confirm'
 import { ReceiptEvidencePanel } from './ReceiptEvidencePanel'
+import { clearDraft, useDraft } from '../../lib/draft-store'
 import { EMPTY_RECEIPT_EVIDENCE, type ReceiptEvidenceState } from './receipt-evidence'
 import {
   BACKDATE_LIMIT_DAYS,
@@ -133,7 +134,9 @@ export function NewReceiptForm({
   /** Báo trang đang có dữ liệu chưa lưu (để hỏi trước khi đổi kho). */
   onDirtyChange?: (dirty: boolean) => void
 }) {
-  const [evidence, setEvidence] = useState<ReceiptEvidenceState>(EMPTY_RECEIPT_EVIDENCE)
+  // Ảnh phiếu giữ theo kho: đổi trang rồi quay lại vẫn còn, lưu xong mới xoá.
+  const evidenceKey = `receipt-evidence:new-receipt:${warehouseId}`
+  const [evidence, setEvidence] = useDraft<ReceiptEvidenceState>(evidenceKey, EMPTY_RECEIPT_EVIDENCE)
   const [header, setHeader] = useState<ReceiptHeader>(EMPTY_HEADER)
   const [lines, setLines] = useState<ReceiptLine[]>(() => {
     const row = rows.find((r) => r.id === initialRowId)
@@ -173,8 +176,6 @@ export function NewReceiptForm({
     return [...map].map(([value, row]) => ({ value, label: row.sellerSku, hint: row.platform }))
   }, [rows])
 
-  const unusedRows = rows.filter((row) => !lines.some((line) => line.binLocationId === row.binLocationId && line.sellerSku === row.sellerSku))
-
   /** AI đọc xong: điền NCC, số phiếu còn trống và đoán dòng phiếu theo mã hàng. */
   function applyEvidence(next: ReceiptEvidenceState) {
     setEvidence(next)
@@ -202,9 +203,19 @@ export function NewReceiptForm({
     setLines((prev) => autoLinkSlip(prev.map((line) => ({ ...line, slipIndex: null })), scan))
   }
 
-  function addRow(rowId: string) {
-    const row = rows.find((r) => r.id === rowId)
-    if (row) setLines((prev) => autoLinkSlip([...prev, lineFromRow(row)], evidence.scan, lineSku(row)))
+  /** Một nút: có tổng số → chia vào các ô; để trống → thêm các ô mã này đang nằm. */
+  async function addSku() {
+    if (Number(splitTotal) > 0) {
+      await split()
+      return
+    }
+    const mine = rows.filter((r) => lineSku(r) === splitSku && !lines.some((l) => l.binLocationId === r.binLocationId && l.sellerSku === r.sellerSku))
+    if (mine.length === 0) {
+      setSplitNote({ text: t('Mã này chưa nằm ô nào hoặc đã có đủ trong phiếu. Gõ tổng số để hệ thống gợi ý ô.', 'No bin to add. Type a total to get suggestions.'), warn: true })
+      return
+    }
+    setSplitNote(null)
+    setLines((prev) => autoLinkSlip([...prev, ...mine.slice(0, MAX_LINES - prev.length).map(lineFromRow)], evidence.scan, splitSku))
   }
 
   async function split() {
@@ -350,6 +361,7 @@ export function NewReceiptForm({
         )
         return
       }
+      clearDraft(evidenceKey)
       const flags = (receipt.warnings ?? []).map((code) => warningText(code, receipt, vi))
       if (receipt.ocrStatus === 'mismatch') flags.unshift(t('lệch phiếu, đã báo chủ shop', 'flagged as mismatch'))
       onSaved(
@@ -442,41 +454,41 @@ export function NewReceiptForm({
 
         <section className="@container min-w-0 rounded-lg border border-line bg-surface" aria-label={t('Hàng nhập', 'Lines')}>
           <div className="space-y-2 border-b border-line p-3">
-            <Select
-              label={t('Thêm một ô', 'Add a bin')}
-              placeholder={t('Tìm theo mã hàng hoặc mã ô…', 'Search SKU or bin…')}
-              searchable
-              value=""
-              disabled={lines.length >= MAX_LINES}
-              onChange={addRow}
-              options={unusedRows.map((row) => ({
-                value: row.id,
-                label: `${row.sellerSku} · ${row.binLabel}`,
-                hint: `${row.quantityOnHand}/${row.capacity ?? '—'}`,
-              }))}
-            />
+            <p className="text-sm font-semibold text-ink">{t('Thêm hàng vào phiếu', 'Add stock to the receipt')}</p>
             <div className="flex flex-wrap items-end gap-2">
               <Select
-                label={t('Hoặc chia một lô lớn', 'Or split a large lot')}
-                placeholder={t('Chọn mã hàng', 'Pick a SKU')}
+                label={t('Mã hàng', 'SKU')}
+                placeholder={t('Tìm theo mã hàng…', 'Search SKU…')}
                 wrapperClassName="min-w-48 flex-1"
                 searchable
                 value={splitSku}
+                disabled={lines.length >= MAX_LINES}
                 onChange={setSplitSku}
                 options={skuOptions}
               />
               <Input
-                label={t('Tổng số', 'Total')}
-                wrapperClassName="w-28"
+                label={t('Tổng số về (nếu biết)', 'Total (optional)')}
+                wrapperClassName="w-40"
                 type="number"
                 min={1}
                 value={splitTotal}
                 onChange={(e) => setSplitTotal(e.target.value)}
               />
-              <Button variant="secondary" icon={<Wand2 />} loading={splitting} onClick={() => void split()}>
-                {t('Tự chia ô', 'Split into bins')}
+              <Button
+                variant="secondary"
+                icon={<Plus />}
+                loading={splitting}
+                disabled={!splitSku || lines.length >= MAX_LINES}
+                onClick={() => void addSku()}
+              >
+                {t('Thêm', 'Add')}
               </Button>
             </div>
+            <p className="text-xs text-ink-muted">
+              {Number(splitTotal) > 0
+                ? t('Hệ thống sẽ chia số này vào các ô còn chỗ. Bạn vẫn tự đếm và nhập số thật ở từng ô.', 'The total will be split across bins with room; you still count each bin.')
+                : t('Bỏ trống: thêm các ô mã này đang nằm. Gõ tổng số: hệ thống chia vào các ô còn chỗ (kể cả ô trống). Xóa dòng không dùng bằng nút ở cuối dòng.', 'Blank: add the bins this SKU already sits in. With a total: split into bins with room.')}
+            </p>
             {splitNote ? (
               <p
                 role="status"
@@ -490,7 +502,7 @@ export function NewReceiptForm({
           {lines.length === 0 ? (
             <p className="flex items-center justify-center gap-2 px-3 py-10 text-sm text-ink-muted">
               <Plus className="size-4" aria-hidden />
-              {t('Chưa có dòng nào. Thêm ô ở trên.', 'No lines yet. Add a bin above.')}
+              {t('Chưa có dòng nào. Chọn mã hàng ở trên rồi bấm Thêm.', 'No lines yet. Pick a SKU above and press Add.')}
             </p>
           ) : (
             <ul className="divide-y divide-line">

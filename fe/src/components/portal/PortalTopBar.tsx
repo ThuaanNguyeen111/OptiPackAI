@@ -148,7 +148,7 @@ export function PortalTopBar({ breadcrumbs, warehouseControl }: PortalTopBarProp
         : 'SLA · packing approval · warehouse alerts'
 
   return (
-    <header className="relative flex h-14 shrink-0 items-center gap-3 border-b border-line bg-topbar portal-gutter">
+    <header className="relative flex h-14 shrink-0 items-center gap-3 border-b border-frame bg-topbar portal-gutter">
       <Button
         variant="secondary"
         iconOnly
@@ -188,7 +188,7 @@ export function PortalTopBar({ breadcrumbs, warehouseControl }: PortalTopBarProp
             className={cn('h-auto', `relative flex size-9 cursor-pointer items-center justify-center rounded-md border transition-colors focus-visible:outline-2 focus-visible:outline-focus ${
               notifOpen
                 ? 'border-primary bg-primary-soft text-primary'
-                : 'border-line bg-surface text-ink-subtle hover:bg-surface-alt hover:text-ink'
+                : 'border-frame bg-surface text-ink hover:bg-surface-alt'
             }`)}
           >
             <Bell className="h-4 w-4" strokeWidth={1.75} />

@@ -75,6 +75,7 @@ import { formatCurrency, formatDateTime } from '../utils/format'
 import { displayRef } from '../utils/displayRef'
 import { formatKg, formatKgNumber } from '../utils/units'
 import { uploadProofPhotos } from '../api/proof-photos.api'
+import { useDraft } from '../lib/draft-store'
 import { ProofPhotoPicker } from '../components/proof/ProofPhotoPicker'
 import { Alert } from '../components/ui/Alert'
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs'
@@ -340,6 +341,8 @@ function rowGroupId(row: QueueRow): string {
   return row.kind === 'packed' ? row.group.id : row.shipment.orderGroupId
 }
 
+const NO_PROOF_FILES: File[] = []
+
 export function ShippingPage() {
   const { locale } = usePortal()
   const { session } = useAuth()
@@ -376,8 +379,6 @@ export function ShippingPage() {
   const [failReason, setFailReason] = useState<string>('customer_unreachable')
   const [actionNote, setActionNote] = useState('')
   const [resultDialog, setResultDialog] = useState<ResultDialog | null>(null)
-  /** (13/11/2026) Ảnh bằng chứng khi giao thành công / thất bại (chưa tải lên). */
-  const [proofFiles, setProofFiles] = useState<File[]>([])
   const [returnsByGroup, setReturnsByGroup] = useState<
     Record<string, { rmaCode: string; status: string }[]>
   >({})
@@ -544,6 +545,15 @@ export function ShippingPage() {
   const selected = useMemo(
     () => visibleRows.find((row) => row.key === selectedKey) ?? visibleRows[0] ?? null,
     [visibleRows, selectedKey],
+  )
+
+  /**
+   * (13/11/2026) Ảnh bằng chứng khi giao thành công / thất bại (chưa tải lên).
+   * Giữ theo vận đơn + loại thao tác: đổi trang rồi quay lại vẫn còn ảnh đã thêm.
+   */
+  const [proofFiles, setProofFiles] = useDraft<File[]>(
+    `shipping-proof-photos:${selected?.key ?? ''}:${modalMode ?? ''}`,
+    NO_PROOF_FILES,
   )
 
   const packedGroupId = selected?.kind === 'packed' ? selected.group.id : null
@@ -1387,7 +1397,7 @@ export function ShippingPage() {
                         countTone={tone}
                         title={overdue > 0 ? (vi ? `${String(overdue)} vận đơn quá hạn giao` : `${String(overdue)} overdue`) : undefined}
                         className={cn(
-                          'group-data-[variant=segmented]/tabs:px-2 group-data-[variant=segmented]/tabs:data-[state=active]:font-semibold group-data-[variant=segmented]/tabs:data-[state=active]:text-primary',
+                          'group-data-[variant=segmented]/tabs:px-2',
                           count === 0 && 'data-[state=inactive]:opacity-60',
                         )}
                       >

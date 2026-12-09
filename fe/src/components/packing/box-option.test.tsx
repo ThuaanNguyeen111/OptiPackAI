@@ -1,0 +1,40 @@
+import { describe, expect, it } from 'vitest'
+import { boxSelectOption, boxSpecLine, type BoxSpec } from './box-option'
+
+const box = (over: Partial<BoxSpec> = {}): BoxSpec => ({
+  code: 'CTN-001',
+  lengthCm: 35,
+  widthCm: 25,
+  heightCm: 20,
+  qtyNew: 8,
+  qtyReused: 3,
+  ...over,
+})
+
+describe('boxSelectOption', () => {
+  it('ghi kích thước và số thùng còn bên phải mã thùng', () => {
+    expect(boxSelectOption(box(), true)).toEqual({ value: 'CTN-001', label: 'CTN-001', hint: '35 × 25 × 20 cm · còn 11' })
+  })
+
+  it('thùng hết hàng ghi "hết"', () => {
+    expect(boxSelectOption(box({ qtyNew: 0, qtyReused: 0 }), true).hint).toBe('35 × 25 × 20 cm · hết')
+  })
+
+  it('thùng chưa khai kích thước chỉ ghi tồn', () => {
+    expect(boxSelectOption(box({ lengthCm: null }), true).hint).toBe('còn 11')
+  })
+
+  it('giữ nhãn do nơi gọi đặt', () => {
+    expect(boxSelectOption(box(), true, 'Thùng M (CTN-001)').label).toBe('Thùng M (CTN-001)')
+  })
+})
+
+describe('boxSpecLine', () => {
+  it('mô tả đủ kích thước và tồn mới / tái sử dụng', () => {
+    expect(boxSpecLine(box(), true)).toBe('Kích thước 35 × 25 × 20 cm · Còn 11 thùng (mới 8, tái sử dụng 3)')
+  })
+
+  it('chưa chọn thùng thì không có dòng mô tả', () => {
+    expect(boxSpecLine(undefined, true)).toBeUndefined()
+  })
+})

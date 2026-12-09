@@ -36,7 +36,7 @@ import {
 } from '../../api/order-groups.api'
 import { fetchMyProfile } from '../../api/users.api'
 import { getShippingLabelCodes, type ShippingLabelCodes } from '../../api/shipping.api'
-import { platformName } from '../../lib/consolidation-display'
+import { platformName } from '../../lib/platforms'
 import { groupParcelItems } from '../../lib/parcel-item-lines'
 import { ParcelItemChecklist } from './ParcelItemChecklist'
 import {
@@ -62,6 +62,7 @@ import {
   parcelOrderCaption,
   parcelOrderHeading,
 } from '../../lib/parcel-order-display'
+import { boxSelectOption, boxSpecLine } from './box-option'
 import { MailerBadge, MailerNotice } from './MailerBadge'
 import { MoveItemDialog, type MoveItemInput } from './MoveItemDialog'
 import { PlanExplanation } from './PlanExplanation'
@@ -1364,12 +1365,12 @@ export function PackagingWorkbench() {
       {/* Breadcrumb đã ghi "Đóng gói" — tiêu đề chỉ giữ cho trình đọc màn hình. */}
       {/* eslint-disable-next-line no-restricted-syntax -- tiêu đề ẩn cho trình đọc màn hình, trang này không có đầu trang */}
       <h1 className="sr-only">{vi ? 'Đóng gói' : 'Packing'}</h1>
-      <div className="flex items-end gap-3 shadow-[inset_0_-1px_0_var(--ui-line)]">
+      <div className="flex items-end gap-3 border-b border-frame">
         <Tabs value={tab} onValueChange={(next) => {
           setTabBootstrapped(true)
           setTab(next as typeof tab)
         }} className="min-w-0 flex-1 gap-0">
-          <TabsList className="gap-3 shadow-none *:text-xs 2xl:gap-5 2xl:*:text-sm" aria-label={vi ? 'Hàng đợi đóng gói' : 'Packing queues'}>
+          <TabsList className="gap-3 border-b-0 *:text-xs 2xl:gap-5 2xl:*:text-sm" aria-label={vi ? 'Hàng đợi đóng gói' : 'Packing queues'}>
             {queueTabs.map(([key, label, count, viewOnly]) => (
               <TabsTrigger key={key} value={key} count={count}>
                 {viewOnly ? <Eye className="size-3.5 shrink-0" aria-hidden /> : null}
@@ -1472,7 +1473,7 @@ export function PackagingWorkbench() {
                             {vi ? 'Hỏa tốc' : 'Express'}
                           </span>
                         ) : (
-                          <span className="text-xs capitalize text-ink-subtle">{g.platform}</span>
+                          <span className="text-xs text-ink-subtle">{platformName(g.platform)}</span>
                         )}
                       </div>
                       <div className="mt-1.5 flex items-center gap-2 text-xs">
@@ -1504,7 +1505,7 @@ export function PackagingWorkbench() {
                       </div>
                       {g.orderPriority === 'express' ? (
                         <p className="mt-1 text-xs">
-                          <span className="capitalize text-ink-subtle">{g.platform} · </span>
+                          <span className="text-ink-subtle">{platformName(g.platform)} · </span>
                           <ExpressRemain group={g} nowMs={nowMs} vi={vi} />
                         </p>
                       ) : null}
@@ -1577,7 +1578,7 @@ export function PackagingWorkbench() {
                 {group && group.id === selectedId ? (
                   <>
                     <span>
-                      <span className="capitalize">{group.platform}</span>{' '}
+                      {platformName(group.platform)}{' '}
                       <span className="font-mono">
                         {displayRef(group.groupCode)}
                       </span>
@@ -1896,7 +1897,7 @@ export function PackagingWorkbench() {
                         <PackingSessionPanel
                           groupId={group.id}
                           plan={plan}
-                          boxes={boxStock.map((row) => ({ code: row.code, name: row.name }))}
+                          boxes={boxStock}
                           vi={vi}
                           requireSealPhoto={requireSealPhoto}
                           requireScan={requireScan}
@@ -1954,8 +1955,8 @@ export function PackagingWorkbench() {
                   </div>
                   <p className="mt-2 text-xs text-warning">
                     {vi
-                      ? 'Đơn AURELLE thiếu hàng sẽ được báo giao thiếu (short_shipped) về website.'
-                      : 'Short AURELLE orders are reported as short_shipped to the website.'}
+                      ? 'Đơn mua trên website của shop bị thiếu hàng sẽ được báo giao thiếu cho khách.'
+                      : 'Customers are told about short deliveries on storefront orders.'}
                   </p>
                 </div>
               ) : null}
@@ -2387,9 +2388,9 @@ export function PackagingWorkbench() {
               </Suspense>
             ) : null}
             {plan && plan.parcels.length > 0 ? (
-              <div className="mt-2.5 mb-2 flex shrink-0 items-center gap-2 shadow-[inset_0_-1px_0_var(--ui-line)]">
+              <div className="mt-2.5 mb-2 flex shrink-0 items-center gap-2 border-b border-frame">
                 <Tabs value={asideTab} onValueChange={(next) => setAsideTab(next as typeof asideTab)} className="min-w-0 flex-1 gap-0">
-                  <TabsList className="shadow-none">
+                  <TabsList className="border-b-0">
                     <TabsTrigger value="guide">{vi ? 'Hướng dẫn' : 'Guide'}</TabsTrigger>
                     {hasLayers(guideParcel) ? (
                       <TabsTrigger value="layers">{vi ? 'Theo lớp' : 'Layers'}</TabsTrigger>
@@ -2594,7 +2595,8 @@ export function PackagingWorkbench() {
                   placeholder={vi ? 'Chọn thùng' : 'Choose a box'}
                   value={boxCode}
                   onChange={setBoxCode}
-                  options={boxStock.map((row) => ({ value: row.code, label: `${row.name} (${row.code})` }))}
+                  hint={boxSpecLine(boxStock.find((row) => row.code === boxCode), vi)}
+                  options={boxStock.map((row) => boxSelectOption(row, vi, `${row.name} (${row.code})`))}
                 />
           <Select
                   label={vi ? 'Lý do điều chỉnh' : 'Adjustment reason'}

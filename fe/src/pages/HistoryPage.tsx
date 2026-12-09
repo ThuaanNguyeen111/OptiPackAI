@@ -16,6 +16,7 @@ import { fetchUsers } from '../api/users.api'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
 import { PageHeader } from '../components/ui/PageHeader'
 import { Button } from '../components/ui/Button'
+import { EmptyState } from '../components/ui/EmptyState'
 import { Input } from '../components/ui/Input'
 import { QueuePaginationBar } from '../components/ui/QueuePaginationBar'
 import { useAuth } from '../context/use-auth'
@@ -358,23 +359,21 @@ export function HistoryPage({
                   <Spinner size="md" className="text-ink-muted" />
                 </div>
               ) : items.length === 0 ? (
-                <p className="text-sm text-ink-subtle">
-                  {vi ? 'Không có thao tác trong khoảng lọc.' : 'No activity in this filter.'}
-                </p>
+                <EmptyState title={vi ? 'Không có thao tác trong khoảng lọc' : 'No activity in this filter'} />
               ) : (
-                <div className="space-y-4">
+                <div className="space-y-6">
                   {groupHistoryByDay(items).map((day) => (
                     <section key={day.key}>
-                      <h2 className="mb-2 text-xs font-semibold tracking-wide text-ink-muted uppercase">
+                      <h2 className="mb-2 text-base font-bold text-ink">
                         {historyDayHeading(day.headingIso, vi)}
                       </h2>
-                      <ul className="space-y-2">
+                      <ul className="divide-y divide-line overflow-hidden rounded-lg border-[1.5px] border-frame bg-surface">
                   {day.items.map((item) => {
                     const expanded = selectedItemId === item.id
                     return (
                     <li
                       key={item.id}
-                      className="rounded-lg border border-line bg-surface px-3 py-2 text-sm"
+                      className="px-4 py-2.5 text-sm"
                     >
                       <Button
                         variant="ghost"
@@ -384,7 +383,7 @@ export function HistoryPage({
                           )
                         }
                         aria-expanded={expanded}
-                        className="h-auto justify-start whitespace-normal font-normal w-full text-left block"
+                        className="-mx-2 block h-auto w-[calc(100%+1rem)] justify-start px-2 py-1 text-left font-normal whitespace-normal"
                       >
                         <p className="font-medium text-ink">{hideActivityIds(item.summary) || (vi ? 'Thao tác đã ghi nhận' : 'Activity recorded')}</p>
                         <p className="text-xs text-ink-muted">
@@ -407,7 +406,7 @@ export function HistoryPage({
                             setTimelineCode('')
                             setTab('timeline')
                           }}
-                          className="text-xs text-primary"
+                          className="text-xs font-semibold text-primary hover:underline"
                         >
                           {vi ? 'Xem cả đơn' : 'View whole order'}
                         </Link>
@@ -488,11 +487,11 @@ export function HistoryPage({
                       : 'Enter a group code or choose View whole order from the activity list.'}
                 </p>
               ) : (
-                <ol className="space-y-2">
+                <ol className="divide-y divide-line overflow-hidden rounded-lg border-[1.5px] border-frame bg-surface">
                   {timelineItems.map((item) => (
                     <li
                       key={item.id}
-                      className="rounded-lg border border-line bg-surface px-3 py-2 text-sm"
+                      className="px-4 py-2.5 text-sm"
                     >
                       <p className="font-medium text-ink">{hideActivityIds(item.summary) || (vi ? 'Thao tác đã ghi nhận' : 'Activity recorded')}</p>
                       <p className="text-xs text-ink-muted">

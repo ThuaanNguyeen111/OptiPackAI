@@ -37,6 +37,8 @@ export class ActivityLog {
   @Prop({ type: [String], default: [] }) skus!: string[];
   @Prop({ type: Number, default: null }) quantity!: number | null;
   @Prop({ type: String, default: null }) note!: string | null;
+  /** Ảnh bằng chứng (link Cloudinary từ POST /proof-photos), VD ảnh món hỏng. */
+  @Prop({ type: [String], default: [] }) photo_urls!: string[];
 }
 
 export type ActivityLogDocument = HydratedDocument<ActivityLog>;

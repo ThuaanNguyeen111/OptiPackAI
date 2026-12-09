@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { ProductCard } from '@/components/product/product-card'
+import { siteConfig } from '@/lib/site-config'
 import { normalizeText, priceRange, totalAvailable } from '@optipack/storefront-core/product-pricing'
 import type { Category, Product } from '@optipack/storefront-core/types'
 
@@ -112,7 +113,7 @@ export function ShopCatalog({
   return (
     <>
       <div className="page-title shop-heading">
-        <span className="eyebrow">AURELLE collection</span>
+        <span className="eyebrow">{siteConfig.name} collection</span>
         <h1>{title}</h1>
       </div>
 

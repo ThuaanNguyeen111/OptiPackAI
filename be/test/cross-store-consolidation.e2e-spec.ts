@@ -6,6 +6,7 @@ import { AppModule } from '../src/app.module';
 import { MarketplacePlatform } from '../src/modules/marketplace-integration/enums/platform.enum';
 import { OrderStatus } from '../src/modules/orders/enums/order-status.enum';
 import type { MappedOrderFields } from '../src/modules/orders/mappers/lazada-order.mapper';
+import { OrderGroupsService } from '../src/modules/order-groups/order-groups.service';
 import { OrdersService } from '../src/modules/orders/orders.service';
 
 /**
@@ -94,6 +95,32 @@ describe('Gộp đơn AURELLE + Chợ Phiên (e2e, AOFP-393)', () => {
     expect(await groupOf(b.order._id)).toBe(await groupOf(a.order._id));
     const group = await db.collection('order_groups').findOne({ _id: new Types.ObjectId(await groupOf(a.order._id)) });
     expect(group?.order_count).toBe(2);
+  });
+
+  it('người bán hủy cả nhóm: thiếu đơn chưa thấy thì từ chối, đủ thì hủy hết và báo từng website', async () => {
+    await mapSku(MarketplacePlatform.AURELLE, AURELLE_SHOP, SKU, 'AOTHUN-001-BE-S');
+    await mapSku(MarketplacePlatform.CHOPHIEN, CHOPHIEN_SHOP, SKU, 'AOTHUN-001-BE-S');
+    const a = await orders.ingestMappedOrder(MarketplacePlatform.AURELLE, AURELLE_SHOP, new Types.ObjectId(), mappedOrder('710000004', SKU));
+    const b = await orders.ingestMappedOrder(MarketplacePlatform.CHOPHIEN, CHOPHIEN_SHOP, new Types.ObjectId(), mappedOrder('720000004', SKU));
+    const groupId = await groupOf(a.order._id);
+    const ids = [String(a.order._id), String(b.order._id)];
+    const groups = app.get(OrderGroupsService);
+    const statuses = async (): Promise<unknown[]> =>
+      (await db.collection('orders').find({ consolidated_group_id: new Types.ObjectId(groupId) }).toArray()).map((o) => o.status as unknown);
+
+    // Người bán mới thấy 1 đơn, nhóm đã có 2 → không hủy đơn nào.
+    await expect(groups.sellerCancelGroup(groupId, ids.slice(0, 1), 'Hết hàng')).rejects.toMatchObject({ status: 409 });
+    expect(await statuses()).toEqual([OrderStatus.PENDING, OrderStatus.PENDING]);
+
+    await groups.sellerCancelGroup(groupId, ids, 'Hết hàng');
+    expect(await statuses()).toEqual([OrderStatus.CANCELED, OrderStatus.CANCELED]);
+    const group = await db.collection('order_groups').findOne({ _id: new Types.ObjectId(groupId) });
+    expect(group?.fulfillment_status).toBe('canceled');
+    const pushed = await db.model('MarketplaceStatusOutbox').find({ status: 'canceled_by_seller', reason: 'Hết hàng' }).lean<{ order_id: unknown }[]>();
+    expect(pushed.map((row) => String(row.order_id)).sort()).toEqual([...ids].sort());
+
+    // Hủy rồi thì gọi lại bị từ chối, không báo website lần nữa.
+    await expect(groups.sellerCancelGroup(groupId, ids, 'Hết hàng')).rejects.toMatchObject({ status: 409 });
   });
 
   it('SKU Chợ Phiên chưa nối SKU nội bộ → không gộp (tồn/hồ sơ sẽ tra sai shop)', async () => {

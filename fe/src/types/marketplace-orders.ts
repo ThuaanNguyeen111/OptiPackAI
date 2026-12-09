@@ -1,8 +1,6 @@
 import { UserRole, type UserRole as Role } from './auth'
+import { isStorefrontPlatform } from '../lib/platforms'
 import { displayRef } from '../utils/displayRef'
-
-export const MARKETPLACE_PLATFORMS = ['lazada'] as const
-export type MarketplacePlatform = (typeof MARKETPLACE_PLATFORMS)[number]
 
 /** Khớp đủ 19 giá trị Lazada trên BE `OrderStatus` — không đổi logic BE. */
 export const ORDER_STATUSES = [
@@ -143,15 +141,20 @@ export const SELLER_CANCEL_STATUSES = [
   'toship',
 ] as const
 
+/** Trạng thái còn hủy được từ phía người bán (khớp `UNFULFILLED_ORDER_STATUSES` ở BE). */
+export function isSellerCancelStatus(status: string): boolean {
+  return (SELLER_CANCEL_STATUSES as readonly string[]).includes(status)
+}
+
 export function canSellerCancelOrder(
   order: Pick<MarketplaceOrderDetail, 'platform' | 'status' | 'origin' | 'sellerCanceled'>,
   role: Role | null | undefined,
 ): boolean {
   if (role !== UserRole.ADMIN && role !== UserRole.STORE_OWNER) return false
-  if (order.platform !== 'aurelle' && order.platform !== 'chophien') return false
+  if (!isStorefrontPlatform(order.platform)) return false
   if (order.origin === 'replacement') return false
   if (order.sellerCanceled) return false
-  return (SELLER_CANCEL_STATUSES as readonly string[]).includes(order.status)
+  return isSellerCancelStatus(order.status)
 }
 
 export type ListOrdersResponse = {
@@ -219,7 +222,7 @@ export const MARKETPLACE_ORDERS_ERROR_MESSAGES: Record<string, string> = {
   MKT_SHOP_NOT_CONNECTED:
     'Shop chưa được kết nối hoặc đã bị ngắt. Hãy kết nối shop trước.',
   MKT_TOKEN_EXCHANGE_FAILED:
-    'Không lấy được quyền truy cập từ sàn. Hãy kết nối lại shop; với Tiki và AURELLE, nhờ backend kiểm tra App ID/Secret.',
+    'Không lấy được quyền truy cập từ sàn. Hãy kết nối lại shop; với sàn kết nối bằng App ID/Secret, nhờ Admin kiểm tra lại cặp khóa đó.',
   MKT_TOKEN_REFRESH_FAILED:
     'Phiên kết nối shop đã hết hạn. Admin cần kết nối lại shop từ đầu.',
   MKT_TOKEN_DECRYPT_FAILED:

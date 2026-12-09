@@ -2,6 +2,7 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { formatVnd, priceRange, totalAvailable } from '@optipack/storefront-core/product-pricing'
 import type { Product } from '@optipack/storefront-core/types'
+import { siteConfig } from '@/lib/site-config'
 
 export function pickRelated(catalog: Product[], current: Product, limit = 4): Product[] {
   const others = catalog.filter((item) => item.id !== current.id && item.slug !== current.slug && item.status !== 'hidden' && item.status !== 'draft')
@@ -28,7 +29,7 @@ export function RelatedProducts({ products }: { products: Product[] }) {
                   <Image src={product.thumbnailUrl} alt="" fill sizes="72px" />
                 </span>
                 <span className="related-copy">
-                  <small>{product.categoryName ?? 'Chợ Phiên'}</small>
+                  <small>{product.categoryName ?? siteConfig.name}</small>
                   <strong>{product.name}</strong>
                   <em>{soldOut ? 'Hết hàng' : price}</em>
                 </span>

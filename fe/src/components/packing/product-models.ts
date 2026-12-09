@@ -10,14 +10,6 @@
 import type { PackingItemProfile } from '../../types/packing-plan'
 import type { PrimitiveSpec } from './scene/primitives'
 
-/** Thùng seed (`CTN-*`). Mã khác → vẽ thùng bằng code theo `innerMm`. */
-export const BOX_MODELS: Record<string, string> = {
-  'CTN-003': '/models/sampleS.glb', // AOFP-346: mã cũ BOX-S
-  'CTN-009': '/models/sampleM.glb', // BOX-M
-  'CTN-011': '/models/sampleL.glb', // BOX-L
-  'CTN-010': '/models/sampleLT.glb', // BOX-LT
-}
-
 /**
  * garment: hàng mềm, có clip gấp áo + cho vào túi zip; kéo giãn từng trục cho khít khối.
  * rigid: hàng cứng (hộp giày, túi xách), thu phóng đều, không méo.
@@ -32,12 +24,14 @@ export type ItemModel = {
   path: string
   kind: ItemModelKind
   prepStep?: 'bagPrep' | 'shoeBox' | 'caseIn'
-  /** AOFP-352 — dựng bằng code thay cho file GLB. */
+  /** AOFP-352 — hình đại diện, dựng bằng code thay cho file GLB. */
   primitive?: PrimitiveSpec
-  /** AOFP-352 — giãn từng trục theo placement.orientation (mô hình riêng / hình cơ bản). */
+  /** AOFP-352 — giãn từng trục theo placement.orientation (mô hình riêng / hình đại diện). */
   stretch?: boolean
   /** Đợt 2 — file áo trải phẳng, bước gập dựng bằng shader (nhãn "Bước gập tự tạo"). */
   autoFold?: boolean
+  /** Mô hình chung theo loại: gấp xong vẽ thành khối, màu theo bảng màu. Mô hình riêng của SKU giữ nguyên. */
+  byCategory?: boolean
 }
 
 export const ITEM_MODELS: Record<string, ItemModel> = {
@@ -91,25 +85,25 @@ export const GARMENT_HIDDEN_NODES = new Set([
 /** Túi zip — chỉ hiện khi hồ sơ SKU có `zipBagCode`. */
 export const ZIPBAG_ROOT_NODE = 'zipbag_bottom'
 
-/** Màu khối cho loại hàng không có file (dép, phụ kiện, khác) hoặc file lỗi. */
+/** Màu món theo loại hàng, cùng bảng màu với hình thùng hàng ở trang giới thiệu. */
 /* eslint-disable no-restricted-syntax -- màu vật liệu của cảnh 3D, không theo giao diện sáng / tối */
 const CATEGORY_COLORS: Record<string, string> = {
-  shirt: '#60a5fa',
-  t_shirt: '#93c5fd',
-  trousers: '#6366f1',
-  shorts: '#a78bfa',
-  dress: '#f472b6',
-  jacket: '#64748b',
-  bag: '#b45309',
-  shoes: '#d97706',
-  sandals: '#c08457',
-  accessory: '#8b5cf6',
-  other: '#94a3b8',
+  shirt: '#f1e3c6',
+  t_shirt: '#f4f7f5',
+  trousers: '#5d7f9e',
+  shorts: '#d9b04c',
+  dress: '#c8604a',
+  jacket: '#3f7a70',
+  bag: '#a9714b',
+  shoes: '#e2b07a',
+  sandals: '#c79a6b',
+  accessory: '#8f86a8',
+  other: '#a9b8b3',
 }
 
 export function itemModelFor(category: string | null | undefined): ItemModel | null {
-  if (!category) return null
-  return ITEM_MODELS[category] ?? null
+  const model = category ? ITEM_MODELS[category] : undefined
+  return model ? { ...model, byCategory: true } : null
 }
 
 /**
@@ -124,20 +118,16 @@ export function resolveItemModel(profile: Pick<PackingItemProfile, 'productCateg
     return snap.primitive ? { path: '', kind: 'rigid', primitive: snap.primitive, stretch: true } : null
   }
   if (!snap.url) return byCategory
-  if (snap.source === 'category') return { kind: snap.kind, prepStep: byCategory?.prepStep, path: snap.url }
+  if (snap.source === 'category') return { kind: snap.kind, prepStep: byCategory?.prepStep, path: snap.url, byCategory: true }
   if (snap.auto_fold) return { path: snap.url, kind: 'garment', autoFold: true }
   return { path: snap.url, kind: snap.kind, stretch: snap.kind === 'rigid' }
 }
 
-export function boxModelFor(code: string): string | null {
-  return BOX_MODELS[code] ?? CARTON_FRAME
-}
-
-/** Khung thùng chung (FEFCO 0201, có 4 nắp gập): mọi mã thùng không có file riêng dùng khung này, co theo kích thước ngoài. */
+/** File khung thùng ở thư viện mô hình (FEFCO 0201). Hướng dẫn 3D tự vẽ thùng bằng scene/DrawnCarton. */
 export const CARTON_FRAME = '/models/sampleM.glb'
 
 export function categoryColor(category: string | null | undefined): string {
-  return (category ? CATEGORY_COLORS[category] : undefined) ?? '#94a3b8'
+  return (category ? CATEGORY_COLORS[category] : undefined) ?? '#a9b8b3'
 }
 /* eslint-enable no-restricted-syntax */
 

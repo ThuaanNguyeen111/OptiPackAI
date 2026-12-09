@@ -114,51 +114,102 @@ const move = (x, y, z) => new THREE.Matrix4().makeTranslation(x, y, z)
 const scale = (x, y, z) => new THREE.Matrix4().makeScale(x, y, z)
 
 // ---------------------------------------------------------------------------
-// Mũ lưỡi trai: chóp nửa cầu 6 múi + lưỡi trai cong + nút đỉnh.
+// Mũ lưỡi trai: thân 6 múi có đường may, lỗ thoáng, khe hở + quai sau; lưỡi trai cong có đường chỉ.
 // ---------------------------------------------------------------------------
+/** Lưới từ hàm (i, k) → điểm. `wrapI` / `wrapK`: nối cột / hàng cuối về đầu. */
+function grid(cols, rows, point, { wrapI = false, wrapK = false } = {}) {
+  const position = []
+  const index = []
+  for (let i = 0; i < cols; i++) for (let k = 0; k < rows; k++) position.push(...point(i, k).toArray())
+  for (let i = 0; i < (wrapI ? cols : cols - 1); i++)
+    for (let k = 0; k < (wrapK ? rows : rows - 1); k++) {
+      const [a, b] = [i * rows, ((i + 1) % cols) * rows]
+      const next = (k + 1) % rows
+      index.push(a + k, a + next, b + k, a + next, b + next, b + k)
+    }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3))
+  g.setIndex(index)
+  return g
+}
+
+/** Đường chỉ: ống mảnh chạy theo hàm u ∈ [0, 1] → điểm. */
+function thread(point, radius = 0.0009, steps = 32) {
+  const pts = Array.from({ length: steps + 1 }, (_, i) => point(i / steps))
+  const g = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), steps, radius, 5)
+  g.deleteAttribute('uv')
+  g.deleteAttribute('normal')
+  return g
+}
+
 function cap() {
-  const r = 0.095
-  const crown = new THREE.SphereGeometry(r, 64, 24, 0, Math.PI * 2, 0, Math.PI / 2)
-  M(crown, scale(1, 0.92, 1.12))
-  // Đường may 6 múi: gân mảnh chạy từ đỉnh xuống.
-  const seams = []
+  const [rx, rz, height] = [0.092, 0.102, 0.118]
+  const SQUARE = 0.78 // < 1: thành mũ đứng hơn nửa cầu
+  /** Điểm trên thân: theta 0 = trước (+z), phi 0 = chân, PI / 2 = đỉnh. */
+  const onCrown = (theta, phi, out = 1) => {
+    const w = Math.max(0, Math.cos(phi)) ** SQUARE * out
+    return new THREE.Vector3(rx * w * Math.sin(theta), height * Math.sin(phi) ** SQUARE * out, rz * w * Math.cos(theta))
+  }
+  const phiAt = (y) => Math.asin((y / height) ** (1 / SQUARE))
+  // Khe hở hình vòm phía sau.
+  const hemPhi = (theta) => {
+    const d = (theta - Math.PI) / 0.46
+    return Math.abs(d) < 1 ? phiAt(0.042 * Math.sqrt(1 - d * d)) : 0
+  }
+  const crown = grid(
+    144,
+    25,
+    (i, k) => {
+      const theta = (i / 144) * Math.PI * 2
+      const from = hemPhi(theta)
+      return onCrown(theta, from + (k / 24) * (Math.PI / 2 - from))
+    },
+    { wrapI: true },
+  )
+  const stitches = []
   for (let i = 0; i < 6; i++) {
-    const s = new THREE.TorusGeometry(r * 1.005, 0.0012, 4, 48, Math.PI / 2)
-    M(s, rotZ(0))
-    M(s, rotY((i * Math.PI) / 3))
-    M(s, scale(1, 0.92, 1.12))
-    seams.push(s)
+    const theta = (i * Math.PI) / 3
+    const from = hemPhi(theta)
+    stitches.push(thread((u) => onCrown(theta, from + u * (Math.PI / 2 - from), 1.003)))
+    // Lỗ thoáng giữa mỗi múi.
+    const [a, phi] = [theta + Math.PI / 6, phiAt(0.088)]
+    const at = onCrown(a, phi, 1.002)
+    const du = onCrown(a + 0.01, phi).sub(onCrown(a - 0.01, phi))
+    const dv = onCrown(a, phi + 0.01).sub(onCrown(a, phi - 0.01))
+    const eyelet = new THREE.TorusGeometry(0.0034, 0.0011, 6, 16)
+    eyelet.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), du.cross(dv).normalize()))
+    eyelet.translate(at.x, at.y, at.z)
+    eyelet.deleteAttribute('uv')
+    eyelet.deleteAttribute('normal')
+    stitches.push(eyelet)
   }
-  // Lưỡi trai: hình lưỡi liềm phía trước (+z), cong xuống nhẹ.
-  const shape = new THREE.Shape()
-  const n = 40
-  for (let i = 0; i <= n; i++) {
-    const a = -Math.PI / 2 + (i / n) * Math.PI
-    const x = r * 0.98 * Math.sin(a)
-    const z = r * 1.12 * 0.92 * Math.cos(a)
-    if (i === 0) shape.moveTo(x, z)
-    else shape.lineTo(x, z)
+  // Lưỡi trai: mép trong bám chân thân, càng ra ngoài càng cong xuống; hai góc khép về thân.
+  const onBrim = (t, v, lift = 0) => {
+    const a = t * 1.31
+    const taper = Math.sqrt(Math.max(0, 1 - t * t))
+    const x = rx * 0.985 * Math.sin(a) * (1 + 0.06 * v)
+    return new THREE.Vector3(x, 0.004 - v * taper * (0.004 + 1.8 * x * x) + lift, rz * 0.985 * Math.cos(a) + v * taper * 0.072)
   }
-  for (let i = n; i >= 0; i--) {
-    const a = -Math.PI / 2 + (i / n) * Math.PI
-    shape.lineTo(r * 1.02 * Math.sin(a), r * 1.12 * 0.92 * Math.cos(a) + 0.08 * Math.cos(a) ** 0.35)
-  }
-  const brim = new THREE.ExtrudeGeometry(shape, { depth: 0.004, bevelEnabled: true, bevelSize: 0.002, bevelThickness: 0.001, bevelSegments: 2, curveSegments: 8 })
-  M(brim, rotX(Math.PI / 2))
-  // Cong: hạ hai mép, hạ đầu lưỡi.
-  const p = brim.attributes.position
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i)
-    const z = p.getZ(i)
-    p.setY(i, p.getY(i) + 0.006 - 120 * x * x * 0.03 - Math.max(0, z - r) * 0.18)
-  }
-  const button = new THREE.SphereGeometry(0.008, 16, 8)
+  const along = 10
+  const ring = 2 * (along + 1)
+  const brim = grid(
+    49,
+    ring,
+    (i, k) => (k <= along ? onBrim(i / 24 - 1, k / along) : onBrim(i / 24 - 1, (ring - 1 - k) / along, -0.003)),
+    { wrapK: true },
+  )
+  for (const v of [0.4, 0.64, 0.88]) stitches.push(thread((u) => onBrim((u * 2 - 1) * 0.95, v, 0.0005), 0.0007, 48))
+  // Quai sau vắt ngang khe hở.
+  const strap = grid(25, 2, (i, k) => onCrown(Math.PI + (i / 24 - 0.5) * 1.02, phiAt(0.003 + k * 0.013), 1.006))
+  const button = new THREE.SphereGeometry(0.0075, 16, 8)
   M(button, scale(1, 0.55, 1))
-  M(button, move(0, r * 0.92, 0))
+  M(button, move(0, height, 0))
   return grounded([
-    { name: 'cap_crown', geometry: mergeGeometries([crown.toNonIndexed(), ...seams.map((s) => s.toNonIndexed())]), color: '#1e3a5f' },
-    { name: 'cap_brim', geometry: brim, color: '#1b3354' },
-    { name: 'cap_button', geometry: button, color: '#1e3a5f' },
+    { name: 'cap_crown', geometry: crown, color: '#c8604a' },
+    { name: 'cap_brim', geometry: brim, color: '#b14f3b' },
+    { name: 'cap_stitch', geometry: mergeGeometries(stitches), color: '#f1e3c6' },
+    { name: 'cap_strap', geometry: strap, color: '#97402e' },
+    { name: 'cap_button', geometry: button, color: '#f1e3c6' },
   ])
 }
 

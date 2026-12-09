@@ -74,6 +74,7 @@ import { ReceiptFlags } from '../components/warehouse/ReceiptFlags'
 import { ReplenishmentPanel } from '../components/warehouse/ReplenishmentPanel'
 import { useAuth } from '../context/use-auth'
 import { UserRole } from '../types/auth'
+import { platformName } from '../lib/platforms'
 
 type BinView = 'location' | 'sku'
 type LocationFilter = 'all' | BinOccupancy
@@ -688,7 +689,7 @@ export function WarehouseInventoryPage() {
                             <TableCell>
                               <p className="font-medium text-ink">{row.sellerSku}</p>
                               <p className="text-xs text-ink-muted">
-                                {row.platform} · {row.shopId}
+                                {platformName(row.platform)} · {row.shopId}
                                 {row.masterSku ? ` · ${row.masterSku}` : ''}
                               </p>
                             </TableCell>

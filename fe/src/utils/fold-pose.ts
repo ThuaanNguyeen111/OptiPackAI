@@ -82,3 +82,20 @@ export function sideFoldAxis(size: Vec3, totalHalfFolds: number): 0 | 2 {
   const f = unfolded(size, totalHalfFolds)
   return size[0] * f[0] <= size[2] * f[2] ? 0 : 2
 }
+
+/** Phần cuối của bước tạo dáng cuối cùng, mô hình mờ dần sang khối vẽ. */
+const DRAWN_FROM = 0.86
+
+/**
+ * Độ hiện (0–1) của khối vẽ thay cho mô hình khi xem bước `index`; `progress` là tiến độ thẳng 0–1 của bước.
+ * Mô hình diễn thao tác (gấp, túi zip, đóng hộp); xong thao tác cuối thì món là khối vẽ cho tới hết.
+ */
+export function drawnAt(steps: PackStep[], index: number, item: number, progress: number): number {
+  const role = itemRole(steps, index, item)
+  if (role === 'hidden') return 0
+  if (role !== 'staged') return 1
+  const shaping = steps.map((s) => s.item === item && s.kind !== 'place' && s.kind !== 'wrap' && s.kind !== 'tape')
+  const last = shaping.lastIndexOf(true)
+  if (index !== last) return index > last ? 1 : 0
+  return Math.min(1, Math.max(0, (progress - DRAWN_FROM) / (1 - DRAWN_FROM)))
+}

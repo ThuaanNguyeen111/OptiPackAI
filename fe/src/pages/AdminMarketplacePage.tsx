@@ -8,6 +8,7 @@ import { PortalTopBar } from '../components/portal/PortalTopBar'
 import { PageHeader } from '../components/ui/PageHeader'
 import { useLazadaConnection } from '../hooks/useLazadaConnection'
 import { usePortal } from '../context/use-portal'
+import { MARKETPLACE_PLATFORMS } from '../lib/platforms'
 
 export function AdminMarketplacePage() {
   const { locale } = usePortal()
@@ -42,17 +43,11 @@ export function AdminMarketplacePage() {
             <LazadaConnectPanel api={connection} locale={locale} />
           </section>
 
-          <section className="rounded-lg border border-line bg-surface p-4">
-            <DirectConnectPanel locale={locale} platform="aurelle" />
-          </section>
-
-          <section className="rounded-lg border border-line bg-surface p-4">
-            <DirectConnectPanel locale={locale} platform="chophien" />
-          </section>
-
-          <section className="rounded-lg border border-line bg-surface p-4">
-            <DirectConnectPanel locale={locale} platform="tiki" />
-          </section>
+          {MARKETPLACE_PLATFORMS.filter((platform) => platform !== 'lazada').map((platform) => (
+            <section key={platform} className="rounded-lg border border-line bg-surface p-4">
+              <DirectConnectPanel locale={locale} platform={platform} />
+            </section>
+          ))}
 
           <section className="rounded-lg border border-line bg-surface p-4">
             <PushStockPanel vi={vi} />

@@ -27,9 +27,10 @@ activate Svc
 Svc -> RR : findOne(id)
 RR --> Svc : returnRequest
 Svc -> RR : update(status = received)
-opt return covers the whole order group
+opt exchange request covers the whole order group
   Svc -> OG : update(fulfillmentStatus = returned)
 end
+note over RR, OG : Return/refund: the group is already returned at approval (Figure 32).
 Svc --> Ctrl : returnRequest
 deactivate Svc
 Ctrl --> UI : 200 OK
@@ -56,9 +57,6 @@ else else
   end
   note over Svc, PM : Quarantine lines are saved as pending; no stock change.
   Svc -> RR : update(status = closed, inspection)
-  opt whole-group return
-    Svc -> OG : update(fulfillmentStatus = returned)
-  end
   opt exchange
     Svc -> Svc : createReplacement(returnRequest)
   end

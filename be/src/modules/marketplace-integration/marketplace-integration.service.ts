@@ -11,7 +11,7 @@ import {
   MarketplaceOauthState,
   MarketplaceOauthStateDocument,
 } from './schemas/marketplace-oauth-state.schema';
-import { MarketplacePlatform } from './enums/platform.enum';
+import { MarketplacePlatform, PLATFORM_LABELS } from './enums/platform.enum';
 import {
   MARKETPLACE_ADAPTERS,
   MarketplaceAdapter,
@@ -82,7 +82,7 @@ export class MarketplaceIntegrationService {
         this.logger.error(`Kết nối thẳng ${platform} thất bại: ${describeError(error)}`);
         throw new AppException(
           MKT_ERROR_CODES.TOKEN_EXCHANGE_FAILED,
-          `Không kết nối được ${platform}: ${error instanceof Error ? error.message : String(error)}. Kiểm tra App ID/Secret trong be/.env và nhà bán đã đồng ý kết nối app trên Seller Center.`,
+          `Không kết nối được ${PLATFORM_LABELS[platform]}: ${error instanceof Error ? error.message : String(error)}. Kiểm tra App ID/Secret trong be/.env và nhà bán đã đồng ý kết nối app trên Seller Center.`,
           HttpStatus.BAD_GATEWAY,
           { platform },
         );
@@ -136,7 +136,7 @@ export class MarketplaceIntegrationService {
       this.logger.error(`Đổi authorization code lấy token thất bại (${platform}): ${describeError(error)}`);
       throw new AppException(
         MKT_ERROR_CODES.TOKEN_EXCHANGE_FAILED,
-        `Không thể hoàn tất kết nối với ${platform} — vui lòng thử lại. Nếu lỗi lặp lại, liên hệ quản trị viên.`,
+        `Không thể hoàn tất kết nối với ${PLATFORM_LABELS[platform]} — vui lòng thử lại. Nếu lỗi lặp lại, liên hệ quản trị viên.`,
         HttpStatus.BAD_GATEWAY,
         { platform },
       );
@@ -207,7 +207,7 @@ export class MarketplaceIntegrationService {
     if (!shopDoc) {
       throw new AppException(
         MKT_ERROR_CODES.SHOP_NOT_CONNECTED,
-        `Shop ${shopId} (${platform}) chưa được kết nối hoặc đã bị ngắt kết nối.`,
+        `Shop ${shopId} (${PLATFORM_LABELS[platform]}) chưa được kết nối hoặc đã bị ngắt kết nối.`,
         HttpStatus.UNAUTHORIZED,
         { shopId, platform },
       );
@@ -254,7 +254,7 @@ export class MarketplaceIntegrationService {
       await shopDoc.save();
       throw new AppException(
         MKT_ERROR_CODES.TOKEN_REFRESH_FAILED,
-        `Không thể tự động gia hạn token cho shop ${shopDoc.shop_id} (${shopDoc.platform}) — cần Admin kết nối lại thủ công.`,
+        `Không thể tự động gia hạn token cho shop ${shopDoc.shop_id} (${PLATFORM_LABELS[shopDoc.platform]}) — cần Admin kết nối lại thủ công.`,
         HttpStatus.BAD_GATEWAY,
         { shopId: shopDoc.shop_id, platform: shopDoc.platform },
       );
@@ -288,7 +288,7 @@ export class MarketplaceIntegrationService {
     if (!shopDoc) {
       throw new AppException(
         MKT_ERROR_CODES.SHOP_NOT_CONNECTED,
-        `Shop ${shopId} (${platform}) chưa được kết nối hoặc đã bị ngắt kết nối.`,
+        `Shop ${shopId} (${PLATFORM_LABELS[platform]}) chưa được kết nối hoặc đã bị ngắt kết nối.`,
         HttpStatus.UNAUTHORIZED,
         { shopId, platform },
       );
@@ -334,7 +334,7 @@ export class MarketplaceIntegrationService {
     if (existing.length === 0) {
       throw new AppException(
         MKT_ERROR_CODES.SHOP_NOT_FOUND,
-        `Không có shop ${shopId} (${platform}) nào đã kết nối.`,
+        `Không có shop ${shopId} (${PLATFORM_LABELS[platform]}) nào đã kết nối.`,
         HttpStatus.NOT_FOUND,
         { shopId, platform },
       );

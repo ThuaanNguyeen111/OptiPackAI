@@ -8,6 +8,7 @@ import {
   ChevronDown,
   Flag,
   MapPin,
+  PackageX,
   Minus,
   PackageOpen,
   Plus,
@@ -23,6 +24,7 @@ import {
 import { PortalTopBar } from '../components/portal/PortalTopBar'
 import { WarehouseReturnsPanel } from '../components/warehouse/WarehouseReturnsPanel'
 import { ReportMissingDialog, type MissingCandidate } from '../components/warehouse/ReportMissingDialog'
+import { ReportDamagedDialog, type DamagedCandidate, type DamagedSubmit } from '../components/warehouse/ReportDamagedDialog'
 import { listQuarantine, listReturns } from '../api/returns.api'
 import { Alert } from '../components/ui/Alert'
 import { Button } from '../components/ui/Button'
@@ -45,6 +47,7 @@ import {
   listOrderGroups,
   listWarehouseStaffQueue,
   pickOrderGroupItem,
+  reportDamagedOrderGroupItem,
   reportMissingOrderGroupItem,
   returnOrderGroup,
   searchOrderGroupStaff,
@@ -87,6 +90,7 @@ import { formatDimsCm, formatKg } from '../utils/units'
 import { newClientEventId } from '../utils/client-event-id'
 import { createPickEventIds, matchPickScan, pickScanLabel } from '../utils/pick-scan'
 import { setVisibleInterval } from '../utils/visible-interval'
+import { platformName } from '../lib/platforms'
 
 type QueueTab =
   | 'to_pick'
@@ -247,14 +251,6 @@ function expressClockClass(tone: ExpressClock['tone']): string {
   if (tone === 'late') return 'border-danger/40 bg-danger-soft text-danger'
   if (tone === 'soon') return 'border-warning/40 bg-warning-soft text-warning'
   return 'border-warning/40 bg-warning-soft text-warning'
-}
-
-function platformLabel(platform: string): string {
-  const p = platform.toLowerCase()
-  if (p === 'lazada') return 'Lazada'
-  if (p === 'tiktok') return 'TikTok'
-  if (p === 'tiki') return 'Tiki'
-  return platform
 }
 
 function readProgress(groupId: string): PickProgress {
@@ -632,6 +628,8 @@ export function WarehousePage() {
   /** Khoá dòng được chọn sẵn khi mở hộp báo thiếu; null = đang đóng. */
   const [missingKey, setMissingKey] = useState<string | null>(null)
   const [missingError, setMissingError] = useState<string | null>(null)
+  const [damagedKey, setDamagedKey] = useState<string | null>(null)
+  const [damagedError, setDamagedError] = useState<string | null>(null)
 
   const [completeOpen, setCompleteOpen] = useState(false)
   const [returnOpen, setReturnOpen] = useState(false)
@@ -773,7 +771,7 @@ export function WarehousePage() {
       const hay = [
         row.id,
         row.groupCode ?? '',
-        platformLabel(row.platform),
+        platformName(row.platform),
         row.platform,
         String(row.orderCount),
         String(row.activeOrderCount),
@@ -855,7 +853,7 @@ export function WarehousePage() {
         : ''
     return `${row.stockShortage ? '⚠ ' : ''}${row.orderPriority === 'express' ? '⚡ ' : ''}${
       meId && row.assignedStaffId === meId ? '● ' : ''
-    }${displayRef(row.groupCode)} · ${platformLabel(row.platform)}${
+    }${displayRef(row.groupCode)} · ${platformName(row.platform)}${
       row.activeOrderCount !== row.orderCount
         ? ` · ${row.activeOrderCount}/${row.orderCount} ${vi ? 'đơn còn' : 'active'}`
         : ''
@@ -1113,6 +1111,32 @@ export function WarehousePage() {
       ordered: line.quantity,
       picked: line.qtyPicked,
     }))
+
+  /** Món hỏng báo được cả khi đã quét lẫn chưa quét; nhóm đã lấy xong thì quay lại bước lấy hàng. */
+  const damagedCandidates: DamagedCandidate[] = lines
+    .filter((line) => {
+      const rowStatus = pickGroups.find((row) => row.id === line.group_id)?.fulfillmentStatus ?? ''
+      return isWarehousePickableStatus(rowStatus) || rowStatus === 'picked'
+    })
+    .map((line) => ({
+      key: line.key,
+      groupId: line.group_id,
+      groupLabel: combinedMode
+        ? displayRef(pickGroups.find((row) => row.id === line.group_id)?.groupCode, '') || undefined
+        : undefined,
+      sku: line.sku,
+      binCode: isBinAssigned(line.bin_code) ? line.bin_code : null,
+      binLocationId: line.bin_location_id,
+      ordered: line.quantity,
+      picked: line.qtyPicked,
+    }))
+
+  function openDamaged(preferredKey?: string) {
+    const hit = damagedCandidates.find((row) => row.key === preferredKey) ?? damagedCandidates[0]
+    if (!hit) return
+    setDamagedError(null)
+    setDamagedKey(hit.key)
+  }
 
   function openMissing(preferredKey?: string) {
     const hit =
@@ -1380,6 +1404,72 @@ export function WarehousePage() {
     }
   }
 
+  async function handleReportDamaged({ lines: reported, note, photoUrls }: DamagedSubmit) {
+    if (!warehouseId || reported.length === 0) return
+    // BE nhận một nhóm đơn mỗi lần: khi lấy chung nhiều nhóm thì gửi lần lượt từng nhóm.
+    const byGroup = new Map<string, DamagedSubmit['lines']>()
+    for (const line of reported) {
+      byGroup.set(line.candidate.groupId, [...(byGroup.get(line.candidate.groupId) ?? []), line])
+    }
+    setBusy(true)
+    setActionError(null)
+    setDamagedError(null)
+    let lastId: string | null = null
+    let failedGroupId: string | null = null
+    try {
+      for (const [groupId, groupLines] of byGroup) {
+        failedGroupId = groupId
+        const target = pickGroups.find((row) => row.id === groupId) ?? group
+        if (!target) continue
+        const latest = await reportDamagedOrderGroupItem(target.id, {
+          items: groupLines.map(({ candidate, quantity, alreadyScanned }) => ({
+            sku: candidate.sku,
+            quantity,
+            already_scanned: alreadyScanned,
+            ...(!alreadyScanned && candidate.binLocationId ? { bin_location_id: candidate.binLocationId } : {}),
+          })),
+          warehouse_id: warehouseId,
+          note: note.trim() || undefined,
+          photo_urls: photoUrls,
+          expected_version: target.version,
+        })
+        lastId = latest.id
+        setGroup((current) => (current?.id === latest.id ? latest : current))
+        setGroups((prev) => prev.map((row) => (row.id === latest.id ? latest : row)))
+        setCombinedGroups((prev) => prev.map((row) => (row.id === latest.id ? latest : row)))
+      }
+      failedGroupId = null
+      setDamagedKey(null)
+      showToast(
+        vi
+          ? 'Đã báo hàng hỏng. Admin và Chủ cửa hàng được thông báo — lấy món mới thay vào.'
+          : 'Damaged items reported. Admins and the Store Owner were notified — pick replacements.',
+      )
+      if (lastId) {
+        navigate(`/app/warehouse?groupId=${lastId}`)
+        await loadDetail(lastId, warehouseId)
+      }
+      await loadGroups()
+    } catch (err: unknown) {
+      if (getApiErrorCode(err) === 'ORD_GROUP_STATE_CONFLICT' && failedGroupId) {
+        await refreshGroupAfterWrite(failedGroupId)
+      }
+      if (lastId) {
+        // Đã báo xong một số nhóm: đóng hộp để không báo trùng khi gửi lại, tải lại danh sách cho khớp kho.
+        setDamagedKey(null)
+        setActionError(
+          `${formatApiError(err)} ${vi ? 'Một số nhóm đã được báo hỏng — kiểm tra lại danh sách rồi báo nốt phần còn lại.' : 'Some groups were already reported — check the list and report the rest.'}`,
+        )
+        if (warehouseId) await loadDetail(lastId, warehouseId)
+      } else {
+        // Hiện ngay trong hộp thoại — thông báo ở trang nằm sau lớp phủ.
+        setDamagedError(formatApiError(err))
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function handleReportMissing(
     candidate: MissingCandidate,
     quantity: number,
@@ -1613,7 +1703,7 @@ export function WarehousePage() {
             <div className="flex flex-col gap-3 text-xs">
               <div className="-mx-1 flex items-center gap-1 px-1">
                 <Tabs value={tab} onValueChange={(next) => selectQueueTab(next as QueueTab)} className="min-w-0">
-                  <TabsList className="shadow-none">
+                  <TabsList className="border-b-0">
                     {visibleTabs.map((item) => (
                       <TabsTrigger
                         key={item.id}
@@ -1756,7 +1846,7 @@ export function WarehousePage() {
                                     {displayRef(row.groupCode)}
                                   </span>
                                   <span className="mt-0.5 block text-xs font-normal text-ink-muted">
-                                    {platformLabel(row.platform)} ·{' '}
+                                    {platformName(row.platform)} ·{' '}
                                     {row.activeOrderCount}/{row.orderCount}{' '}
                                     {vi ? 'còn/tổng' : 'active/total'}
                                     {isPartiallyCanceledGroup(row) ? (
@@ -1792,7 +1882,7 @@ export function WarehousePage() {
                                 {displayRef(row.groupCode)}
                               </span>
                               <span className="mt-0.5 block text-xs font-normal text-ink-muted">
-                                {platformLabel(row.platform)} ·{' '}
+                                {platformName(row.platform)} ·{' '}
                                 {statusLabel(row.fulfillmentStatus, vi)} ·{' '}
                                 {vi ? 'ở tab ' : 'in tab '}
                                 {vi ? target?.labelVi : target?.labelEn}
@@ -1883,7 +1973,7 @@ export function WarehousePage() {
                         {displayRef(group?.groupCode)}
         </span>
                       <span className="rounded-md bg-surface-3 px-2.5 py-0.5 text-xs font-bold text-ink">
-                        {platformLabel(group?.platform ?? '')}
+                        {platformName(group?.platform ?? '')}
         </span>
                       <StatusBadge domain="group" status={status} locale={vi ? 'vi' : 'en'} className="font-semibold" />
                       {group && isPartiallyCanceledGroup(group) ? (
@@ -2045,22 +2135,42 @@ export function WarehousePage() {
                             : 'Pick linked groups together'}
                       </Button>
                     ) : null}
-                    {isWarehousePickableStatus(status) ? (
-                      <Button
-                        variant="secondary"
-                        icon={<Flag className="text-warning" />}
-                        onClick={() => openMissing(activeLine?.key)}
-                        disabled={!warehouseId || busy || missingCandidates.length === 0}
-                        title={
-                          missingCandidates.length === 0
-                            ? vi
-                              ? 'Đã lấy đủ, không còn sản phẩm nào để báo thiếu.'
-                              : 'Everything is picked — nothing to report.'
-                            : undefined
-                        }
-                      >
-                        {vi ? 'Báo thiếu hàng' : 'Report missing'}
-                      </Button>
+                    {isWarehousePickableStatus(status) || status === 'picked' ? (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            variant="secondary"
+                            icon={<Flag className="text-warning" />}
+                            disabled={!warehouseId || busy}
+                          >
+                            {vi ? 'Báo cáo sự cố' : 'Report an issue'}
+                            <ChevronDown className="size-4" aria-hidden />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="min-w-56">
+                          <DropdownMenuItem
+                            disabled={missingCandidates.length === 0}
+                            onSelect={() => openMissing(activeLine?.key)}
+                          >
+                            <Flag className="text-warning" />
+                            <span className="flex flex-col">
+                              <span>{vi ? 'Báo thiếu hàng' : 'Report missing'}</span>
+                              {missingCandidates.length === 0 ? (
+                                <span className="text-xs text-ink-muted">
+                                  {vi ? 'Đã lấy đủ, không còn gì để báo thiếu' : 'Everything is picked'}
+                                </span>
+                              ) : null}
+                            </span>
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            disabled={damagedCandidates.length === 0}
+                            onSelect={() => openDamaged(activeLine?.key)}
+                          >
+                            <PackageX className="text-danger" />
+                            <span>{vi ? 'Báo hàng hỏng' : 'Report damaged'}</span>
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     ) : null}
                     {group && canReturn(status) ? (
                       <Button variant="secondary" onClick={() => setReturnOpen(true)} disabled={busy}>
@@ -2327,7 +2437,7 @@ export function WarehousePage() {
                               : !isVerified
                                 ? vi
                                   ? 'Quét đúng mã kệ hoặc SKU.'
-                                  : 'Scan the bin code or seller SKU — Lazada does not provide product barcodes.'
+                                  : 'Scan the bin code or seller SKU.'
                                 : remainingForActive <= 0
                                   ? vi
                                     ? 'SKU này đã lấy đủ số lượng trên phiên hiện tại.'
@@ -2545,6 +2655,22 @@ export function WarehousePage() {
           </div>
 
 
+
+      {damagedKey ? (
+        <ReportDamagedDialog
+          vi={vi}
+          candidates={damagedCandidates}
+          initialKey={damagedKey}
+          busy={busy}
+          canSubmit={Boolean(warehouseId)}
+          error={damagedError}
+          returnsToPicking={damagedCandidates.some(
+            (c) => (pickGroups.find((row) => row.id === c.groupId) ?? group)?.fulfillmentStatus === 'picked',
+          )}
+          onClose={() => setDamagedKey(null)}
+          onSubmit={(input) => void handleReportDamaged(input)}
+        />
+      ) : null}
 
       {missingKey ? (
         <ReportMissingDialog

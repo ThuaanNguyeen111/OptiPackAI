@@ -1,55 +1,53 @@
 import type { ReactNode } from 'react'
+import { Barcode } from './Barcode'
+import { HandlingMarks } from './PackedCartonIllustration'
 
 const SERVICES = [
   {
-    no: '01',
-    title: 'Đồng bộ đơn sàn',
-    body: 'Lazada qua Open Platform, AURELLE qua Open API ký HMAC. Đơn về theo lịch 5 phút hoặc ngay khi sàn báo.',
+    title: 'Chọn thùng vừa nhất',
+    body: 'Thử nhiều cách xếp trên những cỡ thùng còn trong kho, rồi chọn thùng nhỏ nhất chứa vừa.',
   },
   {
-    no: '02',
-    title: 'Gom đơn cùng người nhận',
-    body: 'Cùng SĐT và địa chỉ thì vào chung một nhóm để lấy một lượt. Mỗi đơn vẫn giữ kiện và vận đơn riêng để trả hàng đúng đơn.',
+    title: 'Không bán trùng hàng',
+    body: 'Món đã có đơn được giữ chỗ, nên hai sàn không bán cùng một món.',
   },
   {
-    no: '03',
-    title: 'Kho có vị trí và lô',
-    body: 'Mã ô khu–dãy–kệ–tầng–ô, picking list theo lộ trình, lấy lô nhập trước, giữ chỗ để hai sàn không bán trùng một món.',
+    title: 'Hàng nhập trước, xuất trước',
+    body: 'Tồn kho theo từng ô và từng lô. Lô cũ luôn được lấy trước.',
   },
   {
-    no: '04',
-    title: 'Xếp thùng 3D',
-    body: 'Thuật toán di truyền tìm cách xếp vào thùng nhỏ nhất còn tồn; đơn nhỏ được CP-SAT kiểm lại để biết đã tối ưu hay chưa.',
+    title: 'Trả hàng, dùng lại thùng',
+    body: 'Kho kiểm hàng hoàn rồi nhập lại. Thùng còn tốt để dành cho đơn sau.',
   },
   {
-    no: '05',
-    title: 'Vận đơn GHN',
-    body: 'Báo giá từng kiện, tạo vận đơn, in nhãn có mã GHN. Trạng thái giao về qua webhook và được gửi ngược cho sàn.',
+    title: 'Đúng người, đúng màn hình',
+    body: 'Mỗi vai trò chỉ thấy phần việc của mình, do Admin chọn.',
   },
   {
-    no: '06',
-    title: 'Trả hàng và tái dùng thùng',
-    body: 'Khách gửi yêu cầu trên AURELLE, kho nhận và kiểm. Thùng còn tốt được nhập lại để dùng cho đơn sau.',
+    title: 'Xem lại được mọi bước',
+    body: 'Mỗi lần đổi trạng thái đều ghi lại ai làm và lúc nào.',
   },
 ] as const
 
 export function EditorialServices(): ReactNode {
   return (
-    <section id="services" className="ed-section">
-      <h2 className="ed-title">Hệ thống làm những việc gì</h2>
-
-      <div className="mt-10 grid gap-x-10 gap-y-8 border-t border-ed-line pt-8 sm:grid-cols-2 lg:grid-cols-3">
-        {SERVICES.map((item) => (
-          <article key={item.no}>
-            <p className="ed-display m-0 text-sm tabular-nums text-ed-muted">{item.no}</p>
-            <h3 className="m-0 mt-2 text-lg font-semibold tracking-tight text-ed-ink">
-              {item.title}
-            </h3>
-            <p className="m-0 mt-2 text-[15px] leading-relaxed text-ed-ink-soft">
-              {item.body}
-            </p>
-          </article>
-        ))}
+    <section id="services" className="ed-on-label ed-wrap">
+      <div className="ed-label">
+        <div className="ed-label-head">
+          <h2 className="ed-title">Những việc kho không phải tự nhớ</h2>
+          <svg viewBox="-2 -2 158 50" aria-hidden>
+            <HandlingMarks />
+          </svg>
+        </div>
+        <dl className="ed-label-cells">
+          {SERVICES.map((item) => (
+            <div key={item.title}>
+              <dt className="text-lg font-semibold text-ed-ink">{item.title}</dt>
+              <dd className="m-0 mt-2 text-base leading-relaxed text-ed-ink-soft">{item.body}</dd>
+            </div>
+          ))}
+        </dl>
+        <Barcode className="ed-barcode" />
       </div>
     </section>
   )

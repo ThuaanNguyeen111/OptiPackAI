@@ -27,7 +27,7 @@ import {
   sortedPlacements,
   stepLabel,
   actionNote,
-  workAreaFor,
+  sceneCorners,
   MM,
   type SceneMode,
 } from '../../utils/packing-layout'
@@ -37,7 +37,8 @@ import { formatDimsMmAsCm } from '../../utils/units'
 import { categoryLabel } from './product-models'
 import { PackingScene } from './scene/PackingScene'
 import { toModelUrls, usePackagingModels } from './use-packaging-models'
-import { StepCamera, type CameraFocus } from './scene/StepCamera'
+import { FOV_DEGREES, type CameraFocus } from './scene/camera-fit'
+import { StepCamera } from './scene/StepCamera'
 
 function hasWebGL(): boolean {
   try {
@@ -97,7 +98,7 @@ function ModeMessage({
   )
 }
 
-/** Nút nổi trên cảnh 3D tối. */
+/** Nút nổi trên cảnh 3D. */
 const stageButton =
   'bg-stage-3d-control text-stage-3d-ink hover:bg-stage-3d-control-hover hover:text-stage-3d-ink focus-visible:outline-stage-3d-ink'
 
@@ -175,30 +176,10 @@ function ParcelGuidePlayer({
   const inner = innerOf(parcel)
   const outer = parcel.box.outerMm
   const span = Math.max(outer.lengthMm, outer.widthMm, outer.heightMm) * MM
-  // Khung hình gồm thùng/túi + khu chuẩn bị (túi còn nằm ở phía kia trước khi trượt vào).
-  const area = workAreaFor(outer, inner, mailer)
-  const alongX = inner.lengthMm > inner.widthMm
-  // Túi trải phẳng chừa thêm lề trái để không chạm mép khung ở góc gần camera.
-  const minX = -(outer.lengthMm * MM) / 2 - (mailer ? 0.16 : 0)
-  const maxX = Math.max(area.center[0] + area.size / 2, mailer && alongX ? outer.lengthMm * 1.5 * MM : (outer.lengthMm * MM) / 2)
-  const minZ = -Math.max((outer.widthMm * MM) / 2, area.size / 2)
-  const maxZ = Math.max(area.center[1] + area.size / 2, mailer && !alongX ? outer.widthMm * 1.5 * MM : (outer.widthMm * MM) / 2)
-  const reach = Math.max(maxX - minX, maxZ - minZ)
-  // Nắp thùng mở choãi ra ngoài thân thùng: khung toàn cảnh phải chứa cả phần này.
-  const flap = mailer ? 0 : (Math.min(outer.lengthMm, outer.widthMm) * MM) / 2
-  const fullMinX = minX - flap
-  // AOFP-350: MỘT khung toàn cảnh (thùng + tấm thảm) cho mọi bước — trước đây bước trên tấm thảm sáp vào
-  // rồi bước đặt hàng lùi ra, nên mỗi lần bấm tiếp camera lại zoom. Chuyển động là của món hàng, không phải camera;
-  // muốn nhìn gần thì người dùng tự kéo / dùng nút phóng to.
-  const focus = useMemo<CameraFocus>(
-    () => ({
-      center: [(fullMinX + maxX) / 2, (minZ + maxZ) / 2],
-      width: maxX - fullMinX,
-      depth: maxZ - minZ,
-      height: outer.heightMm * MM + flap,
-    }),
-    [fullMinX, maxX, minZ, maxZ, outer.heightMm, flap],
-  )
+  // AOFP-350: MỘT khung toàn cảnh (thùng/túi + khu chuẩn bị) cho mọi bước, bấm tiếp thì camera đứng yên.
+  // Muốn nhìn gần thì người dùng tự kéo / dùng nút phóng to.
+  const focus = useMemo<CameraFocus>(() => sceneCorners(outer, inner, mailer), [outer, inner, mailer])
+  const reach = Math.max(...focus.flat().map(Math.abs)) * 2
   const placementOrder = placement && shared ? tintOf?.(placement) : undefined
   const placementOrderCode = placement
     ? orderCodes[orderIds?.indexOf(placement.orderId ?? parcel.orderId ?? '') ?? -1]
@@ -220,7 +201,7 @@ function ParcelGuidePlayer({
     >
       {/* Cảnh 3D chiếm trọn phần giữa; thông tin + điều khiển nằm ở hai dải trên/dưới, không đè lên hàng. */}
       <div className="relative min-h-0 w-full flex-1 cursor-grab active:cursor-grabbing">
-        <Canvas camera={{ position: [reach, reach, reach], fov: 40, near: 0.01, far: 50 }}>
+        <Canvas flat camera={{ position: [reach * 3, reach * 3, reach * 3], fov: FOV_DEGREES, near: span * 2, far: reach * 20 }}>
           <Suspense fallback={null}>
             <PackingScene
               boxCode={parcel.box.code}
@@ -242,8 +223,8 @@ function ParcelGuidePlayer({
             key={viewKey}
             makeDefault
             enablePan={false}
-            minDistance={span * 0.8}
-            maxDistance={reach * 3}
+            minDistance={span * 4}
+            maxDistance={reach * 12}
             maxPolarAngle={Math.PI / 2.05}
             autoRotate={autoRotate && !playing && (current?.kind === 'prepare' || current?.kind === 'close' || current?.kind === 'label')}
             autoRotateSpeed={1.2}

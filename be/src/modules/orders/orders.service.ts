@@ -17,7 +17,7 @@ import {
   extractAdministrativeAreas,
   isMaskedValue,
 } from './utils/vn-administrative-area.util';
-import { isStorefrontPlatform, MarketplacePlatform, STOREFRONT_PLATFORMS } from '../marketplace-integration/enums/platform.enum';
+import { isStorefrontPlatform, MarketplacePlatform, PLATFORM_LABELS, STOREFRONT_PLATFORMS } from '../marketplace-integration/enums/platform.enum';
 import { AppException } from '../../common/exceptions/app-exception';
 import { ORD_ERROR_CODES } from './orders.errors';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -179,7 +179,7 @@ export class OrdersService {
     if (!adapter?.getOrders || !adapter.getOrderItems) {
       throw new AppException(
         ORD_ERROR_CODES.UNSUPPORTED_PLATFORM,
-        `Sàn "${platform}" chưa hỗ trợ đồng bộ đơn hàng (adapter chưa implement getOrders/getOrderItems).`,
+        `Sàn ${PLATFORM_LABELS[platform]} chưa hỗ trợ đồng bộ đơn hàng (adapter chưa implement getOrders/getOrderItems).`,
         HttpStatus.NOT_IMPLEMENTED,
         { platform },
       );
@@ -216,7 +216,7 @@ export class OrdersService {
       this.logger.error(`Sync đơn ${platform} thất bại cho shop ${shopId} (bước GetOrders): ${describeError(error)}`);
       throw new AppException(
         ORD_ERROR_CODES.SYNC_FAILED,
-        `Không lấy được danh sách đơn từ ${platform} cho shop ${shopId} — vui lòng thử lại.`,
+        `Không lấy được danh sách đơn từ ${PLATFORM_LABELS[platform]} cho shop ${shopId} — vui lòng thử lại.`,
         HttpStatus.BAD_GATEWAY,
         { shopId, platform },
       );
@@ -287,7 +287,7 @@ export class OrdersService {
         recipientRole: UserRole.ADMIN,
         type: NotificationType.SYNC_FAILED,
         severity: 'warning',
-        title: `Đơn ${platform} không đồng bộ được`,
+        title: `Đơn ${PLATFORM_LABELS[platform]} không đồng bộ được`,
         // Không gắn relatedEntity: đơn chưa từng vào DB nên không có id để mở.
         message: `Đơn ${platformOrderId} không đồng bộ được: ${reason} (shop ${shopId}, lỗi ${String(SYNC_FAILURE_ALERT_AFTER)} lượt liên tiếp).`,
       });
@@ -403,7 +403,7 @@ export class OrdersService {
       const sellerCenterHint =
         platform === MarketplacePlatform.LAZADA
           ? 'trên Lazada Seller Center'
-          : `trên ${platform}`;
+          : `trên ${PLATFORM_LABELS[platform]}`;
       const message = `Khách hàng yêu cầu hủy đơn #${mapped.platform_order_number ?? mapped.platform_order_id}. Vui lòng phản hồi ${sellerCenterHint} trước ${deadlineText} — nếu không, đơn sẽ TỰ ĐỘNG bị hủy.`;
 
       await this.notificationsService.notify({

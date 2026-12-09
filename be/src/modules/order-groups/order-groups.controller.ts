@@ -18,8 +18,9 @@ import { ListOrderGroupsQueryDto } from './dto/list-order-groups-query.dto';
 import { TransitionOrderGroupDto } from './dto/transition-order-group.dto';
 import { PickItemDto } from './dto/pick-item.dto';
 import { ReportMissingDto } from './dto/report-missing.dto';
+import { ReportDamagedDto } from './dto/report-damaged.dto';
 import { DecidePartialDto } from './dto/decide-partial.dto';
-import { SellerCancelOrderDto } from './dto/seller-cancel-order.dto';
+import { SellerCancelGroupDto, SellerCancelOrderDto } from './dto/seller-cancel-order.dto';
 import { SetPriorityDto } from './dto/set-priority.dto';
 import { LinkOrderGroupDto } from './dto/link-order-group.dto';
 import { MergeOrderGroupsDto, SplitOrderFromGroupDto } from './dto/regroup-order-group.dto';
@@ -345,6 +346,26 @@ export class OrderGroupsController {
     return { count };
   }
 
+  @Get('incident-count')
+  @Features('order_groups')
+  @Roles(UserRole.STORE_OWNER, UserRole.ADMIN)
+  @ApiOperation({ summary: 'Đếm sự cố lấy hàng CHƯA giải quyết (thiếu hàng chờ quyết định + hàng hỏng chưa lấy xong món thay) cho sidebar và trang Sự cố.' })
+  @ApiOkResponse({
+    schema: {
+      type: 'object',
+      required: ['count'],
+      properties: {
+        count: { type: 'integer', minimum: 0, example: 3 },
+        openMissing: { type: 'integer', minimum: 0, example: 1 },
+        openDamaged: { type: 'integer', minimum: 0, example: 2 },
+        openDamagedGroupIds: { type: 'array', items: { type: 'string' } },
+      },
+    },
+  })
+  async incidentCount(): Promise<{ count: number; openMissing: number; openDamaged: number; openDamagedGroupIds: string[] }> {
+    return this.orderGroupsService.getOpenIncidents();
+  }
+
   @Get(':id')
   @Roles(
     UserRole.WAREHOUSE_STAFF,
@@ -532,6 +553,32 @@ export class OrderGroupsController {
     return buildOrderGroupResponse(this.orderGroupsService, group);
   }
 
+  @Post(':id/fulfillment/report-damaged')
+  @Roles(UserRole.WAREHOUSE_STAFF, UserRole.ADMIN)
+  @ApiOperation({
+    summary:
+      'Báo hàng hỏng khi lấy hàng — bỏ món hỏng, lấy món mới thay (mỗi món hỏng trừ 2 trong kho), nhóm ở / quay lại bước lấy hàng, báo Admin + Chủ cửa hàng.',
+  })
+  async reportDamaged(
+    @Param('id') id: string,
+    @Body() body: ReportDamagedDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<OrderGroupResponse> {
+    const group = await this.pickingService.reportDamaged(id, user.userId, {
+      items: body.items.map((item) => ({
+        sku: item.sku,
+        quantity: item.quantity,
+        binLocationId: item.bin_location_id,
+        alreadyScanned: item.already_scanned,
+      })),
+      warehouseId: body.warehouse_id,
+      photoUrls: body.photo_urls,
+      note: body.note,
+      expectedVersion: body.expected_version,
+    });
+    return buildOrderGroupResponse(this.orderGroupsService, group);
+  }
+
   @Post(':id/fulfillment/decide-partial')
   @Roles(UserRole.PACKAGING_STAFF, UserRole.ADMIN)
   @ApiOperation({
@@ -556,7 +603,7 @@ export class OrderGroupsController {
   @Roles(UserRole.STORE_OWNER, UserRole.ADMIN)
   @ApiOperation({
     summary:
-      "Người bán hủy 1 đơn AURELLE khi hàng chưa rời kho (hết hàng, sai địa chỉ…).", description: "Nhóm tự trả hàng dư/tháo kiện/nhả giữ chỗ; website hiện \"Người bán đã hủy đơn\" + lý do, đơn đã thanh toán chuyển \"đã hoàn tiền\". 409 ORD_GROUP_SELLER_CANCEL_NOT_ALLOWED: không phải đơn AURELLE / đã giao vận chuyển / đã hủy.",
+      "Người bán hủy 1 đơn website (AURELLE, Chợ Phiên) khi hàng chưa rời kho (hết hàng, sai địa chỉ…).", description: "Nhóm tự trả hàng dư/tháo kiện/nhả giữ chỗ; website hiện \"Người bán đã hủy đơn\" + lý do, đơn đã thanh toán chuyển \"đã hoàn tiền\". 409 ORD_GROUP_SELLER_CANCEL_NOT_ALLOWED: không phải đơn website / đã giao vận chuyển / đã hủy.",
   })
   async sellerCancel(
     @Param('orderId') orderId: string,
@@ -564,6 +611,20 @@ export class OrderGroupsController {
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.orderGroupsService.sellerCancelOrder(orderId, body.reason, user.userId);
+  }
+
+  @Post(':id/seller-cancel')
+  @Roles(UserRole.STORE_OWNER, UserRole.ADMIN)
+  @ApiOperation({
+    summary: 'Người bán hủy MỌI đơn còn xử lý của nhóm gộp, cùng một lý do, trong một transaction.',
+    description: '409 ORD_GROUP_SELLER_CANCEL_NOT_ALLOWED: order_ids lệch với các đơn còn xử lý của nhóm / có đơn không phải của website / đã giao vận chuyển — không đơn nào bị hủy.',
+  })
+  async sellerCancelGroup(
+    @Param('id') id: string,
+    @Body() body: SellerCancelGroupDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<{ group_id: string; order_ids: string[] }> {
+    return this.orderGroupsService.sellerCancelGroup(id, body.order_ids, body.reason, user.userId);
   }
 
   @Post(':id/fulfillment/pick')

@@ -1105,7 +1105,7 @@ export class PackingPlanController {
       plan: await this.present(plan),
       wasPacked,
       warnings: wasPacked
-        ? ['Nếu đơn đã được báo "Đã đóng gói" lên Lazada, Lazada không hỗ trợ hoàn tác — trạng thái trên sàn giữ nguyên.']
+        ? ['Nếu đơn đã được báo "Đã đóng gói" lên sàn thì sàn có thể không hoàn tác — trạng thái trên sàn giữ nguyên.']
         : [],
     };
   }

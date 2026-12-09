@@ -255,6 +255,25 @@ export type ReportMissingInput = {
   expected_version: number
 }
 
+/** Báo hàng hỏng khi lấy hàng: bỏ món hỏng, lấy món thay — mỗi món hỏng trừ 2 trong kho. */
+export type DamagedItemInput = {
+  sku: string
+  quantity: number
+  bin_location_id?: string
+  /** true = món hỏng đã quét; false = còn trên kệ (chưa quét). */
+  already_scanned: boolean
+}
+
+export type ReportDamagedInput = {
+  /** Các sản phẩm hỏng của MỘT nhóm đơn. */
+  items: DamagedItemInput[]
+  warehouse_id: string
+  note?: string
+  /** Ảnh tình trạng món hỏng (link từ POST /proof-photos). */
+  photo_urls?: string[]
+  expected_version: number
+}
+
 export type TransitionOrderGroupInput = {
   expected_version: number
 }
@@ -331,7 +350,7 @@ export const ORDER_GROUPS_ERROR_MESSAGES: Record<string, string> = {
   ORD_GROUP_ALL_ORDERS_CANCELED:
     'Nhóm đơn này không còn hàng cần lấy (đơn đã hủy hoặc gặp sự cố logistics).',
   ORD_GROUP_LAZADA_PACK_NOT_ALLOWED:
-    'Không gửi lại được lên Lazada (nhóm chưa packed hoặc đã báo thành công).',
+    'Không gửi lại được lên sàn (nhóm chưa đóng gói hoặc đã báo thành công).',
   ORD_GROUP_LINK_SELF: 'Không liên kết một nhóm với chính nó.',
   ORD_GROUP_LINK_NOT_ALLOWED:
     'Không liên kết được — một trong hai nhóm đã giao, đã hoàn hoặc đã hủy.',

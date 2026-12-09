@@ -10,6 +10,7 @@ import type {
   PackingBlocked,
   PickItemInput,
   PickItemResult,
+  ReportDamagedInput,
   ReportMissingInput,
   SetPriorityInput,
   StockAvailability,
@@ -88,7 +89,7 @@ export function mapOrderGroup(raw: unknown): OrderGroup | null {
   return {
     id,
     groupCode: pickString(row.groupCode, row.group_code) || null,
-    platform: pickString(row.platform) || 'lazada',
+    platform: pickString(row.platform),
     shopId: pickString(row.shopId, row.shop_id),
     orderCount: pickNumber(row.orderCount, row.order_count),
     // BE AOFP-52 luôn gửi 2 field này; thiếu (client cũ) → coi toàn bộ orderCount là còn xử lý.
@@ -193,7 +194,7 @@ function mapGroupOrders(raw: unknown): GroupOrderView[] {
     return [
       {
         id,
-        platform: pickString(row.platform) || 'lazada',
+        platform: pickString(row.platform),
         platformOrderId: pickString(
           row.platformOrderId,
           row.platform_order_id,
@@ -309,6 +310,35 @@ export async function getShortageCount(): Promise<number | null> {
   const raw = await apiRequest<unknown>('/order-groups/shortage-count', { auth: true })
   const count = asRecord(raw)?.count
   return typeof count === 'number' && Number.isInteger(count) && count >= 0 ? count : null
+}
+
+export type IncidentSummary = {
+  /** Sự cố CHƯA giải quyết: thiếu hàng chờ quyết định + hàng hỏng chưa lấy xong món thay. */
+  count: number
+  openMissing: number
+  openDamaged: number
+  /** Nhóm có báo hỏng mà món thay chưa lấy xong. */
+  openDamagedGroupIds: string[]
+}
+
+export async function getIncidentSummary(): Promise<IncidentSummary | null> {
+  const raw = asRecord(await apiRequest<unknown>('/order-groups/incident-count', { auth: true }))
+  const int = (v: unknown): number | null => (typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : null)
+  const count = int(raw?.count)
+  if (count === null) return null
+  return {
+    count,
+    openMissing: int(raw?.openMissing) ?? 0,
+    openDamaged: int(raw?.openDamaged) ?? 0,
+    openDamagedGroupIds: Array.isArray(raw?.openDamagedGroupIds)
+      ? raw.openDamagedGroupIds.filter((id): id is string => typeof id === 'string')
+      : [],
+  }
+}
+
+/** Số sự cố chưa giải quyết, cho số đếm trên menu Sự cố. */
+export async function getIncidentCount(): Promise<number | null> {
+  return (await getIncidentSummary())?.count ?? null
 }
 
 export async function listOrderGroups(
@@ -442,6 +472,33 @@ export async function reportMissingOrderGroupItem(
           warehouse_id: input.warehouse_id,
           expected_version: input.expected_version,
           ...(input.note ? { note: input.note } : {}),
+        },
+        auth: true,
+      },
+    ),
+  )
+}
+
+export async function reportDamagedOrderGroupItem(
+  id: string,
+  input: ReportDamagedInput,
+): Promise<OrderGroup> {
+  return requireOrderGroup(
+    await apiRequest<unknown>(
+      `/order-groups/${encodeURIComponent(id)}/fulfillment/report-damaged`,
+      {
+        method: 'POST',
+        body: {
+          items: input.items.map((item) => ({
+            sku: item.sku,
+            quantity: item.quantity,
+            already_scanned: item.already_scanned,
+            ...(item.bin_location_id ? { bin_location_id: item.bin_location_id } : {}),
+          })),
+          warehouse_id: input.warehouse_id,
+          expected_version: input.expected_version,
+          ...(input.note ? { note: input.note } : {}),
+          ...(input.photo_urls?.length ? { photo_urls: input.photo_urls } : {}),
         },
         auth: true,
       },
@@ -646,6 +703,15 @@ export async function sellerCancelOrder(orderId: string, reason: string): Promis
     method: 'POST',
     auth: true,
     body: { reason: reason.trim() },
+  })
+}
+
+/** Hủy mọi đơn còn xử lý của nhóm. `orderIds` = các đơn đang hiện trên màn hình; nhóm đã đổi thì BE trả 409. */
+export async function sellerCancelGroup(groupId: string, orderIds: string[], reason: string): Promise<void> {
+  await apiRequest(`/order-groups/${encodeURIComponent(groupId)}/seller-cancel`, {
+    method: 'POST',
+    auth: true,
+    body: { reason: reason.trim(), order_ids: orderIds },
   })
 }
 

@@ -12,7 +12,7 @@ export function toModelUrls(entries: PackagingModelEntry[], materialCodes: (stri
   const byMaterialType: Record<string, string> = {}
   const inParcel = new Set(materialCodes.filter((c): c is string => Boolean(c)))
   for (const e of entries) {
-    // Chỉ file GLB: hình cơ bản (chai, hộp bo góc…) không thay được thùng/túi/vật liệu chèn có bước động.
+    // Chỉ file GLB: hình đại diện không thay được thùng/túi/vật liệu chèn có bước động.
     const url = e.model.url
     if (!url) continue
     byCode[e.code] = url

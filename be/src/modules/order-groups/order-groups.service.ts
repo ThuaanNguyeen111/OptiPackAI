@@ -31,7 +31,7 @@ import { StockLotLedger, fifoDateOf, netLotsInHand, takeFromLots } from '../ware
 import { OrderGroup, OrderGroupDocument } from './schemas/order-group.schema';
 import { GroupFulfillmentStatus } from './enums/group-fulfillment-status.enum';
 import { isValidStatusTransition } from './enums/allowed-status-transitions';
-import { isStorefrontPlatform, MarketplacePlatform } from '../marketplace-integration/enums/platform.enum';
+import { isStorefrontPlatform, MarketplacePlatform, PLATFORM_LABELS, STOREFRONT_PLATFORMS } from '../marketplace-integration/enums/platform.enum';
 // Đọc TRỰC TIẾP schema Order đã có sẵn (KHÔNG sửa file gốc) — Mongoose/
 // Nest cho phép nhiều module cùng đăng ký MongooseModule.forFeature() cho
 // CÙNG 1 schema/collection, đây là pattern chuẩn khi 1 module khác cần
@@ -893,6 +893,60 @@ export class OrderGroupsService {
     return [...pinnedGroups, ...regular.filter((g) => !pinnedIds.has(String(g._id)))];
   }
 
+  /**
+   * Sự cố khi lấy hàng CHƯA giải quyết (cho số đếm trên menu và bộ lọc trang Sự cố):
+   * - thiếu hàng: nhóm đang chờ quyết định giao phần có sẵn hoặc lấy lại;
+   * - hàng hỏng: nhóm đã báo hỏng trong 30 ngày, đang lấy hàng và chưa lấy xong món thay
+   *   (chưa có lần chuyển sang "đã lấy xong" nào sau lần báo hỏng gần nhất).
+   */
+  async getOpenIncidents(): Promise<{ count: number; openMissing: number; openDamaged: number; openDamagedGroupIds: string[] }> {
+    const openMissing = await this.orderGroupModel.countDocuments({ fulfillment_status: GroupFulfillmentStatus.PARTIAL_NEEDS_REVIEW }).exec();
+    const openDamagedGroupIds: string[] = [];
+    if (this.activityLogModel) {
+      const since = new Date(Date.now() - 30 * 86_400_000);
+      const reports = await this.activityLogModel
+        .aggregate<{ _id: Types.ObjectId; at: Date }>([
+          { $match: { action: 'order_group.damage_reported', occurred_at: { $gte: since }, order_group_id: { $ne: null } } },
+          { $group: { _id: '$order_group_id', at: { $max: '$occurred_at' } } },
+        ])
+        .exec();
+      if (reports.length > 0) {
+        const picking = await this.orderGroupModel
+          .find({ _id: { $in: reports.map((r) => r._id) }, fulfillment_status: GroupFulfillmentStatus.PICKING })
+          .select('_id')
+          .lean()
+          .exec();
+        const pickingIds = new Set(picking.map((g) => String(g._id)));
+        const donePicks = pickingIds.size
+          ? await this.activityLogModel
+              .aggregate<{ _id: Types.ObjectId; at: Date }>([
+                {
+                  $match: {
+                    action: 'order_group.status_changed',
+                    to_status: GroupFulfillmentStatus.PICKED,
+                    occurred_at: { $gte: since },
+                    order_group_id: { $in: [...pickingIds].map((id) => new Types.ObjectId(id)) },
+                  },
+                },
+                { $group: { _id: '$order_group_id', at: { $max: '$occurred_at' } } },
+              ])
+              .exec()
+          : [];
+        const lastPicked = new Map(donePicks.map((r) => [String(r._id), r.at.getTime()]));
+        for (const report of reports) {
+          const id = String(report._id);
+          if (pickingIds.has(id) && (lastPicked.get(id) ?? 0) < report.at.getTime()) openDamagedGroupIds.push(id);
+        }
+      }
+    }
+    return {
+      count: openMissing + openDamagedGroupIds.length,
+      openMissing,
+      openDamaged: openDamagedGroupIds.length,
+      openDamagedGroupIds,
+    };
+  }
+
   countShortageGroups(): Promise<number> {
     return this.orderGroupModel
       .countDocuments({
@@ -1418,7 +1472,7 @@ export class OrderGroupsService {
     lines: { sku: string; quantity: number }[],
     options: {
       restock: boolean;
-      kind: 'pack_issue' | 'unpack' | 'cancel_return' | 'reject_return';
+      kind: 'pack_issue' | 'pick_damage' | 'unpack' | 'cancel_return' | 'reject_return';
       note: string;
       actorId: string;
       session: ClientSession;
@@ -1736,6 +1790,71 @@ export class OrderGroupsService {
   }
 
   /**
+   * 12/2026 — món hỏng CÒN TRÊN KỆ (chưa quét): trừ `quantity` xuất hủy khỏi ô, ghi sổ kho `adjust` lý do
+   * `damaged`. Món thay được quét như bình thường (pick-item) nên mỗi món hỏng tốn 2 trong kho.
+   * Trừ có điều kiện đủ tồn (như pick-item). Chạy TRONG transaction của caller.
+   */
+  async writeOffDamagedUnits(
+    groupId: string,
+    sku: string,
+    quantity: number,
+    warehouseId: string,
+    binLocationId: string | undefined,
+    actorId: string,
+    note: string,
+    session: ClientSession,
+  ): Promise<{ binLocationId: string; remainingStock: number }> {
+    const group = await this.loadGroupOrThrow(groupId);
+    const masterSku = (await resolveMasterSkus(this.mappingModel, group.platform, group.shop_id, [sku])).get(sku);
+    const scope = {
+      warehouse_id: new Types.ObjectId(warehouseId),
+      ...stockFilterFor(masterSku, group.platform, group.shop_id, sku),
+      ...(binLocationId ? { bin_location_id: new Types.ObjectId(binLocationId) } : {}),
+    };
+    const fifoId = binLocationId ? null : await this.pickFifoAssignmentId(scope, quantity, session);
+    const doc = await this.skuBinAssignmentModel.findOneAndUpdate(
+      { ...scope, ...(fifoId ? { _id: fifoId } : {}), quantity_on_hand: { $gte: quantity } },
+      { $inc: { quantity_on_hand: -quantity } },
+      { returnDocument: 'after', session },
+    );
+    if (!doc) {
+      throw new AppException(
+        ORD_GROUP_ERROR_CODES.INSUFFICIENT_STOCK,
+        `Ô không còn đủ ${String(quantity)} "${sku}" để xuất hủy — kiểm kê lại ô hoặc chọn ô khác.`,
+        HttpStatus.CONFLICT,
+        { sku, warehouseId, binLocationId: binLocationId ?? null },
+      );
+    }
+    const lotAllocations = await this.lots.consume(doc, quantity, doc.quantity_on_hand + quantity, session);
+    await this.inventoryMovementModel.create(
+      [
+        {
+          warehouse_id: doc.warehouse_id,
+          assignment_id: doc._id,
+          bin_location_id: doc.bin_location_id,
+          platform: doc.platform,
+          shop_id: doc.shop_id,
+          seller_sku: doc.seller_sku,
+          master_sku: doc.master_sku ?? null,
+          type: 'adjust',
+          lot_allocations: lotAllocations,
+          delta: -quantity,
+          quantity_before: doc.quantity_on_hand + quantity,
+          quantity_after: doc.quantity_on_hand,
+          reason_code: 'damaged',
+          note,
+          ref_type: 'order_group',
+          ref_id: groupId,
+          actor_id: actorId,
+          created_at: new Date(),
+        },
+      ],
+      { session },
+    );
+    return { binLocationId: doc.bin_location_id.toString(), remainingStock: doc.quantity_on_hand };
+  }
+
+  /**
    * 21/10/2026 — Số đã lấy THẬT theo SKU của đơn (lượt hiện tại, đã trừ món rút ra khi đóng
    * gói / trả kệ) — cho phiếu hoàn khi giao thất bại. Đọc pick_events nên mang đúng mã SKU
    * trong đơn, không phải mã SKU của dòng tồn gộp chung.
@@ -1981,6 +2100,11 @@ export class OrderGroupsService {
     return true;
   }
 
+  /** Cho luồng báo hỏng khi lấy hàng: nhóm quay lại lấy hàng thì kế hoạch đóng gói cũ không còn đúng. */
+  async supersedePlansForRework(groupId: string): Promise<void> {
+    await this.deactivatePackingPlan(new Types.ObjectId(groupId));
+  }
+
   /** Kế hoạch đóng gói đang hoạt động (chưa đóng) → superseded, nhả giữ chỗ thùng. */
   private async deactivatePackingPlan(groupId: Types.ObjectId): Promise<void> {
     await this.packingPlanModel.updateMany(
@@ -2089,70 +2213,108 @@ export class OrderGroupsService {
     if (!order) {
       throw new AppException(ORD_GROUP_ERROR_CODES.ORDER_NOT_FOUND, 'Không tìm thấy đơn hàng.', HttpStatus.NOT_FOUND, { orderId });
     }
-    const notAllowed = (why: string): never => {
-      throw new AppException(ORD_GROUP_ERROR_CODES.SELLER_CANCEL_NOT_ALLOWED, why, HttpStatus.CONFLICT, { orderId });
-    };
-    if (!isStorefrontPlatform(order.platform) || order.origin === 'replacement') {
-      notAllowed('Chỉ hủy được đơn của website AURELLE / Chợ Phiên (Lazada hủy trên Seller Center).');
-    }
-    if (!UNFULFILLED_ORDER_STATUSES.includes(order.status)) notAllowed('Đơn đã hủy hoặc đã giao cho vận chuyển.');
+    if (!UNFULFILLED_ORDER_STATUSES.includes(order.status)) this.sellerCancelNotAllowed('Đơn đã hủy hoặc đã giao cho vận chuyển.', { orderId });
     const group = order.consolidated_group_id ? await this.orderGroupModel.findById(order.consolidated_group_id).lean() : null;
+    await this.sellerCancelOrders([order], group, reason, actorId);
+    return { order_id: String(order._id), status: OrderStatus.CANCELED };
+  }
+
+  /**
+   * 08/12/2026 — NGƯỜI BÁN hủy mọi đơn còn xử lý của một nhóm gộp, cùng một lý do, trong một transaction.
+   * `orderIds` là các đơn người bán đã thấy lúc xác nhận: nhóm vừa thêm/bớt đơn thì từ chối, không hủy đơn chưa ai xem.
+   */
+  async sellerCancelGroup(groupId: string, orderIds: string[], reason: string, actorId: string | null = null): Promise<{ group_id: string; order_ids: string[] }> {
+    const group = await this.findOrderGroupById(groupId);
+    const orders = await this.orderModel
+      .find({ consolidated_group_id: group._id, status: { $in: UNFULFILLED_ORDER_STATUSES } })
+      .select('_id platform origin status consolidated_group_id')
+      .lean();
+    const current = orders.map((o) => String(o._id)).sort();
+    const seen = [...new Set(orderIds)].sort();
+    if (current.length !== seen.length || current.some((id, i) => id !== seen[i])) {
+      this.sellerCancelNotAllowed('Các đơn trong nhóm vừa thay đổi — tải lại trang rồi kiểm tra trước khi hủy.', { groupId });
+    }
+    await this.sellerCancelOrders(orders, group, reason, actorId);
+    return { group_id: String(group._id), order_ids: current };
+  }
+
+  private sellerCancelNotAllowed(why: string, details: Record<string, unknown>): never {
+    throw new AppException(ORD_GROUP_ERROR_CODES.SELLER_CANCEL_NOT_ALLOWED, why, HttpStatus.CONFLICT, details);
+  }
+
+  /** Kiểm tra + hủy các đơn (cùng một nhóm) rồi xử lý nhóm đúng một lần. Một đơn không hủy được thì không đơn nào bị hủy. */
+  private async sellerCancelOrders(
+    orders: Pick<OrderDocument, '_id' | 'platform' | 'origin' | 'status' | 'consolidated_group_id'>[],
+    group: Pick<OrderGroupDocument, '_id' | 'fulfillment_status'> | null,
+    reason: string,
+    actorId: string | null,
+  ): Promise<void> {
+    if (orders.some((o) => !isStorefrontPlatform(o.platform) || o.origin === 'replacement')) {
+      this.sellerCancelNotAllowed(
+        `Chỉ hủy được đơn của website ${STOREFRONT_PLATFORMS.map((p) => PLATFORM_LABELS[p]).join(' / ')}. Đơn sàn khác hủy trên trang người bán của sàn.`,
+        { orderIds: orders.map((o) => String(o._id)) },
+      );
+    }
     const locked: GroupFulfillmentStatus[] = [
       GroupFulfillmentStatus.SHIPPED,
       GroupFulfillmentStatus.DELIVERED,
       GroupFulfillmentStatus.RETURNING,
       GroupFulfillmentStatus.RETURNED,
     ];
-    if (group && locked.includes(group.fulfillment_status)) notAllowed('Nhóm đơn đã giao cho vận chuyển — không hủy được nữa.');
+    if (group && locked.includes(group.fulfillment_status)) {
+      this.sellerCancelNotAllowed('Nhóm đơn đã giao cho vận chuyển — không hủy được nữa.', { groupId: String(group._id) });
+    }
 
     // AOFP-330 — hủy đơn + xếp lịch báo website + nhật ký trong CÙNG transaction (quy tắc DB #6):
     // báo sàn lỗi thì đơn không bị hủy nửa vời. Cờ `group_resync_pending` để cron xử lý lại nhóm nếu bước sau lỗi.
     const session = await this.connection.startSession();
     try {
       await session.withTransaction(async () => {
-        const updated = await this.orderModel.updateOne(
-          { _id: order._id, status: { $in: UNFULFILLED_ORDER_STATUSES } },
-          {
-            $set: {
-              status: OrderStatus.CANCELED,
-              'items.$[].status': OrderStatus.CANCELED,
-              ...(group ? { group_resync_pending: true } : {}),
+        for (const order of orders) {
+          const orderId = String(order._id);
+          const updated = await this.orderModel.updateOne(
+            { _id: order._id, status: { $in: UNFULFILLED_ORDER_STATUSES } },
+            {
+              $set: {
+                status: OrderStatus.CANCELED,
+                'items.$[].status': OrderStatus.CANCELED,
+                ...(group ? { group_resync_pending: true } : {}),
+              },
+              $push: { raw_statuses: 'seller_canceled' },
             },
-            $push: { raw_statuses: 'seller_canceled' },
-          },
-          { session },
-        );
-        if (updated.modifiedCount === 0) notAllowed('Đơn vừa đổi trạng thái — tải lại rồi thử lại.');
-        await enqueueStatusPush(
-          this.statusOutboxModel,
-          {
-            orderGroupId: order.consolidated_group_id ?? order._id,
-            orderId: order._id,
-            status: 'canceled_by_seller',
-            reason: reason.trim() || 'Người bán không thể giao đơn này',
-            discriminator: 'seller',
-          },
-          session,
-        );
-        await recordActivity(this.activityLogModel, {
-          category: 'orders',
-          action: 'order.seller_canceled',
-          summary: `Người bán hủy đơn AURELLE ${orderId.slice(-8)} — lý do: ${reason.trim() || 'không ghi'}`,
-          actorId,
-          orderGroupId: order.consolidated_group_id ?? null,
-          entityType: 'order',
-          entityId: order._id,
-          fromStatus: order.status,
-          toStatus: OrderStatus.CANCELED,
-          note: reason.trim() || null,
-        }, session);
+            { session },
+          );
+          if (updated.modifiedCount === 0) this.sellerCancelNotAllowed('Đơn vừa đổi trạng thái — tải lại rồi thử lại.', { orderId });
+          await enqueueStatusPush(
+            this.statusOutboxModel,
+            {
+              orderGroupId: order.consolidated_group_id ?? order._id,
+              orderId: order._id,
+              status: 'canceled_by_seller',
+              reason: reason.trim() || 'Người bán không thể giao đơn này',
+              discriminator: 'seller',
+            },
+            session,
+          );
+          await recordActivity(this.activityLogModel, {
+            category: 'orders',
+            action: 'order.seller_canceled',
+            summary: `Người bán hủy đơn ${PLATFORM_LABELS[order.platform]} ${orderId.slice(-8)} — lý do: ${reason.trim() || 'không ghi'}`,
+            actorId,
+            orderGroupId: order.consolidated_group_id ?? null,
+            entityType: 'order',
+            entityId: order._id,
+            fromStatus: order.status,
+            toStatus: OrderStatus.CANCELED,
+            note: reason.trim() || null,
+          }, session);
+        }
       });
     } finally {
       await session.endSession();
     }
     if (group) await this.resyncGroupAfterCancel(String(group._id));
-    this.logger.warn(`Người bán hủy đơn AURELLE ${orderId}: ${reason}`);
-    return { order_id: String(order._id), status: OrderStatus.CANCELED };
+    this.logger.warn(`Người bán hủy đơn ${orders.map((o) => `${PLATFORM_LABELS[o.platform]} ${String(o._id)}`).join(', ')}: ${reason}`);
   }
 
   /** 23/10/2026 — tên người nhận của các đơn còn hiệu lực trong nhóm (xem recipient-name.util). */

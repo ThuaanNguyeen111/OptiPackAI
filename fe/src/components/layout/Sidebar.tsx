@@ -3,18 +3,20 @@ import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObjec
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { ChevronRight, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
-import { listMarketplaceShops } from '../../api/marketplace.api'
+import { listAllMarketplaceShops } from '../../api/marketplace.api'
 import { useAuth } from '../../context/use-auth'
 import { usePortal } from '../../context/use-portal'
 import { usePreserveNavScroll } from '../../hooks/usePreserveNavScroll'
-import { useShortageCount } from '../../hooks/useShortageCount'
+import { useIncidentCount, useShortageCount } from '../../hooks/useShortageCount'
 import { cn } from '../../lib/cn'
-import { buildNav, ORDER_GROUPS_PATH, type NavGroup, type NavItem } from '../../lib/nav-config'
+import { buildNav, INCIDENTS_PATH, ORDER_GROUPS_PATH, type NavGroup, type NavItem } from '../../lib/nav-config'
 import { stageOfPath, type FulfillmentStage } from '../../lib/stage-colors'
 import { USER_ROLE_LABELS, UserRole } from '../../types/auth'
 import { BrandMark } from '../brand/BrandMark'
+import { HandlingMarks } from '../landing/editorial/PackedCartonIllustration'
 import { Tooltip } from '../ui/Tooltip'
 import { Button } from '../ui/Button'
+import { platformName } from '../../lib/platforms'
 
 const STAGE_ICON: Record<FulfillmentStage, string> = {
   pick: 'text-(--ui-sidebar-stage-pick)',
@@ -38,25 +40,14 @@ function ConnectedPlatforms({ vi, onNavigate }: { vi: boolean; onNavigate: () =>
 
   useEffect(() => {
     let cancelled = false
-    const sources = [
-      { id: 'lazada', label: 'Lazada' },
-      { id: 'aurelle', label: 'AURELLE' },
-      { id: 'chophien', label: 'Chợ Phiên' },
-    ] as const
-    void Promise.all(
-      sources.map((source) =>
-        listMarketplaceShops(source.id)
-          .then((list) => (list.some((shop) => shop.isActive) ? source.label : null))
-          .catch(() => 'error' as const),
-      ),
-    ).then((results) => {
-      if (cancelled) return
-      setPlatforms(
-        results.every((r) => r === 'error')
-          ? 'error'
-          : results.filter((r): r is (typeof sources)[number]['label'] => r !== null && r !== 'error'),
-      )
-    })
+    void listAllMarketplaceShops()
+      .then((shops) => {
+        if (cancelled) return
+        setPlatforms([...new Set(shops.filter((shop) => shop.isActive).map((shop) => platformName(shop.platform)))])
+      })
+      .catch(() => {
+        if (!cancelled) setPlatforms('error')
+      })
     return () => {
       cancelled = true
     }
@@ -84,12 +75,16 @@ function ConnectedPlatforms({ vi, onNavigate }: { vi: boolean; onNavigate: () =>
 }
 
 /** Số đếm cạnh mục menu. Khi menu thu gọn thì đè lên góc icon. */
+/** Số đếm gắn vào một mục menu: số + câu đọc cho trình đọc màn hình. */
+type NavBadge = { count: number; vi: string; en: string }
+type NavBadges = Record<string, NavBadge>
+
 function NavCount({ count, collapsed }: { count: number; collapsed: boolean }) {
   return (
     <span
       aria-hidden
       className={cn(
-        'flex min-w-5 items-center justify-center rounded-full bg-sidebar-accent px-1.5 text-xs font-semibold text-sidebar tabular-nums',
+        'flex min-w-5 items-center justify-center rounded-full bg-danger px-1.5 text-xs font-semibold text-on-danger tabular-nums',
         collapsed ? 'absolute top-0 right-0' : 'ml-auto shrink-0',
       )}
     >
@@ -153,12 +148,12 @@ function useMoreBelow(ref: RefObject<HTMLElement | null>): { moreBelow: boolean;
 function SidebarPanel({
   collapsed,
   closeButton,
-  shortageCount,
+  badges,
   previewRole,
 }: {
   collapsed: boolean
   closeButton: ReactNode
-  shortageCount: number | null
+  badges: NavBadges
   previewRole?: UserRole
 }) {
   const { toggleSidebar, locale, setMobileNavOpen } = usePortal()
@@ -191,8 +186,9 @@ function SidebarPanel({
     const label = vi ? item.labelVi : item.labelEn
     const stage = stageOfPath(item.to)
     const Icon = item.icon
-    const count = item.to === ORDER_GROUPS_PATH && shortageCount ? shortageCount : 0
-    const countText = count > 0 ? (vi ? `${count} nhóm thiếu hàng` : `${count} groups short of stock`) : null
+    const badge = badges[item.to]
+    const count = badge?.count ?? 0
+    const countText = badge && count > 0 ? `${count} ${vi ? badge.vi : badge.en}` : null
     const hint = countText ? `${label}, ${countText}` : label
     const anchor = (
       <NavLink
@@ -210,14 +206,19 @@ function SidebarPanel({
             focusRing,
             collapsed && 'justify-center',
             isActive
-              ? 'bg-sidebar-selected font-medium text-sidebar-ink'
+              ? 'bg-sidebar-selected font-semibold text-sidebar-selected-ink'
               : 'text-sidebar-item hover:bg-sidebar-hover hover:text-sidebar-ink',
           )
         }
       >
-        <Icon aria-hidden className={cn('size-5 shrink-0', stage && STAGE_ICON[stage])} strokeWidth={1.75} />
-        {collapsed ? null : <span className="min-w-0">{label}</span>}
-        {count > 0 ? <NavCount count={count} collapsed={collapsed} /> : null}
+        {({ isActive }) => (
+          <>
+            {/* Mục đang chọn nền sáng: icon theo màu chữ, màu bước sẽ chìm. */}
+            <Icon aria-hidden className={cn('size-5 shrink-0', !isActive && stage && STAGE_ICON[stage])} strokeWidth={1.75} />
+            {collapsed ? null : <span className="min-w-0">{label}</span>}
+            {count > 0 ? <NavCount count={count} collapsed={collapsed} /> : null}
+          </>
+        )}
       </NavLink>
     )
     if (!collapsed) return anchor
@@ -232,16 +233,19 @@ function SidebarPanel({
     <>
       <div
         className={cn(
-          'flex shrink-0 border-b border-sidebar-line',
-          collapsed ? 'flex-col items-center gap-1.5 py-2.5' : 'h-14 items-center justify-between gap-2 px-3',
+          'flex shrink-0',
+          // Mở rộng: tên hệ thống nằm trên một tờ nhãn.
+          collapsed
+            ? 'flex-col items-center gap-1.5 border-b border-sidebar-line py-2.5'
+            : 'm-2 mb-1 h-14 items-center justify-between gap-2 rounded-xs border-[1.5px] border-frame bg-surface pr-1.5 pl-2.5',
         )}
       >
         <Link to="/" className={cn('flex min-w-0 items-center gap-2 rounded-md', focusRing)} aria-label="OptiPackAI — về trang chủ">
           <BrandMark className="size-8 shrink-0" />
           {collapsed ? null : (
             <span className="min-w-0 leading-tight">
-              <span className="block truncate text-sm font-semibold text-sidebar-ink">OptiPackAI</span>
-              <span className="block truncate text-xs text-sidebar-muted">
+              <span className="block truncate text-base font-bold text-ink">OptiPackAI</span>
+              <span className="block truncate text-xs text-ink-muted">
                 {vi ? USER_ROLE_LABELS[role].vi : USER_ROLE_LABELS[role].en}
               </span>
             </span>
@@ -253,7 +257,7 @@ function SidebarPanel({
             onClick={toggleSidebar}
             aria-expanded={!collapsed}
             aria-label={collapsed ? 'Mở rộng sidebar' : 'Thu gọn sidebar'}
-            className={cn('h-auto', iconButton)}
+            className={cn('h-auto', iconButton, !collapsed && 'text-ink-muted hover:bg-surface-alt hover:text-ink')}
           >
             {collapsed ? <PanelLeftOpen className="size-4" /> : <PanelLeftClose className="size-4" />}
           </Button>
@@ -275,9 +279,8 @@ function SidebarPanel({
             const open = openGroups.isOpen(group)
             const shown = !toggles || open
             const hidesActive = toggles && !open && containsPath(group, pathname)
-            // Nhóm đóng vẫn phải cho thấy số nhóm thiếu hàng nằm bên trong.
-            const hiddenCount =
-              !shown && shortageCount && group.items.some((item) => item.to === ORDER_GROUPS_PATH) ? shortageCount : 0
+            // Nhóm đóng vẫn phải cho thấy số việc cần xử lý nằm bên trong.
+            const hiddenCount = shown ? 0 : group.items.reduce((sum, item) => sum + (badges[item.to]?.count ?? 0), 0)
             const GroupIcon = group.icon
             return (
               <div
@@ -299,7 +302,7 @@ function SidebarPanel({
                     aria-expanded={open}
                     className={cn(
                       'h-auto min-h-9 w-full justify-start gap-2.5 px-2.5 py-1.5 text-sm font-medium text-sidebar-item hover:bg-sidebar-hover hover:text-sidebar-ink',
-                      hidesActive && 'bg-sidebar-selected text-sidebar-ink',
+                      hidesActive && 'bg-sidebar-selected text-sidebar-selected-ink',
                       focusRing,
                     )}
                   >
@@ -320,6 +323,12 @@ function SidebarPanel({
               </div>
             )
           })}
+          {/* Ký hiệu in trên thùng hàng; màn thấp thì nhường chỗ cho menu. */}
+          {collapsed ? null : (
+            <svg viewBox="-2 -2 158 50" aria-hidden className="mx-auto mt-auto hidden w-32 shrink-0 pt-6 pb-2 opacity-50 [@media(min-height:900px)]:block [&_g]:stroke-sidebar-muted">
+              <HandlingMarks />
+            </svg>
+          )}
         </nav>
         {moreBelow ? (
           <div
@@ -345,11 +354,13 @@ export function Sidebar({ previewRole }: { previewRole?: UserRole } = {}) {
   const { sidebarCollapsed, mobileNavOpen, setMobileNavOpen } = usePortal()
   const { session, features } = useAuth()
   // Gọi ở đây để menu cố định và ngăn trượt dùng chung một lần lấy số.
-  const shortageCount = useShortageCount(
-    previewRole === undefined &&
-      session !== null &&
-      buildNav(session.role, features).some((g) => g.items.some((i) => i.to === ORDER_GROUPS_PATH)),
-  )
+  const hasItem = (path: string) =>
+    previewRole === undefined && session !== null && buildNav(session.role, features).some((g) => g.items.some((i) => i.to === path))
+  const shortageCount = useShortageCount(hasItem(ORDER_GROUPS_PATH))
+  const incidentCount = useIncidentCount(hasItem(INCIDENTS_PATH))
+  const badges: NavBadges = {}
+  if (shortageCount) badges[ORDER_GROUPS_PATH] = { count: shortageCount, vi: 'nhóm thiếu hàng', en: 'groups short of stock' }
+  if (incidentCount) badges[INCIDENTS_PATH] = { count: incidentCount, vi: 'sự cố chờ xử lý', en: 'open incidents' }
 
   // Kéo rộng cửa sổ khi ngăn đang mở: phải đóng hẳn. Chỉ ẩn bằng CSS thì trang vẫn bị khoá chuột.
   useEffect(() => {
@@ -367,14 +378,14 @@ export function Sidebar({ previewRole }: { previewRole?: UserRole } = {}) {
     <>
       <aside
         className={cn(
-          'hidden shrink-0 flex-col overflow-hidden bg-sidebar transition-[width] lg:flex',
+          'carton-edge-right relative hidden bg-sidebar shrink-0 flex-col overflow-hidden pr-2 transition-[width] lg:flex',
           sidebarCollapsed ? 'w-[72px]' : 'w-60',
         )}
       >
         <SidebarPanel
           collapsed={sidebarCollapsed}
           closeButton={null}
-          shortageCount={shortageCount}
+          badges={badges}
           previewRole={previewRole}
         />
       </aside>
@@ -386,12 +397,12 @@ export function Sidebar({ previewRole }: { previewRole?: UserRole } = {}) {
           <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-overlay lg:hidden" />
           <DialogPrimitive.Content
             aria-describedby={undefined}
-            className="fixed inset-y-0 left-0 z-50 flex w-60 flex-col bg-sidebar shadow-lg lg:hidden"
+            className="fixed inset-y-0 left-0 z-50 carton-edge-right flex w-60 bg-sidebar flex-col pr-2 shadow-lg lg:hidden"
           >
             <DialogPrimitive.Title className="sr-only">Menu</DialogPrimitive.Title>
             <SidebarPanel
               collapsed={false}
-              shortageCount={shortageCount}
+              badges={badges}
               previewRole={previewRole}
               closeButton={
                 <DialogPrimitive.Close className={iconButton} aria-label="Đóng menu">

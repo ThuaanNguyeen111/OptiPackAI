@@ -6,9 +6,9 @@ import '../../app/providers.dart';
 import '../../core/json.dart';
 import '../../core/network/api_client.dart';
 import '../../shared/admin_kit.dart';
+import '../../shared/platforms.dart';
 import '../../shared/widgets.dart';
 import '../auth/role_permissions.dart';
-import 'marketplace_screen.dart';
 
 const _rulesBase = '/order-sync-settings/rules';
 
@@ -267,7 +267,7 @@ class _OrderSyncScreenState extends ConsumerState<OrderSyncScreen> {
               lines: [
                 'Chu kỳ ${pickInt(sync, ['intervalMinutes'])} phút · lần đầu ${pickInt(sync, ['firstSyncLookbackDays'])} ngày',
                 for (final p in rowsOf(sync['platforms']))
-                  '${platformNames[p['platform']] ?? p['platform']}: ${p['autoSyncEnabled'] == true ? 'bật' : 'tắt'}',
+                  '${platformName(p['platform'])}: ${p['autoSyncEnabled'] == true ? 'bật' : 'tắt'}',
               ],
               actions: [if (!readOnly) CardAction('Sửa', () => _editSync(s), icon: Icons.edit_outlined)],
               onTap: readOnly ? null : () => _editSync(s),

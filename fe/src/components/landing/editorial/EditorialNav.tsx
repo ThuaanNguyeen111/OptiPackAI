@@ -1,70 +1,42 @@
-import { useEffect, useState, type ReactNode } from 'react'
-import { motion } from 'framer-motion'
+import type { ReactNode } from 'react'
 import { BrandMark } from '../../brand/BrandMark'
 import { handleLandingHashClick } from '../scroll-landing'
 import { LandingAuthCta } from '../LandingAuthCta'
 import { LandingUserAvatar } from '../LandingUserAvatar'
-
-const LINKS = [
-  { href: '#top', label: 'Trang chủ' },
-  { href: '#services', label: 'Tính năng' },
-  { href: '#process', label: 'Quy trình' },
-  { href: '#works', label: 'Vai trò' },
-] as const
+import { LANDING_LINKS } from './landing-links'
 
 export function EditorialNav(): ReactNode {
-  const [scrolled, setScrolled] = useState(false)
-
-  useEffect(() => {
-    const onScroll = (): void => {
-      setScrolled(window.scrollY > 24)
-    }
-    onScroll()
-    window.addEventListener('scroll', onScroll, { passive: true })
-    return () => window.removeEventListener('scroll', onScroll)
-  }, [])
-
   return (
-    <motion.header
-      initial={{ y: -24, opacity: 0 }}
-      animate={{ y: 0, opacity: 1 }}
-      transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
-      className="ed-nav-shell pointer-events-none fixed inset-x-0 top-0 z-50 flex justify-center px-3 pt-4 sm:px-6"
-    >
-      <div
-        className={`ed-nav-pill pointer-events-auto flex w-full max-w-[1120px] items-center gap-3 rounded-full px-2 py-2 pl-4 backdrop-blur-md transition-[background,box-shadow,border-color] duration-300 sm:gap-4 sm:px-3 ${
-          scrolled ? 'is-scrolled' : ''
-        }`}
-      >
+    <header className="sticky top-0 z-50 border-b border-ed-line bg-ed-sage">
+      <div className="ed-wrap flex h-16 items-center gap-8">
         <a
           href="#top"
           onClick={(e) => handleLandingHashClick(e, '#top')}
-          className="flex min-w-0 items-center gap-2 text-ed-ink"
+          className="flex items-center gap-2.5 text-base font-semibold"
         >
           <BrandMark />
-          <span className="hidden truncate text-sm font-semibold tracking-tight sm:inline">
-            OptiPackAI
-          </span>
+          OptiPackAI
         </a>
 
-        <nav className="mx-auto flex min-w-0 max-w-[min(100%,12.5rem)] items-center gap-0.5 overflow-x-auto sm:max-w-[22rem] md:max-w-none">
-          {LINKS.map((link) => (
+        {/* Màn hẹp: các liên kết này nằm ở chân trang. */}
+        <nav aria-label="Mục trong trang" className="hidden items-center gap-6 sm:flex">
+          {LANDING_LINKS.map((link) => (
             <a
               key={link.href}
               href={link.href}
               onClick={(e) => handleLandingHashClick(e, link.href)}
-              className="shrink-0 rounded-full px-2.5 py-1.5 text-[12px] font-medium text-ed-ink-soft transition-colors hover:bg-ed-sage/55 hover:text-ed-ink sm:px-3 sm:text-[13px]"
+              className="ed-link py-2 text-sm font-medium"
             >
               {link.label}
             </a>
           ))}
         </nav>
 
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex items-center gap-3">
           <LandingUserAvatar />
           <LandingAuthCta variant="header" />
         </div>
       </div>
-    </motion.header>
+    </header>
   )
 }

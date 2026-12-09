@@ -4,6 +4,8 @@ import { OrbitControls, useGLTF } from '@react-three/drei'
 import { Matrix4, Mesh, Vector3, type Group, type Object3D } from 'three'
 import { MATERIAL_MODELS } from './product-models'
 import { StepClock, measureVisible } from './scene/model-rigs'
+import { StudioLight } from './scene/StudioLight'
+import { illustrate } from './scene/flat-style'
 import { applyTint, cushionMotion, previewProgress, type CushionMotion } from './scene/material-look'
 import { FOLD_ANGLE, foldSheets, prepareSheet, type Sheet } from './scene/sheet-fold'
 import { DEFAULT_MATERIAL_LOOK, type MaterialLook } from '../../api/packaging-materials.api'
@@ -21,7 +23,8 @@ function Cushion({
 }): ReactNode {
   const gltf = useGLTF(url)
   const { root, center, size, sheets } = useMemo(() => {
-    const clone: Object3D = gltf.scene.clone(true)
+    // Tấm gấp đôi được gập bằng cách dời đỉnh nên không thêm nét viền.
+    const clone: Object3D = illustrate(gltf.scene.clone(true), { edges: motion !== 'halfFold' })
     const box = measureVisible(clone)
     const list: Sheet[] = []
     if (motion === 'halfFold') {
@@ -120,12 +123,12 @@ export function CushionFramePreview({
   return (
     <div className={`${className} w-full overflow-hidden rounded-md border border-hairline bg-surface-2`}>
       <Canvas
+        flat
         key={path}
         camera={{ position: [0.3, 0.3, 0.3], fov: 40 }}
         dpr={[1, 1.5]}
       >
-        <ambientLight intensity={0.8} />
-        <directionalLight position={[2, 3, 2]} intensity={1.2} />
+        <StudioLight />
         <Suspense fallback={null}>
           <Cushion url={path} motion={cushionMotion(type)} look={look} onBaseColor={onBaseColor} />
         </Suspense>

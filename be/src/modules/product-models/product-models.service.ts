@@ -5,19 +5,12 @@ import { Model, Types, type mongo } from 'mongoose';
 import { AppException } from '../../common/exceptions/app-exception';
 import type { ProductCategory } from '../../common/enums/product-category.enum';
 import { ProductMaster, type ProductMasterDocument } from '../product-master/schemas/product-master.schema';
-import type { BulkAssignModelDto, CreatePrimitiveModelDto, ListModelsQueryDto, UpdateModelDto, UploadModelDto } from './dto/product-model.dto';
+import type { BulkAssignModelDto, ListModelsQueryDto, UpdateModelDto, UploadModelDto } from './dto/product-model.dto';
 import { MAX_MODEL_SIZE_M, MIN_MODEL_SIZE_M, inspectGlb } from './glb-inspect';
 import { isFlatLayout, modelCategoryMismatch, modelSourceLabel } from './model-rules';
 import { deleteModelFile, uploadModelFile } from './model-storage';
-import { PRIMITIVE_PARAM_KEYS, normalizeClosure, normalizePrimitiveParams, type PrimitiveParams } from './primitive-params';
 import { PRODUCT_MODEL_ERROR_CODES as E } from './product-models.errors';
-import {
-  ProductModel,
-  type PrimitiveClosure,
-  type PrimitiveFinish,
-  type PrimitiveShape,
-  type ProductModelDocument,
-} from './schemas/product-model.schema';
+import { ProductModel, type ProductModelDocument } from './schemas/product-model.schema';
 
 interface MaterialRef { code: string; name: string; kind: string; model_id?: Types.ObjectId | null }
 
@@ -33,19 +26,7 @@ export interface ModelSnapshot {
   kind: ProductModel['kind'];
   url: string | null;
   auto_fold: boolean;
-  primitive: {
-    shape: PrimitiveShape;
-    corner_radius_pct: number | null;
-    cap_height_pct: number | null;
-    shoulder_pct: number | null;
-    neck_height_pct: number | null;
-    neck_diameter_pct: number | null;
-    crimp_pct: number | null;
-    body_color: string;
-    cap_color: string | null;
-    finish: PrimitiveFinish | null;
-    closure: PrimitiveClosure | null;
-  } | null;
+  primitive: { shape: 'box'; body_color: string } | null;
 }
 
 export interface ModelFileInput {
@@ -63,21 +44,7 @@ export function toSnapshot(
     kind: m.kind,
     url: m.file?.url ?? null,
     auto_fold: m.auto_fold ?? false,
-    primitive: m.primitive
-      ? {
-          shape: m.primitive.shape,
-          corner_radius_pct: m.primitive.corner_radius_pct ?? null,
-          cap_height_pct: m.primitive.cap_height_pct ?? null,
-          shoulder_pct: m.primitive.shoulder_pct ?? null,
-          neck_height_pct: m.primitive.neck_height_pct ?? null,
-          neck_diameter_pct: m.primitive.neck_diameter_pct ?? null,
-          crimp_pct: m.primitive.crimp_pct ?? null,
-          body_color: m.primitive.body_color,
-          cap_color: m.primitive.cap_color ?? null,
-          finish: m.primitive.finish ?? null,
-          closure: m.primitive.closure ?? null,
-        }
-      : null,
+    primitive: m.primitive ? { shape: m.primitive.shape, body_color: m.primitive.body_color } : null,
   };
 }
 
@@ -109,8 +76,7 @@ export function toModelResponse(m: ProductModelLean, usageCount?: number, materi
 function historyEntry(m: ProductModelLean): Record<string, unknown> {
   return {
     version: m.version,
-    file: m.source === 'primitive' ? null : m.file,
-    primitive: m.source === 'primitive' ? m.primitive : null,
+    file: m.file,
     bbox_m: m.bbox_m ?? null,
     has_fold_rig: m.has_fold_rig,
     auto_fold: m.auto_fold ?? false,
@@ -223,7 +189,7 @@ export class ProductModelsService {
             kind: model.kind,
             version: h.version,
             file: h.file,
-            primitive: h.primitive,
+            primitive: null,
             auto_fold: h.auto_fold ?? false,
           }),
         })),
@@ -237,28 +203,6 @@ export class ProductModelsService {
         packagingProfileStatus: p.packaging_profile_status,
       })),
     };
-  }
-
-  async createPrimitive(dto: CreatePrimitiveModelDto, userId: string): Promise<ProductModelLean> {
-    const { params, error } = normalizePrimitiveParams(dto.shape, (dto.params ?? {}));
-    if (error) throw new AppException(E.INVALID_PRIMITIVE, `Thông số hình cơ bản không hợp lệ: ${error}.`, HttpStatus.BAD_REQUEST);
-    const created = await this.modelModel.create({
-      name: dto.name.trim(),
-      source: 'primitive',
-      kind: 'rigid',
-      primitive: {
-        shape: dto.shape,
-        ...params,
-        body_color: dto.body_color,
-        cap_color: dto.cap_color ?? null,
-        finish: dto.finish ?? null,
-        closure: normalizeClosure(dto.shape, dto.closure),
-      },
-      credit: { type: 'self_made', url: null, license: null },
-      created_by: new Types.ObjectId(userId),
-      updated_by: new Types.ObjectId(userId),
-    });
-    return created.toObject();
   }
 
   /** Kiểm tra file GLB (R6–R8). Trả khối bao + có rig gập. */
@@ -338,7 +282,7 @@ export class ProductModelsService {
   async replaceFile(id: string, file: ModelFileInput | undefined, userId: string): Promise<ProductModelLean> {
     const model = await this.findById(id);
     if (model.source === 'primitive') {
-      throw new AppException(E.NOT_A_FILE_MODEL, 'Mô hình dựng từ hình cơ bản không có file — sửa thông số thay vì tải file.', HttpStatus.BAD_REQUEST);
+      throw new AppException(E.NOT_A_FILE_MODEL, 'Hình đại diện không có file — tải mô hình mới lên rồi gắn cho SKU.', HttpStatus.BAD_REQUEST);
     }
     const { buffer, bbox, hasFoldRig, autoFold } = this.validateFile(file, model.kind);
     const stored = await uploadModelFile(buffer);
@@ -374,34 +318,8 @@ export class ProductModelsService {
     const set: Record<string, unknown> = { updated_by: new Types.ObjectId(userId) };
     if (dto.name !== undefined) set.name = dto.name.trim();
     if (dto.credit !== undefined) set.credit = { type: dto.credit.type, url: dto.credit.url ?? null, license: dto.credit.license ?? null };
-    const touchesShape =
-      dto.params !== undefined || dto.body_color !== undefined || dto.cap_color !== undefined || dto.finish !== undefined || dto.closure !== undefined;
-    const update: Record<string, unknown> = { $set: set };
-    if (touchesShape) {
-      if (!model.primitive) {
-        throw new AppException(E.NOT_A_PRIMITIVE, 'Chỉ mô hình dựng từ hình cơ bản mới sửa được thông số.', HttpStatus.BAD_REQUEST);
-      }
-      const current = model.primitive;
-      const merged: PrimitiveParams = {};
-      for (const key of PRIMITIVE_PARAM_KEYS) {
-        const value = dto.params?.[key] ?? current[key];
-        if (value != null) merged[key] = value;
-      }
-      const { params, error } = normalizePrimitiveParams(current.shape, merged);
-      if (error) throw new AppException(E.INVALID_PRIMITIVE, `Thông số hình cơ bản không hợp lệ: ${error}.`, HttpStatus.BAD_REQUEST);
-      set.primitive = {
-        shape: current.shape,
-        ...params,
-        body_color: dto.body_color ?? current.body_color,
-        cap_color: dto.cap_color === undefined ? current.cap_color : dto.cap_color,
-        finish: dto.finish === undefined ? (current.finish ?? null) : dto.finish,
-        closure: normalizeClosure(current.shape, dto.closure === undefined ? current.closure : dto.closure),
-      };
-      update.$inc = { version: 1 };
-      update.$push = { history: historyEntry(model) };
-    }
     const updated = await this.modelModel
-      .findOneAndUpdate({ _id: model._id, version: model.version }, update, { returnDocument: 'after', runValidators: true })
+      .findOneAndUpdate({ _id: model._id, version: model.version }, { $set: set }, { returnDocument: 'after', runValidators: true })
       .lean<ProductModelLean>();
     if (!updated) throw new AppException(E.NOT_FOUND, 'Mô hình vừa bị người khác sửa — tải lại rồi thử lại.', HttpStatus.CONFLICT, { id });
     return updated;
@@ -418,21 +336,16 @@ export class ProductModelsService {
       throw new AppException(E.VERSION_NOT_FOUND, `Không có bản v${String(version)} trong lịch sử mô hình.`, HttpStatus.NOT_FOUND, { id, version });
     }
     const set: Record<string, unknown> = { updated_by: new Types.ObjectId(userId) };
-    if (model.source === 'primitive') {
-      if (!entry.primitive) throw new AppException(E.HISTORY_INCOMPLETE, 'Bản cũ không có thông số hình.', HttpStatus.UNPROCESSABLE_ENTITY, { id, version });
-      set.primitive = entry.primitive;
-    } else {
-      // shortcut: bản ghi lịch sử trước đợt 2 thiếu khối bao / cờ gập → từ chối thay vì tải file về đọc lại; thêm tải lại nếu gặp thật.
-      if (!entry.file || !entry.bbox_m || entry.has_fold_rig == null) {
-        throw new AppException(
-          E.HISTORY_INCOMPLETE,
-          'Bản cũ này lưu trước khi có chức năng khôi phục, thiếu thông số file — tải lại file đó bằng "Thay file".',
-          HttpStatus.UNPROCESSABLE_ENTITY,
-          { id, version },
-        );
-      }
-      Object.assign(set, { file: entry.file, bbox_m: entry.bbox_m, has_fold_rig: entry.has_fold_rig, auto_fold: entry.auto_fold ?? false });
+    // shortcut: bản ghi lịch sử trước đợt 2 thiếu khối bao / cờ gập → từ chối thay vì tải file về đọc lại; thêm tải lại nếu gặp thật.
+    if (!entry.file || !entry.bbox_m || entry.has_fold_rig == null) {
+      throw new AppException(
+        E.HISTORY_INCOMPLETE,
+        'Bản cũ này lưu trước khi có chức năng khôi phục, thiếu thông số file — tải lại file đó bằng "Thay file".',
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        { id, version },
+      );
     }
+    Object.assign(set, { file: entry.file, bbox_m: entry.bbox_m, has_fold_rig: entry.has_fold_rig, auto_fold: entry.auto_fold ?? false });
     const updated = await this.modelModel
       .findOneAndUpdate(
         { _id: model._id, version: model.version },

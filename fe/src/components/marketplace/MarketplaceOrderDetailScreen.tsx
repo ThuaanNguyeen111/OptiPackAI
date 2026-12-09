@@ -29,6 +29,7 @@ import { OrderFulfillmentProgress } from '../orders/OrderFulfillmentProgress'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/Table'
 import { Button } from '../ui/Button'
 import { Spinner } from '../ui/Spinner'
+import { platformName } from '../../lib/platforms'
 
 function recipientSummary(order: MarketplaceOrderDetail, vi: boolean): string {
   const parts = [
@@ -352,7 +353,7 @@ export function MarketplaceOrderDetailScreen({
                     }
                     description={
                       <span className="font-mono text-xs text-ink-tertiary">
-                        {order.platform} · shop {order.shopId}
+                        {platformName(order.platform)} · shop {order.shopId}
                       </span>
                     }
                   />
@@ -381,7 +382,7 @@ export function MarketplaceOrderDetailScreen({
                                   : 'border-line bg-surface-alt text-ink-muted hover:border-primary/40'
                               }`}
                             >
-                              <span className="capitalize">{s.platform}</span>
+                              <span>{platformName(s.platform)}</span>
                               <span>#{displayOrderNumber(s)}</span>
                             </Link>
                           ))}
@@ -407,8 +408,8 @@ export function MarketplaceOrderDetailScreen({
                         <p className="font-semibold">
                           {cancelConfirmNotif?.title ||
                             (vi
-                              ? 'Cần xác nhận hủy trên Lazada'
-                              : 'Cancel confirmation required on Lazada')}
+                              ? `Cần xác nhận hủy trên ${platformName(order.platform)}`
+                              : `Cancel confirmation required on ${platformName(order.platform)}`)}
                         </p>
                         {cancelConfirmNotif?.message ? (
                           <p className="leading-snug text-danger">
@@ -432,8 +433,8 @@ export function MarketplaceOrderDetailScreen({
                         ) : null}
                         <p className="text-xs text-danger">
                           {vi
-                            ? 'Phản hồi trên Lazada Seller Center trước hạn — hệ thống nội bộ không duyệt hủy thay sàn.'
-                            : 'Respond in Lazada Seller Center before the deadline — this app does not approve cancels on the marketplace.'}
+                            ? `Phản hồi trên trang người bán của ${platformName(order.platform)} trước hạn — hệ thống nội bộ không duyệt hủy thay sàn.`
+                            : `Respond in the ${platformName(order.platform)} seller portal before the deadline — this app does not approve cancels on the marketplace.`}
                         </p>
                       </div>
                     </div>
@@ -441,11 +442,20 @@ export function MarketplaceOrderDetailScreen({
 
                   <SellerCancelPanel
                     order={order}
+                    groupOrders={siblings}
                     vi={vi}
-                    onDone={async () => {
+                    onDone={async (canceledIds) => {
                       const detail = await getOrderById(order.id)
                       setLoaded((current) =>
-                        current ? { ...current, order: detail } : current,
+                        current
+                          ? {
+                              ...current,
+                              order: detail,
+                              siblings: current.siblings.map((s) =>
+                                canceledIds.includes(s.id) ? { ...s, status: detail.status } : s,
+                              ),
+                            }
+                          : current,
                       )
                     }}
                   />
@@ -549,13 +559,13 @@ export function MarketplaceOrderDetailScreen({
                               variant="ghost"
                               key={ch}
                               onClick={() => setPlatformTab(ch)}
-                              className={cn('h-auto', `inline-flex h-8 items-center rounded-md px-2.5 text-xs font-semibold capitalize transition-colors cursor-pointer ${
+                              className={cn('h-auto', `inline-flex h-8 items-center rounded-md px-2.5 text-xs font-semibold transition-colors cursor-pointer ${
                                 platformTab === ch
                                   ? 'bg-primary-soft font-bold text-primary ring-1 ring-primary'
                                   : 'bg-surface text-ink-muted ring-1 ring-line hover:bg-surface-alt'
                               }`)}
                             >
-                              {ch} ({count})
+                              {platformName(ch)} ({count})
                             </Button>
                           )
                         })}
@@ -583,9 +593,7 @@ export function MarketplaceOrderDetailScreen({
                                   className="min-w-0 flex-1 hover:opacity-90"
                                 >
                                   <p className="font-medium text-ink">
-                                    <span className="capitalize">
-                                      {sibling.platform}
-                                    </span>
+                                    {platformName(sibling.platform)}
                                     {' · '}
                                     {displayOrderNumber(sibling)}
                                     {current
@@ -622,8 +630,8 @@ export function MarketplaceOrderDetailScreen({
 
                     <p className="mt-3 text-xs leading-snug text-ink-subtle">
                       {vi
-                        ? 'BE gộp đơn khi cùng sàn và cùng khách/địa chỉ. Muốn nối nhóm khác sàn, dùng Liên kết tay ở trang Nhóm đơn.'
-                        : 'BE groups orders that share platform, customer and address. Cross-platform groups are linked from the Order groups page.'}
+                        ? 'Hệ thống tự gộp đơn cùng người nhận và địa chỉ. Muốn nối với nhóm khác, dùng Liên kết ở trang Nhóm đơn.'
+                        : 'Orders with the same recipient and address are grouped automatically. Link other groups from the Order groups page.'}
                     </p>
                   </div>
                 ) : (null
@@ -633,7 +641,7 @@ export function MarketplaceOrderDetailScreen({
                   <h2 className="text-sm font-medium text-ink">
                     {vi ? 'Sản phẩm của đơn này' : 'Items on this order'}
                     <span className="ml-2 font-mono text-xs font-normal text-ink-subtle">
-                      ({order.platform} #{displayOrderNumber(order)})
+                      ({platformName(order.platform)} #{displayOrderNumber(order)})
                     </span>
                   </h2>
                   <div className="mt-3 overflow-x-auto">
@@ -759,8 +767,8 @@ export function MarketplaceOrderDetailScreen({
                               key={`${row.orderId}-${row.item.sku}-${row.item.platformOrderItemIds.join(',')}`}
                               className="border-b border-line/50 last:border-0"
                             >
-                              <TableCell className="py-2 capitalize text-ink-muted">
-                                {row.platform}
+                              <TableCell className="py-2 text-ink-muted">
+                                {platformName(row.platform)}
                               </TableCell>
                               <TableCell className="py-2">
                                 <Link

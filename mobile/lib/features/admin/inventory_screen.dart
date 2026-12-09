@@ -7,6 +7,7 @@ import '../../app/providers.dart';
 import '../../core/json.dart';
 import '../../core/network/api_client.dart';
 import '../../shared/admin_kit.dart';
+import '../../shared/platforms.dart';
 import '../../shared/widgets.dart';
 import '../auth/auth_models.dart';
 import '../stock/api_stock_repository.dart';
@@ -211,7 +212,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
       lines: [
         if (zone.isNotEmpty) 'Khu $zone',
         pickString(r, ['sellerSku']),
-        [pickString(r, ['platform']), pickString(r, ['shopId']), master].where((s) => s.isNotEmpty).join(' · '),
+        [platformName(r['platform']), pickString(r, ['shopId']), master].where((s) => s.isNotEmpty).join(' · '),
       ],
       trailing: Padding(
         padding: const EdgeInsets.only(top: 6),

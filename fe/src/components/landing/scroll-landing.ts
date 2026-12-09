@@ -12,19 +12,20 @@ export function scrollLandingSection(hash: string): void {
   const id = hash.replace(/^#/, '')
   const main = document.querySelector('.landing-main')
   const usesNestedScroller = main instanceof HTMLElement
+  const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
 
   if (!id || id === 'top') {
     if (usesNestedScroller) {
-      main.scrollTo({ top: 0, behavior: 'smooth' })
+      main.scrollTo({ top: 0, behavior })
     } else {
-      window.scrollTo({ top: 0, behavior: 'smooth' })
+      window.scrollTo({ top: 0, behavior })
     }
     return
   }
 
   const target = findLandingTarget(id)
   if (target) {
-    target.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    target.scrollIntoView({ behavior, block: 'start' })
   }
 }
 

@@ -1,7 +1,7 @@
 import { Component, Suspense, useContext, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { ContactShadows, Edges, useGLTF } from '@react-three/drei'
-import { Box3, MathUtils, Matrix4, Mesh, MeshStandardMaterial, Quaternion, Vector3, type Group, type Material } from 'three'
+import { Edges, useGLTF } from '@react-three/drei'
+import { Box3, Euler, MathUtils, Matrix4, Mesh, MeshLambertMaterial, Quaternion, Vector3, type Group, type Material } from 'three'
 import type { PackingItemProfile, PackingMm, PackingPlacement } from '../../../types/packing-plan'
 import {
   FOLD_CLIP_SHARE,
@@ -18,17 +18,23 @@ import {
   type Vec3,
   type WorkArea,
 } from '../../../utils/packing-layout'
-import { foldPoseAt, sideFoldAt, sideFoldAxis, stagedSpread } from '../../../utils/fold-pose'
-import { MAILER_MODEL, ZIPBAG_ROOT_NODE, boxModelFor, categoryColor, resolveItemModel, type ItemModel } from '../product-models'
+import { garmentPattern, layFlat, standRotation } from '../../../utils/garment-fold'
+import { drawnAt, foldPoseAt, sideFoldAt, sideFoldAxis, stagedSpread } from '../../../utils/fold-pose'
+import { MAILER_MODEL, ZIPBAG_ROOT_NODE, categoryColor, resolveItemModel, type ItemModel } from '../product-models'
 import { CartonRig, ItemRig, MailerRig, StepClock, easeInOut, fitToBlock, orientedFit } from './model-rigs'
 import { buildPrimitive, type PrimitiveSpec } from './primitives'
-import { usePrimitiveEnvMap } from './primitive-env'
 import { useMaterialLooks, type PackagingModelUrls } from '../use-packaging-models'
 import { applyTint, tintOwned } from './material-look'
 import { FOLD_SEGMENTS, densifyMeshes } from './densify'
 import type { MaterialLook } from '../../../api/packaging-materials.api'
 
 const NO_OVERRIDES: Partial<Record<string, string>> = {}
+import { DrawnCarton } from './DrawnCarton'
+import { DrawnGarment } from './DrawnGarment'
+import { DrawnItem } from './DrawnItem'
+import { illustrate } from './flat-style'
+import { FloorShadow, StudioLight } from './StudioLight'
+import { artFor } from './item-art'
 import { BubbleSleeve, CloseMaterials, PrepareTray, WrapAnimation } from './MaterialsScene'
 import { MaterialLooks, MaterialModelOverrides } from './material-model-overrides'
 import { materialCounts, needsBubbleSleeve } from '../../../utils/packing-materials'
@@ -50,8 +56,8 @@ function Block({ size, color, wire = false }: { size: Vec3; color: string; wire?
   return (
     <mesh>
       <boxGeometry args={size} />
-      <meshStandardMaterial color={color} transparent opacity={wire ? 0.25 : 0.85} />
-      <Edges color="#334155" />
+      <meshLambertMaterial color={color} transparent={wire} opacity={wire ? 0.25 : 1} />
+      <Edges color="#5b6f74" />
     </mesh>
   )
 }
@@ -257,10 +263,9 @@ function clipRange(
   }
 }
 
-/** AOFP-352 — hình cơ bản dựng trong khối đơn vị, xoay theo orientation rồi giãn khớp khối. */
+/** AOFP-352 — hình đại diện dựng trong khối đơn vị, xoay theo orientation rồi giãn khớp khối. */
 function PrimitiveBody({ spec, size, orientation }: { spec: PrimitiveSpec; size: Vec3; orientation: string }): ReactNode {
-  const envMap = usePrimitiveEnvMap()
-  const object = useMemo(() => buildPrimitive(spec, envMap), [spec, envMap])
+  const object = useMemo(() => illustrate(buildPrimitive(spec)), [spec])
   useEffect(
     () => () => {
       object.traverse((o) => {
@@ -302,6 +307,7 @@ function AutoFoldBody({ url, size, bend, axis }: { url: string; size: Vec3; bend
     const r = gltf.scene.clone(true)
     // Shader gập chỉ dời đỉnh: lưới thưa phải chia nhỏ trước, nếu không mặt bị kéo xiên thành tam giác.
     densifyMeshes(r)
+    illustrate(r, { edges: false })
     r.traverse((o) => {
       if (!(o instanceof Mesh)) return
       o.material = Array.isArray(o.material) ? o.material.map((m) => withBend(m, bend)) : withBend(o.material, bend)
@@ -355,7 +361,7 @@ function AutoZipSleeve({
   const color = look?.color ?? '#dbeafe'
   const opacity = look?.opacity ?? 0.3
   const material = useMemo(
-    () => withBend(new MeshStandardMaterial({ color, transparent: true, opacity, depthWrite: false }), bend),
+    () => withBend(new MeshLambertMaterial({ color, transparent: true, opacity, depthWrite: false }), bend),
     [bend, color, opacity],
   )
   useEffect(() => () => material.dispose(), [material])
@@ -406,6 +412,8 @@ function ModelBody({
     const r = new ItemRig(gltf.scene, gltf.animations[0], model.kind, withZip, Boolean(model.prepStep))
     // Đáy túi zip / rãnh khoá trong file chỉ 24 đỉnh: chia nhỏ trước khi shader gập uốn.
     densifyMeshes(r.root)
+    // Món có bước gập dùng shader uốn lưới nên không thêm nét viền.
+    illustrate(r.root, { edges: model.kind === 'rigid' })
     return r
   }, [gltf, model.kind, withZip, model.prepStep])
   useEffect(() => {
@@ -571,6 +579,14 @@ function ModelBody({
   )
 }
 
+function fadeMesh(mesh: Mesh, opacity: number): void {
+  mesh.visible = opacity > 0
+  for (const m of [mesh.material].flat()) {
+    m.opacity = opacity
+    m.transparent = opacity < 1
+  }
+}
+
 function PlacedItem({
   placement,
   profile,
@@ -601,12 +617,23 @@ function PlacedItem({
   /** Món dễ vỡ: bọc xốp hơi. */
   bubble: boolean
 }): ReactNode {
-  const { size, center } = placementToThree(placement, inner)
+  const { size: placedSize, center } = placementToThree(placement, inner)
+  const model = resolveItemModel(profile)
+  const category = profile?.productCategory ?? ''
+  // Quần áo theo loại vẽ trọn mọi bước: gấp nằm phẳng trên thảm, lúc cho vào thùng mới dựng theo hướng đã xếp.
+  const pattern = model?.byCategory && model.kind === 'garment' ? garmentPattern(category) : null
+  const size = pattern ? layFlat(placedSize, placement.orientation).flat : placedSize
+  const { orientation } = placement
+  const stand = useMemo(
+    () => new Quaternion().setFromEuler(new Euler(...standRotation(layFlat([1, 1, 1], orientation).thickAxis))),
+    [orientation],
+  )
   const staged: Vec3 = [area.center[0], size[1] / 2 + 0.004 - floorY, area.center[1]]
   const motionRef = useRef<Group>(null)
   const squashRef = useRef<Group>(null)
+  const drawnRef = useRef<Mesh>(null)
   const bend = useMemo(() => makeBendUniforms(), [])
-  const model = resolveItemModel(profile)
+  const drawn = !pattern && model?.byCategory === true && artFor(category) !== null
   const sideAxis = sideFoldAxis(size, halfFoldCount(steps, item))
   const zipAt = steps.findIndex((s) => s.item === item && s.kind === 'zip')
   const zipFade = useRef(1)
@@ -623,6 +650,7 @@ function PlacedItem({
     const s = squashRef.current
     if (!g || !s) return
     g.visible = role !== 'hidden'
+    if (pattern) g.quaternion.identity().slerp(stand, role === 'placed' ? 1 : role === 'placing' ? easeInOut(elapsed / STEP_SECONDS.place) : 0)
     if (role === 'placing') {
       from.set(staged[0], staged[1], staged[2])
       to.set(center[0], center[1], center[2])
@@ -638,6 +666,12 @@ function PlacedItem({
     const kind0 = steps[index]?.kind
     const e = kind0 ? easeInOut(elapsed / STEP_SECONDS[kind0]) : 1
     const pose = foldPoseAt(steps, index, item, size, e)
+    if (drawn) {
+      const seconds = kind0 ? STEP_SECONDS[kind0] : 0
+      const shown = drawnAt(steps, index, item, seconds > 0 ? Math.min(1, elapsed / seconds) : 1)
+      s.visible = shown < 1
+      if (drawnRef.current) fadeMesh(drawnRef.current, shown)
+    }
     s.scale.set(...pose.scale)
     s.position.set(...pose.position)
     if (model?.autoFold) {
@@ -648,7 +682,7 @@ function PlacedItem({
     setBend(bend, pose.bend, g)
   })
 
-  const color = tint ?? categoryColor(profile?.productCategory)
+  const color = categoryColor(category)
   const initial = role === 'placed' ? center : staged
   // AOFP-350: ModelBody nằm TRONG khối đã trải (pose.scale) — khu chuẩn bị nó thấy phải chia cho hệ số trải,
   // nếu không áo/quần trải phẳng ở bước gấp to gấp 2–4 lần, tràn khỏi tấm thảm.
@@ -657,7 +691,7 @@ function PlacedItem({
   return (
     <group ref={motionRef} position={initial} visible={role !== 'hidden'}>
       <group ref={squashRef}>
-        {model?.primitive ? (
+        {pattern ? null : model?.primitive ? (
           <PrimitiveBody spec={model.primitive} size={size} orientation={placement.orientation} />
         ) : model?.autoFold ? (
           <ModelBoundary fallback={<Block size={size} color={color} />}>
@@ -693,8 +727,26 @@ function PlacedItem({
             </Suspense>
           </ModelBoundary>
         ) : (
-          <Block size={size} color={color} />
+          <Block size={size} color={tint ?? color} />
         )}
+      </group>
+      {pattern ? (
+        <DrawnGarment
+          category={category}
+          pattern={pattern}
+          size={size}
+          steps={steps}
+          index={index}
+          item={item}
+          kind={role === 'staged' ? kind : undefined}
+          areaSize={area.size}
+          zipCode={profile?.zipBagCode ?? undefined}
+        />
+      ) : null}
+      {drawn ? (
+        <DrawnItem category={category} size={size} orientation={placement.orientation} zip={Boolean(profile?.zipBagCode)} meshRef={drawnRef} />
+      ) : null}
+      {/* Xốp và viền màu đơn ôm khối đã gấp xong nên nằm ngoài nhóm bị kéo giãn theo dáng gập. */}
         {bubble ? (
           role === 'staged' && (kind === 'wrap' || kind === 'tape') ? (
             <WrapAnimation size={size} index={index} mode={kind} />
@@ -712,7 +764,6 @@ function PlacedItem({
             <Edges color={tint} />
           </mesh>
         ) : null}
-      </group>
     </group>
   )
 }
@@ -745,7 +796,11 @@ function CartonFromModel({
 }): ReactNode {
   const gltf = useGLTF(path)
   const [ox, oy, oz] = outer
-  const rig = useMemo(() => new CartonRig(gltf.scene, [ox, oy, oz], 0.5), [gltf, ox, oy, oz])
+  const rig = useMemo(() => {
+    const r = new CartonRig(gltf.scene, [ox, oy, oz], 0.5)
+    illustrate(r.root)
+    return r
+  }, [gltf, ox, oy, oz])
   const clock = useMemo(() => new StepClock(), [])
   useEffect(() => {
     clock.reset()
@@ -769,57 +824,34 @@ function CartonFromModel({
   )
 }
 
-/** Thùng không có file (mã kho tự tạo): vẽ 5 mặt theo lòng thùng, nắp hiện dần khi đóng. */
-function CartonFromCode({
+/** Thùng chuẩn: vẽ theo lòng và kích thước ngoài của mã thùng. */
+function StandardCarton({
   inner,
   outer,
   closing,
   index,
+  look,
 }: {
   inner: Vec3
   outer: Vec3
   closing: boolean
   index: number
+  look?: MaterialLook
 }): ReactNode {
-  const [ix, iy, iz] = inner
-  const [ox, oy, oz] = outer
-  const wx = Math.max(0.002, (ox - ix) / 2)
-  const wz = Math.max(0.002, (oz - iz) / 2)
-  const floor = Math.max(0.002, (oy - iy) / 2)
-  const lidRef = useRef<Group>(null)
   const clock = useMemo(() => new StepClock(), [])
   useEffect(() => {
     clock.reset()
   }, [clock, index])
-  useFrame((_, dt) => {
-    const elapsed = clock.tick(dt)
-    const lid = lidRef.current
-    if (!lid) return
-    const p = closing ? easeInOut(lidProgress(elapsed)) : 0
-    lid.visible = p > 0.01
-    lid.scale.set(1, 1, Math.max(0.001, p))
-  })
-  const wall = (pos: Vec3, dims: Vec3, key: string): ReactNode => (
-    <mesh key={key} position={pos}>
-      <boxGeometry args={dims} />
-      <meshStandardMaterial color="#c8a27a" transparent opacity={0.45} depthWrite={false} />
-      <Edges color="#8b6b4a" />
-    </mesh>
-  )
   return (
-    <group>
-      {wall([0, floor / 2, 0], [ox, floor, oz], 'floor')}
-      {wall([-(ox - wx) / 2, oy / 2, 0], [wx, oy, oz], 'left')}
-      {wall([(ox - wx) / 2, oy / 2, 0], [wx, oy, oz], 'right')}
-      {wall([0, oy / 2, -(oz - wz) / 2], [ox, oy, wz], 'back')}
-      {wall([0, oy / 2, (oz - wz) / 2], [ox, oy, wz], 'front')}
-      <group ref={lidRef} position={[0, oy, -oz / 2]} visible={false}>
-        <mesh position={[0, 0, oz / 2]}>
-          <boxGeometry args={[ox, floor, oz]} />
-          <meshStandardMaterial color="#b88c5e" transparent opacity={0.6} depthWrite={false} />
-        </mesh>
-      </group>
-    </group>
+    <DrawnCarton
+      inner={inner}
+      outer={outer}
+      color={look?.color}
+      nextClose={(dt) => {
+        const elapsed = clock.tick(dt)
+        return closing && look?.fold !== false ? easeInOut(lidProgress(lookTime(elapsed, look))) : 0
+      }}
+    />
   )
 }
 
@@ -843,7 +875,11 @@ function MailerFromModel({
   url?: string
 }): ReactNode {
   const gltf = useGLTF(url)
-  const rig = useMemo(() => new MailerRig(gltf.scene, gltf.animations[0]), [gltf])
+  const rig = useMemo(() => {
+    const r = new MailerRig(gltf.scene, gltf.animations[0])
+    illustrate(r.root)
+    return r
+  }, [gltf])
   const color = look?.color ?? null
   useEffect(() => {
     applyTint(rig.root, color, ['pe_white'])
@@ -902,7 +938,20 @@ function MailerFromModel({
 /** Thân túi phồng dạng gối, mép mỏng: ẩn chồng hàng khi túi gần trượt tới nơi để hàng không nhô qua mép. */
 const STACK_HIDE_AT = 0.72
 
-function MailerStack({ kind, index, children }: { kind: PackStepKind | undefined; index: number; children: ReactNode }): ReactNode {
+/** Nắp dài đã gần kín: cất hàng đi để lớp xốp, băng keo bọc món không lòi qua vách thùng. */
+const LID_HIDES_AT = 0.9
+
+function PackedStack({
+  kind,
+  index,
+  lidLook,
+  children,
+}: {
+  kind: PackStepKind | undefined
+  index: number
+  lidLook?: MaterialLook
+  children: ReactNode
+}): ReactNode {
   const ref = useRef<Group>(null)
   const clock = useMemo(() => new StepClock(), [])
   useEffect(() => {
@@ -910,7 +959,9 @@ function MailerStack({ kind, index, children }: { kind: PackStepKind | undefined
   }, [clock, index])
   useFrame((_, dt) => {
     const elapsed = clock.tick(dt)
-    if (ref.current) ref.current.visible = kind !== 'bagIn' || elapsed < STEP_SECONDS.bagIn * STACK_HIDE_AT
+    if (!ref.current) return
+    if (kind === 'close') ref.current.visible = lidLook?.fold === false || lidProgress(lookTime(elapsed, lidLook)) < LID_HIDES_AT
+    else ref.current.visible = kind !== 'bagIn' || elapsed < STEP_SECONDS.bagIn * STACK_HIDE_AT
   })
   return <group ref={ref}>{children}</group>
 }
@@ -924,7 +975,7 @@ function PackingSlips({ colors, inner, top }: { colors: string[]; inner: Vec3; t
       {colors.map((c, i) => (
         <mesh key={c + String(i)} position={[i * 0.012, 0.001 + i * 0.0012, i * 0.012]} rotation={[-Math.PI / 2, 0, 0]}>
           <planeGeometry args={[w, d]} />
-          <meshStandardMaterial color="#ffffff" />
+          <meshLambertMaterial color="#fffdf6" />
           <Edges color={c} />
         </mesh>
       ))}
@@ -973,7 +1024,6 @@ export function PackingScene({
   const current = steps[index]
   const closing = current?.kind === 'close'
   const customUrl = modelUrls?.byCode[boxCode]
-  const path = customUrl ?? boxModelFor(boxCode)
   const area = useMemo(() => workAreaFor(outerMm, innerMm, mailer), [outerMm, innerMm, mailer])
   const sealedAt = steps.findIndex((s) => s.kind === 'seal')
   // Từ lúc dán nắp, hàng đã nằm kín trong túi.
@@ -981,52 +1031,34 @@ export function PackingScene({
   const slipAt = steps.findIndex((s) => s.kind === 'slip')
   const showSlips = slipAt >= 0 && index >= slipAt && !itemsHidden && !closing
   const stackTop = placements.reduce((top, p) => Math.max(top, (p.z + p.dz) * MM), 0)
+  const standardCarton = <StandardCarton inner={inner} outer={outer} closing={closing} index={index} look={boxLook} />
   const carton = mailer ? (
     <ModelBoundary fallback={<Block size={[inner[0], Math.max(inner[1], 0.01), inner[2]]} color="#f1f5f9" />}>
       <Suspense fallback={null}>
         <MailerFromModel inner={inner} steps={steps} index={index} url={customUrl} look={boxLook} />
       </Suspense>
     </ModelBoundary>
-  ) : path ? (
-    <ModelBoundary
-      fallback={<CartonFromCode inner={inner} outer={outer} closing={closing} index={index} />}
-    >
-      <Suspense fallback={<CartonFromCode inner={inner} outer={outer} closing={false} index={index} />}>
-        <CartonFromModel path={path} outer={outer} closing={closing} index={index} look={boxLook} />
+  ) : customUrl ? (
+    <ModelBoundary fallback={standardCarton}>
+      <Suspense fallback={standardCarton}>
+        <CartonFromModel path={customUrl} outer={outer} closing={closing} index={index} look={boxLook} />
       </Suspense>
     </ModelBoundary>
   ) : (
-    <CartonFromCode inner={inner} outer={outer} closing={closing} index={index} />
+    standardCarton
   )
 
   return (
     <MaterialLooks.Provider value={looks}>
     <MaterialModelOverrides.Provider value={modelUrls?.byMaterialType ?? NO_OVERRIDES}>
-      {/* Nền bàn tối (xanh than) để áo trắng, túi trắng, thùng giấy đều nổi; đèn chính có hướng để mặt vật có khối. */}
-      <color attach="background" args={['#24363f']} />
-      <hemisphereLight args={['#f1f5f9', '#1e2a31', 0.9]} />
-      <ambientLight intensity={0.35} />
-      <directionalLight position={[2, 4, 3]} intensity={2.2} />
-      <directionalLight position={[-3, 2, -2]} intensity={0.6} color="#bfdbfe" />
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.001, 0]}>
-        <planeGeometry args={[Math.max(outer[0], outer[2]) * 10, Math.max(outer[0], outer[2]) * 10]} />
-        <meshStandardMaterial color="#2f4651" roughness={0.95} />
-      </mesh>
-      <ContactShadows
-        position={[0, 0.0005, 0]}
-        scale={Math.max(outer[0], outer[2]) * 4}
-        opacity={0.55}
-        blur={2.4}
-        far={Math.max(outer[1], 0.2) * 2}
-        resolution={512}
-        color="#0b1418"
-      />
+      <StudioLight />
+      <FloorShadow y={0.0005} scale={Math.max(outer[0], outer[2]) * 4} far={Math.max(outer[1], 0.2) * 2} resolution={512} />
       {/* Khu chuẩn bị: gấp, cho vào túi zip ở đây rồi mới đặt vào thùng. */}
       <group position={[area.center[0], 0.001, area.center[1]]} rotation={[-Math.PI / 2, 0, 0]}>
         <mesh>
           <planeGeometry args={[area.size, area.size]} />
-          <meshStandardMaterial color="#3b5562" roughness={0.9} />
-          <Edges color="#5eead4" />
+          <meshBasicMaterial color="#a9d0bd" />
+          <Edges color="#6fa48f" />
         </mesh>
       </group>
       {current?.kind === 'prepare' && counts.size > 0 ? <PrepareTray counts={counts} area={area} mailer={mailer} /> : null}
@@ -1043,7 +1075,7 @@ export function PackingScene({
         />
       ) : null}
       <group position={[0, floorY, 0]}>
-        <MailerStack kind={current?.kind} index={index}>
+        <PackedStack kind={current?.kind} index={index} lidLook={boxLook}>
         {showSlips && slipColors ? <PackingSlips colors={slipColors} inner={inner} top={stackTop} /> : null}
         {placements.map((placement, item) => {
           const role = itemsHidden ? 'hidden' : itemRole(steps, index, item)
@@ -1065,7 +1097,7 @@ export function PackingScene({
             />
           )
         })}
-        </MailerStack>
+        </PackedStack>
       </group>
     </MaterialModelOverrides.Provider>
     </MaterialLooks.Provider>

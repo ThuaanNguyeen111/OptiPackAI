@@ -1,5 +1,4 @@
 import { apiRequest } from '../lib/api'
-import type { PrimitiveSpec } from '../components/packing/scene/primitives'
 import type { PackingItemModel } from '../types/packing-plan'
 
 /** AOFP-352 — thư viện mô hình 3D (BE /product-models). docs/specs/PRODUCT_3D_MODELS.md */
@@ -34,10 +33,6 @@ export type ProductModelRow = {
 
 export type ModelSuggestion = { reason: 'same_product' | 'same_style' | 'category'; sellerSku: string | null; model: ProductModelRow }
 
-export type PrimitiveParams = Partial<
-  Pick<PrimitiveSpec, 'corner_radius_pct' | 'cap_height_pct' | 'shoulder_pct' | 'neck_height_pct' | 'neck_diameter_pct' | 'crimp_pct'>
->
-
 function unwrap<T>(res: unknown): T {
   const r = res as { data?: unknown } | null
   return (r && typeof r === 'object' && 'data' in r && r.data !== undefined ? r.data : res) as T
@@ -61,33 +56,8 @@ export async function listProductModels(query: {
   return unwrap(await apiRequest<unknown>(`/product-models?${params.toString()}`, { auth: true }))
 }
 
-export async function createPrimitiveModel(input: {
-  name: string
-  shape: PrimitiveSpec['shape']
-  params: PrimitiveParams
-  body_color: string
-  cap_color?: string | null
-  finish?: PrimitiveSpec['finish']
-  closure?: PrimitiveSpec['closure']
-}): Promise<ProductModelRow> {
-  return unwrap(await apiRequest<unknown>('/product-models/primitive', { method: 'POST', body: input, auth: true }))
-}
-
-/** Khung AI dựng từ câu mô tả — chỉ là nháp, chưa ghi DB. */
-export type ModelPromptDraft =
-  | { type: 'library'; reason: string; model: ProductModelRow; model_name: string }
-  | {
-      type: 'primitive'
-      reason: string
-      name: string
-      shape: PrimitiveSpec['shape']
-      params: PrimitiveParams
-      body_color: string
-      cap_color: string
-      finish: NonNullable<PrimitiveSpec['finish']>
-      closure: PrimitiveSpec['closure']
-      model_name: string
-    }
+/** Khung AI chọn trong thư viện theo câu mô tả — chưa ghi DB. */
+export type ModelPromptDraft = { reason: string; model: ProductModelRow }
 
 export async function draftModelFromPrompt(prompt: string): Promise<ModelPromptDraft> {
   return unwrap(await apiRequest<unknown>('/product-models/from-prompt', { method: 'POST', body: { prompt }, auth: true }))

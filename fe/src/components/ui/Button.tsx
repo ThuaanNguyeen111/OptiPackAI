@@ -20,11 +20,11 @@ type ButtonProps = ComponentProps<'button'> & {
 
 const variantClasses: Record<ButtonVariant, string> = {
   primary: 'bg-primary text-on-primary hover:bg-primary-hover',
-  secondary: 'border border-line bg-surface text-ink hover:bg-surface-alt',
+  secondary: 'border border-frame bg-surface text-ink hover:bg-surface-alt',
   tertiary: 'text-ink hover:bg-surface-alt',
   ghost: 'text-ink-muted hover:bg-surface-alt hover:text-ink',
   danger: 'bg-danger text-on-danger hover:opacity-90',
-  link: 'text-primary underline-offset-4 hover:underline',
+  link: 'text-primary underline underline-offset-4 decoration-primary/40 hover:decoration-current',
 }
 
 const sizeClasses: Record<ButtonSize, { box: string; square: string }> = {
@@ -58,7 +58,7 @@ export function Button({
     <button
       type="button"
       className={cn(
-        'inline-flex cursor-pointer items-center justify-center rounded-md text-sm font-medium transition-colors',
+        'inline-flex cursor-pointer items-center justify-center rounded-md text-sm font-semibold transition-colors',
         'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
         'disabled:cursor-not-allowed disabled:opacity-50',
         '[&_svg]:size-4 [&_svg]:shrink-0',

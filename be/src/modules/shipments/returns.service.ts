@@ -20,7 +20,7 @@ import { OrderStatus } from '../orders/enums/order-status.enum';
 import { OrderGroup, OrderGroupDocument } from '../order-groups/schemas/order-group.schema';
 import { ProductMaster, ProductMasterDocument } from '../product-master/schemas/product-master.schema';
 import { RETURN_ERROR_CODES } from './returns.errors';
-import { isStorefrontPlatform, MarketplacePlatform } from '../marketplace-integration/enums/platform.enum';
+import { isStorefrontPlatform, MarketplacePlatform, PLATFORM_LABELS } from '../marketplace-integration/enums/platform.enum';
 import type { MarketplaceReturnRaw } from '../marketplace-integration/interfaces/marketplace-adapter.interface';
 import {
   MarketplaceStatusOutbox,
@@ -188,7 +188,7 @@ export class ReturnsService {
     // 21/10/2026 — đơn AURELLE: khách tự gửi yêu cầu trên website, hệ thống tự nhận
     // phiếu (createFromMarketplace). Chặn Admin giả lập để không ra 2 phiếu cho 1 lần trả.
     if (extra.source !== 'marketplace' && isStorefrontPlatform(group.platform)) {
-      this.fail(RETURN_ERROR_CODES.MARKETPLACE_MANAGED, 'Đơn AURELLE: khách tự yêu cầu trả hàng trên website, phiếu tự hiện ở danh sách — không tạo giả lập.', HttpStatus.CONFLICT);
+      this.fail(RETURN_ERROR_CODES.MARKETPLACE_MANAGED, `Đơn ${PLATFORM_LABELS[group.platform]}: khách tự yêu cầu trả hàng trên website, phiếu tự hiện ở danh sách — không tạo giả lập.`, HttpStatus.CONFLICT);
     }
     if (group.fulfillment_status !== GroupFulfillmentStatus.DELIVERED) {
       this.fail(RETURN_ERROR_CODES.ORDER_NOT_DELIVERED, `Nhóm đơn đang "${group.fulfillment_status}" — chỉ trả hàng được khi đã giao thành công.`, HttpStatus.CONFLICT);

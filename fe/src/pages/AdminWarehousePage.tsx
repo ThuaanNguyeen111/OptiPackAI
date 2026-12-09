@@ -82,6 +82,7 @@ import type {
 } from '../types/warehouse-admin'
 import { EMPTY_REASON, NO_PHOTO_REASONS, isReasonComplete, reasonNote, type ReasonValue } from '../lib/reason-codes'
 import { ReasonField } from '../components/ui/ReasonField'
+import { platformName } from '../lib/platforms'
 
 /** Nút thao tác phá huỷ trong bảng: đỏ khi rê chuột. */
 const rowOffClass = 'hover:border-danger/40 hover:bg-danger-soft hover:text-danger'
@@ -128,15 +129,18 @@ function binStockHint(
 }
 
 type AreaId = 'catalog' | 'warehouse'
-type CatalogTabId = 'categories' | 'master' | 'link' | 'models'
-type WarehouseTabId = 'layout' | 'assign' | 'stock' | 'picking'
+// Một danh sách cho cả kiểu lẫn chỗ đọc URL: thêm tab ở đây là mở được bằng link.
+const CATALOG_TAB_IDS = ['categories', 'master', 'link', 'models'] as const
+const WAREHOUSE_TAB_IDS = ['layout', 'assign', 'stock', 'picking'] as const
+type CatalogTabId = (typeof CATALOG_TAB_IDS)[number]
+type WarehouseTabId = (typeof WAREHOUSE_TAB_IDS)[number]
 
 function isCatalogTab(value: string | null): value is CatalogTabId {
-  return value === 'categories' || value === 'master' || value === 'link'
+  return CATALOG_TAB_IDS.some((id) => id === value)
 }
 
 function isWarehouseTab(value: string | null): value is WarehouseTabId {
-  return value === 'layout' || value === 'assign' || value === 'stock' || value === 'picking'
+  return WAREHOUSE_TAB_IDS.some((id) => id === value)
 }
 
 export function AdminWarehousePage() {
@@ -206,13 +210,13 @@ export function AdminWarehousePage() {
           { label: vi ? 'Cấu hình kho' : 'Warehouse' },
         ]}
       />
-      <main className="flex-1 overflow-auto bg-surface-alt portal-gutter py-6">
+      <main className="flex-1 overflow-auto bg-surface-sunken portal-gutter py-6">
         <div className="mx-auto max-w-6xl space-y-4">
           <PageHeader
             title={vi ? 'Cấu hình kho' : 'Warehouse configuration'}
             className="items-center"
             actions={
-              <div className="inline-flex rounded-lg border border-hairline bg-surface-1 p-1">
+              <div className="inline-flex gap-1 rounded-lg border border-frame bg-surface p-1">
                 {(
                   [
                     { id: 'catalog', labelVi: 'Sản phẩm', labelEn: 'Products' },
@@ -227,7 +231,7 @@ export function AdminWarehousePage() {
                     onClick={() => writeView({ area: item.id })}
                     className={cn(
                       'h-auto py-1.5 text-xs',
-                      area === item.id ? 'bg-primary/15 text-primary-hover' : 'text-ink-subtle',
+                      area === item.id ? 'bg-primary text-on-primary hover:bg-primary hover:text-on-primary' : 'text-ink-subtle',
                     )}
                   >
                     {vi ? item.labelVi : item.labelEn}
@@ -2191,7 +2195,7 @@ function AssignTab({
     const query = skuQuery.trim().toLowerCase()
     if (!query) return api.unassigned
     return api.unassigned.filter((row) => {
-      const haystack = `${row.seller_sku} ${row.shop_id} ${row.platform}`.toLowerCase()
+      const haystack = `${row.seller_sku} ${row.shop_id} ${platformName(row.platform)}`.toLowerCase()
       return haystack.includes(query)
     })
   }, [api.unassigned, skuQuery])
@@ -2399,7 +2403,7 @@ function AssignTab({
                       {row.seller_sku}
                     </TableCell>
                     <TableCell className="text-ink-muted">{row.shop_id}</TableCell>
-                    <TableCell>{row.platform}</TableCell>
+                    <TableCell>{platformName(row.platform)}</TableCell>
                   </TableRow>
                 )
               })}
@@ -2436,8 +2440,8 @@ function AssignTab({
           {sku ? (
             <p className="text-xs text-ink-muted">
               {vi
-                ? `Sàn: ${sku.platform}`
-                : `Marketplace: ${sku.platform} (from catalog, not a picker)`}
+                ? `Sàn: ${platformName(sku.platform)}`
+                : `Marketplace: ${platformName(sku.platform)} (from catalog, not a picker)`}
             </p>
           ) : null}
           {api.allBins.length > 0 ? (
@@ -2749,7 +2753,7 @@ function StockTab({
                   {row.sellerSku}
                 </p>
                 <p className="mt-0.5 truncate text-xs text-ink-muted">
-                {row.platform} · {row.shopId}
+                {platformName(row.platform)} · {row.shopId}
                   {row.masterSku
                     ? ` · ${vi ? 'Tồn chung' : 'Pooled'} ${row.masterSku}`
                     : ''}

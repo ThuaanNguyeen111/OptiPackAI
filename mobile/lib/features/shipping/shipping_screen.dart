@@ -8,6 +8,7 @@ import '../../app/mock_providers.dart';
 import '../../app/providers.dart';
 import '../../core/json.dart';
 import '../../shared/admin_kit.dart';
+import '../../shared/platforms.dart';
 import '../../shared/status_colors.dart';
 import '../auth/auth_models.dart';
 import 'create_shipment_sheet.dart';
@@ -44,7 +45,7 @@ String tabLabel(String code) => shippingTabs.where((t) => t.$1 == code).firstOrN
 
 bool _has(String needle, List<String?> values) => values.any((v) => (v ?? '').toLowerCase().contains(needle));
 
-bool matchesShipGroup(ShipGroup g, String needle) => _has(needle, [g.id, g.recipientName, g.address, g.platform]);
+bool matchesShipGroup(ShipGroup g, String needle) => _has(needle, [g.id, g.recipientName, g.address, platformName(g.platform)]);
 
 bool matchesShipment(ShipmentView v, String needle) =>
     _has(needle, [v.code, v.trackingCode, v.groupId, v.groupShortId, v.recipientName, v.recipientPhone]) ||
@@ -336,7 +337,7 @@ class _ReadyCard extends StatelessWidget {
                 Text(g.shortId, style: const TextStyle(fontFamily: 'monospace', fontWeight: FontWeight.w800, fontSize: 16)),
                 const SizedBox(width: 8),
                 Flexible(
-                  child: Text(g.platform, overflow: TextOverflow.ellipsis, style: TextStyle(color: AppColors.inkSubtle)),
+                  child: Text(platformName(g.platform), overflow: TextOverflow.ellipsis, style: TextStyle(color: AppColors.inkSubtle)),
                 ),
                 const Spacer(),
                 if (g.isExpress) Pill('Hỏa tốc', AppColors.express),

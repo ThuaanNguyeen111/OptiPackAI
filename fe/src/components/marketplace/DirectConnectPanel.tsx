@@ -8,6 +8,7 @@ import {
 import { syncPlatformOrders } from '../../api/orders.api'
 import { useAuth } from '../../context/use-auth'
 import { formatApiError } from '../../lib/api'
+import { platformName, type MarketplacePlatform } from '../../lib/platforms'
 import { formatDateTime } from '../../utils/format'
 import { UserRole } from '../../types/auth'
 import type { ConnectedMarketplaceShop } from '../../types/marketplace-orders'
@@ -17,14 +18,12 @@ import { Spinner } from '../ui/Spinner'
 
 type DirectConnectPanelProps = {
   locale: 'vi' | 'en'
-  platform: 'aurelle' | 'chophien' | 'tiki'
+  platform: MarketplacePlatform
 }
 
-const PLATFORM_LABEL = { aurelle: 'AURELLE', chophien: 'Chợ Phiên', tiki: 'Tiki' } as const
-
-/** Panel kết nối thẳng bằng app key/secret (AURELLE, Chợ Phiên, Tiki): không có trang đăng nhập sàn. */
+/** Panel kết nối thẳng bằng app key/secret: không có trang đăng nhập sàn. */
 export function DirectConnectPanel({ locale, platform }: DirectConnectPanelProps) {
-  const label = PLATFORM_LABEL[platform]
+  const label = platformName(platform)
   const vi = locale === 'vi'
   const { session } = useAuth()
   const isAdmin = session?.role === UserRole.ADMIN

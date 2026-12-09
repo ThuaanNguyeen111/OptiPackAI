@@ -66,8 +66,8 @@ export class PickEvent {
    * Event điều chỉnh mang kho + ô của dòng tồn bị ảnh hưởng nên restockPickRound
    * cộng ròng đúng theo ô. Event cũ không có field → `scan`.
    */
-  @Prop({ type: String, enum: ['scan', 'pack_issue', 'pack_replace', 'unpack', 'cancel_return', 'reject_return'], default: 'scan' })
-  kind!: 'scan' | 'pack_issue' | 'pack_replace' | 'unpack' | 'cancel_return' | 'reject_return';
+  @Prop({ type: String, enum: ['scan', 'pack_issue', 'pick_damage', 'pack_replace', 'unpack', 'cancel_return', 'reject_return'], default: 'scan' })
+  kind!: 'scan' | 'pack_issue' | 'pick_damage' | 'pack_replace' | 'unpack' | 'cancel_return' | 'reject_return';
 
   // K3 (27/09/2026) — ô đã trừ tồn. Event cũ (trước K3) không có field này.
   @Prop({ type: SchemaTypes.ObjectId, default: null })

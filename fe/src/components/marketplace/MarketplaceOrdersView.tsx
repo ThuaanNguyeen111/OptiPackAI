@@ -2,7 +2,6 @@ import { PageHeader } from '../ui/PageHeader'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  ChevronDown,
   ChevronRight,
   Layers,
   Package,
@@ -42,6 +41,7 @@ import { useLocalQueuePagination } from '../../hooks/useLocalQueuePagination'
 import { QueuePaginationBar } from '../ui/QueuePaginationBar'
 import { Select } from '../ui/Select'
 import { Spinner } from '../ui/Spinner'
+import { platformName } from '../../lib/platforms'
 
 /**
  * Ops list = CSS grid (không dùng <table>).
@@ -70,14 +70,6 @@ const OPS_COL = {
   action: 'justify-end text-right whitespace-nowrap pl-3 pr-6',
 } as const
 
-function platformLabel(platform: string): string {
-  if (platform === 'lazada') return 'Lazada'
-  if (platform === 'tiktok') return 'TikTok'
-  if (platform === 'tiki') return 'Tiki'
-  if (platform === 'shopee') return 'Shopee'
-  return platform
-}
-
 function canStartPicking(status: string): boolean {
   return ![
     'canceled',
@@ -96,7 +88,7 @@ const opsFilterInputClass =
   'border-line-strong rounded-md shadow-sm text-xs font-medium bg-surface focus-visible:border-primary'
 
 function PlatformPill({ platform }: { platform: string }) {
-  const label = platformLabel(platform)
+  const label = platformName(platform)
   const tone =
     platform === 'lazada'
       ? 'border-primary/28 bg-primary-soft text-primary'
@@ -322,8 +314,7 @@ export type MarketplaceOrdersViewProps = {
   onSearchTermChange: (v: string) => void
   shopFilter: string
   onShopFilterChange: (v: string) => void
-  shops: { shopId: string; shopName?: string | null }[]
-  onSelectShop: (shopId: string) => void
+  shops: { platform: string; shopId: string; shopName: string | null }[]
   statusFilter: string
   onStatusFilterChange: (v: string) => void
   groupId: string
@@ -378,7 +369,6 @@ export function MarketplaceOrdersView({
   shopFilter,
   onShopFilterChange,
   shops,
-  onSelectShop,
   statusFilter,
   onStatusFilterChange,
   groupId,
@@ -570,21 +560,17 @@ export function MarketplaceOrdersView({
             <div className="relative">
               <Select
                 value={String(shopFilter)}
-                onChange={(next) => {
-                  const value = next
-                  onShopFilterChange(value)
-                  if (value !== 'all') onSelectShop(value)
-                }}
+                onChange={onShopFilterChange}
                 wrapperClassName="w-auto"
-                className="w-auto min-w-40"
+                className="w-auto min-w-64"
                 options={[
                   { value: 'all', label: vi ? 'Shop: Tất cả' : 'Shop: All' },
-                  ...shops.map((shop) => ({ value: String(shop.shopId), label: shop.shopName
-                      ? `${shop.shopName} · ${shop.shopId}`
-                      : `Lazada · ${shop.shopId}` })),
+                  ...shops.map((shop) => ({
+                    value: shop.shopId,
+                    label: `${platformName(shop.platform)} · ${shop.shopName ?? shop.shopId}`,
+                  })),
                 ]}
               />
-              <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-ink-subtle" />
             </div>
 
             <div className="relative">
@@ -600,7 +586,6 @@ export function MarketplaceOrdersView({
                       : ORDER_STATUS_LABELS[status][locale] })),
                 ]}
               />
-              <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-ink-subtle" />
             </div>
 
             <div
@@ -1002,16 +987,16 @@ export function MarketplaceOrdersView({
                 </div>
               </div>
             ) : (
-              <Table className="min-w-[920px] text-center text-sm">
+              <Table className="min-w-[920px] text-sm">
                 <TableHeader>
                   <TableRow className="border-line hover:bg-transparent">
-                    <TableHead className="text-center">{vi ? 'Mã đơn' : 'Order'}</TableHead>
-                    <TableHead className="text-center">{vi ? 'Người nhận' : 'Recipient'}</TableHead>
-                    <TableHead className="text-center">{vi ? 'SP' : 'Items'}</TableHead>
-                    <TableHead className="text-center">{vi ? 'Tổng' : 'Total'}</TableHead>
-                    <TableHead className="text-center">{vi ? 'Loại đơn' : 'Order type'}</TableHead>
-                    <TableHead className="text-center">{vi ? 'Trạng thái' : 'Status'}</TableHead>
-                    <TableHead className="text-center">{vi ? 'Ghi nhận' : 'Created'}</TableHead>
+                    <TableHead>{vi ? 'Mã đơn' : 'Order'}</TableHead>
+                    <TableHead>{vi ? 'Người nhận' : 'Recipient'}</TableHead>
+                    <TableHead numeric>{vi ? 'SP' : 'Items'}</TableHead>
+                    <TableHead numeric>{vi ? 'Tổng' : 'Total'}</TableHead>
+                    <TableHead>{vi ? 'Loại đơn' : 'Order type'}</TableHead>
+                    <TableHead>{vi ? 'Trạng thái' : 'Status'}</TableHead>
+                    <TableHead numeric>{vi ? 'Ghi nhận' : 'Created'}</TableHead>
                 </TableRow>
               </TableHeader>
                 <TableBody>
@@ -1051,31 +1036,31 @@ export function MarketplaceOrdersView({
                           }`}
                                   onClick={() => onOpenDetail(order)}
                         >
-                          <TableCell className="text-center">
-                              <p className="font-medium text-ink">
+                          <TableCell>
+                              <p className="font-semibold text-ink">
                                 {displayOrderNumber(order)}
                               </p>
                               <p className="font-mono text-xs text-ink-tertiary">
-                                {order.platform} · {order.shopId}
+                                {platformName(order.platform)} · {order.shopId}
                               </p>
                         </TableCell>
-                          <TableCell className="text-center">
+                          <TableCell>
                             <p className="text-ink">{order.recipientName}</p>
                           <p className="text-xs text-ink-muted">
                             {order.recipientCity}
                           </p>
                         </TableCell>
-                          <TableCell className="text-center text-ink-muted">
+                          <TableCell numeric className="text-ink-muted">
                           {order.itemCount}
                         </TableCell>
-                          <TableCell className="text-center font-mono text-ink-muted">
+                          <TableCell numeric className="font-semibold">
                             {formatCurrency(
                               order.totalAmount,
                               order.currency,
                             )}
                         </TableCell>
-                          <TableCell className="text-center">
-                            <div className="flex justify-center">
+                          <TableCell>
+                            <div className="flex">
                           <MarketplaceConsolidationBadge
                             grouped={grouped}
                               multiPlatform={
@@ -1099,15 +1084,15 @@ export function MarketplaceOrdersView({
                           />
                             </div>
                         </TableCell>
-                          <TableCell className="text-center">
-                            <div className="flex justify-center">
+                          <TableCell>
+                            <div className="flex">
                           <MarketplaceOrderStatusBadge
                             status={order.status}
                             locale={locale}
                           />
                             </div>
                         </TableCell>
-                          <TableCell className="text-center text-xs text-ink-subtle">
+                          <TableCell numeric className="text-xs text-ink-subtle">
                           {formatDateTime(order.createdAt)}
                         </TableCell>
                       </TableRow>

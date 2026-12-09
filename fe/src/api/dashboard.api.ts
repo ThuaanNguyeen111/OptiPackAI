@@ -1,6 +1,7 @@
 import { apiRequest } from '../lib/api'
+import type { MarketplacePlatform } from '../lib/platforms'
 
-export type DashboardPlatform = 'lazada' | 'aurelle' | 'chophien'
+export type DashboardPlatform = MarketplacePlatform
 
 export type SalesTotals = {
   ordersReceived: number

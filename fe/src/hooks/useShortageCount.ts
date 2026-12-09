@@ -1,15 +1,15 @@
 import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
-import { getShortageCount } from '../api/order-groups.api'
+import { getIncidentCount, getShortageCount } from '../api/order-groups.api'
 import { setVisibleInterval } from '../utils/visible-interval'
 
 const POLL_MS = 60_000
 
 /**
- * Số nhóm thiếu hàng cho menu bên. Lấy lại mỗi lần đổi trang và mỗi phút khi tab đang hiện.
+ * Số đếm cho menu bên. Lấy lại mỗi lần đổi trang và mỗi phút khi tab đang hiện.
  * Lỗi (mất mạng, không có quyền) thì giữ số cũ, chưa có số thì không hiện gì.
  */
-export function useShortageCount(enabled: boolean): number | null {
+function usePolledCount(fetchCount: () => Promise<number | null>, enabled: boolean): number | null {
   const { pathname } = useLocation()
   const [count, setCount] = useState<number | null>(null)
 
@@ -17,7 +17,7 @@ export function useShortageCount(enabled: boolean): number | null {
     if (!enabled) return
     let cancelled = false
     const refresh = () => {
-      getShortageCount()
+      fetchCount()
         .then((next) => {
           if (!cancelled) setCount(next)
         })
@@ -29,7 +29,17 @@ export function useShortageCount(enabled: boolean): number | null {
       cancelled = true
       stopPolling()
     }
-  }, [enabled, pathname])
+  }, [enabled, pathname, fetchCount])
 
   return enabled ? count : null
+}
+
+/** Số nhóm thiếu hàng (mục Nhóm đơn). */
+export function useShortageCount(enabled: boolean): number | null {
+  return usePolledCount(getShortageCount, enabled)
+}
+
+/** Số sự cố lấy hàng đang chờ quyết định (mục Sự cố). */
+export function useIncidentCount(enabled: boolean): number | null {
+  return usePolledCount(getIncidentCount, enabled)
 }

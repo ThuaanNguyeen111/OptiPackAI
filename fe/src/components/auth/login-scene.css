@@ -338,13 +338,18 @@
 
 .login-field:focus,
 .login-pass-input:focus {
-  border-color: color-mix(in srgb, var(--ls-cta) 55%, white);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ls-cta) 22%, transparent);
+  border-color: var(--ls-cta);
+}
+
+/* Vòng sáng của ô mật khẩu nằm ở khung ngoài, vì khung này cắt phần tràn của ô bên trong. */
+.login-field:focus,
+.login-pass:has(.login-pass-input:focus) {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ls-cta) 24%, transparent);
 }
 
 .login-field.is-invalid,
 .login-pass.is-invalid .login-pass-input {
-  border-color: #e57373;
+  border-color: var(--ls-danger);
 }
 
 .login-pass {
@@ -471,7 +476,7 @@
 .login-error {
   margin: 6px 0 0;
   font-size: 0.75rem;
-  color: #d45b5b;
+  color: var(--ls-danger);
 }
 
 .login-row {
@@ -779,8 +784,8 @@
 }
 
 .login-scene.is-night .login-owl-bubble {
-  background: color-mix(in srgb, var(--ls-cta) 16%, transparent);
-  border-color: color-mix(in srgb, #a7d4b8 35%, transparent);
+  background: #2f4f58; /* màu đặc, nếu không đuôi khung lộ hình thoi */
+  border-color: #5f8580;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
 }
 
@@ -790,8 +795,8 @@
 }
 
 .login-scene.is-night .login-owl-bubble.is-error {
-  background: rgba(180, 60, 60, 0.22);
-  border-color: rgba(245, 160, 160, 0.35);
+  background: #4c343a;
+  border-color: #8d6266;
 }
 
 .login-owl-bubble.is-ok,
@@ -856,16 +861,13 @@
   bottom: -5px;
   width: 9px;
   height: 9px;
-  border-right: 1px solid color-mix(in srgb, #a7d4b8 80%, transparent);
-  border-bottom: 1px solid color-mix(in srgb, #a7d4b8 80%, transparent);
+  border: solid;
+  border-width: 0 1px 1px 0;
+  border-color: inherit;
   background: inherit;
   transform: rotate(45deg);
   z-index: 6;
   pointer-events: none;
-}
-
-.login-owl-bubble.is-error .login-owl-bubble-tail {
-  border-color: color-mix(in srgb, #e57373 55%, transparent);
 }
 
 /* Kệ cú — flow bình thường, cách ô email bằng margin-bottom */
@@ -923,7 +925,32 @@
   display: block;
   width: 100%;
   height: 100%;
-  filter: drop-shadow(0 3px 6px rgba(21, 45, 53, 0.2));
+}
+
+/* Nền tối: viền sáng mảnh để thân cú không chìm vào nền. */
+.login-scene.is-night .login-owl-svg {
+  filter: drop-shadow(0 0 1px #8fb0a8) drop-shadow(0 0 1px #8fb0a8);
+}
+
+.login-owl-wing {
+  transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.login-owl-wing.is-left {
+  transform: translate(13px, 46px) rotate(14deg) scale(1, 1);
+}
+
+.login-owl-wing.is-right {
+  transform: translate(51px, 46px) rotate(-14deg) scale(1, 1);
+}
+
+/* Gõ mật khẩu: hai cánh vung ra ngoài rồi đưa lên che mắt. */
+.login-owl.is-shy .login-owl-wing.is-left {
+  transform: translate(22px, 32px) rotate(216deg) scale(1.25, 1.35);
+}
+
+.login-owl.is-shy .login-owl-wing.is-right {
+  transform: translate(42px, 32px) rotate(-216deg) scale(1.25, 1.35);
 }
 
 .login-owl-cluster > .login-field {
@@ -1001,35 +1028,43 @@
   }
 }
 
-/* 04/11/2026 — chia đôi màn: trái cùng màu sidebar, phải nền xanh nhạt như trong app */
+/* 08/12/2026 — chia đôi màn: trái là nền sage của trang giới thiệu, phải là tờ nhãn viền mực */
 .login-scene {
-  --ls-ink: #10312f;
-  --ls-muted: #456664;
+  --ls-ink: #152d35;
+  --ls-muted: #37505a;
+  --ls-frame: #152d35;
+  --ls-paper: #fdfefd;
   --ls-field-bg: #ffffff;
-  --ls-field-border: #b9d8d3;
-  --ls-field-ink: #10312f;
-  --ls-cta: #0f766e;
-  --ls-cta-hover: #115e59;
+  --ls-field-border: #82979a;
+  --ls-field-ink: #152d35;
+  --ls-cta: #152d35;
+  --ls-cta-hover: #24505d;
   --ls-cta-fg: #ffffff;
-  --ls-link: #0f766e;
-  --ls-close: #456664;
+  --ls-link: #25665b;
+  --ls-danger: #b93838;
+  --ls-close: #37505a;
+  color-scheme: light;
   display: block;
   padding: 0;
-  background: #e4f2ef !important;
+  background: #f1f6f3 !important;
 }
 
 .login-scene.is-night {
-  --ls-ink: #e6f6f3;
-  --ls-muted: #9fc4c0;
-  --ls-field-bg: #103138;
-  --ls-field-border: #235058;
-  --ls-field-ink: #e6f6f3;
-  --ls-cta: #14b8a6;
-  --ls-cta-hover: #2dd4bf;
-  --ls-cta-fg: #06241f;
-  --ls-link: #2dd4bf;
-  --ls-close: #9fc4c0;
-  background: #0b2428 !important;
+  --ls-ink: #eef6f2;
+  --ls-muted: #b3c9c5;
+  --ls-frame: #6f959c;
+  --ls-paper: #183640;
+  --ls-field-bg: #10242b;
+  --ls-field-border: #628890;
+  --ls-field-ink: #eef6f2;
+  --ls-cta: #d4ecdd;
+  --ls-cta-hover: #ffffff;
+  --ls-cta-fg: #152d35;
+  --ls-link: #a3d6c2;
+  --ls-danger: #f5a3a3;
+  --ls-close: #b3c9c5;
+  color-scheme: dark;
+  background: #10242b !important;
 }
 
 .login-card {
@@ -1068,11 +1103,13 @@
   gap: 16px;
   min-height: 0;
   padding: 28px 44px 40px;
-  background-color: #0d3b40;
-  background-image:
-    radial-gradient(60% 45% at 50% 42%, rgba(45, 212, 191, 0.2), transparent 70%),
-    radial-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px);
-  background-size: auto, 22px 22px;
+  background: #d4ecdd;
+  color: #152d35;
+}
+
+.login-scene.is-night .login-art {
+  background: #1f434e;
+  color: #eef6f2;
 }
 
 .login-art-brand {
@@ -1080,9 +1117,8 @@
   align-items: center;
   gap: 10px;
   width: fit-content;
-  font-size: 15px;
-  font-weight: 600;
-  color: #f0fdfa;
+  font-size: 16px;
+  font-weight: 700;
 }
 
 .login-art-mark {
@@ -1092,7 +1128,7 @@
   flex-shrink: 0;
   place-items: center;
   overflow: hidden;
-  border-radius: 10px;
+  border-radius: 999px;
   background: #1a2442;
 }
 
@@ -1101,31 +1137,33 @@
   display: block;
   flex: 1 1 0;
   width: 100%;
-  max-width: 400px;
+  max-width: 520px;
   min-height: 0;
   margin: 0 auto;
   transform: none;
+  filter: none;
 }
 
 .login-art-copy {
   position: static;
   text-shadow: none;
-  color: #f0fdfa;
+  color: inherit;
 }
 
 .login-art-copy h2 {
   max-width: 480px;
-  font-family: 'Lora', 'Be Vietnam Pro', 'Segoe UI', Georgia, serif;
-  font-size: clamp(1.5rem, 2.5vw, 2.1rem);
-  line-height: 1.25;
-  letter-spacing: -0.015em;
+  font-size: clamp(1.6rem, 2.7vw, 2.4rem);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
 }
 
 .login-art-copy p {
   max-width: 460px;
   margin-top: 10px;
-  font-size: 0.875rem;
-  color: #c4dfdb;
+  font-size: 1rem;
+  color: inherit;
 }
 
 .login-art-steps {
@@ -1141,37 +1179,43 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.07);
-  padding: 6px 11px;
-  font-size: 12px;
-  font-weight: 500;
-  color: #f0fdfa;
-}
-
-.login-art-steps li[data-stage='pick'] svg {
-  color: #93c5fd;
-}
-
-.login-art-steps li[data-stage='pack'] svg {
-  color: #f0abfc;
-}
-
-.login-art-steps li[data-stage='ship'] svg {
-  color: #5eead4;
+  border: 1.5px solid currentColor;
+  border-radius: 4px;
+  padding: 5px 10px;
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .login-scene .login-panel {
   align-items: center;
+  /* Màn thấp: bắt đầu từ trên để còn cuộn tới đầu form. */
+  justify-content: safe center;
   overflow-y: auto;
   padding: 64px 32px 40px;
   background: transparent;
 }
 
-.login-panel > * {
+/* Form nằm trong tờ nhãn gửi hàng: viền mực, mã vạch ở cuối. */
+.login-slip {
   width: 100%;
-  max-width: 420px;
+  max-width: 460px;
+  flex-shrink: 0;
+  border: 2px solid var(--ls-frame);
+  border-radius: 6px;
+  background: var(--ls-paper);
+}
+
+.login-slip-body {
+  padding: 28px 28px 24px;
+}
+
+.login-slip-barcode {
+  display: block;
+  width: 100%;
+  height: 56px;
+  border-top: 2px solid var(--ls-frame);
+  padding: 10px 28px;
+  fill: var(--ls-ink);
 }
 
 .login-panel > .login-close {
@@ -1191,15 +1235,14 @@
 }
 
 .login-panel > .login-close:hover {
-  background: rgba(15, 118, 110, 0.1);
+  background: color-mix(in srgb, var(--ls-ink) 9%, transparent);
   color: var(--ls-ink);
 }
 
 .login-title {
-  font-family: 'Lora', 'Be Vietnam Pro', 'Segoe UI', Georgia, serif;
-  font-size: 2rem;
-  font-weight: 600;
-  letter-spacing: -0.015em;
+  font-size: 1.9rem;
+  font-weight: 700;
+  letter-spacing: -0.025em;
 }
 
 .login-title--with-owl {
@@ -1220,8 +1263,19 @@
 .login-field,
 .login-pass-input,
 .login-cta,
+.login-google,
+.login-pass,
+.login-pass-track {
+  border-radius: 8px;
+}
+
 .login-google {
-  border-radius: 12px;
+  border-color: var(--ls-frame);
+  font-weight: 600;
+}
+
+.login-divider span {
+  background: var(--ls-paper);
 }
 
 /* Cú đứng bên trái, lời nói bên phải; khung lời có chiều cao cố định để form không nhảy khi đổi câu */
@@ -1253,9 +1307,7 @@
   right: auto;
   bottom: auto;
   left: -5px;
-  border-top: 0;
-  border-right: 0;
-  border-left: 1px solid color-mix(in srgb, #a7d4b8 80%, transparent);
+  border-width: 0 0 1px 1px;
   transform: translateY(-50%) rotate(45deg);
 }
 
@@ -1286,6 +1338,24 @@
   }
 
   .login-scene .login-panel {
-    padding: 56px 20px 28px;
+    padding: 56px 16px 28px;
+  }
+
+  .login-slip-body {
+    padding: 22px 18px 18px;
+  }
+
+  /* Xếp dọc: mép sóng giấy nằm ngang dưới phần giới thiệu. */
+  .login-art.carton-edge-right::after {
+    inset: auto 0 0;
+    width: auto;
+    height: 8px;
+    border-inline: 0;
+    border-block: 1.5px solid var(--carton-edge);
+    background: repeating-linear-gradient(115deg, var(--carton-edge) 0 2px, var(--carton-edge-light) 2px 8px);
+  }
+
+  .login-slip-barcode {
+    padding-inline: 18px;
   }
 }

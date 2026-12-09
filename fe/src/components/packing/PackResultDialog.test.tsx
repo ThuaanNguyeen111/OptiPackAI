@@ -22,7 +22,7 @@ describe('PackResultDialog', () => {
     const onPackNext = vi.fn()
     render(<PackResultDialog result={result} vi onClose={onClose} onPackNext={onPackNext} />)
     const dialog = screen.getByRole('dialog')
-    expect(dialog.textContent).toContain('Aurelle NG-261126-AAA: 1 kiện đã niêm phong')
+    expect(dialog.textContent).toContain('AURELLE NG-261126-AAA: 1 kiện đã niêm phong')
     expect(dialog.textContent).toContain('Không có ảnh đóng gói')
     expect(dialog.textContent).not.toContain('CTN-002')
     fireEvent.click(screen.getByRole('button', { name: 'Tới phần in vận đơn' }))

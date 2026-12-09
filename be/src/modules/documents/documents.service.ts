@@ -36,6 +36,7 @@ import { MasterSku, MasterSkuDocument } from '../master-skus/schemas/master-sku.
 import { DemoRecipientService } from '../carriers/demo-recipient.service';
 import type { DemoRecipientValue } from '../carriers/utils/demo-recipient.util';
 import { kgToGCeil } from '../../common/utils/units';
+import { type MarketplacePlatform, PLATFORM_LABELS } from '../marketplace-integration/enums/platform.enum';
 
 /** (21/10/2026) Giới hạn tem mỗi lần in — tránh dựng PDF hàng nghìn trang làm treo máy chủ. */
 const MAX_LABELS = 500;
@@ -230,7 +231,7 @@ export class DocumentsService {
       lines: receipt.lines.map((l) => ({
         sellerSku: l.seller_sku,
         masterSku: l.master_sku,
-        platform: l.platform,
+        platform: PLATFORM_LABELS[l.platform as MarketplacePlatform],
         binCode: binCodes.get(l.bin_location_id.toString()) ?? '(ô đã xoá)',
         quantity: l.quantity,
       })),
