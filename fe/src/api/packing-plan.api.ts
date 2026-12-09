@@ -203,6 +203,19 @@ export function unscanParcelItem(
   })
 }
 
+/** AOFP-474 — ghi nhận đã in phiếu đơn hàng của 1 kiện (bỏ trống = mọi kiện chờ niêm phong). */
+export function markSlipsPrinted(groupId: string, expectedVersion: number, parcelNo?: number): Promise<PackingPlan> {
+  return readPlan(groupId, '/slips-printed', {
+    expected_version: expectedVersion,
+    ...(parcelNo !== undefined ? { parcel_no: parcelNo } : {}),
+  })
+}
+
+/** AOFP-474 — đường dẫn PDF phiếu đơn hàng của 1 kiện (mỗi đơn trong kiện 1 tờ). */
+export function parcelSlipPath(groupId: string, parcelNo: number): string {
+  return `/documents/packing-slip/${encodeURIComponent(groupId)}?parcel=${String(parcelNo)}`
+}
+
 export function sealParcel(
   groupId: string,
   parcelNo: number,

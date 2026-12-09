@@ -1,5 +1,7 @@
 export const sealWeightId = (parcelNo: number): string => `seal-weight-${String(parcelNo)}`
 export const sealPhotoId = (parcelNo: number): string => `seal-photo-${String(parcelNo)}`
+/** AOFP-474 — khung in phiếu đơn hàng (chứa nút in). */
+export const sealSlipId = (parcelNo: number): string => `seal-slip-${String(parcelNo)}`
 
 /** Đưa người dùng tới chỗ đang thiếu: ô cân, hoặc nút chụp ảnh trong khung ảnh. */
 export function focusSealField(id: string): void {

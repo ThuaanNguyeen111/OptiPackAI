@@ -72,6 +72,8 @@ export interface PackingSlipData {
   generatedAt: Date;
   orders: {
     platformOrderId: string;
+    /** AOFP-474 — tên sàn của đơn (nhóm gộp có thể nhiều sàn). */
+    platformName: string;
     recipient: { fullName: string; phone: string; address: string };
     items: { sku: string; name: string; variation: string | null; quantity: number }[];
     parcels: { index: number; boxCode: string; boxName: string | null; estimatedWeightG: number }[];
@@ -94,7 +96,10 @@ export async function renderPackingSlip(data: PackingSlipData): Promise<Buffer> 
     });
     doc.fillColor('#000000').moveDown(0.8);
 
-    doc.font('vn-bold').fontSize(10).text(`Đơn ${order.platformOrderId}`);
+    // AOFP-474 — khách mở thùng gộp thấy ngay tờ nào của sàn nào, đơn nào (kèm mã vạch mã đơn).
+    doc.font('vn-bold').fontSize(12).text(`${order.platformName} · Đơn ${order.platformOrderId}`, { width });
+    doc.image(await barcodePng(order.platformOrderId), doc.page.margins.left, doc.y + 2, { width: mm(60), height: mm(10) });
+    doc.y += mm(10) + 6;
     doc.font('vn').fontSize(9).text(`Nhóm ${data.groupCode ?? '—'}`);
     doc.moveDown(0.5);
     doc.font('vn-bold').fontSize(9).text('Người nhận');

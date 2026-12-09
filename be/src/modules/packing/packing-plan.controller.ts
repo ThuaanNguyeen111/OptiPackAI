@@ -53,6 +53,7 @@ import {
   ReviewParcelDto,
   ScanItemDto,
   SealParcelDto,
+  SlipsPrintedDto,
   StartPackingDto,
   UnpackParcelDto,
   UnsealParcelDto,
@@ -313,6 +314,9 @@ export interface PackingPlanResponse {
     scans: { itemKey: string; sku: string; method: string; by: string | null; at: Date }[];
     sealedBy: string | null;
     sealedAt: Date | null;
+    /** AOFP-474 — lần in phiếu đơn hàng gần nhất; null = chưa in (chưa niêm phong được). */
+    slipPrintedAt: Date | null;
+    slipPrintedBy: string | null;
     /** (13/11/2026) Ảnh bằng chứng lúc niêm phong; [] = không chụp / dữ liệu cũ. */
     sealPhotoUrls: string[];
     weighings: { weightKg: number; kind: string; isAbnormal: boolean; by: string | null; at: Date }[];
@@ -577,6 +581,8 @@ export function toPlanResponse(
       scans: p.scans.map((x) => ({ itemKey: x.item_key, sku: x.sku, method: x.method, by: x.by?.toString() ?? null, at: x.at })),
       sealedBy: p.sealed_by?.toString() ?? null,
       sealedAt: p.sealed_at,
+      slipPrintedAt: p.slip_printed_at ?? null,
+      slipPrintedBy: p.slip_printed_by?.toString() ?? null,
       sealPhotoUrls: p.seal_photo_urls ?? [],
       weighings: p.weighings.map((w) => ({
         weightKg: w.weight_kg,
@@ -1061,6 +1067,20 @@ export class PackingPlanController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<{ plan: PackingPlanResponse }> {
     return { plan: await this.present(await this.sessionService.unscan(groupId, parcelNo, dto, user.userId)) };
+  }
+
+  @Post('slips-printed')
+  @Roles(UserRole.PACKAGING_STAFF, UserRole.WAREHOUSE_STAFF, UserRole.ADMIN)
+  @ApiOperation({
+    summary:
+      'AOFP-474 — ghi nhận đã in phiếu đơn hàng (GET /documents/packing-slip/:groupId?parcel=N) cho 1 kiện, hoặc mọi kiện chờ niêm phong khi bỏ trống parcel_no. Chưa ghi nhận thì niêm phong / đóng nhanh trả 409 PACKING_SLIP_NOT_PRINTED.',
+  })
+  async slipsPrinted(
+    @Param('groupId') groupId: string,
+    @Body() dto: SlipsPrintedDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<{ plan: PackingPlanResponse }> {
+    return { plan: await this.present(await this.sessionService.markSlipsPrinted(groupId, dto, user.userId)) };
   }
 
   @Post('parcels/:parcelNo/seal')

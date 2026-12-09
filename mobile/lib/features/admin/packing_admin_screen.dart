@@ -10,6 +10,8 @@ import '../../shared/admin_kit.dart';
 import '../../shared/platforms.dart';
 import '../../shared/widgets.dart';
 import '../history/history_screen.dart';
+import '../packing/packing_api.dart' show PackingApi;
+import '../shipping/shipping_tools.dart' show printPdf;
 import '../warehouse/warehouse_models.dart';
 
 const adjustmentReasonLabels = {
@@ -259,8 +261,19 @@ class _PlanManageScreenState extends ConsumerState<PlanManageScreen> {
             FormFieldSpec('w_${p['parcelNo']}', 'Cân kiện ${p['parcelNo']} (kg)', type: FieldType.decimal, required: true),
         ]);
     if (v == null || !mounted) return;
+    // AOFP-474 — in phiếu đơn hàng từng kiện trước; BE chặn đóng khi chưa in.
+    for (final p in open) {
+      final no = pickInt(p, ['parcelNo']);
+      if (!await printPdf(context, _api, PackingApi.slipPath(widget.groupId, no), 'phieu-don-hang-kien-$no') || !mounted) return;
+    }
+    var nextVersion = version;
+    final marked = await runAction(context, () async {
+      final res = await _api.post('$_base/slips-printed', body: {'expected_version': version});
+      nextVersion = pickInt(asMap(asMap(res)?['plan']), ['version'], version + 1);
+    });
+    if (!marked || !mounted) return;
     await _post('/pack', {
-      'expected_version': version,
+      'expected_version': nextVersion,
       'parcels': [
         for (final p in open) {'parcel_no': p['parcelNo'], 'weight_kg': v['w_${p['parcelNo']}']},
       ],

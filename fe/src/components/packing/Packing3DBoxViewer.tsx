@@ -134,7 +134,12 @@ function ParcelGuidePlayer({
   const orderIds = parcel.orderIds
   const shared = (orderIds?.length ?? 0) >= 2
   const orderCodes = sharedOrderCodes(parcel)
-  const slipColors = useMemo(() => (orderIds ?? []).map((_, i) => orderColor(i)), [orderIds])
+  // AOFP-474 — mọi kiện có bước đặt phiếu: mỗi đơn 1 tờ (dữ liệu cũ không có orderIds → 1 tờ).
+  const slipColors = useMemo(
+    () => Array.from({ length: Math.max(orderIds?.length ?? 0, 1) }, (_, i) => orderColor(i)),
+    [orderIds],
+  )
+  const slipCodes = (parcel.platformOrderIds ?? [parcel.platformOrderId ?? null]).flatMap((c) => (c ? [c] : []))
   const tintOf = useMemo(() => {
     if (!shared) return undefined
     return (p: PackingPlacement): string | undefined => {
@@ -213,7 +218,7 @@ function ParcelGuidePlayer({
               index={index}
               mailer={mailer}
               tintOf={tintOf}
-              slipColors={shared ? slipColors : undefined}
+              slipColors={slipColors}
               materials={parcel.materials}
               modelUrls={modelUrls}
             />
@@ -274,8 +279,8 @@ function ParcelGuidePlayer({
               <p className="mt-1 text-sm text-ink">{closeNote(parcel.materials, vi)}</p>
             ) : current?.kind === 'slip' ? (
               <p className="mt-1 text-sm text-ink">
-                {vi ? 'Đặt phiếu đóng gói của từng đơn lên chồng hàng' : 'Place each order\'s packing slip on the stack'}
-                {orderCodes.length > 0 ? `: ${orderCodes.join(', ')}` : ''}
+                {vi ? 'Đặt phiếu đơn hàng (mỗi đơn 1 tờ) lên trên chồng hàng' : 'Place each order\'s slip on top of the stack'}
+                {slipCodes.length > 0 ? `: ${slipCodes.join(', ')}` : ''}
               </p>
             ) : current && (current.kind === 'bagIn' || current.kind === 'seal' || current.kind === 'label') ? (
               <p className="mt-1 text-sm text-ink">{actionNote(current.kind, vi)}</p>

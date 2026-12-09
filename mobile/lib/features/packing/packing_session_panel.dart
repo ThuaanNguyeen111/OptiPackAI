@@ -17,6 +17,7 @@ import '../../shared/widgets.dart';
 import '../proof/proof_photo_field.dart';
 import '../proof/proof_photo_repository.dart';
 import '../warehouse/scanner_screen.dart';
+import '../shipping/shipping_tools.dart' show printPdf;
 import 'packing_api.dart';
 import 'packing_logic.dart';
 import 'plan_widgets.dart';
@@ -194,6 +195,15 @@ class _PackingSessionPanelState extends ConsumerState<PackingSessionPanel> {
       return;
     }
     await _write('/parcels/$parcelNo/unscan', {'item_key': scan['itemKey'], 'reason': reason});
+  }
+
+  /// AOFP-474 — in phiếu đơn hàng của kiện (mỗi đơn trong kiện 1 tờ) rồi ghi nhận; BE chặn niêm phong khi chưa in.
+  Future<void> _printSlips(int parcelNo) async {
+    if (!await printPdf(context, _api.api, PackingApi.slipPath(widget.groupId, parcelNo), 'phieu-don-hang-kien-$parcelNo') ||
+        !mounted) {
+      return;
+    }
+    await _write('/slips-printed', {'parcel_no': parcelNo});
   }
 
   Future<void> _seal(Map<String, dynamic> parcel) async {
@@ -392,6 +402,7 @@ class _PackingSessionPanelState extends ConsumerState<PackingSessionPanel> {
     final fullyScanned = total == null || scanned >= total;
     final photos = _sealPhotos[key] ?? const <XFile>[];
     final missingPhoto = widget.requireSealPhoto && photos.isEmpty;
+    final slipPrinted = parcel['slipPrintedAt'] != null;
     final info = rowsOf(_sources?['parcels']).where((p) => pickInt(p, ['parcelNo']) == no).firstOrNull;
     final caption = parcelOrderCaption(parcel);
     final photoUrls = [
@@ -502,6 +513,14 @@ class _PackingSessionPanelState extends ConsumerState<PackingSessionPanel> {
                 )
               else ...[
                 const SizedBox(height: 10),
+                Text('Bước cuối: in phiếu đơn hàng, đặt lên trên hàng, gập nắp rồi niêm phong.', style: subtle()),
+                const SizedBox(height: 6),
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : () => _printSlips(no),
+                  icon: const Icon(Icons.print_outlined),
+                  label: Text(slipPrinted ? 'In lại phiếu đơn hàng' : 'In phiếu đơn hàng'),
+                ),
+                const SizedBox(height: 10),
                 ProofPhotoField(
                   label: 'Ảnh kiện',
                   required: widget.requireSealPhoto,
@@ -519,11 +538,16 @@ class _PackingSessionPanelState extends ConsumerState<PackingSessionPanel> {
                 ),
                 const SizedBox(height: 8),
                 FilledButton(
-                  onPressed: _busy || parseWeight(_sealWeights[key] ?? '') == null || missingPhoto
+                  onPressed: _busy || parseWeight(_sealWeights[key] ?? '') == null || missingPhoto || !slipPrinted
                       ? null
                       : () => _seal(parcel),
                   child: Text('Niêm phong kiện $no'),
                 ),
+                if (!slipPrinted)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text('In phiếu đơn hàng trước khi niêm phong', style: subtle()),
+                  ),
                 if (missingPhoto)
                   Padding(
                     padding: const EdgeInsets.only(top: 4),
