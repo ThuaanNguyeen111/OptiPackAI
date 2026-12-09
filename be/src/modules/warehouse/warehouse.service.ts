@@ -2778,10 +2778,12 @@ export class WarehouseService {
       isAdmin: opts.isAdmin,
       reason: reasonText(BACKDATE_REASONS, dto.backdate_reason_code, dto.backdate_reason_note),
     });
-    // 07/12/2026 (10.4 b) — công tắc "bắt buộc thử đọc AI" bật: không có kết quả đọc thì phải có lần thử thất bại
-    // (đúng người, đúng ảnh, trong 30 phút) → lưu được, gắn cờ "Chưa đối chiếu AI". Công tắc tắt: như cũ.
+    // 07/12/2026 (10.4 b) — không có kết quả đọc thì phải có lần thử thất bại (đúng người, đúng ảnh, trong 30 phút)
+    // → lưu được, gắn cờ "Chưa đối chiếu AI".
+    // 09/12/2026 — phiếu nhập lô LUÔN bắt đọc AI (Thuận chốt), không còn phụ thuộc công tắc `require_receipt_ocr`:
+    // AI phải xem ảnh để chặn ảnh không phải phiếu. Công tắc chỉ còn tác dụng ở chỗ khác (nếu có), không ở đây.
     let aiUnverified = false;
-    if (this.receiptOcr && !dto.ocr_scan_id && (await this.receiptOcr.isOcrRequired())) {
+    if (this.receiptOcr && !dto.ocr_scan_id) {
       if (!dto.ocr_attempt_id) {
         throw new AppException(RECEIPT_OCR_ERROR_CODES.OCR_REQUIRED, 'Cần đọc phiếu bằng AI trước khi lưu (bấm "Đọc phiếu"). AI không đọc được thì vẫn lưu được.', HttpStatus.BAD_REQUEST);
       }

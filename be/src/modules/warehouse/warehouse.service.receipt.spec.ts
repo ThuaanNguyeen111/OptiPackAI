@@ -41,6 +41,9 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
   let notify: jest.Mock;
   let ocrRequired: jest.Mock; // 10.4 — công tắc bắt buộc thử đọc AI
   let attempts: { _id: Types.ObjectId; photo_urls: string[]; created_by: string; created_at: Date }[];
+  // 09/12/2026 — phiếu nhập lô LUÔN bắt đọc AI. Các test không nói về đọc AI: tự gắn 1 lần thử thất bại hợp lệ
+  // (giống nhân viên bấm "Đọc phiếu" bị lỗi rồi nhập tay). Nhóm 10.4 b tắt cái này để kiểm luật thật.
+  let autoAttempt: boolean;
   let receiptOcr: ReceiptOcrService;
   // Phiếu NCC AI đọc: dòng 0 "Áo thun AO-1" 30 cái, dòng 1 "Quần QUAN-2" 10 cái.
   const scanId = new Types.ObjectId();
@@ -117,6 +120,15 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
       undefined,
       receiptOcr,
     );
+    autoAttempt = true;
+    const realCreate = service.createReceipt.bind(service);
+    jest.spyOn(service, 'createReceipt').mockImplementation((wid, dto, who, opts) => {
+      if (!autoAttempt || dto.ocr_scan_id || dto.ocr_attempt_id) return realCreate(wid, dto, who, opts);
+      const a = { _id: new Types.ObjectId(), photo_urls: dto.document_photo_urls ?? [], created_by: who, created_at: new Date() };
+      attempts.push(a);
+      dto.ocr_attempt_id = a._id.toString(); // dto là object tạo riêng trong từng test
+      return realCreate(wid, dto, who, opts);
+    });
   });
 
   it('nhiều SKU → mỗi dòng cộng tồn + 1 lô cùng mã lô và ngày nhập; phiếu lưu tổng số lượng', async () => {
@@ -165,6 +177,9 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
   });
 
   describe('07/12/2026 (10.4 b) — công tắc "bắt buộc thử đọc AI"', () => {
+    beforeEach(() => {
+      autoAttempt = false;
+    });
     const line = (): { assignment_id: string; quantity: number }[] => [{ assignment_id: String(rows[0]?._id), quantity: 20 }];
     const failed = (overrides: Partial<{ photo_urls: string[]; created_by: string; created_at: Date }> = {}): string => {
       const a = { _id: new Types.ObjectId(), photo_urls: [photo], created_by: actor, created_at: new Date(), ...overrides };
@@ -172,10 +187,12 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
       return a._id.toString();
     };
 
-    it('công tắc TẮT: không đọc phiếu vẫn lưu như cũ, không gắn cờ', async () => {
-      await service.createReceipt(warehouseId.toString(), { document_photo_urls, lines: line() }, actor);
-      const [receipt] = (receiptModel.create.mock.calls[0] as Record<string, unknown>[][])[0] ?? [];
-      expect(receipt).toMatchObject({ ai_unverified: false });
+    it('09/12/2026 — công tắc TẮT vẫn bắt đọc AI: không đọc, không có lần thử → 400 WH_RECEIPT_OCR_REQUIRED, không cộng tồn', async () => {
+      ocrRequired.mockResolvedValue(false);
+      await expect(service.createReceipt(warehouseId.toString(), { document_photo_urls, lines: line() }, actor)).rejects.toMatchObject({
+        errorCode: RECEIPT_OCR_ERROR_CODES.OCR_REQUIRED,
+      });
+      expect(receiptModel.create).not.toHaveBeenCalled();
     });
 
     it('công tắc BẬT: không đọc, không có lần thử → 400 WH_RECEIPT_OCR_REQUIRED, không cộng tồn', async () => {
@@ -558,7 +575,8 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
       it('xác nhận, trong +30% → lưu, ghi ô vượt, báo Store Owner + Admin', async () => {
         await one({ force: true }, 3);
         expect(saved()).toMatchObject({ over_capacity_bins: ['KA-1'] });
-        expect(notifyWh).toHaveBeenCalledTimes(2);
+        // 09/12/2026 — thêm 2 thông báo "chưa xác minh ảnh" (test tự gắn lần thử AI lỗi) → chỉ đếm loại vượt sức chứa.
+        expect((notifyWh.mock.calls as [{ type: NotificationType }][]).filter(([input]) => input.type === NotificationType.BIN_OVER_CAPACITY)).toHaveLength(2);
         expect(notifyWh).toHaveBeenCalledWith(expect.objectContaining({ type: NotificationType.BIN_OVER_CAPACITY, relatedEntityType: 'stock_receipt' }));
       });
 
