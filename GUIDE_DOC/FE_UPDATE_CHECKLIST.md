@@ -13,7 +13,8 @@
 
 | # | Việc | Mục | Ước lượng | Trạng thái |
 |---|---|---|---|---|
-| 34 | 🆕 09/12 **Kho: bỏ Kiểm kê, khu dự trữ 500, tạo kho theo Tỉnh/Quận, xử lý phiếu chưa xác minh ảnh** (BE AOFP-478 – 479) | 33 | ~1,5 ngày | ☐ Chưa làm. ⚠ **Gãy ngay khi BE lên:** form tạo kho (thiếu tỉnh/quận → 400), nút Kiểm kê (route đã gỡ → 404), phiếu nhập thiếu NCC / số phiếu NCC → 400. Làm 33.1–33.3 trước |
+| 35 | 🆕 09/12 **Đồng bộ catalog Tiki → nối SKU Tiki** (BE AOFP-492) | 34 | ~1 giờ | ☐ Chưa làm. Không gãy: nút "Đồng bộ catalog" hiện có đã tự kéo cả Tiki |
+| 34 | 🆕 09/12 **Kho: bỏ Kiểm kê, khu dự trữ 500, tạo kho theo Tỉnh/Quận, xử lý phiếu chưa xác minh ảnh** (BE AOFP-478 – 481) | 33 | ~1,5 ngày | ☐ Chưa làm. ⚠ **Gãy ngay khi BE lên:** form tạo kho (thiếu tỉnh/quận → 400), nút Kiểm kê (route đã gỡ → 404), phiếu nhập thiếu NCC / số phiếu NCC → 400. Làm 33.1–33.3 trước |
 | 19 | 🆕 11/11 **Đăng nhập Google trên app mobile** (nhóm mobile làm, web không đổi): nối nút "Tiếp tục với Google" bằng `google_sign_in` → `POST /auth/google/mobile { id_token }`; đăng xuất gửi thêm `push_token` | 16 | Vừa | ☐ Chờ Thuận tạo client Android (SHA-1 từng máy) |
 | 23 | 🆕 14/11 **Phiếu NCC: nhập mù + chống gian lận ảnh + dự phòng AI**: bỏ điền sẵn số từ phiếu (làm ngay), báo "chụp lại", "Không có trên phiếu", "Nhập không đối chiếu", lọc Chưa đối chiếu / Chưa kiểm + nút Đã kiểm, chặn ảnh dùng lại, nhãn nguồn ảnh | 20.1–20.8 | ~1 ngày | 🟡 20.1 ✅ (web đã bỏ điền sẵn số); 20.2, 20.7 làm được ngay (xem 29.2); 20.3–20.6, 20.8 chờ BE (R2, R4, R5, R7 chưa có) |
 | 30 | 🆕 05/12 **In vận đơn chỉ ở màn Đóng gói** (BE AOFP-411): bỏ "Nhãn PDF" / "Nhãn hãng" ở màn Giao hàng, `canPrintLabel` ở Đóng gói chỉ Packaging + Admin | 27 | ~1 giờ | ☐ Chưa làm (Shipping Coordinator bấm nút cũ sẽ bị 403) |
@@ -27,7 +28,21 @@
 
 ---
 
-## 33. 🆕 09/12/2026 — Kho: bỏ Kiểm kê, khu dự trữ 500, tạo kho theo Tỉnh/Quận, xử lý phiếu chưa xác minh ảnh (dòng 34, BE AOFP-478 – 479)
+## 34. 🆕 09/12/2026 — Đồng bộ catalog Tiki, nối SKU Tiki (dòng 35, BE AOFP-491)
+
+**Vì sao:** trước đây BE chỉ kéo **đơn** Tiki, không kéo **danh sách sản phẩm** → SKU Tiki không có trong hồ sơ sản phẩm → màn nối SKU không có dòng Tiki (VD `DAM-004-DEN-L` có trong đơn `4890958818` mà không nối được). Tiki có API sản phẩm (`GET /integration/v2.1/products`), OptiPack chưa gọi. Nay đã gọi.
+
+**BE làm gì:** nút "Đồng bộ catalog" (`POST /product-master/sync`, không gửi `shop_id`) và cron mỗi giờ kéo thêm shop Tiki đang kết nối (`365980`). Mỗi sản phẩm Tiki = 1 dòng hồ sơ: SKU sàn = **mã nhà bán** (`original_sku`, cùng mã trên đơn Tiki); sản phẩm Tiki không có mã nhà bán thì bỏ qua. Mã trùng SKU nội bộ → **tự nối** như Lazada. Đồng bộ tăng dần như Lazada (`full=true` lấy toàn bộ). 🔄 10/12: bản chạy thật là bản của Việt trong main (AOFP-492 "đẩy số bán được lên Tiki", cùng số AOFP với commit của Thuận) — 2 bên làm trùng, khi merge giữ bản của Việt. Tiki không trả kích thước → dòng Tiki vào "Chưa đo" trừ khi cùng SKU nội bộ đã đo ở sàn khác (tự chép số đo).
+
+| # | Màn | Việc FE |
+| --- | --- | --- |
+| 34.1 | Cấu hình kho → Catalog (`CatalogPanels.tsx` `syncCatalog`, ~dòng 1498) | **Không bắt buộc sửa** — gọi không `shop_id` đã gồm Tiki. Nên: thông báo kết quả theo từng sàn (`results[].platform`, `products`, `synced`), VD "Lazada 12 SKU · Tiki 4 SKU"; dòng lỗi hiện `platform` + `error` |
+| 34.2 | Đồng bộ 1 shop (nếu có nút riêng) | `POST /product-master/sync?platform=tiki&shop_id=365980&full=true` (trước chỉ nhận lazada / aurelle / chophien, tiki bị coi là lazada) |
+| 34.3 | Nối SKU / SKU chưa nối / Chưa đo | Không đổi code: dòng Tiki tự hiện, tên sàn `platformName('tiki')` = "Tiki" đã có trong `lib/platforms.ts` |
+
+**Thử (người test):** chạy BE có `TIKI_CLIENT_ID/SECRET`, bấm "Đồng bộ catalog" → màn nối SKU có dòng "Tiki · DAM-004-… · 365980"; mã trùng SKU nội bộ hiện "Đã nối". Nếu Tiki trả lỗi → `results[]` có `ok: false` + `error` (gửi Thuận câu lỗi để chỉnh BE).
+
+## 33. 🆕 09/12/2026 — Kho: bỏ Kiểm kê, khu dự trữ 500, tạo kho theo Tỉnh/Quận, xử lý phiếu chưa xác minh ảnh (dòng 34, BE AOFP-478 – 481)
 
 BE: `API_LIST.md` mục 40. Luật do Thuận chốt 09/12/2026.
 

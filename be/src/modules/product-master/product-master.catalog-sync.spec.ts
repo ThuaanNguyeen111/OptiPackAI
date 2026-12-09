@@ -224,4 +224,23 @@ describe('ProductMasterService — đồng bộ catalog', () => {
     ]);
     expect(marketplace.listConnectedShops).toHaveBeenCalledWith(MarketplacePlatform.LAZADA);
   });
+
+  it('09/12/2026 — Tiki có listProductsPage → syncCatalogAllShops đồng bộ cả shop Tiki 365980; mã trùng mã nội bộ được ghi để tự nối', async () => {
+    const tikiAdapter = { listProductsPage: jest.fn().mockResolvedValue({ products: [product('DAM-004-DEN-L')], total: 1 }) };
+    service = new ProductMasterService(
+      productMasterModel as never,
+      {} as never,
+      {} as never,
+      marketplace as never,
+      { [MarketplacePlatform.LAZADA]: lazadaAdapter, [MarketplacePlatform.TIKI]: tikiAdapter } as never,
+    );
+    lazadaAdapter.listProductsPage.mockResolvedValue({ products: [], total: 0 });
+    marketplace.listConnectedShops.mockImplementation((platform: MarketplacePlatform) =>
+      Promise.resolve(platform === MarketplacePlatform.TIKI ? [{ shop_id: '365980' }] : []),
+    );
+    const results = await service.syncCatalogAllShops();
+    expect(results).toEqual([expect.objectContaining({ ok: true, platform: MarketplacePlatform.TIKI, shopId: '365980', products: 1 })]);
+    const ops = (productMasterModel.bulkWrite.mock.calls[0] as { updateOne: { filter: Record<string, unknown> } }[][])[0] ?? [];
+    expect(ops[0]?.updateOne.filter).toEqual({ platform: MarketplacePlatform.TIKI, shop_id: '365980', seller_sku: 'DAM-004-DEN-L' });
+  });
 });

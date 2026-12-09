@@ -987,7 +987,17 @@ Mỗi lần nhập hàng tạo **lô** có **ngày nhập kho** (`received_at`).
 - **Lịch sử** (`activity_logs`, loại `orders`): `order_group.split`, `order_group.merged`, `order_group.recipient_names_differ`.
 - So tên không phân biệt hoa thường, dấu, khoảng trắng; tên có `*` (sàn che) không đem so.
 
-## 40. 🆕 09/12/2026 — Bỏ kiểm kê, khu dự trữ 500, tạo kho theo Tỉnh/Quận, phiếu chưa xác minh ảnh (AOFP-478 – 479)
+## 41. 🆕 09/12/2026 — Đồng bộ catalog Tiki (AOFP-492)
+
+| Method | Route | Role | Mô tả |
+| ------ | ----- | ---- | ----- |
+| 🔄 POST | `/product-master/sync` | Admin | Không `shop_id` → đồng bộ mọi shop của Lazada, AURELLE, Chợ Phiên **và Tiki**. Có `shop_id` → nhận thêm `platform=tiki`. Tăng dần như Lazada (`updated_from_date`), `full=true` lấy toàn bộ. `results[]` như cũ (`platform`, `shopId`, `mode`, `products`, `synced`, `complete`, hoặc `ok: false` + `error`) |
+
+- **Nguồn:** Tiki `GET /integration/v2.1/products?page=&limit=` (Bearer). SKU sàn = `original_sku` (mã nhà bán, trùng `seller_product_code` trên đơn); không có thì bỏ sản phẩm đó; `active = 0` → inactive, còn lại active. 🔄 10/12: code là bản của Việt (main, AOFP-492 — kèm đẩy số bán được lên kho nhà bán Tiki qua `PUT /v2.1/products/updateSkus`, hàng `instock` không ghi). Không có kích thước → `needs_measurement`.
+- Cron đồng bộ catalog mỗi giờ cũng chạy Tiki. Mã trùng SKU nội bộ tự nối (`autoMapSellerSkus`).
+- **Chưa gọi thử thật** (máy chạy test không ra được api.tiki.vn): field theo doc open.tiki.vn.
+
+## 40. 🆕 09/12/2026 — Bỏ kiểm kê, khu dự trữ 500, tạo kho theo Tỉnh/Quận, phiếu chưa xác minh ảnh (AOFP-478 – 481)
 
 | Method | Route | Role | Mô tả |
 | ------ | ----- | ---- | ----- |
