@@ -26,6 +26,7 @@ import { WarehouseReturnsPanel } from '../components/warehouse/WarehouseReturnsP
 import { ReportMissingDialog, type MissingCandidate } from '../components/warehouse/ReportMissingDialog'
 import { ReportDamagedDialog, type DamagedCandidate, type DamagedSubmit } from '../components/warehouse/ReportDamagedDialog'
 import { listQuarantine, listReturns } from '../api/returns.api'
+import { getOrderGroupTimeline } from '../api/history.api'
 import { Alert } from '../components/ui/Alert'
 import { Button } from '../components/ui/Button'
 import { Radio } from '../components/ui/Choice'
@@ -49,6 +50,7 @@ import {
   pickOrderGroupItem,
   reportDamagedOrderGroupItem,
   reportMissingOrderGroupItem,
+  resumeMissingOrderGroup,
   returnOrderGroup,
   searchOrderGroupStaff,
   type StaffSearchItem,
@@ -1030,6 +1032,48 @@ export function WarehousePage() {
     return group ? [group] : []
   }, [combinedIds, combinedGroups, group])
 
+  // Món hỏng chưa có món thay, theo `${nhóm}|${sku}`: tính từ lịch sử nhóm, kể từ lần "lấy xong" gần nhất.
+  type DamageEvent = { sku: string; quantity: number; at: number }
+  type PickEvent = { groupId: string; sku: string; quantity: number; at: number }
+  const [damageEvents, setDamageEvents] = useState<Record<string, DamageEvent[]>>({})
+  const [pickEvents, setPickEvents] = useState<PickEvent[]>([])
+  const [incidentTick, setIncidentTick] = useState(0)
+  const pickGroupsKey = pickGroups.map((row) => `${row.id}:${String(row.version)}`).join(',')
+  useEffect(() => {
+    if (pickGroupsKey === '') return
+    let cancelled = false
+    void Promise.all(
+      pickGroups.map(async (row) => [row.id, (await getOrderGroupTimeline(row.id).catch(() => null))?.items ?? []] as const),
+    ).then((rows) => {
+      if (cancelled) return
+      const damages: Record<string, DamageEvent[]> = {}
+      const picks: PickEvent[] = []
+      for (const [groupId, items] of rows) {
+        const sorted = [...items].sort((a, b) => new Date(a.occurredAt).getTime() - new Date(b.occurredAt).getTime())
+        let lastPicked = 0
+        for (const item of sorted) {
+          if (item.action === 'order_group.status_changed' && item.toStatus === 'picked') lastPicked = new Date(item.occurredAt).getTime()
+        }
+        for (const item of sorted) {
+          const sku = item.skus[0]
+          const at = new Date(item.occurredAt).getTime()
+          if (!sku || at <= lastPicked) continue
+          if (item.action === 'order_group.damage_reported') {
+            ;(damages[groupId] ??= []).push({ sku, quantity: item.quantity ?? 1, at })
+          } else if (item.action === 'stock.pick' || item.action === 'stock.pack_replace') {
+            picks.push({ groupId, sku, quantity: Math.abs(item.quantity ?? 1), at })
+          }
+        }
+      }
+      setDamageEvents(damages)
+      setPickEvents(picks)
+    })
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- chạy lại khi đổi nhóm, đổi phiên bản hoặc vừa báo/xử lý sự cố
+  }, [pickGroupsKey, incidentTick])
+
   const trays = useMemo(() => buildTrays(pickGroups, lines), [pickGroups, lines])
   const trayShortfalls = useMemo(
     () =>
@@ -1112,9 +1156,10 @@ export function WarehousePage() {
       picked: line.qtyPicked,
     }))
 
-  /** Món hỏng báo được cả khi đã quét lẫn chưa quét; nhóm đã lấy xong thì quay lại bước lấy hàng. */
+  /** Món đã lấy đủ thì không báo hỏng; món còn phải lấy (kể cả đã quét một phần) báo được. */
   const damagedCandidates: DamagedCandidate[] = lines
     .filter((line) => {
+      if (line.qtyPicked >= line.quantity) return false
       const rowStatus = pickGroups.find((row) => row.id === line.group_id)?.fulfillmentStatus ?? ''
       return isWarehousePickableStatus(rowStatus) || rowStatus === 'picked'
     })
@@ -1404,7 +1449,7 @@ export function WarehousePage() {
     }
   }
 
-  async function handleReportDamaged({ lines: reported, note, photoUrls }: DamagedSubmit) {
+  async function handleReportDamaged({ lines: reported, note }: DamagedSubmit) {
     if (!warehouseId || reported.length === 0) return
     // BE nhận một nhóm đơn mỗi lần: khi lấy chung nhiều nhóm thì gửi lần lượt từng nhóm.
     const byGroup = new Map<string, DamagedSubmit['lines']>()
@@ -1422,15 +1467,15 @@ export function WarehousePage() {
         const target = pickGroups.find((row) => row.id === groupId) ?? group
         if (!target) continue
         const latest = await reportDamagedOrderGroupItem(target.id, {
-          items: groupLines.map(({ candidate, quantity, alreadyScanned }) => ({
+          items: groupLines.map(({ candidate, quantity, alreadyScanned, photoUrls }) => ({
             sku: candidate.sku,
             quantity,
             already_scanned: alreadyScanned,
+            photo_urls: photoUrls,
             ...(!alreadyScanned && candidate.binLocationId ? { bin_location_id: candidate.binLocationId } : {}),
           })),
           warehouse_id: warehouseId,
           note: note.trim() || undefined,
-          photo_urls: photoUrls,
           expected_version: target.version,
         })
         lastId = latest.id
@@ -1440,6 +1485,7 @@ export function WarehousePage() {
       }
       failedGroupId = null
       setDamagedKey(null)
+      setIncidentTick((tick) => tick + 1)
       showToast(
         vi
           ? 'Đã báo hàng hỏng. Admin và Chủ cửa hàng được thông báo — lấy món mới thay vào.'
@@ -1470,6 +1516,47 @@ export function WarehousePage() {
     }
   }
 
+  /**
+   * Xử lý hàng hỏng: chọn dòng, điền sẵn mã ô (ghi nhận là nhập tay) và số món thay, cuộn tới khung quét
+   * để nhân viên chỉ còn bấm «Xác nhận lấy». Quét món thay trừ thêm tồn kho như mọi lần lấy.
+   */
+  function prepareReplacement(line: PickLine, damagedQty: number) {
+    const qty = Math.max(1, Math.min(damagedQty, line.quantity - line.qtyPicked))
+    selectLine(line)
+    if (line.bin_location_id && line.bin_code) {
+      setScanInput(line.bin_code)
+      setScanMethod('manual')
+    }
+    setCurrentQty(qty)
+    showToast(
+      vi
+        ? `Đã chuẩn bị lấy ${String(qty)} × ${line.sku} từ ô ${line.bin_code || '—'} — bấm «Xác nhận lấy» để trừ kho.`
+        : `Ready to pick ${String(qty)} × ${line.sku} from ${line.bin_code || '—'} — press "Confirm" to deduct stock.`,
+    )
+    window.setTimeout(() => document.getElementById('barcode-input')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 50)
+  }
+
+  /** Nhân viên lấy hàng xử lý thiếu hàng: nhóm về lại "đang lấy hàng", rồi chọn đúng dòng để lấy bổ sung. */
+  async function handleResumeMissing(target: OrderGroup, line: PickLine) {
+    setBusy(true)
+    setActionError(null)
+    try {
+      const latest = await resumeMissingOrderGroup(target.id, target.version)
+      setGroup((current) => (current?.id === latest.id ? latest : current))
+      setGroups((prev) => prev.map((row) => (row.id === latest.id ? latest : row)))
+      setCombinedGroups((prev) => prev.map((row) => (row.id === latest.id ? latest : row)))
+      setIncidentTick((tick) => tick + 1)
+      selectLine(line)
+      showToast(vi ? 'Nhóm quay lại bước lấy hàng — quét lấy bổ sung phần còn thiếu (trừ thêm tồn kho).' : 'Back to picking — scan the missing part (stock is deducted again).')
+      await loadGroups()
+    } catch (err: unknown) {
+      if (getApiErrorCode(err) === 'ORD_GROUP_STATE_CONFLICT') await refreshGroupAfterWrite(target.id)
+      setActionError(formatApiError(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function handleReportMissing(
     candidate: MissingCandidate,
     quantity: number,
@@ -1495,9 +1582,10 @@ export function WarehousePage() {
         prev.map((row) => (row.id === latest.id ? latest : row)),
       )
       setMissingKey(null)
+      setIncidentTick((tick) => tick + 1)
       showToast(
         vi
-          ? 'Đã báo thiếu hàng. Nhóm đơn tạm dừng, chờ nhân viên đóng gói quyết định.'
+          ? 'Đã báo thiếu hàng. Admin được thông báo. Khi có hàng, bấm "Xử lý" ở dòng đó để lấy bổ sung.'
           : 'Missing item reported. Group paused for packaging review.',
       )
       navigate(`/app/warehouse?groupId=${latest.id}`)
@@ -2499,20 +2587,41 @@ export function WarehousePage() {
                         {lines.map((line) => {
                           const done = line.qtyPicked >= line.quantity
                           const selected = line.key === activeLine?.key
+                          const lineDamages = (damageEvents[line.group_id] ?? []).filter((event) => event.sku === line.sku)
+                          const damagedTotal = lineDamages.reduce((sum, event) => sum + event.quantity, 0)
+                          const firstDamageAt = lineDamages.length > 0 ? Math.min(...lineDamages.map((event) => event.at)) : 0
+                          const replaced = pickEvents
+                            .filter(
+                              (event) =>
+                                event.groupId === line.group_id &&
+                                event.at > firstDamageAt &&
+                                (event.sku === line.sku || event.sku === line.master_sku),
+                            )
+                            .reduce((sum, event) => sum + event.quantity, 0)
+                          const damagedQty = done || firstDamageAt === 0 ? 0 : Math.max(0, damagedTotal - replaced)
+                          const lineGroup = pickGroups.find((row) => row.id === line.group_id)
+                          const missing =
+                            lineGroup?.fulfillmentStatus === 'partial_needs_review' && lineGroup.missingReport?.sku === line.sku
+                              ? lineGroup.missingReport
+                              : null
                           return (
-                            <Button
+                            <div
                               key={line.key}
+                              className={cn(
+                                'overflow-hidden rounded-lg border',
+                                damagedQty > 0
+                                  ? 'border-danger/50 bg-danger-soft'
+                                  : missing
+                                    ? 'border-warning/60 bg-warning-soft'
+                                    : 'border-success/40 bg-success-soft',
+                                selected && 'ring-2 ring-primary ring-offset-1 ring-offset-surface',
+                              )}
+                            >
+                            <Button
                               variant="ghost"
                               onClick={() => selectLine(line)}
                               aria-pressed={selected}
-                              className={cn(
-                                'h-auto w-full justify-start gap-3 border px-3 py-2.5 text-left font-normal text-ink [&_svg]:size-3.5',
-                                selected
-                                  ? 'border-primary bg-primary-soft hover:bg-primary-soft'
-                                  : done
-                                    ? 'border-success/40 bg-success-soft hover:bg-success-soft'
-                                    : 'border-line bg-surface',
-                              )}
+                              className="h-auto w-full justify-start gap-3 rounded-none border-0 bg-transparent px-3 py-2.5 text-left font-normal text-ink hover:bg-transparent [&_svg]:size-3.5"
                             >
                               {done ? (
                                 <div className="flex h-6 w-6 items-center justify-center rounded-full bg-success text-white">
@@ -2564,6 +2673,37 @@ export function WarehousePage() {
                                 {line.qtyPicked}/{line.quantity}
                               </span>
                             </Button>
+                            {damagedQty > 0 || missing ? (
+                              <div
+                                className={cn(
+                                  'flex items-center gap-2 border-t px-3 py-2 text-xs',
+                                  damagedQty > 0 ? 'border-danger/30' : 'border-warning/40',
+                                )}
+                              >
+                                <AlertTriangle
+                                  aria-hidden
+                                  className={cn('size-3.5 shrink-0', damagedQty > 0 ? 'text-danger' : 'text-warning')}
+                                />
+                                <span className="min-w-0 flex-1 font-medium text-ink">
+                                  {missing
+                                    ? vi ? `Thiếu hàng ×${String(missing.quantity)} — chờ lấy bổ sung` : `Missing ×${String(missing.quantity)} — waiting for stock`
+                                    : vi ? `Hàng hỏng ×${String(damagedQty)} — chờ lấy món thay` : `Damaged ×${String(damagedQty)} — pick a replacement`}
+                                </span>
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  disabled={busy || Boolean(missing && lineGroup?.customerConfirmation)}
+                                  title={missing && lineGroup?.customerConfirmation ? (vi ? 'Đang chờ khách xác nhận giao thiếu' : 'Waiting for the customer') : undefined}
+                                  onClick={() => {
+                                    if (missing && lineGroup) void handleResumeMissing(lineGroup, line)
+                                    else prepareReplacement(line, damagedQty)
+                                  }}
+                                >
+                                  {vi ? 'Xử lý' : 'Handle'}
+                                </Button>
+                              </div>
+                            ) : null}
+                            </div>
                           )
                         })}
                       </div>

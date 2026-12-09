@@ -42,3 +42,70 @@ describe('OrderGroupsService.getOpenIncidents', () => {
     expect(await svc.getOpenIncidents()).toEqual({ count: 1, openMissing: 1, openDamaged: 0, openDamagedGroupIds: [] });
   });
 });
+
+describe('OrderGroupsService.listOpenIncidents', () => {
+  const missingId = new Types.ObjectId();
+  const damagedId = new Types.ObjectId();
+  const staffId = new Types.ObjectId();
+  const actorId = new Types.ObjectId();
+  const url = 'https://res.cloudinary.com/demo/image/upload/v1/optipack/proof/hong.jpg';
+
+  /** Chuỗi truy vấn giả: mọi bước trả chính nó, exec trả dữ liệu chọn theo bộ lọc. */
+  const chain = (rows: unknown[]) => {
+    const q: Record<string, unknown> = {};
+    for (const m of ['select', 'sort', 'limit', 'lean']) q[m] = () => q;
+    q.exec = () => Promise.resolve(rows);
+    return q;
+  };
+
+  function build(damageRows?: unknown[]): OrderGroupsService {
+    const service = Object.create(OrderGroupsService.prototype) as Record<string, unknown>;
+    service.orderGroupModel = {
+      find: (filter: { fulfillment_status?: string; _id?: { $in: Types.ObjectId[] } }) => {
+        if (filter.fulfillment_status === 'partial_needs_review') {
+          return chain([
+            { _id: missingId, group_code: 'NG-1', fulfillment_status: 'partial_needs_review', assigned_staff_id: staffId, missing_report: { sku: 'QUAN-M', quantity: 1, still_needed: 2, note: 'Hết hàng', reporter_name: 'Kho A', at: new Date('2026-12-09T08:00:00Z') } },
+          ]);
+        }
+        // nhóm có báo hỏng: lần đầu lọc "đang lấy hàng", lần sau lấy thông tin nhóm
+        return chain([{ _id: damagedId, group_code: 'NG-2', fulfillment_status: 'picking', assigned_staff_id: staffId }]);
+      },
+    };
+    let call = 0;
+    service.activityLogModel = {
+      aggregate: () => ({
+        exec: () =>
+          Promise.resolve(
+            call++ === 0
+              ? (damageRows ?? [{ _id: damagedId, at: new Date('2026-12-09T09:00:00Z'), summary: 'Báo hỏng AO-M ×1', actor: String(actorId), photos: [url] }])
+              : [],
+          ),
+      }),
+    };
+    service.userModel = {
+      find: () => chain([{ _id: staffId, name: 'Nhân viên kho' }, { _id: actorId, name: 'Người báo' }]),
+    };
+    return service as unknown as OrderGroupsService;
+  }
+
+  it('mỗi sự cố ghi rõ bước, người đang thực hiện, người báo và ảnh', async () => {
+    const items = await build().listOpenIncidents();
+    const missing = items.find((i) => i.kind === 'missing');
+    const damaged = items.find((i) => i.kind === 'damaged');
+    expect(missing).toMatchObject({ groupId: String(missingId), step: 'partial_needs_review', assigneeName: 'Nhân viên kho', waitingOn: 'packaging_or_admin', detail: 'Thiếu 1/2 QUAN-M', reporterName: 'Kho A', photoUrls: [] });
+    expect(damaged).toMatchObject({ groupId: String(damagedId), step: 'picking', stepLabel: 'Đang lấy hàng', assigneeName: 'Nhân viên kho', waitingOn: 'picker', reporterName: 'Người báo', photoUrls: [url] });
+  });
+
+  it('báo hỏng thêm món trong nhóm đã báo hỏng vẫn là MỘT sự cố, gồm mọi lần báo và ảnh của từng lần', async () => {
+    const url2 = 'https://res.cloudinary.com/demo/image/upload/v1/optipack/proof/hong2.jpg';
+    const items = [
+      { at: new Date('2026-12-09T08:00:00Z'), summary: 'Báo hỏng AO-M ×1 — Người báo (Rách)', actor: String(actorId), photos: [url] },
+      { at: new Date('2026-12-09T09:00:00Z'), summary: 'Báo hỏng AO-M ×1 — Người báo (Ẩm mốc)', actor: String(actorId), photos: [url2] },
+    ];
+    const out = await build([{ _id: damagedId, at: items[1]?.at, items }]).listOpenIncidents();
+    const damaged = out.filter((i) => i.kind === 'damaged');
+    expect(damaged).toHaveLength(1);
+    expect(damaged[0]).toMatchObject({ detail: expect.stringContaining('Báo hỏng 2 lần') as string, photoUrls: [url, url2], startedAt: items[0]?.at });
+    expect(damaged[0]?.reports).toHaveLength(2);
+  });
+});
