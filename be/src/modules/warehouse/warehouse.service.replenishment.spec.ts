@@ -37,6 +37,7 @@ describe('WarehouseService — khu dự trữ / bổ sung hàng', () => {
   let rows: Record<string, unknown>[];
   let notify: jest.Mock;
   let updateMany: jest.Mock;
+  let reservedByKey: Map<string, number>; // 09/12/2026 — số đang giữ cho đơn theo khóa tồn (M:<master>)
   let service: WarehouseService;
 
   const chain = (value: () => unknown): Record<string, unknown> => {
@@ -50,6 +51,7 @@ describe('WarehouseService — khu dự trữ / bổ sung hàng', () => {
 
   beforeEach(() => {
     notify = jest.fn().mockResolvedValue({});
+    reservedByKey = new Map();
     updateMany = jest.fn().mockResolvedValue({});
     const assignmentModel = {
       findOne: jest.fn((f: Record<string, unknown>) => {
@@ -123,6 +125,7 @@ describe('WarehouseService — khu dự trữ / bổ sung hàng', () => {
       undefined,
       undefined,
       { notify } as never,
+      { get: jest.fn(() => ({ reservedInWarehouse: jest.fn((_wh: unknown, keys: string[]) => Promise.resolve(new Map(keys.filter((k) => reservedByKey.has(k)).map((k) => [k, reservedByKey.get(k) ?? 0])))) })) } as never,
     );
   });
 
@@ -178,6 +181,26 @@ describe('WarehouseService — khu dự trữ / bổ sung hàng', () => {
         ['KD-2', 50],
         ['KD-1', 45],
       ]);
+    });
+
+    it('09/12/2026 (b) — kệ còn 30 (trên ngưỡng 20) nhưng đơn đang giữ 45 → vẫn cần bổ sung, xếp lên đầu, ghi lý do', async () => {
+      rows[0] = row(pickBin, 30, { min_quantity: 20 });
+      reservedByKey.set('M:QUAN-32', 45);
+      const [s] = await service.replenishmentSuggestions(warehouseId.toString());
+      expect(s).toMatchObject({ binCode: 'KA-1', reasons: ['short_for_orders'], reservedForOrders: 45, pickOnHand: 30, targetQuantity: 100, suggestedQuantity: 70 });
+    });
+
+    it('09/12/2026 (b) — ô chưa đặt ngưỡng mà kệ không đủ cho đơn → vẫn vào danh sách (minQuantity null)', async () => {
+      rows[0] = row(pickBin, 2);
+      reservedByKey.set('M:QUAN-32', 5);
+      const [s] = await service.replenishmentSuggestions(warehouseId.toString());
+      expect(s).toMatchObject({ minQuantity: null, reasons: ['short_for_orders'], suggestedQuantity: 98 });
+    });
+
+    it('09/12/2026 — đơn giữ ít hơn tồn kệ và tồn trên ngưỡng → không cần bổ sung', async () => {
+      rows[0] = row(pickBin, 30, { min_quantity: 20 });
+      reservedByKey.set('M:QUAN-32', 10);
+      await expect(service.replenishmentSuggestions(warehouseId.toString())).resolves.toEqual([]);
     });
 
     it('tồn còn trên mức tối thiểu → không có trong danh sách', async () => {

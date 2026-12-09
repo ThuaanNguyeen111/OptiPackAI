@@ -48,7 +48,7 @@ import { CreateStockReceiptDto, ListStockLotsQueryDto } from './dto/stock-receip
 import { ReceiptOcrService, type ResolvedOcrChecks } from '../receipt-ocr/receipt-ocr.service';
 import { RECEIPT_OCR_ERROR_CODES } from '../receipt-ocr/receipt-ocr.errors';
 import type { OcrStatus } from '../receipt-ocr/schemas/receipt-ocr-scan.schema';
-import { sellerSkuEqualsIgnoreCase, sellerSkuMatch } from '../master-skus/stock-key.util';
+import { sellerSkuEqualsIgnoreCase, sellerSkuMatch, stockKeyOf } from '../master-skus/stock-key.util';
 import { resolveSupplierDocument, type ResolvedSupplierDocument } from './supplier-document.util';
 import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationType } from '../notifications/enums/notification-type.enum';
@@ -150,7 +150,17 @@ export interface ReplenishmentSuggestion {
   masterSku: string | null;
   sellerSku: string;
   quantityOnHand: number;
-  minQuantity: number;
+  /** null = ô chưa đặt ngưỡng (chỉ vào danh sách vì kệ không đủ cho đơn đang giữ). */
+  minQuantity: number | null;
+  /**
+   * 09/12/2026 — vì sao cần bổ sung: `below_min` = tồn ô ≤ ngưỡng; `short_for_orders` = tổng tồn ở kệ lấy hàng
+   * của mã ít hơn số đang giữ cho đơn (chưa lấy). Có thể có cả 2.
+   */
+  reasons: ('below_min' | 'short_for_orders')[];
+  /** Số đang giữ cho đơn (chưa lấy) của mã trong kho; 0 = không có đơn giữ. */
+  reservedForOrders: number;
+  /** Tổng tồn của mã ở các ô khu lấy hàng (không tính khu dự trữ). */
+  pickOnHand: number;
   /** Bổ sung tới mức này (sức chứa ô; ô không giới hạn = gấp đôi mức tối thiểu). */
   targetQuantity: number;
   /** Tổng số gợi ý chuyển (≤ hàng còn ở khu dự trữ). 0 = khu dự trữ hết mã này → cần nhập từ NCC. */
@@ -1985,6 +1995,7 @@ export class WarehouseService {
 
   /**
    * 06/12/2026 — DANH SÁCH CẦN BỔ SUNG: ô ở khu lấy hàng có mức tối thiểu mà tồn ≤ mức đó.
+   * 09/12/2026 — thêm lý do (b): tổng tồn ở kệ lấy hàng của mã < số đang giữ cho đơn (chưa lấy), kể cả ô chưa đặt ngưỡng.
    * Gợi ý chuyển từ các ô khu dự trữ cùng mã (lô cũ nhất trước) cho tới đầy ô (sức chứa) hoặc
    * gấp đôi mức tối thiểu nếu ô không giới hạn. Thực hiện bằng "Chuyển ô" có sẵn (sổ cái + lô FIFO).
    */
@@ -1992,10 +2003,24 @@ export class WarehouseService {
     const warehouse = await this.getWarehouse(warehouseId);
     const whId = warehouse._id;
     const reserve = await this.reserveBinIds(whId);
-    const low = await this.assignmentModel
-      .find({ warehouse_id: whId, min_quantity: { $ne: null } })
-      .lean();
-    const lowRows = low.filter((r) => typeof r.min_quantity === 'number' && r.quantity_on_hand <= r.min_quantity && !reserve.has(r.bin_location_id.toString()));
+    const pickRows = (await this.assignmentModel.find({ warehouse_id: whId }).lean()).filter((r) => !reserve.has(r.bin_location_id.toString()));
+    if (pickRows.length === 0) return [];
+    // 09/12/2026 (Thuận chốt) — 2 lý do cần bổ sung:
+    //  (a) tồn ô ≤ ngưỡng bổ sung (min_quantity) — như cũ;
+    //  (b) tổng tồn ở kệ lấy hàng của mã < số đang giữ cho đơn (chưa lấy) — VD kệ còn 30 (ngưỡng 20) mà đơn giữ 45.
+    // "Đang giữ cho đơn" chỉ so với hàng trên kệ lấy hàng, không tính khu dự trữ.
+    const keyOf = (r: { master_sku?: string | null; platform: string; shop_id: string; seller_sku: string }): string =>
+      stockKeyOf(r.master_sku ?? undefined, r.platform, r.shop_id, r.seller_sku);
+    const pickOnHand = new Map<string, number>();
+    for (const r of pickRows) pickOnHand.set(keyOf(r), (pickOnHand.get(keyOf(r)) ?? 0) + Math.max(0, r.quantity_on_hand));
+    const reserved = await this.reservedForOrders(whId, [...pickOnHand.keys()]);
+    const reasonsOf = (r: (typeof pickRows)[number]): ReplenishmentSuggestion['reasons'] => {
+      const out: ReplenishmentSuggestion['reasons'] = [];
+      if (typeof r.min_quantity === 'number' && r.quantity_on_hand <= r.min_quantity) out.push('below_min');
+      if ((reserved.get(keyOf(r)) ?? 0) > (pickOnHand.get(keyOf(r)) ?? 0)) out.push('short_for_orders');
+      return out;
+    };
+    const lowRows = pickRows.filter((r) => reasonsOf(r).length > 0);
     if (lowRows.length === 0) return [];
     const reserveRows =
       reserve.size === 0
@@ -2013,8 +2038,11 @@ export class WarehouseService {
     for (const r of lowRows) {
       const bin = binMap.get(r.bin_location_id.toString());
       if (bin?.is_active === false) continue;
-      const min = r.min_quantity ?? 0;
-      const target = typeof bin?.capacity === 'number' ? bin.capacity : Math.max(min * 2, min + 1);
+      const reasons = reasonsOf(r);
+      const min = typeof r.min_quantity === 'number' ? r.min_quantity : null;
+      const target = typeof bin?.capacity === 'number' ? bin.capacity : min !== null ? Math.max(min * 2, min + 1) : null;
+      // (b) mà ô không có sức chứa / đã đầy → không có chỗ để bổ sung vào ô này.
+      if (target === null || (!reasons.includes('below_min') && r.quantity_on_hand >= target)) continue;
       const need = Math.max(0, target - r.quantity_on_hand);
       const sources = reserveRows
         .filter((x) => this.isSameStockSku(x, r.master_sku, r.platform, r.shop_id, r.seller_sku))
@@ -2035,14 +2063,41 @@ export class WarehouseService {
         sellerSku: r.seller_sku,
         quantityOnHand: r.quantity_on_hand,
         minQuantity: min,
+        reasons,
+        reservedForOrders: reserved.get(keyOf(r)) ?? 0,
+        pickOnHand: pickOnHand.get(keyOf(r)) ?? 0,
         targetQuantity: target,
         suggestedQuantity: need - remaining,
         reserveAvailable: sources.reduce((sum, x) => sum + x.quantity_on_hand, 0),
         sources: plan,
       });
     }
-    // Gấp nhất trước: còn ít nhất so với mức tối thiểu.
-    return out.sort((a, b) => a.quantityOnHand / Math.max(1, a.minQuantity) - b.quantityOnHand / Math.max(1, b.minQuantity));
+    // Gấp nhất trước: kệ không đủ cho đơn đang giữ, rồi ô còn ít nhất so với ngưỡng.
+    const urgency = (x: ReplenishmentSuggestion): number => (x.reasons.includes('short_for_orders') ? 0 : 1);
+    return out.sort(
+      (a, b) => urgency(a) - urgency(b) || a.quantityOnHand / Math.max(1, a.minQuantity ?? a.targetQuantity) - b.quantityOnHand / Math.max(1, b.minQuantity ?? b.targetQuantity),
+    );
+  }
+
+  /** 09/12/2026 — số đang giữ cho đơn (chưa lấy) theo khóa tồn, lấy từ StockReservationService qua ModuleRef. */
+  private async reservedForOrders(warehouseId: Types.ObjectId, stockKeys: string[]): Promise<Map<string, number>> {
+    const reservations = this.stockReservations();
+    if (!reservations) return new Map();
+    try {
+      return await reservations.reservedInWarehouse(warehouseId, stockKeys);
+    } catch (error: unknown) {
+      this.logger.warn(`Không đọc được số giữ cho đơn: ${error instanceof Error ? error.message : String(error)}`);
+      return new Map();
+    }
+  }
+
+  /** StockReservationService không provide trong WarehouseModule (vòng phụ thuộc) → lấy lúc chạy; spec không có thì bỏ qua. */
+  private stockReservations(): StockReservationService | undefined {
+    try {
+      return this.moduleRef?.get(StockReservationService, { strict: false });
+    } catch {
+      return undefined;
+    }
   }
 
   /**
@@ -2053,12 +2108,14 @@ export class WarehouseService {
     const warehouses = await this.warehouseModel.find({ is_active: { $ne: false } }).select('_id warehouse_code').lean();
     let notified = 0;
     for (const wh of warehouses) {
-      // Tồn đã lên trên mức tối thiểu → xoá dấu đã báo để lần xuống dưới sau báo lại.
+      const all = await this.replenishmentSuggestions(wh._id.toString());
+      // Ô không còn trong danh sách (tồn đã lên trên ngưỡng và kệ đã đủ cho đơn) → xoá dấu đã báo để lần sau báo lại.
+      // 09/12/2026 — trước so $gt với min_quantity; ô chỉ thiếu cho đơn (không có ngưỡng) thì luôn bị xoá → báo lại mỗi giờ.
       await this.assignmentModel.updateMany(
-        { warehouse_id: wh._id, replenish_notified_at: { $ne: null }, $expr: { $gt: ['$quantity_on_hand', '$min_quantity'] } },
+        { warehouse_id: wh._id, replenish_notified_at: { $ne: null }, _id: { $nin: all.map((x) => new Types.ObjectId(x.assignmentId)) } },
         { $set: { replenish_notified_at: null } },
       );
-      const suggestions = (await this.replenishmentSuggestions(wh._id.toString())).filter((s) => s.suggestedQuantity > 0);
+      const suggestions = all.filter((s) => s.suggestedQuantity > 0);
       if (suggestions.length === 0) continue;
       const fresh = await this.assignmentModel
         .find({ _id: { $in: suggestions.map((s) => new Types.ObjectId(s.assignmentId)) }, replenish_notified_at: null })
@@ -2069,7 +2126,12 @@ export class WarehouseService {
       if (toNotify.length === 0) continue;
       const list = toNotify
         .slice(0, 5)
-        .map((s) => `${s.binCode} (${s.masterSku ?? s.sellerSku} còn ${String(s.quantityOnHand)}/${String(s.minQuantity)}, dự trữ có ${String(s.reserveAvailable)})`);
+        .map((s) => {
+          const why = s.reasons.includes('short_for_orders')
+            ? `kệ còn ${String(s.pickOnHand)}, đơn đang giữ ${String(s.reservedForOrders)}`
+            : `còn ${String(s.quantityOnHand)}/${String(s.minQuantity ?? 0)}`;
+          return `${s.binCode} (${s.masterSku ?? s.sellerSku} ${why}, dự trữ có ${String(s.reserveAvailable)})`;
+        });
       try {
         await this.notificationsService?.notify({
           recipientRole: UserRole.WAREHOUSE_STAFF,
@@ -3344,12 +3406,7 @@ export class WarehouseService {
 
   /** Sau khi huỷ phiếu: mỗi mã của phiếu tính lại giữ chỗ (nhóm đơn cũ giữ trước); nhóm thiếu hàng → báo Store Owner. */
   private async rebalanceAfterReceiptCancel(receipt: StockReceiptDocument): Promise<void> {
-    let reservations: StockReservationService | undefined;
-    try {
-      reservations = this.moduleRef?.get(StockReservationService, { strict: false });
-    } catch {
-      reservations = undefined;
-    }
+    const reservations = this.stockReservations();
     if (!reservations) return;
     const seen = new Set<string>();
     for (const line of receipt.lines) {
