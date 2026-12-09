@@ -2929,8 +2929,10 @@ export class WarehouseService {
       }
     }
 
-    // 2a. 06/12/2026 — nhập lô MỚI vào ô lấy hàng mà khu dự trữ còn cùng mã → hỏi lại (có thể định bổ sung = Chuyển ô).
-    await this.assertReserveNotHolding(warehouse._id, [...perAssignment.values()].map((v) => v.doc), dto.confirm_new_stock === true);
+    // 2a. 06/12/2026 hỏi "hàng mới hay bổ sung từ dự trữ" (WH_RESERVE_HAS_SAME_SKU) — 09/12/2026 BỎ ở phiếu nhập lô
+    // (Thuận chốt): phần dư luôn vào dự trữ nên dự trữ hầu như luôn có cùng mã → hộp hiện ở mọi phiếu; nhập khống đã bị
+    // chặn bằng ảnh phiếu NCC + AI xác nhận + số phiếu NCC không trùng; bổ sung từ dự trữ đã có nút "Bổ sung".
+    // VẪN GIỮ ở "Nhập thêm" 1 dòng (restockSku) vì luồng đó không bắt AI đọc phiếu. `confirm_new_stock` ở phiếu lô bị bỏ qua.
 
     // 2b. 11/11/2026 — đối chiếu với số AI đọc trên phiếu (lệch không chặn, bắt lý do).
     const ocr: ResolvedOcrChecks = this.receiptOcr

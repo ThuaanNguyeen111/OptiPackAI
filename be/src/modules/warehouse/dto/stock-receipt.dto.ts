@@ -159,7 +159,7 @@ export class CreateStockReceiptDto {
   note?: string;
 
   @ApiPropertyOptional({
-    description: '06/12/2026 — nhập vào ô LẤY HÀNG trong khi khu dự trữ còn cùng mã → 409 WH_RESERVE_HAS_SAME_SKU; gửi true khi đúng là hàng MỚI từ NCC (không phải bổ sung từ khu dự trữ).',
+    description: '09/12/2026 — KHÔNG CÒN TÁC DỤNG ở phiếu nhập lô (bỏ hỏi WH_RESERVE_HAS_SAME_SKU); giữ trường để client cũ gửi lên không bị 400. Chỉ "Nhập thêm" (restock) còn hỏi.',
     example: false,
   })
   @IsOptional()

@@ -55,7 +55,9 @@ describe('WarehouseService — khu dự trữ / bổ sung hàng', () => {
     updateMany = jest.fn().mockResolvedValue({});
     const assignmentModel = {
       findOne: jest.fn((f: Record<string, unknown>) => {
-        if (f._id) return Promise.resolve(rows.find((r) => String(r._id) === String(f._id)) ?? null);
+        // .lean() cho restockSku (Nhập thêm); await thẳng cho phiếu nhập lô.
+        const found = (): Record<string, unknown> | null => rows.find((r) => String(r._id) === String(f._id)) ?? null;
+        if (f._id) return Object.assign(Promise.resolve(found()), { lean: () => Promise.resolve(found()) });
         // 09/12/2026 — tìm dòng tồn cùng mã ở khu dự trữ (stockFilterFor theo master_sku).
         const binIn = inIds(f.bin_location_id);
         return Promise.resolve(rows.find((r) => (!binIn || binIn.includes(String(r.bin_location_id))) && r.master_sku === ((f.$or as { master_sku?: string }[] | undefined)?.[0]?.master_sku ?? f.master_sku)) ?? null);
@@ -140,16 +142,19 @@ describe('WarehouseService — khu dự trữ / bổ sung hàng', () => {
         'u1',
       );
 
-    it('chưa xác nhận → 409 WH_RESERVE_HAS_SAME_SKU kèm ô dự trữ + số lượng, không cộng tồn', async () => {
-      await expect(receive(pickBin)).rejects.toMatchObject({
+    it('09/12/2026 — phiếu nhập lô KHÔNG hỏi "hàng mới hay bổ sung" nữa → nhập thẳng vào ô lấy hàng', async () => {
+      await receive(pickBin);
+      expect(rows[0]?.quantity_on_hand).toBe(50);
+    });
+
+    it('"Nhập thêm" 1 dòng vẫn hỏi: chưa xác nhận → 409 WH_RESERVE_HAS_SAME_SKU kèm ô dự trữ + số lượng, không cộng; xác nhận → cho nhập', async () => {
+      const id = String(rows[0]?._id);
+      await expect(service.restockSku(warehouseId.toString(), id, 50, false, 'u1', { photoUrls: [photo] })).rejects.toMatchObject({
         errorCode: WAREHOUSE_ERROR_CODES.RESERVE_HAS_SAME_SKU,
         details: { sku: 'QUAN-32', reserveBins: [{ binCode: 'KD-1', quantity: 500 }] },
       });
       expect(rows[0]?.quantity_on_hand).toBe(0);
-    });
-
-    it('xác nhận đúng là hàng mới từ NCC → cho nhập', async () => {
-      await receive(pickBin, { confirm_new_stock: true });
+      await service.restockSku(warehouseId.toString(), id, 50, false, 'u1', { photoUrls: [photo], confirmNewStock: true });
       expect(rows[0]?.quantity_on_hand).toBe(50);
     });
 
