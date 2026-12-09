@@ -37,6 +37,7 @@ import { BinLocationDocument } from './schemas/bin-location.schema';
 import { SkuBinAssignmentDocument } from './schemas/sku-bin-assignment.schema';
 import { AppException } from '../../common/exceptions/app-exception';
 import { WAREHOUSE_ERROR_CODES } from './warehouse.errors';
+import { findProvince, listProvinces, type VnDistrict } from './vn-admin-units';
 import { CreateStockReceiptDto, ListStockLotsQueryDto, ListStockReceiptsQueryDto } from './dto/stock-receipt.dto';
 import type { OcrStatus } from '../receipt-ocr/schemas/receipt-ocr-scan.schema';
 import { StockLotDocument } from './schemas/stock-lot.schema';
@@ -216,6 +217,10 @@ interface WarehouseResponse {
   warehouseName: string;
   address: string;
   isActive: boolean;
+  /** 09/12/2026 — mã GSO tỉnh/quận + phần số nhà/đường; kho tạo trước đó = null. */
+  provinceCode: string | null;
+  districtCode: string | null;
+  streetAddress: string | null;
 }
 function toWarehouseResponse(doc: WarehouseDocument): WarehouseResponse {
   return {
@@ -224,6 +229,9 @@ function toWarehouseResponse(doc: WarehouseDocument): WarehouseResponse {
     warehouseName: doc.warehouse_name,
     address: doc.address,
     isActive: doc.is_active,
+    provinceCode: doc.province_code ?? null,
+    districtCode: doc.district_code ?? null,
+    streetAddress: doc.street_address ?? null,
   };
 }
 
@@ -371,12 +379,44 @@ export class WarehouseController {
 
   @Post('warehouses')
   @Roles(UserRole.ADMIN)
-  @ApiOperation({ summary: "Tạo kho mới.", description: "06/12/2026 — mỗi lúc chỉ 1 kho hoạt động: đang có kho hoạt động thì kho mới tạo ở trạng thái tắt (`isActive: false`), vẫn cấu hình khu/ô được." })
+  @ApiOperation({
+    summary: "Tạo kho mới.",
+    description:
+      "06/12/2026 — mỗi lúc chỉ 1 kho hoạt động: đang có kho hoạt động thì kho mới tạo ở trạng thái tắt (`isActive: false`), vẫn cấu hình khu/ô được. 09/12/2026 — bắt buộc province_code + district_code (GET warehouse-locations/...), address = số nhà/đường; mã kho WH-{viết tắt}-{số} BE tự sinh.",
+  })
   async createWarehouse(
     @Body() dto: CreateWarehouseDto,
   ): Promise<WarehouseResponse> {
     const doc = await this.warehouseService.createWarehouse(dto);
     return toWarehouseResponse(doc);
+  }
+
+  @Get('warehouse-locations/provinces')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({ summary: '09/12/2026 — 63 tỉnh/thành (kiểu cũ) cho dropdown tạo kho.', description: 'Mỗi dòng: code (GSO), name, fullName, abbr (viết tắt trong mã kho).' })
+  provinces(): ReturnType<typeof listProvinces> {
+    return listProvinces();
+  }
+
+  @Get('warehouse-locations/provinces/:provinceCode/districts')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({ summary: '09/12/2026 — quận/huyện của 1 tỉnh (dropdown thứ 2).' })
+  districts(@Param('provinceCode') provinceCode: string): VnDistrict[] {
+    const province = findProvince(provinceCode);
+    if (!province) {
+      throw new AppException(WAREHOUSE_ERROR_CODES.INVALID_LOCATION, `Không có tỉnh/thành phố mã "${provinceCode}".`, HttpStatus.BAD_REQUEST, { provinceCode });
+    }
+    return province.districts;
+  }
+
+  @Get('warehouse-locations/next-code')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({
+    summary: '09/12/2026 — mã kho sẽ được cấp khi chọn tỉnh (VD WH-HCM-001).',
+    description: 'Chỉ để hiển thị trên form; tạo kho không gửi mã thì BE tự sinh lại. Gửi mã này mà kho khác vừa lấy → 409 WH_WAREHOUSE_CODE_IN_USE.',
+  })
+  async nextWarehouseCode(@Query('province_code') provinceCode: string): Promise<{ warehouseCode: string; abbr: string }> {
+    return this.warehouseService.previewWarehouseCode(provinceCode);
   }
 
   @Get('warehouses')

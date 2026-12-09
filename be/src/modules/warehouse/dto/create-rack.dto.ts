@@ -3,7 +3,7 @@ import { Type } from 'class-transformer';
 import {
   ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsOptional, IsString, Matches, Max, Min, ValidateNested,
 } from 'class-validator';
-import { LAYOUT_LIMITS, SIDE_VALUES } from '../warehouse-layout';
+import { CREATE_RACK_LIMITS, LAYOUT_LIMITS, SIDE_VALUES } from '../warehouse-layout';
 
 export class RackTierDto {
   @ApiProperty({ example: 1, description: 'Số tầng, 1 = sát sàn' })
@@ -22,15 +22,15 @@ export class RackTierDto {
  */
 export class CreateRackDto {
   @ApiProperty({ example: 'D1' })
-  @Matches(/^D([1-9][0-9]?)$/, { message: 'aisle phải dạng D1..D99' })
+  @Matches(/^D[1-5]$/, { message: 'Mỗi khu tối đa 5 dãy: aisle phải là D1..D5' }) // 09/12/2026 (CREATE_RACK_LIMITS)
   aisle!: string;
 
   @ApiProperty({ example: 'P', enum: SIDE_VALUES })
   @IsIn(SIDE_VALUES)
   side!: 'T' | 'P';
 
-  @ApiProperty({ example: 2, description: 'Số thứ tự kệ ở bên đó của dãy' })
-  @IsInt() @Min(1) @Max(LAYOUT_LIMITS.MAX_BAY)
+  @ApiProperty({ example: 2, description: 'Số thứ tự kệ ở bên đó của dãy (09/12/2026: tối đa 5 kệ mỗi bên)' })
+  @IsInt() @Min(1) @Max(CREATE_RACK_LIMITS.MAX_BAY_PER_SIDE, { message: 'Mỗi bên dãy tối đa 5 kệ: bay 1..5' })
   bay!: number;
 
   @ApiProperty({ example: 'ATHUN', description: 'Danh mục CẤP 2 của kệ' })

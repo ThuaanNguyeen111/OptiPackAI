@@ -98,6 +98,7 @@ const ACTIVE_ONLY = { is_active: { $ne: false } } as const;
 import { WAREHOUSE_ERROR_CODES } from './warehouse.errors';
 import { BIN_OCCUPANCY_VALUES, binOccupancy, isBinOccupancy, type BinOccupancy } from './bin-occupancy.util';
 import { AppException } from '../../common/exceptions/app-exception';
+import { findDistrict, findProvince, warehouseCodeFor, warehouseCodeSeq, type VnDistrict, type VnProvince } from './vn-admin-units';
 import { OrderGroupsService } from '../order-groups/order-groups.service';
 import { PickableItem } from '../../common/interfaces/packaging.interface';
 import { BACKDATE_REASONS, DOCUMENT_NO_MISMATCH_REASONS, MISMATCH_REASONS, PARTIAL_REASONS, reasonText } from '../../common/reasons/reason-codes';
@@ -273,12 +274,27 @@ export class WarehouseService {
    * (vẫn cấu hình khu, ô được); khi kho cũ trống thì tắt kho cũ, bật kho mới.
    */
   async createWarehouse(dto: CreateWarehouseDto): Promise<WarehouseDocument> {
+    // 09/12/2026 — Tỉnh/TP → Quận/Huyện; mã kho WH-{viết tắt}-{số} BE tự sinh (hoặc mã FE đã xem trước, phải còn trống).
+    const { province, district } = this.resolveLocation(dto.province_code, dto.district_code);
+    const code = dto.warehouse_code ?? (await this.nextWarehouseCode(province));
+    if (warehouseCodeSeq(province.abbr, code) === null) {
+      throw new AppException(
+        WAREHOUSE_ERROR_CODES.WAREHOUSE_CODE_PROVINCE_MISMATCH,
+        `Mã kho "${code}" không đúng tỉnh ${province.fullName} — mã kho tỉnh này phải dạng WH-${province.abbr}-001.`,
+        HttpStatus.BAD_REQUEST,
+        { warehouseCode: code, provinceCode: province.code, abbr: province.abbr },
+      );
+    }
+    if (await this.warehouseModel.exists({ warehouse_code: code })) this.throwWarehouseCodeInUse(code);
     const active = await this.warehouseModel.exists({ is_active: { $ne: false } });
     try {
       return await this.warehouseModel.create({
-        warehouse_code: dto.warehouse_code,
+        warehouse_code: code,
         warehouse_name: dto.warehouse_name,
-        address: dto.address,
+        address: this.fullAddress(dto.address, district, province),
+        street_address: dto.address,
+        province_code: province.code,
+        district_code: district.code,
         is_active: !active,
       });
     } catch (error: unknown) {
@@ -287,16 +303,53 @@ export class WarehouseService {
       // 500 Internal Server Error) — FE không bắt được rõ ràng. Bắt
       // đúng mã lỗi MongoDB (code 11000 = duplicate key) và dịch
       // sang AppException nghiệp vụ.
-      if (this.isDuplicateKeyError(error)) {
-        throw new AppException(
-          WAREHOUSE_ERROR_CODES.WAREHOUSE_CODE_IN_USE,
-          `Mã kho "${dto.warehouse_code}" đã được dùng — chọn mã khác.`,
-          HttpStatus.CONFLICT,
-          { warehouseCode: dto.warehouse_code },
-        );
-      }
+      if (this.isDuplicateKeyError(error)) this.throwWarehouseCodeInUse(code);
       throw error;
     }
+  }
+
+  /** 09/12/2026 — mã kho tiếp theo của tỉnh (FE xem trước trên form): WH-HCM-001 → có rồi thì WH-HCM-002… */
+  async previewWarehouseCode(provinceCode: string): Promise<{ warehouseCode: string; abbr: string }> {
+    const province = findProvince(provinceCode);
+    if (!province) this.throwInvalidLocation(`Không có tỉnh/thành phố mã "${provinceCode}".`, { provinceCode });
+    return { warehouseCode: await this.nextWarehouseCode(province), abbr: province.abbr };
+  }
+
+  private async nextWarehouseCode(province: VnProvince): Promise<string> {
+    const rows = await this.warehouseModel
+      .find({ warehouse_code: { $regex: `^WH-${province.abbr}-\\d{3}$` } })
+      .select('warehouse_code')
+      .lean();
+    const max = rows.reduce((m, r) => Math.max(m, warehouseCodeSeq(province.abbr, r.warehouse_code) ?? 0), 0);
+    return warehouseCodeFor(province.abbr, max + 1);
+  }
+
+  private resolveLocation(provinceCode: string, districtCode: string): { province: VnProvince; district: VnDistrict } {
+    const province = findProvince(provinceCode);
+    if (!province) this.throwInvalidLocation(`Không có tỉnh/thành phố mã "${provinceCode}".`, { provinceCode });
+    const district = findDistrict(province, districtCode);
+    if (!district) {
+      this.throwInvalidLocation(`Quận/huyện mã "${districtCode}" không thuộc ${province.fullName}.`, { provinceCode, districtCode });
+    }
+    return { province, district };
+  }
+
+  /** "123 Nguyễn Thị Thập, Phường Tân Phú" + Quận 7 + TP HCM → địa chỉ đầy đủ in phiếu / gửi hãng vận chuyển. */
+  private fullAddress(street: string, district: VnDistrict, province: VnProvince): string {
+    return `${street}, ${district.fullName}, ${province.fullName}`;
+  }
+
+  private throwInvalidLocation(message: string, details: Record<string, unknown>): never {
+    throw new AppException(WAREHOUSE_ERROR_CODES.INVALID_LOCATION, message, HttpStatus.BAD_REQUEST, details);
+  }
+
+  private throwWarehouseCodeInUse(code: string): never {
+    throw new AppException(
+      WAREHOUSE_ERROR_CODES.WAREHOUSE_CODE_IN_USE,
+      `Mã kho "${code}" đã được dùng — tải lại để lấy mã mới.`,
+      HttpStatus.CONFLICT,
+      { warehouseCode: code },
+    );
   }
 
   async listWarehouses(includeInactive = false): Promise<WarehouseDocument[]> {
@@ -1119,20 +1172,38 @@ export class WarehouseService {
   }
 
   async updateWarehouse(warehouseId: string, dto: UpdateWarehouseDto): Promise<WarehouseDocument> {
-    if (dto.warehouse_name === undefined && dto.address === undefined) {
+    const touchesLocation = dto.province_code !== undefined || dto.district_code !== undefined;
+    if (dto.warehouse_name === undefined && dto.address === undefined && !touchesLocation) {
       throw new AppException(
         WAREHOUSE_ERROR_CODES.NOTHING_TO_UPDATE,
-        'Không có trường nào để cập nhật (chỉ sửa được warehouse_name, address).',
+        'Không có trường nào để cập nhật (chỉ sửa được warehouse_name, address, province_code + district_code).',
         HttpStatus.BAD_REQUEST,
       );
     }
-    await this.getWarehouse(warehouseId);
+    const current = await this.getWarehouse(warehouseId);
+    // 09/12/2026 — đổi tỉnh/quận phải gửi cả 2; kho có tỉnh/quận thì ghép lại địa chỉ đầy đủ. Kho cũ (chưa có
+    // tỉnh/quận) chỉ sửa số nhà/đường thì lưu như gõ, như trước.
+    if (touchesLocation && (dto.province_code === undefined || dto.district_code === undefined)) {
+      this.throwInvalidLocation('Đổi địa điểm kho phải chọn cả tỉnh/thành phố và quận/huyện.', { provinceCode: dto.province_code, districtCode: dto.district_code });
+    }
+    const provinceCode = dto.province_code ?? current.province_code ?? null;
+    const districtCode = dto.district_code ?? current.district_code ?? null;
+    const street = dto.address ?? current.street_address ?? null;
+    const addressSet: Record<string, unknown> = {};
+    if (provinceCode && districtCode && street) {
+      const { province, district } = this.resolveLocation(provinceCode, districtCode);
+      Object.assign(addressSet, { address: this.fullAddress(street, district, province), street_address: street, province_code: province.code, district_code: district.code });
+    } else if (touchesLocation) {
+      this.throwInvalidLocation('Kho này chưa có số nhà/đường riêng — nhập lại địa chỉ (số nhà, đường) cùng tỉnh/quận.', { warehouseId });
+    } else if (dto.address !== undefined) {
+      addressSet.address = dto.address;
+    }
     const updated = await this.warehouseModel.findByIdAndUpdate(
       warehouseId,
       {
         $set: {
           ...(dto.warehouse_name !== undefined && { warehouse_name: dto.warehouse_name }),
-          ...(dto.address !== undefined && { address: dto.address }),
+          ...addressSet,
         },
       },
       { returnDocument: 'after' },

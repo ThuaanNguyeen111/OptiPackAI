@@ -82,4 +82,7 @@ export const WAREHOUSE_ERROR_CODES = {
   RESERVE_NEEDS_PICK_LEVELS: 'WH_RESERVE_NEEDS_PICK_LEVELS', // 409 — phần dư vào dự trữ nhưng ô lấy hàng chưa có sức chứa / ngưỡng bổ sung
   RESERVE_NO_FREE_BIN: 'WH_RESERVE_NO_FREE_BIN', // 409 — khu dự trữ hết ô trống cho mã mới
   NOTHING_TO_REPLENISH: 'WH_NOTHING_TO_REPLENISH', // 409 — bấm bổ sung nhưng ô đã đủ / dự trữ hết
+  // 09/12/2026 — tạo kho theo Tỉnh/TP → Quận/Huyện, mã kho WH-{viết tắt}-{số}
+  INVALID_LOCATION: 'WH_INVALID_LOCATION', // 400 — mã tỉnh/quận không có hoặc quận không thuộc tỉnh
+  WAREHOUSE_CODE_PROVINCE_MISMATCH: 'WH_WAREHOUSE_CODE_PROVINCE_MISMATCH', // 400 — mã kho gửi lên không đúng viết tắt tỉnh
 } as const;
