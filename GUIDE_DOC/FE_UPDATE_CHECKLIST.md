@@ -32,7 +32,7 @@
 
 **Vì sao:** trước đây BE chỉ kéo **đơn** Tiki, không kéo **danh sách sản phẩm** → SKU Tiki không có trong hồ sơ sản phẩm → màn nối SKU không có dòng Tiki (VD `DAM-004-DEN-L` có trong đơn `4890958818` mà không nối được). Tiki có API sản phẩm (`GET /integration/v2.1/products`), OptiPack chưa gọi. Nay đã gọi.
 
-**BE làm gì:** nút "Đồng bộ catalog" (`POST /product-master/sync`, không gửi `shop_id`) và cron mỗi giờ kéo thêm shop Tiki đang kết nối (`365980`). Mỗi sản phẩm Tiki = 1 dòng hồ sơ: SKU sàn = **mã nhà bán** (`original_sku`, cùng mã trên đơn Tiki), không có thì SKU Tiki. Mã trùng SKU nội bộ → **tự nối** như Lazada. Tiki luôn đồng bộ toàn bộ (không tăng dần). Tiki không trả kích thước → dòng Tiki vào "Chưa đo" trừ khi cùng SKU nội bộ đã đo ở sàn khác (tự chép số đo).
+**BE làm gì:** nút "Đồng bộ catalog" (`POST /product-master/sync`, không gửi `shop_id`) và cron mỗi giờ kéo thêm shop Tiki đang kết nối (`365980`). Mỗi sản phẩm Tiki = 1 dòng hồ sơ: SKU sàn = **mã nhà bán** (`original_sku`, cùng mã trên đơn Tiki); sản phẩm Tiki không có mã nhà bán thì bỏ qua. Mã trùng SKU nội bộ → **tự nối** như Lazada. Đồng bộ tăng dần như Lazada (`full=true` lấy toàn bộ). 🔄 10/12: bản chạy thật là bản của Việt trong main (AOFP-492 "đẩy số bán được lên Tiki", cùng số AOFP với commit của Thuận) — 2 bên làm trùng, khi merge giữ bản của Việt. Tiki không trả kích thước → dòng Tiki vào "Chưa đo" trừ khi cùng SKU nội bộ đã đo ở sàn khác (tự chép số đo).
 
 | # | Màn | Việc FE |
 | --- | --- | --- |

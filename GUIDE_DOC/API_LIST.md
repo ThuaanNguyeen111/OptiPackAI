@@ -991,11 +991,11 @@ Mỗi lần nhập hàng tạo **lô** có **ngày nhập kho** (`received_at`).
 
 | Method | Route | Role | Mô tả |
 | ------ | ----- | ---- | ----- |
-| 🔄 POST | `/product-master/sync` | Admin | Không `shop_id` → đồng bộ mọi shop của Lazada, AURELLE, Chợ Phiên **và Tiki**. Có `shop_id` → nhận thêm `platform=tiki`. Tiki luôn lấy toàn bộ (`mode: "full"`). `results[]` như cũ (`platform`, `shopId`, `mode`, `products`, `synced`, `complete`, hoặc `ok: false` + `error`) |
+| 🔄 POST | `/product-master/sync` | Admin | Không `shop_id` → đồng bộ mọi shop của Lazada, AURELLE, Chợ Phiên **và Tiki**. Có `shop_id` → nhận thêm `platform=tiki`. Tăng dần như Lazada (`updated_from_date`), `full=true` lấy toàn bộ. `results[]` như cũ (`platform`, `shopId`, `mode`, `products`, `synced`, `complete`, hoặc `ok: false` + `error`) |
 
-- **Nguồn:** Tiki `GET /integration/v2.1/products?page=&limit=` (Bearer). Bỏ sản phẩm cha `type = configurable`. SKU sàn = `original_sku` (mã nhà bán, trùng `seller_product_code` trên đơn), thiếu thì SKU Tiki; `ShopSku` = SKU Tiki; `active` 1/0 → `marketplaceStatus` active/inactive (không có → null). Không có kích thước → `needs_measurement`.
+- **Nguồn:** Tiki `GET /integration/v2.1/products?page=&limit=` (Bearer). SKU sàn = `original_sku` (mã nhà bán, trùng `seller_product_code` trên đơn); không có thì bỏ sản phẩm đó; `active = 0` → inactive, còn lại active. 🔄 10/12: code là bản của Việt (main, AOFP-492 — kèm đẩy số bán được lên kho nhà bán Tiki qua `PUT /v2.1/products/updateSkus`, hàng `instock` không ghi). Không có kích thước → `needs_measurement`.
 - Cron đồng bộ catalog mỗi giờ cũng chạy Tiki. Mã trùng SKU nội bộ tự nối (`autoMapSellerSkus`).
-- **Chưa gọi thử thật** (máy chạy test không ra được api.tiki.vn): field theo doc open.tiki.vn. Tiki trả ít dòng/trang hơn số xin thì BE tự lấy thêm trang.
+- **Chưa gọi thử thật** (máy chạy test không ra được api.tiki.vn): field theo doc open.tiki.vn.
 
 ## 40. 🆕 09/12/2026 — Bỏ kiểm kê, khu dự trữ 500, tạo kho theo Tỉnh/Quận, phiếu chưa xác minh ảnh (AOFP-478 – 481)
 
