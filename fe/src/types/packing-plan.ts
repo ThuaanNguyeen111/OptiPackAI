@@ -266,6 +266,8 @@ export type PackingStaffMember = {
   fullName: string
   email: string
   activeWorkload: number
+  /** Tách theo bước: ready = chờ chấp nhận, approved = chờ đóng, packing = đang đóng. */
+  workloadByStatus?: { ready: number; approved: number; packing: number }
   onLeave?: boolean
   onLeaveUntil?: string | null
 }

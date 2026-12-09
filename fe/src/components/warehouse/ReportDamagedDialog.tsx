@@ -36,13 +36,13 @@ export type DamagedLine = {
   quantity: number
   /** true = món hỏng đã quét; false = còn trên kệ (chưa quét). */
   alreadyScanned: boolean
+  /** Ảnh tình trạng của riêng sản phẩm này (bắt buộc 1–3 ảnh). */
+  photoUrls: string[]
 }
 
 export type DamagedSubmit = {
   lines: DamagedLine[]
   note: string
-  /** Ảnh tình trạng món hỏng (link đã tải lên, tối đa 3). */
-  photoUrls: string[]
 }
 
 type Props = {
@@ -91,15 +91,20 @@ export function ReportDamagedDialog({
   const [selected, setSelected] = useState<string[]>(() => (candidates.some((row) => row.key === initialKey) ? [initialKey] : []))
   const [choices, setChoices] = useState<Record<string, RowChoice>>({})
   const [note, setNote] = useState('')
-  const [photos, setPhotos] = useState<string[]>([])
-  const [uploading, setUploading] = useState(false)
+  /** Ảnh theo từng sản phẩm đã chọn: mỗi sản phẩm hỏng phải có ảnh riêng. */
+  const [photos, setPhotos] = useState<Record<string, string[]>>({})
+  const [uploadingKeys, setUploadingKeys] = useState<string[]>([])
+  const uploading = uploadingKeys.length > 0
+  const setUploadingFor = (key: string, on: boolean) =>
+    setUploadingKeys((prev) => (on ? (prev.includes(key) ? prev : [...prev, key]) : prev.filter((k) => k !== key)))
   const t = (a: string, b: string) => (vi ? a : b)
 
   const picked = candidates.filter((row) => selected.includes(row.key))
   const lines: DamagedLine[] = picked.map((candidate) => {
     const rules = rowRules(candidate, choices[candidate.key])
-    return { candidate, quantity: rules.quantity, alreadyScanned: rules.scanned }
+    return { candidate, quantity: rules.quantity, alreadyScanned: rules.scanned, photoUrls: photos[candidate.key] ?? [] }
   })
+  const missingPhoto = lines.filter((line) => line.photoUrls.length === 0)
   const totalUnits = lines.reduce((sum, line) => sum + line.quantity, 0)
   const patch = (key: string, next: Partial<RowChoice>) =>
     setChoices((prev) => ({ ...prev, [key]: { ...(prev[key] ?? { scanned: null, typed: null }), ...next } }))
@@ -125,8 +130,8 @@ export function ReportDamagedDialog({
           </Button>
           <Button
             variant="danger"
-            onClick={() => onSubmit({ lines, note, photoUrls: photos })}
-            disabled={!canSubmit || lines.length === 0 || uploading}
+            onClick={() => onSubmit({ lines, note })}
+            disabled={!canSubmit || lines.length === 0 || uploading || missingPhoto.length > 0}
             loading={busy}
           >
             {busy
@@ -223,21 +228,32 @@ export function ReportDamagedDialog({
                           </Button>
                         </span>
                       </div>
+                      <div>
+                        <p className="text-xs font-medium text-ink-muted">
+                          {t('Ảnh tình trạng sản phẩm này', 'Photos of this product')}{' '}
+                          <span className="text-danger">{t('(bắt buộc, tối đa 3 ảnh)', '(required, up to 3)')}</span>
+                        </p>
+                        <SealPhotoPicker
+                          value={photos[row.key] ?? []}
+                          onChange={(urls) => setPhotos((prev) => ({ ...prev, [row.key]: urls }))}
+                          required
+                          vi={vi}
+                          disabled={busy}
+                          onBusyChange={(on) => setUploadingFor(row.key, on)}
+                        />
+                      </div>
                     </div>
                   ) : null}
                 </li>
               )
             })}
           </ul>
+          {lines.length > 0 && missingPhoto.length > 0 ? (
+            <p role="status" className="mt-2 text-xs font-medium text-danger">
+              {t(`Còn ${String(missingPhoto.length)} sản phẩm chưa có ảnh — mỗi sản phẩm hỏng cần ảnh riêng.`, `${String(missingPhoto.length)} product(s) still need a photo — each damaged product needs its own.`)}
+            </p>
+          ) : null}
         </fieldset>
-
-        <div>
-          <p className="text-sm font-semibold">
-            {t('Ảnh tình trạng', 'Photos of the damage')}{' '}
-            <span className="font-normal text-ink-muted">{t('(không bắt buộc, tối đa 3 ảnh)', '(optional, up to 3)')}</span>
-          </p>
-          <SealPhotoPicker value={photos} onChange={setPhotos} required={false} vi={vi} disabled={busy} onBusyChange={setUploading} />
-        </div>
 
         <div>
           <label htmlFor="damaged-note" className="block text-sm font-semibold">

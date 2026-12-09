@@ -3,6 +3,9 @@ import { useToast } from '../ui/toast-context'
 import type { NoticeTone } from '../ui/tone-styles'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { MarketplaceOrdersView } from './MarketplaceOrdersView'
+import { useAuth } from '../../context/use-auth'
+import { listOpenIncidents, type OpenIncident } from '../../api/order-groups.api'
+import { UserRole } from '../../types/auth'
 import { usePortal } from '../../context/use-portal'
 import { listAllMarketplaceShops, type PlatformShop } from '../../api/marketplace.api'
 import { formatApiError } from '../../lib/api'
@@ -95,6 +98,27 @@ export function MarketplaceOrdersScreen({
       consolidated_group_code: /^NG-\d{6}-[0-9A-F]{10}$/i.test(rawGroup) ? rawGroup : undefined,
     }
   }, [groupId, shopFilter, statusFilter])
+
+  const { session } = useAuth()
+  const canSeeIncidents = session?.role === UserRole.ADMIN || session?.role === UserRole.STORE_OWNER
+  const [incidents, setIncidents] = useState<OpenIncident[]>([])
+  useEffect(() => {
+    if (!canSeeIncidents) return
+    let cancelled = false
+    listOpenIncidents()
+      .then((rows) => {
+        if (!cancelled) setIncidents(rows)
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [canSeeIncidents])
+  const incidentsByGroup = useMemo(() => {
+    const map = new Map<string, OpenIncident[]>()
+    for (const item of incidents) map.set(item.groupId, [...(map.get(item.groupId) ?? []), item])
+    return map
+  }, [incidents])
 
   useEffect(() => {
     void ordersApi.load(listParams)
@@ -302,6 +326,7 @@ export function MarketplaceOrdersScreen({
       needsConnect={needsConnect}
       visibleOrders={visibleOrders}
       groupMetaById={groupMetaById}
+      incidentsByGroup={incidentsByGroup}
       loading={ordersApi.loading}
       loadingMore={ordersApi.loadingMore}
       nextCursor={ordersApi.nextCursor}

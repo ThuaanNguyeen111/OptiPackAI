@@ -89,7 +89,7 @@ export function MoveItemDialog({
           }}
           options={plan.parcels.map((p) => ({ value: String(p.parcelNo), label: `#${p.parcelNo} ${p.box.code}` }))}
         />
-        <Select
+        <Select searchable
           label={vi ? 'Món cần chuyển' : 'Item'}
           placeholder={vi ? 'Chọn món' : 'Choose an item'}
           value={itemKey}

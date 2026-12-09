@@ -61,8 +61,6 @@ export function MarketplaceOrderDetailScreen({
   breadcrumbs,
 }: MarketplaceOrderDetailScreenProps) {
   const { id } = useParams<{ id: string }>()
-  const historyPathFor = (groupId: string): string =>
-    `${listPath.startsWith('/app/admin') ? '/app/admin/history' : '/app/history'}?group=${encodeURIComponent(groupId)}`
   const { locale } = usePortal()
   const vi = locale === 'vi'
   const [loaded, setLoaded] = useState<{
@@ -702,21 +700,42 @@ export function MarketplaceOrderDetailScreen({
                         ))}
                       </TableBody>
                       <tfoot>
-                        <TableRow>
-                          <TableCell
-                            colSpan={5}
-                            className="pt-3 text-right text-ink-subtle"
-                          >
-                            {vi ? 'Tổng đơn này' : 'This order'} ·{' '}
-                            {order.itemCount} {vi ? 'dòng' : 'lines'}
-                          </TableCell>
-                          <TableCell className="pt-3 text-right font-mono font-medium text-ink">
-                            {formatCurrency(
-                              order.totalAmount,
-                              order.currency,
-                            )}
-                          </TableCell>
-                        </TableRow>
+                        {(() => {
+                          const hasBreakdown = order.discountAmount != null || order.shippingFee != null
+                          const lineSum = order.items.reduce((sum, line) => sum + line.lineTotal, 0)
+                          const rows: { key: string; label: string; value: number; sign?: '-' | '+' }[] = []
+                          if (hasBreakdown) {
+                            rows.push({ key: 'subtotal', label: vi ? 'Tiền hàng' : 'Subtotal', value: order.subtotalAmount ?? lineSum })
+                            if ((order.discountAmount ?? 0) > 0) {
+                              rows.push({ key: 'discount', label: vi ? 'Giảm giá (mã giảm giá)' : 'Discount (voucher)', value: order.discountAmount ?? 0, sign: '-' })
+                            }
+                            if (order.shippingFee != null) {
+                              rows.push({ key: 'shipping', label: vi ? 'Phí vận chuyển' : 'Shipping fee', value: order.shippingFee, sign: '+' })
+                            }
+                          }
+                          const canceledOrder = order.status === 'canceled'
+                          return (
+                            <>
+                              {rows.map((row) => (
+                                <TableRow key={row.key}>
+                                  <TableCell colSpan={5} className="pt-2 text-right text-ink-subtle">{row.label}</TableCell>
+                                  <TableCell className={`pt-2 text-right font-mono ${row.sign === '-' ? 'text-success' : 'text-ink-muted'}`}>
+                                    {row.sign === '-' ? '−' : row.sign === '+' ? '+' : ''}{formatCurrency(row.value, order.currency)}
+                                  </TableCell>
+                                </TableRow>
+                              ))}
+                              <TableRow>
+                                <TableCell colSpan={5} className="pt-3 text-right text-ink-subtle">
+                                  {hasBreakdown ? (vi ? 'Khách phải trả' : 'Customer pays') : `${vi ? 'Tổng đơn này' : 'This order'} · ${String(order.itemCount)} ${vi ? 'dòng' : 'lines'}`}
+                                  {canceledOrder ? <span className="ml-2 text-danger">{vi ? '(đơn đã hủy)' : '(canceled)'}</span> : null}
+                                </TableCell>
+                                <TableCell className={`pt-3 text-right font-mono font-medium ${canceledOrder ? 'text-ink-subtle line-through' : 'text-ink'}`}>
+                                  {formatCurrency(order.totalAmount, order.currency)}
+                                </TableCell>
+                              </TableRow>
+                            </>
+                          )
+                        })()}
                       </tfoot>
                     </Table>
                   </div>
@@ -838,7 +857,8 @@ export function MarketplaceOrderDetailScreen({
               <OrderFulfillmentProgress
                 groupId={order.consolidatedGroupId ?? null}
                 receivedAt={order.createdAt}
-                historyPath={order.consolidatedGroupId ? historyPathFor(order.consolidatedGroupId) : null}
+                canceled={order.status === 'canceled'}
+                canceledBySeller={Boolean(order.sellerCanceled)}
               />
               </div>
             </div>

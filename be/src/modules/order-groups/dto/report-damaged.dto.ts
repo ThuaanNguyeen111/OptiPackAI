@@ -42,6 +42,12 @@ export class DamagedItemDto {
   })
   @IsBoolean()
   already_scanned!: boolean;
+
+  @ApiProperty({ type: [String], description: 'Ảnh tình trạng CỦA SẢN PHẨM NÀY (bắt buộc, 1–3 ảnh, URL từ POST /proof-photos). Mỗi sản phẩm hỏng phải có ảnh riêng.' })
+  @IsArray()
+  @ArrayMinSize(1, { message: 'Mỗi sản phẩm hỏng phải có ít nhất 1 ảnh' })
+  @IsProofPhotoUrls()
+  photo_urls!: string[];
 }
 
 /** Báo hàng hỏng khi lấy hàng (kho) — bỏ món hỏng, lấy món mới thay: tổng trừ 2 trong kho cho mỗi món. */
@@ -63,11 +69,6 @@ export class ReportDamagedDto {
   @IsString()
   @MaxLength(500, { message: 'Ghi chú tối đa 500 ký tự' })
   note?: string;
-
-  @ApiProperty({ required: false, type: [String], description: 'Ảnh tình trạng món hỏng (tối đa 3, URL từ POST /proof-photos).' })
-  @IsOptional()
-  @IsProofPhotoUrls()
-  photo_urls?: string[];
 
   @ApiProperty({ description: 'Version hiện tại của nhóm đơn (Rule #18)', example: 1 })
   @IsInt()

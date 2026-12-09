@@ -200,6 +200,9 @@ describe('PackingPlanService', () => {
     pickExamples: jest.Mock;
     saveExample: jest.Mock;
     removeExample: jest.Mock;
+    boxPreferenceFor: jest.Mock;
+    pickGuideNotes: jest.Mock;
+    addFeedback: jest.Mock;
   };
   let service: PackingPlanService;
   let session: PackingSessionService;
@@ -299,6 +302,9 @@ describe('PackingPlanService', () => {
       ),
       saveExample: jest.fn(() => Promise.resolve(true)),
       removeExample: jest.fn(() => Promise.resolve()),
+      boxPreferenceFor: jest.fn(() => Promise.resolve(null)),
+      pickGuideNotes: jest.fn(() => Promise.resolve([])),
+      addFeedback: jest.fn(() => Promise.resolve()),
     };
     transactionSession = {
       withTransaction: jest.fn((fn: () => Promise<unknown>) => fn()),
@@ -496,6 +502,20 @@ describe('PackingPlanService', () => {
       const plan = await computed();
       expect(plan.parcels).toHaveLength(2);
       expect(plan.parcels.every((p) => (p.order_ids ?? []).length === 1 && p.share_group === null)).toBe(true);
+    });
+
+    it('AOFP-490: có luật ưu tiên thùng từ góp ý đã duyệt → dùng thùng đó và ghi lý do', async () => {
+      guideMemory.boxPreferenceFor.mockResolvedValue({ feedbackId: 'f1', boxCode: 'BOX-L', productTypes: [] });
+      const { plan } = await service.compute(groupId);
+      expect(plan.parcels.every((p) => p.box.code === 'BOX-L')).toBe(true);
+      expect(plan.orders.every((o) => o.explanation.some((l) => l.includes('Góp ý đã duyệt') && l.includes('BOX-L')))).toBe(true);
+    });
+
+    it('AOFP-490: luật trỏ tới thùng không còn trong danh mục → giữ phương án bộ giải, ghi chưa áp dụng', async () => {
+      guideMemory.boxPreferenceFor.mockResolvedValue({ feedbackId: 'f1', boxCode: 'BOX-GONE', productTypes: [] });
+      const { plan } = await service.compute(groupId);
+      expect(plan.parcels.some((p) => p.box.code === 'BOX-GONE')).toBe(false);
+      expect(plan.orders[0]?.explanation.some((l) => l.includes('chưa áp dụng'))).toBe(true);
     });
 
     it('tôn trọng loại trừ thùng khi tính lại có điều kiện', async () => {
@@ -1893,6 +1913,34 @@ describe('PackingPlanService', () => {
         expect.objectContaining({ parcelNo: 1, source: 'ai', model: 'groq/test', exampleRefs: ['p:1'] }),
       );
       expect(plan.parcels[0]?.guide?.examples_used).toBe(1);
+    });
+
+    it('AOFP-490 — gửi kèm lưu ý đã duyệt cho AI viết hướng dẫn', async () => {
+      guideMemory.pickGuideNotes.mockResolvedValue(['Gập áo theo chiều dài']);
+      await computed();
+      await service.getOrCreateGuide(groupId, 1, false);
+      const calls = guideAi.writeGuide.mock.calls as [{ staff_notes?: string[] }][];
+      expect(calls[0]?.[0].staff_notes).toEqual(['Gập áo theo chiều dài']);
+    });
+
+    it('AOFP-490 — góp ý chọn thùng: gửi được khi chưa có hướng dẫn, thùng phải có trong danh mục và khác thùng đang dùng', async () => {
+      const plan = await computed();
+      const current = plan.parcels[0]?.box.code ?? '';
+      const other = sampleBoxes().find((b) => b.code !== current)?.code ?? '';
+      const user = { userId, email: 'nv@x.vn' };
+      await expect(
+        service.submitGuideFeedback(groupId, 1, { topic: 'box_choice', comment: 'thùng khác hợp hơn', suggested_box_code: 'KHONG-CO' }, user),
+      ).rejects.toMatchObject({ errorCode: PACKING_ERROR_CODES.FEEDBACK_BOX_INVALID });
+      await expect(
+        service.submitGuideFeedback(groupId, 1, { topic: 'box_choice', comment: 'thùng khác hợp hơn', suggested_box_code: current }, user),
+      ).rejects.toMatchObject({ errorCode: PACKING_ERROR_CODES.FEEDBACK_BOX_INVALID });
+      await expect(service.submitGuideFeedback(groupId, 1, { topic: 'unclear', comment: 'khó hiểu quá' }, user)).rejects.toMatchObject({
+        errorCode: PACKING_ERROR_CODES.GUIDE_NOT_AVAILABLE,
+      });
+      await service.submitGuideFeedback(groupId, 1, { topic: 'box_choice', comment: 'thùng khác hợp hơn', suggested_box_code: other }, user);
+      expect(guideMemory.addFeedback).toHaveBeenCalledWith(
+        expect.objectContaining({ topic: 'box_choice', suggestedBoxCode: other, guideSource: null, boxCode: current }),
+      );
     });
 
     it('05/11/2026 — chấm "dễ làm theo" → lưu đánh giá + thành ví dụ mẫu; chấm lại "khó hiểu" → gỡ khỏi bộ ví dụ', async () => {

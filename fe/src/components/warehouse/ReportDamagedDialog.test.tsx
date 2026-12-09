@@ -2,6 +2,17 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ReportDamagedDialog, type DamagedCandidate } from './ReportDamagedDialog'
 
+// Ô chụp ảnh thật gọi mạng; ở đây chỉ cần bấm một nút là có ảnh cho sản phẩm.
+vi.mock('../packing/SealPhotoPicker', () => ({
+  SealPhotoPicker: ({ value, onChange }: { value: string[]; onChange: (urls: string[]) => void }) => (
+    <button type="button" onClick={() => onChange([...value, 'https://res.cloudinary.com/demo/image/upload/v1/optipack/proof/a.jpg'])}>
+      Thêm ảnh
+    </button>
+  ),
+}))
+
+const PHOTO = 'https://res.cloudinary.com/demo/image/upload/v1/optipack/proof/a.jpg'
+
 afterEach(cleanup)
 
 const line = (over: Partial<DamagedCandidate> = {}): DamagedCandidate => ({
@@ -32,16 +43,17 @@ function open(candidates: DamagedCandidate[], onSubmit = vi.fn(), initialKey = c
   return onSubmit
 }
 
+const addPhotos = () => screen.getAllByRole('button', { name: 'Thêm ảnh' }).forEach((b) => fireEvent.click(b))
 const submitButton = () => screen.getByRole('button', { name: /^Báo hỏng|^Chọn sản phẩm bị hỏng/ })
 
 describe('ReportDamagedDialog', () => {
   it('sản phẩm đang chọn sẵn; còn món chưa quét thì mặc định "còn trên kệ"', () => {
     const onSubmit = open([line()])
+    addPhotos()
     fireEvent.click(submitButton())
     expect(onSubmit).toHaveBeenCalledWith({
-      lines: [expect.objectContaining({ quantity: 1, alreadyScanned: false })],
+      lines: [expect.objectContaining({ quantity: 1, alreadyScanned: false, photoUrls: [PHOTO] })],
       note: '',
-      photoUrls: [],
     })
   })
 
@@ -49,6 +61,7 @@ describe('ReportDamagedDialog', () => {
     const onSubmit = open([line(), line({ key: 'g1|MU-1', sku: 'MU-1', ordered: 2, picked: 2 })])
     fireEvent.click(screen.getByRole('checkbox', { name: /MU-1/ }))
     expect(submitButton().textContent).toContain('2 sản phẩm')
+    addPhotos()
     fireEvent.click(submitButton())
     const [[arg]] = onSubmit.mock.calls as [[{ lines: { candidate: DamagedCandidate; alreadyScanned: boolean }[] }]]
     expect(arg.lines.map((l) => l.candidate.sku)).toEqual(['AO-M', 'MU-1']);
@@ -69,12 +82,31 @@ describe('ReportDamagedDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Đã quét' }))
     fireEvent.click(screen.getByRole('button', { name: /Tăng số lượng AO-M/ }))
     fireEvent.click(screen.getByRole('button', { name: /Tăng số lượng AO-M/ }))
+    addPhotos()
     fireEvent.click(submitButton())
     expect(onSubmit).toHaveBeenCalledWith({
       lines: [expect.objectContaining({ quantity: 2, alreadyScanned: true })],
       note: '',
-      photoUrls: [],
     })
+  })
+
+  it('chưa có ảnh thì khóa nút gửi và nói còn bao nhiêu sản phẩm thiếu ảnh', () => {
+    open([line(), line({ key: 'g1|MU-1', sku: 'MU-1', ordered: 2, picked: 2 })])
+    fireEvent.click(screen.getByRole('checkbox', { name: /MU-1/ }))
+    expect((submitButton() as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByText(/Còn 2 sản phẩm chưa có ảnh/)).toBeTruthy()
+  })
+
+  it('mỗi sản phẩm hỏng có ảnh riêng: thêm ảnh cho một sản phẩm thì sản phẩm kia vẫn thiếu', () => {
+    const onSubmit = open([line(), line({ key: 'g1|MU-1', sku: 'MU-1', ordered: 2, picked: 2 })])
+    fireEvent.click(screen.getByRole('checkbox', { name: /MU-1/ }))
+    fireEvent.click(screen.getAllByRole('button', { name: 'Thêm ảnh' })[0] as HTMLElement)
+    expect((submitButton() as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByText(/Còn 1 sản phẩm chưa có ảnh/)).toBeTruthy()
+    fireEvent.click(screen.getAllByRole('button', { name: 'Thêm ảnh' })[1] as HTMLElement)
+    fireEvent.click(submitButton())
+    const [[arg]] = onSubmit.mock.calls as [[{ lines: { photoUrls: string[] }[] }]]
+    expect(arg.lines.map((l) => l.photoUrls)).toEqual([[PHOTO], [PHOTO]])
   })
 
   it('chưa quét món nào: không chọn được "Đã quét"', () => {
@@ -85,13 +117,15 @@ describe('ReportDamagedDialog', () => {
   it('đã lấy đủ: chỉ còn "Đã quét", mặc định chọn sẵn', () => {
     const onSubmit = open([line({ picked: 3 })])
     expect((screen.getByRole('button', { name: 'Còn trên kệ' }) as HTMLButtonElement).disabled).toBe(true)
+    addPhotos()
     fireEvent.click(submitButton())
-    expect(onSubmit).toHaveBeenCalledWith({ lines: [expect.objectContaining({ alreadyScanned: true })], note: '', photoUrls: [] })
+    expect(onSubmit).toHaveBeenCalledWith({ lines: [expect.objectContaining({ alreadyScanned: true, photoUrls: [PHOTO] })], note: '' })
   })
 
   it('ghi chú nhanh áp cho cả lần báo', () => {
     const onSubmit = open([line()])
     fireEvent.click(screen.getByRole('button', { name: 'Rách, thủng' }))
+    addPhotos()
     fireEvent.click(submitButton())
     expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ note: 'Rách, thủng' }))
   })

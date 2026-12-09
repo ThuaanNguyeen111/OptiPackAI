@@ -61,8 +61,9 @@ describe('OrderGroupPickingService.reportDamaged', () => {
   });
 
   type Item = Parameters<OrderGroupPickingService['reportDamaged']>[2]['items'][number];
-  const item = (over: Partial<Item> = {}): Item => ({ sku: 'AO-M', quantity: 1, binLocationId: binId, alreadyScanned: false, ...over });
-  const input = (items: Item[] = [item()], over: { note?: string; photoUrls?: string[] } = {}) => ({
+  const photo = 'https://res.cloudinary.com/demo/image/upload/v1/optipack/proof/hong.jpg';
+  const item = (over: Partial<Item> = {}): Item => ({ sku: 'AO-M', quantity: 1, binLocationId: binId, alreadyScanned: false, photoUrls: [photo], ...over });
+  const input = (items: Item[] = [item()], over: { note?: string } = {}) => ({
     items,
     warehouseId,
     expectedVersion: 4,
@@ -103,12 +104,15 @@ describe('OrderGroupPickingService.reportDamaged', () => {
     expect(entry).toMatchObject({ action: 'order_group.damage_reported', actor_id: reporterId });
   });
 
-  it('ảnh tình trạng món hỏng được lưu vào sổ hoạt động', async () => {
-    const url = 'https://res.cloudinary.com/demo/image/upload/v1/optipack/proof/hong.jpg';
-    await service.reportDamaged(groupId.toString(), reporterId, input([item()], { photoUrls: [url] }));
+  it('mỗi sản phẩm hỏng một dòng sổ hoạt động, mang đúng ảnh riêng của sản phẩm đó', async () => {
+    const urlB = 'https://res.cloudinary.com/demo/image/upload/v1/optipack/proof/hong-b.jpg';
+    core.getOrderedSkuQuantities.mockResolvedValue(new Map([['AO-M', 5], ['QUAN-L', 3]]));
+    await service.reportDamaged(groupId.toString(), reporterId, input([item({ sku: 'AO-M' }), item({ sku: 'QUAN-L', photoUrls: [urlB] })]));
 
-    const [[entry]] = activityLogModel.create.mock.calls[0] as [[Record<string, unknown>]];
-    expect(entry).toMatchObject({ action: 'order_group.damage_reported', photo_urls: [url] });
+    const entries = activityLogModel.create.mock.calls.map(([docs]) => (docs as Record<string, unknown>[])[0]);
+    expect(entries).toHaveLength(2);
+    expect(entries[0]).toMatchObject({ action: 'order_group.damage_reported', skus: ['AO-M'], photo_urls: [photo] });
+    expect(entries[1]).toMatchObject({ action: 'order_group.damage_reported', skus: ['QUAN-L'], photo_urls: [urlB] });
   });
 
   it('nhóm đã lấy xong (picked): quay lại picking, kế hoạch đóng gói cũ bị vô hiệu', async () => {

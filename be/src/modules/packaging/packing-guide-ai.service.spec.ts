@@ -178,3 +178,14 @@ describe('parseGuide', () => {
     expect(parseGuide({ ...validAiGuide, steps: [aiStep1, wrongSku] }, facts)).toBeNull();
   });
 });
+
+describe('AOFP-490 — lưu ý đã duyệt trong system prompt', () => {
+  it('chèn giữa văn phong và khuôn JSON; không có lưu ý thì prompt như cũ', () => {
+    const prompt = buildGuideSystemPrompt(undefined, ['Gập áo theo chiều dài', '   ']);
+    expect(prompt).toContain('- Gập áo theo chiều dài');
+    expect(prompt.indexOf('Gập áo theo chiều dài')).toBeLessThan(prompt.indexOf('Chỉ trả về JSON'));
+    expect(prompt.endsWith('không kèm chữ nào khác.')).toBe(true);
+    expect(buildGuideSystemPrompt(undefined, [])).toBe(buildGuideSystemPrompt());
+    expect(buildGuideSystemPrompt(undefined, ['  '])).toBe(buildGuideSystemPrompt());
+  });
+});

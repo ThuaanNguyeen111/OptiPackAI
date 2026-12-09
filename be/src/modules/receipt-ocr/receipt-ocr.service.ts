@@ -43,6 +43,9 @@ const MIN_VISION_TIMEOUT_MS = 60_000;
 
 const SYSTEM_PROMPT = [
   'Bạn đọc ảnh phiếu nhập kho / phiếu giao hàng của nhà cung cấp (tiếng Việt) và trả về JSON.',
+  // 09/12/2026 — phân loại trước: ảnh selfie, phong cảnh, màn hình, sản phẩm... không phải phiếu → chặn.
+  '"is_delivery_slip" = true nếu ảnh là phiếu giao hàng / phiếu xuất / phiếu nhập kho / hoá đơn giao hàng của nhà cung cấp (giấy in hoặc viết tay có danh sách hàng),',
+  'false nếu là ảnh khác (người, selfie, phong cảnh, sản phẩm, ảnh chụp màn hình, giấy tờ không liên quan). Chữ mờ / đọc không hết vẫn là phiếu.',
   'Mỗi mặt hàng trên phiếu là 1 phần tử của "lines": "text" = tên hàng đúng như in, "code" = mã hàng / SKU in trên phiếu (không có thì ""),',
   '"quantity" = số lượng THỰC GIAO dạng số nguyên (không phải đơn giá, không phải thành tiền), "unit" = đơn vị tính (không có thì "").',
   '"supplier" = tên nhà cung cấp, "document_date" = ngày trên phiếu dạng YYYY-MM-DD,',
@@ -53,8 +56,9 @@ const SYSTEM_PROMPT = [
 const RESPONSE_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['supplier', 'document_date', 'document_no', 'lines'],
+  required: ['is_delivery_slip', 'supplier', 'document_date', 'document_no', 'lines'],
   properties: {
+    is_delivery_slip: { type: 'boolean' },
     supplier: { type: 'string' },
     document_date: { type: 'string' },
     document_no: { type: 'string' },
@@ -95,14 +99,15 @@ export class ReceiptOcrService {
   ) {}
 
   /**
-   * 07/12/2026 (10.4) — đọc phiếu; AI không đọc được (503 chưa cấu hình / 502 lỗi / 422 không phải phiếu) thì GHI LẠI
-   * lần thử và trả `details.ocrAttemptId` để nhân viên nhập tay rồi lưu phiếu kèm mã này (khi công tắc bắt buộc đang bật).
+   * 07/12/2026 (10.4) — đọc phiếu; AI không đọc được (503 chưa cấu hình / 502 lỗi) thì GHI LẠI lần thử và trả
+   * `details.ocrAttemptId` để nhân viên nhập tay rồi lưu phiếu kèm mã này (khi công tắc bắt buộc đang bật).
+   * 09/12/2026 — AI nói ảnh KHÔNG phải phiếu (422 NOT_A_SLIP) thì KHÔNG ghi lần thử: không lưu phiếu bằng ảnh đó được.
    */
   async scan(photoUrls: string[], actorId: string): Promise<ReceiptOcrScanView> {
     try {
       return await this.scanOnce(photoUrls, actorId);
     } catch (error: unknown) {
-      const failed = error instanceof AppException && [E.OCR_UNAVAILABLE, E.OCR_FAILED, E.NOT_A_SLIP].includes(error.errorCode as never);
+      const failed = error instanceof AppException && [E.OCR_UNAVAILABLE, E.OCR_FAILED].includes(error.errorCode as never);
       if (!failed || !this.attemptModel) throw error;
       const attempt = await this.attemptModel.create({ photo_urls: photoUrls, created_by: actorId, error_code: error.errorCode, created_at: new Date() });
       throw new AppException(error.errorCode, error.message, error.getStatus(), { ...(error.details ?? {}), ocrAttemptId: attempt._id.toString() });
@@ -151,10 +156,14 @@ export class ReceiptOcrService {
       this.logger.warn(`AI "${provider.name}/${model}" trả kết quả đọc phiếu sai định dạng.`);
       throw new AppException(E.OCR_FAILED, 'Không đọc được phiếu lúc này — hãy nhập số tay, phiếu sẽ ghi "chưa đối chiếu".', HttpStatus.BAD_GATEWAY);
     }
-    // R1 (AOFP-311): 0 dòng hàng, hoặc không đọc được cả NCC lẫn ngày → ảnh không phải phiếu.
-    if (parsed.lines.length === 0 || (!parsed.supplier && !parsed.document_date)) {
+    // 09/12/2026 — AI phân loại: false → không phải phiếu (chặn). true → là phiếu, đọc thiếu / 0 dòng vẫn cho nhân viên nhập tay.
+    // AI không trả trường này (model cũ, chế độ json_object) → giữ luật cũ R1 (AOFP-311): 0 dòng, hoặc không có cả NCC lẫn ngày.
+    const notASlip =
+      parsed.is_delivery_slip === null ? parsed.lines.length === 0 || (!parsed.supplier && !parsed.document_date) : !parsed.is_delivery_slip;
+    if (notASlip) {
       throw new AppException(E.NOT_A_SLIP, 'Ảnh không giống phiếu giao hàng — chụp lại rõ cả phiếu.', HttpStatus.UNPROCESSABLE_ENTITY, {
         lines: parsed.lines.length,
+        isDeliverySlip: parsed.is_delivery_slip,
         supplier: parsed.supplier !== null,
         documentDate: parsed.document_date !== null,
       });
@@ -230,6 +239,11 @@ export class ReceiptOcrService {
       extraOcrLines: result.extraOcrLines,
       partialReason: result.status === 'partial' ? (options.partialReason?.trim() ?? null) : null,
     };
+  }
+
+  /** 09/12/2026 — huỷ phiếu nhập: trả ảnh phiếu về trạng thái chưa dùng để nhân viên lập lại phiếu bằng chính ảnh đó. */
+  async releasePhotos(usage: { kind: 'stock_receipt' | 'material_intake'; ref: string }, session?: ClientSession): Promise<void> {
+    await this.proofPhotos?.releaseReceiptPhotos(usage, session);
   }
 
   /** (AOFP-311) Ảnh phiếu đã dùng cho lần nhập khác → 409; ảnh nghi chụp lại → `suspect`. */

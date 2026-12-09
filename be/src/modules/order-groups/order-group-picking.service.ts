@@ -758,10 +758,9 @@ export class OrderGroupPickingService {
     groupId: string,
     reporterId: string,
     input: {
-      items: { sku: string; quantity: number; binLocationId?: string; alreadyScanned: boolean }[];
+      items: { sku: string; quantity: number; binLocationId?: string; alreadyScanned: boolean; photoUrls: string[] }[];
       warehouseId: string;
       note?: string;
-      photoUrls?: string[];
       expectedVersion: number;
     },
   ): Promise<OrderGroupDocument> {
@@ -844,21 +843,25 @@ export class OrderGroupPickingService {
         if (wasPicked) {
           await this.core.transitionFulfillmentStatus(groupId, GroupFulfillmentStatus.PICKING, input.expectedVersion, session);
         }
-        await recordActivity(
-          this.activityLogModel,
-          {
-            category: 'orders',
-            action: 'order_group.damage_reported',
-            summary: `Báo hỏng ${listText} — ${reporterName}${note ? ` (${note})` : ''}`,
-            orderGroupId: current._id,
-            entityType: 'order_group',
-            entityId: current._id,
-            skus: items.map((item) => item.sku),
-            actorId: reporterId,
-            photoUrls: input.photoUrls ?? [],
-          },
-          session,
-        );
+        // Mỗi sản phẩm hỏng một dòng sổ hoạt động: có ảnh riêng, người xem lịch sử thấy đúng ảnh của từng món.
+        for (const item of items) {
+          await recordActivity(
+            this.activityLogModel,
+            {
+              category: 'orders',
+              action: 'order_group.damage_reported',
+              summary: `Báo hỏng ${describe(item)} — ${reporterName}${note ? ` (${note})` : ''}`,
+              orderGroupId: current._id,
+              entityType: 'order_group',
+              entityId: current._id,
+              skus: [item.sku],
+              quantity: item.quantity,
+              actorId: reporterId,
+              photoUrls: item.photoUrls,
+            },
+            session,
+          );
+        }
       });
     } finally {
       await session.endSession();
@@ -1119,6 +1122,50 @@ export class OrderGroupPickingService {
    * approve=true: tiếp tục với phần có sẵn (PICKED). approve=false:
    * hủy, quay lại AWAITING_PACKAGING làm lại từ đầu.
    */
+  /**
+   * Nhân viên lấy hàng tự xử lý sự cố THIẾU HÀNG khi đã có hàng để lấy bổ sung: đưa nhóm từ "thiếu hàng —
+   * chờ quyết định" về lại "đang lấy hàng" (giữ nguyên lượt lấy và số đã quét). Phần lấy bổ sung đi qua
+   * pick-item như mọi lần quét nên TRỪ THÊM tồn kho đúng ô; hết hàng thì pick-item báo không đủ tồn.
+   * Không dùng khi đang chờ khách AURELLE xác nhận giao thiếu (khách quyết định trước).
+   */
+  async resumeAfterMissing(groupId: string, actorId: string | null, expectedVersion: number): Promise<OrderGroupDocument> {
+    const current = await this.core.loadGroupOrThrow(groupId);
+    if (current.__v !== expectedVersion) throw this.core.versionConflict(groupId, expectedVersion);
+    if (current.fulfillment_status !== GroupFulfillmentStatus.PARTIAL_NEEDS_REVIEW) {
+      throw new AppException(
+        ORD_GROUP_ERROR_CODES.INVALID_TRANSITION,
+        'Chỉ xử lý được khi nhóm đang ở trạng thái thiếu hàng — chờ quyết định.',
+        HttpStatus.CONFLICT,
+        { groupId, status: current.fulfillment_status },
+      );
+    }
+    if (current.customer_confirmation) {
+      throw new AppException(
+        ORD_GROUP_ERROR_CODES.INVALID_TRANSITION,
+        'Đang chờ khách xác nhận giao thiếu — chờ khách trả lời hoặc quá hạn rồi mới lấy bổ sung được.',
+        HttpStatus.CONFLICT,
+        { groupId },
+      );
+    }
+    const missing = current.missing_report?.sku ?? null;
+    const resumed = await this.core.transitionFulfillmentStatus(groupId, GroupFulfillmentStatus.PICKING, expectedVersion);
+    await this.orderGroupModel.updateOne({ _id: resumed._id }, { $set: { missing_report: null } });
+    await recordActivity(this.activityLogModel, {
+      category: 'picking',
+      action: 'order_group.missing_resumed',
+      summary: `Lấy bổ sung phần thiếu${missing ? ` ${missing}` : ''} — tiếp tục lấy hàng`,
+      actorId,
+      orderGroupId: resumed._id,
+      entityType: 'order_group',
+      entityId: resumed._id,
+      skus: missing ? [missing] : [],
+      fromStatus: GroupFulfillmentStatus.PARTIAL_NEEDS_REVIEW,
+      toStatus: GroupFulfillmentStatus.PICKING,
+    });
+    await this.core.reconcileReservation(groupId);
+    return this.core.loadGroupOrThrow(groupId);
+  }
+
   async decidePartial(
     groupId: string,
     approve: boolean,

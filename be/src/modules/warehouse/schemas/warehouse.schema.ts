@@ -21,8 +21,20 @@ export class Warehouse {
   @Prop({ required: true })
   warehouse_name!: string;
 
+  /** Địa chỉ đầy đủ (in phiếu, gửi hãng vận chuyển). 09/12/2026: kho mới = số nhà/đường + quận + tỉnh, BE ghép. */
   @Prop({ required: true })
   address!: string;
+
+  // 09/12/2026 — kho tạo theo Tỉnh/TP → Quận/Huyện (mã GSO). Kho tạo trước đó không có các field này.
+  @Prop({ type: String, default: null })
+  province_code?: string | null;
+
+  @Prop({ type: String, default: null })
+  district_code?: string | null;
+
+  /** Số nhà, đường, phường người dùng gõ (phần trước quận/tỉnh trong `address`). */
+  @Prop({ type: String, default: null })
+  street_address?: string | null;
 
   @Prop({ default: true })
   is_active!: boolean;

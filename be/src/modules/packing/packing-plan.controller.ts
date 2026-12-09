@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseIntPipe, Post, Put, Query, UseGuards } from '@nestjs/common';
+import { Body, ConflictException, Controller, Get, NotFoundException, Param, ParseIntPipe, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { SkipThrottle, Throttle } from '@nestjs/throttler';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -21,6 +21,7 @@ import { allowedWeightRangeG, type WeightRangeG } from './utils/weight-tolerance
 import { PackingReportService, type PackingReport } from './packing-report.service';
 import { PackingFeedbackService, type FeedbackReport } from './packing-feedback.service';
 import { PackerAssignmentService } from './packer-assignment.service';
+import { PackingGuideMemoryService, type GuideFeedbackView } from './packing-guide-memory.service';
 import { effectiveParcelStatus } from './utils/parcels.util';
 import { orderIdsOf } from './utils/shared-parcel.util';
 import { PackingQueueService, type GroupQueueInfo } from './packing-queue.service';
@@ -38,6 +39,9 @@ import {
   MoveItemDto,
   PackPlanDto,
   RateGuideDto,
+  GuideFeedbackDto,
+  DecideGuideFeedbackDto,
+  FeedbackRuleDto,
   RecomputePlanDto,
   RejectPlanDto,
   VersionedDto,
@@ -954,6 +958,21 @@ export class PackingPlanController {
     return { plan: await this.present(result.plan), savedAsExample: result.savedAsExample };
   }
 
+  @Post('parcels/:parcelNo/guide/feedback')
+  @Roles(UserRole.PACKAGING_STAFF, UserRole.WAREHOUSE_STAFF, UserRole.ADMIN)
+  @ApiOperation({
+    summary: 'Góp ý cho hướng dẫn AI của 1 kiện (chủ đề + nội dung). Hiện ở Cài đặt đóng gói & AI.',
+  })
+  async guideFeedback(
+    @Param('groupId') groupId: string,
+    @Param('parcelNo', ParseIntPipe) parcelNo: number,
+    @Body() dto: GuideFeedbackDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<{ ok: true }> {
+    await this.planService.submitGuideFeedback(groupId, parcelNo, dto, user);
+    return { ok: true };
+  }
+
   @Get('parcels/:parcelNo/guide/trace')
   @Roles(UserRole.ADMIN)
   @ApiOperation({
@@ -1268,6 +1287,7 @@ export class PackingSettingsController {
     private readonly reportService: PackingReportService,
     private readonly feedbackService: PackingFeedbackService,
     private readonly packerAssignment: PackerAssignmentService,
+    private readonly guideMemory: PackingGuideMemoryService,
   ) {}
 
   @Get('staff')
@@ -1313,6 +1333,50 @@ export class PackingSettingsController {
     @Query('staff_id') staffId?: string,
   ): Promise<{ report: PackingReport }> {
     return { report: await this.reportService.summary(from, to, staffId) };
+  }
+
+  @Get('guide-feedback')
+  @Roles(UserRole.STORE_OWNER, UserRole.ADMIN)
+  @Features('packaging_rules')
+  @ApiOperation({
+    summary: 'Góp ý của nhân viên về hướng dẫn AI (?unreviewed=true chỉ lấy chưa xem; ?limit ≤ 100).',
+  })
+  async listGuideFeedback(
+    @Query('unreviewed') unreviewed?: string,
+    @Query('limit') limit?: string,
+  ): Promise<{ items: GuideFeedbackView[]; unreviewed: number }> {
+    const n = Math.min(100, Math.max(1, Number.parseInt(limit ?? '30', 10) || 30));
+    return this.guideMemory.listFeedback({ unreviewed: unreviewed === 'true', limit: n });
+  }
+
+  @Post('guide-feedback/:id/review')
+  @Roles(UserRole.ADMIN)
+  @Features('packaging_rules')
+  @ApiOperation({
+    summary:
+      'AOFP-490 — Admin duyệt / từ chối góp ý. Duyệt góp ý chọn thùng = bật luật ưu tiên thùng cho bộ giải; ' +
+      'duyệt chủ đề khác = lưu ý (note) gửi kèm prompt viết hướng dẫn cho kiện cùng loại sản phẩm.',
+  })
+  async reviewGuideFeedback(
+    @Param('id') id: string,
+    @Body() dto: DecideGuideFeedbackDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<{ ok: true }> {
+    const result = await this.guideMemory.decideFeedback(id, { decision: dto.decision, note: dto.note ?? null }, user.userId);
+    if (result === 'missing') throw new NotFoundException('Không tìm thấy góp ý.');
+    if (result === 'decided') throw new ConflictException('Góp ý này đã được duyệt hoặc từ chối rồi — tải lại danh sách.');
+    return { ok: true };
+  }
+
+  @Post('guide-feedback/:id/rule')
+  @Roles(UserRole.ADMIN)
+  @Features('packaging_rules')
+  @ApiOperation({ summary: 'AOFP-490 — tắt / bật lại luật ưu tiên thùng của 1 góp ý chọn thùng đã duyệt.' })
+  async setGuideFeedbackRule(@Param('id') id: string, @Body() dto: FeedbackRuleDto): Promise<{ ok: true }> {
+    if (!(await this.guideMemory.setRuleActive(id, dto.active))) {
+      throw new NotFoundException('Không có luật ưu tiên thùng nào từ góp ý này.');
+    }
+    return { ok: true };
   }
 
   @Get('reports/feedback')

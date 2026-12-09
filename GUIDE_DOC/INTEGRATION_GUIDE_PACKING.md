@@ -393,6 +393,22 @@ POST …/packing-plan/parcels/:parcelNo/guide/rating     Role: Packaging, Wareho
 - Chưa có hướng dẫn → `409 PACKING_GUIDE_NOT_AVAILABLE`. Không tăng `version`.
 - Gợi ý UI: 2 nút 👍 "Dễ làm theo" / 👎 "Khó hiểu" dưới hướng dẫn, ô góp ý tuỳ chọn.
 
+#### 2.6.1b 🆕 AOFP-490 — Góp ý của nhân viên, Admin duyệt rồi AI mới học
+
+```
+POST …/packing-plan/parcels/:parcelNo/guide/feedback      Role: Packaging, Warehouse, Admin
+{ "topic": "box_choice", "comment": "áo + quần gập tư vừa CTN-002", "suggested_box_code": "CTN-002" }
+POST /packing/guide-feedback/:id/review                   Role: Admin
+{ "decision": "approved", "note": "Nói rõ gập áo theo chiều dài trước khi cho vào túi" }
+POST /packing/guide-feedback/:id/rule   { "active": false }   Role: Admin
+```
+
+- Nút "Góp ý cho AI" ở mỗi kiện. Chủ đề **Có thùng hợp hơn** (`box_choice`) chọn thùng trong bảng so sánh thùng của kiện (chỉ thùng xếp vừa); gửi được cả khi kiện chưa có hướng dẫn.
+- Góp ý mới ở trạng thái **chờ duyệt**; AI không dùng góp ý chưa duyệt hoặc bị từ chối.
+- Duyệt góp ý **chọn thùng** → luật "kiện gồm đúng các loại sản phẩm này (VD áo thun + quần dài) thì thử thùng đề xuất trước". Lần tính kế hoạch sau, bộ giải giải lại đơn chỉ với thùng đó và **chỉ nhận khi vẫn xếp đủ mọi món, không thêm kiện, kho còn thùng**; không đạt thì giữ phương án cũ. Cả hai trường hợp đều ghi 1 câu vào `orders[].explanation` ("Góp ý đã duyệt: … đã áp dụng / chưa áp dụng: …"). Nhiều luật cùng tập loại → luật duyệt gần nhất thắng. Admin tắt luật bằng `…/rule`.
+- Duyệt góp ý **chủ đề khác** → lưu ý (`note`) gửi kèm system prompt viết hướng dẫn cho kiện cùng loại sản phẩm (hoặc góp ý không ghi loại), tối đa 3 lưu ý, đặt sau văn phong và trước khuôn JSON; lõi (số bước, thứ tự, SKU, thùng) vẫn thắng và `parseGuide()` vẫn kiểm đầu ra. Xem ở `…/guide/trace`.
+- Duyệt / từ chối chỉ 1 lần; Store Owner xem được danh sách nhưng không duyệt.
+
 #### 2.6.2 🆕 05/11/2026 — Xem dữ liệu đã gửi cho AI
 
 ```

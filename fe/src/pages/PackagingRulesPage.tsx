@@ -1,4 +1,5 @@
 import { AiConnectionCard } from '../components/packaging-rules/AiConnectionCard'
+import { GuideFeedbackCard } from '../components/packaging-rules/GuideFeedbackCard'
 import { PackingRulesCard } from '../components/packaging-rules/PackingRulesCard'
 import { SenderCard } from '../components/packaging-rules/SenderCard'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
@@ -32,6 +33,7 @@ export function PackagingRulesPage() {
           <PageHeader title={vi ? 'Cài đặt đóng gói & AI' : 'Packing & AI settings'} />
           <PackingRulesCard vi={vi} canEdit={canEdit} canEditTolerance={isAdmin} />
           {isAdmin ? <AiConnectionCard vi={vi} /> : null}
+          {canEdit ? <GuideFeedbackCard vi={vi} canDecide={isAdmin} /> : null}
           {canEdit ? <SenderCard vi={vi} /> : null}
         </div>
       </main>

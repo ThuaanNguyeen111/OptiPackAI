@@ -13,6 +13,7 @@
 
 | # | Việc | Mục | Ước lượng | Trạng thái |
 |---|---|---|---|---|
+| 34 | 🆕 09/12 **Kho: bỏ Kiểm kê, khu dự trữ 500, tạo kho theo Tỉnh/Quận, xử lý phiếu chưa xác minh ảnh** (BE AOFP-478 – 479) | 33 | ~1,5 ngày | ☐ Chưa làm. ⚠ **Gãy ngay khi BE lên:** form tạo kho (thiếu tỉnh/quận → 400), nút Kiểm kê (route đã gỡ → 404), phiếu nhập thiếu NCC / số phiếu NCC → 400. Làm 33.1–33.3 trước |
 | 19 | 🆕 11/11 **Đăng nhập Google trên app mobile** (nhóm mobile làm, web không đổi): nối nút "Tiếp tục với Google" bằng `google_sign_in` → `POST /auth/google/mobile { id_token }`; đăng xuất gửi thêm `push_token` | 16 | Vừa | ☐ Chờ Thuận tạo client Android (SHA-1 từng máy) |
 | 23 | 🆕 14/11 **Phiếu NCC: nhập mù + chống gian lận ảnh + dự phòng AI**: bỏ điền sẵn số từ phiếu (làm ngay), báo "chụp lại", "Không có trên phiếu", "Nhập không đối chiếu", lọc Chưa đối chiếu / Chưa kiểm + nút Đã kiểm, chặn ảnh dùng lại, nhãn nguồn ảnh | 20.1–20.8 | ~1 ngày | 🟡 20.1 ✅ (web đã bỏ điền sẵn số); 20.2, 20.7 làm được ngay (xem 29.2); 20.3–20.6, 20.8 chờ BE (R2, R4, R5, R7 chưa có) |
 | 30 | 🆕 05/12 **In vận đơn chỉ ở màn Đóng gói** (BE AOFP-411): bỏ "Nhãn PDF" / "Nhãn hãng" ở màn Giao hàng, `canPrintLabel` ở Đóng gói chỉ Packaging + Admin | 27 | ~1 giờ | ☐ Chưa làm (Shipping Coordinator bấm nút cũ sẽ bị 403) |
@@ -25,6 +26,65 @@
 **Quy ước chung** ở đầu file vẫn áp dụng. Chưa bấm thử trên dữ liệu thật — ô nghiệm thu ở phụ lục vẫn là việc của người test.
 
 ---
+
+## 33. 🆕 09/12/2026 — Kho: bỏ Kiểm kê, khu dự trữ 500, tạo kho theo Tỉnh/Quận, xử lý phiếu chưa xác minh ảnh (dòng 34, BE AOFP-478 – 479)
+
+BE: `API_LIST.md` mục 40. Luật do Thuận chốt 09/12/2026.
+
+**33.1 ⚠ Bỏ Kiểm kê (AOFP-478) — làm ngay.** BE đã gỡ `POST .../sku-bin-assignments/:assignmentId/adjust` (gọi → 404). Lý do: ô KA-D2-T03-T03-2 lên 10000/20 vì kiểm kê không có trần.
+- Xoá: `fe/src/api/warehouse.api.ts` (~dòng 625, hàm gọi `/adjust`), hook trong `hooks/useAdminWarehouse.ts`, nút + form Kiểm kê ở `pages/AdminWarehousePage.tsx` và `pages/WarehouseInventoryPage.tsx` (+ test), `lib/bin-placement.ts` phần kiểm kê.
+- Thông báo `stock_count_increased` không còn sinh mới: giữ nhãn trong `types/notifications.ts` + `lib/notification-nav.ts` để đọc thông báo cũ, không thêm gì.
+- Lịch sử sổ kho vẫn có dòng loại `adjust` và lô nguồn `count_found` cũ → giữ nhãn hiển thị.
+
+**33.2 ⚠ Tạo / sửa kho theo Tỉnh → Quận (AOFP-480) — làm ngay.** `AdminWarehousePage.tsx` ~dòng 609 đang gửi `warehouse_code` + `address` → BE trả 400 (thiếu `province_code`, `district_code`).
+| Bước | Việc FE |
+| --- | --- |
+| 1 | Dropdown **Tỉnh/TP**: `GET /warehouse/warehouse-locations/provinces` → `[{ code, name, fullName, abbr }]` (63 tỉnh kiểu cũ) |
+| 2 | Chọn tỉnh → dropdown **Quận/Huyện**: `GET /warehouse/warehouse-locations/provinces/{code}/districts` → `[{ code, fullName }]` |
+| 3 | Chọn tỉnh → hiện **Mã kho** chỉ đọc: `GET /warehouse/warehouse-locations/next-code?province_code=79` → `{ warehouseCode: "WH-HCM-001", abbr }`. Bỏ ô gõ mã kho |
+| 4 | Ô **Địa chỉ** = số nhà, đường, phường (5–255 ký tự). BE tự ghép "…, Quận 7, Thành phố Hồ Chí Minh" |
+| 5 | `POST /warehouse/warehouses { warehouse_name (2–120), province_code, district_code, address, warehouse_code? }` — gửi lại mã đã xem ở bước 3. 409 `WH_WAREHOUSE_CODE_IN_USE` (vừa có người tạo trùng) → gọi lại bước 3, báo "Mã đã đổi thành …" |
+| 6 | Sửa kho (`PATCH`): đổi tỉnh/quận phải gửi **cả 2**; kho cũ (`provinceCode = null`) chỉ sửa tên / địa chỉ như trước, muốn gắn tỉnh/quận thì gửi cả `address` |
+Lỗi mới: 400 `WH_INVALID_LOCATION`, 400 `WH_WAREHOUSE_CODE_PROVINCE_MISMATCH`. Response kho thêm `provinceCode`, `districtCode`, `streetAddress`.
+Viết tắt tỉnh trùng chữ cái đầu: tỉnh mã GSO nhỏ giữ gốc, tỉnh sau thêm 1 chữ (HN/HNA, QN/QNA/QNG, DN/DNO/DNA, BD/BDU, BT/BTR, HG/HGI, LC/LCH, TN/TNI). FE không tự tính, chỉ hiện `abbr` của BE.
+
+**33.3 ⚠ Phiếu nhập: NCC + số phiếu NCC bắt buộc (AOFP-481) — làm ngay.** `supplier` (2–120) và `supplier_document_no` (3–60) thiếu → 400. Ô "Số phiếu NCC" vẫn điền sẵn `documentNo` AI đọc, nhân viên sửa được; thêm dấu * và chặn bấm Lưu khi trống.
+
+**33.4 Giới hạn bố cục + ô chữ (AOFP-480).** Tạo kệ: dãy chỉ **D1..D5**, số kệ mỗi bên **1..5** (dropdown thay ô gõ). Khu vẫn KA..KZ. Tên khu 2–60, tên kho 2–120; chuỗi toàn dấu cách bị chặn. Kệ cũ vượt giới hạn vẫn hiện bình thường.
+
+**33.5 Khu dự trữ (AOFP-479).**
+| # | Màn | Việc FE |
+| --- | --- | --- |
+| a | Tồn kho → tab mới **"Khu dự trữ"** (kiểu bảng Vật liệu đóng gói) | `GET /warehouse/warehouses/{wid}/reserve-stock` → cột Mã SKU (`masterSku ?? sellerSku`), Ô dự trữ (`binCode`), Tồn, Tối đa (`maxQuantity` = 500), Còn chỗ (`freeSpace`), Trạng thái: `out` Hết · `low` Sắp hết (< 5) · `full` Đầy · `ok` Còn hàng |
+| b | Cần bổ sung | Mỗi dòng có nút **"Bổ sung"** → `POST /warehouse/warehouses/{wid}/replenishment/{assignmentId}/confirm` (không body). Trả `{ moved, quantityOnHand, transfers[] }` → báo "Đã chuyển {moved} từ {fromBinCode} lên {binCode}". 409 `WH_NOTHING_TO_REPLENISH` → hiện `message`. Bỏ cách bấm Chuyển từng nguồn |
+| c | Phiếu nhập | Ô lấy hàng không đủ chỗ thì BE **tự chia**: đầy ô lấy hàng, phần dư vào ô dự trữ của mã đó. Sau khi lưu, `lines[]` có thể nhiều hơn số dòng gửi lên — hiện đúng theo response. Lỗi mới: 409 `WH_RESERVE_LIMIT` (dự trữ mã này vượt 500, `details.remaining`), 409 `WH_RESERVE_NEEDS_PICK_LEVELS` (đặt ngưỡng bổ sung cho ô lấy hàng trước), 409 `WH_RESERVE_NO_FREE_BIN` (tạo thêm kệ trong khu dự trữ) → hiện `message`, không cho force |
+| d | Phiếu nhập | Nhân viên muốn xếp vượt ô lấy hàng (hàng mềm ≤ +30%) vẫn gửi `force: true` như cũ — khi đó BE không chia |
+| e | Chuyển ô / gán ô vào ô dự trữ | Cũng bị trần 500 → 409 `WH_RESERVE_LIMIT` |
+| g | Phiếu nhập lô (🔄 09/12, AOFP-486) | BE **không còn** trả 409 `WH_RESERVE_HAS_SAME_SKU` ở phiếu nhập lô (bỏ hộp "Hàng mới hay bổ sung từ dự trữ"). Nhánh xử lý trong `NewReceiptForm.tsx` (~dòng 328) không còn chạy — xoá được, gửi `confirm_new_stock` cũng không sao. **"Nhập thêm" 1 dòng vẫn hỏi như cũ** (mục 28.9) |
+| f | Cần bổ sung (🔄 09/12) | Mỗi dòng thêm `reasons[]`: `below_min` (tồn ô ≤ ngưỡng) và/hoặc `short_for_orders` (tổng tồn kệ lấy hàng `pickOnHand` < số đơn đang giữ `reservedForOrders`). Hiện nhãn "Dưới ngưỡng" / "Kệ thiếu cho đơn: kệ {pickOnHand}, đơn giữ {reservedForOrders}". `minQuantity` có thể `null` (ô chưa đặt ngưỡng). Dòng "Kệ thiếu cho đơn" BE xếp lên đầu. Bảng khu dự trữ **không** có cột "đang giữ cho đơn" (Thuận chốt) |
+
+**33.6 Phiếu "Chưa xác minh ảnh" (AOFP-481).**
+- AI giờ phân loại ảnh: không phải phiếu (selfie, phong cảnh…) → `POST /receipt-ocr` trả 422 `WH_RECEIPT_OCR_NOT_A_SLIP` **không kèm** `ocrAttemptId` → không lưu được, bắt chụp lại. AI là phiếu nhưng đọc thiếu → vẫn trả kết quả (có thể 0 dòng) để nhập tay.
+- AI lỗi / chưa cấu hình (502/503, có `ocrAttemptId`) → lưu như cũ, phiếu `aiUnverified`, BE báo Admin + Store Owner **ngay** (thông báo mới `receipt_ai_unverified` → mở chi tiết phiếu).
+- Chi tiết phiếu (Admin, Store Owner): gọi `GET .../receipts/{id}/actions` → `{ canApprove, canRequestRetake, canCancel, unitsOut, lines[] }`, hiện nút theo cờ:
+  - **Duyệt** → `POST .../receipts/{id}/approve`.
+  - **Yêu cầu chụp lại ảnh** → `POST .../receipts/{id}/request-retake { note? }`.
+  - **Huỷ phiếu** (chỉ khi `canCancel`) → hộp bắt nhập lý do (5–500) → `POST .../receipts/{id}/cancel { reason }`. `unitsOut > 0` → ẩn nút, ghi "Đã có {unitsOut} sản phẩm rời ô — không huỷ được".
+- Nhân viên (Warehouse Staff): phiếu có `retakeRequestedAt` → nút **"Gửi ảnh phiếu mới"** → tải ảnh (`/proof-photos?purpose=receipt`) → `POST .../receipts/{id}/photos { document_photo_urls }`.
+- Response phiếu thêm `status` (`active`/`cancelled`), `cancelledAt`, `cancelledBy`, `cancelReason`, `retakeRequestedAt`, `retakeNote`, `retakeSubmittedAt`, `previousPhotoUrls`; `warnings` thêm `RETAKE_REQUESTED`. Phiếu đã huỷ: nhãn "Đã huỷ" + lý do, ẩn mọi nút.
+- 4 thông báo mới: `receipt_ai_unverified`, `receipt_retake_requested`, `receipt_photo_resubmitted`, `receipt_cancelled` → đều mở chi tiết phiếu (`relatedEntityType = stock_receipt`). Huỷ làm nhóm đơn thiếu hàng → `stock_shortage` như cũ.
+- 🔄 09/12 (AOFP-483): phiếu nhập lô **luôn** phải đọc AI trước khi lưu, không còn theo công tắc "bắt buộc thử đọc AI". Không có `ocr_scan_id` lẫn `ocr_attempt_id` → 400 `WH_RECEIPT_OCR_REQUIRED`. Màn phiếu nhập: khoá nút Lưu tới khi đã bấm "Đọc phiếu" (thành công, hoặc lỗi 502/503 có `ocrAttemptId`). Công tắc ở Cài đặt AI không còn tác dụng với phiếu nhập — đổi nhãn hoặc ẩn.
+
+**Thử (người test):**
+| # | Làm | Kết quả đúng |
+|---|---|---|
+| 1 | Tạo kho chọn TP Hồ Chí Minh → Quận 7 | Mã hiện WH-HCM-001; lưu xong địa chỉ "…, Quận 7, Thành phố Hồ Chí Minh" |
+| 2 | Ô lấy hàng sức chứa 100 đang có 90 (ngưỡng 20), nhập 50 | Ô lấy hàng 100, ô dự trữ của mã +40 |
+| 3 | Dự trữ mã đang 480, nhập để phần dư 40 vào dự trữ | Báo vượt 500, không cộng gì |
+| 4 | Ô lấy hàng xuống dưới ngưỡng, bấm "Bổ sung" | Ô lên đầy, dự trữ giảm đúng số |
+| 5 | Chụp ảnh selfie bấm "Đọc phiếu" | Báo không phải phiếu, không lưu được |
+| 6 | Phiếu chưa xác minh ảnh 500, chưa lấy cái nào → Huỷ (có lý do) | Tồn trừ 500, phiếu "Đã huỷ", nhân viên nhận thông báo lập lại |
+| 7 | Phiếu 500 đã lấy 10 | Không có nút Huỷ, chỉ Duyệt / Yêu cầu chụp lại |
 
 ## 16. 🆕 11/11/2026 — Đăng nhập Google trên app mobile (dòng 19)
 

@@ -108,6 +108,7 @@ import { ResultDialog, type ResultTone } from '../ui/ResultDialog'
 import { buildPackResult, type PackResult } from '../../lib/pack-result'
 import { BoxComparisonTable } from './BoxComparisonTable'
 import { GuideRating, GuideTraceButton } from './GuideFeedback'
+import { GuideFeedbackButton } from './GuideFeedbackDialog'
 import { GuideSteps } from './GuideSteps'
 import { LayerList } from './LayerList'
 import { hasLayers } from '../../utils/packing-layout'
@@ -245,12 +246,13 @@ function planStatusLabel(status: string | undefined, vi: boolean): string {
   return known ? (vi ? known.vi : known.en) : (status ?? '—')
 }
 
-/** Các bước chưa có người đóng gói được giao — vẫn hiện ở phạm vi "Việc của tôi". */
-const UNASSIGNED_QUEUE_STATUSES = [
-  'awaiting_packaging',
-  'picked',
-  'partial_needs_review',
-] as const
+/** Từ số nhân viên này trở lên thì menu gán người đóng có ô tìm. */
+const PACKER_SEARCH_FROM = 5
+
+/** Bỏ dấu + chữ thường để tìm không phân biệt dấu tiếng Việt. */
+function foldSearch(value: string): string {
+  return value.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd').toLowerCase()
+}
 
 function emptyCopy(
   tab: QueueTab,
@@ -459,8 +461,10 @@ export function PackagingWorkbench() {
   const [staff, setStaff] = useState<PackingStaffMember[]>([])
   // Packaging Staff: "Việc của tôi" (mặc định — kế hoạch giao cho mình) hoặc "Tất cả" hàng chờ.
   const isPackagingStaff = session?.role === UserRole.PACKAGING_STAFF
-  const [queueScope, setQueueScope] = useState<'mine' | 'all'>('mine')
+  // 'mine' = việc của tôi (chỉ Packaging Staff), 'all' = mọi nhân viên, còn lại = id một nhân viên đóng gói.
+  const [queueScope, setQueueScope] = useState<string>(isPackagingStaff ? 'mine' : 'all')
   const [myUserId, setMyUserId] = useState<string | null>(null)
+  const [packerQuery, setPackerQuery] = useState('')
   const [requireScan, setRequireScan] = useState(false)
   const [requireSealPhoto, setRequireSealPhoto] = useState(false)
   /** Ảnh niêm phong của lối đóng nhanh, khoá `${planId}:${parcelNo}`. */
@@ -566,8 +570,8 @@ export function PackagingWorkbench() {
           : ''
       if (request !== listRequest.current) return
       if (packerId) setMyUserId(packerId)
-      const mineOnly =
-        packerId && queueScope === 'mine' ? { assigned_packer_id: packerId } : {}
+      const filterId = queueScope === 'mine' ? packerId : queueScope === 'all' ? '' : queueScope
+      const mineOnly = filterId ? { assigned_packer_id: filterId } : {}
       // Tạo vận đơn xong BE chuyển nhóm sang shipped — nhãn chỉ in được từ lúc đó.
       const packedRequest = Promise.all(
         (['packed', 'shipped'] as const).map((status) =>
@@ -585,16 +589,12 @@ export function PackagingWorkbench() {
           }
         })
       let rows: OrderGroup[]
-      if (packerId && queueScope === 'mine') {
-        // Nhóm chưa có kế hoạch thì chưa có người đóng: lọc theo người sẽ làm các tab này luôn trống.
-        const lists = await Promise.all([
-          listOrderGroups({ assigned_packer_id: packerId }),
-          ...UNASSIGNED_QUEUE_STATUSES.map((status) =>
-            listOrderGroups({ fulfillment_status: status }),
-          ),
-        ])
-        const byId = new Map(lists.flat().map((row) => [row.id, row]))
-        rows = [...byId.values()]
+      if (filterId && !isPackagingStaff) {
+        // Admin / chủ shop đang xem việc của một nhân viên cụ thể: chỉ nhóm giao cho người đó, ở mọi bước.
+        rows = await listOrderGroups({ assigned_packer_id: filterId })
+      } else if (packerId) {
+        // Nhân viên đóng gói chỉ thấy việc được giao cho chính mình (BE cũng ép như vậy).
+        rows = await listOrderGroups({ assigned_packer_id: packerId })
       } else {
         rows = await listOrderGroups({})
       }
@@ -622,7 +622,12 @@ export function PackagingWorkbench() {
       setListLoading(false)
       setPackedLoading(false)
     }
-  }, [session?.role, queueScope])
+  }, [session?.role, queueScope, isPackagingStaff])
+  const matchedStaff = useMemo(() => {
+    const needle = foldSearch(packerQuery.trim())
+    if (!needle) return staff
+    return staff.filter((person) => foldSearch(`${person.fullName} ${person.email}`).includes(needle))
+  }, [staff, packerQuery])
   const queueLoading = tab === 'packed' ? packedLoading : listLoading
 
   const loadBoxStock = useCallback(async () => {
@@ -647,14 +652,14 @@ export function PackagingWorkbench() {
   }, [loadList, loadBoxStock])
 
   useEffect(() => {
-    if (!canAssign) return
+    if (isPackagingStaff) return
     const timer = window.setTimeout(() => {
       void listPackingStaff()
         .then(setStaff)
         .catch(() => setStaff([]))
     }, 0)
     return () => window.clearTimeout(timer)
-  }, [canAssign])
+  }, [isPackagingStaff])
 
   // Nhân viên đóng gói cũng đọc được cài đặt — cần biết bắt buộc quét / bắt buộc ảnh.
   useEffect(() => {
@@ -1197,23 +1202,6 @@ export function PackagingWorkbench() {
     }
   }
 
-  /** Packaging Staff tự nhận kế hoạch đang giao cho người khác / chưa giao. */
-  async function onClaim(): Promise<void> {
-    if (!group || !myUserId) return
-    setActionBusy(true)
-    setActionError(null)
-    try {
-      const next = await assignPacker(group.id, 'manual', myUserId)
-      setPlan((current) => retainProfileStale(current, next))
-      showToast(vi ? 'Đã nhận việc đóng gói nhóm này.' : 'You now own this packing job.')
-      void loadList()
-    } catch (err: unknown) {
-      setActionError(formatApiError(err))
-    } finally {
-      setActionBusy(false)
-    }
-  }
-
   async function onWriteGuide(): Promise<void> {
     if (!group || !plan || plan.parcels.length === 0) return
     const no = parcelNo ?? plan.parcels[0]?.parcelNo
@@ -1408,33 +1396,29 @@ export function PackagingWorkbench() {
                   aria-label={vi ? 'Tìm mã đơn' : 'Search order'}
                 />
               {isPackagingStaff ? (
-                <div
-                  role="group"
-                  aria-label={vi ? 'Phạm vi hàng chờ' : 'Queue scope'}
-                  className="mt-2 inline-flex rounded-lg border border-line bg-surface p-0.5 text-xs"
-                >
-                  {(['mine', 'all'] as const).map((scope) => (
-                    <Button
-                      key={scope}
-                      onClick={() => setQueueScope(scope)}
-                      aria-pressed={queueScope === scope}
-                      variant={queueScope === scope ? 'primary' : 'ghost'}
-                      size="sm"
-                      className="h-7 px-2.5 text-xs"
-                    >
-                      {scope === 'mine'
-                        ? vi
-                          ? 'Việc của tôi'
-                          : 'My jobs'
-                        : vi
-                          ? 'Tất cả'
-                          : 'All'}
-                    </Button>
-                  ))}
+                <p className="mt-2 text-xs text-ink-muted">
+                  {vi ? 'Chỉ hiện việc được giao cho bạn.' : 'Showing only the work assigned to you.'}
+                </p>
+              ) : (
+                <div className="mt-2 space-y-1">
+                  <p className="text-xs text-ink-subtle">{vi ? 'Xem việc của' : 'Show work of'}</p>
+                  <Select
+                    searchable
+                    aria-label={vi ? 'Xem việc của nhân viên' : 'Show work of packer'}
+                    value={queueScope}
+                    onChange={setQueueScope}
+                    options={[
+                      { value: 'all', label: vi ? 'Tất cả nhân viên' : 'All packers' },
+                      ...staff.map((person) => ({
+                        value: person.staffId,
+                        label: person.fullName,
+                        hint: vi ? `${String(person.activeWorkload)} kế hoạch` : `${String(person.activeWorkload)} plans`,
+                      })),
+                    ]}
+                  />
                 </div>
-              ) : null}
+              )}
             </div>
-            <span className="pack-bench-count">{String(visibleGroups.length)}</span>
           </div>
           <div className="pack-bench-scroll">
             {queueLoading ? (
@@ -1552,7 +1536,7 @@ export function PackagingWorkbench() {
               </ul>
             )}
           </div>
-          {!queueLoading && !listError && visibleGroups.length > 0 ? (
+          {!queueLoading && !listError && visibleGroups.length > 0 && queuePaging.totalPages > 1 ? (
             <QueuePaginationBar
               vi={vi}
               variant="pack"
@@ -1702,8 +1686,31 @@ export function PackagingWorkbench() {
                 group.fulfillmentStatus === 'approved_for_packing') ? (
                 <div className="flex items-end justify-between gap-3 border-b border-line pb-4">
                   <div className="min-w-0 flex-1">
-                    <p className="text-xs text-ink-subtle">{vi ? 'Người đóng gói' : 'Packer'}</p>
-                    <DropdownMenu>
+                    <p className="text-xs text-ink-subtle">
+                      {vi ? 'Người đóng gói' : 'Packer'}
+                      {!plan.session?.assignedPackerId && !isPackagingStaff ? (
+                        <span className="ml-1.5 text-ink-muted">
+                          {vi ? '— chọn "Tự gán" hoặc một nhân viên cụ thể' : '— pick "Auto-assign" or a specific packer'}
+                        </span>
+                      ) : null}
+                    </p>
+                    {isPackagingStaff ? (
+                      <p className="-ml-2 mt-0.5 inline-flex max-w-full items-center gap-2 px-2 py-1 text-sm font-semibold text-ink">
+                        <span
+                          aria-hidden
+                          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/15 text-xs font-semibold text-primary"
+                        >
+                          {(plan.session?.assignedPackerName ?? '?').trim().charAt(0).toUpperCase() || '?'}
+                        </span>
+                        <span className="truncate">
+                          {plan.session?.assignedPackerName ?? (vi ? 'Chưa giao' : 'Unassigned')}
+                          {myUserId && plan.session?.assignedPackerId === myUserId ? (
+                            <span className="font-normal text-primary">{vi ? ' (bạn)' : ' (you)'}</span>
+                          ) : null}
+                        </span>
+                      </p>
+                    ) : (
+                    <DropdownMenu onOpenChange={(open) => { if (!open) setPackerQuery('') }}>
                       <DropdownMenuTrigger
                         disabled={actionBusy}
                         className="-ml-2 mt-0.5 inline-flex max-w-full items-center gap-2 rounded-lg px-2 py-1 text-sm font-semibold text-ink hover:bg-surface-alt focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50 data-[state=open]:bg-surface-alt"
@@ -1735,7 +1742,7 @@ export function PackagingWorkbench() {
                           <ChevronDown className="h-4 w-4 shrink-0 text-ink-muted" />
                         )}
                       </DropdownMenuTrigger>
-                      <DropdownMenuContent align="start" className="w-64 rounded-lg p-1.5">
+                      <DropdownMenuContent align="start" className="w-80 rounded-lg p-1.5">
                         <DropdownMenuItem
                           onSelect={() => void onAssign('auto')}
                           className="cursor-pointer gap-2.5 rounded-lg py-2"
@@ -1744,7 +1751,7 @@ export function PackagingWorkbench() {
                           <span className="flex flex-col">
                             <span className="font-medium">{vi ? 'Tự gán' : 'Auto-assign'}</span>
                             <span className="text-xs text-ink-muted">
-                              {vi ? 'Giao cho người ít việc nhất' : 'Least busy packer'}
+                              {vi ? 'Giao cho người đang giữ ít kế hoạch nhất' : 'Packer holding the fewest plans'}
                             </span>
                           </span>
                         </DropdownMenuItem>
@@ -1752,13 +1759,55 @@ export function PackagingWorkbench() {
                         <DropdownMenuLabel className="px-2 pt-1.5 pb-1 text-xs font-medium text-ink-muted">
                           {vi ? 'Nhân viên đóng gói' : 'Packing staff'}
                         </DropdownMenuLabel>
+                        {staff.length > PACKER_SEARCH_FROM ? (
+                          <div className="px-1.5 pb-1.5">
+                            <Input
+                              type="search"
+                              controlSize="sm"
+                              prefix={<Search aria-hidden />}
+                              value={packerQuery}
+                              onChange={(event) => setPackerQuery(event.target.value)}
+                              onKeyDown={(event) => event.stopPropagation()}
+                              placeholder={vi ? 'Tìm nhân viên…' : 'Find a packer…'}
+                              aria-label={vi ? 'Tìm nhân viên đóng gói' : 'Find a packer'}
+                            />
+                          </div>
+                        ) : null}
                         {staff.length === 0 ? (
                           <p className="px-2 py-1.5 text-xs text-ink-muted">
                             {vi ? 'Chưa có nhân viên đóng gói.' : 'No packing staff.'}
                           </p>
                         ) : null}
-                        {staff.map((person) => {
+                        {staff.length > 0 && matchedStaff.length === 0 ? (
+                          <p className="px-2 py-1.5 text-xs text-ink-muted">
+                            {vi ? 'Không có nhân viên khớp.' : 'No matching packer.'}
+                          </p>
+                        ) : null}
+                        <div className="max-h-72 overflow-y-auto">
+                        {matchedStaff.map((person) => {
                           const current = person.staffId === plan.session?.assignedPackerId
+                          const breakdown =
+                            !person.onLeave && person.workloadByStatus && person.activeWorkload > 0
+                              ? [
+                                  person.workloadByStatus.ready > 0
+                                    ? vi
+                                      ? `${String(person.workloadByStatus.ready)} chờ chấp nhận`
+                                      : `${String(person.workloadByStatus.ready)} pending`
+                                    : null,
+                                  person.workloadByStatus.approved > 0
+                                    ? vi
+                                      ? `${String(person.workloadByStatus.approved)} chờ đóng`
+                                      : `${String(person.workloadByStatus.approved)} to pack`
+                                    : null,
+                                  person.workloadByStatus.packing > 0
+                                    ? vi
+                                      ? `${String(person.workloadByStatus.packing)} đang đóng`
+                                      : `${String(person.workloadByStatus.packing)} packing`
+                                    : null,
+                                ]
+                                  .filter(Boolean)
+                                  .join(' · ')
+                              : ''
                           return (
                             <DropdownMenuItem
                               key={person.staffId}
@@ -1774,39 +1823,41 @@ export function PackagingWorkbench() {
                               >
                                 {person.fullName.trim().charAt(0).toUpperCase()}
                               </span>
-                              <span className={`min-w-0 flex-1 truncate ${person.onLeave ? 'text-ink-subtle' : ''}`}>
-                                {person.fullName}
+                              <span className="flex min-w-0 flex-1 flex-col">
+                                <span className={`truncate ${person.onLeave ? 'text-ink-subtle' : ''}`}>{person.fullName}</span>
+                                {breakdown ? <span className="truncate text-xs text-ink-subtle">{breakdown}</span> : null}
+                              </span>
+                              <span
+                                className="shrink-0 text-xs tabular-nums text-ink-muted"
+                                title={
+                                  vi
+                                    ? 'Số kế hoạch đóng gói đang mở đã giao cho người này, gồm cả các bước chờ chấp nhận, chờ đóng và đang đóng. Hàng đợi bên trái chỉ hiện một bước mỗi lần.'
+                                    : 'Open packing plans assigned to this person across all steps. The queue on the left shows one step at a time.'
+                                }
+                              >
+                                {person.onLeave
+                                  ? vi
+                                    ? 'nghỉ phép'
+                                    : 'on leave'
+                                  : person.activeWorkload === 0
+                                    ? vi
+                                      ? 'đang rảnh'
+                                      : 'free'
+                                    : vi
+                                      ? `${String(person.activeWorkload)} kế hoạch`
+                                      : `${String(person.activeWorkload)} plans`}
                               </span>
                               {current ? (
-                                <Check className="h-4 w-4 text-primary" aria-label={vi ? 'Đang giao' : 'Assigned'} />
-                              ) : (
-                                <span className="text-xs tabular-nums text-ink-muted">
-                                  {person.onLeave
-                                    ? vi
-                                      ? 'nghỉ phép'
-                                      : 'on leave'
-                                    : vi
-                                      ? `${String(person.activeWorkload)} việc`
-                                      : `${String(person.activeWorkload)} jobs`}
-                                </span>
-                              )}
+                                <Check className="h-4 w-4 shrink-0 text-primary" aria-label={vi ? 'Đang giao' : 'Assigned'} />
+                              ) : null}
                             </DropdownMenuItem>
                           )
                         })}
+                        </div>
                       </DropdownMenuContent>
                     </DropdownMenu>
+                    )}
                   </div>
-                  {isPackagingStaff && myUserId && plan.session?.assignedPackerId !== myUserId ? (
-                    <Button
-                      disabled={actionBusy}
-                      onClick={() => void onClaim()}
-                      variant="secondary"
-                      size="sm"
-                      className="shrink-0 text-xs text-primary"
-                    >
-                      {vi ? 'Giao cho tôi' : 'Assign to me'}
-                    </Button>
-                  ) : null}
                 </div>
               ) : null}
 
@@ -2461,8 +2512,20 @@ export function PackagingWorkbench() {
                     onToast={showToast}
                   />
                 ) : null}
-                {guideParcel?.guide && group && session?.role === UserRole.ADMIN ? (
-                  <GuideTraceButton groupId={group.id} parcelNo={guideParcel.parcelNo} vi={vi} />
+                {guideParcel && group ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <GuideFeedbackButton
+                      key={guideParcel.parcelNo}
+                      groupId={group.id}
+                      parcelNo={guideParcel.parcelNo}
+                      vi={vi}
+                      hasGuide={Boolean(guideParcel.guide)}
+                      boxRows={guideParcel.boxComparison?.rows}
+                    />
+                    {guideParcel.guide && session?.role === UserRole.ADMIN ? (
+                      <GuideTraceButton groupId={group.id} parcelNo={guideParcel.parcelNo} vi={vi} />
+                    ) : null}
+                  </div>
                 ) : null}
               </div>
             ) : null}
@@ -2590,7 +2653,7 @@ export function PackagingWorkbench() {
                   onChange={(next) => setParcelNo(Number(next))}
                   options={(plan?.parcels ?? []).map((parcel) => ({ value: String(parcel.parcelNo), label: `#${String(parcel.parcelNo)} ${parcel.box.code}` }))}
                 />
-          <Select
+          <Select searchable
                   label={vi ? 'Thùng trong danh mục' : 'Catalog box'}
                   placeholder={vi ? 'Chọn thùng' : 'Choose a box'}
                   value={boxCode}

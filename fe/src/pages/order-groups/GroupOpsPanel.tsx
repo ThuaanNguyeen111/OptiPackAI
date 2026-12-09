@@ -210,7 +210,7 @@ export function GroupOpsPanel({
 
         {canLink && !locked ? (
           <div className="mt-3 space-y-2 border-t border-line pt-3">
-            <Select
+            <Select searchable
               id="manual-link-target"
               controlSize="sm"
               label={vi ? 'Liên kết với nhóm khác cùng người nhận' : 'Link another group'}
@@ -262,7 +262,7 @@ export function GroupOpsPanel({
               value={mergeQuery}
               onChange={(event) => setMergeQuery(event.target.value)}
             />
-            <Select
+            <Select searchable
               controlSize="sm"
               aria-label={vi ? 'Nhóm nguồn' : 'Source group'}
               placeholder={vi ? 'Chọn nhóm nguồn…' : 'Choose source group…'}

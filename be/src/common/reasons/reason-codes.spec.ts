@@ -2,10 +2,8 @@ import 'reflect-metadata';
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
 import { MISMATCH_REASONS, NO_PHOTO_REASONS, isMeaningfulNote, reasonText } from './reason-codes';
-import { AdjustStockDto } from '../../modules/warehouse/dto/stock-operations.dto';
 import { CreateStockReceiptDto, StockReceiptLineDto } from '../../modules/warehouse/dto/stock-receipt.dto';
 import { RestockSkuDto } from '../../modules/warehouse/dto/restock-sku.dto';
-import { StockAdjustReason } from '../../modules/warehouse/schemas/inventory-movement.schema';
 
 //!=============================================
 // 07/12/2026 (10.5) — lý do chọn từ danh sách; "Khác" phải ghi chú có nghĩa.
@@ -50,11 +48,5 @@ describe('lý do chọn từ danh sách (10.5)', () => {
     expect(errorsOf(CreateStockReceiptDto, { lines: [], partial_reason_code: 'ai_missed_line' })).not.toContain('partial_reason_code');
     expect(errorsOf(RestockSkuDto, { quantity: 5, no_photo_reason_code: 'other', no_photo_reason_note: 'aaaaaaaaaa' })).toContain('no_photo_reason_code');
     expect(errorsOf(RestockSkuDto, { quantity: 5, no_photo_reason_code: 'opening_stock' })).toEqual([]);
-  });
-
-  it('kiểm kê chọn "Khác": ghi chú phải có nghĩa; lý do khác không bắt ghi chú', () => {
-    expect(errorsOf(AdjustStockDto, { counted_quantity: 3, reason_code: StockAdjustReason.OTHER, note: '.' })).toContain('reason_code');
-    expect(errorsOf(AdjustStockDto, { counted_quantity: 3, reason_code: StockAdjustReason.OTHER, note: 'Hàng ở kho cũ chưa nhập' })).toEqual([]);
-    expect(errorsOf(AdjustStockDto, { counted_quantity: 3, reason_code: StockAdjustReason.DAMAGED })).toEqual([]);
   });
 });

@@ -152,15 +152,17 @@ describe('WarehouseService — vòng đời K1', () => {
   });
   // 06/12/2026 — mỗi lúc chỉ 1 kho hoạt động.
   describe('chỉ 1 kho hoạt động (06/12/2026)', () => {
+    const hcm = { warehouse_name: 'Kho 1', province_code: '79', district_code: '778', address: '123 Nguyễn Thị Thập' };
     it('chưa có kho nào hoạt động → kho mới tạo ở trạng thái bật', async () => {
-      await service.createWarehouse({ warehouse_code: 'WH-01', warehouse_name: 'Kho 1', address: 'HCM' });
-      expect(warehouseModel.create).toHaveBeenCalledWith(expect.objectContaining({ warehouse_code: 'WH-01', is_active: true }));
+      await service.createWarehouse({ ...hcm, warehouse_code: 'WH-HCM-001' });
+      expect(warehouseModel.create).toHaveBeenCalledWith(expect.objectContaining({ warehouse_code: 'WH-HCM-001', is_active: true }));
     });
 
     it('đang có kho hoạt động → kho mới tạo ở trạng thái TẮT (vẫn cấu hình được)', async () => {
-      warehouseModel.exists.mockResolvedValue({ _id: new Types.ObjectId() });
-      await service.createWarehouse({ warehouse_code: 'WH-02', warehouse_name: 'Kho 2', address: 'HN' });
-      expect(warehouseModel.create).toHaveBeenCalledWith(expect.objectContaining({ warehouse_code: 'WH-02', is_active: false }));
+      // exists lần 1 = kiểm mã kho trùng (không trùng), lần 2 = có kho đang hoạt động
+      warehouseModel.exists.mockResolvedValueOnce(null).mockResolvedValueOnce({ _id: new Types.ObjectId() });
+      await service.createWarehouse({ ...hcm, warehouse_code: 'WH-HCM-002' });
+      expect(warehouseModel.create).toHaveBeenCalledWith(expect.objectContaining({ warehouse_code: 'WH-HCM-002', is_active: false }));
     });
 
     it('bật kho khi kho khác đang bật → 409 WH_ANOTHER_WAREHOUSE_ACTIVE, không ghi', async () => {
@@ -189,6 +191,58 @@ describe('WarehouseService — vòng đời K1', () => {
         fulfillment_status: { $nin: ['shipped', 'delivered', 'returning', 'returned', 'canceled'] },
       });
       expect(warehouseModel.updateOne).not.toHaveBeenCalled();
+    });
+  });
+
+  //!=============================================
+  // 09/12/2026 — tạo kho theo Tỉnh/TP → Quận/Huyện, mã WH-{viết tắt}-{số}.
+  //!=============================================
+  describe('tạo kho theo tỉnh/quận (09/12/2026)', () => {
+    const base = { warehouse_name: 'Kho Quận 7', province_code: '79', district_code: '778', address: '123 Nguyễn Thị Thập' };
+    const existingCodes = (codes: string[]): void => {
+      warehouseModel.find.mockReturnValue({ select: () => ({ lean: () => Promise.resolve(codes.map((warehouse_code) => ({ warehouse_code }))) }) });
+    };
+
+    it('không gửi mã, TP HCM chưa có kho → WH-HCM-001, địa chỉ ghép quận + tỉnh', async () => {
+      existingCodes([]);
+      await service.createWarehouse(base);
+      expect(warehouseModel.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          warehouse_code: 'WH-HCM-001',
+          address: '123 Nguyễn Thị Thập, Quận 7, Thành phố Hồ Chí Minh',
+          street_address: '123 Nguyễn Thị Thập',
+          province_code: '79',
+          district_code: '778',
+        }),
+      );
+    });
+
+    it('đã có WH-HCM-001, WH-HCM-003 → mã kế tiếp WH-HCM-004', async () => {
+      existingCodes(['WH-HCM-001', 'WH-HCM-003']);
+      await expect(service.previewWarehouseCode('79')).resolves.toEqual({ warehouseCode: 'WH-HCM-004', abbr: 'HCM' });
+    });
+
+    it('viết tắt trùng chữ cái đầu: Hà Nam (35) → WH-HNA-001, Quảng Ngãi (51) → WH-QNG-001', async () => {
+      existingCodes([]);
+      await expect(service.previewWarehouseCode('35')).resolves.toMatchObject({ warehouseCode: 'WH-HNA-001' });
+      await expect(service.previewWarehouseCode('51')).resolves.toMatchObject({ warehouseCode: 'WH-QNG-001' });
+    });
+
+    it('mã gửi lên đã có kho dùng → 409 WH_WAREHOUSE_CODE_IN_USE ngay, không tạo', async () => {
+      warehouseModel.exists.mockResolvedValueOnce({ _id: new Types.ObjectId() });
+      await expect(service.createWarehouse({ ...base, warehouse_code: 'WH-HCM-001' })).rejects.toMatchObject({ errorCode: WAREHOUSE_ERROR_CODES.WAREHOUSE_CODE_IN_USE });
+      expect(warehouseModel.create).not.toHaveBeenCalled();
+    });
+
+    it('mã gửi lên khác viết tắt tỉnh (WH-HN-001 cho TP HCM) → 400 WH_WAREHOUSE_CODE_PROVINCE_MISMATCH', async () => {
+      await expect(service.createWarehouse({ ...base, warehouse_code: 'WH-HN-001' })).rejects.toMatchObject({
+        errorCode: WAREHOUSE_ERROR_CODES.WAREHOUSE_CODE_PROVINCE_MISMATCH,
+      });
+    });
+
+    it('quận không thuộc tỉnh (Ba Đình 001 với TP HCM) / tỉnh không có → 400 WH_INVALID_LOCATION', async () => {
+      await expect(service.createWarehouse({ ...base, district_code: '001' })).rejects.toMatchObject({ errorCode: WAREHOUSE_ERROR_CODES.INVALID_LOCATION });
+      await expect(service.createWarehouse({ ...base, province_code: '99' })).rejects.toMatchObject({ errorCode: WAREHOUSE_ERROR_CODES.INVALID_LOCATION });
     });
   });
 });
