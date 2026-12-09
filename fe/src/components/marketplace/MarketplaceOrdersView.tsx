@@ -2,7 +2,6 @@ import { PageHeader } from '../ui/PageHeader'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  ChevronDown,
   ChevronRight,
   Layers,
   Package,
@@ -572,7 +571,6 @@ export function MarketplaceOrdersView({
                   })),
                 ]}
               />
-              <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-ink-subtle" />
             </div>
 
             <div className="relative">
@@ -588,7 +586,6 @@ export function MarketplaceOrdersView({
                       : ORDER_STATUS_LABELS[status][locale] })),
                 ]}
               />
-              <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-ink-subtle" />
             </div>
 
             <div

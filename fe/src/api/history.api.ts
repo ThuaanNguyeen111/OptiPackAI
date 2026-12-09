@@ -60,6 +60,8 @@ export type HistoryListResult = {
 
 export type HistoryQuery = {
   category?: string
+  /** Mã hành động trong sổ hoạt động (cách nhau dấu phẩy). */
+  action?: string
   from?: string
   to?: string
   before?: string
@@ -88,6 +90,7 @@ function pickString(...values: unknown[]): string {
 function toQuery(params: HistoryQuery): string {
   const qs = new URLSearchParams()
   if (params.category) qs.set('category', params.category)
+  if (params.action) qs.set('action', params.action)
   if (params.from) qs.set('from', params.from)
   if (params.to) qs.set('to', params.to)
   if (params.before) qs.set('before', params.before)

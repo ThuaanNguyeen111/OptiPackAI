@@ -34,6 +34,9 @@ export class HistoryQueryDto {
   @ApiPropertyOptional({ description: 'Id nhóm đơn' })
   @IsOptional() @IsMongoId() order_group_id?: string;
 
+  @ApiPropertyOptional({ description: 'Một hoặc nhiều mã hành động trong sổ hoạt động, cách nhau dấu phẩy (VD order_group.damage_reported,order_group.missing_reported). Có mã này thì chỉ trả các mốc đó.' })
+  @IsOptional() @Matches(/^[a-z_.]+(,[a-z_.]+)*$/) action?: string;
+
   @ApiPropertyOptional({ description: 'Mã đơn trên sàn (Lazada/AURELLE) → tra ra nhóm đơn' })
   @IsOptional() @IsString() @MaxLength(60) order_code?: string;
 }

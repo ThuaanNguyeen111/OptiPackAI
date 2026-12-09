@@ -3,6 +3,7 @@ import {
   BarChart3,
   Boxes,
   ClipboardList,
+  AlertTriangle,
   Clock,
   Container,
   Database,
@@ -79,6 +80,7 @@ const ADMIN_NAV: NavGroup[] = [
     items: [
       { to: '/app/admin/orders', labelVi: 'Đơn hàng', labelEn: 'Orders', icon: Package },
       ...orderGroups,
+      { to: '/app/admin/incidents', labelVi: 'Sự cố', labelEn: 'Incidents', icon: AlertTriangle },
       { to: '/app/admin/returns', labelVi: 'Trả hàng', labelEn: 'Returns', icon: PackageX },
     ],
   },
