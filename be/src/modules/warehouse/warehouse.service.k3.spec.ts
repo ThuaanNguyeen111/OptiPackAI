@@ -1,7 +1,6 @@
 import { Types } from 'mongoose';
 import { WarehouseService } from './warehouse.service';
 import { WAREHOUSE_ERROR_CODES } from './warehouse.errors';
-import { StockAdjustReason } from './schemas/inventory-movement.schema';
 
 //!=============================================
 // K3 (27/09/2026) — sổ cái, kiểm kê, chuyển ô, bỏ gán. Kiểm đúng quy tắc:
@@ -36,38 +35,6 @@ describe('WarehouseService — K3 sổ cái', () => {
   });
 
   const movement = (i = 0): Record<string, unknown> => (movementModel.create.mock.calls[i] as [[Record<string, unknown>]])[0][0];
-
-  describe('adjustStock (kiểm kê)', () => {
-    it('đếm được 11, hệ thống ghi 12 -> set 11, sổ cái delta -1 kèm lý do', async () => {
-      assignmentModel.findOne.mockResolvedValue(assignment(12));
-      assignmentModel.findOneAndUpdate.mockResolvedValue(assignment(11));
-
-      await service.adjustStock(warehouseId.toString(), assignmentId.toString(), { counted_quantity: 11, reason_code: StockAdjustReason.DAMAGED }, 'u1');
-
-      expect((assignmentModel.findOneAndUpdate.mock.calls[0] as [Record<string, unknown>])[0]).toMatchObject({ quantity_on_hand: 12 }); // chỉ ghi nếu tồn chưa đổi
-      expect(movement()).toMatchObject({ type: 'adjust', delta: -1, quantity_before: 12, quantity_after: 11, reason_code: 'damaged', actor_id: 'u1' });
-    });
-
-    it('kiểm kê khớp (chênh 0) VẪN ghi sổ — bằng chứng đã kiểm', async () => {
-      assignmentModel.findOne.mockResolvedValue(assignment(5));
-      assignmentModel.findOneAndUpdate.mockResolvedValue(assignment(5));
-      await service.adjustStock(warehouseId.toString(), assignmentId.toString(), { counted_quantity: 5, reason_code: StockAdjustReason.COUNT_CORRECTION }, 'u1');
-      expect(movement()).toMatchObject({ delta: 0 });
-    });
-
-    it('tồn vừa bị người khác đổi giữa chừng -> 409 WH_STOCK_CHANGED, không ghi sổ', async () => {
-      assignmentModel.findOne.mockResolvedValue(assignment(12));
-      assignmentModel.findOneAndUpdate.mockResolvedValue(null);
-      await expect(service.adjustStock(warehouseId.toString(), assignmentId.toString(), { counted_quantity: 11, reason_code: StockAdjustReason.LOST }, 'u1'))
-        .rejects.toMatchObject({ errorCode: WAREHOUSE_ERROR_CODES.STOCK_CHANGED });
-      expect(movementModel.create).not.toHaveBeenCalled();
-    });
-
-    it('"lý do khác" không ghi chú -> 400 WH_NOTE_REQUIRED', async () => {
-      await expect(service.adjustStock(warehouseId.toString(), assignmentId.toString(), { counted_quantity: 1, reason_code: StockAdjustReason.OTHER }, 'u1'))
-        .rejects.toMatchObject({ errorCode: WAREHOUSE_ERROR_CODES.NOTE_REQUIRED });
-    });
-  });
 
   describe('transferStock (chuyển ô)', () => {
     beforeEach(() => {

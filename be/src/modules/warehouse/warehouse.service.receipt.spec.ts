@@ -530,12 +530,6 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
       await expect(service.notifyDailyReceiptReview(new Date('2026-12-07T11:00:00Z'))).resolves.toBe(300);
       expect(notifyWh).toHaveBeenCalledTimes(1);
       expect(notifyWh).toHaveBeenCalledWith(expect.objectContaining({ title: 'Tổng hợp kho hôm nay: 300 việc nên xem lại' }));
-      // chiều 07/12 — kiểm kê tăng gộp vào tổng
-      movementModel.countDocuments.mockResolvedValue(8);
-      notifyWh.mockClear();
-      await expect(service.notifyDailyReceiptReview(new Date('2026-12-07T11:00:00Z'))).resolves.toBe(308);
-      expect(notifyWh).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('8 lần kiểm kê làm tồn tăng') as string }));
-      expect(movementModel.countDocuments).toHaveBeenCalledWith(expect.objectContaining({ type: 'adjust', delta: { $gt: 0 } }));
       // từ 00:00 giờ VN hôm nay
       expect((countDocuments.mock.calls[0] as [{ created_at: { $gte: Date } }])[0].created_at.$gte.toISOString()).toBe('2026-12-06T17:00:00.000Z');
     });

@@ -1,6 +1,6 @@
 import { BinSuggestionsQueryDto } from './dto/bin-suggestions-query.dto';
 import { PutawaySuggestionsQueryDto } from './dto/putaway-suggestions-query.dto';
-import { AdjustStockDto, MoveAssignmentDto, SetMinQuantityDto, TransferStockDto } from './dto/stock-operations.dto';
+import { MoveAssignmentDto, SetMinQuantityDto, TransferStockDto } from './dto/stock-operations.dto';
 import {
   Body,
   Controller,
@@ -857,31 +857,8 @@ export class WarehouseController {
     return rows.map((r) => ({ ...r, bin: toBinLocationResponse(r.bin) }));
   }
   // ===================================================================
-  // K3 (27/09/2026) — SỔ CÁI, KIỂM KÊ, CHUYỂN Ô, BỎ GÁN
+  // K3 (27/09/2026) — SỔ CÁI, CHUYỂN Ô, BỎ GÁN (09/12/2026 — bỏ kiểm kê)
   // ===================================================================
-
-  @Post('warehouses/:warehouseId/sku-bin-assignments/:assignmentId/adjust')
-  @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF)
-  @ApiOperation({
-    summary:
-      "Kiểm kê: nhập số đếm thực tế, hệ thống tự tính chênh lệch + ghi sổ cái (bắt buộc lý do).",
-  })
-  async adjustStock(
-    @Param('warehouseId') warehouseId: string,
-    @Param('assignmentId') assignmentId: string,
-    @Body() dto: AdjustStockDto,
-    @CurrentUser() user: AuthenticatedUser,
-  ): Promise<SkuBinAssignmentResponse> {
-    const adjusted = await this.warehouseService.adjustStock(
-      warehouseId,
-      assignmentId,
-      dto,
-      user.userId,
-      user.email, // 07/12/2026 (10.1) — "người làm" trong thông báo kiểm kê tăng
-    );
-    this.warehouseService.notifyStockIn('kiểm kê'); // 22/10/2026 — kiểm kê tăng có thể đủ hàng
-    return toAssignmentResponse(adjusted);
-  }
 
   @Post('warehouses/:warehouseId/sku-bin-assignments/:assignmentId/transfer')
   @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF)
