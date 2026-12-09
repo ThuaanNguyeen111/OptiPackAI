@@ -113,7 +113,7 @@ export type ProductMasterRow = {
   marketplaceStatus: string | null
   retired: boolean
   /** Các sàn cùng bán hàng này (BE gộp 1 dòng / hàng). Rỗng với BE cũ. */
-  platforms?: { id: string; platform: string }[]
+  platforms?: { id: string; platform: string; shopId?: string; sellerSku?: string }[]
   marketplaceDimension: ProductDimension | null
   profileConfirmedBy: string | null
   profileConfirmedAt: string | null
@@ -546,7 +546,9 @@ function mapProductMaster(raw: unknown): ProductMasterRow | null {
           const item = asRecord(entry)
           const platformId = pickString(item?.id)
           const platform = pickString(item?.platform)
-          return platformId && platform ? [{ id: platformId, platform }] : []
+          const shopId = pickString(item?.shopId, item?.shop_id) || undefined
+          const sellerSku = pickString(item?.sellerSku, item?.seller_sku) || undefined
+          return platformId && platform ? [{ id: platformId, platform, shopId, sellerSku }] : []
         })
       : [],
     marketplaceDimension: mapDimension(
