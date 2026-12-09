@@ -80,21 +80,38 @@ export function createStory(
     { node: stage.querySelector('.s-door-knob')!, quad: [0.88, 0.94, 222, 250] },
   ]
 
-  const draw = (): void => {
-    const { clientWidth: w, clientHeight: h } = stage
+  // Đọc kích thước sân khấu trong draw() (mỗi khung hình) ép trình duyệt tính lại layout cả cảnh SVG:
+  // chỉ đo lúc mở trang và khi ScrollTrigger refresh (nó tự refresh khi đổi cỡ cửa sổ).
+  let w = 0
+  let h = 0
+  const measure = (): void => {
+    w = stage.clientWidth
+    h = stage.clientHeight
+  }
+  measure()
+
+  // Ghi lại thuộc tính không đổi vẫn làm trình duyệt vẽ lại cả SVG, nên bỏ qua khi giá trị như cũ.
+  const written = new WeakMap<Element, string>()
+  const write = (node: Element, name: string, value: string): void => {
+    if (written.get(node) === value) return
+    written.set(node, value)
+    node.setAttribute(name, value)
+  }
+
+  function draw(): void {
     const wide = w >= 1024
     const scale = wide
       ? Math.min((w * 0.56) / cam.w, (h * 0.82) / cam.h)
       : Math.min((w * 0.94) / cam.w, (h * 0.5) / cam.h)
     const cx = w * (wide ? 0.71 : 0.5)
     const cy = h * (wide ? 0.48 : 0.31)
-    camera.setAttribute('transform', `translate(${cx} ${cy}) scale(${scale}) translate(${-cam.x} ${-cam.y})`)
+    write(camera, 'transform', `translate(${cx} ${cy}) scale(${scale}) translate(${-cam.x} ${-cam.y})`)
     for (const { side, nodes } of flaps) {
       const points = flapPoints(side, pose[side])
-      nodes.forEach((node) => node.setAttribute('points', points))
+      nodes.forEach((node) => write(node, 'points', points))
     }
-    tape.setAttribute('points', tapePoints(pose.tape))
-    for (const { node, quad } of door) node.setAttribute('points', doorQuad(pose.door, ...quad))
+    write(tape, 'points', tapePoints(pose.tape))
+    for (const { node, quad } of door) write(node, 'points', doorQuad(pose.door, ...quad))
   }
 
   /* ——— Trạng thái lúc mở trang ——— */
@@ -220,6 +237,8 @@ export function createStory(
   tl.set($('.s-flaps-closing'), { opacity: 1 }, 12.6)
   tl.to(pose, { left: 0, right: 0, duration: 0.5 }, 12.85)
   tl.to(pose, { back: 0, front: 0, duration: 0.5 }, 13.2)
+  // Nắp đã đóng kín: các món bị che hết nhưng vẫn tốn GPU vẽ lại mỗi khung (gần nửa thời gian khung), nên ẩn hẳn.
+  tl.set($(ITEMS.map((item) => `.s-item-${item.id}`).join(',')), { visibility: 'hidden' }, 13.7)
   tl.to(pose, { tape: 2, duration: 0.5 }, 13.75)
   tl.fromTo(
     $('.s-label'),
@@ -298,6 +317,7 @@ export function createStory(
     onUpdate: (self) => follow(self.progress),
     onRefresh: (self) => {
       follow(self.progress)
+      measure()
       draw()
     },
   })
