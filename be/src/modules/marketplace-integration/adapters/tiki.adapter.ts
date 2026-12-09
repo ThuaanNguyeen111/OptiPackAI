@@ -7,10 +7,13 @@ import {
   OAuthTokenResult,
 } from '../interfaces/marketplace-adapter.interface';
 import { envOrDefault } from '../../../common/utils/env.util';
+import type { LazadaProductRaw } from './lazada-protocol.client';
 import type {
   TikiDropshipLabelsRaw,
   TikiOrderListRaw,
   TikiOrderRaw,
+  TikiProductListRaw,
+  TikiProductRaw,
   TikiPullResult,
   TikiQueueRaw,
   TikiSellerInventoriesRaw,
@@ -28,6 +31,18 @@ export class TikiApiError extends Error {
   ) {
     super(message);
   }
+}
+
+/** 09/12/2026 — sản phẩm Tiki → dạng chung của đồng bộ catalog (1 sản phẩm Tiki = 1 SKU). */
+function toCatalogProduct(p: TikiProductRaw): LazadaProductRaw {
+  const own = p.original_sku?.trim();
+  const sellerSku = own !== undefined && own !== '' ? own : p.sku; // chuỗi rỗng / toàn dấu cách cũng lấy SKU Tiki
+  const status = p.active === 1 ? 'active' : p.active === 0 ? 'inactive' : undefined;
+  return {
+    item_id: String(p.product_id),
+    skus: [{ SellerSku: sellerSku, ShopSku: p.sku, ...(status && { Status: status }) }],
+    attributes: { name: p.name ?? undefined },
+  };
 }
 
 /** Refresh token "giả" lưu vào marketplace_shops (cột bắt buộc) — app Inhouse KHÔNG có refresh token. */
@@ -146,6 +161,48 @@ export class TikiAdapter implements MarketplaceAdapter {
 
   getSellerInventories(accessToken: string, tikiWarehouseCodes: string[]): Promise<TikiSellerInventoriesRaw> {
     return this.call<TikiSellerInventoriesRaw>(accessToken, 'GET', '/v2/seller-inventories', { tiki_warehouse_codes: tikiWarehouseCodes.join(',') });
+  }
+
+  // ---------------------------------------------------------------- sản phẩm (catalog)
+
+  /**
+   * 09/12/2026 — ĐỒNG BỘ CATALOG Tiki (trước chỉ có đơn → SKU Tiki không vào hồ sơ sản phẩm, màn nối SKU
+   * không có dòng Tiki). Gọi GET /v2.1/products (doc "Get latest products"), đổi sang dạng chung
+   * `LazadaProductRaw` mà ProductMasterService.upsertProducts đang dùng (mỗi sản phẩm Tiki là 1 biến thể,
+   * nên 1 sản phẩm = 1 SKU).
+   * - SellerSku = `original_sku` (mã nhà bán, trùng mã nội bộ thì tự nối); thiếu thì SKU Tiki — giống mapper đơn.
+   * - LUÔN lấy toàn bộ (bỏ `updatedAfter`): doc không nói định dạng ngày của `updated_from_date`, catalog shop nhỏ.
+   * - `offset/limit` của OptiPack đổi sang `page/limit` của Tiki; doc không nói số dòng tối đa/trang — Tiki trả
+   *   `per_page` nhỏ hơn số xin thì tự lấy thêm trang cho đủ, để vòng lặp phía trên không dừng sớm.
+   */
+  async listProductsPage(
+    accessToken: string,
+    params: { updatedAfter: Date | null; offset: number; limit: number },
+  ): Promise<{ products: LazadaProductRaw[]; total: number }> {
+    const wanted = Math.max(1, params.limit);
+    const first = await this.getProductPage(accessToken, Math.floor(params.offset / wanted) + 1, wanted);
+    const perPage = first.paging.per_page > 0 ? first.paging.per_page : wanted;
+    let rows: TikiProductRaw[];
+    if (perPage === wanted) {
+      rows = first.data;
+    } else {
+      // Tiki giới hạn số dòng/trang thấp hơn → đọc lại theo đúng cỡ trang của Tiki cho khoảng [offset, offset + limit).
+      rows = [];
+      let page = Math.floor(params.offset / perPage) + 1;
+      const skip = params.offset % perPage;
+      for (;;) {
+        const res = page === first.paging.current_page && perPage === first.paging.per_page ? first : await this.getProductPage(accessToken, page, perPage);
+        rows.push(...res.data);
+        if (rows.length - skip >= wanted || res.data.length < perPage || page >= res.paging.last_page) break;
+        page += 1;
+      }
+      rows = rows.slice(skip, skip + wanted);
+    }
+    return { products: rows.filter((p) => p.type !== 'configurable').map(toCatalogProduct), total: first.paging.total };
+  }
+
+  private getProductPage(accessToken: string, page: number, limit: number): Promise<TikiProductListRaw> {
+    return this.call<TikiProductListRaw>(accessToken, 'GET', '/v2.1/products', { page: String(page), limit: String(limit) });
   }
 
   // ---------------------------------------------------------------- đơn

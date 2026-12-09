@@ -180,7 +180,9 @@ export class ProductMasterController {
   ): Promise<{ results: CatalogSyncShopOutcome[] }> {
     const options = { full: full === 'true' };
     if (shopId) {
-      const target = isStorefrontPlatform(platform) ? (platform as MarketplacePlatform) : MarketplacePlatform.LAZADA;
+      // 09/12/2026 — thêm Tiki (platform=tiki&shop_id=365980); sàn khác / bỏ trống → Lazada như cũ.
+      const target =
+        isStorefrontPlatform(platform) || platform === MarketplacePlatform.TIKI ? (platform as MarketplacePlatform) : MarketplacePlatform.LAZADA;
       return {
         results: [{ ok: true, ...(await this.productMasterService.syncCatalogForShop(target, shopId, options)) }],
       };

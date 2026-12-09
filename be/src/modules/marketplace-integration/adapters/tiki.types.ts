@@ -100,6 +100,29 @@ export interface TikiOrderListRaw {
   paging: TikiPaging;
 }
 
+/**
+ * 09/12/2026 — GET /integration/v2.1/products (doc open.tiki.vn "Get latest products v2.1": sản phẩm ĐÃ DUYỆT,
+ * mới tạo trước). CHƯA gọi thử thật — field theo ví dụ trong doc; chỉ khai field OptiPack dùng.
+ * `original_sku` = mã nhà bán tự đặt (cùng ý nghĩa `seller_product_code` trên đơn) → là SKU OptiPack.
+ */
+export interface TikiProductRaw {
+  product_id: number;
+  /** SKU do Tiki cấp. */
+  sku: string;
+  original_sku?: string | null;
+  name?: string | null;
+  /** VD `simple` (doc). Sản phẩm cha nhiều biến thể (`configurable`) không có hàng → bỏ qua. */
+  type?: string | null;
+  entity_type?: string | null;
+  /** Doc list v2.1 không có trong ví dụ, doc chi tiết có: 1 = đang bán, 0 = ẩn. */
+  active?: number | null;
+}
+
+export interface TikiProductListRaw {
+  data: TikiProductRaw[];
+  paging: TikiPaging;
+}
+
 /** Event queue (v1). Sự kiện đơn: payload `{ order_code, status }`. */
 export interface TikiEventRaw {
   id: string;
