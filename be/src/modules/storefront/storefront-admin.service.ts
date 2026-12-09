@@ -42,6 +42,22 @@ export function normalizeSizeLabel(raw: string | null | undefined): string | nul
   return cleaned.length > 0 ? cleaned : null;
 }
 
+/**
+ * Ảnh sản phẩm hợp lệ: ảnh mẫu `/kaira-assets/images/...`, ảnh tải lên `/storefront/images/<id>`, hoặc link http(s).
+ * 10/12/2026 — thêm `/storefront/images/<id>`: từ AOFP-374 (01/12) website lưu link ảnh TƯƠNG ĐỐI (và script
+ * migrate-storefront-image-urls đổi link cũ sang tương đối) nhưng chỗ kiểm tra này chưa nhận → mọi sản phẩm có ảnh
+ * tải lên bấm "Lưu sản phẩm" đều 400 "Ảnh sản phẩm phải là đường dẫn ảnh hợp lệ".
+ */
+export function isAllowedProductImageUrl(url: string): boolean {
+  if (/^\/kaira-assets\/images\/[a-zA-Z0-9_.-]+$/.test(url)) return true;
+  if (/^\/storefront\/images\/[a-f0-9]{24}$/.test(url)) return true;
+  try {
+    return ['http:', 'https:'].includes(new URL(url).protocol);
+  } catch {
+    return false;
+  }
+}
+
 @Injectable()
 export class StorefrontAdminService {
   constructor(
@@ -96,10 +112,7 @@ export class StorefrontAdminService {
   private validate(dto: SaveAdminProductDto): void {
     if (!dto.name.trim()) throw new BadRequestException('Tên sản phẩm không được để trống');
     const images = [dto.thumbnailUrl, ...dto.galleryImages];
-    if (images.some((url) => {
-      if (/^\/kaira-assets\/images\/[a-zA-Z0-9_.-]+$/.test(url)) return false;
-      try { return !['http:', 'https:'].includes(new URL(url).protocol); } catch { return true; }
-    })) throw new BadRequestException('Ảnh sản phẩm phải là đường dẫn ảnh hợp lệ');
+    if (images.some((url) => !isAllowedProductImageUrl(url))) throw new BadRequestException('Ảnh sản phẩm phải là đường dẫn ảnh hợp lệ');
     const ids = dto.variants.flatMap((variant) => variant.id ? [variant.id] : []);
     if (new Set(ids).size !== ids.length) throw new BadRequestException('Biến thể bị lặp');
   }
