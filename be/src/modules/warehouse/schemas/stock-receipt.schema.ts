@@ -26,7 +26,8 @@ export const StockReceiptLineSchema = SchemaFactory.createForClass(StockReceiptL
  * ===================================================================
  * stock_receipts — PHIẾU NHẬP KHO (1 phiếu = 1 lô hàng, nhiều SKU) — 15/10/2026
  * ===================================================================
- * Append-only: không có route sửa/xoá phiếu. Nhập sai thì kiểm kê điều chỉnh.
+ * Không có route sửa/xoá phiếu. 09/12/2026: bỏ kiểm kê; phiếu nhập sai thì Admin / Store Owner HUỶ phiếu
+ * (status = cancelled, trừ đúng lô của phiếu — chỉ khi chưa xuất cái nào) rồi nhân viên lập lại.
  * Mỗi dòng sinh 1 lô (`stock_lots`) cùng `lot_code` + `received_at` của phiếu.
  * ===================================================================
  */
@@ -73,6 +74,17 @@ export class StockReceipt {
   @Prop({ type: Boolean, default: false }) document_no_mismatch!: boolean;
   // Mã các ô bị xếp vượt sức chứa (hàng mềm, đã xác nhận force, tối đa +30%).
   @Prop({ type: [String], default: [] }) over_capacity_bins!: string[];
+  // 09/12/2026 — xử lý phiếu "Chưa xác minh ảnh": Duyệt (reviewed_at) / Yêu cầu chụp lại / Huỷ phiếu.
+  @Prop({ type: String, enum: ['active', 'cancelled'], default: 'active' }) status!: 'active' | 'cancelled';
+  @Prop({ type: Date, default: null }) cancelled_at!: Date | null;
+  @Prop({ type: String, default: null }) cancelled_by!: string | null;
+  @Prop({ type: String, default: null }) cancel_reason!: string | null;
+  @Prop({ type: Date, default: null }) retake_requested_at!: Date | null;
+  @Prop({ type: String, default: null }) retake_requested_by!: string | null;
+  @Prop({ type: String, default: null }) retake_note!: string | null;
+  @Prop({ type: Date, default: null }) retake_submitted_at!: Date | null;
+  /** Ảnh phiếu cũ đã bị thay khi nhân viên chụp lại (giữ làm lịch sử). */
+  @Prop({ type: [String], default: [] }) previous_photo_urls!: string[];
   created_at?: Date;
 }
 

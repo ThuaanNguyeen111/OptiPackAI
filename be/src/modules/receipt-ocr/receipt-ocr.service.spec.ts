@@ -58,6 +58,20 @@ describe('ReceiptOcrService.scan', () => {
     expect(attemptCreate).toHaveBeenCalledWith(expect.objectContaining({ photo_urls: [photo], created_by: 'lan', error_code: E.OCR_UNAVAILABLE }));
   });
 
+  it('09/12/2026 — AI phân loại ảnh: is_delivery_slip=false (VD ảnh selfie) → 422 NOT_A_SLIP, KHÔNG ghi lần thử (không lưu phiếu bằng ảnh đó được)', async () => {
+    const attemptCreate = jest.fn();
+    const config = { getProvider: jest.fn(() => Promise.resolve(provider)), getVisionModel: jest.fn(() => Promise.resolve('vision-model')) };
+    const service = new ReceiptOcrService(config as never, { create: jest.fn() } as never, undefined, undefined, undefined, { create: attemptCreate } as never);
+    post.mockResolvedValue(reply({ is_delivery_slip: false, supplier: '', document_date: '', document_no: '', lines: [] }));
+    await expect(service.scan([photo], 'lan')).rejects.toMatchObject({ errorCode: E.NOT_A_SLIP, status: 422 });
+    expect(attemptCreate).not.toHaveBeenCalled();
+  });
+
+  it('09/12/2026 — is_delivery_slip=true nhưng đọc được 0 dòng / không có NCC → vẫn là phiếu, trả scan rỗng để nhân viên nhập tay', async () => {
+    post.mockResolvedValue(reply({ is_delivery_slip: true, supplier: '', document_date: '', document_no: '', lines: [] }));
+    await expect(make().scan([photo], 'u1')).resolves.toMatchObject({ supplier: null, lines: [] });
+  });
+
   it('ảnh không phải phiếu → 422 WH_RECEIPT_OCR_NOT_A_SLIP', async () => {
     const line = { text: 'Áo thun', code: '', quantity: 5, unit: '' };
     post.mockResolvedValue(reply({ supplier: 'Xưởng A', document_date: '2026-11-10', lines: [] }));

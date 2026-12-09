@@ -1,6 +1,6 @@
 import { BinSuggestionsQueryDto } from './dto/bin-suggestions-query.dto';
 import { PutawaySuggestionsQueryDto } from './dto/putaway-suggestions-query.dto';
-import { AdjustStockDto, MoveAssignmentDto, SetMinQuantityDto, TransferStockDto } from './dto/stock-operations.dto';
+import { MoveAssignmentDto, SetMinQuantityDto, TransferStockDto } from './dto/stock-operations.dto';
 import {
   Body,
   Controller,
@@ -15,7 +15,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { Types } from 'mongoose';
-import { WarehouseService, PickingListItem, PurgeResult, type BinWithOccupancy, type PutawaySuggestion, type ReplenishmentSuggestion } from './warehouse.service';
+import { WarehouseService, PickingListItem, PurgeResult, type BinWithOccupancy, type PutawaySuggestion, type ReplenishmentSuggestion, type ReplenishmentResult, type ReserveStockRow } from './warehouse.service';
 import { ListBinLocationsQueryDto } from './dto/list-bin-locations-query.dto';
 import { CreateWarehouseDto } from './dto/create-warehouse.dto';
 import { CreateZoneDto } from './dto/create-zone.dto';
@@ -37,6 +37,7 @@ import { BinLocationDocument } from './schemas/bin-location.schema';
 import { SkuBinAssignmentDocument } from './schemas/sku-bin-assignment.schema';
 import { AppException } from '../../common/exceptions/app-exception';
 import { WAREHOUSE_ERROR_CODES } from './warehouse.errors';
+import { findProvince, listProvinces, type VnDistrict } from './vn-admin-units';
 import { CreateStockReceiptDto, ListStockLotsQueryDto, ListStockReceiptsQueryDto } from './dto/stock-receipt.dto';
 import type { OcrStatus } from '../receipt-ocr/schemas/receipt-ocr-scan.schema';
 import { StockLotDocument } from './schemas/stock-lot.schema';
@@ -44,6 +45,7 @@ import { StockReceiptDocument } from './schemas/stock-receipt.schema';
 import { Features } from '../role-permissions/feature-scope';
 import { BACKDATE_REASONS, NO_PHOTO_REASONS, reasonText } from '../../common/reasons/reason-codes';
 import { ReviewReceiptsDto } from './dto/review-receipts.dto';
+import { CancelReceiptDto, RequestReceiptRetakeDto, ResubmitReceiptPhotosDto } from './dto/receipt-actions.dto';
 
 // 15/10/2026 — lô hàng + phiếu nhập (FIFO theo ngày nhập kho).
 interface StockLotResponse {
@@ -126,6 +128,15 @@ interface StockReceiptResponse {
   /** 07/12/2026 (10.4) — Store Owner / Admin đã bấm "Đã kiểm" (null = chưa). */
   reviewedAt: Date | null;
   reviewedBy: string | null;
+  /** 09/12/2026 — phiếu đã huỷ (tồn của phiếu đã trừ) / yêu cầu chụp lại ảnh. Phiếu cũ: active, null. */
+  status: 'active' | 'cancelled';
+  cancelledAt: Date | null;
+  cancelledBy: string | null;
+  cancelReason: string | null;
+  retakeRequestedAt: Date | null;
+  retakeNote: string | null;
+  retakeSubmittedAt: Date | null;
+  previousPhotoUrls: string[];
   /** Mã cảnh báo để FE hiện sau khi lưu: DOCUMENT_NO_MISSING | DOCUMENT_NO_MISMATCH | OVER_CAPACITY | AI_UNVERIFIED. */
   warnings: string[];
 }
@@ -135,6 +146,7 @@ function receiptWarnings(doc: StockReceiptDocument): string[] {
   if (doc.document_no_mismatch) warnings.push('DOCUMENT_NO_MISMATCH');
   if (doc.over_capacity_bins.length > 0) warnings.push('OVER_CAPACITY');
   if (doc.ai_unverified) warnings.push('AI_UNVERIFIED'); // 07/12/2026 (10.4)
+  if (doc.retake_requested_at) warnings.push('RETAKE_REQUESTED'); // 09/12/2026
   return warnings;
 }
 function toReceiptResponse(doc: StockReceiptDocument): StockReceiptResponse {
@@ -198,6 +210,14 @@ function toReceiptResponse(doc: StockReceiptDocument): StockReceiptResponse {
     documentNoMismatchReason: doc.document_no_mismatch_reason,
     reviewedAt: doc.reviewed_at,
     reviewedBy: doc.reviewed_by,
+    status: doc.status,
+    cancelledAt: doc.cancelled_at,
+    cancelledBy: doc.cancelled_by,
+    cancelReason: doc.cancel_reason,
+    retakeRequestedAt: doc.retake_requested_at,
+    retakeNote: doc.retake_note,
+    retakeSubmittedAt: doc.retake_submitted_at,
+    previousPhotoUrls: doc.previous_photo_urls,
     warnings: receiptWarnings(doc),
   };
 }
@@ -216,6 +236,10 @@ interface WarehouseResponse {
   warehouseName: string;
   address: string;
   isActive: boolean;
+  /** 09/12/2026 — mã GSO tỉnh/quận + phần số nhà/đường; kho tạo trước đó = null. */
+  provinceCode: string | null;
+  districtCode: string | null;
+  streetAddress: string | null;
 }
 function toWarehouseResponse(doc: WarehouseDocument): WarehouseResponse {
   return {
@@ -224,6 +248,9 @@ function toWarehouseResponse(doc: WarehouseDocument): WarehouseResponse {
     warehouseName: doc.warehouse_name,
     address: doc.address,
     isActive: doc.is_active,
+    provinceCode: doc.province_code ?? null,
+    districtCode: doc.district_code ?? null,
+    streetAddress: doc.street_address ?? null,
   };
 }
 
@@ -371,12 +398,44 @@ export class WarehouseController {
 
   @Post('warehouses')
   @Roles(UserRole.ADMIN)
-  @ApiOperation({ summary: "Tạo kho mới.", description: "06/12/2026 — mỗi lúc chỉ 1 kho hoạt động: đang có kho hoạt động thì kho mới tạo ở trạng thái tắt (`isActive: false`), vẫn cấu hình khu/ô được." })
+  @ApiOperation({
+    summary: "Tạo kho mới.",
+    description:
+      "06/12/2026 — mỗi lúc chỉ 1 kho hoạt động: đang có kho hoạt động thì kho mới tạo ở trạng thái tắt (`isActive: false`), vẫn cấu hình khu/ô được. 09/12/2026 — bắt buộc province_code + district_code (GET warehouse-locations/...), address = số nhà/đường; mã kho WH-{viết tắt}-{số} BE tự sinh.",
+  })
   async createWarehouse(
     @Body() dto: CreateWarehouseDto,
   ): Promise<WarehouseResponse> {
     const doc = await this.warehouseService.createWarehouse(dto);
     return toWarehouseResponse(doc);
+  }
+
+  @Get('warehouse-locations/provinces')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({ summary: '09/12/2026 — 63 tỉnh/thành (kiểu cũ) cho dropdown tạo kho.', description: 'Mỗi dòng: code (GSO), name, fullName, abbr (viết tắt trong mã kho).' })
+  provinces(): ReturnType<typeof listProvinces> {
+    return listProvinces();
+  }
+
+  @Get('warehouse-locations/provinces/:provinceCode/districts')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({ summary: '09/12/2026 — quận/huyện của 1 tỉnh (dropdown thứ 2).' })
+  districts(@Param('provinceCode') provinceCode: string): VnDistrict[] {
+    const province = findProvince(provinceCode);
+    if (!province) {
+      throw new AppException(WAREHOUSE_ERROR_CODES.INVALID_LOCATION, `Không có tỉnh/thành phố mã "${provinceCode}".`, HttpStatus.BAD_REQUEST, { provinceCode });
+    }
+    return province.districts;
+  }
+
+  @Get('warehouse-locations/next-code')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({
+    summary: '09/12/2026 — mã kho sẽ được cấp khi chọn tỉnh (VD WH-HCM-001).',
+    description: 'Chỉ để hiển thị trên form; tạo kho không gửi mã thì BE tự sinh lại. Gửi mã này mà kho khác vừa lấy → 409 WH_WAREHOUSE_CODE_IN_USE.',
+  })
+  async nextWarehouseCode(@Query('province_code') provinceCode: string): Promise<{ warehouseCode: string; abbr: string }> {
+    return this.warehouseService.previewWarehouseCode(provinceCode);
   }
 
   @Get('warehouses')
@@ -857,31 +916,8 @@ export class WarehouseController {
     return rows.map((r) => ({ ...r, bin: toBinLocationResponse(r.bin) }));
   }
   // ===================================================================
-  // K3 (27/09/2026) — SỔ CÁI, KIỂM KÊ, CHUYỂN Ô, BỎ GÁN
+  // K3 (27/09/2026) — SỔ CÁI, CHUYỂN Ô, BỎ GÁN (09/12/2026 — bỏ kiểm kê)
   // ===================================================================
-
-  @Post('warehouses/:warehouseId/sku-bin-assignments/:assignmentId/adjust')
-  @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF)
-  @ApiOperation({
-    summary:
-      "Kiểm kê: nhập số đếm thực tế, hệ thống tự tính chênh lệch + ghi sổ cái (bắt buộc lý do).",
-  })
-  async adjustStock(
-    @Param('warehouseId') warehouseId: string,
-    @Param('assignmentId') assignmentId: string,
-    @Body() dto: AdjustStockDto,
-    @CurrentUser() user: AuthenticatedUser,
-  ): Promise<SkuBinAssignmentResponse> {
-    const adjusted = await this.warehouseService.adjustStock(
-      warehouseId,
-      assignmentId,
-      dto,
-      user.userId,
-      user.email, // 07/12/2026 (10.1) — "người làm" trong thông báo kiểm kê tăng
-    );
-    this.warehouseService.notifyStockIn('kiểm kê'); // 22/10/2026 — kiểm kê tăng có thể đủ hàng
-    return toAssignmentResponse(adjusted);
-  }
 
   @Post('warehouses/:warehouseId/sku-bin-assignments/:assignmentId/transfer')
   @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF)
@@ -945,6 +981,34 @@ export class WarehouseController {
   async replenishmentSuggestions(@Param('warehouseId') warehouseId: string): Promise<ReplenishmentSuggestion[]> {
     this.assertObjectId(warehouseId, 'warehouseId');
     return this.warehouseService.replenishmentSuggestions(warehouseId);
+  }
+
+  @Post('warehouses/:warehouseId/replenishment/:assignmentId/confirm')
+  @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF)
+  @ApiOperation({
+    summary: '09/12/2026 — Bấm "Bổ sung": chuyển từ khu dự trữ lên đầy ô lấy hàng.',
+    description:
+      'assignmentId = dòng tồn ở ô lấy hàng (replenishment-suggestions[].assignmentId). Chuyển trên sổ từ ô dự trữ cùng mã (lô cũ nhất trước) tới đầy sức chứa. 409 WH_NOTHING_TO_REPLENISH khi ô chưa dưới ngưỡng hoặc dự trữ đã hết mã này.',
+  })
+  async confirmReplenishment(
+    @Param('warehouseId') warehouseId: string,
+    @Param('assignmentId') assignmentId: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<ReplenishmentResult> {
+    this.assertObjectId(warehouseId, 'warehouseId');
+    this.assertObjectId(assignmentId, 'assignmentId');
+    return this.warehouseService.confirmReplenishment(warehouseId, assignmentId, user.userId);
+  }
+
+  @Get('warehouses/:warehouseId/reserve-stock')
+  @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF, UserRole.STORE_OWNER)
+  @ApiOperation({
+    summary: '09/12/2026 — Bảng khu dự trữ: mỗi mã 1 dòng (ô dự trữ, tồn, tối đa 500, còn chỗ, trạng thái).',
+    description: 'status: out = hết, low = sắp hết (< 5), full = đầy 500, ok = còn hàng. Kho chưa có khu dự trữ → [].',
+  })
+  async reserveStock(@Param('warehouseId') warehouseId: string): Promise<ReserveStockRow[]> {
+    this.assertObjectId(warehouseId, 'warehouseId');
+    return this.warehouseService.reserveStock(warehouseId);
   }
 
   @Delete('warehouses/:warehouseId/sku-bin-assignments/:assignmentId')
@@ -1057,6 +1121,75 @@ export class WarehouseController {
   ): Promise<StockReceiptResponse> {
     this.assertObjectId(warehouseId, 'warehouseId');
     return toReceiptResponse(await this.warehouseService.getReceipt(warehouseId, receiptId));
+  }
+
+  // ===================================================================
+  // 09/12/2026 — XỬ LÝ PHIẾU "CHƯA XÁC MINH ẢNH": Duyệt / Yêu cầu chụp lại ảnh / Huỷ phiếu
+  // ===================================================================
+
+  @Get('warehouses/:warehouseId/receipts/:receiptId/actions')
+  @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF, UserRole.STORE_OWNER)
+  @ApiOperation({
+    summary: '09/12/2026 — Nút nào hiện cho phiếu này (Duyệt / Yêu cầu chụp lại / Huỷ).',
+    description: '`canCancel` = false khi đã có sản phẩm của phiếu rời ô (`unitsOut` > 0: lấy hàng, chuyển ô, xuất) — VD nhập 500 đã bán 10 → chỉ Duyệt / Yêu cầu chụp lại.',
+  })
+  async receiptActions(@Param('warehouseId') warehouseId: string, @Param('receiptId') receiptId: string): Promise<Awaited<ReturnType<WarehouseService['receiptActions']>>> {
+    this.assertObjectId(warehouseId, 'warehouseId');
+    return this.warehouseService.receiptActions(warehouseId, receiptId);
+  }
+
+  @Post('warehouses/:warehouseId/receipts/:receiptId/approve')
+  @Roles(UserRole.ADMIN, UserRole.STORE_OWNER)
+  @ApiOperation({ summary: '09/12/2026 — Duyệt phiếu: bỏ cờ cần xem lại (Chưa xác minh ảnh / chờ ảnh mới).' })
+  async approveReceipt(@Param('warehouseId') warehouseId: string, @Param('receiptId') receiptId: string, @CurrentUser() user: AuthenticatedUser): Promise<StockReceiptResponse> {
+    this.assertObjectId(warehouseId, 'warehouseId');
+    return toReceiptResponse(await this.warehouseService.approveReceipt(warehouseId, receiptId, user.userId));
+  }
+
+  @Post('warehouses/:warehouseId/receipts/:receiptId/request-retake')
+  @Roles(UserRole.ADMIN, UserRole.STORE_OWNER)
+  @ApiOperation({ summary: '09/12/2026 — Yêu cầu nhân viên lập phiếu chụp lại ảnh (tồn không đổi, phiếu vẫn cần duyệt).' })
+  async requestReceiptRetake(
+    @Param('warehouseId') warehouseId: string,
+    @Param('receiptId') receiptId: string,
+    @Body() dto: RequestReceiptRetakeDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<StockReceiptResponse> {
+    this.assertObjectId(warehouseId, 'warehouseId');
+    return toReceiptResponse(await this.warehouseService.requestReceiptRetake(warehouseId, receiptId, dto.note, user.userId));
+  }
+
+  @Post('warehouses/:warehouseId/receipts/:receiptId/photos')
+  @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF)
+  @ApiOperation({
+    summary: '09/12/2026 — Gửi ảnh phiếu mới cho phiếu đã bị yêu cầu chụp lại.',
+    description: 'Chưa ai yêu cầu → 409 WH_RECEIPT_RETAKE_NOT_REQUESTED. Ảnh cũ chuyển sang previousPhotoUrls; phiếu vẫn cần Admin / Store Owner duyệt.',
+  })
+  async resubmitReceiptPhotos(
+    @Param('warehouseId') warehouseId: string,
+    @Param('receiptId') receiptId: string,
+    @Body() dto: ResubmitReceiptPhotosDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<StockReceiptResponse> {
+    this.assertObjectId(warehouseId, 'warehouseId');
+    return toReceiptResponse(await this.warehouseService.resubmitReceiptPhotos(warehouseId, receiptId, dto.document_photo_urls, user.userId));
+  }
+
+  @Post('warehouses/:warehouseId/receipts/:receiptId/cancel')
+  @Roles(UserRole.ADMIN, UserRole.STORE_OWNER)
+  @ApiOperation({
+    summary: '09/12/2026 — Huỷ phiếu nhập (bắt buộc lý do): trừ đúng lô của phiếu, báo nhân viên lập lại phiếu.',
+    description:
+      'Chỉ khi chưa có sản phẩm nào của phiếu rời ô; có rồi → 409 WH_RECEIPT_STOCK_ALREADY_OUT. Đang giữ cho đơn mà chưa lấy vẫn huỷ được: giữ chỗ tính lại, nhóm thiếu hàng gắn cờ + báo Store Owner. Số phiếu NCC + ảnh được gỡ khoá để lập lại.',
+  })
+  async cancelReceipt(
+    @Param('warehouseId') warehouseId: string,
+    @Param('receiptId') receiptId: string,
+    @Body() dto: CancelReceiptDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<StockReceiptResponse> {
+    this.assertObjectId(warehouseId, 'warehouseId');
+    return toReceiptResponse(await this.warehouseService.cancelReceipt(warehouseId, receiptId, dto.reason, user.userId));
   }
 
   @Get('warehouses/:warehouseId/lots')

@@ -22,6 +22,7 @@ describe('receipt-ocr.util', () => {
         { text: 'Áo thun đỏ M', code: 'AT-001-RED-M', quantity: 50, unit: 'cái' },
         { text: 'Thùng M', code: null, quantity: 1000, unit: null },
       ],
+      is_delivery_slip: null, // 09/12/2026 — AI không trả trường phân loại
     });
     expect(parseOcrResult({ supplier: 'x' })).toBeNull();
     expect(parseOcrResult(null)).toBeNull();

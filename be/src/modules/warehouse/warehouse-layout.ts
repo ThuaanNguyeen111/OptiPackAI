@@ -26,6 +26,16 @@ export const LAYOUT_LIMITS = {
   MAX_CELL: 9, // số thùng/ô mỗi tầng — khuyến nghị 3 (tầng 1.2m, thùng ~40cm)
 } as const;
 
+/**
+ * 09/12/2026 — giới hạn khi TẠO kệ mới (Thuận chốt): mỗi khu tối đa 5 dãy (D1..D5), mỗi bên dãy tối đa 5 kệ.
+ * Khu vẫn tối đa 26 (KA..KZ). MAX_AISLE / MAX_BAY ở trên giữ 99 vì computePickSequence dùng để xếp lộ trình —
+ * đổi sẽ làm lệch thứ tự lấy hàng của kệ đã tạo; kệ cũ vượt giới hạn mới vẫn giữ nguyên.
+ */
+export const CREATE_RACK_LIMITS = {
+  MAX_AISLE_PER_ZONE: 5,
+  MAX_BAY_PER_SIDE: 5,
+} as const;
+
 export function aisleNumber(aisleCode: string): number {
   const m = AISLE_CODE_REGEX.exec(aisleCode);
   if (!m?.[1]) throw new Error(`Mã dãy không hợp lệ: ${aisleCode}`);
