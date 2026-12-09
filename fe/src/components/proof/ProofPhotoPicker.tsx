@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Camera, ImagePlus, X } from 'lucide-react'
+import { Camera, ImagePlus } from 'lucide-react'
 import { MAX_PROOF_PHOTO_BYTES, MAX_PROOF_PHOTOS } from '../../api/proof-photos.api'
 import { Button } from '../ui/Button'
+import { RemovablePhoto } from '../ui/RemovablePhoto'
 import { CameraCapture } from './CameraCapture'
 import { canUseCamera } from './camera'
 
@@ -56,21 +57,17 @@ export function ProofPhotoPicker({
         {label} ({files.length}/{MAX_PROOF_PHOTOS}) — {required ? (vi ? 'bắt buộc' : 'required') : vi ? 'không bắt buộc' : 'optional'}
       </p>
       {files.length > 0 ? (
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 pt-2">
           {previews.map((url, i) => (
-            <div key={url} className="relative">
-              <img src={url} alt={`${label} ${i + 1}`} className="size-16 rounded-md border border-line object-cover" />
-              <Button
-                variant="secondary"
-                iconOnly
-                disabled={disabled}
-                aria-label={vi ? `Bỏ ảnh ${i + 1}` : `Remove photo ${i + 1}`}
-                onClick={() => onChange(files.filter((_, j) => j !== i))}
-                className="absolute -right-2 -top-2 size-6 rounded-full [&_svg]:size-3"
-              >
-                <X />
-              </Button>
-            </div>
+            <RemovablePhoto
+              key={url}
+              src={url}
+              alt={`${label} ${i + 1}`}
+              imgClassName="size-16 rounded-md object-cover"
+              disabled={disabled}
+              removeLabel={vi ? `Bỏ ảnh ${i + 1}` : `Remove photo ${i + 1}`}
+              onRemove={() => onChange(files.filter((_, j) => j !== i))}
+            />
           ))}
         </div>
       ) : null}

@@ -747,6 +747,143 @@ export class OrderGroupPickingService {
   }
 
   /**
+   * 12/2026 — Báo hàng HỎNG khi lấy hàng (kho), nhiều sản phẩm một lần. Món hỏng bị bỏ hẳn (không về
+   * kệ), nhóm ở / quay lại bước lấy hàng để lấy món mới thay; mỗi món hỏng tốn 2 trong kho:
+   *  - `already_scanned = false` (còn trên kệ): trừ 1 xuất hủy ngay, món thay trừ khi quét (pick-item);
+   *  - `already_scanned = true` (đã quét, kho đã trừ 1): bỏ khỏi số đã lấy, không cộng lại kệ.
+   * Kiểm hết các món trước khi ghi; tất cả cùng một transaction, một thông báo. Nhóm đã lấy xong
+   * (picked) → về picking, kế hoạch đóng gói cũ bị vô hiệu. Báo Admin + Store Owner.
+   */
+  async reportDamaged(
+    groupId: string,
+    reporterId: string,
+    input: {
+      items: { sku: string; quantity: number; binLocationId?: string; alreadyScanned: boolean }[];
+      warehouseId: string;
+      note?: string;
+      expectedVersion: number;
+    },
+  ): Promise<OrderGroupDocument> {
+    const { items } = input;
+    const current = await this.core.loadGroupOrThrow(groupId);
+    if (
+      current.fulfillment_status !== GroupFulfillmentStatus.PICKING &&
+      current.fulfillment_status !== GroupFulfillmentStatus.PICKED
+    ) {
+      throw new AppException(
+        ORD_GROUP_ERROR_CODES.DAMAGE_REPORT_NOT_ALLOWED,
+        'Chỉ báo hàng hỏng được khi nhóm đơn đang lấy hàng hoặc vừa lấy xong.',
+        HttpStatus.CONFLICT,
+        { groupId, status: current.fulfillment_status },
+      );
+    }
+    const orderedBySku = await this.core.getOrderedSkuQuantities(current);
+    const pickedBySku = await this.core.getPickedSkuQuantities(current);
+    const scannedWanted = new Map<string, number>();
+    for (const item of items) {
+      if (!orderedBySku.has(item.sku)) {
+        throw new AppException(
+          ORD_GROUP_ERROR_CODES.DAMAGE_REPORT_INVALID,
+          `SKU "${item.sku}" không thuộc nhóm đơn này — không báo hỏng được.`,
+          HttpStatus.BAD_REQUEST,
+          { groupId, sku: item.sku },
+        );
+      }
+      if (item.alreadyScanned) {
+        const total = (scannedWanted.get(item.sku) ?? 0) + item.quantity;
+        scannedWanted.set(item.sku, total);
+        const picked = pickedBySku.get(item.sku) ?? 0;
+        if (total > picked) {
+          throw new AppException(
+            ORD_GROUP_ERROR_CODES.DAMAGE_REPORT_INVALID,
+            `SKU "${item.sku}" mới quét ${String(picked)} — không báo hỏng ${String(total)} món đã quét.`,
+            HttpStatus.BAD_REQUEST,
+            { groupId, sku: item.sku, picked, quantity: total },
+          );
+        }
+      }
+    }
+
+    const reporter = Types.ObjectId.isValid(reporterId)
+      ? await this.userModel.findById(reporterId).select('name').lean()
+      : null;
+    const reporterName = reporter?.name ?? 'Nhân viên kho';
+    const note = input.note?.trim() ? input.note.trim().slice(0, 500) : null;
+    const movementNote = `Hàng hỏng khi lấy hàng${note ? `: ${note}` : ''}`;
+    const wasPicked = current.fulfillment_status === GroupFulfillmentStatus.PICKED;
+    const describe = (item: (typeof items)[number]): string =>
+      `${item.sku} ×${String(item.quantity)} (${item.alreadyScanned ? 'đã quét' : 'còn trên kệ'})`;
+    const listText = items.map(describe).join(', ');
+
+    const session = await this.connection.startSession();
+    try {
+      await session.withTransaction(async () => {
+        for (const item of items) {
+          if (item.alreadyScanned) {
+            await this.core.adjustPickedUnits(groupId, [{ sku: item.sku, quantity: item.quantity }], {
+              restock: false,
+              kind: 'pick_damage',
+              note: movementNote,
+              actorId: reporterId,
+              session,
+            });
+          } else {
+            await this.core.writeOffDamagedUnits(
+              groupId,
+              item.sku,
+              item.quantity,
+              input.warehouseId,
+              item.binLocationId,
+              reporterId,
+              movementNote,
+              session,
+            );
+          }
+        }
+        if (wasPicked) {
+          await this.core.transitionFulfillmentStatus(groupId, GroupFulfillmentStatus.PICKING, input.expectedVersion, session);
+        }
+        await recordActivity(
+          this.activityLogModel,
+          {
+            category: 'orders',
+            action: 'order_group.damage_reported',
+            summary: `Báo hỏng ${listText} — ${reporterName}${note ? ` (${note})` : ''}`,
+            orderGroupId: current._id,
+            entityType: 'order_group',
+            entityId: current._id,
+            skus: items.map((item) => item.sku),
+            actorId: reporterId,
+          },
+          session,
+        );
+      });
+    } finally {
+      await session.endSession();
+    }
+
+    if (wasPicked) await this.core.supersedePlansForRework(groupId);
+    await this.core.reconcileReservation(groupId);
+
+    const code = groupCodeLabel(current.group_code);
+    const title = `Hàng hỏng khi lấy hàng — đơn ${code}`;
+    const message = `${reporterName} báo hỏng: ${listText}. Món hỏng đã bỏ khỏi kho${wasPicked ? '; nhóm quay lại bước lấy hàng' : ''} — cần lấy món mới thay (mỗi món hỏng trừ 2 trong kho).${note ? ` Ghi chú: ${note}` : ''}`;
+    for (const recipientRole of [UserRole.ADMIN, UserRole.STORE_OWNER]) {
+      await this.notificationsService.notify({
+        recipientRole,
+        type: NotificationType.PACKING_ISSUE,
+        severity: 'warning',
+        title,
+        message,
+        relatedEntityType: 'order_group',
+        relatedEntityId: groupId,
+      });
+    }
+    this.logger.warn(`Báo hỏng: nhóm ${groupId}, ${listText} — đã thông báo Admin + Store Owner.`);
+    return this.core.loadGroupOrThrow(groupId);
+  }
+
+  /**
    * 22/10/2026 — Chia số ĐÃ LẤY của từng SKU cho các đơn trong nhóm, đơn cũ trước. Trả về
    * đơn nào bị thiếu: `{ orderId, items: [{ sku, ordered, shipped }] }` (chỉ đơn có thiếu).
    */

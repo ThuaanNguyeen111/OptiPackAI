@@ -107,7 +107,11 @@ export function Select({
           ref={contentRef}
           align="start"
           sideOffset={4}
-          className="z-[70] flex max-h-[min(20rem,var(--radix-dropdown-menu-content-available-height))] w-[var(--radix-dropdown-menu-trigger-width)] min-w-44 flex-col overflow-hidden rounded-lg border border-line bg-surface text-ink shadow-lg"
+          className={cn(
+            'z-[70] flex max-h-[min(20rem,var(--radix-dropdown-menu-content-available-height))] w-[var(--radix-dropdown-menu-trigger-width)] flex-col overflow-hidden rounded-lg border border-line bg-surface text-ink shadow-lg',
+            // Lựa chọn có chữ phụ (kích thước, tồn) cần chỗ rộng hơn ô chọn hẹp.
+            options.some((o) => o.hint) ? 'min-w-72' : 'min-w-44',
+          )}
         >
           {withSearch ? (
             <div className="flex items-center gap-2 border-b border-line px-3">

@@ -1,4 +1,5 @@
 import { uploadProofPhotos } from '../../api/proof-photos.api'
+import { useDraft } from '../../lib/draft-store'
 import { ProofPhotoPicker } from '../proof/ProofPhotoPicker'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Alert } from '../ui/Alert'
@@ -62,6 +63,8 @@ function otherBinMessage(err: unknown, vi: boolean): string | null {
     : `This SKU is already in another bin${listed}. Stock this bin anyway?`
 }
 
+const NO_INSPECT_PHOTOS: File[] = []
+
 export function WarehouseReturnsPanel({
   vi,
   warehouses,
@@ -87,7 +90,7 @@ export function WarehouseReturnsPanel({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   /** (13/11/2026) Ảnh tình trạng hàng hoàn, chưa tải lên. */
-  const [inspectPhotos, setInspectPhotos] = useState<File[]>([])
+  const [inspectPhotos, setInspectPhotos] = useDraft<File[]>(`return-inspect-photos:${selectedId ?? ''}`, NO_INSPECT_PHOTOS)
   const [loading, setLoading] = useState(true)
   const [confirmRequest, setConfirmRequest] = useState<{
     message: string
