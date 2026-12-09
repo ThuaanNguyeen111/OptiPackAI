@@ -424,7 +424,7 @@ export function MasterSkuTab({
             .finally(() => setBusy(false))
         }}
       >
-        <Select
+        <Select searchable
           label={vi ? 'Danh mục cấp 2' : 'Level-2 category'}
           placeholder={vi ? 'Chọn loại' : 'Choose'}
           value={category}
@@ -442,7 +442,7 @@ label={vi ? 'Số mẫu (1–999)' : 'Model number'}
             value={modelNo}
             onChange={(e) => setModelNo(Number(e.target.value))}
           />
-        <Select
+        <Select searchable
           label={vi ? 'Màu' : 'Color'}
           placeholder={vi ? 'Chọn màu' : 'Choose color'}
           value={color}
@@ -720,7 +720,7 @@ function MasterSkuDetail({
         </ul>
       )}
       <div className="flex flex-wrap gap-2">
-        <Select
+        <Select searchable
           aria-label={vi ? 'SKU sàn chưa nối' : 'Unmapped seller SKU'}
           placeholder={vi ? 'Nối thêm từ SKU chưa nối' : 'Map an unmapped seller SKU'}
           className="min-w-60 flex-1"
@@ -816,7 +816,7 @@ function MasterSkuDetail({
             .catch((err: unknown) => setError(formatApiError(err)))
         }}
       >
-        <Select
+        <Select searchable
           aria-label={vi ? 'Màu mới' : 'New color'}
           placeholder={vi ? 'Đổi màu (thay thế SKU)' : 'New color'}
           value={color}
@@ -1409,7 +1409,7 @@ export function LinkSkuTab({
                 <TableCell className="text-xs text-ink-muted">{row.shop_id}</TableCell>
                 <TableCell>
                   <div className="flex gap-1">
-                    <Select
+                    <Select searchable
                       aria-label={`${vi ? 'SKU nội bộ cho' : 'Internal SKU for'} ${row.seller_sku}`}
                       placeholder={vi ? 'Chọn SKU nội bộ' : 'Internal SKU'}
                       className="min-w-48"

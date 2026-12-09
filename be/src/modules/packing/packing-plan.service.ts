@@ -81,6 +81,7 @@ import type {
 import { PackingSettingsService } from './packing-settings.service';
 import { PackerAssignmentService } from './packer-assignment.service';
 import { PackingGuideMemoryService } from './packing-guide-memory.service';
+import type { GuideFeedbackTopic } from './schemas/packing-guide-memory.schema';
 import { diffCatalog, snapshotCatalog } from './utils/catalog-snapshot.util';
 import { formatGAsKg } from '../../common/utils/measure-format.util';
 import { type SolvePreference } from './solver/types';
@@ -1949,6 +1950,40 @@ export class PackingPlanService {
     );
     if (!updated) throw this.versionConflict(groupId);
     return { plan: updated, savedAsExample };
+  }
+
+  /** AOFP-489 — nhân viên góp ý cho hướng dẫn AI của 1 kiện; hiện ở Cài đặt đóng gói & AI. */
+  async submitGuideFeedback(
+    groupId: string,
+    parcelNo: number,
+    dto: { topic: GuideFeedbackTopic; comment: string },
+    user: { userId: string; email: string },
+  ): Promise<void> {
+    const plan = await this.requireActivePlan(groupId);
+    const parcel = this.findParcel(plan, parcelNo);
+    const guide = parcel.guide;
+    if (!guide) {
+      throw new AppException(
+        PACKING_ERROR_CODES.GUIDE_NOT_AVAILABLE,
+        'Kiện này chưa có hướng dẫn để góp ý — mở hướng dẫn trước.',
+        HttpStatus.CONFLICT,
+        { groupId, parcelNo },
+      );
+    }
+    await this.guideMemory?.addFeedback({
+      planId: plan._id,
+      groupId: new Types.ObjectId(groupId),
+      parcelNo,
+      topic: dto.topic,
+      comment: dto.comment.trim(),
+      guideSource: guide.source,
+      aiModel: guide.model ?? null,
+      summary: guide.summary,
+      steps: guide.steps.map((s) => ({ step: s.step, instruction: s.instruction, tip: s.tip })),
+      boxCode: parcel.box.code,
+      userId: user.userId,
+      email: user.email,
+    });
   }
 
   /** (05/11/2026) Lần viết hướng dẫn gần nhất của 1 kiện: đúng dữ liệu đã gửi cho AI và phản hồi thô. */

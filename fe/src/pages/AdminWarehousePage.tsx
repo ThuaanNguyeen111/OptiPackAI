@@ -1,19 +1,33 @@
-import { useEffect, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, Fragment } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { Pagination } from '../components/ui/Pagination'
 import {
   AlertTriangle,
   Boxes,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Layers,
   MapPin,
+  MoreHorizontal,
   PackagePlus,
+  Pencil,
   Plus,
+  Power,
   Printer,
   RefreshCw,
   ScanLine,
   Search,
+  Trash2,
   X,
 } from 'lucide-react'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '../components/ui/DropdownMenu'
 import {
   createCategory,
   deactivateCategory,
@@ -331,38 +345,33 @@ export function AdminWarehousePage() {
                       {warehouseTab === 'layout' ? (
                         <div className="space-y-6">
                           <PanelSection
-                            title={vi ? 'Khu' : 'Zones'}
-                            hint={vi ? 'Bấm một khu để xem và tạo kệ trong khu đó.' : 'Click a zone to manage its racks.'}
+                            title={vi ? 'Khu và kệ' : 'Zones and racks'}
+                            hint={vi ? 'Bấm một khu để mở danh sách kệ của khu đó ngay bên dưới; bấm lại để thu gọn.' : 'Click a zone to open its racks right below; click again to collapse.'}
                           >
-                      <ZonesTab
-                        vi={vi}
-                        api={api}
+                            <ZonesTab
+                              vi={vi}
+                              api={api}
                               onNotice={showToast}
                               onCreated={() => showToast(vi ? 'Đã tạo khu.' : 'Zone created.')}
+                              expanded={
+                                api.selectedZone ? (
+                                  <div className="space-y-3">
+                                    <h3 className="text-sm font-semibold text-ink">
+                                      {vi ? `Kệ trong khu ${api.selectedZone.zoneCode}` : `Racks in zone ${api.selectedZone.zoneCode}`}
+                                    </h3>
+                                    <BinsTab
+                                      vi={vi}
+                                      api={api}
+                                      onNotice={showToast}
+                                      onOpenCategories={() => openCatalog('categories')}
+                                      onGenerated={(created) =>
+                                        showToast(vi ? `Đã tạo ${created} ô mới.` : `Created ${created} new bins.`)
+                                      }
+                                    />
+                                  </div>
+                                ) : null
+                              }
                             />
-                          </PanelSection>
-                          <PanelSection
-                            title={
-                              api.selectedZone
-                                ? vi
-                                  ? `Kệ trong khu ${api.selectedZone.zoneCode}`
-                                  : `Racks in zone ${api.selectedZone.zoneCode}`
-                                : vi
-                                  ? 'Kệ'
-                                  : 'Racks'
-                            }
-                          >
-                      <BinsTab
-                        vi={vi}
-                        api={api}
-                              onNotice={showToast}
-                              onOpenCategories={() => openCatalog('categories')}
-                        onGenerated={(created) =>
-                          showToast(
-                                  vi ? `Đã tạo ${created} ô mới.` : `Created ${created} new bins.`,
-                          )
-                        }
-                      />
                           </PanelSection>
                         </div>
                     ) : null}
@@ -704,16 +713,30 @@ function WarehouseListPanel({
   )
 }
 
+const ZONE_PAGE_SIZE = 5
+const BIN_PAGE_SIZE = 5
+
+/** Cắt trang đang xem; trang tự co lại khi số dòng giảm (lọc, xoá). */
+function pageSlice<T>(items: T[], page: number, size: number) {
+  const totalPages = Math.max(1, Math.ceil(items.length / size))
+  const current = Math.min(Math.max(1, page), totalPages)
+  const start = (current - 1) * size
+  return { rows: items.slice(start, start + size), current, totalPages, start, end: Math.min(start + size, items.length) }
+}
+
 function ZonesTab({
   vi,
   api,
   onCreated,
   onNotice,
+  expanded,
 }: {
   vi: boolean
   api: Api
   onCreated: () => void
   onNotice: (message: string) => void
+  /** Nội dung mở ra ngay dưới dòng khu đang chọn (kệ của khu đó). */
+  expanded?: ReactNode
 }) {
   const { confirm, confirmDialog } = useConfirm()
   const [code, setCode] = useState('')
@@ -728,7 +751,8 @@ function ZonesTab({
     Array<{ zone: WarehouseZoneRecord; index: number }>
   >([])
 
-  const rows = useMemo(() => {
+  const [zonePage, setZonePage] = useState(1)
+  const allRows = useMemo(() => {
     const list = [...api.zones]
     const pending = [...ghosts].sort((a, b) => b.index - a.index)
     for (const ghost of pending) {
@@ -737,6 +761,8 @@ function ZonesTab({
     }
     return list
   }, [api.zones, ghosts])
+  const zonePaged = pageSlice(allRows, zonePage, ZONE_PAGE_SIZE)
+  const rows = zonePaged.rows
 
   function rememberOff(zone: WarehouseZoneRecord, index: number) {
     if (api.showInactive) return
@@ -825,7 +851,7 @@ function ZonesTab({
         </Button>
       </form>
 
-      {rows.length === 0 ? (
+      {allRows.length === 0 ? (
         <EmptyHint
           icon={<Layers className="h-5 w-5" />}
           title={vi ? 'Chưa có khu' : 'No zones'}
@@ -849,9 +875,11 @@ function ZonesTab({
           <TableBody>
             {rows.map((zone, index) => {
               const justOff = ghosts.some((ghost) => ghost.zone.id === zone.id)
+              const isOpen = zone.id === api.selectedZoneId
               return (
+              <Fragment key={zone.id}>
               <TableRow
-                key={zone.id}
+                aria-expanded={isOpen}
                 className={cn(
                   'cursor-pointer',
                   justOff
@@ -861,10 +889,19 @@ function ZonesTab({
                       : '',
                 )}
                 tabIndex={0}
-                onKeyDown={onRowKey(() => api.selectZone(zone.id))}
-                onClick={() => api.selectZone(zone.id)}
+                onKeyDown={onRowKey(() => api.selectZone(isOpen ? null : zone.id))}
+                onClick={() => api.selectZone(isOpen ? null : zone.id)}
               >
-                <TableCell className="font-medium text-ink">{zone.zoneCode}</TableCell>
+                <TableCell className="font-medium text-ink">
+                  <span className="inline-flex items-center gap-1.5">
+                    {isOpen ? (
+                      <ChevronDown aria-hidden className="size-4 text-primary" />
+                    ) : (
+                      <ChevronRight aria-hidden className="size-4 text-ink-tertiary" />
+                    )}
+                    {zone.zoneCode}
+                  </span>
+                </TableCell>
                 <TableCell>
                   {editId === zone.id ? (
                     <Input
@@ -911,7 +948,7 @@ function ZonesTab({
                   )}
                 </TableCell>
                 <TableCell>
-                  <div className="flex gap-1 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                  <div className="flex items-center justify-end gap-1.5 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                     {editId === zone.id ? (
                       <Button
                         variant="secondary" size="sm"
@@ -930,6 +967,7 @@ function ZonesTab({
                     ) : (
                       <Button
                         variant="secondary" size="sm"
+                        icon={<Pencil aria-hidden />}
                         onClick={() => {
                           setEditId(zone.id)
                           setEditName(zone.zoneName)
@@ -940,57 +978,91 @@ function ZonesTab({
                         {vi ? 'Sửa' : 'Edit'}
                       </Button>
                     )}
-                    <Button
-                      variant="secondary" size="sm" className={zone.isActive ? rowOffClass : undefined}
-                      onClick={() => void toggleZone(zone, index)}
-                    >
-                      {zone.isActive ? (vi ? 'Tắt' : 'Off') : vi ? 'Bật lại' : 'Turn on'}
-                    </Button>
-                    <Button
-                      variant="secondary" size="sm"
-                      disabled={!api.selectedWarehouse}
-                      onClick={() => {
-                        const warehouseId = api.selectedWarehouse?.id
-                        if (!warehouseId) return
-                        void openWarehouseDocument(
-                          binLabelsDocumentPath(warehouseId, { zoneId: zone.id }),
-                        ).catch((err: unknown) => onNotice(formatApiError(err)))
-                      }}
-                    >
-                      {vi ? 'In tem ô' : 'Print bin labels'}
-                    </Button>
-                    <Button
-                      variant="secondary" size="sm" className={rowOffClass}
-                      disabled={api.mutating}
-                      onClick={async () => {
-                        const ok = await confirm({
-  title: vi ? 'Xoá hẳn khu' : 'Delete zone',
-  message: vi
-                            ? `Xoá hẳn khu ${zone.zoneCode}? Không hoàn tác. Chỉ khi khu chưa từng nhập–xuất. Nếu đã dùng, hãy tắt khu.`
-                            : `Permanently delete zone ${zone.zoneCode}? This cannot be undone.`,
-  confirmLabel: vi ? 'Xoá hẳn' : 'Delete',
-  cancelLabel: vi ? 'Hủy' : 'Cancel',
-  danger: true,
-})
-                        if (!ok) return
-                        void api
-                          .purgeZone(zone.id)
-                          .then((result) => {
-                            onNotice(purgeDoneMessage(result, vi))
-                          })
-                          .catch(() => undefined)
-                      }}
-                    >
-                      {vi ? 'Xoá hẳn' : 'Delete'}
-                    </Button>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          iconOnly
+                          aria-label={vi ? `Thêm thao tác cho khu ${zone.zoneCode}` : `More actions for zone ${zone.zoneCode}`}
+                        >
+                          <MoreHorizontal aria-hidden />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="min-w-44">
+                        <DropdownMenuItem onSelect={() => void toggleZone(zone, index)}>
+                          <Power aria-hidden />
+                          {zone.isActive ? (vi ? 'Tắt khu' : 'Turn off') : vi ? 'Bật lại khu' : 'Turn on'}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          disabled={!api.selectedWarehouse}
+                          onSelect={() => {
+                            const warehouseId = api.selectedWarehouse?.id
+                            if (!warehouseId) return
+                            void openWarehouseDocument(
+                              binLabelsDocumentPath(warehouseId, { zoneId: zone.id }),
+                            ).catch((err: unknown) => onNotice(formatApiError(err)))
+                          }}
+                        >
+                          <Printer aria-hidden />
+                          {vi ? 'In tem ô' : 'Print bin labels'}
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          destructive
+                          disabled={api.mutating}
+                          onSelect={async () => {
+                            const ok = await confirm({
+                              title: vi ? 'Xoá hẳn khu' : 'Delete zone',
+                              message: vi
+                                ? `Xoá hẳn khu ${zone.zoneCode}? Không hoàn tác. Chỉ khi khu chưa từng nhập–xuất. Nếu đã dùng, hãy tắt khu.`
+                                : `Permanently delete zone ${zone.zoneCode}? This cannot be undone.`,
+                              confirmLabel: vi ? 'Xoá hẳn' : 'Delete',
+                              cancelLabel: vi ? 'Hủy' : 'Cancel',
+                              danger: true,
+                            })
+                            if (!ok) return
+                            void api
+                              .purgeZone(zone.id)
+                              .then((result) => {
+                                onNotice(purgeDoneMessage(result, vi))
+                              })
+                              .catch(() => undefined)
+                          }}
+                        >
+                          <Trash2 aria-hidden />
+                          {vi ? 'Xoá hẳn' : 'Delete'}
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
                   </div>
                 </TableCell>
               </TableRow>
+              {isOpen && expanded ? (
+                <TableRow className="hover:bg-transparent">
+                  <TableCell colSpan={5} className="border-l-2 border-primary bg-surface-alt/40 p-4">
+                    {/* w-0 + min-w-full: nội dung bên trong không làm bảng khu rộng ra, nên không phải cuộn ngang. */}
+                    <div className="w-0 min-w-full">{expanded}</div>
+                  </TableCell>
+                </TableRow>
+              ) : null}
+              </Fragment>
               )
             })}
           </TableBody>
         </Table>
       )}
+      {allRows.length > ZONE_PAGE_SIZE ? (
+        <Pagination
+          rangeStart={zonePaged.start + 1}
+          rangeEnd={zonePaged.end}
+          total={allRows.length}
+          page={zonePaged.current}
+          totalPages={zonePaged.totalPages}
+          onPageChange={setZonePage}
+          locale={vi ? 'vi' : 'en'}
+        />
+      ) : null}
       {confirmDialog}
     </div>
   )
@@ -1156,7 +1228,7 @@ label={vi ? 'Tên' : 'Name'}
         <p className="text-xs font-medium text-ink sm:col-span-2">
           {vi ? 'Tạo loại (cấp 2)' : 'New type (level 2) — with sizes, used for racks'}
         </p>
-        <Select
+        <Select searchable
           label={vi ? 'Nhóm' : 'Parent group'}
           placeholder={vi ? 'Chọn nhóm' : 'Choose group'}
           value={parentCode}
@@ -1540,7 +1612,8 @@ function BinsTab({
     return list
   }, [api.bins, binGhosts])
 
-  const visibleBins = useMemo(
+  const [binPage, setBinPage] = useState(1)
+  const allVisibleBins = useMemo(
     () =>
       binRows.filter((bin) => {
         if (onlyNoCapacity && bin.capacity !== null) return false
@@ -1550,6 +1623,8 @@ function BinsTab({
       }),
     [binRows, occupancyFilter, onlyNoCapacity, assignmentByBinId],
   )
+  const binPaged = pageSlice(allVisibleBins, binPage, BIN_PAGE_SIZE)
+  const visibleBins = binPaged.rows
 
   const rackGroups = useMemo(() => {
     const racks = new Map<
@@ -1688,7 +1763,7 @@ label={vi ? 'Số kệ' : 'Bay'}
                 </Button>
               </div>
             ) : (
-              <Select
+              <Select searchable
                 aria-label={vi ? 'Loại hàng' : 'Product type'}
                 placeholder={vi ? 'Chọn loại' : 'Choose type'}
                 value={rackCategory}
@@ -1705,7 +1780,7 @@ label={vi ? 'Số kệ' : 'Bay'}
           </div>
         </div>
 
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="grid gap-4 lg:grid-cols-[repeat(2,minmax(0,1fr))]">
           <div className="space-y-2">
             <p className="text-xs text-ink-muted">
               {vi ? 'Size theo tầng (tầng 1 sát sàn)' : 'Size per tier (tier 1 at floor)'}
@@ -1753,7 +1828,7 @@ label={vi ? 'Số kệ' : 'Bay'}
           </div>
 
           <div className="space-y-2">
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-2">
               <Input
 label={vi ? 'Số ô mỗi tầng' : 'Cells per tier'}
             type="number"
@@ -1786,7 +1861,7 @@ label={vi ? 'Sức chứa mỗi ô' : 'Capacity per cell'}
                 <p className="text-xs text-ink-muted">
                   {vi ? 'Màu từng ô (tuỳ chọn, phải chọn đủ mọi ô)' : 'Cell colors (optional, all or none)'}
                 </p>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-[repeat(3,minmax(0,1fr))] gap-2">
                   {cellColors.map((value, index) => (
                     <Select
                       key={index}
@@ -2006,7 +2081,10 @@ label={vi ? 'Sức chứa mỗi ô' : 'Capacity per cell'}
               size="sm"
               variant={occupancyFilter === id ? 'primary' : 'secondary'}
               aria-pressed={occupancyFilter === id}
-              onClick={() => setOccupancyFilter(id)}
+              onClick={() => {
+                setOccupancyFilter(id)
+                setBinPage(1)
+              }}
             >
               {label}
             </Button>
@@ -2016,7 +2094,10 @@ label={vi ? 'Sức chứa mỗi ô' : 'Capacity per cell'}
             size="sm"
             variant={onlyNoCapacity ? 'primary' : 'secondary'}
             aria-pressed={onlyNoCapacity}
-            onClick={() => setOnlyNoCapacity((on) => !on)}
+            onClick={() => {
+              setOnlyNoCapacity((on) => !on)
+              setBinPage(1)
+            }}
           >
             {vi ? 'Chưa có sức chứa' : 'No capacity'}
           </Button>
@@ -2063,7 +2144,7 @@ label={vi ? 'Sức chứa mỗi ô' : 'Capacity per cell'}
                       </span>
                     ) : null}
                   </TableCell>
-                  <TableCell className="text-xs text-ink-muted">
+                  <TableCell className="whitespace-nowrap text-xs text-ink-muted">
                     {bin.layoutVersion === 2
                       ? `${bin.designated?.categoryCode ?? '—'} · ${bin.designated?.size ?? '—'} · ${bin.designated?.colorCode ?? '—'}`
                       : vi
@@ -2072,7 +2153,7 @@ label={vi ? 'Sức chứa mỗi ô' : 'Capacity per cell'}
                   </TableCell>
                   <TableCell>
                     {stock ? (
-                      <span className="font-medium text-ink">
+                      <span className="whitespace-nowrap font-medium text-ink">
                         {stock.sellerSku}
                         {stock.extra > 0 ? ` +${stock.extra}` : ''}
                       </span>
@@ -2091,67 +2172,81 @@ label={vi ? 'Sức chứa mỗi ô' : 'Capacity per cell'}
                     <Badge tone={occupancyTone(occupancy)}>{vi ? occVi : occEn}</Badge>
                   </TableCell>
                   <TableCell>
-                    <div className="grid w-max grid-cols-2 gap-1.5">
-                    <Button
-                      variant="secondary" size="sm"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        setEditBin(bin)
-                        setEditCapacity(bin.capacity == null ? '' : String(bin.capacity))
-                        setEditCategory(bin.designated?.categoryCode ?? '')
-                        setEditSize(bin.designated?.size ?? '')
-                        setEditColor(bin.designated?.colorCode ?? '')
-                      }}
-                    >
-                      {vi ? 'Sửa ô' : 'Edit bin'}
-                    </Button>
-                    <Button
-                      variant="secondary" size="sm" className={bin.isActive ? rowOffClass : undefined}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        void toggleBin(bin, binRows.findIndex((row) => row.id === bin.id))
-                      }}
-                    >
-                      {bin.isActive ? (vi ? 'Tắt' : 'Off') : vi ? 'Bật lại' : 'Turn on'}
-                    </Button>
-                    <Button
-                      variant="secondary" size="sm"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        const warehouseId = api.selectedWarehouse?.id
-                        if (!warehouseId) return
-                        void openWarehouseDocument(
-                          binLabelsDocumentPath(warehouseId, { binId: bin.id }),
-                        ).catch((err: unknown) => onNotice(formatApiError(err)))
-                      }}
-                    >
-                      {vi ? 'In lại tem' : 'Reprint label'}
-                    </Button>
-                    <Button
-                      variant="secondary" size="sm" className={rowOffClass}
-                      disabled={api.mutating}
-                      onClick={async (e) => {
-                        e.stopPropagation()
-                        const ok = await confirm({
-  title: vi ? 'Xoá hẳn ô' : 'Delete bin',
-  message: vi
-                            ? `Xoá hẳn ô ${bin.binCode}? Không hoàn tác. Chỉ khi ô chưa từng nhập–xuất. Nếu đã dùng, hãy tắt ô.`
-                            : `Permanently delete bin ${bin.binCode}? This cannot be undone.`,
-  confirmLabel: vi ? 'Xoá hẳn' : 'Delete',
-  cancelLabel: vi ? 'Hủy' : 'Cancel',
-  danger: true,
-})
-                        if (!ok) return
-                        void api
-                          .purgeBin(bin.id)
-                          .then((result) => {
-                            onNotice(purgeDoneMessage(result, vi))
-                          })
-                          .catch(() => undefined)
-                      }}
-                    >
-                      {vi ? 'Xoá hẳn' : 'Delete'}
-                    </Button>
+                    <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        icon={<Pencil aria-hidden />}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setEditBin(bin)
+                          setEditCapacity(bin.capacity == null ? '' : String(bin.capacity))
+                          setEditCategory(bin.designated?.categoryCode ?? '')
+                          setEditSize(bin.designated?.size ?? '')
+                          setEditColor(bin.designated?.colorCode ?? '')
+                        }}
+                      >
+                        {vi ? 'Sửa' : 'Edit'}
+                      </Button>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            iconOnly
+                            aria-label={vi ? `Thêm thao tác cho ô ${bin.binCode}` : `More actions for bin ${bin.binCode}`}
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <MoreHorizontal aria-hidden />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="min-w-44">
+                          <DropdownMenuItem
+                            onSelect={() => void toggleBin(bin, binRows.findIndex((row) => row.id === bin.id))}
+                          >
+                            <Power aria-hidden />
+                            {bin.isActive ? (vi ? 'Tắt ô' : 'Turn off') : vi ? 'Bật lại ô' : 'Turn on'}
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            onSelect={() => {
+                              const warehouseId = api.selectedWarehouse?.id
+                              if (!warehouseId) return
+                              void openWarehouseDocument(
+                                binLabelsDocumentPath(warehouseId, { binId: bin.id }),
+                              ).catch((err: unknown) => onNotice(formatApiError(err)))
+                            }}
+                          >
+                            <Printer aria-hidden />
+                            {vi ? 'In lại tem' : 'Reprint label'}
+                          </DropdownMenuItem>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem
+                            destructive
+                            disabled={api.mutating}
+                            onSelect={async () => {
+                              const ok = await confirm({
+                                title: vi ? 'Xoá hẳn ô' : 'Delete bin',
+                                message: vi
+                                  ? `Xoá hẳn ô ${bin.binCode}? Không hoàn tác. Chỉ khi ô chưa từng nhập–xuất. Nếu đã dùng, hãy tắt ô.`
+                                  : `Permanently delete bin ${bin.binCode}? This cannot be undone.`,
+                                confirmLabel: vi ? 'Xoá hẳn' : 'Delete',
+                                cancelLabel: vi ? 'Hủy' : 'Cancel',
+                                danger: true,
+                              })
+                              if (!ok) return
+                              void api
+                                .purgeBin(bin.id)
+                                .then((result) => {
+                                  onNotice(purgeDoneMessage(result, vi))
+                                })
+                                .catch(() => undefined)
+                            }}
+                          >
+                            <Trash2 aria-hidden />
+                            {vi ? 'Xoá hẳn' : 'Delete'}
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     </div>
                   </TableCell>
               </TableRow>
@@ -2159,6 +2254,17 @@ label={vi ? 'Sức chứa mỗi ô' : 'Capacity per cell'}
             })}
           </TableBody>
         </Table>
+        {allVisibleBins.length > BIN_PAGE_SIZE ? (
+          <Pagination
+            rangeStart={binPaged.start + 1}
+            rangeEnd={binPaged.end}
+            total={allVisibleBins.length}
+            page={binPaged.current}
+            totalPages={binPaged.totalPages}
+            onPageChange={setBinPage}
+            locale={vi ? 'vi' : 'en'}
+          />
+        ) : null}
         </div>
       )}
       {confirmDialog}

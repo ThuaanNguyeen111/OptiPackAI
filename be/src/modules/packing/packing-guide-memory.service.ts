@@ -1,11 +1,14 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { MAX_GUIDE_EXAMPLES, type GuideExample, type GuideTrace } from '../packaging/packing-guide-ai.service';
 import {
   PackingGuideExample,
+  PackingGuideFeedback,
   PackingGuideLog,
+  type GuideFeedbackTopic,
   type PackingGuideExampleDocument,
+  type PackingGuideFeedbackDocument,
   type PackingGuideLogDocument,
 } from './schemas/packing-guide-memory.schema';
 
@@ -44,6 +47,33 @@ export interface GuideLogView {
   created_at: Date | null;
 }
 
+export interface GuideFeedbackView {
+  id: string;
+  planId: string;
+  orderGroupId: string;
+  parcelNo: number;
+  topic: GuideFeedbackTopic;
+  comment: string;
+  guideSource: 'ai' | 'template';
+  aiModel: string | null;
+  guideSummary: string;
+  stepCount: number;
+  boxCode: string | null;
+  steps: { step: number; instruction: string; tip: string | null }[];
+  submittedByEmail: string;
+  createdAt: Date | null;
+  reviewedAt: Date | null;
+}
+
+function parseSteps(raw: string): GuideFeedbackView['steps'] {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as GuideFeedbackView['steps']) : [];
+  } catch {
+    return [];
+  }
+}
+
 const refOf = (planId: Types.ObjectId, parcelNo: number): string => `${planId.toString()}:${String(parcelNo)}`;
 
 /**
@@ -55,7 +85,81 @@ export class PackingGuideMemoryService {
   constructor(
     @InjectModel(PackingGuideLog.name) private readonly logModel: Model<PackingGuideLogDocument>,
     @InjectModel(PackingGuideExample.name) private readonly exampleModel: Model<PackingGuideExampleDocument>,
+    @Optional() @InjectModel(PackingGuideFeedback.name) private readonly feedbackModel?: Model<PackingGuideFeedbackDocument>,
   ) {}
+
+  /** AOFP-489 — lưu 1 góp ý (chỉ thêm). */
+  async addFeedback(input: {
+    planId: Types.ObjectId;
+    groupId: Types.ObjectId;
+    parcelNo: number;
+    topic: GuideFeedbackTopic;
+    comment: string;
+    guideSource: 'ai' | 'template';
+    aiModel: string | null;
+    summary: string;
+    steps: { step: number; instruction: string; tip: string | null }[];
+    boxCode: string | null;
+    userId: string;
+    email: string;
+  }): Promise<void> {
+    await this.feedbackModel?.create({
+      plan_id: input.planId,
+      order_group_id: input.groupId,
+      parcel_no: input.parcelNo,
+      topic: input.topic,
+      comment: input.comment,
+      guide_source: input.guideSource,
+      ai_model: input.aiModel,
+      guide_summary: input.summary,
+      step_count: input.steps.length,
+      box_code: input.boxCode,
+      steps_snapshot: JSON.stringify(input.steps),
+      submitted_by: new Types.ObjectId(input.userId),
+      submitted_by_email: input.email,
+    });
+  }
+
+  /** AOFP-489 — danh sách góp ý mới nhất trước; `unreviewed` chỉ lấy cái chưa đánh dấu đã xem. */
+  async listFeedback(opts: { unreviewed: boolean; limit: number }): Promise<{ items: GuideFeedbackView[]; unreviewed: number }> {
+    if (!this.feedbackModel) return { items: [], unreviewed: 0 };
+    const filter = opts.unreviewed ? { reviewed_at: null } : {};
+    const [rows, unreviewed] = await Promise.all([
+      this.feedbackModel.find(filter).sort({ created_at: -1 }).limit(opts.limit).lean(),
+      this.feedbackModel.countDocuments({ reviewed_at: null }),
+    ]);
+    return {
+      unreviewed,
+      items: rows.map((r) => ({
+        id: String(r._id),
+        planId: String(r.plan_id),
+        orderGroupId: String(r.order_group_id),
+        parcelNo: r.parcel_no,
+        topic: r.topic,
+        comment: r.comment,
+        guideSource: r.guide_source,
+        aiModel: r.ai_model,
+        guideSummary: r.guide_summary,
+        stepCount: r.step_count,
+        boxCode: r.box_code,
+        steps: parseSteps(r.steps_snapshot),
+        submittedByEmail: r.submitted_by_email,
+        createdAt: r.created_at ?? null,
+        reviewedAt: r.reviewed_at ?? null,
+      })),
+    };
+  }
+
+  /** Trả false khi không có góp ý đó. */
+  async markFeedbackReviewed(id: string, userId: string): Promise<boolean> {
+    if (!this.feedbackModel || !Types.ObjectId.isValid(id)) return false;
+    const res = await this.feedbackModel.updateOne(
+      { _id: new Types.ObjectId(id), reviewed_at: null },
+      { $set: { reviewed_at: new Date(), reviewed_by: new Types.ObjectId(userId) } },
+    );
+    if (res.matchedCount > 0) return true;
+    return Boolean(await this.feedbackModel.exists({ _id: new Types.ObjectId(id) }));
+  }
 
   async recordLog(entry: GuideLogEntry): Promise<void> {
     await this.logModel.create({

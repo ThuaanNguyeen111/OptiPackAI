@@ -5,6 +5,6 @@ export const controlHeights: Record<ControlSize, string> = { sm: 'h-8', md: 'h-9
 
 export const controlClass =
   'w-full rounded-md border border-line-strong bg-surface px-3 text-sm text-ink transition-colors ' +
-  'placeholder:text-ink-tertiary hover:border-frame ' +
+  'placeholder:text-ink-tertiary/65 hover:border-frame ' +
   'focus-visible:border-focus focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-focus/40 ' +
   'disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-danger'

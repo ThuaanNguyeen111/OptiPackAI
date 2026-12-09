@@ -491,3 +491,50 @@ export async function getPackingFeedback(range?: { from?: string; to?: string })
   )
   return res.report
 }
+
+export type GuideFeedbackTopic = 'wrong_step' | 'unclear' | 'missing_step' | 'too_long' | 'other'
+
+export type GuideFeedbackItem = {
+  id: string
+  orderGroupId: string
+  parcelNo: number
+  topic: GuideFeedbackTopic
+  comment: string
+  guideSource: 'ai' | 'template'
+  aiModel: string | null
+  guideSummary: string
+  stepCount: number
+  boxCode: string | null
+  steps: { step: number; instruction: string; tip: string | null }[]
+  submittedByEmail: string
+  createdAt: string | null
+  reviewedAt: string | null
+}
+
+/** Nhân viên đóng gói góp ý cho hướng dẫn AI của 1 kiện. */
+export async function sendGuideFeedback(
+  groupId: string,
+  parcelNo: number,
+  input: { topic: GuideFeedbackTopic; comment: string },
+): Promise<void> {
+  await apiRequest(groupPath(groupId, `/parcels/${String(parcelNo)}/guide/feedback`), {
+    method: 'POST',
+    auth: true,
+    body: { topic: input.topic, comment: input.comment.trim() },
+  })
+}
+
+/** Admin / Chủ shop: góp ý về hướng dẫn AI (mới nhất trước). */
+export async function listGuideFeedback(
+  opts: { unreviewed?: boolean; limit?: number } = {},
+): Promise<{ items: GuideFeedbackItem[]; unreviewed: number }> {
+  const params = new URLSearchParams()
+  if (opts.unreviewed) params.set('unreviewed', 'true')
+  if (opts.limit) params.set('limit', String(opts.limit))
+  const query = params.toString()
+  return apiRequest(`/packing/guide-feedback${query ? `?${query}` : ''}`, { auth: true })
+}
+
+export async function markGuideFeedbackReviewed(id: string): Promise<void> {
+  await apiRequest(`/packing/guide-feedback/${id}/review`, { method: 'POST', auth: true })
+}

@@ -540,7 +540,7 @@ export function PackingSessionPanel({
                   {vi ? 'Đổi sang thùng khác' : 'Use a different box'}
                 </summary>
                 <div className="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-2 border-t border-line p-3">
-                  <Select
+                  <Select searchable
                     label={vi ? 'Thùng thay thế' : 'New box'}
                     wrapperClassName="min-w-0"
                     value={boxCode}

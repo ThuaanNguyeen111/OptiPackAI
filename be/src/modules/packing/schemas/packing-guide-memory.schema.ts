@@ -67,3 +67,37 @@ export type PackingGuideExampleDocument = HydratedDocument<PackingGuideExample>;
 export const PackingGuideExampleSchema = SchemaFactory.createForClass(PackingGuideExample);
 PackingGuideExampleSchema.index({ plan_id: 1, parcel_no: 1 }, { unique: true });
 PackingGuideExampleSchema.index({ step_count: 1, created_at: -1 });
+
+/** Chủ đề góp ý cho hướng dẫn AI (AOFP-489). */
+export const GUIDE_FEEDBACK_TOPICS = ['wrong_step', 'unclear', 'missing_step', 'too_long', 'other'] as const;
+export type GuideFeedbackTopic = (typeof GUIDE_FEEDBACK_TOPICS)[number];
+
+/**
+ * Góp ý của nhân viên đóng gói về hướng dẫn AI (AOFP-489). Chỉ thêm, không sửa lời;
+ * Admin/Chủ shop xem ở "Cài đặt đóng gói & AI" và đánh dấu đã xem. Lưu kèm bản chụp
+ * hướng dẫn để vẫn đọc được khi kế hoạch bị thay hoặc nhật ký 30 ngày đã hết hạn.
+ */
+@Schema({ collection: 'packing_guide_feedback', timestamps: { createdAt: 'created_at', updatedAt: false } })
+export class PackingGuideFeedback {
+  @Prop({ type: SchemaTypes.ObjectId, required: true }) plan_id!: Types.ObjectId;
+  @Prop({ type: SchemaTypes.ObjectId, required: true }) order_group_id!: Types.ObjectId;
+  @Prop({ type: Number, required: true }) parcel_no!: number;
+  @Prop({ type: String, required: true, enum: GUIDE_FEEDBACK_TOPICS }) topic!: GuideFeedbackTopic;
+  @Prop({ type: String, required: true }) comment!: string;
+  @Prop({ type: String, required: true, enum: ['ai', 'template'] }) guide_source!: 'ai' | 'template';
+  @Prop({ type: String, default: null }) ai_model!: string | null;
+  @Prop({ type: String, default: '' }) guide_summary!: string;
+  @Prop({ type: Number, default: 0 }) step_count!: number;
+  @Prop({ type: String, default: null }) box_code!: string | null;
+  /** Hướng dẫn tại thời điểm góp ý, dạng chuỗi JSON [{step, instruction, tip}]. */
+  @Prop({ type: String, default: '[]' }) steps_snapshot!: string;
+  @Prop({ type: SchemaTypes.ObjectId, required: true }) submitted_by!: Types.ObjectId;
+  @Prop({ type: String, default: '' }) submitted_by_email!: string;
+  @Prop({ type: Date, default: null }) reviewed_at!: Date | null;
+  @Prop({ type: SchemaTypes.ObjectId, default: null }) reviewed_by!: Types.ObjectId | null;
+  created_at?: Date;
+}
+export type PackingGuideFeedbackDocument = HydratedDocument<PackingGuideFeedback>;
+export const PackingGuideFeedbackSchema = SchemaFactory.createForClass(PackingGuideFeedback);
+PackingGuideFeedbackSchema.index({ reviewed_at: 1, created_at: -1 });
+PackingGuideFeedbackSchema.index({ plan_id: 1, parcel_no: 1, created_at: -1 });

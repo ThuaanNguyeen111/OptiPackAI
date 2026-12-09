@@ -262,6 +262,21 @@ export class RateGuideDto {
   comment?: string;
 }
 
+/** AOFP-489 — góp ý cho hướng dẫn AI của 1 kiện (hiện ở Cài đặt đóng gói & AI). */
+export const GUIDE_FEEDBACK_TOPIC_VALUES = ['wrong_step', 'unclear', 'missing_step', 'too_long', 'other'] as const;
+
+export class GuideFeedbackDto {
+  @ApiProperty({ enum: GUIDE_FEEDBACK_TOPIC_VALUES, description: 'Hướng dẫn gặp vấn đề gì.' })
+  @IsIn(GUIDE_FEEDBACK_TOPIC_VALUES, { message: 'topic không hợp lệ' })
+  topic!: (typeof GUIDE_FEEDBACK_TOPIC_VALUES)[number];
+
+  @ApiProperty({ minLength: 5, maxLength: 500, description: 'Nội dung góp ý.' })
+  @IsString({ message: 'comment phải là chuỗi' })
+  @MinLength(5, { message: 'Góp ý cần ít nhất 5 ký tự' })
+  @MaxLength(500, { message: 'comment tối đa 500 ký tự' })
+  comment!: string;
+}
+
 export class ParcelWeightDto {
   @ApiProperty({ example: 1 })
   @IsInt({ message: 'parcel_no phải là số nguyên' })
