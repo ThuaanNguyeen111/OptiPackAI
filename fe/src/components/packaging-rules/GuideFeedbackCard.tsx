@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Check, ChevronDown } from 'lucide-react'
+import { Check, ChevronDown, X } from 'lucide-react'
 import {
   type GuideFeedbackItem,
+  decideGuideFeedback,
   listGuideFeedback,
-  markGuideFeedbackReviewed,
+  setGuideFeedbackRule,
 } from '../../api/packing-plan.api'
+import { categoryLabel } from '../packing/product-models'
 import { formatApiError } from '../../lib/api'
 import { cn } from '../../lib/cn'
 import { GUIDE_FEEDBACK_TOPICS } from '../../lib/guide-feedback-topics'
 import { Badge } from '../ui/Badge'
 import { Button } from '../ui/Button'
+import { Textarea } from '../ui/Input'
 import { Pagination } from '../ui/Pagination'
 import { EmptyState } from '../ui/EmptyState'
 import { LoadingSkeleton } from '../ui/Spinner'
@@ -20,10 +23,13 @@ function formatTime(iso: string | null): string {
   return new Date(iso).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' })
 }
 
-/** Góp ý của nhân viên đóng gói về hướng dẫn AI — để Admin chỉnh cách AI viết. */
+/**
+ * Góp ý của nhân viên đóng gói. AOFP-490: Admin duyệt thì AI mới dùng —
+ * góp ý về câu chữ thành lưu ý gửi kèm prompt viết hướng dẫn; góp ý "Có thùng hợp hơn" thành luật ưu tiên thùng.
+ */
 const PAGE_SIZE = 5
 
-export function GuideFeedbackCard({ vi }: { vi: boolean }) {
+export function GuideFeedbackCard({ vi, canDecide = false }: { vi: boolean; canDecide?: boolean }) {
   const [items, setItems] = useState<GuideFeedbackItem[] | null>(null)
   const [unreviewed, setUnreviewed] = useState(0)
   const [onlyNew, setOnlyNew] = useState(true)
@@ -31,6 +37,7 @@ export function GuideFeedbackCard({ vi }: { vi: boolean }) {
   const [openId, setOpenId] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [page, setPage] = useState(1)
+  const [notes, setNotes] = useState<Record<string, string>>({})
 
   const load = useCallback(
     (unreviewedOnly: boolean) => {
@@ -54,10 +61,10 @@ export function GuideFeedbackCard({ vi }: { vi: boolean }) {
   const current = Math.min(page, totalPages)
   const visible = items?.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE) ?? []
 
-  async function review(item: GuideFeedbackItem): Promise<void> {
-    setBusyId(item.id)
+  async function run(id: string, action: () => Promise<void>): Promise<void> {
+    setBusyId(id)
     try {
-      await markGuideFeedbackReviewed(item.id)
+      await action()
       load(onlyNew)
     } catch (err: unknown) {
       setError(formatApiError(err))
@@ -65,6 +72,9 @@ export function GuideFeedbackCard({ vi }: { vi: boolean }) {
       setBusyId(null)
     }
   }
+
+  const typesLabel = (types: string[]): string =>
+    types.length === 0 ? (vi ? 'chưa rõ loại hàng' : 'unknown items') : types.map((t) => categoryLabel(t, vi)).join(' + ')
 
   const topicLabel = (value: string): string => {
     const hit = GUIDE_FEEDBACK_TOPICS.find((t) => t.value === value)
@@ -118,9 +128,13 @@ export function GuideFeedbackCard({ vi }: { vi: boolean }) {
                       {item.boxCode ? ` · ${item.boxCode}` : ''} ·{' '}
                       {item.guideSource === 'ai'
                         ? `AI${item.aiModel ? ` (${item.aiModel})` : ''}`
-                        : vi
-                          ? 'Câu mẫu'
-                          : 'Template'}
+                        : item.guideSource === 'template'
+                          ? vi
+                            ? 'Câu mẫu'
+                            : 'Template'
+                          : vi
+                            ? 'Chưa có hướng dẫn'
+                            : 'No guide yet'}
                     </span>
                     <span className="ml-auto text-ink-subtle">
                       {item.submittedByEmail} · {formatTime(item.createdAt)}
@@ -140,24 +154,70 @@ export function GuideFeedbackCard({ vi }: { vi: boolean }) {
                         {vi ? 'Xem hướng dẫn bị góp ý' : 'View the guide'}
                       </Button>
                     ) : null}
-                    {item.reviewedAt ? (
-                      <span className="text-xs text-ink-subtle">
-                        {vi ? 'Đã xem ' : 'Reviewed '}
-                        {formatTime(item.reviewedAt)}
-                      </span>
-                    ) : (
+                    <DecisionBadge item={item} vi={vi} />
+                  </div>
+                  {item.topic === 'box_choice' && item.suggestedBoxCode ? (
+                    <p className="mt-2 text-xs text-ink-muted">
+                      {vi
+                        ? `Luật nếu duyệt: kiện gồm ${typesLabel(item.productTypes)} → thử ${item.suggestedBoxCode} trước (đang dùng ${item.boxCode ?? '—'}); chỉ áp dụng khi vẫn xếp đủ món, không thêm kiện.`
+                        : `Rule if approved: ${typesLabel(item.productTypes)} → try ${item.suggestedBoxCode} first (now ${item.boxCode ?? '—'}).`}
+                    </p>
+                  ) : null}
+                  {item.decision === 'approved' && item.aiNote ? (
+                    <p className="mt-2 text-xs text-ink-muted">
+                      {vi ? 'AI viết hướng dẫn đang dùng lưu ý: ' : 'Guide AI uses the note: '}
+                      <span className="text-ink">{item.aiNote}</span>
+                    </p>
+                  ) : null}
+                  {canDecide && item.decision === null ? (
+                    <div className="mt-3 space-y-2">
+                      {item.topic !== 'box_choice' ? (
+                        <Textarea
+                          label={vi ? 'Lưu ý cho AI (sửa được trước khi duyệt)' : 'Note for the AI (editable)'}
+                          hint={vi ? 'Bỏ trống = dùng nguyên nội dung góp ý. Tối đa 300 ký tự.' : 'Empty = use the feedback text.'}
+                          value={notes[item.id] ?? item.comment}
+                          maxLength={300}
+                          rows={2}
+                          onChange={(event) => setNotes((current) => ({ ...current, [item.id]: event.target.value }))}
+                        />
+                      ) : null}
+                      <div className="flex flex-wrap justify-end gap-2">
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          className="text-xs"
+                          icon={<X aria-hidden />}
+                          disabled={busyId === item.id}
+                          onClick={() => void run(item.id, () => decideGuideFeedback(item.id, 'rejected'))}
+                        >
+                          {vi ? 'Từ chối' : 'Reject'}
+                        </Button>
+                        <Button
+                          size="sm"
+                          className="text-xs"
+                          icon={<Check aria-hidden />}
+                          loading={busyId === item.id}
+                          disabled={item.topic === 'box_choice' && !item.suggestedBoxCode}
+                          onClick={() => void run(item.id, () => decideGuideFeedback(item.id, 'approved', notes[item.id]))}
+                        >
+                          {vi ? 'Duyệt cho AI' : 'Approve for AI'}
+                        </Button>
+                      </div>
+                    </div>
+                  ) : null}
+                  {canDecide && item.decision === 'approved' && item.topic === 'box_choice' ? (
+                    <div className="mt-2 flex justify-end">
                       <Button
                         variant="secondary"
                         size="sm"
-                        className="ml-auto text-xs"
-                        icon={<Check aria-hidden />}
+                        className="text-xs"
                         loading={busyId === item.id}
-                        onClick={() => void review(item)}
+                        onClick={() => void run(item.id, () => setGuideFeedbackRule(item.id, !item.ruleActive))}
                       >
-                        {vi ? 'Đánh dấu đã xem' : 'Mark reviewed'}
+                        {item.ruleActive ? (vi ? 'Tắt luật thùng' : 'Turn rule off') : vi ? 'Bật lại luật thùng' : 'Turn rule on'}
                       </Button>
-                    )}
-                  </div>
+                    </div>
+                  ) : null}
                   {open ? (
                     <div className="mt-2 rounded-md bg-surface-alt p-3 text-xs text-ink">
                       <p className="font-medium">{item.guideSummary}</p>
@@ -192,5 +252,28 @@ export function GuideFeedbackCard({ vi }: { vi: boolean }) {
         />
       ) : null}
     </SettingsCard>
+  )
+}
+
+function DecisionBadge({ item, vi }: { item: GuideFeedbackItem; vi: boolean }) {
+  if (item.decision === 'approved') {
+    const ruleOff = item.topic === 'box_choice' && !item.ruleActive
+    return (
+      <Badge tone={ruleOff ? 'default' : 'success'} className="ml-auto">
+        {ruleOff ? (vi ? 'Đã duyệt · luật đang tắt' : 'Approved · rule off') : vi ? 'AI đang dùng' : 'Used by AI'}
+      </Badge>
+    )
+  }
+  if (item.decision === 'rejected') {
+    return (
+      <Badge tone="default" className="ml-auto">
+        {vi ? 'Đã từ chối' : 'Rejected'}
+      </Badge>
+    )
+  }
+  return (
+    <Badge tone="warning" className="ml-auto">
+      {vi ? 'Chờ duyệt' : 'Awaiting approval'}
+    </Badge>
   )
 }

@@ -33,7 +33,7 @@ export function PackagingRulesPage() {
           <PageHeader title={vi ? 'Cài đặt đóng gói & AI' : 'Packing & AI settings'} />
           <PackingRulesCard vi={vi} canEdit={canEdit} canEditTolerance={isAdmin} />
           {isAdmin ? <AiConnectionCard vi={vi} /> : null}
-          {canEdit ? <GuideFeedbackCard vi={vi} /> : null}
+          {canEdit ? <GuideFeedbackCard vi={vi} canDecide={isAdmin} /> : null}
           {canEdit ? <SenderCard vi={vi} /> : null}
         </div>
       </main>

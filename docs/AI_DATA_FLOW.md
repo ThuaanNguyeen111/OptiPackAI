@@ -43,6 +43,7 @@ Service CP-SAT (Python) nhận dữ liệu này trong **thân request HTTP**.
 1. **System prompt** gồm 3 đoạn, không chứa dữ liệu đơn hàng:
    - **Phần lõi cố định trong code**: giữ đúng số bước và thứ tự, mỗi câu có SKU, không đổi vị trí. `parseGuide()` dựa vào các luật này để kiểm tra.
    - **Phần văn phong** (từ 09/11): Store Owner/Admin sửa ở `PUT /packing/settings` (`guide_style_prompt`), lưu ở `packing_settings` có version và lịch sử. `null` = bản mặc định `DEFAULT_GUIDE_STYLE_PROMPT` (cách nói hàng dễ vỡ, túi zip, gập, đơn vị cm/kg, tip, summary, giọng văn).
+   - **Lưu ý đã duyệt** (AOFP-490): tối đa 3 câu từ góp ý của nhân viên mà Admin đã duyệt, cùng loại sản phẩm với kiện. Chỉ áp dụng cho cách diễn đạt.
    - **Khuôn JSON trả về**: cố định, đặt cuối cùng.
 2. **Ví dụ mẫu (few-shot)**: tối đa 2 cặp *dữ kiện → hướng dẫn* đã được nhân viên chấm tốt (mục 3).
 3. **User message**: JSON dữ kiện của kiện cần viết, gồm `box` (mã, tên, lòng thùng), `fill_ratio`, `materials` (tên + số lượng vật tư), `steps[]` (SKU, loại sản phẩm, túi zip, gập, dễ vỡ, vị trí dạng chữ, cách xoay, món đỡ bên dưới, kích thước).
@@ -74,6 +75,10 @@ Kết quả là toạ độ từng món. Hàm `describePackingSteps()` chuyển 
 - Nhân viên đóng gói chấm từng hướng dẫn: 👍 *Dễ làm theo* / 👎 *Khó hiểu* (`POST .../guide/rating`).
 - Hướng dẫn do AI viết được chấm 👍 (≤ 8 bước) vào collection `packing_guide_examples`, kèm đúng JSON dữ kiện lúc viết. Chấm 👎 thì gỡ ra.
 - Lần viết sau, BE chọn tối đa 2 ví dụ có **loại sản phẩm trùng nhiều nhất** rồi gửi kèm dạng few-shot. Model "học" văn phong kho chấp nhận mà không cần huấn luyện lại.
+
+**Góp ý của nhân viên (AOFP-490), Admin duyệt rồi mới dùng:**
+- Góp ý về câu chữ → thành *lưu ý* trong system prompt (xem mục 1).
+- Góp ý "Có thùng hợp hơn" → thành *luật ưu tiên thùng* cho bộ giải: kiện gồm đúng các loại sản phẩm đó thì giải lại chỉ với thùng đề xuất, nhận khi vẫn xếp đủ món và không thêm kiện. Đây là luật cứng Admin kiểm soát (bật/tắt được), không phải mô hình tự học; lý do áp dụng hay không được ghi vào `explanation` của kế hoạch.
 
 **Kiểm soát chất lượng:** mọi phản hồi của LLM phải qua `parseGuide()` (đủ số bước, đúng thứ tự, mỗi câu chứa đúng SKU, ≤ 400 ký tự). Sai một điều thì dùng câu mẫu. Thiếu API key hoặc gọi lỗi cũng dùng câu mẫu; màn hình đóng gói không bao giờ hỏng vì AI.
 
