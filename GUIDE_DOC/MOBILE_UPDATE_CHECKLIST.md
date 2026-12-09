@@ -213,7 +213,7 @@ BE: `API_LIST.md` mục 38 (màn web ở `FE_UPDATE_CHECKLIST.md` mục 31). Đ�
 - **Nhập thêm chỉ còn Admin** (đã chốt trong tài liệu rà soát, **BE chưa đổi** — chờ Thuận chốt thời điểm): khi đổi, nhân viên kho trên app hết đường nhập hàng. Thứ tự: làm màn phiếu nhập (mục 9g) **trước**, rồi mới ẩn "Nhập thêm" với Warehouse Staff.
 
 
-## 8f. 🆕 09/12/2026 — Bỏ Kiểm kê, khu dự trữ 500, tạo kho theo Tỉnh/Quận, phiếu chưa xác minh ảnh (BE AOFP-478 – 479)
+## 8f. 🆕 09/12/2026 — Bỏ Kiểm kê, khu dự trữ 500, tạo kho theo Tỉnh/Quận, phiếu chưa xác minh ảnh (BE AOFP-478 – 481)
 
 BE: `API_LIST.md` mục 40 (màn web ở `FE_UPDATE_CHECKLIST.md` mục 33).
 
