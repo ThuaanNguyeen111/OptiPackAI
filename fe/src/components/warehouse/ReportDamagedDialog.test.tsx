@@ -41,6 +41,7 @@ describe('ReportDamagedDialog', () => {
     expect(onSubmit).toHaveBeenCalledWith({
       lines: [expect.objectContaining({ quantity: 1, alreadyScanned: false })],
       note: '',
+      photoUrls: [],
     })
   })
 
@@ -72,6 +73,7 @@ describe('ReportDamagedDialog', () => {
     expect(onSubmit).toHaveBeenCalledWith({
       lines: [expect.objectContaining({ quantity: 2, alreadyScanned: true })],
       note: '',
+      photoUrls: [],
     })
   })
 
@@ -84,7 +86,7 @@ describe('ReportDamagedDialog', () => {
     const onSubmit = open([line({ picked: 3 })])
     expect((screen.getByRole('button', { name: 'Còn trên kệ' }) as HTMLButtonElement).disabled).toBe(true)
     fireEvent.click(submitButton())
-    expect(onSubmit).toHaveBeenCalledWith({ lines: [expect.objectContaining({ alreadyScanned: true })], note: '' })
+    expect(onSubmit).toHaveBeenCalledWith({ lines: [expect.objectContaining({ alreadyScanned: true })], note: '', photoUrls: [] })
   })
 
   it('ghi chú nhanh áp cho cả lần báo', () => {

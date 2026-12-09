@@ -312,6 +312,35 @@ export async function getShortageCount(): Promise<number | null> {
   return typeof count === 'number' && Number.isInteger(count) && count >= 0 ? count : null
 }
 
+export type IncidentSummary = {
+  /** Sự cố CHƯA giải quyết: thiếu hàng chờ quyết định + hàng hỏng chưa lấy xong món thay. */
+  count: number
+  openMissing: number
+  openDamaged: number
+  /** Nhóm có báo hỏng mà món thay chưa lấy xong. */
+  openDamagedGroupIds: string[]
+}
+
+export async function getIncidentSummary(): Promise<IncidentSummary | null> {
+  const raw = asRecord(await apiRequest<unknown>('/order-groups/incident-count', { auth: true }))
+  const int = (v: unknown): number | null => (typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : null)
+  const count = int(raw?.count)
+  if (count === null) return null
+  return {
+    count,
+    openMissing: int(raw?.openMissing) ?? 0,
+    openDamaged: int(raw?.openDamaged) ?? 0,
+    openDamagedGroupIds: Array.isArray(raw?.openDamagedGroupIds)
+      ? raw.openDamagedGroupIds.filter((id): id is string => typeof id === 'string')
+      : [],
+  }
+}
+
+/** Số sự cố chưa giải quyết, cho số đếm trên menu Sự cố. */
+export async function getIncidentCount(): Promise<number | null> {
+  return (await getIncidentSummary())?.count ?? null
+}
+
 export async function listOrderGroups(
   params: ListOrderGroupsParams = {},
   /** (13/11/2026) Huỷ khi đổi bộ lọc. */
@@ -469,6 +498,7 @@ export async function reportDamagedOrderGroupItem(
           warehouse_id: input.warehouse_id,
           expected_version: input.expected_version,
           ...(input.note ? { note: input.note } : {}),
+          ...(input.photo_urls?.length ? { photo_urls: input.photo_urls } : {}),
         },
         auth: true,
       },

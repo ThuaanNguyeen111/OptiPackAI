@@ -761,6 +761,7 @@ export class OrderGroupPickingService {
       items: { sku: string; quantity: number; binLocationId?: string; alreadyScanned: boolean }[];
       warehouseId: string;
       note?: string;
+      photoUrls?: string[];
       expectedVersion: number;
     },
   ): Promise<OrderGroupDocument> {
@@ -854,6 +855,7 @@ export class OrderGroupPickingService {
             entityId: current._id,
             skus: items.map((item) => item.sku),
             actorId: reporterId,
+            photoUrls: input.photoUrls ?? [],
           },
           session,
         );

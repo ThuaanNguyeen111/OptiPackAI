@@ -62,7 +62,7 @@ describe('OrderGroupPickingService.reportDamaged', () => {
 
   type Item = Parameters<OrderGroupPickingService['reportDamaged']>[2]['items'][number];
   const item = (over: Partial<Item> = {}): Item => ({ sku: 'AO-M', quantity: 1, binLocationId: binId, alreadyScanned: false, ...over });
-  const input = (items: Item[] = [item()], over: { note?: string } = {}) => ({
+  const input = (items: Item[] = [item()], over: { note?: string; photoUrls?: string[] } = {}) => ({
     items,
     warehouseId,
     expectedVersion: 4,
@@ -101,6 +101,14 @@ describe('OrderGroupPickingService.reportDamaged', () => {
     expect(first.relatedEntityId).toBe(groupId.toString());
     const [[entry]] = activityLogModel.create.mock.calls[0] as [[Record<string, unknown>]];
     expect(entry).toMatchObject({ action: 'order_group.damage_reported', actor_id: reporterId });
+  });
+
+  it('ảnh tình trạng món hỏng được lưu vào sổ hoạt động', async () => {
+    const url = 'https://res.cloudinary.com/demo/image/upload/v1/optipack/proof/hong.jpg';
+    await service.reportDamaged(groupId.toString(), reporterId, input([item()], { photoUrls: [url] }));
+
+    const [[entry]] = activityLogModel.create.mock.calls[0] as [[Record<string, unknown>]];
+    expect(entry).toMatchObject({ action: 'order_group.damage_reported', photo_urls: [url] });
   });
 
   it('nhóm đã lấy xong (picked): quay lại picking, kế hoạch đóng gói cũ bị vô hiệu', async () => {

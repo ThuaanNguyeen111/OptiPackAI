@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { getShortageCount } from '../api/order-groups.api'
+import { getIncidentCount, getShortageCount } from '../api/order-groups.api'
 import { Sidebar } from '../components/layout/Sidebar'
 import { AuthProvider } from '../context/auth-provider'
 import { PortalProvider } from '../context/portal-provider'
@@ -10,11 +10,14 @@ import { ThemeProvider } from '../hooks/theme-provider'
 import { writeSession } from '../lib/auth-storage'
 import { UserRole } from '../types/auth'
 
-vi.mock('../api/order-groups.api', () => ({ getShortageCount: vi.fn() }))
+vi.mock('../api/order-groups.api', () => ({ getShortageCount: vi.fn(), getIncidentCount: vi.fn() }))
 const getCount = vi.mocked(getShortageCount)
+const getIncidents = vi.mocked(getIncidentCount)
 
 beforeEach(() => {
   getCount.mockReset()
+  getIncidents.mockReset()
+  getIncidents.mockResolvedValue(0)
   vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('offline'))))
   vi.stubGlobal('matchMedia', (query: string) => ({
     matches: false, media: query, onchange: null,
@@ -57,6 +60,16 @@ describe('số nhóm thiếu hàng cạnh mục Nhóm đơn', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Thu gọn sidebar' }))
     expect(shortageLink().textContent).toBe('12')
     expect(shortageLink().getAttribute('aria-label')).toBe('Nhóm đơn, 12 nhóm thiếu hàng')
+  })
+
+  it('mục Sự cố có số riêng, không lẫn với Nhóm đơn', async () => {
+    getCount.mockResolvedValue(6)
+    getIncidents.mockResolvedValue(3)
+    await renderSidebar()
+    const incidents = screen.getByRole('link', { name: /^Sự cố/ })
+    expect(incidents.textContent).toBe('Sự cố3')
+    expect(incidents.getAttribute('aria-label')).toBe('Sự cố, 3 sự cố chờ xử lý')
+    expect(shortageLink().textContent).toBe('Nhóm đơn6')
   })
 
   it('trên 99 hiện 99+ nhưng vẫn đọc đúng số', async () => {

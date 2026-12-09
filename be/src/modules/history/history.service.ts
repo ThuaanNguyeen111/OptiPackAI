@@ -454,7 +454,10 @@ export class HistoryService {
 
   private async fromActivity(ctx: Ctx): Promise<RawItem[]> {
     const rows = await this.activityModel.find(this.activityFilter(ctx)).sort({ occurred_at: -1 }).limit(ctx.limit).lean();
-    return rows.map((r) => ({
+    return rows.map((r) => {
+      // Bản ghi cũ (trước khi có cột ảnh) không có trường này dù kiểu khai là mảng.
+      const photos = r.photo_urls as string[] | undefined;
+      return {
       id: `act:${String(r._id)}`,
       occurredAt: r.occurred_at,
       category: r.category,
@@ -468,7 +471,9 @@ export class HistoryService {
       fromStatus: r.from_status,
       toStatus: r.to_status,
       details: { note: r.note },
-    }));
+      ...(photos?.length ? { photoUrls: photos } : {}),
+    };
+    });
   }
 
   private async fromMovements(ctx: Ctx): Promise<RawItem[]> {

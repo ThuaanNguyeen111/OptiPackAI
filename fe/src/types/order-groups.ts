@@ -269,6 +269,8 @@ export type ReportDamagedInput = {
   items: DamagedItemInput[]
   warehouse_id: string
   note?: string
+  /** Ảnh tình trạng món hỏng (link từ POST /proof-photos). */
+  photo_urls?: string[]
   expected_version: number
 }
 

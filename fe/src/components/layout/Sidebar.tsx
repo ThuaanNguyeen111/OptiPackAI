@@ -7,9 +7,9 @@ import { listAllMarketplaceShops } from '../../api/marketplace.api'
 import { useAuth } from '../../context/use-auth'
 import { usePortal } from '../../context/use-portal'
 import { usePreserveNavScroll } from '../../hooks/usePreserveNavScroll'
-import { useShortageCount } from '../../hooks/useShortageCount'
+import { useIncidentCount, useShortageCount } from '../../hooks/useShortageCount'
 import { cn } from '../../lib/cn'
-import { buildNav, ORDER_GROUPS_PATH, type NavGroup, type NavItem } from '../../lib/nav-config'
+import { buildNav, INCIDENTS_PATH, ORDER_GROUPS_PATH, type NavGroup, type NavItem } from '../../lib/nav-config'
 import { stageOfPath, type FulfillmentStage } from '../../lib/stage-colors'
 import { USER_ROLE_LABELS, UserRole } from '../../types/auth'
 import { BrandMark } from '../brand/BrandMark'
@@ -75,6 +75,10 @@ function ConnectedPlatforms({ vi, onNavigate }: { vi: boolean; onNavigate: () =>
 }
 
 /** Số đếm cạnh mục menu. Khi menu thu gọn thì đè lên góc icon. */
+/** Số đếm gắn vào một mục menu: số + câu đọc cho trình đọc màn hình. */
+type NavBadge = { count: number; vi: string; en: string }
+type NavBadges = Record<string, NavBadge>
+
 function NavCount({ count, collapsed }: { count: number; collapsed: boolean }) {
   return (
     <span
@@ -144,12 +148,12 @@ function useMoreBelow(ref: RefObject<HTMLElement | null>): { moreBelow: boolean;
 function SidebarPanel({
   collapsed,
   closeButton,
-  shortageCount,
+  badges,
   previewRole,
 }: {
   collapsed: boolean
   closeButton: ReactNode
-  shortageCount: number | null
+  badges: NavBadges
   previewRole?: UserRole
 }) {
   const { toggleSidebar, locale, setMobileNavOpen } = usePortal()
@@ -182,8 +186,9 @@ function SidebarPanel({
     const label = vi ? item.labelVi : item.labelEn
     const stage = stageOfPath(item.to)
     const Icon = item.icon
-    const count = item.to === ORDER_GROUPS_PATH && shortageCount ? shortageCount : 0
-    const countText = count > 0 ? (vi ? `${count} nhóm thiếu hàng` : `${count} groups short of stock`) : null
+    const badge = badges[item.to]
+    const count = badge?.count ?? 0
+    const countText = badge && count > 0 ? `${count} ${vi ? badge.vi : badge.en}` : null
     const hint = countText ? `${label}, ${countText}` : label
     const anchor = (
       <NavLink
@@ -274,9 +279,8 @@ function SidebarPanel({
             const open = openGroups.isOpen(group)
             const shown = !toggles || open
             const hidesActive = toggles && !open && containsPath(group, pathname)
-            // Nhóm đóng vẫn phải cho thấy số nhóm thiếu hàng nằm bên trong.
-            const hiddenCount =
-              !shown && shortageCount && group.items.some((item) => item.to === ORDER_GROUPS_PATH) ? shortageCount : 0
+            // Nhóm đóng vẫn phải cho thấy số việc cần xử lý nằm bên trong.
+            const hiddenCount = shown ? 0 : group.items.reduce((sum, item) => sum + (badges[item.to]?.count ?? 0), 0)
             const GroupIcon = group.icon
             return (
               <div
@@ -350,11 +354,13 @@ export function Sidebar({ previewRole }: { previewRole?: UserRole } = {}) {
   const { sidebarCollapsed, mobileNavOpen, setMobileNavOpen } = usePortal()
   const { session, features } = useAuth()
   // Gọi ở đây để menu cố định và ngăn trượt dùng chung một lần lấy số.
-  const shortageCount = useShortageCount(
-    previewRole === undefined &&
-      session !== null &&
-      buildNav(session.role, features).some((g) => g.items.some((i) => i.to === ORDER_GROUPS_PATH)),
-  )
+  const hasItem = (path: string) =>
+    previewRole === undefined && session !== null && buildNav(session.role, features).some((g) => g.items.some((i) => i.to === path))
+  const shortageCount = useShortageCount(hasItem(ORDER_GROUPS_PATH))
+  const incidentCount = useIncidentCount(hasItem(INCIDENTS_PATH))
+  const badges: NavBadges = {}
+  if (shortageCount) badges[ORDER_GROUPS_PATH] = { count: shortageCount, vi: 'nhóm thiếu hàng', en: 'groups short of stock' }
+  if (incidentCount) badges[INCIDENTS_PATH] = { count: incidentCount, vi: 'sự cố chờ xử lý', en: 'open incidents' }
 
   // Kéo rộng cửa sổ khi ngăn đang mở: phải đóng hẳn. Chỉ ẩn bằng CSS thì trang vẫn bị khoá chuột.
   useEffect(() => {
@@ -379,7 +385,7 @@ export function Sidebar({ previewRole }: { previewRole?: UserRole } = {}) {
         <SidebarPanel
           collapsed={sidebarCollapsed}
           closeButton={null}
-          shortageCount={shortageCount}
+          badges={badges}
           previewRole={previewRole}
         />
       </aside>
@@ -396,7 +402,7 @@ export function Sidebar({ previewRole }: { previewRole?: UserRole } = {}) {
             <DialogPrimitive.Title className="sr-only">Menu</DialogPrimitive.Title>
             <SidebarPanel
               collapsed={false}
-              shortageCount={shortageCount}
+              badges={badges}
               previewRole={previewRole}
               closeButton={
                 <DialogPrimitive.Close className={iconButton} aria-label="Đóng menu">
