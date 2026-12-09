@@ -3,7 +3,6 @@ import { ThumbsDown, ThumbsUp } from 'lucide-react'
 import { getParcelGuideTrace, rateParcelGuide } from '../../api/packing-plan.api'
 import { formatApiError } from '../../lib/api'
 import { Button } from '../ui/Button'
-import { Input } from '../ui/Input'
 import { Modal } from '../ui/Modal'
 import type { PackingGuide, PackingGuideTrace, PackingPlan } from '../../types/packing-plan'
 
@@ -34,15 +33,13 @@ export function GuideRating({
 }): ReactNode {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [comment, setComment] = useState('')
-  const [showComment, setShowComment] = useState(false)
   const current = guide.rating?.helpful
 
   async function rate(helpful: boolean): Promise<void> {
     setBusy(true)
     setError(null)
     try {
-      const res = await rateParcelGuide(groupId, parcelNo, { helpful, comment })
+      const res = await rateParcelGuide(groupId, parcelNo, { helpful })
       onPlan(res.plan)
       onToast(vi ? 'Đã ghi nhận đánh giá.' : 'Rating saved.')
     } catch (err: unknown) {
@@ -81,22 +78,6 @@ export function GuideRating({
           ))}
         </div>
       </div>
-      {showComment ? (
-        <Input
-          controlSize="sm"
-          className="mt-2 text-xs"
-          value={comment}
-          maxLength={300}
-          autoFocus
-          onChange={(event) => setComment(event.target.value)}
-          placeholder={vi ? 'Góp ý sẽ gửi kèm khi bạn chọn đánh giá' : 'Sent along with your rating'}
-          aria-label={vi ? 'Góp ý thêm' : 'Comment'}
-        />
-      ) : (
-        <Button variant="link" size="sm" className="mt-1.5 text-xs" onClick={() => setShowComment(true)}>
-          {vi ? 'Thêm góp ý' : 'Add a comment'}
-        </Button>
-      )}
       {guide.rating?.comment ? (
         <p className="mt-1.5 text-ink-muted">
           {vi ? 'Góp ý đã gửi: ' : 'Last comment: '}
