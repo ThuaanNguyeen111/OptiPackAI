@@ -62,6 +62,7 @@ import {
   parcelOrderCaption,
   parcelOrderHeading,
 } from '../../lib/parcel-order-display'
+import { boxSelectOption, boxSpecLine } from './box-option'
 import { MailerBadge, MailerNotice } from './MailerBadge'
 import { MoveItemDialog, type MoveItemInput } from './MoveItemDialog'
 import { PlanExplanation } from './PlanExplanation'
@@ -1896,7 +1897,7 @@ export function PackagingWorkbench() {
                         <PackingSessionPanel
                           groupId={group.id}
                           plan={plan}
-                          boxes={boxStock.map((row) => ({ code: row.code, name: row.name }))}
+                          boxes={boxStock}
                           vi={vi}
                           requireSealPhoto={requireSealPhoto}
                           requireScan={requireScan}
@@ -2594,7 +2595,8 @@ export function PackagingWorkbench() {
                   placeholder={vi ? 'Chọn thùng' : 'Choose a box'}
                   value={boxCode}
                   onChange={setBoxCode}
-                  options={boxStock.map((row) => ({ value: row.code, label: `${row.name} (${row.code})` }))}
+                  hint={boxSpecLine(boxStock.find((row) => row.code === boxCode), vi)}
+                  options={boxStock.map((row) => boxSelectOption(row, vi, `${row.name} (${row.code})`))}
                 />
           <Select
                   label={vi ? 'Lý do điều chỉnh' : 'Adjustment reason'}

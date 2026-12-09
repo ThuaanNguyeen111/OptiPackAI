@@ -44,6 +44,7 @@ import {
 } from '../../lib/parcel-order-display'
 import { MailerBadge } from './MailerBadge'
 import { SealPhotoPicker } from './SealPhotoPicker'
+import { boxSelectOption, boxSpecLine, type BoxSpec } from './box-option'
 import { MissingPhotoDialog } from './MissingPhotoDialog'
 import { focusSealField, openPhotoPicker, sealPhotoId, sealWeightId } from '../../lib/seal-focus'
 import { missingPhotoProblem, parseSealWeight, weightProblem } from '../../lib/seal-check'
@@ -56,7 +57,7 @@ import { useAuth } from '../../context/use-auth'
 import { sessionUserId } from '../../lib/session-user'
 import { formatKg, gToKg } from '../../utils/units'
 
-type BoxOption = { code: string; name: string }
+type BoxOption = BoxSpec
 
 /** Giá trị rỗng cố định cho bản nháp ảnh (đổi trang rồi quay lại vẫn còn ảnh đã thêm). */
 const NO_ISSUE_PHOTOS: Record<number, File[]> = {}
@@ -583,7 +584,8 @@ export function PackingSessionPanel({
                     wrapperClassName="min-w-0"
                     value={boxCode}
                     onChange={setBoxCode}
-                    options={boxes.map((box) => ({ value: box.code, label: box.code }))}
+                    hint={boxSpecLine(boxes.find((box) => box.code === boxCode), vi)}
+                    options={boxes.map((box) => boxSelectOption(box, vi))}
                   />
                   <Select
                     label={vi ? 'Lý do đổi' : 'Reason'}
