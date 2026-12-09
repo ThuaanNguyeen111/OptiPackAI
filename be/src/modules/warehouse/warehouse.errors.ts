@@ -77,4 +77,9 @@ export const WAREHOUSE_ERROR_CODES = {
   BIN_CAPACITY_MISSING: 'WH_BIN_CAPACITY_MISSING', // 409
   // 07/12/2026 (10.4 a) — số phiếu gõ khác số AI đọc mà không chọn lý do
   DOCUMENT_NO_MISMATCH_REASON_REQUIRED: 'WH_DOCUMENT_NO_MISMATCH_REASON_REQUIRED', // 400
+  // 09/12/2026 — luật khu dự trữ: mỗi mã tối đa 500 ở khu dự trữ; phiếu nhập đổ đầy ô lấy hàng rồi phần dư vào khu dự trữ
+  RESERVE_LIMIT: 'WH_RESERVE_LIMIT', // 409 — khu dự trữ của mã vượt 500
+  RESERVE_NEEDS_PICK_LEVELS: 'WH_RESERVE_NEEDS_PICK_LEVELS', // 409 — phần dư vào dự trữ nhưng ô lấy hàng chưa có sức chứa / ngưỡng bổ sung
+  RESERVE_NO_FREE_BIN: 'WH_RESERVE_NO_FREE_BIN', // 409 — khu dự trữ hết ô trống cho mã mới
+  NOTHING_TO_REPLENISH: 'WH_NOTHING_TO_REPLENISH', // 409 — bấm bổ sung nhưng ô đã đủ / dự trữ hết
 } as const;

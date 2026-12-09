@@ -15,7 +15,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { Types } from 'mongoose';
-import { WarehouseService, PickingListItem, PurgeResult, type BinWithOccupancy, type PutawaySuggestion, type ReplenishmentSuggestion } from './warehouse.service';
+import { WarehouseService, PickingListItem, PurgeResult, type BinWithOccupancy, type PutawaySuggestion, type ReplenishmentSuggestion, type ReplenishmentResult, type ReserveStockRow } from './warehouse.service';
 import { ListBinLocationsQueryDto } from './dto/list-bin-locations-query.dto';
 import { CreateWarehouseDto } from './dto/create-warehouse.dto';
 import { CreateZoneDto } from './dto/create-zone.dto';
@@ -922,6 +922,34 @@ export class WarehouseController {
   async replenishmentSuggestions(@Param('warehouseId') warehouseId: string): Promise<ReplenishmentSuggestion[]> {
     this.assertObjectId(warehouseId, 'warehouseId');
     return this.warehouseService.replenishmentSuggestions(warehouseId);
+  }
+
+  @Post('warehouses/:warehouseId/replenishment/:assignmentId/confirm')
+  @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF)
+  @ApiOperation({
+    summary: '09/12/2026 — Bấm "Bổ sung": chuyển từ khu dự trữ lên đầy ô lấy hàng.',
+    description:
+      'assignmentId = dòng tồn ở ô lấy hàng (replenishment-suggestions[].assignmentId). Chuyển trên sổ từ ô dự trữ cùng mã (lô cũ nhất trước) tới đầy sức chứa. 409 WH_NOTHING_TO_REPLENISH khi ô chưa dưới ngưỡng hoặc dự trữ đã hết mã này.',
+  })
+  async confirmReplenishment(
+    @Param('warehouseId') warehouseId: string,
+    @Param('assignmentId') assignmentId: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<ReplenishmentResult> {
+    this.assertObjectId(warehouseId, 'warehouseId');
+    this.assertObjectId(assignmentId, 'assignmentId');
+    return this.warehouseService.confirmReplenishment(warehouseId, assignmentId, user.userId);
+  }
+
+  @Get('warehouses/:warehouseId/reserve-stock')
+  @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF, UserRole.STORE_OWNER)
+  @ApiOperation({
+    summary: '09/12/2026 — Bảng khu dự trữ: mỗi mã 1 dòng (ô dự trữ, tồn, tối đa 500, còn chỗ, trạng thái).',
+    description: 'status: out = hết, low = sắp hết (< 5), full = đầy 500, ok = còn hàng. Kho chưa có khu dự trữ → [].',
+  })
+  async reserveStock(@Param('warehouseId') warehouseId: string): Promise<ReserveStockRow[]> {
+    this.assertObjectId(warehouseId, 'warehouseId');
+    return this.warehouseService.reserveStock(warehouseId);
   }
 
   @Delete('warehouses/:warehouseId/sku-bin-assignments/:assignmentId')
