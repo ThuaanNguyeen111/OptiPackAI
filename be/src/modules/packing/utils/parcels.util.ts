@@ -40,6 +40,8 @@ export function freshParcelSession(hasFragile: boolean): Pick<
   | 'box_source_override'
   | 'sealed_by'
   | 'sealed_at'
+  | 'slip_printed_at'
+  | 'slip_printed_by'
   | 'weighings'
   | 'reviews'
   | 'unpack'
@@ -53,6 +55,8 @@ export function freshParcelSession(hasFragile: boolean): Pick<
     box_source_override: null,
     sealed_by: null,
     sealed_at: null,
+    slip_printed_at: null,
+    slip_printed_by: null,
     weighings: [],
     reviews: [],
     unpack: null,

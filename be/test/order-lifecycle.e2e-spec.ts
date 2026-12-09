@@ -220,7 +220,8 @@ describe('Vòng đời đơn hàng (e2e, Mongo replica set)', () => {
     for (const parcel of plan.parcels) {
       await packing.scan(groupId, parcel.parcel_no, { code: SKU, quantity: parcel.placements.length, scan_method: 'barcode' }, USER);
     }
-    return plans.requireActivePlan(groupId);
+    // AOFP-474 — in phiếu đơn hàng mọi kiện (đặt lên trên hàng) trước khi niêm phong.
+    return packing.markSlipsPrinted(groupId, { expected_version: (await plans.requireActivePlan(groupId)).version }, USER);
   }
 
   async function sealParcel(groupId: string, parcelNo: number, expectedVersion?: number): Promise<SessionResult> {

@@ -502,6 +502,13 @@ class _PackingGroupScreenState extends ConsumerState<PackingGroupScreen> {
       confirmLabel: 'Đã đóng gói',
     );
     if (!ok || !mounted) return;
+    // AOFP-474 — in phiếu đơn hàng từng kiện (đặt lên trên hàng trước khi gập nắp); BE chặn đóng khi chưa in.
+    for (final row in rows) {
+      if (!await printPdf(context, _api.api, PackingApi.slipPath(widget.groupId, row.no), 'phieu-don-hang-kien-${row.no}') ||
+          !mounted) {
+        return;
+      }
+    }
     final upload = ref.read(proofPhotoRepositoryProvider);
     bool completed = false;
     final done = await _act(() async {
@@ -515,7 +522,8 @@ class _PackingGroupScreenState extends ConsumerState<PackingGroupScreen> {
           ...(_quickSources[row.no] ?? const BoxSourceInput()).toBody(),
         });
       }
-      completed = await _api.pack(widget.groupId, _planVersion, parcels);
+      final version = await _api.markSlipsPrinted(widget.groupId, _planVersion);
+      completed = await _api.pack(widget.groupId, version, parcels);
     });
     if (done && mounted) {
       showToast(

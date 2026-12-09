@@ -122,8 +122,6 @@ export type PackStepOptions = {
   wrapItem?: (profile: PackingItemProfile | undefined) => boolean
   /** Kiện là túi niêm phong. */
   mailer?: boolean
-  /** Kiện gộp nhiều đơn: có bước đặt phiếu đóng gói. */
-  shared?: boolean
 }
 
 export function buildPackSteps(
@@ -146,7 +144,8 @@ export function buildPackSteps(
     if (options.wrapItem?.(profile)) steps.push({ kind: 'wrap', item }, { kind: 'tape', item })
     steps.push({ kind: 'place', item })
   })
-  if (options.shared) steps.push({ kind: 'slip', item: null })
+  // AOFP-474 — mọi kiện: in phiếu đơn hàng (mỗi đơn trong kiện 1 tờ), đặt lên trên hàng rồi mới đóng.
+  steps.push({ kind: 'slip', item: null })
   if (options.mailer) {
     steps.push({ kind: 'bagIn', item: null }, { kind: 'seal', item: null }, { kind: 'label', item: null })
   } else {
@@ -163,7 +162,7 @@ export function actionNote(kind: PackStepKind, vi: boolean): string | null {
         ? 'Gập 2 nắp ngắn rồi 2 nắp dài, dán băng keo.'
         : 'Fold short flaps then long flaps, tape the box.'
     case 'slip':
-      return vi ? 'Đặt phiếu đóng gói của từng đơn lên chồng hàng.' : "Place each order's packing slip on the stack."
+      return vi ? 'Đặt phiếu đơn hàng (mỗi đơn 1 tờ) lên trên chồng hàng.' : "Place each order's slip on top of the stack."
     case 'bagIn':
       return vi
         ? 'Cho cả chồng hàng vào túi, món lớn và nặng nằm dưới.'
@@ -187,8 +186,7 @@ export function packStepsForParcel(
 ): { placements: PackingPlacement[]; steps: PackStep[]; mailer: boolean } {
   const placements = sortedPlacements(parcel)
   const mailer = parcel.box.kind === 'mailer'
-  const shared = (parcel.orderIds?.length ?? 0) >= 2
-  return { placements, steps: buildPackSteps(placements, profiles, { mailer, shared, wrapItem }), mailer }
+  return { placements, steps: buildPackSteps(placements, profiles, { mailer, wrapItem }), mailer }
 }
 
 /** Món ở vị trí `item` đang ở trạng thái nào khi xem bước `index`. */
@@ -231,7 +229,7 @@ export function stepLabel(kind: PackStepKind, vi: boolean, mailer = false): stri
       if (mailer) return vi ? 'Xếp lên chồng hàng' : 'Add to the stack'
       return vi ? 'Đặt vào thùng' : 'Place into the box'
     case 'slip':
-      return vi ? 'Đặt phiếu đóng gói' : 'Add packing slips'
+      return vi ? 'Đặt phiếu đơn hàng' : 'Add order slips'
     case 'close':
       return vi ? 'Gập nắp thùng' : 'Close the flaps'
     case 'bagIn':

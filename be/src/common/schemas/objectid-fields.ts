@@ -143,7 +143,7 @@ export const OBJECT_ID_FIELDS: ObjectIdFieldEntry[] = [
   {
     collection: 'packing_plans',
     fields: [],
-    arrayPath: { array: 'parcels', fields: ['order_id', 'sealed_by'] },
+    arrayPath: { array: 'parcels', fields: ['order_id', 'sealed_by', 'slip_printed_by'] },
     nested: [
       'parcels.scans.by',
       'parcels.weighings.by',

@@ -1,3 +1,4 @@
+import { platformName } from './platforms'
 import { recipientBorderClass } from './recipient-color'
 
 export type ParcelOrderFields = {
@@ -16,6 +17,20 @@ export type ParcelOrderGroup<T extends ParcelOrderFields> = {
   /** Kiện gộp nhiều đơn: mã các đơn trong kiện. Kiện thường = rỗng. */
   sharedOrderCodes: string[]
   parcels: T[]
+}
+
+/**
+ * AOFP-474 — các tờ phiếu đơn hàng sẽ in cho kiện: "Sàn · Đơn mã" mỗi đơn có hàng trong kiện.
+ * Dữ liệu cũ không có orderIds → 1 tờ của đơn chủ.
+ */
+export function parcelSlipLines(parcel: ParcelOrderFields, platformOf?: (orderId: string) => string): string[] {
+  const ids = parcel.orderIds?.length ? parcel.orderIds : [parcel.orderId ?? '']
+  const codes = parcel.orderIds?.length ? (parcel.platformOrderIds ?? []) : [parcel.platformOrderId ?? null]
+  return ids.map((id, i) => {
+    const code = codes[i] ?? '—'
+    const platform = id && platformOf ? platformName(platformOf(id)) : ''
+    return platform ? `${platform} · Đơn ${code}` : `Đơn ${code}`
+  })
 }
 
 /** Mã các đơn trong kiện gộp. Rỗng nếu kiện chỉ thuộc 1 đơn. */

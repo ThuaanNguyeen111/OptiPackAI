@@ -248,7 +248,7 @@ số gối = làm tròn lên( max(0 ; 0,9 − lấp đầy hàng) × thể tích
 - Các đơn AURELLE trong cùng nhóm gộp (cùng `consolidation_key`, tức cùng người nhận) được **giải chung một bài đóng gói**: engine gom toàn bộ hàng rồi áp mục 4–6.
 - Một kiện có thể chứa hàng của nhiều đơn → kiện mang `order_ids[]` (đơn chủ `order_id` = đơn sớm nhất có hàng trong kiện), mỗi món ghi `order_id` của đơn sở hữu, và mã món có tiền tố mã đơn sàn: `AUR-A/TEE#1` (2 đơn cùng SKU không trùng mã khi quét/chuyển món/tháo kiện). Các kiện cùng bài gộp có chung `share_group`; chuyển món được giữa các kiện cùng `share_group`.
 - **Một vận đơn GHN cho một kiện** (hệ thống vốn đã tạo mỗi kiện một đơn GHN qua `shipment.carrier_parcels`, nên không cần `service_type_id = 5`). Kiện vận đơn mang `order_ids[]`; mã vận đơn và trạng thái giao của kiện ghi ngược về **mọi đơn** trong kiện (outbox writeback). Thu hộ (COD) hiện luôn = 0 (thanh toán trước), nên chưa phải cộng COD.
-- Trong kiện: mỗi món vẫn có túi zip riêng (định danh SKU); **mỗi đơn một phiếu đóng gói** (mã đơn + danh sách món) kẹp trong kiện chứa hàng của đơn đó.
+- Trong kiện: mỗi món vẫn có túi zip riêng (định danh SKU); **mỗi đơn một phiếu đơn hàng** (tên sàn + mã đơn + mã vạch + danh sách món) đặt **trên cùng** trong kiện chứa hàng của đơn đó. AOFP-474: áp dụng **mọi kiện** (kể cả kiện 1 đơn) — in phiếu là bước cuối trước khi gập nắp, chưa in thì hệ thống không cho niêm phong.
 - Đơn Hỏa tốc 3h, đơn đổi hàng `EXC-`, đơn bị che thông tin — vốn không sinh khóa gộp → không bao giờ đóng chung.
 
 ### 8.2. Lazada — mỗi đơn một kiện

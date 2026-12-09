@@ -287,9 +287,24 @@ export class DocumentsService {
     return byOrder;
   }
 
-  async buildPackingSlip(groupId: string): Promise<Buffer> {
+  /**
+   * Phiếu đóng gói, mỗi đơn 1 tờ. AOFP-474 — `parcelNo`: chỉ các đơn có hàng trong kiện đó
+   * (bước cuối lúc đóng: in, đặt lên trên hàng, gập nắp, niêm phong).
+   */
+  async buildPackingSlip(groupId: string, parcelNo?: number): Promise<Buffer> {
     const group = await this.orderGroupsService.findOrderGroupById(groupId);
-    const orders = await this.loadActiveOrders(group._id);
+    const parcelsByOrder = await this.parcelsByOrder(group._id, 'all');
+    const orders = (await this.loadActiveOrders(group._id)).filter(
+      (o) => parcelNo === undefined || (parcelsByOrder.get(String(o._id)) ?? []).some((p) => p.parcelNo === parcelNo),
+    );
+    if (parcelNo !== undefined && orders.length === 0) {
+      throw new AppException(
+        DOC_ERROR_CODES.PARCEL_NOT_FOUND,
+        `Kế hoạch đóng gói không có kiện ${String(parcelNo)} chứa đơn còn hiệu lực.`,
+        HttpStatus.NOT_FOUND,
+        { groupId, parcelNo },
+      );
+    }
     if (orders.length === 0) {
       throw new AppException(
         DOC_ERROR_CODES.NO_ORDERS,
@@ -298,7 +313,6 @@ export class DocumentsService {
         { groupId },
       );
     }
-    const parcelsByOrder = await this.parcelsByOrder(group._id, 'all');
     const demos = await Promise.all(orders.map((o) => this.demoOf(o)));
 
     const data: PackingSlipData = {
@@ -332,6 +346,8 @@ export class DocumentsService {
         const parcels = parcelsByOrder.get(String(order._id)) ?? [];
         return {
           platformOrderId: order.platform_order_id,
+          // Nhóm gộp có thể chứa đơn nhiều sàn (AURELLE + Chợ Phiên): mỗi tờ ghi đúng sàn của đơn.
+          platformName: PLATFORM_LABELS[order.platform],
           recipient: printRecipientOf(order, demos.at(orderIndex) ?? null),
           items: [...merged.values()],
           parcels: parcels.map((p) => ({

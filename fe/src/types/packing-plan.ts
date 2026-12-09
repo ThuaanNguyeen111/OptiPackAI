@@ -115,6 +115,8 @@ export type PackingPlanParcel = {
   sealPhotoUrls?: string[]
   /** Id người niêm phong (AOFP-331: người này không tự chấp nhận / cân lại kiện lệch cân). */
   sealedBy?: string | null
+  /** AOFP-474 — lần in phiếu đơn hàng gần nhất; null = chưa in (BE chặn niêm phong). */
+  slipPrintedAt?: string | null
   boxSourceOverride?: {
     source: 'new' | 'reused'
     planned: 'new' | 'reused' | null

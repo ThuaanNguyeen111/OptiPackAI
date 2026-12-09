@@ -1,6 +1,7 @@
 /** Mã lỗi module documents (prefix DOC_). */
 export const DOC_ERROR_CODES = {
   NO_ORDERS: 'DOC_NO_ORDERS', // nhóm không còn đơn để in
+  PARCEL_NOT_FOUND: 'DOC_PARCEL_NOT_FOUND', // AOFP-474 — in phiếu theo kiện mà kế hoạch không có kiện đó
   SHIPMENT_NOT_FOUND: 'DOC_SHIPMENT_NOT_FOUND', // chưa có vận đơn để in nhãn
   TRIP_NOT_FOUND: 'DOC_TRIP_NOT_FOUND', // mã chuyến không có vận đơn nào
   // ---- tem + phiếu in kho (21/10/2026)

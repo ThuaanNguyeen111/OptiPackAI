@@ -349,6 +349,13 @@ export class PlanParcel {
   @Prop({ type: PlanBoxSourceOverrideSchema, default: null }) box_source_override!: PlanBoxSourceOverride | null;
   @Prop({ type: SchemaTypes.ObjectId, default: null }) sealed_by!: Types.ObjectId | null;
   @Prop({ type: Date, default: null }) sealed_at!: Date | null;
+  /**
+   * AOFP-474 — lần in phiếu đơn hàng gần nhất cho kiện (mỗi đơn có hàng trong kiện 1 tờ, đặt trên
+   * hàng trước khi gập nắp). null = chưa in → chưa niêm phong được. Mở ra đóng lại giữ nguyên vì
+   * phiếu vẫn nằm trong thùng; kiện dựng mới (tính lại, chỉnh tay) thì in lại.
+   */
+  @Prop({ type: Date, default: null }) slip_printed_at?: Date | null;
+  @Prop({ type: SchemaTypes.ObjectId, default: null }) slip_printed_by?: Types.ObjectId | null;
   /** (13/11/2026) Ảnh bằng chứng lúc niêm phong (URL Cloudinary, tối đa 3). Chỉ để người xem — không AI chấm. */
   @Prop({ type: [String], default: undefined }) seal_photo_urls?: string[];
   @Prop({ type: [PlanWeighingSchema], default: [] }) weighings!: PlanWeighing[];
