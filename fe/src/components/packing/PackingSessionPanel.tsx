@@ -1,15 +1,11 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react'
 import { CheckCheck } from 'lucide-react'
 import { ApiError, getApiErrorCode } from '../../lib/api'
-import { uploadProofPhotos } from '../../api/proof-photos.api'
 import { useDraft } from '../../lib/draft-store'
-import { ProofPhotoPicker } from '../proof/ProofPhotoPicker'
 import {
   changeParcelBoxInSession,
   finishPackingSession,
   getPackingBoxSources,
-  listReplacementWarehouses,
-  reportPackingIssue,
   reviewParcel,
   confirmAllParcelItems,
   scanParcelItem,
@@ -18,7 +14,6 @@ import {
   unpackParcel,
   unscanParcelItem,
   unsealParcel,
-  type ReplacementWarehouse,
 } from '../../api/packing-plan.api'
 import { Alert } from '../ui/Alert'
 import { Button } from '../ui/Button'
@@ -60,7 +55,6 @@ import { formatKg, gToKg } from '../../utils/units'
 type BoxOption = BoxSpec
 
 /** Giá trị rỗng cố định cho bản nháp ảnh (đổi trang rồi quay lại vẫn còn ảnh đã thêm). */
-const NO_ISSUE_PHOTOS: Record<number, File[]> = {}
 const NO_SEAL_PHOTOS: Record<string, string[]> = {}
 
 function newEventId(): string {
@@ -93,20 +87,9 @@ function isLiveParcel(parcel: { status: string }): boolean {
   return parcel.status !== 'to_unpack' && parcel.status !== 'voided'
 }
 
-/** AOFP-332 — mọi món của kiện (cả chưa quét) để báo sự cố; kiện không có toạ độ thì dùng món đã quét. */
-function parcelItems(parcel: PackingPlan['parcels'][number]): { itemKey: string; sku: string; scanned: boolean }[] {
-  const scanned = new Set((parcel.scans ?? []).map((s) => s.itemKey))
-  const placements = parcel.placements ?? []
-  const source = placements.length > 0 ? placements : (parcel.scans ?? [])
-  return source.map((p) => ({ itemKey: p.itemKey, sku: p.sku, scanned: scanned.has(p.itemKey) }))
-}
 
-/** "SKU#2" của chính SKU đó → "SKU · cái 2" (không lặp mã SKU trong ô chọn). */
-function issueItemLabel(item: { itemKey: string; sku: string; scanned: boolean }, vi: boolean): string {
-  const ordinal = item.itemKey.startsWith(`${item.sku}#`) ? item.itemKey.slice(item.sku.length + 1) : null
-  const name = ordinal ? `${item.sku} · ${vi ? 'cái' : 'unit'} ${ordinal}` : `${item.sku} · ${item.itemKey}`
-  return item.scanned ? `${name} ${vi ? '(đã quét)' : '(scanned)'}` : name
-}
+
+
 
 
 export function PackingSessionPanel({
@@ -154,11 +137,6 @@ export function PackingSessionPanel({
   const [boxCode, setBoxCode] = useState(boxes[0]?.code ?? '')
   const [boxReason, setBoxReason] = useState<AdjustmentReason>('BOX_TOO_TIGHT')
   const [oldOutcome, setOldOutcome] = useState<'unused' | 'damaged'>('unused')
-  const [issue, setIssue] = useState<'damaged' | 'missing' | 'wrong_item'>('damaged')
-  const [resolution, setResolution] = useState<'replace' | 'back_to_picking'>('back_to_picking')
-  const [warehouseId, setWarehouseId] = useState('')
-  const [warehouses, setWarehouses] = useState<ReplacementWarehouse[]>([])
-  const [issueItem, setIssueItem] = useState<Record<number, string>>({})
   /** Kiện đang hỏi lại trước khi xác nhận đủ mà không quét. */
   const [confirmAllFor, setConfirmAllFor] = useState<number | null>(null)
   // AOFP-332 — tháo kiện / hoàn tác niêm phong qua hộp xác nhận.
@@ -169,8 +147,6 @@ export function PackingSessionPanel({
   const [unsealReason, setUnsealReason] = useState<AdjustmentReason | ''>('')
   const [unsealNote, setUnsealNote] = useState('')
   const [unsealBoxCondition, setUnsealBoxCondition] = useState<'reusable' | 'damaged'>('reusable')
-  /** (13/11/2026) Ảnh món lỗi theo kiện, chưa tải lên. */
-  const [issuePhotos, setIssuePhotos] = useDraft<Record<number, File[]>>(`packing-issue-photos:${groupId}`, NO_ISSUE_PHOTOS)
   const [sources, setSources] = useState<PackingBoxSources | null>(null)
   // Khoá theo kế hoạch + kiện: đổi kế hoạch thì ảnh cũ không dính sang.
   const [sealPhotos, setSealPhotos] = useDraft<Record<string, string[]>>(`packing-seal-photos:${groupId}`, NO_SEAL_PHOTOS)
@@ -193,21 +169,6 @@ export function PackingSessionPanel({
       cancelled = true
     }
   }, [groupId, plan.status, plan.version])
-
-  useEffect(() => {
-    if (plan.status !== 'packing') return
-    let cancelled = false
-    listReplacementWarehouses(groupId)
-      .then((rows) => {
-        if (!cancelled) window.setTimeout(() => setWarehouses(rows), 0)
-      })
-      .catch(() => {
-        if (!cancelled) window.setTimeout(() => setWarehouses([]), 0)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [groupId, plan.status])
 
   const unpackParcelRow = plan.parcels.find((p) => p.parcelNo === unpackFor)
   const unpackCut = unpackParcelRow?.box.cutFromInnerHeightMm != null
@@ -730,88 +691,6 @@ export function PackingSessionPanel({
               >
                 {vi ? 'Tháo kiện đơn hủy' : 'Unpack canceled order'}
               </Button>
-            ) : null}
-            {working && parcelItems(parcel).length > 0 ? (
-              <details className="mt-2 min-w-0 rounded-lg border border-line">
-                <summary className="cursor-pointer select-none px-3 py-2 text-sm font-medium text-ink">
-                  {vi ? 'Món có vấn đề? Báo sự cố' : 'Problem with an item? Report it'}
-                </summary>
-                <div className="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-2 border-t border-line p-3">
-                <Select
-                  label={vi ? 'Món bị sự cố' : 'Item with issue'}
-                  wrapperClassName="col-span-full min-w-0"
-                  value={issueItem[parcel.parcelNo] ?? parcelItems(parcel)[0]?.itemKey ?? ''}
-                  onChange={(next) => setIssueItem((prev) => ({ ...prev, [parcel.parcelNo]: next }))}
-                  options={parcelItems(parcel).map((item) => ({ value: item.itemKey, label: issueItemLabel(item, vi) }))}
-                />
-                <Select
-                  label={vi ? 'Vấn đề' : 'Issue'}
-                  wrapperClassName="min-w-0"
-                  value={issue}
-                  onChange={(next) => setIssue(next as 'damaged' | 'missing' | 'wrong_item')}
-                  options={[
-                    { value: 'damaged', label: vi ? 'Hỏng' : 'Damaged' },
-                    { value: 'missing', label: vi ? 'Thiếu' : 'Missing' },
-                    { value: 'wrong_item', label: vi ? 'Nhầm món' : 'Wrong item' },
-                  ]}
-                />
-                <Select
-                  label={vi ? 'Cách xử lý' : 'Resolution'}
-                  wrapperClassName="min-w-0"
-                  value={resolution}
-                  onChange={(next) => setResolution(next as 'replace' | 'back_to_picking')}
-                  options={[
-                    { value: 'back_to_picking', label: vi ? 'Trả về lấy hàng' : 'Back to picking' },
-                    { value: 'replace', label: vi ? 'Lấy món thay' : 'Replace' },
-                  ]}
-                />
-                {resolution === 'replace' ? (
-                  <Select
-                    label={vi ? 'Kho lấy món thay' : 'Replacement warehouse'}
-                    wrapperClassName="col-span-full min-w-0"
-                    placeholder={vi ? 'Chưa có kho' : 'No warehouse'}
-                    value={warehouseId || (warehouses[0]?.id ?? '')}
-                    onChange={setWarehouseId}
-                    options={warehouses.map((w) => ({ value: w.id, label: `${w.code} · ${w.name}` }))}
-                  />
-                ) : null}
-                <div className="col-span-full min-w-0">
-                  <ProofPhotoPicker
-                    vi={vi}
-                    files={issuePhotos[parcel.parcelNo] ?? []}
-                    onChange={(files) => setIssuePhotos((prev) => ({ ...prev, [parcel.parcelNo]: files }))}
-                    disabled={busy}
-                    label={vi ? 'Ảnh món lỗi' : 'Issue photo'}
-                  />
-                </div>
-                <Button
-                  disabled={busy || (resolution === 'replace' && !(warehouseId || warehouses[0]?.id))}
-                  onClick={() => {
-                    const itemKey = issueItem[parcel.parcelNo] ?? parcelItems(parcel)[0]?.itemKey
-                    if (!itemKey) return
-                    const replaceFrom = warehouseId || warehouses[0]?.id
-                    void run(async () => {
-                      const photoUrls = await uploadProofPhotos(issuePhotos[parcel.parcelNo] ?? [])
-                      const next = await reportPackingIssue(groupId, {
-                        expectedVersion: plan.version,
-                        parcelNo: parcel.parcelNo,
-                        itemKey,
-                        issue,
-                        resolution,
-                        warehouseId: resolution === 'replace' ? replaceFrom : undefined,
-                        photoUrls,
-                      })
-                      setIssuePhotos((prev) => ({ ...prev, [parcel.parcelNo]: [] }))
-                      return next
-                    })
-                  }}
-                  variant="secondary"
-                  className="col-span-full justify-self-start border-warning/40 bg-warning-soft text-warning hover:bg-warning-soft"
-                >
-                  {vi ? 'Báo sự cố' : 'Report issue'}
-                </Button>
-                </div>
-              </details>
             ) : null}
             </>}
           </div>

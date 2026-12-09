@@ -4,7 +4,6 @@ import { PackingSessionPanel } from './PackingSessionPanel'
 import { PACKING_REASON_LABELS, type PackingPlan, type PackingPlanParcel } from '../../types/packing-plan'
 
 const api = vi.hoisted(() => ({
-  reportPackingIssue: vi.fn(),
   unpackParcel: vi.fn(),
   unsealParcel: vi.fn(),
 }))
@@ -51,33 +50,12 @@ function renderPanel(p: PackingPlan): void {
   render(<PackingSessionPanel groupId="g1" plan={p} boxes={[]} vi onPlan={() => undefined} onError={() => undefined} />)
 }
 
-const placement = (itemKey: string, sku: string) => ({ itemKey, sku }) as never
-
 afterEach(() => {
   cleanup()
   Object.values(api).forEach((fn) => fn.mockReset())
 })
 
 describe('PackingSessionPanel — AOFP-332', () => {
-  it('AC1: kiện 3 món mới quét 1 → báo sự cố được món chưa quét', async () => {
-    api.reportPackingIssue.mockResolvedValue(plan([]))
-    renderPanel(
-      plan([
-        parcel({
-          placements: [placement('A#1', 'SKU-A'), placement('B#1', 'SKU-B'), placement('C#1', 'SKU-C')],
-          scans: [{ itemKey: 'A#1', sku: 'SKU-A' }],
-        }),
-      ]),
-    )
-    fireEvent.keyDown(screen.getByRole('button', { name: 'Món bị sự cố' }), { key: 'Enter' })
-    const options = await screen.findAllByRole('menuitemradio')
-    expect(options).toHaveLength(3)
-    fireEvent.click(options.find((o) => o.textContent?.includes('SKU-C')) as HTMLElement)
-    fireEvent.click(screen.getByRole('button', { name: 'Báo sự cố' }))
-    await waitFor(() => expect(api.reportPackingIssue).toHaveBeenCalled())
-    expect(api.reportPackingIssue).toHaveBeenCalledWith('g1', expect.objectContaining({ itemKey: 'C#1' }))
-  })
-
   it('AC2: tháo kiện → chưa chọn tình trạng thùng thì không xác nhận được', async () => {
     api.unpackParcel.mockResolvedValue(plan([]))
     renderPanel(plan([parcel({ status: 'to_unpack' })]))

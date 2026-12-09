@@ -10,6 +10,7 @@ import type {
   PackingBlocked,
   PickItemInput,
   PickItemResult,
+  ReportDamagedInput,
   ReportMissingInput,
   SetPriorityInput,
   StockAvailability,
@@ -439,6 +440,32 @@ export async function reportMissingOrderGroupItem(
         body: {
           sku: input.sku,
           missing_quantity: input.missing_quantity,
+          warehouse_id: input.warehouse_id,
+          expected_version: input.expected_version,
+          ...(input.note ? { note: input.note } : {}),
+        },
+        auth: true,
+      },
+    ),
+  )
+}
+
+export async function reportDamagedOrderGroupItem(
+  id: string,
+  input: ReportDamagedInput,
+): Promise<OrderGroup> {
+  return requireOrderGroup(
+    await apiRequest<unknown>(
+      `/order-groups/${encodeURIComponent(id)}/fulfillment/report-damaged`,
+      {
+        method: 'POST',
+        body: {
+          items: input.items.map((item) => ({
+            sku: item.sku,
+            quantity: item.quantity,
+            already_scanned: item.already_scanned,
+            ...(item.bin_location_id ? { bin_location_id: item.bin_location_id } : {}),
+          })),
           warehouse_id: input.warehouse_id,
           expected_version: input.expected_version,
           ...(input.note ? { note: input.note } : {}),

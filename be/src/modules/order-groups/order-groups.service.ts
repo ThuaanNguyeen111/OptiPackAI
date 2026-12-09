@@ -1418,7 +1418,7 @@ export class OrderGroupsService {
     lines: { sku: string; quantity: number }[],
     options: {
       restock: boolean;
-      kind: 'pack_issue' | 'unpack' | 'cancel_return' | 'reject_return';
+      kind: 'pack_issue' | 'pick_damage' | 'unpack' | 'cancel_return' | 'reject_return';
       note: string;
       actorId: string;
       session: ClientSession;
@@ -1736,6 +1736,71 @@ export class OrderGroupsService {
   }
 
   /**
+   * 12/2026 — món hỏng CÒN TRÊN KỆ (chưa quét): trừ `quantity` xuất hủy khỏi ô, ghi sổ kho `adjust` lý do
+   * `damaged`. Món thay được quét như bình thường (pick-item) nên mỗi món hỏng tốn 2 trong kho.
+   * Trừ có điều kiện đủ tồn (như pick-item). Chạy TRONG transaction của caller.
+   */
+  async writeOffDamagedUnits(
+    groupId: string,
+    sku: string,
+    quantity: number,
+    warehouseId: string,
+    binLocationId: string | undefined,
+    actorId: string,
+    note: string,
+    session: ClientSession,
+  ): Promise<{ binLocationId: string; remainingStock: number }> {
+    const group = await this.loadGroupOrThrow(groupId);
+    const masterSku = (await resolveMasterSkus(this.mappingModel, group.platform, group.shop_id, [sku])).get(sku);
+    const scope = {
+      warehouse_id: new Types.ObjectId(warehouseId),
+      ...stockFilterFor(masterSku, group.platform, group.shop_id, sku),
+      ...(binLocationId ? { bin_location_id: new Types.ObjectId(binLocationId) } : {}),
+    };
+    const fifoId = binLocationId ? null : await this.pickFifoAssignmentId(scope, quantity, session);
+    const doc = await this.skuBinAssignmentModel.findOneAndUpdate(
+      { ...scope, ...(fifoId ? { _id: fifoId } : {}), quantity_on_hand: { $gte: quantity } },
+      { $inc: { quantity_on_hand: -quantity } },
+      { returnDocument: 'after', session },
+    );
+    if (!doc) {
+      throw new AppException(
+        ORD_GROUP_ERROR_CODES.INSUFFICIENT_STOCK,
+        `Ô không còn đủ ${String(quantity)} "${sku}" để xuất hủy — kiểm kê lại ô hoặc chọn ô khác.`,
+        HttpStatus.CONFLICT,
+        { sku, warehouseId, binLocationId: binLocationId ?? null },
+      );
+    }
+    const lotAllocations = await this.lots.consume(doc, quantity, doc.quantity_on_hand + quantity, session);
+    await this.inventoryMovementModel.create(
+      [
+        {
+          warehouse_id: doc.warehouse_id,
+          assignment_id: doc._id,
+          bin_location_id: doc.bin_location_id,
+          platform: doc.platform,
+          shop_id: doc.shop_id,
+          seller_sku: doc.seller_sku,
+          master_sku: doc.master_sku ?? null,
+          type: 'adjust',
+          lot_allocations: lotAllocations,
+          delta: -quantity,
+          quantity_before: doc.quantity_on_hand + quantity,
+          quantity_after: doc.quantity_on_hand,
+          reason_code: 'damaged',
+          note,
+          ref_type: 'order_group',
+          ref_id: groupId,
+          actor_id: actorId,
+          created_at: new Date(),
+        },
+      ],
+      { session },
+    );
+    return { binLocationId: doc.bin_location_id.toString(), remainingStock: doc.quantity_on_hand };
+  }
+
+  /**
    * 21/10/2026 — Số đã lấy THẬT theo SKU của đơn (lượt hiện tại, đã trừ món rút ra khi đóng
    * gói / trả kệ) — cho phiếu hoàn khi giao thất bại. Đọc pick_events nên mang đúng mã SKU
    * trong đơn, không phải mã SKU của dòng tồn gộp chung.
@@ -1979,6 +2044,11 @@ export class OrderGroupsService {
     }
     this.logger.warn(`Order Group ${groupId}: không đánh dấu được kiện phải tháo (kế hoạch đổi liên tục).`);
     return true;
+  }
+
+  /** Cho luồng báo hỏng khi lấy hàng: nhóm quay lại lấy hàng thì kế hoạch đóng gói cũ không còn đúng. */
+  async supersedePlansForRework(groupId: string): Promise<void> {
+    await this.deactivatePackingPlan(new Types.ObjectId(groupId));
   }
 
   /** Kế hoạch đóng gói đang hoạt động (chưa đóng) → superseded, nhả giữ chỗ thùng. */

@@ -18,6 +18,7 @@ import { ListOrderGroupsQueryDto } from './dto/list-order-groups-query.dto';
 import { TransitionOrderGroupDto } from './dto/transition-order-group.dto';
 import { PickItemDto } from './dto/pick-item.dto';
 import { ReportMissingDto } from './dto/report-missing.dto';
+import { ReportDamagedDto } from './dto/report-damaged.dto';
 import { DecidePartialDto } from './dto/decide-partial.dto';
 import { SellerCancelGroupDto, SellerCancelOrderDto } from './dto/seller-cancel-order.dto';
 import { SetPriorityDto } from './dto/set-priority.dto';
@@ -529,6 +530,31 @@ export class OrderGroupsController {
       body.note,
       body.warehouse_id,
     );
+    return buildOrderGroupResponse(this.orderGroupsService, group);
+  }
+
+  @Post(':id/fulfillment/report-damaged')
+  @Roles(UserRole.WAREHOUSE_STAFF, UserRole.ADMIN)
+  @ApiOperation({
+    summary:
+      'Báo hàng hỏng khi lấy hàng — bỏ món hỏng, lấy món mới thay (mỗi món hỏng trừ 2 trong kho), nhóm ở / quay lại bước lấy hàng, báo Admin + Chủ cửa hàng.',
+  })
+  async reportDamaged(
+    @Param('id') id: string,
+    @Body() body: ReportDamagedDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<OrderGroupResponse> {
+    const group = await this.pickingService.reportDamaged(id, user.userId, {
+      items: body.items.map((item) => ({
+        sku: item.sku,
+        quantity: item.quantity,
+        binLocationId: item.bin_location_id,
+        alreadyScanned: item.already_scanned,
+      })),
+      warehouseId: body.warehouse_id,
+      note: body.note,
+      expectedVersion: body.expected_version,
+    });
     return buildOrderGroupResponse(this.orderGroupsService, group);
   }
 
