@@ -13,6 +13,7 @@
 
 | # | Việc | Mục | Ước lượng | Trạng thái |
 |---|---|---|---|---|
+| 36 | 🆕 10/12 **Gợi ý chia ô theo luật kho mới** (BE AOFP-507): ô lấy hàng trước rồi mới khu dự trữ, khu dự trữ tối đa 500/mã | 35 | ~15 phút | ☐ Chưa làm (web vẫn chạy đúng, chỉ thiếu câu giải thích) |
 | 35 | 🆕 09/12 **Đồng bộ catalog Tiki → nối SKU Tiki** (BE AOFP-492) | 34 | ~1 giờ | ✅ Web xong 10/12: nút "Đồng bộ catalog" báo theo từng sàn ("Lazada 12 SKU · Tiki 4 SKU"); shop lỗi ghi tên sàn + mã shop + lý do |
 | 34 | 🆕 09/12 **Kho: bỏ Kiểm kê, khu dự trữ 500, tạo kho theo Tỉnh/Quận, xử lý phiếu chưa xác minh ảnh** (BE AOFP-478 – 481) | 33 | ~1,5 ngày | ✅ Web xong 10/12: tạo/sửa kho chọn Tỉnh → Quận + xem trước mã kho (mã bị lấy mất thì báo mã mới), bỏ Kiểm kê, chặn NCC < 2 / số phiếu < 3 ký tự, tab "Khu dự trữ", nút "Bổ sung" một lần kèm nhãn lý do, Duyệt / Yêu cầu chụp lại / Huỷ phiếu / Gửi ảnh phiếu mới, 4 thông báo phiếu mở đúng phiếu, dãy D1–D5 + 1–5 kệ mỗi bên, bỏ hộp "Khu dự trữ còn mã này" ở phiếu lô |
 | 19 | 🆕 11/11 **Đăng nhập Google trên app mobile** (nhóm mobile làm, web không đổi): nối nút "Tiếp tục với Google" bằng `google_sign_in` → `POST /auth/google/mobile { id_token }`; đăng xuất gửi thêm `push_token` | 16 | Vừa | ☐ Chờ Thuận tạo client Android (SHA-1 từng máy) |
@@ -25,6 +26,18 @@
 | 29 | 🆕 06/12 **Rà FE ↔ BE**: việc BE đã có mà web còn thiếu — in vận đơn chỉ ở Đóng gói (mục 27 chưa làm), mã lỗi ảnh phiếu, chi tiết phiếu nhập thiếu field, nút đẩy tồn AURELLE, chuyển món giữa kiện, `orders[].explanation`, ngừng riêng 1 sàn | 29 | ~1 ngày | ☐ Chưa làm |
 
 **Quy ước chung** ở đầu file vẫn áp dụng. Chưa bấm thử trên dữ liệu thật — ô nghiệm thu ở phụ lục vẫn là việc của người test.
+
+---
+
+## 35. 🆕 10/12/2026 — Gợi ý chia ô theo luật kho mới (dòng 36, BE AOFP-507)
+
+BE: `API_LIST.md` dòng `putaway-suggestions` (mục kho). Lý do: Thuận gõ "Tổng số về" 600 ở Lập phiếu nhập, gợi ý cũ xếp khu dự trữ TRƯỚC và không tính giới hạn 500/mã, nên có thể gợi ý > 500 vào khu dự trữ rồi bấm Lưu bị 409 `WH_RESERVE_LIMIT`.
+
+**BE đổi gì (web không phải sửa để chạy đúng):** `GET .../putaway-suggestions` giờ đổ đầy **ô lấy hàng trước**, phần dư mới sang **khu dự trữ**, và khu dự trữ chỉ nhận tới `500 − số mã đang có ở khu dự trữ`. Phần không chứa được vẫn nằm trong `shortfall` như cũ.
+
+Response thêm 3 trường: `reserveLimit` (500), `reserveHeld` (mã đang có bao nhiêu ở khu dự trữ), `reserveCapped` (phần của `shortfall` bị chặn vì khu dự trữ chạm 500; 0 = thiếu chỗ không do giới hạn).
+
+**Web nên làm (`fe/src/components/warehouse/NewReceiptForm.tsx` ~dòng 279, chỗ setSplitNote):** khi `reserveCapped > 0` thì câu báo thêm lý do. Ví dụ ô lấy hàng trống 9, khu dự trữ chưa có mã, gõ 600 → BE trả 2 dòng (9 ô lấy hàng + 500 khu dự trữ), `shortfall` 91, `reserveCapped` 91 → hiện **"Kho thiếu chỗ cho 91 cái — khu dự trữ mỗi mã giữ tối đa 500 (đang có 0)."** Khi `reserveCapped = 0` giữ câu cũ "Kho thiếu chỗ cho {shortfall} cái."
 
 ---
 
