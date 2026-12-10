@@ -87,11 +87,9 @@ describe('thông báo', () => {
 });
 
 describe('WebView chung — đổi trang không tải lại', () => {
-  it('web báo trang và tên trang; đường dẫn lạ bị bỏ', () => {
+  it('web báo trang đang mở; đường dẫn lạ bị bỏ', () => {
     expect(parseBridgeMessage('{"type":"optipack:route","path":"/app/packing"}')).toEqual({ type: 'optipack:route', path: '/app/packing' });
     expect(parseBridgeMessage('{"type":"optipack:route","path":"https://x"}')).toBeNull();
-    expect(parseBridgeMessage('{"type":"optipack:title","title":"  Đóng gói "}')).toEqual({ type: 'optipack:title', title: 'Đóng gói' });
-    expect(parseBridgeMessage('{"type":"optipack:title","title":"  "}')).toBeNull();
   });
 
   it('đổi trang bằng history + popstate, đường dẫn là chuỗi JSON', () => {

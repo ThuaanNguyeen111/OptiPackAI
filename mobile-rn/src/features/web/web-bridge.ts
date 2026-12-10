@@ -15,8 +15,7 @@ export type BridgeMessage =
   | { type: 'optipack:token-request'; stale: string | null }
   | { type: 'optipack:document'; path: string }
   | { type: 'optipack:logout' }
-  | { type: 'optipack:route'; path: string }
-  | { type: 'optipack:title'; title: string };
+  | { type: 'optipack:route'; path: string };
 
 /** Tin nhắn từ trang web; không đúng khuôn thì bỏ qua (null). */
 export function parseBridgeMessage(raw: string): BridgeMessage | null {
@@ -38,8 +37,6 @@ export function parseBridgeMessage(raw: string): BridgeMessage | null {
       return { type: msg.type };
     case 'optipack:route':
       return typeof msg.path === 'string' && msg.path.startsWith('/') ? { type: msg.type, path: msg.path } : null;
-    case 'optipack:title':
-      return typeof msg.title === 'string' && msg.title.trim() ? { type: msg.type, title: msg.title.trim().slice(0, 80) } : null;
     default:
       return null;
   }

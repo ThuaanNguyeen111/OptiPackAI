@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, BackHandler, Linking, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
@@ -18,6 +19,7 @@ import { useTheme } from '@/theme/theme';
  */
 export function WebPage(): React.JSX.Element {
   const { hex } = useTheme();
+  const insets = useSafeAreaInsets();
   const role = useAuth((s) => s.user?.role ?? null);
   const request = useWeb((s) => s.request);
   // Khai báo kiểu của react-native-webview mặc định P = undefined → props thành never: truyền P = object.
@@ -34,8 +36,8 @@ export function WebPage(): React.JSX.Element {
     if (role === null) return;
     let active = true;
     ready.current = false;
-    // Tên trang / trang cũ (của lần nạp trước hoặc tài khoản trước) không còn đúng.
-    webStore.setState({ path: null, title: null });
+    // Trang cũ (của lần nạp trước hoặc tài khoản trước) không còn đúng.
+    webStore.setState({ path: null });
     void api.accessTokenFor(null).then((token) => {
       if (!active) return;
       const path = webStore.getState().request?.path ?? '/app';
@@ -84,9 +86,6 @@ export function WebPage(): React.JSX.Element {
         if (first && wanted && wanted !== msg.path) ref.current?.injectJavaScript(navigateScript(wanted));
         break;
       }
-      case 'optipack:title':
-        webStore.setState({ title: msg.title });
-        break;
       case 'optipack:token-request': {
         const token = await api.accessTokenFor(msg.stale);
         ref.current?.injectJavaScript(tokenReplyScript(token));
@@ -122,7 +121,8 @@ export function WebPage(): React.JSX.Element {
     );
   }
   return (
-    <View className="flex-1 bg-surface-sunken">
+    // Không có thanh tiêu đề của app: chừa chỗ thanh trạng thái, cùng màu thanh trên của web.
+    <View className="flex-1 bg-surface-sunken" style={{ paddingTop: insets.top, backgroundColor: hex['ui-topbar'] }}>
       {notice ? <Alert tone="warning" className="m-2">{notice}</Alert> : null}
       <WebView<object>
         key={attempt}

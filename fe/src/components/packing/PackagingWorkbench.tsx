@@ -1443,7 +1443,13 @@ export function PackagingWorkbench() {
                 {queuePaging.pagedItems.map((g) => (
                   <li key={g.id}>
                     <Button
-                      onClick={() => setSelectedId(g.id)}
+                      onClick={() => {
+                        setSelectedId(g.id)
+                        // Màn hẹp: chi tiết nằm dưới hàng đợi — cuộn tới để thấy ngay nhóm vừa chọn.
+                        if (window.matchMedia('(max-width: 1023px)').matches) {
+                          requestAnimationFrame(() => document.querySelector('.pack-bench-detail')?.scrollIntoView({ block: 'start' }))
+                        }
+                      }}
                       variant="ghost"
                       className="pack-queue-item block h-auto w-full rounded-none text-left font-normal whitespace-normal text-ink [&_svg]:size-auto"
                       aria-current={selectedId === g.id ? 'true' : undefined}
