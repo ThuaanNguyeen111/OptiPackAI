@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react'
-import { RefreshCw } from 'lucide-react'
+import { Printer, RefreshCw } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import { Button } from '../ui/Button'
 import type { PackingGuide, PackingItemProfile, PackingPlanParcel } from '../../types/packing-plan'
@@ -23,6 +23,7 @@ function withCodes(text: string): ReactNode[] {
 
 type Row = {
   key: string
+  slip?: boolean
   title: string
   body: string | null
   tip: string | null
@@ -45,6 +46,7 @@ export function GuideSteps({
   activeIndex,
   onSelect,
   showHeader = true,
+  onPrintSlip,
 }: {
   guide: PackingGuide | null | undefined
   vi: boolean
@@ -58,6 +60,8 @@ export function GuideSteps({
   onSelect?: (index: number) => void
   /** false: nơi gọi đã có tiêu đề + nút Viết lại (cột 3D) — bỏ hàng tiêu đề để nhường chỗ cho bước. */
   showHeader?: boolean
+  /** AOFP-474 — có thì bước "Đặt phiếu đơn hàng" kèm nút in phiếu của kiện (chỉ khi kiện còn chờ niêm phong). */
+  onPrintSlip?: () => void
 }): ReactNode {
   const pack = parcel?.placements?.length ? packStepsForParcel(parcel, profiles, packOptionsFor(parcel.materials)) : null
   const rows: Row[] = pack
@@ -67,6 +71,7 @@ export function GuideSteps({
         const text = placement ? guide?.steps.find((s) => s.step === placement.step) : undefined
         return {
           key: `${step.kind}-${String(i)}`,
+          slip: step.kind === 'slip',
           title: stepLabel(step.kind, vi, pack.mailer),
           body: step.kind === 'prepare' ? (guide?.summary ?? null) : firstOfItem ? (text?.instruction ?? null) : step.kind === 'close' ? closeNote(parcel?.materials, vi) : step.kind === 'fill' ? fillNote(parcel?.materials, vi) : actionNote(step.kind, vi),
           tip: firstOfItem ? (text?.tip || null) : null,
@@ -184,6 +189,13 @@ export function GuideSteps({
                 ) : (
                   <div className="relative flex gap-3 px-2 pt-1.5 pb-3">{content}</div>
                 )}
+                {row.slip && onPrintSlip ? (
+                  <div className="pb-3 pl-[2.875rem]">
+                    <Button variant={parcel?.slipPrintedAt ? 'secondary' : 'primary'} size="sm" loading={busy} icon={<Printer aria-hidden />} onClick={onPrintSlip}>
+                      {parcel?.slipPrintedAt ? (vi ? 'In lại phiếu' : 'Reprint slips') : vi ? 'In phiếu đơn hàng' : 'Print order slips'}
+                    </Button>
+                  </div>
+                ) : null}
               </li>
             )
           })}

@@ -1,7 +1,7 @@
 import { Component, Suspense, useContext, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { Edges, useGLTF } from '@react-three/drei'
-import { Box3, Euler, MathUtils, Matrix4, Mesh, MeshLambertMaterial, Quaternion, Vector3, type Group, type Material } from 'three'
+import { Box3, DoubleSide, Euler, MathUtils, Matrix4, Mesh, MeshLambertMaterial, Quaternion, Vector3, type Group, type Material } from 'three'
 import type { PackingItemProfile, PackingMm, PackingPlacement } from '../../../types/packing-plan'
 import {
   FOLD_CLIP_SHARE,
@@ -966,22 +966,50 @@ function PackedStack({
   return <group ref={ref}>{children}</group>
 }
 
-/** Phiếu đóng gói của từng đơn đặt lên chồng hàng (kiện gộp). */
-function PackingSlips({ colors, inner, top }: { colors: string[]; inner: Vec3; top: number }): ReactNode {
+/** Phiếu đơn hàng (mỗi đơn 1 tờ) đặt lên chồng hàng — ở bước phiếu từng tờ hạ xuống lần lượt. */
+function PackingSlips({ colors, inner, top, animate, index }: { colors: string[]; inner: Vec3; top: number; animate: boolean; index: number }): ReactNode {
   const w = Math.min(0.15, inner[0] * 0.6)
   const d = Math.min(0.21, inner[2] * 0.6)
+  const refs = useRef<(Group | null)[]>([])
+  const clock = useMemo(() => new StepClock(), [])
+  useEffect(() => {
+    clock.reset()
+  }, [clock, index])
+  useFrame((_, dt) => {
+    const elapsed = clock.tick(dt)
+    // Chia thời lượng bước cho các tờ: tờ sau bắt đầu khi tờ trước đã hạ được nửa đường.
+    const each = STEP_SECONDS.slip / (colors.length / 2 + 0.5)
+    refs.current.forEach((g, i) => {
+      if (!g) return
+      const p = animate ? easeInOut((elapsed - (i * each) / 2) / each) : 1
+      g.visible = p > 0
+      g.position.y = 0.001 + i * 0.0012 + (1 - p) * SLIP_DROP
+      g.rotation.y = (1 - p) * 0.35
+    })
+  })
   return (
     <group position={[0, top, 0]}>
       {colors.map((c, i) => (
-        <mesh key={c + String(i)} position={[i * 0.012, 0.001 + i * 0.0012, i * 0.012]} rotation={[-Math.PI / 2, 0, 0]}>
-          <planeGeometry args={[w, d]} />
-          <meshLambertMaterial color="#fffdf6" />
-          <Edges color={c} />
-        </mesh>
+        <group
+          key={c + String(i)}
+          ref={(g) => {
+            refs.current[i] = g
+          }}
+          position={[i * 0.012, 0.001 + i * 0.0012, i * 0.012]}
+        >
+          <mesh rotation={[-Math.PI / 2, 0, 0]}>
+            <planeGeometry args={[w, d]} />
+            <meshLambertMaterial color="#fffdf6" side={DoubleSide} />
+            <Edges color={c} />
+          </mesh>
+        </group>
       ))}
     </group>
   )
 }
+
+/** Tờ phiếu bắt đầu hạ từ độ cao này (m) phía trên chồng hàng. */
+const SLIP_DROP = 0.14
 
 export function PackingScene({
   boxCode,
@@ -1080,7 +1108,9 @@ export function PackingScene({
       ) : null}
       <group position={[0, floorY, 0]}>
         <PackedStack kind={current?.kind} index={index} lidLook={boxLook}>
-        {showSlips && slipColors ? <PackingSlips colors={slipColors} inner={inner} top={stackTop} /> : null}
+        {showSlips && slipColors ? (
+          <PackingSlips colors={slipColors} inner={inner} top={stackTop} animate={current?.kind === 'slip'} index={index} />
+        ) : null}
         {placements.map((placement, item) => {
           const role = itemsHidden ? 'hidden' : itemRole(steps, index, item)
           return (

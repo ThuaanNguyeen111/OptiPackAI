@@ -212,6 +212,12 @@ export function markSlipsPrinted(groupId: string, expectedVersion: number, parce
 }
 
 /** AOFP-474 — đường dẫn PDF phiếu đơn hàng của 1 kiện (mỗi đơn trong kiện 1 tờ). */
+/** AOFP-518 — tem mã nhóm đơn; có `parcelNo` thì chỉ tem của kiện đó (in lúc niêm phong). */
+export function groupLabelPath(groupId: string, parcelNo?: number): string {
+  const base = `/documents/group-label/${encodeURIComponent(groupId)}`
+  return parcelNo == null ? base : `${base}?parcel=${String(parcelNo)}`
+}
+
 export function parcelSlipPath(groupId: string, parcelNo: number): string {
   return `/documents/packing-slip/${encodeURIComponent(groupId)}?parcel=${String(parcelNo)}`
 }
