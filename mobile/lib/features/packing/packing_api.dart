@@ -116,6 +116,15 @@ class PackingApi {
     return (plan: _planOf(res), savedAsExample: asMap(res)?['savedAsExample'] == true);
   }
 
+  /// AOFP-490 — góp ý chờ Admin duyệt; `box_choice` gửi kèm mã thùng đề xuất, gửi được cả khi chưa có hướng dẫn.
+  Future<void> sendGuideFeedback(String groupId, int parcelNo, String topic, String comment, [String? boxCode]) async {
+    await api.post(_path(groupId, '/parcels/$parcelNo/guide/feedback'), body: {
+      'topic': topic,
+      'comment': comment.trim(),
+      if (topic == 'box_choice' && boxCode != null) 'suggested_box_code': boxCode,
+    });
+  }
+
   Future<Map<String, dynamic>?> guideTrace(String groupId, int parcelNo) async =>
       asMap(asMap(await api.get(_path(groupId, '/parcels/$parcelNo/guide/trace')))?['trace']);
 }

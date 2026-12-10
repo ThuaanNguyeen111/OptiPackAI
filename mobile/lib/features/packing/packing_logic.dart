@@ -559,3 +559,20 @@ String? manualDraftProblem(List<ManualUnit> units, List<ManualParcel> parcels, M
   if (note.trim().length < 3) return 'Ghi lý do đóng thủ công (ít nhất 3 ký tự).';
   return null;
 }
+
+/// AOFP-490 — chủ đề góp ý cho AI, khớp `fe/src/lib/guide-feedback-topics.ts`.
+const guideFeedbackTopics = {
+  'wrong_step': 'Sai bước / sai thứ tự',
+  'unclear': 'Khó hiểu',
+  'missing_step': 'Thiếu bước',
+  'too_long': 'Quá dài dòng',
+  'box_choice': 'Có thùng hợp hơn',
+  'other': 'Khác',
+};
+
+/// Thùng đề xuất được khi góp ý "Có thùng hợp hơn": thùng carton xếp vừa, khác thùng đang dùng.
+Map<String, String> feedbackBoxOptions(Map<String, dynamic>? comparison) => {
+      for (final r in rowsOf(comparison?['rows']))
+        if ((r['kind'] ?? 'box') == 'box' && r['eligible'] == true && r['isChosen'] != true)
+          pickString(r, ['boxCode']): '${pickString(r, ['boxCode'])} · ${pickString(r, ['boxName'])}',
+    };
