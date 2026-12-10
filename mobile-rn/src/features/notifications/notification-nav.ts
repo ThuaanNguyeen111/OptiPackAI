@@ -24,6 +24,16 @@ export function resolveNotificationPath(
     }
     return '/app/inventory?view=receipts'
   }
+  // 09/12/2026 — phiếu chưa xác minh ảnh: mở thẳng chi tiết phiếu để duyệt / chụp lại / huỷ.
+  if (
+    type === 'receipt_ai_unverified' ||
+    type === 'receipt_retake_requested' ||
+    type === 'receipt_photo_resubmitted' ||
+    type === 'receipt_cancelled'
+  ) {
+    if (role !== UserRole.ADMIN && role !== UserRole.STORE_OWNER && role !== UserRole.WAREHOUSE_STAFF) return '/app'
+    return entityId ? `/app/inventory?view=receipts&receipt=${entityId}` : '/app/inventory?view=receipts'
+  }
   // Chủ cửa hàng xem được phiếu, lô, cần bổ sung nhưng không đọc được danh sách ô.
   if (
     type === 'bin_over_capacity' ||
