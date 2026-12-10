@@ -2,7 +2,6 @@ import { useEffect } from 'react';
 import { AppState, Pressable, View } from 'react-native';
 import { Tabs, router } from 'expo-router';
 import {
-  Bell,
   Boxes,
   LayoutDashboard,
   ListChecks,
@@ -72,7 +71,10 @@ function TabButton({
   );
 }
 
-/** Thanh dưới: ≤2 tab việc + Thông báo + Menu. Tab web chung một WebView, đổi tab không tải lại trang. */
+/**
+ * Thanh dưới: ≤2 tab việc + Menu. Tab web chung một WebView, đổi tab không tải lại trang.
+ * Thông báo nằm ở dòng đầu Menu; số chưa đọc hiện trên tab Menu để vẫn thấy từ mọi màn.
+ */
 function TabBar({ state, insets, work }: BottomTabBarProps & { work: WorkTab[] }): React.JSX.Element {
   const unread = useUnread((s) => s.count);
   const webPath = useWeb((s) => s.path);
@@ -92,13 +94,12 @@ function TabBar({ state, insets, work }: BottomTabBarProps & { work: WorkTab[] }
           onPress={() => (tab.kind === 'web' ? openWeb(tab.path) : router.navigate(`/${tab.route}`))}
         />
       ))}
-      <TabButton label="Thông báo" Icon={Bell} badge={unread} active={current === 'notifications'} onPress={() => router.navigate('/notifications')} />
-      <TabButton label="Menu" Icon={Menu} active={menuActive} onPress={() => router.navigate('/menu')} />
+      <TabButton label="Menu" Icon={Menu} badge={unread} active={menuActive} onPress={() => router.navigate('/menu')} />
     </View>
   );
 }
 
-const TITLES: Record<string, string> = { pick: 'Lấy hàng', stock: 'Kho', notifications: 'Thông báo', menu: 'Menu' };
+const TITLES: Record<string, string> = { pick: 'Lấy hàng', stock: 'Kho', menu: 'Menu' };
 
 /** Khung tab theo vai trò + trang Admin bật. Mở app thẳng vào tab việc đầu tiên. */
 export default function TabsLayout(): React.JSX.Element | null {
@@ -143,7 +144,6 @@ export default function TabsLayout(): React.JSX.Element | null {
       <Tabs.Screen name="web" options={{ headerShown: false }} />
       <Tabs.Screen name="pick" options={{ title: TITLES.pick }} />
       <Tabs.Screen name="stock" options={{ title: TITLES.stock }} />
-      <Tabs.Screen name="notifications" options={{ title: TITLES.notifications }} />
       <Tabs.Screen name="menu" options={{ title: TITLES.menu }} />
     </Tabs>
   );
