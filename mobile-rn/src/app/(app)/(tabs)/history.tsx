@@ -1,5 +1,6 @@
-import { ComingSoon } from '@/components/ComingSoon';
+import { WebPage } from '@/components/WebPage';
 
+/** Lịch sử = lịch sử thao tác của web (Admin tự chuyển sang /app/admin/history). */
 export default function HistoryTab(): React.JSX.Element {
-  return <ComingSoon title="Lịch sử" phase={5} />;
+  return <WebPage path="/app/history" />;
 }

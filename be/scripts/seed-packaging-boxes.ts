@@ -45,6 +45,7 @@ const SAMPLE_BOXES = [
   { code: 'CTN-012', name: 'Thùng carton 0201 · 180×180×110 mm lọt lòng · 3 lớp', inner: [180, 180, 110], outer: [186, 186, 116], tare_g: 70, max_load_g: 5000, price_vnd: 2300, ply: 3 }, // AOFP-347: thùng nhỏ/dài cho kiện đang < 70%
   { code: 'CTN-013', name: 'Thùng carton 0201 · 190×170×70 mm lọt lòng · 3 lớp', inner: [190, 170, 70], outer: [196, 176, 76], tare_g: 60, max_load_g: 5000, price_vnd: 2100, ply: 3 },
   { code: 'CTN-014', name: 'Thùng carton 0201 · 400×190×130 mm lọt lòng · 3 lớp', inner: [400, 190, 130], outer: [406, 196, 136], tare_g: 160, max_load_g: 10000, price_vnd: 3600, ply: 3 },
+  { code: 'CTN-015', name: 'Thùng carton 0201 · 200×100×110 mm lọt lòng · 3 lớp', inner: [200, 100, 110], outer: [206, 106, 116], tare_g: 50, max_load_g: 5000, price_vnd: 2000, ply: 3 }, // AOFP-508: túi xách nhỏ / 1 món dẹt — CTN-012 chỉ lấp 30%
 ] as const;
 
 /** Tồn nhập cho mỗi thùng mẫu mới tạo. */

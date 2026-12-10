@@ -859,6 +859,8 @@ export function MarketplaceOrderDetailScreen({
                 receivedAt={order.createdAt}
                 canceled={order.status === 'canceled'}
                 canceledBySeller={Boolean(order.sellerCanceled)}
+                express={order.deliveryOption === 'express'}
+                promisedDeliveryAt={order.promisedDeliveryAt ?? null}
               />
               </div>
             </div>

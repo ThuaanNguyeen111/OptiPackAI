@@ -32,7 +32,7 @@ import {
   type SceneMode,
 } from '../../utils/packing-layout'
 import { sharedOrderCodes } from '../../lib/parcel-order-display'
-import { bubbleWrapFor, closeNote } from '../../utils/packing-materials'
+import { closeNote, fillNote, packOptionsFor } from '../../utils/packing-materials'
 import { formatDimsMmAsCm } from '../../utils/units'
 import { categoryLabel } from './product-models'
 import { PackingScene } from './scene/PackingScene'
@@ -123,7 +123,7 @@ function ParcelGuidePlayer({
   showCaption: boolean
 }): ReactNode {
   const { placements, steps, mailer } = useMemo(
-    () => packStepsForParcel(parcel, plan.itemProfiles, bubbleWrapFor(parcel.materials)),
+    () => packStepsForParcel(parcel, plan.itemProfiles, packOptionsFor(parcel.materials)),
     [parcel, plan.itemProfiles],
   )
   const packagingModels = usePackagingModels()
@@ -275,6 +275,8 @@ function ParcelGuidePlayer({
                   ? ` · ${parcel.materials.map((m) => `${m.name} × ${String(m.quantity)}`).join(', ')}`
                   : ''}
               </p>
+            ) : current?.kind === 'fill' ? (
+              <p className="mt-1 text-sm text-ink">{fillNote(parcel.materials, vi)}</p>
             ) : current?.kind === 'close' ? (
               <p className="mt-1 text-sm text-ink">{closeNote(parcel.materials, vi)}</p>
             ) : current?.kind === 'slip' ? (

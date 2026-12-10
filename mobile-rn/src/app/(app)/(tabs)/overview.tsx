@@ -1,5 +1,6 @@
-import { ComingSoon } from '@/components/ComingSoon';
+import { WebPage } from '@/components/WebPage';
 
+/** Tổng quan = trang tổng quan của web. */
 export default function OverviewTab(): React.JSX.Element {
-  return <ComingSoon title="Tổng quan" phase={5} />;
+  return <WebPage path="/app" />;
 }

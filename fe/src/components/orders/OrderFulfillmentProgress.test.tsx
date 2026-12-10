@@ -31,11 +31,12 @@ const item = (over: Partial<HistoryItem>): HistoryItem => ({
   ...over,
 })
 
+let override: HistoryItem[] | null = null
 vi.mock('../../api/history.api', () => ({
   getOrderGroupTimeline: () =>
     Promise.resolve({
       orderGroupId: 'g1',
-      items: [
+      items: override ?? [
         item({ id: 'a', occurredAt: '2026-12-09T07:00:00.000Z', toStatus: 'picking' }),
         item({
           id: 'b',
@@ -52,6 +53,7 @@ vi.mock('../../api/history.api', () => ({
 afterEach(() => {
   cleanup()
   auth.role = 4
+  override = null
 })
 
 describe('OrderFulfillmentProgress', () => {
@@ -66,6 +68,18 @@ describe('OrderFulfillmentProgress', () => {
     expect(screen.getByRole('img', { name: /Ảnh báo lỗi 1/ })).toBeTruthy()
   })
 
+  it('hiện từng bước: bước đã làm + một bước đang chờ, ẩn các bước chưa tới', async () => {
+    render(
+      <MemoryRouter>
+        <OrderFulfillmentProgress groupId="g1" receivedAt="2026-12-09T06:00:00.000Z" />
+      </MemoryRouter>,
+    )
+    await waitFor(() => expect(screen.getByText('Hoàn thành lấy hàng')).toBeTruthy())
+    expect(screen.getByText('Đang chờ')).toBeTruthy()
+    expect(screen.queryByText('Có kế hoạch đóng gói')).toBeNull()
+    expect(screen.queryByText('Chưa đến bước này')).toBeNull()
+  })
+
   it('đơn đã hủy: dừng ở bước đã làm, không còn "đang chờ", kết thúc bằng mốc Đơn đã hủy', async () => {
     render(
       <MemoryRouter>
@@ -76,6 +90,30 @@ describe('OrderFulfillmentProgress', () => {
     expect(screen.getByText(/Người bán hủy trong OptiPack/)).toBeTruthy()
     expect(screen.queryByText('Hoàn thành lấy hàng')).toBeNull()
     expect(screen.queryByText('Đang chờ')).toBeNull()
+  })
+
+  it('hỏa tốc: hiện nhãn + giờ hẹn; Ahamove hủy (không có tài xế) thì bước bàn giao quay về đang chờ', async () => {
+    override = [
+      item({ id: 'p', occurredAt: '2026-12-09T07:00:00.000Z', toStatus: 'picking' }),
+      item({ id: 'k', occurredAt: '2026-12-09T07:10:00.000Z', toStatus: 'picked' }),
+      item({ id: 'pl', occurredAt: '2026-12-09T07:11:00.000Z', action: 'packing.plan_generated' }),
+      item({ id: 'ap', occurredAt: '2026-12-09T07:12:00.000Z', action: 'packing.plan_approved' }),
+      item({ id: 'ps', occurredAt: '2026-12-09T07:13:00.000Z', action: 'packing.started' }),
+      item({ id: 'pk', occurredAt: '2026-12-09T07:20:00.000Z', action: 'packing.packed' }),
+      item({ id: 's', occurredAt: '2026-12-09T07:30:00.000Z', fromStatus: 'packed', toStatus: 'shipped' }),
+      item({ id: 'c', occurredAt: '2026-12-09T07:45:00.000Z', category: 'shipping', action: 'shipment.carrier_cancelled', toStatus: 'cancelled', details: { carrier: 'Ahamove' } }),
+      item({ id: 'b', occurredAt: '2026-12-09T07:45:00.000Z', fromStatus: 'shipped', toStatus: 'packed' }),
+    ]
+    render(
+      <MemoryRouter>
+        <OrderFulfillmentProgress groupId="g1" receivedAt="2026-12-09T06:00:00.000Z" express promisedDeliveryAt="2026-12-09T09:00:00.000Z" />
+      </MemoryRouter>,
+    )
+    await waitFor(() => expect(screen.getByText('Bàn giao vận chuyển')).toBeTruthy())
+    expect(screen.getByText('Giao hỏa tốc')).toBeTruthy()
+    expect(screen.getByText(/Hẹn giao khách trước/)).toBeTruthy()
+    expect(screen.getByText('Đang chờ')).toBeTruthy()
+    expect(screen.queryByText('Giao thành công')).toBeNull()
   })
 
   it('Admin bấm khối sự cố: sang trang quản lý sự cố, mở đúng sự cố của nhóm', async () => {
