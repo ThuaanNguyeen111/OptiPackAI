@@ -93,7 +93,10 @@ export function WarehouseReturnsPanel({
   const [bins, setBins] = useState<BinLocationRecord[]>([])
   const [zones, setZones] = useState<WarehouseZoneRecord[]>([])
   const [assignments, setAssignments] = useState<SkuBinAssignmentRecord[]>([])
-  const [packagingHint, setPackagingHint] = useState<ReturnedPackagingHint | null>(null)
+  const [fetchedHint, setFetchedHint] = useState<{
+    groupId: string
+    hint: ReturnedPackagingHint | null
+  } | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   /** (13/11/2026) Ảnh tình trạng hàng hoàn, chưa tải lên. */
@@ -178,30 +181,32 @@ export function WarehouseReturnsPanel({
 
   const slips = mode === 'received' ? receivedSlips : receiptSlips
   const selected = slips.find((row) => row.id === selectedId) ?? null
+  const inspectGroupId = mode === 'received' ? selected?.orderGroupId : undefined
+  const packagingHint =
+    inspectGroupId && fetchedHint?.groupId === inspectGroupId ? fetchedHint.hint : null
   const binOptions = useMemo(
     () => (warehouseId ? toBinGridOptions(bins, zones, assignments) : []),
     [warehouseId, bins, zones, assignments],
   )
 
   useEffect(() => {
-    const groupId = mode === 'received' ? selected?.orderGroupId : undefined
-    if (!groupId) {
-      setPackagingHint(null)
-      return
-    }
+    if (!inspectGroupId) return
     let cancelled = false
-    void getPackingPlan(groupId)
+    void getPackingPlan(inspectGroupId)
       .then((plan) => {
         if (cancelled) return
-        setPackagingHint(preferredReturnedPackaging(plan?.parcels))
+        setFetchedHint({
+          groupId: inspectGroupId,
+          hint: preferredReturnedPackaging(plan?.parcels),
+        })
       })
       .catch(() => {
-        if (!cancelled) setPackagingHint(null)
+        if (!cancelled) setFetchedHint({ groupId: inspectGroupId, hint: null })
       })
     return () => {
       cancelled = true
     }
-  }, [mode, selected?.orderGroupId])
+  }, [inspectGroupId])
 
   async function onReceive(): Promise<void> {
     if (!selected) return
@@ -455,7 +460,7 @@ export function WarehouseReturnsPanel({
                     <span className="font-mono text-xs font-semibold">
                       {displayRef(row.rmaCode)}
                     </span>
-                    <span className="text-[11px] font-normal text-ink-muted">
+                    <span className="text-xs font-normal text-ink-muted">
                       {RETURN_TYPE_LABELS[row.type]
                         ? vi
                           ? RETURN_TYPE_LABELS[row.type]?.vi
@@ -567,8 +572,9 @@ function InspectForm({
   onError: (message: string) => void
   onSubmit: (drafts: InspectDraft[], packaging?: PackagingInspectInput[]) => Promise<void>
 }) {
-  const [materialCode, setMaterialCode] = useState(packagingHint?.materialCode ?? '')
-  const [materialQty, setMaterialQty] = useState(packagingHint?.quantity ?? 1)
+  const [materialCode, setMaterialCode] = useState('')
+  const [materialTouched, setMaterialTouched] = useState(false)
+  const [materialQty, setMaterialQty] = useState(1)
   const [materialUsable, setMaterialUsable] = useState(true)
   const [labelRemoved, setLabelRemoved] = useState(false)
   const [drafts, setDrafts] = useState<InspectDraft[]>(() =>
@@ -579,30 +585,21 @@ function InspectForm({
       binLocationId: preferredBinIdForSku(item.sellerSku, assignments),
     })),
   )
+  const shownMaterialCode = materialTouched
+    ? materialCode
+    : materialCode || packagingHint?.materialCode || ''
+  const shownMaterialQty = materialTouched ? materialQty : (packagingHint?.quantity ?? materialQty)
+  const filledDrafts = drafts.map((row) =>
+    row.binLocationId
+      ? row
+      : { ...row, binLocationId: preferredBinIdForSku(row.sellerSku, assignments) },
+  )
 
-  useEffect(() => {
-    setDrafts((current) =>
-      current.map((row) => {
-        if (row.binLocationId) return row
-        const next = preferredBinIdForSku(row.sellerSku, assignments)
-        return next ? { ...row, binLocationId: next } : row
-      }),
-    )
-  }, [assignments])
-
-  useEffect(() => {
-    if (!packagingHint) return
-    setMaterialCode((current) => current || packagingHint.materialCode)
-    setMaterialQty((current) =>
-      current === 1 && packagingHint.quantity > 1 ? packagingHint.quantity : current,
-    )
-  }, [packagingHint])
-
-  const filledPackaging = Boolean(materialCode)
+  const filledPackaging = Boolean(shownMaterialCode)
 
   return (
     <div className="space-y-5">
-      {drafts.map((line, index) => {
+      {filledDrafts.map((line, index) => {
         const item = items[index]
         return (
           <div key={line.sellerSku} className="space-y-2">
@@ -690,8 +687,11 @@ function InspectForm({
           <Input
             label={vi ? 'Mã' : 'Code'}
             aria-label={vi ? 'Mã thùng hoặc vật tư' : 'Material code'}
-            value={materialCode}
-            onChange={(event) => setMaterialCode(event.target.value.toUpperCase())}
+            value={shownMaterialCode}
+            onChange={(event) => {
+              setMaterialTouched(true)
+              setMaterialCode(event.target.value.toUpperCase())
+            }}
             placeholder="CTN-009"
             controlSize="sm"
             className="w-28 font-mono"
@@ -700,8 +700,11 @@ function InspectForm({
             label={vi ? 'Số lượng' : 'Qty'}
             aria-label={vi ? 'Số lượng vật tư hoàn' : 'Material quantity'}
             min={1}
-            value={materialQty}
-            onChange={(event) => setMaterialQty(Number(event.target.value) || 1)}
+            value={shownMaterialQty}
+            onChange={(event) => {
+              setMaterialTouched(true)
+              setMaterialQty(Number(event.target.value) || 1)
+            }}
             controlSize="sm"
             className="w-20"
           />
@@ -736,11 +739,11 @@ function InspectForm({
       <Button
         loading={busy}
         onClick={() => {
-          if (drafts.some((line) => line.result === 'restock' && !line.binLocationId)) {
+          if (filledDrafts.some((line) => line.result === 'restock' && !line.binLocationId)) {
             onError(vi ? 'Nhập lại kho phải chọn ô.' : 'Restock needs a bin.')
             return
           }
-          const code = materialCode.trim()
+          const code = shownMaterialCode.trim()
           if (code && materialUsable && !labelRemoved) {
             onError(
               vi
@@ -753,14 +756,14 @@ function InspectForm({
             ? [
                 {
                   material_code: code,
-                  quantity: materialQty,
+                  quantity: shownMaterialQty,
                   // BE vẫn nhận mã hạng (app mobile dùng): A = dùng lại được, C = bỏ.
                   grade: materialUsable ? ('A' as const) : ('C' as const),
                   ...(materialUsable ? { old_label_removed: true } : {}),
                 },
               ]
             : undefined
-          void onSubmit(drafts, packaging)
+          void onSubmit(filledDrafts, packaging)
         }}
       >
         {vi ? 'Lưu kết quả kiểm' : 'Save inspection'}
@@ -788,12 +791,8 @@ function QuarantineRow({
     binLocationId: string,
   ) => Promise<void>
 }) {
-  const [binLocationId, setBinLocationId] = useState(
-    () => preferredBinIdForSku(line.sellerSku, assignments),
-  )
-  useEffect(() => {
-    setBinLocationId((current) => current || preferredBinIdForSku(line.sellerSku, assignments))
-  }, [assignments, line.sellerSku])
+  const [binOverride, setBinOverride] = useState<string | null>(null)
+  const binLocationId = binOverride ?? preferredBinIdForSku(line.sellerSku, assignments)
   return (
     <li className="flex flex-wrap items-center gap-2 rounded-md border border-line px-3 py-2 text-sm">
       <span className="font-mono font-semibold">{displayRef(line.rmaCode)}</span>
@@ -810,7 +809,7 @@ function QuarantineRow({
         vi={vi}
         className="w-44"
         value={binLocationId}
-        onChange={setBinLocationId}
+        onChange={setBinOverride}
         bins={bins}
       />
       <Button size="sm" disabled={busy} onClick={() => void onResolve(line, 'restock', binLocationId)}>
