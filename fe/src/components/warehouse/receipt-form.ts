@@ -6,6 +6,9 @@ import { guessLine, normalizeCode, type ReceiptEvidenceState } from './receipt-e
 /** BE: tối đa 10.000 mỗi dòng, 200 dòng mỗi phiếu. */
 export const MAX_LINE_QUANTITY = 10000
 export const MAX_LINES = 200
+/** BE: tên nhà cung cấp 2–120 ký tự, số phiếu NCC 3–60 ký tự. */
+export const MIN_SUPPLIER_LENGTH = 2
+export const MIN_DOCUMENT_NO_LENGTH = 3
 /** Nhân viên chỉ được lùi ngày nhập chừng này; Admin lùi hơn phải chọn lý do. */
 export const BACKDATE_LIMIT_DAYS = 30
 
@@ -18,6 +21,8 @@ export type ReceiptLine = {
   platform: string
   shopId: string
   sellerSku: string
+  /** SKU nội bộ đã nối: tồn dùng chung mọi sàn, nên gom và hiện theo mã này. */
+  masterSku?: string | null
   /** Đang chứa / sức chứa của ô, để người nhập thấy chỗ trống. */
   onHand: number
   capacity: number | null
@@ -40,8 +45,15 @@ export type ReceiptHeader = {
   partialReason: ReasonValue
 }
 
-export const lineSku = (line: { platform: string; shopId: string; sellerSku: string }) =>
-  `${line.platform}|${line.shopId}|${line.sellerSku}`
+type SkuIdentity = { platform: string; shopId: string; sellerSku: string; masterSku?: string | null }
+
+export const lineSku = (line: SkuIdentity) =>
+  line.masterSku ? `master|${line.masterSku}` : `${line.platform}|${line.shopId}|${line.sellerSku}`
+
+/** Mã hiện cho người nhập: SKU nội bộ nếu đã nối, không thì SKU sàn. */
+export const displaySku = (line: SkuIdentity) => line.masterSku || line.sellerSku
+
+export const lineCodes = (line: SkuIdentity) => (line.masterSku ? [line.masterSku, line.sellerSku] : [line.sellerSku])
 
 /**
  * Tự gắn dòng phiếu theo mã. Một mã cất nhiều ô thì mọi ô gắn CHUNG một dòng phiếu (BE so theo tổng).
@@ -62,11 +74,11 @@ export function autoLinkSlip(lines: ReceiptLine[], scan: ReceiptScan | null, onl
     if (line.slipIndex !== null || (only !== undefined && key !== only)) return line
     const linked = bySku.get(key)
     if (linked !== undefined) return { ...line, slipIndex: linked }
-    const guess = guessLine(scan, [line.sellerSku])
+    const guess = guessLine(scan, lineCodes(line))
     if (guess === null || owner.has(guess)) return line
     // Dòng không in mã chỉ gắn khi phiếu và màn hình đều có một mã.
     const code = normalizeCode(scan.lines.find((l) => l.index === guess)?.code)
-    if (code ? code !== normalizeCode(line.sellerSku) : !oneSku) return line
+    if (code ? !lineCodes(line).some((c) => normalizeCode(c) === code) : !oneSku) return line
     bySku.set(key, guess)
     owner.set(guess, key)
     return { ...line, slipIndex: guess }
@@ -150,6 +162,16 @@ export function receiptProblems(
   const out: string[] = []
   if (ev.photoUrls.length === 0) out.push(t('ảnh phiếu nhà cung cấp', 'supplier slip photo'))
   if (ev.pending) out.push(t('AI đọc xong phiếu', 'the slip to be read'))
+  // BE bắt AI đọc phiếu: cần kết quả đọc, hoặc mã lần đọc lỗi (ảnh không phải phiếu thì không có mã này).
+  else if (ev.photoUrls.length > 0 && !ev.scan && !ev.ocrAttemptId) {
+    out.push(
+      ev.ocrErrorCode === 'WH_RECEIPT_OCR_UNAVAILABLE'
+        ? t('AI đọc phiếu (Admin chưa nhập API key)', 'slip reading (no API key set)')
+        : t('ảnh AI đọc được là phiếu (chụp lại)', 'a photo the AI accepts as a slip'),
+    )
+  }
+  if (header.supplier.trim().length < MIN_SUPPLIER_LENGTH) out.push(t('nhà cung cấp', 'supplier'))
+  if (header.documentNo.trim().length < MIN_DOCUMENT_NO_LENGTH) out.push(t('số phiếu nhà cung cấp', 'supplier document no.'))
   if (lines.length === 0) out.push(t('ít nhất 1 dòng hàng', 'at least one line'))
   if (lines.some((l) => l.quantity < 1 || l.quantity > MAX_LINE_QUANTITY)) {
     out.push(t('số đếm của mọi dòng', 'a count on every line'))
@@ -168,6 +190,17 @@ export function receiptProblems(
     else if (!isReasonComplete(header.backdateReason)) out.push(t('lý do lùi ngày nhập', 'backdate reason'))
   }
   return out
+}
+
+/** Số cái BE chuyển sang ô dự trữ: phần một ô nhận nhiều hơn số đã gõ cho ô đó. */
+export function movedToReserve(lines: ReceiptLine[], saved: { binLocationId: string; quantity: number }[]): number {
+  const typed = new Map<string, number>()
+  for (const line of lines) typed.set(line.binLocationId, (typed.get(line.binLocationId) ?? 0) + line.quantity)
+  const received = new Map<string, number>()
+  for (const line of saved) received.set(line.binLocationId, (received.get(line.binLocationId) ?? 0) + line.quantity)
+  let moved = 0
+  for (const [bin, quantity] of received) moved += Math.max(0, quantity - (typed.get(bin) ?? 0))
+  return moved
 }
 
 export function buildReceiptInput(

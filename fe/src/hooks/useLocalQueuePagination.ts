@@ -20,11 +20,14 @@ export function useLocalQueuePagination<T>(
 ): LocalQueuePagination<T> {
   const [page, setPage] = useState(1)
 
-  // Danh sách đổi thì quay về trang 1 (items phải được ghi nhớ ở nơi gọi).
+  // Danh sách đổi thì quay về trang 1 — trừ khi chỉ nối thêm (Xem thêm / Sau ở trang cuối).
   const [seenItems, setSeenItems] = useState(items)
   if (seenItems !== items) {
+    const appended =
+      items.length >= seenItems.length &&
+      seenItems.every((item, index) => items[index] === item)
     setSeenItems(items)
-    setPage(1)
+    if (!appended) setPage(1)
   }
 
   const total = items.length
@@ -47,5 +50,24 @@ export function useLocalQueuePagination<T>(
     rangeStart,
     rangeEnd,
     total,
+  }
+}
+
+export type PagedTable<T> = LocalQueuePagination<T> & {
+  pageSize: number
+  setPageSize: (size: number) => void
+}
+
+/** Phân trang cục bộ kèm chọn số dòng mỗi trang (màn kho). */
+export function usePagedTable<T>(items: T[], defaultSize: number = QUEUE_PAGE_SIZE): PagedTable<T> {
+  const [pageSize, setPageSize] = useState(defaultSize)
+  const paging = useLocalQueuePagination(items, pageSize)
+  return {
+    ...paging,
+    pageSize,
+    setPageSize: (size: number) => {
+      setPageSize(size)
+      paging.setPage(1)
+    },
   }
 }

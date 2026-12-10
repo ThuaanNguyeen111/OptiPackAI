@@ -52,13 +52,24 @@ npm run typecheck && npm run lint && npm test
 |---|---|---|
 | 0 | Khung Expo + NativeWind + màu từ web + màn đăng nhập (chỉ giao diện) | xong |
 | 1 | ApiClient (refresh xoay vòng), đăng nhập thật + MFA + Google, khoá 72 giờ, quên / đổi mật khẩu, tab theo vai trò | xong, kể cả con cú ở màn đăng nhập (`packages/shared` để lại tới khi dùng chung kiểu dữ liệu ở giai đoạn 2) |
-| 2 | Kho: lấy hàng, quét, hàng đợi offline (giữ 8 quy tắc trong `mobile/README.md`) | chưa |
+| 2 | Kho: lấy hàng, quét, hàng đợi offline (giữ 8 quy tắc trong `mobile/README.md`) | có Lấy hàng và tra tồn theo ô/SKU; nhập kho, kiểm kê, chuyển ô và Hoàn hàng còn mở |
 | 3 | Đóng gói (3D qua WebView `/embed/packing`, ảnh bằng chứng) | chưa |
 | 4 | Giao hàng (phiếu bàn giao PDF, quét nhãn) | chưa |
 | 5 | Chủ shop / Admin, thông báo + FCM | chưa |
 | 6 | Thay app, xoá `mobile/` | chưa |
 
 Mỗi phần port luôn test Dart tương ứng trong `mobile/test/` sang jest.
+
+### Thử luồng Lấy hàng
+
+- Dùng tài khoản nhân viên kho hoặc Admin có quyền Lấy hàng. Với nhóm chưa phân công, nhân viên có thể nhận việc và Admin có thể phân công tự động. Khi nhóm ở trạng thái **Đang lấy**, quét hoặc nhập mã ô kệ và SKU. Mỗi SKU hiện mã đơn sàn và số món cần lấy cho đơn đó.
+- Mở nhóm khi có mạng trước khi đi lấy. App giữ chi tiết nhóm mở gần nhất và lưu lượt quét chờ gửi theo tài khoản. Khi có mạng lại, mở nhóm hoặc bấm **Đồng bộ lượt quét**. Hoàn tất lấy hàng và báo thiếu cần kết nối máy chủ.
+- Cập nhật BE trước khi thử quét. App dùng `pickRound` và `expected_pick_round` để phát hiện lượt lấy đã đổi, cùng `client_event_id` để gửi lại lượt quét an toàn.
+
+### Tra tồn kho
+
+- Nhân viên kho mở tab **Kho**. Admin mở **Thêm → Kho**. App dùng kho đang hoạt động.
+- **Theo ô** lọc trạng thái chứa hàng của cả ô, kể cả ô chưa gán SKU. **Theo SKU** lọc từng dòng tồn tại ô. Chạm một dòng có mã, dùng camera, hoặc nhập mã ô để mở chi tiết.
 
 ## Cấu trúc
 

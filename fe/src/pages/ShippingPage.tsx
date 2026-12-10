@@ -16,6 +16,7 @@ import {
   Zap,
   Pencil,
   XCircle,
+  ChevronDown,
 } from 'lucide-react'
 import { MarketplaceLabelButtons } from '../components/marketplace/MarketplaceFulfillmentBlock'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
@@ -80,6 +81,15 @@ import { ProofPhotoPicker } from '../components/proof/ProofPhotoPicker'
 import { Alert } from '../components/ui/Alert'
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs'
 import { Button } from '../components/ui/Button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuShortcut,
+  DropdownMenuTrigger,
+} from '../components/ui/DropdownMenu'
 import { Checkbox } from '../components/ui/Choice'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { Input, Textarea } from '../components/ui/Input'
@@ -282,12 +292,6 @@ function KbdHint({
     </kbd>
   )
 }
-
-const weightCellClass = 'rounded-lg border border-line bg-surface-alt p-3 sm:p-3.5'
-const weightLabelClass = 'text-xs font-bold tracking-wider text-ink-muted uppercase'
-const weightValueClass = 'mt-1.5 text-2xl font-semibold leading-none tracking-tight tabular-nums text-ink'
-const weightUnitClass = 'ml-1 text-sm font-bold text-ink-muted'
-const weightNoteClass = 'mt-1 text-xs text-ink-subtle'
 
 function boxWeightKg(plan: PackingPlan | null): number {
   return planWeightKg(plan)
@@ -730,7 +734,6 @@ export function ShippingPage() {
 
   const packRec = selected ? (packRecByGroupId[rowGroupId(selected)] ?? null) : null
 
-  const sessionTotalWeight = useMemo(() => formatKg(boxWeightKg(packRec)), [packRec])
   const sessionWeights = useMemo(() => planWeights(packRec), [packRec])
 
   const handleScanSubmit = (e?: React.FormEvent) => {
@@ -1351,11 +1354,10 @@ export function ShippingPage() {
       />
 
       <div className="flex min-h-0 min-w-0 w-full flex-1 flex-col overflow-hidden">
-        <div className="min-w-0 shrink-0 portal-gutter pt-6 pb-3">
-        <div className="mx-auto flex min-w-0 max-w-7xl flex-col gap-3">
+        <div className="min-w-0 shrink-0 portal-gutter pt-5 pb-2">
+        <div className="mx-auto flex min-w-0 max-w-7xl flex-col gap-4">
           <PageHeader
             className="min-w-0 items-center"
-            actionsClassName="min-w-0 flex-1"
             title={vi ? 'Giao hàng' : 'Shipping'}
             titleExtra={
               <Button
@@ -1368,48 +1370,40 @@ export function ShippingPage() {
                 <RefreshCw />
               </Button>
             }
-            actions={
-            <div className="min-w-0 flex-1">
-              <Tabs
-                value={tab}
-                className="gap-0"
-                onValueChange={(next) => {
-                  setTab(next as QueueTab)
-                  setSelectedKey(null)
-                }}
-              >
-                <TabsList variant="segmented" className="max-w-none gap-0.5" aria-label={vi ? 'Lọc theo trạng thái' : 'Filter by status'}>
-                  {TABS.map((item) => {
-                    const count = counts[item.id] ?? 0
-                    // Tab có việc cần xử lý đổi màu chip: giao thất bại, đang hoàn về, vận đơn quá hạn giao.
-                    const overdue = item.id === 'out_for_delivery' ? overdueCount : 0
-                    const tone =
-                      (item.id === 'delivery_failed' && count > 0) || overdue > 0
-                        ? 'danger'
-                        : item.id === 'returning_to_warehouse' && count > 0
-                          ? 'warning'
-                          : 'default'
-                    return (
-                      <TabsTrigger
-                        key={item.id}
-                        value={item.id}
-                        count={count}
-                        countTone={tone}
-                        title={overdue > 0 ? (vi ? `${String(overdue)} vận đơn quá hạn giao` : `${String(overdue)} overdue`) : undefined}
-                        className={cn(
-                          'group-data-[variant=segmented]/tabs:px-2',
-                          count === 0 && 'data-[state=inactive]:opacity-60',
-                        )}
-                      >
-                        {vi ? item.vi : item.en}
-                      </TabsTrigger>
-                    )
-                  })}
-                </TabsList>
-              </Tabs>
-            </div>
-            }
           />
+          <Tabs
+            value={tab}
+            className="gap-0"
+            onValueChange={(next) => {
+              setTab(next as QueueTab)
+              setSelectedKey(null)
+            }}
+          >
+            <TabsList variant="line" className="w-full max-w-none" aria-label={vi ? 'Lọc theo trạng thái' : 'Filter by status'}>
+              {TABS.map((item) => {
+                const count = counts[item.id] ?? 0
+                const overdue = item.id === 'out_for_delivery' ? overdueCount : 0
+                const tone =
+                  (item.id === 'delivery_failed' && count > 0) || overdue > 0
+                    ? 'danger'
+                    : item.id === 'returning_to_warehouse' && count > 0
+                      ? 'warning'
+                      : 'default'
+                return (
+                  <TabsTrigger
+                    key={item.id}
+                    value={item.id}
+                    count={count}
+                    countTone={tone}
+                    title={overdue > 0 ? (vi ? `${String(overdue)} vận đơn quá hạn giao` : `${String(overdue)} overdue`) : undefined}
+                    className={cn(count === 0 && 'data-[state=inactive]:opacity-60')}
+                  >
+                    {vi ? item.vi : item.en}
+                  </TabsTrigger>
+                )
+              })}
+            </TabsList>
+          </Tabs>
 
           <form onSubmit={handleScanSubmit} className="relative">
             <div className="flex h-11 w-full items-center rounded-lg border border-line-strong bg-surface px-4 transition-colors focus-within:border-[var(--ui-primary)] focus-within:ring-2 focus-within:ring-[var(--ui-primary)]/20">
@@ -1690,27 +1684,19 @@ export function ShippingPage() {
                 ) : null}
 
                 <div className={cn('flex items-baseline justify-between gap-3', tab === 'packed' && 'border-t border-line pt-3')}>
-                  <h3 className="font-bold text-sm text-ink">
+                  <h3 className="text-sm font-bold text-ink">
                     {vi ? 'Hàng đợi' : 'Queue'}
                   </h3>
-                  <div className="flex items-center gap-3">
-                    <p className="text-xs text-ink-muted">
-                      {vi ? 'Kiện đang chọn: ' : 'Selected: '}
-                      <span className="font-bold text-ink font-mono tabular-nums">
-                        {sessionTotalWeight}
-                      </span>
-                    </p>
-                    {tab === 'packed' && canBatch ? (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        icon={<Users aria-hidden />}
-                        onClick={() => (batching ? leaveBatchMode() : setBatchMode(true))}
-                      >
-                        {batching ? (vi ? 'Thoát chọn nhiều' : 'Exit multi-select') : vi ? 'Giao chung chuyến' : 'Shared trip'}
-                      </Button>
-                    ) : null}
-                  </div>
+                  {tab === 'packed' && canBatch ? (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      icon={<Users aria-hidden />}
+                      onClick={() => (batching ? leaveBatchMode() : setBatchMode(true))}
+                    >
+                      {batching ? (vi ? 'Thoát chọn nhiều' : 'Exit multi-select') : vi ? 'Giao chung chuyến' : 'Shared trip'}
+                    </Button>
+                  ) : null}
                 </div>
 
                 {batching ? (
@@ -1954,24 +1940,20 @@ export function ShippingPage() {
             </div>
 
             <aside className="ship-bench-side select-none lg:col-span-4">
-              <div className="ship-summary-card rounded-lg border border-line bg-surface p-5 shadow-sm">
-              <div className="pack-bench-head -mx-5 -mt-5 mb-4 rounded-t-lg border-b border-line bg-surface-alt p-3">
-                <div className="min-w-0 flex-1">
-                  <p className="pack-bench-kicker">
-                    {vi ? 'Tổng hợp kiện đang chọn' : 'Selected package'}
-                  </p>
-                  <div className="mt-0.5 flex flex-wrap items-center gap-2">
-                    <h2 className="font-mono text-base font-bold tabular-nums tracking-tight text-ink sm:text-lg">
+              <div className="ship-summary-card rounded-lg border border-line bg-surface p-5">
+              <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="font-mono text-xl font-bold tabular-nums tracking-tight text-ink">
                       {panelCode}
                     </h2>
                     {slaBadge ? (
                       <span
                         className={
                           slaBadge.tone === 'overdue'
-                            ? 'inline-flex items-center gap-1 rounded-full border border-danger/40 bg-danger-soft px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-danger'
+                            ? 'inline-flex items-center gap-1 rounded-full border border-danger/40 bg-danger-soft px-2 py-0.5 text-xs font-semibold text-danger'
                             : slaBadge.tone === 'soon'
-                              ? 'inline-flex items-center gap-1 rounded-full border border-warning/40 bg-warning-soft px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-warning'
-                              : 'inline-flex items-center gap-1 rounded-full border border-success/40 bg-success-soft px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-success'
+                              ? 'inline-flex items-center gap-1 rounded-full border border-warning/40 bg-warning-soft px-2 py-0.5 text-xs font-semibold text-warning'
+                              : 'inline-flex items-center gap-1 rounded-full border border-success/40 bg-success-soft px-2 py-0.5 text-xs font-semibold text-success'
                         }
                       >
                         {slaBadge.tone === 'overdue' ? (
@@ -1983,52 +1965,92 @@ export function ShippingPage() {
                       </span>
                     ) : null}
                   </div>
+                  {tab === 'packed' && documentGroupId ? (
+                    <p className="mt-1 text-xs text-ink-muted">
+                      {vi ? 'Nhãn vận đơn in ở màn Đóng gói.' : 'Shipping labels are printed on the Packing page.'}
+                    </p>
+                  ) : null}
                   {selectedDueAt ? (
-                    <p className="mt-1 text-xs text-ink-subtle">
-                      {vi ? 'Hạn giao' : 'Deadline'}:{' '}
-                      <span className="font-medium text-ink">
+                    <p className="mt-1 text-sm text-ink-muted">
+                      {vi ? 'Hạn giao' : 'Deadline'}{' '}
+                      <span className="font-medium tabular-nums text-ink">
                         {formatDateTime(selectedDueAt)}
                       </span>
                     </p>
                   ) : null}
                   {selected?.kind === 'shipment' && (selected.shipment.shipperName || selected.shipment.shipperPhone) ? (
-                    <p className="mt-1 text-xs text-ink-subtle">
-                      {vi ? 'Tài xế' : 'Driver'}:{' '}
+                    <p className="mt-1 text-sm text-ink-muted">
+                      {vi ? 'Tài xế' : 'Driver'}{' '}
                       <span className="font-medium text-ink">
                         {selected.shipment.shipperName ?? '—'}
                         {selected.shipment.shipperPhone ? ` · ${selected.shipment.shipperPhone}` : ''}
                       </span>
                     </p>
                   ) : null}
-                </div>
               </div>
 
-              <div className="flex min-h-0 flex-1 flex-col gap-3.5">
-                <div className="space-y-1.5 rounded-lg border border-line bg-surface-alt p-3">
-                  <div className="flex items-center justify-between text-xs sm:text-sm">
+              <div className="mt-4 flex min-h-0 flex-1 flex-col gap-4">
+                {/* AOFP-358: nặng thật · kích thước thùng · tính phí ship theo.
+                    Không hiện số "cân quy đổi" vì dễ hiểu nhầm là sức chứa của thùng. */}
+                <div className="border-t border-line pt-4">
+                  <p className="text-3xl font-bold leading-none tracking-tight tabular-nums text-ink">
+                    {formatKgNumber(sessionWeights.billableKg)}
+                    <span className="ml-1 text-base font-semibold text-ink-muted">kg</span>
+                  </p>
+                  <p className="mt-1.5 text-sm text-ink">
+                    {vi ? 'Tính phí ship theo' : 'Shipping charged on'}
+                  </p>
+                  {sessionWeights.byVolumetric ? (
+                    <p className="mt-1 text-xs font-medium text-warning">
+                      {vi ? 'Thùng to so với hàng — phí ship tính theo kích thước' : 'Box is large for its contents — charged by size'}
+                    </p>
+                  ) : null}
+                  <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-sm">
+                    <dt className="text-ink-muted">{vi ? 'Nặng thật' : 'Actual weight'}</dt>
+                    <dd className="text-right tabular-nums text-ink">
+                      {formatKgNumber(sessionWeights.actualKg)} kg
+                      {sessionWeights.actualIsEstimate
+                        ? vi
+                          ? ' · ước tính'
+                          : ' · estimated'
+                        : ''}
+                    </dd>
+                    <dt className="text-ink-muted">
+                      {vi ? 'Kích thước thùng' : 'Box size'}
+                      {sessionWeights.boxSizes.length > 1
+                        ? ` · ${String(sessionWeights.boxSizes.length)} ${vi ? 'kiện' : 'parcels'}`
+                        : ''}
+                    </dt>
+                    <dd className="text-right tabular-nums text-ink">
+                      {sessionWeights.boxSizes.length === 0 ? '—' : sessionWeights.boxSizes.join(' · ')}
+                    </dd>
+                  </dl>
+                </div>
+
+                <div className="border-t border-line pt-4">
+                  <div className="flex items-center justify-between gap-3 text-sm">
                     <span className="text-ink-muted">
                       {vi ? 'Lượt giao' : 'Delivery attempts'}
                     </span>
-                    <span className="font-mono text-sm font-bold tabular-nums text-ink">
-                      {attemptText} {vi ? 'lần' : 'tries'}
+                    <span className="font-mono text-sm font-semibold tabular-nums text-ink">
+                      {attemptText}
                     </span>
                   </div>
-                  <div className="h-2 w-full overflow-hidden rounded-full bg-line/80">
+                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-line">
                     <div
-                      className="h-full rounded-full bg-success transition-all duration-300"
+                      className="h-full rounded-full bg-primary transition-all duration-300"
                       style={{ width: `${progressPct}%` }}
                     />
                   </div>
-                  <p className="text-xs leading-tight text-ink-muted">
-                    {lastReason
-                      ? `${vi ? 'Lý do gần nhất: ' : 'Last reason: '}${lastReason}`
-                      : vi
-                        ? 'Chưa có lần thất bại. Coordinator bấm nút dưới để đổi trạng thái.'
-                        : 'No failure yet. Use the footer actions to update status.'}
-                  </p>
+                  {lastReason ? (
+                    <p className="mt-1.5 text-xs text-ink-muted">
+                      {vi ? 'Lý do gần nhất: ' : 'Last reason: '}
+                      {lastReason}
+                    </p>
+                  ) : null}
                   {selectedReturns.length > 0 ? (
-                    <div className="space-y-1 pt-1">
-                      <p className="text-xs font-bold uppercase tracking-wider text-ink-muted">
+                    <div className="mt-2 space-y-1">
+                      <p className="text-sm font-semibold text-ink">
                         {vi ? 'Phiếu trả hàng' : 'Return slips'}
                       </p>
                       {selectedReturns.map((slip) => {
@@ -2045,53 +2067,34 @@ export function ShippingPage() {
                   ) : null}
                 </div>
 
-                {/* AOFP-358: nặng thật · kích thước thùng · tính phí ship theo (thay ô "Thể tích ước tính (CBM)").
-                    Không hiện số "cân quy đổi" (kg tính từ thể tích) vì dễ hiểu nhầm là sức chứa của thùng. */}
-                <div className="grid grid-cols-2 gap-2.5 pt-0.5">
-                  <div className={weightCellClass}>
-                    <span className={weightLabelClass}>{vi ? 'Nặng thật' : 'Actual weight'}</span>
-                    <p className={`${weightValueClass} font-semibold`}>
-                      {formatKgNumber(sessionWeights.actualKg)}
-                      <span className={weightUnitClass}>kg</span>
-                    </p>
-                    {sessionWeights.actualIsEstimate ? (
-                      <p className={weightNoteClass}>{vi ? 'ước tính, chưa cân hết' : 'estimated, not all weighed'}</p>
-                    ) : null}
+                {selected?.kind === 'shipment' && !marketplacePickup ? (
+                  <div className="border-t border-line pt-4">
+                    <p className="text-sm font-semibold text-ink">{vi ? 'Hẹn lấy hàng' : 'Pickup'}</p>
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      <Input
+                        aria-label={vi ? 'Giờ lấy hàng' : 'Pickup time'}
+                        wrapperClassName="min-w-0 flex-1"
+                        type="datetime-local"
+                        value={pickupAt}
+                        onChange={(event) => setPickupAt(event.target.value)}
+                      />
+                      <Button
+                        disabled={actionBusy || !pickupAt}
+                        onClick={() => void savePickup()}
+                        variant="secondary"
+                        size="sm"
+                      >
+                        {vi ? 'Lưu lịch' : 'Save'}
+                      </Button>
+                    </div>
                   </div>
-                  <div className={`${weightCellClass} order-last col-span-2`}>
-                    <span className={weightLabelClass}>
-                      {vi ? 'Kích thước thùng' : 'Box size'}
-                      {sessionWeights.boxSizes.length > 1 ? ` · ${String(sessionWeights.boxSizes.length)} ${vi ? 'kiện' : 'parcels'}` : ''}
-                    </span>
-                    {sessionWeights.boxSizes.length === 0 ? (
-                      <p className={`${weightValueClass} font-semibold`}>—</p>
-                    ) : (
-                      sessionWeights.boxSizes.map((size, i) => (
-                        <p key={i} className="mt-1.5 text-sm font-semibold tabular-nums text-ink">
-                          {size}
-                        </p>
-                      ))
-                    )}
-                  </div>
-                  <div className={weightCellClass}>
-                    <span className={weightLabelClass}>{vi ? 'Tính phí ship theo' : 'Shipping charged on'}</span>
-                    <p className={`${weightValueClass} font-extrabold`}>
-                      {formatKgNumber(sessionWeights.billableKg)}
-                      <span className={weightUnitClass}>kg</span>
-                    </p>
-                    {sessionWeights.byVolumetric ? (
-                      <p className="mt-1 text-xs font-medium text-warning">
-                        {vi ? 'Thùng to so với hàng — phí ship tính theo kích thước' : 'Box is large for its contents — charged by size'}
-                      </p>
-                    ) : null}
-                  </div>
-                </div>
+                ) : null}
 
-                <div className="space-y-1.5 rounded-lg border border-line bg-surface-alt p-3">
-                  <span className="block text-xs font-bold tracking-wider text-primary uppercase sm:text-xs">
-                    {vi ? 'Dòng thời gian vận đơn' : 'Shipment timeline'}
-                  </span>
-                  <div className="max-h-36 space-y-1.5 overflow-y-auto pr-1 text-xs">
+                <div className="border-t border-line pt-4">
+                  <p className="text-sm font-semibold text-ink">
+                    {vi ? 'Dòng thời gian' : 'Timeline'}
+                  </p>
+                  <div className="mt-2 max-h-36 space-y-1.5 overflow-y-auto pr-1 text-xs">
                     {events.length === 0 ? (
                       <p className="text-ink-subtle">
                         {selected?.kind === 'packed'
@@ -2119,12 +2122,12 @@ export function ShippingPage() {
                   </div>
                 </div>
 
-                <div className="space-y-2 rounded-lg border border-line bg-surface-alt p-3">
+                <div className="space-y-3 border-t border-line pt-4">
                   {carrierManaged && selected?.kind === 'shipment' ? (
-                    <div className="mb-3 space-y-2">
-                      <span className="block text-xs font-bold tracking-wider text-primary uppercase">
+                    <div className="space-y-2">
+                      <p className="text-sm font-semibold text-ink">
                         {vi ? 'Hãng vận chuyển' : 'Carrier'}
-                      </span>
+                      </p>
                       <p className="text-xs text-ink">
                         {selected.shipment.carrierName ?? selected.shipment.carrierCode} ·{' '}
                         {selected.shipment.carrierStatusLabel ?? selected.shipment.carrierStatus ?? '—'}
@@ -2319,10 +2322,10 @@ export function ShippingPage() {
                       />
                     </div>
                   ) : null}
-                  <span className="block text-xs font-bold tracking-wider text-primary uppercase sm:text-xs">
+                  <p className="text-sm font-semibold text-ink">
                     {vi ? 'Xác nhận trên hệ thống' : 'System confirmation'}
-                  </span>
-                  <div className="flex flex-col items-center justify-center rounded-lg border border-line bg-surface px-3 py-2.5 text-center">
+                  </p>
+                  <div className="flex flex-col items-center justify-center rounded-lg border border-line bg-surface-alt px-3 py-3 text-center">
                     <StylusSignatureGraphic />
                     <p className="mt-1 text-xs text-ink-muted">
                       {deliveryNote}
@@ -2338,81 +2341,73 @@ export function ShippingPage() {
       </div>
 
       <footer className="ship-foot relative z-30 flex w-full shrink-0 items-center border-t border-line bg-surface portal-gutter py-3">
-        <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-3">
+        <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-4">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <Button
-              onClick={handleExportManifest}
-              variant="secondary"
-              size="sm"
-              className="shrink-0 whitespace-nowrap text-xs"
-            >
-              <Download className="h-3.5 w-3.5 shrink-0" />
-              <span className="leading-snug">
-                {vi ? 'Xuất biên bản (CSV)' : 'Export queue (CSV)'}
-              </span>
-              <KbdHint>Ctrl+E</KbdHint>
-            </Button>
-
-            <Button
-              onClick={handlePrintHandover}
-              variant="secondary"
-              size="sm"
-              className="shrink-0 whitespace-nowrap text-xs"
-            >
-              <Printer className="h-3.5 w-3.5 shrink-0" />
-              <span className="leading-snug">
-                {vi ? 'In phiếu bàn giao' : 'Print handover slip'}
-              </span>
-              <KbdHint>Ctrl+P</KbdHint>
-            </Button>
-
-            {canPrintPackingSlip ? (
-              <Button
-                disabled={!documentGroupId || actionBusy}
-                onClick={() => {
-                  if (!documentGroupId) return
-                  void openShippingDocument(
-                    `/documents/packing-slip/${encodeURIComponent(documentGroupId)}`,
-                  ).catch((err: unknown) => showToast(formatApiError(err)))
-                }}
-                variant="secondary"
-                size="sm"
-                className="shrink-0 whitespace-nowrap text-xs"
-              >
-                <Printer className="h-3.5 w-3.5 shrink-0" />
-                {vi ? 'Phiếu đóng gói' : 'Packing slip'}
-              </Button>
-            ) : null}
-            {documentGroupId ? (
-              <span className="self-center text-xs text-ink-muted">
-                {vi ? 'Nhãn vận đơn in ở màn Đóng gói.' : 'Shipping labels are printed on the Packing page.'}
-              </span>
-            ) : null}
-            {selected?.kind === 'shipment' && selected.shipment.tripCode ? (
-              <Button
-                disabled={actionBusy}
-                onClick={() => {
-                  const trip = selected.kind === 'shipment' ? selected.shipment.tripCode : null
-                  if (!trip) return
-                  void openShippingDocument(`/documents/manifest/${encodeURIComponent(trip)}`).catch(
-                    (err: unknown) => showToast(formatApiError(err)),
-                  )
-                }}
-                variant="secondary"
-                size="sm"
-                className="shrink-0 whitespace-nowrap text-xs"
-              >
-                <Printer className="h-4 w-4 shrink-0" />
-                {vi ? 'Bảng kê chuyến' : 'Trip manifest'}
-              </Button>
-            ) : null}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="secondary" size="sm" className="shrink-0">
+                  <Printer />
+                  {vi ? 'Tài liệu' : 'Documents'}
+                  <ChevronDown />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="min-w-56">
+                <DropdownMenuItem onSelect={() => handleExportManifest()}>
+                  <Download />
+                  {vi ? 'Xuất biên bản (CSV)' : 'Export queue (CSV)'}
+                  <DropdownMenuShortcut>Ctrl+E</DropdownMenuShortcut>
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => handlePrintHandover()}>
+                  <Printer />
+                  {vi ? 'In phiếu bàn giao' : 'Print handover slip'}
+                  <DropdownMenuShortcut>Ctrl+P</DropdownMenuShortcut>
+                </DropdownMenuItem>
+                {canPrintPackingSlip ? (
+                  <DropdownMenuItem
+                    disabled={!documentGroupId || actionBusy}
+                    onSelect={() => {
+                      if (!documentGroupId) return
+                      void openShippingDocument(
+                        `/documents/packing-slip/${encodeURIComponent(documentGroupId)}`,
+                      ).catch((err: unknown) => showToast(formatApiError(err)))
+                    }}
+                  >
+                    <Printer />
+                    {vi ? 'Phiếu đóng gói' : 'Packing slip'}
+                  </DropdownMenuItem>
+                ) : null}
+                {selected?.kind === 'shipment' && selected.shipment.tripCode ? (
+                  <DropdownMenuItem
+                    disabled={actionBusy}
+                    onSelect={() => {
+                      const trip = selected.kind === 'shipment' ? selected.shipment.tripCode : null
+                      if (!trip) return
+                      void openShippingDocument(`/documents/manifest/${encodeURIComponent(trip)}`).catch(
+                        (err: unknown) => showToast(formatApiError(err)),
+                      )
+                    }}
+                  >
+                    <Printer />
+                    {vi ? 'Bảng kê chuyến' : 'Trip manifest'}
+                  </DropdownMenuItem>
+                ) : null}
+                {tab === 'packed' ? (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuLabel className="text-xs font-normal text-ink-muted">
+                      {vi ? 'Nhãn vận đơn in ở màn Đóng gói.' : 'Shipping labels are printed on the Packing page.'}
+                    </DropdownMenuLabel>
+                  </>
+                ) : null}
+              </DropdownMenuContent>
+            </DropdownMenu>
             {packedGroupId && !expressCarrier && chosenCarrier && serviceCode ? (
               <Button
                 disabled={actionBusy}
                 onClick={() => void runCompare()}
                 variant="secondary"
                 size="sm"
-                className="shrink-0 whitespace-nowrap text-xs"
+                className="shrink-0"
               >
                 {vi ? 'So chi phí thùng' : 'Compare box cost'}
               </Button>
@@ -2423,31 +2418,11 @@ export function ShippingPage() {
                 onClick={() => void lookupGroup()}
                 variant="secondary"
                 size="sm"
-                className="shrink-0 whitespace-nowrap text-xs"
+                className="shrink-0"
+                icon={<Folder />}
               >
-                <Folder className="h-3.5 w-3.5 shrink-0" />
                 {vi ? 'Vận đơn của nhóm' : 'Group shipment'}
               </Button>
-            ) : null}
-            {selected?.kind === 'shipment' && !marketplacePickup ? (
-              <label className="inline-flex items-center gap-2 text-xs">
-                <span className="shrink-0 font-medium text-ink-muted">{vi ? 'Hẹn lấy hàng' : 'Pickup at'}</span>
-                <Input aria-label={vi ? 'Giờ lấy hàng' : 'Pickup time'} wrapperClassName="w-56" className="w-56"
-                  
-                  type="datetime-local"
-                  value={pickupAt}
-                  onChange={(event) => setPickupAt(event.target.value)}
-                />
-                <Button
-                  disabled={actionBusy || !pickupAt}
-                  onClick={() => void savePickup()}
-                  variant="secondary"
-                  size="sm"
-                  className="shrink-0 whitespace-nowrap text-xs"
-                >
-                  {vi ? 'Lưu lịch lấy' : 'Save pickup'}
-                </Button>
-              </label>
             ) : null}
             {isAdmin ? (
               <Button
@@ -2466,7 +2441,7 @@ export function ShippingPage() {
                 }}
                 variant="secondary"
                 size="sm"
-                className="shrink-0 whitespace-nowrap text-xs"
+                className="shrink-0"
               >
                 {vi ? 'Quét quá hạn' : 'Scan overdue'}
               </Button>
@@ -2479,12 +2454,14 @@ export function ShippingPage() {
                 onClick={() => void receiveAtWarehouse()}
                 variant="secondary"
                 size="sm"
-                className="shrink-0 whitespace-nowrap text-xs"
+                className="shrink-0"
               >
                 {vi ? 'Nhận hàng hoàn' : 'Receive return'}
               </Button>
             ) : null}
+          </div>
 
+          <div className="flex shrink-0 items-center gap-2 border-l border-line pl-4">
             {selected?.kind === 'shipment' &&
             !selected.shipment.carrierManaged &&
             selected.shipment.status === 'out_for_delivery' ? (
@@ -2495,15 +2472,12 @@ export function ShippingPage() {
                 }}
                 variant="secondary"
                 size="sm"
-                className="shrink-0 border-danger/40 text-xs whitespace-nowrap text-danger hover:bg-danger-soft"
+                className="border-danger/40 text-danger hover:bg-danger-soft"
               >
-                <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                <AlertTriangle />
                 {vi ? 'Giao thất bại' : 'Mark failed'}
               </Button>
             ) : null}
-          </div>
-
-          <div className="shrink-0">
             <Button
               disabled={
                 !primaryAction ||
@@ -2515,31 +2489,29 @@ export function ShippingPage() {
               loading={actionBusy}
               icon={<CheckCircle2 />}
               className={cn(
-                'h-auto min-h-11 w-full py-2.5 font-semibold sm:w-auto',
+                'h-12 min-w-44 px-5 text-base',
                 primaryAction === 'deliver' && 'bg-success hover:bg-success hover:opacity-90',
               )}
             >
-              <span className="leading-snug">
-                {primaryAction === 'start'
+              {primaryAction === 'start'
+                ? vi
+                  ? 'Bắt đầu giao'
+                  : 'Start delivery'
+                : primaryAction === 'deliver'
                   ? vi
-                    ? 'Bắt đầu giao'
-                    : 'Start delivery'
-                  : primaryAction === 'deliver'
+                    ? 'Giao thành công'
+                    : 'Mark delivered'
+                  : primaryAction === 'retry'
                     ? vi
-                      ? 'Giao thành công'
-                      : 'Mark delivered'
-                    : primaryAction === 'retry'
+                      ? 'Giao lại'
+                      : 'Retry delivery'
+                    : selected?.kind === 'shipment' && selected.shipment.carrierManaged
                       ? vi
-                        ? 'Giao lại'
-                        : 'Retry delivery'
-                      : selected?.kind === 'shipment' && selected.shipment.carrierManaged
-                        ? vi
-                          ? 'Hãng đang xử lý vận đơn'
-                          : 'Carrier is handling this shipment'
-                        : vi
-                          ? 'Không có thao tác ở trạng thái này'
-                          : 'No action for this status'}
-              </span>
+                        ? 'Hãng đang xử lý'
+                        : 'Carrier handling'
+                      : vi
+                        ? 'Không có thao tác'
+                        : 'No action'}
               {primaryAction ? <KbdHint onPrimary>Ctrl+Enter</KbdHint> : null}
             </Button>
           </div>

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  adjustStockAssignment,
   assignSkuToBin,
   createRack,
   createWarehouse,
@@ -33,7 +32,6 @@ import type { UpdateBinInput } from '../api/warehouse.api'
 import { listAllProductMaster, listMasterSkus, listSkuMappings } from '../api/catalog.api'
 import { formatApiError, getApiErrorCode } from '../lib/api'
 import type {
-  AdjustStockInput,
   AssignSkuInput,
   BinLocationRecord,
   CreateRackInput,
@@ -637,25 +635,6 @@ export function useAdminWarehouse() {
     }
   }
 
-  async function handleAdjust(
-    assignmentId: string,
-    input: AdjustStockInput,
-  ): Promise<void> {
-    if (!selectedWarehouseId) return
-    setMutating(true)
-    setError(null)
-    try {
-      replaceAssignment(
-        await adjustStockAssignment(selectedWarehouseId, assignmentId, input),
-      )
-    } catch (err: unknown) {
-      setError(formatApiError(err))
-      throw err
-    } finally {
-      setMutating(false)
-    }
-  }
-
   async function handleTransfer(
     assignmentId: string,
     input: TransferStockInput,
@@ -800,7 +779,6 @@ export function useAdminWarehouse() {
     assignSku: handleAssignSku,
     restock: handleRestock,
     setMinQuantity: handleSetMinQuantity,
-    adjustStock: handleAdjust,
     transferStock: handleTransfer,
     unassignSku: handleUnassign,
   }

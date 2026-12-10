@@ -1,9 +1,9 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react'
 import gsap from 'gsap'
 import { ArrowDown } from 'lucide-react'
-import { handleLandingHashClick, scrollLandingSection } from '../../scroll-landing'
+import { autoScrollTo, handleLandingHashClick, landingScrollTop, scrollLandingSection } from '../../scroll-landing'
 import { LandingAuthCta } from '../../LandingAuthCta'
-import { CHAPTER_TIMES, createStory, STORY_LENGTH } from './story-timeline'
+import { ARRIVED_AT, CHAPTER_TIMES, createStory, STORY_LENGTH } from './story-timeline'
 import { StoryScene } from './StoryScene'
 
 /** Người xem là khách hàng. Hai đơn cùng shop, cùng người nhận thì hệ thống đóng chung thùng được. */
@@ -47,10 +47,30 @@ const CHAPTERS = [
 
 const anchorId = (chapter: number): string => (chapter === 1 ? 'process' : `chapter-${chapter}`)
 
+/** Chuyến tự cuộn dừng ở cảnh thùng tới cửa nhà. */
+const TOUR_END = ARRIVED_AT
+/** 1 đơn vị kịch bản ≈ 44svh cuộn; 1,5 s mỗi đơn vị đủ đọc một chương (~31 s cả câu chuyện). */
+const TOUR_MS_PER_UNIT = 1500
+
 export function OrderStory(): ReactNode {
   const section = useRef<HTMLElement>(null)
   const stage = useRef<HTMLDivElement>(null)
   const [current, setCurrent] = useState(0)
+  const stopTour = useRef<(() => void) | null>(null)
+
+  useEffect(() => () => stopTour.current?.(), [])
+
+  /** "Đi theo một đơn hàng": tự cuộn hết các chặng. Tắt chuyển động thì chỉ nhảy tới chặng đầu. */
+  function followOrder(event: MouseEvent<HTMLAnchorElement>): void {
+    const end = landingScrollTop('story-end')
+    if (end === null || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      handleLandingHashClick(event, '#process')
+      return
+    }
+    event.preventDefault()
+    stopTour.current?.()
+    stopTour.current = autoScrollTo(end, TOUR_END * TOUR_MS_PER_UNIT)
+  }
 
   useLayoutEffect(() => {
     const media = gsap.matchMedia()
@@ -72,6 +92,7 @@ export function OrderStory(): ReactNode {
           style={{ '--at': CHAPTER_TIMES[i + 1]!.start / STORY_LENGTH } as CSSProperties}
         />
       ))}
+      <span id="story-end" className="st-anchor" style={{ '--at': TOUR_END / STORY_LENGTH } as CSSProperties} />
 
       <div ref={stage} className="st-stage">
         <StoryScene />
@@ -92,7 +113,7 @@ export function OrderStory(): ReactNode {
               </span>
               <a
                 href="#process"
-                onClick={(e) => handleLandingHashClick(e, '#process')}
+                onClick={followOrder}
                 className="ed-link inline-flex min-h-11 items-center gap-1.5 text-base font-medium"
               >
                 Đi theo một đơn hàng

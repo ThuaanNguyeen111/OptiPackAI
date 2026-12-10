@@ -12,11 +12,15 @@ import 'api_shipping_repository.dart';
 import 'shipping_repository.dart';
 
 /// Tải một PDF của BE rồi mở hộp in / chia sẻ của máy.
-/// Trả false khi tải/in lỗi (đã báo lỗi cho người dùng).
-Future<bool> printPdf(BuildContext context, ApiClient api, String path, String name) => runAction(context, () async {
-      final bytes = await api.getBytes(path);
-      await Printing.layoutPdf(name: name, onLayout: (_) async => Uint8List.fromList(bytes));
-    });
+/// Trả false khi tải/in lỗi (đã báo lỗi cho người dùng) hoặc khi người dùng hủy hộp in.
+Future<bool> printPdf(BuildContext context, ApiClient api, String path, String name) async {
+  var printed = false;
+  final ok = await runAction(context, () async {
+    final bytes = await api.getBytes(path);
+    printed = await Printing.layoutPdf(name: name, onLayout: (_) async => Uint8List.fromList(bytes));
+  });
+  return ok && printed;
+}
 
 /// Chọn ngày giờ trong 30 ngày tới. Trả null khi huỷ ở bước nào cũng vậy.
 Future<DateTime?> pickPickupTime(BuildContext context) async {

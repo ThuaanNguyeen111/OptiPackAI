@@ -1500,13 +1500,19 @@ export function LinkSkuTab({
     setError(null)
     void syncProductCatalog()
       .then(async (results) => {
-        const failed = results.find((row) => !row.ok)
-        if (failed) {
-          setError(failed.error || (vi ? 'Đồng bộ thất bại.' : 'Sync failed.'))
-        } else {
-          const synced = results.reduce((sum, row) => sum + row.synced, 0)
-          onNotice(vi ? `Đã đồng bộ ${synced} SKU.` : `Synced ${synced} SKUs.`)
+        const bySource = new Map<string, number>()
+        for (const row of results.filter((item) => item.ok)) {
+          const name = platformName(row.platform) || row.platform
+          bySource.set(name, (bySource.get(name) ?? 0) + row.synced)
         }
+        const done = [...bySource].map(([name, synced]) => `${name} ${synced} SKU`).join(' · ')
+        const failed = results
+          .filter((row) => !row.ok)
+          .map((row) => `${platformName(row.platform) || row.platform} (${row.shopId}): ${row.error || (vi ? 'lỗi' : 'failed')}`)
+        if (done) onNotice(vi ? `Đã đồng bộ: ${done}.` : `Synced: ${done}.`)
+        else if (failed.length === 0) onNotice(vi ? 'Không có shop nào để đồng bộ.' : 'No shop to sync.')
+        if (failed.length > 0) setError(`${vi ? 'Chưa đồng bộ được' : 'Not synced'} — ${failed.join('; ')}`)
+
         await reload()
         onCatalogChanged?.()
       })

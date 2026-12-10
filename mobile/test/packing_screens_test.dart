@@ -9,6 +9,26 @@ import 'package:optipack_mobile/features/auth/auth_controller.dart';
 import 'package:optipack_mobile/features/auth/auth_models.dart';
 import 'package:optipack_mobile/features/packing/packing_logic.dart';
 import 'package:optipack_mobile/features/packing/packing_screens.dart';
+import 'package:pdf/pdf.dart';
+import 'package:printing/printing.dart';
+// ignore: implementation_imports
+import 'package:printing/src/interface.dart';
+
+/// Hộp in của máy: trả `printed` (false = người dùng bấm Hủy).
+class _FakePrinting extends PrintingPlatform {
+  bool printed = true;
+  final names = <String>[];
+
+  @override
+  Future<bool> layoutPdf(Printer? printer, LayoutCallback onLayout, String name, PdfPageFormat format,
+      bool dynamicLayout, bool usePrinterSettings, OutputType outputType, bool forceCustomPrintPaper) async {
+    names.add(name);
+    return printed;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 class _SignedIn extends AuthController {
   _SignedIn(this.role);
@@ -125,6 +145,7 @@ class _FakeApi implements ApiClient {
 
   @override
   Future<List<int>> getBytes(String path, {Map<String, dynamic>? query}) async {
+    if (path.startsWith('/documents/packing-slip/')) return const [37, 80, 68, 70];
     labelPath = path;
     throw const ApiException(message: 'Nhóm chưa có vận đơn.', statusCode: 404, errorCode: 'DOC_SHIPMENT_NOT_FOUND');
   }
@@ -243,6 +264,12 @@ Future<void> _scrollTo(WidgetTester tester, Finder finder) async {
   await tester.pumpAndSettle();
 }
 
+_FakePrinting _usePrinter() {
+  final printer = _FakePrinting();
+  PrintingPlatform.instance = printer;
+  return printer;
+}
+
 (String, Map<String, dynamic>) _lastPost(_FakeApi api, String suffix) =>
     api.posts.lastWhere((p) => p.$1.endsWith(suffix));
 
@@ -356,6 +383,49 @@ void main() {
       expect(_lastPost(api, '/approve').$2, {'expected_version': 3});
     });
 
+    testWidgets('góp ý thùng hợp hơn: chỉ liệt kê thùng xếp vừa, gửi kèm mã thùng', (tester) async {
+      final comparison = Map<String, dynamic>.from(_parcel()['boxComparison'] as Map);
+      comparison['rows'] = [
+        ...(comparison['rows'] as List),
+        {'boxCode': 'BOX-L', 'boxName': 'Thùng lớn', 'kind': 'box', 'eligible': true, 'isChosen': false, 'rank': 2},
+        {'boxCode': 'MAILER-1', 'boxName': 'Túi niêm phong', 'kind': 'mailer', 'eligible': true, 'isChosen': false},
+      ];
+      final api = _FakeApi(
+          group: _group('pending_approval'), plan: _plan('ready', const {}, _parcel({'boxComparison': comparison})));
+      await _pump(tester, const PackingGroupScreen(groupId: _gid), api);
+
+      await _scrollTo(tester, find.text('Góp ý cho AI'));
+      await _tapVisible(tester, find.text('Góp ý cho AI'));
+      expect(find.text('Sai bước / sai thứ tự'), findsOneWidget);
+      await tester.tap(find.text('Có thùng hợp hơn'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextField, 'Nội dung góp ý'), 'Hai áo gập tư vừa BOX-L');
+      await tester.pumpAndSettle();
+      // Chưa chọn thùng thì chưa gửi được.
+      expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Gửi góp ý')).onPressed, isNull);
+
+      await tester.tap(find.text('Thùng bạn thấy hợp hơn'));
+      await tester.pumpAndSettle();
+      expect(find.text('MAILER-1 · Túi niêm phong'), findsNothing);
+      expect(find.text('BOX-M · Thùng carton cỡ vừa'), findsNothing);
+      await tester.tap(find.text('BOX-L · Thùng lớn').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Gửi góp ý'));
+      await tester.pumpAndSettle();
+      expect(_lastPost(api, '/parcels/1/guide/feedback').$2,
+          {'topic': 'box_choice', 'comment': 'Hai áo gập tư vừa BOX-L', 'suggested_box_code': 'BOX-L'});
+      expect(find.text('Gửi góp ý'), findsNothing);
+    });
+
+    testWidgets('kiện chưa có hướng dẫn chỉ góp ý được về thùng', (tester) async {
+      final api = _FakeApi(group: _group('pending_approval'), plan: _plan('ready', const {}, _parcel({'guide': null})));
+      await _pump(tester, const PackingGroupScreen(groupId: _gid), api);
+      await _scrollTo(tester, find.text('Góp ý cho AI'));
+      await _tapVisible(tester, find.text('Góp ý cho AI'));
+      expect(find.text('Sai bước / sai thứ tự'), findsNothing);
+      expect(find.text('Kế hoạch này chưa có bảng so sánh thùng — tính lại kế hoạch rồi góp ý.'), findsOneWidget);
+    });
+
     testWidgets('từ chối: lý do mặc định, hỏi lại rồi mới gửi', (tester) async {
       final api = _FakeApi(group: _group('pending_approval'), plan: _plan('ready'));
       await _pump(tester, const PackingGroupScreen(groupId: _gid), api);
@@ -416,7 +486,8 @@ void main() {
       expect(find.text('Món này thuộc kiện 2'), findsOneWidget);
     });
 
-    testWidgets('quét đủ thì cân rồi niêm phong, gửi cân và phiên bản', (tester) async {
+    testWidgets('quét đủ: in phiếu đơn hàng rồi mới cân và niêm phong', (tester) async {
+      final printer = _usePrinter();
       final api = _FakeApi(
           group: _group('approved_for_packing'),
           plan: _plan('packing', const {}, _parcel({'scannedCount': 2})));
@@ -431,11 +502,28 @@ void main() {
       await tester.pumpAndSettle();
       await tester.enterText(weight, '1,2');
       await tester.pumpAndSettle();
-      await _tapVisible(tester, find.widgetWithText(FilledButton, 'Niêm phong kiện 1'));
+      final seal = find.widgetWithText(FilledButton, 'Niêm phong kiện 1');
+      expect(tester.widget<FilledButton>(seal).onPressed, isNull);
+      expect(find.text('In phiếu đơn hàng trước khi niêm phong'), findsOneWidget);
+
+      // Hủy hộp in thì không ghi nhận đã in.
+      printer.printed = false;
+      await _tapVisible(tester, find.text('In phiếu đơn hàng'));
+      expect(api.posts.where((p) => p.$1.endsWith('/slips-printed')), isEmpty);
+
+      printer.printed = true;
+      api.plan = _plan('packing', const {}, _parcel({'scannedCount': 2, 'slipPrintedAt': '2026-12-10T08:00:00Z'}));
+      await _tapVisible(tester, find.text('In phiếu đơn hàng'));
+      expect(printer.names.last, 'phieu-don-hang-kien-1');
+      expect(_lastPost(api, '/slips-printed').$2, {'expected_version': 3, 'parcel_no': 1});
+      expect(find.text('In lại phiếu đơn hàng'), findsOneWidget);
+
+      await _tapVisible(tester, seal);
       expect(_lastPost(api, '/parcels/1/seal').$2, {'expected_version': 3, 'weight_kg': 1.2});
     });
 
-    testWidgets('đóng nhanh: bắt nhập cân, hỏi lại rồi gửi /pack', (tester) async {
+    testWidgets('đóng nhanh: bắt nhập cân, hỏi lại, in phiếu rồi gửi /pack', (tester) async {
+      final printer = _usePrinter();
       final api = _FakeApi(group: _group('approved_for_packing'), plan: _plan('approved'));
       await _pump(tester, const PackingGroupScreen(groupId: _gid), api);
 
@@ -453,12 +541,32 @@ void main() {
       await _tapVisible(tester, button);
       await tester.tap(find.widgetWithText(FilledButton, 'Đã đóng gói'));
       await tester.pumpAndSettle();
+      expect(printer.names, ['phieu-don-hang-kien-1']);
+      expect(_lastPost(api, '/slips-printed').$2, {'expected_version': 3});
       expect(_lastPost(api, '/pack').$2, {
         'expected_version': 3,
         'parcels': [
           {'parcel_no': 1, 'weight_kg': 1.25},
         ],
       });
+    });
+
+    testWidgets('đóng nhanh: hủy hộp in phiếu thì không gửi gì', (tester) async {
+      final printer = _usePrinter()..printed = false;
+      final api = _FakeApi(group: _group('approved_for_packing'), plan: _plan('approved'));
+      await _pump(tester, const PackingGroupScreen(groupId: _gid), api);
+
+      final weight = find.byType(TextFormField).first;
+      await tester.ensureVisible(weight);
+      await tester.pumpAndSettle();
+      await tester.enterText(weight, '1,25');
+      final button = find.widgetWithText(FilledButton, 'Xác nhận đã đóng gói');
+      await _scrollTo(tester, button);
+      await _tapVisible(tester, button);
+      await tester.tap(find.widgetWithText(FilledButton, 'Đã đóng gói'));
+      await tester.pumpAndSettle();
+      expect(printer.names, hasLength(1));
+      expect(api.posts, isEmpty);
     });
 
     testWidgets('bắt buộc quét thì ẩn đóng nhanh', (tester) async {

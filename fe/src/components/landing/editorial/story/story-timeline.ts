@@ -2,14 +2,15 @@ import gsap from 'gsap'
 import { ScrollTrigger } from 'gsap/ScrollTrigger'
 import { ITEMS, project, type P3 } from '../iso'
 import {
+  BIKE,
   DOOR,
   doorQuad,
   DRIVE,
   findItem,
   flapPoints,
   LANE,
+  ON_BIKE,
   ON_STEP,
-  ON_TRUCK,
   PICK_ORDER,
   shelfPosition,
   SHOTS,
@@ -43,6 +44,8 @@ export const CHAPTER_TIMES = [
   { start: 19.5, still: 20.2 },
   { start: 22, still: 22.3 }, // tờ nhãn trắng, nền của phần Tính năng
 ]
+/** Lúc thanh chương "Tới nơi" vừa đầy: thùng đã tới cửa, trước khi chuyển sang tờ nhãn. */
+export const ARRIVED_AT = 20.7
 /** Đoạn sau 22 là lúc phần Tính năng trượt lên trên tờ nhãn (xem .ed-on-label). */
 export const STORY_LENGTH = 24
 
@@ -80,26 +83,43 @@ export function createStory(
     { node: stage.querySelector('.s-door-knob')!, quad: [0.88, 0.94, 222, 250] },
   ]
 
-  const draw = (): void => {
-    const { clientWidth: w, clientHeight: h } = stage
+  // Đọc kích thước sân khấu trong draw() (mỗi khung hình) ép trình duyệt tính lại layout cả cảnh SVG:
+  // chỉ đo lúc mở trang và khi ScrollTrigger refresh (nó tự refresh khi đổi cỡ cửa sổ).
+  let w = 0
+  let h = 0
+  const measure = (): void => {
+    w = stage.clientWidth
+    h = stage.clientHeight
+  }
+  measure()
+
+  // Ghi lại thuộc tính không đổi vẫn làm trình duyệt vẽ lại cả SVG, nên bỏ qua khi giá trị như cũ.
+  const written = new WeakMap<Element, string>()
+  const write = (node: Element, name: string, value: string): void => {
+    if (written.get(node) === value) return
+    written.set(node, value)
+    node.setAttribute(name, value)
+  }
+
+  function draw(): void {
     const wide = w >= 1024
     const scale = wide
       ? Math.min((w * 0.56) / cam.w, (h * 0.82) / cam.h)
       : Math.min((w * 0.94) / cam.w, (h * 0.5) / cam.h)
     const cx = w * (wide ? 0.71 : 0.5)
     const cy = h * (wide ? 0.48 : 0.31)
-    camera.setAttribute('transform', `translate(${cx} ${cy}) scale(${scale}) translate(${-cam.x} ${-cam.y})`)
+    write(camera, 'transform', `translate(${cx} ${cy}) scale(${scale}) translate(${-cam.x} ${-cam.y})`)
     for (const { side, nodes } of flaps) {
       const points = flapPoints(side, pose[side])
-      nodes.forEach((node) => node.setAttribute('points', points))
+      nodes.forEach((node) => write(node, 'points', points))
     }
-    tape.setAttribute('points', tapePoints(pose.tape))
-    for (const { node, quad } of door) node.setAttribute('points', doorQuad(pose.door, ...quad))
+    write(tape, 'points', tapePoints(pose.tape))
+    for (const { node, quad } of door) write(node, 'points', doorQuad(pose.door, ...quad))
   }
 
   /* ——— Trạng thái lúc mở trang ——— */
   // autoAlpha ẩn hẳn cảnh chưa tới, trình duyệt khỏi phải vẽ.
-  gsap.set($('.s-rack, .s-phone, .s-truck, .s-street, .s-house, .s-station, .s-floor'), { autoAlpha: 0 })
+  gsap.set($('.s-rack, .s-phone, .s-bike, .s-street, .s-house, .s-station, .s-floor'), { autoAlpha: 0 })
   gsap.set($('.s-slip-a, .s-slip-b, .s-board'), { opacity: 0 })
   gsap.set($('.s-page-b'), { x: 134 })
   gsap.set($('.s-slip-a'), move([-640, -90, 0]))
@@ -220,6 +240,8 @@ export function createStory(
   tl.set($('.s-flaps-closing'), { opacity: 1 }, 12.6)
   tl.to(pose, { left: 0, right: 0, duration: 0.5 }, 12.85)
   tl.to(pose, { back: 0, front: 0, duration: 0.5 }, 13.2)
+  // Nắp đã đóng kín: các món bị che hết nhưng vẫn tốn GPU vẽ lại mỗi khung (gần nửa thời gian khung), nên ẩn hẳn.
+  tl.set($(ITEMS.map((item) => `.s-item-${item.id}`).join(',')), { visibility: 'hidden' }, 13.7)
   tl.to(pose, { tape: 2, duration: 0.5 }, 13.75)
   tl.fromTo(
     $('.s-label'),
@@ -230,23 +252,23 @@ export function createStory(
 
   tl.to($('.s-weight-ok'), { opacity: 1, duration: 0.1 }, 14.45)
 
-  /* ——— 6. Lên xe, trời sáng dần ——— */
+  /* ——— 6. Buộc lên baga xe máy, trời sáng dần ——— */
   sky(NIGHT, '#ffffff', 14.7, 0.4)
   look(SHOTS.loading, 14.7, 0.8)
-  tl.to($('.s-truck, .s-street'), { autoAlpha: 1, duration: 0.35 }, 14.8)
+  tl.to($('.s-bike, .s-street'), { autoAlpha: 1, duration: 0.35 }, 14.8)
   tl.to($('.s-station, .s-floor'), { autoAlpha: 0, duration: 0.3 }, 14.8)
   tl.to($('.s-carton-shadow'), { opacity: 1, duration: 0.3 }, 14.8)
   tl.to($('.s-carton-shadow'), { opacity: 0, duration: 0.3 }, 15.4)
   say(6, 15, 16.5)
   const carton = $('.s-carton')
   tl.to(carton, { ...move([0, 0, 170]), duration: 0.3, ease: 'power2.out' }, 15.4)
-  tl.to(carton, { ...move(add(ON_TRUCK, [0, 0, 92])), duration: 0.4 }, 15.65)
-  tl.to(carton, { ...move(ON_TRUCK), duration: 0.2, ease: 'power2.in' }, 16.05)
+  tl.to(carton, { ...move(add(ON_BIKE, [0, 0, 92])), duration: 0.4 }, 15.65)
+  tl.to(carton, { ...move(ON_BIKE), duration: 0.2, ease: 'power2.in' }, 16.05)
 
   const driving = { duration: 2.1, ease: 'power2.inOut' }
-  tl.to($('.s-truck'), { ...move([DRIVE, 0, 0]), ...driving }, 16.4)
-  tl.to(carton, { ...move(add(ON_TRUCK, [DRIVE, 0, 0])), ...driving }, 16.4)
-  tl.to($('.s-wheel'), { rotation: (DRIVE / 40) * (180 / Math.PI), svgOrigin: '0 0', ...driving }, 16.4)
+  tl.to($('.s-bike'), { ...move([DRIVE, 0, 0]), ...driving }, 16.4)
+  tl.to(carton, { ...move(add(ON_BIKE, [DRIVE, 0, 0])), ...driving }, 16.4)
+  tl.to($('.s-wheel'), { rotation: (DRIVE / BIKE.wheel) * (180 / Math.PI), svgOrigin: '0 0', ...driving }, 16.4)
   tl.to($('.s-bob'), { y: -3, duration: 0.09, ease: 'sine.inOut', repeat: 19, yoyo: true }, 16.6)
   look(SHOTS.arriving, 16.4, driving.duration)
   tl.to($('.s-night'), { opacity: 0, duration: 0.8, ease: 'none' }, 17)
@@ -261,9 +283,9 @@ export function createStory(
 
   /* ——— 7. Tới cửa nhà ——— */
   look(SHOTS.home, 18.5, 0.8)
-  tl.to(carton, { ...move(add(ON_TRUCK, [DRIVE, 0, 130])), duration: 0.25, ease: 'power2.out' }, 18.5)
-  tl.to($('.s-truck'), { ...move([DRIVE + 1900, 0, 0]), duration: 0.9, ease: 'power2.in' }, 18.6)
-  tl.to($('.s-truck'), { autoAlpha: 0, duration: 0.2 }, 19.3)
+  tl.to(carton, { ...move(add(ON_BIKE, [DRIVE, 0, 130])), duration: 0.25, ease: 'power2.out' }, 18.5)
+  tl.to($('.s-bike'), { ...move([DRIVE + 1900, 0, 0]), duration: 0.9, ease: 'power2.in' }, 18.6)
+  tl.to($('.s-bike'), { autoAlpha: 0, duration: 0.2 }, 19.3)
   tl.set($('.s-carton-shadow'), move(ON_STEP), 18.9)
   tl.to($('.s-carton-shadow'), { opacity: 1, duration: 0.25, ease: 'power2.in' }, 19.45)
   tl.to(carton, { ...move(add(ON_STEP, [0, 0, 120])), duration: 0.45 }, 19)
@@ -284,7 +306,7 @@ export function createStory(
   /* ——— Thanh chương đầy dần theo từng chặng ——— */
   $('.st-fill').forEach((bar, i) => {
     const from = CHAPTER_TIMES[i + 1]!.start - 0.35
-    const until = i === 6 ? 20.7 : CHAPTER_TIMES[i + 2]!.start - 0.35
+    const until = i === 6 ? ARRIVED_AT : CHAPTER_TIMES[i + 2]!.start - 0.35
     tl.fromTo(bar, { scaleX: 0 }, { scaleX: 1, duration: until - from, ease: 'none' }, from)
   })
 
@@ -298,6 +320,7 @@ export function createStory(
     onUpdate: (self) => follow(self.progress),
     onRefresh: (self) => {
       follow(self.progress)
+      measure()
       draw()
     },
   })

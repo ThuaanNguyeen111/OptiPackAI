@@ -65,7 +65,7 @@ describe('OrderGroupsService — luồng lấy hàng', () => {
   };
   let connection: { startSession: jest.Mock };
   let inventoryMovementModel: { create: jest.Mock };
-  let stockReservation: Record<'reconcile' | 'consume' | 'unconsume' | 'assertNotReservedByOthers' | 'releaseGroup' | 'setGroupWarehouse', jest.Mock>;
+  let stockReservation: Record<'reconcile' | 'consume' | 'unconsume' | 'assertNotReservedByOthers' | 'releaseGroup', jest.Mock>;
 
   function mockGroup(overrides: Record<string, unknown> = {}): void {
     orderGroupModel.findById.mockResolvedValue({
@@ -144,7 +144,6 @@ describe('OrderGroupsService — luồng lấy hàng', () => {
       unconsume: jest.fn().mockResolvedValue(undefined),
       assertNotReservedByOthers: jest.fn().mockResolvedValue(undefined),
       releaseGroup: jest.fn().mockResolvedValue(0),
-      setGroupWarehouse: jest.fn().mockResolvedValue(undefined),
     };
 
     service = new OrderGroupsService(
@@ -309,7 +308,7 @@ describe('OrderGroupsService — luồng lấy hàng', () => {
       connection as never,
       inventoryMovementModel as never,
       { find: jest.fn().mockReturnValue({ select: jest.fn().mockReturnValue({ lean: jest.fn().mockResolvedValue([]) }) }) } as never,
-      { reconcile: jest.fn().mockResolvedValue([]), consume: jest.fn().mockResolvedValue(undefined), assertNotReservedByOthers: jest.fn().mockResolvedValue(undefined), releaseGroup: jest.fn().mockResolvedValue(0), setGroupWarehouse: jest.fn().mockResolvedValue(undefined) } as never,
+      { reconcile: jest.fn().mockResolvedValue([]), consume: jest.fn().mockResolvedValue(undefined), assertNotReservedByOthers: jest.fn().mockResolvedValue(undefined), releaseGroup: jest.fn().mockResolvedValue(0) } as never,
       {} as never,
       lotModel as never,
     );
@@ -377,11 +376,40 @@ describe('OrderGroupsService — luồng lấy hàng', () => {
       1,
       'barcode',
       'evt-1',
+      undefined,
+      'system',
+      0,
     );
 
     expect(result).toEqual({ sku: 'AO', decrementedBy: 1, remainingStock: 5 });
     expect(orderGroupModel.findById).not.toHaveBeenCalled();
     expect(skuBinAssignmentModel.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('quét gửi lại từ lượt cũ không ghi vào lượt mới', async () => {
+    mockGroup({ pick_round: 1 });
+
+    await expect(
+      pickingFor(service).pickItem(groupId, warehouseId, 'AO', 1, 'barcode', 'evt-2', undefined, 'system', 0),
+    ).rejects.toMatchObject({ errorCode: ORD_GROUP_ERROR_CODES.STATE_CONFLICT });
+    expect(connection.startSession).not.toHaveBeenCalled();
+    expect(pickEventModel.create).not.toHaveBeenCalled();
+  });
+
+  it('lượt lấy đổi trong lúc chọn kho thì không gán kho hoặc giữ chỗ cho lượt mới', async () => {
+    mockGroup({ pick_round: 1 });
+    mockOrderedItems([{ sku: 'AO', quantity: 1 }]);
+    orderGroupModel.updateOne.mockResolvedValueOnce({ matchedCount: 0 });
+
+    await expect(
+      pickingFor(service).pickItem(groupId, warehouseId, 'AO', 1, 'barcode', 'evt-3', undefined, 'system', 1),
+    ).rejects.toMatchObject({ errorCode: ORD_GROUP_ERROR_CODES.STATE_CONFLICT });
+    expect(orderGroupModel.updateOne).toHaveBeenCalledWith(
+      expect.objectContaining({ pick_round: 1, warehouse_id: null }),
+      { $set: { warehouse_id: new Types.ObjectId(warehouseId) } },
+    );
+    expect(stockReservation.reconcile).not.toHaveBeenCalled();
+    expect(connection.startSession).not.toHaveBeenCalled();
   });
 
   it('confirmPicked khi còn thiếu -> ORD_GROUP_PICK_INCOMPLETE kèm danh sách thiếu', async () => {

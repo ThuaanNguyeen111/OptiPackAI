@@ -67,6 +67,8 @@ import {
   ReconcileTab,
 } from './admin-warehouse/CatalogPanels'
 import { ProductModelsTab } from './admin-warehouse/ProductModelsTab'
+import { WarehouseLocationFields, type WarehouseLocation } from '../components/warehouse/WarehouseLocationFields'
+import { nextWarehouseCode } from '../api/warehouse.api'
 import { cn } from '../lib/cn'
 import { useConfirm } from '../components/ui/use-confirm'
 import { formatApiError, getApiErrorCode, getApiErrorDetailList } from '../lib/api'
@@ -82,12 +84,10 @@ import { Spinner, LoadingSkeleton } from '../components/ui/Spinner'
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs'
 import { useToast } from '../components/ui/toast-context'
 import type {
-  AdjustStockInput,
   BinLocationRecord,
   BinOccupancy,
   CategoryRecord,
   InventoryMovementRecord,
-  StockAdjustReason,
   UnassignedSku,
   WarehousePickingListItem,
   WarehouseZoneRecord,
@@ -117,7 +117,7 @@ function purgeDoneMessage(
 
 const formCardClass = 'rounded-lg border border-line bg-surface-alt p-3'
 
-type StockActionId = 'receive' | 'count' | 'move' | 'retarget' | 'min' | 'ledger'
+type StockActionId = 'receive' | 'move' | 'retarget' | 'min' | 'ledger'
 
 function reportPlacementBlock(
   err: unknown,
@@ -471,35 +471,52 @@ function WarehouseHeader({
   const [editing, setEditing] = useState(false)
   const [editName, setEditName] = useState('')
   const [editAddress, setEditAddress] = useState('')
+  const [editLocation, setEditLocation] = useState<WarehouseLocation>({ provinceCode: '', districtCode: '' })
   const warehouse = api.selectedWarehouse
   if (!warehouse) return null
+  const locationChanged =
+    editLocation.provinceCode !== (warehouse.provinceCode ?? '') ||
+    editLocation.districtCode !== (warehouse.districtCode ?? '')
+  // Kho cũ chưa có tỉnh: để trống cả hai thì chỉ sửa tên và địa chỉ; đã chọn tỉnh thì phải chọn cả quận.
+  const locationIncomplete = Boolean(editLocation.provinceCode) !== Boolean(editLocation.districtCode)
+  const editReady = editName.trim().length >= 2 && editAddress.trim().length >= 5 && !locationIncomplete
 
   return (
     <div className="border-b border-line px-4 py-3">
       {editing ? (
         <form
-          className="flex flex-wrap items-center gap-2"
+          className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4 lg:items-end"
           onSubmit={(e) => {
             e.preventDefault()
+            if (!editReady) return
             void api
               .updateWarehouse({
                 warehouse_name: editName.trim(),
                 address: editAddress.trim(),
+                ...(locationChanged && editLocation.provinceCode
+                  ? { province_code: editLocation.provinceCode, district_code: editLocation.districtCode }
+                  : {}),
               })
               .then(() => setEditing(false))
+              .catch(() => undefined)
           }}
         >
           <Input
-            wrapperClassName='sm:w-56' className='sm:w-56'
+            label={vi ? 'Tên kho' : 'Warehouse name'}
+            maxLength={120}
             value={editName}
             onChange={(e) => setEditName(e.target.value)}
           />
+          <WarehouseLocationFields vi={vi} value={editLocation} onChange={setEditLocation} />
           <Input
-            wrapperClassName='sm:flex-1' className='sm:flex-1'
+            label={vi ? 'Số nhà, đường, phường' : 'Street address'}
+            placeholder={vi ? 'VD: 123 Nguyễn Thị Thập, Phường Tân Phú' : 'e.g. 123 Nguyen Thi Thap St'}
+            maxLength={255}
             value={editAddress}
             onChange={(e) => setEditAddress(e.target.value)}
           />
-          <Button type="submit" disabled={api.mutating}>
+          <div className="flex gap-2 sm:col-span-2 lg:col-span-4">
+          <Button type="submit" disabled={api.mutating || !editReady}>
             {vi ? 'Lưu' : 'Save'}
           </Button>
           <Button
@@ -509,6 +526,7 @@ function WarehouseHeader({
           >
             {vi ? 'Huỷ' : 'Cancel'}
           </Button>
+          </div>
         </form>
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -539,7 +557,11 @@ function WarehouseHeader({
               variant="secondary" size="sm"
               onClick={() => {
                 setEditName(warehouse.warehouseName)
-                setEditAddress(warehouse.address)
+                setEditAddress(warehouse.streetAddress ?? warehouse.address)
+                setEditLocation({
+                  provinceCode: warehouse.provinceCode ?? '',
+                  districtCode: warehouse.districtCode ?? '',
+                })
                 setEditing(true)
               }}
             >
@@ -612,22 +634,54 @@ function WarehouseListPanel({
   onCreated: (created: WarehouseRecord) => void
 }) {
   const [open, setOpen] = useState(false)
-  const [code, setCode] = useState('')
   const [name, setName] = useState('')
+  const [location, setLocation] = useState<WarehouseLocation>({ provinceCode: '', districtCode: '' })
+  const [code, setCode] = useState('')
+  const [codeNotice, setCodeNotice] = useState('')
   const [address, setAddress] = useState('')
+  const ready =
+    name.trim().length >= 2 && Boolean(location.provinceCode && location.districtCode) && address.trim().length >= 5
+
+  async function previewCode(provinceCode: string): Promise<string> {
+    setCode('')
+    if (!provinceCode) return ''
+    try {
+      const next = await nextWarehouseCode(provinceCode)
+      setCode(next)
+      return next
+    } catch {
+      return ''
+    }
+  }
 
   async function submit() {
-    if (!code.trim() || !name.trim() || !address.trim()) return
-    const created = await api.createWarehouse({
-      warehouse_code: code.trim(),
-      warehouse_name: name.trim(),
-      address: address.trim(),
-    })
-    setCode('')
-    setName('')
-    setAddress('')
-    setOpen(false)
-    onCreated(created)
+    if (!ready) return
+    try {
+      const created = await api.createWarehouse({
+        ...(code ? { warehouse_code: code } : {}),
+        warehouse_name: name.trim(),
+        province_code: location.provinceCode,
+        district_code: location.districtCode,
+        address: address.trim(),
+      })
+      setName('')
+      setLocation({ provinceCode: '', districtCode: '' })
+      setCode('')
+      setCodeNotice('')
+      setAddress('')
+      setOpen(false)
+      onCreated(created)
+    } catch (err: unknown) {
+      if (getApiErrorCode(err) !== 'WH_WAREHOUSE_CODE_IN_USE') return
+      const next = await previewCode(location.provinceCode)
+      setCodeNotice(
+        next
+          ? vi
+            ? `Mã ${code} vừa được kho khác lấy. Mã mới là ${next}, bấm Lưu kho lần nữa.`
+            : `${code} was just taken. The new code is ${next}; save again.`
+          : '',
+      )
+    }
   }
 
   return (
@@ -648,24 +702,40 @@ function WarehouseListPanel({
           }}
         >
           <Input
-            placeholder={vi ? 'Mã kho (WH-HCM-01)' : 'Code (WH-HCM-01)'}
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-          />
-          <Input
-            placeholder={vi ? 'Tên kho' : 'Warehouse name'}
+            label={vi ? 'Tên kho' : 'Warehouse name'}
+            placeholder={vi ? 'VD: Kho Quận 7' : 'e.g. District 7 warehouse'}
+            maxLength={120}
             value={name}
             onChange={(e) => setName(e.target.value)}
           />
+          <WarehouseLocationFields
+            vi={vi}
+            value={location}
+            onChange={(next) => {
+              setCodeNotice('')
+              if (next.provinceCode !== location.provinceCode) void previewCode(next.provinceCode)
+              setLocation(next)
+            }}
+          />
           <Input
-            placeholder={vi ? 'Địa chỉ' : 'Address'}
+            label={vi ? 'Mã kho' : 'Warehouse code'}
+            placeholder={vi ? 'Cấp theo tỉnh đã chọn' : 'Assigned from the province'}
+            hint={vi ? 'Hệ thống tự cấp, không sửa được sau khi tạo.' : 'Assigned automatically; cannot change later.'}
+            value={code}
+            readOnly
+          />
+          {codeNotice ? <Alert tone="warning">{codeNotice}</Alert> : null}
+          <Input
+            label={vi ? 'Số nhà, đường, phường' : 'Street address'}
+            placeholder={vi ? 'VD: 123 Nguyễn Thị Thập, Phường Tân Phú' : 'e.g. 123 Nguyen Thi Thap St'}
+            maxLength={255}
             value={address}
             onChange={(e) => setAddress(e.target.value)}
           />
           <Button
             type="submit"
             className="w-full"
-            disabled={!code.trim() || !name.trim() || !address.trim()}
+            disabled={!ready}
             loading={api.mutating}
           >
             {vi ? 'Lưu kho' : 'Save warehouse'}
@@ -717,7 +787,12 @@ function WarehouseListPanel({
   )
 }
 
+/** BE: mỗi khu tối đa 5 dãy (D1–D5), mỗi bên dãy tối đa 5 kệ. */
+const RACK_AISLES = ['D1', 'D2', 'D3', 'D4', 'D5']
+const RACK_BAYS = [1, 2, 3, 4, 5]
+
 const ZONE_PAGE_SIZE = 5
+const ZONE_PAGE_SIZES = [5, 10, 20]
 const BIN_PAGE_SIZE = 5
 const STOCK_PAGE_SIZE = 10
 
@@ -757,6 +832,7 @@ function ZonesTab({
   >([])
 
   const [zonePage, setZonePage] = useState(1)
+  const [zonePageSize, setZonePageSize] = useState(ZONE_PAGE_SIZE)
   const allRows = useMemo(() => {
     const list = [...api.zones]
     const pending = [...ghosts].sort((a, b) => b.index - a.index)
@@ -766,7 +842,7 @@ function ZonesTab({
     }
     return list
   }, [api.zones, ghosts])
-  const zonePaged = pageSlice(allRows, zonePage, ZONE_PAGE_SIZE)
+  const zonePaged = pageSlice(allRows, zonePage, zonePageSize)
   const rows = zonePaged.rows
 
   function rememberOff(zone: WarehouseZoneRecord, index: number) {
@@ -832,8 +908,9 @@ function ZonesTab({
           onChange={(e) => setCode(e.target.value.toUpperCase())}
         />
         <Input
-          placeholder={vi ? 'Tên khu' : 'Zone name'}
+          placeholder={vi ? 'Tên khu (2–60 ký tự)' : 'Zone name (2–60 chars)'}
           value={name}
+          maxLength={60}
           onChange={(e) => setName(e.target.value)}
         />
         <Input
@@ -850,7 +927,7 @@ function ZonesTab({
         />
         <Button
           type="submit"
-          disabled={api.mutating || !code.trim() || !name.trim()}
+          disabled={api.mutating || !code.trim() || name.trim().length < 2}
         >
           {vi ? 'Tạo khu' : 'Create zone'}
         </Button>
@@ -912,6 +989,7 @@ function ZonesTab({
                     <Input
                       controlSize="sm"
                       value={editName}
+                      maxLength={60}
                       onClick={(e) => e.stopPropagation()}
                       onChange={(e) => setEditName(e.target.value)}
                     />
@@ -936,6 +1014,7 @@ function ZonesTab({
                     <Input
                       controlSize="sm"
                       value={editDescription}
+                      maxLength={500}
                       onClick={(e) => e.stopPropagation()}
                       onChange={(e) => setEditDescription(e.target.value)}
                     />
@@ -1057,7 +1136,7 @@ function ZonesTab({
           </TableBody>
         </Table>
       )}
-      {allRows.length > ZONE_PAGE_SIZE ? (
+      {allRows.length > 0 ? (
         <Pagination
           rangeStart={zonePaged.start + 1}
           rangeEnd={zonePaged.end}
@@ -1065,6 +1144,12 @@ function ZonesTab({
           page={zonePaged.current}
           totalPages={zonePaged.totalPages}
           onPageChange={setZonePage}
+          pageSize={zonePageSize}
+          pageSizes={ZONE_PAGE_SIZES}
+          onPageSizeChange={(size) => {
+            setZonePageSize(size)
+            setZonePage(1)
+          }}
           locale={vi ? 'vi' : 'en'}
         />
       ) : null}
@@ -1734,11 +1819,11 @@ function BinsTab({
         </p>
 
         <div className="grid gap-2 sm:grid-cols-[90px_130px_90px_minmax(0,1fr)]">
-        <Input
-label={vi ? 'Dãy' : 'Aisle'}
-              placeholder="D1"
-              value={rackAisle}
-              onChange={(e) => setRackAisle(e.target.value.toUpperCase())}
+        <Select
+            label={vi ? 'Dãy' : 'Aisle'}
+            value={rackAisle}
+            onChange={setRackAisle}
+            options={RACK_AISLES.map((aisle) => ({ value: aisle, label: aisle }))}
           />
         <Select
             label={vi ? 'Bên' : 'Side'}
@@ -1749,12 +1834,12 @@ label={vi ? 'Dãy' : 'Aisle'}
               { value: 'P', label: vi ? 'Phải (P)' : 'Right (P)' },
             ]}
           />
-        <Input
-label={vi ? 'Số kệ' : 'Bay'}
-            type="number"
-            min={1}
-              value={rackBay}
-              onChange={(e) => setRackBay(Number(e.target.value))}
+        <Select
+            label={vi ? 'Số kệ' : 'Bay'}
+            hint={vi ? 'Mỗi bên dãy tối đa 5 kệ.' : 'Up to 5 racks per side.'}
+            value={String(rackBay)}
+            onChange={(value) => setRackBay(Number(value))}
+            options={RACK_BAYS.map((bay) => ({ value: String(bay), label: String(bay) }))}
           />
         <div className="space-y-1">
             <span className="block text-sm font-medium text-ink">{vi ? 'Loại hàng' : 'Product type'}</span>
@@ -1904,8 +1989,8 @@ label={vi ? 'Sức chứa mỗi ô' : 'Capacity per cell'}
           type="submit"
             disabled={
               api.mutating ||
-              !/^D([1-9][0-9]?)$/.test(rackAisle) ||
-              rackBay < 1 ||
+              !RACK_AISLES.includes(rackAisle) ||
+              !RACK_BAYS.includes(rackBay) ||
               rackCells < 1 ||
               rackCells > 9 ||
               !tiersReady
@@ -2624,13 +2709,6 @@ function stockActionMeta(vi: boolean): Array<{
         : 'Receive without a supplier slip — Admin only, choose a reason. Supplier deliveries go through "New receipt" on the Stock page.',
     },
     {
-      id: 'count',
-      label: vi ? 'Kiểm kê' : 'Count',
-      hint: vi
-        ? 'Ghi số đếm được trên kệ. Chênh lệch hiện bên cạnh.'
-        : 'Save the counted quantity. The difference is shown beside it.',
-    },
-    {
       id: 'move',
       label: vi ? 'Chuyển ô' : 'Move',
       hint: vi
@@ -2794,9 +2872,6 @@ function StockTab({
   const [receivedAtById, setReceivedAtById] = useState<Record<string, string>>({})
   const [lotCodeById, setLotCodeById] = useState<Record<string, string>>({})
   const [noPhotoReasonById, setNoPhotoReasonById] = useState<Record<string, ReasonValue>>({})
-  const [countedById, setCountedById] = useState<Record<string, number>>({})
-  const [reasonById, setReasonById] = useState<Record<string, StockAdjustReason>>({})
-  const [noteById, setNoteById] = useState<Record<string, string>>({})
   const [transferBinById, setTransferBinById] = useState<Record<string, string>>({})
   const [transferQtyById, setTransferQtyById] = useState<Record<string, number>>({})
   const [moveBinById, setMoveBinById] = useState<Record<string, string>>({})
@@ -2905,27 +2980,6 @@ function StockTab({
     }
   }
 
-  async function saveCount(assignmentId: string, input: AdjustStockInput) {
-    try {
-      await api.adjustStock(assignmentId, input)
-    } catch (err: unknown) {
-      if (reportPlacementBlock(err, vi, api.setError)) return
-      if (input.force || getApiErrorCode(err) !== 'WH_BIN_OVER_CAPACITY') return
-      api.setError(null)
-      const ok = await confirm({
-        title: vi ? 'Ô vượt sức chứa' : 'Bin over capacity',
-        message: overCapacityQuestion(
-          err,
-          vi,
-          vi ? `Vẫn lưu số đếm ${input.counted_quantity}?` : `Save the count of ${input.counted_quantity}?`,
-        ),
-        confirmLabel: vi ? 'Vẫn lưu' : 'Save anyway',
-        cancelLabel: vi ? 'Hủy' : 'Cancel',
-      })
-      if (ok) await saveCount(assignmentId, { ...input, force: true })
-    }
-  }
-
   if (api.assignments.length === 0) {
     return (
       <EmptyHint
@@ -3007,8 +3061,6 @@ function StockTab({
               const action: StockActionId = actions.some((item) => item.id === rawAction) ? rawAction : 'receive'
               const active = actions.find((item) => item.id === action)
               const addQty = qtyById[row.id] ?? 1
-              const counted = countedById[row.id] ?? row.quantityOnHand
-              const delta = counted - row.quantityOnHand
               const destinations = api.allBins.filter(
                 (bin) => bin.id !== row.binLocationId && bin.isActive,
               )
@@ -3201,76 +3253,6 @@ function StockTab({
                               row={row}
                               max={minMax}
                             />
-                          ) : null}
-
-                          {action === 'count' ? (
-                            <div className="space-y-3">
-                              <div className="grid items-end gap-3 sm:grid-cols-[8rem_10rem_minmax(0,1fr)]">
-                                <Input
-                                  type="number"
-                                  min={0}
-                                  max={10000}
-                                  label={vi ? 'Số đếm' : 'Counted'}
-                                  value={counted}
-                                  onChange={(e) =>
-                                    setCountedById((prev) => ({
-                                      ...prev,
-                                      [row.id]: Number(e.target.value),
-                                    }))
-                                  }
-                                />
-                                <Select
-                                  label={vi ? 'Lý do' : 'Reason'}
-                                  value={reasonById[row.id] ?? 'count_correction'}
-                                  onChange={(value) =>
-                                    setReasonById((prev) => ({
-                                      ...prev,
-                                      [row.id]: value as StockAdjustReason,
-                                    }))
-                                  }
-                                  options={[
-                                    { value: 'count_correction', label: vi ? 'Đếm lại' : 'Recount' },
-                                    { value: 'damaged', label: vi ? 'Hư' : 'Damaged' },
-                                    { value: 'lost', label: vi ? 'Mất' : 'Lost' },
-                                    { value: 'found', label: vi ? 'Tìm thấy' : 'Found' },
-                                    { value: 'other', label: vi ? 'Khác' : 'Other' },
-                                  ]}
-                                />
-                                <Input
-                                  label={vi ? 'Ghi chú' : 'Note'}
-                                  placeholder={vi ? 'Ghi chú kiểm kê (tuỳ chọn)' : 'Optional note'}
-                                  value={noteById[row.id] ?? ''}
-                                  onChange={(e) =>
-                                    setNoteById((prev) => ({ ...prev, [row.id]: e.target.value }))
-                                  }
-                                />
-                              </div>
-                              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
-                                <p className="text-xs text-ink-muted tabular-nums">
-                                  {vi ? 'Chênh lệch' : 'Difference'}:{' '}
-                                  <strong className="text-ink">
-                                    {delta > 0 ? '+' : ''}
-                                    {Number.isFinite(delta) ? delta : 0}
-                                  </strong>
-                                  {' · '}
-                                  {vi ? 'Sức chứa ô' : 'Bin capacity'}:{' '}
-                                  {api.allBins.find((bin) => bin.id === row.binLocationId)?.capacity ?? '—'}
-                                </p>
-                                <Button
-                                  variant="secondary"
-                                  disabled={api.mutating}
-                                  onClick={() =>
-                                    void saveCount(row.id, {
-                                      counted_quantity: countedById[row.id] ?? row.quantityOnHand,
-                                      reason_code: reasonById[row.id] ?? 'count_correction',
-                                      note: noteById[row.id]?.trim() || undefined,
-                                    })
-                                  }
-                                >
-                                  {vi ? 'Lưu kiểm kê' : 'Save count'}
-                                </Button>
-                              </div>
-                            </div>
                           ) : null}
 
                           {action === 'move' ? (

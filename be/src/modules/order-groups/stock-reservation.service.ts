@@ -188,10 +188,6 @@ export class StockReservationService {
    * 21/10/2026 — Đổi kho lấy hàng của nhóm đơn (nhân viên lấy ở kho khác kho hệ thống chọn).
    * Chỉ khi lượt hiện tại CHƯA quét món nào (caller kiểm tra); giữ chỗ tính lại ở caller.
    */
-  async setGroupWarehouse(groupId: Types.ObjectId, warehouseId: Types.ObjectId): Promise<void> {
-    await this.groupModel.updateOne({ _id: groupId }, { $set: { warehouse_id: warehouseId } });
-  }
-
   /**
    * AOFP-327 (Q2: nhóm giữ trước được giữ trước) — gọi TRONG transaction pick-item, trước khi trừ tồn:
    * số quét không được vượt "phần mình đang giữ + tồn chưa ai giữ" trong kho. Chạm document tổng

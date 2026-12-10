@@ -159,10 +159,6 @@ export default function AdminPage() {
             query={query}
             roleFilter={api.roleFilter}
             onRoleFilterChange={api.setRoleFilter}
-            page={api.page}
-            total={api.total}
-            limit={api.limit}
-            onPageChange={api.setPage}
             usersLoading={api.usersLoading}
             creating={creating}
             onCreatingChange={setCreating}

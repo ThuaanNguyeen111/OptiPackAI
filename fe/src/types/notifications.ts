@@ -36,6 +36,10 @@ export const NOTIFICATION_TYPES = [
   'replenishment_needed',
   'stock_count_increased',
   'receipt_review_summary',
+  'receipt_ai_unverified',
+  'receipt_retake_requested',
+  'receipt_photo_resubmitted',
+  'receipt_cancelled',
 ] as const
 
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number]
@@ -122,6 +126,10 @@ export const NOTIFICATION_TYPE_LABELS: Record<
   replenishment_needed: { vi: 'Ô lấy hàng cần bổ sung', en: 'Pick bins need refilling' },
   stock_count_increased: { vi: 'Kiểm kê làm tồn tăng', en: 'Stock count increased' },
   receipt_review_summary: { vi: 'Phiếu nhập nên xem lại', en: 'Receipts to review' },
+  receipt_ai_unverified: { vi: 'Phiếu nhập chưa xác minh ảnh', en: 'Receipt photo unverified' },
+  receipt_retake_requested: { vi: 'Cần chụp lại ảnh phiếu', en: 'Slip photo retake requested' },
+  receipt_photo_resubmitted: { vi: 'Phiếu nhập đã có ảnh mới', en: 'New slip photo sent' },
+  receipt_cancelled: { vi: 'Phiếu nhập đã huỷ', en: 'Receipt cancelled' },
 }
 
 export function mapNotificationRaw(raw: NotificationApiRaw): AppNotification | null {

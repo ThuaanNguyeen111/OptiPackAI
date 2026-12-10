@@ -1,31 +1,43 @@
 import { useEffect, useState } from 'react'
-import { ArrowRightLeft } from 'lucide-react'
-import { listReplenishmentSuggestions } from '../../api/warehouse.api'
+import { ArrowUpFromLine } from 'lucide-react'
+import { confirmReplenishment, listReplenishmentSuggestions } from '../../api/warehouse.api'
+import { usePagedTable } from '../../hooks/useLocalQueuePagination'
 import { formatApiError } from '../../lib/api'
-import type { ReplenishmentSuggestion } from '../../types/warehouse-admin'
+import type { ReplenishmentResult, ReplenishmentSuggestion } from '../../types/warehouse-admin'
 import { Alert } from '../ui/Alert'
 import { Badge } from '../ui/Badge'
 import { Button } from '../ui/Button'
+import { Pagination } from '../ui/Pagination'
 import { LoadingSkeleton } from '../ui/Spinner'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/Table'
 
-/** Ô lấy hàng đã xuống mức tối thiểu và hàng ở khu dự trữ chuyển sang được. */
+const EMPTY_ROWS: ReplenishmentSuggestion[] = []
+
+function doneMessage(result: ReplenishmentResult, vi: boolean): string {
+  const from = result.transfers.map((item) => `${item.fromBinCode} (${item.quantity})`).join(', ')
+  return vi
+    ? `Đã chuyển ${result.moved} cái từ ${from} lên ${result.binCode}. Ô giờ có ${result.quantityOnHand}.`
+    : `Moved ${result.moved} from ${from} to ${result.binCode}. The bin now holds ${result.quantityOnHand}.`
+}
+
+/** Ô lấy hàng dưới mức tối thiểu hoặc thiếu cho đơn; bấm Bổ sung là BE chuyển từ khu dự trữ lên. */
 export function ReplenishmentPanel({
   vi,
   warehouseId,
   canMove,
   canConfigure,
-  onMove,
+  onDone,
 }: {
   vi: boolean
   warehouseId: string
   canMove: boolean
   /** Có trang Cấu hình kho để tự đặt mức tối thiểu. */
   canConfigure: boolean
-  onMove: (sourceAssignmentId: string, toBinLocationId: string, quantity: number) => void
+  onDone: (message: string) => void
 }) {
   const [rows, setRows] = useState<ReplenishmentSuggestion[] | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [busyId, setBusyId] = useState('')
   const t = (a: string, b: string) => (vi ? a : b)
 
   useEffect(() => {
@@ -42,83 +54,135 @@ export function ReplenishmentPanel({
     }
   }, [warehouseId])
 
-  if (error) return <Alert tone="danger">{error}</Alert>
-  if (rows === null) return <LoadingSkeleton label={t('Đang tải…', 'Loading…')} rows={4} />
+  const paging = usePagedTable(rows ?? EMPTY_ROWS)
+
+  async function refill(row: ReplenishmentSuggestion) {
+    setBusyId(row.assignmentId)
+    setError(null)
+    try {
+      onDone(doneMessage(await confirmReplenishment(warehouseId, row.assignmentId), vi))
+    } catch (err: unknown) {
+      setError(formatApiError(err))
+    } finally {
+      setBusyId('')
+    }
+  }
+
+  if (rows === null) {
+    return error ? <Alert tone="danger">{error}</Alert> : <LoadingSkeleton label={t('Đang tải…', 'Loading…')} rows={4} />
+  }
 
   return (
-    <section className="overflow-x-auto rounded-md border border-line bg-surface">
-      {rows.length === 0 ? (
-        <p className="px-4 py-8 text-center text-sm text-ink-muted">
-          {canConfigure
-            ? t(
-                'Không có ô nào cần bổ sung. Đặt mức tối thiểu cho mã ở Cấu hình kho để được theo dõi.',
-                'No bin needs refilling. Set a minimum level in warehouse setup to track one.',
-              )
-            : t(
-                'Không có ô nào cần bổ sung. Mã được theo dõi khi quản trị viên đặt mức tối thiểu.',
-                'No bin needs refilling. A SKU is tracked once an Admin sets its minimum level.',
-              )}
-        </p>
-      ) : (
-        <Table>
-          <TableHeader className="max-md:hidden">
-            <TableRow>
-              <TableHead>{t('Ô lấy hàng', 'Pick bin')}</TableHead>
-              <TableHead numeric>{t('Còn / tối thiểu', 'On hand / min')}</TableHead>
-              <TableHead numeric>{t('Bổ sung tới', 'Fill up to')}</TableHead>
-              <TableHead>{t('Chuyển từ khu dự trữ', 'Move from reserve')}</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((row) => (
-              <TableRow key={row.assignmentId} className="align-top max-md:flex max-md:flex-col max-md:py-2">
-                <TableCell className="max-md:h-auto max-md:py-1">
-                  <span className="block font-mono text-xs font-semibold text-ink">{row.binCode}</span>
-                  <span className="block text-xs text-ink-muted">{row.sellerSku}</span>
-                </TableCell>
-                <TableCell numeric className="max-md:h-auto max-md:py-1 max-md:text-left">
-                  <span className="text-ink-muted md:hidden">{t('Còn / tối thiểu: ', 'On hand / min: ')}</span>
-                  {row.quantityOnHand} / {row.minQuantity}
-                </TableCell>
-                <TableCell numeric className="max-md:h-auto max-md:py-1 max-md:text-left">
-                  <span className="text-ink-muted md:hidden">{t('Bổ sung tới: ', 'Fill up to: ')}</span>
-                  {row.targetQuantity}
-                </TableCell>
-                <TableCell className="max-md:h-auto max-md:py-1">
-                  {row.sources.length > 0 ? (
-                    <span className="mb-1 block text-xs text-ink-muted md:hidden">{t('Chuyển từ khu dự trữ', 'Move from reserve')}</span>
-                  ) : null}
-                  {row.sources.length === 0 ? (
-                    <Badge tone="warning">{t('Khu dự trữ hết, cần nhập từ NCC', 'Reserve empty, order from supplier')}</Badge>
-                  ) : (
-                    <ul className="space-y-1.5">
-                      {row.sources.map((source) => (
-                        <li key={source.assignmentId} className="flex flex-wrap items-center gap-2 text-xs">
-                          <span className="font-mono text-ink">{source.binCode}</span>
-                          <span className="text-ink-muted">
-                            {t(`còn ${source.quantityOnHand}, chuyển ${source.quantity}`, `${source.quantityOnHand} there, move ${source.quantity}`)}
-                          </span>
-                          {canMove ? (
-                            <Button
-                              variant="secondary"
-                              size="sm"
-                              icon={<ArrowRightLeft />}
-                              aria-label={t(`Chuyển từ ${source.binCode} sang ${row.binCode}`, `Move from ${source.binCode} to ${row.binCode}`)}
-                              onClick={() => onMove(source.assignmentId, row.binLocationId, source.quantity)}
-                            >
-                              {t('Chuyển', 'Move')}
-                            </Button>
-                          ) : null}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </TableCell>
+    <div className="space-y-3">
+      {error ? (
+        <Alert tone="danger" onClose={() => setError(null)}>
+          {error}
+        </Alert>
+      ) : null}
+      <section className="rounded-md border border-line bg-surface">
+        {rows.length === 0 ? (
+          <p className="px-4 py-8 text-center text-sm text-ink-muted">
+            {canConfigure
+              ? t(
+                  'Không có ô nào cần bổ sung. Đặt mức tối thiểu cho mã ở Cấu hình kho để được theo dõi.',
+                  'No bin needs refilling. Set a minimum level in warehouse setup to track one.',
+                )
+              : t(
+                  'Không có ô nào cần bổ sung. Mã được theo dõi khi quản trị viên đặt mức tối thiểu hoặc khi kệ thiếu hàng cho đơn.',
+                  'No bin needs refilling. A SKU is tracked once it has a minimum level or the shelf is short for orders.',
+                )}
+          </p>
+        ) : (
+          <>
+          <div className="overflow-x-auto">
+          <Table>
+            <TableHeader className="max-md:hidden">
+              <TableRow>
+                <TableHead>{t('Ô lấy hàng', 'Pick bin')}</TableHead>
+                <TableHead>{t('Lý do', 'Reason')}</TableHead>
+                <TableHead numeric>{t('Còn / tối thiểu', 'On hand / min')}</TableHead>
+                <TableHead>{t('Lấy từ khu dự trữ', 'From reserve')}</TableHead>
+                <TableHead className="w-32" />
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      )}
-    </section>
+            </TableHeader>
+            <TableBody>
+              {paging.pagedItems.map((row) => {
+                const empty = row.suggestedQuantity === 0 || row.sources.length === 0
+                return (
+                  <TableRow key={row.assignmentId} className="align-top max-md:flex max-md:flex-col max-md:py-2">
+                    <TableCell className="max-md:h-auto max-md:py-1">
+                      <span className="block font-mono text-xs font-semibold text-ink">{row.binCode}</span>
+                      <span className="block text-xs text-ink-muted">{row.masterSku || row.sellerSku}</span>
+                    </TableCell>
+                    <TableCell className="max-md:h-auto max-md:py-1">
+                      <div className="flex flex-wrap gap-1">
+                        {row.reasons.includes('below_min') ? (
+                          <Badge tone="warning">{t('Dưới mức tối thiểu', 'Below minimum')}</Badge>
+                        ) : null}
+                        {row.reasons.includes('short_for_orders') ? (
+                          <Badge tone="danger">
+                            {t(
+                              `Thiếu cho đơn: kệ ${row.pickOnHand}, đơn giữ ${row.reservedForOrders}`,
+                              `Short for orders: shelf ${row.pickOnHand}, held ${row.reservedForOrders}`,
+                            )}
+                          </Badge>
+                        ) : null}
+                      </div>
+                    </TableCell>
+                    <TableCell numeric className="max-md:h-auto max-md:py-1 max-md:text-left tabular-nums">
+                      <span className="text-ink-muted md:hidden">{t('Còn / tối thiểu: ', 'On hand / min: ')}</span>
+                      {row.quantityOnHand} / {row.minQuantity ?? '—'}
+                    </TableCell>
+                    <TableCell className="max-md:h-auto max-md:py-1">
+                      {empty ? (
+                        <Badge tone="warning">{t('Khu dự trữ hết, cần nhập từ NCC', 'Reserve empty, order from supplier')}</Badge>
+                      ) : (
+                        <ul className="space-y-0.5 text-xs">
+                          {row.sources.map((source) => (
+                            <li key={source.assignmentId}>
+                              <span className="font-mono text-ink">{source.binCode}</span>
+                              <span className="text-ink-muted">
+                                {t(` · còn ${source.quantityOnHand}, lấy ${source.quantity}`, ` · ${source.quantityOnHand} there, take ${source.quantity}`)}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </TableCell>
+                    <TableCell className="max-md:h-auto max-md:py-1 md:text-right">
+                      {canMove && !empty ? (
+                        <Button
+                          size="sm"
+                          icon={<ArrowUpFromLine />}
+                          loading={busyId === row.assignmentId}
+                          disabled={busyId !== ''}
+                          aria-label={t(`Bổ sung ${row.suggestedQuantity} lên ${row.binCode}`, `Refill ${row.binCode} with ${row.suggestedQuantity}`)}
+                          onClick={() => void refill(row)}
+                        >
+                          {t(`Bổ sung ${row.suggestedQuantity}`, `Refill ${row.suggestedQuantity}`)}
+                        </Button>
+                      ) : null}
+                    </TableCell>
+                  </TableRow>
+                )
+              })}
+            </TableBody>
+          </Table>
+          </div>
+          <Pagination
+            rangeStart={paging.rangeStart}
+            rangeEnd={paging.rangeEnd}
+            total={paging.total}
+            page={paging.page}
+            totalPages={paging.totalPages}
+            onPageChange={(page) => paging.setPage(page)}
+            pageSize={paging.pageSize}
+            onPageSizeChange={paging.setPageSize}
+            locale={vi ? 'vi' : 'en'}
+          />
+          </>
+        )}
+      </section>
+    </div>
   )
 }

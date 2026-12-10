@@ -6,8 +6,9 @@ import {
   openWarehouseDocument,
   stockReceiptDocumentPath,
 } from '../../api/warehouse.api'
-import { ApiError, formatApiError, getApiErrorCode } from '../../lib/api'
+import { formatApiError, getApiErrorCode } from '../../lib/api'
 import { describeBinPlacementBlock, overCapacityQuestion } from '../../lib/bin-placement'
+import { platformName } from '../../lib/platforms'
 import {
   BACKDATE_REASONS,
   DOCUMENT_NO_MISMATCH_REASONS,
@@ -19,7 +20,6 @@ import type { CreateStockReceiptInput, StockReceiptRecord } from '../../types/wa
 import { Alert } from '../ui/Alert'
 import { Button } from '../ui/Button'
 import { Input, NumberInput } from '../ui/Input'
-import { Modal } from '../ui/Modal'
 import { PageHeader } from '../ui/PageHeader'
 import { ReasonField } from '../ui/ReasonField'
 import { Select } from '../ui/Select'
@@ -31,14 +31,19 @@ import {
   BACKDATE_LIMIT_DAYS,
   MAX_LINES,
   MAX_LINE_QUANTITY,
+  MIN_DOCUMENT_NO_LENGTH,
+  MIN_SUPPLIER_LENGTH,
   autoLinkSlip,
   buildReceiptInput,
   documentNoDiffers,
   groupReason,
   isBackdated,
   isMismatch,
+  displaySku,
+  lineCodes,
   lineSku,
   mismatchGroups,
+  movedToReserve,
   partialInfo,
   receiptProblems,
   slipGroup,
@@ -53,6 +58,7 @@ export type ReceiptStockRow = {
   platform: string
   shopId: string
   sellerSku: string
+  masterSku?: string | null
   binLocationId: string
   binLabel: string
   quantityOnHand: number
@@ -79,6 +85,7 @@ function lineFromRow(row: ReceiptStockRow): ReceiptLine {
     platform: row.platform,
     shopId: row.shopId,
     sellerSku: row.sellerSku,
+    masterSku: row.masterSku ?? null,
     onHand: row.quantityOnHand,
     capacity: row.capacity,
     quantity: 0,
@@ -119,7 +126,6 @@ export function NewReceiptForm({
   initialRowId,
   onClose,
   onSaved,
-  onTransferFromReserve,
   onDirtyChange,
 }: {
   vi: boolean
@@ -130,7 +136,6 @@ export function NewReceiptForm({
   initialRowId?: string
   onClose: () => void
   onSaved: (message: string) => void
-  onTransferFromReserve: (sellerSku: string, binCode: string) => void
   /** Báo trang đang có dữ liệu chưa lưu (để hỏi trước khi đổi kho). */
   onDirtyChange?: (dirty: boolean) => void
 }) {
@@ -152,8 +157,6 @@ export function NewReceiptForm({
   const eventId = useRef(crypto.randomUUID())
   /** Bộ ảnh đang dùng — đổi tờ phiếu thì bỏ thông tin của tờ cũ. */
   const photoKey = useRef('')
-  /** Hỏi khi khu dự trữ còn cùng mã — Esc / nút X chỉ quay lại phiếu. */
-  const [reserveAsk, setReserveAsk] = useState<{ message: string; answer: (choice: 'new' | 'move' | null) => void } | null>(null)
   const { confirm, confirmDialog } = useConfirm()
   const t = (a: string, b: string) => (vi ? a : b)
 
@@ -173,8 +176,14 @@ export function NewReceiptForm({
   const skuOptions = useMemo(() => {
     const map = new Map<string, ReceiptStockRow>()
     for (const row of rows) if (!map.has(lineSku(row))) map.set(lineSku(row), row)
-    return [...map].map(([value, row]) => ({ value, label: row.sellerSku, hint: row.platform }))
-  }, [rows])
+    return [...map].map(([value, row]) => ({
+      value,
+      label: displaySku(row),
+      hint: row.masterSku
+        ? vi ? 'SKU nội bộ' : 'Master SKU'
+        : `${platformName(row.platform)} · ${vi ? 'chưa nối' : 'not linked'}`,
+    }))
+  }, [rows, vi])
 
   /** AI đọc xong: điền NCC, số phiếu còn trống và đoán dòng phiếu theo mã hàng. */
   function applyEvidence(next: ReceiptEvidenceState) {
@@ -229,7 +238,7 @@ export function NewReceiptForm({
       lines.some((line) => lineSku(line) === splitSku && line.quantity > 0) &&
       !(await confirm({
         title: t('Chia lại mã này?', 'Split again?'),
-        message: t(`Số đã đếm của ${row.sellerSku} sẽ bị xóa.`, `Counts of ${row.sellerSku} will be cleared.`),
+        message: t(`Số đã đếm của ${displaySku(row)} sẽ bị xóa.`, `Counts of ${displaySku(row)} will be cleared.`),
         confirmLabel: t('Chia lại', 'Split again'),
         cancelLabel: t('Giữ số đã đếm', 'Keep counts'),
       }))
@@ -253,6 +262,7 @@ export function NewReceiptForm({
         platform: row.platform,
         shopId: row.shopId,
         sellerSku: row.sellerSku,
+        masterSku: row.masterSku ?? null,
         onHand: a.currentQuantity,
         capacity: a.capacity,
         inReserve: a.inReserve,
@@ -325,19 +335,6 @@ export function NewReceiptForm({
         })
         return ok ? submit({ ...input, force: true }) : null
       }
-      if (code === 'WH_RESERVE_HAS_SAME_SKU' && !input.confirm_new_stock) {
-        const choice = await new Promise<'new' | 'move' | null>((resolve) => {
-          setReserveAsk({ message: formatApiError(err), answer: resolve })
-        })
-        setReserveAsk(null)
-        if (choice === 'new') return submit({ ...input, confirm_new_stock: true })
-        if (choice !== 'move') return null
-        const details = err instanceof ApiError ? err.details : null
-        const bins = Array.isArray(details?.reserveBins) ? details.reserveBins : []
-        const first = bins[0] as { binCode?: unknown } | undefined
-        onTransferFromReserve(String(details?.sku ?? ''), typeof first?.binCode === 'string' ? first.binCode : '')
-        return null
-      }
       throw err
     }
   }
@@ -363,6 +360,8 @@ export function NewReceiptForm({
       }
       clearDraft(evidenceKey)
       const flags = (receipt.warnings ?? []).map((code) => warningText(code, receipt, vi))
+      const reserved = movedToReserve(lines, receipt.lines)
+      if (reserved > 0) flags.unshift(t(`${reserved} cái dư đã vào khu dự trữ`, `${reserved} overflow items went to reserve`))
       if (receipt.ocrStatus === 'mismatch') flags.unshift(t('lệch phiếu, đã báo chủ shop', 'flagged as mismatch'))
       onSaved(
         `${t('Đã lưu phiếu', 'Saved receipt')} ${receipt.receiptCode} · ${lines.length} ${t('dòng', 'lines')} · ${total} ${t('cái', 'items')}${flags.length ? ` · ${flags.join(' · ')}` : ''}.`,
@@ -390,7 +389,7 @@ export function NewReceiptForm({
           <ReceiptEvidencePanel
             photosOnly
             vi={vi}
-            itemCodes={lines.map((line) => line.sellerSku)}
+            itemCodes={lines.flatMap(lineCodes)}
             quantity={0}
             onQuantityChange={() => undefined}
             value={evidence}
@@ -399,7 +398,10 @@ export function NewReceiptForm({
           <Input
             label={t('Số phiếu nhà cung cấp', 'Supplier document no.')}
             hint={t('In trên tờ phiếu. Mỗi tờ chỉ nhập được một lần.', 'Printed on the slip; usable once.')}
+            required
+            minLength={MIN_DOCUMENT_NO_LENGTH}
             maxLength={60}
+            placeholder={t('VD: PX-2026-0012', 'e.g. PX-2026-0012')}
             value={header.documentNo}
             onChange={(e) => patch({ documentNo: e.target.value })}
           />
@@ -412,7 +414,15 @@ export function NewReceiptForm({
               onChange={(documentNoReason) => patch({ documentNoReason })}
             />
           ) : null}
-          <Input label={t('Nhà cung cấp', 'Supplier')} maxLength={120} value={header.supplier} onChange={(e) => patch({ supplier: e.target.value })} />
+          <Input
+            label={t('Nhà cung cấp', 'Supplier')}
+            required
+            minLength={MIN_SUPPLIER_LENGTH}
+            maxLength={120}
+            placeholder={t('VD: Xưởng may Bình Tân', 'e.g. Binh Tan Garment')}
+            value={header.supplier}
+            onChange={(e) => patch({ supplier: e.target.value })}
+          />
           <details className="rounded-lg border border-line bg-surface" open={isBackdated(header.receivedAt) || undefined}>
             <summary className="cursor-pointer rounded-lg px-3 py-2 text-sm font-medium text-ink focus-visible:outline-2 focus-visible:outline-focus">
               {t('Thông tin thêm', 'More details')}
@@ -444,10 +454,17 @@ export function NewReceiptForm({
             label={t('Mã lô', 'Lot code')}
             hint={t('Để trống để hệ thống tự đặt.', 'Blank = automatic.')}
             maxLength={40}
+            placeholder={t('VD: LO-2026-12-A', 'e.g. LO-2026-12-A')}
             value={header.lotCode}
             onChange={(e) => patch({ lotCode: e.target.value })}
           />
-          <Input label={t('Ghi chú', 'Note')} maxLength={500} value={header.note} onChange={(e) => patch({ note: e.target.value })} />
+          <Input
+            label={t('Ghi chú', 'Note')}
+            maxLength={500}
+            placeholder={t('VD: Thùng số 2 móp góc', 'e.g. Box 2 dented')}
+            value={header.note}
+            onChange={(e) => patch({ note: e.target.value })}
+          />
             </div>
           </details>
         </div>
@@ -471,6 +488,7 @@ export function NewReceiptForm({
                 wrapperClassName="w-40"
                 type="number"
                 min={1}
+                placeholder={t('VD: 120', 'e.g. 120')}
                 value={splitTotal}
                 onChange={(e) => setSplitTotal(e.target.value)}
               />
@@ -518,7 +536,7 @@ export function NewReceiptForm({
                   <li key={line.key} className="space-y-2 p-3">
                     <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 @2xl:grid-cols-[minmax(0,1fr)_6.5rem_minmax(0,1.1fr)_auto]">
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-ink">{line.sellerSku}</p>
+                        <p className="truncate text-sm font-semibold text-ink">{displaySku(line)}</p>
                         <p className="text-xs text-ink-muted">
                           <span className="font-mono">{line.binCode}</span>
                           {` · ${t('đang chứa', 'holds')} ${line.onHand}/${line.capacity ?? '—'}`}
@@ -531,7 +549,7 @@ export function NewReceiptForm({
                         size="sm"
                         iconOnly
                         className="@2xl:order-last @2xl:mt-6"
-                        aria-label={t(`Bỏ dòng ${line.sellerSku} ở ${line.binCode}`, `Remove ${line.sellerSku}`)}
+                        aria-label={t(`Bỏ dòng ${displaySku(line)} ở ${line.binCode}`, `Remove ${displaySku(line)}`)}
                         onClick={() =>
                           setLines((prev) => autoLinkSlip(prev.filter((l) => l.key !== line.key), evidence.scan, lineSku(line)))
                         }
@@ -571,11 +589,11 @@ export function NewReceiptForm({
                         <span className="hidden @2xl:block" />
                       )}
                     </div>
-                    {line.capacity !== null && line.quantity > 0 && line.onHand + line.quantity > line.capacity ? (
+                    {line.capacity !== null && line.quantity > 0 && line.onHand + line.quantity > line.capacity && !line.inReserve ? (
                       <p role="status" className="text-xs font-medium text-warning">
                         {t(
-                          `Ô sẽ thành ${line.onHand + line.quantity}/${line.capacity}, vượt sức chứa. Lưu phiếu sẽ hỏi lại.`,
-                          `Bin becomes ${line.onHand + line.quantity}/${line.capacity}, over capacity.`,
+                          `Ô chỉ còn chỗ cho ${Math.max(0, line.capacity - line.onHand)} cái. Khi lưu, ${line.onHand + line.quantity - Math.max(line.onHand, line.capacity)} cái dư vào khu dự trữ của mã này (ô cần có ngưỡng báo bổ sung). Kho chưa có khu dự trữ thì hệ thống hỏi xếp vượt.`,
+                          `Bin has room for ${Math.max(0, line.capacity - line.onHand)}. On save the overflow goes to this SKU's reserve bin; warehouses without a reserve zone ask to overfill.`,
                         )}
                       </p>
                     ) : null}
@@ -654,24 +672,6 @@ export function NewReceiptForm({
         </section>
       </div>
       {confirmDialog}
-      <Modal
-        open={reserveAsk !== null}
-        size="lg"
-        onClose={() => reserveAsk?.answer(null)}
-        title={t('Khu dự trữ còn mã này', 'Reserve still holds this SKU')}
-        description={reserveAsk?.message}
-        footer={
-          <>
-            <Button variant="ghost" data-autofocus onClick={() => reserveAsk?.answer(null)}>
-              {t('Xem lại', 'Go back')}
-            </Button>
-            <Button variant="secondary" onClick={() => reserveAsk?.answer('move')}>
-              {t('Bỏ phiếu, chuyển từ khu dự trữ', 'Discard and move from reserve')}
-            </Button>
-            <Button onClick={() => reserveAsk?.answer('new')}>{t('Hàng mới từ NCC, lưu', 'New stock, save')}</Button>
-          </>
-        }
-      />
     </div>
   )
 }

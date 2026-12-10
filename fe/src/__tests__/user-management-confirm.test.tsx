@@ -54,10 +54,6 @@ describe('UserManagementTable — xác nhận thao tác', () => {
                 users={[user(ME, 'me@x.vn'), user('bbbbbbbbbbbbbbbbbbbbbbbb', 'kho@x.vn')]}
                 roleFilter="all"
                 onRoleFilterChange={() => {}}
-                page={1}
-                total={2}
-                limit={20}
-                onPageChange={() => {}}
                 onUpdateUser={() => Promise.resolve()}
                 onResetPassword={() => Promise.resolve()}
                 onDeactivate={onDeactivate}
