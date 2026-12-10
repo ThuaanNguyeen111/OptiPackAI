@@ -58,7 +58,12 @@ import {
   type ShippingServiceQuote,
 } from '../api/shipping.api'
 import { formatApiError, getApiErrorCode } from '../lib/api'
-import { compactAddress, quoteUnavailableText } from '../lib/shipping-display'
+import {
+  canScheduleShipmentPickup,
+  compactAddress,
+  quoteUnavailableText,
+  toDatetimeLocalValue,
+} from '../lib/shipping-display'
 import { useLocalQueuePagination } from '../hooks/useLocalQueuePagination'
 import { QueuePaginationBar } from '../components/ui/QueuePaginationBar'
 import type { OrderGroup } from '../types/order-groups'
@@ -341,6 +346,42 @@ function tripBlockReason(group: OrderGroup, vi: boolean): string {
   return vi ? 'Không có nhóm nào cùng người nhận để gộp' : 'No other group with the same recipient'
 }
 
+function PickupScheduleFields({
+  initial,
+  busy,
+  vi,
+  onSave,
+}: {
+  initial: string
+  busy: boolean
+  vi: boolean
+  onSave: (value: string) => void
+}) {
+  const [value, setValue] = useState(initial)
+  return (
+    <div className="border-t border-line pt-4">
+      <p className="text-sm font-semibold text-ink">{vi ? 'Hẹn lấy hàng' : 'Pickup'}</p>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <Input
+          aria-label={vi ? 'Giờ lấy hàng' : 'Pickup time'}
+          wrapperClassName="min-w-0 flex-1"
+          type="datetime-local"
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+        />
+        <Button
+          disabled={busy || !value}
+          onClick={() => onSave(value)}
+          variant="secondary"
+          size="sm"
+        >
+          {vi ? 'Lưu lịch' : 'Save'}
+        </Button>
+      </div>
+    </div>
+  )
+}
+
 function rowGroupId(row: QueueRow): string {
   return row.kind === 'packed' ? row.group.id : row.shipment.orderGroupId
 }
@@ -423,7 +464,6 @@ export function ShippingPage() {
   /** Chế độ chọn nhiều nhóm để giao chung một chuyến; ngoài chế độ này hàng đợi không có ô tích. */
   const [batchMode, setBatchMode] = useState(false)
   const [compare, setCompare] = useState<{ groupId: string; text: string } | null>(null)
-  const [pickupAt, setPickupAt] = useState('')
 
   const showToast = (
     msg: string,
@@ -574,6 +614,10 @@ export function ShippingPage() {
   // Tiki dropship: shipper Tiki tự tới lấy — không chọn hãng, không báo giá, không hẹn lấy (BE trả 409 SHP_MARKETPLACE_PICKUP).
   const marketplacePickup = selectedGroup?.platform === 'tiki'
   const noQuote = expressCarrier || marketplacePickup
+  const canEditPickup =
+    selected?.kind === 'shipment' &&
+    !marketplacePickup &&
+    canScheduleShipmentPickup(selected.shipment.status)
   const expressDeadline = expressCarrier ? (selectedGroup?.deliveryDeadline ?? null) : null
   const expressClock = deliveryCountdown(expressDeadline, nowMs, vi)
   const addressSummary = compactAddress(addrStreet, addrWard, addrProvince)
@@ -1167,7 +1211,6 @@ export function ShippingPage() {
         carrier_code: chosenCarrier.code,
         service_code: serviceCode,
         note: actionNote.trim() || undefined,
-        pickup_at: pickupAt ? new Date(pickupAt).toISOString() : undefined,
         to_location: Object.keys(location).length > 0 ? location : undefined,
       })
       leaveBatchMode()
@@ -1221,13 +1264,14 @@ export function ShippingPage() {
     }
   }
 
-  const savePickup = async () => {
-    if (selected?.kind !== 'shipment' || !pickupAt) return
+  const savePickup = async (value: string) => {
+    if (selected?.kind !== 'shipment' || !value) return
+    if (!canScheduleShipmentPickup(selected.shipment.status)) return
     setActionBusy(true)
     try {
       const next = await scheduleShipmentPickup(
         selected.shipment.id,
-        new Date(pickupAt).toISOString(),
+        new Date(value).toISOString(),
       )
       focusShipment(next)
       await reload()
@@ -2067,27 +2111,14 @@ export function ShippingPage() {
                   ) : null}
                 </div>
 
-                {selected?.kind === 'shipment' && !marketplacePickup ? (
-                  <div className="border-t border-line pt-4">
-                    <p className="text-sm font-semibold text-ink">{vi ? 'Hẹn lấy hàng' : 'Pickup'}</p>
-                    <div className="mt-2 flex flex-wrap items-center gap-2">
-                      <Input
-                        aria-label={vi ? 'Giờ lấy hàng' : 'Pickup time'}
-                        wrapperClassName="min-w-0 flex-1"
-                        type="datetime-local"
-                        value={pickupAt}
-                        onChange={(event) => setPickupAt(event.target.value)}
-                      />
-                      <Button
-                        disabled={actionBusy || !pickupAt}
-                        onClick={() => void savePickup()}
-                        variant="secondary"
-                        size="sm"
-                      >
-                        {vi ? 'Lưu lịch' : 'Save'}
-                      </Button>
-                    </div>
-                  </div>
+                {canEditPickup && selected?.kind === 'shipment' ? (
+                  <PickupScheduleFields
+                    key={selected.shipment.id}
+                    initial={toDatetimeLocalValue(selected.shipment.pickupAt)}
+                    busy={actionBusy}
+                    vi={vi}
+                    onSave={(value) => void savePickup(value)}
+                  />
                 ) : null}
 
                 <div className="border-t border-line pt-4">

@@ -68,4 +68,52 @@ describe('ReturnsPage theo vai trò', () => {
     await screen.findByRole('button', { name: /Duyệt|Approve/ })
     expect(screen.queryByText(/Chờ chủ shop duyệt/)).toBeNull()
   })
+
+  it('Chờ duyệt rỗng: không cột chi tiết trống, có nút xem tất cả', async () => {
+    writeSession({
+      accessToken: 't',
+      refreshToken: 'r',
+      role: UserRole.STORE_OWNER,
+      mustChangePassword: false,
+    })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        Promise.resolve(
+          new Response(JSON.stringify({ items: [], total: 0, page: 1, limit: 100 }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        ),
+      ),
+    )
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    }))
+    render(
+      <ThemeProvider>
+        <MemoryRouter>
+          <AuthProvider>
+            <PortalProvider>
+              <ToastProvider>
+                <ReturnsPage />
+              </ToastProvider>
+            </PortalProvider>
+          </AuthProvider>
+        </MemoryRouter>
+      </ThemeProvider>,
+    )
+    expect(await screen.findByText('Không có phiếu chờ duyệt')).toBeTruthy()
+    expect(screen.queryByText(/Chọn một phiếu để xem chi tiết/)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Xem tất cả phiếu' })).toBeTruthy()
+    const tabs = screen.getAllByRole('tab')
+    expect(tabs[0]?.textContent).toBe('Tất cả')
+  })
 })

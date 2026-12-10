@@ -87,6 +87,7 @@ export type DashboardSummary = {
     fulfillmentCostRate: number | null
   }
   returns: {
+    /** Mọi phiếu khách đã đóng (`closed`), không lọc ngày. Tên field giữ nguyên contract BE. */
     customerRequests: number
     byType: { type: string; count: number }[]
     returnRate: number | null

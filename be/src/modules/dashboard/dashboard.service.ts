@@ -144,10 +144,14 @@ export interface DashboardSummary {
     fulfillmentCostRate: number | null;
   };
   returns: {
-    /** Phiếu khách yêu cầu trong kỳ (trả hoàn tiền / chỉ hoàn tiền / đổi hàng). */
+    /**
+     * Mọi phiếu khách đã đóng (`status = closed`) — khớp tab Đã đóng, không lọc ngày trên Tổng quan.
+     * Tên field giữ `customerRequests` để FE/mobile không đổi contract.
+     * Không gồm chờ duyệt / đang về kho / từ chối / hủy, không gồm phiếu giao thất bại.
+     */
     customerRequests: number;
     byType: { type: string; count: number }[];
-    /** customerRequests / ordersDelivered của kỳ (xấp xỉ: phiếu có thể thuộc đơn giao kỳ trước). */
+    /** Phiếu đã đóng (mọi lúc) / đơn đã giao của kỳ đang chọn. */
     returnRate: number | null;
   };
   express: {
@@ -270,7 +274,7 @@ export class DashboardService {
       this.actionQueue(now, platform, scope),
       this.sales(range, platform),
       this.deliveryAndCosts(range, scope),
-      this.returnsInRange(range, scope),
+      this.closedCustomerReturns(scope),
       this.express(range, now, platform),
       this.warehouse(platform, scope),
     ]);
@@ -507,9 +511,13 @@ export class DashboardService {
 
   // ------------------------------------------------------------------ trả hàng
 
-  private async returnsInRange(range: DashboardRange, scope: GroupScope): Promise<Omit<DashboardSummary['returns'], 'returnRate'>> {
+  private async closedCustomerReturns(scope: GroupScope): Promise<Omit<DashboardSummary['returns'], 'returnRate'>> {
     const rows = await this.returnModel
-      .find({ ...this.byGroups(scope), type: { $in: CUSTOMER_RETURN_TYPES }, created_at: { $gte: range.from, $lt: range.to } })
+      .find({
+        ...this.byGroups(scope),
+        type: { $in: CUSTOMER_RETURN_TYPES },
+        status: ReturnStatus.CLOSED,
+      })
       .select('type')
       .lean<{ type: string }[]>();
     const byType = new Map<string, number>();

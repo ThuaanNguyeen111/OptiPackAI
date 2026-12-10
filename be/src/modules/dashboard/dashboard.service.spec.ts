@@ -83,7 +83,7 @@ describe('DashboardService.summary', () => {
           { order_group_id: g1, attempt_count: 1, created_at: new Date('2026-10-23T00:00:00Z'), delivered_at: new Date('2026-10-24T00:00:00Z') },
         ] },
       ])) as never,
-      (over.ret ?? model([{ when: (f) => inRange(f, 'created_at'), rows: [{ type: 'return_refund' }] }])) as never,
+      (over.ret ?? model([{ when: (f) => f.status === 'closed', rows: [{ type: 'return_refund' }] }])) as never,
       (over.plan ?? model([{ when: (f) => f.status === 'packed', rows: [{ order_group_id: g1, packed_at: new Date('2026-10-22T20:00:00Z') }] }])) as never,
       model() as never,
       (over.stock ?? model([{ when: () => true, rows: [
@@ -133,6 +133,18 @@ describe('DashboardService.summary', () => {
     expect(report).toHaveBeenCalledWith(from, to, undefined, { $nin: [] });
     expect(s.delivery).toMatchObject({ shipmentsCreated: 2, shipmentsDelivered: 1, firstAttemptSuccessRate: 1, avgDeliveryHours: 24 });
     expect(s.returns).toMatchObject({ customerRequests: 1, returnRate: 1 });
+  });
+
+  it('trả hàng: mọi phiếu đã đóng, không lọc ngày', async () => {
+    const ret = model([{ when: (f) => f.status === 'closed', rows: [{ type: 'return_refund' }, { type: 'exchange' }] }]);
+    const s = await build({ ret }).service.summary(from, to, undefined, now);
+    expect(s.returns).toMatchObject({ customerRequests: 2, returnRate: 2 });
+    expect(s.returns.byType).toEqual([
+      { type: 'return_refund', count: 1 },
+      { type: 'exchange', count: 1 },
+    ]);
+    expect(ret.find).toHaveBeenCalledWith(expect.objectContaining({ status: 'closed' }));
+    expect(ret.find.mock.calls.some(([f]) => 'closed_at' in (f as Filter) || 'created_at' in (f as Filter))).toBe(false);
   });
 
   it('hỏa tốc: đóng trước hạn = đúng hạn; quá hạn chưa đóng = trễ', async () => {
