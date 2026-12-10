@@ -111,7 +111,7 @@ export function PrintLabelCard({
         // Vận đơn đã tạo nhưng hãng chưa nhận — nhãn chưa có mã hãng, Điều phối đặt lại ở trang Vận chuyển.
         setProblem(
           vi
-            ? `Đã tạo vận đơn ${shipment.shipmentCode} nhưng hãng báo lỗi: ${shipment.carrierBookingError}. Điều phối sẽ đặt lại ở trang Vận chuyển, chưa in nhãn.`
+            ? `Đã tạo vận đơn ${shipment.shipmentCode} nhưng hãng báo lỗi: ${shipment.carrierBookingError}. Chưa in nhãn: Điều phối bấm "Tạo lại ở hãng" ở trang Vận chuyển (tab Chờ hãng lấy).`
             : `Shipment ${shipment.shipmentCode} created but the carrier rejected it: ${shipment.carrierBookingError}. The coordinator will rebook it.`,
         )
         return
