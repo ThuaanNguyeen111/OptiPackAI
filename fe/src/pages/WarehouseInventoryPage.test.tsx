@@ -115,7 +115,6 @@ vi.mock('../api/warehouse.api', () => ({
   listSkuBinAssignments: () => Promise.resolve(assignments),
   readStoredWarehouseId: () => 'wh1',
   writeStoredWarehouseId: () => {},
-  adjustStockAssignment: vi.fn(),
   listStockMovements: vi.fn(),
   listAssignmentLots: vi.fn(),
   listStockLots: vi.fn(),

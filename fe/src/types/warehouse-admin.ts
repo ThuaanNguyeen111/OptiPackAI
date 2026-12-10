@@ -7,7 +7,15 @@ export type WarehouseRecord = {
   warehouseName: string
   address: string
   isActive: boolean
+  /** Kho tạo trước 09/12/2026 chưa có tỉnh/quận: null. */
+  provinceCode: string | null
+  districtCode: string | null
+  /** Số nhà, đường, phường đã gõ; `address` là bản đầy đủ BE ghép thêm quận + tỉnh. */
+  streetAddress: string | null
 }
+
+export type VnProvinceOption = { code: string; name: string; fullName: string; abbr: string }
+export type VnDistrictOption = { code: string; fullName: string }
 
 export type WarehouseZoneRecord = {
   id: string
@@ -22,15 +30,46 @@ export type WarehouseZoneRecord = {
 
 export type ZoneType = 'pick' | 'reserve'
 
+/** `below_min` = tồn ô ≤ mức tối thiểu; `short_for_orders` = kệ lấy hàng ít hơn số đang giữ cho đơn. */
+export type ReplenishmentReason = 'below_min' | 'short_for_orders'
+
 export type ReplenishmentSuggestion = {
   assignmentId: string
   binLocationId: string
   binCode: string
+  masterSku: string | null
   sellerSku: string
   quantityOnHand: number
-  minQuantity: number
+  /** null = ô chưa đặt mức, chỉ vào danh sách vì thiếu cho đơn. */
+  minQuantity: number | null
+  reasons: ReplenishmentReason[]
+  reservedForOrders: number
+  pickOnHand: number
   targetQuantity: number
+  /** 0 = khu dự trữ hết mã này, phải nhập từ nhà cung cấp. */
+  suggestedQuantity: number
   sources: { assignmentId: string; binCode: string; quantityOnHand: number; quantity: number }[]
+}
+
+export type ReplenishmentResult = {
+  binCode: string
+  moved: number
+  quantityOnHand: number
+  transfers: { fromBinCode: string; quantity: number }[]
+}
+
+/** `out` hết, `low` dưới 5, `full` đủ tối đa, `ok` còn hàng. */
+export type ReserveStockStatus = 'out' | 'low' | 'full' | 'ok'
+
+export type ReserveStockRow = {
+  assignmentId: string
+  binCode: string
+  masterSku: string | null
+  sellerSku: string
+  quantityOnHand: number
+  maxQuantity: number
+  freeSpace: number
+  status: ReserveStockStatus
 }
 
 export type BinDesignation = {
@@ -130,8 +169,12 @@ export type OtherBin = {
 }
 
 export type CreateWarehouseInput = {
-  warehouse_code: string
+  /** Mã đã xem trước; bỏ trống thì BE tự sinh. */
+  warehouse_code?: string
   warehouse_name: string
+  province_code: string
+  district_code: string
+  /** Số nhà, đường, phường. */
   address: string
 }
 
@@ -156,6 +199,9 @@ export type AssignSkuInput = {
 export type UpdateWarehouseInput = {
   warehouse_name?: string
   address?: string
+  /** Gửi cả tỉnh và quận cùng lúc. */
+  province_code?: string
+  district_code?: string
 }
 
 export type UpdateZoneInput = {
@@ -173,23 +219,6 @@ export type CreateRackInput = {
   cells_per_tier: number
   cell_colors?: string[]
   capacity_per_cell?: number
-}
-
-export type StockAdjustReason =
-  | 'count_correction'
-  | 'damaged'
-  | 'lost'
-  | 'found'
-  | 'other'
-
-export type AdjustStockInput = {
-  counted_quantity: number
-  reason_code: StockAdjustReason
-  note?: string
-  /** Xác nhận tồn đếm được vượt sức chứa ô. */
-  force?: boolean
-  /** Mã thao tác chống ghi trùng khi gửi lại. */
-  client_event_id?: string
 }
 
 export type TransferStockInput = {
@@ -309,6 +338,24 @@ export type StockReceiptRecord = {
   aiUnverified?: boolean
   documentNoMismatchReason?: string | null
   reviewedAt?: string | null
+  /** Phiếu đã huỷ: tồn của phiếu đã trừ. */
+  status?: 'active' | 'cancelled'
+  cancelledAt?: string | null
+  cancelReason?: string | null
+  /** Admin / Chủ cửa hàng yêu cầu chụp lại ảnh phiếu. */
+  retakeRequestedAt?: string | null
+  retakeNote?: string | null
+  retakeSubmittedAt?: string | null
+  previousPhotoUrls?: string[]
+}
+
+/** `GET .../receipts/:id/actions`: nút nào được hiện cho phiếu. */
+export type ReceiptActions = {
+  canApprove: boolean
+  canRequestRetake: boolean
+  /** false khi đã có hàng của phiếu rời ô (`unitsOut` > 0). */
+  canCancel: boolean
+  unitsOut: number
 }
 
 export type CreateStockReceiptInput = ReceiptEvidenceHeader & {

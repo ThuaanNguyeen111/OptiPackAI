@@ -12,6 +12,8 @@ export type ReceiptEvidenceState = {
   ocrLineIndex: number | null
   mismatchReason: ReasonValue
   ocrError: string | null
+  /** Mã lỗi BE của lần đọc gần nhất (VD `WH_RECEIPT_OCR_UNAVAILABLE` = chưa cấu hình AI). */
+  ocrErrorCode?: string | null
   /** Mã lần AI đọc lỗi — gửi kèm khi lưu phiếu nhập kho nhập tay. */
   ocrAttemptId?: string | null
   /** Đang tải ảnh hoặc AI đang đọc — chưa cho lưu, kẻo phiếu không được đối chiếu. */

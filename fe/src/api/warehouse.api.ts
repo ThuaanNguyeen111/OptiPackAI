@@ -1,7 +1,6 @@
 import { apiRequest, apiRequestBlob } from '../lib/api'
 import { newClientEventId } from '../utils/client-event-id'
 import type {
-  AdjustStockInput,
   AssignSkuInput,
   BinDesignation,
   BinLocationRecord,
@@ -20,12 +19,19 @@ import type {
   StockLotRecord,
   PutawaySuggestion,
   StockReceiptRecord,
+  ReceiptActions,
+  ReplenishmentReason,
+  ReplenishmentResult,
   ReplenishmentSuggestion,
+  ReserveStockRow,
+  ReserveStockStatus,
   CreateStockReceiptInput,
   TransferStockInput,
   UnassignedSku,
   UpdateWarehouseInput,
   UpdateZoneInput,
+  VnDistrictOption,
+  VnProvinceOption,
   OrderAllocation,
   WarehousePickingListItem,
   WarehouseRecord,
@@ -81,7 +87,45 @@ function mapWarehouse(raw: unknown): WarehouseRecord | null {
     warehouseName: pickString(row.warehouseName, row.warehouse_name),
     address: pickString(row.address),
     isActive: row.isActive !== false && row.is_active !== false,
+    provinceCode: pickString(row.provinceCode, row.province_code) || null,
+    districtCode: pickString(row.districtCode, row.district_code) || null,
+    streetAddress: pickString(row.streetAddress, row.street_address) || null,
   }
+}
+
+export async function listProvinces(): Promise<VnProvinceOption[]> {
+  const res = await apiRequest<unknown>('/warehouse/warehouse-locations/provinces', { auth: true })
+  if (!Array.isArray(res)) return []
+  return res.flatMap((item) => {
+    const row = asRecord(item)
+    const code = pickString(row?.code)
+    if (!row || !code) return []
+    return [{ code, name: pickString(row.name), fullName: pickString(row.fullName), abbr: pickString(row.abbr) }]
+  })
+}
+
+export async function listDistricts(provinceCode: string): Promise<VnDistrictOption[]> {
+  const res = await apiRequest<unknown>(
+    `/warehouse/warehouse-locations/provinces/${encodeURIComponent(provinceCode)}/districts`,
+    { auth: true },
+  )
+  if (!Array.isArray(res)) return []
+  return res.flatMap((item) => {
+    const row = asRecord(item)
+    const code = pickString(row?.code)
+    return row && code ? [{ code, fullName: pickString(row.fullName) }] : []
+  })
+}
+
+/** Mã kho sẽ cấp cho tỉnh này; chỉ để hiển thị, kho khác có thể lấy trước. */
+export async function nextWarehouseCode(provinceCode: string): Promise<string> {
+  const res = asRecord(
+    await apiRequest<unknown>(
+      `/warehouse/warehouse-locations/next-code?province_code=${encodeURIComponent(provinceCode)}`,
+      { auth: true },
+    ),
+  )
+  return pickString(res?.warehouseCode)
 }
 
 function mapZone(raw: unknown): WarehouseZoneRecord | null {
@@ -615,25 +659,6 @@ export async function listUnassignedSkus(): Promise<UnassignedSku[]> {
   return res.map(mapUnassignedSku).filter((row): row is UnassignedSku => row !== null)
 }
 
-export async function adjustStockAssignment(
-  warehouseId: string,
-  assignmentId: string,
-  input: AdjustStockInput,
-): Promise<SkuBinAssignmentRecord> {
-  const updated = mapAssignment(
-    await apiRequest<unknown>(
-      `/warehouse/warehouses/${warehouseId}/sku-bin-assignments/${assignmentId}/adjust`,
-      {
-        method: 'POST',
-        body: { ...input, client_event_id: input.client_event_id ?? newClientEventId('adjust') },
-        auth: true,
-      },
-    ),
-  )
-  if (!updated) throw new Error('Kiểm kê thành công nhưng server không trả dữ liệu.')
-  return updated
-}
-
 export async function transferStockAssignment(
   warehouseId: string,
   assignmentId: string,
@@ -854,6 +879,15 @@ function mapStockReceipt(raw: unknown): StockReceiptRecord | null {
     aiUnverified: row.aiUnverified === true,
     documentNoMismatchReason: pickString(row.documentNoMismatchReason) || null,
     reviewedAt: pickString(row.reviewedAt) || null,
+    status: row.status === 'cancelled' ? 'cancelled' : 'active',
+    cancelledAt: pickString(row.cancelledAt) || null,
+    cancelReason: pickString(row.cancelReason) || null,
+    retakeRequestedAt: pickString(row.retakeRequestedAt) || null,
+    retakeNote: pickString(row.retakeNote) || null,
+    retakeSubmittedAt: pickString(row.retakeSubmittedAt) || null,
+    previousPhotoUrls: Array.isArray(row.previousPhotoUrls)
+      ? row.previousPhotoUrls.filter((url): url is string => typeof url === 'string')
+      : [],
   }
 }
 
@@ -945,6 +979,47 @@ export async function getStockReceipt(
   if (!receipt) throw new Error('Phiếu nhập không đúng định dạng.')
   return receipt
 }
+
+export async function getReceiptActions(warehouseId: string, receiptId: string): Promise<ReceiptActions> {
+  const row = asRecord(
+    await apiRequest<unknown>(`/warehouse/warehouses/${warehouseId}/receipts/${receiptId}/actions`, { auth: true }),
+  )
+  return {
+    canApprove: row?.canApprove === true,
+    canRequestRetake: row?.canRequestRetake === true,
+    canCancel: row?.canCancel === true,
+    unitsOut: pickNumber(row?.unitsOut),
+  }
+}
+
+async function receiptAction(
+  warehouseId: string,
+  receiptId: string,
+  action: 'approve' | 'request-retake' | 'cancel' | 'photos',
+  body?: Record<string, unknown>,
+): Promise<StockReceiptRecord> {
+  const receipt = mapStockReceipt(
+    await apiRequest<unknown>(`/warehouse/warehouses/${warehouseId}/receipts/${receiptId}/${action}`, {
+      method: 'POST',
+      body,
+      auth: true,
+    }),
+  )
+  if (!receipt) throw new Error('Phiếu nhập không đúng định dạng.')
+  return receipt
+}
+
+export const approveReceipt = (warehouseId: string, receiptId: string) =>
+  receiptAction(warehouseId, receiptId, 'approve')
+
+export const requestReceiptRetake = (warehouseId: string, receiptId: string, note?: string) =>
+  receiptAction(warehouseId, receiptId, 'request-retake', note ? { note } : {})
+
+export const cancelReceipt = (warehouseId: string, receiptId: string, reason: string) =>
+  receiptAction(warehouseId, receiptId, 'cancel', { reason })
+
+export const resubmitReceiptPhotos = (warehouseId: string, receiptId: string, photoUrls: string[]) =>
+  receiptAction(warehouseId, receiptId, 'photos', { document_photo_urls: photoUrls })
 
 function mapCategory(raw: unknown): CategoryRecord | null {
   const row = asRecord(raw)
@@ -1228,15 +1303,23 @@ export async function listReplenishmentSuggestions(warehouseId: string): Promise
   return (Array.isArray(res) ? res : []).flatMap((item) => {
     const row = asRecord(item)
     if (!row) return []
+    const reasons = (Array.isArray(row.reasons) ? row.reasons : []).filter(
+      (reason): reason is ReplenishmentReason => reason === 'below_min' || reason === 'short_for_orders',
+    )
     return [
       {
         assignmentId: pickString(row.assignmentId),
         binLocationId: pickString(row.binLocationId),
         binCode: pickString(row.binCode),
+        masterSku: pickString(row.masterSku) || null,
         sellerSku: pickString(row.sellerSku),
         quantityOnHand: pickNumber(row.quantityOnHand),
-        minQuantity: pickNumber(row.minQuantity),
+        minQuantity: typeof row.minQuantity === 'number' ? row.minQuantity : null,
+        reasons,
+        reservedForOrders: pickNumber(row.reservedForOrders),
+        pickOnHand: pickNumber(row.pickOnHand),
         targetQuantity: pickNumber(row.targetQuantity),
+        suggestedQuantity: pickNumber(row.suggestedQuantity),
         sources: (Array.isArray(row.sources) ? row.sources : []).flatMap((s) => {
           const source = asRecord(s)
           return source
@@ -1250,6 +1333,48 @@ export async function listReplenishmentSuggestions(warehouseId: string): Promise
               ]
             : []
         }),
+      },
+    ]
+  })
+}
+
+/** Bấm "Bổ sung": BE chuyển từ khu dự trữ lên đầy ô lấy hàng (lô cũ nhất trước). */
+export async function confirmReplenishment(warehouseId: string, assignmentId: string): Promise<ReplenishmentResult> {
+  const row = asRecord(
+    await apiRequest<unknown>(`/warehouse/warehouses/${warehouseId}/replenishment/${assignmentId}/confirm`, {
+      method: 'POST',
+      auth: true,
+    }),
+  )
+  return {
+    binCode: pickString(row?.binCode),
+    moved: pickNumber(row?.moved),
+    quantityOnHand: pickNumber(row?.quantityOnHand),
+    transfers: (Array.isArray(row?.transfers) ? row.transfers : []).flatMap((item) => {
+      const transfer = asRecord(item)
+      return transfer ? [{ fromBinCode: pickString(transfer.fromBinCode), quantity: pickNumber(transfer.quantity) }] : []
+    }),
+  }
+}
+
+const RESERVE_STATUSES: ReadonlySet<string> = new Set(['out', 'low', 'full', 'ok'])
+
+export async function listReserveStock(warehouseId: string): Promise<ReserveStockRow[]> {
+  const res = await apiRequest<unknown>(`/warehouse/warehouses/${warehouseId}/reserve-stock`, { auth: true })
+  return (Array.isArray(res) ? res : []).flatMap((item) => {
+    const row = asRecord(item)
+    if (!row) return []
+    const status = pickString(row.status)
+    return [
+      {
+        assignmentId: pickString(row.assignmentId),
+        binCode: pickString(row.binCode),
+        masterSku: pickString(row.masterSku) || null,
+        sellerSku: pickString(row.sellerSku),
+        quantityOnHand: pickNumber(row.quantityOnHand),
+        maxQuantity: pickNumber(row.maxQuantity),
+        freeSpace: pickNumber(row.freeSpace),
+        status: RESERVE_STATUSES.has(status) ? (status as ReserveStockStatus) : 'ok',
       },
     ]
   })

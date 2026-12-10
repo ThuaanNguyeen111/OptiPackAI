@@ -27,14 +27,16 @@ import { ReasonField } from '../ui/ReasonField'
  * nhập số đếm thật → so với phiếu → lý do nếu lệch. Ô số lượng nằm trong panel để
  * số đếm luôn đứng cạnh số trên phiếu.
  */
+const OCR_UNAVAILABLE = 'WH_RECEIPT_OCR_UNAVAILABLE'
+
 /** Câu báo riêng cho từng kiểu lỗi đọc phiếu. */
 function ocrErrorText(err: unknown, vi: boolean): string {
   const code = getApiErrorCode(err)
   if (code === 'WH_RECEIPT_OCR_NOT_A_SLIP') {
     return vi ? 'Ảnh không giống phiếu giao hàng. Thử chụp lại cho rõ.' : 'This does not look like a delivery slip.'
   }
-  if (code === 'WH_RECEIPT_OCR_UNAVAILABLE') {
-    return vi ? 'Chưa cấu hình AI đọc phiếu.' : 'Slip reading is not set up. Enter counts by hand.'
+  if (code === OCR_UNAVAILABLE) {
+    return vi ? 'Chưa cấu hình AI đọc phiếu.' : 'Slip reading is not set up.'
   }
   return formatApiError(err)
 }
@@ -82,10 +84,19 @@ export function ReceiptEvidencePanel({
       const scan = await scanReceipt(photoUrls)
       const index = guessLine(scan, itemCodes)
       // Nhập mù (R3, AOFP-311): không điền số trên phiếu — nhân viên đếm và nhập trước, rồi mới đối chiếu.
-      onChange({ ...base, photoUrls, scan, ocrLineIndex: index, ocrError: null, pending: false })
+      onChange({ ...base, photoUrls, scan, ocrLineIndex: index, ocrError: null, ocrErrorCode: null, pending: false })
     } catch (err: unknown) {
       const attempt = err instanceof ApiError ? getApiErrorDetailString(err, 'ocrAttemptId') : null
-      onChange({ ...base, photoUrls, scan: null, ocrLineIndex: null, ocrError: ocrErrorText(err, vi), ocrAttemptId: attempt, pending: false })
+      onChange({
+        ...base,
+        photoUrls,
+        scan: null,
+        ocrLineIndex: null,
+        ocrError: ocrErrorText(err, vi),
+        ocrErrorCode: getApiErrorCode(err) ?? null,
+        ocrAttemptId: attempt,
+        pending: false,
+      })
     } finally {
       setBusy(null)
     }
@@ -290,7 +301,13 @@ export function ReceiptEvidencePanel({
             </Button>
           }
         >
-          {t('Bạn vẫn tự đếm và lưu được.', 'You can still count and save.')}
+          {!photosOnly
+            ? t('Bạn vẫn tự đếm và lưu được.', 'You can still count and save.')
+            : value.ocrAttemptId
+              ? t('Bạn vẫn tự đếm và lưu được, phiếu sẽ ghi "chưa đối chiếu AI".', 'You can still save; the receipt is marked "not verified by AI".')
+              : value.ocrErrorCode === OCR_UNAVAILABLE
+                ? t('Chưa lưu được phiếu. Nhờ Admin nhập API key ở Cài đặt đóng gói & AI rồi bấm Đọc lại.', 'Ask an Admin to add an API key in Packaging & AI settings, then retry.')
+                : t('Chưa lưu được phiếu bằng ảnh này.', 'This photo cannot be used for the receipt.')}
         </Alert>
       ) : null}
 
