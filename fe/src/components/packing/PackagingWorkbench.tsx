@@ -2738,6 +2738,8 @@ export function PackagingWorkbench() {
       </Modal>
 
       <PackResultDialog
+        // Nhóm mới → trạng thái "đã in tem" làm lại từ đầu.
+        key={packResult?.groupId ?? 'none'}
         result={packResult}
         vi={vi}
         onClose={() => setPackResult(null)}
