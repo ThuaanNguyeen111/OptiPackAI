@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, BackHandler, Linking, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
+import { useCameraPermissions } from 'expo-camera';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { Alert } from '@/components/ui/Alert';
@@ -20,6 +21,7 @@ import { useTheme } from '@/theme/theme';
 export function WebPage(): React.JSX.Element {
   const { hex } = useTheme();
   const insets = useSafeAreaInsets();
+  const [, requestCamera] = useCameraPermissions();
   const role = useAuth((s) => s.user?.role ?? null);
   const request = useWeb((s) => s.request);
   // Khai báo kiểu của react-native-webview mặc định P = undefined → props thành never: truyền P = object.
@@ -102,8 +104,12 @@ export function WebPage(): React.JSX.Element {
       case 'optipack:logout':
         await authStore.getState().logout();
         break;
+      case 'optipack:camera':
+        // Đã có quyền thì trả về ngay, không hiện hộp hỏi.
+        await requestCamera();
+        break;
     }
-  }, []);
+  }, [requestCamera]);
 
   if (failed) {
     return (
