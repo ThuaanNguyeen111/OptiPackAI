@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { sendToApp } from '../lib/embed-session'
 import { logout as logoutApi } from '../api/auth.api'
 import { fetchMyFeatures } from '../api/role-permissions.api'
 import type { Feature } from '../lib/rbac'
@@ -62,6 +63,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const logout = useCallback(async () => {
+    // Trong app: phiên thật do app giữ — để app đăng xuất (thu hồi refresh token) rồi về màn đăng nhập.
+    if (sendToApp({ type: 'optipack:logout' })) return
     const current = readSession()
     if (current) {
       try {

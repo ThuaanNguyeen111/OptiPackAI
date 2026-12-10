@@ -3206,7 +3206,6 @@ function BoxForm({
       tareG: tare,
       maxLoadG: load,
       reorderLevel: positiveInt(String(data.get('reorder') ?? '')) ?? undefined,
-      storageLocation: String(data.get('location') ?? ''),
       ...spec,
     })
       .then(() => onDone(tx(vi, 'Đã thêm thùng.', 'Box added.')))
@@ -3265,9 +3264,6 @@ function BoxForm({
         <Field label={tx(vi, 'Ngưỡng cảnh báo', 'Reorder level')}>
           <Input name="reorder" defaultValue="10" />
         </Field>
-        <Field label={tx(vi, 'Vị trí để', 'Storage')}>
-          <Input name="location" maxLength={100} placeholder={tx(vi, 'VD: Kệ B2 — tầng 1', 'e.g. Shelf B2 — level 1')} />
-        </Field>
         <Button type="submit" disabled={busy}>
           {tx(vi, 'Lưu', 'Save')}
         </Button>
@@ -3308,7 +3304,6 @@ function BoxEditForm({
       ...spec,
       name: String(data.get('name') ?? ''),
       reorderLevel: reorder,
-      storageLocation: String(data.get('location') ?? '') || null,
       isActive: data.get('active') === 'on',
     })
       .then(() => onDone(tx(vi, 'Đã cập nhật thùng.', 'Box updated.')))
@@ -3326,9 +3321,6 @@ function BoxEditForm({
         <CartonSpecFields vi={vi} fefco={item.fefcoCode ?? ''} ply={item.ply} />
         <Field label={tx(vi, 'Ngưỡng cảnh báo', 'Reorder level')}>
           <Input name="reorder" defaultValue={String(item.reorderLevel)} />
-        </Field>
-        <Field label={tx(vi, 'Vị trí để', 'Storage')}>
-          <Input name="location" maxLength={100} defaultValue={item.storageLocation ?? ''} />
         </Field>
         <Checkbox name="active" defaultChecked={item.isActive} label={tx(vi, 'Đang dùng', 'Active')} />
         <Button type="submit" disabled={busy}>
@@ -3506,7 +3498,6 @@ function CushionForm({
       weightGPerUnit: weight,
       priceVndPerUnit: 0,
       reorderLevel: positiveInt(String(data.get('reorder') ?? '')) ?? undefined,
-      storageLocation: String(data.get('location') ?? ''),
       reusable: data.get('reusable') === 'on',
     })
       .then(() => onDone(tx(vi, 'Đã thêm vật liệu chống sốc.', 'Shock protection added.')))
@@ -3540,9 +3531,6 @@ function CushionForm({
         </Field>
         <Field label={tx(vi, 'Ngưỡng', 'Reorder')}>
           <Input name="reorder" defaultValue="10" />
-        </Field>
-        <Field label={tx(vi, 'Vị trí để', 'Storage')}>
-          <Input name="location" maxLength={100} />
         </Field>
         <Checkbox name="reusable" label={tx(vi, 'Thu hồi được khi kiểm hàng hoàn', 'Recoverable on return inspection')} />
         <Button type="submit" disabled={busy}>
@@ -3582,7 +3570,6 @@ function CushionEditForm({
       unit: String(data.get('unit') ?? ''),
       weightGPerUnit: weight,
       reorderLevel: reorder,
-      storageLocation: String(data.get('location') ?? '') || null,
       reusable: data.get('reusable') === 'on',
       isActive: data.get('active') === 'on',
     })
@@ -3610,9 +3597,6 @@ function CushionEditForm({
         </Field>
         <Field label={tx(vi, 'Ngưỡng', 'Reorder')}>
           <Input name="reorder" defaultValue={String(item.reorderLevel)} />
-        </Field>
-        <Field label={tx(vi, 'Vị trí để', 'Storage')}>
-          <Input name="location" maxLength={100} defaultValue={item.storageLocation ?? ''} />
         </Field>
         <Checkbox name="reusable" defaultChecked={item.reusable} label={tx(vi, 'Thu hồi được', 'Recoverable')} />
         <Checkbox name="active" defaultChecked={item.isActive} label={tx(vi, 'Đang dùng', 'Active')} />

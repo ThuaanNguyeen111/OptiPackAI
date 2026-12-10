@@ -1,4 +1,4 @@
-import { embedApiBase, isEmbedMode } from './embed-session'
+import { embedApiBase, isEmbedMode, requestEmbedToken } from './embed-session'
 import { getAccessToken, getRefreshToken, updateTokens } from './auth-storage'
 import { isWaitingForReLogin, waitForReLogin } from './session-expiry'
 import { MARKETPLACE_ORDERS_ERROR_MESSAGES } from '../types/marketplace-orders'
@@ -138,8 +138,13 @@ async function withRefreshLock<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 async function rotateRefreshToken(sentAccess: string | null): Promise<RefreshOutcome> {
-  // Trang nhúng không tự làm mới token (xem embed-session.ts) — để app cấp token mới.
-  if (isEmbedMode()) return 'failed'
+  // Trang nhúng không tự làm mới token (xem embed-session.ts) — hỏi app cấp token mới.
+  if (isEmbedMode()) {
+    const token = await requestEmbedToken(sentAccess)
+    if (!token) return 'failed'
+    updateTokens(token, 'embed')
+    return 'ok'
+  }
   return withRefreshLock(async () => {
     // Tab khác vừa xoay xong trong lúc chờ khoá → dùng luôn token mới, không gửi token cũ (sẽ bị REUSED).
     const current = getAccessToken()

@@ -580,12 +580,15 @@ export function DashboardPage({ reportOnly = false }: { reportOnly?: boolean } =
                   </h3>
                   <p className="dash-metric-value">{summary.returns.customerRequests}</p>
                   <p className="dash-metric-hint">
-                    {vi ? 'Tỷ lệ trả ' : 'Return rate '}
-                    {formatPct(summary.returns.returnRate)}
+                    {vi
+                      ? `Hoàn trả thành công · tỷ lệ ${formatPct(summary.returns.returnRate)} trên đơn đã giao trong kỳ`
+                      : `Completed returns · ${formatPct(summary.returns.returnRate)} of orders delivered in range`}
                   </p>
                   <ul className="mt-3 space-y-1 text-sm">
                     {summary.returns.byType.length === 0 ? (
-                      <li className="dash-empty">{vi ? 'Không có phiếu trong kỳ.' : 'No requests in range.'}</li>
+                      <li className="dash-empty">
+                        {vi ? 'Chưa có phiếu đã đóng.' : 'No completed returns yet.'}
+                      </li>
                     ) : (
                       summary.returns.byType.map((row) => (
                         <li key={row.type} className="dash-platform-row">

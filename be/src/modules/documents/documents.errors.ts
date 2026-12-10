@@ -10,4 +10,5 @@ export const DOC_ERROR_CODES = {
   NO_BINS: 'DOC_NO_BINS', // không có ô nào khớp bộ lọc để in tem
   NO_CODES: 'DOC_NO_CODES', // in tem SKU mà không có mã nào
   TOO_MANY_LABELS: 'DOC_TOO_MANY_LABELS', // vượt giới hạn tem 1 lần in
+  NO_PARCELS: 'DOC_NO_PARCELS', // AOFP-518 — in tem mã nhóm khi nhóm chưa có kiện
 } as const;

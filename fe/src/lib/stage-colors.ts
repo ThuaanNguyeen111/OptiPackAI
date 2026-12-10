@@ -13,7 +13,7 @@ export const STAGE_COLOR: Record<FulfillmentStage, string> = {
 }
 
 const STAGE_PATHS: { stage: FulfillmentStage; paths: string[] }[] = [
-  { stage: 'pick', paths: ['/app/order-groups', '/app/warehouse', '/app/inventory', '/app/admin/warehouse'] },
+  { stage: 'pick', paths: ['/app/order-groups', '/app/warehouse', '/app/inventory', '/app/inventory/reserve', '/app/admin/warehouse'] },
   {
     stage: 'pack',
     paths: [

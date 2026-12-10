@@ -13,7 +13,7 @@
 
 | # | Việc | Mục | Ước lượng | Trạng thái |
 |---|---|---|---|---|
-| 37 | 🆕 10–11/12 **Khu lưu trữ nằm ngoài kệ** (BE AOFP-517): trang "Khu lưu trữ" hiện bảng mỗi mã 1 dòng như trang Vật liệu đóng gói (không còn dãy / kệ); ẩn ô `LUU-TRU` khỏi các danh sách ô; bỏ lựa chọn "khu dự trữ" khi tạo / sửa khu; sức chứa ô lấy hàng tối đa 30; bỏ ô nhập mức tối thiểu; 1 thông báo mới `restock_needed` | 36 | ~3 giờ | ☐ Chưa làm |
+| 37 | 🆕 10–11/12 **Khu lưu trữ nằm ngoài kệ** (BE AOFP-522): trang "Khu lưu trữ" hiện bảng mỗi mã 1 dòng như trang Vật liệu đóng gói (không còn dãy / kệ); ẩn ô `LUU-TRU` khỏi các danh sách ô; bỏ lựa chọn "khu dự trữ" khi tạo / sửa khu; sức chứa ô lấy hàng tối đa 30; bỏ ô nhập mức tối thiểu; 1 thông báo mới `restock_needed` | 36 | ~3 giờ | ☐ Chưa làm |
 | 36 | 🆕 10/12 **Gợi ý chia ô theo luật kho mới + mỗi mã 1 ô dự trữ** (BE AOFP-507, AOFP-509): ô lấy hàng trước rồi mới khu dự trữ, khu dự trữ tối đa 500/mã, mã chỉ được 1 ô dự trữ (lỗi mới `WH_RESERVE_SKU_HAS_BIN`) | 35 | ~15 phút | ☐ Chưa làm (web vẫn chạy đúng, chỉ thiếu câu giải thích) |
 | 35 | 🆕 09/12 **Đồng bộ catalog Tiki → nối SKU Tiki** (BE AOFP-492) | 34 | ~1 giờ | ✅ Web xong 10/12: nút "Đồng bộ catalog" báo theo từng sàn ("Lazada 12 SKU · Tiki 4 SKU"); shop lỗi ghi tên sàn + mã shop + lý do |
 | 34 | 🆕 09/12 **Kho: bỏ Kiểm kê, khu dự trữ 500, tạo kho theo Tỉnh/Quận, xử lý phiếu chưa xác minh ảnh** (BE AOFP-478 – 481) | 33 | ~1,5 ngày | ✅ Web xong 10/12: tạo/sửa kho chọn Tỉnh → Quận + xem trước mã kho (mã bị lấy mất thì báo mã mới), bỏ Kiểm kê, chặn NCC < 2 / số phiếu < 3 ký tự, tab "Khu dự trữ", nút "Bổ sung" một lần kèm nhãn lý do, Duyệt / Yêu cầu chụp lại / Huỷ phiếu / Gửi ảnh phiếu mới, 4 thông báo phiếu mở đúng phiếu, dãy D1–D5 + 1–5 kệ mỗi bên, bỏ hộp "Khu dự trữ còn mã này" ở phiếu lô |
@@ -30,7 +30,7 @@
 
 ---
 
-## 36. 🆕 10–11/12/2026 — Khu lưu trữ nằm ngoài kệ (dòng 37, BE AOFP-517)
+## 36. 🆕 10–11/12/2026 — Khu lưu trữ nằm ngoài kệ (dòng 37, BE AOFP-522)
 
 Thuận chốt 10/12: khu lưu trữ (trước gọi "khu dự trữ") **không còn là một khu có dãy / kệ / ô** trong kho. Nó là một nơi riêng, hiển thị dạng **bảng như trang Vật liệu đóng gói**: mỗi mã 1 dòng, không có ô. Mỗi mã giữ tối đa **500**. Mã ở Khu lưu trữ về 0 thì hệ thống báo **nhập lô mới**.
 
@@ -447,7 +447,7 @@ Việc FE (`PackagingWorkbench.tsx`):
 | `sales.daily[]` | `date` (YYYY-MM-DD giờ VN), `ordersReceived`, `revenuePlacedVnd`, `ordersDelivered`, `revenueDeliveredVnd` | Đủ mọi ngày trong kỳ, ngày không có đơn = 0 | Biểu đồ đường / cột theo ngày (2 đường: đặt hàng, đã giao) |
 | `delivery` | `shipmentsCreated`, `shipmentsDelivered`, `firstAttemptSuccessRate`, `avgDeliveryHours`, `returnedToWarehouse` | Vận đơn tạo / giao xong trong kỳ; tỷ lệ giao được ngay lần 1; giờ trung bình từ tạo vận đơn → giao xong | Thẻ số; tỷ lệ dạng % hoặc vòng tròn |
 | `costs` | `shippingCostVnd`, `ordersShipped`, `shippingCostPerOrderVnd`, `packagingCostVnd`, `ordersPacked`, `packagingCostPerOrderVnd`, `fulfillmentCostRate` | Phí ship (phí thật từng kiện GHN, không có thì báo giá lúc tạo vận đơn) + bao bì; tỷ lệ (ship + bao bì) / doanh thu đặt hàng | Thẻ số + cột chồng ship / bao bì; giữ thẻ "Tiết kiệm bao bì" từ `/packaging-materials/savings` |
-| `returns` | `customerRequests`, `byType[] { type, count }`, `returnRate` | Phiếu khách yêu cầu trong kỳ (`return_refund`, `refund_only`, `exchange`); tỷ lệ ≈ phiếu / đơn đã giao | Thẻ số + chia theo loại |
+| `returns` | `customerRequests`, `byType[] { type, count }`, `returnRate` | 🔄 10/12: mọi phiếu khách **đã đóng** (`status=closed`; `return_refund` / `refund_only` / `exchange`) — khớp tab Đã đóng, **không** lọc `from/to`. Không đếm chờ duyệt / đang về kho / từ chối / hủy / giao thất bại. Tỷ lệ ≈ phiếu đã đóng (mọi lúc) / đơn đã giao trong kỳ | Thẻ số + chia theo loại; nhãn «Hoàn trả thành công» |
 | `express` | `total`, `onTime`, `late`, `pending`, `onTimeRate` | Đơn hỏa tốc có hạn đóng gói trong kỳ: đóng xong trước hạn = đúng hạn; quá hạn chưa đóng / đóng sau hạn = trễ | Thẻ "Hỏa tốc đúng hạn x%" (thay "94.7% / SLA 92%" giả) |
 | `warehouse` | `shortageSkus[] { sku, shortage, groups }`, `shortageSkuCount`, `outOfStockSkus[]`, `outOfStockSkuCount`, `materialsBelowReorder[] { code, name, kind, usable, reorderLevel }` | SKU thiếu so với đơn chờ lấy (top 10); SKU có vị trí kệ nhưng tồn = 0 (top 10); thùng/vật tư dùng được ≤ mức đặt lại | Danh sách ngắn có link sang màn kho / vật tư |
 
@@ -969,7 +969,7 @@ Lọc riêng: `GET /order-groups?packing_blocked=true`. Kho bấm "Xác nhận s
 - `PATCH /users/:id/leave` (Admin, Store Owner), body `{ on_leave: boolean, until?: ISO, note?: string (≤200) }` → trả 1 dòng nhân viên như danh sách Admin. `until` (tuỳ chọn) qua hạn thì tự tính đi làm lại. Chỉ cho Warehouse Staff / Packaging Staff / Shipping Coordinator (`422 USER_LEAVE_NOT_STAFF`); `until` đã qua → `400 USER_LEAVE_UNTIL_PAST`.
 - `GET /users` mỗi dòng thêm `on_leave` (đã tính hạn), `on_leave_until`, `on_leave_note`.
 - Danh sách chọn người: `GET /order-groups/staff/search` và `GET /packing/staff` mỗi dòng thêm `onLeave: boolean`, `onLeaveUntil: string | null`.
-- Người nghỉ: hệ thống **không tự giao** việc lấy hàng / đóng gói; giao tay → `409 ORD_GROUP_STAFF_ON_LEAVE` (lấy hàng) / `409 PACKING_PACKER_ON_LEAVE` (đóng gói). Việc họ đang giữ **không tự chuyển** — dùng "Đổi người".
+- Người nghỉ: hệ thống **không tự giao** việc lấy hàng / đóng gói; giao tay → `409 ORD_GROUP_STAFF_ON_LEAVE` (lấy hàng) / `409 PACKING_PACKER_ON_LEAVE` (đóng gói). Việc họ đang giữ **không tự chuyển** — Admin dùng "Đổi người" (nhân viên kho không có nút này; API 403 `ORD_GROUP_STAFF_REASSIGN_FORBIDDEN`).
 
 **Bước 1 — API** (`fe/src/api/users.api.ts`): thêm `setUserLeaveApi(id, { on_leave, until?, note? })`; kiểu nhân viên thêm `onLeave`, `onLeaveUntil`, `onLeaveNote` (map từ `on_leave`…).
 

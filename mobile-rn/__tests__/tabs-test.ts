@@ -1,57 +1,45 @@
-// Port phần chọn tab của mobile/test (tabLabelsFor trong app_shell.dart).
 import { UserRole } from '@/features/auth/auth-models';
 import { defaultFeaturesFor, parseFeatures } from '@/features/auth/role-permissions';
-import { TABS, tabsFor } from '@/features/home/tabs';
+import { menuFor, webTabFor, workTabsFor } from '@/features/home/tabs';
 
-const labels = (role: UserRole, features: Set<string>) => tabsFor(role, features).map((k) => TABS[k].label);
+const labels = (role: UserRole, features: Set<string>) => workTabsFor(role, features).map((t) => t.label);
 
 describe('tab theo vai trò', () => {
-  it('quyền mặc định giống bảng trong mobile/README.md', () => {
-    expect(labels(UserRole.WAREHOUSE_STAFF, defaultFeaturesFor(UserRole.WAREHOUSE_STAFF))).toEqual([
-      'Lấy hàng',
-      'Kho',
-      'Hoàn hàng',
-      'Lịch sử',
-      'Thông báo',
-    ]);
-    expect(labels(UserRole.PACKAGING_STAFF, defaultFeaturesFor(UserRole.PACKAGING_STAFF))).toEqual([
-      'Đóng gói',
-      'Lịch sử',
-      'Thông báo',
-    ]);
-    expect(labels(UserRole.SHIPPING_COORDINATOR, defaultFeaturesFor(UserRole.SHIPPING_COORDINATOR))).toEqual([
-      'Giao hàng',
-      'Lịch sử',
-      'Thông báo',
-    ]);
-    expect(labels(UserRole.STORE_OWNER, defaultFeaturesFor(UserRole.STORE_OWNER))).toEqual([
-      'Tổng quan',
-      'Duyệt hoàn',
-      'Lịch sử',
-      'Thêm',
-      'Thông báo',
-    ]);
-    expect(labels(UserRole.ADMIN, defaultFeaturesFor(UserRole.ADMIN))).toEqual([
-      'Tổng quan',
-      'Lấy hàng',
-      'Đóng gói',
-      'Thêm',
-      'Thông báo',
-    ]);
+  it('tối đa 2 tab việc (thêm Thông báo + Menu là 4), việc chính của vai trò đứng đầu', () => {
+    expect(labels(UserRole.WAREHOUSE_STAFF, defaultFeaturesFor(UserRole.WAREHOUSE_STAFF))).toEqual(['Lấy hàng', 'Kho']);
+    expect(labels(UserRole.PACKAGING_STAFF, defaultFeaturesFor(UserRole.PACKAGING_STAFF))).toEqual(['Đóng gói']);
+    expect(labels(UserRole.SHIPPING_COORDINATOR, defaultFeaturesFor(UserRole.SHIPPING_COORDINATOR))).toEqual(['Giao hàng']);
+    expect(labels(UserRole.STORE_OWNER, defaultFeaturesFor(UserRole.STORE_OWNER))).toEqual(['Tổng quan', 'Trả hàng']);
+    expect(labels(UserRole.ADMIN, defaultFeaturesFor(UserRole.ADMIN))).toEqual(['Tổng quan', 'Đóng gói']);
   });
 
   it('Admin tắt trang thì tab biến mất, bật thêm thì tab mới vào sau tab quen thuộc', () => {
-    expect(labels(UserRole.PACKAGING_STAFF, new Set(['shipping']))).toEqual(['Giao hàng', 'Thông báo']);
-    expect(labels(UserRole.SHIPPING_COORDINATOR, new Set(['shipping', 'dashboard', 'packing']))).toEqual([
-      'Giao hàng',
-      'Tổng quan',
-      'Đóng gói',
-      'Thông báo',
-    ]);
+    expect(labels(UserRole.PACKAGING_STAFF, new Set(['shipping']))).toEqual(['Giao hàng']);
+    expect(labels(UserRole.SHIPPING_COORDINATOR, new Set(['shipping', 'dashboard', 'packing']))).toEqual(['Giao hàng', 'Tổng quan']);
   });
 
-  it('tối đa 4 tab việc + Thông báo', () => {
-    expect(tabsFor(UserRole.WAREHOUSE_STAFF, defaultFeaturesFor(UserRole.ADMIN))).toHaveLength(5);
+  it('sáng đúng tab theo trang web đang mở; trang ngoài tab (mở từ Menu) → null', () => {
+    const tabs = workTabsFor(UserRole.ADMIN, defaultFeaturesFor(UserRole.ADMIN));
+    expect(webTabFor('/app', tabs)).toBe('overview');
+    expect(webTabFor('/app?tab=analytics', tabs)).toBe('overview');
+    expect(webTabFor('/app/packing?group=1', tabs)).toBe('packing');
+    expect(webTabFor('/app/inventory', tabs)).toBeNull();
+    const owner = workTabsFor(UserRole.STORE_OWNER, defaultFeaturesFor(UserRole.STORE_OWNER));
+    expect(webTabFor('/app/returns/abc', owner)).toBe('returns');
+  });
+
+  it('Menu lọc theo trang được bật; Báo cáo chỉ hiện riêng khi không xem được Tổng quan', () => {
+    const items = (role: UserRole, f: Set<string>) => menuFor(role, f).flatMap((g) => g.items.map((i) => i.label));
+    expect(items(UserRole.WAREHOUSE_STAFF, defaultFeaturesFor(UserRole.WAREHOUSE_STAFF))).toEqual([
+      'Lấy hàng',
+      'Kho (quét mã)',
+      'Hàng hoàn về kho',
+      'Tình trạng kho',
+      'Vật liệu đóng gói',
+      'Lịch sử thao tác',
+    ]);
+    expect(items(UserRole.SHIPPING_COORDINATOR, new Set(['analytics']))).toEqual(['Báo cáo']);
+    expect(items(UserRole.SHIPPING_COORDINATOR, new Set(['analytics', 'dashboard']))).toEqual(['Tổng quan']);
   });
 
   it('đọc GET /role-permissions/me, sai dạng trả null', () => {

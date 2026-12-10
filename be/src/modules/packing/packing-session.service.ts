@@ -203,6 +203,7 @@ export class PackingSessionService {
         { groupId, parcels: open.map((p) => ({ parcelNo: p.parcel_no, status: p.status })) },
       );
     }
+    await this.notifyPacked(groupId, result);
     return { plan: result, completed: true };
   }
 
@@ -707,6 +708,7 @@ export class PackingSessionService {
     for (const p of outcome.plan.parcels.filter((x) => weights.has(x.parcel_no) && x.status === 'held'))
       await this.notifyHeld(groupId, p, settings);
     await this.notifyStock(consumed, consumedMaterials, shortfalls);
+    if (outcome.completed) await this.notifyPacked(groupId, outcome.plan);
     return outcome;
   }
 
@@ -772,7 +774,7 @@ export class PackingSessionService {
       dto.action === 'reopen' && parcel.seal_photo_urls?.length
         ? { $push: { activity: this.activity('unseal', userId, `Mở kiện ${String(parcelNo)} ra đóng lại (lệch cân)`, parcelNo, dto.reason, parcel.seal_photo_urls) } }
         : {};
-    return this.runInTransaction(async (session) => {
+    const reviewed = await this.runInTransaction(async (session) => {
       const updated = await this.planModel.findOneAndUpdate(
         { _id: plan._id, version: plan.version, is_active: true },
         { $set: { parcels }, ...keptPhotos, $inc: { version: 1 } },
@@ -782,6 +784,8 @@ export class PackingSessionService {
       const finalized = await this.finalizeIfComplete(updated, userId, session);
       return { plan: finalized ?? updated, completed: finalized !== null };
     });
+    if (reviewed.completed) await this.notifyPacked(groupId, reviewed.plan);
+    return reviewed;
   }
 
   // ------------------------------------------------------------------ hoàn tác niêm phong (08/10/2026)
@@ -1096,6 +1100,7 @@ export class PackingSessionService {
       const finalized = await this.finalizeIfComplete(doc, userId, session);
       return { plan: finalized ?? doc, completed: finalized !== null };
     });
+    if (outcome.completed) await this.notifyPacked(groupId, outcome.plan);
     return { ...outcome, restocked, withoutLocation, box, materials };
   }
 
@@ -1284,6 +1289,28 @@ export class PackingSessionService {
       await this.notificationsService.notify(params);
     } catch (error: unknown) {
       this.logger.error(`Gửi thông báo thất bại: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  /**
+   * AOFP-518 — nhóm vừa đóng gói xong (mọi kiện niêm phong, đã dán tem mã nhóm): báo Điều phối
+   * quét tem ở trang Vận chuyển để chọn hãng, tạo vận đơn và in nhãn.
+   */
+  private async notifyPacked(groupId: string, plan: PackingPlanDocument): Promise<void> {
+    try {
+      const group = await this.orderGroupsService.findOrderGroupById(groupId);
+      const parcels = plan.parcels.filter(isLiveParcel).length;
+      await this.safeNotify({
+        recipientRole: UserRole.SHIPPING_COORDINATOR,
+        type: NotificationType.GROUP_READY_TO_SHIP,
+        severity: 'info',
+        title: `Nhóm ${group.group_code ?? groupId} đã đóng gói xong`,
+        message: `${String(parcels)} kiện đã niêm phong, dán tem mã nhóm, chờ ở khu giao. Quét tem ở trang Vận chuyển để chọn hãng, tạo vận đơn và in nhãn.`,
+        relatedEntityType: 'order_group',
+        relatedEntityId: groupId,
+      });
+    } catch (error: unknown) {
+      this.logger.error(`Báo nhóm đã đóng gói thất bại: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 

@@ -89,6 +89,7 @@ Danh sách nhóm đơn và thông báo gọi `limit` 20–30, cuộn thêm bằn
 ### 4.1 Việc của tôi (dòng 4)
 
 - `GET /order-groups?assigned_staff_id=<id của mình>&fulfillment_status=picking&limit=30` — nhóm đơn giao cho mình. Thêm `order_priority=express` nếu muốn tab riêng cho Hỏa Tốc.
+- 🔄 **10/12:** nút **Đổi người** chỉ Admin. Nhân viên kho: nhóm trống → **Nhận việc** (`POST /order-groups/:id/assign` với `staff_id` của mình); nhóm đã có người → không đổi. 403 `ORD_GROUP_STAFF_REASSIGN_FORBIDDEN`.
 - Hỏa Tốc xếp lên đầu, hiện đếm ngược từ `packagingDeadline` ("còn 45 phút"), đỏ khi `isOverdue`.
 - Bấm vào nhóm → `GET /order-groups/:id` (đọc `version` để dùng cho các nút ghi).
 
@@ -236,7 +237,7 @@ BE: `API_LIST.md` mục 40 (màn web ở `FE_UPDATE_CHECKLIST.md` mục 33).
 - **Thông báo:** 4 nhãn mới, đều mở chi tiết phiếu nhập: `receipt_ai_unverified` (Admin, Store Owner), `receipt_retake_requested` (nhân viên lập phiếu), `receipt_photo_resubmitted` (Admin, Store Owner), `receipt_cancelled` (nhân viên lập phiếu).
 - Store Owner trên app (tuỳ chọn): nút Duyệt / Yêu cầu chụp lại / Huỷ phiếu như web mục 33.6.
 
-## 8h. 🆕 10–11/12/2026 — Khu lưu trữ nằm ngoài kệ (BE AOFP-517)
+## 8h. 🆕 10–11/12/2026 — Khu lưu trữ nằm ngoài kệ (BE AOFP-522)
 
 Khu lưu trữ không còn dãy / kệ: mỗi kho có 1 ô hệ thống `LUU-TRU`, mỗi mã 1 dòng, tối đa 500. App chỉ cần:
 - Dòng tồn có `binCode = "LUU-TRU"` → hiện "Khu lưu trữ".

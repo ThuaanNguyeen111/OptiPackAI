@@ -53,12 +53,21 @@ npm run typecheck && npm run lint && npm test
 | 0 | Khung Expo + NativeWind + màu từ web + màn đăng nhập (chỉ giao diện) | xong |
 | 1 | ApiClient (refresh xoay vòng), đăng nhập thật + MFA + Google, khoá 72 giờ, quên / đổi mật khẩu, tab theo vai trò | xong, kể cả con cú ở màn đăng nhập (`packages/shared` để lại tới khi dùng chung kiểu dữ liệu ở giai đoạn 2) |
 | 2 | Kho: lấy hàng, quét, hàng đợi offline (giữ 8 quy tắc trong `mobile/README.md`) | có Lấy hàng và tra tồn theo ô/SKU; nhập kho, kiểm kê, chuyển ô và Hoàn hàng còn mở |
-| 3 | Đóng gói (3D qua WebView `/embed/packing`, ảnh bằng chứng) | chưa |
-| 4 | Giao hàng (phiếu bàn giao PDF, quét nhãn) | chưa |
-| 5 | Chủ shop / Admin, thông báo + FCM | chưa |
+| 3 | Đóng gói | xong theo cách lai (10/12/2026): tab mở trang web `/app/packing` trong WebView |
+| 4 | Giao hàng | xong theo cách lai: tab mở `/app/shipping`; phiếu/nhãn PDF do app tải rồi mở bảng chia sẻ (In) |
+| 5 | Chủ shop / Admin, thông báo + FCM | Tổng quan, Duyệt hoàn, Lịch sử, Thêm (web đủ menu) mở trang web; Thông báo native (chạm → mở trang web của việc đó). FCM chưa |
 | 6 | Thay app, xoá `mobile/` | chưa |
 
 Mỗi phần port luôn test Dart tương ứng trong `mobile/test/` sang jest.
+
+### Cách lai (10/12/2026, user chốt)
+
+Đăng nhập, Lấy hàng, Tra tồn, Thông báo là màn native. Các tab còn lại mở **đúng trang web** (`src/components/WebPage.tsx`) nên nghiệp vụ và giao diện luôn khớp web, sửa một chỗ:
+
+- App đưa phiên qua fragment `#embed=1&t=<access>&r=<role>&a=<API>` (không gửi lên máy chủ). Web (`fe/src/lib/embed-session.ts`) không tự xoay refresh token: hết hạn thì hỏi app (`optipack:token-request`), app làm mới bằng `ApiClient.accessTokenFor` rồi trả token.
+- PDF (phiếu đơn hàng, nhãn, phiếu bàn giao, phiếu kho): web gửi `optipack:document` + đường dẫn API, app tải bằng token rồi mở bảng chia sẻ. Đăng xuất trên web = app đăng xuất.
+- Địa chỉ web: `EXPO_PUBLIC_WEB_BASE_URL` (mặc định https://optipack.io.vn). Web phải có bản deploy chứa `embed=1` thì tab web mới tự đăng nhập.
+- Cài lên điện thoại (Android, cắm USB, bật Gỡ lỗi USB): `npx expo prebuild --platform android` rồi `cd android && ./gradlew assembleRelease`, cài `android/app/build/outputs/apk/release/app-release.apk` bằng `adb install -r`. Bản release ký bằng debug keystore: đăng nhập Google chỉ chạy khi SHA-1 của keystore đó đã khai trong OAuth client Android.
 
 ### Thử luồng Lấy hàng
 
@@ -68,7 +77,7 @@ Mỗi phần port luôn test Dart tương ứng trong `mobile/test/` sang jest.
 
 ### Tra tồn kho
 
-- Nhân viên kho mở tab **Kho**. Admin mở **Thêm → Kho**. App dùng kho đang hoạt động.
+- Nhân viên kho mở tab **Kho**. Admin mở **Thêm → Kho (quét mã)**. App dùng kho đang hoạt động.
 - **Theo ô** lọc trạng thái chứa hàng của cả ô, kể cả ô chưa gán SKU. **Theo SKU** lọc từng dòng tồn tại ô. Chạm một dòng có mã, dùng camera, hoặc nhập mã ô để mở chi tiết.
 
 ## Cấu trúc

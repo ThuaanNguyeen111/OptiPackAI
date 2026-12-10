@@ -164,20 +164,32 @@ const VOID_FILL: { kind: MaterialKind; vi: string; en: string }[] = [
   { kind: 'tissue_paper', vi: 'giấy lót', en: 'tissue paper' },
 ]
 
-/**
- * AOFP-349: lời bước gập nắp theo ĐÚNG vật tư của kiện — kiện không có vật tư chèn (từ AOFP-345 chỉ kiện
- * dễ vỡ mới chèn gối hơi) thì không bảo "chèn vật tư vào khoảng trống".
- */
-export function closeNote(materials: MaterialRow[] | undefined, vi: boolean): string {
+function fillParts(materials: MaterialRow[] | undefined, vi: boolean): string[] {
   const counts = materialCounts(materials)
-  const fill = VOID_FILL.filter((f) => counts.has(f.kind)).map(
-    (f) => `${String(counts.get(f.kind))} ${vi ? f.vi : f.en}`,
-  )
-  const tape = counts.has('fragile_tape')
-  if (vi) {
-    const head = fill.length > 0 ? `Chèn ${fill.join(' và ')} vào khoảng trống, gập` : 'Gập'
-    return `${head} 2 nắp ngắn rồi 2 nắp dài, dán băng keo${tape ? ', dán tem cảnh báo dễ vỡ lên nắp' : ''}.`
-  }
-  const head = fill.length > 0 ? `Fill gaps with ${fill.join(' and ')}, fold` : 'Fold'
-  return `${head} short flaps then long flaps, tape the box${tape ? ', put the fragile label on the lid' : ''}.`
+  return VOID_FILL.filter((f) => counts.has(f.kind)).map((f) => `${String(counts.get(f.kind))} ${vi ? f.vi : f.en}`)
+}
+
+/**
+ * Bước chèn riêng: chèn vật liệu lấp trống xong xuôi rồi mới đặt phiếu đơn hàng và gập nắp.
+ * AOFP-349: chỉ có khi kiện thật sự có vật liệu chèn (từ AOFP-345 chỉ kiện dễ vỡ mới chèn gối hơi).
+ */
+export function fillNote(materials: MaterialRow[] | undefined, vi: boolean): string | null {
+  const fill = fillParts(materials, vi)
+  if (fill.length === 0) return null
+  return vi ? `Chèn ${fill.join(' và ')} vào khoảng trống cho hàng không xê dịch.` : `Fill the gaps with ${fill.join(' and ')} so nothing shifts.`
+}
+
+/** Lời bước gập nắp — vật liệu chèn đã nằm ở bước chèn trước đó. */
+export function closeNote(materials: MaterialRow[] | undefined, vi: boolean): string {
+  const tape = materialCounts(materials).has('fragile_tape')
+  if (vi) return `Gập 2 nắp ngắn rồi 2 nắp dài, dán băng keo${tape ? ', dán tem cảnh báo dễ vỡ lên nắp' : ''}.`
+  return `Fold short flaps then long flaps, tape the box${tape ? ', put the fragile label on the lid' : ''}.`
+}
+
+/** Tuỳ chọn dựng bước của một kiện theo vật tư — danh sách bước chữ và hoạt ảnh 3D dùng chung. */
+export function packOptionsFor(materials: MaterialRow[] | undefined): {
+  wrapItem: (profile: PackingItemProfile | undefined) => boolean
+  fill: boolean
+} {
+  return { wrapItem: bubbleWrapFor(materials), fill: fillParts(materials, true).length > 0 }
 }

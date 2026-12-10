@@ -1,59 +1,146 @@
 import { UserRole } from '@/features/auth/auth-models';
 
-/** Tên route trong src/app/(app)/(tabs)/. */
-export type TabKey =
-  | 'overview'
-  | 'pick'
-  | 'stock'
-  | 'warehouse-returns'
-  | 'packing'
-  | 'shipping'
-  | 'returns-approval'
-  | 'history'
-  | 'more'
-  | 'notifications';
+/** Tab việc. `web`: một trang của web mở trong WebView chung (tab `web`); `native`: màn của app. */
+export type WorkKey = 'overview' | 'pick' | 'stock' | 'packing' | 'shipping' | 'returns';
+export type WorkTab = { key: WorkKey; label: string; needs: string[] } & (
+  | { kind: 'native'; route: 'pick' | 'stock' }
+  | { kind: 'web'; path: string }
+);
 
-export type TabSpec = { key: TabKey; label: string; needs: string[] };
-
-/** Nhãn + trang cần có (ít nhất 1 trong `needs`; rỗng = luôn hiện). Chép từ mobile/lib/features/home/app_shell.dart. */
-export const TABS: Record<TabKey, TabSpec> = {
-  overview: { key: 'overview', label: 'Tổng quan', needs: ['dashboard'] },
-  pick: { key: 'pick', label: 'Lấy hàng', needs: ['picking'] },
-  stock: { key: 'stock', label: 'Kho', needs: ['inventory'] },
-  'warehouse-returns': { key: 'warehouse-returns', label: 'Hoàn hàng', needs: ['picking', 'inventory'] },
-  packing: { key: 'packing', label: 'Đóng gói', needs: ['packing'] },
-  shipping: { key: 'shipping', label: 'Giao hàng', needs: ['shipping'] },
-  'returns-approval': { key: 'returns-approval', label: 'Duyệt hoàn', needs: ['returns'] },
-  history: { key: 'history', label: 'Lịch sử', needs: ['history'] },
-  more: { key: 'more', label: 'Thêm', needs: [] },
-  notifications: { key: 'notifications', label: 'Thông báo', needs: [] },
+/** Nhãn + trang cần có (ít nhất 1 trong `needs`). */
+export const WORK_TABS: Record<WorkKey, WorkTab> = {
+  overview: { key: 'overview', label: 'Tổng quan', needs: ['dashboard'], kind: 'web', path: '/app' },
+  pick: { key: 'pick', label: 'Lấy hàng', needs: ['picking'], kind: 'native', route: 'pick' },
+  stock: { key: 'stock', label: 'Kho', needs: ['inventory'], kind: 'native', route: 'stock' },
+  packing: { key: 'packing', label: 'Đóng gói', needs: ['packing'], kind: 'web', path: '/app/packing' },
+  shipping: { key: 'shipping', label: 'Giao hàng', needs: ['shipping'], kind: 'web', path: '/app/shipping' },
+  returns: { key: 'returns', label: 'Trả hàng', needs: ['returns'], kind: 'web', path: '/app/returns' },
 };
 
-/** Thanh dưới tối đa 5 mục: 4 tab việc + Thông báo. */
-const MAX_WORK_TABS = 4;
+/** Thanh dưới 3 mục: tối đa 2 tab việc + Menu (Thông báo ở đầu Menu; mọi trang còn lại nằm trong Menu). */
+const MAX_WORK_TABS = 2;
 
-const PREFERRED: Record<UserRole, TabKey[]> = {
-  [UserRole.WAREHOUSE_STAFF]: ['pick', 'stock', 'warehouse-returns', 'history'],
+const PREFERRED: Record<UserRole, WorkKey[]> = {
+  [UserRole.WAREHOUSE_STAFF]: ['pick', 'stock'],
   [UserRole.PACKAGING_STAFF]: ['packing'],
   [UserRole.SHIPPING_COORDINATOR]: ['shipping'],
-  // Các trang còn lại của web nằm trong "Thêm".
-  [UserRole.STORE_OWNER]: ['overview', 'returns-approval', 'history', 'more'],
-  [UserRole.ADMIN]: ['overview', 'pick', 'packing', 'more'],
+  [UserRole.STORE_OWNER]: ['overview', 'returns'],
+  [UserRole.ADMIN]: ['overview', 'packing'],
 };
 
-const ALL_WORK: TabKey[] = ['overview', 'pick', 'stock', 'warehouse-returns', 'packing', 'shipping', 'returns-approval', 'history'];
+const ALL_WORK: WorkKey[] = ['overview', 'pick', 'stock', 'packing', 'shipping', 'returns'];
+
+const allowed = (needs: string[], features: Set<string>): boolean => needs.some((f) => features.has(f));
 
 /**
- * Tab hiện cho vai trò, lọc theo trang Admin bật (`GET /role-permissions/me`).
- * Tab quen thuộc của vai trò trước, rồi tab của trang được bật thêm. Ẩn tab chỉ để gọn — quyền thật do BE kiểm.
+ * Tab việc cho vai trò, lọc theo trang Admin bật (`GET /role-permissions/me`): tab quen thuộc của vai trò
+ * trước, rồi tab của trang được bật thêm. Ẩn tab chỉ để gọn — quyền thật do BE kiểm.
  */
-export function tabsFor(role: UserRole, features: Set<string>): TabKey[] {
-  const tabs: TabKey[] = [];
+export function workTabsFor(role: UserRole, features: Set<string>): WorkTab[] {
+  const keys: WorkKey[] = [];
   for (const key of [...PREFERRED[role], ...ALL_WORK]) {
-    if (tabs.length >= MAX_WORK_TABS) break;
-    const { needs } = TABS[key];
-    const allowed = needs.length === 0 || needs.some((f) => features.has(f));
-    if (allowed && !tabs.includes(key)) tabs.push(key);
+    if (keys.length >= MAX_WORK_TABS) break;
+    if (allowed(WORK_TABS[key].needs, features) && !keys.includes(key)) keys.push(key);
   }
-  return [...tabs, 'notifications'];
+  return keys.map((k) => WORK_TABS[k]);
+}
+
+/** Tab web nào ứng với trang web đang mở (đường dẫn dài nhất khớp; `/app` chỉ khớp đúng trang Tổng quan). */
+export function webTabFor(path: string, tabs: WorkTab[]): WorkKey | null {
+  const clean = path.split(/[?#]/)[0].replace(/\/+$/, '') || '/';
+  let best: { key: WorkKey; len: number } | null = null;
+  for (const tab of tabs) {
+    if (tab.kind !== 'web') continue;
+    const hit = tab.path === '/app' ? clean === '/app' : clean === tab.path || clean.startsWith(`${tab.path}/`);
+    // Admin: /app/returns tự chuyển sang /app/admin/returns.
+    const adminHit = clean.startsWith(tab.path.replace('/app/', '/app/admin/')) && tab.path !== '/app';
+    if ((hit || adminHit) && (!best || tab.path.length > best.len)) best = { key: tab.key, len: tab.path.length };
+  }
+  return best?.key ?? null;
+}
+
+/** Một mục trong Menu: trang web, hoặc màn native của app. */
+export type MenuItem = { label: string; feature: string | null } & ({ path: string } | { route: '/pick' | '/stock' });
+export type MenuGroup = { title: string | null; items: MenuItem[] };
+
+// Chép từ fe/src/lib/nav-config.ts (ADMIN_NAV / STAFF_NAV) — sửa bên web thì sửa cả đây.
+const ADMIN_MENU: MenuGroup[] = [
+  { title: null, items: [{ label: 'Tổng quan', path: '/app', feature: null }] },
+  {
+    title: 'Đơn hàng',
+    items: [
+      { label: 'Đơn hàng', path: '/app/admin/orders', feature: null },
+      { label: 'Nhóm đơn', path: '/app/order-groups', feature: null },
+      { label: 'Sự cố', path: '/app/admin/incidents', feature: null },
+      { label: 'Trả hàng', path: '/app/admin/returns', feature: null },
+    ],
+  },
+  {
+    title: 'Vận hành kho',
+    items: [
+      { label: 'Lấy hàng', route: '/pick', feature: null },
+      { label: 'Kho (quét mã)', route: '/stock', feature: null },
+      { label: 'Đóng gói', path: '/app/packing', feature: null },
+      { label: 'Vận chuyển', path: '/app/shipping', feature: null },
+      { label: 'Tình trạng kho', path: '/app/inventory', feature: null },
+      { label: 'Vật liệu đóng gói', path: '/app/admin/packaging-materials', feature: null },
+    ],
+  },
+  {
+    title: 'Thiết lập',
+    items: [
+      { label: 'Người dùng', path: '/app/admin', feature: null },
+      { label: 'Phân quyền', path: '/app/admin/roles', feature: null },
+      { label: 'Kết nối sàn', path: '/app/admin/marketplace', feature: null },
+      { label: 'Đồng bộ đơn', path: '/app/admin/order-sync', feature: null },
+      { label: 'Cấu hình kho', path: '/app/admin/warehouse', feature: null },
+      { label: 'Cài đặt đóng gói & AI', path: '/app/packaging-rules', feature: null },
+    ],
+  },
+  { title: null, items: [{ label: 'Lịch sử thao tác', path: '/app/admin/history', feature: null }] },
+];
+
+const STAFF_MENU: MenuGroup[] = [
+  {
+    title: null,
+    items: [
+      { label: 'Tổng quan', path: '/app', feature: 'dashboard' },
+      { label: 'Báo cáo', path: '/app/analytics', feature: 'analytics' },
+    ],
+  },
+  {
+    title: 'Cửa hàng',
+    items: [
+      { label: 'Đơn đa kênh', path: '/app/orders', feature: 'orders' },
+      { label: 'Nhóm đơn', path: '/app/order-groups', feature: 'order_groups' },
+      { label: 'Trả hàng', path: '/app/returns', feature: 'returns' },
+      { label: 'Đồng bộ đơn', path: '/app/order-sync', feature: 'order_sync' },
+      { label: 'Cài đặt đóng gói & AI', path: '/app/packaging-rules', feature: 'packaging_rules' },
+      { label: 'Nhân viên', path: '/app/staff', feature: 'staff' },
+    ],
+  },
+  {
+    title: 'Vận hành kho',
+    items: [
+      { label: 'Lấy hàng', route: '/pick', feature: 'picking' },
+      { label: 'Kho (quét mã)', route: '/stock', feature: 'inventory' },
+      { label: 'Hàng hoàn về kho', path: '/app/warehouse?tab=returns', feature: 'picking' },
+      { label: 'Đóng gói', path: '/app/packing', feature: 'packing' },
+      { label: 'Vận chuyển', path: '/app/shipping', feature: 'shipping' },
+      { label: 'Tình trạng kho', path: '/app/inventory', feature: 'inventory' },
+      { label: 'Vật liệu đóng gói', path: '/app/packaging-materials', feature: 'packaging_materials' },
+    ],
+  },
+  { title: null, items: [{ label: 'Lịch sử thao tác', path: '/app/history', feature: 'history' }] },
+];
+
+/** Menu của một tài khoản; nhóm không còn mục nào thì bỏ. Báo cáo chỉ hiện riêng khi không xem được Tổng quan. */
+export function menuFor(role: UserRole, features: Set<string>): MenuGroup[] {
+  if (role === UserRole.ADMIN) return ADMIN_MENU;
+  return STAFF_MENU.map((group) => ({
+    ...group,
+    items: group.items.filter(
+      (item) => item.feature !== null && features.has(item.feature) && !(item.feature === 'analytics' && features.has('dashboard')),
+    ),
+  })).filter((group) => group.items.length > 0);
 }

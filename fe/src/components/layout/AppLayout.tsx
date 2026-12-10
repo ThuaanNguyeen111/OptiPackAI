@@ -1,11 +1,20 @@
+import { useEffect } from 'react'
 import { Navigate, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../../context/use-auth'
+import { isEmbedMode, sendToApp } from '../../lib/embed-session'
 import { UserRole } from '../../types/auth'
 import { Sidebar } from './Sidebar'
 
 export function AppLayout() {
   const { session } = useAuth()
   const location = useLocation()
+  const embedded = isEmbedMode()
+  const path = location.pathname + location.search
+
+  // Trong app: báo trang đang mở để app sáng đúng tab và nút Back biết còn trang để lùi.
+  useEffect(() => {
+    if (embedded) sendToApp({ type: 'optipack:route', path })
+  }, [embedded, path])
 
   if (session?.role === UserRole.ADMIN) {
     if (
@@ -23,6 +32,17 @@ export function AppLayout() {
   }
 
   // B1 — khung chung: menu bên + vùng nội dung (mỗi trang tự đặt thanh trên với breadcrumb).
+  // Trong app: thanh tab và menu là của app — bỏ menu bên của web.
+  if (embedded) {
+    return (
+      <div className="owner-shell">
+        <div className="owner-stage">
+          <Outlet />
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="owner-shell">
       <Sidebar />

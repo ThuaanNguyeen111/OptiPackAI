@@ -520,6 +520,36 @@ export class OrderGroupPickingService {
   }
 
   /**
+   * AOFP-520 — «Bắt đầu lấy hàng»: nhóm mới nằm ở `awaiting_packaging` (đã gán người + giữ
+   * chỗ) tới khi nhân viên xác nhận; chỉ từ đó mới quét được.
+   */
+  async startPicking(groupId: string, actorId: string | null, expectedVersion: number): Promise<OrderGroupDocument> {
+    const current = await this.core.loadGroupOrThrow(groupId);
+    if (current.__v !== expectedVersion) throw this.core.versionConflict(groupId, expectedVersion);
+    if (current.fulfillment_status !== GroupFulfillmentStatus.AWAITING_PACKAGING) {
+      throw new AppException(
+        ORD_GROUP_ERROR_CODES.INVALID_TRANSITION,
+        'Chỉ bắt đầu lấy hàng được khi nhóm đang chờ xử lý.',
+        HttpStatus.CONFLICT,
+        { groupId, status: current.fulfillment_status },
+      );
+    }
+    const started = await this.core.transitionFulfillmentStatus(groupId, GroupFulfillmentStatus.PICKING, expectedVersion);
+    await recordActivity(this.activityLogModel, {
+      category: 'picking',
+      action: 'order_group.picking_started',
+      summary: 'Bắt đầu lấy hàng',
+      actorId,
+      orderGroupId: started._id,
+      entityType: 'order_group',
+      entityId: started._id,
+      fromStatus: GroupFulfillmentStatus.AWAITING_PACKAGING,
+      toStatus: GroupFulfillmentStatus.PICKING,
+    });
+    return started;
+  }
+
+  /**
    * MỚI (21/09/2026, BE-4a) — "Đã lấy xong": chỉ cho `picked` khi MỌI
    * SKU đã quét đủ số đặt trong lượt hiện tại. Thiếu → 409 kèm danh sách,
    * nhân viên dùng report-missing (partial) thay vì bấm lấy xong.

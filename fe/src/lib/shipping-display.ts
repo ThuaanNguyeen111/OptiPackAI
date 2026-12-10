@@ -32,3 +32,20 @@ export function quoteUnavailableText(reason: string, vi: boolean): string {
   const lead = vi ? 'Hãng chưa báo giá được' : 'The carrier could not quote this service'
   return message ? `${lead}: ${message}` : `${lead}.`
 }
+
+/**
+ * «Hẹn lấy hàng» = hãng đến kho lấy kiện, không phải hẹn giao cho khách.
+ * Chỉ khi vận đơn còn chờ hãng lấy; đã giao / đang giao / huỷ không đổi lịch.
+ */
+export function canScheduleShipmentPickup(status: string | null | undefined): boolean {
+  return status === 'awaiting_pickup'
+}
+
+/** Giá trị `datetime-local` từ ISO; rỗng nếu không đọc được. */
+export function toDatetimeLocalValue(iso: string | null | undefined): string {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (!Number.isFinite(d.getTime())) return ''
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${String(d.getFullYear())}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}

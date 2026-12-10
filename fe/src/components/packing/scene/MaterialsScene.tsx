@@ -501,6 +501,8 @@ export function WrapAnimation({
 // ---------------------------------------------------------------------------
 
 export function CloseMaterials({
+  settled = false,
+  closing = true,
   counts,
   placements,
   inner,
@@ -517,6 +519,10 @@ export function CloseMaterials({
   /** Độ dày đáy thùng: lòng thùng nằm cao hơn mặt bàn chừng đó. */
   floorY: number
   index: number
+  /** Đã chèn ở bước trước: hiện nằm yên, không rơi lại. */
+  settled?: boolean
+  /** Đang gập nắp: lúc này mới dán tem dễ vỡ lên nắp. */
+  closing?: boolean
 }): ReactNode {
   const stackTop = useMemo(
     () => placements.reduce((top, p) => Math.max(top, (p.z + p.dz) * MM), 0),
@@ -560,7 +566,7 @@ export function CloseMaterials({
   }, [clock, index])
   useFrame((_, dt) => {
     const elapsed = clock.tick(dt)
-    if (labelRef.current) labelRef.current.visible = elapsed / STEP_SECONDS.close > 0.7
+    if (labelRef.current) labelRef.current.visible = closing && elapsed / STEP_SECONDS.close > 0.7
   })
 
   const labelScale = Math.min(1, (outerSize[0] * 0.4) / NATURAL.fragile_tape[0])
@@ -572,7 +578,7 @@ export function CloseMaterials({
         {divider ? (
           <SilentBoundary>
             <Suspense fallback={null}>
-              <Drop delay={0.1} index={index}>
+              <Drop delay={settled ? -1 : 0.1} index={index}>
                 <DividerPiece spot={divider} />
               </Drop>
             </Suspense>
@@ -581,7 +587,7 @@ export function CloseMaterials({
         {fills.map((f, i) => (
           <SilentBoundary key={`${f.kind}-${String(i)}`}>
             <Suspense fallback={null}>
-              <Drop delay={0.15 + i * 0.12} index={index}>
+              <Drop delay={settled ? -1 : 0.15 + i * 0.12} index={index}>
                 <Piece kind={f.kind} position={f.position} scale={f.scale} />
               </Drop>
             </Suspense>
@@ -590,7 +596,7 @@ export function CloseMaterials({
         {counts.has('tissue_paper') ? (
           <SilentBoundary>
             <Suspense fallback={null}>
-              <Drop delay={0.3} index={index}>
+              <Drop delay={settled ? -1 : 0.3} index={index}>
                 <Piece kind="tissue_paper" position={[0, stackTop + 0.001, 0]} scale={tissueScale} />
               </Drop>
             </Suspense>

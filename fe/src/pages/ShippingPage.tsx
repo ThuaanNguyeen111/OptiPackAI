@@ -58,7 +58,12 @@ import {
   type ShippingServiceQuote,
 } from '../api/shipping.api'
 import { formatApiError, getApiErrorCode } from '../lib/api'
-import { compactAddress, quoteUnavailableText } from '../lib/shipping-display'
+import {
+  canScheduleShipmentPickup,
+  compactAddress,
+  quoteUnavailableText,
+  toDatetimeLocalValue,
+} from '../lib/shipping-display'
 import { useLocalQueuePagination } from '../hooks/useLocalQueuePagination'
 import { QueuePaginationBar } from '../components/ui/QueuePaginationBar'
 import type { OrderGroup } from '../types/order-groups'
@@ -341,6 +346,42 @@ function tripBlockReason(group: OrderGroup, vi: boolean): string {
   return vi ? 'Không có nhóm nào cùng người nhận để gộp' : 'No other group with the same recipient'
 }
 
+function PickupScheduleFields({
+  initial,
+  busy,
+  vi,
+  onSave,
+}: {
+  initial: string
+  busy: boolean
+  vi: boolean
+  onSave: (value: string) => void
+}) {
+  const [value, setValue] = useState(initial)
+  return (
+    <div className="border-t border-line pt-4">
+      <p className="text-sm font-semibold text-ink">{vi ? 'Hẹn lấy hàng' : 'Pickup'}</p>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <Input
+          aria-label={vi ? 'Giờ lấy hàng' : 'Pickup time'}
+          wrapperClassName="min-w-0 flex-1"
+          type="datetime-local"
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+        />
+        <Button
+          disabled={busy || !value}
+          onClick={() => onSave(value)}
+          variant="secondary"
+          size="sm"
+        >
+          {vi ? 'Lưu lịch' : 'Save'}
+        </Button>
+      </div>
+    </div>
+  )
+}
+
 function rowGroupId(row: QueueRow): string {
   return row.kind === 'packed' ? row.group.id : row.shipment.orderGroupId
 }
@@ -423,7 +464,6 @@ export function ShippingPage() {
   /** Chế độ chọn nhiều nhóm để giao chung một chuyến; ngoài chế độ này hàng đợi không có ô tích. */
   const [batchMode, setBatchMode] = useState(false)
   const [compare, setCompare] = useState<{ groupId: string; text: string } | null>(null)
-  const [pickupAt, setPickupAt] = useState('')
 
   const showToast = (
     msg: string,
@@ -574,6 +614,10 @@ export function ShippingPage() {
   // Tiki dropship: shipper Tiki tự tới lấy — không chọn hãng, không báo giá, không hẹn lấy (BE trả 409 SHP_MARKETPLACE_PICKUP).
   const marketplacePickup = selectedGroup?.platform === 'tiki'
   const noQuote = expressCarrier || marketplacePickup
+  const canEditPickup =
+    selected?.kind === 'shipment' &&
+    !marketplacePickup &&
+    canScheduleShipmentPickup(selected.shipment.status)
   const expressDeadline = expressCarrier ? (selectedGroup?.deliveryDeadline ?? null) : null
   const expressClock = deliveryCountdown(expressDeadline, nowMs, vi)
   const addressSummary = compactAddress(addrStreet, addrWard, addrProvince)
@@ -798,6 +842,13 @@ export function ShippingPage() {
     showToast(vi ? 'Đã tải CSV hàng đợi hiện tại.' : 'Downloaded current queue as CSV.')
   }
 
+  /** AOFP-518 — Điều phối in nhãn vận đơn (mỗi kiện một nhãn) ngay sau khi tạo vận đơn. */
+  const printLabel = (groupId: string) => {
+    void openShippingDocument(`/documents/shipping-label/${encodeURIComponent(groupId)}`).catch((err: unknown) =>
+      showToast(formatApiError(err)),
+    )
+  }
+
   const handlePrintHandover = () => {
     window.print()
   }
@@ -877,6 +928,8 @@ export function ShippingPage() {
             ? `Đã tạo vận đơn ${created.shipmentCode}`
             : `Started shipment ${created.shipmentCode}`,
         )
+        // AOFP-518 — tạo xong in nhãn luôn; hãng từ chối thì chưa có mã hãng, chờ "Tạo lại ở hãng".
+        if (!created.carrierBookingError) printLabel(created.orderGroupId)
         focusShipment(created)
         setPackedGroups((rows) => rows.filter((row) => row.id !== created.orderGroupId))
         setSearchParams({}, { replace: true })
@@ -1167,14 +1220,13 @@ export function ShippingPage() {
         carrier_code: chosenCarrier.code,
         service_code: serviceCode,
         note: actionNote.trim() || undefined,
-        pickup_at: pickupAt ? new Date(pickupAt).toISOString() : undefined,
         to_location: Object.keys(location).length > 0 ? location : undefined,
       })
       leaveBatchMode()
       await reload()
       showToast(
         vi
-          ? `Đã tạo chuyến ${result.tripCode || ''}.`
+          ? `Đã tạo chuyến ${result.tripCode || ''}. Chọn từng vận đơn rồi bấm In vận đơn để in nhãn.`
           : `Created trip ${result.tripCode || ''}.`,
       )
     } catch (err: unknown) {
@@ -1221,13 +1273,14 @@ export function ShippingPage() {
     }
   }
 
-  const savePickup = async () => {
-    if (selected?.kind !== 'shipment' || !pickupAt) return
+  const savePickup = async (value: string) => {
+    if (selected?.kind !== 'shipment' || !value) return
+    if (!canScheduleShipmentPickup(selected.shipment.status)) return
     setActionBusy(true)
     try {
       const next = await scheduleShipmentPickup(
         selected.shipment.id,
-        new Date(pickupAt).toISOString(),
+        new Date(value).toISOString(),
       )
       focusShipment(next)
       await reload()
@@ -1764,8 +1817,8 @@ export function ShippingPage() {
                           <TableCell colSpan={batching ? 6 : 5} className="py-8 text-center text-ink-muted">
                             {tab === 'packed'
                               ? vi
-                                ? 'Chưa có nhóm packed. Packaging cần niêm phong đủ các kiện trước.'
-                                : 'No packed groups. Packaging must confirm packed first.'
+                                ? 'Chưa có nhóm đã đóng gói. Đóng gói niêm phong đủ kiện và dán tem mã nhóm thì nhóm hiện ở đây.'
+                                : 'No packed groups yet. They appear here once packing seals every parcel.'
                               : vi
                                 ? 'Không có vận đơn ở trạng thái này.'
                                 : 'No shipments in this status.'}
@@ -1967,7 +2020,9 @@ export function ShippingPage() {
                   </div>
                   {tab === 'packed' && documentGroupId ? (
                     <p className="mt-1 text-xs text-ink-muted">
-                      {vi ? 'Nhãn vận đơn in ở màn Đóng gói.' : 'Shipping labels are printed on the Packing page.'}
+                      {vi
+                        ? 'Đối chiếu tem mã nhóm trên kiện, chọn hãng rồi tạo vận đơn: nhãn mở ra để in và dán.'
+                        : 'Check the group label on the parcels, pick a carrier and create the shipment: the label opens for printing.'}
                     </p>
                   ) : null}
                   {selectedDueAt ? (
@@ -2067,27 +2122,14 @@ export function ShippingPage() {
                   ) : null}
                 </div>
 
-                {selected?.kind === 'shipment' && !marketplacePickup ? (
-                  <div className="border-t border-line pt-4">
-                    <p className="text-sm font-semibold text-ink">{vi ? 'Hẹn lấy hàng' : 'Pickup'}</p>
-                    <div className="mt-2 flex flex-wrap items-center gap-2">
-                      <Input
-                        aria-label={vi ? 'Giờ lấy hàng' : 'Pickup time'}
-                        wrapperClassName="min-w-0 flex-1"
-                        type="datetime-local"
-                        value={pickupAt}
-                        onChange={(event) => setPickupAt(event.target.value)}
-                      />
-                      <Button
-                        disabled={actionBusy || !pickupAt}
-                        onClick={() => void savePickup()}
-                        variant="secondary"
-                        size="sm"
-                      >
-                        {vi ? 'Lưu lịch' : 'Save'}
-                      </Button>
-                    </div>
-                  </div>
+                {canEditPickup && selected?.kind === 'shipment' ? (
+                  <PickupScheduleFields
+                    key={selected.shipment.id}
+                    initial={toDatetimeLocalValue(selected.shipment.pickupAt)}
+                    busy={actionBusy}
+                    vi={vi}
+                    onSave={(value) => void savePickup(value)}
+                  />
                 ) : null}
 
                 <div className="border-t border-line pt-4">
@@ -2341,8 +2383,9 @@ export function ShippingPage() {
       </div>
 
       <footer className="ship-foot relative z-30 flex w-full shrink-0 items-center border-t border-line bg-surface portal-gutter py-3">
-        <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-4">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
+        {/* Điện thoại: nút phụ một hàng vuốt ngang, nút chính cả bề ngang bên dưới (không chồng 4 hàng che nội dung). */}
+        <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-4 max-sm:flex-col max-sm:items-stretch max-sm:gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:[scrollbar-width:none]">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="secondary" size="sm" className="shrink-0">
@@ -2395,7 +2438,7 @@ export function ShippingPage() {
                   <>
                     <DropdownMenuSeparator />
                     <DropdownMenuLabel className="text-xs font-normal text-ink-muted">
-                      {vi ? 'Nhãn vận đơn in ở màn Đóng gói.' : 'Shipping labels are printed on the Packing page.'}
+                      {vi ? 'Nhãn vận đơn in được sau khi tạo vận đơn.' : 'Shipping labels print once the shipment exists.'}
                     </DropdownMenuLabel>
                   </>
                 ) : null}
@@ -2410,6 +2453,18 @@ export function ShippingPage() {
                 className="shrink-0"
               >
                 {vi ? 'So chi phí thùng' : 'Compare box cost'}
+              </Button>
+            ) : null}
+            {selected?.kind === 'shipment' && selected.shipment.status !== 'cancelled' ? (
+              <Button
+                disabled={actionBusy}
+                onClick={() => printLabel(selected.shipment.orderGroupId)}
+                variant="secondary"
+                size="sm"
+                className="shrink-0"
+                icon={<Printer />}
+              >
+                {vi ? 'In vận đơn' : 'Print label'}
               </Button>
             ) : null}
             {documentGroupId ? (
@@ -2461,7 +2516,7 @@ export function ShippingPage() {
             ) : null}
           </div>
 
-          <div className="flex shrink-0 items-center gap-2 border-l border-line pl-4">
+          <div className="flex shrink-0 items-center gap-2 border-l border-line pl-4 max-sm:border-l-0 max-sm:pl-0 max-sm:[&>*]:flex-1">
             {selected?.kind === 'shipment' &&
             !selected.shipment.carrierManaged &&
             selected.shipment.status === 'out_for_delivery' ? (

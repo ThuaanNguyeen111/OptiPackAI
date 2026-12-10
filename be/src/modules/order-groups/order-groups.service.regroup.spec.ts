@@ -127,7 +127,7 @@ describe('OrderGroupsService — tách / gộp nhóm đơn + cảnh báo khác t
     release = jest.spyOn(service, 'releaseReservation').mockResolvedValue(0);
     jest.spyOn(service, 'refreshOrderCounts').mockResolvedValue(undefined);
     jest
-      .spyOn(service as unknown as { startPickingPhase: (g: unknown) => Promise<unknown> }, 'startPickingPhase')
+      .spyOn(service as unknown as { prepareForPicking: (g: unknown) => Promise<unknown> }, 'prepareForPicking')
       .mockImplementation((g) => Promise.resolve(g));
   });
 

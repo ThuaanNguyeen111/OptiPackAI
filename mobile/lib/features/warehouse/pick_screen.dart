@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/providers.dart';
 import '../../core/format/units.dart';
 import '../../core/network/api_exception.dart';
+import '../auth/auth_models.dart';
 import '../shipping/shipping_tools.dart';
 import '../offline/sync_status_bar.dart';
 import 'combined_pick_screen.dart';
@@ -460,14 +461,17 @@ class _PickScreenState extends ConsumerState<PickScreen> {
     ref.invalidate(pickDataProvider(widget.groupId));
   }
 
-  /// Ai đang lấy nhóm này, kèm nút nhận việc / đổi người (chỉ khi còn ở bước lấy hàng).
+  /// Ai đang lấy nhóm này. Đổi người chỉ Admin; nhân viên kho chỉ nhận việc khi nhóm trống.
   Widget _assigneeRow(PickData data) {
     final userId = ref.watch(authControllerProvider.select((s) => s.user?.id));
+    final isAdmin = ref.watch(authControllerProvider.select((s) => s.user?.role == UserRole.admin));
     final names = {
       for (final s in ref.watch(warehouseStaffProvider).valueOrNull ?? const <StaffOption>[])
         s.id: s.name,
     };
     final assigned = data.group.assignedStaffId;
+    final showClaim = data.group.canReportMissing && assigned == null;
+    final showReassign = data.group.canReportMissing && assigned != null && isAdmin;
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Row(
@@ -478,16 +482,37 @@ class _PickScreenState extends ConsumerState<PickScreen> {
               style: const TextStyle(fontWeight: FontWeight.w600),
             ),
           ),
-          if (data.group.canReportMissing)
+          if (showClaim || showReassign)
             OutlinedButton(
               // Theme đặt nút rộng hết cỡ; trong Row phải bỏ, nếu không cả màn bị trắng.
               style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44)),
-              onPressed: data.fromCache ? null : () => _openAssign(data),
-              child: Text(assigned == null ? 'Nhận việc' : 'Đổi người'),
+              onPressed: data.fromCache
+                  ? null
+                  : () {
+                      if (showReassign || isAdmin) {
+                        _openAssign(data);
+                        return;
+                      }
+                      _claimSelf();
+                    },
+              child: Text(showReassign ? 'Đổi người' : 'Nhận việc'),
             ),
         ],
       ),
     );
+  }
+
+  Future<void> _claimSelf() async {
+    final userId = ref.read(authControllerProvider).user?.id;
+    if (userId == null) return;
+    try {
+      await ref.read(warehouseRepositoryProvider).assign(widget.groupId, staffId: userId);
+      ref.invalidate(pickDataProvider(widget.groupId));
+      ref.invalidate(myWorkProvider);
+      _toast('Đã nhận việc.');
+    } on ApiException catch (e) {
+      _toast(_friendly(e), error: true);
+    }
   }
 
   Future<void> _openAssign(PickData data) async {

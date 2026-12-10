@@ -4,6 +4,8 @@ import { Alert } from '../ui/Alert'
 import { Button } from '../ui/Button'
 import { Modal } from '../ui/Modal'
 import { Spinner } from '../ui/Spinner'
+import { isEmbedMode, sendToApp } from '../../lib/embed-session'
+import { shrinkPhoto, usesPhoneCamera } from './camera'
 
 function cameraErrorText(err: unknown, vi: boolean): string {
   const name = err instanceof DOMException ? err.name : ''
@@ -23,22 +25,83 @@ function cameraErrorText(err: unknown, vi: boolean): string {
   return vi ? 'Không mở được camera.' : 'Could not open the camera.'
 }
 
-/**
- * Hộp chụp ảnh bằng webcam (`getUserMedia`). Mỗi lần bấm "Chụp" trả về 1 ảnh JPG (≤ 1600 px cạnh dài).
- * Đóng hộp là tắt camera.
- */
-export function CameraCapture({
-  vi,
-  onCapture,
-  onClose,
-  hint,
-}: {
+type CaptureProps = {
   vi: boolean
   onCapture: (file: File) => void
   onClose: () => void
   /** Dòng nhắc dưới khung hình (VD "Đã chụp 1/3 ảnh"). */
   hint?: string
-}) {
+}
+
+/**
+ * Hộp chụp ảnh. Mỗi lần chụp trả về 1 ảnh JPG (≤ 1600 px cạnh dài); bấm "Xong" là đóng.
+ * Điện thoại: mở ứng dụng camera của máy. Máy tính: khung webcam ngay trong hộp.
+ */
+export function CameraCapture(props: CaptureProps) {
+  return usesPhoneCamera() ? <PhoneCamera {...props} /> : <WebcamCapture {...props} />
+}
+
+/** Điện thoại: mở camera của máy ngay khi hộp hiện (vẫn trong lượt bấm của người dùng), chụp xong quay lại hộp để chụp thêm hoặc bấm Xong. */
+function PhoneCamera({ vi, onCapture, onClose, hint }: CaptureProps) {
+  const inputRef = useRef<HTMLInputElement>(null)
+  const opened = useRef(false)
+  const [taking, setTaking] = useState(false)
+
+  useEffect(() => {
+    if (opened.current) return
+    opened.current = true
+    // Trong app OptiPack, WebView không tự xin quyền camera: nhờ app xin (lần đầu hiện hộp hỏi quyền, sau đó bấm Mở camera).
+    if (isEmbedMode()) sendToApp({ type: 'optipack:camera' })
+    inputRef.current?.click()
+  }, [])
+
+  async function got(file: File | undefined) {
+    if (!file) return
+    setTaking(true)
+    try {
+      onCapture(await shrinkPhoto(file))
+    } finally {
+      setTaking(false)
+      if (inputRef.current) inputRef.current.value = ''
+    }
+  }
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={vi ? 'Chụp ảnh' : 'Take a photo'}
+      closeLabel={vi ? 'Đóng' : 'Close'}
+      footer={
+        <Button variant="secondary" className="w-full sm:w-auto" onClick={onClose}>
+          {vi ? 'Xong' : 'Done'}
+        </Button>
+      }
+    >
+      <input
+        ref={inputRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        className="hidden"
+        onChange={(e) => void got(e.target.files?.[0])}
+      />
+      <Button
+        variant="secondary"
+        disabled={taking}
+        onClick={() => inputRef.current?.click()}
+        className="h-auto w-full flex-col gap-2 border-dashed border-primary/70 py-8 text-primary hover:bg-primary-soft [&_svg]:size-8"
+      >
+        {taking ? <Spinner size="lg" label="" /> : <Camera />}
+        <span className="text-base font-semibold">{taking ? (vi ? 'Đang xử lý ảnh…' : 'Processing…') : vi ? 'Mở camera' : 'Open camera'}</span>
+      </Button>
+      {hint ? <p className="mt-3 text-sm text-ink-muted">{hint}</p> : null}
+    </Modal>
+  )
+}
+
+/** Máy tính: khung webcam (`getUserMedia`) trong hộp. Đóng hộp là tắt camera. */
+function WebcamCapture({ vi, onCapture, onClose, hint }: CaptureProps) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const [error, setError] = useState<string | null>(null)
   const [ready, setReady] = useState(false)

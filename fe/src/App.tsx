@@ -165,6 +165,7 @@ function App() {
                 <Route path="order-sync" element={<OrderSyncSettingsPage />} />
                 <Route path="warehouse" element={<WarehousePage />} />
                 <Route path="inventory" element={<WarehouseInventoryPage />} />
+                <Route path="inventory/reserve" element={<WarehouseInventoryPage />} />
                 <Route path="packing" element={<PackingPage />} />
                 <Route path="shipping" element={<ShippingPage />} />
                 <Route path="packaging-rules" element={<PackagingRulesPage />} />

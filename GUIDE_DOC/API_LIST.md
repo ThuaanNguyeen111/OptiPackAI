@@ -230,12 +230,12 @@ Giá trị sai kiểu → 400 `VALIDATION_ERROR`.
 
 | Method | Route                        | Role                        | Mô tả                                                                                                                                                                                                                                                                   |
 | ------ | ---------------------------- | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| POST   | `/order-groups/:id/assign`   | Admin, Warehouse            | **Gán/ĐỔI nhân viên phụ trách 1 nhóm đơn.** Body rỗng = tự động chọn lại người đang ít việc nhất (Least-Busy). Truyền `staff_id` = chỉ định tay 1 người cụ thể (dùng khi cần ĐỔI người đang phụ trách, VD người cũ nghỉ đột xuất, đơn Hỏa Tốc cần người giỏi hơn xử lý) |
+| POST   | `/order-groups/:id/assign`   | Admin, Warehouse            | **Gán người lấy hàng.** Admin: body rỗng = Least-Busy; `staff_id` = gán tay / đổi người. Warehouse Staff: chỉ nhận việc cho **chính mình** khi nhóm chưa có người. Đổi người khác hoặc nhóm đã gán → 403 `ORD_GROUP_STAFF_REASSIGN_FORBIDDEN`. |
 | GET    | `/order-groups/staff/search` | Admin, Warehouse, Packaging | Tìm **Warehouse Staff** theo tên/email, kèm số việc đang xử lý (`activeWorkload` — 🔄 21/10: chỉ đếm nhóm còn ở bước lấy hàng) — dùng để CHỌN AI khi muốn đổi tay ở API trên. Danh sách **Packaging Staff** dùng `GET /packing/staff` (mục 8a) |
 
 🔄 ĐÃ ĐỔI (09/10/2026) — `POST /order-groups/:id/assign` trả `OrderGroupResponse` camelCase giống mọi route nhóm đơn khác (trước đây trả document thô `_id`, `__v`, snake_case).
 
-> **Lưu ý quan trọng — trả lời đúng câu hỏi "sao đơn hỏa tốc không có API đổi người"**: KHÔNG có route riêng "đổi người cho đơn hỏa tốc" — vì **không cần thiết phải tách riêng**. `POST /order-groups/:id/assign` (route ở trên) dùng được cho **MỌI đơn, kể cả hỏa tốc lẫn thường** — không phân biệt. Nếu 1 đơn đang là "express" mà người phụ trách hiện tại xử lý chậm, Admin/Warehouse Staff chỉ cần gọi ĐÚNG route này với `staff_id` của người khác — hệ thống không quan tâm đơn đó thường hay hỏa tốc khi đổi người, tách API riêng cho từng loại đơn sẽ là thừa (2 route làm cùng 1 việc).
+> **Lưu ý — đổi người hỏa tốc:** không có route riêng. Admin gọi `POST /order-groups/:id/assign` với `staff_id` cho mọi đơn (hỏa tốc lẫn thường). 🔄 **10/12/2026:** nhân viên kho không đổi người — chỉ Admin.
 
 ## 8. Kế hoạch đóng gói (`/order-groups/:groupId/packing-plan`) — 🔄 ĐÃ LÀM LẠI 04/10/2026
 
@@ -989,7 +989,7 @@ Mỗi lần nhập hàng tạo **lô** có **ngày nhập kho** (`received_at`).
 - **Lịch sử** (`activity_logs`, loại `orders`): `order_group.split`, `order_group.merged`, `order_group.recipient_names_differ`.
 - So tên không phân biệt hoa thường, dấu, khoảng trắng; tên có `*` (sàn che) không đem so.
 
-## 42. 🆕 10–11/12/2026 — Khu lưu trữ nằm ngoài kệ, sức chứa ô lấy hàng ≤ 30, ngưỡng bổ sung cố định (AOFP-517)
+## 42. 🆕 10–11/12/2026 — Khu lưu trữ nằm ngoài kệ, sức chứa ô lấy hàng ≤ 30, ngưỡng bổ sung cố định (AOFP-522)
 
 Khu lưu trữ (trước: khu dự trữ có dãy / kệ) giờ là **1 khu + 1 ô hệ thống mỗi kho**, mã `LUU-TRU` (`is_system: true`), tự tạo khi cần. Mỗi mã 1 dòng tồn, tối đa **500 / mã** (tính trên mọi ô dự trữ của kho), ô không có sức chứa.
 

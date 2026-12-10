@@ -76,6 +76,9 @@ interface OrderDetailResponse extends OrderResponse {
   sellerCanceled: boolean;
   /** 22/10/2026 — 'replacement' = đơn thay thế do đổi hàng (không hủy kiểu người bán được). */
   origin: 'marketplace' | 'replacement';
+  /** 10/12/2026 — cách giao khách chọn (AURELLE / Chợ Phiên); `express` kèm giờ hẹn giao. */
+  deliveryOption: 'standard' | 'express';
+  promisedDeliveryAt: Date | null;
   /**
    * 31/10/2026 — chỉ đơn Tiki (null với sàn khác): kiểu giao, kho Tiki, shop đã báo đủ hàng chưa
    * (`pending` chờ xác nhận / `confirmed` / `canceled` / `not_required`), hạn xác nhận, lỗi lần
@@ -243,6 +246,8 @@ export class OrdersController {
       reverseOrderId: order.reverse_order_id,
       sellerCanceled: order.raw_statuses.includes('seller_canceled'),
       origin: order.origin ?? 'marketplace',
+      deliveryOption: order.delivery_option,
+      promisedDeliveryAt: order.promised_delivery_at ?? null,
       marketplace: order.marketplace_meta
         ? {
             fulfillmentType: order.marketplace_meta.fulfillment_type,

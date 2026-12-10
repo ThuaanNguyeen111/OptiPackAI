@@ -9,7 +9,7 @@ vi.mock('../api/proof-photos.api', () => ({
   MAX_PROOF_PHOTO_BYTES: 10 * 1024 * 1024,
   uploadProofPhotos: vi.fn(),
 }))
-vi.mock('./proof/camera', () => ({ canUseCamera: () => false }))
+vi.mock('./proof/camera', async (importOriginal) => ({ ...(await importOriginal<typeof import('./proof/camera')>()), canUseCamera: () => false }))
 
 afterEach(cleanup)
 

@@ -108,9 +108,8 @@ Hệ thống đếm: mỗi Warehouse Staff đang active có bao nhiêu Order Gro
 ### Tình huống cần đổi tay — bối cảnh thực tế
 - Nhân viên đang phụ trách đột xuất nghỉ/bận việc khác
 - Đơn chuyển thành Hỏa Tốc, cần người có kinh nghiệm xử lý nhanh hơn
-- Nhân viên tự thấy mình đang quá tải, muốn nhường bớt việc
 
-Cả 3 tình huống trên **dùng chung đúng 1 API** (`POST /order-groups/:id/assign`, có `staff_id`) — hệ thống KHÔNG phân biệt lý do đổi tay là gì, không cần route riêng cho từng tình huống.
+🔄 **10/12/2026:** chỉ **Admin** gọi `POST /order-groups/:id/assign` với `staff_id` của người khác. Nhân viên kho không nhường việc / không đổi người — chỉ nhận việc cho chính mình khi nhóm còn trống. 403 `ORD_GROUP_STAFF_REASSIGN_FORBIDDEN` nếu đổi tay.
 
 ### DB liên quan — field trên `OrderGroup`
 

@@ -557,7 +557,7 @@ export class HistoryService {
     if (events.length === 0) return [];
     const shipments = await this.shipmentModel
       .find({ _id: { $in: [...new Set(events.map((e) => String(e.shipment_id)))].map((id) => new Types.ObjectId(id)) } })
-      .select('shipment_code carrier_name service_name tracking_code trip_code parcel_count estimated_cost_vnd to_location carrier_parcels')
+      .select('shipment_code carrier_name service_name tracking_code trip_code parcel_count estimated_cost_vnd to_location carrier_parcels shipper_name')
       .lean();
     const byId = new Map(shipments.map((s) => [String(s._id), s]));
     const recipients = await this.recipientsByGroup(events.map((e) => e.order_group_id));
@@ -598,6 +598,7 @@ export class HistoryService {
           service: s?.service_name ?? null,
           trackingCode: s?.tracking_code ?? null,
           tripCode: s?.trip_code ?? null,
+          shipperName: s?.shipper_name ?? null,
           parcelCount: s?.parcel_count ?? null,
           costVnd: s?.estimated_cost_vnd ?? null,
           recipientName: to?.name ?? null,

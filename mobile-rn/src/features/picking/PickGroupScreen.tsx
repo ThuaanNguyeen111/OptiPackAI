@@ -178,6 +178,12 @@ export function PickGroupScreen({ owner, groupId }: { owner: string; groupId: st
           await reload();
         })}>{isAdmin ? 'Tự động phân công' : 'Nhận việc lấy hàng'}</Button>
       ) : null}
+      {group?.status === 'awaiting_packaging' && group.orderCount > 0 ? (
+        <Button disabled={busy || !canChangeStatus} onPress={() => void run(async () => {
+          await picking.start(owner, group);
+          await reload();
+        })}>Bắt đầu lấy hàng</Button>
+      ) : null}
       {group?.status === 'picking' && group.round === null ? (
         <Alert tone="warning">Máy chủ chưa cung cấp số lượt lấy hàng. Hãy cập nhật máy chủ trước khi quét.</Alert>
       ) : null}

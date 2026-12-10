@@ -233,7 +233,7 @@ function buildMailerGuide(facts: GuideStepFacts[], box: BoxSpec): GuideText {
     summary:
       `Dùng túi niêm phong ${box.name} (${box.code}) cho ${String(facts.length)} món, không cần thùng. ` +
       'Xếp chồng phẳng theo thứ tự dưới đây (món lớn nằm dưới), cho cả chồng vào túi, đặt phiếu đóng gói lên trên, ' +
-      'ép bớt không khí, bóc lớp giấy bảo vệ keo, gập nắp dán kín rồi dán tem vận đơn lên mặt phẳng lớn của túi. ' +
+      'ép bớt không khí, bóc lớp giấy bảo vệ keo, gập nắp dán kín rồi dán tem mã nhóm lên mặt phẳng lớn của túi. ' +
       `Đếm lại đủ ${String(facts.length)} món trước khi dán túi.`,
     steps,
   };
