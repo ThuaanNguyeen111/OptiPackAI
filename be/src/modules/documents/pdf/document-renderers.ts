@@ -90,7 +90,7 @@ export async function renderPackingSlip(data: PackingSlipData): Promise<Buffer> 
     const width = doc.page.width - doc.page.margins.left - doc.page.margins.right;
 
     doc.font('vn-bold').fontSize(14).text('PHIẾU ĐÓNG GÓI', { align: 'left' });
-    doc.font('vn').fontSize(8).fillColor('#555555').text(`${data.shopName} · in lúc ${formatDate(data.generatedAt)}`);
+    doc.font('vn').fontSize(8).fillColor('#555555').text(`${data.shopName} · in lúc ${formatDate(data.generatedAt)}`, { width: width - mm(48) });
     doc.image(groupBarcode, doc.page.width - doc.page.margins.right - mm(45), doc.page.margins.top, {
       width: mm(45),
     });
@@ -273,7 +273,7 @@ export async function renderManifest(data: ManifestData): Promise<Buffer> {
   const barcode = await barcodePng(data.tripCode);
 
   doc.font('vn-bold').fontSize(16).text('BẢNG KÊ CHUYẾN GIAO HÀNG', left, doc.page.margins.top);
-  doc.font('vn').fontSize(9).fillColor('#555555').text(`${data.shopName} · in lúc ${formatDate(data.generatedAt)}`);
+  doc.font('vn').fontSize(9).fillColor('#555555').text(`${data.shopName} · in lúc ${formatDate(data.generatedAt)}`, { width: width - mm(58) });
   doc.fillColor('#000000');
   doc.image(barcode, doc.page.width - doc.page.margins.right - mm(55), doc.page.margins.top, { width: mm(55) });
   doc.moveDown(0.8);
@@ -351,6 +351,13 @@ export async function renderManifest(data: ManifestData): Promise<Buffer> {
 // (21/10/2026) BẢNG IN DÙNG CHUNG cho picking list + phiếu nhập
 // ---------------------------------------------------------------------------
 
+/** Cỡ chữ lớn nhất ≤ maxSize để `text` nằm trên 1 dòng trong `width` (mã dài không xuống dòng đè mã vạch). Gọi sau khi đã chọn font. */
+function fitFontSize(doc: InstanceType<typeof PDFDocument>, text: string, maxSize: number, width: number): number {
+  doc.fontSize(maxSize);
+  // 0.95: vừa khít đúng bề ngang thì PDFKit vẫn bẻ dòng ở dấu gạch do sai số làm tròn.
+  return Math.min(maxSize, (0.95 * maxSize * width) / doc.widthOfString(text));
+}
+
 interface TableCol {
   title: string;
   w: number;
@@ -365,6 +372,9 @@ function drawTable(
 ): void {
   const left = doc.page.margins.left;
   const width = doc.page.width - left - doc.page.margins.right;
+  // Cột khai báo theo tỉ lệ: giãn cho đủ bề ngang trang, không để trống mép phải trong khi cột hẹp bị xuống dòng.
+  const scale = width / cols.reduce((sum, c) => sum + c.w, 0);
+  cols = cols.map((c) => ({ ...c, w: c.w * scale }));
   const drawRow = (cells: string[], bold: boolean): void => {
     const y = doc.y;
     let x = left;
@@ -427,9 +437,11 @@ export async function renderBinLabels(data: BinLabelData): Promise<Buffer> {
         doc.page.margins.top,
         { width, height: mm(3.5), ellipsis: true },
       );
-      doc.fillColor('#000000').font('vn-bold').fontSize(20).text(bin.binCode, left, doc.page.margins.top + mm(3.5), {
+      doc.fillColor('#000000').font('vn-bold');
+      doc.fontSize(fitFontSize(doc, bin.binCode, 20, width)).text(bin.binCode, left, doc.page.margins.top + mm(3.5), {
         width,
         align: 'center',
+        lineBreak: false,
       });
       doc.image(barcode, left + mm(2), doc.page.margins.top + mm(14), { width: width - mm(4), height: mm(16) });
     }
@@ -450,6 +462,8 @@ export interface GroupLabelData {
   groupCode: string;
   platformName: string;
   parcelNos: number[];
+  /** Chỉ in tem của kiện này (in lúc niêm phong); "Kiện i/N" vẫn đếm trên cả nhóm. */
+  onlyParcelNo?: number;
 }
 
 /** Tem 70 × 40 mm, mỗi kiện một tem: sàn + "Kiện n/N", mã nhóm cỡ lớn, Code128 = group_code. */
@@ -458,6 +472,7 @@ export async function renderGroupLabels(data: GroupLabelData): Promise<Buffer> {
   const barcode = await barcodePng(data.groupCode);
   const total = data.parcelNos.length;
   data.parcelNos.forEach((no, i) => {
+    if (data.onlyParcelNo != null && no !== data.onlyParcelNo) return;
     doc.addPage();
     const left = doc.page.margins.left;
     const top = doc.page.margins.top;
@@ -467,7 +482,7 @@ export async function renderGroupLabels(data: GroupLabelData): Promise<Buffer> {
       width: width / 2,
       align: 'right',
     });
-    doc.font('vn-bold').fontSize(13).text(data.groupCode, left, top + mm(5), { width, align: 'center' });
+    doc.font('vn-bold').fontSize(fitFontSize(doc, data.groupCode, 13, width)).text(data.groupCode, left, top + mm(5), { width, align: 'center', lineBreak: false });
     doc.image(barcode, left + mm(2), top + mm(12), { width: width - mm(4), height: mm(15) });
     doc.font('vn').fontSize(6).fillColor('#444444').text(`Mã nhóm đơn · kiện số ${String(no)}`, left, top + mm(29), { width, align: 'center' });
     doc.fillColor('#000000');
@@ -536,7 +551,9 @@ export async function renderPickingList(data: PickingListPrintData): Promise<Buf
   const left = doc.page.margins.left;
   const barcode = await barcodePng(data.groupId);
   doc.font('vn-bold').fontSize(16).text('DANH SÁCH LẤY HÀNG', left, doc.page.margins.top);
-  doc.font('vn').fontSize(9).fillColor('#555555').text(`${data.shopName} · ${data.warehouseName} · in lúc ${formatDate(data.generatedAt)}`);
+  doc.font('vn').fontSize(9).fillColor('#555555').text(`${data.shopName} · ${data.warehouseName} · in lúc ${formatDate(data.generatedAt)}`, {
+    width: doc.page.width - left - doc.page.margins.right - mm(58),
+  });
   doc.fillColor('#000000');
   doc.image(barcode, doc.page.width - doc.page.margins.right - mm(55), doc.page.margins.top, { width: mm(55) });
   doc.moveDown(0.6);
@@ -549,7 +566,7 @@ export async function renderPickingList(data: PickingListPrintData): Promise<Buf
     doc,
     [
       { title: '#', w: 18 },
-      { title: 'Ô kệ', w: 62 },
+      { title: 'Ô kệ', w: 85 },
       { title: 'SKU / tên', w: 175 },
       { title: 'Lô xuất trước', w: 85 },
       { title: 'Cần', w: 34 },
@@ -600,7 +617,9 @@ export async function renderStockReceipt(data: StockReceiptPrintData): Promise<B
   const left = doc.page.margins.left;
   const barcode = await barcodePng(data.receiptCode);
   doc.font('vn-bold').fontSize(16).text('PHIẾU NHẬP KHO', left, doc.page.margins.top);
-  doc.font('vn').fontSize(9).fillColor('#555555').text(`${data.warehouseName} · ${data.warehouseAddress}`);
+  doc.font('vn').fontSize(9).fillColor('#555555').text(`${data.warehouseName} · ${data.warehouseAddress}`, {
+    width: doc.page.width - left - doc.page.margins.right - mm(58),
+  });
   doc.fillColor('#000000');
   doc.image(barcode, doc.page.width - doc.page.margins.right - mm(55), doc.page.margins.top, { width: mm(55) });
   doc.moveDown(0.8);
@@ -618,7 +637,7 @@ export async function renderStockReceipt(data: StockReceiptPrintData): Promise<B
       { title: 'SKU sàn', w: 140 },
       { title: 'SKU nội bộ', w: 110 },
       { title: 'Sàn', w: 55 },
-      { title: 'Ô kệ', w: 70 },
+      { title: 'Ô kệ', w: 85 },
       { title: 'Số lượng', w: 50 },
     ],
     data.lines.map((l, i) => [String(i + 1), l.sellerSku, l.masterSku ?? '—', l.platform, l.binCode, String(l.quantity)]),

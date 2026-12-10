@@ -191,11 +191,11 @@ export class DocumentsService {
    * AOFP-518 — tem mã nhóm đơn, mỗi kiện còn giao một tem. Mã vạch = group_code: trang Vận chuyển
    * nhận đúng mã này ở ô quét để mở nhóm, chọn hãng, tạo vận đơn rồi in nhãn.
    */
-  async buildGroupLabels(groupId: string): Promise<Buffer> {
+  async buildGroupLabels(groupId: string, parcelNo?: number): Promise<Buffer> {
     const group = await this.orderGroupsService.findOrderGroupById(groupId);
     const plan = await this.planModel.findOne({ order_group_id: group._id, is_active: true });
     const parcels = plan ? parcelsOfPlan(plan) : [];
-    if (!group.group_code || parcels.length === 0) {
+    if (!group.group_code || parcels.length === 0 || (parcelNo != null && !parcels.some((p) => p.parcelNo === parcelNo))) {
       throw new AppException(
         DOC_ERROR_CODES.NO_PARCELS,
         'Nhóm chưa có mã nhóm hoặc chưa có kiện nào để in tem.',
@@ -205,8 +205,9 @@ export class DocumentsService {
     }
     return renderGroupLabels({
       groupCode: group.group_code,
-      platformName: PLATFORM_LABELS[group.platform as MarketplacePlatform] ?? group.platform,
+      platformName: PLATFORM_LABELS[group.platform],
       parcelNos: parcels.map((p) => p.parcelNo),
+      onlyParcelNo: parcelNo,
     });
   }
 

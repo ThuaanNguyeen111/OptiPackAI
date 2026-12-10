@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Printer, Tag } from 'lucide-react'
+import { groupLabelPath } from '../../api/packing-plan.api'
 import { getCarrierLabel, getShipmentByGroup } from '../../api/shipments.api'
 import { openCarrierLabelUrl, openShippingDocument } from '../../api/shipping.api'
 import { formatApiError } from '../../lib/api'
@@ -7,8 +8,8 @@ import { SHIPMENT_STATUS_LABELS, type Shipment } from '../../types/shipments'
 import { Button } from '../ui/Button'
 
 /**
- * Nhóm đã đóng gói (AOFP-518): in tem mã nhóm đơn dán lên từng kiện → Điều phối quét tem ở trang
- * Vận chuyển, chọn hãng, tạo vận đơn và in nhãn. Có vận đơn rồi thì hiện trạng thái + in lại nhãn.
+ * Nhóm đã đóng gói (AOFP-518). Tem mã nhóm in lúc niêm phong từng kiện (phiên đóng gói); ở đây chỉ báo
+ * đang chờ Điều phối + in lại tem. Có vận đơn rồi thì hiện trạng thái + in lại nhãn.
  */
 export function PrintLabelCard({
   groupId,
@@ -78,7 +79,7 @@ export function PrintLabelCard({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <p className="text-sm font-semibold text-ink">
-            {ready ? (vi ? 'Nhãn vận đơn' : 'Shipping label') : vi ? 'Tem mã nhóm đơn' : 'Group code label'}
+            {ready ? (vi ? 'Nhãn vận đơn' : 'Shipping label') : vi ? 'Chờ điều phối tạo vận đơn' : 'Waiting for the shipping coordinator'}
           </p>
           <p className="text-xs text-ink-muted">
             {ready
@@ -86,8 +87,8 @@ export function PrintLabelCard({
                 ? 'Mã vận đơn có trên mã vạch và QR của từng nhãn kiện.'
                 : 'Find the tracking code on the barcode and QR of each parcel label.'
               : vi
-                ? 'Dán tem lên từng kiện, để ở khu chờ giao. Điều phối đã được báo: quét tem ở trang Vận chuyển để chọn hãng, tạo vận đơn và in nhãn.'
-                : 'Stick a label on each parcel and leave them at the handover area. The coordinator scans it to create the shipment and print labels.'}
+                ? 'Kiện đã dán tem mã nhóm ở khu chờ giao. Điều phối quét tem ở trang Vận chuyển để chọn hãng và in nhãn.'
+                : 'Parcels carry the group label at the handover area. The coordinator scans it to pick a carrier and print labels.'}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -106,8 +107,8 @@ export function PrintLabelCard({
               {vi ? 'In lại vận đơn' : 'Reprint label'}
             </Button>
           ) : (
-            <Button icon={<Tag />} loading={busy} onClick={() => void open(`/documents/group-label/${id}`)}>
-              {vi ? 'In tem mã nhóm' : 'Print group label'}
+            <Button variant="secondary" size="sm" icon={<Tag />} loading={busy} onClick={() => void open(groupLabelPath(groupId))}>
+              {vi ? 'In lại tem mã nhóm' : 'Reprint group label'}
             </Button>
           )}
         </div>

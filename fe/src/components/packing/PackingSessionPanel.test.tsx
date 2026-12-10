@@ -104,6 +104,16 @@ describe('PackingSessionPanel', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
+  it('AOFP-518 — kiện đã niêm phong có nút in tem mã nhóm của đúng kiện đó; kiện chưa niêm phong thì không', async () => {
+    shippingApi.openShippingDocument.mockResolvedValue(undefined)
+    render(<Harness initial={planOf([parcel(1, 'sealed', 1, 1), parcel(2, 'pending', 0, 1)])} />)
+    const buttons = screen.getAllByRole('button', { name: 'In tem mã nhóm' })
+    expect(buttons).toHaveLength(1)
+    fireEvent.click(buttons[0])
+    await flush()
+    expect(shippingApi.openShippingDocument).toHaveBeenCalledWith('/documents/group-label/g1?parcel=1')
+  })
+
   it('AC1 — niêm phong kiện 1 xong, ô cân kiện 2 điền sẵn ước tính; xoá trắng rồi bấm thì báo lỗi, không gửi', async () => {
     api.sealParcel.mockResolvedValue(planOf([parcel(1, 'sealed', 2, 2), parcel(2, 'pending', 1, 1)], 2))
     render(<Harness initial={planOf([parcel(1, 'pending', 2, 2), parcel(2, 'pending', 1, 1)])} />)

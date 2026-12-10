@@ -31,7 +31,7 @@ describe('PrintLabelCard', () => {
     render(<PrintLabelCard groupId="g1" vi ready={false} />)
     expect(screen.getByText(/quét tem ở trang Vận chuyển/)).toBeTruthy()
     expect(screen.queryByRole('button', { name: /vận đơn/ })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: /In tem mã nhóm/ }))
+    fireEvent.click(screen.getByRole('button', { name: /In lại tem mã nhóm/ }))
     await vi.waitFor(() => expect(open).toHaveBeenCalledWith('/documents/group-label/g1'))
     expect(byGroup).not.toHaveBeenCalled()
   })
@@ -58,7 +58,7 @@ describe('PrintLabelCard', () => {
   it('lỗi khi in thì báo lỗi dễ đọc', async () => {
     open.mockRejectedValue(new ApiError(404, ['Nhóm chưa có mã nhóm hoặc chưa có kiện nào để in tem.'], 'DOC_NO_PARCELS'))
     render(<PrintLabelCard groupId="g1" vi ready={false} />)
-    fireEvent.click(screen.getByRole('button', { name: /In tem mã nhóm/ }))
+    fireEvent.click(screen.getByRole('button', { name: /In lại tem mã nhóm/ }))
     const alert = await screen.findByRole('alert')
     expect(alert.textContent).toContain('chưa có kiện')
   })
