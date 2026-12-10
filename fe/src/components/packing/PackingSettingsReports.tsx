@@ -44,7 +44,7 @@ export function PackingReportsPanel({
           {vi ? 'Đang tải…' : 'Loading…'}
         </p>
       ) : (
-        <dl className="dash-metrics">
+        <dl className="dash-metrics dash-metrics-3">
           <div className="dash-metric">
             <dt className="dash-metric-top">{vi ? 'Nhóm' : 'Groups'}</dt>
             <dd className="dash-metric-value">{report.groups}</dd>
@@ -52,10 +52,6 @@ export function PackingReportsPanel({
           <div className="dash-metric">
             <dt className="dash-metric-top">{vi ? 'Kiện' : 'Parcels'}</dt>
             <dd className="dash-metric-value">{report.parcels}</dd>
-          </div>
-          <div className="dash-metric">
-            <dt className="dash-metric-top">{vi ? 'Lệch cân' : 'Held'}</dt>
-            <dd className="dash-metric-value">{pct(report.heldRate)}</dd>
           </div>
           <div className="dash-metric">
             <dt className="dash-metric-top">{vi ? 'Đơn' : 'Orders'}</dt>

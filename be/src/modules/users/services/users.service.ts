@@ -551,7 +551,7 @@ export class UsersService {
   //!=============================================
   // 22/10/2026 — NGHỈ PHÉP: không xóa mềm, không thu hồi phiên đăng nhập; chỉ
   // để hệ thống KHÔNG giao việc lấy hàng/đóng gói (order-groups, packing đọc field).
-  // Việc đang giữ KHÔNG tự chuyển người — Admin/kho dùng "Đổi người" nếu cần.
+  // Việc đang giữ KHÔNG tự chuyển người — chỉ Admin dùng "Đổi người".
   //!=============================================
   async setLeave(userId: string, dto: SetLeaveDto): Promise<UserDocument> {
     if (!Types.ObjectId.isValid(userId)) {

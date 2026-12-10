@@ -25,6 +25,7 @@ import { PortalTopBar } from '../components/portal/PortalTopBar'
 import { WarehouseReturnsPanel } from '../components/warehouse/WarehouseReturnsPanel'
 import { useAuth } from '../context/use-auth'
 import { canAccessPath } from '../lib/rbac'
+import { canClaimUnassignedPick, canReassignPicker } from '../lib/warehouse-assign-access'
 import { UserRole } from '../types/auth'
 import { pickListRowClass, pickProgressLabel } from '../lib/pick-list-display'
 import { ReportMissingDialog, type MissingCandidate } from '../components/warehouse/ReportMissingDialog'
@@ -615,6 +616,8 @@ export function WarehousePage() {
   )
   /** Chỉ nhân viên kho mới lọc «Của tôi» — Admin xem hàng đợi chung, không phải việc đã nhận. */
   const showMineFilter = session?.role === UserRole.WAREHOUSE_STAFF
+  const mayReassignPicker = canReassignPicker(session?.role)
+  const mayClaimPick = canClaimUnassignedPick(session?.role)
   const [searchParams] = useSearchParams()
   const groupIdParam = searchParams.get('groupId') ?? ''
 
@@ -1747,6 +1750,23 @@ export function WarehousePage() {
     }
   }
 
+  async function handleClaimSelf() {
+    if (!group || !meId) return
+    setBusy(true)
+    setActionError(null)
+    try {
+      const assigned = await assignOrderGroup(group.id, meId)
+      const latest = (await refreshGroupAfterWrite(assigned.id)) ?? assigned
+      setGroup(latest)
+      setGroups((prev) => prev.map((row) => (row.id === latest.id ? latest : row)))
+      showToast(vi ? 'Đã nhận việc lấy hàng.' : 'You claimed this pick.')
+    } catch (err: unknown) {
+      setActionError(formatApiError(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const status = group?.fulfillmentStatus ?? ''
   const handoff = isHandoffStatus(status)
 
@@ -2221,22 +2241,35 @@ export function WarehousePage() {
                         </p>
                       </div>
                     </div>
-                    <Button
-                      variant={group?.assignedStaffId ? 'secondary' : 'primary'}
-                      icon={<UserCheck />}
-                      onClick={() => {
-                        setAssignMode(group?.assignedStaffId ? 'manual' : 'auto')
-                        setAssignOpen(true)
-                      }}
-                    >
-                      {group?.assignedStaffId
-                        ? vi
-                          ? 'Đổi người'
-                          : 'Reassign'
-                        : vi
-                          ? 'Nhận việc'
-                          : 'Claim'}
-                    </Button>
+                    {group?.assignedStaffId && mayReassignPicker ? (
+                      <Button
+                        variant="secondary"
+                        icon={<UserCheck />}
+                        onClick={() => {
+                          setAssignMode('manual')
+                          setAssignOpen(true)
+                        }}
+                      >
+                        {vi ? 'Đổi người' : 'Reassign'}
+                      </Button>
+                    ) : null}
+                    {!group?.assignedStaffId && (mayReassignPicker || mayClaimPick) ? (
+                      <Button
+                        variant="primary"
+                        icon={<UserCheck />}
+                        disabled={busy || (mayClaimPick && !mayReassignPicker && !meId)}
+                        onClick={() => {
+                          if (mayReassignPicker) {
+                            setAssignMode('auto')
+                            setAssignOpen(true)
+                            return
+                          }
+                          void handleClaimSelf()
+                        }}
+                      >
+                        {vi ? 'Nhận việc' : 'Claim'}
+                      </Button>
+                    ) : null}
                     {linkedHint && isWarehousePickableStatus(status) ? (
                       <Button
                         variant="secondary"

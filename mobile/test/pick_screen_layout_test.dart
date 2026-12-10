@@ -66,6 +66,7 @@ void main() {
 
       expect(tester.takeException(), isNull);
       expect(find.textContaining('Người lấy: An'), findsOneWidget);
+      expect(find.text('Đổi người'), findsNothing);
     });
   }
 }

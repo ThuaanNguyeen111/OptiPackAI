@@ -1,6 +1,8 @@
 import { Types } from 'mongoose';
+import { UserRole } from '../../common/enums/user-role.enum';
 import { PICKING_WORKLOAD_STATUSES, StaffAssignmentService } from './staff-assignment.service';
 import { GroupFulfillmentStatus } from './enums/group-fulfillment-status.enum';
+import { STAFF_ASSIGNMENT_ERROR_CODES } from './staff-assignment.errors';
 
 //!=============================================
 // Tự phân công người lấy hàng (21/10/2026): "việc" = nhóm còn ở bước lấy hàng,
@@ -107,5 +109,44 @@ describe('StaffAssignmentService — Least-Busy theo bước lấy hàng', () =>
     orderGroupModel.aggregate.mockResolvedValue([]);
     notify.mockRejectedValue(new Error('db down'));
     await expect(service.autoAssign(new Types.ObjectId().toString())).resolves.toBeDefined();
+  });
+
+  describe('assignForCaller — đổi người chỉ Admin', () => {
+    const picker = { userId: an.toString(), role: UserRole.WAREHOUSE_STAFF };
+
+    it('Admin không staff_id → Least-Busy', async () => {
+      orderGroupModel.aggregate.mockResolvedValue([]);
+      const group = await service.assignForCaller(new Types.ObjectId().toString(), {
+        userId: new Types.ObjectId().toString(),
+        role: UserRole.ADMIN,
+      });
+      expect(group.assigned_staff_id).toEqual(an);
+    });
+
+    it('nhân viên kho nhận việc cho mình khi nhóm trống', async () => {
+      orderGroupModel.findById.mockReturnValue(chain({ assigned_staff_id: null }));
+      (userModel as { findById?: jest.Mock }).findById = jest.fn().mockResolvedValue({
+        _id: an,
+        name: 'An',
+        is_active: true,
+        role: UserRole.WAREHOUSE_STAFF,
+      });
+      const group = await service.assignForCaller(new Types.ObjectId().toString(), picker);
+      expect(group.assigned_staff_id).toEqual(an);
+    });
+
+    it('nhân viên kho không chọn người khác', async () => {
+      await expect(
+        service.assignForCaller(new Types.ObjectId().toString(), picker, binh.toString()),
+      ).rejects.toMatchObject({ errorCode: STAFF_ASSIGNMENT_ERROR_CODES.STAFF_REASSIGN_FORBIDDEN, status: 403 });
+    });
+
+    it('nhân viên kho không đổi nhóm đã có người', async () => {
+      orderGroupModel.findById.mockReturnValue(chain({ assigned_staff_id: binh }));
+      await expect(service.assignForCaller(new Types.ObjectId().toString(), picker)).rejects.toMatchObject({
+        errorCode: STAFF_ASSIGNMENT_ERROR_CODES.STAFF_REASSIGN_FORBIDDEN,
+        status: 403,
+      });
+    });
   });
 });
