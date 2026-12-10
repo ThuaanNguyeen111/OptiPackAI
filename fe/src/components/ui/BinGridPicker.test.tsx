@@ -49,7 +49,7 @@ describe('BinGridPicker', () => {
     expect(onChange).toHaveBeenCalledWith('b')
   })
 
-  it('mã 5 phần gom theo dãy và bên kệ, ô chỉ hiện tầng', () => {
+  it('mã 5 phần hiện lối đi trái/phải; nhấn kệ mới ra ô tầng', () => {
     render(
       <BinGridPicker
         bins={[
@@ -75,11 +75,18 @@ describe('BinGridPicker', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: 'Kệ để gán' }))
     const dialog = screen.getByRole('dialog')
-    expect(dialog.textContent).toContain('Dãy 1 · Phải 01')
-    expect(dialog.textContent).toContain('Dãy 1 · Trái 02')
-    expect(dialog.textContent).toContain('T01-1')
-    expect(dialog.textContent).not.toContain('còn')
+    expect(dialog.textContent).toContain('Lối đi 1')
+    expect(dialog.textContent).toContain('Trái')
+    expect(dialog.textContent).toContain('Phải')
+    expect(dialog.textContent).toContain('Kệ 01')
+    expect(dialog.textContent).toContain('Kệ 02')
+    expect(dialog.textContent).not.toContain('T01-1')
     expect(dialog.textContent).not.toContain('KB-D1-P01-T01-1')
+
+    fireEvent.click(screen.getByRole('button', { name: /Phải Kệ 01/ }))
+    expect(dialog.textContent).toContain('T01-1')
+    expect(dialog.textContent).toContain('T01-2')
+    expect(dialog.textContent).not.toContain('QUANDAI-006-DEN-M')
     expect(
       screen.getByRole('button', { name: 'KB-D1-P01-T01-1, SHORT-007-DEN-L, 6' }),
     ).toBeTruthy()

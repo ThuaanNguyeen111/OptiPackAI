@@ -124,6 +124,7 @@ vi.mock('../api/warehouse.api', () => ({
   openWarehouseDocument: vi.fn(),
   stockReceiptDocumentPath: vi.fn(),
   transferStockAssignment: vi.fn(),
+  listReserveStock: () => Promise.resolve([]),
 }))
 
 function renderPage() {
@@ -175,22 +176,45 @@ afterEach(() => {
   localStorage.clear()
 })
 
+describe('khu lưu trữ', () => {
+  it('trang riêng không còn tab trong Tình trạng kho', async () => {
+    const view = render(
+      <ThemeProvider>
+        <MemoryRouter initialEntries={['/app/inventory/reserve']}>
+          <AuthProvider>
+            <PortalProvider>
+              <WarehouseInventoryPage />
+            </PortalProvider>
+          </AuthProvider>
+        </MemoryRouter>
+      </ThemeProvider>,
+    )
+    expect(await view.findByRole('heading', { name: 'Khu lưu trữ' })).toBeTruthy()
+    expect(view.queryByRole('tab', { name: 'Theo ô' })).toBeNull()
+    expect(view.queryByRole('tab', { name: 'Khu dự trữ' })).toBeNull()
+  })
+})
+
 describe('tồn kho theo ô', () => {
   it('Ô trống gồm ô chưa gán và ô SKU về 0, không gồm ô còn hàng', async () => {
     const view = renderPage()
-    expect(await view.findByText(/3 ô · 2 ô trống · 0 ô đầy · 1 dòng SKU hết hàng/)).toBeTruthy()
-    expect(view.getByText(/Hiển thị 1–3 \/ 3 dòng/)).toBeTruthy()
+    expect(await view.findByRole('heading', { name: 'Tình trạng kho' })).toBeTruthy()
+    expect(await view.findByText(/Hiển thị 1–3 \/ 3 dòng/)).toBeTruthy()
+    expect(view.getByRole('button', { name: /Trống/ })).toBeTruthy()
     expect(view.getByText('Chưa có mã')).toBeTruthy()
+    expect(view.getByText('SKU-B')).toBeTruthy()
+    expect(view.getByText('SKU-C')).toBeTruthy()
     expect(view.queryByText('aaaaaaaa')).toBeNull()
+    expect(view.queryByRole('button', { name: 'Theo SKU' })).toBeNull()
 
-    fireEvent.click(view.getByRole('button', { name: 'Ô trống' }))
+    fireEvent.click(view.getByRole('button', { name: /Trống/ }))
 
     await waitFor(() => {
       expect(view.queryByText('C-01')).toBeNull()
     })
     expect(view.getByText('Chưa có mã')).toBeTruthy()
     expect(view.getByText('B-01')).toBeTruthy()
-    expect(view.getByText('Vị trí của SKU SKU-B')).toBeTruthy()
+    expect(view.getByText('SKU-B')).toBeTruthy()
     expect(view.queryByText('SKU-C')).toBeNull()
     expect(listWarehouseBinLocations).toHaveBeenCalledWith('wh1', { occupancy: 'empty' })
   })

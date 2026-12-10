@@ -53,6 +53,7 @@ describe('buildNav', () => {
     const admin = paths(UserRole.ADMIN, null)
     expect(admin).toContain('/app/admin/roles')
     expect(admin).toContain('/app/packing')
+    expect(admin).toContain('/app/inventory/reserve')
     expect(new Set(admin).size).toBe(admin.length)
   })
 
@@ -60,7 +61,9 @@ describe('buildNav', () => {
     const groups = buildNav(UserRole.WAREHOUSE_STAFF, ['picking'])
     const list = groups.flatMap((g) => g.items.map((i) => i.to))
     expect(list).toContain('/app/warehouse')
+    expect(list).not.toContain('/app/inventory/reserve')
     expect(list).not.toContain('/app/shipping')
+    expect(paths(UserRole.WAREHOUSE_STAFF, ['picking', 'inventory'])).toContain('/app/inventory/reserve')
     expect(list.some((p) => p.startsWith('/app/admin'))).toBe(false)
     expect(groups.every((g) => g.items.length > 0)).toBe(true)
   })

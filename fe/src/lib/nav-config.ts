@@ -1,5 +1,6 @@
 /** Danh mục menu của web nội bộ. Giao diện ở `components/layout/Sidebar.tsx`. */
 import {
+  Archive,
   BarChart3,
   Boxes,
   ClipboardList,
@@ -55,7 +56,8 @@ const orderGroups: NavItem[] = [
   { to: ORDER_GROUPS_PATH, labelVi: 'Nhóm đơn', labelEn: 'Order groups', icon: ClipboardList },
 ]
 const picking: NavItem = { to: '/app/warehouse', labelVi: 'Lấy hàng trong kho', labelEn: 'Warehouse picking', icon: ScanLine }
-const inventory: NavItem = { to: '/app/inventory', labelVi: 'Tình trạng kho', labelEn: 'Inventory', icon: Database }
+const inventory: NavItem = { to: '/app/inventory', end: true, labelVi: 'Tình trạng kho', labelEn: 'Inventory', icon: Database }
+const reserveStock: NavItem = { to: '/app/inventory/reserve', labelVi: 'Khu lưu trữ', labelEn: 'Reserve stock', icon: Archive }
 const packing: NavItem = { to: '/app/packing', labelVi: 'Đóng gói', labelEn: 'Packing station', icon: Boxes }
 const shipping: NavItem = { to: '/app/shipping', labelVi: 'Vận chuyển', labelEn: 'Shipping', icon: Truck }
 const packingSettings: NavItem = { to: '/app/packaging-rules', labelVi: 'Cài đặt đóng gói & AI', labelEn: 'Packing & AI settings', icon: SlidersHorizontal }
@@ -92,6 +94,7 @@ const ADMIN_NAV: NavGroup[] = [
       packing,
       shipping,
       inventory,
+      reserveStock,
       { to: '/app/admin/packaging-materials', labelVi: 'Vật liệu đóng gói', labelEn: 'Packaging materials', icon: PackageOpen },
     ],
   },
@@ -139,6 +142,7 @@ const STAFF_NAV: NavGroup[] = [
       packing,
       shipping,
       inventory,
+      reserveStock,
       { to: '/app/packaging-materials', labelVi: 'Vật liệu đóng gói', labelEn: 'Packaging materials', icon: PackageOpen },
     ],
   },
