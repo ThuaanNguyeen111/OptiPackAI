@@ -13,7 +13,7 @@
 
 | # | Việc | Mục | Ước lượng | Trạng thái |
 |---|---|---|---|---|
-| 36 | 🆕 10/12 **Gợi ý chia ô theo luật kho mới** (BE AOFP-507): ô lấy hàng trước rồi mới khu dự trữ, khu dự trữ tối đa 500/mã | 35 | ~15 phút | ☐ Chưa làm (web vẫn chạy đúng, chỉ thiếu câu giải thích) |
+| 36 | 🆕 10/12 **Gợi ý chia ô theo luật kho mới + mỗi mã 1 ô dự trữ** (BE AOFP-507, AOFP-509): ô lấy hàng trước rồi mới khu dự trữ, khu dự trữ tối đa 500/mã, mã chỉ được 1 ô dự trữ (lỗi mới `WH_RESERVE_SKU_HAS_BIN`) | 35 | ~15 phút | ☐ Chưa làm (web vẫn chạy đúng, chỉ thiếu câu giải thích) |
 | 35 | 🆕 09/12 **Đồng bộ catalog Tiki → nối SKU Tiki** (BE AOFP-492) | 34 | ~1 giờ | ✅ Web xong 10/12: nút "Đồng bộ catalog" báo theo từng sàn ("Lazada 12 SKU · Tiki 4 SKU"); shop lỗi ghi tên sàn + mã shop + lý do |
 | 34 | 🆕 09/12 **Kho: bỏ Kiểm kê, khu dự trữ 500, tạo kho theo Tỉnh/Quận, xử lý phiếu chưa xác minh ảnh** (BE AOFP-478 – 481) | 33 | ~1,5 ngày | ✅ Web xong 10/12: tạo/sửa kho chọn Tỉnh → Quận + xem trước mã kho (mã bị lấy mất thì báo mã mới), bỏ Kiểm kê, chặn NCC < 2 / số phiếu < 3 ký tự, tab "Khu dự trữ", nút "Bổ sung" một lần kèm nhãn lý do, Duyệt / Yêu cầu chụp lại / Huỷ phiếu / Gửi ảnh phiếu mới, 4 thông báo phiếu mở đúng phiếu, dãy D1–D5 + 1–5 kệ mỗi bên, bỏ hộp "Khu dự trữ còn mã này" ở phiếu lô |
 | 19 | 🆕 11/11 **Đăng nhập Google trên app mobile** (nhóm mobile làm, web không đổi): nối nút "Tiếp tục với Google" bằng `google_sign_in` → `POST /auth/google/mobile { id_token }`; đăng xuất gửi thêm `push_token` | 16 | Vừa | ☐ Chờ Thuận tạo client Android (SHA-1 từng máy) |
@@ -36,6 +36,8 @@ BE: `API_LIST.md` dòng `putaway-suggestions` (mục kho). Lý do: Thuận gõ "
 **BE đổi gì (web không phải sửa để chạy đúng):** `GET .../putaway-suggestions` giờ đổ đầy **ô lấy hàng trước**, phần dư mới sang **khu dự trữ**, và khu dự trữ chỉ nhận tới `500 − số mã đang có ở khu dự trữ`. Phần không chứa được vẫn nằm trong `shortfall` như cũ.
 
 Response thêm 3 trường: `reserveLimit` (500), `reserveHeld` (mã đang có bao nhiêu ở khu dự trữ), `reserveCapped` (phần của `shortfall` bị chặn vì khu dự trữ chạm 500; 0 = thiếu chỗ không do giới hạn).
+
+**Mỗi mã chỉ 1 ô dự trữ (BE AOFP-509, Thuận chốt 10/12):** mã đã có hàng ở 1 ô khu dự trữ thì không đưa được vào ô dự trữ thứ 2. Chặn ở gán SKU vào ô, phiếu nhập (kể cả 2 dòng của cùng phiếu vào 2 ô dự trữ), chuyển ô (chuyển HẾT từ ô dự trữ cũ sang ô mới thì được), sửa gán nhầm ô. Lỗi `409 WH_RESERVE_SKU_HAS_BIN`, `details: { sku, reserveBinCode, quantity }` — web hiện `message` (VD *Mã "QUAN-01-DEN-M" đã có 300 ở ô dự trữ "KD-1" — mỗi mã chỉ 1 ô dự trữ, hãy cất vào ô "KD-1".*). Gợi ý chia ô cũng chỉ trả đúng ô dự trữ của mã (hoặc 1 ô dự trữ trống nếu mã chưa có).
 
 **Web nên làm (`fe/src/components/warehouse/NewReceiptForm.tsx` ~dòng 279, chỗ setSplitNote):** khi `reserveCapped > 0` thì câu báo thêm lý do. Ví dụ ô lấy hàng trống 9, khu dự trữ chưa có mã, gõ 600 → BE trả 2 dòng (9 ô lấy hàng + 500 khu dự trữ), `shortfall` 91, `reserveCapped` 91 → hiện **"Kho thiếu chỗ cho 91 cái — khu dự trữ mỗi mã giữ tối đa 500 (đang có 0)."** Khi `reserveCapped = 0` giữ câu cũ "Kho thiếu chỗ cho {shortfall} cái."
 
