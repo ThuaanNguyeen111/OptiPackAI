@@ -25,6 +25,7 @@ export default function AppLayout(): React.JSX.Element {
       <Stack.Screen name="stock-overview" options={{ title: 'Kho' }} />
       <Stack.Screen name="stock-bin" options={{ title: 'Chi tiết ô kệ' }} />
       <Stack.Screen name="change-password" options={{ title: 'Đổi mật khẩu' }} />
+      <Stack.Screen name="web" options={{ title: 'OptiPack' }} />
     </Stack>
   );
 }

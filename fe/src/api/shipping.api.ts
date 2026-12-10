@@ -1,4 +1,5 @@
 import { apiRequest, apiRequestBlob } from '../lib/api'
+import { sendToApp } from '../lib/embed-session'
 import type { ShipmentToLocation } from './shipments.api'
 
 export type ShippingCarrier = {
@@ -372,6 +373,8 @@ export function getShippingLabelCodes(groupId: string): Promise<ShippingLabelCod
 }
 
 export async function openShippingDocument(path: string): Promise<void> {
+  // Trong app: WebView Android không mở được PDF blob — app tải PDF bằng token của nó rồi mở / in.
+  if (sendToApp({ type: 'optipack:document', path })) return
   const blob = await apiRequestBlob(path)
   const url = URL.createObjectURL(blob)
   window.open(url, '_blank', 'noopener')

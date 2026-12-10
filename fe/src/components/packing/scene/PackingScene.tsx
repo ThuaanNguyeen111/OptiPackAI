@@ -1029,6 +1029,7 @@ export function PackingScene({
   // Từ lúc dán nắp, hàng đã nằm kín trong túi.
   const itemsHidden = sealedAt >= 0 && index >= sealedAt
   const slipAt = steps.findIndex((s) => s.kind === 'slip')
+  const fillAt = steps.findIndex((s) => s.kind === 'fill')
   const showSlips = slipAt >= 0 && index >= slipAt && !itemsHidden && !closing
   const stackTop = placements.reduce((top, p) => Math.max(top, (p.z + p.dz) * MM), 0)
   const standardCarton = <StandardCarton inner={inner} outer={outer} closing={closing} index={index} look={boxLook} />
@@ -1063,8 +1064,11 @@ export function PackingScene({
       </group>
       {current?.kind === 'prepare' && counts.size > 0 ? <PrepareTray counts={counts} area={area} mailer={mailer} /> : null}
       {carton}
-      {closing && !mailer && counts.size > 0 ? (
+      {!mailer && counts.size > 0 && (closing || (fillAt >= 0 && index >= fillAt)) ? (
         <CloseMaterials
+          // Rơi vào ở bước chèn; các bước sau (phiếu, gập nắp) vật liệu đã nằm yên. Không có bước chèn thì rơi lúc gập.
+          settled={fillAt >= 0 && index > fillAt}
+          closing={closing}
           counts={counts}
           placements={placements}
           inner={innerMm}

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { AlertTriangle, Check, ChevronRight, X } from 'lucide-react'
+import { AlertTriangle, Check, ChevronRight, X, Zap } from 'lucide-react'
 import { useAuth } from '../../context/use-auth'
 import { UserRole } from '../../types/auth'
 import { getOrderGroupTimeline, type HistoryItem } from '../../api/history.api'
@@ -8,6 +8,7 @@ import { usePortal } from '../../context/use-portal'
 import { cn } from '../../lib/cn'
 import { formatDateTime } from '../../utils/format'
 import { Skeleton } from '../ui/Spinner'
+import { Badge } from '../ui/Badge'
 import { PhotoThumbs } from '../ui/PhotoThumbs'
 import { cleanIncidentDetail } from '../../lib/incident-text'
 
@@ -44,6 +45,9 @@ type Props = {
   canceled?: boolean
   /** Đơn do người bán hủy trong OptiPack (khác với sàn / khách hủy). */
   canceledBySeller?: boolean
+  /** Đơn giao hỏa tốc (Ahamove): hiện nhãn + giờ hẹn giao khách. */
+  express?: boolean
+  promisedDeliveryAt?: string | null
 }
 
 function actorName(item: HistoryItem | undefined, vi: boolean): string | null {
@@ -79,15 +83,31 @@ function buildSteps(items: HistoryItem[], receivedAt: string, vi: boolean): Step
   const approved = lastOf(sorted, action('packing.plan_approved'))
   const packStart = lastOf(sorted, action('packing.started'))
   const packed = lastOf(sorted, action('packing.packed')) ?? lastOf(sorted, toStatus('packed'))
-  const shipped =
+  // Hủy với hãng trước khi lấy (Ahamove không có tài xế, GHN hủy): nhóm về "đã đóng gói", chưa tính là đã bàn giao.
+  const unbooked = lastOf(
+    sorted,
+    (item) =>
+      (item.category === 'shipping' && item.toStatus === 'cancelled') ||
+      (item.action === 'order_group.status_changed' && item.fromStatus === 'shipped' && item.toStatus === 'packed'),
+  )
+  const lastShipped =
     lastOf(sorted, toStatus('shipped')) ??
     lastOf(sorted, (item) => item.action === 'shipment.created')
+  const shipped =
+    lastShipped && unbooked && new Date(unbooked.occurredAt) >= new Date(lastShipped.occurredAt) ? undefined : lastShipped
   const delivered =
     lastOf(sorted, toStatus('delivered')) ??
     lastOf(sorted, (item) => item.category === 'shipping' && item.toStatus === 'delivered')
 
-  const shippingLine = shipped?.details
-    ? [shipped.details.carrier, shipped.details.trackingCode ?? shipped.details.tracking_code]
+  // Hãng, mã vận đơn, tài xế: lấy ở mốc vận đơn mới nhất (mốc đổi trạng thái nhóm không kèm chi tiết hãng).
+  const shipDetails = shipped
+    ? lastOf(sorted, (item) => item.category === 'shipping' && Boolean(item.details?.carrier))?.details ?? shipped.details
+    : undefined
+  const driver = typeof shipDetails?.shipperName === 'string' && shipDetails.shipperName
+    ? `${vi ? 'Tài xế' : 'Driver'} ${shipDetails.shipperName}`
+    : null
+  const shippingLine = shipDetails
+    ? [shipDetails.carrier, shipDetails.trackingCode ?? shipDetails.tracking_code, driver]
         .filter((part): part is string => typeof part === 'string' && part !== '')
         .join(' · ')
     : ''
@@ -168,7 +188,7 @@ function buildSteps(items: HistoryItem[], receivedAt: string, vi: boolean): Step
   return withIncidents
 }
 
-export function OrderFulfillmentProgress({ groupId, receivedAt, canceled = false, canceledBySeller = false }: Props) {
+export function OrderFulfillmentProgress({ groupId, receivedAt, canceled = false, canceledBySeller = false, express = false, promisedDeliveryAt = null }: Props) {
   const { locale } = usePortal()
   const vi = locale === 'vi'
   const navigate = useNavigate()
@@ -204,13 +224,26 @@ export function OrderFulfillmentProgress({ groupId, receivedAt, canceled = false
     .sort((a, b) => new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime())
     .find((i) => i.action === 'order.seller_canceled' || (i.action === 'order_group.status_changed' && i.toStatus === 'canceled'))
   const lastDone = steps.reduce((acc, step, index) => (step.at !== null ? index : acc), 0)
-  // Đơn hủy: bỏ các bước chưa tới (không còn "đang chờ"), kết thúc bằng mốc hủy.
-  const visibleSteps = canceled ? steps.slice(0, lastDone + 1) : steps
+  // Hiện từng bước: bước đã làm + một bước kế tiếp "đang chờ"; đơn hủy thì dừng ở bước đã làm, kết thúc bằng mốc hủy.
+  const visibleSteps = steps.slice(0, canceled ? lastDone + 1 : lastDone + 2)
   const currentIndex = canceled ? -1 : steps.findIndex((step) => step.at === null)
 
   return (
     <section className="rounded-lg border border-line bg-surface p-5">
-      <h2 className="text-sm font-medium text-ink">{vi ? 'Tiến trình xử lý' : 'Fulfillment progress'}</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-sm font-medium text-ink">{vi ? 'Tiến trình xử lý' : 'Fulfillment progress'}</h2>
+        {express ? (
+          <Badge tone="warning" className="gap-1">
+            <Zap aria-hidden className="size-3" />
+            {vi ? 'Giao hỏa tốc' : 'Express'}
+          </Badge>
+        ) : null}
+      </div>
+      {express && promisedDeliveryAt ? (
+        <p className="mt-1 text-xs text-ink-muted">
+          {vi ? 'Hẹn giao khách trước' : 'Promised by'} {formatDateTime(promisedDeliveryAt)}
+        </p>
+      ) : null}
 
       {loading ? (
         <div className="mt-4 space-y-3" aria-busy="true">

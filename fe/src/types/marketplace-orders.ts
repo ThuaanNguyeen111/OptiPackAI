@@ -112,6 +112,9 @@ export type MarketplaceOrderDetail = MarketplaceOrderListItem & {
   discountAmount?: number | null
   shippingFee?: number | null
   origin?: 'marketplace' | 'replacement'
+  /** Giao hỏa tốc (Ahamove) kèm giờ hẹn giao khách. */
+  deliveryOption?: 'standard' | 'express'
+  promisedDeliveryAt?: string | null
   /** 31/10/2026 — đơn Tiki dropship: trạng thái xác nhận đủ hàng. null với sàn khác. */
   marketplace?: MarketplaceFulfillmentInfo | null
 }

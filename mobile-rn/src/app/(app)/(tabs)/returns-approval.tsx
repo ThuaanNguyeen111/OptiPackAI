@@ -1,5 +1,6 @@
-import { ComingSoon } from '@/components/ComingSoon';
+import { WebPage } from '@/components/WebPage';
 
+/** Duyệt hoàn = trang trả hàng của web (Admin tự chuyển sang /app/admin/returns). */
 export default function ReturnsApprovalTab(): React.JSX.Element {
-  return <ComingSoon title="Duyệt hoàn" phase={5} />;
+  return <WebPage path="/app/returns" />;
 }

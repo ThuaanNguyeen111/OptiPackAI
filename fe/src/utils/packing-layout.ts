@@ -90,6 +90,7 @@ export function sortedPlacements(parcel: PackingPlanParcel): PackingPlacement[] 
  * zip: cho vào túi zip + kéo khoá (clip). zipFold: gập túi. bagPrep: túi xách vào túi chống bụi (clip).
  * shoeBox: đóng giày vào hộp (clip). caseIn: cho kính vào hộp kính, đóng nắp (clip).
  * place: đặt vào thùng / lên chồng hàng. slip: đặt phiếu đóng gói của từng đơn (kiện gộp).
+ * fill: chèn vật liệu lấp trống (gối hơi, giấy) — làm xong mới đặt phiếu rồi gập nắp.
  * close: gập nắp thùng.
  * Túi niêm phong (PACKAGING_STANDARD mục 10) thay close bằng bagIn → seal → label.
  */
@@ -105,6 +106,7 @@ export type PackStepKind =
   | 'wrap'
   | 'tape'
   | 'place'
+  | 'fill'
   | 'slip'
   | 'close'
   | 'bagIn'
@@ -122,6 +124,8 @@ export type PackStepOptions = {
   wrapItem?: (profile: PackingItemProfile | undefined) => boolean
   /** Kiện là túi niêm phong. */
   mailer?: boolean
+  /** Thùng có vật liệu chèn: chèn xong xuôi rồi mới đặt phiếu đơn hàng và gập nắp. */
+  fill?: boolean
 }
 
 export function buildPackSteps(
@@ -144,6 +148,7 @@ export function buildPackSteps(
     if (options.wrapItem?.(profile)) steps.push({ kind: 'wrap', item }, { kind: 'tape', item })
     steps.push({ kind: 'place', item })
   })
+  if (options.fill && !options.mailer) steps.push({ kind: 'fill', item: null })
   // AOFP-474 — mọi kiện: in phiếu đơn hàng (mỗi đơn trong kiện 1 tờ), đặt lên trên hàng rồi mới đóng.
   steps.push({ kind: 'slip', item: null })
   if (options.mailer) {
@@ -182,11 +187,11 @@ export function actionNote(kind: PackStepKind, vi: boolean): string | null {
 export function packStepsForParcel(
   parcel: PackingPlanParcel,
   profiles: PackingItemProfile[] | undefined,
-  wrapItem?: PackStepOptions['wrapItem'],
+  options: Omit<PackStepOptions, 'mailer'> = {},
 ): { placements: PackingPlacement[]; steps: PackStep[]; mailer: boolean } {
   const placements = sortedPlacements(parcel)
   const mailer = parcel.box.kind === 'mailer'
-  return { placements, steps: buildPackSteps(placements, profiles, { mailer, wrapItem }), mailer }
+  return { placements, steps: buildPackSteps(placements, profiles, { ...options, mailer }), mailer }
 }
 
 /** Món ở vị trí `item` đang ở trạng thái nào khi xem bước `index`. */
@@ -228,6 +233,8 @@ export function stepLabel(kind: PackStepKind, vi: boolean, mailer = false): stri
     case 'place':
       if (mailer) return vi ? 'Xếp lên chồng hàng' : 'Add to the stack'
       return vi ? 'Đặt vào thùng' : 'Place into the box'
+    case 'fill':
+      return vi ? 'Chèn vật liệu chèn' : 'Fill the gaps'
     case 'slip':
       return vi ? 'Đặt phiếu đơn hàng' : 'Add order slips'
     case 'close':
@@ -254,7 +261,8 @@ export const STEP_SECONDS: Record<PackStepKind, number> = {
   wrap: 5,
   tape: 2.4,
   place: 1.5,
-  slip: 1,
+  fill: 1.4,
+  slip: 1.8,
   close: 3.4,
   bagIn: 3,
   seal: 2.2,
