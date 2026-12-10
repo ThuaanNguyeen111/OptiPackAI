@@ -250,7 +250,7 @@ describe('WarehouseService — khu dự trữ / bổ sung hàng', () => {
     it('10/12/2026 — khu dự trữ hết mã → báo "cần nhập lô mới" cho Warehouse Staff, Admin, Store Owner (không báo bổ sung)', async () => {
       rows = [row(pickBin, 3)];
       await expect(service.notifyReplenishmentNeeded()).resolves.toBe(1);
-      expect(notify.mock.calls.map((c) => [(c[0] as { recipientRole: UserRole }).recipientRole, (c[0] as { type: NotificationType }).type])).toEqual([
+      expect((notify.mock.calls as [{ recipientRole: UserRole; type: NotificationType }][]).map(([n]) => [n.recipientRole, n.type])).toEqual([
         [UserRole.WAREHOUSE_STAFF, NotificationType.RESTOCK_NEEDED],
         [UserRole.ADMIN, NotificationType.RESTOCK_NEEDED],
         [UserRole.STORE_OWNER, NotificationType.RESTOCK_NEEDED],
