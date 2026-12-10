@@ -4,6 +4,7 @@ import { Alert } from '../ui/Alert'
 import { Button } from '../ui/Button'
 import { Modal } from '../ui/Modal'
 import { Spinner } from '../ui/Spinner'
+import { isEmbedMode, sendToApp } from '../../lib/embed-session'
 import { shrinkPhoto, usesPhoneCamera } from './camera'
 
 function cameraErrorText(err: unknown, vi: boolean): string {
@@ -49,6 +50,8 @@ function PhoneCamera({ vi, onCapture, onClose, hint }: CaptureProps) {
   useEffect(() => {
     if (opened.current) return
     opened.current = true
+    // Trong app OptiPack, WebView không tự xin quyền camera: nhờ app xin (lần đầu hiện hộp hỏi quyền, sau đó bấm Mở camera).
+    if (isEmbedMode()) sendToApp({ type: 'optipack:camera' })
     inputRef.current?.click()
   }, [])
 
