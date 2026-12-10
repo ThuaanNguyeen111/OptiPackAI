@@ -83,12 +83,15 @@ export function resolveNotificationPath(
   if (
     type === 'delivery_failed' ||
     type === 'carrier_booking_failed' ||
-    type === 'shipment_handed_to_shipping' ||
     type === 'delivery_returning' ||
     type === 'carrier_incident' ||
     type === 'delivery_overdue'
   ) {
     return '/app/shipping'
+  }
+  // AOFP-518 — nhóm đóng gói xong: mở thẳng nhóm ở tab Chờ tạo vận đơn.
+  if (type === 'group_ready_to_ship') {
+    return entityId ? `/app/shipping?groupId=${encodeURIComponent(entityId)}` : '/app/shipping'
   }
   if (type === 'return_requested') {
     return role === UserRole.ADMIN ? '/app/admin/returns' : '/app/returns'

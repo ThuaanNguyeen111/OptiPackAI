@@ -22,6 +22,7 @@ import {
   PackingSlipData,
   ShippingLabelData,
   renderBinLabels,
+  renderGroupLabels,
   renderManifest,
   renderPackingSlip,
   renderPickingList,
@@ -183,6 +184,29 @@ export class DocumentsService {
           ? { code, name: m.name, detail: `Màu ${m.color_code} · Size ${m.size}`, copies }
           : { code, name: 'SKU sàn', detail: null, copies };
       }),
+    });
+  }
+
+  /**
+   * AOFP-518 — tem mã nhóm đơn, mỗi kiện còn giao một tem. Mã vạch = group_code: trang Vận chuyển
+   * nhận đúng mã này ở ô quét để mở nhóm, chọn hãng, tạo vận đơn rồi in nhãn.
+   */
+  async buildGroupLabels(groupId: string): Promise<Buffer> {
+    const group = await this.orderGroupsService.findOrderGroupById(groupId);
+    const plan = await this.planModel.findOne({ order_group_id: group._id, is_active: true });
+    const parcels = plan ? parcelsOfPlan(plan) : [];
+    if (!group.group_code || parcels.length === 0) {
+      throw new AppException(
+        DOC_ERROR_CODES.NO_PARCELS,
+        'Nhóm chưa có mã nhóm hoặc chưa có kiện nào để in tem.',
+        HttpStatus.NOT_FOUND,
+        { groupId },
+      );
+    }
+    return renderGroupLabels({
+      groupCode: group.group_code,
+      platformName: PLATFORM_LABELS[group.platform as MarketplacePlatform] ?? group.platform,
+      parcelNos: parcels.map((p) => p.parcelNo),
     });
   }
 

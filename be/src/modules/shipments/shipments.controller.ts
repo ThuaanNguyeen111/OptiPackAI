@@ -373,8 +373,7 @@ export class ShipmentsController {
   }
 
   @Post()
-  // AOFP-518 — Đóng gói tự tạo vận đơn rồi in nhãn ngay; Điều phối chỉ xử lý nhóm đóng gói không tạo được.
-  @Roles(UserRole.SHIPPING_COORDINATOR, UserRole.PACKAGING_STAFF, UserRole.ADMIN)
+  @Roles(UserRole.SHIPPING_COORDINATOR, UserRole.ADMIN)
   @ApiOperation({ summary: "[Bắt đầu giao] Tạo vận đơn cho nhóm đơn đã đóng gói (packed); nhóm đơn -> shipped.", description: "Bắt buộc chọn hãng (carrier_code + service_code) → 400 SHP_CARRIER_REQUIRED, trừ đơn Tiki (shipper Tiki tới lấy). Nhóm hỏa tốc (requiresExpressCarrier) chỉ đi Ahamove: bỏ trống hãng = tự chọn AHAMOVE; chọn hãng khác → 409 SHP_EXPRESS_CARRIER_REQUIRED. Nhóm thường chọn AHAMOVE → 409 SHP_AHAMOVE_EXPRESS_ONLY." })
   async start(@Body() dto: StartShipmentDto, @CurrentUser() user: AuthenticatedUser): Promise<ShipmentResponse> {
     return toShipmentResponse(
@@ -427,8 +426,8 @@ export class ShipmentsController {
   }
 
   @Get(':id/carrier/label')
-  // 05/12/2026 — chỉ bên đóng gói in nhãn (cùng quyền với GET /documents/shipping-label/:groupId).
-  @Roles(UserRole.PACKAGING_STAFF, UserRole.ADMIN)
+  // AOFP-518 — Điều phối tạo vận đơn rồi in nhãn luôn; Đóng gói vẫn in lại được (cùng quyền với GET /documents/shipping-label/:groupId).
+  @Roles(UserRole.PACKAGING_STAFF, UserRole.SHIPPING_COORDINATOR, UserRole.ADMIN)
   @ApiOperation({ summary: 'Link in nhãn của hãng (GHN A5, sống ~30 phút) cho mọi kiện đã có mã hãng.' })
   async carrierLabel(@Param('id') id: string): Promise<{ url: string; expiresAt: Date; carrierOrderCodes: string[] }> {
     return this.shipmentsService.getCarrierLabel(id);

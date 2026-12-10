@@ -443,6 +443,40 @@ export async function renderBinLabels(data: BinLabelData): Promise<Buffer> {
 }
 
 // ---------------------------------------------------------------------------
+// AOFP-518 — TEM MÃ NHÓM ĐƠN — Đóng gói dán lên từng kiện, Điều phối quét để tạo vận đơn
+// ---------------------------------------------------------------------------
+
+export interface GroupLabelData {
+  groupCode: string;
+  platformName: string;
+  parcelNos: number[];
+}
+
+/** Tem 70 × 40 mm, mỗi kiện một tem: sàn + "Kiện n/N", mã nhóm cỡ lớn, Code128 = group_code. */
+export async function renderGroupLabels(data: GroupLabelData): Promise<Buffer> {
+  const { doc, done } = createDoc({ size: [mm(70), mm(40)], margin: mm(3), autoFirstPage: false });
+  const barcode = await barcodePng(data.groupCode);
+  const total = data.parcelNos.length;
+  data.parcelNos.forEach((no, i) => {
+    doc.addPage();
+    const left = doc.page.margins.left;
+    const top = doc.page.margins.top;
+    const width = doc.page.width - left - doc.page.margins.right;
+    doc.font('vn').fontSize(7).fillColor('#444444').text(data.platformName, left, top, { width: width / 2, height: mm(3.5), ellipsis: true });
+    doc.font('vn-bold').fontSize(9).fillColor('#000000').text(`Kiện ${String(i + 1)}/${String(total)}`, left + width / 2, top, {
+      width: width / 2,
+      align: 'right',
+    });
+    doc.font('vn-bold').fontSize(13).text(data.groupCode, left, top + mm(5), { width, align: 'center' });
+    doc.image(barcode, left + mm(2), top + mm(12), { width: width - mm(4), height: mm(15) });
+    doc.font('vn').fontSize(6).fillColor('#444444').text(`Mã nhóm đơn · kiện số ${String(no)}`, left, top + mm(29), { width, align: 'center' });
+    doc.fillColor('#000000');
+  });
+  doc.end();
+  return done;
+}
+
+// ---------------------------------------------------------------------------
 // (21/10/2026) TEM SKU — dán lên hàng/thùng hàng chưa có mã vạch
 // ---------------------------------------------------------------------------
 
