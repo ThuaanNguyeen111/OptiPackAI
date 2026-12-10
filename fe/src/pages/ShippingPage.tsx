@@ -58,7 +58,12 @@ import {
   type ShippingServiceQuote,
 } from '../api/shipping.api'
 import { formatApiError, getApiErrorCode } from '../lib/api'
-import { compactAddress, quoteUnavailableText } from '../lib/shipping-display'
+import {
+  canScheduleShipmentPickup,
+  compactAddress,
+  quoteUnavailableText,
+  toDatetimeLocalValue,
+} from '../lib/shipping-display'
 import { useLocalQueuePagination } from '../hooks/useLocalQueuePagination'
 import { QueuePaginationBar } from '../components/ui/QueuePaginationBar'
 import type { OrderGroup } from '../types/order-groups'
@@ -574,6 +579,10 @@ export function ShippingPage() {
   // Tiki dropship: shipper Tiki tự tới lấy — không chọn hãng, không báo giá, không hẹn lấy (BE trả 409 SHP_MARKETPLACE_PICKUP).
   const marketplacePickup = selectedGroup?.platform === 'tiki'
   const noQuote = expressCarrier || marketplacePickup
+  const canEditPickup =
+    selected?.kind === 'shipment' &&
+    !marketplacePickup &&
+    canScheduleShipmentPickup(selected.shipment.status)
   const expressDeadline = expressCarrier ? (selectedGroup?.deliveryDeadline ?? null) : null
   const expressClock = deliveryCountdown(expressDeadline, nowMs, vi)
   const addressSummary = compactAddress(addrStreet, addrWard, addrProvince)
@@ -711,6 +720,14 @@ export function ShippingPage() {
       cancelled = true
     }
   }, [visibleRows, packRecByGroupId])
+
+  useEffect(() => {
+    if (selected?.kind !== 'shipment' || !canScheduleShipmentPickup(selected.shipment.status)) {
+      setPickupAt('')
+      return
+    }
+    setPickupAt(toDatetimeLocalValue(selected.shipment.pickupAt))
+  }, [selected])
 
   useEffect(() => {
     if (!selected || selected.kind !== 'shipment') return
@@ -1223,6 +1240,7 @@ export function ShippingPage() {
 
   const savePickup = async () => {
     if (selected?.kind !== 'shipment' || !pickupAt) return
+    if (!canScheduleShipmentPickup(selected.shipment.status)) return
     setActionBusy(true)
     try {
       const next = await scheduleShipmentPickup(
@@ -2067,7 +2085,7 @@ export function ShippingPage() {
                   ) : null}
                 </div>
 
-                {selected?.kind === 'shipment' && !marketplacePickup ? (
+                {canEditPickup ? (
                   <div className="border-t border-line pt-4">
                     <p className="text-sm font-semibold text-ink">{vi ? 'Hẹn lấy hàng' : 'Pickup'}</p>
                     <div className="mt-2 flex flex-wrap items-center gap-2">

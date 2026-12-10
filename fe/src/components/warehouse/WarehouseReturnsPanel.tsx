@@ -1,7 +1,7 @@
 import { uploadProofPhotos } from '../../api/proof-photos.api'
 import { useDraft } from '../../lib/draft-store'
 import { ProofPhotoPicker } from '../proof/ProofPhotoPicker'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Alert } from '../ui/Alert'
 import { Button } from '../ui/Button'
 import { Card } from '../ui/Card'
@@ -25,7 +25,13 @@ import {
 import { listShipments, receiveReturnedShipment } from '../../api/shipments.api'
 import { GroupSealPhotos } from './GroupSealPhotos'
 import type { Shipment } from '../../types/shipments'
+import { getPackingPlan } from '../../api/packing-plan.api'
 import { listSkuBinAssignments, listWarehouseBinLocations, listWarehouseZones } from '../../api/warehouse.api'
+import {
+  preferredBinIdForSku,
+  preferredReturnedPackaging,
+  type ReturnedPackagingHint,
+} from '../../lib/return-inspect-defaults'
 import { toBinGridOptions } from '../../lib/bin-grid-options'
 import { formatApiError, getApiErrorCode, getApiErrorDetailList } from '../../lib/api'
 import { describeBinPlacementBlock } from '../../lib/bin-placement'
@@ -87,6 +93,7 @@ export function WarehouseReturnsPanel({
   const [bins, setBins] = useState<BinLocationRecord[]>([])
   const [zones, setZones] = useState<WarehouseZoneRecord[]>([])
   const [assignments, setAssignments] = useState<SkuBinAssignmentRecord[]>([])
+  const [packagingHint, setPackagingHint] = useState<ReturnedPackagingHint | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   /** (13/11/2026) Ảnh tình trạng hàng hoàn, chưa tải lên. */
@@ -175,6 +182,26 @@ export function WarehouseReturnsPanel({
     () => (warehouseId ? toBinGridOptions(bins, zones, assignments) : []),
     [warehouseId, bins, zones, assignments],
   )
+
+  useEffect(() => {
+    const groupId = mode === 'received' ? selected?.orderGroupId : undefined
+    if (!groupId) {
+      setPackagingHint(null)
+      return
+    }
+    let cancelled = false
+    void getPackingPlan(groupId)
+      .then((plan) => {
+        if (cancelled) return
+        setPackagingHint(preferredReturnedPackaging(plan?.parcels))
+      })
+      .catch(() => {
+        if (!cancelled) setPackagingHint(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [mode, selected?.orderGroupId])
 
   async function onReceive(): Promise<void> {
     if (!selected) return
@@ -398,6 +425,7 @@ export function WarehouseReturnsPanel({
                 vi={vi}
                 line={line}
                 bins={binOptions}
+                assignments={assignments}
                 busy={busy}
                 onResolve={onResolve}
               />
@@ -409,79 +437,97 @@ export function WarehouseReturnsPanel({
           {vi ? 'Không có phiếu ở bước này.' : 'No slips in this step.'}
         </p>
       ) : (
-        <div className="mt-4 grid gap-4 lg:grid-cols-[240px_minmax(0,1fr)]">
-          <ul className="space-y-1">
-            {slips.map((row) => (
-              <li key={row.id}>
-                <Button
-                  variant="ghost"
-                  onClick={() => setSelectedId(row.id)}
-                  aria-pressed={row.id === selectedId}
-                  className={cn(
-                    'h-auto w-full flex-col items-start gap-0 py-2 text-left text-ink',
-                    row.id === selectedId && 'bg-primary-soft hover:bg-primary-soft',
-                  )}
-                >
-                  <span className="font-mono text-sm font-semibold">
-                    {displayRef(row.rmaCode)}
-                  </span>
-                  <span className="mt-0.5 block text-xs font-normal text-ink-muted">
-                    {RETURN_TYPE_LABELS[row.type]
-                      ? vi
-                        ? RETURN_TYPE_LABELS[row.type]?.vi
-                        : RETURN_TYPE_LABELS[row.type]?.en
-                      : row.type}
-                  </span>
-                </Button>
-              </li>
-            ))}
-          </ul>
+        <div className="mt-4 space-y-4">
+          {slips.length > 1 ? (
+            <ul className="flex gap-1 overflow-x-auto pb-0.5 [scrollbar-width:thin]">
+              {slips.map((row) => (
+                <li key={row.id} className="shrink-0">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setSelectedId(row.id)}
+                    aria-pressed={row.id === selectedId}
+                    className={cn(
+                      'h-auto flex-col items-start gap-0 px-2.5 py-1.5 text-left text-ink',
+                      row.id === selectedId && 'bg-primary-soft hover:bg-primary-soft',
+                    )}
+                  >
+                    <span className="font-mono text-xs font-semibold">
+                      {displayRef(row.rmaCode)}
+                    </span>
+                    <span className="text-[11px] font-normal text-ink-muted">
+                      {RETURN_TYPE_LABELS[row.type]
+                        ? vi
+                          ? RETURN_TYPE_LABELS[row.type]?.vi
+                          : RETURN_TYPE_LABELS[row.type]?.en
+                        : row.type}
+                    </span>
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
           {selected ? (
-            <div className="space-y-3">
-              <p className="text-sm text-ink-muted">
-                {RETURN_STATUS_LABELS[selected.status]
-                  ? vi
-                    ? RETURN_STATUS_LABELS[selected.status]?.vi
-                    : RETURN_STATUS_LABELS[selected.status]?.en
-                  : selected.status}
-                {' · '}
-                {displayRef(selected.orderGroupCode)}
-              </p>
-              <ul className="space-y-2">
-                {selected.items.map((item) => (
-                  <li key={item.sellerSku} className="text-sm">
-                    <span className="font-mono font-semibold">{item.sellerSku}</span>
-                    <span className="text-ink-muted"> × {item.quantity}</span>
-                    {item.reasonLabel ? (
-                      <span className="text-ink-muted"> · {item.reasonLabel}</span>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
+            <div className="space-y-4">
+              <div className="min-w-0">
+                <p className="font-mono text-sm font-semibold text-ink">
+                  {displayRef(selected.rmaCode)}
+                </p>
+                <p className="mt-0.5 truncate text-xs text-ink-muted">
+                  {RETURN_TYPE_LABELS[selected.type]
+                    ? vi
+                      ? RETURN_TYPE_LABELS[selected.type]?.vi
+                      : RETURN_TYPE_LABELS[selected.type]?.en
+                    : selected.type}
+                  {' · '}
+                  {RETURN_STATUS_LABELS[selected.status]
+                    ? vi
+                      ? RETURN_STATUS_LABELS[selected.status]?.vi
+                      : RETURN_STATUS_LABELS[selected.status]?.en
+                    : selected.status}
+                  {' · '}
+                  {displayRef(selected.orderGroupCode)}
+                </p>
+              </div>
               <GroupSealPhotos groupId={selected.orderGroupId} vi={vi} />
               {mode === 'awaiting_receipt' ? (
-                <Button loading={busy} onClick={() => void onReceive()}>
-                  {vi ? 'Đã nhận hàng về kho' : 'Mark received'}
-                </Button>
-              ) : (
                 <div className="space-y-3">
-                  <ProofPhotoPicker
-                    vi={vi}
-                    files={inspectPhotos}
-                    onChange={setInspectPhotos}
-                    disabled={busy}
-                    label={vi ? 'Ảnh tình trạng hàng' : 'Item condition photo'}
-                  />
-                  <InspectForm
-                    key={`${selected.id}:${String(selected.version)}`}
-                    vi={vi}
-                    items={selected.items}
-                    bins={binOptions}
-                    busy={busy}
-                    onError={setError}
-                    onSubmit={onInspect}
-                  />
+                  <ul className="space-y-1">
+                    {selected.items.map((item) => (
+                      <li key={item.sellerSku} className="text-sm">
+                        <span className="font-mono font-semibold">{item.sellerSku}</span>
+                        <span className="text-ink-muted"> × {item.quantity}</span>
+                        {item.reasonLabel ? (
+                          <span className="text-ink-muted"> · {item.reasonLabel}</span>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                  <Button loading={busy} onClick={() => void onReceive()}>
+                    {vi ? 'Đã nhận hàng về kho' : 'Mark received'}
+                  </Button>
                 </div>
+              ) : (
+                <InspectForm
+                  key={`${selected.id}:${String(selected.version)}`}
+                  vi={vi}
+                  items={selected.items}
+                  bins={binOptions}
+                  assignments={assignments}
+                  packagingHint={packagingHint}
+                  busy={busy}
+                  photos={
+                    <ProofPhotoPicker
+                      vi={vi}
+                      files={inspectPhotos}
+                      onChange={setInspectPhotos}
+                      disabled={busy}
+                      label={vi ? 'Ảnh tình trạng' : 'Condition photos'}
+                    />
+                  }
+                  onError={setError}
+                  onSubmit={onInspect}
+                />
               )}
             </div>
           ) : null}
@@ -504,19 +550,25 @@ function InspectForm({
   vi,
   items,
   bins,
+  assignments,
+  packagingHint,
   busy,
+  photos,
   onError,
   onSubmit,
 }: {
   vi: boolean
   items: ReturnRequest['items']
   bins: BinGridOption[]
+  assignments: SkuBinAssignmentRecord[]
+  packagingHint: ReturnedPackagingHint | null
   busy: boolean
+  photos?: ReactNode
   onError: (message: string) => void
   onSubmit: (drafts: InspectDraft[], packaging?: PackagingInspectInput[]) => Promise<void>
 }) {
-  const [materialCode, setMaterialCode] = useState('')
-  const [materialQty, setMaterialQty] = useState(1)
+  const [materialCode, setMaterialCode] = useState(packagingHint?.materialCode ?? '')
+  const [materialQty, setMaterialQty] = useState(packagingHint?.quantity ?? 1)
   const [materialUsable, setMaterialUsable] = useState(true)
   const [labelRemoved, setLabelRemoved] = useState(false)
   const [drafts, setDrafts] = useState<InspectDraft[]>(() =>
@@ -524,58 +576,119 @@ function InspectForm({
       sellerSku: item.sellerSku,
       quantity: item.quantity,
       result: 'restock',
-      binLocationId: '',
+      binLocationId: preferredBinIdForSku(item.sellerSku, assignments),
     })),
   )
 
+  useEffect(() => {
+    setDrafts((current) =>
+      current.map((row) => {
+        if (row.binLocationId) return row
+        const next = preferredBinIdForSku(row.sellerSku, assignments)
+        return next ? { ...row, binLocationId: next } : row
+      }),
+    )
+  }, [assignments])
+
+  useEffect(() => {
+    if (!packagingHint) return
+    setMaterialCode((current) => current || packagingHint.materialCode)
+    setMaterialQty((current) =>
+      current === 1 && packagingHint.quantity > 1 ? packagingHint.quantity : current,
+    )
+  }, [packagingHint])
+
+  const filledPackaging = Boolean(materialCode)
+
   return (
-    <div className="space-y-2">
-      {drafts.map((line, index) => (
-        <div key={line.sellerSku} className="grid gap-2 sm:grid-cols-3">
-          <p className="self-center font-mono text-xs">{line.sellerSku}</p>
-          <Select
-            aria-label={`${vi ? 'Kết quả kiểm' : 'Result'} ${line.sellerSku}`}
-            value={line.result}
-            onChange={(value) =>
-              setDrafts((current) =>
-                current.map((row, i) =>
-                  i === index ? { ...row, result: value as InspectDraft['result'] } : row,
-                ),
-              )
-            }
-            options={[
-              { value: 'restock', label: vi ? 'Nhập lại ô bán' : 'Restock' },
-              { value: 'quarantine', label: vi ? 'Cách ly' : 'Quarantine' },
-              { value: 'discard', label: vi ? 'Loại bỏ' : 'Discard' },
-            ]}
-          />
-          {line.result === 'restock' ? (
-            <BinGridPicker
-              aria-label={`${vi ? 'Ô nhập lại' : 'Restock bin'} ${line.sellerSku}`}
-              placeholder={vi ? 'Chọn ô' : 'Bin'}
-              title={vi ? 'Chọn ô kệ' : 'Choose a bin'}
-              confirmLabel={vi ? 'Xác nhận' : 'Confirm'}
-              searchPlaceholder={vi ? 'Tìm mã kệ hoặc SKU' : 'Search bin code or SKU'}
-              emptyText={vi ? 'Không có ô khớp.' : 'No matching bin.'}
-              closeLabel={vi ? 'Đóng' : 'Close'}
-              vi={vi}
-              value={line.binLocationId}
-              onChange={(value) =>
-                setDrafts((current) =>
-                  current.map((row, i) => (i === index ? { ...row, binLocationId: value } : row)),
-                )
-              }
-              bins={bins}
-            />
-          ) : (
-            <span />
-          )}
+    <div className="space-y-5">
+      {drafts.map((line, index) => {
+        const item = items[index]
+        return (
+          <div key={line.sellerSku} className="space-y-2">
+            <div>
+              <p className="font-mono text-sm font-semibold text-ink">{line.sellerSku}</p>
+              <p className="text-xs text-ink-muted">
+                × {line.quantity}
+                {item?.reasonLabel ? ` · ${item.reasonLabel}` : ''}
+              </p>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Select
+                label={vi ? 'Kết quả kiểm' : 'Result'}
+                aria-label={`${vi ? 'Kết quả kiểm' : 'Result'} ${line.sellerSku}`}
+                value={line.result}
+                onChange={(value) =>
+                  setDrafts((current) =>
+                    current.map((row, i) =>
+                      i === index ? { ...row, result: value as InspectDraft['result'] } : row,
+                    ),
+                  )
+                }
+                options={[
+                  { value: 'restock', label: vi ? 'Nhập lại ô bán' : 'Restock' },
+                  { value: 'quarantine', label: vi ? 'Cách ly' : 'Quarantine' },
+                  { value: 'discard', label: vi ? 'Loại bỏ' : 'Discard' },
+                ]}
+              />
+              {line.result === 'restock' ? (
+                <div className="flex min-w-0 flex-col gap-1">
+                  <span className="text-sm font-medium text-ink">
+                    {vi ? 'Ô nhập lại' : 'Restock bin'}
+                  </span>
+                  <BinGridPicker
+                    aria-label={`${vi ? 'Ô nhập lại' : 'Restock bin'} ${line.sellerSku}`}
+                    placeholder={vi ? 'Chọn ô' : 'Bin'}
+                    title={vi ? 'Chọn ô kệ' : 'Choose a bin'}
+                    confirmLabel={vi ? 'Xác nhận' : 'Confirm'}
+                    searchPlaceholder={vi ? 'Tìm mã kệ hoặc SKU' : 'Search bin code or SKU'}
+                    emptyText={vi ? 'Không có ô khớp.' : 'No matching bin.'}
+                    closeLabel={vi ? 'Đóng' : 'Close'}
+                    vi={vi}
+                    value={line.binLocationId}
+                    onChange={(value) =>
+                      setDrafts((current) =>
+                        current.map((row, i) =>
+                          i === index ? { ...row, binLocationId: value } : row,
+                        ),
+                      )
+                    }
+                    bins={bins}
+                  />
+                  <p className="text-xs text-ink-muted">
+                    {line.binLocationId
+                      ? vi
+                        ? 'Ô đang chứa SKU này — đổi nếu nhập chỗ khác.'
+                        : 'Home bin for this SKU — change if needed.'
+                      : vi
+                        ? 'SKU chưa gán ô — chọn ô trống hoặc ô đúng mã.'
+                        : 'No home bin — pick an empty or matching bin.'}
+                  </p>
+                </div>
+              ) : null}
+            </div>
+          </div>
+        )
+      })}
+      {photos}
+      <div className="space-y-2 border-t border-line pt-4">
+        <div>
+          <p className="text-sm font-semibold text-ink">
+            {vi ? 'Thùng / vật tư hoàn' : 'Returned packaging'}
+          </p>
+          <p className="mt-0.5 text-xs text-ink-muted">
+            {filledPackaging
+              ? vi
+                ? 'Từ kiện đã đóng — sửa nếu khác.'
+                : 'From the packed parcel — edit if different.'
+              : vi
+                ? 'Không bắt buộc nếu không thu hồi thùng.'
+                : 'Optional if no carton comes back.'}
+          </p>
         </div>
-      ))}
-      <div className="grid gap-2 rounded-md border border-line p-3">
-        <p className="text-sm font-semibold">{vi ? 'Thùng / vật tư hoàn (tuỳ chọn)' : 'Returned packaging (optional)'}</p>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-end gap-2">
           <Input
+            label={vi ? 'Mã' : 'Code'}
             aria-label={vi ? 'Mã thùng hoặc vật tư' : 'Material code'}
             value={materialCode}
             onChange={(event) => setMaterialCode(event.target.value.toUpperCase())}
@@ -584,6 +697,7 @@ function InspectForm({
             className="w-28 font-mono"
           />
           <NumberInput
+            label={vi ? 'Số lượng' : 'Qty'}
             aria-label={vi ? 'Số lượng vật tư hoàn' : 'Material quantity'}
             min={1}
             value={materialQty}
@@ -659,12 +773,14 @@ function QuarantineRow({
   vi,
   line,
   bins,
+  assignments,
   busy,
   onResolve,
 }: {
   vi: boolean
   line: QuarantineLine
   bins: BinGridOption[]
+  assignments: SkuBinAssignmentRecord[]
   busy: boolean
   onResolve: (
     line: QuarantineLine,
@@ -672,7 +788,12 @@ function QuarantineRow({
     binLocationId: string,
   ) => Promise<void>
 }) {
-  const [binLocationId, setBinLocationId] = useState('')
+  const [binLocationId, setBinLocationId] = useState(
+    () => preferredBinIdForSku(line.sellerSku, assignments),
+  )
+  useEffect(() => {
+    setBinLocationId((current) => current || preferredBinIdForSku(line.sellerSku, assignments))
+  }, [assignments, line.sellerSku])
   return (
     <li className="flex flex-wrap items-center gap-2 rounded-md border border-line px-3 py-2 text-sm">
       <span className="font-mono font-semibold">{displayRef(line.rmaCode)}</span>
