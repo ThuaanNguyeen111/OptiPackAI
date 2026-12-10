@@ -28,6 +28,8 @@ import {
   rejectPackingPlan,
   requestParcelGuide,
   recomputePackingPlan,
+  markSlipsPrinted,
+  parcelSlipPath,
 } from '../../api/packing-plan.api'
 import {
   decidePartialOrderGroup,
@@ -35,7 +37,7 @@ import {
   listOrderGroups,
 } from '../../api/order-groups.api'
 import { fetchMyProfile } from '../../api/users.api'
-import { getShippingLabelCodes, type ShippingLabelCodes } from '../../api/shipping.api'
+import { getShippingLabelCodes, openShippingDocument, type ShippingLabelCodes } from '../../api/shipping.api'
 import { platformName } from '../../lib/platforms'
 import { groupParcelItems } from '../../lib/parcel-item-lines'
 import { ParcelItemChecklist } from './ParcelItemChecklist'
@@ -83,6 +85,7 @@ import {
   REJECT_REASONS,
   type AdjustmentReason,
   type PackingPlan,
+  type PackingPlanParcel,
   type PackingPlanSummary,
   type PackingStaffMember,
   type RejectReason,
@@ -1217,6 +1220,33 @@ export function PackagingWorkbench() {
     } finally {
       setActionBusy(false)
     }
+  }
+
+  /** AOFP-474 — in phiếu đơn hàng ngay ở bước "Đặt phiếu đơn hàng" (cùng việc với nút ở khung niêm phong). */
+  async function onPrintSlip(no: number): Promise<void> {
+    if (!group || !plan) return
+    setActionBusy(true)
+    setActionError(null)
+    try {
+      await openShippingDocument(parcelSlipPath(group.id, no))
+      const next = await markSlipsPrinted(group.id, plan.version, no)
+      setPlan((current) => retainProfileStale(current, next))
+      // In xong plan lên version mới — giữ nguyên bước đang xem thay vì nhảy về bước 1.
+      setGuideStepState({ key: `${next.id}:${String(next.version)}:${String(no)}`, index: guideStepIndex })
+    } catch (err: unknown) {
+      reloadPlanAfterConflict(err)
+    } finally {
+      setActionBusy(false)
+    }
+  }
+
+  /** Nút in phiếu ở danh sách bước: chỉ khi đang trong phiên đóng gói và kiện còn chờ niêm phong. */
+  function canPrintSlip(parcel: PackingPlanParcel | null | undefined): parcel is PackingPlanParcel {
+    return (
+      group?.fulfillmentStatus === 'approved_for_packing' &&
+      parcel?.status === 'pending' &&
+      (plan?.status === 'approved' || plan?.status === 'packing')
+    )
   }
 
   async function onDecidePartial(approve: boolean): Promise<void> {
@@ -2500,6 +2530,7 @@ export function PackagingWorkbench() {
                   vi={vi}
                   busy={actionBusy}
                   showHeader={false}
+                  onPrintSlip={canPrintSlip(guideParcel) ? () => void onPrintSlip(guideParcel.parcelNo) : undefined}
                 />
                 {guideParcel?.guide && group ? (
                   <GuideRating
@@ -2595,6 +2626,7 @@ export function PackagingWorkbench() {
                           vi={vi}
                           busy={actionBusy}
                           onWrite={plan && plan.parcels.length > 0 ? () => void onWriteGuide() : undefined}
+                          onPrintSlip={canPrintSlip(parcel) ? () => void onPrintSlip(parcel.parcelNo) : undefined}
                         />
                       </div>
                     )
