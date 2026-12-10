@@ -11,6 +11,7 @@ import {
   PackageX,
   Minus,
   PackageOpen,
+  Play,
   Plus,
   Printer,
   RefreshCw,
@@ -56,6 +57,7 @@ import {
   reportDamagedOrderGroupItem,
   reportMissingOrderGroupItem,
   resumeMissingOrderGroup,
+  startPickingOrderGroup,
   returnOrderGroup,
   searchOrderGroupStaff,
   type StaffSearchItem,
@@ -1562,6 +1564,25 @@ export function WarehousePage() {
     window.setTimeout(() => document.getElementById('barcode-input')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 50)
   }
 
+  /** AOFP-520 — nhóm mới chờ nhân viên xác nhận mới sang «Đang lấy hàng» và quét được. */
+  async function handleStartPicking(target: OrderGroup) {
+    setBusy(true)
+    setActionError(null)
+    try {
+      const latest = await startPickingOrderGroup(target.id, target.version)
+      setGroup((current) => (current?.id === latest.id ? latest : current))
+      setGroups((prev) => prev.map((row) => (row.id === latest.id ? latest : row)))
+      setCombinedGroups((prev) => prev.map((row) => (row.id === latest.id ? latest : row)))
+      showToast(vi ? 'Đã bắt đầu lấy hàng — quét ô kệ và SKU theo lộ trình.' : 'Picking started — scan bins and SKUs along the route.')
+      await loadGroups()
+    } catch (err: unknown) {
+      if (getApiErrorCode(err) === 'ORD_GROUP_STATE_CONFLICT') await refreshGroupAfterWrite(target.id)
+      setActionError(formatApiError(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   /** Nhân viên lấy hàng xử lý thiếu hàng: nhóm về lại "đang lấy hàng", rồi chọn đúng dòng để lấy bổ sung. */
   async function handleResumeMissing(target: OrderGroup, line: PickLine) {
     setBusy(true)
@@ -2210,8 +2231,8 @@ export function WarehousePage() {
                       <p className="flex items-start gap-1.5 text-xs text-info">
                         <Flag className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                         {vi
-                          ? 'Đang chờ bắt đầu lấy nên chưa quét được. Hệ thống tự chuyển sang «Đang lấy hàng», tải lại sau ít phút.'
-                          : 'Waiting for picking to start, so scanning is off. It switches to Picking automatically; reload in a few minutes.'}
+                          ? 'Nhóm đang chờ xử lý — bấm «Bắt đầu lấy hàng» để chuyển sang «Đang lấy hàng» rồi quét.'
+                          : 'Waiting to start — press "Start picking" to move it to Picking, then scan.'}
                       </p>
                     ) : null}
                     {status === 'partial_needs_review' ? (
@@ -2268,6 +2289,15 @@ export function WarehousePage() {
                         }}
                       >
                         {vi ? 'Nhận việc' : 'Claim'}
+                      </Button>
+                    ) : null}
+                    {group && status === 'awaiting_packaging' && hasPackableOrders(group) ? (
+                      <Button
+                        icon={<Play />}
+                        onClick={() => void handleStartPicking(group)}
+                        disabled={busy}
+                      >
+                        {vi ? 'Bắt đầu lấy hàng' : 'Start picking'}
                       </Button>
                     ) : null}
                     {linkedHint && isWarehousePickableStatus(status) ? (

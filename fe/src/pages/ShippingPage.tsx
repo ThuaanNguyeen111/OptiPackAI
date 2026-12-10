@@ -842,6 +842,13 @@ export function ShippingPage() {
     showToast(vi ? 'Đã tải CSV hàng đợi hiện tại.' : 'Downloaded current queue as CSV.')
   }
 
+  /** AOFP-518 — Điều phối in nhãn vận đơn (mỗi kiện một nhãn) ngay sau khi tạo vận đơn. */
+  const printLabel = (groupId: string) => {
+    void openShippingDocument(`/documents/shipping-label/${encodeURIComponent(groupId)}`).catch((err: unknown) =>
+      showToast(formatApiError(err)),
+    )
+  }
+
   const handlePrintHandover = () => {
     window.print()
   }
@@ -921,6 +928,8 @@ export function ShippingPage() {
             ? `Đã tạo vận đơn ${created.shipmentCode}`
             : `Started shipment ${created.shipmentCode}`,
         )
+        // AOFP-518 — tạo xong in nhãn luôn; hãng từ chối thì chưa có mã hãng, chờ "Tạo lại ở hãng".
+        if (!created.carrierBookingError) printLabel(created.orderGroupId)
         focusShipment(created)
         setPackedGroups((rows) => rows.filter((row) => row.id !== created.orderGroupId))
         setSearchParams({}, { replace: true })
@@ -1217,7 +1226,7 @@ export function ShippingPage() {
       await reload()
       showToast(
         vi
-          ? `Đã tạo chuyến ${result.tripCode || ''}.`
+          ? `Đã tạo chuyến ${result.tripCode || ''}. Chọn từng vận đơn rồi bấm In vận đơn để in nhãn.`
           : `Created trip ${result.tripCode || ''}.`,
       )
     } catch (err: unknown) {
@@ -1808,8 +1817,8 @@ export function ShippingPage() {
                           <TableCell colSpan={batching ? 6 : 5} className="py-8 text-center text-ink-muted">
                             {tab === 'packed'
                               ? vi
-                                ? 'Chưa có nhóm packed. Packaging cần niêm phong đủ các kiện trước.'
-                                : 'No packed groups. Packaging must confirm packed first.'
+                                ? 'Chưa có nhóm đã đóng gói. Đóng gói niêm phong đủ kiện và dán tem mã nhóm thì nhóm hiện ở đây.'
+                                : 'No packed groups yet. They appear here once packing seals every parcel.'
                               : vi
                                 ? 'Không có vận đơn ở trạng thái này.'
                                 : 'No shipments in this status.'}
@@ -2011,7 +2020,9 @@ export function ShippingPage() {
                   </div>
                   {tab === 'packed' && documentGroupId ? (
                     <p className="mt-1 text-xs text-ink-muted">
-                      {vi ? 'Nhãn vận đơn in ở màn Đóng gói.' : 'Shipping labels are printed on the Packing page.'}
+                      {vi
+                        ? 'Đối chiếu tem mã nhóm trên kiện, chọn hãng rồi tạo vận đơn: nhãn mở ra để in và dán.'
+                        : 'Check the group label on the parcels, pick a carrier and create the shipment: the label opens for printing.'}
                     </p>
                   ) : null}
                   {selectedDueAt ? (
@@ -2427,7 +2438,7 @@ export function ShippingPage() {
                   <>
                     <DropdownMenuSeparator />
                     <DropdownMenuLabel className="text-xs font-normal text-ink-muted">
-                      {vi ? 'Nhãn vận đơn in ở màn Đóng gói.' : 'Shipping labels are printed on the Packing page.'}
+                      {vi ? 'Nhãn vận đơn in được sau khi tạo vận đơn.' : 'Shipping labels print once the shipment exists.'}
                     </DropdownMenuLabel>
                   </>
                 ) : null}
@@ -2442,6 +2453,18 @@ export function ShippingPage() {
                 className="shrink-0"
               >
                 {vi ? 'So chi phí thùng' : 'Compare box cost'}
+              </Button>
+            ) : null}
+            {selected?.kind === 'shipment' && selected.shipment.status !== 'cancelled' ? (
+              <Button
+                disabled={actionBusy}
+                onClick={() => printLabel(selected.shipment.orderGroupId)}
+                variant="secondary"
+                size="sm"
+                className="shrink-0"
+                icon={<Printer />}
+              >
+                {vi ? 'In vận đơn' : 'Print label'}
               </Button>
             ) : null}
             {documentGroupId ? (

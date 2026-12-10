@@ -200,6 +200,12 @@ describe('Vòng đời đơn hàng (e2e, Mongo replica set)', () => {
     expect(b.consolidated).toBe(true);
     const groupId = String((await col('orders').findOne({ _id: a.order._id }))?.consolidated_group_id);
     expect(groupId).toBe(String((await col('orders').findOne({ _id: b.order._id }))?.consolidated_group_id));
+    // AOFP-520 — nhóm mới chờ nhân viên bấm «Bắt đầu lấy hàng», chưa quét được.
+    expect((await groupOf(groupId)).fulfillment_status).toBe(GroupFulfillmentStatus.AWAITING_PACKAGING);
+    await expect(
+      picking.pickItem(groupId, warehouseId.toString(), SKU, 2, 'barcode', undefined, undefined, USER),
+    ).rejects.toBeDefined();
+    await picking.startPicking(groupId, USER, (await groupOf(groupId)).__v);
     expect((await groupOf(groupId)).fulfillment_status).toBe(GroupFulfillmentStatus.PICKING);
 
     await picking.pickItem(groupId, warehouseId.toString(), SKU, 2, 'barcode', undefined, undefined, USER);
@@ -321,6 +327,7 @@ describe('Vòng đời đơn hàng (e2e, Mongo replica set)', () => {
     const shopMongoId = new Types.ObjectId();
     const { order } = await orders.ingestMappedOrder(PLATFORM, SHOP, shopMongoId, mappedOrder('E2E-LOCK', 2));
     const groupId = String((await col('orders').findOne({ _id: order._id }))?.consolidated_group_id);
+    await picking.startPicking(groupId, USER, (await groupOf(groupId)).__v);
     await picking.pickItem(groupId, warehouseId.toString(), SKU, 2, 'barcode', undefined, undefined, USER);
     // Given: nhóm "picking" ở version 3.
     await col('order_groups').updateOne({ _id: new Types.ObjectId(groupId) }, { $set: { __v: 3 } });

@@ -28,6 +28,8 @@ import {
   rejectPackingPlan,
   requestParcelGuide,
   recomputePackingPlan,
+  markSlipsPrinted,
+  parcelSlipPath,
 } from '../../api/packing-plan.api'
 import {
   decidePartialOrderGroup,
@@ -35,7 +37,7 @@ import {
   listOrderGroups,
 } from '../../api/order-groups.api'
 import { fetchMyProfile } from '../../api/users.api'
-import { getShippingLabelCodes, type ShippingLabelCodes } from '../../api/shipping.api'
+import { getShippingLabelCodes, openShippingDocument, type ShippingLabelCodes } from '../../api/shipping.api'
 import { platformName } from '../../lib/platforms'
 import { groupParcelItems } from '../../lib/parcel-item-lines'
 import { ParcelItemChecklist } from './ParcelItemChecklist'
@@ -83,6 +85,7 @@ import {
   REJECT_REASONS,
   type AdjustmentReason,
   type PackingPlan,
+  type PackingPlanParcel,
   type PackingPlanSummary,
   type PackingStaffMember,
   type RejectReason,
@@ -102,7 +105,7 @@ import {
 import { QueuePaginationBar } from '../ui/QueuePaginationBar'
 import { selectParcel } from '../../utils/packing-layout'
 import { PackingSessionPanel } from './PackingSessionPanel'
-import { PrintLabelCard } from './PrintLabelCard'
+import { GroupLabelReprint, PrintLabelCard } from './PrintLabelCard'
 import { PackResultDialog } from './PackResultDialog'
 import { ResultDialog, type ResultTone } from '../ui/ResultDialog'
 import { buildPackResult, type PackResult } from '../../lib/pack-result'
@@ -1219,6 +1222,33 @@ export function PackagingWorkbench() {
     }
   }
 
+  /** AOFP-474 — in phiếu đơn hàng ngay ở bước "Đặt phiếu đơn hàng" (cùng việc với nút ở khung niêm phong). */
+  async function onPrintSlip(no: number): Promise<void> {
+    if (!group || !plan) return
+    setActionBusy(true)
+    setActionError(null)
+    try {
+      await openShippingDocument(parcelSlipPath(group.id, no))
+      const next = await markSlipsPrinted(group.id, plan.version, no)
+      setPlan((current) => retainProfileStale(current, next))
+      // In xong plan lên version mới — giữ nguyên bước đang xem thay vì nhảy về bước 1.
+      setGuideStepState({ key: `${next.id}:${String(next.version)}:${String(no)}`, index: guideStepIndex })
+    } catch (err: unknown) {
+      reloadPlanAfterConflict(err)
+    } finally {
+      setActionBusy(false)
+    }
+  }
+
+  /** Nút in phiếu ở danh sách bước: chỉ khi đang trong phiên đóng gói và kiện còn chờ niêm phong. */
+  function canPrintSlip(parcel: PackingPlanParcel | null | undefined): parcel is PackingPlanParcel {
+    return (
+      group?.fulfillmentStatus === 'approved_for_packing' &&
+      parcel?.status === 'pending' &&
+      (plan?.status === 'approved' || plan?.status === 'packing')
+    )
+  }
+
   async function onDecidePartial(approve: boolean): Promise<void> {
     if (!group) return
     setActionBusy(true)
@@ -1867,15 +1897,9 @@ export function PackagingWorkbench() {
                 </div>
               ) : null}
 
-              {(group.fulfillmentStatus === 'packed' || group.fulfillmentStatus === 'shipped') &&
-              canPrintLabel ? (
-                <PrintLabelCard
-                  key={group.id}
-                  groupId={group.id}
-                  vi={vi}
-                  ready={group.fulfillmentStatus === 'shipped'}
-                  carrierLabel={session?.role === UserRole.ADMIN}
-                />
+              {/* AOFP-518 — chỉ khi đã có vận đơn; nhóm chờ vận đơn in lại tem ngay ở dòng "Mã vận đơn" của từng kiện. */}
+              {group.fulfillmentStatus === 'shipped' && canPrintLabel ? (
+                <PrintLabelCard key={group.id} groupId={group.id} vi={vi} carrierLabel={session?.role === UserRole.ADMIN} />
               ) : null}
 
               {tab === 'awaiting_packaging' ? (
@@ -2226,7 +2250,8 @@ export function PackagingWorkbench() {
                                 {!sessionListsItems ? (
                                   <div className="mt-2 space-y-1">
                                     {canAssign ? (
-                                      <p className="text-xs text-ink-muted">
+                                      <p className="flex flex-wrap items-center gap-x-2 text-xs text-ink-muted">
+                                        <span>
                                         {vi ? 'Mã vận đơn' : 'Tracking code'} ·{' '}
                                         {labels?.codes?.parcels.find((row) => row.parcelNo === parcel.parcelNo)?.trackingCode ??
                                           labels?.codes?.trackingCode ??
@@ -2235,6 +2260,10 @@ export function PackagingWorkbench() {
                                             : labelGroupId && !labels
                                               ? (vi ? 'Đang tải mã' : 'Loading code')
                                               : (vi ? 'Chờ tạo vận đơn' : 'Waiting for shipment'))}
+                                        </span>
+                                        {group?.fulfillmentStatus === 'packed' ? (
+                                          <GroupLabelReprint groupId={group.id} parcelNo={parcel.parcelNo} vi={vi} />
+                                        ) : null}
                                       </p>
                                     ) : null}
                                     <ParcelItemChecklist blocks={groupParcelItems(parcel, plan.orders, platformOf)} vi={vi} showScanProgress={false} />
@@ -2506,6 +2535,7 @@ export function PackagingWorkbench() {
                   vi={vi}
                   busy={actionBusy}
                   showHeader={false}
+                  onPrintSlip={canPrintSlip(guideParcel) ? () => void onPrintSlip(guideParcel.parcelNo) : undefined}
                 />
                 {guideParcel?.guide && group ? (
                   <GuideRating
@@ -2601,6 +2631,7 @@ export function PackagingWorkbench() {
                           vi={vi}
                           busy={actionBusy}
                           onWrite={plan && plan.parcels.length > 0 ? () => void onWriteGuide() : undefined}
+                          onPrintSlip={canPrintSlip(parcel) ? () => void onPrintSlip(parcel.parcelNo) : undefined}
                         />
                       </div>
                     )
@@ -2738,6 +2769,8 @@ export function PackagingWorkbench() {
       </Modal>
 
       <PackResultDialog
+        // Nhóm mới → trạng thái "đã in tem" làm lại từ đầu.
+        key={packResult?.groupId ?? 'none'}
         result={packResult}
         vi={vi}
         onClose={() => setPackResult(null)}

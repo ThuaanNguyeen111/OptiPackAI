@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { AlertTriangle, ChevronDown } from 'lucide-react'
+import { ChevronDown } from 'lucide-react'
 import type { BoxComparison, BoxComparisonRow } from '../../types/packing-plan'
 import { formatCurrency } from '../../utils/format'
 import { formatGAsKg, gToKg } from '../../utils/units'
@@ -287,21 +287,11 @@ export function BoxComparisonTable({
           ? `Xếp theo luật ưu tiên của bộ giải · ${String(usable.length)} thùng dùng được, ${String(unusable.length)} không vừa`
           : `Ranked by the solver's priority rules · ${String(usable.length)} usable, ${String(unusable.length)} unusable`}
       </p>
-      {!comparison.scoresConsistent ? (
-        <p className="flex items-start gap-1.5 text-xs leading-snug text-warning">
-          <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
-          {vi
-            ? 'Có thùng điểm cao hơn mà xếp sau — dòng tô vàng ghi rõ nó thua ở tiêu chí nào. Thứ hạng quyết định, điểm chỉ để so nhanh.'
-            : 'A higher-scoring box ranks lower — the highlighted line says which rule it loses on. Rank decides; the score is only a quick comparison.'}
-        </p>
-      ) : null}
 
       {usable.length > 0 ? (
         <ol className="space-y-2">
           {usable.map((row, idx) => {
             const above = idx > 0 ? usable[idx - 1] : undefined
-            // Điểm cao hơn thùng xếp trên = chỗ dễ gây thắc mắc → tô vàng lý do.
-            const inverted = above !== undefined && row.score > above.score
             // Thùng trên là thùng đang dùng thì verdict đã nói cùng ý.
             const showVerdict = !row.isChosen && !(row.rankReason && above?.isChosen)
             return (
@@ -370,19 +360,7 @@ export function BoxComparisonTable({
               </dl>
               {/* Thẻ đang dùng đã có nhãn "Đang dùng" — không lặp lại "Thùng đang chọn." */}
               {row.rankReason ? (
-                <p
-                  className={`mt-1.5 flex items-start gap-1.5 leading-snug ${
-                    inverted
-                      ? 'rounded bg-warning-soft px-1.5 py-1 text-warning'
-                      : 'text-ink-muted'
-                  }`}
-                >
-                  {inverted ? <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden /> : null}
-                  <span>
-                    {row.rankReason}
-                    {inverted ? (vi ? ' Điểm cao hơn nhưng thua ở tiêu chí này.' : ' Higher score, but it loses on this rule.') : ''}
-                  </span>
-                </p>
+                <p className="mt-1.5 leading-snug text-ink-muted">{row.rankReason}</p>
               ) : null}
               {showVerdict ? <p className="mt-1.5 leading-snug text-ink-muted">{row.verdict}</p> : null}
             </li>
