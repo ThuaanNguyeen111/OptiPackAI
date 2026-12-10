@@ -128,7 +128,7 @@ export interface PutawayAllocation {
   freeCapacity: number | null;
   quantity: number;
   matchesCategory: boolean;
-  /** Ô thuộc khu dự trữ (hàng nguyên lô nên cất vào đây trước, bổ sung sang khu lấy hàng sau). */
+  /** Ô thuộc khu dự trữ (10/12/2026: ô lấy hàng đầy rồi phần dư mới cất vào đây). */
   inReserve: boolean;
 }
 
@@ -137,8 +137,14 @@ export interface PutawaySuggestion {
   categoryCode: string | null;
   quantity: number;
   allocated: number;
-  /** Số còn thiếu chỗ (kho không đủ ô trống / ô còn chỗ). */
+  /** Số còn thiếu chỗ (kho không đủ ô trống / ô còn chỗ / khu dự trữ đã đủ RESERVE_MAX_PER_SKU). */
   shortfall: number;
+  /** 10/12/2026 — khu dự trữ giữ tối đa bao nhiêu cho mỗi mã (RESERVE_MAX_PER_SKU = 500). */
+  reserveLimit: number;
+  /** 10/12/2026 — mã này đang có bao nhiêu ở khu dự trữ của kho. */
+  reserveHeld: number;
+  /** 10/12/2026 — phần của `shortfall` do khu dự trữ chạm giới hạn mỗi mã (0 = thiếu chỗ không do giới hạn). */
+  reserveCapped: number;
   allocations: PutawayAllocation[];
 }
 
@@ -2223,10 +2229,14 @@ export class WarehouseService {
   /**
    * 06/12/2026 — CHIA LÔ LỚN VÀO NHIỀU Ô (VD nhận 5.000 quần mà mỗi ô chứa 300).
    * Ô hợp lệ: đang hoạt động, KHÔNG chứa hàng của mã khác (1 ô 1 mã), còn chỗ theo sức chứa
-   * (gợi ý không xếp vượt). Thứ tự: KHU DỰ TRỮ trước (nếu kho có), rồi trong mỗi khu: ô đang chứa
-   * đúng mã này → ô trống đúng danh mục → ô trống chưa đặt danh mục; cùng nhóm thì theo lộ trình
-   * lấy hàng. Không đủ chỗ → `shortfall` > 0.
+   * (gợi ý không xếp vượt). Trong mỗi khu: ô đang chứa đúng mã này → ô trống đúng danh mục →
+   * ô trống chưa đặt danh mục; cùng nhóm thì theo lộ trình lấy hàng. Không đủ chỗ → `shortfall` > 0.
    * Chỉ là GỢI Ý: FE điền sẵn các dòng phiếu nhập, nhân viên sửa được.
+   * 10/12/2026 — theo luật kho 09/12 (Thuận hỏi: nhập 600 mà khu dự trữ giới hạn 500):
+   * (1) KHU LẤY HÀNG trước, phần dư mới sang khu dự trữ (khớp createReceipt / splitOverflowToReserve);
+   * (2) khu dự trữ chỉ nhận tới RESERVE_MAX_PER_SKU cho mã (trừ số mã đang có ở khu dự trữ); phần vượt
+   *     nằm trong `shortfall` và ghi riêng ở `reserveCapped`. VD ô lấy hàng trống 9, ô dự trữ trống 2.000,
+   *     khu dự trữ chưa có mã này, nhập 600 → 9 vào ô lấy hàng, 500 vào ô dự trữ, shortfall 91, reserveCapped 91.
    */
   async suggestPutaway(
     warehouseId: string,
@@ -2279,18 +2289,32 @@ export class WarehouseService {
         quantity: 0,
         matchesCategory,
         inReserve: reserve.has(bin._id.toString()),
-        zoneRank: reserve.has(bin._id.toString()) ? 0 : 1,
+        zoneRank: reserve.has(bin._id.toString()) ? 1 : 0,
         rank: same && same.quantity_on_hand > 0 ? 0 : same ? 1 : matchesCategory ? 2 : 3,
         seq: bin.pick_sequence ?? Number.MAX_SAFE_INTEGER,
       });
     }
     candidates.sort((a, b) => a.zoneRank - b.zoneRank || a.rank - b.rank || a.seq - b.seq || a.binCode.localeCompare(b.binCode));
 
+    // Mã này đang có bao nhiêu ở khu dự trữ → khu dự trữ còn nhận thêm tối đa RESERVE_MAX_PER_SKU − số đó.
+    const reserveHeld = rows
+      .filter((r) => reserve.has(r.bin_location_id.toString()) && this.isSameStockSku(r, master, q.platform, q.shop_id, q.seller_sku))
+      .reduce((sum, r) => sum + Math.max(0, r.quantity_on_hand), 0);
+    let reserveRoom = Math.max(0, RESERVE_MAX_PER_SKU - reserveHeld);
+    let reserveCapped = 0;
+
     let remaining = q.quantity;
     const allocations: PutawayAllocation[] = [];
     for (const c of candidates) {
       if (remaining <= 0) break;
-      const take = c.freeCapacity === null ? remaining : Math.min(remaining, c.freeCapacity);
+      const fits = c.freeCapacity === null ? remaining : Math.min(remaining, c.freeCapacity);
+      const take = c.inReserve ? Math.min(fits, reserveRoom) : fits;
+      if (c.inReserve) {
+        // Phần ô dự trữ còn chứa được nhưng bị giới hạn 500/mã chặn lại.
+        reserveCapped = Math.max(reserveCapped, fits - take);
+        reserveRoom -= take;
+      }
+      if (take <= 0) continue;
       remaining -= take;
       allocations.push({
         binLocationId: c.binLocationId,
@@ -2305,7 +2329,17 @@ export class WarehouseService {
         inReserve: c.inReserve,
       });
     }
-    return { masterSku: master ?? null, categoryCode, quantity: q.quantity, allocated: q.quantity - remaining, shortfall: remaining, allocations };
+    return {
+      masterSku: master ?? null,
+      categoryCode,
+      quantity: q.quantity,
+      allocated: q.quantity - remaining,
+      shortfall: remaining,
+      reserveLimit: RESERVE_MAX_PER_SKU,
+      reserveHeld,
+      reserveCapped: Math.min(reserveCapped, remaining),
+      allocations,
+    };
   }
 
   // ===================================================================
