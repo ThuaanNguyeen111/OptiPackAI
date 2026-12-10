@@ -44,6 +44,8 @@ export const CHAPTER_TIMES = [
   { start: 19.5, still: 20.2 },
   { start: 22, still: 22.3 }, // tờ nhãn trắng, nền của phần Tính năng
 ]
+/** Lúc thanh chương "Tới nơi" vừa đầy: thùng đã tới cửa, trước khi chuyển sang tờ nhãn. */
+export const ARRIVED_AT = 20.7
 /** Đoạn sau 22 là lúc phần Tính năng trượt lên trên tờ nhãn (xem .ed-on-label). */
 export const STORY_LENGTH = 24
 
@@ -304,7 +306,7 @@ export function createStory(
   /* ——— Thanh chương đầy dần theo từng chặng ——— */
   $('.st-fill').forEach((bar, i) => {
     const from = CHAPTER_TIMES[i + 1]!.start - 0.35
-    const until = i === 6 ? 20.7 : CHAPTER_TIMES[i + 2]!.start - 0.35
+    const until = i === 6 ? ARRIVED_AT : CHAPTER_TIMES[i + 2]!.start - 0.35
     tl.fromTo(bar, { scaleX: 0 }, { scaleX: 1, duration: until - from, ease: 'none' }, from)
   })
 
