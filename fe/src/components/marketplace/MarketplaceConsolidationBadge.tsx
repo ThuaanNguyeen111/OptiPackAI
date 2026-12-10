@@ -1,21 +1,25 @@
 import { Badge } from '../ui/Badge'
 import { consolidationBadgeLabel } from '../../lib/consolidation-display'
 import { Button } from '../ui/Button'
+import { cn } from '../../lib/cn'
 
 type MarketplaceConsolidationBadgeProps = {
   grouped?: boolean
   orderCount?: number
-  /** Số nền tảng khác nhau — dùng cho nhãn "Gộp 2 sàn" */
+  /** Số nền tảng khác nhau — tooltip, không đưa vào nhãn */
   platformCount?: number
   multiPlatform?: boolean
   /** Chỉ dùng cho tooltip — không hiện dòng chữ phụ trên list (tránh rối UI) */
   platformOrderIdsText?: string
-  /** List = true (mặc định): nhãn ngắn, 1 dòng. Detail = false: nhãn đầy đủ + có thể hiện IDs */
+  /** List = true (mặc định): nhãn ngắn với đơn cùng sàn. Đa sàn luôn "Gộp đa sàn (N đơn)". */
   compact?: boolean
   showOrderIds?: boolean
   locale?: 'vi' | 'en'
   onClick?: () => void
 }
+
+const CHIP =
+  'whitespace-nowrap rounded-full px-2.5 py-px text-[11px] font-medium leading-5 tracking-tight tabular-nums'
 
 export function MarketplaceConsolidationBadge({
   grouped = false,
@@ -40,7 +44,6 @@ export function MarketplaceConsolidationBadge({
       count,
       locale,
       compact,
-      platformCount,
     )
     label = resolved.label
     tone = resolved.tone
@@ -52,7 +55,14 @@ export function MarketplaceConsolidationBadge({
     tone = 'default'
   }
 
+  const platformsHint =
+    multiPlatform && grouped
+      ? locale === 'vi'
+        ? `${platformCount ?? Math.max(orderCount ?? 2, 2)} nền tảng`
+        : `${platformCount ?? Math.max(orderCount ?? 2, 2)} platforms`
+      : undefined
   const titleParts = [
+    platformsHint,
     platformOrderIdsText,
     grouped
       ? locale === 'vi'
@@ -62,10 +72,12 @@ export function MarketplaceConsolidationBadge({
   ].filter(Boolean)
   const title = titleParts.length > 0 ? titleParts.join(' · ') : undefined
 
-  const badgeClass =
-    multiPlatform && grouped
-      ? 'whitespace-nowrap rounded-full border border-warning/40 bg-warning-soft font-medium text-warning'
-      : 'whitespace-nowrap'
+  const badgeClass = cn(
+    CHIP,
+    multiPlatform && grouped && 'border border-warning/35',
+    grouped && !multiPlatform && 'border border-primary/25',
+    !grouped && 'border border-line',
+  )
 
   const body = (
     <>
