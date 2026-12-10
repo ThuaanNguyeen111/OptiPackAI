@@ -659,6 +659,161 @@ class _GuideRatingState extends ConsumerState<GuideRating> {
   }
 }
 
+/// AOFP-490 — nút "Góp ý cho AI" của cả kiện. Admin duyệt ở Cài đặt đóng gói & AI; chỉ góp ý đã duyệt mới được AI dùng.
+/// Kiện chưa có hướng dẫn chỉ góp ý được "Có thùng hợp hơn".
+class GuideFeedbackButton extends StatelessWidget {
+  const GuideFeedbackButton(
+      {super.key, required this.groupId, required this.parcelNo, required this.hasGuide, this.comparison});
+
+  final String groupId;
+  final int parcelNo;
+  final bool hasGuide;
+  final Map<String, dynamic>? comparison;
+
+  @override
+  Widget build(BuildContext context) => OutlinedButton.icon(
+        onPressed: () => showModalBottomSheet<void>(
+          context: context,
+          isScrollControlled: true,
+          showDragHandle: true,
+          builder: (_) => _GuideFeedbackSheet(
+              groupId: groupId, parcelNo: parcelNo, hasGuide: hasGuide, boxes: feedbackBoxOptions(comparison)),
+        ),
+        icon: const Icon(Icons.rate_review_outlined, size: 16),
+        label: const Text('Góp ý cho AI'),
+      );
+}
+
+class _GuideFeedbackSheet extends ConsumerStatefulWidget {
+  const _GuideFeedbackSheet({required this.groupId, required this.parcelNo, required this.hasGuide, required this.boxes});
+
+  final String groupId;
+  final int parcelNo;
+  final bool hasGuide;
+  final Map<String, String> boxes;
+
+  @override
+  ConsumerState<_GuideFeedbackSheet> createState() => _GuideFeedbackSheetState();
+}
+
+class _GuideFeedbackSheetState extends ConsumerState<_GuideFeedbackSheet> {
+  static const _minLength = 5;
+  final _comment = TextEditingController();
+  late String _topic = widget.hasGuide ? 'unclear' : 'box_choice';
+  String? _box;
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _comment.dispose();
+    super.dispose();
+  }
+
+  Future<void> _send() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await ref
+          .read(packingApiProvider)
+          .sendGuideFeedback(widget.groupId, widget.parcelNo, _topic, _comment.text, _box);
+      if (!mounted) return;
+      final messenger = ScaffoldMessenger.of(context);
+      Navigator.pop(context);
+      messenger.showSnackBar(const SnackBar(content: Text('Đã gửi góp ý cho quản trị viên.')));
+    } catch (e) {
+      if (mounted) setState(() => _error = errorText(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pickingBox = _topic == 'box_choice';
+    final ready = _comment.text.trim().length >= _minLength && (!pickingBox || _box != null) && !_busy;
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(20, 0, 20, 16 + MediaQuery.viewInsetsOf(context).bottom),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text('Góp ý cho hướng dẫn AI', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+            Padding(
+              padding: const EdgeInsets.only(top: 4, bottom: 12),
+              child: Text(
+                  'Góp ý cho kiện ${widget.parcelNo}. Quản trị viên duyệt ở Cài đặt đóng gói & AI — góp ý được duyệt mới giúp AI viết hướng dẫn và chọn thùng tốt hơn.',
+                  style: subtle(13)),
+            ),
+            Text('Vấn đề gặp phải', style: boldText),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                for (final t in guideFeedbackTopics.entries)
+                  if (widget.hasGuide || t.key == 'box_choice')
+                    ChoiceChip(
+                      label: Text(t.value),
+                      selected: _topic == t.key,
+                      onSelected: _busy ? null : (_) => setState(() => _topic = t.key),
+                    ),
+              ],
+            ),
+            if (pickingBox) ...[
+              const SizedBox(height: 12),
+              if (widget.boxes.isEmpty)
+                Text('Kế hoạch này chưa có bảng so sánh thùng — tính lại kế hoạch rồi góp ý.',
+                    style: TextStyle(color: AppColors.warningText, fontSize: 12.5))
+              else ...[
+                Choice<String>(
+                  label: 'Thùng bạn thấy hợp hơn',
+                  value: _box,
+                  options: widget.boxes,
+                  onChanged: _busy ? null : (v) => setState(() => _box = v),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                      'Chỉ liệt kê thùng xếp vừa hàng của kiện. Được duyệt thì lần sau kiện cùng loại hàng sẽ thử thùng này trước.',
+                      style: subtle()),
+                ),
+              ],
+            ],
+            const SizedBox(height: 12),
+            TextField(
+              controller: _comment,
+              enabled: !_busy,
+              maxLength: 500,
+              minLines: 3,
+              maxLines: 6,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                labelText: 'Nội dung góp ý',
+                helperText: 'Ít nhất $_minLength ký tự, tối đa 500.',
+                hintText: pickingBox
+                    ? 'Ví dụ: áo + quần gập tư vừa khít CTN-002, không cần CTN-003.'
+                    : 'Ví dụ: bước 3 bảo gập áo trước khi cho vào túi, nhưng thực tế phải bỏ giấy lót trước.',
+                hintMaxLines: 3,
+              ),
+            ),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(_error!, style: TextStyle(color: AppColors.danger, fontSize: 12.5)),
+              ),
+            const SizedBox(height: 12),
+            FilledButton(onPressed: ready ? _send : null, child: Text(_busy ? 'Đang gửi…' : 'Gửi góp ý')),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// Admin: xem đúng những gì đã gửi cho mô hình và mô hình trả về.
 class GuideTraceScreen extends ConsumerWidget {
   const GuideTraceScreen({super.key, required this.groupId, required this.parcelNo});

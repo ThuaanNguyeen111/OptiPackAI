@@ -1077,6 +1077,21 @@ class _PackingGroupScreenState extends ConsumerState<PackingGroupScreen> {
             guide: guide,
             onPlan: _keepPlan,
           ),
+      ],
+      Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: GuideFeedbackButton(
+            key: ValueKey('feedback-$no'),
+            groupId: widget.groupId,
+            parcelNo: no,
+            hasGuide: guide != null,
+            comparison: comparison,
+          ),
+        ),
+      ),
+      if (!_compare) ...[
         if (guide != null && _user?.role == UserRole.admin)
           Padding(
             padding: const EdgeInsets.only(top: 8),
