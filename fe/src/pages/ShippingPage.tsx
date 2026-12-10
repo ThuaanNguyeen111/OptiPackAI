@@ -2341,8 +2341,9 @@ export function ShippingPage() {
       </div>
 
       <footer className="ship-foot relative z-30 flex w-full shrink-0 items-center border-t border-line bg-surface portal-gutter py-3">
-        <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-4">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
+        {/* Điện thoại: nút phụ một hàng vuốt ngang, nút chính cả bề ngang bên dưới (không chồng 4 hàng che nội dung). */}
+        <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-4 max-sm:flex-col max-sm:items-stretch max-sm:gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:[scrollbar-width:none]">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="secondary" size="sm" className="shrink-0">
@@ -2461,7 +2462,7 @@ export function ShippingPage() {
             ) : null}
           </div>
 
-          <div className="flex shrink-0 items-center gap-2 border-l border-line pl-4">
+          <div className="flex shrink-0 items-center gap-2 border-l border-line pl-4 max-sm:border-l-0 max-sm:pl-0 max-sm:[&>*]:flex-1">
             {selected?.kind === 'shipment' &&
             !selected.shipment.carrierManaged &&
             selected.shipment.status === 'out_for_delivery' ? (

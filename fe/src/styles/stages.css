@@ -750,3 +750,11 @@ html.in-app {
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior: none;
 }
+
+/* Màn cảm ứng: vuốt dọc trên khung 3D là cuộn trang (OrbitControls đặt touch-action: none nên ngón tay bị
+   "kẹt" trong khung). Vuốt ngang vẫn xoay mô hình; phóng to dùng nút + trong khung. */
+@media (pointer: coarse) {
+  canvas {
+    touch-action: pan-y !important;
+  }
+}

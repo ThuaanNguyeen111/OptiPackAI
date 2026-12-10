@@ -105,7 +105,6 @@ export default function TabsLayout(): React.JSX.Element | null {
   const { hex } = useTheme();
   const user = useAuth((s) => s.user);
   const features = useAuth((s) => s.features);
-  const webTitle = useWeb((s) => s.title);
 
   useEffect(() => {
     void authStore.getState().loadFeatures();
@@ -140,7 +139,8 @@ export default function TabsLayout(): React.JSX.Element | null {
         sceneStyle: { backgroundColor: hex['ui-surface-sunken'] },
       }}
     >
-      <Tabs.Screen name="web" options={{ title: webTitle ?? 'OptiPack' }} />
+      {/* Trang web tự có tiêu đề (h1) — thanh tiêu đề của app ở đây chỉ lặp lại tên trang. */}
+      <Tabs.Screen name="web" options={{ headerShown: false }} />
       <Tabs.Screen name="pick" options={{ title: TITLES.pick }} />
       <Tabs.Screen name="stock" options={{ title: TITLES.stock }} />
       <Tabs.Screen name="notifications" options={{ title: TITLES.notifications }} />

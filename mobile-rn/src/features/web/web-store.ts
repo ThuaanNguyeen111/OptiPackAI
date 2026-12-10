@@ -8,12 +8,10 @@ import { create } from 'zustand';
 type WebState = {
   /** Trang web đang hiện (web báo qua `optipack:route`). */
   path: string | null;
-  /** Tên trang (web báo qua `optipack:title`) — hiện ở thanh tiêu đề của app. */
-  title: string | null;
   request: { path: string; n: number } | null;
 };
 
-export const webStore = create<WebState>(() => ({ path: null, title: null, request: null }));
+export const webStore = create<WebState>(() => ({ path: null, request: null }));
 export const useWeb = webStore;
 
 let seq = 0;

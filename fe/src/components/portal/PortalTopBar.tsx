@@ -11,7 +11,7 @@ import {
   Zap,
 } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
-import { isEmbedMode, sendToApp } from '../../lib/embed-session'
+import { isEmbedMode } from '../../lib/embed-session'
 import { useAuth } from '../../context/use-auth'
 import { AccountMenu } from '../layout/AccountMenu'
 import { usePortal } from '../../context/use-portal'
@@ -150,12 +150,7 @@ export function PortalTopBar({ breadcrumbs, warehouseControl }: PortalTopBarProp
         ? 'SLA · duyệt đóng gói · cảnh báo kho'
         : 'SLA · packing approval · warehouse alerts'
 
-  const pageTitle = breadcrumbs[breadcrumbs.length - 1]?.label
-  useEffect(() => {
-    if (embedded && pageTitle) sendToApp({ type: 'optipack:title', title: pageTitle })
-  }, [embedded, pageTitle])
-
-  // Trong app chỉ còn ô chọn kho (nếu trang có); tên trang hiện ở thanh tiêu đề của app.
+  // Trong app chỉ còn ô chọn kho (nếu trang có); tên trang là tiêu đề của chính trang.
   if (embedded) {
     return warehouseControl ? (
       <div className="shrink-0 border-b border-frame bg-topbar px-3 py-2">{warehouseControl}</div>
