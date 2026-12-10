@@ -1,5 +1,5 @@
 import { PageHeader } from '../ui/PageHeader'
-import { useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   ChevronRight,
@@ -39,8 +39,8 @@ import {
   type MarketplaceOrderListItem,
 } from '../../types/marketplace-orders'
 import { formatCurrency, formatDateTime } from '../../utils/format'
-import { useLocalQueuePagination } from '../../hooks/useLocalQueuePagination'
-import { QueuePaginationBar } from '../ui/QueuePaginationBar'
+import { usePagedTable } from '../../hooks/useLocalQueuePagination'
+import { Pagination } from '../ui/Pagination'
 import { Select } from '../ui/Select'
 import { Spinner } from '../ui/Spinner'
 import { platformName } from '../../lib/platforms'
@@ -351,7 +351,7 @@ export type MarketplaceOrdersViewProps = {
   /** Owner whitelist không có warehouse — ẩn CTA Lấy hàng */
   canPick?: boolean
   onPickOrder: (orderId: string) => void
-  onLoadMore: () => void
+  onLoadMore: () => void | Promise<boolean>
   selectedOrderId: string | null
   onCloseDetail: () => void
   onOpenOrderId: (id: string) => void
@@ -406,8 +406,33 @@ export function MarketplaceOrdersView({
   const [expandedGroupIds, setExpandedGroupIds] = useState<Set<string>>(
     () => new Set(),
   )
-  const queuePaging = useLocalQueuePagination(visibleOrders)
-  const pagedOrders = queuePaging.pagedItems
+  const paging = usePagedTable(visibleOrders)
+  const pagedOrders = paging.pagedItems
+  const onLoadMoreRef = useRef(onLoadMore)
+  const loadMoreInFlight = useRef<Promise<boolean> | null>(null)
+  const prefetchedCountRef = useRef(0)
+  const [waitingPage, setWaitingPage] = useState(false)
+
+  useEffect(() => {
+    onLoadMoreRef.current = onLoadMore
+  })
+
+  const ensureLoadMore = useCallback((): Promise<boolean> => {
+    if (loadMoreInFlight.current) return loadMoreInFlight.current
+    const run = Promise.resolve(onLoadMoreRef.current()).finally(() => {
+      loadMoreInFlight.current = null
+    })
+    loadMoreInFlight.current = run
+    return run
+  }, [])
+
+  useEffect(() => {
+    if (!nextCursor || loadingMore) return
+    if (paging.page < paging.totalPages) return
+    if (prefetchedCountRef.current === paging.total) return
+    prefetchedCountRef.current = paging.total
+    void ensureLoadMore()
+  }, [paging.page, paging.totalPages, paging.total, nextCursor, loadingMore, ensureLoadMore])
 
   function toggleGroupExpanded(groupId: string): void {
     setExpandedGroupIds((prev) => {
@@ -1110,43 +1135,30 @@ export function MarketplaceOrdersView({
             </Table>
             )}
             {visibleOrders.length > 0 && !loading ? (
-              <QueuePaginationBar
-                vi={vi}
-                variant={ops ? 'ops' : 'plain'}
-                rangeStart={queuePaging.rangeStart}
-                rangeEnd={queuePaging.rangeEnd}
-                total={queuePaging.total}
-                page={queuePaging.page}
-                totalPages={queuePaging.totalPages}
-                onPrev={() => queuePaging.setPage((p) => Math.max(1, p - 1))}
-                onNext={() =>
-                  queuePaging.setPage((p) =>
-                    Math.min(queuePaging.totalPages, p + 1),
-                  )
-                }
+              <Pagination
+                rangeStart={paging.rangeStart}
+                rangeEnd={paging.rangeEnd}
+                total={paging.total}
+                page={paging.page}
+                totalPages={paging.totalPages}
+                pageSize={paging.pageSize}
+                onPageSizeChange={paging.setPageSize}
+                hasMore={Boolean(nextCursor)}
+                busy={waitingPage}
+                locale={vi ? 'vi' : 'en'}
+                onPageChange={(next) => {
+                  if (next <= paging.totalPages) {
+                    paging.setPage(next)
+                    return
+                  }
+                  if (!nextCursor && !loadMoreInFlight.current) return
+                  setWaitingPage(true)
+                  void ensureLoadMore().then((ok) => {
+                    setWaitingPage(false)
+                    if (ok) paging.setPage(next)
+                  })
+                }}
               />
-            ) : null}
-            {nextCursor ? (
-              <div
-                className={
-                  ops
-                    ? 'border-t border-line px-4 py-3'
-                    : 'border-t border-line px-4 py-3'
-                }
-              >
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="h-9 min-h-9 text-xs"
-                  disabled={loadingMore}
-                  onClick={onLoadMore}
-                >
-                  {loadingMore ? (
-                    <Spinner label="" className="size-3.5" />
-                  ) : null}
-                  {vi ? 'Xem thêm' : 'Load more'}
-                </Button>
-              </div>
             ) : null}
           </Card>
         </div>

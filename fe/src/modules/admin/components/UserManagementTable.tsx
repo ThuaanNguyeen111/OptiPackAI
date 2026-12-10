@@ -1,7 +1,5 @@
 import { useMemo, useState } from 'react'
 import {
-  ChevronLeft,
-  ChevronRight,
   KeyRound,
   Pencil,
   ShieldOff,
@@ -32,9 +30,13 @@ import { sessionUserId } from '../../../lib/session-user'
 import { UserFormModal } from './UserFormModal'
 import { Input } from '../../../components/ui/Input'
 import { Button } from '../../../components/ui/Button'
+import { Pagination } from '../../../components/ui/Pagination'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../../components/ui/Table'
 import { Select } from '../../../components/ui/Select'
 import { Spinner } from '../../../components/ui/Spinner'
+import { usePagedTable } from '../../../hooks/useLocalQueuePagination'
+
+const USER_PAGE_SIZES = [10, 20, 50]
 
 type StatusFilter = 'all' | UserLockState
 
@@ -43,10 +45,6 @@ type Props = {
   query?: string
   roleFilter: Role | 'all'
   onRoleFilterChange: (role: Role | 'all') => void
-  page: number
-  total: number
-  limit: number
-  onPageChange: (page: number) => void
   usersLoading?: boolean
   onUpdateUser: (id: string, patch: UpdateUserInput) => Promise<void>
   onResetPassword: (id: string) => Promise<void>
@@ -115,10 +113,6 @@ export function UserManagementTable({
   query = '',
   roleFilter,
   onRoleFilterChange,
-  page,
-  total,
-  limit,
-  onPageChange,
   usersLoading = false,
   onUpdateUser,
   onResetPassword,
@@ -187,9 +181,7 @@ export function UserManagementTable({
     })
   }, [users, query, statusFilter])
 
-  const totalPages = Math.max(1, Math.ceil(total / limit))
-  const rangeStart = total === 0 ? 0 : (page - 1) * limit + 1
-  const rangeEnd = Math.min(page * limit, total)
+  const paging = usePagedTable(filtered)
 
   const filterTabs: Array<{ key: StatusFilter; label: string }> = [
     { key: 'all', label: vi ? 'Tất cả' : 'All' },
@@ -268,7 +260,7 @@ export function UserManagementTable({
                   </TableCell>
                 </TableRow>
               ) : (
-                filtered.map((u) => {
+                paging.pagedItems.map((u) => {
                 const state = getUserLockState(u)
                 return (
                   <TableRow
@@ -388,39 +380,19 @@ export function UserManagementTable({
             </p>
           ) : null}
         </div>
-        {total > limit ? (
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3">
-            <p className="text-xs text-ink-subtle">
-              {vi
-                ? `Hiển thị ${rangeStart}–${rangeEnd} / ${total}`
-                : `Showing ${rangeStart}–${rangeEnd} of ${total}`}
-            </p>
-            <div className="flex items-center gap-2">
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={page <= 1 || usersLoading}
-                onClick={() => onPageChange(page - 1)}
-                className="text-xs"
-              >
-                <ChevronLeft className="h-3.5 w-3.5" />
-                {vi ? 'Trước' : 'Prev'}
-              </Button>
-              <span className="font-mono text-xs text-ink-subtle">
-                {page}/{totalPages}
-              </span>
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={page >= totalPages || usersLoading}
-                onClick={() => onPageChange(page + 1)}
-                className="text-xs"
-              >
-                {vi ? 'Sau' : 'Next'}
-                <ChevronRight className="h-3.5 w-3.5" />
-              </Button>
-            </div>
-          </div>
+        {!usersLoading ? (
+          <Pagination
+            rangeStart={paging.rangeStart}
+            rangeEnd={paging.rangeEnd}
+            total={paging.total}
+            page={paging.page}
+            totalPages={paging.totalPages}
+            onPageChange={(next) => paging.setPage(next)}
+            pageSize={paging.pageSize}
+            pageSizes={USER_PAGE_SIZES}
+            onPageSizeChange={paging.setPageSize}
+            locale={vi ? 'vi' : 'en'}
+          />
         ) : null}
       </div>
 

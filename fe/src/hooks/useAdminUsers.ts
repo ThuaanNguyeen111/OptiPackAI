@@ -16,7 +16,8 @@ import type {
   UpdateUserInput,
 } from '../types/admin'
 
-const USERS_PAGE_LIMIT = 20
+/** Tải đủ danh sách để lọc trạng thái/tìm kiếm đúng; bảng cắt trang ở FE. */
+const USERS_FETCH_LIMIT = 100
 
 type UseAdminUsersApi = {
   users: AdminUser[]
@@ -24,10 +25,7 @@ type UseAdminUsersApi = {
   usersLoading: boolean
   usersError: string | null
   total: number
-  page: number
-  limit: number
   roleFilter: Role | 'all'
-  setPage: (page: number) => void
   setRoleFilter: (role: Role | 'all') => void
   updateUser: (id: string, patch: UpdateUserInput) => Promise<void>
   resetPassword: (id: string) => Promise<{ temporaryPassword: string }>
@@ -44,14 +42,13 @@ export function useAdminUsers(): UseAdminUsersApi {
   const [loading, setLoading] = useState(false)
   const [usersLoading, setUsersLoading] = useState(true)
   const [usersError, setUsersError] = useState<string | null>(null)
-  const [page, setPage] = useState(1)
   const [total, setTotal] = useState(0)
   const [roleFilter, setRoleFilterState] = useState<Role | 'all'>('all')
   useEffect(() => {
     let cancelled = false
     void fetchUsers({
-      page,
-      limit: USERS_PAGE_LIMIT,
+      page: 1,
+      limit: USERS_FETCH_LIMIT,
       role: roleFilter === 'all' ? undefined : roleFilter,
     })
       .then((result) => {
@@ -59,7 +56,6 @@ export function useAdminUsers(): UseAdminUsersApi {
         setUsersError(null)
         setUsers(result.users)
         setTotal(result.total)
-        setPage(result.page)
       })
       .catch((err: unknown) => {
         if (!cancelled) {
@@ -74,17 +70,11 @@ export function useAdminUsers(): UseAdminUsersApi {
     return () => {
       cancelled = true
     }
-  }, [page, roleFilter])
-
-  const setPageWithLoading = useCallback((next: number) => {
-    setUsersLoading(true)
-    setPage(next)
-  }, [])
+  }, [roleFilter])
 
   const setRoleFilter = useCallback((role: Role | 'all') => {
     setUsersLoading(true)
     setRoleFilterState(role)
-    setPage(1)
   }, [])
 
   const updateUser = useCallback(async (id: string, patch: UpdateUserInput) => {
@@ -185,10 +175,7 @@ export function useAdminUsers(): UseAdminUsersApi {
     usersLoading,
     usersError,
     total,
-    page,
-    limit: USERS_PAGE_LIMIT,
     roleFilter,
-    setPage: setPageWithLoading,
     setRoleFilter,
     updateUser,
     resetPassword,

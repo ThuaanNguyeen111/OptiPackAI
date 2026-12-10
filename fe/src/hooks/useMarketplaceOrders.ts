@@ -10,7 +10,8 @@ import type {
 } from '../types/marketplace-orders'
 import type { MarketplacePlatform } from '../lib/platforms'
 
-const PAGE_LIMIT = 20
+/** Khớp cỡ trang lớn nhất trên FE (10/20/50); BE tối đa 100. */
+const PAGE_LIMIT = 50
 
 export function useMarketplaceOrders() {
   const [orders, setOrders] = useState<MarketplaceOrderListItem[]>([])
@@ -51,8 +52,8 @@ export function useMarketplaceOrders() {
   }, [captureError, nextSignal])
 
   const loadMore = useCallback(
-    async (params: Omit<ListOrdersParams, 'before'> = {}) => {
-      if (!nextCursor || loadingMore) return
+    async (params: Omit<ListOrdersParams, 'before'> = {}): Promise<boolean> => {
+      if (!nextCursor || loadingMore) return false
       setLoadingMore(true)
       setError(null)
       try {
@@ -62,9 +63,11 @@ export function useMarketplaceOrders() {
           limit: params.limit ?? PAGE_LIMIT,
         })
         setOrders((prev) => [...prev, ...res.orders])
-        setNextCursor(res.nextCursor)
+        setNextCursor(res.orders.length > 0 ? res.nextCursor : null)
+        return res.orders.length > 0
       } catch (err: unknown) {
         captureError(err)
+        return false
       } finally {
         setLoadingMore(false)
       }
