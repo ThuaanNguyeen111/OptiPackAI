@@ -463,7 +463,24 @@ export class ShipmentsService {
     });
     // C4 — gọi hãng NGOÀI transaction (không giữ transaction chờ mạng). Lỗi được ghi lên vận
     // đơn (carrier_booking_error), Coordinator sửa địa chỉ rồi bấm "Tạo lại ở hãng".
-    return live ? this.bookCarrierParcels(created._id.toString()) : created;
+    const result = live ? await this.bookCarrierParcels(created._id.toString()) : created;
+    if (!isLegacyShipped) await this.announceHandover(actor, group.group_code ?? orderGroupId, result);
+    return result;
+  }
+
+  /**
+   * AOFP-518 — Đóng gói tự tạo vận đơn sau niêm phong: báo Điều phối có kiện chờ bàn giao.
+   * Điều phối tự tạo thì không báo chính mình; hãng từ chối thì đã có CARRIER_BOOKING_FAILED.
+   */
+  private async announceHandover(actor: ShipmentActor, groupCode: string, shipment: ShipmentDocument): Promise<void> {
+    if (actor.role !== UserRole.PACKAGING_STAFF || shipment.carrier_booking_error) return;
+    const parcels = shipment.carrier_parcels?.length ?? 0;
+    await this.notifySafe({
+      type: NotificationType.SHIPMENT_HANDED_TO_SHIPPING,
+      severity: 'info',
+      title: `Nhóm ${groupCode} đã chuyển sang vận chuyển`,
+      message: `Vận đơn ${shipment.shipment_code}${shipment.carrier_name ? ` (${shipment.carrier_name})` : ''}${parcels > 0 ? `, ${String(parcels)} kiện` : ''} đã có nhãn, chờ bàn giao cho hãng.`,
+    }, shipment, [UserRole.SHIPPING_COORDINATOR]);
   }
 
   /**

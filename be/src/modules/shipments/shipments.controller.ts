@@ -320,7 +320,8 @@ export class ShipmentsController {
   }
 
   @Get('group/:groupId')
-  @Roles(UserRole.ADMIN, UserRole.SHIPPING_COORDINATOR, UserRole.STORE_OWNER, UserRole.WAREHOUSE_STAFF)
+  // AOFP-518 — Đóng gói xem vận đơn vừa tạo (mã, hãng, trạng thái) ở ô Nhãn vận đơn.
+  @Roles(UserRole.ADMIN, UserRole.SHIPPING_COORDINATOR, UserRole.PACKAGING_STAFF, UserRole.STORE_OWNER, UserRole.WAREHOUSE_STAFF)
   @ApiOperation({ summary: 'Vận đơn của 1 nhóm đơn (null nếu chưa có).' })
   async byGroup(@Param('groupId') groupId: string): Promise<ShipmentResponse | null> {
     const doc = await this.shipmentsService.findByGroup(groupId);

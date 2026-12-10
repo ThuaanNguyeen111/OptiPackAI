@@ -12,6 +12,7 @@ describe('Đóng gói tạo vận đơn ngay sau niêm phong', () => {
   it('xem báo giá + tạo vận đơn 1 nhóm có Đóng gói', () => {
     expect(roles(ShippingController.prototype, 'quote')).toContain(UserRole.PACKAGING_STAFF);
     expect(roles(ShipmentsController.prototype, 'start')).toContain(UserRole.PACKAGING_STAFF);
+    expect(roles(ShipmentsController.prototype, 'byGroup')).toContain(UserRole.PACKAGING_STAFF);
   });
 
   it('giao chung chuyến, huỷ ở hãng vẫn không có Đóng gói', () => {
