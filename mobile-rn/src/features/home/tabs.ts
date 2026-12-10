@@ -17,7 +17,7 @@ export const WORK_TABS: Record<WorkKey, WorkTab> = {
   returns: { key: 'returns', label: 'Trả hàng', needs: ['returns'], kind: 'web', path: '/app/returns' },
 };
 
-/** Thanh dưới 4 mục: tối đa 2 tab việc + Thông báo + Menu (mọi trang còn lại nằm trong Menu). */
+/** Thanh dưới 3 mục: tối đa 2 tab việc + Menu (Thông báo ở đầu Menu; mọi trang còn lại nằm trong Menu). */
 const MAX_WORK_TABS = 2;
 
 const PREFERRED: Record<UserRole, WorkKey[]> = {
