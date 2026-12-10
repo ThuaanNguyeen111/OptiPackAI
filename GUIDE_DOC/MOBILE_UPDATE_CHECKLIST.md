@@ -89,6 +89,7 @@ Danh sách nhóm đơn và thông báo gọi `limit` 20–30, cuộn thêm bằn
 ### 4.1 Việc của tôi (dòng 4)
 
 - `GET /order-groups?assigned_staff_id=<id của mình>&fulfillment_status=picking&limit=30` — nhóm đơn giao cho mình. Thêm `order_priority=express` nếu muốn tab riêng cho Hỏa Tốc.
+- 🔄 **10/12:** nút **Đổi người** chỉ Admin. Nhân viên kho: nhóm trống → **Nhận việc** (`POST /order-groups/:id/assign` với `staff_id` của mình); nhóm đã có người → không đổi. 403 `ORD_GROUP_STAFF_REASSIGN_FORBIDDEN`.
 - Hỏa Tốc xếp lên đầu, hiện đếm ngược từ `packagingDeadline` ("còn 45 phút"), đỏ khi `isOverdue`.
 - Bấm vào nhóm → `GET /order-groups/:id` (đọc `version` để dùng cho các nút ghi).
 

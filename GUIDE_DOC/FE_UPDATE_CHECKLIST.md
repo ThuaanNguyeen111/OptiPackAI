@@ -933,7 +933,7 @@ Lọc riêng: `GET /order-groups?packing_blocked=true`. Kho bấm "Xác nhận s
 - `PATCH /users/:id/leave` (Admin, Store Owner), body `{ on_leave: boolean, until?: ISO, note?: string (≤200) }` → trả 1 dòng nhân viên như danh sách Admin. `until` (tuỳ chọn) qua hạn thì tự tính đi làm lại. Chỉ cho Warehouse Staff / Packaging Staff / Shipping Coordinator (`422 USER_LEAVE_NOT_STAFF`); `until` đã qua → `400 USER_LEAVE_UNTIL_PAST`.
 - `GET /users` mỗi dòng thêm `on_leave` (đã tính hạn), `on_leave_until`, `on_leave_note`.
 - Danh sách chọn người: `GET /order-groups/staff/search` và `GET /packing/staff` mỗi dòng thêm `onLeave: boolean`, `onLeaveUntil: string | null`.
-- Người nghỉ: hệ thống **không tự giao** việc lấy hàng / đóng gói; giao tay → `409 ORD_GROUP_STAFF_ON_LEAVE` (lấy hàng) / `409 PACKING_PACKER_ON_LEAVE` (đóng gói). Việc họ đang giữ **không tự chuyển** — dùng "Đổi người".
+- Người nghỉ: hệ thống **không tự giao** việc lấy hàng / đóng gói; giao tay → `409 ORD_GROUP_STAFF_ON_LEAVE` (lấy hàng) / `409 PACKING_PACKER_ON_LEAVE` (đóng gói). Việc họ đang giữ **không tự chuyển** — Admin dùng "Đổi người" (nhân viên kho không có nút này; API 403 `ORD_GROUP_STAFF_REASSIGN_FORBIDDEN`).
 
 **Bước 1 — API** (`fe/src/api/users.api.ts`): thêm `setUserLeaveApi(id, { on_leave, until?, note? })`; kiểu nhân viên thêm `onLeave`, `onLeaveUntil`, `onLeaveNote` (map từ `on_leave`…).
 

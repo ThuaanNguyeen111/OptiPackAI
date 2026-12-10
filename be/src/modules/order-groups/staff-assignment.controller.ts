@@ -7,6 +7,8 @@ import { buildOrderGroupResponse, type OrderGroupResponse } from './order-groups
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import type { AuthenticatedUser } from '../auth/interfaces/authenticated-request.interface';
 import { UserRole } from '../../common/enums/user-role.enum';
 import { Features } from '../role-permissions/feature-scope';
 
@@ -21,8 +23,8 @@ interface StaffWithWorkload {
  * ===================================================================
  * staff-assignment.controller.ts — MỚI (2026-09-10)
  * ===================================================================
- * AUTO không khóa cứng — Admin VÀ chính Warehouse Staff đều gọi được
- * POST .../assign để đổi tay bất kỳ lúc nào, không chỉ Admin.
+ * 🔄 10/12/2026: đổi người chỉ Admin. Warehouse Staff gọi POST .../assign
+ * để nhận việc cho chính mình khi nhóm chưa có người — không đổi tay.
  * ===================================================================
  */
 @ApiTags('Staff Assignment')
@@ -40,13 +42,15 @@ export class StaffAssignmentController {
   @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF)
   @ApiOperation({
     summary:
-      'Phân công Warehouse Staff cho 1 Order Group. Không truyền staff_id = tự động (Least-Busy, ít việc nhất). Truyền staff_id = đổi tay, ghi đè kết quả auto bất kỳ lúc nào.',
+      'Phân công người lấy hàng. Admin: không staff_id = Least-Busy; có staff_id = gán tay / đổi người. Warehouse Staff: chỉ nhận việc cho chính mình khi nhóm chưa có người (403 ORD_GROUP_STAFF_REASSIGN_FORBIDDEN nếu đổi người khác).',
   })
-  async assign(@Param('id') id: string, @Body() body: AssignStaffDto): Promise<OrderGroupResponse> {
+  async assign(
+    @Param('id') id: string,
+    @Body() body: AssignStaffDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<OrderGroupResponse> {
     // (09/10/2026) Trả cùng hình dạng camelCase với mọi route nhóm đơn khác (trước đây trả document thô).
-    const group = body.staff_id
-      ? await this.staffAssignmentService.manualAssign(id, body.staff_id)
-      : await this.staffAssignmentService.autoAssign(id);
+    const group = await this.staffAssignmentService.assignForCaller(id, user, body.staff_id);
     return buildOrderGroupResponse(this.orderGroupsService, group);
   }
 
@@ -55,7 +59,7 @@ export class StaffAssignmentController {
   @ApiQuery({ name: 'q', required: false, description: 'Tìm theo tên hoặc email' })
   @ApiOperation({
     summary:
-      'Danh sách Warehouse Staff kèm số việc đang xử lý (workload real-time) — dùng cho màn hình chọn tay khi Admin/Warehouse Staff muốn đổi phân công.',
+      'Danh sách Warehouse Staff kèm số việc đang xử lý (workload real-time) — dropdown đổi người của Admin.',
   })
   async searchStaff(@Query('q') q?: string): Promise<StaffWithWorkload[]> {
     return this.staffAssignmentService.listStaffWithWorkload(UserRole.WAREHOUSE_STAFF, q);

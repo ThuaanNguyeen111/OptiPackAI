@@ -209,6 +209,11 @@ html.dark .owner-panel {
   background: var(--ui-frame);
 }
 
+.dash-metrics.dash-metrics-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 .owner-stage :is(.dash-alerts > .dash-alert, .dash-stage, .dash-metric) {
   flex: 1 1 220px;
   width: auto;
@@ -388,6 +393,7 @@ html.dark .owner-panel {
   font-weight: 700;
   letter-spacing: -0.03em;
   line-height: 1.1;
+  font-variant-numeric: tabular-nums;
   color: var(--ui-ink);
 }
 
