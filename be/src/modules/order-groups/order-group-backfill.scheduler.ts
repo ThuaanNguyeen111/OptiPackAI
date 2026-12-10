@@ -37,9 +37,9 @@ export class OrderGroupBackfillScheduler {
     const startedAt = Date.now();
 
     try {
-      // (09/10/2026) Cứu nhóm kẹt awaiting_packaging (bước chuyển sang picking lúc tạo bị lỗi).
-      const resumed = await this.orderGroupsService.resumeStuckAwaitingGroups();
-      if (resumed > 0) this.logger.warn(`Đã đưa ${String(resumed)} nhóm kẹt awaiting_packaging sang picking.`);
+      // Nhóm chờ lấy mà gán người lúc tạo bị lỗi → gán lại (AOFP-520: không tự sang picking nữa).
+      const assigned = await this.orderGroupsService.assignUnassignedAwaitingGroups();
+      if (assigned > 0) this.logger.warn(`Đã gán người cho ${String(assigned)} nhóm chờ lấy chưa có người.`);
       // AOFP-330 — đơn đã hủy mà nhóm chưa xử lý xong (nhả giữ chỗ / tháo kiện / hủy nhóm).
       try {
         const { groups, failed } = await this.orderGroupsService.resyncPendingCanceledGroups();

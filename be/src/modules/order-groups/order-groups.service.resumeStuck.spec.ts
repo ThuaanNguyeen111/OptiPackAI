@@ -2,16 +2,19 @@ import { Types } from 'mongoose';
 import { OrderGroupsService } from './order-groups.service';
 import { GroupFulfillmentStatus } from './enums/group-fulfillment-status.enum';
 
-// (09/10/2026) Cứu nhóm kẹt awaiting_packaging: bước chuyển sang picking lúc tạo lỗi
-// thì nhóm nằm im (không API nào đưa đi tiếp) — cron backfill gọi hàm này.
-describe('OrderGroupsService.resumeStuckAwaitingGroups', () => {
+// AOFP-520 — nhóm mới nằm ở awaiting_packaging tới khi nhân viên bấm «Bắt đầu lấy hàng»;
+// cron chỉ gán lại người cho nhóm gán lỗi lúc tạo, không tự chuyển sang picking.
+describe('OrderGroupsService.assignUnassignedAwaitingGroups', () => {
   function build(groups: Record<string, unknown>[], activeOrders: number): {
     service: OrderGroupsService;
     autoAssign: jest.Mock;
+    find: jest.Mock;
   } {
     const autoAssign = jest.fn().mockResolvedValue({});
+    const find = jest.fn(() => ({ sort: () => ({ limit: () => Promise.resolve(groups) }) }));
     const orderGroupModel = {
-      find: jest.fn(() => ({ sort: () => ({ limit: () => Promise.resolve(groups) }) })),
+      find,
+      findById: jest.fn((id: Types.ObjectId) => Promise.resolve({ _id: id, assigned_staff_id: new Types.ObjectId() })),
     };
     const orderModel = { countDocuments: jest.fn().mockResolvedValue(activeOrders) };
     const service = new OrderGroupsService(
@@ -30,32 +33,30 @@ describe('OrderGroupsService.resumeStuckAwaitingGroups', () => {
       { reconcile: jest.fn().mockResolvedValue([]) } as never,
       {} as never,
     );
-    return { service, autoAssign };
+    return { service, autoAssign, find };
   }
 
-  it('nhóm còn đơn hợp lệ → chạy lại bước chuyển sang picking, giữ người đã gán', async () => {
-    const assigned = { _id: new Types.ObjectId(), __v: 0, assigned_staff_id: new Types.ObjectId() };
-    const unassigned = { _id: new Types.ObjectId(), __v: 0, assigned_staff_id: null };
-    const { service, autoAssign } = build([assigned, unassigned], 2);
+  it('chỉ quét nhóm chưa có người; còn đơn hợp lệ → gán người + giữ chỗ, KHÔNG sang picking', async () => {
+    const group = { _id: new Types.ObjectId(), __v: 0, assigned_staff_id: null };
+    const { service, autoAssign, find } = build([group], 2);
     const reconcile = jest.spyOn(service, 'reconcileReservation').mockResolvedValue(undefined);
-    const transition = jest
-      .spyOn(service, 'transitionFulfillmentStatus')
-      .mockResolvedValue({ fulfillment_status: GroupFulfillmentStatus.PICKING } as never);
-    expect(await service.resumeStuckAwaitingGroups()).toBe(2);
-    expect(autoAssign).toHaveBeenCalledTimes(1);
-    expect(autoAssign).toHaveBeenCalledWith(unassigned._id.toString());
-    expect(reconcile).toHaveBeenCalledTimes(2);
-    expect(transition).toHaveBeenCalledWith(assigned._id.toString(), GroupFulfillmentStatus.PICKING, 0);
+    const transition = jest.spyOn(service, 'transitionFulfillmentStatus');
+    expect(await service.assignUnassignedAwaitingGroups()).toBe(1);
+    expect(find).toHaveBeenCalledWith(
+      expect.objectContaining({ fulfillment_status: GroupFulfillmentStatus.AWAITING_PACKAGING, assigned_staff_id: null }),
+    );
+    expect(autoAssign).toHaveBeenCalledWith(group._id.toString());
+    expect(reconcile).toHaveBeenCalledTimes(1);
+    expect(transition).not.toHaveBeenCalled();
   });
 
-  it('nhóm không còn đơn hợp lệ → đi đường hủy tự động, không chuyển picking', async () => {
+  it('nhóm không còn đơn hợp lệ → đi đường hủy tự động', async () => {
     const group = { _id: new Types.ObjectId(), __v: 0, assigned_staff_id: null };
-    const { service } = build([group], 0);
+    const { service, autoAssign } = build([group], 0);
     const cancel = jest.spyOn(service, 'cancelIfAllOrdersUnfulfillable').mockResolvedValue();
-    const transition = jest.spyOn(service, 'transitionFulfillmentStatus');
-    expect(await service.resumeStuckAwaitingGroups()).toBe(0);
+    expect(await service.assignUnassignedAwaitingGroups()).toBe(0);
     expect(cancel).toHaveBeenCalledWith(group._id.toString());
-    expect(transition).not.toHaveBeenCalled();
+    expect(autoAssign).not.toHaveBeenCalled();
   });
 });
 
