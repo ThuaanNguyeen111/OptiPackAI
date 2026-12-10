@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import { Button } from './Button'
@@ -69,6 +69,15 @@ function fold(value: string): string {
 
 function binHaystack(bin: BinGridOption): string {
   return [bin.code, bin.sku ?? '', bin.group ?? '', ...skuLines(bin).map((line) => line.sku)].join(' ')
+}
+
+/** Chữ cái khu: KA → A. Mã khác thì lấy chữ cái đầu. */
+function zoneLetter(group: string): string {
+  const token = group.trim().toUpperCase()
+  const coded = /^K([A-Z])$/.exec(token)
+  if (coded?.[1]) return coded[1]
+  const first = token.charAt(0)
+  return /[A-Z]/.test(first) ? first : ''
 }
 
 /**
@@ -269,6 +278,108 @@ function RackButton({
   )
 }
 
+/** Hàng chip vừa một dòng; từ 9 chữ cái đổi sang chỉ mục dọc để 26 chữ không che bản đồ. */
+const LETTER_CHIP_MAX = 8
+
+function AlphabetFilter({
+  alphabet,
+  letter,
+  vi,
+  dense,
+  onPick,
+}: {
+  alphabet: string[]
+  letter: string
+  vi: boolean
+  dense: boolean
+  onPick: (next: string) => void
+}) {
+  const letterRefs = useRef<Record<string, HTMLButtonElement | null>>({})
+  const allLabel = vi ? 'Tất cả' : 'All'
+  const groupLabel = vi ? 'Lọc khu theo chữ cái' : 'Filter zones by letter'
+
+  useEffect(() => {
+    if (!letter) return
+    const node = letterRefs.current[letter]
+    if (node && typeof node.scrollIntoView === 'function') {
+      node.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' })
+    }
+  }, [letter])
+
+  function letterButton(item: string, compact: boolean) {
+    const selected = letter === item
+    return (
+      <button
+        key={item}
+        type="button"
+        ref={(node) => {
+          letterRefs.current[item] = node
+        }}
+        aria-pressed={selected}
+        aria-label={vi ? `Khu ${item}` : `Zone ${item}`}
+        className={cn(
+          'shrink-0 font-mono font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
+          compact
+            ? 'flex h-5 w-full items-center justify-center rounded-sm text-xs leading-none'
+            : 'h-auto min-w-8 rounded-md px-2.5 py-1.5 text-xs',
+          selected ? 'bg-primary text-on-primary' : 'text-ink-muted hover:bg-surface-alt hover:text-ink',
+        )}
+        onClick={() => onPick(item)}
+      >
+        {item}
+      </button>
+    )
+  }
+
+  if (dense) {
+    return (
+      <div
+        role="group"
+        aria-label={groupLabel}
+        className="flex max-h-[min(28rem,55vh)] w-10 shrink-0 flex-col overflow-y-auto overscroll-y-contain rounded-md border border-hairline py-0.5 [scrollbar-width:thin]"
+      >
+        <button
+          type="button"
+          aria-pressed={letter === ''}
+          aria-label={allLabel}
+          title={allLabel}
+          className={cn(
+            'mx-0.5 mb-0.5 rounded-sm px-0.5 py-1 text-center font-mono text-xs leading-none font-semibold',
+            'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
+            letter === '' ? 'bg-primary text-on-primary' : 'text-ink-muted hover:bg-surface-alt hover:text-ink',
+          )}
+          onClick={() => onPick('')}
+        >
+          A–Z
+        </button>
+        {alphabet.map((item) => letterButton(item, true))}
+      </div>
+    )
+  }
+
+  return (
+    <div role="group" aria-label={groupLabel} className="flex max-w-full items-stretch overflow-hidden rounded-md border border-hairline">
+      <div className="shrink-0 border-r border-hairline p-0.5">
+        <Button
+          type="button"
+          variant={letter === '' ? 'primary' : 'ghost'}
+          size="sm"
+          aria-pressed={letter === ''}
+          className="h-auto px-2.5 py-1.5 text-xs whitespace-nowrap"
+          onClick={() => onPick('')}
+        >
+          {allLabel}
+        </Button>
+      </div>
+      <div className="min-w-0 flex-1 overflow-x-auto overscroll-x-contain p-0.5 [scrollbar-width:thin]">
+        <div className="flex w-max">
+          {alphabet.map((item) => letterButton(item, false))}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 /**
  * Chọn một ô kệ. Kệ chuẩn mới: khu → lối đi (trái/phải) → nhấn kệ mới hiện ô.
  * Tìm kiếm ở đầu, đóng bằng nút X, chọn xong bấm Xác nhận mới ghi giá trị.
@@ -306,11 +417,27 @@ export function BinGridPicker({
   const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState(value)
   const [query, setQuery] = useState('')
+  const [letter, setLetter] = useState('')
   const [focusRack, setFocusRack] = useState<string | null | 'none'>(null)
   const selected = bins.find((bin) => bin.id === value)
   const needle = fold(query.trim())
-  const visible = needle ? bins.filter((bin) => fold(binHaystack(bin)).includes(needle)) : bins
+  const alphabet = useMemo(() => {
+    const letters = new Set<string>()
+    for (const bin of bins) {
+      const next = zoneLetter(bin.group ?? '')
+      if (next) letters.add(next)
+    }
+    return [...letters].sort()
+  }, [bins])
+  const visible = useMemo(() => {
+    return bins.filter((bin) => {
+      if (needle && !fold(binHaystack(bin)).includes(needle)) return false
+      if (letter && zoneLetter(bin.group ?? '') !== letter) return false
+      return true
+    })
+  }, [bins, needle, letter])
   const zones = useMemo(() => buildZones(visible), [visible])
+  const denseAlphabet = alphabet.length > LETTER_CHIP_MAX
 
   const draftBin = bins.find((bin) => bin.id === draft)
   const draftRackKey = draftBin
@@ -352,6 +479,7 @@ export function BinGridPicker({
   function openDialog(): void {
     setDraft(value)
     setQuery('')
+    setLetter('')
     setFocusRack(null)
     setOpen(true)
   }
@@ -364,6 +492,11 @@ export function BinGridPicker({
 
   function openAisleRacks(aisle: AisleView): RackView[] {
     return [...aisle.left, ...aisle.right].filter((rack) => isRackOpen(rack.key))
+  }
+
+  function pickLetter(next: string): void {
+    setLetter((current) => (next === '' || current === next ? '' : next))
+    setFocusRack(null)
   }
 
   return (
@@ -401,7 +534,11 @@ export function BinGridPicker({
             aria-label={searchPlaceholder}
             onChange={(event) => setQuery(event.target.value)}
           />
-          <div className="max-h-[min(28rem,55vh)] overflow-x-hidden overflow-y-auto overscroll-y-contain">
+          {alphabet.length > 1 && !denseAlphabet ? (
+            <AlphabetFilter alphabet={alphabet} letter={letter} vi={vi} dense={false} onPick={pickLetter} />
+          ) : null}
+          <div className={cn('flex min-h-0 gap-2', denseAlphabet && 'items-start')}>
+            <div className="min-w-0 flex-1 max-h-[min(28rem,55vh)] overflow-x-hidden overflow-y-auto overscroll-y-contain">
             {zones.length === 0 ? (
               <p className="py-6 text-center text-sm text-ink-muted">{emptyText}</p>
             ) : (
@@ -497,6 +634,10 @@ export function BinGridPicker({
                 })}
               </div>
             )}
+          </div>
+          {alphabet.length > 1 && denseAlphabet ? (
+            <AlphabetFilter alphabet={alphabet} letter={letter} vi={vi} dense onPick={pickLetter} />
+          ) : null}
           </div>
         </div>
       </Modal>
