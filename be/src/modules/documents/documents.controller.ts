@@ -81,8 +81,8 @@ export class DocumentsController {
     summary:
       'AOFP-518 — Tem mã nhóm đơn 70×40 mm (PDF), mỗi kiện một tem: mã nhóm cỡ lớn + Code128 = group_code + "Kiện n/N". Đóng gói dán lên kiện sau niêm phong; Điều phối quét ở trang Vận chuyển để tạo vận đơn.',
   })
-  async groupLabel(@Param('groupId') groupId: string, @Res() res: Response): Promise<void> {
-    sendPdf(res, await this.documentsService.buildGroupLabels(groupId), `group-label-${groupId}.pdf`);
+  async groupLabel(@Param('groupId') groupId: string, @Query() query: PackingSlipQueryDto, @Res() res: Response): Promise<void> {
+    sendPdf(res, await this.documentsService.buildGroupLabels(groupId, query.parcel), `group-label-${groupId}.pdf`);
   }
 
   @Get('manifest/:tripCode')

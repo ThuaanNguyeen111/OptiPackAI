@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react'
-import { CheckCheck, Printer } from 'lucide-react'
+import { CheckCheck, Printer, Tag } from 'lucide-react'
 import { ApiError, getApiErrorCode } from '../../lib/api'
 import { useDraft } from '../../lib/draft-store'
 import {
@@ -7,6 +7,7 @@ import {
   finishPackingSession,
   getPackingBoxSources,
   markSlipsPrinted,
+  groupLabelPath,
   parcelSlipPath,
   reviewParcel,
   confirmAllParcelItems,
@@ -249,6 +250,20 @@ export function PackingSessionPanel({
       undefined,
       vi ? `Chưa in được phiếu đơn hàng kiện ${String(parcelNo)}` : `Could not print order slips for parcel ${String(parcelNo)}`,
     )
+  }
+
+  /** AOFP-518 — tem mã nhóm cho kiện vừa niêm phong: dán lên nắp để Điều phối quét ở trang Vận chuyển. */
+  async function printGroupLabel(parcelNo: number): Promise<void> {
+    setBusy(true)
+    try {
+      await openShippingDocument(groupLabelPath(groupId, parcelNo))
+    } catch (err: unknown) {
+      const title = vi ? `Chưa in được tem mã nhóm kiện ${String(parcelNo)}` : `Could not print the group label for parcel ${String(parcelNo)}`
+      if (onFailure) onFailure(title, err, () => void printGroupLabel(parcelNo))
+      else onError(err)
+    } finally {
+      setBusy(false)
+    }
   }
 
   /** Kiểm trước khi gửi: thiếu gì thì chỉ đúng chỗ đó; ảnh không bắt buộc thì hỏi lại. */
@@ -514,6 +529,16 @@ export function PackingSessionPanel({
             {sealed && (parcel.sealPhotoUrls ?? []).length > 0 ? (
               <div className="mt-2">
                 <PhotoThumbs urls={parcel.sealPhotoUrls ?? []} alt={vi ? 'Ảnh niêm phong' : 'Seal photo'} size="h-14 w-14" />
+              </div>
+            ) : null}
+            {sealed ? (
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md bg-surface-alt px-3 py-2">
+                <p className="min-w-0 flex-1 text-xs text-ink-muted">
+                  {vi ? 'Dán tem mã nhóm lên nắp kiện, để ở khu chờ giao.' : 'Stick the group label on the lid, then move it to the handover area.'}
+                </p>
+                <Button size="sm" variant="secondary" icon={<Tag aria-hidden />} disabled={busy} onClick={() => void printGroupLabel(parcel.parcelNo)}>
+                  {vi ? 'In tem mã nhóm' : 'Print group label'}
+                </Button>
               </div>
             ) : null}
             {working ? (
