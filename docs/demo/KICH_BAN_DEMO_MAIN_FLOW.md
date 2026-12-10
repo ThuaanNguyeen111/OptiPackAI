@@ -235,16 +235,17 @@ Trên RN, tab Đóng gói là trang web nhúng, các bước giống 5a.
 
 ## 6. Giao hàng (7 phút)
 
-Từ AOFP-518 (cần deploy): **bên đóng gói tự tạo vận đơn ngay sau niêm phong**, Điều phối chỉ lo bàn giao, theo dõi và sự cố. Bản prod chưa deploy vẫn là luồng cũ: Điều phối tạo vận đơn ở tab *Chờ tạo vận đơn* rồi đóng gói mới in được.
+Từ AOFP-518 (cần deploy): niêm phong xong, **Đóng gói in tem mã nhóm đơn** dán lên từng kiện, hệ thống **báo Điều phối**. Điều phối quét tem, chọn hãng, tạo vận đơn, **nhãn vận đơn mở ra in ngay ở trang Vận chuyển**. Bản prod chưa deploy: chưa có tem mã nhóm, nhãn in ở màn Đóng gói.
 
 | # | Thao tác | Thấy gì / 💬 |
 |---|---|---|
-| 6.1 | Nhân viên đóng gói, ngay sau khi niêm phong kiện cuối nhóm A: ô **Nhãn vận đơn** | Hãng + dịch vụ chọn sẵn theo tùy chọn vận chuyển (rẻ nhất / nhanh nhất), có cước GHN staging thật và số ngày giao. 💬 "Người đóng gói không phải chờ ai." |
-| 6.2 | **Tạo vận đơn & in nhãn** | Vận đơn GHN tạo xong, PDF nhãn mở ra (mỗi kiện 1 nhãn, mã GHN dạng mã vạch + QR) để dán. Nhóm **Đã giao vận**, shop Chợ Phiên tự cập nhật trạng thái đơn. |
-| 6.3 | Điều phối: màn **Vận chuyển** (`/app/shipping`), tab **Cần xử lý vận đơn** | Trống: không còn việc tạo vận đơn bằng tay. Nhóm nào đóng gói chưa tạo hoặc tạo bị lỗi trước khi có vận đơn mới nằm ở đây. |
-| 6.4 | Tab **Chờ hãng lấy** → **In phiếu bàn giao** (chân trang) | Biên bản bàn giao cho tài xế |
+| 6.1 | Nhân viên đóng gói, ngay sau khi niêm phong kiện cuối nhóm A: ô **Tem mã nhóm đơn** → **In tem mã nhóm** | Mỗi kiện một tem 70×40 mm: mã nhóm cỡ lớn + mã vạch + "Kiện n/N". Dán lên kiện, để ở khu chờ giao. |
+| 6.2 | Điều phối: chuông thông báo | "Nhóm NG-… đã đóng gói xong", bấm vào mở thẳng nhóm ở tab **Chờ tạo vận đơn**. |
+| 6.3 | Màn **Vận chuyển** (`/app/shipping`): quét tem (hoặc gõ mã nhóm) ở ô quét → **Hãng vận chuyển**: GHN → **Cập nhật báo giá** | Nhóm A được chọn đúng. Cước thật từ GHN staging theo cân và kích thước kiện thật |
+| 6.4 | **Bắt đầu giao** → **Xác nhận** | Vận đơn GHN tạo xong, **PDF nhãn vận đơn tự mở** (mỗi kiện 1 nhãn, mã GHN dạng mã vạch + QR) để in và dán đè cạnh tem nhóm. Nhóm **Đã giao vận**, shop Chợ Phiên tự cập nhật. Màn Đóng gói của nhóm A hiện "Đã chuyển sang Vận chuyển". |
+| 6.4b | Tab **Chờ hãng lấy** → **In phiếu bàn giao** (Tài liệu, chân trang); in lại nhãn bằng nút **In vận đơn** | Biên bản bàn giao cho tài xế |
 | 6.5 | Vận đơn nhóm A → **Mô phỏng hãng báo trạng thái** → *Đã lấy hàng* → **Áp dụng**, rồi *Đang giao*, rồi *Giao thành công* | Nhóm A **Đã giao**. 💬 "Ngoài đời GHN gọi webhook, ở đây giả lập đúng gói tin đó." |
-| 6.6 | Nhóm B: đóng gói tạo vận đơn như 6.1–6.2 → Điều phối mô phỏng *Giao thất bại* | Vận đơn **Giao thất bại**, chủ shop nhận thông báo, tự sinh phiếu hoàn |
+| 6.6 | Nhóm B: tem + tạo vận đơn như 6.1–6.4 → Điều phối mô phỏng *Giao thất bại* | Vận đơn **Giao thất bại**, chủ shop nhận thông báo, tự sinh phiếu hoàn |
 | 6.7 | Nhóm B → mô phỏng *Đang hoàn về shop* | Vận đơn **Đang hoàn về** |
 | 6.8 | Điện thoại (Flutter, Điều phối): tab **Giao hàng** | Thẻ vận đơn có người nhận, SĐT, **Thu …đ (COD)** |
 | 6.9 | Admin: mở lại **Tiến trình xử lý** của H1 | Đủ các bước tới *Giao thành công*, có tên tài xế ở bước bàn giao |
@@ -303,7 +304,7 @@ Giữ 2.2–2.4 → 3a → 4.1–4.5 + 4.9 → 5.1–5.5 → 6.1, 6.2, 6.5 → 8
 | Nhóm kẹt ở *Đã lấy xong — đang tính kế hoạch* quá 30 giây | Màn Đóng gói, nhóm đó → **Tính lại** |
 | Nhóm nằm ở tab *Kẹt — SKU chưa đo* | SKU thiếu kích thước. Các SKU trong kịch bản đều đã *ready*; nếu gặp là đơn khác, bỏ qua. |
 | Bấm in phiếu không thấy gì | Trình duyệt chặn popup, cho phép popup cho `optipack.io.vn` |
-| **Tạo vận đơn & in nhãn** báo lỗi GHN | Đọc lỗi. Lỗi trước khi tạo vận đơn (báo giá, địa chỉ thiếu): nhóm nằm ở tab **Cần xử lý vận đơn** của Điều phối. Hãng từ chối sau khi đã tạo: vận đơn ở tab **Chờ hãng lấy**, bấm **Tạo lại ở hãng**. Thường do địa chỉ: **Sửa địa chỉ** → chọn lại phường. GHN staging chậm thì bấm lại sau 10 giây; vận đơn đã tạo thì **Cập nhật từ hãng**. |
+| **Bắt đầu giao** báo lỗi GHN | Đọc lỗi. Lỗi trước khi tạo vận đơn (báo giá, địa chỉ thiếu): nhóm vẫn ở tab **Chờ tạo vận đơn**. Hãng từ chối sau khi đã tạo: nhãn chưa tự mở, vận đơn ở tab **Chờ hãng lấy**, bấm **Tạo lại ở hãng** rồi **In vận đơn**. Thường do địa chỉ: **Sửa địa chỉ** → chọn lại phường. GHN staging chậm thì bấm lại sau 10 giây; vận đơn đã tạo thì **Cập nhật từ hãng**. |
 | Không thấy khung *Mô phỏng hãng báo trạng thái* | Prod đã bật cờ (10/12). Mất cờ thì không giả lập được, chỉ trình bày tới *Chờ hãng lấy*. |
 | Báo lỗi xung đột phiên bản (409) | Người khác vừa sửa cùng nhóm: tải lại trang rồi làm tiếp |
 | Điện thoại không đăng nhập được | Dùng web trên laptop cho đúng bước đó, nói "app gọi cùng API" |
