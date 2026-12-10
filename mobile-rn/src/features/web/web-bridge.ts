@@ -15,7 +15,9 @@ export type BridgeMessage =
   | { type: 'optipack:token-request'; stale: string | null }
   | { type: 'optipack:document'; path: string }
   | { type: 'optipack:logout' }
-  | { type: 'optipack:route'; path: string };
+  | { type: 'optipack:route'; path: string }
+  /** Trang sắp mở camera của máy (ô chọn file `capture`): WebView không tự xin quyền camera nên app xin hộ. */
+  | { type: 'optipack:camera' };
 
 /** Tin nhắn từ trang web; không đúng khuôn thì bỏ qua (null). */
 export function parseBridgeMessage(raw: string): BridgeMessage | null {
@@ -34,6 +36,7 @@ export function parseBridgeMessage(raw: string): BridgeMessage | null {
       // Chỉ đường dẫn API tương đối (vd. /documents/...): không cho trang web bắt app tải địa chỉ lạ kèm token.
       return typeof msg.path === 'string' && /^\/[^/]/.test(msg.path) ? { type: msg.type, path: msg.path } : null;
     case 'optipack:logout':
+    case 'optipack:camera':
       return { type: msg.type };
     case 'optipack:route':
       return typeof msg.path === 'string' && msg.path.startsWith('/') ? { type: msg.type, path: msg.path } : null;

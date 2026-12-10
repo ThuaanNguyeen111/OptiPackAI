@@ -87,6 +87,10 @@ describe('thông báo', () => {
 });
 
 describe('WebView chung — đổi trang không tải lại', () => {
+  it('trang xin mở camera', () => {
+    expect(parseBridgeMessage('{"type":"optipack:camera"}')).toEqual({ type: 'optipack:camera' });
+  });
+
   it('web báo trang đang mở; đường dẫn lạ bị bỏ', () => {
     expect(parseBridgeMessage('{"type":"optipack:route","path":"/app/packing"}')).toEqual({ type: 'optipack:route', path: '/app/packing' });
     expect(parseBridgeMessage('{"type":"optipack:route","path":"https://x"}')).toBeNull();
