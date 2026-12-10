@@ -1,5 +1,5 @@
 import type { ApiClient } from '@/lib/api/api-client';
-import { readList, readText } from '@/lib/api/response';
+import { readCount, readList, readText } from '@/lib/api/response';
 
 export type AppNotification = {
   id: string;
@@ -39,6 +39,12 @@ export class NotificationsRepository {
   async list(): Promise<AppNotification[]> {
     const rows = readList(await this.api.get('/notifications', { query: { limit: 50 } }));
     return rows.map(mapNotification).filter((n): n is AppNotification => n !== null);
+  }
+
+  /** `GET /notifications/unread-count`; sai dạng → 0. */
+  async unreadCount(): Promise<number> {
+    const body = await this.api.get('/notifications/unread-count');
+    return body && typeof body === 'object' ? (readCount((body as Record<string, unknown>).count) ?? 0) : 0;
   }
 
   async markRead(id: string): Promise<void> {

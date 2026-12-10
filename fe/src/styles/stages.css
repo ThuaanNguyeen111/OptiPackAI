@@ -744,3 +744,9 @@ li:has(> .pack-queue-item[aria-current='true']) + li > .pack-queue-item::before 
 }
 
 /* Bấm chuột không để lại viền đen; bàn phím vẫn có viền teal. */
+
+/* Web mở trong app (embed-session.ts): bỏ vệt sáng khi chạm và cuộn giãn ở mép — app đã có thanh tab riêng. */
+html.in-app {
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
