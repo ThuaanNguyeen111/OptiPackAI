@@ -51,16 +51,15 @@ export class DocumentsController {
   }
 
   @Get('shipping-label/:groupId/codes')
-  @Roles(UserRole.PACKAGING_STAFF, UserRole.ADMIN)
+  @Roles(UserRole.PACKAGING_STAFF, UserRole.SHIPPING_COORDINATOR, UserRole.ADMIN)
   @ApiOperation({ summary: 'Mã in trên nhãn kiện. Trả null khi nhóm chưa có vận đơn.' })
   async shippingLabelCodes(@Param('groupId') groupId: string): ReturnType<DocumentsService['shippingLabelCodes']> {
     return this.documentsService.shippingLabelCodes(groupId);
   }
 
   @Get('shipping-label/:groupId')
-  // 05/12/2026 — in vận đơn là việc của bên ĐÓNG GÓI (in và dán ngay khi niêm phong kiện);
-  // Shipping Coordinator / Warehouse Staff không in nữa.
-  @Roles(UserRole.PACKAGING_STAFF, UserRole.ADMIN)
+  // AOFP-518 — Điều phối quét tem mã nhóm, tạo vận đơn rồi in nhãn luôn; Đóng gói vẫn in lại được.
+  @Roles(UserRole.PACKAGING_STAFF, UserRole.SHIPPING_COORDINATOR, UserRole.ADMIN)
   @ApiOperation({
     summary:
       'Nhãn vận chuyển (PDF) — mỗi kiện một nhãn, kèm barcode Code128 + QR. Cần đã có vận đơn.',
@@ -74,6 +73,16 @@ export class DocumentsController {
       await this.documentsService.buildShippingLabels(groupId),
       `shipping-label-${groupId}.pdf`,
     );
+  }
+
+  @Get('group-label/:groupId')
+  @Roles(UserRole.PACKAGING_STAFF, UserRole.SHIPPING_COORDINATOR, UserRole.ADMIN)
+  @ApiOperation({
+    summary:
+      'AOFP-518 — Tem mã nhóm đơn 70×40 mm (PDF), mỗi kiện một tem: mã nhóm cỡ lớn + Code128 = group_code + "Kiện n/N". Đóng gói dán lên kiện sau niêm phong; Điều phối quét ở trang Vận chuyển để tạo vận đơn.',
+  })
+  async groupLabel(@Param('groupId') groupId: string, @Res() res: Response): Promise<void> {
+    sendPdf(res, await this.documentsService.buildGroupLabels(groupId), `group-label-${groupId}.pdf`);
   }
 
   @Get('manifest/:tripCode')

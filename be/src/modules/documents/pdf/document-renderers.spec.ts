@@ -1,5 +1,6 @@
 import {
   renderBinLabels,
+  renderGroupLabels,
   renderManifest,
   renderPackingSlip,
   renderPickingList,
@@ -110,6 +111,12 @@ describe('document-renderers', () => {
     expect(pdf.subarray(0, 4).toString()).toBe('%PDF');
     expect(pageCount(pdf)).toBe(3);
     expect(pageCount(await renderBinLabels({ warehouseCode: 'WH', bins: [] }))).toBe(1);
+  });
+
+  it('AOFP-518 — tem mã nhóm đơn: mỗi kiện một trang 70×40 mm', async () => {
+    const pdf = await renderGroupLabels({ groupCode: 'NG-261210-A40A8C95BA', platformName: 'Chợ Phiên', parcelNos: [1, 2] });
+    expect(pdf.subarray(0, 4).toString()).toBe('%PDF');
+    expect(pageCount(pdf)).toBe(2);
   });
 
   it('tem SKU: mỗi mã × số bản = 1 trang; SKU sàn không có chi tiết vẫn in', async () => {
