@@ -27,6 +27,7 @@ import { SellerCancelPanel } from './SellerCancelPanel'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/Table'
 import { Button } from '../ui/Button'
 import { platformName } from '../../lib/platforms'
+import { isMultiPlatformGroup } from '../../lib/consolidation-display'
 
 type OrderDetailDrawerProps = {
   orderId: string | null
@@ -185,6 +186,20 @@ export function OrderDetailDrawer({
                   </span>
                   <MarketplaceConsolidationBadge
                     grouped={order.isConsolidated}
+                    multiPlatform={
+                      order.isConsolidated
+                        ? isMultiPlatformGroup(
+                            siblings.length > 0 ? siblings : [order],
+                          )
+                        : false
+                    }
+                    orderCount={
+                      siblings.length > 1
+                        ? siblings.length
+                        : order.isConsolidated
+                          ? 2
+                          : 1
+                    }
                     locale={locale}
                   />
                 </div>

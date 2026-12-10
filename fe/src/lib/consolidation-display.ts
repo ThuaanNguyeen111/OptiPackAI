@@ -1,10 +1,9 @@
 /**
  * FE-only helpers for consolidation display.
  *
- * ĐÃ ĐỔI (2026-09-16, khớp BE sync từ main): `consolidation_key` BE
- * gồm `platform` → live chỉ gộp cùng sàn. Tab/badge "đa sàn" chỉ còn
- * cho dữ liệu DEMO FE; nhóm live `isConsolidated` = "Đơn gộp".
- * Hướng B detach (localStorage) giữ nguyên — không gọi BE.
+ * 🔄 10/12/2026: nhóm ≥2 nền tảng khác nhau (VD AURELLE + Chợ Phiên)
+ * hiện "Gộp đa sàn (N đơn)" — N = số đơn, không còn "Gộp N sàn".
+ * Cùng sàn vẫn "Đơn gộp" / "Đơn lẻ". Hướng B detach (localStorage) giữ nguyên.
  */
 
 import { displayOrderNumber } from '../types/marketplace-orders'
@@ -109,23 +108,19 @@ export function consolidationBadgeLabel(
   orderCount: number,
   locale: 'vi' | 'en' = 'vi',
   compact = false,
-  platformCount?: number,
 ): { label: string; tone: 'primary' | 'default' | 'warning' } {
-  // Đơn của các website (AURELLE, Chợ Phiên) cùng người nhận được BE gộp chung nhóm.
+  // ≥2 nền tảng khác (AURELLE + Chợ Phiên, Lazada + website…) → Gộp đa sàn (N đơn)
   if (multiPlatform) {
-    const platforms = platformCount ?? orderCount
+    const orders = Math.max(orderCount, 2)
     return {
-      label: compact
-        ? locale === 'vi'
-          ? `Gộp ${platforms} sàn`
-          : `${platforms} platforms`
-        : locale === 'vi'
-          ? `Gộp đa sàn (${orderCount} đơn)`
-          : `Multi-platform (${orderCount})`,
+      label:
+        locale === 'vi'
+          ? `Gộp đa sàn (${orders} đơn)`
+          : `Multi-platform (${orders})`,
       tone: 'warning',
     }
   }
-  // Live BE: cùng sàn + cùng khách/địa chỉ → Đơn gộp
+  // Cùng sàn + cùng khách/địa chỉ → Đơn gộp
   if (orderCount > 1) {
     return {
       label: compact

@@ -505,8 +505,8 @@ export function MarketplaceOrderDetailScreen({
                           />
                           {multiPlatform
                             ? vi
-                              ? `Nhiều sàn · ${siblings.length} đơn`
-                              : `Multi-platform · ${siblings.length} orders`
+                              ? `Gộp đa sàn (${siblings.length} đơn)`
+                              : `Multi-platform (${siblings.length})`
                             : vi
                               ? `Đơn gộp · ${siblings.length || '—'} đơn (cùng sàn)`
                               : `Grouped · ${siblings.length || '—'} (same platform)`}

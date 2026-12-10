@@ -44,13 +44,14 @@ import { Pagination } from '../ui/Pagination'
 import { Select } from '../ui/Select'
 import { Spinner } from '../ui/Spinner'
 import { platformName } from '../../lib/platforms'
+import { distinctPlatforms } from '../../lib/consolidation-display'
 
 /**
  * Ops list = CSS grid (không dùng <table>).
  * Cột Thao tác = max-content (ôm nút, sát mép phải); phần rộng thừa chia cho cột nội dung.
  */
 const OPS_GRID =
-  'grid w-full min-w-[1100px] grid-cols-[32px_minmax(190px,1.4fr)_130px_minmax(160px,1.4fr)_60px_minmax(110px,1fr)_100px_110px_minmax(120px,0.9fr)_max-content] items-stretch'
+  'grid w-full min-w-[1160px] grid-cols-[32px_minmax(190px,1.4fr)_130px_minmax(160px,1.4fr)_60px_minmax(110px,1fr)_158px_110px_minmax(120px,0.9fr)_max-content] items-stretch'
 
 /** Header cột — cùng cỡ/đậm cho mọi cột (không gắn font-mono vào đây) */
 const OPS_HEAD_CELL =
@@ -66,7 +67,7 @@ const OPS_COL = {
   recipient: 'min-w-[160px] justify-center text-center',
   items: 'w-[60px] justify-center text-center',
   total: 'min-w-[110px] justify-center text-center whitespace-nowrap',
-  group: 'w-[120px] justify-center text-center',
+  group: 'w-[158px] justify-center text-center',
   status: 'w-[110px] justify-center text-center',
   created: 'min-w-[120px] justify-center text-center whitespace-nowrap',
   action: 'justify-end text-right whitespace-nowrap pl-3 pr-6',
@@ -745,7 +746,7 @@ export function MarketplaceOrdersView({
           >
             {ops ? (
               <div className="w-full overflow-x-auto">
-                <div className="w-full min-w-[1100px]">
+                <div className="w-full min-w-[1160px]">
                 <div
                   className={`${OPS_GRID} border-b border-line`}
                 >
@@ -1019,15 +1020,15 @@ export function MarketplaceOrdersView({
                 </div>
               </div>
             ) : (
-              <Table className="min-w-[920px] text-sm">
+              <Table className="min-w-[1020px] text-sm">
                 <TableHeader>
                   <TableRow className="border-line hover:bg-transparent">
                     <TableHead>{vi ? 'Mã đơn' : 'Order'}</TableHead>
                     <TableHead>{vi ? 'Người nhận' : 'Recipient'}</TableHead>
                     <TableHead numeric>{vi ? 'SP' : 'Items'}</TableHead>
                     <TableHead numeric>{vi ? 'Tổng' : 'Total'}</TableHead>
-                    <TableHead>{vi ? 'Loại đơn' : 'Order type'}</TableHead>
-                    <TableHead>{vi ? 'Trạng thái' : 'Status'}</TableHead>
+                    <TableHead className="w-[11.5rem]">{vi ? 'Loại đơn' : 'Order type'}</TableHead>
+                    <TableHead className="w-[7.5rem]">{vi ? 'Trạng thái' : 'Status'}</TableHead>
                     <TableHead numeric>{vi ? 'Ghi nhận' : 'Created'}</TableHead>
                 </TableRow>
               </TableHeader>
@@ -1058,13 +1059,21 @@ export function MarketplaceOrdersView({
                       const meta = order.consolidatedGroupId
                         ? groupMetaById?.get(order.consolidatedGroupId)
                         : undefined
+                      const platformCount = meta?.members
+                        ? distinctPlatforms(meta.members).length
+                        : undefined
+                      const multiPlatform = Boolean(
+                        grouped && (meta?.multiPlatform ?? false),
+                      )
                     return (
                       <TableRow
                         key={order.id}
                           className={`cursor-pointer border-line/70 last:border-0 hover:bg-surface-alt/60 ${
-                                grouped
-                                  ? 'border-l-2 border-l-primary/70 bg-primary/5'
-                                  : ''
+                                multiPlatform
+                                  ? 'border-l-2 border-l-warning/55 bg-warning/[0.06]'
+                                  : grouped
+                                    ? 'border-l-2 border-l-primary/70 bg-primary/5'
+                                    : ''
                           }`}
                                   onClick={() => onOpenDetail(order)}
                         >
@@ -1091,16 +1100,14 @@ export function MarketplaceOrdersView({
                               order.currency,
                             )}
                         </TableCell>
-                          <TableCell>
-                            <div className="flex">
-                          <MarketplaceConsolidationBadge
+                          <TableCell className="align-middle">
+                            <MarketplaceConsolidationBadge
                             grouped={grouped}
-                              multiPlatform={
-                                grouped
-                                  ? (meta?.multiPlatform ?? false)
-                                  : false
-                              }
+                              multiPlatform={multiPlatform}
                               orderCount={meta?.count ?? (grouped ? 2 : 1)}
+                              platformCount={
+                                multiPlatform ? platformCount : undefined
+                              }
                               platformOrderIdsText={meta?.orderIdsText}
                               compact
                               showOrderIds={false}
@@ -1114,15 +1121,12 @@ export function MarketplaceOrdersView({
                                 : undefined
                             }
                           />
-                            </div>
                         </TableCell>
-                          <TableCell>
-                            <div className="flex">
+                          <TableCell className="align-middle">
                           <MarketplaceOrderStatusBadge
                             status={order.status}
                             locale={locale}
                           />
-                            </div>
                             <IncidentChip incidents={order.consolidatedGroupId ? incidentsByGroup?.get(order.consolidatedGroupId) : undefined} vi={vi} />
                         </TableCell>
                           <TableCell numeric className="text-xs text-ink-subtle">
