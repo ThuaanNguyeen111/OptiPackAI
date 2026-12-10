@@ -1,6 +1,6 @@
 import { NestFactory } from '@nestjs/core';
 import { getModelToken } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, Types } from 'mongoose';
 import { AppModule } from '../src/app.module';
 import { PackingPlanService } from '../src/modules/packing/packing-plan.service';
 import { PackingPlan, PackingPlanDocument } from '../src/modules/packing/schemas/packing-plan.schema';
@@ -16,6 +16,7 @@ import { PackingPlan, PackingPlanDocument } from '../src/modules/packing/schemas
  *
  *   npx ts-node -r dotenv/config scripts/recompute-ready-plans.ts           (chạy thử)
  *   npx ts-node -r dotenv/config scripts/recompute-ready-plans.ts --apply   (ghi thật)
+ *   ... --apply --group <orderGroupId>                                      (chỉ 1 nhóm)
  * ===================================================================
  */
 type Parcels = { parcels: { box: { code: string }; fill_ratio: number }[] } | null;
@@ -28,7 +29,10 @@ async function run(): Promise<void> {
   const planModel = app.get<Model<PackingPlanDocument>>(getModelToken(PackingPlan.name));
   const service = app.get(PackingPlanService);
 
-  const plans = await planModel.find({ is_active: true, status: 'ready' }).select('order_group_id version parcels.box.code parcels.fill_ratio').lean();
+  // --group <id>: chỉ tính lại kế hoạch của 1 nhóm đơn.
+  const groupArg = process.argv[process.argv.indexOf('--group') + 1];
+  const groupFilter = process.argv.includes('--group') && groupArg ? { order_group_id: new Types.ObjectId(groupArg) } : {};
+  const plans = await planModel.find({ is_active: true, status: 'ready', ...groupFilter }).select('order_group_id version parcels.box.code parcels.fill_ratio').lean();
   console.log(`${String(plans.length)} kế hoạch ready${apply ? '' : ' (chạy thử — thêm --apply để ghi)'}.`);
 
   let failed = 0;
