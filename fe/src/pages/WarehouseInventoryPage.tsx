@@ -31,6 +31,7 @@ import { Input, NumberInput } from '../components/ui/Input'
 import { BinGridPicker } from '../components/ui/BinGridPicker'
 import { Select } from '../components/ui/Select'
 import { toBinGridOptions } from '../lib/bin-grid-options'
+import { Pagination } from '../components/ui/Pagination'
 import { Spinner } from '../components/ui/Spinner'
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs'
 import {
@@ -75,9 +76,15 @@ import { ReceiptActionsPanel } from '../components/warehouse/ReceiptActionsPanel
 import { useAuth } from '../context/use-auth'
 import { UserRole } from '../types/auth'
 import { platformName } from '../lib/platforms'
+import { usePagedTable, type PagedTable } from '../hooks/useLocalQueuePagination'
 
 type BinView = 'location' | 'sku'
 type LocationFilter = 'all' | BinOccupancy
+
+const STOCK_PAGE_SIZES = [10, 20, 50]
+const EMPTY_BINS: BinLocationRecord[] = []
+const EMPTY_LOTS: StockLotRecord[] = []
+const EMPTY_RECEIPTS: StockReceiptRecord[] = []
 type SkuFilter = 'all' | 'in_stock' | 'empty'
 type ActionId = 'move' | 'lots' | 'ledger'
 
@@ -324,6 +331,9 @@ export function WarehouseInventoryPage() {
       return [bin.binCode, zone, skus].some((value) => value.toLowerCase().includes(q))
     })
   }, [locationBins, search, zoneFilter, zoneById, assignmentByBin])
+
+  const locationPaging = usePagedTable(visibleLocationBins ?? EMPTY_BINS)
+  const skuPaging = usePagedTable(filteredRows)
 
   const selected = rows.find((row) => row.id === selectedId) ?? null
   const selectedEmptyBin =
@@ -621,14 +631,18 @@ export function WarehouseInventoryPage() {
                     {vi ? 'Đang tải…' : 'Loading…'}
                   </div>
                 ) : binView === 'location' ? (
-                  <LocationBinTable
-                    vi={vi}
-                    bins={visibleLocationBins}
-                    zones={zoneById}
-                    assignmentByBin={assignmentByBin}
-                    selectedId={selectedEmptyBinId || selected?.binLocationId || ''}
-                    onSelect={selectLocationBin}
-                  />
+                  <>
+                    <LocationBinTable
+                      vi={vi}
+                      bins={visibleLocationBins === null ? null : locationPaging.pagedItems}
+                      empty={visibleLocationBins !== null && visibleLocationBins.length === 0}
+                      zones={zoneById}
+                      assignmentByBin={assignmentByBin}
+                      selectedId={selectedEmptyBinId || selected?.binLocationId || ''}
+                      onSelect={selectLocationBin}
+                    />
+                    <StockPager vi={vi} paging={locationPaging} />
+                  </>
                 ) : rows.length === 0 ? (
                   <div className="p-3">
                     <EmptyBox
@@ -641,62 +655,65 @@ export function WarehouseInventoryPage() {
                     />
                   </div>
                 ) : (
-                  <div className="p-3">
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>{vi ? 'Ô' : 'Bin'}</TableHead>
-                          <TableHead>SKU</TableHead>
-                          <TableHead className="text-right">{vi ? 'Tồn' : 'On hand'}</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {filteredRows.map((row) => (
-                          <TableRow
-                            key={row.id}
-                            className={cn(
-                              'cursor-pointer',
-                              row.id === selectedId && 'bg-primary/5',
-                            )}
-                            onClick={() => {
-                              setPanelAction('lots')
-                              setSelectedId(row.id)
-                              setSelectedEmptyBinId('')
-                            }}
-                          >
-                            <TableCell>
-                              <p className="font-mono text-xs font-semibold text-ink">
-                                {binCodeLabel(row.binLabel, vi ? 'Chưa có mã' : 'No code')}
-                              </p>
-                              {row.zoneCode ? (
-                                <p className="text-xs text-ink-muted">
-                                  {vi ? 'Khu' : 'Zone'} {row.zoneCode}
-                                </p>
-                              ) : null}
-                            </TableCell>
-                            <TableCell>
-                              <p className="font-medium text-ink">{row.sellerSku}</p>
-                              <p className="text-xs text-ink-muted">
-                                {platformName(row.platform)} · {row.shopId}
-                                {row.masterSku ? ` · ${row.masterSku}` : ''}
-                              </p>
-                            </TableCell>
-                            <TableCell className="text-right">
-                              <Badge tone={row.quantityOnHand > 0 ? 'success' : 'warning'}>
-                                {row.quantityOnHand}
-                                {row.capacity !== null ? ` / ${row.capacity}` : ''}
-                              </Badge>
-                            </TableCell>
+                  <>
+                    <div className="p-3">
+                      <Table>
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead>{vi ? 'Ô' : 'Bin'}</TableHead>
+                            <TableHead>SKU</TableHead>
+                            <TableHead className="text-right">{vi ? 'Tồn' : 'On hand'}</TableHead>
                           </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                    {filteredRows.length === 0 ? (
-                      <p className="py-6 text-center text-xs text-ink-muted">
-                        {vi ? 'Không có dòng nào khớp bộ lọc.' : 'No rows match the filters.'}
-                      </p>
-                    ) : null}
-                  </div>
+                        </TableHeader>
+                        <TableBody>
+                          {skuPaging.pagedItems.map((row) => (
+                            <TableRow
+                              key={row.id}
+                              className={cn(
+                                'cursor-pointer',
+                                row.id === selectedId && 'bg-primary/5',
+                              )}
+                              onClick={() => {
+                                setPanelAction('lots')
+                                setSelectedId(row.id)
+                                setSelectedEmptyBinId('')
+                              }}
+                            >
+                              <TableCell>
+                                <p className="font-mono text-xs font-semibold text-ink">
+                                  {binCodeLabel(row.binLabel, vi ? 'Chưa có mã' : 'No code')}
+                                </p>
+                                {row.zoneCode ? (
+                                  <p className="text-xs text-ink-muted">
+                                    {vi ? 'Khu' : 'Zone'} {row.zoneCode}
+                                  </p>
+                                ) : null}
+                              </TableCell>
+                              <TableCell>
+                                <p className="font-medium text-ink">{row.sellerSku}</p>
+                                <p className="text-xs text-ink-muted">
+                                  {platformName(row.platform)} · {row.shopId}
+                                  {row.masterSku ? ` · ${row.masterSku}` : ''}
+                                </p>
+                              </TableCell>
+                              <TableCell className="text-right">
+                                <Badge tone={row.quantityOnHand > 0 ? 'success' : 'warning'}>
+                                  {row.quantityOnHand}
+                                  {row.capacity !== null ? ` / ${row.capacity}` : ''}
+                                </Badge>
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                      {filteredRows.length === 0 ? (
+                        <p className="py-6 text-center text-xs text-ink-muted">
+                          {vi ? 'Không có dòng nào khớp bộ lọc.' : 'No rows match the filters.'}
+                        </p>
+                      ) : null}
+                    </div>
+                    <StockPager vi={vi} paging={skuPaging} />
+                  </>
                 )}
               </section>
 
@@ -1115,6 +1132,8 @@ function LotCatalog({
     }
   }, [warehouseId, query])
 
+  const paging = usePagedTable(rows ?? EMPTY_LOTS)
+
   return (
     <section className="rounded-md border border-line bg-surface">
       <div className="flex flex-col gap-2 border-b border-line p-3 sm:flex-row sm:items-end">
@@ -1178,7 +1197,7 @@ function LotCatalog({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.map((lot) => {
+              {paging.pagedItems.map((lot) => {
                 const source = LOT_SOURCE[lot.source]
                 return (
                   <TableRow key={lot.id}>
@@ -1221,6 +1240,7 @@ function LotCatalog({
           ) : null}
         </div>
       )}
+      {rows !== null ? <StockPager vi={vi} paging={paging} /> : null}
     </section>
   )
 }
@@ -1313,6 +1333,8 @@ function ReceiptCatalog({
     }
   }, [warehouseId, initialReceiptId])
 
+  const paging = usePagedTable(rows ?? EMPTY_RECEIPTS)
+
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
       <section className="flex max-h-[calc(100dvh-12rem)] min-h-0 flex-col overflow-hidden rounded-md border border-line bg-surface">
@@ -1366,7 +1388,7 @@ function ReceiptCatalog({
           <Table
             stickyHeader
             className="border-separate border-spacing-0"
-            containerClassName="min-h-0 overflow-auto overscroll-y-contain"
+            containerClassName="min-h-0 flex-1 overflow-auto overscroll-y-contain"
           >
             <TableHeader>
                 <TableRow>
@@ -1392,7 +1414,7 @@ function ReceiptCatalog({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {rows.map((receipt) => (
+                {paging.pagedItems.map((receipt) => (
                   <TableRow
                     key={receipt.id}
                     className="cursor-pointer"
@@ -1438,6 +1460,7 @@ function ReceiptCatalog({
               </TableBody>
           </Table>
         )}
+        {rows !== null ? <StockPager vi={vi} paging={paging} className="shrink-0" /> : null}
       </section>
       <aside className="max-h-[calc(100dvh-12rem)] overflow-y-auto overscroll-y-contain rounded-md border border-line bg-surface p-4 lg:sticky lg:top-4">
         {detail ? (
@@ -1594,9 +1617,36 @@ function EmptyBox({ title, body }: { title: string; body: string }) {
   return <EmptyState icon={<PackageSearch />} title={title} description={body} />
 }
 
+function StockPager({
+  vi,
+  paging,
+  className,
+}: {
+  vi: boolean
+  paging: PagedTable<unknown>
+  className?: string
+}) {
+  return (
+    <Pagination
+      rangeStart={paging.rangeStart}
+      rangeEnd={paging.rangeEnd}
+      total={paging.total}
+      page={paging.page}
+      totalPages={paging.totalPages}
+      onPageChange={(page) => paging.setPage(page)}
+      pageSize={paging.pageSize}
+      pageSizes={STOCK_PAGE_SIZES}
+      onPageSizeChange={paging.setPageSize}
+      locale={vi ? 'vi' : 'en'}
+      className={className}
+    />
+  )
+}
+
 function LocationBinTable({
   vi,
   bins,
+  empty,
   zones,
   assignmentByBin,
   selectedId,
@@ -1604,13 +1654,14 @@ function LocationBinTable({
 }: {
   vi: boolean
   bins: BinLocationRecord[] | null
+  empty: boolean
   zones: Map<string, { zoneCode: string }>
   assignmentByBin: Map<string, { qty: number; skus: string[] }>
   selectedId: string
   onSelect: (bin: BinLocationRecord) => void
 }) {
   const missing = vi ? 'Chưa có mã' : 'No code'
-  if (!bins) {
+  if (bins === null) {
     return (
       <div className="flex items-center gap-2 p-6 text-sm text-ink-muted">
         <Spinner label="" />
@@ -1618,7 +1669,7 @@ function LocationBinTable({
       </div>
     )
   }
-  if (bins.length === 0) {
+  if (empty) {
     return (
       <div className="p-3">
         <EmptyBox

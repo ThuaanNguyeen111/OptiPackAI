@@ -1,13 +1,17 @@
 import { useEffect, useState } from 'react'
 import { ArrowUpFromLine } from 'lucide-react'
 import { confirmReplenishment, listReplenishmentSuggestions } from '../../api/warehouse.api'
+import { usePagedTable } from '../../hooks/useLocalQueuePagination'
 import { formatApiError } from '../../lib/api'
 import type { ReplenishmentResult, ReplenishmentSuggestion } from '../../types/warehouse-admin'
 import { Alert } from '../ui/Alert'
 import { Badge } from '../ui/Badge'
 import { Button } from '../ui/Button'
+import { Pagination } from '../ui/Pagination'
 import { LoadingSkeleton } from '../ui/Spinner'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/Table'
+
+const EMPTY_ROWS: ReplenishmentSuggestion[] = []
 
 function doneMessage(result: ReplenishmentResult, vi: boolean): string {
   const from = result.transfers.map((item) => `${item.fromBinCode} (${item.quantity})`).join(', ')
@@ -50,6 +54,8 @@ export function ReplenishmentPanel({
     }
   }, [warehouseId])
 
+  const paging = usePagedTable(rows ?? EMPTY_ROWS)
+
   async function refill(row: ReplenishmentSuggestion) {
     setBusyId(row.assignmentId)
     setError(null)
@@ -73,7 +79,7 @@ export function ReplenishmentPanel({
           {error}
         </Alert>
       ) : null}
-      <section className="overflow-x-auto rounded-md border border-line bg-surface">
+      <section className="rounded-md border border-line bg-surface">
         {rows.length === 0 ? (
           <p className="px-4 py-8 text-center text-sm text-ink-muted">
             {canConfigure
@@ -87,6 +93,8 @@ export function ReplenishmentPanel({
                 )}
           </p>
         ) : (
+          <>
+          <div className="overflow-x-auto">
           <Table>
             <TableHeader className="max-md:hidden">
               <TableRow>
@@ -98,7 +106,7 @@ export function ReplenishmentPanel({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.map((row) => {
+              {paging.pagedItems.map((row) => {
                 const empty = row.suggestedQuantity === 0 || row.sources.length === 0
                 return (
                   <TableRow key={row.assignmentId} className="align-top max-md:flex max-md:flex-col max-md:py-2">
@@ -160,6 +168,19 @@ export function ReplenishmentPanel({
               })}
             </TableBody>
           </Table>
+          </div>
+          <Pagination
+            rangeStart={paging.rangeStart}
+            rangeEnd={paging.rangeEnd}
+            total={paging.total}
+            page={paging.page}
+            totalPages={paging.totalPages}
+            onPageChange={(page) => paging.setPage(page)}
+            pageSize={paging.pageSize}
+            onPageSizeChange={paging.setPageSize}
+            locale={vi ? 'vi' : 'en'}
+          />
+          </>
         )}
       </section>
     </div>

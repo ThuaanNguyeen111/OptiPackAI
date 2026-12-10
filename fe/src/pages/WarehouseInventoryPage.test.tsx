@@ -179,6 +179,7 @@ describe('tồn kho theo ô', () => {
   it('Ô trống gồm ô chưa gán và ô SKU về 0, không gồm ô còn hàng', async () => {
     const view = renderPage()
     expect(await view.findByText(/3 ô · 2 ô trống · 0 ô đầy · 1 dòng SKU hết hàng/)).toBeTruthy()
+    expect(view.getByText(/Hiển thị 1–3 \/ 3 dòng/)).toBeTruthy()
     expect(view.getByText('Chưa có mã')).toBeTruthy()
     expect(view.queryByText('aaaaaaaa')).toBeNull()
 

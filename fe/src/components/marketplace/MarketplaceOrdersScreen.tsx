@@ -339,7 +339,7 @@ export function MarketplaceOrdersScreen({
           `/app/warehouse?orderId=${encodeURIComponent(orderId)}&action=start`,
         )
       }
-      onLoadMore={() => void ordersApi.loadMore(listParams)}
+      onLoadMore={() => ordersApi.loadMore(listParams)}
       selectedOrderId={selectedOrderId}
       onCloseDetail={() => setSelectedOrderId(null)}
       onOpenOrderId={(id) => setSelectedOrderId(id)}

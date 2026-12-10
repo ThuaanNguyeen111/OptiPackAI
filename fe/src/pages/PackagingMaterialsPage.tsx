@@ -87,8 +87,10 @@ import { PageHeader } from '../components/ui/PageHeader'
 import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
 import { Checkbox, Switch } from '../components/ui/Choice'
+import { Pagination } from '../components/ui/Pagination'
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/Table'
+import { usePagedTable, type PagedTable } from '../hooks/useLocalQueuePagination'
 import { LoadingSkeleton, Spinner } from '../components/ui/Spinner'
 import { Select } from '../components/ui/Select'
 import { listWarehouses } from '../api/warehouse.api'
@@ -115,6 +117,37 @@ import {
 type TabId = 'boxes' | 'bags' | 'mailers' | 'cushions' | 'stock'
 
 const TABS: TabId[] = ['boxes', 'bags', 'mailers', 'cushions', 'stock']
+const MATERIAL_PAGE_SIZES = [10, 20, 50]
+
+function useCatalogPaging<T extends { code: string }>(items: T[], highlightCode?: string | null) {
+  const paging = usePagedTable(items)
+  const setPage = paging.setPage
+  const pageSize = paging.pageSize
+  useEffect(() => {
+    if (!highlightCode) return
+    const index = items.findIndex((item) => item.code === highlightCode)
+    if (index < 0) return
+    setPage(Math.floor(index / pageSize) + 1)
+  }, [highlightCode, items, pageSize, setPage])
+  return paging
+}
+
+function MaterialPager({ vi, paging }: { vi: boolean; paging: PagedTable<unknown> }) {
+  return (
+    <Pagination
+      rangeStart={paging.rangeStart}
+      rangeEnd={paging.rangeEnd}
+      total={paging.total}
+      page={paging.page}
+      totalPages={paging.totalPages}
+      onPageChange={(page) => paging.setPage(page)}
+      pageSize={paging.pageSize}
+      pageSizes={MATERIAL_PAGE_SIZES}
+      onPageSizeChange={paging.setPageSize}
+      locale={vi ? 'vi' : 'en'}
+    />
+  )
+}
 
 const CUSHION_TYPES: CushionMaterialType[] = [
   'foam_corner',
@@ -729,6 +762,7 @@ function ReuseStockPanel({ vi, access }: { vi: boolean; access: Access }) {
     () => rows.filter((item) => item.reusable && item.kind !== 'mailer'),
     [rows],
   )
+  const paging = usePagedTable(reusableRows)
   // Ngăn "dùng nội bộ" không còn nhận thêm từ web; chỉ hiện khi còn tồn cũ (hoặc app mobile ghi vào).
   const hasInternal = reusableRows.some((item) => item.qtyInternal > 0)
   const columns = hasInternal ? 5 : 4
@@ -765,7 +799,8 @@ function ReuseStockPanel({ vi, access }: { vi: boolean; access: Access }) {
           {tx(vi, 'Tải lại', 'Reload')}
         </Button>
       </div>
-      <div className="overflow-auto rounded-lg border border-line bg-surface">
+      <div className="rounded-lg border border-line bg-surface">
+        <div className="overflow-auto">
         <Table className="w-full min-w-[720px] text-left text-sm">
           <TableHeader className="border-b border-line text-xs text-ink-muted">
             <TableRow>
@@ -793,7 +828,7 @@ function ReuseStockPanel({ vi, access }: { vi: boolean; access: Access }) {
                 </TableCell>
               </TableRow>
             ) : null}
-            {reusableRows.map((item) => (
+            {paging.pagedItems.map((item) => (
               <TableRow key={item.code} className="border-t border-line">
                 <TableCell className="px-3 py-2">
                   <div className="font-medium text-ink">
@@ -866,6 +901,8 @@ function ReuseStockPanel({ vi, access }: { vi: boolean; access: Access }) {
             ))}
           </TableBody>
         </Table>
+        </div>
+        {!loading ? <MaterialPager vi={vi} paging={paging} /> : null}
       </div>
 
       {dialog?.kind === 'edit' ? (
@@ -1007,9 +1044,11 @@ function MailersPanel({
     }
   }
 
-  const visible = rows.filter(
-    (item) => (!onlyLow || mailerStatus(item) !== 'in_stock') && matchesQuery(item, query),
+  const visible = useMemo(
+    () => rows.filter((item) => (!onlyLow || mailerStatus(item) !== 'in_stock') && matchesQuery(item, query)),
+    [rows, onlyLow, query],
   )
+  const paging = useCatalogPaging(visible, highlightCode)
 
   return (
     <section className="space-y-3">
@@ -1027,6 +1066,7 @@ function MailersPanel({
         vi={vi}
         loading={loading}
         empty={tx(vi, 'Chưa có túi niêm phong.', 'No mailers yet.')}
+        pager={<MaterialPager vi={vi} paging={paging} />}
         headers={[
           tx(vi, 'Mã / tên', 'Code / name'),
           tx(vi, 'Khổ trải (cm)', 'Flat size (cm)'),
@@ -1036,7 +1076,7 @@ function MailersPanel({
           '',
         ]}
       >
-        {visible.map((item) => {
+        {paging.pagedItems.map((item) => {
           const status = mailerStatus(item)
           return (
             <TableRow
@@ -1573,6 +1613,12 @@ function BoxesPanel({
     }
   }
 
+  const visible = useMemo(
+    () => rows.filter((item) => (!onlyLow || item.stockStatus !== 'in_stock') && matchesQuery(item, query)),
+    [rows, onlyLow, query],
+  )
+  const paging = useCatalogPaging(visible, highlightCode)
+
   return (
     <section className="space-y-3">
       <Banner error={error} notice={notice} />
@@ -1589,6 +1635,7 @@ function BoxesPanel({
         vi={vi}
         loading={loading}
         empty={tx(vi, 'Chưa có thùng.', 'No boxes yet.')}
+        pager={<MaterialPager vi={vi} paging={paging} />}
         headers={[
           tx(vi, 'Mã / tên', 'Code / name'),
           tx(vi, 'Lòng thùng (cm)', 'Inner size (cm)'),
@@ -1600,9 +1647,7 @@ function BoxesPanel({
           '',
         ]}
       >
-        {rows
-          .filter((item) => (!onlyLow || item.stockStatus !== 'in_stock') && matchesQuery(item, query))
-          .map((item) => (
+        {paging.pagedItems.map((item) => (
           <TableRow
             key={item.id}
             className={cn(
@@ -1765,6 +1810,17 @@ function BagsPanel({
     }
   }, [showInactive, warehouseId])
 
+  const visible = useMemo(
+    () =>
+      rows.filter(
+        (item) =>
+          (!onlyLow || computeStockStatus(item.quantityOnHand, item.reorderLevel) !== 'in_stock') &&
+          matchesQuery(item, query),
+      ),
+    [rows, onlyLow, query],
+  )
+  const paging = useCatalogPaging(visible, highlightCode)
+
   return (
     <section className="space-y-3">
       <Banner error={error} notice={notice} />
@@ -1781,6 +1837,7 @@ function BagsPanel({
         vi={vi}
         loading={loading}
         empty={tx(vi, 'Chưa có túi zip.', 'No zip bags yet.')}
+        pager={<MaterialPager vi={vi} paging={paging} />}
         headers={[
           tx(vi, 'Mã / tên', 'Code / name'),
           tx(vi, 'Khổ trải (cm)', 'Flat size (cm)'),
@@ -1790,13 +1847,7 @@ function BagsPanel({
           '',
         ]}
       >
-        {rows
-          .filter(
-            (item) =>
-              (!onlyLow || computeStockStatus(item.quantityOnHand, item.reorderLevel) !== 'in_stock') &&
-              matchesQuery(item, query),
-          )
-          .map((item) => {
+        {paging.pagedItems.map((item) => {
           const status = computeStockStatus(item.quantityOnHand, item.reorderLevel)
           return (
           <TableRow
@@ -1965,6 +2016,12 @@ function CushionsPanel({
     }
   }, [showInactive, warehouseId])
 
+  const visible = useMemo(
+    () => rows.filter((item) => (!onlyLow || item.stockStatus !== 'in_stock') && matchesQuery(item, query)),
+    [rows, onlyLow, query],
+  )
+  const paging = useCatalogPaging(visible, highlightCode)
+
   return (
     <section className="space-y-4">
       <Banner error={error} notice={notice} />
@@ -1981,6 +2038,7 @@ function CushionsPanel({
         vi={vi}
         loading={loading}
         empty={tx(vi, 'Chưa có vật liệu chống sốc.', 'No shock protection yet.')}
+        pager={<MaterialPager vi={vi} paging={paging} />}
         headers={[
           tx(vi, 'Mã / tên', 'Code / name'),
           tx(vi, 'Loại', 'Type'),
@@ -1990,9 +2048,7 @@ function CushionsPanel({
           '',
         ]}
       >
-        {rows
-          .filter((item) => (!onlyLow || item.stockStatus !== 'in_stock') && matchesQuery(item, query))
-          .map((item) => (
+        {paging.pagedItems.map((item) => (
           <TableRow
             key={item.id}
             className={cn(
@@ -2149,19 +2205,22 @@ function CatalogTable({
   headers,
   children,
   vi,
+  pager,
 }: {
   loading: boolean
   empty: string
   headers: string[]
   children: ReactNode
   vi: boolean
+  pager?: ReactNode
 }) {
   const childCount = useMemo(() => {
     return Array.isArray(children) ? children.length : children ? 1 : 0
   }, [children])
   return (
-    <div className="overflow-auto rounded-lg border border-line bg-surface">
+    <div className="rounded-lg border border-line bg-surface">
       {/* Chỉ cột tên được xuống dòng; số, kích thước, trạng thái, nút luôn nằm một dòng. */}
+      <div className="overflow-auto">
       <Table className="w-full min-w-[720px] text-left text-sm tabular-nums [&_td:not(:first-child)]:whitespace-nowrap">
         <TableHeader className="border-b border-line text-xs text-ink-muted">
           <TableRow>
@@ -2190,6 +2249,8 @@ function CatalogTable({
           {children}
         </TableBody>
       </Table>
+      </div>
+      {!loading ? pager : null}
     </div>
   )
 }

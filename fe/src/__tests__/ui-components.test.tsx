@@ -148,4 +148,23 @@ describe('Pagination', () => {
     fireEvent.click(screen.getByRole('button', { name: /Sau/ }))
     expect(onPageChange).toHaveBeenCalledWith(2)
   })
+
+  it('còn dữ liệu server thì Sau vẫn bấm được ở trang cuối, chữ đã tải không dấu +', () => {
+    const onPageChange = vi.fn()
+    render(
+      <Pagination
+        rangeStart={71}
+        rangeEnd={79}
+        total={79}
+        page={8}
+        totalPages={8}
+        hasMore
+        onPageChange={onPageChange}
+      />,
+    )
+    expect(screen.getByText('Hiển thị 71–79 / 79 đã tải')).toBeTruthy()
+    expect(screen.getByText('Trang 8/8')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /Tải thêm và sang trang sau/ }))
+    expect(onPageChange).toHaveBeenCalledWith(9)
+  })
 })
