@@ -1,4 +1,5 @@
 import { ApiError } from '@/lib/api/api-error';
+import { isId, readCount as int, readRecord, readText as str } from '@/lib/api/response';
 
 export type PickGroup = {
   id: string;
@@ -40,22 +41,7 @@ export type PickWrite = {
   };
 };
 
-export const isId = (id: unknown): id is string => typeof id === 'string' && /^[a-f0-9]{24}$/i.test(id);
-const str = (value: unknown) => typeof value === 'string' ? value.trim() : '';
-const int = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
 const norm = (code: string) => code.trim().toUpperCase();
-
-export function readRecord(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    throw new ApiError('Máy chủ trả dữ liệu lấy hàng không hợp lệ.', { status: 422 });
-  }
-  return value as Record<string, unknown>;
-}
-
-export function readList(value: unknown): unknown[] {
-  if (!Array.isArray(value)) throw new ApiError('Máy chủ trả danh sách lấy hàng không hợp lệ.', { status: 422 });
-  return value;
-}
 
 export function readGroup(value: unknown): PickGroup {
   const row = readRecord(value);
