@@ -81,6 +81,7 @@ export const WAREHOUSE_ERROR_CODES = {
   RESERVE_LIMIT: 'WH_RESERVE_LIMIT', // 409 — khu dự trữ của mã vượt 500
   RESERVE_NEEDS_PICK_LEVELS: 'WH_RESERVE_NEEDS_PICK_LEVELS', // 409 — phần dư vào dự trữ nhưng ô lấy hàng chưa có sức chứa / ngưỡng bổ sung
   RESERVE_NO_FREE_BIN: 'WH_RESERVE_NO_FREE_BIN', // 409 — khu dự trữ hết ô trống cho mã mới
+  RESERVE_SKU_HAS_BIN: 'WH_RESERVE_SKU_HAS_BIN', // 409 — mã đã có hàng ở 1 ô dự trữ khác (mỗi mã chỉ 1 ô dự trữ, 10/12/2026)
   NOTHING_TO_REPLENISH: 'WH_NOTHING_TO_REPLENISH', // 409 — bấm bổ sung nhưng ô đã đủ / dự trữ hết
   // 09/12/2026 — tạo kho theo Tỉnh/TP → Quận/Huyện, mã kho WH-{viết tắt}-{số}
   INVALID_LOCATION: 'WH_INVALID_LOCATION', // 400 — mã tỉnh/quận không có hoặc quận không thuộc tỉnh

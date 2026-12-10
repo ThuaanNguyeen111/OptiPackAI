@@ -804,6 +804,7 @@ export class WarehouseService {
     // AOFP-368 — ô đang có hàng của mã khác → chặn (1 ô 1 mã).
     await this.assertBinHoldsOnlySku(bin, master, dto.platform, dto.shop_id, dto.seller_sku);
     await this.assertNotInOtherBin(filter.warehouse_id, bin._id, master, dto.platform, dto.shop_id, dto.seller_sku, dto.confirm_other_bin === true);
+    await this.assertOneReserveBinPerSku(filter.warehouse_id, bin._id, { master_sku: master, platform: dto.platform, shop_id: dto.shop_id, seller_sku: dto.seller_sku });
 
     const initial = dto.initial_quantity ?? 0;
     // AOFP-328 — tồn ban đầu là cộng tồn: phải kèm ảnh phiếu như phiếu nhập.
@@ -1908,6 +1909,41 @@ export class WarehouseService {
     );
   }
 
+  /**
+   * 10/12/2026 — MỖI MÃ CHỈ 1 Ô DỰ TRỮ (Thuận chốt): mã đã có hàng ở 1 ô khu dự trữ thì không đưa vào ô dự trữ
+   * thứ 2 (gán, nhập phiếu, chuyển ô, sửa gán). Mọi ô lấy hàng của mã đều bổ sung từ đúng ô dự trữ đó, nên
+   * giới hạn 500 của ô dự trữ cũng là giới hạn 500 của mã. VD QUAN-01-DEN-M đang có 300 ở KD-1-1 → nhập vào
+   * KD-1-2 bị 409 WH_RESERVE_SKU_HAS_BIN (kèm ô KD-1-1). `excludeAssignmentId`: dòng tồn đang được dời đi hết.
+   */
+  private async assertOneReserveBinPerSku(
+    warehouseId: Types.ObjectId,
+    destBinId: Types.ObjectId,
+    sku: { master_sku?: string | null; platform: MarketplacePlatform; shop_id: string; seller_sku: string },
+    excludeAssignmentId?: Types.ObjectId,
+  ): Promise<void> {
+    const reserve = await this.reserveBinIds(warehouseId);
+    if (!reserve.has(destBinId.toString())) return;
+    const others = [...reserve].filter((id) => id !== destBinId.toString()).map((id) => new Types.ObjectId(id));
+    if (others.length === 0) return;
+    const held = await this.assignmentModel
+      .findOne({
+        warehouse_id: warehouseId,
+        bin_location_id: { $in: others },
+        quantity_on_hand: { $gt: 0 },
+        ...(excludeAssignmentId ? { _id: { $ne: excludeAssignmentId } } : {}),
+        ...stockFilterFor(sku.master_sku ?? undefined, sku.platform, sku.shop_id, sku.seller_sku),
+      });
+    if (!held) return;
+    const code = (await this.binCodesByIds([held.bin_location_id])).get(held.bin_location_id.toString()) ?? '?';
+    const name = sku.master_sku ?? sku.seller_sku;
+    throw new AppException(
+      WAREHOUSE_ERROR_CODES.RESERVE_SKU_HAS_BIN,
+      `Mã "${name}" đã có ${String(held.quantity_on_hand)} ở ô dự trữ "${code}" — mỗi mã chỉ 1 ô dự trữ, hãy cất vào ô "${code}".`,
+      HttpStatus.CONFLICT,
+      { sku: name, reserveBinCode: code, quantity: held.quantity_on_hand },
+    );
+  }
+
   private async reserveBinIds(warehouseId: Types.ObjectId): Promise<Set<string>> {
     const zones = await this.zoneModel.find({ warehouse_id: warehouseId, zone_type: 'reserve', ...ACTIVE_ONLY }).select('_id').lean();
     if (zones.length === 0) return new Set();
@@ -2237,6 +2273,7 @@ export class WarehouseService {
    * (2) khu dự trữ chỉ nhận tới RESERVE_MAX_PER_SKU cho mã (trừ số mã đang có ở khu dự trữ); phần vượt
    *     nằm trong `shortfall` và ghi riêng ở `reserveCapped`. VD ô lấy hàng trống 9, ô dự trữ trống 2.000,
    *     khu dự trữ chưa có mã này, nhập 600 → 9 vào ô lấy hàng, 500 vào ô dự trữ, shortfall 91, reserveCapped 91.
+   * (3) mỗi mã chỉ 1 ô dự trữ (Thuận chốt 10/12): chỉ gợi ý ô dự trữ mã đang có, hoặc 1 ô dự trữ trống.
    */
   async suggestPutaway(
     warehouseId: string,
@@ -2295,6 +2332,13 @@ export class WarehouseService {
       });
     }
     candidates.sort((a, b) => a.zoneRank - b.zoneRank || a.rank - b.rank || a.seq - b.seq || a.binCode.localeCompare(b.binCode));
+    // 10/12/2026 — mỗi mã chỉ 1 ô dự trữ: mã đã có hàng ở ô dự trữ nào thì chỉ gợi ý ô đó (đầy thì không gợi ý ô dự trữ khác);
+    // chưa có thì chỉ gợi ý 1 ô dự trữ trống đầu tiên.
+    const heldReserveBin = rows.find(
+      (r) => reserve.has(r.bin_location_id.toString()) && r.quantity_on_hand > 0 && this.isSameStockSku(r, master, q.platform, q.shop_id, q.seller_sku),
+    )?.bin_location_id.toString();
+    const reserveChoice = heldReserveBin ?? candidates.find((c) => c.inReserve)?.binLocationId;
+    const usable = candidates.filter((c) => !c.inReserve || c.binLocationId === reserveChoice);
 
     // Mã này đang có bao nhiêu ở khu dự trữ → khu dự trữ còn nhận thêm tối đa RESERVE_MAX_PER_SKU − số đó.
     const reserveHeld = rows
@@ -2305,7 +2349,7 @@ export class WarehouseService {
 
     let remaining = q.quantity;
     const allocations: PutawayAllocation[] = [];
-    for (const c of candidates) {
+    for (const c of usable) {
       if (remaining <= 0) break;
       const fits = c.freeCapacity === null ? remaining : Math.min(remaining, c.freeCapacity);
       const take = c.inReserve ? Math.min(fits, reserveRoom) : fits;
@@ -2477,6 +2521,8 @@ export class WarehouseService {
     if (dest.is_active === false) {
       throw new AppException(WAREHOUSE_ERROR_CODES.BIN_INACTIVE, `Ô "${dest.bin_code}" đã bị vô hiệu hóa.`, HttpStatus.CONFLICT, { binId: dto.to_bin_location_id });
     }
+    // 10/12/2026 — mỗi mã chỉ 1 ô dự trữ; chuyển HẾT từ ô dự trữ cũ sang ô dự trữ mới thì được.
+    await this.assertOneReserveBinPerSku(source.warehouse_id, dest._id, source, dto.quantity >= source.quantity_on_hand ? source._id : undefined);
     // AOFP-368 — ô đích phải trống hoặc đang chứa đúng mã này; giày/dép/túi không vượt sức chứa.
     await this.assertBinHoldsOnlySku(dest, source.master_sku, source.platform, source.shop_id, source.seller_sku);
     await this.assertBinCapacity(dest, dto.quantity, dto.force === true, [source.master_sku]);
@@ -2580,6 +2626,8 @@ export class WarehouseService {
     if (dest.is_active === false) {
       throw new AppException(WAREHOUSE_ERROR_CODES.BIN_INACTIVE, `Ô "${dest.bin_code}" đã bị vô hiệu hóa.`, HttpStatus.CONFLICT, { binId: dto.to_bin_location_id });
     }
+    // 10/12/2026 — mỗi mã chỉ 1 ô dự trữ (dòng tồn đang dời đi không tính).
+    await this.assertOneReserveBinPerSku(source.warehouse_id, dest._id, source, source._id);
     // AOFP-368 — dời dòng (đã hết hàng) sang ô đang chứa mã khác cũng bị chặn.
     await this.assertBinHoldsOnlySku(dest, source.master_sku, source.platform, source.shop_id, source.seller_sku);
     // Cùng khoá định danh với transferStock (master_sku nếu đã nối, ngược lại SKU sàn).
@@ -2908,6 +2956,24 @@ export class WarehouseService {
     // 1b. 09/12/2026 — luật dự trữ: dòng vào ô lấy hàng vượt sức chứa → đổ đầy ô, phần dư sang ô dự trữ của đúng mã.
     // Nhân viên muốn xếp vượt ô lấy hàng (hàng mềm, tối đa +30%) thì gửi force=true như cũ, không chia.
     if (dto.force !== true) await this.splitOverflowToReserve(warehouse._id, perAssignment);
+    // 10/12/2026 — mỗi mã chỉ 1 ô dự trữ: 2 dòng của phiếu vào 2 ô dự trữ khác nhau, hoặc vào ô dự trữ khác ô mã đang có.
+    const reserveOfSku = new Map<string, string>();
+    const reserveBins = await this.reserveBinIds(warehouse._id);
+    for (const { doc } of perAssignment.values()) {
+      if (!reserveBins.has(doc.bin_location_id.toString())) continue;
+      await this.assertOneReserveBinPerSku(warehouse._id, doc.bin_location_id, doc);
+      const key = doc.master_sku ?? `${doc.platform}|${doc.shop_id}|${doc.seller_sku}`;
+      const prev = reserveOfSku.get(key);
+      if (prev && prev !== doc.bin_location_id.toString()) {
+        throw new AppException(
+          WAREHOUSE_ERROR_CODES.RESERVE_SKU_HAS_BIN,
+          `Mã "${doc.master_sku ?? doc.seller_sku}" có 2 dòng vào 2 ô dự trữ khác nhau — mỗi mã chỉ 1 ô dự trữ, gộp về một ô.`,
+          HttpStatus.CONFLICT,
+          { sku: doc.master_sku ?? doc.seller_sku },
+        );
+      }
+      reserveOfSku.set(key, doc.bin_location_id.toString());
+    }
 
     // 2. Ô đã tắt → chặn (AOFP-328); sức chứa theo ô (cộng mọi dòng cùng ô).
     const perBin = new Map<string, number>();
