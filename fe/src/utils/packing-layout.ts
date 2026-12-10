@@ -177,7 +177,7 @@ export function actionNote(kind: PackStepKind, vi: boolean): string | null {
         ? 'Ép bớt không khí, bóc lớp giấy bảo vệ keo, gập nắp dán kín. Không cần băng keo.'
         : 'Press out the air, peel the adhesive strip and seal the flap. No tape needed.'
     case 'label':
-      return vi ? 'Dán tem vận đơn lên mặt phẳng lớn của túi.' : 'Apply the shipping label on the large flat side.'
+      return vi ? 'In tem mã nhóm, dán lên mặt phẳng lớn của túi.' : 'Print the group label and stick it on the large flat side.'
     default:
       return null
   }
@@ -244,7 +244,7 @@ export function stepLabel(kind: PackStepKind, vi: boolean, mailer = false): stri
     case 'seal':
       return vi ? 'Ép bớt khí, dán nắp' : 'Press out air and seal'
     case 'label':
-      return vi ? 'Dán tem vận đơn' : 'Apply the shipping label'
+      return vi ? 'Dán tem mã nhóm' : 'Apply the group label'
   }
 }
 

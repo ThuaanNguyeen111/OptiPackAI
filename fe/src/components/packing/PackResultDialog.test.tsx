@@ -19,7 +19,7 @@ const row = (parcelNo: number, status: string) => ({
 })
 
 describe('PackResultDialog', () => {
-  it('nêu từng kiện, chỉ ra kiện thiếu ảnh, bỏ kiện đã hủy; in tem mã nhóm rồi mới Xong sang Đã đóng gói', async () => {
+  it('nêu từng kiện, chỉ ra kiện thiếu ảnh, bỏ kiện đã hủy; in lại tem từng kiện; Xong sang Đã đóng gói', async () => {
     shippingApi.openShippingDocument.mockResolvedValue(undefined)
     const result = buildPackResult(group, { parcels: [row(1, 'sealed'), row(2, 'voided')] } as unknown as PackingPlan)
     const onClose = vi.fn()
@@ -32,10 +32,6 @@ describe('PackResultDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'In lại tem kiện 1' }))
     await act(async () => {})
     expect(shippingApi.openShippingDocument).toHaveBeenLastCalledWith('/documents/group-label/g1?parcel=1')
-    expect(screen.queryByRole('button', { name: /Xong/ })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'In tem mã nhóm (1 kiện)' }))
-    await act(async () => {})
-    expect(shippingApi.openShippingDocument).toHaveBeenLastCalledWith('/documents/group-label/g1')
     fireEvent.click(screen.getByRole('button', { name: 'Xong, sang Đã đóng gói' }))
     expect(onClose).toHaveBeenCalledTimes(1)
     fireEvent.click(screen.getByRole('button', { name: 'Đóng gói đơn tiếp' }))
