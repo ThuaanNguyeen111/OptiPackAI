@@ -354,8 +354,8 @@ export class OrderGroupRegroupService {
     ]);
     await this.core.reconcileReservation(groupId); // nhu cầu nhóm gốc giảm → trả bớt giữ chỗ
     const created = await this.core.loadGroupOrThrow(newGroupId.toString());
-    // Gán nhân viên kho + giữ chỗ + chuyển picking như mọi nhóm mới.
-    const newGroup = await this.core.startPickingPhase(created);
+    // Gán nhân viên kho + giữ chỗ như mọi nhóm mới (chờ bấm «Bắt đầu lấy hàng»).
+    const newGroup = await this.core.prepareForPicking(created);
     return { sourceGroup: await this.core.loadGroupOrThrow(groupId), newGroup };
   }
 

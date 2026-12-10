@@ -116,6 +116,11 @@ export const picking = {
     }
     await api.post(`${groupPath(group.id)}/assign`, current?.role === UserRole.WAREHOUSE_STAFF ? { staff_id: owner } : {});
   },
+  // AOFP-520 — nhóm mới chờ xác nhận mới sang "picking" và quét được.
+  start: async (owner: string, group: PickDetail['group']) => {
+    assertOwner(owner);
+    await api.post(`${groupPath(group.id)}/fulfillment/start-pick`, { expected_version: group.version });
+  },
   finish: async (owner: string, detail: PickDetail) => {
     assertOwner(owner);
     const fresh = await fetchGroup(detail.group.id);

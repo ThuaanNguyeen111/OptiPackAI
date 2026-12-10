@@ -264,7 +264,7 @@ export class OrderGroupsService {
     private readonly packingPlanModel: Model<PackingPlanDocument>,
     private readonly notificationsService: NotificationsService,
     // BỔ SUNG (20/09/2026, đảo luồng theo yêu cầu Thuận) — cần gọi
-    // autoAssign() NGAY LÚC TẠO GROUP (xem startPickingPhase() bên
+    // autoAssign() NGAY LÚC TẠO GROUP (xem prepareForPicking() bên
     // dưới). Không có circular dependency: StaffAssignmentService chỉ
     // phụ thuộc trực tiếp 2 Mongoose model, KHÔNG phụ thuộc ngược lại
     // OrderGroupsService — đã kiểm tra trước khi thêm dòng này.
@@ -369,7 +369,7 @@ export class OrderGroupsService {
       // tương ứng (trường hợp đơn được sync TRƯỚC KHI module này tồn
       // tại) — tạo group mới nhưng TÁI SỬ DỤNG đúng _id đã có sẵn trên
       // order, không sinh id mới, không cần ghi lại field trên Order.
-      return this.startPickingPhase(
+      return this.prepareForPicking(
         await this.orderGroupModel.create({
           ...expressGroupFields(order),
           _id: order.consolidated_group_id,
@@ -410,7 +410,7 @@ export class OrderGroupsService {
       ),
     });
     // AOFP-330 — chỉ gán khi đơn còn chưa có nhóm. Lượt khác vừa gán → bỏ nhóm vừa tạo (chưa ai
-    // dùng, còn awaiting_packaging) rồi dùng nhóm của lượt kia; không để lại nhóm rỗng đang picking.
+    // dùng) rồi dùng nhóm của lượt kia; không để lại nhóm rỗng.
     const assigned = await this.orderModel.updateOne(
       { _id: order._id, consolidated_group_id: null },
       { $set: { consolidated_group_id: newGroup._id } },
@@ -421,27 +421,22 @@ export class OrderGroupsService {
       if (!fresh?.consolidated_group_id) throw new Error(`Đơn ${String(order._id)} không còn để gán nhóm.`);
       return this.resolveGroupForOrder(fresh);
     }
-    return this.startPickingPhase(newGroup);
+    return this.prepareForPicking(newGroup);
   }
 
 
   /**
-   * BỔ SUNG (20/09/2026, đảo luồng theo yêu cầu Thuận) — NGAY SAU KHI
-   * group vừa được tạo (còn ở AWAITING_PACKAGING, giá trị default của
-   * schema), gán NGAY 1 Warehouse Staft rảnh nhất + chuyển sang PICKING
-   * — không còn chờ Packaging Staff Approve mới gán như thiết kế cũ.
+   * Ngay sau khi tạo nhóm: gán 1 Warehouse Staff rảnh nhất + giữ chỗ tồn. Nhóm ĐỂ NGUYÊN
+   * `awaiting_packaging` — AOFP-520: nhân viên bấm «Bắt đầu lấy hàng» (POST
+   * .../fulfillment/start-pick) mới sang `picking`, không còn tự chuyển lúc tạo.
    *
-   * best-effort NGOÀI mọi transaction (giống tinh thần auto-assign cũ
-   * ở packaging.service.ts trước khi dời sang đây) — nếu auto-assign
-   * lỗi (VD chưa có Warehouse Staff nào active), group VẪN được tạo
-   * thành công, chỉ log cảnh báo — Admin gán tay sau qua POST .../assign.
-   * KHÔNG để lỗi auto-assign chặn đứng cả luồng đồng bộ đơn hàng.
+   * Best-effort, ngoài mọi transaction: gán người lỗi (VD chưa có Warehouse Staff active)
+   * thì nhóm VẪN được tạo, chỉ log — Admin gán tay qua POST .../assign hoặc cron gán lại.
    */
-  async startPickingPhase(
+  async prepareForPicking(
     group: OrderGroupDocument,
   ): Promise<OrderGroupDocument> {
     try {
-      // (09/10/2026) Chạy lại từ cron cứu nhóm kẹt: giữ người đã được gán.
       if (!group.assigned_staff_id) await this.staffAssignmentService.autoAssign(group._id.toString());
     } catch (error) {
       this.logger.warn(
@@ -453,42 +448,24 @@ export class OrderGroupsService {
     // K5 — giữ chỗ tồn NGAY khi tạo nhóm đơn; thiếu thì gắn cờ từ đầu. Best-effort:
     // lỗi giữ chỗ KHÔNG được chặn luồng đồng bộ đơn hàng.
     await this.reconcileReservation(group._id.toString());
-
-    try {
-      return await this.transitionFulfillmentStatus(
-        group._id.toString(),
-        GroupFulfillmentStatus.PICKING,
-        group.__v,
-      );
-    } catch (error) {
-      // Cực hiếm khi xảy ra (group vừa tạo, __v chắc chắn đúng) — vẫn
-      // phòng thủ, không để lỗi transition làm mất group vừa tạo, trả
-      // lại đúng bản group hiện có (dù còn AWAITING_PACKAGING) thay vì
-      // throw làm hỏng cả luồng sync đơn hàng đang gọi hàm này.
-      this.logger.error(
-        `Chuyển group ${group._id.toString()} sang PICKING thất bại ngay sau khi tạo — group vẫn ở AWAITING_PACKAGING, cần xử lý tay.`,
-        error,
-      );
-      return group;
-    }
+    return (await this.orderGroupModel.findById(group._id)) ?? group;
   }
 
   /**
-   * (09/10/2026) Lưới an toàn cho nhóm kẹt `awaiting_packaging`: luồng hiện hành
-   * chuyển nhóm sang `picking` NGAY khi tạo; nếu bước đó lỗi, nhóm nằm im vì
-   * không có API nào đưa đi tiếp. Cron backfill gọi hàm này — nhóm còn đơn hợp
-   * lệ thì chạy lại `startPickingPhase`, hủy hết thì đi đường hủy tự động.
-   * Trả số nhóm đã đưa sang `picking`.
+   * Lưới an toàn cho nhóm `awaiting_packaging` chưa có người lấy (gán lúc tạo bị lỗi): cron
+   * backfill gọi hàm này — nhóm còn đơn hợp lệ thì gán lại người, hủy hết thì đi đường hủy
+   * tự động. Trả số nhóm đã gán được người.
    */
-  async resumeStuckAwaitingGroups(olderThanMs = 5 * 60 * 1000, limit = 50): Promise<number> {
+  async assignUnassignedAwaitingGroups(olderThanMs = 5 * 60 * 1000, limit = 50): Promise<number> {
     const stuck = await this.orderGroupModel
       .find({
         fulfillment_status: GroupFulfillmentStatus.AWAITING_PACKAGING,
+        assigned_staff_id: null,
         updated_at: { $lt: new Date(Date.now() - olderThanMs) },
       })
       .sort({ updated_at: 1 })
       .limit(limit);
-    let resumed = 0;
+    let assigned = 0;
     for (const group of stuck) {
       const id = group._id.toString();
       try {
@@ -500,13 +477,13 @@ export class OrderGroupsService {
           await this.cancelIfAllOrdersUnfulfillable(id);
           continue;
         }
-        const after = await this.startPickingPhase(group);
-        if (after.fulfillment_status === GroupFulfillmentStatus.PICKING) resumed += 1;
+        const after = await this.prepareForPicking(group);
+        if (after.assigned_staff_id) assigned += 1;
       } catch (error) {
-        this.logger.error(`Cứu nhóm kẹt awaiting_packaging ${id} thất bại.`, error);
+        this.logger.error(`Gán người cho nhóm chờ lấy ${id} thất bại.`, error);
       }
     }
-    return resumed;
+    return assigned;
   }
 
   /**

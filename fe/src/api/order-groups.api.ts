@@ -653,6 +653,17 @@ export async function decidePartialOrderGroup(
   )
 }
 
+/** AOFP-520 — nhân viên xác nhận «Bắt đầu lấy hàng»: chờ xử lý → đang lấy hàng (từ đó mới quét được). */
+export async function startPickingOrderGroup(id: string, expectedVersion: number): Promise<OrderGroup> {
+  return requireOrderGroup(
+    await apiRequest<unknown>(`/order-groups/${encodeURIComponent(id)}/fulfillment/start-pick`, {
+      method: 'POST',
+      body: { expected_version: expectedVersion },
+      auth: true,
+    }),
+  )
+}
+
 /** Nhân viên lấy hàng xử lý sự cố thiếu hàng: nhóm về lại "đang lấy hàng" để lấy bổ sung (mỗi lần quét bổ sung trừ thêm tồn kho). */
 export async function resumeMissingOrderGroup(id: string, expectedVersion: number): Promise<OrderGroup> {
   return requireOrderGroup(
