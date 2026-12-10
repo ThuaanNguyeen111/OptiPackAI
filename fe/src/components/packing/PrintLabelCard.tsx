@@ -8,19 +8,16 @@ import { SHIPMENT_STATUS_LABELS, type Shipment } from '../../types/shipments'
 import { Button } from '../ui/Button'
 
 /**
- * Nhóm đã đóng gói (AOFP-518). Tem mã nhóm in lúc niêm phong từng kiện (phiên đóng gói); ở đây chỉ báo
- * đang chờ Điều phối + in lại tem. Có vận đơn rồi thì hiện trạng thái + in lại nhãn.
+ * AOFP-518 — nhóm đã có vận đơn: báo đã chuyển sang Vận chuyển + in lại nhãn. Nhóm mới đóng xong (chưa có
+ * vận đơn) không có ô riêng: tem mã nhóm in ở bước niêm phong, in lại bằng `GroupLabelReprint` cạnh từng kiện.
  */
 export function PrintLabelCard({
   groupId,
   vi,
-  ready,
   carrierLabel = false,
 }: {
   groupId: string
   vi: boolean
-  /** Đã có vận đơn (nhóm ở trạng thái shipped). */
-  ready: boolean
   /** Nút nhãn gốc của hãng (chỉ Admin). */
   carrierLabel?: boolean
 }) {
@@ -29,7 +26,6 @@ export function PrintLabelCard({
   const [shipment, setShipment] = useState<Shipment | null>(null)
 
   useEffect(() => {
-    if (!ready) return
     let cancelled = false
     getShipmentByGroup(groupId)
       .then((row) => {
@@ -39,13 +35,13 @@ export function PrintLabelCard({
     return () => {
       cancelled = true
     }
-  }, [groupId, ready])
+  }, [groupId])
 
-  async function open(path: string): Promise<void> {
+  async function printShippingLabel(): Promise<void> {
     setBusy(true)
     setProblem(null)
     try {
-      await openShippingDocument(path)
+      await openShippingDocument(`/documents/shipping-label/${encodeURIComponent(groupId)}`)
     } catch (err: unknown) {
       setProblem(formatApiError(err))
     } finally {
@@ -72,49 +68,30 @@ export function PrintLabelCard({
     }
   }
 
-  const id = encodeURIComponent(groupId)
-
   return (
     <div className="rounded-lg border border-line bg-surface p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-sm font-semibold text-ink">
-            {ready ? (vi ? 'Nhãn vận đơn' : 'Shipping label') : vi ? 'Chờ điều phối tạo vận đơn' : 'Waiting for the shipping coordinator'}
-          </p>
+          <p className="text-sm font-semibold text-ink">{vi ? 'Nhãn vận đơn' : 'Shipping label'}</p>
           <p className="text-xs text-ink-muted">
-            {ready
-              ? vi
-                ? 'Mã vận đơn có trên mã vạch và QR của từng nhãn kiện.'
-                : 'Find the tracking code on the barcode and QR of each parcel label.'
-              : vi
-                ? 'Kiện đã dán tem mã nhóm ở khu chờ giao. Điều phối quét tem ở trang Vận chuyển để chọn hãng và in nhãn.'
-                : 'Parcels carry the group label at the handover area. The coordinator scans it to pick a carrier and print labels.'}
+            {vi
+              ? 'Mã vận đơn có trên mã vạch và QR của từng nhãn kiện.'
+              : 'Find the tracking code on the barcode and QR of each parcel label.'}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {ready && carrierLabel ? (
+          {carrierLabel ? (
             <Button variant="secondary" disabled={busy} onClick={() => void printCarrier()}>
               {vi ? 'Nhãn hãng' : 'Carrier label'}
             </Button>
           ) : null}
-          {ready ? (
-            <Button
-              variant="secondary"
-              icon={<Printer />}
-              loading={busy}
-              onClick={() => void open(`/documents/shipping-label/${id}`)}
-            >
-              {vi ? 'In lại vận đơn' : 'Reprint label'}
-            </Button>
-          ) : (
-            <Button variant="secondary" size="sm" icon={<Tag />} loading={busy} onClick={() => void open(groupLabelPath(groupId))}>
-              {vi ? 'In lại tem mã nhóm' : 'Reprint group label'}
-            </Button>
-          )}
+          <Button variant="secondary" icon={<Printer />} loading={busy} onClick={() => void printShippingLabel()}>
+            {vi ? 'In lại vận đơn' : 'Reprint label'}
+          </Button>
         </div>
       </div>
 
-      {ready && shipment ? (
+      {shipment ? (
         <div className="mt-3 rounded-md bg-success-soft px-3 py-2 text-sm text-success">
           <p className="font-semibold">{vi ? 'Đã chuyển sang Vận chuyển' : 'Handed to shipping'}</p>
           <p className="text-xs">
@@ -138,5 +115,43 @@ export function PrintLabelCard({
         </p>
       ) : null}
     </div>
+  )
+}
+
+/** Nút nhỏ in lại tem mã nhóm của một kiện (tem mất/rách khi nhóm còn chờ Điều phối tạo vận đơn). */
+export function GroupLabelReprint({ groupId, parcelNo, vi }: { groupId: string; parcelNo: number; vi: boolean }) {
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
+
+  async function print(): Promise<void> {
+    setBusy(true)
+    setProblem(null)
+    try {
+      await openShippingDocument(groupLabelPath(groupId, parcelNo))
+    } catch (err: unknown) {
+      setProblem(formatApiError(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <>
+      <Button
+        size="sm"
+        variant="link"
+        icon={<Tag aria-hidden />}
+        loading={busy}
+        aria-label={vi ? `In lại tem mã nhóm kiện ${String(parcelNo)}` : `Reprint group label for parcel ${String(parcelNo)}`}
+        onClick={() => void print()}
+      >
+        {vi ? 'In lại tem' : 'Reprint label'}
+      </Button>
+      {problem ? (
+        <span role="alert" className="block text-xs font-medium text-warning">
+          {problem}
+        </span>
+      ) : null}
+    </>
   )
 }

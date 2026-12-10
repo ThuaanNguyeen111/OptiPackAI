@@ -105,7 +105,7 @@ import {
 import { QueuePaginationBar } from '../ui/QueuePaginationBar'
 import { selectParcel } from '../../utils/packing-layout'
 import { PackingSessionPanel } from './PackingSessionPanel'
-import { PrintLabelCard } from './PrintLabelCard'
+import { GroupLabelReprint, PrintLabelCard } from './PrintLabelCard'
 import { PackResultDialog } from './PackResultDialog'
 import { ResultDialog, type ResultTone } from '../ui/ResultDialog'
 import { buildPackResult, type PackResult } from '../../lib/pack-result'
@@ -1897,15 +1897,9 @@ export function PackagingWorkbench() {
                 </div>
               ) : null}
 
-              {(group.fulfillmentStatus === 'packed' || group.fulfillmentStatus === 'shipped') &&
-              canPrintLabel ? (
-                <PrintLabelCard
-                  key={group.id}
-                  groupId={group.id}
-                  vi={vi}
-                  ready={group.fulfillmentStatus === 'shipped'}
-                  carrierLabel={session?.role === UserRole.ADMIN}
-                />
+              {/* AOFP-518 — chỉ khi đã có vận đơn; nhóm chờ vận đơn in lại tem ngay ở dòng "Mã vận đơn" của từng kiện. */}
+              {group.fulfillmentStatus === 'shipped' && canPrintLabel ? (
+                <PrintLabelCard key={group.id} groupId={group.id} vi={vi} carrierLabel={session?.role === UserRole.ADMIN} />
               ) : null}
 
               {tab === 'awaiting_packaging' ? (
@@ -2256,7 +2250,8 @@ export function PackagingWorkbench() {
                                 {!sessionListsItems ? (
                                   <div className="mt-2 space-y-1">
                                     {canAssign ? (
-                                      <p className="text-xs text-ink-muted">
+                                      <p className="flex flex-wrap items-center gap-x-2 text-xs text-ink-muted">
+                                        <span>
                                         {vi ? 'Mã vận đơn' : 'Tracking code'} ·{' '}
                                         {labels?.codes?.parcels.find((row) => row.parcelNo === parcel.parcelNo)?.trackingCode ??
                                           labels?.codes?.trackingCode ??
@@ -2265,6 +2260,10 @@ export function PackagingWorkbench() {
                                             : labelGroupId && !labels
                                               ? (vi ? 'Đang tải mã' : 'Loading code')
                                               : (vi ? 'Chờ tạo vận đơn' : 'Waiting for shipment'))}
+                                        </span>
+                                        {group?.fulfillmentStatus === 'packed' ? (
+                                          <GroupLabelReprint groupId={group.id} parcelNo={parcel.parcelNo} vi={vi} />
+                                        ) : null}
                                       </p>
                                     ) : null}
                                     <ParcelItemChecklist blocks={groupParcelItems(parcel, plan.orders, platformOf)} vi={vi} showScanProgress={false} />
