@@ -2,7 +2,10 @@ import * as React from 'react'
 import * as TabsPrimitive from '@radix-ui/react-tabs'
 import { cn } from '../../lib/cn'
 
-/** B14 — `line` (gạch chân) cho tab trang; `segmented` cho bộ lọc nhỏ. Tab luôn hiện đủ, hết chỗ thì xuống dòng (không cuộn ngang). */
+/**
+ * B14 — `line` (gạch chân) cho tab trang; `segmented` cho bộ lọc nhỏ. Màn rộng: tab luôn hiện đủ, hết chỗ thì xuống dòng.
+ * Màn điện thoại (< 640px): một hàng vuốt ngang — xuống dòng ở đó chiếm nửa màn hình (AOFP-512).
+ */
 type TabsVariant = 'line' | 'segmented'
 
 function Tabs({ className, ...props }: React.ComponentProps<typeof TabsPrimitive.Root>) {
@@ -20,6 +23,7 @@ function TabsList({
       data-variant={variant}
       className={cn(
         'group/tabs flex max-w-full shrink-0 flex-wrap items-center text-ink-muted',
+        'max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:overflow-y-hidden max-sm:[scrollbar-width:none]',
         variant === 'line' ? 'gap-4 border-b border-frame' : 'w-fit gap-1 rounded-lg border border-frame bg-surface p-1',
         className,
       )}

@@ -48,6 +48,9 @@ export function isEmbedMode(): boolean {
   return typeof window !== 'undefined' && sessionStorage.getItem(EMBED_FLAG) === '1'
 }
 
+// Trong app: CSS ẩn phần khung web trùng với khung của app (xem styles/stages.css).
+if (isEmbedMode()) document.documentElement.classList.add('in-app')
+
 /** Địa chỉ API do app truyền vào (trong WebView `localhost` là chính điện thoại, không phải máy dev). */
 export function embedApiBase(): string | null {
   if (typeof window === 'undefined') return null

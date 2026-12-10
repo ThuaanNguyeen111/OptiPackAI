@@ -744,3 +744,17 @@ li:has(> .pack-queue-item[aria-current='true']) + li > .pack-queue-item::before 
 }
 
 /* Bấm chuột không để lại viền đen; bàn phím vẫn có viền teal. */
+
+/* Web mở trong app (embed-session.ts): bỏ vệt sáng khi chạm và cuộn giãn ở mép — app đã có thanh tab riêng. */
+html.in-app {
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+
+/* Màn cảm ứng: vuốt dọc trên khung 3D là cuộn trang (OrbitControls đặt touch-action: none nên ngón tay bị
+   "kẹt" trong khung). Vuốt ngang vẫn xoay mô hình; phóng to dùng nút + trong khung. */
+@media (pointer: coarse) {
+  canvas {
+    touch-action: pan-y !important;
+  }
+}

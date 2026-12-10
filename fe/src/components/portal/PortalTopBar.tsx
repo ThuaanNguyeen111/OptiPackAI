@@ -11,6 +11,7 @@ import {
   Zap,
 } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
+import { isEmbedMode } from '../../lib/embed-session'
 import { useAuth } from '../../context/use-auth'
 import { AccountMenu } from '../layout/AccountMenu'
 import { usePortal } from '../../context/use-portal'
@@ -89,7 +90,9 @@ export function PortalTopBar({ breadcrumbs, warehouseControl }: PortalTopBarProp
 
   // Chuông API cho mọi role đã login (Owner/staff nhận BE mới).
   // Không đụng luồng Admin OAuth / marketplace connect.
-  const notifEnabled = Boolean(session)
+  // Trong app: chuông, menu, tài khoản là của app — không tải thông báo lần nữa.
+  const embedded = isEmbedMode()
+  const notifEnabled = Boolean(session) && !embedded
   const {
     items,
     unreadCount,
@@ -146,6 +149,13 @@ export function PortalTopBar({ breadcrumbs, warehouseControl }: PortalTopBarProp
       : vi
         ? 'SLA · duyệt đóng gói · cảnh báo kho'
         : 'SLA · packing approval · warehouse alerts'
+
+  // Trong app chỉ còn ô chọn kho (nếu trang có); tên trang là tiêu đề của chính trang.
+  if (embedded) {
+    return warehouseControl ? (
+      <div className="shrink-0 border-b border-frame bg-topbar px-3 py-2">{warehouseControl}</div>
+    ) : null
+  }
 
   return (
     <header className="relative flex h-14 shrink-0 items-center gap-3 border-b border-frame bg-topbar portal-gutter">

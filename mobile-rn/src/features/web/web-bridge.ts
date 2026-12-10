@@ -14,7 +14,8 @@ export function embedUrl(webBase: string, path: string, token: string, role: Use
 export type BridgeMessage =
   | { type: 'optipack:token-request'; stale: string | null }
   | { type: 'optipack:document'; path: string }
-  | { type: 'optipack:logout' };
+  | { type: 'optipack:logout' }
+  | { type: 'optipack:route'; path: string };
 
 /** Tin nhắn từ trang web; không đúng khuôn thì bỏ qua (null). */
 export function parseBridgeMessage(raw: string): BridgeMessage | null {
@@ -34,6 +35,8 @@ export function parseBridgeMessage(raw: string): BridgeMessage | null {
       return typeof msg.path === 'string' && /^\/[^/]/.test(msg.path) ? { type: msg.type, path: msg.path } : null;
     case 'optipack:logout':
       return { type: msg.type };
+    case 'optipack:route':
+      return typeof msg.path === 'string' && msg.path.startsWith('/') ? { type: msg.type, path: msg.path } : null;
     default:
       return null;
   }
