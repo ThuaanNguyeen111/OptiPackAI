@@ -214,6 +214,12 @@ BE: `API_LIST.md` mục 38 (màn web ở `FE_UPDATE_CHECKLIST.md` mục 31). Đ�
 - **Nhập thêm chỉ còn Admin** (đã chốt trong tài liệu rà soát, **BE chưa đổi** — chờ Thuận chốt thời điểm): khi đổi, nhân viên kho trên app hết đường nhập hàng. Thứ tự: làm màn phiếu nhập (mục 9g) **trước**, rồi mới ẩn "Nhập thêm" với Warehouse Staff.
 
 
+## 8g. 🆕 10/12/2026 — Mỗi mã chỉ 1 ô dự trữ (BE AOFP-509)
+
+Chuyển ô (`api_stock_repository.dart` ~dòng 147, `POST .../transfer`) sang 1 ô **khu dự trữ** mà mã đã có hàng ở ô dự trữ khác → BE trả `409 WH_RESERVE_SKU_HAS_BIN`, `details: { sku, reserveBinCode, quantity }`. Không gãy: app chỉ cần hiện `message` của lỗi như các lỗi 409 khác (VD *Mã "QUAN-01-DEN-M" đã có 300 ở ô dự trữ "KD-1" — mỗi mã chỉ 1 ô dự trữ, hãy cất vào ô "KD-1".*). Chuyển HẾT từ ô dự trữ cũ sang ô dự trữ mới vẫn được.
+
+---
+
 ## 8f. 🆕 09/12/2026 — Bỏ Kiểm kê, khu dự trữ 500, tạo kho theo Tỉnh/Quận, phiếu chưa xác minh ảnh (BE AOFP-478 – 481)
 
 BE: `API_LIST.md` mục 40 (màn web ở `FE_UPDATE_CHECKLIST.md` mục 33).
@@ -230,6 +236,13 @@ BE: `API_LIST.md` mục 40 (màn web ở `FE_UPDATE_CHECKLIST.md` mục 33).
 - **Phiếu nhập** (nếu app có màn phiếu nhập): `supplier` + `supplier_document_no` bắt buộc; luôn phải bấm "Đọc phiếu" trước khi lưu (AOFP-483, gửi `ocr_scan_id` hoặc `ocr_attempt_id`, thiếu → 400 `WH_RECEIPT_OCR_REQUIRED`). Nhập thêm 1 dòng (`restock`) không đổi. Phiếu có `retakeRequestedAt` → nút "Gửi ảnh phiếu mới" → `POST .../receipts/{id}/photos { document_photo_urls }`.
 - **Thông báo:** 4 nhãn mới, đều mở chi tiết phiếu nhập: `receipt_ai_unverified` (Admin, Store Owner), `receipt_retake_requested` (nhân viên lập phiếu), `receipt_photo_resubmitted` (Admin, Store Owner), `receipt_cancelled` (nhân viên lập phiếu).
 - Store Owner trên app (tuỳ chọn): nút Duyệt / Yêu cầu chụp lại / Huỷ phiếu như web mục 33.6.
+
+## 8h. 🆕 10–11/12/2026 — Khu lưu trữ nằm ngoài kệ (BE AOFP-522)
+
+Khu lưu trữ không còn dãy / kệ: mỗi kho có 1 ô hệ thống `LUU-TRU`, mỗi mã 1 dòng, tối đa 500. App chỉ cần:
+- Dòng tồn có `binCode = "LUU-TRU"` → hiện "Khu lưu trữ".
+- Tạo khu không còn loại "Dự trữ" (gửi `reserve` → 400 `WH_RESERVE_ZONE_RETIRED`); sức chứa ô khu lấy hàng ≤ 30 (`WH_BIN_CAPACITY_LIMIT`); bỏ ô mức tối thiểu (`WH_MIN_QUANTITY_FIXED`). Các lỗi mới chỉ cần hiện `message`.
+- Thông báo `restock_needed` mở màn tồn kho.
 
 ## 9. Việc BE chưa có — mobile chờ, không tự chế
 

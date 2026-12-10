@@ -13,12 +13,16 @@ describe('WarehouseService — khu dự trữ / bổ sung hàng', () => {
   const pickBin = new Types.ObjectId();
   const reserveBin1 = new Types.ObjectId();
   const reserveBin2 = new Types.ObjectId();
+  // 10/12/2026 — Khu lưu trữ (ngoài kệ): 1 khu + 1 ô hệ thống / kho.
+  const storageZone = new Types.ObjectId();
+  const storageBin = new Types.ObjectId();
   const photo = 'https://res.cloudinary.com/demo/image/upload/v1/optipack/receipts/pn.jpg';
 
   const allBins = [
     { _id: pickBin, warehouse_id: warehouseId, zone_id: new Types.ObjectId(), bin_code: 'KA-1', capacity: 100, pick_sequence: 1 },
     { _id: reserveBin1, warehouse_id: warehouseId, zone_id: reserveZone, bin_code: 'KD-1', capacity: 1000 /* 10.15: ô phải có sức chứa */, pick_sequence: 9 },
     { _id: reserveBin2, warehouse_id: warehouseId, zone_id: reserveZone, bin_code: 'KD-2', capacity: 1000 /* 10.15: ô phải có sức chứa */, pick_sequence: 8 },
+    { _id: storageBin, warehouse_id: warehouseId, zone_id: storageZone, bin_code: 'LUU-TRU', capacity: null, is_system: true },
   ];
   const row = (bin: Types.ObjectId, qty: number, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
     _id: new Types.ObjectId(),
@@ -73,9 +77,15 @@ describe('WarehouseService — khu dự trữ / bổ sung hàng', () => {
       }),
       updateMany,
       // sức chứa: cộng tồn các dòng trong ô
-      aggregate: jest.fn((pipeline: { $match?: { bin_location_id?: Types.ObjectId } }[]) => {
-        const bin = pipeline[0]?.$match?.bin_location_id;
-        const total = rows.filter((x) => bin && String(x.bin_location_id) === String(bin)).reduce((sum, x) => sum + Math.max(0, x.quantity_on_hand as number), 0);
+      // 10/12/2026 — Khu lưu trữ: đếm theo mã trên các ô dự trữ ($in + master_sku trong $or).
+      aggregate: jest.fn((pipeline: { $match?: Record<string, unknown> }[]) => {
+        const m = pipeline[0]?.$match ?? {};
+        const binIn = inIds(m.bin_location_id);
+        const master = (m.$or as { master_sku?: string }[] | undefined)?.[0]?.master_sku;
+        const total = rows
+          .filter((x) => (binIn ? binIn.includes(String(x.bin_location_id)) : String(x.bin_location_id) === String(m.bin_location_id)))
+          .filter((x) => !master || x.master_sku === master)
+          .reduce((sum, x) => sum + Math.max(0, x.quantity_on_hand as number), 0);
         return Promise.resolve(total > 0 ? [{ total }] : []);
       }),
       find: jest.fn((f: Record<string, unknown>) =>
@@ -85,7 +95,10 @@ describe('WarehouseService — khu dự trữ / bổ sung hàng', () => {
           return rows.filter((r) => {
             if (binIn && !binIn.includes(String(r.bin_location_id))) return false;
             if (!binIn && f.bin_location_id instanceof Types.ObjectId && !f.bin_location_id.equals(r.bin_location_id as Types.ObjectId)) return false;
-            if (f.quantity_on_hand && (r.quantity_on_hand as number) <= 0) return false;
+            if (f.quantity_on_hand) {
+              const q = f.quantity_on_hand as { $lte?: number };
+              if (q.$lte !== undefined ? (r.quantity_on_hand as number) > q.$lte : (r.quantity_on_hand as number) <= 0) return false;
+            }
             if (f.min_quantity && r.min_quantity === null) return false;
             if (idIn && !idIn.includes(String(r._id))) return false;
             if ('replenish_notified_at' in f && f.replenish_notified_at === null && r.replenish_notified_at !== null) return false;
@@ -103,6 +116,7 @@ describe('WarehouseService — khu dự trữ / bổ sung hàng', () => {
         return chain(() => result);
       }),
       findById: jest.fn((id: unknown) => chain(() => allBins.find((b) => String(b._id) === String(id)) ?? null)),
+      findOneAndUpdate: jest.fn(() => Promise.resolve(allBins.find((b) => b._id.equals(storageBin)))),
     };
     const session = { withTransaction: jest.fn(async (fn: () => Promise<unknown>) => fn()), endSession: jest.fn() };
     service = new WarehouseService(
@@ -112,7 +126,8 @@ describe('WarehouseService — khu dự trữ / bổ sung hàng', () => {
       } as never,
       {
         find: jest.fn(() => chain(() => [{ _id: reserveZone }])),
-        findById: jest.fn((id: unknown) => chain(() => ({ zone_type: String(id) === String(reserveZone) ? 'reserve' : 'pick' }))),
+        findById: jest.fn((id: unknown) => chain(() => ({ zone_type: [String(reserveZone), String(storageZone)].includes(String(id)) ? 'reserve' : 'pick' }))),
+        findOneAndUpdate: jest.fn(() => Promise.resolve({ _id: storageZone })),
       } as never,
       binModel as never,
       assignmentModel as never,
@@ -175,17 +190,23 @@ describe('WarehouseService — khu dự trữ / bổ sung hàng', () => {
 
   describe('danh sách cần bổ sung + báo Warehouse Staff', () => {
     beforeEach(() => {
-      rows = [row(pickBin, 5, { min_quantity: 20 }), row(reserveBin1, 60), row(reserveBin2, 50)];
+      // 10/12/2026 — ngưỡng cố định 5 (min_quantity nhập tay cũ 20 không còn dùng).
+      rows = [row(pickBin, 4, { min_quantity: 20 }), row(reserveBin1, 60), row(reserveBin2, 50)];
     });
 
-    it('ô lấy hàng ≤ mức tối thiểu → gợi ý chuyển từ khu dự trữ tới đầy ô (sức chứa 100)', async () => {
+    it('10/12/2026 — ô lấy hàng còn 4 (< 5) → gợi ý chuyển từ khu dự trữ tới đầy ô (sức chứa 100)', async () => {
       const [s] = await service.replenishmentSuggestions(warehouseId.toString());
-      expect(s).toMatchObject({ binCode: 'KA-1', quantityOnHand: 5, minQuantity: 20, targetQuantity: 100, suggestedQuantity: 95, reserveAvailable: 110 });
+      expect(s).toMatchObject({ binCode: 'KA-1', quantityOnHand: 4, minQuantity: 5, reasons: ['below_min'], targetQuantity: 100, suggestedQuantity: 96, reserveAvailable: 110 });
       // Không có sổ lô (test) → theo lộ trình: KD-2 (8) trước KD-1 (9).
       expect(s?.sources.map((x) => [x.binCode, x.quantity])).toEqual([
         ['KD-2', 50],
-        ['KD-1', 45],
+        ['KD-1', 46],
       ]);
+    });
+
+    it('10/12/2026 — ô còn đúng 5 → chưa cần bổ sung (dưới 5 mới báo), ngưỡng nhập tay 20 bị bỏ qua', async () => {
+      rows[0] = row(pickBin, 5, { min_quantity: 20 });
+      await expect(service.replenishmentSuggestions(warehouseId.toString())).resolves.toEqual([]);
     });
 
     it('09/12/2026 (b) — kệ còn 30 (trên ngưỡng 20) nhưng đơn đang giữ 45 → vẫn cần bổ sung, xếp lên đầu, ghi lý do', async () => {
@@ -195,11 +216,11 @@ describe('WarehouseService — khu dự trữ / bổ sung hàng', () => {
       expect(s).toMatchObject({ binCode: 'KA-1', reasons: ['short_for_orders'], reservedForOrders: 45, pickOnHand: 30, targetQuantity: 100, suggestedQuantity: 70 });
     });
 
-    it('09/12/2026 (b) — ô chưa đặt ngưỡng mà kệ không đủ cho đơn → vẫn vào danh sách (minQuantity null)', async () => {
+    it('10/12/2026 — ô còn 2 (< 5) và kệ không đủ cho đơn → 2 lý do', async () => {
       rows[0] = row(pickBin, 2);
       reservedByKey.set('M:QUAN-32', 5);
       const [s] = await service.replenishmentSuggestions(warehouseId.toString());
-      expect(s).toMatchObject({ minQuantity: null, reasons: ['short_for_orders'], suggestedQuantity: 98 });
+      expect(s).toMatchObject({ minQuantity: 5, reasons: ['below_min', 'short_for_orders'], suggestedQuantity: 98 });
     });
 
     it('09/12/2026 — đơn giữ ít hơn tồn kệ và tồn trên ngưỡng → không cần bổ sung', async () => {
@@ -208,7 +229,7 @@ describe('WarehouseService — khu dự trữ / bổ sung hàng', () => {
       await expect(service.replenishmentSuggestions(warehouseId.toString())).resolves.toEqual([]);
     });
 
-    it('tồn còn trên mức tối thiểu → không có trong danh sách', async () => {
+    it('tồn từ 5 trở lên → không có trong danh sách', async () => {
       rows[0] = row(pickBin, 21, { min_quantity: 20 });
       await expect(service.replenishmentSuggestions(warehouseId.toString())).resolves.toEqual([]);
     });
@@ -219,6 +240,22 @@ describe('WarehouseService — khu dự trữ / bổ sung hàng', () => {
         expect.objectContaining({ recipientRole: UserRole.WAREHOUSE_STAFF, type: NotificationType.REPLENISHMENT_NEEDED }),
       );
       expect(updateMany).toHaveBeenLastCalledWith({ _id: { $in: [rows[0]?._id] } }, { $set: { replenish_notified_at: expect.any(Date) as unknown } });
+      // Đã báo rồi → lượt sau không báo lại.
+      rows[0] = { ...rows[0], replenish_notified_at: new Date() };
+      notify.mockClear();
+      await expect(service.notifyReplenishmentNeeded()).resolves.toBe(0);
+      expect(notify).not.toHaveBeenCalled();
+    });
+
+    it('10/12/2026 — khu dự trữ hết mã → báo "cần nhập lô mới" cho Warehouse Staff, Admin, Store Owner (không báo bổ sung)', async () => {
+      rows = [row(pickBin, 3)];
+      await expect(service.notifyReplenishmentNeeded()).resolves.toBe(1);
+      expect((notify.mock.calls as [{ recipientRole: UserRole; type: NotificationType }][]).map(([n]) => [n.recipientRole, n.type])).toEqual([
+        [UserRole.WAREHOUSE_STAFF, NotificationType.RESTOCK_NEEDED],
+        [UserRole.ADMIN, NotificationType.RESTOCK_NEEDED],
+        [UserRole.STORE_OWNER, NotificationType.RESTOCK_NEEDED],
+      ]);
+      expect(notify).toHaveBeenCalledWith(expect.objectContaining({ title: expect.stringContaining('cần nhập lô mới') as unknown }));
       // Đã báo rồi → lượt sau không báo lại.
       rows[0] = { ...rows[0], replenish_notified_at: new Date() };
       notify.mockClear();
@@ -245,22 +282,32 @@ describe('WarehouseService — khu dự trữ / bổ sung hàng', () => {
       expect(rows[1]?.quantity_on_hand).toBe(140);
     });
 
-    it('mã chưa có ô dự trữ → tự gán ô dự trữ trống (theo lộ trình: KD-2 trước KD-1)', async () => {
+    it('10/12/2026 — mã chưa có hàng dự trữ → phần dư vào Khu lưu trữ (ngoài kệ), không dùng ô dự trữ cũ trống', async () => {
       rows = [row(pickBin, 90, { min_quantity: 20 })];
       await receive(50);
       expect(rows[0]?.quantity_on_hand).toBe(100);
-      expect(rows[1]).toMatchObject({ bin_location_id: reserveBin2, master_sku: 'QUAN-32', quantity_on_hand: 40 });
+      expect(rows[1]).toMatchObject({ bin_location_id: storageBin, master_sku: 'QUAN-32', quantity_on_hand: 40 });
     });
 
-    it('ô lấy hàng chưa đặt ngưỡng bổ sung → 409 WH_RESERVE_NEEDS_PICK_LEVELS, không cộng', async () => {
+    it('10/12/2026 — ô lấy hàng không đặt ngưỡng nhập tay vẫn chia phần dư vào khu dự trữ (ngưỡng cố định 5)', async () => {
       rows = [row(pickBin, 90), row(reserveBin1, 100)];
-      await expect(receive(50)).rejects.toMatchObject({ errorCode: WAREHOUSE_ERROR_CODES.RESERVE_NEEDS_PICK_LEVELS, details: { overflow: 40 } });
-      expect(rows[0]?.quantity_on_hand).toBe(90);
+      await receive(50);
+      expect(rows[0]?.quantity_on_hand).toBe(100);
+      expect(rows[1]?.quantity_on_hand).toBe(140);
     });
 
-    it('khu dự trữ hết ô trống (mã khác chiếm cả KD-1, KD-2) → 409 WH_RESERVE_NO_FREE_BIN', async () => {
-      rows = [row(pickBin, 90, { min_quantity: 20 }), row(reserveBin1, 10, { master_sku: 'AO-1', seller_sku: 'AO-1' }), row(reserveBin2, 10, { master_sku: 'AO-2', seller_sku: 'AO-2' })];
-      await expect(receive(50)).rejects.toMatchObject({ errorCode: WAREHOUSE_ERROR_CODES.RESERVE_NO_FREE_BIN });
+    it('10/12/2026 — Khu lưu trữ đang chứa mã khác vẫn nhận thêm mã này (mỗi mã 1 dòng), không còn lỗi hết ô trống', async () => {
+      rows = [row(pickBin, 90, { min_quantity: 20 }), row(storageBin, 10, { master_sku: 'AO-1', seller_sku: 'AO-1' })];
+      await receive(50);
+      expect(rows[0]?.quantity_on_hand).toBe(100);
+      expect(rows[1]?.quantity_on_hand).toBe(10);
+      expect(rows[2]).toMatchObject({ bin_location_id: storageBin, master_sku: 'QUAN-32', quantity_on_hand: 40 });
+    });
+
+    it('10/12/2026 — Khu lưu trữ: mã này đang có 480 → phần dư 40 vượt 500/mã → 409 WH_RESERVE_LIMIT, không cộng', async () => {
+      rows = [row(pickBin, 90), row(storageBin, 480), row(storageBin, 300, { master_sku: 'AO-1', seller_sku: 'AO-1' })];
+      await expect(receive(50)).rejects.toMatchObject({ errorCode: WAREHOUSE_ERROR_CODES.RESERVE_LIMIT, details: { current: 480, incoming: 40, remaining: 20 } });
+      expect(rows[0]?.quantity_on_hand).toBe(90);
     });
 
     it('phần dư làm khu dự trữ vượt 500 → 409 WH_RESERVE_LIMIT, không cộng phần nào', async () => {
@@ -279,15 +326,15 @@ describe('WarehouseService — khu dự trữ / bổ sung hàng', () => {
   });
 
   describe('bấm "Bổ sung" + bảng khu dự trữ', () => {
-    it('ô KA-1 còn 5 (ngưỡng 20) → chuyển từ KD-2 50 rồi KD-1 45 lên đầy 100', async () => {
-      rows = [row(pickBin, 5, { min_quantity: 20 }), row(reserveBin1, 60), row(reserveBin2, 50)];
+    it('ô KA-1 còn 4 (< 5) → chuyển từ KD-2 50 rồi KD-1 46 lên đầy 100', async () => {
+      rows = [row(pickBin, 4), row(reserveBin1, 60), row(reserveBin2, 50)];
       const transfer = jest.spyOn(service, 'transferStock').mockResolvedValue({} as never);
       const result = await service.confirmReplenishment(warehouseId.toString(), String(rows[0]?._id), 'u1');
       expect(transfer.mock.calls.map((c) => [c[1], c[2].to_bin_location_id, c[2].quantity])).toEqual([
         [String(rows[2]?._id), pickBin.toString(), 50],
-        [String(rows[1]?._id), pickBin.toString(), 45],
+        [String(rows[1]?._id), pickBin.toString(), 46],
       ]);
-      expect(result).toMatchObject({ binCode: 'KA-1', moved: 95 });
+      expect(result).toMatchObject({ binCode: 'KA-1', moved: 96 });
     });
 
     it('ô chưa xuống dưới ngưỡng → 409 WH_NOTHING_TO_REPLENISH', async () => {

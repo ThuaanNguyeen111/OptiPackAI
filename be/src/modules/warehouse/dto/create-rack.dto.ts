@@ -51,8 +51,8 @@ export class CreateRackDto {
   @Matches(/^[A-Z0-9]{2,10}$/, { each: true })
   cell_colors?: string[];
 
-  @ApiProperty({ example: 30, description: 'Sức chứa mỗi ô (đơn vị sản phẩm), 1–100.000. 07/12/2026 (10.15) — BẮT BUỘC (trước: bỏ trống = không giới hạn).' })
-  @IsInt({ message: 'Nhập sức chứa mỗi ô (số nguyên 1–100.000)' }) @Min(1) @Max(100000)
+  @ApiProperty({ example: 30, description: 'Sức chứa mỗi ô (đơn vị sản phẩm). 07/12/2026 (10.15) — BẮT BUỘC. 10/12/2026 — khu lấy hàng 1–30, khu dự trữ 1–500 (service kiểm theo loại khu, lỗi WH_BIN_CAPACITY_LIMIT).' })
+  @IsInt({ message: 'Nhập sức chứa mỗi ô (số nguyên 1–500; khu lấy hàng tối đa 30)' }) @Min(1) @Max(500)
   capacity_per_cell!: number;
 }
 

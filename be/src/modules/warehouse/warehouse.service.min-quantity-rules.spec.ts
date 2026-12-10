@@ -3,9 +3,8 @@ import { WarehouseService } from './warehouse.service';
 import { WAREHOUSE_ERROR_CODES } from './warehouse.errors';
 
 //!=============================================
-// 07/12/2026 (10.7) — luật mức tối thiểu ↔ sức chứa ô:
-// (a) ô phải có sức chứa; (b) mức < sức chứa; (c) ô khu dự trữ không đặt mức;
-// (d) không hạ / xoá sức chứa khi ô còn mức ≥ sức chứa mới; (e) không đổi khu sang dự trữ khi còn ô đặt mức.
+// 07/12/2026 (10.7) — luật mức tối thiểu ↔ sức chứa ô.
+// 10/12/2026 (Thuận chốt) — bỏ ngưỡng nhập tay (cố định 5); sức chứa ô khu lấy hàng ≤ 30, khu dự trữ ≤ 500.
 //!=============================================
 describe('WarehouseService — luật mức tối thiểu (10.7)', () => {
   const warehouseId = new Types.ObjectId();
@@ -79,73 +78,53 @@ describe('WarehouseService — luật mức tối thiểu (10.7)', () => {
     );
   });
 
-  describe('đặt mức tối thiểu', () => {
-    const setMin = (bin: Types.ObjectId, min: number | null): Promise<unknown> => {
-      rows = [row(bin, null)];
-      return service.setMinQuantity(warehouseId.toString(), String(rows[0]?._id), min);
-    };
-
-    it('(a) ô chưa có sức chứa → 409 WH_MIN_NEEDS_CAPACITY, không lưu', async () => {
-      await expect(setMin(binNoCap, 10)).rejects.toMatchObject({ errorCode: WAREHOUSE_ERROR_CODES.MIN_NEEDS_CAPACITY });
+  // 10/12/2026 (Thuận chốt) — bỏ ngưỡng nhập tay: ô lấy hàng dùng ngưỡng cố định 5.
+  describe('ngưỡng bổ sung cố định (10/12/2026)', () => {
+    it.each([10, 20, null])('đặt ngưỡng %p → 400 WH_MIN_QUANTITY_FIXED, không lưu', async (min) => {
+      rows = [row(binCap50, null)];
+      await expect(service.setMinQuantity(warehouseId.toString(), String(rows[0]?._id), min)).rejects.toMatchObject({
+        errorCode: WAREHOUSE_ERROR_CODES.MIN_QUANTITY_FIXED,
+        details: { fixedBelow: 5 },
+      });
       expect(assignmentUpdate).not.toHaveBeenCalled();
-    });
-
-    it('(b) sức chứa 50, đặt mức 80 (hoặc đúng 50) → 400 WH_MIN_NOT_BELOW_CAPACITY', async () => {
-      await expect(setMin(binCap50, 80)).rejects.toMatchObject({ errorCode: WAREHOUSE_ERROR_CODES.MIN_NOT_BELOW_CAPACITY, details: { capacity: 50, minQuantity: 80 } });
-      await expect(setMin(binCap50, 50)).rejects.toMatchObject({ errorCode: WAREHOUSE_ERROR_CODES.MIN_NOT_BELOW_CAPACITY });
-      expect(assignmentUpdate).not.toHaveBeenCalled();
-    });
-
-    it('(c) ô khu dự trữ → 409 WH_MIN_IN_RESERVE_ZONE', async () => {
-      await expect(setMin(binReserve, 10)).rejects.toMatchObject({ errorCode: WAREHOUSE_ERROR_CODES.MIN_IN_RESERVE_ZONE });
-      expect(assignmentUpdate).not.toHaveBeenCalled();
-    });
-
-    it('mức 20 ở ô sức chứa 50 → lưu', async () => {
-      await setMin(binCap50, 20);
-      expect(assignmentUpdate).toHaveBeenCalledWith(expect.anything(), { $set: { min_quantity: 20, replenish_notified_at: null } }, expect.anything());
-    });
-
-    it('xoá mức (null) → luôn cho, kể cả ô chưa có sức chứa', async () => {
-      await setMin(binNoCap, null);
-      expect(assignmentUpdate).toHaveBeenCalled();
     });
   });
 
-  describe('(d) sửa sức chứa ô đang đặt mức', () => {
+  // 10/12/2026 (Thuận chốt) — sức chứa 1 ô: khu lấy hàng ≤ 30, khu dự trữ ≤ 500.
+  describe('sức chứa tối đa của ô (10/12/2026)', () => {
     beforeEach(() => {
-      rows = [row(binCap50, 20)];
+      rows = [];
     });
 
-    it('hạ sức chứa 50 → 15 (≤ mức 20) → 409 WH_CAPACITY_NOT_ABOVE_MIN, không lưu', async () => {
-      await expect(service.updateBin(binCap50.toString(), { capacity: 15 })).rejects.toMatchObject({
-        errorCode: WAREHOUSE_ERROR_CODES.CAPACITY_NOT_ABOVE_MIN,
-        details: { capacity: 15, minLevels: [{ sku: 'AT-M', minQuantity: 20 }] },
+    it('ô khu lấy hàng: 30 → cho; 31 hoặc 100.000 → 400 WH_BIN_CAPACITY_LIMIT, không lưu', async () => {
+      await service.updateBin(binCap50.toString(), { capacity: 30 });
+      expect(binUpdate).toHaveBeenCalledWith({ _id: binCap50 }, { $set: { capacity: 30 } });
+      binUpdate.mockClear();
+      await expect(service.updateBin(binCap50.toString(), { capacity: 31 })).rejects.toMatchObject({
+        errorCode: WAREHOUSE_ERROR_CODES.BIN_CAPACITY_LIMIT,
+        details: { zoneType: 'pick', capacity: 31, max: 30, binCode: 'KA-1' },
       });
-      await expect(service.updateBin(binCap50.toString(), { capacity: 20 })).rejects.toMatchObject({ errorCode: WAREHOUSE_ERROR_CODES.CAPACITY_NOT_ABOVE_MIN });
+      await expect(service.updateBin(binCap50.toString(), { capacity: 100000 })).rejects.toMatchObject({ errorCode: WAREHOUSE_ERROR_CODES.BIN_CAPACITY_LIMIT });
       expect(binUpdate).not.toHaveBeenCalled();
     });
 
-    it('hạ sức chứa 50 → 30 (> mức 20) → cho', async () => {
-      await service.updateBin(binCap50.toString(), { capacity: 30 });
-      expect(binUpdate).toHaveBeenCalledWith({ _id: binCap50 }, { $set: { capacity: 30 } });
+    it('ô khu dự trữ: 500 → cho; 501 → 400 WH_BIN_CAPACITY_LIMIT', async () => {
+      await service.updateBin(binReserve.toString(), { capacity: 500 });
+      expect(binUpdate).toHaveBeenCalledWith({ _id: binReserve }, { $set: { capacity: 500 } });
+      await expect(service.updateBin(binReserve.toString(), { capacity: 501 })).rejects.toMatchObject({
+        errorCode: WAREHOUSE_ERROR_CODES.BIN_CAPACITY_LIMIT,
+        details: { zoneType: 'reserve', max: 500 },
+      });
     });
   });
 
   describe('(e) đổi khu sang dự trữ', () => {
-    it('khu KA còn ô KA-1 đặt mức → 409 WH_ZONE_HAS_MIN_LEVELS, không đổi', async () => {
+    it('10/12/2026 — không đổi khu sang dự trữ nữa (Khu lưu trữ nằm ngoài kệ) → 400 WH_RESERVE_ZONE_RETIRED', async () => {
       rows = [row(binCap50, 20)];
       await expect(service.updateZone(pickZone.toString(), { zone_type: 'reserve' })).rejects.toMatchObject({
-        errorCode: WAREHOUSE_ERROR_CODES.ZONE_HAS_MIN_LEVELS,
-        details: { zoneCode: 'KA', binCodes: ['KA-1'] },
+        errorCode: WAREHOUSE_ERROR_CODES.RESERVE_ZONE_RETIRED,
       });
       expect(zoneUpdate).not.toHaveBeenCalled();
-    });
-
-    it('khu không còn ô đặt mức → cho đổi', async () => {
-      rows = [row(binCap50, null)];
-      await service.updateZone(pickZone.toString(), { zone_type: 'reserve' });
-      expect(zoneUpdate).toHaveBeenCalled();
     });
   });
 });

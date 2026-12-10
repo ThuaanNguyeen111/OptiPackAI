@@ -989,6 +989,23 @@ Mỗi lần nhập hàng tạo **lô** có **ngày nhập kho** (`received_at`).
 - **Lịch sử** (`activity_logs`, loại `orders`): `order_group.split`, `order_group.merged`, `order_group.recipient_names_differ`.
 - So tên không phân biệt hoa thường, dấu, khoảng trắng; tên có `*` (sàn che) không đem so.
 
+## 42. 🆕 10–11/12/2026 — Khu lưu trữ nằm ngoài kệ, sức chứa ô lấy hàng ≤ 30, ngưỡng bổ sung cố định (AOFP-522)
+
+Khu lưu trữ (trước: khu dự trữ có dãy / kệ) giờ là **1 khu + 1 ô hệ thống mỗi kho**, mã `LUU-TRU` (`is_system: true`), tự tạo khi cần. Mỗi mã 1 dòng tồn, tối đa **500 / mã** (tính trên mọi ô dự trữ của kho), ô không có sức chứa.
+
+| Method | Route | Role | Mô tả |
+| ------ | ----- | ---- | ----- |
+| 🔄 GET | `/warehouse/warehouses/:warehouseId/zones`, `.../bin-locations`, `/warehouse/zones/:zoneId/bin-locations` | như cũ | Không trả khu / ô hệ thống |
+| 🔄 POST / PATCH | `/warehouse/warehouses/:warehouseId/zones`, `/warehouse/zones/:zoneId` | Admin | `zone_type: 'reserve'` → 400 `WH_RESERVE_ZONE_RETIRED`. Đổi khu dự trữ cũ sang `pick` khi còn ô sức chứa > 30 → 409 `WH_ZONE_BINS_OVER_PICK_CAP` (`details.bins`). Sửa / tắt / xoá / tạo kệ trong khu hệ thống, sửa / tắt / xoá ô hệ thống → 409 `WH_STORAGE_ZONE_LOCKED` |
+| 🔄 POST / PATCH | tạo kệ (`capacity_per_cell`), sửa ô (`capacity`) | Admin | Khu lấy hàng 1–30, quá → 400 `WH_BIN_CAPACITY_LIMIT` |
+| 🔄 PATCH | `.../sku-bin-assignments/:assignmentId/min-quantity` | Admin | Luôn 400 `WH_MIN_QUANTITY_FIXED` — ngưỡng cố định: ô lấy hàng còn **dưới 5** (ô sức chứa ≤ 5 thì dưới sức chứa) là cần bổ sung |
+| 🔄 POST | `/warehouse/warehouses/:warehouseId/receipts` | Admin, Warehouse | Phần dư của ô lấy hàng luôn vào Khu lưu trữ (kể cả kho chưa từng có khu dự trữ). Bỏ lỗi `WH_RESERVE_NO_FREE_BIN`. Vượt 500 / mã → 409 `WH_RESERVE_LIMIT` (`details.sku`) |
+| 🔄 GET | `.../putaway-suggestions` | Admin, Warehouse | Phần dư gợi ý vào ô dự trữ mã đang có hàng, không có thì `binCode: "LUU-TRU"` |
+| 🔄 GET | `.../reserve-stock` | Admin, Warehouse, Store Owner | Mỗi dòng thêm `lowThreshold` (5), `inStorage` (true = ở Khu lưu trữ, false = còn ở ô khu dự trữ cũ) |
+
+- **Thông báo mới `restock_needed`** (Warehouse Staff, Admin, Store Owner): mã ở Khu lưu trữ về 0 → "N mã hết hàng ở Khu lưu trữ — cần nhập lô mới (kho X)". Báo 1 lần tới khi mã có hàng lại.
+- **Dữ liệu cũ:** `scripts/migrate-reserve-to-storage.ts` (chạy thử mặc định, `--apply` để ghi) chuyển hàng ở khu dự trữ cũ sang Khu lưu trữ bằng Chuyển ô (giữ lô, ghi sổ), rồi tắt khu cũ đã trống. Dòng lỗi (VD vượt 500) giữ nguyên.
+
 ## 41. 🆕 09/12/2026 — Đồng bộ catalog Tiki (AOFP-492)
 
 | Method | Route | Role | Mô tả |
@@ -1004,7 +1021,7 @@ Mỗi lần nhập hàng tạo **lô** có **ngày nhập kho** (`received_at`).
 | Method | Route | Role | Mô tả |
 | ------ | ----- | ---- | ----- |
 | ❌ POST | `/warehouse/warehouses/:warehouseId/sku-bin-assignments/:assignmentId/adjust` | — | **(AOFP-478) Đã gỡ** — bỏ hẳn Kiểm kê (404). Sổ kho cũ loại `adjust`, lô `count_found` vẫn đọc được |
-| 🔄 POST | `/warehouse/warehouses/:warehouseId/receipts` | Admin, Warehouse | **(AOFP-479)** Dòng vào ô lấy hàng vượt sức chứa (không gửi `force`) → BE đổ đầy ô lấy hàng, phần dư vào ô dự trữ của đúng mã (chưa có thì tự gán 1 ô dự trữ trống). Lỗi: 409 `WH_RESERVE_LIMIT` (dự trữ của mã > 500, chặn cả phiếu, `details.limit/current/incoming/remaining`), 409 `WH_RESERVE_NEEDS_PICK_LEVELS` (ô lấy hàng chưa đặt ngưỡng bổ sung), 409 `WH_RESERVE_NO_FREE_BIN` (khu dự trữ hết ô trống). **(AOFP-481)** `supplier` (2–120) + `supplier_document_no` (3–60) **bắt buộc**; AI lỗi (`ocr_attempt_id`) → lưu + báo Admin, Store Owner ngay (`receipt_ai_unverified`) |
+| 🔄 POST | `/warehouse/warehouses/:warehouseId/receipts` | Admin, Warehouse | **(AOFP-479)** Dòng vào ô lấy hàng vượt sức chứa (không gửi `force`) → BE đổ đầy ô lấy hàng, phần dư vào ô dự trữ của đúng mã (chưa có thì tự gán 1 ô dự trữ trống). Lỗi: 409 `WH_RESERVE_LIMIT` (dự trữ của mã > 500, chặn cả phiếu, `details.limit/current/incoming/remaining`), 409 `WH_RESERVE_NEEDS_PICK_LEVELS` (ô lấy hàng chưa đặt ngưỡng bổ sung), 409 `WH_RESERVE_NO_FREE_BIN` (khu dự trữ hết ô trống). **(AOFP-509)** 409 `WH_RESERVE_SKU_HAS_BIN` (mã đã có hàng ở ô dự trữ khác — mỗi mã 1 ô dự trữ; cũng chặn ở gán SKU vào ô, chuyển ô, sửa gán; `details.sku/reserveBinCode/quantity`). **(AOFP-481)** `supplier` (2–120) + `supplier_document_no` (3–60) **bắt buộc**; AI lỗi (`ocr_attempt_id`) → lưu + báo Admin, Store Owner ngay (`receipt_ai_unverified`) |
 | 🔄 POST | restock / gán ô / `transfer` vào ô khu dự trữ | như cũ | **(AOFP-479)** Ô dự trữ: mỗi mã tối đa **500**, không xếp vượt (+30% không áp) → 409 `WH_RESERVE_LIMIT` |
 | 🆕 POST | `/warehouse/warehouses/:warehouseId/replenishment/:assignmentId/confirm` | Admin, Warehouse | Bấm "Bổ sung": chuyển trên sổ từ ô dự trữ cùng mã (lô cũ trước) lên đầy ô lấy hàng. Trả `{ assignmentId, binCode, moved, quantityOnHand, transfers[] { fromAssignmentId, fromBinCode, quantity } }`. 409 `WH_NOTHING_TO_REPLENISH` |
 | 🔄 GET | `/warehouse/warehouses/:warehouseId/replenishment-suggestions` | Admin, Warehouse, Store Owner | **(AOFP-484)** Thêm lý do (b): tổng tồn kệ lấy hàng của mã < số đang giữ cho đơn (chưa lấy) — kể cả ô chưa đặt ngưỡng. Mỗi dòng thêm `reasons[]` (`below_min` \| `short_for_orders`), `reservedForOrders`, `pickOnHand`; `minQuantity` có thể `null`; dòng `short_for_orders` xếp đầu. Thông báo `replenishment_needed` ghi "kệ còn X, đơn đang giữ Y" |
@@ -1102,7 +1119,7 @@ Rà lại 10.1 – 10.15 sau báo lỗi của Việt (1 dòng phiếu cất nhi�
 | 🔄 GET | `/warehouse/warehouses/:warehouseId/receipts?flagged=true` | Admin, Warehouse, Store Owner | Chỉ phiếu cần xem lại: thiếu số phiếu NCC, số phiếu khác ảnh, xếp vượt sức chứa |
 | 🔄 POST | `/warehouse/warehouses/:warehouseId/sku-bin-assignments/:assignmentId/restock` | Admin, Warehouse | Thêm `supplier?`, `supplier_document_no?`, `confirm_new_stock?`; `quantity` ≤ 10.000 |
 | 🔄 POST | `/receipt-ocr` | Admin, Warehouse Staff | Response thêm `documentNo` (số phiếu AI đọc, có thể `null`) |
-| 🆕 GET | `/warehouse/warehouses/:warehouseId/putaway-suggestions?platform&shop_id&seller_sku&quantity` | Admin, Warehouse | Chia 1 mã hàng (lô lớn) vào các ô còn chỗ: khu dự trữ trước → ô đang chứa đúng mã → ô trống đúng danh mục → ô trống chưa đặt danh mục. Không gợi ý ô chứa mã khác, không xếp vượt. Trả `{ masterSku, categoryCode, quantity, allocated, shortfall, allocations[] { binLocationId, binCode, zoneId, assignmentId \| null, currentQuantity, capacity, freeCapacity, quantity, matchesCategory, inReserve } }` |
+| 🆕 GET | `/warehouse/warehouses/:warehouseId/putaway-suggestions?platform&shop_id&seller_sku&quantity` | Admin, Warehouse | Chia 1 mã hàng (lô lớn) vào các ô còn chỗ. **10/12 (AOFP-507):** khu lấy hàng trước, phần dư mới sang khu dự trữ; khu dự trữ nhận tối đa 500 − số mã đang có ở khu dự trữ. **AOFP-509:** mỗi mã chỉ 1 ô dự trữ → chỉ gợi ý ô dự trữ mã đang có (đầy thì không gợi ý ô khác), chưa có thì 1 ô dự trữ trống. Trong mỗi khu: ô đang chứa đúng mã → ô trống đúng danh mục → ô trống chưa đặt danh mục. Không gợi ý ô chứa mã khác, không xếp vượt. Trả `{ masterSku, categoryCode, quantity, allocated, shortfall, reserveLimit, reserveHeld, reserveCapped, allocations[] { binLocationId, binCode, zoneId, assignmentId \| null, currentQuantity, capacity, freeCapacity, quantity, matchesCategory, inReserve } }` |
 | 🆕 GET | `/warehouse/warehouses/:warehouseId/replenishment-suggestions` | Admin, Warehouse, Store Owner | Ô khu lấy hàng có `min_quantity` mà tồn ≤ mức đó, gấp nhất trước: `{ assignmentId, binLocationId, binCode, masterSku, sellerSku, quantityOnHand, minQuantity, targetQuantity, suggestedQuantity, reserveAvailable, sources[] { assignmentId, binLocationId, binCode, quantityOnHand, quantity } }`. Thực hiện bằng `POST .../sku-bin-assignments/{sources[].assignmentId}/transfer` với `to_bin_location_id = binLocationId` |
 | 🆕 PATCH | `/warehouse/warehouses/:warehouseId/sku-bin-assignments/:assignmentId/min-quantity` | Admin | Body `{ min_quantity: number \| null }` (0–100.000, `null` = thôi theo dõi). Dòng tồn trả thêm `minQuantity` |
 | 🔄 POST · PATCH | `/warehouse/warehouses/:warehouseId/zones` · `/warehouse/zones/:zoneId` | Admin | Thêm `zone_type?`: `pick` (khu lấy hàng, mặc định) \| `reserve` (khu dự trữ). Khu trả thêm `zoneType` (khu cũ = `pick`) |

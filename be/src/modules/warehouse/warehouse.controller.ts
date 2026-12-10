@@ -960,8 +960,8 @@ export class WarehouseController {
   @Patch('warehouses/:warehouseId/sku-bin-assignments/:assignmentId/min-quantity')
   @Roles(UserRole.ADMIN)
   @ApiOperation({
-    summary: "06/12/2026 — Đặt mức tối thiểu của mã ở ô lấy hàng.",
-    description: "Tồn ≤ mức này → vào GET .../replenishment-suggestions và báo Warehouse Staff (1 lần, tới khi tồn lên lại). `min_quantity: null` = thôi theo dõi.",
+    summary: "06/12/2026 — Đặt mức tối thiểu của mã ở ô lấy hàng. 10/12/2026 — ĐÃ BỎ: luôn 400 WH_MIN_QUANTITY_FIXED.",
+    description: "10/12/2026 (Thuận chốt) — ngưỡng bổ sung cố định: ô lấy hàng còn dưới 5 là vào GET .../replenishment-suggestions; khu dự trữ hết mã thì báo nhập lô mới. Route giữ lại để web / app cũ nhận câu báo rõ.",
   })
   async setMinQuantity(
     @Param('warehouseId') warehouseId: string,
