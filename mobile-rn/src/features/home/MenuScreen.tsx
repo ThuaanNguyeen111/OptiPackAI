@@ -3,6 +3,7 @@ import { router } from 'expo-router';
 import {
   AlertTriangle,
   BarChart3,
+  Bell,
   Boxes,
   ChevronRight,
   ClipboardList,
@@ -30,6 +31,7 @@ import { ROLE_LABELS } from '@/features/auth/auth-models';
 import { useAuth } from '@/features/auth/auth-store';
 import { defaultFeaturesFor } from '@/features/auth/role-permissions';
 import { menuFor, type MenuItem } from '@/features/home/tabs';
+import { useUnread } from '@/features/notifications/unread-store';
 import { openWeb } from '@/features/web/web-store';
 import { useTheme } from '@/theme/theme';
 
@@ -75,6 +77,7 @@ export function MenuScreen(): React.JSX.Element | null {
   const { hex } = useTheme();
   const user = useAuth((s) => s.user);
   const features = useAuth((s) => s.features);
+  const unread = useUnread((s) => s.count);
   if (!user) return null;
   const groups = menuFor(user.role, features ?? defaultFeaturesFor(user.role));
 
@@ -101,6 +104,25 @@ export function MenuScreen(): React.JSX.Element | null {
           </Text>
         </View>
         <ChevronRight size={20} color={hex['ui-ink-subtle']} />
+      </Pressable>
+
+      {/* Thông báo: đầu Menu, ngay dưới tài khoản — số chưa đọc cũng hiện trên tab Menu. */}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={unread > 0 ? `Thông báo, ${String(unread)} chưa đọc` : 'Thông báo'}
+        onPress={() => router.push('/notifications')}
+        className="min-h-14 flex-row items-center gap-3 rounded-lg border border-line bg-surface px-3 active:bg-surface-alt"
+      >
+        <Bell size={20} color={unread > 0 ? hex['ui-primary'] : hex['ui-ink-muted']} />
+        <Text className={unread > 0 ? 'flex-1 font-semibold' : 'flex-1'}>Thông báo</Text>
+        {unread > 0 ? (
+          <View className="min-w-6 items-center rounded-full bg-danger px-2">
+            <Text className="text-xs font-semibold leading-6 text-on-danger">{unread > 99 ? '99+' : String(unread)}</Text>
+          </View>
+        ) : (
+          <Text className="text-sm text-ink-subtle">Đã đọc hết</Text>
+        )}
+        <ChevronRight size={18} color={hex['ui-ink-subtle']} />
       </Pressable>
 
       {groups.map((group, gi) => (
