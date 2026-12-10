@@ -1,5 +1,27 @@
-import type { HTMLAttributes, TdHTMLAttributes, ThHTMLAttributes } from 'react'
+import { useEffect, useRef, type HTMLAttributes, type TdHTMLAttributes, type ThHTMLAttributes } from 'react'
 import { cn } from '../../lib/cn'
+
+/** Bảng có từ ngần này cột trở lên: trên điện thoại mỗi dòng thành một thẻ (CSS `table[data-stack]` ở stages.css). */
+const STACK_MIN_COLUMNS = 4
+
+/**
+ * Gắn tên cột vào từng ô (`data-label`) để thẻ trên điện thoại vẫn biết ô nào là cột nào.
+ * Bảng tự lo bố cục điện thoại (đầu bảng `max-sm:hidden` / `max-md:hidden`) thì để nguyên.
+ */
+function labelTableCells(table: HTMLTableElement): void {
+  const head = table.tHead
+  const heads = Array.from(head?.rows[0]?.cells ?? []).map((th) => th.textContent?.trim() ?? '')
+  const ownLayout = /\bmax-(sm|md):hidden\b/.test(head?.className ?? '')
+  table.toggleAttribute('data-stack', !ownLayout && heads.length >= STACK_MIN_COLUMNS)
+  for (const body of Array.from(table.tBodies)) {
+    for (const row of Array.from(body.rows)) {
+      if (row.cells.length !== heads.length) continue
+      Array.from(row.cells).forEach((cell, i) => {
+        if (cell.dataset.label !== heads[i]) cell.dataset.label = heads[i]
+      })
+    }
+  }
+}
 
 /** B11 — bảng. Dòng cao 44 px; `dense` còn 36 px. Cột số: `numeric` (căn phải, chữ số đều). */
 export function Table({
@@ -15,9 +37,20 @@ export function Table({
   /** Đầu bảng dính khi cuộn — `containerClassName` cần giới hạn chiều cao. */
   stickyHeader?: boolean
 }) {
+  const ref = useRef<HTMLTableElement>(null)
+  useEffect(() => {
+    const table = ref.current
+    if (!table) return
+    labelTableCells(table)
+    // Dòng do component con vẽ lại (tải thêm, lọc) không làm Table vẽ lại — theo dõi để gắn nhãn cho dòng mới.
+    const observer = new MutationObserver(() => labelTableCells(table))
+    observer.observe(table, { childList: true, subtree: true, characterData: true })
+    return () => observer.disconnect()
+  }, [])
   return (
     <div className={cn('relative w-full', containerClassName ?? 'overflow-x-auto')}>
       <table
+        ref={ref}
         className={cn(
           'w-full border-collapse caption-bottom text-sm text-ink',
           dense && '[&_td]:h-9 [&_td]:py-1.5',

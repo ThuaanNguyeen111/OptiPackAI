@@ -6,7 +6,7 @@ import { cloudinaryThumb } from '../../lib/cloudinary-thumb'
 import { RemovablePhoto } from '../ui/RemovablePhoto'
 import { Button } from '../ui/Button'
 import { CameraCapture } from '../proof/CameraCapture'
-import { canUseCamera } from '../proof/camera'
+import { CAMERA_BUTTON_CLASS, PICK_BUTTON_CLASS, canUseCamera } from '../proof/camera'
 
 const MAX_PHOTOS = 3
 
@@ -83,7 +83,7 @@ export function SealPhotoPicker({
           <Button
             variant="secondary"
             size="sm"
-            className="text-xs"
+            className={CAMERA_BUTTON_CLASS}
             disabled={disabled || room <= 0}
             loading={busy}
             icon={<Camera />}
@@ -95,15 +95,15 @@ export function SealPhotoPicker({
         <Button
           variant="secondary"
           size="sm"
-          className="text-xs"
+          className={PICK_BUTTON_CLASS}
           disabled={disabled || room <= 0 || busy}
           icon={<ImagePlus />}
           onClick={() => fileRef.current?.click()}
         >
-          {vi ? 'Chọn ảnh' : 'Pick photo'}
+          {vi ? 'Chọn ảnh có sẵn' : 'Choose photo'}
         </Button>
         {required && value.length === 0 && !problem ? (
-          <span className="text-xs text-ink-muted">{vi ? 'Bắt buộc ít nhất 1 ảnh.' : 'At least 1 photo required.'}</span>
+          <span className="text-xs text-ink-muted max-sm:w-full">{vi ? 'Bắt buộc ít nhất 1 ảnh.' : 'At least 1 photo required.'}</span>
         ) : null}
       </div>
       {value.length > 0 ? (

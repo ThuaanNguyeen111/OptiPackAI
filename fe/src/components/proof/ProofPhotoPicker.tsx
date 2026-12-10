@@ -4,7 +4,7 @@ import { MAX_PROOF_PHOTO_BYTES, MAX_PROOF_PHOTOS } from '../../api/proof-photos.
 import { Button } from '../ui/Button'
 import { RemovablePhoto } from '../ui/RemovablePhoto'
 import { CameraCapture } from './CameraCapture'
-import { canUseCamera } from './camera'
+import { CAMERA_BUTTON_CLASS, PICK_BUTTON_CLASS, canUseCamera } from './camera'
 
 /**
  * Chọn tối đa 3 ảnh bằng chứng: chụp bằng webcam, hoặc chọn file khi máy không có camera.
@@ -77,20 +77,22 @@ export function ProofPhotoPicker({
             variant="secondary"
             size="sm"
             icon={<Camera />}
+            className={CAMERA_BUTTON_CLASS}
             disabled={disabled || full}
             onClick={() => setCameraOpen(true)}
           >
-            {vi ? 'Chụp bằng camera' : 'Use camera'}
+            {vi ? 'Chụp ảnh' : 'Take photo'}
           </Button>
         ) : null}
         <Button
           variant="secondary"
           size="sm"
           icon={<ImagePlus />}
+          className={PICK_BUTTON_CLASS}
           disabled={disabled || full}
           onClick={() => fileRef.current?.click()}
         >
-          {vi ? 'Chọn ảnh' : 'Pick photo'}
+          {vi ? 'Chọn ảnh có sẵn' : 'Choose photo'}
         </Button>
         <input
           ref={fileRef}

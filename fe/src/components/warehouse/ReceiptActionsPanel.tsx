@@ -13,9 +13,9 @@ import type { ReceiptActions, StockReceiptRecord } from '../../types/warehouse-a
 import { Alert } from '../ui/Alert'
 import { Button } from '../ui/Button'
 import { Textarea } from '../ui/Input'
+import { ProofPhotoPicker } from '../proof/ProofPhotoPicker'
 
 const MIN_CANCEL_REASON = 5
-const MAX_PHOTOS = 3
 
 type Mode = 'idle' | 'retake' | 'cancel'
 
@@ -122,17 +122,7 @@ export function ReceiptActionsPanel({
 
       {canResubmit && awaitingRetake ? (
         <div className="space-y-2 rounded-md border border-line p-3">
-          <label className="block text-sm font-medium text-ink" htmlFor={`retake-${receipt.id}`}>
-            {t('Ảnh phiếu mới (1–3 ảnh)', 'New slip photos (1–3)')}
-          </label>
-          <input
-            id={`retake-${receipt.id}`}
-            type="file"
-            accept="image/*"
-            multiple
-            className="block w-full text-xs"
-            onChange={(e) => setFiles(Array.from(e.target.files ?? []).slice(0, MAX_PHOTOS))}
-          />
+          <ProofPhotoPicker vi={vi} files={files} onChange={setFiles} label={t('Ảnh phiếu mới', 'New slip photos')} required disabled={busy} />
           <Button
             size="sm"
             loading={busy}
