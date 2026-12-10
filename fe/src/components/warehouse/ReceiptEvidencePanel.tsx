@@ -7,7 +7,7 @@ import { RemovablePhoto } from '../ui/RemovablePhoto'
 import { Select } from '../ui/Select'
 import { Spinner } from '../ui/Spinner'
 import { CameraCapture } from '../proof/CameraCapture'
-import { canUseCamera } from '../proof/camera'
+import { CAMERA_BUTTON_CLASS, PICK_BUTTON_CLASS, canUseCamera } from '../proof/camera'
 import { cloudinaryThumb } from '../../lib/cloudinary-thumb'
 import { listReceiptPhotos, scanReceipt, uploadReceiptPhotos, type StoredReceiptPhoto } from '../../api/receipt-evidence.api'
 import { ApiError, formatApiError, getApiErrorCode, getApiErrorDetailString } from '../../lib/api'
@@ -240,9 +240,9 @@ export function ReceiptEvidencePanel({
                 setShots([])
                 setCameraOpen(true)
               }}
-              className="flex-auto whitespace-nowrap"
+              className={cn('flex-auto whitespace-nowrap', CAMERA_BUTTON_CLASS)}
             >
-              {t('Chụp bằng camera', 'Use camera')}
+              {t('Chụp phiếu', 'Take photo')}
             </Button>
           ) : null}
           <Button
@@ -251,7 +251,7 @@ export function ReceiptEvidencePanel({
             icon={<Images />}
             disabled={busy !== null}
             onClick={() => setLibraryOpen(true)}
-            className="flex-auto whitespace-nowrap"
+            className={cn('flex-auto whitespace-nowrap', PICK_BUTTON_CLASS)}
           >
             {t('Ảnh 7 ngày qua', 'Last 7 days')}
           </Button>
