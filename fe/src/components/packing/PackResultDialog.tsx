@@ -10,8 +10,8 @@ import { Button } from '../ui/Button'
 import { Modal } from '../ui/Modal'
 
 /**
- * Hộp giữa màn hình khi cả nhóm đã đóng xong — bước cuối của Đang đóng gói (AOFP-518): in tem mã nhóm
- * dán lên từng kiện, bấm Xong là thấy nhóm ở tab "Đã đóng gói" (đã chuyển sẵn phía sau hộp).
+ * Hộp giữa màn hình khi cả nhóm đã đóng xong. Tem mã nhóm đã in + dán trước khi niêm phong (AOFP-518);
+ * ở đây chỉ in lại nếu cần. Bấm Xong là thấy nhóm ở tab "Đã đóng gói" (đã chuyển sẵn phía sau hộp).
  */
 export function PackResultDialog({
   result,
@@ -26,18 +26,16 @@ export function PackResultDialog({
   onPackNext: () => void
 }): ReactElement | null {
   const [busy, setBusy] = useState(false)
-  const [printed, setPrinted] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   if (!result) return null
   const count = String(result.parcels.length)
   const groupId = result.groupId
 
-  async function print(parcelNo?: number): Promise<void> {
+  async function print(parcelNo: number): Promise<void> {
     setBusy(true)
     setProblem(null)
     try {
       await openShippingDocument(groupLabelPath(groupId, parcelNo))
-      if (parcelNo == null) setPrinted(true)
     } catch (err: unknown) {
       setProblem(formatApiError(err))
     } finally {
@@ -54,23 +52,17 @@ export function PackResultDialog({
       title={vi ? 'Đã đóng gói xong' : 'Packing complete'}
       description={
         vi
-          ? `${result.label}: ${count} kiện đã niêm phong. In tem mã nhóm, dán lên từng kiện rồi để ở khu chờ giao. Điều phối đã được báo.`
-          : `${result.label}: ${count} parcel(s) sealed. Print the group label, stick it on each parcel and leave them at the handover area. The coordinator has been notified.`
+          ? `${result.label}: ${count} kiện đã niêm phong. Để kiện có tem mã nhóm ở khu chờ giao; Điều phối đã được báo.`
+          : `${result.label}: ${count} parcel(s) sealed. Leave the labelled parcels at the handover area; the coordinator has been notified.`
       }
       footer={
         <>
           <Button variant="secondary" onClick={onPackNext}>
             {vi ? 'Đóng gói đơn tiếp' : 'Pack the next one'}
           </Button>
-          {printed ? (
-            <Button data-autofocus icon={<CircleCheck aria-hidden />} onClick={onClose}>
-              {vi ? 'Xong, sang Đã đóng gói' : 'Done, go to Packed'}
-            </Button>
-          ) : (
-            <Button data-autofocus icon={<Tag aria-hidden />} loading={busy} onClick={() => void print()}>
-              {vi ? `In tem mã nhóm (${count} kiện)` : `Print group labels (${count})`}
-            </Button>
-          )}
+          <Button data-autofocus icon={<CircleCheck aria-hidden />} onClick={onClose}>
+            {vi ? 'Xong, sang Đã đóng gói' : 'Done, go to Packed'}
+          </Button>
         </>
       }
     >
@@ -96,7 +88,7 @@ export function PackResultDialog({
                   aria-label={vi ? `In lại tem kiện ${String(parcel.parcelNo)}` : `Reprint label for parcel ${String(parcel.parcelNo)}`}
                   onClick={() => void print(parcel.parcelNo)}
                 >
-                  {vi ? 'In tem' : 'Label'}
+                  {vi ? 'In lại tem' : 'Reprint label'}
                 </Button>
               </div>
             </div>
