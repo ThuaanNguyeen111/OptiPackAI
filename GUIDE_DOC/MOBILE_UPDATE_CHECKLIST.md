@@ -236,6 +236,13 @@ BE: `API_LIST.md` mục 40 (màn web ở `FE_UPDATE_CHECKLIST.md` mục 33).
 - **Thông báo:** 4 nhãn mới, đều mở chi tiết phiếu nhập: `receipt_ai_unverified` (Admin, Store Owner), `receipt_retake_requested` (nhân viên lập phiếu), `receipt_photo_resubmitted` (Admin, Store Owner), `receipt_cancelled` (nhân viên lập phiếu).
 - Store Owner trên app (tuỳ chọn): nút Duyệt / Yêu cầu chụp lại / Huỷ phiếu như web mục 33.6.
 
+## 8h. 🆕 10–11/12/2026 — Khu lưu trữ nằm ngoài kệ (BE AOFP-517)
+
+Khu lưu trữ không còn dãy / kệ: mỗi kho có 1 ô hệ thống `LUU-TRU`, mỗi mã 1 dòng, tối đa 500. App chỉ cần:
+- Dòng tồn có `binCode = "LUU-TRU"` → hiện "Khu lưu trữ".
+- Tạo khu không còn loại "Dự trữ" (gửi `reserve` → 400 `WH_RESERVE_ZONE_RETIRED`); sức chứa ô khu lấy hàng ≤ 30 (`WH_BIN_CAPACITY_LIMIT`); bỏ ô mức tối thiểu (`WH_MIN_QUANTITY_FIXED`). Các lỗi mới chỉ cần hiện `message`.
+- Thông báo `restock_needed` mở màn tồn kho.
+
 ## 9. Việc BE chưa có — mobile chờ, không tự chế
 
 | Việc | Ảnh hưởng mobile | Trạng thái |

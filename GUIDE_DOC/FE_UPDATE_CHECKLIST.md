@@ -13,6 +13,7 @@
 
 | # | Việc | Mục | Ước lượng | Trạng thái |
 |---|---|---|---|---|
+| 37 | 🆕 10–11/12 **Khu lưu trữ nằm ngoài kệ** (BE AOFP-517): trang "Khu lưu trữ" hiện bảng mỗi mã 1 dòng như trang Vật liệu đóng gói (không còn dãy / kệ); ẩn ô `LUU-TRU` khỏi các danh sách ô; bỏ lựa chọn "khu dự trữ" khi tạo / sửa khu; sức chứa ô lấy hàng tối đa 30; bỏ ô nhập mức tối thiểu; 1 thông báo mới `restock_needed` | 36 | ~3 giờ | ☐ Chưa làm |
 | 36 | 🆕 10/12 **Gợi ý chia ô theo luật kho mới + mỗi mã 1 ô dự trữ** (BE AOFP-507, AOFP-509): ô lấy hàng trước rồi mới khu dự trữ, khu dự trữ tối đa 500/mã, mã chỉ được 1 ô dự trữ (lỗi mới `WH_RESERVE_SKU_HAS_BIN`) | 35 | ~15 phút | ☐ Chưa làm (web vẫn chạy đúng, chỉ thiếu câu giải thích) |
 | 35 | 🆕 09/12 **Đồng bộ catalog Tiki → nối SKU Tiki** (BE AOFP-492) | 34 | ~1 giờ | ✅ Web xong 10/12: nút "Đồng bộ catalog" báo theo từng sàn ("Lazada 12 SKU · Tiki 4 SKU"); shop lỗi ghi tên sàn + mã shop + lý do |
 | 34 | 🆕 09/12 **Kho: bỏ Kiểm kê, khu dự trữ 500, tạo kho theo Tỉnh/Quận, xử lý phiếu chưa xác minh ảnh** (BE AOFP-478 – 481) | 33 | ~1,5 ngày | ✅ Web xong 10/12: tạo/sửa kho chọn Tỉnh → Quận + xem trước mã kho (mã bị lấy mất thì báo mã mới), bỏ Kiểm kê, chặn NCC < 2 / số phiếu < 3 ký tự, tab "Khu dự trữ", nút "Bổ sung" một lần kèm nhãn lý do, Duyệt / Yêu cầu chụp lại / Huỷ phiếu / Gửi ảnh phiếu mới, 4 thông báo phiếu mở đúng phiếu, dãy D1–D5 + 1–5 kệ mỗi bên, bỏ hộp "Khu dự trữ còn mã này" ở phiếu lô |
@@ -26,6 +27,26 @@
 | 29 | 🆕 06/12 **Rà FE ↔ BE**: việc BE đã có mà web còn thiếu — in vận đơn chỉ ở Đóng gói (mục 27 chưa làm), mã lỗi ảnh phiếu, chi tiết phiếu nhập thiếu field, nút đẩy tồn AURELLE, chuyển món giữa kiện, `orders[].explanation`, ngừng riêng 1 sàn | 29 | ~1 ngày | ☐ Chưa làm |
 
 **Quy ước chung** ở đầu file vẫn áp dụng. Chưa bấm thử trên dữ liệu thật — ô nghiệm thu ở phụ lục vẫn là việc của người test.
+
+---
+
+## 36. 🆕 10–11/12/2026 — Khu lưu trữ nằm ngoài kệ (dòng 37, BE AOFP-517)
+
+Thuận chốt 10/12: khu lưu trữ (trước gọi "khu dự trữ") **không còn là một khu có dãy / kệ / ô** trong kho. Nó là một nơi riêng, hiển thị dạng **bảng như trang Vật liệu đóng gói**: mỗi mã 1 dòng, không có ô. Mỗi mã giữ tối đa **500**. Mã ở Khu lưu trữ về 0 thì hệ thống báo **nhập lô mới**.
+
+**BE làm thế nào (để web hiểu dữ liệu):** mỗi kho có sẵn 1 khu + 1 ô **hệ thống** mã `LUU-TRU` (tự tạo lần đầu cần dùng, `is_system: true`). Hàng ở Khu lưu trữ vẫn là dòng tồn của ô này, nên lô FIFO, sổ kho, giữ chỗ, chuyển ô, bổ sung chạy như cũ. Ô này không có sức chứa; giới hạn là 500 / mã.
+
+| # | Màn | Việc |
+|---|---|---|
+| 36.1 | Trang **Khu lưu trữ** (`/app/inventory/reserve`, `WarehouseInventoryPage`) | Dùng `GET /warehouse/warehouses/:id/reserve-stock`. Hiện bảng giống tab Thùng ở `PackagingMaterialsPage`: Mã (masterSku, dưới là sellerSku), Tồn, Tối đa (500), Còn chỗ, Trạng thái (`out` Hết hàng đỏ, `low` Sắp hết vàng khi tồn < `lowThreshold` = 5, `full` Đầy, `ok`). **Bỏ cột Ô**. Có tìm theo mã + phân trang như trang Vật liệu. Dòng `inStorage: false` là hàng còn nằm ở khu dự trữ cũ (chưa chạy script chuyển) → hiện nhãn nhỏ "Còn ở ô {binCode}" |
+| 36.2 | Mọi danh sách ô (Cấu hình kho, Theo ô, chọn ô đích khi chuyển ô / gán SKU) | BE đã ẩn khu + ô hệ thống khỏi `GET .../zones`, `.../bin-locations`. Riêng các danh sách **dòng tồn** (`sku-bin-assignments`, sổ kho, lô) vẫn có dòng `binCode = "LUU-TRU"` → hiện là **"Khu lưu trữ"**, không hiện như 1 ô kệ. Chọn ô đích khi chuyển ô: thêm 1 lựa chọn "Khu lưu trữ" (gửi `to_bin_location_id` = `binLocationId` của dòng LUU-TRU lấy từ `reserve-stock`; mã chưa có ở đó thì chuyển vào ô hệ thống — lấy id từ bất kỳ dòng `inStorage: true`; kho chưa có dòng nào thì tạm ẩn lựa chọn này) |
+| 36.3 | Tạo / sửa khu (`AdminWarehousePage`) | Bỏ lựa chọn loại khu "Dự trữ" (tạo khu mới luôn là khu lấy hàng). Gửi `zone_type: 'reserve'` → `400 WH_RESERVE_ZONE_RETIRED`. Khu dự trữ cũ đổi sang lấy hàng khi còn ô sức chứa > 30 → `409 WH_ZONE_BINS_OVER_PICK_CAP` (`details.bins` liệt kê ô) — hiện `message` |
+| 36.4 | Tạo kệ / sửa ô | Sức chứa ô khu lấy hàng **1–30** (`max`), quá thì `400 WH_BIN_CAPACITY_LIMIT` |
+| 36.5 | Mức tối thiểu | Bỏ ô nhập mức tối thiểu. Ngưỡng bổ sung cố định: ô lấy hàng còn **dưới 5** là vào "Cần bổ sung". `PATCH .../min-quantity` luôn `400 WH_MIN_QUANTITY_FIXED` |
+| 36.6 | Phiếu nhập | Không đổi màn. Khác: phần dư của ô lấy hàng **luôn** vào Khu lưu trữ (trước chỉ khi kho có khu dự trữ), không còn lỗi `WH_RESERVE_NO_FREE_BIN`. Gợi ý chia ô trả 1 dòng `binCode: "LUU-TRU"` → hiện "Khu lưu trữ". Vượt 500 / mã vẫn `409 WH_RESERVE_LIMIT` |
+| 36.7 | Thông báo | Loại mới `restock_needed` (Warehouse Staff, Admin, Store Owner): "N mã hết hàng ở Khu lưu trữ — cần nhập lô mới". Bấm mở `/app/inventory/reserve`. Khu / ô hệ thống không sửa, tắt, xoá, tạo kệ được: `409 WH_STORAGE_ZONE_LOCKED` |
+
+Dữ liệu cũ: chạy 1 lần `npx ts-node -r tsconfig-paths/register -r dotenv/config scripts/migrate-reserve-to-storage.ts` (chạy thử) rồi thêm `--apply` để chuyển hàng ở khu dự trữ cũ sang Khu lưu trữ và tắt các khu cũ đã trống.
 
 ---
 

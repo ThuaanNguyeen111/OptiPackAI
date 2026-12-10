@@ -989,6 +989,23 @@ Mỗi lần nhập hàng tạo **lô** có **ngày nhập kho** (`received_at`).
 - **Lịch sử** (`activity_logs`, loại `orders`): `order_group.split`, `order_group.merged`, `order_group.recipient_names_differ`.
 - So tên không phân biệt hoa thường, dấu, khoảng trắng; tên có `*` (sàn che) không đem so.
 
+## 42. 🆕 10–11/12/2026 — Khu lưu trữ nằm ngoài kệ, sức chứa ô lấy hàng ≤ 30, ngưỡng bổ sung cố định (AOFP-517)
+
+Khu lưu trữ (trước: khu dự trữ có dãy / kệ) giờ là **1 khu + 1 ô hệ thống mỗi kho**, mã `LUU-TRU` (`is_system: true`), tự tạo khi cần. Mỗi mã 1 dòng tồn, tối đa **500 / mã** (tính trên mọi ô dự trữ của kho), ô không có sức chứa.
+
+| Method | Route | Role | Mô tả |
+| ------ | ----- | ---- | ----- |
+| 🔄 GET | `/warehouse/warehouses/:warehouseId/zones`, `.../bin-locations`, `/warehouse/zones/:zoneId/bin-locations` | như cũ | Không trả khu / ô hệ thống |
+| 🔄 POST / PATCH | `/warehouse/warehouses/:warehouseId/zones`, `/warehouse/zones/:zoneId` | Admin | `zone_type: 'reserve'` → 400 `WH_RESERVE_ZONE_RETIRED`. Đổi khu dự trữ cũ sang `pick` khi còn ô sức chứa > 30 → 409 `WH_ZONE_BINS_OVER_PICK_CAP` (`details.bins`). Sửa / tắt / xoá / tạo kệ trong khu hệ thống, sửa / tắt / xoá ô hệ thống → 409 `WH_STORAGE_ZONE_LOCKED` |
+| 🔄 POST / PATCH | tạo kệ (`capacity_per_cell`), sửa ô (`capacity`) | Admin | Khu lấy hàng 1–30, quá → 400 `WH_BIN_CAPACITY_LIMIT` |
+| 🔄 PATCH | `.../sku-bin-assignments/:assignmentId/min-quantity` | Admin | Luôn 400 `WH_MIN_QUANTITY_FIXED` — ngưỡng cố định: ô lấy hàng còn **dưới 5** (ô sức chứa ≤ 5 thì dưới sức chứa) là cần bổ sung |
+| 🔄 POST | `/warehouse/warehouses/:warehouseId/receipts` | Admin, Warehouse | Phần dư của ô lấy hàng luôn vào Khu lưu trữ (kể cả kho chưa từng có khu dự trữ). Bỏ lỗi `WH_RESERVE_NO_FREE_BIN`. Vượt 500 / mã → 409 `WH_RESERVE_LIMIT` (`details.sku`) |
+| 🔄 GET | `.../putaway-suggestions` | Admin, Warehouse | Phần dư gợi ý vào ô dự trữ mã đang có hàng, không có thì `binCode: "LUU-TRU"` |
+| 🔄 GET | `.../reserve-stock` | Admin, Warehouse, Store Owner | Mỗi dòng thêm `lowThreshold` (5), `inStorage` (true = ở Khu lưu trữ, false = còn ở ô khu dự trữ cũ) |
+
+- **Thông báo mới `restock_needed`** (Warehouse Staff, Admin, Store Owner): mã ở Khu lưu trữ về 0 → "N mã hết hàng ở Khu lưu trữ — cần nhập lô mới (kho X)". Báo 1 lần tới khi mã có hàng lại.
+- **Dữ liệu cũ:** `scripts/migrate-reserve-to-storage.ts` (chạy thử mặc định, `--apply` để ghi) chuyển hàng ở khu dự trữ cũ sang Khu lưu trữ bằng Chuyển ô (giữ lô, ghi sổ), rồi tắt khu cũ đã trống. Dòng lỗi (VD vượt 500) giữ nguyên.
+
 ## 41. 🆕 09/12/2026 — Đồng bộ catalog Tiki (AOFP-492)
 
 | Method | Route | Role | Mô tả |
