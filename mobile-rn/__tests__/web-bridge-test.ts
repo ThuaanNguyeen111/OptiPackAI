@@ -2,6 +2,7 @@ import { UserRole } from '@/features/auth/auth-models';
 import { resolveNotificationPath } from '@/features/notifications/notification-nav';
 import { mapNotification } from '@/features/notifications/notifications-repository';
 import { embedUrl, parseBridgeMessage, tokenReplyScript } from '@/features/web/web-bridge';
+import { navigateScript } from '@/features/web/web-store';
 import { ApiClient } from '@/lib/api/api-client';
 import { createMemoryTokenStore } from '@/lib/storage/token-store';
 
@@ -82,5 +83,20 @@ describe('thông báo', () => {
     expect(resolveNotificationPath(n('delivery_failed'), UserRole.SHIPPING_COORDINATOR)).toBe('/app/shipping');
     expect(resolveNotificationPath(n('return_requested'), UserRole.ADMIN)).toBe('/app/admin/returns');
     expect(resolveNotificationPath(n('không biết', null, null), UserRole.ADMIN)).toBe('/app');
+  });
+});
+
+describe('WebView chung — đổi trang không tải lại', () => {
+  it('web báo trang và tên trang; đường dẫn lạ bị bỏ', () => {
+    expect(parseBridgeMessage('{"type":"optipack:route","path":"/app/packing"}')).toEqual({ type: 'optipack:route', path: '/app/packing' });
+    expect(parseBridgeMessage('{"type":"optipack:route","path":"https://x"}')).toBeNull();
+    expect(parseBridgeMessage('{"type":"optipack:title","title":"  Đóng gói "}')).toEqual({ type: 'optipack:title', title: 'Đóng gói' });
+    expect(parseBridgeMessage('{"type":"optipack:title","title":"  "}')).toBeNull();
+  });
+
+  it('đổi trang bằng history + popstate, đường dẫn là chuỗi JSON', () => {
+    const script = navigateScript('/app/x?q="a"');
+    expect(script).toContain('pushState(null, \'\', "/app/x?q=\\"a\\"")');
+    expect(script).toContain("new PopStateEvent('popstate')");
   });
 });

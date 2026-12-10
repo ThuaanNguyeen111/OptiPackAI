@@ -7,42 +7,54 @@ import { Button } from '@/components/ui/Button';
 import { api, authStore, useAuth } from '@/features/auth/auth-store';
 import { embedUrl, parseBridgeMessage, tokenReplyScript } from '@/features/web/web-bridge';
 import { openDocument } from '@/features/web/web-documents';
+import { navigateScript, useWeb, webStore } from '@/features/web/web-store';
 import { env } from '@/lib/env';
 import { useTheme } from '@/theme/theme';
 
 /**
- * Một trang của web nội bộ (`/app/...`) mở trong WebView, đăng nhập sẵn bằng phiên của app.
- * Nghiệp vụ và giao diện là của web nên luôn khớp web; app lo phần web không làm được trong WebView:
- * cấp token mới, mở PDF, đăng xuất, mở link ngoài, nút Back của Android.
+ * WebView DUY NHẤT của app (tab `web`), đăng nhập sẵn bằng phiên của app. Web nạp một lần; mở trang khác
+ * (tab, Menu, thông báo) là đổi trang trong web — không tải lại. Nghiệp vụ và giao diện là của web nên
+ * luôn khớp web; app lo phần WebView không làm được: cấp token mới, mở PDF, đăng xuất, link ngoài, nút Back.
  */
-export function WebPage({ path }: { path: string }): React.JSX.Element {
+export function WebPage(): React.JSX.Element {
   const { hex } = useTheme();
   const role = useAuth((s) => s.user?.role ?? null);
+  const request = useWeb((s) => s.request);
   // Khai báo kiểu của react-native-webview mặc định P = undefined → props thành never: truyền P = object.
   const ref = useRef<WebView<object>>(null);
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const ready = useRef(false);
   const canGoBack = useRef(false);
 
-  const [attempt, setAttempt] = useState(0);
-
-  // Mở trang bằng token hiện tại của app (fragment không gửi lên máy chủ).
+  // Nạp web một lần (và mỗi lần Thử lại) ở trang đang được yêu cầu, bằng token hiện tại của app.
   useEffect(() => {
     if (role === null) return;
     let active = true;
+    ready.current = false;
+    // Tên trang / trang cũ (của lần nạp trước hoặc tài khoản trước) không còn đúng.
+    webStore.setState({ path: null, title: null });
     void api.accessTokenFor(null).then((token) => {
       if (!active) return;
+      const path = webStore.getState().request?.path ?? '/app';
       if (token) setUrl(embedUrl(env.webBaseUrl, path, token, role, env.apiBaseUrl));
       else setFailed('Không lấy được phiên đăng nhập. Kiểm tra mạng rồi thử lại.');
     });
     return () => {
       active = false;
     };
-  }, [path, role, attempt]);
+  }, [role, attempt]);
+
+  // Mở trang khác khi web đã chạy: đổi trang ngay trong web.
+  useEffect(() => {
+    if (request && ready.current) ref.current?.injectJavaScript(navigateScript(request.path));
+  }, [request]);
 
   const retry = (): void => {
     setFailed(null);
+    setUrl(null);
     setAttempt((n) => n + 1);
   };
 
@@ -61,18 +73,36 @@ export function WebPage({ path }: { path: string }): React.JSX.Element {
   const onMessage = useCallback(async (event: WebViewMessageEvent) => {
     const msg = parseBridgeMessage(event.nativeEvent.data);
     if (!msg) return;
-    if (msg.type === 'optipack:token-request') {
-      const token = await api.accessTokenFor(msg.stale);
-      ref.current?.injectJavaScript(tokenReplyScript(token));
-    } else if (msg.type === 'optipack:document') {
-      setNotice(null);
-      try {
-        await openDocument(msg.path);
-      } catch (error) {
-        setNotice(error instanceof Error ? error.message : 'Không mở được tài liệu.');
+    switch (msg.type) {
+      case 'optipack:route': {
+        // Trang đầu tiên đã dựng xong: từ giờ đổi trang bằng điều hướng trong web. Có yêu cầu mở trang
+        // khác trong lúc web còn nạp thì mở ngay.
+        const first = !ready.current;
+        ready.current = true;
+        webStore.setState({ path: msg.path });
+        const wanted = webStore.getState().request?.path;
+        if (first && wanted && wanted !== msg.path) ref.current?.injectJavaScript(navigateScript(wanted));
+        break;
       }
-    } else {
-      await authStore.getState().logout();
+      case 'optipack:title':
+        webStore.setState({ title: msg.title });
+        break;
+      case 'optipack:token-request': {
+        const token = await api.accessTokenFor(msg.stale);
+        ref.current?.injectJavaScript(tokenReplyScript(token));
+        break;
+      }
+      case 'optipack:document':
+        setNotice(null);
+        try {
+          await openDocument(msg.path);
+        } catch (error) {
+          setNotice(error instanceof Error ? error.message : 'Không mở được tài liệu.');
+        }
+        break;
+      case 'optipack:logout':
+        await authStore.getState().logout();
+        break;
     }
   }, []);
 
@@ -98,16 +128,19 @@ export function WebPage({ path }: { path: string }): React.JSX.Element {
         key={attempt}
         ref={ref}
         source={{ uri: url }}
-        style={{ flex: 1, backgroundColor: 'transparent' }}
-        // Phiên web nằm trong localStorage của WebView: giữ giữa các lần mở tab.
+        style={{ flex: 1, backgroundColor: hex['ui-surface-sunken'] }}
+        // Phiên web nằm trong localStorage của WebView.
         domStorageEnabled
         javaScriptEnabled
         // Ảnh bằng chứng (niêm phong, sự cố…): ô chọn ảnh của web mở camera / thư viện ảnh.
         allowFileAccess
         mediaCapturePermissionGrantType="grant"
+        // Không phóng to trang bằng hai ngón (trang web đã dàn theo bề rộng điện thoại).
+        setBuiltInZoomControls={false}
+        overScrollMode="never"
         startInLoadingState
         renderLoading={() => (
-          <View className="absolute inset-0 items-center justify-center">
+          <View className="absolute inset-0 items-center justify-center bg-surface-sunken">
             <ActivityIndicator color={hex['ui-primary']} />
           </View>
         )}

@@ -1,14 +1,16 @@
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, View } from 'react-native';
-import { router, useFocusEffect } from 'expo-router';
+import { useFocusEffect } from 'expo-router';
 import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { Text } from '@/components/ui/Text';
 import { api, useAuth } from '@/features/auth/auth-store';
+import { openWeb } from '@/features/web/web-store';
 import { cn } from '@/lib/cn';
 import { useTheme } from '@/theme/theme';
 import { resolveNotificationPath } from './notification-nav';
 import { NotificationsRepository, type AppNotification } from './notifications-repository';
+import { refreshUnread } from './unread-store';
 
 const repo = new NotificationsRepository(api);
 
@@ -30,6 +32,7 @@ export function NotificationsScreen(): React.JSX.Element {
   const load = useCallback(async () => {
     try {
       setItems(await repo.list());
+      void refreshUnread();
       setError('');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Không tải được thông báo.');
@@ -42,14 +45,15 @@ export function NotificationsScreen(): React.JSX.Element {
   const open = async (n: AppNotification): Promise<void> => {
     if (!n.isRead) {
       setItems((cur) => cur?.map((x) => (x.id === n.id ? { ...x, isRead: true } : x)) ?? cur);
-      void repo.markRead(n.id).catch(() => undefined);
+      void repo.markRead(n.id).then(refreshUnread, () => undefined);
     }
-    router.push({ pathname: '/web', params: { path: resolveNotificationPath(n, role) } });
+    openWeb(resolveNotificationPath(n, role));
   };
 
   const readAll = async (): Promise<void> => {
     try {
       await repo.markAllRead();
+      void refreshUnread();
       setItems((cur) => cur?.map((x) => ({ ...x, isRead: true })) ?? cur);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Không đánh dấu được.');
