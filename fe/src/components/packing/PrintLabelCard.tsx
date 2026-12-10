@@ -10,6 +10,7 @@ import {
 import { ApiError, formatApiError } from '../../lib/api'
 import { quoteUnavailableText } from '../../lib/shipping-display'
 import { formatCurrency } from '../../utils/format'
+import { SHIPMENT_STATUS_LABELS, type Shipment } from '../../types/shipments'
 import { Button } from '../ui/Button'
 import { Select } from '../ui/Select'
 
@@ -50,7 +51,23 @@ export function PrintLabelCard({
   const [problem, setProblem] = useState<string | null>(null)
   const [quotes, setQuotes] = useState<ShippingServiceQuote[] | null>(null)
   const [choice, setChoice] = useState('')
+  const [shipment, setShipment] = useState<Shipment | null>(null)
+  /** Vận đơn tạo ngay tại ô này — BE đã báo Điều phối (AOFP-518). */
+  const [justCreated, setJustCreated] = useState(false)
   const noQuote = marketplacePickup || express
+
+  useEffect(() => {
+    if (!ready) return
+    let cancelled = false
+    getShipmentByGroup(groupId)
+      .then((row) => {
+        if (!cancelled) setShipment(row)
+      })
+      .catch(() => undefined) // chỉ để hiển thị; in nhãn vẫn dùng được
+    return () => {
+      cancelled = true
+    }
+  }, [groupId, ready])
 
   useEffect(() => {
     if (ready || noQuote) return
@@ -101,18 +118,20 @@ export function PrintLabelCard({
     setBusy(true)
     setProblem(null)
     try {
-      const shipment = await startShipment(
+      const created = await startShipment(
         groupId,
         undefined,
         chosen ? { carrierCode: chosen.carrierCode, serviceCode: chosen.serviceCode } : undefined,
       )
+      setShipment(created)
+      setJustCreated(true)
       onShipped?.()
-      if (shipment.carrierBookingError) {
+      if (created.carrierBookingError) {
         // Vận đơn đã tạo nhưng hãng chưa nhận — nhãn chưa có mã hãng, Điều phối đặt lại ở trang Vận chuyển.
         setProblem(
           vi
-            ? `Đã tạo vận đơn ${shipment.shipmentCode} nhưng hãng báo lỗi: ${shipment.carrierBookingError}. Chưa in nhãn: Điều phối bấm "Tạo lại ở hãng" ở trang Vận chuyển (tab Chờ hãng lấy).`
-            : `Shipment ${shipment.shipmentCode} created but the carrier rejected it: ${shipment.carrierBookingError}. The coordinator will rebook it.`,
+            ? `Đã tạo vận đơn ${created.shipmentCode} nhưng hãng báo lỗi: ${created.carrierBookingError}. Chưa in nhãn: Điều phối bấm "Tạo lại ở hãng" ở trang Vận chuyển (tab Chờ hãng lấy).`
+            : `Shipment ${created.shipmentCode} created but the carrier rejected it: ${created.carrierBookingError}. The coordinator will rebook it.`,
         )
         return
       }
@@ -128,12 +147,12 @@ export function PrintLabelCard({
     setBusy(true)
     setProblem(null)
     try {
-      const shipment = await getShipmentByGroup(groupId)
-      if (!shipment) {
+      const row = shipment ?? (await getShipmentByGroup(groupId))
+      if (!row) {
         setProblem(vi ? 'Nhóm này chưa có vận đơn.' : 'This group has no shipment yet.')
         return
       }
-      const label = await getCarrierLabel(shipment.id)
+      const label = await getCarrierLabel(row.id)
       if (label.url) openCarrierLabelUrl(label.url)
       else setProblem(vi ? 'Hãng chưa trả nhãn cho vận đơn này.' : 'The carrier returned no label.')
     } catch (err: unknown) {
@@ -179,6 +198,33 @@ export function PrintLabelCard({
           </div>
         ) : null}
       </div>
+
+      {ready && shipment ? (
+        <div className="mt-3 rounded-md bg-success-soft px-3 py-2 text-sm text-success">
+          <p className="font-semibold">{vi ? 'Đã chuyển sang Vận chuyển' : 'Handed to shipping'}</p>
+          <p className="text-xs">
+            {[
+              `${vi ? 'Vận đơn' : 'Shipment'} ${shipment.shipmentCode}`,
+              [shipment.carrierName, shipment.serviceName].filter(Boolean).join(' · '),
+              shipment.carrierParcels?.length
+                ? `${String(shipment.carrierParcels.length)} ${vi ? 'kiện' : 'parcels'}`
+                : '',
+              SHIPMENT_STATUS_LABELS[shipment.status]?.[vi ? 'vi' : 'en'] ?? shipment.status,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </p>
+          <p className="text-xs">
+            {justCreated
+              ? vi
+                ? 'Đã báo Điều phối để bàn giao cho hãng. Dán nhãn lên từng kiện rồi để ở khu chờ giao.'
+                : 'The coordinator has been notified. Stick the labels and leave the parcels at the handover area.'
+              : vi
+                ? 'Điều phối lo bàn giao cho hãng ở trang Vận chuyển.'
+                : 'The coordinator hands it to the carrier on the Shipping page.'}
+          </p>
+        </div>
+      ) : null}
 
       {!ready ? (
         <div className="mt-3 flex flex-wrap items-end gap-2">

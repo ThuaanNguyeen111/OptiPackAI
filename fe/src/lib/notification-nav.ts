@@ -81,6 +81,7 @@ export function resolveNotificationPath(
   if (
     type === 'delivery_failed' ||
     type === 'carrier_booking_failed' ||
+    type === 'shipment_handed_to_shipping' ||
     type === 'delivery_returning' ||
     type === 'carrier_incident' ||
     type === 'delivery_overdue'

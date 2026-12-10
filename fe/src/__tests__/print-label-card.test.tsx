@@ -1,12 +1,13 @@
 // Ô "Nhãn vận đơn" ở màn Đóng gói — AOFP-518: đóng gói tự tạo vận đơn rồi in nhãn.
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PrintLabelCard } from '../components/packing/PrintLabelCard'
 import { ApiError } from '../lib/api'
 
 const open = vi.fn<(path: string) => Promise<void>>()
 const quote = vi.fn()
 const start = vi.fn()
+const byGroup = vi.fn()
 vi.mock('../api/shipping.api', () => ({
   openShippingDocument: (path: string) => open(path),
   openCarrierLabelUrl: vi.fn(),
@@ -14,7 +15,7 @@ vi.mock('../api/shipping.api', () => ({
 }))
 vi.mock('../api/shipments.api', () => ({
   startShipment: (...args: unknown[]) => start(...args) as unknown,
-  getShipmentByGroup: vi.fn(),
+  getShipmentByGroup: (id: string) => byGroup(id) as unknown,
   getCarrierLabel: vi.fn(),
 }))
 
@@ -32,11 +33,16 @@ const row = (carrierCode: string, serviceCode: string, totalCostVnd: number, una
   assumptions: [],
 })
 
+beforeEach(() => {
+  byGroup.mockResolvedValue(null)
+})
+
 afterEach(() => {
   cleanup()
   open.mockReset()
   quote.mockReset()
   start.mockReset()
+  byGroup.mockReset()
 })
 
 describe('PrintLabelCard', () => {
@@ -63,6 +69,36 @@ describe('PrintLabelCard', () => {
     await vi.waitFor(() => expect(open).toHaveBeenCalledWith('/documents/shipping-label/g1'))
     expect(start).toHaveBeenCalledWith('g1', undefined, { carrierCode: 'GHN', serviceCode: 'FAST' })
     expect(onShipped).toHaveBeenCalled()
+  })
+
+  it('đã có vận đơn: hiện đã chuyển sang Vận chuyển với mã, hãng, số kiện, trạng thái', async () => {
+    byGroup.mockResolvedValue({
+      id: 's1',
+      shipmentCode: 'SHP-9',
+      carrierName: 'GHN',
+      serviceName: 'Chuẩn',
+      status: 'awaiting_pickup',
+      carrierParcels: [{}, {}],
+    })
+    render(<PrintLabelCard groupId="g9" vi ready />)
+    expect(await screen.findByText('Đã chuyển sang Vận chuyển')).toBeTruthy()
+    const line = screen.getByText(/SHP-9/).textContent ?? ''
+    expect(line).toContain('GHN · Chuẩn')
+    expect(line).toContain('2 kiện')
+    expect(byGroup).toHaveBeenCalledWith('g9')
+  })
+
+  it('tạo xong: báo đã báo Điều phối', async () => {
+    quote.mockResolvedValue({ quotes: [row('GHN', 'STD', 30000)], recommended: null })
+    start.mockResolvedValue({ id: 's2', shipmentCode: 'SHP-2', status: 'awaiting_pickup', carrierBookingError: null })
+    open.mockResolvedValue()
+    const { rerender } = render(<PrintLabelCard groupId="g2" vi ready={false} />)
+    await screen.findByText(/GHN · STD/)
+    fireEvent.click(screen.getByRole('button', { name: /Tạo vận đơn & in nhãn/ }))
+    await vi.waitFor(() => expect(open).toHaveBeenCalled())
+    // Màn cha tải lại nhóm → shipped.
+    rerender(<PrintLabelCard groupId="g2" vi ready />)
+    expect(await screen.findByText(/Đã báo Điều phối/)).toBeTruthy()
   })
 
   it('đơn Tiki: không báo giá, tạo vận đơn không chọn hãng', async () => {
