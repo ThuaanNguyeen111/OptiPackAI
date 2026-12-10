@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import { Button } from './Button'
@@ -23,6 +23,36 @@ export type BinGridOption = {
   group?: string | null
 }
 
+type ParsedRack = {
+  aisle: string
+  aisleNo: number
+  side: 'T' | 'P'
+  bay: string
+  bayNo: number
+  face: string
+}
+
+type RackView = {
+  key: string
+  side: 'T' | 'P'
+  bay: string
+  bins: BinGridOption[]
+}
+
+type AisleView = {
+  key: string
+  aisle: string
+  aisleNo: number
+  left: RackView[]
+  right: RackView[]
+}
+
+type ZoneView = {
+  label: string
+  aisles: AisleView[]
+  loose: BinGridOption[]
+}
+
 function stockLabel(quantity: number): string {
   return quantity.toLocaleString('vi-VN')
 }
@@ -37,41 +67,210 @@ function fold(value: string): string {
   return value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 }
 
+function binHaystack(bin: BinGridOption): string {
+  return [bin.code, bin.sku ?? '', bin.group ?? '', ...skuLines(bin).map((line) => line.sku)].join(' ')
+}
+
 /**
- * Mã 5 phần `KHU-Dãy-BênKệ-Tầng-Ô` tách thành nhãn kệ và mặt ô.
- * Mã ngắn hơn giữ nguyên, để khỏi cắt nhầm `KA-01-01`.
+ * Mã 5 phần `KHU-Dãy-BênKệ-Tầng-Ô`. Mã ngắn hơn không phải kệ chuẩn mới.
  */
-function placeOf(
-  code: string,
-  zone: string,
-  vi: boolean,
-): { shelf: string; face: string } {
+function parseRack(code: string, zone: string): ParsedRack | null {
   const parts = code.split('-').filter((part) => part.length > 0)
-  if (parts.length < 5 || (zone !== '' && parts[0] !== zone)) return { shelf: '', face: code }
-  const aisle = parts[1] ?? ''
-  const bay = parts[2] ?? ''
+  if (parts.length < 5) return null
+  if (zone !== '' && parts[0] !== zone) return null
+  const aisleToken = parts[1] ?? ''
+  const bayToken = parts[2] ?? ''
+  const aisleMatch = /^D(\d+)$/i.exec(aisleToken)
+  const bayMatch = /^([TP])(\d+)$/i.exec(bayToken)
+  if (!aisleMatch?.[1] || !bayMatch?.[1] || !bayMatch[2]) return null
+  const side = bayMatch[1].toUpperCase() === 'T' ? 'T' : 'P'
   return {
-    shelf: `${aisleCaption(aisle, vi)} · ${bayCaption(bay, vi)}`,
+    aisle: aisleToken.toUpperCase(),
+    aisleNo: Number(aisleMatch[1]),
+    side,
+    bay: bayMatch[2].padStart(2, '0'),
+    bayNo: Number(bayMatch[2]),
     face: parts.slice(3).join('-'),
   }
 }
 
-function aisleCaption(token: string, vi: boolean): string {
-  const match = /^D(\d+)$/i.exec(token)
-  const number = match?.[1] ? String(Number(match[1])) : token
-  return vi ? `Dãy ${number}` : `Aisle ${number}`
+function rackKey(zone: string, parsed: ParsedRack): string {
+  return `${zone}|${parsed.aisle}|${parsed.side}|${parsed.bay}`
 }
 
-function bayCaption(token: string, vi: boolean): string {
-  const match = /^([TP])(\d+)$/i.exec(token)
-  if (!match?.[1] || !match[2]) return token
-  const left = match[1].toUpperCase() === 'T'
-  const side = left ? (vi ? 'Trái' : 'Left') : vi ? 'Phải' : 'Right'
-  return `${side} ${match[2]}`
+function aisleTitle(aisleNo: number, vi: boolean): string {
+  return vi ? `Lối đi ${String(aisleNo)}` : `Aisle ${String(aisleNo)}`
+}
+
+function sideWord(side: 'T' | 'P', vi: boolean): string {
+  if (side === 'T') return vi ? 'Trái' : 'Left'
+  return vi ? 'Phải' : 'Right'
+}
+
+function rackCaption(bay: string, vi: boolean): string {
+  return vi ? `Kệ ${bay}` : `Bay ${bay}`
+}
+
+function sortRacks(rows: RackView[]): RackView[] {
+  return [...rows].sort((a, b) => Number(a.bay) - Number(b.bay))
+}
+
+function buildZones(bins: BinGridOption[]): ZoneView[] {
+  const zones: ZoneView[] = []
+  const zoneIndex = new Map<string, ZoneView>()
+  const aisleIndex = new Map<string, AisleView>()
+  const rackIndex = new Map<string, RackView>()
+
+  for (const bin of bins) {
+    const zoneLabel = bin.group?.trim() ?? ''
+    let zone = zoneIndex.get(zoneLabel)
+    if (!zone) {
+      zone = { label: zoneLabel, aisles: [], loose: [] }
+      zoneIndex.set(zoneLabel, zone)
+      zones.push(zone)
+    }
+    const parsed = parseRack(bin.code, zoneLabel)
+    if (!parsed) {
+      zone.loose.push(bin)
+      continue
+    }
+    const aKey = `${zoneLabel}|${parsed.aisle}`
+    let aisle = aisleIndex.get(aKey)
+    if (!aisle) {
+      aisle = { key: aKey, aisle: parsed.aisle, aisleNo: parsed.aisleNo, left: [], right: [] }
+      aisleIndex.set(aKey, aisle)
+      zone.aisles.push(aisle)
+    }
+    const rKey = rackKey(zoneLabel, parsed)
+    let rack = rackIndex.get(rKey)
+    if (!rack) {
+      rack = { key: rKey, side: parsed.side, bay: parsed.bay, bins: [] }
+      rackIndex.set(rKey, rack)
+      if (parsed.side === 'T') aisle.left.push(rack)
+      else aisle.right.push(rack)
+    }
+    rack.bins.push(bin)
+  }
+
+  for (const zone of zones) {
+    zone.aisles.sort((a, b) => a.aisleNo - b.aisleNo)
+    for (const aisle of zone.aisles) {
+      aisle.left = sortRacks(aisle.left)
+      aisle.right = sortRacks(aisle.right)
+    }
+  }
+  return zones
+}
+
+function CellButton({
+  bin,
+  zone,
+  draft,
+  onPick,
+}: {
+  bin: BinGridOption
+  zone: string
+  draft: string
+  onPick: (id: string) => void
+}) {
+  const lines = skuLines(bin)
+  const assigned = lines.length > 0
+  const picked = draft === bin.id
+  const parsed = parseRack(bin.code, zone)
+  const face = parsed?.face ?? bin.code
+  const detail = lines
+    .map((line) => (line.quantity === null ? line.sku : `${line.sku}, ${stockLabel(line.quantity)}`))
+    .join('; ')
+  return (
+    <button
+      type="button"
+      aria-pressed={picked}
+      aria-label={detail ? `${bin.code}, ${detail}` : bin.code}
+      title={detail ? `${bin.code} · ${detail}` : bin.code}
+      onClick={() => onPick(bin.id)}
+      className={cn(
+        'flex min-w-0 flex-col items-stretch gap-0.5 rounded border px-1.5 py-1 text-left',
+        'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
+        assigned ? 'border-primary/40 bg-primary-soft' : 'border-line bg-surface hover:bg-surface-alt',
+        picked && 'ring-2 ring-primary',
+      )}
+    >
+      <span className="truncate font-mono text-xs leading-tight text-ink-muted">{face}</span>
+      {lines.map((line) => (
+        <span key={line.sku} className="flex min-w-0 items-baseline gap-1">
+          <span className="min-w-0 flex-1 truncate text-xs font-medium leading-tight text-primary">{line.sku}</span>
+          {line.quantity === null ? null : (
+            <span className="shrink-0 text-xs leading-tight text-ink tabular-nums">{stockLabel(line.quantity)}</span>
+          )}
+        </span>
+      ))}
+    </button>
+  )
+}
+
+function CellGrid({
+  bins,
+  zone,
+  draft,
+  onPick,
+}: {
+  bins: BinGridOption[]
+  zone: string
+  draft: string
+  onPick: (id: string) => void
+}) {
+  return (
+    <div className="grid grid-cols-[repeat(auto-fill,minmax(11.5rem,1fr))] gap-1">
+      {bins.map((bin) => (
+        <CellButton key={bin.id} bin={bin} zone={zone} draft={draft} onPick={onPick} />
+      ))}
+    </div>
+  )
+}
+
+function RackButton({
+  rack,
+  vi,
+  open,
+  selected,
+  onToggle,
+}: {
+  rack: RackView
+  vi: boolean
+  open: boolean
+  selected: boolean
+  onToggle: () => void
+}) {
+  const assigned = rack.bins.some((bin) => skuLines(bin).length > 0)
+  const count = rack.bins.length
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      aria-controls={`rack-${rack.key}`}
+      aria-label={`${sideWord(rack.side, vi)} ${rackCaption(rack.bay, vi)}, ${String(count)} ${vi ? 'ô' : 'bins'}`}
+      onClick={onToggle}
+      className={cn(
+        'flex w-full items-center justify-between gap-2 rounded border px-2.5 py-2 text-left text-sm',
+        'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
+        assigned ? 'border-primary/40 bg-primary-soft' : 'border-line bg-surface hover:bg-surface-alt',
+        open && 'ring-2 ring-primary',
+        selected && !open && 'ring-1 ring-primary/60',
+      )}
+    >
+      <span className="min-w-0">
+        <span className="block font-medium text-ink">{rackCaption(rack.bay, vi)}</span>
+        <span className="text-xs text-ink-muted">
+          {count} {vi ? 'ô' : 'bins'}
+        </span>
+      </span>
+      <ChevronDown className={cn('size-4 shrink-0 text-ink-muted transition-transform duration-150', open && 'rotate-180')} />
+    </button>
+  )
 }
 
 /**
- * Chọn một ô kệ bằng lưới. Ô đã gán SKU dùng màu nhấn; ô trống giữ nền thẻ.
+ * Chọn một ô kệ. Kệ chuẩn mới: khu → lối đi (trái/phải) → nhấn kệ mới hiện ô.
  * Tìm kiếm ở đầu, đóng bằng nút X, chọn xong bấm Xác nhận mới ghi giá trị.
  */
 export function BinGridPicker({
@@ -98,7 +297,7 @@ export function BinGridPicker({
   searchPlaceholder: string
   emptyText: string
   closeLabel?: string
-  /** Nhãn dãy / trái-phải. Mặc định tiếng Việt. */
+  /** Nhãn lối đi / trái-phải. Mặc định tiếng Việt. */
   vi?: boolean
   disabled?: boolean
   className?: string
@@ -107,33 +306,53 @@ export function BinGridPicker({
   const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState(value)
   const [query, setQuery] = useState('')
+  const [focusRack, setFocusRack] = useState<string | null | 'none'>(null)
   const selected = bins.find((bin) => bin.id === value)
   const needle = fold(query.trim())
-  const visible = needle
-    ? bins.filter((bin) =>
-        [bin.code, bin.sku ?? '', bin.group ?? ''].some((part) => fold(part).includes(needle)),
-      )
-    : bins
-  const zones: Array<{ label: string; shelves: Array<{ label: string; bins: BinGridOption[] }> }> = []
-  for (const bin of visible) {
-    const zoneLabel = bin.group?.trim() ?? ''
-    let zone = zones.at(-1)
-    if (!zone || zone.label !== zoneLabel) {
-      zone = { label: zoneLabel, shelves: [] }
-      zones.push(zone)
+  const visible = needle ? bins.filter((bin) => fold(binHaystack(bin)).includes(needle)) : bins
+  const zones = useMemo(() => buildZones(visible), [visible])
+
+  const draftBin = bins.find((bin) => bin.id === draft)
+  const draftRackKey = draftBin
+    ? (() => {
+        const zone = draftBin.group?.trim() ?? ''
+        const parsed = parseRack(draftBin.code, zone)
+        return parsed ? rackKey(zone, parsed) : null
+      })()
+    : null
+
+  const searchRackKeys = useMemo(() => {
+    if (!needle) return new Set<string>()
+    const keys = new Set<string>()
+    for (const bin of visible) {
+      const zone = bin.group?.trim() ?? ''
+      const parsed = parseRack(bin.code, zone)
+      if (parsed) keys.add(rackKey(zone, parsed))
     }
-    const shelfLabel = placeOf(bin.code, zoneLabel, vi).shelf
-    let shelf = zone.shelves.at(-1)
-    if (!shelf || shelf.label !== shelfLabel) {
-      shelf = { label: shelfLabel, bins: [] }
-      zone.shelves.push(shelf)
-    }
-    shelf.bins.push(bin)
+    return keys
+  }, [needle, visible])
+
+  function isRackOpen(key: string): boolean {
+    if (searchRackKeys.has(key)) return true
+    if (focusRack === 'none') return false
+    if (focusRack === key) return true
+    if (focusRack === null && draftRackKey === key) return true
+    return false
+  }
+
+  function toggleRack(key: string): void {
+    setFocusRack((current) => {
+      const already =
+        searchRackKeys.has(key) || current === key || (current === null && draftRackKey === key)
+      if (already && !searchRackKeys.has(key)) return 'none'
+      return key
+    })
   }
 
   function openDialog(): void {
     setDraft(value)
     setQuery('')
+    setFocusRack(null)
     setOpen(true)
   }
 
@@ -141,6 +360,10 @@ export function BinGridPicker({
     if (!draft) return
     onChange(draft)
     setOpen(false)
+  }
+
+  function openAisleRacks(aisle: AisleView): RackView[] {
+    return [...aisle.left, ...aisle.right].filter((rack) => isRackOpen(rack.key))
   }
 
   return (
@@ -182,75 +405,96 @@ export function BinGridPicker({
             {zones.length === 0 ? (
               <p className="py-6 text-center text-sm text-ink-muted">{emptyText}</p>
             ) : (
-              <div className="space-y-3">
-                {zones.map((zone) => (
-                  <section key={zone.label || 'bins'}>
-                    {zone.label ? (
-                      <p className="sticky top-0 z-10 mb-1.5 bg-surface py-1 text-sm font-semibold text-ink">
-                        {zone.label}
-                        <span className="ml-2 text-xs font-normal text-ink-muted">
-                          {zone.shelves.reduce((sum, shelf) => sum + shelf.bins.length, 0)} ô
-                        </span>
-                      </p>
-                    ) : null}
-                    <div className="space-y-2">
-                      {zone.shelves.map((shelf) => (
-                        <div key={`${zone.label}:${shelf.label}`}>
-                          {shelf.label ? (
-                            <p className="mb-1 text-xs text-ink-muted">{shelf.label}</p>
-                          ) : null}
-                          <div className="grid grid-cols-[repeat(auto-fill,minmax(11.5rem,1fr))] gap-1">
-                            {shelf.bins.map((bin) => {
-                              const lines = skuLines(bin)
-                              const assigned = lines.length > 0
-                              const picked = draft === bin.id
-                              const face = placeOf(bin.code, zone.label, vi).face
-                              const detail = lines
-                                .map((line) =>
-                                  line.quantity === null ? line.sku : `${line.sku}, ${stockLabel(line.quantity)}`,
-                                )
-                                .join('; ')
-                              return (
-                                <button
-                                  key={bin.id}
-                                  type="button"
-                                  aria-pressed={picked}
-                                  aria-label={detail ? `${bin.code}, ${detail}` : bin.code}
-                                  title={detail ? `${bin.code} · ${detail}` : bin.code}
-                                  onClick={() => setDraft(bin.id)}
-                                  className={cn(
-                                    'flex min-w-0 flex-col items-stretch gap-0.5 rounded border px-1.5 py-1 text-left',
-                                    'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
-                                    assigned
-                                      ? 'border-primary/40 bg-primary-soft'
-                                      : 'border-line bg-surface hover:bg-surface-alt',
-                                    picked && 'ring-2 ring-primary',
+              <div className="space-y-4">
+                {zones.map((zone) => {
+                  const binCount =
+                    zone.loose.length +
+                    zone.aisles.reduce(
+                      (sum, aisle) =>
+                        sum +
+                        aisle.left.reduce((n, rack) => n + rack.bins.length, 0) +
+                        aisle.right.reduce((n, rack) => n + rack.bins.length, 0),
+                      0,
+                    )
+                  return (
+                    <section key={zone.label || 'bins'}>
+                      {zone.label ? (
+                        <p className="sticky top-0 z-10 mb-2 bg-surface py-1 text-sm font-semibold text-ink">
+                          {zone.label}
+                          <span className="ml-2 text-xs font-normal text-ink-muted">
+                            {binCount} {vi ? 'ô' : 'bins'}
+                          </span>
+                        </p>
+                      ) : null}
+                      <div className="space-y-3">
+                        {zone.aisles.map((aisle) => {
+                          const opened = openAisleRacks(aisle)
+                          return (
+                            <div key={aisle.key} className="rounded-md border border-line">
+                              <p className="border-b border-line px-3 py-2 text-sm font-semibold text-ink">
+                                {aisleTitle(aisle.aisleNo, vi)}
+                                <span className="ml-2 font-mono text-xs font-normal text-ink-muted">{aisle.aisle}</span>
+                              </p>
+                              <div className="grid grid-cols-[minmax(0,1fr)_2.5rem_minmax(0,1fr)] gap-2 p-2">
+                                <div className="space-y-1.5">
+                                  <p className="text-xs font-medium text-ink-muted">{vi ? 'Trái' : 'Left'}</p>
+                                  {aisle.left.length === 0 ? (
+                                    <p className="text-xs text-ink-subtle">{vi ? 'Chưa có kệ' : 'No racks'}</p>
+                                  ) : (
+                                    aisle.left.map((rack) => (
+                                      <RackButton
+                                        key={rack.key}
+                                        rack={rack}
+                                        vi={vi}
+                                        open={isRackOpen(rack.key)}
+                                        selected={draftRackKey === rack.key}
+                                        onToggle={() => toggleRack(rack.key)}
+                                      />
+                                    ))
                                   )}
+                                </div>
+                                <div
+                                  aria-hidden
+                                  className="flex items-center justify-center rounded-sm bg-surface-sunken font-mono text-[10px] font-semibold tracking-wide text-ink-subtle"
                                 >
-                                  <span className="truncate font-mono text-xs leading-tight text-ink-muted">
-                                    {face}
-                                  </span>
-                                  {lines.map((line) => (
-                                    <span key={line.sku} className="flex min-w-0 items-baseline gap-1">
-                                      <span className="min-w-0 flex-1 truncate text-xs font-medium leading-tight text-primary">
-                                        {line.sku}
-                                      </span>
-                                      {line.quantity === null ? null : (
-                                        <span className="shrink-0 text-xs leading-tight text-ink tabular-nums">
-                                          {stockLabel(line.quantity)}
-                                        </span>
-                                      )}
-                                    </span>
-                                  ))}
-                                </button>
-                              )
-                            })}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </section>
-                ))}
+                                  {aisle.aisle}
+                                </div>
+                                <div className="space-y-1.5">
+                                  <p className="text-xs font-medium text-ink-muted">{vi ? 'Phải' : 'Right'}</p>
+                                  {aisle.right.length === 0 ? (
+                                    <p className="text-xs text-ink-subtle">{vi ? 'Chưa có kệ' : 'No racks'}</p>
+                                  ) : (
+                                    aisle.right.map((rack) => (
+                                      <RackButton
+                                        key={rack.key}
+                                        rack={rack}
+                                        vi={vi}
+                                        open={isRackOpen(rack.key)}
+                                        selected={draftRackKey === rack.key}
+                                        onToggle={() => toggleRack(rack.key)}
+                                      />
+                                    ))
+                                  )}
+                                </div>
+                              </div>
+                              {opened.map((rack) => (
+                                <div key={rack.key} id={`rack-${rack.key}`} className="border-t border-line px-3 py-2">
+                                  <p className="mb-1.5 text-xs font-medium text-ink">
+                                    {sideWord(rack.side, vi)} · {rackCaption(rack.bay, vi)}
+                                  </p>
+                                  <CellGrid bins={rack.bins} zone={zone.label} draft={draft} onPick={setDraft} />
+                                </div>
+                              ))}
+                            </div>
+                          )
+                        })}
+                        {zone.loose.length > 0 ? (
+                          <CellGrid bins={zone.loose} zone={zone.label} draft={draft} onPick={setDraft} />
+                        ) : null}
+                      </div>
+                    </section>
+                  )
+                })}
               </div>
             )}
           </div>
