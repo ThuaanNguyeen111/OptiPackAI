@@ -21,12 +21,15 @@ describe('WarehouseService — mỗi mã chỉ 1 ô dự trữ', () => {
     { _id: ka1, zone_id: pickZone, bin_code: 'KA-1', capacity: 20, pick_sequence: 3 },
   ];
 
+  const storageZone = new Types.ObjectId();
+  const storageBin = { _id: new Types.ObjectId(), zone_id: storageZone, bin_code: 'LUU-TRU', capacity: null, is_system: true };
   function build(rows: Record<string, unknown>[]): WarehouseService {
     const binModel = {
+      findOneAndUpdate: jest.fn().mockResolvedValue(storageBin),
       find: jest.fn((f: { zone_id?: { $in: Types.ObjectId[] }; _id?: { $in: Types.ObjectId[] } }) => {
         if (f.zone_id) return chain(bins.filter((b) => f.zone_id?.$in.some((z) => z.equals(b.zone_id))));
-        if (f._id) return chain(bins.filter((b) => f._id?.$in.some((z) => z.equals(b._id))));
-        return chain(bins);
+        if (f._id) return chain([...bins, storageBin].filter((b) => f._id?.$in.some((z) => z.equals(b._id))));
+        return chain([...bins, storageBin]);
       }),
     };
     const assignmentModel = {
@@ -44,7 +47,7 @@ describe('WarehouseService — mỗi mã chỉ 1 ô dự trữ', () => {
     };
     return new WarehouseService(
       { findById: jest.fn().mockResolvedValue({ _id: warehouseId, is_active: true }) } as never,
-      { find: jest.fn(() => chain([{ _id: reserveZone }])) } as never,
+      { find: jest.fn(() => chain([{ _id: reserveZone }])), findOneAndUpdate: jest.fn().mockResolvedValue({ _id: storageZone }) } as never,
       binModel as never,
       assignmentModel as never,
       {} as never,
@@ -89,10 +92,10 @@ describe('WarehouseService — mỗi mã chỉ 1 ô dự trữ', () => {
     expect(r).toMatchObject({ shortfall: 150, reserveHeld: 450, reserveCapped: 100 });
   });
 
-  it('gợi ý chia ô: mã chưa có ô dự trữ → chỉ dùng 1 ô dự trữ trống đầu tiên', async () => {
+  it('10/12/2026 — gợi ý chia ô: mã chưa có ô dự trữ cũ → phần dư vào Khu lưu trữ (không dùng ô dự trữ cũ trống)', async () => {
     const service = build([row(ka1, 20)]);
     const r = await service.suggestPutaway(warehouseId.toString(), { platform: 'lazada' as never, shop_id: 'shop-1', seller_sku: 'QUAN-01-DEN-M', quantity: 700 });
-    expect(r.allocations.map((a) => [a.binCode, a.quantity])).toEqual([['KD-1', 500]]);
-    expect(r).toMatchObject({ shortfall: 200, reserveCapped: 100 });
+    expect(r.allocations.map((a) => [a.binCode, a.quantity])).toEqual([['LUU-TRU', 500]]);
+    expect(r).toMatchObject({ shortfall: 200, reserveCapped: 200 });
   });
 });

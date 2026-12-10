@@ -32,6 +32,10 @@ export class WarehouseZone {
   @Prop({ type: String, enum: ZONE_TYPES, default: 'pick' })
   zone_type?: ZoneType;
 
+  // 10/12/2026 — Khu lưu trữ hệ thống (mỗi kho 1 khu, không có dãy / kệ, ẩn khỏi Cấu hình kho).
+  @Prop({ default: false })
+  is_system?: boolean;
+
   created_at?: Date;
   updated_at?: Date;
 }

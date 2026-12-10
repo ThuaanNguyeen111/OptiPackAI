@@ -19,7 +19,8 @@ describe('WarehouseService — rà soát K2', () => {
 
   beforeEach(() => {
     binModel = { findById: jest.fn(), updateOne: jest.fn().mockResolvedValue({}), bulkWrite: jest.fn() };
-    zoneModel = { findById: jest.fn() };
+    // 10/12/2026 — sửa sức chứa đọc loại khu (khu lấy hàng ≤ 30).
+    zoneModel = { findById: jest.fn(() => ({ select: () => ({ lean: () => Promise.resolve({ zone_code: 'KA', zone_type: 'pick' }) }) })) };
     warehouseModel = { findById: jest.fn().mockResolvedValue({ _id: warehouseId, warehouse_code: 'WH-01', is_active: true }) };
     // 10.7 — sửa sức chứa đọc mức tối thiểu trong ô (ở đây: chưa đặt mức nào)
     assignmentModel = { aggregate: jest.fn(), find: jest.fn(() => ({ select: () => ({ lean: () => Promise.resolve([]) }) })) };
@@ -58,9 +59,9 @@ describe('WarehouseService — rà soát K2', () => {
       binModel.findById.mockResolvedValue(bin);
       assignmentModel.aggregate.mockResolvedValue([{ total: 7 }]);
 
-      await service.updateBin(binId.toString(), { capacity: 40 });
+      await service.updateBin(binId.toString(), { capacity: 25 });
 
-      expect(binModel.updateOne).toHaveBeenCalledWith({ _id: binId }, { $set: { capacity: 40 } });
+      expect(binModel.updateOne).toHaveBeenCalledWith({ _id: binId }, { $set: { capacity: 25 } });
     });
   });
 

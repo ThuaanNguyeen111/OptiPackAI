@@ -82,6 +82,11 @@ export const WAREHOUSE_ERROR_CODES = {
   RESERVE_NEEDS_PICK_LEVELS: 'WH_RESERVE_NEEDS_PICK_LEVELS', // 409 — phần dư vào dự trữ nhưng ô lấy hàng chưa có sức chứa / ngưỡng bổ sung
   RESERVE_NO_FREE_BIN: 'WH_RESERVE_NO_FREE_BIN', // 409 — khu dự trữ hết ô trống cho mã mới
   RESERVE_SKU_HAS_BIN: 'WH_RESERVE_SKU_HAS_BIN', // 409 — mã đã có hàng ở 1 ô dự trữ khác (mỗi mã chỉ 1 ô dự trữ, 10/12/2026)
+  BIN_CAPACITY_LIMIT: 'WH_BIN_CAPACITY_LIMIT', // 400 — sức chứa ô vượt mức tối đa (khu lấy hàng 30, khu dự trữ 500) (10/12/2026)
+  RESERVE_ZONE_RETIRED: 'WH_RESERVE_ZONE_RETIRED', // 400 — không tạo / đổi sang khu dự trữ nữa: Khu lưu trữ nằm ngoài kệ (10/12/2026)
+  STORAGE_ZONE_LOCKED: 'WH_STORAGE_ZONE_LOCKED', // 409 — khu / ô hệ thống của Khu lưu trữ không sửa, tắt, xoá, tạo kệ (10/12/2026)
+  ZONE_BINS_OVER_PICK_CAP: 'WH_ZONE_BINS_OVER_PICK_CAP', // 409 — đổi khu sang lấy hàng khi còn ô sức chứa trên 30 (10/12/2026)
+  MIN_QUANTITY_FIXED: 'WH_MIN_QUANTITY_FIXED', // 400 — ngưỡng bổ sung cố định 5, không đặt từng ô nữa (10/12/2026)
   NOTHING_TO_REPLENISH: 'WH_NOTHING_TO_REPLENISH', // 409 — bấm bổ sung nhưng ô đã đủ / dự trữ hết
   // 09/12/2026 — tạo kho theo Tỉnh/TP → Quận/Huyện, mã kho WH-{viết tắt}-{số}
   INVALID_LOCATION: 'WH_INVALID_LOCATION', // 400 — mã tỉnh/quận không có hoặc quận không thuộc tỉnh

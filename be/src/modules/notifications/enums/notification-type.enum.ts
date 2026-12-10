@@ -74,4 +74,6 @@ export enum NotificationType {
   RECEIPT_PHOTO_RESUBMITTED = 'receipt_photo_resubmitted',
   // 09/12/2026 — phiếu nhập bị huỷ (đã trừ tồn) — báo đích danh nhân viên lập phiếu để lập lại.
   RECEIPT_CANCELLED = 'receipt_cancelled',
+  // 10/12/2026 — ô lấy hàng dưới ngưỡng (5) mà khu dự trữ hết mã — báo Warehouse Staff + Admin + Store Owner nhập lô mới.
+  RESTOCK_NEEDED = 'restock_needed',
 }

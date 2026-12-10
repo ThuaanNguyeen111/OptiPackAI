@@ -57,6 +57,10 @@ export class BinLocation {
 
   @Prop({ type: Number, default: undefined })
   pick_sequence?: number; // lộ trình hình rắn, tính lúc tạo kệ
+
+  // 10/12/2026 — ô hệ thống của Khu lưu trữ: nhiều mã, mỗi mã 1 dòng tồn (tối đa 500), không có sức chứa ô.
+  @Prop({ default: false })
+  is_system?: boolean;
   created_at?: Date;
   updated_at?: Date;
 }
