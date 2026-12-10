@@ -2844,10 +2844,11 @@ export class WarehouseService {
     // → lưu được, gắn cờ "Chưa đối chiếu AI".
     // 09/12/2026 — phiếu nhập lô LUÔN bắt đọc AI (Thuận chốt), không còn phụ thuộc công tắc `require_receipt_ocr`:
     // AI phải xem ảnh để chặn ảnh không phải phiếu. Công tắc chỉ còn tác dụng ở chỗ khác (nếu có), không ở đây.
+    // 10/12/2026 — chỉ lỗi tạm thời của nhà cung cấp AI mới có lần thử; chưa cấu hình AI thì không lưu được.
     let aiUnverified = false;
     if (this.receiptOcr && !dto.ocr_scan_id) {
       if (!dto.ocr_attempt_id) {
-        throw new AppException(RECEIPT_OCR_ERROR_CODES.OCR_REQUIRED, 'Cần đọc phiếu bằng AI trước khi lưu (bấm "Đọc phiếu"). AI không đọc được thì vẫn lưu được.', HttpStatus.BAD_REQUEST);
+        throw new AppException(RECEIPT_OCR_ERROR_CODES.OCR_REQUIRED, 'Cần AI đọc được phiếu trước khi lưu (bấm "Đọc phiếu"). AI lỗi tạm thời thì vẫn lưu được.', HttpStatus.BAD_REQUEST);
       }
       await this.receiptOcr.assertFailedAttempt(dto.ocr_attempt_id, actorId, photoUrls);
       aiUnverified = true;

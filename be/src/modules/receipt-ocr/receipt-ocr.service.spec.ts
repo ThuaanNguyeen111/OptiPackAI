@@ -47,15 +47,26 @@ describe('ReceiptOcrService.scan', () => {
   });
 
   // R1 (AOFP-311): 0 dòng, hoặc không đọc được cả NCC lẫn ngày → 422, không lưu scan.
-  it('10.4 — AI không đọc được (503 / 502 / 422) → ghi lần thử thất bại, lỗi trả kèm details.ocrAttemptId', async () => {
+  it('10.4 — nhà cung cấp AI lỗi (502) → ghi lần thử thất bại, lỗi trả kèm details.ocrAttemptId', async () => {
     const attemptCreate = jest.fn((doc: Record<string, unknown>) => Promise.resolve({ _id: new Types.ObjectId(), ...doc }));
-    const config = { getProvider: jest.fn(() => Promise.resolve(null)), getVisionModel: jest.fn() };
+    const config = { getProvider: jest.fn(() => Promise.resolve(provider)), getVisionModel: jest.fn(() => Promise.resolve('vision-model')) };
     const service = new ReceiptOcrService(config as never, { create: jest.fn() } as never, undefined, undefined, undefined, { create: attemptCreate } as never);
+    post.mockRejectedValue(new Error('timeout'));
     await expect(service.scan([photo], 'lan')).rejects.toMatchObject({
-      errorCode: E.OCR_UNAVAILABLE,
+      errorCode: E.OCR_FAILED,
       details: { ocrAttemptId: expect.any(String) as string },
     });
-    expect(attemptCreate).toHaveBeenCalledWith(expect.objectContaining({ photo_urls: [photo], created_by: 'lan', error_code: E.OCR_UNAVAILABLE }));
+    expect(attemptCreate).toHaveBeenCalledWith(expect.objectContaining({ photo_urls: [photo], created_by: 'lan', error_code: E.OCR_FAILED }));
+  });
+
+  it('10/12/2026 — chưa cấu hình AI (503) → KHÔNG ghi lần thử, không lưu phiếu được tới khi có API key', async () => {
+    const attemptCreate = jest.fn();
+    const config = { getProvider: jest.fn(() => Promise.resolve(null)), getVisionModel: jest.fn() };
+    const service = new ReceiptOcrService(config as never, { create: jest.fn() } as never, undefined, undefined, undefined, { create: attemptCreate } as never);
+    const err: unknown = await service.scan([photo], 'lan').catch((e: unknown) => e);
+    expect(err).toMatchObject({ errorCode: E.OCR_UNAVAILABLE, status: 503 });
+    expect((err as { details?: { ocrAttemptId?: string } | null }).details?.ocrAttemptId).toBeUndefined();
+    expect(attemptCreate).not.toHaveBeenCalled();
   });
 
   it('09/12/2026 — AI phân loại ảnh: is_delivery_slip=false (VD ảnh selfie) → 422 NOT_A_SLIP, KHÔNG ghi lần thử (không lưu phiếu bằng ảnh đó được)', async () => {

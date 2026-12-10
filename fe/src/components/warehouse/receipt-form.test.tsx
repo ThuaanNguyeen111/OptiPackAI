@@ -4,8 +4,11 @@ import { EMPTY_RECEIPT_EVIDENCE } from './receipt-evidence'
 import {
   autoLinkSlip,
   buildReceiptInput,
+  displaySku,
   documentNoDiffers,
   isBackdated,
+  lineSku,
+  movedToReserve,
   receiptProblems,
   type ReceiptHeader,
   type ReceiptLine,
@@ -15,8 +18,8 @@ const header: ReceiptHeader = {
   receivedAt: '',
   backdateReason: EMPTY_REASON,
   lotCode: '',
-  supplier: '',
-  documentNo: '',
+  supplier: 'Xưởng may Bình Tân',
+  documentNo: 'PX-001',
   documentNoReason: EMPTY_REASON,
   note: '',
   partialReason: EMPTY_REASON,
@@ -103,8 +106,41 @@ describe('phiếu nhập nhiều dòng', () => {
 
   it('AI đọc lỗi: lưu tay và gửi kèm mã lần đọc', () => {
     const failed = { ...EMPTY_RECEIPT_EVIDENCE, photoUrls: ['u'], ocrError: 'x', ocrAttemptId: 'att' }
+    expect(receiptProblems(failed, header, [line({ slipIndex: null })], staff)).toEqual([])
     const body = buildReceiptInput(failed, header, [line({ slipIndex: null })], 'e2')
     expect(body.ocr_attempt_id).toBe('att')
     expect(body.ocr_scan_id).toBeUndefined()
+  })
+
+  it('ảnh không phải phiếu (không có mã lần đọc) thì chưa lưu được', () => {
+    const notSlip = { ...EMPTY_RECEIPT_EVIDENCE, photoUrls: ['u'], ocrError: 'Ảnh không giống phiếu' }
+    expect(receiptProblems(notSlip, header, [line({ slipIndex: null })], staff)).toEqual(['ảnh AI đọc được là phiếu (chụp lại)'])
+  })
+
+  it('chưa cấu hình AI thì chưa lưu được và nói rõ cần API key', () => {
+    const noAi = { ...EMPTY_RECEIPT_EVIDENCE, photoUrls: ['u'], ocrError: 'x', ocrErrorCode: 'WH_RECEIPT_OCR_UNAVAILABLE' }
+    expect(receiptProblems(noAi, header, [line({ slipIndex: null })], staff)).toEqual(['AI đọc phiếu (Admin chưa nhập API key)'])
+  })
+
+  it('thiếu nhà cung cấp hoặc số phiếu thì chưa lưu được', () => {
+    expect(receiptProblems(scanned, { ...header, supplier: ' A ', documentNo: 'PX' }, [line({})], staff)).toEqual([
+      'nhà cung cấp',
+      'số phiếu nhà cung cấp',
+    ])
+  })
+
+  it('mã đã nối SKU nội bộ gom chung mọi sàn, chưa nối thì tách theo sàn', () => {
+    const lazada = { platform: 'lazada', shopId: 's1', sellerSku: 'DAM-L', masterSku: 'DAM-004-DEN-M' }
+    const tiki = { platform: 'tiki', shopId: 's2', sellerSku: 'DAM-T', masterSku: 'DAM-004-DEN-M' }
+    expect(lineSku(lazada)).toBe(lineSku(tiki))
+    expect(displaySku(tiki)).toBe('DAM-004-DEN-M')
+    expect(lineSku({ ...lazada, masterSku: null })).not.toBe(lineSku({ ...tiki, masterSku: null }))
+    expect(displaySku({ ...lazada, masterSku: null })).toBe('DAM-L')
+  })
+
+  it('đếm phần BE chuyển sang ô dự trữ', () => {
+    const lines = [line({ binLocationId: 'pick', quantity: 100 })]
+    expect(movedToReserve(lines, [{ binLocationId: 'pick', quantity: 15 }, { binLocationId: 'reserve', quantity: 85 }])).toBe(85)
+    expect(movedToReserve(lines, [{ binLocationId: 'pick', quantity: 100 }])).toBe(0)
   })
 })

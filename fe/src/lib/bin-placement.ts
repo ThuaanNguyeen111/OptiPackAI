@@ -35,6 +35,15 @@ export function overCapacityQuestion(err: unknown, vi: boolean, question: string
  */
 export function describeBinPlacementBlock(err: unknown, vi: boolean): string | null {
   const code = getApiErrorCode(err)
+  if (code === 'WH_RESERVE_LIMIT') {
+    const remaining = err instanceof ApiError ? detailNumber(err, 'remaining') : null
+    const bin = getApiErrorDetailString(err, 'binCode')
+    if (remaining == null) return formatApiError(err)
+    return vi
+      ? `Khu dự trữ mỗi mã giữ tối đa 500${bin ? `, ô ${bin}` : ''} chỉ còn chỗ cho ${remaining}. Giảm số nhập rồi lưu lại.`
+      : `The reserve holds at most 500 per SKU${bin ? `; ${bin}` : ''} has room for ${remaining}. Lower the count and save again.`
+  }
+  if (code === 'WH_RESERVE_NEEDS_PICK_LEVELS' || code === 'WH_RESERVE_NO_FREE_BIN') return formatApiError(err)
   if (code === 'WH_BIN_OVER_CAPACITY_LIMIT') {
     const room = err instanceof ApiError ? detailNumber(err, 'remainingWithForce') : null
     const bin = getApiErrorDetailString(err, 'binCode')

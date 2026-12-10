@@ -464,7 +464,7 @@ export async function syncProductCatalog(input: {
   shopId?: string
   platform?: string
   full?: boolean
-} = {}): Promise<Array<{ ok: boolean; shopId: string; synced: number; products: number; error: string }>> {
+} = {}): Promise<Array<{ ok: boolean; platform: string; shopId: string; synced: number; products: number; error: string }>> {
   const res = asRecord(
     await apiRequest<unknown>(
       `/product-master/sync${qs({
@@ -482,6 +482,7 @@ export async function syncProductCatalog(input: {
     return [
       {
         ok: row.ok === true,
+        platform: pickString(row.platform),
         shopId: pickString(row.shopId, row.shop_id),
         synced: pickNumber(row.synced) ?? 0,
         products: pickNumber(row.products) ?? 0,

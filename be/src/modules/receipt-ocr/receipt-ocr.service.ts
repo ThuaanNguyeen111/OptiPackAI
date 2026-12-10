@@ -102,12 +102,14 @@ export class ReceiptOcrService {
    * 07/12/2026 (10.4) — đọc phiếu; AI không đọc được (503 chưa cấu hình / 502 lỗi) thì GHI LẠI lần thử và trả
    * `details.ocrAttemptId` để nhân viên nhập tay rồi lưu phiếu kèm mã này (khi công tắc bắt buộc đang bật).
    * 09/12/2026 — AI nói ảnh KHÔNG phải phiếu (422 NOT_A_SLIP) thì KHÔNG ghi lần thử: không lưu phiếu bằng ảnh đó được.
+   * 10/12/2026 — chưa cấu hình AI (503 UNAVAILABLE) cũng KHÔNG ghi: không ai kiểm được ảnh có phải phiếu không,
+   * nên chặn lưu tới khi Admin nhập API key. Chỉ lỗi tạm thời của nhà cung cấp AI (502) mới cho nhập tay.
    */
   async scan(photoUrls: string[], actorId: string): Promise<ReceiptOcrScanView> {
     try {
       return await this.scanOnce(photoUrls, actorId);
     } catch (error: unknown) {
-      const failed = error instanceof AppException && [E.OCR_UNAVAILABLE, E.OCR_FAILED].includes(error.errorCode as never);
+      const failed = error instanceof AppException && error.errorCode === E.OCR_FAILED;
       if (!failed || !this.attemptModel) throw error;
       const attempt = await this.attemptModel.create({ photo_urls: photoUrls, created_by: actorId, error_code: error.errorCode, created_at: new Date() });
       throw new AppException(error.errorCode, error.message, error.getStatus(), { ...(error.details ?? {}), ocrAttemptId: attempt._id.toString() });
@@ -127,6 +129,7 @@ export class ReceiptOcrService {
     if (!Types.ObjectId.isValid(attemptId)) invalid('Mã lần đọc phiếu không hợp lệ — bấm "Đọc phiếu" lại.');
     const attempt = await this.attemptModel.findById(attemptId).lean();
     if (!attempt) return invalid('Không tìm thấy lần đọc phiếu này — bấm "Đọc phiếu" lại.');
+    if (attempt.error_code === E.OCR_UNAVAILABLE) invalid('Lúc đọc phiếu AI chưa được cấu hình — nhờ Admin nhập API key rồi bấm "Đọc phiếu" lại.');
     if (attempt.created_by !== actorId) invalid('Lần đọc phiếu này của người khác — bạn cần tự bấm "Đọc phiếu".');
     if (Date.now() - attempt.created_at.getTime() > RECEIPT_OCR_ATTEMPT_VALID_MS) invalid('Lần đọc phiếu đã quá 30 phút — bấm "Đọc phiếu" lại.');
     const read = new Set(attempt.photo_urls);
@@ -141,7 +144,7 @@ export class ReceiptOcrService {
   private async scanOnce(photoUrls: string[], actorId: string): Promise<ReceiptOcrScanView> {
     const provider = await this.aiSettings.getProvider();
     if (!provider) {
-      throw new AppException(E.OCR_UNAVAILABLE, 'Chưa cấu hình AI đọc phiếu (Admin nhập API key ở Cài đặt đóng gói & AI) — hãy nhập số tay.', HttpStatus.SERVICE_UNAVAILABLE);
+      throw new AppException(E.OCR_UNAVAILABLE, 'Chưa cấu hình AI đọc phiếu — nhờ Admin nhập API key ở Cài đặt đóng gói & AI rồi đọc lại.', HttpStatus.SERVICE_UNAVAILABLE);
     }
     const model = (await this.aiSettings.getVisionModel()) || provider.model;
     let raw: unknown;
