@@ -1,5 +1,5 @@
-import { ComingSoon } from '@/components/ComingSoon';
+import { NotificationsScreen } from '@/features/notifications/NotificationsScreen';
 
 export default function NotificationsTab(): React.JSX.Element {
-  return <ComingSoon title="Thông báo" phase={5} />;
+  return <NotificationsScreen />;
 }

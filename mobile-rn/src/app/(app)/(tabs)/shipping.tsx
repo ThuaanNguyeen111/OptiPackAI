@@ -1,5 +1,6 @@
-import { ComingSoon } from '@/components/ComingSoon';
+import { WebPage } from '@/components/WebPage';
 
+/** Giao hàng = trang vận chuyển của web (vận đơn, hỏa tốc Ahamove, phiếu bàn giao). */
 export default function ShippingTab(): React.JSX.Element {
-  return <ComingSoon title="Giao hàng" phase={4} />;
+  return <WebPage path="/app/shipping" />;
 }

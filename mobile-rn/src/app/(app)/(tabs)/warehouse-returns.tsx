@@ -1,5 +1,6 @@
-import { ComingSoon } from '@/components/ComingSoon';
+import { WebPage } from '@/components/WebPage';
 
+/** Hoàn hàng = thẻ Hoàn hàng ở trang kho của web (nhận, kiểm hàng hoàn). */
 export default function WarehouseReturnsTab(): React.JSX.Element {
-  return <ComingSoon title="Hoàn hàng" phase={2} />;
+  return <WebPage path="/app/warehouse?tab=returns" />;
 }

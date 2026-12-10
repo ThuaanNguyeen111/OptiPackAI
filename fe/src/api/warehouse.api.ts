@@ -1,4 +1,5 @@
 import { apiRequest, apiRequestBlob } from '../lib/api'
+import { sendToApp } from '../lib/embed-session'
 import { newClientEventId } from '../utils/client-event-id'
 import type {
   AdjustStockInput,
@@ -1157,6 +1158,7 @@ export function writeStoredWarehouseId(id: string): void {
 
 /** Mở PDF kho (`GET /documents/bin-labels|sku-labels|picking-list|stock-receipt`) ở tab mới. */
 export async function openWarehouseDocument(path: string): Promise<void> {
+  if (sendToApp({ type: 'optipack:document', path })) return
   const blob = await apiRequestBlob(path)
   const url = URL.createObjectURL(blob)
   const opened = window.open(url, '_blank', 'noopener')
