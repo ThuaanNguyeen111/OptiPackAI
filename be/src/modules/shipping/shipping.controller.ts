@@ -147,7 +147,8 @@ export class ShippingController {
   }
 
   @Get('quote/:groupId')
-  @Roles(UserRole.SHIPPING_COORDINATOR, UserRole.STORE_OWNER, UserRole.ADMIN)
+  // AOFP-518 — Đóng gói chọn hãng ngay khi niêm phong xong (xem POST /shipments).
+  @Roles(UserRole.SHIPPING_COORDINATOR, UserRole.PACKAGING_STAFF, UserRole.STORE_OWNER, UserRole.ADMIN)
   @ApiOperation({
     summary:
       'Báo giá vận chuyển cho nhóm đơn: mỗi (hãng, dịch vụ) một dòng — cước từng kiện, tổng cước, thời gian giao dự kiến — kèm dịch vụ ĐỀ XUẤT theo tùy chọn của Store Owner.',

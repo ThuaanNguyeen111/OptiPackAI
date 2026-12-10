@@ -117,7 +117,8 @@ type QueueRow =
 
 const TABS: { id: QueueTab; vi: string; en: string }[] = [
   // Nhóm đã đóng gói nhưng chưa có vận đơn: việc kế tiếp là tạo vận đơn, chưa phải "chờ giao".
-  { id: 'packed', vi: 'Chờ tạo vận đơn', en: 'No shipment yet' },
+  // AOFP-518 — bên đóng gói tự tạo vận đơn khi niêm phong; tab này chỉ còn nhóm họ chưa/không tạo được.
+  { id: 'packed', vi: 'Cần xử lý vận đơn', en: 'Needs a shipment' },
   { id: 'awaiting_pickup', vi: 'Chờ hãng lấy', en: 'Awaiting pickup' },
   { id: 'out_for_delivery', vi: 'Đang giao', en: 'Out for delivery' },
   { id: 'delivery_failed', vi: 'Giao thất bại', en: 'Failed' },
@@ -1440,7 +1441,7 @@ export function ShippingPage() {
 
           <div className="ship-bench grid grid-cols-1 gap-6 lg:grid-cols-12">
             <div className="ship-bench-main space-y-3 lg:col-span-8">
-                {/* Chọn hãng / cài đặt chỉ cần khi TẠO vận đơn mới (tab Chờ tạo vận đơn); vận đơn đã tạo có hãng cố định, thông tin ở cột phải. Riêng khung Tiki còn nút in nhãn Tiki nên hiện ở mọi tab. */}
+                {/* Chọn hãng / cài đặt chỉ cần khi TẠO vận đơn mới (tab Cần xử lý vận đơn); vận đơn đã tạo có hãng cố định, thông tin ở cột phải. Riêng khung Tiki còn nút in nhãn Tiki nên hiện ở mọi tab. */}
                 {tab === 'packed' || marketplacePickup ? (
                 <>
                 {marketplacePickup ? (
@@ -1764,8 +1765,8 @@ export function ShippingPage() {
                           <TableCell colSpan={batching ? 6 : 5} className="py-8 text-center text-ink-muted">
                             {tab === 'packed'
                               ? vi
-                                ? 'Chưa có nhóm packed. Packaging cần niêm phong đủ các kiện trước.'
-                                : 'No packed groups. Packaging must confirm packed first.'
+                                ? 'Không có nhóm nào cần xử lý. Bên đóng gói tự tạo vận đơn khi niêm phong xong.'
+                                : 'Nothing to handle. Packing creates shipments when parcels are sealed.'
                               : vi
                                 ? 'Không có vận đơn ở trạng thái này.'
                                 : 'No shipments in this status.'}

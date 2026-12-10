@@ -372,7 +372,8 @@ export class ShipmentsController {
   }
 
   @Post()
-  @Roles(UserRole.SHIPPING_COORDINATOR, UserRole.ADMIN)
+  // AOFP-518 — Đóng gói tự tạo vận đơn rồi in nhãn ngay; Điều phối chỉ xử lý nhóm đóng gói không tạo được.
+  @Roles(UserRole.SHIPPING_COORDINATOR, UserRole.PACKAGING_STAFF, UserRole.ADMIN)
   @ApiOperation({ summary: "[Bắt đầu giao] Tạo vận đơn cho nhóm đơn đã đóng gói (packed); nhóm đơn -> shipped.", description: "Bắt buộc chọn hãng (carrier_code + service_code) → 400 SHP_CARRIER_REQUIRED, trừ đơn Tiki (shipper Tiki tới lấy). Nhóm hỏa tốc (requiresExpressCarrier) chỉ đi Ahamove: bỏ trống hãng = tự chọn AHAMOVE; chọn hãng khác → 409 SHP_EXPRESS_CARRIER_REQUIRED. Nhóm thường chọn AHAMOVE → 409 SHP_AHAMOVE_EXPRESS_ONLY." })
   async start(@Body() dto: StartShipmentDto, @CurrentUser() user: AuthenticatedUser): Promise<ShipmentResponse> {
     return toShipmentResponse(

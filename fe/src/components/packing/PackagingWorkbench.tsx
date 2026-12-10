@@ -1905,6 +1905,9 @@ export function PackagingWorkbench() {
                   vi={vi}
                   ready={group.fulfillmentStatus === 'shipped'}
                   carrierLabel={session?.role === UserRole.ADMIN}
+                  marketplacePickup={group.platform === 'tiki'}
+                  express={group.requiresExpressCarrier}
+                  onShipped={() => void refreshAfterAction()}
                 />
               ) : null}
 
