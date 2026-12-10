@@ -114,6 +114,7 @@ export interface OrderGroupResponse {
   /** 29/10/2026 — hỏa tốc khách chọn trên AURELLE, hẹn giao `deliveryDeadline`. 01/12/2026: chỉ giao qua Ahamove (thay `requiresSelfDelivery`). */
   requiresExpressCarrier: boolean;
   deliveryDeadline: Date | null;
+  pickRound: number;
   version: number;
   createdAt: Date;
   updatedAt: Date;
@@ -140,6 +141,8 @@ export function toResponse(
   counts: GroupOrderCounts,
   packer: { id: string; name: string | null } | null = null,
 ): OrderGroupResponse {
+  // Nhóm cũ đọc qua lean có thể chưa lưu pick_round.
+  const pickRound = (group.pick_round as number | undefined) ?? 0;
   return {
     manualLink: group.manual_link_id
       ? {
@@ -208,6 +211,7 @@ export function toResponse(
     // Nhóm tạo trước 29/10/2026 chưa có field (lean) → coi như false.
     requiresExpressCarrier: (group.requires_express_carrier as boolean | undefined) === true,
     deliveryDeadline: group.delivery_deadline ?? null,
+    pickRound,
     version: group.__v,
     createdAt: group.created_at ?? new Date(0),
     updatedAt: group.updated_at ?? new Date(0),
@@ -538,6 +542,7 @@ export class OrderGroupsController {
       body.client_event_id,
       body.bin_location_id, // K3
       user.userId, // K3 — sổ cái
+      body.expected_pick_round,
     );
   }
 

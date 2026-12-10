@@ -21,6 +21,7 @@ export default function AppLayout(): React.JSX.Element {
       <Stack.Screen name="index" options={{ headerShown: false }} />
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen name="profile" options={{ title: 'Tài khoản' }} />
+      <Stack.Screen name="pick-group/[groupId]" options={{ title: 'Lượt lấy hàng' }} />
       <Stack.Screen name="change-password" options={{ title: 'Đổi mật khẩu' }} />
     </Stack>
   );
