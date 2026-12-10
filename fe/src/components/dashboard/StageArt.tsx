@@ -2,25 +2,26 @@ import { memo, type ReactNode } from 'react'
 import { STAGE_COLOR, type FulfillmentStage } from '../../lib/stage-colors'
 import { project } from '../landing/editorial/iso'
 import { PackedCarton } from '../landing/editorial/PackedCartonIllustration'
-import { Rack, SealedCarton, TruckBed, TruckCab } from '../landing/editorial/story/StoryScene'
-import { ON_TRUCK } from '../landing/editorial/story/world'
+import { BikeFront, BikeRear } from '../landing/editorial/story/Motorbike'
+import { Rack, SealedCarton } from '../landing/editorial/story/StoryScene'
+import { ON_BIKE } from '../landing/editorial/story/world'
 
 /* Bốn cảnh của trang giới thiệu, thu nhỏ cho bốn bước ở Tổng quan. Tên bước đứng cạnh nên ẩn với trình đọc màn hình. */
 
-const onTruck = project(ON_TRUCK)
+const onBike = project(ON_BIKE)
 
 const SCENES: Record<FulfillmentStage, { viewBox: string; art: ReactNode }> = {
   pick: { viewBox: '-1300 -1300 790 830', art: <Rack /> },
   pack: { viewBox: '-260 -262 590 560', art: <PackedCarton /> },
   ship: {
-    viewBox: '262 40 770 680',
+    viewBox: '316 -36 732 760',
     art: (
       <>
-        <TruckBed />
-        <g transform={`translate(${onTruck.x} ${onTruck.y})`}>
+        <BikeRear />
+        <g transform={`translate(${onBike.x} ${onBike.y})`}>
           <SealedCarton />
         </g>
-        <TruckCab />
+        <BikeFront />
       </>
     ),
   },

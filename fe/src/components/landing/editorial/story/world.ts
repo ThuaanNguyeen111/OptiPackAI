@@ -1,7 +1,7 @@
 import { CARTON, ITEMS, poly, project, type Item, type P3 } from '../iso'
 
 /**
- * Bản đồ của câu chuyện. Mọi cảnh nằm trên một trục x: điện thoại → kệ → thùng → xe → nhà.
+ * Bản đồ của câu chuyện. Mọi cảnh nằm trên một trục x: điện thoại → kệ → thùng → xe máy → nhà.
  * Thùng đứng ở gốc toạ độ; 6 món luôn được vẽ ở chỗ của chúng trong thùng rồi dời đi.
  */
 
@@ -48,9 +48,9 @@ export function shelfPosition(item: Item): P3 {
   return [RACK.x + spot.x, RACK.y + RACK.depth - 5 - item.size[1], RACK.tiers[spot.tier]!]
 }
 
-/** Thùng trên xe, quãng đường xe chạy và chỗ đặt thùng trước cửa (tính từ gốc toạ độ). */
-export const TRUCK = { x: 560, deck: 78 }
-export const ON_TRUCK: P3 = [610, 0, TRUCK.deck]
+/** Xe máy (đuôi xe, mặt baga, bán kính bánh, trục bánh sau/trước), thùng trên baga, quãng đường xe chạy và chỗ đặt thùng trước cửa. */
+export const BIKE = { x: 600, rack: 150, wheel: 56, rearHub: 665, frontHub: 1150 }
+export const ON_BIKE: P3 = [BIKE.x + 8, 0, BIKE.rack]
 export const DRIVE = 2500
 export const HOUSE = { x: 2960, y: -640, length: 700, depth: 400, height: 560 }
 export const DOOR = { x: 3060, width: 240, height: 470 }
@@ -114,7 +114,7 @@ export const SHOTS = {
   merge: shot([-1850, 110, 0], 760, 520),
   rack: { x: -1070, y: -830, w: 1060, h: 1010 },
   exploded: { x: 35, y: -230, w: 640, h: 1080 },
-  loading: { x: 420, y: 190, w: 1180, h: 860 },
+  loading: { x: 640, y: 290, w: 1120, h: 900 },
   arriving: shot([820 + DRIVE, 60, 160], 1100, 900),
   home: shot([3330, -200, 300], 1080, 1240),
   label: shot(LABEL_CENTER, 22, 22),

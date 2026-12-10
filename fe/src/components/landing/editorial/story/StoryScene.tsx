@@ -3,6 +3,7 @@ import { ItemBlock, ItemIcon } from '../Garments'
 import { CARTON, ITEMS, onPlane, PAINT_ORDER, poly, project, type Faces, type P3 } from '../iso'
 import { IsoBlock } from '../IsoBlock'
 import { CartonBack, CartonFront, CartonSealedWalls } from '../PackedCartonIllustration'
+import { BikeFront, BikeRear } from './Motorbike'
 import { Cylinder, House, Shadow, Street } from './Street'
 import {
   findItem,
@@ -16,7 +17,6 @@ import {
   SLIP_SIZE,
   SLIPS,
   tapePoints,
-  TRUCK,
   TWINE,
 } from './world'
 
@@ -28,8 +28,6 @@ const KRAFT_EDGE = 'rgba(80,55,25,0.55)'
 const STEEL: Faces = { top: '#8fb0a8', left: '#5c7f79', right: '#6f938c' }
 const DARK_STEEL: Faces = { top: '#6a888c', left: '#3b565c', right: '#4d6b70' }
 const WOOD: Faces = { top: '#b98a5b', left: '#8a6038', right: '#a07245' }
-const CAB: Faces = { top: '#e08a6f', left: '#c8604a', right: '#b14f3b' }
-const CHASSIS: Faces = { top: '#b9cdc8', left: '#7f9d98', right: '#94b0ab' }
 
 /* ——— 1. Bàn đêm của khách ——— */
 
@@ -466,84 +464,6 @@ export function SealedCarton(): ReactNode {
   )
 }
 
-/* ——— 6. Xe giao hàng ——— */
-
-function Wheel({ at }: { at: P3 }): ReactNode {
-  return (
-    <g transform={onPlane('front', at)}>
-      <path d="M-52 6 A52 52 0 0 1 52 6 Z" fill="#1b3038" />
-      <g className="s-wheel">
-        <circle r={40} fill="#10222a" />
-        <circle r={33} fill="none" stroke="#2c464c" strokeWidth={3} strokeDasharray="9 5" />
-        <circle r={23} fill="#c9d8d4" />
-        <circle r={8} fill="#5c7f79" />
-        <circle r={15.5} fill="none" stroke="#5c7f79" strokeWidth={5} strokeDasharray="0.1 19.4" strokeLinecap="round" />
-      </g>
-    </g>
-  )
-}
-
-export function TruckBed(): ReactNode {
-  const x = TRUCK.x
-  return (
-    <g className="s-truck">
-      <Shadow at={[x - 6, -14]} size={[590, 252]} />
-      {/* đèn pha hắt xuống đường */}
-      <g className="s-night" fill="#f9dfa0">
-        <polygon points={poly([[x + 590, 0, 0], [x + 1040, -90, 0], [x + 1040, 310, 0], [x + 590, 220, 0]])} opacity={0.1} />
-        <polygon points={poly([[x + 590, 10, 0], [x + 860, -20, 0], [x + 860, 240, 0], [x + 590, 210, 0]])} opacity={0.14} />
-      </g>
-      <g className="s-bob">
-        <IsoBlock {...DARK_STEEL} at={[x + 14, 10, 28]} size={[560, 200, 14]} />
-        <IsoBlock {...CHASSIS} at={[x, -14, 42]} size={[410, 248, TRUCK.deck - 42]} />
-        <g transform={onPlane('floor', [x, -14, TRUCK.deck])} stroke="rgba(44,74,74,0.35)" strokeWidth={2}>
-          <path d="M0 41 H410 M0 83 H410 M0 124 H410 M0 165 H410 M0 207 H410" />
-        </g>
-        <g transform={onPlane('front', [x, 234, TRUCK.deck])}>
-          <path d="M6 28 H404" stroke="#c8604a" strokeWidth={7} strokeDasharray="24 14" />
-          <rect x={5} y={8} width={12} height={12} rx={2} fill="#c8604a" />
-        </g>
-      </g>
-      <Wheel at={[x + 96, 234, 40]} />
-    </g>
-  )
-}
-
-export function TruckCab(): ReactNode {
-  const x = TRUCK.x + 410
-  return (
-    <g className="s-truck">
-      <g className="s-bob">
-        <IsoBlock {...CAB} at={[x, -14, 34]} size={[170, 248, 236]} />
-        <IsoBlock at={[x + 16, 6, 270]} size={[120, 208, 12]} top="#f0a68e" left="#c8604a" right="#b14f3b" />
-        {/* cửa bên, kính, tay nắm, biểu tượng thùng */}
-        <g transform={onPlane('front', [x, 234, 270])}>
-          <path d="M24 16 H150 V222 H24 Z" fill="none" stroke="rgba(80,24,14,0.45)" strokeWidth={2.4} />
-          <path d="M34 26 H140 V108 H34 Z" fill="#cfe6e4" stroke="#7c2f20" strokeWidth={4} strokeLinejoin="round" />
-          <path d="M48 106 L92 28 H116 L72 106 Z" fill="#ffffff" opacity={0.4} />
-          <path d="M34 130 h22" stroke="#f8f3e6" strokeWidth={7} strokeLinecap="round" />
-          <g transform="translate(72 136)" fill="none" stroke="#f8f3e6" strokeWidth={4.5} strokeLinejoin="round">
-            <path d="M0 12 L22 0 L44 12 V38 L22 50 L0 38 Z M0 12 L22 24 L44 12 M22 24 V50" />
-          </g>
-        </g>
-        {/* mặt trước: kính lái, gạt nước, lưới tản nhiệt, đèn, cản */}
-        <g transform={onPlane('side', [x + 170, 234, 270])}>
-          <path d="M14 18 H234 V112 H14 Z" fill="#cfe6e4" stroke="#7c2f20" strokeWidth={4} strokeLinejoin="round" />
-          <path d="M40 110 L96 20 H140 L84 110 Z M112 110 L168 20 H180 L124 110 Z" fill="#ffffff" opacity={0.4} />
-          <path d="M70 110 L112 82 M140 110 L182 82" stroke="#152d35" strokeWidth={4} strokeLinecap="round" />
-          <path d="M78 140 H170 M78 152 H170 M78 164 H170" stroke="#7c2f20" strokeWidth={5} strokeLinecap="round" />
-          <rect x={14} y={142} width={42} height={30} rx={8} fill="#fff3cf" stroke="#7c2f20" strokeWidth={3} />
-          <rect x={192} y={142} width={42} height={30} rx={8} fill="#fff3cf" stroke="#7c2f20" strokeWidth={3} />
-          <rect x={-2} y={196} width={252} height={30} rx={6} fill="#3b565c" />
-          <rect x={92} y={200} width={64} height={20} rx={3} fill="#f8f3e6" />
-        </g>
-        <IsoBlock {...DARK_STEEL} at={[x + 150, 234, 176]} size={[9, 30, 52]} />
-      </g>
-      <Wheel at={[x + 88, 234, 40]} />
-    </g>
-  )
-}
-
 function Twine({ name, points, length = 1000 }: { name: string; points: string; length?: number }): ReactNode {
   return (
     <polyline
@@ -573,13 +493,13 @@ export const StoryScene = memo(function StoryScene(): ReactNode {
         <Rack />
         <Clipboard />
         <House />
-        <TruckBed />
+        <BikeRear />
         <PackingStation />
         <g className="s-carton-shadow">
           <Shadow at={[0, 0]} size={[L, W]} />
         </g>
         <Carton />
-        <TruckCab />
+        <BikeFront />
       </g>
     </svg>
   )
