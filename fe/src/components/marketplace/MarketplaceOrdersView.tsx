@@ -351,7 +351,7 @@ export type MarketplaceOrdersViewProps = {
   /** Owner whitelist không có warehouse — ẩn CTA Lấy hàng */
   canPick?: boolean
   onPickOrder: (orderId: string) => void
-  onLoadMore: () => void | Promise<boolean>
+  onLoadMore: () => Promise<boolean>
   selectedOrderId: string | null
   onCloseDetail: () => void
   onOpenOrderId: (id: string) => void
@@ -419,11 +419,12 @@ export function MarketplaceOrdersView({
 
   const ensureLoadMore = useCallback((): Promise<boolean> => {
     if (loadMoreInFlight.current) return loadMoreInFlight.current
-    const run = Promise.resolve(onLoadMoreRef.current()).finally(() => {
+    const run = Promise.resolve(onLoadMoreRef.current()).then((ok) => ok === true)
+    const tracked = run.finally(() => {
       loadMoreInFlight.current = null
     })
-    loadMoreInFlight.current = run
-    return run
+    loadMoreInFlight.current = tracked
+    return tracked
   }, [])
 
   useEffect(() => {
