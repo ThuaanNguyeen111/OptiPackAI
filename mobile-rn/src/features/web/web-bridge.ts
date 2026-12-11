@@ -17,7 +17,9 @@ export type BridgeMessage =
   | { type: 'optipack:logout' }
   | { type: 'optipack:route'; path: string }
   /** Trang sắp mở camera của máy (ô chọn file `capture`): WebView không tự xin quyền camera nên app xin hộ. */
-  | { type: 'optipack:camera' };
+  | { type: 'optipack:camera' }
+  /** Trang web nhờ camera gốc của app quét mã vạch / QR (vd. shipper giả lập quét nhãn vận đơn). */
+  | { type: 'optipack:scan'; title: string };
 
 /** Tin nhắn từ trang web; không đúng khuôn thì bỏ qua (null). */
 export function parseBridgeMessage(raw: string): BridgeMessage | null {
@@ -38,6 +40,8 @@ export function parseBridgeMessage(raw: string): BridgeMessage | null {
     case 'optipack:logout':
     case 'optipack:camera':
       return { type: msg.type };
+    case 'optipack:scan':
+      return { type: msg.type, title: typeof msg.title === 'string' && msg.title.trim() ? msg.title.slice(0, 80) : 'Quét mã' };
     case 'optipack:route':
       return typeof msg.path === 'string' && msg.path.startsWith('/') ? { type: msg.type, path: msg.path } : null;
     default:
@@ -48,4 +52,9 @@ export function parseBridgeMessage(raw: string): BridgeMessage | null {
 /** Đoạn JS tiêm vào trang để trả token mới cho `requestEmbedToken` (null = phiên đã hết). */
 export function tokenReplyScript(token: string | null): string {
   return `window.dispatchEvent(new CustomEvent('optipack:token', { detail: ${JSON.stringify(token)} }));true;`;
+}
+
+/** Đoạn JS tiêm vào trang để trả mã vừa quét cho `requestAppScan` (null = đóng không quét). */
+export function scanReplyScript(code: string | null): string {
+  return `window.dispatchEvent(new CustomEvent('optipack:scan', { detail: ${JSON.stringify(code)} }));true;`;
 }
