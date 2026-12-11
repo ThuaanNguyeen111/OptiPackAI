@@ -73,6 +73,23 @@ export function sendToApp(message: { type: string } & Record<string, unknown>): 
 }
 
 /**
+ * Trong app: nhờ camera gốc của app quét mã vạch / QR (WebView không có BarcodeDetector chắc chắn).
+ * App trả về bằng sự kiện `optipack:scan` (detail = mã, null = đóng không quét). Không trong app → null ngay.
+ */
+export function requestAppScan(title: string): Promise<string | null> {
+  if (!isEmbedMode() || !nativeBridge()) return Promise.resolve(null)
+  return new Promise((resolve) => {
+    const onScan = (event: Event): void => {
+      window.removeEventListener('optipack:scan', onScan)
+      const detail = (event as CustomEvent<unknown>).detail
+      resolve(typeof detail === 'string' && detail.trim() !== '' ? detail.trim() : null)
+    }
+    window.addEventListener('optipack:scan', onScan)
+    sendToApp({ type: 'optipack:scan', title })
+  })
+}
+
+/**
  * Token hết hạn trong WebView: hỏi app token mới. App trả lời bằng sự kiện `optipack:token`
  * (detail = access token, hoặc null khi phiên app cũng đã hết). Quá hạn chờ → null.
  */

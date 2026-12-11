@@ -86,6 +86,9 @@ const ReturnsPage = lazy(() =>
 const OrderSyncSettingsPage = lazy(() =>
   import('./pages/OrderSyncSettingsPage').then((m) => ({ default: m.OrderSyncSettingsPage })),
 )
+const ShipperSimPage = lazy(() =>
+  import('./pages/ShipperSimPage').then((m) => ({ default: m.ShipperSimPage })),
+)
 const ShippingPage = lazy(() =>
   import('./pages/ShippingPage').then((m) => ({ default: m.ShippingPage })),
 )
@@ -149,6 +152,11 @@ function App() {
 
           <Route element={<ForceChangeRoute />}>
             <Route path="change-password" element={<ChangePasswordPage />} />
+          </Route>
+
+          {/* Shipper hãng giả lập trên điện thoại: quét nhãn vận đơn, báo lấy/giao (chỉ khi BE bật mô phỏng). */}
+          <Route path="shipper" element={<ProtectedRoute />}>
+            <Route index element={<ShipperSimPage />} />
           </Route>
 
           {/* Trang nhúng cho WebView của app mobile (khung 3D, không có sidebar). */}

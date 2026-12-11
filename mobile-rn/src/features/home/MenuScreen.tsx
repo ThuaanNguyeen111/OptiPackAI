@@ -58,6 +58,7 @@ const ICONS: Record<string, LucideIcon> = {
   '/app/warehouse?tab=returns': Undo2,
   '/app/packing': Boxes,
   '/app/shipping': Truck,
+  '/shipper': ScanLine,
   '/app/inventory': Database,
   '/app/packaging-materials': PackageOpen,
   '/app/admin/packaging-materials': PackageOpen,

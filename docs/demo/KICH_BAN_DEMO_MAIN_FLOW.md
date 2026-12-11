@@ -242,8 +242,8 @@ Từ AOFP-518 (cần deploy): niêm phong xong, **Đóng gói in tem mã nhóm �
 | 6.1 | Nhân viên đóng gói, ngay sau khi niêm phong kiện cuối nhóm A: ô **Tem mã nhóm đơn** → **In tem mã nhóm** | Mỗi kiện một tem 70×40 mm: mã nhóm cỡ lớn + mã vạch + "Kiện n/N". Dán lên kiện, để ở khu chờ giao. |
 | 6.2 | Điều phối: chuông thông báo | "Nhóm NG-… đã đóng gói xong", bấm vào mở thẳng nhóm ở tab **Chờ tạo vận đơn**. |
 | 6.3 | Màn **Vận chuyển** (`/app/shipping`): quét tem (hoặc gõ mã nhóm) ở ô quét → **Hãng vận chuyển**: GHN → **Cập nhật báo giá** | Nhóm A được chọn đúng. Cước thật từ GHN staging theo cân và kích thước kiện thật |
-| 6.4 | **Bắt đầu giao** → **Xác nhận** | Vận đơn GHN tạo xong, **PDF nhãn vận đơn tự mở** (mỗi kiện 1 nhãn, mã GHN dạng mã vạch + QR) để in và dán đè cạnh tem nhóm. Nhóm **Đã giao vận**, shop Chợ Phiên tự cập nhật. Màn Đóng gói của nhóm A hiện "Đã chuyển sang Vận chuyển". |
-| 6.4b | Tab **Chờ hãng lấy** → **In phiếu bàn giao** (Tài liệu, chân trang); in lại nhãn bằng nút **In vận đơn** | Biên bản bàn giao cho tài xế |
+| 6.4 | **Tạo vận đơn & in nhãn** → **Xác nhận** | Vận đơn GHN tạo xong, **PDF nhãn vận đơn tự mở** (mỗi kiện 1 nhãn, mã GHN dạng mã vạch + QR) để in và dán đè cạnh tem nhóm. Nhóm **Đã giao vận**, shop Chợ Phiên tự cập nhật. Màn Đóng gói của nhóm A hiện "Đã chuyển sang Vận chuyển". |
+| 6.4b | Tab **Chờ hãng lấy**: nhãn hỏng hoặc chưa in thì **Tài liệu → In vận đơn** | Nhãn in lại được, chờ shipper hãng tới lấy |
 | 6.5 | Vận đơn nhóm A → **Mô phỏng hãng báo trạng thái** → *Đã lấy hàng* → **Áp dụng**, rồi *Đang giao*, rồi *Giao thành công* | Nhóm A **Đã giao**. 💬 "Ngoài đời GHN gọi webhook, ở đây giả lập đúng gói tin đó." |
 | 6.6 | Nhóm B: tem + tạo vận đơn như 6.1–6.4 → Điều phối mô phỏng *Giao thất bại* | Vận đơn **Giao thất bại**, chủ shop nhận thông báo, tự sinh phiếu hoàn |
 | 6.7 | Nhóm B → mô phỏng *Đang hoàn về shop* | Vận đơn **Đang hoàn về** |
@@ -304,7 +304,7 @@ Giữ 2.2–2.4 → 3a → 4.1–4.5 + 4.9 → 5.1–5.5 → 6.1, 6.2, 6.5 → 8
 | Nhóm kẹt ở *Đã lấy xong — đang tính kế hoạch* quá 30 giây | Màn Đóng gói, nhóm đó → **Tính lại** |
 | Nhóm nằm ở tab *Kẹt — SKU chưa đo* | SKU thiếu kích thước. Các SKU trong kịch bản đều đã *ready*; nếu gặp là đơn khác, bỏ qua. |
 | Bấm in phiếu không thấy gì | Trình duyệt chặn popup, cho phép popup cho `optipack.io.vn` |
-| **Bắt đầu giao** báo lỗi GHN | Đọc lỗi. Lỗi trước khi tạo vận đơn (báo giá, địa chỉ thiếu): nhóm vẫn ở tab **Chờ tạo vận đơn**. Hãng từ chối sau khi đã tạo: nhãn chưa tự mở, vận đơn ở tab **Chờ hãng lấy**, bấm **Tạo lại ở hãng** rồi **In vận đơn**. Thường do địa chỉ: **Sửa địa chỉ** → chọn lại phường. GHN staging chậm thì bấm lại sau 10 giây; vận đơn đã tạo thì **Cập nhật từ hãng**. |
+| **Tạo vận đơn & in nhãn** báo lỗi GHN | Đọc lỗi. Lỗi trước khi tạo vận đơn (báo giá, địa chỉ thiếu): nhóm vẫn ở tab **Chờ tạo vận đơn**. Hãng từ chối sau khi đã tạo: nhãn chưa tự mở, vận đơn ở tab **Chờ hãng lấy**, bấm **Tạo lại ở hãng** rồi **Tài liệu → In vận đơn**. Thường do địa chỉ: **Sửa địa chỉ** → chọn lại phường. GHN staging chậm thì bấm lại sau 10 giây; vận đơn đã tạo thì **Cập nhật từ hãng**. |
 | Không thấy khung *Mô phỏng hãng báo trạng thái* | Prod đã bật cờ (10/12). Mất cờ thì không giả lập được, chỉ trình bày tới *Chờ hãng lấy*. |
 | Báo lỗi xung đột phiên bản (409) | Người khác vừa sửa cùng nhóm: tải lại trang rồi làm tiếp |
 | Điện thoại không đăng nhập được | Dùng web trên laptop cho đúng bước đó, nói "app gọi cùng API" |

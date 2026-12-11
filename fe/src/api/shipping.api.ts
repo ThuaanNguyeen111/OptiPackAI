@@ -188,7 +188,7 @@ export async function quotePackagingOptions(
     carrier_code: carrierCode,
     service_code: serviceCode,
   })
-  if (location?.street) qs.set('street', location.street)
+  if (location?.street !== undefined) qs.set('street', location.street)
   if (location?.ward_name) qs.set('ward_name', location.ward_name)
   if (location?.province_name) qs.set('province_name', location.province_name)
   if (location?.phone) qs.set('phone', location.phone)
@@ -224,7 +224,7 @@ export async function quoteShippingGroup(
   location?: ShipmentToLocation,
 ): Promise<ShippingGroupQuote> {
   const qs = new URLSearchParams()
-  if (location?.street) qs.set('street', location.street)
+  if (location?.street !== undefined) qs.set('street', location.street)
   if (location?.ward_name) qs.set('ward_name', location.ward_name)
   if (location?.province_name) qs.set('province_name', location.province_name)
   if (location?.phone) qs.set('phone', location.phone)

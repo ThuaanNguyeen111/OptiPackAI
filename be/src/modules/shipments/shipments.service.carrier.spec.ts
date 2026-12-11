@@ -367,6 +367,25 @@ describe('ShipmentsService — C4/C5 hãng API', () => {
       const rec = (webhookEventModel.create.mock.calls[0] as [Record<string, unknown>[]])[0][0];
       expect(rec).toMatchObject({ source: 'carrier_simulated', order_code: 'GHN1', status: 'picked' });
     });
+
+    it('shipper quét nhãn 1 kiện → chỉ kiện đó đổi trạng thái; mã lạ → 409', async () => {
+      const twoParcels = (over: Record<string, unknown> = {}): Record<string, unknown> => liveShipment({
+        carrier_parcels: [
+          { parcel_no: 1, order_id: orderId, client_order_code: 'SHP-X-1', carrier_order_code: 'GHN1', carrier_status: 'ready_to_pick' },
+          { parcel_no: 2, order_id: orderId, client_order_code: 'SHP-X-2', carrier_order_code: 'GHN2', carrier_status: 'ready_to_pick' },
+        ],
+        ...over,
+      });
+      shipmentModel.findById.mockResolvedValue(twoParcels());
+      shipmentModel.findOne.mockResolvedValue(twoParcels());
+      shipmentModel.findOneAndUpdate.mockImplementation((_f: unknown, u: { $set: Record<string, unknown> }) => Promise.resolve(twoParcels(u.$set)));
+      await service.simulateCarrierStatus(shipmentId.toString(), 'picked', actor, undefined, undefined, 'ghn2');
+      const codes = webhookEventModel.create.mock.calls.map((c) => (c as [Record<string, unknown>[]])[0][0]?.order_code);
+      expect(codes).toEqual(['GHN2']);
+      await expect(service.simulateCarrierStatus(shipmentId.toString(), 'picked', actor, undefined, undefined, 'KHAC')).rejects.toMatchObject({
+        errorCode: SHIPMENT_ERROR_CODES.CARRIER_NOT_BOOKED,
+      });
+    });
   });
 
   describe('01/12/2026 — webhook Ahamove (giao hỏa tốc)', () => {
