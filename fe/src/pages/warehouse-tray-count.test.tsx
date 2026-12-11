@@ -25,6 +25,16 @@ describe('placedOnTray', () => {
     expect(placedOnTray(split, 'order-a', 1, 1)).toBe(1)
   })
 
+  it('AOFP-535 — SKU nhiều đơn đã lấy đủ cả dòng thì khay nào cũng đủ, dù bộ đếm phiên trống', () => {
+    const split = [
+      { order_id: 'order-a', quantity: 1 },
+      { order_id: 'order-b', quantity: 2 },
+    ]
+    expect(placedOnTray(split, 'order-a', 3, 0)).toBe(1)
+    expect(placedOnTray(split, 'order-b', 3, 0)).toBe(2)
+    expect(placedOnTray(split, 'order-b', 2, 0)).toBe(0)
+  })
+
   it('đơn không có trong dòng thì bằng 0', () => {
     expect(placedOnTray(oneOrder, 'order-b', 1, 1)).toBe(0)
   })
