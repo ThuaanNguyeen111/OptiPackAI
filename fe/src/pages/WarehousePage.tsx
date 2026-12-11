@@ -524,8 +524,16 @@ function AllocationChips({
   )
 }
 
+/** AOFP-538 — mã nút «Hoàn tất lấy hàng» trên điện thoại (không phải mã hàng/kệ nào). */
+const PHONE_COMPLETE_CODE = 'OPTIPACK:HOAN-TAT-LAY'
+
 function lineMatchesScan(line: PickLine, scanned: string): boolean {
   return matchPickScan(line, scanned) !== null
+}
+
+/** AOFP-538 — 3 px mỗi vạch hẹp cho camera điện thoại đọc từ màn hình không cần phóng to; mã dài thì 2 px để vừa khung. */
+function moduleOf(units: number): number {
+  return units * 3 <= 720 ? 3 : 2
 }
 
 /** AOFP-534 — Code39 thật: súng quét / camera điện thoại đọc được ngay trên màn hình. */
@@ -536,9 +544,9 @@ function BarcodeGraphic({ code }: { code: string }) {
     <div className="flex flex-col items-center justify-center rounded-md border border-line bg-white px-4 py-3">
       {encoded ? (
         <svg
-          // 2 px mỗi vạch hẹp, không kéo giãn: tỉ lệ rộng/hẹp giữ đúng thì súng quét và camera mới đọc được.
-          className="h-16 max-w-full"
-          style={{ width: (encoded.width + quiet * 2) * 2 }}
+          // Số px nguyên mỗi vạch, không kéo giãn: tỉ lệ rộng/hẹp giữ đúng thì súng quét và camera mới đọc được.
+          className="h-24 max-w-full"
+          style={{ width: (encoded.width + quiet * 2) * moduleOf(encoded.width + quiet * 2) }}
           viewBox={`0 0 ${String(encoded.width + quiet * 2)} 40`}
           preserveAspectRatio="none"
           shapeRendering="crispEdges"
@@ -550,7 +558,7 @@ function BarcodeGraphic({ code }: { code: string }) {
           ))}
         </svg>
       ) : null}
-      <p className="mt-1 font-mono text-xs font-semibold tracking-[0.18em] text-ink">
+      <p className="mt-1 font-mono text-sm font-semibold tracking-[0.18em] text-ink">
         {code.length > 0 ? code : '—'}
       </p>
     </div>
@@ -1217,6 +1225,18 @@ export function WarehousePage() {
   const totalUnits = lines.reduce((sum, line) => sum + line.quantity, 0)
   const pickedUnits = lines.reduce((sum, line) => sum + line.qtyPicked, 0)
   const allScanned = lines.length > 0 && pickedCount === lines.length
+  // AOFP-538 — lấy đủ: thay khung quét bằng thẻ «Hoàn tất lấy hàng», điện thoại có nút hoàn tất.
+  const pickDone = allScanned && completeTargets.length > 0
+  const unclaimedTarget = completeTargets.some((row) => !row.assignedStaffId)
+  const completeBlocked =
+    busy ||
+    lines.length === 0 ||
+    unclaimedTarget ||
+    (completeTargets.some((row) => row.fulfillmentStatus === 'picking') && !allScanned)
+  const trayLabels = trays.map((tray) => tray.label).join(', ')
+  const doneHint = trayLabels
+    ? `Đưa khay ${trayLabels} sang bàn đóng gói rồi bấm «Hoàn tất lấy hàng».`
+    : 'Đưa hàng sang bàn đóng gói rồi bấm «Hoàn tất lấy hàng».'
   const assignedName = useMemo(() => {
     if (!group?.assignedStaffId) return vi ? 'Chưa phân công' : 'Unassigned'
     if (meId && group.assignedStaffId === meId) return vi ? 'Bạn' : 'You'
@@ -1240,6 +1260,17 @@ export function WarehousePage() {
     // shortcut: lô ~1 giây chỉ lấy mã cuối (mỗi lần quét đã lấy hết số còn cần); cần quét dồn nhiều món/giây thì đổi sang hàng đợi.
     const code = codes[codes.length - 1]?.trim()
     if (!code) return
+    if (code === PHONE_COMPLETE_CODE) {
+      if (!pickDone || completeBlocked) {
+        setPhoneNote({
+          tone: 'danger',
+          text: unclaimedTarget ? 'Nhận việc trên máy tính trước khi hoàn tất.' : 'Chưa hoàn tất được — xem trên máy tính.',
+        })
+        return
+      }
+      await handleCompletePick()
+      return
+    }
     if (busy) {
       setPhoneNote({ tone: 'danger', text: `Đang ghi món trước — quét lại ${code}.` })
       return
@@ -1267,7 +1298,12 @@ export function WarehousePage() {
   }
 
   const phoneBoard: HandoffBoard = {
-    note: actionError ? { tone: 'danger', text: actionError.slice(0, 160) } : (phoneNote ?? undefined),
+    note: actionError
+      ? { tone: 'danger', text: actionError.slice(0, 160) }
+      : pickDone
+        ? { tone: 'success', text: `✓ Đã lấy đủ ${String(lines.length)} món. ${unclaimedTarget ? 'Nhận việc trên máy tính rồi hoàn tất.' : doneHint}`.slice(0, 160) }
+        : (phoneNote ?? undefined),
+    ...(pickDone && !completeBlocked ? { action: { code: PHONE_COMPLETE_CODE, label: 'Hoàn tất lấy hàng' } } : {}),
     items: lines.slice(0, 100).map((line) => {
       const traysText = (line.order_allocations ?? [])
         .map((row) => {
@@ -2587,7 +2623,30 @@ export function WarehousePage() {
                           </p>
                         ) : (
                         <>
-                        {activeLine.bin_location_id && isBinAssigned(activeLine.bin_code) ? (
+                        {pickDone ? (
+                          <div className="mt-4 rounded-lg border-2 border-success bg-success-soft p-4">
+                            <p className="flex items-center gap-2 text-base font-semibold text-success">
+                              <CheckCircle2 className="size-5 shrink-0" aria-hidden />
+                              {vi ? `Đã lấy đủ ${String(lines.length)}/${String(lines.length)} món` : `All ${String(lines.length)} SKUs picked`}
+                            </p>
+                            <p className="mt-1 text-sm text-ink">
+                              {vi
+                                ? unclaimedTarget
+                                  ? 'Nhận việc trước, rồi bấm «Hoàn tất lấy hàng» để chuyển nhóm cho nhân viên đóng gói.'
+                                  : `${doneHint} Nhóm chuyển sang hàng chờ của nhân viên đóng gói.`
+                                : 'Bring the trays to the packing desk, then complete picking to hand the group to packing.'}
+                            </p>
+                            <Button
+                              size="lg"
+                              icon={<CheckCircle2 />}
+                              className="mt-3 h-12 w-full text-base"
+                              disabled={completeBlocked}
+                              onClick={() => setCompleteOpen(true)}
+                            >
+                              {vi ? 'Hoàn tất lấy hàng' : 'Complete picking'}
+                            </Button>
+                          </div>
+                        ) : activeLine.bin_location_id && isBinAssigned(activeLine.bin_code) ? (
                           <div className="mt-4">
                             <p className="mb-1.5 text-xs font-medium text-ink-muted">
                               {vi ? 'Mã kệ để đối chiếu khi quét' : 'Bin code to match when scanning'}
@@ -2602,7 +2661,8 @@ export function WarehousePage() {
                           </div>
                         )}
                         <div className="mt-5 space-y-3 rounded-md border border-line bg-surface-alt p-3.5 sm:p-4">
-                          <div>
+                          {/* Ẩn chứ không gỡ khi lấy đủ: giữ nguyên nối điện thoại bên dưới để điện thoại bấm Hoàn tất. */}
+                          <div className={pickDone ? 'hidden' : undefined}>
                             <label
                               htmlFor="barcode-input"
                               className="block text-xs font-medium text-ink"
@@ -2668,7 +2728,7 @@ export function WarehousePage() {
                             </p>
                           ) : null}
 
-                          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-end">
+                          <div className={cn('grid grid-cols-1 gap-2.5 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-end', pickDone && 'hidden')}>
                             <div className="flex flex-col items-center gap-1 sm:items-start">
                               <span className="text-xs font-medium text-ink-muted">
                                 {vi ? 'Lấy lần này / còn cần' : 'This pick / still needed'}
@@ -2712,7 +2772,7 @@ export function WarehousePage() {
                           </div>
                         </div>
 
-                        {!canConfirmItem && canPickItems(status) ? (
+                        {!canConfirmItem && canPickItems(status) && !pickDone ? (
                           <p className="mt-2 text-xs text-ink-subtle">
                             {!warehouseId
                               ? vi
@@ -2937,13 +2997,7 @@ export function WarehousePage() {
                             icon={<CheckCircle2 />}
                             className="h-11 w-full whitespace-nowrap"
                             onClick={() => setCompleteOpen(true)}
-                            disabled={
-                              busy ||
-                              lines.length === 0 ||
-                              completeTargets.some((row) => !row.assignedStaffId) ||
-                              (completeTargets.some((row) => row.fulfillmentStatus === 'picking') &&
-                                !allScanned)
-                            }
+                            disabled={completeBlocked}
                             title={
                               completeTargets.some((row) => !row.assignedStaffId)
                                 ? vi

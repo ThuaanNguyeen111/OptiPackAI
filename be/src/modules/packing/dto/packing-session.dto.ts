@@ -318,7 +318,7 @@ export class UpdatePackingSettingsDto {
 
   @ApiProperty({ required: false, enum: SOLVE_PREFERENCES })
   @IsOptional()
-  @IsIn(SOLVE_PREFERENCES, { message: 'default_prefer chỉ nhận fewest_parcels, cheapest hoặc lowest_total_vnd' })
+  @IsIn(SOLVE_PREFERENCES, { message: 'default_prefer chỉ nhận fewest_parcels, cheapest, lowest_total_vnd hoặc fullest' })
   default_prefer?: SolvePreference;
 
   @ApiProperty({ required: false, nullable: true, description: 'Số kiện tối đa mỗi đơn (1–20); null = bỏ giới hạn.' })

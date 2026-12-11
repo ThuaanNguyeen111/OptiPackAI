@@ -17,6 +17,19 @@ export class HandoffBoardNoteDto {
   tone!: BoardNoteTone;
 }
 
+/** AOFP-538 — nút điện thoại bấm được (vd Hoàn tất lấy hàng): điện thoại gửi `code` như một lần quét, web làm việc đó. */
+export class HandoffBoardActionDto {
+  @ApiProperty({ maxLength: 60, example: 'OPTIPACK:HOAN-TAT-LAY' })
+  @IsString()
+  @MaxLength(60)
+  code!: string;
+
+  @ApiProperty({ maxLength: 60, example: 'Hoàn tất lấy hàng' })
+  @IsString()
+  @MaxLength(60)
+  label!: string;
+}
+
 /** AOFP-534 — một dòng cần quét (vd một SKU cần lấy). */
 export class HandoffBoardItemDto {
   @ApiProperty({ maxLength: 100, example: 'KHOAC-003-TRANG-L' })
@@ -59,6 +72,12 @@ export class HandoffBoardDto {
   @ValidateNested()
   @Type(() => HandoffBoardNoteDto)
   note?: HandoffBoardNoteDto;
+
+  @ApiPropertyOptional({ type: HandoffBoardActionDto })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => HandoffBoardActionDto)
+  action?: HandoffBoardActionDto;
 
   @ApiProperty({ type: [HandoffBoardItemDto], maxItems: 100 })
   @IsArray()

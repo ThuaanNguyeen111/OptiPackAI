@@ -20,11 +20,12 @@ import type { ChargeRule } from './objective';
  */
 
 /**
- * Ưu tiên khi so hai phương án: ít kiện trước (mặc định), cước rẻ trước, hoặc
+ * Ưu tiên khi so hai phương án: ít kiện trước (mặc định), cước rẻ trước,
  * tổng tiền ước tính (cước theo bậc từng kiện + bao bì + vật tư) trước — đúng
- * §2 PACKAGING_STANDARD (audit 20/11/2026, OPT-4).
+ * §2 PACKAGING_STANDARD (audit 20/11/2026, OPT-4) — hoặc ít kiện rồi đầy thùng
+ * nhất (AOFP-540).
  */
-export const SOLVE_PREFERENCES = ['fewest_parcels', 'cheapest', 'lowest_total_vnd'] as const;
+export const SOLVE_PREFERENCES = ['fewest_parcels', 'cheapest', 'lowest_total_vnd', 'fullest'] as const;
 export type SolvePreference = (typeof SOLVE_PREFERENCES)[number];
 
 /** Biểu cước ước tính: bậc đầu + mỗi bậc thêm (VND). */
@@ -121,6 +122,8 @@ export interface Objective {
   est_total_vnd: number;
   /** Tổng cân quy đổi (g) — phân định khi cùng bậc cước. */
   volumetric_g: number;
+  /** Độ lấp đầy chung = tổng thể tích món ÷ tổng thể tích lòng thùng (0–1, CAO là tốt). */
+  fill: number;
   folds: number;
   /** Độ lệch tải chuẩn hóa giữa các kiện (0 = đều). */
   imbalance: number;
