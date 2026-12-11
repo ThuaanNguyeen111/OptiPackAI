@@ -22,10 +22,14 @@ RUN npm ci --workspace fe --include-workspace-root --ignore-scripts
 COPY fe ./fe
 ARG VITE_API_URL=http://localhost:3000
 ENV VITE_API_URL=${VITE_API_URL}
-RUN npm run build --workspace fe
+# Vite chép public/models (~29 MB mô hình 3D) vào dist — bỏ ra, chép thành lớp riêng bên dưới.
+RUN npm run build --workspace fe && rm -rf fe/dist/models
 
 FROM nginxinc/nginx-unprivileged:1.27-alpine AS runner
 COPY fe/nginx.conf /etc/nginx/conf.d/default.conf
+# AOFP-549: lớp riêng, chép thẳng từ mã nguồn → mô hình không đổi thì giữ nguyên digest,
+# server không tải lại 29 MB mỗi lần deploy (trước đây pod fe đứng "Pulling image" >4 phút).
+COPY fe/public/models /usr/share/nginx/html/models
 COPY --from=builder /repo/fe/dist /usr/share/nginx/html
 # Bản nginx-unprivileged đã chạy sẵn bằng user nginx (uid 101, không phải
 # root) và lắng nghe cổng 8080 — khớp "listen 8080" trong fe/nginx.conf, khỏi
