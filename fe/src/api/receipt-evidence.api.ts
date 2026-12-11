@@ -85,7 +85,7 @@ export function uploadReceiptPhotos(files: File[]): Promise<string[]> {
   return uploadProofPhotos(files, 'receipt')
 }
 
-/** POST /receipt-ocr — AI đọc phiếu. Lỗi 503/502 → FE cho nhập tay ("chưa đối chiếu"). */
+/** POST /receipt-ocr — AI đọc phiếu. Lỗi 503 (WH_RECEIPT_OCR_FAILED) → FE cho nhập tay ("chưa đối chiếu"). */
 export async function scanReceipt(photoUrls: string[]): Promise<ReceiptScan> {
   const res = asRecord(
     await apiRequest<unknown>('/receipt-ocr', {

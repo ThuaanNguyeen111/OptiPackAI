@@ -149,6 +149,8 @@ export function objectiveOf(
       (Math.max(...weights) - Math.min(...weights)) / tw +
       (Math.max(...volumes) - Math.min(...volumes)) / tv;
   }
+  const inner = parcels.reduce((s, p) => s + innerVolume(p.box), 0);
+  const fill = inner > 0 ? volumes.reduce((a, b) => a + b, 0) / inner : 0;
   let cog = 0;
   for (const p of parcels) {
     const w = p.units.reduce((s, u) => s + u.weight_g, 0) || 1;
@@ -176,6 +178,7 @@ export function objectiveOf(
       0,
     ),
     volumetric_g: parcels.reduce((s, p) => s + p.volumetric_weight_g, 0),
+    fill,
     folds: parcels.reduce(
       (s, p) => s + p.placements.filter((q) => q.folded === true).length,
       0,
@@ -209,12 +212,16 @@ export function objectiveTierOrder(prefer: SolvePreference = 'fewest_parcels'): 
       ? ['billable_g', 'packaging_cost_vnd', 'parcels']
       : prefer === 'lowest_total_vnd'
         ? ['est_total_vnd', 'parcels', 'billable_g', 'packaging_cost_vnd']
-        : ['parcels', 'billable_g', 'packaging_cost_vnd'];
+        : prefer === 'fullest'
+          ? ['parcels', 'fill', 'billable_g', 'packaging_cost_vnd']
+          : ['parcels', 'billable_g', 'packaging_cost_vnd'];
   return ['unplaced', ...head, 'volumetric_g', 'folds', 'imbalance', 'cog'];
 }
 
 /** Bậc làm tròn trước khi so (số thực). */
-const ROUNDED_TIERS: ReadonlySet<keyof Objective> = new Set(['imbalance', 'cog']);
+const ROUNDED_TIERS: ReadonlySet<keyof Objective> = new Set(['imbalance', 'cog', 'fill']);
+/** Bậc CAO là tốt (các bậc còn lại thấp là tốt). */
+const HIGHER_BETTER: ReadonlySet<keyof Objective> = new Set(['fill']);
 
 export interface ObjectiveDifference {
   /** Bậc ĐẦU TIÊN hai phương án khác nhau — chính là lý do bộ giải xếp hạng. */
@@ -234,7 +241,7 @@ export function firstObjectiveDifference(
   for (const tier of objectiveTierOrder(prefer)) {
     const x = ROUNDED_TIERS.has(tier) ? r3(a[tier]) : a[tier];
     const y = ROUNDED_TIERS.has(tier) ? r3(b[tier]) : b[tier];
-    if (x !== y) return { tier, sign: x - y, a: a[tier], b: b[tier] };
+    if (x !== y) return { tier, sign: HIGHER_BETTER.has(tier) ? y - x : x - y, a: a[tier], b: b[tier] };
   }
   return null;
 }
