@@ -4,6 +4,7 @@ import { AppException } from '../../common/exceptions/app-exception';
 import { RECEIPT_OCR_ERROR_CODES } from './receipt-ocr.errors';
 import type { OcrStatus, ReceiptOcrCheck, ReceiptOcrLine, ReceiptOcrSnapshot } from './schemas/receipt-ocr-scan.schema';
 import { supplierDocumentKey } from '../warehouse/supplier-document.util';
+import { cleanLotCode } from './receipt-sku-match.util';
 
 export const MAX_OCR_LINES = 200;
 
@@ -11,6 +12,7 @@ export interface ParsedOcrResult {
   supplier: string | null;
   document_date: string | null;
   document_no: string | null; // 06/12/2026 — số phiếu NCC
+  lot_code: string | null; // 11/12/2026 — mã lô in trên phiếu (1 mã cho cả phiếu), đã chuẩn khuôn
   lines: ReceiptOcrLine[];
   /** 09/12/2026 — AI phân loại ảnh có phải phiếu giao hàng / phiếu nhập không. null = AI không trả trường này. */
   is_delivery_slip: boolean | null;
@@ -42,6 +44,7 @@ export function parseOcrResult(raw: unknown): ParsedOcrResult | null {
     supplier: text(raw.supplier, 120),
     document_date: text(raw.document_date, 40),
     document_no: text(raw.document_no, 60),
+    lot_code: cleanLotCode(text(raw.lot_code, 60)),
     lines,
     is_delivery_slip: typeof raw.is_delivery_slip === 'boolean' ? raw.is_delivery_slip : null,
   };

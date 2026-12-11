@@ -323,6 +323,36 @@ describe('WarehouseService — khu dự trữ / bổ sung hàng', () => {
       expect(rows[0]?.quantity_on_hand).toBe(110);
       expect(rows[1]?.quantity_on_hand).toBe(100);
     });
+
+    // 11/12/2026 — ô tích "giữ phần dư ở ô" trên từng dòng phiếu (hàng mềm): ô lên tới sức chứa + 30%, phần còn lại vào khu lưu trữ.
+    const receiveKeep = (quantity: number): Promise<unknown> =>
+      service.createReceipt(
+        warehouseId.toString(),
+        { document_photo_urls: [photo], lines: [{ assignment_id: String(rows[0]?._id), quantity, keep_extra_in_bin: true }] },
+        'u1',
+      );
+
+    it('tích giữ phần dư: ô 100 đang 90, nhập 100 → ô lên 130 (+30%), 60 vào ô dự trữ của mã', async () => {
+      rows = [row(pickBin, 90), row(reserveBin1, 100)];
+      await receiveKeep(100);
+      expect(rows[0]?.quantity_on_hand).toBe(130);
+      expect(rows[1]?.quantity_on_hand).toBe(160);
+    });
+
+    it('tích giữ phần dư mà vẫn dưới 130 → ô nhận hết, không chia, không lỗi vượt sức chứa', async () => {
+      rows = [row(pickBin, 90), row(reserveBin1, 100)];
+      await receiveKeep(30);
+      expect(rows[0]?.quantity_on_hand).toBe(120);
+      expect(rows[1]?.quantity_on_hand).toBe(100);
+    });
+
+    it('tích giữ phần dư với giày / dép / túi (không cho vượt) → bỏ qua cờ, đổ đầy đúng sức chứa', async () => {
+      jest.spyOn(service as unknown as { allowsOverCapacity: () => Promise<boolean> }, 'allowsOverCapacity').mockResolvedValue(false);
+      rows = [row(pickBin, 90), row(reserveBin1, 100)];
+      await receiveKeep(50);
+      expect(rows[0]?.quantity_on_hand).toBe(100);
+      expect(rows[1]?.quantity_on_hand).toBe(140);
+    });
   });
 
   describe('bấm "Bổ sung" + bảng khu dự trữ', () => {

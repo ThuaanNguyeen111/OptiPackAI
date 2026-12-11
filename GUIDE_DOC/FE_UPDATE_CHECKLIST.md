@@ -13,6 +13,9 @@
 
 | # | Việc | Mục | Ước lượng | Trạng thái |
 |---|---|---|---|---|
+| 40 | 🆕 11/12 **Lấy hàng theo khay: SKU chia nhiều đơn** (lỗi FE, không đổi BE) — 🟡 AOFP-535 (trên main) đã sửa trường hợp lấy đủ cả dòng (khay nào cũng tự đủ); còn: lấy một phần nhiều cái chỉ cho chọn 1 khay, chip khay không bấm được, số đã xếp (khi chưa lấy đủ) mất khi tải lại trang | 39 | ~3 giờ | ☐ Chưa làm |
+| 39 | 🆕 11/12 **Phiếu nhập: ô tích "Giữ phần dư trong ô (+30%)" từng dòng** (BE AOFP-539) | 38 | ~1–2 giờ | ☐ Chưa làm |
+| 38 | 🆕 11/12 **AI đọc phiếu điền sẵn cả phiếu nhập** (BE AOFP-525): `POST /receipt-ocr` gửi thêm `warehouse_id`; điền sẵn NCC, ngày, số phiếu, **mã lô** (`lotCode`), từng dòng: **mã SKU** (`lines[].match`) + ô + **số lượng**; dòng `match: null` báo "không tìm thấy" để nhập tay. Bỏ nhập mù (thay 20.1) | 37 | ~3 giờ | ☐ Chưa làm |
 | 37 | 🆕 10–11/12 **Khu lưu trữ nằm ngoài kệ** (BE AOFP-522): trang "Khu lưu trữ" hiện bảng mỗi mã 1 dòng như trang Vật liệu đóng gói (không còn dãy / kệ); ẩn ô `LUU-TRU` khỏi các danh sách ô; bỏ lựa chọn "khu dự trữ" khi tạo / sửa khu; sức chứa ô lấy hàng tối đa 30; bỏ ô nhập mức tối thiểu; 1 thông báo mới `restock_needed` | 36 | ~3 giờ | ☐ Chưa làm |
 | 36 | 🆕 10/12 **Gợi ý chia ô theo luật kho mới + mỗi mã 1 ô dự trữ** (BE AOFP-507, AOFP-509): ô lấy hàng trước rồi mới khu dự trữ, khu dự trữ tối đa 500/mã, mã chỉ được 1 ô dự trữ (lỗi mới `WH_RESERVE_SKU_HAS_BIN`) | 35 | ~15 phút | ☐ Chưa làm (web vẫn chạy đúng, chỉ thiếu câu giải thích) |
 | 35 | 🆕 09/12 **Đồng bộ catalog Tiki → nối SKU Tiki** (BE AOFP-492) | 34 | ~1 giờ | ✅ Web xong 10/12: nút "Đồng bộ catalog" báo theo từng sàn ("Lazada 12 SKU · Tiki 4 SKU"); shop lỗi ghi tên sàn + mã shop + lý do |
@@ -29,6 +32,71 @@
 **Quy ước chung** ở đầu file vẫn áp dụng. Chưa bấm thử trên dữ liệu thật — ô nghiệm thu ở phụ lục vẫn là việc của người test.
 
 ---
+
+## 39. 🆕 11/12/2026 — Lấy hàng theo khay: SKU chia nhiều đơn (dòng 40, lỗi FE)
+
+**Tình huống thật (Thuận báo 11/12):** nhóm gộp 3 đơn khác người nhận (820000009, 720000048, 720000049), SKU `SHORT-007-DEN-L` mỗi đơn 1 cái → 3 khay A/B/C. Quét xong 3 cái: thẻ SKU ghi "3/3 · còn cần 1 / 0", nút xác nhận lấy bị khoá; bảng "Khay của nhóm" ghi A 1/1, B 0/1, C 0/1; các chip A ×1, B ×1, C ×1 không bấm được → không có cách nào xếp cho B và C, hộp cảnh báo khay thiếu vẫn hiện khi hoàn tất.
+
+**Nguyên nhân (`fe/src/pages/WarehousePage.tsx`):**
+1. `applyPickedQtyToTrays` (~dòng 1323 trên `main` sau AOFP-534) với SKU ≥ 2 đơn mở hộp chọn **một** khay (`selectedTrayOrderId`), `confirmTrayPick` (~1342) cộng **cả số lượng vừa quét** vào khay đó → quét 3 cái thì cả 3 vào khay A; `trayPlaced`/`placedOnTray` chặn ở mức cần nên A hiện 1/1, B, C = 0.
+2. `AllocationChips` (~481) chỉ là `<span>`; sau khi SKU đã lấy đủ, không còn đường nào ghi món vào khay khác.
+3. `trayCounts` (~678) chỉ là state của trang; SKU chia nhiều đơn dùng bộ đếm phiên (`warehouse-tray-count.ts`, BE không biết món nào vào khay nào) → tải lại trang là về 0.
+
+**🔄 11/12 (sau khi kéo main):** AOFP-535 của Thi đã sửa trường hợp **lấy đủ cả dòng** — `placedOnTray` và `applyPickedQtyToTrays` coi mọi khay là đủ, không hỏi khay → tình huống thật ở trên (3/3) đã hết. 39.4 và kịch bản 39.5 coi như xong. Còn 39.1–39.3 cho lúc **chưa lấy đủ** (VD SKU 3 đơn, quét 2 cái một lần).
+
+**Việc FE:**
+
+| # | Việc |
+|---|---|
+| 39.1 | Hộp chọn khay khi quét số lượng > 1: cho **chia số cho từng khay** (mỗi khay 1 ô số, tự điền theo phần khay còn thiếu, VD 3 → A1 B1 C1), tổng phải bằng số vừa quét; mỗi khay không vượt số đơn đó đặt. Quét 1 cái giữ nguyên kiểu chọn 1 khay, mặc định khay thiếu nhiều nhất (`suggestTray`). |
+| 39.2 | Chip khay trên thẻ SKU bấm được: mở hộp "Xếp vào khay" cho SKU đó kể cả khi đã lấy đủ, chuyển số giữa các khay (tổng các khay ≤ số đã quét). Không gọi API, chỉ sửa bộ đếm khay. |
+| 39.3 | Lưu `trayCounts` theo nhóm vào `sessionStorage` (khoá `optipack-trays:<groupId>:<pick_round>`), đọc lại khi mở nhóm; xoá khi đổi lượt lấy / hoàn tất. |
+| 39.4 | Khi SKU chia nhiều đơn đã lấy đủ mà tổng khay < số đã quét: thẻ SKU hiện "Chưa xếp khay: n cái" + nút "Xếp vào khay" thay cho nút xác nhận lấy bị khoá. |
+| 39.5 | Test: quét 3 cái SKU 3 đơn → chia A1 B1 C1, bảng khay 1/1 cả 3, không còn cảnh báo; tải lại trang vẫn giữ. |
+
+**BE:** không đổi (pick_events không gắn đơn — có chủ đích, AOFP-183). **Mobile** (`mobile/lib/features/warehouse/pick_screen.dart`, `combined_pick_screen.dart`) có cùng kiểu chọn khay — kiểm lại cùng tình huống.
+
+## 38. 🆕 11/12/2026 — Phiếu nhập: giữ phần dư trong ô lấy hàng tới +30% (dòng 39, BE AOFP-539)
+
+**Vì sao:** từ 09/12 BE tự đổ đầy ô lấy hàng đúng sức chứa rồi chuyển phần dư sang Khu lưu trữ, không trả `WH_BIN_OVER_CAPACITY` nữa → hộp "Ô vượt sức chứa, vẫn lưu?" trong `NewReceiptForm.tsx` (hàm `submit`, ~dòng 401) không bao giờ hiện, nhân viên không có cách chọn xếp vượt +30% cho hàng mềm.
+
+**Cần làm (màn Lập phiếu nhập, `fe/src/components/warehouse/NewReceiptForm.tsx`):**
+1. Mỗi dòng hàng, khi `ô đang có + số đếm > sức chứa` (đúng lúc đang hiện câu "Ô còn chỗ N. Phần dư vào khu lưu trữ khi lưu."), hiện **ô tích**: "Giữ phần dư trong ô (tối đa {floor(sức chứa × 1,3)})". Mặc định **không tích**.
+2. Chỉ hiện ô tích cho **hàng mềm**: ẩn khi danh mục của mã không cho vượt (`allowOverCapacity === false` — giày, dép, túi). Không chắc thì cứ hiện, BE tự bỏ qua cờ với hàng cứng.
+3. Tích → gửi `keep_extra_in_bin: true` trong dòng `lines[]` tương ứng. Đổi câu gợi ý thành: "Ô nhận tới {max} (đang {onHand}), {phần còn lại} vào khu lưu trữ khi lưu." Phần còn lại = `max(0, onHand + số đếm − floor(sức chứa × 1,3))`.
+4. Không tích: giữ câu hiện tại (đổ đầy đúng sức chứa).
+5. Thông báo sau khi lưu "N cái dư đã vào khu dự trữ" (`movedToReserve`) tự đúng vì đọc từ `receipt.lines`.
+6. Có thể bỏ nhánh `WH_BIN_OVER_CAPACITY` + hộp hỏi trong `submit` (phiếu lô không còn trả lỗi này khi không gửi `force`).
+
+**Kiểm tra:** ô 20 đang 15, nhập 500 → không tích: ô 20/20, Khu lưu trữ +495; tích: ô 26/20 (nhãn vượt sức chứa), Khu lưu trữ +474. Mã giày tích → vẫn 20/20.
+
+**Mobile:** màn phiếu nhập trên app (nếu có) làm tương tự; chưa có thì bỏ qua.
+
+## 37. 🆕 11/12/2026 — AI đọc phiếu điền sẵn cả phiếu nhập (dòng 38, BE AOFP-525)
+
+**Thay đổi so với trước:** 🔄 **bỏ nhập mù** (mục 20.1, AOFP-311): AI đọc xong thì điền sẵn luôn số lượng. Nhân viên vẫn xem lại và sửa tay trước khi lưu; luật bắt bấm "Đọc phiếu" trước khi lưu giữ nguyên.
+
+**API:** `POST /receipt-ocr` body thêm `warehouse_id` (tuỳ chọn, gửi kho đang lập phiếu). Response thêm:
+- `lotCode`: mã lô in trên phiếu (1 mã cho cả phiếu, đã đúng khuôn ô mã lô) hoặc `null` (để trống → hệ thống tự sinh như cũ).
+- `lines[].match`: SKU khớp nhất của dòng, hoặc `null` = không tìm thấy.
+  ```json
+  { "kind": "master", "masterSku": "ATHUN-021-TRANG-M", "sellerSku": null, "platform": null, "shopId": null,
+    "name": "Áo thun basic", "matchedBy": "name", "score": 0.83,
+    "bins": [{ "assignmentId": "…", "binLocationId": "…", "binCode": "KA-D1-T01-T01-1", "quantityOnHand": 4 }] }
+  ```
+  - `matchedBy: "code"`: phiếu có in mã và mã trùng SKU (không phân biệt hoa thường, khoảng trắng, gạch). `"name"`: phiếu chỉ có tên (hoặc mã riêng của NCC), dò theo tên + màu + size; `score` 0,5–1.
+  - Dò trên **mọi SKU**: SKU nội bộ (`kind: master`) và SKU sàn đang bán (`kind: seller`, có `masterSku` nếu đã nối).
+  - `bins` = các ô ở kho `warehouse_id` đang chứa mã này (rỗng = chưa gán ô ở kho này → dùng tự chia ô / `assign_if_missing` như hiện nay).
+
+**Việc web (`NewReceiptForm.tsx`, `ReceiptEvidencePanel.tsx`):**
+
+| # | Việc |
+|---|---|
+| 38.1 | Gửi `warehouse_id` khi gọi `/receipt-ocr`. |
+| 38.2 | Điền sẵn NCC, ngày, số phiếu NCC, **mã lô** (ô "Mã lô" trong "Thông tin thêm") khi ô đang trống. |
+| 38.3 | Mỗi dòng có `match`: tạo dòng phiếu với mã đó + **số lượng = `quantity`** + `ocr_line_index`; có `bins` thì chọn sẵn ô đầu (hoặc chạy tự chia ô như khi nhập tay). Hiện nhãn "AI điền theo mã" / "AI điền theo tên" để nhân viên biết cần xem lại. |
+| 38.4 | Dòng `match: null`: hiện "Không tìm thấy mã: <text>", nhân viên tự chọn mã + nhập số. |
+| 38.5 | Bỏ chế độ nhập mù (ẩn số phiếu tới khi nhập) — mục 20.1. Bảng Theo phiếu – Đã nhập – Lệch vẫn giữ để thấy chỗ đã sửa. |
 
 ## 36. 🆕 10–11/12/2026 — Khu lưu trữ nằm ngoài kệ (dòng 37, BE AOFP-522)
 

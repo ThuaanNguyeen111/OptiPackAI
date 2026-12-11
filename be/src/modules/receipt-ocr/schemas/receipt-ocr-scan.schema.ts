@@ -58,6 +58,7 @@ export class ReceiptOcrScan {
   @Prop({ type: String, default: null }) supplier!: string | null;
   @Prop({ type: String, default: null }) document_date!: string | null;
   @Prop({ type: String, default: null }) document_no!: string | null; // 06/12/2026
+  @Prop({ type: String, default: null }) lot_code!: string | null; // 11/12/2026 — mã lô in trên phiếu
   @Prop({ type: [ReceiptOcrLineSchema], default: [] }) lines!: ReceiptOcrLine[];
   @Prop({ type: String, required: true }) created_by!: string;
   @Prop({ type: Date, required: true }) created_at!: Date;
