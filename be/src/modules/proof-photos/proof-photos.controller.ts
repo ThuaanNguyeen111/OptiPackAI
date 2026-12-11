@@ -38,9 +38,12 @@ export class ProofPhotosController {
       'Trả mã sống 10 phút + ảnh QR (data URL) trỏ tới trang /chup-anh/<mã> của web. Điện thoại quét QR, chụp và gửi ảnh lên không cần đăng nhập; web gọi GET /proof-photos/handoff/:token vài giây một lần để lấy link ảnh.',
   })
   async createHandoff(@CurrentUser() user: AuthenticatedUser, @Body() dto: CreatePhotoHandoffDto, @Req() req: Request): Promise<CreatedHandoff> {
-    // Link QR theo đúng trang web đang mở (trình duyệt gửi Origin, CORS đã lọc); thiếu thì dùng FRONTEND_URL.
-    const origin = typeof req.headers.origin === 'string' && /^https?:\/\/[^/]+$/.test(req.headers.origin) ? req.headers.origin : (process.env.FRONTEND_URL ?? 'http://localhost:5173');
-    return this.handoff.create(user.userId, dto.label ?? '', origin);
+    // Link QR theo đúng trang web đang mở (trình duyệt gửi Origin, CORS đã lọc). Thiếu Origin hoặc web mở bằng
+    // localhost (điện thoại không mở được) thì dùng FRONTEND_URL.
+    const origin = req.headers.origin;
+    const usable = typeof origin === 'string' && /^https?:\/\/[^/]+$/.test(origin) && !/^https?:\/\/(localhost|127\.0\.0\.1)(:|$)/.test(origin);
+    const webOrigin = usable ? origin : (process.env.FRONTEND_URL ?? 'http://localhost:5173');
+    return this.handoff.create(user.userId, dto.label ?? '', webOrigin);
   }
 
   @Get('handoff/:token')
