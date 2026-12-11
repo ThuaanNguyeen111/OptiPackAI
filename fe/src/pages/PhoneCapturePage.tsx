@@ -11,6 +11,8 @@ import { Spinner } from '../components/ui/Spinner'
 import { PhoneScanner } from '../components/proof/PhoneScanner'
 
 const INFO_POLL_MS = 3000
+// AOFP-534 — máy quét cần thấy kết quả lấy hàng gần như ngay.
+const SCAN_POLL_MS = 1000
 
 /** AOFP-527 — lỗi điện thoại không tự sửa được: dừng trang, chỉ cách làm tiếp. */
 function fatalText(err: unknown): string {
@@ -63,12 +65,12 @@ export function PhoneCapturePage() {
       )
     }
     load()
-    timer = window.setInterval(load, INFO_POLL_MS)
+    timer = window.setInterval(load, scanLink ? SCAN_POLL_MS : INFO_POLL_MS)
     return () => {
       stop = true
       window.clearInterval(timer)
     }
-  }, [token])
+  }, [token, scanLink])
 
   const urlsRef = useRef<string[]>([])
   useEffect(() => {
@@ -114,7 +116,7 @@ export function PhoneCapturePage() {
   }
 
   // AOFP-526 — mã nối loại quét: điện thoại làm máy quét mã vạch.
-  if (info?.kind === 'scan' && !fatal) return <PhoneScanner token={token} label={info.label} />
+  if (info?.kind === 'scan' && !fatal) return <PhoneScanner token={token} label={info.label} board={info.board ?? null} />
 
   const full = info !== null && info.count >= info.max
   const minutesLeft = info ? Math.max(Math.ceil((Date.parse(info.expires_at) - now) / 60_000), 0) : 0

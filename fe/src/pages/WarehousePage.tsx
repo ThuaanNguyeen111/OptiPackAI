@@ -102,6 +102,8 @@ import { newClientEventId } from '../utils/client-event-id'
 import { createPickEventIds, matchPickScan, pickScanLabel } from '../utils/pick-scan'
 import { setVisibleInterval } from '../utils/visible-interval'
 import { platformName } from '../lib/platforms'
+import { code39Bars } from '../lib/code39'
+import type { HandoffBoard } from '../api/photo-handoff.api'
 
 type QueueTab =
   | 'to_pick'
@@ -526,41 +528,32 @@ function lineMatchesScan(line: PickLine, scanned: string): boolean {
   return matchPickScan(line, scanned) !== null
 }
 
+/** AOFP-534 — Code39 thật: súng quét / camera điện thoại đọc được ngay trên màn hình. */
 function BarcodeGraphic({ code }: { code: string }) {
-  const bars = [
-    3, 1, 2, 1, 4, 1, 2, 3, 1, 4, 2, 1, 1, 3, 2, 4, 1, 1, 3, 1, 2, 4, 2, 1, 3,
-    1, 4, 2, 1, 2, 3, 1, 1, 4, 2, 1, 3, 2, 1, 4, 1, 2, 3, 1, 4, 2, 1, 1, 3, 2,
-    4, 1,
-  ]
-  const label = code.length > 0 ? code : '—'
+  const encoded = code39Bars(code)
+  const quiet = 10
   return (
-    <div className="flex flex-col items-center justify-center rounded-md border border-line bg-surface-alt px-4 py-2">
-      <svg
-        className="h-8 w-full max-w-[240px]"
-        viewBox="0 0 280 50"
-        fill="currentColor"
-        aria-hidden="true"
-      >
-        {bars.map((bar, i) => {
-          const x = i * 5.2 + 8
-          if (i % 2 !== 0) return null
-          return (
-            <rect
-              key={i}
-              x={x}
-              y={2}
-              width={bar * 0.95}
-              height={46}
-              rx={0.5}
-              className="fill-ink"
-            />
-          )
-        })}
-      </svg>
+    <div className="flex flex-col items-center justify-center rounded-md border border-line bg-white px-4 py-3">
+      {encoded ? (
+        <svg
+          // 2 px mỗi vạch hẹp, không kéo giãn: tỉ lệ rộng/hẹp giữ đúng thì súng quét và camera mới đọc được.
+          className="h-16 max-w-full"
+          style={{ width: (encoded.width + quiet * 2) * 2 }}
+          viewBox={`0 0 ${String(encoded.width + quiet * 2)} 40`}
+          preserveAspectRatio="none"
+          shapeRendering="crispEdges"
+          role="img"
+          aria-label={`Code39 ${code}`}
+        >
+          {encoded.bars.map((bar) => (
+            <rect key={bar.x} x={bar.x + quiet} y={0} width={bar.w} height={40} className="fill-ink" />
+          ))}
+        </svg>
+      ) : null}
       <p className="mt-1 font-mono text-xs font-semibold tracking-[0.18em] text-ink">
-        * {label} *
-          </p>
-        </div>
+        {code.length > 0 ? code : '—'}
+      </p>
+    </div>
   )
 }
 
@@ -1241,6 +1234,64 @@ export function WarehousePage() {
     }
   }
 
+  // AOFP-534 — điện thoại làm máy quét: khớp dòng là ghi lấy luôn rồi nhảy món tiếp; kết quả đẩy về điện thoại.
+  const [phoneNote, setPhoneNote] = useState<NonNullable<HandoffBoard['note']> | null>(null)
+  async function pickFromPhone(codes: string[]): Promise<void> {
+    // shortcut: lô ~1 giây chỉ lấy mã cuối (mỗi lần quét đã lấy hết số còn cần); cần quét dồn nhiều món/giây thì đổi sang hàng đợi.
+    const code = codes[codes.length - 1]?.trim()
+    if (!code) return
+    if (busy) {
+      setPhoneNote({ tone: 'danger', text: `Đang ghi món trước — quét lại ${code}.` })
+      return
+    }
+    const hits = lines.filter((line) => lineMatchesScan(line, code))
+    const line = hits.find((row) => row.qtyPicked < row.quantity) ?? hits[0]
+    if (!line) {
+      setPhoneNote({ tone: 'danger', text: `${code}: không có trong danh sách lấy.` })
+      return
+    }
+    if (line.qtyPicked >= line.quantity) {
+      setPhoneNote({ tone: 'info', text: `${line.sku} đã lấy đủ ${String(line.quantity)}.` })
+      return
+    }
+    const qty = line.quantity - line.qtyPicked
+    selectLine(line)
+    setScanInput(code)
+    setPhoneNote({ tone: 'info', text: `Đang ghi ${String(qty)} × ${line.sku}…` })
+    const ok = await handlePickItem({ line, scan: code })
+    setPhoneNote(
+      ok
+        ? { tone: 'success', text: `✓ Đã lấy ${String(qty)} × ${line.sku}` }
+        : { tone: 'danger', text: `${line.sku}: chưa ghi được — xem trên máy tính.` },
+    )
+  }
+
+  const phoneBoard: HandoffBoard = {
+    note: actionError ? { tone: 'danger', text: actionError.slice(0, 160) } : (phoneNote ?? undefined),
+    items: lines.slice(0, 100).map((line) => {
+      const traysText = (line.order_allocations ?? [])
+        .map((row) => {
+          const tray = trays.find((item) => item.groupId === line.group_id && item.orderId === row.order_id)
+          return `${tray?.label ?? '?'} ×${String(row.quantity)}`
+        })
+        .join(', ')
+      const detail = [
+        line.oldest_lot ? formatLotReceived(line.oldest_lot.lot_code, line.oldest_lot.received_at, vi) : '',
+        traysText ? `Khay ${traysText}` : '',
+      ]
+        .filter(Boolean)
+        .join(' · ')
+      return {
+        title: line.sku,
+        subtitle: line.bin_code ? `Ô ${line.bin_code}${line.zone_code ? ` · Khu ${line.zone_code}` : ''}` : 'Chưa gán ô',
+        ...(detail ? { detail: detail.slice(0, 160) } : {}),
+        done: line.qtyPicked,
+        total: line.quantity,
+        active: line.key === activeLine?.key,
+      }
+    }),
+  }
+
   function selectLine(line: PickLine) {
     setActiveSku(line.sku)
     setActiveKey(line.key)
@@ -1354,42 +1405,46 @@ export function WarehousePage() {
     if (group) await loadDetail(group.id, warehouseId)
   }
 
-  async function handlePickItem() {
-    if (!activeLine || !warehouseId) return
-    if (!activeLine.bin_location_id) {
+  /** `phone` (AOFP-534): điện thoại quét khớp dòng → ghi luôn số còn cần, không chờ state ô quét. Trả true khi đã ghi. */
+  async function handlePickItem(phone?: { line: PickLine; scan: string }): Promise<boolean> {
+    const target = phone?.line ?? activeLine
+    const scan = phone?.scan ?? scanInput
+    const qty = phone ? Math.max(1, phone.line.quantity - phone.line.qtyPicked) : currentQty
+    if (!target || !warehouseId) return false
+    if (!target.bin_location_id) {
       setActionError(
         vi
           ? 'SKU chưa được gán ô — liên hệ Admin.'
           : 'This SKU has no bin. Ask an admin to assign it.',
       )
-      return
+      return false
     }
-    if (!lineMatchesScan(activeLine, scanInput)) {
+    if (!lineMatchesScan(target, scan)) {
       setActionError(
         vi
           ? 'Mã quét phải khớp SKU hoặc mã kệ của dòng đang chọn.'
           : 'Scan must match the selected SKU or bin code.',
       )
-      return
+      return false
     }
     // AOFP-327 — quét khớp ô phụ thì trừ tồn ở ô phụ đó, không phải ô chính.
-    const match = matchPickScan(activeLine, scanInput)
-    const binId = match?.binLocationId ?? activeLine.bin_location_id
-    const eventKey = `${activeLine.key}|${String(currentQty)}|${binId ?? ''}`
+    const match = matchPickScan(target, scan)
+    const binId = match?.binLocationId ?? target.bin_location_id
+    const eventKey = `${target.key}|${String(qty)}|${binId ?? ''}`
     setBusy(true)
     setActionError(null)
     try {
-      const result = await pickOrderGroupItem(activeLine.group_id, {
-        sku: activeLine.sku,
-        scanned_quantity: currentQty,
-        scan_method: scanMethod,
+      const result = await pickOrderGroupItem(target.group_id, {
+        sku: target.sku,
+        scanned_quantity: qty,
+        scan_method: phone ? 'barcode' : scanMethod,
         warehouse_id: warehouseId,
         ...(binId ? { bin_location_id: binId } : {}),
         client_event_id: pickEventIds.idFor(eventKey),
       })
       pickEventIds.done(eventKey)
       const nextLines = lines.map((line) =>
-        line.key === activeLine.key
+        line.key === target.key
           ? {
               ...line,
               qtyPicked: line.qtyPicked + result.decrementedBy,
@@ -1399,10 +1454,10 @@ export function WarehousePage() {
       )
       setLines(nextLines)
       persistLinesProgress(nextLines)
-      applyPickedQtyToTrays(activeLine, result.decrementedBy)
-      const updated = nextLines.find((line) => line.key === activeLine.key)
+      applyPickedQtyToTrays(target, result.decrementedBy)
+      const updated = nextLines.find((line) => line.key === target.key)
       const nextPending = nextLines.find(
-        (line) => line.key !== activeLine.key && line.qtyPicked < line.quantity,
+        (line) => line.key !== target.key && line.qtyPicked < line.quantity,
       )
       if (updated && updated.qtyPicked >= updated.quantity && nextPending) {
         selectLine(nextPending)
@@ -1415,6 +1470,7 @@ export function WarehousePage() {
           ? `Đã trừ ${result.decrementedBy} × ${result.sku}. Tồn kệ còn ${result.remainingStock}.`
           : `Picked ${result.decrementedBy} × ${result.sku}. Bin stock now ${result.remainingStock}.`,
       )
+      return true
     } catch (err: unknown) {
       const code = getApiErrorCode(err)
       if (!(err instanceof ApiError)) {
@@ -1437,7 +1493,7 @@ export function WarehousePage() {
             ? 'Không đủ tồn kho. Dùng «Báo thiếu hàng» để dừng đơn và báo chủ shop.'
             : 'Insufficient stock. Use Report missing to stop this group.',
         )
-        openMissing(activeLine.key)
+        openMissing(target.key)
       } else if (code === 'ORD_GROUP_ITEM_NOT_IN_GROUP') {
         setActionError(
           vi
@@ -1448,12 +1504,12 @@ export function WarehousePage() {
         setActionError(
           vi ? 'Nhóm đang lấy ở kho khác.' : 'This group is being picked in another warehouse.',
         )
-        if (combinedIds?.includes(activeLine.group_id)) {
-          const nextIds = combinedIds.filter((id) => id !== activeLine.group_id)
+        if (combinedIds?.includes(target.group_id)) {
+          const nextIds = combinedIds.filter((id) => id !== target.group_id)
           combinedIdsRef.current = nextIds.length >= 2 ? nextIds : null
           setCombinedIds(combinedIdsRef.current)
           setCombinedGroups((prev) =>
-            prev.filter((row) => row.id !== activeLine.group_id),
+            prev.filter((row) => row.id !== target.group_id),
           )
           if (group) await loadDetail(group.id, warehouseId)
         } else if (group?.warehouseId) {
@@ -1475,6 +1531,7 @@ export function WarehousePage() {
     } finally {
       setBusy(false)
     }
+    return false
   }
 
   async function refreshGroupAfterWrite(id: string): Promise<OrderGroup | null> {
@@ -2521,6 +2578,20 @@ export function WarehousePage() {
                           </p>
                         ) : (
                         <>
+                        {activeLine.bin_location_id && isBinAssigned(activeLine.bin_code) ? (
+                          <div className="mt-4">
+                            <p className="mb-1.5 text-xs font-medium text-ink-muted">
+                              {vi ? 'Mã kệ để đối chiếu khi quét' : 'Bin code to match when scanning'}
+                            </p>
+                            <BarcodeGraphic code={activeLine.bin_code} />
+                          </div>
+                        ) : (
+                          <div className="mt-5 rounded-md border border-dashed border-warning/40 bg-warning-soft px-3 py-2.5 text-center text-xs font-medium text-warning">
+                            {vi
+                              ? 'SKU chưa được gán ô — liên hệ Admin. Nút quét đang khóa.'
+                              : 'This SKU has no bin. Scanning is locked until an admin assigns one.'}
+                          </div>
+                        )}
                         <div className="mt-5 space-y-3 rounded-md border border-line bg-surface-alt p-3.5 sm:p-4">
                           <div>
                             <label
@@ -2575,9 +2646,9 @@ export function WarehousePage() {
                           {canPickItems(status) ? (
                             <PhoneScanLink
                               vi={vi}
-                              label={vi ? 'Quét mã kệ/SKU để lấy hàng' : 'Scan bin/SKU to pick'}
-                              // Điện thoại gửi theo lô ~1 giây: lấy mã cuối, nhân viên vẫn bấm «Xác nhận lấy» như súng quét chưa Enter.
-                              onCodes={(codes) => applyScan(codes[codes.length - 1] ?? '')}
+                              label={group?.groupCode ? `Lấy hàng ${displayRef(group.groupCode)}` : 'Lấy hàng'}
+                              onCodes={(codes) => void pickFromPhone(codes)}
+                              board={phoneBoard}
                             />
                           ) : null}
                           {scanMatch?.kind === 'other_bin' ? (
@@ -2649,20 +2720,6 @@ export function WarehousePage() {
                                   : null}
                           </p>
           ) : null}
-                        {activeLine.bin_location_id && isBinAssigned(activeLine.bin_code) ? (
-                          <div className="mt-4">
-                            <p className="mb-1.5 text-xs font-medium text-ink-muted">
-                              {vi ? 'Mã kệ để đối chiếu khi quét' : 'Bin code to match when scanning'}
-                            </p>
-                            <BarcodeGraphic code={activeLine.bin_code} />
-                          </div>
-                        ) : (
-                          <div className="mt-5 rounded-md border border-dashed border-warning/40 bg-warning-soft px-3 py-2.5 text-center text-xs font-medium text-warning">
-                            {vi
-                              ? 'SKU chưa được gán ô — liên hệ Admin. Nút quét đang khóa.'
-                              : 'This SKU has no bin. Scanning is locked until an admin assigns one.'}
-                          </div>
-                        )}
                         </>
                         )}
 
