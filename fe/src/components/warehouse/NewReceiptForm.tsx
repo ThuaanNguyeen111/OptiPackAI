@@ -669,15 +669,17 @@ export function NewReceiptForm({
                   <TabsTrigger value={draft.id} className="min-w-0 max-w-[14rem] truncate" title={label}>
                     {`${String(i + 1)}. ${label}`}
                   </TabsTrigger>
-                  <button
-                    type="button"
-                    className="-mb-px inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-md text-ink-muted hover:bg-danger-soft hover:text-danger focus-visible:outline-2 focus-visible:outline-focus"
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    iconOnly
+                    className="-mb-px hover:bg-danger-soft hover:text-danger"
                     aria-label={t(`Tắt phiếu ${label}`, `Close ${label}`)}
                     disabled={busy}
                     onClick={() => void dismissDraft(draft.id)}
                   >
-                    <X className="size-3.5" aria-hidden />
-                  </button>
+                    <X />
+                  </Button>
                 </span>
               )
             })}
