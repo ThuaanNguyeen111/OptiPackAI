@@ -22,6 +22,16 @@ export class StockReceiptLine {
 }
 export const StockReceiptLineSchema = SchemaFactory.createForClass(StockReceiptLine);
 
+/** 11/12/2026 — phiếu "Từ chối nhận": số nhân viên đếm được (chỉ lưu làm bằng chứng, KHÔNG cộng tồn). */
+@Schema({ _id: false })
+export class RejectedReceiptLine {
+  @Prop({ type: String, required: true }) label!: string; // SKU / tên hàng nhân viên ghi
+  @Prop({ type: Number, required: true, min: 0 }) quantity!: number; // số đếm được
+  @Prop({ type: Number, default: null }) ocr_line_index!: number | null;
+  @Prop({ type: Number, default: null }) ocr_quantity!: number | null; // số in trên phiếu (AI đọc)
+}
+export const RejectedReceiptLineSchema = SchemaFactory.createForClass(RejectedReceiptLine);
+
 /**
  * ===================================================================
  * stock_receipts — PHIẾU NHẬP KHO (1 phiếu = 1 lô hàng, nhiều SKU) — 15/10/2026
@@ -40,7 +50,8 @@ export class StockReceipt {
   @Prop({ type: String, default: null }) supplier!: string | null;
   @Prop({ type: String, default: null }) note!: string | null;
   @Prop({ type: [StockReceiptLineSchema], default: [] }) lines!: StockReceiptLine[];
-  @Prop({ type: Number, required: true, min: 1 }) total_quantity!: number;
+  // 11/12/2026 — phiếu "Từ chối nhận" = 0 (không cộng tồn).
+  @Prop({ type: Number, required: true, min: 0 }) total_quantity!: number;
   @Prop({ type: String, required: true }) created_by!: string;
   // 11/11/2026 — ảnh phiếu NCC (minh chứng) + đối chiếu OCR. Phiếu cũ / nhập nhanh: [] + not_checked.
   @Prop({ type: [String], default: [] }) document_photo_urls!: string[];
@@ -75,7 +86,17 @@ export class StockReceipt {
   // Mã các ô bị xếp vượt sức chứa (hàng mềm, đã xác nhận force, tối đa +30%).
   @Prop({ type: [String], default: [] }) over_capacity_bins!: string[];
   // 09/12/2026 — xử lý phiếu "Chưa xác minh ảnh": Duyệt (reviewed_at) / Yêu cầu chụp lại / Huỷ phiếu.
-  @Prop({ type: String, enum: ['active', 'cancelled'], default: 'active' }) status!: 'active' | 'cancelled';
+  // 11/12/2026 — thêm `rejected` ("Từ chối nhận"): hàng giao không khớp phiếu, KHÔNG cộng tồn; số phiếu NCC giữ khoá.
+  @Prop({ type: String, enum: ['active', 'cancelled', 'rejected'], default: 'active' }) status!: 'active' | 'cancelled' | 'rejected';
+  @Prop({ type: Date, default: null }) rejected_at!: Date | null;
+  @Prop({ type: String, default: null }) rejected_by!: string | null;
+  @Prop({ type: String, default: null }) reject_reason!: string | null;
+  @Prop({ type: [RejectedReceiptLineSchema], default: [] }) rejected_lines?: RejectedReceiptLine[]; // phiếu cũ (trước 11/12/2026) không có
+  // 11/12/2026 — "AI đọc sai": nhận theo số đếm tay dù khác số AI đọc; báo Admin.
+  @Prop({ type: Boolean, default: false }) ai_misread!: boolean;
+  @Prop({ type: String, default: null }) ai_misread_note!: string | null;
+  // 11/12/2026 — mã lô trùng mã lô của phiếu đã bị "Từ chối nhận" (chỉ cảnh báo, không chặn) → mã phiếu đó.
+  @Prop({ type: String, default: null }) rejected_lot_receipt_code!: string | null;
   @Prop({ type: Date, default: null }) cancelled_at!: Date | null;
   @Prop({ type: String, default: null }) cancelled_by!: string | null;
   @Prop({ type: String, default: null }) cancel_reason!: string | null;
@@ -90,6 +111,8 @@ export class StockReceipt {
 
 export type StockReceiptDocument = HydratedDocument<StockReceipt>;
 export const StockReceiptSchema = SchemaFactory.createForClass(StockReceipt);
+// 11/12/2026 — phiếu nhập mới có mã lô trùng phiếu đã "Từ chối nhận" → cảnh báo.
+StockReceiptSchema.index({ lot_code: 1, status: 1 });
 // GET .../receipts — danh sách phiếu của kho, mới nhất trước.
 StockReceiptSchema.index({ warehouse_id: 1, received_at: -1 });
 // 11/11/2026 — GET .../receipts?ocr_status=mismatch (danh sách phiếu lệch).

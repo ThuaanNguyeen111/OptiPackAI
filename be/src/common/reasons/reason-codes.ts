@@ -47,6 +47,20 @@ export const DOCUMENT_NO_MISMATCH_REASONS = {
   other: 'Khác',
 } as const;
 
+/**
+ * 11/12/2026 — "Từ chối lô": hàng NCC giao không khớp phiếu → không nhập kho, lưu phiếu "Từ chối nhận", báo Admin + Store Owner.
+ * Số phiếu NCC bị khoá: NCC giao lại phải dùng tờ phiếu mới (số mới).
+ */
+export const REJECT_LOT_REASONS = {
+  count_short: 'Giao thiếu so với phiếu',
+  count_over: 'Giao dư so với phiếu',
+  wrong_items: 'Giao sai mã hàng',
+  wrong_lot: 'Sai lô hàng',
+  damaged: 'Hàng hỏng, không đạt',
+  other: 'Khác',
+} as const;
+export type RejectLotReasonCode = keyof typeof REJECT_LOT_REASONS;
+
 export type MismatchReasonCode = keyof typeof MISMATCH_REASONS;
 export type PartialReasonCode = keyof typeof PARTIAL_REASONS;
 export type NoPhotoReasonCode = keyof typeof NO_PHOTO_REASONS;

@@ -181,3 +181,40 @@ describe('ReceiptOcrService.scan — 11/12/2026 điền sẵn SKU + mã lô', ()
     expect(view.lines[0]?.match).toBeNull();
   });
 });
+
+// 11/12/2026 — mỗi ảnh 1 lần gọi AI; các ảnh là nhiều tờ phiếu khác nhau → 422 MIXED_SLIPS.
+describe('ReceiptOcrService.scan — nhiều ảnh', () => {
+  const provider = { name: 'groq', apiKey: 'k', baseUrl: 'https://ai.test/v1', model: 'text-model', timeoutMs: 1000 };
+  const p1 = 'https://res.cloudinary.com/demo/image/upload/v1/optipack/receipts/a.jpg';
+  const p2 = 'https://res.cloudinary.com/demo/image/upload/v1/optipack/receipts/b.jpg';
+  const reply = (content: unknown): { data: unknown } => ({ data: { choices: [{ message: { content: JSON.stringify(content) } }] } });
+  let create: jest.Mock;
+  const make = (): ReceiptOcrService => {
+    create = jest.fn((doc: Record<string, unknown>) => Promise.resolve({ _id: new Types.ObjectId(), ...doc }));
+    return new ReceiptOcrService({ getProvider: jest.fn(() => Promise.resolve(provider)), getVisionModel: jest.fn(() => Promise.resolve('v')) } as never, { create } as never);
+  };
+  afterEach(() => {
+    post.mockRestore();
+  });
+
+  it('2 ảnh cùng phiếu (ảnh 2 là trang tiếp) → 2 lần gọi, mỗi lần 1 ảnh, ghép dòng', async () => {
+    post = jest.spyOn(axios, 'post')
+      .mockResolvedValueOnce(reply({ is_delivery_slip: true, supplier: 'Xưởng A', document_date: '2026-12-01', document_no: 'PX-01', lot_code: '', lines: [{ text: 'Áo', code: 'A', quantity: 5, unit: '' }] }))
+      .mockResolvedValueOnce(reply({ is_delivery_slip: true, supplier: '', document_date: '', document_no: '', lot_code: '', lines: [{ text: 'Quần', code: 'B', quantity: 3, unit: '' }] }));
+    const view = await make().scan([p1, p2], 'u1');
+    expect(post).toHaveBeenCalledTimes(2);
+    const imgs = post.mock.calls.map((c: unknown[]) => JSON.stringify((c[1] as { messages: { content: unknown }[] }).messages[1]?.content));
+    expect(imgs[0]).toContain(p1);
+    expect(imgs[0]).not.toContain(p2);
+    expect(imgs[1]).toContain(p2);
+    expect(view).toMatchObject({ supplier: 'Xưởng A', documentNo: 'PX-01', lines: [{ index: 0, text: 'Áo' }, { index: 1, text: 'Quần' }] });
+  });
+
+  it('2 ảnh là 2 phiếu khác NCC → 422 WH_RECEIPT_OCR_MIXED_SLIPS, không lưu scan', async () => {
+    post = jest.spyOn(axios, 'post')
+      .mockResolvedValueOnce(reply({ is_delivery_slip: true, supplier: 'Xưởng A', document_date: '2026-12-01', document_no: 'PX-01', lot_code: '', lines: [{ text: 'Áo', code: 'A', quantity: 5, unit: '' }] }))
+      .mockResolvedValueOnce(reply({ is_delivery_slip: true, supplier: 'Xưởng B', document_date: '2026-12-01', document_no: 'PX-77', lot_code: '', lines: [{ text: 'Quần', code: 'B', quantity: 3, unit: '' }] }));
+    await expect(make().scan([p1, p2], 'u1')).rejects.toMatchObject({ errorCode: E.MIXED_SLIPS, status: 422 });
+    expect(create).not.toHaveBeenCalled();
+  });
+});

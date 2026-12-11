@@ -35,7 +35,7 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
   let assignmentModel: { aggregate: jest.Mock; findOne: jest.Mock; findOneAndUpdate: jest.Mock; find: jest.Mock };
   let movementModel: { create: jest.Mock; countDocuments: jest.Mock };
   let lotModel: { create: jest.Mock; aggregate: jest.Mock };
-  let receiptModel: { create: jest.Mock };
+  let receiptModel: { create: jest.Mock; findOne: jest.Mock };
   let binModel: { find: jest.Mock };
   let service: WarehouseService;
   let notify: jest.Mock;
@@ -94,7 +94,11 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
       create: jest.fn((docs: Record<string, unknown>[]) => Promise.resolve(docs.map((d) => ({ _id: new Types.ObjectId(), ...d })))),
       aggregate: jest.fn().mockReturnValue(aggregateResult),
     };
-    receiptModel = { create: jest.fn((docs: Record<string, unknown>[]) => Promise.resolve(docs)) };
+    receiptModel = {
+      create: jest.fn((docs: Record<string, unknown>[]) => Promise.resolve(docs)),
+      // 11/12/2026 — tìm phiếu "Từ chối nhận" cùng mã lô (mặc định không có).
+      findOne: jest.fn(() => ({ sort: () => ({ select: () => ({ lean: () => Promise.resolve(null) }) }) })),
+    };
     binModel = {
       find: jest.fn().mockReturnValue({
         lean: jest.fn().mockResolvedValue([
@@ -317,15 +321,57 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
     expect(assignmentModel.findOneAndUpdate).not.toHaveBeenCalled();
   });
 
-  it('phiếu ghi 30, đếm được 28 có lý do → vẫn cộng 28, phiếu "mismatch" lưu số OCR + lý do, báo Store Owner + Admin', async () => {
+  // 11/12/2026 (Thuận chốt) — số đếm phải khớp phiếu; lệch kể cả có lý do → 409, không cộng tồn.
+  it('phiếu ghi 30, đếm được 28 (kể cả có lý do) → 409 WH_RECEIPT_COUNT_MISMATCH, không cộng tồn', async () => {
+    const [a1, a2] = rows;
+    await expect(
+      service.createReceipt(
+        warehouseId.toString(),
+        {
+          document_photo_urls,
+          ocr_scan_id: scanId.toString(),
+          lines: [
+            { assignment_id: String(a1?._id), quantity: 28, ocr_line_index: 0, mismatch_reason_code: 'supplier_short' },
+            { assignment_id: String(a2?._id), quantity: 10, ocr_line_index: 1 },
+          ],
+        },
+        actor,
+      ),
+    ).rejects.toMatchObject({ errorCode: RECEIPT_OCR_ERROR_CODES.COUNT_MISMATCH, details: { index: 0, ocrQuantity: 30, quantity: 28 } });
+    expect(assignmentModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(receiptModel.create).not.toHaveBeenCalled();
+  });
+
+  it('đếm dư (phiếu 10, đếm 12) → 409 WH_RECEIPT_COUNT_MISMATCH', async () => {
+    await expect(
+      service.createReceipt(
+        warehouseId.toString(),
+        {
+          document_photo_urls,
+          ocr_scan_id: scanId.toString(),
+          lines: [
+            { assignment_id: String(rows[0]?._id), quantity: 30, ocr_line_index: 0 },
+            { assignment_id: String(rows[1]?._id), quantity: 12, ocr_line_index: 1 },
+          ],
+        },
+        actor,
+      ),
+    ).rejects.toMatchObject({ errorCode: RECEIPT_OCR_ERROR_CODES.COUNT_MISMATCH, details: { ocrQuantity: 10, quantity: 12 } });
+  });
+
+  it('"AI đọc sai": phiếu ghi 30, đếm 28 → cộng 28, phiếu gắn cờ aiMisread, báo Admin (không báo Store Owner)', async () => {
+    const notifyWh = jest.fn().mockResolvedValue({});
+    Object.assign(service, { notificationsService: { notify: notifyWh } });
     const [a1, a2] = rows;
     await service.createReceipt(
       warehouseId.toString(),
       {
         document_photo_urls,
         ocr_scan_id: scanId.toString(),
+        ai_misread: true,
+        ai_misread_note: 'Phiếu ghi 28, AI đọc 30',
         lines: [
-          { assignment_id: String(a1?._id), quantity: 28, ocr_line_index: 0, mismatch_reason_code: 'supplier_short' },
+          { assignment_id: String(a1?._id), quantity: 28, ocr_line_index: 0 },
           { assignment_id: String(a2?._id), quantity: 10, ocr_line_index: 1 },
         ],
       },
@@ -334,29 +380,45 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
     expect(rows.map((r) => r.quantity_on_hand)).toEqual([28, 14]);
     const [receipt] = (receiptModel.create.mock.calls[0] as Record<string, unknown>[][])[0] ?? [];
     expect(receipt).toMatchObject({
-      document_photo_urls: [photo],
       ocr_status: 'mismatch',
-      ocr_scan_id: scanId,
       supplier: 'Xưởng A', // lấy từ phiếu khi form bỏ trống
-      ocr: { ai_model: 'groq/vision', lines: scan.lines },
+      ai_misread: true,
+      ai_misread_note: 'Phiếu ghi 28, AI đọc 30',
       ocr_checks: [
-        { line_index: 0, label: 'AO-1', ocr_line_index: 0, ocr_quantity: 30, quantity: 28, mismatch_reason: 'NCC giao thiếu' },
-        { line_index: 1, label: 'QUAN-2', ocr_line_index: 1, ocr_quantity: 10, quantity: 10, mismatch_reason: null },
+        { line_index: 0, label: 'AO-1', ocr_quantity: 30, quantity: 28, mismatch_reason: 'AI đọc sai — nhận theo số đếm' },
+        { line_index: 1, label: 'QUAN-2', ocr_quantity: 10, quantity: 10, mismatch_reason: null },
       ],
     });
-    expect(notify).toHaveBeenCalledTimes(2);
-    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ type: NotificationType.STOCK_RECEIPT_MISMATCH, relatedEntityType: 'stock_receipt' }));
+    expect(notify).not.toHaveBeenCalled();
+    expect(notifyWh).toHaveBeenCalledTimes(1);
+    expect(notifyWh).toHaveBeenCalledWith(expect.objectContaining({ recipientRole: UserRole.ADMIN, type: NotificationType.RECEIPT_AI_MISREAD, relatedEntityType: 'stock_receipt' }));
   });
 
-  it('lệch mà không ghi lý do → WH_RECEIPT_MISMATCH_REASON_REQUIRED, không cộng tồn', async () => {
-    await expect(
-      service.createReceipt(
-        warehouseId.toString(),
-        { document_photo_urls, ocr_scan_id: scanId.toString(), lines: [{ assignment_id: String(rows[0]?._id), quantity: 28, ocr_line_index: 0 }] },
-        actor,
-      ),
-    ).rejects.toMatchObject({ errorCode: RECEIPT_OCR_ERROR_CODES.MISMATCH_REASON_REQUIRED, details: { index: 0, ocrQuantity: 30, quantity: 28 } });
-    expect(assignmentModel.findOneAndUpdate).not.toHaveBeenCalled();
+  it('"AI đọc sai" mà số đếm khớp phiếu → không gắn cờ, không báo', async () => {
+    await service.createReceipt(
+      warehouseId.toString(),
+      {
+        document_photo_urls,
+        ocr_scan_id: scanId.toString(),
+        ai_misread: true,
+        lines: [
+          { assignment_id: String(rows[0]?._id), quantity: 30, ocr_line_index: 0 },
+          { assignment_id: String(rows[1]?._id), quantity: 10, ocr_line_index: 1 },
+        ],
+      },
+      actor,
+    );
+    const [receipt] = (receiptModel.create.mock.calls[0] as Record<string, unknown>[][])[0] ?? [];
+    expect(receipt).toMatchObject({ ocr_status: 'matched', ai_misread: false });
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it('mã lô trùng phiếu đã "Từ chối nhận" → vẫn lưu, ghi mã phiếu đó để cảnh báo', async () => {
+    receiptModel.findOne.mockReturnValue({ sort: () => ({ select: () => ({ lean: () => Promise.resolve({ receipt_code: 'PN-REJ-1' }) }) }) });
+    await service.createReceipt(warehouseId.toString(), { document_photo_urls, lot_code: 'lo-9', lines: [{ assignment_id: String(rows[0]?._id), quantity: 3 }] }, actor);
+    expect(receiptModel.findOne).toHaveBeenCalledWith({ lot_code: 'LO-9', status: 'rejected' });
+    const [receipt] = (receiptModel.create.mock.calls[0] as Record<string, unknown>[][])[0] ?? [];
+    expect(receipt).toMatchObject({ lot_code: 'LO-9', rejected_lot_receipt_code: 'PN-REJ-1' });
   });
 
   it('khớp phiếu → "matched", không báo; không đọc phiếu → "not_checked"', async () => {
@@ -378,16 +440,60 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
     expect(notify).not.toHaveBeenCalled();
   });
 
-  // AOFP-328 AC3 — phiếu NCC 2 dòng, phiếu nhập chỉ gắn 1 → "partial", bắt lý do.
-  it('khớp một phần → thiếu lý do 400 WH_RECEIPT_PARTIAL_REASON_REQUIRED (không cộng tồn); có lý do → "partial" + dòng thừa', async () => {
+  // 11/12/2026 — phiếu NCC 2 dòng, chỉ đếm 1 (thiếu cả dòng) → 409 kể cả có lý do; "AI đọc sai" → lưu "partial".
+  it('thiếu dòng → 409 WH_RECEIPT_COUNT_MISMATCH (lý do khớp một phần không còn tác dụng); "AI đọc sai" → "partial" + dòng thừa', async () => {
     const dto = { document_photo_urls, ocr_scan_id: scanId.toString(), lines: [{ assignment_id: String(rows[0]?._id), quantity: 30, ocr_line_index: 0 }] };
-    await expect(service.createReceipt(warehouseId.toString(), dto, actor)).rejects.toMatchObject({
-      errorCode: RECEIPT_OCR_ERROR_CODES.PARTIAL_REASON_REQUIRED,
-    });
+    await expect(
+      service.createReceipt(warehouseId.toString(), { ...dto, partial_reason_code: 'other', partial_reason_note: 'Quần giao bù tuần sau' }, actor),
+    ).rejects.toMatchObject({ errorCode: RECEIPT_OCR_ERROR_CODES.COUNT_MISMATCH, details: { extraOcrLines: [1], unlinkedLines: [] } });
     expect(rows[0]?.quantity_on_hand).toBe(0);
-    await service.createReceipt(warehouseId.toString(), { ...dto, partial_reason_code: 'other', partial_reason_note: 'Quần giao bù tuần sau' }, actor);
+    await service.createReceipt(warehouseId.toString(), { ...dto, ai_misread: true }, actor);
     const [receipt] = (receiptModel.create.mock.calls[0] as Record<string, unknown>[][])[0] ?? [];
-    expect(receipt).toMatchObject({ ocr_status: 'partial', ocr_extra_line_indexes: [1], ocr_partial_reason: 'Khác: Quần giao bù tuần sau' });
+    expect(receipt).toMatchObject({ ocr_status: 'partial', ocr_extra_line_indexes: [1], ocr_partial_reason: 'AI đọc sai — nhận theo số đếm', ai_misread: true });
+  });
+
+  //!=============================================
+  // 11/12/2026 — "Từ chối lô / Sai lô"
+  //!=============================================
+  describe('Từ chối lô', () => {
+    const rejectDto = {
+      document_photo_urls,
+      ocr_scan_id: scanId.toString(),
+      supplier: 'Xưởng A',
+      supplier_document_no: 'PX-9001',
+      reason_code: 'count_short' as const,
+      lines: [{ label: 'AO-1', quantity: 28, ocr_line_index: 0 }],
+    };
+
+    it('lưu phiếu "rejected" (tổng 0, không lô, không đổi tồn), giữ số đếm + số phiếu, báo Admin + Store Owner', async () => {
+      const notifyWh = jest.fn().mockResolvedValue({});
+      Object.assign(service, { notificationsService: { notify: notifyWh } });
+      receiptModel.findOne.mockReturnValue({ select: () => ({ session: () => ({ lean: () => Promise.resolve(null) }) }) });
+      const receipt = await service.rejectReceipt(warehouseId.toString(), rejectDto, actor);
+      expect(assignmentModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(lotModel.create).not.toHaveBeenCalled();
+      expect(receipt).toMatchObject({
+        status: 'rejected',
+        total_quantity: 0,
+        lines: [],
+        reject_reason: 'Giao thiếu so với phiếu',
+        rejected_by: actor,
+        supplier_document_no: 'PX-9001',
+        rejected_lines: [{ label: 'AO-1', quantity: 28, ocr_line_index: 0, ocr_quantity: 30 }],
+      });
+      expect((receipt as unknown as { supplier_document_key: string }).supplier_document_key).toContain('PX9001');
+      const types = notifyWh.mock.calls.map((c: { recipientRole: number; type: string }[]) => [c[0]?.recipientRole, c[0]?.type]);
+      expect(types).toEqual([
+        [UserRole.ADMIN, NotificationType.RECEIPT_REJECTED],
+        [UserRole.STORE_OWNER, NotificationType.RECEIPT_REJECTED],
+      ]);
+    });
+
+    it('số phiếu NCC đã dùng (đã nhập hoặc đã từ chối) → 409 WH_RECEIPT_DOCUMENT_REUSED', async () => {
+      receiptModel.findOne.mockReturnValue({ select: () => ({ session: () => ({ lean: () => Promise.resolve({ receipt_code: 'PN-1', received_at: new Date() }) }) }) });
+      await expect(service.rejectReceipt(warehouseId.toString(), rejectDto, actor)).rejects.toMatchObject({ errorCode: WAREHOUSE_ERROR_CODES.RECEIPT_DOCUMENT_REUSED });
+      expect(receiptModel.create).not.toHaveBeenCalled();
+    });
   });
 
   // AOFP-328 AC2 — mất phản hồi rồi gửi lại cùng client_event_id → trả phiếu cũ, tồn không cộng lần 2.

@@ -3,7 +3,7 @@ import type { Types } from 'mongoose';
 import { AppException } from '../../common/exceptions/app-exception';
 import { RECEIPT_OCR_ERROR_CODES } from './receipt-ocr.errors';
 import type { OcrStatus, ReceiptOcrCheck, ReceiptOcrLine, ReceiptOcrSnapshot } from './schemas/receipt-ocr-scan.schema';
-import { supplierDocumentKey } from '../warehouse/supplier-document.util';
+import { normalizeDocumentToken, supplierDocumentKey } from '../warehouse/supplier-document.util';
 import { cleanLotCode } from './receipt-sku-match.util';
 
 export const MAX_OCR_LINES = 200;
@@ -50,6 +50,48 @@ export function parseOcrResult(raw: unknown): ParsedOcrResult | null {
   };
 }
 
+/**
+ * 11/12/2026 — AI đọc RIÊNG từng ảnh rồi ghép. Ảnh có phần đầu phiếu (NCC / số phiếu / ngày / mã lô) mà khác nhau giữa các
+ * ảnh → là nhiều tờ phiếu khác nhau (trả `conflict`). Ảnh không có phần đầu phiếu = trang tiếp theo, chỉ góp dòng hàng.
+ * VD ảnh 1 "Xưởng A, PX-01, 01/12", ảnh 2 không có đầu phiếu → 1 phiếu. Ảnh 2 "Xưởng B, PX-77" → conflict (supplier, document_no).
+ */
+export function mergeSlipPages(
+  pages: ParsedOcrResult[],
+): { ok: true; merged: ParsedOcrResult } | { ok: false; conflict: { field: 'supplier' | 'document_no' | 'document_date' | 'lot_code'; values: string[]; photoIndexes: number[] }[] } {
+  const fields = ['supplier', 'document_no', 'document_date', 'lot_code'] as const;
+  const conflict: { field: (typeof fields)[number]; values: string[]; photoIndexes: number[] }[] = [];
+  for (const field of fields) {
+    const seen = new Map<string, { value: string; photoIndexes: number[] }>();
+    pages.forEach((p, i) => {
+      const value = p[field];
+      if (!value) return;
+      const key = normalizeDocumentToken(value);
+      if (!key) return;
+      const entry = seen.get(key) ?? { value, photoIndexes: [] };
+      entry.photoIndexes.push(i);
+      seen.set(key, entry);
+    });
+    if (seen.size > 1) {
+      const entries = [...seen.values()];
+      conflict.push({ field, values: entries.map((e) => e.value), photoIndexes: [...new Set(entries.flatMap((e) => e.photoIndexes))].sort((a, b) => a - b) });
+    }
+  }
+  if (conflict.length > 0) return { ok: false, conflict };
+  const first = (field: (typeof fields)[number]): string | null => pages.map((p) => p[field]).find((v) => v !== null) ?? null;
+  const flags = pages.map((p) => p.is_delivery_slip);
+  return {
+    ok: true,
+    merged: {
+      supplier: first('supplier'),
+      document_date: first('document_date'),
+      document_no: first('document_no'),
+      lot_code: first('lot_code'),
+      lines: pages.flatMap((p) => p.lines).slice(0, MAX_OCR_LINES),
+      is_delivery_slip: flags.some((f) => f === false) ? false : flags.every((f) => f === true) ? true : null,
+    },
+  };
+}
+
 /** 1 dòng nhân viên nhập, kèm dòng phiếu (OCR) mà nó ứng với. */
 export interface OcrCheckInput {
   lineIndex: number;
@@ -64,7 +106,10 @@ export type OcrCheckProblem =
   | { kind: 'out_of_range'; lineIndex: number; ocrLineIndex: number }
   | { kind: 'duplicate'; lineIndex: number; ocrLineIndex: number }
   | { kind: 'reason_required'; lineIndex: number; label: string; ocrQuantity: number; quantity: number }
-  | { kind: 'partial_reason_required'; extraOcrLines: number[]; unlinkedLines: number[] };
+  | { kind: 'partial_reason_required'; extraOcrLines: number[]; unlinkedLines: number[] }
+  // 11/12/2026 — phiếu nhập kho: số đếm phải khớp đúng phiếu (strictCount). Lệch → không lưu, chỉ còn "Từ chối lô" hoặc "AI đọc sai".
+  | { kind: 'count_mismatch'; lineIndex: number; label: string; ocrQuantity: number; quantity: number }
+  | { kind: 'count_mismatch_lines'; extraOcrLines: number[]; unlinkedLines: number[] };
 
 export type OcrCheckResult =
   | { ok: true; checks: ReceiptOcrCheck[]; status: OcrStatus; extraOcrLines: number[]; unlinkedLines: number[] }
@@ -83,7 +128,17 @@ function sameCode(a: string, b: string): boolean {
 export interface OcrCheckOptions {
   fullCoverage?: boolean;
   partialReason?: string;
+  /**
+   * 11/12/2026 — phiếu nhập kho (Thuận chốt): số đếm phải khớp ĐÚNG số in trên phiếu, phiếu phải đủ dòng.
+   * Lệch (thiếu hoặc dư, dòng phiếu chưa gắn, dòng nhập không có trên phiếu) → không lưu, không còn "lý do lệch".
+   */
+  strictCount?: boolean;
+  /** 11/12/2026 — nhân viên bấm "AI đọc sai": nhận theo số đếm, bỏ mọi luật khớp số; phiếu gắn cờ, báo Admin. */
+  aiMisread?: boolean;
 }
+
+/** 11/12/2026 — ghi vào `mismatch_reason` / `ocr_partial_reason` khi nhân viên bấm "AI đọc sai". */
+export const AI_MISREAD_REASON = 'AI đọc sai — nhận theo số đếm';
 
 /**
  * Đối chiếu số đã nhập với số AI đọc trên phiếu. Lệch không chặn nhưng bắt lý do (Q2).
@@ -115,7 +170,11 @@ export function checkAgainstScan(scanLines: ReceiptOcrLine[] | null, inputs: Ocr
     const quantity = group.reduce((sum, g) => sum + g.quantity, 0);
     const reason = group.map((g) => g.mismatchReason?.trim() ?? '').find((r) => r.length > 0) ?? null;
     const differs = ocr.quantity !== quantity;
-    if (differs && !reason) {
+    const misread = options.aiMisread === true;
+    if (differs && options.strictCount && !misread) {
+      return { ok: false, problem: { kind: 'count_mismatch', lineIndex: first.lineIndex, label: first.label, ocrQuantity: ocr.quantity, quantity } };
+    }
+    if (differs && !reason && !misread) {
       return { ok: false, problem: { kind: 'reason_required', lineIndex: first.lineIndex, label: first.label, ocrQuantity: ocr.quantity, quantity } };
     }
     checks.push({
@@ -126,14 +185,17 @@ export function checkAgainstScan(scanLines: ReceiptOcrLine[] | null, inputs: Ocr
       ocr_text: ocr.text,
       ocr_quantity: ocr.quantity,
       quantity,
-      mismatch_reason: differs ? reason : null,
+      mismatch_reason: differs ? (misread ? AI_MISREAD_REASON : reason) : null,
       code_mismatch: ocr.code !== null && !sameCode(ocr.code, first.label),
     });
   }
   const extraOcrLines = options.fullCoverage && scanLines ? scanLines.map((_, i) => i).filter((i) => !used.has(i)) : [];
   const unlinkedLines = options.fullCoverage && scanLines ? inputs.filter((i) => i.ocrLineIndex === undefined).map((i) => i.lineIndex) : [];
   const partial = extraOcrLines.length + unlinkedLines.length > 0;
-  if (partial && (options.partialReason?.trim() ?? '') === '') {
+  if (partial && options.strictCount && options.aiMisread !== true) {
+    return { ok: false, problem: { kind: 'count_mismatch_lines', extraOcrLines, unlinkedLines } };
+  }
+  if (partial && options.aiMisread !== true && (options.partialReason?.trim() ?? '') === '') {
     return { ok: false, problem: { kind: 'partial_reason_required', extraOcrLines, unlinkedLines } };
   }
   const status: OcrStatus = checks.some((c) => c.ocr_quantity !== c.quantity)

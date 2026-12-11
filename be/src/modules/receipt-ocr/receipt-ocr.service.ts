@@ -15,9 +15,12 @@ import { supplierDocumentKey } from '../warehouse/supplier-document.util';
 import { StockReceipt, type StockReceiptDocument } from '../warehouse/schemas/stock-receipt.schema';
 import { RECEIPT_OCR_ERROR_CODES as E } from './receipt-ocr.errors';
 import {
+  AI_MISREAD_REASON,
   checkAgainstScan,
   materialIntakeFields,
+  mergeSlipPages,
   parseOcrResult,
+  type ParsedOcrResult,
   requireMaterialPhotos,
   type MaterialIntakeFields,
   type OcrCheckInput,
@@ -61,8 +64,10 @@ const SYSTEM_PROMPT = [
   '"supplier" = tên nhà cung cấp, "document_date" = ngày trên phiếu dạng YYYY-MM-DD,',
   '"document_no" = số phiếu / số chứng từ / số hoá đơn in trên phiếu (VD "PX-0012", "No. 000123"); không đọc được thì "".',
   '"lot_code" = mã lô / số lô in trên phiếu (VD "Lô: LO-2611-A"), chỉ khi phiếu có ghi; không có thì "".',
-  'Không bịa dòng không có trên ảnh. Bỏ dòng tổng cộng. Nhiều ảnh là các trang của cùng 1 phiếu.',
-  'Mỗi lần gọi là ĐÚNG 1 tờ phiếu (1 nhà cung cấp, 1 số phiếu). Nhiều tờ khác nhau = nhiều lần gọi.',
+  'Không bịa dòng không có trên ảnh. Bỏ dòng tổng cộng.',
+  // 11/12/2026 — mỗi lần gọi chỉ 1 ảnh; hệ thống tự ghép các ảnh và tự phát hiện nhiều tờ khác nhau.
+  'Mỗi lần gọi là ĐÚNG 1 ảnh. Ảnh có thể là trang tiếp theo của phiếu (không có phần đầu phiếu):',
+  'khi đó "supplier", "document_no", "document_date", "lot_code" để "" và chỉ đọc các dòng hàng có trên ảnh.',
   'Nếu một ảnh vô tình có nhiều tờ, "document_no" chỉ lấy số phiếu của tờ rõ nhất; không ghép nhiều số bằng dấu phẩy.',
 ].join(' ');
 
@@ -170,18 +175,35 @@ export class ReceiptOcrService {
       throw new AppException(E.OCR_UNAVAILABLE, 'Chưa cấu hình AI đọc phiếu — nhờ Admin nhập API key ở Cài đặt đóng gói & AI rồi đọc lại.', HttpStatus.SERVICE_UNAVAILABLE);
     }
     const model = (await this.aiSettings.getVisionModel()) || provider.model;
-    let raw: unknown;
-    try {
-      raw = await this.callProvider(provider, model, photoUrls);
-    } catch (error: unknown) {
-      this.logger.warn(`AI "${provider.name}/${model}" lỗi khi đọc phiếu: ${describeError(error)}`);
-      throw new AppException(E.OCR_FAILED, 'Không đọc được phiếu lúc này — hãy nhập số tay, phiếu sẽ ghi "chưa đối chiếu".', HttpStatus.SERVICE_UNAVAILABLE);
+    // 11/12/2026 — đọc RIÊNG từng ảnh (tuần tự, tối đa 3 ảnh) rồi ghép; ảnh là các tờ phiếu khác nhau → 422 MIXED_SLIPS.
+    const pages: ParsedOcrResult[] = [];
+    for (const url of photoUrls) {
+      let raw: unknown;
+      try {
+        raw = await this.callProvider(provider, model, [url]);
+      } catch (error: unknown) {
+        this.logger.warn(`AI "${provider.name}/${model}" lỗi khi đọc phiếu: ${describeError(error)}`);
+        throw new AppException(E.OCR_FAILED, 'Không đọc được phiếu lúc này — hãy nhập số tay, phiếu sẽ ghi "chưa đối chiếu".', HttpStatus.SERVICE_UNAVAILABLE);
+      }
+      const page = parseOcrResult(raw);
+      if (!page) {
+        this.logger.warn(`AI "${provider.name}/${model}" trả kết quả đọc phiếu sai định dạng.`);
+        throw new AppException(E.OCR_FAILED, 'Không đọc được phiếu lúc này — hãy nhập số tay, phiếu sẽ ghi "chưa đối chiếu".', HttpStatus.SERVICE_UNAVAILABLE);
+      }
+      pages.push(page);
     }
-    const parsed = parseOcrResult(raw);
-    if (!parsed) {
-      this.logger.warn(`AI "${provider.name}/${model}" trả kết quả đọc phiếu sai định dạng.`);
-      throw new AppException(E.OCR_FAILED, 'Không đọc được phiếu lúc này — hãy nhập số tay, phiếu sẽ ghi "chưa đối chiếu".', HttpStatus.SERVICE_UNAVAILABLE);
+    const merged = mergeSlipPages(pages);
+    if (!merged.ok) {
+      const labels = { supplier: 'nhà cung cấp', document_no: 'số phiếu', document_date: 'ngày', lot_code: 'mã lô' } as const;
+      const what = merged.conflict.map((c) => `${labels[c.field]} (${c.values.join(' / ')})`).join(', ');
+      throw new AppException(
+        E.MIXED_SLIPS,
+        `Các ảnh là nhiều phiếu khác nhau — khác ${what}. Nhập từng phiếu riêng: mỗi lần chỉ chụp các trang của 1 tờ phiếu.`,
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        { conflicts: merged.conflict },
+      );
     }
+    const parsed = merged.merged;
     // 09/12/2026 — AI phân loại: false → không phải phiếu (chặn). true → là phiếu, đọc thiếu / 0 dòng vẫn cho nhân viên nhập tay.
     // AI không trả trường này (model cũ, chế độ json_object) → giữ luật cũ R1 (AOFP-311): 0 dòng, hoặc không có cả NCC lẫn ngày.
     const notASlip =
@@ -237,6 +259,26 @@ export class ReceiptOcrService {
     const result = checkAgainstScan(scan?.lines ?? null, inputs, options);
     if (!result.ok) {
       const p = result.problem;
+      if (p.kind === 'count_mismatch') {
+        throw new AppException(
+          E.COUNT_MISMATCH,
+          `Dòng ${String(p.lineIndex + 1)} (${p.label}): phiếu ghi ${String(p.ocrQuantity)}, đếm được ${String(p.quantity)} — số đếm phải khớp phiếu. Đếm lại; NCC giao sai thì bấm "Từ chối lô"; AI đọc sai số thì bấm "AI đọc sai".`,
+          HttpStatus.CONFLICT,
+          { index: p.lineIndex, label: p.label, ocrQuantity: p.ocrQuantity, quantity: p.quantity },
+        );
+      }
+      if (p.kind === 'count_mismatch_lines') {
+        const parts = [
+          p.extraOcrLines.length > 0 ? `phiếu có dòng ${p.extraOcrLines.map((i) => String(i + 1)).join(', ')} chưa có hàng đếm` : null,
+          p.unlinkedLines.length > 0 ? `dòng nhập ${p.unlinkedLines.map((i) => String(i + 1)).join(', ')} không có trên phiếu` : null,
+        ].filter(Boolean);
+        throw new AppException(
+          E.COUNT_MISMATCH,
+          `Hàng giao không khớp phiếu (${parts.join('; ')}). NCC giao sai thì bấm "Từ chối lô"; AI đọc sai dòng thì bấm "AI đọc sai".`,
+          HttpStatus.CONFLICT,
+          { extraOcrLines: p.extraOcrLines, unlinkedLines: p.unlinkedLines },
+        );
+      }
       if (p.kind === 'partial_reason_required') {
         const parts = [
           p.extraOcrLines.length > 0 ? `phiếu có dòng ${p.extraOcrLines.map((i) => String(i + 1)).join(', ')} chưa gắn` : null,
@@ -267,7 +309,7 @@ export class ReceiptOcrService {
       checks: result.checks,
       status: result.status,
       extraOcrLines: result.extraOcrLines,
-      partialReason: result.status === 'partial' ? (options.partialReason?.trim() ?? null) : null,
+      partialReason: result.status === 'partial' ? (options.aiMisread === true ? AI_MISREAD_REASON : (options.partialReason?.trim() ?? null)) : null,
     };
   }
 

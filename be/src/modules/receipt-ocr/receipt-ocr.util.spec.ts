@@ -1,4 +1,4 @@
-import { checkAgainstScan, parseOcrResult } from './receipt-ocr.util';
+import { checkAgainstScan, mergeSlipPages, parseOcrResult, type ParsedOcrResult } from './receipt-ocr.util';
 
 describe('receipt-ocr.util', () => {
   it('parseOcrResult: giữ dòng hợp lệ, đổi "1.000" thành 1000, bỏ dòng thiếu tên / số âm / số lẻ; "" → null', () => {
@@ -98,5 +98,57 @@ describe('receipt-ocr.util', () => {
       ]),
     ).toMatchObject({ ok: false, problem: { kind: 'duplicate', lineIndex: 1 } });
     expect(checkAgainstScan(null, [{ lineIndex: 0, label: 'A', quantity: 1, ocrLineIndex: 0 }])).toMatchObject({ ok: false, problem: { kind: 'no_scan' } });
+  });
+});
+
+// 11/12/2026 — phiếu nhập kho: số đếm phải khớp phiếu; "AI đọc sai" bỏ luật.
+describe('checkAgainstScan — strictCount / aiMisread', () => {
+  const scan = [
+    { text: 'Áo', code: 'A', quantity: 30, unit: null },
+    { text: 'Quần', code: 'B', quantity: 10, unit: null },
+  ];
+  const both = (a: number, b: number) => [
+    { lineIndex: 0, label: 'A', quantity: a, ocrLineIndex: 0, mismatchReason: 'NCC giao thiếu' },
+    { lineIndex: 1, label: 'B', quantity: b, ocrLineIndex: 1 },
+  ];
+  it('lệch số (thiếu hoặc dư) → count_mismatch dù có lý do', () => {
+    expect(checkAgainstScan(scan, both(28, 10), { fullCoverage: true, strictCount: true })).toMatchObject({ ok: false, problem: { kind: 'count_mismatch', lineIndex: 0, ocrQuantity: 30, quantity: 28 } });
+    expect(checkAgainstScan(scan, both(30, 12), { fullCoverage: true, strictCount: true })).toMatchObject({ ok: false, problem: { kind: 'count_mismatch', lineIndex: 1 } });
+  });
+  it('thiếu dòng / dòng ngoài phiếu → count_mismatch_lines dù có lý do khớp một phần', () => {
+    const one = [{ lineIndex: 0, label: 'A', quantity: 30, ocrLineIndex: 0 }];
+    expect(checkAgainstScan(scan, one, { fullCoverage: true, strictCount: true, partialReason: 'x' })).toMatchObject({ ok: false, problem: { kind: 'count_mismatch_lines', extraOcrLines: [1] } });
+  });
+  it('khớp đủ → matched', () => {
+    expect(checkAgainstScan(scan, both(30, 10), { fullCoverage: true, strictCount: true })).toMatchObject({ ok: true, status: 'matched' });
+  });
+  it('aiMisread → cho qua, ghi lý do "AI đọc sai"', () => {
+    const r = checkAgainstScan(scan, both(28, 10), { fullCoverage: true, strictCount: true, aiMisread: true });
+    expect(r).toMatchObject({ ok: true, status: 'mismatch', checks: [{ mismatch_reason: 'AI đọc sai — nhận theo số đếm' }, { mismatch_reason: null }] });
+  });
+});
+
+// 11/12/2026 — AI đọc riêng từng ảnh rồi ghép.
+describe('mergeSlipPages', () => {
+  const page = (p: Partial<ParsedOcrResult>): ParsedOcrResult => ({ supplier: null, document_date: null, document_no: null, lot_code: null, lines: [], is_delivery_slip: true, ...p });
+  const line = (text: string) => ({ text, code: null, quantity: 1, unit: null });
+  it('ảnh 2 không có đầu phiếu = trang tiếp theo → ghép dòng, lấy đầu phiếu của ảnh 1', () => {
+    const r = mergeSlipPages([page({ supplier: 'Xưởng A', document_no: 'PX-01', document_date: '2026-12-01', lines: [line('Áo')] }), page({ lines: [line('Quần')] })]);
+    expect(r).toMatchObject({ ok: true, merged: { supplier: 'Xưởng A', document_no: 'PX-01', lines: [{ text: 'Áo' }, { text: 'Quần' }] } });
+  });
+  it('cùng phiếu, cách viết khác ("px 01" = "PX-01") → không coi là khác', () => {
+    expect(mergeSlipPages([page({ document_no: 'PX-01' }), page({ document_no: 'px 01' })])).toMatchObject({ ok: true });
+  });
+  it('khác NCC / số phiếu / ngày / mã lô → conflict', () => {
+    const r = mergeSlipPages([
+      page({ supplier: 'Xưởng A', document_no: 'PX-01', document_date: '2026-12-01' }),
+      page({ supplier: 'Xưởng B', document_no: 'PX-77', document_date: '2026-12-01', lot_code: 'LO-1' }),
+      page({ document_date: '2026-12-03', lot_code: 'LO-2' }),
+    ]);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.conflict.map((c) => c.field)).toEqual(['supplier', 'document_no', 'document_date', 'lot_code']);
+  });
+  it('1 ảnh không phải phiếu → is_delivery_slip false', () => {
+    expect(mergeSlipPages([page({}), page({ is_delivery_slip: false })])).toMatchObject({ ok: true, merged: { is_delivery_slip: false } });
   });
 });

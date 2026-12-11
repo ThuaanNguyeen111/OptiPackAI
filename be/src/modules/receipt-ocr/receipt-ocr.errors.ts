@@ -14,4 +14,9 @@ export const RECEIPT_OCR_ERROR_CODES = {
   MATERIAL_DOCUMENT_REUSED: 'PKG_SUPPLIER_DOCUMENT_REUSED', // 409 (07/12/2026, 10.6) — vật tư: cùng NCC + cùng số phiếu đã nhập
   MATERIAL_QUANTITY_TOO_LARGE: 'PKG_INTAKE_QUANTITY_TOO_LARGE', // 400 (07/12/2026, 10.6) — vượt trần mỗi lần nhập theo loại
   NOT_A_SLIP: 'WH_RECEIPT_OCR_NOT_A_SLIP', // 422 (AOFP-311) — ảnh không có ngày, NCC, dòng hàng nào
+  // 11/12/2026 — phiếu nhập kho: số đếm khác số in trên phiếu (thiếu / dư / thiếu dòng / thừa dòng) → không lưu.
+  // Nhân viên chọn "Từ chối lô" (không nhập) hoặc "AI đọc sai" (nhận theo số đếm, báo Admin).
+  COUNT_MISMATCH: 'WH_RECEIPT_COUNT_MISMATCH', // 409
+  // 11/12/2026 — các ảnh gửi cùng lần đọc là nhiều tờ phiếu khác nhau (khác NCC / số phiếu / ngày / mã lô).
+  MIXED_SLIPS: 'WH_RECEIPT_OCR_MIXED_SLIPS', // 422
 } as const;
