@@ -178,7 +178,7 @@ function WebScanCamera({ onCode }: { onCode: (code: string) => void }) {
             ? 'Đang mở camera…'
             : camera === 'blocked'
               ? 'Trình duyệt chặn camera (cần https hoặc localhost). Gõ mã vận đơn bên dưới.'
-              : 'Máy này chưa đọc được mã vạch qua camera (Chrome trên Windows chưa hỗ trợ). Dùng app OptiPack hoặc Chrome trên điện thoại Android, hoặc gõ mã in dưới mã vạch trên nhãn.'}
+              : 'Máy này chưa đọc được mã vạch bằng camera. Gõ mã in dưới mã vạch trên nhãn.'}
         </p>
       )}
     </div>

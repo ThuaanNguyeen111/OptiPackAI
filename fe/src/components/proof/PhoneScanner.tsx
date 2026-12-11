@@ -72,7 +72,7 @@ export function PhoneScanner({ token, label, board = null }: { token: string; la
               ? 'Đang mở camera…'
               : camera === 'blocked'
                 ? 'Trình duyệt chặn camera. Cho phép camera cho trang này rồi tải lại, hoặc gõ mã bên dưới.'
-                : 'Trình duyệt này chưa đọc được mã vạch. Mở bằng Chrome, hoặc gõ mã bên dưới.'}
+                : 'Máy này chưa đọc được mã vạch bằng camera. Gõ mã bên dưới.'}
           </p>
         )}
       </div>
@@ -99,6 +99,12 @@ export function PhoneScanner({ token, label, board = null }: { token: string; la
         <p role="status" className={cn('rounded-md border-2 px-3 py-2.5 text-base font-semibold', NOTE_TONE[board.note.tone])}>
           {board.note.text}
         </p>
+      ) : null}
+
+      {board?.action ? (
+        <Button size="lg" className="h-14 w-full text-base" icon={<CheckCircle2 />} onClick={() => board.action && send(board.action.code)}>
+          {board.action.label}
+        </Button>
       ) : null}
 
       {board ? (

@@ -10,6 +10,9 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationType } from '../notifications/enums/notification-type.enum';
 import { extractJsonContent } from '../orders/consolidation-rule-ai.service';
 import { ProofPhotosService, type ReceiptPhotoCheck } from '../proof-photos/proof-photos.service';
+import { WAREHOUSE_ERROR_CODES } from '../warehouse/warehouse.errors';
+import { supplierDocumentKey } from '../warehouse/supplier-document.util';
+import { StockReceipt, type StockReceiptDocument } from '../warehouse/schemas/stock-receipt.schema';
 import { RECEIPT_OCR_ERROR_CODES as E } from './receipt-ocr.errors';
 import {
   checkAgainstScan,
@@ -22,6 +25,7 @@ import {
   type ResolvedOcrChecks,
 } from './receipt-ocr.util';
 import type { SupplierReceiptEvidenceDto } from './dto/supplier-receipt-evidence.dto';
+import { ReceiptSkuMatchService, type ReceiptLineSkuMatch } from './receipt-sku-match.service';
 import { ReceiptOcrScan, type ReceiptOcrCheck, type ReceiptOcrLine, type ReceiptOcrScanDocument } from './schemas/receipt-ocr-scan.schema';
 import { MISMATCH_REASONS, reasonText } from '../../common/reasons/reason-codes';
 import { PackagingMovement, type PackagingMovementDocument } from '../packaging-materials/schemas/packaging-movement.schema';
@@ -34,7 +38,13 @@ export interface ReceiptOcrScanView {
   documentDate: string | null;
   /** 06/12/2026 — số phiếu / số chứng từ in trên phiếu NCC (FE điền sẵn ô "Số phiếu NCC"). */
   documentNo: string | null;
-  lines: { index: number; text: string; code: string | null; quantity: number; unit: string | null }[];
+  /** 11/12/2026 — mã lô in trên phiếu (FE điền sẵn ô "Mã lô"); không có → null, hệ thống tự sinh như cũ. */
+  lotCode: string | null;
+  /**
+   * 11/12/2026 — `match`: SKU khớp nhất của dòng (dò mã, không có / không khớp mã thì dò tên) trên mọi SKU của hệ thống,
+   * kèm ô đang chứa mã đó ở kho gửi lên. null = không tìm thấy, nhân viên tự chọn. Chỉ để điền sẵn, nhân viên xem lại và sửa.
+   */
+  lines: { index: number; text: string; code: string | null; quantity: number; unit: string | null; match: ReceiptLineSkuMatch | null }[];
 }
 
 export type { ResolvedOcrChecks } from './receipt-ocr.util';
@@ -50,18 +60,22 @@ const SYSTEM_PROMPT = [
   '"quantity" = số lượng THỰC GIAO dạng số nguyên (không phải đơn giá, không phải thành tiền), "unit" = đơn vị tính (không có thì "").',
   '"supplier" = tên nhà cung cấp, "document_date" = ngày trên phiếu dạng YYYY-MM-DD,',
   '"document_no" = số phiếu / số chứng từ / số hoá đơn in trên phiếu (VD "PX-0012", "No. 000123"); không đọc được thì "".',
+  '"lot_code" = mã lô / số lô in trên phiếu (VD "Lô: LO-2611-A"), chỉ khi phiếu có ghi; không có thì "".',
   'Không bịa dòng không có trên ảnh. Bỏ dòng tổng cộng. Nhiều ảnh là các trang của cùng 1 phiếu.',
+  'Mỗi lần gọi là ĐÚNG 1 tờ phiếu (1 nhà cung cấp, 1 số phiếu). Nhiều tờ khác nhau = nhiều lần gọi.',
+  'Nếu một ảnh vô tình có nhiều tờ, "document_no" chỉ lấy số phiếu của tờ rõ nhất; không ghép nhiều số bằng dấu phẩy.',
 ].join(' ');
 
 const RESPONSE_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['is_delivery_slip', 'supplier', 'document_date', 'document_no', 'lines'],
+  required: ['is_delivery_slip', 'supplier', 'document_date', 'document_no', 'lot_code', 'lines'],
   properties: {
     is_delivery_slip: { type: 'boolean' },
     supplier: { type: 'string' },
     document_date: { type: 'string' },
     document_no: { type: 'string' },
+    lot_code: { type: 'string' },
     lines: {
       type: 'array',
       items: {
@@ -79,8 +93,9 @@ const RESPONSE_SCHEMA = {
  * 11/11/2026 — OCR phiếu NCC (STOCK_RECEIPT_OCR_HANDOFF)
  * ===================================================================
  * Groq vision (cùng `AI_API_KEY`, model `AI_VISION_MODEL`). Chỉ gửi URL ảnh phiếu,
+ * 11/12/2026 — kết quả đọc (mã SKU dò được, số lượng, NCC, ngày, số phiếu, mã lô) được FE ĐIỀN SẴN, nhân viên xem lại và sửa.
  * không gửi dữ liệu kho. OCR chỉ ĐỌC — không cộng tồn; số cộng tồn luôn là số nhân
- * viên đếm. Lỗi → 502/503, FE cho nhập tay, phiếu ghi "chưa đối chiếu".
+ * viên đếm. Lỗi → 503, FE cho nhập tay, phiếu ghi "chưa đối chiếu".
  * ===================================================================
  */
 @Injectable()
@@ -96,18 +111,24 @@ export class ReceiptOcrService {
     @Optional() @InjectModel(PackagingMovement.name) private readonly materialMovementModel?: Model<PackagingMovementDocument>,
     // 07/12/2026 (10.4) — lần thử đọc thất bại. @Optional: spec cũ không có → không ghi lần thử.
     @Optional() @InjectModel(ReceiptOcrAttempt.name) private readonly attemptModel?: Model<ReceiptOcrAttemptDocument>,
+    // 11/12/2026 — dò SKU cho từng dòng phiếu. @Optional: spec cũ không có → mọi dòng match null.
+    @Optional() private readonly skuMatch?: ReceiptSkuMatchService,
+    // 11/12/2026 — trùng số phiếu NCC báo lúc đọc ảnh, không đợi lưu. @Optional: spec cũ không có.
+    @Optional() @InjectModel(StockReceipt.name) private readonly stockReceiptModel?: Model<StockReceiptDocument>,
   ) {}
 
   /**
-   * 07/12/2026 (10.4) — đọc phiếu; AI không đọc được (503 chưa cấu hình / 502 lỗi) thì GHI LẠI lần thử và trả
+   * 07/12/2026 (10.4) — đọc phiếu; AI không đọc được (503 UNAVAILABLE chưa cấu hình / 503 FAILED lỗi) thì GHI LẠI lần thử và trả
    * `details.ocrAttemptId` để nhân viên nhập tay rồi lưu phiếu kèm mã này (khi công tắc bắt buộc đang bật).
    * 09/12/2026 — AI nói ảnh KHÔNG phải phiếu (422 NOT_A_SLIP) thì KHÔNG ghi lần thử: không lưu phiếu bằng ảnh đó được.
    * 10/12/2026 — chưa cấu hình AI (503 UNAVAILABLE) cũng KHÔNG ghi: không ai kiểm được ảnh có phải phiếu không,
-   * nên chặn lưu tới khi Admin nhập API key. Chỉ lỗi tạm thời của nhà cung cấp AI (502) mới cho nhập tay.
+   * nên chặn lưu tới khi Admin nhập API key. Chỉ lỗi tạm thời của nhà cung cấp AI (FAILED) mới cho nhập tay.
+   * 11/12/2026 (AOFP-539) — FAILED trả 503 thay 502: Cloudflare thay 502 của origin bằng trang lỗi không có
+   * header CORS → trình duyệt báo "blocked by CORS", FE mất cả câu báo lẫn ocrAttemptId.
    */
-  async scan(photoUrls: string[], actorId: string): Promise<ReceiptOcrScanView> {
+  async scan(photoUrls: string[], actorId: string, warehouseId?: string): Promise<ReceiptOcrScanView> {
     try {
-      return await this.scanOnce(photoUrls, actorId);
+      return await this.scanOnce(photoUrls, actorId, warehouseId);
     } catch (error: unknown) {
       const failed = error instanceof AppException && error.errorCode === E.OCR_FAILED;
       if (!failed || !this.attemptModel) throw error;
@@ -141,7 +162,9 @@ export class ReceiptOcrService {
     return this.aiSettings.isReceiptOcrRequired();
   }
 
-  private async scanOnce(photoUrls: string[], actorId: string): Promise<ReceiptOcrScanView> {
+  private async scanOnce(photoUrls: string[], actorId: string, warehouseId?: string): Promise<ReceiptOcrScanView> {
+    // 11/12/2026 — ảnh đã gắn phiếu khác: báo ngay, không tốn lượt AI, không đợi nút Lưu.
+    await this.checkPhotos(photoUrls);
     const provider = await this.aiSettings.getProvider();
     if (!provider) {
       throw new AppException(E.OCR_UNAVAILABLE, 'Chưa cấu hình AI đọc phiếu — nhờ Admin nhập API key ở Cài đặt đóng gói & AI rồi đọc lại.', HttpStatus.SERVICE_UNAVAILABLE);
@@ -152,12 +175,12 @@ export class ReceiptOcrService {
       raw = await this.callProvider(provider, model, photoUrls);
     } catch (error: unknown) {
       this.logger.warn(`AI "${provider.name}/${model}" lỗi khi đọc phiếu: ${describeError(error)}`);
-      throw new AppException(E.OCR_FAILED, 'Không đọc được phiếu lúc này — hãy nhập số tay, phiếu sẽ ghi "chưa đối chiếu".', HttpStatus.BAD_GATEWAY);
+      throw new AppException(E.OCR_FAILED, 'Không đọc được phiếu lúc này — hãy nhập số tay, phiếu sẽ ghi "chưa đối chiếu".', HttpStatus.SERVICE_UNAVAILABLE);
     }
     const parsed = parseOcrResult(raw);
     if (!parsed) {
       this.logger.warn(`AI "${provider.name}/${model}" trả kết quả đọc phiếu sai định dạng.`);
-      throw new AppException(E.OCR_FAILED, 'Không đọc được phiếu lúc này — hãy nhập số tay, phiếu sẽ ghi "chưa đối chiếu".', HttpStatus.BAD_GATEWAY);
+      throw new AppException(E.OCR_FAILED, 'Không đọc được phiếu lúc này — hãy nhập số tay, phiếu sẽ ghi "chưa đối chiếu".', HttpStatus.SERVICE_UNAVAILABLE);
     }
     // 09/12/2026 — AI phân loại: false → không phải phiếu (chặn). true → là phiếu, đọc thiếu / 0 dòng vẫn cho nhân viên nhập tay.
     // AI không trả trường này (model cũ, chế độ json_object) → giữ luật cũ R1 (AOFP-311): 0 dòng, hoặc không có cả NCC lẫn ngày.
@@ -171,23 +194,27 @@ export class ReceiptOcrService {
         documentDate: parsed.document_date !== null,
       });
     }
+    await this.assertStockDocumentUnused(parsed.supplier, parsed.document_no);
     const doc = await this.scanModel.create({
       photo_urls: photoUrls,
       ai_model: `${provider.name}/${model}`,
       supplier: parsed.supplier,
       document_date: parsed.document_date,
       document_no: parsed.document_no,
+      lot_code: parsed.lot_code,
       lines: parsed.lines,
       created_by: actorId,
       created_at: new Date(),
     });
+    const matches = this.skuMatch ? await this.skuMatch.matchLines(parsed.lines, warehouseId) : [];
     return {
       scanId: doc._id.toString(),
       model: doc.ai_model,
       supplier: doc.supplier,
       documentDate: doc.document_date,
       documentNo: doc.document_no ?? null,
-      lines: parsed.lines.map((l, index) => ({ index, text: l.text, code: l.code, quantity: l.quantity, unit: l.unit })),
+      lotCode: parsed.lot_code,
+      lines: parsed.lines.map((l, index) => ({ index, text: l.text, code: l.code, quantity: l.quantity, unit: l.unit, match: matches[index] ?? null })),
     };
   }
 
@@ -252,6 +279,25 @@ export class ReceiptOcrService {
   /** (AOFP-311) Ảnh phiếu đã dùng cho lần nhập khác → 409; ảnh nghi chụp lại → `suspect`. */
   async checkPhotos(photoUrls: string[]): Promise<ReceiptPhotoCheck> {
     return this.proofPhotos ? this.proofPhotos.checkReceiptPhotos(photoUrls) : { suspect: false, similarTo: [] };
+  }
+
+  /**
+   * 11/12/2026 — cùng NCC + cùng số phiếu đã nhập (phiếu chưa huỷ) → 409 lúc đọc ảnh.
+   * Số AI ghép bằng dấu phẩy thì chỉ lấy số đầu (một lần đọc = một tờ).
+   */
+  private async assertStockDocumentUnused(supplier: string | null, documentNo: string | null): Promise<void> {
+    const no = firstDocumentNo(documentNo);
+    const key = supplierDocumentKey(supplier, no);
+    if (!key || !this.stockReceiptModel) return;
+    const existing = await this.stockReceiptModel.findOne({ supplier_document_key: key }).select('receipt_code received_at').lean();
+    if (!existing) return;
+    const at = new Date(existing.received_at).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+    throw new AppException(
+      WAREHOUSE_ERROR_CODES.RECEIPT_DOCUMENT_REUSED,
+      `Ảnh này là phiếu ${no ?? ''}${supplier ? ` của ${supplier}` : ''}, đã nhập ở phiếu ${existing.receipt_code} ngày ${at} — mỗi tờ phiếu chỉ nhập 1 lần.`,
+      HttpStatus.CONFLICT,
+      { documentNo: no, supplier, existingReceiptCode: existing.receipt_code, existingReceivedAt: existing.received_at, fromPhoto: true },
+    );
   }
 
   /** Gắn ảnh vào phiếu vừa lưu (trong transaction của phiếu nếu có). Trùng với phiếu khác → 409. */
@@ -399,6 +445,15 @@ export class ReceiptOcrService {
       throw error;
     }
   }
+}
+
+function firstDocumentNo(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const first = raw
+    .split(/[,;]/)
+    .map((part) => part.trim())
+    .find((part) => part.length >= 3);
+  return first ?? null;
 }
 
 function describeError(error: unknown): string {

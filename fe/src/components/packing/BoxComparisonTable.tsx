@@ -28,6 +28,10 @@ const RANK_ORDER = {
     vi: ['Tổng tiền ước tính', 'Số kiện', 'Cân tính cước', 'Giá thùng + vật tư', 'Cân quy đổi', 'Số món gập'],
     en: ['Estimated total cost', 'Parcels', 'Billable weight', 'Packaging cost', 'Volumetric weight', 'Folds'],
   },
+  fullest: {
+    vi: ['Số kiện', 'Độ lấp đầy', 'Cân tính cước', 'Giá thùng + vật tư', 'Cân quy đổi', 'Số món gập'],
+    en: ['Parcels', 'Fill', 'Billable weight', 'Packaging cost', 'Volumetric weight', 'Folds'],
+  },
 } as const
 
 const fmtScore = (n: number): string => n.toFixed(1)

@@ -33,6 +33,14 @@ describe('PhoneScanner (AOFP-534)', () => {
     expect(screen.getByText('B').closest('li')?.getAttribute('aria-current')).toBe('true')
   })
 
+  it('AOFP-538 — máy tính gửi nút (vd Hoàn tất lấy hàng): bấm là gửi mã của nút', () => {
+    render(<PhoneScanner token="t" label="" board={{ action: { code: 'OPTIPACK:HOAN-TAT-LAY', label: 'Hoàn tất lấy hàng' }, items: [] }} />)
+    fireEvent.click(screen.getByRole('button', { name: /Hoàn tất lấy hàng/ }))
+    return Promise.resolve().then(() => {
+      expect(sendHandoffCode.mock.calls).toEqual([['t', 'OPTIPACK:HOAN-TAT-LAY']])
+    })
+  })
+
   it('không gửi link nối điện thoại (camera đọc nhầm QR trên màn hình), vẫn gửi mã hàng', () => {
     render(<PhoneScanner token="t" label="" />)
     const input = screen.getByLabelText('Gõ mã SKU')

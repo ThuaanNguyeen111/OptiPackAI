@@ -28,6 +28,8 @@ export interface PhotoHandoffInfo {
 /** AOFP-534 — web gửi cho điện thoại đang làm máy quét: cần quét gì, lần quét vừa rồi ra sao. */
 export interface HandoffBoard {
   note?: { text: string; tone: 'success' | 'danger' | 'info' }
+  /** AOFP-538 — nút trên điện thoại; bấm = gửi `code` như một lần quét, web làm việc tương ứng. */
+  action?: { code: string; label: string }
   items: { title: string; subtitle?: string; detail?: string; done: number; total: number; active?: boolean }[]
 }
 

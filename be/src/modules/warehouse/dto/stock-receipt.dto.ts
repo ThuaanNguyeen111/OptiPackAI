@@ -99,6 +99,16 @@ export class StockReceiptLineDto {
   @IsOptional()
   @IsBoolean()
   confirm_other_bin?: boolean;
+
+  @ApiPropertyOptional({
+    description:
+      '11/12/2026 — HÀNG MỀM: ô lấy hàng sắp đầy thì giữ phần dư trong ô tới sức chứa + 30% (VD ô 20 → tối đa 26), phần còn lại vẫn vào khu lưu trữ. ' +
+      'Không gửi / false = đổ đầy ô đúng sức chứa, phần dư vào khu lưu trữ. Giày, dép, túi (danh mục không cho vượt) bỏ qua cờ này.',
+    example: true,
+  })
+  @IsOptional()
+  @IsBoolean()
+  keep_extra_in_bin?: boolean;
 }
 
 export class CreateStockReceiptDto {
@@ -178,7 +188,7 @@ export class CreateStockReceiptDto {
 
   @ApiPropertyOptional({
     description:
-      '07/12/2026 (10.4 b) — `details.ocrAttemptId` của lỗi POST /receipt-ocr (503 / 502 / 422). Khi công tắc "bắt buộc thử đọc AI" bật và không có `ocr_scan_id`: ' +
+      '07/12/2026 (10.4 b) — `details.ocrAttemptId` của lỗi POST /receipt-ocr (503 WH_RECEIPT_OCR_FAILED). Khi công tắc "bắt buộc thử đọc AI" bật và không có `ocr_scan_id`: ' +
       'phải gửi mã này (đúng người đã bấm đọc, đúng ảnh, trong 30 phút) — thiếu → 400 WH_RECEIPT_OCR_REQUIRED, sai → 400 WH_RECEIPT_OCR_ATTEMPT_INVALID. Phiếu gắn cờ `aiUnverified`.',
   })
   @IsOptional()
