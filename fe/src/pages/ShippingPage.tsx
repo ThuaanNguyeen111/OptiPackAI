@@ -4,8 +4,6 @@ import { Link, useSearchParams } from 'react-router-dom'
 import {
   Truck,
   CheckCircle2,
-  Printer,
-  Download,
   MapPin,
   Check,
   RefreshCw,
@@ -16,7 +14,6 @@ import {
   Zap,
   Pencil,
   XCircle,
-  ChevronDown,
 } from 'lucide-react'
 import { MarketplaceLabelButtons } from '../components/marketplace/MarketplaceFulfillmentBlock'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
@@ -87,15 +84,6 @@ import { ProofPhotoPicker } from '../components/proof/ProofPhotoPicker'
 import { Alert } from '../components/ui/Alert'
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs'
 import { Button } from '../components/ui/Button'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuShortcut,
-  DropdownMenuTrigger,
-} from '../components/ui/DropdownMenu'
 import { Checkbox } from '../components/ui/Choice'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { Input, Textarea } from '../components/ui/Input'
@@ -394,17 +382,6 @@ export function ShippingPage() {
   const { session } = useAuth()
   const vi = locale === 'vi'
   const isAdmin = session?.role === UserRole.ADMIN
-  // Khớp @Roles của GET /documents/* — vai trò nào bị 403 thì ẩn mục in đó (Admin có thể cấp trang cho vai trò khác).
-  const role = session?.role
-  const canPrintPackingSlip =
-    role === UserRole.ADMIN ||
-    role === UserRole.STORE_OWNER ||
-    role === UserRole.WAREHOUSE_STAFF ||
-    role === UserRole.PACKAGING_STAFF
-  const canPrintLabel =
-    role === UserRole.ADMIN || role === UserRole.PACKAGING_STAFF || role === UserRole.SHIPPING_COORDINATOR
-  const canPrintManifest =
-    role === UserRole.ADMIN || role === UserRole.STORE_OWNER || role === UserRole.SHIPPING_COORDINATOR
   const [searchParams, setSearchParams] = useSearchParams()
 
   const [tab, setTab] = useState<QueueTab>('packed')
@@ -823,32 +800,6 @@ export function ShippingPage() {
     setScanInput('')
   }
 
-  const handleExportManifest = () => {
-    const lines = [
-      ['kind', 'shipment_code', 'order_group_id', 'status', 'attempts'].join(','),
-      ...visibleRows.map((row) => {
-        if (row.kind === 'packed') {
-          return ['packed', '', row.group.id, row.group.fulfillmentStatus, ''].join(',')
-        }
-        return [
-          'shipment',
-          row.shipment.shipmentCode,
-          row.shipment.orderGroupId,
-          row.shipment.status,
-          `${String(row.shipment.attemptCount)}/${String(row.shipment.maxAttempts)}`,
-        ].join(',')
-      }),
-    ]
-    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `shipping-queue-${tab}.csv`
-    a.click()
-    URL.revokeObjectURL(url)
-    showToast(vi ? 'Đã tải CSV hàng đợi hiện tại.' : 'Downloaded current queue as CSV.')
-  }
-
   /** AOFP-518 — Điều phối in nhãn vận đơn (mỗi kiện một nhãn) ngay sau khi tạo vận đơn. */
   const openDocument = (path: string) => {
     void openShippingDocument(path).catch((err: unknown) => showToast(formatApiError(err)))
@@ -1020,10 +971,6 @@ export function ShippingPage() {
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'e') {
-        e.preventDefault()
-        handleExportManifest()
-      }
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && primaryAction) {
         e.preventDefault()
         setModalMode(primaryAction)
@@ -1229,7 +1176,7 @@ export function ShippingPage() {
       await reload()
       showToast(
         vi
-          ? `Đã tạo chuyến ${result.tripCode || ''}. Chọn từng vận đơn rồi bấm In vận đơn để in nhãn.`
+          ? `Đã tạo chuyến ${result.tripCode || ''}.`
           : `Created trip ${result.tripCode || ''}.`,
       )
     } catch (err: unknown) {
@@ -2393,64 +2340,6 @@ export function ShippingPage() {
         {/* Điện thoại: nút phụ một hàng vuốt ngang, nút chính cả bề ngang bên dưới (không chồng 4 hàng che nội dung). */}
         <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-4 max-sm:flex-col max-sm:items-stretch max-sm:gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:[scrollbar-width:none]">
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="secondary" size="sm" className="shrink-0">
-                  <Printer />
-                  {vi ? 'Tài liệu' : 'Documents'}
-                  <ChevronDown />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="min-w-56">
-                {canPrintLabel && selected?.kind === 'shipment' && selected.shipment.status !== 'cancelled' ? (
-                  <DropdownMenuItem
-                    disabled={actionBusy}
-                    onSelect={() => {
-                      if (selected.kind === 'shipment') printLabel(selected.shipment.orderGroupId)
-                    }}
-                  >
-                    <Printer />
-                    {vi ? 'In vận đơn' : 'Print label'}
-                  </DropdownMenuItem>
-                ) : null}
-                <DropdownMenuItem onSelect={() => handleExportManifest()}>
-                  <Download />
-                  {vi ? 'Xuất biên bản (CSV)' : 'Export queue (CSV)'}
-                  <DropdownMenuShortcut>Ctrl+E</DropdownMenuShortcut>
-                </DropdownMenuItem>
-                {canPrintPackingSlip ? (
-                  <DropdownMenuItem
-                    disabled={!documentGroupId || actionBusy}
-                    onSelect={() => {
-                      if (documentGroupId) openDocument(`/documents/packing-slip/${encodeURIComponent(documentGroupId)}`)
-                    }}
-                  >
-                    <Printer />
-                    {vi ? 'Phiếu đóng gói' : 'Packing slip'}
-                  </DropdownMenuItem>
-                ) : null}
-                {canPrintManifest && selected?.kind === 'shipment' && selected.shipment.tripCode ? (
-                  <DropdownMenuItem
-                    disabled={actionBusy}
-                    onSelect={() => {
-                      const trip = selected.kind === 'shipment' ? selected.shipment.tripCode : null
-                      if (trip) openDocument(`/documents/manifest/${encodeURIComponent(trip)}`)
-                    }}
-                  >
-                    <Printer />
-                    {vi ? 'Bảng kê chuyến' : 'Trip manifest'}
-                  </DropdownMenuItem>
-                ) : null}
-                {tab === 'packed' ? (
-                  <>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuLabel className="text-xs font-normal text-ink-muted">
-                      {vi ? 'Nhãn vận đơn in được sau khi tạo vận đơn.' : 'Shipping labels print once the shipment exists.'}
-                    </DropdownMenuLabel>
-                  </>
-                ) : null}
-              </DropdownMenuContent>
-            </DropdownMenu>
             {packedGroupId && !expressCarrier && chosenCarrier && serviceCode ? (
               <Button
                 disabled={actionBusy}
