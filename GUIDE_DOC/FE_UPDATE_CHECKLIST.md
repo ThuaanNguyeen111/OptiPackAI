@@ -13,6 +13,7 @@
 
 | # | Việc | Mục | Ước lượng | Trạng thái |
 |---|---|---|---|---|
+| 39 | 🆕 11/12 **Phiếu nhập: ô tích "Giữ phần dư trong ô (+30%)" từng dòng** (BE AOFP-531) | 38 | ~1–2 giờ | ☐ Chưa làm |
 | 38 | 🆕 11/12 **AI đọc phiếu điền sẵn cả phiếu nhập** (BE AOFP-525): `POST /receipt-ocr` gửi thêm `warehouse_id`; điền sẵn NCC, ngày, số phiếu, **mã lô** (`lotCode`), từng dòng: **mã SKU** (`lines[].match`) + ô + **số lượng**; dòng `match: null` báo "không tìm thấy" để nhập tay. Bỏ nhập mù (thay 20.1) | 37 | ~3 giờ | ☐ Chưa làm |
 | 37 | 🆕 10–11/12 **Khu lưu trữ nằm ngoài kệ** (BE AOFP-522): trang "Khu lưu trữ" hiện bảng mỗi mã 1 dòng như trang Vật liệu đóng gói (không còn dãy / kệ); ẩn ô `LUU-TRU` khỏi các danh sách ô; bỏ lựa chọn "khu dự trữ" khi tạo / sửa khu; sức chứa ô lấy hàng tối đa 30; bỏ ô nhập mức tối thiểu; 1 thông báo mới `restock_needed` | 36 | ~3 giờ | ☐ Chưa làm |
 | 36 | 🆕 10/12 **Gợi ý chia ô theo luật kho mới + mỗi mã 1 ô dự trữ** (BE AOFP-507, AOFP-509): ô lấy hàng trước rồi mới khu dự trữ, khu dự trữ tối đa 500/mã, mã chỉ được 1 ô dự trữ (lỗi mới `WH_RESERVE_SKU_HAS_BIN`) | 35 | ~15 phút | ☐ Chưa làm (web vẫn chạy đúng, chỉ thiếu câu giải thích) |
@@ -30,6 +31,22 @@
 **Quy ước chung** ở đầu file vẫn áp dụng. Chưa bấm thử trên dữ liệu thật — ô nghiệm thu ở phụ lục vẫn là việc của người test.
 
 ---
+
+## 38. 🆕 11/12/2026 — Phiếu nhập: giữ phần dư trong ô lấy hàng tới +30% (dòng 39, BE AOFP-531)
+
+**Vì sao:** từ 09/12 BE tự đổ đầy ô lấy hàng đúng sức chứa rồi chuyển phần dư sang Khu lưu trữ, không trả `WH_BIN_OVER_CAPACITY` nữa → hộp "Ô vượt sức chứa, vẫn lưu?" trong `NewReceiptForm.tsx` (hàm `submit`, ~dòng 401) không bao giờ hiện, nhân viên không có cách chọn xếp vượt +30% cho hàng mềm.
+
+**Cần làm (màn Lập phiếu nhập, `fe/src/components/warehouse/NewReceiptForm.tsx`):**
+1. Mỗi dòng hàng, khi `ô đang có + số đếm > sức chứa` (đúng lúc đang hiện câu "Ô còn chỗ N. Phần dư vào khu lưu trữ khi lưu."), hiện **ô tích**: "Giữ phần dư trong ô (tối đa {floor(sức chứa × 1,3)})". Mặc định **không tích**.
+2. Chỉ hiện ô tích cho **hàng mềm**: ẩn khi danh mục của mã không cho vượt (`allowOverCapacity === false` — giày, dép, túi). Không chắc thì cứ hiện, BE tự bỏ qua cờ với hàng cứng.
+3. Tích → gửi `keep_extra_in_bin: true` trong dòng `lines[]` tương ứng. Đổi câu gợi ý thành: "Ô nhận tới {max} (đang {onHand}), {phần còn lại} vào khu lưu trữ khi lưu." Phần còn lại = `max(0, onHand + số đếm − floor(sức chứa × 1,3))`.
+4. Không tích: giữ câu hiện tại (đổ đầy đúng sức chứa).
+5. Thông báo sau khi lưu "N cái dư đã vào khu dự trữ" (`movedToReserve`) tự đúng vì đọc từ `receipt.lines`.
+6. Có thể bỏ nhánh `WH_BIN_OVER_CAPACITY` + hộp hỏi trong `submit` (phiếu lô không còn trả lỗi này khi không gửi `force`).
+
+**Kiểm tra:** ô 20 đang 15, nhập 500 → không tích: ô 20/20, Khu lưu trữ +495; tích: ô 26/20 (nhãn vượt sức chứa), Khu lưu trữ +474. Mã giày tích → vẫn 20/20.
+
+**Mobile:** màn phiếu nhập trên app (nếu có) làm tương tự; chưa có thì bỏ qua.
 
 ## 37. 🆕 11/12/2026 — AI đọc phiếu điền sẵn cả phiếu nhập (dòng 38, BE AOFP-525)
 

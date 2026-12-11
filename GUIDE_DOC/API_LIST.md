@@ -989,6 +989,14 @@ Mỗi lần nhập hàng tạo **lô** có **ngày nhập kho** (`received_at`).
 - **Lịch sử** (`activity_logs`, loại `orders`): `order_group.split`, `order_group.merged`, `order_group.recipient_names_differ`.
 - So tên không phân biệt hoa thường, dấu, khoảng trắng; tên có `*` (sàn che) không đem so.
 
+## 44. 🆕 11/12/2026 — Phiếu nhập: giữ phần dư trong ô lấy hàng tới +30% (AOFP-531)
+
+| | Route | Role | Thay đổi |
+|---|---|---|---|
+| 🔄 POST | `/warehouse/warehouses/:warehouseId/receipts` | Admin, Warehouse | Mỗi dòng `lines[]` nhận thêm `keep_extra_in_bin?: boolean`. Không gửi / `false`: như cũ, đổ đầy ô lấy hàng **đúng sức chứa**, phần dư vào Khu lưu trữ. `true` (hàng mềm): ô nhận tới **sức chứa + 30%** (VD ô 20 → tối đa 26), phần còn lại vẫn vào Khu lưu trữ; ô đó được tính là "xếp vượt" (cờ `over_capacity`, báo Store Owner + Admin như `force`). Giày / dép / túi (danh mục không cho vượt): BE bỏ qua cờ, đổ đầy đúng sức chứa, không báo lỗi |
+
+VD ô sức chứa 20 đang có 15, nhập 500: không tích → ô 20/20, 495 vào Khu lưu trữ; tích → ô 26/20, 474 vào Khu lưu trữ. `force` cấp phiếu giữ nguyên (không chia phần dư, nhập vượt quá 130% thì 409 `WH_BIN_OVER_CAPACITY_LIMIT`).
+
 ## 43. 🆕 11/12/2026 — AI đọc phiếu NCC điền sẵn SKU, số lượng, mã lô (AOFP-525)
 
 | | Route | Role | Thay đổi |
