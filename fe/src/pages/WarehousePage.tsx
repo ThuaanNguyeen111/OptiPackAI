@@ -1322,6 +1322,15 @@ export function WarehousePage() {
 
   function applyPickedQtyToTrays(line: PickLine, qty: number) {
     const allocations = line.order_allocations ?? []
+    // AOFP-535 — lấy đủ cả dòng thì khay nào cũng đủ, không hỏi (điện thoại tự lấy hết số còn cần, không ai trả lời hộp hỏi khay).
+    if (allocations.length >= 2 && line.qtyPicked + qty >= allocations.reduce((sum, row) => sum + row.quantity, 0)) {
+      setTrayCounts((prev) => {
+        const next = { ...prev }
+        for (const row of allocations) next[trayCountKey(line, row.order_id)] = row.quantity
+        return next
+      })
+      return
+    }
     if (allocations.length >= 2) {
       const suggested = suggestTray(line, trayCounts)
       setPendingTray({
