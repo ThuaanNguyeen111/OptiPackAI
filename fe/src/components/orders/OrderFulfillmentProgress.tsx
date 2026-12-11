@@ -11,6 +11,7 @@ import { Skeleton } from '../ui/Spinner'
 import { Badge } from '../ui/Badge'
 import { PhotoThumbs } from '../ui/PhotoThumbs'
 import { cleanIncidentDetail } from '../../lib/incident-text'
+import { FULFILLMENT_PROGRESS_STEP_LABELS } from '../../lib/fulfillment-progress'
 
 type Step = {
   key: string
@@ -112,60 +113,62 @@ function buildSteps(items: HistoryItem[], receivedAt: string, vi: boolean): Step
         .join(' · ')
     : ''
 
+  const loc = vi ? 'vi' : 'en'
+  const stepLabel = (key: string) => FULFILLMENT_PROGRESS_STEP_LABELS[key]?.[loc] ?? key
   const steps: Omit<Step, 'incidents'>[] = [
-    { key: 'received', label: vi ? 'Nhận đơn' : 'Order received', at: receivedAt, actor: null, note: null },
+    { key: 'received', label: stepLabel('received'), at: receivedAt, actor: null, note: null },
     {
       key: 'pick-start',
-      label: vi ? 'Bắt đầu lấy hàng' : 'Picking started',
+      label: stepLabel('pick-start'),
       at: pickStart?.occurredAt ?? null,
       actor: actorName(pickStart, vi),
       note: null,
     },
     {
       key: 'picked',
-      label: vi ? 'Hoàn thành lấy hàng' : 'Picking completed',
+      label: stepLabel('picked'),
       at: picked?.occurredAt ?? null,
       actor: actorName(picked, vi),
       note: null,
     },
     {
       key: 'plan',
-      label: vi ? 'Có kế hoạch đóng gói' : 'Packing plan ready',
+      label: stepLabel('plan'),
       at: planned?.occurredAt ?? null,
       actor: null,
       note: planned?.summary ?? null,
     },
     {
       key: 'approved',
-      label: vi ? 'Chấp nhận kế hoạch' : 'Plan accepted',
+      label: stepLabel('approved'),
       at: approved?.occurredAt ?? null,
       actor: actorName(approved, vi),
       note: null,
     },
     {
       key: 'pack-start',
-      label: vi ? 'Bắt đầu đóng gói' : 'Packing started',
+      label: stepLabel('pack-start'),
       at: packStart?.occurredAt ?? null,
       actor: actorName(packStart, vi),
       note: null,
     },
     {
       key: 'packed',
-      label: vi ? 'Hoàn thành đóng gói' : 'Packing completed',
+      label: stepLabel('packed'),
       at: packed?.occurredAt ?? null,
       actor: actorName(packed, vi),
       note: packed?.summary ?? null,
     },
     {
       key: 'shipped',
-      label: vi ? 'Bàn giao vận chuyển' : 'Handed to carrier',
+      label: stepLabel('shipped'),
       at: shipped?.occurredAt ?? null,
       actor: actorName(shipped, vi),
       note: shippingLine || null,
     },
     {
       key: 'delivered',
-      label: vi ? 'Giao thành công' : 'Delivered',
+      label: stepLabel('delivered'),
       at: delivered?.occurredAt ?? null,
       actor: delivered ? actorName(delivered, vi) : null,
       note: null,

@@ -43,6 +43,8 @@ interface OrderResponse {
   currency: string;
   itemCount: number;
   createdAt: Date;
+  /** Bước xử lý nội bộ của nhóm (tiến trình lấy/đóng/giao). null nếu đơn chưa có nhóm. */
+  fulfillmentStatus: string | null;
 }
 
 // GET /orders/:id trả THÊM những gì list không cần (địa chỉ đầy đủ,
@@ -169,32 +171,35 @@ export class OrdersController {
       limit: query.limit ?? 20,
     });
 
-    const codes = await this.groups.getGroupCodes(orders.map((order) => order.consolidated_group_id));
+    const groupMeta = await this.groups.getGroupListMeta(orders.map((order) => order.consolidated_group_id));
     return {
-      orders: orders.map((order) => ({
-        id: order._id.toString(),
-        platform: order.platform,
-        shopId: order.shop_id,
-        platformOrderId: order.platform_order_id,
-        platformOrderNumber: order.platform_order_number,
-        status: order.status,
-        recipientName: order.recipient.full_name,
-        recipientCity: order.recipient.city,
-        isConsolidated: order.is_consolidated,
-        consolidatedGroupCode: codes.get(String(order.consolidated_group_id)) ?? null,
-        consolidatedGroupId: order.consolidated_group_id
-          ? order.consolidated_group_id.toString()
-          : null,
-        totalAmount: order.total_amount,
-        paymentMethod: order.payment_method ?? null,
-        codAmountVnd: codAmountOf(order),
-        subtotalAmount: order.subtotal_amount ?? null,
-        discountAmount: order.discount_amount ?? null,
-        shippingFee: order.shipping_fee ?? null,
-        currency: order.currency,
-        itemCount: order.items.length,
-        createdAt: order.created_at ?? new Date(0),
-      })),
+      orders: orders.map((order) => {
+        const groupId = order.consolidated_group_id ? order.consolidated_group_id.toString() : null;
+        const meta = groupId ? groupMeta.get(groupId) : undefined;
+        return {
+          id: order._id.toString(),
+          platform: order.platform,
+          shopId: order.shop_id,
+          platformOrderId: order.platform_order_id,
+          platformOrderNumber: order.platform_order_number,
+          status: order.status,
+          recipientName: order.recipient.full_name,
+          recipientCity: order.recipient.city,
+          isConsolidated: order.is_consolidated,
+          consolidatedGroupCode: meta?.code ?? null,
+          consolidatedGroupId: groupId,
+          fulfillmentStatus: meta?.fulfillmentStatus || null,
+          totalAmount: order.total_amount,
+          paymentMethod: order.payment_method ?? null,
+          codAmountVnd: codAmountOf(order),
+          subtotalAmount: order.subtotal_amount ?? null,
+          discountAmount: order.discount_amount ?? null,
+          shippingFee: order.shipping_fee ?? null,
+          currency: order.currency,
+          itemCount: order.items.length,
+          createdAt: order.created_at ?? new Date(0),
+        };
+      }),
       nextCursor,
     };
   }
@@ -207,7 +212,9 @@ export class OrdersController {
   })
   async findOne(@Param('id') id: string): Promise<OrderDetailResponse> {
     const order = await this.ordersService.findOrderDetail(id);
-    const codes = await this.groups.getGroupCodes([order.consolidated_group_id]);
+    const groupMeta = await this.groups.getGroupListMeta([order.consolidated_group_id]);
+    const groupId = order.consolidated_group_id ? order.consolidated_group_id.toString() : null;
+    const meta = groupId ? groupMeta.get(groupId) : undefined;
 
     return {
       id: order._id.toString(),
@@ -227,10 +234,9 @@ export class OrdersController {
       recipientDistrict: order.recipient.district_name ?? null,
       recipientWard: order.recipient.ward_name ?? null,
       isConsolidated: order.is_consolidated,
-      consolidatedGroupCode: codes.get(String(order.consolidated_group_id)) ?? null,
-      consolidatedGroupId: order.consolidated_group_id
-        ? order.consolidated_group_id.toString()
-        : null,
+      consolidatedGroupCode: meta?.code ?? null,
+      consolidatedGroupId: groupId,
+      fulfillmentStatus: meta?.fulfillmentStatus || null,
       totalAmount: order.total_amount,
       paymentMethod: order.payment_method ?? null,
       codAmountVnd: codAmountOf(order),

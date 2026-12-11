@@ -5,7 +5,7 @@ import { Button } from '../ui/Button'
 type MarketplaceConsolidationBadgeProps = {
   grouped?: boolean
   orderCount?: number
-  /** Số nền tảng khác nhau — dùng cho nhãn "Gộp 2 sàn" */
+  /** Số nền tảng khác nhau (giữ cho caller; nhãn list luôn «Gộp đa sàn»). */
   platformCount?: number
   multiPlatform?: boolean
   /** Chỉ dùng cho tooltip — không hiện dòng chữ phụ trên list (tránh rối UI) */

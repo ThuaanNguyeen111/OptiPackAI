@@ -1097,10 +1097,31 @@ export class OrderGroupsService {
   }
 
   async getGroupCodes(ids: readonly (Types.ObjectId | string | null | undefined)[]): Promise<Map<string, string>> {
-    const groupIds = [...new Set(ids.flatMap((id) => id && Types.ObjectId.isValid(id) ? [String(id)] : []))];
+    const meta = await this.getGroupListMeta(ids);
+    return new Map(
+      [...meta.entries()].flatMap(([id, row]) => (row.code ? [[id, row.code]] : [])),
+    );
+  }
+
+  /** Mã nhóm + bước xử lý nội bộ — danh sách/chi tiết đơn hiện đúng tiến trình, không kẹt ở trạng thái sàn. */
+  async getGroupListMeta(
+    ids: readonly (Types.ObjectId | string | null | undefined)[],
+  ): Promise<Map<string, { code: string | null; fulfillmentStatus: string }>> {
+    const groupIds = [...new Set(ids.flatMap((id) => (id && Types.ObjectId.isValid(id) ? [String(id)] : [])))];
     if (groupIds.length === 0) return new Map();
-    const groups = await this.orderGroupModel.find({ _id: { $in: groupIds } }).select('group_code').lean();
-    return new Map(groups.flatMap((group) => group.group_code ? [[String(group._id), group.group_code]] : []));
+    const groups = await this.orderGroupModel
+      .find({ _id: { $in: groupIds } })
+      .select('group_code fulfillment_status')
+      .lean();
+    return new Map(
+      groups.map((group) => [
+        String(group._id),
+        {
+          code: group.group_code ?? null,
+          fulfillmentStatus: String(group.fulfillment_status ?? ''),
+        },
+      ]),
+    );
   }
 
   async getGroupIdByCode(value: string): Promise<string | null> {

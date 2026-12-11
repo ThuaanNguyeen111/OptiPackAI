@@ -217,19 +217,10 @@ export function OrderGroupsPage() {
   const { session } = useAuth()
   const vi = locale === 'vi'
   const role = session?.role
-  const canLink =
-    role === UserRole.ADMIN || role === UserRole.SHIPPING_COORDINATOR
   const canRegroupRoles =
     role === UserRole.ADMIN ||
     role === UserRole.SHIPPING_COORDINATOR ||
     role === UserRole.STORE_OWNER
-  const canSeeStock =
-    role === UserRole.ADMIN ||
-    role === UserRole.STORE_OWNER ||
-    role === UserRole.WAREHOUSE_STAFF
-  const canRecheck =
-    role === UserRole.ADMIN || role === UserRole.STORE_OWNER
-  const canRelease = role === UserRole.ADMIN
   const [searchParams, setSearchParams] = useSearchParams()
   const filterKey = searchParams.toString()
   const filter = useMemo(() => readFilter(new URLSearchParams(filterKey)), [filterKey])
@@ -689,9 +680,6 @@ export function OrderGroupsPage() {
                               )}
                             </TableCell>
                             <TableCell numeric className="whitespace-nowrap text-xs">
-                              {g.manualLink ? (
-                                <Badge tone="primary" className="mr-1">{vi ? 'tay' : 'link'}</Badge>
-                              ) : null}
                               <span aria-label={vi ? 'Còn xử lý / Tổng / Đã hủy' : 'Active / Total / Canceled'}>
                                 {g.activeOrderCount}/{g.orderCount}
                                 {g.canceledOrderCount > 0 ? ` (−${g.canceledOrderCount})` : ''}
@@ -877,11 +865,7 @@ export function OrderGroupsPage() {
                     <GroupOpsPanel
                       detail={detail}
                       vi={vi}
-                      canLink={canLink}
                       canRegroup={canRegroupRoles}
-                      canSeeStock={canSeeStock}
-                      canRecheck={canRecheck}
-                      canRelease={canRelease}
                       onOpenGroup={setSelectedId}
                       onChanged={async () => {
                         await load()

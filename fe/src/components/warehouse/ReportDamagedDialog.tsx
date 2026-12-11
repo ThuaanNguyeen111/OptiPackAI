@@ -298,7 +298,7 @@ export function ReportDamagedDialog({
                 ? t('Nhóm đã lấy xong sẽ quay lại bước «Đang lấy hàng» để đổi món.', 'A group that was already picked returns to picking so you can replace the items.')
                 : t('Nhóm vẫn ở bước lấy hàng — quét món mới thay vào.', 'The group stays in picking — scan the replacements.')}
             </li>
-            <li>{t('Nếu kệ không còn món thay, dùng «Báo thiếu hàng».', 'If the shelf has no replacement, use "Report missing".')}</li>
+            <li>{t('Nếu kệ không còn món thay, dừng món này — khi có hàng, tải lại rồi quét tiếp.', 'If the shelf has no replacement, stop this SKU — restock, then refresh and scan again.')}</li>
           </ul>
         </Alert>
 

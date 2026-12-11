@@ -22,4 +22,19 @@ describe('Nhãn đơn gộp ở danh sách đơn hàng', () => {
     render(<MarketplaceConsolidationBadge grouped={false} multiPlatform={false} orderCount={1} />)
     expect(screen.getByText('Đơn lẻ')).toBeTruthy()
   })
+
+  it('gộp nhiều sàn trên list ghi "Gộp đa sàn", không đếm số sàn', () => {
+    render(
+      <MarketplaceConsolidationBadge
+        grouped
+        multiPlatform
+        orderCount={4}
+        platformCount={4}
+        compact
+      />,
+    )
+    expect(screen.getByText('Gộp đa sàn')).toBeTruthy()
+    expect(screen.queryByText('Gộp 4 sàn')).toBeNull()
+    expect(screen.queryByText('Gộp 2 sàn')).toBeNull()
+  })
 })
