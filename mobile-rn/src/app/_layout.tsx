@@ -52,6 +52,8 @@ function Screens(): React.JSX.Element {
           <Stack.Screen name="login" />
           <Stack.Screen name="forgot-password" />
         </Stack.Protected>
+        {/* AOFP-545 — mã nối là chìa khoá (như trang web /quet-ma), không cần đăng nhập. */}
+        <Stack.Screen name="quet-ma/[token]" />
       </Stack>
     </>
   );
