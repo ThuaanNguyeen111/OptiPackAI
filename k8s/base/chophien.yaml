@@ -95,6 +95,9 @@ spec:
             - { name: STOREFRONT_URL, value: 'https://store.optipack.io.vn' }
             - { name: AURELLE_MOCK_HOST, value: '0.0.0.0' }
             - { name: AURELLE_MOCK_PORT, value: '4001' }
+            # Console điền sẵn ô Redirect URI bằng đúng URL be dùng (overlay ghcr đặt trong ConfigMap).
+            - name: CHOPHIEN_REDIRECT_URI
+              valueFrom: { configMapKeyRef: { name: optipackai-be-config, key: CHOPHIEN_REDIRECT_URI, optional: true } }
             - name: AURELLE_MOCK_APP_KEY
               valueFrom: { secretKeyRef: { name: optipackai-be-env, key: CHOPHIEN_APP_KEY, optional: true } }
             - name: AURELLE_MOCK_APP_SECRET
