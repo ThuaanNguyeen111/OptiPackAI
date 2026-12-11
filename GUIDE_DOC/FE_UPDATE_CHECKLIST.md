@@ -13,6 +13,7 @@
 
 | # | Việc | Mục | Ước lượng | Trạng thái |
 |---|---|---|---|---|
+| 40 | 🆕 11/12 **Lấy hàng theo khay: SKU chia nhiều đơn không xếp được cho đủ khay** (lỗi FE, không đổi BE) — quét 1 lần nhiều cái chỉ cho chọn 1 khay; SKU đã lấy đủ thì không còn chỗ xếp cho khay còn thiếu; số đã xếp mất khi tải lại trang | 39 | ~3 giờ | ☐ Chưa làm |
 | 39 | 🆕 11/12 **Phiếu nhập: ô tích "Giữ phần dư trong ô (+30%)" từng dòng** (BE AOFP-531) | 38 | ~1–2 giờ | ☐ Chưa làm |
 | 38 | 🆕 11/12 **AI đọc phiếu điền sẵn cả phiếu nhập** (BE AOFP-525): `POST /receipt-ocr` gửi thêm `warehouse_id`; điền sẵn NCC, ngày, số phiếu, **mã lô** (`lotCode`), từng dòng: **mã SKU** (`lines[].match`) + ô + **số lượng**; dòng `match: null` báo "không tìm thấy" để nhập tay. Bỏ nhập mù (thay 20.1) | 37 | ~3 giờ | ☐ Chưa làm |
 | 37 | 🆕 10–11/12 **Khu lưu trữ nằm ngoài kệ** (BE AOFP-522): trang "Khu lưu trữ" hiện bảng mỗi mã 1 dòng như trang Vật liệu đóng gói (không còn dãy / kệ); ẩn ô `LUU-TRU` khỏi các danh sách ô; bỏ lựa chọn "khu dự trữ" khi tạo / sửa khu; sức chứa ô lấy hàng tối đa 30; bỏ ô nhập mức tối thiểu; 1 thông báo mới `restock_needed` | 36 | ~3 giờ | ☐ Chưa làm |
@@ -31,6 +32,27 @@
 **Quy ước chung** ở đầu file vẫn áp dụng. Chưa bấm thử trên dữ liệu thật — ô nghiệm thu ở phụ lục vẫn là việc của người test.
 
 ---
+
+## 39. 🆕 11/12/2026 — Lấy hàng theo khay: SKU chia nhiều đơn (dòng 40, lỗi FE)
+
+**Tình huống thật (Thuận báo 11/12):** nhóm gộp 3 đơn khác người nhận (820000009, 720000048, 720000049), SKU `SHORT-007-DEN-L` mỗi đơn 1 cái → 3 khay A/B/C. Quét xong 3 cái: thẻ SKU ghi "3/3 · còn cần 1 / 0", nút xác nhận lấy bị khoá; bảng "Khay của nhóm" ghi A 1/1, B 0/1, C 0/1; các chip A ×1, B ×1, C ×1 không bấm được → không có cách nào xếp cho B và C, hộp cảnh báo khay thiếu vẫn hiện khi hoàn tất.
+
+**Nguyên nhân (`fe/src/pages/WarehousePage.tsx`):**
+1. `applyPickedQtyToTrays` (~dòng 1323 trên `main` sau AOFP-534) với SKU ≥ 2 đơn mở hộp chọn **một** khay (`selectedTrayOrderId`), `confirmTrayPick` (~1342) cộng **cả số lượng vừa quét** vào khay đó → quét 3 cái thì cả 3 vào khay A; `trayPlaced`/`placedOnTray` chặn ở mức cần nên A hiện 1/1, B, C = 0.
+2. `AllocationChips` (~481) chỉ là `<span>`; sau khi SKU đã lấy đủ, không còn đường nào ghi món vào khay khác.
+3. `trayCounts` (~678) chỉ là state của trang; SKU chia nhiều đơn dùng bộ đếm phiên (`warehouse-tray-count.ts`, BE không biết món nào vào khay nào) → tải lại trang là về 0.
+
+**Việc FE:**
+
+| # | Việc |
+|---|---|
+| 39.1 | Hộp chọn khay khi quét số lượng > 1: cho **chia số cho từng khay** (mỗi khay 1 ô số, tự điền theo phần khay còn thiếu, VD 3 → A1 B1 C1), tổng phải bằng số vừa quét; mỗi khay không vượt số đơn đó đặt. Quét 1 cái giữ nguyên kiểu chọn 1 khay, mặc định khay thiếu nhiều nhất (`suggestTray`). |
+| 39.2 | Chip khay trên thẻ SKU bấm được: mở hộp "Xếp vào khay" cho SKU đó kể cả khi đã lấy đủ, chuyển số giữa các khay (tổng các khay ≤ số đã quét). Không gọi API, chỉ sửa bộ đếm khay. |
+| 39.3 | Lưu `trayCounts` theo nhóm vào `sessionStorage` (khoá `optipack-trays:<groupId>:<pick_round>`), đọc lại khi mở nhóm; xoá khi đổi lượt lấy / hoàn tất. |
+| 39.4 | Khi SKU chia nhiều đơn đã lấy đủ mà tổng khay < số đã quét: thẻ SKU hiện "Chưa xếp khay: n cái" + nút "Xếp vào khay" thay cho nút xác nhận lấy bị khoá. |
+| 39.5 | Test: quét 3 cái SKU 3 đơn → chia A1 B1 C1, bảng khay 1/1 cả 3, không còn cảnh báo; tải lại trang vẫn giữ. |
+
+**BE:** không đổi (pick_events không gắn đơn — có chủ đích, AOFP-183). **Mobile** (`mobile/lib/features/warehouse/pick_screen.dart`, `combined_pick_screen.dart`) có cùng kiểu chọn khay — kiểm lại cùng tình huống.
 
 ## 38. 🆕 11/12/2026 — Phiếu nhập: giữ phần dư trong ô lấy hàng tới +30% (dòng 39, BE AOFP-531)
 
