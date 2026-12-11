@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { ApiError } from '../../lib/api'
+import { describeBinPlacementBlock } from '../../lib/bin-placement'
 import { EMPTY_REASON } from '../../lib/reason-codes'
 import { EMPTY_RECEIPT_EVIDENCE } from './receipt-evidence'
 import {
@@ -11,6 +13,7 @@ import {
   lineSku,
   movedToReserve,
   ocrDateToLocal,
+  pickOverflowNote,
   primaryDocumentNo,
   receiptProblems,
   seedLinesFromScan,
@@ -185,6 +188,32 @@ describe('phiếu nhập nhiều dòng', () => {
     expect(ocrDateToLocal('2026-12-01', true)).toBe('2026-12-01T08:00')
     expect(ocrDateToLocal('01/12/2026', true)).toBe('2026-12-01T08:00')
     expect(ocrDateToLocal('2020-01-01', false)).toBe('')
+  })
+
+  it('lỗi khu lưu trữ: nói số còn chỗ, không mã LUU-TRU hay khu dự trữ', () => {
+    const message = describeBinPlacementBlock(
+      new ApiError(409, ['limit'], 'WH_RESERVE_LIMIT', {
+        binCode: 'LUU-TRU',
+        remaining: 500,
+        limit: 500,
+        sku: 'QUANDAI-006-TRANG-M',
+      }),
+      true,
+    )
+    expect(message).toBe(
+      'Mã QUANDAI-006-TRANG-M: khu lưu trữ còn chỗ 500 cái. Giảm phần dư rồi lưu.',
+    )
+  })
+
+  it('ô lấy hàng vượt sức chứa: nói số dư, không hứa lưu nếu vượt trần khu lưu trữ', () => {
+    const over = line({ onHand: 15, capacity: 20, quantity: 600, inReserve: false })
+    expect(pickOverflowNote(over, true)).toBe(
+      'Ô còn chỗ 5. Dư 595 cái — khu lưu trữ tối đa 500/mã, giảm số đếm.',
+    )
+    expect(pickOverflowNote(line({ onHand: 10, capacity: 20, quantity: 50, inReserve: false }), true)).toBe(
+      'Ô còn chỗ 10. Dư 40 cái sang khu lưu trữ khi lưu.',
+    )
+    expect(pickOverflowNote(line({ onHand: 0, capacity: 20, quantity: 10, inReserve: false }), true)).toBeNull()
   })
 
   it('ảnh nhiều tờ thì lấy số phiếu đầu, các số còn lại không đưa vào ô', () => {
