@@ -1,7 +1,7 @@
 import { UserRole } from '@/features/auth/auth-models';
 import { resolveNotificationPath } from '@/features/notifications/notification-nav';
 import { mapNotification } from '@/features/notifications/notifications-repository';
-import { embedUrl, parseBridgeMessage, tokenReplyScript } from '@/features/web/web-bridge';
+import { embedUrl, parseBridgeMessage, scanReplyScript, tokenReplyScript } from '@/features/web/web-bridge';
 import { navigateScript } from '@/features/web/web-store';
 import { ApiClient } from '@/lib/api/api-client';
 import { createMemoryTokenStore } from '@/lib/storage/token-store';
@@ -28,6 +28,11 @@ describe('cầu nối trang web trong WebView', () => {
     expect(parseBridgeMessage('{"type":"optipack:document","path":"//evil.example/x"}')).toBeNull();
     expect(parseBridgeMessage('{"type":"optipack:logout"}')).toEqual({ type: 'optipack:logout' });
     expect(parseBridgeMessage('không phải JSON')).toBeNull();
+    // Web nhờ app quét mã: tiêu đề rỗng thì dùng mặc định.
+    expect(parseBridgeMessage('{"type":"optipack:scan","title":"Quét nhãn"}')).toEqual({ type: 'optipack:scan', title: 'Quét nhãn' });
+    expect(parseBridgeMessage('{"type":"optipack:scan"}')).toEqual({ type: 'optipack:scan', title: 'Quét mã' });
+    expect(scanReplyScript('LYPPHN')).toContain(`new CustomEvent('optipack:scan', { detail: "LYPPHN" })`);
+    expect(scanReplyScript(null)).toContain('detail: null');
     expect(parseBridgeMessage('{"type":"khác"}')).toBeNull();
   });
 

@@ -266,7 +266,7 @@ export async function startShipment(
 function compactLocation(input: ShipmentToLocation | undefined): ShipmentToLocation | undefined {
   if (!input) return undefined
   const out: ShipmentToLocation = {}
-  if (input.street !== undefined && input.street !== '') out.street = input.street
+  if (input.street !== undefined) out.street = input.street.trim() // '' = cố ý bỏ số nhà
   if (input.ward_name?.trim()) out.ward_name = input.ward_name.trim()
   if (input.province_name?.trim()) out.province_name = input.province_name.trim()
   if (input.phone?.trim()) out.phone = input.phone.trim()
@@ -348,13 +348,30 @@ export async function syncCarrierShipment(id: string): Promise<Shipment> {
   )
 }
 
-export async function simulateCarrierStatus(id: string, status: string): Promise<Shipment> {
+/** `orderCode` = chỉ kiện mang mã hãng đó (shipper giả lập quét nhãn 1 kiện). */
+export async function simulateCarrierStatus(
+  id: string,
+  status: string,
+  opts: { orderCode?: string; reasonCode?: string; reason?: string } = {},
+): Promise<Shipment> {
   return requireShipment(
     await apiRequest<unknown>(`/shipments/${encodeURIComponent(id)}/carrier/simulate`, {
       method: 'POST',
       auth: true,
-      body: { status },
+      body: {
+        status,
+        ...(opts.orderCode ? { order_code: opts.orderCode } : {}),
+        ...(opts.reasonCode ? { reason_code: opts.reasonCode } : {}),
+        ...(opts.reason ? { reason: opts.reason } : {}),
+      },
     }),
+  )
+}
+
+/** Tra vận đơn theo mã hãng in trên nhãn kiện. */
+export async function findShipmentByCarrierCode(code: string): Promise<Shipment> {
+  return requireShipment(
+    await apiRequest<unknown>(`/shipments/carrier/parcel/${encodeURIComponent(code.trim())}`, { auth: true }),
   )
 }
 
