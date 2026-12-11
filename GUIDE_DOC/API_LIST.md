@@ -989,6 +989,14 @@ Mỗi lần nhập hàng tạo **lô** có **ngày nhập kho** (`received_at`).
 - **Lịch sử** (`activity_logs`, loại `orders`): `order_group.split`, `order_group.merged`, `order_group.recipient_names_differ`.
 - So tên không phân biệt hoa thường, dấu, khoảng trắng; tên có `*` (sàn che) không đem so.
 
+## 43. 🆕 11/12/2026 — AI đọc phiếu NCC điền sẵn SKU, số lượng, mã lô (AOFP-525)
+
+| | Route | Role | Thay đổi |
+|---|---|---|---|
+| 🔄 POST | `/receipt-ocr` | Admin, Warehouse Staff | Body thêm `warehouse_id?` (ObjectId). Response thêm `lotCode` (mã lô in trên phiếu, đúng khuôn `^[A-Z0-9-]{3,40}$`, hoặc `null`) và `lines[].match` (`null` = không tìm thấy, hoặc `{ kind: master\|seller, masterSku, sellerSku, platform, shopId, name, matchedBy: code\|name, score, bins: [{ assignmentId, binLocationId, binCode, quantityOnHand }] }`). Dò trên mọi SKU nội bộ đang dùng + SKU sàn đang bán: có mã thì so mã, mã không khớp hoặc không có mã thì so tên (+ màu, size), lấy SKU khớp nhất (điểm ≥ 0,5). `bins` chỉ có khi gửi `warehouse_id`. Lỗi khi dò SKU không làm hỏng lần đọc (mọi dòng `match: null`). Scan lưu thêm `lot_code` |
+
+- FE điền sẵn cả số lượng (🔄 bỏ nhập mù của AOFP-311). Luật lưu phiếu không đổi: vẫn bắt đọc AI, vẫn so số đã lưu với số trên phiếu theo `ocr_line_index`.
+
 ## 42. 🆕 10–11/12/2026 — Khu lưu trữ nằm ngoài kệ, sức chứa ô lấy hàng ≤ 30, ngưỡng bổ sung cố định (AOFP-522)
 
 Khu lưu trữ (trước: khu dự trữ có dãy / kệ) giờ là **1 khu + 1 ô hệ thống mỗi kho**, mã `LUU-TRU` (`is_system: true`), tự tạo khi cần. Mỗi mã 1 dòng tồn, tối đa **500 / mã** (tính trên mọi ô dự trữ của kho), ô không có sức chứa.

@@ -13,6 +13,7 @@
 
 | # | Việc | Mục | Ước lượng | Trạng thái |
 |---|---|---|---|---|
+| 38 | 🆕 11/12 **AI đọc phiếu điền sẵn cả phiếu nhập** (BE AOFP-525): `POST /receipt-ocr` gửi thêm `warehouse_id`; điền sẵn NCC, ngày, số phiếu, **mã lô** (`lotCode`), từng dòng: **mã SKU** (`lines[].match`) + ô + **số lượng**; dòng `match: null` báo "không tìm thấy" để nhập tay. Bỏ nhập mù (thay 20.1) | 37 | ~3 giờ | ☐ Chưa làm |
 | 37 | 🆕 10–11/12 **Khu lưu trữ nằm ngoài kệ** (BE AOFP-522): trang "Khu lưu trữ" hiện bảng mỗi mã 1 dòng như trang Vật liệu đóng gói (không còn dãy / kệ); ẩn ô `LUU-TRU` khỏi các danh sách ô; bỏ lựa chọn "khu dự trữ" khi tạo / sửa khu; sức chứa ô lấy hàng tối đa 30; bỏ ô nhập mức tối thiểu; 1 thông báo mới `restock_needed` | 36 | ~3 giờ | ☐ Chưa làm |
 | 36 | 🆕 10/12 **Gợi ý chia ô theo luật kho mới + mỗi mã 1 ô dự trữ** (BE AOFP-507, AOFP-509): ô lấy hàng trước rồi mới khu dự trữ, khu dự trữ tối đa 500/mã, mã chỉ được 1 ô dự trữ (lỗi mới `WH_RESERVE_SKU_HAS_BIN`) | 35 | ~15 phút | ☐ Chưa làm (web vẫn chạy đúng, chỉ thiếu câu giải thích) |
 | 35 | 🆕 09/12 **Đồng bộ catalog Tiki → nối SKU Tiki** (BE AOFP-492) | 34 | ~1 giờ | ✅ Web xong 10/12: nút "Đồng bộ catalog" báo theo từng sàn ("Lazada 12 SKU · Tiki 4 SKU"); shop lỗi ghi tên sàn + mã shop + lý do |
@@ -29,6 +30,32 @@
 **Quy ước chung** ở đầu file vẫn áp dụng. Chưa bấm thử trên dữ liệu thật — ô nghiệm thu ở phụ lục vẫn là việc của người test.
 
 ---
+
+## 37. 🆕 11/12/2026 — AI đọc phiếu điền sẵn cả phiếu nhập (dòng 38, BE AOFP-525)
+
+**Thay đổi so với trước:** 🔄 **bỏ nhập mù** (mục 20.1, AOFP-311): AI đọc xong thì điền sẵn luôn số lượng. Nhân viên vẫn xem lại và sửa tay trước khi lưu; luật bắt bấm "Đọc phiếu" trước khi lưu giữ nguyên.
+
+**API:** `POST /receipt-ocr` body thêm `warehouse_id` (tuỳ chọn, gửi kho đang lập phiếu). Response thêm:
+- `lotCode`: mã lô in trên phiếu (1 mã cho cả phiếu, đã đúng khuôn ô mã lô) hoặc `null` (để trống → hệ thống tự sinh như cũ).
+- `lines[].match`: SKU khớp nhất của dòng, hoặc `null` = không tìm thấy.
+  ```json
+  { "kind": "master", "masterSku": "ATHUN-021-TRANG-M", "sellerSku": null, "platform": null, "shopId": null,
+    "name": "Áo thun basic", "matchedBy": "name", "score": 0.83,
+    "bins": [{ "assignmentId": "…", "binLocationId": "…", "binCode": "KA-D1-T01-T01-1", "quantityOnHand": 4 }] }
+  ```
+  - `matchedBy: "code"`: phiếu có in mã và mã trùng SKU (không phân biệt hoa thường, khoảng trắng, gạch). `"name"`: phiếu chỉ có tên (hoặc mã riêng của NCC), dò theo tên + màu + size; `score` 0,5–1.
+  - Dò trên **mọi SKU**: SKU nội bộ (`kind: master`) và SKU sàn đang bán (`kind: seller`, có `masterSku` nếu đã nối).
+  - `bins` = các ô ở kho `warehouse_id` đang chứa mã này (rỗng = chưa gán ô ở kho này → dùng tự chia ô / `assign_if_missing` như hiện nay).
+
+**Việc web (`NewReceiptForm.tsx`, `ReceiptEvidencePanel.tsx`):**
+
+| # | Việc |
+|---|---|
+| 38.1 | Gửi `warehouse_id` khi gọi `/receipt-ocr`. |
+| 38.2 | Điền sẵn NCC, ngày, số phiếu NCC, **mã lô** (ô "Mã lô" trong "Thông tin thêm") khi ô đang trống. |
+| 38.3 | Mỗi dòng có `match`: tạo dòng phiếu với mã đó + **số lượng = `quantity`** + `ocr_line_index`; có `bins` thì chọn sẵn ô đầu (hoặc chạy tự chia ô như khi nhập tay). Hiện nhãn "AI điền theo mã" / "AI điền theo tên" để nhân viên biết cần xem lại. |
+| 38.4 | Dòng `match: null`: hiện "Không tìm thấy mã: <text>", nhân viên tự chọn mã + nhập số. |
+| 38.5 | Bỏ chế độ nhập mù (ẩn số phiếu tới khi nhập) — mục 20.1. Bảng Theo phiếu – Đã nhập – Lệch vẫn giữ để thấy chỗ đã sửa. |
 
 ## 36. 🆕 10–11/12/2026 — Khu lưu trữ nằm ngoài kệ (dòng 37, BE AOFP-522)
 
