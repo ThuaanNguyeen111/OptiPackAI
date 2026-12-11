@@ -92,7 +92,7 @@ describe('PackingSessionPanel', () => {
     render(<Harness initial={planOf([unprinted])} />)
 
     fireEvent.change(screen.getByLabelText(/Cân kiện 1/), { target: { value: '0.5' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Niêm phong kiện 1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận niêm phong kiện 1' }))
     expect(screen.getByRole('alert').textContent).toMatch(/Chưa in phiếu đơn hàng/)
     expect(api.sealParcel).not.toHaveBeenCalled()
 
@@ -122,14 +122,14 @@ describe('PackingSessionPanel', () => {
     render(<Harness initial={planOf([parcel(1, 'pending', 2, 2), parcel(2, 'pending', 1, 1)])} />)
 
     fireEvent.change(screen.getByLabelText(/Cân kiện 1/), { target: { value: '1.2' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Niêm phong kiện 1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận niêm phong kiện 1' }))
     fireEvent.click(screen.getByRole('button', { name: 'Niêm phong không ảnh' }))
     await flush()
 
     expect(api.sealParcel).toHaveBeenCalledWith('g1', 1, 1, 1.2, [])
     expect((screen.getByLabelText(/Cân kiện 2/) as HTMLInputElement).value).toBe('0,5')
     fireEvent.change(screen.getByLabelText(/Cân kiện 2/), { target: { value: '' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Niêm phong kiện 2' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận niêm phong kiện 2' }))
     expect(screen.getByRole('alert').textContent).toBe('Chưa nhập cân của kiện.')
     expect(document.activeElement).toBe(screen.getByLabelText(/Cân kiện 2/))
     expect(api.sealParcel).toHaveBeenCalledTimes(1)
@@ -148,7 +148,7 @@ describe('PackingSessionPanel', () => {
     const input = screen.getByLabelText(/Cân kiện 1/) as HTMLInputElement
     expect(input.value).toBe('')
     expect(screen.getByText(/Kiện đã cân trước đó/)).toBeTruthy()
-    const seal = screen.getByRole('button', { name: 'Niêm phong kiện 1' }) as HTMLButtonElement
+    const seal = screen.getByRole('button', { name: 'Xác nhận niêm phong kiện 1' }) as HTMLButtonElement
     fireEvent.click(seal)
     expect(screen.getByText('Chưa nhập cân của kiện.')).toBeTruthy()
     expect(api.sealParcel).not.toHaveBeenCalled()
@@ -161,7 +161,7 @@ describe('PackingSessionPanel', () => {
 
   it('cài đặt bắt buộc ảnh: bấm niêm phong khi chưa có ảnh → báo tại chỗ, không có lối bỏ qua', async () => {
     render(<Harness initial={planOf([parcel(1, 'pending', 1, 1)])} requireSealPhoto />)
-    fireEvent.click(screen.getByRole('button', { name: 'Niêm phong kiện 1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận niêm phong kiện 1' }))
     expect(screen.getByRole('alert').textContent).toContain('Chưa có ảnh chứng minh đã đóng gói')
     expect(screen.queryByRole('button', { name: 'Niêm phong không ảnh' })).toBeNull()
     expect(document.activeElement?.textContent).toContain('Chụp bằng điện thoại') // AOFP-526 — máy tính: nút điện thoại đứng đầu
@@ -170,7 +170,7 @@ describe('PackingSessionPanel', () => {
 
   it('không bắt buộc ảnh: vẫn hỏi lại giữa màn hình; chọn "Chụp ảnh" thì chưa gửi gì', async () => {
     render(<Harness initial={planOf([parcel(1, 'pending', 1, 1)])} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Niêm phong kiện 1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận niêm phong kiện 1' }))
     expect(screen.getByRole('alertdialog').textContent).toContain('Kiện 1 chưa có ảnh')
     fireEvent.click(screen.getByRole('button', { name: 'Chụp ảnh' }))
     await flush()
@@ -243,7 +243,7 @@ describe('PackingSessionPanel', () => {
 
     // Chưa quét: ô cân + nút niêm phong đã có; bấm thì báo còn thiếu món, không gửi.
     expect(screen.getByLabelText(/Cân kiện 1/)).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Niêm phong kiện 1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận niêm phong kiện 1' }))
     expect(screen.getByRole('alert').textContent).toContain('Còn 2 món chưa quét')
     expect(api.sealParcel).not.toHaveBeenCalled()
 
@@ -254,7 +254,7 @@ describe('PackingSessionPanel', () => {
     await flush()
     expect(api.confirmAllParcelItems).toHaveBeenCalledWith('g1', 1, 1)
     expect(screen.getByLabelText(/Cân kiện 1/)).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Niêm phong kiện 1' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Xác nhận niêm phong kiện 1' })).toBeTruthy()
     expect((screen.getByRole('button', { name: 'Đủ cả kiện' }) as HTMLButtonElement).disabled).toBe(true)
     expect(screen.queryByText(/chưa quét/)).toBeNull()
   })
