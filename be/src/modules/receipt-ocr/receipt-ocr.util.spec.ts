@@ -18,6 +18,7 @@ describe('receipt-ocr.util', () => {
       supplier: 'Xưởng A',
       document_date: null,
       document_no: null,
+      lot_code: null,
       lines: [
         { text: 'Áo thun đỏ M', code: 'AT-001-RED-M', quantity: 50, unit: 'cái' },
         { text: 'Thùng M', code: null, quantity: 1000, unit: null },

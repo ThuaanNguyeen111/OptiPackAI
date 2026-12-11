@@ -22,6 +22,7 @@ import {
   type ResolvedOcrChecks,
 } from './receipt-ocr.util';
 import type { SupplierReceiptEvidenceDto } from './dto/supplier-receipt-evidence.dto';
+import { ReceiptSkuMatchService, type ReceiptLineSkuMatch } from './receipt-sku-match.service';
 import { ReceiptOcrScan, type ReceiptOcrCheck, type ReceiptOcrLine, type ReceiptOcrScanDocument } from './schemas/receipt-ocr-scan.schema';
 import { MISMATCH_REASONS, reasonText } from '../../common/reasons/reason-codes';
 import { PackagingMovement, type PackagingMovementDocument } from '../packaging-materials/schemas/packaging-movement.schema';
@@ -34,7 +35,13 @@ export interface ReceiptOcrScanView {
   documentDate: string | null;
   /** 06/12/2026 — số phiếu / số chứng từ in trên phiếu NCC (FE điền sẵn ô "Số phiếu NCC"). */
   documentNo: string | null;
-  lines: { index: number; text: string; code: string | null; quantity: number; unit: string | null }[];
+  /** 11/12/2026 — mã lô in trên phiếu (FE điền sẵn ô "Mã lô"); không có → null, hệ thống tự sinh như cũ. */
+  lotCode: string | null;
+  /**
+   * 11/12/2026 — `match`: SKU khớp nhất của dòng (dò mã, không có / không khớp mã thì dò tên) trên mọi SKU của hệ thống,
+   * kèm ô đang chứa mã đó ở kho gửi lên. null = không tìm thấy, nhân viên tự chọn. Chỉ để điền sẵn, nhân viên xem lại và sửa.
+   */
+  lines: { index: number; text: string; code: string | null; quantity: number; unit: string | null; match: ReceiptLineSkuMatch | null }[];
 }
 
 export type { ResolvedOcrChecks } from './receipt-ocr.util';
@@ -50,18 +57,20 @@ const SYSTEM_PROMPT = [
   '"quantity" = số lượng THỰC GIAO dạng số nguyên (không phải đơn giá, không phải thành tiền), "unit" = đơn vị tính (không có thì "").',
   '"supplier" = tên nhà cung cấp, "document_date" = ngày trên phiếu dạng YYYY-MM-DD,',
   '"document_no" = số phiếu / số chứng từ / số hoá đơn in trên phiếu (VD "PX-0012", "No. 000123"); không đọc được thì "".',
+  '"lot_code" = mã lô / số lô in trên phiếu (VD "Lô: LO-2611-A"), chỉ khi phiếu có ghi; không có thì "".',
   'Không bịa dòng không có trên ảnh. Bỏ dòng tổng cộng. Nhiều ảnh là các trang của cùng 1 phiếu.',
 ].join(' ');
 
 const RESPONSE_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['is_delivery_slip', 'supplier', 'document_date', 'document_no', 'lines'],
+  required: ['is_delivery_slip', 'supplier', 'document_date', 'document_no', 'lot_code', 'lines'],
   properties: {
     is_delivery_slip: { type: 'boolean' },
     supplier: { type: 'string' },
     document_date: { type: 'string' },
     document_no: { type: 'string' },
+    lot_code: { type: 'string' },
     lines: {
       type: 'array',
       items: {
@@ -79,6 +88,7 @@ const RESPONSE_SCHEMA = {
  * 11/11/2026 — OCR phiếu NCC (STOCK_RECEIPT_OCR_HANDOFF)
  * ===================================================================
  * Groq vision (cùng `AI_API_KEY`, model `AI_VISION_MODEL`). Chỉ gửi URL ảnh phiếu,
+ * 11/12/2026 — kết quả đọc (mã SKU dò được, số lượng, NCC, ngày, số phiếu, mã lô) được FE ĐIỀN SẴN, nhân viên xem lại và sửa.
  * không gửi dữ liệu kho. OCR chỉ ĐỌC — không cộng tồn; số cộng tồn luôn là số nhân
  * viên đếm. Lỗi → 502/503, FE cho nhập tay, phiếu ghi "chưa đối chiếu".
  * ===================================================================
@@ -96,6 +106,8 @@ export class ReceiptOcrService {
     @Optional() @InjectModel(PackagingMovement.name) private readonly materialMovementModel?: Model<PackagingMovementDocument>,
     // 07/12/2026 (10.4) — lần thử đọc thất bại. @Optional: spec cũ không có → không ghi lần thử.
     @Optional() @InjectModel(ReceiptOcrAttempt.name) private readonly attemptModel?: Model<ReceiptOcrAttemptDocument>,
+    // 11/12/2026 — dò SKU cho từng dòng phiếu. @Optional: spec cũ không có → mọi dòng match null.
+    @Optional() private readonly skuMatch?: ReceiptSkuMatchService,
   ) {}
 
   /**
@@ -105,9 +117,9 @@ export class ReceiptOcrService {
    * 10/12/2026 — chưa cấu hình AI (503 UNAVAILABLE) cũng KHÔNG ghi: không ai kiểm được ảnh có phải phiếu không,
    * nên chặn lưu tới khi Admin nhập API key. Chỉ lỗi tạm thời của nhà cung cấp AI (502) mới cho nhập tay.
    */
-  async scan(photoUrls: string[], actorId: string): Promise<ReceiptOcrScanView> {
+  async scan(photoUrls: string[], actorId: string, warehouseId?: string): Promise<ReceiptOcrScanView> {
     try {
-      return await this.scanOnce(photoUrls, actorId);
+      return await this.scanOnce(photoUrls, actorId, warehouseId);
     } catch (error: unknown) {
       const failed = error instanceof AppException && error.errorCode === E.OCR_FAILED;
       if (!failed || !this.attemptModel) throw error;
@@ -141,7 +153,7 @@ export class ReceiptOcrService {
     return this.aiSettings.isReceiptOcrRequired();
   }
 
-  private async scanOnce(photoUrls: string[], actorId: string): Promise<ReceiptOcrScanView> {
+  private async scanOnce(photoUrls: string[], actorId: string, warehouseId?: string): Promise<ReceiptOcrScanView> {
     const provider = await this.aiSettings.getProvider();
     if (!provider) {
       throw new AppException(E.OCR_UNAVAILABLE, 'Chưa cấu hình AI đọc phiếu — nhờ Admin nhập API key ở Cài đặt đóng gói & AI rồi đọc lại.', HttpStatus.SERVICE_UNAVAILABLE);
@@ -177,17 +189,20 @@ export class ReceiptOcrService {
       supplier: parsed.supplier,
       document_date: parsed.document_date,
       document_no: parsed.document_no,
+      lot_code: parsed.lot_code,
       lines: parsed.lines,
       created_by: actorId,
       created_at: new Date(),
     });
+    const matches = this.skuMatch ? await this.skuMatch.matchLines(parsed.lines, warehouseId) : [];
     return {
       scanId: doc._id.toString(),
       model: doc.ai_model,
       supplier: doc.supplier,
       documentDate: doc.document_date,
       documentNo: doc.document_no ?? null,
-      lines: parsed.lines.map((l, index) => ({ index, text: l.text, code: l.code, quantity: l.quantity, unit: l.unit })),
+      lotCode: parsed.lot_code,
+      lines: parsed.lines.map((l, index) => ({ index, text: l.text, code: l.code, quantity: l.quantity, unit: l.unit, match: matches[index] ?? null })),
     };
   }
 

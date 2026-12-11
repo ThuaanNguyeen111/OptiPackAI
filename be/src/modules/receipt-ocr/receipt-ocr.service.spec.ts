@@ -95,3 +95,52 @@ describe('ReceiptOcrService.scan', () => {
     await expect(make().scan([photo], 'u1')).resolves.toMatchObject({ supplier: 'Xưởng A' });
   });
 });
+
+describe('ReceiptOcrService.scan — 11/12/2026 điền sẵn SKU + mã lô', () => {
+  const provider = { name: 'groq', apiKey: 'k', baseUrl: 'https://ai.test/v1', model: 'text-model', timeoutMs: 1000 };
+  const photo = 'https://res.cloudinary.com/demo/image/upload/v1/optipack/receipts/pn.jpg';
+  const reply = (content: unknown): { data: unknown } => ({ data: { choices: [{ message: { content: JSON.stringify(content) } }] } });
+  let spy: jest.SpyInstance;
+  beforeEach(() => {
+    spy = jest.spyOn(axios, 'post');
+  });
+  afterEach(() => {
+    spy.mockRestore();
+  });
+
+  it('trả mã lô + SKU dò được từng dòng, gửi kèm kho; lưu mã lô vào scan', async () => {
+    spy.mockResolvedValue(
+      reply({
+        is_delivery_slip: true,
+        supplier: 'Xưởng A',
+        document_date: '2026-12-10',
+        document_no: 'PX-9001',
+        lot_code: 'lo-2612-a',
+        lines: [
+          { text: 'Áo thun trắng M', code: '', quantity: 37, unit: 'cái' },
+          { text: 'Nón', code: '', quantity: 5, unit: 'cái' },
+        ],
+      }),
+    );
+    const create = jest.fn((doc: Record<string, unknown>) => Promise.resolve({ _id: new Types.ObjectId(), ...doc }));
+    const match = { kind: 'master', masterSku: 'ATHUN-021-TRANG-M', sellerSku: null, platform: null, shopId: null, name: 'Áo thun', matchedBy: 'name', score: 0.8, bins: [] };
+    const matchLines = jest.fn(() => Promise.resolve([match, null]));
+    const config = { getProvider: jest.fn(() => Promise.resolve(provider)), getVisionModel: jest.fn(() => Promise.resolve('v')) };
+    const service = new ReceiptOcrService(config as never, { create } as never, undefined, undefined, undefined, undefined, { matchLines } as never);
+    const view = await service.scan([photo], 'u1', 'wh1');
+    expect(matchLines).toHaveBeenCalledWith([expect.objectContaining({ text: 'Áo thun trắng M' }), expect.objectContaining({ text: 'Nón' })], 'wh1');
+    expect(view.lotCode).toBe('LO-2612-A');
+    expect(view.lines.map((l) => l.match)).toEqual([match, null]);
+    expect(view.lines[0]?.quantity).toBe(37);
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ lot_code: 'LO-2612-A' }));
+  });
+
+  it('không có dịch vụ dò SKU (spec cũ) → mọi dòng match null', async () => {
+    spy.mockResolvedValue(reply({ is_delivery_slip: true, supplier: 'A', document_date: '', document_no: '', lot_code: '', lines: [{ text: 'Áo', code: '', quantity: 1, unit: '' }] }));
+    const config = { getProvider: jest.fn(() => Promise.resolve(provider)), getVisionModel: jest.fn(() => Promise.resolve('v')) };
+    const create = jest.fn((doc: Record<string, unknown>) => Promise.resolve({ _id: new Types.ObjectId(), ...doc }));
+    const view = await new ReceiptOcrService(config as never, { create } as never).scan([photo], 'u1');
+    expect(view.lotCode).toBeNull();
+    expect(view.lines[0]?.match).toBeNull();
+  });
+});
