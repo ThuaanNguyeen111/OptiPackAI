@@ -25,6 +25,7 @@ export function SealPhotoPicker({
   error: problem,
   onBusyChange,
   phoneLabel,
+  compact,
 }: {
   value: string[]
   onChange: (urls: string[]) => void
@@ -39,6 +40,8 @@ export function SealPhotoPicker({
   onBusyChange?: (busy: boolean) => void
   /** AOFP-525 — nhãn trên trang chụp của điện thoại (vd "Kiện 2"). */
   phoneLabel?: string
+  /** AOFP-526 — nằm trong khung các bước niêm phong: bước đã ghi số ảnh + bắt buộc, nút gọn một hàng. */
+  compact?: boolean
 }): ReactElement {
   const fileRef = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
@@ -72,7 +75,7 @@ export function SealPhotoPicker({
   return (
     <div
       id={id}
-      className={`mt-2 space-y-1.5 ${problem ? 'rounded-lg border border-danger bg-danger-soft p-2' : ''}`}
+      className={`${compact ? 'mt-1.5' : 'mt-2'} space-y-1.5 ${problem ? 'rounded-lg border border-danger bg-danger-soft p-2' : ''}`}
     >
       <div className="flex flex-wrap items-center gap-2">
         <input
@@ -83,17 +86,33 @@ export function SealPhotoPicker({
           className="hidden"
           onChange={(e) => void pick(Array.from(e.target.files ?? []))}
         />
+        {usesPhoneCamera() ? null : (
+          <PhoneHandoffButton
+            vi={vi}
+            label={phoneLabel ?? (vi ? 'Ảnh kiện' : 'Parcel photo')}
+            disabled={disabled || room <= 0 || busy}
+            className={CAMERA_BUTTON_CLASS}
+            onPhotos={(urls) => {
+              valueRef.current = [...valueRef.current, ...urls].slice(0, MAX_PHOTOS)
+              onChange(valueRef.current)
+            }}
+          />
+        )}
         {canUseCamera() ? (
           <Button
             variant="secondary"
             size="sm"
-            className={CAMERA_BUTTON_CLASS}
+            className={usesPhoneCamera() ? CAMERA_BUTTON_CLASS : PICK_BUTTON_CLASS}
             disabled={disabled || room <= 0}
             loading={busy}
             icon={<Camera />}
             onClick={() => setCameraOpen(true)}
           >
-          {vi ? `Chụp ảnh kiện (${String(value.length)}/${String(MAX_PHOTOS)})` : `Parcel photo (${String(value.length)}/${String(MAX_PHOTOS)})`}
+          {!usesPhoneCamera()
+            ? 'Webcam'
+            : compact
+              ? (vi ? 'Chụp ảnh' : 'Take photo')
+              : vi ? `Chụp ảnh kiện (${String(value.length)}/${String(MAX_PHOTOS)})` : `Parcel photo (${String(value.length)}/${String(MAX_PHOTOS)})`}
           </Button>
         ) : null}
         <Button
@@ -106,18 +125,7 @@ export function SealPhotoPicker({
         >
           {vi ? 'Chọn ảnh có sẵn' : 'Choose photo'}
         </Button>
-        {usesPhoneCamera() ? null : (
-          <PhoneHandoffButton
-            vi={vi}
-            label={phoneLabel ?? (vi ? 'Ảnh kiện' : 'Parcel photo')}
-            disabled={disabled || room <= 0 || busy}
-            onPhotos={(urls) => {
-              valueRef.current = [...valueRef.current, ...urls].slice(0, MAX_PHOTOS)
-              onChange(valueRef.current)
-            }}
-          />
-        )}
-        {required && value.length === 0 && !problem ? (
+        {required && value.length === 0 && !problem && !compact ? (
           <span className="text-xs text-ink-muted max-sm:w-full">{vi ? 'Bắt buộc ít nhất 1 ảnh.' : 'At least 1 photo required.'}</span>
         ) : null}
       </div>

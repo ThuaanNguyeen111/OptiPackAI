@@ -7,6 +7,7 @@ import { Alert } from '../components/ui/Alert'
 import { Button } from '../components/ui/Button'
 import { PageHeader } from '../components/ui/PageHeader'
 import { Spinner } from '../components/ui/Spinner'
+import { PhoneScanner } from '../components/proof/PhoneScanner'
 
 /**
  * AOFP-525 — trang mở trên điện thoại sau khi quét QR ở máy tính. Không cần đăng nhập: mã trong
@@ -46,6 +47,9 @@ export function PhoneCapturePage() {
       if (inputRef.current) inputRef.current.value = ''
     }
   }
+
+  // AOFP-526 — mã nối loại quét: điện thoại làm máy quét mã vạch.
+  if (info?.kind === 'scan') return <PhoneScanner token={token} label={info.label} />
 
   const full = info !== null && info.count >= info.max
 
