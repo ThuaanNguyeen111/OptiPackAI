@@ -299,7 +299,7 @@ function emptyCopy(
     return vi
       ? {
           title: 'Không có nhóm đang đóng gói',
-          body: 'Sau khi bạn chấp nhận kế hoạch, nhóm hiện ở đây — quét hàng rồi niêm phong từng kiện.',
+          body: 'Sau khi bạn chấp nhận kế hoạch, nhóm hiện ở đây — xếp hàng rồi niêm phong từng kiện.',
         }
       : {
           title: 'No approved plans waiting',
@@ -468,7 +468,6 @@ export function PackagingWorkbench() {
   const [queueScope, setQueueScope] = useState<string>(isPackagingStaff ? 'mine' : 'all')
   const [myUserId, setMyUserId] = useState<string | null>(null)
   const [packerQuery, setPackerQuery] = useState('')
-  const [requireScan, setRequireScan] = useState(false)
   const [requireSealPhoto, setRequireSealPhoto] = useState(false)
   /** Ảnh niêm phong của lối đóng nhanh, khoá `${planId}:${parcelNo}`. */
   const [blockedGroups, setBlockedGroups] = useState<OrderGroup[]>([])
@@ -664,16 +663,14 @@ export function PackagingWorkbench() {
     return () => window.clearTimeout(timer)
   }, [isPackagingStaff])
 
-  // Nhân viên đóng gói cũng đọc được cài đặt — cần biết bắt buộc quét / bắt buộc ảnh.
+  // Nhân viên đóng gói cũng đọc được cài đặt — cần biết bắt buộc ảnh.
   useEffect(() => {
     const timer = window.setTimeout(() => {
       void getPackingSettings()
         .then((settings) => {
-          setRequireScan(settings.requireScan)
           setRequireSealPhoto(settings.requireSealPhoto ?? false)
         })
         .catch(() => {
-          setRequireScan(false)
           setRequireSealPhoto(false)
         })
     }, 0)
@@ -1954,8 +1951,8 @@ export function PackagingWorkbench() {
                   {plan?.status !== 'approved' ? (
                     <p className="text-ink-muted">
                       {vi
-                        ? 'Đã chấp nhận kế hoạch. Xem hướng dẫn 3D bên cạnh, quét hàng rồi niêm phong từng kiện.'
-                        : 'Plan accepted. Follow the 3D guide, scan the items, then seal each parcel.'}
+                        ? 'Đã chấp nhận kế hoạch. Xem hướng dẫn 3D bên cạnh, xếp hàng rồi niêm phong từng kiện.'
+                        : 'Plan accepted. Follow the 3D guide, pack the items, then seal each parcel.'}
                     </p>
                   ) : null}
                   {canAssign &&
@@ -1981,7 +1978,6 @@ export function PackagingWorkbench() {
                           boxes={boxStock}
                           vi={vi}
                           requireSealPhoto={requireSealPhoto}
-                          requireScan={requireScan}
                           platformOf={platformOf}
                           onPlan={(next) => {
                             setPlan((current) => retainProfileStale(current, next))

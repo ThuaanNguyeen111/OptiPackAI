@@ -1358,11 +1358,18 @@ describe('PackingPlanService', () => {
       });
     });
 
-    it('niêm phong khi chưa quét đủ → bị chặn', async () => {
+    it('12/12/2026 — niêm phong khi chưa quét: bắt buộc quét thì chặn, không thì ghi bypass món còn lại', async () => {
       const plan = await approvedPlan();
+      settings = { ...settings, requireScan: true };
       await expect(
         session.seal(groupId, 1, { weight_kg: weightOf(plan, 1), expected_version: plan.version }, userId),
       ).rejects.toMatchObject({ errorCode: PACKING_ERROR_CODES.PARCEL_NOT_FULLY_SCANNED });
+      settings = { ...settings, requireScan: false };
+      const after = (await session.seal(groupId, 1, { weight_kg: weightOf(plan, 1), expected_version: plan.version }, userId)).plan;
+      const parcel = after.parcels.find((p) => p.parcel_no === 1);
+      expect(parcel?.status).toBe('sealed');
+      expect(parcel?.scans).toHaveLength(parcel?.placements.length ?? -1);
+      expect(parcel?.scans.every((x) => x.method === 'bypass')).toBe(true);
     });
 
     it('quét đủ + niêm phong từng kiện → kiện cuối chuyển cả nhóm packed, chế độ "scan", trừ thùng từng kiện', async () => {

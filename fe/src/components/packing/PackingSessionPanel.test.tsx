@@ -6,11 +6,8 @@ import { ApiError, isUncertainWrite, RequestCanceledError } from '../../lib/api'
 import type { PackingPlan, PackingPlanParcel } from '../../types/packing-plan'
 
 const api = vi.hoisted(() => ({
-  scanParcelItem: vi.fn(),
   sealParcel: vi.fn(),
   getPackingBoxSources: vi.fn(),
-  confirmAllParcelItems: vi.fn(),
-  unscanParcelItem: vi.fn(),
   markSlipsPrinted: vi.fn(),
 }))
 vi.mock('../../api/packing-plan.api', async (importOriginal) => ({
@@ -26,8 +23,7 @@ vi.mock('../../api/shipping.api', async (importOriginal) => ({
 vi.mock('../../context/use-auth', () => ({ useAuth: () => ({ session: null }) }))
 
 /**
- * AOFP-323 — phiên đóng gói: ô cân riêng từng kiện (xoá sau niêm phong), ô quét nhận Enter và
- * giữ focus, "Hoàn tất" bỏ qua kiện đã tháo, lỗi mạng sau khi ghi thì báo + tải lại.
+ * AOFP-323 — phiên đóng gói: ô cân riêng từng kiện (xoá sau niêm phong), "Hoàn tất" bỏ qua kiện đã tháo, lỗi mạng sau khi ghi thì báo + tải lại.
  */
 function parcel(no: number, status: string, scanned: number, items: number): PackingPlanParcel {
   return {
@@ -178,43 +174,6 @@ describe('PackingSessionPanel', () => {
     expect(api.sealParcel).not.toHaveBeenCalled()
   })
 
-  it('AC2 — súng quét gửi mã + Enter → ghi nhận món, báo số món còn lại, ô quét giữ focus', async () => {
-    api.scanParcelItem.mockResolvedValue({
-      plan: planOf([parcel(1, 'pending', 1, 3)], 2),
-      scan: { parcelNo: 1, sku: 'AO-M-01', itemKeys: ['k1'], remainingInParcel: 2, duplicate: false },
-    })
-    render(<Harness initial={planOf([parcel(1, 'pending', 0, 3)])} />)
-
-    const input = screen.getByPlaceholderText(/SKU sàn hoặc SKU nội bộ/) as HTMLInputElement
-    expect(document.activeElement).toBe(input)
-    fireEvent.change(input, { target: { value: 'AO-M-01' } })
-    const form = input.closest('form')
-    expect(form).not.toBeNull()
-    if (form) fireEvent.submit(form)
-    await flush()
-
-    expect(api.scanParcelItem).toHaveBeenCalledWith('g1', 1, expect.objectContaining({ code: 'AO-M-01', quantity: 1 }))
-    expect(screen.getByText('Đã quét AO-M-01 · kiện 1 còn 2 món')).toBeTruthy()
-    expect(input.value).toBe('')
-    expect(document.activeElement).toBe(input)
-  })
-
-  it('quét món của kiện khác → báo "Món này thuộc kiện 3", không coi là lỗi hệ thống', async () => {
-    const onError = vi.fn()
-    api.scanParcelItem.mockRejectedValue(
-      new ApiError(409, ['x'], 'PACKING_SCAN_WRONG_PARCEL', { parcelNo: 1, sku: 'Q-1', belongsToParcels: [3] }),
-    )
-    render(<Harness initial={planOf([parcel(1, 'pending', 0, 1), parcel(3, 'pending', 0, 1)])} onError={onError} />)
-    const input = screen.getByPlaceholderText(/SKU sàn hoặc SKU nội bộ/)
-    fireEvent.change(input, { target: { value: 'Q-1' } })
-    const form = input.closest('form')
-    if (form) fireEvent.submit(form)
-    await flush()
-
-    expect(screen.getByText('Món này thuộc kiện 3')).toBeTruthy()
-    expect(onError).not.toHaveBeenCalled()
-  })
-
   it('AC3 — kiện đã tháo + các kiện còn lại đã niêm phong → hiện "Hoàn tất đóng gói"', () => {
     render(<Harness initial={planOf([parcel(1, 'voided', 0, 1), parcel(2, 'sealed', 1, 1)])} />)
     expect(screen.getByRole('button', { name: 'Hoàn tất đóng gói' })).toBeTruthy()
@@ -222,72 +181,17 @@ describe('PackingSessionPanel', () => {
     expect(screen.getByText('Đã niêm phong')).toBeTruthy()
   })
 
-  it('chỉ kiện đang làm được mở; thanh tiến độ "Kiện 1/2 · đã quét 0/2 món"', () => {
+  it('12/12/2026 — web không quét: không ô SKU / nút điện thoại / Đủ cả kiện; chưa quét món nào vẫn niêm phong', async () => {
+    api.sealParcel.mockResolvedValue(planOf([parcel(1, 'sealed', 2, 2), parcel(2, 'pending', 0, 1)], 2))
     render(<Harness initial={planOf([parcel(1, 'pending', 0, 2), parcel(2, 'pending', 0, 1)])} />)
-    expect(screen.getByText('Kiện 1/2 · đã quét 0/2 món')).toBeTruthy()
-    expect(screen.getAllByPlaceholderText(/SKU sàn hoặc SKU nội bộ/)).toHaveLength(1)
-    fireEvent.click(screen.getByRole('button', { name: 'Làm kiện 2' }))
-    expect(screen.getByText('Kiện 2/2 · đã quét 0/1 món')).toBeTruthy()
-  })
-
-  it('"Đủ cả kiện" hỏi lại rồi mới gửi; ô cân và nút niêm phong có sẵn từ trước, không đổi bố cục', async () => {
-    const withItems = {
-      ...parcel(1, 'pending', 0, 2),
-      placements: [
-        { itemKey: 'TEE#1', sku: 'TEE', step: 1 },
-        { itemKey: 'TEE#2', sku: 'TEE', step: 2 },
-      ],
-    } as unknown as PackingPlanParcel
-    api.confirmAllParcelItems.mockResolvedValue(planOf([parcel(1, 'pending', 2, 2)], 2))
-    render(<Harness initial={planOf([withItems])} />)
-
-    // Chưa quét: ô cân + nút niêm phong đã có; bấm thì báo còn thiếu món, không gửi.
-    expect(screen.getByLabelText(/Cân kiện 1/)).toBeTruthy()
+    expect(screen.getByText('Kiện 1/2 · 2 món')).toBeTruthy()
+    expect(screen.queryByPlaceholderText(/SKU/)).toBeNull()
+    expect(screen.queryByRole('button', { name: /Quét bằng điện thoại|Đủ cả kiện/ })).toBeNull()
+    fireEvent.change(screen.getByLabelText(/Cân kiện 1/), { target: { value: '0.5' } })
     fireEvent.click(screen.getByRole('button', { name: 'Niêm phong kiện 1' }))
-    expect(screen.getByRole('alert').textContent).toContain('Còn 2 món chưa quét')
-    expect(api.sealParcel).not.toHaveBeenCalled()
-
-    fireEvent.click(screen.getByRole('button', { name: 'Đủ cả kiện' }))
-    expect(screen.getByRole('dialog').textContent).toContain('TEE×2')
-    expect(api.confirmAllParcelItems).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: 'Đủ 2 món' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Niêm phong không ảnh' }))
     await flush()
-    expect(api.confirmAllParcelItems).toHaveBeenCalledWith('g1', 1, 1)
-    expect(screen.getByLabelText(/Cân kiện 1/)).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Niêm phong kiện 1' })).toBeTruthy()
-    expect((screen.getByRole('button', { name: 'Đủ cả kiện' }) as HTMLButtonElement).disabled).toBe(true)
-    expect(screen.queryByText(/chưa quét/)).toBeNull()
-  })
-
-  it('mỗi SKU một dòng; gỡ 1 cái phải nhập lý do rồi gửi đúng món quét sau cùng', async () => {
-    const half = {
-      ...parcel(1, 'pending', 2, 3),
-      placements: [
-        { itemKey: 'TEE#1', sku: 'TEE', step: 1 },
-        { itemKey: 'TEE#2', sku: 'TEE', step: 2 },
-        { itemKey: 'TEE#3', sku: 'TEE', step: 3 },
-      ],
-      scans: [
-        { itemKey: 'TEE#1', sku: 'TEE' },
-        { itemKey: 'TEE#3', sku: 'TEE' },
-      ],
-    } as unknown as PackingPlanParcel
-    api.unscanParcelItem.mockResolvedValue(planOf([parcel(1, 'pending', 1, 3)], 2))
-    render(<Harness initial={planOf([half])} />)
-
-    expect(screen.getByLabelText('Đã quét 2 trên 3')).toBeTruthy()
-    expect(screen.queryByLabelText(/Lý do gỡ/)).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Gỡ 1 cái TEE' }))
-    const confirm = screen.getByRole('button', { name: 'Gỡ món' }) as HTMLButtonElement
-    expect(confirm.disabled).toBe(true)
-    fireEvent.change(screen.getByLabelText(/Lý do gỡ/), { target: { value: 'Quét nhầm' } })
-    fireEvent.click(confirm)
-    await flush()
-    expect(api.unscanParcelItem).toHaveBeenCalledWith('g1', 1, {
-      expectedVersion: 1,
-      itemKey: 'TEE#3',
-      reason: 'Quét nhầm',
-    })
+    expect(api.sealParcel).toHaveBeenCalledWith('g1', 1, 1, 0.5, [])
   })
 
   it('AC4 — lỗi mạng / hết giờ là "chưa chắc đã lưu"; lỗi nghiệp vụ và huỷ thì không', () => {
