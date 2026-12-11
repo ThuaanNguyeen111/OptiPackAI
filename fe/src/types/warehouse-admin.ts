@@ -482,4 +482,5 @@ export const WAREHOUSE_ERROR_MESSAGES: Record<string, string> = {
   WH_RECEIPT_LINE_INVALID: 'Mỗi dòng phiếu phải chọn một dòng tồn, hoặc đủ ô, sàn, shop và SKU.',
   WH_RECEIPT_LINE_NOT_ASSIGNED: 'SKU chưa được gán vào ô đó. Gán SKU trước khi lập phiếu nhập.',
   WH_RECEIPT_NOT_FOUND: 'Không tìm thấy phiếu nhập.',
+  WH_RECEIPT_PHOTO_REUSED: 'Ảnh này đã dùng cho phiếu nhập khác. Chụp tờ phiếu của lần nhập này.',
 }

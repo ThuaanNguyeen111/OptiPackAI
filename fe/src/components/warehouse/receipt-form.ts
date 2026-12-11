@@ -150,16 +150,57 @@ export function unmatchedScanLines(scan: ReceiptScan | null, lines: ReceiptLine[
   return scan.lines.filter((slip) => !used.has(slip.index))
 }
 
-/** AI hay ghép nhiều số phiếu (PX-9101, PX-9201, …). Một lần lưu chỉ một tờ — lấy số đầu. */
-export function primaryDocumentNo(raw: string | null | undefined): string {
-  return (raw ?? '').split(/[,;]/)[0]?.trim() ?? ''
-}
+/** Tối đa số phiếu (mỗi NCC + số tờ) đang nhập cùng lúc trên màn. */
+export const MAX_RECEIPT_DRAFTS = 5
 
-export function extraDocumentCount(raw: string | null | undefined): number {
+/** AI hay ghép nhiều số phiếu (PX-9101, PX-9201, …). Một lần lưu chỉ một tờ — lấy số đầu. */
+export function splitDocumentNos(raw: string | null | undefined): string[] {
   return (raw ?? '')
     .split(/[,;]/)
     .map((part) => part.trim())
-    .filter((part) => part.length >= 3).length
+    .filter((part) => part.length >= MIN_DOCUMENT_NO_LENGTH)
+}
+
+export function primaryDocumentNo(raw: string | null | undefined): string {
+  return splitDocumentNos(raw)[0] ?? (raw ?? '').trim()
+}
+
+export function extraDocumentCount(raw: string | null | undefined): number {
+  return splitDocumentNos(raw).length
+}
+
+/**
+ * Khoá gom ảnh thành một phiếu: CHỈ khi đủ cả NCC lẫn số tờ.
+ * Hai nhà cung cấp = hai phiếu, kể cả khi số in trùng (PX-001 của xưởng A ≠ PX-001 của xưởng B).
+ * Thiếu NCC thì mỗi ảnh một phiếu — không gom theo số phiếu đơn độc.
+ */
+export function receiptDraftKey(
+  supplier: string | null | undefined,
+  documentNo: string | null | undefined,
+  photoUrl = '',
+): string {
+  const no = documentToken(primaryDocumentNo(documentNo) || '')
+  const sup = documentToken(supplier ?? '')
+  if (sup.length >= MIN_SUPPLIER_LENGTH && no.length >= MIN_DOCUMENT_NO_LENGTH) return `${sup}|${no}`
+  return photoUrl ? `photo:${photoUrl}` : 'empty'
+}
+
+export function receiptDraftLabel(
+  draft: { header: Pick<ReceiptHeader, 'supplier' | 'documentNo'>; evidence: ReceiptEvidenceState },
+  vi: boolean,
+): string {
+  const no = draft.header.documentNo.trim() || primaryDocumentNo(draft.evidence.scan?.documentNo)
+  const sup = draft.header.supplier.trim() || (draft.evidence.scan?.supplier ?? '').trim()
+  if (draft.evidence.ocrErrorCode === 'WH_RECEIPT_PHOTO_REUSED') {
+    return vi ? 'Ảnh đã nhập' : 'Photo already used'
+  }
+  if (draft.evidence.ocrErrorCode === 'WH_RECEIPT_DOCUMENT_REUSED') {
+    return no ? (vi ? `${no} · đã nhập` : `${no} · used`) : vi ? 'Số phiếu đã nhập' : 'Document already used'
+  }
+  if (no && sup) return `${no} · ${sup}`
+  if (no) return no
+  if (sup) return sup
+  return vi ? 'Phiếu mới' : 'New slip'
 }
 
 /** Ngày AI đọc → `datetime-local`. Nhân viên: bỏ nếu lùi quá 30 ngày. */
@@ -291,9 +332,13 @@ export function receiptProblems(
   // BE bắt AI đọc phiếu: cần kết quả đọc, hoặc mã lần đọc lỗi (ảnh không phải phiếu thì không có mã này).
   else if (ev.photoUrls.length > 0 && !ev.scan && !ev.ocrAttemptId) {
     out.push(
-      ev.ocrErrorCode === 'WH_RECEIPT_OCR_UNAVAILABLE'
-        ? t('AI đọc phiếu (Admin chưa nhập API key)', 'slip reading (no API key set)')
-        : t('ảnh AI đọc được là phiếu (chụp lại)', 'a photo the AI accepts as a slip'),
+      ev.ocrErrorCode === 'WH_RECEIPT_PHOTO_REUSED'
+        ? t('ảnh phiếu chưa dùng cho lần nhập khác', 'a slip photo not already used')
+        : ev.ocrErrorCode === 'WH_RECEIPT_DOCUMENT_REUSED'
+          ? t('số phiếu nhà cung cấp chưa nhập trước đó', 'a supplier document not already received')
+        : ev.ocrErrorCode === 'WH_RECEIPT_OCR_UNAVAILABLE'
+          ? t('AI đọc phiếu (Admin chưa nhập API key)', 'slip reading (no API key set)')
+          : t('ảnh AI đọc được là phiếu (chụp lại)', 'a photo the AI accepts as a slip'),
     )
   }
   if (header.supplier.trim().length < MIN_SUPPLIER_LENGTH) out.push(t('nhà cung cấp', 'supplier'))

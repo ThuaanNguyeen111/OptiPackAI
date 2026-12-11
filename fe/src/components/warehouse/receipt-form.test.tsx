@@ -15,6 +15,7 @@ import {
   ocrDateToLocal,
   pickOverflowNote,
   primaryDocumentNo,
+  receiptDraftKey,
   receiptProblems,
   seedLinesFromScan,
   type ReceiptHeader,
@@ -221,6 +222,25 @@ describe('phiếu nhập nhiều dòng', () => {
     expect(extraDocumentCount('PX-9101, PX-9201, PX-9202')).toBe(3)
     expect(primaryDocumentNo('PX-9201')).toBe('PX-9201')
     expect(extraDocumentCount('PX-9201')).toBe(1)
+  })
+
+  it('cùng NCC + cùng số phiếu thì gom một phiếu; hai NCC luôn tách, kể cả trùng số', () => {
+    expect(receiptDraftKey('Xưởng may Bình Tân', 'PX-9201')).toBe(receiptDraftKey('Xuong may Binh Tan', 'px-9201'))
+    expect(receiptDraftKey('Xưởng A', 'PX-9201')).not.toBe(receiptDraftKey('Xưởng B', 'PX-9201'))
+    expect(receiptDraftKey('Xưởng A', 'PX-9201')).not.toBe(receiptDraftKey('Xưởng A', 'PX-3308'))
+    expect(receiptDraftKey('', 'PX-9201', 'https://a.jpg')).not.toBe(receiptDraftKey('', 'PX-9201', 'https://b.jpg'))
+    expect(receiptDraftKey('', '', 'https://a.jpg')).toBe('photo:https://a.jpg')
+  })
+
+  it('ảnh đã dùng cho phiếu khác thì chưa lưu được', () => {
+    expect(
+      receiptProblems(
+        { ...EMPTY_RECEIPT_EVIDENCE, photoUrls: ['https://a.jpg'], ocrError: 'trùng', ocrErrorCode: 'WH_RECEIPT_PHOTO_REUSED' },
+        header,
+        [line({})],
+        staff,
+      ),
+    ).toContain('ảnh phiếu chưa dùng cho lần nhập khác')
   })
 
   it('đếm phần BE chuyển sang ô dự trữ', () => {
