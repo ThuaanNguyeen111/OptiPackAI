@@ -22,9 +22,33 @@ export const MOCK_PORT = Number(process.env.AURELLE_MOCK_PORT ?? (isAurelle ? '4
  */
 export const MOCK_DEVELOPER_URL: string | null =
   process.env.MOCK_DEVELOPER_URL?.trim() || (isAurelle ? 'http://localhost:3001/developer' : null);
-/** Tên shop hiện trên console tĩnh (k8s đặt STOREFRONT_NAME, vd "Chợ Phiên"). */
-export const MOCK_STORE_NAME = process.env.STOREFRONT_NAME?.trim() || (isAurelle ? 'Aurelle' : MOCK_STORE_CODE);
 /** Khoá mặc định của server: OptiPackAI kết nối bằng khoá này (Secret be), sàn luôn chấp nhận. */
 export const MOCK_DEFAULT_APP_KEY = process.env.AURELLE_MOCK_APP_KEY ?? '500123';
 /** Mỗi shop một file app key riêng, chạy hai mock trên một máy không lẫn khoá. */
 export const MOCK_APPS_DIR = isAurelle ? '.aurelle-local' : `.${MOCK_STORE_CODE}-local`;
+
+/**
+ * 11/12/2026 — tên + địa chỉ website của shop mock này, dùng cho email gửi khách (giao thiếu, chờ bổ sung).
+ * Trước đây mọi mock đọc chung STOREFRONT_NAME / STOREFRONT_URL nên khách Chợ Phiên nhận email ghi
+ * AURELLE và link sang web AURELLE. Nay: <MÃ>_STOREFRONT_NAME / <MÃ>_STOREFRONT_URL (VD CHOPHIEN_…),
+ * AURELLE vẫn đọc STOREFRONT_NAME / STOREFRONT_URL như cũ.
+ */
+const DEFAULT_STORE_NAMES: Record<string, string> = { aurelle: 'AURELLE', chophien: 'Chợ Phiên' };
+const blank = (value: string | undefined): string | undefined => (value?.trim() ? value.trim() : undefined);
+/**
+ * Biến chung STOREFRONT_NAME / STOREFRONT_URL: pod riêng trên k8s (chophien.yaml đặt "Chợ Phiên") thì dùng được;
+ * chạy máy cá nhân chung 1 file .env (STOREFRONT_NAME=AURELLE) thì bỏ qua cho shop khác AURELLE, tránh lẫn tên + link.
+ */
+const genericName = blank(process.env.STOREFRONT_NAME);
+const useGeneric = isAurelle || (genericName !== undefined && genericName.toLowerCase() !== 'aurelle');
+/** Tên shop: hiện trên console tĩnh và email gửi khách. */
+export const MOCK_STORE_NAME =
+  env('STOREFRONT_NAME') ??
+  (useGeneric ? genericName : undefined) ??
+  DEFAULT_STORE_NAMES[MOCK_STORE_CODE] ??
+  MOCK_STORE_CODE.toUpperCase();
+export const MOCK_STORE_URL = (
+  env('STOREFRONT_URL') ??
+  (useGeneric ? blank(process.env.STOREFRONT_URL) : undefined) ??
+  `http://localhost:${isAurelle ? '3001' : '3002'}`
+).replace(/\/+$/, '');

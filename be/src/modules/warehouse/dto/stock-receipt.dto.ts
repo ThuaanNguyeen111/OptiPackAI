@@ -99,6 +99,16 @@ export class StockReceiptLineDto {
   @IsOptional()
   @IsBoolean()
   confirm_other_bin?: boolean;
+
+  @ApiPropertyOptional({
+    description:
+      '11/12/2026 — HÀNG MỀM: ô lấy hàng sắp đầy thì giữ phần dư trong ô tới sức chứa + 30% (VD ô 20 → tối đa 26), phần còn lại vẫn vào khu lưu trữ. ' +
+      'Không gửi / false = đổ đầy ô đúng sức chứa, phần dư vào khu lưu trữ. Giày, dép, túi (danh mục không cho vượt) bỏ qua cờ này.',
+    example: true,
+  })
+  @IsOptional()
+  @IsBoolean()
+  keep_extra_in_bin?: boolean;
 }
 
 export class CreateStockReceiptDto {

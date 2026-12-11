@@ -3192,7 +3192,7 @@ export class WarehouseService {
 
     // 1. Tìm dòng tồn cho từng dòng phiếu; gộp các dòng trùng.
     // 06/12/2026 — dòng `assign_if_missing`: SKU chưa gán vào ô → dòng tồn MỚI, tạo trong transaction.
-    const perAssignment = new Map<string, { doc: SkuBinAssignmentDocument | NewReceiptAssignment; quantity: number; isNew: boolean }>();
+    const perAssignment = new Map<string, { doc: SkuBinAssignmentDocument | NewReceiptAssignment; quantity: number; isNew: boolean; keepExtra?: boolean }>();
     const pendingNew = new Map<string, NewReceiptAssignment>();
     const labels: string[] = [];
     for (const [index, line] of dto.lines.entries()) {
@@ -3202,6 +3202,8 @@ export class WarehouseService {
       const key = doc._id.toString();
       const cur = perAssignment.get(key) ?? { doc, quantity: 0, isNew: resolved.isNew };
       cur.quantity += line.quantity;
+      // 11/12/2026 — dòng tích "giữ phần dư ở ô (+30%)": áp cho cả dòng tồn (2 dòng phiếu cùng ô thì chỉ cần 1 dòng tích).
+      if (line.keep_extra_in_bin === true) cur.keepExtra = true;
       perAssignment.set(key, cur);
     }
 
@@ -3285,7 +3287,9 @@ export class WarehouseService {
         }
         continue;
       }
-      if (await this.assertBinCapacity(bin, perBin.get(key) ?? 0, dto.force === true, mastersPerBin.get(key) ?? [])) {
+      // 11/12/2026 — ô có dòng tích "giữ phần dư ở ô" (hàng mềm) = cho xếp vượt tới +30% như force, chỉ ô đó.
+      const keepExtraInBin = [...perAssignment.values()].some((e) => e.keepExtra === true && e.doc.bin_location_id.toString() === key);
+      if (await this.assertBinCapacity(bin, perBin.get(key) ?? 0, dto.force === true || keepExtraInBin, mastersPerBin.get(key) ?? [])) {
         overCapacityBins.push(bin.bin_code);
       }
     }
@@ -3406,7 +3410,7 @@ export class WarehouseService {
    */
   private async splitOverflowToReserve(
     warehouseId: Types.ObjectId,
-    perAssignment: Map<string, { doc: SkuBinAssignmentDocument | NewReceiptAssignment; quantity: number; isNew: boolean }>,
+    perAssignment: Map<string, { doc: SkuBinAssignmentDocument | NewReceiptAssignment; quantity: number; isNew: boolean; keepExtra?: boolean }>,
   ): Promise<void> {
     const reserve = await this.reserveBinIds(warehouseId);
     const binRows = await this.binModel
@@ -3420,7 +3424,12 @@ export class WarehouseService {
       if (bin?.is_system === true) continue;
       if (!bin || typeof bin.capacity !== 'number') continue; // thiếu sức chứa → báo rõ ở bước kiểm sức chứa
       const current = await this.countStockUnits({ bin_location_id: bin._id });
-      const space = Math.max(0, bin.capacity - current);
+      // 11/12/2026 — nhân viên tích "giữ phần dư ở ô": hàng mềm nhét tới sức chứa + 30%, phần còn lại mới sang khu lưu trữ.
+      // Giày / dép / túi bỏ qua cờ (không xếp vượt được) → vẫn đổ đầy đúng sức chứa.
+      const keepExtra = entry.keepExtra === true && (await this.allowsOverCapacity([doc.master_sku]));
+      if (!keepExtra) entry.keepExtra = false;
+      const limit = keepExtra ? this.maxWithForce(bin.capacity) : bin.capacity;
+      const space = Math.max(0, limit - current);
       if (entry.quantity <= space) continue;
       const overflow = entry.quantity - space;
       // 10/12/2026 — bỏ điều kiện "ô lấy hàng phải có ngưỡng" (WH_RESERVE_NEEDS_PICK_LEVELS): ngưỡng giờ cố định PICK_REFILL_BELOW.
@@ -3441,7 +3450,7 @@ export class WarehouseService {
     warehouseId: Types.ObjectId,
     reserve: Set<string>,
     doc: SkuBinAssignmentDocument | NewReceiptAssignment,
-    perAssignment: Map<string, { doc: SkuBinAssignmentDocument | NewReceiptAssignment; quantity: number; isNew: boolean }>,
+    perAssignment: Map<string, { doc: SkuBinAssignmentDocument | NewReceiptAssignment; quantity: number; isNew: boolean; keepExtra?: boolean }>,
   ): Promise<{ doc: SkuBinAssignmentDocument | NewReceiptAssignment; isNew: boolean }> {
     const master = doc.master_sku ?? null;
     for (const v of perAssignment.values()) {

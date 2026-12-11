@@ -23,6 +23,17 @@ export interface ShortShippedMailInput {
   orderUrl: string;
   /** 27/11/2026 — có = shop chờ khách đồng ý / hủy tới mốc này rồi mới đóng gói. */
   confirmDeadline?: Date | null;
+  /** 11/12/2026 — tên shop in đầu email (AURELLE, Chợ Phiên…). Bỏ trống = STOREFRONT_NAME / AURELLE. */
+  storeName?: string;
+}
+
+/** 11/12/2026 — tên shop đã escape cho đầu email. */
+function storeTitle(storeName: string | undefined): string {
+  const filled = (value: string | undefined): string | undefined => {
+    const trimmed = value?.trim() ?? '';
+    return trimmed.length > 0 ? trimmed : undefined;
+  };
+  return escapeHtml(filled(storeName) ?? filled(process.env.STOREFRONT_NAME) ?? 'AURELLE');
 }
 
 /** 27/11/2026 — giờ Việt Nam dạng "14:30 ngày 27/11". */
@@ -93,7 +104,7 @@ export function buildShortShippedEmail(input: ShortShippedMailInput): { subject:
   const html = `<!doctype html>
 <html lang="vi"><body style="margin:0;background:#fff;font-family:Arial,Helvetica,sans-serif;color:#222">
 <div style="max-width:560px;margin:0 auto;padding:24px 16px">
-  <p style="font-size:18px;letter-spacing:2px;margin:0 0 24px"><strong>${process.env.STOREFRONT_NAME ?? 'AURELLE'}</strong></p>
+  <p style="font-size:18px;letter-spacing:2px;margin:0 0 24px"><strong>${storeTitle(input.storeName)}</strong></p>
   <p style="margin:0 0 12px">Chào ${escapeHtml(input.customerName)},</p>
   <p style="margin:0 0 16px">${intro}</p>
   <table style="width:100%;border-collapse:collapse;font-size:14px">
@@ -114,6 +125,8 @@ export interface BackorderMailInput {
   orderNumber: string;
   lines: { productName: string; variant: string; missing: number }[];
   orderUrl: string;
+  /** 11/12/2026 — như ShortShippedMailInput.storeName. */
+  storeName?: string;
 }
 
 /** 27/11/2026 — kho lấy lại mà tồn không đủ: báo khách đơn đang chờ bổ sung hàng, có thể hủy miễn phí. */
@@ -131,7 +144,7 @@ export function buildBackorderEmail(input: BackorderMailInput): { subject: strin
   const html = `<!doctype html>
 <html lang="vi"><body style="margin:0;background:#fff;font-family:Arial,Helvetica,sans-serif;color:#222">
 <div style="max-width:560px;margin:0 auto;padding:24px 16px">
-  <p style="font-size:18px;letter-spacing:2px;margin:0 0 24px"><strong>${process.env.STOREFRONT_NAME ?? 'AURELLE'}</strong></p>
+  <p style="font-size:18px;letter-spacing:2px;margin:0 0 24px"><strong>${storeTitle(input.storeName)}</strong></p>
   <p style="margin:0 0 12px">Chào ${escapeHtml(input.customerName)},</p>
   <p style="margin:0 0 16px">Một số sản phẩm trong đơn <strong>${order}</strong> hiện tạm hết hàng. Shop đang bổ sung và sẽ giao ngay khi có đủ hàng.</p>
   <table style="width:100%;border-collapse:collapse;font-size:14px;margin-bottom:16px">${rows}</table>
