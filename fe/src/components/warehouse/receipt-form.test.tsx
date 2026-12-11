@@ -6,10 +6,14 @@ import {
   buildReceiptInput,
   displaySku,
   documentNoDiffers,
+  extraDocumentCount,
   isBackdated,
   lineSku,
   movedToReserve,
+  ocrDateToLocal,
+  primaryDocumentNo,
   receiptProblems,
+  seedLinesFromScan,
   type ReceiptHeader,
   type ReceiptLine,
 } from './receipt-form'
@@ -136,6 +140,58 @@ describe('phiếu nhập nhiều dòng', () => {
     expect(displaySku(tiki)).toBe('DAM-004-DEN-M')
     expect(lineSku({ ...lazada, masterSku: null })).not.toBe(lineSku({ ...tiki, masterSku: null }))
     expect(displaySku({ ...lazada, masterSku: null })).toBe('DAM-L')
+  })
+
+  it('điền dòng nhập từ ảnh phiếu khi mã kho khớp mã in hoặc tên hàng', () => {
+    const scan = {
+      scanId: 'sc',
+      model: '',
+      supplier: 'Xưởng may Bình Tân',
+      documentDate: '2026-12-01',
+      documentNo: 'PX-9201',
+      lines: [
+        { index: 0, text: 'Áo thun trắng M', code: 'ATHUN-021-TRANG-M', quantity: 37, unit: 'cái' },
+        { index: 1, text: 'QJEAN-007-DEN-32 Quần jean', code: null, quantity: 20, unit: 'cái' },
+        { index: 2, text: 'Hàng lạ', code: 'KHONG-CO', quantity: 3, unit: 'cái' },
+      ],
+    }
+    const bins = [
+      {
+        id: 'a1',
+        platform: 'lazada',
+        shopId: 's',
+        sellerSku: 'ATHUN-021-TRANG-M',
+        binLocationId: 'b1',
+        binLabel: 'KA-1',
+        quantityOnHand: 2,
+        capacity: 20,
+      },
+      {
+        id: 'a2',
+        platform: 'lazada',
+        shopId: 's',
+        sellerSku: 'QJEAN-007-DEN-32',
+        binLocationId: 'b2',
+        binLabel: 'KA-2',
+        quantityOnHand: 0,
+        capacity: 40,
+      },
+    ]
+    const seeded = seedLinesFromScan(scan, bins)
+    expect(seeded.lines).toHaveLength(2)
+    expect(seeded.lines[0]).toMatchObject({ sellerSku: 'ATHUN-021-TRANG-M', quantity: 37, slipIndex: 0, binCode: 'KA-1' })
+    expect(seeded.lines[1]).toMatchObject({ sellerSku: 'QJEAN-007-DEN-32', quantity: 20, slipIndex: 1 })
+    expect(seeded.unmatched.map((l) => l.code)).toEqual(['KHONG-CO'])
+    expect(ocrDateToLocal('2026-12-01', true)).toBe('2026-12-01T08:00')
+    expect(ocrDateToLocal('01/12/2026', true)).toBe('2026-12-01T08:00')
+    expect(ocrDateToLocal('2020-01-01', false)).toBe('')
+  })
+
+  it('ảnh nhiều tờ thì lấy số phiếu đầu, các số còn lại không đưa vào ô', () => {
+    expect(primaryDocumentNo('PX-9101, PX-9201, PX-9202')).toBe('PX-9101')
+    expect(extraDocumentCount('PX-9101, PX-9201, PX-9202')).toBe(3)
+    expect(primaryDocumentNo('PX-9201')).toBe('PX-9201')
+    expect(extraDocumentCount('PX-9201')).toBe(1)
   })
 
   it('đếm phần BE chuyển sang ô dự trữ', () => {

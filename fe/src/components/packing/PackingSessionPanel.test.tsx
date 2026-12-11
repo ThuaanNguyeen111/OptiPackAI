@@ -164,7 +164,7 @@ describe('PackingSessionPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Niêm phong kiện 1' }))
     expect(screen.getByRole('alert').textContent).toContain('Chưa có ảnh chứng minh đã đóng gói')
     expect(screen.queryByRole('button', { name: 'Niêm phong không ảnh' })).toBeNull()
-    expect(document.activeElement?.textContent).toContain('Chọn ảnh')
+    expect(document.activeElement?.textContent).toContain('Chụp bằng điện thoại') // AOFP-526 — máy tính: nút điện thoại đứng đầu
     expect(api.sealParcel).not.toHaveBeenCalled()
   })
 

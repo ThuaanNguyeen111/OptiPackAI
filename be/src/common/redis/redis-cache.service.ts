@@ -82,6 +82,11 @@ export class RedisCacheService implements OnModuleDestroy {
     return typeof value === 'string' ? value : null;
   }
 
+  /** AOFP-527 — đặt giá trị nếu khoá chưa có (SET NX EX); true nếu lần này đặt được. */
+  async setTempIfAbsent(key: string, value: string, ttlSeconds: number): Promise<boolean> {
+    return (await this.client.set(key, value, 'EX', ttlSeconds, 'NX')) === 'OK';
+  }
+
   /** Đặt khoá nếu chưa có (SET NX EX) — true nếu lần này giành được, false nếu đã có người dùng. */
   async claimOnce(key: string, ttlSeconds: number): Promise<boolean> {
     return (await this.client.set(key, '1', 'EX', ttlSeconds, 'NX')) === 'OK';

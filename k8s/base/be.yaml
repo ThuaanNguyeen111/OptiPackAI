@@ -27,6 +27,11 @@ spec:
             - name: fcm
               mountPath: /etc/fcm
               readOnly: true
+          # Khi deploy, ingress cần vài giây mới gỡ pod cũ khỏi endpoints; nếu Nest đóng
+          # cổng ngay thì request rơi vào 502 không có CORS → FE báo "không kết nối được".
+          lifecycle:
+            preStop:
+              sleep: { seconds: 10 }
           readinessProbe:
             httpGet: { path: /, port: 3000 }
             initialDelaySeconds: 10

@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { ProofPhotosController } from './proof-photos.controller';
+import { PhotoHandoffController } from './photo-handoff.controller';
+import { PhotoHandoffService } from './photo-handoff.service';
 import { ProofPhotosService } from './proof-photos.service';
 import { ReceiptPhotoCleanupScheduler } from './receipt-photo-cleanup.scheduler';
 import { ReceiptPhoto, ReceiptPhotoSchema } from './schemas/receipt-photo.schema';
@@ -14,8 +16,8 @@ import { ProofPhotoUpload, ProofPhotoUploadSchema } from './schemas/proof-photo-
       { name: ProofPhotoUpload.name, schema: ProofPhotoUploadSchema }, // 06/12/2026 — dọn ảnh minh chứng rác
     ]),
   ],
-  controllers: [ProofPhotosController],
-  providers: [ProofPhotosService, ReceiptPhotoCleanupScheduler],
+  controllers: [ProofPhotosController, PhotoHandoffController],
+  providers: [ProofPhotosService, PhotoHandoffService, ReceiptPhotoCleanupScheduler],
   exports: [ProofPhotosService],
 })
 export class ProofPhotosModule {}
