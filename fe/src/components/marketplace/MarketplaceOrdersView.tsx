@@ -12,7 +12,7 @@ import {
   X,
 } from 'lucide-react'
 import { MarketplaceConsolidationBadge } from './MarketplaceConsolidationBadge'
-import { MarketplaceOrderStatusBadge } from './MarketplaceOrderStatusBadge'
+import { OrderProgressStatusBadge } from '../orders/OrderProgressStatusBadge'
 import { IncidentChip } from '../incidents/IncidentWarning'
 import type { OpenIncident } from '../../api/order-groups.api'
 import { OrderDetailDrawer } from '../orders/OrderDetailDrawer'
@@ -810,9 +810,6 @@ export function MarketplaceOrdersView({
                       multiPlatformGroup && meta?.members
                         ? meta.members
                         : [order]
-                    const platformCount = new Set(
-                      members.map((m) => m.platform.toLowerCase()),
-                    ).size
                     const itemCount = members.reduce(
                       (sum, m) => sum + m.itemCount,
                       0,
@@ -931,9 +928,6 @@ export function MarketplaceOrdersView({
                                   : false
                               }
                               orderCount={meta?.count ?? (grouped ? 2 : 1)}
-                              platformCount={
-                                multiPlatformGroup ? platformCount : undefined
-                              }
                               platformOrderIdsText={meta?.orderIdsText}
                               compact
                               showOrderIds={false}
@@ -949,8 +943,9 @@ export function MarketplaceOrdersView({
                             />
                           </div>
                           <div className={cn(OPS_BODY_CELL, OPS_COL.status)}>
-                            <MarketplaceOrderStatusBadge
-                              status={statusOrder.status}
+                            <OrderProgressStatusBadge
+                              marketplaceStatus={statusOrder.status}
+                              fulfillmentStatus={order.fulfillmentStatus}
                               locale={locale}
                             />
                             <IncidentChip incidents={order.consolidatedGroupId ? incidentsByGroup?.get(order.consolidatedGroupId) : undefined} vi={vi} />
@@ -1072,8 +1067,8 @@ export function MarketplaceOrdersView({
                               <p className="font-semibold text-ink">
                                 {displayOrderNumber(order)}
                               </p>
-                              <p className="font-mono text-xs text-ink-tertiary">
-                                {platformName(order.platform)} · {order.shopId}
+                              <p className="text-xs text-ink-tertiary">
+                                {platformName(order.platform)}
                               </p>
                         </TableCell>
                           <TableCell>
@@ -1118,8 +1113,9 @@ export function MarketplaceOrdersView({
                         </TableCell>
                           <TableCell>
                             <div className="flex">
-                          <MarketplaceOrderStatusBadge
-                            status={order.status}
+                          <OrderProgressStatusBadge
+                            marketplaceStatus={order.status}
+                            fulfillmentStatus={order.fulfillmentStatus}
                             locale={locale}
                           />
                             </div>

@@ -212,6 +212,7 @@ function mapAssignment(raw: unknown): SkuBinAssignmentRecord | null {
     quantityOnHand: pickNumber(row.quantityOnHand, row.quantity_on_hand),
     masterSku: pickString(row.masterSku, row.master_sku) || null,
     binCode: pickString(row.binCode, row.bin_code) || undefined,
+    productName: pickString(row.productName, row.product_name) || null,
     minQuantity: typeof row.minQuantity === 'number' ? row.minQuantity : null,
   }
 }

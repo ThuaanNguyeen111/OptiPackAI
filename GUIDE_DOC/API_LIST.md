@@ -154,7 +154,7 @@ Body: `{ message_id, seller_id, message_type, timestamp, data: { trade_order_id,
 | `before` | ISO date | Cursor theo `created_at` |
 | `limit` | integer | Mặc định 20, min 1, max 100 |
 
-List item: `id`, `platform`, `shopId`, `platformOrderId`, `platformOrderNumber?`, `status`, `recipientName`, `recipientCity`, `isConsolidated`, `consolidatedGroupId`, `totalAmount`, `paymentMethod`, `codAmountVnd`, `currency`, `itemCount`, `createdAt`. 🆕 19/11 (AOFP-319): `paymentMethod` = cách trả tiền sàn gửi (VD `"COD"`, null = sàn không gửi), `codAmountVnd` = tiền phải thu khi giao (đơn COD = `totalAmount`, trả trước = 0; có cả ở `GET /orders/:id`).
+List item: `id`, `platform`, `shopId`, `platformOrderId`, `platformOrderNumber?`, `status`, `recipientName`, `recipientCity`, `isConsolidated`, `consolidatedGroupId`, `fulfillmentStatus`, `totalAmount`, `paymentMethod`, `codAmountVnd`, `currency`, `itemCount`, `createdAt`. 🆕 19/11 (AOFP-319): `paymentMethod` = cách trả tiền sàn gửi (VD `"COD"`, null = sàn không gửi), `codAmountVnd` = tiền phải thu khi giao (đơn COD = `totalAmount`, trả trước = 0; có cả ở `GET /orders/:id`). 🔄 11/12: `fulfillmentStatus` = bước xử lý nội bộ của nhóm (`awaiting_packaging` … `delivered`, null nếu chưa có nhóm) — FE hiện nhãn trùng Tiến trình xử lý, không kẹt `pending` sàn.
 
 Detail bổ sung địa chỉ nhận đầy đủ, `recipientProvince`, `recipientDistrict`, `recipientWard` (`string | null`) và `items[]`. Items được aggregate theo `sku + variation + status`, có quantity, unit price, line total và `platformOrderItemIds`.
 

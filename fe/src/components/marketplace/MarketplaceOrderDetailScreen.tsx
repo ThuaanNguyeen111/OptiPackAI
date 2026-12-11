@@ -6,6 +6,7 @@ import { AlertTriangle, ArrowLeft, Layers } from 'lucide-react'
 import { MarketplaceConsolidationBadge } from './MarketplaceConsolidationBadge'
 import { MarketplaceFulfillmentBlock } from './MarketplaceFulfillmentBlock'
 import { MarketplaceOrderStatusBadge } from './MarketplaceOrderStatusBadge'
+import { OrderProgressStatusBadge } from '../orders/OrderProgressStatusBadge'
 import { PortalTopBar } from '../portal/PortalTopBar'
 import { usePortal } from '../../context/use-portal'
 import { listNotifications } from '../../api/notifications.api'
@@ -330,8 +331,9 @@ export function MarketplaceOrderDetailScreen({
                     title={displayOrderNumber(order)}
                     titleExtra={
                       <>
-                    <MarketplaceOrderStatusBadge
-                      status={order.status}
+                    <OrderProgressStatusBadge
+                      marketplaceStatus={order.status}
+                      fulfillmentStatus={order.fulfillmentStatus}
                       locale={locale}
                     />
                     <MarketplaceConsolidationBadge
@@ -608,8 +610,9 @@ export function MarketplaceOrderDetailScreen({
                                   </p>
                                 </Link>
                                 <div className="flex flex-wrap items-center gap-2">
-                                  <MarketplaceOrderStatusBadge
-                                    status={sibling.status}
+                                  <OrderProgressStatusBadge
+                                    marketplaceStatus={sibling.status}
+                                    fulfillmentStatus={sibling.fulfillmentStatus ?? order.fulfillmentStatus}
                                     locale={locale}
                                   />
                                   <span className="font-mono text-xs text-ink-muted">

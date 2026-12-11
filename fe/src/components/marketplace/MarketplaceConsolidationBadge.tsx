@@ -5,8 +5,6 @@ import { Button } from '../ui/Button'
 type MarketplaceConsolidationBadgeProps = {
   grouped?: boolean
   orderCount?: number
-  /** Số nền tảng khác nhau — dùng cho nhãn "Gộp 2 sàn" */
-  platformCount?: number
   multiPlatform?: boolean
   /** Chỉ dùng cho tooltip — không hiện dòng chữ phụ trên list (tránh rối UI) */
   platformOrderIdsText?: string
@@ -20,7 +18,6 @@ type MarketplaceConsolidationBadgeProps = {
 export function MarketplaceConsolidationBadge({
   grouped = false,
   orderCount,
-  platformCount,
   multiPlatform,
   platformOrderIdsText,
   compact = true,
@@ -40,7 +37,6 @@ export function MarketplaceConsolidationBadge({
       count,
       locale,
       compact,
-      platformCount,
     )
     label = resolved.label
     tone = resolved.tone

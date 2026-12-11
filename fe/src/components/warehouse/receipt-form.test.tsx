@@ -20,6 +20,7 @@ import {
   receiptDraftLabel,
   receiptProblems,
   seedLinesFromScan,
+  unmatchedWarehouseNotice,
   type ReceiptHeader,
   type ReceiptLine,
 } from './receipt-form'
@@ -188,9 +189,196 @@ describe('phiếu nhập nhiều dòng', () => {
     expect(seeded.lines[0]).toMatchObject({ sellerSku: 'ATHUN-021-TRANG-M', quantity: 37, slipIndex: 0, binCode: 'KA-1' })
     expect(seeded.lines[1]).toMatchObject({ sellerSku: 'QJEAN-007-DEN-32', quantity: 20, slipIndex: 1 })
     expect(seeded.unmatched.map((l) => l.code)).toEqual(['KHONG-CO'])
+    expect(unmatchedWarehouseNotice(1, true)).toBe(
+      '1 dòng không có mã SKU cũng không khớp tên sản phẩm trong kho.',
+    )
+    expect(unmatchedWarehouseNotice(0, true)).toBeNull()
     expect(ocrDateToLocal('2026-12-01', true)).toBe('2026-12-01T08:00')
     expect(ocrDateToLocal('01/12/2026', true)).toBe('2026-12-01T08:00')
     expect(ocrDateToLocal('2020-01-01', false)).toBe('')
+  })
+
+  it('không in mã SKU thì nhận diện từ tên hàng khi khớp đúng một mã đã gán ô', () => {
+    const bin = (id: string, sellerSku: string) => ({
+      id,
+      platform: 'lazada',
+      shopId: 's',
+      sellerSku,
+      binLocationId: `b-${id}`,
+      binLabel: `KA-${id}`,
+      quantityOnHand: 0,
+      capacity: 40,
+    })
+    const scan = {
+      scanId: 'sc',
+      model: '',
+      supplier: 'Xưởng may Bình Tân',
+      documentDate: null,
+      documentNo: 'PX-9202',
+      lines: [
+        { index: 0, text: 'Quần dài đen size L', code: null, quantity: 10, unit: 'cái' },
+        { index: 1, text: 'Váy đen size S', code: null, quantity: 6, unit: 'cái' },
+      ],
+    }
+    const seeded = seedLinesFromScan(scan, [
+      bin('1', 'QUANDAI-006-TRANG-L'),
+      bin('2', 'QUANDAI-006-DEN-L'),
+      bin('3', 'SHORT-007-BE-L'),
+      bin('4', 'VAY-005-DEN-S'),
+      bin('5', 'DAM-004-DEN-S'),
+    ])
+    expect(seeded.unmatched).toEqual([])
+    expect(seeded.lines).toMatchObject([
+      { sellerSku: 'QUANDAI-006-DEN-L', quantity: 10, slipIndex: 0 },
+      { sellerSku: 'VAY-005-DEN-S', quantity: 6, slipIndex: 1 },
+    ])
+  })
+
+  it('váy không in mã khớp DAM nếu kho chỉ có đầm cùng màu size', () => {
+    const scan = {
+      scanId: 'sc',
+      model: '',
+      supplier: null,
+      documentDate: null,
+      documentNo: 'PX-9202',
+      lines: [{ index: 0, text: 'Váy đen size S', code: null, quantity: 6, unit: null }],
+    }
+    const seeded = seedLinesFromScan(scan, [
+      {
+        id: 'd1',
+        platform: 'lazada',
+        shopId: 's',
+        sellerSku: 'DAM-004-DEN-S',
+        binLocationId: 'b1',
+        binLabel: 'KA-1',
+        quantityOnHand: 0,
+        capacity: 20,
+      },
+    ])
+    expect(seeded.lines).toMatchObject([{ sellerSku: 'DAM-004-DEN-S', quantity: 6, slipIndex: 0 }])
+    expect(seeded.unmatched).toEqual([])
+  })
+
+  it('có mã SKU thì khớp dù phiếu không ghi tên', () => {
+    const seeded = seedLinesFromScan(
+      {
+        scanId: 'sc',
+        model: '',
+        supplier: null,
+        documentDate: null,
+        documentNo: 'PX-1',
+        lines: [{ index: 0, text: '', code: 'ATHUN-021-TRANG-M', quantity: 37, unit: null }],
+      },
+      [
+        {
+          id: 'a1',
+          platform: 'lazada',
+          shopId: 's',
+          sellerSku: 'ATHUN-021-TRANG-M',
+          binLocationId: 'b1',
+          binLabel: 'KA-1',
+          quantityOnHand: 0,
+          capacity: 20,
+        },
+      ],
+    )
+    expect(seeded.lines).toMatchObject([{ sellerSku: 'ATHUN-021-TRANG-M', quantity: 37, slipIndex: 0 }])
+    expect(seeded.unmatched).toEqual([])
+  })
+
+  it('kho có tên sản phẩm thì khớp dù phiếu không in mã SKU', () => {
+    const seeded = seedLinesFromScan(
+      {
+        scanId: 'sc',
+        model: '',
+        supplier: null,
+        documentDate: null,
+        documentNo: 'PX-9202',
+        lines: [{ index: 0, text: 'Quần dài đen size L', code: null, quantity: 10, unit: null }],
+      },
+      [
+        {
+          id: 'q1',
+          platform: 'lazada',
+          shopId: 's',
+          sellerSku: 'SKU-NOI-BO-01',
+          productName: 'Quần dài đen size L',
+          binLocationId: 'b1',
+          binLabel: 'KA-1',
+          quantityOnHand: 0,
+          capacity: 40,
+        },
+      ],
+    )
+    expect(seeded.lines).toMatchObject([{ sellerSku: 'SKU-NOI-BO-01', quantity: 10, slipIndex: 0 }])
+    expect(seeded.unmatched).toEqual([])
+  })
+
+  it('mã in không có trong kho nhưng tên hàng khớp thì vẫn điền', () => {
+    const seeded = seedLinesFromScan(
+      {
+        scanId: 'sc',
+        model: '',
+        supplier: null,
+        documentDate: null,
+        documentNo: 'PX-1',
+        lines: [{ index: 0, text: 'Quần dài đen size L', code: 'KHONG-CO', quantity: 10, unit: null }],
+      },
+      [
+        {
+          id: '1',
+          platform: 'lazada',
+          shopId: 's',
+          sellerSku: 'QUANDAI-006-DEN-L',
+          binLocationId: 'b1',
+          binLabel: 'KA-1',
+          quantityOnHand: 0,
+          capacity: 40,
+        },
+      ],
+    )
+    expect(seeded.lines).toMatchObject([{ sellerSku: 'QUANDAI-006-DEN-L', quantity: 10 }])
+    expect(seeded.unmatched).toEqual([])
+  })
+
+  it('không có mã SKU cũng không khớp tên thì cảnh báo', () => {
+    const bin = (id: string, sellerSku: string) => ({
+      id,
+      platform: 'lazada',
+      shopId: 's',
+      sellerSku,
+      binLocationId: `b-${id}`,
+      binLabel: `KA-${id}`,
+      quantityOnHand: 0,
+      capacity: 40,
+    })
+    const vague = seedLinesFromScan(
+      {
+        scanId: 'sc',
+        model: '',
+        supplier: null,
+        documentDate: null,
+        documentNo: 'PX-1',
+        lines: [{ index: 0, text: 'Quần dài đen', code: null, quantity: 10, unit: null }],
+      },
+      [bin('1', 'QUANDAI-006-DEN-L'), bin('2', 'QUANDAI-006-DEN-M')],
+    )
+    expect(vague.lines).toEqual([])
+    expect(vague.unmatched).toHaveLength(1)
+    const blank = seedLinesFromScan(
+      {
+        scanId: 'sc',
+        model: '',
+        supplier: null,
+        documentDate: null,
+        documentNo: 'PX-1',
+        lines: [{ index: 0, text: '', code: null, quantity: 10, unit: null }],
+      },
+      [bin('1', 'QUANDAI-006-DEN-L')],
+    )
+    expect(blank.lines).toEqual([])
+    expect(blank.unmatched).toHaveLength(1)
+    expect(unmatchedWarehouseNotice(1, true)).toContain('không có mã SKU cũng không khớp tên')
   })
 
   it('lỗi khu lưu trữ: nêu trần 500 và chỗ còn lại', () => {

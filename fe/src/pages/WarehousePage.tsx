@@ -6,7 +6,6 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
-  Flag,
   MapPin,
   PackageX,
   Minus,
@@ -16,7 +15,6 @@ import {
   Printer,
   RefreshCw,
   Search,
-  Layers,
   UserCheck,
   Users,
   Warehouse,
@@ -30,7 +28,6 @@ import { canAccessPath } from '../lib/rbac'
 import { canClaimUnassignedPick, canReassignPicker } from '../lib/warehouse-assign-access'
 import { UserRole } from '../types/auth'
 import { pickListRowClass, pickProgressLabel } from '../lib/pick-list-display'
-import { ReportMissingDialog, type MissingCandidate } from '../components/warehouse/ReportMissingDialog'
 import { ReportDamagedDialog, type DamagedCandidate, type DamagedSubmit } from '../components/warehouse/ReportDamagedDialog'
 import { listQuarantine, listReturns } from '../api/returns.api'
 import { getOrderGroupTimeline } from '../api/history.api'
@@ -51,12 +48,10 @@ import {
   completeOrderGroupPick,
   getOrderGroupById,
   getOrderGroupPickingList,
-  listLinkedOrderGroups,
   listOrderGroups,
   listWarehouseStaffQueue,
   pickOrderGroupItem,
   reportDamagedOrderGroupItem,
-  reportMissingOrderGroupItem,
   resumeMissingOrderGroup,
   startPickingOrderGroup,
   returnOrderGroup,
@@ -65,7 +60,6 @@ import {
 } from '../api/order-groups.api'
 import {
   getWarehousePickingList,
-  getWarehousePickingListForGroups,
   listWarehouses,
   openWarehouseDocument,
   pickingListDocumentPath,
@@ -375,9 +369,6 @@ function mergeLines(
   })
 }
 
-/** Trạng thái đơn không còn phải lấy hàng (khớp NOT_PACKABLE mặc định của BE). */
-const COMBINED_PICKABLE = new Set(['awaiting_packaging', 'picking'])
-
 const INACTIVE_ORDER_STATUSES = new Set([
   'canceled',
   'failed',
@@ -482,12 +473,10 @@ function AllocationChips({
   line,
   trays,
   counts,
-  combined,
 }: {
   line: PickLine
   trays: PickTray[]
   counts: Record<string, number>
-  combined: boolean
 }) {
   const rows = line.order_allocations ?? []
   if (rows.length === 0) return null
@@ -504,7 +493,6 @@ function AllocationChips({
           counts[trayCountKey(line, row.order_id)] ?? 0,
         )
         const done = placed >= row.quantity
-        const prefix = combined && tray?.groupCode ? `${displayRef(tray.groupCode)} · ` : ''
         return (
           <span
             key={row.order_id}
@@ -515,7 +503,6 @@ function AllocationChips({
             )}
           >
             {done ? '✓ ' : ''}
-            {prefix}
             {tray?.label ?? '?'} ×{row.quantity}
           </span>
         )
@@ -586,12 +573,7 @@ function canReturn(status: string): boolean {
   return status === 'shipped' || status === 'delivered'
 }
 
-function bePickGateMessage(vi: boolean, action: 'complete' | 'missing'): string {
-  if (action === 'missing') {
-    return vi
-      ? 'Nhóm này chưa ở bước lấy hàng nên chưa báo thiếu được. Tải lại rồi thử lại.'
-      : 'This group is not in picking yet, so missing items cannot be reported. Refresh and try again.'
-  }
+function bePickGateMessage(vi: boolean): string {
   return vi
     ? 'Nhóm này chưa ở bước lấy hàng nên chưa hoàn tất được. Tải lại rồi thử lại.'
     : 'This group is not in picking yet, so it cannot be completed. Refresh and try again.'
@@ -655,9 +637,6 @@ export function WarehousePage() {
   const [nowMs, setNowMs] = useState(() => Date.now())
   useEffect(() => setVisibleInterval(() => setNowMs(Date.now()), 30_000), [])
 
-  /** Khoá dòng được chọn sẵn khi mở hộp báo thiếu; null = đang đóng. */
-  const [missingKey, setMissingKey] = useState<string | null>(null)
-  const [missingError, setMissingError] = useState<string | null>(null)
   const [damagedKey, setDamagedKey] = useState<string | null>(null)
   const [damagedError, setDamagedError] = useState<string | null>(null)
 
@@ -680,9 +659,6 @@ export function WarehousePage() {
   const pickEventIds = useRef(createPickEventIds(() => newClientEventId('pick'))).current
 
   const [activeKey, setActiveKey] = useState('')
-  const [combinedIds, setCombinedIds] = useState<string[] | null>(null)
-  const combinedIdsRef = useRef<string[] | null>(null)
-  const [combinedGroups, setCombinedGroups] = useState<OrderGroup[]>([])
   const [trayCounts, setTrayCounts] = useState<Record<string, number>>({})
   const [trayPickOpen, setTrayPickOpen] = useState(false)
   const [pendingTray, setPendingTray] = useState<{
@@ -943,16 +919,7 @@ export function WarehousePage() {
         setGroups((prev) =>
           prev.map((row) => (row.id === latest.id ? latest : row)),
         )
-        const together =
-          combinedIdsRef.current?.includes(id) && (combinedIdsRef.current?.length ?? 0) >= 2
-            ? combinedIdsRef.current
-            : null
-        if (!together) {
-          combinedIdsRef.current = null
-          setCombinedIds(null)
-          setCombinedGroups([latest])
-          setTrayCounts({})
-        }
+        setTrayCounts({})
         const progressFor = (groupId: string): PickProgress => readProgress(groupId)
         // Kho của nhóm đã tắt (không còn trong danh sách) thì giữ kho người dùng chọn;
         // BE chuyển nhóm sang kho đó ở lần quét đầu nếu lượt này chưa quét món nào.
@@ -961,38 +928,6 @@ export function WarehousePage() {
         if (homeWarehouseId && homeWarehouseId !== currentWarehouseId) {
           setWarehouseId(homeWarehouseId)
           writeStoredWarehouseId(homeWarehouseId)
-        }
-        if (together && together.length >= 2) {
-          if (!pickWarehouseId) {
-            setLines([])
-            setHasBinRoute(false)
-            setDetailError(
-              vi
-                ? 'Chọn kho trước khi lấy chung nhiều nhóm.'
-                : 'Choose a warehouse before combined picking.',
-            )
-            return
-          }
-          try {
-            const enriched = await getWarehousePickingListForGroups(pickWarehouseId, together)
-            setLines(mergeLines(enriched, progressFor, latest.id))
-            setHasBinRoute(true)
-            const extras = await Promise.all(
-              together
-                .filter((gid) => gid !== latest.id)
-                .map((gid) => getOrderGroupById(gid).catch(() => null)),
-            )
-            setCombinedGroups([
-              latest,
-              ...extras.filter((row): row is OrderGroup => row != null),
-            ])
-            return
-          } catch (err: unknown) {
-            setLines([])
-            setHasBinRoute(false)
-            setDetailError(formatApiError(err))
-            return
-          }
         }
         if (pickWarehouseId) {
           try {
@@ -1021,7 +956,7 @@ export function WarehousePage() {
         setDetailLoading(false)
       }
     },
-    [vi, warehouses],
+    [warehouses],
   )
 
   useEffect(() => {
@@ -1031,9 +966,6 @@ export function WarehousePage() {
         setLines([])
         setActiveSku('')
         setActiveKey('')
-        combinedIdsRef.current = null
-        setCombinedIds(null)
-        setCombinedGroups([])
         setTrayCounts({})
       }, 0)
       return () => window.clearTimeout(clearId)
@@ -1055,12 +987,7 @@ export function WarehousePage() {
 
   const skuKey = useMemo(() => lines.map((line) => line.key).join('|'), [lines])
 
-  const pickGroups = useMemo(() => {
-    if (combinedIds && combinedIds.length >= 2 && combinedGroups.length > 0) {
-      return combinedGroups
-    }
-    return group ? [group] : []
-  }, [combinedIds, combinedGroups, group])
+  const pickGroups = useMemo(() => (group ? [group] : []), [group])
 
   // Món hỏng chưa có món thay, theo `${nhóm}|${sku}`: tính từ lịch sử nhóm, kể từ lần "lấy xong" gần nhất.
   type DamageEvent = { sku: string; quantity: number; at: number }
@@ -1111,9 +1038,6 @@ export function WarehousePage() {
     [trays, trayCounts, lines],
   )
   const namesDiffer = pickGroups.some((row) => row.recipientNamesDiffer)
-  const linkedHint =
-    (group?.linkedGroupCount ?? 0) > 0 || Boolean(group?.manualLink)
-  const combinedMode = Boolean(combinedIds && combinedIds.length >= 2)
   const activeGroup =
     pickGroups.find((row) => row.id === activeLine?.group_id) ?? group
   const completeTargets = pickGroups.filter((row) =>
@@ -1165,27 +1089,6 @@ export function WarehousePage() {
       !busy,
   )
 
-  // BE chỉ nhận báo thiếu cho SKU còn phải lấy (AOFP-329), số thiếu ≤ số còn cần.
-  const missingCandidates: MissingCandidate[] = lines
-    .filter(
-      (line) =>
-        line.qtyPicked < line.quantity &&
-        isWarehousePickableStatus(
-          pickGroups.find((row) => row.id === line.group_id)?.fulfillmentStatus ?? '',
-        ),
-    )
-    .map((line) => ({
-      key: line.key,
-      groupId: line.group_id,
-      groupLabel: combinedMode
-        ? displayRef(pickGroups.find((row) => row.id === line.group_id)?.groupCode, '') || undefined
-        : undefined,
-      sku: line.sku,
-      binCode: isBinAssigned(line.bin_code) ? line.bin_code : null,
-      ordered: line.quantity,
-      picked: line.qtyPicked,
-    }))
-
   /** Món đã lấy đủ thì không báo hỏng; món còn phải lấy (kể cả đã quét một phần) báo được. */
   const damagedCandidates: DamagedCandidate[] = lines
     .filter((line) => {
@@ -1196,9 +1099,6 @@ export function WarehousePage() {
     .map((line) => ({
       key: line.key,
       groupId: line.group_id,
-      groupLabel: combinedMode
-        ? displayRef(pickGroups.find((row) => row.id === line.group_id)?.groupCode, '') || undefined
-        : undefined,
       sku: line.sku,
       binCode: isBinAssigned(line.bin_code) ? line.bin_code : null,
       binLocationId: line.bin_location_id,
@@ -1211,14 +1111,6 @@ export function WarehousePage() {
     if (!hit) return
     setDamagedError(null)
     setDamagedKey(hit.key)
-  }
-
-  function openMissing(preferredKey?: string) {
-    const hit =
-      missingCandidates.find((row) => row.key === preferredKey) ?? missingCandidates[0]
-    if (!hit) return
-    setMissingError(null)
-    setMissingKey(hit.key)
   }
 
   const pickedCount = lines.filter((line) => line.qtyPicked >= line.quantity).length
@@ -1412,54 +1304,6 @@ export function WarehousePage() {
     setPendingTray(null)
   }
 
-  async function startCombinedPick() {
-    if (!group) return
-    setBusy(true)
-    setActionError(null)
-    try {
-      const linked = await listLinkedOrderGroups(group.id)
-      const homeWarehouse =
-        usableWarehouseId(group.warehouseId, warehouses) || warehouseId
-      const eligible = [group, ...linked].filter((row) => {
-        if (!COMBINED_PICKABLE.has(row.fulfillmentStatus)) return false
-        if (!row.warehouseId || !homeWarehouse) return true
-        return row.warehouseId === homeWarehouse
-      })
-      const unique = [...new Map(eligible.map((row) => [row.id, row])).values()]
-      if (unique.length < 2) {
-        setActionError(
-          vi
-            ? 'Chưa có nhóm liên kết nào cùng đang lấy hàng (và cùng kho).'
-            : 'No other linked group is still picking in this warehouse.',
-        )
-        return
-      }
-      const ids = unique.map((row) => row.id)
-      combinedIdsRef.current = ids
-      setCombinedIds(ids)
-      setCombinedGroups(unique)
-      setTrayCounts({})
-      await loadDetail(group.id, warehouseId)
-      showToast(
-        vi
-          ? `Đã mở lấy chung ${unique.length} nhóm.`
-          : `Combined picking for ${unique.length} groups.`,
-      )
-    } catch (err: unknown) {
-      setActionError(formatApiError(err))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function stopCombinedPick() {
-    combinedIdsRef.current = null
-    setCombinedIds(null)
-    setCombinedGroups(group ? [group] : [])
-    setTrayCounts({})
-    if (group) await loadDetail(group.id, warehouseId)
-  }
-
   /** `phone` (AOFP-534): điện thoại quét khớp dòng → ghi luôn số còn cần, không chờ state ô quét. Trả true khi đã ghi. */
   async function handlePickItem(phone?: { line: PickLine; scan: string }): Promise<boolean> {
     const target = phone?.line ?? activeLine
@@ -1545,10 +1389,9 @@ export function WarehousePage() {
       } else if (code === 'ORD_GROUP_INSUFFICIENT_STOCK') {
         setActionError(
           vi
-            ? 'Không đủ tồn kho. Dùng «Báo thiếu hàng» để dừng đơn và báo chủ shop.'
-            : 'Insufficient stock. Use Report missing to stop this group.',
+            ? 'Không đủ tồn trên kệ để trừ. Dừng món này — khi có hàng, tải lại rồi quét tiếp.'
+            : 'Not enough stock on the bin. Stop this SKU — restock, then refresh and scan again.',
         )
-        openMissing(target.key)
       } else if (code === 'ORD_GROUP_ITEM_NOT_IN_GROUP') {
         setActionError(
           vi
@@ -1559,15 +1402,7 @@ export function WarehousePage() {
         setActionError(
           vi ? 'Nhóm đang lấy ở kho khác.' : 'This group is being picked in another warehouse.',
         )
-        if (combinedIds?.includes(target.group_id)) {
-          const nextIds = combinedIds.filter((id) => id !== target.group_id)
-          combinedIdsRef.current = nextIds.length >= 2 ? nextIds : null
-          setCombinedIds(combinedIdsRef.current)
-          setCombinedGroups((prev) =>
-            prev.filter((row) => row.id !== target.group_id),
-          )
-          if (group) await loadDetail(group.id, warehouseId)
-        } else if (group?.warehouseId) {
+        if (group?.warehouseId) {
           const home = usableWarehouseId(group.warehouseId, warehouses)
           if (home) {
             setWarehouseId(home)
@@ -1632,7 +1467,6 @@ export function WarehousePage() {
         lastId = latest.id
         setGroup((current) => (current?.id === latest.id ? latest : current))
         setGroups((prev) => prev.map((row) => (row.id === latest.id ? latest : row)))
-        setCombinedGroups((prev) => prev.map((row) => (row.id === latest.id ? latest : row)))
       }
       failedGroupId = null
       setDamagedKey(null)
@@ -1695,7 +1529,6 @@ export function WarehousePage() {
       const latest = await startPickingOrderGroup(target.id, target.version)
       setGroup((current) => (current?.id === latest.id ? latest : current))
       setGroups((prev) => prev.map((row) => (row.id === latest.id ? latest : row)))
-      setCombinedGroups((prev) => prev.map((row) => (row.id === latest.id ? latest : row)))
       showToast(vi ? 'Đã bắt đầu lấy hàng — quét ô kệ và SKU theo lộ trình.' : 'Picking started — scan bins and SKUs along the route.')
       await loadGroups()
     } catch (err: unknown) {
@@ -1714,7 +1547,6 @@ export function WarehousePage() {
       const latest = await resumeMissingOrderGroup(target.id, target.version)
       setGroup((current) => (current?.id === latest.id ? latest : current))
       setGroups((prev) => prev.map((row) => (row.id === latest.id ? latest : row)))
-      setCombinedGroups((prev) => prev.map((row) => (row.id === latest.id ? latest : row)))
       setIncidentTick((tick) => tick + 1)
       selectLine(line)
       showToast(vi ? 'Nhóm quay lại bước lấy hàng — quét lấy bổ sung phần còn thiếu (trừ thêm tồn kho).' : 'Back to picking — scan the missing part (stock is deducted again).')
@@ -1722,55 +1554,6 @@ export function WarehousePage() {
     } catch (err: unknown) {
       if (getApiErrorCode(err) === 'ORD_GROUP_STATE_CONFLICT') await refreshGroupAfterWrite(target.id)
       setActionError(formatApiError(err))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function handleReportMissing(
-    candidate: MissingCandidate,
-    quantity: number,
-    note: string,
-  ) {
-    if (!warehouseId) return
-    const target = pickGroups.find((row) => row.id === candidate.groupId) ?? group
-    if (!target) return
-    setBusy(true)
-    setActionError(null)
-    setMissingError(null)
-    try {
-      const latest = await reportMissingOrderGroupItem(target.id, {
-        sku: candidate.sku,
-        missing_quantity: quantity,
-        warehouse_id: warehouseId,
-        note: note.trim() || undefined,
-        expected_version: target.version,
-      })
-      setGroup((current) => (current?.id === latest.id ? latest : current))
-      setGroups((prev) => prev.map((row) => (row.id === latest.id ? latest : row)))
-      setCombinedGroups((prev) =>
-        prev.map((row) => (row.id === latest.id ? latest : row)),
-      )
-      setMissingKey(null)
-      setIncidentTick((tick) => tick + 1)
-      showToast(
-        vi
-          ? 'Đã báo thiếu hàng. Admin được thông báo. Khi có hàng, bấm "Xử lý" ở dòng đó để lấy bổ sung.'
-          : 'Missing item reported. Group paused for packaging review.',
-      )
-      navigate(`/app/warehouse?groupId=${latest.id}`)
-      await loadGroups()
-    } catch (err: unknown) {
-      if (getApiErrorCode(err) === 'ORD_GROUP_STATE_CONFLICT') {
-        await refreshGroupAfterWrite(target.id)
-      }
-      if (getApiErrorCode(err) === 'ORD_GROUP_INVALID_TRANSITION') {
-        setMissingKey(null)
-        setActionError(bePickGateMessage(vi, 'missing'))
-      } else {
-        // Hiện ngay trong hộp thoại — thông báo ở trang nằm sau lớp phủ.
-        setMissingError(formatApiError(err))
-      }
     } finally {
       setBusy(false)
     }
@@ -1789,9 +1572,6 @@ export function WarehousePage() {
         last = done
         clearProgress(target.id)
         setGroups((prev) => prev.map((row) => (row.id === done.id ? done : row)))
-        setCombinedGroups((prev) =>
-          prev.map((row) => (row.id === done.id ? done : row)),
-        )
         if (group?.id === last.id) setGroup(last)
       }
       setCompleteOpen(false)
@@ -1813,7 +1593,7 @@ export function WarehousePage() {
       }
       if (getApiErrorCode(err) === 'ORD_GROUP_INVALID_TRANSITION') {
         setCompleteOpen(false)
-        setActionError(bePickGateMessage(vi, 'complete'))
+        setActionError(bePickGateMessage(vi))
       } else {
         setActionError(formatApiError(err))
       }
@@ -2309,14 +2089,12 @@ export function WarehousePage() {
                       {group?.packagingDeadline
                         ? ` · ${vi ? 'Hạn đóng' : 'Deadline'} ${formatDateTime(group.packagingDeadline)}`
                         : ''}
-                      {hasBinRoute
-                        ? vi
-                          ? ' · Đã sắp theo lộ trình kệ'
-                          : ' · Sorted by bin route'
-                        : vi
-                          ? ' · Chưa có vị trí kệ'
-                          : ' · No bin route yet'}
                     </p>
+                    {!hasBinRoute ? (
+                      <p className="text-xs text-warning">
+                        {vi ? 'Chưa gán kệ' : 'No bin assigned'}
+                      </p>
+                    ) : null}
                     {handoff ? (
                       <div className="flex flex-wrap items-center gap-2">
                         <p className="flex items-start gap-1.5 text-sm text-success">
@@ -2341,21 +2119,6 @@ export function WarehousePage() {
                         {vi
                           ? 'Nhóm có nhiều người nhận khác tên — chia hàng vào đúng khay A/B/C, không trộn khay.'
                           : 'This group has different recipient names — put items in the matching A/B/C tray.'}
-                      </p>
-                    ) : null}
-                    {linkedHint && !combinedMode ? (
-                      <p className="text-xs text-ink-muted">
-                        {vi
-                          ? `Có ${group?.linkedGroupCount ?? 0} nhóm liên kết — có thể lấy chung một vòng kho.`
-                          : `${group?.linkedGroupCount ?? 0} linked groups — you can pick them in one warehouse walk.`}
-                      </p>
-                    ) : null}
-                    {status === 'awaiting_packaging' ? (
-                      <p className="flex items-start gap-1.5 text-xs text-info">
-                        <Flag className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                        {vi
-                          ? 'Nhóm đang chờ xử lý — bấm «Bắt đầu lấy hàng» để chuyển sang «Đang lấy hàng» rồi quét.'
-                          : 'Waiting to start — press "Start picking" to move it to Picking, then scan.'}
                       </p>
                     ) : null}
                     {status === 'partial_needs_review' ? (
@@ -2423,62 +2186,15 @@ export function WarehousePage() {
                         {vi ? 'Bắt đầu lấy hàng' : 'Start picking'}
                       </Button>
                     ) : null}
-                    {linkedHint && isWarehousePickableStatus(status) ? (
+                    {isWarehousePickableStatus(status) || status === 'picked' ? (
                       <Button
                         variant="secondary"
-                        icon={<Layers />}
-                        onClick={() => {
-                          void (combinedMode ? stopCombinedPick() : startCombinedPick())
-                        }}
-                        disabled={busy}
-                        aria-pressed={combinedMode}
-                        className={cn(combinedMode && 'border-primary bg-primary-soft text-primary')}
+                        icon={<PackageX className="text-danger" />}
+                        disabled={!warehouseId || busy || damagedCandidates.length === 0}
+                        onClick={() => openDamaged(activeLine?.key)}
                       >
-                        {combinedMode
-                          ? vi
-                            ? `Đang lấy chung ${combinedIds?.length} nhóm`
-                            : `Combined ${combinedIds?.length} groups`
-                          : vi
-                            ? 'Lấy chung nhóm liên kết'
-                            : 'Pick linked groups together'}
+                        {vi ? 'Báo hàng hỏng' : 'Report damaged'}
                       </Button>
-                    ) : null}
-                    {isWarehousePickableStatus(status) || status === 'picked' ? (
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button
-                            variant="secondary"
-                            icon={<Flag className="text-warning" />}
-                            disabled={!warehouseId || busy}
-                          >
-                            {vi ? 'Báo cáo sự cố' : 'Report an issue'}
-                            <ChevronDown className="size-4" aria-hidden />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="min-w-56">
-                          <DropdownMenuItem
-                            disabled={missingCandidates.length === 0}
-                            onSelect={() => openMissing(activeLine?.key)}
-                          >
-                            <Flag className="text-warning" />
-                            <span className="flex flex-col">
-                              <span>{vi ? 'Báo thiếu hàng' : 'Report missing'}</span>
-                              {missingCandidates.length === 0 ? (
-                                <span className="text-xs text-ink-muted">
-                                  {vi ? 'Đã lấy đủ, không còn gì để báo thiếu' : 'Everything is picked'}
-                                </span>
-                              ) : null}
-                            </span>
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            disabled={damagedCandidates.length === 0}
-                            onSelect={() => openDamaged(activeLine?.key)}
-                          >
-                            <PackageX className="text-danger" />
-                            <span>{vi ? 'Báo hàng hỏng' : 'Report damaged'}</span>
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
                     ) : null}
                     {group && canReturn(status) ? (
                       <Button variant="secondary" onClick={() => setReturnOpen(true)} disabled={busy}>
@@ -2530,7 +2246,6 @@ export function WarehousePage() {
                               </TableCell>
                               <TableCell className="font-medium">{tray.recipientName || '—'}</TableCell>
                               <TableCell className="font-mono text-ink-muted">
-                                {combinedMode && tray.groupCode ? `${displayRef(tray.groupCode)} · ` : ''}
                                 {displayRef(tray.orderCode)}
                               </TableCell>
                               <TableCell
@@ -2611,7 +2326,6 @@ export function WarehousePage() {
                                 line={activeLine}
                                 trays={trays}
                                 counts={trayCounts}
-                                combined={combinedMode}
                               />
                             </div>
                             <p className="mt-1.5 text-xs text-ink-muted">
@@ -2918,7 +2632,6 @@ export function WarehousePage() {
                                   line={line}
                                   trays={trays}
                                   counts={trayCounts}
-                                  combined={combinedMode}
                                 />
                                 {line.other_bins.length > 0 ? (
                                   <p className="mt-0.5 truncate text-xs text-ink-muted">
@@ -2974,69 +2687,19 @@ export function WarehousePage() {
                             icon={<Printer />}
                             className="w-full"
                             onClick={() => {
-                              const ids = combinedMode
-                                ? (combinedIds ?? [group.id])
-                                : [group.id]
                               void (async () => {
                                 try {
-                                  for (const id of ids) {
-                                    await openWarehouseDocument(
-                                      pickingListDocumentPath(warehouseId, id),
-                                    )
-                                  }
+                                  await openWarehouseDocument(
+                                    pickingListDocumentPath(warehouseId, group.id),
+                                  )
                                 } catch (err: unknown) {
                                   setActionError(formatApiError(err))
                                 }
                               })()
                             }}
                           >
-                            {combinedMode
-                              ? vi
-                                ? `In lần lượt ${combinedIds?.length} nhóm`
-                                : `Print ${combinedIds?.length} lists`
-                              : vi
-                                ? 'In danh sách lấy hàng'
-                                : 'Print picking list'}
+                            {vi ? 'In danh sách lấy hàng' : 'Print picking list'}
                           </Button>
-                        </div>
-                      ) : null}
-                      {completeTargets.length > 0 ? (
-                        <div className="mt-4 border-t border-line pt-4">
-                          <Button
-                            size="lg"
-                            icon={<CheckCircle2 />}
-                            className="h-11 w-full whitespace-nowrap"
-                            onClick={() => setCompleteOpen(true)}
-                            disabled={completeBlocked}
-                            title={
-                              completeTargets.some((row) => !row.assignedStaffId)
-                                ? vi
-                                  ? 'Nhận việc trước khi hoàn tất lấy hàng'
-                                  : 'Claim the batch before completing pick'
-                                : undefined
-                            }
-                          >
-                            {completeTargets.length > 1
-                              ? vi
-                                ? `Hoàn tất ${completeTargets.length} nhóm`
-                                : `Complete ${completeTargets.length} groups`
-                              : vi
-                                ? 'Hoàn tất lấy hàng'
-                                : 'Complete picking'}
-                          </Button>
-                          <p className="mt-2 text-center text-xs leading-4 text-ink-muted">
-                            {completeTargets.some((row) => !row.assignedStaffId)
-                              ? vi
-                                ? 'Nhận việc trước, rồi bấm nút này để chuyển đơn sang đóng gói.'
-                                : 'Claim the batch, then use this button to hand the order to packing.'
-                              : allScanned
-                                ? vi
-                                  ? 'Đã quét đủ. Bấm để chuyển đơn sang bàn đóng gói.'
-                                  : 'Every SKU is scanned. Hand this order to packing.'
-                                : vi
-                                  ? `Quét đủ ${lines.length} SKU rồi bấm nút này. Hiện còn ${lines.length - pickedCount} SKU.`
-                                  : `Scan all ${lines.length} SKUs, then use this button. ${lines.length - pickedCount} left.`}
-                          </p>
                         </div>
                       ) : null}
                     </div>
@@ -3063,21 +2726,6 @@ export function WarehousePage() {
           )}
           onClose={() => setDamagedKey(null)}
           onSubmit={(input) => void handleReportDamaged(input)}
-        />
-      ) : null}
-
-      {missingKey ? (
-        <ReportMissingDialog
-          vi={vi}
-          candidates={missingCandidates}
-          initialKey={missingKey}
-          busy={busy}
-          canSubmit={Boolean(warehouseId)}
-          error={missingError}
-          onClose={() => setMissingKey(null)}
-          onSubmit={(candidate, quantity, note) =>
-            void handleReportMissing(candidate, quantity, note)
-          }
         />
       ) : null}
 
@@ -3177,7 +2825,6 @@ export function WarehousePage() {
                       {' · '}
                       {row.recipient_name || '—'}
                       <span className="mt-0.5 block font-mono text-xs text-ink-muted">
-                        {combinedMode && tray?.groupCode ? `${displayRef(tray.groupCode)} · ` : ''}
                         {displayRef(row.platform_order_id)}
                       </span>
                     </span>
