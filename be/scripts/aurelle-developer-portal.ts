@@ -2,7 +2,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Express, Request, Response, NextFunction } from 'express';
-import { MOCK_APPS_DIR, MOCK_DEFAULT_APP_KEY, MOCK_DEVELOPER_URL, MOCK_STORE_CODE, MOCK_STORE_NAME } from './aurelle-portal/mock-store';
+import { MOCK_APPS_DIR, MOCK_DEFAULT_APP_KEY, MOCK_DEVELOPER_URL, MOCK_REDIRECT_URI, MOCK_STORE_CODE, MOCK_STORE_NAME } from './aurelle-portal/mock-store';
 
 export type AppStatus = 'active' | 'revoked';
 
@@ -204,7 +204,9 @@ export function mountDeveloperPortal(server: Express): void {
     const html = readFileSync(path.join(__dirname, 'aurelle-portal/index.html'), 'utf8')
       .replace(/Aurelle|aurelle/g, (word) => (word === 'aurelle' ? MOCK_STORE_NAME.toLowerCase() : MOCK_STORE_NAME))
       .replace('/marketplace/' + MOCK_STORE_NAME.toLowerCase() + '/callback', `/marketplace/${MOCK_STORE_CODE}/callback`);
-    res.type('html').send(html);
+    // Sàn trả mã về đúng redirect_uri backend gửi lên, nên điền sẵn chính URL đó thay cho localhost.
+    const callback = MOCK_REDIRECT_URI;
+    res.type('html').send(callback ? html.replace(/(id="callback"[^>]*value=")[^"]*/, (_m, head: string) => head + callback) : html);
   };
 
   // Chuyển / và /developer sang trang Developers của website shop; shop không có trang đó thì mở console tĩnh.
