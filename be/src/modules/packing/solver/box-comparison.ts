@@ -151,6 +151,7 @@ const TIER_LABEL: Record<keyof Objective, string> = {
   est_total_vnd: 'tổng tiền ước tính (cước + bao bì)',
   packaging_cost_vnd: 'giá thùng + vật tư',
   volumetric_g: 'cân quy đổi',
+  fill: 'độ lấp đầy',
   folds: 'số món phải gập',
   imbalance: 'độ lệch tải',
   cog: 'độ vững (trọng tâm)',
@@ -159,7 +160,7 @@ const TIER_LABEL: Record<keyof Objective, string> = {
 function tierValue(tier: keyof Objective, n: number): string {
   if (tier === 'billable_g' || tier === 'volumetric_g') return grams(n);
   if (tier === 'packaging_cost_vnd' || tier === 'est_total_vnd') return vnd(n);
-  if (tier === 'cog' || tier === 'imbalance') return `${String(Math.round(n * 100))}%`;
+  if (tier === 'cog' || tier === 'imbalance' || tier === 'fill') return `${String(Math.round(n * 100))}%`;
   return String(n);
 }
 
@@ -381,6 +382,7 @@ const PREFER_RULE: Record<SolvePreference, string> = {
   fewest_parcels: 'số kiện → cân tính cước → giá thùng + vật tư → cân quy đổi → số món gập',
   cheapest: 'cân tính cước → giá thùng + vật tư → số kiện → cân quy đổi → số món gập',
   lowest_total_vnd: 'tổng tiền ước tính (cước + bao bì + vật tư) → số kiện → cân tính cước → giá thùng + vật tư → cân quy đổi → số món gập',
+  fullest: 'số kiện → độ lấp đầy (cao hơn trước) → cân tính cước → giá thùng + vật tư → cân quy đổi → số món gập; nhiều kiện hơn chỉ khi vừa đầy hơn vừa rẻ hơn',
 };
 
 /** Câu tóm tắt cho mục "Vì sao chọn thùng này?". */

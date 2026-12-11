@@ -340,7 +340,9 @@ export function solveOrder(
               ? ['Chế độ ưu tiên rẻ nhất: không chạy phần chứng minh tối ưu.']
               : prefer === 'lowest_total_vnd'
                 ? ['Chế độ ưu tiên tổng tiền ước tính: không chạy phần chứng minh tối ưu.']
-                : [],
+                : prefer === 'fullest'
+                  ? ['Chế độ ưu tiên đầy thùng nhất: không chạy phần chứng minh tối ưu.']
+                  : [],
           openCandidates: [] as BoxSpec[][],
         };
 

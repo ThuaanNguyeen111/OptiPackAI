@@ -306,8 +306,47 @@ export function solveWithMailers(
   options: SolveOptions,
   mailerOptions: MailerSolveOptions,
 ): SolveResult {
-  const result = solveWithMailersCore(units, boxes, options, mailerOptions);
+  const result =
+    options.prefer === 'fullest'
+      ? fullestOrCheaperSplit(units, boxes, options, mailerOptions)
+      : solveWithMailersCore(units, boxes, options, mailerOptions);
   return withFreshFillNotes(result, mailerOptions.mailers.length > 0, options);
+}
+
+/**
+ * AOFP-540 (user chốt 11/12/2026): "Đầy thùng nhất" giữ ít kiện trước; phương án NHIỀU kiện hơn
+ * chỉ được chọn khi vừa đầy hơn vừa RẺ hơn (tổng tiền ước tính cước + bao bì + vật tư).
+ * Không gộp vào `compareObjective` vì luật này không bắc cầu (A<B<C<A) — so 2 phương án ở đây.
+ * shortcut: chỉ so với phương án rẻ nhất (lowest_total_vnd), không tìm phương án nhiều kiện đầy nhất trong số rẻ hơn.
+ */
+function fullestOrCheaperSplit(
+  units: PackingUnit[],
+  boxes: BoxSpec[],
+  options: SolveOptions,
+  mailerOptions: MailerSolveOptions,
+): SolveResult {
+  const base = solveWithMailersCore(units, boxes, options, mailerOptions);
+  const fee = mailerOptions.fee ?? options.fee ?? DEFAULT_FEE_ESTIMATE;
+  // Mỗi kiện tốn ít nhất cước bậc đầu → thêm kiện mà vẫn rẻ hơn là không thể thì khỏi giải lần 2.
+  if (base.unplaced.length > 0 || base.objective.est_total_vnd <= (base.parcels.length + 1) * fee.firstStepVnd) {
+    return base;
+  }
+  const cheap = solveWithMailersCore(units, boxes, { ...options, prefer: 'lowest_total_vnd' }, mailerOptions);
+  const better =
+    cheap.unplaced.length === 0 &&
+    cheap.parcels.length > base.parcels.length &&
+    cheap.objective.fill > base.objective.fill &&
+    cheap.objective.est_total_vnd < base.objective.est_total_vnd;
+  if (!better) return base;
+  return {
+    ...cheap,
+    explanation: [
+      ...cheap.explanation,
+      `Chế độ đầy thùng nhất: tách ${String(cheap.parcels.length)} kiện vì vừa đầy hơn ` +
+        `(${String(Math.round(cheap.objective.fill * 100))}% so với ${String(Math.round(base.objective.fill * 100))}%) ` +
+        `vừa rẻ hơn (${vnd(cheap.objective.est_total_vnd)} so với ${vnd(base.objective.est_total_vnd)}) phương án ${String(base.parcels.length)} kiện.`,
+    ],
+  };
 }
 
 /** Câu do `withFillNotes` viết ("Kiện N (MÃ) lấp đầy X% < 80%…") — để gỡ khi kiện đổi. */

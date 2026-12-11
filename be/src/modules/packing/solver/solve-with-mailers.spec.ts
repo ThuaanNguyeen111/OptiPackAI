@@ -48,6 +48,22 @@ describe('solveWithMailers — túi niêm phong trong bộ giải', () => {
     expect(cheapest.parcels.map((parcel) => parcel.box.code)).toEqual(['TIGHT']);
   });
 
+  it('AOFP-540 fullest: tách thêm kiện chỉ khi vừa đầy hơn vừa rẻ hơn', () => {
+    const units = expandToUnits([item('CUBE', [20, 20, 20], 1, { qty: 2, category: 'other', stackKg: 10 })]);
+    // WIDE chứa cả 2 nhưng thừa nửa thùng; SNUG chỉ vừa 1 khối.
+    const boxes = [priced(customBox('WIDE', [410, 410, 210]), 0), priced(customBox('SNUG', [210, 210, 210]), 0)];
+    const steep = { firstStepVnd: 1000, perExtraStepVnd: 5000 };
+    const split = solveWithMailers(units, boxes, { prefer: 'fullest' }, { mailers: [], fee: steep });
+    expect(split.parcels.map((p) => p.box.code)).toEqual(['SNUG', 'SNUG']);
+    expect(split.explanation.some((l) => l.startsWith('Chế độ đầy thùng nhất: tách 2 kiện'))).toBe(true);
+    const fewest = solveWithMailers(units, boxes, {}, { mailers: [], fee: steep });
+    expect(fewest.parcels.map((p) => p.box.code)).toEqual(['WIDE']);
+    expect(split.objective.est_total_vnd).toBeLessThan(fewest.objective.est_total_vnd);
+    // Biểu cước mặc định: 2 kiện SNUG đầy hơn nhưng đắt hơn → giữ 1 thùng.
+    const kept = solveWithMailers(units, boxes, { prefer: 'fullest' }, { mailers: [] });
+    expect(kept.parcels.map((p) => p.box.code)).toEqual(['WIDE']);
+  });
+
   it('không có túi trong danh mục → đúng kết quả bộ giải thùng cũ', () => {
     const units = expandToUnits([tee(2)]);
     const r = solveWithMailers(units, sampleBoxes(), {}, { mailers: [] });
