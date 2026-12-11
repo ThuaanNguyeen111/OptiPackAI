@@ -6,7 +6,8 @@ import { cloudinaryThumb } from '../../lib/cloudinary-thumb'
 import { RemovablePhoto } from '../ui/RemovablePhoto'
 import { Button } from '../ui/Button'
 import { CameraCapture } from '../proof/CameraCapture'
-import { CAMERA_BUTTON_CLASS, PICK_BUTTON_CLASS, canUseCamera } from '../proof/camera'
+import { CAMERA_BUTTON_CLASS, PICK_BUTTON_CLASS, canUseCamera, usesPhoneCamera } from '../proof/camera'
+import { PhoneHandoffButton } from '../proof/PhoneHandoff'
 
 const MAX_PHOTOS = 3
 
@@ -23,6 +24,7 @@ export function SealPhotoPicker({
   id,
   error: problem,
   onBusyChange,
+  phoneLabel,
 }: {
   value: string[]
   onChange: (urls: string[]) => void
@@ -35,6 +37,8 @@ export function SealPhotoPicker({
   error?: string | null
   /** Đang tải ảnh lên — nơi gọi khoá nút niêm phong để không gửi thiếu ảnh. */
   onBusyChange?: (busy: boolean) => void
+  /** AOFP-525 — nhãn trên trang chụp của điện thoại (vd "Kiện 2"). */
+  phoneLabel?: string
 }): ReactElement {
   const fileRef = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
@@ -102,6 +106,17 @@ export function SealPhotoPicker({
         >
           {vi ? 'Chọn ảnh có sẵn' : 'Choose photo'}
         </Button>
+        {usesPhoneCamera() ? null : (
+          <PhoneHandoffButton
+            vi={vi}
+            label={phoneLabel ?? (vi ? 'Ảnh kiện' : 'Parcel photo')}
+            disabled={disabled || room <= 0 || busy}
+            onPhotos={(urls) => {
+              valueRef.current = [...valueRef.current, ...urls].slice(0, MAX_PHOTOS)
+              onChange(valueRef.current)
+            }}
+          />
+        )}
         {required && value.length === 0 && !problem ? (
           <span className="text-xs text-ink-muted max-sm:w-full">{vi ? 'Bắt buộc ít nhất 1 ảnh.' : 'At least 1 photo required.'}</span>
         ) : null}

@@ -8,5 +8,6 @@ export const PROOF_PHOTO_ERROR_CODES = {
   UPLOAD_FAILED: 'PROOF_PHOTO_UPLOAD_FAILED',
   INVALID_PURPOSE: 'PROOF_PHOTO_INVALID_PURPOSE', // 11/11/2026 — ?purpose= khác proof|receipt
   LIST_FAILED: 'PROOF_PHOTO_LIST_FAILED', // 16/11/2026 — Cloudinary lỗi khi liệt kê ảnh phiếu đã tải
+  HANDOFF_EXPIRED: 'PROOF_PHOTO_HANDOFF_EXPIRED', // AOFP-525 — mã chụp bằng điện thoại hết hạn / sai
 
 } as const;
