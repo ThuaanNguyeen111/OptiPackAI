@@ -178,7 +178,7 @@ export class CreateStockReceiptDto {
 
   @ApiPropertyOptional({
     description:
-      '07/12/2026 (10.4 b) — `details.ocrAttemptId` của lỗi POST /receipt-ocr (503 / 502 / 422). Khi công tắc "bắt buộc thử đọc AI" bật và không có `ocr_scan_id`: ' +
+      '07/12/2026 (10.4 b) — `details.ocrAttemptId` của lỗi POST /receipt-ocr (503 WH_RECEIPT_OCR_FAILED). Khi công tắc "bắt buộc thử đọc AI" bật và không có `ocr_scan_id`: ' +
       'phải gửi mã này (đúng người đã bấm đọc, đúng ảnh, trong 30 phút) — thiếu → 400 WH_RECEIPT_OCR_REQUIRED, sai → 400 WH_RECEIPT_OCR_ATTEMPT_INVALID. Phiếu gắn cờ `aiUnverified`.',
   })
   @IsOptional()
