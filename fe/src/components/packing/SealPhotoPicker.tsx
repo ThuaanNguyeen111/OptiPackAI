@@ -92,6 +92,7 @@ export function SealPhotoPicker({
             label={phoneLabel ?? (vi ? 'Ảnh kiện' : 'Parcel photo')}
             disabled={disabled || room <= 0 || busy}
             className={CAMERA_BUTTON_CLASS}
+            max={room}
             onPhotos={(urls) => {
               valueRef.current = [...valueRef.current, ...urls].slice(0, MAX_PHOTOS)
               onChange(valueRef.current)

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpStatus, Param, Post, Query, Req, UploadedFiles, UseGuards, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Query, Req, UploadedFiles, UseGuards, UseInterceptors } from '@nestjs/common';
 import type { Request } from 'express';
 import { FilesInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
@@ -43,7 +43,7 @@ export class ProofPhotosController {
     const origin = req.headers.origin;
     const usable = typeof origin === 'string' && /^https?:\/\/[^/]+$/.test(origin) && !/^https?:\/\/(localhost|127\.0\.0\.1)(:|$)/.test(origin);
     const webOrigin = usable ? origin : (process.env.FRONTEND_URL ?? 'http://localhost:5173');
-    return this.handoff.create(user.userId, dto.label ?? '', webOrigin, dto.kind);
+    return this.handoff.create(user.userId, dto.label ?? '', webOrigin, dto.kind, dto.max);
   }
 
   @Get('handoff/:token')
@@ -51,6 +51,14 @@ export class ProofPhotosController {
   @ApiOperation({ summary: 'Ảnh / mã vạch điện thoại đã gửi theo mã nối (AOFP-525, AOFP-526).', description: 'Chỉ người tạo mã đọc được. 404 PROOF_PHOTO_HANDOFF_EXPIRED khi mã hết hạn.' })
   async handoffPhotos(@CurrentUser() user: AuthenticatedUser, @Param('token') token: string): Promise<HandoffItems> {
     return this.handoff.photosFor(user.userId, token);
+  }
+
+  @Delete('handoff/:token')
+  @Roles(...PHOTO_ROLES)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Đóng mã nối điện thoại (AOFP-527).', description: 'Web bấm Xong / Ngắt. Điện thoại đang mở trang thấy mã hết hạn. Chỉ người tạo mã; mã không có thì bỏ qua.' })
+  async revokeHandoff(@CurrentUser() user: AuthenticatedUser, @Param('token') token: string): Promise<void> {
+    await this.handoff.revoke(user.userId, token);
   }
 
   @Post()

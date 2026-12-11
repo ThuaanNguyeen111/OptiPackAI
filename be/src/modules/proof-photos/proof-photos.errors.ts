@@ -10,5 +10,7 @@ export const PROOF_PHOTO_ERROR_CODES = {
   LIST_FAILED: 'PROOF_PHOTO_LIST_FAILED', // 16/11/2026 — Cloudinary lỗi khi liệt kê ảnh phiếu đã tải
   HANDOFF_EXPIRED: 'PROOF_PHOTO_HANDOFF_EXPIRED', // AOFP-525 — mã chụp bằng điện thoại hết hạn / sai
   HANDOFF_EMPTY_CODE: 'PROOF_PHOTO_HANDOFF_EMPTY_CODE', // AOFP-526 — điện thoại gửi mã vạch rỗng
+  HANDOFF_TAKEN: 'PROOF_PHOTO_HANDOFF_TAKEN', // AOFP-527 — mã đã có điện thoại khác giữ
+  HANDOFF_NO_DEVICE: 'PROOF_PHOTO_HANDOFF_NO_DEVICE', // AOFP-527 — trang điện thoại cũ không gửi mã máy
 
 } as const;

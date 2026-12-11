@@ -18,34 +18,62 @@ export interface PhotoHandoffInfo {
   label: string
   count: number
   max: number
+  /** AOFP-527 — số ảnh máy tính đã nhận về (✓✓ trên điện thoại). */
+  received: number
   expires_at: string
 }
 
-export function createPhotoHandoff(label: string, kind: HandoffKind = 'photo'): Promise<PhotoHandoff> {
-  return apiRequest<PhotoHandoff>('/proof-photos/handoff', { method: 'POST', auth: true, body: { label, kind } })
+/** `max` (AOFP-527) — số chỗ ảnh còn trống của kiện; điện thoại không gửi quá số này. */
+export function createPhotoHandoff(label: string, kind: HandoffKind = 'photo', max?: number): Promise<PhotoHandoff> {
+  return apiRequest<PhotoHandoff>('/proof-photos/handoff', { method: 'POST', auth: true, body: { label, kind, ...(max ? { max } : {}) } })
 }
+
+/** AOFP-527 — web bấm Xong / Ngắt: đóng mã, điện thoại đang mở trang thấy mã hết hạn. */
+export function revokeHandoff(token: string): Promise<void> {
+  return apiRequest(`/proof-photos/handoff/${encodeURIComponent(token)}`, { method: 'DELETE', auth: true })
+}
+
+const DEVICE_KEY = 'optipack-phone-handoff-device'
+let memoryDevice = ''
+
+/** AOFP-527 — mã ngẫu nhiên của trình duyệt điện thoại: máy chủ giao mỗi mã nối cho đúng 1 điện thoại. */
+function phoneDevice(): string {
+  try {
+    const saved = localStorage.getItem(DEVICE_KEY)
+    if (saved) return saved
+    const id = crypto.randomUUID()
+    localStorage.setItem(DEVICE_KEY, id)
+    return id
+  } catch {
+    memoryDevice ||= `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
+    return memoryDevice
+  }
+}
+
+const phonePath = (token: string, rest = ''): string =>
+  `/photo-handoff/${encodeURIComponent(token)}${rest}?device=${encodeURIComponent(phoneDevice())}`
 
 const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((u): u is string => typeof u === 'string') : [])
 
 /** Ảnh (`urls`) và mã vạch (`codes`) điện thoại đã gửi, theo đúng thứ tự gửi. */
-export async function getHandoffItems(token: string, signal?: AbortSignal): Promise<{ urls: string[]; codes: string[] }> {
-  const res = await apiRequest<{ urls?: unknown; codes?: unknown }>(`/proof-photos/handoff/${encodeURIComponent(token)}`, { auth: true, signal })
-  return { urls: strings(res.urls), codes: strings(res.codes) }
+export async function getHandoffItems(token: string, signal?: AbortSignal): Promise<{ urls: string[]; codes: string[]; phoneConnected: boolean }> {
+  const res = await apiRequest<{ urls?: unknown; codes?: unknown; phone_connected?: unknown }>(`/proof-photos/handoff/${encodeURIComponent(token)}`, { auth: true, signal })
+  return { urls: strings(res.urls), codes: strings(res.codes), phoneConnected: res.phone_connected === true }
 }
 
 /** Trang điện thoại — không đăng nhập, mã là chìa khoá. */
 export function getHandoffInfo(token: string): Promise<PhotoHandoffInfo> {
-  return apiRequest<PhotoHandoffInfo>(`/photo-handoff/${encodeURIComponent(token)}`)
+  return apiRequest<PhotoHandoffInfo>(phonePath(token))
 }
 
 export async function sendHandoffPhoto(token: string, file: File): Promise<{ count: number; max: number }> {
   const form = new FormData()
   const ready = await shrinkImage(file)
   form.append('files', ready, ready.name)
-  return apiRequest(`/photo-handoff/${encodeURIComponent(token)}/photos`, { method: 'POST', body: form, timeoutMs: 60_000 })
+  return apiRequest(phonePath(token, '/photos'), { method: 'POST', body: form, timeoutMs: 60_000 })
 }
 
 /** AOFP-526 — điện thoại gửi 1 mã vạch vừa quét. */
 export function sendHandoffCode(token: string, code: string): Promise<{ count: number; max: number }> {
-  return apiRequest(`/photo-handoff/${encodeURIComponent(token)}/codes`, { method: 'POST', body: { code } })
+  return apiRequest(phonePath(token, '/codes'), { method: 'POST', body: { code } })
 }

@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ScanBarcode, Smartphone, Unlink } from 'lucide-react'
-import { createPhotoHandoff, type PhotoHandoff } from '../../api/photo-handoff.api'
+import { createPhotoHandoff, revokeHandoff, type PhotoHandoff } from '../../api/photo-handoff.api'
 import { formatApiError } from '../../lib/api'
 import { Button } from '../ui/Button'
 import { Spinner } from '../ui/Spinner'
@@ -18,12 +18,21 @@ export function PhoneScanLink({ vi, label, onCodes }: { vi: boolean; label: stri
   const [error, setError] = useState<string | null>(null)
   const [count, setCount] = useState(0)
   const [showQr, setShowQr] = useState(true)
-  const { expired } = useHandoffPoll(link?.token ?? null, POLL_MS, (batch) => {
+  const { expired, phoneConnected } = useHandoffPoll(link?.token ?? null, POLL_MS, (batch) => {
     if (batch.codes.length === 0) return
     setCount(batch.totalCodes)
     setShowQr(false)
     onCodes(batch.codes)
   })
+
+  // AOFP-527 — Ngắt, rời trang hay tạo mã mới đều đóng mã cũ: điện thoại đang mở thấy "mã hết hạn".
+  const token = link?.token
+  useEffect(() => {
+    if (!token) return
+    return () => {
+      revokeHandoff(token).catch(() => undefined)
+    }
+  }, [token])
 
   async function start() {
     setStarting(true)
@@ -60,9 +69,13 @@ export function PhoneScanLink({ vi, label, onCodes }: { vi: boolean; label: stri
             ? vi
               ? `Điện thoại đang quét · đã nhận ${String(count)} mã`
               : `Phone scanning · ${String(count)} code(s) received`
-            : vi
-              ? 'Quét mã QR này bằng camera điện thoại'
-              : 'Scan this QR code with your phone camera'}
+            : phoneConnected
+              ? vi
+                ? 'Điện thoại đã kết nối — quét món đầu tiên'
+                : 'Phone connected — scan the first item'
+              : vi
+                ? 'Quét mã QR này bằng camera điện thoại'
+                : 'Scan this QR code with your phone camera'}
         </span>
         <span className="ml-auto flex gap-1">
           {count > 0 ? (
@@ -80,7 +93,7 @@ export function PhoneScanLink({ vi, label, onCodes }: { vi: boolean; label: stri
           <img src={link.qr} alt={vi ? 'Mã QR nối điện thoại làm máy quét' : 'QR code to use the phone as a scanner'} className="size-32 shrink-0 rounded border border-line bg-white p-1" />
           <p className="text-ink-muted">
             {vi
-              ? 'Mở camera điện thoại, quét mã này rồi đưa camera vào mã vạch từng món. Mỗi món quét xong hiện ngay ở đây. Mã nối dùng được 60 phút.'
+              ? 'Mở camera điện thoại, quét mã này rồi đưa camera vào mã vạch từng món. Mỗi món quét xong hiện ngay ở đây. Mã nối dùng được 60 phút cho 1 điện thoại.'
               : 'Open your phone camera, scan this, then point it at each item barcode. Each scan shows up here. The link lasts 60 minutes.'}
           </p>
         </div>
