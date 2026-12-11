@@ -2257,24 +2257,24 @@ export function ShippingPage() {
                         <div className="space-y-2 rounded-lg border border-dashed border-line bg-surface-alt p-3">
                           <div>
                             <p className="text-xs font-semibold text-ink">
-                              {vi ? 'Mô phỏng hãng báo trạng thái' : 'Simulate a carrier update'}
+                              {vi ? 'Giả lập cập nhật từ hãng' : 'Simulate a carrier update'}
                             </p>
                             <p className="text-xs text-ink-muted">
                               {vi
-                                ? 'Chỉ đổi trạng thái trong OptiPack như thể hãng vừa báo, không gửi gì cho hãng.'
-                                : 'Only changes the status in OptiPack as if the carrier had reported it. Nothing is sent to the carrier.'}
+                                ? 'Chọn trạng thái hãng báo về. Chỉ cập nhật trong OptiPack, hãng không nhận được gì.'
+                                : 'Pick the status the carrier reports. Only OptiPack is updated; nothing reaches the carrier.'}
                             </p>
                             <p className="mt-1 text-xs text-ink-muted">
-                              {vi ? 'Đóng vai shipper bằng điện thoại: mở ' : 'Play the courier on a phone: open '}
+                              {vi ? 'Muốn quét nhãn như shipper thật? Mở ' : 'Want to scan labels like a courier? Open '}
                               {/* Trong app: mở ngay trong WebView (tab mới sẽ bật ra trình duyệt ngoài, mất phiên app). */}
                               <Link
                                 to="/shipper"
                                 {...(isEmbedMode() ? {} : { target: '_blank', rel: 'noreferrer' })}
                                 className="font-medium text-primary underline"
                               >
-                                {`${window.location.host}/shipper`}
+                                {vi ? 'trang Shipper giả lập' : 'the courier simulator'}
                               </Link>
-                              {vi ? ' rồi quét nhãn trên kiện.' : ' and scan the parcel label.'}
+                              {vi ? ' trên điện thoại hoặc app OptiPack.' : ' on a phone or in the OptiPack app.'}
                             </p>
                           </div>
                           <div className="flex items-center gap-2">

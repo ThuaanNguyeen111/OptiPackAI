@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { ArrowUpFromLine } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { ArrowUpFromLine, Search } from 'lucide-react'
 import { confirmReplenishment, listReplenishmentSuggestions } from '../../api/warehouse.api'
 import { usePagedTable } from '../../hooks/useLocalQueuePagination'
 import { formatApiError } from '../../lib/api'
@@ -7,6 +7,7 @@ import type { ReplenishmentResult, ReplenishmentSuggestion } from '../../types/w
 import { Alert } from '../ui/Alert'
 import { Badge } from '../ui/Badge'
 import { Button } from '../ui/Button'
+import { Input } from '../ui/Input'
 import { Pagination } from '../ui/Pagination'
 import { LoadingSkeleton } from '../ui/Spinner'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/Table'
@@ -54,7 +55,18 @@ export function ReplenishmentPanel({
     }
   }, [warehouseId])
 
-  const paging = usePagedTable(rows ?? EMPTY_ROWS)
+  const [search, setSearch] = useState('')
+  const shownRows = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    if (!rows || !q) return rows ?? EMPTY_ROWS
+    return rows.filter((row) =>
+      [row.binCode, row.sellerSku, row.masterSku ?? '', ...row.sources.map((source) => source.binCode)].some(
+        (value) => value.toLowerCase().includes(q),
+      ),
+    )
+  }, [rows, search])
+
+  const paging = usePagedTable(shownRows)
 
   async function refill(row: ReplenishmentSuggestion) {
     setBusyId(row.assignmentId)
@@ -80,7 +92,23 @@ export function ReplenishmentPanel({
         </Alert>
       ) : null}
       <section className="rounded-md border border-line bg-surface">
-        {rows.length === 0 ? (
+        {rows.length > 0 ? (
+          <div className="border-b border-line px-4 py-2">
+            <Input
+              aria-label={t('Tìm ô hoặc SKU cần bổ sung', 'Search bin or SKU to refill')}
+              prefix={<Search />}
+              wrapperClassName="w-full sm:w-64"
+              value={search}
+              placeholder={t('Tìm mã ô hoặc SKU…', 'Search bin or SKU…')}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+        ) : null}
+        {rows.length > 0 && shownRows.length === 0 ? (
+          <p className="px-4 py-8 text-center text-sm text-ink-muted">
+            {t('Không có ô nào khớp từ khóa.', 'No bin matches the search.')}
+          </p>
+        ) : rows.length === 0 ? (
           <p className="px-4 py-8 text-center text-sm text-ink-muted">
             {canConfigure
               ? t(
