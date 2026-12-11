@@ -75,10 +75,10 @@ export function GroupOpsPanel({
           </div>
         ) : null}
         <ul className="mt-2 space-y-3">
-          {detail.orders.map((order) => (
+          {detail.orders.map((order, index) => (
             <li key={order.id} className="text-xs">
               <p className="flex flex-wrap items-center gap-1.5 font-medium">
-                {displayRef(order.platformOrderId)}
+                {vi ? 'Đơn' : 'Order'} {index + 1}
                 <StatusBadge domain="order" status={order.status} locale={locale} />
               </p>
               <p className="text-ink-muted">
@@ -107,9 +107,9 @@ export function GroupOpsPanel({
               placeholder={vi ? 'Chọn đơn…' : 'Choose an order…'}
               value={splitOrderId}
               onChange={setSplitOrderId}
-              options={detail.orders.map((order) => ({
+              options={detail.orders.map((order, index) => ({
                 value: order.id,
-                label: `${displayRef(order.platformOrderId)} · ${order.recipientName || '—'}`,
+                label: `${vi ? 'Đơn' : 'Order'} ${String(index + 1)} · ${order.recipientName || '—'}`,
               }))}
             />
             <Textarea

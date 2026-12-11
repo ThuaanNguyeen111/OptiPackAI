@@ -1511,7 +1511,7 @@ export function ShippingPage() {
                     </p>
                     {selectedGroup?.orders.map((order) => (
                       <div key={order.id} className="space-y-1">
-                        <p className="font-mono text-xs">{order.platformOrderId}</p>
+                        <p className="text-xs">{order.recipientName || '—'}</p>
                         <MarketplaceLabelButtons orderId={order.id} vi={vi} compact />
                       </div>
                     ))}
@@ -2249,22 +2249,14 @@ export function ShippingPage() {
                         const groupOrder = selectedGroup?.orders.find(
                           (order) => order.id === (parcel.orderId || planParcel?.orderId),
                         )
-                        const platformOrderId =
-                          groupOrder?.platformOrderId || planParcel?.platformOrderId
                         const recipientName =
                           parcel.recipientName ||
                           planParcel?.recipientName ||
                           groupOrder?.recipientName
                         const carrierCode =
                           parcel.carrierOrderCode ?? (vi ? 'chưa có mã' : 'no code')
-                        const orderLabel = platformOrderId
-                          ? vi
-                            ? `Đơn ${platformOrderId}`
-                            : `Order ${platformOrderId}`
-                          : null
                         const line = [
                           vi ? `Kiện ${String(parcel.parcelNo)}` : `Parcel ${String(parcel.parcelNo)}`,
-                          orderLabel,
                           recipientName,
                           vi ? `mã hãng ${carrierCode}` : `carrier ${carrierCode}`,
                         ]

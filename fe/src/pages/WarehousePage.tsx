@@ -388,7 +388,6 @@ type PickTray = {
   orderId: string
   label: string
   recipientName: string
-  orderCode: string
 }
 
 /** Khay theo đơn: A, B, C… — mỗi đơn còn hiệu lực một khay. */
@@ -396,21 +395,21 @@ function buildTrays(groups: OrderGroup[], lines: PickLine[]): PickTray[] {
   const trays: PickTray[] = []
   const seen = new Set<string>()
   const groupCodes = new Map(groups.map((group) => [group.id, group.groupCode ?? null]))
-  const push = (groupId: string, orderId: string, name: string, code: string) => {
+  const push = (groupId: string, orderId: string, name: string) => {
     const key = `${groupId}|${orderId}`
     if (seen.has(key)) return
     seen.add(key)
-    trays.push({ key, groupId, groupCode: groupCodes.get(groupId) ?? null, orderId, label: '', recipientName: name, orderCode: code })
+    trays.push({ key, groupId, groupCode: groupCodes.get(groupId) ?? null, orderId, label: '', recipientName: name })
   }
   for (const group of groups) {
     for (const order of group.orders ?? []) {
       if (INACTIVE_ORDER_STATUSES.has(order.status)) continue
-      push(group.id, order.id, order.recipientName ?? '', order.platformOrderId ?? '')
+      push(group.id, order.id, order.recipientName ?? '')
     }
   }
   for (const line of lines) {
     for (const row of line.order_allocations ?? []) {
-      push(line.group_id, row.order_id, row.recipient_name, row.platform_order_id)
+      push(line.group_id, row.order_id, row.recipient_name)
     }
   }
   return trays.map((tray, index) => ({
@@ -496,7 +495,7 @@ function AllocationChips({
         return (
           <span
             key={row.order_id}
-            title={`${row.recipient_name || '—'} · ${row.platform_order_id}`}
+            title={row.recipient_name || '—'}
             className={cn(
               'inline-flex items-center rounded border px-1.5 py-0.5 text-xs font-semibold',
               recipientChipClass(row.recipient_name),
@@ -2221,7 +2220,6 @@ export function WarehousePage() {
                         <TableRow>
                           <TableHead>{vi ? 'Khay' : 'Tray'}</TableHead>
                           <TableHead>{vi ? 'Người nhận' : 'Recipient'}</TableHead>
-                          <TableHead>{vi ? 'Đơn' : 'Order'}</TableHead>
                           <TableHead numeric>{vi ? 'Đã xếp / cần' : 'Placed / need'}</TableHead>
                         </TableRow>
                       </TableHeader>
@@ -2245,9 +2243,6 @@ export function WarehousePage() {
                                 </span>
                               </TableCell>
                               <TableCell className="font-medium">{tray.recipientName || '—'}</TableCell>
-                              <TableCell className="font-mono text-ink-muted">
-                                {displayRef(tray.orderCode)}
-                              </TableCell>
                               <TableCell
                                 numeric
                                 className={cn(
@@ -2824,9 +2819,6 @@ export function WarehousePage() {
                       <span className="font-bold">{tray?.label ?? '?'}</span>
                       {' · '}
                       {row.recipient_name || '—'}
-                      <span className="mt-0.5 block font-mono text-xs text-ink-muted">
-                        {displayRef(row.platform_order_id)}
-                      </span>
                     </span>
                     <span className="font-mono text-sm font-semibold">
                       {placed}/{row.quantity}

@@ -2057,7 +2057,7 @@ export function PackagingWorkbench() {
                     {packOrders.map((order) => (
                       <div key={order.id} className="px-3 py-2">
                         <p className="mb-1 text-xs text-ink-subtle">
-                          {platformName(order.platform)} · {displayRef(order.platformOrderId)} · {order.recipientName}
+                          {platformName(order.platform)} · {order.recipientName}
                         </p>
                         <ul className="space-y-1">
                           {order.items.map((item, idx) => (
