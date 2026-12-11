@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { ApiError } from '../../lib/api'
+import { describeBinPlacementBlock } from '../../lib/bin-placement'
 import { EMPTY_REASON } from '../../lib/reason-codes'
 import { EMPTY_RECEIPT_EVIDENCE } from './receipt-evidence'
 import {
@@ -11,7 +13,9 @@ import {
   lineSku,
   movedToReserve,
   ocrDateToLocal,
+  pickOverflowNote,
   primaryDocumentNo,
+  receiptDraftKey,
   receiptProblems,
   seedLinesFromScan,
   type ReceiptHeader,
@@ -187,11 +191,56 @@ describe('phiếu nhập nhiều dòng', () => {
     expect(ocrDateToLocal('2020-01-01', false)).toBe('')
   })
 
+  it('lỗi khu lưu trữ: nói số còn chỗ, không mã LUU-TRU hay khu dự trữ', () => {
+    const message = describeBinPlacementBlock(
+      new ApiError(409, ['limit'], 'WH_RESERVE_LIMIT', {
+        binCode: 'LUU-TRU',
+        remaining: 500,
+        limit: 500,
+        sku: 'QUANDAI-006-TRANG-M',
+      }),
+      true,
+    )
+    expect(message).toBe(
+      'Mã QUANDAI-006-TRANG-M: khu lưu trữ còn chỗ 500 cái. Giảm phần dư rồi lưu.',
+    )
+  })
+
+  it('ô lấy hàng vượt sức chứa: nói số dư, không hứa lưu nếu vượt trần khu lưu trữ', () => {
+    const over = line({ onHand: 15, capacity: 20, quantity: 600, inReserve: false })
+    expect(pickOverflowNote(over, true)).toBe(
+      'Ô còn chỗ 5. Dư 595 cái — khu lưu trữ tối đa 500/mã, giảm số đếm.',
+    )
+    expect(pickOverflowNote(line({ onHand: 10, capacity: 20, quantity: 50, inReserve: false }), true)).toBe(
+      'Ô còn chỗ 10. Dư 40 cái sang khu lưu trữ khi lưu.',
+    )
+    expect(pickOverflowNote(line({ onHand: 0, capacity: 20, quantity: 10, inReserve: false }), true)).toBeNull()
+  })
+
   it('ảnh nhiều tờ thì lấy số phiếu đầu, các số còn lại không đưa vào ô', () => {
     expect(primaryDocumentNo('PX-9101, PX-9201, PX-9202')).toBe('PX-9101')
     expect(extraDocumentCount('PX-9101, PX-9201, PX-9202')).toBe(3)
     expect(primaryDocumentNo('PX-9201')).toBe('PX-9201')
     expect(extraDocumentCount('PX-9201')).toBe(1)
+  })
+
+  it('cùng NCC + cùng số phiếu thì gom một phiếu; hai NCC luôn tách, kể cả trùng số', () => {
+    expect(receiptDraftKey('Xưởng may Bình Tân', 'PX-9201')).toBe(receiptDraftKey('Xuong may Binh Tan', 'px-9201'))
+    expect(receiptDraftKey('Xưởng A', 'PX-9201')).not.toBe(receiptDraftKey('Xưởng B', 'PX-9201'))
+    expect(receiptDraftKey('Xưởng A', 'PX-9201')).not.toBe(receiptDraftKey('Xưởng A', 'PX-3308'))
+    expect(receiptDraftKey('', 'PX-9201', 'https://a.jpg')).not.toBe(receiptDraftKey('', 'PX-9201', 'https://b.jpg'))
+    expect(receiptDraftKey('', '', 'https://a.jpg')).toBe('photo:https://a.jpg')
+  })
+
+  it('ảnh đã dùng cho phiếu khác thì chưa lưu được', () => {
+    expect(
+      receiptProblems(
+        { ...EMPTY_RECEIPT_EVIDENCE, photoUrls: ['https://a.jpg'], ocrError: 'trùng', ocrErrorCode: 'WH_RECEIPT_PHOTO_REUSED' },
+        header,
+        [line({})],
+        staff,
+      ),
+    ).toContain('ảnh phiếu chưa dùng cho lần nhập khác')
   })
 
   it('đếm phần BE chuyển sang ô dự trữ', () => {

@@ -48,9 +48,13 @@ import {
   mismatchGroups,
   movedToReserve,
   extraDocumentCount,
+  MAX_RECEIPT_DRAFTS,
   ocrDateToLocal,
   partialInfo,
+  pickOverflowNote,
   primaryDocumentNo,
+  receiptDraftKey,
+  receiptDraftLabel,
   receiptProblems,
   seedLinesFromScan,
   slipGroup,
@@ -88,6 +92,32 @@ const EMPTY_HEADER: ReceiptHeader = {
   documentNoReason: EMPTY_REASON,
   note: '',
   partialReason: EMPTY_REASON,
+}
+
+type ReceiptDraft = {
+  id: string
+  evidence: ReceiptEvidenceState
+  header: ReceiptHeader
+  lines: ReceiptLine[]
+  slipPick: Record<number, string>
+  eventId: string
+  photoKey: string
+  seededScanId: string
+}
+
+type ReceiptSession = { drafts: ReceiptDraft[]; activeId: string }
+
+function newDraft(lines: ReceiptLine[] = []): ReceiptDraft {
+  return {
+    id: crypto.randomUUID(),
+    evidence: EMPTY_RECEIPT_EVIDENCE,
+    header: EMPTY_HEADER,
+    lines,
+    slipPick: {},
+    eventId: crypto.randomUUID(),
+    photoKey: '',
+    seededScanId: '',
+  }
 }
 
 function lineFromRow(row: ReceiptStockRow): ReceiptLine {
@@ -153,14 +183,22 @@ export function NewReceiptForm({
   /** Báo trang đang có dữ liệu chưa lưu (để hỏi trước khi đổi kho). */
   onDirtyChange?: (dirty: boolean) => void
 }) {
-  // Ảnh phiếu giữ theo kho: đổi trang rồi quay lại vẫn còn, lưu xong mới xoá.
-  const evidenceKey = `receipt-evidence:new-receipt:${warehouseId}`
-  const [evidence, setEvidence] = useDraft<ReceiptEvidenceState>(evidenceKey, EMPTY_RECEIPT_EVIDENCE)
-  const [header, setHeader] = useState<ReceiptHeader>(EMPTY_HEADER)
-  const [lines, setLines] = useState<ReceiptLine[]>(() => {
-    const row = rows.find((r) => r.id === initialRowId)
-    return row ? [lineFromRow(row)] : []
-  })
+  // Ảnh phiếu + hàng đợi nhiều tờ giữ theo kho: đổi trang rồi quay lại vẫn còn, lưu hết mới xoá.
+  const sessionKey = `receipt-session:new-receipt:${warehouseId}`
+  const initialSession = useRef<ReceiptSession | null>(null)
+  if (!initialSession.current) {
+    const first = newDraft((() => {
+      const row = rows.find((r) => r.id === initialRowId)
+      return row ? [lineFromRow(row)] : []
+    })())
+    initialSession.current = { drafts: [first], activeId: first.id }
+  }
+  const [session, setSession] = useDraft<ReceiptSession>(sessionKey, initialSession.current)
+  const active = session.drafts.find((d) => d.id === session.activeId) ?? session.drafts[0] ?? newDraft()
+  const evidence = active.evidence
+  const header = active.header
+  const lines = active.lines
+  const slipPick = active.slipPick
   const [splitSku, setSplitSku] = useState('')
   const [splitTotal, setSplitTotal] = useState('')
   /** warn = chia không được hết / lỗi, phải nổi hơn dòng hướng dẫn. */
@@ -168,18 +206,25 @@ export function NewReceiptForm({
   const [splitting, setSplitting] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const eventId = useRef(crypto.randomUUID())
-  /** Bộ ảnh đang dùng — đổi tờ phiếu thì bỏ thông tin của tờ cũ. */
-  const photoKey = useRef('')
-  /** Đã điền dòng từ scan này — không ghi đè số nhân viên đã sửa. */
-  const seededScanId = useRef('')
-  const [slipPick, setSlipPick] = useState<Record<number, string>>({})
+  const [savedNotice, setSavedNotice] = useState<string | null>(null)
   const { confirm, confirmDialog } = useConfirm()
   const t = (a: string, b: string) => (vi ? a : b)
 
-  const dirty = evidence.photoUrls.length > 0 || lines.some((line) => line.quantity > 0)
+  const dirty = session.drafts.some((d) => d.evidence.photoUrls.length > 0 || d.lines.some((line) => line.quantity > 0))
   useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange])
 
+  function patchActive(next: (draft: ReceiptDraft) => ReceiptDraft) {
+    setSession((prev) => ({
+      ...prev,
+      drafts: prev.drafts.map((draft) => (draft.id === prev.activeId ? next(draft) : draft)),
+    }))
+  }
+  const setHeader = (next: ReceiptHeader | ((prev: ReceiptHeader) => ReceiptHeader)) =>
+    patchActive((d) => ({ ...d, header: typeof next === 'function' ? next(d.header) : next }))
+  const setLines = (next: ReceiptLine[] | ((prev: ReceiptLine[]) => ReceiptLine[])) =>
+    patchActive((d) => ({ ...d, lines: typeof next === 'function' ? next(d.lines) : next }))
+  const setSlipPick = (next: Record<number, string> | ((prev: Record<number, string>) => Record<number, string>)) =>
+    patchActive((d) => ({ ...d, slipPick: typeof next === 'function' ? next(d.slipPick) : next }))
   const patch = (next: Partial<ReceiptHeader>) => setHeader((prev) => ({ ...prev, ...next }))
   const patchLine = (key: string, next: Partial<ReceiptLine>) =>
     setLines((prev) => prev.map((line) => (line.key === key ? { ...line, ...next } : line)))
@@ -227,47 +272,122 @@ export function NewReceiptForm({
     }))
   }, [rows, vi])
 
+  function draftFromEvidence(next: ReceiptEvidenceState, keepLines: ReceiptLine[] = []): ReceiptDraft {
+    const scan = next.scan
+    const seeded = scan ? seedLinesFromScan(scan, rows).lines : []
+    return {
+      ...newDraft(keepLines.length > 0 && !scan ? keepLines : seeded),
+      evidence: next,
+      header: {
+        ...EMPTY_HEADER,
+        supplier: scan?.supplier || '',
+        documentNo: primaryDocumentNo(scan?.documentNo) || '',
+        receivedAt: ocrDateToLocal(scan?.documentDate, isAdmin),
+      },
+      photoKey: next.photoUrls.join('|'),
+      seededScanId: scan?.scanId ?? '',
+    }
+  }
+
   /** AI đọc xong: điền NCC, số phiếu, ngày, và tạo dòng hàng khớp mã trên ảnh. */
   function applyEvidence(next: ReceiptEvidenceState) {
-    setEvidence(next)
-    const key = next.photoUrls.join('|')
-    if (key !== photoKey.current) {
-      if (photoKey.current) {
-        // Tờ khác: xóa NCC/số phiếu/dòng hàng của tờ cũ — dropdown chỉ còn dòng trên ảnh mới.
-        setHeader((prev) => ({ ...prev, supplier: '', documentNo: '', documentNoReason: EMPTY_REASON, partialReason: EMPTY_REASON, receivedAt: '' }))
-        setLines([])
-        seededScanId.current = ''
-        setSlipPick({})
+    patchActive((draft) => {
+      const key = next.photoUrls.join('|')
+      let headerNext = draft.header
+      let linesNext = draft.lines
+      let seededScanId = draft.seededScanId
+      let slipPickNext = draft.slipPick
+      if (key !== draft.photoKey) {
+        if (draft.photoKey) {
+          headerNext = { ...EMPTY_HEADER }
+          linesNext = []
+          seededScanId = ''
+          slipPickNext = {}
+        }
       }
-      photoKey.current = key
-    }
-    // Đang tải / đang đọc: giữ nguyên các dòng, đợi kết quả.
-    if (next.pending) return
-    const scan = next.scan
-    if (!scan) {
-      setLines((prev) => prev.map((line) => ({ ...line, slipIndex: null })))
-      return
-    }
-    setHeader((prev) => ({
-      ...prev,
-      supplier: prev.supplier || scan.supplier || '',
-      documentNo: prev.documentNo || primaryDocumentNo(scan.documentNo) || '',
-      receivedAt: prev.receivedAt || ocrDateToLocal(scan.documentDate, isAdmin),
-    }))
-    if (scan.scanId === seededScanId.current) {
-      setLines((prev) => autoLinkSlip(prev, scan))
-      return
-    }
-    seededScanId.current = scan.scanId
-    const seeded = seedLinesFromScan(scan, rows)
-    setLines((prev) => {
-      if (prev.length === 0) return seeded.lines
-      const have = new Set(prev.map(lineSku))
-      const extra = seeded.lines.filter((line) => !have.has(lineSku(line)))
-      return autoLinkSlip(
-        [...prev.map((line) => ({ ...line, slipIndex: null })), ...extra].slice(0, MAX_LINES),
-        scan,
+      if (next.pending) {
+        return { ...draft, evidence: next, header: headerNext, lines: linesNext, slipPick: slipPickNext, photoKey: key, seededScanId }
+      }
+      const scan = next.scan
+      if (!scan) {
+        return {
+          ...draft,
+          evidence: next,
+          header: headerNext,
+          lines: linesNext.map((line) => ({ ...line, slipIndex: null })),
+          slipPick: slipPickNext,
+          photoKey: key,
+          seededScanId,
+        }
+      }
+      headerNext = {
+        ...headerNext,
+        supplier: headerNext.supplier || scan.supplier || '',
+        documentNo: headerNext.documentNo || primaryDocumentNo(scan.documentNo) || '',
+        receivedAt: headerNext.receivedAt || ocrDateToLocal(scan.documentDate, isAdmin),
+      }
+      if (scan.scanId === seededScanId) {
+        return { ...draft, evidence: next, header: headerNext, lines: autoLinkSlip(linesNext, scan), slipPick: slipPickNext, photoKey: key, seededScanId }
+      }
+      const seeded = seedLinesFromScan(scan, rows)
+      const merged =
+        linesNext.length === 0
+          ? seeded.lines
+          : autoLinkSlip(
+              [...linesNext.map((line) => ({ ...line, slipIndex: null })), ...seeded.lines.filter((line) => !linesNext.some((l) => lineSku(l) === lineSku(line)))].slice(0, MAX_LINES),
+              scan,
+            )
+      return { ...draft, evidence: next, header: headerNext, lines: merged, slipPick: slipPickNext, photoKey: key, seededScanId: scan.scanId }
+    })
+  }
+
+  /** Ảnh mới = tờ phiếu khác (NCC / số phiếu khác) → thêm tab, không trộn vào phiếu đang mở. */
+  function enqueueEvidence(items: ReceiptEvidenceState[]) {
+    if (items.length === 0) return
+    setSession((prev) => {
+      const drafts = [...prev.drafts]
+      const keys = new Set(
+        drafts.map((d) => receiptDraftKey(d.header.supplier || d.evidence.scan?.supplier, d.header.documentNo || d.evidence.scan?.documentNo, d.evidence.photoUrls[0])),
       )
+      let skippedSame = 0
+      let overflow = 0
+      let activeId = prev.activeId
+      const empty = drafts.find((d) => d.evidence.photoUrls.length === 0 && d.lines.every((l) => l.quantity < 1))
+      for (const ev of items) {
+        const key = receiptDraftKey(ev.scan?.supplier, ev.scan?.documentNo, ev.photoUrls[0])
+        if (keys.has(key) && !key.startsWith('photo:') && key !== 'empty') {
+          skippedSame += 1
+          continue
+        }
+        if (empty && empty.evidence.photoUrls.length === 0 && drafts.some((d) => d.id === empty.id && d.evidence.photoUrls.length === 0)) {
+          const filled = { ...draftFromEvidence(ev, empty.lines), id: empty.id, eventId: empty.eventId }
+          const at = drafts.findIndex((d) => d.id === empty.id)
+          if (at >= 0) drafts[at] = filled
+          keys.add(key)
+          activeId = empty.id
+          continue
+        }
+        if (drafts.length >= MAX_RECEIPT_DRAFTS) {
+          overflow += 1
+          continue
+        }
+        const draft = draftFromEvidence(ev)
+        drafts.push(draft)
+        keys.add(key)
+        if (drafts.length === 2 && prev.drafts.length === 1) activeId = draft.id
+        else if (items[0] === ev && empty == null) activeId = draft.id
+      }
+      const note = [
+        skippedSame > 0
+          ? t(`Bỏ ${skippedSame} ảnh trùng nhà cung cấp và số phiếu đang mở.`, `Skipped ${skippedSame} photo(s) already in this session.`)
+          : '',
+        overflow > 0 ? t(`Tối đa ${MAX_RECEIPT_DRAFTS} phiếu một lúc.`, `At most ${MAX_RECEIPT_DRAFTS} receipts at once.`) : '',
+      ]
+        .filter(Boolean)
+        .join(' ')
+      if (note) setError(note)
+      const firstNew = drafts.find((d) => items.some((ev) => ev.photoUrls[0] && d.evidence.photoUrls[0] === ev.photoUrls[0]))
+      return { drafts, activeId: firstNew?.id ?? activeId }
     })
   }
 
@@ -382,7 +502,10 @@ export function NewReceiptForm({
     if (
       dirty &&
       !(await confirm({
-        title: t('Bỏ phiếu đang nhập?', 'Discard this receipt?'),
+        title:
+          session.drafts.length > 1
+            ? t(`Bỏ ${String(session.drafts.length)} phiếu đang nhập?`, `Discard ${String(session.drafts.length)} receipts?`)
+            : t('Bỏ phiếu đang nhập?', 'Discard this receipt?'),
         message: t('Ảnh phiếu và số đã đếm sẽ không được lưu.', 'The photo and counts will be lost.'),
         confirmLabel: t('Bỏ phiếu', 'Discard'),
         cancelLabel: t('Nhập tiếp', 'Keep editing'),
@@ -430,7 +553,7 @@ export function NewReceiptForm({
     setBusy(true)
     setError(null)
     try {
-      const receipt = await submit(buildReceiptInput(evidence, header, lines, eventId.current))
+      const receipt = await submit(buildReceiptInput(evidence, header, lines, active.eventId))
       if (!receipt) return
       await openWarehouseDocument(stockReceiptDocumentPath(warehouseId, receipt.id)).catch(() => {
         // Phiếu đã lưu, in lại được ở tab Phiếu nhập.
@@ -444,14 +567,20 @@ export function NewReceiptForm({
         )
         return
       }
-      clearDraft(evidenceKey)
       const flags = (receipt.warnings ?? []).map((code) => warningText(code, receipt, vi))
       const reserved = movedToReserve(lines, receipt.lines)
       if (reserved > 0) flags.unshift(t(`${reserved} cái dư đã vào khu dự trữ`, `${reserved} overflow items went to reserve`))
       if (receipt.ocrStatus === 'mismatch') flags.unshift(t('lệch phiếu, đã báo chủ shop', 'flagged as mismatch'))
-      onSaved(
-        `${t('Đã lưu phiếu', 'Saved receipt')} ${receipt.receiptCode} · ${lines.length} ${t('dòng', 'lines')} · ${total} ${t('cái', 'items')}${flags.length ? ` · ${flags.join(' · ')}` : ''}.`,
-      )
+      const message = `${t('Đã lưu phiếu', 'Saved receipt')} ${receipt.receiptCode} · ${lines.length} ${t('dòng', 'lines')} · ${total} ${t('cái', 'items')}${flags.length ? ` · ${flags.join(' · ')}` : ''}.`
+      const remaining = session.drafts.filter((d) => d.id !== active.id)
+      if (remaining.length === 0) {
+        clearDraft(sessionKey)
+        onSaved(message)
+        return
+      }
+      setSavedNotice(message)
+      setError(null)
+      setSession({ drafts: remaining, activeId: remaining[0]!.id })
     } catch (err: unknown) {
       setError(formatApiError(err))
     } finally {
@@ -470,6 +599,35 @@ export function NewReceiptForm({
         }
       />
 
+      {session.drafts.length > 1 ? (
+        <div role="tablist" aria-label={t('Các phiếu đang nhập', 'Receipts in progress')} className="flex flex-wrap gap-1">
+          {session.drafts.map((draft) => {
+            const selected = draft.id === active.id
+            return (
+              <Button
+                key={draft.id}
+                role="tab"
+                aria-selected={selected}
+                size="sm"
+                variant={selected ? 'secondary' : 'ghost'}
+                onClick={() => {
+                  setError(null)
+                  setSession((prev) => ({ ...prev, activeId: draft.id }))
+                }}
+              >
+                {receiptDraftLabel(draft, vi)}
+              </Button>
+            )
+          })}
+        </div>
+      ) : null}
+
+      {savedNotice ? (
+        <Alert tone="success" onClose={() => setSavedNotice(null)}>
+          {savedNotice}
+        </Alert>
+      ) : null}
+
       <div className="grid items-start gap-4 lg:grid-cols-[260px_minmax(0,1fr)]">
         <div className="space-y-3">
           <ReceiptEvidencePanel
@@ -480,12 +638,17 @@ export function NewReceiptForm({
             onQuantityChange={() => undefined}
             value={evidence}
             onChange={applyEvidence}
+            onQueue={enqueueEvidence}
+            queueRoom={Math.max(
+              0,
+              MAX_RECEIPT_DRAFTS - session.drafts.filter((d) => d.evidence.photoUrls.length > 0).length + (evidence.photoUrls.length > 0 ? 0 : 1),
+            )}
           />
           <Input
             label={t('Số phiếu nhà cung cấp', 'Supplier document no.')}
             hint={
               manyDocuments
-                ? t('Ảnh có nhiều số phiếu — mỗi lần lưu một tờ. Đã lấy số đầu.', 'The photos show several document numbers; one receipt uses one. The first number was kept.')
+                ? t('Ảnh có nhiều số phiếu — chụp từng tờ rồi thêm phiếu. Đã lấy số đầu.', 'This photo shows several numbers. Photograph each slip. The first number was kept.')
                 : t('In trên tờ phiếu. Mỗi tờ chỉ nhập được một lần.', 'Printed on the slip; usable once.')
             }
             required
@@ -618,7 +781,7 @@ export function NewReceiptForm({
           {workItems.length === 0 ? (
             <p className="flex items-center justify-center gap-2 px-3 py-10 text-sm text-ink-muted">
               <Plus className="size-4" aria-hidden />
-              {t('Chụp một tờ phiếu để điền hàng, hoặc thêm mã không có trên phiếu.', 'Photograph one slip to fill lines, or add a SKU not on the slip.')}
+              {t('Chụp từng tờ phiếu để điền hàng, hoặc thêm mã không có trên phiếu.', 'Photograph each slip to fill lines, or add a SKU not on the slip.')}
             </p>
           ) : (
             <ul className="divide-y divide-line">
@@ -673,6 +836,7 @@ export function NewReceiptForm({
                 const mismatch = isMismatch(evidence, lines, line)
                 const across = group.length > 1 ? t(` (cộng ${group.length} ô)`, ` (${group.length} bins)`) : ''
                 const slipLabel = evidence.scan?.lines.find((l) => l.index === line.slipIndex)
+                const overflowNote = pickOverflowNote(line, vi)
                 return (
                   <li key={line.key} className="space-y-2 px-3 py-2.5">
                     <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 @2xl:grid-cols-[minmax(0,1fr)_6.5rem_auto]">
@@ -726,12 +890,9 @@ export function NewReceiptForm({
                         ]}
                       />
                     ) : null}
-                    {line.capacity !== null && line.quantity > 0 && line.onHand + line.quantity > line.capacity && !line.inReserve ? (
+                    {overflowNote ? (
                       <p role="status" className="text-xs font-medium text-warning">
-                        {t(
-                          `Ô còn chỗ ${Math.max(0, line.capacity - line.onHand)}. Phần dư vào khu lưu trữ khi lưu.`,
-                          `Bin has room for ${Math.max(0, line.capacity - line.onHand)}. Overflow goes to reserve on save.`,
-                        )}
+                        {overflowNote}
                       </p>
                     ) : null}
                     {showResult ? (
@@ -807,7 +968,9 @@ export function NewReceiptForm({
                 ) : null}
               </div>
               <Button loading={busy} disabled={problems.length > 0} onClick={() => void save()}>
-                {t('Lưu phiếu nhập', 'Save receipt')}
+                {session.drafts.length > 1
+                  ? t(`Lưu ${header.documentNo.trim() || t('phiếu này', 'this slip')}`, `Save ${header.documentNo.trim() || 'this slip'}`)
+                  : t('Lưu phiếu nhập', 'Save receipt')}
               </Button>
             </div>
           </div>

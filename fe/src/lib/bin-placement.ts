@@ -37,11 +37,19 @@ export function describeBinPlacementBlock(err: unknown, vi: boolean): string | n
   const code = getApiErrorCode(err)
   if (code === 'WH_RESERVE_LIMIT') {
     const remaining = err instanceof ApiError ? detailNumber(err, 'remaining') : null
-    const bin = getApiErrorDetailString(err, 'binCode')
+    const limit = err instanceof ApiError ? detailNumber(err, 'limit') : null
+    const sku = getApiErrorDetailString(err, 'sku')
     if (remaining == null) return formatApiError(err)
+    const who = sku ? (vi ? `Mã ${sku}` : sku) : vi ? 'Mã này' : 'This SKU'
+    if (remaining <= 0) {
+      const cap = limit ?? 500
+      return vi
+        ? `${who}: khu lưu trữ đã đủ ${cap} cái. Bỏ phần dư trên ô lấy hàng rồi lưu.`
+        : `${who}: storage is full (${cap}). Remove pick-bin overflow and save.`
+    }
     return vi
-      ? `Khu dự trữ mỗi mã giữ tối đa 500${bin ? `, ô ${bin}` : ''} chỉ còn chỗ cho ${remaining}. Giảm số nhập rồi lưu lại.`
-      : `The reserve holds at most 500 per SKU${bin ? `; ${bin}` : ''} has room for ${remaining}. Lower the count and save again.`
+      ? `${who}: khu lưu trữ còn chỗ ${remaining} cái. Giảm phần dư rồi lưu.`
+      : `${who}: storage has room for ${remaining}. Lower the overflow and save.`
   }
   if (code === 'WH_RESERVE_NEEDS_PICK_LEVELS' || code === 'WH_RESERVE_NO_FREE_BIN') return formatApiError(err)
   if (code === 'WH_BIN_OVER_CAPACITY_LIMIT') {

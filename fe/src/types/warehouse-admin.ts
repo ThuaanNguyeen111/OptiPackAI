@@ -437,6 +437,7 @@ export const WAREHOUSE_ERROR_MESSAGES: Record<string, string> = {
   WH_BIN_OVER_CAPACITY: 'Vượt sức chứa ô. Xác nhận để vẫn xếp.',
   WH_BIN_OVER_CAPACITY_HARD: 'Hàng cứng không xếp vượt sức chứa. Nhập phần còn chỗ, phần còn lại sang ô khác.',
   WH_BIN_HAS_OTHER_SKU: 'Ô này đang chứa mã khác. Mỗi ô chỉ chứa 1 mã — chọn ô trống.',
+  WH_RESERVE_LIMIT: 'Khu lưu trữ mã này không còn đủ chỗ. Giảm phần dư trên ô lấy hàng rồi lưu.',
   WH_CLIENT_EVENT_REUSED:
     'Mã thao tác này đã dùng cho một thao tác khác. Hãy đóng form, mở lại rồi thực hiện lại.',
   WH_BIN_HAS_STOCK_DESIGNATION: 'Ô còn hàng — không đổi danh mục/size/màu.',
@@ -481,4 +482,5 @@ export const WAREHOUSE_ERROR_MESSAGES: Record<string, string> = {
   WH_RECEIPT_LINE_INVALID: 'Mỗi dòng phiếu phải chọn một dòng tồn, hoặc đủ ô, sàn, shop và SKU.',
   WH_RECEIPT_LINE_NOT_ASSIGNED: 'SKU chưa được gán vào ô đó. Gán SKU trước khi lập phiếu nhập.',
   WH_RECEIPT_NOT_FOUND: 'Không tìm thấy phiếu nhập.',
+  WH_RECEIPT_PHOTO_REUSED: 'Ảnh này đã dùng cho phiếu nhập khác. Chụp tờ phiếu của lần nhập này.',
 }

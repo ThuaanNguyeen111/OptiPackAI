@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
-import { AlertTriangle, Camera, Check, CheckCircle2, Images, RefreshCw, ScanText } from 'lucide-react'
+import { AlertTriangle, Camera, Check, CheckCircle2, Images, Plus, RefreshCw, ScanText } from 'lucide-react'
 import { Alert } from '../ui/Alert'
 import { Button } from '../ui/Button'
 import { NumberInput } from '../ui/Input'
@@ -10,16 +10,18 @@ import { CameraCapture } from '../proof/CameraCapture'
 import { CAMERA_BUTTON_CLASS, PICK_BUTTON_CLASS, canUseCamera } from '../proof/camera'
 import { cloudinaryThumb } from '../../lib/cloudinary-thumb'
 import { listReceiptPhotos, scanReceipt, uploadReceiptPhotos, type StoredReceiptPhoto } from '../../api/receipt-evidence.api'
-import { ApiError, formatApiError, getApiErrorCode, getApiErrorDetailString } from '../../lib/api'
+import { MAX_PROOF_PHOTOS } from '../../api/proof-photos.api'
+import { ApiError, formatApiError, getApiErrorCode, getApiErrorDetailString, isUncertainWrite } from '../../lib/api'
 import { cn } from '../../lib/cn'
 import {
   EMPTY_RECEIPT_EVIDENCE,
   guessLine,
+  MAX_LIBRARY_PICK,
   MAX_PHOTOS,
   selectedLine,
   type ReceiptEvidenceState,
 } from './receipt-evidence'
-import { extraDocumentCount, primaryDocumentNo } from './receipt-form'
+import { extraDocumentCount, MAX_RECEIPT_DRAFTS, primaryDocumentNo } from './receipt-form'
 import { MISMATCH_REASONS } from '../../lib/reason-codes'
 import { ReasonField } from '../ui/ReasonField'
 
@@ -34,12 +36,52 @@ const OCR_UNAVAILABLE = 'WH_RECEIPT_OCR_UNAVAILABLE'
 function ocrErrorText(err: unknown, vi: boolean): string {
   const code = getApiErrorCode(err)
   if (code === 'WH_RECEIPT_OCR_NOT_A_SLIP') {
-    return vi ? 'Ảnh không giống phiếu giao hàng. Thử chụp lại cho rõ.' : 'This does not look like a delivery slip.'
+    return vi ? 'Ảnh không giống phiếu giao hàng' : 'This does not look like a delivery slip'
   }
   if (code === OCR_UNAVAILABLE) {
-    return vi ? 'Chưa cấu hình AI đọc phiếu.' : 'Slip reading is not set up.'
+    return vi ? 'Chưa cấu hình AI đọc phiếu' : 'Slip reading is not set up'
+  }
+  if (code === 'WH_RECEIPT_PHOTO_REUSED') {
+    return vi ? 'Ảnh này đã nhập kho rồi' : 'This photo was already used'
+  }
+  if (code === 'WH_RECEIPT_DOCUMENT_REUSED') {
+    return formatApiError(err)
+  }
+  if (isUncertainWrite(err)) {
+    return vi ? 'Chưa đọc được phiếu' : 'Could not read the slip'
   }
   return formatApiError(err)
+}
+
+function isReuseError(code: string | null | undefined): boolean {
+  return code === 'WH_RECEIPT_PHOTO_REUSED' || code === 'WH_RECEIPT_DOCUMENT_REUSED'
+}
+
+function ocrErrorHint(
+  value: ReceiptEvidenceState,
+  photosOnly: boolean,
+  vi: boolean,
+): string | null {
+  const t = (a: string, b: string) => (vi ? a : b)
+  if (value.ocrErrorCode === 'WH_RECEIPT_OCR_NOT_A_SLIP') {
+    return t('Chụp lại cho rõ mặt chữ, hoặc chọn ảnh khác.', 'Retake a clearer photo, or pick another.')
+  }
+  if (value.ocrErrorCode === OCR_UNAVAILABLE) {
+    return t('Nhờ Admin nhập API key ở Cài đặt đóng gói & AI, rồi bấm Đọc lại.', 'Ask an Admin to add an API key in Packaging & AI settings, then retry.')
+  }
+  if (value.ocrErrorCode === 'WH_RECEIPT_PHOTO_REUSED') {
+    return t('Bỏ ảnh này. Chụp tờ phiếu của lần nhập này.', 'Remove it and photograph this delivery’s slip.')
+  }
+  if (value.ocrErrorCode === 'WH_RECEIPT_DOCUMENT_REUSED') {
+    return t('Mỗi tờ phiếu chỉ nhập một lần. Chọn ảnh tờ khác.', 'Each supplier slip can be received once. Pick a different slip.')
+  }
+  if (value.ocrAttemptId) {
+    return photosOnly
+      ? t('Vẫn lưu được; phiếu ghi chưa đối chiếu AI.', 'You can still save; the receipt is marked unverified.')
+      : t('Vẫn tự đếm và lưu được.', 'You can still count and save.')
+  }
+  if (!photosOnly) return t('Vẫn tự đếm và lưu được.', 'You can still count and save.')
+  return t('Ảnh vẫn giữ. Bấm Đọc lại.', 'Photos are kept. Tap Retry.')
 }
 
 export function ReceiptEvidencePanel({
@@ -51,6 +93,8 @@ export function ReceiptEvidencePanel({
   onChange,
   children,
   photosOnly = false,
+  onQueue,
+  queueRoom = 0,
 }: {
   vi: boolean
   /** Mã của hàng đang nhập (SKU sàn, SKU nội bộ, mã vật tư) — để tự chọn dòng phiếu. */
@@ -65,8 +109,14 @@ export function ReceiptEvidencePanel({
   children?: ReactNode
   /** Phiếu nhiều dòng: khung này chỉ lo ảnh + AI đọc, đối chiếu làm ở từng dòng. */
   photosOnly?: boolean
+  /** Nhiều ảnh = nhiều tờ phiếu (NCC / số phiếu khác), không phải nhiều mặt cùng một tờ. */
+  onQueue?: (items: ReceiptEvidenceState[]) => void
+  /** Số phiếu nữa còn thêm được trên màn (kể cả phiếu đang mở nếu chưa có ảnh). */
+  queueRoom?: number
 }) {
   const fileRef = useRef<HTMLInputElement>(null)
+  /** replace = đổi ảnh phiếu đang mở; queue = thêm tờ phiếu khác. */
+  const pickMode = useRef<'replace' | 'queue'>('replace')
   const [busy, setBusy] = useState<'upload' | 'scan' | null>(null)
   const [uploadError, setUploadError] = useState<string | null>(null)
   const [dragging, setDragging] = useState(false)
@@ -78,50 +128,67 @@ export function ReceiptEvidencePanel({
   const diff = line && quantity > 0 ? quantity - line.quantity : 0
   const t = (a: string, b: string) => (vi ? a : b)
 
-  async function read(photoUrls: string[], base: ReceiptEvidenceState) {
-    setBusy('scan')
-    onChange({ ...base, photoUrls, pending: true })
+  async function readUrls(urls: string[]): Promise<ReceiptEvidenceState> {
+    const base = { ...EMPTY_RECEIPT_EVIDENCE, photoUrls: urls }
     try {
-      const scan = await scanReceipt(photoUrls)
-      const index = guessLine(scan, itemCodes)
-      // Nhập mù (R3, AOFP-311): không điền số trên phiếu — nhân viên đếm và nhập trước, rồi mới đối chiếu.
-      onChange({ ...base, photoUrls, scan, ocrLineIndex: index, ocrError: null, ocrErrorCode: null, pending: false })
+      const scan = await scanReceipt(urls)
+      return { ...base, scan, ocrLineIndex: guessLine(scan, itemCodes), ocrError: null, ocrErrorCode: null, pending: false }
     } catch (err: unknown) {
       const attempt = err instanceof ApiError ? getApiErrorDetailString(err, 'ocrAttemptId') : null
-      onChange({
+      return {
         ...base,
-        photoUrls,
         scan: null,
         ocrLineIndex: null,
         ocrError: ocrErrorText(err, vi),
         ocrErrorCode: getApiErrorCode(err) ?? null,
         ocrAttemptId: attempt,
         pending: false,
-      })
+      }
+    }
+  }
+
+  async function read(photoUrls: string[], base: ReceiptEvidenceState) {
+    setBusy('scan')
+    onChange({ ...base, photoUrls, pending: true })
+    try {
+      onChange(await readUrls(photoUrls))
     } finally {
       setBusy(null)
     }
   }
 
-  async function pick(files: FileList | File[] | null) {
+  async function pick(files: FileList | File[] | null, mode: 'replace' | 'queue' = pickMode.current) {
     if (!files || files.length === 0) return
     const images = Array.from(files).filter((f) => f.type.startsWith('image/') || f.type === 'application/pdf' || /\.(heic|heif)$/i.test(f.name))
     if (images.length === 0) {
       setUploadError(t('Chỉ nhận ảnh (JPG, PNG, WebP, HEIC) hoặc file PDF.', 'Images (JPG, PNG, WebP, HEIC) or PDF only.'))
       return
     }
-    const chosen = images.slice(0, MAX_PHOTOS)
+    const canQueue = Boolean(onQueue) && (mode === 'queue' || (mode === 'replace' && value.photoUrls.length === 0 && images.length > 1))
+    const room = canQueue ? Math.max(1, queueRoom || MAX_RECEIPT_DRAFTS) : MAX_PHOTOS
+    const chosen = images.slice(0, room)
     setUploadError(
-      images.length > MAX_PHOTOS
-        ? t(`Một phiếu tối đa ${MAX_PHOTOS} ảnh (các mặt của cùng một tờ). Ảnh sau không dùng.`, `One receipt uses at most ${MAX_PHOTOS} photos of the same slip. Extra files were skipped.`)
+      images.length > room
+        ? t(`Tối đa ${room} phiếu một lúc. Ảnh sau không dùng.`, `At most ${room} slips at once. Extra files were skipped.`)
         : null,
     )
     setBusy('upload')
-    onChange({ ...value, pending: true })
+    if (!canQueue) onChange({ ...value, pending: true })
     try {
-      const photoUrls = await uploadReceiptPhotos(chosen)
-      const base = { ...EMPTY_RECEIPT_EVIDENCE, photoUrls }
-      await read(photoUrls, base)
+      const uploaded: string[] = []
+      for (let i = 0; i < chosen.length; i += MAX_PROOF_PHOTOS) {
+        uploaded.push(...(await uploadReceiptPhotos(chosen.slice(i, i + MAX_PROOF_PHOTOS))))
+      }
+      if (canQueue && onQueue && uploaded.length > 0) {
+        setBusy('scan')
+        const results: ReceiptEvidenceState[] = []
+        for (const url of uploaded) results.push(await readUrls([url]))
+        onQueue(results)
+        setBusy(null)
+        return
+      }
+      const photoUrls = uploaded.slice(0, MAX_PHOTOS)
+      await read(photoUrls, { ...EMPTY_RECEIPT_EVIDENCE, photoUrls })
     } catch (err: unknown) {
       setUploadError(formatApiError(err))
       onChange({ ...value, pending: false })
@@ -129,6 +196,23 @@ export function ReceiptEvidencePanel({
     } finally {
       if (fileRef.current) fileRef.current.value = ''
     }
+  }
+
+  function openFiles(mode: 'replace' | 'queue') {
+    pickMode.current = mode
+    fileRef.current?.click()
+  }
+
+  function openCamera(mode: 'replace' | 'queue') {
+    pickMode.current = mode
+    setShots([])
+    setCameraOpen(true)
+  }
+
+  function addSlip() {
+    if (queueRoom <= 0) return
+    if (canUseCamera()) openCamera('queue')
+    else openFiles('queue')
   }
 
   /** Bỏ riêng 1 ảnh: còn ảnh thì AI đọc lại trên các ảnh còn lại, hết ảnh thì về trạng thái trống. */
@@ -145,16 +229,18 @@ export function ReceiptEvidencePanel({
   function onDrop(e: DragEvent<HTMLButtonElement>) {
     e.preventDefault()
     setDragging(false)
-    if (busy === null) void pick(e.dataTransfer.files)
+    if (busy === null) void pick(e.dataTransfer.files, value.photoUrls.length === 0 && onQueue ? 'queue' : 'replace')
   }
 
   const hasPhotos = value.photoUrls.length > 0
 
   return (
     <section className="space-y-3 rounded-lg border border-line bg-surface p-3" aria-label={t('Phiếu nhà cung cấp', 'Supplier slip')}>
-      <div className="flex items-baseline justify-between gap-2">
+      <div>
         <h3 className="text-xs font-semibold text-ink">{t('Phiếu nhà cung cấp', 'Supplier slip')}</h3>
-        <span className="shrink-0 text-xs text-ink-muted">{t('Bắt buộc · tối đa 3 ảnh', 'Required · up to 3 photos')}</span>
+        <p className="text-xs text-ink-muted">
+          {t('Một ảnh = một tờ. Hai nhà cung cấp = hai phiếu nhập.', 'One photo is one slip. Two suppliers are two receipts.')}
+        </p>
       </div>
 
       <input
@@ -167,52 +253,45 @@ export function ReceiptEvidencePanel({
       />
 
       {hasPhotos ? (
-        <div className="flex items-start gap-2">
-          <div className="flex min-w-0 flex-1 flex-wrap gap-2">
-            {value.photoUrls.map((url, i) => (
-              <RemovablePhoto
-                key={url}
-                src={thumbUrl(url)}
-                href={url}
-                alt={t(`Ảnh phiếu ${i + 1}`, `Slip photo ${i + 1}`)}
-                imgClassName="h-16 w-12 rounded-md bg-surface-alt object-cover object-top"
-                disabled={busy !== null}
-                removeLabel={t(`Bỏ ảnh phiếu ${i + 1}`, `Remove slip photo ${i + 1}`)}
-                onRemove={() => removePhoto(i)}
-              />
-            ))}
-          </div>
-          <div className="flex shrink-0 flex-col items-end gap-1">
+        <div className="space-y-2">
+          {value.photoUrls[0] ? (
+            <RemovablePhoto
+              src={thumbUrl(value.photoUrls[0])}
+              href={value.photoUrls[0]}
+              alt={t('Ảnh phiếu nhà cung cấp', 'Supplier slip photo')}
+              imgClassName="aspect-[3/4] w-full max-w-[9.5rem] rounded-md bg-surface-alt object-cover object-top"
+              disabled={busy !== null}
+              removeLabel={t('Bỏ ảnh phiếu', 'Remove slip photo')}
+              onRemove={() => removePhoto(0)}
+            />
+          ) : null}
+          <div className="flex flex-wrap gap-x-3 gap-y-1">
             {canUseCamera() ? (
-              <Button
-                variant="secondary"
-                size="sm"
-                icon={<Camera />}
-                disabled={busy !== null}
-                onClick={() => {
-                  setShots([])
-                  setCameraOpen(true)
-                }}
-              >
+              <Button variant="ghost" size="sm" disabled={busy !== null} onClick={() => openCamera('replace')}>
                 {t('Chụp lại', 'Retake')}
               </Button>
             ) : null}
             <Button
-              variant={canUseCamera() ? 'ghost' : 'secondary'}
+              variant="ghost"
               size="sm"
               loading={busy === 'upload'}
               disabled={busy !== null}
-              onClick={() => fileRef.current?.click()}
+              onClick={() => openFiles('replace')}
             >
-              {busy === 'upload' ? t('Đang tải…', 'Uploading…') : t('Từ máy', 'From files')}
+              {t('Từ máy', 'From files')}
             </Button>
+            {onQueue && queueRoom > 0 ? (
+              <Button variant="ghost" size="sm" disabled={busy !== null} onClick={addSlip} icon={<Plus />}>
+                {t('Thêm phiếu khác', 'Add another slip')}
+              </Button>
+            ) : null}
           </div>
         </div>
       ) : (
         <Button
           variant="secondary"
           disabled={busy !== null}
-          onClick={() => fileRef.current?.click()}
+          onClick={() => openFiles('replace')}
           onDragOver={(e) => {
             e.preventDefault()
             setDragging(true)
@@ -229,7 +308,7 @@ export function ReceiptEvidencePanel({
             {busy === 'upload' ? t('Đang tải ảnh…', 'Uploading…') : t('Chọn ảnh hoặc PDF phiếu', 'Choose a slip photo or PDF')}
           </span>
           <span className="text-xs font-normal text-ink-muted">
-            {t('Bấm hoặc kéo thả vào đây · PDF lấy trang đầu', 'Click or drop here · PDF uses page 1')}
+            {t('Hai nhà cung cấp thì chọn hai ảnh — mỗi NCC một phiếu.', 'Two suppliers: pick two photos — one receipt each.')}
           </span>
         </Button>
       )}
@@ -241,9 +320,18 @@ export function ReceiptEvidencePanel({
           onPick={(photoUrls) => {
             setLibraryOpen(false)
             setUploadError(null)
-            const base = { ...EMPTY_RECEIPT_EVIDENCE, photoUrls }
-            void read(photoUrls, base)
+            if (onQueue && photoUrls.length > 1) {
+              setBusy('scan')
+              void Promise.all(photoUrls.map((url) => readUrls([url]))).then((items) => {
+                onQueue(items)
+                setBusy(null)
+              })
+              return
+            }
+            const base = { ...EMPTY_RECEIPT_EVIDENCE, photoUrls: photoUrls.slice(0, MAX_PHOTOS) }
+            void read(base.photoUrls, base)
           }}
+          maxSelect={onQueue ? Math.min(MAX_LIBRARY_PICK, Math.max(1, queueRoom)) : MAX_PHOTOS}
         />
       ) : hasPhotos ? null : (
         <div className="flex flex-wrap gap-1.5">
@@ -255,8 +343,7 @@ export function ReceiptEvidencePanel({
               disabled={busy !== null}
               onClick={() => {
                 setLibraryOpen(false)
-                setShots([])
-                setCameraOpen(true)
+                openCamera('replace')
               }}
               className={cn('flex-auto whitespace-nowrap', CAMERA_BUTTON_CLASS)}
             >
@@ -280,23 +367,15 @@ export function ReceiptEvidencePanel({
         <CameraCapture
           vi={vi}
           onCapture={(file) => {
-            const next = [...shots, file].slice(0, MAX_PHOTOS)
-            setShots(next)
-            // Đủ số ảnh tối đa thì dùng luôn.
-            if (next.length >= MAX_PHOTOS) {
-              setCameraOpen(false)
-              void pick(next)
-            }
+            setCameraOpen(false)
+            setShots([])
+            void pick([file], pickMode.current)
           }}
           onClose={() => {
             setCameraOpen(false)
-            if (shots.length > 0) void pick(shots)
+            if (shots.length > 0) void pick(shots, pickMode.current)
           }}
-          hint={
-            vi
-              ? `Đã chụp ${String(shots.length)}/${String(MAX_PHOTOS)} ảnh. Bấm "Xong" để tải lên và đọc phiếu.`
-              : `${String(shots.length)}/${String(MAX_PHOTOS)} taken. Press "Done" to upload.`
-          }
+          hint={t('Chụp rõ cả tờ phiếu, gồm số phiếu và nhà cung cấp.', 'Capture the whole slip, including the number and supplier.')}
         />
       ) : null}
 
@@ -311,29 +390,25 @@ export function ReceiptEvidencePanel({
 
       {value.ocrError && busy === null ? (
         <Alert
-          tone="warning"
+          tone={isReuseError(value.ocrErrorCode) ? 'danger' : 'warning'}
           title={value.ocrError}
           actions={
-            <Button variant="link" size="sm" icon={<RefreshCw />} onClick={() => void read(value.photoUrls, value)}>
-              {t('Đọc lại', 'Retry')}
-            </Button>
+            isReuseError(value.ocrErrorCode) ? undefined : (
+              <Button variant="link" size="sm" icon={<RefreshCw />} onClick={() => void read(value.photoUrls, value)}>
+                {t('Đọc lại', 'Retry')}
+              </Button>
+            )
           }
         >
-          {!photosOnly
-            ? t('Bạn vẫn tự đếm và lưu được.', 'You can still count and save.')
-            : value.ocrAttemptId
-              ? t('Bạn vẫn tự đếm và lưu được, phiếu sẽ ghi "chưa đối chiếu AI".', 'You can still save; the receipt is marked "not verified by AI".')
-              : value.ocrErrorCode === OCR_UNAVAILABLE
-                ? t('Chưa lưu được phiếu. Nhờ Admin nhập API key ở Cài đặt đóng gói & AI rồi bấm Đọc lại.', 'Ask an Admin to add an API key in Packaging & AI settings, then retry.')
-                : t('Chưa lưu được phiếu bằng ảnh này.', 'This photo cannot be used for the receipt.')}
+          {ocrErrorHint(value, photosOnly, vi)}
         </Alert>
       ) : null}
 
       {photosOnly && value.scan && busy === null ? (
         <p role="status" className="text-xs text-ink-muted">
           {t(
-            `AI đọc ${value.scan.lines.length} dòng${value.scan.documentNo ? ` · ${primaryDocumentNo(value.scan.documentNo)}` : ''}${extraDocumentCount(value.scan.documentNo) > 1 ? ' · ảnh có nhiều tờ, mỗi lần lưu một phiếu' : ''}.`,
-            `AI read ${value.scan.lines.length} line(s)${value.scan.documentNo ? ` · ${primaryDocumentNo(value.scan.documentNo)}` : ''}${extraDocumentCount(value.scan.documentNo) > 1 ? ' · photos show several slips; save one at a time' : ''}.`,
+            `AI đọc ${value.scan.lines.length} dòng${value.scan.documentNo ? ` · ${primaryDocumentNo(value.scan.documentNo)}` : ''}${value.scan.supplier ? ` · ${value.scan.supplier}` : ''}${extraDocumentCount(value.scan.documentNo) > 1 ? ' · ảnh có nhiều số phiếu, chụp từng tờ rồi thêm phiếu' : ''}.`,
+            `AI read ${value.scan.lines.length} line(s)${value.scan.documentNo ? ` · ${primaryDocumentNo(value.scan.documentNo)}` : ''}${value.scan.supplier ? ` · ${value.scan.supplier}` : ''}${extraDocumentCount(value.scan.documentNo) > 1 ? ' · several numbers in one photo; photograph each slip' : ''}.`,
           )}
         </p>
       ) : null}
@@ -437,7 +512,17 @@ function shortTime(iso: string | null, vi: boolean): string {
 }
 
 /** 16/11/2026 — chọn lại ảnh phiếu đã tải lên trước đó (VD chụp bằng điện thoại, chọn trên máy tính). */
-function StoredPhotoPicker({ vi, onCancel, onPick }: { vi: boolean; onCancel: () => void; onPick: (urls: string[]) => void }) {
+function StoredPhotoPicker({
+  vi,
+  onCancel,
+  onPick,
+  maxSelect = MAX_PHOTOS,
+}: {
+  vi: boolean
+  onCancel: () => void
+  onPick: (urls: string[]) => void
+  maxSelect?: number
+}) {
   const t = (a: string, b: string) => (vi ? a : b)
   const [photos, setPhotos] = useState<StoredReceiptPhoto[]>([])
   const [cursor, setCursor] = useState<string | null>(null)
@@ -479,7 +564,7 @@ function StoredPhotoPicker({ vi, onCancel, onPick }: { vi: boolean; onCancel: ()
   }, [])
 
   function toggle(url: string) {
-    setSelected((cur) => (cur.includes(url) ? cur.filter((u) => u !== url) : cur.length >= MAX_PHOTOS ? cur : [...cur, url]))
+    setSelected((cur) => (cur.includes(url) ? cur.filter((u) => u !== url) : cur.length >= maxSelect ? cur : [...cur, url]))
   }
 
   return (
@@ -487,7 +572,7 @@ function StoredPhotoPicker({ vi, onCancel, onPick }: { vi: boolean; onCancel: ()
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs font-semibold text-ink">{t('Ảnh phiếu đã tải lên', 'Uploaded slip photos')}</p>
         <span className="text-xs text-ink-muted tabular-nums">
-          {t(`Đã chọn ${selected.length}/${MAX_PHOTOS}`, `${selected.length}/${MAX_PHOTOS} selected`)}
+          {t(`Đã chọn ${selected.length}/${maxSelect}`, `${selected.length}/${maxSelect} selected`)}
         </span>
       </div>
 
