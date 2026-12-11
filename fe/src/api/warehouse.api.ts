@@ -1235,13 +1235,20 @@ export function writeStoredWarehouseId(id: string): void {
 /** Mở PDF kho (`GET /documents/bin-labels|sku-labels|picking-list|stock-receipt`) ở tab mới. */
 export async function openWarehouseDocument(path: string): Promise<void> {
   if (sendToApp({ type: 'optipack:document', path })) return
-  const blob = await apiRequestBlob(path)
-  const url = URL.createObjectURL(blob)
-  const opened = window.open(url, '_blank', 'noopener')
-  if (!opened) {
-    URL.revokeObjectURL(url)
-    throw new Error('Trình duyệt đang chặn cửa sổ mới. Cho phép popup rồi in lại.')
+  // Mở tab ngay trong lượt bấm: chờ tải PDF xong mới mở thì trình duyệt coi là popup tự bật và chặn.
+  // Không truyền 'noopener' — khi có cờ đó window.open luôn trả null dù tab đã mở.
+  const tab = window.open('', '_blank')
+  if (!tab) throw new Error('Trình duyệt đang chặn cửa sổ mới. Cho phép popup rồi in lại.')
+  tab.opener = null
+  let blob: Blob
+  try {
+    blob = await apiRequestBlob(path)
+  } catch (err) {
+    tab.close()
+    throw err
   }
+  const url = URL.createObjectURL(blob)
+  tab.location.href = url
   window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
 }
 

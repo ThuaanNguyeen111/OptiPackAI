@@ -109,7 +109,7 @@ export const NOTIFICATION_TYPE_LABELS: Record<
   picking_assigned: { vi: 'Được giao lấy hàng', en: 'Picking assigned' },
   packing_assigned: { vi: 'Được giao đóng gói', en: 'Packing assigned' },
   packing_parcel_held: { vi: 'Kiện lệch cân', en: 'Parcel held' },
-  packing_issue: { vi: 'Sự cố lúc đóng', en: 'Packing issue' },
+  packing_issue: { vi: 'Sự cố', en: 'Incident' },
   unpack_required: { vi: 'Cần tháo kiện', en: 'Unpack required' },
   return_to_shelf: { vi: 'Trả hàng về ô', en: 'Return to shelf' },
   packing_blocked: { vi: 'Kẹt đóng gói — SKU chưa đo', en: 'Packing blocked — unmeasured SKU' },

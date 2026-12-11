@@ -1,5 +1,6 @@
 import { UserRole, type UserRole as Role } from '../types/auth'
 import type { AppNotification } from '../types/notifications'
+import { INCIDENTS_PATH } from './nav-config'
 
 /**
  * Deep-link theo type + role — không đụng Admin OAuth / marketplace connect.
@@ -101,6 +102,10 @@ export function resolveNotificationPath(
   }
   if (type === 'consolidation_name_mismatch') {
     return '/app/order-groups'
+  }
+  // Báo hỏng/thiếu lúc lấy/đóng: Admin mở trang Sự cố đúng nhóm (trang chỉ dành cho Admin).
+  if (type === 'packing_issue' && role === UserRole.ADMIN) {
+    return entityId ? `${INCIDENTS_PATH}?group=${encodeURIComponent(entityId)}` : INCIDENTS_PATH
   }
   if (
     type === 'group_auto_canceled' ||

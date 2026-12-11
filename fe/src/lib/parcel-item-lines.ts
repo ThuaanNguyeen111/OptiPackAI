@@ -11,7 +11,7 @@ export type ParcelSkuLine = {
 
 export type ParcelOrderBlock = {
   key: string
-  /** "sàn · mã đơn · người nhận"; rỗng khi kế hoạch không có thông tin. */
+  /** "sàn · người nhận"; rỗng khi kế hoạch không có thông tin. */
   heading: string
   items: ParcelSkuLine[]
 }
@@ -51,12 +51,10 @@ export function groupParcelItems(
 
   return [...blocks].map(([orderId, lines]) => {
     const order = orders.find((row) => row.orderId === orderId)
-    const orderIndex = parcel.orderIds?.indexOf(orderId) ?? -1
-    const code = order?.platformOrderId ?? parcel.platformOrderIds?.[orderIndex] ?? (singleOrder ? parcel.platformOrderId : null)
     const name = order?.recipientName ?? (singleOrder ? parcel.recipientName : null)
     return {
       key: orderId,
-      heading: [code && platformOf ? platformName(platformOf(orderId)) : null, code, name].filter(Boolean).join(' · '),
+      heading: [orderId && platformOf ? platformName(platformOf(orderId)) : null, name].filter(Boolean).join(' · '),
       items: [...lines.values()].map(({ sku, total, scanned, lastScannedKey }) => ({
         sku,
         total,
