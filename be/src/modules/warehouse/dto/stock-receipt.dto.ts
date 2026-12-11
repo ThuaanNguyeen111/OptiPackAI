@@ -232,6 +232,23 @@ export class CreateStockReceiptDto {
   @MaxLength(300)
   partial_reason_note?: string;
 
+  @ApiPropertyOptional({
+    description:
+      '11/12/2026 — nhân viên bấm "AI đọc sai": nhận lô theo số đếm tay dù khác số AI đọc (bỏ luật khớp phiếu). Phiếu gắn cờ `aiMisread`, báo Admin xem ảnh. ' +
+      'Không gửi + số đếm khác phiếu → 409 WH_RECEIPT_COUNT_MISMATCH. Chỉ có tác dụng khi có `ocr_scan_id`.',
+    example: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  ai_misread?: boolean;
+
+  @ApiPropertyOptional({ description: '11/12/2026 — ghi chú kèm "AI đọc sai" (VD "Dòng 2 phiếu ghi 37, AI đọc 87").', example: 'Dòng 2 phiếu ghi 37, AI đọc 87' })
+  @IsOptional()
+  @TrimText()
+  @IsString()
+  @MaxLength(300)
+  ai_misread_note?: string;
+
   @ApiPropertyOptional({ description: 'AOFP-328 — mã thao tác do app sinh (UUID). Gửi lại cùng mã → trả phiếu cũ, tồn không cộng lần 2.', example: '0b6f7c1e-3a5d-4c1e-9a52-7d1f0c2b9e11' })
   @IsOptional()
   @IsString()

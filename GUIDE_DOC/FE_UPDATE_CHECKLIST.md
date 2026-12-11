@@ -13,6 +13,7 @@
 
 | # | Việc | Mục | Ước lượng | Trạng thái |
 |---|---|---|---|---|
+| 41 | 🆕 11/12 **Phiếu nhập phải khớp số trên phiếu + Từ chối lô + AI đọc sai; hỏa tốc chờ khách** (BE AOFP-553 – 555) | 40 | ~1 ngày | ☐ Chưa làm |
 | 40 | 🆕 11/12 **Lấy hàng theo khay: SKU chia nhiều đơn** (lỗi FE, không đổi BE) — 🟡 AOFP-535 (trên main) đã sửa trường hợp lấy đủ cả dòng (khay nào cũng tự đủ); còn: lấy một phần nhiều cái chỉ cho chọn 1 khay, chip khay không bấm được, số đã xếp (khi chưa lấy đủ) mất khi tải lại trang | 39 | ~3 giờ | ☐ Chưa làm |
 | 39 | 🆕 11/12 **Phiếu nhập: ô tích "Giữ phần dư trong ô (+30%)" từng dòng** (BE AOFP-539) | 38 | ~1–2 giờ | ☐ Chưa làm |
 | 38 | 🆕 11/12 **AI đọc phiếu điền sẵn cả phiếu nhập** (BE AOFP-525): `POST /receipt-ocr` gửi thêm `warehouse_id`; điền sẵn NCC, ngày, số phiếu, **mã lô** (`lotCode`), từng dòng: **mã SKU** (`lines[].match`) + ô + **số lượng**; dòng `match: null` báo "không tìm thấy" để nhập tay. Bỏ nhập mù (thay 20.1) | 37 | ~3 giờ | ☐ Chưa làm |
@@ -32,6 +33,25 @@
 **Quy ước chung** ở đầu file vẫn áp dụng. Chưa bấm thử trên dữ liệu thật — ô nghiệm thu ở phụ lục vẫn là việc của người test.
 
 ---
+
+## 40. 🆕 11/12/2026 — Phiếu nhập phải khớp số trên phiếu, Từ chối lô, AI đọc sai; nhóm hỏa tốc chờ khách (dòng 41, BE AOFP-553 – 555)
+
+**Thay đổi nghiệp vụ (Thuận chốt 11/12):** hàng chỉ nhập kho khi đếm đủ, đúng số in trên phiếu NCC. Lệch thì **không nhập**: hoặc từ chối cả lô, hoặc (khi chắc AI đọc nhầm) nhận theo số đếm tay. 🔄 Bỏ luật "khớp một phần + chọn lý do lệch" (mục 31 / 37).
+
+**Màn Lập phiếu nhập (`fe/src/components/warehouse/NewReceiptForm.tsx`):**
+
+| # | Việc |
+|---|---|
+| 40.1 | Dòng có số đếm ≠ số AI đọc, dòng trên phiếu chưa gắn dòng nhập, dòng nhập không có trên phiếu → đỏ tại dòng, **khoá nút Lưu**, chữ cạnh nút: "Số đếm phải khớp số trên phiếu. Lệch thì Từ chối lô hoặc chọn AI đọc sai." Bỏ ô lý do khớp một phần / lý do lệch. BE vẫn chặn: 409 `WH_RECEIPT_COUNT_MISMATCH` (`details.problems[]`) → tô đúng dòng theo `lineIndex`. |
+| 40.2 | Nút **Từ chối lô** (Warehouse Staff + Admin), chỉ hiện khi có lệch: hộp chọn lý do (Giao thiếu / Giao dư / Sai mã hàng / Sai lô hàng / Hàng hỏng / Khác + ghi chú) → `POST .../receipts/reject` với ảnh, `ocr_scan_id`, NCC, số phiếu, mã lô, các dòng đếm thật. Xong báo "Đã từ chối lô, đã báo Admin và Chủ cửa hàng". |
+| 40.3 | Nút phụ **AI đọc sai — nhận theo số đếm** (chỉ khi có lệch): hỏi lại "Hệ thống sẽ nhận đúng số bạn đếm và báo Admin kiểm tra ảnh phiếu", gửi `ai_misread: true` + `ai_misread_note` (tuỳ chọn). |
+| 40.4 | Danh sách / chi tiết phiếu: nhãn **Từ chối nhận** (`status: rejected`) kèm lý do, bảng dòng đếm thật so với số trên phiếu; nhãn **AI đọc sai** (`aiMisread`); cảnh báo `LOT_CODE_REJECTED_BEFORE` "Mã lô này từng bị từ chối ở phiếu {rejectedLotReceiptCode}". Phiếu từ chối không có nút Duyệt / Chụp lại / Huỷ (BE trả 409 `WH_RECEIPT_REJECTED`). |
+| 40.5 | Gửi nhiều ảnh mà BE trả 422 `WH_RECEIPT_OCR_MIXED_SLIPS` → hiện đúng câu của BE và chỉ ảnh nào lệch (`details.conflicts[].photoIndexes`); không cho lưu, bảo nhập từng phiếu riêng. |
+| 40.6 | Thông báo `receipt_rejected`, `receipt_ai_misread` mở `/app/inventory?view=receipts&receipt=<id>`. |
+
+**Nhóm hỏa tốc thiếu hàng (màn Lấy hàng, Nhóm đơn, Đóng gói):** nhóm có `customerConfirmation.express === true` → nhãn "Đang chờ khách — còn X phút" (đếm ngược tới `deadlineAt`), ẩn "Giao phần có sẵn" / "Lấy lại" trong lúc chờ (BE chặn). Sau khi khách đồng ý, nhóm có thể quay lại `picking` để lấy nốt các món khác; nút "Hoàn tất lấy hàng" không còn đòi đủ món khách đã chấp nhận thiếu.
+
+**Kiểm tra:** phiếu 30 cái, đếm 28 → khoá Lưu; bấm Từ chối lô → phiếu "Từ chối nhận", tồn không đổi; lập lại cùng số phiếu → 409 số phiếu đã dùng. Đếm 28, bấm AI đọc sai → nhập 28, Admin có thông báo.
 
 ## 39. 🆕 11/12/2026 — Lấy hàng theo khay: SKU chia nhiều đơn (dòng 40, lỗi FE)
 

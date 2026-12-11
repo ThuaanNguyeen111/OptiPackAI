@@ -429,3 +429,7 @@ strong, .summary-line, .checkout-summary-line, .order-cost-line, td, .ticket-lin
 .admin-express textarea { width: 100%; min-height: 180px; padding: 8px; border: 1px solid var(--rule); font: 13px/1.5 var(--body); }
 .admin-express-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
 @media (max-width: 720px) { .admin-dim-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .admin-category-row { grid-template-columns: 1fr 1fr; } }
+
+/* 11/12/2026 — hỏa tốc thiếu hàng: 2 lựa chọn trong khung hỏi khách */
+.order-short-options { margin: 8px 0 4px; padding-left: 18px; }
+.order-short-options li { margin: 2px 0; }

@@ -45,7 +45,7 @@ import { StockReceiptDocument } from './schemas/stock-receipt.schema';
 import { Features } from '../role-permissions/feature-scope';
 import { BACKDATE_REASONS, NO_PHOTO_REASONS, reasonText } from '../../common/reasons/reason-codes';
 import { ReviewReceiptsDto } from './dto/review-receipts.dto';
-import { CancelReceiptDto, RequestReceiptRetakeDto, ResubmitReceiptPhotosDto } from './dto/receipt-actions.dto';
+import { CancelReceiptDto, RejectStockReceiptDto, RequestReceiptRetakeDto, ResubmitReceiptPhotosDto } from './dto/receipt-actions.dto';
 
 // 15/10/2026 — lô hàng + phiếu nhập (FIFO theo ngày nhập kho).
 interface StockLotResponse {
@@ -129,7 +129,17 @@ interface StockReceiptResponse {
   reviewedAt: Date | null;
   reviewedBy: string | null;
   /** 09/12/2026 — phiếu đã huỷ (tồn của phiếu đã trừ) / yêu cầu chụp lại ảnh. Phiếu cũ: active, null. */
-  status: 'active' | 'cancelled';
+  status: 'active' | 'cancelled' | 'rejected';
+  /** 11/12/2026 — phiếu "Từ chối nhận" (không cộng tồn). Phiếu khác: null / []. */
+  rejectedAt: Date | null;
+  rejectedBy: string | null;
+  rejectReason: string | null;
+  rejectedLines: { label: string; quantity: number; ocrLineIndex: number | null; ocrQuantity: number | null }[];
+  /** 11/12/2026 — nhận theo số đếm tay vì nhân viên báo AI đọc sai. */
+  aiMisread: boolean;
+  aiMisreadNote: string | null;
+  /** 11/12/2026 — mã lô trùng phiếu đã "Từ chối nhận" (mã phiếu đó), null = không trùng. */
+  rejectedLotReceiptCode: string | null;
   cancelledAt: Date | null;
   cancelledBy: string | null;
   cancelReason: string | null;
@@ -147,6 +157,9 @@ function receiptWarnings(doc: StockReceiptDocument): string[] {
   if (doc.over_capacity_bins.length > 0) warnings.push('OVER_CAPACITY');
   if (doc.ai_unverified) warnings.push('AI_UNVERIFIED'); // 07/12/2026 (10.4)
   if (doc.retake_requested_at) warnings.push('RETAKE_REQUESTED'); // 09/12/2026
+  if (doc.ai_misread) warnings.push('AI_MISREAD'); // 11/12/2026
+  if (doc.rejected_lot_receipt_code) warnings.push('LOT_CODE_REJECTED_BEFORE'); // 11/12/2026
+  if (doc.status === 'rejected') warnings.push('REJECTED'); // 11/12/2026
   return warnings;
 }
 function toReceiptResponse(doc: StockReceiptDocument): StockReceiptResponse {
@@ -218,6 +231,13 @@ function toReceiptResponse(doc: StockReceiptDocument): StockReceiptResponse {
     retakeNote: doc.retake_note,
     retakeSubmittedAt: doc.retake_submitted_at,
     previousPhotoUrls: doc.previous_photo_urls,
+    rejectedAt: doc.rejected_at ?? null,
+    rejectedBy: doc.rejected_by ?? null,
+    rejectReason: doc.reject_reason ?? null,
+    rejectedLines: (doc.rejected_lines ?? []).map((l) => ({ label: l.label, quantity: l.quantity, ocrLineIndex: l.ocr_line_index, ocrQuantity: l.ocr_quantity })),
+    aiMisread: doc.ai_misread,
+    aiMisreadNote: doc.ai_misread_note ?? null,
+    rejectedLotReceiptCode: doc.rejected_lot_receipt_code ?? null,
     warnings: receiptWarnings(doc),
   };
 }
@@ -1104,6 +1124,23 @@ export class WarehouseController {
     this.assertObjectId(warehouseId, 'warehouseId');
     const docs = await this.warehouseService.listReceipts(warehouseId, query.limit ?? 50, query.ocr_status, query.flagged === 'true');
     return docs.map(toReceiptResponse);
+  }
+
+  @Post('warehouses/:warehouseId/receipts/reject')
+  @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF)
+  @ApiOperation({
+    summary: '11/12/2026 — "Từ chối lô / Sai lô": hàng NCC giao không khớp phiếu → KHÔNG nhập kho.',
+    description:
+      'Lưu phiếu `status: rejected` (không cộng tồn) giữ ảnh, NCC, số phiếu, lý do (`reason_code`), số đếm được (`lines`). Số phiếu NCC bị khoá: NCC giao lại phải dùng phiếu mới. ' +
+      'Báo Admin + Store Owner. Cần `ocr_scan_id` (hoặc `ocr_attempt_id` khi AI lỗi tạm thời) như phiếu nhập. Số phiếu đã dùng → 409 WH_RECEIPT_DOCUMENT_REUSED.',
+  })
+  async rejectReceipt(
+    @Param('warehouseId') warehouseId: string,
+    @Body() dto: RejectStockReceiptDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<StockReceiptResponse> {
+    this.assertObjectId(warehouseId, 'warehouseId');
+    return toReceiptResponse(await this.warehouseService.rejectReceipt(warehouseId, dto, user.userId));
   }
 
   @Post('warehouses/:warehouseId/receipts/review')

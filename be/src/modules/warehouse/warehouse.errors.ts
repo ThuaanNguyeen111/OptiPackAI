@@ -93,6 +93,7 @@ export const WAREHOUSE_ERROR_CODES = {
   WAREHOUSE_CODE_PROVINCE_MISMATCH: 'WH_WAREHOUSE_CODE_PROVINCE_MISMATCH', // 400 — mã kho gửi lên không đúng viết tắt tỉnh
   // 09/12/2026 — xử lý phiếu "Chưa xác minh ảnh"
   RECEIPT_CANCELLED: 'WH_RECEIPT_CANCELLED', // 409 — phiếu đã huỷ
+  RECEIPT_REJECTED: 'WH_RECEIPT_REJECTED', // 409 (11/12/2026) — phiếu "Từ chối nhận": không cộng tồn, không duyệt / huỷ / chụp lại được
   RECEIPT_STOCK_ALREADY_OUT: 'WH_RECEIPT_STOCK_ALREADY_OUT', // 409 — hàng của phiếu đã lấy / chuyển / xuất khỏi ô → không huỷ được
   RECEIPT_RETAKE_NOT_REQUESTED: 'WH_RECEIPT_RETAKE_NOT_REQUESTED', // 409 — gửi ảnh mới khi chưa ai yêu cầu chụp lại
 } as const;

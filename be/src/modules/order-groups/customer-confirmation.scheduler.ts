@@ -13,7 +13,8 @@ export class CustomerConfirmationScheduler {
 
   constructor(private readonly orderGroupsService: OrderGroupsService) {}
 
-  @Cron('30 */5 * * * *', { name: 'short-ship-customer-confirmation-expiry' })
+  // 11/12/2026 — mỗi phút: hỏa tốc chỉ chờ khách 30 phút.
+  @Cron('30 * * * * *', { name: 'short-ship-customer-confirmation-expiry' })
   async resolveExpired(): Promise<void> {
     if (this.running) return;
     this.running = true;

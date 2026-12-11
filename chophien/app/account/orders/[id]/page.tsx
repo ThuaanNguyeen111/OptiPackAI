@@ -100,6 +100,14 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
   const shippingFee = order?.shippingFee ?? 0
   const shortUnits = order?.items.reduce((sum, item) => sum + (item.short_quantity ?? 0), 0) ?? 0
   const shortRefund = order?.shortRefundAmount ?? 0
+  // 11/12/2026 — hỏa tốc thiếu hàng: tên món thiếu + giờ hết hạn (quá hạn đơn tự hủy).
+  const shortNames = order?.items
+    .filter((item) => (item.short_quantity ?? 0) > 0)
+    .map((item) => `${item.product_name_snapshot}${item.variant_snapshot ? ` ${item.variant_snapshot}` : ''}`)
+    .join(', ') ?? ''
+  const expressDeadline = order?.shortShipConfirmation?.deadlineAt
+    ? new Date(order.shortShipConfirmation.deadlineAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', hour12: false })
+    : ''
   const refunded = order?.refundedAmount ?? 0
 
   return <>
@@ -127,7 +135,21 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
               && <p>Số tiền bạn đã thanh toán sẽ được hoàn lại theo phương thức thanh toán ban đầu.</p>}
           </div>}
           {/* 27/11/2026 — chờ khách xác nhận giao thiếu: 2 nút ngay trong khung */}
-          {shortPending && <div className="order-seller-notice order-short-confirm" role="status">
+          {/* 11/12/2026 — hỏa tốc thiếu hàng: hỏi khách tối đa 30 phút, quá hạn đơn tự hủy */}
+          {shortPending && order.deliveryOption === 'express' && <div className="order-seller-notice order-short-confirm" role="status">
+            <strong>Đơn hỏa tốc cần bạn xác nhận{expressDeadline ? ` trước ${expressDeadline}` : ''}</strong>
+            <p>Trong lúc kiểm tra chất lượng trước khi giao, sản phẩm {shortNames || `${shortUnits} sản phẩm`} không đạt tiêu chuẩn và hiện chưa có hàng thay thế. Để đơn vẫn kịp giao trong khung giờ hỏa tốc, bạn chọn giúp:</p>
+            <ul className="order-short-options">
+              <li><strong>Nhận các sản phẩm còn lại</strong> — cần trả khi nhận hàng {formatVnd(Math.max(0, order.totalAmount - shortRefund))} (đã trừ {formatVnd(shortRefund)}, phí giao giữ nguyên).</li>
+              <li><strong>Hủy đơn</strong> — bạn không phải trả gì.</li>
+            </ul>
+            <p>Nếu chưa nhận được lựa chọn của bạn{expressDeadline ? ` trước ${expressDeadline}` : ''}, đơn sẽ tự hủy để bạn không phải chờ.</p>
+            <div className="order-short-actions">
+              <button className="button" disabled={accepting || cancelling} onClick={() => void handleAcceptShort()} type="button">{accepting ? 'Đang xác nhận...' : 'Nhận các sản phẩm còn lại'}</button>
+              <button className="button order-cancel-button" disabled={accepting || cancelling} onClick={() => void handleCancel()} type="button">{cancelling ? 'Đang hủy...' : 'Hủy đơn'}</button>
+            </div>
+          </div>}
+          {shortPending && order.deliveryOption !== 'express' && <div className="order-seller-notice order-short-confirm" role="status">
             <strong>Shop cần bạn xác nhận: kho thiếu {shortUnits} sản phẩm</strong>
             <p>Shop có thể giao phần có sẵn và không tính tiền phần thiếu{shortRefund ? ` (giảm ${formatVnd(shortRefund)}, cần trả khi nhận ${formatVnd(Math.max(0, order.totalAmount - shortRefund))})` : ''}. Phí vận chuyển giữ nguyên.</p>
             {order.shortShipConfirmation?.deadlineAt && <p>Vui lòng chọn trước <strong>{new Date(order.shortShipConfirmation.deadlineAt).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })}</strong>. Không phản hồi, shop sẽ giao phần có sẵn.</p>}

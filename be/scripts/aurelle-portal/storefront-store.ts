@@ -34,7 +34,8 @@ import type {
   LazadaOrderItemRaw,
   LazadaOrderRaw,
 } from '../../src/modules/marketplace-integration/adapters/lazada-protocol.client';
-import { sendBackorderEmail, sendShortShippedEmail } from './short-shipped-mailer';
+import { sendBackorderEmail, sendExpressCancelledEmail, sendShortShippedEmail } from './short-shipped-mailer';
+import { EXPRESS_QC_CANCEL_REASON, EXPRESS_TIMEOUT_CANCEL_REASON } from '../../src/modules/order-groups/utils/express-shortage';
 import { storeDb, type StoreDb } from '../../src/modules/storefront/store-collections';
 import { MOCK_STORE_CODE } from './mock-store';
 
@@ -264,6 +265,11 @@ export async function applyStatusUpdate(input: StatusUpdateInput): Promise<Statu
   // 27/11/2026 — đơn chờ shop bổ sung hàng → email cho khách (kèm hướng dẫn hủy miễn phí).
   if (result?.applied && input.status === 'backordered') {
     void sendBackorderEmail(db(), input.publicOrderId);
+  }
+  // 11/12/2026 — đơn hỏa tốc bị hủy vì thiếu hàng (không còn món giao được / khách không chọn kịp) → mail xin lỗi.
+  if (result?.applied && input.status === 'canceled_by_seller') {
+    const reason = input.reason === EXPRESS_QC_CANCEL_REASON ? 'qc' : input.reason === EXPRESS_TIMEOUT_CANCEL_REASON ? 'timeout' : null;
+    if (reason) void sendExpressCancelledEmail(db(), input.publicOrderId, reason, []);
   }
   return result;
 }

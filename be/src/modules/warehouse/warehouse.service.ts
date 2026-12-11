@@ -42,7 +42,8 @@ import { UpdateBinDto } from './dto/update-bin.dto';
 import { CategoriesService } from '../categories/categories.service';
 import { ZONE_CODE_V2_REGEX, buildBinCodeV2, computePickSequence } from './warehouse-layout';
 import { LotAllocation, StockLot, StockLotDocument } from './schemas/stock-lot.schema';
-import { StockReceipt, StockReceiptDocument, StockReceiptLine } from './schemas/stock-receipt.schema';
+import { RejectedReceiptLine, StockReceipt, StockReceiptDocument, StockReceiptLine } from './schemas/stock-receipt.schema';
+import type { RejectStockReceiptDto } from './dto/receipt-actions.dto';
 import { OldestLotInfo, StockLotLedger, fifoDateOf, generateLotCode, trimOrNull } from './stock-lot.ledger';
 import { CreateStockReceiptDto, ListStockLotsQueryDto } from './dto/stock-receipt.dto';
 import { ReceiptOcrService, type ResolvedOcrChecks } from '../receipt-ocr/receipt-ocr.service';
@@ -122,7 +123,7 @@ import { findDistrict, findProvince, warehouseCodeFor, warehouseCodeSeq, type Vn
 import { OrderGroupsService } from '../order-groups/order-groups.service';
 import { StockReservationService } from '../order-groups/stock-reservation.service';
 import { PickableItem } from '../../common/interfaces/packaging.interface';
-import { BACKDATE_REASONS, DOCUMENT_NO_MISMATCH_REASONS, MISMATCH_REASONS, PARTIAL_REASONS, reasonText } from '../../common/reasons/reason-codes';
+import { BACKDATE_REASONS, DOCUMENT_NO_MISMATCH_REASONS, MISMATCH_REASONS, PARTIAL_REASONS, REJECT_LOT_REASONS, reasonText } from '../../common/reasons/reason-codes';
 
 /** 10/12/2026 — đủ thông tin để xác định 1 mã tồn (SKU nội bộ, hoặc SKU sàn + shop khi chưa nối). */
 interface StockSkuRef {
@@ -3109,6 +3110,10 @@ export class WarehouseService {
       documentNoMismatchReason?: string | null; // 07/12/2026 (10.4 a)
       document?: ResolvedSupplierDocument; // 06/12/2026 — số phiếu NCC
       overCapacityBins?: string[]; // 06/12/2026
+      aiMisread?: boolean; // 11/12/2026
+      aiMisreadNote?: string | null;
+      rejectedLotReceiptCode?: string | null;
+      rejection?: { reason: string; lines: RejectedReceiptLine[] }; // 11/12/2026 — "Từ chối nhận"
     },
     session: ClientSession,
   ): Promise<StockReceiptDocument | null> {
@@ -3144,6 +3149,12 @@ export class WarehouseService {
           document_no_missing: r.document?.missing ?? false,
           document_no_mismatch: r.document?.mismatch ?? false,
           over_capacity_bins: r.overCapacityBins ?? [],
+          ai_misread: r.aiMisread ?? false,
+          ai_misread_note: r.aiMisreadNote ?? null,
+          rejected_lot_receipt_code: r.rejectedLotReceiptCode ?? null,
+          ...(r.rejection
+            ? { status: 'rejected' as const, rejected_at: new Date(), rejected_by: r.actorId, reject_reason: r.rejection.reason, rejected_lines: r.rejection.lines }
+            : {}),
         },
       ],
       { session },
@@ -3305,9 +3316,18 @@ export class WarehouseService {
           dto.ocr_scan_id,
           photoUrls,
           dto.lines.map((l, i) => ({ lineIndex: i, label: labels[i] ?? '', quantity: l.quantity, ocrLineIndex: l.ocr_line_index, mismatchReason: reasonText(MISMATCH_REASONS, l.mismatch_reason_code, l.mismatch_reason_note) ?? undefined })),
-          { fullCoverage: true, partialReason: reasonText(PARTIAL_REASONS, dto.partial_reason_code, dto.partial_reason_note) ?? undefined },
+          // 11/12/2026 (Thuận chốt) — số đếm phải KHỚP ĐÚNG phiếu, phiếu phải đủ dòng; lệch → 409 WH_RECEIPT_COUNT_MISMATCH,
+          // không còn "khớp một phần / lệch + lý do". Lối ra: "Từ chối lô" (POST .../receipts/reject) hoặc "AI đọc sai" (`ai_misread`).
+          {
+            fullCoverage: true,
+            strictCount: true,
+            aiMisread: dto.ai_misread === true && Boolean(dto.ocr_scan_id),
+            partialReason: reasonText(PARTIAL_REASONS, dto.partial_reason_code, dto.partial_reason_note) ?? undefined,
+          },
         )
       : { scanId: null, snapshot: null, checks: [], status: 'not_checked' };
+    // "AI đọc sai" chỉ ghi cờ khi số đếm thật sự khác số AI đọc.
+    const aiMisread = dto.ai_misread === true && (ocr.status === 'mismatch' || ocr.status === 'partial');
 
     // 2c. 06/12/2026 — số phiếu NCC: bỏ trống thì lấy số AI đọc; cùng NCC + cùng số đã nhập → 409.
     const supplier = trimOrNull(dto.supplier) ?? ocr.snapshot?.supplier ?? null;
@@ -3334,6 +3354,8 @@ export class WarehouseService {
     const receiptId = new Types.ObjectId();
     const receiptCode = generateLotCode('PN');
     const lotCode = trimOrNull(dto.lot_code)?.toUpperCase() ?? receiptCode;
+    // 11/12/2026 — mã lô trùng phiếu đã "Từ chối nhận": chỉ cảnh báo (NCC có thể giao lại đúng lô đó, phiếu mới).
+    const rejectedLotReceiptCode = dto.lot_code ? await this.findRejectedLotReceiptCode(lotCode) : null;
     let receipt: StockReceiptDocument | null;
     try {
       receipt = await this.runTx(async (session) => {
@@ -3358,6 +3380,7 @@ export class WarehouseService {
             supplier, note: trimOrNull(dto.note), lines, actorId,
             documentPhotoUrls: photoUrls, ocr, photoSuspect: photoCheck.suspect, clientEventId: trimOrNull(dto.client_event_id),
             document, overCapacityBins, backdateReason, aiUnverified, documentNoMismatchReason,
+            aiMisread, aiMisreadNote: aiMisread ? trimOrNull(dto.ai_misread_note) : null, rejectedLotReceiptCode,
           },
           session,
         );
@@ -3372,13 +3395,21 @@ export class WarehouseService {
     }
     if (!receipt) throw new Error('Tạo phiếu nhập không trả về document');
     await this.notifyOverCapacity(receiptCode, overCapacityBins, receiptId.toString());
-    if (ocr.status === 'mismatch' && this.receiptOcr) {
+    // 11/12/2026 — "AI đọc sai": phiếu đã nhận theo số đếm tay → báo Admin mở phiếu xem ảnh.
+    if (aiMisread) {
       const diffs = ocr.checks.filter((c) => c.ocr_quantity !== c.quantity);
-      await this.receiptOcr.notifyMismatch({
-        title: `Phiếu nhập ${receiptCode} lệch số với phiếu NCC`,
-        message: `${diffs.map((c) => `${c.label}: phiếu ghi ${String(c.ocr_quantity)}, nhập ${String(c.quantity)} (${c.mismatch_reason ?? ''})`).join('; ')}.`,
-        entityType: 'stock_receipt',
-        entityId: receiptId.toString(),
+      const parts = [
+        ...diffs.map((c) => `${c.label}: AI đọc ${String(c.ocr_quantity)}, đếm ${String(c.quantity)}`),
+        ...((ocr.extraOcrLines ?? []).length > 0 ? [`dòng phiếu ${(ocr.extraOcrLines ?? []).map((i) => String(i + 1)).join(', ')} không có hàng đếm`] : []),
+      ];
+      await this.safeNotify({
+        recipientRole: UserRole.ADMIN,
+        type: NotificationType.RECEIPT_AI_MISREAD,
+        severity: 'warning',
+        title: `Phiếu nhập ${receiptCode}: nhân viên báo AI đọc sai`,
+        message: `${parts.join('; ') || 'Số đếm khác số AI đọc'}. Đã nhận theo số đếm (${String(receipt.total_quantity)}). Mở phiếu xem ảnh để đối chiếu.${receipt.ai_misread_note ? ` Ghi chú: ${receipt.ai_misread_note}` : ''}`,
+        relatedEntityType: 'stock_receipt',
+        relatedEntityId: receiptId.toString(),
       });
     }
     if (photoCheck.suspect && this.receiptOcr) await this.receiptOcr.notifyPhotoSuspect(`phiếu nhập ${receiptCode}`, 'stock_receipt', receiptId.toString());
@@ -3479,6 +3510,87 @@ export class WarehouseService {
     return { doc: created, isNew: true };
   }
 
+  /** 11/12/2026 — phiếu "Từ chối nhận" gần nhất có cùng mã lô (null = không có). */
+  private async findRejectedLotReceiptCode(lotCode: string): Promise<string | null> {
+    if (!this.receiptModel) return null;
+    const hit = await this.receiptModel.findOne({ lot_code: lotCode, status: 'rejected' }).sort({ created_at: -1 }).select('receipt_code').lean();
+    return hit?.receipt_code ?? null;
+  }
+
+  /**
+   * 11/12/2026 (Thuận chốt) — "TỪ CHỐI LÔ / SAI LÔ": hàng NCC giao không khớp phiếu → KHÔNG nhập kho.
+   * Lưu phiếu `status: rejected` (total 0, không lô, không đổi tồn) giữ ảnh + NCC + số phiếu + lý do + số đếm được.
+   * Số phiếu NCC bị khoá như phiếu đã nhập (NCC giao lại phải dùng số mới). Ảnh phiếu gắn phiếu này (không dùng lại được).
+   * Báo Admin + Store Owner. AI phải đọc ảnh như phiếu nhập (scan, hoặc lần thử lỗi tạm thời).
+   * VD phiếu PX-9001 ghi 37 áo, đếm 30 → "Từ chối lô" lý do "Giao thiếu" → không cộng tồn; NCC mang hàng lại với phiếu PX-9002.
+   */
+  async rejectReceipt(warehouseId: string, dto: RejectStockReceiptDto, actorId: string): Promise<StockReceiptDocument> {
+    if (!this.receiptModel) throw new Error('StockReceipt model chưa được đăng ký');
+    const replayed = await this.findReceiptByClientEventId(dto.client_event_id);
+    if (replayed) return replayed;
+    const photoUrls = dto.document_photo_urls;
+    this.requireReceiptPhotos(photoUrls);
+    const warehouse = await this.assertWarehouseActive(warehouseId);
+    let aiUnverified = false;
+    if (this.receiptOcr && !dto.ocr_scan_id) {
+      if (!dto.ocr_attempt_id) {
+        throw new AppException(RECEIPT_OCR_ERROR_CODES.OCR_REQUIRED, 'Cần AI đọc được phiếu trước khi lưu (bấm "Đọc phiếu"). AI lỗi tạm thời thì vẫn lưu được.', HttpStatus.BAD_REQUEST);
+      }
+      await this.receiptOcr.assertFailedAttempt(dto.ocr_attempt_id, actorId, photoUrls);
+      aiUnverified = true;
+    }
+    const photoCheck = this.receiptOcr ? await this.receiptOcr.checkPhotos(photoUrls) : { suspect: false };
+    // Chỉ lấy bản sao kết quả đọc (không đối chiếu số — lô đã bị từ chối).
+    const ocr: ResolvedOcrChecks = this.receiptOcr ? await this.receiptOcr.resolveChecks(dto.ocr_scan_id, photoUrls, []) : { scanId: null, snapshot: null, checks: [], status: 'not_checked' };
+    const supplier = trimOrNull(dto.supplier) ?? ocr.snapshot?.supplier ?? null;
+    const document = resolveSupplierDocument(dto.supplier_document_no, ocr.snapshot?.document_no, supplier);
+    await this.assertDocumentNoUnused(document);
+    const reason = reasonText(REJECT_LOT_REASONS, dto.reason_code, dto.reason_note) ?? REJECT_LOT_REASONS[dto.reason_code];
+    const rejectedLines: RejectedReceiptLine[] = (dto.lines ?? []).map((l) => ({
+      label: l.label,
+      quantity: l.quantity,
+      ocr_line_index: l.ocr_line_index ?? null,
+      ocr_quantity: l.ocr_line_index !== undefined ? (ocr.snapshot?.lines[l.ocr_line_index]?.quantity ?? null) : null,
+    }));
+    const receiptId = new Types.ObjectId();
+    const receiptCode = generateLotCode('PN');
+    const lotCode = trimOrNull(dto.lot_code)?.toUpperCase() ?? receiptCode;
+    let receipt: StockReceiptDocument | null;
+    try {
+      receipt = await this.runTx(async (session) => {
+        await this.receiptOcr?.markPhotosUsed(photoUrls, { kind: 'stock_receipt', ref: receiptId.toString() }, session);
+        return this.saveReceipt(
+          {
+            _id: receiptId, receiptCode, warehouseId: warehouse._id, lotCode, receivedAt: new Date(),
+            supplier, note: null, lines: [], actorId,
+            documentPhotoUrls: photoUrls, ocr, photoSuspect: photoCheck.suspect, clientEventId: trimOrNull(dto.client_event_id),
+            document, aiUnverified, rejection: { reason, lines: rejectedLines },
+          },
+          session,
+        );
+      });
+    } catch (error: unknown) {
+      const raced = this.isDuplicateKeyError(error) ? await this.findReceiptByClientEventId(dto.client_event_id) : null;
+      if (raced) return raced;
+      if (this.isDuplicateKeyError(error)) await this.assertDocumentNoUnused(document);
+      throw error;
+    }
+    if (!receipt) throw new Error('Tạo phiếu từ chối không trả về document');
+    for (const role of [UserRole.ADMIN, UserRole.STORE_OWNER]) {
+      await this.safeNotify({
+        recipientRole: role,
+        type: NotificationType.RECEIPT_REJECTED,
+        severity: 'warning',
+        title: `Từ chối nhận lô ${document.documentNo ?? lotCode}${supplier ? ` của ${supplier}` : ''}`,
+        message: `Lý do: ${reason}. Không nhập kho. Số phiếu đã khoá — NCC giao lại phải dùng phiếu mới. Phiếu ${receiptCode}.`,
+        relatedEntityType: 'stock_receipt',
+        relatedEntityId: receiptId.toString(),
+      });
+    }
+    if (photoCheck.suspect && this.receiptOcr) await this.receiptOcr.notifyPhotoSuspect(`phiếu từ chối ${receiptCode}`, 'stock_receipt', receiptId.toString());
+    return receipt;
+  }
+
   private requireReceiptPhotos(photoUrls: string[]): void {
     if (photoUrls.length === 0) {
       throw new AppException(RECEIPT_OCR_ERROR_CODES.PHOTO_REQUIRED, 'Tải ảnh phiếu nhập / phiếu giao hàng của nhà cung cấp trước khi lưu.', HttpStatus.BAD_REQUEST);
@@ -3556,8 +3668,17 @@ export class WarehouseService {
     const flaggedFilter = flagged
       ? {
           reviewed_at: null,
-          status: { $ne: 'cancelled' as const }, // 09/12/2026 — phiếu đã huỷ không còn "cần xem lại"
-          $or: [{ document_no_missing: true }, { document_no_mismatch: true }, { 'over_capacity_bins.0': { $exists: true } }, { ai_unverified: true }, { retake_requested_at: { $ne: null } }],
+          // 09/12/2026 — phiếu đã huỷ không còn "cần xem lại"; 11/12/2026 — phiếu "Từ chối nhận" cũng không (đã báo riêng).
+          status: { $nin: ['cancelled', 'rejected'] as ('cancelled' | 'rejected')[] },
+          $or: [
+            { document_no_missing: true },
+            { document_no_mismatch: true },
+            { 'over_capacity_bins.0': { $exists: true } },
+            { ai_unverified: true },
+            { retake_requested_at: { $ne: null } },
+            { ai_misread: true }, // 11/12/2026
+            { rejected_lot_receipt_code: { $ne: null } }, // 11/12/2026
+          ],
         }
       : {};
     return this.receiptModel
@@ -3571,7 +3692,7 @@ export class WarehouseService {
     if (!this.receiptModel) return 0;
     const warehouse = await this.getWarehouse(warehouseId);
     const res = await this.receiptModel.updateMany(
-      { _id: { $in: receiptIds.map((id) => new Types.ObjectId(id)) }, warehouse_id: warehouse._id, reviewed_at: null, status: { $ne: 'cancelled' as const } },
+      { _id: { $in: receiptIds.map((id) => new Types.ObjectId(id)) }, warehouse_id: warehouse._id, reviewed_at: null, status: { $nin: ['cancelled', 'rejected'] as ('cancelled' | 'rejected')[] } },
       { $set: { reviewed_at: new Date(), reviewed_by: actorId } },
     );
     return res.modifiedCount;
@@ -3589,7 +3710,7 @@ export class WarehouseService {
     const receipt = await this.getReceipt(warehouseId, receiptId);
     const lines = await this.receiptLotUsage(receipt);
     const unitsOut = lines.reduce((sum, l) => sum + (l.received - l.remaining), 0);
-    const active = receipt.status !== 'cancelled';
+    const active = receipt.status !== 'cancelled' && receipt.status !== 'rejected';
     return {
       canApprove: active && receipt.reviewed_at === null,
       canRequestRetake: active,
@@ -3609,6 +3730,9 @@ export class WarehouseService {
   }
 
   private assertReceiptActive(receipt: StockReceiptDocument): void {
+    if (receipt.status === 'rejected') {
+      throw new AppException(WAREHOUSE_ERROR_CODES.RECEIPT_REJECTED, `Phiếu ${receipt.receipt_code} đã bị từ chối nhận — không có hàng nhập kho.`, HttpStatus.CONFLICT, { receiptId: receipt._id.toString() });
+    }
     if (receipt.status === 'cancelled') {
       throw new AppException(WAREHOUSE_ERROR_CODES.RECEIPT_CANCELLED, `Phiếu ${receipt.receipt_code} đã bị huỷ.`, HttpStatus.CONFLICT, { receiptId: receipt._id.toString() });
     }
@@ -3800,7 +3924,7 @@ export class WarehouseService {
     if (!this.receiptModel || !this.notificationsService) return 0;
     const vn = new Date(now.getTime() + VN_OFFSET_MS);
     const from = new Date(Date.UTC(vn.getUTCFullYear(), vn.getUTCMonth(), vn.getUTCDate()) - VN_OFFSET_MS);
-    const base = { created_at: { $gte: from, $lte: now }, reviewed_at: null, status: { $ne: 'cancelled' as const } };
+    const base = { created_at: { $gte: from, $lte: now }, reviewed_at: null, status: { $nin: ['cancelled', 'rejected'] as ('cancelled' | 'rejected')[] } };
     const [unverified, mismatch] = await Promise.all([
       this.receiptModel.countDocuments({ ...base, ai_unverified: true }),
       this.receiptModel.countDocuments({ ...base, document_no_mismatch: true }),

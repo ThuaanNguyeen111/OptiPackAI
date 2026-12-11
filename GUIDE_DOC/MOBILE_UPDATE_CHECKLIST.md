@@ -244,6 +244,10 @@ Khu lưu trữ không còn dãy / kệ: mỗi kho có 1 ô hệ thống `LUU-TRU
 - Tạo khu không còn loại "Dự trữ" (gửi `reserve` → 400 `WH_RESERVE_ZONE_RETIRED`); sức chứa ô khu lấy hàng ≤ 30 (`WH_BIN_CAPACITY_LIMIT`); bỏ ô mức tối thiểu (`WH_MIN_QUANTITY_FIXED`). Các lỗi mới chỉ cần hiện `message`.
 - Thông báo `restock_needed` mở màn tồn kho.
 
+## 8i. 🆕 11/12/2026 — Phiếu nhập phải khớp số trên phiếu, Từ chối lô, AI đọc sai; hỏa tốc chờ khách (BE AOFP-553 – 555)
+
+Giống web (`FE_UPDATE_CHECKLIST.md` mục 40): màn phiếu nhập trên app (nếu có) chặn lưu khi số đếm lệch số AI đọc, thêm nút **Từ chối lô** (`POST /warehouse/warehouses/:id/receipts/reject`) và **AI đọc sai — nhận theo số đếm** (`ai_misread: true`); hiện câu lỗi `WH_RECEIPT_COUNT_MISMATCH` / `WH_RECEIPT_OCR_MIXED_SLIPS` của BE. Màn **Nhập thêm** 1 mã không đổi. Nhóm hỏa tốc đang chờ khách (`customerConfirmation.express`) → nhãn đếm ngược, ẩn "Giao phần có sẵn" / "Lấy lại". App chưa có màn phiếu nhập thì chỉ cần hiện đúng message lỗi.
+
 ## 9. Việc BE chưa có — mobile chờ, không tự chế
 
 | Việc | Ảnh hưởng mobile | Trạng thái |

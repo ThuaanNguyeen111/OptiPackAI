@@ -989,6 +989,29 @@ Mỗi lần nhập hàng tạo **lô** có **ngày nhập kho** (`received_at`).
 - **Lịch sử** (`activity_logs`, loại `orders`): `order_group.split`, `order_group.merged`, `order_group.recipient_names_differ`.
 - So tên không phân biệt hoa thường, dấu, khoảng trắng; tên có `*` (sàn che) không đem so.
 
+## 45. 🆕 11/12/2026 — Phiếu nhập phải khớp số trên phiếu, Từ chối lô, AI đọc sai; hỏa tốc thiếu hàng (AOFP-553 – 555)
+
+**Phiếu nhập (`/warehouse`, `/receipt-ocr`)**
+
+| Method | Route | Role | Mô tả |
+| ------ | ----- | ---- | ----- |
+| 🔄 POST | `/warehouse/warehouses/:warehouseId/receipts` | Admin, Warehouse Staff | **Số đếm phải bằng số AI đọc trên phiếu.** Dòng lệch (thiếu hoặc dư), dòng trên phiếu không gắn dòng nhập nào, dòng nhập không có trên phiếu → 409 `WH_RECEIPT_COUNT_MISMATCH` (`details.problems[]`: `count_mismatch` `{ lineIndex, label, ocrQuantity, quantity }`, `count_mismatch_lines` `{ extraOcrLines, unlinkedLines }`), không lưu gì. Bỏ luật "khớp một phần + lý do": `partial_reason_code` / `mismatch_reason_code` không còn tác dụng. Thêm `ai_misread?: boolean`, `ai_misread_note?: string` (≤ 300): nhận cả lô theo số đếm tay (cần `ocr_scan_id`), phiếu `aiMisread: true`, báo Admin `receipt_ai_misread`. Mã lô trùng phiếu đã bị từ chối → vẫn lưu, `rejectedLotReceiptCode` + cảnh báo `LOT_CODE_REJECTED_BEFORE`. |
+| 🆕 POST | `/warehouse/warehouses/:warehouseId/receipts/reject` | Admin, Warehouse Staff | **Từ chối lô.** Body: `document_photo_urls[]`, `ocr_scan_id?` hoặc `ocr_attempt_id?`, `supplier` (2–120), `supplier_document_no` (3–60), `lot_code?`, `reason_code` (`count_short`, `count_over`, `wrong_items`, `wrong_lot`, `damaged`, `other` — `other` cần `reason_note` có nghĩa), `reason_note?`, `lines?[] { label, quantity, ocr_line_index? }` (số đếm thật), `client_event_id?`. Lưu phiếu `status: rejected`, **không cộng tồn**, khoá ảnh + số phiếu NCC (giao lại phải số phiếu mới), báo Admin + Store Owner `receipt_rejected`. |
+| 🔄 GET | `/warehouse/warehouses/:warehouseId/receipts` | Admin, Warehouse Staff, Store Owner | Phiếu thêm `status: 'rejected'`, `rejectedAt`, `rejectedBy`, `rejectReason`, `rejectedLines[] { label, quantity, ocrLineIndex, ocrQuantity }`, `aiMisread`, `aiMisreadNote`, `rejectedLotReceiptCode`; `warnings` thêm `AI_MISREAD`, `LOT_CODE_REJECTED_BEFORE`, `REJECTED`. `?flagged=true` thêm phiếu AI đọc sai và phiếu trùng mã lô bị từ chối; bỏ phiếu đã từ chối. |
+| 🔄 POST | `.../receipts/:id/approve` / `request-retake` / `cancel` | Admin, Store Owner | Phiếu đã từ chối → 409 `WH_RECEIPT_REJECTED`. |
+| 🔄 POST | `/receipt-ocr` | Admin, Warehouse Staff | Nhiều ảnh: AI đọc **riêng từng ảnh** rồi ghép. Ảnh không có đầu phiếu = trang tiếp theo. Các ảnh khác NCC / số phiếu / ngày / mã lô → 422 `WH_RECEIPT_OCR_MIXED_SLIPS` "Các ảnh là nhiều phiếu khác nhau — nhập từng phiếu riêng" (`details.conflicts[] { field, values, photoIndexes }`), không lưu lần đọc. |
+
+**Hỏa tốc thiếu hàng (đơn website AURELLE / Chợ Phiên)**
+
+| Method | Route | Role | Mô tả |
+| ------ | ----- | ---- | ----- |
+| 🔄 POST | `/order-groups/:id/fulfillment/report-missing` | Warehouse Staff, Admin | Nhóm hỏa tốc có đơn website: **xử lý ngay, không chờ Packaging Staff.** Đơn còn món giao được → nhóm đứng ở `partial_needs_review`, `customerConfirmation { orderIds, requestedAt, deadlineAt (+30 phút), express: true }`, website + email hỏi khách. Đơn không còn món nào (1 món) → hủy ngay (`canceled_by_seller`, mail xin lỗi), nhả giữ chỗ, hàng đã lấy về kệ. Lazada hỏa tốc và đơn thường giữ cách cũ. |
+| 🔄 POST | `/order-groups/:id/fulfillment/pick` | Warehouse Staff, Admin | Khách đã đồng ý nhận phần còn lại mà kho chưa lấy xong các món khác → nhóm về `picking`, "Hoàn tất lấy hàng" cho thiếu đúng các món đó (`short_allowance` trong lượt hiện tại). |
+
+- Khách đồng ý → nhóm sang `picked` (đã lấy đủ phần còn lại) hoặc `picking`; COD = tổng − tiền món thiếu, phí giao giữ nguyên. Khách hủy hoặc quá 30 phút → hủy đơn (quá hạn: lý do "Chưa nhận được lựa chọn của khách…"), nhả giữ chỗ, hàng đã lấy về kệ (luồng hủy đơn đã có; nay áp cả nhóm đang `partial_needs_review`).
+- Cron xét hạn chạy **mỗi phút** (trước 5 phút).
+- Loại thông báo mới: `receipt_rejected`, `receipt_ai_misread`.
+
 ## 44. 🆕 11/12/2026 — Phiếu nhập: giữ phần dư trong ô lấy hàng tới +30% (AOFP-539)
 
 | | Route | Role | Thay đổi |

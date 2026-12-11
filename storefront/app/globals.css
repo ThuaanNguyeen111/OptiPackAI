@@ -517,3 +517,7 @@ body { font-family:'Be Vietnam Pro', Arial, sans-serif; font-weight:400; letter-
 @media (prefers-reduced-motion:reduce) {
   .cart-notice, .cart-link.is-bumped .cart-count, .cart-link.is-bumped svg { animation:none; }
 }
+
+/* 11/12/2026 — hỏa tốc thiếu hàng: 2 lựa chọn trong khung hỏi khách */
+.order-short-options { margin: 8px 0 4px; padding-left: 18px; }
+.order-short-options li { margin: 2px 0; }
