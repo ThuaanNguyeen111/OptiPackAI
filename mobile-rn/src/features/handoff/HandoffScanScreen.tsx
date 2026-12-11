@@ -119,10 +119,8 @@ export function HandoffScanScreen({ token }: { token: string }) {
       <ScrollView contentContainerClassName="gap-3 p-4" keyboardShouldPersistTaps="handled">
         <View className="flex-row items-center justify-between gap-2">
           <View className="min-w-0 flex-1">
-            <Text className="text-xs text-ink-muted">OptiPack · Quét cho máy tính</Text>
-            <Text accessibilityRole="header" className="text-lg font-semibold" numberOfLines={2}>
-              {info?.label || 'Đang nối…'}
-            </Text>
+            <Text accessibilityRole="header" className="text-lg font-semibold">Quét cho máy tính</Text>
+            <Text className="text-sm text-ink-muted" numberOfLines={2}>{info?.label || 'Đang nối…'}</Text>
           </View>
           <Button size="sm" variant="secondary" onPress={leave}>Thoát</Button>
         </View>
@@ -131,18 +129,22 @@ export function HandoffScanScreen({ token }: { token: string }) {
           {cameraError ? (
             <Text className="m-auto p-6 text-center text-white">Không mở được camera. Gõ mã bên dưới.</Text>
           ) : permission?.granted ? (
-            <CameraView
-              style={{ flex: 1 }}
-              facing="back"
-              onMountError={() => setCameraError(true)}
-              onBarcodeScanned={({ data }) => {
-                const code = data.trim();
-                if (code && allow.current(code, Date.now())) send(code);
-              }}
-            />
+            <>
+              <CameraView
+                style={{ flex: 1 }}
+                facing="back"
+                onMountError={() => setCameraError(true)}
+                onBarcodeScanned={({ data }) => {
+                  const code = data.trim();
+                  if (code && allow.current(code, Date.now())) send(code);
+                }}
+              />
+              {/* Khung ngắm: mã vạch kệ/SKU nằm ngang nên khung dẹt. */}
+              <View pointerEvents="none" className="absolute inset-x-8 top-1/2 h-24 -translate-y-12 rounded-md border-2 border-white/80" />
+            </>
           ) : (
             <View className="m-auto items-center gap-3 p-6">
-              <Text className="text-center text-white">Cho phép camera để quét mã ô kệ và SKU.</Text>
+              <Text className="text-center text-white">Cho phép camera để quét mã kệ/SKU.</Text>
               {permission?.canAskAgain !== false ? (
                 <Button size="sm" onPress={() => void requestPermission().catch(() => setCameraError(true))}>
                   Cấp quyền camera
@@ -152,14 +154,14 @@ export function HandoffScanScreen({ token }: { token: string }) {
           )}
         </View>
         <Text className="text-sm text-ink-muted">
-          Đưa mã vạch vào khung. Quét được sẽ rung nhẹ và hiện ngay trên máy tính. Quét lại cùng mã: đưa ra khỏi khung rồi đưa vào.
+          Đưa mã kệ hoặc SKU vào khung — máy rung nhẹ là đã gửi lên máy tính. Quét lại cùng mã: đưa ra khỏi khung rồi đưa vào.
         </Text>
 
         <View className="flex-row items-end gap-2">
           <View className="flex-1">
             <Input
-              accessibilityLabel="Gõ mã nếu không quét được"
-              placeholder="Gõ mã nếu không quét được"
+              accessibilityLabel="Gõ mã kệ/SKU nếu không quét được"
+              placeholder="Gõ mã kệ/SKU nếu không quét được"
               autoCapitalize="characters"
               autoCorrect={false}
               value={manual}

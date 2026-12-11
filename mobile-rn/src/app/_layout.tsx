@@ -13,11 +13,13 @@ import {
 } from '@expo-google-fonts/inter';
 import { authStore, useAuth } from '@/features/auth/auth-store';
 import { ThemeProvider, useTheme } from '@/theme/theme';
+import { restoreThemePreference } from '@/theme/theme-preference';
 
 export default function RootLayout(): React.JSX.Element | null {
   const [loaded] = useFonts({ Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold });
   useEffect(() => {
     void authStore.getState().restore();
+    void restoreThemePreference();
   }, []);
   if (!loaded) return null;
   return (
