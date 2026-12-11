@@ -34,7 +34,7 @@ describe('WarehouseService — vòng đời K1', () => {
       findOne: jest.fn(() => ({ select: () => ({ lean: () => Promise.resolve(null) }) })),
     };
     openGroups = jest.fn().mockResolvedValue(0);
-    zoneModel = { findById: jest.fn(), updateOne: jest.fn().mockResolvedValue({}), updateMany: jest.fn().mockResolvedValue({}), find: jest.fn() };
+    zoneModel = { findById: jest.fn(), updateOne: jest.fn().mockResolvedValue({}), updateMany: jest.fn().mockResolvedValue({}), find: jest.fn(() => ({ select: () => ({ lean: () => Promise.resolve([]) }) })) };
     binModel = { findById: jest.fn(), updateOne: jest.fn().mockResolvedValue({}), updateMany: jest.fn().mockResolvedValue({}), find: jest.fn() };
     // find: 22/10/2026 — kiểm "mã đã ở ô khác" (không có ô khác)
     assignmentModel = { aggregate: jest.fn(), findOneAndUpdate: jest.fn(), find: jest.fn(() => ({ select: () => ({ session: () => ({ lean: () => Promise.resolve([]) }) }) })) } as never;

@@ -28,7 +28,7 @@ describe('WarehouseService — K3 sổ cái', () => {
     const warehouseModel = { findById: jest.fn().mockResolvedValue({ _id: warehouseId, warehouse_code: 'WH', is_active: true }) };
     const session = { withTransaction: jest.fn(async (fn: () => Promise<void>) => fn()), endSession: jest.fn() };
     service = new WarehouseService(
-      warehouseModel as never, {} as never, binModel as never, assignmentModel as never, {} as never, {} as never,
+      warehouseModel as never, { find: () => ({ select: () => ({ lean: () => Promise.resolve([]) }) }) } as never /* 10/12/2026 — chưa có khu dự trữ */, binModel as never, assignmentModel as never, {} as never, {} as never,
       { startSession: jest.fn().mockResolvedValue(session) } as never, {} as never, movementModel as never,
       { find: jest.fn().mockReturnValue({ select: jest.fn().mockReturnValue({ lean: jest.fn().mockResolvedValue([]) }) }) } as never, // K4b mappingModel (chưa nối gì -> đường lùi)
     );

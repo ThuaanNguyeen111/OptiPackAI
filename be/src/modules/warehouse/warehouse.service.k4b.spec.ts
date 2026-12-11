@@ -126,7 +126,7 @@ describe('WarehouseService — K4b tồn theo SKU nội bộ', () => {
     };
     const session = { withTransaction: jest.fn(async (fn: () => Promise<void>) => fn()), endSession: jest.fn() };
     const service = new WarehouseService(
-      { findById: jest.fn().mockResolvedValue({ _id: warehouseId, is_active: true }) } as never, {} as never,
+      { findById: jest.fn().mockResolvedValue({ _id: warehouseId, is_active: true }) } as never, { find: () => ({ select: () => ({ lean: () => Promise.resolve([]) }) }) } as never /* 10/12/2026 — chưa có khu dự trữ */,
       {
         findById: jest.fn().mockResolvedValue({ _id: binId, warehouse_id: warehouseId, bin_code: 'X', capacity: 1000 /* 10.15: ô phải có sức chứa */ }),
         find: jest.fn(() => ({ select: () => ({ session: () => ({ lean: () => Promise.resolve([{ bin_code: 'KA-D1-T01-T01-1' }]) }) }) })),
