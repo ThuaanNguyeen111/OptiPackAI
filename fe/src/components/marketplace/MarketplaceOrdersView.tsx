@@ -86,6 +86,12 @@ function isCanceledStatus(status: string): boolean {
   return status === 'canceled'
 }
 
+/** Tổng tiền cả nhóm gộp; đơn đã hủy không cộng, trừ khi chính dòng này đã hủy. */
+function groupAmount(members: MarketplaceOrderListItem[], order: MarketplaceOrderListItem): number {
+  const counted = isCanceledStatus(order.status) ? members : members.filter((m) => !isCanceledStatus(m.status))
+  return counted.reduce((sum, m) => sum + m.totalAmount, 0)
+}
+
 const opsFilterInputClass =
   'border-line-strong rounded-md shadow-sm text-xs font-medium bg-surface focus-visible:border-primary'
 
@@ -1053,6 +1059,10 @@ export function MarketplaceOrdersView({
                       const meta = order.consolidatedGroupId
                         ? groupMetaById?.get(order.consolidatedGroupId)
                         : undefined
+                    const groupTotal =
+                      grouped && meta?.members && meta.members.length > 1
+                        ? groupAmount(meta.members, order)
+                        : null
                     return (
                       <TableRow
                         key={order.id}
@@ -1082,7 +1092,7 @@ export function MarketplaceOrdersView({
                         </TableCell>
                           <TableCell numeric className="font-semibold">
                             {formatCurrency(
-                              order.totalAmount,
+                              groupTotal ?? order.totalAmount,
                               order.currency,
                             )}
                         </TableCell>
