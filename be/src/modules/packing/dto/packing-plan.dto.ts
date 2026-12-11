@@ -76,7 +76,7 @@ export class RecomputePlanDto {
 
   @ApiProperty({ required: false, enum: SOLVE_PREFERENCES })
   @IsOptional()
-  @IsIn(SOLVE_PREFERENCES, { message: 'prefer chỉ nhận fewest_parcels, cheapest hoặc lowest_total_vnd' })
+  @IsIn(SOLVE_PREFERENCES, { message: 'prefer chỉ nhận fewest_parcels, cheapest, lowest_total_vnd hoặc fullest' })
   prefer?: SolvePreference;
 }
 
