@@ -129,6 +129,18 @@ export function unmatchedScanLines(scan: ReceiptScan | null, lines: ReceiptLine[
   return scan.lines.filter((slip) => !used.has(slip.index))
 }
 
+/** AI hay ghép nhiều số phiếu (PX-9101, PX-9201, …). Một lần lưu chỉ một tờ — lấy số đầu. */
+export function primaryDocumentNo(raw: string | null | undefined): string {
+  return (raw ?? '').split(/[,;]/)[0]?.trim() ?? ''
+}
+
+export function extraDocumentCount(raw: string | null | undefined): number {
+  return (raw ?? '')
+    .split(/[,;]/)
+    .map((part) => part.trim())
+    .filter((part) => part.length >= 3).length
+}
+
 /** Ngày AI đọc → `datetime-local`. Nhân viên: bỏ nếu lùi quá 30 ngày. */
 export function ocrDateToLocal(value: string | null | undefined, allowOld: boolean, now: Date = new Date()): string {
   if (!value) return ''

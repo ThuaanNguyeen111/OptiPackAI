@@ -19,6 +19,7 @@ import {
   selectedLine,
   type ReceiptEvidenceState,
 } from './receipt-evidence'
+import { extraDocumentCount, primaryDocumentNo } from './receipt-form'
 import { MISMATCH_REASONS } from '../../lib/reason-codes'
 import { ReasonField } from '../ui/ReasonField'
 
@@ -110,7 +111,11 @@ export function ReceiptEvidencePanel({
       return
     }
     const chosen = images.slice(0, MAX_PHOTOS)
-    setUploadError(images.length > MAX_PHOTOS ? t(`Chỉ lấy ${MAX_PHOTOS} ảnh đầu.`, `Only the first ${MAX_PHOTOS} photos are used.`) : null)
+    setUploadError(
+      images.length > MAX_PHOTOS
+        ? t(`Một phiếu tối đa ${MAX_PHOTOS} ảnh (các mặt của cùng một tờ). Ảnh sau không dùng.`, `One receipt uses at most ${MAX_PHOTOS} photos of the same slip. Extra files were skipped.`)
+        : null,
+    )
     setBusy('upload')
     onChange({ ...value, pending: true })
     try {
@@ -170,7 +175,7 @@ export function ReceiptEvidencePanel({
                 src={thumbUrl(url)}
                 href={url}
                 alt={t(`Ảnh phiếu ${i + 1}`, `Slip photo ${i + 1}`)}
-                imgClassName="h-28 w-20 rounded-md bg-surface-alt object-cover object-top"
+                imgClassName="h-16 w-12 rounded-md bg-surface-alt object-cover object-top"
                 disabled={busy !== null}
                 removeLabel={t(`Bỏ ảnh phiếu ${i + 1}`, `Remove slip photo ${i + 1}`)}
                 onRemove={() => removePhoto(i)}
@@ -178,15 +183,28 @@ export function ReceiptEvidencePanel({
             ))}
           </div>
           <div className="flex shrink-0 flex-col items-end gap-1">
+            {canUseCamera() ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={<Camera />}
+                disabled={busy !== null}
+                onClick={() => {
+                  setShots([])
+                  setCameraOpen(true)
+                }}
+              >
+                {t('Chụp lại', 'Retake')}
+              </Button>
+            ) : null}
             <Button
-              variant="secondary"
+              variant={canUseCamera() ? 'ghost' : 'secondary'}
               size="sm"
-              icon={<Camera />}
               loading={busy === 'upload'}
               disabled={busy !== null}
               onClick={() => fileRef.current?.click()}
             >
-              {busy === 'upload' ? t('Đang tải…', 'Uploading…') : t('Đổi ảnh', 'Replace')}
+              {busy === 'upload' ? t('Đang tải…', 'Uploading…') : t('Từ máy', 'From files')}
             </Button>
           </div>
         </div>
@@ -227,7 +245,7 @@ export function ReceiptEvidencePanel({
             void read(photoUrls, base)
           }}
         />
-      ) : (
+      ) : hasPhotos ? null : (
         <div className="flex flex-wrap gap-1.5">
           {canUseCamera() ? (
             <Button
@@ -282,7 +300,7 @@ export function ReceiptEvidencePanel({
         />
       ) : null}
 
-      {uploadError ? <Alert tone="danger">{uploadError}</Alert> : null}
+      {uploadError ? <Alert tone="warning">{uploadError}</Alert> : null}
 
       {busy === 'scan' ? (
         <p role="status" className="flex items-center gap-1.5 rounded-md bg-surface-alt px-2.5 py-2 text-xs text-ink-muted">
@@ -313,7 +331,10 @@ export function ReceiptEvidencePanel({
 
       {photosOnly && value.scan && busy === null ? (
         <p role="status" className="text-xs text-ink-muted">
-          {t(`AI đọc được ${value.scan.lines.length} dòng hàng${value.scan.documentNo ? ` · phiếu số ${value.scan.documentNo}` : ''}.`, `AI read ${value.scan.lines.length} line(s).`)}
+          {t(
+            `AI đọc ${value.scan.lines.length} dòng${value.scan.documentNo ? ` · ${primaryDocumentNo(value.scan.documentNo)}` : ''}${extraDocumentCount(value.scan.documentNo) > 1 ? ' · ảnh có nhiều tờ, mỗi lần lưu một phiếu' : ''}.`,
+            `AI read ${value.scan.lines.length} line(s)${value.scan.documentNo ? ` · ${primaryDocumentNo(value.scan.documentNo)}` : ''}${extraDocumentCount(value.scan.documentNo) > 1 ? ' · photos show several slips; save one at a time' : ''}.`,
+          )}
         </p>
       ) : null}
 
