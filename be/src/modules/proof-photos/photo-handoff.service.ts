@@ -28,12 +28,16 @@ export interface HandoffInfo {
   label: string;
   count: number;
   max: number;
+  /** AOFP-527 — số ảnh máy tính đã nhận về (điện thoại hiện ✓✓). */
+  received: number;
   expires_at: string;
 }
 
 export interface HandoffItems {
   urls: string[];
   codes: string[];
+  /** AOFP-527 — đã có điện thoại mở link (giữ mã). */
+  phone_connected: boolean;
   expires_at: string;
 }
 
@@ -43,10 +47,16 @@ interface Handoff {
   label: string;
   urls: string[];
   codes?: string[];
+  /** AOFP-527 — số ảnh tối đa (= số chỗ ảnh còn trống của kiện lúc tạo mã). */
+  max?: number;
   expires_at: string;
 }
 
 const keyOf = (token: string): string => `photo-handoff:${token}`;
+// AOFP-527 — khoá riêng, không ghi đè bản ghi chính khi điện thoại đang gửi ảnh.
+const deviceKeyOf = (token: string): string => `photo-handoff-device:${token}`;
+const seenKeyOf = (token: string): string => `photo-handoff-seen:${token}`;
+const DEVICE_RE = /^[\w-]{8,64}$/;
 
 /**
  * AOFP-525 — đang làm trên web, chụp bằng điện thoại: web xin mã → hiện QR → điện thoại mở trang
@@ -59,11 +69,12 @@ export class PhotoHandoffService {
     private readonly photos: ProofPhotosService,
   ) {}
 
-  async create(userId: string, label: string, webOrigin: string, kind: HandoffKind = 'photo'): Promise<CreatedHandoff> {
+  async create(userId: string, label: string, webOrigin: string, kind: HandoffKind = 'photo', max?: number): Promise<CreatedHandoff> {
     const token = randomBytes(18).toString('base64url');
     const ttl = kind === 'scan' ? SCAN_TTL_SECONDS : HANDOFF_TTL_SECONDS;
     const expiresAt = new Date(Date.now() + ttl * 1000).toISOString();
-    await this.save(token, { user_id: userId, kind, label: label.trim().slice(0, 80), urls: [], codes: [], expires_at: expiresAt });
+    const limit = kind === 'scan' ? SCAN_MAX_CODES : Math.min(Math.max(Math.trunc(max ?? HANDOFF_MAX_PHOTOS), 1), HANDOFF_MAX_PHOTOS);
+    await this.save(token, { user_id: userId, kind, label: label.trim().slice(0, 80), urls: [], codes: [], max: limit, expires_at: expiresAt });
     const link = `${webOrigin.replace(/\/+$/, '')}${PATHS[kind]}${token}`;
     return { token, link, qr: await QRCode.toDataURL(link, { margin: 1, width: 220 }), expires_at: expiresAt };
   }
@@ -72,41 +83,61 @@ export class PhotoHandoffService {
   async photosFor(userId: string, token: string): Promise<HandoffItems> {
     const handoff = await this.read(token);
     if (handoff.user_id !== userId) throw this.expired();
-    return { urls: handoff.urls, codes: handoff.codes ?? [], expires_at: handoff.expires_at };
+    // Ghi số ảnh máy tính đã nhận để điện thoại hiện ✓✓ (khoá riêng, không đụng bản ghi chính).
+    await this.redis.setTemp(seenKeyOf(token), String(handoff.urls.length), this.ttlOf(handoff));
+    const device = await this.redis.getTemp(deviceKeyOf(token));
+    return { urls: handoff.urls, codes: handoff.codes ?? [], phone_connected: device !== null, expires_at: handoff.expires_at };
   }
 
-  /** Điện thoại xem mã còn dùng được không (không lộ ảnh, không lộ người tạo). */
-  async info(token: string): Promise<HandoffInfo> {
+  /** AOFP-527 — web bấm Xong / Ngắt: huỷ mã, điện thoại đang mở trang thấy "máy tính đã đóng". */
+  async revoke(userId: string, token: string): Promise<void> {
+    const handoff = await this.read(token).catch(() => null);
+    if (handoff?.user_id !== userId) return;
+    await this.redis.takeTemp(keyOf(token));
+    await this.redis.takeTemp(deviceKeyOf(token));
+    await this.redis.takeTemp(seenKeyOf(token));
+  }
+
+  /**
+   * Điện thoại mở link: điện thoại đầu tiên giữ mã (AOFP-527 — 1 mã 1 điện thoại); máy khác nhận 409.
+   * Không lộ ảnh, không lộ người tạo.
+   */
+  async info(token: string, device: string | undefined): Promise<HandoffInfo> {
     const handoff = await this.read(token);
+    await this.claim(token, device, handoff);
     const kind = handoff.kind ?? 'photo';
+    const received = Number((await this.redis.getTemp(seenKeyOf(token))) ?? 0);
     return kind === 'scan'
-      ? { kind, label: handoff.label, count: (handoff.codes ?? []).length, max: SCAN_MAX_CODES, expires_at: handoff.expires_at }
-      : { kind, label: handoff.label, count: handoff.urls.length, max: HANDOFF_MAX_PHOTOS, expires_at: handoff.expires_at };
+      ? { kind, label: handoff.label, count: (handoff.codes ?? []).length, max: SCAN_MAX_CODES, received: 0, expires_at: handoff.expires_at }
+      : { kind, label: handoff.label, count: handoff.urls.length, max: this.maxOf(handoff), received, expires_at: handoff.expires_at };
   }
 
-  async add(token: string, files: ProofPhotoFile[]): Promise<{ count: number; max: number }> {
+  async add(token: string, device: string | undefined, files: ProofPhotoFile[]): Promise<{ count: number; max: number }> {
     const before = await this.read(token, 'photo');
-    if (before.urls.length + files.length > HANDOFF_MAX_PHOTOS) {
-      throw new AppException(E.TOO_MANY, `Mã này nhận tối đa ${String(HANDOFF_MAX_PHOTOS)} ảnh.`, HttpStatus.BAD_REQUEST, { max: HANDOFF_MAX_PHOTOS });
+    await this.claim(token, device, before);
+    const max = this.maxOf(before);
+    if (before.urls.length + files.length > max) {
+      throw new AppException(E.TOO_MANY, `Kiện này chỉ nhận thêm ${String(max)} ảnh.`, HttpStatus.BAD_REQUEST, { max });
     }
     const uploaded = await this.photos.upload(files);
-    // shortcut: đọc-ghi không nguyên tử; 2 máy gửi cùng lúc vào 1 mã có thể mất 1 ảnh — đổi sang Redis list nếu cần.
+    // Chỉ 1 điện thoại giữ mã và trang gửi lần lượt từng ảnh → đọc-ghi không chồng nhau.
     const latest = await this.read(token, 'photo');
-    latest.urls = [...latest.urls, ...uploaded.map((p) => p.url)].slice(0, HANDOFF_MAX_PHOTOS);
+    latest.urls = [...latest.urls, ...uploaded.map((p) => p.url)].slice(0, max);
     await this.save(token, latest);
-    return { count: latest.urls.length, max: HANDOFF_MAX_PHOTOS };
+    return { count: latest.urls.length, max };
   }
 
   /** AOFP-526 — điện thoại quét được 1 mã vạch; web của người tạo mã ghi nhận như bắn súng quét. */
-  async addCode(token: string, code: string): Promise<{ count: number; max: number }> {
+  async addCode(token: string, device: string | undefined, code: string): Promise<{ count: number; max: number }> {
     const value = code.trim();
     if (!value) throw new AppException(E.HANDOFF_EMPTY_CODE, 'Mã vạch trống.', HttpStatus.BAD_REQUEST);
     const handoff = await this.read(token, 'scan');
+    await this.claim(token, device, handoff);
     const codes = handoff.codes ?? [];
     if (codes.length >= SCAN_MAX_CODES) {
       throw new AppException(E.TOO_MANY, `Mã nối này nhận tối đa ${String(SCAN_MAX_CODES)} lần quét. Tạo mã mới trên máy tính.`, HttpStatus.BAD_REQUEST, { max: SCAN_MAX_CODES });
     }
-    // shortcut: đọc-ghi không nguyên tử như add(); trang điện thoại gửi lần lượt từng mã nên không chồng nhau.
+    // Chỉ 1 điện thoại giữ mã và trang gửi lần lượt từng mã → đọc-ghi không chồng nhau.
     handoff.codes = [...codes, value];
     await this.save(token, handoff);
     return { count: handoff.codes.length, max: SCAN_MAX_CODES };
@@ -126,9 +157,31 @@ export class PhotoHandoffService {
   }
 
   private async save(token: string, handoff: Handoff): Promise<void> {
+    await this.redis.setTemp(keyOf(token), JSON.stringify(handoff), this.ttlOf(handoff));
+  }
+
+  private ttlOf(handoff: Handoff): number {
     const ttl = Math.ceil((Date.parse(handoff.expires_at) - Date.now()) / 1000);
     if (ttl <= 0) throw this.expired();
-    await this.redis.setTemp(keyOf(token), JSON.stringify(handoff), ttl);
+    return ttl;
+  }
+
+  private maxOf(handoff: Handoff): number {
+    return handoff.max ?? HANDOFF_MAX_PHOTOS;
+  }
+
+  /** Giữ mã cho điện thoại đầu tiên (SET NX, nguyên tử khi 2 máy mở cùng lúc); máy khác → 409. */
+  private async claim(token: string, device: string | undefined, handoff: Handoff): Promise<void> {
+    if (!device || !DEVICE_RE.test(device)) {
+      throw new AppException(E.HANDOFF_NO_DEVICE, 'Trang chụp đã cũ. Tải lại trang rồi thử lại.', HttpStatus.BAD_REQUEST);
+    }
+    if (await this.redis.setTempIfAbsent(deviceKeyOf(token), device, this.ttlOf(handoff))) return;
+    if ((await this.redis.getTemp(deviceKeyOf(token))) === device) return;
+    throw new AppException(
+      E.HANDOFF_TAKEN,
+      'Mã này đang dùng trên một điện thoại khác. Muốn chụp bằng máy này, trên máy tính bấm lại «Chụp bằng điện thoại» để lấy mã mới.',
+      HttpStatus.CONFLICT,
+    );
   }
 
   private expired(): AppException {

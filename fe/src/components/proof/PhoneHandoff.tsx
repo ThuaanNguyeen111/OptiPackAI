@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Smartphone } from 'lucide-react'
-import { createPhotoHandoff, type PhotoHandoff } from '../../api/photo-handoff.api'
+import { createPhotoHandoff, getHandoffItems, revokeHandoff, type PhotoHandoff } from '../../api/photo-handoff.api'
 import { formatApiError } from '../../lib/api'
 import { cloudinaryThumb } from '../../lib/cloudinary-thumb'
 import { Alert } from '../ui/Alert'
@@ -21,6 +21,7 @@ export function PhoneHandoffButton({
   label,
   disabled,
   onPhotos,
+  max,
   className = PICK_BUTTON_CLASS,
 }: {
   vi: boolean
@@ -29,28 +30,49 @@ export function PhoneHandoffButton({
   disabled?: boolean
   /** Ảnh mới điện thoại vừa gửi (link Cloudinary), chưa từng báo trước đó. */
   onPhotos: (urls: string[]) => void
+  /** AOFP-527 — số chỗ ảnh còn trống (vd kiện còn 2/3 chỗ); điện thoại không gửi quá số này. */
+  max?: number
   className?: string
 }) {
   const [open, setOpen] = useState(false)
   const [handoff, setHandoff] = useState<PhotoHandoff | null>(null)
   const [received, setReceived] = useState<string[]>([])
   const [error, setError] = useState<string | null>(null)
-  const { expired } = useHandoffPoll(open && handoff ? handoff.token : null, POLL_MS, (batch) => {
+  const receivedCount = useRef(0)
+  const { expired, phoneConnected } = useHandoffPoll(open && handoff ? handoff.token : null, POLL_MS, (batch) => {
     if (batch.urls.length === 0) return
+    receivedCount.current = batch.totalUrls
     setReceived((prev) => [...prev, ...batch.urls])
     onPhotos(batch.urls)
   })
+  const limit = Math.min(max ?? 10, 10)
+  const full = received.length >= limit
 
   async function start() {
     setOpen(true)
     setHandoff(null)
     setReceived([])
+    receivedCount.current = 0
     setError(null)
     try {
-      setHandoff(await createPhotoHandoff(label))
+      setHandoff(await createPhotoHandoff(label, 'photo', limit))
     } catch (err: unknown) {
       setError(formatApiError(err))
     }
+  }
+
+  /** AOFP-527 — Xong/đóng hộp: lấy nốt ảnh vừa gửi chưa kịp về, rồi đóng mã để điện thoại không gửi thêm. */
+  async function finish() {
+    setOpen(false)
+    if (!handoff) return
+    try {
+      const { urls } = await getHandoffItems(handoff.token)
+      const late = urls.slice(receivedCount.current)
+      if (late.length > 0) onPhotos(late)
+    } catch {
+      // Mã đã hết hạn: không còn gì để lấy.
+    }
+    revokeHandoff(handoff.token).catch(() => undefined)
   }
 
   return (
@@ -68,11 +90,11 @@ export function PhoneHandoffButton({
       {open ? (
         <Modal
           open
-          onClose={() => setOpen(false)}
+          onClose={() => void finish()}
           title={vi ? 'Chụp bằng điện thoại' : 'Take photos with your phone'}
           closeLabel={vi ? 'Đóng' : 'Close'}
           footer={
-            <Button variant="secondary" className="w-full sm:w-auto" onClick={() => setOpen(false)}>
+            <Button variant={full ? 'primary' : 'secondary'} className="w-full sm:w-auto" onClick={() => void finish()}>
               {vi ? 'Xong' : 'Done'}
             </Button>
           }
@@ -93,7 +115,7 @@ export function PhoneHandoffButton({
               <div className="space-y-2 text-sm">
                 <ol className="list-decimal space-y-1 pl-5 text-ink">
                   <li>{vi ? 'Mở camera điện thoại, quét mã này.' : 'Open your phone camera and scan this code.'}</li>
-                  <li>{vi ? 'Chụp ảnh trên trang vừa mở.' : 'Take photos on the page that opens.'}</li>
+                  <li>{vi ? `Chụp ảnh trên trang vừa mở (tối đa ${String(limit)} ảnh).` : `Take photos on the page that opens (up to ${String(limit)}).`}</li>
                   <li>{vi ? 'Ảnh tự hiện ở đây sau vài giây. Giữ hộp này mở tới khi thấy ảnh.' : 'Photos appear here in a few seconds. Keep this open until they do.'}</li>
                 </ol>
                 {expired ? (
@@ -104,11 +126,23 @@ export function PhoneHandoffButton({
                     </Button>
                   </Alert>
                 ) : (
-                  <p className="text-xs text-ink-muted">{vi ? 'Mã dùng được 10 phút, không cần đăng nhập trên điện thoại.' : 'Valid for 10 minutes, no sign-in needed on the phone.'}</p>
+                  <p className="text-xs text-ink-muted">
+                    {vi
+                      ? 'Mã dùng được 10 phút cho 1 điện thoại, không cần đăng nhập. Bấm Xong là mã đóng lại.'
+                      : 'Valid 10 minutes for one phone, no sign-in. Done closes the code.'}
+                  </p>
                 )}
                 {received.length > 0 ? (
                   <div>
-                    <p className="font-medium text-success">{vi ? `Đã nhận ${String(received.length)} ảnh` : `${String(received.length)} photo(s) received`}</p>
+                    <p className="font-medium text-success">
+                      {full
+                        ? vi
+                          ? `Đã đủ ${String(received.length)} ảnh — bấm Xong`
+                          : `All ${String(received.length)} photo(s) in — press Done`
+                        : vi
+                          ? `Đã nhận ${String(received.length)}/${String(limit)} ảnh`
+                          : `${String(received.length)}/${String(limit)} photo(s) received`}
+                    </p>
                     <div className="mt-1 flex flex-wrap gap-1.5">
                       {received.map((url) => (
                         <img key={url} src={cloudinaryThumb(url)} alt="" className="size-12 rounded object-cover" />
@@ -117,7 +151,14 @@ export function PhoneHandoffButton({
                   </div>
                 ) : (
                   <p className="flex items-center gap-2 text-xs text-ink-muted">
-                    <Spinner label="" /> {vi ? 'Đang chờ ảnh từ điện thoại…' : 'Waiting for photos…'}
+                    <Spinner label="" />{' '}
+                    {phoneConnected
+                      ? vi
+                        ? 'Điện thoại đã kết nối — đang chờ ảnh…'
+                        : 'Phone connected — waiting for photos…'
+                      : vi
+                        ? 'Đang chờ điện thoại quét mã…'
+                        : 'Waiting for a phone to scan…'}
                   </p>
                 )}
               </div>

@@ -15,8 +15,10 @@ export interface HandoffBatch {
  * AOFP-525/526 — hỏi máy chủ mỗi `everyMs` xem điện thoại đã gửi gì theo mã nối `token`; chỉ báo phần mới
  * (đếm theo vị trí, không theo giá trị). `token` null = dừng.
  */
-export function useHandoffPoll(token: string | null, everyMs: number, onBatch: (batch: HandoffBatch) => void): { expired: boolean } {
+export function useHandoffPoll(token: string | null, everyMs: number, onBatch: (batch: HandoffBatch) => void): { expired: boolean; phoneConnected: boolean } {
   const [expiredToken, setExpiredToken] = useState<string | null>(null)
+  // AOFP-527 — đã có điện thoại mở link (giữ mã); theo token để mã mới bắt đầu lại từ "chưa".
+  const [connectedToken, setConnectedToken] = useState<string | null>(null)
   const onBatchRef = useRef(onBatch)
   useEffect(() => {
     onBatchRef.current = onBatch
@@ -32,7 +34,8 @@ export function useHandoffPoll(token: string | null, everyMs: number, onBatch: (
       if (inFlight) return
       inFlight = true
       getHandoffItems(token, controller.signal)
-        .then(({ urls, codes }) => {
+        .then(({ urls, codes, phoneConnected }) => {
+          if (phoneConnected) setConnectedToken(token)
           if (urls.length <= seenUrls && codes.length <= seenCodes) return
           const batch = { urls: urls.slice(seenUrls), codes: codes.slice(seenCodes), totalUrls: urls.length, totalCodes: codes.length }
           seenUrls = urls.length
@@ -55,5 +58,5 @@ export function useHandoffPoll(token: string | null, everyMs: number, onBatch: (
     }
   }, [token, everyMs])
 
-  return { expired: token !== null && expiredToken === token }
+  return { expired: token !== null && expiredToken === token, phoneConnected: token !== null && connectedToken === token }
 }
