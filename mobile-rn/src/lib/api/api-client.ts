@@ -46,6 +46,23 @@ export class ApiClient {
     return this.request<T>('DELETE', path);
   }
 
+  /**
+   * Access token cho trang web mở trong WebView. `stale` = token trang web vừa bị 401: nếu app đã có
+   * token khác thì đưa luôn, còn trùng thì làm mới (chung một lần refresh với các request khác).
+   * null = phiên app cũng hết (đã báo đăng xuất) hoặc mất mạng.
+   */
+  async accessTokenFor(stale: string | null): Promise<string | null> {
+    const current = await this.tokens.readAccessToken();
+    if (current && current !== stale) return current;
+    const result = await this.refreshOnce();
+    if (result === 'ok') return this.tokens.readAccessToken();
+    if (result === 'rejected') {
+      await this.tokens.clearSession();
+      this.onSessionExpired?.();
+    }
+    return null;
+  }
+
   private async request<T>(method: Method, path: string, opts: RequestOptions = {}): Promise<T> {
     let res = await this.send(method, path, opts);
     if (res.status === 401 && !opts.isPublic) {

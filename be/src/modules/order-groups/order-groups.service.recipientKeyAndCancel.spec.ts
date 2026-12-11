@@ -131,7 +131,7 @@ describe('OrderGroupsService — recipient_key + N1 auto-cancel', () => {
       const order = makeOrder();
       const createdGroup = { _id: new Types.ObjectId() };
       orderGroupModel.create.mockResolvedValue(createdGroup);
-      // startPickingPhase() gọi transitionFulfillmentStatus/autoAssign nội bộ —
+      // prepareForPicking() gọi autoAssign/findById nội bộ —
       // mock findById để nó không throw (best-effort, service tự bọc try/catch).
       orderGroupModel.findById.mockResolvedValue(null);
 

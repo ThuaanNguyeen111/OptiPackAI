@@ -2,7 +2,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Express, Request, Response, NextFunction } from 'express';
-import { MOCK_APPS_DIR, MOCK_DEVELOPER_URL } from './aurelle-portal/mock-store';
+import { MOCK_APPS_DIR, MOCK_DEFAULT_APP_KEY, MOCK_DEVELOPER_URL, MOCK_REDIRECT_URI, MOCK_STORE_CODE, MOCK_STORE_NAME } from './aurelle-portal/mock-store';
 
 export type AppStatus = 'active' | 'revoked';
 
@@ -199,15 +199,26 @@ export function mountDeveloperPortal(server: Express): void {
     next();
   });
 
-  // Chuyển hướng / và /developer sang Storefront (:3001/developer)
+  // AOFP-532 — console tĩnh mang tên shop đang chạy (cùng một file cho AURELLE và Chợ Phiên).
+  const sendConsole = (res: Response): void => {
+    const html = readFileSync(path.join(__dirname, 'aurelle-portal/index.html'), 'utf8')
+      .replace(/Aurelle|aurelle/g, (word) => (word === 'aurelle' ? MOCK_STORE_NAME.toLowerCase() : MOCK_STORE_NAME))
+      .replace('/marketplace/' + MOCK_STORE_NAME.toLowerCase() + '/callback', `/marketplace/${MOCK_STORE_CODE}/callback`);
+    // Sàn trả mã về đúng redirect_uri backend gửi lên, nên điền sẵn chính URL đó thay cho localhost.
+    const callback = MOCK_REDIRECT_URI;
+    res.type('html').send(callback ? html.replace(/(id="callback"[^>]*value=")[^"]*/, (_m, head: string) => head + callback) : html);
+  };
+
+  // Chuyển / và /developer sang trang Developers của website shop; shop không có trang đó thì mở console tĩnh.
   server.get('/', (_req, res) => {
-    res.redirect(MOCK_DEVELOPER_URL);
+    if (MOCK_DEVELOPER_URL) res.redirect(MOCK_DEVELOPER_URL);
+    else res.redirect('/developer');
   });
 
   server.get('/developer', (req, res) => {
-    // Nếu có query ?legacy=true thì vẫn mở portal tĩnh cũ để dự phòng
-    if (req.query.legacy === 'true') {
-      res.sendFile(path.join(__dirname, 'aurelle-portal/index.html'));
+    // ?legacy=true vẫn mở console tĩnh để dự phòng
+    if (req.query.legacy === 'true' || !MOCK_DEVELOPER_URL) {
+      sendConsole(res);
       return;
     }
     res.redirect(MOCK_DEVELOPER_URL);
@@ -224,7 +235,17 @@ export function mountDeveloperPortal(server: Express): void {
   // GET /developer/api/apps — Lấy danh sách (ẩn app_secret)
   server.get('/developer/api/apps', (_req, res) => {
     const apps = getApplications();
-    res.json(apps.map(({ app_secret: _secret, ...application }) => application));
+    // AOFP-532 — khoá mặc định của server (OptiPackAI kết nối bằng khoá này) đứng đầu, chỉ xem, không lộ secret.
+    const builtin = {
+      app_key: MOCK_DEFAULT_APP_KEY,
+      name: `Khoá mặc định của ${MOCK_STORE_NAME} (cấu hình server)`,
+      redirect_uri: '',
+      status: 'active' as const,
+      created_at: '',
+      builtin: true,
+    };
+    const listed = apps.map(({ app_secret: _secret, ...application }) => application);
+    res.json(listed.some((a) => a.app_key === MOCK_DEFAULT_APP_KEY) ? listed : [builtin, ...listed]);
   });
 
   // POST /developer/api/apps — Tạo ứng dụng mới

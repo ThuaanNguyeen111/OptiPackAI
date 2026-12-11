@@ -209,6 +209,11 @@ html.dark .owner-panel {
   background: var(--ui-frame);
 }
 
+.dash-metrics.dash-metrics-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 .owner-stage :is(.dash-alerts > .dash-alert, .dash-stage, .dash-metric) {
   flex: 1 1 220px;
   width: auto;
@@ -388,6 +393,7 @@ html.dark .owner-panel {
   font-weight: 700;
   letter-spacing: -0.03em;
   line-height: 1.1;
+  font-variant-numeric: tabular-nums;
   color: var(--ui-ink);
 }
 
@@ -744,3 +750,58 @@ li:has(> .pack-queue-item[aria-current='true']) + li > .pack-queue-item::before 
 }
 
 /* Bấm chuột không để lại viền đen; bàn phím vẫn có viền teal. */
+
+/* Web mở trong app (embed-session.ts): bỏ vệt sáng khi chạm và cuộn giãn ở mép — app đã có thanh tab riêng. */
+html.in-app {
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+
+/* Màn cảm ứng: vuốt dọc trên khung 3D là cuộn trang (OrbitControls đặt touch-action: none nên ngón tay bị
+   "kẹt" trong khung). Vuốt ngang vẫn xoay mô hình; phóng to dùng nút + trong khung. */
+@media (pointer: coarse) {
+  canvas {
+    touch-action: pan-y !important;
+  }
+}
+
+/* Điện thoại: bảng rộng (≥ 4 cột, xem Table.tsx) thành thẻ — ô đầu là tiêu đề thẻ, các ô còn lại xếp 2 cột,
+   mỗi ô có tên cột nhỏ phía trên. Không phải cuộn ngang để đọc một dòng. */
+@media (max-width: 639px) {
+  table[data-stack] > thead {
+    display: none;
+  }
+  table[data-stack],
+  table[data-stack] > tbody {
+    display: block;
+  }
+  table[data-stack] > tbody > tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem 1rem;
+    padding: 0.75rem 1rem;
+  }
+  table[data-stack] > tbody > tr > td:not(.hidden) {
+    display: block;
+    height: auto;
+    min-width: 0;
+    padding: 0;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+  table[data-stack] > tbody > tr > td:first-child,
+  table[data-stack] > tbody > tr > td[colspan] {
+    grid-column: 1 / -1;
+  }
+  table[data-stack] > tbody > tr > td:empty {
+    display: none;
+  }
+  table[data-stack] > tbody > tr > td:not(:first-child)[data-label]:not([data-label=''])::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 0.125rem;
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: var(--ui-ink-muted);
+  }
+}

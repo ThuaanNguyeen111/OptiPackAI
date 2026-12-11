@@ -90,7 +90,7 @@ html { scroll-behavior: smooth; }
 .summary h2,
 .site-footer strong,
 .cart-row h3 {
-  font-family:'Playfair Display', Georgia, serif;
+  font-family:'Cormorant Garamond', Georgia, serif;
 }
 
 .gallery-layout { display:grid; grid-template-columns:76px minmax(0,1fr); gap:14px; align-items:start; }
@@ -105,13 +105,13 @@ html { scroll-behavior: smooth; }
 .gallery-counter { position:absolute; right:16px; bottom:16px; padding:7px 10px; color:#fff; background:rgba(34,34,34,.62); font-size:11px; letter-spacing:.08em; }
 .size-guide { padding-top:28px; margin-top:34px; border-top:1px solid var(--line); }
 .size-guide-heading { display:flex; justify-content:space-between; align-items:flex-end; margin-bottom:16px; }
-.size-guide-heading h2 { margin:6px 0 0; font:28px 'Playfair Display', Georgia, serif; }
+.size-guide-heading h2 { margin:6px 0 0; font:28px 'Cormorant Garamond', Georgia, serif; }
 .size-guide-heading > span { color:var(--muted); font-size:12px; letter-spacing:.12em; text-transform:uppercase; }
 .size-table-wrap { overflow-x:auto; }
 .size-guide table { width:100%; min-width:430px; border-collapse:collapse; font-size:13px; }
 .size-guide th, .size-guide td { padding:12px 10px; border-bottom:1px solid var(--line); text-align:center; }
 .size-guide thead th { color:var(--muted); font-size:11px; font-weight:500; letter-spacing:.1em; text-transform:uppercase; }
-.size-guide tbody th { font-family:'Playfair Display', Georgia, serif; font-size:16px; font-weight:500; }
+.size-guide tbody th { font-family:'Cormorant Garamond', Georgia, serif; font-size:16px; font-weight:500; }
 .size-guide-note { margin:16px 0 0; color:var(--muted); font-size:12px; line-height:1.7; }
 .size-guide-note-standalone { padding:18px 0; margin-top:28px; border-top:1px solid var(--line); }
 @media (max-width:800px) { .gallery-layout { grid-template-columns:1fr; }.gallery-thumbs { order:2; flex-direction:row; overflow-x:auto; padding-bottom:3px; }.gallery-thumb { flex:0 0 66px; width:66px; } }

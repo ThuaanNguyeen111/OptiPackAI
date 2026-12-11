@@ -32,6 +32,7 @@ describe('WarehouseService — xoá hẳn + sửa gán nhầm (10/10/2026)', () 
       deleteOne: jest.fn().mockResolvedValue({ deletedCount: 1 }),
     };
     zoneModel = {
+      find: jest.fn(() => ({ select: () => ({ lean: () => Promise.resolve([]) }) })), // 10/12/2026 — chưa có khu dự trữ
       findById: jest.fn().mockResolvedValue({ _id: zoneId, warehouse_id: whId, zone_code: 'KA', is_active: true }),
       deleteOne: jest.fn().mockResolvedValue({ deletedCount: 1 }),
       deleteMany: jest.fn().mockResolvedValue({ deletedCount: 2 }),

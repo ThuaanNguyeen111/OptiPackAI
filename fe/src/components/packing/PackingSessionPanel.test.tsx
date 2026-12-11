@@ -104,6 +104,19 @@ describe('PackingSessionPanel', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
+  it('AOFP-518 — trước khi niêm phong: bước 2 in tem mã nhóm của kiện đang làm; kiện đã niêm phong có nút in lại', async () => {
+    shippingApi.openShippingDocument.mockResolvedValue(undefined)
+    render(<Harness initial={planOf([parcel(1, 'sealed', 1, 1), parcel(2, 'pending', 1, 1)])} />)
+    expect(screen.getByText(/Gập nắp, in tem mã nhóm rồi dán ra mặt ngoài kiện/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'In tem mã nhóm' }))
+    await flush()
+    expect(shippingApi.openShippingDocument).toHaveBeenLastCalledWith('/documents/group-label/g1?parcel=2')
+    expect(screen.getByRole('button', { name: 'In lại tem' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'In lại tem mã nhóm kiện 1' }))
+    await flush()
+    expect(shippingApi.openShippingDocument).toHaveBeenLastCalledWith('/documents/group-label/g1?parcel=1')
+  })
+
   it('AC1 — niêm phong kiện 1 xong, ô cân kiện 2 điền sẵn ước tính; xoá trắng rồi bấm thì báo lỗi, không gửi', async () => {
     api.sealParcel.mockResolvedValue(planOf([parcel(1, 'sealed', 2, 2), parcel(2, 'pending', 1, 1)], 2))
     render(<Harness initial={planOf([parcel(1, 'pending', 2, 2), parcel(2, 'pending', 1, 1)])} />)
@@ -151,7 +164,7 @@ describe('PackingSessionPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Niêm phong kiện 1' }))
     expect(screen.getByRole('alert').textContent).toContain('Chưa có ảnh chứng minh đã đóng gói')
     expect(screen.queryByRole('button', { name: 'Niêm phong không ảnh' })).toBeNull()
-    expect(document.activeElement?.textContent).toContain('Chọn ảnh')
+    expect(document.activeElement?.textContent).toContain('Chụp bằng điện thoại') // AOFP-526 — máy tính: nút điện thoại đứng đầu
     expect(api.sealParcel).not.toHaveBeenCalled()
   })
 

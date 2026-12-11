@@ -568,8 +568,16 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
         Object.assign(assignmentModel, { aggregate: jest.fn().mockResolvedValue([{ total: 9 }]) });
       });
 
-      it('vượt mà chưa xác nhận → 409 WH_BIN_OVER_CAPACITY kèm số tối đa khi xác nhận', async () => {
-        await expect(one({}, 3)).rejects.toMatchObject({ errorCode: WAREHOUSE_ERROR_CODES.BIN_OVER_CAPACITY, details: { maxWithForce: 13 } });
+      it('10/12/2026 — vượt mà chưa xác nhận → ô lấy hàng nhận tới đầy (1), phần dư 2 vào Khu lưu trữ (dòng mới)', async () => {
+        const storageId = new Types.ObjectId();
+        const storage = { _id: storageId, warehouse_id: warehouseId, bin_code: 'LUU-TRU', capacity: null, is_system: true };
+        jest.spyOn(service as unknown as { ensureStorageBin: () => Promise<unknown> }, 'ensureStorageBin').mockResolvedValue(storage);
+        binModel.find.mockReturnValue({ lean: jest.fn().mockResolvedValue([{ _id: binId, bin_code: 'KA-1', capacity: 10 }, storage]) });
+        const create = jest.fn((docs: Record<string, unknown>[]) => Promise.resolve(docs.map((d) => ({ ...d }))));
+        Object.assign(assignmentModel, { create });
+        await one({}, 3);
+        expect(create).toHaveBeenCalledWith([expect.objectContaining({ bin_location_id: storageId, quantity_on_hand: 2 })], expect.anything());
+        expect(saved()).not.toMatchObject({ over_capacity_bins: ['KA-1'] });
       });
 
       it('xác nhận, trong +30% → lưu, ghi ô vượt, báo Store Owner + Admin', async () => {

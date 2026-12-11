@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, useCallback } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Navigate, useLocation, useSearchParams } from 'react-router-dom'
 import { MapPin, PackageSearch, Plus, RefreshCw, Search, X } from 'lucide-react'
 import {
   listSkuBinAssignments,
@@ -49,7 +49,6 @@ import {
   OCCUPANCY_LABEL,
   occupancyTone,
   resolveBinOccupancy,
-  skuLocationHint,
 } from '../lib/bin-occupancy'
 import { describeBinPlacementBlock, overCapacityQuestion } from '../lib/bin-placement'
 import { cn } from '../lib/cn'
@@ -78,14 +77,12 @@ import { UserRole } from '../types/auth'
 import { platformName } from '../lib/platforms'
 import { usePagedTable, type PagedTable } from '../hooks/useLocalQueuePagination'
 
-type BinView = 'location' | 'sku'
 type LocationFilter = 'all' | BinOccupancy
 
 const STOCK_PAGE_SIZES = [10, 20, 50]
 const EMPTY_BINS: BinLocationRecord[] = []
 const EMPTY_LOTS: StockLotRecord[] = []
 const EMPTY_RECEIPTS: StockReceiptRecord[] = []
-type SkuFilter = 'all' | 'in_stock' | 'empty'
 type ActionId = 'move' | 'lots' | 'ledger'
 
 type WarehouseData = {
@@ -119,10 +116,10 @@ function movementLabel(type: string, vi: boolean): string {
   return vi ? label[0] : label[1]
 }
 
-type StockView = 'bins' | 'lots' | 'receipts' | 'replenish' | 'reserve'
+type StockView = 'bins' | 'lots' | 'receipts' | 'replenish'
 
 function viewFromParam(value: string | null): StockView {
-  return value === 'receipts' || value === 'replenish' || value === 'lots' || value === 'reserve' ? value : 'bins'
+  return value === 'receipts' || value === 'replenish' || value === 'lots' ? value : 'bins'
 }
 
 export function WarehouseInventoryPage() {
@@ -138,14 +135,14 @@ export function WarehouseInventoryPage() {
 
   const [search, setSearch] = useState('')
   const [zoneFilter, setZoneFilter] = useState('')
-  const [binView, setBinView] = useState<BinView>('location')
   const [locationFilter, setLocationFilter] = useState<LocationFilter>('all')
-  const [skuFilter, setSkuFilter] = useState<SkuFilter>('all')
   const [occupancyBins, setOccupancyBins] = useState<{
     key: string
     bins: BinLocationRecord[]
   } | null>(null)
   const [selectedEmptyBinId, setSelectedEmptyBinId] = useState('')
+  const { pathname } = useLocation()
+  const reservePage = pathname === '/app/inventory/reserve'
   const [params] = useSearchParams()
   // 11/11/2026 — thông báo "lệch phiếu" mở thẳng tab Phiếu nhập (?view=receipts).
   const [pickedView, setStockView] = useState<StockView>(viewFromParam(params.get('view')))
@@ -160,7 +157,7 @@ export function WarehouseInventoryPage() {
   const { session } = useAuth()
   const isAdmin = session?.role === UserRole.ADMIN
   const canReceive = isAdmin || session?.role === UserRole.WAREHOUSE_STAFF
-  // Chủ cửa hàng chỉ xem: BE không cho đọc khu / ô / dòng tồn nên không có màn "Theo ô".
+  // Chủ cửa hàng chỉ xem: BE không cho đọc khu / ô / dòng tồn nên không có màn ô kệ.
   const readOnlyOwner = session?.role === UserRole.STORE_OWNER
   const stockView: StockView = readOnlyOwner && pickedView === 'bins' ? 'lots' : pickedView
   /** null = không lập phiếu; rowId rỗng = phiếu mới trắng. */
@@ -215,10 +212,7 @@ export function WarehouseInventoryPage() {
     }
   }, [dataKey, activeWarehouseId, readOnlyOwner])
 
-  const occupancyKey =
-    binView === 'location' && locationFilter !== 'all' && dataKey
-      ? `${dataKey}:${locationFilter}`
-      : ''
+  const occupancyKey = locationFilter !== 'all' && dataKey ? `${dataKey}:${locationFilter}` : ''
 
   useEffect(() => {
     if (!occupancyKey || locationFilter === 'all') return
@@ -272,25 +266,13 @@ export function WarehouseInventoryPage() {
       })
   }, [current, binById, zoneById])
 
-  const filteredRows = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    return rows.filter((row) => {
-      if (zoneFilter && row.zoneCode !== zoneFilter) return false
-      if (skuFilter === 'in_stock' && row.quantityOnHand <= 0) return false
-      if (skuFilter === 'empty' && row.quantityOnHand > 0) return false
-      if (!q) return true
-      return [row.sellerSku, row.masterSku ?? '', row.binLabel, row.shopId].some((value) =>
-        value.toLowerCase().includes(q),
-      )
-    })
-  }, [rows, search, zoneFilter, skuFilter])
-
   const assignmentByBin = useMemo(() => {
-    const map = new Map<string, { qty: number; skus: string[] }>()
+    const map = new Map<string, { qty: number; skus: string[]; search: string }>()
     for (const row of current?.assignments ?? []) {
-      const entry = map.get(row.binLocationId) ?? { qty: 0, skus: [] }
+      const entry = map.get(row.binLocationId) ?? { qty: 0, skus: [], search: '' }
       entry.qty += row.quantityOnHand
       if (row.sellerSku) entry.skus.push(row.sellerSku)
+      entry.search = [entry.search, row.sellerSku, row.masterSku ?? '', row.shopId].join(' ')
       map.set(row.binLocationId, entry)
     }
     return map
@@ -305,8 +287,7 @@ export function WarehouseInventoryPage() {
       if (occupancy === 'empty') empty += 1
       if (occupancy === 'full') full += 1
     }
-    const emptySku = (current?.assignments ?? []).filter((row) => row.quantityOnHand <= 0).length
-    return { bins: bins.length, empty, full, emptySku }
+    return { bins: bins.length, empty, inUse: Math.max(0, bins.length - empty - full), full }
   }, [current, assignmentByBin])
 
   const locationBins = useMemo(() => {
@@ -327,13 +308,14 @@ export function WarehouseInventoryPage() {
       const zone = zoneById.get(bin.zoneId)?.zoneCode ?? ''
       if (zoneFilter && zone !== zoneFilter) return false
       if (!q) return true
-      const skus = assignmentByBin.get(bin.id)?.skus.join(' ') ?? ''
-      return [bin.binCode, zone, skus].some((value) => value.toLowerCase().includes(q))
+      const stock = assignmentByBin.get(bin.id)
+      return [bin.binCode, zone, stock?.search ?? '', ...(stock?.skus ?? [])].some((value) =>
+        value.toLowerCase().includes(q),
+      )
     })
   }, [locationBins, search, zoneFilter, zoneById, assignmentByBin])
 
   const locationPaging = usePagedTable(visibleLocationBins ?? EMPTY_BINS)
-  const skuPaging = usePagedTable(filteredRows)
 
   const selected = rows.find((row) => row.id === selectedId) ?? null
   const selectedEmptyBin =
@@ -394,15 +376,28 @@ export function WarehouseInventoryPage() {
     reload()
   }
 
+  if (!reservePage && params.get('view') === 'reserve') {
+    return <Navigate to="/app/inventory/reserve" replace />
+  }
+
   return (
     <>
       {confirmDialog}
       <PortalTopBar
-        breadcrumbs={[
-          { label: 'OptiPackAI', to: '/app' },
-          { label: vi ? 'Vận hành kho' : 'Warehouse', to: '/app/warehouse' },
-          { label: vi ? 'Tồn kho theo vị trí' : 'Stock by bin' },
-        ]}
+        breadcrumbs={
+          reservePage
+            ? [
+                { label: 'OptiPackAI', to: '/app' },
+                { label: vi ? 'Vận hành kho' : 'Warehouse', to: '/app/warehouse' },
+                { label: vi ? 'Tình trạng kho' : 'Inventory', to: '/app/inventory' },
+                { label: vi ? 'Khu lưu trữ' : 'Reserve stock' },
+              ]
+            : [
+                { label: 'OptiPackAI', to: '/app' },
+                { label: vi ? 'Vận hành kho' : 'Warehouse', to: '/app/warehouse' },
+                { label: vi ? 'Tình trạng kho' : 'Inventory' },
+              ]
+        }
         warehouseControl={
           <Select
             aria-label={vi ? 'Kho' : 'Warehouse'}
@@ -423,19 +418,20 @@ export function WarehouseInventoryPage() {
           {receiptDraft && current && !loadError ? null : (
           <PageHeader
             className="items-center"
-            title={vi ? 'Tồn kho theo vị trí' : 'Stock by bin'}
+            title={reservePage ? (vi ? 'Khu lưu trữ' : 'Reserve stock') : vi ? 'Tình trạng kho' : 'Inventory'}
             actions={
               <>
+              {reservePage ? null : (
               <Tabs value={stockView} onValueChange={(next) => setStockView(next as typeof stockView)}>
                 <TabsList variant="segmented">
-                  {readOnlyOwner ? null : <TabsTrigger value="bins">{vi ? 'Theo ô' : 'By bin'}</TabsTrigger>}
-                  <TabsTrigger value="lots">{vi ? 'Theo lô' : 'By lot'}</TabsTrigger>
+                  {readOnlyOwner ? null : <TabsTrigger value="bins">{vi ? 'Ô kệ' : 'Bins'}</TabsTrigger>}
+                  <TabsTrigger value="lots">{vi ? 'Lô hàng' : 'Lots'}</TabsTrigger>
                   <TabsTrigger value="receipts">{vi ? 'Phiếu nhập' : 'Receipts'}</TabsTrigger>
                   <TabsTrigger value="replenish">{vi ? 'Cần bổ sung' : 'Refill'}</TabsTrigger>
-                  <TabsTrigger value="reserve">{vi ? 'Khu dự trữ' : 'Reserve'}</TabsTrigger>
                 </TabsList>
               </Tabs>
-              {canReceive ? (
+              )}
+              {canReceive && !reservePage ? (
                 <Button
                   icon={<Plus />}
                   className="shrink-0 whitespace-nowrap"
@@ -495,7 +491,7 @@ export function WarehouseInventoryPage() {
             />
           ) : null}
 
-          {activeWarehouseId && !loadError && !receiptDraft && stockView === 'lots' ? (
+          {activeWarehouseId && !loadError && !receiptDraft && !reservePage && stockView === 'lots' ? (
             <LotCatalog
               key={activeWarehouseId}
               warehouseId={activeWarehouseId}
@@ -504,7 +500,7 @@ export function WarehouseInventoryPage() {
             />
           ) : null}
 
-          {activeWarehouseId && !loadError && !receiptDraft && stockView === 'replenish' ? (
+          {activeWarehouseId && !loadError && !receiptDraft && !reservePage && stockView === 'replenish' ? (
             <ReplenishmentPanel
               key={dataKey}
               vi={vi}
@@ -515,11 +511,11 @@ export function WarehouseInventoryPage() {
             />
           ) : null}
 
-          {activeWarehouseId && !loadError && !receiptDraft && stockView === 'reserve' ? (
+          {activeWarehouseId && !loadError && !receiptDraft && reservePage ? (
             <ReserveStockPanel key={dataKey} vi={vi} warehouseId={activeWarehouseId} />
           ) : null}
 
-          {activeWarehouseId && !loadError && !receiptDraft && stockView === 'receipts' ? (
+          {activeWarehouseId && !loadError && !receiptDraft && !reservePage && stockView === 'receipts' ? (
             <ReceiptCatalog
               key={`${activeWarehouseId}:${params.get('flagged') ?? ''}:${params.get('receipt') ?? ''}`}
               initialReceiptId={params.get('receipt') ?? ''}
@@ -532,105 +528,66 @@ export function WarehouseInventoryPage() {
             />
           ) : null}
 
-          {activeWarehouseId && !loadError && !receiptDraft && stockView === 'bins' ? (
+          {activeWarehouseId && !loadError && !receiptDraft && !reservePage && stockView === 'bins' ? (
             <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
               <section className="rounded-md border border-line bg-surface">
-                <div className="flex flex-col gap-2 border-b border-line p-3 lg:flex-row lg:flex-wrap lg:items-center">
-                  <Input
-                    aria-label={vi ? 'Tìm dòng tồn' : 'Search stock'}
-                    prefix={<Search />}
-                    wrapperClassName="lg:min-w-64 lg:flex-1"
-                    value={search}
-                    placeholder={vi ? 'Tìm SKU sàn, SKU nội bộ, mã ô…' : 'Search SKU or bin…'}
-                    onChange={(e) => setSearch(e.target.value)}
-                  />
-                  <Select
-                    aria-label={vi ? 'Lọc theo khu' : 'Filter by zone'}
-                    className="lg:w-36"
-                    placeholder={vi ? 'Mọi khu' : 'All zones'}
-                    value={zoneFilter}
-                    onChange={setZoneFilter}
-                    options={[
-                      { value: '', label: vi ? 'Mọi khu' : 'All zones' },
-                      ...zoneCodes.map((code) => ({
-                        value: code,
-                        label: `${vi ? 'Khu' : 'Zone'} ${code}`,
-                      })),
-                    ]}
-                  />
+                <div className="flex flex-col gap-2 border-b border-line p-3">
+                  <div className="flex flex-col gap-2 lg:flex-row lg:flex-wrap lg:items-center">
+                    <Input
+                      aria-label={vi ? 'Tìm ô hoặc SKU' : 'Search bin or SKU'}
+                      prefix={<Search />}
+                      wrapperClassName="lg:min-w-64 lg:flex-1"
+                      value={search}
+                      placeholder={vi ? 'Tìm mã ô hoặc SKU…' : 'Search bin or SKU…'}
+                      onChange={(e) => setSearch(e.target.value)}
+                    />
+                    <Select
+                      aria-label={vi ? 'Lọc theo khu' : 'Filter by zone'}
+                      className="lg:w-36"
+                      placeholder={vi ? 'Mọi khu' : 'All zones'}
+                      value={zoneFilter}
+                      onChange={setZoneFilter}
+                      options={[
+                        { value: '', label: vi ? 'Mọi khu' : 'All zones' },
+                        ...zoneCodes.map((code) => ({
+                          value: code,
+                          label: `${vi ? 'Khu' : 'Zone'} ${code}`,
+                        })),
+                      ]}
+                    />
+                  </div>
                   <div className="flex w-fit max-w-full flex-wrap rounded-md border border-hairline p-0.5 text-xs">
                     {(
                       [
-                        ['location', vi ? 'Theo ô' : 'By bin'],
-                        ['sku', vi ? 'Theo SKU' : 'By SKU'],
+                        ['all', vi ? 'Tất cả' : 'All', binStats.bins],
+                        ['empty', vi ? 'Trống' : 'Empty', binStats.empty],
+                        ['in_use', vi ? 'Đang chứa' : 'In use', binStats.inUse],
+                        ['full', vi ? 'Đầy' : 'Full', binStats.full],
                       ] as const
-                    ).map(([id, label]) => (
+                    ).map(([id, label, count]) => (
                       <Button
                         key={id}
-                        variant={binView === id ? 'primary' : 'ghost'}
+                        variant={locationFilter === id ? 'primary' : 'ghost'}
                         size="sm"
-                        aria-pressed={binView === id}
+                        aria-pressed={locationFilter === id}
                         className="h-auto px-2.5 py-1.5 text-xs whitespace-nowrap"
-                        onClick={() => setBinView(id)}
+                        onClick={() => setLocationFilter(id)}
                       >
                         {label}
+                        <span className={cn('tabular-nums', locationFilter === id ? 'opacity-80' : 'text-ink-muted')}>
+                          {count}
+                        </span>
                       </Button>
                     ))}
                   </div>
-                  <div className="flex w-fit max-w-full flex-wrap rounded-md border border-hairline p-0.5 text-xs">
-                    {binView === 'location'
-                      ? (
-                          [
-                            ['all', vi ? 'Tất cả' : 'All'],
-                            ['empty', vi ? 'Ô trống' : 'Empty bins'],
-                            ['in_use', vi ? 'Ô đang chứa' : 'In use'],
-                            ['full', vi ? 'Ô đầy' : 'Full'],
-                          ] as const
-                        ).map(([id, label]) => (
-                          <Button
-                            key={id}
-                            variant={locationFilter === id ? 'primary' : 'ghost'}
-                            size="sm"
-                            aria-pressed={locationFilter === id}
-                            className="h-auto px-2.5 py-1.5 text-xs whitespace-nowrap"
-                            onClick={() => setLocationFilter(id)}
-                          >
-                            {label}
-                          </Button>
-                        ))
-                      : (
-                          [
-                            ['all', vi ? 'Tất cả' : 'All'],
-                            ['in_stock', vi ? 'Còn hàng' : 'In stock'],
-                            ['empty', vi ? 'SKU hết hàng tại ô' : 'SKU empty at bin'],
-                          ] as const
-                        ).map(([id, label]) => (
-                          <Button
-                            key={id}
-                            variant={skuFilter === id ? 'primary' : 'ghost'}
-                            size="sm"
-                            aria-pressed={skuFilter === id}
-                            className="h-auto px-2.5 py-1.5 text-xs whitespace-nowrap"
-                            onClick={() => setSkuFilter(id)}
-                          >
-                            {label}
-                          </Button>
-                        ))}
-                  </div>
                 </div>
-
-                <p className="px-3 pt-3 text-xs text-ink-muted">
-                  {vi
-                    ? `${binStats.bins} ô · ${binStats.empty} ô trống · ${binStats.full} ô đầy · ${binStats.emptySku} dòng SKU hết hàng`
-                    : `${binStats.bins} bins · ${binStats.empty} empty · ${binStats.full} full · ${binStats.emptySku} empty SKU rows`}
-                </p>
 
                 {loading && !current ? (
                   <div className="flex items-center gap-2 p-6 text-sm text-ink-muted">
                     <Spinner label="" />
                     {vi ? 'Đang tải…' : 'Loading…'}
                   </div>
-                ) : binView === 'location' ? (
+                ) : (
                   <>
                     <LocationBinTable
                       vi={vi}
@@ -642,77 +599,6 @@ export function WarehouseInventoryPage() {
                       onSelect={selectLocationBin}
                     />
                     <StockPager vi={vi} paging={locationPaging} />
-                  </>
-                ) : rows.length === 0 ? (
-                  <div className="p-3">
-                    <EmptyBox
-                      title={vi ? 'Kho này chưa có SKU nào được gán ô' : 'No SKU assigned to bins yet'}
-                      body={
-                        vi
-                          ? 'Admin cần gán SKU vào ô ở màn Cấu hình kho thì hàng mới hiện ở đây.'
-                          : 'An Admin must assign SKUs to bins first.'
-                      }
-                    />
-                  </div>
-                ) : (
-                  <>
-                    <div className="p-3">
-                      <Table>
-                        <TableHeader>
-                          <TableRow>
-                            <TableHead>{vi ? 'Ô' : 'Bin'}</TableHead>
-                            <TableHead>SKU</TableHead>
-                            <TableHead className="text-right">{vi ? 'Tồn' : 'On hand'}</TableHead>
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {skuPaging.pagedItems.map((row) => (
-                            <TableRow
-                              key={row.id}
-                              className={cn(
-                                'cursor-pointer',
-                                row.id === selectedId && 'bg-primary/5',
-                              )}
-                              onClick={() => {
-                                setPanelAction('lots')
-                                setSelectedId(row.id)
-                                setSelectedEmptyBinId('')
-                              }}
-                            >
-                              <TableCell>
-                                <p className="font-mono text-xs font-semibold text-ink">
-                                  {binCodeLabel(row.binLabel, vi ? 'Chưa có mã' : 'No code')}
-                                </p>
-                                {row.zoneCode ? (
-                                  <p className="text-xs text-ink-muted">
-                                    {vi ? 'Khu' : 'Zone'} {row.zoneCode}
-                                  </p>
-                                ) : null}
-                              </TableCell>
-                              <TableCell>
-                                <p className="font-medium text-ink">{row.sellerSku}</p>
-                                <p className="text-xs text-ink-muted">
-                                  {platformName(row.platform)} · {row.shopId}
-                                  {row.masterSku ? ` · ${row.masterSku}` : ''}
-                                </p>
-                              </TableCell>
-                              <TableCell className="text-right">
-                                <Badge tone={row.quantityOnHand > 0 ? 'success' : 'warning'}>
-                                  {row.quantityOnHand}
-                                  {row.capacity !== null ? ` / ${row.capacity}` : ''}
-                                </Badge>
-                              </TableCell>
-                            </TableRow>
-                          ))}
-                        </TableBody>
-                      </Table>
-                      {filteredRows.length === 0 ? (
-                        <p className="py-6 text-center text-xs text-ink-muted">
-                          {vi ? 'Không có dòng nào khớp bộ lọc.' : 'No rows match the filters.'}
-                        </p>
-                      ) : null}
-                    </div>
-                    <StockPager vi={vi} paging={skuPaging} />
                   </>
                 )}
               </section>
@@ -751,12 +637,12 @@ export function WarehouseInventoryPage() {
                   <div className="flex flex-col items-center gap-2 p-6 text-center">
                     <MapPin className="h-5 w-5 text-ink-tertiary" />
                     <p className="text-sm font-medium text-ink">
-                      {vi ? 'Chọn một dòng tồn' : 'Select a stock row'}
+                      {vi ? 'Chọn một ô' : 'Select a bin'}
                     </p>
                     <p className="text-xs text-ink-muted">
                       {vi
-                        ? 'Bấm vào một dòng bên trái để nhập hàng, kiểm kê, chuyển ô hoặc xem sổ cái.'
-                        : 'Click a row to receive, count, move or view the ledger.'}
+                        ? 'Bấm một ô bên trái để xem SKU, nhập hàng, chuyển ô hoặc sổ cái.'
+                        : 'Click a bin to see its SKU, receive, move, or open the ledger.'}
                     </p>
                   </div>
                 )}
@@ -1656,7 +1542,7 @@ function LocationBinTable({
   bins: BinLocationRecord[] | null
   empty: boolean
   zones: Map<string, { zoneCode: string }>
-  assignmentByBin: Map<string, { qty: number; skus: string[] }>
+  assignmentByBin: Map<string, { qty: number; skus: string[]; search: string }>
   selectedId: string
   onSelect: (bin: BinLocationRecord) => void
 }) {
@@ -1685,7 +1571,8 @@ function LocationBinTable({
         <TableHeader>
           <TableRow>
             <TableHead>{vi ? 'Ô' : 'Bin'}</TableHead>
-            <TableHead>{vi ? 'Tình trạng' : 'Occupancy'}</TableHead>
+            <TableHead>SKU</TableHead>
+            <TableHead>{vi ? 'Tình trạng' : 'Status'}</TableHead>
             <TableHead className="text-right">{vi ? 'Tồn' : 'On hand'}</TableHead>
           </TableRow>
         </TableHeader>
@@ -1696,8 +1583,8 @@ function LocationBinTable({
             const qty = bin.quantityOnHandTotal ?? stock?.qty ?? 0
             const occupancy = resolveBinOccupancy(bin, stock?.qty ?? 0)
             const [viLabel, enLabel] = OCCUPANCY_LABEL[occupancy]
-            const hint =
-              occupancy === 'empty' ? skuLocationHint(stock?.skus ?? [], vi) : null
+            const over = bin.capacity !== null && qty > bin.capacity
+            const skuLabels = stock?.skus ?? []
             return (
               <TableRow
                 key={bin.id}
@@ -1715,11 +1602,27 @@ function LocationBinTable({
                   ) : null}
                 </TableCell>
                 <TableCell>
-                  <Badge tone={occupancyTone(occupancy)}>{vi ? viLabel : enLabel}</Badge>
-                  {hint ? <p className="mt-1 text-xs text-ink-muted">{hint}</p> : null}
+                  {skuLabels.length === 0 ? (
+                    <p className="text-xs text-ink-muted">{vi ? 'Chưa gán' : 'Unassigned'}</p>
+                  ) : (
+                    <>
+                      <p className="font-medium text-ink">{skuLabels[0]}</p>
+                      {skuLabels.length > 1 ? (
+                        <p className="text-xs text-ink-muted">+{skuLabels.length - 1}</p>
+                      ) : null}
+                    </>
+                  )}
                 </TableCell>
-                <TableCell className="text-right text-xs text-ink">
-                  {vi ? 'Tồn' : 'On hand'} {qty}
+                <TableCell>
+                  <Badge tone={occupancyTone(occupancy)}>{vi ? viLabel : enLabel}</Badge>
+                </TableCell>
+                <TableCell
+                  className={cn(
+                    'text-right text-xs tabular-nums',
+                    over ? 'font-medium text-danger' : 'text-ink',
+                  )}
+                >
+                  {qty}
                   {bin.capacity !== null ? ` / ${bin.capacity}` : ''}
                 </TableCell>
               </TableRow>

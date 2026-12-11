@@ -26,6 +26,7 @@ import { PortalTopBar } from '../components/portal/PortalTopBar'
 import { PageHeader } from '../components/ui/PageHeader'
 import { Button } from '../components/ui/Button'
 import { EmptyState } from '../components/ui/EmptyState'
+import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs'
 import { usePortal } from '../context/use-portal'
 import { formatApiError, isRequestCanceled } from '../lib/api'
 import { cn } from '../lib/cn'
@@ -42,18 +43,22 @@ import { Input, Textarea } from '../components/ui/Input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/Table'
 import { Spinner, LoadingSkeleton } from '../components/ui/Spinner'
 import { platformName } from '../lib/platforms'
+import {
+  returnsEmptyCopy,
+  type ReturnsStatusFilter,
+} from '../lib/returns-empty-copy'
 
 const STATUS_FILTERS = [
+  'all',
   'requested',
   'awaiting_receipt',
   'received',
   'closed',
   'rejected',
   'canceled',
-  'all',
 ] as const
 
-type StatusFilter = (typeof STATUS_FILTERS)[number]
+type StatusFilter = ReturnsStatusFilter
 
 function escapeHtml(value: string): string {
   return value
@@ -190,6 +195,7 @@ export function ReturnsPage({
   )
 
   const queuePaging = useLocalQueuePagination(visibleItems)
+  const emptyCopy = returnsEmptyCopy({ statusFilter, query, vi })
 
   function printCurrentSlip(kind: 'slip' | 'label'): void {
     if (!selected) return
@@ -339,42 +345,53 @@ export function ReturnsPage({
 
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto portal-gutter py-6">
         <div className="mx-auto flex h-full w-full max-w-7xl flex-col">
-          <PageHeader className="mb-4" title={vi ? 'Phiếu trả hàng' : 'Return requests'} />
+          <PageHeader
+            className="mb-4"
+            title={vi ? 'Phiếu trả hàng' : 'Return requests'}
+            description={
+              vi
+                ? 'Duyệt phiếu khách gửi. Kho nhận và kiểm hàng ở màn Kho.'
+                : 'Review customer slips. Warehouse staff receive and inspect on Warehouse.'
+            }
+          />
 
-          <div className="flex min-h-0 flex-1 flex-col gap-4 lg:flex-row lg:items-stretch">
-          <section className="owner-panel flex h-full min-h-[550px] min-w-0 flex-1 flex-col overflow-hidden rounded-lg">
-            <div className="flex w-full min-w-0 flex-nowrap items-center gap-3 overflow-hidden border-b border-line px-4 py-3">
-              <div className="flex min-w-0 flex-wrap gap-1 rounded-lg border border-frame bg-surface p-1">
-                {STATUS_FILTERS.map((id) => {
-                  const label =
-                    id === 'all'
-                      ? { vi: 'Tất cả', en: 'All' }
-                      : RETURN_STATUS_LABELS[id]
-                  return (
-                    <Button
-                      variant={statusFilter === id ? 'primary' : 'ghost'}
-                      size="sm"
-                      key={id}
-                      onClick={() => setStatusFilter(id)}
-                      className="shrink-0 whitespace-nowrap text-xs"
-                    >
-                      {label ? (vi ? label.vi : label.en) : id}
-                    </Button>
-                  )
-                })}
-              </div>
-              <div className="ml-auto flex shrink-0 items-center gap-2">
-                <div className="relative w-44 lg:w-64">
-                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted" />
-                  <Input
-                    type="search"
-                    value={query}
-                    onChange={(event) => setQuery(event.target.value)}
-                    placeholder={vi ? 'Tìm mã RMA / SKU...' : 'Search RMA / SKU...'}
-                    aria-label={vi ? 'Tìm mã RMA hoặc SKU' : 'Search RMA or SKU'}
-                    className="w-full pr-3 pl-8"
-                  />
-                </div>
+          <div
+            className={cn(
+              'flex min-h-0 flex-1 flex-col gap-4',
+              selected ? 'lg:flex-row lg:items-stretch' : '',
+            )}
+          >
+          <section
+            className={cn(
+              'owner-panel flex min-w-0 flex-1 flex-col overflow-hidden rounded-lg',
+              selected ? 'min-h-[28rem]' : '',
+            )}
+          >
+            <div className="flex flex-col gap-3 border-b border-line px-4 py-3">
+              <div className="flex min-w-0 items-center gap-2">
+                <Tabs
+                  value={statusFilter}
+                  onValueChange={(next) => setStatusFilter(next as StatusFilter)}
+                  className="min-w-0 flex-1 gap-0"
+                >
+                  <TabsList
+                    variant="segmented"
+                    aria-label={vi ? 'Lọc trạng thái phiếu' : 'Filter slip status'}
+                    className="max-w-full flex-nowrap overflow-x-auto [scrollbar-width:thin]"
+                  >
+                    {STATUS_FILTERS.map((id) => {
+                      const label =
+                        id === 'all'
+                          ? { vi: 'Tất cả', en: 'All' }
+                          : RETURN_STATUS_LABELS[id]
+                      return (
+                        <TabsTrigger key={id} value={id} className="text-xs">
+                          {label ? (vi ? label.vi : label.en) : id}
+                        </TabsTrigger>
+                      )
+                    })}
+                  </TabsList>
+                </Tabs>
                 <Button
                   type="button"
                   variant="secondary"
@@ -384,6 +401,17 @@ export function ReturnsPage({
                   <RefreshCw className="h-3.5 w-3.5" />
                   {vi ? 'Tải lại' : 'Refresh'}
                 </Button>
+              </div>
+              <div className="relative w-full sm:max-w-xs">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted" />
+                <Input
+                  type="search"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder={vi ? 'Tìm mã RMA / SKU...' : 'Search RMA / SKU...'}
+                  aria-label={vi ? 'Tìm mã RMA hoặc SKU' : 'Search RMA or SKU'}
+                  className="w-full pr-3 pl-8"
+                />
               </div>
             </div>
 
@@ -396,15 +424,29 @@ export function ReturnsPage({
                 </div>
               ) : visibleItems.length === 0 ? (
                 <EmptyState
-                  className="h-full justify-center border-0"
-                  title={
-                    query.trim()
-                      ? vi
-                        ? `Không có phiếu khớp «${query.trim()}».`
-                        : `No slip matches “${query.trim()}”.`
-                      : vi
-                        ? 'Không có phiếu trả'
-                        : 'No return requests'
+                  className="justify-center border-0 py-16"
+                  title={emptyCopy.title}
+                  description={emptyCopy.description}
+                  action={
+                    emptyCopy.action === 'show-all' ? (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => setStatusFilter('all')}
+                      >
+                        {vi ? 'Xem tất cả phiếu' : 'View all slips'}
+                      </Button>
+                    ) : emptyCopy.action === 'clear-search' ? (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => setQuery('')}
+                      >
+                        {vi ? 'Xóa tìm kiếm' : 'Clear search'}
+                      </Button>
+                    ) : undefined
                   }
                 />
               ) : (
@@ -480,13 +522,8 @@ export function ReturnsPage({
             ) : null}
           </section>
 
-          <aside className="owner-panel flex h-full min-h-[550px] w-full shrink-0 flex-col overflow-hidden rounded-lg lg:w-80">
-            {!selected ? (
-              <div className="flex flex-1 items-center justify-center p-6 text-center text-sm text-ink-muted">
-                {vi ? 'Chọn một phiếu để xem chi tiết.' : 'Select a slip to see details.'}
-              </div>
-            ) : (
-              <>
+          {selected ? (
+          <aside className="owner-panel flex min-h-[28rem] w-full shrink-0 flex-col overflow-hidden rounded-lg lg:w-80">
               <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
                 <div className="-mx-4 -mt-4 mb-4 rounded-t-lg border-b border-line bg-surface-alt p-4">
                   <p className="text-xs font-bold uppercase tracking-wider text-primary">
@@ -732,9 +769,8 @@ export function ReturnsPage({
                   {vi ? 'In nhãn trả hàng' : 'Print return label'}
                 </Button>
               </div>
-              </>
-            )}
           </aside>
+          ) : null}
           </div>
         </div>
       </div>

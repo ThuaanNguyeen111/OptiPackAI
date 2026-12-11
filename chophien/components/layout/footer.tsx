@@ -20,6 +20,11 @@ export function Footer() {
         <Link href="/account/orders">Đơn của tôi</Link>
         <Link href="/account/returns">Đổi trả</Link>
       </nav>
+      <nav aria-label="Nhà phát triển">
+        <h2>Nhà phát triển</h2>
+        {/* Route /developer chuyển sang Developer Console của sàn (AOFP-532); thẻ a vì không phải trang Next. */}
+        <a href="/developer">App key &amp; Open API</a>
+      </nav>
       <small>© 2026 {siteConfig.name}</small>
     </footer>
   )

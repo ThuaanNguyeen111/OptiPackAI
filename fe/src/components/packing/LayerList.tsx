@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import type { PackingItemProfile, PackingPlanParcel } from '../../types/packing-plan'
 import { cn } from '../../lib/cn'
 import { packStepsForParcel } from '../../utils/packing-layout'
-import { bubbleWrapFor } from '../../utils/packing-materials'
+import { packOptionsFor } from '../../utils/packing-materials'
 import { formatMmAsCm } from '../../utils/units'
 import { Button } from '../ui/Button'
 
@@ -18,7 +18,7 @@ type Props = {
 /** Món trong kiện xếp theo lớp từ đáy lên; bấm một dòng thì khung 3D nhảy tới bước đặt món đó. */
 export function LayerList({ parcel, profiles, activeIndex, onSelect, vi }: Props) {
   const { placements, steps } = useMemo(
-    () => packStepsForParcel(parcel, profiles, bubbleWrapFor(parcel.materials)),
+    () => packStepsForParcel(parcel, profiles, packOptionsFor(parcel.materials)),
     [parcel, profiles],
   )
   const layers = useMemo(() => {

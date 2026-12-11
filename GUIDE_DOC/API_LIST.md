@@ -230,12 +230,12 @@ Giá trị sai kiểu → 400 `VALIDATION_ERROR`.
 
 | Method | Route                        | Role                        | Mô tả                                                                                                                                                                                                                                                                   |
 | ------ | ---------------------------- | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| POST   | `/order-groups/:id/assign`   | Admin, Warehouse            | **Gán/ĐỔI nhân viên phụ trách 1 nhóm đơn.** Body rỗng = tự động chọn lại người đang ít việc nhất (Least-Busy). Truyền `staff_id` = chỉ định tay 1 người cụ thể (dùng khi cần ĐỔI người đang phụ trách, VD người cũ nghỉ đột xuất, đơn Hỏa Tốc cần người giỏi hơn xử lý) |
+| POST   | `/order-groups/:id/assign`   | Admin, Warehouse            | **Gán người lấy hàng.** Admin: body rỗng = Least-Busy; `staff_id` = gán tay / đổi người. Warehouse Staff: chỉ nhận việc cho **chính mình** khi nhóm chưa có người. Đổi người khác hoặc nhóm đã gán → 403 `ORD_GROUP_STAFF_REASSIGN_FORBIDDEN`. |
 | GET    | `/order-groups/staff/search` | Admin, Warehouse, Packaging | Tìm **Warehouse Staff** theo tên/email, kèm số việc đang xử lý (`activeWorkload` — 🔄 21/10: chỉ đếm nhóm còn ở bước lấy hàng) — dùng để CHỌN AI khi muốn đổi tay ở API trên. Danh sách **Packaging Staff** dùng `GET /packing/staff` (mục 8a) |
 
 🔄 ĐÃ ĐỔI (09/10/2026) — `POST /order-groups/:id/assign` trả `OrderGroupResponse` camelCase giống mọi route nhóm đơn khác (trước đây trả document thô `_id`, `__v`, snake_case).
 
-> **Lưu ý quan trọng — trả lời đúng câu hỏi "sao đơn hỏa tốc không có API đổi người"**: KHÔNG có route riêng "đổi người cho đơn hỏa tốc" — vì **không cần thiết phải tách riêng**. `POST /order-groups/:id/assign` (route ở trên) dùng được cho **MỌI đơn, kể cả hỏa tốc lẫn thường** — không phân biệt. Nếu 1 đơn đang là "express" mà người phụ trách hiện tại xử lý chậm, Admin/Warehouse Staff chỉ cần gọi ĐÚNG route này với `staff_id` của người khác — hệ thống không quan tâm đơn đó thường hay hỏa tốc khi đổi người, tách API riêng cho từng loại đơn sẽ là thừa (2 route làm cùng 1 việc).
+> **Lưu ý — đổi người hỏa tốc:** không có route riêng. Admin gọi `POST /order-groups/:id/assign` với `staff_id` cho mọi đơn (hỏa tốc lẫn thường). 🔄 **10/12/2026:** nhân viên kho không đổi người — chỉ Admin.
 
 ## 8. Kế hoạch đóng gói (`/order-groups/:groupId/packing-plan`) — 🔄 ĐÃ LÀM LẠI 04/10/2026
 
@@ -989,6 +989,23 @@ Mỗi lần nhập hàng tạo **lô** có **ngày nhập kho** (`received_at`).
 - **Lịch sử** (`activity_logs`, loại `orders`): `order_group.split`, `order_group.merged`, `order_group.recipient_names_differ`.
 - So tên không phân biệt hoa thường, dấu, khoảng trắng; tên có `*` (sàn che) không đem so.
 
+## 42. 🆕 10–11/12/2026 — Khu lưu trữ nằm ngoài kệ, sức chứa ô lấy hàng ≤ 30, ngưỡng bổ sung cố định (AOFP-522)
+
+Khu lưu trữ (trước: khu dự trữ có dãy / kệ) giờ là **1 khu + 1 ô hệ thống mỗi kho**, mã `LUU-TRU` (`is_system: true`), tự tạo khi cần. Mỗi mã 1 dòng tồn, tối đa **500 / mã** (tính trên mọi ô dự trữ của kho), ô không có sức chứa.
+
+| Method | Route | Role | Mô tả |
+| ------ | ----- | ---- | ----- |
+| 🔄 GET | `/warehouse/warehouses/:warehouseId/zones`, `.../bin-locations`, `/warehouse/zones/:zoneId/bin-locations` | như cũ | Không trả khu / ô hệ thống |
+| 🔄 POST / PATCH | `/warehouse/warehouses/:warehouseId/zones`, `/warehouse/zones/:zoneId` | Admin | `zone_type: 'reserve'` → 400 `WH_RESERVE_ZONE_RETIRED`. Đổi khu dự trữ cũ sang `pick` khi còn ô sức chứa > 30 → 409 `WH_ZONE_BINS_OVER_PICK_CAP` (`details.bins`). Sửa / tắt / xoá / tạo kệ trong khu hệ thống, sửa / tắt / xoá ô hệ thống → 409 `WH_STORAGE_ZONE_LOCKED` |
+| 🔄 POST / PATCH | tạo kệ (`capacity_per_cell`), sửa ô (`capacity`) | Admin | Khu lấy hàng 1–30, quá → 400 `WH_BIN_CAPACITY_LIMIT` |
+| 🔄 PATCH | `.../sku-bin-assignments/:assignmentId/min-quantity` | Admin | Luôn 400 `WH_MIN_QUANTITY_FIXED` — ngưỡng cố định: ô lấy hàng còn **dưới 5** (ô sức chứa ≤ 5 thì dưới sức chứa) là cần bổ sung |
+| 🔄 POST | `/warehouse/warehouses/:warehouseId/receipts` | Admin, Warehouse | Phần dư của ô lấy hàng luôn vào Khu lưu trữ (kể cả kho chưa từng có khu dự trữ). Bỏ lỗi `WH_RESERVE_NO_FREE_BIN`. Vượt 500 / mã → 409 `WH_RESERVE_LIMIT` (`details.sku`) |
+| 🔄 GET | `.../putaway-suggestions` | Admin, Warehouse | Phần dư gợi ý vào ô dự trữ mã đang có hàng, không có thì `binCode: "LUU-TRU"` |
+| 🔄 GET | `.../reserve-stock` | Admin, Warehouse, Store Owner | Mỗi dòng thêm `lowThreshold` (5), `inStorage` (true = ở Khu lưu trữ, false = còn ở ô khu dự trữ cũ) |
+
+- **Thông báo mới `restock_needed`** (Warehouse Staff, Admin, Store Owner): mã ở Khu lưu trữ về 0 → "N mã hết hàng ở Khu lưu trữ — cần nhập lô mới (kho X)". Báo 1 lần tới khi mã có hàng lại.
+- **Dữ liệu cũ:** `scripts/migrate-reserve-to-storage.ts` (chạy thử mặc định, `--apply` để ghi) chuyển hàng ở khu dự trữ cũ sang Khu lưu trữ bằng Chuyển ô (giữ lô, ghi sổ), rồi tắt khu cũ đã trống. Dòng lỗi (VD vượt 500) giữ nguyên.
+
 ## 41. 🆕 09/12/2026 — Đồng bộ catalog Tiki (AOFP-492)
 
 | Method | Route | Role | Mô tả |
@@ -1004,7 +1021,7 @@ Mỗi lần nhập hàng tạo **lô** có **ngày nhập kho** (`received_at`).
 | Method | Route | Role | Mô tả |
 | ------ | ----- | ---- | ----- |
 | ❌ POST | `/warehouse/warehouses/:warehouseId/sku-bin-assignments/:assignmentId/adjust` | — | **(AOFP-478) Đã gỡ** — bỏ hẳn Kiểm kê (404). Sổ kho cũ loại `adjust`, lô `count_found` vẫn đọc được |
-| 🔄 POST | `/warehouse/warehouses/:warehouseId/receipts` | Admin, Warehouse | **(AOFP-479)** Dòng vào ô lấy hàng vượt sức chứa (không gửi `force`) → BE đổ đầy ô lấy hàng, phần dư vào ô dự trữ của đúng mã (chưa có thì tự gán 1 ô dự trữ trống). Lỗi: 409 `WH_RESERVE_LIMIT` (dự trữ của mã > 500, chặn cả phiếu, `details.limit/current/incoming/remaining`), 409 `WH_RESERVE_NEEDS_PICK_LEVELS` (ô lấy hàng chưa đặt ngưỡng bổ sung), 409 `WH_RESERVE_NO_FREE_BIN` (khu dự trữ hết ô trống). **(AOFP-481)** `supplier` (2–120) + `supplier_document_no` (3–60) **bắt buộc**; AI lỗi (`ocr_attempt_id`) → lưu + báo Admin, Store Owner ngay (`receipt_ai_unverified`) |
+| 🔄 POST | `/warehouse/warehouses/:warehouseId/receipts` | Admin, Warehouse | **(AOFP-479)** Dòng vào ô lấy hàng vượt sức chứa (không gửi `force`) → BE đổ đầy ô lấy hàng, phần dư vào ô dự trữ của đúng mã (chưa có thì tự gán 1 ô dự trữ trống). Lỗi: 409 `WH_RESERVE_LIMIT` (dự trữ của mã > 500, chặn cả phiếu, `details.limit/current/incoming/remaining`), 409 `WH_RESERVE_NEEDS_PICK_LEVELS` (ô lấy hàng chưa đặt ngưỡng bổ sung), 409 `WH_RESERVE_NO_FREE_BIN` (khu dự trữ hết ô trống). **(AOFP-509)** 409 `WH_RESERVE_SKU_HAS_BIN` (mã đã có hàng ở ô dự trữ khác — mỗi mã 1 ô dự trữ; cũng chặn ở gán SKU vào ô, chuyển ô, sửa gán; `details.sku/reserveBinCode/quantity`). **(AOFP-481)** `supplier` (2–120) + `supplier_document_no` (3–60) **bắt buộc**; AI lỗi (`ocr_attempt_id`) → lưu + báo Admin, Store Owner ngay (`receipt_ai_unverified`) |
 | 🔄 POST | restock / gán ô / `transfer` vào ô khu dự trữ | như cũ | **(AOFP-479)** Ô dự trữ: mỗi mã tối đa **500**, không xếp vượt (+30% không áp) → 409 `WH_RESERVE_LIMIT` |
 | 🆕 POST | `/warehouse/warehouses/:warehouseId/replenishment/:assignmentId/confirm` | Admin, Warehouse | Bấm "Bổ sung": chuyển trên sổ từ ô dự trữ cùng mã (lô cũ trước) lên đầy ô lấy hàng. Trả `{ assignmentId, binCode, moved, quantityOnHand, transfers[] { fromAssignmentId, fromBinCode, quantity } }`. 409 `WH_NOTHING_TO_REPLENISH` |
 | 🔄 GET | `/warehouse/warehouses/:warehouseId/replenishment-suggestions` | Admin, Warehouse, Store Owner | **(AOFP-484)** Thêm lý do (b): tổng tồn kệ lấy hàng của mã < số đang giữ cho đơn (chưa lấy) — kể cả ô chưa đặt ngưỡng. Mỗi dòng thêm `reasons[]` (`below_min` \| `short_for_orders`), `reservedForOrders`, `pickOnHand`; `minQuantity` có thể `null`; dòng `short_for_orders` xếp đầu. Thông báo `replenishment_needed` ghi "kệ còn X, đơn đang giữ Y" |
@@ -1102,7 +1119,7 @@ Rà lại 10.1 – 10.15 sau báo lỗi của Việt (1 dòng phiếu cất nhi�
 | 🔄 GET | `/warehouse/warehouses/:warehouseId/receipts?flagged=true` | Admin, Warehouse, Store Owner | Chỉ phiếu cần xem lại: thiếu số phiếu NCC, số phiếu khác ảnh, xếp vượt sức chứa |
 | 🔄 POST | `/warehouse/warehouses/:warehouseId/sku-bin-assignments/:assignmentId/restock` | Admin, Warehouse | Thêm `supplier?`, `supplier_document_no?`, `confirm_new_stock?`; `quantity` ≤ 10.000 |
 | 🔄 POST | `/receipt-ocr` | Admin, Warehouse Staff | Response thêm `documentNo` (số phiếu AI đọc, có thể `null`) |
-| 🆕 GET | `/warehouse/warehouses/:warehouseId/putaway-suggestions?platform&shop_id&seller_sku&quantity` | Admin, Warehouse | Chia 1 mã hàng (lô lớn) vào các ô còn chỗ: khu dự trữ trước → ô đang chứa đúng mã → ô trống đúng danh mục → ô trống chưa đặt danh mục. Không gợi ý ô chứa mã khác, không xếp vượt. Trả `{ masterSku, categoryCode, quantity, allocated, shortfall, allocations[] { binLocationId, binCode, zoneId, assignmentId \| null, currentQuantity, capacity, freeCapacity, quantity, matchesCategory, inReserve } }` |
+| 🆕 GET | `/warehouse/warehouses/:warehouseId/putaway-suggestions?platform&shop_id&seller_sku&quantity` | Admin, Warehouse | Chia 1 mã hàng (lô lớn) vào các ô còn chỗ. **10/12 (AOFP-507):** khu lấy hàng trước, phần dư mới sang khu dự trữ; khu dự trữ nhận tối đa 500 − số mã đang có ở khu dự trữ. **AOFP-509:** mỗi mã chỉ 1 ô dự trữ → chỉ gợi ý ô dự trữ mã đang có (đầy thì không gợi ý ô khác), chưa có thì 1 ô dự trữ trống. Trong mỗi khu: ô đang chứa đúng mã → ô trống đúng danh mục → ô trống chưa đặt danh mục. Không gợi ý ô chứa mã khác, không xếp vượt. Trả `{ masterSku, categoryCode, quantity, allocated, shortfall, reserveLimit, reserveHeld, reserveCapped, allocations[] { binLocationId, binCode, zoneId, assignmentId \| null, currentQuantity, capacity, freeCapacity, quantity, matchesCategory, inReserve } }` |
 | 🆕 GET | `/warehouse/warehouses/:warehouseId/replenishment-suggestions` | Admin, Warehouse, Store Owner | Ô khu lấy hàng có `min_quantity` mà tồn ≤ mức đó, gấp nhất trước: `{ assignmentId, binLocationId, binCode, masterSku, sellerSku, quantityOnHand, minQuantity, targetQuantity, suggestedQuantity, reserveAvailable, sources[] { assignmentId, binLocationId, binCode, quantityOnHand, quantity } }`. Thực hiện bằng `POST .../sku-bin-assignments/{sources[].assignmentId}/transfer` với `to_bin_location_id = binLocationId` |
 | 🆕 PATCH | `/warehouse/warehouses/:warehouseId/sku-bin-assignments/:assignmentId/min-quantity` | Admin | Body `{ min_quantity: number \| null }` (0–100.000, `null` = thôi theo dõi). Dòng tồn trả thêm `minQuantity` |
 | 🔄 POST · PATCH | `/warehouse/warehouses/:warehouseId/zones` · `/warehouse/zones/:zoneId` | Admin | Thêm `zone_type?`: `pick` (khu lấy hàng, mặc định) \| `reserve` (khu dự trữ). Khu trả thêm `zoneType` (khu cũ = `pick`) |
@@ -1200,6 +1217,7 @@ Admin bật/tắt từng **trang** cho mỗi vai trò (trừ Admin — luôn to�
 | Method | Route | Role | Mô tả |
 | ------ | ----- | ---- | ----- |
 | 🆕 POST | `/proof-photos` | Admin, Store Owner, Warehouse, Packaging, Shipping | `multipart/form-data`, field **`files`** (1–3 ảnh, mỗi ảnh ≤ 10 MB, JPG / PNG / WebP / HEIC — kiểm theo nội dung file, không theo đuôi). Ảnh được thu nhỏ cạnh dài ≤ 1600 px, nén và lưu JPG trên Cloudinary (thư mục `optipack/proof`). Response `{ photos: [{ url, publicId, width, height, bytes }] }` |
+| 🆕 PUT | `/proof-photos/handoff/:token/board` | như `POST /proof-photos` (chỉ người tạo mã) | AOFP-534 — mã nối loại `scan` (điện thoại làm máy quét): web gửi `{ note?: { text ≤160, tone: 'success'\|'danger'\|'info' }, items: [{ title, subtitle?, detail?, done, total, active? }] (≤ 100) }`, ghi đè bảng cũ, 204. Điện thoại đọc lại ở `GET /photo-handoff/:token` trường `board` (null khi web chưa gửi). Mã khác người / loại `photo` / hết hạn → 404 `PROOF_PHOTO_HANDOFF_EXPIRED` |
 
 - **Cách dùng:** gửi ảnh lên trước → lấy `photos[].url` → gửi kèm `photo_urls` (mảng tối đa 3) ở: `POST /shipments/:id/deliver`, `POST /shipments/:id/fail`, `POST /returns/:id/inspect`, `POST /order-groups/:groupId/packing-plan/report-issue`. BE chỉ nhận URL nằm đúng thư mục ảnh bằng chứng trên cloud của hệ thống (URL khác → 400 validation).
 - **Bắt buộc ảnh:** chỉ `deliver` của vận đơn **shop tự giao** (vận đơn không có hãng — gồm giao hỏa tốc) phải có ≥ 1 ảnh → thiếu: 400 `SHP_PROOF_PHOTO_REQUIRED`. Giao thất bại (đã bắt chọn lý do), kiểm hàng hoàn, báo lỗi kiện: không bắt buộc. Vận đơn hãng mẫu cập nhật tay: không bắt buộc. Đơn GHN: ảnh nằm bên GHN.

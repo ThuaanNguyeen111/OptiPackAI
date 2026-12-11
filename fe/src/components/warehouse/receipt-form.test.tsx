@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { ApiError } from '../../lib/api'
+import { describeBinPlacementBlock } from '../../lib/bin-placement'
 import { EMPTY_REASON } from '../../lib/reason-codes'
 import { EMPTY_RECEIPT_EVIDENCE } from './receipt-evidence'
 import {
@@ -6,10 +8,18 @@ import {
   buildReceiptInput,
   displaySku,
   documentNoDiffers,
+  extraDocumentCount,
   isBackdated,
   lineSku,
   movedToReserve,
+  ocrDateToLocal,
+  pickOverflowNote,
+  primaryDocumentNo,
+  nextDraftAfterClose,
+  receiptDraftKey,
+  receiptDraftLabel,
   receiptProblems,
+  seedLinesFromScan,
   type ReceiptHeader,
   type ReceiptLine,
 } from './receipt-form'
@@ -136,6 +146,127 @@ describe('phiếu nhập nhiều dòng', () => {
     expect(displaySku(tiki)).toBe('DAM-004-DEN-M')
     expect(lineSku({ ...lazada, masterSku: null })).not.toBe(lineSku({ ...tiki, masterSku: null }))
     expect(displaySku({ ...lazada, masterSku: null })).toBe('DAM-L')
+  })
+
+  it('điền dòng nhập từ ảnh phiếu khi mã kho khớp mã in hoặc tên hàng', () => {
+    const scan = {
+      scanId: 'sc',
+      model: '',
+      supplier: 'Xưởng may Bình Tân',
+      documentDate: '2026-12-01',
+      documentNo: 'PX-9201',
+      lines: [
+        { index: 0, text: 'Áo thun trắng M', code: 'ATHUN-021-TRANG-M', quantity: 37, unit: 'cái' },
+        { index: 1, text: 'QJEAN-007-DEN-32 Quần jean', code: null, quantity: 20, unit: 'cái' },
+        { index: 2, text: 'Hàng lạ', code: 'KHONG-CO', quantity: 3, unit: 'cái' },
+      ],
+    }
+    const bins = [
+      {
+        id: 'a1',
+        platform: 'lazada',
+        shopId: 's',
+        sellerSku: 'ATHUN-021-TRANG-M',
+        binLocationId: 'b1',
+        binLabel: 'KA-1',
+        quantityOnHand: 2,
+        capacity: 20,
+      },
+      {
+        id: 'a2',
+        platform: 'lazada',
+        shopId: 's',
+        sellerSku: 'QJEAN-007-DEN-32',
+        binLocationId: 'b2',
+        binLabel: 'KA-2',
+        quantityOnHand: 0,
+        capacity: 40,
+      },
+    ]
+    const seeded = seedLinesFromScan(scan, bins)
+    expect(seeded.lines).toHaveLength(2)
+    expect(seeded.lines[0]).toMatchObject({ sellerSku: 'ATHUN-021-TRANG-M', quantity: 37, slipIndex: 0, binCode: 'KA-1' })
+    expect(seeded.lines[1]).toMatchObject({ sellerSku: 'QJEAN-007-DEN-32', quantity: 20, slipIndex: 1 })
+    expect(seeded.unmatched.map((l) => l.code)).toEqual(['KHONG-CO'])
+    expect(ocrDateToLocal('2026-12-01', true)).toBe('2026-12-01T08:00')
+    expect(ocrDateToLocal('01/12/2026', true)).toBe('2026-12-01T08:00')
+    expect(ocrDateToLocal('2020-01-01', false)).toBe('')
+  })
+
+  it('lỗi khu lưu trữ: nêu trần 500 và chỗ còn lại', () => {
+    const message = describeBinPlacementBlock(
+      new ApiError(409, ['limit'], 'WH_RESERVE_LIMIT', {
+        binCode: 'LUU-TRU',
+        remaining: 500,
+        limit: 500,
+        sku: 'QUANDAI-006-TRANG-M',
+      }),
+      true,
+    )
+    expect(message).toBe(
+      'Khu dự trữ mỗi mã giữ tối đa 500, ô LUU-TRU chỉ còn chỗ cho 500. Giảm số nhập rồi lưu lại.',
+    )
+  })
+
+  it('ô lấy hàng vượt sức chứa: nói số dư, không hứa lưu nếu vượt trần khu lưu trữ', () => {
+    const over = line({ onHand: 15, capacity: 20, quantity: 600, inReserve: false })
+    expect(pickOverflowNote(over, true)).toBe(
+      'Ô còn chỗ 5. Dư 595 cái — khu lưu trữ tối đa 500/mã, giảm số đếm.',
+    )
+    expect(pickOverflowNote(line({ onHand: 10, capacity: 20, quantity: 50, inReserve: false }), true)).toBe(
+      'Ô còn chỗ 10. Dư 40 cái sang khu lưu trữ khi lưu.',
+    )
+    expect(pickOverflowNote(line({ onHand: 0, capacity: 20, quantity: 10, inReserve: false }), true)).toBeNull()
+  })
+
+  it('ảnh nhiều tờ thì lấy số phiếu đầu, các số còn lại không đưa vào ô', () => {
+    expect(primaryDocumentNo('PX-9101, PX-9201, PX-9202')).toBe('PX-9101')
+    expect(extraDocumentCount('PX-9101, PX-9201, PX-9202')).toBe(3)
+    expect(primaryDocumentNo('PX-9201')).toBe('PX-9201')
+    expect(extraDocumentCount('PX-9201')).toBe(1)
+  })
+
+  it('cùng NCC + cùng số phiếu thì gom một phiếu; hai NCC luôn tách, kể cả trùng số', () => {
+    expect(receiptDraftKey('Xưởng may Bình Tân', 'PX-9201')).toBe(receiptDraftKey('Xuong may Binh Tan', 'px-9201'))
+    expect(receiptDraftKey('Xưởng A', 'PX-9201')).not.toBe(receiptDraftKey('Xưởng B', 'PX-9201'))
+    expect(receiptDraftKey('Xưởng A', 'PX-9201')).not.toBe(receiptDraftKey('Xưởng A', 'PX-3308'))
+    expect(receiptDraftKey('', 'PX-9201', 'https://a.jpg')).not.toBe(receiptDraftKey('', 'PX-9201', 'https://b.jpg'))
+    expect(receiptDraftKey('', '', 'https://a.jpg')).toBe('photo:https://a.jpg')
+  })
+
+  it('tắt một phiếu thì chuyển sang phiếu còn lại, không mất hàng đợi', () => {
+    const a = { id: 'a' }
+    const b = { id: 'b' }
+    const c = { id: 'c' }
+    expect(nextDraftAfterClose([a, b, c], 'b', 'b')?.activeId).toBe('c')
+    expect(nextDraftAfterClose([a, b, c], 'a', 'a')?.activeId).toBe('b')
+    expect(nextDraftAfterClose([a, b, c], 'c', 'c')?.activeId).toBe('b')
+    expect(nextDraftAfterClose([a, b, c], 'b', 'a')?.activeId).toBe('a')
+    expect(nextDraftAfterClose([a, b], 'a', 'a')?.drafts.map((d) => d.id)).toEqual(['b'])
+    expect(nextDraftAfterClose([a], 'a', 'a')).toBeNull()
+  })
+
+  it('nhãn tab ghi nhà cung cấp trước số phiếu', () => {
+    expect(
+      receiptDraftLabel(
+        {
+          header: { supplier: 'Xưởng may Bình Tân', documentNo: 'PX-01' },
+          evidence: EMPTY_RECEIPT_EVIDENCE,
+        },
+        true,
+      ),
+    ).toBe('Xưởng may Bình Tân · PX-01')
+  })
+
+  it('ảnh đã dùng cho phiếu khác thì chưa lưu được', () => {
+    expect(
+      receiptProblems(
+        { ...EMPTY_RECEIPT_EVIDENCE, photoUrls: ['https://a.jpg'], ocrError: 'trùng', ocrErrorCode: 'WH_RECEIPT_PHOTO_REUSED' },
+        header,
+        [line({})],
+        staff,
+      ),
+    ).toContain('ảnh phiếu chưa dùng cho lần nhập khác')
   })
 
   it('đếm phần BE chuyển sang ô dự trữ', () => {

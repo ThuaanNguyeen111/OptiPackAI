@@ -595,6 +595,21 @@ export class OrderGroupsController {
     return buildOrderGroupResponse(this.orderGroupsService, group);
   }
 
+  @Post(':id/fulfillment/start-pick')
+  @Roles(UserRole.WAREHOUSE_STAFF, UserRole.ADMIN)
+  @ApiOperation({
+    summary:
+      'Bắt đầu lấy hàng: awaiting_packaging → picking. Nhóm mới không tự sang picking; chỉ sau bước này mới quét được. Sai trạng thái → 409 ORD_GROUP_INVALID_TRANSITION.',
+  })
+  async startPick(
+    @Param('id') id: string,
+    @Body() body: TransitionOrderGroupDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<OrderGroupResponse> {
+    const group = await this.pickingService.startPicking(id, user.userId, body.expected_version);
+    return buildOrderGroupResponse(this.orderGroupsService, group);
+  }
+
   @Post(':id/fulfillment/resume-missing')
   @Roles(UserRole.WAREHOUSE_STAFF, UserRole.ADMIN)
   @ApiOperation({

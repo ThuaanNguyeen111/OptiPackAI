@@ -32,9 +32,9 @@ export const PICKING_WORKLOAD_STATUSES: GroupFulfillmentStatus[] = [
  * chọn Least-Busy vì công bằng thực tế hơn (không phụ thuộc thứ tự
  * cố định, tính tới khối lượng công việc THẬT đang có).
  *
- * KHÔNG auto cứng — Admin VÀ chính Warehouse Staff đều gọi được để
- * gán tay, ghi đè kết quả auto bất kỳ lúc nào (assignment_type phân
- * biệt rõ 'auto' vs 'manual' để biết lần gán gần nhất là do ai quyết).
+ * 🔄 10/12/2026: đổi người (gán tay / auto đè người cũ) chỉ Admin.
+ * Warehouse Staff chỉ nhận việc cho chính mình khi nhóm chưa có người.
+ * assignment_type vẫn phân biệt 'auto' vs 'manual'.
  * ===================================================================
  */
 @Injectable()
@@ -146,6 +146,45 @@ export class StaffAssignmentService {
     }
 
     return this.applyAssignment(groupId, chosenId, 'auto');
+  }
+
+  /**
+   * Admin: body rỗng = Least-Busy; có staff_id = gán tay (đổi người được).
+   * Warehouse Staff: chỉ nhận việc cho chính mình khi nhóm chưa có người.
+   */
+  async assignForCaller(
+    groupId: string,
+    caller: { userId: string; role: UserRole },
+    staffId?: string,
+  ): Promise<OrderGroupDocument> {
+    if (caller.role === UserRole.ADMIN) {
+      return staffId ? this.manualAssign(groupId, staffId) : this.autoAssign(groupId);
+    }
+    if (staffId && staffId !== caller.userId) {
+      throw this.reassignForbidden(groupId);
+    }
+    const previous = await this.orderGroupModel.findById(groupId).select('assigned_staff_id').lean();
+    if (!previous) {
+      throw new AppException(
+        STAFF_ASSIGNMENT_ERROR_CODES.STAFF_NOT_FOUND,
+        `Không tìm thấy Order Group với id "${groupId}".`,
+        HttpStatus.NOT_FOUND,
+        { groupId },
+      );
+    }
+    if (previous.assigned_staff_id) {
+      throw this.reassignForbidden(groupId);
+    }
+    return this.manualAssign(groupId, caller.userId);
+  }
+
+  private reassignForbidden(groupId: string): AppException {
+    return new AppException(
+      STAFF_ASSIGNMENT_ERROR_CODES.STAFF_REASSIGN_FORBIDDEN,
+      'Chỉ Admin được đổi người lấy hàng.',
+      HttpStatus.FORBIDDEN,
+      { groupId },
+    );
   }
 
   async manualAssign(groupId: string, staffId: string): Promise<OrderGroupDocument> {

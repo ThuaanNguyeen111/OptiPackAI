@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, Plus, Trash2 } from 'lucide-react'
+import { ArrowLeft, Plus, Trash2, X } from 'lucide-react'
 import {
   createStockReceipt,
   getPutawaySuggestion,
@@ -17,10 +17,14 @@ import {
   PARTIAL_REASONS,
 } from '../../lib/reason-codes'
 import type { CreateStockReceiptInput, StockReceiptRecord } from '../../types/warehouse-admin'
+import type { ReceiptScanLine } from '../../api/receipt-evidence.api'
+import { usePagedTable, type PagedTable } from '../../hooks/useLocalQueuePagination'
 import { Alert } from '../ui/Alert'
 import { Button } from '../ui/Button'
 import { Input, NumberInput } from '../ui/Input'
 import { PageHeader } from '../ui/PageHeader'
+import { Pagination } from '../ui/Pagination'
+import { Tabs, TabsList, TabsTrigger } from '../ui/Tabs'
 import { ReasonField } from '../ui/ReasonField'
 import { Select } from '../ui/Select'
 import { useConfirm } from '../ui/use-confirm'
@@ -44,10 +48,20 @@ import {
   lineSku,
   mismatchGroups,
   movedToReserve,
+  extraDocumentCount,
+  MAX_RECEIPT_DRAFTS,
+  nextDraftAfterClose,
+  ocrDateToLocal,
   partialInfo,
+  pickOverflowNote,
+  primaryDocumentNo,
+  receiptDraftKey,
+  receiptDraftLabel,
   receiptProblems,
+  seedLinesFromScan,
   slipGroup,
   slipQuantity,
+  unmatchedScanLines,
   type ReceiptHeader,
   type ReceiptLine,
 } from './receipt-form'
@@ -65,6 +79,12 @@ export type ReceiptStockRow = {
   capacity: number | null
 }
 
+const RECEIPT_PAGE_SIZES = [5, 10, 20]
+
+type WorkItem =
+  | { key: string; kind: 'open-slip'; slip: ReceiptScanLine }
+  | { key: string; kind: 'stock'; line: ReceiptLine }
+
 const EMPTY_HEADER: ReceiptHeader = {
   receivedAt: '',
   backdateReason: EMPTY_REASON,
@@ -74,6 +94,32 @@ const EMPTY_HEADER: ReceiptHeader = {
   documentNoReason: EMPTY_REASON,
   note: '',
   partialReason: EMPTY_REASON,
+}
+
+type ReceiptDraft = {
+  id: string
+  evidence: ReceiptEvidenceState
+  header: ReceiptHeader
+  lines: ReceiptLine[]
+  slipPick: Record<number, string>
+  eventId: string
+  photoKey: string
+  seededScanId: string
+}
+
+type ReceiptSession = { drafts: ReceiptDraft[]; activeId: string }
+
+function newDraft(lines: ReceiptLine[] = []): ReceiptDraft {
+  return {
+    id: crypto.randomUUID(),
+    evidence: EMPTY_RECEIPT_EVIDENCE,
+    header: EMPTY_HEADER,
+    lines,
+    slipPick: {},
+    eventId: crypto.randomUUID(),
+    photoKey: '',
+    seededScanId: '',
+  }
 }
 
 function lineFromRow(row: ReceiptStockRow): ReceiptLine {
@@ -139,14 +185,22 @@ export function NewReceiptForm({
   /** Báo trang đang có dữ liệu chưa lưu (để hỏi trước khi đổi kho). */
   onDirtyChange?: (dirty: boolean) => void
 }) {
-  // Ảnh phiếu giữ theo kho: đổi trang rồi quay lại vẫn còn, lưu xong mới xoá.
-  const evidenceKey = `receipt-evidence:new-receipt:${warehouseId}`
-  const [evidence, setEvidence] = useDraft<ReceiptEvidenceState>(evidenceKey, EMPTY_RECEIPT_EVIDENCE)
-  const [header, setHeader] = useState<ReceiptHeader>(EMPTY_HEADER)
-  const [lines, setLines] = useState<ReceiptLine[]>(() => {
-    const row = rows.find((r) => r.id === initialRowId)
-    return row ? [lineFromRow(row)] : []
-  })
+  // Ảnh phiếu + hàng đợi nhiều tờ giữ theo kho: đổi trang rồi quay lại vẫn còn, lưu hết mới xoá.
+  const sessionKey = `receipt-session:new-receipt:${warehouseId}`
+  const initialSession = useRef<ReceiptSession | null>(null)
+  if (!initialSession.current) {
+    const first = newDraft((() => {
+      const row = rows.find((r) => r.id === initialRowId)
+      return row ? [lineFromRow(row)] : []
+    })())
+    initialSession.current = { drafts: [first], activeId: first.id }
+  }
+  const [session, setSession] = useDraft<ReceiptSession>(sessionKey, initialSession.current)
+  const active = session.drafts.find((d) => d.id === session.activeId) ?? session.drafts[0] ?? newDraft()
+  const evidence = active.evidence
+  const header = active.header
+  const lines = active.lines
+  const slipPick = active.slipPick
   const [splitSku, setSplitSku] = useState('')
   const [splitTotal, setSplitTotal] = useState('')
   /** warn = chia không được hết / lỗi, phải nổi hơn dòng hướng dẫn. */
@@ -154,15 +208,26 @@ export function NewReceiptForm({
   const [splitting, setSplitting] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const eventId = useRef(crypto.randomUUID())
-  /** Bộ ảnh đang dùng — đổi tờ phiếu thì bỏ thông tin của tờ cũ. */
-  const photoKey = useRef('')
+  const [savedNotice, setSavedNotice] = useState<string | null>(null)
+  const [queueHint, setQueueHint] = useState<string | null>(null)
   const { confirm, confirmDialog } = useConfirm()
   const t = (a: string, b: string) => (vi ? a : b)
 
-  const dirty = evidence.photoUrls.length > 0 || lines.some((line) => line.quantity > 0)
+  const dirty = session.drafts.some((d) => d.evidence.photoUrls.length > 0 || d.lines.some((line) => line.quantity > 0))
   useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange])
 
+  function patchActive(next: (draft: ReceiptDraft) => ReceiptDraft) {
+    setSession((prev) => ({
+      ...prev,
+      drafts: prev.drafts.map((draft) => (draft.id === prev.activeId ? next(draft) : draft)),
+    }))
+  }
+  const setHeader = (next: ReceiptHeader | ((prev: ReceiptHeader) => ReceiptHeader)) =>
+    patchActive((d) => ({ ...d, header: typeof next === 'function' ? next(d.header) : next }))
+  const setLines = (next: ReceiptLine[] | ((prev: ReceiptLine[]) => ReceiptLine[])) =>
+    patchActive((d) => ({ ...d, lines: typeof next === 'function' ? next(d.lines) : next }))
+  const setSlipPick = (next: Record<number, string> | ((prev: Record<number, string>) => Record<number, string>)) =>
+    patchActive((d) => ({ ...d, slipPick: typeof next === 'function' ? next(d.slipPick) : next }))
   const patch = (next: Partial<ReceiptHeader>) => setHeader((prev) => ({ ...prev, ...next }))
   const patchLine = (key: string, next: Partial<ReceiptLine>) =>
     setLines((prev) => prev.map((line) => (line.key === key ? { ...line, ...next } : line)))
@@ -172,6 +237,31 @@ export function NewReceiptForm({
   const total = lines.reduce((sum, line) => sum + line.quantity, 0)
   const docDiffers = documentNoDiffers(header.documentNo, evidence.scan?.documentNo)
   const mismatchCount = mismatchGroups(evidence, lines).length
+
+  const openSlips = useMemo(() => unmatchedScanLines(evidence.scan, lines), [evidence.scan, lines])
+  const workItems = useMemo<WorkItem[]>(
+    () => [
+      ...openSlips.map((slip) => ({ key: `slip-${slip.index}`, kind: 'open-slip' as const, slip })),
+      ...lines.map((line) => ({ key: line.key, kind: 'stock' as const, line })),
+    ],
+    [openSlips, lines],
+  )
+  const workPaging = usePagedTable(workItems, 5)
+  const manyDocuments = extraDocumentCount(evidence.scan?.documentNo ?? header.documentNo) > 1
+  const jumpToWorkPage = useRef<number | null>(null)
+  const workPageSize = workPaging.pageSize
+  const setWorkPage = workPaging.setPage
+
+  function goToWorkCount(count: number) {
+    jumpToWorkPage.current = Math.max(1, Math.ceil(count / workPageSize))
+  }
+
+  useEffect(() => {
+    const next = jumpToWorkPage.current
+    if (next == null) return
+    jumpToWorkPage.current = null
+    setWorkPage(next)
+  }, [workItems, setWorkPage])
 
   const skuOptions = useMemo(() => {
     const map = new Map<string, ReceiptStockRow>()
@@ -185,31 +275,132 @@ export function NewReceiptForm({
     }))
   }, [rows, vi])
 
-  /** AI đọc xong: điền NCC, số phiếu còn trống và đoán dòng phiếu theo mã hàng. */
-  function applyEvidence(next: ReceiptEvidenceState) {
-    setEvidence(next)
-    const key = next.photoUrls.join('|')
-    if (key !== photoKey.current) {
-      if (photoKey.current) {
-        // Số phiếu, nhà cung cấp và các lý do thuộc về tờ phiếu cũ.
-        setHeader((prev) => ({ ...prev, supplier: '', documentNo: '', documentNoReason: EMPTY_REASON, partialReason: EMPTY_REASON }))
-        setLines((prev) => prev.map((line) => ({ ...line, reason: EMPTY_REASON })))
-      }
-      photoKey.current = key
-    }
-    // Đang tải / đang đọc: giữ nguyên các dòng, đợi kết quả.
-    if (next.pending) return
+  function draftFromEvidence(next: ReceiptEvidenceState, keepLines: ReceiptLine[] = []): ReceiptDraft {
     const scan = next.scan
-    if (!scan) {
-      setLines((prev) => prev.map((line) => ({ ...line, slipIndex: null })))
-      return
+    const seeded = scan ? seedLinesFromScan(scan, rows).lines : []
+    return {
+      ...newDraft(keepLines.length > 0 && !scan ? keepLines : seeded),
+      evidence: next,
+      header: {
+        ...EMPTY_HEADER,
+        supplier: scan?.supplier || '',
+        documentNo: primaryDocumentNo(scan?.documentNo) || '',
+        receivedAt: ocrDateToLocal(scan?.documentDate, isAdmin),
+      },
+      photoKey: next.photoUrls.join('|'),
+      seededScanId: scan?.scanId ?? '',
     }
-    setHeader((prev) => ({
-      ...prev,
-      supplier: prev.supplier || scan.supplier || '',
-      documentNo: prev.documentNo || scan.documentNo || '',
-    }))
-    setLines((prev) => autoLinkSlip(prev.map((line) => ({ ...line, slipIndex: null })), scan))
+  }
+
+  /** AI đọc xong: điền NCC, số phiếu, ngày, và tạo dòng hàng khớp mã trên ảnh. */
+  function applyEvidence(next: ReceiptEvidenceState) {
+    patchActive((draft) => {
+      const key = next.photoUrls.join('|')
+      let headerNext = draft.header
+      let linesNext = draft.lines
+      let seededScanId = draft.seededScanId
+      let slipPickNext = draft.slipPick
+      if (key !== draft.photoKey) {
+        if (draft.photoKey) {
+          headerNext = { ...EMPTY_HEADER }
+          linesNext = []
+          seededScanId = ''
+          slipPickNext = {}
+        }
+      }
+      if (next.pending) {
+        return { ...draft, evidence: next, header: headerNext, lines: linesNext, slipPick: slipPickNext, photoKey: key, seededScanId }
+      }
+      const scan = next.scan
+      if (!scan) {
+        return {
+          ...draft,
+          evidence: next,
+          header: headerNext,
+          lines: linesNext.map((line) => ({ ...line, slipIndex: null })),
+          slipPick: slipPickNext,
+          photoKey: key,
+          seededScanId,
+        }
+      }
+      headerNext = {
+        ...headerNext,
+        supplier: headerNext.supplier || scan.supplier || '',
+        documentNo: headerNext.documentNo || primaryDocumentNo(scan.documentNo) || '',
+        receivedAt: headerNext.receivedAt || ocrDateToLocal(scan.documentDate, isAdmin),
+      }
+      if (scan.scanId === seededScanId) {
+        return { ...draft, evidence: next, header: headerNext, lines: autoLinkSlip(linesNext, scan), slipPick: slipPickNext, photoKey: key, seededScanId }
+      }
+      const seeded = seedLinesFromScan(scan, rows)
+      const merged =
+        linesNext.length === 0
+          ? seeded.lines
+          : autoLinkSlip(
+              [...linesNext.map((line) => ({ ...line, slipIndex: null })), ...seeded.lines.filter((line) => !linesNext.some((l) => lineSku(l) === lineSku(line)))].slice(0, MAX_LINES),
+              scan,
+            )
+      return { ...draft, evidence: next, header: headerNext, lines: merged, slipPick: slipPickNext, photoKey: key, seededScanId: scan.scanId }
+    })
+  }
+
+  /** Ảnh mới = tờ phiếu khác (NCC / số phiếu khác) → thêm tab, không trộn vào phiếu đang mở. */
+  function enqueueEvidence(items: ReceiptEvidenceState[]) {
+    if (items.length === 0) return
+    const prev = session
+    const drafts = [...prev.drafts]
+    const keys = new Set(
+      drafts.map((d) => receiptDraftKey(d.header.supplier || d.evidence.scan?.supplier, d.header.documentNo || d.evidence.scan?.documentNo, d.evidence.photoUrls[0])),
+    )
+    let skippedSame = 0
+    let overflow = 0
+    let activeId = prev.activeId
+    const empty = drafts.find((d) => d.evidence.photoUrls.length === 0 && d.lines.every((l) => l.quantity < 1))
+    for (const ev of items) {
+      const key = receiptDraftKey(ev.scan?.supplier, ev.scan?.documentNo, ev.photoUrls[0])
+      if (keys.has(key) && !key.startsWith('photo:') && key !== 'empty') {
+        skippedSame += 1
+        continue
+      }
+      if (empty && drafts.some((d) => d.id === empty.id && d.evidence.photoUrls.length === 0)) {
+        const filled = { ...draftFromEvidence(ev, empty.lines), id: empty.id, eventId: empty.eventId }
+        const at = drafts.findIndex((d) => d.id === empty.id)
+        if (at >= 0) drafts[at] = filled
+        keys.add(key)
+        activeId = empty.id
+        continue
+      }
+      if (drafts.length >= MAX_RECEIPT_DRAFTS) {
+        overflow += 1
+        continue
+      }
+      const draft = draftFromEvidence(ev)
+      drafts.push(draft)
+      keys.add(key)
+      if (drafts.length === 2 && prev.drafts.length === 1) activeId = draft.id
+      else if (items[0] === ev && empty == null) activeId = draft.id
+    }
+    const note = [
+      skippedSame > 0
+        ? t(`Bỏ ${skippedSame} ảnh trùng nhà cung cấp và số phiếu đang mở.`, `Skipped ${skippedSame} photo(s) already in this session.`)
+        : '',
+      overflow > 0 ? t(`Tối đa ${MAX_RECEIPT_DRAFTS} phiếu một lúc.`, `At most ${MAX_RECEIPT_DRAFTS} receipts at once.`) : '',
+    ]
+      .filter(Boolean)
+      .join(' ')
+    if (note) setError(note)
+    else if (drafts.length > 1 && items.length > 1) {
+      setQueueHint(
+        t(
+          `Đã tách ${String(items.length)} ảnh thành ${String(drafts.length)} phiếu. Mỗi nhà cung cấp lưu riêng.`,
+          `Split ${String(items.length)} photos into ${String(drafts.length)} receipts. Save each supplier separately.`,
+        ),
+      )
+    } else if (drafts.length > prev.drafts.length) {
+      setQueueHint(t('Đã thêm phiếu mới. Lưu từng phiếu một.', 'Added another receipt. Save them one at a time.'))
+    }
+    const firstNew = drafts.find((d) => items.some((ev) => ev.photoUrls[0] && d.evidence.photoUrls[0] === ev.photoUrls[0]))
+    setSession({ drafts, activeId: firstNew?.id ?? activeId })
   }
 
   /** Một nút: có tổng số → chia vào các ô; để trống → thêm các ô mã này đang nằm. */
@@ -224,7 +415,32 @@ export function NewReceiptForm({
       return
     }
     setSplitNote(null)
-    setLines((prev) => autoLinkSlip([...prev, ...mine.slice(0, MAX_LINES - prev.length).map(lineFromRow)], evidence.scan, splitSku))
+    const added = mine.slice(0, MAX_LINES - lines.length)
+    setLines((prev) => autoLinkSlip([...prev, ...added.map(lineFromRow)], evidence.scan, splitSku))
+    goToWorkCount(openSlips.length + lines.length + added.length)
+  }
+
+  function addFromSlip(slipIndex: number) {
+    const sku = slipPick[slipIndex]
+    const slip = evidence.scan?.lines.find((line) => line.index === slipIndex)
+    if (!sku || !slip) return
+    const mine = rows.filter(
+      (row) => lineSku(row) === sku && !lines.some((line) => line.binLocationId === row.binLocationId && line.sellerSku === row.sellerSku),
+    )
+    const first = mine[0] ?? rows.find((row) => lineSku(row) === sku)
+    if (!first) {
+      setSplitNote({ text: t('Mã này chưa nằm ô nào. Gõ tổng số ở trên để hệ thống gợi ý ô.', 'This SKU has no bin yet. Type a total above to place it.'), warn: true })
+      return
+    }
+    const qty = Math.min(MAX_LINE_QUANTITY, Math.max(0, slip.quantity))
+    const next = lineFromRow(first)
+    next.quantity = qty
+    next.suggested = qty || undefined
+    next.slipIndex = slip.index
+    setSplitNote(null)
+    const nextCount = Math.min(MAX_LINES, lines.length + 1)
+    setLines((prev) => autoLinkSlip([...prev, next].slice(0, MAX_LINES), evidence.scan, sku))
+    goToWorkCount(Math.max(1, openSlips.length - 1) + nextCount)
   }
 
   async function split() {
@@ -272,9 +488,11 @@ export function NewReceiptForm({
         reason: EMPTY_REASON,
       }))
       // Chia lại mã này thì thay các dòng cũ của nó.
+      const kept = lines.filter((line) => lineSku(line) !== splitSku)
       setLines((prev) =>
         autoLinkSlip([...prev.filter((line) => lineSku(line) !== splitSku), ...next], evidence.scan, splitSku),
       )
+      goToWorkCount(openSlips.length + kept.length + next.length)
       setSplitNote(
         result.shortfall > 0
           ? { text: t(`Kho thiếu chỗ cho ${result.shortfall} cái.`, `No room for ${result.shortfall} items.`), warn: true }
@@ -296,7 +514,10 @@ export function NewReceiptForm({
     if (
       dirty &&
       !(await confirm({
-        title: t('Bỏ phiếu đang nhập?', 'Discard this receipt?'),
+        title:
+          session.drafts.length > 1
+            ? t(`Bỏ ${String(session.drafts.length)} phiếu đang nhập?`, `Discard ${String(session.drafts.length)} receipts?`)
+            : t('Bỏ phiếu đang nhập?', 'Discard this receipt?'),
         message: t('Ảnh phiếu và số đã đếm sẽ không được lưu.', 'The photo and counts will be lost.'),
         confirmLabel: t('Bỏ phiếu', 'Discard'),
         cancelLabel: t('Nhập tiếp', 'Keep editing'),
@@ -306,6 +527,34 @@ export function NewReceiptForm({
       return
     }
     onClose()
+  }
+
+  async function dismissDraft(id: string): Promise<void> {
+    const draft = session.drafts.find((d) => d.id === id)
+    if (!draft || session.drafts.length < 2) return
+    const label = receiptDraftLabel(draft, vi)
+    const hasWork = draft.evidence.photoUrls.length > 0 || draft.lines.some((line) => line.quantity > 0)
+    if (
+      hasWork &&
+      !(await confirm({
+        title: t(`Tắt phiếu ${label}?`, `Close ${label}?`),
+        message: t('Phiếu còn lại vẫn mở. Ảnh và số đếm của phiếu này sẽ mất.', 'The other receipts stay. This photo and counts will be lost.'),
+        confirmLabel: t('Tắt phiếu này', 'Close this receipt'),
+        cancelLabel: t('Giữ lại', 'Keep'),
+        danger: true,
+      }))
+    ) {
+      return
+    }
+    const next = nextDraftAfterClose(session.drafts, id, session.activeId)
+    if (!next) return
+    setError(null)
+    setQueueHint(
+      next.drafts.length > 1
+        ? t(`Đã tắt. Còn ${String(next.drafts.length)} phiếu — bấm tab để đổi.`, `Closed. ${String(next.drafts.length)} left — use the tabs.`)
+        : t(`Đã tắt. Còn phiếu ${receiptDraftLabel(next.drafts[0]!, vi)}.`, `Closed. ${receiptDraftLabel(next.drafts[0]!, false)} is still open.`),
+    )
+    setSession(next)
   }
 
   /** Các ô sẽ vượt sức chứa theo số đang nhập, dạng "mã ô (sau nhập/sức chứa)". */
@@ -344,7 +593,7 @@ export function NewReceiptForm({
     setBusy(true)
     setError(null)
     try {
-      const receipt = await submit(buildReceiptInput(evidence, header, lines, eventId.current))
+      const receipt = await submit(buildReceiptInput(evidence, header, lines, active.eventId))
       if (!receipt) return
       await openWarehouseDocument(stockReceiptDocumentPath(warehouseId, receipt.id)).catch(() => {
         // Phiếu đã lưu, in lại được ở tab Phiếu nhập.
@@ -358,14 +607,25 @@ export function NewReceiptForm({
         )
         return
       }
-      clearDraft(evidenceKey)
       const flags = (receipt.warnings ?? []).map((code) => warningText(code, receipt, vi))
       const reserved = movedToReserve(lines, receipt.lines)
       if (reserved > 0) flags.unshift(t(`${reserved} cái dư đã vào khu dự trữ`, `${reserved} overflow items went to reserve`))
       if (receipt.ocrStatus === 'mismatch') flags.unshift(t('lệch phiếu, đã báo chủ shop', 'flagged as mismatch'))
-      onSaved(
-        `${t('Đã lưu phiếu', 'Saved receipt')} ${receipt.receiptCode} · ${lines.length} ${t('dòng', 'lines')} · ${total} ${t('cái', 'items')}${flags.length ? ` · ${flags.join(' · ')}` : ''}.`,
+      const message = `${t('Đã lưu phiếu', 'Saved receipt')} ${receipt.receiptCode} · ${lines.length} ${t('dòng', 'lines')} · ${total} ${t('cái', 'items')}${flags.length ? ` · ${flags.join(' · ')}` : ''}.`
+      const remaining = nextDraftAfterClose(session.drafts, active.id, active.id)
+      if (!remaining) {
+        clearDraft(sessionKey)
+        onSaved(message)
+        return
+      }
+      setSavedNotice(message)
+      setQueueHint(
+        remaining.drafts.length > 1
+          ? t(`Còn ${String(remaining.drafts.length)} phiếu. Bấm tab để đổi.`, `${String(remaining.drafts.length)} receipts left. Use the tabs.`)
+          : t('Còn phiếu này.', 'This receipt is still open.'),
       )
+      setError(null)
+      setSession(remaining)
     } catch (err: unknown) {
       setError(formatApiError(err))
     } finally {
@@ -377,6 +637,14 @@ export function NewReceiptForm({
     <div className="space-y-4">
       <PageHeader
         title={t('Lập phiếu nhập', 'New receipt')}
+        description={
+          session.drafts.length > 1
+            ? t(
+                `${String(session.drafts.length)} phiếu đang nhập — mỗi nhà cung cấp một phiếu.`,
+                `${String(session.drafts.length)} receipts in progress — one per supplier.`,
+              )
+            : undefined
+        }
         titleExtra={
           <Button variant="ghost" size="sm" icon={<ArrowLeft />} onClick={() => void leave()} disabled={busy}>
             {t('Về tồn kho', 'Back to stock')}
@@ -384,7 +652,57 @@ export function NewReceiptForm({
         }
       />
 
-      <div className="grid items-start gap-4 lg:grid-cols-[360px_minmax(0,1fr)]">
+      {session.drafts.length > 1 ? (
+        <Tabs
+          value={active.id}
+          onValueChange={(id) => {
+            setError(null)
+            setSession((prev) => ({ ...prev, activeId: id }))
+          }}
+          className="gap-1"
+        >
+          <TabsList aria-label={t('Các phiếu đang nhập', 'Receipts in progress')}>
+            {session.drafts.map((draft, i) => {
+              const label = receiptDraftLabel(draft, vi)
+              return (
+                <span key={draft.id} className="inline-flex max-w-[18rem] items-center">
+                  <TabsTrigger value={draft.id} className="min-w-0 max-w-[14rem] truncate" title={label}>
+                    {`${String(i + 1)}. ${label}`}
+                  </TabsTrigger>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    iconOnly
+                    className="-mb-px hover:bg-danger-soft hover:text-danger"
+                    aria-label={t(`Tắt phiếu ${label}`, `Close ${label}`)}
+                    disabled={busy}
+                    onClick={() => void dismissDraft(draft.id)}
+                  >
+                    <X />
+                  </Button>
+                </span>
+              )
+            })}
+          </TabsList>
+          <p className="text-xs text-ink-muted">
+            {t('Bấm tab để đổi phiếu. Tắt một phiếu thì phiếu còn lại vẫn mở.', 'Use the tabs to switch. Close one receipt; the others stay.')}
+          </p>
+        </Tabs>
+      ) : null}
+
+      {queueHint ? (
+        <Alert tone="info" onClose={() => setQueueHint(null)}>
+          {queueHint}
+        </Alert>
+      ) : null}
+
+      {savedNotice ? (
+        <Alert tone="success" onClose={() => setSavedNotice(null)}>
+          {savedNotice}
+        </Alert>
+      ) : null}
+
+      <div className="grid items-start gap-4 lg:grid-cols-[260px_minmax(0,1fr)]">
         <div className="space-y-3">
           <ReceiptEvidencePanel
             photosOnly
@@ -394,10 +712,19 @@ export function NewReceiptForm({
             onQuantityChange={() => undefined}
             value={evidence}
             onChange={applyEvidence}
+            onQueue={enqueueEvidence}
+            queueRoom={Math.max(
+              0,
+              MAX_RECEIPT_DRAFTS - session.drafts.filter((d) => d.evidence.photoUrls.length > 0).length + (evidence.photoUrls.length > 0 ? 0 : 1),
+            )}
           />
           <Input
             label={t('Số phiếu nhà cung cấp', 'Supplier document no.')}
-            hint={t('In trên tờ phiếu. Mỗi tờ chỉ nhập được một lần.', 'Printed on the slip; usable once.')}
+            hint={
+              manyDocuments
+                ? t('Ảnh có nhiều số phiếu — chụp từng tờ rồi thêm phiếu. Đã lấy số đầu.', 'This photo shows several numbers. Photograph each slip. The first number was kept.')
+                : t('In trên tờ phiếu. Mỗi tờ chỉ nhập được một lần.', 'Printed on the slip; usable once.')
+            }
             required
             minLength={MIN_DOCUMENT_NO_LENGTH}
             maxLength={60}
@@ -470,85 +797,137 @@ export function NewReceiptForm({
         </div>
 
         <section className="@container min-w-0 rounded-lg border border-line bg-surface" aria-label={t('Hàng nhập', 'Lines')}>
-          <div className="space-y-2 border-b border-line p-3">
-            <p className="text-sm font-semibold text-ink">{t('Thêm hàng vào phiếu', 'Add stock to the receipt')}</p>
-            <div className="flex flex-wrap items-end gap-2">
-              <Select
-                label={t('Mã hàng', 'SKU')}
-                placeholder={t('Tìm theo mã hàng…', 'Search SKU…')}
-                wrapperClassName="min-w-48 flex-1"
-                searchable
-                value={splitSku}
-                disabled={lines.length >= MAX_LINES}
-                onChange={setSplitSku}
-                options={skuOptions}
-              />
-              <Input
-                label={t('Tổng số về (nếu biết)', 'Total (optional)')}
-                wrapperClassName="w-40"
-                type="number"
-                min={1}
-                placeholder={t('VD: 120', 'e.g. 120')}
-                value={splitTotal}
-                onChange={(e) => setSplitTotal(e.target.value)}
-              />
-              <Button
-                variant="secondary"
-                icon={<Plus />}
-                loading={splitting}
-                disabled={!splitSku || lines.length >= MAX_LINES}
-                onClick={() => void addSku()}
-              >
-                {t('Thêm', 'Add')}
-              </Button>
-            </div>
-            <p className="text-xs text-ink-muted">
-              {Number(splitTotal) > 0
-                ? t('Hệ thống sẽ chia số này vào các ô còn chỗ. Bạn vẫn tự đếm và nhập số thật ở từng ô.', 'The total will be split across bins with room; you still count each bin.')
-                : t('Bỏ trống: thêm các ô mã này đang nằm. Gõ tổng số: hệ thống chia vào các ô còn chỗ (kể cả ô trống). Xóa dòng không dùng bằng nút ở cuối dòng.', 'Blank: add the bins this SKU already sits in. With a total: split into bins with room.')}
+          <div className="border-b border-line px-3 py-2">
+            <p className="text-sm font-semibold text-ink">
+              {t(
+                `Hàng · ${String(openSlips.length)} chưa gán ô · ${String(lines.length)} đã thêm`,
+                `Items · ${String(openSlips.length)} unmatched · ${String(lines.length)} added`,
+              )}
             </p>
-            {splitNote ? (
-              <p
-                role="status"
-                className={splitNote.warn ? 'rounded-md bg-warning-soft px-2 py-1.5 text-xs font-medium text-warning' : 'text-xs text-ink-muted'}
-              >
-                {splitNote.text}
-              </p>
-            ) : null}
+            <details className="mt-1">
+              <summary className="cursor-pointer text-xs font-medium text-ink-muted hover:text-ink">
+                {t('Thêm mã không có trên phiếu', 'Add a SKU not on the slip')}
+              </summary>
+              <div className="mt-2 space-y-2">
+                <div className="flex flex-wrap items-end gap-2">
+                  <Select
+                    label={t('Mã hàng', 'SKU')}
+                    placeholder={t('Tìm theo mã hàng…', 'Search SKU…')}
+                    wrapperClassName="min-w-48 flex-1"
+                    searchable
+                    value={splitSku}
+                    disabled={lines.length >= MAX_LINES}
+                    onChange={setSplitSku}
+                    options={skuOptions}
+                  />
+                  <Input
+                    label={t('Tổng số về (nếu biết)', 'Total (optional)')}
+                    wrapperClassName="w-32"
+                    type="number"
+                    min={1}
+                    placeholder={t('VD: 120', 'e.g. 120')}
+                    value={splitTotal}
+                    onChange={(e) => setSplitTotal(e.target.value)}
+                  />
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    icon={<Plus />}
+                    loading={splitting}
+                    disabled={!splitSku || lines.length >= MAX_LINES}
+                    onClick={() => void addSku()}
+                  >
+                    {t('Thêm', 'Add')}
+                  </Button>
+                </div>
+                {splitNote ? (
+                  <p
+                    role="status"
+                    className={splitNote.warn ? 'rounded-md bg-warning-soft px-2 py-1.5 text-xs font-medium text-warning' : 'text-xs text-ink-muted'}
+                  >
+                    {splitNote.text}
+                  </p>
+                ) : null}
+              </div>
+            </details>
           </div>
 
-          {lines.length === 0 ? (
+          {workItems.length === 0 ? (
             <p className="flex items-center justify-center gap-2 px-3 py-10 text-sm text-ink-muted">
               <Plus className="size-4" aria-hidden />
-              {t('Chưa có dòng nào. Chọn mã hàng ở trên rồi bấm Thêm.', 'No lines yet. Pick a SKU above and press Add.')}
+              {t('Chụp từng tờ phiếu để điền hàng, hoặc thêm mã không có trên phiếu.', 'Photograph each slip to fill lines, or add a SKU not on the slip.')}
             </p>
           ) : (
             <ul className="divide-y divide-line">
-              {lines.map((line) => {
-                const slip = slipQuantity(evidence, line.slipIndex)
+              {workPaging.pagedItems.map((item) => {
+                if (item.kind === 'open-slip') {
+                  const slip = item.slip
+                  return (
+                    <li key={item.key} className="space-y-2 px-3 py-2.5">
+                      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                        <p className="min-w-0 text-sm text-ink">
+                          <span className="font-medium">{slip.code || slip.text}</span>
+                          {slip.code && slip.text && slip.text !== slip.code ? (
+                            <span className="text-ink-muted">{` · ${slip.text}`}</span>
+                          ) : null}
+                        </p>
+                        <p className="shrink-0 text-xs tabular-nums text-ink-muted">{t(`${slip.quantity} cái · chọn ô`, `${slip.quantity} · pick bin`)}</p>
+                      </div>
+                      {skuOptions.length === 0 ? (
+                        <p className="text-xs text-ink-muted">
+                          {t('Chưa có mã nào đã gán ô. Gán ô ở Cấu hình kho rồi mới chọn được.', 'No SKU is assigned to a bin yet. Assign bins first.')}
+                        </p>
+                      ) : (
+                      <div className="flex flex-wrap items-end gap-2">
+                        <Select
+                          label={t('Mã trong kho', 'Warehouse SKU')}
+                          placeholder={t('Chọn mã đã gán ô…', 'SKU already in a bin…')}
+                          wrapperClassName="min-w-48 flex-1"
+                          searchable
+                          value={slipPick[slip.index] ?? ''}
+                          onChange={(next) => setSlipPick((prev) => ({ ...prev, [slip.index]: next }))}
+                          options={skuOptions}
+                        />
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          icon={<Plus />}
+                          disabled={!slipPick[slip.index] || lines.length >= MAX_LINES}
+                          onClick={() => addFromSlip(slip.index)}
+                        >
+                          {t('Thêm', 'Add')}
+                        </Button>
+                      </div>
+                      )}
+                    </li>
+                  )
+                }
+                const line = item.line
+                const slipQty = slipQuantity(evidence, line.slipIndex)
                 const group = slipGroup(lines, line)
-                // Kết quả đối chiếu hiện một lần, dưới ô cuối của nhóm, khi đã đếm đủ các ô.
-                const showResult = slip !== null && group[group.length - 1] === line && group.every((l) => l.quantity > 0)
+                const showResult = slipQty !== null && group[group.length - 1] === line && group.every((l) => l.quantity > 0)
                 const counted = group.reduce((sum, l) => sum + l.quantity, 0)
                 const mismatch = isMismatch(evidence, lines, line)
                 const across = group.length > 1 ? t(` (cộng ${group.length} ô)`, ` (${group.length} bins)`) : ''
+                const slipLabel = evidence.scan?.lines.find((l) => l.index === line.slipIndex)
+                const overflowNote = pickOverflowNote(line, vi)
                 return (
-                  <li key={line.key} className="space-y-2 p-3">
-                    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 @2xl:grid-cols-[minmax(0,1fr)_6.5rem_minmax(0,1.1fr)_auto]">
+                  <li key={line.key} className="space-y-2 px-3 py-2.5">
+                    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 @2xl:grid-cols-[minmax(0,1fr)_6.5rem_auto]">
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold text-ink">{displaySku(line)}</p>
                         <p className="text-xs text-ink-muted">
                           <span className="font-mono">{line.binCode}</span>
-                          {` · ${t('đang chứa', 'holds')} ${line.onHand}/${line.capacity ?? '—'}`}
-                          {line.assignmentId ? '' : ` · ${t('ô mới cho mã này', 'new bin for this SKU')}`}
-                          {line.inReserve ? ` · ${t('khu dự trữ', 'reserve')}` : ''}
+                          {` · ${line.onHand}/${line.capacity ?? '—'}`}
+                          {line.inReserve ? ` · ${t('khu lưu trữ', 'reserve')}` : ''}
+                          {slipLabel ? ` · ${slipLabel.text}` : ''}
                         </p>
                       </div>
                       <Button
                         variant="ghost"
                         size="sm"
                         iconOnly
-                        className="@2xl:order-last @2xl:mt-6"
+                        className="@2xl:order-last"
                         aria-label={t(`Bỏ dòng ${displaySku(line)} ở ${line.binCode}`, `Remove ${displaySku(line)}`)}
                         onClick={() =>
                           setLines((prev) => autoLinkSlip(prev.filter((l) => l.key !== line.key), evidence.scan, lineSku(line)))
@@ -569,42 +948,35 @@ export function NewReceiptForm({
                           })
                         }
                       />
-                      {evidence.scan ? (
-                        <Select
-                          wrapperClassName="col-span-2 min-w-0 @2xl:col-span-1"
-                          label={t('Dòng trên phiếu', 'Slip line')}
-                          value={line.slipIndex === null ? '' : String(line.slipIndex)}
-                          onChange={(next) => patchLine(line.key, { slipIndex: next === '' ? null : Number(next) })}
-                          options={[
-                            { value: '', label: t('— Không gắn —', '— None —') },
-                            // Một dòng phiếu chia được ra nhiều ô, nhưng chỉ cho cùng một mã.
-                            ...evidence.scan.lines.map((l) => ({
-                              value: String(l.index),
-                              label: `${l.index + 1}. ${l.text}${l.code ? ` (${l.code})` : ''}`,
-                              disabled: lines.some((other) => other.slipIndex === l.index && lineSku(other) !== lineSku(line)),
-                            })),
-                          ]}
-                        />
-                      ) : (
-                        <span className="hidden @2xl:block" />
-                      )}
                     </div>
-                    {line.capacity !== null && line.quantity > 0 && line.onHand + line.quantity > line.capacity && !line.inReserve ? (
+                    {line.slipIndex === null && evidence.scan ? (
+                      <Select
+                        label={t('Dòng trên phiếu', 'Slip line')}
+                        value=""
+                        onChange={(next) => patchLine(line.key, { slipIndex: next === '' ? null : Number(next) })}
+                        options={[
+                          { value: '', label: t('— Không gắn —', '— None —') },
+                          ...evidence.scan.lines.map((l) => ({
+                            value: String(l.index),
+                            label: `${l.index + 1}. ${l.text}${l.code ? ` (${l.code})` : ''}`,
+                            disabled: lines.some((other) => other.slipIndex === l.index && lineSku(other) !== lineSku(line)),
+                          })),
+                        ]}
+                      />
+                    ) : null}
+                    {overflowNote ? (
                       <p role="status" className="text-xs font-medium text-warning">
-                        {t(
-                          `Ô chỉ còn chỗ cho ${Math.max(0, line.capacity - line.onHand)} cái. Khi lưu, ${line.onHand + line.quantity - Math.max(line.onHand, line.capacity)} cái dư vào khu dự trữ của mã này (ô cần có ngưỡng báo bổ sung). Kho chưa có khu dự trữ thì hệ thống hỏi xếp vượt.`,
-                          `Bin has room for ${Math.max(0, line.capacity - line.onHand)}. On save the overflow goes to this SKU's reserve bin; warehouses without a reserve zone ask to overfill.`,
-                        )}
+                        {overflowNote}
                       </p>
                     ) : null}
                     {showResult ? (
                       <p className={mismatch ? 'text-xs font-semibold text-danger' : 'text-xs text-success'}>
                         {mismatch
                           ? t(
-                              `Phiếu ghi ${slip}, đếm ${counted}${across}: ${counted > slip ? 'dư' : 'thiếu'} ${Math.abs(counted - slip)}`,
-                              `Slip ${slip}, counted ${counted}${across}`,
+                              `Phiếu ghi ${slipQty}, đếm ${counted}${across}: ${counted > (slipQty ?? 0) ? 'dư' : 'thiếu'} ${Math.abs(counted - (slipQty ?? 0))}`,
+                              `Slip ${slipQty}, counted ${counted}${across}`,
                             )
-                          : t(`Khớp phiếu: ${slip} cái${across}`, `Matches the slip: ${slip}${across}`)}
+                          : t(`Khớp phiếu: ${slipQty} cái${across}`, `Matches the slip: ${slipQty}${across}`)}
                       </p>
                     ) : null}
                     {showResult && mismatch ? (
@@ -621,6 +993,9 @@ export function NewReceiptForm({
               })}
             </ul>
           )}
+          {workPaging.total > workPaging.pageSize ? (
+            <ReceiptListPager vi={vi} paging={workPaging} />
+          ) : null}
 
           {partial.extra + partial.unlinked > 0 ? (
             <div className="border-t border-line p-3">
@@ -647,7 +1022,9 @@ export function NewReceiptForm({
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-semibold text-ink">
-                  {lines.length} {t('dòng', 'lines')} · {total} {t('cái', 'items')}
+                  {total > 0
+                    ? `${lines.length} ${t('dòng', 'lines')} · ${total} ${t('cái', 'items')}`
+                    : t('Chưa đếm hàng', 'No count yet')}
                 </p>
                 {mismatchCount > 0 ? (
                   <p className="text-xs font-semibold text-danger">
@@ -665,7 +1042,9 @@ export function NewReceiptForm({
                 ) : null}
               </div>
               <Button loading={busy} disabled={problems.length > 0} onClick={() => void save()}>
-                {t('Lưu phiếu nhập', 'Save receipt')}
+                {session.drafts.length > 1
+                  ? t(`Lưu ${header.documentNo.trim() || t('phiếu này', 'this slip')}`, `Save ${header.documentNo.trim() || 'this slip'}`)
+                  : t('Lưu phiếu nhập', 'Save receipt')}
               </Button>
             </div>
           </div>
@@ -673,5 +1052,23 @@ export function NewReceiptForm({
       </div>
       {confirmDialog}
     </div>
+  )
+}
+
+function ReceiptListPager({ vi, paging }: { vi: boolean; paging: PagedTable<unknown> }) {
+  return (
+    <Pagination
+      rangeStart={paging.rangeStart}
+      rangeEnd={paging.rangeEnd}
+      total={paging.total}
+      page={paging.page}
+      totalPages={paging.totalPages}
+      onPageChange={(page) => paging.setPage(page)}
+      pageSize={paging.pageSize}
+      pageSizes={RECEIPT_PAGE_SIZES}
+      onPageSizeChange={paging.setPageSize}
+      locale={vi ? 'vi' : 'en'}
+      className="border-0 px-3 py-2"
+    />
   )
 }
