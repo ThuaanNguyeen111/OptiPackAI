@@ -14,6 +14,9 @@ import {
 } from '@/lib/developer-api';
 import type { DeveloperAppItem } from '@/types/developer';
 
+// Callback nằm ở backend OptiPackAI — cùng địa chỉ storefront đang gọi API (prod: api.optipack.io.vn).
+const DEFAULT_REDIRECT_URI = `${(process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3000').replace(/\/$/, '')}/marketplace/aurelle/callback`;
+
 export default function DeveloperPortalPage() {
   const [apps, setApps] = useState<DeveloperAppItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -29,7 +32,7 @@ export default function DeveloperPortalPage() {
 
   // Form states
   const [name, setName] = useState('');
-  const [redirectUri, setRedirectUri] = useState('http://localhost:3000/marketplace/aurelle/callback');
+  const [redirectUri, setRedirectUri] = useState(DEFAULT_REDIRECT_URI);
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [showSecret, setShowSecret] = useState(false);
@@ -68,7 +71,7 @@ export default function DeveloperPortalPage() {
 
   function openCreateModal() {
     setName('');
-    setRedirectUri('http://localhost:3000/marketplace/aurelle/callback');
+    setRedirectUri(DEFAULT_REDIRECT_URI);
     setFormError(null);
     setIsCreateOpen(true);
   }
@@ -464,7 +467,7 @@ export default function DeveloperPortalPage() {
                 <input
                   id="create-app-redirect"
                   type="url"
-                  placeholder="http://localhost:3000/marketplace/aurelle/callback"
+                  placeholder={DEFAULT_REDIRECT_URI}
                   value={redirectUri}
                   onChange={(e) => setRedirectUri(e.target.value)}
                   required

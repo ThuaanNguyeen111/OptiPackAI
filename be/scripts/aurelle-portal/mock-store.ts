@@ -12,6 +12,8 @@ const env = (name: string): string | undefined => {
   return value === '' ? undefined : value; // dòng `X=` để trống trong .env = chưa đặt
 };
 
+/** URL callback backend OptiPackAI dùng cho shop này (vd CHOPHIEN_REDIRECT_URI) — điền sẵn ô Redirect URI của console. */
+export const MOCK_REDIRECT_URI = env('REDIRECT_URI');
 export const MOCK_SELLER_ID = env('SELLER_ID') ?? DEFAULT_SELLER_IDS[MOCK_STORE_CODE] ?? '';
 export const MOCK_PORT = Number(process.env.AURELLE_MOCK_PORT ?? (isAurelle ? '4000' : '4001'));
 /**
