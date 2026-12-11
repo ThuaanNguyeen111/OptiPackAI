@@ -173,6 +173,11 @@ export async function listReturns(params: {
   }
 }
 
+/** Số phiếu trả đang chờ duyệt (số đếm menu Trả hàng). */
+export async function getPendingReturnCount(): Promise<number> {
+  return (await listReturns({ status: 'requested', limit: 1 })).total
+}
+
 export async function getReturn(id: string): Promise<ReturnRequest> {
   return requireReturn(
     await apiRequest<unknown>(`/returns/${encodeURIComponent(id)}`, {
