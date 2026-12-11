@@ -115,6 +115,7 @@ export type SkuBinAssignmentRecord = {
   quantityOnHand: number
   masterSku: string | null
   binCode?: string
+  productName?: string | null
 }
 
 /** `GET /warehouse/sku-bin-assignments/unassigned` — BE trả snake_case. */

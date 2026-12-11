@@ -5,6 +5,7 @@ import { GroupOpsPanel } from '../pages/order-groups/GroupOpsPanel'
 import type { OrderGroup } from '../types/order-groups'
 
 const release = vi.fn(() => Promise.resolve())
+const split = vi.fn(() => Promise.resolve({ newGroup: { id: 'new', groupCode: 'NG-NEW' } }))
 
 vi.mock('../api/order-groups.api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/order-groups.api')>()),
@@ -12,11 +13,13 @@ vi.mock('../api/order-groups.api', async (importOriginal) => ({
   listStockReservation: () => Promise.resolve([]),
   listOrderGroups: () => Promise.resolve([]),
   releaseStockReservation: () => release(),
+  splitOrderFromGroup: (...args: unknown[]) => split(...args),
 }))
 
 afterEach(() => {
   cleanup()
   release.mockClear()
+  split.mockClear()
 })
 
 const detail = {
@@ -44,6 +47,51 @@ function show(onChanged: () => Promise<void>) {
     />,
   )
 }
+
+describe('GroupOpsPanel — tách đơn', () => {
+  it('một ô Lý do tách cho cả nhóm, không lặp trên từng đơn', () => {
+    const withOrders = {
+      ...detail,
+      orders: [
+        {
+          id: 'ord-1',
+          platform: 'aurelle',
+          platformOrderId: 'A-1',
+          status: 'processing',
+          recipientName: 'An',
+          recipientPhone: '090',
+          recipientCity: 'HN',
+          items: [{ sku: 'SKU-A', quantity: 1 }],
+        },
+        {
+          id: 'ord-2',
+          platform: 'aurelle',
+          platformOrderId: 'A-2',
+          status: 'processing',
+          recipientName: 'An',
+          recipientPhone: '090',
+          recipientCity: 'HN',
+          items: [{ sku: 'SKU-B', quantity: 1 }],
+        },
+      ],
+    } as unknown as OrderGroup
+    render(
+      <GroupOpsPanel
+        detail={withOrders}
+        vi
+        canLink={false}
+        canRegroup
+        canSeeStock={false}
+        canRecheck={false}
+        canRelease={false}
+        onChanged={() => Promise.resolve()}
+      />,
+    )
+    expect(screen.getAllByLabelText('Lý do tách')).toHaveLength(1)
+    expect(screen.queryByRole('button', { name: 'Tách đơn này' })).toBeNull()
+    expect((screen.getByRole('button', { name: 'Tách khỏi nhóm này' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+})
 
 describe('GroupOpsPanel — nhả giữ chỗ', () => {
   it('bấm Giữ lại thì không gọi API', async () => {

@@ -16,7 +16,7 @@ import { Alert } from '../../components/ui/Alert'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
-import { Input } from '../../components/ui/Input'
+import { Input, Textarea } from '../../components/ui/Input'
 import { Select } from '../../components/ui/Select'
 import { Spinner } from '../../components/ui/Spinner'
 import { StatusBadge } from '../../components/ui/StatusBadge'
@@ -25,7 +25,6 @@ import { displayRef } from '../../utils/displayRef'
 import {
   canManuallyLinkGroup,
   canRegroup,
-  GROUP_FULFILLMENT_STATUS_LABELS,
   type OrderGroup,
   type StockAvailability,
   type StockReservationLine,
@@ -63,6 +62,7 @@ export function GroupOpsPanel({
   const [mergeSourceId, setMergeSourceId] = useState('')
   const [mergeNote, setMergeNote] = useState('')
   const [splitNote, setSplitNote] = useState('')
+  const [splitOrderId, setSplitOrderId] = useState('')
   const [splitCreated, setSplitCreated] = useState<OrderGroup | null>(null)
   const [mergeQuery, setMergeQuery] = useState('')
   const [mergeHits, setMergeHits] = useState<OrderGroup[]>([])
@@ -105,7 +105,11 @@ export function GroupOpsPanel({
   }, [canLink, canRegroupGroups, canSeeStock, detail.id, detail.version, detail.manualLink?.linkId])
 
   useEffect(() => {
-    const clear = window.setTimeout(() => setSplitCreated(null), 0)
+    const clear = window.setTimeout(() => {
+      setSplitCreated(null)
+      setSplitOrderId('')
+      setSplitNote('')
+    }, 0)
     return () => window.clearTimeout(clear)
   }, [detail.id])
 
@@ -163,8 +167,20 @@ export function GroupOpsPanel({
     }
   }
 
-  const statusText = (status: string) => GROUP_FULFILLMENT_STATUS_LABELS[status]?.[vi ? 'vi' : 'en'] ?? status
   const locale = vi ? 'vi' : 'en'
+  const recipientLabel = (group: OrderGroup) =>
+    (group.recipientNames ?? []).filter((name) => name.trim().length > 0).join(', ') || '—'
+  const splitLen = splitNote.trim().length
+  const splitNoteError =
+    splitLen > 0 && splitLen < 3
+      ? vi
+        ? 'Cần ít nhất 3 ký tự.'
+        : 'At least 3 characters.'
+      : splitLen > 300
+        ? vi
+          ? 'Tối đa 300 ký tự.'
+          : 'At most 300 characters.'
+        : undefined
 
   return (
     <div className="space-y-3">
@@ -173,25 +189,42 @@ export function GroupOpsPanel({
           <p className="inline-flex items-center gap-1.5 text-sm font-semibold">
             <Link2 aria-hidden className="size-4" />
             {vi ? 'Đi cùng' : 'Ships with'}
-            <span className="font-mono text-ink-muted">{detail.linkedGroupCount || linked.length}</span>
+            {(detail.linkedGroupCount || linked.length) > 0 ? (
+              <span className="font-mono text-ink-muted">{detail.linkedGroupCount || linked.length}</span>
+            ) : null}
           </p>
           {detail.manualLink ? <Badge tone="primary">{vi ? 'Liên kết tay' : 'Manual link'}</Badge> : null}
         </div>
         {detail.manualLink?.note ? <p className="mt-1 text-xs text-ink-subtle">{detail.manualLink.note}</p> : null}
+        <p className="mt-1 text-xs text-ink-muted">
+          {vi
+            ? 'Đi cùng = lấy hàng chung lượt và giao chung chuyến. Mỗi nhóm vẫn đóng kiện riêng. Khác sàn được.'
+            : 'Ships with = pick together and share the trip. Each group still packs its own parcels. Different channels are allowed.'}
+        </p>
         {linked.length > 0 ? (
           <ul className="mt-2 space-y-1">
             {linked.map((group) => (
               <li key={group.id} className="flex items-center justify-between gap-2 text-xs">
-                <span className="truncate font-mono">
-                  {platformName(group.platform)} · {displayRef(group.groupCode)}
-                </span>
+                {onOpenGroup ? (
+                  <button
+                    type="button"
+                    className="min-w-0 truncate text-left font-mono text-primary hover:underline"
+                    onClick={() => onOpenGroup(group.id)}
+                  >
+                    {displayRef(group.groupCode)} · {platformName(group.platform)}
+                  </button>
+                ) : (
+                  <span className="truncate font-mono">
+                    {displayRef(group.groupCode)} · {platformName(group.platform)}
+                  </span>
+                )}
                 <StatusBadge domain="group" status={group.fulfillmentStatus} locale={locale} />
               </li>
             ))}
           </ul>
         ) : (
           <p className="mt-1 text-xs text-ink-subtle">
-            {vi ? 'Chưa có nhóm khác cùng người nhận.' : 'No other group for this recipient.'}
+            {vi ? 'Chưa gắn nhóm nào đi cùng.' : 'No other group is linked yet.'}
           </p>
         )}
 
@@ -209,18 +242,19 @@ export function GroupOpsPanel({
         ) : null}
 
         {canLink && !locked ? (
-          <div className="mt-3 space-y-2 border-t border-line pt-3">
+          <div className="mt-3 min-w-0 space-y-2 border-t border-line pt-3">
             <Select searchable
               id="manual-link-target"
               controlSize="sm"
-              label={vi ? 'Liên kết với nhóm khác cùng người nhận' : 'Link another group'}
+              wrapperClassName="min-w-0"
+              label={vi ? 'Gắn nhóm đi cùng' : 'Link another group'}
+              hint={vi ? 'Cùng người nhận. Không dồn đơn vào nhóm này.' : 'Same recipient. Does not merge orders.'}
               placeholder={vi ? 'Chọn nhóm…' : 'Choose a group…'}
               value={targetId}
               onChange={setTargetId}
               options={linkable.map((group) => ({
                 value: group.id,
-                label: `${platformName(group.platform)} · ${group.shopId} · ${displayRef(group.groupCode)}`,
-                hint: statusText(group.fulfillmentStatus),
+                label: `${displayRef(group.groupCode)} · ${platformName(group.platform)} · ${recipientLabel(group)}`,
               }))}
             />
             <Input
@@ -253,8 +287,13 @@ export function GroupOpsPanel({
         ) : null}
 
         {regroupOpen ? (
-          <div className="mt-3 space-y-2 border-t border-line pt-3">
-            <p className="text-sm font-medium">{vi ? 'Gộp nhóm (cùng sàn + shop)' : 'Merge groups (same platform + shop)'}</p>
+          <div className="mt-3 min-w-0 space-y-2 border-t border-line pt-3">
+            <p className="text-sm font-medium">{vi ? 'Gộp nhóm' : 'Merge groups'}</p>
+            <p className="text-xs text-ink-muted">
+              {vi
+                ? 'Dồn đơn của nhóm nguồn vào nhóm này. Chỉ cùng kênh và cùng shop. Khác số điện thoại thì không gộp được — dùng Đi cùng.'
+                : 'Move the source group’s orders into this one. Same channel and shop only. Different phone numbers cannot merge — use Ships with.'}
+            </p>
             <Input
               controlSize="sm"
               aria-label={vi ? 'Tìm nhóm để gộp' : 'Search groups to merge'}
@@ -264,25 +303,23 @@ export function GroupOpsPanel({
             />
             <Select searchable
               controlSize="sm"
+              wrapperClassName="min-w-0"
               aria-label={vi ? 'Nhóm nguồn' : 'Source group'}
               placeholder={vi ? 'Chọn nhóm nguồn…' : 'Choose source group…'}
               value={mergeSourceId}
               onChange={setMergeSourceId}
-              options={regroupable.map((group) => {
-                const names = group.recipientNames.filter((name) => name.trim().length > 0).join(', ') || '—'
-                return {
-                  value: group.id,
-                  label: `${displayRef(group.groupCode)} · ${group.orderCount} ${vi ? 'đơn' : 'orders'} · ${names}`,
-                  hint: statusText(group.fulfillmentStatus),
-                }
-              })}
+              options={regroupable.map((group) => ({
+                value: group.id,
+                label: `${displayRef(group.groupCode)} · ${group.orderCount} ${vi ? 'đơn' : 'orders'} · ${recipientLabel(group)}`,
+              }))}
             />
             <Input
               controlSize="sm"
-              aria-label={vi ? 'Lý do gộp' : 'Merge note'}
-              placeholder={vi ? 'Lý do (3–300 ký tự)' : 'Note (3–300 chars)'}
+              label={vi ? 'Lý do gộp' : 'Merge reason'}
+              hint={vi ? '3–300 ký tự' : '3–300 characters'}
               value={mergeNote}
               onChange={(event) => setMergeNote(event.target.value)}
+              maxLength={300}
             />
             <Button
               variant="secondary"
@@ -332,16 +369,25 @@ export function GroupOpsPanel({
       {canSeeStock ? (
         <section className="rounded-lg border border-line p-3">
           <p className="text-sm font-semibold">{vi ? 'Giữ chỗ tồn' : 'Stock reservation'}</p>
+          <p className="mt-1 text-xs text-ink-muted">
+            {vi
+              ? 'Khóa số lượng trên kệ cho SKU của nhóm này để đơn khác không lấy mất. Cần / giữ / đã lấy / thiếu là số thật của nhóm.'
+              : 'Holds on-hand stock for this group’s SKUs so other orders cannot take it. Need / held / picked / short are this group’s counts.'}
+          </p>
           {reservations.length > 0 ? (
-            <ul className="mt-2 space-y-1 font-mono text-xs">
-              {reservations.map((line) => (
-                <li key={`${line.stockKey}-${line.sellerSku}`}>
-                  {line.sellerSku}
-                  {line.masterSku ? ` → ${line.masterSku}` : ''}: {vi ? 'cần' : 'need'} {line.quantityNeeded},{' '}
-                  {vi ? 'giữ' : 'held'} {line.quantityReserved}, {vi ? 'đã lấy' : 'picked'} {line.quantityPicked}
-                  {line.shortage > 0 ? ` · ${vi ? 'thiếu' : 'short'} ${line.shortage}` : ''}
-                </li>
-              ))}
+            <ul className="mt-2 space-y-1 break-all font-mono text-xs">
+              {reservations.map((line) => {
+                const mapped =
+                  line.masterSku && line.masterSku !== line.sellerSku ? ` → ${line.masterSku}` : ''
+                return (
+                  <li key={`${line.stockKey}-${line.sellerSku}`}>
+                    {line.sellerSku}
+                    {mapped}: {vi ? 'cần' : 'need'} {line.quantityNeeded},{' '}
+                    {vi ? 'giữ' : 'held'} {line.quantityReserved}, {vi ? 'đã lấy' : 'picked'} {line.quantityPicked}
+                    {line.shortage > 0 ? ` · ${vi ? 'thiếu' : 'short'} ${line.shortage}` : ''}
+                  </li>
+                )
+              })}
             </ul>
           ) : (
             <p className="mt-1 text-xs text-ink-subtle">{vi ? 'Chưa có dòng giữ chỗ.' : 'No reservation rows.'}</p>
@@ -367,6 +413,13 @@ export function GroupOpsPanel({
               </Button>
             ) : null}
           </div>
+          {(canRecheck || canRelease) ? (
+            <p className="mt-1 text-xs text-ink-subtle">
+              {vi
+                ? 'Tính lại = đối chiếu lại với đơn hiện tại và tồn trên kệ (sau khi nhập hàng, tách hoặc gộp). Nhả = trả số đã khóa về kho — chỉ Admin, khi nhóm hủy hoặc không còn lấy.'
+                : 'Recheck = match current orders against on-hand stock (after a receipt, split, or merge). Release = return the hold to the warehouse — Admin only, when the group is canceled or no longer picking.'}
+            </p>
+          ) : null}
           <form
             className="mt-3 flex flex-wrap items-end gap-2 border-t border-line pt-3"
             onSubmit={(event) => {
@@ -459,50 +512,71 @@ export function GroupOpsPanel({
                   {order.recipientName || '—'} · {order.recipientPhone || '—'} · {order.recipientCity || '—'}
                 </p>
                 {order.items.length > 0 ? (
-                  <p className="font-mono text-ink-subtle">
+                  <p className="break-all font-mono text-ink-subtle">
                     {order.items.map((line) => `${line.sku}×${line.quantity}`).join(', ')}
                   </p>
-                ) : null}
-                {regroupOpen && detail.orders.length > 1 ? (
-                  <div className="mt-1 space-y-1">
-                    <Input
-                      controlSize="sm"
-                      aria-label={vi ? 'Lý do tách' : 'Split note'}
-                      placeholder={vi ? 'Lý do tách (3–300 ký tự)' : 'Split note (3–300 chars)'}
-                      value={splitNote}
-                      onChange={(event) => setSplitNote(event.target.value)}
-                    />
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={busy || splitNote.trim().length < 3}
-                      onClick={() => {
-                        void (async () => {
-                          setBusy(true)
-                          setError(null)
-                          try {
-                            const res = await splitOrderFromGroup(detail.id, order.id, {
-                              expected_version: detail.version,
-                              note: splitNote,
-                            })
-                            setSplitNote('')
-                            setSplitCreated(res.newGroup)
-                            await onChanged()
-                          } catch (err: unknown) {
-                            setError(formatApiError(err))
-                          } finally {
-                            setBusy(false)
-                          }
-                        })()
-                      }}
-                    >
-                      {vi ? 'Tách đơn này' : 'Split this order'}
-                    </Button>
-                  </div>
                 ) : null}
               </li>
             ))}
           </ul>
+          {regroupOpen && detail.orders.length > 1 ? (
+            <div className="mt-3 min-w-0 space-y-2 border-t border-line pt-3">
+              <p className="text-sm font-medium">{vi ? 'Tách một đơn khỏi nhóm' : 'Split one order out'}</p>
+              <p className="text-xs text-ink-muted">
+                {vi
+                  ? 'Đơn được tách thành nhóm riêng, giữ nguyên SKU. Cần lý do để ghi lịch sử.'
+                  : 'The order becomes its own group with the same SKUs. A reason is stored on the history.'}
+              </p>
+              <Select
+                controlSize="sm"
+                wrapperClassName="min-w-0"
+                label={vi ? 'Đơn cần tách' : 'Order to split'}
+                placeholder={vi ? 'Chọn đơn…' : 'Choose an order…'}
+                value={splitOrderId}
+                onChange={setSplitOrderId}
+                options={detail.orders.map((order) => ({
+                  value: order.id,
+                  label: `${displayRef(order.platformOrderId)} · ${order.recipientName || '—'}`,
+                }))}
+              />
+              <Textarea
+                rows={3}
+                label={vi ? 'Lý do tách' : 'Split reason'}
+                hint={vi ? '3–300 ký tự' : '3–300 characters'}
+                error={splitNoteError}
+                value={splitNote}
+                maxLength={300}
+                onChange={(event) => setSplitNote(event.target.value)}
+              />
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={busy || !splitOrderId || splitLen < 3 || splitLen > 300}
+                onClick={() => {
+                  void (async () => {
+                    setBusy(true)
+                    setError(null)
+                    try {
+                      const res = await splitOrderFromGroup(detail.id, splitOrderId, {
+                        expected_version: detail.version,
+                        note: splitNote,
+                      })
+                      setSplitNote('')
+                      setSplitOrderId('')
+                      setSplitCreated(res.newGroup)
+                      await onChanged()
+                    } catch (err: unknown) {
+                      setError(formatApiError(err))
+                    } finally {
+                      setBusy(false)
+                    }
+                  })()
+                }}
+              >
+                {vi ? 'Tách khỏi nhóm này' : 'Split from this group'}
+              </Button>
+            </div>
+          ) : null}
         </section>
       ) : null}
 
@@ -515,8 +589,12 @@ export function GroupOpsPanel({
         }
         description={
           confirming === 'release'
-            ? vi ? 'Nhả toàn bộ giữ chỗ của nhóm này?' : 'Release every reservation on this group?'
-            : vi ? 'Bỏ liên kết tay của nhóm này?' : 'Remove the manual link from this group?'
+            ? vi
+              ? 'Trả toàn bộ số đã khóa của nhóm này về kho. Đơn khác có thể lấy các SKU đó ngay. Chỉ làm khi nhóm hủy hoặc không còn lấy hàng.'
+              : 'Return every held unit on this group to the warehouse. Other orders can take those SKUs immediately. Use only when the group is canceled or no longer picking.'
+            : vi
+              ? 'Hai nhóm không còn lấy hàng chung hay giao chung chuyến. Đơn trong mỗi nhóm không đổi.'
+              : 'The groups will no longer pick together or share a trip. Orders in each group stay put.'
         }
         confirmLabel={
           confirming === 'release' ? (vi ? 'Nhả giữ chỗ' : 'Release') : vi ? 'Bỏ liên kết' : 'Unlink'
