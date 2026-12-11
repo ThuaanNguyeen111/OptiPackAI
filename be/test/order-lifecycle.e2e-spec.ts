@@ -234,7 +234,9 @@ describe('Vòng đời đơn hàng (e2e, Mongo replica set)', () => {
     const plan = await plans.requireActivePlan(groupId);
     const parcel = plan.parcels.find((p) => p.parcel_no === parcelNo);
     const weight_kg = (parcel?.estimated_weight_g ?? 0) / 1000;
-    return packing.seal(groupId, parcelNo, { expected_version: expectedVersion ?? plan.version, weight_kg }, USER);
+    // AOFP-529 — ảnh kiện đã niêm phong luôn bắt buộc.
+    const photo_urls = ['https://res.cloudinary.com/demo/image/upload/v1/seal.jpg'];
+    return packing.seal(groupId, parcelNo, { expected_version: expectedVersion ?? plan.version, weight_kg, photo_urls }, USER);
   }
 
   it('luồng chính: đồng bộ → gom nhóm → nhặt hàng → kế hoạch 3D → đóng gói & niêm phong', async () => {

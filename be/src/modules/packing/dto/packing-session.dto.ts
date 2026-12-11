@@ -119,7 +119,7 @@ export class SealParcelDto extends VersionedDto {
   @MaxLength(300, { message: 'box_source_note tối đa 300 ký tự' })
   box_source_note?: string;
 
-  @ApiProperty({ required: false, type: [String], description: '(13/11/2026) Ảnh bằng chứng lúc niêm phong (tối đa 3, URL từ POST /proof-photos). Bắt buộc khi cài đặt require_seal_photo = true.' })
+  @ApiProperty({ required: false, type: [String], description: '(13/11/2026) Ảnh bằng chứng lúc niêm phong (tối đa 3, URL từ POST /proof-photos). Luôn bắt buộc ít nhất 1 ảnh (AOFP-529).' })
   @IsOptional()
   @IsProofPhotoUrls()
   photo_urls?: string[];
