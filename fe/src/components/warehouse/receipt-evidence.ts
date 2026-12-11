@@ -28,7 +28,9 @@ export const EMPTY_RECEIPT_EVIDENCE: ReceiptEvidenceState = {
   ocrError: null,
 }
 
-export const MAX_PHOTOS = 3
+/** Một tờ phiếu = 1 ảnh. Nhiều tờ (NCC / số phiếu khác) = nhiều phiếu trên màn, không phải nhiều mặt. */
+export const MAX_PHOTOS = 1
+export const MAX_LIBRARY_PICK = 5
 
 export function normalizeCode(value: string | null | undefined): string {
   return (value ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '')
