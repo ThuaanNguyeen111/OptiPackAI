@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
-import { AlertTriangle, Camera, Check, CheckCircle2, Images, RefreshCw, ScanText } from 'lucide-react'
+import { AlertTriangle, Camera, Check, CheckCircle2, Images, Plus, RefreshCw, ScanText } from 'lucide-react'
 import { Alert } from '../ui/Alert'
 import { Button } from '../ui/Button'
 import { NumberInput } from '../ui/Input'
@@ -10,7 +10,7 @@ import { CameraCapture } from '../proof/CameraCapture'
 import { CAMERA_BUTTON_CLASS, PICK_BUTTON_CLASS, canUseCamera } from '../proof/camera'
 import { cloudinaryThumb } from '../../lib/cloudinary-thumb'
 import { listReceiptPhotos, scanReceipt, uploadReceiptPhotos, type StoredReceiptPhoto } from '../../api/receipt-evidence.api'
-import { ApiError, formatApiError, getApiErrorCode, getApiErrorDetailString } from '../../lib/api'
+import { ApiError, formatApiError, getApiErrorCode, getApiErrorDetailString, isUncertainWrite } from '../../lib/api'
 import { cn } from '../../lib/cn'
 import {
   EMPTY_RECEIPT_EVIDENCE,
@@ -34,12 +34,36 @@ const OCR_UNAVAILABLE = 'WH_RECEIPT_OCR_UNAVAILABLE'
 function ocrErrorText(err: unknown, vi: boolean): string {
   const code = getApiErrorCode(err)
   if (code === 'WH_RECEIPT_OCR_NOT_A_SLIP') {
-    return vi ? 'Ảnh không giống phiếu giao hàng. Thử chụp lại cho rõ.' : 'This does not look like a delivery slip.'
+    return vi ? 'Ảnh không giống phiếu giao hàng' : 'This does not look like a delivery slip'
   }
   if (code === OCR_UNAVAILABLE) {
-    return vi ? 'Chưa cấu hình AI đọc phiếu.' : 'Slip reading is not set up.'
+    return vi ? 'Chưa cấu hình AI đọc phiếu' : 'Slip reading is not set up'
+  }
+  if (isUncertainWrite(err)) {
+    return vi ? 'Chưa đọc được phiếu' : 'Could not read the slip'
   }
   return formatApiError(err)
+}
+
+function ocrErrorHint(
+  value: ReceiptEvidenceState,
+  photosOnly: boolean,
+  vi: boolean,
+): string | null {
+  const t = (a: string, b: string) => (vi ? a : b)
+  if (value.ocrErrorCode === 'WH_RECEIPT_OCR_NOT_A_SLIP') {
+    return t('Chụp lại cho rõ mặt chữ, hoặc chọn ảnh khác.', 'Retake a clearer photo, or pick another.')
+  }
+  if (value.ocrErrorCode === OCR_UNAVAILABLE) {
+    return t('Nhờ Admin nhập API key ở Cài đặt đóng gói & AI, rồi bấm Đọc lại.', 'Ask an Admin to add an API key in Packaging & AI settings, then retry.')
+  }
+  if (value.ocrAttemptId) {
+    return photosOnly
+      ? t('Vẫn lưu được; phiếu ghi chưa đối chiếu AI.', 'You can still save; the receipt is marked unverified.')
+      : t('Vẫn tự đếm và lưu được.', 'You can still count and save.')
+  }
+  if (!photosOnly) return t('Vẫn tự đếm và lưu được.', 'You can still count and save.')
+  return t('Ảnh vẫn giữ. Bấm Đọc lại.', 'Photos are kept. Tap Retry.')
 }
 
 export function ReceiptEvidencePanel({
@@ -67,6 +91,8 @@ export function ReceiptEvidencePanel({
   photosOnly?: boolean
 }) {
   const fileRef = useRef<HTMLInputElement>(null)
+  /** replace = đổi cả tờ; append = thêm mặt vào tờ đang có. */
+  const pickMode = useRef<'replace' | 'append'>('replace')
   const [busy, setBusy] = useState<'upload' | 'scan' | null>(null)
   const [uploadError, setUploadError] = useState<string | null>(null)
   const [dragging, setDragging] = useState(false)
@@ -103,23 +129,30 @@ export function ReceiptEvidencePanel({
     }
   }
 
-  async function pick(files: FileList | File[] | null) {
+  async function pick(files: FileList | File[] | null, mode: 'replace' | 'append' = pickMode.current) {
     if (!files || files.length === 0) return
     const images = Array.from(files).filter((f) => f.type.startsWith('image/') || f.type === 'application/pdf' || /\.(heic|heif)$/i.test(f.name))
     if (images.length === 0) {
       setUploadError(t('Chỉ nhận ảnh (JPG, PNG, WebP, HEIC) hoặc file PDF.', 'Images (JPG, PNG, WebP, HEIC) or PDF only.'))
       return
     }
-    const chosen = images.slice(0, MAX_PHOTOS)
+    const already = mode === 'append' ? value.photoUrls.length : 0
+    const room = MAX_PHOTOS - already
+    if (room <= 0) {
+      setUploadError(t(`Đã đủ ${MAX_PHOTOS} mặt của tờ này.`, `This slip already has ${MAX_PHOTOS} sides.`))
+      return
+    }
+    const chosen = images.slice(0, room)
     setUploadError(
-      images.length > MAX_PHOTOS
-        ? t(`Một phiếu tối đa ${MAX_PHOTOS} ảnh (các mặt của cùng một tờ). Ảnh sau không dùng.`, `One receipt uses at most ${MAX_PHOTOS} photos of the same slip. Extra files were skipped.`)
+      images.length > room
+        ? t(`Một tờ tối đa ${MAX_PHOTOS} mặt. Ảnh sau không dùng.`, `One slip uses at most ${MAX_PHOTOS} sides. Extra files were skipped.`)
         : null,
     )
     setBusy('upload')
     onChange({ ...value, pending: true })
     try {
-      const photoUrls = await uploadReceiptPhotos(chosen)
+      const uploaded = await uploadReceiptPhotos(chosen)
+      const photoUrls = mode === 'append' ? [...value.photoUrls, ...uploaded] : uploaded
       const base = { ...EMPTY_RECEIPT_EVIDENCE, photoUrls }
       await read(photoUrls, base)
     } catch (err: unknown) {
@@ -129,6 +162,22 @@ export function ReceiptEvidencePanel({
     } finally {
       if (fileRef.current) fileRef.current.value = ''
     }
+  }
+
+  function openFiles(mode: 'replace' | 'append') {
+    pickMode.current = mode
+    fileRef.current?.click()
+  }
+
+  function openCamera(mode: 'replace' | 'append') {
+    pickMode.current = mode
+    setShots([])
+    setCameraOpen(true)
+  }
+
+  function addFace() {
+    if (canUseCamera()) openCamera('append')
+    else openFiles('append')
   }
 
   /** Bỏ riêng 1 ảnh: còn ảnh thì AI đọc lại trên các ảnh còn lại, hết ảnh thì về trạng thái trống. */
@@ -145,16 +194,23 @@ export function ReceiptEvidencePanel({
   function onDrop(e: DragEvent<HTMLButtonElement>) {
     e.preventDefault()
     setDragging(false)
-    if (busy === null) void pick(e.dataTransfer.files)
+    if (busy === null) void pick(e.dataTransfer.files, 'replace')
   }
 
   const hasPhotos = value.photoUrls.length > 0
 
   return (
     <section className="space-y-3 rounded-lg border border-line bg-surface p-3" aria-label={t('Phiếu nhà cung cấp', 'Supplier slip')}>
-      <div className="flex items-baseline justify-between gap-2">
+      <div>
         <h3 className="text-xs font-semibold text-ink">{t('Phiếu nhà cung cấp', 'Supplier slip')}</h3>
-        <span className="shrink-0 text-xs text-ink-muted">{t('Bắt buộc · tối đa 3 ảnh', 'Required · up to 3 photos')}</span>
+        <p className="text-xs text-ink-muted">
+          {hasPhotos
+            ? t(
+                `${value.photoUrls.length}/${MAX_PHOTOS} mặt · cùng một tờ`,
+                `${value.photoUrls.length}/${MAX_PHOTOS} sides · same slip`,
+              )
+            : t('Một tờ · tối đa 3 mặt (trước, sau, tờ kèm)', 'One slip · up to 3 sides')}
+        </p>
       </div>
 
       <input
@@ -167,44 +223,50 @@ export function ReceiptEvidencePanel({
       />
 
       {hasPhotos ? (
-        <div className="flex items-start gap-2">
-          <div className="flex min-w-0 flex-1 flex-wrap gap-2">
+        <div className="space-y-2">
+          <ul className="grid grid-cols-3 gap-1.5">
             {value.photoUrls.map((url, i) => (
-              <RemovablePhoto
-                key={url}
-                src={thumbUrl(url)}
-                href={url}
-                alt={t(`Ảnh phiếu ${i + 1}`, `Slip photo ${i + 1}`)}
-                imgClassName="h-16 w-12 rounded-md bg-surface-alt object-cover object-top"
-                disabled={busy !== null}
-                removeLabel={t(`Bỏ ảnh phiếu ${i + 1}`, `Remove slip photo ${i + 1}`)}
-                onRemove={() => removePhoto(i)}
-              />
+              <li key={url} className="min-w-0">
+                <RemovablePhoto
+                  src={thumbUrl(url)}
+                  href={url}
+                  alt={t(`Mặt ${i + 1}`, `Side ${i + 1}`)}
+                  imgClassName="aspect-[3/4] w-full rounded-md bg-surface-alt object-cover object-top"
+                  disabled={busy !== null}
+                  removeLabel={t(`Bỏ mặt ${i + 1}`, `Remove side ${i + 1}`)}
+                  onRemove={() => removePhoto(i)}
+                />
+                <p className="mt-1 text-center text-xs text-ink-muted">{t(`Mặt ${i + 1}`, `Side ${i + 1}`)}</p>
+              </li>
             ))}
-          </div>
-          <div className="flex shrink-0 flex-col items-end gap-1">
+            {value.photoUrls.length < MAX_PHOTOS ? (
+              <li className="min-w-0">
+                <Button
+                  variant="secondary"
+                  disabled={busy !== null}
+                  onClick={addFace}
+                  className="aspect-[3/4] h-auto w-full flex-col gap-1 border-dashed px-1 whitespace-normal [&_svg]:size-4"
+                >
+                  <Plus className="text-ink-muted" />
+                  <span className="text-xs font-medium">{t('Thêm mặt', 'Add side')}</span>
+                </Button>
+              </li>
+            ) : null}
+          </ul>
+          <div className="flex flex-wrap gap-x-3 gap-y-1">
             {canUseCamera() ? (
-              <Button
-                variant="secondary"
-                size="sm"
-                icon={<Camera />}
-                disabled={busy !== null}
-                onClick={() => {
-                  setShots([])
-                  setCameraOpen(true)
-                }}
-              >
-                {t('Chụp lại', 'Retake')}
+              <Button variant="ghost" size="sm" disabled={busy !== null} onClick={() => openCamera('replace')}>
+                {t('Đổi tờ khác', 'Different slip')}
               </Button>
             ) : null}
             <Button
-              variant={canUseCamera() ? 'ghost' : 'secondary'}
+              variant="ghost"
               size="sm"
               loading={busy === 'upload'}
               disabled={busy !== null}
-              onClick={() => fileRef.current?.click()}
+              onClick={() => openFiles('replace')}
             >
-              {busy === 'upload' ? t('Đang tải…', 'Uploading…') : t('Từ máy', 'From files')}
+              {t('Từ máy', 'From files')}
             </Button>
           </div>
         </div>
@@ -212,7 +274,7 @@ export function ReceiptEvidencePanel({
         <Button
           variant="secondary"
           disabled={busy !== null}
-          onClick={() => fileRef.current?.click()}
+          onClick={() => openFiles('replace')}
           onDragOver={(e) => {
             e.preventDefault()
             setDragging(true)
@@ -229,7 +291,7 @@ export function ReceiptEvidencePanel({
             {busy === 'upload' ? t('Đang tải ảnh…', 'Uploading…') : t('Chọn ảnh hoặc PDF phiếu', 'Choose a slip photo or PDF')}
           </span>
           <span className="text-xs font-normal text-ink-muted">
-            {t('Bấm hoặc kéo thả vào đây · PDF lấy trang đầu', 'Click or drop here · PDF uses page 1')}
+            {t('Chụp mặt trước. Có mặt sau thì thêm sau (tối đa 3).', 'Front first. Add the back after (max 3).')}
           </span>
         </Button>
       )}
@@ -255,8 +317,7 @@ export function ReceiptEvidencePanel({
               disabled={busy !== null}
               onClick={() => {
                 setLibraryOpen(false)
-                setShots([])
-                setCameraOpen(true)
+                openCamera('replace')
               }}
               className={cn('flex-auto whitespace-nowrap', CAMERA_BUTTON_CLASS)}
             >
@@ -280,22 +341,22 @@ export function ReceiptEvidencePanel({
         <CameraCapture
           vi={vi}
           onCapture={(file) => {
-            const next = [...shots, file].slice(0, MAX_PHOTOS)
+            const room = pickMode.current === 'append' ? MAX_PHOTOS - value.photoUrls.length : MAX_PHOTOS
+            const next = [...shots, file].slice(0, Math.max(0, room))
             setShots(next)
-            // Đủ số ảnh tối đa thì dùng luôn.
-            if (next.length >= MAX_PHOTOS) {
+            if (next.length >= room && room > 0) {
               setCameraOpen(false)
-              void pick(next)
+              void pick(next, pickMode.current)
             }
           }}
           onClose={() => {
             setCameraOpen(false)
-            if (shots.length > 0) void pick(shots)
+            if (shots.length > 0) void pick(shots, pickMode.current)
           }}
           hint={
             vi
-              ? `Đã chụp ${String(shots.length)}/${String(MAX_PHOTOS)} ảnh. Bấm "Xong" để tải lên và đọc phiếu.`
-              : `${String(shots.length)}/${String(MAX_PHOTOS)} taken. Press "Done" to upload.`
+              ? `Mặt ${String((pickMode.current === 'append' ? value.photoUrls.length : 0) + shots.length)}/${String(MAX_PHOTOS)}. Còn mặt thì chụp tiếp, xong thì bấm Xong.`
+              : `Side ${String((pickMode.current === 'append' ? value.photoUrls.length : 0) + shots.length)}/${String(MAX_PHOTOS)}. Take another side, then Done.`
           }
         />
       ) : null}
@@ -319,21 +380,15 @@ export function ReceiptEvidencePanel({
             </Button>
           }
         >
-          {!photosOnly
-            ? t('Bạn vẫn tự đếm và lưu được.', 'You can still count and save.')
-            : value.ocrAttemptId
-              ? t('Bạn vẫn tự đếm và lưu được, phiếu sẽ ghi "chưa đối chiếu AI".', 'You can still save; the receipt is marked "not verified by AI".')
-              : value.ocrErrorCode === OCR_UNAVAILABLE
-                ? t('Chưa lưu được phiếu. Nhờ Admin nhập API key ở Cài đặt đóng gói & AI rồi bấm Đọc lại.', 'Ask an Admin to add an API key in Packaging & AI settings, then retry.')
-                : t('Chưa lưu được phiếu bằng ảnh này.', 'This photo cannot be used for the receipt.')}
+          {ocrErrorHint(value, photosOnly, vi)}
         </Alert>
       ) : null}
 
       {photosOnly && value.scan && busy === null ? (
         <p role="status" className="text-xs text-ink-muted">
           {t(
-            `AI đọc ${value.scan.lines.length} dòng${value.scan.documentNo ? ` · ${primaryDocumentNo(value.scan.documentNo)}` : ''}${extraDocumentCount(value.scan.documentNo) > 1 ? ' · ảnh có nhiều tờ, mỗi lần lưu một phiếu' : ''}.`,
-            `AI read ${value.scan.lines.length} line(s)${value.scan.documentNo ? ` · ${primaryDocumentNo(value.scan.documentNo)}` : ''}${extraDocumentCount(value.scan.documentNo) > 1 ? ' · photos show several slips; save one at a time' : ''}.`,
+            `AI đọc ${value.scan.lines.length} dòng${value.scan.documentNo ? ` · ${primaryDocumentNo(value.scan.documentNo)}` : ''}${value.photoUrls.length > 1 ? ` · ${value.photoUrls.length} mặt` : ''}${extraDocumentCount(value.scan.documentNo) > 1 ? ' · có nhiều số phiếu, mỗi lần lưu một tờ' : ''}.`,
+            `AI read ${value.scan.lines.length} line(s)${value.scan.documentNo ? ` · ${primaryDocumentNo(value.scan.documentNo)}` : ''}${value.photoUrls.length > 1 ? ` · ${value.photoUrls.length} sides` : ''}${extraDocumentCount(value.scan.documentNo) > 1 ? ' · several document numbers; save one slip at a time' : ''}.`,
           )}
         </p>
       ) : null}

@@ -34,6 +34,23 @@ describe('describeBinPlacementBlock', () => {
     expect(message).not.toMatch(/force|vẫn xếp/i)
   })
 
+  it('khu lưu trữ hết chỗ: nói số còn và việc cần làm, không mã LUU-TRU', () => {
+    const message = describeBinPlacementBlock(
+      new ApiError(409, ['limit'], 'WH_RESERVE_LIMIT', {
+        binCode: 'LUU-TRU',
+        remaining: 500,
+        limit: 500,
+        sku: 'QUANDAI-006-TRANG-M',
+      }),
+      true,
+    )
+    expect(message).toBe(
+      'Mã QUANDAI-006-TRANG-M: khu lưu trữ còn chỗ 500 cái. Giảm phần dư rồi lưu.',
+    )
+    expect(message).not.toContain('LUU-TRU')
+    expect(message).not.toContain('Khu dự trữ')
+  })
+
   it('bỏ qua lỗi sức chứa mềm', () => {
     expect(
       describeBinPlacementBlock(new ApiError(409, ['soft'], 'WH_BIN_OVER_CAPACITY'), true),

@@ -50,6 +50,7 @@ import {
   extraDocumentCount,
   ocrDateToLocal,
   partialInfo,
+  pickOverflowNote,
   primaryDocumentNo,
   receiptProblems,
   seedLinesFromScan,
@@ -232,8 +233,13 @@ export function NewReceiptForm({
     setEvidence(next)
     const key = next.photoUrls.join('|')
     if (key !== photoKey.current) {
-      if (photoKey.current) {
-        // Tờ khác: xóa NCC/số phiếu/dòng hàng của tờ cũ — dropdown chỉ còn dòng trên ảnh mới.
+      const prevUrls = photoKey.current.split('|').filter(Boolean)
+      const appended =
+        prevUrls.length > 0 &&
+        next.photoUrls.length > prevUrls.length &&
+        prevUrls.every((url, i) => next.photoUrls[i] === url)
+      if (photoKey.current && !appended) {
+        // Tờ khác (không phải thêm mặt): xóa NCC/số phiếu/dòng của tờ cũ.
         setHeader((prev) => ({ ...prev, supplier: '', documentNo: '', documentNoReason: EMPTY_REASON, partialReason: EMPTY_REASON, receivedAt: '' }))
         setLines([])
         seededScanId.current = ''
@@ -673,6 +679,7 @@ export function NewReceiptForm({
                 const mismatch = isMismatch(evidence, lines, line)
                 const across = group.length > 1 ? t(` (cộng ${group.length} ô)`, ` (${group.length} bins)`) : ''
                 const slipLabel = evidence.scan?.lines.find((l) => l.index === line.slipIndex)
+                const overflowNote = pickOverflowNote(line, vi)
                 return (
                   <li key={line.key} className="space-y-2 px-3 py-2.5">
                     <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 @2xl:grid-cols-[minmax(0,1fr)_6.5rem_auto]">
@@ -726,12 +733,9 @@ export function NewReceiptForm({
                         ]}
                       />
                     ) : null}
-                    {line.capacity !== null && line.quantity > 0 && line.onHand + line.quantity > line.capacity && !line.inReserve ? (
+                    {overflowNote ? (
                       <p role="status" className="text-xs font-medium text-warning">
-                        {t(
-                          `Ô còn chỗ ${Math.max(0, line.capacity - line.onHand)}. Phần dư vào khu lưu trữ khi lưu.`,
-                          `Bin has room for ${Math.max(0, line.capacity - line.onHand)}. Overflow goes to reserve on save.`,
-                        )}
+                        {overflowNote}
                       </p>
                     ) : null}
                     {showResult ? (

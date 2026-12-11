@@ -58,7 +58,7 @@ async function fetchWithTimeout(
     if (signal?.aborted) throw new RequestCanceledError()
     if (isAbortError(err)) {
       throw new ApiError(0, [
-        'Máy chủ không phản hồi kịp. Kiểm tra backend và Redis đang chạy, rồi tải lại trang.',
+        'Máy chủ không phản hồi kịp. Thử lại sau.',
       ])
     }
     throw err
@@ -347,11 +347,11 @@ export function formatApiError(err: unknown): string {
     return err.messages.join(' ')
   }
   if (isAbortError(err)) {
-    return 'Máy chủ không phản hồi kịp. Kiểm tra backend và Redis đang chạy, rồi tải lại trang.'
+    return 'Máy chủ không phản hồi kịp. Thử lại sau.'
   }
   if (err instanceof TypeError) {
-    return 'Không kết nối được máy chủ. Hãy chạy backend (cổng 3000) rồi thử lại.'
+    return 'Không kết nối được máy chủ. Thử lại sau.'
   }
   if (err instanceof Error) return err.message
-  return 'Không kết nối được máy chủ. Kiểm tra backend đang chạy.'
+  return 'Không kết nối được máy chủ. Thử lại sau.'
 }
