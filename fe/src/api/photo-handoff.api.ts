@@ -21,6 +21,16 @@ export interface PhotoHandoffInfo {
   /** AOFP-527 — số ảnh máy tính đã nhận về (✓✓ trên điện thoại). */
   received: number
   expires_at: string
+  /** AOFP-534 — mã loại `scan`: danh sách cần quét + kết quả gần nhất do web gửi. */
+  board?: HandoffBoard | null
+}
+
+/** AOFP-534 — web gửi cho điện thoại đang làm máy quét: cần quét gì, lần quét vừa rồi ra sao. */
+export interface HandoffBoard {
+  note?: { text: string; tone: 'success' | 'danger' | 'info' }
+  /** AOFP-538 — nút trên điện thoại; bấm = gửi `code` như một lần quét, web làm việc tương ứng. */
+  action?: { code: string; label: string }
+  items: { title: string; subtitle?: string; detail?: string; done: number; total: number; active?: boolean }[]
 }
 
 /** `max` (AOFP-527) — số chỗ ảnh còn trống của kiện; điện thoại không gửi quá số này. */
@@ -31,6 +41,10 @@ export function createPhotoHandoff(label: string, kind: HandoffKind = 'photo', m
 /** AOFP-527 — web bấm Xong / Ngắt: đóng mã, điện thoại đang mở trang thấy mã hết hạn. */
 export function revokeHandoff(token: string): Promise<void> {
   return apiRequest(`/proof-photos/handoff/${encodeURIComponent(token)}`, { method: 'DELETE', auth: true })
+}
+
+export function setHandoffBoard(token: string, board: HandoffBoard): Promise<void> {
+  return apiRequest(`/proof-photos/handoff/${encodeURIComponent(token)}/board`, { method: 'PUT', auth: true, body: board })
 }
 
 const DEVICE_KEY = 'optipack-phone-handoff-device'

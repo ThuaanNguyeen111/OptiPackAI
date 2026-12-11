@@ -94,6 +94,43 @@ describe('ReceiptOcrService.scan', () => {
     post.mockResolvedValue(reply({ supplier: 'Xưởng A', document_date: '', lines: [line] }));
     await expect(make().scan([photo], 'u1')).resolves.toMatchObject({ supplier: 'Xưởng A' });
   });
+
+  it('11/12/2026 — ảnh đã dùng cho phiếu khác → 409 PHOTO_REUSED ngay lúc đọc, không gọi AI', async () => {
+    const reused = Object.assign(new Error('reused'), { errorCode: E.PHOTO_REUSED });
+    const proofPhotos = { checkReceiptPhotos: jest.fn().mockRejectedValue(reused) };
+    const config = { getProvider: jest.fn(), getVisionModel: jest.fn() };
+    const service = new ReceiptOcrService(config as never, { create: jest.fn() } as never, undefined, proofPhotos as never);
+    await expect(service.scan([photo], 'u1')).rejects.toMatchObject({ errorCode: E.PHOTO_REUSED });
+    expect(config.getProvider).not.toHaveBeenCalled();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('11/12/2026 — số phiếu + NCC trên ảnh đã nhập → 409 DOCUMENT_REUSED, không lưu scan', async () => {
+    const proofPhotos = { checkReceiptPhotos: jest.fn().mockResolvedValue({ suspect: false, similarTo: [] }) };
+    const findOne = jest.fn(() => ({
+      select: () => ({ lean: () => Promise.resolve({ receipt_code: 'PN-001', received_at: new Date('2026-12-01T03:00:00Z') }) }),
+    }));
+    const create = jest.fn();
+    const config = { getProvider: jest.fn(() => Promise.resolve(provider)), getVisionModel: jest.fn(() => Promise.resolve('vision-model')) };
+    const service = new ReceiptOcrService(
+      config as never,
+      { create } as never,
+      undefined,
+      proofPhotos as never,
+      undefined,
+      undefined,
+      undefined, // dò SKU (không dùng trong test này)
+      { findOne } as never,
+    );
+    post.mockResolvedValue(
+      reply({ is_delivery_slip: true, supplier: 'Xưởng A', document_date: '2026-12-01', document_no: 'PX-9201', lines: [{ text: 'Áo', code: 'A', quantity: 1, unit: '' }] }),
+    );
+    await expect(service.scan([photo], 'u1')).rejects.toMatchObject({
+      errorCode: 'WH_RECEIPT_DOCUMENT_REUSED',
+      status: 409,
+    });
+    expect(create).not.toHaveBeenCalled();
+  });
 });
 
 describe('ReceiptOcrService.scan — 11/12/2026 điền sẵn SKU + mã lô', () => {

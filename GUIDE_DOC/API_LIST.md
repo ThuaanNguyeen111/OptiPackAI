@@ -989,7 +989,7 @@ Mỗi lần nhập hàng tạo **lô** có **ngày nhập kho** (`received_at`).
 - **Lịch sử** (`activity_logs`, loại `orders`): `order_group.split`, `order_group.merged`, `order_group.recipient_names_differ`.
 - So tên không phân biệt hoa thường, dấu, khoảng trắng; tên có `*` (sàn che) không đem so.
 
-## 44. 🆕 11/12/2026 — Phiếu nhập: giữ phần dư trong ô lấy hàng tới +30% (AOFP-531)
+## 44. 🆕 11/12/2026 — Phiếu nhập: giữ phần dư trong ô lấy hàng tới +30% (AOFP-539)
 
 | | Route | Role | Thay đổi |
 |---|---|---|---|
@@ -1233,6 +1233,7 @@ Admin bật/tắt từng **trang** cho mỗi vai trò (trừ Admin — luôn to�
 | Method | Route | Role | Mô tả |
 | ------ | ----- | ---- | ----- |
 | 🆕 POST | `/proof-photos` | Admin, Store Owner, Warehouse, Packaging, Shipping | `multipart/form-data`, field **`files`** (1–3 ảnh, mỗi ảnh ≤ 10 MB, JPG / PNG / WebP / HEIC — kiểm theo nội dung file, không theo đuôi). Ảnh được thu nhỏ cạnh dài ≤ 1600 px, nén và lưu JPG trên Cloudinary (thư mục `optipack/proof`). Response `{ photos: [{ url, publicId, width, height, bytes }] }` |
+| 🆕 PUT | `/proof-photos/handoff/:token/board` | như `POST /proof-photos` (chỉ người tạo mã) | AOFP-534 — mã nối loại `scan` (điện thoại làm máy quét): web gửi `{ note?: { text ≤160, tone: 'success'\|'danger'\|'info' }, action?: { code ≤60, label ≤60 } (AOFP-538 — nút trên điện thoại, bấm = gửi `code` như một lần quét), items: [{ title, subtitle?, detail?, done, total, active? }] (≤ 100) }`, ghi đè bảng cũ, 204. Điện thoại đọc lại ở `GET /photo-handoff/:token` trường `board` (null khi web chưa gửi). Mã khác người / loại `photo` / hết hạn → 404 `PROOF_PHOTO_HANDOFF_EXPIRED` |
 
 - **Cách dùng:** gửi ảnh lên trước → lấy `photos[].url` → gửi kèm `photo_urls` (mảng tối đa 3) ở: `POST /shipments/:id/deliver`, `POST /shipments/:id/fail`, `POST /returns/:id/inspect`, `POST /order-groups/:groupId/packing-plan/report-issue`. BE chỉ nhận URL nằm đúng thư mục ảnh bằng chứng trên cloud của hệ thống (URL khác → 400 validation).
 - **Bắt buộc ảnh:** chỉ `deliver` của vận đơn **shop tự giao** (vận đơn không có hãng — gồm giao hỏa tốc) phải có ≥ 1 ảnh → thiếu: 400 `SHP_PROOF_PHOTO_REQUIRED`. Giao thất bại (đã bắt chọn lý do), kiểm hàng hoàn, báo lỗi kiện: không bắt buộc. Vận đơn hãng mẫu cập nhật tay: không bắt buộc. Đơn GHN: ảnh nằm bên GHN.

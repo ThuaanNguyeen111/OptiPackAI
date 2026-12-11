@@ -14,6 +14,7 @@ import { MarketplaceSkuMapping, MarketplaceSkuMappingSchema } from '../master-sk
 import { ProductMaster, ProductMasterSchema } from '../product-master/schemas/product-master.schema';
 import { SkuBinAssignment, SkuBinAssignmentSchema } from '../warehouse/schemas/sku-bin-assignment.schema';
 import { BinLocation, BinLocationSchema } from '../warehouse/schemas/bin-location.schema';
+import { StockReceipt, StockReceiptSchema } from '../warehouse/schemas/stock-receipt.schema';
 
 /** 11/11/2026 — OCR phiếu NCC, dùng chung cho phiếu nhập kho (warehouse) và mua vật liệu (packaging-materials). */
 @Module({
@@ -29,6 +30,7 @@ import { BinLocation, BinLocationSchema } from '../warehouse/schemas/bin-locatio
       { name: ProductMaster.name, schema: ProductMasterSchema },
       { name: SkuBinAssignment.name, schema: SkuBinAssignmentSchema },
       { name: BinLocation.name, schema: BinLocationSchema },
+      { name: StockReceipt.name, schema: StockReceiptSchema }, // 11/12/2026 — trùng số phiếu lúc đọc ảnh
     ]),
     NotificationsModule,
     ProofPhotosModule,

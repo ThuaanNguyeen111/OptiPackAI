@@ -56,10 +56,15 @@ async function load() {
     }
     for (const app of apps) {
       const card = element('article', 'app-card');
-      card.append(element('span', 'tag', 'Sandbox'), element('h3', '', app.name));
+      card.append(element('span', 'tag', app.builtin ? 'Mặc định' : 'Sandbox'), element('h3', '', app.name));
       field(card, 'APP KEY', app.app_key);
-      field(card, 'REDIRECT URI', app.redirect_uri);
-      card.append(element('small', '', `Tạo ngày ${new Date(app.created_at).toLocaleString('vi-VN')} · App Secret đã được cấp khi tạo.`));
+      // AOFP-532 — khoá mặc định của server: OptiPackAI đang kết nối bằng khoá này; secret nằm ở cấu hình server.
+      if (app.builtin) {
+        card.append(element('small', '', 'OptiPackAI kết nối sàn bằng khoá này. App Secret nằm trong cấu hình server, không xem hay đổi ở đây.'));
+      } else {
+        field(card, 'REDIRECT URI', app.redirect_uri);
+        card.append(element('small', '', `Tạo ngày ${new Date(app.created_at).toLocaleString('vi-VN')} · App Secret đã được cấp khi tạo.`));
+      }
       container.append(card);
     }
   } catch (error) { container.replaceChildren(element('p', '', error.message)); }

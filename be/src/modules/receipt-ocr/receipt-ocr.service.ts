@@ -10,6 +10,9 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationType } from '../notifications/enums/notification-type.enum';
 import { extractJsonContent } from '../orders/consolidation-rule-ai.service';
 import { ProofPhotosService, type ReceiptPhotoCheck } from '../proof-photos/proof-photos.service';
+import { WAREHOUSE_ERROR_CODES } from '../warehouse/warehouse.errors';
+import { supplierDocumentKey } from '../warehouse/supplier-document.util';
+import { StockReceipt, type StockReceiptDocument } from '../warehouse/schemas/stock-receipt.schema';
 import { RECEIPT_OCR_ERROR_CODES as E } from './receipt-ocr.errors';
 import {
   checkAgainstScan,
@@ -59,6 +62,8 @@ const SYSTEM_PROMPT = [
   '"document_no" = số phiếu / số chứng từ / số hoá đơn in trên phiếu (VD "PX-0012", "No. 000123"); không đọc được thì "".',
   '"lot_code" = mã lô / số lô in trên phiếu (VD "Lô: LO-2611-A"), chỉ khi phiếu có ghi; không có thì "".',
   'Không bịa dòng không có trên ảnh. Bỏ dòng tổng cộng. Nhiều ảnh là các trang của cùng 1 phiếu.',
+  'Mỗi lần gọi là ĐÚNG 1 tờ phiếu (1 nhà cung cấp, 1 số phiếu). Nhiều tờ khác nhau = nhiều lần gọi.',
+  'Nếu một ảnh vô tình có nhiều tờ, "document_no" chỉ lấy số phiếu của tờ rõ nhất; không ghép nhiều số bằng dấu phẩy.',
 ].join(' ');
 
 const RESPONSE_SCHEMA = {
@@ -108,6 +113,8 @@ export class ReceiptOcrService {
     @Optional() @InjectModel(ReceiptOcrAttempt.name) private readonly attemptModel?: Model<ReceiptOcrAttemptDocument>,
     // 11/12/2026 — dò SKU cho từng dòng phiếu. @Optional: spec cũ không có → mọi dòng match null.
     @Optional() private readonly skuMatch?: ReceiptSkuMatchService,
+    // 11/12/2026 — trùng số phiếu NCC báo lúc đọc ảnh, không đợi lưu. @Optional: spec cũ không có.
+    @Optional() @InjectModel(StockReceipt.name) private readonly stockReceiptModel?: Model<StockReceiptDocument>,
   ) {}
 
   /**
@@ -154,6 +161,8 @@ export class ReceiptOcrService {
   }
 
   private async scanOnce(photoUrls: string[], actorId: string, warehouseId?: string): Promise<ReceiptOcrScanView> {
+    // 11/12/2026 — ảnh đã gắn phiếu khác: báo ngay, không tốn lượt AI, không đợi nút Lưu.
+    await this.checkPhotos(photoUrls);
     const provider = await this.aiSettings.getProvider();
     if (!provider) {
       throw new AppException(E.OCR_UNAVAILABLE, 'Chưa cấu hình AI đọc phiếu — nhờ Admin nhập API key ở Cài đặt đóng gói & AI rồi đọc lại.', HttpStatus.SERVICE_UNAVAILABLE);
@@ -183,6 +192,7 @@ export class ReceiptOcrService {
         documentDate: parsed.document_date !== null,
       });
     }
+    await this.assertStockDocumentUnused(parsed.supplier, parsed.document_no);
     const doc = await this.scanModel.create({
       photo_urls: photoUrls,
       ai_model: `${provider.name}/${model}`,
@@ -267,6 +277,25 @@ export class ReceiptOcrService {
   /** (AOFP-311) Ảnh phiếu đã dùng cho lần nhập khác → 409; ảnh nghi chụp lại → `suspect`. */
   async checkPhotos(photoUrls: string[]): Promise<ReceiptPhotoCheck> {
     return this.proofPhotos ? this.proofPhotos.checkReceiptPhotos(photoUrls) : { suspect: false, similarTo: [] };
+  }
+
+  /**
+   * 11/12/2026 — cùng NCC + cùng số phiếu đã nhập (phiếu chưa huỷ) → 409 lúc đọc ảnh.
+   * Số AI ghép bằng dấu phẩy thì chỉ lấy số đầu (một lần đọc = một tờ).
+   */
+  private async assertStockDocumentUnused(supplier: string | null, documentNo: string | null): Promise<void> {
+    const no = firstDocumentNo(documentNo);
+    const key = supplierDocumentKey(supplier, no);
+    if (!key || !this.stockReceiptModel) return;
+    const existing = await this.stockReceiptModel.findOne({ supplier_document_key: key }).select('receipt_code received_at').lean();
+    if (!existing) return;
+    const at = new Date(existing.received_at).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+    throw new AppException(
+      WAREHOUSE_ERROR_CODES.RECEIPT_DOCUMENT_REUSED,
+      `Ảnh này là phiếu ${no ?? ''}${supplier ? ` của ${supplier}` : ''}, đã nhập ở phiếu ${existing.receipt_code} ngày ${at} — mỗi tờ phiếu chỉ nhập 1 lần.`,
+      HttpStatus.CONFLICT,
+      { documentNo: no, supplier, existingReceiptCode: existing.receipt_code, existingReceivedAt: existing.received_at, fromPhoto: true },
+    );
   }
 
   /** Gắn ảnh vào phiếu vừa lưu (trong transaction của phiếu nếu có). Trùng với phiếu khác → 409. */
@@ -414,6 +443,15 @@ export class ReceiptOcrService {
       throw error;
     }
   }
+}
+
+function firstDocumentNo(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const first = raw
+    .split(/[,;]/)
+    .map((part) => part.trim())
+    .find((part) => part.length >= 3);
+  return first ?? null;
 }
 
 function describeError(error: unknown): string {

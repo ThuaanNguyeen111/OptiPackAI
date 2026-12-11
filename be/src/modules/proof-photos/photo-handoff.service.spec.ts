@@ -117,3 +117,22 @@ describe('Ràng buộc điện thoại (AOFP-527)', () => {
     expect([...store.keys()].filter((k) => k.includes(token))).toEqual([]);
   });
 });
+
+describe('Bảng cần quét cho điện thoại (AOFP-534)', () => {
+  it('web của người tạo gửi bảng, điện thoại đọc qua info; người khác và mã chụp ảnh bị từ chối; đóng mã xoá bảng', async () => {
+    const { service, store } = setup();
+    const { token } = await service.create('u1', 'Lấy NG-1', 'http://x', 'scan');
+    expect(await service.info(token, PHONE_A)).toMatchObject({ board: null });
+
+    const board = { note: { text: 'Đã lấy 1 × A', tone: 'success' as const }, action: { code: 'OPTIPACK:X', label: 'Hoàn tất' }, items: [{ title: 'A', done: 1, total: 1, active: true }] };
+    await service.setBoard('u1', token, board);
+    expect((await service.info(token, PHONE_A)).board).toEqual(board);
+
+    await expect(service.setBoard('u2', token, board)).rejects.toMatchObject({ status: 404 });
+    const photo = await service.create('u1', '', 'http://x');
+    await expect(service.setBoard('u1', photo.token, board)).rejects.toMatchObject({ status: 404 });
+
+    await service.revoke('u1', token);
+    expect([...store.keys()].filter((k) => k.includes(token))).toEqual([]);
+  });
+});

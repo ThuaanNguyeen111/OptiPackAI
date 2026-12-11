@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ScanBarcode, Smartphone, Unlink } from 'lucide-react'
-import { createPhotoHandoff, revokeHandoff, type PhotoHandoff } from '../../api/photo-handoff.api'
+import { createPhotoHandoff, revokeHandoff, setHandoffBoard, type HandoffBoard, type PhotoHandoff } from '../../api/photo-handoff.api'
 import { formatApiError } from '../../lib/api'
 import { Button } from '../ui/Button'
 import { Spinner } from '../ui/Spinner'
@@ -11,8 +11,9 @@ const POLL_MS = 1000
 /**
  * AOFP-526 — dùng điện thoại làm máy quét cho trang đóng gói trên web: hiện QR, điện thoại quét mã vạch,
  * mỗi mã về đây (~1 giây) và nơi gọi ghi nhận như bắn súng quét. Mã nối sống 60 phút.
+ * AOFP-534 — `board`: danh sách cần quét + kết quả gần nhất, đẩy sang điện thoại mỗi khi đổi.
  */
-export function PhoneScanLink({ vi, label, onCodes }: { vi: boolean; label: string; onCodes: (codes: string[]) => void }) {
+export function PhoneScanLink({ vi, label, onCodes, board }: { vi: boolean; label: string; onCodes: (codes: string[]) => void; board?: HandoffBoard }) {
   const [link, setLink] = useState<PhotoHandoff | null>(null)
   const [starting, setStarting] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -33,6 +34,13 @@ export function PhoneScanLink({ vi, label, onCodes }: { vi: boolean; label: stri
       revokeHandoff(token).catch(() => undefined)
     }
   }, [token])
+
+  const boardJson = board ? JSON.stringify(board) : null
+  useEffect(() => {
+    if (!token || !boardJson) return
+    // Lỗi mạng bỏ qua: lần đổi sau gửi lại cả bảng.
+    setHandoffBoard(token, JSON.parse(boardJson) as HandoffBoard).catch(() => undefined)
+  }, [token, boardJson])
 
   async function start() {
     setStarting(true)

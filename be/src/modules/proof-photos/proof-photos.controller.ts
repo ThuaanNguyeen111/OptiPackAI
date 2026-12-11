@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Query, Req, UploadedFiles, UseGuards, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Put, Query, Req, UploadedFiles, UseGuards, UseInterceptors } from '@nestjs/common';
 import type { Request } from 'express';
 import { FilesInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
@@ -14,6 +14,7 @@ import { Features } from '../role-permissions/feature-scope';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import type { AuthenticatedUser } from '../auth/interfaces/authenticated-request.interface';
 import { CreatePhotoHandoffDto } from './dto/create-photo-handoff.dto';
+import { HandoffBoardDto } from './dto/handoff-board.dto';
 import { PhotoHandoffService, type CreatedHandoff, type HandoffItems } from './photo-handoff.service';
 
 const PHOTO_ROLES = [UserRole.ADMIN, UserRole.STORE_OWNER, UserRole.WAREHOUSE_STAFF, UserRole.PACKAGING_STAFF, UserRole.SHIPPING_COORDINATOR];
@@ -51,6 +52,17 @@ export class ProofPhotosController {
   @ApiOperation({ summary: 'Ảnh / mã vạch điện thoại đã gửi theo mã nối (AOFP-525, AOFP-526).', description: 'Chỉ người tạo mã đọc được. 404 PROOF_PHOTO_HANDOFF_EXPIRED khi mã hết hạn.' })
   async handoffPhotos(@CurrentUser() user: AuthenticatedUser, @Param('token') token: string): Promise<HandoffItems> {
     return this.handoff.photosFor(user.userId, token);
+  }
+
+  @Put('handoff/:token/board')
+  @Roles(...PHOTO_ROLES)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary: 'Gửi danh sách cần quét cho điện thoại (AOFP-534).',
+    description: 'Chỉ mã loại `scan`, chỉ người tạo mã. Điện thoại đọc lại qua GET /photo-handoff/:token (trường `board`). Ghi đè bảng cũ.',
+  })
+  async setHandoffBoard(@CurrentUser() user: AuthenticatedUser, @Param('token') token: string, @Body() dto: HandoffBoardDto): Promise<void> {
+    await this.handoff.setBoard(user.userId, token, dto);
   }
 
   @Delete('handoff/:token')

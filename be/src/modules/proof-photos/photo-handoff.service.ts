@@ -5,6 +5,7 @@ import { AppException } from '../../common/exceptions/app-exception';
 import { RedisCacheService } from '../../common/redis/redis-cache.service';
 import { PROOF_PHOTO_ERROR_CODES as E } from './proof-photos.errors';
 import { ProofPhotosService, type ProofPhotoFile } from './proof-photos.service';
+import type { HandoffBoardDto } from './dto/handoff-board.dto';
 
 /** AOFP-525 — mã chụp bằng điện thoại sống 10 phút, tối đa 10 ảnh mỗi mã. */
 export const HANDOFF_TTL_SECONDS = 10 * 60;
@@ -31,6 +32,8 @@ export interface HandoffInfo {
   /** AOFP-527 — số ảnh máy tính đã nhận về (điện thoại hiện ✓✓). */
   received: number;
   expires_at: string;
+  /** AOFP-534 — mã loại `scan`: danh sách cần quét + kết quả gần nhất do web gửi; null = web chưa gửi. */
+  board?: HandoffBoardDto | null;
 }
 
 export interface HandoffItems {
@@ -56,6 +59,8 @@ const keyOf = (token: string): string => `photo-handoff:${token}`;
 // AOFP-527 — khoá riêng, không ghi đè bản ghi chính khi điện thoại đang gửi ảnh.
 const deviceKeyOf = (token: string): string => `photo-handoff-device:${token}`;
 const seenKeyOf = (token: string): string => `photo-handoff-seen:${token}`;
+// AOFP-534 — khoá riêng: web ghi bảng liên tục, không đè danh sách mã điện thoại đang thêm vào bản ghi chính.
+const boardKeyOf = (token: string): string => `photo-handoff-board:${token}`;
 const DEVICE_RE = /^[\w-]{8,64}$/;
 
 /**
@@ -96,6 +101,14 @@ export class PhotoHandoffService {
     await this.redis.takeTemp(keyOf(token));
     await this.redis.takeTemp(deviceKeyOf(token));
     await this.redis.takeTemp(seenKeyOf(token));
+    await this.redis.takeTemp(boardKeyOf(token));
+  }
+
+  /** AOFP-534 — web của người tạo mã gửi danh sách cần quét + kết quả lần quét gần nhất cho điện thoại. */
+  async setBoard(userId: string, token: string, board: HandoffBoardDto): Promise<void> {
+    const handoff = await this.read(token, 'scan');
+    if (handoff.user_id !== userId) throw this.expired();
+    await this.redis.setTemp(boardKeyOf(token), JSON.stringify(board), this.ttlOf(handoff));
   }
 
   /**
@@ -107,9 +120,19 @@ export class PhotoHandoffService {
     await this.claim(token, device, handoff);
     const kind = handoff.kind ?? 'photo';
     const received = Number((await this.redis.getTemp(seenKeyOf(token))) ?? 0);
-    return kind === 'scan'
-      ? { kind, label: handoff.label, count: (handoff.codes ?? []).length, max: SCAN_MAX_CODES, received: 0, expires_at: handoff.expires_at }
-      : { kind, label: handoff.label, count: handoff.urls.length, max: this.maxOf(handoff), received, expires_at: handoff.expires_at };
+    if (kind === 'scan') {
+      const board = await this.redis.getTemp(boardKeyOf(token));
+      return {
+        kind,
+        label: handoff.label,
+        count: (handoff.codes ?? []).length,
+        max: SCAN_MAX_CODES,
+        received: 0,
+        expires_at: handoff.expires_at,
+        board: board ? (JSON.parse(board) as HandoffBoardDto) : null,
+      };
+    }
+    return { kind, label: handoff.label, count: handoff.urls.length, max: this.maxOf(handoff), received, expires_at: handoff.expires_at };
   }
 
   async add(token: string, device: string | undefined, files: ProofPhotoFile[]): Promise<{ count: number; max: number }> {

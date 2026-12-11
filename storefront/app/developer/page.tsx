@@ -14,6 +14,9 @@ import {
 } from '@/lib/developer-api';
 import type { DeveloperAppItem } from '@/types/developer';
 
+// Callback nằm ở backend OptiPackAI — cùng địa chỉ storefront đang gọi API (prod: api.optipack.io.vn).
+const DEFAULT_REDIRECT_URI = `${(process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3000').replace(/\/$/, '')}/marketplace/aurelle/callback`;
+
 export default function DeveloperPortalPage() {
   const [apps, setApps] = useState<DeveloperAppItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -29,7 +32,7 @@ export default function DeveloperPortalPage() {
 
   // Form states
   const [name, setName] = useState('');
-  const [redirectUri, setRedirectUri] = useState('http://localhost:3000/marketplace/aurelle/callback');
+  const [redirectUri, setRedirectUri] = useState(DEFAULT_REDIRECT_URI);
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [showSecret, setShowSecret] = useState(false);
@@ -68,7 +71,7 @@ export default function DeveloperPortalPage() {
 
   function openCreateModal() {
     setName('');
-    setRedirectUri('http://localhost:3000/marketplace/aurelle/callback');
+    setRedirectUri(DEFAULT_REDIRECT_URI);
     setFormError(null);
     setIsCreateOpen(true);
   }
@@ -309,6 +312,7 @@ export default function DeveloperPortalPage() {
                       {app.status === 'active' ? '● Đang hoạt động' : '✕ Đã thu hồi khóa'}
                     </span>
                   </div>
+                  {app.builtin ? null : (
                   <div className="dev-field-actions">
                     <button
                       type="button"
@@ -354,6 +358,7 @@ export default function DeveloperPortalPage() {
                       🗑️ Xóa
                     </button>
                   </div>
+                  )}
                 </div>
 
                 <div className="dev-field-grid">
@@ -369,6 +374,13 @@ export default function DeveloperPortalPage() {
                     </button>
                   </div>
 
+                  {app.builtin ? (
+                    <p className="dev-card-footer" style={{ marginTop: 0 }}>
+                      OptiPackAI đang kết nối sàn bằng khoá này. App Secret nằm trong cấu hình server, không xem
+                      hay đổi ở đây. Ứng dụng tạo thêm bên dưới dùng khi muốn kết nối bằng khoá riêng.
+                    </p>
+                  ) : (
+                  <>
                   <div className="dev-field-row">
                     <span className="dev-field-label">APP SECRET</span>
                     <span className="dev-field-value" style={{ color: '#889990' }}>
@@ -395,8 +407,11 @@ export default function DeveloperPortalPage() {
                       Sao chép
                     </button>
                   </div>
+                  </>
+                  )}
                 </div>
 
+                {app.builtin ? null : (
                 <div className="dev-card-footer">
                   <span>
                     Tạo ngày: {new Date(app.created_at).toLocaleString('vi-VN')}
@@ -405,6 +420,7 @@ export default function DeveloperPortalPage() {
                   </span>
                   <span>Sandbox Protocol: Lazada HMAC-SHA256 Compatible</span>
                 </div>
+                )}
               </article>
             ))}
           </div>
@@ -451,7 +467,7 @@ export default function DeveloperPortalPage() {
                 <input
                   id="create-app-redirect"
                   type="url"
-                  placeholder="http://localhost:3000/marketplace/aurelle/callback"
+                  placeholder={DEFAULT_REDIRECT_URI}
                   value={redirectUri}
                   onChange={(e) => setRedirectUri(e.target.value)}
                   required

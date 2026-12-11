@@ -13,8 +13,8 @@
 
 | # | Việc | Mục | Ước lượng | Trạng thái |
 |---|---|---|---|---|
-| 40 | 🆕 11/12 **Lấy hàng theo khay: SKU chia nhiều đơn không xếp được cho đủ khay** (lỗi FE, không đổi BE) — quét 1 lần nhiều cái chỉ cho chọn 1 khay; SKU đã lấy đủ thì không còn chỗ xếp cho khay còn thiếu; số đã xếp mất khi tải lại trang | 39 | ~3 giờ | ☐ Chưa làm |
-| 39 | 🆕 11/12 **Phiếu nhập: ô tích "Giữ phần dư trong ô (+30%)" từng dòng** (BE AOFP-531) | 38 | ~1–2 giờ | ☐ Chưa làm |
+| 40 | 🆕 11/12 **Lấy hàng theo khay: SKU chia nhiều đơn** (lỗi FE, không đổi BE) — 🟡 AOFP-535 (trên main) đã sửa trường hợp lấy đủ cả dòng (khay nào cũng tự đủ); còn: lấy một phần nhiều cái chỉ cho chọn 1 khay, chip khay không bấm được, số đã xếp (khi chưa lấy đủ) mất khi tải lại trang | 39 | ~3 giờ | ☐ Chưa làm |
+| 39 | 🆕 11/12 **Phiếu nhập: ô tích "Giữ phần dư trong ô (+30%)" từng dòng** (BE AOFP-539) | 38 | ~1–2 giờ | ☐ Chưa làm |
 | 38 | 🆕 11/12 **AI đọc phiếu điền sẵn cả phiếu nhập** (BE AOFP-525): `POST /receipt-ocr` gửi thêm `warehouse_id`; điền sẵn NCC, ngày, số phiếu, **mã lô** (`lotCode`), từng dòng: **mã SKU** (`lines[].match`) + ô + **số lượng**; dòng `match: null` báo "không tìm thấy" để nhập tay. Bỏ nhập mù (thay 20.1) | 37 | ~3 giờ | ☐ Chưa làm |
 | 37 | 🆕 10–11/12 **Khu lưu trữ nằm ngoài kệ** (BE AOFP-522): trang "Khu lưu trữ" hiện bảng mỗi mã 1 dòng như trang Vật liệu đóng gói (không còn dãy / kệ); ẩn ô `LUU-TRU` khỏi các danh sách ô; bỏ lựa chọn "khu dự trữ" khi tạo / sửa khu; sức chứa ô lấy hàng tối đa 30; bỏ ô nhập mức tối thiểu; 1 thông báo mới `restock_needed` | 36 | ~3 giờ | ☐ Chưa làm |
 | 36 | 🆕 10/12 **Gợi ý chia ô theo luật kho mới + mỗi mã 1 ô dự trữ** (BE AOFP-507, AOFP-509): ô lấy hàng trước rồi mới khu dự trữ, khu dự trữ tối đa 500/mã, mã chỉ được 1 ô dự trữ (lỗi mới `WH_RESERVE_SKU_HAS_BIN`) | 35 | ~15 phút | ☐ Chưa làm (web vẫn chạy đúng, chỉ thiếu câu giải thích) |
@@ -42,6 +42,8 @@
 2. `AllocationChips` (~481) chỉ là `<span>`; sau khi SKU đã lấy đủ, không còn đường nào ghi món vào khay khác.
 3. `trayCounts` (~678) chỉ là state của trang; SKU chia nhiều đơn dùng bộ đếm phiên (`warehouse-tray-count.ts`, BE không biết món nào vào khay nào) → tải lại trang là về 0.
 
+**🔄 11/12 (sau khi kéo main):** AOFP-535 của Thi đã sửa trường hợp **lấy đủ cả dòng** — `placedOnTray` và `applyPickedQtyToTrays` coi mọi khay là đủ, không hỏi khay → tình huống thật ở trên (3/3) đã hết. 39.4 và kịch bản 39.5 coi như xong. Còn 39.1–39.3 cho lúc **chưa lấy đủ** (VD SKU 3 đơn, quét 2 cái một lần).
+
 **Việc FE:**
 
 | # | Việc |
@@ -54,7 +56,7 @@
 
 **BE:** không đổi (pick_events không gắn đơn — có chủ đích, AOFP-183). **Mobile** (`mobile/lib/features/warehouse/pick_screen.dart`, `combined_pick_screen.dart`) có cùng kiểu chọn khay — kiểm lại cùng tình huống.
 
-## 38. 🆕 11/12/2026 — Phiếu nhập: giữ phần dư trong ô lấy hàng tới +30% (dòng 39, BE AOFP-531)
+## 38. 🆕 11/12/2026 — Phiếu nhập: giữ phần dư trong ô lấy hàng tới +30% (dòng 39, BE AOFP-539)
 
 **Vì sao:** từ 09/12 BE tự đổ đầy ô lấy hàng đúng sức chứa rồi chuyển phần dư sang Khu lưu trữ, không trả `WH_BIN_OVER_CAPACITY` nữa → hộp "Ô vượt sức chứa, vẫn lưu?" trong `NewReceiptForm.tsx` (hàm `submit`, ~dòng 401) không bao giờ hiện, nhân viên không có cách chọn xếp vượt +30% cho hàng mềm.
 
