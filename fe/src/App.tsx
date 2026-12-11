@@ -20,6 +20,9 @@ import { RegisterPage } from './pages/RegisterPage'
 import { ResetPasswordPage } from './pages/ResetPasswordPage'
 
 // Mỗi trang là một gói riêng: màn đăng nhập không phải tải `three` và các trang nặng.
+const PhoneCapturePage = lazy(() =>
+  import('./pages/PhoneCapturePage').then((m) => ({ default: m.PhoneCapturePage })),
+)
 const EmbedPackingPage = lazy(() =>
   import('./pages/EmbedPackingPage').then((m) => ({ default: m.EmbedPackingPage })),
 )
@@ -134,6 +137,8 @@ function App() {
             element={<MarketplaceOAuthSuccessPage />}
           />
           <Route path="reset-password" element={<ResetPasswordPage />} />
+          {/* AOFP-525 — điện thoại quét QR từ máy tính để chụp ảnh, không cần đăng nhập. */}
+          <Route path="chup-anh/:token" element={<PhoneCapturePage />} />
 
           <Route element={<GuestRoute />}>
             <Route path="login" element={<LoginPage />} />

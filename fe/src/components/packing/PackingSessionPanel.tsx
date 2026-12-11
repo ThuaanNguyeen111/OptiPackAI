@@ -607,6 +607,7 @@ export function PackingSessionPanel({
                 disabled={busy}
                 value={photos}
                 onChange={(urls) => setSealPhotos((prev) => ({ ...prev, [photoKey]: urls }))}
+                phoneLabel={vi ? `Niêm phong kiện ${String(parcel.parcelNo)}` : `Seal parcel ${String(parcel.parcelNo)}`}
               />
             ) : null}
             {working ? (
