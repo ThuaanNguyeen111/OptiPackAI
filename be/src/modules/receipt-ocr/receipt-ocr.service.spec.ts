@@ -37,17 +37,17 @@ describe('ReceiptOcrService.scan', () => {
     expect(create).toHaveBeenCalledWith(expect.objectContaining({ photo_urls: [photo], created_by: 'u1', ai_model: 'groq/vision-model' }));
   });
 
-  it('chưa có key → 503 WH_RECEIPT_OCR_UNAVAILABLE; AI lỗi hoặc trả sai khuôn → 502 WH_RECEIPT_OCR_FAILED, không lưu scan', async () => {
+  it('chưa có key → 503 WH_RECEIPT_OCR_UNAVAILABLE; AI lỗi hoặc trả sai khuôn → 503 WH_RECEIPT_OCR_FAILED, không lưu scan', async () => {
     await expect(make(false).scan([photo], 'u1')).rejects.toMatchObject({ errorCode: E.OCR_UNAVAILABLE });
     post.mockRejectedValue(new Error('timeout'));
-    await expect(make().scan([photo], 'u1')).rejects.toMatchObject({ errorCode: E.OCR_FAILED });
+    await expect(make().scan([photo], 'u1')).rejects.toMatchObject({ errorCode: E.OCR_FAILED, status: 503 });
     post.mockResolvedValue(reply({ nonsense: true }));
     await expect(make().scan([photo], 'u1')).rejects.toMatchObject({ errorCode: E.OCR_FAILED });
     expect(create).not.toHaveBeenCalled();
   });
 
   // R1 (AOFP-311): 0 dòng, hoặc không đọc được cả NCC lẫn ngày → 422, không lưu scan.
-  it('10.4 — nhà cung cấp AI lỗi (502) → ghi lần thử thất bại, lỗi trả kèm details.ocrAttemptId', async () => {
+  it('10.4 — nhà cung cấp AI lỗi (503 FAILED) → ghi lần thử thất bại, lỗi trả kèm details.ocrAttemptId', async () => {
     const attemptCreate = jest.fn((doc: Record<string, unknown>) => Promise.resolve({ _id: new Types.ObjectId(), ...doc }));
     const config = { getProvider: jest.fn(() => Promise.resolve(provider)), getVisionModel: jest.fn(() => Promise.resolve('vision-model')) };
     const service = new ReceiptOcrService(config as never, { create: jest.fn() } as never, undefined, undefined, undefined, { create: attemptCreate } as never);

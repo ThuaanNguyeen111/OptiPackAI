@@ -85,7 +85,7 @@ const RESPONSE_SCHEMA = {
  * ===================================================================
  * Groq vision (cùng `AI_API_KEY`, model `AI_VISION_MODEL`). Chỉ gửi URL ảnh phiếu,
  * không gửi dữ liệu kho. OCR chỉ ĐỌC — không cộng tồn; số cộng tồn luôn là số nhân
- * viên đếm. Lỗi → 502/503, FE cho nhập tay, phiếu ghi "chưa đối chiếu".
+ * viên đếm. Lỗi → 503, FE cho nhập tay, phiếu ghi "chưa đối chiếu".
  * ===================================================================
  */
 @Injectable()
@@ -106,11 +106,13 @@ export class ReceiptOcrService {
   ) {}
 
   /**
-   * 07/12/2026 (10.4) — đọc phiếu; AI không đọc được (503 chưa cấu hình / 502 lỗi) thì GHI LẠI lần thử và trả
+   * 07/12/2026 (10.4) — đọc phiếu; AI không đọc được (503 UNAVAILABLE chưa cấu hình / 503 FAILED lỗi) thì GHI LẠI lần thử và trả
    * `details.ocrAttemptId` để nhân viên nhập tay rồi lưu phiếu kèm mã này (khi công tắc bắt buộc đang bật).
    * 09/12/2026 — AI nói ảnh KHÔNG phải phiếu (422 NOT_A_SLIP) thì KHÔNG ghi lần thử: không lưu phiếu bằng ảnh đó được.
    * 10/12/2026 — chưa cấu hình AI (503 UNAVAILABLE) cũng KHÔNG ghi: không ai kiểm được ảnh có phải phiếu không,
-   * nên chặn lưu tới khi Admin nhập API key. Chỉ lỗi tạm thời của nhà cung cấp AI (502) mới cho nhập tay.
+   * nên chặn lưu tới khi Admin nhập API key. Chỉ lỗi tạm thời của nhà cung cấp AI (FAILED) mới cho nhập tay.
+   * 11/12/2026 (AOFP-539) — FAILED trả 503 thay 502: Cloudflare thay 502 của origin bằng trang lỗi không có
+   * header CORS → trình duyệt báo "blocked by CORS", FE mất cả câu báo lẫn ocrAttemptId.
    */
   async scan(photoUrls: string[], actorId: string): Promise<ReceiptOcrScanView> {
     try {
@@ -161,12 +163,12 @@ export class ReceiptOcrService {
       raw = await this.callProvider(provider, model, photoUrls);
     } catch (error: unknown) {
       this.logger.warn(`AI "${provider.name}/${model}" lỗi khi đọc phiếu: ${describeError(error)}`);
-      throw new AppException(E.OCR_FAILED, 'Không đọc được phiếu lúc này — hãy nhập số tay, phiếu sẽ ghi "chưa đối chiếu".', HttpStatus.BAD_GATEWAY);
+      throw new AppException(E.OCR_FAILED, 'Không đọc được phiếu lúc này — hãy nhập số tay, phiếu sẽ ghi "chưa đối chiếu".', HttpStatus.SERVICE_UNAVAILABLE);
     }
     const parsed = parseOcrResult(raw);
     if (!parsed) {
       this.logger.warn(`AI "${provider.name}/${model}" trả kết quả đọc phiếu sai định dạng.`);
-      throw new AppException(E.OCR_FAILED, 'Không đọc được phiếu lúc này — hãy nhập số tay, phiếu sẽ ghi "chưa đối chiếu".', HttpStatus.BAD_GATEWAY);
+      throw new AppException(E.OCR_FAILED, 'Không đọc được phiếu lúc này — hãy nhập số tay, phiếu sẽ ghi "chưa đối chiếu".', HttpStatus.SERVICE_UNAVAILABLE);
     }
     // 09/12/2026 — AI phân loại: false → không phải phiếu (chặn). true → là phiếu, đọc thiếu / 0 dòng vẫn cho nhân viên nhập tay.
     // AI không trả trường này (model cũ, chế độ json_object) → giữ luật cũ R1 (AOFP-311): 0 dòng, hoặc không có cả NCC lẫn ngày.

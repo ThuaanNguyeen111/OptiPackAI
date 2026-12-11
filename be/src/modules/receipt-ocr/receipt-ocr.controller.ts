@@ -28,7 +28,7 @@ export class ReceiptOcrController {
   @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF)
   @ApiOperation({
     summary:
-      "Đọc ảnh phiếu NCC (OCR) → các dòng { index, text, code, quantity, unit } + scanId.", description: "KHÔNG cộng tồn. Gửi `ocr_scan_id` + `ocr_line_index` từng dòng khi lưu phiếu nhập / mua vật liệu để BE đối chiếu. Lỗi: 503 WH_RECEIPT_OCR_UNAVAILABLE, 502 WH_RECEIPT_OCR_FAILED → nhập tay.",
+      "Đọc ảnh phiếu NCC (OCR) → các dòng { index, text, code, quantity, unit } + scanId.", description: "KHÔNG cộng tồn. Gửi `ocr_scan_id` + `ocr_line_index` từng dòng khi lưu phiếu nhập / mua vật liệu để BE đối chiếu. Lỗi: 503 WH_RECEIPT_OCR_UNAVAILABLE, 503 WH_RECEIPT_OCR_FAILED → nhập tay (phân biệt bằng errorCode).",
   })
   async scan(@Body() dto: ScanReceiptDto, @CurrentUser() user: AuthenticatedUser): Promise<ReceiptOcrScanView> {
     return this.receiptOcr.scan(dto.photo_urls, user.userId);
