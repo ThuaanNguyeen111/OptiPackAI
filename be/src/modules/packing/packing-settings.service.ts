@@ -116,7 +116,8 @@ export class PackingSettingsService {
       maxParcelsPerOrder: doc.max_parcels_per_order,
       allowReusedBoxForFragile: doc.allow_reused_box_for_fragile,
       requireScan: doc.require_scan,
-      requireSealPhoto: doc.require_seal_photo ?? false,
+      // AOFP-529 — ảnh kiện đã niêm phong luôn bắt buộc; bỏ qua giá trị cũ đã lưu (kể cả false).
+      requireSealPhoto: true,
       mailerEnabled: m.mailer_enabled ?? d.mailerEnabled,
       mailerMarginWidthMm: m.mailer_margin_width_mm ?? d.mailerMarginWidthMm,
       mailerMarginLengthMm: m.mailer_margin_length_mm ?? d.mailerMarginLengthMm,

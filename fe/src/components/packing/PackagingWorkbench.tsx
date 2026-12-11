@@ -469,7 +469,7 @@ export function PackagingWorkbench() {
   const [myUserId, setMyUserId] = useState<string | null>(null)
   const [packerQuery, setPackerQuery] = useState('')
   const [requireScan, setRequireScan] = useState(false)
-  const [requireSealPhoto, setRequireSealPhoto] = useState(false)
+  const [requireSealPhoto, setRequireSealPhoto] = useState(true) // AOFP-529 — luôn bắt buộc
   /** Ảnh niêm phong của lối đóng nhanh, khoá `${planId}:${parcelNo}`. */
   const [blockedGroups, setBlockedGroups] = useState<OrderGroup[]>([])
   // Tải riêng theo trạng thái: nhóm đã đóng dễ rơi khỏi 100 nhóm mới nhất.
@@ -670,7 +670,7 @@ export function PackagingWorkbench() {
       void getPackingSettings()
         .then((settings) => {
           setRequireScan(settings.requireScan)
-          setRequireSealPhoto(settings.requireSealPhoto ?? false)
+          setRequireSealPhoto(settings.requireSealPhoto ?? true)
         })
         .catch(() => {
           setRequireScan(false)

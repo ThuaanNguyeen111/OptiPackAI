@@ -144,7 +144,7 @@ describe('PackingSettingsService', () => {
 
     it('bản lưu cũ thiếu trường → false; bật khi chưa có Cloudinary → 409, có thì lưu', async () => {
       const old = new PackingSettingsService(model({ version: 2, require_scan: false }) as never, connection as never);
-      expect((await old.get()).requireSealPhoto).toBe(false);
+      expect((await old.get()).requireSealPhoto).toBe(true); // AOFP-529 — luôn bắt buộc
 
       KEYS.forEach(unset);
       const m = model(null);

@@ -628,13 +628,34 @@ export function PackingSessionPanel({
                       : 'Order slips not printed yet. Print them and lay them on top before sealing.'}
                   </p>
                 ) : null}
-                {/* AOFP-526 — ảnh + cân + niêm phong là bước 3–4 của cùng một khung, không rời ra ngoài. */}
+                {/* AOFP-529 — dán băng keo + cân trước, chụp kiện ĐÃ niêm phong sau, rồi mới bấm xác nhận. */}
                 <p className="mt-3 flex gap-2 text-xs text-ink">
-                  <StepNo n={3} done={photos.length > 0} />
+                  <StepNo n={3} done={sealWeight.trim() !== '' && !weightError} />
+                  <span>{vi ? 'Dán băng keo niêm phong, cân kiện.' : 'Tape the parcel shut and weigh it.'}</span>
+                </p>
+                <div className="mt-2 flex flex-wrap items-end gap-2 pl-7">
+                  <Input
+                    id={sealWeightId(parcel.parcelNo)}
+                    label={vi ? `Cân kiện ${String(parcel.parcelNo)} (kg)` : `Parcel ${String(parcel.parcelNo)} weight (kg)`}
+                    wrapperClassName="w-40"
+                    aria-invalid={weightError ? true : undefined}
+                    value={sealWeight}
+                    onChange={(event) => setSealWeights((prev) => ({ ...prev, [photoKey]: event.target.value }))}
+                    inputMode="decimal"
+                  />
+                  {weightError ? (
+                    <p role="alert" className="w-full text-xs font-medium text-danger">
+                      {weightError}
+                    </p>
+                  ) : null}
+                  <ParcelWeightNote parcel={parcel} value={sealWeight} vi={vi} />
+                </div>
+                <p className="mt-3 flex gap-2 text-xs text-ink">
+                  <StepNo n={4} done={photos.length > 0} />
                   <span>
-                    {vi ? 'Chụp ảnh kiện đã dán tem' : 'Photograph the labelled parcel'}
+                    {vi ? 'Chụp ảnh kiện đã niêm phong (thấy băng keo + tem), rồi xác nhận' : 'Photograph the sealed parcel (tape + label visible), then confirm'}
                     <span className="text-ink-muted">
-                      {` · ${String(photos.length)}/3${requireSealPhoto ? (vi ? ' · bắt buộc' : ' · required') : vi ? ' · không bắt buộc' : ' · optional'}`}
+                      {` · ${String(photos.length)}/3${requireSealPhoto ? (vi ? ' · ảnh bắt buộc' : ' · photo required') : vi ? ' · ảnh không bắt buộc' : ' · photo optional'}`}
                     </span>
                   </span>
                 </p>
@@ -648,26 +669,13 @@ export function PackingSessionPanel({
                     disabled={busy}
                     value={photos}
                     onChange={(urls) => setSealPhotos((prev) => ({ ...prev, [photoKey]: urls }))}
-                    phoneLabel={vi ? `Niêm phong kiện ${String(parcel.parcelNo)}` : `Seal parcel ${String(parcel.parcelNo)}`}
+                    phoneLabel={vi ? `Kiện ${String(parcel.parcelNo)} đã niêm phong` : `Sealed parcel ${String(parcel.parcelNo)}`}
                     compact
                   />
                 </div>
-                <p className="mt-3 flex gap-2 text-xs text-ink">
-                  <StepNo n={4} done={false} />
-                  <span>{vi ? 'Cân kiện rồi niêm phong.' : 'Weigh the parcel, then seal.'}</span>
-                </p>
                 <div className="mt-2 flex flex-wrap items-end gap-2 pl-7">
-                  <Input
-                    id={sealWeightId(parcel.parcelNo)}
-                    label={vi ? `Cân kiện ${String(parcel.parcelNo)} (kg)` : `Parcel ${String(parcel.parcelNo)} weight (kg)`}
-                    wrapperClassName="w-40"
-                    aria-invalid={weightError ? true : undefined}
-                    value={sealWeight}
-                    onChange={(event) => setSealWeights((prev) => ({ ...prev, [photoKey]: event.target.value }))}
-                    inputMode="decimal"
-                  />
                   <Button disabled={busy || uploading} onClick={() => trySeal(parcel.parcelNo, sealWeight, photos, missingItems, slipPrinted)}>
-                    {vi ? `Niêm phong kiện ${String(parcel.parcelNo)}` : `Seal parcel ${String(parcel.parcelNo)}`}
+                    {vi ? `Xác nhận niêm phong kiện ${String(parcel.parcelNo)}` : `Confirm seal of parcel ${String(parcel.parcelNo)}`}
                   </Button>
                   {tried[photoKey] && missingItems > 0 ? (
                     <p role="alert" className="w-full text-xs font-medium text-danger">
@@ -676,12 +684,6 @@ export function PackingSessionPanel({
                         : `${String(missingItems)} item(s) not scanned yet. Scan them${requireScan ? '' : ' or confirm the whole parcel'} first.`}
                     </p>
                   ) : null}
-                  {weightError ? (
-                    <p role="alert" className="w-full text-xs font-medium text-danger">
-                      {weightError}
-                    </p>
-                  ) : null}
-                  <ParcelWeightNote parcel={parcel} value={sealWeight} vi={vi} />
                 </div>
               </div>
             ) : null}
