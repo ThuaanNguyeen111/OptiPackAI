@@ -1373,3 +1373,13 @@ GET /documents/stock-receipt/:warehouseId/:receiptId    Role: Warehouse, Store O
 
 **Dữ liệu cũ:** chạy 1 lần `npx ts-node -r dotenv/config scripts/apply-category-capacity-rules.ts` (chạy thử) rồi thêm `--apply` (hoặc `--codes=GIAY,DEP,TUI --apply` để chỉ định mã). Script đặt cờ cho danh mục giày/dép/guốc/sandal/túi xách (túi mềm như Tote, Hobo, túi vải KHÔNG tính là hàng cứng) và liệt kê các ô đang lẫn từ 2 mã — những ô này phải "Chuyển ô" bớt mã trước khi nhập thêm.
 
+
+## 🆕 AOFP-553 (11/12/2026) — Phiếu nhập phải khớp số trên phiếu, Từ chối lô, AI đọc sai
+
+**Luật:** hàng chỉ nhập kho khi số đếm **bằng** số in trên phiếu NCC (AI đọc). Lệch, thiếu dòng, thừa dòng → `POST .../receipts` trả 409 `WH_RECEIPT_COUNT_MISMATCH`, không lưu gì. Bỏ "khớp một phần + lý do".
+
+**Khi lệch, nhân viên có 2 lối:**
+1. **Từ chối lô** — `POST /warehouse/warehouses/:id/receipts/reject` (Warehouse Staff, Admin): lưu phiếu `status: rejected` kèm lý do và số đếm thật, **không cộng tồn**, khoá ảnh + số phiếu NCC (NCC giao lại phải ra phiếu mới), báo Admin + Chủ cửa hàng (`receipt_rejected`). VD phiếu PX-9001 ghi 30 áo, đếm 28 → từ chối "Giao thiếu".
+2. **AI đọc sai** — chỉ khi chắc ảnh rõ và AI đọc nhầm (VD in 37 mà AI đọc 87, đếm 37): gửi `ai_misread: true` → nhận theo số đếm, phiếu `aiMisread`, báo Admin kiểm ảnh (`receipt_ai_misread`).
+
+**Khác:** gửi nhiều ảnh thì AI đọc riêng từng ảnh; các ảnh khác NCC / số phiếu / ngày / mã lô → 422 `WH_RECEIPT_OCR_MIXED_SLIPS` (nhập từng phiếu riêng). 1 phiếu 1 mã lô. Mã lô trùng phiếu từng bị từ chối → vẫn lưu, cảnh báo `LOT_CODE_REJECTED_BEFORE`. Huỷ phiếu giữ luật cũ (chỉ khi hàng chưa rời ô). Phiếu đã từ chối không Duyệt / Chụp lại / Huỷ được (409 `WH_RECEIPT_REJECTED`).

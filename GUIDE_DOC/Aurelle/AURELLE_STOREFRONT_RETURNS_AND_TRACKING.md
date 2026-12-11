@@ -287,3 +287,13 @@ Hàm dùng chung: `be/src/modules/storefront/aurelle-return-api.ts` (`applyExcha
 **Admin website:** mục "Giao hỏa tốc" dưới Danh mục — chọn phường TP.HCM được giao hỏa tốc (mặc định 91 phường: 16 quận nội thành cũ, TP Thủ Đức, Thủ Dầu Một, Thuận An, Dĩ An — suy từ bảng chuyển đổi phường cũ → mới của `vietnam-divisions-js@3`; Phường Bình Dương và Phường Phú An gồm cả phần ngoài vùng cũ), lưu/quay về mặc định, và bảng đơn hỏa tốc 7 ngày có nhãn "Trễ".
 
 **OptiPack:** mỗi đơn hỏa tốc thành 1 nhóm riêng, ghim đầu hàng chờ, đóng gói trước giờ đặt + 1 giờ, giao bởi 1 Shipping Coordinator được chọn làm shipper (không qua GHN). Chi tiết: `INTEGRATION_GUIDE_FULFILLMENT.md` Nghiệp vụ 5, `API_LIST.md` mục 27.
+
+## 15. Bổ sung 11/12/2026 — Đơn hỏa tốc thiếu hàng: hỏi khách 30 phút (AOFP-554, 555)
+
+Áp cho đơn hỏa tốc của **website AURELLE và Chợ Phiên**. Đơn thường vẫn chờ 24 giờ (mục cũ); Lazada không đổi.
+
+1. Nhân viên lấy hàng bấm **Báo thiếu** → OptiPack xử lý ngay, không chờ Packaging Staff.
+2. **Đơn còn món giao được** (nhiều món): gửi `short_shipped` kèm hạn 30 phút → website hiện khung "Đơn hỏa tốc cần bạn xác nhận trước HH:mm" với 2 nút **Nhận các sản phẩm còn lại** / **Hủy đơn**, và gửi email (logo, màu, bố cục riêng từng shop: AURELLE chữ Marcellus, nền kem, nút đen; Chợ Phiên dấu đỏ "CHỢ PHIÊN", nền giấy). Nhận → giao phần còn lại, tiền thu khi nhận = tổng − tiền món thiếu, phí giao giữ nguyên. Hủy hoặc quá 30 phút → OptiPack hủy đơn, nhả giữ chỗ, hàng đã lấy về kệ, gửi email báo hủy.
+3. **Đơn 1 món** (không còn gì để giao): hủy ngay, gửi email xin lỗi.
+4. **Email:** dùng chung SMTP `MAIL_*` của backend OptiPack (mock server Open API gửi), không cần đăng ký hộp thư riêng; tên người gửi là tên shop.
+5. Hạn xét mỗi phút (cron `CustomerConfirmationScheduler`).
