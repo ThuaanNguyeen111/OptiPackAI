@@ -30,6 +30,8 @@ spec:
           env:
             - { name: AURELLE_MOCK_HOST, value: '0.0.0.0' }
             - { name: AURELLE_MOCK_PORT, value: '4000' }
+            # AOFP-532 — /developer của sàn chuyển sang trang Developers trên website AURELLE (không về localhost).
+            - { name: MOCK_DEVELOPER_URL, value: 'https://shop.optipack.io.vn/developer' }
           volumeMounts:
             # Developer Console lưu app key/secret vào dist/.aurelle-local/apps.json.
             - name: apps

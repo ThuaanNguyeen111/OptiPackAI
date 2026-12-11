@@ -9,6 +9,8 @@ export interface DeveloperAppItem {
   created_at: string;
   updated_at?: string;
   revoked_at?: string | null;
+  /** AOFP-532 — khoá mặc định của server (OptiPackAI đang dùng): chỉ xem, không sửa/thu hồi/xoá. */
+  builtin?: boolean;
 }
 
 export interface CreateAppInput {
