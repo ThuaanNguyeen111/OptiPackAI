@@ -6,10 +6,12 @@ import {
   buildReceiptInput,
   displaySku,
   documentNoDiffers,
+  extraDocumentCount,
   isBackdated,
   lineSku,
   movedToReserve,
   ocrDateToLocal,
+  primaryDocumentNo,
   receiptProblems,
   seedLinesFromScan,
   type ReceiptHeader,
@@ -183,6 +185,13 @@ describe('phiếu nhập nhiều dòng', () => {
     expect(ocrDateToLocal('2026-12-01', true)).toBe('2026-12-01T08:00')
     expect(ocrDateToLocal('01/12/2026', true)).toBe('2026-12-01T08:00')
     expect(ocrDateToLocal('2020-01-01', false)).toBe('')
+  })
+
+  it('ảnh nhiều tờ thì lấy số phiếu đầu, các số còn lại không đưa vào ô', () => {
+    expect(primaryDocumentNo('PX-9101, PX-9201, PX-9202')).toBe('PX-9101')
+    expect(extraDocumentCount('PX-9101, PX-9201, PX-9202')).toBe(3)
+    expect(primaryDocumentNo('PX-9201')).toBe('PX-9201')
+    expect(extraDocumentCount('PX-9201')).toBe(1)
   })
 
   it('đếm phần BE chuyển sang ô dự trữ', () => {
