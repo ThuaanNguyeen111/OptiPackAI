@@ -16,7 +16,15 @@
         "foregroundImage": "./assets/brand/optipack-mark.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "vn.optipack.optipack_mobile.rn"
+      "package": "vn.optipack.optipack_mobile.rn",
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [{ "scheme": "https", "host": "optipack.io.vn", "pathPrefix": "/quet-ma/" }],
+          "category": ["BROWSABLE", "DEFAULT"]
+        }
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png",

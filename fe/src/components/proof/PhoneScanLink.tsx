@@ -101,8 +101,8 @@ export function PhoneScanLink({ vi, label, onCodes, board }: { vi: boolean; labe
           <img src={link.qr} alt={vi ? 'Mã QR nối điện thoại làm máy quét' : 'QR code to use the phone as a scanner'} className="size-32 shrink-0 rounded border border-line bg-white p-1" />
           <p className="text-ink-muted">
             {vi
-              ? 'Mở camera điện thoại, quét mã này rồi đưa camera vào mã vạch từng món. Mỗi món quét xong hiện ngay ở đây. Mã nối dùng được 60 phút cho 1 điện thoại.'
-              : 'Open your phone camera, scan this, then point it at each item barcode. Each scan shows up here. The link lasts 60 minutes.'}
+              ? 'Quét mã này bằng camera điện thoại, hoặc trong app OptiPack: Lấy hàng → Nối máy tính. Máy có cài app sẽ mở thẳng app. Rồi đưa camera vào mã vạch từng món, mỗi món quét xong hiện ngay ở đây. Mã nối dùng được 60 phút cho 1 điện thoại.'
+              : 'Scan this with your phone camera, or in the OptiPack app: Picking → Connect computer. Phones with the app open it directly. Then point the camera at each item barcode; each scan shows up here. The link lasts 60 minutes.'}
           </p>
         </div>
       ) : null}

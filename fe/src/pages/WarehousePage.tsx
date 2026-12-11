@@ -1148,10 +1148,15 @@ export function WarehousePage() {
 
   // AOFP-534 — điện thoại làm máy quét: khớp dòng là ghi lấy luôn rồi nhảy món tiếp; kết quả đẩy về điện thoại.
   const [phoneNote, setPhoneNote] = useState<NonNullable<HandoffBoard['note']> | null>(null)
-  async function pickFromPhone(codes: string[]): Promise<void> {
-    // shortcut: lô ~1 giây chỉ lấy mã cuối (mỗi lần quét đã lấy hết số còn cần); cần quét dồn nhiều món/giây thì đổi sang hàng đợi.
-    const code = codes[codes.length - 1]?.trim()
-    if (!code) return
+  // AOFP-545 — app quét liên tục: mọi mã trong lô vào hàng đợi, xử lý lần lượt từng mã ở lần vẽ sau
+  // (để mỗi mã đọc `lines`/`busy` mới nhất), không chỉ lấy mã cuối nữa.
+  const [phoneQueue, setPhoneQueue] = useState<string[]>([])
+  const phoneRunning = useRef(false)
+  function pickFromPhone(codes: string[]): void {
+    const fresh = codes.map((code) => code.trim()).filter(Boolean)
+    if (fresh.length > 0) setPhoneQueue((queue) => [...queue, ...fresh])
+  }
+  async function pickOneFromPhone(code: string): Promise<void> {
     if (code === PHONE_COMPLETE_CODE) {
       if (!pickDone || completeBlocked) {
         setPhoneNote({
@@ -1161,10 +1166,6 @@ export function WarehousePage() {
         return
       }
       await handleCompletePick()
-      return
-    }
-    if (busy) {
-      setPhoneNote({ tone: 'danger', text: `Đang ghi món trước — quét lại ${code}.` })
       return
     }
     const hits = lines.filter((line) => lineMatchesScan(line, code))
@@ -1188,6 +1189,15 @@ export function WarehousePage() {
         : { tone: 'danger', text: `${line.sku}: chưa ghi được — xem trên máy tính.` },
     )
   }
+  useEffect(() => {
+    const code = phoneQueue[0]
+    if (code === undefined || busy || phoneRunning.current) return
+    phoneRunning.current = true
+    void pickOneFromPhone(code).finally(() => {
+      phoneRunning.current = false
+      setPhoneQueue((queue) => queue.slice(1))
+    })
+  })
 
   const phoneBoard: HandoffBoard = {
     note: actionError
@@ -2430,7 +2440,7 @@ export function WarehousePage() {
                             <PhoneScanLink
                               vi={vi}
                               label={group?.groupCode ? `Lấy hàng ${displayRef(group.groupCode)}` : 'Lấy hàng'}
-                              onCodes={(codes) => void pickFromPhone(codes)}
+                              onCodes={pickFromPhone}
                               board={phoneBoard}
                             />
                           ) : null}

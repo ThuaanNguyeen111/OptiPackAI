@@ -627,6 +627,10 @@
   color: var(--ls-muted);
 }
 
+.login-foot + .login-foot {
+  margin-top: 6px;
+}
+
 .login-foot a {
   margin-left: 4px;
   font-weight: 600;
