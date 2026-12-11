@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactElement } from 'react'
+import { useEffect, useState, type ReactElement, type ReactNode } from 'react'
 import { Check, Printer, Tag } from 'lucide-react'
 import { useDraft } from '../../lib/draft-store'
 import {
@@ -58,6 +58,7 @@ type BoxOption = BoxSpec
 
 /** Giá trị rỗng cố định cho bản nháp ảnh (đổi trang rồi quay lại vẫn còn ảnh đã thêm). */
 const NO_SEAL_PHOTOS: Record<string, string[]> = {}
+const NO_LABELS: Record<string, boolean> = {}
 
 /** AOFP-323 — nhãn trạng thái kế hoạch / kiện (không hiện mã tiếng Anh). */
 const PLAN_STATUS_LABELS: Record<string, { vi: string; en: string }> = {
@@ -139,7 +140,7 @@ export function PackingSessionPanel({
   const [uploading, setUploading] = useState(false)
   const [noPhotoFor, setNoPhotoFor] = useState<{ parcelNo: number; weight: number } | null>(null)
   // AOFP-518 — kiện đã in tem mã nhóm trong phiên này (chỉ để đổi nút; BE không bắt buộc).
-  const [labelPrinted, setLabelPrinted] = useState<Record<string, boolean>>({})
+  const [labelPrinted, setLabelPrinted] = useDraft<Record<string, boolean>>(`packing-label-printed:${groupId}`, NO_LABELS)
 
   useEffect(() => {
     if (plan.status !== 'packing') return
@@ -238,6 +239,7 @@ export function PackingSessionPanel({
     try {
       await openShippingDocument(groupLabelPath(groupId, parcelNo))
       setLabelPrinted((prev) => ({ ...prev, [keyOf(parcelNo)]: true }))
+      window.setTimeout(() => focusSealField(sealWeightId(parcelNo)), 0)
     } catch (err: unknown) {
       const title = vi ? `Chưa in được tem mã nhóm kiện ${String(parcelNo)}` : `Could not print the group label for parcel ${String(parcelNo)}`
       if (onFailure) onFailure(title, err, () => void printGroupLabel(parcelNo))
@@ -330,6 +332,10 @@ export function PackingSessionPanel({
         const photoError = tried[photoKey] && requireSealPhoto && photos.length === 0 ? missingPhotoProblem(vi) : null
         const slipPrinted = parcel.slipPrintedAt != null
         const slipLines = parcelSlipLines(parcel, platformOf)
+        // 12/12/2026 — 4 bước làm tuần tự: bước sau khoá tới khi xong bước trước. Cân phải do người gõ (số ước tính không tính).
+        const labelDone = labelPrinted[photoKey] === true
+        const weighed = sealWeights[photoKey] !== undefined && parseSealWeight(sealWeight) != null
+        const step = !slipPrinted ? 1 : !labelDone ? 2 : !weighed ? 3 : 4
         return (
           <div
             key={parcel.parcelNo}
@@ -412,14 +418,11 @@ export function PackingSessionPanel({
                 <p className="text-xs font-semibold text-ink">
                   {vi ? `Niêm phong kiện ${String(parcel.parcelNo)}` : `Seal parcel ${String(parcel.parcelNo)}`}
                 </p>
-                <p className="mt-1.5 flex gap-2 text-xs text-ink">
-                  <StepNo n={1} done={slipPrinted} />
-                  <span>
-                    {vi
-                      ? `In ${String(slipLines.length)} tờ phiếu đơn hàng, đặt lên trên hàng.`
-                      : `Print ${String(slipLines.length)} order slip(s) and lay them on top of the items.`}
-                  </span>
-                </p>
+                <StepRow n={1} step={step} className="mt-1.5">
+                  {vi
+                    ? `In ${String(slipLines.length)} tờ phiếu đơn hàng, đặt lên trên hàng.`
+                    : `Print ${String(slipLines.length)} order slip(s) and lay them on top of the items.`}
+                </StepRow>
                 <ul className="mt-1 pl-7 font-mono text-xs text-ink">
                   {slipLines.map((line, i) => (
                     <li key={`${String(i)}-${line}`}>{line}</li>
@@ -428,7 +431,7 @@ export function PackingSessionPanel({
                 <div className="mt-2 flex flex-wrap items-center gap-2 pl-7">
                   <Button
                     size="sm"
-                    variant={slipPrinted ? 'secondary' : 'primary'}
+                    variant={step === 1 ? 'primary' : 'secondary'}
                     icon={<Printer aria-hidden />}
                     disabled={busy}
                     onClick={() => printSlips(parcel.parcelNo)}
@@ -436,43 +439,39 @@ export function PackingSessionPanel({
                     {slipPrinted ? (vi ? 'In lại phiếu' : 'Reprint slips') : vi ? 'In phiếu đơn hàng' : 'Print order slips'}
                   </Button>
                 </div>
-                <p className="mt-3 flex gap-2 text-xs text-ink">
-                  <StepNo n={2} done={labelPrinted[photoKey] === true} />
-                  <span>
-                    {vi
-                      ? 'Gập nắp, in tem mã nhóm rồi dán ra mặt ngoài kiện.'
-                      : 'Close the flaps, print the group label and stick it on the outside.'}
-                  </span>
-                </p>
-                <div className="mt-2 flex flex-wrap items-center gap-2 pl-7">
-                  <Button
-                    size="sm"
-                    variant={slipPrinted && labelPrinted[photoKey] !== true ? 'primary' : 'secondary'}
-                    icon={<Tag aria-hidden />}
-                    disabled={busy}
-                    onClick={() => void printGroupLabel(parcel.parcelNo)}
-                  >
-                    {labelPrinted[photoKey] === true ? (vi ? 'In lại tem' : 'Reprint label') : vi ? 'In tem mã nhóm' : 'Print group label'}
-                  </Button>
-                </div>
                 {tried[photoKey] && !slipPrinted ? (
-                  <p role="alert" className="mt-1 text-xs font-medium text-danger">
+                  <p role="alert" className="mt-1 pl-7 text-xs font-medium text-danger">
                     {vi
                       ? 'Chưa in phiếu đơn hàng. In, đặt lên trên hàng rồi mới niêm phong.'
                       : 'Order slips not printed yet. Print them and lay them on top before sealing.'}
                   </p>
                 ) : null}
-                {/* 12/12/2026 — cân trước (bước 3), chụp ảnh rồi niêm phong sau (bước 4). */}
-                <p className="mt-3 flex gap-2 text-xs text-ink">
-                  <StepNo n={3} done={sealWeight.trim() !== '' && !weightError} />
-                  <span>{vi ? 'Cân kiện.' : 'Weigh the parcel.'}</span>
-                </p>
+                <StepRow n={2} step={step} className="mt-3">
+                  {vi
+                    ? 'Gập nắp, in tem mã nhóm rồi dán ra mặt ngoài kiện.'
+                    : 'Close the flaps, print the group label and stick it on the outside.'}
+                </StepRow>
+                <div className="mt-2 flex flex-wrap items-center gap-2 pl-7">
+                  <Button
+                    size="sm"
+                    variant={step === 2 ? 'primary' : 'secondary'}
+                    icon={<Tag aria-hidden />}
+                    disabled={busy || step < 2}
+                    onClick={() => void printGroupLabel(parcel.parcelNo)}
+                  >
+                    {labelDone ? (vi ? 'In lại tem' : 'Reprint label') : vi ? 'In tem mã nhóm' : 'Print group label'}
+                  </Button>
+                </div>
+                <StepRow n={3} step={step} className="mt-3">
+                  {vi ? 'Đặt kiện lên cân, gõ số cân thật.' : 'Put the parcel on the scale and type the reading.'}
+                </StepRow>
                 <div className="mt-2 flex flex-wrap items-end gap-2 pl-7">
                   <Input
                     id={sealWeightId(parcel.parcelNo)}
                     label={vi ? `Cân kiện ${String(parcel.parcelNo)} (kg)` : `Parcel ${String(parcel.parcelNo)} weight (kg)`}
                     wrapperClassName="w-40"
                     aria-invalid={weightError ? true : undefined}
+                    disabled={step < 3}
                     value={sealWeight}
                     onChange={(event) => setSealWeights((prev) => ({ ...prev, [photoKey]: event.target.value }))}
                     inputMode="decimal"
@@ -482,17 +481,14 @@ export function PackingSessionPanel({
                       {weightError}
                     </p>
                   ) : null}
-                  <ParcelWeightNote parcel={parcel} value={sealWeight} vi={vi} />
+                  {step >= 3 ? <ParcelWeightNote parcel={parcel} value={sealWeight} vi={vi} /> : null}
                 </div>
-                <p className="mt-3 flex gap-2 text-xs text-ink">
-                  <StepNo n={4} done={false} />
-                  <span>
-                    {vi ? 'Chụp ảnh kiện đã dán tem rồi niêm phong' : 'Photograph the labelled parcel, then seal'}
-                    <span className="text-ink-muted">
-                      {` · ${String(photos.length)}/3${requireSealPhoto ? (vi ? ' · bắt buộc' : ' · required') : vi ? ' · không bắt buộc' : ' · optional'}`}
-                    </span>
+                <StepRow n={4} step={step} className="mt-3">
+                  {vi ? 'Chụp ảnh kiện đã dán tem rồi niêm phong' : 'Photograph the labelled parcel, then seal'}
+                  <span className="text-ink-muted">
+                    {` · ${String(photos.length)}/3${requireSealPhoto ? (vi ? ' · bắt buộc' : ' · required') : vi ? ' · không bắt buộc' : ' · optional'}`}
                   </span>
-                </p>
+                </StepRow>
                 <div className="pl-7">
                   <SealPhotoPicker
                     vi={vi}
@@ -500,13 +496,13 @@ export function PackingSessionPanel({
                     error={photoError}
                     onBusyChange={setUploading}
                     required={requireSealPhoto}
-                    disabled={busy}
+                    disabled={busy || step < 4}
                     value={photos}
                     onChange={(urls) => setSealPhotos((prev) => ({ ...prev, [photoKey]: urls }))}
                     phoneLabel={vi ? `Niêm phong kiện ${String(parcel.parcelNo)}` : `Seal parcel ${String(parcel.parcelNo)}`}
                     compact
                   />
-                  <Button className="mt-2" disabled={busy || uploading} onClick={() => trySeal(parcel.parcelNo, sealWeight, photos, slipPrinted)}>
+                  <Button className="mt-2" disabled={busy || uploading || step < 4} onClick={() => trySeal(parcel.parcelNo, sealWeight, photos, slipPrinted)}>
                     {vi ? `Niêm phong kiện ${String(parcel.parcelNo)}` : `Seal parcel ${String(parcel.parcelNo)}`}
                   </Button>
                 </div>
@@ -857,14 +853,26 @@ function weightOffCopy(parcel: PackingPlan['parcels'][number], vi: boolean): str
 }
 
 /** Số bước tròn trong ô "Trước khi niêm phong"; xong thì thành dấu tích. */
-function StepNo({ n, done }: { n: number; done: boolean }): ReactElement {
-  return done ? (
-    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-success text-on-primary">
-      <Check aria-label="xong" className="h-3 w-3" />
-    </span>
-  ) : (
-    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-line-strong text-xs font-semibold tabular-nums text-ink-muted">
-      {String(n)}
-    </span>
+/** Một bước của khung niêm phong: xong = dấu tích, đang làm = số nổi bật, chưa tới = mờ. */
+function StepRow({ n, step, className, children }: { n: number; step: number; className: string; children: ReactNode }): ReactElement {
+  const done = n < step
+  const active = n === step
+  return (
+    <p className={`${className} flex gap-2 text-xs ${n > step ? 'text-ink-muted' : 'text-ink'}`} aria-current={active ? 'step' : undefined}>
+      {done ? (
+        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-success text-on-primary">
+          <Check aria-label="xong" className="h-3 w-3" />
+        </span>
+      ) : (
+        <span
+          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs font-semibold tabular-nums ${
+            active ? 'bg-primary text-on-primary' : 'border border-line-strong text-ink-muted'
+          }`}
+        >
+          {String(n)}
+        </span>
+      )}
+      <span className={active ? 'font-medium' : undefined}>{children}</span>
+    </p>
   )
 }
