@@ -17,7 +17,6 @@ import {
 import {
   getOrderGroupById,
   listOrderGroups,
-  setOrderGroupPriority,
 } from '../api/order-groups.api'
 import {
   getOrderGroupTimeline,
@@ -34,14 +33,13 @@ import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
 import { EmptyState } from '../components/ui/EmptyState'
-import { Input, NumberInput } from '../components/ui/Input'
+import { Input } from '../components/ui/Input'
 import { PageHeader } from '../components/ui/PageHeader'
 import { Spinner, LoadingSkeleton } from '../components/ui/Spinner'
 import { StatusBadge } from '../components/ui/StatusBadge'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/Table'
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs'
 import { Tooltip } from '../components/ui/Tooltip'
-import { useToast } from '../components/ui/toast-context'
 import { useAuth } from '../context/use-auth'
 import { usePortal } from '../context/use-portal'
 import { cn } from '../lib/cn'
@@ -52,7 +50,6 @@ import {
   isPartiallyCanceledGroup,
   type ListOrderGroupsParams,
   type OrderGroup,
-  type OrderPriority,
 } from '../types/order-groups'
 import { formatDateTime } from '../utils/format'
 import { displayRef } from '../utils/displayRef'
@@ -78,15 +75,6 @@ function formatCompactDateTime(iso: string): string {
     : `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${String(d.getFullYear()).slice(-2)}`
   return `${pad(d.getHours())}:${pad(d.getMinutes())} ${datePart}`
 }
-
-const PRIORITY_LOCKED_STATUSES = new Set([
-  'packed',
-  'shipped',
-  'delivered',
-  'returning',
-  'returned',
-  'canceled',
-])
 
 function groupMatchesSearch(group: OrderGroup, query: string): boolean {
   const q = query.trim().toLowerCase()
@@ -229,21 +217,10 @@ export function OrderGroupsPage() {
   const { session } = useAuth()
   const vi = locale === 'vi'
   const role = session?.role
-  const canLink =
-    role === UserRole.ADMIN || role === UserRole.SHIPPING_COORDINATOR
   const canRegroupRoles =
     role === UserRole.ADMIN ||
     role === UserRole.SHIPPING_COORDINATOR ||
     role === UserRole.STORE_OWNER
-  const canSeeStock =
-    role === UserRole.ADMIN ||
-    role === UserRole.STORE_OWNER ||
-    role === UserRole.WAREHOUSE_STAFF
-  const canRecheck =
-    role === UserRole.ADMIN || role === UserRole.STORE_OWNER
-  const canSetPriority =
-    role === UserRole.ADMIN || role === UserRole.STORE_OWNER
-  const canRelease = role === UserRole.ADMIN
   const [searchParams, setSearchParams] = useSearchParams()
   const filterKey = searchParams.toString()
   const filter = useMemo(() => readFilter(new URLSearchParams(filterKey)), [filterKey])
@@ -256,9 +233,6 @@ export function OrderGroupsPage() {
   const [error, setError] = useState<string | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [detail, setDetail] = useState<OrderGroup | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [actionError, setActionError] = useState<string | null>(null)
-  const [deadlineHours, setDeadlineHours] = useState('4')
   const [savings, setSavings] = useState<PackagingMaterialsSavings | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
   const [remoteGroups, setRemoteGroups] = useState<OrderGroup[] | null>(null)
@@ -270,7 +244,6 @@ export function OrderGroupsPage() {
   const [copiedCode, setCopiedCode] = useState(false)
 
   const nextSignal = useAbortPrevious()
-  const { toast } = useToast()
 
   function applyFilter(next: GroupFilter): void {
     const params = new URLSearchParams()
@@ -433,42 +406,6 @@ export function OrderGroupsPage() {
       window.clearTimeout(timer)
     }
   }, [searchQuery, localVisibleGroups.length, filter])
-
-  async function applyPriority(priority: OrderPriority): Promise<void> {
-    if (!detail) return
-    setBusy(true)
-    setActionError(null)
-    try {
-      const hours = Number(deadlineHours)
-      const updated = await setOrderGroupPriority(detail.id, {
-        order_priority: priority,
-        ...(priority === 'express' && Number.isFinite(hours) && hours >= 1
-          ? { deadline_hours: Math.floor(hours) }
-          : {}),
-      })
-      setDetail(updated)
-      setGroups((prev) =>
-        prev.map((g) => (g.id === updated.id ? updated : g)),
-      )
-      toast({
-        message:
-          priority === 'express'
-            ? vi ? 'Đã đánh dấu Hỏa tốc.' : 'Marked as Express.'
-            : vi ? 'Đã chuyển về đơn thường.' : 'Set back to Normal.',
-      })
-      // Chuyển về thường thì nhóm không còn khớp bộ lọc Hỏa tốc.
-      if (filter.express) await load()
-    } catch (err: unknown) {
-      setActionError(formatApiError(err))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const canChangeDetailPriority =
-    Boolean(detail) &&
-    canSetPriority &&
-    !PRIORITY_LOCKED_STATUSES.has(detail?.fulfillmentStatus ?? '')
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -673,7 +610,6 @@ export function OrderGroupsPage() {
                             }}
                             className={cn(
                               'cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus',
-                              g.isOverdue && 'border-l-4 border-l-danger',
                               g.isOverdue && selectedId !== g.id && 'bg-danger-soft/40',
                             )}
                           >
@@ -744,9 +680,6 @@ export function OrderGroupsPage() {
                               )}
                             </TableCell>
                             <TableCell numeric className="whitespace-nowrap text-xs">
-                              {g.manualLink ? (
-                                <Badge tone="primary" className="mr-1">{vi ? 'tay' : 'link'}</Badge>
-                              ) : null}
                               <span aria-label={vi ? 'Còn xử lý / Tổng / Đã hủy' : 'Active / Total / Canceled'}>
                                 {g.activeOrderCount}/{g.orderCount}
                                 {g.canceledOrderCount > 0 ? ` (−${g.canceledOrderCount})` : ''}
@@ -929,64 +862,10 @@ export function OrderGroupsPage() {
                       ) : null}
                     </dl>
 
-                    {canChangeDetailPriority ? (
-                      <div className="space-y-3 rounded-lg border border-line bg-surface-alt p-3">
-                        <div className="flex items-center justify-between gap-2">
-                          <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink">
-                            <Zap aria-hidden className="size-3.5 text-warning" />
-                            {vi ? 'Ưu tiên xử lý' : 'Processing priority'}
-                          </p>
-                          <span className="text-xs text-ink-muted">
-                            {detail.orderPriority === 'express'
-                              ? vi ? 'Đang Hỏa tốc' : 'Express active'
-                              : vi ? 'Đơn thường' : 'Normal'}
-                          </span>
-                        </div>
-                        {detail.orderPriority === 'normal' ? (
-                          <>
-                            <NumberInput
-                              label={vi ? 'Số giờ hành chính khi đặt Hỏa tốc' : 'Business hours when setting Express'}
-                              hint={vi ? 'Mặc định 4h · khung 8h–17h, tính cả Thứ 7' : 'Default 4h · 8–17, includes Saturday'}
-                              suffix={vi ? 'giờ' : 'h'}
-                              min={1}
-                              max={24}
-                              error={Number(deadlineHours) > 24 ? (vi ? 'Tối đa 24 giờ.' : 'At most 24 hours.') : undefined}
-                              value={deadlineHours}
-                              onChange={(e) => setDeadlineHours(e.target.value)}
-                            />
-                            <Button
-                              className="w-full"
-                              icon={<Zap />}
-                              loading={busy}
-                              disabled={Number(deadlineHours) > 24}
-                              onClick={() => void applyPriority('express')}
-                            >
-                              {vi ? 'Đặt Hỏa tốc' : 'Set Express'}
-                            </Button>
-                          </>
-                        ) : (
-                          <Button
-                            variant="secondary"
-                            className="w-full"
-                            loading={busy}
-                            onClick={() => void applyPriority('normal')}
-                          >
-                            {vi ? 'Chuyển về thường' : 'Set Normal'}
-                          </Button>
-                        )}
-                      </div>
-                    ) : null}
-
-                    {actionError ? <Alert tone="danger">{actionError}</Alert> : null}
-
                     <GroupOpsPanel
                       detail={detail}
                       vi={vi}
-                      canLink={canLink}
                       canRegroup={canRegroupRoles}
-                      canSeeStock={canSeeStock}
-                      canRecheck={canRecheck}
-                      canRelease={canRelease}
                       onOpenGroup={setSelectedId}
                       onChanged={async () => {
                         await load()

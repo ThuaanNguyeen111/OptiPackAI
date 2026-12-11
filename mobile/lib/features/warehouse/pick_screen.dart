@@ -9,7 +9,6 @@ import '../../core/network/api_exception.dart';
 import '../auth/auth_models.dart';
 import '../shipping/shipping_tools.dart';
 import '../offline/sync_status_bar.dart';
-import 'combined_pick_screen.dart';
 import 'scanner_screen.dart';
 import 'warehouse_logic.dart';
 import 'warehouse_models.dart';
@@ -330,19 +329,6 @@ class _PickScreenState extends ConsumerState<PickScreen> {
             ),
           ),
         _assigneeRow(data),
-        if (data.group.linkedGroupCount > 0 && data.group.canReportMissing && !data.fromCache)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: OutlinedButton.icon(
-              onPressed: () async {
-                await Navigator.of(context).push(MaterialPageRoute<void>(
-                    builder: (_) => CombinedPickScreen(groupId: widget.groupId, warehouseId: data.warehouseId)));
-                ref.invalidate(pickDataProvider(widget.groupId));
-              },
-              icon: const Icon(Icons.layers_outlined),
-              label: Text('Lấy chung ${data.group.linkedGroupCount} nhóm liên kết'),
-            ),
-          ),
         if (const {'shipped', 'delivered'}.contains(data.group.fulfillmentStatus))
           Align(
             alignment: Alignment.centerLeft,

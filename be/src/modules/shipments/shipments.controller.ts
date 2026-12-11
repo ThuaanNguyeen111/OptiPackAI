@@ -356,6 +356,15 @@ export class ShipmentsController {
     return this.shipmentsService.simulatableCarrierStatuses();
   }
 
+  @Get('carrier/parcel/:code')
+  @Roles(UserRole.SHIPPING_COORDINATOR, UserRole.ADMIN)
+  @ApiOperation({ summary: 'Tra vận đơn theo mã hãng in trên nhãn kiện (trang shipper giả lập quét nhãn).' })
+  async byCarrierCode(@Param('code') code: string): Promise<ShipmentResponse> {
+    const doc = await this.shipmentsService.findByCarrierOrderCode(code);
+    const recipients = await this.shipmentsService.recipientsByGroup([doc.order_group_id.toString()]);
+    return this.response(doc, recipients.get(doc.order_group_id.toString()));
+  }
+
   @Get(':id')
   @Roles(UserRole.ADMIN, UserRole.SHIPPING_COORDINATOR, UserRole.STORE_OWNER, UserRole.WAREHOUSE_STAFF)
   @ApiOperation({ summary: 'Chi tiết vận đơn.' })
@@ -458,7 +467,7 @@ export class ShipmentsController {
     @Body() dto: SimulateCarrierStatusDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<ShipmentResponse> {
-    return toShipmentResponse(await this.shipmentsService.simulateCarrierStatus(id, dto.status, actorOf(user), dto.reason_code, dto.reason));
+    return toShipmentResponse(await this.shipmentsService.simulateCarrierStatus(id, dto.status, actorOf(user), dto.reason_code, dto.reason, dto.order_code));
   }
 
   @Post(':id/receive-return')

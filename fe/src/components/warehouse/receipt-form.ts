@@ -1,7 +1,7 @@
 import type { CreateStockReceiptInput } from '../../types/warehouse-admin'
 import { EMPTY_REASON, isReasonComplete, reasonNote, type ReasonValue } from '../../lib/reason-codes'
 import type { ReceiptScan, ReceiptScanLine } from '../../api/receipt-evidence.api'
-import { guessLine, normalizeCode, type ReceiptEvidenceState } from './receipt-evidence'
+import { normalizeCode, type ReceiptEvidenceState } from './receipt-evidence'
 
 /** BE: tối đa 10.000 mỗi dòng, 200 dòng mỗi phiếu. */
 export const MAX_LINE_QUANTITY = 10000
@@ -66,7 +66,14 @@ export type ReceiptHeader = {
   partialReason: ReasonValue
 }
 
-type SkuIdentity = { platform: string; shopId: string; sellerSku: string; masterSku?: string | null }
+type SkuIdentity = {
+  platform: string
+  shopId: string
+  sellerSku: string
+  masterSku?: string | null
+  /** Tên trên hồ sơ kho — phiếu không in mã thì khớp dòng theo tên này. */
+  productName?: string | null
+}
 
 export const lineSku = (line: SkuIdentity) =>
   line.masterSku ? `master|${line.masterSku}` : `${line.platform}|${line.shopId}|${line.sellerSku}`
@@ -85,6 +92,186 @@ export type ScanStockRow = SkuIdentity & {
   capacity: number | null
 }
 
+type SlipNameHint = {
+  family: { prefixes: string[]; prefer: string } | null
+  colors: string[]
+  sizes: string[]
+}
+
+/** Cụm dài trước — "quần dài" không lẫn "quần jean". */
+const FAMILY_PHRASES: { phrase: string; prefixes: string[]; prefer: string }[] = [
+  { phrase: 'ao so mi', prefixes: ['SOMI', 'AOSOMI'], prefer: 'SOMI' },
+  { phrase: 'ao thun', prefixes: ['ATHUN', 'AOTHUN'], prefer: 'ATHUN' },
+  { phrase: 'ao khoac', prefixes: ['KHOAC', 'AOKHOAC'], prefer: 'KHOAC' },
+  { phrase: 'quan jean', prefixes: ['QJEAN'], prefer: 'QJEAN' },
+  { phrase: 'quan dai', prefixes: ['QUANDAI'], prefer: 'QUANDAI' },
+  { phrase: 'quan dui', prefixes: ['SHORT', 'QUANDUI'], prefer: 'SHORT' },
+  { phrase: 'quan short', prefixes: ['SHORT', 'QUANDUI'], prefer: 'SHORT' },
+  { phrase: 'chan vay', prefixes: ['VAY', 'DAM'], prefer: 'VAY' },
+  { phrase: 'mat kinh', prefixes: ['MATKINH'], prefer: 'MATKINH' },
+  { phrase: 'tui xach', prefixes: ['TUIXACH', 'TUI'], prefer: 'TUIXACH' },
+  { phrase: 'thun', prefixes: ['ATHUN', 'AOTHUN'], prefer: 'ATHUN' },
+  { phrase: 'jean', prefixes: ['QJEAN'], prefer: 'QJEAN' },
+  { phrase: 'short', prefixes: ['SHORT', 'QUANDUI'], prefer: 'SHORT' },
+  { phrase: 'vay', prefixes: ['VAY', 'DAM'], prefer: 'VAY' },
+  { phrase: 'dam', prefixes: ['DAM', 'VAY'], prefer: 'DAM' },
+  { phrase: 'giay', prefixes: ['GIAY'], prefer: 'GIAY' },
+  { phrase: 'sandal', prefixes: ['DEP', 'SANDAL', 'GUOC'], prefer: 'DEP' },
+  { phrase: 'guoc', prefixes: ['GUOC', 'DEP', 'SANDAL'], prefer: 'GUOC' },
+  { phrase: 'dep', prefixes: ['DEP', 'SANDAL', 'GUOC'], prefer: 'DEP' },
+  { phrase: 'mu', prefixes: ['MU', 'NON'], prefer: 'MU' },
+]
+
+const COLOR_WORDS: Record<string, string[]> = {
+  den: ['DEN'],
+  trang: ['TRANG', 'TRA'],
+  be: ['BE'],
+  xanh: ['XANH'],
+  do: ['DO'],
+  hong: ['HONG'],
+  vang: ['VANG'],
+  nau: ['NAU'],
+  xam: ['XAM'],
+  kem: ['KEM'],
+}
+
+function foldVi(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .replace(/[đĐ]/g, 'd')
+    .toLowerCase()
+    .replace(/[^a-z0-9.]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function parseSlipName(text: string): SlipNameHint {
+  const folded = foldVi(text)
+  if (!folded) return { family: null, colors: [], sizes: [] }
+  let family: SlipNameHint['family'] = null
+  let rest = folded
+  for (const item of FAMILY_PHRASES) {
+    const re = new RegExp(`(?:^|\\s)${item.phrase}(?:\\s|$)`)
+    if (!re.test(folded)) continue
+    family = { prefixes: item.prefixes, prefer: item.prefer }
+    rest = folded.replace(re, ' ').replace(/\s+/g, ' ').trim()
+    break
+  }
+  const colors = rest.split(' ').filter((word) => word in COLOR_WORDS)
+  const sizes: string[] = []
+  const labeled = [...rest.matchAll(/\b(?:size|sz|co)\s+([a-z0-9.]+)\b/g)]
+  for (const match of labeled) {
+    const token = match[1]?.toUpperCase()
+    if (token) sizes.push(token)
+  }
+  if (sizes.length === 0) {
+    for (const match of rest.matchAll(/(?:^|\s)(xxx?l|xxl|xl|[sml]|[2-9]\d(?:\.\d)?)\b/g)) {
+      const token = match[1]?.toUpperCase()
+      if (token) sizes.push(token)
+    }
+  }
+  return { family, colors, sizes }
+}
+
+function skuTokens(row: SkuIdentity): { category: string; color: string; size: string; blob: string } {
+  for (const code of lineCodes(row)) {
+    const parsed = /^([A-Z0-9]{2,12})-(\d{3})-([A-Z]{2,10})-([A-Z0-9.]{1,6})$/.exec(code.trim().toUpperCase())
+    if (parsed?.[1] && parsed[3] && parsed[4]) {
+      return { category: parsed[1], color: parsed[3], size: parsed[4], blob: parsed[1] }
+    }
+  }
+  const parts = displaySku(row)
+    .toUpperCase()
+    .split(/[-_/]/)
+    .filter(Boolean)
+  return {
+    category: parts[0] ?? '',
+    color: parts.length >= 3 ? (parts[parts.length - 2] ?? '') : '',
+    size: parts.length >= 2 ? (parts[parts.length - 1] ?? '') : '',
+    blob: parts.join(''),
+  }
+}
+
+function warehouseNameScore(productName: string | null | undefined, text: string): number {
+  const name = foldVi(productName ?? '')
+  const slip = foldVi(text)
+  if (name.length < 4 || slip.length < 4) return 0
+  if (name === slip) return 20
+  if (slip.includes(name) || name.includes(slip)) return 12
+  return 0
+}
+
+function skuNameScore(row: SkuIdentity, text: string): number {
+  const hint = parseSlipName(text)
+  if (!hint.family) return 0
+  const sku = skuTokens(row)
+  const prefixes = hint.family.prefixes
+  const hit = prefixes.some((p) => sku.category === p || sku.blob.includes(p))
+  if (!hit) return 0
+  let score = sku.category === hint.family.prefer || prefixes[0] === sku.category ? 6 : 4
+  if (hint.colors.length > 0) {
+    if (!sku.color) return score
+    const ok = hint.colors.some((word) => (COLOR_WORDS[word] ?? []).includes(sku.color))
+    if (!ok) return 0
+    score += 3
+  }
+  if (hint.sizes.length > 0) {
+    if (!sku.size) return score
+    const size = sku.size.toUpperCase()
+    if (!hint.sizes.includes(size)) return 0
+    score += 3
+  }
+  return score
+}
+
+/** Điểm > 0 = tên phiếu khớp tên kho hoặc loại+màu+size trên mã. */
+export function nameMatchScore(row: SkuIdentity, text: string): number {
+  return Math.max(warehouseNameScore(row.productName, text), skuNameScore(row, text))
+}
+
+function uniqueNameRow(rows: ScanStockRow[], slip: ReceiptScanLine): ScanStockRow | undefined {
+  if (!slip.text.trim()) return undefined
+  let bestScore = 0
+  let bestSku: string | null = null
+  let tie = false
+  const first = new Map<string, ScanStockRow>()
+  for (const row of rows) {
+    const sku = lineSku(row)
+    if (!first.has(sku)) first.set(sku, row)
+  }
+  for (const [sku, row] of first) {
+    const score = nameMatchScore(row, slip.text)
+    if (score <= 0) continue
+    if (score > bestScore) {
+      bestScore = score
+      bestSku = sku
+      tie = false
+    } else if (score === bestScore) {
+      tie = true
+    }
+  }
+  return tie || !bestSku ? undefined : first.get(bestSku)
+}
+
+function uniqueNameSlip(slips: ReceiptScanLine[], row: SkuIdentity): ReceiptScanLine | undefined {
+  let best: ReceiptScanLine | undefined
+  let bestScore = 0
+  let tie = false
+  for (const slip of slips) {
+    const score = nameMatchScore(row, slip.text)
+    if (score <= 0) continue
+    if (score > bestScore) {
+      best = slip
+      bestScore = score
+      tie = false
+    } else if (score === bestScore) {
+      tie = true
+    }
+  }
+  return tie ? undefined : best
+}
+
 /** Mã trên phiếu khớp SKU kho: in đúng ô mã, hoặc nằm trong tên hàng. */
 export function rowMatchesSlip(row: SkuIdentity, slip: ReceiptScanLine): boolean {
   const codes = lineCodes(row).map(normalizeCode).filter((code) => code.length >= 3)
@@ -95,6 +282,11 @@ export function rowMatchesSlip(row: SkuIdentity, slip: ReceiptScanLine): boolean
   return text.length > 0 && codes.some((code) => text.includes(code))
 }
 
+function pickRowForSlip(rows: ScanStockRow[], slip: ReceiptScanLine, usedSku: Set<string>): ScanStockRow | undefined {
+  const unused = rows.filter((row) => !usedSku.has(lineSku(row)))
+  return unused.find((row) => rowMatchesSlip(row, slip)) ?? uniqueNameRow(unused, slip)
+}
+
 function countedFromSlip(quantity: number): number {
   if (!Number.isInteger(quantity) || quantity < 1) return 0
   return Math.min(MAX_LINE_QUANTITY, quantity)
@@ -102,7 +294,8 @@ function countedFromSlip(quantity: number): number {
 
 /**
  * Tạo dòng nhập từ ảnh phiếu: mỗi dòng OCR khớp một mã kho → một ô (ô lấy hàng đứng trước trong `rows`).
- * Điền số lượng từ ảnh; nhân viên vẫn sửa được trước khi lưu.
+ * Khớp khi có mã SKU (không cần tên) hoặc có tên khớp kho (không cần mã).
+ * Không có cả hai thì để unmatched — FE cảnh báo, không đoán.
  */
 export function seedLinesFromScan(scan: ReceiptScan, rows: ScanStockRow[]): {
   lines: ReceiptLine[]
@@ -112,7 +305,7 @@ export function seedLinesFromScan(scan: ReceiptScan, rows: ScanStockRow[]): {
   const lines: ReceiptLine[] = []
   const usedSku = new Set<string>()
   for (const slip of scan.lines) {
-    const hit = rows.find((row) => !usedSku.has(lineSku(row)) && rowMatchesSlip(row, slip))
+    const hit = pickRowForSlip(rows, slip, usedSku)
     if (!hit) {
       unmatched.push(slip)
       continue
@@ -148,6 +341,14 @@ export function unmatchedScanLines(scan: ReceiptScan | null, lines: ReceiptLine[
   if (!scan) return []
   const used = new Set(lines.map((line) => line.slipIndex).filter((index): index is number => index !== null))
   return scan.lines.filter((slip) => !used.has(slip.index))
+}
+
+/** Dòng không khớp mã SKU cũng không khớp tên sản phẩm trong kho. */
+export function unmatchedWarehouseNotice(count: number, vi: boolean): string | null {
+  if (count < 1) return null
+  return vi
+    ? `${String(count)} dòng không có mã SKU cũng không khớp tên sản phẩm trong kho.`
+    : `${String(count)} line(s) have neither a SKU nor a matching warehouse product name.`
 }
 
 /** Tối đa số phiếu (mỗi NCC + số tờ) đang nhập cùng lúc trên màn. */
@@ -255,14 +456,20 @@ export function autoLinkSlip(lines: ReceiptLine[], scan: ReceiptScan | null, onl
     if (line.slipIndex !== null || (only !== undefined && key !== only)) return line
     const linked = bySku.get(key)
     if (linked !== undefined) return { ...line, slipIndex: linked }
-    const guess = guessLine(scan, lineCodes(line))
-    if (guess === null || owner.has(guess)) return line
-    // Dòng không in mã chỉ gắn khi phiếu và màn hình đều có một mã.
-    const code = normalizeCode(scan.lines.find((l) => l.index === guess)?.code)
-    if (code ? !lineCodes(line).some((c) => normalizeCode(c) === code) : !oneSku) return line
-    bySku.set(key, guess)
-    owner.set(guess, key)
-    return { ...line, slipIndex: guess }
+    const unused = scan.lines.filter((slip) => !owner.has(slip.index))
+    const codeHit = unused.find((slip) => {
+      const printed = normalizeCode(slip.code)
+      return printed.length > 0 && lineCodes(line).some((code) => normalizeCode(code) === printed)
+    })
+    const inText = unused.find((slip) => rowMatchesSlip(line, slip))
+    const named = uniqueNameSlip(unused, line)
+    const lone = unused[0]
+    const single = unused.length === 1 && oneSku && lone && !normalizeCode(lone.code) ? lone : undefined
+    const hit = codeHit ?? inText ?? named ?? single
+    if (!hit) return line
+    bySku.set(key, hit.index)
+    owner.set(hit.index, key)
+    return { ...line, slipIndex: hit.index }
   })
 }
 

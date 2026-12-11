@@ -589,6 +589,26 @@ export class WarehouseService {
       .lean();
   }
 
+  /** Tên hồ sơ kho theo SKU sàn — phiếu nhập khớp dòng khi ảnh không in mã. */
+  async productNamesBySku(
+    rows: { platform: string; shop_id: string; seller_sku: string }[],
+  ): Promise<Map<string, string>> {
+    const names = new Map<string, string>();
+    if (rows.length === 0) return names;
+    const shopIds = [...new Set(rows.map((row) => row.shop_id))];
+    const skus = [...new Set(rows.map((row) => row.seller_sku))];
+    const products = await this.productMasterModel
+      .find({ shop_id: { $in: shopIds }, seller_sku: { $in: skus } })
+      .select('platform shop_id seller_sku product_name')
+      .lean();
+    for (const product of products) {
+      const name = product.product_name?.trim();
+      if (!name) continue;
+      names.set(`${product.platform}|${product.shop_id}|${product.seller_sku}`, name);
+    }
+    return names;
+  }
+
   /**
    * 09/11/2026 (app mobile, BE_MOBILE_CHECKLIST mục 1) — tra 1 ô theo mã vừa
    * quét: trả ô + khu + các dòng tồn đang nằm trên ô. Màn nhập thêm / kiểm kê

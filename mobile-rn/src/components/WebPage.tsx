@@ -4,10 +4,11 @@ import { useFocusEffect } from 'expo-router';
 import { useCameraPermissions } from 'expo-camera';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
+import { ScanCamera } from '@/components/ScanCamera';
 import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { api, authStore, useAuth } from '@/features/auth/auth-store';
-import { embedUrl, parseBridgeMessage, tokenReplyScript } from '@/features/web/web-bridge';
+import { embedUrl, parseBridgeMessage, scanReplyScript, tokenReplyScript } from '@/features/web/web-bridge';
 import { openDocument } from '@/features/web/web-documents';
 import { navigateScript, useWeb, webStore } from '@/features/web/web-store';
 import { env } from '@/lib/env';
@@ -30,6 +31,8 @@ export function WebPage(): React.JSX.Element {
   const [failed, setFailed] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  // Web nhờ quét mã: tiêu đề màn quét; null = đang không quét.
+  const [scanTitle, setScanTitle] = useState<string | null>(null);
   const ready = useRef(false);
   const canGoBack = useRef(false);
 
@@ -108,8 +111,16 @@ export function WebPage(): React.JSX.Element {
         // Đã có quyền thì trả về ngay, không hiện hộp hỏi.
         await requestCamera();
         break;
+      case 'optipack:scan':
+        setScanTitle(msg.title);
+        break;
     }
   }, [requestCamera]);
+
+  const replyScan = (code: string | null): void => {
+    setScanTitle(null);
+    ref.current?.injectJavaScript(scanReplyScript(code));
+  };
 
   if (failed) {
     return (
@@ -160,6 +171,9 @@ export function WebPage(): React.JSX.Element {
         onMessage={(event) => void onMessage(event)}
         onError={({ nativeEvent }) => setFailed(`Không mở được trang (${nativeEvent.description}).`)}
       />
+      {scanTitle !== null ? (
+        <ScanCamera title={scanTitle} onClose={() => replyScan(null)} onScan={(code) => replyScan(code)} />
+      ) : null}
     </View>
   );
 }

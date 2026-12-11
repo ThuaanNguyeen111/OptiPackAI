@@ -2,7 +2,6 @@ import { cn } from '../../lib/cn'
 import { useEffect, useState } from 'react'
 import { Drawer } from '../ui/Modal'
 import { Spinner } from '../ui/Spinner'
-import { orderStatusTone } from '../../lib/stage-colors'
 import {
   Clock,
   Layers,
@@ -15,14 +14,13 @@ import { getOrderById, listOrders } from '../../api/orders.api'
 import { formatApiError } from '../../lib/api'
 import {
   displayOrderNumber,
-  ORDER_STATUS_LABELS,
   type MarketplaceOrderDetail,
   type MarketplaceOrderListItem,
-  type MarketplaceOrderStatus,
 } from '../../types/marketplace-orders'
 import { formatCurrency, formatDateTime } from '../../utils/format'
 import { MarketplaceConsolidationBadge } from '../marketplace/MarketplaceConsolidationBadge'
 import { MarketplaceOrderStatusBadge } from '../marketplace/MarketplaceOrderStatusBadge'
+import { OrderProgressStatusBadge } from './OrderProgressStatusBadge'
 import { SellerCancelPanel } from './SellerCancelPanel'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/Table'
 import { Button } from '../ui/Button'
@@ -50,10 +48,6 @@ function ChannelBadge({ platform }: { platform: string }) {
       {label}
     </span>
   )
-}
-
-function statusToneClass(status: MarketplaceOrderStatus): string {
-  return `tone-${orderStatusTone(status)}`
 }
 
 export function OrderDetailDrawer({
@@ -140,11 +134,11 @@ export function OrderDetailDrawer({
                   {order ? displayOrderNumber(order) : orderId}
                 </h2>
                 {order ? (
-                  <span
-                    className={`inline-flex rounded-md px-2 py-0.5 text-xs font-semibold ${statusToneClass(order.status)}`}
-                  >
-                    {ORDER_STATUS_LABELS[order.status][locale]}
-                  </span>
+                  <OrderProgressStatusBadge
+                    marketplaceStatus={order.status}
+                    fulfillmentStatus={order.fulfillmentStatus}
+                    locale={locale}
+                  />
                 ) : null}
               </div>
               <p className="text-xs text-ink-muted">
@@ -325,8 +319,9 @@ export function OrderDetailDrawer({
                               </div>
                             </div>
                             <div className="flex items-center gap-2">
-                              <MarketplaceOrderStatusBadge
-                                status={sibling.status}
+                              <OrderProgressStatusBadge
+                                marketplaceStatus={sibling.status}
+                                fulfillmentStatus={sibling.fulfillmentStatus ?? order.fulfillmentStatus}
                                 locale={locale}
                               />
                               <span className="font-mono text-xs text-ink-muted">

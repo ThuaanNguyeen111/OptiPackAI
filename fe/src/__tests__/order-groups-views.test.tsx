@@ -97,14 +97,14 @@ const calls = () => list.mock.calls.map(([params]) => params)
 const openTab = (name: string) => fireEvent.mouseDown(screen.getByRole('tab', { name }), { button: 0 })
 
 describe('Trang Nhóm đơn gộp: tab trạng thái và bộ lọc', () => {
-  it('mặc định xem tất cả: đủ 13 tab, đặt được Hỏa tốc', async () => {
+  it('mặc định xem tất cả: đủ 13 tab, lọc được Hỏa tốc', async () => {
     show()
     await waitFor(() => expect(rowCount()).toBe(3))
     expect(screen.getByRole('heading', { name: 'Nhóm đơn' })).toBeTruthy()
     expect(screen.getAllByRole('tab')).toHaveLength(13)
     expect(screen.getByRole('tab', { name: 'Tất cả' }).getAttribute('aria-selected')).toBe('true')
     expect(screen.getByRole('columnheader', { name: 'Ưu tiên' })).toBeTruthy()
-    expect(await screen.findByRole('button', { name: /Đặt Hỏa tốc/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Hỏa tốc' })).toBeTruthy()
     expect(list).toHaveBeenCalledWith({})
   })
 

@@ -369,10 +369,13 @@ interface SkuBinAssignmentResponse {
   binCode?: string;
   /** 06/12/2026 — mức tối thiểu ở ô lấy hàng (null = không theo dõi bổ sung). */
   minQuantity: number | null;
+  /** Tên trên hồ sơ sản phẩm — phiếu nhập khớp khi ảnh không in mã SKU. */
+  productName?: string | null;
 }
 function toAssignmentResponse(
   doc: SkuBinAssignmentDocument,
   binCode?: string,
+  productName?: string | null,
 ): SkuBinAssignmentResponse {
   return {
     id: doc._id.toString(),
@@ -385,6 +388,7 @@ function toAssignmentResponse(
     masterSku: doc.master_sku ?? null, // K4b
     ...(binCode ? { binCode } : {}),
     minQuantity: doc.min_quantity ?? null, // 06/12/2026
+    ...(productName ? { productName } : {}),
   };
 }
 
@@ -559,8 +563,13 @@ export class WarehouseController {
     const binCodes = await this.warehouseService.binCodesByIds(
       docs.map((d) => d.bin_location_id),
     );
+    const names = await this.warehouseService.productNamesBySku(docs);
     return docs.map((d) =>
-      toAssignmentResponse(d, binCodes.get(d.bin_location_id.toString())),
+      toAssignmentResponse(
+        d,
+        binCodes.get(d.bin_location_id.toString()),
+        names.get(`${d.platform}|${d.shop_id}|${d.seller_sku}`),
+      ),
     );
   }
 

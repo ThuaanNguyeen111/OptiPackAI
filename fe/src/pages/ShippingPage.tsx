@@ -1,11 +1,9 @@
 import { StatusBadge } from '../components/ui/StatusBadge'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   Truck,
   CheckCircle2,
-  Printer,
-  Download,
   MapPin,
   Check,
   RefreshCw,
@@ -16,7 +14,6 @@ import {
   Zap,
   Pencil,
   XCircle,
-  ChevronDown,
 } from 'lucide-react'
 import { MarketplaceLabelButtons } from '../components/marketplace/MarketplaceFulfillmentBlock'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
@@ -57,6 +54,7 @@ import {
   type ShippingCarrier,
   type ShippingServiceQuote,
 } from '../api/shipping.api'
+import { isEmbedMode } from '../lib/embed-session'
 import { formatApiError, getApiErrorCode } from '../lib/api'
 import {
   canScheduleShipmentPickup,
@@ -86,15 +84,6 @@ import { ProofPhotoPicker } from '../components/proof/ProofPhotoPicker'
 import { Alert } from '../components/ui/Alert'
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs'
 import { Button } from '../components/ui/Button'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuShortcut,
-  DropdownMenuTrigger,
-} from '../components/ui/DropdownMenu'
 import { Checkbox } from '../components/ui/Choice'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { Input, Textarea } from '../components/ui/Input'
@@ -393,12 +382,6 @@ export function ShippingPage() {
   const { session } = useAuth()
   const vi = locale === 'vi'
   const isAdmin = session?.role === UserRole.ADMIN
-  // Khớp @Roles của GET /documents/packing-slip — Điều phối không có quyền.
-  const canPrintPackingSlip =
-    session?.role === UserRole.ADMIN ||
-    session?.role === UserRole.STORE_OWNER ||
-    session?.role === UserRole.WAREHOUSE_STAFF ||
-    session?.role === UserRole.PACKAGING_STAFF
   const [searchParams, setSearchParams] = useSearchParams()
 
   const [tab, setTab] = useState<QueueTab>('packed')
@@ -686,7 +669,8 @@ export function ShippingPage() {
     const timer = window.setTimeout(() => {
       const override = locationOverrideRef.current
       const location = {
-        ...(override.street ? { street: override.street } : {}),
+        // '' = Điều phối cố ý xoá số nhà (GHN báo "Địa chỉ nhận không hợp lệ" khi số nhà lệch phường) — phải gửi lên.
+        ...(override.street !== undefined ? { street: override.street.trim() } : {}),
         ...(override.ward_name ? { ward_name: override.ward_name } : {}),
         ...(override.province_name ? { province_name: override.province_name } : {}),
         ...(override.phone ? { phone: override.phone } : {}),
@@ -816,42 +800,11 @@ export function ShippingPage() {
     setScanInput('')
   }
 
-  const handleExportManifest = () => {
-    const lines = [
-      ['kind', 'shipment_code', 'order_group_id', 'status', 'attempts'].join(','),
-      ...visibleRows.map((row) => {
-        if (row.kind === 'packed') {
-          return ['packed', '', row.group.id, row.group.fulfillmentStatus, ''].join(',')
-        }
-        return [
-          'shipment',
-          row.shipment.shipmentCode,
-          row.shipment.orderGroupId,
-          row.shipment.status,
-          `${String(row.shipment.attemptCount)}/${String(row.shipment.maxAttempts)}`,
-        ].join(',')
-      }),
-    ]
-    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `shipping-queue-${tab}.csv`
-    a.click()
-    URL.revokeObjectURL(url)
-    showToast(vi ? 'Đã tải CSV hàng đợi hiện tại.' : 'Downloaded current queue as CSV.')
-  }
-
   /** AOFP-518 — Điều phối in nhãn vận đơn (mỗi kiện một nhãn) ngay sau khi tạo vận đơn. */
-  const printLabel = (groupId: string) => {
-    void openShippingDocument(`/documents/shipping-label/${encodeURIComponent(groupId)}`).catch((err: unknown) =>
-      showToast(formatApiError(err)),
-    )
+  const openDocument = (path: string) => {
+    void openShippingDocument(path).catch((err: unknown) => showToast(formatApiError(err)))
   }
-
-  const handlePrintHandover = () => {
-    window.print()
-  }
+  const printLabel = (groupId: string) => openDocument(`/documents/shipping-label/${encodeURIComponent(groupId)}`)
 
   const primaryAction = useMemo((): ModalMode => {
     if (!selected) return null
@@ -914,12 +867,7 @@ export function ShippingPage() {
             ? {
                 carrierCode: chosen.code,
                 serviceCode,
-                toLocation: {
-                  ...(addrStreet.trim() ? { street: addrStreet.trim() } : {}),
-                  ...(addrWard.trim() ? { ward_name: addrWard.trim() } : {}),
-                  ...(addrProvince.trim() ? { province_name: addrProvince.trim() } : {}),
-                  ...(addrPhone.trim() ? { phone: addrPhone.trim() } : {}),
-                },
+                toLocation: locationBody(),
               }
             : {}),
         })
@@ -1023,14 +971,6 @@ export function ShippingPage() {
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'e') {
-        e.preventDefault()
-        handleExportManifest()
-      }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') {
-        e.preventDefault()
-        handlePrintHandover()
-      }
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && primaryAction) {
         e.preventDefault()
         setModalMode(primaryAction)
@@ -1040,6 +980,16 @@ export function ShippingPage() {
     return () => window.removeEventListener('keydown', handleKeyDown)
     // Gắn lại sau mỗi lần render để phím tắt luôn gọi hàm mới nhất.
   })
+
+  // Hãng (webhook) hoặc shipper trên điện thoại đổi trạng thái: tab này tự thấy, không phải bấm làm mới.
+  // shortcut: hỏi lại mỗi 10 s; nhiều Điều phối mở cùng lúc thì chuyển sang đẩy (SSE).
+  useEffect(() => {
+    if (modalMode || actionBusy) return
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void loadData()
+    }, 10_000)
+    return () => window.clearInterval(timer)
+  }, [loadData, modalMode, actionBusy])
 
   const attemptText =
     selected?.kind === 'shipment'
@@ -1187,7 +1137,7 @@ export function ShippingPage() {
   )
 
   const locationBody = () => ({
-    ...(addrStreet.trim() ? { street: addrStreet.trim() } : {}),
+    ...(addrEditedRef.current || addrStreet.trim() ? { street: addrStreet.trim() } : {}),
     ...(addrWard.trim() ? { ward_name: addrWard.trim() } : {}),
     ...(addrProvince.trim() ? { province_name: addrProvince.trim() } : {}),
     ...(addrPhone.trim() ? { phone: addrPhone.trim() } : {}),
@@ -1226,7 +1176,7 @@ export function ShippingPage() {
       await reload()
       showToast(
         vi
-          ? `Đã tạo chuyến ${result.tripCode || ''}. Chọn từng vận đơn rồi bấm In vận đơn để in nhãn.`
+          ? `Đã tạo chuyến ${result.tripCode || ''}.`
           : `Created trip ${result.tripCode || ''}.`,
       )
     } catch (err: unknown) {
@@ -1508,7 +1458,7 @@ export function ShippingPage() {
                     </p>
                     {selectedGroup?.orders.map((order) => (
                       <div key={order.id} className="space-y-1">
-                        <p className="font-mono text-xs">{order.platformOrderId}</p>
+                        <p className="text-xs">{order.recipientName || '—'}</p>
                         <MarketplaceLabelButtons orderId={order.id} vi={vi} compact />
                       </div>
                     ))}
@@ -1546,8 +1496,8 @@ export function ShippingPage() {
                     ) : null}
                     <p className="text-xs text-ink-muted">
                       {vi
-                        ? 'Bấm Bắt đầu giao: hệ thống tự gọi Ahamove và báo về website. Không chọn hãng, không gộp chuyến.'
-                        : 'Press Start delivery: the system books Ahamove and updates the website. No carrier choice, no shared trip.'}
+                        ? 'Bấm Tạo vận đơn & in nhãn: hệ thống tự gọi Ahamove và báo về website. Không chọn hãng, không gộp chuyến.'
+                        : 'Press Create shipment & print label: the system books Ahamove and updates the website. No carrier choice, no shared trip.'}
                     </p>
                   </section>
                 ) : (
@@ -2141,8 +2091,8 @@ export function ShippingPage() {
                       <p className="text-ink-subtle">
                         {selected?.kind === 'packed'
                           ? vi
-                            ? 'Chưa có vận đơn — bấm bắt đầu giao.'
-                            : 'No shipment yet — start delivery.'
+                            ? 'Chưa có vận đơn — bấm Tạo vận đơn & in nhãn.'
+                            : 'No shipment yet — create the shipment.'
                           : vi
                             ? 'Chưa có sự kiện.'
                             : 'No events yet.'}
@@ -2246,22 +2196,14 @@ export function ShippingPage() {
                         const groupOrder = selectedGroup?.orders.find(
                           (order) => order.id === (parcel.orderId || planParcel?.orderId),
                         )
-                        const platformOrderId =
-                          groupOrder?.platformOrderId || planParcel?.platformOrderId
                         const recipientName =
                           parcel.recipientName ||
                           planParcel?.recipientName ||
                           groupOrder?.recipientName
                         const carrierCode =
                           parcel.carrierOrderCode ?? (vi ? 'chưa có mã' : 'no code')
-                        const orderLabel = platformOrderId
-                          ? vi
-                            ? `Đơn ${platformOrderId}`
-                            : `Order ${platformOrderId}`
-                          : null
                         const line = [
                           vi ? `Kiện ${String(parcel.parcelNo)}` : `Parcel ${String(parcel.parcelNo)}`,
-                          orderLabel,
                           recipientName,
                           vi ? `mã hãng ${carrierCode}` : `carrier ${carrierCode}`,
                         ]
@@ -2315,12 +2257,24 @@ export function ShippingPage() {
                         <div className="space-y-2 rounded-lg border border-dashed border-line bg-surface-alt p-3">
                           <div>
                             <p className="text-xs font-semibold text-ink">
-                              {vi ? 'Mô phỏng hãng báo trạng thái' : 'Simulate a carrier update'}
+                              {vi ? 'Giả lập cập nhật từ hãng' : 'Simulate a carrier update'}
                             </p>
                             <p className="text-xs text-ink-muted">
                               {vi
-                                ? 'Chỉ đổi trạng thái trong OptiPack như thể hãng vừa báo, không gửi gì cho hãng.'
-                                : 'Only changes the status in OptiPack as if the carrier had reported it. Nothing is sent to the carrier.'}
+                                ? 'Chọn trạng thái hãng báo về. Chỉ cập nhật trong OptiPack, hãng không nhận được gì.'
+                                : 'Pick the status the carrier reports. Only OptiPack is updated; nothing reaches the carrier.'}
+                            </p>
+                            <p className="mt-1 text-xs text-ink-muted">
+                              {vi ? 'Muốn quét nhãn như shipper thật? Mở ' : 'Want to scan labels like a courier? Open '}
+                              {/* Trong app: mở ngay trong WebView (tab mới sẽ bật ra trình duyệt ngoài, mất phiên app). */}
+                              <Link
+                                to="/shipper"
+                                {...(isEmbedMode() ? {} : { target: '_blank', rel: 'noreferrer' })}
+                                className="font-medium text-primary underline"
+                              >
+                                {vi ? 'trang Shipper giả lập' : 'the courier simulator'}
+                              </Link>
+                              {vi ? ' trên điện thoại hoặc app OptiPack.' : ' on a phone or in the OptiPack app.'}
                             </p>
                           </div>
                           <div className="flex items-center gap-2">
@@ -2386,64 +2340,6 @@ export function ShippingPage() {
         {/* Điện thoại: nút phụ một hàng vuốt ngang, nút chính cả bề ngang bên dưới (không chồng 4 hàng che nội dung). */}
         <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-4 max-sm:flex-col max-sm:items-stretch max-sm:gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:[scrollbar-width:none]">
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="secondary" size="sm" className="shrink-0">
-                  <Printer />
-                  {vi ? 'Tài liệu' : 'Documents'}
-                  <ChevronDown />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="min-w-56">
-                <DropdownMenuItem onSelect={() => handleExportManifest()}>
-                  <Download />
-                  {vi ? 'Xuất biên bản (CSV)' : 'Export queue (CSV)'}
-                  <DropdownMenuShortcut>Ctrl+E</DropdownMenuShortcut>
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => handlePrintHandover()}>
-                  <Printer />
-                  {vi ? 'In phiếu bàn giao' : 'Print handover slip'}
-                  <DropdownMenuShortcut>Ctrl+P</DropdownMenuShortcut>
-                </DropdownMenuItem>
-                {canPrintPackingSlip ? (
-                  <DropdownMenuItem
-                    disabled={!documentGroupId || actionBusy}
-                    onSelect={() => {
-                      if (!documentGroupId) return
-                      void openShippingDocument(
-                        `/documents/packing-slip/${encodeURIComponent(documentGroupId)}`,
-                      ).catch((err: unknown) => showToast(formatApiError(err)))
-                    }}
-                  >
-                    <Printer />
-                    {vi ? 'Phiếu đóng gói' : 'Packing slip'}
-                  </DropdownMenuItem>
-                ) : null}
-                {selected?.kind === 'shipment' && selected.shipment.tripCode ? (
-                  <DropdownMenuItem
-                    disabled={actionBusy}
-                    onSelect={() => {
-                      const trip = selected.kind === 'shipment' ? selected.shipment.tripCode : null
-                      if (!trip) return
-                      void openShippingDocument(`/documents/manifest/${encodeURIComponent(trip)}`).catch(
-                        (err: unknown) => showToast(formatApiError(err)),
-                      )
-                    }}
-                  >
-                    <Printer />
-                    {vi ? 'Bảng kê chuyến' : 'Trip manifest'}
-                  </DropdownMenuItem>
-                ) : null}
-                {tab === 'packed' ? (
-                  <>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuLabel className="text-xs font-normal text-ink-muted">
-                      {vi ? 'Nhãn vận đơn in được sau khi tạo vận đơn.' : 'Shipping labels print once the shipment exists.'}
-                    </DropdownMenuLabel>
-                  </>
-                ) : null}
-              </DropdownMenuContent>
-            </DropdownMenu>
             {packedGroupId && !expressCarrier && chosenCarrier && serviceCode ? (
               <Button
                 disabled={actionBusy}
@@ -2453,18 +2349,6 @@ export function ShippingPage() {
                 className="shrink-0"
               >
                 {vi ? 'So chi phí thùng' : 'Compare box cost'}
-              </Button>
-            ) : null}
-            {selected?.kind === 'shipment' && selected.shipment.status !== 'cancelled' ? (
-              <Button
-                disabled={actionBusy}
-                onClick={() => printLabel(selected.shipment.orderGroupId)}
-                variant="secondary"
-                size="sm"
-                className="shrink-0"
-                icon={<Printer />}
-              >
-                {vi ? 'In vận đơn' : 'Print label'}
               </Button>
             ) : null}
             {documentGroupId ? (
@@ -2550,8 +2434,8 @@ export function ShippingPage() {
             >
               {primaryAction === 'start'
                 ? vi
-                  ? 'Bắt đầu giao'
-                  : 'Start delivery'
+                  ? 'Tạo vận đơn & in nhãn'
+                  : 'Create shipment & print label'
                 : primaryAction === 'deliver'
                   ? vi
                     ? 'Giao thành công'
@@ -2619,8 +2503,8 @@ export function ShippingPage() {
         title={
           modalMode === 'start'
                     ? vi
-                      ? 'Xác nhận bắt đầu giao'
-                      : 'Confirm start delivery'
+                      ? 'Xác nhận tạo vận đơn'
+                      : 'Confirm shipment'
                     : modalMode === 'deliver'
                       ? vi
                         ? 'Xác nhận đã giao'
@@ -2658,7 +2542,7 @@ export function ShippingPage() {
                   : 'Express order: delivered via Ahamove, booked automatically. No carrier choice.'
                 : chosenCarrier
                 ? vi
-                  ? `Tạo vận đơn qua ${chosenCarrier.name}${chosenQuote ? ` · ${formatCurrency(chosenQuote.totalCostVnd)}` : ''}.`
+                  ? `Tạo vận đơn qua ${chosenCarrier.name}${chosenQuote ? ` · ${formatCurrency(chosenQuote.totalCostVnd)}` : ''}. Tạo xong nhãn mở ra để in và dán lên từng kiện, rồi chờ hãng tới lấy.`
                   : `Create a shipment with ${chosenCarrier.name}.`
                 : vi
                   ? 'Chọn hãng vận chuyển trước khi tạo vận đơn.'

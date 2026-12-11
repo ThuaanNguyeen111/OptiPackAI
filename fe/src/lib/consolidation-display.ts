@@ -109,16 +109,14 @@ export function consolidationBadgeLabel(
   orderCount: number,
   locale: 'vi' | 'en' = 'vi',
   compact = false,
-  platformCount?: number,
 ): { label: string; tone: 'primary' | 'default' | 'warning' } {
   // Đơn của các website (AURELLE, Chợ Phiên) cùng người nhận được BE gộp chung nhóm.
   if (multiPlatform) {
-    const platforms = platformCount ?? orderCount
     return {
       label: compact
         ? locale === 'vi'
-          ? `Gộp ${platforms} sàn`
-          : `${platforms} platforms`
+          ? 'Gộp đa sàn'
+          : 'Multi-platform'
         : locale === 'vi'
           ? `Gộp đa sàn (${orderCount} đơn)`
           : `Multi-platform (${orderCount})`,

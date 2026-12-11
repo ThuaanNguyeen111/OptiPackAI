@@ -434,7 +434,8 @@ jobs:
             ENV_FILE=/root/optipackai/be.env bash scripts/k8s-create-secret.sh
             kubectl apply -k k8s/overlays/ghcr
             for x in redis packer be fe storefront aurelle chophien chophien-mock; do
-              kubectl -n optipackai rollout status deploy/$x --timeout=300s
+              # 600s: pod fe có lúc tải image >5 phút (mạng server→ghcr chậm, AOFP-549).
+              kubectl -n optipackai rollout status deploy/$x --timeout=600s
             done
             # Mỗi deploy kéo về 1 bộ image sha-<commit> mới; k3s chỉ tự dọn khi đĩa đầy 85%
             # nên trước đây tích ~75 bản/app (~6 GB). Giữ bản đang chạy + 3 bản trước cho

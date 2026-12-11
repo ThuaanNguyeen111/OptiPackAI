@@ -82,6 +82,8 @@ const ADMIN_MENU: MenuGroup[] = [
       { label: 'Kho (quét mã)', route: '/stock', feature: null },
       { label: 'Đóng gói', path: '/app/packing', feature: null },
       { label: 'Vận chuyển', path: '/app/shipping', feature: null },
+      // Chỉ có ở app: điện thoại đóng vai shipper hãng quét nhãn (web /shipper, BE bật mô phỏng mới đổi được).
+      { label: 'Shipper giả lập', path: '/shipper', feature: null },
       { label: 'Tình trạng kho', path: '/app/inventory', feature: null },
       { label: 'Vật liệu đóng gói', path: '/app/admin/packaging-materials', feature: null },
     ],
@@ -127,6 +129,7 @@ const STAFF_MENU: MenuGroup[] = [
       { label: 'Hàng hoàn về kho', path: '/app/warehouse?tab=returns', feature: 'picking' },
       { label: 'Đóng gói', path: '/app/packing', feature: 'packing' },
       { label: 'Vận chuyển', path: '/app/shipping', feature: 'shipping' },
+      { label: 'Shipper giả lập', path: '/shipper', feature: 'shipping' },
       { label: 'Tình trạng kho', path: '/app/inventory', feature: 'inventory' },
       { label: 'Vật liệu đóng gói', path: '/app/packaging-materials', feature: 'packaging_materials' },
     ],

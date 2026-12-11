@@ -475,7 +475,7 @@ API (quyền **Warehouse Staff**, Admin): `GET /warehouse/:warehouseId/picking-l
 1. Ở thẻ/nhóm trên màn lấy hàng: `linkedGroupCount > 0` → nút **"Lấy chung N nhóm cùng người nhận"**.
 2. Bấm → gọi `/linked`, chỉ giữ nhóm đang chờ lấy / đang lấy (`awaiting_packaging`, `picking`) **cùng kho** (`warehouseId` trùng hoặc null) → gọi picking list gộp với các id đó (cả nhóm hiện tại).
 3. Hiện danh sách theo thứ tự đi kệ; mỗi dòng có nhãn nhóm (đuôi mã nhóm + sàn + màu nhóm). Kết hợp được với khay ở 3.1 (khay = đơn, nhãn = `nhóm·khay`).
-4. Quét/`pick-item` gửi đúng `POST /order-groups/{line.order_group_id}/fulfillment/pick-item`. Báo thiếu: `report-missing` của **đúng nhóm** với `expected_version` của nhóm đó. Hoàn tất: gọi `POST /order-groups/:id/fulfillment/pick` **từng nhóm** (nhóm nào đủ thì xong nhóm đó; 409 `ORD_GROUP_PICK_INCOMPLETE` của 1 nhóm không chặn nhóm khác).
+4. Quét/`pick-item` gửi đúng `POST /order-groups/{line.order_group_id}/fulfillment/pick-item`. 🔄 **11/12 web không còn nút Báo thiếu hàng** (chỉ còn Báo hàng hỏng); API `report-missing` vẫn có (mobile / nhóm đã dừng). Hoàn tất: gọi `POST /order-groups/:id/fulfillment/pick` **từng nhóm** (nhóm nào đủ thì xong nhóm đó; 409 `ORD_GROUP_PICK_INCOMPLETE` của 1 nhóm không chặn nhóm khác).
 5. In PDF dùng chung: `GET /documents/picking-list/:warehouseId/:groupId` vẫn theo từng nhóm — in lần lượt hoặc ẩn nút in ở chế độ lấy chung.
 6. Lỗi `ORD_GROUP_WRONG_WAREHOUSE` của 1 nhóm → bỏ nhóm đó khỏi lượt lấy chung, báo "Nhóm … đang lấy ở kho khác".
 

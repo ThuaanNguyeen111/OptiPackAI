@@ -33,6 +33,9 @@ type LoginErrors = {
 
 type MfaMode = 'totp' | 'backup'
 
+/** AOFP-546 — APK đăng ở GitHub Release, tên file cố định nên link `latest` luôn là bản mới nhất. */
+const ANDROID_APK_URL = 'https://github.com/ThuaanNguyeen111/OptiPackAI/releases/latest/download/optipack.apk'
+
 type Owl = { mood: LoginOwlMood; message: string }
 
 const OWL_GREET: Owl = {
@@ -477,10 +480,16 @@ export function LoginPage() {
       </form>
 
       {!mfaStep ? (
-        <p className="login-foot">
-          Bạn chưa có tài khoản?
-          <Link to="/register">Đăng ký</Link>
-        </p>
+        <>
+          <p className="login-foot">
+            Bạn chưa có tài khoản?
+            <Link to="/register">Đăng ký</Link>
+          </p>
+          <p className="login-foot">
+            Dùng điện thoại Android?
+            <a href={ANDROID_APK_URL}>Tải app OptiPack</a>
+          </p>
+        </>
       ) : null}
     </LoginScene>
   )

@@ -16,15 +16,15 @@ const parcel = (kind: string, code: string, name: string) =>
     ],
   }) as unknown as PackingPlanParcel
 
-it('mỗi khối món ghi sàn, mã đơn và người nhận', () => {
+it('mỗi khối món ghi sàn và người nhận, không in mã đơn sàn', () => {
   const orders = [
     { orderId: 'o1', platformOrderId: '111', recipientName: 'An' },
     { orderId: 'o2', platformOrderId: '222', recipientName: 'An' },
   ] as unknown as PackingPlan['orders']
   const blocks = groupParcelItems(parcel('mailer', 'M', 'Túi'), orders, (id) => (id === 'o1' ? 'lazada' : 'aurelle'))
   expect(blocks.map((b) => [b.heading, b.items[0].sku])).toEqual([
-    ['Lazada · 111 · An', 'AO'],
-    ['AURELLE · 222 · An', 'QUAN'],
+    ['Lazada · An', 'AO'],
+    ['AURELLE · An', 'QUAN'],
   ])
 })
 

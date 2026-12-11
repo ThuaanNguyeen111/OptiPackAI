@@ -337,6 +337,19 @@ export class ShipmentsService {
     return shipment;
   }
 
+  /** Trang shipper giả lập: tra vận đơn theo mã hãng in trên nhãn kiện (mã vạch / QR). */
+  async findByCarrierOrderCode(code: string): Promise<ShipmentDocument> {
+    const value = code.trim();
+    // Gõ tay hay viết thường: thử cả bản in hoa (mã GHN in hoa).
+    const shipment = value
+      ? await this.shipmentModel.findOne({ 'carrier_parcels.carrier_order_code': { $in: [value, value.toUpperCase()] } })
+      : null;
+    if (!shipment) {
+      throw new AppException(SHIPMENT_ERROR_CODES.NOT_FOUND, `Không có kiện nào mang mã hãng "${code}".`, HttpStatus.NOT_FOUND, { code });
+    }
+    return shipment;
+  }
+
   async listShipments(params: {
     status?: ShipmentStatus;
     orderGroupId?: string;
@@ -1431,6 +1444,8 @@ export class ShipmentsService {
     actor: ShipmentActor,
     reasonCode?: string,
     reason?: string,
+    /** Chỉ kiện mang mã hãng này (shipper quét nhãn 1 kiện); bỏ trống = mọi kiện của vận đơn. */
+    orderCode?: string,
   ): Promise<ShipmentDocument> {
     if (this.configService?.get<boolean>('carrier.manualStatusEnabled') !== true) {
       throw new AppException(
@@ -1449,9 +1464,19 @@ export class ShipmentsService {
     }
     const shipment = await this.getShipment(shipmentId);
     this.assertCarrierShipment(shipment);
-    const booked = (shipment.carrier_parcels ?? []).filter((p) => p.carrier_order_code && p.carrier_status !== 'cancel');
+    const booked = (shipment.carrier_parcels ?? []).filter(
+      (p) =>
+        p.carrier_order_code &&
+        p.carrier_status !== 'cancel' &&
+        (!orderCode || p.carrier_order_code.toUpperCase() === orderCode.trim().toUpperCase()),
+    );
     if (booked.length === 0) {
-      throw new AppException(SHIPMENT_ERROR_CODES.CARRIER_NOT_BOOKED, 'Chưa kiện nào có mã vận đơn ở hãng để mô phỏng.', HttpStatus.CONFLICT, { shipmentId });
+      throw new AppException(
+        SHIPMENT_ERROR_CODES.CARRIER_NOT_BOOKED,
+        orderCode ? `Vận đơn này không có kiện mã "${orderCode}" (hoặc kiện đã huỷ).` : 'Chưa kiện nào có mã vận đơn ở hãng để mô phỏng.',
+        HttpStatus.CONFLICT,
+        { shipmentId, orderCode },
+      );
     }
     const base = Date.now();
     for (const [i, p] of booked.entries()) {

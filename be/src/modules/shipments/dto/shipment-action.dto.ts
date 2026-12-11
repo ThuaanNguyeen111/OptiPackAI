@@ -62,6 +62,10 @@ export class SimulateCarrierStatusDto {
   @ApiPropertyOptional({ example: 'Khách không nghe máy' })
   @IsOptional() @IsString() @MaxLength(300)
   reason?: string;
+
+  @ApiPropertyOptional({ example: 'L88K7P', description: 'Chỉ mô phỏng kiện mang mã hãng này (trang shipper quét nhãn). Bỏ trống = mọi kiện.' })
+  @IsOptional() @IsString() @MaxLength(60)
+  order_code?: string;
 }
 
 export class SchedulePickupDto {

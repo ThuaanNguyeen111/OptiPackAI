@@ -18,6 +18,11 @@ describe('thông báo kho mới', () => {
     expect(resolveNotificationPath(notif('stock_count_increased', 'a1'), UserRole.STORE_OWNER)).toBe('/app/inventory?view=lots')
   })
 
+  it('sự cố: Admin mở trang Sự cố đúng nhóm, kho vẫn vào lấy hàng', () => {
+    expect(resolveNotificationPath(notif('packing_issue', 'g1'), UserRole.ADMIN)).toBe('/app/admin/incidents?group=g1')
+    expect(resolveNotificationPath(notif('packing_issue', 'g1'), UserRole.WAREHOUSE_STAFF)).toBe('/app/warehouse?groupId=g1')
+  })
+
   it('vượt sức chứa do kiểm kê mở đúng ô', () => {
     const fromCount = { ...notif('bin_over_capacity', 'a1'), relatedEntityType: 'sku_bin_assignment' }
     expect(resolveNotificationPath(fromCount, UserRole.ADMIN)).toBe('/app/inventory?assignment=a1')

@@ -81,6 +81,8 @@ export type MarketplaceOrderListItem = {
   currency: string
   itemCount: number
   createdAt: string
+  /** Bước xử lý nội bộ của nhóm — cùng trục với Tiến trình xử lý. */
+  fulfillmentStatus?: string | null
 }
 
 export type MarketplaceOrderItem = {

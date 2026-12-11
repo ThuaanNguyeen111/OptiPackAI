@@ -31,7 +31,7 @@ import {
   MM,
   type SceneMode,
 } from '../../utils/packing-layout'
-import { sharedOrderCodes } from '../../lib/parcel-order-display'
+import { sharedOrderCount } from '../../lib/parcel-order-display'
 import { closeNote, fillNote, packOptionsFor } from '../../utils/packing-materials'
 import { formatDimsMmAsCm } from '../../utils/units'
 import { categoryLabel } from './product-models'
@@ -133,13 +133,12 @@ function ParcelGuidePlayer({
   )
   const orderIds = parcel.orderIds
   const shared = (orderIds?.length ?? 0) >= 2
-  const orderCodes = sharedOrderCodes(parcel)
+  const orderCount = sharedOrderCount(parcel)
   // AOFP-474 — mọi kiện có bước đặt phiếu: mỗi đơn 1 tờ (dữ liệu cũ không có orderIds → 1 tờ).
   const slipColors = useMemo(
     () => Array.from({ length: Math.max(orderIds?.length ?? 0, 1) }, (_, i) => orderColor(i)),
     [orderIds],
   )
-  const slipCodes = (parcel.platformOrderIds ?? [parcel.platformOrderId ?? null]).flatMap((c) => (c ? [c] : []))
   const tintOf = useMemo(() => {
     if (!shared) return undefined
     return (p: PackingPlacement): string | undefined => {
@@ -186,9 +185,8 @@ function ParcelGuidePlayer({
   const focus = useMemo<CameraFocus>(() => sceneCorners(outer, inner, mailer), [outer, inner, mailer])
   const reach = Math.max(...focus.flat().map(Math.abs)) * 2
   const placementOrder = placement && shared ? tintOf?.(placement) : undefined
-  const placementOrderCode = placement
-    ? orderCodes[orderIds?.indexOf(placement.orderId ?? parcel.orderId ?? '') ?? -1]
-    : undefined
+  const placementOrderAt =
+    placement && shared ? (orderIds?.indexOf(placement.orderId ?? parcel.orderId ?? '') ?? -1) : -1
 
   const go = (delta: number): void => {
     setPlaying(false)
@@ -282,7 +280,6 @@ function ParcelGuidePlayer({
             ) : current?.kind === 'slip' ? (
               <p className="mt-1 text-sm text-ink">
                 {vi ? 'Đặt phiếu đơn hàng (mỗi đơn 1 tờ) lên trên chồng hàng' : 'Place each order\'s slip on top of the stack'}
-                {slipCodes.length > 0 ? `: ${slipCodes.join(', ')}` : ''}
               </p>
             ) : current && (current.kind === 'bagIn' || current.kind === 'seal' || current.kind === 'label') ? (
               <p className="mt-1 text-sm text-ink">{actionNote(current.kind, vi)}</p>
@@ -294,10 +291,10 @@ function ParcelGuidePlayer({
                   {categoryLabel(profile?.productCategory, vi)}
                   {placement.folded ? ((placement.foldCount ?? 1) > 1 ? (vi ? ' · gập tư' : ' · folded in quarters') : vi ? ' · gập đôi' : ' · folded in half') : ''}
                   {profile?.zipBagCode ? ` · ${vi ? 'túi' : 'bag'} ${profile.zipBagCode}` : ''}
-                  {placementOrderCode ? (
+                  {placementOrderAt >= 0 ? (
                     <span className="font-semibold" style={{ color: placementOrder }}>
                       {' · '}
-                      {vi ? 'đơn' : 'order'} {placementOrderCode}
+                      {vi ? 'đơn' : 'order'} {placementOrderAt + 1}
                     </span>
                   ) : null}
                 </p>
@@ -322,12 +319,12 @@ function ParcelGuidePlayer({
                 ) : null}
               </>
             ) : null}
-            {shared && orderCodes.length > 0 ? (
+            {shared && orderCount > 0 ? (
               <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-ink-muted">
-                {orderCodes.map((code, i) => (
-                  <span key={code} className="inline-flex items-center gap-1 font-mono">
+                {Array.from({ length: orderCount }, (_, i) => (
+                  <span key={i} className="inline-flex items-center gap-1">
                     <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: orderColor(i) }} />
-                    {code}
+                    {vi ? 'Đơn' : 'Order'} {i + 1}
                   </span>
                 ))}
               </p>

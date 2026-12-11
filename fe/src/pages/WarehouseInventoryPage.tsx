@@ -1219,7 +1219,22 @@ function ReceiptCatalog({
     }
   }, [warehouseId, initialReceiptId])
 
-  const paging = usePagedTable(rows ?? EMPTY_RECEIPTS)
+  const [search, setSearch] = useState('')
+  const shownRows = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    if (!rows || !q) return rows
+    return rows.filter((receipt) =>
+      [
+        receipt.receiptCode,
+        receipt.supplierDocumentNo ?? '',
+        receipt.supplier ?? '',
+        receipt.lotCode,
+        ...receipt.lines.flatMap((line) => [line.sellerSku, line.masterSku ?? '']),
+      ].some((value) => value.toLowerCase().includes(q)),
+    )
+  }, [rows, search])
+
+  const paging = usePagedTable(shownRows ?? EMPTY_RECEIPTS)
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
@@ -1231,6 +1246,14 @@ function ReceiptCatalog({
           </Alert>
         ) : null}
         <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-4 py-2">
+          <Input
+            aria-label={vi ? 'Tìm phiếu nhập' : 'Search receipts'}
+            prefix={<Search />}
+            wrapperClassName="w-full sm:w-64"
+            value={search}
+            placeholder={vi ? 'Tìm mã phiếu, nhà cung cấp, SKU…' : 'Search receipt, supplier, SKU…'}
+            onChange={(e) => setSearch(e.target.value)}
+          />
           <Checkbox
             label={vi ? 'Cần xem lại' : 'Needs review'}
             checked={onlyFlagged}
@@ -1260,9 +1283,9 @@ function ReceiptCatalog({
             <Spinner label="" />
             {vi ? 'Đang tải phiếu nhập…' : 'Loading receipts…'}
           </div>
-        ) : rows.length === 0 ? (
+        ) : !shownRows || shownRows.length === 0 ? (
           <p className="py-6 text-center text-xs text-ink-muted">
-            {onlyFlagged || onlyMismatch
+            {onlyFlagged || onlyMismatch || search.trim()
               ? vi
                 ? 'Không có phiếu nào khớp bộ lọc.'
                 : 'No receipt matches the filter.'
