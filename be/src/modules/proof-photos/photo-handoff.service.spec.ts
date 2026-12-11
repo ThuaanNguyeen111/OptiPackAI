@@ -124,7 +124,7 @@ describe('Bảng cần quét cho điện thoại (AOFP-534)', () => {
     const { token } = await service.create('u1', 'Lấy NG-1', 'http://x', 'scan');
     expect(await service.info(token, PHONE_A)).toMatchObject({ board: null });
 
-    const board = { note: { text: 'Đã lấy 1 × A', tone: 'success' as const }, items: [{ title: 'A', done: 1, total: 1, active: true }] };
+    const board = { note: { text: 'Đã lấy 1 × A', tone: 'success' as const }, action: { code: 'OPTIPACK:X', label: 'Hoàn tất' }, items: [{ title: 'A', done: 1, total: 1, active: true }] };
     await service.setBoard('u1', token, board);
     expect((await service.info(token, PHONE_A)).board).toEqual(board);
 

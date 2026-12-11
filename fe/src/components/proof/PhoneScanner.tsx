@@ -17,6 +17,21 @@ interface BarcodeDetectorLike {
 }
 type BarcodeDetectorCtor = new () => BarcodeDetectorLike
 
+/**
+ * AOFP-538 — Safari / mọi trình duyệt trên iPhone chưa có BarcodeDetector: dùng bản zxing-wasm
+ * (tải lười, chỉ máy cần mới tải), file .wasm phục vụ từ chính web, không gọi CDN.
+ */
+async function createDetector(): Promise<BarcodeDetectorLike> {
+  const Native = (window as unknown as { BarcodeDetector?: BarcodeDetectorCtor }).BarcodeDetector
+  if (Native) return new Native()
+  const [{ BarcodeDetector, prepareZXingModule }, { default: wasmUrl }] = await Promise.all([
+    import('barcode-detector/ponyfill'),
+    import('zxing-wasm/reader/zxing_reader.wasm?url'),
+  ])
+  prepareZXingModule({ overrides: { locateFile: (path: string, prefix: string) => (path.endsWith('.wasm') ? wasmUrl : prefix + path) } })
+  return new BarcodeDetector({ formats: ['code_128', 'code_39', 'ean_13', 'qr_code'] })
+}
+
 /** Cùng một mã trong khoảng này coi là 1 lần quét (camera thấy mã liên tục nhiều khung hình). */
 const SAME_CODE_MS = 2000
 const DETECT_EVERY_MS = 250
@@ -66,8 +81,7 @@ export function PhoneScanner({ token, label, board = null }: { token: string; la
   })
 
   useEffect(() => {
-    const Detector = (window as unknown as { BarcodeDetector?: BarcodeDetectorCtor }).BarcodeDetector
-    if (!Detector || !navigator.mediaDevices?.getUserMedia) {
+    if (!navigator.mediaDevices?.getUserMedia) {
       setCamera('unsupported')
       return
     }
@@ -75,37 +89,48 @@ export function PhoneScanner({ token, label, board = null }: { token: string; la
     let timer = 0
     let stopped = false
     const last = { code: '', at: 0 }
-    const detector = new Detector()
-    navigator.mediaDevices
-      .getUserMedia({ video: { facingMode: 'environment' }, audio: false })
-      .then(async (media) => {
-        if (stopped) return media.getTracks().forEach((t) => t.stop())
-        stream = media
-        const video = videoRef.current
-        if (!video) return
-        video.srcObject = media
-        await video.play()
-        setCamera('on')
-        timer = window.setInterval(() => {
-          if (video.readyState < 2) return
-          detector
-            .detect(video)
-            .then((codes) => {
-              const code = codes[0]?.rawValue?.trim()
-              if (!code) return
-              const now = Date.now()
-              if (code === last.code && now - last.at < SAME_CODE_MS) {
-                last.at = now // vẫn đang chĩa vào mã cũ — chờ rời mã rồi quét lại mới tính lần 2
-                return
-              }
-              last.code = code
-              last.at = now
-              sendRef.current(code)
-            })
-            .catch(() => undefined)
-        }, DETECT_EVERY_MS)
-      })
-      .catch(() => setCamera('blocked'))
+    const start = async (): Promise<void> => {
+      let detector: BarcodeDetectorLike
+      try {
+        detector = await createDetector()
+      } catch {
+        setCamera('unsupported')
+        return
+      }
+      let media: MediaStream
+      try {
+        media = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false })
+      } catch {
+        setCamera('blocked')
+        return
+      }
+      if (stopped) return media.getTracks().forEach((t) => t.stop())
+      stream = media
+      const video = videoRef.current
+      if (!video) return
+      video.srcObject = media
+      await video.play()
+      setCamera('on')
+      timer = window.setInterval(() => {
+        if (video.readyState < 2) return
+        detector
+          .detect(video)
+          .then((codes) => {
+            const code = codes[0]?.rawValue?.trim()
+            if (!code) return
+            const now = Date.now()
+            if (code === last.code && now - last.at < SAME_CODE_MS) {
+              last.at = now // vẫn đang chĩa vào mã cũ — chờ rời mã rồi quét lại mới tính lần 2
+              return
+            }
+            last.code = code
+            last.at = now
+            sendRef.current(code)
+          })
+          .catch(() => undefined)
+      }, DETECT_EVERY_MS)
+    }
+    void start().catch(() => setCamera('blocked'))
     return () => {
       stopped = true
       window.clearInterval(timer)
@@ -137,7 +162,7 @@ export function PhoneScanner({ token, label, board = null }: { token: string; la
               ? 'Đang mở camera…'
               : camera === 'blocked'
                 ? 'Trình duyệt chặn camera. Cho phép camera cho trang này rồi tải lại, hoặc gõ mã bên dưới.'
-                : 'Trình duyệt này chưa đọc được mã vạch. Mở bằng Chrome, hoặc gõ mã bên dưới.'}
+                : 'Máy này chưa đọc được mã vạch bằng camera. Gõ mã bên dưới.'}
           </p>
         )}
       </div>
@@ -164,6 +189,12 @@ export function PhoneScanner({ token, label, board = null }: { token: string; la
         <p role="status" className={cn('rounded-md border-2 px-3 py-2.5 text-base font-semibold', NOTE_TONE[board.note.tone])}>
           {board.note.text}
         </p>
+      ) : null}
+
+      {board?.action ? (
+        <Button size="lg" className="h-14 w-full text-base" icon={<CheckCircle2 />} onClick={() => board.action && send(board.action.code)}>
+          {board.action.label}
+        </Button>
       ) : null}
 
       {board ? (
