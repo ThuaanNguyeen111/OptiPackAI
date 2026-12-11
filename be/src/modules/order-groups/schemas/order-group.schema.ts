@@ -244,10 +244,34 @@ export class OrderGroup {
       order_ids: { type: [SchemaTypes.ObjectId], default: [] },
       requested_at: { type: Date, required: true },
       deadline_at: { type: Date, required: true },
+      // 11/12/2026 — hỏa tốc: hạn 30 phút, quá hạn = TỰ HỦY (đơn thường: quá hạn = tự giao phần có sẵn).
+      express: { type: Boolean, default: false },
+      // 11/12/2026 — phần thiếu từng đơn (để "Hoàn tất lấy hàng" cho phép thiếu đúng phần khách đã đồng ý).
+      short_items: { type: [{ _id: false, order_id: String, sku: String, quantity: Number }], default: [] },
     },
     default: null,
   })
-  customer_confirmation?: { order_ids: Types.ObjectId[]; requested_at: Date; deadline_at: Date } | null;
+  customer_confirmation?: {
+    order_ids: Types.ObjectId[];
+    requested_at: Date;
+    deadline_at: Date;
+    express?: boolean;
+    short_items?: { order_id: string; sku: string; quantity: number }[];
+  } | null;
+
+  /**
+   * 11/12/2026 — khách đồng ý nhận phần còn lại của đơn hỏa tốc khi kho chưa lấy xong các món khác: nhóm quay lại
+   * picking, "Hoàn tất lấy hàng" được phép thiếu đúng các món này (chỉ trong lượt `pick_round`). null = không có.
+   */
+  @Prop({
+    type: {
+      _id: false,
+      pick_round: { type: Number, required: true },
+      items: { type: [{ _id: false, order_id: String, sku: String, quantity: Number }], default: [] },
+    },
+    default: null,
+  })
+  short_allowance?: { pick_round: number; items: { order_id: string; sku: string; quantity: number }[] } | null;
 
   /** AOFP-329 — báo thiếu hàng gần nhất; ghi đè mỗi lần báo. null/vắng = chưa từng báo. */
   @Prop({ type: MissingReportSchema, default: null })

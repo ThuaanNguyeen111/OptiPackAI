@@ -51,6 +51,12 @@ import { UserRole } from '../../common/enums/user-role.enum';
 import { User, UserDocument } from '../users/schemas/user.schema';
 import { OrderGroupsService } from './order-groups.service';
 import { groupCodeLabel } from './utils/group-code.util';
+import {
+  EXPRESS_CONFIRM_MINUTES,
+  EXPRESS_QC_CANCEL_REASON,
+  EXPRESS_SHORT_REASON,
+  applyShortAllowance,
+} from './utils/express-shortage';
 
 /** 27/11/2026 — giao thiếu đơn AURELLE: chờ khách xác nhận tối đa ngần này giờ, quá hạn = tự giao phần có sẵn. */
 export const CUSTOMER_CONFIRM_HOURS = 24;
@@ -562,7 +568,9 @@ export class OrderGroupPickingService {
     // AOFP-312 — bấm trùng "lấy xong": bên đến sau thấy nhóm đã picked → phải là 409 version.
     if (group.__v !== expectedVersion) throw this.core.versionConflict(groupId, expectedVersion);
     if (group.fulfillment_status === GroupFulfillmentStatus.PICKING) {
-      const ordered = await this.core.getOrderedSkuQuantities(group);
+      // 11/12/2026 — hỏa tốc: khách đã đồng ý nhận phần còn lại → các món thiếu không cần lấy đủ.
+      const allowance = group.short_allowance?.pick_round === group.pick_round ? group.short_allowance.items : [];
+      const ordered = applyShortAllowance(await this.core.getOrderedSkuQuantities(group), allowance);
       const picked = await this.core.getPickedSkuQuantities(group);
       const missing = Array.from(ordered.entries())
         .map(([sku, orderedQuantity]) => ({
@@ -801,7 +809,127 @@ export class OrderGroupPickingService {
     this.logger.warn(
       `Report missing: group ${groupId}, SKU ${sku}, thiếu ${String(missingQuantity)} — đã thông báo Store Owner + Packaging Staff.`,
     );
+    // 11/12/2026 — hỏa tốc có đơn website: hỏi khách / hủy NGAY, không chờ Packaging Staff (express-shortage.ts).
+    if (group.order_priority === 'express') {
+      const handled = await this.handleExpressShortage(group, sku, missingQuantity, reporterId).catch((error: unknown) => {
+        this.logger.error(`Xử lý hỏa tốc thiếu hàng nhóm ${groupId} lỗi: ${error instanceof Error ? error.message : String(error)}`);
+        return false;
+      });
+      if (handled) return this.core.loadGroupOrThrow(groupId);
+    }
     return group;
+  }
+
+  /**
+   * 11/12/2026 — hỏa tốc thiếu hàng (đơn website). Chia phần thiếu cho đơn mới nhất trước (giống chờ bổ sung);
+   * cộng với phần khách đã đồng ý thiếu ở lần trước (cùng lượt lấy). Đơn còn món giao được → hỏi khách 30 phút;
+   * đơn không còn món nào → hủy ngay (website gửi mail xin lỗi). Trả false nếu không có đơn website bị thiếu.
+   */
+  private async handleExpressShortage(
+    group: OrderGroupDocument,
+    sku: string,
+    missingQuantity: number,
+    actorId: string,
+  ): Promise<boolean> {
+    const orders = await this.orderModel
+      .find({ consolidated_group_id: group._id, status: { $nin: notPackableStatuses() } })
+      .sort({ created_at: 1, _id: 1 })
+      .select('_id items platform origin')
+      .lean();
+    const missing = new Map<string, Map<string, number>>();
+    const add = (orderId: string, s: string, q: number): void => {
+      const per = missing.get(orderId) ?? new Map<string, number>();
+      per.set(s, (per.get(s) ?? 0) + q);
+      missing.set(orderId, per);
+    };
+    if (group.short_allowance?.pick_round === group.pick_round) {
+      for (const a of group.short_allowance.items) add(a.order_id, a.sku, a.quantity);
+    }
+    for (const back of OrderGroupPickingService.allocateBackorder(orders, [{ sku, shortage: missingQuantity }])) {
+      for (const i of back.items) add(back.orderId, i.sku, i.missing_quantity);
+    }
+    const toCancel: string[] = [];
+    const toHold: {
+      order: (typeof orders)[number];
+      items: { sku: string; ordered: number; shipped: number }[];
+    }[] = [];
+    for (const order of orders) {
+      if (order.origin === 'replacement' || !isStorefrontPlatform(order.platform)) continue;
+      const miss = missing.get(String(order._id));
+      if (!miss) continue;
+      const ordered = new Map<string, number>();
+      for (const item of order.items) {
+        if (item.status === OrderStatus.CANCELED) continue;
+        ordered.set(item.sku, (ordered.get(item.sku) ?? 0) + item.quantity);
+      }
+      const items = [...ordered].map(([s, q]) => ({ sku: s, ordered: q, shipped: Math.max(0, q - (miss.get(s) ?? 0)) }));
+      if (items.every((i) => i.shipped === 0)) toCancel.push(String(order._id));
+      else toHold.push({ order, items });
+    }
+    if (toCancel.length === 0 && toHold.length === 0) return false;
+
+    if (toHold.length > 0) {
+      const now = new Date();
+      const deadline = new Date(now.getTime() + EXPRESS_CONFIRM_MINUTES * 60 * 1000);
+      const shortItems = toHold.flatMap(({ order, items }) =>
+        items
+          .filter((i) => i.shipped < i.ordered)
+          .map((i) => ({ order_id: String(order._id), sku: i.sku, quantity: i.ordered - i.shipped })),
+      );
+      const held = await this.orderGroupModel.findOneAndUpdate(
+        { _id: group._id, fulfillment_status: GroupFulfillmentStatus.PARTIAL_NEEDS_REVIEW },
+        {
+          $set: {
+            customer_confirmation: {
+              order_ids: toHold.map((h) => h.order._id),
+              requested_at: now,
+              deadline_at: deadline,
+              express: true,
+              short_items: shortItems,
+            },
+          },
+          $inc: { __v: 1 },
+        },
+        { returnDocument: 'after' },
+      );
+      if (!held) return false;
+      for (const { order, items } of toHold) {
+        await this.orderModel.updateOne(
+          { _id: order._id },
+          {
+            $set: {
+              short_shipped_amount: OrderGroupPickingService.shortAmountOf(order.items, items),
+              short_ship_decision: 'pending' as const,
+            },
+          },
+        );
+        await enqueueStatusPush(this.statusOutboxModel, {
+          orderGroupId: group._id,
+          orderId: order._id,
+          status: 'short_shipped',
+          reason: EXPRESS_SHORT_REASON,
+          shippedItems: items.map((i) => ({ sku: i.sku, shipped_quantity: i.shipped })),
+          confirmDeadlineAt: deadline,
+          discriminator: `express-round${String(group.pick_round)}-${String(now.getTime())}`,
+        });
+      }
+      await recordActivity(this.activityLogModel, {
+        category: 'picking',
+        action: 'order_group.partial_awaiting_customer',
+        summary: `Hỏa tốc thiếu ${sku} — hỏi khách nhận phần còn lại hay hủy, hạn ${deadline.toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' })} (${String(toHold.length)} đơn)`,
+        actorId,
+        orderGroupId: group._id,
+        entityType: 'order_group',
+        entityId: group._id,
+        skus: [sku],
+      });
+    }
+    for (const orderId of toCancel) {
+      await this.core.sellerCancelOrder(orderId, EXPRESS_QC_CANCEL_REASON, actorId).catch((error: unknown) => {
+        this.logger.error(`Hủy đơn hỏa tốc ${orderId} (không còn món giao được) lỗi: ${error instanceof Error ? error.message : String(error)}`);
+      });
+    }
+    return true;
   }
 
   /**

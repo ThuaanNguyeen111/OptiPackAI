@@ -76,6 +76,7 @@ import { User, UserDocument } from '../users/schemas/user.schema';
 import { addBusinessHours } from './utils/add-business-hours.util';
 import { groupIdSuffixFilters } from './utils/group-id-search.util';
 import { groupCodeLabel, parseGroupCode } from './utils/group-code.util';
+import { EXPRESS_TIMEOUT_CANCEL_REASON, applyShortAllowance } from './utils/express-shortage';
 import { StaffAssignmentService } from './staff-assignment.service';
 // Đọc TRỰC TIẾP schema PackingPlan (module packing/) — cùng pattern cross-module
 // đã dùng cho Order/ProductMaster/SkuBinAssignment ở trên, tránh vòng lặp import
@@ -2022,6 +2023,7 @@ export class OrderGroupsService {
       .lean();
     const waiting = orders.filter((o) => o.status !== OrderStatus.CANCELED && o.short_ship_decision !== 'accepted');
     if (waiting.length > 0 && !expired) return false;
+    if (pending.express) return this.resolveExpressConfirmation(groupId, waiting.map((o) => String(o._id)), expired);
     const stillPackable = await this.orderModel.exists({
       consolidated_group_id: group._id,
       status: { $nin: notPackableStatuses() },
@@ -2056,6 +2058,62 @@ export class OrderGroupsService {
         { $set: { short_ship_decision: 'accepted' } },
       );
     }
+    return true;
+  }
+
+  /**
+   * 11/12/2026 — hỏa tốc thiếu hàng: quá 30 phút khách chưa chọn → TỰ HỦY các đơn đó (báo website, mail báo hủy,
+   * nhả giữ chỗ, trả hàng đã lấy về kệ qua luồng hủy đơn). Đơn khách đồng ý → nhóm đi tiếp: đã lấy đủ phần còn lại
+   * thì sang picked, chưa thì về picking với `short_allowance` để "Hoàn tất lấy hàng" cho thiếu đúng các món này.
+   */
+  private async resolveExpressConfirmation(groupId: string, waitingOrderIds: string[], expired: boolean): Promise<boolean> {
+    if (expired) {
+      for (const orderId of waitingOrderIds) {
+        await this.sellerCancelOrder(orderId, EXPRESS_TIMEOUT_CANCEL_REASON, null).catch((error: unknown) => {
+          this.logger.error(`Tự hủy đơn hỏa tốc ${orderId} quá hạn xác nhận lỗi: ${error instanceof Error ? error.message : String(error)}`);
+        });
+      }
+    }
+    const group = await this.orderGroupModel.findById(groupId);
+    const pending = group?.customer_confirmation;
+    if (!group || !pending) return false;
+    if (group.fulfillment_status !== GroupFulfillmentStatus.PARTIAL_NEEDS_REVIEW) {
+      await this.orderGroupModel.updateOne({ _id: group._id }, { $set: { customer_confirmation: null } });
+      return true;
+    }
+    const active = await this.orderModel
+      .find({ consolidated_group_id: group._id, status: { $nin: notPackableStatuses() } })
+      .select('_id')
+      .lean();
+    if (active.length === 0) return false;
+    const activeIds = new Set(active.map((o) => String(o._id)));
+    const allowance = (pending.short_items ?? []).filter((i) => activeIds.has(i.order_id));
+    const ordered = applyShortAllowance(await this.getOrderedSkuQuantities(group), allowance);
+    const picked = await this.getPickedSkuQuantities(group);
+    const done = [...ordered].every(([sku, need]) => (picked.get(sku) ?? 0) >= need);
+    const target = done ? GroupFulfillmentStatus.PICKED : GroupFulfillmentStatus.PICKING;
+    try {
+      await this.transitionFulfillmentStatus(groupId, target, group.__v);
+    } catch (error: unknown) {
+      this.logger.warn(`Mở khóa nhóm hỏa tốc ${groupId} sau xác nhận của khách chưa được: ${error instanceof Error ? error.message : String(error)}`);
+      return false;
+    }
+    await this.orderGroupModel.updateOne(
+      { _id: group._id },
+      { $set: { customer_confirmation: null, missing_report: null, short_allowance: { pick_round: group.pick_round, items: allowance } } },
+    );
+    await recordActivity(this.activityLogModel, {
+      category: 'picking',
+      action: 'order_group.customer_confirmation_resolved',
+      summary: done
+        ? 'Khách đồng ý nhận phần còn lại của đơn hỏa tốc — chuyển sang đóng gói'
+        : 'Khách đồng ý nhận phần còn lại của đơn hỏa tốc — tiếp tục lấy các món còn lại',
+      orderGroupId: group._id,
+      entityType: 'order_group',
+      entityId: group._id,
+      fromStatus: GroupFulfillmentStatus.PARTIAL_NEEDS_REVIEW,
+      toStatus: target,
+    });
     return true;
   }
 
@@ -2138,6 +2196,8 @@ export class OrderGroupsService {
     const group = await this.orderGroupModel.findById(groupId);
     const states: GroupFulfillmentStatus[] = [
       GroupFulfillmentStatus.PICKING,
+      // 11/12/2026 — đơn hủy lúc đang chờ khách xác nhận thiếu hàng: hàng đã lấy cũng phải về kệ.
+      GroupFulfillmentStatus.PARTIAL_NEEDS_REVIEW,
       GroupFulfillmentStatus.PICKED,
       GroupFulfillmentStatus.PENDING_APPROVAL,
       GroupFulfillmentStatus.APPROVED_FOR_PACKING,
