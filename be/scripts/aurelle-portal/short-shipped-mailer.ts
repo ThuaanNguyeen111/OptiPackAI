@@ -3,11 +3,14 @@ import type { Transporter } from 'nodemailer';
 import type { Types } from 'mongoose';
 import type { StoreDb } from '../../src/modules/storefront/store-collections';
 import { buildBackorderEmail, buildShortShippedEmail } from '../../src/modules/storefront/aurelle-short-shipped-mail';
+import { MOCK_STORE_NAME, MOCK_STORE_URL } from './mock-store';
 
 /**
  * 26/11/2026 — Website AURELLE gửi email cho khách khi OptiPack báo giao thiếu.
  * 🔄 27/11/2026 — giao thiếu kèm hạn xác nhận (khách đồng ý / hủy trước khi shop đóng gói) và email
  * "đang chờ bổ sung hàng" (`backordered`).
+ * 🔄 11/12/2026 — tên shop + link trang đơn theo shop của mock (MOCK_STORE_NAME / MOCK_STORE_URL),
+ * không còn mặc định AURELLE cho cả Chợ Phiên.
  * Dùng chung cấu hình SMTP `MAIL_*` với BE (k8s: cùng Secret). Thiếu cấu hình → chỉ log, bỏ qua.
  * Lỗi gửi KHÔNG làm hỏng việc nhận trạng thái (gọi kiểu fire-and-forget).
  */
@@ -48,7 +51,7 @@ interface OrderMailContext {
 async function loadContext(conn: StoreDb, publicOrderId: number): Promise<OrderMailContext | null> {
   const mailer = getTransporter();
   if (!mailer) {
-    console.warn('[AURELLE] Chưa cấu hình MAIL_* — bỏ qua email cho khách.');
+    console.warn(`[${MOCK_STORE_NAME}] Chưa cấu hình MAIL_* — bỏ qua email cho khách.`);
     return null;
   }
   const order = await conn.collection('storefront_orders').findOne({ public_order_id: publicOrderId });
@@ -58,19 +61,18 @@ async function loadContext(conn: StoreDb, publicOrderId: number): Promise<OrderM
   const name: unknown = customer?.name;
   if (typeof email !== 'string' || !email) return null;
   const items = await conn.collection('storefront_order_items').find({ order_id: order._id }).toArray();
-  const base = (process.env.STOREFRONT_URL ?? 'http://localhost:3001').replace(/\/+$/, '');
   return {
     mailer,
     order,
     to: email,
     customerName: typeof name === 'string' && name ? name : 'bạn',
     items,
-    orderUrl: `${base}/account/orders/${String(order._id)}`,
+    orderUrl: `${MOCK_STORE_URL}/account/orders/${String(order._id)}`,
   };
 }
 
 async function send(ctx: OrderMailContext, mail: { subject: string; html: string }): Promise<void> {
-  const fromName = process.env.STOREFRONT_NAME ?? 'AURELLE';
+  const fromName = MOCK_STORE_NAME.replace(/"/g, '');
   const fromAddress = process.env.MAIL_FROM_ADDRESS?.trim() ? process.env.MAIL_FROM_ADDRESS : (process.env.MAIL_USER ?? '');
   await ctx.mailer.sendMail({ from: `"${fromName}" <${fromAddress}>`, to: ctx.to, ...mail });
 }
@@ -100,9 +102,10 @@ export async function sendShortShippedEmail(conn: StoreDb, publicOrderId: number
       cancelled: ctx.order.status === 'cancelled',
       orderUrl: ctx.orderUrl,
       confirmDeadline: confirmation?.status === 'pending' ? (confirmation.deadline_at ?? null) : null,
+      storeName: MOCK_STORE_NAME,
     }));
   } catch (error: unknown) {
-    console.error(`[AURELLE] Gửi email giao thiếu đơn ${String(publicOrderId)} thất bại: ${error instanceof Error ? error.message : String(error)}`);
+    console.error(`[${MOCK_STORE_NAME}] Gửi email giao thiếu đơn ${String(publicOrderId)} thất bại: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
 
@@ -127,8 +130,9 @@ export async function sendBackorderEmail(conn: StoreDb, publicOrderId: number): 
       orderNumber: text(ctx.order.order_number, String(publicOrderId)),
       lines,
       orderUrl: ctx.orderUrl,
+      storeName: MOCK_STORE_NAME,
     }));
   } catch (error: unknown) {
-    console.error(`[AURELLE] Gửi email chờ bổ sung hàng đơn ${String(publicOrderId)} thất bại: ${error instanceof Error ? error.message : String(error)}`);
+    console.error(`[${MOCK_STORE_NAME}] Gửi email chờ bổ sung hàng đơn ${String(publicOrderId)} thất bại: ${error instanceof Error ? error.message : String(error)}`);
   }
 }

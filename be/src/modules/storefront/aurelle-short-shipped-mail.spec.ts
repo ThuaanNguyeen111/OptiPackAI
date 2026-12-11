@@ -1,4 +1,4 @@
-import { buildShortShippedEmail } from './aurelle-short-shipped-mail';
+import { buildBackorderEmail, buildShortShippedEmail } from './aurelle-short-shipped-mail';
 
 describe('buildShortShippedEmail (26/11/2026)', () => {
   const base = {
@@ -28,5 +28,13 @@ describe('buildShortShippedEmail (26/11/2026)', () => {
     const { subject, html } = buildShortShippedEmail({ ...base, cancelled: true });
     expect(subject).toBe('Đơn AUR-0001 đã bị hủy do hết hàng');
     expect(html).not.toContain('Số tiền cần trả khi nhận hàng');
+  });
+
+  it('11/12/2026 — tên shop theo storeName (Chợ Phiên), không mặc định AURELLE, có escape', () => {
+    const { html } = buildShortShippedEmail({ ...base, storeName: 'Chợ Phiên' });
+    expect(html).toContain('<strong>Chợ Phiên</strong>');
+    expect(html).not.toContain('<strong>AURELLE</strong>');
+    const back = buildBackorderEmail({ customerName: 'An', orderNumber: 'CP-1', lines: [], orderUrl: 'http://x', storeName: '<b>X</b>' });
+    expect(back.html).toContain('&lt;b&gt;X&lt;/b&gt;');
   });
 });

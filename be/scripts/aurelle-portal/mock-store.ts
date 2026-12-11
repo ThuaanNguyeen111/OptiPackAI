@@ -18,3 +18,22 @@ export const MOCK_PORT = Number(process.env.AURELLE_MOCK_PORT ?? (isAurelle ? '4
 export const MOCK_DEVELOPER_URL = process.env.MOCK_DEVELOPER_URL ?? `http://localhost:${isAurelle ? '3001' : '3002'}/developer`;
 /** Mỗi shop một file app key riêng, chạy hai mock trên một máy không lẫn khoá. */
 export const MOCK_APPS_DIR = isAurelle ? '.aurelle-local' : `.${MOCK_STORE_CODE}-local`;
+
+/**
+ * 11/12/2026 — tên + địa chỉ website của shop mock này, dùng cho email gửi khách (giao thiếu, chờ bổ sung).
+ * Trước đây mọi mock đọc chung STOREFRONT_NAME / STOREFRONT_URL nên khách Chợ Phiên nhận email ghi
+ * AURELLE và link sang web AURELLE. Nay: <MÃ>_STOREFRONT_NAME / <MÃ>_STOREFRONT_URL (VD CHOPHIEN_…),
+ * AURELLE vẫn đọc STOREFRONT_NAME / STOREFRONT_URL như cũ.
+ */
+const DEFAULT_STORE_NAMES: Record<string, string> = { aurelle: 'AURELLE', chophien: 'Chợ Phiên' };
+const blank = (value: string | undefined): string | undefined => (value?.trim() ? value.trim() : undefined);
+export const MOCK_STORE_NAME =
+  env('STOREFRONT_NAME') ??
+  (isAurelle ? blank(process.env.STOREFRONT_NAME) : undefined) ??
+  DEFAULT_STORE_NAMES[MOCK_STORE_CODE] ??
+  MOCK_STORE_CODE.toUpperCase();
+export const MOCK_STORE_URL = (
+  env('STOREFRONT_URL') ??
+  (isAurelle ? blank(process.env.STOREFRONT_URL) : undefined) ??
+  `http://localhost:${isAurelle ? '3001' : '3002'}`
+).replace(/\/+$/, '');
