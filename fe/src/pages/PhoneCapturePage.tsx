@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useParams } from 'react-router-dom'
-import { Camera, Check, CheckCheck, CheckCircle2 } from 'lucide-react'
+import { Camera, Check, CheckCheck, CheckCircle2, Send } from 'lucide-react'
 import { getHandoffInfo, sendHandoffPhoto, type PhotoHandoffInfo } from '../api/photo-handoff.api'
 import { formatApiError, getApiErrorCode } from '../lib/api'
 import { Alert } from '../components/ui/Alert'
 import { Button } from '../components/ui/Button'
 import { PageHeader } from '../components/ui/PageHeader'
+import { RemovablePhoto } from '../components/ui/RemovablePhoto'
 import { Spinner } from '../components/ui/Spinner'
 import { PhoneScanner } from '../components/proof/PhoneScanner'
 
@@ -31,7 +32,11 @@ export function PhoneCapturePage() {
   const [info, setInfo] = useState<PhotoHandoffInfo | null>(null)
   const [fatal, setFatal] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [sending, setSending] = useState(false)
+  // AOFP-527 — chụp vào hàng chờ trên điện thoại, xoá được, bấm Gửi một lần; `progress` = đang gửi ảnh thứ mấy.
+  const [drafts, setDrafts] = useState<{ file: File; url: string }[]>([])
+  const [progress, setProgress] = useState<{ at: number; total: number } | null>(null)
+  // Giờ của lần hỏi máy chủ gần nhất — để đếm số phút mã còn sống (không gọi Date.now() lúc vẽ).
+  const [now, setNow] = useState(() => Date.now())
   const [sent, setSent] = useState<string[]>([])
 
   useEffect(() => {
@@ -44,6 +49,7 @@ export function PhoneCapturePage() {
           if (stop) return
           loaded = true
           setInfo(next)
+          setNow(Date.now())
         },
         (err: unknown) => {
           if (stop) return
@@ -64,34 +70,54 @@ export function PhoneCapturePage() {
     }
   }, [token])
 
-  const sentRef = useRef(sent)
+  const urlsRef = useRef<string[]>([])
   useEffect(() => {
-    sentRef.current = sent
-  }, [sent])
-  useEffect(() => () => sentRef.current.forEach((url) => URL.revokeObjectURL(url)), [])
+    urlsRef.current = [...sent, ...drafts.map((d) => d.url)]
+  }, [sent, drafts])
+  useEffect(() => () => urlsRef.current.forEach((url) => URL.revokeObjectURL(url)), [])
 
-  async function send(file: File | undefined) {
-    if (!file || !info) return
-    setSending(true)
+  const sending = progress !== null
+  const room = info ? info.max - info.count - drafts.length : 0
+
+  function addDrafts(files: File[]): void {
     setError(null)
-    try {
-      const res = await sendHandoffPhoto(token, file)
-      setInfo((prev) => (prev ? { ...prev, count: res.count } : prev))
-      setSent((prev) => [...prev, URL.createObjectURL(file)])
-    } catch (err: unknown) {
-      const code = getApiErrorCode(err)
-      if (code === 'PROOF_PHOTO_HANDOFF_EXPIRED' || code === 'PROOF_PHOTO_HANDOFF_TAKEN') setFatal(fatalText(err))
-      else setError(formatApiError(err))
-    } finally {
-      setSending(false)
-      if (inputRef.current) inputRef.current.value = ''
+    const taken = files.slice(0, Math.max(room, 0)).map((file) => ({ file, url: URL.createObjectURL(file) }))
+    setDrafts((prev) => [...prev, ...taken])
+    if (files.length > taken.length) setError(`Kiện này chỉ nhận thêm ${String(Math.max(room, 0))} ảnh.`)
+    if (inputRef.current) inputRef.current.value = ''
+  }
+
+  function removeDraft(url: string): void {
+    URL.revokeObjectURL(url)
+    setDrafts((prev) => prev.filter((d) => d.url !== url))
+  }
+
+  /** Gửi lần lượt từng ảnh; lỗi giữa chừng thì dừng, ảnh chưa gửi vẫn nằm trong hàng chờ để gửi lại. */
+  async function sendAll(): Promise<void> {
+    setError(null)
+    const queue = [...drafts]
+    for (const [i, draft] of queue.entries()) {
+      setProgress({ at: i + 1, total: queue.length })
+      try {
+        const res = await sendHandoffPhoto(token, draft.file)
+        setInfo((prev) => (prev ? { ...prev, count: res.count } : prev))
+        setSent((prev) => [...prev, draft.url])
+        setDrafts((prev) => prev.filter((d) => d.url !== draft.url))
+      } catch (err: unknown) {
+        const code = getApiErrorCode(err)
+        if (code === 'PROOF_PHOTO_HANDOFF_EXPIRED' || code === 'PROOF_PHOTO_HANDOFF_TAKEN') setFatal(fatalText(err))
+        else setError(`${formatApiError(err)} Ảnh chưa gửi vẫn còn ở dưới — bấm Gửi lại.`)
+        break
+      }
     }
+    setProgress(null)
   }
 
   // AOFP-526 — mã nối loại quét: điện thoại làm máy quét mã vạch.
   if (info?.kind === 'scan' && !fatal) return <PhoneScanner token={token} label={info.label} />
 
   const full = info !== null && info.count >= info.max
+  const minutesLeft = info ? Math.max(Math.ceil((Date.parse(info.expires_at) - now) / 60_000), 0) : 0
   // Ảnh thứ i trên trang này là ảnh thứ (offset + i) của mã (tải lại trang thì `sent` mất ảnh cũ).
   const offset = info ? Math.max(info.count - sent.length, 0) : 0
 
@@ -116,19 +142,42 @@ export function PhoneCapturePage() {
             type="file"
             accept="image/*"
             capture="environment"
+            multiple
             className="hidden"
-            onChange={(e) => void send(e.target.files?.[0])}
+            onChange={(e) => addDrafts(Array.from(e.target.files ?? []))}
           />
           <Button
             variant="secondary"
-            className="h-auto w-full flex-col gap-2 border-dashed border-primary/70 py-10 text-primary hover:bg-primary-soft [&_svg]:size-10"
-            disabled={sending || full}
-            icon={sending ? undefined : <Camera />}
+            className="h-auto w-full flex-col gap-2 border-dashed border-primary/70 py-8 text-primary hover:bg-primary-soft [&_svg]:size-10"
+            disabled={sending || room <= 0}
+            icon={<Camera />}
             onClick={() => inputRef.current?.click()}
           >
-            {sending ? <Spinner size="md" label="" /> : null}
-            <span className="text-lg font-semibold">{sending ? 'Đang gửi ảnh…' : full ? 'Đã đủ ảnh cho kiện này' : 'Chụp ảnh'}</span>
+            <span className="text-lg font-semibold">
+              {full ? 'Đã đủ ảnh cho kiện này' : room <= 0 ? 'Đã chụp đủ — bấm Gửi' : drafts.length > 0 ? 'Chụp thêm' : 'Chụp ảnh'}
+            </span>
           </Button>
+          {drafts.length > 0 ? (
+            <section className="space-y-2" aria-label="Ảnh chờ gửi">
+              <p className="text-sm text-ink">Chưa gửi · bấm X để bỏ ảnh không đạt</p>
+              <div className="grid grid-cols-3 gap-2">
+                {drafts.map((d, i) => (
+                  <RemovablePhoto
+                    key={d.url}
+                    src={d.url}
+                    alt={`Ảnh chờ gửi ${String(i + 1)}`}
+                    imgClassName="aspect-square w-full rounded-md object-cover"
+                    removeLabel={`Bỏ ảnh ${String(i + 1)}`}
+                    disabled={sending}
+                    onRemove={() => removeDraft(d.url)}
+                  />
+                ))}
+              </div>
+              <Button className="w-full" size="lg" icon={<Send />} loading={sending} onClick={() => void sendAll()}>
+                {progress ? `Đang gửi ${String(progress.at)}/${String(progress.total)}…` : `Gửi ${String(drafts.length)} ảnh sang máy tính`}
+              </Button>
+            </section>
+          ) : null}
           {error ? <Alert tone="danger">{error}</Alert> : null}
           {info.count > 0 ? (
             <p className="flex items-center gap-2 text-sm font-medium text-success">
@@ -138,7 +187,9 @@ export function PhoneCapturePage() {
                 : `Đã gửi ${String(info.count)}/${String(info.max)} ảnh. Ảnh tự hiện trên máy tính sau vài giây.`}
             </p>
           ) : (
-            <p className="text-sm text-ink-muted">Chụp xong ảnh được gửi ngay sang máy tính. Không cần đăng nhập.</p>
+            <p className="text-sm text-ink-muted">
+              Chụp tối đa {String(info.max)} ảnh, xoá ảnh không đạt rồi bấm Gửi một lần. Không cần đăng nhập.
+            </p>
           )}
           {sent.length > 0 ? (
             <div className="grid grid-cols-3 gap-2">
@@ -158,8 +209,8 @@ export function PhoneCapturePage() {
               })}
             </div>
           ) : null}
-          <p className="mt-auto text-xs text-ink-muted">
-            Mã chỉ dùng cho điện thoại này, 10 phút kể từ lúc tạo. Trên máy tính bấm Xong là mã đóng lại.
+          <p className={`mt-auto text-xs ${drafts.length > 0 && minutesLeft <= 2 ? 'font-medium text-danger' : 'text-ink-muted'}`}>
+            Mã còn {String(minutesLeft)} phút, chỉ dùng cho điện thoại này. Ảnh chưa gửi khi mã hết hạn hoặc máy tính bấm Xong sẽ không gửi được.
           </p>
         </>
       ) : null}
