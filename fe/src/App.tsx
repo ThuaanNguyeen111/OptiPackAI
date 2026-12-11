@@ -139,6 +139,7 @@ function App() {
           <Route path="reset-password" element={<ResetPasswordPage />} />
           {/* AOFP-525 — điện thoại quét QR từ máy tính để chụp ảnh, không cần đăng nhập. */}
           <Route path="chup-anh/:token" element={<PhoneCapturePage />} />
+          <Route path="quet-ma/:token" element={<PhoneCapturePage />} />
 
           <Route element={<GuestRoute />}>
             <Route path="login" element={<LoginPage />} />

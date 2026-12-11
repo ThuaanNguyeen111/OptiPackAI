@@ -1,13 +1,14 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { Smartphone } from 'lucide-react'
-import { createPhotoHandoff, getHandoffPhotos, type PhotoHandoff } from '../../api/photo-handoff.api'
-import { formatApiError, getApiErrorCode } from '../../lib/api'
+import { createPhotoHandoff, type PhotoHandoff } from '../../api/photo-handoff.api'
+import { formatApiError } from '../../lib/api'
 import { cloudinaryThumb } from '../../lib/cloudinary-thumb'
 import { Alert } from '../ui/Alert'
 import { Button } from '../ui/Button'
 import { Modal } from '../ui/Modal'
 import { Spinner } from '../ui/Spinner'
 import { PICK_BUTTON_CLASS } from './camera'
+import { useHandoffPoll } from './use-handoff-poll'
 
 const POLL_MS = 2500
 
@@ -20,6 +21,7 @@ export function PhoneHandoffButton({
   label,
   disabled,
   onPhotos,
+  className = PICK_BUTTON_CLASS,
 }: {
   vi: boolean
   /** Hiện trên trang chụp của điện thoại để người chụp biết đang chụp cho kiện nào. */
@@ -27,23 +29,23 @@ export function PhoneHandoffButton({
   disabled?: boolean
   /** Ảnh mới điện thoại vừa gửi (link Cloudinary), chưa từng báo trước đó. */
   onPhotos: (urls: string[]) => void
+  className?: string
 }) {
   const [open, setOpen] = useState(false)
   const [handoff, setHandoff] = useState<PhotoHandoff | null>(null)
   const [received, setReceived] = useState<string[]>([])
   const [error, setError] = useState<string | null>(null)
-  const [expired, setExpired] = useState(false)
-  const onPhotosRef = useRef(onPhotos)
-  useEffect(() => {
-    onPhotosRef.current = onPhotos
-  }, [onPhotos])
+  const { expired } = useHandoffPoll(open && handoff ? handoff.token : null, POLL_MS, (batch) => {
+    if (batch.urls.length === 0) return
+    setReceived((prev) => [...prev, ...batch.urls])
+    onPhotos(batch.urls)
+  })
 
   async function start() {
     setOpen(true)
     setHandoff(null)
     setReceived([])
     setError(null)
-    setExpired(false)
     try {
       setHandoff(await createPhotoHandoff(label))
     } catch (err: unknown) {
@@ -51,35 +53,12 @@ export function PhoneHandoffButton({
     }
   }
 
-  useEffect(() => {
-    if (!open || !handoff || expired) return
-    const controller = new AbortController()
-    let seen: string[] = []
-    const timer = window.setInterval(() => {
-      getHandoffPhotos(handoff.token, controller.signal)
-        .then((urls) => {
-          const fresh = urls.filter((u) => !seen.includes(u))
-          if (fresh.length === 0) return
-          seen = urls
-          setReceived(urls)
-          onPhotosRef.current(fresh)
-        })
-        .catch((err: unknown) => {
-          if (getApiErrorCode(err) === 'PROOF_PHOTO_HANDOFF_EXPIRED') setExpired(true)
-        })
-    }, POLL_MS)
-    return () => {
-      window.clearInterval(timer)
-      controller.abort()
-    }
-  }, [open, handoff, expired])
-
   return (
     <>
       <Button
         variant="secondary"
         size="sm"
-        className={PICK_BUTTON_CLASS}
+        className={className}
         disabled={disabled}
         icon={<Smartphone />}
         onClick={() => void start()}

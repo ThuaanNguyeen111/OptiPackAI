@@ -1,11 +1,17 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
+import { HANDOFF_KINDS, type HandoffKind } from '../photo-handoff.service';
 
-/** AOFP-525 — nhãn hiện trên trang chụp ở điện thoại, vd "Kiện 2 · NG-…". */
+/** AOFP-525 — nhãn hiện trên trang chụp ở điện thoại, vd "Kiện 2 · NG-…". AOFP-526 — thêm loại `scan`. */
 export class CreatePhotoHandoffDto {
   @ApiPropertyOptional({ maxLength: 80, example: 'Kiện 1 · NG-261209-DFB32B' })
   @IsOptional()
   @IsString()
   @MaxLength(80)
   label?: string;
+
+  @ApiPropertyOptional({ enum: HANDOFF_KINDS, default: 'photo', description: '`photo` = chụp ảnh (10 phút), `scan` = điện thoại làm máy quét mã vạch (60 phút).' })
+  @IsOptional()
+  @IsIn(HANDOFF_KINDS)
+  kind?: HandoffKind;
 }

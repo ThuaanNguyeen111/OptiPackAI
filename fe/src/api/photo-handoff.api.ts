@@ -10,20 +10,27 @@ export interface PhotoHandoff {
   expires_at: string
 }
 
+export type HandoffKind = 'photo' | 'scan'
+
 export interface PhotoHandoffInfo {
+  /** AOFP-526 — `scan`: điện thoại làm máy quét mã vạch. */
+  kind: HandoffKind
   label: string
   count: number
   max: number
   expires_at: string
 }
 
-export function createPhotoHandoff(label: string): Promise<PhotoHandoff> {
-  return apiRequest<PhotoHandoff>('/proof-photos/handoff', { method: 'POST', auth: true, body: { label } })
+export function createPhotoHandoff(label: string, kind: HandoffKind = 'photo'): Promise<PhotoHandoff> {
+  return apiRequest<PhotoHandoff>('/proof-photos/handoff', { method: 'POST', auth: true, body: { label, kind } })
 }
 
-export async function getHandoffPhotos(token: string, signal?: AbortSignal): Promise<string[]> {
-  const res = await apiRequest<{ urls?: unknown }>(`/proof-photos/handoff/${encodeURIComponent(token)}`, { auth: true, signal })
-  return Array.isArray(res.urls) ? res.urls.filter((u): u is string => typeof u === 'string') : []
+const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((u): u is string => typeof u === 'string') : [])
+
+/** Ảnh (`urls`) và mã vạch (`codes`) điện thoại đã gửi, theo đúng thứ tự gửi. */
+export async function getHandoffItems(token: string, signal?: AbortSignal): Promise<{ urls: string[]; codes: string[] }> {
+  const res = await apiRequest<{ urls?: unknown; codes?: unknown }>(`/proof-photos/handoff/${encodeURIComponent(token)}`, { auth: true, signal })
+  return { urls: strings(res.urls), codes: strings(res.codes) }
 }
 
 /** Trang điện thoại — không đăng nhập, mã là chìa khoá. */
@@ -36,4 +43,9 @@ export async function sendHandoffPhoto(token: string, file: File): Promise<{ cou
   const ready = await shrinkImage(file)
   form.append('files', ready, ready.name)
   return apiRequest(`/photo-handoff/${encodeURIComponent(token)}/photos`, { method: 'POST', body: form, timeoutMs: 60_000 })
+}
+
+/** AOFP-526 — điện thoại gửi 1 mã vạch vừa quét. */
+export function sendHandoffCode(token: string, code: string): Promise<{ count: number; max: number }> {
+  return apiRequest(`/photo-handoff/${encodeURIComponent(token)}/codes`, { method: 'POST', body: { code } })
 }

@@ -43,4 +43,22 @@ describe('PhotoHandoffService (AOFP-525)', () => {
     for (let i = 0; i < HANDOFF_MAX_PHOTOS; i++) await service.add(token, [file]);
     await expect(service.add(token, [file])).rejects.toMatchObject({ status: 400 });
   });
+
+  it('AOFP-526 — mã nối quét nhận mã vạch theo thứ tự, kể cả mã lặp; không nhận ảnh', async () => {
+    const { service } = setup();
+    const { token, link } = await service.create('u1', 'Đóng NG-1', 'https://optipack.io.vn', 'scan');
+    expect(link).toBe(`https://optipack.io.vn/quet-ma/${token}`);
+    await service.addCode(token, ' SKU-A ');
+    await service.addCode(token, 'SKU-A');
+    expect((await service.photosFor('u1', token)).codes).toEqual(['SKU-A', 'SKU-A']);
+    expect(await service.info(token)).toMatchObject({ kind: 'scan', count: 2 });
+    await expect(service.add(token, [file])).rejects.toMatchObject({ status: 404 });
+    await expect(service.addCode(token, '   ')).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('mã chụp ảnh không nhận mã vạch', async () => {
+    const { service } = setup();
+    const { token } = await service.create('u1', '', 'http://x');
+    await expect(service.addCode(token, 'SKU-A')).rejects.toMatchObject({ status: 404 });
+  });
 });

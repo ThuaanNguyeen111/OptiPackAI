@@ -5,7 +5,7 @@ import { PhoneHandoffButton } from './PhoneHandoff'
 const getHandoffPhotos = vi.fn<(token: string) => Promise<string[]>>()
 vi.mock('../../api/photo-handoff.api', () => ({
   createPhotoHandoff: () => Promise.resolve({ token: 't'.repeat(24), link: 'x', qr: 'data:image/png;base64,', expires_at: '' }),
-  getHandoffPhotos: (token: string) => getHandoffPhotos(token),
+  getHandoffItems: (token: string) => getHandoffPhotos(token).then((urls) => ({ urls, codes: [] })),
 }))
 
 afterEach(() => vi.useRealTimers())

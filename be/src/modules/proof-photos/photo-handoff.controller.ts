@@ -1,16 +1,17 @@
-import { Controller, Get, Param, Post, UploadedFiles, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, UploadedFiles, UseInterceptors } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
 import { ApiBody, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { NoFeatureGate } from '../role-permissions/feature-scope';
 import { MAX_PROOF_PHOTO_BYTES, MAX_PROOF_PHOTOS } from './proof-photo.util';
 import { PhotoHandoffService, type HandoffInfo } from './photo-handoff.service';
+import { HandoffCodeDto } from './dto/handoff-code.dto';
 import type { ProofPhotoFile } from './proof-photos.service';
 
 /** AOFP-525 — trang chụp trên điện thoại: không đăng nhập, mã 10 phút là chìa khoá. */
 @ApiTags('Proof Photos')
 @NoFeatureGate('Điện thoại quét QR chụp ảnh, xác thực bằng mã ngắn hạn do người đã đăng nhập tạo')
-@Throttle({ default: { limit: 60, ttl: 60000 } })
+@Throttle({ default: { limit: 120, ttl: 60000 } }) // quét liên tục ~1 mã/giây
 @Controller('photo-handoff')
 export class PhotoHandoffController {
   constructor(private readonly handoff: PhotoHandoffService) {}
@@ -28,5 +29,11 @@ export class PhotoHandoffController {
   @ApiOperation({ summary: 'Điện thoại gửi ảnh theo mã (AOFP-525).', description: '1–3 ảnh mỗi lần, tối đa 10 ảnh mỗi mã.' })
   async add(@Param('token') token: string, @UploadedFiles() files?: ProofPhotoFile[]): Promise<{ count: number; max: number }> {
     return this.handoff.add(token, files ?? []);
+  }
+
+  @Post(':token/codes')
+  @ApiOperation({ summary: 'Điện thoại gửi 1 mã vạch vừa quét (AOFP-526).', description: 'Chỉ nhận với mã nối loại `scan`. Web của người tạo mã lấy về và ghi nhận như bắn súng quét.' })
+  async addCode(@Param('token') token: string, @Body() dto: HandoffCodeDto): Promise<{ count: number; max: number }> {
+    return this.handoff.addCode(token, dto.code);
   }
 }

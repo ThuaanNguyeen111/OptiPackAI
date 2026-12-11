@@ -14,7 +14,7 @@ import { Features } from '../role-permissions/feature-scope';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import type { AuthenticatedUser } from '../auth/interfaces/authenticated-request.interface';
 import { CreatePhotoHandoffDto } from './dto/create-photo-handoff.dto';
-import { PhotoHandoffService, type CreatedHandoff } from './photo-handoff.service';
+import { PhotoHandoffService, type CreatedHandoff, type HandoffItems } from './photo-handoff.service';
 
 const PHOTO_ROLES = [UserRole.ADMIN, UserRole.STORE_OWNER, UserRole.WAREHOUSE_STAFF, UserRole.PACKAGING_STAFF, UserRole.SHIPPING_COORDINATOR];
 
@@ -43,13 +43,13 @@ export class ProofPhotosController {
     const origin = req.headers.origin;
     const usable = typeof origin === 'string' && /^https?:\/\/[^/]+$/.test(origin) && !/^https?:\/\/(localhost|127\.0\.0\.1)(:|$)/.test(origin);
     const webOrigin = usable ? origin : (process.env.FRONTEND_URL ?? 'http://localhost:5173');
-    return this.handoff.create(user.userId, dto.label ?? '', webOrigin);
+    return this.handoff.create(user.userId, dto.label ?? '', webOrigin, dto.kind);
   }
 
   @Get('handoff/:token')
   @Roles(...PHOTO_ROLES)
-  @ApiOperation({ summary: 'Ảnh điện thoại đã gửi theo mã (AOFP-525).', description: 'Chỉ người tạo mã đọc được. 404 PROOF_PHOTO_HANDOFF_EXPIRED khi mã hết hạn.' })
-  async handoffPhotos(@CurrentUser() user: AuthenticatedUser, @Param('token') token: string): Promise<{ urls: string[]; expires_at: string }> {
+  @ApiOperation({ summary: 'Ảnh / mã vạch điện thoại đã gửi theo mã nối (AOFP-525, AOFP-526).', description: 'Chỉ người tạo mã đọc được. 404 PROOF_PHOTO_HANDOFF_EXPIRED khi mã hết hạn.' })
+  async handoffPhotos(@CurrentUser() user: AuthenticatedUser, @Param('token') token: string): Promise<HandoffItems> {
     return this.handoff.photosFor(user.userId, token);
   }
 
