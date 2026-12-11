@@ -14,7 +14,7 @@ import {
 } from './aurelle-portal/storefront-store';
 import { isPartnerStatus } from '../src/modules/storefront/aurelle-status-update';
 import { isExchangeShipmentStatus, isPartnerReturnStatus } from '../src/modules/storefront/aurelle-return-api';
-import { MOCK_PORT, MOCK_SELLER_ID, MOCK_STORE_CODE } from './aurelle-portal/mock-store';
+import { MOCK_DEFAULT_APP_KEY, MOCK_PORT, MOCK_SELLER_ID, MOCK_STORE_CODE } from './aurelle-portal/mock-store';
 
 /**
  * ===================================================================
@@ -50,7 +50,7 @@ import { MOCK_PORT, MOCK_SELLER_ID, MOCK_STORE_CODE } from './aurelle-portal/moc
  */
 
 const PORT = MOCK_PORT;
-const APP_KEY = process.env.AURELLE_MOCK_APP_KEY ?? '500123';
+const APP_KEY = MOCK_DEFAULT_APP_KEY;
 const APP_SECRET = process.env.AURELLE_MOCK_APP_SECRET ?? 'mock-secret';
 const ACCESS_TOKEN = 'mock-access-token';
 const REFRESH_TOKEN = 'mock-refresh-token';

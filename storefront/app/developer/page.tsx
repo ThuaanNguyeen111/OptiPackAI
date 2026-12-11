@@ -309,6 +309,7 @@ export default function DeveloperPortalPage() {
                       {app.status === 'active' ? '● Đang hoạt động' : '✕ Đã thu hồi khóa'}
                     </span>
                   </div>
+                  {app.builtin ? null : (
                   <div className="dev-field-actions">
                     <button
                       type="button"
@@ -354,6 +355,7 @@ export default function DeveloperPortalPage() {
                       🗑️ Xóa
                     </button>
                   </div>
+                  )}
                 </div>
 
                 <div className="dev-field-grid">
@@ -369,6 +371,13 @@ export default function DeveloperPortalPage() {
                     </button>
                   </div>
 
+                  {app.builtin ? (
+                    <p className="dev-card-footer" style={{ marginTop: 0 }}>
+                      OptiPackAI đang kết nối sàn bằng khoá này. App Secret nằm trong cấu hình server, không xem
+                      hay đổi ở đây. Ứng dụng tạo thêm bên dưới dùng khi muốn kết nối bằng khoá riêng.
+                    </p>
+                  ) : (
+                  <>
                   <div className="dev-field-row">
                     <span className="dev-field-label">APP SECRET</span>
                     <span className="dev-field-value" style={{ color: '#889990' }}>
@@ -395,8 +404,11 @@ export default function DeveloperPortalPage() {
                       Sao chép
                     </button>
                   </div>
+                  </>
+                  )}
                 </div>
 
+                {app.builtin ? null : (
                 <div className="dev-card-footer">
                   <span>
                     Tạo ngày: {new Date(app.created_at).toLocaleString('vi-VN')}
@@ -405,6 +417,7 @@ export default function DeveloperPortalPage() {
                   </span>
                   <span>Sandbox Protocol: Lazada HMAC-SHA256 Compatible</span>
                 </div>
+                )}
               </article>
             ))}
           </div>

@@ -14,7 +14,15 @@ const env = (name: string): string | undefined => {
 
 export const MOCK_SELLER_ID = env('SELLER_ID') ?? DEFAULT_SELLER_IDS[MOCK_STORE_CODE] ?? '';
 export const MOCK_PORT = Number(process.env.AURELLE_MOCK_PORT ?? (isAurelle ? '4000' : '4001'));
-/** Trang Developer Console nằm ở website của shop (AURELLE :3001, Chợ Phiên :3002). */
-export const MOCK_DEVELOPER_URL = process.env.MOCK_DEVELOPER_URL ?? `http://localhost:${isAurelle ? '3001' : '3002'}/developer`;
+/**
+ * Trang Developer Console: AURELLE nằm ở website shop (:3001/developer, prod đặt MOCK_DEVELOPER_URL).
+ * AOFP-532 — shop khác (Chợ Phiên) không có trang này trên website: null = mock tự phục vụ console tĩnh.
+ */
+export const MOCK_DEVELOPER_URL: string | null =
+  process.env.MOCK_DEVELOPER_URL?.trim() || (isAurelle ? 'http://localhost:3001/developer' : null);
+/** Tên shop hiện trên console tĩnh (k8s đặt STOREFRONT_NAME, vd "Chợ Phiên"). */
+export const MOCK_STORE_NAME = process.env.STOREFRONT_NAME?.trim() || (isAurelle ? 'Aurelle' : MOCK_STORE_CODE);
+/** Khoá mặc định của server: OptiPackAI kết nối bằng khoá này (Secret be), sàn luôn chấp nhận. */
+export const MOCK_DEFAULT_APP_KEY = process.env.AURELLE_MOCK_APP_KEY ?? '500123';
 /** Mỗi shop một file app key riêng, chạy hai mock trên một máy không lẫn khoá. */
 export const MOCK_APPS_DIR = isAurelle ? '.aurelle-local' : `.${MOCK_STORE_CODE}-local`;

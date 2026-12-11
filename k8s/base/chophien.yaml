@@ -30,6 +30,9 @@ spec:
               value: production
             - name: PORT
               value: '3002'
+            # AOFP-532 — link "Nhà phát triển" chuyển sang Developer Console của sàn giả lập.
+            - name: DEVELOPER_CONSOLE_URL
+              value: 'https://chophien.optipack.io.vn/developer'
           # /healthz không gọi API (AOFP-378): be khởi động lại thì web không bị restart theo.
           readinessProbe:
             httpGet: { path: /healthz, port: 3002 }
