@@ -1,6 +1,6 @@
 import type { CreateStockReceiptInput } from '../../types/warehouse-admin'
-import { isReasonComplete, reasonNote, type ReasonValue } from '../../lib/reason-codes'
-import type { ReceiptScan } from '../../api/receipt-evidence.api'
+import { EMPTY_REASON, isReasonComplete, reasonNote, type ReasonValue } from '../../lib/reason-codes'
+import type { ReceiptScan, ReceiptScanLine } from '../../api/receipt-evidence.api'
 import { guessLine, normalizeCode, type ReceiptEvidenceState } from './receipt-evidence'
 
 /** BE: tối đa 10.000 mỗi dòng, 200 dòng mỗi phiếu. */
@@ -54,6 +54,99 @@ export const lineSku = (line: SkuIdentity) =>
 export const displaySku = (line: SkuIdentity) => line.masterSku || line.sellerSku
 
 export const lineCodes = (line: SkuIdentity) => (line.masterSku ? [line.masterSku, line.sellerSku] : [line.sellerSku])
+
+/** Dòng tồn đã gán ô — đủ để tạo dòng phiếu từ ảnh OCR. */
+export type ScanStockRow = SkuIdentity & {
+  id: string
+  binLocationId: string
+  binLabel: string
+  quantityOnHand: number
+  capacity: number | null
+}
+
+/** Mã trên phiếu khớp SKU kho: in đúng ô mã, hoặc nằm trong tên hàng. */
+export function rowMatchesSlip(row: SkuIdentity, slip: ReceiptScanLine): boolean {
+  const codes = lineCodes(row).map(normalizeCode).filter((code) => code.length >= 3)
+  if (codes.length === 0) return false
+  const printed = normalizeCode(slip.code)
+  if (printed && codes.includes(printed)) return true
+  const text = normalizeCode(slip.text)
+  return text.length > 0 && codes.some((code) => text.includes(code))
+}
+
+function countedFromSlip(quantity: number): number {
+  if (!Number.isInteger(quantity) || quantity < 1) return 0
+  return Math.min(MAX_LINE_QUANTITY, quantity)
+}
+
+/**
+ * Tạo dòng nhập từ ảnh phiếu: mỗi dòng OCR khớp một mã kho → một ô (ô lấy hàng đứng trước trong `rows`).
+ * Điền số lượng từ ảnh; nhân viên vẫn sửa được trước khi lưu.
+ */
+export function seedLinesFromScan(scan: ReceiptScan, rows: ScanStockRow[]): {
+  lines: ReceiptLine[]
+  unmatched: ReceiptScanLine[]
+} {
+  const unmatched: ReceiptScanLine[] = []
+  const lines: ReceiptLine[] = []
+  const usedSku = new Set<string>()
+  for (const slip of scan.lines) {
+    const hit = rows.find((row) => !usedSku.has(lineSku(row)) && rowMatchesSlip(row, slip))
+    if (!hit) {
+      unmatched.push(slip)
+      continue
+    }
+    if (lines.length >= MAX_LINES) {
+      unmatched.push(slip)
+      continue
+    }
+    const sku = lineSku(hit)
+    usedSku.add(sku)
+    const quantity = countedFromSlip(slip.quantity)
+    lines.push({
+      key: hit.id,
+      assignmentId: hit.id,
+      binLocationId: hit.binLocationId,
+      binCode: hit.binLabel,
+      platform: hit.platform,
+      shopId: hit.shopId,
+      sellerSku: hit.sellerSku,
+      masterSku: hit.masterSku ?? null,
+      onHand: hit.quantityOnHand,
+      capacity: hit.capacity,
+      quantity,
+      suggested: quantity || undefined,
+      slipIndex: slip.index,
+      reason: EMPTY_REASON,
+    })
+  }
+  return { lines, unmatched }
+}
+
+export function unmatchedScanLines(scan: ReceiptScan | null, lines: ReceiptLine[]): ReceiptScanLine[] {
+  if (!scan) return []
+  const used = new Set(lines.map((line) => line.slipIndex).filter((index): index is number => index !== null))
+  return scan.lines.filter((slip) => !used.has(slip.index))
+}
+
+/** Ngày AI đọc → `datetime-local`. Nhân viên: bỏ nếu lùi quá 30 ngày. */
+export function ocrDateToLocal(value: string | null | undefined, allowOld: boolean, now: Date = new Date()): string {
+  if (!value) return ''
+  const trimmed = value.trim()
+  let day = ''
+  const iso = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})/)
+  const vn = trimmed.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})/)
+  if (iso) day = `${iso[1]}-${iso[2]}-${iso[3]}`
+  else if (vn) {
+    const dd = vn[1]!.padStart(2, '0')
+    const mm = vn[2]!.padStart(2, '0')
+    day = `${vn[3]}-${mm}-${dd}`
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return ''
+  const local = `${day}T08:00`
+  if (!allowOld && isBackdated(local, now)) return ''
+  return local
+}
 
 /**
  * Tự gắn dòng phiếu theo mã. Một mã cất nhiều ô thì mọi ô gắn CHUNG một dòng phiếu (BE so theo tổng).

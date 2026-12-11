@@ -44,8 +44,10 @@ import {
   lineSku,
   mismatchGroups,
   movedToReserve,
+  ocrDateToLocal,
   partialInfo,
   receiptProblems,
+  seedLinesFromScan,
   slipGroup,
   slipQuantity,
   type ReceiptHeader,
@@ -157,6 +159,9 @@ export function NewReceiptForm({
   const eventId = useRef(crypto.randomUUID())
   /** Bộ ảnh đang dùng — đổi tờ phiếu thì bỏ thông tin của tờ cũ. */
   const photoKey = useRef('')
+  /** Đã điền dòng từ scan này — không ghi đè số nhân viên đã sửa. */
+  const seededScanId = useRef('')
+  const [slipPick, setSlipPick] = useState<Record<number, string>>({})
   const { confirm, confirmDialog } = useConfirm()
   const t = (a: string, b: string) => (vi ? a : b)
 
@@ -185,15 +190,17 @@ export function NewReceiptForm({
     }))
   }, [rows, vi])
 
-  /** AI đọc xong: điền NCC, số phiếu còn trống và đoán dòng phiếu theo mã hàng. */
+  /** AI đọc xong: điền NCC, số phiếu, ngày, và tạo dòng hàng khớp mã trên ảnh. */
   function applyEvidence(next: ReceiptEvidenceState) {
     setEvidence(next)
     const key = next.photoUrls.join('|')
     if (key !== photoKey.current) {
       if (photoKey.current) {
         // Số phiếu, nhà cung cấp và các lý do thuộc về tờ phiếu cũ.
-        setHeader((prev) => ({ ...prev, supplier: '', documentNo: '', documentNoReason: EMPTY_REASON, partialReason: EMPTY_REASON }))
+        setHeader((prev) => ({ ...prev, supplier: '', documentNo: '', documentNoReason: EMPTY_REASON, partialReason: EMPTY_REASON, receivedAt: '' }))
         setLines((prev) => prev.map((line) => ({ ...line, reason: EMPTY_REASON })))
+        seededScanId.current = ''
+        setSlipPick({})
       }
       photoKey.current = key
     }
@@ -208,8 +215,23 @@ export function NewReceiptForm({
       ...prev,
       supplier: prev.supplier || scan.supplier || '',
       documentNo: prev.documentNo || scan.documentNo || '',
+      receivedAt: prev.receivedAt || ocrDateToLocal(scan.documentDate, isAdmin),
     }))
-    setLines((prev) => autoLinkSlip(prev.map((line) => ({ ...line, slipIndex: null })), scan))
+    if (scan.scanId === seededScanId.current) {
+      setLines((prev) => autoLinkSlip(prev, scan))
+      return
+    }
+    seededScanId.current = scan.scanId
+    const seeded = seedLinesFromScan(scan, rows)
+    setLines((prev) => {
+      if (prev.length === 0) return seeded.lines
+      const have = new Set(prev.map(lineSku))
+      const extra = seeded.lines.filter((line) => !have.has(lineSku(line)))
+      return autoLinkSlip(
+        [...prev.map((line) => ({ ...line, slipIndex: null })), ...extra].slice(0, MAX_LINES),
+        scan,
+      )
+    })
   }
 
   /** Một nút: có tổng số → chia vào các ô; để trống → thêm các ô mã này đang nằm. */
@@ -225,6 +247,27 @@ export function NewReceiptForm({
     }
     setSplitNote(null)
     setLines((prev) => autoLinkSlip([...prev, ...mine.slice(0, MAX_LINES - prev.length).map(lineFromRow)], evidence.scan, splitSku))
+  }
+
+  function addFromSlip(slipIndex: number) {
+    const sku = slipPick[slipIndex]
+    const slip = evidence.scan?.lines.find((line) => line.index === slipIndex)
+    if (!sku || !slip) return
+    const mine = rows.filter(
+      (row) => lineSku(row) === sku && !lines.some((line) => line.binLocationId === row.binLocationId && line.sellerSku === row.sellerSku),
+    )
+    const first = mine[0] ?? rows.find((row) => lineSku(row) === sku)
+    if (!first) {
+      setSplitNote({ text: t('Mã này chưa nằm ô nào. Gõ tổng số ở trên để hệ thống gợi ý ô.', 'This SKU has no bin yet. Type a total above to place it.'), warn: true })
+      return
+    }
+    const qty = Math.min(MAX_LINE_QUANTITY, Math.max(0, slip.quantity))
+    const next = lineFromRow(first)
+    next.quantity = qty
+    next.suggested = qty || undefined
+    next.slipIndex = slip.index
+    setSplitNote(null)
+    setLines((prev) => autoLinkSlip([...prev, next].slice(0, MAX_LINES), evidence.scan, sku))
   }
 
   async function split() {
@@ -470,6 +513,63 @@ export function NewReceiptForm({
         </div>
 
         <section className="@container min-w-0 rounded-lg border border-line bg-surface" aria-label={t('Hàng nhập', 'Lines')}>
+          {evidence.scan && evidence.scan.lines.length > 0 ? (
+            <div className="space-y-2 border-b border-line p-3">
+              <p className="text-sm font-semibold text-ink">
+                {t(
+                  `Từ ảnh phiếu · ${evidence.scan.lines.length} dòng`,
+                  `From the slip · ${evidence.scan.lines.length} line(s)`,
+                )}
+              </p>
+              <ul className="space-y-2">
+                {evidence.scan.lines.map((slip) => {
+                  const linked = lines.filter((line) => line.slipIndex === slip.index)
+                  const open = linked.length === 0
+                  return (
+                    <li key={slip.index} className="rounded-md bg-surface-alt px-2.5 py-2">
+                      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                        <p className="min-w-0 text-sm text-ink">
+                          <span className="font-medium">{slip.code || slip.text}</span>
+                          {slip.code && slip.text && slip.text !== slip.code ? (
+                            <span className="text-ink-muted">{` · ${slip.text}`}</span>
+                          ) : null}
+                        </p>
+                        <p className="shrink-0 text-xs tabular-nums text-ink-muted">
+                          {t(`${slip.quantity} cái`, `${slip.quantity}`)}
+                          {linked.length > 0
+                            ? t(` · đã điền ${linked.reduce((sum, line) => sum + line.quantity, 0)}`, ` · filled ${linked.reduce((sum, line) => sum + line.quantity, 0)}`)
+                            : t(' · chưa khớp mã kho', ' · no warehouse SKU yet')}
+                        </p>
+                      </div>
+                      {open ? (
+                        <div className="mt-2 flex flex-wrap items-end gap-2">
+                          <Select
+                            label={t('Mã trong kho', 'Warehouse SKU')}
+                            placeholder={t('Chọn mã khớp dòng này…', 'Match this slip line…')}
+                            wrapperClassName="min-w-48 flex-1"
+                            searchable
+                            value={slipPick[slip.index] ?? ''}
+                            onChange={(next) => setSlipPick((prev) => ({ ...prev, [slip.index]: next }))}
+                            options={skuOptions}
+                          />
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            icon={<Plus />}
+                            disabled={!slipPick[slip.index] || lines.length >= MAX_LINES}
+                            onClick={() => addFromSlip(slip.index)}
+                          >
+                            {t('Thêm dòng', 'Add line')}
+                          </Button>
+                        </div>
+                      ) : null}
+                    </li>
+                  )
+                })}
+              </ul>
+            </div>
+          ) : null}
+
           <div className="space-y-2 border-b border-line p-3">
             <p className="text-sm font-semibold text-ink">{t('Thêm hàng vào phiếu', 'Add stock to the receipt')}</p>
             <div className="flex flex-wrap items-end gap-2">
@@ -520,7 +620,12 @@ export function NewReceiptForm({
           {lines.length === 0 ? (
             <p className="flex items-center justify-center gap-2 px-3 py-10 text-sm text-ink-muted">
               <Plus className="size-4" aria-hidden />
-              {t('Chưa có dòng nào. Chọn mã hàng ở trên rồi bấm Thêm.', 'No lines yet. Pick a SKU above and press Add.')}
+              {evidence.scan && evidence.scan.lines.length > 0
+                ? t(
+                    'Ảnh đã đọc được dòng hàng nhưng chưa khớp mã trong kho. Chọn mã kho cho từng dòng ở trên.',
+                    'The slip has lines, but none match warehouse SKUs. Match each line above.',
+                  )
+                : t('Chưa có dòng nào. Chụp phiếu để điền, hoặc chọn mã hàng rồi bấm Thêm.', 'No lines yet. Photograph the slip, or pick a SKU and press Add.')}
             </p>
           ) : (
             <ul className="divide-y divide-line">
