@@ -23,6 +23,7 @@ import {
   Zap,
 } from 'lucide-react'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
+import { PhoneScanLink } from '../components/proof/PhoneScanLink'
 import { WarehouseReturnsPanel } from '../components/warehouse/WarehouseReturnsPanel'
 import { useAuth } from '../context/use-auth'
 import { canAccessPath } from '../lib/rbac'
@@ -1229,6 +1230,16 @@ export function WarehousePage() {
     const hit = staffList.find((row) => row.staffId === group.assignedStaffId)
     return hit?.fullName ?? (vi ? 'Nhân viên khác' : 'Another picker')
   }, [group, meId, staffList, vi])
+
+  // Gõ tay, súng quét hay điện thoại (AOFP-526) đều đi qua đây: mã khớp dòng khác thì nhảy sang dòng đó.
+  function applyScan(value: string) {
+    setScanInput(value)
+    const match = lines.find((line) => lineMatchesScan(line, value))
+    if (match && match.sku !== activeSku) {
+      selectLine(match)
+      setScanInput(value)
+    }
+  }
 
   function selectLine(line: PickLine) {
     setActiveSku(line.sku)
@@ -2524,15 +2535,7 @@ export function WarehousePage() {
                               <Input
                                 id="barcode-input"
                                 value={scanInput}
-                                onChange={(e) => {
-                                  const value = e.target.value
-                                  setScanInput(value)
-                                  const match = lines.find((line) => lineMatchesScan(line, value))
-                                  if (match && match.sku !== activeSku) {
-                                    selectLine(match)
-                                    setScanInput(value)
-                                  }
-                                }}
+                                onChange={(e) => applyScan(e.target.value)}
                                 onKeyDown={(e) => {
                                   if (e.key === 'Enter') {
                                     e.preventDefault()
@@ -2569,6 +2572,14 @@ export function WarehousePage() {
                               )}
                             </div>
           </div>
+                          {canPickItems(status) ? (
+                            <PhoneScanLink
+                              vi={vi}
+                              label={vi ? 'Quét mã kệ/SKU để lấy hàng' : 'Scan bin/SKU to pick'}
+                              // Điện thoại gửi theo lô ~1 giây: lấy mã cuối, nhân viên vẫn bấm «Xác nhận lấy» như súng quét chưa Enter.
+                              onCodes={(codes) => applyScan(codes[codes.length - 1] ?? '')}
+                            />
+                          ) : null}
                           {scanMatch?.kind === 'other_bin' ? (
                             <p className="text-xs font-medium text-warning">
                               {vi
