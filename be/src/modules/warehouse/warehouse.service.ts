@@ -590,7 +590,7 @@ export class WarehouseService {
 
   /** Tên hồ sơ kho theo SKU sàn — phiếu nhập khớp dòng khi ảnh không in mã. */
   async productNamesBySku(
-    rows: Array<{ platform: string; shop_id: string; seller_sku: string }>,
+    rows: { platform: string; shop_id: string; seller_sku: string }[],
   ): Promise<Map<string, string>> {
     const names = new Map<string, string>();
     if (rows.length === 0) return names;

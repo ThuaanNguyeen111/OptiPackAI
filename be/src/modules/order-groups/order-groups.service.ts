@@ -1118,7 +1118,7 @@ export class OrderGroupsService {
         String(group._id),
         {
           code: group.group_code ?? null,
-          fulfillmentStatus: String(group.fulfillment_status ?? ''),
+          fulfillmentStatus: group.fulfillment_status,
         },
       ]),
     );

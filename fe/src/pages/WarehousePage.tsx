@@ -956,7 +956,7 @@ export function WarehousePage() {
         setDetailLoading(false)
       }
     },
-    [vi, warehouses],
+    [warehouses],
   )
 
   useEffect(() => {

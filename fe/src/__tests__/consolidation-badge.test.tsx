@@ -29,7 +29,6 @@ describe('Nhãn đơn gộp ở danh sách đơn hàng', () => {
         grouped
         multiPlatform
         orderCount={4}
-        platformCount={4}
         compact
       />,
     )

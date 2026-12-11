@@ -810,9 +810,6 @@ export function MarketplaceOrdersView({
                       multiPlatformGroup && meta?.members
                         ? meta.members
                         : [order]
-                    const platformCount = new Set(
-                      members.map((m) => m.platform.toLowerCase()),
-                    ).size
                     const itemCount = members.reduce(
                       (sum, m) => sum + m.itemCount,
                       0,
@@ -931,9 +928,6 @@ export function MarketplaceOrdersView({
                                   : false
                               }
                               orderCount={meta?.count ?? (grouped ? 2 : 1)}
-                              platformCount={
-                                multiPlatformGroup ? platformCount : undefined
-                              }
                               platformOrderIdsText={meta?.orderIdsText}
                               compact
                               showOrderIds={false}
