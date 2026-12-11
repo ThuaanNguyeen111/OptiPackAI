@@ -99,13 +99,15 @@ export class PhotoHandoffService {
 
   /** AOFP-526 — điện thoại quét được 1 mã vạch; web của người tạo mã ghi nhận như bắn súng quét. */
   async addCode(token: string, code: string): Promise<{ count: number; max: number }> {
+    const value = code.trim();
+    if (!value) throw new AppException(E.HANDOFF_EMPTY_CODE, 'Mã vạch trống.', HttpStatus.BAD_REQUEST);
     const handoff = await this.read(token, 'scan');
     const codes = handoff.codes ?? [];
     if (codes.length >= SCAN_MAX_CODES) {
       throw new AppException(E.TOO_MANY, `Mã nối này nhận tối đa ${String(SCAN_MAX_CODES)} lần quét. Tạo mã mới trên máy tính.`, HttpStatus.BAD_REQUEST, { max: SCAN_MAX_CODES });
     }
     // shortcut: đọc-ghi không nguyên tử như add(); trang điện thoại gửi lần lượt từng mã nên không chồng nhau.
-    handoff.codes = [...codes, code.trim()];
+    handoff.codes = [...codes, value];
     await this.save(token, handoff);
     return { count: handoff.codes.length, max: SCAN_MAX_CODES };
   }

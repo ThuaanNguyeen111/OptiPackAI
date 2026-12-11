@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { useLocation, useParams } from 'react-router-dom'
 import { Camera, CheckCircle2 } from 'lucide-react'
 import { getHandoffInfo, sendHandoffPhoto, type PhotoHandoffInfo } from '../api/photo-handoff.api'
 import { formatApiError } from '../lib/api'
@@ -15,6 +15,7 @@ import { PhoneScanner } from '../components/proof/PhoneScanner'
  */
 export function PhoneCapturePage() {
   const { token = '' } = useParams()
+  const scanLink = useLocation().pathname.startsWith('/quet-ma/')
   const inputRef = useRef<HTMLInputElement>(null)
   const [info, setInfo] = useState<PhotoHandoffInfo | null>(null)
   const [fatal, setFatal] = useState<string | null>(null)
@@ -55,7 +56,10 @@ export function PhoneCapturePage() {
 
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-4 bg-surface p-4">
-      <PageHeader eyebrow="OptiPack · Chụp ảnh" title={info?.label || 'Ảnh cho máy tính'} />
+      <PageHeader
+        eyebrow={scanLink ? 'OptiPack · Quét mã' : 'OptiPack · Chụp ảnh'}
+        title={info?.label || (scanLink ? 'Quét hàng cho máy tính' : 'Ảnh cho máy tính')}
+      />
 
       {fatal ? <Alert tone="danger">{fatal}</Alert> : null}
       {!info && !fatal ? (

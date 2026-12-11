@@ -126,7 +126,11 @@ export function PhoneScanner({ token, label }: { token: string; label: string })
           </p>
         )}
       </div>
-      <p className="text-sm text-ink-muted">Đưa mã vạch của từng món vào khung. Quét được sẽ rung nhẹ và hiện ngay trên máy tính.</p>
+      <p className="text-sm text-ink-muted">
+        {camera === 'on'
+          ? 'Đưa mã vạch của từng món vào khung. Quét được sẽ rung nhẹ và hiện ngay trên máy tính.'
+          : 'Gõ SKU từng món rồi bấm Gửi. Mã hiện ngay trên máy tính.'}
+      </p>
 
       <form className="flex gap-2" onSubmit={submitManual}>
         <Input

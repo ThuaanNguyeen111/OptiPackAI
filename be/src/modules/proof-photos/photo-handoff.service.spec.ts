@@ -53,6 +53,7 @@ describe('PhotoHandoffService (AOFP-525)', () => {
     expect((await service.photosFor('u1', token)).codes).toEqual(['SKU-A', 'SKU-A']);
     expect(await service.info(token)).toMatchObject({ kind: 'scan', count: 2 });
     await expect(service.add(token, [file])).rejects.toMatchObject({ status: 404 });
+    await expect(service.addCode(token, '   ')).rejects.toMatchObject({ status: 400 });
   });
 
   it('mã chụp ảnh không nhận mã vạch', async () => {
