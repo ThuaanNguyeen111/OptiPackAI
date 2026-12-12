@@ -358,7 +358,7 @@ export function MarketplaceOrderDetailScreen({
                     }
                     description={
                       <span className="font-mono text-xs text-ink-tertiary">
-                        {platformName(order.platform)} · shop {order.shopId}
+                        {platformName(order.platform)}
                       </span>
                     }
                   />
