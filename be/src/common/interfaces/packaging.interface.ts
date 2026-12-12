@@ -43,6 +43,11 @@ export interface PickableItem {
   quantity: number;
   /** Đã quét trong LƯỢT LẤY hiện tại. */
   picked_quantity: number;
+  /**
+   * 12/12/2026 — số cái khách ĐÃ ĐỒNG Ý THIẾU trong lượt hiện tại (đơn hỏa tốc, `short_allowance`): "Hoàn tất lấy hàng"
+   * chỉ cần quét tới `quantity - short_allowed_quantity`. 0 / vắng = không cho thiếu.
+   */
+  short_allowed_quantity?: number;
   packaging_profile_ready: boolean;
   length_cm: number | null;
   width_cm: number | null;
