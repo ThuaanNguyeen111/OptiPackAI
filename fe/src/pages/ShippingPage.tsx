@@ -989,10 +989,6 @@ export function ShippingPage() {
     return () => window.clearInterval(timer)
   }, [loadData, modalMode, actionBusy])
 
-  const attemptText =
-    selected?.kind === 'shipment'
-      ? `${String(selected.shipment.attemptCount)} / ${String(selected.shipment.maxAttempts)}`
-      : '0 / 2'
   const lastReason =
     selected?.kind === 'shipment'
       ? reasonCodes.find((r) => r.code === selected.shipment.lastFailureReason)?.label ??
@@ -1307,12 +1303,6 @@ export function ShippingPage() {
       setActionBusy(false)
     }
   }
-
-  // Thanh "Lượt giao" = số lần đã giao / số lần tối đa (trước đây luôn 100% khi chọn kiện).
-  const progressPct =
-    selected?.kind === 'shipment' && selected.shipment.maxAttempts > 0
-      ? Math.min(100, (selected.shipment.attemptCount / selected.shipment.maxAttempts) * 100)
-      : 0
 
   return (
     <div className="flex h-full min-h-0 w-full min-w-0 max-w-full flex-1 flex-col overflow-hidden bg-transparent">
@@ -1983,45 +1973,33 @@ export function ShippingPage() {
                   </dl>
                 </div>
 
-                <div className="border-t border-line pt-4">
-                  <div className="flex items-center justify-between gap-3 text-sm">
-                    <span className="text-ink-muted">
-                      {vi ? 'Lượt giao' : 'Delivery attempts'}
-                    </span>
-                    <span className="font-mono text-sm font-semibold tabular-nums text-ink">
-                      {attemptText}
-                    </span>
-                  </div>
-                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-line">
-                    <div
-                      className="h-full rounded-full bg-primary transition-all duration-300"
-                      style={{ width: `${progressPct}%` }}
-                    />
-                  </div>
-                  {lastReason ? (
-                    <p className="mt-1.5 text-xs text-ink-muted">
-                      {vi ? 'Lý do gần nhất: ' : 'Last reason: '}
-                      {lastReason}
-                    </p>
-                  ) : null}
-                  {selectedReturns.length > 0 ? (
-                    <div className="mt-2 space-y-1">
-                      <p className="text-sm font-semibold text-ink">
-                        {vi ? 'Phiếu trả hàng' : 'Return slips'}
+                {lastReason || selectedReturns.length > 0 ? (
+                  <div className="border-t border-line pt-4">
+                    {lastReason ? (
+                      <p className="text-xs text-ink-muted">
+                        {vi ? 'Lý do gần nhất: ' : 'Last reason: '}
+                        {lastReason}
                       </p>
-                      {selectedReturns.map((slip) => {
-                        const label = RETURN_STATUS_LABELS[slip.status]
-                        return (
-                          <p key={`${slip.rmaCode}-${slip.status}`} className="text-xs text-ink">
-                            <span className="font-mono font-semibold">{slip.rmaCode}</span>
-                            {' · '}
-                            {label ? (vi ? label.vi : label.en) : slip.status}
-                          </p>
-                        )
-                      })}
-                    </div>
-                  ) : null}
-                </div>
+                    ) : null}
+                    {selectedReturns.length > 0 ? (
+                      <div className={lastReason ? 'mt-2 space-y-1' : 'space-y-1'}>
+                        <p className="text-sm font-semibold text-ink">
+                          {vi ? 'Phiếu trả hàng' : 'Return slips'}
+                        </p>
+                        {selectedReturns.map((slip) => {
+                          const label = RETURN_STATUS_LABELS[slip.status]
+                          return (
+                            <p key={`${slip.rmaCode}-${slip.status}`} className="text-xs text-ink">
+                              <span className="font-mono font-semibold">{slip.rmaCode}</span>
+                              {' · '}
+                              {label ? (vi ? label.vi : label.en) : slip.status}
+                            </p>
+                          )
+                        })}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
 
                 {canEditPickup && selected?.kind === 'shipment' ? (
                   <PickupScheduleFields
