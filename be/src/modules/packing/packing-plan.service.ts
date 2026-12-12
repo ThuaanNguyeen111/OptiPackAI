@@ -1692,13 +1692,18 @@ export class PackingPlanService {
       }
       return one;
     };
+    // 12/12/2026 — kiện túi xếp lại bằng túi (solveOrder coi túi là hộp đúng cỡ đã đầy → luôn "không vừa").
+    const refit = async (units: PackingUnit[], p: PlanParcel): Promise<SolvedParcel> =>
+      p.box.kind === 'mailer'
+        ? this.packSingle(units, await this.containerOf(p.box.code), plan, p.parcel_no)
+        : repack(units, [boxSpecOf(p)], `Kiện ${String(p.parcel_no)}`);
 
     const next: PlanParcel[] = [];
     for (const p of plan.parcels) {
       if (p.parcel_no === source.parcel_no) {
         if (rest.length > 0)
           next.push(
-            rebuildParcel(repack(rest, [boxSpecOf(p)], `Kiện ${String(p.parcel_no)}`), p.parcel_no, fragileKeysOf(rest), {
+            rebuildParcel(await refit(rest, p), p.parcel_no, fragileKeysOf(rest), {
               owners,
               planOrders: plan.orders,
               shareGroup: p.share_group ?? null,
@@ -1709,7 +1714,7 @@ export class PackingPlanService {
         const targetUnits = await this.unitsOfParcel(groupId, p, plan);
         next.push(
           rebuildParcel(
-            repack([...targetUnits, moving], [boxSpecOf(p)], `Kiện ${String(p.parcel_no)}`),
+            await refit([...targetUnits, moving], p),
             p.parcel_no,
             fragileKeysOf([...targetUnits, moving]),
             { owners, planOrders: plan.orders, shareGroup: p.share_group ?? null, fallbackOrderId: p.order_id },
@@ -1720,16 +1725,33 @@ export class PackingPlanService {
       }
     }
     if (!target) {
-      const [boxes, availability] = await Promise.all([
+      const settings = await this.settingsService.get();
+      const [boxes, availability, mailers] = await Promise.all([
         this.boxService.listActiveSpecs(),
         this.boxService.listAvailability({ planId: plan._id }),
+        settings.mailerEnabled ? this.boxService.listActiveMailerSpecs() : Promise.resolve([]),
       ]);
       // Tồn còn trống sau khi trừ các kiện còn lại của chính kế hoạch này.
       const stock = new Map([...availability].map(([code, a]) => [code, a.available]));
       for (const p of next) stock.set(p.box.code, (stock.get(p.box.code) ?? 0) - 1);
+      // Kiện mới chọn như lúc tính kế hoạch: quần áo đi túi niêm phong được thì đi túi, không thì thùng.
+      const solved = solveWithMailers([moving], boxes, { materials, availability: stock, charge }, {
+        mailers,
+        fit: mailerFitOf(settings),
+        fee: { firstStepVnd: settings.estFeeFirstStepVnd, perExtraStepVnd: settings.estFeePerExtraStepVnd },
+      });
+      const [fresh] = solved.parcels;
+      if (solved.unplaced.length > 0 || solved.parcels.length !== 1 || !fresh) {
+        throw new AppException(
+          PACKING_ERROR_CODES.BOX_DOES_NOT_FIT,
+          'Kiện mới không có túi / thùng nào còn trống chứa vừa món này.',
+          HttpStatus.UNPROCESSABLE_ENTITY,
+          { parcelNo, itemKey: dto.item_key },
+        );
+      }
       next.push(
         rebuildParcel(
-          repack([moving], boxes, 'Kiện mới', stock),
+          fresh,
           Math.max(...plan.parcels.map((p) => p.parcel_no)) + 1,
           fragileKeysOf([moving]),
           { owners, planOrders: plan.orders, shareGroup: source.share_group ?? null, fallbackOrderId: movingOwner },
