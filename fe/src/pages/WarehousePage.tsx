@@ -30,6 +30,7 @@ import { UserRole } from '../types/auth'
 import { pickListRowClass, pickProgressLabel } from '../lib/pick-list-display'
 import { ReportDamagedDialog, type DamagedCandidate, type DamagedSubmit } from '../components/warehouse/ReportDamagedDialog'
 import { listQuarantine, listReturns } from '../api/returns.api'
+import { listShipments } from '../api/shipments.api'
 import { getOrderGroupTimeline } from '../api/history.api'
 import { Alert } from '../components/ui/Alert'
 import { Button } from '../components/ui/Button'
@@ -708,9 +709,15 @@ export function WarehousePage() {
         listReturns({ status: 'awaiting_receipt', limit: 100 }),
         listReturns({ status: 'received', limit: 100 }),
         listQuarantine(),
+        listShipments({ status: 'returning_to_warehouse', limit: 50 }).catch(() => ({
+          items: [] as { id: string }[],
+          total: 0,
+        })),
       ])
-        .then(([receipt, received, held]) => {
-          setReturnQueueCount(receipt.total + received.total + held.length)
+        .then(([receipt, received, held, inbound]) => {
+          setReturnQueueCount(
+            receipt.total + inbound.items.length + received.total + held.length,
+          )
         })
         .catch(() => setReturnQueueCount(0))
       void fetchMyProfile()
