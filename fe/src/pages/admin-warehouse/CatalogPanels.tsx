@@ -1533,10 +1533,13 @@ export function LinkSkuTab({
   onNotice,
   onCatalogChanged,
   between,
+  focusSku,
 }: {
   vi: boolean
   onNotice: (message: string) => void
   onCatalogChanged?: () => void
+  /** Mở từ nhóm kẹt ở trang Đóng gói: lọc sẵn SKU này và mở luôn form nhập số đo. */
+  focusSku?: string
   /** Nội dung chèn giữa mục Nối SKU sàn và Hồ sơ đóng gói (vd: Gộp tồn & Tra tồn). */
   between?: ReactNode
 }) {
@@ -1550,9 +1553,10 @@ export function LinkSkuTab({
   const [retiring, setRetiring] = useState<ProductMasterRow | null>(null)
   const [detailId, setDetailId] = useState<string | null>(null)
   const [pendingQuery, setPendingQuery] = useState('')
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useState(focusSku ?? '')
   const [profileStatus, setProfileStatus] = useState<'' | 'needs_measurement' | 'ready'>('')
-  const [includeRetired, setIncludeRetired] = useState(false)
+  // SKU kẹt có thể đã ngừng dùng trên sàn mà đơn cũ vẫn cần đóng — mở từ link thì hiện cả SKU ngừng dùng.
+  const [includeRetired, setIncludeRetired] = useState(Boolean(focusSku))
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [catalogPage, setCatalogPage] = useState(1)
@@ -1641,13 +1645,17 @@ export function LinkSkuTab({
     void Promise.all([
       listUnmappedSellerSkus(),
       listMasterSkus({ limit: 100 }),
-      listProductMaster({}),
+      listProductMaster({ search: focusSku || undefined, includeRetired: Boolean(focusSku) }),
     ])
       .then(([unmapped, skuPage, catalog]) => {
         if (cancelled) return
         setPending(unmapped)
         setMasters(skuPage.items.filter((row) => row.isActive))
         setProducts(catalog.items)
+        // Cùng SKU ở nhiều sàn/shop: ưu tiên dòng chưa đo (đo một dòng là các dòng cùng hàng theo).
+        const hits = catalog.items.filter((row) => row.sellerSku === focusSku)
+        const target = hits.find((row) => row.packagingProfileStatus !== 'ready') ?? hits[0]
+        if (target) setMeasuringId(target.id)
       })
       .catch((err: unknown) => {
         if (!cancelled) setError(formatApiError(err))
@@ -1655,7 +1663,7 @@ export function LinkSkuTab({
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [focusSku])
 
   useEffect(() => {
     if (skipCatalogDebounce.current) {

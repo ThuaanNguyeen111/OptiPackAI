@@ -110,7 +110,9 @@ export class ProductModelsService {
   private async usageCounts(ids: Types.ObjectId[]): Promise<Map<string, number>> {
     const rows = await this.productMasterModel.aggregate<{ _id: Types.ObjectId; n: number }>([
       { $match: { model_id: { $in: ids } } },
-      { $group: { _id: '$model_id', n: { $sum: 1 } } },
+      // Đếm theo mã SKU: cùng SKU ở nhiều sàn/shop là một hàng (setModel đổi cả nhóm).
+      { $group: { _id: { m: '$model_id', s: '$seller_sku' } } },
+      { $group: { _id: '$_id.m', n: { $sum: 1 } } },
     ]);
     return new Map(rows.map((r) => [r._id.toString(), r.n]));
   }
@@ -164,13 +166,25 @@ export class ProductModelsService {
   async detail(id: string): Promise<Record<string, unknown>> {
     const model = await this.findById(id);
     const [usedBy, usedByTotal, materials] = await Promise.all([
-      this.productMasterModel
-        .find({ model_id: model._id })
-        .select('platform shop_id seller_sku product_name product_category packaging_profile_status')
-        .sort({ seller_sku: 1 })
-        .limit(500)
-        .lean(),
-      this.productMasterModel.countDocuments({ model_id: model._id }),
+      // Một dòng mỗi mã SKU, không lặp theo sàn/shop.
+      this.productMasterModel.aggregate<ProductMaster & { _id: Types.ObjectId }>([
+        { $match: { model_id: model._id } },
+        {
+          $group: {
+            _id: '$seller_sku',
+            id: { $first: '$_id' },
+            platform: { $first: '$platform' },
+            shop_id: { $first: '$shop_id' },
+            product_name: { $max: '$product_name' },
+            product_category: { $first: '$product_category' },
+            packaging_profile_status: { $first: '$packaging_profile_status' },
+          },
+        },
+        { $sort: { _id: 1 } },
+        { $limit: 500 },
+        { $project: { _id: '$id', seller_sku: '$_id', platform: 1, shop_id: 1, product_name: 1, product_category: 1, packaging_profile_status: 1 } },
+      ]),
+      this.productMasterModel.distinct('seller_sku', { model_id: model._id }).then((skus) => skus.length),
       this.materials().find({ model_id: model._id }, { projection: { code: 1, name: 1, kind: 1 } }).sort({ code: 1 }).toArray(),
     ]);
     return {

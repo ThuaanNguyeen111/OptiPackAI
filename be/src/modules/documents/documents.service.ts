@@ -42,6 +42,13 @@ import { type MarketplacePlatform, PLATFORM_LABELS } from '../marketplace-integr
 /** (21/10/2026) Giới hạn tem mỗi lần in — tránh dựng PDF hàng nghìn trang làm treo máy chủ. */
 const MAX_LABELS = 500;
 
+/**
+ * Dòng "đơn của ai" trên giấy in: tên sàn của các đơn (nhóm gộp AURELLE + Chợ Phiên ghi cả hai).
+ * shop_name_snapshot chỉ là mã số shop (order-groups.service), in ra vô nghĩa với khách/shipper.
+ */
+const platformsLabel = (platforms: string[]): string =>
+  [...new Set(platforms)].map((p) => PLATFORM_LABELS[p as MarketplacePlatform] ?? p).join(' + ') || '—';
+
 interface RecipientLike {
   full_name: string;
   phone: string;
@@ -222,7 +229,7 @@ export class DocumentsService {
     return renderPickingList({
       groupId,
       groupCode: group.group_code ?? null,
-      shopName: group.shop_name_snapshot,
+      shopName: platformsLabel(orders.map((o) => o.platform)),
       warehouseName: warehouse.warehouse_name,
       generatedAt: new Date(),
       lines: lines.map((l) => ({
@@ -343,7 +350,7 @@ export class DocumentsService {
     const data: PackingSlipData = {
       groupId,
       groupCode: group.group_code ?? null,
-      shopName: group.shop_name_snapshot,
+      shopName: platformsLabel(orders.map((o) => o.platform)),
       generatedAt: new Date(),
       orders: orders.map((order, orderIndex) => {
         const merged = new Map<
@@ -476,8 +483,8 @@ export class DocumentsService {
     });
 
     return renderShippingLabels({
-      shopName: group.shop_name_snapshot,
-      sender: await this.resolveSender(group.shop_name_snapshot),
+      shopName: platformsLabel(orders.map((o) => o.platform)),
+      sender: await this.resolveSender(platformsLabel(orders.map((o) => o.platform))),
       carrierName: shipment.carrier_name ?? 'Chưa chọn hãng',
       serviceName: shipment.service_name ?? '',
       trackingCode,
@@ -501,12 +508,12 @@ export class DocumentsService {
       );
     }
     const rows: ManifestData['shipments'] = [];
-    let shopName = '—';
+    const platforms: string[] = [];
     for (const s of shipments) {
       const group = await this.orderGroupsService.findOrderGroupById(
         s.order_group_id.toString(),
       );
-      shopName = group.shop_name_snapshot;
+      platforms.push(group.platform);
       const first = await this.orderModel
         .findOne({ consolidated_group_id: group._id })
         .sort({ _id: 1 });
@@ -527,7 +534,7 @@ export class DocumentsService {
     const head = shipments[0];
     return renderManifest({
       tripCode,
-      shopName,
+      shopName: platformsLabel(platforms),
       carrierName: head?.carrier_name ?? null,
       generatedAt: new Date(),
       pickupAt: head?.pickup_at ?? null,

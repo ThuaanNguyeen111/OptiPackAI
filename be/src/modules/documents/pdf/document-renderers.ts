@@ -229,7 +229,7 @@ export async function renderShippingLabels(data: ShippingLabelData): Promise<Buf
     const footerY = doc.page.height - doc.page.margins.bottom - mm(30);
     doc.image(qr, left, footerY, { width: mm(26), height: mm(26) });
     doc.font('vn').fontSize(8);
-    doc.text(`Shop: ${data.shopName}`, left + mm(30), footerY, { width: width - mm(30) });
+    doc.text(`Sàn: ${data.shopName}`, left + mm(30), footerY, { width: width - mm(30) });
     doc.text(`Chuyến: ${data.tripCode}`, left + mm(30), doc.y, { width: width - mm(30) });
     if (parcel.trackingCode) doc.text(`Vận đơn OptiPack: ${data.trackingCode}`, left + mm(30), doc.y, { width: width - mm(30) });
     doc.text(`Thùng: ${parcel.boxCode}`, left + mm(30), doc.y, { width: width - mm(30) });

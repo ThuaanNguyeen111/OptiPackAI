@@ -770,9 +770,11 @@ function UsedByPanel({
     async (needle: string): Promise<AttachItem[]> => {
       const r = await listProductMaster({ search: needle || undefined })
       // Chỉ SKU chưa dùng mô hình này; ô trống thì hiện 50 dòng đầu, gõ để thu hẹp.
+      // Một dòng mỗi mã SKU: gắn một dòng thì BE đổi luôn các sàn/shop cùng hàng.
+      const seen = new Set<string>()
       return r.items
         .map((p) => ({ id: p.id, label: p.sellerSku, sub: categoryLabel(p.productCategory, vi), attached: p.modelId === model.id }))
-        .filter((x) => !x.attached)
+        .filter((x) => !x.attached && !seen.has(x.label) && seen.add(x.label))
         .slice(0, 50)
     },
     [model.id, vi],
