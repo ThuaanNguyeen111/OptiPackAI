@@ -49,7 +49,7 @@
 | 40.5 | Gửi nhiều ảnh mà BE trả 422 `WH_RECEIPT_OCR_MIXED_SLIPS` → hiện đúng câu của BE và chỉ ảnh nào lệch (`details.conflicts[].photoIndexes`); không cho lưu, bảo nhập từng phiếu riêng. |
 | 40.6 | Thông báo `receipt_rejected`, `receipt_ai_misread` mở `/app/inventory?view=receipts&receipt=<id>`. |
 
-**Nhóm hỏa tốc thiếu hàng (màn Lấy hàng, Nhóm đơn, Đóng gói):** nhóm có `customerConfirmation.express === true` → nhãn "Đang chờ khách — còn X phút" (đếm ngược tới `deadlineAt`), ẩn "Giao phần có sẵn" / "Lấy lại" trong lúc chờ (BE chặn). Sau khi khách đồng ý, nhóm có thể quay lại `picking` để lấy nốt các món khác; nút "Hoàn tất lấy hàng" không còn đòi đủ món khách đã chấp nhận thiếu.
+**Nhóm hỏa tốc thiếu hàng (màn Lấy hàng, Nhóm đơn, Đóng gói):** nhóm có `customerConfirmation.express === true` → nhãn "Đang chờ khách — còn X phút" (đếm ngược tới `deadlineAt`), ẩn "Giao phần có sẵn" / "Lấy lại" trong lúc chờ (BE chặn). Sau khi khách đồng ý, nhóm có thể quay lại `picking` để lấy nốt các món khác; nút "Hoàn tất lấy hàng" không còn đòi đủ món khách đã chấp nhận thiếu. 🆕 12/12 BE AOFP-563 đã trả đủ field: `customerConfirmation.express`, `customerConfirmation.shortItems`, `shortAllowance` (chỉ lượt hiện tại) và `short_allowed_quantity` ở từng dòng picking-list → bật "Hoàn tất lấy hàng" khi `picked_quantity >= quantity - short_allowed_quantity` cho mọi dòng.
 
 **Kiểm tra:** phiếu 30 cái, đếm 28 → khoá Lưu; bấm Từ chối lô → phiếu "Từ chối nhận", tồn không đổi; lập lại cùng số phiếu → 409 số phiếu đã dùng. Đếm 28, bấm AI đọc sai → nhập 28, Admin có thông báo.
 

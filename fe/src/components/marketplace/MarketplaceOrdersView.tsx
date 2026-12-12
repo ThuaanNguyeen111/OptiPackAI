@@ -44,6 +44,8 @@ import { Pagination } from '../ui/Pagination'
 import { Select } from '../ui/Select'
 import { Spinner } from '../ui/Spinner'
 import { platformName } from '../../lib/platforms'
+import { distinctRecipientNames } from '../../lib/consolidation-display'
+import { Tooltip } from '../ui/Tooltip'
 
 /**
  * Ops list = CSS grid (không dùng <table>).
@@ -84,6 +86,54 @@ function canStartPicking(status: string): boolean {
 
 function isCanceledStatus(status: string): boolean {
   return status === 'canceled'
+}
+
+/** Tên người nhận; nhóm gộp có tên khác thì thêm «+N tên khác», rê chuột xem đủ tên. */
+function RecipientName({
+  order,
+  members,
+  vi,
+  className,
+}: {
+  order: MarketplaceOrderListItem
+  members: MarketplaceOrderListItem[] | undefined
+  vi: boolean
+  className?: string
+}) {
+  const names =
+    members && members.length > 1
+      ? distinctRecipientNames(members.filter((m) => !isCanceledStatus(m.status)), order)
+      : []
+  const others = names.length - 1
+  return (
+    <p className={className}>
+      {order.recipientName}
+      {others > 0 ? (
+        <Tooltip
+          content={
+            <span className="block max-w-64">
+              {vi ? 'Nhóm có nhiều tên người nhận: ' : 'Group has several recipient names: '}
+              {names.join(', ')}
+            </span>
+          }
+        >
+          <span
+            tabIndex={0}
+            className="ml-1.5 inline-flex items-center gap-1 rounded-sm align-middle text-xs font-medium whitespace-nowrap text-warning focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          >
+            <span aria-hidden className="size-1.5 rounded-full bg-warning" />
+            {vi ? `+${others} tên khác` : `+${others} other name${others > 1 ? 's' : ''}`}
+          </span>
+        </Tooltip>
+      ) : null}
+    </p>
+  )
+}
+
+/** Tổng tiền cả nhóm gộp; đơn đã hủy không cộng, trừ khi chính dòng này đã hủy. */
+function groupAmount(members: MarketplaceOrderListItem[], order: MarketplaceOrderListItem): number {
+  const counted = isCanceledStatus(order.status) ? members : members.filter((m) => !isCanceledStatus(m.status))
+  return counted.reduce((sum, m) => sum + m.totalAmount, 0)
 }
 
 const opsFilterInputClass =
@@ -892,9 +942,12 @@ export function MarketplaceOrdersView({
                             )}
                           >
                             <div className="min-w-0 text-center">
-                              <p className="truncate text-sm font-medium text-ink">
-                                {order.recipientName}
-                              </p>
+                              <RecipientName
+                                order={order}
+                                members={grouped ? meta?.members : undefined}
+                                vi={vi}
+                                className="truncate text-sm font-medium text-ink"
+                              />
                               <p className="truncate text-xs text-ink-muted">
                                 {order.recipientCity}
                               </p>
@@ -1053,6 +1106,10 @@ export function MarketplaceOrdersView({
                       const meta = order.consolidatedGroupId
                         ? groupMetaById?.get(order.consolidatedGroupId)
                         : undefined
+                    const groupTotal =
+                      grouped && meta?.members && meta.members.length > 1
+                        ? groupAmount(meta.members, order)
+                        : null
                     return (
                       <TableRow
                         key={order.id}
@@ -1072,7 +1129,12 @@ export function MarketplaceOrdersView({
                               </p>
                         </TableCell>
                           <TableCell>
-                            <p className="text-ink">{order.recipientName}</p>
+                            <RecipientName
+                              order={order}
+                              members={grouped ? meta?.members : undefined}
+                              vi={vi}
+                              className="text-ink"
+                            />
                           <p className="text-xs text-ink-muted">
                             {order.recipientCity}
                           </p>
@@ -1082,7 +1144,7 @@ export function MarketplaceOrdersView({
                         </TableCell>
                           <TableCell numeric className="font-semibold">
                             {formatCurrency(
-                              order.totalAmount,
+                              groupTotal ?? order.totalAmount,
                               order.currency,
                             )}
                         </TableCell>

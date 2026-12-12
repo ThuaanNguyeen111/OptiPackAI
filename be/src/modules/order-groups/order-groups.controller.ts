@@ -51,7 +51,20 @@ export interface OrderGroupResponse {
   manualLink: { linkId: string; linkedBy: string | null; linkedAt: Date | null; note: string | null } | null;
   stockShortage: boolean; // K5
   /** 27/11/2026 — giao thiếu đơn AURELLE chờ khách xác nhận (đóng gói bị khóa tới khi khách trả lời / quá hạn). */
-  customerConfirmation: { orderIds: string[]; requestedAt: Date; deadlineAt: Date } | null;
+  customerConfirmation: {
+    orderIds: string[];
+    requestedAt: Date;
+    deadlineAt: Date;
+    /** 12/12/2026 — true = hỏa tốc: hạn 30 phút, quá hạn tự HỦY đơn (thường: 24 giờ, quá hạn tự giao phần có sẵn). */
+    express: boolean;
+    /** 12/12/2026 — món đang hỏi khách thiếu (theo đơn). */
+    shortItems: { orderId: string; sku: string; quantity: number }[];
+  } | null;
+  /**
+   * 12/12/2026 — khách hỏa tốc đã đồng ý nhận phần còn lại: "Hoàn tất lấy hàng" được thiếu đúng các món này
+   * (chỉ lượt lấy hiện tại; khác lượt → null).
+   */
+  shortAllowance: { pickRound: number; items: { orderId: string; sku: string; quantity: number }[] } | null;
   /**
    * 22/10/2026 — nhóm đã lấy xong nhưng kẹt đóng gói vì SKU chưa đo (null = không kẹt).
    * reason: needs_measurement (có hồ sơ, chưa đo) | missing_product_master (chưa có hồ sơ).
@@ -136,6 +149,16 @@ export const PACKED_OR_LATER_STATUSES: GroupFulfillmentStatus[] = [
   GroupFulfillmentStatus.CANCELED,
 ];
 
+/** 12/12/2026 — phần khách hỏa tốc đã đồng ý thiếu, chỉ khi thuộc lượt lấy hiện tại (khác lượt → null). */
+function shortAllowanceOf(group: OrderGroupDocument): OrderGroupResponse['shortAllowance'] {
+  const allowance = group.short_allowance;
+  if (allowance?.pick_round !== ((group.pick_round as number | undefined) ?? 0)) return null;
+  return {
+    pickRound: allowance.pick_round,
+    items: allowance.items.map((i) => ({ orderId: i.order_id, sku: i.sku, quantity: i.quantity })),
+  };
+}
+
 export function toResponse(
   group: OrderGroupDocument,
   counts: GroupOrderCounts,
@@ -159,8 +182,11 @@ export function toResponse(
           orderIds: group.customer_confirmation.order_ids.map((id) => id.toString()),
           requestedAt: group.customer_confirmation.requested_at,
           deadlineAt: group.customer_confirmation.deadline_at,
+          express: group.customer_confirmation.express === true,
+          shortItems: (group.customer_confirmation.short_items ?? []).map((i) => ({ orderId: i.order_id, sku: i.sku, quantity: i.quantity })),
         }
       : null,
+    shortAllowance: shortAllowanceOf(group),
     packingBlocked: group.packing_blocked_reason
       ? {
           reason: group.packing_blocked_reason,
