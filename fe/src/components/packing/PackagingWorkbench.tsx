@@ -1939,12 +1939,20 @@ export function PackagingWorkbench() {
                     </p>
                   ) : null}
                   {session?.role === UserRole.ADMIN ? (
-                    <Link
-                      to="/app/admin/warehouse"
-                      className="mt-3 inline-block text-sm font-medium underline"
-                    >
-                      {vi ? 'Mở hồ sơ kho / SKU' : 'Open warehouse / SKU profiles'}
-                    </Link>
+                    <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1">
+                      {/* Mỗi SKU một link: mở thẳng form nhập số đo của SKU đó (?sku=). */}
+                      {((group?.packingBlocked?.skus ?? []).length > 0 ? group?.packingBlocked?.skus ?? [] : ['']).map((sku, _i, all) => (
+                        <Link
+                          key={sku || 'all'}
+                          to={`/app/admin/warehouse?catalog=link${sku ? `&sku=${encodeURIComponent(sku)}` : ''}`}
+                          className="text-sm font-medium underline"
+                        >
+                          {all.length > 1
+                            ? vi ? `Nhập số đo ${sku}` : `Measure ${sku}`
+                            : vi ? 'Mở hồ sơ kho / SKU' : 'Open warehouse / SKU profiles'}
+                        </Link>
+                      ))}
+                    </div>
                   ) : (
                     <p className="mt-2 text-xs">
                       {vi

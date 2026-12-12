@@ -294,6 +294,7 @@ export function AdminWarehousePage() {
                 {catalogTab === 'link' ? (
                   <LinkSkuTab
                     vi={vi}
+                    focusSku={searchParams.get('sku') ?? undefined}
                     onNotice={showToast}
                     onCatalogChanged={() => setLinkRefreshKey((n) => n + 1)}
                     between={

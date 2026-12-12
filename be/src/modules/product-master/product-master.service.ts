@@ -3,7 +3,9 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { AppException } from '../../common/exceptions/app-exception';
 import { PRODUCT_MASTER_ERROR_CODES } from './product-master.errors';
-import { ConfirmPackagingProfileDto } from './dto/confirm-packaging-profile.dto';
+import type { ProductCategory } from '../../common/enums/product-category.enum';
+import { GARMENT_FOLD_CM, suggestProfile, type SuggestedProfile } from './suggest-profile';
+import { ConfirmPackagingProfileDto, PackageFitQueryDto } from './dto/confirm-packaging-profile.dto';
 import { ACTIVE_SELLER_SKU_FILTER, ProductMaster, ProductMasterDocument } from './schemas/product-master.schema';
 import { MasterSkusService } from '../master-skus/master-skus.service';
 import { Order, OrderDocument } from '../orders/schemas/order.schema';
@@ -110,6 +112,15 @@ export type CatalogSyncShopOutcome =
   | { ok: false; platform: MarketplacePlatform; shopId: string; error: string };
 
 /** Kết quả xác nhận hồ sơ đóng gói: hồ sơ đã lưu + cảnh báo không chặn (vd độ dày lệch GSM). */
+export interface PackageFit {
+  /** Độ dày dùng để tính: số đo tay, hoặc tính từ GSM với quần áo; null = hàng này phải đo. */
+  heightCm: number | null;
+  /** Khác null = số nhập là cỡ trải phẳng; đây là cỡ sau khi gấp theo khuôn, dùng để tính và để lưu. */
+  folded: { lengthCm: number; widthCm: number } | null;
+  /** Túi đang dùng vừa gói, nhỏ nhất đứng đầu. */
+  zipBags: { code: string; widthCm: number; lengthCm: number }[];
+}
+
 export interface ConfirmProfileResult {
   product: ProductMasterDocument;
   warnings: string[];
@@ -815,6 +826,41 @@ export class ProductMasterService implements OnModuleInit {
   async suggestZipBag(pkg: { length_cm: number; width_cm: number; height_cm: number }): Promise<string | null> {
     const bags = await this.bagModel.find({ is_active: true }).select('code width_mm length_mm').lean();
     return suggestSmallestBag(pkg, bags)?.code ?? null;
+  }
+
+  /** Hồ sơ điền sẵn cho form từ các SKU đã đo cùng loại hàng — không ghi gì. */
+  async profileSuggestion(id: string, category: ProductCategory): Promise<SuggestedProfile | null> {
+    const product = await this.getProduct(id);
+    const measured = await this.productMasterModel
+      .find({ ...ACTIVE_SELLER_SKU_FILTER, packaging_profile_status: 'ready', product_category: category, _id: { $ne: product._id } })
+      .select('seller_sku product_category dimension fabric_gsm is_fragile orientation_rule max_stack_load_kg can_fold_in_half outer_requirement')
+      .lean();
+    return suggestProfile(product.seller_sku, category, measured);
+  }
+
+  /** Form hồ sơ hỏi trong lúc gõ số đo: cùng phép tính độ dày và túi zip như lúc lưu, không ghi gì. */
+  async packageFit(dto: PackageFitQueryDto): Promise<PackageFit> {
+    const thickness = garmentThicknessCm(dto.product_category, dto.fabric_gsm ?? null);
+    const measured = dto.height_cm ?? thickness;
+    if (measured === null) return { heightCm: null, folded: null, zipBags: [] };
+    const bags = await this.bagModel.find({ is_active: true }).select('code width_mm length_mm').lean();
+    const fits = (pkg: { length_cm: number; width_cm: number; height_cm: number }): typeof bags => bags.filter((bag) => bagFits(pkg, bag));
+    // Quần áo mà không túi nào chứa nổi dài × rộng thì đó là cỡ trải phẳng: gấp theo khuôn (PACKAGING_STANDARD §5.3).
+    // Độ dày đo lúc trải phẳng không còn đúng sau khi gấp nên lấy theo GSM.
+    const fold = GARMENT_FOLD_CM[dto.product_category];
+    const flat =
+      fold !== undefined && thickness !== null && fits({ length_cm: dto.length_cm, width_cm: dto.width_cm, height_cm: thickness }).length === 0
+        ? { length_cm: fold[0], width_cm: fold[1], height_cm: thickness }
+        : null;
+    const folded = flat && fits(flat).length > 0 ? flat : null;
+    const pkg = folded ?? { length_cm: dto.length_cm, width_cm: dto.width_cm, height_cm: measured };
+    return {
+      heightCm: pkg.height_cm,
+      folded: folded && { lengthCm: folded.length_cm, widthCm: folded.width_cm },
+      zipBags: fits(pkg)
+        .sort((a, b) => a.width_mm * a.length_mm - b.width_mm * b.length_mm)
+        .map((bag) => ({ code: bag.code, widthCm: bag.width_mm / 10, lengthCm: bag.length_mm / 10 })),
+    };
   }
 
   private parseDimension(raw?: string): number | undefined {

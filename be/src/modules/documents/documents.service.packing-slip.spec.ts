@@ -20,7 +20,7 @@ describe('DocumentsService.buildPackingSlip — theo kiện', () => {
     const service = new DocumentsService(
       { find: jest.fn(() => ({ sort: jest.fn().mockResolvedValue([orderA, orderB]) })) } as never,
       {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never,
-      { findOrderGroupById: jest.fn().mockResolvedValue({ _id: groupId, shop_name_snapshot: 'AURELLE', group_code: 'G-1' }) } as never,
+      { findOrderGroupById: jest.fn().mockResolvedValue({ _id: groupId, shop_name_snapshot: '200000000201', group_code: 'G-1' }) } as never,
       {} as never,
     );
     // Kiện 1 gộp A + B, kiện 2 chỉ có hàng của A.
@@ -43,6 +43,9 @@ describe('DocumentsService.buildPackingSlip — theo kiện', () => {
     ]);
     await service.buildPackingSlip(groupId.toString(), 2);
     expect(render.mock.calls[1]?.[0].orders.map((o) => o.platformOrderId)).toEqual(['A-1']);
+    // Đầu phiếu ghi tên sàn của các đơn trong tờ, không in mã số shop.
+    expect(render.mock.calls[0]?.[0].shopName).toBe('AURELLE + Chợ Phiên');
+    expect(render.mock.calls[1]?.[0].shopName).toBe('AURELLE');
   });
 
   it('không truyền kiện: mọi đơn của nhóm; kiện không có → DOC_PARCEL_NOT_FOUND', async () => {
