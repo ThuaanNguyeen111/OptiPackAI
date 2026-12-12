@@ -117,7 +117,7 @@ function purgeDoneMessage(
 
 const formCardClass = 'rounded-lg border border-line bg-surface-alt p-3'
 
-type StockActionId = 'receive' | 'move' | 'retarget' | 'min' | 'ledger'
+type StockActionId = 'receive' | 'move' | 'retarget' | 'ledger'
 
 function reportPlacementBlock(
   err: unknown,
@@ -790,6 +790,10 @@ function WarehouseListPanel({
 /** BE: mỗi khu tối đa 5 dãy (D1–D5), mỗi bên dãy tối đa 5 kệ. */
 const RACK_AISLES = ['D1', 'D2', 'D3', 'D4', 'D5']
 const RACK_BAYS = [1, 2, 3, 4, 5]
+/** Khớp BE `PICK_BIN_MAX_CAPACITY` / `RESERVE_BIN_MAX_CAPACITY` / `PICK_REFILL_BELOW` (warehouse.service.ts). */
+const PICK_BIN_MAX_CAPACITY = 30
+const RESERVE_BIN_MAX_CAPACITY = 500
+const PICK_REFILL_BELOW = 5
 
 const ZONE_PAGE_SIZE = 5
 const ZONE_PAGE_SIZES = [5, 10, 20]
@@ -822,7 +826,6 @@ function ZonesTab({
   const [code, setCode] = useState('')
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
-  const [zoneType, setZoneType] = useState<ZoneType>('pick')
   const [editType, setEditType] = useState<ZoneType>('pick')
   const [editId, setEditId] = useState('')
   const [editName, setEditName] = useState('')
@@ -884,9 +887,7 @@ function ZonesTab({
       zone_code: code.trim(),
       zone_name: name.trim(),
       description: description.trim() || undefined,
-      zone_type: zoneType,
     })
-    setZoneType('pick')
     setCode('')
     setName('')
     setDescription('')
@@ -896,7 +897,7 @@ function ZonesTab({
   return (
     <div className="space-y-4">
       <form
-        className={cn(formCardClass, 'grid gap-2 sm:grid-cols-[110px_minmax(0,1fr)_minmax(0,1fr)_11rem_auto]')}
+        className={cn(formCardClass, 'grid gap-2 sm:grid-cols-[110px_minmax(0,1fr)_minmax(0,1fr)_auto]')}
         onSubmit={(e) => {
           e.preventDefault()
           void submit()
@@ -918,12 +919,6 @@ function ZonesTab({
           value={description}
           maxLength={500}
           onChange={(e) => setDescription(e.target.value)}
-        />
-        <Select
-          aria-label={vi ? 'Loại khu' : 'Zone type'}
-          value={zoneType}
-          onChange={(next) => setZoneType(next as ZoneType)}
-          options={zoneTypeOptions(vi)}
         />
         <Button
           type="submit"
@@ -996,7 +991,7 @@ function ZonesTab({
                   ) : (
                     zone.zoneName
                   )}
-                  {editId === zone.id ? (
+                  {editId === zone.id && zone.zoneType === 'reserve' ? (
                     <div className="mt-1" onClick={(e) => e.stopPropagation()}>
                       <Select
                         aria-label={vi ? 'Loại khu' : 'Zone type'}
@@ -1041,7 +1036,7 @@ function ZonesTab({
                             .updateZone(zone.id, {
                               zone_name: editName.trim(),
                               description: editDescription.trim(),
-                              zone_type: editType,
+                              ...(zone.zoneType === 'reserve' && editType === 'pick' ? { zone_type: 'pick' as const } : {}),
                             })
                             .then(() => setEditId(''))
                         }}
@@ -1627,8 +1622,12 @@ function BinsTab({
   const [editCategory, setEditCategory] = useState('')
   const [editSize, setEditSize] = useState('')
   const [editColor, setEditColor] = useState('')
-  const [occupancyFilter, setOccupancyFilter] = useState<'all' | BinOccupancy>('all')
-  const [onlyNoCapacity, setOnlyNoCapacity] = useState(false)
+  const editMaxCapacity =
+    api.zones.find((zone) => zone.id === editBin?.zoneId)?.zoneType === 'reserve'
+      ? RESERVE_BIN_MAX_CAPACITY
+      : PICK_BIN_MAX_CAPACITY
+  const [occupancyFilter, setOccupancyFilter] = useState<'all' | BinOccupancy | 'no_capacity'>('all')
+  const onlyNoCapacity = occupancyFilter === 'no_capacity'
   const noCapacityInWarehouse = api.allBins.filter((bin) => bin.capacity === null && bin.isActive).length
 
   useEffect(() => {
@@ -1706,12 +1705,12 @@ function BinsTab({
   const allVisibleBins = useMemo(
     () =>
       binRows.filter((bin) => {
-        if (onlyNoCapacity && bin.capacity !== null) return false
+        if (occupancyFilter === 'no_capacity') return bin.capacity === null
         if (occupancyFilter === 'all') return true
         const stock = assignmentByBinId.get(bin.id)
         return resolveBinOccupancy(bin, stock?.quantityOnHand ?? 0) === occupancyFilter
       }),
-    [binRows, occupancyFilter, onlyNoCapacity, assignmentByBinId],
+    [binRows, occupancyFilter, assignmentByBinId],
   )
   const binPaged = pageSlice(allVisibleBins, binPage, BIN_PAGE_SIZE)
   const visibleBins = binPaged.rows
@@ -1939,9 +1938,21 @@ label={vi ? 'Số ô mỗi tầng' : 'Cells per tier'}
 label={vi ? 'Sức chứa mỗi ô' : 'Capacity per cell'}
             type="number"
             min={1}
-            max={100000}
+            max={PICK_BIN_MAX_CAPACITY}
             required
-                  placeholder={vi ? '1 – 100.000' : '1 – 100,000'}
+                  placeholder={`1 – ${PICK_BIN_MAX_CAPACITY}`}
+                  hint={
+                    vi
+                      ? `Tối đa ${PICK_BIN_MAX_CAPACITY}. Hàng dư tự vào Khu lưu trữ.`
+                      : `Up to ${PICK_BIN_MAX_CAPACITY}. Overflow goes to storage.`
+                  }
+                  error={
+                    rackCapacity.trim() !== '' && !capacityInRange(rackCapacity, PICK_BIN_MAX_CAPACITY)
+                      ? vi
+                        ? `Từ 1 đến ${PICK_BIN_MAX_CAPACITY}.`
+                        : `1 to ${PICK_BIN_MAX_CAPACITY}.`
+                      : undefined
+                  }
                   value={rackCapacity}
                   onChange={(e) => setRackCapacity(e.target.value)}
           />
@@ -1993,7 +2004,8 @@ label={vi ? 'Sức chứa mỗi ô' : 'Capacity per cell'}
               !RACK_BAYS.includes(rackBay) ||
               rackCells < 1 ||
               rackCells > 9 ||
-              !tiersReady
+              !tiersReady ||
+              !capacityInRange(rackCapacity, PICK_BIN_MAX_CAPACITY)
             }
           >
             {vi ? 'Tạo kệ' : 'Create rack'}
@@ -2094,6 +2106,7 @@ label={vi ? 'Sức chứa mỗi ô' : 'Capacity per cell'}
               className="grid items-start gap-2 rounded-lg border border-line bg-surface-alt p-3 sm:grid-cols-5"
               onSubmit={(e) => {
                 e.preventDefault()
+                if (!capacityInRange(editCapacity, editMaxCapacity)) return
                 void api
                   .updateBin(editBin.id, {
                     capacity: Number(editCapacity),
@@ -2120,9 +2133,17 @@ label={vi ? 'Sức chứa mỗi ô' : 'Capacity per cell'}
               <Input
                 type="number"
                 min={1}
-                max={100000}
+                max={editMaxCapacity}
                 required
                 label={vi ? 'Sức chứa' : 'Capacity'}
+                hint={vi ? `Tối đa ${editMaxCapacity}.` : `Up to ${editMaxCapacity}.`}
+                error={
+                  editCapacity.trim() !== '' && !capacityInRange(editCapacity, editMaxCapacity)
+                    ? vi
+                      ? `Từ 1 đến ${editMaxCapacity}.`
+                      : `1 to ${editMaxCapacity}.`
+                    : undefined
+                }
                 value={editCapacity}
                 onChange={(e) => setEditCapacity(e.target.value)}
               />
@@ -2163,6 +2184,7 @@ label={vi ? 'Sức chứa mỗi ô' : 'Capacity per cell'}
               ['empty', vi ? 'Ô trống' : 'Empty'],
               ['in_use', vi ? 'Đang chứa' : 'In use'],
               ['full', vi ? 'Đầy' : 'Full'],
+              ['no_capacity', vi ? 'Chưa có sức chứa' : 'No capacity'],
             ] as const
           ).map(([id, label]) => (
             <Button
@@ -2179,18 +2201,6 @@ label={vi ? 'Sức chứa mỗi ô' : 'Capacity per cell'}
               {label}
             </Button>
           ))}
-          <Button
-            type="button"
-            size="sm"
-            variant={onlyNoCapacity ? 'primary' : 'secondary'}
-            aria-pressed={onlyNoCapacity}
-            onClick={() => {
-              setOnlyNoCapacity((on) => !on)
-              setBinPage(1)
-            }}
-          >
-            {vi ? 'Chưa có sức chứa' : 'No capacity'}
-          </Button>
         </div>
         {noCapacityInWarehouse > 0 ? (
           <p className="text-xs text-warning">
@@ -2342,6 +2352,19 @@ label={vi ? 'Sức chứa mỗi ô' : 'Capacity per cell'}
               </TableRow>
               )
             })}
+            {allVisibleBins.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={6} className="py-6 text-center text-sm text-ink-muted">
+                  {onlyNoCapacity
+                    ? vi
+                      ? 'Mọi ô đã có sức chứa.'
+                      : 'Every bin has a capacity.'
+                    : vi
+                      ? 'Không có ô nào khớp bộ lọc.'
+                      : 'No bins match this filter.'}
+                </TableCell>
+              </TableRow>
+            ) : null}
           </TableBody>
         </Table>
         {allVisibleBins.length > BIN_PAGE_SIZE ? (
@@ -2723,13 +2746,6 @@ function stockActionMeta(vi: boolean): Array<{
         : 'Point the whole line at another bin. Remaining stock moves with it.',
     },
     {
-      id: 'min',
-      label: vi ? 'Mức tối thiểu' : 'Minimum level',
-      hint: vi
-        ? 'Tồn ≤ mức này thì vào "Cần bổ sung". Để trống là không theo dõi.'
-        : 'At or below this level it is listed for refilling. Blank = not tracked.',
-    },
-    {
       id: 'ledger',
       label: vi ? 'Sổ cái' : 'Ledger',
       hint: vi
@@ -2806,49 +2822,15 @@ function BinPick({
   )
 }
 
-/** Mức tối thiểu chỉ đặt cho ô ở khu lấy hàng và đã có sức chứa; null = ô không đặt được. */
-function minLevelMax(api: Api, binLocationId: string): number | null {
-  const bin = api.allBins.find((item) => item.id === binLocationId)
-  const zone = api.zones.find((item) => item.id === bin?.zoneId)
-  if (!bin || bin.capacity === null || !zone || zone.zoneType === 'reserve') return null
-  return bin.capacity - 1
-}
-
-function MinLevelForm({ vi, api, row, max }: { vi: boolean; api: Api; row: Api['assignments'][number]; max: number }) {
-  const [value, setValue] = useState(typeof row.minQuantity === 'number' ? String(row.minQuantity) : '')
-  const parsed = value.trim() === '' ? null : Number(value)
-  const invalid = parsed !== null && (!Number.isInteger(parsed) || parsed < 0 || parsed > max)
-  const unchanged = parsed === (row.minQuantity ?? null)
-
-  return (
-    <form
-      className="flex flex-wrap items-end gap-2.5"
-      onSubmit={(e) => {
-        e.preventDefault()
-        if (!invalid && !unchanged) void api.setMinQuantity(row.id, parsed).catch(() => undefined)
-      }}
-    >
-      <Input
-        wrapperClassName="w-44"
-        type="number"
-        min={0}
-        max={max}
-        label={vi ? 'Mức tối thiểu' : 'Minimum level'}
-        value={value}
-        error={invalid ? (vi ? `Từ 0 đến ${max}.` : `0 to ${max}.`) : undefined}
-        onChange={(e) => setValue(e.target.value)}
-      />
-      <Button type="submit" variant="secondary" disabled={invalid || unchanged || api.mutating}>
-        {vi ? 'Lưu mức' : 'Save level'}
-      </Button>
-    </form>
-  )
+function capacityInRange(raw: string, max: number): boolean {
+  const value = Number(raw)
+  return raw.trim() !== '' && Number.isInteger(value) && value >= 1 && value <= max
 }
 
 function zoneTypeOptions(vi: boolean) {
   return [
-    { value: 'pick', label: vi ? 'Khu lấy hàng' : 'Pick zone' },
-    { value: 'reserve', label: vi ? 'Khu dự trữ' : 'Reserve zone' },
+    { value: 'reserve', label: vi ? 'Khu dự trữ (cũ)' : 'Reserve zone (legacy)' },
+    { value: 'pick', label: vi ? 'Chuyển sang khu lấy hàng' : 'Switch to pick zone' },
   ]
 }
 
@@ -2879,8 +2861,7 @@ function StockTab({
   const [ledgerLoadingId, setLedgerLoadingId] = useState<string | null>(null)
   const [movementsById, setMovementsById] = useState<Record<string, InventoryMovementRecord[]>>({})
 
-  const isLowStock = (row: Api['assignments'][number]) =>
-    row.quantityOnHand === 0 || (typeof row.minQuantity === 'number' && row.quantityOnHand <= row.minQuantity)
+  const isLowStock = (row: Api['assignments'][number]) => row.quantityOnHand < PICK_REFILL_BELOW
 
   const lowCount = useMemo(
     () => api.assignments.filter((row) => isLowStock(row)).length,
@@ -3022,6 +3003,11 @@ function StockTab({
                 value="low"
                 count={lowCount > 0 ? lowCount : undefined}
                 countTone="warning"
+                title={
+                  vi
+                    ? `Còn dưới ${PICK_REFILL_BELOW} cái là tự báo bổ sung`
+                    : `Flagged for refill below ${PICK_REFILL_BELOW}`
+                }
               >
                 {vi ? 'Cần bổ sung' : 'Low / empty'}
               </TabsTrigger>
@@ -3055,8 +3041,7 @@ function StockTab({
           ) : (
             paged.rows.map((row) => {
               const expanded = expandedId === row.id
-              const minMax = minLevelMax(api, row.binLocationId)
-              const actions = stockActionMeta(vi).filter((item) => item.id !== 'min' || minMax !== null)
+              const actions = stockActionMeta(vi)
               const rawAction = actionById[row.id] ?? 'receive'
               const action: StockActionId = actions.some((item) => item.id === rawAction) ? rawAction : 'receive'
               const active = actions.find((item) => item.id === action)
@@ -3092,11 +3077,6 @@ function StockTab({
                     </TableCell>
                     <TableCell className="whitespace-nowrap">
                       <span className="font-mono text-sm font-medium text-ink">{binLabel}</span>
-                      {typeof row.minQuantity === 'number' ? (
-                        <p className="mt-0.5 text-xs text-ink-muted tabular-nums">
-                          {vi ? 'Tối thiểu' : 'Min'} {row.minQuantity}
-                        </p>
-                      ) : null}
                     </TableCell>
                     <TableCell numeric className="whitespace-nowrap">
                       <Badge
@@ -3243,16 +3223,6 @@ function StockTab({
                                 </Button>
                               </div>
                             </div>
-                          ) : null}
-
-                          {action === 'min' && minMax !== null ? (
-                            <MinLevelForm
-                              key={`${row.id}:${row.minQuantity ?? ''}`}
-                              vi={vi}
-                              api={api}
-                              row={row}
-                              max={minMax}
-                            />
                           ) : null}
 
                           {action === 'move' ? (

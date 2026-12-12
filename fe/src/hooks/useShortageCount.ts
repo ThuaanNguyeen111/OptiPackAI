@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { getIncidentCount, getShortageCount } from '../api/order-groups.api'
+import { getPendingReturnCount } from '../api/returns.api'
 import { setVisibleInterval } from '../utils/visible-interval'
 
 const POLL_MS = 60_000
@@ -42,4 +43,9 @@ export function useShortageCount(enabled: boolean): number | null {
 /** Số sự cố lấy hàng đang chờ quyết định (mục Sự cố). */
 export function useIncidentCount(enabled: boolean): number | null {
   return usePolledCount(getIncidentCount, enabled)
+}
+
+/** Số phiếu trả hàng chờ duyệt (mục Trả hàng). */
+export function usePendingReturnCount(enabled: boolean): number | null {
+  return usePolledCount(getPendingReturnCount, enabled)
 }

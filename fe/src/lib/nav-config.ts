@@ -50,6 +50,9 @@ export type NavGroup = {
 /** Mục menu mang số đếm nhóm thiếu hàng (Hỏa tốc và Thiếu hàng là bộ lọc ngay trong trang này). */
 export const ORDER_GROUPS_PATH = '/app/order-groups'
 export const INCIDENTS_PATH = '/app/admin/incidents'
+/** Mục Trả hàng mang số phiếu chờ duyệt: Admin và Chủ cửa hàng đi hai đường khác nhau. */
+export const ADMIN_RETURNS_PATH = '/app/admin/returns'
+export const RETURNS_PATH = '/app/returns'
 
 const dashboard: NavItem = { to: '/app', end: true, labelVi: 'Tổng quan', labelEn: 'Dashboard', icon: LayoutDashboard }
 const orderGroups: NavItem[] = [
@@ -84,7 +87,7 @@ const ADMIN_NAV: NavGroup[] = [
       { to: '/app/admin/orders', labelVi: 'Đơn hàng', labelEn: 'Orders', icon: Package },
       ...orderGroups,
       { to: INCIDENTS_PATH, labelVi: 'Sự cố', labelEn: 'Incidents', icon: AlertTriangle },
-      { to: '/app/admin/returns', labelVi: 'Trả hàng', labelEn: 'Returns', icon: PackageX },
+      { to: ADMIN_RETURNS_PATH, labelVi: 'Trả hàng', labelEn: 'Returns', icon: PackageX },
     ],
   },
   {
@@ -129,7 +132,7 @@ const STAFF_NAV: NavGroup[] = [
     items: [
       { to: '/app/orders', labelVi: 'Đơn đa kênh', labelEn: 'Omnichannel orders', icon: Package },
       ...orderGroups,
-      { to: '/app/returns', labelVi: 'Trả hàng', labelEn: 'Returns', icon: PackageX },
+      { to: RETURNS_PATH, labelVi: 'Trả hàng', labelEn: 'Returns', icon: PackageX },
       { to: '/app/order-sync', labelVi: 'Đồng bộ đơn', labelEn: 'Order sync', icon: RefreshCw },
       packingSettings,
       { to: '/app/staff', labelVi: 'Nhân viên', labelEn: 'Staff directory', icon: Users },
