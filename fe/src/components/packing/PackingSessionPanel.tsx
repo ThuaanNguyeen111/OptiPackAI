@@ -335,6 +335,9 @@ export function PackingSessionPanel({
         const photoError = tried[photoKey] && requireSealPhoto && photos.length === 0 ? missingPhotoProblem(vi) : null
         const slipPrinted = parcel.slipPrintedAt != null
         const slipLines = parcelSlipLines(parcel, platformOf)
+        // 12/12/2026 — kiện túi đổi sang túi khác, kiện thùng đổi sang thùng khác.
+        const isMailer = parcel.box.kind === 'mailer'
+        const choices = boxes.filter((box) => (box.kind === 'mailer') === isMailer)
         // 12/12/2026 — 5 bước làm tuần tự: bước sau khoá tới khi xong bước trước. Cân phải do người gõ (số ước tính không tính).
         const labelDone = labelPrinted[photoKey] === true
         const weighed = sealWeights[photoKey] !== undefined && parseSealWeight(sealWeight) != null
@@ -533,16 +536,16 @@ export function PackingSessionPanel({
             {working ? (
               <details className="mt-2 min-w-0 rounded-lg border border-line">
                 <summary className="cursor-pointer select-none px-3 py-2 text-sm font-medium text-ink">
-                  {vi ? 'Đổi sang thùng khác' : 'Use a different box'}
+                  {isMailer ? (vi ? 'Đổi sang túi khác' : 'Use a different mailer') : vi ? 'Đổi sang thùng khác' : 'Use a different box'}
                 </summary>
                 <div className="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-2 border-t border-line p-3">
                   <Select searchable
-                    label={vi ? 'Thùng thay thế' : 'New box'}
+                    label={isMailer ? (vi ? 'Túi thay thế' : 'New mailer') : vi ? 'Thùng thay thế' : 'New box'}
                     wrapperClassName="min-w-0"
-                    value={boxCode}
+                    value={choices.some((box) => box.code === boxCode) ? boxCode : ''}
                     onChange={setBoxCode}
-                    hint={boxSpecLine(boxes.find((box) => box.code === boxCode), vi)}
-                    options={boxes.map((box) => boxSelectOption(box, vi))}
+                    hint={boxSpecLine(choices.find((box) => box.code === boxCode), vi)}
+                    options={choices.map((box) => boxSelectOption(box, vi))}
                   />
                   <Select
                     label={vi ? 'Lý do đổi' : 'Reason'}
@@ -552,7 +555,7 @@ export function PackingSessionPanel({
                     options={ADJUSTMENT_REASONS.map((reason) => ({ value: reason, label: vi ? PACKING_REASON_LABELS[reason].vi : PACKING_REASON_LABELS[reason].en }))}
                   />
                   <Select
-                    label={vi ? 'Thùng vừa bỏ ra' : 'Removed box'}
+                    label={isMailer ? (vi ? 'Túi vừa bỏ ra' : 'Removed mailer') : vi ? 'Thùng vừa bỏ ra' : 'Removed box'}
                     wrapperClassName="min-w-0"
                     value={oldOutcome}
                     onChange={(next) => setOldOutcome(next as 'unused' | 'damaged')}
@@ -562,7 +565,7 @@ export function PackingSessionPanel({
                     ]}
                   />
                   <Button
-                    disabled={busy || boxCode.length === 0}
+                    disabled={busy || !choices.some((box) => box.code === boxCode)}
                     onClick={() =>
                       void run(() =>
                         changeParcelBoxInSession(groupId, parcel.parcelNo, {
@@ -576,7 +579,7 @@ export function PackingSessionPanel({
                     variant="secondary"
                     className="col-span-full justify-self-start"
                   >
-                    {vi ? 'Đổi thùng lúc đóng' : 'Change box while packing'}
+                    {isMailer ? (vi ? 'Đổi túi lúc đóng' : 'Change mailer while packing') : vi ? 'Đổi thùng lúc đóng' : 'Change box while packing'}
                   </Button>
                 </div>
               </details>

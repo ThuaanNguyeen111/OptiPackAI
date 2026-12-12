@@ -1100,6 +1100,37 @@ describe('PackingPlanService', () => {
       for (const p of updated.parcels) expect(p.box_comparison).not.toBeNull();
     });
 
+    it('12/12/2026 — kiện quần áo đổi sang túi niêm phong; kiện hàng cứng thì bị chặn', async () => {
+      const bag = { code: 'MAILER-40X50', name: 'Túi 40×50', width_mm: 400, length_mm: 500, tare_g: 10, max_load_g: 5000, price_vnd: 900 };
+      boxService.listActiveMailerSpecs.mockResolvedValue([bag]);
+      stock.set(bag.code, 20);
+      allocations = [
+        { order_id: new Types.ObjectId().toString(), platform_order_id: 'DEMO-1', items: [tee(1)] },
+        { order_id: new Types.ObjectId().toString(), platform_order_id: 'DEMO-2', items: [shoebox(2)] },
+      ];
+      const plan = await computed();
+      const clothes = plan.parcels.find((p) => p.platform_order_id === 'DEMO-1');
+      const shoes = plan.parcels.find((p) => p.platform_order_id === 'DEMO-2');
+      if (!clothes || !shoes) throw new Error('thiếu kiện');
+      const updated = await service.changeBox(
+        groupId,
+        clothes.parcel_no,
+        { box_code: bag.code, reason: 'RECOMMENDED_BOX_NOT_IN_STOCK', expected_version: plan.version },
+        userId,
+      );
+      const changed = updated.parcels.find((p) => p.parcel_no === clothes.parcel_no);
+      expect(changed?.box.code).toBe(bag.code);
+      expect(changed?.box.kind).toBe('mailer');
+      await expect(
+        service.changeBox(
+          groupId,
+          shoes.parcel_no,
+          { box_code: bag.code, reason: 'OTHER', note: 'thử', expected_version: updated.version },
+          userId,
+        ),
+      ).rejects.toMatchObject({ errorCode: PACKING_ERROR_CODES.BOX_DOES_NOT_FIT });
+    });
+
     it('đổi sang thùng không vừa → PACKING_BOX_DOES_NOT_FIT', async () => {
       const plan = await computed();
       const shoes = plan.parcels.find((p) => p.platform_order_id === 'DEMO-2');

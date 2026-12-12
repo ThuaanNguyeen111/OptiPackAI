@@ -459,6 +459,8 @@ export function PackagingWorkbench() {
     () => null,
   )
   const [boxStock, setBoxStock] = useState<PackagingMaterialStock[]>([])
+  /** Túi niêm phong đang dùng — kiện túi chỉ đổi sang túi (12/12/2026). */
+  const [mailerStock, setMailerStock] = useState<PackagingMaterialStock[]>([])
   const [boxStockError, setBoxStockError] = useState<string | null>(null)
   const [summaries, setSummaries] = useState<Record<string, PackingPlanSummary>>({})
   const [staff, setStaff] = useState<PackingStaffMember[]>([])
@@ -636,6 +638,7 @@ export function PackagingWorkbench() {
     try {
       const rows = await listPackagingMaterials()
       setBoxStock(rows.filter((row) => row.kind === 'box' && row.isActive))
+      setMailerStock(rows.filter((row) => row.kind === 'mailer' && row.isActive))
       setBoxStockError(null)
     } catch (err: unknown) {
       setBoxStockError(formatApiError(err))
@@ -1037,6 +1040,9 @@ export function PackagingWorkbench() {
     }
   }
 
+  const adjustMailer = plan?.parcels.find((parcel) => parcel.parcelNo === parcelNo)?.box.kind === 'mailer'
+  const adjustChoices = adjustMailer ? mailerStock : boxStock
+
   async function onAdjust(): Promise<void> {
     if (!group || !plan || parcelNo == null) {
       setActionError(
@@ -1044,10 +1050,10 @@ export function PackagingWorkbench() {
       )
       return
     }
-    const chosen = boxStock.find((row) => row.code === boxCode)
+    const chosen = adjustChoices.find((row) => row.code === boxCode)
     if (!chosen) {
       setActionError(
-        vi ? 'Chọn thùng trong danh mục.' : 'Choose a box from the catalog.',
+        adjustMailer ? (vi ? 'Chọn túi trong danh mục.' : 'Choose a mailer from the catalog.') : vi ? 'Chọn thùng trong danh mục.' : 'Choose a box from the catalog.',
       )
       return
     }
@@ -1062,7 +1068,7 @@ export function PackagingWorkbench() {
 
   async function submitAdjust(): Promise<void> {
     if (!group || !plan || parcelNo == null) return
-    const chosen = boxStock.find((row) => row.code === boxCode)
+    const chosen = adjustChoices.find((row) => row.code === boxCode)
     if (!chosen) return
     setActionBusy(true)
     setActionError(null)
@@ -1975,7 +1981,7 @@ export function PackagingWorkbench() {
                         <PackingSessionPanel
                           groupId={group.id}
                           plan={plan}
-                          boxes={boxStock}
+                          boxes={[...boxStock, ...mailerStock]}
                           vi={vi}
                           requireSealPhoto={requireSealPhoto}
                           platformOf={platformOf}
@@ -2683,16 +2689,19 @@ export function PackagingWorkbench() {
           <Select
                   label={vi ? 'Kiện' : 'Parcel'}
                   value={parcelNo == null ? '' : String(parcelNo)}
-                  onChange={(next) => setParcelNo(Number(next))}
+                  onChange={(next) => {
+                    setParcelNo(Number(next))
+                    setBoxCode(plan?.parcels.find((parcel) => parcel.parcelNo === Number(next))?.box.code ?? '')
+                  }}
                   options={(plan?.parcels ?? []).map((parcel) => ({ value: String(parcel.parcelNo), label: `#${String(parcel.parcelNo)} ${parcel.box.code}` }))}
                 />
           <Select searchable
-                  label={vi ? 'Thùng trong danh mục' : 'Catalog box'}
-                  placeholder={vi ? 'Chọn thùng' : 'Choose a box'}
+                  label={adjustMailer ? (vi ? 'Túi trong danh mục' : 'Catalog mailer') : vi ? 'Thùng trong danh mục' : 'Catalog box'}
+                  placeholder={adjustMailer ? (vi ? 'Chọn túi' : 'Choose a mailer') : vi ? 'Chọn thùng' : 'Choose a box'}
                   value={boxCode}
                   onChange={setBoxCode}
-                  hint={boxSpecLine(boxStock.find((row) => row.code === boxCode), vi)}
-                  options={boxStock.map((row) => boxSelectOption(row, vi))}
+                  hint={boxSpecLine(adjustChoices.find((row) => row.code === boxCode), vi)}
+                  options={adjustChoices.map((row) => boxSelectOption(row, vi))}
                 />
           <Select
                   label={vi ? 'Lý do điều chỉnh' : 'Adjustment reason'}
