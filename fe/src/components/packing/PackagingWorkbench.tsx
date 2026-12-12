@@ -2692,7 +2692,7 @@ export function PackagingWorkbench() {
                   value={boxCode}
                   onChange={setBoxCode}
                   hint={boxSpecLine(boxStock.find((row) => row.code === boxCode), vi)}
-                  options={boxStock.map((row) => boxSelectOption(row, vi, `${row.name} (${row.code})`))}
+                  options={boxStock.map((row) => boxSelectOption(row, vi))}
                 />
           <Select
                   label={vi ? 'Lý do điều chỉnh' : 'Adjustment reason'}
