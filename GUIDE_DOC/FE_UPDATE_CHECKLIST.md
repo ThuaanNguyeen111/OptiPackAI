@@ -13,6 +13,7 @@
 
 | # | Việc | Mục | Ước lượng | Trạng thái |
 |---|---|---|---|---|
+| 42 | 🆕 12/12 **Trang Nhóm đơn: hiện các chức năng mới của BE** (AOFP-352, 554, 563, 461) — nhóm chờ khách xác nhận giao thiếu, phần khách đồng ý thiếu, hủy cả nhóm gộp | 41 | ~2 giờ | ☐ Chưa làm |
 | 41 | 🆕 11/12 **Phiếu nhập phải khớp số trên phiếu + Từ chối lô + AI đọc sai; hỏa tốc chờ khách** (BE AOFP-553 – 555) | 40 | ~1 ngày | ☐ Chưa làm |
 | 40 | 🆕 11/12 **Lấy hàng theo khay: SKU chia nhiều đơn** (lỗi FE, không đổi BE) — 🟡 AOFP-535 (trên main) đã sửa trường hợp lấy đủ cả dòng (khay nào cũng tự đủ); còn: lấy một phần nhiều cái chỉ cho chọn 1 khay, chip khay không bấm được, số đã xếp (khi chưa lấy đủ) mất khi tải lại trang | 39 | ~3 giờ | ☐ Chưa làm |
 | 39 | 🆕 11/12 **Phiếu nhập: ô tích "Giữ phần dư trong ô (+30%)" từng dòng** (BE AOFP-539) | 38 | ~1–2 giờ | ☐ Chưa làm |
@@ -33,6 +34,22 @@
 **Quy ước chung** ở đầu file vẫn áp dụng. Chưa bấm thử trên dữ liệu thật — ô nghiệm thu ở phụ lục vẫn là việc của người test.
 
 ---
+
+## 41. 🆕 12/12/2026 — Trang Nhóm đơn: hiện các chức năng mới của BE (dòng 42)
+
+Đối chiếu `fe/src/pages/OrderGroupsPage.tsx` (bản AOFP-547) với BE tới AOFP-563. Các phần nhóm đã chốt bỏ (Đi cùng, Gộp nhóm, Nhả giữ chỗ, đặt Hỏa tốc tay) **không** làm lại. Trang hiện chưa đọc `customerConfirmation`, `shortAllowance` (type `OrderGroup` mới có `customerConfirmation?: { deadlineAt }`).
+
+| # | Việc | Cách làm |
+|---|---|---|
+| 41.1 | Tầng API | `fe/src/types/order-groups.ts`: `customerConfirmation` đủ `{ orderIds, requestedAt, deadlineAt, express, shortItems[] { orderId, sku, quantity } }`; thêm `shortAllowance: { pickRound, items[] } \| null`. Map trong `order-groups.api.ts` (`mapCustomerConfirmation`). |
+| 41.2 | Danh sách: nhóm đang chờ khách | Nhóm `partial_needs_review` có `customerConfirmation` → nhãn **"Chờ khách xác nhận"** thay "Chờ quyết định" ở cột trạng thái; hỏa tốc (`express: true`) thêm **"còn X phút"** đếm ngược tới `deadlineAt` (đỏ khi < 5 phút), thường thì ghi hạn ngày giờ (24 giờ). Dòng tóm tắt thêm số "n chờ khách". |
+| 41.3 | Chi tiết nhóm: khung chờ khách | `Alert` "Đang chờ khách xác nhận nhận thiếu" + hạn, liệt kê `shortItems` theo đơn (mã đơn, người nhận lấy từ `orders[]`, SKU × số). Ghi rõ: quá hạn → đơn bị hủy (hỏa tốc 30 phút) / tự giao phần có sẵn (thường 24 giờ). Không có nút ở trang này. |
+| 41.4 | Chi tiết nhóm: khách đã đồng ý thiếu | `shortAllowance` khác null → dòng "Khách đã đồng ý nhận thiếu: SKU × số (đơn …) — kho lấy nốt các món còn lại" (nhóm quay về `picking`). |
+| 41.5 | Đơn 1 món bị hủy ngay (hỏa tốc thiếu hàng) | Không cần field mới: đơn `canceled` → nhãn "Một phần đã hủy" / "Đã hủy hết" có sẵn. (Danh sách `orders[]` của nhóm chưa có cờ "shop hủy"; muốn biết lý do thì xem Lịch sử nhanh — mốc `order.seller_canceled`.) |
+| 41.6 | Hủy cả nhóm gộp (Store Owner, Admin) — tuỳ chọn | Web đã có ở trang Đơn hàng (`SellerCancelPanel`, gọi `sellerCancelGroup`). Muốn có ở trang Nhóm đơn thì dùng lại panel đó: nút **"Hủy cả nhóm"** ở khung chi tiết cho nhóm website (AURELLE / Chợ Phiên) chưa giao vận chuyển: hộp xác nhận liệt kê đơn + ô lý do (khách đọc được) → `POST /order-groups/:id/seller-cancel { reason, order_ids }` (hàm có sẵn trong `order-groups.api.ts`). 409 (danh sách đơn đã đổi) → tải lại nhóm, hỏi lại. |
+| 41.7 | Dọn | Mục 30.3 (ô "Phải đóng gói trong (giờ)" ở trang Nhóm đơn) **bỏ** vì AOFP-547 đã gỡ chỗ đặt Hỏa tốc tay. Tiêu đề "Thiếu tồn khả dụng (K5)" → "Thiếu hàng trong kho". |
+
+**Kiểm tra:** nhóm hỏa tốc AURELLE 2 đơn, báo thiếu 1 món → trang Nhóm đơn hiện "Chờ khách xác nhận · còn 29 phút" + món đang hỏi; khách đồng ý → nhóm về Đang lấy hàng, chi tiết hiện "Khách đã đồng ý nhận thiếu".
 
 ## 40. 🆕 11/12/2026 — Phiếu nhập phải khớp số trên phiếu, Từ chối lô, AI đọc sai; nhóm hỏa tốc chờ khách (dòng 41, BE AOFP-553 – 555)
 
@@ -344,7 +361,7 @@ BE: `API_LIST.md` mục 37. Nguồn: tài liệu "Rà soát unhappy case BE" m�
 |---|---|---|
 | 30.1 | Product Master → "Xác nhận số đo" (`catalog.api.ts` ~608, `PUT /product-master/:id/packaging-profile`) | Bắt 422 `PM_UNUSUAL_MEASUREMENT`: hiện hộp xác nhận với `message` (VD "Áo thun thường ≤ 50 cm mỗi chiều và ≤ 1 kg. Bạn nhập 300 × 200 × 100 cm, 80 kg — đúng không?"), tô đỏ các ô trong `details.exceeded[]`. Bấm "Đúng, lưu" → gửi lại y body + `confirm_unusual_size: true`; bấm "Sửa lại" → quay về form |
 | 30.2 | Master SKU (form tạo/sửa) | Ô cân nặng: tối đa **100** kg (trước 200) |
-| 30.3 | Nhóm đơn → "Hỏa tốc" (`OrderGroupsPage.tsx` ~424) | Ô "Phải đóng gói trong (giờ)": `min=1 max=24`; BE trả 400 nếu > 24 |
+| 30.3 | ~~Nhóm đơn → "Hỏa tốc"~~ (bỏ 12/12 — AOFP-547 đã gỡ, xem 41.7) (`OrderGroupsPage.tsx` ~424) | Ô "Phải đóng gói trong (giờ)": `min=1 max=24`; BE trả 400 nếu > 24 |
 | 30.4 | Vật tư đóng gói (`PackagingMaterialsPage.tsx`) | Thùng: vỏ ≤ **5 kg**, tải ≤ **50 kg**, tải phải **lớn hơn** vỏ (lỗi `PKG_BOX_LOAD_NOT_ABOVE_TARE` → hiện `message`); vật tư chèn: cân ≤ **1.000 g**/đơn vị; vị trí cất ≤ 100 ký tự; ghi chú nhập kho ≤ 500 ký tự. Giá đang ẩn trên web nên không cần ô; BE vẫn chặn giá thùng/túi > 1.000.000 đ, vật tư > 100.000 đ |
 | 30.5 | Cài đặt đóng gói (`PackingRulesCard.tsx`) | Tỷ lệ lệch cân tối đa **0,5** (±50%), "lệch ít nhất" tối đa **500 g**, số kiện tối đa mỗi đơn **1–20** (để trống = không giới hạn). Ghi chú cho Admin: GET trả giá trị **đang áp dụng** (bản lưu cũ vượt trần hiển thị theo trần) |
 | 30.6 | Ô chữ tự do | Thêm `maxLength`: tên user 100; mô tả khu (tạo) 500; ghi chú báo thiếu khi lấy hàng 500 |
