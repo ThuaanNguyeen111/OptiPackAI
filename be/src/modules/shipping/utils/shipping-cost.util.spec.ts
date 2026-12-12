@@ -1,8 +1,11 @@
 import {
   chargeableWeightG,
+  GHN_HEAVY_MIN_CHARGEABLE_G,
   pickRecommended,
   priceForWeight,
   quoteService,
+  serviceFitsChargeableWeight,
+  totalChargeableForParcels,
   volumetricWeightG,
   type RateService,
 } from './shipping-cost.util';
@@ -131,5 +134,28 @@ describe('shipping-cost.util', () => {
     expect(
       pickRecommended([], 'cheapest', { carrierCode: null, serviceCode: null }),
     ).toBeNull();
+  });
+});
+
+describe('GHN LIGHT/HEAVY theo cân tính cước', () => {
+  it('LIGHT chỉ < 20 kg; HEAVY chỉ ≥ 20 kg; mã khác luôn qua', () => {
+    expect(serviceFitsChargeableWeight('LIGHT', GHN_HEAVY_MIN_CHARGEABLE_G - 1)).toBe(true);
+    expect(serviceFitsChargeableWeight('LIGHT', GHN_HEAVY_MIN_CHARGEABLE_G)).toBe(false);
+    expect(serviceFitsChargeableWeight('HEAVY', GHN_HEAVY_MIN_CHARGEABLE_G - 1)).toBe(false);
+    expect(serviceFitsChargeableWeight('HEAVY', GHN_HEAVY_MIN_CHARGEABLE_G)).toBe(true);
+    expect(serviceFitsChargeableWeight('BIKE', 50_000)).toBe(true);
+  });
+
+  it('tổng cân tính cước cộng từng kiện (max thực / thể tích)', () => {
+    // 2 kiện nhỏ: mỗi kiện max(400, 600)=600 → tổng 1200 g
+    expect(
+      totalChargeableForParcels(
+        [
+          { orderId: 'a', cartonIndex: 0, actualG: 400, outer: smallOuter },
+          { orderId: 'b', cartonIndex: 1, actualG: 400, outer: smallOuter },
+        ],
+        5000,
+      ),
+    ).toBe(1200);
   });
 });

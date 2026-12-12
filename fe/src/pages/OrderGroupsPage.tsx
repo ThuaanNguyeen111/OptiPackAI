@@ -23,10 +23,6 @@ import {
   historyShippingLine,
   type HistoryItem,
 } from '../api/history.api'
-import {
-  getPackagingMaterialsSavings,
-  type PackagingMaterialsSavings,
-} from '../api/packaging-materials.api'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
 import { Alert } from '../components/ui/Alert'
 import { Badge } from '../components/ui/Badge'
@@ -245,7 +241,6 @@ export function OrderGroupsPage() {
     isWaitingExpressCustomer(detail?.customerConfirmation) ||
       groups.some((g) => isWaitingExpressCustomer(g.customerConfirmation)),
   )
-  const [savings, setSavings] = useState<PackagingMaterialsSavings | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
   const [remoteGroups, setRemoteGroups] = useState<OrderGroup[] | null>(null)
   const [remoteSearching, setRemoteSearching] = useState(false)
@@ -285,20 +280,6 @@ export function OrderGroupsPage() {
       if (!signal.aborted) setLoading(false)
     }
   }, [filter, nextSignal])
-
-  useEffect(() => {
-    let cancelled = false
-    void getPackagingMaterialsSavings()
-      .then((data) => {
-        if (!cancelled) setSavings(data)
-      })
-      .catch(() => {
-        if (!cancelled) setSavings(null)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [])
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -532,25 +513,6 @@ export function OrderGroupsPage() {
                   <Badge tone="danger" className="tabular-nums">
                     {vi ? `${stats.review} chờ duyệt lấy thiếu` : `${stats.review} awaiting review`}
                   </Badge>
-                ) : null}
-                {!filtered && savings ? (
-                  <span className="ml-auto inline-flex">
-                    <Tooltip
-                      content={
-                        vi
-                          ? `Tái sử dụng ${String(savings.reuseRate)}% · theo gợi ý ${String(savings.recommendationFollowRate)}%`
-                          : `Reuse ${String(savings.reuseRate)}% · followed rec ${String(savings.recommendationFollowRate)}%`
-                      }
-                    >
-                      <span tabIndex={0} className="inline-flex rounded-full">
-                        <Badge tone="success" className="tabular-nums">
-                          {vi
-                            ? `Tiết kiệm bao bì ${savings.totalSavingVnd.toLocaleString('vi-VN')}₫`
-                            : `Pack savings ${savings.totalSavingVnd.toLocaleString('en-US')}₫`}
-                        </Badge>
-                      </span>
-                    </Tooltip>
-                  </span>
                 ) : null}
               </div>
 

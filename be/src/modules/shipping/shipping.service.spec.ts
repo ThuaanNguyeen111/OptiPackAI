@@ -125,6 +125,56 @@ describe('ShippingService', () => {
     expect(eco?.isSample).toBe(true);
   });
 
+  it('12/12/2026 — GHN: < 20 kg chỉ LIGHT; ≥ 20 kg chỉ HEAVY; tạo vận đơn sai dải → SHIP_SERVICE_WEIGHT_MISMATCH', async () => {
+    const ghn = {
+      code: 'GHN',
+      name: 'GHN',
+      // kind bảng cước trong unit test (không cần LiveCarrier); mã LIGHT/HEAVY vẫn lọc theo cân.
+      volumetric_divisor: 5000,
+      is_sample: false,
+      services: [
+        {
+          code: 'LIGHT',
+          name: 'Hàng nhẹ',
+          eta_min_days: 1,
+          eta_max_days: 3,
+          bands: [{ up_to_g: 30_000, price_vnd: 20_000 }],
+          extra_price_vnd_per_500g: 0,
+          carrier_service_type_id: 2,
+        },
+        {
+          code: 'HEAVY',
+          name: 'Hàng nặng',
+          eta_min_days: 2,
+          eta_max_days: 5,
+          bands: [{ up_to_g: 50_000, price_vnd: 110_000 }],
+          extra_price_vnd_per_500g: 0,
+          carrier_service_type_id: 5,
+        },
+      ],
+    };
+    carrierModel.find.mockReturnValue({ sort: jest.fn().mockResolvedValue([ghn]) });
+    carrierModel.findOne.mockResolvedValue(ghn);
+
+    // Kiện nhẹ: cân tính cước ≪ 20 kg → chỉ LIGHT
+    planModel.findOne.mockResolvedValue(plan([parcel(1, outerSmall, 400)]));
+    const lightOnly = await service.quoteForGroup(groupId);
+    expect(lightOnly.quotes.map((q) => q.serviceCode)).toEqual(['LIGHT']);
+
+    await expect(service.quoteChosenService(groupId, 'GHN', 'HEAVY')).rejects.toMatchObject({
+      errorCode: SHIP_ERROR_CODES.SERVICE_WEIGHT_MISMATCH,
+    });
+
+    // Cân thật 25 kg → ≥ 20 kg → chỉ HEAVY
+    planModel.findOne.mockResolvedValue(plan([parcel(1, outerSmall, 400, 25)]));
+    const heavyOnly = await service.quoteForGroup(groupId);
+    expect(heavyOnly.quotes.map((q) => q.serviceCode)).toEqual(['HEAVY']);
+
+    await expect(service.quoteChosenService(groupId, 'GHN', 'LIGHT')).rejects.toMatchObject({
+      errorCode: SHIP_ERROR_CODES.SERVICE_WEIGHT_MISMATCH,
+    });
+  });
+
   it('01/12/2026 — nhóm hỏa tốc chỉ báo giá Ahamove; nhóm thường không có Ahamove', async () => {
     const aha = { ...carrier, code: 'AHAMOVE', name: 'Ahamove' };
     carrierModel.find.mockReturnValue({ sort: jest.fn().mockResolvedValue([carrier, aha]) });

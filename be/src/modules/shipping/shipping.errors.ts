@@ -18,4 +18,6 @@ export const SHIP_ERROR_CODES = {
   // 07/12/2026 (rà nhập bậy 10.11) — đã bỏ hãng bảng cước tự nhập (tự giao, hãng mẫu); hãng mới chỉ thêm bằng script seed (GHN, Ahamove)
   TABLE_CARRIER_RETIRED: 'SHIP_TABLE_CARRIER_RETIRED',
   EXPRESS_CARRIER_MISSING: 'SHIP_EXPRESS_CARRIER_MISSING', // chưa có hãng AHAMOVE trong danh mục (chạy scripts/seed-ahamove-carrier.ts)
+  /** 12/12/2026 — chọn LIGHT khi ≥ 20 kg hoặc HEAVY khi &lt; 20 kg (cân tính cước). */
+  SERVICE_WEIGHT_MISMATCH: 'SHIP_SERVICE_WEIGHT_MISMATCH',
 } as const;
