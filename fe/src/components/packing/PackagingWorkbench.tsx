@@ -39,6 +39,11 @@ import {
 import { fetchMyProfile } from '../../api/users.api'
 import { getShippingLabelCodes, openShippingDocument, type ShippingLabelCodes } from '../../api/shipping.api'
 import { platformName } from '../../lib/platforms'
+import {
+  formatExpressWaitRemaining,
+  isWaitingExpressCustomer,
+} from '../../lib/express-shortage'
+import { useDeadlineTick } from '../../hooks/useDeadlineTick'
 import { groupParcelItems } from '../../lib/parcel-item-lines'
 import { ParcelItemChecklist } from './ParcelItemChecklist'
 import {
@@ -414,6 +419,8 @@ export function PackagingWorkbench() {
 
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [group, setGroup] = useState<OrderGroup | null>(null)
+  const waitingExpress = isWaitingExpressCustomer(group?.customerConfirmation)
+  const waitTick = useDeadlineTick(waitingExpress)
   const [plan, setPlan] = useState<PackingPlan | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailError, setDetailError] = useState<string | null>(null)
@@ -2020,7 +2027,13 @@ export function PackagingWorkbench() {
                       {missingReportLine(group.missingReport, vi, formatDateTime)}
                     </p>
                   ) : null}
-                  {group?.customerConfirmation ? (
+                  {waitingExpress && group?.customerConfirmation ? (
+                    <p role="status" className="mt-2 text-sm font-semibold text-ink">
+                      {vi
+                        ? `Đang chờ khách hỏa tốc — ${formatExpressWaitRemaining(group.customerConfirmation.deadlineAt, true, waitTick)}`
+                        : `Waiting for express customer — ${formatExpressWaitRemaining(group.customerConfirmation.deadlineAt, false, waitTick)}`}
+                    </p>
+                  ) : group?.customerConfirmation ? (
                     <p role="status" className="mt-2 text-sm font-semibold text-ink">
                       {vi ? 'Đang chờ khách xác nhận giao thiếu — hạn ' : 'Waiting for the customer to accept a short delivery — by '}
                       {formatDateTime(group.customerConfirmation.deadlineAt)}
@@ -2032,9 +2045,11 @@ export function PackagingWorkbench() {
                         {vi ? 'Giao phần có sẵn' : 'Ship available items'}
                       </Button>
                     )}
-                    <Button variant="secondary" disabled={actionBusy} icon={<XCircle />} onClick={() => void onDecidePartial(false)}>
-                      {vi ? 'Lấy lại (trả hàng đã lấy về kệ)' : 'Pick again (return picked items)'}
-                    </Button>
+                    {waitingExpress ? null : (
+                      <Button variant="secondary" disabled={actionBusy} icon={<XCircle />} onClick={() => void onDecidePartial(false)}>
+                        {vi ? 'Lấy lại (trả hàng đã lấy về kệ)' : 'Pick again (return picked items)'}
+                      </Button>
+                    )}
                   </div>
                   <p className="mt-2 text-xs text-warning">
                     {vi

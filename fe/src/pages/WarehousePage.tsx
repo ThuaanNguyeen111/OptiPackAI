@@ -98,6 +98,12 @@ import { setVisibleInterval } from '../utils/visible-interval'
 import { platformName } from '../lib/platforms'
 import { code39Bars } from '../lib/code39'
 import type { HandoffBoard } from '../api/photo-handoff.api'
+import {
+  formatExpressWaitRemaining,
+  isWaitingExpressCustomer,
+  lineCompleteEnough,
+} from '../lib/express-shortage'
+import { useDeadlineTick } from '../hooks/useDeadlineTick'
 
 type QueueTab =
   | 'to_pick'
@@ -128,6 +134,8 @@ type PickLine = {
   order_allocations: WarehousePickingListItem['order_allocations']
   qtyPicked: number
   remainingStock: number | null
+  /** AOFP-563 — khách đã đồng ý thiếu; Hoàn tất được khi qtyPicked >= quantity − số này. */
+  short_allowed_quantity: number
 }
 
 type PickProgress = Record<
@@ -365,6 +373,13 @@ function mergeLines(
       // AOFP-327 — tiến độ theo server (đổi máy / tab mới / sau «Lấy lại» vẫn đúng); sessionStorage chỉ là đường lùi BE cũ.
       qtyPicked: typeof item.picked_quantity === 'number' ? item.picked_quantity : (saved?.qtyPicked ?? 0),
       remainingStock: saved?.remainingStock ?? null,
+      short_allowed_quantity:
+        typeof enriched.short_allowed_quantity === 'number' && enriched.short_allowed_quantity > 0
+          ? enriched.short_allowed_quantity
+          : typeof (item as PackableItem).short_allowed_quantity === 'number' &&
+              (item as PackableItem).short_allowed_quantity! > 0
+            ? (item as PackableItem).short_allowed_quantity!
+            : 0,
     }
   })
 }
@@ -621,6 +636,8 @@ export function WarehousePage() {
   const [warehouseListBlocked, setWarehouseListBlocked] = useState(false)
 
   const [group, setGroup] = useState<OrderGroup | null>(null)
+  const waitingExpress = isWaitingExpressCustomer(group?.customerConfirmation)
+  const waitTick = useDeadlineTick(waitingExpress)
   const [lines, setLines] = useState<PickLine[]>([])
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailError, setDetailError] = useState<string | null>(null)
@@ -1112,17 +1129,19 @@ export function WarehousePage() {
     setDamagedKey(hit.key)
   }
 
-  const pickedCount = lines.filter((line) => line.qtyPicked >= line.quantity).length
+  // AOFP-563 — dòng đủ khi đã lấy >= đặt − phần khách hỏa tốc đã đồng ý thiếu.
+  const pickedCount = lines.filter((line) => lineCompleteEnough(line)).length
   const totalUnits = lines.reduce((sum, line) => sum + line.quantity, 0)
   const pickedUnits = lines.reduce((sum, line) => sum + line.qtyPicked, 0)
   const allScanned = lines.length > 0 && pickedCount === lines.length
-  // AOFP-538 — lấy đủ: thay khung quét bằng thẻ «Hoàn tất lấy hàng», điện thoại có nút hoàn tất.
-  const pickDone = allScanned && completeTargets.length > 0
+  // AOFP-538 — lấy đủ (hoặc đủ theo short_allowed): thẻ «Hoàn tất lấy hàng»; điện thoại có nút hoàn tất.
+  const pickDone = allScanned && completeTargets.length > 0 && !waitingExpress
   const unclaimedTarget = completeTargets.some((row) => !row.assignedStaffId)
   const completeBlocked =
     busy ||
     lines.length === 0 ||
     unclaimedTarget ||
+    waitingExpress ||
     (completeTargets.some((row) => row.fulfillmentStatus === 'picking') && !allScanned)
   const trayLabels = trays.map((tray) => tray.label).join(', ')
   const doneHint = trayLabels
@@ -2330,9 +2349,30 @@ export function WarehousePage() {
                               {activeLine.remainingStock != null
                                 ? ` · ${vi ? 'Tồn kệ còn' : 'Bin left'} ${activeLine.remainingStock}`
                                 : ''}
+                              {activeLine.short_allowed_quantity > 0
+                                ? vi
+                                  ? ` · Đã lấy ${activeLine.qtyPicked}/${activeLine.quantity} (khách đồng ý thiếu ${activeLine.short_allowed_quantity})`
+                                  : ` · Picked ${activeLine.qtyPicked}/${activeLine.quantity} (allowed short ${activeLine.short_allowed_quantity})`
+                                : ''}
               </p>
             </div>
           </div>
+
+                        {waitingExpress && group?.customerConfirmation ? (
+                          <Alert
+                            tone="warning"
+                            className="mt-4"
+                            title={
+                              vi
+                                ? `Đang chờ khách — ${formatExpressWaitRemaining(group.customerConfirmation.deadlineAt, true, waitTick)}`
+                                : `Waiting for customer — ${formatExpressWaitRemaining(group.customerConfirmation.deadlineAt, false, waitTick)}`
+                            }
+                          >
+                            {vi
+                              ? 'Hỏa tốc thiếu hàng: chưa hoàn tất lấy / báo thiếu thêm trong lúc chờ. Quá hạn hệ thống tự hủy đơn thiếu.'
+                              : 'Express short pick: complete / report-missing stay off while waiting. Past the deadline, short orders cancel.'}
+                          </Alert>
+                        ) : null}
 
                         {handoff ? (
                           <p className="mt-5 rounded-md bg-surface-alt px-3 py-2.5 text-sm text-ink">
@@ -2346,7 +2386,13 @@ export function WarehousePage() {
                           <div className="mt-4 rounded-lg border-2 border-success bg-success-soft p-4">
                             <p className="flex items-center gap-2 text-base font-semibold text-success">
                               <CheckCircle2 className="size-5 shrink-0" aria-hidden />
-                              {vi ? `Đã lấy đủ ${String(lines.length)}/${String(lines.length)} món` : `All ${String(lines.length)} SKUs picked`}
+                              {vi
+                                ? lines.some((line) => line.short_allowed_quantity > 0)
+                                  ? `Đủ để hoàn tất ${String(pickedCount)}/${String(lines.length)} món (có món khách đồng ý thiếu)`
+                                  : `Đã lấy đủ ${String(lines.length)}/${String(lines.length)} món`
+                                : lines.some((line) => line.short_allowed_quantity > 0)
+                                  ? `${String(pickedCount)}/${String(lines.length)} SKUs ready (customer accepted shortages)`
+                                  : `All ${String(lines.length)} SKUs picked`}
                             </p>
                             <p className="mt-1 text-sm text-ink">
                               {vi
@@ -2660,8 +2706,19 @@ export function WarehousePage() {
                                 <Button
                                   size="sm"
                                   variant="secondary"
-                                  disabled={busy || Boolean(missing && lineGroup?.customerConfirmation)}
-                                  title={missing && lineGroup?.customerConfirmation ? (vi ? 'Đang chờ khách xác nhận giao thiếu' : 'Waiting for the customer') : undefined}
+                                  disabled={
+                                    busy ||
+                                    Boolean(missing && lineGroup?.customerConfirmation) ||
+                                    isWaitingExpressCustomer(lineGroup?.customerConfirmation)
+                                  }
+                                  title={
+                                    isWaitingExpressCustomer(lineGroup?.customerConfirmation) ||
+                                    (missing && lineGroup?.customerConfirmation)
+                                      ? vi
+                                        ? 'Đang chờ khách xác nhận giao thiếu'
+                                        : 'Waiting for the customer'
+                                      : undefined
+                                  }
                                   onClick={() => {
                                     if (missing && lineGroup) void handleResumeMissing(lineGroup, line)
                                     else prepareReplacement(line, damagedQty)

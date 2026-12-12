@@ -45,6 +45,7 @@ import { usePortal } from '../context/use-portal'
 import { cn } from '../lib/cn'
 import { formatApiError, isRequestCanceled } from '../lib/api'
 import { useShortageCount } from '../hooks/useShortageCount'
+import { useDeadlineTick } from '../hooks/useDeadlineTick'
 import {
   isFullyInactiveGroup,
   isPartiallyCanceledGroup,
@@ -59,6 +60,13 @@ import { GroupOpsPanel } from './order-groups/GroupOpsPanel'
 import { UserRole } from '../types/auth'
 import { PhotoThumbs } from '../components/ui/PhotoThumbs'
 import { platformName } from '../lib/platforms'
+import {
+  expressWaitUrgent,
+  formatExpressWaitRemaining,
+  formatShortItemLine,
+  isWaitingCustomer,
+  isWaitingExpressCustomer,
+} from '../lib/express-shortage'
 
 function toIso(value: string | Date | null | undefined): string | null {
   if (!value) return null
@@ -233,6 +241,10 @@ export function OrderGroupsPage() {
   const [error, setError] = useState<string | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [detail, setDetail] = useState<OrderGroup | null>(null)
+  const waitingExpressTick = useDeadlineTick(
+    isWaitingExpressCustomer(detail?.customerConfirmation) ||
+      groups.some((g) => isWaitingExpressCustomer(g.customerConfirmation)),
+  )
   const [savings, setSavings] = useState<PackagingMaterialsSavings | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
   const [remoteGroups, setRemoteGroups] = useState<OrderGroup[] | null>(null)
@@ -351,7 +363,8 @@ export function OrderGroupsPage() {
     const overdue = groups.filter((g) => g.isOverdue).length
     const shortage = groups.filter((g) => g.stockShortage).length
     const review = groups.filter((g) => g.fulfillmentStatus === AWAITING_REVIEW).length
-    return { total: groups.length, express, overdue, shortage, review }
+    const waitingCustomer = groups.filter((g) => isWaitingCustomer(g.customerConfirmation)).length
+    return { total: groups.length, express, overdue, shortage, review, waitingCustomer }
   }, [groups])
 
   /** Chỉ sắp xếp hiển thị: quá hạn / thiếu hàng / hỏa tốc lên đầu — không đổi state `groups`. */
@@ -509,6 +522,12 @@ export function OrderGroupsPage() {
                     {vi ? `${stats.shortage} thiếu hàng` : `${stats.shortage} stock short`}
                   </Badge>
                 ) : null}
+                {stats.waitingCustomer > 0 ? (
+                  <Badge tone="warning" className="gap-1.5 tabular-nums">
+                    <Clock3 aria-hidden className="size-3.5" />
+                    {vi ? `${stats.waitingCustomer} chờ khách` : `${stats.waitingCustomer} waiting on customer`}
+                  </Badge>
+                ) : null}
                 {stats.review > 0 ? (
                   <Badge tone="danger" className="tabular-nums">
                     {vi ? `${stats.review} chờ duyệt lấy thiếu` : `${stats.review} awaiting review`}
@@ -623,7 +642,7 @@ export function OrderGroupsPage() {
                                     content={
                                       g.stockShortageItems.length
                                         ? g.stockShortageItems.map((i) => `${i.sku}: thiếu ${String(i.shortage)}`).join(', ')
-                                        : vi ? 'Thiếu tồn khả dụng' : 'Stock shortage'
+                                        : vi ? 'Thiếu hàng trong kho' : 'Warehouse shortage'
                                     }
                                   >
                                     <span tabIndex={0} className="inline-flex rounded-full">
@@ -669,6 +688,30 @@ export function OrderGroupsPage() {
                                 <Badge tone="danger" className="gap-1">
                                   <Zap aria-hidden className="size-3.5" />
                                   {vi ? 'Quá hạn' : 'Overdue'}
+                                </Badge>
+                              ) : isWaitingExpressCustomer(g.customerConfirmation) ? (
+                                <Badge
+                                  tone={
+                                    expressWaitUrgent(g.customerConfirmation!.deadlineAt, waitingExpressTick)
+                                      ? 'danger'
+                                      : 'warning'
+                                  }
+                                  className="gap-1"
+                                >
+                                  <Clock3 aria-hidden className="size-3.5" />
+                                  {vi
+                                    ? `Chờ khách · ${formatExpressWaitRemaining(g.customerConfirmation!.deadlineAt, true, waitingExpressTick)}`
+                                    : `Waiting · ${formatExpressWaitRemaining(g.customerConfirmation!.deadlineAt, false, waitingExpressTick)}`}
+                                </Badge>
+                              ) : isWaitingCustomer(g.customerConfirmation) ? (
+                                <Badge tone="warning" className="gap-1 max-w-[11rem]">
+                                  <Clock3 aria-hidden className="size-3.5 shrink-0" />
+                                  <span className="truncate">
+                                    {vi ? 'Chờ khách xác nhận' : 'Awaiting customer'}
+                                    {g.customerConfirmation?.deadlineAt
+                                      ? ` · ${formatCompactDateTime(g.customerConfirmation.deadlineAt)}`
+                                      : ''}
+                                  </span>
                                 </Badge>
                               ) : g.orderPriority === 'express' ? (
                                 <Badge tone="warning" className="gap-1">
@@ -750,6 +793,26 @@ export function OrderGroupsPage() {
                             {vi ? 'Hỏa tốc' : 'Express'}
                           </Badge>
                         ) : null}
+                        {isWaitingExpressCustomer(detail.customerConfirmation) ? (
+                          <Badge
+                            tone={
+                              expressWaitUrgent(detail.customerConfirmation!.deadlineAt, waitingExpressTick)
+                                ? 'danger'
+                                : 'warning'
+                            }
+                            className="gap-1"
+                          >
+                            <Clock3 aria-hidden className="size-3" />
+                            {vi
+                              ? `Chờ khách · ${formatExpressWaitRemaining(detail.customerConfirmation!.deadlineAt, true, waitingExpressTick)}`
+                              : `Waiting · ${formatExpressWaitRemaining(detail.customerConfirmation!.deadlineAt, false, waitingExpressTick)}`}
+                          </Badge>
+                        ) : isWaitingCustomer(detail.customerConfirmation) ? (
+                          <Badge tone="warning" className="gap-1">
+                            <Clock3 aria-hidden className="size-3" />
+                            {vi ? 'Chờ khách xác nhận' : 'Awaiting customer'}
+                          </Badge>
+                        ) : null}
                       </div>
                     </>
                   ) : (
@@ -782,11 +845,68 @@ export function OrderGroupsPage() {
                       </Alert>
                     ) : null}
 
-                    {detail.fulfillmentStatus === AWAITING_REVIEW ? (
+                    {isWaitingCustomer(detail.customerConfirmation) ? (
+                      <Alert
+                        tone={
+                          isWaitingExpressCustomer(detail.customerConfirmation) &&
+                          expressWaitUrgent(detail.customerConfirmation!.deadlineAt, waitingExpressTick)
+                            ? 'danger'
+                            : 'warning'
+                        }
+                        title={
+                          isWaitingExpressCustomer(detail.customerConfirmation)
+                            ? vi
+                              ? `Đang chờ khách — ${formatExpressWaitRemaining(detail.customerConfirmation!.deadlineAt, true, waitingExpressTick)}`
+                              : `Waiting for customer — ${formatExpressWaitRemaining(detail.customerConfirmation!.deadlineAt, false, waitingExpressTick)}`
+                            : vi
+                              ? 'Đang chờ khách xác nhận nhận thiếu'
+                              : 'Waiting for the customer to accept a short delivery'
+                        }
+                      >
+                        {detail.customerConfirmation!.shortItems.length > 0 ? (
+                          <ul className="mt-1.5 space-y-0.5 font-mono text-xs text-ink">
+                            {detail.customerConfirmation!.shortItems.map((item) => (
+                              <li key={`${item.orderId}-${item.sku}`}>
+                                {formatShortItemLine(item, detail.orders)}
+                              </li>
+                            ))}
+                          </ul>
+                        ) : null}
+                        <p className="mt-1.5 text-xs">
+                          {isWaitingExpressCustomer(detail.customerConfirmation)
+                            ? vi
+                              ? `Hạn ${formatDateTime(detail.customerConfirmation!.deadlineAt)}. Quá hạn hệ thống tự hủy đơn thiếu (hỏa tốc ~30 phút). Không Giao phần có sẵn / Lấy lại trong lúc chờ.`
+                              : `Deadline ${formatDateTime(detail.customerConfirmation!.deadlineAt)}. Past it, short express orders cancel (~30 min). Ship-available / pick-again stay off while waiting.`
+                            : vi
+                              ? `Hạn ${formatDateTime(detail.customerConfirmation!.deadlineAt)}. Quá hạn hệ thống tự giao phần có sẵn (thường ~24 giờ). Quyết định Giao phần / Lấy lại ở màn Đóng gói sau khi hết chờ hoặc khách trả lời.`
+                              : `Deadline ${formatDateTime(detail.customerConfirmation!.deadlineAt)}. Past it, the system ships what is available (~24h). Packing decides ship-available / pick-again after the wait ends or the customer replies.`}
+                        </p>
+                      </Alert>
+                    ) : detail.fulfillmentStatus === AWAITING_REVIEW ? (
                       <Alert tone="danger">
                         {vi
                           ? 'Nhóm đang chờ quyết định "Giao phần có sẵn" hoặc "Lấy lại". Nhân viên đóng gói hoặc Admin quyết định ở màn Đóng gói.'
                           : 'Awaiting "ship available" or "pick again". Packaging Staff or Admin decide on the Packing screen.'}
+                      </Alert>
+                    ) : null}
+
+                    {detail.shortAllowance && detail.shortAllowance.items.length > 0 ? (
+                      <Alert
+                        tone="info"
+                        title={vi ? 'Khách đã đồng ý nhận thiếu' : 'Customer accepted a short delivery'}
+                      >
+                        <ul className="mt-1.5 space-y-0.5 font-mono text-xs text-ink">
+                          {detail.shortAllowance.items.map((item) => (
+                            <li key={`allow-${item.orderId}-${item.sku}`}>
+                              {formatShortItemLine(item, detail.orders)}
+                            </li>
+                          ))}
+                        </ul>
+                        <p className="mt-1.5 text-xs">
+                          {vi
+                            ? 'Kho lấy nốt các món còn lại. «Hoàn tất lấy hàng» được thiếu đúng các món trên.'
+                            : 'Warehouse finishes the remaining items. Complete picking may omit exactly these lines.'}
+                        </p>
                       </Alert>
                     ) : null}
 
@@ -847,7 +967,7 @@ export function OrderGroupsPage() {
                         </div>
                       ) : null}
                       {detail.stockShortage ? (
-                        <Alert tone="warning" className="col-span-full" title={vi ? 'Thiếu tồn khả dụng (K5)' : 'Stock shortage (K5)'}>
+                        <Alert tone="warning" className="col-span-full" title={vi ? 'Thiếu hàng trong kho' : 'Warehouse shortage'}>
                           {detail.stockShortageItems.length > 0 ? (
                             <ul className="mt-1 space-y-0.5 font-mono text-xs">
                               {detail.stockShortageItems.map((item) => (
