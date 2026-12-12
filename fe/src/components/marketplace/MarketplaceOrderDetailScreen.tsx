@@ -28,9 +28,11 @@ import { displayRef } from '../../utils/displayRef'
 import { SellerCancelPanel } from '../orders/SellerCancelPanel'
 import { OrderFulfillmentProgress } from '../orders/OrderFulfillmentProgress'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/Table'
+import { Alert } from '../ui/Alert'
 import { Button } from '../ui/Button'
 import { Spinner } from '../ui/Spinner'
 import { platformName } from '../../lib/platforms'
+import { distinctRecipientNames } from '../../lib/consolidation-display'
 
 function recipientSummary(order: MarketplaceOrderDetail, vi: boolean): string {
   const parts = [
@@ -261,6 +263,9 @@ export function MarketplaceOrderDetailScreen({
   }, [loaded, matches])
 
   const multiPlatform = isMultiPlatformGroup(siblings)
+  const groupRecipientNames = order
+    ? distinctRecipientNames(siblings.filter((s) => s.status !== 'canceled'), order)
+    : []
   const groupCode = groupKey ? displayRef(order?.consolidatedGroupCode) : null
   const platformIdsText = formatPlatformOrderIds(
     siblings.map((s) => ({
@@ -535,6 +540,22 @@ export function MarketplaceOrderDetailScreen({
                     <p className="mt-3 rounded-lg border border-line bg-surface px-3 py-2 text-xs text-ink">
                       {recipientSummary(order, vi)}
                     </p>
+
+                    {groupRecipientNames.length > 1 ? (
+                      <Alert
+                        tone="warning"
+                        className="mt-3"
+                        title={
+                          vi
+                            ? `Nhóm có ${groupRecipientNames.length} tên người nhận`
+                            : `Group has ${groupRecipientNames.length} recipient names`
+                        }
+                      >
+                        {vi
+                          ? `${groupRecipientNames.join(', ')}, cùng số điện thoại và địa chỉ. Kiểm tra trước khi đóng chung.`
+                          : `${groupRecipientNames.join(', ')}, same phone and address. Check before packing together.`}
+                      </Alert>
+                    ) : null}
 
                     {/* Platform tabs — click to see that marketplace's order detail */}
                     {platformsInGroup.length > 0 ? (
