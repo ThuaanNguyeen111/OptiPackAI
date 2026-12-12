@@ -27,6 +27,24 @@ export type ManualLink = {
   note: string | null
 }
 
+/** Món đang hỏi khách / khách đã đồng ý thiếu (AOFP-563). */
+export type ShortItem = { orderId: string; sku: string; quantity: number }
+
+export type CustomerConfirmation = {
+  deadlineAt: string
+  /** Lúc hệ thống gửi hỏi khách (ISO); null nếu BE cũ không trả. */
+  requestedAt: string | null
+  /** true = hỏa tốc đang hỏi khách. false = chờ thường (UI cũ, không đếm ngược). */
+  express: boolean
+  shortItems: ShortItem[]
+  orderIds: string[]
+}
+
+export type ShortAllowance = {
+  pickRound: number
+  items: ShortItem[]
+}
+
 /** Đơn trong nhóm — chỉ có khi gọi `GET /order-groups/:id`. */
 export type GroupOrderLine = {
   sku: string
@@ -99,8 +117,17 @@ export type OrderGroup = {
   stockShortageItems: StockShortageItem[]
   /** AOFP-329 — báo thiếu hàng gần nhất (null = chưa báo / BE cũ). */
   missingReport: MissingReport | null
-  /** Giao thiếu đơn AURELLE đang chờ khách đồng ý (null = không chờ). Quá hạn BE tự coi là đồng ý. */
-  customerConfirmation?: { deadlineAt: string } | null
+  /**
+   * Giao thiếu đang chờ khách (null = không chờ).
+   * `express: true` = hỏa tốc (đếm ngược + copy riêng trên FE); thường giữ UI cũ.
+   * Quá hạn: hỏa tốc BE tự hủy; thường BE tự coi đồng ý giao phần có sẵn.
+   */
+  customerConfirmation?: CustomerConfirmation | null
+  /**
+   * AOFP-563 — khách hỏa tốc đã đồng ý thiếu: «Hoàn tất lấy hàng» được thiếu đúng các món này
+   * (chỉ lượt lấy hiện tại; khác lượt → null).
+   */
+  shortAllowance?: ShortAllowance | null
   /** Liên kết tay (null = không có). Liên kết tự động xem `linkedGroupCount`. */
   manualLink: ManualLink | null
   /** Chỉ có ở chi tiết nhóm. Danh sách trả 0. */
@@ -230,6 +257,8 @@ export type PackableItem = {
   is_fragile: boolean
   /** AOFP-327 — số đã quét trong lượt lấy hiện tại (server); null = BE cũ chưa trả. */
   picked_quantity?: number | null
+  /** AOFP-563 — số khách đã đồng ý thiếu trên dòng này (0 / thiếu = không cho thiếu). */
+  short_allowed_quantity?: number | null
 }
 
 export type PickItemInput = {

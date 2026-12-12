@@ -138,6 +138,8 @@ export type WarehousePickingListItem = {
   quantity: number
   /** AOFP-327 — số đã quét trong lượt lấy hiện tại (server); null = BE cũ chưa trả. */
   picked_quantity?: number | null
+  /** AOFP-563 — số khách đã đồng ý thiếu trên dòng này. */
+  short_allowed_quantity?: number | null
   length_cm: number
   width_cm: number
   height_cm: number
