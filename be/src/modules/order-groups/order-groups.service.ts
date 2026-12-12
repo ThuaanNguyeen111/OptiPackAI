@@ -2772,6 +2772,11 @@ export class OrderGroupsService {
       .lean();
     const productMap = new Map(products.map((p) => [p.seller_sku, p]));
     const allocationsBySku = await this.getOrderAllocationsBySku(group);
+    // 12/12/2026 — phần khách hỏa tốc đã đồng ý thiếu (chỉ lượt lấy hiện tại) để web mở "Hoàn tất lấy hàng".
+    const allowed = new Map<string, number>();
+    if (group.short_allowance?.pick_round === group.pick_round) {
+      for (const a of group.short_allowance.items) allowed.set(a.sku, (allowed.get(a.sku) ?? 0) + a.quantity);
+    }
 
     const items: PickableItem[] = skus.map((sku) => {
       const product = productMap.get(sku);
@@ -2782,6 +2787,7 @@ export class OrderGroupsService {
         sku,
         quantity: ordered.get(sku) ?? 0,
         picked_quantity: picked.get(sku) ?? 0,
+        short_allowed_quantity: allowed.get(sku) ?? 0,
         packaging_profile_ready: ready,
         length_cm: d?.package_length_cm ?? null,
         width_cm: d?.package_width_cm ?? null,
