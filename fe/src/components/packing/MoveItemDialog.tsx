@@ -4,7 +4,7 @@ import { Button } from '../ui/Button'
 import { Input } from '../ui/Input'
 import { Modal } from '../ui/Modal'
 import { Select } from '../ui/Select'
-import { moveTargets } from './move-item'
+import { moveTargets, skuChoices } from './move-item'
 
 const NEW_PARCEL = 'new'
 
@@ -97,9 +97,10 @@ export function MoveItemDialog({
             setItemKey(next)
             setTarget('')
           }}
-          options={items.map((p) => ({
-            value: p.itemKey,
-            label: p.itemKey.includes('#') ? `${p.sku} · ${vi ? 'cái' : 'unit'} ${p.itemKey.split('#').pop()}` : p.sku,
+          options={skuChoices(items).map((c) => ({
+            value: c.itemKey,
+            label: c.sku,
+            hint: vi ? `${String(c.count)} cái trong kiện` : `${String(c.count)} in parcel`,
           }))}
         />
         <Select
