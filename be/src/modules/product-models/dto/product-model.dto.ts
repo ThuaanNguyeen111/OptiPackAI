@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Transform, Type } from 'class-transformer';
+import { plainToInstance, Transform, Type } from 'class-transformer';
 import {
   IsBoolean,
   IsIn,
@@ -66,7 +66,8 @@ export class UploadModelDto {
   @Transform(({ value }: { value: unknown }) => {
     if (typeof value !== 'string') return value;
     try {
-      return JSON.parse(value) as unknown;
+      // @Type chạy trước khi chuỗi được parse: phải tự đổi sang instance, không thì ValidateNested coi mọi trường là thừa.
+      return plainToInstance(ModelCreditDto, JSON.parse(value) as object);
     } catch {
       return value;
     }
