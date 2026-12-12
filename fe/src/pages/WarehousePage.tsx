@@ -1652,8 +1652,9 @@ export function WarehousePage() {
         .then((rows) => {
           setStaffList(rows)
           setSelectedStaffId((current) => {
-            if (current && rows.some((row) => row.staffId === current)) return current
-            return rows[0]?.staffId ?? ''
+            const selectable = rows.filter((row) => !row.onLeave)
+            if (current && selectable.some((row) => row.staffId === current)) return current
+            return selectable[0]?.staffId ?? ''
           })
         })
         .catch((err: unknown) => setActionError(formatApiError(err)))
@@ -1664,6 +1665,16 @@ export function WarehousePage() {
 
   async function handleAssign() {
     if (!group) return
+    if (assignMode === 'manual') {
+      if (!selectedStaffId) {
+        setActionError(vi ? 'Chọn một nhân viên kho.' : 'Pick a warehouse staff member.')
+        return
+      }
+      if (staffList.some((row) => row.staffId === selectedStaffId && row.onLeave)) {
+        setActionError(vi ? 'Người đang nghỉ phép — chọn người khác.' : 'That person is on leave — pick someone else.')
+        return
+      }
+    }
     setBusy(true)
     setActionError(null)
     try {
@@ -2917,7 +2928,10 @@ export function WarehousePage() {
               icon={<UserCheck />}
               loading={busy}
               onClick={() => void handleAssign()}
-              disabled={assignMode === 'manual' && !selectedStaffId}
+              disabled={
+                assignMode === 'manual' &&
+                (!selectedStaffId || staffList.some((row) => row.staffId === selectedStaffId && row.onLeave))
+              }
             >
               {vi ? 'Xác nhận phân công' : 'Confirm assignment'}
             </Button>
@@ -2946,17 +2960,32 @@ export function WarehousePage() {
                   {vi ? 'Không tìm thấy nhân viên kho.' : 'No warehouse staff found.'}
                 </p>
               ) : (
-                staffList.map((staff) => (
+                staffList.map((staff) => {
+                  const blocked = staff.onLeave
+                  return (
                   <label
                     key={staff.staffId}
                     className={cn(
-                      'flex cursor-pointer items-center justify-between rounded-md border px-3 py-2 text-sm',
+                      'flex items-center justify-between rounded-md border px-3 py-2 text-sm',
+                      blocked ? 'cursor-not-allowed opacity-60' : 'cursor-pointer',
                       selectedStaffId === staff.staffId ? 'border-primary bg-primary-soft' : 'border-line',
                     )}
+                    onClick={(event) => {
+                      if (blocked) {
+                        event.preventDefault()
+                        return
+                      }
+                      setSelectedStaffId(staff.staffId)
+                    }}
                   >
                     <span>
                       <span className="font-semibold">{staff.fullName}</span>
                       <span className="ml-2 text-ink-muted">{staff.email}</span>
+                      {blocked ? (
+                        <span className="ml-2 text-xs font-medium text-warning">
+                          {vi ? 'đang nghỉ phép' : 'on leave'}
+                        </span>
+                      ) : null}
                     </span>
                     <span className="flex items-center gap-2">
                       <span className="text-ink-muted">
@@ -2965,11 +2994,15 @@ export function WarehousePage() {
                       <Radio
                         name="staff"
                         checked={selectedStaffId === staff.staffId}
-                        onChange={() => setSelectedStaffId(staff.staffId)}
+                        disabled={blocked}
+                        onChange={() => {
+                          if (!blocked) setSelectedStaffId(staff.staffId)
+                        }}
                       />
                     </span>
                   </label>
-                ))
+                  )
+                })
               )}
             </div>
           </div>
