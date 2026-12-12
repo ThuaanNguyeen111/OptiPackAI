@@ -133,7 +133,8 @@ export function WarehouseReturnsPanel({
       setReceivedSlips(received.items)
       setQuarantine(held)
       setReturning(inbound.items)
-      onCounts(receipt.total + received.total + held.length)
+      // Chờ nhận = phiếu awaiting_receipt + kiện đang hoàn về kho (cùng hàng đợi nhận).
+      onCounts(receipt.total + inbound.items.length + received.total + held.length)
       const next = mode === 'received' ? received.items : receipt.items
       setSelectedId((prev) => {
         if (mode === 'quarantine') return null
@@ -346,7 +347,7 @@ export function WarehouseReturnsPanel({
       id: 'awaiting_receipt',
       vi: 'Chờ nhận',
       en: 'To receive',
-      count: receiptSlips.length,
+      count: receiptSlips.length + returning.length,
     },
     {
       id: 'received',
@@ -371,8 +372,8 @@ export function WarehouseReturnsPanel({
           </h2>
           <p className="text-sm text-ink-muted">
             {vi
-              ? 'Nhận hàng về kho, kiểm từng SKU, rồi xử lý hàng cách ly.'
-              : 'Receive the parcel, inspect each SKU, then clear quarantine.'}
+              ? 'Nhận kiện hoàn / phiếu trả về kho, kiểm từng SKU, rồi xử lý hàng cách ly.'
+              : 'Receive return parcels and slips, inspect each SKU, then clear quarantine.'}
           </p>
         </div>
         <Tabs value={mode} onValueChange={(next) => setMode(next as QueueMode)}>
@@ -402,14 +403,21 @@ export function WarehouseReturnsPanel({
       {loading ? (
         <LoadingSkeleton label={vi ? 'Đang tải phiếu…' : 'Loading slips…'} rows={4} className="mt-4" />
       ) : null}
-      {returning.length > 0 ? (
+      {!loading && mode === 'awaiting_receipt' && returning.length > 0 ? (
         <ul className="mt-3 space-y-1">
           {returning.map((shipment) => (
             <li
               key={shipment.id}
               className="flex items-center justify-between gap-2 rounded-md border border-line px-3 py-2 text-sm"
             >
-              <span className="font-mono">{displayRef(shipment.trackingCode, vi ? 'Chưa tạo vận đơn' : 'No tracking code')}</span>
+              <span className="min-w-0">
+                <span className="font-mono">
+                  {displayRef(shipment.trackingCode, vi ? 'Chưa tạo vận đơn' : 'No tracking code')}
+                </span>
+                <span className="mt-0.5 block text-xs text-ink-muted">
+                  {vi ? 'Kiện giao thất bại hoàn về kho' : 'Failed delivery returning to warehouse'}
+                </span>
+              </span>
               <Button size="sm" disabled={busy} onClick={() => void onReceiveShipment(shipment)}>
                 {vi ? 'Nhận hàng hoàn' : 'Receive return'}
               </Button>
@@ -438,9 +446,17 @@ export function WarehouseReturnsPanel({
           )}
         </ul>
       ) : slips.length === 0 ? (
-        <p className="mt-4 text-sm text-ink-muted">
-          {vi ? 'Không có phiếu ở bước này.' : 'No slips in this step.'}
-        </p>
+        mode === 'awaiting_receipt' && returning.length > 0 ? null : (
+          <p className="mt-4 text-sm text-ink-muted">
+            {mode === 'awaiting_receipt'
+              ? vi
+                ? 'Không có kiện hoặc phiếu chờ nhận.'
+                : 'Nothing waiting to be received.'
+              : vi
+                ? 'Không có phiếu ở bước này.'
+                : 'No slips in this step.'}
+          </p>
+        )
       ) : (
         <div className="mt-4 space-y-4">
           {slips.length > 1 ? (

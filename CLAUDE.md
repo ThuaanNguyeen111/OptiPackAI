@@ -5909,6 +5909,7 @@ Mỗi mục 1 commit, docs 1 commit. Lint full BE: 0 lỗi (105 warning có sẵ
 - **12/12 — Giao hàng GHN: ẩn sai dải 20 kg:** đơn ~2 kg không còn option «Hàng nặng»; ≥ 20 kg không còn «Hàng nhẹ». Lọc BE theo tổng cân tính cước; tạo vận đơn lệch dải bị chặn.
 - **12/12 — Giao hàng: ẩn «Lượt giao» trên UI** (`ShippingPage` bỏ `0/2` + thanh tiến độ). BE vẫn giữ `attempt_count`/`max_attempts` (tự hoàn kho sau 2 lần fail).
 - **12/12 — Nhóm đơn: ẩn badge «Tiết kiệm bao bì»** trên header danh sách (`OrderGroupsPage`); số liệu vẫn còn ở trang Vật liệu đóng gói.
+- **12/12 — Hoàn hàng «Chờ nhận» gộp số:** badge = phiếu `awaiting_receipt` + kiện `returning_to_warehouse` (cùng hàng đợi nhận); kiện hoàn chỉ hiện khi đang ở tab Chờ nhận, không còn báo trống khi vẫn còn kiện hoàn.
 
 ## 🧾 Nhật ký 11/12/2026 — Thuận (BE): phiếu nhập phải khớp phiếu, hỏa tốc thiếu hàng hỏi khách 30 phút (AOFP-553 – 556)
 
