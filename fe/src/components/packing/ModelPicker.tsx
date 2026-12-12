@@ -165,6 +165,11 @@ export function ModelPreview({
   )
 }
 
+/** Loại hàng của mô hình "theo loại"; mô hình tải lên dùng chung nhiều loại → null. */
+function ownCategory(model: ProductModelRow): string | null {
+  return model.source === 'category' ? model.categoryKey : null
+}
+
 /**
  * AOFP-352 — chọn mô hình 3D cho SKU trong form hồ sơ đóng gói. Mô hình chỉ quyết định dáng;
  * kích thước luôn lấy theo số đo SKU. Quần áo chỉ chọn được mô hình có bước gập.
@@ -176,6 +181,7 @@ export function ModelPicker({
   dimsCm,
   value,
   onChange,
+  onCategoryChange,
 }: {
   vi: boolean
   productMasterId: string
@@ -183,6 +189,8 @@ export function ModelPicker({
   dimsCm: [number, number, number]
   value: string | null
   onChange: (modelId: string | null) => void
+  /** Chọn mô hình của loại khác thì loại hàng đổi theo. */
+  onCategoryChange: (category: string) => void
 }): ReactNode {
   const [models, setModels] = useState<ProductModelRow[]>([])
   const [suggestions, setSuggestions] = useState<ModelSuggestion[]>([])
@@ -206,51 +214,60 @@ export function ModelPicker({
   }, [productMasterId])
 
   const fitting = useMemo(
-    () => models.filter((m) => modelFitsCategory(m, category) && (m.status === 'active' || m.id === value)),
+    () => models.filter((m) => (modelFitsCategory(m, category) || ownCategory(m)) && (m.status === 'active' || m.id === value)),
     [models, category, value],
   )
   const fittingSuggestions = useMemo(() => suggestions.filter((s) => modelFitsCategory(s.model, category)), [suggestions, category])
   const selected = models.find((m) => m.id === value) ?? suggestions.find((s) => s.model.id === value)?.model ?? null
-  const selectedFits = selected ? modelFitsCategory(selected, category) : false
+  const selectedFits = selected ? modelFitsCategory(selected, category) && (ownCategory(selected) ?? category) === category : false
 
-  // Chưa chọn (hoặc đổi loại làm mô hình cũ không hợp) → lấy gợi ý đầu tiên; người dùng vẫn đổi được.
+  // Chưa chọn, hoặc đổi loại hàng → tự lấy mô hình đúng loại (gợi ý, theo loại, rồi hộp theo số đo); người dùng vẫn đổi được.
   useEffect(() => {
-    if (loading) return
+    if (loading || !category) return
     if (value && selectedFits) return
-    const first = fittingSuggestions[0]?.model.id ?? fitting.find((m) => m.source === 'category' && m.categoryKey === category)?.id ?? null
-    if (first !== value) onChange(first)
-  }, [loading, value, selectedFits, fittingSuggestions, fitting, category, onChange])
+    const matched =
+      fittingSuggestions.find((s) => (ownCategory(s.model) ?? category) === category)?.model ??
+      fitting.find((m) => ownCategory(m) === category)
+    // Loại chưa có mô hình riêng: giữ mô hình đang chọn nếu còn dùng được.
+    if (!matched && selected && modelFitsCategory(selected, category)) return
+    const auto = matched ?? fitting.find((m) => m.source === 'primitive' && modelFitsCategory(m, category))
+    if ((auto?.id ?? null) !== value) onChange(auto?.id ?? null)
+  }, [loading, value, selected, selectedFits, fittingSuggestions, fitting, category, onChange])
 
   const warp = selected && selected.source !== 'category' && selected.kind === 'rigid' ? distortion(selected.bboxM, dimsCm) : 0
 
   return (
-    <div className="space-y-2 sm:col-span-4 rounded-md border border-line p-2">
-      <div className="flex flex-wrap items-end gap-2">
-        <Select
-          label={vi ? 'Mô hình 3D (chỉ là dáng — kích thước theo số đo)' : '3D model (shape only — sized by measurements)'}
-          wrapperClassName="min-w-56 flex-1"
-          value={value ?? ''}
-          disabled={loading}
-          onChange={(v) => onChange(v || null)}
-          // Select không có nhóm: nhãn nhóm (Gợi ý / Thư viện) đưa vào `hint` bên phải mỗi dòng.
-          options={[
-            { value: '', label: loading ? (vi ? 'Đang tải…' : 'Loading…') : vi ? '— Chọn mô hình —' : '— Pick a model —' },
-            ...fittingSuggestions.map((s) => ({
-              value: s.model.id,
-              label: `${s.model.name} · ${vi ? REASON[s.reason].vi : REASON[s.reason].en}${s.sellerSku ? ` (${s.sellerSku})` : ''}`,
-              hint: vi ? 'Gợi ý' : 'Suggested',
+    <section className="space-y-3">
+      <h3 className="text-base font-semibold text-ink">{vi ? 'Mô hình 3D' : '3D model'}</h3>
+      <Select
+        label={vi ? 'Dáng sản phẩm' : 'Product shape'}
+        hint={vi ? 'Tự chọn theo loại hàng.' : 'Picked from the category.'}
+        value={value ?? ''}
+        disabled={loading}
+        onChange={(v) => {
+          onChange(v || null)
+          const picked = [...fitting, ...fittingSuggestions.map((s) => s.model)].find((m) => m.id === v)
+          const own = picked ? ownCategory(picked) : null
+          if (own && own !== category) onCategoryChange(own)
+        }}
+        // Select không có nhóm: nhãn nhóm (Gợi ý / Thư viện) đưa vào `hint` bên phải mỗi dòng.
+        options={[
+          { value: '', label: loading ? (vi ? 'Đang tải…' : 'Loading…') : vi ? '— Chọn mô hình —' : '— Pick a model —' },
+          ...fittingSuggestions.map((s) => ({
+            value: s.model.id,
+            label: `${s.model.name} · ${vi ? REASON[s.reason].vi : REASON[s.reason].en}${s.sellerSku ? ` (${s.sellerSku})` : ''}`,
+            hint: vi ? 'Gợi ý' : 'Suggested',
+          })),
+          ...fitting
+            .filter((m) => !fittingSuggestions.some((s) => s.model.id === m.id))
+            .map((m) => ({
+              value: m.id,
+              label: `${m.name} · ${m.sourceLabel}${m.status === 'retired' ? (vi ? ' · đã ngừng dùng' : ' · retired') : ''}`,
+              hint: vi ? 'Thư viện' : 'Library',
             })),
-            ...fitting
-              .filter((m) => !fittingSuggestions.some((s) => s.model.id === m.id))
-              .map((m) => ({
-                value: m.id,
-                label: `${m.name} · ${m.sourceLabel}${m.status === 'retired' ? (vi ? ' · đã ngừng dùng' : ' · retired') : ''}`,
-                hint: vi ? 'Thư viện' : 'Library',
-              })),
-          ]}
-        />
-      </div>
-      {selected ? <ModelPreview model={selected} dimsCm={dimsCm} /> : null}
+        ]}
+      />
+      {selected ? <ModelPreview model={selected} dimsCm={dimsCm} className="h-64" /> : null}
       {selected && warp > DISTORTION_NOTE ? (
         <p className="text-xs text-warning">
           {vi
@@ -266,6 +283,6 @@ export function ModelPicker({
         </p>
       ) : null}
       {error ? <p className="text-xs text-danger">{error}</p> : null}
-    </div>
+    </section>
   )
 }

@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
 import { IsBoolean, IsIn, IsMongoId, IsNumber, IsOptional, IsString, Max, Min, MinLength } from 'class-validator';
 import { PRODUCT_CATEGORY_VALUES, ProductCategory } from '../../../common/enums/product-category.enum';
 import { OUTER_REQUIREMENTS, type OuterRequirement } from '../../../common/enums/outer-requirement.enum';
@@ -142,4 +143,48 @@ export class SetProductModelDto {
   @ApiProperty({ example: '6745f0c2a1b2c3d4e5f60718' })
   @IsMongoId({ message: 'model_id không hợp lệ' })
   model_id!: string;
+}
+
+/** `GET /product-master/package-fit` — số đo đang gõ trong form, cùng giới hạn với lúc lưu. */
+export class PackageFitQueryDto {
+  @ApiProperty({ enum: PRODUCT_CATEGORY_VALUES })
+  @IsIn(PRODUCT_CATEGORY_VALUES, { message: 'product_category không hợp lệ' })
+  product_category!: ProductCategory;
+
+  @ApiProperty({ example: 30 })
+  @Type(() => Number)
+  @IsNumber({}, { message: 'length_cm phải là số' })
+  @Min(0.1, { message: 'length_cm phải lớn hơn 0' })
+  @Max(500, { message: 'length_cm không vượt quá 500 cm' })
+  length_cm!: number;
+
+  @ApiProperty({ example: 22 })
+  @Type(() => Number)
+  @IsNumber({}, { message: 'width_cm phải là số' })
+  @Min(0.1, { message: 'width_cm phải lớn hơn 0' })
+  @Max(500, { message: 'width_cm không vượt quá 500 cm' })
+  width_cm!: number;
+
+  @ApiPropertyOptional({ description: 'Trống = quần áo tính từ GSM.' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({}, { message: 'height_cm phải là số' })
+  @Min(0.1, { message: 'height_cm phải lớn hơn 0' })
+  @Max(500, { message: 'height_cm không vượt quá 500 cm' })
+  height_cm?: number;
+
+  @ApiPropertyOptional({ description: 'Trống = GSM mặc định theo loại.' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({}, { message: 'fabric_gsm phải là số' })
+  @Min(20, { message: 'fabric_gsm tối thiểu 20' })
+  @Max(1500, { message: 'fabric_gsm không vượt quá 1500' })
+  fabric_gsm?: number;
+}
+
+/** `GET /product-master/:id/profile-suggestion` */
+export class ProfileSuggestionQueryDto {
+  @ApiProperty({ enum: PRODUCT_CATEGORY_VALUES })
+  @IsIn(PRODUCT_CATEGORY_VALUES, { message: 'product_category không hợp lệ' })
+  product_category!: ProductCategory;
 }

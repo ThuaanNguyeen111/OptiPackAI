@@ -9,6 +9,8 @@ import {
   deleteSkuMapping,
   listColors,
   listMasterSkus,
+  getPackageFit,
+  getProfileSuggestion,
   getProductMaster,
   listProductMaster,
   listSkuMappings,
@@ -29,10 +31,12 @@ import {
   type ColorRecord,
   type ConfirmPackagingProfileInput,
   type OuterRequirement,
+  type PackageFit,
   type MasterSkuRecord,
   type ProductMasterRow,
   type SkuMappingRecord,
   type StockAvailability,
+  type SuggestedProfile,
   type UnmappedSellerSku,
   type UnpooledStockRow,
 } from '../../api/catalog.api'
@@ -1125,219 +1129,402 @@ function ProductMasterDetailDialog({
   )
 }
 
-function PackagingProfileForm({
+/** Quần áo và dép không hộp vào túi zip (PACKAGING_STANDARD §4): tự lấy túi vừa nhất. Loại khác chỉ dùng túi khi kho chọn. */
+const usesZipBag = (category: string) => FOLDABLE_CATEGORIES.has(category) || category === 'sandals'
+
+const loadFit = (key: string) => getPackageFit(JSON.parse(key) as Parameters<typeof getPackageFit>[0])
+
+const textOf = (value: number | null | undefined) => (value != null ? String(value) : '')
+
+const PROFILE_FORM_ID = 'packaging-profile-form'
+
+function PackagingProfileDialog({
   vi,
   row,
   busy,
+  error,
   unusual,
-  onCancel,
+  onClose,
   onSave,
 }: {
   vi: boolean
-  row: ProductMasterRow | null
+  row: ProductMasterRow
   busy: boolean
+  error: string | null
   /** Ô BE báo bất thường (length_cm, width_cm, height_cm, weight_kg). */
   unusual: string[]
-  onCancel?: () => void
+  onClose: () => void
   /** Trả SKU đã lưu khi form cần ở lại hiện kết quả (độ dày tự tính / cảnh báo); null = đã đóng. */
   onSave: (input: ConfirmPackagingProfileInput) => Promise<ProductMasterRow | null>
 }) {
-  const [lengthCm, setLengthCm] = useState(row?.lengthCm != null ? String(row.lengthCm) : '')
-  const [widthCm, setWidthCm] = useState(row?.widthCm != null ? String(row.widthCm) : '')
-  const [heightCm, setHeightCm] = useState(row?.heightCm != null ? String(row.heightCm) : '')
-  const [weightKg, setWeightKg] = useState(row?.weightKg != null ? String(row.weightKg) : '')
-  const [fragile, setFragile] = useState(row?.isFragile ?? false)
-  const [orientation, setOrientation] = useState<'any' | 'upright_only'>(row?.orientationRule ?? 'any')
-  const [category, setCategory] = useState(row?.productCategory ?? 't_shirt')
-  const [stack, setStack] = useState(row?.maxStackLoadKg != null ? String(row.maxStackLoadKg) : '')
-  const [zipBag, setZipBag] = useState(row?.zipBagCode ?? '')
-  const [zipFolded, setZipFolded] = useState(row?.zipBagFolded ?? false)
-  const [fold, setFold] = useState(row?.canFoldInHalf ?? false)
-  const [outer, setOuter] = useState<OuterRequirement | ''>(row?.outerRequirement ?? '')
-  const [gsm, setGsm] = useState(row?.fabricGsm != null ? String(row.fabricGsm) : '')
+  const [lengthCm, setLengthCm] = useState(row.lengthCm != null ? String(row.lengthCm) : '')
+  const [widthCm, setWidthCm] = useState(row.widthCm != null ? String(row.widthCm) : '')
+  const [heightCm, setHeightCm] = useState(row.heightCm != null ? String(row.heightCm) : '')
+  const [weightKg, setWeightKg] = useState(row.weightKg != null ? String(row.weightKg) : '')
+  const [fragile, setFragile] = useState(row.isFragile ?? false)
+  const [orientation, setOrientation] = useState<'any' | 'upright_only'>(row.orientationRule ?? 'any')
+  const [category, setCategory] = useState(row.productCategory ?? row.detectedCategory ?? '')
+  const [stack, setStack] = useState(row.maxStackLoadKg != null ? String(row.maxStackLoadKg) : '')
+  /** Túi kho tự chọn; null = theo số đo. */
+  const [zipChoice, setZipChoice] = useState<string | null>(row.zipBagCode)
+  const [fitResult, setFitResult] = useState<{ key: string; fit: PackageFit } | null>(null)
+  const [zipFolded, setZipFolded] = useState(row.zipBagFolded ?? false)
+  const [fold, setFold] = useState(row.canFoldInHalf ?? false)
+  const [outer, setOuter] = useState<OuterRequirement | ''>(row.outerRequirement ?? '')
+  const [gsm, setGsm] = useState(row.fabricGsm != null ? String(row.fabricGsm) : '')
   const [saved, setSaved] = useState<ProductMasterRow | null>(null)
-  const [modelId, setModelId] = useState<string | null>(row?.modelId ?? null)
+  const [modelId, setModelId] = useState<string | null>(row.modelId ?? null)
   const canFold = FOLDABLE_CATEGORIES.has(category)
   // AOFP-318 — quần áo (6 loại gập được) có ô GSM và được bỏ trống độ dày.
   const garment = canFold
 
-  if (!row) return null
+  const length = Number(lengthCm)
+  const width = Number(widthCm)
+  const height = heightCm.trim() === '' ? undefined : Number(heightCm)
+  const gsmNumber = garment && gsm.trim() !== '' ? Number(gsm) : undefined
+  const fitKey =
+    category && length > 0 && width > 0 && (height === undefined ? garment : height > 0)
+      ? JSON.stringify({ product_category: category, length_cm: length, width_cm: width, height_cm: height, fabric_gsm: gsmNumber })
+      : null
+  useEffect(() => {
+    if (!fitKey) return
+    let alive = true
+    const timer = setTimeout(() => {
+      loadFit(fitKey)
+        .then((fit) => alive && setFitResult({ key: fitKey, fit }))
+        // Không tính được thì ô túi để trống: lúc lưu BE vẫn kiểm và lúc xếp hàng BE vẫn tự chọn túi.
+        .catch(() => undefined)
+    }, 300)
+    return () => {
+      alive = false
+      clearTimeout(timer)
+    }
+  }, [fitKey])
+  // Kết quả của số đo cũ không được dùng cho số đo mới.
+  const fit = fitResult?.key === fitKey ? fitResult.fit : null
+  const autoZip = usesZipBag(category) ? (fit?.zipBags[0]?.code ?? '') : ''
+  const keepChoice = zipChoice !== null && (zipChoice === '' || !fit || fit.zipBags.some((bag) => bag.code === zipChoice))
+  const zipBag = keepChoice ? zipChoice : autoZip
+  let zipHint: string | undefined
+  if (fit && fit.zipBags.length === 0)
+    zipHint = vi ? 'Không túi nào đủ lớn cho gói này.' : 'No bag is large enough.'
+  else if (fit && zipBag !== '' && zipBag === fit.zipBags[0]?.code) zipHint = vi ? 'Túi nhỏ nhất vừa số đo.' : 'Smallest bag that fits.'
+
+  // SKU chưa đo: điền sẵn theo SKU đã đo cùng mẫu. Đổi loại hàng thì điền lại; ô người dùng đã sửa thì giữ.
+  const unmeasured = row.packagingProfileStatus !== 'ready'
+  const [suggestion, setSuggestion] = useState<SuggestedProfile | null>(null)
+  const lastFill = useRef<SuggestedProfile | null>(null)
+  useEffect(() => {
+    if (!unmeasured || !category) return
+    let alive = true
+    getProfileSuggestion(row.id, category)
+      .then((next) => {
+        if (!alive) return
+        const last = lastFill.current
+        const fill =
+          <T,>(read: (from: SuggestedProfile | null) => T) =>
+          (current: T) =>
+            current === read(last) || current === read(null) ? read(next) : current
+        setLengthCm(fill((s) => textOf(s?.lengthCm)))
+        setWidthCm(fill((s) => textOf(s?.widthCm)))
+        setHeightCm(fill((s) => textOf(s?.heightCm)))
+        setWeightKg(fill((s) => textOf(s?.weightKg)))
+        setGsm(fill((s) => textOf(s?.fabricGsm)))
+        setStack(fill((s) => textOf(s?.maxStackLoadKg)))
+        setFragile(fill((s) => s?.isFragile ?? false))
+        setFold(fill((s) => s?.canFoldInHalf ?? false))
+        setOrientation(fill((s) => s?.orientationRule ?? 'any'))
+        setOuter(fill<OuterRequirement | ''>((s) => s?.outerRequirement ?? ''))
+        lastFill.current = next
+        setSuggestion(next)
+      })
+      // Không lấy được gợi ý thì kho nhập tay như trước.
+      .catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [unmeasured, category, row.id])
+
+  const changeCategory = (next: string) => {
+    setCategory(next)
+    if (!FOLDABLE_CATEGORIES.has(next)) setFold(false)
+  }
+
   const flag = (field: string) => (unusual.includes(field) ? (vi ? 'Bất thường, kiểm lại' : 'Unusual, check') : undefined)
 
   return (
-    <form
-      className="grid gap-3 sm:grid-cols-4"
-      onSubmit={(event) => {
-        event.preventDefault()
-        const length = Number(lengthCm)
-        const width = Number(widthCm)
-        const heightBlank = garment && heightCm.trim() === ''
-        const height = heightBlank ? undefined : Number(heightCm)
-        const weight = Number(weightKg)
-        const gsmValue = garment && gsm.trim() !== '' ? Number(gsm) : null
-        if (![length, width, height ?? 1, weight].every((value) => Number.isFinite(value) && value > 0)) {
-          return
-        }
-        if (gsmValue !== null && !Number.isFinite(gsmValue)) return
-        if (!modelId) return
-        setSaved(null)
-        void onSave({
-          length_cm: length,
-          width_cm: width,
-          ...(height === undefined ? {} : { height_cm: height }),
-          ...(garment ? { fabric_gsm: gsmValue } : {}),
-          weight_kg: weight,
-          is_fragile: fragile,
-          orientation_rule: orientation,
-          product_category: category,
-          max_stack_load_kg: stack.trim() === '' ? null : Number(stack),
-          zip_bag_code: zipBag.trim() === '' ? null : zipBag.trim(),
-          zip_bag_folded: zipBag.trim() !== '' && zipFolded,
-          can_fold_in_half: canFold ? fold : false,
-          outer_requirement: outer === '' ? null : outer,
-          model_id: modelId,
-        }).then((result) => {
-          if (!result) return
-          setSaved(result)
-          if (result.heightCm != null) setHeightCm(String(result.heightCm))
-        })
-      }}
-    >
-      <Input
-label={vi ? 'Dài (cm)' : 'Length (cm)'} error={flag('length_cm')} value={lengthCm} onChange={(e) => setLengthCm(e.target.value)} inputMode="decimal" />
-      <Input
-label={vi ? 'Rộng (cm)' : 'Width (cm)'} error={flag('width_cm')} value={widthCm} onChange={(e) => setWidthCm(e.target.value)} inputMode="decimal" />
-      <Input
-label={garment ? (vi ? 'Cao / độ dày (cm, tuỳ chọn)' : 'Height / thickness (cm, optional)') : vi ? 'Cao (cm)' : 'Height (cm)'}
-          error={flag('height_cm')}
-          value={heightCm}
-          onChange={(e) => setHeightCm(e.target.value)}
-          inputMode="decimal"
-          placeholder={garment ? (vi ? 'Để trống để tự tính từ GSM' : 'Leave blank to derive from GSM') : undefined}
-        />
-      <Input
-label={vi ? 'Nặng (kg)' : 'Weight (kg)'} error={flag('weight_kg')} value={weightKg} onChange={(e) => setWeightKg(e.target.value)} inputMode="decimal" />
-      <Select
-        label={vi ? 'Loại hàng' : 'Category'}
-        wrapperClassName="sm:col-span-2"
-        value={category}
-        onChange={(next) => {
-          setCategory(next)
-          if (!FOLDABLE_CATEGORIES.has(next)) setFold(false)
-        }}
-        options={PRODUCT_CATEGORIES.map(([value, label]) => ({ value, label }))}
-      />
-      {garment ? (
-        <Input
-label={vi ? 'Định lượng vải (GSM, 20–1500)' : 'Fabric weight (GSM, 20–1500)'}
-wrapperClassName="sm:col-span-2"
-            value={gsm}
-            onChange={(e) => setGsm(e.target.value)}
-            inputMode="numeric"
-            placeholder={vi ? 'Trống = GSM mặc định theo loại' : 'Blank = category default'}
-          />
-      ) : null}
-      <Select
-        label={vi ? 'Lớp ngoài' : 'Outer layer'}
-        wrapperClassName="sm:col-span-2"
-        hint={
-          fragile
-            ? vi
-              ? 'Hàng dễ vỡ luôn vào thùng.'
-              : 'Fragile items always go in a box.'
-            : row.effectiveOuterRequirement && category === row.productCategory
-              ? `${vi ? 'Đang áp' : 'Applied'}: ${outerRequirementLabel(row.effectiveOuterRequirement, vi)}`
-              : undefined
-        }
-        value={outer}
-        onChange={(next) => setOuter(next === 'mailer_ok' || next === 'box_required' ? next : '')}
-        options={[
-          { value: '', label: outerRequirementLabel(null, vi) },
-          { value: 'mailer_ok', label: outerRequirementLabel('mailer_ok', vi) },
-          { value: 'box_required', label: outerRequirementLabel('box_required', vi) },
-        ]}
-      />
-      <Select
-        label={vi ? 'Hướng xếp' : 'Orientation'}
-        wrapperClassName="sm:col-span-2"
-        value={orientation}
-        onChange={(value) => setOrientation(value === 'upright_only' ? 'upright_only' : 'any')}
-        options={[
-          { value: 'any', label: vi ? 'Xoay tự do' : 'Any' },
-          { value: 'upright_only', label: vi ? 'Chỉ đứng' : 'Upright only' },
-        ]}
-      />
-      <Input
-label={vi ? 'Tải chồng tối đa (kg, trống = không chồng)' : 'Max stack (kg, blank = none)'}
-wrapperClassName="sm:col-span-2" value={stack} onChange={(e) => setStack(e.target.value)} inputMode="decimal" />
-      <Input
-label={vi ? 'Mã túi zip' : 'Zip bag code'}
-wrapperClassName="sm:col-span-2" value={zipBag} onChange={(e) => setZipBag(e.target.value)} />
-      <Checkbox
-        label={vi ? 'Dễ vỡ' : 'Fragile'}
-        checked={fragile}
-        onChange={(e) => setFragile(e.target.checked)}
-      />
-      <Checkbox
-        label={vi ? 'Gập đôi túi' : 'Fold bag'}
-        checked={zipFolded}
-        onChange={(e) => setZipFolded(e.target.checked)}
-      />
-      <div className="flex flex-wrap items-center gap-x-2">
-        <Checkbox
-          label={vi ? 'Có thể gập đôi hàng' : 'Can fold item'}
-          checked={canFold ? fold : false}
-          disabled={!canFold}
-          onChange={(e) => setFold(e.target.checked)}
-        />
-        {canFold ? null : (
-          <span className="text-xs text-ink-muted">
-            {vi ? 'Chỉ quần áo mới gập đôi được' : 'Only clothing can be folded'}
-          </span>
-        )}
-      </div>
-      <ModelPicker
-        vi={vi}
-        productMasterId={row.id}
-        category={category}
-        dimsCm={[Number(lengthCm) || 0, Number(widthCm) || 0, Number(heightCm) || 0]}
-        value={modelId}
-        onChange={setModelId}
-      />
-      {saved ? (
-        <div className="sm:col-span-4 space-y-1 text-xs">
-          <p className="rounded-md border border-success/30 bg-success-soft px-3 py-2 text-ink">
-            {vi ? 'Đã lưu. Độ dày hệ thống dùng: ' : 'Saved. Thickness used: '}
-            <strong className="tabular-nums">{saved.heightCm != null ? `${saved.heightCm} cm` : '—'}</strong>
-            {saved.fabricGsm != null
-              ? ` (GSM ${saved.fabricGsm})`
-              : garment
-                ? vi
-                  ? ' (GSM mặc định theo loại)'
-                  : ' (category default GSM)'
-                : null}
-          </p>
-          {saved.warnings.map((warning) => (
-            <p
-              key={warning}
-              className="rounded-md border border-warning/40 bg-warning-soft px-3 py-2 text-warning"
-            >
-              {warning}
+    <Modal
+      open
+      onClose={onClose}
+      busy={busy}
+      size="lg"
+      className="max-w-4xl"
+      closeLabel={vi ? 'Đóng' : 'Close'}
+      title={vi ? `Hồ sơ đóng gói · ${row.sellerSku}` : `Packaging profile · ${row.sellerSku}`}
+      description={
+        vi
+          ? 'Số đo sau gấp/bọc do kho xác nhận để tính túi, thùng và tải chồng khi đóng gói.'
+          : 'Warehouse-confirmed folded dimensions used for packing selection.'
+      }
+      footer={
+        <>
+          {saved ? (
+            <div role="status" className="w-full space-y-1 text-xs">
+              <p className="rounded-md border border-success/30 bg-success-soft px-3 py-2 text-ink">
+                {vi ? 'Đã lưu. Độ dày hệ thống dùng: ' : 'Saved. Thickness used: '}
+                <strong className="tabular-nums">{saved.heightCm != null ? `${saved.heightCm} cm` : '—'}</strong>
+                {saved.fabricGsm != null
+                  ? ` (GSM ${saved.fabricGsm})`
+                  : garment
+                    ? vi
+                      ? ' (GSM mặc định theo loại)'
+                      : ' (category default GSM)'
+                    : null}
+              </p>
+              {saved.warnings.map((warning) => (
+                <p
+                  key={warning}
+                  className="rounded-md border border-warning/40 bg-warning-soft px-3 py-2 text-warning"
+                >
+                  {warning}
+                </p>
+              ))}
+            </div>
+          ) : null}
+          {error ? (
+            <p role="alert" className="mr-auto min-w-0 flex-1 basis-64 self-center text-sm text-danger">
+              {error}
             </p>
-          ))}
-        </div>
-      ) : null}
-      <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line pt-3 sm:col-span-4">
-        {onCancel ? (
-          <Button type="button" variant="secondary" disabled={busy} onClick={onCancel}>
+          ) : null}
+          <Button variant="secondary" disabled={busy} onClick={onClose}>
             {saved ? (vi ? 'Đóng' : 'Close') : vi ? 'Hủy' : 'Cancel'}
           </Button>
-        ) : null}
-        <Button type="submit" loading={busy} disabled={!modelId}>
-          {vi ? 'Lưu hồ sơ' : 'Save profile'}
-        </Button>
-      </div>
-    </form>
+          <Button type="submit" form={PROFILE_FORM_ID} loading={busy} disabled={!modelId || !category}>
+            {vi ? 'Lưu hồ sơ' : 'Save profile'}
+          </Button>
+        </>
+      }
+    >
+      <form
+        id={PROFILE_FORM_ID}
+        className="grid gap-x-6 gap-y-5 md:grid-cols-[minmax(0,1fr)_17rem]"
+        onSubmit={async (event) => {
+          event.preventDefault()
+          const weight = Number(weightKg)
+          const gsmValue = gsmNumber ?? null
+          if (height === undefined && !garment) return
+          if (![length, width, height ?? 1, weight].every((value) => Number.isFinite(value) && value > 0)) {
+            return
+          }
+          if (gsmValue !== null && !Number.isFinite(gsmValue)) return
+          if (!modelId || !category) return
+          setSaved(null)
+          // Bấm Lưu trước khi có kết quả: hỏi lại, để cỡ trải phẳng không bị lưu thành cỡ gói.
+          const current = fit ?? (fitKey ? await loadFit(fitKey).catch(() => null) : null)
+          const folded = current?.folded
+          const result = await onSave({
+            length_cm: folded?.lengthCm ?? length,
+            width_cm: folded?.widthCm ?? width,
+            ...(height === undefined || folded ? {} : { height_cm: height }),
+            ...(garment ? { fabric_gsm: gsmValue } : {}),
+            weight_kg: weight,
+            is_fragile: fragile,
+            orientation_rule: orientation,
+            product_category: category,
+            max_stack_load_kg: stack.trim() === '' ? null : Number(stack),
+            zip_bag_code: zipBag || null,
+            zip_bag_folded: zipBag !== '' && zipFolded,
+            can_fold_in_half: canFold ? fold : false,
+            outer_requirement: outer === '' ? null : outer,
+            model_id: modelId,
+          })
+          if (!result) return
+          setSaved(result)
+          if (result.lengthCm != null) setLengthCm(String(result.lengthCm))
+          if (result.widthCm != null) setWidthCm(String(result.widthCm))
+          if (result.heightCm != null) setHeightCm(String(result.heightCm))
+        }}
+      >
+        <div className="space-y-6">
+          <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="col-span-full">
+              <h3 className="text-base font-semibold text-ink">{vi ? 'Hàng và số đo' : 'Item and size'}</h3>
+              {suggestion && !saved ? (
+                <p role="status" className="mt-0.5 text-sm text-ink-muted">
+                  {suggestion.fromSku
+                    ? vi
+                      ? `Điền sẵn theo ${suggestion.fromSku}. Kiểm lại số đo và cân nặng trước khi lưu.`
+                      : `Filled from ${suggestion.fromSku}. Check size and weight before saving.`
+                    : vi
+                      ? 'Điền sẵn theo khuôn gấp chuẩn. Cân hàng rồi nhập khối lượng.'
+                      : 'Filled from the standard fold. Weigh the item and enter its weight.'}
+                </p>
+              ) : null}
+            </div>
+            <Select
+              label={vi ? 'Loại hàng' : 'Category'}
+              wrapperClassName={garment ? 'col-span-2' : 'col-span-full'}
+              required
+              placeholder={vi ? 'Chọn loại hàng' : 'Pick a category'}
+              value={category}
+              onChange={changeCategory}
+              options={PRODUCT_CATEGORIES.map(([value, label]) => ({ value, label }))}
+            />
+            {garment ? (
+              <Input
+                label={vi ? 'Định lượng vải (GSM)' : 'Fabric weight (GSM)'}
+                hint={vi ? 'Từ 20 đến 1500' : '20 to 1500'}
+                wrapperClassName="col-span-2"
+                className="pr-14"
+                suffix="g/m²"
+                value={gsm}
+                onChange={(e) => setGsm(e.target.value)}
+                inputMode="numeric"
+                placeholder={vi ? 'Mặc định theo loại' : 'Category default'}
+              />
+            ) : null}
+            <Input
+              label={garment ? (vi ? 'Dài đã gấp' : 'Folded length') : vi ? 'Dài' : 'Length'}
+              required
+              suffix="cm"
+              error={flag('length_cm')}
+              value={lengthCm}
+              onChange={(e) => setLengthCm(e.target.value)}
+              inputMode="decimal"
+            />
+            <Input
+              label={garment ? (vi ? 'Rộng đã gấp' : 'Folded width') : vi ? 'Rộng' : 'Width'}
+              required
+              suffix="cm"
+              error={flag('width_cm')}
+              value={widthCm}
+              onChange={(e) => setWidthCm(e.target.value)}
+              inputMode="decimal"
+            />
+            <Input
+              label={garment ? (vi ? 'Độ dày' : 'Thickness') : vi ? 'Cao' : 'Height'}
+              required={!garment}
+              suffix="cm"
+              error={flag('height_cm')}
+              value={heightCm}
+              onChange={(e) => setHeightCm(e.target.value)}
+              inputMode="decimal"
+              placeholder={garment ? (vi ? 'Tự tính' : 'Auto') : undefined}
+              hint={height === undefined && fit?.heightCm && !fit.folded ? (vi ? `Tự tính: ${fit.heightCm} cm` : `Auto: ${fit.heightCm} cm`) : undefined}
+            />
+            <Input
+              label={vi ? 'Nặng' : 'Weight'}
+              required
+              suffix="kg"
+              error={flag('weight_kg')}
+              value={weightKg}
+              onChange={(e) => setWeightKg(e.target.value)}
+              inputMode="decimal"
+            />
+            {fit?.folded ? (
+              <p role="status" className="col-span-full rounded-md border border-success/30 bg-success-soft px-3 py-2 text-sm text-ink">
+                {vi
+                  ? `${length} × ${width} cm là cỡ trải phẳng. Gấp theo khuôn còn ${fit.folded.lengthCm} × ${fit.folded.widthCm} × ${fit.heightCm} cm, hồ sơ lưu cỡ này.`
+                  : `${length} × ${width} cm is the flat size. Folded it is ${fit.folded.lengthCm} × ${fit.folded.widthCm} × ${fit.heightCm} cm, which is what gets saved.`}
+              </p>
+            ) : null}
+            <div className="col-span-full flex flex-wrap items-center gap-x-6 gap-y-2">
+              <Checkbox
+                label={vi ? 'Dễ vỡ' : 'Fragile'}
+                checked={fragile}
+                onChange={(e) => setFragile(e.target.checked)}
+              />
+              <Checkbox
+                label={vi ? 'Có thể gập đôi hàng' : 'Can fold item'}
+                checked={canFold ? fold : false}
+                disabled={!canFold}
+                onChange={(e) => setFold(e.target.checked)}
+              />
+              {canFold ? null : (
+                <span className="text-xs text-ink-muted">
+                  {vi ? 'Chỉ quần áo mới gập đôi được' : 'Only clothing can be folded'}
+                </span>
+              )}
+            </div>
+          </section>
+
+          <section className="grid items-start gap-3 sm:grid-cols-2">
+            <h3 className="col-span-full text-base font-semibold text-ink">{vi ? 'Bọc và xếp' : 'Wrapping and stacking'}</h3>
+            <Select
+              label={vi ? 'Lớp ngoài' : 'Outer layer'}
+              hint={
+                fragile
+                  ? vi
+                    ? 'Hàng dễ vỡ luôn vào thùng.'
+                    : 'Fragile items always go in a box.'
+                  : row.effectiveOuterRequirement && category === row.productCategory
+                    ? `${vi ? 'Đang áp' : 'Applied'}: ${outerRequirementLabel(row.effectiveOuterRequirement, vi)}`
+                    : undefined
+              }
+              value={outer}
+              onChange={(next) => setOuter(next === 'mailer_ok' || next === 'box_required' ? next : '')}
+              options={[
+                { value: '', label: outerRequirementLabel(null, vi) },
+                { value: 'mailer_ok', label: outerRequirementLabel('mailer_ok', vi) },
+                { value: 'box_required', label: outerRequirementLabel('box_required', vi) },
+              ]}
+            />
+            <Select
+              label={vi ? 'Hướng xếp' : 'Orientation'}
+              value={orientation}
+              onChange={(value) => setOrientation(value === 'upright_only' ? 'upright_only' : 'any')}
+              options={[
+                { value: 'any', label: vi ? 'Xoay tự do' : 'Any' },
+                { value: 'upright_only', label: vi ? 'Chỉ đứng' : 'Upright only' },
+              ]}
+            />
+            {/* Chữ mờ = việc BE làm khi để trống: quần áo chịu đè 5 kg (SOFT_DEFAULT_STACK_LOAD_G). */}
+            <Input
+              label={vi ? 'Tải chồng tối đa' : 'Max stack load'}
+              suffix="kg"
+              value={stack}
+              onChange={(e) => setStack(e.target.value)}
+              inputMode="decimal"
+              placeholder={garment ? (vi ? 'Mặc định 5' : 'Default 5') : vi ? 'Không chồng' : 'No stacking'}
+            />
+            <div className="space-y-2">
+              <Select
+                label={vi ? 'Túi zip' : 'Zip bag'}
+                hint={zipHint}
+                value={zipBag}
+                onChange={setZipChoice}
+                placeholder={fit ? (vi ? 'Không có túi vừa' : 'No bag fits') : vi ? 'Nhập số đo để tự chọn túi' : 'Enter size to pick a bag'}
+                emptyText={vi ? 'Chưa có túi vừa số đo.' : 'No bag fits yet.'}
+                options={[
+                  ...(usesZipBag(category) ? [] : [{ value: '', label: vi ? 'Không dùng túi' : 'No bag' }]),
+                  ...(fit
+                    ? fit.zipBags.map((bag) => ({ value: bag.code, label: bag.code, hint: `${bag.widthCm} × ${bag.lengthCm} cm` }))
+                    : zipBag
+                      ? [{ value: zipBag, label: zipBag }]
+                      : []),
+                ]}
+              />
+              <Checkbox
+                label={vi ? 'Gập đôi túi' : 'Fold bag'}
+                checked={zipBag !== '' && zipFolded}
+                disabled={zipBag === ''}
+                onChange={(e) => setZipFolded(e.target.checked)}
+              />
+            </div>
+          </section>
+        </div>
+
+        <ModelPicker
+          vi={vi}
+          productMasterId={row.id}
+          category={category}
+          dimsCm={[length || 0, width || 0, height || fit?.heightCm || 0]}
+          value={modelId}
+          onChange={setModelId}
+          onCategoryChange={changeCategory}
+        />
+      </form>
+    </Modal>
   )
 }
 
@@ -1764,6 +1951,7 @@ export function LinkSkuTab({
                         size="sm"
                         onClick={() => {
                           setUnusual([])
+                          setError(null)
                           setMeasuringId(row.id)
                         }}
                       >
@@ -1816,93 +2004,71 @@ export function LinkSkuTab({
         ) : null}
       </section>
 
-      <Modal
-        open={Boolean(measuringRow)}
-        onClose={() => {
-          setUnusual([])
-          setMeasuringId(null)
-        }}
-        busy={busy}
-        size="lg"
-        closeLabel={vi ? 'Đóng' : 'Close'}
-        title={
-          measuringRow
-            ? vi
-              ? `Hồ sơ đóng gói · ${measuringRow.sellerSku}`
-              : `Packaging profile · ${measuringRow.sellerSku}`
-            : ''
-        }
-        description={
-          vi
-            ? 'Số đo sau gấp/bọc do kho xác nhận để tính túi, thùng và tải chồng khi đóng gói.'
-            : 'Warehouse-confirmed folded dimensions used for packing selection.'
-        }
-      >
-        {measuringRow ? (
-          <PackagingProfileForm
-            key={measuringRow.id}
-            vi={vi}
-            row={measuringRow}
-            busy={busy}
-            unusual={unusual}
-            onCancel={() => {
-              setUnusual([])
-              setMeasuringId(null)
-            }}
-            onSave={async (input) => {
-              setBusy(true)
-              setError(null)
-              setUnusual([])
+      {measuringRow ? (
+        <PackagingProfileDialog
+          key={measuringRow.id}
+          vi={vi}
+          row={measuringRow}
+          busy={busy}
+          error={error}
+          unusual={unusual}
+          onClose={() => {
+            setUnusual([])
+            setMeasuringId(null)
+          }}
+          onSave={async (input) => {
+            setBusy(true)
+            setError(null)
+            setUnusual([])
+            try {
+              let saved: ProductMasterRow
               try {
-                let saved: ProductMasterRow
-                try {
-                  saved = await confirmPackagingProfile(measuringRow.id, input)
-                } catch (err: unknown) {
-                  if (getApiErrorCode(err) !== 'PM_UNUSUAL_MEASUREMENT') throw err
-                  const exceeded = err instanceof ApiError ? err.details?.exceeded : null
-                  setUnusual(
-                    Array.isArray(exceeded) ? exceeded.filter((f): f is string => typeof f === 'string') : [],
-                  )
-                  const ok = await confirm({
-                    title: vi ? 'Số đo bất thường' : 'Unusual measurement',
-                    message: formatApiError(err).replace(/\s*Nếu đúng, gửi lại.*$/, ''),
-                    confirmLabel: vi ? 'Đúng, lưu' : 'Correct, save',
-                    cancelLabel: vi ? 'Sửa lại' : 'Fix it',
-                  })
-                  if (!ok) return null
-                  setUnusual([])
-                  saved = await confirmPackagingProfile(measuringRow.id, { ...input, confirm_unusual_size: true })
-                }
-                // AOFP-318 — độ dày do BE tự tính hoặc có cảnh báo: giữ form mở để kho thấy kết quả.
-                const showResult = saved.warnings.length > 0 || input.height_cm === undefined
-                setProducts((current) => current.map((row) => (row.id === saved.id ? saved : row)))
-                const hint = saved.suggestedZipBagCode
-                  ? vi
-                    ? ` Túi vừa nhất: ${saved.suggestedZipBagCode}.`
-                    : ` Smallest bag: ${saved.suggestedZipBagCode}.`
-                  : ''
-                onNotice(
-                  (vi ? `Đã xác nhận hồ sơ ${saved.sellerSku}.` : `Confirmed ${saved.sellerSku}.`) + hint,
-                )
-                if (showResult) return saved
-                setMeasuringId(null)
-                return null
+                saved = await confirmPackagingProfile(measuringRow.id, input)
               } catch (err: unknown) {
-                setError(
-                  getApiErrorCode(err) === 'PM_FOLD_NOT_ALLOWED'
-                    ? vi
-                      ? 'Chỉ quần áo (áo, quần, váy) mới gập đôi được. Bỏ chọn "Có thể gập đôi hàng" rồi lưu lại.'
-                      : 'Only clothing can be folded in half. Clear the fold option and save again.'
-                    : formatApiError(err),
+                if (getApiErrorCode(err) !== 'PM_UNUSUAL_MEASUREMENT') throw err
+                const exceeded = err instanceof ApiError ? err.details?.exceeded : null
+                setUnusual(
+                  Array.isArray(exceeded) ? exceeded.filter((f): f is string => typeof f === 'string') : [],
                 )
-                return null
-              } finally {
-                setBusy(false)
+                const ok = await confirm({
+                  title: vi ? 'Số đo bất thường' : 'Unusual measurement',
+                  message: formatApiError(err).replace(/\s*Nếu đúng, gửi lại.*$/, ''),
+                  confirmLabel: vi ? 'Đúng, lưu' : 'Correct, save',
+                  cancelLabel: vi ? 'Sửa lại' : 'Fix it',
+                })
+                if (!ok) return null
+                setUnusual([])
+                saved = await confirmPackagingProfile(measuringRow.id, { ...input, confirm_unusual_size: true })
               }
-            }}
-          />
-        ) : null}
-      </Modal>
+              // AOFP-318 — độ dày do BE tự tính hoặc có cảnh báo: giữ form mở để kho thấy kết quả.
+              const showResult = saved.warnings.length > 0 || input.height_cm === undefined
+              setProducts((current) => current.map((row) => (row.id === saved.id ? saved : row)))
+              const hint = saved.suggestedZipBagCode
+                ? vi
+                  ? ` Túi vừa nhất: ${saved.suggestedZipBagCode}.`
+                  : ` Smallest bag: ${saved.suggestedZipBagCode}.`
+                : ''
+              onNotice(
+                (vi ? `Đã xác nhận hồ sơ ${saved.sellerSku}.` : `Confirmed ${saved.sellerSku}.`) + hint,
+              )
+              if (showResult) return saved
+              setMeasuringId(null)
+              return null
+            } catch (err: unknown) {
+              setError(
+                getApiErrorCode(err) === 'PM_FOLD_NOT_ALLOWED'
+                  ? vi
+                    ? 'Chỉ quần áo (áo, quần, váy) mới gập đôi được. Bỏ chọn "Có thể gập đôi hàng" rồi lưu lại.'
+                    : 'Only clothing can be folded in half. Clear the fold option and save again.'
+                  : formatApiError(err),
+              )
+              return null
+            } finally {
+              setBusy(false)
+            }
+          }}
+        />
+      ) : null}
 
       {retiring ? (
         <RetireSkuDialog
