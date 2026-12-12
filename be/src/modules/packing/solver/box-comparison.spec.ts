@@ -3,6 +3,7 @@ import { item } from '../../packaging/engine/scenarios/order-scenarios';
 import type { BoxSpec, PackingUnit } from '../../packaging/engine/types';
 import { compareBoxes, type BoxComparisonRow } from './box-comparison';
 import { solveOrder } from './solve-order';
+import { packIntoMailers } from './solve-with-mailers';
 import type { SolvedParcel } from './types';
 
 /** Thùng có giá + thành dày 5 mm mỗi phía (ngoài = lòng + 10 mm). */
@@ -145,3 +146,21 @@ describe('compareBoxes — bảng so sánh thùng cho 1 kiện', () => {
   });
 });
 
+
+describe('compareBoxes — kiện túi niêm phong (12/12/2026)', () => {
+  it('kiện túi chỉ so với các túi khác, không so với thùng carton', () => {
+    const units = expandToUnits([item('AO-01', [30, 20, 2], 0.3)]).map((u) => ({ ...u, mailer_ok: true }));
+    const small = { code: 'MAILER-S', name: 'Túi S', width_mm: 300, length_mm: 400, tare_g: 5, max_load_g: 3000, price_vnd: 500 };
+    const big = { code: 'MAILER-L', name: 'Túi L', width_mm: 400, length_mm: 500, tare_g: 8, max_load_g: 5000, price_vnd: 900 };
+    const tiny = { code: 'MAILER-XS', name: 'Túi XS', width_mm: 100, length_mm: 150, tare_g: 3, max_load_g: 1000, price_vnd: 300 };
+    const [chosen] = packIntoMailers(units, [small]) ?? [];
+    if (!chosen) throw new Error('fixture: túi S phải vừa');
+
+    const result = compareBoxes(units, [SMALL, BIG], chosen, { mailers: [small, big, tiny] });
+
+    expect(result.rows.map((r) => r.box_code).sort()).toEqual(['MAILER-L', 'MAILER-S', 'MAILER-XS']);
+    expect(result.rows.every((r) => r.kind === 'mailer')).toBe(true);
+    expect(result.rows.find((r) => r.is_chosen)?.box_code).toBe('MAILER-S');
+    expect(result.rows.find((r) => r.box_code === 'MAILER-XS')?.eligible).toBe(false);
+  });
+});

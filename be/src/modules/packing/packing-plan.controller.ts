@@ -1087,7 +1087,7 @@ export class PackingPlanController {
   @Roles(UserRole.PACKAGING_STAFF, UserRole.WAREHOUSE_STAFF, UserRole.ADMIN)
   @ApiOperation({
     summary:
-      'Niêm phong + cân 1 kiện (đã quét đủ): trừ thùng/vật tư của kiện. Lệch cân quá ngưỡng → kiện "held" chờ người khác xem lại. Kiện cuối cùng → nhóm packed trong OptiPack.',
+      'Niêm phong + cân 1 kiện: món chưa quét ghi "bypass" (cài đặt require_scan = true thì chặn 409). Trừ thùng/vật tư của kiện. Lệch cân quá ngưỡng → kiện "held" chờ người khác xem lại. Kiện cuối cùng → nhóm packed trong OptiPack.',
   })
   async seal(
     @Param('groupId') groupId: string,

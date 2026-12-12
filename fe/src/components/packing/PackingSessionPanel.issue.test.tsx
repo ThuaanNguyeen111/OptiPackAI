@@ -14,10 +14,8 @@ vi.mock('../../api/packing-plan.api', () => ({
   getPackingBoxSources: () => Promise.resolve({ parcels: [], stock: [] }),
   listReplacementWarehouses: () => Promise.resolve([{ id: 'w1', code: 'KHO-1', name: 'Kho chính' }]),
   reviewParcel: vi.fn(),
-  scanParcelItem: vi.fn(),
   sealParcel: vi.fn(),
   startPackingSession: vi.fn(),
-  unscanParcelItem: vi.fn(),
   ...api,
 }))
 // AOFP-331: panel đọc người đang đăng nhập.

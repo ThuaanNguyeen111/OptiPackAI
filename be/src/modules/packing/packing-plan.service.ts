@@ -32,6 +32,8 @@ import {
   foldTimes,
   type BoxSpec,
   type ExpandOptions,
+  type MailerFitOptions,
+  type MailerSpec,
   type Orientation,
   type PackingUnit,
   type Placement,
@@ -43,6 +45,7 @@ import {
   compareBoxes,
   httpCpSatChecker,
   isFillNote,
+  packIntoMailers,
   solveOrder,
   solveWithMailers,
   upgradeWithCpSat,
@@ -283,6 +286,10 @@ function toPlanParcel(
  * (05/11/2026) Bảng so sánh thùng của 1 kiện (solver/box-comparison.ts) ở dạng lưu
  * vào `packing_plans`. `units` = món GỐC (chưa gập) của đúng kiện đó.
  */
+function mailerFitOf(s: { mailerMarginWidthMm: number; mailerMarginLengthMm: number; mailerMaxThicknessMm: number }): MailerFitOptions {
+  return { widthMarginMm: s.mailerMarginWidthMm, lengthMarginMm: s.mailerMarginLengthMm, maxThicknessMm: s.mailerMaxThicknessMm };
+}
+
 function comparisonOf(
   solved: SolvedParcel,
   units: PackingUnit[],
@@ -590,11 +597,7 @@ export class PackingPlanService {
       });
       const mailerOptions: MailerSolveOptions = {
         mailers,
-        fit: {
-          widthMarginMm: settings.mailerMarginWidthMm,
-          lengthMarginMm: settings.mailerMarginLengthMm,
-          maxThicknessMm: settings.mailerMaxThicknessMm,
-        },
+        fit: mailerFitOf(settings),
         splitMinSavingVnd: settings.splitMinSavingVnd,
         fee: { firstStepVnd: settings.estFeeFirstStepVnd, perExtraStepVnd: settings.estFeePerExtraStepVnd },
       };
@@ -654,6 +657,8 @@ export class PackingPlanService {
               fee: mailerOptions.fee,
               prefer,
               excludeBoxCodes: exclude,
+              mailers: mailerOptions.mailers,
+              mailerFit: mailerOptions.fit,
             })),
           );
         }
@@ -1442,23 +1447,11 @@ export class PackingPlanService {
     this.assertNote(dto.reason, dto.note);
     const plan = await this.requireEditablePlan(groupId, dto.expected_version);
     const parcel = this.findParcel(plan, parcelNo);
-    const box = await this.boxService.findActiveSpecByCode(dto.box_code);
-    await this.assertBoxInStock(plan, box.code, parcelNo);
+    const container = await this.containerOf(dto.box_code);
+    await this.assertBoxInStock(plan, container.code, parcelNo);
 
     const units = await this.unitsOfParcel(groupId, parcel, plan);
-    const result = solveOrder(units, [box], {
-        materials: await this.materialService.planningData(),
-        charge: await this.chargeOf(plan),
-      });
-    const [only] = result.parcels;
-    if (result.status !== 'ok' || result.parcels.length !== 1 || !only) {
-      throw new AppException(
-        PACKING_ERROR_CODES.BOX_DOES_NOT_FIT,
-        `Thùng "${box.code}" không xếp vừa các món của kiện ${String(parcelNo)}.`,
-        HttpStatus.UNPROCESSABLE_ENTITY,
-        { boxCode: box.code, parcelNo },
-      );
-    }
+    const only = await this.packSingle(units, container, plan, parcelNo);
     const replaced = rebuildParcel(only, parcel.parcel_no, fragileKeysOf(units), {
       owners: ownerMapOf([parcel]),
       planOrders: plan.orders,
@@ -1468,9 +1461,9 @@ export class PackingPlanService {
     const parcels = plan.parcels.map((p) => (p.parcel_no === parcelNo ? replaced : this.plain(p)));
     return this.saveManualEdit(plan, dto.expected_version, parcels, orderIdsOf(parcel), {
       kind: 'change_box',
-      detail: `Kiện ${String(parcelNo)}: ${parcel.box.code} → ${box.code}`,
+      detail: `Kiện ${String(parcelNo)}: ${parcel.box.code} → ${container.code}`,
       skus: [...new Set(units.map((u) => u.sku))],
-      box_codes: [parcel.box.code, box.code],
+      box_codes: [parcel.box.code, container.code],
       reason: dto.reason,
       note: dto.note?.trim() ? dto.note.trim() : null,
       by: new Types.ObjectId(userId),
@@ -1576,26 +1569,14 @@ export class PackingPlanService {
         { boxCode: dto.box_code },
       );
     }
-    const box = await this.boxService.findActiveSpecByCode(dto.box_code);
+    const container = await this.containerOf(dto.box_code);
     // Thùng cũ hỏng cùng loại: 1 cái bị bỏ, cần thêm 1 cái nữa cho kiện.
-    await this.assertBoxInStock(plan, box.code, parcelNo, sameBox && damaged ? 1 : 0);
+    await this.assertBoxInStock(plan, container.code, parcelNo, sameBox && damaged ? 1 : 0);
 
     let replaced: PlanParcel = this.plain(parcel);
     if (!sameBox) {
       const units = await this.unitsOfParcel(groupId, parcel, plan);
-      const result = solveOrder(units, [box], {
-        materials: await this.materialService.planningData(),
-        charge: await this.chargeOf(plan),
-      });
-      const [only] = result.parcels;
-      if (result.status !== 'ok' || result.parcels.length !== 1 || !only) {
-        throw new AppException(
-          PACKING_ERROR_CODES.BOX_DOES_NOT_FIT,
-          `Thùng "${box.code}" không xếp vừa các món của kiện ${String(parcelNo)}.`,
-          HttpStatus.UNPROCESSABLE_ENTITY,
-          { boxCode: box.code, parcelNo },
-        );
-      }
+      const only = await this.packSingle(units, container, plan, parcelNo);
       // Giữ lần quét/cân đã có: chỉ đổi thùng + cách xếp.
       const kept = this.plain(parcel);
       replaced = Object.assign(
@@ -1632,9 +1613,9 @@ export class PackingPlanService {
         orderIdsOf(parcel),
         {
           kind: 'change_box_in_session',
-          detail: `Kiện ${String(parcelNo)}: ${oldCode} → ${box.code} (thùng cũ: ${damaged ? 'đã hỏng, ghi hao hụt' : 'chưa dùng'})`,
+          detail: `Kiện ${String(parcelNo)}: ${oldCode} → ${container.code} (thùng cũ: ${damaged ? 'đã hỏng, ghi hao hụt' : 'chưa dùng'})`,
           skus: [...new Set(parcel.placements.map((p) => p.sku))],
-          box_codes: [oldCode, box.code],
+          box_codes: [oldCode, container.code],
           old_box_outcome: dto.old_box_outcome,
           waste_cost_vnd: wasteCost,
           reason: dto.reason,
@@ -1814,13 +1795,16 @@ export class PackingPlanService {
       (p.box_comparison ?? null) === null && isLiveParcel(p) && !p.manual_layout && p.placements.length > 0;
     if (!parcels.some(needs)) return parcels;
     const groupId = plan.order_group_id.toString();
-    const [allocations, boxes, availability, materials, charge] = await Promise.all([
+    const [allocations, boxes, availability, materials, charge, mailers, settings] = await Promise.all([
       this.orderGroupsService.allocatePickedItemsToOrders(groupId),
       this.boxService.listActiveSpecs(),
       this.boxService.listAvailability({ planId: plan._id }),
       this.materialService.planningData(),
       this.resolveChargeRule(),
+      this.boxService.listActiveMailerSpecs(),
+      this.settingsService.get(),
     ]);
+    const mailerFit = mailerFitOf(settings);
     const expanded = expandAllocations(allocations, unitOptionsOf(plan));
     const stock = new Map([...availability].map(([code, a]) => [code, a.available]));
     const live = parcels.filter(isLiveParcel);
@@ -1857,6 +1841,8 @@ export class PackingPlanService {
           charge,
           prefer: plan.solver.options.prefer,
           excludeBoxCodes: plan.solver.options.exclude_box_codes,
+          mailers,
+          mailerFit,
         }),
       };
     });
@@ -2253,6 +2239,38 @@ export class PackingPlanService {
     const units = unitsOfParcelFrom(parcel, expandAllocations(allocations, unitOptionsOf(plan)));
     if (units.length !== new Set(parcel.placements.map((p) => p.item_key)).size) throw this.versionConflict(groupId);
     return units;
+  }
+
+  /** 12/12/2026 — mã đổi sang có thể là túi niêm phong (kiện túi đổi túi khác) hoặc thùng. */
+  private async containerOf(code: string): Promise<{ code: string; mailer: MailerSpec | null; box: BoxSpec | null }> {
+    const mailer = (await this.boxService.listActiveMailerSpecs()).find((m) => m.code === code) ?? null;
+    if (mailer) return { code, mailer, box: null };
+    return { code, mailer: null, box: await this.boxService.findActiveSpecByCode(code) };
+  }
+
+  /** Xếp mọi món của kiện vào đúng 1 túi / 1 thùng; không vừa → BOX_DOES_NOT_FIT. */
+  private async packSingle(
+    units: PackingUnit[],
+    container: { code: string; mailer: MailerSpec | null; box: BoxSpec | null },
+    plan: PackingPlanDocument,
+    parcelNo: number,
+  ): Promise<SolvedParcel> {
+    const materials = await this.materialService.planningData();
+    const charge = await this.chargeOf(plan);
+    const notFit = (message: string): AppException =>
+      new AppException(PACKING_ERROR_CODES.BOX_DOES_NOT_FIT, message, HttpStatus.UNPROCESSABLE_ENTITY, { boxCode: container.code, parcelNo });
+    if (container.mailer) {
+      if (!units.every((u) => u.mailer_ok === true)) {
+        throw notFit(`Kiện ${String(parcelNo)} có món không đi túi niêm phong được (hàng cứng / dễ vỡ) — chọn thùng carton.`);
+      }
+      const packed = packIntoMailers(units, [container.mailer], { fit: mailerFitOf(await this.settingsService.get()), charge, materials });
+      if (packed?.length === 1 && packed[0]) return packed[0];
+      throw notFit(`Túi "${container.code}" không chứa vừa các món của kiện ${String(parcelNo)}.`);
+    }
+    const result = solveOrder(units, container.box ? [container.box] : [], { materials, charge });
+    const [only] = result.parcels;
+    if (result.status === 'ok' && result.parcels.length === 1 && only) return only;
+    throw notFit(`Thùng "${container.code}" không xếp vừa các món của kiện ${String(parcelNo)}.`);
   }
 
   private async assertBoxInStock(plan: PackingPlanDocument, code: string, parcelNo: number, extraNeeded = 0): Promise<void> {
