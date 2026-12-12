@@ -1262,7 +1262,7 @@ Admin bật/tắt từng **trang** cho mỗi vai trò (trừ Admin — luôn to�
 - **Cách dùng:** gửi ảnh lên trước → lấy `photos[].url` → gửi kèm `photo_urls` (mảng tối đa 3) ở: `POST /shipments/:id/deliver`, `POST /shipments/:id/fail`, `POST /returns/:id/inspect`, `POST /order-groups/:groupId/packing-plan/report-issue`. BE chỉ nhận URL nằm đúng thư mục ảnh bằng chứng trên cloud của hệ thống (URL khác → 400 validation).
 - **Bắt buộc ảnh:** chỉ `deliver` của vận đơn **shop tự giao** (vận đơn không có hãng — gồm giao hỏa tốc) phải có ≥ 1 ảnh → thiếu: 400 `SHP_PROOF_PHOTO_REQUIRED`. Giao thất bại (đã bắt chọn lý do), kiểm hàng hoàn, báo lỗi kiện: không bắt buộc. Vận đơn hãng mẫu cập nhật tay: không bắt buộc. Đơn GHN: ảnh nằm bên GHN.
 - **Xem lại ảnh:** `GET /shipments/:id/events` → mỗi sự kiện có `photoUrls` (sự kiện cũ: `[]`); phiếu trả `inspectionPhotoUrls`; kế hoạch đóng gói `issues[].photoUrls`.
-- **Mã lỗi:** `PROOF_PHOTO_NOT_CONFIGURED` (503 — thiếu `CLOUDINARY_*` trong `be/.env`), `PROOF_PHOTO_NO_FILE` (400), `PROOF_PHOTO_TOO_MANY` (400, > 3), `PROOF_PHOTO_TOO_LARGE` (400, > 10 MB), `PROOF_PHOTO_INVALID_TYPE` (400), `PROOF_PHOTO_UPLOAD_FAILED` (502 — Cloudinary lỗi, thử lại), `SHP_PROOF_PHOTO_REQUIRED` (400).
+- **Mã lỗi:** `PROOF_PHOTO_NOT_CONFIGURED` (503 — thiếu `CLOUDINARY_*` trong `be/.env`), `PROOF_PHOTO_NO_FILE` (400), `PROOF_PHOTO_TOO_MANY` (400, > 3), `PROOF_PHOTO_TOO_LARGE` (400, > 10 MB), `PROOF_PHOTO_INVALID_TYPE` (400), `PROOF_PHOTO_UPLOAD_FAILED` (503 — Cloudinary lỗi sau khi BE đã tự gửi lại 1 lần, thử lại), `SHP_PROOF_PHOTO_REQUIRED` (400).
 
 ## 29. 🆕 31/10/2026 — Tiki (app Inhouse, đơn dropship)
 
