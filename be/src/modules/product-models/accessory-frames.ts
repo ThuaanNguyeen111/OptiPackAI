@@ -11,8 +11,9 @@ export interface AccessoryFrame {
 
 const word = (alternatives: string): RegExp => new RegExp(`(?<!\\p{L})(${alternatives})(?!\\p{L})`, 'iu');
 
-/** Thứ tự là thứ tự ưu tiên: "mũ vành" phải khớp mũ vành trước khi rơi vào "mũ" chung của mũ lưỡi trai. */
+/** Thứ tự là thứ tự ưu tiên: "mũ len", "mũ vành" phải khớp trước khi rơi vào "mũ" chung của mũ lưỡi trai. */
 export const ACCESSORY_FRAMES: AccessoryFrame[] = [
+  { name: 'Mũ len / beanie', path: '/models/accessories/beanie.glb', match: word('mũ len|nón len|beanie|mũ trùm len|mũ đan') },
   { name: 'Mũ vành / bucket', path: '/models/accessories/bucket_hat.glb', match: word('mũ vành|nón vành|bucket|tai bèo|mũ cói|nón cói|mũ rơm|nón rơm|panama|fedora') },
   { name: 'Mũ lưỡi trai', path: '/models/accessories/cap.glb', match: word('lưỡi trai|snapback|mũ kết|nón kết|mũ|nón') },
   { name: 'Dép / sandal', path: '/models/accessories/sandals.glb', match: word('dép|sandal|guốc|xỏ ngón|tông') },

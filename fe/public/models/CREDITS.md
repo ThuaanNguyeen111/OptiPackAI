@@ -57,6 +57,7 @@ Tự dựng bằng three.js từ script `fe/scripts/make-accessory-models.mjs`, 
 
 | File | Khung | Khối bao |
 | --- | --- | --- |
+| `accessories/beanie.glb` | Mũ len / beanie (12/12/2026) | 198 × 227 × 198 mm |
 | `accessories/cap.glb` | Mũ lưỡi trai | 198 × 125 × 286 mm |
 | `accessories/bucket_hat.glb` | Mũ vành / bucket | 310 × 96 × 310 mm |
 | `accessories/sandals.glb` | Dép / sandal (2 chiếc) | 228 × 72 × 278 mm |

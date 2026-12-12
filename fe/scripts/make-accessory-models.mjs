@@ -238,6 +238,62 @@ function bucketHat() {
 }
 
 // ---------------------------------------------------------------------------
+// Mũ len (beanie): thân đan gân dọc bo tròn đỉnh, vành lật gân to + mép cuộn, quả bông len trên đỉnh.
+// ---------------------------------------------------------------------------
+function beanie() {
+  const [R, H, CUFF] = [0.088, 0.17, 0.058]
+  /** Gân đan: bán kính dao động theo góc, mờ dần về đỉnh để chóp khép kín. */
+  const rib = (theta, count, depth) => 1 + depth * Math.cos(theta * count)
+  // Thân: thẳng tới 45% chiều cao rồi bo elip lên đỉnh.
+  const body = grid(
+    160,
+    41,
+    (i, k) => {
+      const theta = (i / 160) * Math.PI * 2
+      const t = k / 40
+      const dome = Math.max(0, (t - 0.45) / 0.55)
+      const r = R * Math.sqrt(1 - dome * dome) * rib(theta, 40, 0.02 * (1 - dome))
+      return new THREE.Vector3(r * Math.sin(theta), H * t, r * Math.cos(theta))
+    },
+    { wrapI: true },
+  )
+  // Vành lật: ống hở bọc ngoài chân thân, gân to hơn.
+  const cuff = grid(
+    160,
+    9,
+    (i, k) => {
+      const theta = (i / 160) * Math.PI * 2
+      const r = R * 1.07 * rib(theta, 32, 0.03)
+      return new THREE.Vector3(r * Math.sin(theta), (k / 8) * CUFF, r * Math.cos(theta))
+    },
+    { wrapI: true },
+  )
+  // Mép cuộn ở trên và dưới vành.
+  const edges = [CUFF, 0.004].map((y) => {
+    const lip = new THREE.TorusGeometry(R * 1.055, 0.006, 10, 96)
+    M(lip, rotX(Math.PI / 2))
+    M(lip, move(0, y, 0))
+    lip.deleteAttribute('uv')
+    lip.deleteAttribute('normal')
+    return lip.toNonIndexed()
+  })
+  // Quả bông: cầu gợn nhẹ (xác định, không ngẫu nhiên) cho cảm giác sợi len.
+  const pom = new THREE.SphereGeometry(0.032, 32, 20)
+  const p = pom.attributes.position
+  for (let i = 0; i < p.count; i++) {
+    const v = new THREE.Vector3().fromBufferAttribute(p, i)
+    const fuzz = 1 + 0.07 * Math.sin(v.x * 420) * Math.sin(v.y * 380) * Math.sin(v.z * 450)
+    p.setXYZ(i, v.x * fuzz, v.y * fuzz, v.z * fuzz)
+  }
+  M(pom, move(0, H + 0.022, 0))
+  return grounded([
+    { name: 'beanie_body', geometry: body, color: '#d6c2a3', rough: 0.95 },
+    { name: 'beanie_cuff', geometry: mergeGeometries([cuff.toNonIndexed(), ...edges]), color: '#c9b08a', rough: 0.95 },
+    { name: 'beanie_pompom', geometry: pom, color: '#efe5d6', rough: 1 },
+  ])
+}
+
+// ---------------------------------------------------------------------------
 // Dép quai ngang: 2 chiếc, đế hình bàn chân + quai vòm.
 // ---------------------------------------------------------------------------
 function sandals() {
@@ -389,7 +445,7 @@ function socks() {
 }
 
 mkdirSync(OUT, { recursive: true })
-const MODELS = { 'cap.glb': cap, 'bucket_hat.glb': bucketHat, 'sandals.glb': sandals, 'wallet.glb': wallet, 'belt.glb': belt, 'scarf.glb': scarf, 'socks.glb': socks }
+const MODELS = { 'beanie.glb': beanie, 'cap.glb': cap, 'bucket_hat.glb': bucketHat, 'sandals.glb': sandals, 'wallet.glb': wallet, 'belt.glb': belt, 'scarf.glb': scarf, 'socks.glb': socks }
 for (const [file, build] of Object.entries(MODELS)) {
   const { parts, size } = build()
   writeGlb(file, parts)
