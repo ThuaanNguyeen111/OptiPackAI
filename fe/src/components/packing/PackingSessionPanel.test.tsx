@@ -73,6 +73,11 @@ function Harness({
 
 const flush = (): Promise<void> => act(async () => { await new Promise((r) => setTimeout(r, 0)) })
 
+/** Bước 4: đã dán băng keo (mở bước 5). */
+function tape(): void {
+  fireEvent.click(screen.getByRole('button', { name: 'Đã dán băng keo' }))
+}
+
 /** Bước 2: in tem mã nhóm của kiện đang làm (mở bước 3). */
 async function printLabel(): Promise<void> {
   shippingApi.openShippingDocument.mockResolvedValue(undefined)
@@ -88,12 +93,13 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   clearDraft('packing-label-printed:g1')
+  clearDraft('packing-taped:g1')
   clearDraft('packing-seal-photos:g1')
   vi.clearAllMocks()
 })
 
 describe('PackingSessionPanel', () => {
-  it('12/12/2026 — 4 bước tuần tự: chưa in phiếu thì tem, cân, ảnh, niêm phong đều khoá; in phiếu → mở bước 2', async () => {
+  it('12/12/2026 — 5 bước tuần tự: chưa in phiếu thì tem, cân, băng keo, ảnh, xác nhận đều khoá; in phiếu → mở bước 2', async () => {
     const unprinted = { ...parcel(1, 'pending', 1, 1), slipPrintedAt: null } as unknown as PackingPlanParcel
     shippingApi.openShippingDocument.mockResolvedValue(undefined)
     api.markSlipsPrinted.mockResolvedValue(planOf([parcel(1, 'pending', 1, 1)], 2))
@@ -101,7 +107,8 @@ describe('PackingSessionPanel', () => {
 
     expect(isDisabled('In tem mã nhóm')).toBe(true)
     expect((screen.getByLabelText(/Cân kiện 1/) as HTMLInputElement).disabled).toBe(true)
-    expect(isDisabled('Niêm phong kiện 1')).toBe(true)
+    expect(isDisabled('Đã dán băng keo')).toBe(true)
+    expect(isDisabled('Xác nhận niêm phong kiện 1')).toBe(true)
 
     fireEvent.click(screen.getByRole('button', { name: 'In phiếu đơn hàng' }))
     await flush()
@@ -116,11 +123,16 @@ describe('PackingSessionPanel', () => {
     expect(input.disabled).toBe(false)
     expect(document.activeElement).toBe(input)
     // Số ước tính điền sẵn không tính là đã cân.
-    expect(isDisabled('Niêm phong kiện 1')).toBe(true)
+    expect(isDisabled('Xác nhận niêm phong kiện 1')).toBe(true)
     fireEvent.change(input, { target: { value: 'abc' } })
-    expect(isDisabled('Niêm phong kiện 1')).toBe(true)
+    expect(isDisabled('Xác nhận niêm phong kiện 1')).toBe(true)
     fireEvent.change(input, { target: { value: '0.5' } })
-    expect(isDisabled('Niêm phong kiện 1')).toBe(false)
+    // Bước 4 — dán băng keo rồi mới chụp ảnh bằng chứng + xác nhận.
+    expect(isDisabled('Xác nhận niêm phong kiện 1')).toBe(true)
+    tape()
+    await flush()
+    expect(isDisabled('Xác nhận niêm phong kiện 1')).toBe(false)
+    expect(document.activeElement?.textContent).toContain('Chụp bằng điện thoại')
   })
 
   it('AOFP-518 — trước khi niêm phong: bước 2 in tem mã nhóm của kiện đang làm; kiện đã niêm phong có nút in lại', async () => {
@@ -142,7 +154,8 @@ describe('PackingSessionPanel', () => {
 
     await printLabel()
     fireEvent.change(screen.getByLabelText(/Cân kiện 1/), { target: { value: '1.2' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Niêm phong kiện 1' }))
+    tape()
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận niêm phong kiện 1' }))
     fireEvent.click(screen.getByRole('button', { name: 'Niêm phong không ảnh' }))
     await flush()
 
@@ -152,9 +165,10 @@ describe('PackingSessionPanel', () => {
     expect(next.disabled).toBe(true)
     await printLabel()
     fireEvent.change(next, { target: { value: '' } })
-    expect(isDisabled('Niêm phong kiện 2')).toBe(true)
+    expect(isDisabled('Xác nhận niêm phong kiện 2')).toBe(true)
     fireEvent.change(next, { target: { value: '0.8' } })
-    expect(isDisabled('Niêm phong kiện 2')).toBe(false)
+    tape()
+    expect(isDisabled('Xác nhận niêm phong kiện 2')).toBe(false)
   })
 
   it('kiện đã cân trước đó (mở ra đóng lại) thì ô cân trống, phải cân thật; nhận dấu phẩy', async () => {
@@ -169,9 +183,10 @@ describe('PackingSessionPanel', () => {
     const input = screen.getByLabelText(/Cân kiện 1/) as HTMLInputElement
     expect(input.value).toBe('')
     expect(screen.getByText(/Kiện đã cân trước đó/)).toBeTruthy()
-    expect(isDisabled('Niêm phong kiện 1')).toBe(true)
+    expect(isDisabled('Xác nhận niêm phong kiện 1')).toBe(true)
     fireEvent.change(input, { target: { value: '0,55' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Niêm phong kiện 1' }))
+    tape()
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận niêm phong kiện 1' }))
     fireEvent.click(screen.getByRole('button', { name: 'Niêm phong không ảnh' }))
     await flush()
     expect(api.sealParcel).toHaveBeenCalledWith('g1', 1, 1, 0.55, [])
@@ -181,7 +196,8 @@ describe('PackingSessionPanel', () => {
     render(<Harness initial={planOf([parcel(1, 'pending', 1, 1)])} requireSealPhoto />)
     await printLabel()
     fireEvent.change(screen.getByLabelText(/Cân kiện 1/), { target: { value: '0.5' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Niêm phong kiện 1' }))
+    tape()
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận niêm phong kiện 1' }))
     expect(screen.getByRole('alert').textContent).toContain('Chưa có ảnh chứng minh đã đóng gói')
     expect(screen.queryByRole('button', { name: 'Niêm phong không ảnh' })).toBeNull()
     expect(document.activeElement?.textContent).toContain('Chụp bằng điện thoại') // AOFP-526 — máy tính: nút điện thoại đứng đầu
@@ -192,7 +208,8 @@ describe('PackingSessionPanel', () => {
     render(<Harness initial={planOf([parcel(1, 'pending', 1, 1)])} />)
     await printLabel()
     fireEvent.change(screen.getByLabelText(/Cân kiện 1/), { target: { value: '0.5' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Niêm phong kiện 1' }))
+    tape()
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận niêm phong kiện 1' }))
     expect(screen.getByRole('alertdialog').textContent).toContain('Kiện 1 chưa có ảnh')
     fireEvent.click(screen.getByRole('button', { name: 'Chụp ảnh' }))
     await flush()
@@ -215,7 +232,8 @@ describe('PackingSessionPanel', () => {
     expect(screen.queryByRole('button', { name: /Quét bằng điện thoại|Đủ cả kiện/ })).toBeNull()
     await printLabel()
     fireEvent.change(screen.getByLabelText(/Cân kiện 1/), { target: { value: '0.5' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Niêm phong kiện 1' }))
+    tape()
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận niêm phong kiện 1' }))
     fireEvent.click(screen.getByRole('button', { name: 'Niêm phong không ảnh' }))
     await flush()
     expect(api.sealParcel).toHaveBeenCalledWith('g1', 1, 1, 0.5, [])

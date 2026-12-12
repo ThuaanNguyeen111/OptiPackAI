@@ -58,7 +58,7 @@ type BoxOption = BoxSpec
 
 /** Giá trị rỗng cố định cho bản nháp ảnh (đổi trang rồi quay lại vẫn còn ảnh đã thêm). */
 const NO_SEAL_PHOTOS: Record<string, string[]> = {}
-const NO_LABELS: Record<string, boolean> = {}
+const NO_FLAGS: Record<string, boolean> = {}
 
 /** AOFP-323 — nhãn trạng thái kế hoạch / kiện (không hiện mã tiếng Anh). */
 const PLAN_STATUS_LABELS: Record<string, { vi: string; en: string }> = {
@@ -140,7 +140,9 @@ export function PackingSessionPanel({
   const [uploading, setUploading] = useState(false)
   const [noPhotoFor, setNoPhotoFor] = useState<{ parcelNo: number; weight: number } | null>(null)
   // AOFP-518 — kiện đã in tem mã nhóm trong phiên này (chỉ để đổi nút; BE không bắt buộc).
-  const [labelPrinted, setLabelPrinted] = useDraft<Record<string, boolean>>(`packing-label-printed:${groupId}`, NO_LABELS)
+  const [labelPrinted, setLabelPrinted] = useDraft<Record<string, boolean>>(`packing-label-printed:${groupId}`, NO_FLAGS)
+  /** Kiện đã dán băng keo niêm phong (bước 4, chỉ ghi ở trình duyệt). */
+  const [taped, setTaped] = useDraft<Record<string, boolean>>(`packing-taped:${groupId}`, NO_FLAGS)
 
   useEffect(() => {
     if (plan.status !== 'packing') return
@@ -216,6 +218,7 @@ export function PackingSessionPanel({
         setSealWeights((prev) => ({ ...prev, [key]: '' }))
         setSealPhotos((prev) => ({ ...prev, [key]: [] }))
         setTried((prev) => ({ ...prev, [key]: false }))
+        setTaped((prev) => ({ ...prev, [key]: false }))
       },
       vi ? `Chưa niêm phong được kiện ${String(parcelNo)}` : `Could not seal parcel ${String(parcelNo)}`,
     )
@@ -332,10 +335,10 @@ export function PackingSessionPanel({
         const photoError = tried[photoKey] && requireSealPhoto && photos.length === 0 ? missingPhotoProblem(vi) : null
         const slipPrinted = parcel.slipPrintedAt != null
         const slipLines = parcelSlipLines(parcel, platformOf)
-        // 12/12/2026 — 4 bước làm tuần tự: bước sau khoá tới khi xong bước trước. Cân phải do người gõ (số ước tính không tính).
+        // 12/12/2026 — 5 bước làm tuần tự: bước sau khoá tới khi xong bước trước. Cân phải do người gõ (số ước tính không tính).
         const labelDone = labelPrinted[photoKey] === true
         const weighed = sealWeights[photoKey] !== undefined && parseSealWeight(sealWeight) != null
-        const step = !slipPrinted ? 1 : !labelDone ? 2 : !weighed ? 3 : 4
+        const step = !slipPrinted ? 1 : !labelDone ? 2 : !weighed ? 3 : taped[photoKey] !== true ? 4 : 5
         return (
           <div
             key={parcel.parcelNo}
@@ -484,7 +487,26 @@ export function PackingSessionPanel({
                   {step >= 3 ? <ParcelWeightNote parcel={parcel} value={sealWeight} vi={vi} /> : null}
                 </div>
                 <StepRow n={4} step={step} className="mt-3">
-                  {vi ? 'Chụp ảnh kiện đã dán tem rồi niêm phong' : 'Photograph the labelled parcel, then seal'}
+                  {vi ? 'Dán băng keo niêm phong kiện.' : 'Tape the parcel shut.'}
+                </StepRow>
+                {step <= 4 ? (
+                  <div className="mt-2 pl-7">
+                    <Button
+                      size="sm"
+                      variant={step === 4 ? 'primary' : 'secondary'}
+                      icon={<Check aria-hidden />}
+                      disabled={busy || step < 4}
+                      onClick={() => {
+                        setTaped((prev) => ({ ...prev, [photoKey]: true }))
+                        window.setTimeout(() => focusSealField(sealPhotoId(parcel.parcelNo)), 0)
+                      }}
+                    >
+                      {vi ? 'Đã dán băng keo' : 'Taped'}
+                    </Button>
+                  </div>
+                ) : null}
+                <StepRow n={5} step={step} className="mt-3">
+                  {vi ? 'Chụp ảnh bằng chứng kiện đã niêm phong rồi xác nhận' : 'Photograph the sealed parcel as proof, then confirm'}
                   <span className="text-ink-muted">
                     {` · ${String(photos.length)}/3${requireSealPhoto ? (vi ? ' · bắt buộc' : ' · required') : vi ? ' · không bắt buộc' : ' · optional'}`}
                   </span>
@@ -496,14 +518,14 @@ export function PackingSessionPanel({
                     error={photoError}
                     onBusyChange={setUploading}
                     required={requireSealPhoto}
-                    disabled={busy || step < 4}
+                    disabled={busy || step < 5}
                     value={photos}
                     onChange={(urls) => setSealPhotos((prev) => ({ ...prev, [photoKey]: urls }))}
                     phoneLabel={vi ? `Niêm phong kiện ${String(parcel.parcelNo)}` : `Seal parcel ${String(parcel.parcelNo)}`}
                     compact
                   />
-                  <Button className="mt-2" disabled={busy || uploading || step < 4} onClick={() => trySeal(parcel.parcelNo, sealWeight, photos, slipPrinted)}>
-                    {vi ? `Niêm phong kiện ${String(parcel.parcelNo)}` : `Seal parcel ${String(parcel.parcelNo)}`}
+                  <Button className="mt-2" disabled={busy || uploading || step < 5} onClick={() => trySeal(parcel.parcelNo, sealWeight, photos, slipPrinted)}>
+                    {vi ? `Xác nhận niêm phong kiện ${String(parcel.parcelNo)}` : `Confirm seal of parcel ${String(parcel.parcelNo)}`}
                   </Button>
                 </div>
               </div>
