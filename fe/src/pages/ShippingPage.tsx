@@ -49,7 +49,6 @@ import {
   getShippingRecipients,
   listShippingCarriers,
   openShippingDocument,
-  quotePackagingOptions,
   quoteShippingGroup,
   type ShippingCarrier,
   type ShippingServiceQuote,
@@ -446,7 +445,6 @@ export function ShippingPage() {
   const [batchIds, setBatchIds] = useState<string[]>([])
   /** Chế độ chọn nhiều nhóm để giao chung một chuyến; ngoài chế độ này hàng đợi không có ô tích. */
   const [batchMode, setBatchMode] = useState(false)
-  const [compare, setCompare] = useState<{ groupId: string; text: string } | null>(null)
 
   const showToast = (
     msg: string,
@@ -1192,37 +1190,6 @@ export function ShippingPage() {
     }
   }
 
-  const runCompare = async () => {
-    if (!packedGroupId || !chosenCarrier || !serviceCode) return
-    setActionBusy(true)
-    try {
-      const view = await quotePackagingOptions(
-        packedGroupId,
-        chosenCarrier.code,
-        serviceCode,
-        currentLocation(),
-      )
-      setCompare({
-        groupId: packedGroupId,
-        text: [
-          ...view.lines,
-          `Tổng đang dùng ${view.totalCurrentVnd}đ · tốt nhất ${view.totalBestVnd}đ · chênh ${view.totalSavingVnd}đ`,
-        ].join('\n'),
-      })
-    } catch (err: unknown) {
-      setCompare(null)
-      showToast(
-        getApiErrorCode(err) === 'SHP_MARKETPLACE_PICKUP'
-          ? vi
-            ? 'Đơn Tiki do shipper Tiki tự tới lấy — không chọn hãng hay hẹn lấy hàng.'
-            : 'Tiki orders are picked up by Tiki — no carrier or pickup scheduling.'
-          : formatApiError(err),
-      )
-    } finally {
-      setActionBusy(false)
-    }
-  }
-
   const savePickup = async (value: string) => {
     if (selected?.kind !== 'shipment' || !value) return
     if (!canScheduleShipmentPickup(selected.shipment.status)) return
@@ -1667,22 +1634,6 @@ export function ShippingPage() {
                 </>
                 )}
 
-                {tab === 'packed' && compare && compare.groupId === packedGroupId ? (
-                  <section
-                    ref={(el) => el?.scrollIntoView?.({ block: 'nearest' })}
-                    className="rounded-lg border border-line bg-surface-alt px-3 py-2"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <h2 className="text-sm font-semibold text-ink">
-                        {vi ? 'So chi phí thùng' : 'Box cost comparison'}
-                      </h2>
-                      <Button variant="ghost" size="sm" onClick={() => setCompare(null)}>
-                        {vi ? 'Đóng' : 'Close'}
-                      </Button>
-                    </div>
-                    <p className="mt-1 whitespace-pre-wrap text-xs text-ink-muted">{compare.text}</p>
-                  </section>
-                ) : null}
                 </>
                 ) : null}
 
@@ -2340,17 +2291,6 @@ export function ShippingPage() {
         {/* Điện thoại: nút phụ một hàng vuốt ngang, nút chính cả bề ngang bên dưới (không chồng 4 hàng che nội dung). */}
         <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-4 max-sm:flex-col max-sm:items-stretch max-sm:gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:[scrollbar-width:none]">
-            {packedGroupId && !expressCarrier && chosenCarrier && serviceCode ? (
-              <Button
-                disabled={actionBusy}
-                onClick={() => void runCompare()}
-                variant="secondary"
-                size="sm"
-                className="shrink-0"
-              >
-                {vi ? 'So chi phí thùng' : 'Compare box cost'}
-              </Button>
-            ) : null}
             {documentGroupId ? (
               <Button
                 disabled={actionBusy}
