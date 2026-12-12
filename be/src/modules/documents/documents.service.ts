@@ -46,8 +46,8 @@ const MAX_LABELS = 500;
  * Dòng "đơn của ai" trên giấy in: tên sàn của các đơn (nhóm gộp AURELLE + Chợ Phiên ghi cả hai).
  * shop_name_snapshot chỉ là mã số shop (order-groups.service), in ra vô nghĩa với khách/shipper.
  */
-const platformsLabel = (platforms: string[]): string =>
-  [...new Set(platforms)].map((p) => PLATFORM_LABELS[p as MarketplacePlatform] ?? p).join(' + ') || '—';
+const platformsLabel = (platforms: MarketplacePlatform[]): string =>
+  [...new Set(platforms)].map((p) => PLATFORM_LABELS[p]).join(' + ') || '—';
 
 interface RecipientLike {
   full_name: string;
@@ -508,7 +508,7 @@ export class DocumentsService {
       );
     }
     const rows: ManifestData['shipments'] = [];
-    const platforms: string[] = [];
+    const platforms: MarketplacePlatform[] = [];
     for (const s of shipments) {
       const group = await this.orderGroupsService.findOrderGroupById(
         s.order_group_id.toString(),
