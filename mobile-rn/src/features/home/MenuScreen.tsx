@@ -34,6 +34,14 @@ import { menuFor, type MenuItem } from '@/features/home/tabs';
 import { useUnread } from '@/features/notifications/unread-store';
 import { openWeb } from '@/features/web/web-store';
 import { useTheme } from '@/theme/theme';
+import { setThemePreference, themePreference, type ThemePreference } from '@/theme/theme-preference';
+import { Segmented } from '@/components/ui/Segmented';
+
+const THEME_OPTIONS: { value: ThemePreference; label: string }[] = [
+  { value: 'system', label: 'Theo máy' },
+  { value: 'light', label: 'Sáng' },
+  { value: 'dark', label: 'Tối' },
+];
 
 /** Icon theo trang — cùng icon với menu bên của web (fe/src/lib/nav-config.ts). */
 const ICONS: Record<string, LucideIcon> = {
@@ -79,6 +87,7 @@ export function MenuScreen(): React.JSX.Element | null {
   const user = useAuth((s) => s.user);
   const features = useAuth((s) => s.features);
   const unread = useUnread((s) => s.count);
+  const preference = themePreference((s) => s.preference);
   if (!user) return null;
   const groups = menuFor(user.role, features ?? defaultFeaturesFor(user.role));
 
@@ -150,6 +159,12 @@ export function MenuScreen(): React.JSX.Element | null {
           </View>
         </View>
       ))}
+
+      {/* AOFP-548 — đổi sáng/tối ngay trong app; tab web đổi theo. */}
+      <View className="gap-1.5">
+        <Text className="px-1 text-xs font-semibold uppercase tracking-wide text-ink-subtle">Giao diện</Text>
+        <Segmented value={preference} options={THEME_OPTIONS} onChange={setThemePreference} />
+      </View>
     </ScrollView>
   );
 }

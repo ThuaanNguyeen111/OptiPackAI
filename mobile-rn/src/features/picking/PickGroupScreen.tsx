@@ -12,9 +12,13 @@ import { UserRole } from '@/features/auth/auth-models';
 import { useAuth } from '@/features/auth/auth-store';
 import { ApiError } from '@/lib/api/api-error';
 import { errorMessage } from '@/lib/errors';
+import { Check, Minus, Plus, ScanLine } from 'lucide-react-native';
 import { useTheme } from '@/theme/theme';
 import { pendingQuantity, type LocalPick } from './pick-outbox';
-import { findPick, groupBucket, groupStatusLabels, makePickWrite, remaining, type PickDetail, type ScanMethod } from './picking-model';
+import {
+  groupBucket, groupStatusLabels, makePickWrite, matchPickScan, pickScanLabel, remaining, resolvePickScan,
+  type PickDetail, type PickLine, type ScanMethod,
+} from './picking-model';
 import { picking } from './picking-repository';
 
 export function PickGroupScreen({ owner, groupId }: { owner: string; groupId: string }) {
@@ -24,11 +28,12 @@ export function PickGroupScreen({ owner, groupId }: { owner: string; groupId: st
   const [cached, setCached] = useState(false);
   const [entries, setEntries] = useState<LocalPick[]>([]);
   const [queueRead, setQueueRead] = useState(false);
-  const [bin, setBin] = useState('');
-  const [sku, setSku] = useState('');
+  // AOFP-548 — một ô «Quét mã kệ/SKU» cho dòng đang chọn, như web.
+  const [code, setCode] = useState('');
+  const [chosenSku, setChosenSku] = useState<string | null>(null);
   const [method, setMethod] = useState<ScanMethod>('manual');
-  const [quantity, setQuantity] = useState('1');
-  const [camera, setCamera] = useState<'bin' | 'sku' | null>(null);
+  const [quantity, setQuantity] = useState(1);
+  const [camera, setCamera] = useState(false);
   const [reportSku, setReportSku] = useState<string | null>(null);
   const [missing, setMissing] = useState('');
   const [note, setNote] = useState('');
@@ -96,22 +101,39 @@ export function PickGroupScreen({ owner, groupId }: { owner: string; groupId: st
     && Boolean(detail?.warehouseId);
   const canChangeStatus = queueRead && !cached && groupEntries.length === 0;
 
-  function record() {
+  const waitingFor = (line: PickLine) => pendingQuantity(entries, groupId, group?.round ?? null, line.sku);
+  // Dòng đang chọn: người dùng chọn, hoặc dòng đầu tiên còn cần lấy (như web).
+  const active = detail?.lines.find((line) => line.sku === chosenSku && remaining(line, waitingFor(line)) > 0)
+    ?? detail?.lines.find((line) => remaining(line, waitingFor(line)) > 0)
+    ?? null;
+  const activeLeft = active ? remaining(active, waitingFor(active)) : 0;
+  const match = active && code.trim() ? matchPickScan(active, code) : null;
+  const primaryBin = active?.bins.find((bin) => bin.primary) ?? null;
+
+  function choose(line: PickLine) {
+    setChosenSku(line.sku);
+    setCode('');
+    setQuantity(1);
+    scroll.current?.scrollTo({ y: 0, animated: true });
+  }
+
+  function record(scanned = code, how = method) {
     if (running.current || !detail || !canScan) return;
     let write;
     try {
-      const { line } = findPick(detail.lines, bin, sku);
-      write = makePickWrite(detail, bin, sku, Number(quantity.trim()), method, randomUUID(),
-        pendingQuantity(entries, groupId, detail.group.round, line.sku));
+      const resolved = resolvePickScan(detail.lines, scanned, active?.sku ?? null);
+      const qty = resolved.line === active ? quantity : 1;
+      write = makePickWrite(detail, resolved, qty, how, randomUUID(), waitingFor(resolved.line));
+      setChosenSku(resolved.line.sku);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Kiểm tra lại mã ô và SKU.');
+      setError(err instanceof Error ? err.message : 'Kiểm tra lại mã kệ/SKU.');
       return;
     }
     void run(async () => {
       await picking.enqueue(owner, write);
       setEntries(await picking.entries(owner));
-      setSku('');
-      setQuantity('1');
+      setCode('');
+      setQuantity(1);
       setMethod('manual');
       if (cached) setNotice('Đã lưu lượt quét trên máy.');
       else await sync();
@@ -187,39 +209,104 @@ export function PickGroupScreen({ owner, groupId }: { owner: string; groupId: st
       {group?.status === 'picking' && group.round === null ? (
         <Alert tone="warning">Máy chủ chưa cung cấp số lượt lấy hàng. Hãy cập nhật máy chủ trước khi quét.</Alert>
       ) : null}
-      {canScan ? (
-        <Card padded className="gap-3">
-          <CardTitle>Ghi nhận món</CardTitle>
-          <Input accessibilityLabel="Mã ô kệ" label="Mã ô kệ" value={bin} editable={!busy}
-            autoCapitalize="characters" autoCorrect={false} onChangeText={setBin} />
-          <Button variant="secondary" size="sm" disabled={busy} onPress={() => setCamera('bin')}>Quét ô kệ</Button>
-          <Input accessibilityLabel="Mã SKU" label="Mã SKU" value={sku} editable={!busy}
-            autoCapitalize="characters" autoCorrect={false}
-            onChangeText={(value) => { setSku(value); setMethod('manual'); }} />
-          <Button variant="secondary" size="sm" disabled={busy} onPress={() => setCamera('sku')}>Quét SKU</Button>
-          <Input accessibilityLabel="Số lượng lấy" label="Số lượng lấy" inputMode="numeric" value={quantity}
-            editable={!busy} onChangeText={setQuantity} onSubmitEditing={record} />
-          <Button disabled={busy || !bin.trim() || !sku.trim()} onPress={record}>Ghi nhận lấy</Button>
+      {canScan && active ? (
+        <Card padded className="gap-4 border-primary/40">
+          <View className="gap-1">
+            <Text className="text-sm text-ink-muted">Đang lấy</Text>
+            <Text accessibilityRole="header" className="text-lg font-semibold">{active.sku}</Text>
+            <View className="flex-row flex-wrap items-center gap-2">
+              <View className="rounded-md bg-primary-soft px-2 py-1">
+                <Text className="font-semibold text-primary">{primaryBin ? `Ô ${primaryBin.code}` : 'Chưa gán ô kệ'}</Text>
+              </View>
+              {active.bins.filter((bin) => !bin.primary).map((bin) => (
+                <Text key={bin.id} className="text-sm text-ink-muted">Ô phụ {bin.code}</Text>
+              ))}
+            </View>
+          </View>
+
+          <View className="gap-1.5">
+            <Text className="text-sm font-medium">Quét mã kệ/SKU</Text>
+            <View className="flex-row items-center gap-2">
+              <View className="flex-1">
+                <Input
+                  accessibilityLabel="Quét mã kệ/SKU"
+                  placeholder={`Quét hoặc nhập ${primaryBin?.code ?? active.sku}`}
+                  value={code}
+                  editable={!busy && Boolean(primaryBin)}
+                  autoCapitalize="characters"
+                  autoCorrect={false}
+                  returnKeyType="done"
+                  onChangeText={(value) => { setCode(value); setMethod('manual'); }}
+                  onSubmitEditing={() => record()}
+                />
+              </View>
+              <Button variant="secondary" size="md" accessibilityLabel="Quét bằng camera" disabled={busy || !primaryBin}
+                icon={<ScanLine size={20} color={hex['ui-ink']} />} onPress={() => setCamera(true)} />
+            </View>
+            {match ? (
+              <View className="flex-row items-center gap-1.5">
+                <Check size={16} color={hex['ui-success']} strokeWidth={3} />
+                <Text className="text-sm font-semibold text-success">{pickScanLabel(match)}</Text>
+              </View>
+            ) : (
+              <Button size="sm" variant="link" className="self-start" disabled={busy || !primaryBin}
+                onPress={() => { setCode(active.sku); setMethod('manual'); }}>Nhập SKU</Button>
+            )}
+            {match?.kind === 'other_bin' ? (
+              <Text className="text-sm font-medium text-warning">
+                Lấy từ ô phụ {match.code} thay ô chính {primaryBin?.code ?? '—'}.
+              </Text>
+            ) : null}
+            {!primaryBin ? <Alert tone="warning">SKU chưa được gán ô kệ — liên hệ Admin.</Alert> : null}
+          </View>
+
+          <View className="flex-row items-center justify-between gap-3">
+            <Text className="text-sm text-ink-muted">Lấy lần này / còn cần</Text>
+            <View className="flex-row items-center gap-2">
+              <Button variant="secondary" size="md" accessibilityLabel="Giảm số lượng" disabled={busy || quantity <= 1}
+                icon={<Minus size={18} color={hex['ui-ink']} />} onPress={() => setQuantity((n) => Math.max(1, n - 1))} />
+              <Text className="min-w-16 text-center text-lg font-semibold" accessibilityLiveRegion="polite">
+                {quantity} / {activeLeft}
+              </Text>
+              <Button variant="secondary" size="md" accessibilityLabel="Tăng số lượng" disabled={busy || quantity >= activeLeft}
+                icon={<Plus size={18} color={hex['ui-ink']} />} onPress={() => setQuantity((n) => Math.min(activeLeft, n + 1))} />
+            </View>
+          </View>
+
+          <Button disabled={busy || !code.trim()} onPress={() => record()}>Ghi nhận lấy</Button>
         </Card>
       ) : null}
       {detail?.lines.map((line) => {
-        const waiting = pendingQuantity(entries, groupId, group?.round ?? null, line.sku);
+        const waiting = waitingFor(line);
+        const isActive = canScan && line === active;
+        const primary = line.bins.find((bin) => bin.primary);
+        const others = line.bins.filter((bin) => !bin.primary);
         return (
-          <Card key={line.sku} padded className="gap-2">
-            <CardTitle>{line.sku}</CardTitle>
-            <Text className="text-ink-muted">{line.bins.length > 0 ? line.bins.map((item) => item.code).join(' · ') : 'Chưa gán ô kệ'}</Text>
-            <Text>Đã lấy {line.picked}/{line.quantity}{waiting > 0 ? ` · Chờ gửi ${waiting}` : ''}</Text>
+          <Card key={line.sku} padded className={isActive ? 'gap-2 border-2 border-primary' : 'gap-2'}>
+            <View className="flex-row items-start justify-between gap-3">
+              <View className="min-w-0 flex-1 gap-0.5">
+                <Text className="text-xs text-ink-muted">SKU</Text>
+                <CardTitle>{line.sku}</CardTitle>
+              </View>
+              <Text className={remaining(line, waiting) === 0 ? 'font-semibold text-success' : 'font-semibold'}>
+                {line.picked}/{line.quantity}
+              </Text>
+            </View>
+            <View className="gap-0.5">
+              <Text className="text-xs text-ink-muted">Ô kệ</Text>
+              <Text className="font-medium">
+                {primary ? primary.code : 'Chưa gán ô kệ'}
+                {others.length > 0 ? <Text className="font-normal text-ink-muted">{`  ·  ô phụ ${others.map((bin) => bin.code).join(', ')}`}</Text> : null}
+              </Text>
+            </View>
+            {waiting > 0 ? <Text className="text-sm text-ink-muted">Chờ gửi {waiting}</Text> : null}
             {line.allocations.map((order, i) => (
               <Text key={`${order.orderCode}:${i}`} className="text-ink-muted">{order.orderCode} × {order.quantity}</Text>
             ))}
             {remaining(line) > 0 ? (
               <View className="flex-row flex-wrap gap-2">
-                {canScan && line.bins.length > 0 ? (
-                  <Button size="sm" variant="secondary" disabled={busy} onPress={() => {
-                    setSku(line.sku);
-                    setMethod('manual');
-                    scroll.current?.scrollTo({ y: 0, animated: true });
-                  }}>Chọn SKU</Button>
+                {canScan && !isActive ? (
+                  <Button size="sm" variant="secondary" disabled={busy} onPress={() => choose(line)}>Lấy dòng này</Button>
                 ) : null}
                 {canChangeStatus && reportSku !== line.sku ? (
                   <Button size="sm" variant="secondary" disabled={busy} onPress={() => {
@@ -253,15 +340,22 @@ export function PickGroupScreen({ owner, groupId }: { owner: string; groupId: st
       ) : null}
       {camera ? (
         <ScanCamera
-          title={camera === 'bin' ? 'Quét mã ô kệ' : 'Quét mã SKU'}
-          onClose={() => setCamera(null)}
+          title="Quét mã kệ/SKU"
+          onClose={() => setCamera(false)}
           onScan={(value) => {
-            if (camera === 'bin') setBin(value);
-            else {
-              setSku(value);
-              setMethod('barcode');
+            setCamera(false);
+            setCode(value);
+            setMethod('barcode');
+            // Mã của dòng khác (quét theo thứ tự kệ ngoài đời): chuyển sang dòng đó.
+            if (detail && active && !matchPickScan(active, value)) {
+              try {
+                const other = resolvePickScan(detail.lines, value, null).line;
+                setChosenSku(other.sku);
+                setQuantity(1);
+              } catch {
+                // Không khớp dòng nào: để nguyên mã trong ô, nhãn khớp không hiện.
+              }
             }
-            setCamera(null);
           }}
         />
       ) : null}
