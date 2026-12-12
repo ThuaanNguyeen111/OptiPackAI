@@ -36,7 +36,7 @@ import { AssignSkuBinDto } from './dto/assign-sku-bin.dto';
 import { UpdateWarehouseDto } from './dto/update-warehouse.dto';
 import { UpdateZoneDto } from './dto/update-zone.dto';
 import { MoveAssignmentDto, TransferStockDto } from './dto/stock-operations.dto';
-import { InventoryMovement, InventoryMovementDocument, MovementType } from './schemas/inventory-movement.schema';
+import { InventoryMovement, InventoryMovementDocument, MovementType, StockAdjustReason } from './schemas/inventory-movement.schema';
 import { CreateRackDto, PurgeRackQueryDto } from './dto/create-rack.dto';
 import { UpdateBinDto } from './dto/update-bin.dto';
 import { CategoriesService } from '../categories/categories.service';
@@ -2362,6 +2362,94 @@ export class WarehouseService {
       out.push({ warehouseCode: wh.warehouse_code, rows: report, zonesDeactivated });
     }
     return { warehouses: out };
+  }
+
+  /**
+   * 12/12/2026 — CHỈNH Ô LẤY HÀNG ĐANG VƯỢT SỨC CHỨA (dữ liệu nhập thử trước khi có luật ô ≤ 30, dư vào Khu lưu trữ):
+   * mỗi ô khu lấy hàng có tổng tồn > sức chứa → phần dư chuyển sang Khu lưu trữ của kho (tối đa 500 / mã, bằng "Chuyển ô",
+   * lô giữ ngày nhập), phần còn lại (Khu lưu trữ đã đủ 500, hoặc `writeOffOnly`) ghi giảm tồn với lý do "Đếm lại"
+   * (sổ kho loại `adjust`, trừ lô cũ nhất trước), rồi tính lại giữ chỗ của nhóm đơn. `apply=false` chỉ liệt kê.
+   * VD ô KB-D1-T02-T01-1 sức chứa 20 đang 5550: chuyển 500 sang Khu lưu trữ, ghi giảm 5030 → ô còn 20.
+   */
+  async fixOverfilledPickBins(apply: boolean, actorId: string, options: { writeOffOnly?: boolean; note?: string } = {}): Promise<{
+    rows: { warehouseCode: string; binCode: string; sku: string; before: number; capacity: number; toStorage: number; writtenOff: number; after: number; error?: string }[];
+  }> {
+    interface Row { warehouseCode: string; binCode: string; sku: string; before: number; capacity: number; toStorage: number; writtenOff: number; after: number; error?: string }
+    const out: Row[] = [];
+    const note = options.note ?? 'Chỉnh dữ liệu nhập thử: ô vượt sức chứa, đưa về đúng sức chứa';
+    const warehouses = await this.warehouseModel.find({}).select('_id warehouse_code').lean();
+    for (const wh of warehouses) {
+      const reserve = await this.reserveBinIds(wh._id);
+      const bins = await this.binModel
+        .find({ warehouse_id: wh._id, is_system: { $ne: true }, capacity: { $gte: 1 } })
+        .select('_id bin_code capacity')
+        .lean();
+      const pickBins = bins.filter((b) => !reserve.has(b._id.toString()));
+      if (pickBins.length === 0) continue;
+      const totals = await this.assignmentModel.aggregate<{ _id: Types.ObjectId; qty: number }>([
+        { $match: { warehouse_id: wh._id, bin_location_id: { $in: pickBins.map((b) => b._id) }, quantity_on_hand: { $gt: 0 } } },
+        { $group: { _id: '$bin_location_id', qty: { $sum: '$quantity_on_hand' } } },
+      ]);
+      const totalByBin = new Map(totals.map((t) => [t._id.toString(), t.qty]));
+      const over = pickBins.filter((b) => (totalByBin.get(b._id.toString()) ?? 0) > Number(b.capacity));
+      if (over.length === 0) continue;
+      const storageRows: { master_sku?: string | null; platform: string; shop_id: string; seller_sku: string; quantity_on_hand: number }[] = await this.assignmentModel
+        .find({ warehouse_id: wh._id, bin_location_id: { $in: [...reserve].map((id) => new Types.ObjectId(id)) }, quantity_on_hand: { $gt: 0 } })
+        .select('master_sku platform shop_id seller_sku quantity_on_hand')
+        .lean();
+      const storage = apply && !options.writeOffOnly ? await this.ensureStorageBin(wh._id) : null;
+      for (const bin of over) {
+        const capacity = Number(bin.capacity);
+        let excess = (totalByBin.get(bin._id.toString()) ?? 0) - capacity;
+        const rows = await this.assignmentModel
+          .find({ warehouse_id: wh._id, bin_location_id: bin._id, quantity_on_hand: { $gt: 0 } })
+          .sort({ quantity_on_hand: -1 });
+        for (const r of rows) {
+          if (excess <= 0) break;
+          const take = Math.min(excess, r.quantity_on_hand);
+          excess -= take;
+          const held = storageRows
+            .filter((s) => this.isSameStockSku(s, r.master_sku, r.platform, r.shop_id, r.seller_sku))
+            .reduce((sum, s) => sum + s.quantity_on_hand, 0);
+          const toStorage = options.writeOffOnly ? 0 : Math.min(take, Math.max(0, RESERVE_MAX_PER_SKU - held));
+          const writtenOff = take - toStorage;
+          const line: Row = {
+            warehouseCode: wh.warehouse_code, binCode: bin.bin_code, sku: r.master_sku ?? r.seller_sku,
+            before: r.quantity_on_hand, capacity, toStorage, writtenOff, after: r.quantity_on_hand - take,
+          };
+          out.push(line);
+          if (!apply) continue;
+          try {
+            if (toStorage > 0 && storage) {
+              await this.transferStock(wh._id.toString(), r._id.toString(), { to_bin_location_id: storage._id.toString(), quantity: toStorage }, actorId);
+              storageRows.push({ master_sku: r.master_sku, platform: r.platform, shop_id: r.shop_id, seller_sku: r.seller_sku, quantity_on_hand: toStorage });
+            }
+            if (writtenOff > 0) {
+              const updated = await this.runTx(async (session) => {
+                const fresh = await this.assignmentModel.findOneAndUpdate(
+                  { _id: r._id, quantity_on_hand: { $gte: writtenOff } },
+                  { $inc: { quantity_on_hand: -writtenOff } },
+                  { returnDocument: 'after', session },
+                );
+                if (!fresh) throw new Error('Tồn của ô vừa thay đổi — chạy lại script.');
+                const before = fresh.quantity_on_hand + writtenOff;
+                const lotAllocations = await this.lots.consume(fresh, writtenOff, before, session);
+                await this.recordMovement(fresh, 'adjust', -writtenOff, before, actorId, session, {
+                  reasonCode: StockAdjustReason.COUNT_CORRECTION, note, lotAllocations,
+                });
+                return fresh;
+              });
+              await this.stockReservations()?.rebalanceAfterDecrease(updated.warehouse_id, {
+                master: updated.master_sku, platform: updated.platform, shopId: updated.shop_id, sku: updated.seller_sku,
+              });
+            }
+          } catch (error: unknown) {
+            line.error = error instanceof Error ? error.message : String(error);
+          }
+        }
+      }
+    }
+    return { rows: out };
   }
 
   async notifyReplenishmentNeeded(): Promise<number> {
