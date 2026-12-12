@@ -801,7 +801,7 @@ Việc FE (`PackagingWorkbench.tsx`):
    - Nút "Xác nhận giao thành công" **mờ** cho tới khi có ≥ 1 ảnh (BE cũng chặn, xem bước 4).
 2. `POST /proof-photos` dạng `FormData` (mỗi ảnh `formData.append('files', blob, 'proof-1.jpg')` — ảnh chụp từ canvas là Blob nên phải truyền thêm tên file; **không** tự đặt header `Content-Type`, để trình duyệt tự thêm boundary) → `{ photos: [{ url }] }`.
 3. Gửi `POST /shipments/:id/deliver` body `{ expected_version, note?, photo_urls: photos.map(p => p.url) }`.
-4. Thiếu ảnh → BE trả 400 `SHP_PROOF_PHOTO_REQUIRED`. Lỗi ảnh: `PROOF_PHOTO_TOO_LARGE` / `PROOF_PHOTO_INVALID_TYPE` / `PROOF_PHOTO_TOO_MANY` → báo người dùng chọn lại; `PROOF_PHOTO_UPLOAD_FAILED` (502) → cho thử lại; `PROOF_PHOTO_NOT_CONFIGURED` (503) → báo Admin cấu hình Cloudinary.
+4. Thiếu ảnh → BE trả 400 `SHP_PROOF_PHOTO_REQUIRED`. Lỗi ảnh: `PROOF_PHOTO_TOO_LARGE` / `PROOF_PHOTO_INVALID_TYPE` / `PROOF_PHOTO_TOO_MANY` → báo người dùng chọn lại; `PROOF_PHOTO_UPLOAD_FAILED` (503) → cho thử lại; `PROOF_PHOTO_NOT_CONFIGURED` (503) → báo Admin cấu hình Cloudinary.
 
 **14.2 Tuỳ chọn (không chặn):** dùng lại hộp thoại chụp ảnh ở 14.1, cùng cách gửi `photo_urls` ở Giao thất bại (`/fail`), Kiểm hàng hoàn (`POST /returns/:id/inspect`), Báo lỗi kiện (`.../packing-plan/report-issue`).
 
