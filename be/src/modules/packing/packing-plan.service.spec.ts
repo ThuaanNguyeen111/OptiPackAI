@@ -1100,6 +1100,66 @@ describe('PackingPlanService', () => {
       for (const p of updated.parcels) expect(p.box_comparison).not.toBeNull();
     });
 
+    it('12/12/2026 — kiện quần áo đổi sang túi niêm phong; kiện hàng cứng thì bị chặn', async () => {
+      const bag = { code: 'MAILER-40X50', name: 'Túi 40×50', width_mm: 400, length_mm: 500, tare_g: 10, max_load_g: 5000, price_vnd: 900 };
+      boxService.listActiveMailerSpecs.mockResolvedValue([bag]);
+      stock.set(bag.code, 20);
+      allocations = [
+        { order_id: new Types.ObjectId().toString(), platform_order_id: 'DEMO-1', items: [tee(1)] },
+        { order_id: new Types.ObjectId().toString(), platform_order_id: 'DEMO-2', items: [shoebox(2)] },
+      ];
+      const plan = await computed();
+      const clothes = plan.parcels.find((p) => p.platform_order_id === 'DEMO-1');
+      const shoes = plan.parcels.find((p) => p.platform_order_id === 'DEMO-2');
+      if (!clothes || !shoes) throw new Error('thiếu kiện');
+      const updated = await service.changeBox(
+        groupId,
+        clothes.parcel_no,
+        { box_code: bag.code, reason: 'RECOMMENDED_BOX_NOT_IN_STOCK', expected_version: plan.version },
+        userId,
+      );
+      const changed = updated.parcels.find((p) => p.parcel_no === clothes.parcel_no);
+      expect(changed?.box.code).toBe(bag.code);
+      expect(changed?.box.kind).toBe('mailer');
+      await expect(
+        service.changeBox(
+          groupId,
+          shoes.parcel_no,
+          { box_code: bag.code, reason: 'OTHER', note: 'thử', expected_version: updated.version },
+          userId,
+        ),
+      ).rejects.toMatchObject({ errorCode: PACKING_ERROR_CODES.BOX_DOES_NOT_FIT });
+    });
+
+    it('12/12/2026 — kiện túi: tách món ra kiện mới thì kiện mới là túi, chuyển lại vào kiện túi được', async () => {
+      const bag = { code: 'MAILER-40X50', name: 'Túi 40×50', width_mm: 400, length_mm: 500, tare_g: 10, max_load_g: 5000, price_vnd: 900 };
+      boxService.listActiveMailerSpecs.mockResolvedValue([bag]);
+      stock.set(bag.code, 20);
+      allocations = [{ order_id: new Types.ObjectId().toString(), platform_order_id: 'DEMO-1', items: [tee(2)] }];
+      const plan = await computed();
+      const [only] = plan.parcels;
+      expect(plan.parcels).toHaveLength(1);
+      expect(only?.box.kind).toBe('mailer');
+      const key = only?.placements[0]?.item_key;
+      if (!only || !key) throw new Error('thiếu dữ liệu');
+
+      const split = await service.moveItem(groupId, only.parcel_no, { item_key: key, reason: 'OTHER', note: 'tách thử', expected_version: plan.version }, userId);
+      expect(split.parcels.map((p) => p.box.kind)).toEqual(['mailer', 'mailer']);
+
+      const back = split.parcels.find((p) => p.placements.some((q) => q.item_key === key));
+      const home = split.parcels.find((p) => p !== back);
+      if (!back || !home) throw new Error('thiếu kiện');
+      const merged = await service.moveItem(
+        groupId,
+        back.parcel_no,
+        { item_key: key, to_parcel_no: home.parcel_no, reason: 'OTHER', note: 'gộp lại', expected_version: split.version },
+        userId,
+      );
+      expect(merged.parcels).toHaveLength(1);
+      expect(merged.parcels[0]?.box.kind).toBe('mailer');
+      expect(merged.parcels[0]?.placements).toHaveLength(2);
+    });
+
     it('đổi sang thùng không vừa → PACKING_BOX_DOES_NOT_FIT', async () => {
       const plan = await computed();
       const shoes = plan.parcels.find((p) => p.platform_order_id === 'DEMO-2');
@@ -1358,11 +1418,18 @@ describe('PackingPlanService', () => {
       });
     });
 
-    it('niêm phong khi chưa quét đủ → bị chặn', async () => {
+    it('12/12/2026 — niêm phong khi chưa quét: bắt buộc quét thì chặn, không thì ghi bypass món còn lại', async () => {
       const plan = await approvedPlan();
+      settings = { ...settings, requireScan: true };
       await expect(
         session.seal(groupId, 1, { weight_kg: weightOf(plan, 1), expected_version: plan.version }, userId),
       ).rejects.toMatchObject({ errorCode: PACKING_ERROR_CODES.PARCEL_NOT_FULLY_SCANNED });
+      settings = { ...settings, requireScan: false };
+      const after = (await session.seal(groupId, 1, { weight_kg: weightOf(plan, 1), expected_version: plan.version }, userId)).plan;
+      const parcel = after.parcels.find((p) => p.parcel_no === 1);
+      expect(parcel?.status).toBe('sealed');
+      expect(parcel?.scans).toHaveLength(parcel?.placements.length ?? -1);
+      expect(parcel?.scans.every((x) => x.method === 'bypass')).toBe(true);
     });
 
     it('quét đủ + niêm phong từng kiện → kiện cuối chuyển cả nhóm packed, chế độ "scan", trừ thùng từng kiện', async () => {

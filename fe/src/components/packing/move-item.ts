@@ -15,3 +15,14 @@ export function moveTargets(plan: PackingPlan, source: PackingPlanParcel, itemKe
 export function canMoveAnyItem(plan: PackingPlan): boolean {
   return plan.parcels.some((parcel) => (parcel.placements?.length ?? 0) > 1) || plan.parcels.length > 1
 }
+
+/** Mỗi SKU một lựa chọn (các cái cùng SKU giống nhau, chuyển cái nào cũng được), xếp theo mã. */
+export function skuChoices(placements: { itemKey: string; sku: string }[]): { sku: string; itemKey: string; count: number }[] {
+  const bySku = new Map<string, { sku: string; itemKey: string; count: number }>()
+  for (const p of placements) {
+    const seen = bySku.get(p.sku)
+    if (seen) seen.count += 1
+    else bySku.set(p.sku, { sku: p.sku, itemKey: p.itemKey, count: 1 })
+  }
+  return [...bySku.values()].sort((a, b) => a.sku.localeCompare(b.sku))
+}

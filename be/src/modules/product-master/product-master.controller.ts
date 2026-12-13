@@ -3,9 +3,12 @@ import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger'
 import {
   ProductMasterService,
   type CatalogSyncShopOutcome,
+  type PackageFit,
 } from './product-master.service';
 import { isStorefrontPlatform, MarketplacePlatform } from '../marketplace-integration/enums/platform.enum';
-import { ConfirmPackagingProfileDto, SetProductModelDto } from './dto/confirm-packaging-profile.dto';
+import { ConfirmPackagingProfileDto, PackageFitQueryDto, ProfileSuggestionQueryDto, SetProductModelDto } from './dto/confirm-packaging-profile.dto';
+import { detectCategory } from './detect-category';
+import type { SuggestedProfile } from './suggest-profile';
 import { toModelResponse } from '../product-models/product-models.service';
 import { ListProductMasterQueryDto, RetireProductMasterDto } from './dto/list-product-master-query.dto';
 import { ProductMaster } from './schemas/product-master.schema';
@@ -30,6 +33,8 @@ export interface ProductMasterResponse {
   orientationRule: 'any' | 'upright_only' | null;
   maxStackLoadKg: number | null;
   productCategory: string | null;
+  /** Loại hàng đoán từ tên / mã SKU để điền sẵn form; null = không đoán được. */
+  detectedCategory: string | null;
   /** AOFP-352 — mô hình 3D trong thư viện /product-models (null = chưa gắn). */
   modelId: string | null;
   zipBagCode: string | null;
@@ -90,6 +95,7 @@ function toResponse(doc: ProductMasterLike): ProductMasterResponse {
     orientationRule: doc.orientation_rule ?? null,
     maxStackLoadKg: doc.max_stack_load_kg ?? null,
     productCategory: doc.product_category ?? null,
+    detectedCategory: detectCategory(doc.product_name, doc.seller_sku),
     modelId: doc.model_id ? doc.model_id.toString() : null,
     zipBagCode: doc.zip_bag_code ?? null,
     zipBagFolded: doc.zip_bag_folded ?? false,
@@ -190,6 +196,14 @@ export class ProductMasterController {
     return { results: await this.productMasterService.syncCatalogAllShops(options) };
   }
 
+  /** Đặt trước `:id` để không bị hiểu là mã SKU. */
+  @Get('package-fit')
+  @Roles(UserRole.WAREHOUSE_STAFF, UserRole.PACKAGING_STAFF, UserRole.STORE_OWNER, UserRole.ADMIN)
+  @ApiOperation({ summary: 'Độ dày hệ thống dùng và các túi zip vừa gói theo số đo đang nhập (chưa lưu gì).' })
+  async packageFit(@Query() query: PackageFitQueryDto): Promise<PackageFit> {
+    return this.productMasterService.packageFit(query);
+  }
+
   @Get(':id')
   @Roles(UserRole.WAREHOUSE_STAFF, UserRole.PACKAGING_STAFF, UserRole.STORE_OWNER, UserRole.ADMIN)
   @ApiOperation({ summary: 'Chi tiết 1 hồ sơ sản phẩm.' })
@@ -221,6 +235,16 @@ export class ProductMasterController {
   @ApiOperation({ summary: 'AOFP-352 — đổi mô hình 3D của SKU (không phải xác nhận lại số đo).' })
   async setModel(@Param('id') id: string, @Body() dto: SetProductModelDto): Promise<ProductMasterResponse> {
     return toResponse(await this.productMasterService.setModel(id, dto.model_id));
+  }
+
+  @Get(':id/profile-suggestion')
+  @Roles(UserRole.WAREHOUSE_STAFF, UserRole.PACKAGING_STAFF, UserRole.STORE_OWNER, UserRole.ADMIN)
+  @ApiOperation({ summary: 'Hồ sơ điền sẵn cho SKU chưa đo: theo SKU đã đo cùng mẫu, không có thì khuôn gấp chuẩn (chưa lưu gì).' })
+  async profileSuggestion(
+    @Param('id') id: string,
+    @Query() query: ProfileSuggestionQueryDto,
+  ): Promise<{ suggestion: SuggestedProfile | null }> {
+    return { suggestion: await this.productMasterService.profileSuggestion(id, query.product_category) };
   }
 
   @Get(':id/model-suggestions')

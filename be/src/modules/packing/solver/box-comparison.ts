@@ -1,4 +1,5 @@
-import type { BoxSpec, MaterialPlanning, PackingUnit } from '../../packaging/engine/types';
+import type { MailerFitOptions } from '../../packaging/engine/mailer-fit';
+import type { BoxSpec, MailerSpec, MaterialPlanning, PackingUnit } from '../../packaging/engine/types';
 import {
   DEFAULT_CHARGE_RULE,
   firstObjectiveDifference,
@@ -6,6 +7,7 @@ import {
   type ChargeRule,
 } from './objective';
 import { solveOrder } from './solve-order';
+import { packIntoMailers } from './solve-with-mailers';
 import type { FeeEstimate, Objective, SolvePreference, SolvedParcel } from './types';
 import { formatDimsMmAsCm, formatGAsKg } from '../../../common/utils/measure-format.util';
 
@@ -100,6 +102,9 @@ export interface CompareBoxesOptions {
   excludeBoxCodes?: string[];
   weights?: BoxComparisonWeights;
   maxEvaluations?: number;
+  /** 12/12/2026 — kiện túi niêm phong chỉ so với các túi này (cùng loại), không so với thùng. */
+  mailers?: MailerSpec[];
+  mailerFit?: MailerFitOptions;
 }
 
 interface Candidate {
@@ -248,7 +253,27 @@ export function compareBoxes(
       ineligibleReason: null,
     },
   ];
-  for (const box of catalog) {
+  if (chosen.box.kind === 'mailer') {
+    for (const mailer of options.mailers ?? []) {
+      if (mailer.code === chosen.box.code) continue;
+      const available = stock ? Math.max(0, stock.get(mailer.code) ?? 0) : null;
+      const parcels = packIntoMailers(units, [mailer], { fit: options.mailerFit, charge, materials: options.materials, fee: options.fee });
+      const [first] = parcels ?? [];
+      candidates.push({
+        box: first?.box ?? { code: mailer.code, name: mailer.name, kind: 'mailer', inner: { length_mm: 0, width_mm: 0, height_mm: 0 }, outer: { length_mm: 0, width_mm: 0, height_mm: 0 }, tare_g: mailer.tare_g, max_load_g: mailer.max_load_g, price_vnd: mailer.price_vnd },
+        isChosen: false,
+        parcels,
+        objective: parcels ? objectiveOf(parcels, 0) : null,
+        available,
+        ineligibleReason: !parcels
+          ? 'Chồng hàng không vừa túi này (quá rộng, quá dày hoặc quá nặng).'
+          : available !== null && available < parcels.length
+            ? 'Vừa túi nhưng kho đã hết túi trống.'
+            : null,
+      });
+    }
+  }
+  for (const box of chosen.box.kind === 'mailer' ? [] : catalog) {
     if (box.code === chosen.box.code) continue;
     const available = stock ? Math.max(0, stock.get(box.code) ?? 0) : null;
     const { parcels, reason } = evaluateAlternative(units, box, available, { ...options, charge });

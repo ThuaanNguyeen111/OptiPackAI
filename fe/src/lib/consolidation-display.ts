@@ -39,6 +39,38 @@ export function isMultiPlatformGroup(
   return distinctPlatforms(members).length >= 2
 }
 
+function nameKey(name: string): string {
+  return name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[đĐ]/g, 'd')
+    .toLowerCase()
+    .trim()
+    .replace(/\s+/g, ' ')
+}
+
+/**
+ * Các tên người nhận khác nhau trong một nhóm gộp, tên của `first` đứng đầu.
+ * So như khoá gộp BE (bỏ dấu, chữ thường): "Nguyễn Văn Đậu" và "nguyen van dau" là một tên.
+ * Tên bị sàn che (có "*") không tính là tên khác.
+ */
+export function distinctRecipientNames(
+  members: Array<{ recipientName: string }>,
+  first?: { recipientName: string },
+): string[] {
+  const seen = new Set<string>()
+  const names: string[] = []
+  for (const member of first ? [first, ...members] : members) {
+    const name = member.recipientName.trim()
+    if (!name || name.includes('*')) continue
+    const key = nameKey(name)
+    if (seen.has(key)) continue
+    seen.add(key)
+    names.push(name)
+  }
+  return names
+}
+
 export function displayPlatformOrderId(member: {
   platformOrderId: string
   platformOrderNumber?: string

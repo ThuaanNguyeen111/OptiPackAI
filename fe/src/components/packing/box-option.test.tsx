@@ -13,11 +13,11 @@ const box = (over: Partial<BoxSpec> = {}): BoxSpec => ({
 
 describe('boxSelectOption', () => {
   it('ghi kích thước và số thùng còn bên phải mã thùng', () => {
-    expect(boxSelectOption(box(), true)).toEqual({ value: 'CTN-001', label: 'CTN-001', hint: '35 × 25 × 20 cm · còn 11' })
+    expect(boxSelectOption(box(), true)).toEqual({ value: 'CTN-001', label: 'CTN-001', hint: 'ngoài 35 × 25 × 20 cm · còn 11' })
   })
 
   it('thùng hết hàng ghi "hết"', () => {
-    expect(boxSelectOption(box({ qtyNew: 0, qtyReused: 0 }), true).hint).toBe('35 × 25 × 20 cm · hết')
+    expect(boxSelectOption(box({ qtyNew: 0, qtyReused: 0 }), true).hint).toBe('ngoài 35 × 25 × 20 cm · hết')
   })
 
   it('thùng chưa khai kích thước chỉ ghi tồn', () => {
@@ -31,10 +31,17 @@ describe('boxSelectOption', () => {
 
 describe('boxSpecLine', () => {
   it('mô tả đủ kích thước và tồn mới / tái sử dụng', () => {
-    expect(boxSpecLine(box(), true)).toBe('Kích thước 35 × 25 × 20 cm · Còn 11 thùng (mới 8, tái sử dụng 3)')
+    expect(boxSpecLine(box(), true)).toBe('Kích thước ngoài 35 × 25 × 20 cm · Còn 11 thùng (mới 8, tái sử dụng 3)')
   })
 
   it('chưa chọn thùng thì không có dòng mô tả', () => {
     expect(boxSpecLine(undefined, true)).toBeUndefined()
+  })
+})
+
+describe('túi niêm phong (12/12/2026)', () => {
+  it('ghi kích thước trải phẳng thay cho kích thước ngoài', () => {
+    const mailer = { code: 'MAILER-20X30', kind: 'mailer' as const, widthCm: 20, lengthCm: 30, heightCm: null, qtyNew: 196, qtyReused: 0 }
+    expect(boxSelectOption(mailer, true).hint).toBe('phẳng 20 × 30 cm · còn 196')
   })
 })

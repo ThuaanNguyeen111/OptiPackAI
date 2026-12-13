@@ -94,6 +94,8 @@ export type ProductMasterRow = {
   weightKg: number | null
   isFragile: boolean
   productCategory: string | null
+  /** Loại hàng BE đoán từ tên / mã SKU; null = không đoán được (hoặc BE cũ). */
+  detectedCategory: string | null
   /** AOFP-352 — mô hình 3D trong thư viện; null = chưa gắn (chưa đóng gói được). */
   modelId: string | null
   orientationRule: 'any' | 'upright_only' | null
@@ -526,6 +528,7 @@ function mapProductMaster(raw: unknown): ProductMasterRow | null {
     weightKg: pickNumber(dimension?.weightKg, dimension?.package_weight_kg, row.weightKg),
     isFragile: row.isFragile === true || row.is_fragile === true,
     productCategory: pickString(row.productCategory, row.product_category) || null,
+    detectedCategory: pickString(row.detectedCategory) || null,
     modelId: pickString(row.modelId, row.model_id) || null,
     orientationRule: orientation === 'upright_only' || orientation === 'any' ? orientation : null,
     maxStackLoadKg: pickNumber(row.maxStackLoadKg, row.max_stack_load_kg),
@@ -604,6 +607,50 @@ export async function getProductMaster(id: string): Promise<ProductMasterRow> {
 export async function listAllProductMaster(): Promise<ProductMasterRow[]> {
   const listed = await listProductMaster({})
   return listed.items
+}
+
+export type PackageFit = {
+  /** Độ dày hệ thống dùng; null = hàng này phải đo. */
+  heightCm: number | null
+  /** Khác null = số nhập là cỡ trải phẳng; lưu theo cỡ đã gấp này. */
+  folded: { lengthCm: number; widthCm: number } | null
+  /** Túi zip vừa gói, nhỏ nhất đứng đầu. */
+  zipBags: { code: string; widthCm: number; lengthCm: number }[]
+}
+
+export type SuggestedProfile = {
+  /** SKU đã đo được lấy làm mẫu; null = khuôn gấp chuẩn của loại. */
+  fromSku: string | null
+  lengthCm: number | null
+  widthCm: number | null
+  heightCm: number | null
+  weightKg: number | null
+  fabricGsm: number | null
+  isFragile: boolean
+  orientationRule: 'any' | 'upright_only'
+  maxStackLoadKg: number | null
+  canFoldInHalf: boolean
+  outerRequirement: OuterRequirement | null
+}
+
+/** Hồ sơ điền sẵn cho SKU chưa đo, lấy từ SKU đã đo cùng mẫu — BE không lưu gì. */
+export async function getProfileSuggestion(id: string, productCategory: string): Promise<SuggestedProfile | null> {
+  const res = await apiRequest<{ suggestion: SuggestedProfile | null }>(
+    `/product-master/${encodeURIComponent(id)}/profile-suggestion${qs({ product_category: productCategory })}`,
+    { auth: true },
+  )
+  return res.suggestion
+}
+
+/** Độ dày và túi zip theo số đo đang gõ — BE tính, không lưu gì. */
+export async function getPackageFit(query: {
+  product_category: string
+  length_cm: number
+  width_cm: number
+  height_cm?: number
+  fabric_gsm?: number
+}): Promise<PackageFit> {
+  return apiRequest<PackageFit>(`/product-master/package-fit${qs(query)}`, { auth: true })
 }
 
 export async function confirmPackagingProfile(

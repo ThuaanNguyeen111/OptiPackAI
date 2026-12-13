@@ -39,6 +39,11 @@ import {
 import { fetchMyProfile } from '../../api/users.api'
 import { getShippingLabelCodes, openShippingDocument, type ShippingLabelCodes } from '../../api/shipping.api'
 import { platformName } from '../../lib/platforms'
+import {
+  formatExpressWaitRemaining,
+  isWaitingExpressCustomer,
+} from '../../lib/express-shortage'
+import { useDeadlineTick } from '../../hooks/useDeadlineTick'
 import { groupParcelItems } from '../../lib/parcel-item-lines'
 import { ParcelItemChecklist } from './ParcelItemChecklist'
 import {
@@ -299,7 +304,7 @@ function emptyCopy(
     return vi
       ? {
           title: 'Không có nhóm đang đóng gói',
-          body: 'Sau khi bạn chấp nhận kế hoạch, nhóm hiện ở đây — quét hàng rồi niêm phong từng kiện.',
+          body: 'Sau khi bạn chấp nhận kế hoạch, nhóm hiện ở đây — xếp hàng rồi niêm phong từng kiện.',
         }
       : {
           title: 'No approved plans waiting',
@@ -414,6 +419,8 @@ export function PackagingWorkbench() {
 
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [group, setGroup] = useState<OrderGroup | null>(null)
+  const waitingExpress = isWaitingExpressCustomer(group?.customerConfirmation)
+  const waitTick = useDeadlineTick(waitingExpress)
   const [plan, setPlan] = useState<PackingPlan | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailError, setDetailError] = useState<string | null>(null)
@@ -459,6 +466,8 @@ export function PackagingWorkbench() {
     () => null,
   )
   const [boxStock, setBoxStock] = useState<PackagingMaterialStock[]>([])
+  /** Túi niêm phong đang dùng — kiện túi chỉ đổi sang túi (12/12/2026). */
+  const [mailerStock, setMailerStock] = useState<PackagingMaterialStock[]>([])
   const [boxStockError, setBoxStockError] = useState<string | null>(null)
   const [summaries, setSummaries] = useState<Record<string, PackingPlanSummary>>({})
   const [staff, setStaff] = useState<PackingStaffMember[]>([])
@@ -468,7 +477,6 @@ export function PackagingWorkbench() {
   const [queueScope, setQueueScope] = useState<string>(isPackagingStaff ? 'mine' : 'all')
   const [myUserId, setMyUserId] = useState<string | null>(null)
   const [packerQuery, setPackerQuery] = useState('')
-  const [requireScan, setRequireScan] = useState(false)
   const [requireSealPhoto, setRequireSealPhoto] = useState(false)
   /** Ảnh niêm phong của lối đóng nhanh, khoá `${planId}:${parcelNo}`. */
   const [blockedGroups, setBlockedGroups] = useState<OrderGroup[]>([])
@@ -637,6 +645,7 @@ export function PackagingWorkbench() {
     try {
       const rows = await listPackagingMaterials()
       setBoxStock(rows.filter((row) => row.kind === 'box' && row.isActive))
+      setMailerStock(rows.filter((row) => row.kind === 'mailer' && row.isActive))
       setBoxStockError(null)
     } catch (err: unknown) {
       setBoxStockError(formatApiError(err))
@@ -664,16 +673,14 @@ export function PackagingWorkbench() {
     return () => window.clearTimeout(timer)
   }, [isPackagingStaff])
 
-  // Nhân viên đóng gói cũng đọc được cài đặt — cần biết bắt buộc quét / bắt buộc ảnh.
+  // Nhân viên đóng gói cũng đọc được cài đặt — cần biết bắt buộc ảnh.
   useEffect(() => {
     const timer = window.setTimeout(() => {
       void getPackingSettings()
         .then((settings) => {
-          setRequireScan(settings.requireScan)
           setRequireSealPhoto(settings.requireSealPhoto ?? false)
         })
         .catch(() => {
-          setRequireScan(false)
           setRequireSealPhoto(false)
         })
     }, 0)
@@ -1040,6 +1047,9 @@ export function PackagingWorkbench() {
     }
   }
 
+  const adjustMailer = plan?.parcels.find((parcel) => parcel.parcelNo === parcelNo)?.box.kind === 'mailer'
+  const adjustChoices = adjustMailer ? mailerStock : boxStock
+
   async function onAdjust(): Promise<void> {
     if (!group || !plan || parcelNo == null) {
       setActionError(
@@ -1047,10 +1057,10 @@ export function PackagingWorkbench() {
       )
       return
     }
-    const chosen = boxStock.find((row) => row.code === boxCode)
+    const chosen = adjustChoices.find((row) => row.code === boxCode)
     if (!chosen) {
       setActionError(
-        vi ? 'Chọn thùng trong danh mục.' : 'Choose a box from the catalog.',
+        adjustMailer ? (vi ? 'Chọn túi trong danh mục.' : 'Choose a mailer from the catalog.') : vi ? 'Chọn thùng trong danh mục.' : 'Choose a box from the catalog.',
       )
       return
     }
@@ -1065,7 +1075,7 @@ export function PackagingWorkbench() {
 
   async function submitAdjust(): Promise<void> {
     if (!group || !plan || parcelNo == null) return
-    const chosen = boxStock.find((row) => row.code === boxCode)
+    const chosen = adjustChoices.find((row) => row.code === boxCode)
     if (!chosen) return
     setActionBusy(true)
     setActionError(null)
@@ -1929,12 +1939,20 @@ export function PackagingWorkbench() {
                     </p>
                   ) : null}
                   {session?.role === UserRole.ADMIN ? (
-                    <Link
-                      to="/app/admin/warehouse"
-                      className="mt-3 inline-block text-sm font-medium underline"
-                    >
-                      {vi ? 'Mở hồ sơ kho / SKU' : 'Open warehouse / SKU profiles'}
-                    </Link>
+                    <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1">
+                      {/* Mỗi SKU một link: mở thẳng form nhập số đo của SKU đó (?sku=). */}
+                      {((group?.packingBlocked?.skus ?? []).length > 0 ? group?.packingBlocked?.skus ?? [] : ['']).map((sku, _i, all) => (
+                        <Link
+                          key={sku || 'all'}
+                          to={`/app/admin/warehouse?catalog=link${sku ? `&sku=${encodeURIComponent(sku)}` : ''}`}
+                          className="text-sm font-medium underline"
+                        >
+                          {all.length > 1
+                            ? vi ? `Nhập số đo ${sku}` : `Measure ${sku}`
+                            : vi ? 'Mở hồ sơ kho / SKU' : 'Open warehouse / SKU profiles'}
+                        </Link>
+                      ))}
+                    </div>
                   ) : (
                     <p className="mt-2 text-xs">
                       {vi
@@ -1954,8 +1972,8 @@ export function PackagingWorkbench() {
                   {plan?.status !== 'approved' ? (
                     <p className="text-ink-muted">
                       {vi
-                        ? 'Đã chấp nhận kế hoạch. Xem hướng dẫn 3D bên cạnh, quét hàng rồi niêm phong từng kiện.'
-                        : 'Plan accepted. Follow the 3D guide, scan the items, then seal each parcel.'}
+                        ? 'Đã chấp nhận kế hoạch. Xem hướng dẫn 3D bên cạnh, xếp hàng rồi niêm phong từng kiện.'
+                        : 'Plan accepted. Follow the 3D guide, pack the items, then seal each parcel.'}
                     </p>
                   ) : null}
                   {canAssign &&
@@ -1978,10 +1996,9 @@ export function PackagingWorkbench() {
                         <PackingSessionPanel
                           groupId={group.id}
                           plan={plan}
-                          boxes={boxStock}
+                          boxes={[...boxStock, ...mailerStock]}
                           vi={vi}
                           requireSealPhoto={requireSealPhoto}
-                          requireScan={requireScan}
                           platformOf={platformOf}
                           onPlan={(next) => {
                             setPlan((current) => retainProfileStale(current, next))
@@ -2018,7 +2035,13 @@ export function PackagingWorkbench() {
                       {missingReportLine(group.missingReport, vi, formatDateTime)}
                     </p>
                   ) : null}
-                  {group?.customerConfirmation ? (
+                  {waitingExpress && group?.customerConfirmation ? (
+                    <p role="status" className="mt-2 text-sm font-semibold text-ink">
+                      {vi
+                        ? `Đang chờ khách hỏa tốc — ${formatExpressWaitRemaining(group.customerConfirmation.deadlineAt, true, waitTick)}`
+                        : `Waiting for express customer — ${formatExpressWaitRemaining(group.customerConfirmation.deadlineAt, false, waitTick)}`}
+                    </p>
+                  ) : group?.customerConfirmation ? (
                     <p role="status" className="mt-2 text-sm font-semibold text-ink">
                       {vi ? 'Đang chờ khách xác nhận giao thiếu — hạn ' : 'Waiting for the customer to accept a short delivery — by '}
                       {formatDateTime(group.customerConfirmation.deadlineAt)}
@@ -2030,9 +2053,11 @@ export function PackagingWorkbench() {
                         {vi ? 'Giao phần có sẵn' : 'Ship available items'}
                       </Button>
                     )}
-                    <Button variant="secondary" disabled={actionBusy} icon={<XCircle />} onClick={() => void onDecidePartial(false)}>
-                      {vi ? 'Lấy lại (trả hàng đã lấy về kệ)' : 'Pick again (return picked items)'}
-                    </Button>
+                    {waitingExpress ? null : (
+                      <Button variant="secondary" disabled={actionBusy} icon={<XCircle />} onClick={() => void onDecidePartial(false)}>
+                        {vi ? 'Lấy lại (trả hàng đã lấy về kệ)' : 'Pick again (return picked items)'}
+                      </Button>
+                    )}
                   </div>
                   <p className="mt-2 text-xs text-warning">
                     {vi
@@ -2687,16 +2712,19 @@ export function PackagingWorkbench() {
           <Select
                   label={vi ? 'Kiện' : 'Parcel'}
                   value={parcelNo == null ? '' : String(parcelNo)}
-                  onChange={(next) => setParcelNo(Number(next))}
+                  onChange={(next) => {
+                    setParcelNo(Number(next))
+                    setBoxCode(plan?.parcels.find((parcel) => parcel.parcelNo === Number(next))?.box.code ?? '')
+                  }}
                   options={(plan?.parcels ?? []).map((parcel) => ({ value: String(parcel.parcelNo), label: `#${String(parcel.parcelNo)} ${parcel.box.code}` }))}
                 />
           <Select searchable
-                  label={vi ? 'Thùng trong danh mục' : 'Catalog box'}
-                  placeholder={vi ? 'Chọn thùng' : 'Choose a box'}
+                  label={adjustMailer ? (vi ? 'Túi trong danh mục' : 'Catalog mailer') : vi ? 'Thùng trong danh mục' : 'Catalog box'}
+                  placeholder={adjustMailer ? (vi ? 'Chọn túi' : 'Choose a mailer') : vi ? 'Chọn thùng' : 'Choose a box'}
                   value={boxCode}
                   onChange={setBoxCode}
-                  hint={boxSpecLine(boxStock.find((row) => row.code === boxCode), vi)}
-                  options={boxStock.map((row) => boxSelectOption(row, vi, `${row.name} (${row.code})`))}
+                  hint={boxSpecLine(adjustChoices.find((row) => row.code === boxCode), vi)}
+                  options={adjustChoices.map((row) => boxSelectOption(row, vi))}
                 />
           <Select
                   label={vi ? 'Lý do điều chỉnh' : 'Adjustment reason'}

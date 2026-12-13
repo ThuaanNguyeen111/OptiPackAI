@@ -1,6 +1,5 @@
-import { useEffect, useRef, useState, type ReactElement } from 'react'
-import { Check, CheckCheck, Printer, Tag } from 'lucide-react'
-import { ApiError, formatApiError, getApiErrorCode } from '../../lib/api'
+import { useEffect, useState, type ReactElement, type ReactNode } from 'react'
+import { Check, Printer, Tag } from 'lucide-react'
 import { useDraft } from '../../lib/draft-store'
 import {
   changeParcelBoxInSession,
@@ -10,12 +9,9 @@ import {
   groupLabelPath,
   parcelSlipPath,
   reviewParcel,
-  confirmAllParcelItems,
-  scanParcelItem,
   sealParcel,
   startPackingSession,
   unpackParcel,
-  unscanParcelItem,
   unsealParcel,
 } from '../../api/packing-plan.api'
 import { openShippingDocument } from '../../api/shipping.api'
@@ -45,7 +41,6 @@ import {
 } from '../../lib/parcel-order-display'
 import { MailerBadge } from './MailerBadge'
 import { SealPhotoPicker } from './SealPhotoPicker'
-import { PhoneScanLink } from '../proof/PhoneScanLink'
 import { boxSelectOption, boxSpecLine, type BoxSpec } from './box-option'
 import { MissingPhotoDialog } from './MissingPhotoDialog'
 import { focusSealField, openPhotoPicker, sealPhotoId, sealSlipId, sealWeightId } from '../../lib/seal-focus'
@@ -63,13 +58,7 @@ type BoxOption = BoxSpec
 
 /** Giá trị rỗng cố định cho bản nháp ảnh (đổi trang rồi quay lại vẫn còn ảnh đã thêm). */
 const NO_SEAL_PHOTOS: Record<string, string[]> = {}
-
-function newEventId(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID()
-  }
-  return `scan-${String(Date.now())}`
-}
+const NO_FLAGS: Record<string, boolean> = {}
 
 /** AOFP-323 — nhãn trạng thái kế hoạch / kiện (không hiện mã tiếng Anh). */
 const PLAN_STATUS_LABELS: Record<string, { vi: string; en: string }> = {
@@ -108,7 +97,6 @@ export function PackingSessionPanel({
   onError,
   onFailure,
   requireSealPhoto = false,
-  requireScan = false,
   platformOf,
 }: {
   groupId: string
@@ -116,8 +104,6 @@ export function PackingSessionPanel({
   boxes: BoxOption[]
   vi: boolean
   requireSealPhoto?: boolean
-  /** Cài đặt bắt buộc quét: ẩn nút "Đủ cả kiện". */
-  requireScan?: boolean
   /** Sàn của đơn, hiện cạnh mã đơn trong danh sách món. */
   platformOf?: (orderId: string) => string
   onPlan: (plan: PackingPlan) => void
@@ -128,10 +114,6 @@ export function PackingSessionPanel({
   const { session } = useAuth()
   const me = sessionUserId(session?.accessToken)
   const [busy, setBusy] = useState(false)
-  const [code, setCode] = useState('')
-  const scanInputRef = useRef<HTMLInputElement>(null)
-  /** Kết quả lần quét gần nhất (đã quét / quét sai kiện) — hiện ngay dưới ô quét. */
-  const [scanNote, setScanNote] = useState<{ text: string; warn: boolean } | null>(null)
   // AOFP-323 — cân / cân lại / tình trạng thùng theo TỪNG kiện (khoá `${plan.id}:${parcelNo}`),
   // để cân kiện 1 không dính sang kiện 2.
   const [sealWeights, setSealWeights] = useState<Record<string, string>>({})
@@ -139,13 +121,9 @@ export function PackingSessionPanel({
   /** Kiện người dùng chọn làm; null / không còn chờ niêm phong → kiện chờ có số nhỏ nhất. */
   const [chosenNo, setChosenNo] = useState<number | null>(null)
   const [reviewReason, setReviewReason] = useState<ParcelReviewReason>('SCALE_ERROR')
-  const [unscanReason, setUnscanReason] = useState('')
-  const [unscanFor, setUnscanFor] = useState<{ parcelNo: number; sku: string; itemKey: string } | null>(null)
   const [boxCode, setBoxCode] = useState(boxes[0]?.code ?? '')
   const [boxReason, setBoxReason] = useState<AdjustmentReason>('BOX_TOO_TIGHT')
   const [oldOutcome, setOldOutcome] = useState<'unused' | 'damaged'>('unused')
-  /** Kiện đang hỏi lại trước khi xác nhận đủ mà không quét. */
-  const [confirmAllFor, setConfirmAllFor] = useState<number | null>(null)
   // AOFP-332 — tháo kiện / hoàn tác niêm phong qua hộp xác nhận.
   const [unpackFor, setUnpackFor] = useState<number | null>(null)
   const [unpackCondition, setUnpackCondition] = useState<'reusable' | 'damaged' | null>(null)
@@ -162,7 +140,9 @@ export function PackingSessionPanel({
   const [uploading, setUploading] = useState(false)
   const [noPhotoFor, setNoPhotoFor] = useState<{ parcelNo: number; weight: number } | null>(null)
   // AOFP-518 — kiện đã in tem mã nhóm trong phiên này (chỉ để đổi nút; BE không bắt buộc).
-  const [labelPrinted, setLabelPrinted] = useState<Record<string, boolean>>({})
+  const [labelPrinted, setLabelPrinted] = useDraft<Record<string, boolean>>(`packing-label-printed:${groupId}`, NO_FLAGS)
+  /** Kiện đã dán băng keo niêm phong (bước 4, chỉ ghi ở trình duyệt). */
+  const [taped, setTaped] = useDraft<Record<string, boolean>>(`packing-taped:${groupId}`, NO_FLAGS)
 
   useEffect(() => {
     if (plan.status !== 'packing') return
@@ -238,7 +218,7 @@ export function PackingSessionPanel({
         setSealWeights((prev) => ({ ...prev, [key]: '' }))
         setSealPhotos((prev) => ({ ...prev, [key]: [] }))
         setTried((prev) => ({ ...prev, [key]: false }))
-        setScanNote(null)
+        setTaped((prev) => ({ ...prev, [key]: false }))
       },
       vi ? `Chưa niêm phong được kiện ${String(parcelNo)}` : `Could not seal parcel ${String(parcelNo)}`,
     )
@@ -262,6 +242,7 @@ export function PackingSessionPanel({
     try {
       await openShippingDocument(groupLabelPath(groupId, parcelNo))
       setLabelPrinted((prev) => ({ ...prev, [keyOf(parcelNo)]: true }))
+      window.setTimeout(() => focusSealField(sealWeightId(parcelNo)), 0)
     } catch (err: unknown) {
       const title = vi ? `Chưa in được tem mã nhóm kiện ${String(parcelNo)}` : `Could not print the group label for parcel ${String(parcelNo)}`
       if (onFailure) onFailure(title, err, () => void printGroupLabel(parcelNo))
@@ -272,12 +253,7 @@ export function PackingSessionPanel({
   }
 
   /** Kiểm trước khi gửi: thiếu gì thì chỉ đúng chỗ đó; ảnh không bắt buộc thì hỏi lại. */
-  function trySeal(parcelNo: number, rawWeight: string, photos: string[], missingItems: number, slipPrinted: boolean): void {
-    if (missingItems > 0) {
-      setTried((prev) => ({ ...prev, [keyOf(parcelNo)]: true }))
-      scanInputRef.current?.focus()
-      return
-    }
+  function trySeal(parcelNo: number, rawWeight: string, photos: string[], slipPrinted: boolean): void {
     if (!slipPrinted) {
       setTried((prev) => ({ ...prev, [keyOf(parcelNo)]: true }))
       focusSealField(sealSlipId(parcelNo))
@@ -295,80 +271,6 @@ export function PackingSessionPanel({
       return
     }
     seal(parcelNo, weight, photos)
-  }
-
-  const confirmParcel = plan.parcels.find((p) => p.parcelNo === confirmAllFor)
-  const confirmLines = confirmParcel
-    ? groupParcelItems(confirmParcel, plan.orders, platformOf)
-        .map((block) => ({
-          ...block,
-          items: block.items
-            .map((line) => ({ sku: line.sku, quantity: line.total - line.scanned }))
-            .filter((line) => line.quantity > 0),
-        }))
-        .filter((block) => block.items.length > 0)
-    : []
-  const confirmCount = confirmLines.reduce((n, line) => n + line.items.reduce((m, it) => m + it.quantity, 0), 0)
-
-  /** Ghi nhận 1 lần quét. `fromPhone` (AOFP-526): mã đến từ điện thoại nối, không đụng ô nhập trên web. */
-  async function submitScan(parcelNo: number, value: string, fromPhone: boolean): Promise<void> {
-    const prefix = fromPhone ? (vi ? 'Điện thoại · ' : 'Phone · ') : ''
-    setBusy(true)
-    try {
-      const res = await scanParcelItem(groupId, parcelNo, { code: value, quantity: 1, clientEventId: newEventId() })
-      onPlan(res.plan)
-      if (!fromPhone) setCode('')
-      setScanNote({
-        text:
-          prefix +
-          (res.scan.duplicate
-            ? vi ? `Đã ghi nhận ${res.scan.sku} trước đó (bỏ qua lần gửi lại)` : `${res.scan.sku} was already recorded`
-            : vi
-              ? `Đã quét ${res.scan.sku} · kiện ${String(res.scan.parcelNo)} còn ${String(res.scan.remainingInParcel)} món`
-              : `Scanned ${res.scan.sku} · parcel ${String(res.scan.parcelNo)} has ${String(res.scan.remainingInParcel)} left`),
-        warn: false,
-      })
-    } catch (err: unknown) {
-      const belongs = err instanceof ApiError ? err.details?.belongsToParcels : null
-      if (getApiErrorCode(err) === 'PACKING_SCAN_WRONG_PARCEL' && Array.isArray(belongs) && belongs.length > 0) {
-        if (!fromPhone) setCode('')
-        setScanNote({ text: prefix + (vi ? `Món này thuộc kiện ${belongs.join(', ')}` : `This item belongs to parcel ${belongs.join(', ')}`), warn: true })
-      } else if (fromPhone) {
-        setScanNote({ text: `${prefix}${value}: ${formatApiError(err)}`, warn: true })
-      } else {
-        setScanNote(null)
-        onError(err)
-        scanInputRef.current?.select() // giữ mã để sửa tay, nhưng lần bắn súng kế tiếp ghi đè thay vì nối vào
-      }
-    } finally {
-      setBusy(false)
-      if (!fromPhone) scanInputRef.current?.focus() // súng quét bắn liên tục — giữ focus cho lần quét sau
-    }
-  }
-
-  async function scan(parcelNo: number): Promise<void> {
-    const value = code.trim()
-    if (!value || busy) return
-    await submitScan(parcelNo, value, false)
-  }
-
-  // AOFP-526 — mã từ điện thoại nối: ghi lần lượt vào kiện đang làm (kiện có thể đổi giữa chừng sau niêm phong).
-  const activeNoRef = useRef(activeNo)
-  useEffect(() => {
-    activeNoRef.current = activeNo
-  }, [activeNo])
-  const phoneQueue = useRef<Promise<void>>(Promise.resolve())
-  function scanFromPhone(codes: string[]): void {
-    for (const value of codes) {
-      phoneQueue.current = phoneQueue.current.then(() => {
-        const parcelNo = activeNoRef.current
-        if (parcelNo == null) {
-          setScanNote({ text: vi ? `Điện thoại · ${value}: chưa có kiện nào đang đóng.` : `Phone · ${value}: no parcel in progress.`, warn: true })
-          return
-        }
-        return submitScan(parcelNo, value, true)
-      })
-    }
   }
 
   return (
@@ -401,12 +303,9 @@ export function PackingSessionPanel({
           }
         >
           {vi
-            ? 'Xem hướng dẫn 3D bên cạnh, rồi bấm «Bắt đầu đóng» để quét hàng.'
-            : 'Check the 3D guide, then tap «Start packing» to scan items.'}
+            ? 'Xem hướng dẫn 3D bên cạnh, rồi bấm «Bắt đầu đóng» để xếp hàng.'
+            : 'Check the 3D guide, then tap «Start packing» to pack the items.'}
         </Alert>
-      ) : null}
-      {plan.status === 'packing' ? (
-        <PhoneScanLink vi={vi} label={vi ? 'Quét hàng để đóng kiện' : 'Scan items to pack'} onCodes={scanFromPhone} />
       ) : null}
       {groupParcelsByOrder(plan.parcels).groups.map((bucket) => {
         const layout = groupParcelsByOrder(plan.parcels)
@@ -428,9 +327,6 @@ export function PackingSessionPanel({
         // AOFP-323 — chỉ kiện đang làm mở form; kiện chờ khác thu gọn, bấm "Làm kiện N" để chuyển.
         const working = pending && parcel.parcelNo === activeNo
         const collapsed = pending && plan.status === 'packing' && !working
-        const scannedCount = parcel.scannedCount ?? parcel.scans?.length ?? 0
-        const fullyScanned = parcel.itemCount == null || scannedCount >= parcel.itemCount
-        const missingItems = fullyScanned ? 0 : (parcel.itemCount ?? 0) - scannedCount
         // Chưa sửa ô thì lấy giá trị điền sẵn; đã sửa (kể cả xoá trắng) thì giữ đúng điều người dùng nhập.
         const sealWeight = sealWeights[photoKey] ?? weightPrefillValue(parcel)
         const reviewWeight = reviewWeights[photoKey] ?? ''
@@ -439,6 +335,13 @@ export function PackingSessionPanel({
         const photoError = tried[photoKey] && requireSealPhoto && photos.length === 0 ? missingPhotoProblem(vi) : null
         const slipPrinted = parcel.slipPrintedAt != null
         const slipLines = parcelSlipLines(parcel, platformOf)
+        // 12/12/2026 — kiện túi đổi sang túi khác, kiện thùng đổi sang thùng khác.
+        const isMailer = parcel.box.kind === 'mailer'
+        const choices = boxes.filter((box) => (box.kind === 'mailer') === isMailer)
+        // 12/12/2026 — 5 bước làm tuần tự: bước sau khoá tới khi xong bước trước. Cân phải do người gõ (số ước tính không tính).
+        const labelDone = labelPrinted[photoKey] === true
+        const weighed = sealWeights[photoKey] !== undefined && parseSealWeight(sealWeight) != null
+        const step = !slipPrinted ? 1 : !labelDone ? 2 : !weighed ? 3 : taped[photoKey] !== true ? 4 : 5
         return (
           <div
             key={parcel.parcelNo}
@@ -448,8 +351,8 @@ export function PackingSessionPanel({
               <p className="font-semibold text-ink">
                 {working
                   ? vi
-                    ? `Kiện ${String(liveParcels.findIndex((p) => p.parcelNo === parcel.parcelNo) + 1)}/${String(liveParcels.length)} · đã quét ${String(scannedCount)}/${String(parcel.itemCount ?? '—')} món`
-                    : `Parcel ${String(liveParcels.findIndex((p) => p.parcelNo === parcel.parcelNo) + 1)}/${String(liveParcels.length)} · scanned ${String(scannedCount)}/${String(parcel.itemCount ?? '—')} items`
+                    ? `Kiện ${String(liveParcels.findIndex((p) => p.parcelNo === parcel.parcelNo) + 1)}/${String(liveParcels.length)} · ${String(parcel.itemCount ?? '—')} món`
+                    : `Parcel ${String(liveParcels.findIndex((p) => p.parcelNo === parcel.parcelNo) + 1)}/${String(liveParcels.length)} · ${String(parcel.itemCount ?? '—')} items`
                   : vi
                     ? `Kiện ${String(parcel.parcelNo)}`
                     : `Parcel ${String(parcel.parcelNo)}`}
@@ -457,9 +360,6 @@ export function PackingSessionPanel({
               {working ? null : (
                 <p className="flex gap-2 text-xs text-ink-muted">
                   <span>{statusLabel(PARCEL_STATUS_LABELS, parcel.status, vi)}</span>
-                  <span className="tabular-nums">
-                    {String(scannedCount)}/{String(parcel.itemCount ?? '—')}
-                  </span>
                 </p>
               )}
             </div>
@@ -472,7 +372,6 @@ export function PackingSessionPanel({
                 disabled={busy}
                 onClick={() => {
                   setChosenNo(parcel.parcelNo)
-                  setScanNote(null)
                 }}
                 variant="secondary"
                 size="sm"
@@ -488,62 +387,9 @@ export function PackingSessionPanel({
                 {boxCutNote(parcel.box, vi)}
               </p>
             ) : null}
-            {working ? (
-              // Súng quét gõ mã rồi gửi Enter → submit form.
-              <form
-                className="mt-2 flex flex-wrap gap-2"
-                onSubmit={(event) => {
-                  event.preventDefault()
-                  void scan(parcel.parcelNo)
-                }}
-              >
-                <Input
-                  ref={scanInputRef}
-                  autoFocus
-                  value={code}
-                  onChange={(event) => setCode(event.target.value)}
-                  placeholder={vi ? 'SKU sàn hoặc SKU nội bộ' : 'Seller or master SKU'}
-                  aria-label={vi ? `Quét món kiện ${String(parcel.parcelNo)}` : `Scan item for parcel ${String(parcel.parcelNo)}`}
-                  wrapperClassName="min-w-48 flex-1"
-                />
-                <Button
-                  type="submit"
-                  disabled={busy || code.trim().length === 0}
-                >
-                  {vi ? 'Quét' : 'Scan'}
-                </Button>
-                {!requireScan ? (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    disabled={busy || fullyScanned}
-                    icon={<CheckCheck aria-hidden />}
-                    onClick={() => setConfirmAllFor(parcel.parcelNo)}
-                  >
-                    {vi ? 'Đủ cả kiện' : 'All items checked'}
-                  </Button>
-                ) : null}
-                {scanNote ? (
-                  <p
-                    role="status"
-                    className={`basis-full text-xs font-medium ${scanNote.warn ? 'text-warning' : 'text-success'}`}
-                  >
-                    {scanNote.text}
-                  </p>
-                ) : null}
-              </form>
-            ) : null}
             <div className="mt-2">
               {pending ? (
-                <ParcelItemChecklist
-                  blocks={groupParcelItems(parcel, plan.orders, platformOf)}
-                  vi={vi}
-                  disabled={busy}
-                  onUnscan={(line) => {
-                    setUnscanReason('')
-                    setUnscanFor({ parcelNo: parcel.parcelNo, ...line })
-                  }}
-                />
+                <ParcelItemChecklist blocks={groupParcelItems(parcel, plan.orders, platformOf)} vi={vi} showScanProgress={false} />
               ) : (
                 // Kiện đã đóng: danh sách chỉ để tra lại.
                 <details className="min-w-0">
@@ -551,7 +397,7 @@ export function PackingSessionPanel({
                     {vi ? 'Hàng trong kiện' : 'Items in this parcel'}
                   </summary>
                   <div className="mt-2">
-                    <ParcelItemChecklist blocks={groupParcelItems(parcel, plan.orders, platformOf)} vi={vi} />
+                    <ParcelItemChecklist blocks={groupParcelItems(parcel, plan.orders, platformOf)} vi={vi} showScanProgress={false} />
                   </div>
                 </details>
               )}
@@ -578,14 +424,11 @@ export function PackingSessionPanel({
                 <p className="text-xs font-semibold text-ink">
                   {vi ? `Niêm phong kiện ${String(parcel.parcelNo)}` : `Seal parcel ${String(parcel.parcelNo)}`}
                 </p>
-                <p className="mt-1.5 flex gap-2 text-xs text-ink">
-                  <StepNo n={1} done={slipPrinted} />
-                  <span>
-                    {vi
-                      ? `In ${String(slipLines.length)} tờ phiếu đơn hàng, đặt lên trên hàng.`
-                      : `Print ${String(slipLines.length)} order slip(s) and lay them on top of the items.`}
-                  </span>
-                </p>
+                <StepRow n={1} step={step} className="mt-1.5">
+                  {vi
+                    ? `In ${String(slipLines.length)} tờ phiếu đơn hàng, đặt lên trên hàng.`
+                    : `Print ${String(slipLines.length)} order slip(s) and lay them on top of the items.`}
+                </StepRow>
                 <ul className="mt-1 pl-7 font-mono text-xs text-ink">
                   {slipLines.map((line, i) => (
                     <li key={`${String(i)}-${line}`}>{line}</li>
@@ -594,7 +437,7 @@ export function PackingSessionPanel({
                 <div className="mt-2 flex flex-wrap items-center gap-2 pl-7">
                   <Button
                     size="sm"
-                    variant={slipPrinted ? 'secondary' : 'primary'}
+                    variant={step === 1 ? 'primary' : 'secondary'}
                     icon={<Printer aria-hidden />}
                     disabled={busy}
                     onClick={() => printSlips(parcel.parcelNo)}
@@ -602,42 +445,75 @@ export function PackingSessionPanel({
                     {slipPrinted ? (vi ? 'In lại phiếu' : 'Reprint slips') : vi ? 'In phiếu đơn hàng' : 'Print order slips'}
                   </Button>
                 </div>
-                <p className="mt-3 flex gap-2 text-xs text-ink">
-                  <StepNo n={2} done={labelPrinted[photoKey] === true} />
-                  <span>
-                    {vi
-                      ? 'Gập nắp, in tem mã nhóm rồi dán ra mặt ngoài kiện.'
-                      : 'Close the flaps, print the group label and stick it on the outside.'}
-                  </span>
-                </p>
-                <div className="mt-2 flex flex-wrap items-center gap-2 pl-7">
-                  <Button
-                    size="sm"
-                    variant={slipPrinted && labelPrinted[photoKey] !== true ? 'primary' : 'secondary'}
-                    icon={<Tag aria-hidden />}
-                    disabled={busy}
-                    onClick={() => void printGroupLabel(parcel.parcelNo)}
-                  >
-                    {labelPrinted[photoKey] === true ? (vi ? 'In lại tem' : 'Reprint label') : vi ? 'In tem mã nhóm' : 'Print group label'}
-                  </Button>
-                </div>
-                {tried[photoKey] && !slipPrinted && missingItems === 0 ? (
-                  <p role="alert" className="mt-1 text-xs font-medium text-danger">
+                {tried[photoKey] && !slipPrinted ? (
+                  <p role="alert" className="mt-1 pl-7 text-xs font-medium text-danger">
                     {vi
                       ? 'Chưa in phiếu đơn hàng. In, đặt lên trên hàng rồi mới niêm phong.'
                       : 'Order slips not printed yet. Print them and lay them on top before sealing.'}
                   </p>
                 ) : null}
-                {/* AOFP-526 — ảnh + cân + niêm phong là bước 3–4 của cùng một khung, không rời ra ngoài. */}
-                <p className="mt-3 flex gap-2 text-xs text-ink">
-                  <StepNo n={3} done={photos.length > 0} />
-                  <span>
-                    {vi ? 'Chụp ảnh kiện đã dán tem' : 'Photograph the labelled parcel'}
-                    <span className="text-ink-muted">
-                      {` · ${String(photos.length)}/3${requireSealPhoto ? (vi ? ' · bắt buộc' : ' · required') : vi ? ' · không bắt buộc' : ' · optional'}`}
-                    </span>
+                <StepRow n={2} step={step} className="mt-3">
+                  {vi
+                    ? 'Gập nắp, in tem mã nhóm rồi dán ra mặt ngoài kiện.'
+                    : 'Close the flaps, print the group label and stick it on the outside.'}
+                </StepRow>
+                <div className="mt-2 flex flex-wrap items-center gap-2 pl-7">
+                  <Button
+                    size="sm"
+                    variant={step === 2 ? 'primary' : 'secondary'}
+                    icon={<Tag aria-hidden />}
+                    disabled={busy || step < 2}
+                    onClick={() => void printGroupLabel(parcel.parcelNo)}
+                  >
+                    {labelDone ? (vi ? 'In lại tem' : 'Reprint label') : vi ? 'In tem mã nhóm' : 'Print group label'}
+                  </Button>
+                </div>
+                <StepRow n={3} step={step} className="mt-3">
+                  {vi ? 'Đặt kiện lên cân, gõ số cân thật.' : 'Put the parcel on the scale and type the reading.'}
+                </StepRow>
+                <div className="mt-2 flex flex-wrap items-end gap-2 pl-7">
+                  <Input
+                    id={sealWeightId(parcel.parcelNo)}
+                    label={vi ? `Cân kiện ${String(parcel.parcelNo)} (kg)` : `Parcel ${String(parcel.parcelNo)} weight (kg)`}
+                    wrapperClassName="w-40"
+                    aria-invalid={weightError ? true : undefined}
+                    disabled={step < 3}
+                    value={sealWeight}
+                    onChange={(event) => setSealWeights((prev) => ({ ...prev, [photoKey]: event.target.value }))}
+                    inputMode="decimal"
+                  />
+                  {weightError ? (
+                    <p role="alert" className="w-full text-xs font-medium text-danger">
+                      {weightError}
+                    </p>
+                  ) : null}
+                  {step >= 3 ? <ParcelWeightNote parcel={parcel} value={sealWeight} vi={vi} /> : null}
+                </div>
+                <StepRow n={4} step={step} className="mt-3">
+                  {vi ? 'Dán băng keo niêm phong kiện.' : 'Tape the parcel shut.'}
+                </StepRow>
+                {step <= 4 ? (
+                  <div className="mt-2 pl-7">
+                    <Button
+                      size="sm"
+                      variant={step === 4 ? 'primary' : 'secondary'}
+                      icon={<Check aria-hidden />}
+                      disabled={busy || step < 4}
+                      onClick={() => {
+                        setTaped((prev) => ({ ...prev, [photoKey]: true }))
+                        window.setTimeout(() => focusSealField(sealPhotoId(parcel.parcelNo)), 0)
+                      }}
+                    >
+                      {vi ? 'Đã dán băng keo' : 'Taped'}
+                    </Button>
+                  </div>
+                ) : null}
+                <StepRow n={5} step={step} className="mt-3">
+                  {vi ? 'Chụp ảnh bằng chứng kiện đã niêm phong rồi xác nhận' : 'Photograph the sealed parcel as proof, then confirm'}
+                  <span className="text-ink-muted">
+                    {` · ${String(photos.length)}/3${requireSealPhoto ? (vi ? ' · bắt buộc' : ' · required') : vi ? ' · không bắt buộc' : ' · optional'}`}
                   </span>
-                </p>
+                </StepRow>
                 <div className="pl-7">
                   <SealPhotoPicker
                     vi={vi}
@@ -645,59 +521,31 @@ export function PackingSessionPanel({
                     error={photoError}
                     onBusyChange={setUploading}
                     required={requireSealPhoto}
-                    disabled={busy}
+                    disabled={busy || step < 5}
                     value={photos}
                     onChange={(urls) => setSealPhotos((prev) => ({ ...prev, [photoKey]: urls }))}
                     phoneLabel={vi ? `Niêm phong kiện ${String(parcel.parcelNo)}` : `Seal parcel ${String(parcel.parcelNo)}`}
                     compact
                   />
-                </div>
-                <p className="mt-3 flex gap-2 text-xs text-ink">
-                  <StepNo n={4} done={false} />
-                  <span>{vi ? 'Cân kiện rồi niêm phong.' : 'Weigh the parcel, then seal.'}</span>
-                </p>
-                <div className="mt-2 flex flex-wrap items-end gap-2 pl-7">
-                  <Input
-                    id={sealWeightId(parcel.parcelNo)}
-                    label={vi ? `Cân kiện ${String(parcel.parcelNo)} (kg)` : `Parcel ${String(parcel.parcelNo)} weight (kg)`}
-                    wrapperClassName="w-40"
-                    aria-invalid={weightError ? true : undefined}
-                    value={sealWeight}
-                    onChange={(event) => setSealWeights((prev) => ({ ...prev, [photoKey]: event.target.value }))}
-                    inputMode="decimal"
-                  />
-                  <Button disabled={busy || uploading} onClick={() => trySeal(parcel.parcelNo, sealWeight, photos, missingItems, slipPrinted)}>
-                    {vi ? `Niêm phong kiện ${String(parcel.parcelNo)}` : `Seal parcel ${String(parcel.parcelNo)}`}
+                  <Button className="mt-2" disabled={busy || uploading || step < 5} onClick={() => trySeal(parcel.parcelNo, sealWeight, photos, slipPrinted)}>
+                    {vi ? `Xác nhận niêm phong kiện ${String(parcel.parcelNo)}` : `Confirm seal of parcel ${String(parcel.parcelNo)}`}
                   </Button>
-                  {tried[photoKey] && missingItems > 0 ? (
-                    <p role="alert" className="w-full text-xs font-medium text-danger">
-                      {vi
-                        ? `Còn ${String(missingItems)} món chưa quét. Quét tiếp${requireScan ? '' : ' hoặc bấm Đủ cả kiện'} rồi mới niêm phong.`
-                        : `${String(missingItems)} item(s) not scanned yet. Scan them${requireScan ? '' : ' or confirm the whole parcel'} first.`}
-                    </p>
-                  ) : null}
-                  {weightError ? (
-                    <p role="alert" className="w-full text-xs font-medium text-danger">
-                      {weightError}
-                    </p>
-                  ) : null}
-                  <ParcelWeightNote parcel={parcel} value={sealWeight} vi={vi} />
                 </div>
               </div>
             ) : null}
             {working ? (
               <details className="mt-2 min-w-0 rounded-lg border border-line">
                 <summary className="cursor-pointer select-none px-3 py-2 text-sm font-medium text-ink">
-                  {vi ? 'Đổi sang thùng khác' : 'Use a different box'}
+                  {isMailer ? (vi ? 'Đổi sang túi khác' : 'Use a different mailer') : vi ? 'Đổi sang thùng khác' : 'Use a different box'}
                 </summary>
                 <div className="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-2 border-t border-line p-3">
                   <Select searchable
-                    label={vi ? 'Thùng thay thế' : 'New box'}
+                    label={isMailer ? (vi ? 'Túi thay thế' : 'New mailer') : vi ? 'Thùng thay thế' : 'New box'}
                     wrapperClassName="min-w-0"
-                    value={boxCode}
+                    value={choices.some((box) => box.code === boxCode) ? boxCode : ''}
                     onChange={setBoxCode}
-                    hint={boxSpecLine(boxes.find((box) => box.code === boxCode), vi)}
-                    options={boxes.map((box) => boxSelectOption(box, vi))}
+                    hint={boxSpecLine(choices.find((box) => box.code === boxCode), vi)}
+                    options={choices.map((box) => boxSelectOption(box, vi))}
                   />
                   <Select
                     label={vi ? 'Lý do đổi' : 'Reason'}
@@ -707,7 +555,7 @@ export function PackingSessionPanel({
                     options={ADJUSTMENT_REASONS.map((reason) => ({ value: reason, label: vi ? PACKING_REASON_LABELS[reason].vi : PACKING_REASON_LABELS[reason].en }))}
                   />
                   <Select
-                    label={vi ? 'Thùng vừa bỏ ra' : 'Removed box'}
+                    label={isMailer ? (vi ? 'Túi vừa bỏ ra' : 'Removed mailer') : vi ? 'Thùng vừa bỏ ra' : 'Removed box'}
                     wrapperClassName="min-w-0"
                     value={oldOutcome}
                     onChange={(next) => setOldOutcome(next as 'unused' | 'damaged')}
@@ -717,7 +565,7 @@ export function PackingSessionPanel({
                     ]}
                   />
                   <Button
-                    disabled={busy || boxCode.length === 0}
+                    disabled={busy || !choices.some((box) => box.code === boxCode)}
                     onClick={() =>
                       void run(() =>
                         changeParcelBoxInSession(groupId, parcel.parcelNo, {
@@ -731,7 +579,7 @@ export function PackingSessionPanel({
                     variant="secondary"
                     className="col-span-full justify-self-start"
                   >
-                    {vi ? 'Đổi thùng lúc đóng' : 'Change box while packing'}
+                    {isMailer ? (vi ? 'Đổi túi lúc đóng' : 'Change mailer while packing') : vi ? 'Đổi thùng lúc đóng' : 'Change box while packing'}
                   </Button>
                 </div>
               </details>
@@ -864,82 +712,7 @@ export function PackingSessionPanel({
           if (target) seal(target.parcelNo, target.weight, [])
         }}
       />
-      <ConfirmDialog
-        open={unscanFor != null}
-        title={vi ? 'Gỡ 1 món đã quét' : 'Remove one scanned item'}
-        description={
-          vi
-            ? `Gỡ 1 cái ${unscanFor?.sku ?? ''} khỏi kiện ${String(unscanFor?.parcelNo ?? '')}.`
-            : `Remove one ${unscanFor?.sku ?? ''} from parcel ${String(unscanFor?.parcelNo ?? '')}.`
-        }
-        confirmLabel={vi ? 'Gỡ món' : 'Remove'}
-        cancelLabel={vi ? 'Hủy' : 'Cancel'}
-        loading={busy}
-        confirmDisabled={unscanReason.trim().length < 3}
-        onCancel={() => setUnscanFor(null)}
-        onConfirm={() => {
-          const target = unscanFor
-          if (!target) return
-          void run(
-            () =>
-              unscanParcelItem(groupId, target.parcelNo, {
-                expectedVersion: plan.version,
-                itemKey: target.itemKey,
-                reason: unscanReason.trim(),
-              }),
-            () => setUnscanReason(''),
-          ).then(() => setUnscanFor(null))
-        }}
-      >
-        <Input
-          autoFocus
-          wrapperClassName="mt-3"
-          label={vi ? 'Lý do gỡ (tối thiểu 3 ký tự)' : 'Reason (at least 3 characters)'}
-          value={unscanReason}
-          maxLength={300}
-          onChange={(event) => setUnscanReason(event.target.value)}
-        />
-      </ConfirmDialog>
-      <ConfirmDialog
-        open={confirmParcel != null}
-        title={vi ? `Xác nhận đủ kiện ${String(confirmAllFor ?? '')}?` : `Confirm parcel ${String(confirmAllFor ?? '')}?`}
-        description={
-          vi
-            ? `Bạn đã tự kiểm và cho đủ ${String(confirmCount)} món dưới đây vào thùng ${confirmParcel?.box.code ?? ''}. Hệ thống ghi là không quét.`
-            : `You checked that these ${String(confirmCount)} items are in box ${confirmParcel?.box.code ?? ''}. They are recorded as not scanned.`
-        }
-        confirmLabel={vi ? `Đủ ${String(confirmCount)} món` : `All ${String(confirmCount)} items`}
-        cancelLabel={vi ? 'Kiểm lại' : 'Check again'}
-        loading={busy}
-        onCancel={() => setConfirmAllFor(null)}
-        onConfirm={() => {
-          const parcelNo = confirmAllFor
-          if (parcelNo == null) return
-          void run(
-            () => confirmAllParcelItems(groupId, parcelNo, plan.version),
-            () => {
-              setCode('')
-              setScanNote(null)
-            },
-          ).then(() => setConfirmAllFor(null))
-        }}
-      >
-        <div className="mt-3 max-h-72 space-y-3 overflow-y-auto">
-          {confirmLines.map((line) => (
-            <div key={line.key}>
-              {line.heading ? <p className="text-xs font-semibold text-ink">{line.heading}</p> : null}
-              <ul className="mt-1 divide-y divide-line rounded-md border border-line">
-                {line.items.map((item) => (
-                  <li key={item.sku} className="flex items-baseline justify-between gap-3 px-2.5 py-1.5 text-sm">
-                    <span className="min-w-0 font-mono text-xs break-all text-ink">{item.sku}</span>
-                    <span className="shrink-0 font-semibold tabular-nums text-ink">×{String(item.quantity)}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
-        </div>
-      </ConfirmDialog>
+
       <ConfirmDialog
         open={unpackFor != null}
         title={vi ? `Tháo kiện #${String(unpackFor ?? '')}` : `Unpack parcel #${String(unpackFor ?? '')}`}
@@ -1105,14 +878,26 @@ function weightOffCopy(parcel: PackingPlan['parcels'][number], vi: boolean): str
 }
 
 /** Số bước tròn trong ô "Trước khi niêm phong"; xong thì thành dấu tích. */
-function StepNo({ n, done }: { n: number; done: boolean }): ReactElement {
-  return done ? (
-    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-success text-on-primary">
-      <Check aria-label="xong" className="h-3 w-3" />
-    </span>
-  ) : (
-    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-line-strong text-xs font-semibold tabular-nums text-ink-muted">
-      {String(n)}
-    </span>
+/** Một bước của khung niêm phong: xong = dấu tích, đang làm = số nổi bật, chưa tới = mờ. */
+function StepRow({ n, step, className, children }: { n: number; step: number; className: string; children: ReactNode }): ReactElement {
+  const done = n < step
+  const active = n === step
+  return (
+    <p className={`${className} flex gap-2 text-xs ${n > step ? 'text-ink-muted' : 'text-ink'}`} aria-current={active ? 'step' : undefined}>
+      {done ? (
+        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-success text-on-primary">
+          <Check aria-label="xong" className="h-3 w-3" />
+        </span>
+      ) : (
+        <span
+          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs font-semibold tabular-nums ${
+            active ? 'bg-primary text-on-primary' : 'border border-line-strong text-ink-muted'
+          }`}
+        >
+          {String(n)}
+        </span>
+      )}
+      <span className={active ? 'font-medium' : undefined}>{children}</span>
+    </p>
   )
 }

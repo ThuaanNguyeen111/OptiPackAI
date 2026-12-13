@@ -32,6 +32,9 @@ import { PackingPlanService } from '../packing/packing-plan.service';
 import {
   pickRecommended,
   quoteService,
+  serviceFitsChargeableWeight,
+  totalChargeableForParcels,
+  GHN_HEAVY_MIN_CHARGEABLE_G,
   type ParcelInput,
   type ServiceQuote,
   type ShippingStrategy,
@@ -378,7 +381,13 @@ export class ShippingService {
     }
     const carriers = await this.carriersForGroup(group.requires_express_carrier);
     // (14/10/2026) Các dịch vụ hỏi song song (giữ thứ tự hãng/dịch vụ như trước).
-    const pairs = carriers.flatMap((carrier) => carrier.services.map((service) => ({ carrier, service })));
+    // 12/12/2026 — GHN LIGHT/HEAVY: chỉ hỏi đúng dải cân (< 20 kg ↔ LIGHT, ≥ 20 kg ↔ HEAVY).
+    const pairs = carriers.flatMap((carrier) => {
+      const chargeableG = totalChargeableForParcels(parcels, carrier.volumetric_divisor);
+      return carrier.services
+        .filter((service) => serviceFitsChargeableWeight(service.code, chargeableG))
+        .map((service) => ({ carrier, service }));
+    });
     const quotes: ServiceQuote[] = await Promise.all(
       pairs.map(({ carrier, service }) =>
         carrier.kind === 'live'
@@ -427,11 +436,32 @@ export class ShippingService {
         { groupId },
       );
     }
+    this.assertServiceFitsParcelWeight(carrier, service.code, parcels);
     if (carrier.kind === 'live') {
       // C4 — tạo vận đơn với hãng API: báo giá CHẶT (lỗi địa chỉ chặn trước khi tạo vận đơn).
       return this.requireLive().quoteParcels(this.toLiveRef(carrier, service), parcels, toLocation);
     }
     return quoteService(carrier, service, parcels);
+  }
+
+  /** Chặn chọn LIGHT khi ≥ 20 kg hoặc HEAVY khi &lt; 20 kg (theo tổng cân tính cước). */
+  private assertServiceFitsParcelWeight(
+    carrier: Pick<ShippingCarrierDocument, 'volumetric_divisor'>,
+    serviceCode: string,
+    parcels: ParcelInput[],
+  ): void {
+    const chargeableG = totalChargeableForParcels(parcels, carrier.volumetric_divisor);
+    if (serviceFitsChargeableWeight(serviceCode, chargeableG)) return;
+    const kg = (chargeableG / 1000).toLocaleString('vi-VN', { maximumFractionDigits: 2 });
+    const heavyMinKg = GHN_HEAVY_MIN_CHARGEABLE_G / 1000;
+    throw new AppException(
+      SHIP_ERROR_CODES.SERVICE_WEIGHT_MISMATCH,
+      chargeableG >= GHN_HEAVY_MIN_CHARGEABLE_G
+        ? `Cân tính cước ${kg} kg (≥ ${String(heavyMinKg)} kg) — chọn «Hàng nặng», không dùng «Hàng nhẹ».`
+        : `Cân tính cước ${kg} kg (< ${String(heavyMinKg)} kg) — chọn «Hàng nhẹ», không dùng «Hàng nặng».`,
+      HttpStatus.CONFLICT,
+      { serviceCode, totalChargeableG: chargeableG, heavyMinG: GHN_HEAVY_MIN_CHARGEABLE_G },
+    );
   }
 
   // ---------------------------------------------------------- C4: hãng API (GHN)

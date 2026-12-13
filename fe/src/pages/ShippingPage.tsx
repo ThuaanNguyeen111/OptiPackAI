@@ -49,7 +49,6 @@ import {
   getShippingRecipients,
   listShippingCarriers,
   openShippingDocument,
-  quotePackagingOptions,
   quoteShippingGroup,
   type ShippingCarrier,
   type ShippingServiceQuote,
@@ -446,7 +445,6 @@ export function ShippingPage() {
   const [batchIds, setBatchIds] = useState<string[]>([])
   /** Chế độ chọn nhiều nhóm để giao chung một chuyến; ngoài chế độ này hàng đợi không có ô tích. */
   const [batchMode, setBatchMode] = useState(false)
-  const [compare, setCompare] = useState<{ groupId: string; text: string } | null>(null)
 
   const showToast = (
     msg: string,
@@ -991,10 +989,6 @@ export function ShippingPage() {
     return () => window.clearInterval(timer)
   }, [loadData, modalMode, actionBusy])
 
-  const attemptText =
-    selected?.kind === 'shipment'
-      ? `${String(selected.shipment.attemptCount)} / ${String(selected.shipment.maxAttempts)}`
-      : '0 / 2'
   const lastReason =
     selected?.kind === 'shipment'
       ? reasonCodes.find((r) => r.code === selected.shipment.lastFailureReason)?.label ??
@@ -1192,37 +1186,6 @@ export function ShippingPage() {
     }
   }
 
-  const runCompare = async () => {
-    if (!packedGroupId || !chosenCarrier || !serviceCode) return
-    setActionBusy(true)
-    try {
-      const view = await quotePackagingOptions(
-        packedGroupId,
-        chosenCarrier.code,
-        serviceCode,
-        currentLocation(),
-      )
-      setCompare({
-        groupId: packedGroupId,
-        text: [
-          ...view.lines,
-          `Tổng đang dùng ${view.totalCurrentVnd}đ · tốt nhất ${view.totalBestVnd}đ · chênh ${view.totalSavingVnd}đ`,
-        ].join('\n'),
-      })
-    } catch (err: unknown) {
-      setCompare(null)
-      showToast(
-        getApiErrorCode(err) === 'SHP_MARKETPLACE_PICKUP'
-          ? vi
-            ? 'Đơn Tiki do shipper Tiki tự tới lấy — không chọn hãng hay hẹn lấy hàng.'
-            : 'Tiki orders are picked up by Tiki — no carrier or pickup scheduling.'
-          : formatApiError(err),
-      )
-    } finally {
-      setActionBusy(false)
-    }
-  }
-
   const savePickup = async (value: string) => {
     if (selected?.kind !== 'shipment' || !value) return
     if (!canScheduleShipmentPickup(selected.shipment.status)) return
@@ -1340,12 +1303,6 @@ export function ShippingPage() {
       setActionBusy(false)
     }
   }
-
-  // Thanh "Lượt giao" = số lần đã giao / số lần tối đa (trước đây luôn 100% khi chọn kiện).
-  const progressPct =
-    selected?.kind === 'shipment' && selected.shipment.maxAttempts > 0
-      ? Math.min(100, (selected.shipment.attemptCount / selected.shipment.maxAttempts) * 100)
-      : 0
 
   return (
     <div className="flex h-full min-h-0 w-full min-w-0 max-w-full flex-1 flex-col overflow-hidden bg-transparent">
@@ -1667,22 +1624,6 @@ export function ShippingPage() {
                 </>
                 )}
 
-                {tab === 'packed' && compare && compare.groupId === packedGroupId ? (
-                  <section
-                    ref={(el) => el?.scrollIntoView?.({ block: 'nearest' })}
-                    className="rounded-lg border border-line bg-surface-alt px-3 py-2"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <h2 className="text-sm font-semibold text-ink">
-                        {vi ? 'So chi phí thùng' : 'Box cost comparison'}
-                      </h2>
-                      <Button variant="ghost" size="sm" onClick={() => setCompare(null)}>
-                        {vi ? 'Đóng' : 'Close'}
-                      </Button>
-                    </div>
-                    <p className="mt-1 whitespace-pre-wrap text-xs text-ink-muted">{compare.text}</p>
-                  </section>
-                ) : null}
                 </>
                 ) : null}
 
@@ -2032,45 +1973,33 @@ export function ShippingPage() {
                   </dl>
                 </div>
 
-                <div className="border-t border-line pt-4">
-                  <div className="flex items-center justify-between gap-3 text-sm">
-                    <span className="text-ink-muted">
-                      {vi ? 'Lượt giao' : 'Delivery attempts'}
-                    </span>
-                    <span className="font-mono text-sm font-semibold tabular-nums text-ink">
-                      {attemptText}
-                    </span>
-                  </div>
-                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-line">
-                    <div
-                      className="h-full rounded-full bg-primary transition-all duration-300"
-                      style={{ width: `${progressPct}%` }}
-                    />
-                  </div>
-                  {lastReason ? (
-                    <p className="mt-1.5 text-xs text-ink-muted">
-                      {vi ? 'Lý do gần nhất: ' : 'Last reason: '}
-                      {lastReason}
-                    </p>
-                  ) : null}
-                  {selectedReturns.length > 0 ? (
-                    <div className="mt-2 space-y-1">
-                      <p className="text-sm font-semibold text-ink">
-                        {vi ? 'Phiếu trả hàng' : 'Return slips'}
+                {lastReason || selectedReturns.length > 0 ? (
+                  <div className="border-t border-line pt-4">
+                    {lastReason ? (
+                      <p className="text-xs text-ink-muted">
+                        {vi ? 'Lý do gần nhất: ' : 'Last reason: '}
+                        {lastReason}
                       </p>
-                      {selectedReturns.map((slip) => {
-                        const label = RETURN_STATUS_LABELS[slip.status]
-                        return (
-                          <p key={`${slip.rmaCode}-${slip.status}`} className="text-xs text-ink">
-                            <span className="font-mono font-semibold">{slip.rmaCode}</span>
-                            {' · '}
-                            {label ? (vi ? label.vi : label.en) : slip.status}
-                          </p>
-                        )
-                      })}
-                    </div>
-                  ) : null}
-                </div>
+                    ) : null}
+                    {selectedReturns.length > 0 ? (
+                      <div className={lastReason ? 'mt-2 space-y-1' : 'space-y-1'}>
+                        <p className="text-sm font-semibold text-ink">
+                          {vi ? 'Phiếu trả hàng' : 'Return slips'}
+                        </p>
+                        {selectedReturns.map((slip) => {
+                          const label = RETURN_STATUS_LABELS[slip.status]
+                          return (
+                            <p key={`${slip.rmaCode}-${slip.status}`} className="text-xs text-ink">
+                              <span className="font-mono font-semibold">{slip.rmaCode}</span>
+                              {' · '}
+                              {label ? (vi ? label.vi : label.en) : slip.status}
+                            </p>
+                          )
+                        })}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
 
                 {canEditPickup && selected?.kind === 'shipment' ? (
                   <PickupScheduleFields
@@ -2340,17 +2269,6 @@ export function ShippingPage() {
         {/* Điện thoại: nút phụ một hàng vuốt ngang, nút chính cả bề ngang bên dưới (không chồng 4 hàng che nội dung). */}
         <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-4 max-sm:flex-col max-sm:items-stretch max-sm:gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:[scrollbar-width:none]">
-            {packedGroupId && !expressCarrier && chosenCarrier && serviceCode ? (
-              <Button
-                disabled={actionBusy}
-                onClick={() => void runCompare()}
-                variant="secondary"
-                size="sm"
-                className="shrink-0"
-              >
-                {vi ? 'So chi phí thùng' : 'Compare box cost'}
-              </Button>
-            ) : null}
             {documentGroupId ? (
               <Button
                 disabled={actionBusy}

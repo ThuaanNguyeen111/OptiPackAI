@@ -1,5 +1,6 @@
 import { apiRequest } from '../lib/api'
 import type {
+  CustomerConfirmation,
   DecidePartialInput,
   GroupOrderLine,
   GroupOrderView,
@@ -13,6 +14,8 @@ import type {
   ReportDamagedInput,
   ReportMissingInput,
   SetPriorityInput,
+  ShortAllowance,
+  ShortItem,
   StockAvailability,
   StockReservationLine,
   TransitionOrderGroupInput,
@@ -67,11 +70,46 @@ function toIso(value: unknown): string | null {
   return null
 }
 
-function mapCustomerConfirmation(raw: unknown): { deadlineAt: string } | null {
+function mapShortItems(raw: unknown): ShortItem[] {
+  if (!Array.isArray(raw)) return []
+  return raw.flatMap((entry) => {
+    const row = asRecord(entry)
+    if (!row) return []
+    const orderId = pickString(row.orderId, row.order_id)
+    const sku = pickString(row.sku)
+    const quantity = pickNumber(row.quantity)
+    if (!orderId || !sku || quantity <= 0) return []
+    return [{ orderId, sku, quantity }]
+  })
+}
+
+function mapCustomerConfirmation(raw: unknown): CustomerConfirmation | null {
   const row = asRecord(raw)
   if (!row) return null
   const deadlineAt = toIso(row.deadlineAt) ?? toIso(row.deadline_at)
-  return deadlineAt ? { deadlineAt } : null
+  if (!deadlineAt) return null
+  const orderIdsRaw = row.orderIds ?? row.order_ids
+  const orderIds = Array.isArray(orderIdsRaw)
+    ? orderIdsRaw.map((id) => String(id)).filter(Boolean)
+    : []
+  return {
+    deadlineAt,
+    requestedAt: toIso(row.requestedAt) ?? toIso(row.requested_at),
+    express: row.express === true,
+    shortItems: mapShortItems(row.shortItems ?? row.short_items),
+    orderIds,
+  }
+}
+
+function mapShortAllowance(raw: unknown): ShortAllowance | null {
+  const row = asRecord(raw)
+  if (!row) return null
+  const pickRound = pickNumber(row.pickRound, row.pick_round)
+  if (!Number.isInteger(pickRound) || pickRound < 0) return null
+  return {
+    pickRound,
+    items: mapShortItems(row.items),
+  }
 }
 
 /**
@@ -120,6 +158,7 @@ export function mapOrderGroup(raw: unknown): OrderGroup | null {
     ),
     missingReport: mapMissingReport(row.missingReport ?? row.missing_report),
     customerConfirmation: mapCustomerConfirmation(row.customerConfirmation ?? row.customer_confirmation),
+    shortAllowance: mapShortAllowance(row.shortAllowance ?? row.short_allowance),
     manualLink: mapManualLink(row.manualLink ?? row.manual_link),
     linkedGroupCount: pickNumber(
       row.linkedGroupCount,
@@ -291,6 +330,12 @@ function mapPackableItem(value: unknown): PackableItem | null {
     weight_kg: pickNumber(row.weight_kg),
     is_fragile: row.is_fragile === true,
     picked_quantity: typeof row.picked_quantity === 'number' ? row.picked_quantity : null,
+    short_allowed_quantity:
+      typeof row.short_allowed_quantity === 'number'
+        ? row.short_allowed_quantity
+        : typeof row.shortAllowedQuantity === 'number'
+          ? row.shortAllowedQuantity
+          : null,
   }
 }
 

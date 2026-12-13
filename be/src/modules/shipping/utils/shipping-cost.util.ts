@@ -138,6 +138,36 @@ export function quoteService(
 export type ShippingStrategy = 'cheapest' | 'fastest' | 'fixed';
 
 /**
+ * Ngưỡng GHN (service_type_id 2 vs 5): Hàng nhẹ &lt; 20 kg, Hàng nặng ≥ 20 kg.
+ * So với tổng cân tính cước các kiện của nhóm (cùng số kg hiện trên màn Giao hàng).
+ */
+export const GHN_HEAVY_MIN_CHARGEABLE_G = 20_000;
+
+/** Tổng cân tính cước (g) của các kiện theo hệ số quy đổi của hãng. */
+export function totalChargeableForParcels(
+  parcels: readonly ParcelInput[],
+  volumetricDivisor: number,
+): number {
+  return parcels.reduce(
+    (sum, parcel) => sum + chargeableWeightG(parcel.actualG, parcel.outer, volumetricDivisor),
+    0,
+  );
+}
+
+/**
+ * LIGHT chỉ khi &lt; 20 kg; HEAVY chỉ khi ≥ 20 kg. Mã dịch vụ khác (BIKE, ECO…) luôn qua.
+ */
+export function serviceFitsChargeableWeight(
+  serviceCode: string,
+  totalChargeableG: number,
+): boolean {
+  const code = serviceCode.trim().toUpperCase();
+  if (code === 'LIGHT') return totalChargeableG < GHN_HEAVY_MIN_CHARGEABLE_G;
+  if (code === 'HEAVY') return totalChargeableG >= GHN_HEAVY_MIN_CHARGEABLE_G;
+  return true;
+}
+
+/**
  * Chọn dịch vụ đề xuất theo chiến lược của Store Owner. `fixed` = dịch vụ mặc
  * định đã cấu hình (nếu còn hợp lệ), không có thì rơi về rẻ nhất. Hòa thì rẻ
  * hơn / nhanh hơn / mã nhỏ hơn (xác định).

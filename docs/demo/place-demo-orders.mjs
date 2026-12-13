@@ -6,6 +6,7 @@
  *   node docs/demo/place-demo-orders.mjs              # đặt 3 đơn chuẩn bị sẵn: H1, H2 (cùng khách, cùng SĐT, địa chỉ gõ khác
  *                                                     #   → hệ thống KHÔNG tự gộp, 2 nhóm riêng để demo bấm gộp tay) + B1
  *   node docs/demo/place-demo-orders.mjs live         # đặt đơn C1 — để bấm trong buổi demo nếu không đặt tay trên web
+ *   node docs/demo/place-demo-orders.mjs chuado      # 1 đơn Chợ Phiên có VAY-005-TRANG-S — dòng Chợ Phiên của SKU này để "chưa đo" (12/12) → lấy hàng xong nhóm vào tab Kẹt
  *   node docs/demo/place-demo-orders.mjs twoshop      # 1 đơn AURELLE + 1 đơn Chợ Phiên, cùng tài khoản + cùng người nhận
  *   node docs/demo/place-demo-orders.mjs cancel ha KA-XXXX KA-YYYY        # khách huỷ đơn (chỉ khi đơn trên shop còn chờ xử lý)
  *   node docs/demo/place-demo-orders.mjs cancel thi@aurelle KA-XXXX       # huỷ đơn ở shop AURELLE
@@ -33,6 +34,8 @@ const ORDERS = {
     { key: 'H2', who: 'ha', address_line: 'Số 25 đường Lê Lợi', items: [['MATKINH-010-DEN-52', 1], ['DAM-004-DEN-M', 1]], note: 'Đơn demo H2 (cùng khách H1)' },
     { key: 'B1', who: 'bao', items: [['DEP-008-TRANG-28', 1], ['MU-011-XANHDUONG-54', 1], ['KHOAC-003-TRANG-L', 1]], note: 'Đơn demo B1' },
   ],
+  // Ca "SKU chưa đo": product_master Chợ Phiên VAY-005-TRANG-S đặt needs_measurement (số đo cũ giữ nguyên, bấm xác nhận là xong).
+  chuado: [{ key: 'U1', who: 'chau', items: [['VAY-005-TRANG-S', 1]], note: 'Đơn demo SKU chưa đo' }],
   live: [{ key: 'C1', who: 'chau', items: [['SHORT-007-DEN-L', 1], ['SOMI-002-XANHDUONG-M', 1]], note: 'Đơn demo C1 (đặt trực tiếp)' }],
   // Cùng người nhận ở 2 sàn → OptiPack gộp chung 1 nhóm (SKU 2 shop cùng nối 1 SKU nội bộ), phiếu in ghi tên từng sàn.
   twoshop: [

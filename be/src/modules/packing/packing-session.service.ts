@@ -396,7 +396,9 @@ export class PackingSessionService {
     const parcel = this.parcelOf(data, parcelNo);
     if (parcel.status !== 'pending') throw this.parcelWrongStatus(groupId, parcel, 'niêm phong');
     const missing = this.unscanned(parcel);
-    if (missing.length > 0) {
+    const settings = await this.settingsService.get();
+    // 12/12/2026 — web bỏ ô quét: món chưa quét ghi `bypass` lúc niêm phong; chỉ cài đặt bắt buộc quét mới chặn.
+    if (missing.length > 0 && settings.requireScan) {
       throw new AppException(
         PACKING_ERROR_CODES.PARCEL_NOT_FULLY_SCANNED,
         `Kiện ${String(parcelNo)} còn ${String(missing.length)} món chưa quét — quét đủ trước khi niêm phong.`,
@@ -404,11 +406,10 @@ export class PackingSessionService {
         { parcelNo, missing: missing.map((p) => ({ itemKey: p.item_key, sku: p.sku })) },
       );
     }
-    const settings = await this.settingsService.get();
     const choice = choiceOf(dto);
     const choices = new Map<number, BoxChoice>(choice ? [[parcelNo, choice]] : []);
     const photos = new Map(dto.photo_urls?.length ? [[parcelNo, dto.photo_urls]] : []);
-    return this.sealParcels(plan, new Map([[parcelNo, dto.weight_kg]]), settings, userId, false, choices, photos);
+    return this.sealParcels(plan, new Map([[parcelNo, dto.weight_kg]]), settings, userId, missing.length > 0, choices, photos);
   }
 
   /**

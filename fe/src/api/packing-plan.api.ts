@@ -152,57 +152,6 @@ export function startPackingSession(
   return readPlan(groupId, '/start', { expected_version: expectedVersion })
 }
 
-/** Kết quả 1 lần quét (BE `ScanOutcome`). */
-export type ScanOutcome = {
-  parcelNo: number
-  sku: string
-  itemKeys: string[]
-  /** Món của kiện còn chưa quét. */
-  remainingInParcel: number
-  /** Gửi lại cùng client_event_id — không đếm thêm. */
-  duplicate: boolean
-}
-
-export function scanParcelItem(
-  groupId: string,
-  parcelNo: number,
-  input: { code: string; quantity: number; clientEventId: string },
-): Promise<{ plan: PackingPlan; scan: ScanOutcome }> {
-  return apiRequest<{ plan: PackingPlan; scan: ScanOutcome }>(groupPath(groupId, `/parcels/${String(parcelNo)}/scan`), {
-    method: 'POST',
-    auth: true,
-    body: {
-      code: input.code,
-      quantity: input.quantity,
-      scan_method: 'manual',
-      client_event_id: input.clientEventId,
-    },
-  })
-}
-
-/** Xác nhận đủ mọi món còn lại của một kiện mà không quét (BE ghi "bypass" + nhật ký). */
-export function confirmAllParcelItems(
-  groupId: string,
-  parcelNo: number,
-  expectedVersion: number,
-): Promise<PackingPlan> {
-  return readPlan(groupId, `/parcels/${String(parcelNo)}/confirm-all`, {
-    expected_version: expectedVersion,
-  })
-}
-
-export function unscanParcelItem(
-  groupId: string,
-  parcelNo: number,
-  input: { expectedVersion: number; itemKey: string; reason: string },
-): Promise<PackingPlan> {
-  return readPlan(groupId, `/parcels/${String(parcelNo)}/unscan`, {
-    expected_version: input.expectedVersion,
-    item_key: input.itemKey,
-    reason: input.reason,
-  })
-}
-
 /** AOFP-474 — ghi nhận đã in phiếu đơn hàng của 1 kiện (bỏ trống = mọi kiện chờ niêm phong). */
 export function markSlipsPrinted(groupId: string, expectedVersion: number, parcelNo?: number): Promise<PackingPlan> {
   return readPlan(groupId, '/slips-printed', {

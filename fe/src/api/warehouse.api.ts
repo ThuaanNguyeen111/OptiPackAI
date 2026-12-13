@@ -1165,6 +1165,12 @@ function mapPickingListItem(raw: unknown): WarehousePickingListItem | null {
     sku,
     quantity: pickNumber(row.quantity),
     picked_quantity: typeof row.picked_quantity === 'number' ? row.picked_quantity : null,
+    short_allowed_quantity:
+      typeof row.short_allowed_quantity === 'number'
+        ? row.short_allowed_quantity
+        : typeof row.shortAllowedQuantity === 'number'
+          ? row.shortAllowedQuantity
+          : null,
     length_cm: pickNumber(row.length_cm),
     width_cm: pickNumber(row.width_cm),
     height_cm: pickNumber(row.height_cm),

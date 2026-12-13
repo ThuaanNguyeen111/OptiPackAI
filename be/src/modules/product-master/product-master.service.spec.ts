@@ -188,6 +188,24 @@ describe('ProductMasterService', () => {
     expect(await service.suggestZipBag({ length_cm: 80, width_cm: 60, height_cm: 30 })).toBeNull();
   });
 
+  it('packageFit: quần áo trống độ dày tính từ GSM, túi vừa xếp nhỏ → lớn; hàng cứng thiếu chiều cao → chưa tính', async () => {
+    const fit = await service.packageFit({ product_category: ProductCategory.T_SHIRT, length_cm: 20, width_cm: 12 });
+    expect(fit.heightCm).toBe(0.5);
+    expect(fit.zipBags.map((b) => b.code).slice(0, 2)).toEqual(['ZIP-S', 'ZIP-M']);
+    expect(await service.packageFit({ product_category: ProductCategory.SHOES, length_cm: 20, width_cm: 12 })).toEqual({ heightCm: null, folded: null, zipBags: [] });
+  });
+
+  it('packageFit: quần áo nhập cỡ trải phẳng → gấp theo khuôn, dày theo GSM; gói đã gấp hoặc chỉ dày quá thì giữ số nhập', async () => {
+    const category = ProductCategory.SHORTS;
+    const flat = await service.packageFit({ product_category: category, length_cm: 70, width_cm: 50, height_cm: 0.2, fabric_gsm: 300 });
+    // 8 lớp × 300 ÷ 0,4 = 0,6 cm.
+    expect(flat).toMatchObject({ folded: { lengthCm: 22, widthCm: 15 }, heightCm: 0.6 });
+    expect(flat.zipBags.length).toBeGreaterThan(0);
+    expect((await service.packageFit({ product_category: category, length_cm: 20, width_cm: 12 })).folded).toBeNull();
+    expect(await service.packageFit({ product_category: category, length_cm: 20, width_cm: 12, height_cm: 60 })).toEqual({ heightCm: 60, folded: null, zipBags: [] });
+    expect((await service.packageFit({ product_category: ProductCategory.SHOES, length_cm: 70, width_cm: 50, height_cm: 10 })).folded).toBeNull();
+  });
+
   it('lưu cờ có thể gập đôi cho hàng mềm', async () => {
     productMasterModel.findByIdAndUpdate.mockResolvedValue({ seller_sku: 'AO-M', shop_id: 's1' });
     await service.confirmPackagingProfile(new Types.ObjectId().toString(), new Types.ObjectId().toString(), makeDto({ can_fold_in_half: true }));

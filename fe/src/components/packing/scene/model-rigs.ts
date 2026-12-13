@@ -111,7 +111,8 @@ export function measureVisible(root: Object3D): Box3 {
   root.traverseVisible((obj) => {
     if (!(obj instanceof Mesh)) return
     _rel.multiplyMatrices(_inv, obj.matrixWorld)
-    if (Math.abs(_rel.determinant()) < 1e-12) return
+    // Đồ phụ chưa tới lượt (túi, băng keo) được file co còn 1e-4, không phải 0: tính vào thì tâm lệch khỏi món hàng.
+    if (Math.abs(_rel.determinant()) < 1e-10) return
     let local: Box3
     if (obj instanceof SkinnedMesh) {
       obj.skeleton.update()

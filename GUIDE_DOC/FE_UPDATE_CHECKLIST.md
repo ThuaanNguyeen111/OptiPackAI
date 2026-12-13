@@ -13,7 +13,7 @@
 
 | # | Việc | Mục | Ước lượng | Trạng thái |
 |---|---|---|---|---|
-| 42 | 🆕 12/12 **Trang Nhóm đơn: hiện các chức năng mới của BE** (AOFP-352, 554, 563, 461) — nhóm chờ khách xác nhận giao thiếu, phần khách đồng ý thiếu, hủy cả nhóm gộp | 41 | ~2 giờ | ☐ Chưa làm |
+| 42 | 🆕 12/12 **Trang Nhóm đơn: hiện các chức năng mới của BE** (AOFP-352, 554, 563, 461) — nhóm chờ khách xác nhận giao thiếu, phần khách đồng ý thiếu, hủy cả nhóm gộp | 41 | ~2 giờ | 🟡 12/12: 41.1–41.5 + 41.7 ✅; 41.6 Hủy cả nhóm tuỳ chọn chưa làm |
 | 41 | 🆕 11/12 **Phiếu nhập phải khớp số trên phiếu + Từ chối lô + AI đọc sai; hỏa tốc chờ khách** (BE AOFP-553 – 555) | 40 | ~1 ngày | ☐ Chưa làm |
 | 40 | 🆕 11/12 **Lấy hàng theo khay: SKU chia nhiều đơn** (lỗi FE, không đổi BE) — 🟡 AOFP-535 (trên main) đã sửa trường hợp lấy đủ cả dòng (khay nào cũng tự đủ); còn: lấy một phần nhiều cái chỉ cho chọn 1 khay, chip khay không bấm được, số đã xếp (khi chưa lấy đủ) mất khi tải lại trang | 39 | ~3 giờ | ☐ Chưa làm |
 | 39 | 🆕 11/12 **Phiếu nhập: ô tích "Giữ phần dư trong ô (+30%)" từng dòng** (BE AOFP-539) | 38 | ~1–2 giờ | ☐ Chưa làm |
@@ -37,17 +37,17 @@
 
 ## 41. 🆕 12/12/2026 — Trang Nhóm đơn: hiện các chức năng mới của BE (dòng 42)
 
-Đối chiếu `fe/src/pages/OrderGroupsPage.tsx` (bản AOFP-547) với BE tới AOFP-563. Các phần nhóm đã chốt bỏ (Đi cùng, Gộp nhóm, Nhả giữ chỗ, đặt Hỏa tốc tay) **không** làm lại. Trang hiện chưa đọc `customerConfirmation`, `shortAllowance` (type `OrderGroup` mới có `customerConfirmation?: { deadlineAt }`).
+Đối chiếu `fe/src/pages/OrderGroupsPage.tsx` với BE tới AOFP-563. Các phần nhóm đã chốt bỏ (Đi cùng, Gộp nhóm, Nhả giữ chỗ, đặt Hỏa tốc tay) **không** làm lại. ✅ 12/12 FE đã map `customerConfirmation` + `shortAllowance` và hiện trên danh sách/chi tiết (đếm ngược chỉ hỏa tốc).
 
 | # | Việc | Cách làm |
 |---|---|---|
-| 41.1 | Tầng API | `fe/src/types/order-groups.ts`: `customerConfirmation` đủ `{ orderIds, requestedAt, deadlineAt, express, shortItems[] { orderId, sku, quantity } }`; thêm `shortAllowance: { pickRound, items[] } \| null`. Map trong `order-groups.api.ts` (`mapCustomerConfirmation`). |
-| 41.2 | Danh sách: nhóm đang chờ khách | Nhóm `partial_needs_review` có `customerConfirmation` → nhãn **"Chờ khách xác nhận"** thay "Chờ quyết định" ở cột trạng thái; hỏa tốc (`express: true`) thêm **"còn X phút"** đếm ngược tới `deadlineAt` (đỏ khi < 5 phút), thường thì ghi hạn ngày giờ (24 giờ). Dòng tóm tắt thêm số "n chờ khách". |
-| 41.3 | Chi tiết nhóm: khung chờ khách | `Alert` "Đang chờ khách xác nhận nhận thiếu" + hạn, liệt kê `shortItems` theo đơn (mã đơn, người nhận lấy từ `orders[]`, SKU × số). Ghi rõ: quá hạn → đơn bị hủy (hỏa tốc 30 phút) / tự giao phần có sẵn (thường 24 giờ). Không có nút ở trang này. |
-| 41.4 | Chi tiết nhóm: khách đã đồng ý thiếu | `shortAllowance` khác null → dòng "Khách đã đồng ý nhận thiếu: SKU × số (đơn …) — kho lấy nốt các món còn lại" (nhóm quay về `picking`). |
-| 41.5 | Đơn 1 món bị hủy ngay (hỏa tốc thiếu hàng) | Không cần field mới: đơn `canceled` → nhãn "Một phần đã hủy" / "Đã hủy hết" có sẵn. (Danh sách `orders[]` của nhóm chưa có cờ "shop hủy"; muốn biết lý do thì xem Lịch sử nhanh — mốc `order.seller_canceled`.) |
-| 41.6 | Hủy cả nhóm gộp (Store Owner, Admin) — tuỳ chọn | Web đã có ở trang Đơn hàng (`SellerCancelPanel`, gọi `sellerCancelGroup`). Muốn có ở trang Nhóm đơn thì dùng lại panel đó: nút **"Hủy cả nhóm"** ở khung chi tiết cho nhóm website (AURELLE / Chợ Phiên) chưa giao vận chuyển: hộp xác nhận liệt kê đơn + ô lý do (khách đọc được) → `POST /order-groups/:id/seller-cancel { reason, order_ids }` (hàm có sẵn trong `order-groups.api.ts`). 409 (danh sách đơn đã đổi) → tải lại nhóm, hỏi lại. |
-| 41.7 | Dọn | Mục 30.3 (ô "Phải đóng gói trong (giờ)" ở trang Nhóm đơn) **bỏ** vì AOFP-547 đã gỡ chỗ đặt Hỏa tốc tay. Tiêu đề "Thiếu tồn khả dụng (K5)" → "Thiếu hàng trong kho". |
+| 41.1 | ✅ 12/12 Tầng API | `customerConfirmation` đủ `{ orderIds, requestedAt, deadlineAt, express, shortItems[] }`; `shortAllowance`; map trong `order-groups.api.ts`. |
+| 41.2 | ✅ 12/12 Danh sách: nhóm đang chờ khách | Có `customerConfirmation` → nhãn chờ khách; hỏa tốc thêm **"còn X phút"** (đỏ &lt; 5 phút); thường ghi hạn ngày giờ. Badge tóm tắt **"n chờ khách"**. |
+| 41.3 | ✅ 12/12 Chi tiết nhóm: khung chờ khách | `Alert` + hạn + `shortItems` (SKU × số · mã đơn · người nhận). Copy quá hạn: hủy (hỏa tốc) / giao phần có sẵn (thường). Không nút trên trang này. |
+| 41.4 | ✅ 12/12 Chi tiết nhóm: khách đã đồng ý thiếu | `shortAllowance` → Alert info "Khách đã đồng ý nhận thiếu…" + nhắc kho lấy nốt. |
+| 41.5 | ✅ Đơn 1 món bị hủy ngay (hỏa tốc thiếu hàng) | Không cần field mới: nhãn "Một phần đã hủy" / "Đã hủy hết" có sẵn. |
+| 41.6 | Hủy cả nhóm gộp (Store Owner, Admin) — tuỳ chọn | Web đã có ở trang Đơn hàng (`SellerCancelPanel`). Chưa gắn vào trang Nhóm đơn. |
+| 41.7 | ✅ 12/12 Dọn | Mục 30.3 đã bỏ (AOFP-547). Tiêu đề → **"Thiếu hàng trong kho"**. |
 
 **Kiểm tra:** nhóm hỏa tốc AURELLE 2 đơn, báo thiếu 1 món → trang Nhóm đơn hiện "Chờ khách xác nhận · còn 29 phút" + món đang hỏi; khách đồng ý → nhóm về Đang lấy hàng, chi tiết hiện "Khách đã đồng ý nhận thiếu".
 
@@ -66,7 +66,7 @@
 | 40.5 | Gửi nhiều ảnh mà BE trả 422 `WH_RECEIPT_OCR_MIXED_SLIPS` → hiện đúng câu của BE và chỉ ảnh nào lệch (`details.conflicts[].photoIndexes`); không cho lưu, bảo nhập từng phiếu riêng. |
 | 40.6 | Thông báo `receipt_rejected`, `receipt_ai_misread` mở `/app/inventory?view=receipts&receipt=<id>`. |
 
-**Nhóm hỏa tốc thiếu hàng (màn Lấy hàng, Nhóm đơn, Đóng gói):** nhóm có `customerConfirmation.express === true` → nhãn "Đang chờ khách — còn X phút" (đếm ngược tới `deadlineAt`), ẩn "Giao phần có sẵn" / "Lấy lại" trong lúc chờ (BE chặn). Sau khi khách đồng ý, nhóm có thể quay lại `picking` để lấy nốt các món khác; nút "Hoàn tất lấy hàng" không còn đòi đủ món khách đã chấp nhận thiếu. 🆕 12/12 BE AOFP-563 đã trả đủ field: `customerConfirmation.express`, `customerConfirmation.shortItems`, `shortAllowance` (chỉ lượt hiện tại) và `short_allowed_quantity` ở từng dòng picking-list → bật "Hoàn tất lấy hàng" khi `picked_quantity >= quantity - short_allowed_quantity` cho mọi dòng.
+**Nhóm hỏa tốc thiếu hàng (màn Lấy hàng, Nhóm đơn, Đóng gói):** ✅ 12/12 FE — nhóm có `customerConfirmation.express === true` → nhãn "Đang chờ khách — còn X phút" (đếm ngược tới `deadlineAt`), ẩn "Giao phần có sẵn" / "Lấy lại" trong lúc chờ (BE chặn); nhóm thường (`express !== true`) giữ UI cũ. Sau khi khách đồng ý, nhóm có thể quay lại `picking` để lấy nốt các món khác; nút "Hoàn tất lấy hàng" không còn đòi đủ món khách đã chấp nhận thiếu. BE AOFP-563 trả đủ field → FE bật "Hoàn tất lấy hàng" khi `picked_quantity >= quantity - short_allowed_quantity` (`lib/express-shortage.ts`). Phần hiển thị rộng hơn trên trang Nhóm đơn (cả chờ thường + shortAllowance) xem mục 41.
 
 **Kiểm tra:** phiếu 30 cái, đếm 28 → khoá Lưu; bấm Từ chối lô → phiếu "Từ chối nhận", tồn không đổi; lập lại cùng số phiếu → 409 số phiếu đã dùng. Đếm 28, bấm AI đọc sai → nhập 28, Admin có thông báo.
 
