@@ -6022,3 +6022,7 @@ Mỗi mục 1 commit, docs 1 commit. Lint full BE: 0 lỗi (105 warning có sẵ
 - WBS dòng 29 Mobile App: mô tả app React Native (mobile-rn: đăng nhập, lấy hàng quét camera + hàng đợi offline, kho chỉ xem, thông báo, quét bàn giao; tổng quan/đóng gói/giao hàng/trả hàng mở trang web; chưa có push), trạng thái Doing. [stated] Cột Planned để trống (Thuận chốt).
 - Issues: "Only GHN live" → Closed 06/12/2026 (Ahamove adapter 153006b7 ngày 01/12; chặn tạo hãng bảng cước 9055c1c2 ngày 06/12); "no e2e on real replica set" → Closed 19/11/2026 (6bde45e0 order-lifecycle e2e), ghi chú 23/23 e2e pass 15/12; "Mobile app" viết lại: app RN chưa nhận push, vẫn Open; [stated] owner đổi thành Thi (git: mobile-rn do thimao12/Thi viết).
 - Ghi xlsx + PDF xuất lại (6 trang) vào repo.
+
+### 15/12/2026 (04:10) — Đổi tên tracking theo Report 3, cập nhật phiếu đăng ký (AOFP-587)
+- Mẫu trường tên `Report3_Project_Tracking.xlsx`; Student Guide mục 2 ghi chi tiết sheet ở file mẫu Report3_Project Tracking → đổi `R2_Project_Tracking.xlsx/.pdf` thành `R2_Report3_Project_Tracking.xlsx/.pdf` (git mv, nội dung giữ bản AOFP-586).
+- [stated] Thuận tự sửa `R2_Registration_Form.docx`: thêm mã SV Phượng SE192623 (file lưu kèm font nhúng nên ~11,9 MB). Xuất lại `R2_Registration.pdf` = phiếu đăng ký (7 trang) + BM03 (2 trang) như bản cũ; khi xuất bỏ font nhúng ở bản tạm vì font 'Arial' nhúng làm LibreOffice hiện chữ đơn cách — docx giữ nguyên.
