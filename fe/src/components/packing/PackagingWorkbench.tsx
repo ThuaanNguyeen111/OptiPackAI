@@ -73,6 +73,7 @@ import { boxSelectOption, boxSpecLine } from './box-option'
 import { MailerBadge, MailerNotice } from './MailerBadge'
 import { MoveItemDialog, type MoveItemInput } from './MoveItemDialog'
 import { PlanExplanation } from './PlanExplanation'
+import { OptimalityPanel } from './OptimalityPanel'
 import { canMoveAnyItem } from './move-item'
 import { RejectedPlanPanel } from './RejectedPlanPanel'
 import { missingReportLine } from '../../utils/missing-report'
@@ -2303,7 +2304,9 @@ export function PackagingWorkbench() {
                         </ul>
                       </div>
                     )}
-                    {plan ? <PlanExplanation orders={plan.orders} vi={vi} /> : null}
+                    {plan ? <OptimalityPanel plan={plan} isAdmin={session?.role === UserRole.ADMIN} vi={vi} /> : null}
+                    {/* Admin đọc các câu giải thích ở mục Chứng chỉ của khối trên. */}
+                    {plan && session?.role !== UserRole.ADMIN ? <PlanExplanation orders={plan.orders} vi={vi} /> : null}
                     <details className="mt-3 border-t border-line pt-3">
                       <summary className="cursor-pointer text-xs font-medium text-ink-muted hover:text-ink">
                         {vi ? 'Tồn thùng' : 'Box stock'}

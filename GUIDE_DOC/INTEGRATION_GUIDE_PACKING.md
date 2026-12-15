@@ -426,10 +426,24 @@ Dùng `plan.orders[]`:
 
 | Field               | Hiển thị                                                                                          |
 | ------------------- | ------------------------------------------------------------------------------------------------- |
-| `proof`             | `optimal_global` "Tối ưu (đã chứng minh)" · `optimal_in_model` "Tối ưu theo mô hình" · `heuristic` chỉ hiện "Đã kiểm tra hợp lệ", **đừng** gọi là tối ưu |
+| `proof`             | `optimal_global` "Đã chứng minh tối ưu" · `optimal_in_model` "Tối ưu theo mô hình (CP-SAT)" · `heuristic` "Chưa chứng minh tối ưu", **đừng** gọi là tối ưu. Chế độ khác `fewest_parcels` không chạy chứng minh → ghi rõ (AOFP-575) |
 | `lowerBoundParcels` | "Tối thiểu cần N kiện" — nếu bằng số kiện hiện tại ⇒ "đã đạt mức tối thiểu"                      |
 | `explanation[]`     | Liệt kê nguyên văn                                                                                |
 | `stockSuggestion`   | Thẻ "Nhập thêm thùng X thì còn Y kiện / rẻ hơn Z đ" (chụp lúc tính; không cập nhật sau chỉnh tay) |
+
+#### 2.7.0 🆕 15/12/2026 — Kiểm lại kế hoạch đã lưu (AOFP-575)
+
+```
+GET …/packing-plan/verification     Role: Admin
+→ { prefer, parcels: [{ parcelNo, boxCode, itemCount, uncheckedReason,
+      violations: [{ code, itemKey, message }] | null,
+      formula: { outerMm, divisor, volumetricG, storedVolumetricG, weightG, weightSource,
+                 stepG, billableG, matches, ruleSnapshot } }] }
+```
+
+- Chỉ đọc, không chạy lại bộ tìm kiếm. `violations`: tọa độ đã lưu qua `validator.ts` (độc lập với thuật toán); `[]` = hợp lệ, `null` = không có tọa độ để kiểm (lý do ở `uncheckedReason`).
+- `formula`: cân quy đổi tính lại từ kích thước ngoài; `matches` = khớp `volumetric_weight_g` đã lưu. `ruleSnapshot = false` là kế hoạch cũ chưa lưu hệ số chia lúc tính (hồi đó 6000), lệch là do hệ số chứ không do công thức.
+- Web: khối "Bằng chứng (Admin)" ở `OptimalityPanel` — Hợp lệ / Công thức cước / Chứng chỉ tối ưu (`proof`, `lowerBoundParcels`, `explanation[]`). Vai trò khác chỉ thấy nhãn.
 
 ### 2.7.1 🆕 05/11/2026 — Bảng so sánh thùng từng kiện (`parcels[].boxComparison`)
 

@@ -7,7 +7,7 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import type { AuthenticatedUser } from '../auth/interfaces/authenticated-request.interface';
 import { UserRole } from '../../common/enums/user-role.enum';
-import { PackingPlanService } from './packing-plan.service';
+import { PackingPlanService, type PlanVerification } from './packing-plan.service';
 import {
   PackingSessionService,
   type BoxSourcePreview,
@@ -150,6 +150,62 @@ export function toBoxComparisonResponse(c: PlanBoxComparison | null | undefined)
     scoresConsistent: c.scores_consistent,
     summary: c.summary,
     generatedAt: c.generated_at,
+  };
+}
+
+/** AOFP-575 — kiểm lại kế hoạch đã lưu (Admin). */
+export interface PlanVerificationResponse {
+  prefer: string;
+  parcels: {
+    parcelNo: number;
+    boxCode: string;
+    itemCount: number;
+    /** null = đã kiểm hình học; có chuỗi = lý do không kiểm được. */
+    uncheckedReason: string | null;
+    /** null = không kiểm (xem uncheckedReason); [] = hợp lệ. */
+    violations: { code: string; itemKey: string | null; message: string }[] | null;
+    formula: {
+      outerMm: { lengthMm: number; widthMm: number; heightMm: number };
+      divisor: number;
+      volumetricG: number;
+      storedVolumetricG: number;
+      weightG: number;
+      weightSource: 'actual' | 'estimated';
+      stepG: number;
+      billableG: number;
+      matches: boolean;
+      /** false = kế hoạch cũ chưa lưu hệ số chia lúc tính; divisor là luật hiện tại. */
+      ruleSnapshot: boolean;
+    };
+  }[];
+}
+
+export function toVerificationResponse(v: PlanVerification): PlanVerificationResponse {
+  return {
+    prefer: v.prefer,
+    parcels: v.parcels.map((p) => ({
+      parcelNo: p.parcel_no,
+      boxCode: p.box_code,
+      itemCount: p.item_count,
+      uncheckedReason: p.unchecked_reason,
+      violations: p.violations?.map((x) => ({ code: x.code, itemKey: x.item_key ?? null, message: x.message })) ?? null,
+      formula: {
+        outerMm: {
+          lengthMm: p.formula.outer_mm.length_mm,
+          widthMm: p.formula.outer_mm.width_mm,
+          heightMm: p.formula.outer_mm.height_mm,
+        },
+        divisor: p.formula.divisor,
+        volumetricG: p.formula.volumetric_g,
+        storedVolumetricG: p.formula.stored_volumetric_g,
+        weightG: p.formula.weight_g,
+        weightSource: p.formula.weight_source,
+        stepG: p.formula.step_g,
+        billableG: p.formula.billable_g,
+        matches: p.formula.matches,
+        ruleSnapshot: p.formula.rule_snapshot,
+      },
+    })),
   };
 }
 
@@ -971,6 +1027,17 @@ export class PackingPlanController {
   ): Promise<{ ok: true }> {
     await this.planService.submitGuideFeedback(groupId, parcelNo, dto, user);
     return { ok: true };
+  }
+
+  @Get('verification')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({
+    summary: 'Kiểm lại kế hoạch đã lưu: tọa độ qua validator, cân quy đổi tính lại.',
+    description:
+      'Dành cho Admin (AOFP-575). Chỉ đọc. violations = null khi kiện không có tọa độ 3D để kiểm; formula.matches = cân quy đổi tính lại khớp số đã lưu.',
+  })
+  async verification(@Param('groupId') groupId: string): Promise<PlanVerificationResponse> {
+    return toVerificationResponse(await this.planService.verifyPlan(groupId));
   }
 
   @Get('parcels/:parcelNo/guide/trace')

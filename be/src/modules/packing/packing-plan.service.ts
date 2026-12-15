@@ -90,7 +90,8 @@ import type { GuideFeedbackTopic } from './schemas/packing-guide-memory.schema';
 import { diffCatalog, snapshotCatalog } from './utils/catalog-snapshot.util';
 import { formatGAsKg } from '../../common/utils/measure-format.util';
 import { type SolvePreference } from './solver/types';
-import { volumetricWeightG } from '../../common/utils/units';
+import { kgToGCeil, volumetricWeightG } from '../../common/utils/units';
+import { verifyParcel, type ParcelVerification } from './solver/verify-plan';
 
 /**
  * Đệm hàng dễ vỡ của 1 kế hoạch (05/10/2026: lấy từ packing_settings lúc tính,
@@ -161,6 +162,20 @@ export interface BoxOptionsOfParcel {
     materialsCostVnd: number;
     available: number;
   }[];
+}
+
+/** AOFP-575 — kết quả kiểm lại 1 kiện còn giao của kế hoạch. */
+export interface ParcelVerificationResult extends ParcelVerification {
+  parcel_no: number;
+  box_code: string;
+  item_count: number;
+  /** Lý do không kiểm được hình học; null = đã kiểm (xem `violations`). */
+  unchecked_reason: string | null;
+}
+
+export interface PlanVerification {
+  prefer: SolvePreference;
+  parcels: ParcelVerificationResult[];
 }
 
 export interface ComputeOutcome {
@@ -339,6 +354,38 @@ function dimsOf(d: { length_mm: number; width_mm: number; height_mm: number }): 
   height_mm: number;
 } {
   return { length_mm: d.length_mm, width_mm: d.width_mm, height_mm: d.height_mm };
+}
+
+/**
+ * Dựng lại món (theo thứ tự đặt) + tọa độ từ kiện đã lưu; `shaped` = món đã gập như tọa độ ghi.
+ * null = tọa độ có món không còn trong phân bổ (dữ liệu cũ).
+ */
+function restoreStoredParcel(
+  p: PlanParcel,
+  expanded: ReturnType<typeof expandAllocations>,
+): { ordered: PackingUnit[]; shaped: PackingUnit[]; placements: Placement[] } | null {
+  const byKey = new Map(unitsOfParcelFrom(p, expanded).map((u) => [u.item_key, u]));
+  const ordered = p.placements.map((q) => byKey.get(q.item_key)).filter((u): u is PackingUnit => u !== undefined);
+  if (ordered.length !== p.placements.length) return null;
+  const placements: Placement[] = p.placements.map((q) => ({
+    item_key: q.item_key,
+    sku: q.sku,
+    step: q.step,
+    x: q.x,
+    y: q.y,
+    z: q.z,
+    dx: q.dx,
+    dy: q.dy,
+    dz: q.dz,
+    orientation: ALL_ORIENTATIONS.includes(q.orientation as Orientation) ? (q.orientation as Orientation) : 'LWH',
+    folded: q.folded,
+    ...(q.fold_count != null && q.fold_count > 1 && { fold_count: q.fold_count }),
+  }));
+  const shaped = ordered.map((u, i) => {
+    const q = p.placements[i];
+    return q?.folded === true && u.foldable === true ? foldTimes(u, q.fold_count ?? 1) : u;
+  });
+  return { ordered, shaped, placements };
 }
 
 /** Thùng GỐC trong danh mục của kiện đã lưu (bỏ cắt hạ) — xếp lại/tóm tắt lại sẽ tự cắt theo chồng hàng mới. */
@@ -1832,28 +1879,9 @@ export class PackingPlanService {
     const live = parcels.filter(isLiveParcel);
     return parcels.map((p) => {
       if (!needs(p)) return p;
-      const byKey = new Map(unitsOfParcelFrom(p, expanded).map((u) => [u.item_key, u]));
-      const ordered = p.placements.map((q) => byKey.get(q.item_key)).filter((u): u is PackingUnit => u !== undefined);
-      if (ordered.length !== p.placements.length) return p;
-      // Dựng lại kiện từ tọa độ đã lưu, cùng luật cước + vật tư hiện hành như các thùng thay thế.
-      const placements: Placement[] = p.placements.map((q) => ({
-        item_key: q.item_key,
-        sku: q.sku,
-        step: q.step,
-        x: q.x,
-        y: q.y,
-        z: q.z,
-        dx: q.dx,
-        dy: q.dy,
-        dz: q.dz,
-        orientation: ALL_ORIENTATIONS.includes(q.orientation as Orientation) ? (q.orientation as Orientation) : 'LWH',
-        folded: q.folded,
-        ...(q.fold_count != null && q.fold_count > 1 && { fold_count: q.fold_count }),
-      }));
-      const shaped = ordered.map((u, i) => {
-        const q = p.placements[i];
-        return q?.folded === true && u.foldable === true ? foldTimes(u, q.fold_count ?? 1) : u;
-      });
+      const rebuilt = restoreStoredParcel(p, expanded);
+      if (!rebuilt) return p;
+      const { ordered, shaped, placements } = rebuilt;
       const solved = summarizePlacements(boxSpecOf(p), shaped, placements, materials, charge);
       return {
         ...(p as Plain<PlanParcel>),
@@ -2030,6 +2058,52 @@ export class PackingPlanService {
     const plan = await this.requireActivePlan(groupId);
     this.findParcel(plan, parcelNo);
     return (await this.guideMemory?.latestLog(plan._id, parcelNo)) ?? null;
+  }
+
+  /**
+   * AOFP-575 — kiểm lại kế hoạch đã lưu bằng code độc lập với bộ tìm kiếm: tọa độ qua
+   * validator, cân quy đổi tính lại từ kích thước ngoài. Chỉ đọc.
+   */
+  async verifyPlan(groupId: string): Promise<PlanVerification> {
+    const plan = await this.requireActivePlan(groupId);
+    const [allocations, charge] = await Promise.all([
+      this.orderGroupsService.allocatePickedItemsToOrders(groupId),
+      this.chargeOf(plan),
+    ]);
+    const expanded = expandAllocations(allocations, unitOptionsOf(plan));
+    return {
+      prefer: plan.solver.options.prefer,
+      parcels: plan.parcels.filter(isLiveParcel).map((p) => {
+        const restored = p.manual_layout ? null : restoreStoredParcel(p, expanded);
+        const unchecked = p.manual_layout
+          ? 'Kiện đóng tay: không có tọa độ 3D để kiểm.'
+          : p.placements.length === 0
+            ? 'Kiện chưa có tọa độ 3D.'
+            : restored
+              ? null
+              : 'Tọa độ có món không còn trong đơn (dữ liệu cũ).';
+        const result = verifyParcel(
+          {
+            // Thùng đúng như đã đóng: kích thước sau cắt hạ.
+            box: { ...boxSpecOf(p), inner: dimsOf(p.box.inner_mm), outer: dimsOf(p.box.outer_mm) },
+            units: restored?.shaped ?? [],
+            placements: unchecked === null ? (restored?.placements ?? []) : [],
+            weight_g: p.actual_weight_kg !== null ? kgToGCeil(p.actual_weight_kg) : p.estimated_weight_g,
+            weight_source: p.actual_weight_kg !== null ? 'actual' : 'estimated',
+            stored_volumetric_g: p.volumetric_weight_g,
+            rule_snapshot: Boolean(plan.solver.inputs),
+          },
+          charge,
+        );
+        return {
+          parcel_no: p.parcel_no,
+          box_code: p.box.code,
+          item_count: p.placements.length,
+          unchecked_reason: unchecked,
+          ...result,
+        };
+      }),
+    };
   }
 
   async getOrCreateGuide(groupId: string, parcelNo: number, regenerate: boolean): Promise<PackingPlanDocument> {
