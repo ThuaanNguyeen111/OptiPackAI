@@ -17,7 +17,7 @@ function cookieExtractor(request: Request): string | null {
 @Injectable()
 export class CustomerJwtStrategy extends PassportStrategy(Strategy, 'customer-jwt') {
   constructor(config: ConfigService, private readonly moduleRef: ModuleRef) { super({ jwtFromRequest: ExtractJwt.fromExtractors([cookieExtractor, ExtractJwt.fromAuthHeaderAsBearerToken()]), ignoreExpiration: false, secretOrKey: requireEnv(config.get<string>('jwt.accessSecret'), 'JWT_ACCESS_SECRET'), algorithms: ['HS256'] as const, passReqToCallback: true }); }
-  async validate(request: Request, payload: { sub: string; email: string; type: string; store?: string }) {
+  async validate(request: Request, payload: { sub: string; email: string; type: string; store?: string; iat?: number }) {
     if (payload.type !== 'customer') throw new UnauthorizedException();
     // Token cũ (trước AOFP-392) không có `store` = AURELLE. Token shop này không dùng được ở shop khác.
     const store = storeCodeOf(request);
@@ -25,6 +25,9 @@ export class CustomerJwtStrategy extends PassportStrategy(Strategy, 'customer-jw
     // Strategy của passport là singleton, còn CustomerAuthService gắn với shop của request.
     const auth = await this.moduleRef.resolve(CustomerAuthService, ContextIdFactory.getByRequest(request));
     const customer = await auth.findById(payload.sub);
+    // 16/12/2026 — phiên cấp trước lần đổi / đặt lại mật khẩu gần nhất = đã bị đăng xuất.
+    const changedAt = customer.password_changed_at;
+    if (changedAt && (payload.iat ?? 0) * 1000 < changedAt.getTime()) throw new UnauthorizedException();
     return { customerId: customer.id, email: customer.email };
   }
 }

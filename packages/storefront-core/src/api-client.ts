@@ -104,6 +104,21 @@ export async function logoutCustomer() {
   return request<{ message: string }>('/customer-auth/logout', { method: 'POST' })
 }
 
+/** 16/12/2026 — quên mật khẩu: luôn trả cùng một câu dù email có đăng ký hay không. */
+export function forgotCustomerPassword(email: string) {
+  return request<{ message: string }>('/customer-auth/forgot-password', { method: 'POST', body: JSON.stringify({ email }) })
+}
+
+/** 16/12/2026 — đặt lại mật khẩu bằng token trong email (link hạn 30 phút, dùng 1 lần). */
+export function resetCustomerPassword(token: string, newPassword: string) {
+  return request<{ message: string }>('/customer-auth/reset-password', { method: 'POST', body: JSON.stringify({ token, new_password: newPassword }) })
+}
+
+/** 16/12/2026 — đổi mật khẩu khi đang đăng nhập; mọi phiên khác bị đăng xuất, phiên này vẫn giữ. */
+export function changeCustomerPassword(currentPassword: string, newPassword: string) {
+  return request<{ message: string }>('/customer-auth/change-password', { method: 'POST', body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }) })
+}
+
 export async function checkout(input: { items: { variant_id: string; quantity: number }[]; shippingAddress: Record<string, string>; paymentMethod: 'cod'; customerNote?: string; clientOrderId?: string; deliveryOption?: 'standard' | 'express' }) {
   return request<StorefrontOrder>('/storefront/orders/checkout', { method: 'POST', body: JSON.stringify({ items: input.items, shipping_address: input.shippingAddress, payment_method: input.paymentMethod, customer_note: input.customerNote, client_order_id: input.clientOrderId, delivery_option: input.deliveryOption }) })
 }

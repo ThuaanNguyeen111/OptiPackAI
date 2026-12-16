@@ -26,6 +26,8 @@ export const SF_ERROR_CODES = {
   EMAIL_IN_USE: 'SF_EMAIL_IN_USE', // 409
   INVALID_CREDENTIALS: 'SF_INVALID_CREDENTIALS', // 401
   ACCOUNT_INACTIVE: 'SF_ACCOUNT_INACTIVE', // 401
+  CURRENT_PASSWORD_INVALID: 'SF_CURRENT_PASSWORD_INVALID', // 16/12/2026 — 401 đổi mật khẩu: mật khẩu hiện tại sai
+  RESET_TOKEN_INVALID: 'SF_RESET_TOKEN_INVALID', // 16/12/2026 — 401 link đặt lại mật khẩu sai / hết hạn / đã dùng
 } as const;
 
 export type SfErrorCode = (typeof SF_ERROR_CODES)[keyof typeof SF_ERROR_CODES];

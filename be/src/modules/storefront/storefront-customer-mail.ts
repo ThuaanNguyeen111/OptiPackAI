@@ -254,3 +254,32 @@ export function buildReturnCompletedEmail(input: ReturnCompletedMailInput): Mail
     html: render(input, refunded ? `Số tiền hoàn: ${formatVnd(input.refundAmount)}.` : `Yêu cầu ${REQUEST_WORD[input.type]} của bạn đã hoàn tất.`, body),
   };
 }
+
+// ---------------------------------------------------------------- Quên mật khẩu (16/12/2026)
+
+export interface PasswordResetMailInput {
+  storeCode: string;
+  storeName?: string;
+  customerName: string;
+  resetUrl: string;
+  expiresInMinutes: number;
+}
+
+/** Cùng nội dung email đặt lại mật khẩu của OptiPack (mail.templates.ts), theo khung của shop. */
+export function buildCustomerPasswordResetEmail(input: PasswordResetMailInput): MailResult {
+  const brand = mailBrandFor(input.storeCode, input.storeName);
+  const b = mailBlocks(brand);
+  const minutes = String(input.expiresInMinutes);
+  const body = [
+    b.heading('Tài khoản', 'Yêu cầu đặt lại mật khẩu'),
+    b.greeting(input.customerName),
+    b.paragraph(`Shop vừa nhận yêu cầu đặt lại mật khẩu cho tài khoản ${brand.name} của bạn. Bấm nút dưới đây để đặt mật khẩu mới.`),
+    b.button(input.resetUrl, 'Đặt lại mật khẩu'),
+    `<p style="margin:14px 0 20px;color:${brand.muted};font-size:13px">Liên kết hết hạn sau ${minutes} phút và chỉ dùng được một lần.</p>`,
+    b.notice('<strong>Không phải bạn yêu cầu?</strong> Bỏ qua email này. Mật khẩu hiện tại của bạn vẫn giữ nguyên.', true),
+  ].join('\n');
+  return {
+    subject: `Đặt lại mật khẩu ${brand.name}`,
+    html: renderBrandedMail(brand, { preheader: `Liên kết đặt lại mật khẩu, hiệu lực ${minutes} phút`, bodyHtml: body }),
+  };
+}
