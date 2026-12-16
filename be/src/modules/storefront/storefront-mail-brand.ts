@@ -6,6 +6,8 @@
  *  - Chợ Phiên (chophien/app/globals.css): con dấu đỏ #c42a32 viền kép, chữ hoa đậm kiểu Barlow Condensed,
  *    nền giấy cuống sổ #f7f3e8, liên trắng #fffdf6, mực #1d1b24, chữ phụ #47445a, nút đen bo 4px chữ hoa.
  * Email không nạp được web font nên ghi font của website trước, rồi font dự phòng giống dáng.
+ * 🔄 16/12/2026 — chân email ngắn gọn như OptiPack: "Đây là email tự động, vui lòng không trả lời." + © 2026 <shop>
+ * (email gửi từ hộp thư noreply nên khách trả lời sẽ không ai đọc — Thuận chốt).
  */
 export interface MailBrand {
   code: string;
@@ -44,9 +46,8 @@ const AURELLE: MailBrand = {
 <div style="width:48px;height:2px;margin:10px auto 0;background:#b58b65;line-height:2px;font-size:0">&nbsp;</div>`,
   button: (href, label) =>
     `<a href="${escape(href)}" style="display:inline-block;padding:14px 25px;background:#222222;border:1px solid #222222;color:#ffffff;text-decoration:none;font-family:Arial,Helvetica,sans-serif;font-size:12px;letter-spacing:1.5px;text-transform:uppercase">${escape(label)}</a>`,
-  footer: `<td style="padding:22px 24px;background:#262522;color:#bbbbbb;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.6">
-<span style="font-family:Marcellus,Georgia,serif;font-size:16px;letter-spacing:3px;color:#ffffff">AURELLE</span><br>
-Bạn nhận email này vì đã đặt hàng tại AURELLE. Cần hỗ trợ, bạn chỉ cần trả lời email này.</td>`,
+  footer: `<td align="center" style="padding:20px 24px;background:#262522;color:#bbbbbb;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.7">
+Đây là email tự động, vui lòng không trả lời.<br><span style="color:#8f8d88">© 2026 AURELLE</span></td>`,
 };
 
 const CHOPHIEN: MailBrand = {
@@ -64,9 +65,8 @@ const CHOPHIEN: MailBrand = {
   header: `<span style="display:inline-block;padding:4px 12px;border:3px double #c42a32;border-radius:4px;color:#c42a32;font-family:'Barlow Condensed','Arial Narrow',Arial,sans-serif;font-weight:800;font-size:26px;line-height:1;letter-spacing:.5px;text-transform:uppercase;transform:rotate(-3deg)">CHỢ PHIÊN</span>`,
   button: (href, label) =>
     `<a href="${escape(href)}" style="display:inline-block;padding:12px 20px;background:#1d1b24;border:2px solid #1d1b24;border-radius:4px;color:#fffdf6;text-decoration:none;font-family:'Barlow Condensed','Arial Narrow',Arial,sans-serif;font-weight:700;font-size:17px;line-height:1;letter-spacing:.5px;text-transform:uppercase">${escape(label)}</a>`,
-  footer: `<td style="padding:20px 24px;border-top:1px dashed #b3a98f;color:#47445a;font-family:Archivo,Arial,Helvetica,sans-serif;font-size:12px;line-height:1.6">
-<span style="color:#c42a32;font-family:'Barlow Condensed','Arial Narrow',Arial,sans-serif;font-weight:800;font-size:15px;text-transform:uppercase">Chợ Phiên</span><br>
-Bạn nhận email này vì đã đặt hàng tại Chợ Phiên. Cần hỗ trợ, bạn chỉ cần trả lời email này.</td>`,
+  footer: `<td align="center" style="padding:18px 24px;border-top:1px dashed #b3a98f;color:#47445a;font-family:Archivo,Arial,Helvetica,sans-serif;font-size:12px;line-height:1.7">
+Đây là email tự động, vui lòng không trả lời.<br><span style="color:#8a8578">© 2026 Chợ Phiên</span></td>`,
 };
 
 const BRANDS: Record<string, MailBrand> = { aurelle: AURELLE, chophien: CHOPHIEN };

@@ -1,3 +1,6 @@
+import { mailBrandFor, renderBrandedMail, type MailBrand } from './storefront-mail-brand';
+import { mailBlocks } from './storefront-mail-blocks';
+
 /**
  * 26/11/2026 — Email báo khách AURELLE khi kho giao thiếu (OptiPack gửi `short_shipped`).
  * Hàm thuần: chỉ dựng tiêu đề + HTML từ dữ liệu đơn, không gửi (bên gửi nằm ở mock server
@@ -25,15 +28,23 @@ export interface ShortShippedMailInput {
   confirmDeadline?: Date | null;
   /** 11/12/2026 — tên shop in đầu email (AURELLE, Chợ Phiên…). Bỏ trống = STOREFRONT_NAME / AURELLE. */
   storeName?: string;
+  /** 16/12/2026 — mã shop (aurelle, chophien) để dựng đúng khung email của shop. */
+  storeCode?: string;
 }
 
-/** 11/12/2026 — tên shop đã escape cho đầu email. */
-function storeTitle(storeName: string | undefined): string {
+/**
+ * 16/12/2026 — khung email theo nhận diện shop (storefront-mail-brand.ts) như các email khách khác.
+ * Có `storeCode` (mock truyền MOCK_STORE_CODE) → đúng khung AURELLE / Chợ Phiên; không có → khung mặc định
+ * mang tên shop (storeName / STOREFRONT_NAME / AURELLE).
+ */
+function brandOf(storeCode: string | undefined, storeName: string | undefined): MailBrand {
   const filled = (value: string | undefined): string | undefined => {
     const trimmed = value?.trim() ?? '';
     return trimmed.length > 0 ? trimmed : undefined;
   };
-  return escapeHtml(filled(storeName) ?? filled(process.env.STOREFRONT_NAME) ?? 'AURELLE');
+  if (storeCode?.trim()) return mailBrandFor(storeCode, storeName);
+  const name = filled(storeName) ?? filled(process.env.STOREFRONT_NAME) ?? 'AURELLE';
+  return name.toLowerCase() === 'aurelle' ? mailBrandFor('aurelle') : mailBrandFor('custom', name);
 }
 
 /** 27/11/2026 — giờ Việt Nam dạng "14:30 ngày 27/11". */
@@ -64,6 +75,8 @@ function escapeHtml(value: string): string {
 }
 
 export function buildShortShippedEmail(input: ShortShippedMailInput): { subject: string; html: string } {
+  const brand = brandOf(input.storeCode, input.storeName);
+  const b = mailBlocks(brand);
   const lines = input.lines.filter((l) => l.short > 0);
   const due = Math.max(0, Math.round(input.totalAmount - input.shortAmount));
   const order = escapeHtml(input.orderNumber);
@@ -74,22 +87,22 @@ export function buildShortShippedEmail(input: ShortShippedMailInput): { subject:
   const rows = lines
     .map(
       (l) => `<tr>
-  <td style="padding:8px 0;border-bottom:1px solid #eee">${escapeHtml(l.productName)}<br><span style="color:#777;font-size:13px">${escapeHtml(l.variant)}</span></td>
-  <td style="padding:8px 0;border-bottom:1px solid #eee;text-align:center">${String(l.ordered)}</td>
-  <td style="padding:8px 0;border-bottom:1px solid #eee;text-align:center">${String(l.ordered - l.short)}</td>
-  <td style="padding:8px 0;border-bottom:1px solid #eee;text-align:right">${formatVnd(l.unitPrice * l.short)}</td>
+  <td style="padding:10px 0;border-top:1px solid ${brand.line};font-size:14px">${escapeHtml(l.productName)}${l.variant.trim() ? `<br><span style="color:${brand.muted};font-size:13px">${escapeHtml(l.variant)}</span>` : ''}</td>
+  <td style="padding:10px 0 10px 10px;border-top:1px solid ${brand.line};font-size:14px;text-align:center">${String(l.ordered)}</td>
+  <td style="padding:10px 0 10px 10px;border-top:1px solid ${brand.line};font-size:14px;text-align:center">${String(l.ordered - l.short)}</td>
+  <td style="padding:10px 0 10px 10px;border-top:1px solid ${brand.line};font-size:14px;text-align:right;white-space:nowrap">${formatVnd(l.unitPrice * l.short)}</td>
 </tr>`,
     )
     .join('');
 
   const money = input.cancelled
-    ? `<p style="margin:16px 0">Đơn hàng thanh toán khi nhận hàng (COD) nên bạn chưa bị trừ tiền.</p>`
-    : `<table style="width:100%;margin:16px 0;font-size:14px">
-  <tr><td>Tổng đơn ban đầu</td><td style="text-align:right">${formatVnd(input.totalAmount)}</td></tr>
-  <tr><td>Giảm trừ phần giao thiếu</td><td style="text-align:right">− ${formatVnd(input.shortAmount)}</td></tr>
-  <tr><td style="padding-top:6px"><strong>Số tiền cần trả khi nhận hàng</strong></td><td style="padding-top:6px;text-align:right"><strong>${formatVnd(due)}</strong></td></tr>
-</table>
-<p style="margin:0 0 16px;color:#555;font-size:13px">Phí vận chuyển giữ nguyên vì đơn vẫn được giao trong một kiện.</p>`;
+    ? b.notice('Đơn hàng thanh toán khi nhận hàng (COD) nên bạn chưa bị trừ tiền.')
+    : `${b.totals([
+      ['Tổng đơn ban đầu', formatVnd(input.totalAmount)],
+      ['Giảm trừ phần giao thiếu', `− ${formatVnd(input.shortAmount)}`],
+      ['Số tiền cần trả khi nhận hàng', formatVnd(due)],
+    ])}
+<p style="margin:-8px 0 18px;color:${brand.muted};font-size:13px">Phí vận chuyển giữ nguyên vì đơn vẫn được giao trong một kiện.</p>`;
 
   const waiting = !input.cancelled && input.confirmDeadline ? input.confirmDeadline : null;
   const intro = input.cancelled
@@ -98,26 +111,27 @@ export function buildShortShippedEmail(input: ShortShippedMailInput): { subject:
       ? `Kho không đủ hàng cho một số sản phẩm trong đơn <strong>${order}</strong>. Shop có thể giao phần có sẵn và không tính tiền phần thiếu — nhưng cần bạn xác nhận trước.`
       : `Kho không đủ hàng cho một số sản phẩm trong đơn <strong>${order}</strong>. Chúng tôi sẽ giao phần có sẵn và không tính tiền phần thiếu.`;
   const ask = waiting
-    ? `<p style="margin:0 0 16px;padding:12px;border:1px solid #222">Vui lòng mở trang đơn hàng và chọn <strong>Đồng ý nhận phần có sẵn</strong> hoặc <strong>Hủy đơn</strong> trước <strong>${formatVnDeadline(waiting)}</strong>. Nếu không nhận được phản hồi, shop sẽ giao phần có sẵn; bạn vẫn có thể từ chối nhận khi shipper giao mà không mất phí.</p>`
+    ? b.notice(`Vui lòng mở trang đơn hàng và chọn <strong>Đồng ý nhận phần có sẵn</strong> hoặc <strong>Hủy đơn</strong> trước <strong>${formatVnDeadline(waiting)}</strong>. Nếu không nhận được phản hồi, shop sẽ giao phần có sẵn; bạn vẫn có thể từ chối nhận khi shipper giao mà không mất phí.`, true)
     : '';
 
-  const html = `<!doctype html>
-<html lang="vi"><body style="margin:0;background:#fff;font-family:Arial,Helvetica,sans-serif;color:#222">
-<div style="max-width:560px;margin:0 auto;padding:24px 16px">
-  <p style="font-size:18px;letter-spacing:2px;margin:0 0 24px"><strong>${storeTitle(input.storeName)}</strong></p>
-  <p style="margin:0 0 12px">Chào ${escapeHtml(input.customerName)},</p>
-  <p style="margin:0 0 16px">${intro}</p>
-  <table style="width:100%;border-collapse:collapse;font-size:14px">
-    <tr style="color:#777;font-size:13px"><th style="text-align:left;padding-bottom:6px">Sản phẩm</th><th style="padding-bottom:6px">Đặt</th><th style="padding-bottom:6px">Giao</th><th style="text-align:right;padding-bottom:6px">Giảm trừ</th></tr>
-    ${rows}
-  </table>
-  ${money}
-  ${ask}
-  <p style="margin:0 0 24px"><a href="${escapeHtml(input.orderUrl)}" style="color:#222">${waiting ? 'Xác nhận trên trang đơn hàng' : 'Xem chi tiết đơn hàng'}</a></p>
-  <p style="margin:0;color:#777;font-size:13px">Xin lỗi vì sự bất tiện này. Nếu cần hỗ trợ, bạn chỉ cần trả lời email này.</p>
-</div>
-</body></html>`;
-  return { subject, html };
+  const body = `${b.heading(`Đơn hàng ${input.orderNumber}`, input.cancelled ? 'Đơn hàng đã bị hủy do hết hàng' : waiting ? 'Cần bạn xác nhận giao thiếu' : 'Đơn hàng được giao thiếu')}
+${b.greeting(input.customerName)}
+${b.paragraph(intro, true)}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 14px">
+<tr><td style="padding:0 0 6px;color:${brand.muted};font-size:12px">Sản phẩm</td><td style="padding:0 0 6px 10px;color:${brand.muted};font-size:12px;text-align:center">Đặt</td><td style="padding:0 0 6px 10px;color:${brand.muted};font-size:12px;text-align:center">Giao</td><td style="padding:0 0 6px 10px;color:${brand.muted};font-size:12px;text-align:right">Giảm trừ</td></tr>
+${rows}
+</table>
+${money}
+${ask}
+${b.paragraph('Xin lỗi vì sự bất tiện này.')}
+${b.button(input.orderUrl, waiting ? 'Xác nhận trên trang đơn hàng' : 'Xem chi tiết đơn hàng')}`;
+  return {
+    subject,
+    html: renderBrandedMail(brand, {
+      preheader: input.cancelled ? 'Đơn thanh toán khi nhận hàng nên bạn chưa bị trừ tiền.' : `Số tiền cần trả khi nhận hàng: ${formatVnd(due)}.`,
+      bodyHtml: body,
+    }),
+  };
 }
 
 export interface BackorderMailInput {
@@ -127,31 +141,21 @@ export interface BackorderMailInput {
   orderUrl: string;
   /** 11/12/2026 — như ShortShippedMailInput.storeName. */
   storeName?: string;
+  storeCode?: string;
 }
 
 /** 27/11/2026 — kho lấy lại mà tồn không đủ: báo khách đơn đang chờ bổ sung hàng, có thể hủy miễn phí. */
 export function buildBackorderEmail(input: BackorderMailInput): { subject: string; html: string } {
+  const brand = brandOf(input.storeCode, input.storeName);
+  const b = mailBlocks(brand);
   const order = escapeHtml(input.orderNumber);
-  const rows = input.lines
-    .map(
-      (l) => `<tr>
-  <td style="padding:8px 0;border-bottom:1px solid #eee">${escapeHtml(l.productName)}<br><span style="color:#777;font-size:13px">${escapeHtml(l.variant)}</span></td>
-  <td style="padding:8px 0;border-bottom:1px solid #eee;text-align:right">thiếu ${String(l.missing)}</td>
-</tr>`,
-    )
-    .join('');
   const subject = `Đơn ${input.orderNumber} đang chờ shop bổ sung hàng`;
-  const html = `<!doctype html>
-<html lang="vi"><body style="margin:0;background:#fff;font-family:Arial,Helvetica,sans-serif;color:#222">
-<div style="max-width:560px;margin:0 auto;padding:24px 16px">
-  <p style="font-size:18px;letter-spacing:2px;margin:0 0 24px"><strong>${storeTitle(input.storeName)}</strong></p>
-  <p style="margin:0 0 12px">Chào ${escapeHtml(input.customerName)},</p>
-  <p style="margin:0 0 16px">Một số sản phẩm trong đơn <strong>${order}</strong> hiện tạm hết hàng. Shop đang bổ sung và sẽ giao ngay khi có đủ hàng.</p>
-  <table style="width:100%;border-collapse:collapse;font-size:14px;margin-bottom:16px">${rows}</table>
-  <p style="margin:0 0 16px">Nếu không muốn chờ, bạn có thể <strong>hủy đơn miễn phí</strong> trên trang đơn hàng. Đơn thanh toán khi nhận hàng (COD) nên bạn chưa bị trừ tiền.</p>
-  <p style="margin:0 0 24px"><a href="${escapeHtml(input.orderUrl)}" style="color:#222">Xem đơn hàng</a></p>
-  <p style="margin:0;color:#777;font-size:13px">Xin lỗi vì sự chậm trễ này. Nếu cần hỗ trợ, bạn chỉ cần trả lời email này.</p>
-</div>
-</body></html>`;
-  return { subject, html };
+  const body = `${b.heading(`Đơn hàng ${input.orderNumber}`, 'Đang chờ shop bổ sung hàng')}
+${b.greeting(input.customerName)}
+${b.paragraph(`Một số sản phẩm trong đơn <strong>${order}</strong> hiện tạm hết hàng. Shop đang bổ sung và sẽ giao ngay khi có đủ hàng.`, true)}
+${b.items('Sản phẩm đang thiếu', input.lines.map((l) => ({ productName: l.productName, variant: l.variant, quantity: l.missing })), 'Thiếu')}
+${b.notice('Nếu không muốn chờ, bạn có thể <strong>hủy đơn miễn phí</strong> trên trang đơn hàng. Đơn thanh toán khi nhận hàng (COD) nên bạn chưa bị trừ tiền.', true)}
+${b.paragraph('Xin lỗi vì sự chậm trễ này.')}
+${b.button(input.orderUrl, 'Xem đơn hàng')}`;
+  return { subject, html: renderBrandedMail(brand, { preheader: 'Bạn có thể hủy đơn miễn phí nếu không muốn chờ.', bodyHtml: body }) };
 }

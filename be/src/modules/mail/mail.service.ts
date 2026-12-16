@@ -50,10 +50,10 @@ export class MailService {
   // (tạo tài khoản, đổi mật khẩu...) KHÔNG được phép fail chỉ vì SMTP server
   // tạm thời lag/down. Chỉ log lại để Admin biết mà kiểm tra thêm.
   //!=============================================
-  private async send(to: string, subject: string, html: string): Promise<void> {
+  private async send(to: string, subject: string, html: string, fromName: string = this.fromName): Promise<void> {
     try {
       await this.transporter.sendMail({
-        from: `"${this.fromName}" <${this.fromAddress}>`,
+        from: `"${fromName.replace(/"/g, '')}" <${this.fromAddress}>`,
         to,
         subject,
         html,
@@ -63,6 +63,14 @@ export class MailService {
       const message = err instanceof Error ? err.message : String(err);
       this.logger.error(`Gửi email thất bại tới ${to}: ${message}`);
     }
+  }
+
+  /**
+   * 16/12/2026 — email gửi khách website (AURELLE, Chợ Phiên…): cùng hộp thư gửi, tên người gửi = tên shop.
+   * Nội dung dựng sẵn ở storefront-customer-mail.ts. Lỗi chỉ log như các email khác.
+   */
+  async sendStorefrontEmail(params: { to: string; storeName: string; subject: string; html: string }): Promise<void> {
+    await this.send(params.to, params.subject, params.html, params.storeName);
   }
 
   async sendWelcomeTempPassword(params: {

@@ -34,7 +34,10 @@ import type {
   LazadaOrderItemRaw,
   LazadaOrderRaw,
 } from '../../src/modules/marketplace-integration/adapters/lazada-protocol.client';
-import { sendBackorderEmail, sendExpressCancelledEmail, sendShortShippedEmail } from './short-shipped-mailer';
+import {
+  sendBackorderEmail, sendDeliveredEmail, sendDeliveryFailedEmail, sendExpressCancelledEmail, sendReturnCompletedEmail,
+  sendSellerCancelledEmail, sendShortShippedEmail,
+} from './short-shipped-mailer';
 import { EXPRESS_QC_CANCEL_REASON, EXPRESS_TIMEOUT_CANCEL_REASON } from '../../src/modules/order-groups/utils/express-shortage';
 import { storeDb, type StoreDb } from '../../src/modules/storefront/store-collections';
 import { MOCK_STORE_CODE } from './mock-store';
@@ -270,6 +273,13 @@ export async function applyStatusUpdate(input: StatusUpdateInput): Promise<Statu
   if (result?.applied && input.status === 'canceled_by_seller') {
     const reason = input.reason === EXPRESS_QC_CANCEL_REASON ? 'qc' : input.reason === EXPRESS_TIMEOUT_CANCEL_REASON ? 'timeout' : null;
     if (reason) void sendExpressCancelledEmail(db(), input.publicOrderId, reason, []);
+    // 16/12/2026 — shop hủy vì lý do khác → email "Đơn đã được hủy" kèm lý do.
+    else void sendSellerCancelledEmail(db(), input.publicOrderId);
+  }
+  // 16/12/2026 — giao thành công / giao không thành công (mỗi lần) → email cho khách.
+  if (result?.applied && input.status === 'delivered') void sendDeliveredEmail(db(), input.publicOrderId, input.eventTime);
+  if (result?.applied && input.status === 'failed_delivery') {
+    void sendDeliveryFailedEmail(db(), input.publicOrderId, input.eventTime, input.reason ?? null);
   }
   return result;
 }
@@ -315,7 +325,7 @@ export async function applyExchangeShipment(
 /** Đối tác báo kết quả xử lý yêu cầu trả hàng. null = không có yêu cầu với `return_id` đó. */
 export async function applyReturnUpdate(input: ReturnUpdateInput): Promise<ReturnUpdateResult | null> {
   if (!mongoose.Types.ObjectId.isValid(input.returnId)) return null;
-  return applyPartnerReturnUpdate(
+  const result = await applyPartnerReturnUpdate(
     {
       returns: db().collection('storefront_return_requests') as unknown as MinimalCollection,
       events: db().collection('storefront_order_events') as unknown as MinimalCollection,
@@ -326,4 +336,7 @@ export async function applyReturnUpdate(input: ReturnUpdateInput): Promise<Retur
     },
     input,
   );
+  // 16/12/2026 — yêu cầu trả hàng hoàn tất (đã ghi số tiền hoàn) → email cho khách (chỉ mốc closed — Thuận chốt).
+  if (result?.applied && input.status === 'closed') void sendReturnCompletedEmail(db(), new mongoose.Types.ObjectId(input.returnId));
+  return result;
 }

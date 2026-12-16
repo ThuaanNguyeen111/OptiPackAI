@@ -132,6 +132,8 @@ describe('AURELLE — đang chờ bổ sung hàng (27/11/2026)', () => {
     const { subject, html } = buildBackorderEmail({ customerName: 'Lan', orderNumber: 'AUR-1', orderUrl: 'http://x', lines: [{ productName: 'Quần', variant: 'Trắng / L', missing: 1 }] });
     expect(subject).toBe('Đơn AUR-1 đang chờ shop bổ sung hàng');
     expect(html).toContain('hủy đơn miễn phí');
-    expect(html).toContain('thiếu 1');
+    // 16/12/2026 — khung shop mới: cột "Thiếu" thay cho chữ "thiếu N".
+    expect(html).toContain('Sản phẩm đang thiếu');
+    expect(html).toContain('Trắng / L');
   });
 });
