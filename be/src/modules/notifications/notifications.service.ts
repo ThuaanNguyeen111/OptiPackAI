@@ -9,6 +9,8 @@ import { NotificationType } from './enums/notification-type.enum';
 import { UserRole } from '../../common/enums/user-role.enum';
 import { User, UserDocument } from '../users/schemas/user.schema';
 import { MailService } from '../mail/mail.service';
+import type { NotificationEmailDetails } from '../mail/notification-email';
+import { EMAIL_DEDUPE_WINDOW_MS, shouldEmailImmediately } from './notification-email-policy';
 import { AppException } from '../../common/exceptions/app-exception';
 import { NOTIFICATION_ERROR_CODES } from './notifications.errors';
 import { formatKg } from '../../common/utils/measure-format.util';
@@ -25,6 +27,8 @@ interface CreateNotificationInput {
   message: string;
   relatedEntityType?: string;
   relatedEntityId?: string;
+  /** 16/12/2026 — nội dung có cấu trúc cho email (thông tin chính, bảng, việc cần làm). */
+  email?: NotificationEmailDetails;
 }
 
 /**
@@ -60,7 +64,7 @@ export interface NotificationView {
   created_at: Date | null;
 }
 
-type NotificationLean = Pick<
+export type NotificationLean = Pick<
   Notification,
   'recipient_user_id' | 'type' | 'severity' | 'title' | 'message' | 'related_entity_type' | 'related_entity_id' | 'is_read'
 > & { _id: Types.ObjectId; read_by?: Types.ObjectId[]; created_at?: Date };
@@ -142,7 +146,9 @@ export class NotificationsService {
     // dụng ở MailService.send(): lỗi SMTP không được chặn nghiệp vụ
     // chính. Xác định người nhận email: đích danh 1 user, hoặc TẤT CẢ
     // user thuộc role (broadcast).
-    void this.sendEmailAsync(notification, input);
+    // 16/12/2026 — Thuận chốt: chỉ mức Khẩn (và email tài khoản như tắt MFA) mới gửi email ngay; Cảnh báo /
+    // Thông tin chỉ hiện trong app + push, gom vào email tổng hợp 08:00 (NotificationDigestScheduler).
+    if (shouldEmailImmediately(input.type, input.severity)) void this.sendEmailAsync(notification, input);
     // 10/11/2026 — push tới điện thoại cho loại việc gấp / có hạn chót (push-policy.ts), không chờ.
     void this.sendPushAsync(notification, input);
 
@@ -191,12 +197,16 @@ export class NotificationsService {
       const recipients = input.recipientUserId
         ? await this.userModel
             .find({ _id: input.recipientUserId })
-            .select('email name')
+            .select('email name role')
             .lean()
         : await this.userModel
             .find({ role: input.recipientRole, is_active: true })
-            .select('email name')
+            .select('email name role')
             .lean();
+
+      // 16/12/2026 — chống gửi trùng: cùng loại + cùng đối tượng + cùng người nhận đã có email trong 24 giờ
+      // thì không gửi lại (thông báo trong app vẫn tạo như cũ).
+      if (input.type !== NotificationType.MFA_DISABLED && (await this.emailedRecently(notification, input))) return;
 
       for (const recipient of recipients) {
         if (input.type === NotificationType.MFA_DISABLED) {
@@ -207,8 +217,15 @@ export class NotificationsService {
         } else {
           await this.mailService.sendNotificationEmail({
             to: recipient.email,
+            type: input.type,
+            severity: input.severity,
             title: input.title,
             message: input.message,
+            relatedEntityType: input.relatedEntityType ?? null,
+            relatedEntityId: input.relatedEntityId ?? null,
+            details: input.email,
+            recipientRole: recipient.role,
+            occurredAt: notification.created_at ?? new Date(),
           });
         }
       }
@@ -244,6 +261,47 @@ export class NotificationsService {
         { recipient_role: { $in: [role, String(role)] } },
       ],
     };
+  }
+
+  /**
+   * 16/12/2026 — đã có email cùng loại, cùng đối tượng (thiếu đối tượng thì cùng tiêu đề), cùng người nhận
+   * (đích danh hoặc cùng role) trong EMAIL_DEDUPE_WINDOW_MS chưa.
+   */
+  private async emailedRecently(notification: NotificationDocument, input: CreateNotificationInput): Promise<boolean> {
+    const filter: Record<string, unknown> = {
+      _id: { $ne: notification._id },
+      type: input.type,
+      channels_sent: 'email',
+      created_at: { $gte: new Date(Date.now() - EMAIL_DEDUPE_WINDOW_MS) },
+    };
+    if (input.recipientUserId) filter.recipient_user_id = new Types.ObjectId(input.recipientUserId);
+    else filter.recipient_role = { $in: [input.recipientRole, String(input.recipientRole)] };
+    if (input.relatedEntityId) {
+      filter.related_entity_type = input.relatedEntityType ?? null;
+      filter.related_entity_id = notification.related_entity_id;
+    } else {
+      filter.title = input.title;
+    }
+    return (await this.notificationModel.exists(this.asFilter(filter))) !== null;
+  }
+
+  /**
+   * 16/12/2026 — dữ liệu cho email tổng hợp 08:00: thông báo mức Cảnh báo / Thông tin người dùng CHƯA ĐỌC
+   * trong 24 giờ qua (đích danh hoặc theo role), mới nhất trước.
+   */
+  async unreadDigestFor(userId: string, role: UserRole, since: Date): Promise<NotificationLean[]> {
+    return this.notificationModel
+      .find(
+        this.asFilter({
+          $and: [
+            this.readStateFilter(userId, role, false),
+            { severity: { $in: ['info', 'warning'] }, created_at: { $gte: since } },
+          ],
+        }),
+      )
+      .sort({ created_at: -1 })
+      .limit(500)
+      .lean<NotificationLean[]>();
   }
 
   /** Filter có `role` dạng chuỗi (dữ liệu cũ) — kiểu strict của Mongoose không diễn tả được. */

@@ -247,3 +247,59 @@ describe('NotificationsService — notify() gửi push', () => {
     expect(notificationModel.updateOne).not.toHaveBeenCalledWith({ _id: notificationId }, { $addToSet: { channels_sent: 'push' } });
   });
 });
+
+//!=============================================
+// 16/12/2026 — chính sách email: chỉ Khẩn gửi ngay, chống trùng 24 giờ, tổng hợp 08:00.
+//!=============================================
+describe('NotificationsService — chính sách email (16/12/2026)', () => {
+  const flush = (): Promise<void> => new Promise((r) => setImmediate(r));
+  let notificationModel: { create: jest.Mock; exists: jest.Mock; updateOne: jest.Mock; find: jest.Mock };
+  let userModel: { find: jest.Mock };
+  let mailService: { sendNotificationEmail: jest.Mock; sendMfaDisabled: jest.Mock };
+  let service: NotificationsService;
+  const staff = { _id: new Types.ObjectId(), email: 's@x.vn', name: 'S', role: UserRole.WAREHOUSE_STAFF };
+
+  beforeEach(() => {
+    notificationModel = {
+      create: jest.fn().mockResolvedValue({ _id: new Types.ObjectId(), related_entity_id: null, created_at: new Date() }),
+      exists: jest.fn().mockResolvedValue(null),
+      updateOne: jest.fn().mockResolvedValue({}),
+      find: jest.fn(),
+    };
+    userModel = { find: jest.fn().mockReturnValue({ select: jest.fn().mockReturnValue({ lean: jest.fn().mockResolvedValue([staff]) }) }) };
+    mailService = { sendNotificationEmail: jest.fn().mockResolvedValue(undefined), sendMfaDisabled: jest.fn().mockResolvedValue(undefined) };
+    service = new NotificationsService(notificationModel as never, userModel as never, mailService as never);
+  });
+
+  it('mức Cảnh báo / Thông tin không gửi email ngay', async () => {
+    await service.notify({ recipientRole: UserRole.WAREHOUSE_STAFF, type: 'restock_needed' as never, severity: 'warning', title: 't', message: 'm' });
+    await flush();
+    expect(mailService.sendNotificationEmail).not.toHaveBeenCalled();
+  });
+
+  it('mức Khẩn gửi email ngay, kèm loại, mức độ, vai trò người nhận và phần email có cấu trúc', async () => {
+    await service.notify({
+      recipientRole: UserRole.WAREHOUSE_STAFF, type: 'sla_breach' as never, severity: 'critical', title: 'Trễ hạn', message: 'm',
+      email: { action: 'Lấy hàng ngay.' },
+    });
+    await flush();
+    expect(mailService.sendNotificationEmail).toHaveBeenCalledWith(expect.objectContaining({
+      to: 's@x.vn', type: 'sla_breach', severity: 'critical', recipientRole: UserRole.WAREHOUSE_STAFF, details: { action: 'Lấy hàng ngay.' },
+    }));
+  });
+
+  it('đã có email cùng loại cùng đối tượng trong 24 giờ thì không gửi lại', async () => {
+    notificationModel.exists.mockResolvedValue({ _id: new Types.ObjectId() });
+    await service.notify({ recipientRole: UserRole.WAREHOUSE_STAFF, type: 'sla_breach' as never, severity: 'critical', title: 'Trễ hạn', message: 'm' });
+    await flush();
+    expect(mailService.sendNotificationEmail).not.toHaveBeenCalled();
+    const [filter] = notificationModel.exists.mock.calls[0] as [Record<string, unknown>];
+    expect(filter).toEqual(expect.objectContaining({ type: 'sla_breach', channels_sent: 'email', title: 'Trễ hạn' }));
+  });
+
+  it('Admin tắt MFA vẫn gửi email dù không phải mức Khẩn', async () => {
+    await service.notify({ recipientUserId: staff._id.toString(), type: 'mfa_disabled' as never, severity: 'info', title: 't', message: 'm' });
+    await flush();
+    expect(mailService.sendMfaDisabled).toHaveBeenCalled();
+  });
+});

@@ -294,6 +294,7 @@ export class UsersService {
       to: user.email,
       name: user.name,
       temporaryPassword,
+      reason: 'reset',
     });
     await this.logUserActivity('user.password_reset', `Reset mật khẩu tài khoản ${user.email}`, actorId, user);
 
