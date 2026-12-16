@@ -1,3 +1,6 @@
+import type { NotificationEmailDetails } from '../mail/notification-email';
+import { formatVnDateTime } from '../mail/notification-email';
+import { SHIPMENT_STATUS_LABELS } from '../history/history.labels';
 import { MarketplacePlatform } from '../marketplace-integration/enums/platform.enum';
 import { HttpStatus, Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -533,7 +536,14 @@ export class ShipmentsService {
     }
     const updated = await this.applyTransition(shipment, expectedVersion, steps, { last_failure_reason: reason, next_attempt_not_before: nextAttempt });
     await this.notifySafe(autoReturn
-      ? { type: NotificationType.DELIVERY_RETURNING, severity: 'critical', title: `Vận đơn ${updated.shipment_code} đang hoàn về kho`, message: steps[steps.length - 1]?.note ?? 'Hoàn về kho' }
+      ? {
+          type: NotificationType.DELIVERY_RETURNING, severity: 'critical', title: `Vận đơn ${updated.shipment_code} đang hoàn về kho`, message: steps[steps.length - 1]?.note ?? 'Hoàn về kho',
+          email: {
+            intro: `Vận đơn ${updated.shipment_code} giao không thành công và đang được hoàn về kho.`,
+            facts: shipmentFacts(updated, [['Ghi chú', steps[steps.length - 1]?.note ?? 'Hoàn về kho']]),
+            action: 'Kho quét "Nhận hàng hoàn" khi kiện về tới để tạo phiếu hoàn và kiểm hàng.',
+          },
+        }
       : { type: NotificationType.DELIVERY_FAILED, severity: 'warning', title: `Giao thất bại lần ${String(updated.attempt_count)} — ${updated.shipment_code}`, message: `Lý do: ${reason}${note ? ` — ${note}` : ''}. Giao lại được từ ${nextAttempt?.toISOString() ?? ''}.` },
       updated);
     return updated;
@@ -576,6 +586,16 @@ export class ShipmentsService {
         type: NotificationType.DELIVERY_OVERDUE, severity: 'critical',
         title: `Vận đơn ${s.shipment_code} đã quá hạn giao`,
         message: `Hạn giao ${s.due_at?.toISOString() ?? ''}, hiện đang "${s.status}" (lần giao ${String(s.attempt_count)}).`,
+        email: {
+          intro: `Vận đơn ${s.shipment_code} đã quá hạn giao nhưng chưa giao thành công.`,
+          facts: shipmentFacts(s, [
+            ['Hạn giao', s.due_at ? formatVnDateTime(s.due_at) : 'Không xác định'],
+            ['Trạng thái hiện tại', SHIPMENT_STATUS_LABELS[s.status] ?? s.status],
+            ['Số lần giao', String(s.attempt_count)],
+          ]),
+          action: 'Kiểm tra tình trạng vận đơn với đơn vị vận chuyển.',
+          actionTone: 'danger',
+        },
       }, s, [UserRole.STORE_OWNER, UserRole.SHIPPING_COORDINATOR]);
     }
     return flagged;
@@ -583,7 +603,7 @@ export class ShipmentsService {
 
   /** Gửi thông báo — lỗi thông báo KHÔNG được làm hỏng thao tác chính. */
   private async notifySafe(
-    n: { type: NotificationType; severity: 'info' | 'warning' | 'critical'; title: string; message: string },
+    n: { type: NotificationType; severity: 'info' | 'warning' | 'critical'; title: string; message: string; email?: NotificationEmailDetails },
     shipment: ShipmentDocument,
     roles: UserRole[] = [UserRole.STORE_OWNER],
   ): Promise<void> {
@@ -1724,6 +1744,12 @@ export class ShipmentsService {
           type: NotificationType.CARRIER_INCIDENT, severity: 'critical',
           title: `Sự cố vận đơn ${shipment.shipment_code}: ${label}`,
           message: `Hãng báo "${status}" cho kiện ${orderCode}. Cần liên hệ hãng xử lý.`,
+          email: {
+            intro: `Đơn vị vận chuyển báo sự cố cho một kiện của vận đơn ${shipment.shipment_code}.`,
+            facts: shipmentFacts(shipment, [['Mã kiện tại hãng', orderCode], ['Sự cố', `${label}${reasonText ? ` — ${reasonText}` : ''}`]]),
+            action: 'Liên hệ đơn vị vận chuyển để xử lý sự cố.',
+            actionTone: 'danger',
+          },
         }, shipment);
         return { result: `incident:${status}`, shipmentId: shipment._id };
       }
@@ -1794,6 +1820,11 @@ export class ShipmentsService {
           type: NotificationType.DELIVERY_RETURNING, severity: 'critical',
           title: `Vận đơn ${updated.shipment_code} đang hoàn về kho`,
           message: `Hãng báo "${label}". Kho quét "Nhận hàng hoàn" khi kiện về tới để tạo phiếu hoàn và kiểm hàng.`,
+          email: {
+            intro: `Đơn vị vận chuyển báo vận đơn ${updated.shipment_code} đang hoàn về kho.`,
+            facts: shipmentFacts(updated, [['Trạng thái hãng báo', label]]),
+            action: 'Kho quét "Nhận hàng hoàn" khi kiện về tới để tạo phiếu hoàn và kiểm hàng.',
+          },
         }, updated, [UserRole.STORE_OWNER, UserRole.WAREHOUSE_STAFF]);
       }
       return { result: `applied:${from}->${target}`, shipmentId: updated._id };
@@ -1849,3 +1880,7 @@ export class ShipmentsService {
   }
 }
 
+/** 16/12/2026 — thông tin vận đơn chung cho email thông báo. */
+function shipmentFacts(sh: { shipment_code: string; carrier_name?: string | null }, extra: [string, string][]): [string, string][] {
+  return [['Vận đơn', sh.shipment_code], ...(sh.carrier_name ? ([['Đơn vị vận chuyển', sh.carrier_name]] as [string, string][]) : []), ...extra];
+}

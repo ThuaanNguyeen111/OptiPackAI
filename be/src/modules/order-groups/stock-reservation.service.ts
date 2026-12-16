@@ -118,6 +118,14 @@ export class StockReservationService {
           title: 'Nhóm đơn thiếu hàng ngay khi tạo',
           message: shortages.map((x) => `${x.sku}: cần ${String(x.needed)}, giữ được ${String(x.reserved)}`).join('; '),
           relatedEntityType: 'order_group', relatedEntityId: group._id.toString(),
+          email: {
+            intro: 'Kho không đủ hàng để giữ cho nhóm đơn vừa tạo. Các mã dưới đây đang thiếu.',
+            table: {
+              columns: [{ label: 'Mã SKU' }, { label: 'Cần', align: 'right', nowrap: true }, { label: 'Giữ được', align: 'right', nowrap: true }, { label: 'Thiếu', align: 'right', nowrap: true }],
+              rows: shortages.map((x) => [{ text: x.sku, mono: true }, String(x.needed), String(x.reserved), { text: String(x.shortage), tone: 'danger' as const }]),
+            },
+            action: 'Nhập thêm hàng hoặc xử lý nhóm đơn đang thiếu hàng.',
+          },
         });
       } catch (error) {
         this.logger.warn('Gửi thông báo thiếu hàng thất bại.', error);

@@ -148,6 +148,12 @@ export class PackingJobService {
         message: `Kế hoạch bị từ chối (${plan.rejection_reason ?? 'không rõ lý do'}) chưa được xử lý. Hãy tính lại, đóng gói thủ công hoặc trả về lấy hàng.`,
         relatedEntityType: 'order_group',
         relatedEntityId: groupId,
+        email: {
+          intro: 'Kế hoạch đóng gói của nhóm đơn này đã bị từ chối và đã quá hạn xử lý.',
+          facts: [['Lý do từ chối', plan.rejection_reason ?? 'Không rõ lý do']] as [string, string][],
+          action: 'Tính lại kế hoạch, đóng gói thủ công hoặc trả nhóm về bước lấy hàng.',
+          actionTone: 'danger' as const,
+        },
       };
       const recipients: Parameters<NotificationsService['notify']>[0][] = [
         { ...common, recipientRole: UserRole.ADMIN },

@@ -405,6 +405,13 @@ export class OrdersService {
           ? 'trên Lazada Seller Center'
           : `trên ${PLATFORM_LABELS[platform]}`;
       const message = `Khách hàng yêu cầu hủy đơn #${mapped.platform_order_number ?? mapped.platform_order_id}. Vui lòng phản hồi ${sellerCenterHint} trước ${deadlineText} — nếu không, đơn sẽ TỰ ĐỘNG bị hủy.`;
+      const orderNo = `#${mapped.platform_order_number ?? mapped.platform_order_id}`;
+      const email = {
+        intro: `Khách hàng yêu cầu hủy đơn ${orderNo}. Nếu không phản hồi trước hạn, đơn sẽ tự động bị hủy.`,
+        facts: [['Mã đơn', orderNo], ['Sàn', PLATFORM_LABELS[platform]], ['Hạn phản hồi', deadlineText]] as [string, string][],
+        action: `Phản hồi yêu cầu hủy ${sellerCenterHint} trước ${deadlineText}.`,
+        actionTone: 'danger' as const,
+      };
 
       await this.notificationsService.notify({
         recipientRole: UserRole.STORE_OWNER,
@@ -414,6 +421,7 @@ export class OrdersService {
         message,
         relatedEntityType: 'order',
         relatedEntityId: String(orderDoc._id),
+        email,
       });
       await this.notificationsService.notify({
         recipientRole: UserRole.ADMIN,
@@ -423,6 +431,7 @@ export class OrdersService {
         message,
         relatedEntityType: 'order',
         relatedEntityId: String(orderDoc._id),
+        email,
       });
     }
 
