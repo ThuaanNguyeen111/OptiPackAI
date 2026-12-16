@@ -803,6 +803,18 @@ export class OrderGroupPickingService {
         message,
         relatedEntityType: 'order_group',
         relatedEntityId: groupId,
+        email: {
+          intro: `Nhân viên kho ghi nhận sản phẩm không đủ số lượng khi soạn hàng. Nhóm đơn đang tạm dừng, chờ xác nhận trước khi xử lý tiếp.`,
+          facts: [
+            ['Nhóm đơn', groupCodeLabel(group.group_code)],
+            ['Mã SKU', sku],
+            ['Số lượng thiếu', String(missingQuantity)],
+            ['Người báo', reporterName],
+            ...(note ? ([['Ghi chú', note]] as [string, string][]) : []),
+          ],
+          action: 'Kiểm tra tồn kho và phê duyệt phương án xử lý trong thời gian sớm nhất.',
+          actionTone: 'danger',
+        },
       });
     }
 

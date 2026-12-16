@@ -4,6 +4,11 @@ import type { Types } from 'mongoose';
 import type { StoreDb } from '../../src/modules/storefront/store-collections';
 import { buildBackorderEmail, buildShortShippedEmail } from '../../src/modules/storefront/aurelle-short-shipped-mail';
 import { buildExpressAskEmail, buildExpressCancelledEmail } from '../../src/modules/storefront/express-shortage-mail';
+import {
+  buildDeliveredEmail, buildDeliveryFailedEmail, buildOrderCancelledEmail, buildReturnCompletedEmail, type ReturnType,
+} from '../../src/modules/storefront/storefront-customer-mail';
+import type { MailItemLine } from '../../src/modules/storefront/storefront-mail-blocks';
+import { STOREFRONT_RETURN_WINDOW_DAYS } from '../../src/modules/storefront/storefront-returns.constants';
 import { MOCK_STORE_CODE, MOCK_STORE_NAME, MOCK_STORE_URL } from './mock-store';
 
 /**
@@ -119,6 +124,7 @@ export async function sendShortShippedEmail(conn: StoreDb, publicOrderId: number
       orderUrl: ctx.orderUrl,
       confirmDeadline: confirmation?.status === 'pending' ? (confirmation.deadline_at ?? null) : null,
       storeName: MOCK_STORE_NAME,
+      storeCode: MOCK_STORE_CODE,
     }));
   } catch (error: unknown) {
     console.error(`[${MOCK_STORE_NAME}] Gửi email giao thiếu đơn ${String(publicOrderId)} thất bại: ${error instanceof Error ? error.message : String(error)}`);
@@ -177,8 +183,115 @@ export async function sendBackorderEmail(conn: StoreDb, publicOrderId: number): 
       lines,
       orderUrl: ctx.orderUrl,
       storeName: MOCK_STORE_NAME,
+      storeCode: MOCK_STORE_CODE,
     }));
   } catch (error: unknown) {
     console.error(`[${MOCK_STORE_NAME}] Gửi email chờ bổ sung hàng đơn ${String(publicOrderId)} thất bại: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+// ------------------------------------------------------------------ 16/12/2026 — email khách theo mốc OptiPack báo về
+
+function itemLines(items: Record<string, unknown>[]): MailItemLine[] {
+  return items.map((i) => ({
+    productName: text(i.product_name_snapshot, text(i.sku_snapshot, '')),
+    variant: text(i.variant_snapshot, ''),
+    quantity: Number(i.quantity ?? 0),
+    amount: Number(i.line_total ?? 0),
+  }));
+}
+
+function base(ctx: OrderMailContext, publicOrderId: number) {
+  return {
+    storeCode: MOCK_STORE_CODE,
+    storeName: MOCK_STORE_NAME,
+    customerName: ctx.customerName,
+    orderNumber: text(ctx.order.order_number, String(publicOrderId)),
+    url: ctx.orderUrl,
+  };
+}
+
+function logFail(kind: string, id: string | number, error: unknown): void {
+  console.error(`[${MOCK_STORE_NAME}] Gửi email ${kind} (${String(id)}) thất bại: ${error instanceof Error ? error.message : String(error)}`);
+}
+
+/** #3 — OptiPack báo `delivered` (lần đầu được ghi). */
+export async function sendDeliveredEmail(conn: StoreDb, publicOrderId: number, deliveredAt: Date): Promise<void> {
+  try {
+    const ctx = await loadContext(conn, publicOrderId);
+    if (!ctx) return;
+    await send(ctx, buildDeliveredEmail({
+      ...base(ctx, publicOrderId),
+      deliveredAt,
+      items: itemLines(ctx.items),
+      total: Number(ctx.order.total_amount ?? 0),
+      returnWindowDays: STOREFRONT_RETURN_WINDOW_DAYS,
+    }));
+  } catch (error: unknown) {
+    logFail('giao hàng thành công', publicOrderId, error);
+  }
+}
+
+/** #4 — OptiPack báo `failed_delivery` (mỗi lần giao thất bại — Thuận chốt 16/12/2026). */
+export async function sendDeliveryFailedEmail(conn: StoreDb, publicOrderId: number, failedAt: Date, reason: string | null): Promise<void> {
+  try {
+    const ctx = await loadContext(conn, publicOrderId);
+    if (!ctx) return;
+    const shipment = await conn.collection('storefront_shipments').findOne({ order_id: ctx.order._id });
+    const carrier = text(shipment?.carrier, '');
+    const address = ctx.order.shipping_address_snapshot as { phone?: unknown } | null | undefined;
+    await send(ctx, buildDeliveryFailedEmail({
+      ...base(ctx, publicOrderId),
+      failedAt,
+      reason,
+      carrier: carrier && carrier !== 'OptiPack' ? carrier : null,
+      trackingCode: text(shipment?.tracking_number, '') || null,
+      phone: text(address?.phone, '') || null,
+    }));
+  } catch (error: unknown) {
+    logFail('giao hàng không thành công', publicOrderId, error);
+  }
+}
+
+/** #5 — shop hủy (OptiPack báo `canceled_by_seller`, trừ 2 lý do hỏa tốc đã có mẫu riêng). */
+export async function sendSellerCancelledEmail(conn: StoreDb, publicOrderId: number): Promise<void> {
+  try {
+    const ctx = await loadContext(conn, publicOrderId);
+    if (!ctx) return;
+    await send(ctx, buildOrderCancelledEmail({
+      ...base(ctx, publicOrderId),
+      source: 'seller',
+      reason: text(ctx.order.cancel_reason, '') || null,
+      items: itemLines(ctx.items),
+      total: Number(ctx.order.total_amount ?? 0),
+    }));
+  } catch (error: unknown) {
+    logFail('shop hủy đơn', publicOrderId, error);
+  }
+}
+
+/** #8 — yêu cầu trả hàng `closed` (đã ghi số tiền hoàn; đổi hàng = 0). */
+export async function sendReturnCompletedEmail(conn: StoreDb, returnId: Types.ObjectId): Promise<void> {
+  try {
+    const request = await conn.collection('storefront_return_requests').findOne({ _id: returnId });
+    if (typeof request?.public_order_id !== 'number') return;
+    const ctx = await loadContext(conn, request.public_order_id);
+    if (!ctx) return;
+    const wanted = (request.items as { sku: string; quantity: number }[] | undefined) ?? [];
+    const items = wanted.map((w) => {
+      const line = ctx.items.find((i) => text(i.sku_snapshot, '').trim().toUpperCase() === w.sku.trim().toUpperCase());
+      return { productName: text(line?.product_name_snapshot, w.sku), variant: text(line?.variant_snapshot, ''), quantity: w.quantity };
+    });
+    await send(ctx, buildReturnCompletedEmail({
+      ...base(ctx, request.public_order_id),
+      url: `${MOCK_STORE_URL}/account/returns/${String(returnId)}`,
+      type: request.type as ReturnType,
+      refundAmount: Number(request.refund_amount ?? 0),
+      refundedAt: request.refunded_at instanceof Date ? request.refunded_at : null,
+      items,
+      decisionNote: text(request.decision_note, '') || null,
+    }));
+  } catch (error: unknown) {
+    logFail('hoàn tất trả hàng', String(returnId), error);
   }
 }

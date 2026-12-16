@@ -24,6 +24,16 @@ export class RegisterCustomerDto {
   phone?: string;
 }
 export class LoginCustomerDto { @IsEmail() email!: string; @IsString() password!: string; }
+// 16/12/2026 — quên / đặt lại / đổi mật khẩu khách. Mật khẩu mới cùng luật lúc đăng ký (tối thiểu 8 ký tự — Thuận chốt).
+export class CustomerForgotPasswordDto { @IsEmail({}, { message: 'Email không hợp lệ' }) email!: string; }
+export class CustomerResetPasswordDto {
+  @IsString() @IsNotEmpty({ message: 'Liên kết đặt lại mật khẩu không hợp lệ' }) token!: string;
+  @IsString() @MinLength(8, { message: 'Mật khẩu mới phải từ 8 ký tự trở lên' }) @MaxLength(128) new_password!: string;
+}
+export class CustomerChangePasswordDto {
+  @IsString() @IsNotEmpty({ message: 'Vui lòng nhập mật khẩu hiện tại' }) current_password!: string;
+  @IsString() @MinLength(8, { message: 'Mật khẩu mới phải từ 8 ký tự trở lên' }) @MaxLength(128) new_password!: string;
+}
 export class AddCartItemDto { @IsString() @IsNotEmpty() variant_id!: string; @IsInt() @Min(1) quantity!: number; }
 export class SyncCartDto { @ValidateNested({ each: true }) @Type(() => AddCartItemDto) items!: AddCartItemDto[]; }
 export class CheckoutItemDto { @IsString() @IsNotEmpty() variant_id!: string; @IsInt() @Min(1) quantity!: number; }

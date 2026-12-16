@@ -358,6 +358,12 @@ export class TikiOrderSyncService {
         message: `${reason}, OptiPack chưa tự xác nhận được. Hạn xác nhận trên Tiki: ${deadline}. Bổ sung hàng để hệ thống tự xác nhận, hoặc xử lý trên Tiki Seller Center — quá hạn Tiki có thể hủy đơn và trừ điểm shop.`,
         relatedEntityType: 'order',
         relatedEntityId: String(order._id),
+        email: {
+          intro: `${reason}, OptiPack chưa tự xác nhận đủ hàng cho đơn này. Quá hạn, Tiki có thể hủy đơn và trừ điểm shop.`,
+          facts: [['Mã đơn', `#${order.platform_order_id}`], ['Sàn', 'Tiki'], ['Hạn xác nhận', deadline]],
+          action: 'Bổ sung hàng để hệ thống tự xác nhận, hoặc xử lý trên Tiki Seller Center.',
+          actionTone: 'danger',
+        },
       })
       .catch((e: unknown) => {
         this.logger.warn('Gửi thông báo hạn xác nhận Tiki thất bại', e);

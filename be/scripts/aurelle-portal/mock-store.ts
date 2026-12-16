@@ -1,4 +1,5 @@
 import { DEFAULT_SELLER_IDS } from '../../src/modules/storefront/aurelle-open-api.mapper';
+import { storefrontIdentity } from '../../src/modules/storefront/storefront-identity';
 
 /**
  * 03/12/2026 (AOFP-393) — một mã nguồn mock Open API cho mọi website tự xây; mỗi tiến trình
@@ -28,27 +29,11 @@ export const MOCK_DEFAULT_APP_KEY = process.env.AURELLE_MOCK_APP_KEY ?? '500123'
 export const MOCK_APPS_DIR = isAurelle ? '.aurelle-local' : `.${MOCK_STORE_CODE}-local`;
 
 /**
- * 11/12/2026 — tên + địa chỉ website của shop mock này, dùng cho email gửi khách (giao thiếu, chờ bổ sung).
- * Trước đây mọi mock đọc chung STOREFRONT_NAME / STOREFRONT_URL nên khách Chợ Phiên nhận email ghi
- * AURELLE và link sang web AURELLE. Nay: <MÃ>_STOREFRONT_NAME / <MÃ>_STOREFRONT_URL (VD CHOPHIEN_…),
- * AURELLE vẫn đọc STOREFRONT_NAME / STOREFRONT_URL như cũ.
+ * 11/12/2026 — tên + địa chỉ website của shop mock này, dùng cho email gửi khách.
+ * 🔄 16/12/2026 — luật đọc biến môi trường chuyển sang storefront-identity.ts (BE gửi email đặt hàng/hủy/trả
+ * hàng dùng chung luật này): <MÃ>_STOREFRONT_NAME / <MÃ>_STOREFRONT_URL, AURELLE đọc STOREFRONT_NAME / STOREFRONT_URL.
  */
-const DEFAULT_STORE_NAMES: Record<string, string> = { aurelle: 'AURELLE', chophien: 'Chợ Phiên' };
-const blank = (value: string | undefined): string | undefined => (value?.trim() ? value.trim() : undefined);
-/**
- * Biến chung STOREFRONT_NAME / STOREFRONT_URL: pod riêng trên k8s (chophien.yaml đặt "Chợ Phiên") thì dùng được;
- * chạy máy cá nhân chung 1 file .env (STOREFRONT_NAME=AURELLE) thì bỏ qua cho shop khác AURELLE, tránh lẫn tên + link.
- */
-const genericName = blank(process.env.STOREFRONT_NAME);
-const useGeneric = isAurelle || (genericName !== undefined && genericName.toLowerCase() !== 'aurelle');
+const identity = storefrontIdentity(MOCK_STORE_CODE);
 /** Tên shop: hiện trên console tĩnh và email gửi khách. */
-export const MOCK_STORE_NAME =
-  env('STOREFRONT_NAME') ??
-  (useGeneric ? genericName : undefined) ??
-  DEFAULT_STORE_NAMES[MOCK_STORE_CODE] ??
-  MOCK_STORE_CODE.toUpperCase();
-export const MOCK_STORE_URL = (
-  env('STOREFRONT_URL') ??
-  (useGeneric ? blank(process.env.STOREFRONT_URL) : undefined) ??
-  `http://localhost:${isAurelle ? '3001' : '3002'}`
-).replace(/\/+$/, '');
+export const MOCK_STORE_NAME = identity.name;
+export const MOCK_STORE_URL = identity.url;

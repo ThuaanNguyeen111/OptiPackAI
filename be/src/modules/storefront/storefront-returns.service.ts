@@ -21,9 +21,11 @@ import {
 import { CreateStorefrontReturnDto } from './dto/storefront.dto';
 import { AurelleWebhookPublisher } from './aurelle-webhook.publisher';
 import { EXCHANGE_SHIPMENT_LABELS, STOREFRONT_RETURN_LABELS, STOREFRONT_RETURN_REASON_LABELS } from './aurelle-return-api';
+import { STOREFRONT_RETURN_WINDOW_DAYS } from './storefront-returns.constants';
+import { StorefrontCustomerMailer } from './storefront-customer-mailer';
 
 /** Cùng hạn với phía kho (RETURN_WINDOW_DAYS = 15 ngày kể từ khi nhận hàng). */
-export const STOREFRONT_RETURN_WINDOW_DAYS = 15;
+export { STOREFRONT_RETURN_WINDOW_DAYS };
 const DAY_MS = 86_400_000;
 
 /** Tra nhãn theo chuỗi bất kỳ (dữ liệu cũ có thể có giá trị lạ) — không có thì trả lại chính giá trị đó. */
@@ -49,6 +51,8 @@ export class StorefrontReturnsService {
     // 21/10/2026 — đổi hàng: kiểm biến thể đổi sang + tồn còn bán. @Optional: test cũ không có.
     @Optional() @InjectModel(StorefrontProductVariant.name) private readonly variantModel?: Model<StorefrontProductVariantDocument>,
     @Optional() @InjectModel(StorefrontInventoryStock.name) private readonly stockModel?: Model<StorefrontInventoryStockDocument>,
+    // 16/12/2026 — email "Đã nhận yêu cầu trả hàng". Optional: spec cũ dựng service bằng new.
+    @Optional() private readonly customerMailer?: StorefrontCustomerMailer,
   ) {}
 
   async create(customerId: string, orderId: string, dto: CreateStorefrontReturnDto) {
@@ -107,6 +111,7 @@ export class StorefrontReturnsService {
     if (order.public_order_id !== null) {
       this.webhookPublisher.notifyReturnRequested(order.public_order_id, created._id.toString());
     }
+    this.customerMailer?.returnRequested(order, created);
     return this.toResponse(created, order.order_number);
   }
 

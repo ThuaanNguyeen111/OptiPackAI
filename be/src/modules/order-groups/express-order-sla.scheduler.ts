@@ -6,6 +6,7 @@ import { OrderGroup, OrderGroupDocument } from './schemas/order-group.schema';
 import { GroupFulfillmentStatus } from './enums/group-fulfillment-status.enum';
 import { PackingPlan, PackingPlanDocument } from '../packing/schemas/packing-plan.schema';
 import { NotificationsService } from '../notifications/notifications.service';
+import type { NotificationEmailDetails } from '../mail/notification-email';
 import { NotificationType } from '../notifications/enums/notification-type.enum';
 import { UserRole } from '../../common/enums/user-role.enum';
 import { groupCodeLabel } from './utils/group-code.util';
@@ -114,7 +115,7 @@ export class ExpressOrderSlaScheduler {
 
   private async notify(
     recipients: { users?: string[]; roles?: UserRole[] },
-    n: { type: NotificationType; severity: 'warning' | 'critical'; title: string; message: string },
+    n: { type: NotificationType; severity: 'warning' | 'critical'; title: string; message: string; email?: NotificationEmailDetails },
     groupId: Types.ObjectId,
   ): Promise<void> {
     const base = { ...n, relatedEntityType: 'order_group', relatedEntityId: String(groupId) };
@@ -146,6 +147,11 @@ export class ExpressOrderSlaScheduler {
           severity: 'warning',
           title: `Sắp hết hạn đóng gói đơn hỏa tốc ${code(g)}`,
           message: `Nhóm ${code(g)} phải đóng gói xong trước ${timeVn(g.packaging_deadline)}. Ưu tiên lấy hàng và đóng gói ngay.`,
+          email: {
+            intro: `Nhóm đơn hỏa tốc ${code(g)} sắp hết hạn đóng gói.`,
+            facts: [['Nhóm đơn', code(g)], ['Hạn đóng gói', timeVn(g.packaging_deadline)]],
+            action: 'Ưu tiên lấy hàng và đóng gói nhóm này ngay.',
+          },
         },
         g._id,
       );
@@ -172,6 +178,16 @@ export class ExpressOrderSlaScheduler {
           message: g.delivery_deadline
             ? `Nhóm ${code(g)} chưa đóng gói xong (hạn ${timeVn(g.packaging_deadline)}); khách được hẹn giao trước ${timeVn(g.delivery_deadline)}.`
             : `Nhóm ${code(g)} thuộc diện hỏa tốc đã quá hạn đóng gói (${timeVn(g.packaging_deadline)}).`,
+          email: {
+            intro: `Nhóm đơn hỏa tốc ${code(g)} đã quá hạn đóng gói nhưng chưa đóng gói xong.`,
+            facts: [
+              ['Nhóm đơn', code(g)],
+              ['Hạn đóng gói', timeVn(g.packaging_deadline)],
+              ...(g.delivery_deadline ? ([['Hẹn giao khách trước', timeVn(g.delivery_deadline)]] as [string, string][]) : []),
+            ],
+            action: 'Ưu tiên hoàn tất đóng gói nhóm này ngay.',
+            actionTone: 'danger',
+          },
         },
         g._id,
       );
@@ -197,6 +213,11 @@ export class ExpressOrderSlaScheduler {
           severity: 'warning',
           title: `Sắp tới giờ hẹn giao đơn hỏa tốc ${code(g)}`,
           message: `Khách được hẹn nhận hàng trước ${timeVn(g.delivery_deadline)}. Kiểm tra vận đơn Ahamove (đã có tài xế, đang giao chưa).`,
+          email: {
+            intro: `Đơn hỏa tốc ${code(g)} sắp tới giờ hẹn giao cho khách.`,
+            facts: [['Nhóm đơn', code(g)], ['Hẹn giao khách trước', timeVn(g.delivery_deadline)]],
+            action: 'Kiểm tra vận đơn Ahamove: đã có tài xế chưa, đơn đang giao chưa.',
+          },
         },
         g._id,
       );
@@ -221,6 +242,12 @@ export class ExpressOrderSlaScheduler {
           severity: 'critical',
           title: `TRỄ HẸN giao đơn hỏa tốc ${code(g)}`,
           message: `Đã quá giờ hẹn giao ${timeVn(g.delivery_deadline)} mà đơn chưa tới tay khách. Website đang hiện "Giao chậm hơn dự kiến" cho khách.`,
+          email: {
+            intro: `Đơn hỏa tốc ${code(g)} đã quá giờ hẹn giao mà chưa tới tay khách. Website đang hiện "Giao chậm hơn dự kiến" cho khách.`,
+            facts: [['Nhóm đơn', code(g)], ['Hẹn giao khách trước', timeVn(g.delivery_deadline)]],
+            action: 'Kiểm tra tình trạng vận đơn của nhóm này trên trang Vận chuyển.',
+            actionTone: 'danger',
+          },
         },
         g._id,
       );

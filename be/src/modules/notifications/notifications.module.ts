@@ -7,6 +7,7 @@ import { NotificationsController } from './notifications.controller';
 import { MailModule } from '../mail/mail.module';
 import { DeviceToken, DeviceTokenSchema } from './schemas/device-token.schema';
 import { PushService } from './push/push.service';
+import { NotificationDigestScheduler } from './notification-digest.scheduler';
 
 @Module({
   imports: [
@@ -18,7 +19,7 @@ import { PushService } from './push/push.service';
     MailModule,
   ],
   controllers: [NotificationsController],
-  providers: [NotificationsService, PushService],
+  providers: [NotificationsService, PushService, NotificationDigestScheduler],
   exports: [NotificationsService],
 })
 export class NotificationsModule {}

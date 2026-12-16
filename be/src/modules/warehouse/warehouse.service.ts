@@ -3986,6 +3986,16 @@ export class WarehouseService {
           message: `${line.master_sku ?? line.seller_sku}: ${list}. Nhập thêm, lấy từ ô khác hoặc báo khách trước khi đi lấy hàng.`,
           relatedEntityType: 'order_group',
           relatedEntityId: changed[0]?.groupId,
+          email: {
+            intro: `Phiếu nhập ${receipt.receipt_code} vừa bị hủy nên tồn của mã ${line.master_sku ?? line.seller_sku} giảm, các nhóm đơn dưới đây không còn đủ hàng.`,
+            facts: [['Phiếu nhập', receipt.receipt_code], ['Mã SKU', line.master_sku ?? line.seller_sku]],
+            table: {
+              columns: [{ label: 'Nhóm đơn' }, { label: 'Thiếu', align: 'right', nowrap: true }],
+              rows: changed.map((c) => [{ text: c.groupCode ?? c.groupId, mono: true }, { text: String(c.shortage), tone: 'danger' as const }]),
+            },
+            action: 'Nhập thêm hàng, lấy từ ô khác hoặc báo khách trước khi đi lấy hàng.',
+            actionTone: 'danger',
+          },
         });
       } catch (error: unknown) {
         this.logger.warn(`Huỷ phiếu ${receipt.receipt_code}: tính lại giữ chỗ lỗi: ${error instanceof Error ? error.message : String(error)}`);

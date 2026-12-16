@@ -32,8 +32,12 @@ describe('buildShortShippedEmail (26/11/2026)', () => {
 
   it('11/12/2026 — tên shop theo storeName (Chợ Phiên), không mặc định AURELLE, có escape', () => {
     const { html } = buildShortShippedEmail({ ...base, storeName: 'Chợ Phiên' });
-    expect(html).toContain('<strong>Chợ Phiên</strong>');
-    expect(html).not.toContain('<strong>AURELLE</strong>');
+    expect(html).toContain('Chợ Phiên');
+    expect(html).not.toContain('AURELLE');
+    // 16/12/2026 — có mã shop → đúng khung Chợ Phiên (con dấu đỏ, chân email tự động).
+    const cp = buildShortShippedEmail({ ...base, storeCode: 'chophien' }).html;
+    expect(cp).toContain('#c42a32');
+    expect(cp).toContain('Đây là email tự động, vui lòng không trả lời.');
     const back = buildBackorderEmail({ customerName: 'An', orderNumber: 'CP-1', lines: [], orderUrl: 'http://x', storeName: '<b>X</b>' });
     expect(back.html).toContain('&lt;b&gt;X&lt;/b&gt;');
   });

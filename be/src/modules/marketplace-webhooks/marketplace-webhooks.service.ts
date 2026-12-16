@@ -227,6 +227,12 @@ export class MarketplaceWebhooksService {
     );
     const title = `Shop đã thu hồi quyền kết nối — ${PLATFORM_LABELS[platform]}`;
     const message = `Shop ${body.seller_id} (${PLATFORM_LABELS[platform]}) vừa thu hồi quyền truy cập của OptiPackAI. Các lượt đồng bộ đơn hàng/sản phẩm cho shop này sẽ thất bại cho tới khi kết nối lại.`;
+    const email = {
+      intro: `Shop ${body.seller_id} trên ${PLATFORM_LABELS[platform]} vừa thu hồi quyền truy cập của OptiPackAI. Các lượt đồng bộ đơn hàng và sản phẩm của shop này sẽ thất bại cho tới khi kết nối lại.`,
+      facts: [['Sàn', PLATFORM_LABELS[platform]], ['Mã shop', body.seller_id]] as [string, string][],
+      action: 'Quản trị viên kết nối lại shop ở trang Kết nối sàn.',
+      actionTone: 'danger' as const,
+    };
     await this.notificationsService.notify({
       recipientRole: UserRole.STORE_OWNER,
       type: NotificationType.CONNECTION_LOST,
@@ -235,6 +241,7 @@ export class MarketplaceWebhooksService {
       message,
       relatedEntityType: 'marketplace_shop',
       relatedEntityId: body.seller_id,
+      email,
     });
     await this.notificationsService.notify({
       recipientRole: UserRole.ADMIN,
@@ -244,6 +251,7 @@ export class MarketplaceWebhooksService {
       message,
       relatedEntityType: 'marketplace_shop',
       relatedEntityId: body.seller_id,
+      email,
     });
   }
 

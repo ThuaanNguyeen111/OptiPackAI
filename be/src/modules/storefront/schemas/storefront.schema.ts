@@ -128,6 +128,11 @@ export class Customer {
   @Prop({ default: false }) email_verified!: boolean;
   @Prop({ default: true }) is_active!: boolean;
   @Prop({ type: Date, default: null }) last_login_at!: Date | null;
+  // 16/12/2026 — quên mật khẩu (như OptiPack): chỉ lưu HASH của token, hạn 30 phút, dùng 1 lần.
+  @Prop({ type: String, default: null, select: false }) password_reset_token_hash!: string | null;
+  @Prop({ type: Date, default: null, select: false }) password_reset_expires_at!: Date | null;
+  // 16/12/2026 — đổi / đặt lại mật khẩu: phiên (cookie JWT) cấp TRƯỚC mốc này bị từ chối = đăng xuất mọi nơi khác.
+  @Prop({ type: Date, default: null }) password_changed_at!: Date | null;
   created_at?: Date;
   updated_at?: Date;
 }

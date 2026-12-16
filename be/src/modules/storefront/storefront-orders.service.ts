@@ -36,6 +36,7 @@ import { calculateOrderTotal } from './storefront-pricing';
 import { sellableQuantity } from './storefront-stock.util';
 import { buildOrderProgress, orderDisplayStatus, type ProgressInput } from './storefront-order-progress';
 import { StorefrontExpressService } from './storefront-express.service';
+import { StorefrontCustomerMailer } from './storefront-customer-mailer';
 import { DEFAULT_EXPRESS_WARDS } from './express-delivery-wards';
 import { EXPRESS_UNAVAILABLE_TEXT, expressUnavailableReason, isExpressLate, promisedDeliveryAt } from './express-delivery.policy';
 
@@ -57,6 +58,8 @@ export class StorefrontOrdersService {
     // 29/10/2026 — danh sách phường giao hỏa tốc (Optional: spec cũ dựng service bằng new → dùng danh sách mặc định).
     @Optional() private readonly express?: StorefrontExpressService,
     @Optional() @InjectStoreCode() private readonly store: string = DEFAULT_STORE_CODE,
+    // 16/12/2026 — email khách (đặt hàng thành công, khách hủy). Optional: spec cũ dựng service bằng new.
+    @Optional() private readonly customerMailer?: StorefrontCustomerMailer,
   ) {}
 
   /** Yêu cầu trả hàng CHƯA xử lý xong của từng đơn (1 truy vấn cho cả danh sách). Mỗi đơn tối đa 1 phiếu mở (index duy nhất). */
@@ -195,6 +198,7 @@ export class StorefrontOrdersService {
     if (order.public_order_id !== null) {
       this.webhookPublisher.notifyOrderChanged(order.public_order_id, toOpenApiStatus(order));
     }
+    this.customerMailer?.orderPlaced(order);
     return this.toResponse(order);
   }
 
@@ -301,6 +305,7 @@ export class StorefrontOrdersService {
     if (cancelled.public_order_id !== null) {
       this.webhookPublisher.notifyOrderChanged(cancelled.public_order_id, toOpenApiStatus(cancelled));
     }
+    this.customerMailer?.customerCancelled(cancelled, reason);
     return this.toResponse(cancelled);
   }
 

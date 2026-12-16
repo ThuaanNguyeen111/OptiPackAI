@@ -489,6 +489,11 @@ export class MarketplaceWritebackService {
         message: `Đã thử ${String(MAX_WRITEBACK_ATTEMPTS)} lần không gửi được trạng thái "${row.status}" lên website (${message.slice(0, 200)}). Vào Kết nối sàn → Báo website lỗi để bấm "Gửi lại".`,
         relatedEntityType: 'order_group',
         relatedEntityId: String(row.order_group_id),
+        email: {
+          intro: `Hệ thống đã thử ${String(MAX_WRITEBACK_ATTEMPTS)} lần nhưng không gửi được trạng thái đơn lên website.`,
+          facts: [['Trạng thái cần gửi', row.status], ['Lỗi', message.slice(0, 200)]],
+          action: 'Vào Kết nối sàn → Báo website lỗi, bấm "Gửi lại".',
+        },
       });
     } catch (error: unknown) {
       this.logger.warn(`Gửi thông báo báo-website-lỗi thất bại: ${error instanceof Error ? error.message : String(error)}`);

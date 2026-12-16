@@ -17,6 +17,8 @@ import {
 } from './schemas/storefront.schema';
 import { StorefrontExpressService } from './storefront-express.service';
 import { CarriersModule } from '../carriers/carriers.module';
+import { MailModule } from '../mail/mail.module';
+import { StorefrontCustomerMailer } from './storefront-customer-mailer';
 import { StorefrontAdminExpressController } from './storefront-admin-express.controller';
 import { StorefrontCartService } from './storefront-cart.service';
 import { AurelleWebhookPublisher } from './aurelle-webhook.publisher';
@@ -33,14 +35,14 @@ import { DEFAULT_STORE_CODE } from './store-context';
 import { StoreCollectionsInitializer, storeModel, storeProviders } from './store-collections';
 
 @Module({
-  imports: [ConfigModule, JwtModule.register({}), CarriersModule /* 01/12/2026 — báo giá hỏa tốc Ahamove */, MongooseModule.forFeature([
+  imports: [ConfigModule, JwtModule.register({}), CarriersModule /* 01/12/2026 — báo giá hỏa tốc Ahamove */, MailModule /* 16/12/2026 — email khách */, MongooseModule.forFeature([
     // 22/10/2026 — chỉ ĐỌC danh mục cấp 2 + màu của OptiPack để SKU website theo đúng quy tắc
     // OptiPack (bản demo chung DB; tách AURELLE riêng thì đổi thành gọi API danh mục).
     { name: Category.name, schema: CategorySchema },
     { name: Color.name, schema: ColorSchema },
   ])],
   controllers: [StorefrontController, CustomerAuthController, StorefrontAdminAuthController, StorefrontAdminController, StorefrontAdminCategoriesController, StorefrontImagesController, StorefrontAdminExpressController],
-  providers: [CatalogService, CustomerAuthService, CustomerJwtStrategy, StorefrontOrdersService, StorefrontReturnsService, StorefrontCartService, AurelleWebhookPublisher, StorefrontAdminAuthService, StorefrontAdminGuard, StorefrontAdminOriginGuard, StorefrontAdminService, StorefrontExpressService,
+  providers: [CatalogService, CustomerAuthService, CustomerJwtStrategy, StorefrontOrdersService, StorefrontReturnsService, StorefrontCartService, AurelleWebhookPublisher, StorefrontAdminAuthService, StorefrontAdminGuard, StorefrontAdminOriginGuard, StorefrontAdminService, StorefrontExpressService, StorefrontCustomerMailer,
     ...storeProviders, StoreCollectionsInitializer,
     // Dữ liệu mẫu chỉ nạp cho AURELLE lúc khởi động (không có request) → nhận model của AURELLE.
     {

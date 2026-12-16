@@ -9,31 +9,48 @@
 
 ## 0. Việc FE đang phải làm
 
+> 🔄 **16/12/2026 — rà lại bảng theo code `fe/src` trên nhánh hiện tại (sau PR #491):** dòng 29 và 30 đã xong hết → thu vào phụ lục; các dòng khác ghi rõ phần nào đã có, phần nào chưa (tìm đúng tên hàm / mã lỗi / field trong `fe/src`, chưa bấm thử trên màn). Thêm dòng 43 (nút trong email mở đúng trang sau khi đăng nhập).
+>
 > 06/12/2026: các dòng và mục đã xong được thu vào [phụ lục ✅](#phụ-lục--đã-hoàn-thành) cuối file. Phần còn lại của dòng 10, 22, 25 (chuyển món giữa kiện, ngừng riêng 1 sàn, `orders[].explanation`) đã gom vào mục 29.
 
 | # | Việc | Mục | Ước lượng | Trạng thái |
 |---|---|---|---|---|
-| 42 | 🆕 12/12 **Trang Nhóm đơn: hiện các chức năng mới của BE** (AOFP-352, 554, 563, 461) — nhóm chờ khách xác nhận giao thiếu, phần khách đồng ý thiếu, hủy cả nhóm gộp | 41 | ~2 giờ | 🟡 12/12: 41.1–41.5 + 41.7 ✅; 41.6 Hủy cả nhóm tuỳ chọn chưa làm |
-| 41 | 🆕 11/12 **Phiếu nhập phải khớp số trên phiếu + Từ chối lô + AI đọc sai; hỏa tốc chờ khách** (BE AOFP-553 – 555) | 40 | ~1 ngày | ☐ Chưa làm |
-| 40 | 🆕 11/12 **Lấy hàng theo khay: SKU chia nhiều đơn** (lỗi FE, không đổi BE) — 🟡 AOFP-535 (trên main) đã sửa trường hợp lấy đủ cả dòng (khay nào cũng tự đủ); còn: lấy một phần nhiều cái chỉ cho chọn 1 khay, chip khay không bấm được, số đã xếp (khi chưa lấy đủ) mất khi tải lại trang | 39 | ~3 giờ | ☐ Chưa làm |
-| 39 | 🆕 11/12 **Phiếu nhập: ô tích "Giữ phần dư trong ô (+30%)" từng dòng** (BE AOFP-539) | 38 | ~1–2 giờ | ☐ Chưa làm |
-| 38 | 🆕 11/12 **AI đọc phiếu điền sẵn cả phiếu nhập** (BE AOFP-525): `POST /receipt-ocr` gửi thêm `warehouse_id`; điền sẵn NCC, ngày, số phiếu, **mã lô** (`lotCode`), từng dòng: **mã SKU** (`lines[].match`) + ô + **số lượng**; dòng `match: null` báo "không tìm thấy" để nhập tay. Bỏ nhập mù (thay 20.1) | 37 | ~3 giờ | ☐ Chưa làm |
-| 37 | 🆕 10–11/12 **Khu lưu trữ nằm ngoài kệ** (BE AOFP-522): trang "Khu lưu trữ" hiện bảng mỗi mã 1 dòng như trang Vật liệu đóng gói (không còn dãy / kệ); ẩn ô `LUU-TRU` khỏi các danh sách ô; bỏ lựa chọn "khu dự trữ" khi tạo / sửa khu; sức chứa ô lấy hàng tối đa 30; bỏ ô nhập mức tối thiểu; 1 thông báo mới `restock_needed` | 36 | ~3 giờ | ☐ Chưa làm |
-| 36 | 🆕 10/12 **Gợi ý chia ô theo luật kho mới + mỗi mã 1 ô dự trữ** (BE AOFP-507, AOFP-509): ô lấy hàng trước rồi mới khu dự trữ, khu dự trữ tối đa 500/mã, mã chỉ được 1 ô dự trữ (lỗi mới `WH_RESERVE_SKU_HAS_BIN`) | 35 | ~15 phút | ☐ Chưa làm (web vẫn chạy đúng, chỉ thiếu câu giải thích) |
+| 43 | 🆕 16/12 **Bấm nút trong email → mở đúng trang, chưa đăng nhập thì đăng nhập xong vào thẳng trang đó** (BE AOFP-589: email thông báo có nút "Mở trang …" = `FRONTEND_URL` + đường dẫn giống chuông thông báo) | 42 | ~1 giờ | ☐ Chưa làm — `LoginPage` luôn về `homePath`, bỏ qua `state.from` |
+| 42 | 🆕 12/12 **Trang Nhóm đơn: hiện các chức năng mới của BE** (AOFP-352, 554, 563, 461) — nhóm chờ khách xác nhận giao thiếu, phần khách đồng ý thiếu, hủy cả nhóm gộp | 41 | ~2 giờ | 🟡 12/12: 41.1–41.5 + 41.7 ✅; 41.6 Hủy cả nhóm tuỳ chọn chưa làm (rà 16/12: `SellerCancelPanel` mới có ở chi tiết đơn, chưa gắn trang Nhóm đơn) |
+| 41 | 🆕 11/12 **Phiếu nhập phải khớp số trên phiếu + Từ chối lô + AI đọc sai; hỏa tốc chờ khách** (BE AOFP-553 – 555) | 40 | ~1 ngày | ☐ Chưa làm (rà 16/12: `fe/src` chưa có `WH_RECEIPT_COUNT_MISMATCH`, `receipts/reject`, `ai_misread: true`, `LOT_CODE_REJECTED_BEFORE`, `WH_RECEIPT_OCR_MIXED_SLIPS`, `receipt_rejected`, `receipt_ai_misread`) |
+| 40 | 🆕 11/12 **Lấy hàng theo khay: SKU chia nhiều đơn** (lỗi FE, không đổi BE) — 🟡 AOFP-535 (trên main) đã sửa trường hợp lấy đủ cả dòng (khay nào cũng tự đủ); còn: lấy một phần nhiều cái chỉ cho chọn 1 khay, chip khay không bấm được, số đã xếp (khi chưa lấy đủ) mất khi tải lại trang | 39 | ~3 giờ | ☐ Chưa làm (rà 16/12: chưa lưu khay vào `sessionStorage`, `AllocationChips` vẫn chưa bấm được) |
+| 39 | 🆕 11/12 **Phiếu nhập: ô tích "Giữ phần dư trong ô (+30%)" từng dòng** (BE AOFP-539) | 38 | ~1–2 giờ | ☐ Chưa làm (rà 16/12: chưa gửi `keep_extra_in_bin`) |
+| 38 | 🆕 11/12 **AI đọc phiếu điền sẵn cả phiếu nhập** (BE AOFP-525): `POST /receipt-ocr` gửi thêm `warehouse_id`; điền sẵn NCC, ngày, số phiếu, **mã lô** (`lotCode`), từng dòng: **mã SKU** (`lines[].match`) + ô + **số lượng**; dòng `match: null` báo "không tìm thấy" để nhập tay. Bỏ nhập mù (thay 20.1) | 37 | ~3 giờ | ☐ Chưa làm (rà 16/12: chưa đọc `lines[].match` / `matchedBy` / `lotCode` từ kết quả AI) |
+| 37 | 🆕 10–11/12 **Khu lưu trữ nằm ngoài kệ** (BE AOFP-522): trang "Khu lưu trữ" hiện bảng mỗi mã 1 dòng như trang Vật liệu đóng gói (không còn dãy / kệ); ẩn ô `LUU-TRU` khỏi các danh sách ô; bỏ lựa chọn "khu dự trữ" khi tạo / sửa khu; sức chứa ô lấy hàng tối đa 30; bỏ ô nhập mức tối thiểu; 1 thông báo mới `restock_needed` | 36 | ~3 giờ | 🟡 Rà 16/12: 36.1 trang Khu lưu trữ đã gọi `reserve-stock` ✅, 36.3–36.5 ✅ (12/12). Còn: 36.2 dòng tồn `binCode = "LUU-TRU"` chưa đổi thành chữ "Khu lưu trữ" (chỉ có trong test); 36.7 loại thông báo `restock_needed` chưa có trong `types/notifications.ts` + `lib/notification-nav.ts` |
+| 36 | 🆕 10/12 **Gợi ý chia ô theo luật kho mới + mỗi mã 1 ô dự trữ** (BE AOFP-507, AOFP-509): ô lấy hàng trước rồi mới khu dự trữ, khu dự trữ tối đa 500/mã, mã chỉ được 1 ô dự trữ (lỗi mới `WH_RESERVE_SKU_HAS_BIN`) | 35 | ~15 phút | ☐ Chưa làm (web vẫn chạy đúng, chỉ thiếu câu giải thích; rà 16/12: chưa đọc `reserveCapped`) |
 | 35 | 🆕 09/12 **Đồng bộ catalog Tiki → nối SKU Tiki** (BE AOFP-492) | 34 | ~1 giờ | ✅ Web xong 10/12: nút "Đồng bộ catalog" báo theo từng sàn ("Lazada 12 SKU · Tiki 4 SKU"); shop lỗi ghi tên sàn + mã shop + lý do |
 | 34 | 🆕 09/12 **Kho: bỏ Kiểm kê, khu dự trữ 500, tạo kho theo Tỉnh/Quận, xử lý phiếu chưa xác minh ảnh** (BE AOFP-478 – 481) | 33 | ~1,5 ngày | ✅ Web xong 10/12: tạo/sửa kho chọn Tỉnh → Quận + xem trước mã kho (mã bị lấy mất thì báo mã mới), bỏ Kiểm kê, chặn NCC < 2 / số phiếu < 3 ký tự, tab "Khu dự trữ", nút "Bổ sung" một lần kèm nhãn lý do, Duyệt / Yêu cầu chụp lại / Huỷ phiếu / Gửi ảnh phiếu mới, 4 thông báo phiếu mở đúng phiếu, dãy D1–D5 + 1–5 kệ mỗi bên, bỏ hộp "Khu dự trữ còn mã này" ở phiếu lô |
-| 19 | 🆕 11/11 **Đăng nhập Google trên app mobile** (nhóm mobile làm, web không đổi): nối nút "Tiếp tục với Google" bằng `google_sign_in` → `POST /auth/google/mobile { id_token }`; đăng xuất gửi thêm `push_token` | 16 | Vừa | ☐ Chờ Thuận tạo client Android (SHA-1 từng máy) |
-| 23 | 🆕 14/11 **Phiếu NCC: nhập mù + chống gian lận ảnh + dự phòng AI**: bỏ điền sẵn số từ phiếu (làm ngay), báo "chụp lại", "Không có trên phiếu", "Nhập không đối chiếu", lọc Chưa đối chiếu / Chưa kiểm + nút Đã kiểm, chặn ảnh dùng lại, nhãn nguồn ảnh | 20.1–20.8 | ~1 ngày | 🟡 20.1 ✅ (web đã bỏ điền sẵn số); 20.2, 20.7 làm được ngay (xem 29.2); 20.3–20.6, 20.8 chờ BE (R2, R4, R5, R7 chưa có) |
-| 30 | 🆕 05/12 **In vận đơn chỉ ở màn Đóng gói** (BE AOFP-411): bỏ "Nhãn PDF" / "Nhãn hãng" ở màn Giao hàng, `canPrintLabel` ở Đóng gói chỉ Packaging + Admin | 27 | ~1 giờ | ☐ Chưa làm (Shipping Coordinator bấm nút cũ sẽ bị 403) |
+| 19 | 🆕 11/11 **Đăng nhập Google trên app mobile** (nhóm mobile làm, web không đổi): nối nút "Tiếp tục với Google" bằng `google_sign_in` → `POST /auth/google/mobile { id_token }`; đăng xuất gửi thêm `push_token` | 16 | Vừa | 🟡 Rà 16/12: app đã nối (`auth_repository.dart` gọi `POST /auth/google/mobile`, `google_sign_in` trong `pubspec.yaml`). Chỉ còn Thuận thêm SHA-1 từng máy vào Google Cloud |
+| 23 | 🆕 14/11 **Phiếu NCC: nhập mù + chống gian lận ảnh + dự phòng AI**: bỏ điền sẵn số từ phiếu (làm ngay), báo "chụp lại", "Không có trên phiếu", "Nhập không đối chiếu", lọc Chưa đối chiếu / Chưa kiểm + nút Đã kiểm, chặn ảnh dùng lại, nhãn nguồn ảnh | 20.1–20.8 | ~1 ngày | 🟡 Rà 16/12: 20.1 ✅; 20.2 ✅ (`WH_RECEIPT_OCR_NOT_A_SLIP`); 20.7 ✅ (`WH_RECEIPT_PHOTO_REUSED` + nhãn `photoSuspect`); 20.6 đã có lọc `ocr_status` + `flagged`. Còn 20.3–20.5, 20.8 chờ BE (R2, R4, R5, R7 chưa có); 20.9 bỏ (đã bỏ shop tự giao, AOFP-381) |
 | 28 | 🆕 06/12 **Kho: lô lớn nhiều mã, số phiếu NCC, trần sức chứa, khu dự trữ, 1 kho hoạt động** (BE xong): màn **Phiếu nhập nhiều dòng** (5.000 quần + 2.000 áo trong 1 phiếu), ô **Số phiếu NCC**, nút **Tự chia ô**, hộp xác nhận vượt sức chứa ghi "tối đa X", chọn **loại khu**, **mức tối thiểu** ô, màn **Cần bổ sung**, hộp hỏi "Hàng mới hay bổ sung", kho mới tạo ở trạng thái tắt, 2 thông báo mới, ảnh phiếu (nút chọn ảnh, HEIC) | 28 | ~2 ngày | ✅ Rà 10/12: màn đã có phiếu nhiều dòng, số phiếu NCC, tự chia ô, loại khu, mức tối thiểu, Cần bổ sung, ảnh phiếu. Hộp "Hàng mới hay bổ sung" đã bỏ ở phiếu lô theo mục 33.5g |
 | 33 | 🆕 07/12 tối **Sửa tình huống kho bình thường** (BE AOFP-442 – 447): 1 dòng phiếu chia nhiều ô so theo tổng, kiểm kê vượt sức chứa chỉ hỏi, Chủ cửa hàng xem được kho | 32 | ~2 giờ | 🟡 Rà 10/12: phần kiểm kê không còn (route đã gỡ ở mục 33); các mục con còn lại chưa đối chiếu từng cái |
-| 32 | 🆕 07/12 **Chặn nhập bậy mức cao** (BE AOFP-430 – 436): lý do chọn từ danh sách, ngày nhập lùi ≤ 30 ngày, kiểm kê (trần, sức chứa, chiều lệch), ô bắt buộc có sức chứa, vật tư (trần + số phiếu), công tắc bắt buộc thử đọc AI + "Đã kiểm" | 31 | ~1 ngày | 🟡 Rà 10/12: lý do đã chọn từ danh sách, ngày nhập lùi ≤ 30 ngày đã có; các mục con còn lại chưa đối chiếu từng cái |
-| 31 | 🆕 07/12 **Chặn nhập bậy** (BE AOFP-420 – 428): hỏi xác nhận số đo sản phẩm bất thường, hạn hỏa tốc ≤ 24 giờ, trần thùng/túi/vật tư + "tải > vỏ", trần cài đặt cân, giới hạn độ dài ô chữ, bỏ code tạo ô kiểu cũ, luật mức tối thiểu | 30 | ~3 giờ | 🟡 Rà 10/12: luật mức tối thiểu và giới hạn độ dài ô chữ kho đã có; trần số đo, hạn hỏa tốc, trần cân chưa đối chiếu từng cái (số vượt thì BE vẫn trả `message`) |
-| 29 | 🆕 06/12 **Rà FE ↔ BE**: việc BE đã có mà web còn thiếu — in vận đơn chỉ ở Đóng gói (mục 27 chưa làm), mã lỗi ảnh phiếu, chi tiết phiếu nhập thiếu field, nút đẩy tồn AURELLE, chuyển món giữa kiện, `orders[].explanation`, ngừng riêng 1 sàn | 29 | ~1 ngày | ☐ Chưa làm |
+| 32 | 🆕 07/12 **Chặn nhập bậy mức cao** (BE AOFP-430 – 436): lý do chọn từ danh sách, ngày nhập lùi ≤ 30 ngày, kiểm kê (trần, sức chứa, chiều lệch), ô bắt buộc có sức chứa, vật tư (trần + số phiếu), công tắc bắt buộc thử đọc AI + "Đã kiểm" | 31 | ~1 ngày | 🟡 Rà 16/12: 31.1 ✅, 31.2 ✅ (`backdate_reason_code`), 31.3 bỏ (đã gỡ Kiểm kê), 31.6 số phiếu NCC vật tư ✅, 31.8 ✅, 31.9 ✅ (`aiUnverified`, `receipts/review`), 31.10 ✅, 31.11 ✅. Còn: 31.5 lọc "Ô chưa có sức chứa" (`missing_capacity`) chưa có; 31.4, 31.6 phần trần số lượng chưa đối chiếu |
+| 31 | 🆕 07/12 **Chặn nhập bậy** (BE AOFP-420 – 428): hỏi xác nhận số đo sản phẩm bất thường, hạn hỏa tốc ≤ 24 giờ, trần thùng/túi/vật tư + "tải > vỏ", trần cài đặt cân, giới hạn độ dài ô chữ, bỏ code tạo ô kiểu cũ, luật mức tối thiểu | 30 | ~3 giờ | 🟡 Rà 16/12: 30.1 ✅ (`PM_UNUSUAL_MEASUREMENT`), 30.3 bỏ (AOFP-547), 30.8 ✅ (đã xoá `generateBinLocations`), 30.9 bỏ (mức tối thiểu cố định, mục 36.5); luật mức tối thiểu và độ dài ô chữ kho đã có (10/12). Còn chưa đối chiếu: 30.2, 30.4–30.6 (số vượt thì BE vẫn trả `message`) |
 
 **Quy ước chung** ở đầu file vẫn áp dụng. Chưa bấm thử trên dữ liệu thật — ô nghiệm thu ở phụ lục vẫn là việc của người test.
 
 ---
+
+## 42. 🆕 16/12/2026 — Nút trong email mở đúng trang, đăng nhập xong vào thẳng trang đó (dòng 43, BE AOFP-589)
+
+**Vì sao:** từ AOFP-589 email thông báo (mức Khẩn, và email tổng hợp 08:00) có nút **"Mở trang …"**. Link = `FRONTEND_URL` + đúng đường dẫn mà chuông thông báo đang mở (BE port lại `lib/notification-nav.ts` ở `be/src/modules/mail/notification-email-link.ts`), VD `https://optipack.io.vn/app/inventory?view=receipts&receipt=<id>`. Thuận chốt: **chưa đăng nhập thì vào trang đăng nhập, đăng nhập xong vào thẳng trang đó**.
+
+**Hiện tại (rà 16/12):** `components/auth/ProtectedRoute.tsx` dòng 23 đã chuyển về `/login` kèm `state={{ from: location.pathname }}` (thiếu phần `?view=…&receipt=…`), nhưng `pages/LoginPage.tsx` dòng ~150 và `pages/OAuthSuccessPage.tsx` dòng ~90 luôn `navigate(homePath(role))` → mất trang cần mở.
+
+| # | Việc |
+|---|---|
+| 42.1 | `ProtectedRoute`: lưu cả đường dẫn lẫn query: `state={{ from: location.pathname + location.search }}`. |
+| 42.2 | `LoginPage`: đăng nhập xong (cả sau bước MFA) → nếu `must_change_password` thì vẫn về `/change-password`; ngược lại nếu có `location.state.from` **bắt đầu bằng `/app`** (chỉ đường nội bộ, chống chuyển hướng ra ngoài) thì `navigate(from, { replace: true })`, không thì `homePath(role)`. |
+| 42.3 | Đăng nhập Google: trang đi qua Google nên mất `state` → trước khi bấm "Tiếp tục với Google" lưu `from` vào `sessionStorage` (VD khoá `optipack-after-login`), `OAuthSuccessPage` đọc ra (cùng luật chỉ `/app…`) rồi xoá. |
+| 42.4 | Đổi mật khẩu bắt buộc xong (`/change-password`) cũng đi tới `from` nếu còn (giữ trong `sessionStorage` như 42.3). |
+| 42.5 | Vai trò không được vào trang đó: `ProtectedRoute` hiện tự đưa về `homePath` — giữ nguyên. |
+
+**Kiểm tra:** đăng xuất, mở link email `…/app/inventory?view=receipts&receipt=<id>` → trang đăng nhập → đăng nhập → mở đúng tab Phiếu nhập với phiếu đó. Làm lại bằng Google và bằng tài khoản có MFA → cùng kết quả. Sửa tay `from` thành `https://evil.com` → vẫn về trang chủ theo vai trò.
 
 ## 41. 🆕 12/12/2026 — Trang Nhóm đơn: hiện các chức năng mới của BE (dòng 42)
 
@@ -287,18 +304,6 @@ Viết tắt tỉnh trùng chữ cái đầu: tỉnh mã GSO nhỏ giữ gốc, 
 
 **Nghiệm thu:** theo `STOCK_RECEIPT_OCR_HANDOFF.md` mục 6 (phiếu mẫu ở `docs/test-data/supplier-slips/` khi Thi xong R10).
 
-## 27. 🆕 05/12/2026 — In vận đơn chỉ ở màn Đóng gói (AOFP-411 BE xong)
-
-BE: `GET /documents/shipping-label/:groupId` (nhãn PDF OptiPack) và `GET /shipments/:id/carrier/label` (nhãn A5 của hãng) **chỉ còn Packaging Staff + Admin**. Shipping Coordinator / Warehouse Staff gọi → 403. Bên đóng gói in và dán nhãn ngay ở bước đóng gói (sau khi điều phối tạo vận đơn).
-
-| # | Màn | Việc FE |
-| --- | --- | --- |
-| 27.1 | Giao hàng (`ShippingPage.tsx`) | Bỏ nút **"Nhãn PDF"** ở thanh dưới và nút **"Nhãn hãng"** trong chi tiết vận đơn (`runCarrier('label')`, `getCarrierLabel`). Giữ "Phiếu bàn giao", "Bảng kê chuyến", nhãn Tiki |
-| 27.2 | Đóng gói (`PackagingWorkbench.tsx` ~dòng 378) | `canPrintLabel` = Packaging Staff hoặc Admin (bỏ Warehouse Staff) cho khớp quyền BE. Giữ thẻ "In vận đơn"; nhóm chưa có vận đơn vẫn hiện "Chờ điều phối tạo vận đơn rồi in lại" |
-| 27.3 | (tuỳ chọn) Đóng gói | Thêm nút "Nhãn hãng (GHN)" cạnh "In vận đơn" nếu muốn in nhãn A5 của GHN: `GET /shipments/:id/carrier/label` → mở `url` |
-
-**Ảnh phiếu NCC (AOFP-400, không cần sửa FE):** ảnh tải lên mà **7 ngày** chưa gắn vào phiếu nào bị BE xoá khỏi Cloudinary (job 03:17 mỗi đêm). Danh sách "Ảnh đã tải lên" vì vậy chỉ còn ảnh chưa quá 7 ngày và ảnh đã làm chứng từ.
-
 ## 28. 🆕 06/12/2026 — Kho: lô lớn nhiều mã, số phiếu NCC, trần sức chứa, khu dự trữ, 1 kho hoạt động (dòng 28)
 
 BE: `API_LIST.md` mục 36. Bài toán: 1 lô NCC giao 5.000 quần + 2.000 áo, mỗi ô chỉ chứa vài trăm, 1 ô 1 mã. Web hiện chỉ nhập **1 dòng / phiếu** (`WarehouseInventoryPage.tsx` ~dòng 811 `lines: [{ assignment_id: row.id, ... }]`), nên mã thứ 2 dùng lại ảnh phiếu bị 409 `WH_RECEIPT_PHOTO_REUSED`.
@@ -371,7 +376,31 @@ BE: `API_LIST.md` mục 37. Nguồn: tài liệu "Rà soát unhappy case BE" m�
 
 ---
 
-## 29. 🆕 06/12/2026 — Rà FE ↔ BE: BE đã có, web còn thiếu (dòng 29)
+## Phụ lục ✅ — đã hoàn thành
+
+Mỗi khối dưới đây đã xong — bấm vào dòng ✅ để mở lại chi tiết request/response và cách làm cũ.
+
+<details>
+<summary>✅ Dòng 29, 30 — mục 27, 29 (rà 16/12/2026: đã xong trên web)</summary>
+
+| # | Việc | Mục | Ước lượng | Trạng thái |
+|---|---|---|---|---|
+| 30 | 🆕 05/12 **In vận đơn chỉ ở màn Đóng gói** (BE AOFP-411): bỏ "Nhãn PDF" / "Nhãn hãng" ở màn Giao hàng, `canPrintLabel` ở Đóng gói chỉ Packaging + Admin | 27 | ~1 giờ | ✅ Rà 16/12: `ShippingPage` không còn "Nhãn PDF" / `runCarrier('label')`; `canPrintLabel` ở Đóng gói = Packaging Staff + Admin |
+| 29 | 🆕 06/12 **Rà FE ↔ BE**: việc BE đã có mà web còn thiếu — in vận đơn chỉ ở Đóng gói (mục 27 chưa làm), mã lỗi ảnh phiếu, chi tiết phiếu nhập thiếu field, nút đẩy tồn AURELLE, chuyển món giữa kiện, `orders[].explanation`, ngừng riêng 1 sàn | 29 | ~1 ngày | ✅ Rà 16/12: 29.1 (như dòng 30), 29.2 (3 mã lỗi ảnh phiếu), 29.3 (`ocrPartialReason`, `codeMismatch`, `noPhotoReason`), 29.4 (`stock/push`), 29.5 (`MoveItemDialog` → `move-item`), 29.6 (`PlanExplanation` tô vàng "< 80%"), 29.7 (`only_this`) đều đã có |
+
+#### 27. 🆕 05/12/2026 — In vận đơn chỉ ở màn Đóng gói (AOFP-411 BE xong)
+
+BE: `GET /documents/shipping-label/:groupId` (nhãn PDF OptiPack) và `GET /shipments/:id/carrier/label` (nhãn A5 của hãng) **chỉ còn Packaging Staff + Admin**. Shipping Coordinator / Warehouse Staff gọi → 403. Bên đóng gói in và dán nhãn ngay ở bước đóng gói (sau khi điều phối tạo vận đơn).
+
+| # | Màn | Việc FE |
+| --- | --- | --- |
+| 27.1 | Giao hàng (`ShippingPage.tsx`) | Bỏ nút **"Nhãn PDF"** ở thanh dưới và nút **"Nhãn hãng"** trong chi tiết vận đơn (`runCarrier('label')`, `getCarrierLabel`). Giữ "Phiếu bàn giao", "Bảng kê chuyến", nhãn Tiki |
+| 27.2 | Đóng gói (`PackagingWorkbench.tsx` ~dòng 378) | `canPrintLabel` = Packaging Staff hoặc Admin (bỏ Warehouse Staff) cho khớp quyền BE. Giữ thẻ "In vận đơn"; nhóm chưa có vận đơn vẫn hiện "Chờ điều phối tạo vận đơn rồi in lại" |
+| 27.3 | (tuỳ chọn) Đóng gói | Thêm nút "Nhãn hãng (GHN)" cạnh "In vận đơn" nếu muốn in nhãn A5 của GHN: `GET /shipments/:id/carrier/label` → mở `url` |
+
+**Ảnh phiếu NCC (AOFP-400, không cần sửa FE):** ảnh tải lên mà **7 ngày** chưa gắn vào phiếu nào bị BE xoá khỏi Cloudinary (job 03:17 mỗi đêm). Danh sách "Ảnh đã tải lên" vì vậy chỉ còn ảnh chưa quá 7 ngày và ảnh đã làm chứng từ.
+
+#### 29. 🆕 06/12/2026 — Rà FE ↔ BE: BE đã có, web còn thiếu (dòng 29)
 
 Đối chiếu route trong controller BE với `fe/src` (`main` 06/12, sau PR #306). Bỏ qua route chỉ dành cho app mobile (`/auth/google/mobile`, `/notifications/devices`, `bins/by-code`), webhook/callback, website AURELLE và route cũ không dùng (`/order-groups/:id/fulfillment/ship|deliver|return`).
 
@@ -385,9 +414,7 @@ BE: `API_LIST.md` mục 37. Nguồn: tài liệu "Rà soát unhappy case BE" m�
 | 29.6 | Thẻ kế hoạch đóng gói (dòng 25 còn lại) | Hiện `orders[].explanation`, tô vàng câu chứa "< 80%" |
 | 29.7 | Product Master (mục 22 còn lại) | Ngừng riêng 1 sàn: `PATCH /product-master/:id/retire { retired: true, only_this: true }` với `id` trong `platforms[]` |
 
-## Phụ lục ✅ — đã hoàn thành
-
-Mỗi khối dưới đây đã xong — bấm vào dòng ✅ để mở lại chi tiết request/response và cách làm cũ.
+</details>
 
 <details>
 <summary>✅ Bảng việc dòng 1–27 (28/10 → 03/12) — đã xong trên web</summary>
