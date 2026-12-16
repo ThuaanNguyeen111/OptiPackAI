@@ -24,5 +24,12 @@ data:
   STOREFRONT_STORE_CODES: 'chophien'
   CHOPHIEN_AUTH_API_BASE_URL: 'http://chophien-mock:4001/rest'
   CHOPHIEN_API_BASE_URL: 'http://chophien-mock:4001/rest'
+  # 16/12/2026 (AOFP-593) — địa chỉ website thật của 2 shop: link trong email gửi khách (đặt hàng, hủy, trả hàng,
+  # quên mật khẩu → <web>/auth/reset-password?token=…) lấy từ đây. Thiếu thì BE rơi về http://localhost:3001 / :3002.
+  # ConfigMap nạp SAU Secret trong be.yaml nên ghi đè giá trị localhost của be/.env máy dev.
+  STOREFRONT_NAME: 'AURELLE'
+  STOREFRONT_URL: 'https://shop.optipack.io.vn'
+  CHOPHIEN_STOREFRONT_NAME: 'Chợ Phiên'
+  CHOPHIEN_STOREFRONT_URL: 'https://store.optipack.io.vn'
   # Ghi đè đường dẫn máy dev trong be/.env: file mount từ Secret optipackai-fcm (be.yaml).
   FCM_SERVICE_ACCOUNT_FILE: '/etc/fcm/service-account.json'
