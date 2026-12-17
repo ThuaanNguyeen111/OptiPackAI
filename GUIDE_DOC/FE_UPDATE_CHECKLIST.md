@@ -22,7 +22,7 @@
 | # | Việc | Mục | Ước lượng | Trạng thái |
 |---|---|---|---|---|
 | 19 | 🆕 11/11 **Đăng nhập Google trên app mobile** (nhóm mobile làm, web không đổi): nối nút "Tiếp tục với Google" bằng `google_sign_in` → `POST /auth/google/mobile { id_token }`; đăng xuất gửi thêm `push_token` | 16 | Vừa | 🟡 Rà 16/12: app đã nối (`auth_repository.dart` gọi `POST /auth/google/mobile`, `google_sign_in` trong `pubspec.yaml`). Chỉ còn Thuận thêm SHA-1 từng máy vào Google Cloud |
-| 44 | 🆕 17/12 **Trang Nhóm đơn rõ vai trò "điều phối kho"** (chỉ sửa trang Nhóm đơn): thẻ tóm tắt việc kẹt, gom 13 tab thành 5 chặng, danh sách đơn + món trong khung chi tiết, người lấy / người đóng + nút giao việc (Admin), nút "Bước tiếp theo", dọn cột Kênh + 6 hàm API cũ | 43 | ~1 – 1,5 ngày | 🔴 Chưa làm. BE đã có đủ (17/12 tối thêm `assignedStaffName`, AOFP-605) |
+| 44 | 🆕 17/12 **Trang Nhóm đơn rõ vai trò "điều phối kho"** (chỉ sửa trang Nhóm đơn): thẻ tóm tắt việc kẹt, gom 13 tab thành 5 chặng, danh sách đơn + món trong khung chi tiết, người lấy / người đóng + nút giao việc (Admin), nút "Bước tiếp theo", dọn cột Kênh + 6 hàm API cũ | 43 | ~1 – 1,5 ngày | ✅ 17/12 43.1 – 43.6 xong trên web (thẻ tóm tắt, đơn + món trong nhóm, cột Người làm + hộp giao người, 5 chặng, nút Bước tiếp theo, dọn 6 hàm API). Chưa bấm thử trên dữ liệu thật phần giao người thật và các thẻ khi có nhóm hỏa tốc trễ |
 
 **Quy ước chung** ở đầu file vẫn áp dụng. Chưa bấm thử trên dữ liệu thật — ô nghiệm thu ở phụ lục vẫn là việc của người test.
 
