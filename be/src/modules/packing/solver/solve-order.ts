@@ -9,6 +9,7 @@ import {
   DEFAULT_CHARGE_RULE,
   DEFAULT_FEE_ESTIMATE,
   compareObjective,
+  eliminationFunnel,
   objectiveOf,
   summarizeParcel,
 } from './objective';
@@ -46,8 +47,14 @@ import { formatGAsKg } from '../../../common/utils/measure-format.util';
 
 export const SOLVER_VERSION = 'brkga-ems-v2';
 /** Đơn tới chừng này món thì vét cạn không gian giải mã. */
-const EXHAUSTIVE_MAX_UNITS = 3;
-const EXHAUSTIVE_MAX_EVALUATIONS = 20_000;
+export const EXHAUSTIVE_MAX_UNITS = 3;
+/** Số cá thể mồi theo thứ tự xếp kinh nghiệm (UNIT_ORDERINGS) — choice-explanation kể lại con số này. */
+export const SEED_ORDERINGS = 7;
+/** Cỡ quần thể BRKGA = POPULATION_PER_UNIT × số món, kẹp [MIN, MAX] — choice-explanation kể lại luật này. */
+export const POPULATION_PER_UNIT = 10;
+export const POPULATION_MIN = 40;
+export const POPULATION_MAX = 120;
+export const EXHAUSTIVE_MAX_EVALUATIONS = 20_000;
 
 /** Ngân sách mặc định theo cỡ đơn (số lần giải mã) — hiệu chỉnh bằng benchmark. */
 export function defaultEvaluations(n: number): number {
@@ -257,8 +264,11 @@ export function solveOrder(
   // Đếm mọi cách xếp của bước tìm chính theo số kiện — vết cho người xem (AOFP-575).
   const byParcels = new Map<number, number>();
   let incomplete = 0;
+  /** Mục tiêu của mọi cách đã chấm — dựng phễu loại dần (AOFP-597); vài nghìn object nhỏ. */
+  let seen: Objective[] = [];
   const evaluateCounted = (keys: Float64Array): Evaluated => {
     const e = evaluate(keys);
+    seen.push(e.objective);
     if (e.unplacedIdx.length > 0) incomplete += 1;
     else byParcels.set(e.parcels.length, (byParcels.get(e.parcels.length) ?? 0) + 1);
     return e;
@@ -280,6 +290,7 @@ export function solveOrder(
       // Vét cạn vượt trần, bỏ dở → chỉ đếm lượt BRKGA chạy thay.
       byParcels.clear();
       incomplete = 0;
+      seen = [];
     }
   }
   let populationSize: number | null = null;
@@ -287,8 +298,8 @@ export function solveOrder(
   let improvements = 0;
   if (!best) {
     const seeds: Float64Array[] = [];
-    for (let o = 0; o < 7; o += 1) seeds.push(seedFromOrder(orderUnits(o, units), units));
-    populationSize = Math.min(120, Math.max(40, 10 * n));
+    for (let o = 0; o < SEED_ORDERINGS; o += 1) seeds.push(seedFromOrder(orderUnits(o, units), units));
+    populationSize = Math.min(POPULATION_MAX, Math.max(POPULATION_MIN, POPULATION_PER_UNIT * n));
     const brkga = runBrkga<Evaluated>(
       nKeys(n),
       evaluateCounted,
@@ -309,6 +320,7 @@ export function solveOrder(
     improvements = brkga.improvements;
   }
   const searchEvaluations = evaluations;
+  const searchBest = best;
 
   // 2b. Gộp cặp kiện: giải lại hợp của 2 kiện bằng BRKGA nhỏ, nhận nếu cả kế
   // hoạch tốt hơn (ít kiện hơn hoặc rẻ hơn). Bù cho điểm yếu first-fit của bộ
@@ -396,6 +408,8 @@ export function solveOrder(
       incomplete,
       rejected_by_measure: proof.rejected,
       open_after_measure: proof.openCandidates.length,
+      funnel: eliminationFunnel(seen, searchBest.objective, prefer),
+      polished: best !== searchBest,
     },
   };
 }
@@ -501,7 +515,7 @@ function resolveSubset(
     stock: options.stock,
   };
   const seeds: Float64Array[] = [];
-  for (let o = 0; o < 7; o += 1) seeds.push(seedFromOrder(orderUnits(o, subUnits), subUnits));
+  for (let o = 0; o < SEED_ORDERINGS; o += 1) seeds.push(seedFromOrder(orderUnits(o, subUnits), subUnits));
   const sub = runBrkga<Evaluated>(
     nKeys(subUnits.length),
     evaluateWith(subCtx),

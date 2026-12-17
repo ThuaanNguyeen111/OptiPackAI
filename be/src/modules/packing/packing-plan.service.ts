@@ -114,6 +114,8 @@ function searchOf(result: SolveResult): PlanOrder['search'] {
     incomplete: s.incomplete,
     rejected_by_measure: s.rejected_by_measure,
     open_after_measure: s.open_after_measure,
+    funnel: s.funnel.map((f) => ({ ...f })),
+    polished: s.polished,
   };
 }
 

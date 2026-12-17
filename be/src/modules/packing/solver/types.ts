@@ -154,6 +154,17 @@ export interface SolverSearch {
   rejected_by_measure: number;
   /** Tổ hợp phép đo chưa loại được — số CP-SAT phải kiểm. */
   open_after_measure: number;
+  /** AOFP-597 — phễu loại dần mọi cách đã thử theo thứ tự tiêu chí (chỉ bậc có loại). */
+  funnel: SearchFunnelStep[];
+  /** Bước gộp/chia đều kiện sau bước tìm đã đổi phương án — phễu là của phương án trước khi chỉnh. */
+  polished: boolean;
+}
+
+/** Sau khi xét tới bậc `tier`, còn `kept` cách ngang phương án tốt nhất (giá trị `best`). */
+export interface SearchFunnelStep {
+  tier: keyof Objective;
+  best: number;
+  kept: number;
 }
 
 /** Kết quả CP-SAT cho 1 tổ hợp thùng (theo thứ tự kiểm; dừng ở tổ hợp đầu tiên không phải "infeasible"). */

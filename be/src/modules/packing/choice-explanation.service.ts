@@ -5,7 +5,7 @@ import { AiSettingsService } from '../ai-settings/ai-settings.service';
 import type { AiProviderConfig } from '../../config/ai.config';
 import { extractRawContent, parseContent } from '../packaging/packing-guide-ai.service';
 import type { PackingPlanDocument } from './schemas/packing-plan.schema';
-import { checkAiExplanation, choiceFacts, type ChoiceExplanation, type ChoiceFacts } from './solver/choice-explanation';
+import { checkAiExplanation, choiceFacts, withFixedPoints, type ChoiceExplanation, type ChoiceFacts } from './solver/choice-explanation';
 
 export type ChoiceExplanationFallback = 'no_api_key' | 'ai_error' | 'ai_invalid_output';
 export interface ChoiceExplanationResult extends ChoiceExplanation {
@@ -18,14 +18,14 @@ export const CHOICE_EXPLANATION_SYSTEM_PROMPT = [
   'Bạn giải thích vì sao bộ giải đóng gói chọn một thùng/túi cho một kiện hàng.',
   'Người đọc: nhân viên kho và hội đồng chấm đồ án — cần hiểu ngay, nhưng phải đúng tinh thần khoa học.',
   'Chỉ dùng các dữ kiện được cho. KHÔNG thêm số, mã thùng hay sự kiện nào không có trong dữ kiện; không suy đoán.',
-  'Khi nhắc phương pháp, giải thích ngắn bằng lời thường: vét cạn = thử hết mọi cách; BRKGA = thuật toán di truyền, mỗi thế hệ giữ các cách xếp tốt và lai tạo ra cách mới;',
-  'so theo thứ tự tiêu chí = như xếp từ điển, chỉ xét tiêu chí sau khi tiêu chí trước hòa; cận dưới = số kiện ít nhất không thể tránh;',
+  'KHÔNG viết mục bộ giải đã thử gì, mục lược dần các cách, mục cắt hạ thùng — hệ thống tự chèn bản đầy đủ. Chỉ viết mục vì sao chọn thùng này và mục có phương án tốt hơn không.',
+  'Thuật ngữ: so theo thứ tự tiêu chí = như xếp từ điển, chỉ xét tiêu chí sau khi tiêu chí trước hòa; cận dưới = số kiện ít nhất không thể tránh;',
   'phép đo = điều kiện cần (thể tích, cân, kích thước) loại tổ hợp không thể chứa hàng; CP-SAT = bộ giải ràng buộc chứng minh chính xác một tổ hợp có xếp vừa hay không.',
   'Các bước lọc nối tiếp nhau: mỗi bước chỉ xét các loại còn lại sau bước trước; nói đúng số loại còn lại, đừng nói một loại "duy nhất" khi dữ kiện ghi còn nhiều loại.',
-  'Chỉ nói "tối ưu" hay "không có phương án tốt hơn" khi dữ kiện có câu Kết luận tối ưu; nếu dữ kiện ghi chế độ không chạy chứng minh thì nói rõ như vậy.',
+  'Chỉ nói "tối ưu" hay "không có phương án tốt hơn" khi dữ kiện có câu Kết luận tối ưu; nếu dữ kiện ghi chế độ không chạy chứng minh thì nói rõ như vậy: phần nào chắc chắn, phần nào chưa, và "tốt nhất" chỉ trong các cách đã thử. Viết câu khẳng định dễ hiểu, tránh phủ định chồng phủ định.',
   'Gọi đúng "túi" hay "thùng" như dữ kiện. Ở mỗi bước, loại được chọn tốt hơn các loại bị loại — đừng viết nó "bằng" các loại khác.',
   'Viết tiếng Việt, câu ngắn, không dùng tên trường dữ liệu, không markdown.',
-  'Trả JSON: {"summary": 1–2 câu nêu thùng được chọn và lý do chính, "points": 3–4 mục {"title": tối đa 8 từ, "body": 1–3 câu}} theo thứ tự: thử gì → vì sao thùng này → có gì tốt hơn không (nếu có dữ kiện).',
+  'Trả JSON: {"summary": 1–2 câu nêu thùng được chọn và lý do chính, "points": 2 mục {"title": tối đa 8 từ, "body": 2–4 câu}} theo thứ tự: vì sao thùng này → có gì tốt hơn không.',
 ].join('\n');
 
 const RESPONSE_SCHEMA = {
@@ -57,7 +57,10 @@ export class ChoiceExplanationService {
   async explain(plan: PackingPlanDocument, parcelNo: number): Promise<ChoiceExplanationResult | null> {
     const facts = choiceFacts(plan, parcelNo);
     if (!facts) return null;
-    const key = `choice-explain:${plan._id.toString()}:${String(plan.version)}:${String(parcelNo)}`;
+    // v3: mục thử gì/lược dần/cắt hạ viết cố định, AI chỉ viết vì sao + tốt hơn không — bỏ bản cũ đã lưu.
+    // CP-SAT chạy nền có thể ghi kết quả mà không tăng version → khoá kèm trạng thái chứng minh, kẻo giữ lời giải thích cũ 7 ngày.
+    const proofState = plan.orders.map((o) => `${o.cp_sat}.${o.proof}`).join(',');
+    const key = `choice-explain:v3:${plan._id.toString()}:${String(plan.version)}:${proofState}:${String(parcelNo)}`;
     const hit = await this.cache.getTemp(key).catch((): null => null);
     if (hit) return JSON.parse(hit) as ChoiceExplanationResult;
 
@@ -90,7 +93,7 @@ export class ChoiceExplanationService {
       this.logger.warn(`AI "${provider.name}" trả giải thích không dùng được (${checked.reason}) — dùng bản viết sẵn.`);
       return fallback('ai_invalid_output');
     }
-    return { ...checked.ok, source: 'ai', model: `${provider.name}/${provider.model}`, fallback_reason: null };
+    return { ...withFixedPoints(checked.ok, facts), source: 'ai', model: `${provider.name}/${provider.model}`, fallback_reason: null };
   }
 
   private async call(provider: AiProviderConfig, facts: string): Promise<string> {

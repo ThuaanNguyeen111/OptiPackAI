@@ -1,5 +1,5 @@
 import { Types } from 'mongoose';
-import { checkAiExplanation, choiceFacts, numbersIn, type ChoiceFacts } from './choice-explanation';
+import { checkAiExplanation, choiceFacts, numbersIn, withFixedPoints, type ChoiceFacts } from './choice-explanation';
 
 const orderId = new Types.ObjectId();
 const row = (code: string, extra: Record<string, unknown> = {}) => ({
@@ -23,20 +23,23 @@ const row = (code: string, extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
+const baseOrder = {
+  order_id: orderId,
+  proof: 'optimal_global' as const,
+  lower_bound_parcels: 1,
+  strategy: 'exhaustive',
+  search: { evaluations: 46, generations: 0, population_size: null, best_at: null, improvements: 0, by_parcels: [{ parcels: 1, count: 40 }], incomplete: 6, rejected_by_measure: 0, open_after_measure: 0, funnel: [] as { tier: string; best: number; kept: number }[] },
+  cp_sat: 'skipped' as const,
+  cp_sat_checks: [],
+  cp_sat_checked: 0,
+  explanation: [] as string[],
+};
+
 // Kế hoạch tối thiểu: 1 đơn vét cạn, túi MAILER-20X30 thắng 2 thùng ở bậc giá, chứng minh toàn cục.
 const plan = {
   solver: { options: { prefer: 'fewest_parcels' as const } },
   orders: [
-    {
-      order_id: orderId,
-      proof: 'optimal_global' as const,
-      lower_bound_parcels: 1,
-      strategy: 'exhaustive',
-      search: { evaluations: 46, generations: 0, population_size: null, best_at: null, improvements: 0, by_parcels: [{ parcels: 1, count: 40 }], incomplete: 6, rejected_by_measure: 0, open_after_measure: 0 },
-      cp_sat: 'skipped' as const,
-      cp_sat_checks: [],
-      cp_sat_checked: 0,
-    },
+    baseOrder,
   ],
   parcels: [
     {
@@ -80,16 +83,112 @@ describe('choiceFacts — AOFP-597 vì sao chọn thùng bằng lời', () => {
 
   it('kiện không có → null; chế độ không chứng minh → không có phần "tốt hơn không"', () => {
     expect(choiceFacts(plan, 9)).toBeNull();
-    const fullest = { ...plan, solver: { options: { prefer: 'fullest' as const } } } as typeof plan;
+    // Proven theo nhãn đơn: Đầy thùng nhất có nhãn chứng minh (1 túi, proveFullest) → vẫn có mục chứng minh + kết luận.
+    const fullestProven = factsOf({ ...plan, solver: { options: { prefer: 'fullest' as const } } });
+    expect(fullestProven.proven).toBe(true);
+    expect(fullestProven.template.summary).toContain('tối ưu toàn cục');
+    const fullest = { ...plan, solver: { options: { prefer: 'fullest' as const } }, orders: [{ ...baseOrder, proof: 'heuristic' }] } as unknown as typeof plan;
     const f = factsOf(fullest);
-    expect(f.template.points.map((p) => p.title)).not.toContain('Có phương án nào tốt hơn không');
     expect(f.template.summary).not.toContain('Kết luận');
-    expect(f.lines.join(' ')).toContain('không chạy phần chứng minh tối ưu');
+    const better = f.template.points.find((p) => p.title === 'Có phương án nào tốt hơn không')?.body ?? '';
+    expect(better).toContain('Kế hoạch này chưa chạy phần chứng minh tối ưu (tính trước khi chế độ Đầy thùng nhất có phần chứng minh) — bấm Tính lại để chạy.');
+    expect(better).toContain('Về số kiện thì chắc chắn: 1 kiện bằng số kiện tối thiểu');
+    expect(better).toContain('MAILER-20X30 là tốt nhất trong 46 cách xếp bộ giải đã thử; có thể còn cách xếp khác đầy hơn');
+    const total = factsOf({ ...fullest, solver: { options: { prefer: 'lowest_total_vnd' as const } } });
+    expect(total.lines.join(' ')).toContain('Chế độ Tổng tiền thấp nhất chưa có phần chứng minh tối ưu');
+    expect(checkAiExplanation({ summary: 'MAILER-20X30 đầy nhất.', points: [{ title: 'a', body: 'b' }, { title: 'c', body: better }] }, f)).toHaveProperty('ok');
     const claim = { summary: 'Túi MAILER-20X30 là tối ưu toàn cục.', points: [{ title: 'a', body: 'b' }, { title: 'c', body: 'không có phương án nào tốt hơn.' }] };
     expect(checkAiExplanation(claim, f)).toHaveProperty('reason');
     expect(checkAiExplanation(claim, factsOf(plan))).toHaveProperty('ok');
     const hedged = { ...claim, summary: 'Túi MAILER-20X30 tốt nhất trong các cách đã thử. Chế độ này không chạy chứng minh nên không khẳng định được không có phương án tốt hơn.' };
     expect(checkAiExplanation({ ...hedged, points: [{ title: 'a', body: 'b' }, { title: 'c', body: 'd' }] }, f)).toHaveProperty('ok');
+  });
+
+  it('BRKGA: kể quần thể đầu, cách tốt nhất từ đâu, vì sao dừng — và lý do dừng đúng luật vòng lặp', () => {
+    const withSearch = (search: Record<string, unknown>): typeof plan =>
+      ({ ...plan, orders: [{ ...baseOrder, strategy: 'brkga', search: { ...baseOrder.search, incomplete: 0, ...search } }] });
+    // Ca trong ảnh: 40 cách, 0 thế hệ, tốt nhất lần thứ 15 → dừng vì chạm cận dưới, không phải "không cải thiện".
+    const early = factsOf(withSearch({ evaluations: 40, generations: 0, population_size: 40, best_at: 15, by_parcels: [{ parcels: 1, count: 40 }] }));
+    const body = early.template.points[0]?.body ?? '';
+    expect(body).toContain('Vì sao 40 cách: mỗi thế hệ có 10 cách cho mỗi món, ít nhất 40, nhiều nhất 120 — đơn ít món nên lấy mức tối thiểu 40.');
+    expect(body).toContain('Thế hệ đầu: 7 cách mồi theo kinh nghiệm xếp hàng (lần thử 1–7): (1) món thể tích lớn trước');
+    expect(body).toContain('lần thử thứ 15 — một trong 33 cách ngẫu nhiên của thế hệ đầu');
+    expect(body).toContain('bằng cận dưới');
+    expect(body).toContain('Cả 40 cách đều xếp đủ hàng và đều cần 1 kiện.');
+    expect(body).not.toContain('không thế hệ sau nào cải thiện');
+    // 60 cá thể, elite 9 → mỗi thế hệ chấm 51 cách; lần thử 60 + 51×4 = 264 thuộc thế hệ 4; 40 thế hệ → đứng yên 36 ≥ 30.
+    const stalled = factsOf(withSearch({ evaluations: 60 + 51 * 40, generations: 40, population_size: 60, best_at: 264, improvements: 3, by_parcels: [{ parcels: 1, count: 2000 }, { parcels: 2, count: 100 }] }));
+    const b2 = stalled.template.points[0]?.body ?? '';
+    expect(b2).toContain('giữ nguyên 9 cách tốt nhất, thêm 9 cách ngẫu nhiên mới');
+    expect(b2).toContain('sinh ra ở thế hệ thứ 4');
+    expect(b2).toContain('Vì sao dừng: 30 thế hệ liên tiếp');
+    expect(b2).toContain('2.000 cách cần 1 kiện, 100 cách cần 2 kiện');
+    expect(stalled.lines.join(' ')).not.toMatch(/\b[a-z]+_[a-z_]+\b/);
+  });
+
+  it('phễu: kể từng tiêu chí loại bao nhiêu cách tới khi còn cách được chọn; AI chỉ viết vì sao + tốt hơn, mục cố định được ghép lại', () => {
+    const funnel = [
+      { tier: 'parcels', best: 1, kept: 38 },
+      { tier: 'billable_g', best: 2500, kept: 30 },
+      { tier: 'packaging_cost_vnd', best: 5000, kept: 5 },
+    ];
+    const p = { ...plan, orders: [{ ...baseOrder, strategy: 'brkga', search: { ...baseOrder.search, evaluations: 40, population_size: 40, best_at: 1, incomplete: 0, funnel } }], parcels: [{ ...plan.parcels[0], box: { code: 'CTN-007', name: 'Thùng', kind: 'box', inner_mm: { length_mm: 300, width_mm: 200, height_mm: 250 }, outer_mm: { length_mm: 306, width_mm: 206, height_mm: 256 } } }] } as unknown as typeof plan;
+    const f = factsOf(p);
+    const titles = f.template.points.map((x) => x.title);
+    expect(titles.slice(0, 2)).toEqual(['Bộ giải đã thử những gì', 'Lược dần 40 cách tới cách được chọn']);
+    expect(f.template.points[0]?.body).toContain('cách mồi "món thể tích lớn trước"');
+    const body = f.template.points[1]?.body ?? '';
+    expect(body).toContain('Bước 1 — số kiện, tốt nhất 1 kiện: loại 2 cách, còn 38.');
+    expect(body).toContain('Bước 2 — cân tính cước, tốt nhất 2,5 kg: loại 8 cách, còn 30.');
+    expect(body).toContain('Bước 3 — giá thùng + vật tư, tốt nhất 5.000 đ: loại 25 cách, còn 5.');
+    expect(body).toContain('Còn 5 cách giống hệt nhau ở mọi tiêu chí');
+    expect(body).toContain('giữ cách tìm thấy sớm nhất (lần thử thứ 1)');
+    const ai = { summary: 'CTN-007 tốt nhất.', points: [{ title: 'Vì sao', body: 'x' }, { title: 'Tốt hơn?', body: 'y' }] };
+    expect(withFixedPoints(ai, f).points.map((x) => x.title)).toEqual(['Bộ giải đã thử những gì', 'Lược dần 40 cách tới cách được chọn', 'Vì sao', 'Tốt hơn?']);
+  });
+
+  it('chứng minh: nói "có thể tốt hơn" là gì, ví dụ phép đo loại, CP-SAT kiểm bản cắt hạ, "trong mô hình" nghĩa là gì (đơn thật NG-261210-00A6902D68)', () => {
+    const p = {
+      ...plan,
+      orders: [
+        {
+          ...baseOrder,
+          proof: 'optimal_in_model',
+          cp_sat: 'done',
+          cp_sat_checks: [{ boxes: ['CTN-007'], status: 'infeasible', wall_ms: 249 }],
+          cp_sat_checked: 1,
+          search: { ...baseOrder.search, rejected_by_measure: 11, open_after_measure: 1 },
+          explanation: [
+            'Không thể dùng ít hơn 1 kiện (cận dưới theo thể tích, cân và diện tích sàn).',
+            'CTN-015: không thể — món DEP-008-TRANG-28 không vừa thùng nào trong tổ hợp.',
+            'CTN-013: không thể — món DEP-008-TRANG-28 không vừa thùng nào trong tổ hợp.',
+            'CTN-003: không thể — tổng thể tích hàng vượt tổng lòng thùng.',
+            '… và 5 tổ hợp khác cũng bị loại.',
+          ],
+        },
+      ],
+      parcels: [{ ...plan.parcels[0], box_comparison: { prefer: 'fewest_parcels', rows: [row('CTN-006', { is_chosen: true, billable_weight_g: 3000 })] } }],
+    } as unknown as typeof plan;
+    const body = factsOf(p).template.points.find((x) => x.title === 'Có phương án nào tốt hơn không')?.body ?? '';
+    expect(body).toContain('hoặc cùng số kiện nhưng nếu cắt hạ thấp nhất thì cân tính cước có thể dưới 3 kg');
+    expect(body).toContain('Có 12 tổ hợp như vậy.');
+    expect(body).toContain('loại 11 — ví dụ CTN-015, CTN-013: món DEP-008-TRANG-28 không vừa thùng nào trong tổ hợp; CTN-003: tổng thể tích hàng vượt tổng lòng thùng; còn 1 tổ hợp chưa loại được.');
+    expect(body).toContain('CTN-007 cắt hạ đủ thấp để cân tính cước dưới 3 kg: chứng minh không xếp vừa.');
+    expect(body).toContain('"Trong mô hình" vì mô hình CP-SAT cố ý chặt hơn luật xếp thật');
+    const pending = { ...p, orders: [{ ...p.orders[0], cp_sat: 'pending', proof: 'heuristic' }] } as unknown as typeof plan;
+    expect(factsOf(pending).lines.join(' ')).toContain('đang chạy nền');
+  });
+
+  it('cắt hạ: vì sao (cân quy đổi + cước trước/sau theo luật kế hoạch), luật, cách cắt', () => {
+    // CTN-007 lòng 300×200×250 cắt còn 190; ngoài 306×206×256 → 196. Chia 5000, bước 500 g, cân thật 1,31 kg.
+    const box = { code: 'CTN-007', name: 'Thùng 0201', kind: 'box', inner_mm: { length_mm: 300, width_mm: 200, height_mm: 190 }, outer_mm: { length_mm: 306, width_mm: 206, height_mm: 196 }, cut_from_inner_height_mm: 250, cut_from_outer_height_mm: 256, min_cut_height_mm: 100 };
+    const cutPlan = { ...plan, solver: { ...plan.solver, inputs: { volumetric_divisor: 5000, billing_step_g: 500 } }, parcels: [{ ...plan.parcels[0], box, estimated_weight_g: 1310, volumetric_weight_g: 2471 }] } as unknown as typeof plan;
+    const point = factsOf(cutPlan).template.points.find((p) => p.title === 'Vì sao cắt hạ thùng, cắt thế nào')?.body ?? '';
+    expect(point).toContain('cao lòng 25 cm nhưng chồng hàng cao không quá 19 cm, nên cắt bỏ 6 cm');
+    expect(point).toContain('cân quy đổi giảm từ 3,23 kg xuống 2,47 kg, cân tính cước giảm từ 3,5 kg xuống 2,5 kg');
+    expect(point).toContain('không thấp hơn 10 cm');
+    expect(point).toContain('đo từ đáy lòng thùng lên 19 cm');
+    expect(factsOf(plan).template.points.map((p) => p.title)).not.toContain('Vì sao cắt hạ thùng, cắt thế nào');
   });
 
   it('numbersIn chuẩn hoá dấu phân cách kiểu Việt', () => {
@@ -118,7 +217,7 @@ describe('checkAiExplanation — AI không được bịa số', () => {
   it('thiếu mã được chọn / lộ tên trường / sai khuôn → loại', () => {
     expect(checkAiExplanation({ ...ok, summary: 'Túi được chọn vì rẻ nhất.', points: ok.points.map((p) => ({ ...p, body: p.body.replace('CTN-015', 'thùng') })) }, f)).toHaveProperty('reason');
     expect(checkAiExplanation({ ...ok, summary: `${ok.summary} packaging_cost_vnd thấp.` }, f)).toHaveProperty('reason');
-    expect(checkAiExplanation({ summary: ok.summary, points: [ok.points[0]] }, f)).toHaveProperty('reason');
+    expect(checkAiExplanation({ summary: ok.summary, points: [] }, f)).toHaveProperty('reason');
     expect(checkAiExplanation('chuỗi', f)).toHaveProperty('reason');
   });
 });
