@@ -2256,10 +2256,19 @@ export class PackingPlanService {
         await this.applyCpSat(task, null, { boxes, materials });
         continue;
       }
+      // Packer không kết nối được: upgradeWithCpSat nuốt lỗi và trả heuristic → phải ghi unavailable, đừng ghi "done" với 0 tổ hợp đã kiểm.
+      const http = httpCpSatChecker(packer.baseUrl, packer.timeoutMs);
+      const link = { unreachable: false }; // object: TS không theo dõi phép gán trong callback
       const upgraded = await upgradeWithCpSat(
         task.result,
         task.units,
-        httpCpSatChecker(packer.baseUrl, packer.timeoutMs),
+        {
+          check: (request) =>
+            http.check(request).catch((error: unknown) => {
+              link.unreachable = true;
+              throw error;
+            }),
+        },
         {
           availability: task.availability,
           materials,
@@ -2271,7 +2280,7 @@ export class PackingPlanService {
           wallTimeLimitS: packer.wallTimeLimitS,
         },
       );
-      await this.applyCpSat(task, upgraded, { boxes, materials });
+      await this.applyCpSat(task, link.unreachable ? null : upgraded, { boxes, materials });
     }
   }
 

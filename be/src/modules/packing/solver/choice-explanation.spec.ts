@@ -126,26 +126,56 @@ describe('choiceFacts — AOFP-597 vì sao chọn thùng bằng lời', () => {
     expect(stalled.lines.join(' ')).not.toMatch(/\b[a-z]+_[a-z_]+\b/);
   });
 
-  it('phễu: kể từng tiêu chí loại bao nhiêu cách tới khi còn cách được chọn; AI chỉ viết vì sao + tốt hơn, mục cố định được ghép lại', () => {
+  it('từng bước: trước bao nhiêu → sau còn bao nhiêu tới 1 phương án; AI chỉ viết vì sao + tốt hơn, mục cố định được ghép lại', () => {
     const funnel = [
       { tier: 'parcels', best: 1, kept: 38 },
       { tier: 'billable_g', best: 2500, kept: 30 },
       { tier: 'packaging_cost_vnd', best: 5000, kept: 5 },
     ];
-    const p = { ...plan, orders: [{ ...baseOrder, strategy: 'brkga', search: { ...baseOrder.search, evaluations: 40, population_size: 40, best_at: 1, incomplete: 0, funnel } }], parcels: [{ ...plan.parcels[0], box: { code: 'CTN-007', name: 'Thùng', kind: 'box', inner_mm: { length_mm: 300, width_mm: 200, height_mm: 250 }, outer_mm: { length_mm: 306, width_mm: 206, height_mm: 256 } } }] } as unknown as typeof plan;
+    const box = { code: 'CTN-007', name: 'Thùng', kind: 'box', inner_mm: { length_mm: 300, width_mm: 200, height_mm: 250 }, outer_mm: { length_mm: 306, width_mm: 206, height_mm: 256 } };
+    const p = { ...plan, orders: [{ ...baseOrder, strategy: 'brkga', search: { ...baseOrder.search, evaluations: 40, population_size: 40, best_at: 1, incomplete: 0, funnel } }], parcels: [{ ...plan.parcels[0], box }] } as unknown as typeof plan;
     const f = factsOf(p);
     const titles = f.template.points.map((x) => x.title);
-    expect(titles.slice(0, 2)).toEqual(['Bộ giải đã thử những gì', 'Lược dần 40 cách tới cách được chọn']);
-    expect(f.template.points[0]?.body).toContain('cách mồi số 1 (thể tích lớn trước)');
-    const body = f.template.points[1]?.body ?? '';
-    expect(body.split('\n').length).toBeGreaterThan(3); // mỗi ý một dòng
-    expect(body).toContain('Bước 1 · số kiện (tốt nhất 1 kiện): loại 2 cách, còn 38.');
-    expect(body).toContain('Bước 2 · cân tính cước (tốt nhất 2,5 kg): loại 8 cách, còn 30.');
-    expect(body).toContain('Bước 3 · giá thùng + vật tư (tốt nhất 5.000 đ): loại 25 cách, còn 5.');
-    expect(body).toContain('Kết quả: còn 5 cách giống hệt nhau ở mọi tiêu chí');
-    expect(body).toContain('giữ cách tìm thấy sớm nhất (lần thử thứ 1)');
+    expect(titles.slice(0, 2)).toEqual(['Từ 40 cách tới 1 phương án', 'Bộ giải đã thử những gì']);
+    expect(f.template.points[1]?.body).toContain('cách mồi số 1 (thể tích lớn trước)');
+    const body = f.template.points[0]?.body ?? '';
+    expect(body.split('\n')).toEqual([
+      expect.stringContaining('Bước 1 · Chọn để thử: 40 — BRKGA chỉ thử 40 tổ hợp'),
+      'Bước 2 · Xếp đủ hàng: 40 → 40 (cách nào cũng xếp đủ).',
+      'Bước 3 · số kiện (tốt nhất 1 kiện): 40 → 38 — loại 2 cách kém hơn; cách hòa mới so tiếp tiêu chí sau.',
+      'Bước 4 · cân tính cước (tốt nhất 2,5 kg): 38 → 30 — loại 8 cách kém hơn; cách hòa mới so tiếp tiêu chí sau.',
+      'Bước 5 · giá thùng + vật tư (tốt nhất 5.000 đ): 30 → 5 — loại 25 cách kém hơn; cách hòa mới so tiếp tiêu chí sau.',
+      'Bước 6 · Chọn 1: 5 → 1 — 5 cách giống hệt nhau ở mọi tiêu chí (cùng thùng, cùng số đo), giữ lần thử thứ 1: CTN-007.',
+      'Bước 7 · Kiểm phần không thử: không bộ thùng nào có thể cho kết quả tốt hơn CTN-007, kể cả cắt hạ thấp nhất → không tổ hợp không thử nào thắng được.',
+      'Kết quả: CTN-007 — trong mọi tổ hợp chắc chắn không có phương án tốt hơn.',
+    ]);
     const ai = { summary: 'CTN-007 tốt nhất.', points: [{ title: 'Vì sao', body: 'x' }, { title: 'Tốt hơn?', body: 'y' }] };
-    expect(withFixedPoints(ai, f).points.map((x) => x.title)).toEqual(['Bộ giải đã thử những gì', 'Lược dần 40 cách tới cách được chọn', 'Vì sao', 'Có phương án nào tốt hơn không']);
+    expect(withFixedPoints(ai, f).points.map((x) => x.title)).toEqual(['Từ 40 cách tới 1 phương án', 'Bộ giải đã thử những gì', 'Vì sao', 'Có phương án nào tốt hơn không']);
+  });
+
+  it('từng bước có không gian tìm: 246.960 → 40 là chọn để thử, không phải loại; CP-SAT không chạy được thì nói rõ, không ghi "loại 0"', () => {
+    const funnel = [
+      { tier: 'parcels', best: 1, kept: 28 },
+      { tier: 'billable_g', best: 3000, kept: 5 },
+    ];
+    const box = { code: 'CTN-006', name: 'Thùng', kind: 'box', inner_mm: { length_mm: 300, width_mm: 200, height_mm: 250 }, outer_mm: { length_mm: 306, width_mm: 206, height_mm: 256 } };
+    const order = {
+      ...baseOrder,
+      strategy: 'brkga',
+      proof: 'heuristic' as const,
+      cp_sat: 'unavailable' as const,
+      search: { ...baseOrder.search, evaluations: 40, population_size: 40, best_at: 15, incomplete: 0, funnel, rejected_by_measure: 11, open_after_measure: 1, space: { units: 3, variants: 14, boxes: 15 } },
+    };
+    const p = { ...plan, orders: [order], parcels: [{ ...plan.parcels[0], box }] } as unknown as typeof plan;
+    const point = factsOf(p).template.points[0];
+    expect(point?.title).toBe('Từ 246.960 tổ hợp tới 1 phương án');
+    const body = point?.body ?? '';
+    expect(body).toContain('Bước 1 · Toàn bộ: 246.960 tổ hợp có thể (6 thứ tự đặt × 2.744 cách đặt × 15 loại thùng).');
+    expect(body).toContain('Bước 2 · Chọn để thử: 246.960 → 40 — BRKGA chỉ thử 40 tổ hợp');
+    expect(body).toContain('246.920 tổ hợp còn lại không thử');
+    expect(body).toContain('có 12 bộ như vậy; phép đo nhanh loại 11 → còn 1; CP-SAT không chạy được');
+    expect(body).not.toContain('CP-SAT loại 0');
+    expect(body).toContain('Kết quả: CTN-006 là tốt nhất trong 40 cách đã thử; còn bộ thùng có thể tốt hơn chưa loại được nên chưa chắc là tối ưu.');
   });
 
   it('chứng minh: nói "có thể tốt hơn" là gì, ví dụ phép đo loại, CP-SAT kiểm bản cắt hạ, "trong mô hình" nghĩa là gì (đơn thật NG-261210-00A6902D68)', () => {

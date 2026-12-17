@@ -145,7 +145,14 @@ const FUNNEL_TIER: Record<string, [string, ((v: number) => string) | null]> = {
 };
 
 /** n! × variants^n × boxes (công thức exhaustive) — tính bằng log để đơn nhiều món không tràn số. */
-function spaceOf(sp: { units: number; variants: number; boxes: number }): { units: number; formula: string; total: string; ratio: string; log10: number } {
+function spaceOf(sp: { units: number; variants: number; boxes: number }): {
+  units: number;
+  formula: string;
+  short: string;
+  total: string;
+  ratio: string;
+  log10: number;
+} {
   const u = sp.units;
   let logFact = 0;
   for (let i = 2; i <= u; i += 1) logFact += Math.log10(i);
@@ -154,6 +161,7 @@ function spaceOf(sp: { units: number; variants: number; boxes: number }): { unit
   return {
     units: u,
     formula: `${n(u)} món → ${big(logFact)} thứ tự đặt (${n(u)}!) × ${big(logPlace)} cách đặt (${n(sp.variants)} cách hướng/gập mỗi món, mũ ${n(u)}) × ${n(sp.boxes)} loại thùng`,
+    short: `${big(logFact)} thứ tự đặt × ${big(logPlace)} cách đặt × ${n(sp.boxes)} loại thùng`,
     total: big(log10),
     ratio: big(log10 - Math.log10(EXHAUSTIVE_MAX_EVALUATIONS)),
     log10,
@@ -283,26 +291,72 @@ function cpSatStory(order: PlanLike['orders'][number], used: number, below: stri
   return `CP-SAT: bộ giải ràng buộc của Google OR-Tools dựng mô hình xếp chính xác cho từng tổ hợp còn lại — ${each.join('; ')}${more > 0 ? `; và ${n(more)} tổ hợp khác` : ''}.`;
 }
 
-/** Phễu: từ mọi cách đã thử, mỗi tiêu chí loại bao nhiêu, cho tới khi còn cách được chọn. null = kế hoạch cũ / túi thắng. */
-function funnelStory(s: Search, prefer: SolvePreference): string[] | null {
+const CP_SAT_NOT_RUN: Record<string, string> = {
+  pending: 'đang chạy nền',
+  unavailable: 'không chạy được (máy chủ CP-SAT không phản hồi) — chạy lại máy chủ rồi bấm Tính lại',
+  skipped: 'không chạy cho đơn này',
+};
+
+/**
+ * Từng bước từ toàn bộ không gian tìm tới 1 phương án: trước bao nhiêu → sau còn bao nhiêu.
+ * Bước "chọn để thử" không phải loại bỏ — phần không thử được phần chứng minh (theo bộ thùng) phủ ở bước cuối.
+ * null = kế hoạch cũ chưa có phễu (giữ mục "Bộ giải đã thử những gì" như trước).
+ */
+function stepsStory(s: Search, strategy: string, prefer: SolvePreference, code: string, order: PlanLike['orders'][number], ranProof: boolean): string[] | null {
   const steps = s.funnel ?? [];
   if (steps.length === 0) return null;
-  const out = [
-    `Cách lọc: từ ${n(s.evaluations)} cách, so lần lượt từng tiêu chí của chế độ ${PREFER[prefer]} — cách kém hơn bị loại, chỉ cách hòa mới so tiếp tiêu chí sau.`,
-  ];
-  let prev = s.evaluations;
-  steps.forEach((f, i) => {
+  const sp = s.space ? spaceOf(s.space) : null;
+  const E = s.evaluations;
+  const complete = E - s.incomplete;
+  const out: string[] = [];
+  const step = (label: string, text: string): void => {
+    out.push(`Bước ${String(out.length + 1)} · ${label}: ${text}`);
+  };
+  // Phần không thử: ghi số đủ khi đếm được, số quá lớn thì nói "gần như toàn bộ".
+  const untried = sp && sp.log10 < 12 ? n(Math.round(10 ** sp.log10) - E) : 'gần như toàn bộ';
+  if (sp) step('Toàn bộ', `${sp.total} tổ hợp có thể (${sp.short}).`);
+  if (strategy === 'exhaustive') step('Thử', `vét cạn — thử cả ${n(E)} tổ hợp, không bỏ cái nào.`);
+  else
+    step(
+      'Chọn để thử',
+      `${sp ? `${sp.total} → ${n(E)}` : n(E)} — BRKGA chỉ thử ${n(E)} tổ hợp (${n(Math.min(SEED_ORDERINGS, E))} cách mồi theo kinh nghiệm, còn lại ngẫu nhiên rồi lai tạo); ${sp ? `${untried} tổ hợp còn lại không thử — bước cuối cho biết vì sao vẫn không bỏ lỡ phương án tốt hơn` : 'phần còn lại không thử'}.`,
+    );
+  step('Xếp đủ hàng', `${n(E)} → ${n(complete)}${s.incomplete > 0 ? ` (bỏ ${n(s.incomplete)} cách còn sót món)` : ' (cách nào cũng xếp đủ)'}.`);
+  let prev = complete;
+  for (const f of steps) {
     const [label, fmt] = FUNNEL_TIER[f.tier] ?? [f.tier, null];
-    out.push(`Bước ${String(i + 1)} · ${label}${fmt ? ` (tốt nhất ${fmt(f.best)})` : ''}: loại ${n(prev - f.kept)} cách, còn ${n(f.kept)}.`);
+    step(`${label}${fmt ? ` (tốt nhất ${fmt(f.best)})` : ''}`, `${n(prev)} → ${n(f.kept)} — loại ${n(prev - f.kept)} cách kém hơn; cách hòa mới so tiếp tiêu chí sau.`);
     prev = f.kept;
-  });
-  const at = s.best_at != null ? ` (lần thử thứ ${n(s.best_at)})` : '';
+  }
+  const at = s.best_at != null ? `lần thử thứ ${n(s.best_at)}` : 'cách tìm thấy sớm nhất';
+  if (prev > 1) step('Chọn 1', `${n(prev)} → 1 — ${n(prev)} cách giống hệt nhau ở mọi tiêu chí (cùng thùng, cùng số đo), giữ ${at}: ${code}.`);
+  else out.push(`Còn 1: ${at} — ${code}.`);
+  if (s.polished === true) out.push('Sau đó: thử gộp hai kiện và chia đều hàng giữa các kiện, tìm được bản tốt hơn — kế hoạch cuối là bản đã chỉnh.');
+
+  // Phần không thử: tổ hợp nào thắng được cũng phải dùng một bộ thùng có thể cho kết quả tốt hơn → xét theo bộ thùng là phủ hết.
+  const cand = s.rejected_by_measure + s.open_after_measure;
+  const proven = order.proof !== 'heuristic';
+  const tried = `${code} là tốt nhất trong ${n(E)} cách đã thử`;
+  if (!ranProof) {
+    out.push(`Kết quả: ${tried}; ${sp ? `${untried} tổ hợp không thử chưa được kiểm` : 'phần không thử chưa được kiểm'} (chế độ ${PREFER[prefer]} chưa có chứng minh cho kế hoạch này).`);
+    return out;
+  }
+  if (cand === 0) step('Kiểm phần không thử', `không bộ thùng nào có thể cho kết quả tốt hơn ${code}, kể cả cắt hạ thấp nhất → không tổ hợp không thử nào thắng được.`);
+  else {
+    const infeasible = (order.cp_sat_checks ?? []).filter((c) => c.status === 'infeasible').length;
+    const left = proven ? 0 : Math.max(0, s.open_after_measure - infeasible);
+    step(
+      'Kiểm phần không thử',
+      `tổ hợp nào thắng được ${code} cũng phải dùng một bộ thùng có thể cho kết quả tốt hơn — có ${n(cand)} bộ như vậy; phép đo nhanh loại ${n(s.rejected_by_measure)} → còn ${n(s.open_after_measure)}${s.open_after_measure === 0 ? '' : order.cp_sat === 'done' ? `; CP-SAT loại ${n(infeasible)} → còn ${n(left)}` : `; CP-SAT ${CP_SAT_NOT_RUN[order.cp_sat] ?? 'chưa chạy'} → ${n(s.open_after_measure)} bộ chưa kiểm`}.`,
+    );
+  }
   out.push(
-    prev === 1
-      ? `Kết quả: còn đúng 1 cách — đó là cách được chọn${at}.`
-      : `Kết quả: còn ${n(prev)} cách giống hệt nhau ở mọi tiêu chí (cùng thùng, cùng số đo; chỉ khác dãy số sinh ra chúng) — bộ giải giữ cách tìm thấy sớm nhất${at}.`,
+    order.proof === 'optimal_global'
+      ? `Kết quả: ${code} — trong ${sp ? sp.total : 'mọi'} tổ hợp chắc chắn không có phương án tốt hơn.`
+      : order.proof === 'optimal_in_model'
+        ? `Kết quả: ${code} — trong ${sp ? sp.total : 'mọi'} tổ hợp không có phương án tốt hơn, theo mô hình CP-SAT (xem mục "Có phương án nào tốt hơn không").`
+        : `Kết quả: ${tried}; còn bộ thùng có thể tốt hơn chưa loại được nên chưa chắc là tối ưu.`,
   );
-  if (s.polished === true) out.push('Sau đó: bộ giải thử gộp hai kiện và chia đều hàng giữa các kiện, tìm được phương án tốt hơn — kế hoạch cuối là bản đã chỉnh này.');
   return out;
 }
 
@@ -336,11 +390,6 @@ export function choiceFacts(plan: PlanLike, parcelNo: number): ChoiceFacts | nul
     const search = [...how, kept, ...mailerNote];
     lines.push(...search);
     fixedSearch.push({ title: 'Bộ giải đã thử những gì', body: search.join('\n') });
-    const funnel = parcel.box.kind === 'mailer' ? null : funnelStory(s, prefer);
-    if (funnel) {
-      lines.push(...funnel);
-      fixedSearch.push({ title: `Lược dần ${n(s.evaluations)} cách tới cách được chọn`, body: funnel.join('\n') });
-    }
     points.push(...fixedSearch);
   }
 
@@ -451,6 +500,15 @@ export function choiceFacts(plan: PlanLike, parcelNo: number): ChoiceFacts | nul
     lines.push(...body);
     fixedBetter = { title: 'Có phương án nào tốt hơn không', body: body.join('\n') };
     points.push(fixedBetter);
+  }
+
+  // ⓪ Từng bước từ toàn bộ tổ hợp tới 1 phương án — đứng đầu, cần số của phần chứng minh nên dựng sau cùng.
+  const steps = s && parcel.box.kind !== 'mailer' ? stepsStory(s, order.strategy, prefer, code, order, ranProof) : null;
+  if (s && steps) {
+    const point = { title: `Từ ${s.space ? `${spaceOf(s.space).total} tổ hợp` : `${n(s.evaluations)} cách`} tới 1 phương án`, body: steps.join('\n') };
+    lines.push(...steps);
+    fixedSearch.unshift(point);
+    points.unshift(point);
   }
 
   const summary =
