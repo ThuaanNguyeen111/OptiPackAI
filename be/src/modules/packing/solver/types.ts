@@ -167,6 +167,17 @@ export interface SearchSpace {
   units: number;
   variants: number;
   boxes: number;
+  /** Từng món: số hướng xoay khi để nguyên / gập đôi / gập tư (chỉ tính hướng vừa ít nhất một thùng). */
+  per_unit: SearchSpaceUnit[];
+  /** Mã các loại thùng bộ giải được chọn (đã bỏ thùng bị loại trừ). */
+  box_codes: string[];
+}
+
+export interface SearchSpaceUnit {
+  sku: string;
+  plain: number;
+  half: number;
+  quarter: number;
 }
 
 /** Sau khi xét tới bậc `tier`, còn `kept` cách ngang phương án tốt nhất (giá trị `best`). */

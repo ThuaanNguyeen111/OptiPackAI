@@ -1,4 +1,4 @@
-import { foldShapes, orientedDims } from '../../packaging/engine/units';
+import { foldCount, foldShapes, orientedDims } from '../../packaging/engine/units';
 import { validateCandidate } from '../../packaging/engine/validator';
 import { lowerBoundCartons } from '../../packaging/engine/lower-bound';
 import { orderUnits } from '../../packaging/engine/greedy-packer';
@@ -409,7 +409,16 @@ export function solveOrder(
       rejected_by_measure: proof.rejected,
       open_after_measure: proof.openCandidates.length,
       funnel: eliminationFunnel(seen, searchBest.objective, prefer),
-      space: { units: n, variants: Math.max(...variants.map((v) => v.length), 1), boxes: Math.max(1, boxes.length) },
+      space: {
+        units: n,
+        variants: Math.max(...variants.map((v) => v.length), 1),
+        boxes: Math.max(1, boxes.length),
+        per_unit: units.map((u, i) => {
+          const at = (folds: number): number => (variants[i] ?? []).filter((v) => foldCount(v.unit) === folds).length;
+          return { sku: u.sku, plain: at(0), half: at(1), quarter: at(2) };
+        }),
+        box_codes: boxes.map((b) => b.code),
+      },
       polished: best !== searchBest,
     },
   };

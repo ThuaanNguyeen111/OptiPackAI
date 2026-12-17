@@ -18,13 +18,20 @@ function PointBody({ body }: { body: string }) {
   return (
     <ul className="mt-1.5 space-y-1.5 border-l-2 border-line pl-3">
       {lines.map((line, i) => {
-        const m = LABELED.exec(line)
+        // "- " đầu dòng = ý con của dòng trên (BE: chi tiết của một bước) → thụt vào, chữ nhỏ hơn.
+        const child = line.startsWith('- ')
+        const m = LABELED.exec(child ? line.slice(2) : line)
         return (
-          <li key={i} className="text-sm leading-relaxed text-ink-muted">
+          <li
+            key={i}
+            className={child ? 'ml-4 list-disc text-xs leading-relaxed text-ink-muted marker:text-ink-subtle' : 'text-sm leading-relaxed text-ink-muted'}
+          >
             {m ? (
               <>
                 <span className="font-medium text-ink">{m[1]}:</span> {m[2]}
               </>
+            ) : child ? (
+              line.slice(2)
             ) : (
               line
             )}

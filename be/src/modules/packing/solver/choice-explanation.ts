@@ -168,6 +168,12 @@ function spaceOf(sp: { units: number; variants: number; boxes: number }): {
   };
 }
 
+/** Mọi thứ tự của danh sách (chỉ dùng cho đơn ≤ 3 món: tối đa 6 dòng). */
+function permutations<T>(xs: T[]): T[][] {
+  if (xs.length <= 1) return [xs];
+  return xs.flatMap((x, i) => permutations([...xs.slice(0, i), ...xs.slice(i + 1)]).map((rest) => [x, ...rest]));
+}
+
 /** Số từ log10: dưới 10^12 ghi đủ, lớn hơn ghi "khoảng a × 10^k". */
 function big(log10: number): string {
   if (log10 < 12) return n(Math.round(10 ** log10));
@@ -293,7 +299,7 @@ function cpSatStory(order: PlanLike['orders'][number], used: number, below: stri
 
 const CP_SAT_NOT_RUN: Record<string, string> = {
   pending: 'đang chạy nền',
-  unavailable: 'không chạy được (máy chủ CP-SAT không phản hồi) — chạy lại máy chủ rồi bấm Tính lại',
+  unavailable: 'không chạy được (máy chủ CP-SAT không phản hồi)',
   skipped: 'không chạy cho đơn này',
 };
 
@@ -309,18 +315,66 @@ function stepsStory(s: Search, strategy: string, prefer: SolvePreference, code: 
   const E = s.evaluations;
   const complete = E - s.incomplete;
   const out: string[] = [];
+  let no = 0;
   const step = (label: string, text: string): void => {
-    out.push(`Bước ${String(out.length + 1)} · ${label}: ${text}`);
+    no += 1;
+    out.push(`Bước ${String(no)} · ${label}: ${text}`);
+  };
+  /** Dòng con của bước vừa ghi — FE thụt vào ("- " đầu dòng). */
+  const sub = (label: string, text: string): void => {
+    out.push(`- ${label}: ${text}`);
   };
   // Phần không thử: ghi số đủ khi đếm được, số quá lớn thì nói "gần như toàn bộ".
   const untried = sp && sp.log10 < 12 ? n(Math.round(10 ** sp.log10) - E) : 'gần như toàn bộ';
-  if (sp) step('Toàn bộ', `${sp.total} tổ hợp có thể (${sp.short}).`);
-  if (strategy === 'exhaustive') step('Thử', `vét cạn — thử cả ${n(E)} tổ hợp, không bỏ cái nào.`);
-  else
-    step(
-      'Chọn để thử',
-      `${sp ? `${sp.total} → ${n(E)}` : n(E)} — BRKGA chỉ thử ${n(E)} tổ hợp (${n(Math.min(SEED_ORDERINGS, E))} cách mồi theo kinh nghiệm, còn lại ngẫu nhiên rồi lai tạo); ${sp ? `${untried} tổ hợp còn lại không thử — bước cuối cho biết vì sao vẫn không bỏ lỡ phương án tốt hơn` : 'phần còn lại không thử'}.`,
+  if (s.space && sp) {
+    const u = s.space.units;
+    const per = s.space.per_unit ?? [];
+    const names = per.map((x, i) => `${String.fromCharCode(65 + i)} = ${x.sku}`);
+    const letters = per.map((_, i) => String.fromCharCode(65 + i));
+    step('Toàn bộ', `${sp.total} tổ hợp. Mỗi tổ hợp là một lựa chọn gồm: thứ tự đặt món + cách đặt từng món + loại thùng.`);
+    sub(
+      'Thứ tự đặt',
+      `${n(u)} món${names.length === u ? ` (${names.join(', ')})` : ''}, món nào vào thùng trước → ${Array.from({ length: u }, (_, i) => n(u - i)).join(' × ')} = ${big(Math.log10(Array.from({ length: u }, (_, i) => i + 1).reduce((a, b) => a * b, 1)))} thứ tự${u <= 3 && letters.length === u ? ` (${permutations(letters).map((x) => x.join('→')).join(', ')})` : ''}.`,
     );
+    per.forEach((x, i) => {
+      const forms = [x.plain > 0 ? `${n(x.plain)} hướng xoay khi để nguyên` : '', x.half > 0 ? `${n(x.half)} khi gập đôi` : '', x.quarter > 0 ? `${n(x.quarter)} khi gập tư` : ''].filter(Boolean);
+      sub(`Cách đặt món ${letters[i] ?? ''} (${x.sku})`, `${forms.join(' + ')} = ${n(x.plain + x.half + x.quarter)} cách${x.half + x.quarter === 0 ? ' (không gập được)' : ''}.`);
+    });
+    sub(
+      'Cách đặt cả đơn',
+      `bộ giải dùng chung lưới ${n(s.space.variants)} cách cho mỗi món (mức của món nhiều cách nhất) → ${Array.from({ length: u }, () => n(s.space?.variants ?? 0)).join(' × ')} = ${big(u * Math.log10(Math.max(1, s.space.variants)))}.`,
+    );
+    const codes = s.space.box_codes ?? [];
+    sub('Loại thùng', `${n(s.space.boxes)} loại trong danh mục${codes.length > 0 ? ` (${codes.join(', ')})` : ''}.`);
+    sub('Nhân lại', `${sp.short.replace(/ thứ tự đặt| cách đặt| loại thùng/g, '')} = ${sp.total} tổ hợp.`);
+  }
+  if (strategy === 'exhaustive') step('Thử', `vét cạn — thử cả ${n(E)} tổ hợp, không bỏ cái nào.`);
+  else {
+    const P = Math.max(4, s.population_size ?? 0);
+    const seeds = Math.min(SEED_ORDERINGS, P);
+    const elite = Math.max(1, Math.round(P * DEFAULT_BRKGA.eliteFraction));
+    const mutant = Math.max(1, Math.round(P * DEFAULT_BRKGA.mutantFraction));
+    const u = s.space?.units;
+    step('Chọn để thử', `${sp ? `${sp.total} → ` : ''}${n(E)} tổ hợp được thử bằng thuật toán di truyền BRKGA.`);
+    if (sp)
+      sub(
+        'Vì sao không thử hết',
+        `mỗi tổ hợp phải dựng cách xếp 3D thật rồi chấm điểm; thử hết chỉ làm khi tối đa ${n(EXHAUSTIVE_MAX_UNITS)} món và dưới ${n(EXHAUSTIVE_MAX_EVALUATIONS)} tổ hợp — đơn này ${sp.total} tổ hợp, gấp ${sp.ratio} lần mức đó.`,
+      );
+    if (u != null) {
+      const raw = POPULATION_PER_UNIT * u;
+      sub(`Vì sao mỗi thế hệ ${n(P)} cách`, `${n(POPULATION_PER_UNIT)} cách × ${n(u)} món = ${n(raw)}${raw < POPULATION_MIN ? `, dưới mức tối thiểu nên lấy ${n(POPULATION_MIN)}` : raw > POPULATION_MAX ? `, vượt mức tối đa nên lấy ${n(POPULATION_MAX)}` : ''}.`);
+    }
+    sub(`${n(seeds)} cách mồi (lần thử 1–${n(seeds)})`, `xếp theo kinh nghiệm — ${SEED_NAMES.slice(0, seeds).map((x, i) => `${String(i + 1)}. ${x}`).join('; ')}.`);
+    sub(`${n(P - seeds)} cách ngẫu nhiên (lần thử ${n(seeds + 1)}–${n(P)})`, 'thứ tự, cách đặt và thùng chọn ngẫu nhiên, để thử cả kiểu xếp không theo lối mòn.');
+    sub(
+      'Lai tạo',
+      s.generations === 0
+        ? `không cần — ${s.best_at != null ? `lần thử thứ ${n(s.best_at)}` : 'thế hệ đầu'} đã xếp được ${n(order.lower_bound_parcels)} kiện, bằng số kiện ít nhất không thể tránh, nên dừng ngay sau ${n(E)} lần thử.`
+        : `chạy ${n(s.generations)} thế hệ, mỗi thế hệ giữ ${n(elite)} cách tốt nhất, thêm ${n(mutant)} cách ngẫu nhiên, còn lại lai cách tốt với cách thường — tổng ${n(E)} lần thử.`,
+    );
+    if (sp) sub('Không thử', `${untried} tổ hợp — Bước cuối cho biết vì sao vẫn không bỏ lỡ phương án tốt hơn.`);
+  }
   step('Xếp đủ hàng', `${n(E)} → ${n(complete)}${s.incomplete > 0 ? ` (bỏ ${n(s.incomplete)} cách còn sót món)` : ' (cách nào cũng xếp đủ)'}.`);
   let prev = complete;
   for (const f of steps) {
@@ -347,7 +401,7 @@ function stepsStory(s: Search, strategy: string, prefer: SolvePreference, code: 
     const left = proven ? 0 : Math.max(0, s.open_after_measure - infeasible);
     step(
       'Kiểm phần không thử',
-      `tổ hợp nào thắng được ${code} cũng phải dùng một bộ thùng có thể cho kết quả tốt hơn — có ${n(cand)} bộ như vậy; phép đo nhanh loại ${n(s.rejected_by_measure)} → còn ${n(s.open_after_measure)}${s.open_after_measure === 0 ? '' : order.cp_sat === 'done' ? `; CP-SAT loại ${n(infeasible)} → còn ${n(left)}` : `; CP-SAT ${CP_SAT_NOT_RUN[order.cp_sat] ?? 'chưa chạy'} → ${n(s.open_after_measure)} bộ chưa kiểm`}.`,
+      `tổ hợp nào thắng được ${code} cũng phải dùng một bộ thùng có thể cho kết quả tốt hơn — có ${n(cand)} bộ như vậy; phép đo nhanh loại ${n(s.rejected_by_measure)} → còn ${n(s.open_after_measure)}${s.open_after_measure === 0 ? '' : order.cp_sat === 'done' ? `; CP-SAT loại ${n(infeasible)} → còn ${n(left)}` : `; CP-SAT ${CP_SAT_NOT_RUN[order.cp_sat] ?? 'chưa chạy'} → còn ${n(s.open_after_measure)} bộ chưa kiểm${order.cp_sat === 'unavailable' ? ' (bật lại máy chủ CP-SAT rồi bấm Tính lại)' : ''}`}.`,
     );
   }
   out.push(
@@ -507,8 +561,10 @@ export function choiceFacts(plan: PlanLike, parcelNo: number): ChoiceFacts | nul
   if (s && steps) {
     const point = { title: `Từ ${s.space ? `${spaceOf(s.space).total} tổ hợp` : `${n(s.evaluations)} cách`} tới 1 phương án`, body: steps.join('\n') };
     lines.push(...steps);
-    fixedSearch.unshift(point);
-    points.unshift(point);
+    // Chuỗi bước đã kể đủ phần "thử gì" (Bước 1–2) → thay mục cũ, không lặp.
+    const old = new Set<ChoicePoint>(fixedSearch);
+    fixedSearch.splice(0, fixedSearch.length, point);
+    points.splice(0, points.length, point, ...points.filter((x) => !old.has(x)));
   }
 
   const summary =

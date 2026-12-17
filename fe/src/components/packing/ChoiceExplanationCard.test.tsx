@@ -37,7 +37,7 @@ describe('ChoiceExplanationCard — AOFP-597', () => {
       ...data,
       source: 'ai',
       points: [
-        { title: 'Bộ giải đã thử những gì', body: 'Vì sao 40 cách: 10 cách cho mỗi món.\nVì sao dừng: đã bằng cận dưới.' },
+        { title: 'Bộ giải đã thử những gì', body: 'Vì sao 40 cách: 10 cách cho mỗi món.\nVì sao dừng: đã bằng cận dưới.\n- Thứ tự đặt: 3 × 2 × 1 = 6.' },
         { title: 'Vì sao là CTN-007', body: 'Ít kiện nhất: rẻ hơn.' },
       ],
     })
@@ -46,6 +46,10 @@ describe('ChoiceExplanationCard — AOFP-597', () => {
     expect(label.tagName).toBe('SPAN')
     expect(label.closest('li')?.textContent).toBe('Vì sao 40 cách: 10 cách cho mỗi món.')
     expect(screen.getAllByRole('listitem', { name: '' }).some((li) => li.textContent === 'Vì sao dừng: đã bằng cận dưới.')).toBe(true)
+    // "- " = ý con: thụt vào, bỏ dấu gạch, nhãn vẫn in đậm.
+    const childLabel = screen.getByText('Thứ tự đặt:')
+    expect(childLabel.closest('li')?.textContent).toBe('Thứ tự đặt: 3 × 2 × 1 = 6.')
+    expect(childLabel.closest('li')?.className).toContain('ml-4')
     // Một dòng (thường là đoạn AI) không tách nhãn.
     expect(screen.getByText('Ít kiện nhất: rẻ hơn.').tagName).toBe('P')
   })

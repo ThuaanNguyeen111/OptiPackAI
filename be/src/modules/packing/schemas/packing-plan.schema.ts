@@ -410,12 +410,25 @@ export class PlanSearchCount {
 export const PlanSearchCountSchema = SchemaFactory.createForClass(PlanSearchCount);
 
 /** AOFP-575 — vết bộ giải của 1 đơn (chỉ số đếm, kích thước cố định). Kế hoạch cũ: null. */
+/** AOFP-597 — một món trong không gian tìm: số hướng xoay theo dạng nguyên / gập đôi / gập tư. */
+@Schema({ _id: false })
+export class PlanSearchSpaceUnit {
+  @Prop({ type: String, required: true }) sku!: string;
+  @Prop({ type: Number, required: true }) plain!: number;
+  @Prop({ type: Number, required: true }) half!: number;
+  @Prop({ type: Number, required: true }) quarter!: number;
+}
+export const PlanSearchSpaceUnitSchema = SchemaFactory.createForClass(PlanSearchSpaceUnit);
+
 /** AOFP-597 — không gian vét cạn = units! × variants^units × boxes. */
 @Schema({ _id: false })
 export class PlanSearchSpace {
   @Prop({ type: Number, required: true }) units!: number;
   @Prop({ type: Number, required: true }) variants!: number;
   @Prop({ type: Number, required: true }) boxes!: number;
+  /** Bản lưu trước khi có chi tiết từng món → vắng. */
+  @Prop({ type: [PlanSearchSpaceUnitSchema], default: undefined }) per_unit?: PlanSearchSpaceUnit[];
+  @Prop({ type: [String], default: undefined }) box_codes?: string[];
 }
 export const PlanSearchSpaceSchema = SchemaFactory.createForClass(PlanSearchSpace);
 
