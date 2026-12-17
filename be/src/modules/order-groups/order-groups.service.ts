@@ -1222,6 +1222,19 @@ export class OrderGroupsService {
   }
 
   /**
+   * 17/12/2026 — tên người lấy hàng (`assigned_staff_id`) để trang Nhóm đơn hiện "ai đang làm"
+   * (trước chỉ trả id; Store Owner không gọi được `staff/search` để tự dịch). 1 truy vấn cho cả danh sách.
+   */
+  async getStaffNames(staffIds: Types.ObjectId[]): Promise<Map<string, string>> {
+    const names = new Map<string, string>();
+    const unique = [...new Map(staffIds.map((id) => [id.toString(), id])).values()];
+    if (unique.length === 0) return names;
+    const users = await this.userModel.find({ _id: { $in: unique } }).select('name').lean();
+    for (const u of users) if (u.name) names.set(u._id.toString(), u.name);
+    return names;
+  }
+
+  /**
    * (09/10/2026) Đơn bên trong 1 nhóm cho màn chi tiết của staff vận hành —
    * trước đây Warehouse/Packaging/Shipping không xem được đơn nào, món gì, giao
    * cho ai (`GET /orders` chỉ Admin/Store Owner). Món gộp theo SKU + biến thể +
