@@ -32,7 +32,9 @@ import {
   recomputePackingPlan,
   markSlipsPrinted,
   parcelSlipPath,
+  getPackingBoxSources,
 } from '../../api/packing-plan.api'
+import { BoxSourceNote } from './BoxSourceNote'
 import {
   decidePartialOrderGroup,
   getOrderGroupById,
@@ -92,6 +94,7 @@ import {
   PACKING_REASON_LABELS,
   REJECT_REASONS,
   type AdjustmentReason,
+  type PackingBoxSources,
   type PackingPlan,
   type PackingPlanParcel,
   type PackingPlanSummary,
@@ -474,6 +477,7 @@ export function PackagingWorkbench() {
     () => null,
   )
   const [boxStock, setBoxStock] = useState<PackagingMaterialStock[]>([])
+  const [boxSources, setBoxSources] = useState<PackingBoxSources | null>(null)
   /** Túi niêm phong đang dùng — kiện túi chỉ đổi sang túi (12/12/2026). */
   const [mailerStock, setMailerStock] = useState<PackagingMaterialStock[]>([])
   const [boxStockError, setBoxStockError] = useState<string | null>(null)
@@ -682,6 +686,25 @@ export function PackagingWorkbench() {
       listRequest.current += 1
     }
   }, [loadList, loadBoxStock])
+
+  // Kiện nào sẽ lấy thùng tái sử dụng / thùng mới: chỉ có nghĩa khi kế hoạch chưa đóng xong.
+  const sourcesGroupId = group?.id ?? null
+  const sourcesPlanLive = plan != null && (plan.status === 'ready' || plan.status === 'approved' || plan.status === 'packing')
+  const sourcesPlanVersion = plan?.version ?? null
+  useEffect(() => {
+    if (!sourcesGroupId || !sourcesPlanLive) return
+    let cancelled = false
+    getPackingBoxSources(sourcesGroupId)
+      .then((data) => {
+        if (!cancelled) window.setTimeout(() => setBoxSources(data), 0)
+      })
+      .catch(() => {
+        if (!cancelled) window.setTimeout(() => setBoxSources(null), 0)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [sourcesGroupId, sourcesPlanLive, sourcesPlanVersion])
 
   useEffect(() => {
     if (isPackagingStaff) return
@@ -2460,6 +2483,12 @@ export function PackagingWorkbench() {
                                 {caption ? (
                                   <p className="text-xs text-ink-muted">{caption}</p>
                                 ) : null}
+                                {sourcesPlanLive && boxSources?.orderGroupId === group?.id ? (
+                                  <BoxSourceNote
+                                    info={boxSources.parcels.find((row) => row.parcelNo === parcel.parcelNo)}
+                                    vi={vi}
+                                  />
+                                ) : null}
                                 <p className="text-xs tabular-nums text-ink-muted">
                                   {formatDimsCm(size.lengthCm, size.widthCm, size.heightCm)}
                                   {boxCutNote(parcel.box, vi)}
@@ -2517,6 +2546,14 @@ export function PackagingWorkbench() {
                             : 'No boxes in the material catalog.'}
                         </p>
                       ) : (
+                        <>
+                        {boxStock.some((row) => row.reusable && row.qtyReused > 0) ? (
+                          <p className="mt-1.5 text-xs text-ink-muted">
+                            {vi
+                              ? 'Khi niêm phong, hệ thống tự lấy thùng tái sử dụng trước; hết mới lấy thùng mới. Không cần chọn tay.'
+                              : 'On seal, the system takes reused boxes first, then new ones. No manual choice needed.'}
+                          </p>
+                        ) : null}
                         <Table containerClassName="mt-1.5 overflow-x-auto" className="text-xs">
                           <TableHeader className="[&_tr]:border-0">
                             <TableRow className="border-0 text-left text-ink-subtle hover:bg-transparent">
@@ -2554,12 +2591,20 @@ export function PackagingWorkbench() {
                                   </TableHead>
                                   <TableCell className={`h-auto bg-transparent px-0 text-xs py-1 pl-2 text-right ${row.qtyNew + row.qtyReused === 0 ? 'text-danger' : ''}`}>
                                     {row.qtyNew + row.qtyReused}
+                                    {row.reusable && row.qtyReused > 0 ? (
+                                      <span className="block text-xs font-normal text-ink-muted">
+                                        {vi
+                                          ? `tái sử dụng ${String(row.qtyReused)} · mới ${String(row.qtyNew)}`
+                                          : `reused ${String(row.qtyReused)} · new ${String(row.qtyNew)}`}
+                                      </span>
+                                    ) : null}
                                   </TableCell>
                                 </TableRow>
                               )
                             })}
                           </TableBody>
                         </Table>
+                        </>
                       )}
                     </details>
                   </section>

@@ -52,7 +52,7 @@ import { Tooltip } from '../ui/Tooltip'
  * Cột Thao tác = max-content (ôm nút, sát mép phải); phần rộng thừa chia cho cột nội dung.
  */
 const OPS_GRID =
-  'grid w-full min-w-[1100px] grid-cols-[32px_minmax(190px,1.4fr)_130px_minmax(160px,1.4fr)_60px_minmax(110px,1fr)_100px_110px_minmax(120px,0.9fr)_max-content] items-stretch'
+  'grid w-full min-w-[1260px] grid-cols-[32px_minmax(190px,1.4fr)_130px_minmax(160px,1.4fr)_60px_minmax(110px,1fr)_120px_minmax(170px,1fr)_minmax(150px,0.9fr)_max-content] items-stretch'
 
 /** Header cột — cùng cỡ/đậm cho mọi cột (không gắn font-mono vào đây) */
 const OPS_HEAD_CELL =
@@ -68,9 +68,9 @@ const OPS_COL = {
   recipient: 'min-w-[160px] justify-center text-center',
   items: 'w-[60px] justify-center text-center',
   total: 'min-w-[110px] justify-center text-center whitespace-nowrap',
-  group: 'w-[120px] justify-center text-center',
-  status: 'w-[110px] justify-center text-center',
-  created: 'min-w-[120px] justify-center text-center whitespace-nowrap',
+  group: 'min-w-0 justify-center text-center',
+  status: 'min-w-0 flex-wrap justify-center gap-1 text-center',
+  created: 'min-w-0 justify-center text-center whitespace-nowrap',
   action: 'justify-end text-right whitespace-nowrap pl-3 pr-6',
 } as const
 
@@ -795,7 +795,7 @@ export function MarketplaceOrdersView({
           >
             {ops ? (
               <div className="w-full overflow-x-auto">
-                <div className="w-full min-w-[1100px]">
+                <div className="w-full min-w-[1260px]">
                 <div
                   className={`${OPS_GRID} border-b border-line`}
                 >

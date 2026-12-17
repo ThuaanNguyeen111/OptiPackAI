@@ -3,7 +3,11 @@ import { useAuth } from '../context/use-auth'
 import { usePortal } from '../context/use-portal'
 import { UserRole } from '../types/auth'
 
-/** Trang Đơn đa kênh — nối GET /orders (+ sync chỉ Admin). Owner: xem, không Lấy hàng. */
+/**
+ * Trang Đơn đa kênh — nối GET /orders (+ sync chỉ Admin). Owner: xem, không Lấy hàng.
+ * Dùng cùng giao diện bảng với trang Đơn hàng của Admin (visualStyle mặc định = admin):
+ * bấm dòng mở trang chi tiết, không còn ngăn bên / CTA Lấy hàng.
+ */
 export function OrdersPage() {
   const { locale } = usePortal()
   const { session } = useAuth()
@@ -17,7 +21,6 @@ export function OrdersPage() {
       title={vi ? 'Đơn đa kênh' : 'Omnichannel Orders'}
       canSync={canSync}
       canPick={canPick}
-      visualStyle="ops"
       breadcrumbs={[
         { label: 'OptiPackAI', to: '/app' },
         { label: vi ? 'Đơn đa kênh' : 'Omnichannel Orders' },

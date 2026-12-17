@@ -1,4 +1,6 @@
+import { useEffect } from 'react'
 import { Navigate, Outlet, useLocation } from 'react-router-dom'
+import { clearAfterLogin, peekAfterLogin, rememberAfterLogin, resolveAfterLogin } from '../../lib/after-login'
 import { useAuth } from '../../context/use-auth'
 import { canAccessPath, homePath } from '../../lib/rbac'
 import { UserRole } from '../../types/auth'
@@ -17,10 +19,17 @@ function RouteSkeleton() {
 export function ProtectedRoute() {
   const { session, ready, features } = useAuth()
   const location = useLocation()
+  const here = location.pathname + location.search
+
+  // Đã vào đúng trang đã nhớ → xoá, lần sau không tự nhảy lại.
+  useEffect(() => {
+    if (session && peekAfterLogin() === here) clearAfterLogin()
+  }, [session, here])
 
   if (!ready) return null
   if (!session) {
-    return <Navigate to="/login" replace state={{ from: location.pathname }} />
+    rememberAfterLogin(here)
+    return <Navigate to="/login" replace />
   }
   if (session.mustChangePassword && location.pathname !== '/change-password') {
     return <Navigate to="/change-password" replace />
@@ -41,7 +50,7 @@ export function GuestRoute() {
     return <Navigate to="/change-password" replace />
   }
   if (session) {
-    return <Navigate to={homePath(session.role)} replace />
+    return <Navigate to={resolveAfterLogin(homePath(session.role))} replace />
   }
   return <Outlet />
 }

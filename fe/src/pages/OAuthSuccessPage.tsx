@@ -9,6 +9,7 @@ import { LoginScene } from '../components/auth/LoginScene'
 import { exchangeGoogleLogin, googleMfaLogin } from '../api/auth.api'
 import { useAuth } from '../context/use-auth'
 import { formatApiError } from '../lib/api'
+import { resolveAfterLogin } from '../lib/after-login'
 import { homePath } from '../lib/rbac'
 import {
   GOOGLE_OAUTH_ERRORS,
@@ -87,7 +88,7 @@ export function OAuthSuccessPage() {
   function enterWorkspace(result: LoginSuccess) {
     applyLoginSuccess(result)
     navigate(
-      result.must_change_password ? '/change-password' : homePath(result.role),
+      result.must_change_password ? '/change-password' : resolveAfterLogin(homePath(result.role)),
       { replace: true },
     )
   }

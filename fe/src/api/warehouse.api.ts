@@ -27,6 +27,7 @@ import type {
   ReserveStockRow,
   ReserveStockStatus,
   CreateStockReceiptInput,
+  RejectStockReceiptInput,
   TransferStockInput,
   UnassignedSku,
   UpdateWarehouseInput,
@@ -933,6 +934,21 @@ export async function createStockReceipt(
   return receipt
 }
 
+/** Từ chối lô: lưu phiếu `rejected`, không cộng tồn, báo Admin + chủ shop. */
+export async function rejectStockReceipt(
+  warehouseId: string,
+  input: RejectStockReceiptInput,
+): Promise<StockReceiptRecord> {
+  const res = await apiRequest<unknown>(`/warehouse/warehouses/${warehouseId}/receipts/reject`, {
+    method: 'POST',
+    auth: true,
+    body: input,
+  })
+  const receipt = mapStockReceipt(res)
+  if (!receipt) throw new Error('Phiếu từ chối không đúng định dạng.')
+  return receipt
+}
+
 /** Gợi ý chia một mã (số lượng lớn) vào các ô còn chỗ. */
 export async function getPutawaySuggestion(
   warehouseId: string,
@@ -950,6 +966,9 @@ export async function getPutawaySuggestion(
   const list = Array.isArray(res?.allocations) ? res.allocations : []
   return {
     shortfall: pickNumber(res?.shortfall),
+    reserveCapped: pickNumber(res?.reserveCapped),
+    reserveLimit: pickNumber(res?.reserveLimit),
+    reserveHeld: pickNumber(res?.reserveHeld),
     allocations: list.flatMap((item) => {
       const row = asRecord(item)
       if (!row) return []

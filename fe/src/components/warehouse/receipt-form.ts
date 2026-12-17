@@ -53,6 +53,10 @@ export type ReceiptLine = {
   suggested?: number
   slipIndex: number | null
   reason: ReasonValue
+  /** Hàng mềm: giữ phần dư trong ô tới sức chứa +30% thay vì đưa hết sang Khu lưu trữ. */
+  keepExtra?: boolean
+  /** AI nhận ra mã này theo tên (phiếu không in mã khớp) — nhân viên nên kiểm lại. */
+  matchedBy?: 'code' | 'name'
 }
 
 export type ReceiptHeader = {
@@ -63,7 +67,9 @@ export type ReceiptHeader = {
   documentNo: string
   documentNoReason: ReasonValue
   note: string
-  partialReason: ReasonValue
+  /** 11/12 — số đếm lệch phiếu mà chắc là AI đọc sai: nhận lô theo số đếm tay. */
+  aiMisread: boolean
+  aiMisreadNote: string
 }
 
 type SkuIdentity = {
@@ -282,8 +288,26 @@ export function rowMatchesSlip(row: SkuIdentity, slip: ReceiptScanLine): boolean
   return text.length > 0 && codes.some((code) => text.includes(code))
 }
 
+/** Dòng tồn khớp SKU mà backend đã dò: ưu tiên đúng ô nó báo, rồi tới cùng mã. */
+function rowFromBackendMatch(unused: ScanStockRow[], match: NonNullable<ReceiptScanLine['match']>): ScanStockRow | undefined {
+  for (const bin of match.bins) {
+    const hit = unused.find((row) => row.id === bin.assignmentId)
+    if (hit) return hit
+  }
+  return unused.find((row) =>
+    match.masterSku
+      ? row.masterSku === match.masterSku
+      : row.platform === match.platform && row.shopId === match.shopId && row.sellerSku === match.sellerSku,
+  )
+}
+
 function pickRowForSlip(rows: ScanStockRow[], slip: ReceiptScanLine, usedSku: Set<string>): ScanStockRow | undefined {
   const unused = rows.filter((row) => !usedSku.has(lineSku(row)))
+  // Backend đã dò SKU cho dòng này (mã in, không có thì tên) trên mọi SKU của hệ thống → dùng trước.
+  if (slip.match) {
+    const fromBackend = rowFromBackendMatch(unused, slip.match)
+    if (fromBackend) return fromBackend
+  }
   return unused.find((row) => rowMatchesSlip(row, slip)) ?? uniqueNameRow(unused, slip)
 }
 
@@ -332,6 +356,7 @@ export function seedLinesFromScan(scan: ReceiptScan, rows: ScanStockRow[]): {
       suggested: quantity || undefined,
       slipIndex: slip.index,
       reason: EMPTY_REASON,
+      matchedBy: slip.match?.matchedBy,
     })
   }
   return { lines, unmatched }
@@ -538,6 +563,14 @@ export function partialInfo(ev: ReceiptEvidenceState, lines: ReceiptLine[]) {
   }
 }
 
+/** Lệch số đếm và dòng không khớp phiếu — BE chặn cả hai (409 WH_RECEIPT_COUNT_MISMATCH). */
+export function countMismatch(ev: ReceiptEvidenceState, lines: ReceiptLine[]): { mismatched: number; unmatched: number; total: number } {
+  const mismatched = mismatchGroups(ev, lines).length
+  const partial = partialInfo(ev, lines)
+  const unmatched = partial.extra + partial.unlinked
+  return { mismatched, unmatched, total: mismatched + unmatched }
+}
+
 /** Những thứ còn thiếu để lưu được (rỗng = lưu được). */
 export function receiptProblems(
   ev: ReceiptEvidenceState,
@@ -568,11 +601,14 @@ export function receiptProblems(
   if (lines.some((l) => l.quantity < 1 || l.quantity > MAX_LINE_QUANTITY)) {
     out.push(t('số đếm của mọi dòng', 'a count on every line'))
   }
-  const noReason = mismatchGroups(ev, lines).filter((l) => !isReasonComplete(l.reason)).length
-  if (noReason > 0) out.push(t(`lý do lệch (${noReason} mục)`, `mismatch reason (${noReason})`))
-  const partial = partialInfo(ev, lines)
-  if (partial.extra + partial.unlinked > 0 && !isReasonComplete(header.partialReason)) {
-    out.push(t('lý do khớp một phần', 'partial-match reason'))
+  // 11/12 (BE AOFP-553): số đếm phải khớp đúng số trên phiếu và phiếu phải đủ dòng; lệch thì
+  // Từ chối lô hoặc chọn "AI đọc sai" (nhận theo số đếm tay).
+  const countProblem = countMismatch(ev, lines)
+  if (countProblem.total > 0 && !(header.aiMisread && ev.scan)) {
+    const parts: string[] = []
+    if (countProblem.mismatched > 0) parts.push(t(`${countProblem.mismatched} mục lệch số`, `${countProblem.mismatched} count mismatch`))
+    if (countProblem.unmatched > 0) parts.push(t(`${countProblem.unmatched} dòng chưa khớp phiếu`, `${countProblem.unmatched} unmatched line(s)`))
+    out.push(t(`số đếm khớp phiếu (${parts.join(', ')})`, `counts matching the slip (${parts.join(', ')})`))
   }
   if (documentNoDiffers(header.documentNo, ev.scan?.documentNo) && !isReasonComplete(header.documentNoReason)) {
     out.push(t('lý do số phiếu khác ảnh', 'document number reason'))
@@ -602,8 +638,7 @@ export function buildReceiptInput(
   clientEventId: string,
 ): CreateStockReceiptInput {
   const at = header.receivedAt ? new Date(header.receivedAt) : null
-  const partial = partialInfo(ev, lines)
-  const isPartial = partial.extra + partial.unlinked > 0
+  const aiMisread = header.aiMisread && Boolean(ev.scan) && countMismatch(ev, lines).total > 0
   const docDiffers = documentNoDiffers(header.documentNo, ev.scan?.documentNo)
   const backdated = isBackdated(header.receivedAt)
   return {
@@ -619,12 +654,10 @@ export function buildReceiptInput(
     document_no_mismatch_reason_code: docDiffers ? header.documentNoReason.code : undefined,
     document_no_mismatch_reason_note: docDiffers ? reasonNote(header.documentNoReason) : undefined,
     note: header.note.trim() || undefined,
-    partial_reason_code: isPartial ? header.partialReason.code : undefined,
-    partial_reason_note: isPartial ? reasonNote(header.partialReason) : undefined,
+    ai_misread: aiMisread ? true : undefined,
+    ai_misread_note: aiMisread && header.aiMisreadNote.trim() ? header.aiMisreadNote.trim() : undefined,
     client_event_id: clientEventId,
     lines: lines.map((line) => {
-      const mismatch = isMismatch(ev, lines, line)
-      const reason = groupReason(lines, line)
       return {
         ...(line.assignmentId
           ? { assignment_id: line.assignmentId }
@@ -638,8 +671,7 @@ export function buildReceiptInput(
             }),
         quantity: line.quantity,
         ocr_line_index: line.slipIndex ?? undefined,
-        mismatch_reason_code: mismatch ? reason.code : undefined,
-        mismatch_reason_note: mismatch ? reasonNote(reason) : undefined,
+        keep_extra_in_bin: line.keepExtra ? true : undefined,
       }
     }),
   }

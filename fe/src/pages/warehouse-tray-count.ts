@@ -25,3 +25,19 @@ export function placedOnTray(
   const counted = orderIds.size === 1 ? Math.max(sessionCount, qtyPicked) : sessionCount
   return Math.min(cap, Math.max(0, counted))
 }
+
+/**
+ * Số món đã lấy nhưng chưa xếp vào khay nào (SKU chia ≥ 2 đơn).
+ * Lấy đủ cả dòng thì khay nào cũng đủ → 0 (AOFP-535).
+ */
+export function unplacedOnTrays(
+  allocations: readonly TrayAllocation[] | null | undefined,
+  qtyPicked: number,
+  sessionCounts: Readonly<Record<string, number>>,
+): number {
+  const rows = allocations ?? []
+  const orderIds = [...new Set(rows.map((row) => row.order_id))]
+  if (orderIds.length < 2 || qtyPicked < 1) return 0
+  const placed = orderIds.reduce((sum, id) => sum + placedOnTray(rows, id, qtyPicked, sessionCounts[id] ?? 0), 0)
+  return Math.max(0, qtyPicked - placed)
+}

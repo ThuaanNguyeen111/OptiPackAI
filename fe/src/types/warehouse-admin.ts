@@ -374,8 +374,8 @@ export type CreateStockReceiptInput = ReceiptEvidenceHeader & {
   confirm_new_stock?: boolean
   note?: string
   force?: boolean
-  partial_reason_code?: string // bắt buộc khi phiếu NCC còn dòng chưa gắn
-  partial_reason_note?: string
+  ai_misread?: boolean // 11/12: nhận theo số đếm tay khi lệch số AI đọc
+  ai_misread_note?: string
   client_event_id?: string // AOFP-328 — gửi lại cùng mã → BE trả phiếu cũ
   lines: {
     assignment_id?: string
@@ -385,11 +385,22 @@ export type CreateStockReceiptInput = ReceiptEvidenceHeader & {
     seller_sku?: string
     quantity: number
     ocr_line_index?: number
-    mismatch_reason_code?: string
-    mismatch_reason_note?: string
+    keep_extra_in_bin?: boolean
     assign_if_missing?: boolean
     confirm_other_bin?: boolean
   }[]
+}
+
+/** Body POST .../receipts/reject — từ chối cả lô, không cộng tồn. */
+export type RejectStockReceiptInput = ReceiptEvidenceHeader & {
+  ocr_attempt_id?: string
+  supplier: string
+  supplier_document_no: string
+  lot_code?: string
+  reason_code: string
+  reason_note?: string
+  lines?: { assignment_id?: string; seller_sku?: string; quantity: number }[]
+  client_event_id?: string
 }
 
 export type PutawayAllocation = {
@@ -402,7 +413,14 @@ export type PutawayAllocation = {
   inReserve: boolean
 }
 
-export type PutawaySuggestion = { shortfall: number; allocations: PutawayAllocation[] }
+export type PutawaySuggestion = {
+  shortfall: number
+  allocations: PutawayAllocation[]
+  /** Phần thiếu chỗ do Khu lưu trữ đã chạm giới hạn mỗi mã (không phải do hết ô). */
+  reserveCapped: number
+  reserveLimit: number
+  reserveHeld: number
+}
 
 /** Phần phiếu NCC ở đầu body phiếu nhập (dòng phiếu mang `ocr_line_index` / `mismatch_reason_code`). */
 type ReceiptEvidenceHeader = {
