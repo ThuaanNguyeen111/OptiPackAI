@@ -11,6 +11,8 @@
 
 > 🔄 **17/12/2026 (trưa) — sau PR #509 (Việt, AOFP-598 – 601):** dòng 28, 32, 34 – 43 đã xong trên web (đã dò đúng hàm / mã lỗi / field trong `fe/src`) → thu vào phụ lục. Sửa dòng 23: 20.3 – 20.5 **không còn chờ backend** — nghiệp vụ phiếu nhập đổi 09 – 11/12 nên BE làm theo cách khác (đã có trên web ở mục 33.6 và 40); chỉ 20.8 là thật sự chưa có ở BE. Bảng còn 4 dòng.
 >
+> 🔄 **17/12/2026 (chiều):** rà nốt từng mục con của dòng 23, 31, 33 → đóng cả 3, thu vào phụ lục. **20.8** (nhãn nguồn ảnh) và **30.4** (chặn sớm trần vỏ/tải thùng) chốt **không làm**: một cái BE chưa có trường, một cái BE đã chặn và báo lỗi rõ. Bảng chỉ còn dòng 19 (việc cấu hình SHA-1 của Thuận, không phải code web).
+>
 > 🔄 **16/12/2026 — rà lại bảng theo code `fe/src` trên nhánh hiện tại (sau PR #491):** dòng 29 và 30 đã xong hết → thu vào phụ lục; các dòng khác ghi rõ phần nào đã có, phần nào chưa (tìm đúng tên hàm / mã lỗi / field trong `fe/src`, chưa bấm thử trên màn). Thêm dòng 43 (nút trong email mở đúng trang sau khi đăng nhập).
 >
 > 06/12/2026: các dòng và mục đã xong được thu vào [phụ lục ✅](#phụ-lục--đã-hoàn-thành) cuối file. Phần còn lại của dòng 10, 22, 25 (chuyển món giữa kiện, ngừng riêng 1 sàn, `orders[].explanation`) đã gom vào mục 29.
@@ -18,9 +20,6 @@
 | # | Việc | Mục | Ước lượng | Trạng thái |
 |---|---|---|---|---|
 | 19 | 🆕 11/11 **Đăng nhập Google trên app mobile** (nhóm mobile làm, web không đổi): nối nút "Tiếp tục với Google" bằng `google_sign_in` → `POST /auth/google/mobile { id_token }`; đăng xuất gửi thêm `push_token` | 16 | Vừa | 🟡 Rà 16/12: app đã nối (`auth_repository.dart` gọi `POST /auth/google/mobile`, `google_sign_in` trong `pubspec.yaml`). Chỉ còn Thuận thêm SHA-1 từng máy vào Google Cloud |
-| 23 | 🆕 14/11 **Phiếu NCC: nhập mù + chống gian lận ảnh + dự phòng AI**: bỏ điền sẵn số từ phiếu (làm ngay), báo "chụp lại", "Không có trên phiếu", "Nhập không đối chiếu", lọc Chưa đối chiếu / Chưa kiểm + nút Đã kiểm, chặn ảnh dùng lại, nhãn nguồn ảnh | 20.1–20.8 | ~1 ngày | 🟡 Rà 17/12: 20.1 ✅, 20.2 ✅, 20.6 ✅, 20.7 ✅. **20.3 bỏ** (BE không làm `WH_RECEIPT_LINE_UNMATCHED`; từ 11/12 lệch phiếu thì Từ chối lô — mục 40, web xong). **20.4 + 20.5 bỏ** (BE làm theo cách khác: AI lỗi → `ocr_attempt_id`, phiếu `aiUnverified`, thông báo `receipt_ai_unverified` — mục 33.6, web xong). **20.9 bỏ** (đã bỏ shop tự giao). **Chỉ còn 20.8** (nhãn "Chụp trực tiếp / Tải từ máy"): BE chưa có trường `source` cho ảnh — chỉ để xem, chờ Thuận chốt làm hay bỏ |
-| 33 | 🆕 07/12 tối **Sửa tình huống kho bình thường** (BE AOFP-442 – 447): 1 dòng phiếu chia nhiều ô so theo tổng, kiểm kê vượt sức chứa chỉ hỏi, Chủ cửa hàng xem được kho | 32 | ~2 giờ | 🟡 Rà 10/12: phần kiểm kê không còn (route đã gỡ ở mục 33); các mục con còn lại chưa đối chiếu từng cái |
-| 31 | 🆕 07/12 **Chặn nhập bậy** (BE AOFP-420 – 428): hỏi xác nhận số đo sản phẩm bất thường, hạn hỏa tốc ≤ 24 giờ, trần thùng/túi/vật tư + "tải > vỏ", trần cài đặt cân, giới hạn độ dài ô chữ, bỏ code tạo ô kiểu cũ, luật mức tối thiểu | 30 | ~3 giờ | 🟡 Rà 16/12: 30.1 ✅ (`PM_UNUSUAL_MEASUREMENT`), 30.3 bỏ (AOFP-547), 30.8 ✅ (đã xoá `generateBinLocations`), 30.9 bỏ (mức tối thiểu cố định, mục 36.5); luật mức tối thiểu và độ dài ô chữ kho đã có (10/12). Còn chưa đối chiếu: 30.2, 30.4–30.6 (số vượt thì BE vẫn trả `message`) |
 
 **Quy ước chung** ở đầu file vẫn áp dụng. Chưa bấm thử trên dữ liệu thật — ô nghiệm thu ở phụ lục vẫn là việc của người test.
 
@@ -53,7 +52,23 @@
 | 4 | Đăng nhập, đăng xuất, Admin giao việc cho user đó | Điện thoại **không** nhận push nữa |
 | 5 | Đăng xuất xong bấm Google lại | Hiện danh sách chọn tài khoản (không tự vào tài khoản cũ) |
 
+## Phụ lục ✅ — đã hoàn thành
+
+Mỗi khối dưới đây đã xong — bấm vào dòng ✅ để mở lại chi tiết request/response và cách làm cũ.
+
+<details>
+<summary>✅ Dòng 23, 31, 33 — mục 20, 30, 32 (17/12/2026 chiều: đã rà từng mục con, đóng; 20.8 và 30.4 không làm)</summary>
+
+| # | Việc | Mục | Kết quả |
+|---|---|---|---|
+| 23 | Phiếu NCC: nhập mù + chống gian lận ảnh | 20 | ✅ Đóng 17/12 (20.8 không làm) |
+| 33 | Sửa tình huống kho bình thường | 32 | ✅ Đóng 17/12 |
+| 31 | Chặn nhập bậy | 30 | ✅ Đóng 17/12 (30.4 không làm, BE vẫn chặn) |
+
 ## 20. 🆕 14/11/2026 — Phiếu NCC: chống gian lận ảnh, nhập mù, dự phòng khi AI lỗi (dòng 23, 24)
+
+**Chốt 17/12 (chiều) — đóng dòng 23:** 20.1, 20.2, 20.6, 20.7 ✅ trên web. 20.3, 20.4, 20.5, 20.9 bỏ (lý do ghi ở từng dòng). 20.8 **không làm** (BE không có trường `source`, nhãn chỉ để xem).
+
 
 **Vì sao:** mục 18 đã chạy nhưng còn kẽ hở: (1) web **điền sẵn số trên phiếu** vào ô số lượng (`onQuantityFromSlip` trong `ReceiptEvidencePanel.tsx`) → nhân viên bấm lưu là "khớp", không còn kiểm đếm; (2) chụp ảnh bất kỳ / dùng lại ảnh phiếu cũ vẫn qua; (3) AI hỏng thì chưa có đường đi rõ ràng. BE do **Thi** làm theo `STOCK_RECEIPT_OCR_HANDOFF.md` bản 1.1 mục 3 (R1–R9). **Chỉ nối khi BE xong từng việc** (mã R trong cột cuối); trước đó chỉ làm được 20.1.
 
@@ -73,6 +88,9 @@
 
 ## 32. 🆕 07/12/2026 (tối) — Sửa tình huống kho bình thường (dòng 33, BE AOFP-442 – 447)
 
+**Chốt 17/12 (chiều) — đóng dòng 33:** 32.1 ✅ (`receipt-form.ts` gửi `ocr_line_index` theo dòng phiếu). 32.2 bỏ (đã gỡ Kiểm kê). 32.3 không phải việc code: quyền mặc định của Chủ cửa hàng (`DEFAULT_ROLE_FEATURES` ở BE) chưa có trang `inventory`; muốn cho xem kho thì Admin bật "Tình trạng kho" ở trang phân quyền. 32.4 ✅ (`bin_over_capacity`, `receipt_review_summary` có trong `notification-nav.ts`).
+
+
 BE: `API_LIST.md` mục 39.
 
 | # | Màn | Việc FE |
@@ -85,6 +103,9 @@ BE: `API_LIST.md` mục 39.
 ---
 
 ## 30. 🆕 07/12/2026 — Chặn nhập bậy (dòng 31, BE AOFP-420 – 428)
+
+**Chốt 17/12 (chiều) — đóng dòng 31:** 30.1, 30.8 ✅; 30.2 ✅ (ô cân `max={100}` ở `CatalogPanels.tsx`); 30.5 ✅ (`PackingRulesCard` chặn lệch 0,01 – 0,5, số kiện 1 – 20); 30.6 ✅ (`maxLength` 100 / 500 ở `UserFormModal`, `AdminWarehousePage`, `PackingSessionPanel`, `NewReceiptForm`). 30.3, 30.7, 30.9 bỏ. 30.4 **không làm**: web chưa chặn sớm trần vỏ/tải thùng, nhưng BE vẫn từ chối và trả `message` rõ ràng nên không sai dữ liệu.
+
 
 BE: `API_LIST.md` mục 37. Nguồn: tài liệu "Rà soát unhappy case BE" mục 10.8 – 10.13.
 
@@ -100,11 +121,7 @@ BE: `API_LIST.md` mục 37. Nguồn: tài liệu "Rà soát unhappy case BE" m�
 | 30.8 | Cấu hình kho (dọn code) | `POST .../bin-locations/generate` nay luôn 410. Xoá hàm `generateBinLocations` (`warehouse.api.ts` ~444) và `handleGenerateBins` / `generateBins` (`useAdminWarehouse.ts` ~391, ~820) — hiện không màn nào gọi tới |
 | 30.9 | Cấu hình kho → "Mức tối thiểu" (làm cùng 28.7) | Chỉ hiện ô nhập cho ô khu lấy hàng **có sức chứa**; `max = sức chứa − 1`. Hiện `message` khi BE trả `WH_MIN_NEEDS_CAPACITY` / `WH_MIN_NOT_BELOW_CAPACITY` / `WH_MIN_IN_RESERVE_ZONE`. Sửa sức chứa ô: bắt `WH_CAPACITY_NOT_ABOVE_MIN` (liệt kê `details.minLevels`). Đổi khu sang dự trữ: bắt `WH_ZONE_HAS_MIN_LEVELS` (liệt kê `details.binCodes`) |
 
----
-
-## Phụ lục ✅ — đã hoàn thành
-
-Mỗi khối dưới đây đã xong — bấm vào dòng ✅ để mở lại chi tiết request/response và cách làm cũ.
+</details>
 
 <details>
 <summary>✅ Dòng 28, 32, 34 – 43 — mục 28, 31, 33 – 42 (17/12/2026: đã xong trên web, PR #509)</summary>
