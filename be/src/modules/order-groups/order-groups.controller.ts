@@ -121,6 +121,8 @@ export interface OrderGroupResponse {
   consolidationClosed: boolean;
   fulfillmentStatus: string;
   assignedStaffId: string | null;
+  /** 17/12/2026 — tên người lấy hàng (hệ thống tự giao người ít việc nhất lúc tạo nhóm); null = chưa giao / tài khoản đã xoá. */
+  assignedStaffName: string | null;
   orderPriority: string;
   packagingDeadline: Date | null;
   isOverdue: boolean;
@@ -163,6 +165,7 @@ export function toResponse(
   group: OrderGroupDocument,
   counts: GroupOrderCounts,
   packer: { id: string; name: string | null } | null = null,
+  staffName: string | null = null,
 ): OrderGroupResponse {
   // Nhóm cũ đọc qua lean có thể chưa lưu pick_round.
   const pickRound = (group.pick_round as number | undefined) ?? 0;
@@ -231,6 +234,7 @@ export function toResponse(
     assignedStaffId: group.assigned_staff_id
       ? group.assigned_staff_id.toString()
       : null,
+    assignedStaffName: group.assigned_staff_id ? staffName : null,
     orderPriority: group.order_priority,
     packagingDeadline: group.packaging_deadline,
     isOverdue: group.is_overdue,
@@ -254,12 +258,13 @@ export async function buildOrderGroupResponse(
   service: OrderGroupsService,
   group: OrderGroupDocument,
 ): Promise<OrderGroupResponse> {
-  const [counts, packers] = await Promise.all([
+  const [counts, packers, staffNames] = await Promise.all([
     service.getOrderCountsForGroups([group._id]),
     safePackers(service, [group._id]),
+    safeStaffNames(service, [group]),
   ]);
   const key = group._id.toString();
-  return toResponse(group, counts.get(key) ?? NO_ORDERS, packers.get(key) ?? null);
+  return toResponse(group, counts.get(key) ?? NO_ORDERS, packers.get(key) ?? null, staffNameOf(group, staffNames));
 }
 
 /** 22/10/2026 — tên người đóng là thông tin phụ: lỗi tra cứu không làm hỏng danh sách. */
@@ -274,18 +279,42 @@ async function safePackers(
   }
 }
 
+/** 17/12/2026 — tên người lấy hàng cũng là thông tin phụ: lỗi tra cứu chỉ để trống tên. */
+async function safeStaffNames(
+  service: OrderGroupsService,
+  groups: OrderGroupDocument[],
+): Promise<Map<string, string>> {
+  const ids = groups.flatMap((g) => (g.assigned_staff_id ? [g.assigned_staff_id] : []));
+  if (ids.length === 0) return new Map();
+  try {
+    return await service.getStaffNames(ids);
+  } catch {
+    return new Map();
+  }
+}
+
+function staffNameOf(group: OrderGroupDocument, names: Map<string, string>): string | null {
+  return group.assigned_staff_id ? (names.get(group.assigned_staff_id.toString()) ?? null) : null;
+}
+
 /** 01/10/2026 — response danh sách nhóm đơn: đếm cho cả danh sách trong 1 truy vấn. */
 export async function buildOrderGroupResponses(
   service: OrderGroupsService,
   groups: OrderGroupDocument[],
 ): Promise<OrderGroupResponse[]> {
   const ids = groups.map((g) => g._id);
-  const [counts, packers] = await Promise.all([
+  const [counts, packers, staffNames] = await Promise.all([
     service.getOrderCountsForGroups(ids),
     safePackers(service, ids),
+    safeStaffNames(service, groups),
   ]);
   return groups.map((g) =>
-    toResponse(g, counts.get(g._id.toString()) ?? NO_ORDERS, packers.get(g._id.toString()) ?? null),
+    toResponse(
+      g,
+      counts.get(g._id.toString()) ?? NO_ORDERS,
+      packers.get(g._id.toString()) ?? null,
+      staffNameOf(g, staffNames),
+    ),
   );
 }
 
