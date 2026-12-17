@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
+import { Field } from '@/components/ui/Field';
 import { Sheet } from '@/components/ui/Sheet';
 import { Text } from '@/components/ui/Text';
 import { useAuth } from '@/features/auth/auth-store';
@@ -194,16 +195,6 @@ export function ShipmentScreen({ id }: { id: string }): React.JSX.Element {
         <PickupSheet busy={busy === 'pickup'} onClose={() => setDialog(null)} onSubmit={(at) => void run('pickup', () => shipping.schedulePickup(shipment.id, at), 'Đã hẹn hãng đến lấy.')} />
       ) : null}
     </ScrollView>
-  );
-}
-
-function Field({ label, value, mono = false }: { label: string; value: string; mono?: boolean }): React.JSX.Element | null {
-  if (!value) return null;
-  return (
-    <View className="flex-row gap-3">
-      <Text className="w-28 text-ink-muted">{label}</Text>
-      <Text className={cn('min-w-0 flex-1', mono && 'font-mono')}>{value}</Text>
-    </View>
   );
 }
 

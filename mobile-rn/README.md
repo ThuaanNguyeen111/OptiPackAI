@@ -53,16 +53,16 @@ npm run typecheck && npm run lint && npm test
 | 0 | Khung Expo + NativeWind + màu từ web + màn đăng nhập (chỉ giao diện) | xong |
 | 1 | ApiClient (refresh xoay vòng), đăng nhập thật + MFA + Google, khoá 72 giờ, quên / đổi mật khẩu, tab theo vai trò | xong, kể cả con cú ở màn đăng nhập (`packages/shared` để lại tới khi dùng chung kiểu dữ liệu ở giai đoạn 2) |
 | 2 | Kho: lấy hàng, quét, hàng đợi offline (giữ 8 quy tắc trong `mobile/README.md`) | có Lấy hàng, tra tồn theo ô/SKU, Hàng hoàn về kho (17/12: nhận, kiểm, cách ly); nhập kho, kiểm kê, chuyển ô còn mở |
-| 3 | Đóng gói | xong theo cách lai (10/12/2026): tab mở trang web `/app/packing` trong WebView |
+| 3 | Đóng gói | màn native từ 17/12: hàng đợi 4 tab, chấp nhận/từ chối kế hoạch, quyết định thiếu hàng, từng kiện in phiếu → in tem → cân → ảnh → niêm phong, hoàn tất. Hình 3D + hướng dẫn: trang `/embed/packing/...` của web nhúng trong màn (`EmbedView`). Đổi thùng, chuyển món, xếp tay, xem lại kiện lệch cân: bản web |
 | 4 | Giao hàng | màn native từ 17/12: 8 tab, quét nhãn, tạo vận đơn & in nhãn, giao thành công/thất bại có ảnh, giao lại, hẹn lấy hàng. Giao chung chuyến, sửa địa chỉ, huỷ ở hãng: nút mở bản web |
-| 5 | Chủ shop / Admin, thông báo + FCM | Trả hàng (duyệt/từ chối/hủy) native từ 17/12; Tổng quan, Lịch sử, Thêm mở trang web; Thông báo native (chạm → màn app nếu có, không thì trang web). FCM chưa. Kế hoạch các đợt sau: memory `optipackai-rn-native-port-plan` |
+| 5 | Chủ shop / Admin, thông báo + FCM | native từ 17/12: Tổng quan (biểu đồ svg), Đơn hàng (tìm, hủy phía người bán), Nhóm đơn (5 chặng, giao người lấy, lịch sử), Trả hàng. Thiết lập, Báo cáo, Lịch sử, Sự cố vẫn mở web (bảng tự thành thẻ trên màn hẹp). Thông báo chạm → màn app nếu có. FCM chưa |
 | 6 | Thay app, xoá `mobile/` | chưa |
 
 Mỗi phần port luôn test Dart tương ứng trong `mobile/test/` sang jest.
 
 ### Cách lai (10/12/2026, user chốt)
 
-Đăng nhập, Lấy hàng, Tra tồn, Thông báo là màn native. Các tab còn lại mở **đúng trang web** (`src/components/WebPage.tsx`) nên nghiệp vụ và giao diện luôn khớp web, sửa một chỗ:
+Từ 17/12 mọi tab việc là màn native (xem bảng trên). Các trang trong Menu chưa có màn riêng (Thiết lập, Báo cáo, Lịch sử…) mở **đúng trang web** (`src/components/WebPage.tsx`) nên nghiệp vụ và giao diện luôn khớp web, sửa một chỗ:
 
 - App đưa phiên qua fragment `#embed=1&t=<access>&r=<role>&a=<API>` (không gửi lên máy chủ). Web (`fe/src/lib/embed-session.ts`) không tự xoay refresh token: hết hạn thì hỏi app (`optipack:token-request`), app làm mới bằng `ApiClient.accessTokenFor` rồi trả token.
 - PDF (phiếu đơn hàng, nhãn, phiếu bàn giao, phiếu kho): web gửi `optipack:document` + đường dẫn API, app tải bằng token rồi mở bảng chia sẻ. Đăng xuất trên web = app đăng xuất.

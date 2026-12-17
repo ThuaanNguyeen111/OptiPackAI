@@ -47,11 +47,10 @@ const THEME_OPTIONS: { value: ThemePreference; label: string }[] = [
 
 /** Icon theo trang — cùng icon với menu bên của web (fe/src/lib/nav-config.ts). */
 const ICONS: Record<string, LucideIcon> = {
-  '/app': LayoutDashboard,
+  '/overview': LayoutDashboard,
   '/app/analytics': BarChart3,
-  '/app/orders': Package,
-  '/app/admin/orders': Package,
-  '/app/order-groups': ClipboardList,
+  '/orders': Package,
+  '/order-groups': ClipboardList,
   '/app/admin/incidents': AlertTriangle,
   '/returns': PackageX,
   '/app/order-sync': RefreshCw,
@@ -65,7 +64,7 @@ const ICONS: Record<string, LucideIcon> = {
   '/pick': ListChecks,
   '/stock': ScanLine,
   '/warehouse-returns': Undo2,
-  '/app/packing': Boxes,
+  '/packing': Boxes,
   '/shipping': Truck,
   '/shipper': ScanLine,
   '/app/inventory': Database,

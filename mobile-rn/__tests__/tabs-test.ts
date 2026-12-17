@@ -18,26 +18,29 @@ describe('tab theo vai trò', () => {
     expect(labels(UserRole.SHIPPING_COORDINATOR, new Set(['shipping', 'dashboard', 'packing']))).toEqual(['Giao hàng', 'Tổng quan']);
   });
 
-  it('sáng đúng tab theo trang web đang mở; trang ngoài tab (mở từ Menu) → null', () => {
-    const tabs = workTabsFor(UserRole.ADMIN, defaultFeaturesFor(UserRole.ADMIN));
-    expect(webTabFor('/app', tabs)).toBe('overview');
-    expect(webTabFor('/app?tab=analytics', tabs)).toBe('overview');
-    expect(webTabFor('/app/packing?group=1', tabs)).toBe('packing');
-    expect(webTabFor('/app/inventory', tabs)).toBeNull();
-    // Trả hàng + Giao hàng đã có màn riêng: không còn là tab web.
-    const owner = workTabsFor(UserRole.STORE_OWNER, defaultFeaturesFor(UserRole.STORE_OWNER));
-    expect(owner.find((t) => t.key === 'returns')).toMatchObject({ kind: 'native', route: 'returns' });
-    expect(webTabFor('/app/returns/abc', owner)).toBeNull();
-    const coordinator = workTabsFor(UserRole.SHIPPING_COORDINATOR, defaultFeaturesFor(UserRole.SHIPPING_COORDINATOR));
-    expect(coordinator).toMatchObject([{ key: 'shipping', kind: 'native', route: 'shipping' }]);
+  it('mọi tab việc là màn của app; trang web mở từ Menu không làm sáng tab nào', () => {
+    for (const role of [UserRole.ADMIN, UserRole.STORE_OWNER, UserRole.WAREHOUSE_STAFF, UserRole.PACKAGING_STAFF, UserRole.SHIPPING_COORDINATOR]) {
+      const tabs = workTabsFor(role, defaultFeaturesFor(role));
+      expect(tabs.every((tab) => tab.kind === 'native')).toBe(true);
+      expect(webTabFor('/app', tabs)).toBeNull();
+      expect(webTabFor('/app/inventory', tabs)).toBeNull();
+    }
+    expect(workTabsFor(UserRole.ADMIN, defaultFeaturesFor(UserRole.ADMIN))).toMatchObject([
+      { key: 'overview', route: 'overview' },
+      { key: 'packing', route: 'packing' },
+    ]);
   });
 
-  it('Menu: Vận chuyển, Trả hàng, Hàng hoàn mở màn của app, không mở web', () => {
-    const routes = menuFor(UserRole.ADMIN, defaultFeaturesFor(UserRole.ADMIN))
-      .flatMap((g) => g.items)
-      .filter((i) => ['Vận chuyển', 'Trả hàng', 'Hàng hoàn về kho'].includes(i.label))
-      .map((i) => ('route' in i ? i.route : i.path));
-    expect(routes).toEqual(['/returns', '/warehouse-returns', '/shipping']);
+  it('Menu: việc hằng ngày mở màn của app; Thiết lập, Báo cáo, Lịch sử vẫn mở web', () => {
+    const items = menuFor(UserRole.ADMIN, defaultFeaturesFor(UserRole.ADMIN)).flatMap((g) => g.items);
+    const target = (label: string) => {
+      const item = items.find((i) => i.label === label);
+      return item && ('route' in item ? item.route : item.path);
+    };
+    expect(['Tổng quan', 'Đơn hàng', 'Nhóm đơn', 'Trả hàng', 'Hàng hoàn về kho', 'Đóng gói', 'Vận chuyển'].map(target)).toEqual([
+      '/overview', '/orders', '/order-groups', '/returns', '/warehouse-returns', '/packing', '/shipping',
+    ]);
+    expect(['Người dùng', 'Lịch sử thao tác', 'Sự cố'].map(target)).toEqual(['/app/admin', '/app/admin/history', '/app/admin/incidents']);
   });
 
   it('Menu lọc theo trang được bật; Báo cáo chỉ hiện riêng khi không xem được Tổng quan', () => {
