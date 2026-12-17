@@ -914,6 +914,8 @@ html.in-app {
   table[data-stack],
   table[data-stack] > tbody {
     display: block;
+    /* Bảng đặt min-w-[…px] cho màn rộng: thành thẻ thì phải co theo màn, không bắt cuộn ngang. */
+    min-width: 0;
   }
   table[data-stack] > tbody > tr {
     display: grid;

@@ -62,10 +62,7 @@ export function shipmentTab(shipment: Pick<Shipment, 'status'>): QueueTab {
   return tabOfShipmentStatus(shipment.status);
 }
 
-/** Câu tiền VND gọn: 32.000 ₫. */
-export function formatVnd(value: number): string {
-  return `${Math.round(value).toLocaleString('vi-VN')} ₫`;
-}
+export { formatVnd } from '@/lib/format';
 
 /** Mốc hẹn: các giờ chẵn còn lại trong ngày (8–17h) và sáng/chiều mai. */
 export function pickupSlots(now: Date): { label: string; at: Date }[] {

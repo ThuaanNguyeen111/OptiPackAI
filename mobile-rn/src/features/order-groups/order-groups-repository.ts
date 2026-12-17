@@ -1,0 +1,41 @@
+import { api } from '@/features/auth/auth-store';
+import { ApiError } from '@/lib/api/api-error';
+import type { GroupStageId } from '@optipack/ops-core/group-stages';
+import { mapOrderGroup, mapStaffSearchItem, type OrderGroup, type StaffSearchItem } from '@optipack/ops-core/order-groups';
+import { mergeStage, readTimeline, statusesOf, type TimelineEntry } from './order-groups-model';
+
+const path = (id: string, action = '') => `/order-groups/${encodeURIComponent(id)}${action}`;
+
+function readGroups(raw: unknown): OrderGroup[] {
+  return Array.isArray(raw) ? raw.map(mapOrderGroup).filter((row): row is OrderGroup => row !== null) : [];
+}
+
+function readGroup(raw: unknown): OrderGroup {
+  const group = mapOrderGroup(raw);
+  if (!group) throw new ApiError('Máy chủ trả dữ liệu nhóm đơn không đúng dạng.', { status: 0, errorCode: 'BAD_RESPONSE' });
+  return group;
+}
+
+export const orderGroups = {
+  /** Một chặng = vài trạng thái; BE lọc một trạng thái mỗi lần nên hỏi song song rồi gộp (giống web). */
+  async list(stage: GroupStageId, q: string): Promise<OrderGroup[]> {
+    const lists = await Promise.all(
+      statusesOf(stage).map(async (status) => readGroups(await api.get('/order-groups', { query: { fulfillment_status: status, q: q.trim() || undefined } }))),
+    );
+    return mergeStage(lists);
+  },
+  async get(id: string): Promise<OrderGroup> {
+    return readGroup(await api.get(path(id)));
+  },
+  /** `staffId` null = BE tự chọn người ít việc nhất. */
+  async assign(id: string, staffId: string | null): Promise<OrderGroup> {
+    return readGroup(await api.post(path(id, '/assign'), staffId ? { staff_id: staffId } : {}));
+  },
+  async staff(q: string): Promise<StaffSearchItem[]> {
+    const raw = await api.get('/order-groups/staff/search', { query: { q: q.trim() || undefined } });
+    return Array.isArray(raw) ? raw.map(mapStaffSearchItem).filter((row): row is StaffSearchItem => row !== null) : [];
+  },
+  async timeline(id: string): Promise<TimelineEntry[]> {
+    return readTimeline(await api.get(`/history/order-groups/${encodeURIComponent(id)}/timeline`));
+  },
+};

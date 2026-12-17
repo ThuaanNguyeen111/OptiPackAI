@@ -140,5 +140,5 @@ it('thông báo vận chuyển/trả hàng mở màn của app; trang khác vẫ
   expect(nativeRouteFor('/app/admin/returns')).toBe('/returns');
   expect(nativeRouteFor('/app/warehouse?tab=returns')).toBe('/warehouse-returns');
   expect(nativeRouteFor('/app/warehouse?groupId=x')).toBeNull();
-  expect(nativeRouteFor('/app/packing')).toBeNull();
+  expect(nativeRouteFor('/app/admin/roles')).toBeNull();
 });

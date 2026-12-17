@@ -102,7 +102,7 @@ function TabBar({ state, insets, work }: BottomTabBarProps & { work: WorkTab[] }
   );
 }
 
-const TITLES: Record<string, string> = { pick: 'Lấy hàng', stock: 'Kho', shipping: 'Giao hàng', returns: 'Trả hàng', menu: 'Menu' };
+const TITLES: Record<string, string> = { overview: 'Tổng quan', pick: 'Lấy hàng', stock: 'Kho', packing: 'Đóng gói', shipping: 'Giao hàng', returns: 'Trả hàng', menu: 'Menu' };
 
 /** Khung tab theo vai trò + trang Admin bật. Mở app thẳng vào tab việc đầu tiên. */
 export default function TabsLayout(): React.JSX.Element | null {
@@ -145,8 +145,10 @@ export default function TabsLayout(): React.JSX.Element | null {
     >
       {/* Trang web tự có tiêu đề (h1) — thanh tiêu đề của app ở đây chỉ lặp lại tên trang. */}
       <Tabs.Screen name="web" options={{ headerShown: false }} />
+      <Tabs.Screen name="overview" options={{ title: TITLES.overview }} />
       <Tabs.Screen name="pick" options={{ title: TITLES.pick }} />
       <Tabs.Screen name="stock" options={{ title: TITLES.stock }} />
+      <Tabs.Screen name="packing" options={{ title: TITLES.packing }} />
       <Tabs.Screen name="shipping" options={{ title: TITLES.shipping }} />
       <Tabs.Screen name="returns" options={{ title: TITLES.returns }} />
       <Tabs.Screen name="menu" options={{ title: TITLES.menu }} />

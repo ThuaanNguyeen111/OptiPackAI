@@ -168,5 +168,11 @@ export function nativeRouteFor(path: string): string | null {
   if (pathname === '/app/shipping') return groupId ? `/shipment-new/${encodeURIComponent(groupId)}` : '/shipping';
   if (pathname === '/app/returns' || pathname === '/app/admin/returns') return '/returns';
   if (pathname === '/app/warehouse' && new URLSearchParams(search).get('tab') === 'returns') return '/warehouse-returns';
+  const order = /^\/app\/(?:admin\/)?orders\/([^/]+)$/.exec(pathname);
+  if (order) return `/order/${order[1]}`;
+  if (pathname === '/app/orders' || pathname === '/app/admin/orders') return '/orders';
+  if (pathname === '/app/order-groups') return groupId ? `/order-group/${encodeURIComponent(groupId)}` : '/order-groups';
+  if (pathname === '/app/packing') return groupId ? `/packing-group/${encodeURIComponent(groupId)}` : '/packing';
+  if (pathname === '/app' || pathname === '/app/dashboard') return '/overview';
   return null;
 }
