@@ -11,8 +11,9 @@ describe('màu lấy từ web', () => {
     const t = buildTokens(fs.readFileSync(CSS_PATH, 'utf8'));
     expect(t.vars.light['--ui-primary']).toBe('21 45 53');
     expect(t.vars.dark['--ui-primary']).toBe('212 236 221');
-    // stage-pack chỉ khai ở :root → chế độ tối kế thừa.
-    expect(t.vars.dark['--stage-pack']).toBe(t.vars.light['--stage-pack']);
+    // Chế độ tối khai riêng stage-pack (sáng hơn trên nền tối).
+    expect(t.vars.light['--stage-pack']).toBe('139 92 158');
+    expect(t.vars.dark['--stage-pack']).toBe('185 148 201');
     expect(t.colors.primary).toBe('rgb(var(--ui-primary) / <alpha-value>)');
     expect(t.colors.overlay).toBe('var(--ui-overlay)');
     expect(t.colors['stage-pick']).toBe('rgb(var(--stage-pick) / <alpha-value>)');
