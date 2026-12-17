@@ -19,9 +19,9 @@ import {
   summarizePlacements,
   type ChargeRule,
 } from './objective';
-import { proveOptimality, type ProofResult } from './proof';
+import { proveFullest, proveOptimality, type ProofResult } from './proof';
 import { solveOrder, variantsOf } from './solve-order';
-import type { FeeEstimate, FillHint, SolveOptions, SolveResult, SolvedParcel } from './types';
+import type { FeeEstimate, FillHint, SolveOptions, SolvePreference, SolveResult, SolvedParcel } from './types';
 
 export { DEFAULT_FEE_ESTIMATE, estimateFeeVnd, type FeeEstimate };
 
@@ -34,8 +34,9 @@ export { DEFAULT_FEE_ESTIMATE, estimateFeeVnd, type FeeEstimate };
  * chọn:
  *  - Đơn toàn hàng mềm: so túi tốt nhất với thùng tốt nhất theo ĐÚNG luật bậc
  *    của chế độ đang chọn (17/12/2026, phương án A); hòa mọi bậc → túi (§4).
- *    1 túi ở chế độ ít kiện: chứng minh không thùng nào thắng túi bằng chính
- *    `proveOptimality` (túi là phương án đang giữ) → nhãn như kiện thùng.
+ *    1 túi ở chế độ ít kiện / đầy thùng nhất (AOFP-597): chứng minh không thùng
+ *    nào thắng túi bằng chính `proveOptimality` / `proveFullest` (túi là phương
+ *    án đang giữ) → nhãn như kiện thùng.
  *  - Đơn trộn mềm + cứng: phương án TÁCH (thùng cho hàng cứng + túi cho hàng
  *    mềm) chỉ thắng khi tổng chi phí ước tính rẻ hơn ít nhất
  *    `splitMinSavingVnd` — mặc định nghiêng về 1 kiện (khách nhận nhiều kiện
@@ -154,6 +155,8 @@ export function packIntoMailers(
     availability?: Map<string, number>;
     materials?: MaterialPlanning;
     fee?: FeeEstimate;
+    /** Luật bậc để chọn giữa chồng nguyên và chồng gập đôi — phải khớp chế độ đang chọn. */
+    prefer?: SolvePreference;
   } = {},
 ): SolvedParcel[] | null {
   if (units.length === 0 || mailers.length === 0) return null;
@@ -164,11 +167,12 @@ export function packIntoMailers(
   const stockLeft = (code: string): number =>
     options.availability ? (options.availability.get(code) ?? 0) - (used.get(code) ?? 0) : Number.POSITIVE_INFINITY;
 
-  // 1 túi cho cả chồng.
+  // 1 túi cho cả chồng. Mô hình túi chỉ có 2 chồng (nguyên / gập đôi) và kích thước túi đã nhồi chỉ
+  // phụ thuộc chồng, nên các túi cùng chồng chỉ khác bì + giá: bestMailerFor × 2 chồng là vét cạn.
   const singles = [units, units.map(foldedIfAllowed)]
     .map((us) => bestMailerFor(stackOf(us), mailers, fit, charge, stockLeft, options.materials, fee))
     .filter((p): p is SolvedParcel => p !== null)
-    .sort((p, q) => compareObjective(objectiveOf([p], 0), objectiveOf([q], 0)));
+    .sort((p, q) => compareObjective(objectiveOf([p], 0), objectiveOf([q], 0), options.prefer));
   const [single] = singles;
   if (single) return [single];
 
@@ -394,6 +398,7 @@ function solveWithMailersCore(
     availability: options.availability,
     materials: options.materials,
     fee,
+    prefer: options.prefer,
   });
   if (!softParcels) return boxResult;
   const mailerCodes = softParcels.map((p) => p.box.code).join(', ');
@@ -418,7 +423,7 @@ function solveWithMailersCore(
           describeDifference(mailerObjective, boxResult.objective, prefer) ??
           'ngang mọi bậc — hàng mềm ưu tiên túi (PACKAGING_STANDARD §4)'
         }.`;
-    if (prefer !== 'fewest_parcels') {
+    if (prefer !== 'fewest_parcels' && prefer !== 'fullest') {
       return resultOf(boxResult, softParcels, [versus, 'Chế độ đang chọn không chạy phần chứng minh tối ưu.']);
     }
     if (softParcels.length > 1) {
@@ -429,7 +434,7 @@ function solveWithMailersCore(
     }
     // 1 túi: các túi khác đã duyệt hết (packIntoMailers); còn phải loại mọi thùng có thể thắng túi.
     const excluded = new Set(options.excludeBoxCodes ?? []);
-    const proof = proveOptimality(
+    const proof = (prefer === 'fullest' ? proveFullest : proveOptimality)(
       units,
       units.map(variantsOf),
       boxes.filter((b) => !excluded.has(b.code)),

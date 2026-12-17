@@ -230,7 +230,7 @@ export function compareBoxes(
     for (const mailer of options.mailers ?? []) {
       if (mailer.code === chosen.box.code) continue;
       const available = stock ? Math.max(0, stock.get(mailer.code) ?? 0) : null;
-      const parcels = packIntoMailers(units, [mailer], { fit: options.mailerFit, charge, materials: options.materials, fee: options.fee });
+      const parcels = packIntoMailers(units, [mailer], { fit: options.mailerFit, charge, materials: options.materials, fee: options.fee, prefer });
       const [first] = parcels ?? [];
       candidates.push({
         box: first?.box ?? { code: mailer.code, name: mailer.name, kind: 'mailer', inner: { length_mm: 0, width_mm: 0, height_mm: 0 }, outer: { length_mm: 0, width_mm: 0, height_mm: 0 }, tare_g: mailer.tare_g, max_load_g: mailer.max_load_g, price_vnd: mailer.price_vnd },
