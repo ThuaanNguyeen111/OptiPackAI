@@ -57,10 +57,10 @@ export class ChoiceExplanationService {
   async explain(plan: PackingPlanDocument, parcelNo: number): Promise<ChoiceExplanationResult | null> {
     const facts = choiceFacts(plan, parcelNo);
     if (!facts) return null;
-    // v3: mục thử gì/lược dần/cắt hạ viết cố định, AI chỉ viết vì sao + tốt hơn không — bỏ bản cũ đã lưu.
+    // v4: mục viết sẵn mỗi ý một dòng (v3: viết cố định, AI chỉ viết vì sao + tốt hơn không) — bỏ bản cũ đã lưu.
     // CP-SAT chạy nền có thể ghi kết quả mà không tăng version → khoá kèm trạng thái chứng minh, kẻo giữ lời giải thích cũ 7 ngày.
     const proofState = plan.orders.map((o) => `${o.cp_sat}.${o.proof}`).join(',');
-    const key = `choice-explain:v3:${plan._id.toString()}:${String(plan.version)}:${proofState}:${String(parcelNo)}`;
+    const key = `choice-explain:v4:${plan._id.toString()}:${String(plan.version)}:${proofState}:${String(parcelNo)}`;
     const hit = await this.cache.getTemp(key).catch((): null => null);
     if (hit) return JSON.parse(hit) as ChoiceExplanationResult;
 
