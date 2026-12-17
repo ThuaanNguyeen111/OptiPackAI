@@ -6136,3 +6136,13 @@ Làm trên `main` sau PR #503 (`5dbe1f1d`). Chỉ sửa `fe/` + checklist; BE kh
 - Kết quả rà từng mục con trong `fe/src`: 32.1 ✅ (`receipt-form.ts` gửi `ocr_line_index` theo dòng phiếu); 32.2 bỏ (đã gỡ Kiểm kê); 32.3 là cấu hình quyền, không phải code — `DEFAULT_ROLE_FEATURES` (BE `feature.enum.ts`) của STORE_OWNER không có `inventory`, Admin bật ở trang phân quyền nếu muốn; 32.4 ✅ (`notification-nav.ts`); 30.2 ✅ (`CatalogPanels.tsx` `max={100}`); 30.5 ✅ (`PackingRulesCard` 0,01–0,5, số kiện 1–20); 30.6 ✅ (`maxLength` 100/500).
 - Chốt không làm: 20.8 (BE không có trường `source` cho ảnh, nhãn chỉ để xem) và 30.4 (web chưa chặn sớm trần vỏ/tải thùng, BE vẫn từ chối kèm `message`).
 - Ghi nhận trang Nhóm đơn (chưa code, chờ Thuận chọn): khung chi tiết hiện chưa có danh sách đơn/món trong nhóm, chưa hiện người được giao (`assignedStaffId` có trong type nhưng không hiển thị), chưa có nút "đi tới bước tiếp theo"; 13 tab trạng thái trải từ đơn mới đến hoàn hàng.
+
+### 17/12/2026 (tối) — AOFP-604: ghi việc làm lại trang Nhóm đơn vào FE checklist (dòng 44, mục 43)
+
+- Thuận chốt làm cả 5 việc, **chỉ sửa trang Nhóm đơn** (không đụng trang Đơn hàng/Lấy hàng/Đóng gói/Vận chuyển; tab "Đơn gộp / Đơn lẻ" ở trang Đơn hàng giữ nguyên).
+- 43.1 thẻ tóm tắt: dùng `GET /dashboard/summary` → `actionQueue.partialNeedsReview / stockShortageGroups / expressDueSoon / expressOverdue` và `GET /order-groups/incident-count`; lọc quá hạn bằng `is_overdue=true` (hàm list FE đã nhận). Không có số đếm "chưa giao người làm" nên bỏ thẻ đó.
+- 43.2 gom 13 tab thành 5 chặng, giữ `?status=` cũ để link thông báo/email vẫn đúng.
+- 43.3 danh sách đơn + món: `GET /order-groups/:id` đã trả `orders[]` (GroupOrderView: platformOrderId, status, recipient, items sku/name/variation/quantity) và FE đã map `detail.orders` — chỉ chưa hiển thị.
+- 43.4 người phụ trách: `assignedPackerName` có; người lấy hàng **chỉ có `assignedStaffId`, BE chưa trả tên** → chờ Thuận chốt có thêm `assignedStaffName` ở BE không. Giao việc `POST /order-groups/:id/assign` chỉ Admin + Warehouse Staff; `GET /order-groups/staff/search` không cho Store Owner.
+- 43.5 nút "Bước tiếp theo": `WarehousePage` và `ShippingPage` đã đọc `?groupId=`; `PackingPage` chưa nhận groupId (chỉ mở danh sách); quyết định lấy thiếu nằm ở `PackagingWorkbench`. Ẩn nút theo `canAccessPath` (Store Owner mặc định không có picking/packing/shipping).
+- 43.6 bớt: cột Kênh thành icon; xoá 6 hàm không ai gọi trong `order-groups.api.ts` (setOrderGroupPriority, listLinkedOrderGroups, linkOrderGroups, mergeOrderGroups, unlinkOrderGroup, releaseStockReservation — đã grep toàn `fe/src`).

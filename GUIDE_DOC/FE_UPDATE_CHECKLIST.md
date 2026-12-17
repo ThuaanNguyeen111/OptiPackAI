@@ -13,6 +13,8 @@
 >
 > 🔄 **17/12/2026 (chiều):** rà nốt từng mục con của dòng 23, 31, 33 → đóng cả 3, thu vào phụ lục. **20.8** (nhãn nguồn ảnh) và **30.4** (chặn sớm trần vỏ/tải thùng) chốt **không làm**: một cái BE chưa có trường, một cái BE đã chặn và báo lỗi rõ. Bảng chỉ còn dòng 19 (việc cấu hình SHA-1 của Thuận, không phải code web).
 >
+> 🆕 **17/12/2026 (tối):** thêm dòng 44 / mục 43 — làm lại trang Nhóm đơn cho rõ vai trò (Thuận chốt làm cả 5 việc). Chỉ sửa trang Nhóm đơn, không đụng trang khác.
+>
 > 🔄 **16/12/2026 — rà lại bảng theo code `fe/src` trên nhánh hiện tại (sau PR #491):** dòng 29 và 30 đã xong hết → thu vào phụ lục; các dòng khác ghi rõ phần nào đã có, phần nào chưa (tìm đúng tên hàm / mã lỗi / field trong `fe/src`, chưa bấm thử trên màn). Thêm dòng 43 (nút trong email mở đúng trang sau khi đăng nhập).
 >
 > 06/12/2026: các dòng và mục đã xong được thu vào [phụ lục ✅](#phụ-lục--đã-hoàn-thành) cuối file. Phần còn lại của dòng 10, 22, 25 (chuyển món giữa kiện, ngừng riêng 1 sàn, `orders[].explanation`) đã gom vào mục 29.
@@ -20,6 +22,7 @@
 | # | Việc | Mục | Ước lượng | Trạng thái |
 |---|---|---|---|---|
 | 19 | 🆕 11/11 **Đăng nhập Google trên app mobile** (nhóm mobile làm, web không đổi): nối nút "Tiếp tục với Google" bằng `google_sign_in` → `POST /auth/google/mobile { id_token }`; đăng xuất gửi thêm `push_token` | 16 | Vừa | 🟡 Rà 16/12: app đã nối (`auth_repository.dart` gọi `POST /auth/google/mobile`, `google_sign_in` trong `pubspec.yaml`). Chỉ còn Thuận thêm SHA-1 từng máy vào Google Cloud |
+| 44 | 🆕 17/12 **Trang Nhóm đơn rõ vai trò "điều phối kho"** (chỉ sửa trang Nhóm đơn): thẻ tóm tắt việc kẹt, gom 13 tab thành 5 chặng, danh sách đơn + món trong khung chi tiết, người lấy / người đóng + nút giao việc (Admin), nút "Bước tiếp theo", dọn cột Kênh + 6 hàm API cũ | 43 | ~1 – 1,5 ngày | 🔴 Chưa làm. Tên người lấy hàng (43.4) chờ BE thêm `assignedStaffName` |
 
 **Quy ước chung** ở đầu file vẫn áp dụng. Chưa bấm thử trên dữ liệu thật — ô nghiệm thu ở phụ lục vẫn là việc của người test.
 
@@ -51,6 +54,36 @@
 | 3 | Admin vô hiệu hoá user đó, đăng nhập Google lại | Báo tài khoản bị vô hiệu hoá |
 | 4 | Đăng nhập, đăng xuất, Admin giao việc cho user đó | Điện thoại **không** nhận push nữa |
 | 5 | Đăng xuất xong bấm Google lại | Hiện danh sách chọn tài khoản (không tự vào tài khoản cũ) |
+
+## 43. 🆕 17/12/2026 — Trang Nhóm đơn: làm rõ vai trò "điều phối kho" (dòng 44)
+
+**Phạm vi:** chỉ sửa trang **Nhóm đơn** (`fe/src/pages/OrderGroupsPage.tsx` và component con của nó) cùng file `fe/src/api/order-groups.api.ts`. **Không sửa** trang Đơn hàng, Lấy hàng, Đóng gói, Vận chuyển — các nút mới chỉ **chuyển** sang những trang đó. Tab "Đơn gộp / Đơn lẻ" ở trang Đơn hàng **giữ nguyên**.
+
+**Vì sao:** trang Nhóm đơn hiện giống một bản sao trang Đơn hàng (danh sách + 13 tab trạng thái), người dùng không thấy nó để làm gì. Vai trò cần có: trang Đơn hàng trả lời *"khách đặt gì"*; trang Nhóm đơn trả lời *"kho đang xử lý tới đâu, chỗ nào kẹt, ai đang làm, bước tiếp theo là gì"*.
+
+| # | Việc FE | API (BE đã có, trừ chỗ ghi rõ) |
+|---|---|---|
+| 43.1 | **Hàng thẻ tóm tắt ở đầu trang** (trên tab). Mỗi thẻ là 1 con số + nhãn; bấm thẻ thì lọc bảng bên dưới; số = 0 thì thẻ xám. Thẻ đề xuất: **Cần quyết định lấy thiếu** → tab "Chờ quyết định"; **Thiếu hàng** → `?shortage=1`; **Hỏa tốc sắp trễ / đã trễ** → `?express=1` (+ lọc quá hạn, xem dưới); **Sự cố lấy hàng chưa xử lý** → bấm mở `/app/admin/incidents` (Admin) hoặc lọc các nhóm trong `openDamagedGroupIds`. Ví dụ: sáng vào thấy "Thiếu hàng 3" màu đỏ, bấm vào ra đúng 3 nhóm | `GET /dashboard/summary` → `summary.actionQueue`: `partialNeedsReview`, `stockShortageGroups`, `expressDueSoon`, `expressOverdue` (Store Owner, Admin). `GET /order-groups/incident-count` → `count`, `openMissing`, `openDamaged`, `openDamagedGroupIds`. Lọc quá hạn: `GET /order-groups?is_overdue=true` (hàm list trong `order-groups.api.ts` đã nhận `is_overdue`, chỉ cần thêm `overdue=1` vào địa chỉ trang). Không có số đếm "chưa giao người làm" → không làm thẻ này |
+| 43.2 | **Gom 13 tab thành 5 chặng** (thanh chính), mỗi chặng có nút con để xem trạng thái chi tiết: **Chờ lấy hàng** = Đơn mới · **Đang lấy** = Đang lấy hàng + Chờ quyết định + Đã lấy xong · **Đóng gói** = Chờ chấp nhận + Đang đóng gói + Đã đóng gói · **Đã giao vận** = Đã giao vận + Đã giao · **Trả / Hủy** = Chờ duyệt trả + Hoàn hàng + Đã hủy. Giữ tab "Tất cả". Mỗi chặng hiện số nhóm. Địa chỉ trang giữ dạng `?status=` cũ để link cũ (thông báo, email) vẫn mở đúng: `?status=picking` → chặng "Đang lấy", nút con "Đang lấy hàng" được chọn | Không cần API mới: chặng gồm nhiều trạng thái → gọi list theo từng trạng thái hoặc lấy "Tất cả" rồi lọc ở web (trang đang tải tối đa 100 – 200 dòng) |
+| 43.3 | **Khung chi tiết: danh sách đơn và món trong nhóm.** Bảng nhỏ: mã đơn sàn (`platformOrderId`), sàn, trạng thái đơn, người nhận; dưới mỗi đơn là các món (SKU, tên, phân loại, số lượng). Đơn đã hủy hiện mờ + nhãn "Đã hủy". Mỗi đơn có link **"Mở đơn"** → `/app/orders/:id` (Admin: `/app/admin/orders/:id`). Ví dụ: khách hỏi đơn #123, mở nhóm thấy #123 đi chung với #124 của cùng người, 3 món | **Đã có sẵn trên web**: `GET /order-groups/:id` trả `orders[]` (`id`, `platform`, `platformOrderId`, `status`, `recipient`, `items[]` gồm `sku`, `name`, `variation`, `quantity`), `getOrderGroupById` đã map vào `detail.orders` — hiện chỉ dùng để in dòng thiếu hàng |
+| 43.4 | **Người đang phụ trách.** Bảng: thêm cột "Người làm" (thay cột "Kênh", xem 43.6). Khung chi tiết: dòng "Người lấy hàng" và "Người đóng gói". Admin có nút **"Giao / đổi người lấy"** mở danh sách nhân viên kho kèm số việc đang làm (không chọn ai = hệ thống tự chọn người ít việc nhất). Store Owner chỉ xem, không có nút (BE không cho Store Owner giao). Lỗi trả về → hiện `message` | Người đóng gói: `assignedPackerName` (đã có). Người lấy hàng: **chỉ có `assignedStaffId`, BE chưa trả tên** → phần tên người lấy **chờ BE thêm `assignedStaffName`** (Thuận chốt). Giao việc: `POST /order-groups/:id/assign` body `{ staff_id? }` (Admin, Warehouse Staff). Danh sách: `GET /order-groups/staff/search?q=` (Admin, Warehouse Staff, Packaging Staff) |
+| 43.5 | **Nút "Bước tiếp theo"** trong khung chi tiết, đổi theo trạng thái: Đơn mới / Đang lấy hàng / Đã lấy xong → **"Mở phiếu lấy hàng"** `/app/warehouse?groupId=<id>` · Chờ quyết định, Chờ chấp nhận, Đang đóng gói → **"Mở trạm đóng gói"** `/app/packing` (trang này chưa nhận `groupId` nên chỉ mở danh sách — không sửa trang Đóng gói) · Đã đóng gói / Đã giao vận / Đã giao → **"Xem vận chuyển"** `/app/shipping?groupId=<id>` · Chờ duyệt trả / Hoàn hàng → **"Mở trả hàng"** `/app/returns`. **Ẩn nút** nếu tài khoản không có quyền vào trang đích (dùng `canAccessPath` trong `lib/rbac.ts`) — ví dụ Store Owner mặc định không có trang Lấy hàng / Đóng gói / Vận chuyển | Không cần API. `WarehousePage` và `ShippingPage` đã đọc `?groupId=` |
+| 43.6 | **Bớt:** (a) cột "Kênh" trên bảng → thu thành icon sàn nhỏ cạnh mã nhóm, nhường chỗ cột "Người làm"; (b) xoá 6 hàm không còn ai gọi trong `order-groups.api.ts`: `setOrderGroupPriority`, `listLinkedOrderGroups`, `linkOrderGroups`, `mergeOrderGroups`, `unlinkOrderGroup`, `releaseStockReservation` (đã dò 17/12: chỉ xuất hiện trong chính file này; nút đã gỡ từ AOFP-547) | — |
+
+**Thứ tự gợi ý:** 43.1 + 43.3 + 43.4 trước (BE gần như có đủ), rồi 43.2 + 43.5, cuối cùng 43.6.
+
+**Nghiệm thu:**
+
+| # | Làm | Mong đợi |
+|---|---|---|
+| 1 | Store Owner mở Nhóm đơn khi có 2 nhóm thiếu hàng | Thẻ "Thiếu hàng 2" đỏ; bấm → bảng chỉ còn 2 nhóm đó |
+| 2 | Mở link cũ `/app/order-groups?status=picking` | Chặng "Đang lấy" sáng, nút con "Đang lấy hàng" được chọn |
+| 3 | Chọn nhóm có 2 đơn, 1 đơn đã hủy | Khung chi tiết hiện 2 đơn, đơn hủy mờ + nhãn; "Mở đơn" sang đúng trang chi tiết đơn |
+| 4 | Admin bấm "Giao / đổi người lấy" → chọn 1 nhân viên | Cột "Người làm" đổi ngay; Store Owner không thấy nút này |
+| 5 | Chọn nhóm "Đang lấy hàng" bằng tài khoản Admin | Nút "Mở phiếu lấy hàng" → Lấy hàng mở đúng nhóm. Store Owner (quyền mặc định) không thấy nút |
+| 6 | Trang Đơn hàng | Không thay đổi gì |
+
+---
 
 ## Phụ lục ✅ — đã hoàn thành
 
