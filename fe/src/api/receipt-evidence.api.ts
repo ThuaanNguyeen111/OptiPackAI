@@ -8,12 +8,26 @@ import { uploadProofPhotos } from './proof-photos.api'
 
 export type OcrStatus = 'matched' | 'mismatch' | 'partial' | 'not_checked'
 
+/** SKU backend dò được cho một dòng phiếu (BE AOFP-525): theo mã in, không có thì theo tên. */
+export type ReceiptSkuMatch = {
+  masterSku: string | null
+  sellerSku: string | null
+  platform: string | null
+  shopId: string | null
+  name: string
+  matchedBy: 'code' | 'name'
+  score: number
+  /** Ô đang chứa mã này ở kho đã gửi (rỗng nếu chưa gán ô). */
+  bins: { assignmentId: string; binLocationId: string; binCode: string; quantityOnHand: number }[]
+}
+
 export type ReceiptScanLine = {
   index: number
   text: string
   code: string | null
   quantity: number
   unit: string | null
+  match?: ReceiptSkuMatch | null
 }
 
 export type ReceiptScan = {
@@ -23,6 +37,8 @@ export type ReceiptScan = {
   documentDate: string | null
   /** Số phiếu AI đọc trên ảnh. */
   documentNo?: string | null
+  /** Mã lô in trên phiếu (AI đọc, 1 mã cho cả phiếu). */
+  lotCode?: string | null
   lines: ReceiptScanLine[]
 }
 
@@ -63,6 +79,30 @@ function num(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
 
+function mapSkuMatch(raw: unknown): ReceiptSkuMatch | null {
+  const m = asRecord(raw)
+  if (!m) return null
+  const masterSku = str(m.masterSku)
+  const sellerSku = str(m.sellerSku)
+  if (!masterSku && !sellerSku) return null
+  const bins = Array.isArray(m.bins) ? m.bins : []
+  return {
+    masterSku,
+    sellerSku,
+    platform: str(m.platform),
+    shopId: str(m.shopId),
+    name: str(m.name) ?? '',
+    matchedBy: m.matchedBy === 'name' ? 'name' : 'code',
+    score: num(m.score) ?? 0,
+    bins: bins.flatMap((b) => {
+      const bin = asRecord(b)
+      const assignmentId = str(bin?.assignmentId)
+      if (!bin || !assignmentId) return []
+      return [{ assignmentId, binLocationId: str(bin.binLocationId) ?? '', binCode: str(bin.binCode) ?? '', quantityOnHand: num(bin.quantityOnHand) ?? 0 }]
+    }),
+  }
+}
+
 export function toOcrStatus(value: unknown): OcrStatus | null {
   return value === 'matched' || value === 'mismatch' || value === 'partial' || value === 'not_checked' ? value : null
 }
@@ -86,12 +126,12 @@ export function uploadReceiptPhotos(files: File[]): Promise<string[]> {
 }
 
 /** POST /receipt-ocr — AI đọc phiếu. Lỗi 503 (WH_RECEIPT_OCR_FAILED) → FE cho nhập tay ("chưa đối chiếu"). */
-export async function scanReceipt(photoUrls: string[]): Promise<ReceiptScan> {
+export async function scanReceipt(photoUrls: string[], warehouseId?: string): Promise<ReceiptScan> {
   const res = asRecord(
     await apiRequest<unknown>('/receipt-ocr', {
       method: 'POST',
       auth: true,
-      body: { photo_urls: photoUrls },
+      body: { photo_urls: photoUrls, ...(warehouseId ? { warehouse_id: warehouseId } : {}) },
       timeoutMs: 90_000,
     }),
   )
@@ -104,12 +144,13 @@ export async function scanReceipt(photoUrls: string[]): Promise<ReceiptScan> {
     supplier: str(res.supplier),
     documentDate: str(res.documentDate),
     documentNo: str(res.documentNo),
+    lotCode: str(res.lotCode),
     lines: lines.flatMap((raw, i) => {
       const line = asRecord(raw)
       const quantity = num(line?.quantity)
       const text = str(line?.text)
       if (!line || quantity === null || !text) return []
-      return [{ index: num(line.index) ?? i, text, code: str(line.code), quantity, unit: str(line.unit) }]
+      return [{ index: num(line.index) ?? i, text, code: str(line.code), quantity, unit: str(line.unit), match: mapSkuMatch(line.match) }]
     }),
   }
 }

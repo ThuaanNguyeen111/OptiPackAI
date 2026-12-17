@@ -28,7 +28,9 @@ export function resolveNotificationPath(
     type === 'receipt_ai_unverified' ||
     type === 'receipt_retake_requested' ||
     type === 'receipt_photo_resubmitted' ||
-    type === 'receipt_cancelled'
+    type === 'receipt_cancelled' ||
+    type === 'receipt_rejected' ||
+    type === 'receipt_ai_misread'
   ) {
     if (role !== UserRole.ADMIN && role !== UserRole.STORE_OWNER && role !== UserRole.WAREHOUSE_STAFF) return '/app'
     return entityId ? `/app/inventory?view=receipts&receipt=${entityId}` : '/app/inventory?view=receipts'
@@ -37,6 +39,7 @@ export function resolveNotificationPath(
   if (
     type === 'bin_over_capacity' ||
     type === 'replenishment_needed' ||
+    type === 'restock_needed' ||
     type === 'stock_count_increased' ||
     type === 'receipt_review_summary'
   ) {
@@ -46,6 +49,8 @@ export function resolveNotificationPath(
     const aboutBin = type === 'stock_count_increased' || notif.relatedEntityType === 'sku_bin_assignment'
     if (type === 'bin_over_capacity' && !aboutBin) return '/app/inventory?view=receipts'
     if (type === 'replenishment_needed') return '/app/inventory?view=replenish'
+    // Mã ở Khu lưu trữ hết: cần nhập lô mới — mở thẳng màn Khu lưu trữ.
+    if (type === 'restock_needed') return '/app/inventory/reserve'
     if (type === 'receipt_review_summary') return '/app/inventory?view=receipts&flagged=true'
     if (owner) return '/app/inventory?view=lots'
     return entityId ? `/app/inventory?assignment=${entityId}` : '/app/inventory'

@@ -36,7 +36,7 @@ import { Alert } from '../components/ui/Alert'
 import { Button } from '../components/ui/Button'
 import { Radio } from '../components/ui/Choice'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
-import { Input } from '../components/ui/Input'
+import { Input, NumberInput } from '../components/ui/Input'
 import { Modal } from '../components/ui/Modal'
 import { Select } from '../components/ui/Select'
 import { LoadingSkeleton } from '../components/ui/Spinner'
@@ -90,7 +90,7 @@ import {
 } from '../types/order-groups'
 import type { WarehousePickingListItem, WarehouseRecord } from '../types/warehouse-admin'
 import { formatDateTime, formatLotReceived } from '../utils/format'
-import { placedOnTray } from './warehouse-tray-count'
+import { placedOnTray, unplacedOnTrays } from './warehouse-tray-count'
 import { displayRef } from '../utils/displayRef'
 import { formatDimsCm, formatKg } from '../utils/units'
 import { newClientEventId } from '../utils/client-event-id'
@@ -328,6 +328,7 @@ function persistLinesProgress(nextLines: PickLine[]): void {
 function clearProgress(groupId: string): void {
   try {
     sessionStorage.removeItem(PICK_PROGRESS_PREFIX + groupId)
+    sessionStorage.removeItem(TRAY_STORAGE_PREFIX + groupId)
   } catch {
     // ignore
   }
@@ -455,6 +456,62 @@ function suggestTray(
   return best
 }
 
+/**
+ * Chia `qty` cái vừa quét cho các khay: khay ưu tiên trước, rồi khay còn thiếu nhiều nhất;
+ * mỗi khay không nhận quá số đơn đó đặt. Phần còn dư (khi khay đã đủ) bị bỏ.
+ */
+function distributeToTrays(
+  line: PickLine,
+  counts: Record<string, number>,
+  qty: number,
+  preferOrderId?: string | null,
+): Record<string, number> {
+  const rows = line.order_allocations ?? []
+  const missing = new Map(rows.map((row) => [row.order_id, Math.max(0, row.quantity - (counts[trayCountKey(line, row.order_id)] ?? 0))]))
+  const order = [...rows]
+    .sort((a, b) => (missing.get(b.order_id) ?? 0) - (missing.get(a.order_id) ?? 0))
+    .map((row) => row.order_id)
+  if (preferOrderId) order.unshift(preferOrderId)
+  const out: Record<string, number> = {}
+  let left = qty
+  for (const orderId of order) {
+    if (left <= 0) break
+    const room = (missing.get(orderId) ?? 0) - (out[orderId] ?? 0)
+    if (room <= 0) continue
+    const put = Math.min(room, left)
+    out[orderId] = (out[orderId] ?? 0) + put
+    left -= put
+  }
+  return out
+}
+
+const TRAY_STORAGE_PREFIX = 'optipack-trays:'
+
+function readTrayCounts(groupId: string, version: number): Record<string, number> {
+  try {
+    const raw = sessionStorage.getItem(TRAY_STORAGE_PREFIX + groupId)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw) as { version?: unknown; counts?: unknown }
+    if (parsed.version !== version || !parsed.counts || typeof parsed.counts !== 'object') return {}
+    const out: Record<string, number> = {}
+    for (const [key, value] of Object.entries(parsed.counts as Record<string, unknown>)) {
+      if (typeof value === 'number' && value > 0) out[key] = value
+    }
+    return out
+  } catch {
+    return {}
+  }
+}
+
+function writeTrayCounts(groupId: string, version: number, counts: Record<string, number>): void {
+  try {
+    if (Object.keys(counts).length === 0) sessionStorage.removeItem(TRAY_STORAGE_PREFIX + groupId)
+    else sessionStorage.setItem(TRAY_STORAGE_PREFIX + groupId, JSON.stringify({ version, counts }))
+  } catch {
+    // ignore
+  }
+}
+
 function trayNeeded(tray: PickTray, nextLines: PickLine[]): number {
   let total = 0
   for (const line of nextLines) {
@@ -488,15 +545,23 @@ function AllocationChips({
   line,
   trays,
   counts,
+  onOpen,
 }: {
   line: PickLine
   trays: PickTray[]
   counts: Record<string, number>
+  /** Bấm chip để chuyển số giữa các khay (chỉ sửa bộ đếm trên máy). */
+  onOpen?: () => void
 }) {
   const rows = line.order_allocations ?? []
   if (rows.length === 0) return null
+  const unplaced = unplacedOnTrays(
+    rows,
+    line.qtyPicked,
+    Object.fromEntries(rows.map((row) => [row.order_id, counts[trayCountKey(line, row.order_id)] ?? 0])),
+  )
   return (
-    <div className="mt-1 flex flex-wrap gap-1">
+    <div className="mt-1 flex flex-wrap items-center gap-1">
       {rows.map((row) => {
         const tray = trays.find(
           (item) => item.groupId === line.group_id && item.orderId === row.order_id,
@@ -508,20 +573,38 @@ function AllocationChips({
           counts[trayCountKey(line, row.order_id)] ?? 0,
         )
         const done = placed >= row.quantity
-        return (
-          <span
-            key={row.order_id}
-            title={row.recipient_name || '—'}
-            className={cn(
-              'inline-flex items-center rounded border px-1.5 py-0.5 text-xs font-semibold',
-              recipientChipClass(row.recipient_name),
-            )}
-          >
+        const chipClass = cn(
+          'inline-flex items-center rounded border px-1.5 py-0.5 text-xs font-semibold',
+          recipientChipClass(row.recipient_name),
+        )
+        const content = (
+          <>
             {done ? '✓ ' : ''}
             {tray?.label ?? '?'} ×{row.quantity}
+          </>
+        )
+        return onOpen ? (
+          // eslint-disable-next-line no-restricted-syntax -- chip khay là nhãn nhỏ nhuộm màu người nhận, Button chung (cao 36px) làm vỡ hàng chip
+          <button
+            key={row.order_id}
+            type="button"
+            title={`${row.recipient_name || '—'} — bấm để xếp / chuyển số giữa các khay`}
+            onClick={onOpen}
+            className={cn(chipClass, 'cursor-pointer hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus')}
+          >
+            {content}
+          </button>
+        ) : (
+          <span key={row.order_id} title={row.recipient_name || '—'} className={chipClass}>
+            {content}
           </span>
         )
       })}
+      {unplaced > 0 && onOpen ? (
+        <Button variant="secondary" size="sm" className="ml-1 h-6 px-2 text-xs text-warning" onClick={onOpen}>
+          Chưa xếp khay: {unplaced} cái · Xếp
+        </Button>
+      ) : null}
     </div>
   )
 }
@@ -680,10 +763,14 @@ export function WarehousePage() {
   const [trayPickOpen, setTrayPickOpen] = useState(false)
   const [pendingTray, setPendingTray] = useState<{
     lineKey: string
+    /** `scan`: chia số vừa quét cho các khay; `move`: sửa số đã xếp ở từng khay. */
+    mode: 'scan' | 'move'
     qty: number
-    suggestedOrderId: string | null
   } | null>(null)
-  const [selectedTrayOrderId, setSelectedTrayOrderId] = useState('')
+  /** Số từng khay trong hộp chọn khay (orderId → số). */
+  const [trayDraft, setTrayDraft] = useState<Record<string, number>>({})
+  /** Nhóm đã nạp bộ đếm khay từ sessionStorage — chặn ghi đè trước khi nạp xong. */
+  const trayLoadedFor = useRef('')
 
   const { toast } = useToast()
   const showToast = useCallback((message: string) => toast({ message }), [toast])
@@ -942,7 +1029,8 @@ export function WarehousePage() {
         setGroups((prev) =>
           prev.map((row) => (row.id === latest.id ? latest : row)),
         )
-        setTrayCounts({})
+        trayLoadedFor.current = latest.id
+        setTrayCounts(readTrayCounts(latest.id, latest.version))
         const progressFor = (groupId: string): PickProgress => readProgress(groupId)
         // Kho của nhóm đã tắt (không còn trong danh sách) thì giữ kho người dùng chọn;
         // BE chuyển nhóm sang kho đó ở lần quét đầu nếu lượt này chưa quét món nào.
@@ -1055,6 +1143,19 @@ export function WarehousePage() {
   }, [pickGroupsKey, incidentTick])
 
   const trays = useMemo(() => buildTrays(pickGroups, lines), [pickGroups, lines])
+  /** Hộp chọn khay: scan = chia đủ số vừa quét; move = tổng các khay không vượt số đã lấy. */
+  const trayDraftValid = useMemo(() => {
+    if (!pendingTray) return false
+    const line = lines.find((row) => row.key === pendingTray.lineKey)
+    const sum = (line?.order_allocations ?? []).reduce((acc, row) => acc + (trayDraft[row.order_id] ?? 0), 0)
+    return pendingTray.mode === 'scan' ? sum === pendingTray.qty : sum <= pendingTray.qty
+  }, [pendingTray, trayDraft, lines])
+
+  // Lưu bộ đếm khay theo nhóm: tải lại trang không mất (sessionStorage, theo lượt lấy).
+  useEffect(() => {
+    if (!group || trayLoadedFor.current !== group.id) return
+    writeTrayCounts(group.id, group.version, trayCounts)
+  }, [trayCounts, group])
   const trayShortfalls = useMemo(
     () =>
       trays.filter((tray) => trayPlaced(tray, trayCounts, lines) < trayNeeded(tray, lines)),
@@ -1295,13 +1396,9 @@ export function WarehousePage() {
       return
     }
     if (allocations.length >= 2) {
-      const suggested = suggestTray(line, trayCounts)
-      setPendingTray({
-        lineKey: line.key,
-        qty,
-        suggestedOrderId: suggested ?? allocations[0]?.order_id ?? '',
-      })
-      setSelectedTrayOrderId(suggested ?? allocations[0]?.order_id ?? '')
+      // Chia số vừa quét cho các khay (khay thiếu nhiều nhất trước); nhân viên sửa lại trong hộp.
+      setPendingTray({ lineKey: line.key, mode: 'scan', qty })
+      setTrayDraft(distributeToTrays(line, trayCounts, qty, suggestTray(line, trayCounts)))
       setTrayPickOpen(true)
       return
     }
@@ -1311,22 +1408,44 @@ export function WarehousePage() {
     setTrayCounts((prev) => ({ ...prev, [key]: (prev[key] ?? 0) + qty }))
   }
 
-  function confirmTrayPick() {
-    if (!pendingTray || !selectedTrayOrderId) {
-      setTrayPickOpen(false)
-      setPendingTray(null)
-      return
-    }
-    const line = lines.find((row) => row.key === pendingTray.lineKey)
-    if (line) {
-      const key = trayCountKey(line, selectedTrayOrderId)
-      setTrayCounts((prev) => ({
-        ...prev,
-        [key]: (prev[key] ?? 0) + pendingTray.qty,
-      }))
-    }
+  /** Bấm chip khay: xem và chuyển số đã xếp giữa các khay (kể cả khi đã lấy đủ). */
+  function openTrayEditor(line: PickLine) {
+    const allocations = line.order_allocations ?? []
+    if (allocations.length < 2) return
+    setPendingTray({ lineKey: line.key, mode: 'move', qty: line.qtyPicked })
+    setTrayDraft(
+      Object.fromEntries(
+        allocations.map((row) => [
+          row.order_id,
+          placedOnTray(allocations, row.order_id, line.qtyPicked, trayCounts[trayCountKey(line, row.order_id)] ?? 0),
+        ]),
+      ),
+    )
+    setTrayPickOpen(true)
+  }
+
+  function closeTrayDialog() {
     setTrayPickOpen(false)
     setPendingTray(null)
+  }
+
+  function confirmTrayPick() {
+    const line = pendingTray ? lines.find((row) => row.key === pendingTray.lineKey) : undefined
+    if (!pendingTray || !line) {
+      closeTrayDialog()
+      return
+    }
+    setTrayCounts((prev) => {
+      const next = { ...prev }
+      for (const row of line.order_allocations ?? []) {
+        const key = trayCountKey(line, row.order_id)
+        const typed = Math.max(0, trayDraft[row.order_id] ?? 0)
+        if (pendingTray.mode === 'scan') next[key] = (prev[key] ?? 0) + typed
+        else next[key] = typed
+      }
+      return next
+    })
+    closeTrayDialog()
   }
 
   /** `phone` (AOFP-534): điện thoại quét khớp dòng → ghi luôn số còn cần, không chờ state ô quét. Trả true khi đã ghi. */
@@ -2326,7 +2445,7 @@ export function WarehousePage() {
                 <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
                   <div className="space-y-3 lg:col-span-7">
                     {activeLine ? (
-                      <div className="rounded-lg border border-line border-t-4 border-t-primary bg-surface p-5 shadow-sm sm:p-6">
+                      <div className="rounded-lg border-2 border-primary bg-surface p-5 shadow-sm sm:p-6">
                         <div className="flex items-start gap-3">
                           <SkuThumb sku={activeLine.sku} />
                           <div className="min-w-0 flex-1">
@@ -2358,6 +2477,7 @@ export function WarehousePage() {
                                 line={activeLine}
                                 trays={trays}
                                 counts={trayCounts}
+                                onOpen={() => openTrayEditor(activeLine)}
                               />
                             </div>
                             <p className="mt-1.5 text-xs text-ink-muted">
@@ -2691,6 +2811,7 @@ export function WarehousePage() {
                                   line={line}
                                   trays={trays}
                                   counts={trayCounts}
+                                  onOpen={() => openTrayEditor(line)}
                                 />
                                 {line.other_bins.length > 0 ? (
                                   <p className="mt-0.5 truncate text-xs text-ink-muted">
@@ -2832,30 +2953,21 @@ export function WarehousePage() {
 
       <Modal
         open={trayPickOpen}
-        onClose={() => {
-          setTrayPickOpen(false)
-          setPendingTray(null)
-        }}
+        onClose={closeTrayDialog}
         closeLabel={vi ? 'Đóng' : 'Close'}
-        title={vi ? 'Xếp vào khay nào?' : 'Which tray?'}
+        title={pendingTray?.mode === 'move' ? (vi ? 'Chuyển số giữa các khay' : 'Move counts between trays') : vi ? 'Xếp vào khay nào?' : 'Which trays?'}
         description={
           vi
-            ? 'SKU này thuộc nhiều đơn. Chọn khay (đơn) vừa lấy, rồi đếm sẽ cộng vào khay đó. Không gửi lên máy chủ.'
-            : 'This SKU belongs to more than one order. Pick the tray you just filled. Counts stay on this session.'
+            ? 'SKU này thuộc nhiều đơn. Gõ số cái bỏ vào từng khay — chỉ đếm trên máy này, không gửi lên máy chủ.'
+            : 'This SKU belongs to more than one order. Enter how many go in each tray. Counted on this device only.'
         }
         footer={
           <>
-            <Button
-              variant="secondary"
-              onClick={() => {
-                setTrayPickOpen(false)
-                setPendingTray(null)
-              }}
-            >
+            <Button variant="secondary" onClick={closeTrayDialog}>
               {vi ? 'Bỏ qua' : 'Skip'}
             </Button>
-            <Button onClick={confirmTrayPick} disabled={!selectedTrayOrderId}>
-              {vi ? 'Xếp vào khay' : 'Assign tray'}
+            <Button onClick={confirmTrayPick} disabled={!trayDraftValid}>
+              {vi ? 'Lưu khay' : 'Save trays'}
             </Button>
           </>
         }
@@ -2863,42 +2975,51 @@ export function WarehousePage() {
         {(() => {
           const line = lines.find((row) => row.key === pendingTray?.lineKey)
           const allocations = line?.order_allocations ?? []
+          const sum = allocations.reduce((acc, row) => acc + (trayDraft[row.order_id] ?? 0), 0)
+          const limit = pendingTray?.qty ?? 0
           return (
             <div className="space-y-2">
               <p className="font-mono text-sm font-semibold">{line?.sku}</p>
-              <p className="text-sm text-ink-muted">
-                {vi
-                  ? `Vừa quét ${pendingTray?.qty ?? 0} cái.`
-                  : `Just scanned ${pendingTray?.qty ?? 0}.`}
+              <p className={cn('text-sm', trayDraftValid ? 'text-ink-muted' : 'font-medium text-danger')}>
+                {pendingTray?.mode === 'move'
+                  ? vi
+                    ? `Đã xếp ${sum} / đã lấy ${limit} cái.`
+                    : `Placed ${sum} of ${limit} picked.`
+                  : vi
+                    ? `Vừa quét ${limit} cái — đã chia ${sum}.`
+                    : `Just scanned ${limit} — assigned ${sum}.`}
               </p>
               {allocations.map((row) => {
-                const tray = trays.find(
-                  (item) => item.groupId === line?.group_id && item.orderId === row.order_id,
-                )
-                const placed = line ? (trayCounts[trayCountKey(line, row.order_id)] ?? 0) : 0
-                const selected = selectedTrayOrderId === row.order_id
+                const tray = trays.find((item) => item.groupId === line?.group_id && item.orderId === row.order_id)
+                const already = line && pendingTray?.mode === 'scan' ? (trayCounts[trayCountKey(line, row.order_id)] ?? 0) : 0
                 return (
-                  <Button
+                  <div
                     key={row.order_id}
-                    variant="secondary"
-                    onClick={() => setSelectedTrayOrderId(row.order_id)}
-                    aria-pressed={selected}
-                    className={cn(
-                      'h-auto w-full justify-between px-3 py-2 text-left font-normal',
-                      recipientChipClass(row.recipient_name),
-                      // Màu người nhận đè viền và nền, nên đánh dấu đang chọn bằng vòng ngoài.
-                      selected && 'ring-2 ring-primary',
-                    )}
+                    className={cn('flex items-center justify-between gap-3 rounded border px-3 py-2', recipientChipClass(row.recipient_name))}
                   >
-                    <span>
+                    <span className="min-w-0 text-sm">
                       <span className="font-bold">{tray?.label ?? '?'}</span>
                       {' · '}
                       {row.recipient_name || '—'}
+                      <span className="block text-xs opacity-80">
+                        {vi ? `Cần ${row.quantity}` : `Needs ${row.quantity}`}
+                        {already > 0 ? (vi ? `, đã xếp ${already}` : `, placed ${already}`) : ''}
+                      </span>
                     </span>
-                    <span className="font-mono text-sm font-semibold">
-                      {placed}/{row.quantity}
-                    </span>
-                  </Button>
+                    <NumberInput
+                      aria-label={vi ? `Số cái vào khay ${tray?.label ?? ''}` : `Items in tray ${tray?.label ?? ''}`}
+                      wrapperClassName="w-20 shrink-0"
+                      min={0}
+                      max={Math.max(0, row.quantity - already)}
+                      value={trayDraft[row.order_id] ?? 0}
+                      onChange={(e) =>
+                        setTrayDraft((prev) => ({
+                          ...prev,
+                          [row.order_id]: Math.max(0, Math.min(row.quantity - already, Math.floor(Number(e.target.value) || 0))),
+                        }))
+                      }
+                    />
+                  </div>
                 )
               })}
             </div>

@@ -1,10 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { Search } from 'lucide-react'
 import { listReserveStock } from '../../api/warehouse.api'
 import { usePagedTable } from '../../hooks/useLocalQueuePagination'
 import { formatApiError } from '../../lib/api'
+import { binDisplayCode } from '../../lib/bin-occupancy'
 import type { ReserveStockRow, ReserveStockStatus } from '../../types/warehouse-admin'
 import { Alert } from '../ui/Alert'
 import { Badge } from '../ui/Badge'
+import { Input } from '../ui/Input'
 import { Pagination } from '../ui/Pagination'
 import { LoadingSkeleton } from '../ui/Spinner'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/Table'
@@ -38,7 +41,18 @@ export function ReserveStockPanel({ vi, warehouseId }: { vi: boolean; warehouseI
     }
   }, [warehouseId])
 
-  const paging = usePagedTable(rows ?? EMPTY_ROWS)
+  const [search, setSearch] = useState('')
+  const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  const filtered = useMemo(() => {
+    if (!rows) return EMPTY_ROWS
+    if (words.length === 0) return rows
+    return rows.filter((row) => {
+      const haystack = [row.masterSku, row.sellerSku, binDisplayCode(row.binCode)].join(' ').toLowerCase()
+      return words.every((word) => haystack.includes(word))
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `words` suy ra từ `search`
+  }, [rows, search])
+  const paging = usePagedTable(filtered)
 
   if (error) return <Alert tone="danger">{error}</Alert>
   if (rows === null) return <LoadingSkeleton label={t('Đang tải…', 'Loading…')} rows={4} />
@@ -54,6 +68,23 @@ export function ReserveStockPanel({ vi, warehouseId }: { vi: boolean; warehouseI
         </p>
       ) : (
         <>
+        <div className="border-b border-line p-3">
+          <div className="w-full sm:w-80">
+            <Input
+              type="search"
+              aria-label={t('Tìm trong khu lưu trữ', 'Search the reserve zone')}
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder={t('Tìm mã SKU…', 'Search SKU…')}
+              prefix={<Search aria-hidden />}
+            />
+          </div>
+        </div>
+        {filtered.length === 0 ? (
+          <p className="px-4 py-8 text-center text-sm text-ink-muted">
+            {t('Không có mã nào khớp từ khóa.', 'No SKU matches your search.')}
+          </p>
+        ) : (
         <div className="overflow-x-auto">
         <Table>
           <TableHeader>
@@ -77,7 +108,7 @@ export function ReserveStockPanel({ vi, warehouseId }: { vi: boolean; warehouseI
                       <span className="block text-xs text-ink-muted">{row.sellerSku}</span>
                     ) : null}
                   </TableCell>
-                  <TableCell className="font-mono text-sm text-ink">{row.binCode}</TableCell>
+                  <TableCell className="font-mono text-sm text-ink">{binDisplayCode(row.binCode)}</TableCell>
                   <TableCell numeric className="tabular-nums">{row.quantityOnHand}</TableCell>
                   <TableCell numeric className="tabular-nums text-ink-muted">{row.maxQuantity}</TableCell>
                   <TableCell numeric className="tabular-nums">{row.freeSpace}</TableCell>
@@ -90,6 +121,7 @@ export function ReserveStockPanel({ vi, warehouseId }: { vi: boolean; warehouseI
           </TableBody>
         </Table>
         </div>
+        )}
         <Pagination
           rangeStart={paging.rangeStart}
           rangeEnd={paging.rangeEnd}
