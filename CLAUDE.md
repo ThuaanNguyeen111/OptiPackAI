@@ -6153,3 +6153,16 @@ Làm trên `main` sau PR #503 (`5dbe1f1d`). Chỉ sửa `fe/` + checklist; BE kh
 - Sửa: `OrderGroupsService.getStaffNames(ids)` (1 truy vấn `users.name` cho cả danh sách); `buildOrderGroupResponse(s)` thêm `safeStaffNames` (lỗi tra tên → để trống, không hỏng danh sách) và `toResponse(..., staffName)` → field `assignedStaffName` (null khi chưa giao / user đã xoá).
 - Test: `order-groups.controller.staff-name.spec.ts` (3 ca). `tsc --noEmit` sạch; jest order-groups 288 pass (1 suite lỗi sẵn do thiếu thư mục `scripts/` trong bản kiểm ở container, không liên quan).
 - FE checklist dòng 44 / mục 43.4: đổi "chờ BE" → "BE đã có đủ".
+
+### 17/12/2026 (tối) — AOFP-607: sửa kịch bản demo phần Thuận + bad case; sửa sai mục 43.3 FE checklist
+
+- Kịch bản demo (file Word Thuận gửi, bản sửa 12/12) → bản `..._sua_17-12.docx` (gửi qua chat, không để trong repo). Đối chiếu code tới AOFP-606, sửa phần Thuận:
+  - Bước 4: danh sách đơn không có cột "Tiến trình xử lý"; cột *Loại đơn* ghi "Đơn gộp (2 đơn · cùng sàn)" (`consolidationBadgeLabel`), *Tiến trình xử lý* ở trang chi tiết đơn.
+  - Bước 5: **sai cũ** "kho bắt đầu lấy thì đơn mới sang nhóm khác" — mặc định `openGroupStatuses = ['awaiting_packaging','picking']` (`order-sync-policy.ts`), Admin đổi được. Gộp: Lazada/Tiki cùng shop, AURELLE + Chợ Phiên chung (`consolidationScope`, `canShareGroupAcrossShops`).
+  - Bước 6: nhãn nhóm mới là "Đơn mới — cần lấy" (`GROUP_FULFILLMENT_STATUS_LABELS`); tên người lấy chỉ hiện ở màn Lấy hàng ("Nhân viên lấy hàng").
+  - Bước 8: web quét MỘT mã (SKU hoặc mã ô) của dòng đang chọn → *Xác nhận lấy*; nút + bị chặn ở số còn cần nên không demo được quét dư trên web (BE vẫn có `ORD_GROUP_PICK_EXCEEDS_ORDERED`).
+  - Bước 9: "Đã lấy xong"; cron tự tính kế hoạch `*/10 * * * * *`. Bước 10: app RN "Báo thiếu" nhập *Số lượng thiếu*; hỏa tốc thiếu hết thì hủy ngay; đơn web thường quá 24 giờ giao phần có sẵn.
+  - Hỏi đáp: đồng bộ Lazada mặc định 5 phút; chỉ Admin *Đổi người*, nhân viên kho chỉ *Nhận việc* nhóm chưa có người; test: ~270 file test BE, >90 file test FE.
+  - Thêm bảng 15 bad case (câu lỗi lấy đúng từ code: REGROUP_HAS_PICKS, PICK_EXCEEDS_ORDERED, versionConflict, STAFF_REASSIGN_FORBIDDEN, báo thiếu vượt số, nghỉ phép, SF_EXPRESS_UNAVAILABLE…) + chuẩn bị riêng.
+- **Sửa sai FE checklist mục 43.3 (AOFP-604 ghi sai):** khung chi tiết Nhóm đơn ĐÃ có khối "Đơn trong nhóm" (`GroupOpsPanel`: Đơn 1/2, trạng thái, tên · SĐT · tỉnh, `SKU×số`). 43.3 đổi thành "làm đầy khối có sẵn": mã đơn sàn, tên món + phân loại, đơn hủy mờ, link Mở đơn.
+- Việt hỏi "nút hủy cả nhóm có cần làm không": đã có sẵn ở trang chi tiết đơn (`SellerCancelPanel`, chọn hủy riêng đơn / cả nhóm → `POST /order-groups/:id/seller-cancel`), chỉ đơn website, Admin + Chủ cửa hàng → không nằm trong dòng 44, chờ Thuận chốt.
