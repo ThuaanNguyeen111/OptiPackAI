@@ -158,6 +158,15 @@ export interface SolverSearch {
   funnel: SearchFunnelStep[];
   /** Bước gộp/chia đều kiện sau bước tìm đã đổi phương án — phễu là của phương án trước khi chỉnh. */
   polished: boolean;
+  /** Cỡ không gian tìm (đúng công thức exhaustive): số món, cách đặt tối đa mỗi món, số loại thùng. */
+  space: SearchSpace;
+}
+
+/** Không gian vét cạn = n! thứ tự × variants^n cách đặt × boxes thùng (AOFP-597, để giải thích bằng số thật). */
+export interface SearchSpace {
+  units: number;
+  variants: number;
+  boxes: number;
 }
 
 /** Sau khi xét tới bậc `tier`, còn `kept` cách ngang phương án tốt nhất (giá trị `best`). */

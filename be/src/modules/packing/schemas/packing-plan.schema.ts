@@ -410,6 +410,15 @@ export class PlanSearchCount {
 export const PlanSearchCountSchema = SchemaFactory.createForClass(PlanSearchCount);
 
 /** AOFP-575 — vết bộ giải của 1 đơn (chỉ số đếm, kích thước cố định). Kế hoạch cũ: null. */
+/** AOFP-597 — không gian vét cạn = units! × variants^units × boxes. */
+@Schema({ _id: false })
+export class PlanSearchSpace {
+  @Prop({ type: Number, required: true }) units!: number;
+  @Prop({ type: Number, required: true }) variants!: number;
+  @Prop({ type: Number, required: true }) boxes!: number;
+}
+export const PlanSearchSpaceSchema = SchemaFactory.createForClass(PlanSearchSpace);
+
 /** AOFP-597 — sau bậc `tier` còn `kept` cách ngang phương án tốt nhất. */
 @Schema({ _id: false })
 export class PlanSearchFunnelStep {
@@ -434,6 +443,8 @@ export class PlanSearch {
   /** AOFP-597 — phễu loại dần theo tiêu chí; [] = kế hoạch cũ hoặc túi thắng (phễu là của phương án thùng). */
   @Prop({ type: [PlanSearchFunnelStepSchema], default: [] }) funnel?: PlanSearchFunnelStep[];
   @Prop({ type: Boolean, default: false }) polished?: boolean;
+  /** AOFP-597 — cỡ không gian tìm; null = kế hoạch cũ. */
+  @Prop({ type: PlanSearchSpaceSchema, default: null }) space?: PlanSearchSpace | null;
 }
 export const PlanSearchSchema = SchemaFactory.createForClass(PlanSearch);
 

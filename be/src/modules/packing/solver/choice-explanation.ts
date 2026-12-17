@@ -142,8 +142,34 @@ const FUNNEL_TIER: Record<string, [string, ((v: number) => string) | null]> = {
   cog: ['trọng tâm thấp (kiện vững hơn)', null],
 };
 
+/** n! × variants^n × boxes (công thức exhaustive) — tính bằng log để đơn nhiều món không tràn số. */
+function spaceOf(sp: { units: number; variants: number; boxes: number }): { units: number; formula: string; total: string; ratio: string; log10: number } {
+  const u = sp.units;
+  let logFact = 0;
+  for (let i = 2; i <= u; i += 1) logFact += Math.log10(i);
+  const logPlace = u * Math.log10(Math.max(1, sp.variants));
+  const log10 = logFact + logPlace + Math.log10(Math.max(1, sp.boxes));
+  return {
+    units: u,
+    formula: `${n(u)} món → ${big(logFact)} thứ tự đặt (${n(u)}!) × ${big(logPlace)} cách đặt (${n(sp.variants)} cách hướng/gập mỗi món, mũ ${n(u)}) × ${n(sp.boxes)} loại thùng`,
+    total: big(log10),
+    ratio: big(log10 - Math.log10(EXHAUSTIVE_MAX_EVALUATIONS)),
+    log10,
+  };
+}
+
+/** Số từ log10: dưới 10^12 ghi đủ, lớn hơn ghi "khoảng a × 10^k". */
+function big(log10: number): string {
+  if (log10 < 12) return n(Math.round(10 ** log10));
+  const k = Math.floor(log10);
+  return `khoảng ${(10 ** (log10 - k)).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} × 10^${String(k)}`;
+}
+
 /** "Thử những gì": vì sao ra con số này, các cách được sinh ra thế nào, chạy bao lâu, vì sao dừng. */
 function searchStory(s: Search, strategy: string, lowerBound: number, used: number): string[] {
+  const sp = s.space ? spaceOf(s.space) : null;
+  if (strategy === 'exhaustive' && sp)
+    return [`Phương pháp: vét cạn — ${sp.formula} = ${n(s.evaluations)} cách, không quá trần ${n(EXHAUSTIVE_MAX_EVALUATIONS)} nên thử hết, không bỏ sót tổ hợp nào trong lưới thử.`];
   if (strategy === 'exhaustive')
     return [
       `Phương pháp: vét cạn — đơn chỉ tối đa ${n(EXHAUSTIVE_MAX_UNITS)} món nên thử hết ${n(s.evaluations)} cách xếp (mọi thứ tự đặt × hướng đặt, cách gập × loại thùng), không bỏ sót tổ hợp nào trong lưới thử.`,
@@ -158,14 +184,29 @@ function searchStory(s: Search, strategy: string, lowerBound: number, used: numb
       : P >= POPULATION_MAX
         ? 'đơn nhiều món nên chạm mức tối đa'
         : `${n(POPULATION_PER_UNIT)} cách cho mỗi món × ${n(P / POPULATION_PER_UNIT)} món`;
-  const out = [
-    `Phương pháp: thuật toán di truyền BRKGA — đơn có quá nhiều tổ hợp (thứ tự × hướng đặt × cách gập × thùng) để thử hết; vét cạn chỉ dùng khi tối đa ${n(EXHAUSTIVE_MAX_UNITS)} món và dưới ${n(EXHAUSTIVE_MAX_EVALUATIONS)} cách.`,
-    'Mỗi cách xếp: một dãy số quyết định thứ tự đặt món, hướng đặt, có gập không, dùng thùng nào; bộ giải mã dựng thành cách xếp thật (không chồng lấn, không lọt ra ngoài) rồi chấm điểm.',
-    `Vì sao ${n(P)} cách: ${n(POPULATION_PER_UNIT)} cách cho mỗi món, ít nhất ${n(POPULATION_MIN)}, nhiều nhất ${n(POPULATION_MAX)} — ${size}.`,
+  const u = sp?.units ?? 0;
+  const raw = POPULATION_PER_UNIT * u;
+  const why = sp
+    ? [u > EXHAUSTIVE_MAX_UNITS ? `có ${n(u)} món (quá ${n(EXHAUSTIVE_MAX_UNITS)})` : '', sp.log10 > Math.log10(EXHAUSTIVE_MAX_EVALUATIONS) ? `${sp.total} tổ hợp, gấp ${sp.ratio} lần trần` : ''].filter(Boolean)
+    : [];
+  // Kế hoạch cũ (chưa lưu cỡ không gian tìm) → câu chung; có thì ghi số thật của đơn.
+  const out = sp
+    ? [
+        `Không gian tìm: ${sp.formula} = ${sp.total} tổ hợp.`,
+        `Vì sao không vét cạn: vét cạn chỉ dùng khi tối đa ${n(EXHAUSTIVE_MAX_UNITS)} món và dưới ${n(EXHAUSTIVE_MAX_EVALUATIONS)} tổ hợp; đơn này ${why.join(' và ')} — nên dùng thuật toán di truyền BRKGA.`,
+        `Mỗi cách xếp: một dãy ${n(2 * u + 1)} số — ${n(u)} số quyết định thứ tự đặt, ${n(u)} số chọn hướng/gập cho từng món, 1 số chọn thùng; bộ giải mã dựng thành cách xếp thật (không chồng lấn, không lọt ra ngoài) rồi chấm điểm.`,
+        `Vì sao ${n(P)} cách: ${n(POPULATION_PER_UNIT)} cách × ${n(u)} món = ${n(raw)}${raw < POPULATION_MIN ? `, dưới mức tối thiểu nên lấy ${n(POPULATION_MIN)}` : raw > POPULATION_MAX ? `, vượt mức tối đa nên lấy ${n(POPULATION_MAX)}` : ''}.`,
+      ]
+    : [
+        `Phương pháp: thuật toán di truyền BRKGA — đơn có quá nhiều tổ hợp (thứ tự × hướng đặt × cách gập × thùng) để thử hết; vét cạn chỉ dùng khi tối đa ${n(EXHAUSTIVE_MAX_UNITS)} món và dưới ${n(EXHAUSTIVE_MAX_EVALUATIONS)} cách.`,
+        'Mỗi cách xếp: một dãy số quyết định thứ tự đặt món, hướng đặt, có gập không, dùng thùng nào; bộ giải mã dựng thành cách xếp thật (không chồng lấn, không lọt ra ngoài) rồi chấm điểm.',
+        `Vì sao ${n(P)} cách: ${n(POPULATION_PER_UNIT)} cách cho mỗi món, ít nhất ${n(POPULATION_MIN)}, nhiều nhất ${n(POPULATION_MAX)} — ${size}.`,
+      ];
+  out.push(
     `Thế hệ đầu: ${n(seeds)} cách mồi theo kinh nghiệm (${SEED_NAMES.slice(0, seeds)
       .map((x, i) => `${String(i + 1)}. ${x}`)
-      .join('; ')}) + ${n(P - seeds)} cách ngẫu nhiên để thử cả kiểu xếp không theo lối mòn.`,
-  ];
+      .join('; ')}) + ${n(P - seeds)} cách ngẫu nhiên${sp ? ` — ${n(P)} cách chỉ là một phần rất nhỏ trong ${sp.total} tổ hợp, nên phải chọn khôn` : ' để thử cả kiểu xếp không theo lối mòn'}.`,
+  );
   if (s.generations > 0)
     out.push(
       `Mỗi thế hệ sau: giữ nguyên ${n(elite)} cách tốt nhất, thêm ${n(mutant)} cách ngẫu nhiên mới để không bị kẹt, còn lại lai một cách tốt với một cách thường (${String(Math.round(DEFAULT_BRKGA.rhoE * 100))}% quyết định theo cách tốt) — cách kém tự rơi khỏi thế hệ sau.`,

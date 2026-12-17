@@ -116,6 +116,7 @@ function searchOf(result: SolveResult): PlanOrder['search'] {
     open_after_measure: s.open_after_measure,
     funnel: s.funnel.map((f) => ({ ...f })),
     polished: s.polished,
+    space: { ...s.space },
   };
 }
 

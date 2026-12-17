@@ -192,6 +192,26 @@ describe('choiceFacts — AOFP-597 vì sao chọn thùng bằng lời', () => {
     expect(factsOf(plan).template.points.map((p) => p.title)).not.toContain('Vì sao cắt hạ thùng, cắt thế nào');
   });
 
+  it('không gian tìm: ghi số thật của đơn — n! thứ tự × cách đặt^n × số thùng, dãy 2n+1 số, vì sao không vét cạn', () => {
+    const withSpace = (space: { units: number; variants: number; boxes: number }, population: number): typeof plan =>
+      ({ ...plan, orders: [{ ...baseOrder, strategy: 'brkga', search: { ...baseOrder.search, evaluations: population, population_size: population, best_at: 3, incomplete: 0, space } }] });
+    // 5 món: 5! = 120 thứ tự × 6^5 = 7.776 cách đặt × 15 thùng = 13.996.800 tổ hợp, gấp ≈ 700 lần trần 20.000.
+    const body = factsOf(withSpace({ units: 5, variants: 6, boxes: 15 }, 50)).template.points[0]?.body ?? '';
+    expect(body).toContain('Không gian tìm: 5 món → 120 thứ tự đặt (5!) × 7.776 cách đặt (6 cách hướng/gập mỗi món, mũ 5) × 15 loại thùng = 13.996.800 tổ hợp.');
+    expect(body).toContain('đơn này có 5 món (quá 3) và 13.996.800 tổ hợp, gấp 700 lần trần');
+    expect(body).toContain('Mỗi cách xếp: một dãy 11 số — 5 số quyết định thứ tự đặt, 5 số chọn hướng/gập cho từng món, 1 số chọn thùng');
+    expect(body).toContain('Vì sao 50 cách: 10 cách × 5 món = 50.');
+    expect(body).toContain('cách mồi số 3 (cạnh dài trước)');
+    // 3 món: BRKGA chỉ vì vượt trần tổ hợp (3! × 8^3 × 15 = 46.080); 10 × 3 = 30 < 40 nên lấy mức tối thiểu.
+    const small = factsOf(withSpace({ units: 3, variants: 8, boxes: 15 }, 40)).template.points[0]?.body ?? '';
+    expect(small).toContain('đơn này 46.080 tổ hợp, gấp 2 lần trần');
+    expect(small).toContain('Vì sao 40 cách: 10 cách × 3 món = 30, dưới mức tối thiểu nên lấy 40.');
+    // 30 món: số quá lớn → dạng khoảng a × 10^k, không tràn số.
+    const huge = factsOf(withSpace({ units: 30, variants: 6, boxes: 15 }, 120)).template.points[0]?.body ?? '';
+    expect(huge).toMatch(/= khoảng [\d,]+ × 10\^\d+ tổ hợp\./);
+    expect(huge).toContain('Vì sao 120 cách: 10 cách × 30 món = 300, vượt mức tối đa nên lấy 120.');
+  });
+
   it('numbersIn chuẩn hoá dấu phân cách kiểu Việt', () => {
     expect(numbersIn('2.000 đ, 1,31 kg, 46 cách, 0,5')).toEqual(['2000', '1.31', '46', '0.5']);
   });

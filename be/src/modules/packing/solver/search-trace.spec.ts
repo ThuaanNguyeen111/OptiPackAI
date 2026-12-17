@@ -30,6 +30,9 @@ describe('AOFP-575 — vết tìm kiếm của solveOrder', () => {
     expect(kept.length).toBeGreaterThan(0);
     kept.forEach((k, i) => { expect(k).toBeLessThan(i === 0 ? (s?.evaluations ?? 0) + 1 : (kept[i - 1] ?? 0)); });
     expect(kept.at(-1)).toBeGreaterThanOrEqual(1);
+    // Cỡ không gian tìm: đúng số món của đơn, mỗi món ít nhất 1 cách đặt, đủ số thùng.
+    expect(s?.space).toEqual({ units: 5, variants: expect.any(Number) as number, boxes: sampleBoxes().length });
+    expect(s?.space.variants).toBeGreaterThanOrEqual(1);
     expect(s?.funnel.find((f) => f.tier === 'parcels')?.best ?? r.parcels.length).toBe(r.parcels.length);
   });
 

@@ -409,6 +409,7 @@ export function solveOrder(
       rejected_by_measure: proof.rejected,
       open_after_measure: proof.openCandidates.length,
       funnel: eliminationFunnel(seen, searchBest.objective, prefer),
+      space: { units: n, variants: Math.max(...variants.map((v) => v.length), 1), boxes: Math.max(1, boxes.length) },
       polished: best !== searchBest,
     },
   };
