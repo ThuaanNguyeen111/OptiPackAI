@@ -11,7 +11,7 @@
 
 > 🔄 **17/12/2026 (trưa) — sau PR #509 (Việt, AOFP-598 – 601):** dòng 28, 32, 34 – 43 đã xong trên web (đã dò đúng hàm / mã lỗi / field trong `fe/src`) → thu vào phụ lục. Sửa dòng 23: 20.3 – 20.5 **không còn chờ backend** — nghiệp vụ phiếu nhập đổi 09 – 11/12 nên BE làm theo cách khác (đã có trên web ở mục 33.6 và 40); chỉ 20.8 là thật sự chưa có ở BE. Bảng còn 4 dòng.
 >
-> 🔄 **17/12/2026 (chiều):** rà nốt từng mục con của dòng 23, 31, 33 → đóng cả 3, thu vào phụ lục. **20.8** (nhãn nguồn ảnh) và **30.4** (chặn sớm trần vỏ/tải thùng) chốt **không làm**: một cái BE chưa có trường, một cái BE đã chặn và báo lỗi rõ. Bảng chỉ còn dòng 19 (việc cấu hình SHA-1 của Thuận, không phải code web).
+> 🔄 **17/12/2026 (chiều):** rà nốt từng mục con của dòng 23, 31, 33 → đóng cả 3, thu vào phụ lục. **20.8** (nhãn nguồn ảnh) và **30.4** (chặn sớm trần vỏ/tải thùng) chốt **không làm**: 20.8 BE chưa có trường; 30.4 luật "tải > vỏ" BE đã bỏ từ 09/12, các trần còn lại BE chặn và báo lỗi rõ. Bảng chỉ còn dòng 19 (việc cấu hình SHA-1 của Thuận, không phải code web).
 >
 > 🆕 **17/12/2026 (tối):** thêm dòng 44 / mục 43 — làm lại trang Nhóm đơn cho rõ vai trò (Thuận chốt làm cả 5 việc). Chỉ sửa trang Nhóm đơn, không đụng trang khác.
 >
@@ -96,7 +96,7 @@ Mỗi khối dưới đây đã xong — bấm vào dòng ✅ để mở lại c
 |---|---|---|---|
 | 23 | Phiếu NCC: nhập mù + chống gian lận ảnh | 20 | ✅ Đóng 17/12 (20.8 không làm) |
 | 33 | Sửa tình huống kho bình thường | 32 | ✅ Đóng 17/12 |
-| 31 | Chặn nhập bậy | 30 | ✅ Đóng 17/12 (30.4 không làm, BE vẫn chặn) |
+| 31 | Chặn nhập bậy | 30 | ✅ Đóng 17/12 (30.4 không làm: luật tải > vỏ BE đã bỏ, các trần còn lại BE chặn) |
 
 ## 20. 🆕 14/11/2026 — Phiếu NCC: chống gian lận ảnh, nhập mù, dự phòng khi AI lỗi (dòng 23, 24)
 
@@ -137,7 +137,7 @@ BE: `API_LIST.md` mục 39.
 
 ## 30. 🆕 07/12/2026 — Chặn nhập bậy (dòng 31, BE AOFP-420 – 428)
 
-**Chốt 17/12 (chiều) — đóng dòng 31:** 30.1, 30.8 ✅; 30.2 ✅ (ô cân `max={100}` ở `CatalogPanels.tsx`); 30.5 ✅ (`PackingRulesCard` chặn lệch 0,01 – 0,5, số kiện 1 – 20); 30.6 ✅ (`maxLength` 100 / 500 ở `UserFormModal`, `AdminWarehousePage`, `PackingSessionPanel`, `NewReceiptForm`). 30.3, 30.7, 30.9 bỏ. 30.4 **không làm**: web chưa chặn sớm trần vỏ/tải thùng, nhưng BE vẫn từ chối và trả `message` rõ ràng nên không sai dữ liệu.
+**Chốt 17/12 (chiều) — đóng dòng 31:** 30.1, 30.8 ✅; 30.2 ✅ (ô cân `max={100}` ở `CatalogPanels.tsx`); 30.5 ✅ (`PackingRulesCard` chặn lệch 0,01 – 0,5, số kiện 1 – 20); 30.6 ✅ (`maxLength` 100 / 500 ở `UserFormModal`, `AdminWarehousePage`, `PackingSessionPanel`, `NewReceiptForm`). 30.3, 30.7, 30.9 bỏ. 30.4 **không làm**: luật "tải phải lớn hơn vỏ" BE **đã bỏ từ 09/12** (mã `PKG_BOX_LOAD_NOT_ABOVE_TARE` chỉ còn giữ tên, không ném nữa — thùng nhỏ vỏ nặng hơn tải vẫn hợp lệ) nên web không cần chặn; các trần còn lại (vỏ ≤ 5 kg, tải ≤ 50 kg, vật tư chèn ≤ 1.000 g/đơn vị) BE vẫn chặn bằng validate DTO và trả `message`, web chỉ hiện lỗi. (Sửa 17/12 tối: bản trước ghi nhầm "BE vẫn chặn" cho cả luật tải > vỏ.)
 
 
 BE: `API_LIST.md` mục 37. Nguồn: tài liệu "Rà soát unhappy case BE" mục 10.8 – 10.13.

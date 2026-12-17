@@ -6166,3 +6166,8 @@ Làm trên `main` sau PR #503 (`5dbe1f1d`). Chỉ sửa `fe/` + checklist; BE kh
   - Thêm bảng 15 bad case (câu lỗi lấy đúng từ code: REGROUP_HAS_PICKS, PICK_EXCEEDS_ORDERED, versionConflict, STAFF_REASSIGN_FORBIDDEN, báo thiếu vượt số, nghỉ phép, SF_EXPRESS_UNAVAILABLE…) + chuẩn bị riêng.
 - **Sửa sai FE checklist mục 43.3 (AOFP-604 ghi sai):** khung chi tiết Nhóm đơn ĐÃ có khối "Đơn trong nhóm" (`GroupOpsPanel`: Đơn 1/2, trạng thái, tên · SĐT · tỉnh, `SKU×số`). 43.3 đổi thành "làm đầy khối có sẵn": mã đơn sàn, tên món + phân loại, đơn hủy mờ, link Mở đơn.
 - Việt hỏi "nút hủy cả nhóm có cần làm không": đã có sẵn ở trang chi tiết đơn (`SellerCancelPanel`, chọn hủy riêng đơn / cả nhóm → `POST /order-groups/:id/seller-cancel`), chỉ đơn website, Admin + Chủ cửa hàng → không nằm trong dòng 44, chờ Thuận chốt.
+
+### 17/12/2026 (tối) — AOFP-608: sửa ghi chú 30.4 trong FE checklist
+
+- Bạn của Thuận rà lại 20.8 / 20.9 / 30.4: 20.8 (không có `source` ở proof-photos) và 20.9 (BE không nhận `scanned_code` / `scan_skipped_reason`) đúng như checklist. 30.4 checklist ghi nhầm "BE vẫn chặn": luật tải > vỏ đã bỏ 09/12 (`packaging.errors.ts` giữ mã `PKG_BOX_LOAD_NOT_ABOVE_TARE` nhưng không ném; spec `packaging-box.service.spec.ts` "thùng nhỏ vỏ nặng hơn tải vẫn hợp lệ"). Trần còn hiệu lực ở DTO: `BOX_MAX_TARE_G = 5000`, `BOX_MAX_LOAD_G = 50000`, `MATERIAL_MAX_WEIGHT_PER_UNIT_G = 1000`.
+- Kết luận không đổi: cả 3 mục không cần làm. Sửa lại câu ghi chú cho đúng.
