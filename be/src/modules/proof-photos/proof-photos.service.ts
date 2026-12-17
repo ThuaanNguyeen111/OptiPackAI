@@ -1,7 +1,7 @@
 import { HttpStatus, Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import axios from 'axios';
-import { createHash } from 'crypto';
+import axios, { type AxiosResponse } from 'axios';
+import { createHash, randomBytes } from 'crypto';
 import type { ClientSession, Model } from 'mongoose';
 import { AppException } from '../../common/exceptions/app-exception';
 import { RECEIPT_OCR_ERROR_CODES } from '../receipt-ocr/receipt-ocr.errors';
@@ -57,7 +57,8 @@ export interface ReceiptPhotoCheck {
 /** shortcut: so pHash với N ảnh đã dùng gần nhất trong RAM; kho lớn hơn thì cần chỉ mục BK-tree / LSH. */
 const PHASH_SCAN_LIMIT = 2000;
 
-const UPLOAD_TIMEOUT_MS = 30_000;
+/** Bình thường 2–5 giây, thỉnh thoảng Cloudinary treo: chờ ngắn rồi gửi lại 1 lần. Tổng phải dưới 60 giây FE chờ. */
+const UPLOAD_TIMEOUTS_MS = [12_000, 30_000] as const;
 const LIST_TIMEOUT_MS = 15_000;
 export const RECENT_PHOTOS_PAGE = 24;
 
@@ -130,6 +131,8 @@ export class ProofPhotosService {
         const params: Record<string, string> = {
           folder,
           format: 'jpg',
+          // Tự đặt tên để lần gửi lại ghi đè, không để lại ảnh thừa trên Cloudinary.
+          public_id: randomBytes(10).toString('hex'),
           timestamp: String(Math.floor(Date.now() / 1000)),
           transformation: PROOF_PHOTO_TRANSFORMATION,
           ...(folder === RECEIPT_PHOTO_FOLDER ? { phash: 'true' } : {}),
@@ -137,11 +140,18 @@ export class ProofPhotosService {
         // shortcut: PDF chỉ lấy trang đầu (mặc định Cloudinary); phiếu nhiều trang thì tải thêm ảnh trang sau.
         const body = cloudinaryUploadForm(params, config, file.buffer, format === 'pdf' ? 'application/pdf' : `image/${format}`);
         try {
-          const res = await axios.post<CloudinaryUploadResponse>(
-            `https://api.cloudinary.com/v1_1/${encodeURIComponent(config.cloudName)}/image/upload`,
-            body,
-            { timeout: UPLOAD_TIMEOUT_MS, maxBodyLength: Infinity },
-          );
+          const send = (timeout: number): Promise<AxiosResponse<CloudinaryUploadResponse>> =>
+            axios.post<CloudinaryUploadResponse>(
+              `https://api.cloudinary.com/v1_1/${encodeURIComponent(config.cloudName)}/image/upload`,
+              body,
+              { timeout, maxBodyLength: Infinity },
+            );
+          const res = await send(UPLOAD_TIMEOUTS_MS[0]).catch((error: unknown) => {
+            // Cloudinary đã trả lời (ảnh hỏng, sai khoá…) thì gửi lại cũng vậy.
+            if (axios.isAxiosError(error) && error.response) throw error;
+            this.logger.warn(`Gửi ảnh lên Cloudinary chưa được, thử lại: ${error instanceof Error ? error.message : String(error)}`);
+            return send(UPLOAD_TIMEOUTS_MS[1]);
+          });
           const { secure_url: url, public_id: publicId, width, height, bytes, phash } = res.data;
           if (typeof url !== 'string' || typeof publicId !== 'string') throw new Error('Cloudinary không trả secure_url');
           if (folder === RECEIPT_PHOTO_FOLDER) {
@@ -161,7 +171,8 @@ export class ProofPhotosService {
           const status = axios.isAxiosError(error) ? error.response?.status : undefined;
           const detail = axios.isAxiosError(error) ? (error.response?.data as { error?: { message?: string } } | undefined)?.error?.message : undefined;
           this.logger.warn(`Gửi ảnh lên Cloudinary thất bại: ${String(status ?? '')} ${detail ?? (error instanceof Error ? error.message : String(error))}`);
-          throw new AppException(E.UPLOAD_FAILED, 'Không gửi được ảnh lên nơi lưu trữ, thử lại sau.', HttpStatus.BAD_GATEWAY);
+          // 503, không 502: Cloudflare thay trang 502 nên trình duyệt báo lỗi CORS (AOFP-539).
+          throw new AppException(E.UPLOAD_FAILED, 'Không gửi được ảnh lên nơi lưu trữ, thử lại sau.', HttpStatus.SERVICE_UNAVAILABLE);
         }
       }),
     );
@@ -447,7 +458,7 @@ export class ProofPhotosService {
     } catch (error: unknown) {
       const status = axios.isAxiosError(error) ? error.response?.status : undefined;
       this.logger.warn(`Liệt kê ảnh Cloudinary thất bại: ${String(status ?? '')} ${error instanceof Error ? error.message : String(error)}`);
-      throw new AppException(E.LIST_FAILED, 'Không tải được danh sách ảnh đã lưu, thử lại sau.', HttpStatus.BAD_GATEWAY);
+      throw new AppException(E.LIST_FAILED, 'Không tải được danh sách ảnh đã lưu, thử lại sau.', HttpStatus.SERVICE_UNAVAILABLE);
     }
   }
 }

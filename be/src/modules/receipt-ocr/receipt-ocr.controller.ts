@@ -39,7 +39,7 @@ export class ReceiptOcrController {
   @ApiQuery({ name: 'cursor', required: false, description: '`nextCursor` của trang trước' })
   @ApiOperation({
     summary:
-      "Ảnh phiếu NCC đã tải lên (thư mục optipack/receipts), mới nhất trước, 24 ảnh/trang → { photos: [{ url, createdAt, width, height }], nextCursor }.", description: "URL dùng thẳng cho `document_photo_urls` / POST /receipt-ocr. Lỗi: 503 PROOF_PHOTO_NOT_CONFIGURED, 502 PROOF_PHOTO_LIST_FAILED.",
+      "Ảnh phiếu NCC đã tải lên (thư mục optipack/receipts), mới nhất trước, 24 ảnh/trang → { photos: [{ url, createdAt, width, height }], nextCursor }.", description: "URL dùng thẳng cho `document_photo_urls` / POST /receipt-ocr. Lỗi: 503 PROOF_PHOTO_NOT_CONFIGURED, 503 PROOF_PHOTO_LIST_FAILED.",
   })
   async photos(@Query('cursor') cursor?: string): Promise<{ photos: StoredPhoto[]; nextCursor: string | null }> {
     const c = typeof cursor === 'string' && /^[A-Za-z0-9]{1,200}$/.test(cursor) ? cursor : undefined;

@@ -11,6 +11,9 @@ import { WAREHOUSE_ERROR_MESSAGES } from '../types/warehouse-admin'
 export const API_BASE_URL =
   embedApiBase() || import.meta.env.VITE_API_URL || 'http://localhost:3000'
 
+const TIMEOUT_MESSAGE = 'Máy chủ phản hồi quá lâu. Kiểm tra mạng rồi thử lại.'
+const UPLOAD_TIMEOUT_MESSAGE = 'Tải tệp lên quá lâu nên đã dừng. Kiểm tra mạng hoặc chọn tệp nhẹ hơn rồi thử lại.'
+
 /** JwtStrategy đọc Redis trước Mongo — Redis chậm/treo thì fetch không bao giờ settle. */
 const REQUEST_TIMEOUT_MS = 12_000
 
@@ -57,9 +60,7 @@ async function fetchWithTimeout(
   } catch (err: unknown) {
     if (signal?.aborted) throw new RequestCanceledError()
     if (isAbortError(err)) {
-      throw new ApiError(0, [
-        'Máy chủ không phản hồi kịp. Kiểm tra backend và Redis đang chạy, rồi tải lại trang.',
-      ])
+      throw new ApiError(0, [init.body instanceof FormData ? UPLOAD_TIMEOUT_MESSAGE : TIMEOUT_MESSAGE])
     }
     throw err
   } finally {
@@ -347,7 +348,7 @@ export function formatApiError(err: unknown): string {
     return err.messages.join(' ')
   }
   if (isAbortError(err)) {
-    return 'Máy chủ không phản hồi kịp. Kiểm tra backend và Redis đang chạy, rồi tải lại trang.'
+    return TIMEOUT_MESSAGE
   }
   if (err instanceof TypeError) {
     return 'Không kết nối được máy chủ. Hãy chạy backend (cổng 3000) rồi thử lại.'
