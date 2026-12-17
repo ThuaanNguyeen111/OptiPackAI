@@ -24,8 +24,20 @@ describe('tab theo vai trò', () => {
     expect(webTabFor('/app?tab=analytics', tabs)).toBe('overview');
     expect(webTabFor('/app/packing?group=1', tabs)).toBe('packing');
     expect(webTabFor('/app/inventory', tabs)).toBeNull();
+    // Trả hàng + Giao hàng đã có màn riêng: không còn là tab web.
     const owner = workTabsFor(UserRole.STORE_OWNER, defaultFeaturesFor(UserRole.STORE_OWNER));
-    expect(webTabFor('/app/returns/abc', owner)).toBe('returns');
+    expect(owner.find((t) => t.key === 'returns')).toMatchObject({ kind: 'native', route: 'returns' });
+    expect(webTabFor('/app/returns/abc', owner)).toBeNull();
+    const coordinator = workTabsFor(UserRole.SHIPPING_COORDINATOR, defaultFeaturesFor(UserRole.SHIPPING_COORDINATOR));
+    expect(coordinator).toMatchObject([{ key: 'shipping', kind: 'native', route: 'shipping' }]);
+  });
+
+  it('Menu: Vận chuyển, Trả hàng, Hàng hoàn mở màn của app, không mở web', () => {
+    const routes = menuFor(UserRole.ADMIN, defaultFeaturesFor(UserRole.ADMIN))
+      .flatMap((g) => g.items)
+      .filter((i) => ['Vận chuyển', 'Trả hàng', 'Hàng hoàn về kho'].includes(i.label))
+      .map((i) => ('route' in i ? i.route : i.path));
+    expect(routes).toEqual(['/returns', '/warehouse-returns', '/shipping']);
   });
 
   it('Menu lọc theo trang được bật; Báo cáo chỉ hiện riêng khi không xem được Tổng quan', () => {

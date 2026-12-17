@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, View } from 'react-native';
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect, type Href } from 'expo-router';
 import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { Text } from '@/components/ui/Text';
@@ -8,7 +8,7 @@ import { api, useAuth } from '@/features/auth/auth-store';
 import { openWeb } from '@/features/web/web-store';
 import { cn } from '@/lib/cn';
 import { useTheme } from '@/theme/theme';
-import { resolveNotificationPath } from './notification-nav';
+import { nativeRouteFor, resolveNotificationPath } from './notification-nav';
 import { NotificationsRepository, type AppNotification } from './notifications-repository';
 import { refreshUnread } from './unread-store';
 
@@ -47,7 +47,10 @@ export function NotificationsScreen(): React.JSX.Element {
       setItems((cur) => cur?.map((x) => (x.id === n.id ? { ...x, isRead: true } : x)) ?? cur);
       void repo.markRead(n.id).then(refreshUnread, () => undefined);
     }
-    openWeb(resolveNotificationPath(n, role));
+    const path = resolveNotificationPath(n, role);
+    const route = nativeRouteFor(path);
+    if (route) router.push(route as Href);
+    else openWeb(path);
   };
 
   const readAll = async (): Promise<void> => {

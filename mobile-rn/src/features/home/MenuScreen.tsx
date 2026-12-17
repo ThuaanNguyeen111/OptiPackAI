@@ -1,5 +1,6 @@
+import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import {
   AlertTriangle,
   BarChart3,
@@ -33,6 +34,7 @@ import { defaultFeaturesFor } from '@/features/auth/role-permissions';
 import { menuFor, type MenuItem } from '@/features/home/tabs';
 import { useUnread } from '@/features/notifications/unread-store';
 import { openWeb } from '@/features/web/web-store';
+import { warehouseReturns, warehouseReturnsOwner } from '@/features/warehouse-returns/warehouse-returns-repository';
 import { useTheme } from '@/theme/theme';
 import { setThemePreference, themePreference, type ThemePreference } from '@/theme/theme-preference';
 import { Segmented } from '@/components/ui/Segmented';
@@ -51,8 +53,7 @@ const ICONS: Record<string, LucideIcon> = {
   '/app/admin/orders': Package,
   '/app/order-groups': ClipboardList,
   '/app/admin/incidents': AlertTriangle,
-  '/app/returns': PackageX,
-  '/app/admin/returns': PackageX,
+  '/returns': PackageX,
   '/app/order-sync': RefreshCw,
   '/app/admin/order-sync': RefreshCw,
   '/app/packaging-rules': SlidersHorizontal,
@@ -63,9 +64,9 @@ const ICONS: Record<string, LucideIcon> = {
   '/app/admin/warehouse': Warehouse,
   '/pick': ListChecks,
   '/stock': ScanLine,
-  '/app/warehouse?tab=returns': Undo2,
+  '/warehouse-returns': Undo2,
   '/app/packing': Boxes,
-  '/app/shipping': Truck,
+  '/shipping': Truck,
   '/shipper': ScanLine,
   '/app/inventory': Database,
   '/app/packaging-materials': PackageOpen,
@@ -88,6 +89,15 @@ export function MenuScreen(): React.JSX.Element | null {
   const features = useAuth((s) => s.features);
   const unread = useUnread((s) => s.count);
   const preference = themePreference((s) => s.preference);
+  const receiver = useAuth(warehouseReturnsOwner);
+  // Số việc chờ ở Hàng hoàn về kho: hỏi lại mỗi lần mở Menu; lỗi mạng thì không hiện số.
+  const [returnsWaiting, setReturnsWaiting] = useState(0);
+  useFocusEffect(useCallback(() => {
+    if (!receiver) return;
+    let active = true;
+    warehouseReturns.pendingCount().then((count) => { if (active) setReturnsWaiting(count); }, () => undefined);
+    return () => { active = false; };
+  }, [receiver]));
   if (!user) return null;
   const groups = menuFor(user.role, features ?? defaultFeaturesFor(user.role));
 
@@ -152,6 +162,11 @@ export function MenuScreen(): React.JSX.Element | null {
                 >
                   <Icon size={20} color={hex['ui-ink-muted']} />
                   <Text className="flex-1">{item.label}</Text>
+                  {target(item) === '/warehouse-returns' && returnsWaiting > 0 ? (
+                    <View accessibilityLabel={`${String(returnsWaiting)} việc chờ`} className="min-w-6 items-center rounded-full bg-primary px-2">
+                      <Text className="text-xs font-semibold leading-6 text-on-primary">{returnsWaiting > 99 ? '99+' : String(returnsWaiting)}</Text>
+                    </View>
+                  ) : null}
                   <ChevronRight size={18} color={hex['ui-ink-subtle']} />
                 </Pressable>
               );

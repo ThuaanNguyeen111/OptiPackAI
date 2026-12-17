@@ -13,6 +13,8 @@ type RequestOptions = {
 };
 
 const TIMEOUT_MS = 20_000;
+/** Gửi ảnh (FormData) qua mạng kho + Cloudinary chậm hơn nhiều so với JSON. */
+const UPLOAD_TIMEOUT_MS = 60_000;
 
 /**
  * Gọi API BE: tự gắn token, tự refresh khi 401 và chỉ cho **một** lần refresh chạy cùng lúc.
@@ -81,7 +83,9 @@ export class ApiClient {
 
   private async send(method: Method, path: string, opts: RequestOptions): Promise<Response> {
     const headers: Record<string, string> = { Accept: 'application/json' };
-    if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
+    // FormData (ảnh): để fetch tự đặt Content-Type kèm boundary.
+    const form = opts.body instanceof FormData;
+    if (opts.body !== undefined && !form) headers['Content-Type'] = 'application/json';
     if (!opts.isPublic) {
       const token = await this.tokens.readAccessToken();
       if (token) headers.Authorization = `Bearer ${token}`;
@@ -89,13 +93,13 @@ export class ApiClient {
     return this.fetchWithTimeout(this.url(path, opts.query), {
       method,
       headers,
-      body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
-    });
+      body: opts.body === undefined ? undefined : form ? (opts.body as FormData) : JSON.stringify(opts.body),
+    }, form ? UPLOAD_TIMEOUT_MS : TIMEOUT_MS);
   }
 
-  private async fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
+  private async fetchWithTimeout(url: string, init: RequestInit, timeoutMs = TIMEOUT_MS): Promise<Response> {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       return await this.fetchImpl(url, { ...init, signal: controller.signal });
     } catch (err) {
