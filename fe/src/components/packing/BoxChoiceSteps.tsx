@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
-import { ChevronDown, ShieldAlert, ShieldCheck } from 'lucide-react'
-import type { BoxComparisonRow, PackingPlan, PackingPlanParcel, SolvePreference } from '../../types/packing-plan'
+import { ChevronDown, ChevronRight, ShieldAlert, ShieldCheck } from 'lucide-react'
+import type { BoxComparisonRow, PackingPlan, PackingPlanParcel, ProofLabel, SolvePreference } from '../../types/packing-plan'
 import { PREFER_LABEL, PROOF_VERDICT, proofSteps, searchSteps, type TraceStep } from './solver-trace'
 import { formatCurrency } from '../../utils/format'
 import { formatGAsKg } from '../../utils/units'
@@ -76,7 +76,8 @@ export function BoxChoiceSteps({
   const order = plan.orders.find((o) => orderId != null && o.orderId === orderId) ?? plan.orders[0]
   const used = order ? plan.parcels.filter((p) => p.orderId === order.orderId || (order.orderId != null && p.orderIds?.includes(order.orderId))).length : plan.totals.parcels
   const tried = order ? searchSteps(order) : []
-  const proof = order ? proofSteps(order, prefer, plan.cpSatPending === true, used) : []
+  // Chế độ không chứng minh: dòng kết luận đã nói, ③ không lặp lại.
+  const proof = order ? proofSteps(order, prefer, plan.cpSatPending === true, used).filter((st) => st.key !== 'off') : []
   const unit = parcel.box.kind === 'mailer' ? 'túi' : 'thùng'
   return (
     <div className="space-y-4">
@@ -282,7 +283,34 @@ function RungHead({ rung }: { rung: Rung }) {
   return (
     <>
       <span className="text-sm font-semibold text-ink">{rung.title}</span>
-      <span className="rounded-md bg-surface-alt px-1.5 py-px text-xs text-ink-muted">{rung.method}</span>
+      <span className="shrink-0 whitespace-nowrap rounded-md bg-surface-alt px-1.5 py-px text-xs text-ink-muted">{rung.method}</span>
     </>
+  )
+}
+
+const CHIP: Record<ProofLabel, { vi: string; en: string }> = {
+  optimal_global: { vi: 'Tối ưu toàn cục', en: 'Proven optimal' },
+  optimal_in_model: { vi: 'Tối ưu (CP-SAT)', en: 'Optimal (CP-SAT)' },
+  heuristic: { vi: 'Chưa chứng minh', en: 'Not proven' },
+}
+
+/** Nhãn chứng minh gọn cạnh tiêu đề kế hoạch; bấm mở tab "Vì sao chọn" (khi có tab). */
+export function ProofChip({ proof, vi, onOpen }: { proof: ProofLabel; vi: boolean; onOpen?: () => void }) {
+  const proven = proof !== 'heuristic'
+  const Icon = proven ? ShieldCheck : ShieldAlert
+  const cls = `inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${proven ? 'bg-success-soft text-success' : 'bg-warning-soft text-warning'}`
+  const body = (
+    <>
+      <Icon className="size-3.5" aria-hidden />
+      {CHIP[proof][vi ? 'vi' : 'en']}
+    </>
+  )
+  return onOpen ? (
+    <Button variant="ghost" size="sm" onClick={onOpen} className={`${cls} h-auto gap-1 hover:brightness-95`} aria-label={`${CHIP[proof][vi ? 'vi' : 'en']} — ${vi ? 'xem vì sao chọn thùng này' : 'see why this box'}`}>
+      {body}
+      <ChevronRight className="size-3.5" aria-hidden />
+    </Button>
+  ) : (
+    <span className={cls}>{body}</span>
   )
 }

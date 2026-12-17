@@ -75,7 +75,7 @@ import { boxSelectOption, boxSpecLine } from './box-option'
 import { MailerBadge, MailerNotice } from './MailerBadge'
 import { MoveItemDialog, type MoveItemInput } from './MoveItemDialog'
 import { PlanExplanation } from './PlanExplanation'
-import { BoxChoiceSteps } from './BoxChoiceSteps'
+import { BoxChoiceSteps, ProofChip } from './BoxChoiceSteps'
 import { canMoveAnyItem } from './move-item'
 import { RejectedPlanPanel } from './RejectedPlanPanel'
 import { missingReportLine } from '../../utils/missing-report'
@@ -1749,7 +1749,7 @@ export function PackagingWorkbench() {
                         {hasLayers(guideParcel) ? (
                           <TabsTrigger value="layers">{vi ? 'Theo lớp' : 'Layers'}</TabsTrigger>
                         ) : null}
-                        <TabsTrigger value="compare">{vi ? 'So sánh thùng' : 'Compare boxes'}</TabsTrigger>
+                        <TabsTrigger value="compare">{vi ? 'Vì sao chọn' : 'Why this box'}</TabsTrigger>
                       </TabsList>
                     </Tabs>
                 ) : (
@@ -1763,20 +1763,25 @@ export function PackagingWorkbench() {
           <div className="pack-bench-scroll pb-12" data-guide-scroll={sheetTab === 'plan' ? undefined : ''}>
           {sheetTab !== 'plan' ? (
             <div className="space-y-3 text-xs text-ink">
-            {sheetTab === 'compare' ? (
-              selectParcel(plan, parcelNo)?.boxComparison ? (
-                <BoxComparisonTable
-                  comparison={selectParcel(plan, parcelNo)?.boxComparison}
-                  vi={vi}
-                  itemCount={selectParcel(plan, parcelNo)?.placements?.length ?? null}
-                />
-              ) : plan && plan.parcels.length > 0 ? (
-                <p className="mt-3 text-xs text-ink-subtle">
-                  {vi
-                    ? 'Chưa có bảng so sánh thùng cho kiện này. Tính lại kế hoạch để xem các lựa chọn.'
-                    : 'No box comparison is available for this parcel. Recalculate the plan to see options.'}
-                </p>
-              ) : null
+            {/* AOFP-575/597 — vì sao chọn thùng: kết luận → ① thử → ② phễu → ③ chứng minh; bảng đầy đủ thu gọn ở cuối. */}
+            {sheetTab === 'compare' && plan && plan.parcels.length > 0 ? (
+              <>
+                <BoxChoiceSteps plan={plan} parcel={selectParcel(plan, parcelNo) ?? plan.parcels[0]!} onParcelChange={setParcelNo} />
+                {selectParcel(plan, parcelNo)?.boxComparison ? (
+                  <details className="border-t border-line pt-3">
+                    <summary className="cursor-pointer text-xs font-medium text-ink-muted hover:text-ink">
+                      {vi ? 'Bảng so sánh đầy đủ' : 'Full comparison table'}
+                    </summary>
+                    <div className="mt-2">
+                      <BoxComparisonTable
+                        comparison={selectParcel(plan, parcelNo)?.boxComparison}
+                        vi={vi}
+                        itemCount={selectParcel(plan, parcelNo)?.placements?.length ?? null}
+                      />
+                    </div>
+                  </details>
+                ) : null}
+              </>
             ) : null}
             {sheetTab === 'layers' && plan && guideParcel && hasLayers(guideParcel) ? (
               <LayerList
@@ -1870,12 +1875,6 @@ export function PackagingWorkbench() {
             <p className="text-sm text-danger">{detailError}</p>
           ) : group ? (
             <div className="space-y-5">
-              {/* AOFP-575 — vì sao chọn thùng/túi của kiện đang xem. */}
-              {plan && plan.parcels.length > 0 && tab !== 'partial_needs_review' && tab !== 'awaiting_packaging' ? (
-                <section className="rounded-lg border border-line bg-surface p-4">
-                  <BoxChoiceSteps plan={plan} parcel={plan.parcels.find((p) => p.parcelNo === parcelNo) ?? plan.parcels[0]!} onParcelChange={setParcelNo} />
-                </section>
-              ) : null}
               {/* Trạng thái trùng tên tab thì bỏ; chỉ hiện khi khác (vd nhóm đang đóng trong tab Đang đóng gói). */}
               {statusDiffers ||
               group.packagingDeadline ||
@@ -1920,188 +1919,6 @@ export function PackagingWorkbench() {
                   </p>
                 ) : null}
               </div>
-              ) : null}
-
-              {canAssign &&
-              plan &&
-              ['ready', 'approved', 'packing'].includes(plan.status) &&
-              (group.fulfillmentStatus === 'pending_approval' ||
-                group.fulfillmentStatus === 'approved_for_packing') ? (
-                <div className="flex items-end justify-between gap-3 border-b border-line pb-4">
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs text-ink-subtle">
-                      {vi ? 'Người đóng gói' : 'Packer'}
-                      {!plan.session?.assignedPackerId && !isPackagingStaff ? (
-                        <span className="ml-1.5 text-ink-muted">
-                          {vi ? '— chọn "Tự gán" hoặc một nhân viên cụ thể' : '— pick "Auto-assign" or a specific packer'}
-                        </span>
-                      ) : null}
-                    </p>
-                    {isPackagingStaff ? (
-                      <p className="-ml-2 mt-0.5 inline-flex max-w-full items-center gap-2 px-2 py-1 text-sm font-semibold text-ink">
-                        <span
-                          aria-hidden
-                          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/15 text-xs font-semibold text-primary"
-                        >
-                          {(plan.session?.assignedPackerName ?? '?').trim().charAt(0).toUpperCase() || '?'}
-                        </span>
-                        <span className="truncate">
-                          {plan.session?.assignedPackerName ?? (vi ? 'Chưa giao' : 'Unassigned')}
-                          {myUserId && plan.session?.assignedPackerId === myUserId ? (
-                            <span className="font-normal text-primary">{vi ? ' (bạn)' : ' (you)'}</span>
-                          ) : null}
-                        </span>
-                      </p>
-                    ) : (
-                    <DropdownMenu onOpenChange={(open) => { if (!open) setPackerQuery('') }}>
-                      <DropdownMenuTrigger
-                        disabled={actionBusy}
-                        className="-ml-2 mt-0.5 inline-flex max-w-full items-center gap-2 rounded-lg px-2 py-1 text-sm font-semibold text-ink hover:bg-surface-alt focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50 data-[state=open]:bg-surface-alt"
-                      >
-                        <span
-                          aria-hidden
-                          className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
-                            plan.session?.assignedPackerId
-                              ? 'bg-primary/15 text-primary'
-                              : 'border border-dashed border-line text-ink-subtle'
-                          }`}
-                        >
-                          {(plan.session?.assignedPackerName ?? '?').trim().charAt(0).toUpperCase() || '?'}
-                        </span>
-                        <span className="truncate">
-                          {plan.session?.assignedPackerName ??
-                            (plan.session?.assignedPackerId
-                              ? displayRef(staff.find((person) => person.staffId === plan.session?.assignedPackerId)?.email)
-                              : vi
-                                ? 'Chưa giao'
-                                : 'Unassigned')}
-                          {myUserId && plan.session?.assignedPackerId === myUserId ? (
-                            <span className="font-normal text-primary">{vi ? ' (bạn)' : ' (you)'}</span>
-                          ) : null}
-                        </span>
-                        {actionBusy ? (
-                          <Spinner label="" className="shrink-0 text-ink-muted" />
-                        ) : (
-                          <ChevronDown className="h-4 w-4 shrink-0 text-ink-muted" />
-                        )}
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="start" className="w-80 rounded-lg p-1.5">
-                        <DropdownMenuItem
-                          onSelect={() => void onAssign('auto')}
-                          className="cursor-pointer gap-2.5 rounded-lg py-2"
-                        >
-                          <Shuffle className="h-4 w-4 text-primary" />
-                          <span className="flex flex-col">
-                            <span className="font-medium">{vi ? 'Tự gán' : 'Auto-assign'}</span>
-                            <span className="text-xs text-ink-muted">
-                              {vi ? 'Giao cho người đang giữ ít kế hoạch nhất' : 'Packer holding the fewest plans'}
-                            </span>
-                          </span>
-                        </DropdownMenuItem>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuLabel className="px-2 pt-1.5 pb-1 text-xs font-medium text-ink-muted">
-                          {vi ? 'Nhân viên đóng gói' : 'Packing staff'}
-                        </DropdownMenuLabel>
-                        {staff.length > PACKER_SEARCH_FROM ? (
-                          <div className="px-1.5 pb-1.5">
-                            <Input
-                              type="search"
-                              controlSize="sm"
-                              prefix={<Search aria-hidden />}
-                              value={packerQuery}
-                              onChange={(event) => setPackerQuery(event.target.value)}
-                              onKeyDown={(event) => event.stopPropagation()}
-                              placeholder={vi ? 'Tìm nhân viên…' : 'Find a packer…'}
-                              aria-label={vi ? 'Tìm nhân viên đóng gói' : 'Find a packer'}
-                            />
-                          </div>
-                        ) : null}
-                        {staff.length === 0 ? (
-                          <p className="px-2 py-1.5 text-xs text-ink-muted">
-                            {vi ? 'Chưa có nhân viên đóng gói.' : 'No packing staff.'}
-                          </p>
-                        ) : null}
-                        {staff.length > 0 && matchedStaff.length === 0 ? (
-                          <p className="px-2 py-1.5 text-xs text-ink-muted">
-                            {vi ? 'Không có nhân viên khớp.' : 'No matching packer.'}
-                          </p>
-                        ) : null}
-                        <div className="max-h-72 overflow-y-auto">
-                        {matchedStaff.map((person) => {
-                          const current = person.staffId === plan.session?.assignedPackerId
-                          const breakdown =
-                            !person.onLeave && person.workloadByStatus && person.activeWorkload > 0
-                              ? [
-                                  person.workloadByStatus.ready > 0
-                                    ? vi
-                                      ? `${String(person.workloadByStatus.ready)} chờ chấp nhận`
-                                      : `${String(person.workloadByStatus.ready)} pending`
-                                    : null,
-                                  person.workloadByStatus.approved > 0
-                                    ? vi
-                                      ? `${String(person.workloadByStatus.approved)} chờ đóng`
-                                      : `${String(person.workloadByStatus.approved)} to pack`
-                                    : null,
-                                  person.workloadByStatus.packing > 0
-                                    ? vi
-                                      ? `${String(person.workloadByStatus.packing)} đang đóng`
-                                      : `${String(person.workloadByStatus.packing)} packing`
-                                    : null,
-                                ]
-                                  .filter(Boolean)
-                                  .join(' · ')
-                              : ''
-                          return (
-                            <DropdownMenuItem
-                              key={person.staffId}
-                              disabled={Boolean(person.onLeave) || current}
-                              onSelect={() => void onAssign('manual', person.staffId)}
-                              className="cursor-pointer gap-2.5 rounded-lg py-2 data-[disabled]:opacity-100"
-                            >
-                              <span
-                                aria-hidden
-                                className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
-                                  person.onLeave ? 'bg-surface-alt text-ink-subtle' : 'bg-primary/10 text-primary'
-                                }`}
-                              >
-                                {person.fullName.trim().charAt(0).toUpperCase()}
-                              </span>
-                              <span className="flex min-w-0 flex-1 flex-col">
-                                <span className={`truncate ${person.onLeave ? 'text-ink-subtle' : ''}`}>{person.fullName}</span>
-                                {breakdown ? <span className="truncate text-xs text-ink-subtle">{breakdown}</span> : null}
-                              </span>
-                              <span
-                                className="shrink-0 text-xs tabular-nums text-ink-muted"
-                                title={
-                                  vi
-                                    ? 'Số kế hoạch đóng gói đang mở đã giao cho người này, gồm cả các bước chờ chấp nhận, chờ đóng và đang đóng. Hàng đợi bên trái chỉ hiện một bước mỗi lần.'
-                                    : 'Open packing plans assigned to this person across all steps. The queue on the left shows one step at a time.'
-                                }
-                              >
-                                {person.onLeave
-                                  ? vi
-                                    ? 'nghỉ phép'
-                                    : 'on leave'
-                                  : person.activeWorkload === 0
-                                    ? vi
-                                      ? 'đang rảnh'
-                                      : 'free'
-                                    : vi
-                                      ? `${String(person.activeWorkload)} kế hoạch`
-                                      : `${String(person.activeWorkload)} plans`}
-                              </span>
-                              {current ? (
-                                <Check className="h-4 w-4 shrink-0 text-primary" aria-label={vi ? 'Đang giao' : 'Assigned'} />
-                              ) : null}
-                            </DropdownMenuItem>
-                          )
-                        })}
-                        </div>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                    )}
-                  </div>
-                </div>
               ) : null}
 
               {/* AOFP-518 — chỉ khi đã có vận đơn; nhóm chờ vận đơn in lại tem ngay ở dòng "Mã vận đơn" của từng kiện. */}
@@ -2315,6 +2132,7 @@ export function PackagingWorkbench() {
                           </span>
                         ) : null}
                       </h3>
+                      {plan?.proof ? <ProofChip proof={plan.proof} vi={vi} onOpen={desktop ? () => setAsideTab('compare') : undefined} /> : null}
                       {canApprove ? (
                         <div className="flex items-center gap-2">
                         {/* Thiếu số đo/danh mục cũ đã có nút riêng trong cảnh báo bên dưới. */}
@@ -2591,6 +2409,197 @@ export function PackagingWorkbench() {
                 </>
               ) : null}
 
+              {canAssign &&
+              plan &&
+              ['ready', 'approved', 'packing'].includes(plan.status) &&
+              (group.fulfillmentStatus === 'pending_approval' ||
+                group.fulfillmentStatus === 'approved_for_packing') ? (
+                <div className="flex items-end justify-between gap-3 border-t border-line pt-4">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs text-ink-subtle">
+                      {vi ? 'Người đóng gói' : 'Packer'}
+                      {!plan.session?.assignedPackerId && !isPackagingStaff ? (
+                        <span className="ml-1.5 text-ink-muted">
+                          {vi ? '— chọn "Tự gán" hoặc một nhân viên cụ thể' : '— pick "Auto-assign" or a specific packer'}
+                        </span>
+                      ) : null}
+                    </p>
+                    {isPackagingStaff ? (
+                      <p className="-ml-2 mt-0.5 inline-flex max-w-full items-center gap-2 px-2 py-1 text-sm font-semibold text-ink">
+                        <span
+                          aria-hidden
+                          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/15 text-xs font-semibold text-primary"
+                        >
+                          {(plan.session?.assignedPackerName ?? '?').trim().charAt(0).toUpperCase() || '?'}
+                        </span>
+                        <span className="truncate">
+                          {plan.session?.assignedPackerName ?? (vi ? 'Chưa giao' : 'Unassigned')}
+                          {myUserId && plan.session?.assignedPackerId === myUserId ? (
+                            <span className="font-normal text-primary">{vi ? ' (bạn)' : ' (you)'}</span>
+                          ) : null}
+                        </span>
+                      </p>
+                    ) : (
+                    <DropdownMenu onOpenChange={(open) => { if (!open) setPackerQuery('') }}>
+                      <DropdownMenuTrigger
+                        disabled={actionBusy}
+                        className="-ml-2 mt-0.5 inline-flex max-w-full items-center gap-2 rounded-lg px-2 py-1 text-sm font-semibold text-ink hover:bg-surface-alt focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50 data-[state=open]:bg-surface-alt"
+                      >
+                        <span
+                          aria-hidden
+                          className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
+                            plan.session?.assignedPackerId
+                              ? 'bg-primary/15 text-primary'
+                              : 'border border-dashed border-line text-ink-subtle'
+                          }`}
+                        >
+                          {(plan.session?.assignedPackerName ?? '?').trim().charAt(0).toUpperCase() || '?'}
+                        </span>
+                        <span className="truncate">
+                          {plan.session?.assignedPackerName ??
+                            (plan.session?.assignedPackerId
+                              ? displayRef(staff.find((person) => person.staffId === plan.session?.assignedPackerId)?.email)
+                              : vi
+                                ? 'Chưa giao'
+                                : 'Unassigned')}
+                          {myUserId && plan.session?.assignedPackerId === myUserId ? (
+                            <span className="font-normal text-primary">{vi ? ' (bạn)' : ' (you)'}</span>
+                          ) : null}
+                        </span>
+                        {actionBusy ? (
+                          <Spinner label="" className="shrink-0 text-ink-muted" />
+                        ) : (
+                          <ChevronDown className="h-4 w-4 shrink-0 text-ink-muted" />
+                        )}
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="start" className="w-80 rounded-lg p-1.5">
+                        <DropdownMenuItem
+                          onSelect={() => void onAssign('auto')}
+                          className="cursor-pointer gap-2.5 rounded-lg py-2"
+                        >
+                          <Shuffle className="h-4 w-4 text-primary" />
+                          <span className="flex flex-col">
+                            <span className="font-medium">{vi ? 'Tự gán' : 'Auto-assign'}</span>
+                            <span className="text-xs text-ink-muted">
+                              {vi ? 'Giao cho người đang giữ ít kế hoạch nhất' : 'Packer holding the fewest plans'}
+                            </span>
+                          </span>
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuLabel className="px-2 pt-1.5 pb-1 text-xs font-medium text-ink-muted">
+                          {vi ? 'Nhân viên đóng gói' : 'Packing staff'}
+                        </DropdownMenuLabel>
+                        {staff.length > PACKER_SEARCH_FROM ? (
+                          <div className="px-1.5 pb-1.5">
+                            <Input
+                              type="search"
+                              controlSize="sm"
+                              prefix={<Search aria-hidden />}
+                              value={packerQuery}
+                              onChange={(event) => setPackerQuery(event.target.value)}
+                              onKeyDown={(event) => event.stopPropagation()}
+                              placeholder={vi ? 'Tìm nhân viên…' : 'Find a packer…'}
+                              aria-label={vi ? 'Tìm nhân viên đóng gói' : 'Find a packer'}
+                            />
+                          </div>
+                        ) : null}
+                        {staff.length === 0 ? (
+                          <p className="px-2 py-1.5 text-xs text-ink-muted">
+                            {vi ? 'Chưa có nhân viên đóng gói.' : 'No packing staff.'}
+                          </p>
+                        ) : null}
+                        {staff.length > 0 && matchedStaff.length === 0 ? (
+                          <p className="px-2 py-1.5 text-xs text-ink-muted">
+                            {vi ? 'Không có nhân viên khớp.' : 'No matching packer.'}
+                          </p>
+                        ) : null}
+                        <div className="max-h-72 overflow-y-auto">
+                        {matchedStaff.map((person) => {
+                          const current = person.staffId === plan.session?.assignedPackerId
+                          const breakdown =
+                            !person.onLeave && person.workloadByStatus && person.activeWorkload > 0
+                              ? [
+                                  person.workloadByStatus.ready > 0
+                                    ? vi
+                                      ? `${String(person.workloadByStatus.ready)} chờ chấp nhận`
+                                      : `${String(person.workloadByStatus.ready)} pending`
+                                    : null,
+                                  person.workloadByStatus.approved > 0
+                                    ? vi
+                                      ? `${String(person.workloadByStatus.approved)} chờ đóng`
+                                      : `${String(person.workloadByStatus.approved)} to pack`
+                                    : null,
+                                  person.workloadByStatus.packing > 0
+                                    ? vi
+                                      ? `${String(person.workloadByStatus.packing)} đang đóng`
+                                      : `${String(person.workloadByStatus.packing)} packing`
+                                    : null,
+                                ]
+                                  .filter(Boolean)
+                                  .join(' · ')
+                              : ''
+                          return (
+                            <DropdownMenuItem
+                              key={person.staffId}
+                              disabled={Boolean(person.onLeave) || current}
+                              onSelect={() => void onAssign('manual', person.staffId)}
+                              className="cursor-pointer gap-2.5 rounded-lg py-2 data-[disabled]:opacity-100"
+                            >
+                              <span
+                                aria-hidden
+                                className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
+                                  person.onLeave ? 'bg-surface-alt text-ink-subtle' : 'bg-primary/10 text-primary'
+                                }`}
+                              >
+                                {person.fullName.trim().charAt(0).toUpperCase()}
+                              </span>
+                              <span className="flex min-w-0 flex-1 flex-col">
+                                <span className={`truncate ${person.onLeave ? 'text-ink-subtle' : ''}`}>{person.fullName}</span>
+                                {breakdown ? <span className="truncate text-xs text-ink-subtle">{breakdown}</span> : null}
+                              </span>
+                              <span
+                                className="shrink-0 text-xs tabular-nums text-ink-muted"
+                                title={
+                                  vi
+                                    ? 'Số kế hoạch đóng gói đang mở đã giao cho người này, gồm cả các bước chờ chấp nhận, chờ đóng và đang đóng. Hàng đợi bên trái chỉ hiện một bước mỗi lần.'
+                                    : 'Open packing plans assigned to this person across all steps. The queue on the left shows one step at a time.'
+                                }
+                              >
+                                {person.onLeave
+                                  ? vi
+                                    ? 'nghỉ phép'
+                                    : 'on leave'
+                                  : person.activeWorkload === 0
+                                    ? vi
+                                      ? 'đang rảnh'
+                                      : 'free'
+                                    : vi
+                                      ? `${String(person.activeWorkload)} kế hoạch`
+                                      : `${String(person.activeWorkload)} plans`}
+                              </span>
+                              {current ? (
+                                <Check className="h-4 w-4 shrink-0 text-primary" aria-label={vi ? 'Đang giao' : 'Assigned'} />
+                              ) : null}
+                            </DropdownMenuItem>
+                          )
+                        })}
+                        </div>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                    )}
+                  </div>
+                </div>
+              ) : null}
+
+              {!desktop && plan && plan.parcels.length > 0 && tab !== 'partial_needs_review' && tab !== 'awaiting_packaging' ? (
+                <details className="rounded-lg border border-line px-3 py-2">
+                  <summary className="cursor-pointer text-sm font-semibold text-ink">{vi ? 'Vì sao chọn thùng này' : 'Why this box'}</summary>
+                  <div className="mt-3">
+                    <BoxChoiceSteps plan={plan} parcel={selectParcel(plan, parcelNo) ?? plan.parcels[0]!} onParcelChange={setParcelNo} />
+                  </div>
+                </details>
+              ) : null}
+
               {/* Tab đang đóng đã báo lỗi ngay dưới nút xác nhận — không lặp lại ở cuối khung. */}
               {actionError && tab !== 'approved_for_packing' ? (
                 <p className="text-sm text-danger">{actionError}</p>
@@ -2641,13 +2650,14 @@ export function PackagingWorkbench() {
                 variant="secondary"
                 size="lg"
                 icon={<XCircle />}
-                className="whitespace-nowrap border-danger/40 text-danger"
+                title={vi ? 'Từ chối kế hoạch và gửi Admin xem lại' : 'Reject the plan and notify Admin'}
+                className="shrink-0 whitespace-nowrap border-danger/40 text-danger"
               >
-                {vi ? 'Từ chối & gửi Admin' : 'Reject & notify Admin'}
+                {vi ? 'Từ chối' : 'Reject'}
               </Button>
               <Button
                 size="lg"
-                className="whitespace-nowrap font-semibold"
+                className="min-w-0 flex-1 whitespace-nowrap font-semibold"
                 loading={actionBusy}
                 icon={<CheckCircle2 />}
                 onClick={() => {
