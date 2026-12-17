@@ -85,11 +85,12 @@ export type Shipment = {
   updatedAt: string | null
 }
 
-/** Quá hạn giao khi còn đang xử lý và dueAt đã qua. */
+/** Quá hạn giao khi còn đang xử lý và dueAt đã qua. Hàng đang hoàn về kho không còn là việc giao nên không tính. */
 export function isShipmentDeliveryOverdue(shipment: Shipment): boolean {
   if (!shipment.dueAt) return false
   if (
     shipment.status === 'delivered' ||
+    shipment.status === 'returning_to_warehouse' ||
     shipment.status === 'returned_to_warehouse' ||
     shipment.status === 'cancelled'
   ) {
