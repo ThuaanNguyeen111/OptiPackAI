@@ -8,6 +8,7 @@ import {
 } from './cp-sat';
 import { loweredBox } from './proof';
 import { solveOrder } from './solve-order';
+import { solveWithMailers } from './solve-with-mailers';
 import type { SolveResult } from './types';
 import type { PackingUnit } from '../../packaging/engine/types';
 
@@ -179,5 +180,26 @@ describe('AOFP-357 — hợp đồng đơn vị SKU cm/kg → engine → packer 
     expect(sent?.variants.length).toBeGreaterThan(0);
     for (const v of sent?.variants ?? []) expect([v.dx, v.dy, v.dz].sort((a, b) => a - b)).toEqual([20, 200, 300]);
     expect(checker.calls[0]?.combos[0]?.[0]).toMatchObject({ length_mm: M.inner.length_mm, max_load_g: M.max_load_g });
+  });
+});
+
+/** 17/12/2026 — túi là phương án đang giữ: CP-SAT kiểm các thùng còn lại như với kiện thùng. */
+describe('upgradeWithCpSat — phương án đang giữ là túi niêm phong', () => {
+  it('mọi tổ hợp thùng còn lại infeasible → optimal_in_model, vẫn giữ túi', async () => {
+    const shirt = expandToUnits([tee(1)]);
+    const bag = solveWithMailers(shirt, sampleBoxes(), {}, {
+      mailers: [{ code: 'MAILER-25X35', name: '25×35', width_mm: 250, length_mm: 350, tare_g: 8, max_load_g: 3000, price_vnd: 800 }],
+    });
+    expect(bag.parcels.map((p) => p.box.kind)).toEqual(['mailer']);
+    const open: SolveResult = { ...bag, proof: 'heuristic', open_candidates: [[M]] };
+    const checker = fake(() => ({
+      schema_version: 1,
+      stopped_early: false,
+      results: [{ combo_index: 0, status: 'infeasible', placements: null, wall_ms: 5 }],
+    }));
+    const r = await upgradeWithCpSat(open, shirt, checker);
+    expect(r.proof).toBe('optimal_in_model');
+    expect(r.parcels).toBe(open.parcels);
+    expect(checker.calls[0]?.units).toHaveLength(1);
   });
 });

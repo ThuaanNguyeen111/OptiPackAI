@@ -1,4 +1,6 @@
 /* ===================================================================
+   16/12/2026 — làm dịu hệ màu: teal là màu chính duy nhất; màu trạng thái và
+   màu bước hạ độ gắt về cùng một tông trầm, chữ vẫn đạt tương phản ≥ 4.5:1.
    AOFP-361 (issue #240) — Nguồn màu duy nhất của web nội bộ.
    Mỗi token có giá trị SÁNG và TỐI ngay tại đây nên component không cần
    viết `dark:`. Quy tắc dùng: GUIDE_DOC/UI_GUIDELINES.md
@@ -38,14 +40,14 @@ html.light {
   /* Chữ liên kết: nút chính màu mực trùng màu chữ, nên liên kết cần màu riêng. */
   --ui-link: #25665b;
 
-  --ui-success: #047857;
-  --ui-success-soft: #d1fae5;
-  --ui-warning: #92580a;
-  --ui-warning-soft: #fdefc8;
-  --ui-danger: #b91c1c;
-  --ui-danger-soft: #fde2e2;
-  --ui-info: #1d4ed8;
-  --ui-info-soft: #dbe7fd;
+  --ui-success: #1f7a5a;
+  --ui-success-soft: #dcefe5;
+  --ui-warning: #8a5a14;
+  --ui-warning-soft: #f6edd6;
+  --ui-danger: #a8322b;
+  --ui-danger-soft: #f8e5e2;
+  --ui-info: #2b5f8a;
+  --ui-info-soft: #e2ecf3;
   /* Chữ trên nền đặc success/danger (nút nguy hiểm, toast) */
   --ui-on-danger: #ffffff;
 
@@ -53,13 +55,13 @@ html.light {
   --ui-shadow-lg: 0 12px 32px rgba(8, 30, 33, 0.18), 0 2px 8px rgba(8, 30, 33, 0.1);
 
   /* Màu theo bước xử lý (chốt 04/11/2026) — chỉ dùng qua StatusBadge, menu và biểu đồ */
-  --stage-pick: #1d4ed8;
-  --stage-pack: #d946ef;
-  --stage-ship: #0d9488;
-  --stage-return: #ea580c;
-  --status-danger: #dc2626;
-  --status-warning: #d97706;
-  --status-good: #059669;
+  --stage-pick: #3a6a9a;
+  --stage-pack: #8b5c9e;
+  --stage-ship: #2c8077;
+  --stage-return: #a65a33;
+  --status-danger: #b9443a;
+  --status-warning: #9a6a1c;
+  --status-good: #2a7d5b;
   --chart-placed: #32665d;
   --chart-delivered: #c9733f;
   --tone-text-mix: #000000;
@@ -84,13 +86,14 @@ html.light {
   --ui-sidebar-selected-ink: #152d35;
   --ui-sidebar-accent-ink: #d4ecdd;
   /* Màu bước trên nền đậm (sáng hơn bản dùng trên nền thẻ) */
-  --ui-sidebar-stage-pick: #93c5fd;
-  --ui-sidebar-stage-pack: #f0abfc;
-  --ui-sidebar-stage-ship: #5eead4;
-  --ui-sidebar-stage-return: #fdba74;
+  --ui-sidebar-stage-pick: #a8c2de;
+  --ui-sidebar-stage-pack: #cfb3dc;
+  --ui-sidebar-stage-ship: #9ccfc3;
+  --ui-sidebar-stage-return: #e2b291;
 }
 
 html.dark {
+  --stage-pack: #b994c9;
   --ui-primary: #d4ecdd;
   --ui-primary-hover: #ffffff;
   --ui-primary-soft: #24505d;
@@ -115,25 +118,25 @@ html.dark {
   --ui-frame: #6f959c;
   --ui-link: #a3d6c2;
 
-  --ui-success: #34d399;
+  --ui-success: #7cc4a0;
   --ui-success-soft: #0f3d31;
-  --ui-warning: #fbbf24;
+  --ui-warning: #dcb25e;
   --ui-warning-soft: #3d3112;
-  --ui-danger: #f87171;
+  --ui-danger: #e38a80;
   --ui-danger-soft: #42232a;
-  --ui-info: #7aa7fb;
-  --ui-info-soft: #1b3154;
+  --ui-info: #8fb2d6;
+  --ui-info-soft: #1d3346;
   --ui-on-danger: #2a0a0a;
 
   --ui-shadow-sm: none;
   --ui-shadow-lg: 0 18px 44px rgba(0, 0, 0, 0.5);
 
-  --stage-pick: #3b82f6;
-  --stage-ship: #2dd4bf;
-  --stage-return: #fb923c;
-  --status-danger: #f87171;
-  --status-warning: #fbbf24;
-  --status-good: #34d399;
+  --stage-pick: #7aa0c8;
+  --stage-ship: #7cc1b3;
+  --stage-return: #d99a6e;
+  --status-danger: #e38a80;
+  --status-warning: #dcb25e;
+  --status-good: #7cc4a0;
   --tone-text-mix: #ffffff;
 
   --chart-placed: #8fbfa9;

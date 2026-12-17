@@ -2,6 +2,7 @@ import type { MailerFitOptions } from '../../packaging/engine/mailer-fit';
 import type { BoxSpec, MailerSpec, MaterialPlanning, PackingUnit } from '../../packaging/engine/types';
 import {
   DEFAULT_CHARGE_RULE,
+  describeDifference,
   firstObjectiveDifference,
   objectiveOf,
   type ChargeRule,
@@ -118,7 +119,6 @@ interface Candidate {
 }
 
 const round1 = (n: number): number => Math.round(n * 10) / 10;
-const vnd = (n: number): string => `${Math.round(n).toLocaleString('vi-VN')}đ`;
 const grams = (n: number): string => formatGAsKg(n);
 const packagingCost = (p: SolvedParcel): number => (p.box.price_vnd ?? 0) + p.materials_cost_vnd;
 const foldsOf = (p: SolvedParcel): number => p.placements.filter((q) => q.folded === true).length;
@@ -147,33 +147,6 @@ function totalsOf(ps: SolvedParcel[]): {
 function lowerIsBetter(value: number, best: number): number {
   if (value <= 0) return 10;
   return Math.min(10, (10 * best) / value);
-}
-
-const TIER_LABEL: Record<keyof Objective, string> = {
-  unplaced: 'số món xếp được',
-  parcels: 'số kiện',
-  billable_g: 'cân tính cước',
-  est_total_vnd: 'tổng tiền ước tính (cước + bao bì)',
-  packaging_cost_vnd: 'giá thùng + vật tư',
-  volumetric_g: 'cân quy đổi',
-  fill: 'độ lấp đầy',
-  folds: 'số món phải gập',
-  imbalance: 'độ lệch tải',
-  cog: 'độ vững (trọng tâm)',
-};
-
-function tierValue(tier: keyof Objective, n: number): string {
-  if (tier === 'billable_g' || tier === 'volumetric_g') return grams(n);
-  if (tier === 'packaging_cost_vnd' || tier === 'est_total_vnd') return vnd(n);
-  if (tier === 'cog' || tier === 'imbalance' || tier === 'fill') return `${String(Math.round(n * 100))}%`;
-  return String(n);
-}
-
-/** "cân tính cước 1.500 g so với 500 g" — bậc đầu tiên hai thùng khác nhau. */
-function describeDifference(row: Objective, ref: Objective, prefer: SolvePreference): string | null {
-  const diff = firstObjectiveDifference(row, ref, prefer);
-  if (!diff) return null;
-  return `${TIER_LABEL[diff.tier]} ${tierValue(diff.tier, diff.a)} so với ${tierValue(diff.tier, diff.b)}`;
 }
 
 const dimsText = (b: BoxSpec): string =>
@@ -273,7 +246,8 @@ export function compareBoxes(
       });
     }
   }
-  for (const box of chosen.box.kind === 'mailer' ? [] : catalog) {
+  // Kiện túi cũng so với mọi thùng carton — túi và thùng chung một bảng bậc (chứng minh túi hay thùng).
+  for (const box of catalog) {
     if (box.code === chosen.box.code) continue;
     const available = stock ? Math.max(0, stock.get(box.code) ?? 0) : null;
     const { parcels, reason } = evaluateAlternative(units, box, available, { ...options, charge });

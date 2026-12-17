@@ -148,7 +148,7 @@ describe('compareBoxes — bảng so sánh thùng cho 1 kiện', () => {
 
 
 describe('compareBoxes — kiện túi niêm phong (12/12/2026)', () => {
-  it('kiện túi chỉ so với các túi khác, không so với thùng carton', () => {
+  it('kiện túi so với các túi khác VÀ mọi thùng carton trong cùng một bảng bậc (17/12/2026)', () => {
     const units = expandToUnits([item('AO-01', [30, 20, 2], 0.3)]).map((u) => ({ ...u, mailer_ok: true }));
     const small = { code: 'MAILER-S', name: 'Túi S', width_mm: 300, length_mm: 400, tare_g: 5, max_load_g: 3000, price_vnd: 500 };
     const big = { code: 'MAILER-L', name: 'Túi L', width_mm: 400, length_mm: 500, tare_g: 8, max_load_g: 5000, price_vnd: 900 };
@@ -158,9 +158,12 @@ describe('compareBoxes — kiện túi niêm phong (12/12/2026)', () => {
 
     const result = compareBoxes(units, [SMALL, BIG], chosen, { mailers: [small, big, tiny] });
 
-    expect(result.rows.map((r) => r.box_code).sort()).toEqual(['MAILER-L', 'MAILER-S', 'MAILER-XS']);
-    expect(result.rows.every((r) => r.kind === 'mailer')).toBe(true);
-    expect(result.rows.find((r) => r.is_chosen)?.box_code).toBe('MAILER-S');
+    expect(result.rows.map((r) => r.box_code).sort()).toEqual(['MAILER-L', 'MAILER-S', 'MAILER-XS', 'S', 'XL']);
+    expect(result.rows.find((r) => r.is_chosen)).toMatchObject({ box_code: 'MAILER-S', rank: 1 });
+    // Thùng carton thua túi ở một bậc cụ thể của luật bậc — đây là bằng chứng "túi mà không phải thùng".
+    for (const code of ['S', 'XL']) {
+      expect(result.rows.find((r) => r.box_code === code)?.verdict).toMatch(/^Thua thùng MAILER-S: /);
+    }
     expect(result.rows.find((r) => r.box_code === 'MAILER-XS')?.eligible).toBe(false);
   });
 });

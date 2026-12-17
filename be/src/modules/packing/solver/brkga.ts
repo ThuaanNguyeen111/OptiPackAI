@@ -36,11 +36,16 @@ export interface BrkgaResult<E> {
   value: E;
   evaluations: number;
   generations: number;
+  /** Lần thử thứ mấy (đếm từ 1) sinh ra phương án tốt nhất. */
+  bestAt: number;
+  /** Số thế hệ tìm được phương án tốt hơn thế hệ trước. */
+  improvements: number;
 }
 
 interface Individual<E> {
   keys: Float64Array;
   value: E;
+  at: number;
 }
 
 export function runBrkga<E>(
@@ -64,7 +69,7 @@ export function runBrkga<E>(
   };
   const make = (keys: Float64Array): Individual<E> => {
     evaluations += 1;
-    return { keys, value: evaluate(keys) };
+    return { keys, value: evaluate(keys), at: evaluations };
   };
   const sortPop = (pop: Individual<E>[]): void => {
     pop.sort((a, b) => compare(a.value, b.value));
@@ -83,6 +88,7 @@ export function runBrkga<E>(
   if (!best) throw new Error('BRKGA: quần thể rỗng');
   let generations = 0;
   let stall = 0;
+  let improvements = 0;
 
   while (
     generations < params.maxGenerations &&
@@ -113,10 +119,11 @@ export function runBrkga<E>(
     if (top && compare(top.value, best.value) < 0) {
       best = top;
       stall = 0;
+      improvements += 1;
     } else {
       stall += 1;
     }
   }
 
-  return { keys: best.keys, value: best.value, evaluations, generations };
+  return { keys: best.keys, value: best.value, evaluations, generations, bestAt: best.at, improvements };
 }

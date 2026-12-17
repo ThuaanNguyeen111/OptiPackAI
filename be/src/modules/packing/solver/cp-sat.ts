@@ -9,7 +9,7 @@ import type {
 import { compareObjective, objectiveOf, summarizePlacements, type ChargeRule } from './objective';
 import { validatePlan, variantsOf } from './solve-order';
 import { comboBound } from './proof';
-import type { FeeEstimate, SolvePreference, SolveResult, SolvedParcel } from './types';
+import type { CpSatCheck, FeeEstimate, SolvePreference, SolveResult, SolvedParcel } from './types';
 
 /**
  * ===================================================================
@@ -244,10 +244,13 @@ export async function upgradeWithCpSat(
   }
 
   const lines: string[] = [];
+  // AOFP-575 — kết quả từng tổ hợp theo thứ tự kiểm, để FE hiện bước CP-SAT ("skipped" = chưa tới lượt, không lưu).
+  const checks: CpSatCheck[] = [];
   const unitByKey = new Map(units.map((u) => [u.item_key, u]));
   for (const r of response.results) {
     const combo = candidates[r.combo_index];
     if (!combo) break;
+    if (r.status !== 'skipped') checks.push({ boxes: combo.map((b) => b.code), status: r.status, wall_ms: Math.round(r.wall_ms) });
     if (r.status === 'infeasible') {
       lines.push(`${comboName(combo)}: CP-SAT chứng minh không xếp được (luật chồng chặt).`);
       continue;
@@ -280,21 +283,22 @@ export async function upgradeWithCpSat(
               : `${comboName(combo)}: CP-SAT tìm được cách xếp tốt hơn — mọi tổ hợp tốt hơn nữa đều đã bị loại → tối ưu (theo luật chồng chặt).`,
           ],
           open_candidates: [],
+          cp_sat_checks: checks,
         };
       }
       lines.push(
         `${comboName(combo)}: CP-SAT trả cách xếp nhưng không dùng được (${problems[0] ?? 'không tốt hơn'}) — giữ nhãn heuristic.`,
       );
-      return { ...result, explanation: [...result.explanation, ...lines] };
+      return { ...result, explanation: [...result.explanation, ...lines], cp_sat_checks: checks };
     }
     lines.push(`${comboName(combo)}: CP-SAT chưa kết luận trong thời gian cho phép — giữ nhãn heuristic.`);
-    return { ...result, explanation: [...result.explanation, ...lines] };
+    return { ...result, explanation: [...result.explanation, ...lines], cp_sat_checks: checks };
   }
 
   const allInfeasible =
     response.results.length === candidates.length &&
     response.results.every((r) => r.status === 'infeasible');
-  if (!allInfeasible) return { ...result, explanation: [...result.explanation, ...lines] };
+  if (!allInfeasible) return { ...result, explanation: [...result.explanation, ...lines], cp_sat_checks: checks };
   return {
     ...result,
     proof: 'optimal_in_model',
@@ -304,5 +308,6 @@ export async function upgradeWithCpSat(
       'Mọi tổ hợp tốt hơn đều bị CP-SAT loại → phương án hiện tại tối ưu (theo luật chồng chặt).',
     ],
     open_candidates: [],
+    cp_sat_checks: checks,
   };
 }

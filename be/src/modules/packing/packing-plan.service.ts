@@ -61,6 +61,7 @@ import { cutBoxToLoad, summarizePlacements, uncutBox } from './solver/objective'
 import { applyBoxPreference } from './solver/box-preference';
 import { PRODUCT_CATEGORY_LABELS, PRODUCT_CATEGORY_VALUES } from '../../common/enums/product-category.enum';
 import {
+  MAX_CP_SAT_CHECKS_STORED,
   PackingPlan,
   PackingPlanDocument,
   type CpSatState,
@@ -99,6 +100,32 @@ import { verifyParcel, type ParcelVerification } from './solver/verify-plan';
  * chuyển món, hướng dẫn) PHẢI dùng đúng số đã chụp, không dùng cài đặt hiện tại.
  * Kế hoạch trước 05/10 không có trường → 5 mm như trước.
  */
+/** AOFP-575 — vết bộ giải để lưu vào kế hoạch (strategy đã có field riêng). */
+function searchOf(result: SolveResult): PlanOrder['search'] {
+  const s = result.search;
+  if (!s) return null;
+  return {
+    evaluations: s.evaluations,
+    generations: s.generations,
+    population_size: s.population_size,
+    best_at: s.best_at,
+    improvements: s.improvements,
+    by_parcels: s.by_parcels.map((b) => ({ ...b })),
+    incomplete: s.incomplete,
+    rejected_by_measure: s.rejected_by_measure,
+    open_after_measure: s.open_after_measure,
+  };
+}
+
+/** AOFP-575 — kết quả CP-SAT từng tổ hợp (giữ tối đa MAX_CP_SAT_CHECKS_STORED dòng đầu, tổng ở cp_sat_checked). */
+function cpSatChecksOf(result: SolveResult): Pick<PlanOrder, 'cp_sat_checks' | 'cp_sat_checked'> {
+  const checks = result.cp_sat_checks ?? [];
+  return {
+    cp_sat_checks: checks.slice(0, MAX_CP_SAT_CHECKS_STORED).map((c) => ({ boxes: [...c.boxes], status: c.status, wall_ms: c.wall_ms })),
+    cp_sat_checked: checks.length,
+  };
+}
+
 function unitOptionsOf(plan: { solver: { options: { fragile_cushion_mm?: number } } }): { fragileCushionMm: number } {
   return { fragileCushionMm: plan.solver.options.fragile_cushion_mm ?? DEFAULT_FRAGILE_CUSHION_MM };
 }
@@ -778,6 +805,9 @@ export class PackingPlanService {
             lower_bound_parcels: shared ? Math.min(result.lower_bound_parcels, parcelCount) : result.lower_bound_parcels,
             explanation: orderExplanation,
             strategy: result.strategy,
+            search: searchOf(result),
+            cp_sat_checks: [],
+            cp_sat_checked: 0,
             cp_sat: cpSat,
             stock_suggestion: suggestion,
             over_parcel_limit: overParcelLimit,
@@ -1371,6 +1401,9 @@ export class PackingPlanService {
       proof: 'heuristic' as const,
       cp_sat: 'skipped' as const,
       strategy: 'manual',
+      search: null,
+      cp_sat_checks: [],
+      cp_sat_checked: 0,
       stock_suggestion: null,
       over_parcel_limit: false,
       explanation: [`Đóng thủ công do kế hoạch bị từ chối: ${dto.note.trim()}`],
@@ -1835,6 +1868,10 @@ export class PackingPlanService {
             ...this.plain(o),
             proof: 'heuristic' as const,
             cp_sat: 'skipped' as const,
+            // AOFP-575 — vết bộ giải không còn mô tả phương án đã chỉnh tay.
+            search: null,
+            cp_sat_checks: [],
+            cp_sat_checked: 0,
             // Câu lấp đầy/gợi ý cỡ thùng mô tả kiện của bộ giải, chỉnh tay xong không còn đúng.
             explanation: [...o.explanation.filter((l) => !isFillNote(l)), `Đã chỉnh tay: ${adjustment.detail}.`],
           }
@@ -2268,13 +2305,20 @@ export class PackingPlanService {
         if (changed && !canReplace)
           return {
             ...this.plain(o),
+            ...cpSatChecksOf(upgraded),
             cp_sat: 'done' as const,
             explanation: [
               ...o.explanation,
               'CP-SAT tìm được phương án tốt hơn sau khi kế hoạch đã duyệt — không tự thay; có thể tính lại nếu cần.',
             ],
           };
-        return { ...this.plain(o), cp_sat: 'done' as const, proof: upgraded.proof, explanation: (replaced ?? upgraded).explanation };
+        return {
+          ...this.plain(o),
+          ...cpSatChecksOf(upgraded),
+          cp_sat: 'done' as const,
+          proof: upgraded.proof,
+          explanation: (replaced ?? upgraded).explanation,
+        };
       });
       const update: Record<string, unknown> = { orders };
       if (replaced) {

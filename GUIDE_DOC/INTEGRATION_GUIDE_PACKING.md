@@ -170,6 +170,11 @@ interface PackingPlan {
     unplaced: { itemKey: string; code: string; reason: string }[];
     proof: string; lowerBoundParcels: number;
     explanation: string[];               // dòng "Vì sao phương án này?"
+    strategy: string;                    // 'exhaustive' | 'brkga' | 'manual'
+    cpSat: string;                       // 'pending' | 'done' | 'skipped' | 'unavailable'
+    search: {…} | null;                  // 🆕 17/12 — các bước bộ giải (xem 2.7.0a)
+    cpSatChecks: { boxes: string[]; status: 'feasible'|'infeasible'|'unknown'; wallMs: number }[];
+    cpSatChecked: number;
     overParcelLimit: boolean;            // true ⇒ duyệt phải kèm override_reason
     stockSuggestion: {…} | null;         // gợi ý nhập thêm thùng (xem 2.6)
   }[];
@@ -444,6 +449,26 @@ GET …/packing-plan/verification     Role: Admin
 - Chỉ đọc, không chạy lại bộ tìm kiếm. `violations`: tọa độ đã lưu qua `validator.ts` (độc lập với thuật toán); `[]` = hợp lệ, `null` = không có tọa độ để kiểm (lý do ở `uncheckedReason`).
 - `formula`: cân quy đổi tính lại từ kích thước ngoài; `matches` = khớp `volumetric_weight_g` đã lưu. `ruleSnapshot = false` là kế hoạch cũ chưa lưu hệ số chia lúc tính (hồi đó 6000), lệch là do hệ số chứ không do công thức.
 - Web: khối "Bằng chứng (Admin)" ở `OptimalityPanel` — Hợp lệ / Công thức cước / Chứng chỉ tối ưu (`proof`, `lowerBoundParcels`, `explanation[]`). Vai trò khác chỉ thấy nhãn.
+
+#### 2.7.0a 🆕 17/12/2026 — Các bước bộ giải (`orders[].search`, `cpSatChecks`) (AOFP-575)
+
+```
+orders[].search: {
+  evaluations, generations,      // số cách xếp đã thử ở bước tìm chính, số thế hệ BRKGA
+  populationSize: number | null, // null khi vét cạn
+  bestAt: number | null,         // lần thử thứ mấy ra phương án tốt nhất (≤ populationSize ⇒ có ngay trong quần thể đầu)
+  improvements,                  // số thế hệ tìm được cách tốt hơn
+  byParcels: [{ parcels, count }], incomplete,   // các cách đã thử theo số kiện; cách còn sót món
+  rejectedByMeasure,             // tổ hợp thùng có thể tốt hơn bị phép đo loại (đúng với mọi cách xếp)
+  openAfterMeasure               // tổ hợp còn lại, chuyển cho CP-SAT
+} | null
+orders[].cpSatChecks: [{ boxes, status, wallMs }]   // theo thứ tự kiểm, tối đa 50 dòng; tổng ở cpSatChecked
+```
+
+- `search = null`: kế hoạch tính trước 17/12/2026, hoặc đã chỉnh tay / đóng thủ công (vết không còn mô tả phương án). Tính lại để có.
+- CP-SAT dừng ở tổ hợp đầu tiên không phải `infeasible` → số chưa tới lượt = `openAfterMeasure − cpSatChecked`.
+- Kiện đi túi niêm phong: `search` là lượt tìm bằng thùng carton (túi thắng ở bước so túi/thùng).
+- Web: `SolverSteps` trong `OptimalityPanel` — 1. Tìm cách xếp, 2. Phép đo, 3. CP-SAT, 4. Kết luận.
 
 ### 2.7.1 🆕 05/11/2026 — Bảng so sánh thùng từng kiện (`parcels[].boxComparison`)
 

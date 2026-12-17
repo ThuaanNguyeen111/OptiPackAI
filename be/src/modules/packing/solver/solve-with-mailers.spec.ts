@@ -122,6 +122,8 @@ describe('solveWithMailers — túi niêm phong trong bộ giải', () => {
     const r = solveWithMailers(units, [tight, big], {}, { mailers: MAILERS, splitMinSavingVnd: 1000 });
     expect(r.parcels.map((p) => p.box.kind ?? 'box').sort()).toEqual(['box', 'mailer']);
     expect(r.parcels.find((p) => p.box.kind !== 'mailer')?.box.code).toBe('TIGHT');
+    expect(r.proof).toBe('heuristic');
+    expect(r.explanation).toContain('Tách/gộp theo quy chuẩn §6 — không thuộc phần chứng minh tối ưu.');
 
     const strict = solveWithMailers(units, [tight, big], {}, { mailers: MAILERS, splitMinSavingVnd: 1_000_000 });
     expect(strict.parcels.map((p) => p.box.code)).toEqual(['BIG']);
@@ -259,3 +261,52 @@ describe('solveWithMailers — luật chọn bao bì theo tổ hợp hàng', () 
   });
 });
 
+
+/** 17/12/2026 — phương án A: túi và thùng so theo cùng luật bậc; 1 túi được chứng minh như kiện thùng. */
+describe('solveWithMailers — túi hay thùng theo luật bậc + chứng minh', () => {
+  // Cỡ lòng + giá như danh mục thật (seed-packaging-boxes.ts): thùng rẻ nhất 2.000đ > túi đắt nhất 1.600đ.
+  const CTN = [
+    priced(customBox('CTN-015', [200, 100, 110], 5000), 2000),
+    priced(customBox('CTN-013', [190, 170, 70], 5000), 2100),
+    priced(customBox('CTN-012', [180, 180, 110], 5000), 2300),
+    priced(customBox('CTN-001', [240, 230, 100], 5000), 2800),
+    priced(customBox('CTN-003', [310, 230, 120], 5000), 3200),
+  ];
+  const polo = (qty = 1): PackableItem => item('POLO', [20, 20, 5], 0.1, { qty, category: 't_shirt', fold: true });
+  const ao = (qty: number): PackableItem => item('AO', [36, 24, 4], 0.22, { qty, category: 't_shirt', fold: true });
+
+  it('1 áo, giá thật: túi thắng thùng tốt nhất và được chứng minh tối ưu toàn cục', () => {
+    const r = solveWithMailers(expandToUnits([polo()]), CTN, {}, { mailers: MAILERS });
+    expect(r.parcels.map((p) => p.box.kind)).toEqual(['mailer']);
+    expect(r.proof).toBe('optimal_global');
+    expect(r.open_candidates).toEqual([]);
+    expect(r.explanation[0]).toMatch(/^Túi niêm phong MAILER-\S+ tốt hơn phương án thùng tốt nhất CTN-\d+: /);
+  });
+
+  it('túi đắt hơn thùng mà cùng bậc cước → thùng thắng ở bậc giá (không còn luật ưu tiên túi vô điều kiện)', () => {
+    // Áo mỏng 2 cm: thùng sát hàng và túi cùng bậc cước 0,5 kg.
+    const thin = item('THIN', [20, 20, 2], 0.1, { qty: 1, category: 't_shirt', fold: true });
+    const snug = priced(customBox('SNUG', [205, 205, 25]), 100);
+    const dear = MAILERS.map((m) => ({ ...m, price_vnd: 10_000 }));
+    const r = solveWithMailers(expandToUnits([thin]), [snug], {}, { mailers: dear });
+    expect(r.parcels.map((p) => p.box.code)).toEqual(['SNUG']);
+    expect(r.explanation).toContainEqual(expect.stringMatching(/^Thùng SNUG tốt hơn túi niêm phong MAILER-\S+: giá thùng \+ vật tư /));
+  });
+
+  it('phải chia nhiều túi → nhãn heuristic, ghi lý do chưa duyệt hết cách chia', () => {
+    // Thùng chỉ vừa 1 áo nằm phẳng → 3 thùng; 2 túi (chồng ≤ 8 cm) ít kiện hơn.
+    const flat = priced(customBox('FLAT', [370, 250, 45]), 2000);
+    const r = solveWithMailers(expandToUnits([ao(3)]), [flat], {}, { mailers: MAILERS });
+    expect(r.parcels.every((p) => p.box.kind === 'mailer')).toBe(true);
+    expect(r.parcels.length).toBeGreaterThan(1);
+    expect(r.proof).toBe('heuristic');
+    expect(r.explanation.some((l) => l.includes('first-fit'))).toBe(true);
+  });
+
+  it('chế độ rẻ nhất: túi rẻ hơn vẫn thắng, nhãn heuristic vì chế độ này không chứng minh', () => {
+    const r = solveWithMailers(expandToUnits([polo()]), CTN, { prefer: 'cheapest' }, { mailers: MAILERS });
+    expect(r.parcels.map((p) => p.box.kind)).toEqual(['mailer']);
+    expect(r.proof).toBe('heuristic');
+    expect(r.explanation).toContain('Chế độ đang chọn không chạy phần chứng minh tối ưu.');
+  });
+});

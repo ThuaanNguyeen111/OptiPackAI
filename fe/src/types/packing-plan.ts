@@ -63,6 +63,23 @@ export type PackingItemProfile = {
   model?: PackingItemModel | null
 }
 
+/** AOFP-575 — số đếm của bước tìm cách xếp và bước phép đo (be: SolverSearch). */
+export type SolverSearch = {
+  evaluations: number
+  generations: number
+  /** Cỡ quần thể BRKGA; null khi vét cạn. */
+  populationSize: number | null
+  /** Lần thử (đếm từ 1) sinh ra phương án tốt nhất; null khi vét cạn. */
+  bestAt: number | null
+  improvements: number
+  byParcels: { parcels: number; count: number }[]
+  incomplete: number
+  rejectedByMeasure: number
+  openAfterMeasure: number
+}
+
+export type CpSatCheck = { boxes: string[]; status: 'feasible' | 'infeasible' | 'unknown'; wallMs: number }
+
 export type PackingPlanParcel = {
   parcelNo: number
   box: {
@@ -179,6 +196,15 @@ export type PackingPlan = {
     proof?: ProofLabel
     /** Cận dưới số kiện: không phương án nào dùng ít kiện hơn được. */
     lowerBoundParcels?: number
+    /** Cách bộ giải tìm: 'exhaustive' (vét cạn) | 'brkga' | 'manual' (xếp tay). */
+    strategy?: string
+    /** Trạng thái bước CP-SAT: pending | done | skipped | unavailable. */
+    cpSat?: string
+    /** AOFP-575 — vết bộ giải (tìm + phép đo). null: kế hoạch cũ hoặc đã chỉnh tay. */
+    search?: SolverSearch | null
+    /** AOFP-575 — CP-SAT kiểm từng tổ hợp còn mở, theo thứ tự (tối đa 50 dòng; tổng ở cpSatChecked). */
+    cpSatChecks?: CpSatCheck[]
+    cpSatChecked?: number
     overParcelLimit: boolean
     orderId?: string
     platformOrderId?: string | null

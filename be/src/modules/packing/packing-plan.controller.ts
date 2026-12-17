@@ -258,6 +258,21 @@ export interface PackingPlanResponse {
     lowerBoundParcels: number;
     explanation: string[];
     strategy: string;
+    /** AOFP-575 — vết bộ giải: tìm (vét cạn/BRKGA) + phép đo. null: kế hoạch cũ hoặc đã chỉnh tay. */
+    search: {
+      evaluations: number;
+      generations: number;
+      populationSize: number | null;
+      bestAt: number | null;
+      improvements: number;
+      byParcels: { parcels: number; count: number }[];
+      incomplete: number;
+      rejectedByMeasure: number;
+      openAfterMeasure: number;
+    } | null;
+    /** AOFP-575 — CP-SAT kiểm từng tổ hợp còn mở, theo thứ tự (tối đa 50 dòng; tổng ở cpSatChecked). */
+    cpSatChecks: { boxes: string[]; status: 'feasible' | 'infeasible' | 'unknown'; wallMs: number }[];
+    cpSatChecked: number;
     cpSat: string;
     overParcelLimit: boolean;
     stockSuggestion: {
@@ -505,6 +520,21 @@ export function toPlanResponse(
       lowerBoundParcels: o.lower_bound_parcels,
       explanation: o.explanation,
       strategy: o.strategy,
+      search: o.search
+        ? {
+            evaluations: o.search.evaluations,
+            generations: o.search.generations,
+            populationSize: o.search.population_size,
+            bestAt: o.search.best_at,
+            improvements: o.search.improvements,
+            byParcels: o.search.by_parcels.map((b) => ({ parcels: b.parcels, count: b.count })),
+            incomplete: o.search.incomplete,
+            rejectedByMeasure: o.search.rejected_by_measure,
+            openAfterMeasure: o.search.open_after_measure,
+          }
+        : null,
+      cpSatChecks: (o.cp_sat_checks ?? []).map((c) => ({ boxes: c.boxes, status: c.status, wallMs: c.wall_ms })),
+      cpSatChecked: o.cp_sat_checked ?? 0,
       cpSat: o.cp_sat,
       overParcelLimit: o.over_parcel_limit,
       // Bản ghi trước 04/10/2026 không có field này.
