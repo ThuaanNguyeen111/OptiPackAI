@@ -1,13 +1,16 @@
 import type { ReactNode } from 'react'
-import { Check, ChevronDown, Minus } from 'lucide-react'
-import type { BoxComparisonRow, PackingPlan, PackingPlanParcel, SolvePreference } from '../../types/packing-plan'
+import { ChevronDown, ChevronRight, ShieldAlert, ShieldCheck } from 'lucide-react'
+import type { BoxComparisonRow, PackingPlan, PackingPlanParcel, ProofLabel, SolvePreference } from '../../types/packing-plan'
+import { ChoiceExplanationCard } from './ChoiceExplanationCard'
+import { PREFER_LABEL, PROOF_VERDICT, proofRan, proofSteps, searchSteps, type TraceStep } from './solver-trace'
 import { formatCurrency } from '../../utils/format'
 import { formatGAsKg } from '../../utils/units'
 import { Button } from '../ui/Button'
 
 /**
- * AOFP-575 — "Vì sao chọn thùng này": từ cả danh mục lọc dần còn đúng một thùng, theo đúng thứ tự bậc của bộ giải.
- * Số liệu từ bảng so sánh thùng của kiện (parcels[].boxComparison) — kế hoạch cũ vẫn có, không cần tính lại.
+ * AOFP-575/597 — "Vì sao chọn thùng này", một luồng theo kiện đang chọn: kết luận trước, rồi
+ * ① bộ giải thử những gì (orders[].search), ② phễu chọn thùng theo bậc (parcels[].boxComparison),
+ * ③ có phương án nào tốt hơn không (cận dưới → phép đo → CP-SAT).
  */
 
 type Tier = { label: string; get: (r: BoxComparisonRow) => number | null; best: 'min' | 'max'; fmt: (n: number) => string }
@@ -69,10 +72,18 @@ export function BoxChoiceSteps({
   onParcelChange?: (parcelNo: number) => void
 }) {
   const cmp = parcel.boxComparison
+  const prefer = plan.solver?.options.prefer ?? cmp?.prefer ?? 'fewest_parcels'
+  const orderId = parcel.orderId ?? parcel.orderIds?.[0]
+  const order = plan.orders.find((o) => orderId != null && o.orderId === orderId) ?? plan.orders[0]
+  const used = order ? plan.parcels.filter((p) => p.orderId === order.orderId || (order.orderId != null && p.orderIds?.includes(order.orderId))).length : plan.totals.parcels
+  const tried = order ? searchSteps(order) : []
+  // Chế độ không chứng minh: dòng kết luận đã nói, ③ không lặp lại.
+  const proof = order ? proofSteps(order, prefer, plan.cpSatPending === true, used).filter((st) => st.key !== 'off') : []
+  const unit = parcel.box.kind === 'mailer' ? 'túi' : 'thùng'
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h3 className="text-sm font-semibold text-ink">Vì sao chọn {parcel.box.kind === 'mailer' ? 'túi' : 'thùng'} này</h3>
+        <h3 className="text-sm font-semibold text-ink">Vì sao chọn {unit} này</h3>
         {onParcelChange && plan.parcels.length > 1 ? (
           <div className="flex flex-wrap gap-1">
             {plan.parcels.map((p) => (
@@ -83,31 +94,80 @@ export function BoxChoiceSteps({
           </div>
         ) : null}
       </div>
-      <ParcelFloor plan={plan} />
-      {cmp ? <Funnel rows={cmp.rows} prefer={cmp.prefer} /> : <p className="text-xs text-ink-subtle">Kiện này chưa có bảng so sánh thùng (kế hoạch cũ). Tính lại kế hoạch để thấy lý do chọn.</p>}
+      {order && proofRan(order, prefer) ? <Verdict proof={order.proof ?? plan.proof ?? null} prefer={prefer} pending={plan.cpSatPending === true} /> : null}
+      {plan.orders.length > 1 && order?.platformOrderId ? <p className="text-xs text-ink-subtle">Kiện {parcel.parcelNo} thuộc đơn {order.platformOrderId}.</p> : null}
+      <ChoiceExplanationCard groupId={plan.orderGroupId} planKey={`${plan.id}:${String(plan.version)}`} parcelNo={parcel.parcelNo} />
+      {/* Số liệu gốc cho ai cần kiểm: thử bao nhiêu, lọc ra sao, chứng minh thế nào. */}
+      <details className="group rounded-lg border border-line">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-2.5 text-sm font-semibold text-ink [&::-webkit-details-marker]:hidden">
+          Xem số liệu chi tiết
+          <ChevronDown className="size-4 text-ink-subtle transition-transform group-open:rotate-180" aria-hidden />
+        </summary>
+        <div className="space-y-4 border-t border-line px-4 pt-3 pb-4">
+          <Phase no="①" title="Bộ giải thử những gì">
+            {tried.length > 0 ? <RungList rungs={tried.map(toRung)} scale={tried[0]?.count ?? null} /> : <Muted>Kế hoạch tính trước khi bộ giải lưu vết (hoặc đã xếp tay). Tính lại để xem đã thử bao nhiêu cách xếp.</Muted>}
+          </Phase>
+          <Phase no="②" title={`Chọn ${unit} cho kiện ${String(parcel.parcelNo)}`}>
+            {cmp ? <Funnel rows={cmp.rows} prefer={cmp.prefer} /> : <Muted>Kiện này chưa có bảng so sánh thùng (kế hoạch cũ). Tính lại kế hoạch để thấy lý do chọn.</Muted>}
+          </Phase>
+          {proof.length > 0 ? (
+            <Phase no="③" title="Có phương án nào tốt hơn không?">
+              <RungList rungs={proof.map(toRung)} scale={null} />
+            </Phase>
+          ) : null}
+        </div>
+      </details>
     </div>
   )
 }
 
-/** Bậc 0, cấp nhóm: số kiện so với cận dưới. */
-function ParcelFloor({ plan }: { plan: PackingPlan }) {
-  const bounds = plan.orders.map((o) => o.lowerBoundParcels)
-  if (!bounds.every((n): n is number => typeof n === 'number')) return null
-  const lb = bounds.reduce((s, n) => s + n, 0)
-  const used = plan.totals.parcels
-  const ok = used <= lb
+function Verdict({ proof, prefer, pending }: { proof: PackingPlan['proof']; prefer: SolvePreference; pending: boolean }) {
+  // Chỉ gọi khi phần chứng minh đã chạy (proofRan) — chế độ khác không có gì để kết luận.
+  if (!proof) return null
+  const proven = proof !== 'heuristic'
+  const v = PROOF_VERDICT[proof]
+  const detail = pending ? 'Đang kiểm thêm bằng CP-SAT…' : v.detail
+  const Icon = proven ? ShieldCheck : ShieldAlert
   return (
-    <p className="flex items-start gap-2 text-sm text-ink">
-      <span className={`mt-0.5 grid size-4 shrink-0 place-items-center rounded-full ${ok ? 'bg-success text-on-primary' : 'bg-warning-soft text-warning'}`}>
-        {ok ? <Check className="size-3" strokeWidth={3} /> : <Minus className="size-3" strokeWidth={3} />}
-      </span>
+    <p className={`flex items-start gap-2 rounded-lg px-3 py-2 text-sm ${proven ? 'bg-success-soft text-ink' : 'bg-warning-soft text-ink'}`}>
+      <Icon className={`mt-0.5 size-4 shrink-0 ${proven ? 'text-success' : 'text-warning'}`} aria-hidden />
       <span>
-        Hàng của nhóm cần <b>ít nhất {lb} kiện</b> (tính từ thể tích, cân, kích thước món) — kế hoạch dùng <b>{used} kiện</b>
-        {ok ? ', không thể ít hơn.' : `, nhiều hơn mức tối thiểu ${String(used - lb)} kiện.`}
+        <b>{v.title}</b> · {PREFER_LABEL[prefer]}
+        <span className="block text-xs text-ink-muted">{detail}</span>
       </span>
     </p>
   )
 }
+
+function Phase({ no, title, children }: { no: string; title: string; children: ReactNode }) {
+  return (
+    <section className="space-y-1.5">
+      <h4 className="text-xs font-semibold tracking-wide text-ink-muted">
+        {no} {title}
+      </h4>
+      {children}
+    </section>
+  )
+}
+
+const Muted = ({ children }: { children: ReactNode }) => <p className="text-xs text-ink-subtle">{children}</p>
+
+const toRung = (st: TraceStep): Rung => ({
+  count: st.count,
+  title: st.title,
+  method: st.method,
+  note: (
+    <>
+      {st.lines.map((l, i) => (
+        <span key={i} className="block">
+          {l}
+        </span>
+      ))}
+      {st.rule ? <span className="mt-1 block italic text-ink-subtle">{st.rule}</span> : null}
+    </>
+  ),
+  dropped: [],
+})
 
 function Funnel({ rows, prefer }: { rows: BoxComparisonRow[]; prefer: SolvePreference }) {
   const l = ladder(rows, prefer)
@@ -167,15 +227,33 @@ function Funnel({ rows, prefer }: { rows: BoxComparisonRow[]; prefer: SolvePrefe
   ]
 
   return (
+    <RungList rungs={rungs} scale={total}>
+        <li className="grid grid-cols-[3.25rem_minmax(0,1fr)] items-center gap-x-3 rounded-lg bg-primary-soft py-2.5 pr-3">
+          <span className="text-right text-xl font-semibold tabular-nums text-primary">1</span>
+          <span className="text-sm text-ink">
+            {isMailer ? 'Túi' : 'Thùng'} được chọn: {l.chosen ? code(l.chosen) : '—'} {l.chosen?.boxName}
+            {l.tiedWithChosen.length > 0 ? <span className="text-ink-muted"> — hòa mọi bậc với {l.tiedWithChosen.map((r) => r.boxCode).join(', ')}, chọn theo thứ tự danh mục</span> : null}
+            {l.chosen && !l.chosenMatches ? <span className="text-warning"> — đã đổi tay, không phải lựa chọn của bộ giải</span> : null}
+          </span>
+        </li>
+    </RungList>
+  )
+}
+
+/** Danh sách bậc kiểu phễu. `scale` = số ở bậc đầu để vẽ vạch tỉ lệ; null = không vẽ vạch. */
+function RungList({ rungs, scale, children }: { rungs: Rung[]; scale: number | null; children?: ReactNode }) {
+  return (
     <ol className="space-y-0.5">
       {rungs.map((rung, i) => (
         <li key={i} className="grid grid-cols-[3.25rem_minmax(0,1fr)] gap-x-3">
           {/* Cột số: còn lại bao nhiêu + vạch theo tỉ lệ, đọc dọc thấy phễu thu hẹp. */}
           <div className="flex flex-col items-end pt-1.5">
-            <span className="text-xl leading-none font-semibold tabular-nums text-ink">{rung.count ?? '—'}</span>
-            <span className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-surface-alt" aria-hidden>
-              <span className="block h-full rounded-full bg-primary/60" style={{ width: rung.count == null ? 0 : `${String(Math.max(4, (rung.count / Math.max(1, total)) * 100))}%` }} />
-            </span>
+            <span className="text-xl leading-none font-semibold tabular-nums text-ink">{rung.count == null ? '—' : rung.count.toLocaleString('vi-VN')}</span>
+            {scale != null ? (
+              <span className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-surface-alt" aria-hidden>
+                <span className="block h-full rounded-full bg-primary/60" style={{ width: rung.count == null ? 0 : `${String(Math.max(4, Math.min(100, (rung.count / Math.max(1, scale)) * 100)))}%` }} />
+              </span>
+            ) : null}
           </div>
           <div className="min-w-0 border-b border-line pb-2.5">
             {rung.dropped.length > 0 ? (
@@ -208,14 +286,7 @@ function Funnel({ rows, prefer }: { rows: BoxComparisonRow[]; prefer: SolvePrefe
         </li>
       ))}
 
-      <li className="grid grid-cols-[3.25rem_minmax(0,1fr)] items-center gap-x-3 rounded-lg bg-primary-soft py-2.5 pr-3">
-        <span className="text-right text-xl font-semibold tabular-nums text-primary">1</span>
-        <span className="text-sm text-ink">
-          {isMailer ? 'Túi' : 'Thùng'} được chọn: {l.chosen ? code(l.chosen) : '—'} {l.chosen?.boxName}
-          {l.tiedWithChosen.length > 0 ? <span className="text-ink-muted"> — hòa mọi bậc với {l.tiedWithChosen.map((r) => r.boxCode).join(', ')}, chọn theo thứ tự danh mục</span> : null}
-          {l.chosen && !l.chosenMatches ? <span className="text-warning"> — đã đổi tay, không phải lựa chọn của bộ giải</span> : null}
-        </span>
-      </li>
+      {children}
     </ol>
   )
 }
@@ -224,7 +295,34 @@ function RungHead({ rung }: { rung: Rung }) {
   return (
     <>
       <span className="text-sm font-semibold text-ink">{rung.title}</span>
-      <span className="rounded-md bg-surface-alt px-1.5 py-px text-xs text-ink-muted">{rung.method}</span>
+      <span className="shrink-0 whitespace-nowrap rounded-md bg-surface-alt px-1.5 py-px text-xs text-ink-muted">{rung.method}</span>
     </>
+  )
+}
+
+const CHIP: Record<ProofLabel, { vi: string; en: string }> = {
+  optimal_global: { vi: 'Tối ưu toàn cục', en: 'Proven optimal' },
+  optimal_in_model: { vi: 'Tối ưu (CP-SAT)', en: 'Optimal (CP-SAT)' },
+  heuristic: { vi: 'Chưa chứng minh', en: 'Not proven' },
+}
+
+/** Nhãn chứng minh gọn cạnh tiêu đề kế hoạch; bấm mở tab "Vì sao chọn" (khi có tab). */
+export function ProofChip({ proof, vi, onOpen }: { proof: ProofLabel; vi: boolean; onOpen?: () => void }) {
+  const proven = proof !== 'heuristic'
+  const Icon = proven ? ShieldCheck : ShieldAlert
+  const cls = `inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${proven ? 'bg-success-soft text-success' : 'bg-warning-soft text-warning'}`
+  const body = (
+    <>
+      <Icon className="size-3.5" aria-hidden />
+      {CHIP[proof][vi ? 'vi' : 'en']}
+    </>
+  )
+  return onOpen ? (
+    <Button variant="ghost" size="sm" onClick={onOpen} className={`${cls} h-auto gap-1 hover:brightness-95`} aria-label={`${CHIP[proof][vi ? 'vi' : 'en']} — ${vi ? 'xem vì sao chọn thùng này' : 'see why this box'}`}>
+      {body}
+      <ChevronRight className="size-3.5" aria-hidden />
+    </Button>
+  ) : (
+    <span className={cls}>{body}</span>
   )
 }

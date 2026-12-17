@@ -114,6 +114,9 @@ function searchOf(result: SolveResult): PlanOrder['search'] {
     incomplete: s.incomplete,
     rejected_by_measure: s.rejected_by_measure,
     open_after_measure: s.open_after_measure,
+    funnel: s.funnel.map((f) => ({ ...f })),
+    polished: s.polished,
+    space: { ...s.space, per_unit: s.space.per_unit.map((u) => ({ ...u })), box_codes: [...s.space.box_codes] },
   };
 }
 
@@ -2253,10 +2256,19 @@ export class PackingPlanService {
         await this.applyCpSat(task, null, { boxes, materials });
         continue;
       }
+      // Packer không kết nối được: upgradeWithCpSat nuốt lỗi và trả heuristic → phải ghi unavailable, đừng ghi "done" với 0 tổ hợp đã kiểm.
+      const http = httpCpSatChecker(packer.baseUrl, packer.timeoutMs);
+      const link = { unreachable: false }; // object: TS không theo dõi phép gán trong callback
       const upgraded = await upgradeWithCpSat(
         task.result,
         task.units,
-        httpCpSatChecker(packer.baseUrl, packer.timeoutMs),
+        {
+          check: (request) =>
+            http.check(request).catch((error: unknown) => {
+              link.unreachable = true;
+              throw error;
+            }),
+        },
         {
           availability: task.availability,
           materials,
@@ -2268,7 +2280,7 @@ export class PackingPlanService {
           wallTimeLimitS: packer.wallTimeLimitS,
         },
       );
-      await this.applyCpSat(task, upgraded, { boxes, materials });
+      await this.applyCpSat(task, link.unreachable ? null : upgraded, { boxes, materials });
     }
   }
 

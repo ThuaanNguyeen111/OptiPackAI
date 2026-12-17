@@ -2071,6 +2071,25 @@ describe('PackingPlanService', () => {
       expect((planModel.docs[0]?.orders as Record<string, unknown>[])[0]?.cp_sat).toBe('unavailable');
       expect(planModel.docs[0]?.version).toBe(plan.version);
     });
+
+    it('có cấu hình packer nhưng không kết nối được → unavailable, không ghi "done" với 0 tổ hợp đã kiểm', async () => {
+      const plan = await computed();
+      const first = (planModel.docs[0]?.orders as Record<string, unknown>[] | undefined)?.[0];
+      if (!first) throw new Error('thiếu đơn');
+      first.cp_sat = 'pending';
+      // Cổng 1 không có gì nghe → ECONNREFUSED ngay.
+      Object.assign(service, { configService: { get: () => ({ baseUrl: 'http://127.0.0.1:1', timeoutMs: 2000 }) } });
+      const task = {
+        planId: plan._id,
+        revision: plan.revision,
+        orderId: String(first.order_id),
+        units: [],
+        result: { proof: 'heuristic', unplaced: [], parcels: [], explanation: [], open_candidates: [[sampleBoxes()[0]]] },
+        availability: new Map(),
+      } as unknown as CpSatTask;
+      await service.runCpSat([task]);
+      expect((planModel.docs[0]?.orders as Record<string, unknown>[])[0]?.cp_sat).toBe('unavailable');
+    });
   });
 
   describe('đổi thùng khi đang đóng (08/10/2026)', () => {

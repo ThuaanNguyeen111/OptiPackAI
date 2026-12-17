@@ -25,6 +25,17 @@ describe('AOFP-575 — vết tìm kiếm của solveOrder', () => {
     // Phương án chọn được nằm trong số cách đã thử.
     expect(s?.by_parcels.some((b) => b.parcels === r.parcels.length && b.count > 0)).toBe(true);
     expect(s?.open_after_measure).toBe(r.open_candidates.length);
+    // AOFP-597 — phễu loại dần: giảm dần, còn ít nhất 1 cách (chính phương án được chọn).
+    const kept = s?.funnel.map((f) => f.kept) ?? [];
+    expect(kept.length).toBeGreaterThan(0);
+    kept.forEach((k, i) => { expect(k).toBeLessThan(i === 0 ? (s?.evaluations ?? 0) + 1 : (kept[i - 1] ?? 0)); });
+    expect(kept.at(-1)).toBeGreaterThanOrEqual(1);
+    // Cỡ không gian tìm: đúng số món của đơn, mỗi món ít nhất 1 cách đặt, đủ số thùng.
+    expect(s?.space).toMatchObject({ units: 5, boxes: sampleBoxes().length, box_codes: sampleBoxes().map((b) => b.code) });
+    expect(s?.space.per_unit).toHaveLength(5);
+    expect(s?.space.per_unit.every((u) => u.plain + u.half + u.quarter >= 1)).toBe(true);
+    expect(s?.space.variants).toBeGreaterThanOrEqual(1);
+    expect(s?.funnel.find((f) => f.tier === 'parcels')?.best ?? r.parcels.length).toBe(r.parcels.length);
   });
 
   it('vét cạn: không có quần thể, số lần thử vẫn khớp', () => {

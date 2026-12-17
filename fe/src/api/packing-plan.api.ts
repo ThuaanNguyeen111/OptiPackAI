@@ -1,6 +1,7 @@
 import { apiRequest } from '../lib/api'
 import type {
   AdjustmentReason,
+  ChoiceExplanation,
   PackingBoxSources,
   PackingFeedbackReport,
   PackingGuideTrace,
@@ -16,6 +17,11 @@ import type {
 
 function groupPath(groupId: string, suffix = ''): string {
   return `/order-groups/${encodeURIComponent(groupId)}/packing-plan${suffix}`
+}
+
+/** AOFP-597 — vì sao chọn thùng/túi của kiện, bằng lời (BE lưu đệm theo phiên bản kế hoạch). */
+export function getChoiceExplanation(groupId: string, parcelNo: number): Promise<ChoiceExplanation> {
+  return apiRequest<ChoiceExplanation>(groupPath(groupId, `/parcels/${String(parcelNo)}/explanation`), { auth: true })
 }
 
 export async function getPackingPlan(

@@ -78,6 +78,16 @@ export type SolverSearch = {
   openAfterMeasure: number
 }
 
+/** AOFP-597 — GET …/parcels/:parcelNo/explanation: vì sao chọn thùng bằng lời. */
+export type ChoiceExplanation = {
+  /** ai = AI diễn đạt lại (số đã được BE kiểm khớp dữ kiện); template = bản viết sẵn từ số liệu bộ giải. */
+  source: 'ai' | 'template'
+  model: string | null
+  fallbackReason: 'no_api_key' | 'ai_error' | 'ai_invalid_output' | null
+  summary: string
+  points: { title: string; body: string }[]
+}
+
 export type CpSatCheck = { boxes: string[]; status: 'feasible' | 'infeasible' | 'unknown'; wallMs: number }
 
 export type PackingPlanParcel = {

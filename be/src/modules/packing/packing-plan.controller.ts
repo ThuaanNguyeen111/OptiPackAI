@@ -1,4 +1,5 @@
 import { Body, ConflictException, Controller, Get, NotFoundException, Param, ParseIntPipe, Post, Put, Query, UseGuards } from '@nestjs/common';
+import { ChoiceExplanationService } from './choice-explanation.service';
 import { SkipThrottle, Throttle } from '@nestjs/throttler';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -88,6 +89,15 @@ export interface BoxSourcesResponse {
 }
 
 /** (05/11/2026) Bảng so sánh thùng của 1 kiện — "vì sao thùng này mà không phải thùng khác". */
+/** AOFP-597 — GET …/parcels/:parcelNo/explanation. */
+export interface ChoiceExplanationResponse {
+  source: 'ai' | 'template';
+  model: string | null;
+  fallbackReason: 'no_api_key' | 'ai_error' | 'ai_invalid_output' | null;
+  summary: string;
+  points: { title: string; body: string }[];
+}
+
 export interface BoxComparisonResponse {
   prefer: SolvePreference;
   /** Trọng số điểm tổng (tổng = 1). */
@@ -819,6 +829,7 @@ export class PackingPlanController {
     private readonly sessionService: PackingSessionService,
     private readonly packerAssignment: PackerAssignmentService,
     private readonly settingsService: PackingSettingsService,
+    private readonly choiceExplanation: ChoiceExplanationService,
   ) {}
 
   /** Mọi response kế hoạch đi qua đây để kiện nào cũng kèm khoảng cân cho qua. */
@@ -1068,6 +1079,31 @@ export class PackingPlanController {
   })
   async verification(@Param('groupId') groupId: string): Promise<PlanVerificationResponse> {
     return toVerificationResponse(await this.planService.verifyPlan(groupId));
+  }
+
+  @Get('parcels/:parcelNo/explanation')
+  @Roles(
+    UserRole.PACKAGING_STAFF,
+    UserRole.WAREHOUSE_STAFF,
+    UserRole.SHIPPING_COORDINATOR,
+    UserRole.STORE_OWNER,
+    UserRole.ADMIN,
+  )
+  @ApiOperation({
+    summary: 'Vì sao chọn thùng/túi của kiện, bằng lời dễ hiểu (AOFP-597).',
+    description:
+      'Chỉ đọc. Dữ kiện lấy từ kế hoạch đã lưu (vết bộ giải, bảng so sánh thùng, chứng minh); AI chỉ diễn đạt lại, mọi số trong bản AI phải có trong dữ kiện, sai thì trả bản viết sẵn (source = template). Lưu đệm theo phiên bản kế hoạch.',
+  })
+  async explanation(
+    @Param('groupId') groupId: string,
+    @Param('parcelNo', ParseIntPipe) parcelNo: number,
+  ): Promise<ChoiceExplanationResponse> {
+    const plan = await this.planService.getActivePlan(groupId);
+    if (!plan) throw new NotFoundException('Nhóm chưa có kế hoạch đóng gói đang hoạt động.');
+    this.planService.findParcel(plan, parcelNo);
+    const result = await this.choiceExplanation.explain(plan, parcelNo);
+    if (!result) throw new NotFoundException('Không dựng được giải thích cho kiện này.');
+    return { source: result.source, model: result.model, fallbackReason: result.fallback_reason, summary: result.summary, points: result.points };
   }
 
   @Get('parcels/:parcelNo/guide/trace')
