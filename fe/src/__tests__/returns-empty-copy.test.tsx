@@ -32,4 +32,11 @@ describe('returnsEmptyCopy', () => {
     expect(copy.title).toContain('RMA-999')
     expect(copy.action).toBe('clear-search')
   })
+
+  it('Hãng đang hoàn về: không có nút sang Tất cả, nói rõ vận đơn nằm ở đây tới khi kho nhận', () => {
+    const copy = returnsEmptyCopy({ statusFilter: 'carrier_returning', query: '', vi: true })
+    expect(copy.title).toBe('Không có vận đơn nào đang hoàn về')
+    expect(copy.description).toMatch(/kho nhận hàng/)
+    expect(copy.action).toBeNull()
+  })
 })

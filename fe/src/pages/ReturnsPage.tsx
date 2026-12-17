@@ -11,6 +11,9 @@ import {
   Search,
   XCircle,
 } from 'lucide-react'
+import { CarrierReturningPanel } from '../components/returns/CarrierReturningPanel'
+import { listFailureReasonCodes, listShipments } from '../api/shipments.api'
+import type { Shipment } from '../types/shipments'
 import {
   approveReturn,
   cancelReturn,
@@ -19,7 +22,7 @@ import {
   rejectReturn,
 } from '../api/returns.api'
 import { useAuth } from '../context/use-auth'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { canAccessPath } from '../lib/rbac'
 import { UserRole } from '../types/auth'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
@@ -51,6 +54,7 @@ import {
 const STATUS_FILTERS = [
   'all',
   'requested',
+  'carrier_returning',
   'awaiting_receipt',
   'received',
   'closed',
@@ -138,7 +142,16 @@ export function ReturnsPage({
   const [items, setItems] = useState<ReturnRequest[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('requested')
+  const [searchParams] = useSearchParams()
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>(() => {
+    const wanted = searchParams.get('status')
+    return STATUS_FILTERS.find((id) => id === wanted) ?? 'requested'
+  })
+  const carrierMode = statusFilter === 'carrier_returning'
+  const [carrierReturns, setCarrierReturns] = useState<Shipment[]>([])
+  const [carrierLoading, setCarrierLoading] = useState(true)
+  const [carrierError, setCarrierError] = useState<string | null>(null)
+  const [reasonLabels, setReasonLabels] = useState<Record<string, string>>({})
   const [query, setQuery] = useState('')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -151,7 +164,32 @@ export function ReturnsPage({
 
   const nextSignal = useAbortPrevious()
 
+  const loadCarrierReturns = useCallback(async () => {
+    setCarrierLoading(true)
+    setCarrierError(null)
+    try {
+      const [shipments, reasons] = await Promise.all([
+        listShipments({ status: 'returning_to_warehouse', limit: 100 }),
+        listFailureReasonCodes().catch(() => []),
+      ])
+      setCarrierReturns(shipments.items)
+      setReasonLabels(Object.fromEntries(reasons.map((reason) => [reason.code, reason.label])))
+    } catch (err: unknown) {
+      setCarrierError(formatApiError(err))
+      setCarrierReturns([])
+    } finally {
+      setCarrierLoading(false)
+    }
+  }, [])
+
   const load = useCallback(async () => {
+    if (carrierMode) {
+      setItems([])
+      setSelectedId(null)
+      setLoading(false)
+      await loadCarrierReturns()
+      return
+    }
     const signal = nextSignal()
     setLoading(true)
     setError(null)
@@ -172,7 +210,7 @@ export function ReturnsPage({
     } finally {
       if (!signal.aborted) setLoading(false)
     }
-  }, [statusFilter, nextSignal])
+  }, [statusFilter, carrierMode, nextSignal, loadCarrierReturns])
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -180,6 +218,14 @@ export function ReturnsPage({
     }, 0)
     return () => window.clearTimeout(timer)
   }, [load])
+
+  // Số vận đơn hãng đang hoàn hiện trên tab cả khi đang xem tab khác.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadCarrierReturns()
+    }, 0)
+    return () => window.clearTimeout(timer)
+  }, [loadCarrierReturns])
 
   const visibleItems = useMemo(
     () => items.filter((row) => slipMatchesQuery(row, query)),
@@ -350,8 +396,8 @@ export function ReturnsPage({
             title={vi ? 'Phiếu trả hàng' : 'Return requests'}
             description={
               vi
-                ? 'Duyệt phiếu khách gửi. Kho nhận và kiểm hàng ở màn Kho.'
-                : 'Review customer slips. Warehouse staff receive and inspect on Warehouse.'
+                ? 'Duyệt phiếu khách gửi và theo dõi hàng hãng đang hoàn về. Kho nhận và kiểm hàng ở màn Kho.'
+                : 'Review customer slips and follow parcels the carrier is returning. Warehouse staff receive and inspect on Warehouse.'
             }
           />
 
@@ -383,9 +429,17 @@ export function ReturnsPage({
                       const label =
                         id === 'all'
                           ? { vi: 'Tất cả', en: 'All' }
-                          : RETURN_STATUS_LABELS[id]
+                          : id === 'carrier_returning'
+                            ? { vi: 'Hãng đang hoàn về', en: 'Carrier returns' }
+                            : RETURN_STATUS_LABELS[id]
                       return (
-                        <TabsTrigger key={id} value={id} className="text-xs">
+                        <TabsTrigger
+                          key={id}
+                          value={id}
+                          className="text-xs"
+                          count={id === 'carrier_returning' && carrierReturns.length > 0 ? carrierReturns.length : undefined}
+                          countTone="warning"
+                        >
                           {label ? (vi ? label.vi : label.en) : id}
                         </TabsTrigger>
                       )
@@ -402,7 +456,7 @@ export function ReturnsPage({
                   {vi ? 'Tải lại' : 'Refresh'}
                 </Button>
               </div>
-              <div className="relative w-full sm:max-w-xs">
+              <div className={cn('relative w-full sm:max-w-xs', carrierMode && 'hidden')}>
                 <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted" />
                 <Input
                   type="search"
@@ -416,7 +470,17 @@ export function ReturnsPage({
             </div>
 
             <div className="min-h-0 flex-1 overflow-auto">
-              {loading ? (
+              {carrierMode ? (
+                <CarrierReturningPanel
+                  shipments={carrierReturns}
+                  loading={carrierLoading}
+                  error={carrierError}
+                  vi={vi}
+                  canOpenWarehouse={canOpenWarehouse}
+                  onOpenWarehouse={() => navigate('/app/warehouse?tab=returns')}
+                  reasonLabels={reasonLabels}
+                />
+              ) : loading ? (
                 <LoadingSkeleton label={vi ? 'Đang tải…' : 'Loading…'} rows={6} className="p-4" />
               ) : error ? (
                 <div className="m-4 rounded-lg border border-danger/40 bg-danger-soft px-4 py-3 text-sm text-danger">
@@ -503,7 +567,7 @@ export function ReturnsPage({
                 </Table>
               )}
             </div>
-            {!loading && visibleItems.length > 0 ? (
+            {!carrierMode && !loading && visibleItems.length > 0 ? (
               <QueuePaginationBar
                 vi={vi}
                 className="border-t border-line px-4 py-2"
@@ -762,7 +826,7 @@ export function ReturnsPage({
                   onClick={() => printCurrentSlip('slip')}
                 >
                   <Printer className="h-3.5 w-3.5" />
-                  {vi ? 'In phiếu RMA' : 'Print RMA slip'}
+                  {vi ? 'In phiếu trả hàng' : 'Print RMA slip'}
                 </Button>
                 <Button variant="primary" onClick={() => printCurrentSlip('label')} className="w-full">
                   <Printer className="h-3.5 w-3.5" />

@@ -7,7 +7,7 @@ import { listAllMarketplaceShops } from '../../api/marketplace.api'
 import { useAuth } from '../../context/use-auth'
 import { usePortal } from '../../context/use-portal'
 import { usePreserveNavScroll } from '../../hooks/usePreserveNavScroll'
-import { useIncidentCount, usePendingReturnCount, useShortageCount } from '../../hooks/useShortageCount'
+import { useIncidentCount, useReturnWorkCount, useShortageCount } from '../../hooks/useShortageCount'
 import { cn } from '../../lib/cn'
 import {
   ADMIN_RETURNS_PATH,
@@ -369,11 +369,11 @@ export function Sidebar({ previewRole }: { previewRole?: UserRole } = {}) {
   // Chỉ Admin và Chủ cửa hàng duyệt phiếu trả; kho / giao hàng thấy mục này nhưng không cần số.
   const returnsPath = session?.role === UserRole.ADMIN ? ADMIN_RETURNS_PATH : RETURNS_PATH
   const canApproveReturns = session?.role === UserRole.ADMIN || session?.role === UserRole.STORE_OWNER
-  const pendingReturnCount = usePendingReturnCount(canApproveReturns && hasItem(returnsPath))
+  const returnWorkCount = useReturnWorkCount(canApproveReturns && hasItem(returnsPath))
   const badges: NavBadges = {}
   if (shortageCount) badges[ORDER_GROUPS_PATH] = { count: shortageCount, vi: 'nhóm thiếu hàng', en: 'groups short of stock' }
   if (incidentCount) badges[INCIDENTS_PATH] = { count: incidentCount, vi: 'sự cố chờ xử lý', en: 'open incidents' }
-  if (pendingReturnCount) badges[returnsPath] = { count: pendingReturnCount, vi: 'phiếu trả chờ duyệt', en: 'returns awaiting approval' }
+  if (returnWorkCount) badges[returnsPath] = { count: returnWorkCount, vi: 'việc hoàn hàng cần theo dõi', en: 'returns to follow up' }
 
   // Kéo rộng cửa sổ khi ngăn đang mở: phải đóng hẳn. Chỉ ẩn bằng CSS thì trang vẫn bị khoá chuột.
   useEffect(() => {
