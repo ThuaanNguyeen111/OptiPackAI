@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { ExternalLink } from 'lucide-react'
 import { splitOrderFromGroup } from '../../api/order-groups.api'
 import { Alert } from '../../components/ui/Alert'
 import { Button } from '../../components/ui/Button'
@@ -7,6 +9,11 @@ import { Select } from '../../components/ui/Select'
 import { Spinner } from '../../components/ui/Spinner'
 import { StatusBadge } from '../../components/ui/StatusBadge'
 import { formatApiError } from '../../lib/api'
+import { cn } from '../../lib/cn'
+import { canAccessPath } from '../../lib/rbac'
+import { useAuth } from '../../context/use-auth'
+import { platformName } from '../../lib/platforms'
+import { UserRole } from '../../types/auth'
 import { displayRef } from '../../utils/displayRef'
 import { canRegroup, type OrderGroup } from '../../types/order-groups'
 
@@ -30,6 +37,14 @@ export function GroupOpsPanel({
   const [splitCreated, setSplitCreated] = useState<OrderGroup | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const { session, features } = useAuth()
+  const role = session?.role
+  /** Link "Mở đơn": Admin vào trang đơn của Admin, vai trò khác vào trang đơn thường nếu được cấp. */
+  const orderPath = (id: string): string | null => {
+    if (role === undefined) return null
+    const path = role === UserRole.ADMIN ? `/app/admin/orders/${id}` : `/app/orders/${id}`
+    return canAccessPath(role, path, features) ? path : null
+  }
 
   useEffect(() => {
     const clear = window.setTimeout(() => {
@@ -75,22 +90,45 @@ export function GroupOpsPanel({
           </div>
         ) : null}
         <ul className="mt-2 space-y-3">
-          {detail.orders.map((order, index) => (
-            <li key={order.id} className="text-xs">
-              <p className="flex flex-wrap items-center gap-1.5 font-medium">
-                {vi ? 'Đơn' : 'Order'} {index + 1}
-                <StatusBadge domain="order" status={order.status} locale={locale} />
-              </p>
-              <p className="text-ink-muted">
-                {order.recipientName || '—'} · {order.recipientPhone || '—'} · {order.recipientCity || '—'}
-              </p>
-              {order.items.length > 0 ? (
-                <p className="break-all font-mono text-ink-subtle">
-                  {order.items.map((line) => `${line.sku}×${line.quantity}`).join(', ')}
+          {detail.orders.map((order, index) => {
+            const canceled = order.status === 'canceled'
+            const path = orderPath(order.id)
+            return (
+              <li key={order.id} className={cn('text-xs', canceled && 'opacity-60')}>
+                <p className="flex flex-wrap items-center gap-1.5 font-medium">
+                  <span className="font-mono">{order.platformOrderId || `${vi ? 'Đơn' : 'Order'} ${String(index + 1)}`}</span>
+                  <span className="font-normal text-ink-muted">· {platformName(order.platform)}</span>
+                  <StatusBadge domain="order" status={order.status} locale={locale} />
+                  {path ? (
+                    <Link
+                      to={path}
+                      className="ml-auto inline-flex items-center gap-1 font-medium text-primary underline-offset-4 hover:underline"
+                    >
+                      {vi ? 'Mở đơn' : 'Open order'}
+                      <ExternalLink aria-hidden className="size-3" />
+                    </Link>
+                  ) : null}
                 </p>
-              ) : null}
-            </li>
-          ))}
+                <p className="text-ink-muted">
+                  {order.recipientName || '—'} · {order.recipientPhone || '—'} · {order.recipientCity || '—'}
+                </p>
+                {order.items.length > 0 ? (
+                  <ul className="mt-1.5 space-y-1 rounded-md bg-surface-alt px-2 py-1.5">
+                    {order.items.map((line, lineIndex) => (
+                      <li key={`${line.sku}-${String(lineIndex)}`} className="flex items-baseline justify-between gap-2">
+                        <span className="min-w-0">
+                          <span className="font-mono text-ink">{line.sku}</span>
+                          {line.name ? <span className="text-ink-muted"> · {line.name}</span> : null}
+                          {line.variation ? <span className="text-ink-subtle"> ({line.variation})</span> : null}
+                        </span>
+                        <span className="shrink-0 font-mono tabular-nums text-ink">×{line.quantity}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </li>
+            )
+          })}
         </ul>
         {regroupOpen && detail.orders.length > 1 ? (
           <div className="mt-3 min-w-0 space-y-2 border-t border-line pt-3">

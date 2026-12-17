@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   AlertTriangle,
+  ArrowUp,
   Check,
   Clock3,
   Copy,
@@ -34,7 +35,6 @@ import { PageHeader } from '../components/ui/PageHeader'
 import { Spinner, LoadingSkeleton } from '../components/ui/Spinner'
 import { StatusBadge } from '../components/ui/StatusBadge'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/Table'
-import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs'
 import { Tooltip } from '../components/ui/Tooltip'
 import { useAuth } from '../context/use-auth'
 import { usePortal } from '../context/use-portal'
@@ -53,6 +53,13 @@ import { displayRef } from '../utils/displayRef'
 import { useLocalQueuePagination } from '../hooks/useLocalQueuePagination'
 import { Pagination } from '../components/ui/Pagination'
 import { GroupOpsPanel } from './order-groups/GroupOpsPanel'
+import { GroupSummaryCards } from './order-groups/GroupSummaryCards'
+import type { GroupFilter } from './order-groups/group-summary'
+import { AssignPickerDialog } from './order-groups/AssignPickerDialog'
+import { GroupNextStep } from './order-groups/GroupNextStep'
+import { GroupStageTabs } from './order-groups/GroupStageTabs'
+import { isGroupStageId, isKnownGroupStatus, stageById } from './order-groups/group-stages'
+import { canAccessPath } from '../lib/rbac'
 import { UserRole } from '../types/auth'
 import { PhotoThumbs } from '../components/ui/PhotoThumbs'
 import { platformName } from '../lib/platforms'
@@ -153,34 +160,39 @@ function CancelBadges({ group, vi }: { group: OrderGroup; vi: boolean }) {
   )
 }
 
+/** Nhóm còn ở bước lấy hàng thì mới giao / đổi được người lấy. */
+const PICKER_REASSIGNABLE = ['awaiting_packaging', 'picking', 'partial_needs_review']
+
+/** Hai dòng "Lấy: …" và "Đóng: …" trong cột Người làm của bảng. */
+function AssigneeLines({ group, vi }: { group: OrderGroup; vi: boolean }) {
+  const line = (label: string, name: string | null) => (
+    <p className="flex items-baseline gap-1 whitespace-nowrap">
+      <span className="text-ink-subtle">{label}</span>
+      <span className={name ? 'text-ink' : 'text-ink-subtle italic'}>{name ?? (vi ? 'Chưa giao' : 'Unassigned')}</span>
+    </p>
+  )
+  return (
+    <div className="space-y-0.5 text-xs">
+      {line(vi ? 'Lấy' : 'Pick', group.assignedStaffName)}
+      {line(vi ? 'Đóng' : 'Pack', group.assignedPackerName)}
+    </div>
+  )
+}
+
 const AWAITING_REVIEW = 'partial_needs_review'
 
-/** Tab trạng thái xử lý nội bộ, xếp theo thứ tự của luồng. Nhãn ngắn để 13 tab nằm một dòng từ bề ngang 1366 px. */
-const STATUS_TABS: { status: string; label: [string, string] }[] = [
-  { status: 'awaiting_packaging', label: ['Đơn mới', 'New'] },
-  { status: 'picking', label: ['Đang lấy hàng', 'Picking'] },
-  { status: AWAITING_REVIEW, label: ['Chờ quyết định', 'Partial review'] },
-  { status: 'picked', label: ['Đã lấy xong', 'Picked'] },
-  { status: 'pending_approval', label: ['Chờ chấp nhận', 'Plan to accept'] },
-  { status: 'approved_for_packing', label: ['Đang đóng gói', 'Packing'] },
-  { status: 'packed', label: ['Đã đóng gói', 'Packed'] },
-  { status: 'shipped', label: ['Đã giao vận', 'Shipped'] },
-  { status: 'delivered', label: ['Đã giao', 'Delivered'] },
-  { status: 'returning', label: ['Chờ duyệt trả', 'Return pending'] },
-  { status: 'returned', label: ['Hoàn hàng', 'Returned'] },
-  { status: 'canceled', label: ['Đã hủy', 'Canceled'] },
-]
-const ALL_TAB = 'all'
 
-/** Bộ lọc của trang, lưu trên địa chỉ: `?status=picking&express=1&shortage=1`. */
-type GroupFilter = { status: string | null; express: boolean; shortage: boolean }
-
+/** Bộ lọc của trang lưu trên địa chỉ: `?status=picking&express=1&shortage=1&overdue=1` (kiểu `GroupFilter`). */
 function readFilter(params: URLSearchParams): GroupFilter {
   const status = params.get('status')
+  const stage = params.get('stage')
+  const knownStatus = isKnownGroupStatus(status) ? status : null
   return {
-    status: STATUS_TABS.some((tab) => tab.status === status) ? status : null,
+    status: knownStatus,
+    stage: !knownStatus && isGroupStageId(stage) ? stage : null,
     express: params.get('express') === '1',
     shortage: params.get('shortage') === '1',
+    overdue: params.get('overdue') === '1',
   }
 }
 
@@ -195,10 +207,19 @@ async function fetchGroups(
   signal: AbortSignal,
   extra: ListOrderGroupsParams = {},
 ): Promise<OrderGroup[]> {
+  // Chặng gồm nhiều trạng thái: hỏi từng trạng thái rồi gộp, mới nhất lên đầu.
+  const stage = filter.status ? null : stageById(filter.stage)
+  if (stage) {
+    const parts = await Promise.all(
+      stage.statuses.map((item) => fetchGroups({ ...filter, stage: null, status: item.status }, signal, extra)),
+    )
+    return parts.flat().sort((a, b) => (toIso(b.createdAt) ?? '').localeCompare(toIso(a.createdAt) ?? ''))
+  }
   const params: ListOrderGroupsParams = {
     ...extra,
     ...(filter.status ? { fulfillment_status: filter.status } : {}),
     ...(filter.express ? { order_priority: 'express' } : {}),
+    ...(filter.overdue ? { is_overdue: true } : {}),
   }
   // Tab "Thiếu, chờ quyết định" vốn đã thuộc nhóm thiếu hàng, không cần lọc thêm.
   if (!filter.shortage || filter.status === AWAITING_REVIEW) return listOrderGroups(params, { signal })
@@ -218,7 +239,7 @@ async function fetchGroups(
 
 export function OrderGroupsPage() {
   const { locale } = usePortal()
-  const { session } = useAuth()
+  const { session, features } = useAuth()
   const vi = locale === 'vi'
   const role = session?.role
   const canRegroupRoles =
@@ -228,7 +249,7 @@ export function OrderGroupsPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const filterKey = searchParams.toString()
   const filter = useMemo(() => readFilter(new URLSearchParams(filterKey)), [filterKey])
-  const filtered = Boolean(filter.status || filter.express || filter.shortage)
+  const filtered = Boolean(filter.status || filter.stage || filter.express || filter.shortage || filter.overdue)
   const shortageCount = useShortageCount(true)
   const pageTitle = vi ? 'Nhóm đơn' : 'Order groups'
 
@@ -249,14 +270,31 @@ export function OrderGroupsPage() {
   const [inlineTimelineOpen, setInlineTimelineOpen] = useState(false)
   const [timelineTick, setTimelineTick] = useState(0)
   const [copiedCode, setCopiedCode] = useState(false)
+  /** Tăng sau mỗi lần tải danh sách để thẻ tóm tắt tải lại số đếm. */
+  const [loadTick, setLoadTick] = useState(0)
+  const [assignOpen, setAssignOpen] = useState(false)
+  const canSeeSummary = role === UserRole.ADMIN || role === UserRole.STORE_OWNER
+  const incidentsPath =
+    role !== undefined && canAccessPath(role, '/app/admin/incidents', features) ? '/app/admin/incidents' : null
 
   const nextSignal = useAbortPrevious()
+
+  /** Màn hẹp xếp chi tiết dưới bảng nên chọn xong phải cuộn xuống, không thì tưởng bấm không ăn. */
+  function selectGroup(id: string): void {
+    setSelectedId(id)
+    if (typeof window.matchMedia !== 'function' || !window.matchMedia('(max-width: 1023px)').matches) return
+    window.requestAnimationFrame(() => {
+      document.getElementById('group-detail')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    })
+  }
 
   function applyFilter(next: GroupFilter): void {
     const params = new URLSearchParams()
     if (next.status) params.set('status', next.status)
+    else if (next.stage) params.set('stage', next.stage)
     if (next.express) params.set('express', '1')
     if (next.shortage) params.set('shortage', '1')
+    if (next.overdue) params.set('overdue', '1')
     setRemoteGroups(null)
     setSearchParams(params, { replace: true })
   }
@@ -277,7 +315,10 @@ export function OrderGroupsPage() {
       setError(formatApiError(err))
       setGroups([])
     } finally {
-      if (!signal.aborted) setLoading(false)
+      if (!signal.aborted) {
+        setLoading(false)
+        setLoadTick((tick) => tick + 1)
+      }
     }
   }, [filter, nextSignal])
 
@@ -421,22 +462,18 @@ export function OrderGroupsPage() {
             }
           />
 
+          <GroupSummaryCards
+            enabled={canSeeSummary}
+            vi={vi}
+            filter={filter}
+            onApply={applyFilter}
+            reloadKey={loadTick}
+            incidentsPath={incidentsPath}
+          />
+
           {/* Thu hẹp danh sách theo hai tầng: trạng thái (tab một dòng), rồi tìm kiếm và bộ lọc ngay bên dưới. */}
           <div className="flex flex-col gap-3">
-            <Tabs
-              value={filter.status ?? ALL_TAB}
-              onValueChange={(value) => applyFilter({ ...filter, status: value === ALL_TAB ? null : value })}
-              className="gap-0"
-            >
-              <TabsList className="gap-x-3 gap-y-1 *:text-xs 2xl:gap-x-4 2xl:*:text-sm" aria-label={vi ? 'Trạng thái nhóm đơn' : 'Group status'}>
-                <TabsTrigger value={ALL_TAB}>{vi ? 'Tất cả' : 'All'}</TabsTrigger>
-                {STATUS_TABS.map((tab) => (
-                  <TabsTrigger key={tab.status} value={tab.status}>
-                    {tab.label[vi ? 0 : 1]}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-            </Tabs>
+            <GroupStageTabs vi={vi} filter={filter} onApply={applyFilter} />
 
             <div className="flex flex-wrap items-center gap-2">
               <div className="w-full sm:w-80">
@@ -454,10 +491,20 @@ export function OrderGroupsPage() {
                   variant={filter.express ? 'primary' : 'secondary'}
                   aria-pressed={filter.express}
                   icon={<Zap />}
-                  onClick={() => applyFilter({ ...filter, express: !filter.express })}
+                  onClick={() => applyFilter({ ...filter, express: !filter.express, overdue: false })}
                 >
                   {vi ? 'Hỏa tốc' : 'Express'}
                 </Button>
+                {filter.overdue ? (
+                  <Button
+                    variant="primary"
+                    aria-pressed
+                    icon={<Clock3 />}
+                    onClick={() => applyFilter({ ...filter, overdue: false })}
+                  >
+                    {vi ? 'Đã quá hạn' : 'Overdue'}
+                  </Button>
+                ) : null}
                 <Button
                   variant={filter.shortage ? 'primary' : 'secondary'}
                   aria-pressed={filter.shortage}
@@ -468,7 +515,7 @@ export function OrderGroupsPage() {
                   {shortageCount ? ` (${String(shortageCount)})` : ''}
                 </Button>
                 {filtered ? (
-                  <Button variant="link" onClick={() => applyFilter({ status: null, express: false, shortage: false })}>
+                  <Button variant="link" onClick={() => applyFilter({ stage: null, status: null, express: false, shortage: false, overdue: false })}>
                     {vi ? 'Bỏ lọc' : 'Clear filters'}
                   </Button>
                 ) : null}
@@ -478,7 +525,7 @@ export function OrderGroupsPage() {
 
           <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_328px] xl:grid-cols-[minmax(0,1fr)_360px]">
             {/* Danh sách */}
-            <Card className="min-w-0 overflow-hidden">
+            <Card id="group-list" className="min-w-0 overflow-hidden scroll-mt-4">
               <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2.5">
                 <h2 className="mr-1 text-sm font-semibold">{vi ? 'Danh sách nhóm' : 'Group list'}</h2>
                 <Badge tone="neutral" className="gap-1.5 tabular-nums">
@@ -562,7 +609,7 @@ export function OrderGroupsPage() {
                     <TableHeader>
                       <TableRow className="hover:bg-transparent">
                         <TableHead>{vi ? 'Nhóm' : 'Group'}</TableHead>
-                        <TableHead>{vi ? 'Kênh' : 'Channel'}</TableHead>
+                        <TableHead>{vi ? 'Người làm' : 'Assigned to'}</TableHead>
                         <TableHead>{vi ? 'Trạng thái' : 'Status'}</TableHead>
                         <TableHead>
                           {filter.shortage
@@ -583,11 +630,11 @@ export function OrderGroupsPage() {
                             key={g.id}
                             selected={selectedId === g.id}
                             tabIndex={0}
-                            onClick={() => setSelectedId(g.id)}
+                            onClick={() => selectGroup(g.id)}
                             onKeyDown={(event) => {
                               if (event.key !== 'Enter' && event.key !== ' ') return
                               event.preventDefault()
-                              setSelectedId(g.id)
+                              selectGroup(g.id)
                             }}
                             className={cn(
                               'cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus',
@@ -596,8 +643,11 @@ export function OrderGroupsPage() {
                           >
                             <TableCell className="whitespace-nowrap">
                               <div className="flex flex-col items-start gap-1">
-                                <span className="font-mono text-xs font-medium text-ink">
-                                  {displayRef(g.groupCode)}
+                                <span className="flex items-baseline gap-1.5">
+                                  <span className="font-mono text-xs font-medium text-ink">
+                                    {displayRef(g.groupCode)}
+                                  </span>
+                                  <span className="text-xs text-ink-subtle">{platformName(g.platform)}</span>
                                 </span>
                                 {g.stockShortage ? (
                                   <Tooltip
@@ -614,8 +664,8 @@ export function OrderGroupsPage() {
                                 ) : null}
                               </div>
                             </TableCell>
-                            <TableCell className="whitespace-nowrap">
-                              <Badge tone="primary">{platformName(g.platform)}</Badge>
+                            <TableCell>
+                              <AssigneeLines group={g} vi={vi} />
                             </TableCell>
                             <TableCell>
                               <div className="flex flex-wrap items-center gap-1">
@@ -720,7 +770,19 @@ export function OrderGroupsPage() {
             </Card>
 
             {/* Chi tiết */}
-            <Card className="flex flex-col overflow-hidden lg:sticky lg:top-6 lg:max-h-[calc(100vh-7.5rem)]">
+            <Card id="group-detail" className="flex scroll-mt-4 flex-col overflow-hidden lg:sticky lg:top-6 lg:max-h-[calc(100vh-7.5rem)]">
+              {detail ? (
+                <div className="border-b border-line px-2 py-1 lg:hidden">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    icon={<ArrowUp aria-hidden />}
+                    onClick={() => document.getElementById('group-list')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                  >
+                    {vi ? 'Về danh sách' : 'Back to list'}
+                  </Button>
+                </div>
+              ) : null}
               <div className="flex items-start justify-between gap-2 border-b border-line px-4 py-3">
                 <div className="min-w-0">
                   {detail ? (
@@ -801,6 +863,8 @@ export function OrderGroupsPage() {
                   />
                 ) : (
                   <div className="space-y-4">
+                    <GroupNextStep status={detail.fulfillmentStatus} groupId={detail.id} vi={vi} />
+
                     {detail.isOverdue ? (
                       <Alert tone="danger" title={vi ? 'Đã quá hạn SLA' : 'SLA breached'}>
                         {toIso(detail.packagingDeadline) ? formatDateTime(toIso(detail.packagingDeadline)!) : null}
@@ -878,6 +942,27 @@ export function OrderGroupsPage() {
                         <dd className="font-medium text-ink">{platformName(detail.platform)}</dd>
                       </div>
                       <div className="flex items-start justify-between gap-2">
+                        <dt className="text-ink-subtle">{vi ? 'Người lấy hàng' : 'Picker'}</dt>
+                        <dd className="flex flex-wrap items-center justify-end gap-2 text-right">
+                          <span className={detail.assignedStaffName ? 'font-medium text-ink' : 'text-ink-subtle italic'}>
+                            {detail.assignedStaffName ?? (vi ? 'Chưa giao' : 'Unassigned')}
+                          </span>
+                          {role === UserRole.ADMIN && PICKER_REASSIGNABLE.includes(detail.fulfillmentStatus) ? (
+                            <Button variant="secondary" size="sm" onClick={() => setAssignOpen(true)}>
+                              {detail.assignedStaffName
+                                ? vi ? 'Đổi người' : 'Change'
+                                : vi ? 'Giao người' : 'Assign'}
+                            </Button>
+                          ) : null}
+                        </dd>
+                      </div>
+                      <div className="flex items-start justify-between gap-2">
+                        <dt className="text-ink-subtle">{vi ? 'Người đóng gói' : 'Packer'}</dt>
+                        <dd className={detail.assignedPackerName ? 'font-medium text-ink' : 'text-ink-subtle italic'}>
+                          {detail.assignedPackerName ?? (vi ? 'Chưa giao' : 'Unassigned')}
+                        </dd>
+                      </div>
+                      <div className="flex items-start justify-between gap-2">
                         <dt className="text-ink-subtle">{vi ? 'Ưu tiên' : 'Priority'}</dt>
                         <dd>
                           {detail.orderPriority === 'express' ? (
@@ -943,6 +1028,17 @@ export function OrderGroupsPage() {
                         </Alert>
                       ) : null}
                     </dl>
+
+                    <AssignPickerDialog
+                      group={detail}
+                      vi={vi}
+                      open={assignOpen}
+                      onClose={() => setAssignOpen(false)}
+                      onAssigned={async () => {
+                        await load()
+                        setDetail(await getOrderGroupById(detail.id))
+                      }}
+                    />
 
                     <GroupOpsPanel
                       detail={detail}

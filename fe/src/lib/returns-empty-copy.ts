@@ -1,5 +1,6 @@
 export type ReturnsStatusFilter =
   | 'requested'
+  | 'carrier_returning'
   | 'awaiting_receipt'
   | 'received'
   | 'closed'
@@ -14,6 +15,10 @@ const FILTER_TITLE: Record<
   { vi: string; en: string }
 > = {
   requested: { vi: 'Không có phiếu chờ duyệt', en: 'No slips pending approval' },
+  carrier_returning: {
+    vi: 'Không có vận đơn nào đang hoàn về',
+    en: 'No shipments are being returned',
+  },
   awaiting_receipt: {
     vi: 'Không có phiếu chờ hàng về kho',
     en: 'No slips awaiting receipt',
@@ -40,6 +45,15 @@ export function returnsEmptyCopy(input: {
         ? 'Thử mã RMA hoặc SKU khác, hoặc xóa tìm kiếm để xem lại danh sách.'
         : 'Try another RMA or SKU, or clear the search to see the list again.',
       action: 'clear-search',
+    }
+  }
+  if (input.statusFilter === 'carrier_returning') {
+    return {
+      title: input.vi ? 'Không có vận đơn nào đang hoàn về' : 'No shipments are being returned',
+      description: input.vi
+        ? 'Khi hãng báo hoàn hàng, vận đơn hiện ở đây cho tới lúc kho nhận hàng.'
+        : 'When the carrier reports a return, the shipment shows here until the warehouse receives it.',
+      action: null,
     }
   }
   if (input.statusFilter !== 'all') {

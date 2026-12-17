@@ -49,6 +49,8 @@ export type ShortAllowance = {
 export type GroupOrderLine = {
   sku: string
   name: string
+  /** Phân loại hàng (màu, size…). null = sản phẩm không có phân loại. */
+  variation: string | null
   quantity: number
   status: string
 }
@@ -106,6 +108,8 @@ export type OrderGroup = {
   canceledOrderCount: number
   fulfillmentStatus: GroupFulfillmentStatus | string
   assignedStaffId: string | null
+  /** Người lấy hàng (BE AOFP-605). null = chưa giao. */
+  assignedStaffName: string | null
   orderPriority: OrderPriority | string
   packagingDeadline: string | null
   /** Hỏa tốc AURELLE chỉ giao qua Ahamove (tên cũ `requiresSelfDelivery`). Đơn hỏa tốc đánh dấu tay thì false. */

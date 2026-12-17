@@ -13,7 +13,6 @@ import type {
   PickItemResult,
   ReportDamagedInput,
   ReportMissingInput,
-  SetPriorityInput,
   ShortAllowance,
   ShortItem,
   StockAvailability,
@@ -143,6 +142,8 @@ export function mapOrderGroup(raw: unknown): OrderGroup | null {
     fulfillmentStatus: pickString(row.fulfillmentStatus, row.fulfillment_status),
     assignedStaffId:
       pickString(row.assignedStaffId, row.assigned_staff_id) || null,
+    assignedStaffName:
+      pickString(row.assignedStaffName, row.assigned_staff_name) || null,
     orderPriority: pickString(row.orderPriority, row.order_priority) || 'normal',
     packagingDeadline:
       toIso(row.packagingDeadline) ?? toIso(row.packaging_deadline),
@@ -262,6 +263,7 @@ function mapGroupOrderLines(raw: unknown): GroupOrderLine[] {
       {
         sku,
         name: pickString(row.name),
+        variation: pickString(row.variation) || null,
         quantity: pickNumber(row.quantity),
         status: pickString(row.status),
       },
@@ -658,27 +660,6 @@ export async function returnOrderGroup(
   return postFulfillmentTransition(id, 'return', input)
 }
 
-export async function setOrderGroupPriority(
-  id: string,
-  input: SetPriorityInput,
-): Promise<OrderGroup> {
-  return requireOrderGroup(
-    await apiRequest<unknown>(
-      `/order-groups/${encodeURIComponent(id)}/priority`,
-      {
-        method: 'PATCH',
-        body: {
-          order_priority: input.order_priority,
-          ...(input.deadline_hours !== undefined
-            ? { deadline_hours: input.deadline_hours }
-            : {}),
-        },
-        auth: true,
-      },
-    ),
-  )
-}
-
 export async function decidePartialOrderGroup(
   id: string,
   input: DecidePartialInput,
@@ -774,40 +755,6 @@ export async function searchOrderGroupStaff(
     .filter((row): row is StaffSearchItem => row !== null)
 }
 
-export async function listLinkedOrderGroups(id: string): Promise<OrderGroup[]> {
-  const res = await apiRequest<unknown>(
-    `/order-groups/${encodeURIComponent(id)}/linked`,
-    { auth: true },
-  )
-  const row = asRecord(res)
-  const raw = row?.linkedGroups ?? row?.linked_groups
-  if (!Array.isArray(raw)) return []
-  return raw
-    .map(mapOrderGroup)
-    .filter((group): group is OrderGroup => group !== null)
-}
-
-export async function linkOrderGroups(
-  id: string,
-  targetGroupId: string,
-  note?: string,
-): Promise<OrderGroup[]> {
-  const res = await apiRequest<unknown>(`/order-groups/${encodeURIComponent(id)}/link`, {
-    method: 'POST',
-    auth: true,
-    body: {
-      target_group_id: targetGroupId,
-      ...(note?.trim() ? { note: note.trim() } : {}),
-    },
-  })
-  const row = asRecord(res)
-  const raw = row?.linkedGroups ?? row?.linked_groups
-  if (!Array.isArray(raw)) return []
-  return raw
-    .map(mapOrderGroup)
-    .filter((group): group is OrderGroup => group !== null)
-}
-
 export async function splitOrderFromGroup(
   groupId: string,
   orderId: string,
@@ -824,23 +771,6 @@ export async function splitOrderFromGroup(
   }
 }
 
-export async function mergeOrderGroups(
-  targetGroupId: string,
-  input: { source_group_id: string; expected_version: number; note: string },
-): Promise<OrderGroup> {
-  return requireOrderGroup(
-    await apiRequest<unknown>(`/order-groups/${encodeURIComponent(targetGroupId)}/merge`, {
-      method: 'POST',
-      auth: true,
-      body: {
-        source_group_id: input.source_group_id,
-        expected_version: input.expected_version,
-        note: input.note.trim(),
-      },
-    }),
-  )
-}
-
 export async function sellerCancelOrder(orderId: string, reason: string): Promise<void> {
   await apiRequest(`/order-groups/orders/${encodeURIComponent(orderId)}/seller-cancel`, {
     method: 'POST',
@@ -855,13 +785,6 @@ export async function sellerCancelGroup(groupId: string, orderIds: string[], rea
     method: 'POST',
     auth: true,
     body: { reason: reason.trim(), order_ids: orderIds },
-  })
-}
-
-export async function unlinkOrderGroup(id: string): Promise<void> {
-  await apiRequest(`/order-groups/${encodeURIComponent(id)}/link`, {
-    method: 'DELETE',
-    auth: true,
   })
 }
 
@@ -907,19 +830,6 @@ export async function recheckStockReservation(id: string): Promise<{
   return {
     stockShortage:
       row?.stockShortage === true || row?.stock_shortage === true,
-  }
-}
-
-export async function releaseStockReservation(
-  id: string,
-): Promise<{ releasedUnits: number }> {
-  const res = await apiRequest<unknown>(
-    `/order-groups/${encodeURIComponent(id)}/stock-reservation/release`,
-    { method: 'POST', auth: true },
-  )
-  const row = asRecord(res)
-  return {
-    releasedUnits: pickNumber(row?.releasedUnits, row?.released_units),
   }
 }
 

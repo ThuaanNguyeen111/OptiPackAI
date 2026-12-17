@@ -45,7 +45,8 @@ function TabsTrigger({
   countTone = 'default',
   ...props
 }: React.ComponentProps<typeof TabsPrimitive.Trigger> & {
-  count?: number
+  /** Số hiện trong chip; chuỗi khi cần ghi chú như "200+". */
+  count?: number | string
   /** Màu chip số đếm: `warning` / `danger` cho tab đang có việc cần xử lý. */
   countTone?: keyof typeof COUNT_TONES
 }) {

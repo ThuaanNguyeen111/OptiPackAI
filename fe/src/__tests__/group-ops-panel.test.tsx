@@ -1,7 +1,16 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render as rtlRender, screen } from '@testing-library/react'
+import type { ReactElement } from 'react'
+import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { GroupOpsPanel } from '../pages/order-groups/GroupOpsPanel'
+import { UserRole } from '../types/auth'
 import type { OrderGroup } from '../types/order-groups'
+
+vi.mock('../context/use-auth', () => ({
+  useAuth: () => ({ session: { role: UserRole.ADMIN }, features: [] }),
+}))
+
+const render = (ui: ReactElement) => rtlRender(<MemoryRouter>{ui}</MemoryRouter>)
 
 vi.mock('../api/order-groups.api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/order-groups.api')>()),

@@ -14,6 +14,7 @@ import {
   Zap,
   Pencil,
   XCircle,
+  X,
 } from 'lucide-react'
 import { MarketplaceLabelButtons } from '../components/marketplace/MarketplaceFulfillmentBlock'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
@@ -21,7 +22,8 @@ import { PageHeader } from '../components/ui/PageHeader'
 import { useAuth } from '../context/use-auth'
 import { usePortal } from '../context/use-portal'
 import { UserRole } from '../types/auth'
-import { listOrderGroups } from '../api/order-groups.api'
+import { getOrderGroupById, listOrderGroups } from '../api/order-groups.api'
+import { platformName } from '../lib/platforms'
 import { listReturns } from '../api/returns.api'
 import { RETURN_STATUS_LABELS } from '../types/returns'
 import { getPackingPlan } from '../api/packing-plan.api'
@@ -290,6 +292,18 @@ function boxWeightKg(plan: PackingPlan | null): number {
   return planWeightKg(plan)
 }
 
+/** Vận đơn khớp ô tìm: mã vận đơn, mã theo dõi, mã nhóm, mã hãng của từng kiện. `q` đã viết thường. */
+function shipmentMatchesQuery(shipment: Shipment, q: string): boolean {
+  const has = (value: string | null | undefined) => Boolean(value?.toLowerCase().includes(q))
+  return (
+    has(shipment.shipmentCode) ||
+    has(shipment.trackingCode) ||
+    has(shipment.orderGroupCode) ||
+    has(shipment.orderGroupId) ||
+    (shipment.carrierParcels ?? []).some((parcel) => has(parcel.carrierOrderCode))
+  )
+}
+
 /** Điểm đến: địa chỉ đã sửa gửi hãng, nếu không có thì địa chỉ người nhận trên đơn. */
 function rowDestination(row: QueueRow, vi: boolean): string {
   if (row.kind === 'packed') return vi ? 'Chưa tạo vận đơn' : 'No shipment yet'
@@ -299,6 +313,39 @@ function rowDestination(row: QueueRow, vi: boolean): string {
   if (recipientAddress) return recipientAddress
   if (carrierName || carrierCode) return carrierName ?? carrierCode ?? '—'
   return '—'
+}
+
+/** Các nền tảng có đơn còn hiệu lực trong nhóm (nhóm gộp có thể có 2 sàn). Chưa có danh sách đơn thì lấy sàn của nhóm. */
+function platformsOfGroup(group: OrderGroup | null): string[] {
+  if (!group) return []
+  const live = group.orders.filter((order) => order.status !== 'canceled')
+  const codes = [...new Set((live.length > 0 ? live : group.orders).map((order) => order.platform))]
+  return codes.length > 0 ? codes : group.platform ? [group.platform] : []
+}
+
+type RecipientLine = { name: string; platforms: string[] }
+
+/**
+ * Người nhận của vận đơn, mỗi người một dòng (theo kiện), kèm sàn của đơn khi nhóm gộp từ nhiều sàn.
+ * Địa chỉ giao chỉ có một cho cả vận đơn.
+ */
+function shipmentRecipients(
+  shipment: Shipment,
+  group: OrderGroup | null,
+  withPlatform: boolean,
+): { lines: RecipientLine[]; phone: string | null } {
+  // Cùng một người đặt ở 2 sàn thì chỉ một dòng, ghi cả hai sàn.
+  const byName = new Map<string, RecipientLine>()
+  for (const parcel of shipment.carrierParcels ?? []) {
+    const order = group?.orders.find((row) => row.id === parcel.orderId)
+    const name = (parcel.recipientName || order?.recipientName)?.trim()
+    if (!name) continue
+    const line = byName.get(name) ?? { name, platforms: [] }
+    if (withPlatform && order?.platform && !line.platforms.includes(order.platform)) line.platforms.push(order.platform)
+    byName.set(name, line)
+  }
+  const lines = [...byName.values()]
+  return { lines, phone: shipment.toLocation?.phone?.trim() || null }
 }
 
 /**
@@ -556,12 +603,7 @@ export function ShippingPage() {
       if (row.kind === 'packed') {
         return row.group.id.toLowerCase().includes(q) || row.group.groupCode?.toLowerCase().includes(q)
       }
-      return (
-        row.shipment.shipmentCode.toLowerCase().includes(q) ||
-        row.shipment.trackingCode?.toLowerCase().includes(q) ||
-        row.shipment.orderGroupCode?.toLowerCase().includes(q) ||
-        row.shipment.orderGroupId.toLowerCase().includes(q)
-      )
+      return shipmentMatchesQuery(row.shipment, q)
     })
   }, [rows, filterQuery])
 
@@ -589,7 +631,39 @@ export function ShippingPage() {
         ? (packedGroups.find((group) => group.id === selected.shipment.orderGroupId) ??
           null)
         : null
-  const namesDiffer = Boolean(selectedGroup?.recipientNamesDiffer)
+  // Vận đơn không mang tên sàn; nhóm đã giao vận không nằm trong danh sách nhóm đã đóng gói nên tra riêng theo mã nhóm.
+  const platformGroupId = selected?.kind === 'shipment' ? selected.shipment.orderGroupId : null
+  const [fetchedGroups, setFetchedGroups] = useState<Record<string, OrderGroup>>({})
+  useEffect(() => {
+    if (!platformGroupId || fetchedGroups[platformGroupId]) return
+    let cancelled = false
+    void getOrderGroupById(platformGroupId)
+      .then((group) => {
+        if (!cancelled) setFetchedGroups((prev) => ({ ...prev, [platformGroupId]: group }))
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [platformGroupId, fetchedGroups])
+  // Nhóm để HIỂN THỊ (nền tảng, người nhận theo kiện): có thể đã giao vận nên không nằm trong danh sách nhóm đã đóng gói.
+  const detailGroup = selectedGroup ?? (platformGroupId ? (fetchedGroups[platformGroupId] ?? null) : null)
+  const groupPlatforms = platformsOfGroup(detailGroup)
+  // Sàn của các kiện trong vận đơn này; nhóm gộp có thể còn đơn của sàn khác đi vận đơn riêng.
+  const shipmentPlatforms =
+    selected?.kind === 'shipment'
+      ? [
+          ...new Set(
+            (selected.shipment.carrierParcels ?? [])
+              .map((parcel) => detailGroup?.orders.find((order) => order.id === parcel.orderId)?.platform)
+              .filter((code): code is string => Boolean(code)),
+          ),
+        ]
+      : []
+  const shownPlatforms = shipmentPlatforms.length > 0 ? shipmentPlatforms : groupPlatforms
+  const otherPlatforms = groupPlatforms.filter((code) => !shownPlatforms.includes(code))
+  const mixedPlatforms = shownPlatforms.length > 1
+  const namesDiffer = Boolean(detailGroup?.recipientNamesDiffer)
   const expressCarrier =
     selected?.kind === 'packed' && selected.group.requiresExpressCarrier === true
   // Tiki dropship: shipper Tiki tự tới lấy — không chọn hãng, không báo giá, không hẹn lấy (BE trả 409 SHP_MARKETPLACE_PICKUP).
@@ -765,7 +839,10 @@ export function ShippingPage() {
   const handleScanSubmit = (e?: React.FormEvent) => {
     if (e) e.preventDefault()
     const query = scanInput.trim()
-    if (!query) return
+    if (!query) {
+      setFilterQuery('')
+      return
+    }
     setFilterQuery(query)
     const upper = query.toUpperCase()
     const packedHit = packedGroups.find((group) => group.id.toUpperCase().includes(upper) || group.groupCode?.toUpperCase() === upper)
@@ -773,29 +850,23 @@ export function ShippingPage() {
       setTab('packed')
       setSelectedKey(`packed:${packedHit.id}`)
       showToast(vi ? `Đã tìm nhóm ${displayRef(packedHit.groupCode)}` : `Found group ${displayRef(packedHit.groupCode)}`)
-      setScanInput('')
       return
     }
-    const shipmentHit = shipments.find(
-      (shipment) =>
-        shipment.shipmentCode.toUpperCase() === upper ||
-        shipment.shipmentCode.toUpperCase().includes(upper) ||
-        shipment.trackingCode?.toUpperCase().includes(upper) ||
-        shipment.orderGroupCode?.toUpperCase() === upper ||
-        shipment.orderGroupId.toUpperCase().includes(upper),
-    )
+    const shipmentHit = shipments.find((shipment) => shipmentMatchesQuery(shipment, query.toLowerCase()))
     if (shipmentHit) {
       setTab(tabOfShipmentStatus(shipmentHit.status))
       setSelectedKey(`shp:${shipmentHit.id}`)
-      showToast(
-        vi
-          ? `Đã tìm vận đơn ${shipmentHit.shipmentCode}`
-          : `Found shipment ${shipmentHit.shipmentCode}`,
-      )
+      const shown = displayRef(shipmentHit.trackingCode || shipmentHit.shipmentCode)
+      showToast(vi ? `Đã tìm vận đơn ${shown}` : `Found shipment ${shown}`)
     } else {
       showToast(vi ? 'Không thấy mã này trong hàng đợi đã tải.' : 'Code not in the loaded queue.')
     }
+  }
+
+  const clearSearch = () => {
     setScanInput('')
+    setFilterQuery('')
+    scanInputRef.current?.focus()
   }
 
   /** AOFP-518 — Điều phối in nhãn vận đơn (mỗi kiện một nhãn) ngay sau khi tạo vận đơn. */
@@ -1004,7 +1075,11 @@ export function ShippingPage() {
   const selectedReturns = selected
     ? returnsByGroup[rowGroupId(selected)] ?? []
     : []
-  const slaBadge = deliverySlaBadge(selectedDueAt, selectedDueOverdue, vi)
+  // Đã giao / đang hoàn về / về kho / huỷ: không còn đếm hạn giao, kẻo nhãn "Quá hạn giao" đỏ treo mãi.
+  const dueStillCounts =
+    selected?.kind === 'shipment' &&
+    !['delivered', 'returning_to_warehouse', 'returned_to_warehouse', 'cancelled'].includes(selected.shipment.status)
+  const slaBadge = dueStillCounts ? deliverySlaBadge(selectedDueAt, selectedDueOverdue, vi) : null
 
   const panelCode =
     selected?.kind === 'shipment'
@@ -1372,7 +1447,16 @@ export function ShippingPage() {
                 ref={scanInputRef}
                 type="text"
                 value={scanInput}
-                onChange={(e) => setScanInput(e.target.value)}
+                onChange={(e) => {
+                  setScanInput(e.target.value)
+                  setFilterQuery(e.target.value)
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape' && scanInput) {
+                    e.preventDefault()
+                    clearSearch()
+                  }
+                }}
                 placeholder={
                   vi
                     ? 'Quét hoặc nhập SHP-… / mã nhóm kiện …'
@@ -1384,6 +1468,17 @@ export function ShippingPage() {
                 autoComplete="off"
                 spellCheck={false}
               />
+              {scanInput ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  iconOnly
+                  aria-label={vi ? 'Xóa tìm kiếm' : 'Clear search'}
+                  icon={<X aria-hidden />}
+                  onClick={clearSearch}
+                />
+              ) : null}
             </div>
           </form>
         </div>
@@ -1706,7 +1801,21 @@ export function ShippingPage() {
                       ) : visibleRows.length === 0 ? (
                         <TableRow>
                           <TableCell colSpan={batching ? 6 : 5} className="py-8 text-center text-ink-muted">
-                            {tab === 'packed'
+                            {filterQuery.trim() ? (
+                              <>
+                                <p>
+                                  {vi
+                                    ? `Không có kết quả cho «${filterQuery.trim()}» ở tab này.`
+                                    : `No results for “${filterQuery.trim()}” in this tab.`}
+                                </p>
+                                <p className="mt-1 text-xs">
+                                  {vi ? 'Nhấn Enter để tìm ở mọi tab.' : 'Press Enter to search every tab.'}
+                                </p>
+                                <Button type="button" variant="secondary" size="sm" className="mt-3" onClick={clearSearch}>
+                                  {vi ? 'Xóa tìm kiếm' : 'Clear search'}
+                                </Button>
+                              </>
+                            ) : tab === 'packed'
                               ? vi
                                 ? 'Chưa có nhóm đã đóng gói. Đóng gói niêm phong đủ kiện và dán tem mã nhóm thì nhóm hiện ở đây.'
                                 : 'No packed groups yet. They appear here once packing seals every parcel.'
@@ -1916,6 +2025,21 @@ export function ShippingPage() {
                         : 'Check the group label on the parcels, pick a carrier and create the shipment: the label opens for printing.'}
                     </p>
                   ) : null}
+                  {shownPlatforms.length > 0 ? (
+                    <p className="mt-1 text-sm text-ink-muted">
+                      {vi ? 'Nền tảng' : 'Platform'}{' '}
+                      <span className="font-medium text-ink">{shownPlatforms.map(platformName).join(' + ')}</span>
+                      {mixedPlatforms ? (
+                        <span className="block text-xs">{vi ? 'Đơn gộp từ nhiều sàn' : 'Merged across platforms'}</span>
+                      ) : otherPlatforms.length > 0 ? (
+                        <span className="block text-xs">
+                          {vi
+                            ? `Nhóm gộp thêm đơn ${otherPlatforms.map(platformName).join(', ')} (vận đơn riêng)`
+                            : `Group also has ${otherPlatforms.map(platformName).join(', ')} orders (separate shipment)`}
+                        </span>
+                      ) : null}
+                    </p>
+                  ) : null}
                   {selectedDueAt ? (
                     <p className="mt-1 text-sm text-ink-muted">
                       {vi ? 'Hạn giao' : 'Deadline'}{' '}
@@ -1938,6 +2062,42 @@ export function ShippingPage() {
               <div className="mt-4 flex min-h-0 flex-1 flex-col gap-4">
                 {/* AOFP-358: nặng thật · kích thước thùng · tính phí ship theo.
                     Không hiện số "cân quy đổi" vì dễ hiểu nhầm là sức chứa của thùng. */}
+                {selected?.kind === 'shipment' ? (
+                  <div className="border-t border-line pt-4">
+                    <p className="text-sm font-semibold text-ink">{vi ? 'Giao tới' : 'Deliver to'}</p>
+                    {(() => {
+                      const recipient = shipmentRecipients(selected.shipment, detailGroup, mixedPlatforms)
+                      const several = recipient.lines.length > 1
+                      return (
+                        <>
+                          {recipient.lines.map((line) => (
+                            <p key={line.name} className="mt-1 text-sm font-medium text-ink">
+                              {line.name}
+                              {line.platforms.length > 0 ? (
+                                <span className="block text-xs font-normal text-ink-muted">
+                                  {vi ? 'Đặt trên ' : 'Ordered on '}
+                                  {line.platforms.map(platformName).join(', ')}
+                                </span>
+                              ) : null}
+                            </p>
+                          ))}
+                          {recipient.phone ? (
+                            <p className={recipient.lines.length > 0 ? 'text-sm text-ink' : 'mt-1 text-sm font-medium text-ink'}>
+                              {recipient.phone}
+                            </p>
+                          ) : null}
+                          <p className="mt-0.5 text-sm text-ink-muted">{rowDestination(selected, vi)}</p>
+                          {several || mixedPlatforms ? (
+                            <p className="mt-1 text-xs text-ink-muted">
+                              {vi ? 'Một địa chỉ cho mọi kiện của vận đơn này.' : 'One address for every parcel of this shipment.'}
+                            </p>
+                          ) : null}
+                        </>
+                      )
+                    })()}
+                  </div>
+                ) : null}
+
                 <div className="border-t border-line pt-4">
                   <p className="text-3xl font-bold leading-none tracking-tight tabular-nums text-ink">
                     {formatKgNumber(sessionWeights.billableKg)}
@@ -2114,15 +2274,15 @@ export function ShippingPage() {
                       {namesDiffer ? (
                         <p className="rounded-lg border border-primary/40 bg-primary-soft px-2 py-1.5 text-xs font-medium text-primary">
                           {vi
-                            ? `Nhóm gộp nhiều người nhận — địa chỉ sửa áp dụng mọi kiện. Vận đơn có kiện của ${String(selectedGroup?.recipientNames.length ?? 0)} người nhận — mỗi kiện một mã hãng riêng.`
-                            : `Merged group has multiple recipients — this address override applies to every parcel. This shipment has parcels for ${String(selectedGroup?.recipientNames.length ?? 0)} recipients — each parcel has its own carrier code.`}
+                            ? `Nhóm gộp nhiều người nhận — địa chỉ sửa áp dụng mọi kiện. Vận đơn có kiện của ${String(detailGroup?.recipientNames.length ?? 0)} người nhận — mỗi kiện một mã hãng riêng.`
+                            : `Merged group has multiple recipients — this address override applies to every parcel. This shipment has parcels for ${String(detailGroup?.recipientNames.length ?? 0)} recipients — each parcel has its own carrier code.`}
                         </p>
                       ) : null}
                       {(selected.shipment.carrierParcels ?? []).map((parcel) => {
                         const planParcel = packRec?.parcels.find(
                           (row) => row.parcelNo === parcel.parcelNo,
                         )
-                        const groupOrder = selectedGroup?.orders.find(
+                        const groupOrder = detailGroup?.orders.find(
                           (order) => order.id === (parcel.orderId || planParcel?.orderId),
                         )
                         const recipientName =
@@ -2134,6 +2294,7 @@ export function ShippingPage() {
                         const line = [
                           vi ? `Kiện ${String(parcel.parcelNo)}` : `Parcel ${String(parcel.parcelNo)}`,
                           recipientName,
+                          mixedPlatforms && groupOrder ? platformName(groupOrder.platform) : null,
                           vi ? `mã hãng ${carrierCode}` : `carrier ${carrierCode}`,
                         ]
                           .filter((part): part is string => Boolean(part))
@@ -2227,6 +2388,14 @@ export function ShippingPage() {
                             </Button>
                           </div>
                         </div>
+                      ) : null}
+                      {/* Đã hoàn về: hãng không đổi được trạng thái nữa, chỉ còn bước kho nhận hàng. Không để khung mô phỏng biến mất mà không giải thích. */}
+                      {selected.shipment.status === 'returning_to_warehouse' ? (
+                        <Alert tone="info" title={vi ? 'Hãng đã báo hoàn hàng' : 'The carrier is returning the parcels'}>
+                          {vi
+                            ? 'Mô phỏng thêm không đổi gì nữa. Bước tiếp theo: khi kiện về tới kho, bấm «Nhận hàng hoàn» để tạo phiếu hoàn rồi kiểm hàng ở Kho → Hoàn hàng.'
+                            : 'Further simulation changes nothing. Next: when the parcels reach the warehouse, press “Receive return” to create the return slip, then inspect it under Warehouse → Returns.'}
+                        </Alert>
                       ) : null}
                       <ConfirmDialog
                         open={confirmCarrierCancel}

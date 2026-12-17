@@ -1,4 +1,5 @@
 import { apiRequest } from '../lib/api'
+import { listShipments } from './shipments.api'
 import type {
   ExchangeItem,
   InspectReturnLineInput,
@@ -173,9 +174,21 @@ export async function listReturns(params: {
   }
 }
 
-/** Số phiếu trả đang chờ duyệt (số đếm menu Trả hàng). */
+/** Số phiếu trả đang chờ duyệt. */
 export async function getPendingReturnCount(): Promise<number> {
   return (await listReturns({ status: 'requested', limit: 1 })).total
+}
+
+/**
+ * Số việc hoàn hàng cần theo dõi (số đếm menu Trả hàng): phiếu khách xin trả đang chờ duyệt
+ * cộng vận đơn hãng đang hoàn về kho.
+ */
+export async function getReturnWorkCount(): Promise<number> {
+  const [pending, carrier] = await Promise.all([
+    getPendingReturnCount(),
+    listShipments({ status: 'returning_to_warehouse', limit: 1 }).then((res) => res.total),
+  ])
+  return pending + carrier
 }
 
 export async function getReturn(id: string): Promise<ReturnRequest> {
