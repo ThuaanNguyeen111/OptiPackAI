@@ -524,13 +524,6 @@ html.dark .landing-nav-pill a:hover {
   background: var(--ui-surface);
 }
 
-@media (min-width: 1024px) {
-  .pack-bench {
-    grid-template-columns: 18rem minmax(0, 1fr) 19rem;
-    height: min(38rem, calc(100svh - 13rem));
-  }
-}
-
 .pack-bench-col {
   display: flex;
   min-width: 0;
@@ -1040,9 +1033,9 @@ html.dark .owner-panel {
 
 .carton-edge-right::after {
   inset: 0 0 0 auto;
-  width: 8px;
-  border-inline: 1.5px solid var(--carton-edge);
-  background: repeating-linear-gradient(155deg, var(--carton-edge) 0 2px, var(--carton-edge-light) 2px 8px);
+  /* Chỉ còn một vạch mép bìa mảnh; sọc gạch chéo cũ làm rối cạnh thanh bên. */
+  width: 3px;
+  background: var(--carton-edge);
 }
 
 /* Thẻ viết tay trong các trang cũng nhận viền mực; thẻ lồng bên trong giữ viền nhạt. */

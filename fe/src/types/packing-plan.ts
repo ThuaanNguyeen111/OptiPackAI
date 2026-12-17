@@ -63,6 +63,23 @@ export type PackingItemProfile = {
   model?: PackingItemModel | null
 }
 
+/** AOFP-575 — số đếm của bước tìm cách xếp và bước phép đo (be: SolverSearch). */
+export type SolverSearch = {
+  evaluations: number
+  generations: number
+  /** Cỡ quần thể BRKGA; null khi vét cạn. */
+  populationSize: number | null
+  /** Lần thử (đếm từ 1) sinh ra phương án tốt nhất; null khi vét cạn. */
+  bestAt: number | null
+  improvements: number
+  byParcels: { parcels: number; count: number }[]
+  incomplete: number
+  rejectedByMeasure: number
+  openAfterMeasure: number
+}
+
+export type CpSatCheck = { boxes: string[]; status: 'feasible' | 'infeasible' | 'unknown'; wallMs: number }
+
 export type PackingPlanParcel = {
   parcelNo: number
   box: {
@@ -125,6 +142,37 @@ export type PackingPlanParcel = {
   } | null
 }
 
+/** optimal_global: loại mọi phương án tốt hơn bằng điều kiện cần; optimal_in_model: CP-SAT chứng minh; heuristic: chưa chứng minh. */
+export type ProofLabel = 'optimal_global' | 'optimal_in_model' | 'heuristic'
+export type SolvePreference = 'fewest_parcels' | 'cheapest' | 'lowest_total_vnd' | 'fullest'
+
+/** AOFP-575 — `GET …/packing-plan/verification` (Admin): kiểm lại kế hoạch đã lưu. */
+export type PlanVerification = {
+  prefer: SolvePreference
+  parcels: {
+    parcelNo: number
+    boxCode: string
+    itemCount: number
+    /** null = đã kiểm hình học; có chuỗi = lý do không kiểm được. */
+    uncheckedReason: string | null
+    /** null = không kiểm; [] = hợp lệ. */
+    violations: { code: string; itemKey: string | null; message: string }[] | null
+    formula: {
+      outerMm: PackingMm
+      divisor: number
+      volumetricG: number
+      storedVolumetricG: number
+      weightG: number
+      weightSource: 'actual' | 'estimated'
+      stepG: number
+      billableG: number
+      matches: boolean
+      /** false = kế hoạch cũ chưa lưu hệ số chia lúc tính; divisor là luật hiện tại. */
+      ruleSnapshot: boolean
+    }
+  }[]
+}
+
 export type PackingPlan = {
   id: string
   orderGroupId: string
@@ -137,9 +185,26 @@ export type PackingPlan = {
   /** Các thay đổi danh mục, hiện nguyên văn. */
   catalogChanges?: string[]
   failureReason: string | null
+  /** Nhãn chứng minh YẾU NHẤT trong các đơn (cả nhóm chỉ tối ưu khi mọi đơn tối ưu). */
+  proof?: ProofLabel | null
+  /** Còn đơn đang chờ CP-SAT chứng minh (chạy nền). */
+  cpSatPending?: boolean
+  solver?: { options: { prefer: SolvePreference } }
   orders: {
     /** Câu giải thích vì sao chọn phương án (BE viết sẵn). */
     explanation?: string[]
+    proof?: ProofLabel
+    /** Cận dưới số kiện: không phương án nào dùng ít kiện hơn được. */
+    lowerBoundParcels?: number
+    /** Cách bộ giải tìm: 'exhaustive' (vét cạn) | 'brkga' | 'manual' (xếp tay). */
+    strategy?: string
+    /** Trạng thái bước CP-SAT: pending | done | skipped | unavailable. */
+    cpSat?: string
+    /** AOFP-575 — vết bộ giải (tìm + phép đo). null: kế hoạch cũ hoặc đã chỉnh tay. */
+    search?: SolverSearch | null
+    /** AOFP-575 — CP-SAT kiểm từng tổ hợp còn mở, theo thứ tự (tối đa 50 dòng; tổng ở cpSatChecked). */
+    cpSatChecks?: CpSatCheck[]
+    cpSatChecked?: number
     overParcelLimit: boolean
     orderId?: string
     platformOrderId?: string | null
@@ -226,7 +291,7 @@ export type BoxComparisonRow = {
 }
 
 export type BoxComparison = {
-  prefer: 'fewest_parcels' | 'cheapest' | 'lowest_total_vnd' | 'fullest'
+  prefer: SolvePreference
   weights: { billable: number; packaging: number; fill: number; handling: number }
   rows: BoxComparisonRow[]
   /** false = có thùng điểm cao hơn mà xếp sau. */

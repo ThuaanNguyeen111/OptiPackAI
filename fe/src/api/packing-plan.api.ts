@@ -4,6 +4,7 @@ import type {
   PackingBoxSources,
   PackingFeedbackReport,
   PackingGuideTrace,
+  PlanVerification,
   PackingPlan,
   PackingPlanSummary,
   PackingReport,
@@ -366,6 +367,11 @@ export async function rateParcelGuide(
     },
   )
   return { plan: res.plan, savedAsExample: res.savedAsExample === true }
+}
+
+/** AOFP-575 — Admin: kiểm lại kế hoạch đã lưu (tọa độ qua validator, cân quy đổi tính lại). */
+export function getPlanVerification(groupId: string): Promise<PlanVerification> {
+  return apiRequest<PlanVerification>(groupPath(groupId, '/verification'), { auth: true })
 }
 
 /** Dữ liệu đã gửi cho AI khi viết hướng dẫn. null khi quá 30 ngày hoặc chưa có. */

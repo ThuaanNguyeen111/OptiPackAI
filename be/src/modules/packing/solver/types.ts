@@ -131,6 +131,38 @@ export interface Objective {
   cog: number;
 }
 
+/**
+ * Vết của bộ giải cho 1 đơn — để người xem thấy bộ giải đã làm gì (AOFP-575).
+ * Chỉ số đếm, không lưu từng cách xếp: kích thước cố định, không phình theo đơn.
+ */
+export interface SolverSearch {
+  strategy: SolveStrategy;
+  /** Số cách xếp đã giải mã ở bước tìm chính (không tính bước gộp / chia đều kiện). */
+  evaluations: number;
+  generations: number;
+  /** Cỡ quần thể BRKGA; null khi vét cạn. */
+  population_size: number | null;
+  /** Lần thử (đếm từ 1) sinh ra phương án tốt nhất; null khi vét cạn. */
+  best_at: number | null;
+  /** Số thế hệ BRKGA tìm được phương án tốt hơn thế hệ trước. */
+  improvements: number;
+  /** Số cách xếp đủ món, theo số kiện. */
+  by_parcels: { parcels: number; count: number }[];
+  /** Số cách xếp còn sót món. */
+  incomplete: number;
+  /** Tổ hợp thùng có thể tốt hơn đã bị phép đo loại (proof.ts). */
+  rejected_by_measure: number;
+  /** Tổ hợp phép đo chưa loại được — số CP-SAT phải kiểm. */
+  open_after_measure: number;
+}
+
+/** Kết quả CP-SAT cho 1 tổ hợp thùng (theo thứ tự kiểm; dừng ở tổ hợp đầu tiên không phải "infeasible"). */
+export interface CpSatCheck {
+  boxes: string[];
+  status: 'feasible' | 'infeasible' | 'unknown';
+  wall_ms: number;
+}
+
 export interface SolveResult {
   status: 'ok' | 'partial' | 'no_fit';
   parcels: SolvedParcel[];
@@ -147,4 +179,8 @@ export interface SolveResult {
    */
   open_candidates: BoxSpec[][];
   stats: { evaluations: number; generations: number; computation_ms: number };
+  /** Vết bộ giải (AOFP-575). Vắng ở kết quả dựng tay (xếp tay, test). */
+  search?: SolverSearch;
+  /** Các tổ hợp CP-SAT đã kiểm (upgradeWithCpSat). */
+  cp_sat_checks?: CpSatCheck[];
 }

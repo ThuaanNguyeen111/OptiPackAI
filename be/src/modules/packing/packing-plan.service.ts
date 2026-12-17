@@ -61,6 +61,7 @@ import { cutBoxToLoad, summarizePlacements, uncutBox } from './solver/objective'
 import { applyBoxPreference } from './solver/box-preference';
 import { PRODUCT_CATEGORY_LABELS, PRODUCT_CATEGORY_VALUES } from '../../common/enums/product-category.enum';
 import {
+  MAX_CP_SAT_CHECKS_STORED,
   PackingPlan,
   PackingPlanDocument,
   type CpSatState,
@@ -90,7 +91,8 @@ import type { GuideFeedbackTopic } from './schemas/packing-guide-memory.schema';
 import { diffCatalog, snapshotCatalog } from './utils/catalog-snapshot.util';
 import { formatGAsKg } from '../../common/utils/measure-format.util';
 import { type SolvePreference } from './solver/types';
-import { volumetricWeightG } from '../../common/utils/units';
+import { kgToGCeil, volumetricWeightG } from '../../common/utils/units';
+import { verifyParcel, type ParcelVerification } from './solver/verify-plan';
 
 /**
  * Đệm hàng dễ vỡ của 1 kế hoạch (05/10/2026: lấy từ packing_settings lúc tính,
@@ -98,6 +100,32 @@ import { volumetricWeightG } from '../../common/utils/units';
  * chuyển món, hướng dẫn) PHẢI dùng đúng số đã chụp, không dùng cài đặt hiện tại.
  * Kế hoạch trước 05/10 không có trường → 5 mm như trước.
  */
+/** AOFP-575 — vết bộ giải để lưu vào kế hoạch (strategy đã có field riêng). */
+function searchOf(result: SolveResult): PlanOrder['search'] {
+  const s = result.search;
+  if (!s) return null;
+  return {
+    evaluations: s.evaluations,
+    generations: s.generations,
+    population_size: s.population_size,
+    best_at: s.best_at,
+    improvements: s.improvements,
+    by_parcels: s.by_parcels.map((b) => ({ ...b })),
+    incomplete: s.incomplete,
+    rejected_by_measure: s.rejected_by_measure,
+    open_after_measure: s.open_after_measure,
+  };
+}
+
+/** AOFP-575 — kết quả CP-SAT từng tổ hợp (giữ tối đa MAX_CP_SAT_CHECKS_STORED dòng đầu, tổng ở cp_sat_checked). */
+function cpSatChecksOf(result: SolveResult): Pick<PlanOrder, 'cp_sat_checks' | 'cp_sat_checked'> {
+  const checks = result.cp_sat_checks ?? [];
+  return {
+    cp_sat_checks: checks.slice(0, MAX_CP_SAT_CHECKS_STORED).map((c) => ({ boxes: [...c.boxes], status: c.status, wall_ms: c.wall_ms })),
+    cp_sat_checked: checks.length,
+  };
+}
+
 function unitOptionsOf(plan: { solver: { options: { fragile_cushion_mm?: number } } }): { fragileCushionMm: number } {
   return { fragileCushionMm: plan.solver.options.fragile_cushion_mm ?? DEFAULT_FRAGILE_CUSHION_MM };
 }
@@ -161,6 +189,20 @@ export interface BoxOptionsOfParcel {
     materialsCostVnd: number;
     available: number;
   }[];
+}
+
+/** AOFP-575 — kết quả kiểm lại 1 kiện còn giao của kế hoạch. */
+export interface ParcelVerificationResult extends ParcelVerification {
+  parcel_no: number;
+  box_code: string;
+  item_count: number;
+  /** Lý do không kiểm được hình học; null = đã kiểm (xem `violations`). */
+  unchecked_reason: string | null;
+}
+
+export interface PlanVerification {
+  prefer: SolvePreference;
+  parcels: ParcelVerificationResult[];
 }
 
 export interface ComputeOutcome {
@@ -339,6 +381,38 @@ function dimsOf(d: { length_mm: number; width_mm: number; height_mm: number }): 
   height_mm: number;
 } {
   return { length_mm: d.length_mm, width_mm: d.width_mm, height_mm: d.height_mm };
+}
+
+/**
+ * Dựng lại món (theo thứ tự đặt) + tọa độ từ kiện đã lưu; `shaped` = món đã gập như tọa độ ghi.
+ * null = tọa độ có món không còn trong phân bổ (dữ liệu cũ).
+ */
+function restoreStoredParcel(
+  p: PlanParcel,
+  expanded: ReturnType<typeof expandAllocations>,
+): { ordered: PackingUnit[]; shaped: PackingUnit[]; placements: Placement[] } | null {
+  const byKey = new Map(unitsOfParcelFrom(p, expanded).map((u) => [u.item_key, u]));
+  const ordered = p.placements.map((q) => byKey.get(q.item_key)).filter((u): u is PackingUnit => u !== undefined);
+  if (ordered.length !== p.placements.length) return null;
+  const placements: Placement[] = p.placements.map((q) => ({
+    item_key: q.item_key,
+    sku: q.sku,
+    step: q.step,
+    x: q.x,
+    y: q.y,
+    z: q.z,
+    dx: q.dx,
+    dy: q.dy,
+    dz: q.dz,
+    orientation: ALL_ORIENTATIONS.includes(q.orientation as Orientation) ? (q.orientation as Orientation) : 'LWH',
+    folded: q.folded,
+    ...(q.fold_count != null && q.fold_count > 1 && { fold_count: q.fold_count }),
+  }));
+  const shaped = ordered.map((u, i) => {
+    const q = p.placements[i];
+    return q?.folded === true && u.foldable === true ? foldTimes(u, q.fold_count ?? 1) : u;
+  });
+  return { ordered, shaped, placements };
 }
 
 /** Thùng GỐC trong danh mục của kiện đã lưu (bỏ cắt hạ) — xếp lại/tóm tắt lại sẽ tự cắt theo chồng hàng mới. */
@@ -731,6 +805,9 @@ export class PackingPlanService {
             lower_bound_parcels: shared ? Math.min(result.lower_bound_parcels, parcelCount) : result.lower_bound_parcels,
             explanation: orderExplanation,
             strategy: result.strategy,
+            search: searchOf(result),
+            cp_sat_checks: [],
+            cp_sat_checked: 0,
             cp_sat: cpSat,
             stock_suggestion: suggestion,
             over_parcel_limit: overParcelLimit,
@@ -1324,6 +1401,9 @@ export class PackingPlanService {
       proof: 'heuristic' as const,
       cp_sat: 'skipped' as const,
       strategy: 'manual',
+      search: null,
+      cp_sat_checks: [],
+      cp_sat_checked: 0,
       stock_suggestion: null,
       over_parcel_limit: false,
       explanation: [`Đóng thủ công do kế hoạch bị từ chối: ${dto.note.trim()}`],
@@ -1788,6 +1868,10 @@ export class PackingPlanService {
             ...this.plain(o),
             proof: 'heuristic' as const,
             cp_sat: 'skipped' as const,
+            // AOFP-575 — vết bộ giải không còn mô tả phương án đã chỉnh tay.
+            search: null,
+            cp_sat_checks: [],
+            cp_sat_checked: 0,
             // Câu lấp đầy/gợi ý cỡ thùng mô tả kiện của bộ giải, chỉnh tay xong không còn đúng.
             explanation: [...o.explanation.filter((l) => !isFillNote(l)), `Đã chỉnh tay: ${adjustment.detail}.`],
           }
@@ -1832,28 +1916,9 @@ export class PackingPlanService {
     const live = parcels.filter(isLiveParcel);
     return parcels.map((p) => {
       if (!needs(p)) return p;
-      const byKey = new Map(unitsOfParcelFrom(p, expanded).map((u) => [u.item_key, u]));
-      const ordered = p.placements.map((q) => byKey.get(q.item_key)).filter((u): u is PackingUnit => u !== undefined);
-      if (ordered.length !== p.placements.length) return p;
-      // Dựng lại kiện từ tọa độ đã lưu, cùng luật cước + vật tư hiện hành như các thùng thay thế.
-      const placements: Placement[] = p.placements.map((q) => ({
-        item_key: q.item_key,
-        sku: q.sku,
-        step: q.step,
-        x: q.x,
-        y: q.y,
-        z: q.z,
-        dx: q.dx,
-        dy: q.dy,
-        dz: q.dz,
-        orientation: ALL_ORIENTATIONS.includes(q.orientation as Orientation) ? (q.orientation as Orientation) : 'LWH',
-        folded: q.folded,
-        ...(q.fold_count != null && q.fold_count > 1 && { fold_count: q.fold_count }),
-      }));
-      const shaped = ordered.map((u, i) => {
-        const q = p.placements[i];
-        return q?.folded === true && u.foldable === true ? foldTimes(u, q.fold_count ?? 1) : u;
-      });
+      const rebuilt = restoreStoredParcel(p, expanded);
+      if (!rebuilt) return p;
+      const { ordered, shaped, placements } = rebuilt;
       const solved = summarizePlacements(boxSpecOf(p), shaped, placements, materials, charge);
       return {
         ...(p as Plain<PlanParcel>),
@@ -2032,6 +2097,52 @@ export class PackingPlanService {
     return (await this.guideMemory?.latestLog(plan._id, parcelNo)) ?? null;
   }
 
+  /**
+   * AOFP-575 — kiểm lại kế hoạch đã lưu bằng code độc lập với bộ tìm kiếm: tọa độ qua
+   * validator, cân quy đổi tính lại từ kích thước ngoài. Chỉ đọc.
+   */
+  async verifyPlan(groupId: string): Promise<PlanVerification> {
+    const plan = await this.requireActivePlan(groupId);
+    const [allocations, charge] = await Promise.all([
+      this.orderGroupsService.allocatePickedItemsToOrders(groupId),
+      this.chargeOf(plan),
+    ]);
+    const expanded = expandAllocations(allocations, unitOptionsOf(plan));
+    return {
+      prefer: plan.solver.options.prefer,
+      parcels: plan.parcels.filter(isLiveParcel).map((p) => {
+        const restored = p.manual_layout ? null : restoreStoredParcel(p, expanded);
+        const unchecked = p.manual_layout
+          ? 'Kiện đóng tay: không có tọa độ 3D để kiểm.'
+          : p.placements.length === 0
+            ? 'Kiện chưa có tọa độ 3D.'
+            : restored
+              ? null
+              : 'Tọa độ có món không còn trong đơn (dữ liệu cũ).';
+        const result = verifyParcel(
+          {
+            // Thùng đúng như đã đóng: kích thước sau cắt hạ.
+            box: { ...boxSpecOf(p), inner: dimsOf(p.box.inner_mm), outer: dimsOf(p.box.outer_mm) },
+            units: restored?.shaped ?? [],
+            placements: unchecked === null ? (restored?.placements ?? []) : [],
+            weight_g: p.actual_weight_kg !== null ? kgToGCeil(p.actual_weight_kg) : p.estimated_weight_g,
+            weight_source: p.actual_weight_kg !== null ? 'actual' : 'estimated',
+            stored_volumetric_g: p.volumetric_weight_g,
+            rule_snapshot: Boolean(plan.solver.inputs),
+          },
+          charge,
+        );
+        return {
+          parcel_no: p.parcel_no,
+          box_code: p.box.code,
+          item_count: p.placements.length,
+          unchecked_reason: unchecked,
+          ...result,
+        };
+      }),
+    };
+  }
+
   async getOrCreateGuide(groupId: string, parcelNo: number, regenerate: boolean): Promise<PackingPlanDocument> {
     const plan = await this.requireActivePlan(groupId);
     const parcel = this.findParcel(plan, parcelNo);
@@ -2194,13 +2305,20 @@ export class PackingPlanService {
         if (changed && !canReplace)
           return {
             ...this.plain(o),
+            ...cpSatChecksOf(upgraded),
             cp_sat: 'done' as const,
             explanation: [
               ...o.explanation,
               'CP-SAT tìm được phương án tốt hơn sau khi kế hoạch đã duyệt — không tự thay; có thể tính lại nếu cần.',
             ],
           };
-        return { ...this.plain(o), cp_sat: 'done' as const, proof: upgraded.proof, explanation: (replaced ?? upgraded).explanation };
+        return {
+          ...this.plain(o),
+          ...cpSatChecksOf(upgraded),
+          cp_sat: 'done' as const,
+          proof: upgraded.proof,
+          explanation: (replaced ?? upgraded).explanation,
+        };
       });
       const update: Record<string, unknown> = { orders };
       if (replaced) {

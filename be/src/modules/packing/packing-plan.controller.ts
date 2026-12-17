@@ -7,7 +7,7 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import type { AuthenticatedUser } from '../auth/interfaces/authenticated-request.interface';
 import { UserRole } from '../../common/enums/user-role.enum';
-import { PackingPlanService } from './packing-plan.service';
+import { PackingPlanService, type PlanVerification } from './packing-plan.service';
 import {
   PackingSessionService,
   type BoxSourcePreview,
@@ -153,6 +153,62 @@ export function toBoxComparisonResponse(c: PlanBoxComparison | null | undefined)
   };
 }
 
+/** AOFP-575 — kiểm lại kế hoạch đã lưu (Admin). */
+export interface PlanVerificationResponse {
+  prefer: string;
+  parcels: {
+    parcelNo: number;
+    boxCode: string;
+    itemCount: number;
+    /** null = đã kiểm hình học; có chuỗi = lý do không kiểm được. */
+    uncheckedReason: string | null;
+    /** null = không kiểm (xem uncheckedReason); [] = hợp lệ. */
+    violations: { code: string; itemKey: string | null; message: string }[] | null;
+    formula: {
+      outerMm: { lengthMm: number; widthMm: number; heightMm: number };
+      divisor: number;
+      volumetricG: number;
+      storedVolumetricG: number;
+      weightG: number;
+      weightSource: 'actual' | 'estimated';
+      stepG: number;
+      billableG: number;
+      matches: boolean;
+      /** false = kế hoạch cũ chưa lưu hệ số chia lúc tính; divisor là luật hiện tại. */
+      ruleSnapshot: boolean;
+    };
+  }[];
+}
+
+export function toVerificationResponse(v: PlanVerification): PlanVerificationResponse {
+  return {
+    prefer: v.prefer,
+    parcels: v.parcels.map((p) => ({
+      parcelNo: p.parcel_no,
+      boxCode: p.box_code,
+      itemCount: p.item_count,
+      uncheckedReason: p.unchecked_reason,
+      violations: p.violations?.map((x) => ({ code: x.code, itemKey: x.item_key ?? null, message: x.message })) ?? null,
+      formula: {
+        outerMm: {
+          lengthMm: p.formula.outer_mm.length_mm,
+          widthMm: p.formula.outer_mm.width_mm,
+          heightMm: p.formula.outer_mm.height_mm,
+        },
+        divisor: p.formula.divisor,
+        volumetricG: p.formula.volumetric_g,
+        storedVolumetricG: p.formula.stored_volumetric_g,
+        weightG: p.formula.weight_g,
+        weightSource: p.formula.weight_source,
+        stepG: p.formula.step_g,
+        billableG: p.formula.billable_g,
+        matches: p.formula.matches,
+        ruleSnapshot: p.formula.rule_snapshot,
+      },
+    })),
+  };
+}
+
 /** (05/11/2026) Dữ liệu đã đưa cho AI ở lần viết hướng dẫn gần nhất của 1 kiện. */
 export interface GuideTraceResponse {
   source: 'ai' | 'template';
@@ -202,6 +258,21 @@ export interface PackingPlanResponse {
     lowerBoundParcels: number;
     explanation: string[];
     strategy: string;
+    /** AOFP-575 — vết bộ giải: tìm (vét cạn/BRKGA) + phép đo. null: kế hoạch cũ hoặc đã chỉnh tay. */
+    search: {
+      evaluations: number;
+      generations: number;
+      populationSize: number | null;
+      bestAt: number | null;
+      improvements: number;
+      byParcels: { parcels: number; count: number }[];
+      incomplete: number;
+      rejectedByMeasure: number;
+      openAfterMeasure: number;
+    } | null;
+    /** AOFP-575 — CP-SAT kiểm từng tổ hợp còn mở, theo thứ tự (tối đa 50 dòng; tổng ở cpSatChecked). */
+    cpSatChecks: { boxes: string[]; status: 'feasible' | 'infeasible' | 'unknown'; wallMs: number }[];
+    cpSatChecked: number;
     cpSat: string;
     overParcelLimit: boolean;
     stockSuggestion: {
@@ -449,6 +520,21 @@ export function toPlanResponse(
       lowerBoundParcels: o.lower_bound_parcels,
       explanation: o.explanation,
       strategy: o.strategy,
+      search: o.search
+        ? {
+            evaluations: o.search.evaluations,
+            generations: o.search.generations,
+            populationSize: o.search.population_size,
+            bestAt: o.search.best_at,
+            improvements: o.search.improvements,
+            byParcels: o.search.by_parcels.map((b) => ({ parcels: b.parcels, count: b.count })),
+            incomplete: o.search.incomplete,
+            rejectedByMeasure: o.search.rejected_by_measure,
+            openAfterMeasure: o.search.open_after_measure,
+          }
+        : null,
+      cpSatChecks: (o.cp_sat_checks ?? []).map((c) => ({ boxes: c.boxes, status: c.status, wallMs: c.wall_ms })),
+      cpSatChecked: o.cp_sat_checked ?? 0,
       cpSat: o.cp_sat,
       overParcelLimit: o.over_parcel_limit,
       // Bản ghi trước 04/10/2026 không có field này.
@@ -971,6 +1057,17 @@ export class PackingPlanController {
   ): Promise<{ ok: true }> {
     await this.planService.submitGuideFeedback(groupId, parcelNo, dto, user);
     return { ok: true };
+  }
+
+  @Get('verification')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({
+    summary: 'Kiểm lại kế hoạch đã lưu: tọa độ qua validator, cân quy đổi tính lại.',
+    description:
+      'Dành cho Admin (AOFP-575). Chỉ đọc. violations = null khi kiện không có tọa độ 3D để kiểm; formula.matches = cân quy đổi tính lại khớp số đã lưu.',
+  })
+  async verification(@Param('groupId') groupId: string): Promise<PlanVerificationResponse> {
+    return toVerificationResponse(await this.planService.verifyPlan(groupId));
   }
 
   @Get('parcels/:parcelNo/guide/trace')

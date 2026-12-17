@@ -106,23 +106,14 @@ html.dark .owner-stage .dark\:border-zinc-800 {
 .pack-action-bar,
 .ship-bench-side .ship-summary-card,
 .ship-foot,
-.pack-bench,
 .owner-panel,
 html.dark .pack-action-bar,
 html.dark .ship-bench-side .ship-summary-card,
 html.dark .ship-foot,
-html.dark .pack-bench,
 html.dark .owner-panel {
   background-color: var(--ui-surface) !important;
 }
 
-/* Màn Đóng gói: cột 3D rộng hơn cột chi tiết, khối cao theo màn hình */
-@media (min-width: 1024px) {
-  .pack-bench {
-    grid-template-columns: 15rem minmax(0, 1fr) minmax(0, 1.3fr);
-    height: max(34rem, calc(100svh - 15.5rem));
-  }
-}
 
 /* Sidebar cuộn được nhưng không hiện thanh cuộn */
 
@@ -671,16 +662,170 @@ html.dark .owner-panel {
   overflow-y: auto;
 }
 
-.pack-viewer {
-  height: clamp(17rem, 46vh, 28rem);
+
+/* ===================================================================
+   16/12/2026 — Màn Đóng gói: một khung nền nhạt, trên đó hàng đợi, 3D, kế hoạch
+   là các nhãn trắng cách nhau một khe; đầu nhãn gạch mực dày như tem gửi hàng.
+   Giữ bảng màu teal của app (user chốt quay lại màu cũ).
+   =================================================================== */
+.pack-bench {
+  gap: 8px;
+  padding: 8px;
+  overflow: visible;
+  border: 1px solid var(--ui-line);
+  border-radius: 12px;
+  background: var(--ui-surface-alt);
+  box-shadow: var(--ui-shadow-sm);
 }
 
+html.dark .pack-bench {
+  background: var(--ui-surface-sunken);
+}
+
+/* Nhãn trắng dán lên thùng: góc gần vuông, mép giấy đổ bóng ngắn xuống kraft. */
+.pack-bench > .pack-bench-col {
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--ui-frame) 26%, transparent);
+  border-radius: 8px;
+  background: var(--ui-surface);
+  box-shadow: var(--ui-shadow-sm);
+}
+
+.pack-bench > .pack-bench-col + .pack-bench-col {
+  border-left: 1px solid color-mix(in srgb, var(--ui-frame) 26%, transparent);
+}
+
+/* Đầu mỗi nhãn: chữ in đậm, gạch mực dày như ô kẻ trên tem gửi hàng. */
+.pack-bench .pack-bench-head {
+  border-bottom: 2px solid var(--ui-frame);
+  background: transparent;
+}
+
+.pack-bench .pack-bench-head h2 {
+  font-size: 13px;
+  font-weight: 750;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* Mã nhóm, ghi chú nhỏ trong tiêu đề giữ nguyên chữ thường. */
+.pack-bench .pack-bench-head h2 span {
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.pack-action-bar {
+  border-top: 2px solid var(--ui-frame);
+}
+
+/* Bố cục bàn đóng gói: màn 16:9 thiếu chiều cao chứ không thiếu chiều ngang, nên hàng đợi là cột dọc
+   chạy hết chiều cao và không cột nào bị đè xuống.
+   ≥ 64rem: hàng đợi | kế hoạch (3D nằm trong cột kế hoạch).
+   ≥ 80rem: sân khấu 3D | tấm kế hoạch; hàng đợi thành ngăn kéo (khối bên dưới). */
 @media (min-width: 1024px) {
   .pack-bench {
-    /* Hàng đợi đủ rộng cho 1 dòng/ô; cột 3D là bằng chứng chính nên rộng nhất. */
-    grid-template-columns: 16rem minmax(27rem, 1fr) minmax(0, 1.15fr);
+    grid-template-columns: 15rem minmax(0, 1fr);
     height: max(34rem, calc(100svh - 9.75rem));
   }
+}
+
+/* ≥ 80rem — sân khấu 3D + một tấm bên phải; hàng đợi là ngăn kéo phủ lên sân khấu.
+   Mỗi vùng một việc: sân khấu để nhìn, tấm phải để đọc và bấm, ngăn kéo để chọn việc. */
+@media (min-width: 1280px) {
+  .pack-bench {
+    position: relative;
+    grid-template-columns: minmax(0, 1fr) minmax(24rem, 0.5fr);
+  }
+
+  .pack-bench-queue {
+    position: absolute;
+    z-index: 30;
+    top: 8px;
+    bottom: 8px;
+    left: 8px;
+    width: 20rem;
+    height: auto;
+    box-shadow: var(--ui-shadow-lg) !important;
+    visibility: hidden;
+    opacity: 0;
+    transform: translateX(-1.5rem);
+    /* Đóng: trượt ra rồi mới ẩn hẳn, để nút trong ngăn kéo không còn nhận Tab. */
+    transition:
+      transform 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+      opacity 0.16s ease-out,
+      visibility 0s linear 0.22s;
+  }
+
+  .pack-bench[data-queue='open'] .pack-bench-queue {
+    visibility: visible;
+    opacity: 1;
+    transform: none;
+    transition:
+      transform 0.28s cubic-bezier(0.16, 1, 0.3, 1),
+      opacity 0.18s ease-out;
+  }
+
+  /* Nút nổi trong khung 3D (z-20) không được trồi lên trên ngăn kéo. */
+  .pack-bench-guide {
+    isolation: isolate;
+  }
+
+  .pack-queue-scrim {
+    position: absolute;
+    z-index: 25;
+    inset: 0;
+    border-radius: inherit;
+    background: color-mix(in srgb, var(--ui-ink) 18%, transparent);
+    animation: pack-scrim-in 0.2s ease-out;
+  }
+
+  /* Tab của tấm phải nằm sát vạch đầu tấm, như tab hàng đợi phía trên. */
+  .pack-bench-detail > .pack-bench-head {
+    padding-top: 6px;
+    padding-bottom: 0;
+  }
+}
+
+@media (min-width: 1536px) {
+  .pack-bench {
+    grid-template-columns: minmax(0, 1fr) minmax(27rem, 0.45fr);
+  }
+
+  .pack-bench-queue {
+    width: 22rem;
+  }
+}
+
+@keyframes pack-scrim-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pack-bench-queue,
+  .pack-bench[data-queue='open'] .pack-bench-queue,
+  .pack-queue-scrim {
+    transition: none;
+    animation: none;
+    transform: none;
+  }
+}
+
+/* Nhóm đang mở: in đặc mực như ô đảo màu trên tem; mọi chữ trong ô theo màu giấy. */
+.pack-bench .pack-queue-item[aria-current='true'] {
+  background: var(--ui-primary);
+  box-shadow: none;
+  color: var(--ui-on-primary);
+}
+
+.pack-bench .pack-queue-item[aria-current='true'] :is(span, p) {
+  color: inherit;
+}
+
+.pack-bench .pack-queue-item[aria-current='true'] .rounded-full {
+  border-color: currentColor;
+  background: color-mix(in srgb, var(--ui-on-primary) 20%, transparent);
 }
 
 /* Chỉnh lần 2: nhãn trạng thái không bị bẻ dòng, thanh tab sát trái, khung 3D cao hơn */
@@ -699,10 +844,6 @@ html.dark .owner-panel {
   font-size: 13px;
 }
 
-.pack-viewer {
-  /* Khung 3D ghim trên cùng cột; phần còn lại dành cho danh sách bước cuộn riêng. */
-  height: clamp(15rem, 42vh, 26rem);
-}
 
 /* Danh sách bước cuộn riêng dưới khung 3D: thanh cuộn mảnh để người dùng biết còn bước phía dưới. */
 .pack-guide-scroll {
@@ -743,10 +884,9 @@ li:has(> .pack-queue-item[aria-current='true']) + li > .pack-queue-item::before 
   border-top-color: transparent;
 }
 
-/* Cột 3D: khung xem thấp lại để danh sách bước có chỗ; tab Hướng dẫn/So sánh dạng gạch chân, ghim trên danh sách. */
+/* Cột 3D chạy hết chiều cao khối: khung xem cao, danh sách bước cuộn riêng phía dưới vẫn thấy được 3–4 bước. */
 .pack-viewer {
-  /* Dải tên kiện + dải điều khiển nằm ngoài cảnh (~5rem), nên khung cao hơn chút để cảnh còn ≥ 11rem. */
-  height: clamp(14rem, 34vh, 24rem);
+  height: clamp(16rem, 44vh, 30rem);
 }
 
 /* Bấm chuột không để lại viền đen; bàn phím vẫn có viền teal. */
@@ -804,4 +944,47 @@ html.in-app {
     font-weight: 500;
     color: var(--ui-ink-muted);
   }
+}
+
+/* Đầu sân khấu 3D và đầu tấm kế hoạch cao bằng nhau: vạch mực dưới hai đầu nối thành một đường. */
+@media (min-width: 1280px) {
+  .pack-bench .pack-stage-head,
+  .pack-bench .pack-bench-detail > .pack-bench-head {
+    height: 3rem;
+    padding: 0 12px 0 10px;
+  }
+
+  .pack-bench .pack-stage-head {
+    align-items: center;
+    gap: 12px;
+  }
+
+  /* Tab ngồi sát vạch dưới như tab hàng đợi; chữ "Kế hoạch" khi chưa có tab thì căn giữa nhờ pb-3. */
+  .pack-bench .pack-bench-detail > .pack-bench-head {
+    align-items: flex-end;
+    padding-inline: 16px;
+  }
+
+  /* Mã nhóm là định danh, không phải nhãn mục: bỏ chữ in hoa của đầu nhãn, giữ mono. */
+  .pack-bench .pack-stage-head h2 {
+    font-size: 14px;
+    font-weight: 650;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+}
+
+.pack-count-chip {
+  border-radius: 999px;
+  background: var(--ui-surface-strong);
+  padding: 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-ink-muted);
+}
+
+[aria-expanded='true'] > .pack-count-chip {
+  background: color-mix(in srgb, var(--ui-on-primary) 22%, transparent);
+  color: inherit;
 }

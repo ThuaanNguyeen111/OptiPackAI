@@ -1,5 +1,6 @@
 import { DEFAULT_VOLUMETRIC_DIVISOR, volumetricWeightG } from '../../../common/utils/units';
 import { selectMaterials } from '../../packaging/engine/material-selector';
+import { formatGAsKg } from '../../../common/utils/measure-format.util';
 import type {
   BoxSpec,
   MaterialPlanning,
@@ -244,4 +245,31 @@ export function firstObjectiveDifference(
     if (x !== y) return { tier, sign: HIGHER_BETTER.has(tier) ? y - x : x - y, a: a[tier], b: b[tier] };
   }
   return null;
+}
+
+const TIER_LABEL: Record<keyof Objective, string> = {
+  unplaced: 'số món xếp được',
+  parcels: 'số kiện',
+  billable_g: 'cân tính cước',
+  est_total_vnd: 'tổng tiền ước tính (cước + bao bì)',
+  packaging_cost_vnd: 'giá thùng + vật tư',
+  volumetric_g: 'cân quy đổi',
+  fill: 'độ lấp đầy',
+  folds: 'số món phải gập',
+  imbalance: 'độ lệch tải',
+  cog: 'độ vững (trọng tâm)',
+};
+
+function tierValue(tier: keyof Objective, n: number): string {
+  if (tier === 'billable_g' || tier === 'volumetric_g') return formatGAsKg(n);
+  if (tier === 'packaging_cost_vnd' || tier === 'est_total_vnd') return `${Math.round(n).toLocaleString('vi-VN')}đ`;
+  if (tier === 'cog' || tier === 'imbalance' || tier === 'fill') return `${String(Math.round(n * 100))}%`;
+  return String(n);
+}
+
+/** "cân tính cước 1.500 g so với 500 g" — bậc đầu tiên hai thùng khác nhau. */
+export function describeDifference(row: Objective, ref: Objective, prefer: SolvePreference): string | null {
+  const diff = firstObjectiveDifference(row, ref, prefer);
+  if (!diff) return null;
+  return `${TIER_LABEL[diff.tier]} ${tierValue(diff.tier, diff.a)} so với ${tierValue(diff.tier, diff.b)}`;
 }
