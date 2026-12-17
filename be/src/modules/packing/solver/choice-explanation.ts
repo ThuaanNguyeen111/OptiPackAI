@@ -33,7 +33,7 @@ export interface ChoiceFacts {
   cpSatCodes: string[];
   template: ChoiceExplanation;
   /** Mục viết cố định từ số liệu (AI không viết lại): thử gì + lược dần, và cắt hạ. */
-  fixed: { search: ChoicePoint[]; cut: ChoicePoint | null; better: ChoicePoint | null };
+  fixed: { search: ChoicePoint[]; cut: ChoicePoint | null; better: ChoicePoint | null; conclusion: ChoicePoint };
 }
 
 interface PlanLike {
@@ -516,17 +516,39 @@ export function choiceFacts(plan: PlanLike, parcelNo: number): ChoiceFacts | nul
     (deciding.length > 0 ? `: tốt nhất về ${deciding.join(', rồi ')}.` : '.') +
     (verdict ? ` ${verdict}` : '');
 
+  // Mục cuối: chốt chọn gì, số của nó theo thứ tự tiêu chí, chắc chắn tới đâu — viết từ số liệu, AI không viết lại.
+  const chosenRow = parcel.box_comparison?.rows.find((r) => r.is_chosen);
+  const values = chosenRow
+    ? TIERS[prefer].filter((t) => t !== T.folds).flatMap((t) => {
+        const v = t.get(chosenRow);
+        return v == null ? [] : [`${t.label} ${t.fmt(v)}`];
+      })
+    : [];
+  const sure =
+    order?.proof === 'optimal_global'
+      ? 'Đã chứng minh: không có phương án nào tốt hơn.'
+      : order?.proof === 'optimal_in_model'
+        ? 'Đã chứng minh trong mô hình CP-SAT: không có phương án nào tốt hơn.'
+        : order?.cp_sat === 'pending'
+          ? 'CP-SAT đang kiểm nốt — kết luận có thể cập nhật sau.'
+          : 'Chưa chứng minh tối ưu: đây là phương án tốt nhất bộ giải tìm được.';
+  const conclusion: ChoicePoint = {
+    title: 'Chốt lại',
+    body: `Chọn ${unit} ${code} (${parcel.box.name}) cho kiện ${String(parcelNo)}${values.length > 0 ? `: ${values.join(', ')}` : ''}.\n${sure}`,
+  };
+  points.push(conclusion);
+
   const numbers = new Set(lines.flatMap(numbersIn));
   numbersIn(summary).forEach((x) => numbers.add(x));
   const cpSatCodes = [...new Set((order?.cp_sat_checks ?? []).flatMap((c) => c.boxes))];
-  return { lines, numbers, chosenCode: code, proven: order != null && order.proof !== 'heuristic', cpSatCodes, template: { summary, points }, fixed: { search: fixedSearch, cut: fixedCut, better: fixedBetter } };
+  return { lines, numbers, chosenCode: code, proven: order != null && order.proof !== 'heuristic', cpSatCodes, template: { summary, points }, fixed: { search: fixedSearch, cut: fixedCut, better: fixedBetter, conclusion } };
 }
 
 /** Ghép bản AI (vì sao thùng này → tốt hơn không) với các mục cố định: thử gì + lược dần trước, cắt hạ sau mục "vì sao". */
 export function withFixedPoints(ai: ChoiceExplanation, facts: ChoiceFacts): ChoiceExplanation {
   const [why, ...rest] = ai.points;
   const better = facts.fixed.better ? [facts.fixed.better] : rest;
-  return { summary: ai.summary, points: [...facts.fixed.search, ...(why ? [why] : []), ...(facts.fixed.cut ? [facts.fixed.cut] : []), ...better] };
+  return { summary: ai.summary, points: [...facts.fixed.search, ...(why ? [why] : []), ...(facts.fixed.cut ? [facts.fixed.cut] : []), ...better, facts.fixed.conclusion] };
 }
 
 /** Kiểm bản AI: đúng khuôn, nhắc mã được chọn, không lộ tên trường, không tự chốt tối ưu, mọi số đều có trong dữ kiện. */

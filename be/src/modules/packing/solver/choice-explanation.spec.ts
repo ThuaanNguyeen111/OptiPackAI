@@ -69,7 +69,7 @@ describe('choiceFacts — AOFP-597 vì sao chọn thùng bằng lời', () => {
   it('dựng dữ kiện + bản viết sẵn đủ 3 phần, không lộ tên trường', () => {
     const f = factsOf(plan);
     expect(f.chosenCode).toBe('MAILER-20X30');
-    expect(f.template.points.map((p) => p.title)).toEqual(['Bộ giải đã thử những gì', 'Vì sao là MAILER-20X30', 'Có phương án nào tốt hơn không']);
+    expect(f.template.points.map((p) => p.title)).toEqual(['Bộ giải đã thử những gì', 'Vì sao là MAILER-20X30', 'Có phương án nào tốt hơn không', 'Chốt lại']);
     expect(f.lines.join('\n')).toContain(
       'Bước 1 — xét giá thùng + vật tư trong 2 loại còn lại: tốt nhất 600 đ; loại 1 loại kém hơn (vd CTN-015 2.000 đ); còn 1 loại cùng 600 đ là MAILER-20X30.',
     );
@@ -150,7 +150,7 @@ describe('choiceFacts — AOFP-597 vì sao chọn thùng bằng lời', () => {
       'Kết quả: CTN-007 — trong mọi tổ hợp chắc chắn không có phương án tốt hơn.',
     ]);
     const ai = { summary: 'CTN-007 tốt nhất.', points: [{ title: 'Vì sao', body: 'x' }, { title: 'Tốt hơn?', body: 'y' }] };
-    expect(withFixedPoints(ai, f).points.map((x) => x.title)).toEqual(['Từ 40 cách tới 1 phương án', 'Bộ giải đã thử những gì', 'Vì sao', 'Có phương án nào tốt hơn không']);
+    expect(withFixedPoints(ai, f).points.map((x) => x.title)).toEqual(['Từ 40 cách tới 1 phương án', 'Bộ giải đã thử những gì', 'Vì sao', 'Có phương án nào tốt hơn không', 'Chốt lại']);
   });
 
   it('từng bước có không gian tìm: 246.960 → 40 là chọn để thử, không phải loại; CP-SAT không chạy được thì nói rõ, không ghi "loại 0"', () => {
@@ -209,6 +209,11 @@ describe('choiceFacts — AOFP-597 vì sao chọn thùng bằng lời', () => {
     // Câu AI thật đã sai: gộp phép đo + CP-SAT. Phải nêu đúng CTN-007, và gạch nối không ngắt vẫn nhận ra.
     const f = factsOf(p);
     expect(f.cpSatCodes).toEqual(['CTN-007']);
+    // Mục cuối chốt lại: chọn gì, số theo thứ tự tiêu chí, chắc chắn tới đâu.
+    const last = f.template.points.at(-1);
+    expect(last?.title).toBe('Chốt lại');
+    expect(last?.body).toContain('cho kiện 1: số kiện 1 kiện, cân tính cước 3 kg, giá thùng + vật tư');
+    expect(last?.body).toContain('Đã chứng minh trong mô hình CP-SAT: không có phương án nào tốt hơn.');
     const ai = (body: string): unknown => ({ summary: `Chọn ${f.chosenCode}.`, points: [{ title: 'Vì sao', body: 'Ít kiện nhất.' }, { title: 'Tốt hơn?', body }] });
     const reason = (body: string): string => {
       const r = checkAiExplanation(ai(body), f);

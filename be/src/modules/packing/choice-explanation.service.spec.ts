@@ -65,7 +65,7 @@ describe('ChoiceExplanationService — AOFP-597', () => {
     const { svc, keys } = setup();
     const first = await svc.explain(plan, 1);
     expect(first).toMatchObject({ source: 'ai', model: 'groq/llama', fallback_reason: null });
-    expect(keys[0]).toBe(`choice-explain:v6:${plan._id.toString()}:3:skipped.optimal_global:1`);
+    expect(keys[0]).toBe(`choice-explain:v7:${plan._id.toString()}:3:skipped.optimal_global:1`);
     await svc.explain(plan, 1);
     expect(post).toHaveBeenCalledTimes(1);
   });
