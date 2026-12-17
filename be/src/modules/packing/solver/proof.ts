@@ -28,6 +28,8 @@ export interface ProofResult {
   explanation: string[];
   /** Tổ hợp có thể tốt hơn chưa loại được — đầu vào cho CP-SAT, sắp theo (số kiện, cận dưới cước, giá). */
   openCandidates: BoxSpec[][];
+  /** Số tổ hợp có thể tốt hơn đã bị phép đo loại. */
+  rejected: number;
 }
 
 const innerVol = (b: BoxSpec): number =>
@@ -396,7 +398,7 @@ export function proveOptimality(
 ): ProofResult {
   const k = chosen.length;
   const explanation: string[] = [];
-  if (k === 0) return { label: 'heuristic', explanation, openCandidates: [] };
+  if (k === 0) return { label: 'heuristic', explanation, openCandidates: [], rejected: 0 };
   const target: ProofTarget = {
     parcels: k,
     billable_g: chosen.reduce((s, p) => s + p.billable_weight_g, 0),
@@ -412,7 +414,7 @@ export function proveOptimality(
         : multisets(boxes, size, bound.floorG, target.billable_g, stock);
     if (found === null || combos.length + found.length > MAX_MULTISETS) {
       explanation.push('Quá nhiều tổ hợp thùng tốt hơn cần kiểm tra — không chứng minh.');
-      return { label: 'heuristic', explanation, openCandidates: [] };
+      return { label: 'heuristic', explanation, openCandidates: [], rejected: 0 };
     }
     combos.push(...found.filter((c) => bound.canBeat(c, target)));
   }
@@ -479,10 +481,10 @@ export function proveOptimality(
     explanation.push(
       `${String(open.length)} tổ hợp có thể tốt hơn chưa loại được bằng kiểm tra nhanh (vd ${open[0]?.map((b) => b.code).join(' + ') ?? ''}).`,
     );
-    return { label: 'heuristic', explanation, openCandidates: open };
+    return { label: 'heuristic', explanation, openCandidates: open, rejected };
   }
   explanation.push(
     'Mọi tổ hợp ít kiện hơn, cước thấp hơn hoặc cùng cước mà rẻ hơn đều không thể chứa đơn → tối ưu về số kiện, cân tính cước và giá thùng.',
   );
-  return { label: 'optimal_global', explanation, openCandidates: [] };
+  return { label: 'optimal_global', explanation, openCandidates: [], rejected };
 }

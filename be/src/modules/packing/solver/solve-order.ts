@@ -254,6 +254,16 @@ export function solveOrder(
     options.seed ?? hashString(units.map((u) => u.item_key).join('|'));
   const rand = mulberry32(seed);
 
+  // Đếm mọi cách xếp của bước tìm chính theo số kiện — vết cho người xem (AOFP-575).
+  const byParcels = new Map<number, number>();
+  let incomplete = 0;
+  const evaluateCounted = (keys: Float64Array): Evaluated => {
+    const e = evaluate(keys);
+    if (e.unplacedIdx.length > 0) incomplete += 1;
+    else byParcels.set(e.parcels.length, (byParcels.get(e.parcels.length) ?? 0) + 1);
+    return e;
+  };
+
   // 2. Vét cạn (n ≤ 3) hoặc BRKGA.
   let best: Evaluated | null = null;
   let strategy: SolveStrategy = 'brkga';
@@ -261,23 +271,31 @@ export function solveOrder(
   let generations = 0;
 
   if (n <= EXHAUSTIVE_MAX_UNITS) {
-    const result = exhaustive(n, ctx, evaluate, compare);
+    const result = exhaustive(n, ctx, evaluateCounted, compare);
     if (result) {
       best = result.best;
       evaluations = result.evaluations;
       strategy = 'exhaustive';
+    } else {
+      // Vét cạn vượt trần, bỏ dở → chỉ đếm lượt BRKGA chạy thay.
+      byParcels.clear();
+      incomplete = 0;
     }
   }
+  let populationSize: number | null = null;
+  let bestAt: number | null = null;
+  let improvements = 0;
   if (!best) {
     const seeds: Float64Array[] = [];
     for (let o = 0; o < 7; o += 1) seeds.push(seedFromOrder(orderUnits(o, units), units));
+    populationSize = Math.min(120, Math.max(40, 10 * n));
     const brkga = runBrkga<Evaluated>(
       nKeys(n),
-      evaluate,
+      evaluateCounted,
       compare,
       {
         ...DEFAULT_BRKGA,
-        populationSize: Math.min(120, Math.max(40, 10 * n)),
+        populationSize,
         maxEvaluations: options.maxEvaluations ?? defaultEvaluations(n),
       },
       rand,
@@ -287,7 +305,10 @@ export function solveOrder(
     best = brkga.value;
     evaluations = brkga.evaluations;
     generations = brkga.generations;
+    bestAt = brkga.bestAt;
+    improvements = brkga.improvements;
   }
+  const searchEvaluations = evaluations;
 
   // 2b. Gộp cặp kiện: giải lại hợp của 2 kiện bằng BRKGA nhỏ, nhận nếu cả kế
   // hoạch tốt hơn (ít kiện hơn hoặc rẻ hơn). Bù cho điểm yếu first-fit của bộ
@@ -344,6 +365,7 @@ export function solveOrder(
                   ? ['Chế độ ưu tiên đầy thùng nhất: không chạy phần chứng minh tối ưu.']
                   : [],
           openCandidates: [] as BoxSpec[][],
+          rejected: 0,
         };
 
   const placedCount = best.parcels.reduce((s, p) => s + p.placements.length, 0);
@@ -362,6 +384,18 @@ export function solveOrder(
       evaluations,
       generations,
       computation_ms: Date.now() - started,
+    },
+    search: {
+      strategy,
+      evaluations: searchEvaluations,
+      generations,
+      population_size: populationSize,
+      best_at: bestAt,
+      improvements,
+      by_parcels: [...byParcels].sort((a, b) => a[0] - b[0]).map(([parcels, count]) => ({ parcels, count })),
+      incomplete,
+      rejected_by_measure: proof.rejected,
+      open_after_measure: proof.openCandidates.length,
     },
   };
 }

@@ -11,6 +11,8 @@ import {
   jean,
 } from '../src/modules/packaging/engine/scenarios/order-scenarios';
 import { solveOrder } from '../src/modules/packing/solver';
+import { billableWeightG, DEFAULT_CHARGE_RULE } from '../src/modules/packing/solver/objective';
+import { validateCandidate } from '../src/modules/packaging/engine/validator';
 import type { PackableItem } from '../src/common/interfaces/packaging.interface';
 import { generateOrder, mulberry32, pickUnitCount } from './benchmark-orders';
 
@@ -21,7 +23,8 @@ import { generateOrder, mulberry32, pickUnitCount } from './benchmark-orders';
  *   npx ts-node --transpile-only scripts/solver-benchmark.ts
  *   npx ts-node --transpile-only scripts/solver-benchmark.ts --orders=1000 --stratified
  *   ... --out=scripts/benchmark-results/solver-v1.json
- * So theo bậc: món không xếp được → số kiện → giá thùng. In thắng/hòa/thua,
+ * So theo bậc như bộ giải: món không xếp được → số kiện → cân tính cước → giá thùng.
+ * Kiện của engine cũ được kiểm lại bằng validator hiện hành; món nằm sai luật tính là chưa xếp. In thắng/hòa/thua,
  * tỷ lệ nhãn chứng minh, độ trễ theo cỡ đơn, kiểm tra xác định (chạy 2 lần),
  * và bộ ca đối kháng. Không dùng vật tư (để hai engine so cùng thước đo).
  * ===================================================================
@@ -41,6 +44,7 @@ const STRATIFIED = arg('stratified') === 'true';
 interface Score {
   unplaced: number;
   parcels: number;
+  billable: number;
   cost: number;
 }
 
@@ -49,15 +53,25 @@ const bucketOf = (n: number): string =>
 
 function scoreOld(items: PackableItem[]): Score & { ms: number } {
   const t = Date.now();
-  const plan = packIntoMultipleCartons(
-    expandToUnits(items, { fragileCushionMm: CUSHION }),
-    sampleBoxes(),
-  );
+  const units = expandToUnits(items, { fragileCushionMm: CUSHION });
+  const plan = packIntoMultipleCartons(units, sampleBoxes());
+  const ms = Date.now() - t;
+  // Engine cũ không biết các luật thêm sau (hướng đặt, đỡ, xếp chồng) — món vi phạm coi như chưa xếp.
+  const invalid = plan.cartons.reduce((s, c) => {
+    const keys = new Set(c.placements.map((x) => x.item_key));
+    const bad = new Set(validateCandidate(units.filter((u) => keys.has(u.item_key)), c.box, c.placements).map((v) => v.item_key));
+    return s + bad.size;
+  }, 0);
+  if (invalid > 0) invalidOld += 1;
   return {
-    unplaced: plan.unplaced.length,
+    unplaced: plan.unplaced.length + invalid,
     parcels: plan.cartons.length,
+    billable: plan.cartons.reduce(
+      (s, c) => s + billableWeightG(c.estimated_package_weight_g, c.volumetric_weight_g, DEFAULT_CHARGE_RULE.billingStepG),
+      0,
+    ),
     cost: plan.cartons.reduce((s, c) => s + (c.box.price_vnd ?? 0), 0),
-    ms: Date.now() - t,
+    ms,
   };
 }
 
@@ -69,7 +83,7 @@ function runNew(items: PackableItem[]): ReturnType<typeof solveOrder> {
 }
 
 function cmp(a: Score, b: Score): number {
-  return a.unplaced - b.unplaced || a.parcels - b.parcels || a.cost - b.cost;
+  return a.unplaced - b.unplaced || a.parcels - b.parcels || a.billable - b.billable || a.cost - b.cost;
 }
 
 function percentile(xs: number[], p: number): number {
@@ -110,6 +124,7 @@ const ADVERSARIAL: { name: string; items: PackableItem[] }[] = [
   { name: 'Áo + quần + giày + kính', items: [tee(5), jean(3), shoebox(2), sunglasses(2)] },
 ];
 
+let invalidOld = 0;
 const orders = buildOrders();
 let wins = 0;
 let ties = 0;
@@ -123,6 +138,9 @@ let parcelsOld = 0;
 let parcelsNew = 0;
 let costOld = 0;
 let costNew = 0;
+let billableOld = 0;
+let billableNew = 0;
+let bothValid = 0;
 
 for (const [i, items] of orders.entries()) {
   const n = items.reduce((s, it) => s + it.quantity, 0);
@@ -132,6 +150,7 @@ for (const [i, items] of orders.entries()) {
   const neu: Score = {
     unplaced: res.unplaced.length,
     parcels: res.parcels.length,
+    billable: res.parcels.reduce((s, p) => s + p.billable_weight_g, 0),
     cost: res.parcels.reduce((s, p) => s + (p.box.price_vnd ?? 0), 0),
   };
   const c = cmp(neu, old);
@@ -141,7 +160,7 @@ for (const [i, items] of orders.entries()) {
     losses += 1;
     if (lossExamples.length < 10)
       lossExamples.push(
-        `#${String(i)} (${String(n)} món): mới ${String(neu.parcels)} kiện/${String(neu.cost)}đ vs cũ ${String(old.parcels)}/${String(old.cost)}đ — ${items.map((it) => `${it.sku}x${String(it.quantity)}`).join(' ')}`,
+        `#${String(i)} (${String(n)} món): mới ${String(neu.parcels)} kiện/${String(neu.billable)}g/${String(neu.cost)}đ vs cũ ${String(old.parcels)}/${String(old.billable)}g/${String(old.cost)}đ — ${items.map((it) => `${it.sku}x${String(it.quantity)}`).join(' ')}`,
       );
   }
   labels[res.proof] = (labels[res.proof] ?? 0) + 1;
@@ -149,11 +168,13 @@ for (const [i, items] of orders.entries()) {
   const list = newMs.get(bucketOf(n)) ?? [];
   list.push(res.stats.computation_ms);
   newMs.set(bucketOf(n), list);
-  if (old.unplaced === 0) {
+  // Trung bình chỉ trên đơn cả hai cùng xếp hết hợp lệ — không thì bên sót hàng trông rẻ hơn.
+  if (old.unplaced === 0 && neu.unplaced === 0) {
+    bothValid += 1;
+    billableOld += old.billable;
     parcelsOld += old.parcels;
     costOld += old.cost;
-  }
-  if (neu.unplaced === 0) {
+    billableNew += neu.billable;
     parcelsNew += neu.parcels;
     costNew += neu.cost;
   }
@@ -167,6 +188,7 @@ for (const items of orders.slice(0, 50)) {
   if (a !== b) deterministic = false;
 }
 
+const invalidOldOrders = invalidOld;
 const adversarial = ADVERSARIAL.map((c) => {
   const old = scoreOld(c.items);
   const res = runNew(c.items);
@@ -185,8 +207,11 @@ const report = {
   wins,
   ties,
   losses,
-  avgParcels: { old: +(parcelsOld / orders.length).toFixed(3), new: +(parcelsNew / orders.length).toFixed(3) },
-  avgBoxCost: { old: Math.round(costOld / orders.length), new: Math.round(costNew / orders.length) },
+  avgOver: bothValid,
+  avgParcels: { old: +(parcelsOld / bothValid).toFixed(3), new: +(parcelsNew / bothValid).toFixed(3) },
+  avgBillableG: { old: Math.round(billableOld / bothValid), new: Math.round(billableNew / bothValid) },
+  oldInvalidOrders: invalidOldOrders,
+  avgBoxCost: { old: Math.round(costOld / bothValid), new: Math.round(costNew / bothValid) },
   proofLabels: labels,
   strategies,
   latencyMs: {

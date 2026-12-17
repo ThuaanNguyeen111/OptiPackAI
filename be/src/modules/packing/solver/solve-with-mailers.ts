@@ -12,13 +12,15 @@ import type { BoxSpec, MailerSpec, MaterialPlanning, PackingUnit } from '../../p
 import {
   compareObjective,
   DEFAULT_CHARGE_RULE,
+  describeDifference,
   DEFAULT_FEE_ESTIMATE,
   estimateFeeVnd,
   objectiveOf,
   summarizePlacements,
   type ChargeRule,
 } from './objective';
-import { solveOrder } from './solve-order';
+import { proveOptimality, type ProofResult } from './proof';
+import { solveOrder, variantsOf } from './solve-order';
 import type { FeeEstimate, FillHint, SolveOptions, SolveResult, SolvedParcel } from './types';
 
 export { DEFAULT_FEE_ESTIMATE, estimateFeeVnd, type FeeEstimate };
@@ -30,8 +32,10 @@ export { DEFAULT_FEE_ESTIMATE, estimateFeeVnd, type FeeEstimate };
  * docs/PACKAGING_STANDARD.md §4 + §6. Bộ giải 3D vẫn chỉ xếp THÙNG; hàm này
  * bọc ngoài, sinh thêm phương án túi niêm phong cho các món `mailer_ok` rồi
  * chọn:
- *  - Đơn toàn hàng mềm: mặc định ưu tiên túi nếu số kiện không tăng.
- *    Khi chọn ưu tiên chi phí, so túi và thùng theo chiến lược đó.
+ *  - Đơn toàn hàng mềm: so túi tốt nhất với thùng tốt nhất theo ĐÚNG luật bậc
+ *    của chế độ đang chọn (17/12/2026, phương án A); hòa mọi bậc → túi (§4).
+ *    1 túi ở chế độ ít kiện: chứng minh không thùng nào thắng túi bằng chính
+ *    `proveOptimality` (túi là phương án đang giữ) → nhãn như kiện thùng.
  *  - Đơn trộn mềm + cứng: phương án TÁCH (thùng cho hàng cứng + túi cho hàng
  *    mềm) chỉ thắng khi tổng chi phí ước tính rẻ hơn ít nhất
  *    `splitMinSavingVnd` — mặc định nghiêng về 1 kiện (khách nhận nhiều kiện
@@ -195,18 +199,25 @@ export function packIntoMailers(
   return parcels;
 }
 
-function resultOf(base: SolveResult, parcels: SolvedParcel[], explanation: string[]): SolveResult {
+function resultOf(
+  base: SolveResult,
+  parcels: SolvedParcel[],
+  explanation: string[],
+  proof?: Pick<ProofResult, 'label' | 'openCandidates'>,
+): SolveResult {
   return {
     status: 'ok',
     parcels,
     unplaced: [],
     lower_bound_parcels: Math.min(base.lower_bound_parcels, parcels.length),
-    proof: 'heuristic',
+    proof: proof?.label ?? 'heuristic',
     strategy: base.strategy,
     objective: objectiveOf(parcels, 0),
     explanation,
-    open_candidates: [],
+    open_candidates: proof?.openCandidates ?? [],
     stats: base.stats,
+    // Vết tìm kiếm của phương án thùng đã thua túi — FE ghi rõ kiện đi túi.
+    search: base.search,
   };
 }
 
@@ -387,25 +398,45 @@ function solveWithMailersCore(
 
   const hard = units.filter((u) => u.mailer_ok !== true);
   if (hard.length === 0) {
-    const candidate = resultOf(boxResult, softParcels, [
-      `Toàn bộ hàng mềm (đi túi niêm phong được) → túi ${mailerCodes} thay cho thùng (PACKAGING_STANDARD §4).`,
-    ]);
     const prefer = options.prefer ?? 'fewest_parcels';
-    const better =
-      boxResult.unplaced.length > 0 ||
-      (prefer === 'fewest_parcels'
-        ? candidate.parcels.length <= boxResult.parcels.length
-        : compareObjective(candidate.objective, boxResult.objective, prefer) <= 0);
-    if (!better) {
+    const mailerObjective = objectiveOf(softParcels, 0);
+    const boxCodes = boxResult.parcels.map((p) => p.box.code).join(' + ') || '—';
+    const boxIncomplete = boxResult.unplaced.length > 0 || boxResult.parcels.length === 0;
+    // Phương án A: cùng luật bậc với bộ giải thùng; hòa mọi bậc → túi (PACKAGING_STANDARD §4).
+    if (!boxIncomplete && compareObjective(mailerObjective, boxResult.objective, prefer) > 0) {
+      const why = describeDifference(boxResult.objective, mailerObjective, prefer) ?? 'tốt hơn theo chiến lược đang chọn';
       return {
         ...boxResult,
-        explanation: [
-          ...boxResult.explanation,
-          `Đã xét túi niêm phong ${mailerCodes} nhưng phương án thùng tốt hơn theo chiến lược đang chọn.`,
-        ],
+        explanation: [...boxResult.explanation, `Thùng ${boxCodes} tốt hơn túi niêm phong ${mailerCodes}: ${why}.`],
       };
     }
-    return candidate;
+    const versus = boxIncomplete
+      ? `Túi niêm phong ${mailerCodes}: phương án thùng không xếp hết hàng.`
+      : `Túi niêm phong ${mailerCodes} tốt hơn phương án thùng tốt nhất ${boxCodes}: ${
+          describeDifference(mailerObjective, boxResult.objective, prefer) ??
+          'ngang mọi bậc — hàng mềm ưu tiên túi (PACKAGING_STANDARD §4)'
+        }.`;
+    if (prefer !== 'fewest_parcels') {
+      return resultOf(boxResult, softParcels, [versus, 'Chế độ đang chọn không chạy phần chứng minh tối ưu.']);
+    }
+    if (softParcels.length > 1) {
+      return resultOf(boxResult, softParcels, [
+        versus,
+        'Hàng chia vào nhiều túi theo first-fit — chưa duyệt hết cách chia nên không chứng minh tối ưu.',
+      ]);
+    }
+    // 1 túi: các túi khác đã duyệt hết (packIntoMailers); còn phải loại mọi thùng có thể thắng túi.
+    const excluded = new Set(options.excludeBoxCodes ?? []);
+    const proof = proveOptimality(
+      units,
+      units.map(variantsOf),
+      boxes.filter((b) => !excluded.has(b.code)),
+      options.availability,
+      softParcels,
+      boxResult.lower_bound_parcels,
+      charge,
+    );
+    return resultOf(boxResult, softParcels, [versus, ...proof.explanation], proof);
   }
 
   // Đơn trộn: tách hàng cứng vào thùng + hàng mềm vào túi.
@@ -431,6 +462,7 @@ function solveWithMailersCore(
       ...hardResult.explanation,
       `Tách hàng mềm ra túi ${mailerCodes}: ước tính ${vnd(splitCost)} so với ${vnd(together)} khi gộp chung thùng ` +
         `(rẻ hơn ≥ ${vnd(minSaving)}, PACKAGING_STANDARD §6).`,
+      'Tách/gộp theo quy chuẩn §6 — không thuộc phần chứng minh tối ưu.',
     ]);
   }
   return resultOf(hardResult, splitParcels, [

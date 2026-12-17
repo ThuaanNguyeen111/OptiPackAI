@@ -9,6 +9,8 @@ import {
   CheckCircle2,
   ChevronDown,
   Eye,
+  ListOrdered,
+  Rotate3d,
   RefreshCw,
   Search,
   Shuffle,
@@ -73,6 +75,7 @@ import { boxSelectOption, boxSpecLine } from './box-option'
 import { MailerBadge, MailerNotice } from './MailerBadge'
 import { MoveItemDialog, type MoveItemInput } from './MoveItemDialog'
 import { PlanExplanation } from './PlanExplanation'
+import { BoxChoiceSteps } from './BoxChoiceSteps'
 import { canMoveAnyItem } from './move-item'
 import { RejectedPlanPanel } from './RejectedPlanPanel'
 import { missingReportLine } from '../../utils/missing-report'
@@ -389,7 +392,8 @@ const Packing3DBoxViewer = lazy(() =>
   import('./Packing3DBoxViewer').then((module) => ({ default: module.Packing3DBoxViewer })),
 )
 
-const desktopQuery = '(min-width: 64rem)'
+// Từ 80rem mới đủ chỗ cho cột 3D riêng; hẹp hơn thì 3D nằm trong cột kế hoạch.
+const desktopQuery = '(min-width: 80rem)'
 function subscribeDesktop(onChange: () => void) {
   const media = window.matchMedia(desktopQuery)
   media.addEventListener('change', onChange)
@@ -456,7 +460,11 @@ export function PackagingWorkbench() {
   const [rejectOpen, setRejectOpen] = useState(false)
   const [overrideReason, setOverrideReason] = useState('')
   const [guide3dActive, setGuide3dActive] = useState(false)
-  const [asideTab, setAsideTab] = useState<'guide' | 'layers' | 'compare'>('guide')
+  const [asideTab, setAsideTab] = useState<'plan' | 'guide' | 'layers' | 'compare'>('plan')
+  /** ≥ 80rem: hàng đợi là ngăn kéo phủ lên sân khấu 3D; tự mở khi chưa chọn nhóm. */
+  const [queueOpen, setQueueOpen] = useState(true)
+  const queueToggleRef = useRef<HTMLButtonElement>(null)
+  const queueDrawerRef = useRef<HTMLElement>(null)
   const [guideDetailOpen, setGuideDetailOpen] = useState(false)
   /** Khung nội dung app (chừa sidebar) — chi tiết 3D phủ full vùng này. */
   // Khung trang đã nằm trong DOM sau lần vẽ đầu; React tự đọc lại sau khi gắn.
@@ -492,6 +500,18 @@ export function PackagingWorkbench() {
     return () => window.clearInterval(timer)
   }, [])
 
+
+  const drawerOpen = desktop && (queueOpen || !selectedId)
+  useEffect(() => {
+    if (!drawerOpen || !selectedId) return
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape' || guideDetailOpen) return
+      setQueueOpen(false)
+      queueToggleRef.current?.focus()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [drawerOpen, selectedId, guideDetailOpen])
 
   useEffect(() => {
     if (!guideDetailOpen) return
@@ -1387,6 +1407,37 @@ export function PackagingWorkbench() {
   }
 
   const overParcelLimit = plan?.orders.some((order) => order.overParcelLimit) ?? false
+  // Dưới 80rem (không có sân khấu 3D) hoặc nhóm chưa có kiện thì không có tab: tấm bên phải luôn là Kế hoạch.
+  const sheetTab = desktop && plan && plan.parcels.length > 0 ? asideTab : 'plan'
+
+  const groupHeading: ReactNode = (
+    <>
+          {group && group.id === selectedId ? (
+            <>
+              <span className="font-mono">{displayRef(group.groupCode)}</span>
+              {group.orderPriority === 'express' ? (
+                <span className="rounded bg-warning-soft px-2 py-0.5 text-xs font-semibold text-warning">
+                  {vi ? 'Hỏa tốc' : 'Express'}
+                </span>
+              ) : null}
+              {expressClock(group, nowMs, vi) ? (
+                <ExpressRemain group={group} nowMs={nowMs} vi={vi} className="text-xs" />
+              ) : group.isOverdue ? (
+                <span className="inline-flex items-center gap-1 rounded bg-danger-soft px-2 py-0.5 text-xs font-medium text-danger">
+                  <AlertTriangle className="h-3 w-3" />
+                  {vi ? 'Quá hạn' : 'Overdue'}
+                </span>
+              ) : null}
+            </>
+          ) : selectedId ? (
+            <span className="font-mono">{displayRef(visibleGroups.find((row) => row.id === selectedId)?.groupCode)}</span>
+          ) : vi ? (
+            'Chưa chọn nhóm'
+          ) : (
+            'No group selected'
+          )}
+    </>
+  )
 
   return (
     <div className="mx-auto flex w-full max-w-[112rem] flex-col gap-4">
@@ -1413,11 +1464,37 @@ export function PackagingWorkbench() {
         </Button>
       </div>
 
-      <div className="pack-bench">
-        <section className="pack-bench-col">
+      <div className="pack-bench" data-queue={drawerOpen ? 'open' : undefined}>
+        {drawerOpen && selectedId ? (
+          // Bấm ra ngoài ngăn kéo để đóng; bàn phím dùng Esc hoặc nút đóng.
+          <div aria-hidden className="pack-queue-scrim" onClick={() => setQueueOpen(false)} />
+        ) : null}
+        <section
+          ref={queueDrawerRef}
+          id="pack-queue-drawer"
+          className="pack-bench-col pack-bench-queue"
+          aria-label={vi ? 'Hàng đợi' : 'Queue'}
+        >
           <div className="pack-bench-head">
             <div className="min-w-0 flex-1">
-              <h2>{vi ? 'Hàng đợi' : 'Queue'}</h2>
+              <div className="flex items-center justify-between gap-2">
+                <h2>{vi ? 'Hàng đợi' : 'Queue'}</h2>
+                {desktop && selectedId ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    iconOnly
+                    className="-my-1 -mr-2"
+                    aria-label={vi ? 'Đóng hàng đợi' : 'Close queue'}
+                    onClick={() => {
+                      setQueueOpen(false)
+                      queueToggleRef.current?.focus()
+                    }}
+                  >
+                    <X />
+                  </Button>
+                ) : null}
+              </div>
               {isViewOnlyTab ? (
                 <p className="pack-bench-viewonly">
                   {vi ? 'Chỉ xem' : 'View only'}
@@ -1485,6 +1562,7 @@ export function PackagingWorkbench() {
                     <Button
                       onClick={() => {
                         setSelectedId(g.id)
+                        if (desktop) setQueueOpen(false)
                         // Màn hẹp: chi tiết nằm dưới hàng đợi — cuộn tới để thấy ngay nhóm vừa chọn.
                         if (window.matchMedia('(max-width: 1023px)').matches) {
                           requestAnimationFrame(() => document.querySelector('.pack-bench-detail')?.scrollIntoView({ block: 'start' }))
@@ -1498,13 +1576,12 @@ export function PackagingWorkbench() {
                         <span className="font-mono text-sm font-semibold text-ink">
                           {displayRef(g.groupCode)}
                         </span>
+                        {/* Tên sàn đã có ở đầu cột kế hoạch; thẻ hàng đợi chỉ giữ mã nhóm. */}
                         {g.orderPriority === 'express' ? (
                           <span className="rounded bg-warning-soft px-1.5 py-px text-xs font-semibold text-warning">
                             {vi ? 'Hỏa tốc' : 'Express'}
                           </span>
-                        ) : (
-                          <span className="text-xs text-ink-subtle">{platformName(g.platform)}</span>
-                        )}
+                        ) : null}
                       </div>
                       <div className="mt-1.5 flex items-center gap-2 text-xs">
                         <span
@@ -1535,7 +1612,6 @@ export function PackagingWorkbench() {
                       </div>
                       {g.orderPriority === 'express' ? (
                         <p className="mt-1 text-xs">
-                          <span className="text-ink-subtle">{platformName(g.platform)} · </span>
                           <ExpressRemain group={g} nowMs={nowMs} vi={vi} />
                         </p>
                       ) : null}
@@ -1601,44 +1677,159 @@ export function PackagingWorkbench() {
           ) : null}
         </section>
 
-        <section className="pack-bench-col pack-bench-detail">
+        {/* Cột giữa: 3D là vùng lớn nhất; đặt trước cột kế hoạch để thứ tự Tab khớp thứ tự nhìn. */}
+        <aside className="pack-bench-col pack-bench-guide hidden xl:flex" aria-label={vi ? 'Sân khấu 3D' : '3D stage'}>
+          <div className="pack-bench-head pack-stage-head">
+            <Button
+              ref={queueToggleRef}
+              variant={drawerOpen ? 'primary' : 'secondary'}
+              size="sm"
+              className="shrink-0 pr-2"
+              icon={<ListOrdered aria-hidden />}
+              aria-expanded={drawerOpen}
+              aria-controls="pack-queue-drawer"
+              onClick={() => {
+                const next = !drawerOpen
+                setQueueOpen(next)
+                if (next) requestAnimationFrame(() => queueDrawerRef.current?.querySelector<HTMLElement>('input, button')?.focus())
+              }}
+            >
+              {vi ? 'Hàng đợi' : 'Queue'}
+              {/* Cùng kiểu chip số với tab hàng đợi phía trên. */}
+              <span className="pack-count-chip">{visibleGroups.length}</span>
+            </Button>
+            <span aria-hidden className="h-5 w-px shrink-0 bg-line" />
+            <h2 className="flex min-w-0 flex-1 items-center gap-2 truncate">{groupHeading}</h2>
+            <span className="inline-flex shrink-0 items-center gap-1.5 text-xs text-ink-subtle">
+              <Rotate3d className="size-3.5" aria-hidden />
+              {vi ? 'Kéo để xoay' : 'Drag to orbit'}
+            </span>
+          </div>
+          <div className="flex min-h-0 flex-1 flex-col p-3">
+            {desktop && guideParcel ? (
+              <Suspense fallback={<LoadingSkeleton label={vi ? 'Đang tải 3D…' : 'Loading 3D…'} rows={2} />}>
+                <Packing3DBoxViewer
+                  plan={plan}
+                  parcelNo={parcelNo}
+                  onParcelChange={setParcelNo}
+                  stepIndex={guideStepIndex}
+                  onStepIndexChange={setGuideStepIndex}
+                  autoRotate={guide3dActive || tab === 'approved_for_packing'}
+                  className="relative min-h-0 w-full flex-1 select-none overflow-hidden rounded-lg border border-line-strong bg-stage-3d"
+                  onOpenDetail={() => setGuideDetailOpen(true)}
+                />
+              </Suspense>
+            ) : (
+              <div className="grid flex-1 place-items-center rounded-lg border border-dashed border-line-strong bg-stage-3d p-6 text-center text-sm text-stage-3d-muted">
+                {!selectedId
+                  ? vi
+                    ? 'Chọn một nhóm đơn trong hàng đợi để xem kiện 3D.'
+                    : 'Pick an order group from the queue to see its parcels in 3D.'
+                  : detailLoading
+                    ? vi
+                      ? 'Đang tải kế hoạch…'
+                      : 'Loading plan…'
+                    : vi
+                      ? 'Nhóm này chưa có kế hoạch để dựng 3D.'
+                      : 'This group has no plan to render yet.'}
+              </div>
+            )}
+          </div>
+        </aside>
+
+        <section className="pack-bench-col pack-bench-detail" aria-label={vi ? 'Kế hoạch đóng gói' : 'Packing plan'}>
           <div className="pack-bench-head">
-            <div className="min-w-0">
-              <h2 className="flex flex-wrap items-center gap-2">
-                {group && group.id === selectedId ? (
-                  <>
-                    <span>
-                      {platformName(group.platform)}{' '}
-                      <span className="font-mono">
-                        {displayRef(group.groupCode)}
-                      </span>
-                    </span>
-                    {group.orderPriority === 'express' ? (
-                      <span className="rounded bg-warning-soft px-2 py-0.5 text-xs font-semibold text-warning">
-                        {vi ? 'Hỏa tốc' : 'Express'}
-                      </span>
-                    ) : null}
-                    {expressClock(group, nowMs, vi) ? (
-                      <ExpressRemain group={group} nowMs={nowMs} vi={vi} className="text-xs" />
-                    ) : group.isOverdue ? (
-                      <span className="inline-flex items-center gap-1 rounded bg-danger-soft px-2 py-0.5 text-xs font-medium text-danger">
-                        <AlertTriangle className="h-3 w-3" />
-                        {vi ? 'Quá hạn' : 'Overdue'}
-                      </span>
-                    ) : null}
-                  </>
-                ) : selectedId ? (
-                  <span className="font-mono">{displayRef(visibleGroups.find((row) => row.id === selectedId)?.groupCode)}</span>
-                ) : vi ? (
-                  'Chưa chọn nhóm'
+            <div className="min-w-0 flex-1">
+              {desktop ? (
+                plan && plan.parcels.length > 0 ? (
+                    <Tabs value={sheetTab} onValueChange={(next) => setAsideTab(next as typeof asideTab)} className="min-w-0 flex-1 gap-0">
+                      <TabsList className="border-b-0">
+                        <TabsTrigger value="plan">{vi ? 'Kế hoạch' : 'Plan'}</TabsTrigger>
+                        <TabsTrigger value="guide">{vi ? 'Hướng dẫn' : 'Guide'}</TabsTrigger>
+                        {hasLayers(guideParcel) ? (
+                          <TabsTrigger value="layers">{vi ? 'Theo lớp' : 'Layers'}</TabsTrigger>
+                        ) : null}
+                        <TabsTrigger value="compare">{vi ? 'So sánh thùng' : 'Compare boxes'}</TabsTrigger>
+                      </TabsList>
+                    </Tabs>
                 ) : (
-                  'No group selected'
-                )}
-              </h2>
+                  <h2 className="pb-3">{vi ? 'Kế hoạch' : 'Plan'}</h2>
+                )
+              ) : (
+                <h2 className="flex flex-wrap items-center gap-2">{groupHeading}</h2>
+              )}
             </div>
           </div>
-          <div className="pack-bench-scroll pb-12">
-          {!selectedId ? (
+          <div className="pack-bench-scroll pb-12" data-guide-scroll={sheetTab === 'plan' ? undefined : ''}>
+          {sheetTab !== 'plan' ? (
+            <div className="space-y-3 text-xs text-ink">
+            {sheetTab === 'compare' ? (
+              selectParcel(plan, parcelNo)?.boxComparison ? (
+                <BoxComparisonTable
+                  comparison={selectParcel(plan, parcelNo)?.boxComparison}
+                  vi={vi}
+                  itemCount={selectParcel(plan, parcelNo)?.placements?.length ?? null}
+                />
+              ) : plan && plan.parcels.length > 0 ? (
+                <p className="mt-3 text-xs text-ink-subtle">
+                  {vi
+                    ? 'Chưa có bảng so sánh thùng cho kiện này. Tính lại kế hoạch để xem các lựa chọn.'
+                    : 'No box comparison is available for this parcel. Recalculate the plan to see options.'}
+                </p>
+              ) : null
+            ) : null}
+            {sheetTab === 'layers' && plan && guideParcel && hasLayers(guideParcel) ? (
+              <LayerList
+                parcel={guideParcel}
+                profiles={plan.itemProfiles}
+                activeIndex={guideStepIndex}
+                onSelect={setGuideStepIndex}
+                vi={vi}
+              />
+            ) : null}
+            {sheetTab === 'guide' && plan && plan.parcels.length > 0 ? (
+              <div className="space-y-3 text-xs text-ink">
+                <GuideSteps
+                  guide={guideParcel?.guide}
+                  parcel={guideParcel}
+                  profiles={plan.itemProfiles}
+                  activeIndex={guideStepIndex}
+                  onSelect={setGuideStepIndex}
+                  vi={vi}
+                  busy={actionBusy}
+                  onWrite={() => void onWriteGuide()}
+                  onPrintSlip={canPrintSlip(guideParcel) ? () => void onPrintSlip(guideParcel.parcelNo) : undefined}
+                />
+                {guideParcel?.guide && group ? (
+                  <GuideRating
+                    key={`${String(guideParcel.parcelNo)}:${guideParcel.guide.source}`}
+                    groupId={group.id}
+                    parcelNo={guideParcel.parcelNo}
+                    guide={guideParcel.guide}
+                    vi={vi}
+                    onPlan={(next) => setPlan((current) => retainProfileStale(current, next))}
+                    onToast={showToast}
+                  />
+                ) : null}
+                {guideParcel && group ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <GuideFeedbackButton
+                      key={guideParcel.parcelNo}
+                      groupId={group.id}
+                      parcelNo={guideParcel.parcelNo}
+                      vi={vi}
+                      hasGuide={Boolean(guideParcel.guide)}
+                      boxRows={guideParcel.boxComparison?.rows}
+                    />
+                    {guideParcel.guide && session?.role === UserRole.ADMIN ? (
+                      <GuideTraceButton groupId={group.id} parcelNo={guideParcel.parcelNo} vi={vi} />
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+            </div>
+          ) : !selectedId ? (
             <div className="space-y-2">
               {isViewOnlyTab ? (
                 <>
@@ -1679,6 +1870,12 @@ export function PackagingWorkbench() {
             <p className="text-sm text-danger">{detailError}</p>
           ) : group ? (
             <div className="space-y-5">
+              {/* AOFP-575 — vì sao chọn thùng/túi của kiện đang xem. */}
+              {plan && plan.parcels.length > 0 && tab !== 'partial_needs_review' && tab !== 'awaiting_packaging' ? (
+                <section className="rounded-lg border border-line bg-surface p-4">
+                  <BoxChoiceSteps plan={plan} parcel={plan.parcels.find((p) => p.parcelNo === parcelNo) ?? plan.parcels[0]!} onParcelChange={setParcelNo} />
+                </section>
+              ) : null}
               {/* Trạng thái trùng tên tab thì bỏ; chỉ hiện khi khác (vd nhóm đang đóng trong tab Đang đóng gói). */}
               {statusDiffers ||
               group.packagingDeadline ||
@@ -2303,7 +2500,8 @@ export function PackagingWorkbench() {
                         </ul>
                       </div>
                     )}
-                    {plan ? <PlanExplanation orders={plan.orders} vi={vi} /> : null}
+                    {/* Admin đọc các câu giải thích ở mục Chứng chỉ của khối trên. */}
+                    {plan && session?.role !== UserRole.ADMIN ? <PlanExplanation orders={plan.orders} vi={vi} /> : null}
                     <details className="mt-3 border-t border-line pt-3">
                       <summary className="cursor-pointer text-xs font-medium text-ink-muted hover:text-ink">
                         {vi ? 'Tồn thùng' : 'Box stock'}
@@ -2400,8 +2598,8 @@ export function PackagingWorkbench() {
             </div>
           ) : null}
 
-            {/* Mobile: 3D nằm dưới chi tiết, cuộn theo trang */}
-            <div className="mt-5 space-y-2 border-t border-line pt-4 lg:hidden">
+            {/* Dưới 80rem không có sân khấu 3D: 3D nằm dưới chi tiết, cuộn theo cột */}
+            <div className="mt-5 space-y-2 border-t border-line pt-4 xl:hidden">
               <p className="text-xs font-semibold uppercase tracking-wide text-ink-subtle">
                 {guide3dActive || tab === 'approved_for_packing'
                   ? vi
@@ -2466,133 +2664,6 @@ export function PackagingWorkbench() {
           ) : null}
         </section>
 
-        <aside className="pack-bench-col pack-bench-guide hidden lg:flex">
-          <div className="pack-bench-head">
-            <h2 className="flex items-baseline gap-2">
-              {guide3dActive || tab === 'approved_for_packing'
-                ? vi
-                  ? 'Hướng dẫn 3D'
-                  : '3D packing guide'
-                : vi
-                  ? 'Xem trước 3D'
-                  : '3D preview'}
-              <span className="text-xs font-normal text-ink-muted">
-                {vi ? 'kéo để xoay' : 'drag to orbit'}
-              </span>
-            </h2>
-          </div>
-          {/* 3D ghim trên, danh sách bước cuộn riêng bên dưới: tự cuộn theo bước đang phát không đẩy 3D ra khỏi màn hình. */}
-          <div className="flex min-h-0 flex-1 flex-col px-3 pt-3">
-            {desktop && guideParcel ? (
-              <Suspense fallback={<LoadingSkeleton label={vi ? 'Đang tải 3D…' : 'Loading 3D…'} rows={2} />}>
-                <Packing3DBoxViewer
-                  showCaption={false}
-                  plan={plan}
-                  parcelNo={parcelNo}
-                  onParcelChange={setParcelNo}
-                  stepIndex={guideStepIndex}
-                  onStepIndexChange={setGuideStepIndex}
-                  autoRotate={guide3dActive || tab === 'approved_for_packing'}
-                  className="pack-viewer relative w-full shrink-0 select-none overflow-hidden rounded-lg border border-line-strong bg-stage-3d"
-                  onOpenDetail={() => setGuideDetailOpen(true)}
-                />
-              </Suspense>
-            ) : null}
-            {plan && plan.parcels.length > 0 ? (
-              <div className="mt-2.5 mb-2 flex shrink-0 items-center gap-2 border-b border-frame">
-                <Tabs value={asideTab} onValueChange={(next) => setAsideTab(next as typeof asideTab)} className="min-w-0 flex-1 gap-0">
-                  <TabsList className="border-b-0">
-                    <TabsTrigger value="guide">{vi ? 'Hướng dẫn' : 'Guide'}</TabsTrigger>
-                    {hasLayers(guideParcel) ? (
-                      <TabsTrigger value="layers">{vi ? 'Theo lớp' : 'Layers'}</TabsTrigger>
-                    ) : null}
-                    <TabsTrigger value="compare">{vi ? 'So sánh thùng' : 'Compare boxes'}</TabsTrigger>
-                  </TabsList>
-                </Tabs>
-                {asideTab === 'guide' ? (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="mb-1 shrink-0 text-xs text-primary"
-                    loading={actionBusy}
-                    icon={<RefreshCw aria-hidden />}
-                    onClick={() => void onWriteGuide()}
-                  >
-                    {guideParcel?.guide ? (vi ? 'Viết lại' : 'Rewrite') : vi ? 'Viết hướng dẫn' : 'Write guide'}
-                  </Button>
-                ) : null}
-              </div>
-
-            ) : null}
-            <div data-guide-scroll className="pack-guide-scroll min-h-0 flex-1 overflow-y-auto pb-3">
-            {asideTab === 'compare' ? (
-              selectParcel(plan, parcelNo)?.boxComparison ? (
-                <BoxComparisonTable
-                  comparison={selectParcel(plan, parcelNo)?.boxComparison}
-                  vi={vi}
-                  itemCount={selectParcel(plan, parcelNo)?.placements?.length ?? null}
-                />
-              ) : plan && plan.parcels.length > 0 ? (
-                <p className="mt-3 text-xs text-ink-subtle">
-                  {vi
-                    ? 'Chưa có bảng so sánh thùng cho kiện này. Tính lại kế hoạch để xem các lựa chọn.'
-                    : 'No box comparison is available for this parcel. Recalculate the plan to see options.'}
-                </p>
-              ) : null
-            ) : null}
-            {asideTab === 'layers' && plan && guideParcel && hasLayers(guideParcel) ? (
-              <LayerList
-                parcel={guideParcel}
-                profiles={plan.itemProfiles}
-                activeIndex={guideStepIndex}
-                onSelect={setGuideStepIndex}
-                vi={vi}
-              />
-            ) : null}
-            {asideTab === 'guide' && plan && plan.parcels.length > 0 ? (
-              <div className="space-y-3 text-xs text-ink">
-                <GuideSteps
-                  guide={guideParcel?.guide}
-                  parcel={guideParcel}
-                  profiles={plan.itemProfiles}
-                  activeIndex={guideStepIndex}
-                  onSelect={setGuideStepIndex}
-                  vi={vi}
-                  busy={actionBusy}
-                  showHeader={false}
-                  onPrintSlip={canPrintSlip(guideParcel) ? () => void onPrintSlip(guideParcel.parcelNo) : undefined}
-                />
-                {guideParcel?.guide && group ? (
-                  <GuideRating
-                    key={`${String(guideParcel.parcelNo)}:${guideParcel.guide.source}`}
-                    groupId={group.id}
-                    parcelNo={guideParcel.parcelNo}
-                    guide={guideParcel.guide}
-                    vi={vi}
-                    onPlan={(next) => setPlan((current) => retainProfileStale(current, next))}
-                    onToast={showToast}
-                  />
-                ) : null}
-                {guideParcel && group ? (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <GuideFeedbackButton
-                      key={guideParcel.parcelNo}
-                      groupId={group.id}
-                      parcelNo={guideParcel.parcelNo}
-                      vi={vi}
-                      hasGuide={Boolean(guideParcel.guide)}
-                      boxRows={guideParcel.boxComparison?.rows}
-                    />
-                    {guideParcel.guide && session?.role === UserRole.ADMIN ? (
-                      <GuideTraceButton groupId={group.id} parcelNo={guideParcel.parcelNo} vi={vi} />
-                    ) : null}
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-            </div>
-          </div>
-        </aside>
       </div>
 
       {guideDetailOpen && stageEl && plan

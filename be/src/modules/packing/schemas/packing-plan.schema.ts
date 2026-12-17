@@ -401,6 +401,42 @@ export class PlanStockSuggestion {
 }
 export const PlanStockSuggestionSchema = SchemaFactory.createForClass(PlanStockSuggestion);
 
+/** AOFP-575 — số cách xếp đủ món theo số kiện. */
+@Schema({ _id: false })
+export class PlanSearchCount {
+  @Prop({ type: Number, required: true }) parcels!: number;
+  @Prop({ type: Number, required: true }) count!: number;
+}
+export const PlanSearchCountSchema = SchemaFactory.createForClass(PlanSearchCount);
+
+/** AOFP-575 — vết bộ giải của 1 đơn (chỉ số đếm, kích thước cố định). Kế hoạch cũ: null. */
+@Schema({ _id: false })
+export class PlanSearch {
+  @Prop({ type: Number, required: true }) evaluations!: number;
+  @Prop({ type: Number, required: true }) generations!: number;
+  @Prop({ type: Number, default: null }) population_size!: number | null;
+  @Prop({ type: Number, default: null }) best_at!: number | null;
+  @Prop({ type: Number, required: true }) improvements!: number;
+  /** Tối đa vài dòng (số kiện khác nhau mà bộ giải từng thử). */
+  @Prop({ type: [PlanSearchCountSchema], default: [] }) by_parcels!: PlanSearchCount[];
+  @Prop({ type: Number, required: true }) incomplete!: number;
+  @Prop({ type: Number, required: true }) rejected_by_measure!: number;
+  @Prop({ type: Number, required: true }) open_after_measure!: number;
+}
+export const PlanSearchSchema = SchemaFactory.createForClass(PlanSearch);
+
+/** AOFP-575 — CP-SAT kiểm 1 tổ hợp thùng. */
+@Schema({ _id: false })
+export class PlanCpSatCheck {
+  @Prop({ type: [String], default: [] }) boxes!: string[];
+  @Prop({ type: String, required: true, enum: ['feasible', 'infeasible', 'unknown'] }) status!: 'feasible' | 'infeasible' | 'unknown';
+  @Prop({ type: Number, required: true }) wall_ms!: number;
+}
+export const PlanCpSatCheckSchema = SchemaFactory.createForClass(PlanCpSatCheck);
+
+/** Giữ tối đa chừng này kết quả CP-SAT (theo thứ tự kiểm); tổng số ở cp_sat_checked. */
+export const MAX_CP_SAT_CHECKS_STORED = 50;
+
 @Schema({ _id: false })
 export class PlanOrder {
   @Prop({ type: SchemaTypes.ObjectId, required: true }) order_id!: Types.ObjectId;
@@ -420,6 +456,9 @@ export class PlanOrder {
   @Prop({ type: Number, default: 0 }) lower_bound_parcels!: number;
   @Prop({ type: [String], default: [] }) explanation!: string[];
   @Prop({ required: true }) strategy!: string;
+  @Prop({ type: PlanSearchSchema, default: null }) search?: PlanSearch | null;
+  @Prop({ type: [PlanCpSatCheckSchema], default: [] }) cp_sat_checks?: PlanCpSatCheck[];
+  @Prop({ type: Number, default: 0 }) cp_sat_checked?: number;
   @Prop({ type: String, required: true, enum: CP_SAT_STATES }) cp_sat!: CpSatState;
   @Prop({ type: PlanStockSuggestionSchema, default: null }) stock_suggestion!: PlanStockSuggestion | null;
   /** Số kiện vượt `max_parcels_per_order` trong packing_settings — duyệt phải ghi lý do. */
