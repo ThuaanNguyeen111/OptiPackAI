@@ -6171,3 +6171,9 @@ Làm trên `main` sau PR #503 (`5dbe1f1d`). Chỉ sửa `fe/` + checklist; BE kh
 
 - Bạn của Thuận rà lại 20.8 / 20.9 / 30.4: 20.8 (không có `source` ở proof-photos) và 20.9 (BE không nhận `scanned_code` / `scan_skipped_reason`) đúng như checklist. 30.4 checklist ghi nhầm "BE vẫn chặn": luật tải > vỏ đã bỏ 09/12 (`packaging.errors.ts` giữ mã `PKG_BOX_LOAD_NOT_ABOVE_TARE` nhưng không ném; spec `packaging-box.service.spec.ts` "thùng nhỏ vỏ nặng hơn tải vẫn hợp lệ"). Trần còn hiệu lực ở DTO: `BOX_MAX_TARE_G = 5000`, `BOX_MAX_LOAD_G = 50000`, `MATERIAL_MAX_WEIGHT_PER_UNIT_G = 1000`.
 - Kết luận không đổi: cả 3 mục không cần làm. Sửa lại câu ghi chú cho đúng.
+
+### 17/12/2026 (tối) — AOFP-609: rà lại toàn bộ việc đã giao trong ngày trước khi gửi file
+
+- Thuận nhắc: còn lặt vặt, phải check kỹ trước khi đưa file. Rà lại từng câu đã ghi hôm nay theo code:
+  - FE checklist: 30.6 ghi nhầm file (`PackingSessionPanel` là ghi chú tháo kiện, `NewReceiptForm` là ghi chú phiếu nhập) → sửa: ô ghi chú báo thiếu không còn trên web, app RN `maxLength={500}`. 30.5 thêm "lệch ít nhất" 0 – 0,5 kg (`lib/weight-tolerance.ts`). Mục 43.1/43.2/43.4/43.5/43.6 dò lại đúng (route, quyền, hàm).
+  - Kịch bản demo: "Số đơn" hiện dạng `2/2`; thông báo đúng chữ "Bạn được giao lấy hàng một nhóm đơn"; hỏa tốc chờ khách là nhãn đếm ngược "Chờ khách · còn …" (không phải "Chờ khách xác nhận"); đơn hỏa tốc trên bảng hiện ở cột *Ưu tiên*, cột *Hạn đóng gói* chỉ khi bật lọc Hỏa tốc; khối thiếu hàng ghi "<SKU>: cần, giữ, thiếu"; checkout hỏa tốc ngoài vùng bị mờ kèm lý do. Đã dò: chỉ Admin `canReassignPicker`, nhân viên kho `canClaimUnassignedPick`; WarehousePage không tự tải lại (bad case 2 tab đúng); báo thiếu báo Store Owner + Packaging Staff.
