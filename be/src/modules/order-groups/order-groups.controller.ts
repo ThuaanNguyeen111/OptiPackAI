@@ -708,8 +708,9 @@ export class OrderGroupsController {
   async pick(
     @Param('id') id: string,
     @Body() body: TransitionOrderGroupDto,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<OrderGroupResponse> {
-    const group = await this.pickingService.confirmPicked(id, body.expected_version);
+    const group = await this.pickingService.confirmPicked(id, body.expected_version, user.userId);
     return buildOrderGroupResponse(this.orderGroupsService, group);
   }
 

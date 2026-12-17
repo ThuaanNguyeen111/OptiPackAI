@@ -1462,6 +1462,10 @@ export class OrderGroupsService {
     // + chuyển group cùng lúc). KHÔNG truyền session = hành vi CŨ y hệt,
     // 4 chỗ gọi hiện có (pick/ship/deliver/return) không cần sửa gì.
     session?: ClientSession,
+    // 17/12/2026 — người thực hiện, ghi vào sổ hoạt động. Trước đây mọi lần đổi trạng thái đều
+    // ghi "Hệ thống" nên trang Sự cố không biết ai đã lấy xong món thay (hàng hỏng) hay ai xử lý.
+    // Không truyền (cron, luồng tự động) = vẫn ghi không có người như cũ.
+    actorId: string | null = null,
   ): Promise<OrderGroupDocument> {
     const group = await this.findOrderGroupById(groupId, session); // đọc cùng snapshot với lần ghi
     // AOFP-312 — version cũ báo 409 TRƯỚC khi xét luồng: bên thua đến sau khi bên thắng đã
@@ -1503,6 +1507,7 @@ export class OrderGroupsService {
       orderGroupId: updated._id,
       entityType: 'order_group',
       entityId: updated._id,
+      actorId,
       fromStatus: group.fulfillment_status,
       toStatus: targetStatus,
     }, session);

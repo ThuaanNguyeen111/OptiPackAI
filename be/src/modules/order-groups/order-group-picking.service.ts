@@ -563,6 +563,7 @@ export class OrderGroupPickingService {
   async confirmPicked(
     groupId: string,
     expectedVersion: number,
+    actorId: string | null = null,
   ): Promise<OrderGroupDocument> {
     const group = await this.core.loadGroupOrThrow(groupId);
     // AOFP-312 — bấm trùng "lấy xong": bên đến sau thấy nhóm đã picked → phải là 409 version.
@@ -609,6 +610,8 @@ export class OrderGroupPickingService {
       groupId,
       GroupFulfillmentStatus.PICKED,
       expectedVersion,
+      undefined,
+      actorId,
     );
   }
 

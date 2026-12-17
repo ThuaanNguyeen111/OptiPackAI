@@ -428,6 +428,17 @@ describe('OrderGroupsService — luồng lấy hàng', () => {
     });
   });
 
+  it('confirmPicked truyền người bấm "lấy xong" vào lần đổi trạng thái (sổ hoạt động không còn "Hệ thống")', async () => {
+    mockGroup();
+    mockOrderedItems([{ sku: 'AO', quantity: 2 }]);
+    mockPickedEvents([{ seller_sku: 'AO', scanned_quantity: 2 }]);
+    const transition = jest.spyOn(service, 'transitionFulfillmentStatus').mockResolvedValue({} as never);
+
+    await pickingFor(service).confirmPicked(groupId, 3, 'user-1');
+
+    expect(transition).toHaveBeenCalledWith(groupId, GroupFulfillmentStatus.PICKED, 3, undefined, 'user-1');
+  });
+
   it('picking-list KHÔNG chặn SKU chưa đo: trả số đặt + đã quét, số đo null, ready=false', async () => {
     mockGroup();
     mockOrderedItems([
