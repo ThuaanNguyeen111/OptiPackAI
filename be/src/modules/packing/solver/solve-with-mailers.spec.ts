@@ -281,6 +281,8 @@ describe('solveWithMailers — túi hay thùng theo luật bậc + chứng minh'
     expect(r.proof).toBe('optimal_global');
     expect(r.open_candidates).toEqual([]);
     expect(r.explanation[0]).toMatch(/^Túi niêm phong MAILER-\S+ tốt hơn phương án thùng tốt nhất CTN-\d+: /);
+    // Vết bộ giải là của phép chứng minh túi: thùng nào cũng đắt hơn ở cùng bậc cước → không tổ hợp nào phải đo, CP-SAT không cần.
+    expect(r.search).toMatchObject({ rejected_by_measure: 0, open_after_measure: 0 });
   });
 
   it('túi đắt hơn thùng mà cùng bậc cước → thùng thắng ở bậc giá (không còn luật ưu tiên túi vô điều kiện)', () => {

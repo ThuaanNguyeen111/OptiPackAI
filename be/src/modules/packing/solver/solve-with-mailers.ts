@@ -203,7 +203,7 @@ function resultOf(
   base: SolveResult,
   parcels: SolvedParcel[],
   explanation: string[],
-  proof?: Pick<ProofResult, 'label' | 'openCandidates'>,
+  proof?: Pick<ProofResult, 'label' | 'openCandidates' | 'rejected'>,
 ): SolveResult {
   return {
     status: 'ok',
@@ -216,8 +216,10 @@ function resultOf(
     explanation,
     open_candidates: proof?.openCandidates ?? [],
     stats: base.stats,
-    // Vết tìm kiếm của phương án thùng đã thua túi — FE ghi rõ kiện đi túi.
-    search: base.search,
+    // Bước tìm là của phương án thùng đã thua túi; bước phép đo là của phép chứng minh túi (không chứng minh = 0).
+    search: base.search
+      ? { ...base.search, rejected_by_measure: proof?.rejected ?? 0, open_after_measure: proof?.openCandidates.length ?? 0 }
+      : base.search,
   };
 }
 
