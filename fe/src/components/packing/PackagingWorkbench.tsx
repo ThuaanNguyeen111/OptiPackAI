@@ -76,7 +76,6 @@ import { MailerBadge, MailerNotice } from './MailerBadge'
 import { MoveItemDialog, type MoveItemInput } from './MoveItemDialog'
 import { PlanExplanation } from './PlanExplanation'
 import { BoxChoiceSteps } from './BoxChoiceSteps'
-import { SolverTrace } from './SolverTrace'
 import { canMoveAnyItem } from './move-item'
 import { RejectedPlanPanel } from './RejectedPlanPanel'
 import { missingReportLine } from '../../utils/missing-report'
@@ -1875,9 +1874,6 @@ export function PackagingWorkbench() {
               {plan && plan.parcels.length > 0 && tab !== 'partial_needs_review' && tab !== 'awaiting_packaging' ? (
                 <section className="rounded-lg border border-line bg-surface p-4">
                   <BoxChoiceSteps plan={plan} parcel={plan.parcels.find((p) => p.parcelNo === parcelNo) ?? plan.parcels[0]!} onParcelChange={setParcelNo} />
-                  <div className="mt-4 border-t border-line pt-4">
-                    <SolverTrace plan={plan} />
-                  </div>
                 </section>
               ) : null}
               {/* Trạng thái trùng tên tab thì bỏ; chỉ hiện khi khác (vd nhóm đang đóng trong tab Đang đóng gói). */}
