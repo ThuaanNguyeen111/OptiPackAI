@@ -16,6 +16,7 @@ import {
   RefreshCw,
   Search,
   Shuffle,
+  Store,
   X,
   XCircle,
 } from 'lucide-react'
@@ -224,6 +225,11 @@ type QueueTab =
   | 'pending_approval'
   | 'blocked'
   | 'packed'
+
+/** Chữ cái đầu của tên gọi (từ cuối — tên người Việt) cho ô đại diện người nhận. */
+function recipientInitial(name: string): string {
+  return name.trim().split(/\s+/).at(-1)?.charAt(0).toLocaleUpperCase('vi') || '?'
+}
 
 function groupMatchesSearch(group: OrderGroup, query: string): boolean {
   const q = query.trim().toLowerCase()
@@ -2098,20 +2104,45 @@ export function PackagingWorkbench() {
                   </div>
                   <div className="mt-2 space-y-3">
                     {packOrders.map((order) => (
-                      <div key={order.id}>
-                        <p className="mb-1.5 text-xs text-ink-muted">
-                          {platformName(order.platform)} · <span className="font-medium text-ink">{order.recipientName}</span>
-                        </p>
-                        <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-surface">
+                      <div key={order.id} className="overflow-hidden rounded-lg border border-line bg-surface">
+                        <div className="flex items-center gap-3 border-b border-line bg-surface-alt px-3.5 py-2.5">
+                          <span className="grid size-9 shrink-0 place-items-center rounded-full bg-primary-soft text-sm font-semibold text-primary" aria-hidden>
+                            {recipientInitial(order.recipientName)}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-base leading-snug font-semibold text-ink" title={order.recipientName}>
+                              {order.recipientName || (vi ? 'Chưa có tên người nhận' : 'No recipient name')}
+                            </p>
+                            <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs">
+                              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-surface px-2 py-0.5 font-medium text-ink ring-1 ring-line">
+                                <Store className="size-3 text-ink-muted" aria-hidden />
+                                {platformName(order.platform)}
+                              </span>
+                              {order.platformOrderId ? (
+                                <span className="truncate font-mono text-ink-subtle" title={order.platformOrderId}>
+                                  {order.platformOrderId}
+                                </span>
+                              ) : null}
+                            </p>
+                          </div>
+                        </div>
+                        <ul className="divide-y divide-line">
                           {order.items.map((item, idx) => (
-                            <li key={`${item.sku}-${String(idx)}`} className="flex items-center gap-3 px-3.5 py-2">
+                            <li key={`${item.sku}-${String(idx)}`} className="flex items-center gap-3 px-3.5 py-2.5">
                               <span className="min-w-0 flex-1">
                                 <span className="block truncate text-sm font-medium text-ink" title={item.name}>
                                   {item.name}
                                 </span>
                                 <span className="block truncate font-mono text-xs text-ink-subtle">{item.sku}</span>
                               </span>
-                              <span className="grid h-7 min-w-8 shrink-0 place-items-center rounded-md bg-surface-alt px-2 text-sm font-semibold text-ink tabular-nums">
+                              {/* ×1 là mặc định nên nhạt; từ ×2 tô màu để người đóng không bỏ sót. */}
+                              <span
+                                className={
+                                  item.quantity > 1
+                                    ? 'shrink-0 rounded-md bg-primary-soft px-2 py-0.5 text-sm font-semibold text-primary tabular-nums'
+                                    : 'shrink-0 px-2 text-sm text-ink-subtle tabular-nums'
+                                }
+                              >
                                 ×{String(item.quantity)}
                               </span>
                             </li>
