@@ -29,9 +29,11 @@ export interface ChoiceFacts {
   chosenCode: string;
   /** Có kết luận đã chứng minh tối ưu — không có thì bản AI không được tự khẳng định. */
   proven: boolean;
+  /** Mã thùng/túi CP-SAT đã thật sự kiểm — câu nói CP-SAT chứng minh phải nêu đúng các mã này. */
+  cpSatCodes: string[];
   template: ChoiceExplanation;
   /** Mục viết cố định từ số liệu (AI không viết lại): thử gì + lược dần, và cắt hạ. */
-  fixed: { search: ChoicePoint[]; cut: ChoicePoint | null };
+  fixed: { search: ChoicePoint[]; cut: ChoicePoint | null; better: ChoicePoint | null };
 }
 
 interface PlanLike {
@@ -169,10 +171,10 @@ function big(log10: number): string {
 function searchStory(s: Search, strategy: string, lowerBound: number, used: number): string[] {
   const sp = s.space ? spaceOf(s.space) : null;
   if (strategy === 'exhaustive' && sp)
-    return [`Phương pháp: vét cạn — ${sp.formula} = ${n(s.evaluations)} cách, không quá trần ${n(EXHAUSTIVE_MAX_EVALUATIONS)} nên thử hết, không bỏ sót tổ hợp nào trong lưới thử.`];
+    return [`Phương pháp: vét cạn (thử lần lượt từng tổ hợp, không bỏ sót, rồi chọn cái tốt nhất) — ${sp.formula} = ${n(s.evaluations)} cách, không quá trần ${n(EXHAUSTIVE_MAX_EVALUATIONS)} nên thử hết, không bỏ sót tổ hợp nào trong lưới thử.`];
   if (strategy === 'exhaustive')
     return [
-      `Phương pháp: vét cạn — đơn chỉ tối đa ${n(EXHAUSTIVE_MAX_UNITS)} món nên thử hết ${n(s.evaluations)} cách xếp (mọi thứ tự đặt × hướng đặt, cách gập × loại thùng), không bỏ sót tổ hợp nào trong lưới thử.`,
+      `Phương pháp: vét cạn (thử lần lượt từng tổ hợp, không bỏ sót, rồi chọn cái tốt nhất) — đơn chỉ tối đa ${n(EXHAUSTIVE_MAX_UNITS)} món nên thử hết ${n(s.evaluations)} cách xếp (mọi thứ tự đặt × hướng đặt, cách gập × loại thùng), không bỏ sót tổ hợp nào trong lưới thử.`,
     ];
   const P = Math.max(4, s.population_size ?? 0);
   const elite = Math.max(1, Math.round(P * DEFAULT_BRKGA.eliteFraction));
@@ -193,7 +195,7 @@ function searchStory(s: Search, strategy: string, lowerBound: number, used: numb
   const out = sp
     ? [
         `Không gian tìm: ${sp.formula} = ${sp.total} tổ hợp.`,
-        `Vì sao không vét cạn: vét cạn chỉ dùng khi tối đa ${n(EXHAUSTIVE_MAX_UNITS)} món và dưới ${n(EXHAUSTIVE_MAX_EVALUATIONS)} tổ hợp; đơn này ${why.join(' và ')} — nên dùng thuật toán di truyền BRKGA.`,
+        `Vì sao không vét cạn: vét cạn là thử lần lượt từng tổ hợp, mỗi tổ hợp phải dựng cách xếp 3D rồi chấm điểm, nên chỉ dùng khi tối đa ${n(EXHAUSTIVE_MAX_UNITS)} món và dưới ${n(EXHAUSTIVE_MAX_EVALUATIONS)} tổ hợp cho kịp thời gian; đơn này ${why.join(' và ')} — nên dùng thuật toán di truyền BRKGA: không thử hết mà chọn có định hướng (cách mồi + lai tạo cách tốt qua từng thế hệ).`,
         `Mỗi cách xếp: một dãy ${n(2 * u + 1)} số — ${n(u)} số quyết định thứ tự đặt, ${n(u)} số chọn hướng/gập cho từng món, 1 số chọn thùng; bộ giải mã dựng thành cách xếp thật (không chồng lấn, không lọt ra ngoài) rồi chấm điểm.`,
         `Vì sao ${n(P)} cách: ${n(POPULATION_PER_UNIT)} cách × ${n(u)} món = ${n(raw)}${raw < POPULATION_MIN ? `, dưới mức tối thiểu nên lấy ${n(POPULATION_MIN)}` : raw > POPULATION_MAX ? `, vượt mức tối đa nên lấy ${n(POPULATION_MAX)}` : ''}.`,
       ]
@@ -254,6 +256,17 @@ const CP_SAT_RESULT: Record<string, string> = {
   feasible: 'xếp vừa — tìm được phương án tốt hơn và đã thay vào kế hoạch',
   unknown: 'hết thời gian, chưa kết luận',
 };
+
+/** Nêu đúng mã CP-SAT đã kiểm: câu chung "các tổ hợp còn lại" khiến AI gán cả phần phép đo loại cho CP-SAT. */
+function modelVerdict(order: PlanLike['orders'][number]): string {
+  const checked = (order.cp_sat_checks ?? []).filter((c) => c.status === 'infeasible').map((c) => c.boxes.join(' + '));
+  const rejected = order.search?.rejected_by_measure ?? 0;
+  const head = rejected > 0 ? `phép đo nhanh loại ${n(rejected)} tổ hợp, ` : '';
+  if (checked.length === 0) return `${head}CP-SAT chứng minh các tổ hợp còn lại không xếp được`;
+  const shown = checked.slice(0, 3).join(', ');
+  const more = checked.length > 3 ? ` và ${n(checked.length - 3)} tổ hợp khác` : '';
+  return `${head}CP-SAT chứng minh ${shown}${more} không xếp được`;
+}
 
 /** Phần CP-SAT cho các tổ hợp phép đo chưa loại được — kể cả khi CP-SAT chưa chạy / không chạy được. */
 function cpSatStory(order: PlanLike['orders'][number], used: number, below: string): string {
@@ -378,6 +391,8 @@ export function choiceFacts(plan: PlanLike, parcelNo: number): ChoiceFacts | nul
     points.push(fixedCut);
   }
 
+  // AI viết lại phần chứng minh hay gán nhầm (vd cả phần phép đo loại thành "CP-SAT chứng minh") → giữ nguyên bản viết từ số liệu.
+  let fixedBetter: ChoicePoint | null = null;
   // ③ Có phương án nào tốt hơn không — chỉ chế độ Ít kiện nhất có phần chứng minh.
   let verdict: string | null = null;
   // Có chứng minh: Ít kiện nhất / Đầy thùng nhất / Rẻ nhất (AOFP-597). Kế hoạch cũ của 2 chế độ sau chưa chạy chứng minh
@@ -414,13 +429,14 @@ export function choiceFacts(plan: PlanLike, parcelNo: number): ChoiceFacts | nul
       order.proof === 'optimal_global'
         ? 'Kết luận: tối ưu toàn cục — mọi phương án có thể tốt hơn đều bị loại bằng điều kiện đúng với mọi cách xếp.'
         : order.proof === 'optimal_in_model'
-          ? 'Kết luận: tối ưu trong mô hình — CP-SAT chứng minh các tổ hợp còn lại không xếp được.'
+          ? `Kết luận: tối ưu trong mô hình — ${modelVerdict(order)}.`
           : 'Kết luận: chưa chứng minh tối ưu — còn tổ hợp có thể tốt hơn chưa loại được.';
     proof.push(verdict);
     if (order.proof === 'optimal_in_model')
       proof.push('"Trong mô hình" nghĩa là: mô hình CP-SAT cố ý chặt hơn luật xếp thật (mỗi món chỉ được đỡ bởi sàn, 1 món, hoặc 2 món phủ kín đáy; tải chồng tính nguyên khối), nên "không xếp được" là theo luật chặt đó — chưa phải chứng minh cho mọi cách xếp.');
     lines.push(...proof);
-    points.push({ title: 'Có phương án nào tốt hơn không', body: proof.join('\n') });
+    fixedBetter = { title: 'Có phương án nào tốt hơn không', body: proof.join('\n') };
+    points.push(fixedBetter);
   } else if (prefer !== 'fewest_parcels') {
     const [criterion, better] = UNPROVEN[prefer];
     const lb = order?.lower_bound_parcels;
@@ -433,7 +449,8 @@ export function choiceFacts(plan: PlanLike, parcelNo: number): ChoiceFacts | nul
       `Phần còn lại: ${code} là tốt nhất trong ${s ? `${n(s.evaluations)} cách xếp` : 'các cách xếp'} bộ giải đã thử; có thể còn cách xếp khác ${better} mà bộ giải chưa gặp.`,
     ].filter(Boolean);
     lines.push(...body);
-    points.push({ title: 'Có phương án nào tốt hơn không', body: body.join('\n') });
+    fixedBetter = { title: 'Có phương án nào tốt hơn không', body: body.join('\n') };
+    points.push(fixedBetter);
   }
 
   const summary =
@@ -443,16 +460,32 @@ export function choiceFacts(plan: PlanLike, parcelNo: number): ChoiceFacts | nul
 
   const numbers = new Set(lines.flatMap(numbersIn));
   numbersIn(summary).forEach((x) => numbers.add(x));
-  return { lines, numbers, chosenCode: code, proven: order != null && order.proof !== 'heuristic', template: { summary, points }, fixed: { search: fixedSearch, cut: fixedCut } };
+  const cpSatCodes = [...new Set((order?.cp_sat_checks ?? []).flatMap((c) => c.boxes))];
+  return { lines, numbers, chosenCode: code, proven: order != null && order.proof !== 'heuristic', cpSatCodes, template: { summary, points }, fixed: { search: fixedSearch, cut: fixedCut, better: fixedBetter } };
 }
 
 /** Ghép bản AI (vì sao thùng này → tốt hơn không) với các mục cố định: thử gì + lược dần trước, cắt hạ sau mục "vì sao". */
 export function withFixedPoints(ai: ChoiceExplanation, facts: ChoiceFacts): ChoiceExplanation {
   const [why, ...rest] = ai.points;
-  return { summary: ai.summary, points: [...facts.fixed.search, ...(why ? [why] : []), ...(facts.fixed.cut ? [facts.fixed.cut] : []), ...rest] };
+  const better = facts.fixed.better ? [facts.fixed.better] : rest;
+  return { summary: ai.summary, points: [...facts.fixed.search, ...(why ? [why] : []), ...(facts.fixed.cut ? [facts.fixed.cut] : []), ...better] };
 }
 
 /** Kiểm bản AI: đúng khuôn, nhắc mã được chọn, không lộ tên trường, không tự chốt tối ưu, mọi số đều có trong dữ kiện. */
+/**
+ * Câu khẳng định CP-SAT chứng minh / loại phải nêu đúng mã CP-SAT đã kiểm, không kéo theo mã bị phép đo loại
+ * (đơn thật NG-261210-00A6902D68: AI viết "các loại còn lại … CP-SAT chứng minh chúng không xếp được" khi CP-SAT chỉ kiểm CTN-007).
+ */
+function cpSatMisattribution(all: string, facts: ChoiceFacts): string | undefined {
+  const allowed = new Set([...facts.cpSatCodes, facts.chosenCode]);
+  return all.split(/[.;!?\n]/).find((c) => {
+    if (!/CP-SAT/i.test(c) || !/chứng minh|không xếp|loại/i.test(c)) return false;
+    if (/chưa (được )?(chạy|kiểm)|không chạy|đang chạy/i.test(c)) return false;
+    const codes = (c.match(/\b[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+\b/g) ?? []).filter((x) => x.toUpperCase() !== 'CP-SAT');
+    return !codes.some((x) => facts.cpSatCodes.includes(x)) || codes.some((x) => !allowed.has(x));
+  });
+}
+
 export function checkAiExplanation(raw: unknown, facts: ChoiceFacts): { ok: ChoiceExplanation } | { reason: string } {
   if (typeof raw !== 'object' || raw === null) return { reason: 'không phải object' };
   const r = raw as Record<string, unknown>;
@@ -466,7 +499,8 @@ export function checkAiExplanation(raw: unknown, facts: ChoiceFacts): { ok: Choi
     points.push({ title: title.trim(), body: body.trim() });
   }
   if (!summary || summary.length > 600 || points.length < 1 || points.length > 3) return { reason: `độ dài sai (${String(points.length)} ý)` };
-  const all = [summary, ...points.flatMap((p) => [p.title, p.body])].join('\n');
+  // AI hay viết gạch nối không ngắt (CP‑SAT, CTN‑006) → đưa về '-' trước khi so mã.
+  const all = [summary, ...points.flatMap((p) => [p.title, p.body])].join('\n').replace(/[\u2010-\u2015\u2212]/g, '-');
   if (!all.includes(facts.chosenCode)) return { reason: `không nhắc ${facts.chosenCode}` };
   const field = /\b[a-z]+_[a-z_]+\b/.exec(all);
   if (field) return { reason: `lộ tên trường ${field[0]}` };
@@ -478,6 +512,8 @@ export function checkAiExplanation(raw: unknown, facts: ChoiceFacts): { ok: Choi
         .split(/[.;!?\n]/)
         .find((c) => /tối ưu toàn cục|tối ưu trong mô hình|đã (được )?chứng minh|không (có|còn) (giải pháp|phương án|lựa chọn)[^,]{0,20}tốt hơn/i.test(c) && !/không (thể )?khẳng định|chưa (được )?chứng minh|không chạy|không chứng minh/i.test(c));
   if (claim) return { reason: `tự khẳng định khi chưa chứng minh: "${claim.trim()}"` };
+  const cpSat = cpSatMisattribution(all, facts);
+  if (cpSat) return { reason: `gán nhầm cho CP-SAT: "${cpSat.trim()}"` };
   // Số nhỏ (thứ tự bước, "2 tiêu chí") được phép; còn lại phải có trong dữ kiện — AI không được bịa số.
   const bad = numbersIn(all).filter((x) => !facts.numbers.has(x) && !(Number.isInteger(Number(x)) && Number(x) <= 10));
   return bad.length === 0 ? { ok: { summary, points } } : { reason: `số không có trong dữ kiện: ${bad.join(', ')}` };

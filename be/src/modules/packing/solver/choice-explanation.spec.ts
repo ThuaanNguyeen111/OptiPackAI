@@ -145,7 +145,7 @@ describe('choiceFacts — AOFP-597 vì sao chọn thùng bằng lời', () => {
     expect(body).toContain('Kết quả: còn 5 cách giống hệt nhau ở mọi tiêu chí');
     expect(body).toContain('giữ cách tìm thấy sớm nhất (lần thử thứ 1)');
     const ai = { summary: 'CTN-007 tốt nhất.', points: [{ title: 'Vì sao', body: 'x' }, { title: 'Tốt hơn?', body: 'y' }] };
-    expect(withFixedPoints(ai, f).points.map((x) => x.title)).toEqual(['Bộ giải đã thử những gì', 'Lược dần 40 cách tới cách được chọn', 'Vì sao', 'Tốt hơn?']);
+    expect(withFixedPoints(ai, f).points.map((x) => x.title)).toEqual(['Bộ giải đã thử những gì', 'Lược dần 40 cách tới cách được chọn', 'Vì sao', 'Có phương án nào tốt hơn không']);
   });
 
   it('chứng minh: nói "có thể tốt hơn" là gì, ví dụ phép đo loại, CP-SAT kiểm bản cắt hạ, "trong mô hình" nghĩa là gì (đơn thật NG-261210-00A6902D68)', () => {
@@ -176,6 +176,17 @@ describe('choiceFacts — AOFP-597 vì sao chọn thùng bằng lời', () => {
     expect(body).toContain('loại 11, còn 1 tổ hợp chưa loại được.\nVí dụ bị loại: CTN-015, CTN-013 — món DEP-008-TRANG-28 không vừa thùng nào trong tổ hợp; CTN-003 — tổng thể tích hàng vượt tổng lòng thùng.');
     expect(body).toContain('CTN-007 cắt hạ đủ thấp để cân tính cước dưới 3 kg: chứng minh không xếp vừa.');
     expect(body).toContain('"Trong mô hình" nghĩa là: mô hình CP-SAT cố ý chặt hơn luật xếp thật');
+    // Câu AI thật đã sai: gộp phép đo + CP-SAT. Phải nêu đúng CTN-007, và gạch nối không ngắt vẫn nhận ra.
+    const f = factsOf(p);
+    expect(f.cpSatCodes).toEqual(['CTN-007']);
+    const ai = (body: string): unknown => ({ summary: `Chọn ${f.chosenCode}.`, points: [{ title: 'Vì sao', body: 'Ít kiện nhất.' }, { title: 'Tốt hơn?', body }] });
+    const reason = (body: string): string => {
+      const r = checkAiExplanation(ai(body), f);
+      return 'reason' in r ? r.reason : '';
+    };
+    expect(reason('Các loại còn lại đều có giá cao hơn, và CP‑SAT chứng minh chúng không xếp được.')).toContain('gán nhầm cho CP-SAT');
+    expect(reason('CP-SAT chứng minh CTN-015 và CTN-007 không xếp được.')).toContain('gán nhầm cho CP-SAT');
+    expect(checkAiExplanation(ai(`Phép đo loại 11 tổ hợp. CP‑SAT chứng minh CTN‑007 không xếp được nên ${f.chosenCode} tối ưu trong mô hình.`), f)).toHaveProperty('ok');
     const pending = { ...p, orders: [{ ...p.orders[0], cp_sat: 'pending', proof: 'heuristic' }] } as unknown as typeof plan;
     expect(factsOf(pending).lines.join(' ')).toContain('đang chạy nền');
   });
@@ -198,6 +209,7 @@ describe('choiceFacts — AOFP-597 vì sao chọn thùng bằng lời', () => {
     // 5 món: 5! = 120 thứ tự × 6^5 = 7.776 cách đặt × 15 thùng = 13.996.800 tổ hợp, gấp ≈ 700 lần trần 20.000.
     const body = factsOf(withSpace({ units: 5, variants: 6, boxes: 15 }, 50)).template.points[0]?.body ?? '';
     expect(body).toContain('Không gian tìm: 5 món → 120 thứ tự đặt (5!) × 7.776 cách đặt (6 cách hướng/gập mỗi món, mũ 5) × 15 loại thùng = 13.996.800 tổ hợp.');
+    expect(body).toContain('Vì sao không vét cạn: vét cạn là thử lần lượt từng tổ hợp');
     expect(body).toContain('đơn này có 5 món (quá 3) và 13.996.800 tổ hợp, gấp 700 lần trần');
     expect(body).toContain('Mỗi cách xếp: một dãy 11 số — 5 số quyết định thứ tự đặt, 5 số chọn hướng/gập cho từng món, 1 số chọn thùng');
     expect(body).toContain('Vì sao 50 cách: 10 cách × 5 món = 50.');

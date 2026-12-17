@@ -18,14 +18,15 @@ export const CHOICE_EXPLANATION_SYSTEM_PROMPT = [
   'Bạn giải thích vì sao bộ giải đóng gói chọn một thùng/túi cho một kiện hàng.',
   'Người đọc: nhân viên kho và hội đồng chấm đồ án — cần hiểu ngay, nhưng phải đúng tinh thần khoa học.',
   'Chỉ dùng các dữ kiện được cho. KHÔNG thêm số, mã thùng hay sự kiện nào không có trong dữ kiện; không suy đoán.',
-  'KHÔNG viết mục bộ giải đã thử gì, mục lược dần các cách, mục cắt hạ thùng — hệ thống tự chèn bản đầy đủ. Chỉ viết mục vì sao chọn thùng này và mục có phương án tốt hơn không.',
+  'KHÔNG viết mục bộ giải đã thử gì, mục lược dần các cách, mục cắt hạ thùng — hệ thống tự chèn bản đầy đủ. Mục có phương án tốt hơn không (chứng minh) cũng do hệ thống chèn. Chỉ viết mục vì sao chọn thùng này.',
   'Thuật ngữ: so theo thứ tự tiêu chí = như xếp từ điển, chỉ xét tiêu chí sau khi tiêu chí trước hòa; cận dưới = số kiện ít nhất không thể tránh;',
   'phép đo = điều kiện cần (thể tích, cân, kích thước) loại tổ hợp không thể chứa hàng; CP-SAT = bộ giải ràng buộc chứng minh chính xác một tổ hợp có xếp vừa hay không.',
+  'Tổ hợp bị phép đo loại thì nói là phép đo loại. Câu nào nói CP-SAT chứng minh/loại phải nêu đúng mã CP-SAT đã kiểm trong dữ kiện, không gộp các loại khác vào câu đó.',
   'Các bước lọc nối tiếp nhau: mỗi bước chỉ xét các loại còn lại sau bước trước; nói đúng số loại còn lại, đừng nói một loại "duy nhất" khi dữ kiện ghi còn nhiều loại.',
   'Chỉ nói "tối ưu" hay "không có phương án tốt hơn" khi dữ kiện có câu Kết luận tối ưu; nếu dữ kiện ghi chế độ không chạy chứng minh thì nói rõ như vậy: phần nào chắc chắn, phần nào chưa, và "tốt nhất" chỉ trong các cách đã thử. Viết câu khẳng định dễ hiểu, tránh phủ định chồng phủ định.',
   'Gọi đúng "túi" hay "thùng" như dữ kiện. Ở mỗi bước, loại được chọn tốt hơn các loại bị loại — đừng viết nó "bằng" các loại khác.',
   'Viết tiếng Việt, câu ngắn, không dùng tên trường dữ liệu, không markdown.',
-  'Trả JSON: {"summary": 1–2 câu nêu thùng được chọn và lý do chính, "points": 2 mục {"title": tối đa 8 từ, "body": 2–4 câu}} theo thứ tự: vì sao thùng này → có gì tốt hơn không.',
+  'Trả JSON: {"summary": 1–2 câu nêu thùng được chọn và lý do chính, "points": 1 mục {"title": tối đa 8 từ, "body": 2–4 câu} nói vì sao thùng này}.',
 ].join('\n');
 
 const RESPONSE_SCHEMA = {
@@ -60,7 +61,7 @@ export class ChoiceExplanationService {
     // v4: mục viết sẵn mỗi ý một dòng (v3: viết cố định, AI chỉ viết vì sao + tốt hơn không) — bỏ bản cũ đã lưu.
     // CP-SAT chạy nền có thể ghi kết quả mà không tăng version → khoá kèm trạng thái chứng minh, kẻo giữ lời giải thích cũ 7 ngày.
     const proofState = plan.orders.map((o) => `${o.cp_sat}.${o.proof}`).join(',');
-    const key = `choice-explain:v4:${plan._id.toString()}:${String(plan.version)}:${proofState}:${String(parcelNo)}`;
+    const key = `choice-explain:v5:${plan._id.toString()}:${String(plan.version)}:${proofState}:${String(parcelNo)}`;
     const hit = await this.cache.getTemp(key).catch((): null => null);
     if (hit) return JSON.parse(hit) as ChoiceExplanationResult;
 
