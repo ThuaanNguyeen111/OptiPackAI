@@ -1,9 +1,11 @@
 import { UserRole } from '@/features/auth/auth-models';
 
+type NativeRoute = 'pick' | 'stock' | 'shipping' | 'returns';
+
 /** Tab việc. `web`: một trang của web mở trong WebView chung (tab `web`); `native`: màn của app. */
 export type WorkKey = 'overview' | 'pick' | 'stock' | 'packing' | 'shipping' | 'returns';
 export type WorkTab = { key: WorkKey; label: string; needs: string[] } & (
-  | { kind: 'native'; route: 'pick' | 'stock' }
+  | { kind: 'native'; route: NativeRoute }
   | { kind: 'web'; path: string }
 );
 
@@ -13,8 +15,8 @@ export const WORK_TABS: Record<WorkKey, WorkTab> = {
   pick: { key: 'pick', label: 'Lấy hàng', needs: ['picking'], kind: 'native', route: 'pick' },
   stock: { key: 'stock', label: 'Kho', needs: ['inventory'], kind: 'native', route: 'stock' },
   packing: { key: 'packing', label: 'Đóng gói', needs: ['packing'], kind: 'web', path: '/app/packing' },
-  shipping: { key: 'shipping', label: 'Giao hàng', needs: ['shipping'], kind: 'web', path: '/app/shipping' },
-  returns: { key: 'returns', label: 'Trả hàng', needs: ['returns'], kind: 'web', path: '/app/returns' },
+  shipping: { key: 'shipping', label: 'Giao hàng', needs: ['shipping'], kind: 'native', route: 'shipping' },
+  returns: { key: 'returns', label: 'Trả hàng', needs: ['returns'], kind: 'native', route: 'returns' },
 };
 
 /** Thanh dưới 3 mục: tối đa 2 tab việc + Menu (Thông báo ở đầu Menu; mọi trang còn lại nằm trong Menu). */
@@ -60,7 +62,7 @@ export function webTabFor(path: string, tabs: WorkTab[]): WorkKey | null {
 }
 
 /** Một mục trong Menu: trang web, hoặc màn native của app. */
-export type MenuItem = { label: string; feature: string | null } & ({ path: string } | { route: '/pick' | '/stock' });
+export type MenuItem = { label: string; feature: string | null } & ({ path: string } | { route: `/${NativeRoute}` | '/warehouse-returns' });
 export type MenuGroup = { title: string | null; items: MenuItem[] };
 
 // Chép từ fe/src/lib/nav-config.ts (ADMIN_NAV / STAFF_NAV) — sửa bên web thì sửa cả đây.
@@ -72,7 +74,7 @@ const ADMIN_MENU: MenuGroup[] = [
       { label: 'Đơn hàng', path: '/app/admin/orders', feature: null },
       { label: 'Nhóm đơn', path: '/app/order-groups', feature: null },
       { label: 'Sự cố', path: '/app/admin/incidents', feature: null },
-      { label: 'Trả hàng', path: '/app/admin/returns', feature: null },
+      { label: 'Trả hàng', route: '/returns', feature: null },
     ],
   },
   {
@@ -80,8 +82,9 @@ const ADMIN_MENU: MenuGroup[] = [
     items: [
       { label: 'Lấy hàng', route: '/pick', feature: null },
       { label: 'Kho (quét mã)', route: '/stock', feature: null },
+      { label: 'Hàng hoàn về kho', route: '/warehouse-returns', feature: null },
       { label: 'Đóng gói', path: '/app/packing', feature: null },
-      { label: 'Vận chuyển', path: '/app/shipping', feature: null },
+      { label: 'Vận chuyển', route: '/shipping', feature: null },
       // Chỉ có ở app: điện thoại đóng vai shipper hãng quét nhãn (web /shipper, BE bật mô phỏng mới đổi được).
       { label: 'Shipper giả lập', path: '/shipper', feature: null },
       { label: 'Tình trạng kho', path: '/app/inventory', feature: null },
@@ -115,7 +118,7 @@ const STAFF_MENU: MenuGroup[] = [
     items: [
       { label: 'Đơn đa kênh', path: '/app/orders', feature: 'orders' },
       { label: 'Nhóm đơn', path: '/app/order-groups', feature: 'order_groups' },
-      { label: 'Trả hàng', path: '/app/returns', feature: 'returns' },
+      { label: 'Trả hàng', route: '/returns', feature: 'returns' },
       { label: 'Đồng bộ đơn', path: '/app/order-sync', feature: 'order_sync' },
       { label: 'Cài đặt đóng gói & AI', path: '/app/packaging-rules', feature: 'packaging_rules' },
       { label: 'Nhân viên', path: '/app/staff', feature: 'staff' },
@@ -126,9 +129,9 @@ const STAFF_MENU: MenuGroup[] = [
     items: [
       { label: 'Lấy hàng', route: '/pick', feature: 'picking' },
       { label: 'Kho (quét mã)', route: '/stock', feature: 'inventory' },
-      { label: 'Hàng hoàn về kho', path: '/app/warehouse?tab=returns', feature: 'picking' },
+      { label: 'Hàng hoàn về kho', route: '/warehouse-returns', feature: 'picking' },
       { label: 'Đóng gói', path: '/app/packing', feature: 'packing' },
-      { label: 'Vận chuyển', path: '/app/shipping', feature: 'shipping' },
+      { label: 'Vận chuyển', route: '/shipping', feature: 'shipping' },
       { label: 'Shipper giả lập', path: '/shipper', feature: 'shipping' },
       { label: 'Tình trạng kho', path: '/app/inventory', feature: 'inventory' },
       { label: 'Vật liệu đóng gói', path: '/app/packaging-materials', feature: 'packaging_materials' },

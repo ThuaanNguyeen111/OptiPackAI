@@ -32,6 +32,24 @@ async function setup(handler: Parameters<typeof fakeFetch>[0]) {
 const NEW_TOKENS = { status: 200, body: { access_token: 'new-access', refresh_token: 'new-refresh' } };
 
 describe('ApiClient', () => {
+  it('gửi ảnh: FormData đi nguyên, không gắn Content-Type JSON (để fetch tự đặt boundary)', async () => {
+    const tokens = createMemoryTokenStore();
+    await tokens.saveTokens('old-access', 'old-refresh');
+    const calls: RequestInit[] = [];
+    const impl = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push(init ?? {});
+      return new Response(JSON.stringify({ photos: [] }), { status: 200 });
+    }) as typeof fetch;
+    const api = new ApiClient('http://test', tokens, impl);
+    const form = new FormData();
+    await api.post('/proof-photos', form);
+    await api.post('/shipments', { a: 1 });
+    expect(calls[0].body).toBe(form);
+    expect((calls[0].headers as Record<string, string>)['Content-Type']).toBeUndefined();
+    expect((calls[1].headers as Record<string, string>)['Content-Type']).toBe('application/json');
+    expect(calls[1].body).toBe('{"a":1}');
+  });
+
   it('401 → refresh một lần rồi gửi lại request với token mới', async () => {
     const { api, tokens, f } = await setup((path, auth) =>
       path === '/auth/refresh' ? NEW_TOKENS : auth === 'Bearer new-access' ? { status: 200, body: { ok: true } } : { status: 401 },

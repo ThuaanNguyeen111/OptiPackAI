@@ -157,3 +157,16 @@ export function resolveNotificationPath(
   }
   return '/app'
 }
+
+/**
+ * Trang web đã có màn riêng trong app → route của app; còn lại null (mở trong WebView).
+ * Hàm trên giữ nguyên bản chép của web, việc đổi sang màn app nằm ở đây.
+ */
+export function nativeRouteFor(path: string): string | null {
+  const [pathname, search = ''] = path.split('?');
+  const groupId = new URLSearchParams(search).get('groupId');
+  if (pathname === '/app/shipping') return groupId ? `/shipment-new/${encodeURIComponent(groupId)}` : '/shipping';
+  if (pathname === '/app/returns' || pathname === '/app/admin/returns') return '/returns';
+  if (pathname === '/app/warehouse' && new URLSearchParams(search).get('tab') === 'returns') return '/warehouse-returns';
+  return null;
+}

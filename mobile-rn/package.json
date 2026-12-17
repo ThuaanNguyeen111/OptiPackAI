@@ -56,6 +56,9 @@
   },
   "private": true,
   "jest": {
-    "preset": "jest-expo"
+    "preset": "jest-expo",
+    "moduleNameMapper": {
+      "^@optipack/ops-core/(.*)$": "<rootDir>/../packages/ops-core/src/$1"
+    }
   }
 }

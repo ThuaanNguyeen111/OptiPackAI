@@ -73,7 +73,6 @@ import type {
   FailureReasonOption,
   Shipment,
   ShipmentEvent,
-  ShipmentStatus,
 } from '../types/shipments'
 import { isShipmentDeliveryOverdue } from '../types/shipments'
 import { formatCurrency, formatDateTime } from '../utils/format'
@@ -94,9 +93,17 @@ import { LoadingSkeleton, Spinner } from '../components/ui/Spinner'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/Table'
 import { useToast } from '../components/ui/toast-context'
 import { cn } from '../lib/cn'
+import {
+  SHIPMENT_TABS as TABS,
+  deliveryCountdown,
+  deliverySlaBadge,
+  eventLabel,
+  tabOfShipmentStatus,
+  type ExpressClock,
+  type QueueTab,
+} from '@optipack/ops-core/shipments'
 import { carrierBookingProblems, hasUnbookedParcels, humanCarrierError } from '../lib/carrier-display'
 
-type QueueTab = 'packed' | ShipmentStatus
 type ModalMode = 'start' | 'deliver' | 'fail' | 'retry' | null
 
 /** Hộp thoại kết quả sau mỗi thao tác: nhân viên thấy rõ thành công hay không rồi bấm Đóng. */
@@ -109,48 +116,6 @@ type ResultDialog = {
 type QueueRow =
   | { key: string; kind: 'packed'; group: OrderGroup }
   | { key: string; kind: 'shipment'; shipment: Shipment }
-
-const TABS: { id: QueueTab; vi: string; en: string }[] = [
-  // Nhóm đã đóng gói nhưng chưa có vận đơn: việc kế tiếp là tạo vận đơn, chưa phải "chờ giao".
-  { id: 'packed', vi: 'Chờ tạo vận đơn', en: 'No shipment yet' },
-  { id: 'awaiting_pickup', vi: 'Chờ hãng lấy', en: 'Awaiting pickup' },
-  { id: 'out_for_delivery', vi: 'Đang giao', en: 'Out for delivery' },
-  { id: 'delivery_failed', vi: 'Giao thất bại', en: 'Failed' },
-  { id: 'returning_to_warehouse', vi: 'Đang hoàn về', en: 'Returning' },
-  { id: 'delivered', vi: 'Đã giao', en: 'Delivered' },
-  { id: 'returned_to_warehouse', vi: 'Đã về kho', en: 'Back at WH' },
-  { id: 'cancelled', vi: 'Đã huỷ', en: 'Cancelled' },
-]
-
-/**
- * Tab chứa vận đơn có trạng thái này. "Trung chuyển" (hãng đã lấy hàng, đang đi qua các kho) không có tab riêng:
- * hàng đã nằm trong tay hãng và đang tới người nhận nên xếp chung "Đang giao"; dòng vẫn ghi đúng trạng thái.
- */
-function tabOfShipmentStatus(status: string): QueueTab {
-  return (status === 'in_transit' ? 'out_for_delivery' : status) as QueueTab
-}
-
-/** Sự kiện vận đơn (BE `ShipmentEventType`) → câu cho người đọc, không hiện mã máy. */
-const SHIPMENT_EVENT_LABELS: Record<string, { vi: string; en: string }> = {
-  start_delivery: { vi: 'Bắt đầu giao', en: 'Delivery started' },
-  delivered: { vi: 'Giao thành công', en: 'Delivered' },
-  delivery_failed: { vi: 'Giao thất bại', en: 'Delivery failed' },
-  retry: { vi: 'Giao lại', en: 'Retry delivery' },
-  auto_return: { vi: 'Tự chuyển hoàn về kho', en: 'Auto return' },
-  return_received: { vi: 'Kho đã nhận hàng hoàn', en: 'Return received' },
-  legacy_backfill: { vi: 'Tạo bù vận đơn cũ', en: 'Restored legacy shipment' },
-  legacy_return: { vi: 'Hoàn hàng (luồng cũ)', en: 'Legacy return' },
-  carrier_booked: { vi: 'Đã tạo vận đơn ở hãng', en: 'Booked with carrier' },
-  carrier_status: { vi: 'Hãng cập nhật trạng thái', en: 'Carrier status update' },
-  carrier_cancelled: { vi: 'Đã huỷ ở hãng', en: 'Cancelled at carrier' },
-  carrier_incident: { vi: 'Hãng báo sự cố', en: 'Carrier incident' },
-}
-
-function eventLabel(eventType: string, vi: boolean): string {
-  const known = SHIPMENT_EVENT_LABELS[eventType]
-  if (!known) return vi ? 'Cập nhật vận đơn' : 'Shipment update'
-  return vi ? known.vi : known.en
-}
 
 function BarcodeLineIcon({ className = 'text-ink' }: { className?: string }) {
   return (
@@ -198,74 +163,11 @@ function StylusSignatureGraphic() {
   )
 }
 
-type ExpressClock = { label: string; tone: 'ok' | 'soon' | 'late' }
-
-function formatRemain(ms: number, vi: boolean): string {
-  const minutes = Math.max(1, Math.ceil(ms / 60_000))
-  if (minutes < 60) return vi ? `${String(minutes)} phút` : `${String(minutes)} min`
-  const hours = Math.floor(minutes / 60)
-  const rest = minutes % 60
-  if (rest === 0) return vi ? `${String(hours)} giờ` : `${String(hours)}h`
-  return vi ? `${String(hours)} giờ ${String(rest)} phút` : `${String(hours)}h ${String(rest)}m`
-}
-
-/** Đếm ngược hạn giao. Còn ≤ 15 phút thì vàng, quá hạn thì đỏ. */
-function deliveryCountdown(iso: string | null, nowMs: number, vi: boolean): ExpressClock | null {
-  if (!iso) return null
-  const remainMs = new Date(iso).getTime() - nowMs
-  if (!Number.isFinite(remainMs)) return null
-  const late = remainMs <= 0
-  const soon = !late && remainMs <= 15 * 60 * 1000
-  const amount = formatRemain(Math.abs(remainMs), vi)
-  const label = late
-    ? vi
-      ? `Quá hạn giao ${amount}`
-      : `${amount} past delivery`
-    : vi
-      ? `Còn ${amount} để giao`
-      : `${amount} left to deliver`
-  return { label, tone: late ? 'late' : soon ? 'soon' : 'ok' }
-}
-
 function expressChipClass(tone: ExpressClock['tone'] | 'idle'): string {
   // Nhãn hỏa tốc luôn một dòng, có khung riêng; để dài thì cột trạng thái rộng ra chứ không bóp các cột khác.
   const base = 'inline-flex w-fit rounded border px-1.5 py-0.5 text-xs font-semibold whitespace-nowrap'
   if (tone === 'late') return `${base} border-danger/40 bg-danger-soft text-danger`
   return `${base} border-warning/40 bg-warning-soft text-warning`
-}
-
-/** Nhãn SLA còn lại / quá hạn cạnh mã kiện (chỉ khi có dueAt). */
-function deliverySlaBadge(
-  dueAt: string | null,
-  overdue: boolean,
-  vi: boolean,
-): { label: string; tone: 'ok' | 'soon' | 'overdue' } | null {
-  if (!dueAt) return null
-  if (overdue) {
-    return { label: vi ? 'Quá hạn giao' : 'Overdue', tone: 'overdue' }
-  }
-  const ms = Date.parse(dueAt) - Date.now()
-  if (!Number.isFinite(ms) || ms < 0) {
-    return { label: vi ? 'Quá hạn giao' : 'Overdue', tone: 'overdue' }
-  }
-  const hours = Math.ceil(ms / 3_600_000)
-  if (hours <= 4) {
-    return {
-      label: vi ? `Còn ~${String(hours)}h` : `~${String(hours)}h left`,
-      tone: 'soon',
-    }
-  }
-  const days = Math.ceil(hours / 24)
-  if (hours >= 24) {
-    return {
-      label: vi ? `Còn ~${String(days)} ngày` : `~${String(days)}d left`,
-      tone: 'ok',
-    }
-  }
-  return {
-    label: vi ? `Còn ~${String(hours)}h` : `~${String(hours)}h left`,
-    tone: 'ok',
-  }
 }
 
 function KbdHint({

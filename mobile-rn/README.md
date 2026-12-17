@@ -52,10 +52,10 @@ npm run typecheck && npm run lint && npm test
 |---|---|---|
 | 0 | Khung Expo + NativeWind + màu từ web + màn đăng nhập (chỉ giao diện) | xong |
 | 1 | ApiClient (refresh xoay vòng), đăng nhập thật + MFA + Google, khoá 72 giờ, quên / đổi mật khẩu, tab theo vai trò | xong, kể cả con cú ở màn đăng nhập (`packages/shared` để lại tới khi dùng chung kiểu dữ liệu ở giai đoạn 2) |
-| 2 | Kho: lấy hàng, quét, hàng đợi offline (giữ 8 quy tắc trong `mobile/README.md`) | có Lấy hàng và tra tồn theo ô/SKU; nhập kho, kiểm kê, chuyển ô và Hoàn hàng còn mở |
+| 2 | Kho: lấy hàng, quét, hàng đợi offline (giữ 8 quy tắc trong `mobile/README.md`) | có Lấy hàng, tra tồn theo ô/SKU, Hàng hoàn về kho (17/12: nhận, kiểm, cách ly); nhập kho, kiểm kê, chuyển ô còn mở |
 | 3 | Đóng gói | xong theo cách lai (10/12/2026): tab mở trang web `/app/packing` trong WebView |
-| 4 | Giao hàng | xong theo cách lai: tab mở `/app/shipping`; phiếu/nhãn PDF do app tải rồi mở bảng chia sẻ (In) |
-| 5 | Chủ shop / Admin, thông báo + FCM | Tổng quan, Duyệt hoàn, Lịch sử, Thêm (web đủ menu) mở trang web; Thông báo native (chạm → mở trang web của việc đó). FCM chưa |
+| 4 | Giao hàng | màn native từ 17/12: 8 tab, quét nhãn, tạo vận đơn & in nhãn, giao thành công/thất bại có ảnh, giao lại, hẹn lấy hàng. Giao chung chuyến, sửa địa chỉ, huỷ ở hãng: nút mở bản web |
+| 5 | Chủ shop / Admin, thông báo + FCM | Trả hàng (duyệt/từ chối/hủy) native từ 17/12; Tổng quan, Lịch sử, Thêm mở trang web; Thông báo native (chạm → màn app nếu có, không thì trang web). FCM chưa. Kế hoạch các đợt sau: memory `optipackai-rn-native-port-plan` |
 | 6 | Thay app, xoá `mobile/` | chưa |
 
 Mỗi phần port luôn test Dart tương ứng trong `mobile/test/` sang jest.
@@ -67,6 +67,7 @@ Mỗi phần port luôn test Dart tương ứng trong `mobile/test/` sang jest.
 - App đưa phiên qua fragment `#embed=1&t=<access>&r=<role>&a=<API>` (không gửi lên máy chủ). Web (`fe/src/lib/embed-session.ts`) không tự xoay refresh token: hết hạn thì hỏi app (`optipack:token-request`), app làm mới bằng `ApiClient.accessTokenFor` rồi trả token.
 - PDF (phiếu đơn hàng, nhãn, phiếu bàn giao, phiếu kho): web gửi `optipack:document` + đường dẫn API, app tải bằng token rồi mở bảng chia sẻ. Đăng xuất trên web = app đăng xuất.
 - Địa chỉ web: `EXPO_PUBLIC_WEB_BASE_URL` (mặc định https://optipack.io.vn). Web phải có bản deploy chứa `embed=1` thì tab web mới tự đăng nhập.
+- Logic dùng chung với web (kiểu dữ liệu, đọc response, nhãn trạng thái) nằm ở `../packages/ops-core` (Metro `watchFolders`, tsconfig `paths`, jest `moduleNameMapper`). Build ở bản chép ngắn đường dẫn (vd `C:\b\m`) thì chép cả `packages/ops-core` sang `C:\b\packages\ops-core`.
 - Cài lên điện thoại (Android, cắm USB, bật Gỡ lỗi USB): `npx expo prebuild --platform android` rồi `cd android && ./gradlew assembleRelease`, cài `android/app/build/outputs/apk/release/app-release.apk` bằng `adb install -r`. Bản release ký bằng debug keystore: đăng nhập Google chỉ chạy khi SHA-1 của keystore đó đã khai trong OAuth client Android.
 
 ### Thử luồng Lấy hàng

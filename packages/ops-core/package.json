@@ -1,0 +1,16 @@
+{
+  "name": "@optipack/ops-core",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Logic vận hành dùng chung web fe/ và app mobile-rn (kiểu dữ liệu, đọc response, nhãn trạng thái) — không chứa giao diện.",
+  "type": "module",
+  "exports": {
+    "./*": {
+      "types": "./src/*.ts",
+      "default": "./src/*.ts"
+    }
+  },
+  "scripts": {
+    "lint": "tsc --noEmit"
+  }
+}

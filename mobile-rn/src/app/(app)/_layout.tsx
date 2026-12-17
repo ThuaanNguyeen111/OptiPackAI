@@ -25,6 +25,11 @@ export default function AppLayout(): React.JSX.Element {
       <Stack.Screen name="pick-group/[groupId]" options={{ title: 'Lượt lấy hàng' }} />
       <Stack.Screen name="stock-overview" options={{ title: 'Kho' }} />
       <Stack.Screen name="stock-bin" options={{ title: 'Chi tiết ô kệ' }} />
+      <Stack.Screen name="shipment/[id]" options={{ title: 'Vận đơn' }} />
+      <Stack.Screen name="shipment-new/[groupId]" options={{ title: 'Tạo vận đơn' }} />
+      <Stack.Screen name="return/[id]" options={{ title: 'Phiếu trả hàng' }} />
+      <Stack.Screen name="warehouse-returns" options={{ title: 'Hàng hoàn về kho' }} />
+      <Stack.Screen name="return-inspect/[id]" options={{ title: 'Kiểm hàng hoàn' }} />
       <Stack.Screen name="change-password" options={{ title: 'Đổi mật khẩu' }} />
     </Stack>
   );

@@ -18,7 +18,9 @@ WORKDIR /repo
 ENV HUSKY=0
 COPY package.json package-lock.json ./
 COPY fe/package.json ./fe/package.json
+COPY packages/ops-core/package.json ./packages/ops-core/package.json
 RUN npm ci --workspace fe --include-workspace-root --ignore-scripts
+COPY packages/ops-core ./packages/ops-core
 COPY fe ./fe
 ARG VITE_API_URL=http://localhost:3000
 ENV VITE_API_URL=${VITE_API_URL}
