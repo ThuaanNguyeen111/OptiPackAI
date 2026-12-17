@@ -52,6 +52,8 @@ LLM **không** truy vấn DB và **không** nhận thông tin khách hàng.
 
 **Bằng chứng xem được:** `GET /order-groups/:groupId/packing-plan/parcels/:parcelNo/guide/trace` trả đúng system prompt, JSON dữ kiện đã gửi, phản hồi thô của model và các ví dụ mẫu đã dùng. Lưu ở collection `packing_guide_logs`, tự xoá sau 30 ngày.
 
+**Giải thích "Vì sao chọn thùng" (AOFP-597):** `GET …/parcels/:parcelNo/explanation`. BE dựng các câu dữ kiện dạng chữ từ kế hoạch đã lưu (chế độ + thứ tự tiêu chí, số cách đã thử, từng bước lọc thùng với số loại còn lại, cận dưới / phép đo / CP-SAT / kết luận chứng minh), không có tên trường và không có thông tin khách. LLM chỉ viết lại cho dễ hiểu. `checkAiExplanation` loại bản AI nếu có số không có trong dữ kiện, không nhắc mã được chọn, lộ tên trường, hoặc tự khẳng định tối ưu khi kế hoạch chưa chứng minh; khi đó trả bản viết sẵn (`source: 'template'`).
+
 ## 2. Admin CRUD vật liệu mới thì AI cập nhật bằng cách nào?
 
 **Không cần công cụ đồng bộ, không huấn luyện lại.** Mỗi lần tính kế hoạch, bộ giải đọc lại DB nên dữ liệu mới có hiệu lực ngay ở lần tính sau. Thùng hoặc vật tư mới chỉ được dùng khi **đang bật và đủ số đo** (thùng: lòng/ngoài/bì/tải; vật tư chèn: loại + cân mỗi đơn vị). Thiếu trường nào thì bộ giải bỏ qua.

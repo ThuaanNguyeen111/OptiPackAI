@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { ChevronDown, ChevronRight, ShieldAlert, ShieldCheck } from 'lucide-react'
 import type { BoxComparisonRow, PackingPlan, PackingPlanParcel, ProofLabel, SolvePreference } from '../../types/packing-plan'
+import { ChoiceExplanationCard } from './ChoiceExplanationCard'
 import { PREFER_LABEL, PROOF_VERDICT, proofSteps, searchSteps, type TraceStep } from './solver-trace'
 import { formatCurrency } from '../../utils/format'
 import { formatGAsKg } from '../../utils/units'
@@ -95,17 +96,27 @@ export function BoxChoiceSteps({
       </div>
       {order ? <Verdict proof={order.proof ?? plan.proof ?? null} prefer={prefer} pending={plan.cpSatPending === true} /> : null}
       {plan.orders.length > 1 && order?.platformOrderId ? <p className="text-xs text-ink-subtle">Kiện {parcel.parcelNo} thuộc đơn {order.platformOrderId}.</p> : null}
-      <Phase no="①" title="Bộ giải thử những gì">
-        {tried.length > 0 ? <RungList rungs={tried.map(toRung)} scale={tried[0]?.count ?? null} /> : <Muted>Kế hoạch tính trước khi bộ giải lưu vết (hoặc đã xếp tay). Tính lại để xem đã thử bao nhiêu cách xếp.</Muted>}
-      </Phase>
-      <Phase no="②" title={`Chọn ${unit} cho kiện ${String(parcel.parcelNo)}`}>
-        {cmp ? <Funnel rows={cmp.rows} prefer={cmp.prefer} /> : <Muted>Kiện này chưa có bảng so sánh thùng (kế hoạch cũ). Tính lại kế hoạch để thấy lý do chọn.</Muted>}
-      </Phase>
-      {proof.length > 0 ? (
-        <Phase no="③" title="Có phương án nào tốt hơn không?">
-          <RungList rungs={proof.map(toRung)} scale={null} />
-        </Phase>
-      ) : null}
+      <ChoiceExplanationCard groupId={plan.orderGroupId} planKey={`${plan.id}:${String(plan.version)}`} parcelNo={parcel.parcelNo} />
+      {/* Số liệu gốc cho ai cần kiểm: thử bao nhiêu, lọc ra sao, chứng minh thế nào. */}
+      <details className="group rounded-lg border border-line">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-2.5 text-sm font-semibold text-ink [&::-webkit-details-marker]:hidden">
+          Xem số liệu chi tiết
+          <ChevronDown className="size-4 text-ink-subtle transition-transform group-open:rotate-180" aria-hidden />
+        </summary>
+        <div className="space-y-4 border-t border-line px-4 pt-3 pb-4">
+          <Phase no="①" title="Bộ giải thử những gì">
+            {tried.length > 0 ? <RungList rungs={tried.map(toRung)} scale={tried[0]?.count ?? null} /> : <Muted>Kế hoạch tính trước khi bộ giải lưu vết (hoặc đã xếp tay). Tính lại để xem đã thử bao nhiêu cách xếp.</Muted>}
+          </Phase>
+          <Phase no="②" title={`Chọn ${unit} cho kiện ${String(parcel.parcelNo)}`}>
+            {cmp ? <Funnel rows={cmp.rows} prefer={cmp.prefer} /> : <Muted>Kiện này chưa có bảng so sánh thùng (kế hoạch cũ). Tính lại kế hoạch để thấy lý do chọn.</Muted>}
+          </Phase>
+          {proof.length > 0 ? (
+            <Phase no="③" title="Có phương án nào tốt hơn không?">
+              <RungList rungs={proof.map(toRung)} scale={null} />
+            </Phase>
+          ) : null}
+        </div>
+      </details>
     </div>
   )
 }
