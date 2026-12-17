@@ -1,6 +1,9 @@
 import { ApiError } from '@/lib/api/api-error';
 import { PickOutbox, pendingQuantity } from '@/features/picking/pick-outbox';
-import { makePickWrite, matchPickScan, pickScanLabel, readGroup, readLine, resolvePickScan, type PickDetail } from '@/features/picking/picking-model';
+import {
+  activeLine, AlreadyPickedError, deadlineLabel, makePickWrite, matchPickScan, readGroup, readLine, resolvePickScan, withPending,
+  type PickDetail,
+} from '@/features/picking/picking-model';
 
 const groupId = '111111111111111111111111';
 const warehouseId = '222222222222222222222222';
@@ -28,7 +31,7 @@ function memoryStorage() {
 }
 
 it('một ô «Quét mã kệ/SKU» như web: SKU → ô chính, ô phụ → trừ ô phụ', () => {
-  expect(makePickWrite(detail, resolvePickScan(detail.lines, ' b-09 ', null), 2, 'barcode', 'evt-1', 0)).toEqual({
+  expect(makePickWrite(detail, resolvePickScan(detail.lines, ' b-09 ', null), 2, 'barcode', 'evt-1')).toEqual({
     groupId,
     body: {
       sku: 'AO-SAN',
@@ -40,12 +43,10 @@ it('một ô «Quét mã kệ/SKU» như web: SKU → ô chính, ô phụ → tr
       client_event_id: 'evt-1',
     },
   });
-  expect(makePickWrite(detail, resolvePickScan(detail.lines, 'ao-m', null), 1, 'barcode', 'evt-2', 0).body.bin_location_id).toBe(primaryBin);
-  expect(pickScanLabel(matchPickScan(line, 'A-01')!)).toBe('Khớp ô A-01');
-  expect(pickScanLabel(matchPickScan(line, 'b-09')!)).toBe('Khớp ô phụ B-09');
-  expect(pickScanLabel(matchPickScan(line, 'AO-SAN')!)).toBe('Khớp SKU AO-SAN');
+  expect(makePickWrite(detail, resolvePickScan(detail.lines, 'ao-m', null), 1, 'barcode', 'evt-2').body.bin_location_id).toBe(primaryBin);
   expect(matchPickScan(line, 'A-01 AO-SAN')?.bin?.id).toBe(primaryBin);
-  expect(() => makePickWrite(detail, resolvePickScan(detail.lines, 'A-01', null), 2, 'manual', 'evt-3', 1)).toThrow(/từ 1 đến 1/);
+  const open = withPending(detail.lines, () => 1);
+  expect(() => makePickWrite(detail, resolvePickScan(open, 'A-01', null), 2, 'manual', 'evt-3')).toThrow(/từ 1 đến 1/);
   expect(() => resolvePickScan([line], 'C-01', null)).toThrow(/không khớp/);
 });
 
@@ -55,13 +56,31 @@ it('mã kệ dùng chung: dòng đang chọn thắng, chưa chọn thì bắt ch
   expect(() => resolvePickScan([line, other], 'A-01', null)).toThrow(/nhiều SKU/);
   expect(resolvePickScan([line, other], 'QUAN-30', 'AO-SAN').line.sku).toBe('QUAN-30');
   const noBin = { ...line, bins: [] };
-  expect(() => makePickWrite({ ...detail, lines: [noBin] }, resolvePickScan([noBin], 'AO-SAN', null), 1, 'manual', 'e', 0)).toThrow(/chưa được gán ô/);
+  expect(() => makePickWrite({ ...detail, lines: [noBin] }, resolvePickScan([noBin], 'AO-SAN', null), 1, 'manual', 'e')).toThrow(/chưa được gán ô/);
+});
+
+it('lượt chờ gửi tính là đã lấy: quét lại không ghi dư, tự chuyển sang dòng kế', () => {
+  const next = { ...line, sku: 'QUAN-30', masterSku: null, picked: 0, bins: [{ id: reserveBin, code: 'C-02', primary: true }] };
+  const open = withPending([line, next], (sku) => (sku === 'AO-SAN' ? 2 : 0));
+  expect(activeLine(open, null)?.sku).toBe('QUAN-30');
+  expect(activeLine(open, 'AO-SAN')?.sku).toBe('QUAN-30'); // dòng đã chọn nhưng đủ rồi thì bỏ qua
+  expect(() => resolvePickScan(open, 'A-01', 'QUAN-30')).toThrow(AlreadyPickedError);
+  expect(activeLine([line, next], 'QUAN-30')?.sku).toBe('QUAN-30');
+  expect(activeLine(withPending([line], () => 9), null)).toBeNull();
+});
+
+it('hạn đóng gói hiện thành còn / trễ bao lâu', () => {
+  const now = Date.parse('2026-12-13T03:00:00Z');
+  expect(deadlineLabel('2026-12-13T03:25:30Z', now)).toEqual({ text: 'Còn 25 phút', late: false });
+  expect(deadlineLabel('2026-12-13T00:30:00Z', now)).toEqual({ text: 'Trễ 2 giờ', late: true });
+  expect(deadlineLabel('2026-12-16T04:00:00Z', now)?.text).toBe('Còn 3 ngày');
+  expect(deadlineLabel(null, now)).toBeNull();
 });
 
 it('mất mạng giữ lượt quét qua mở lại app và chỉ gửi một lần khi hai màn cùng đồng bộ', async () => {
   const storage = memoryStorage();
   const beforeRestart = new PickOutbox(storage, 'test');
-  const write = makePickWrite(detail, resolvePickScan(detail.lines, 'A-01', null), 1, 'manual', 'evt-1', 0);
+  const write = makePickWrite(detail, resolvePickScan(detail.lines, 'A-01', null), 1, 'manual', 'evt-1');
   const send = jest.fn().mockRejectedValueOnce(ApiError.network(false)).mockResolvedValueOnce({});
   await beforeRestart.enqueue('picker-a', write);
 
@@ -81,7 +100,7 @@ it('mất mạng giữ lượt quét qua mở lại app và chỉ gửi một l�
 
 it('lỗi lượt cũ dừng gửi lại, giữ cảnh báo cho nhân viên đối chiếu', async () => {
   const queue = new PickOutbox(memoryStorage(), 'test');
-  await queue.enqueue('picker-a', makePickWrite(detail, resolvePickScan(detail.lines, 'A-01', null), 1, 'manual', 'evt-1', 0));
+  await queue.enqueue('picker-a', makePickWrite(detail, resolvePickScan(detail.lines, 'A-01', null), 1, 'manual', 'evt-1'));
   const send = jest.fn().mockRejectedValue(new ApiError('Nhóm đã mở lượt lấy mới.', { status: 409 }));
   await queue.sync('picker-a', send, () => true);
   await queue.sync('picker-a', send, () => true);

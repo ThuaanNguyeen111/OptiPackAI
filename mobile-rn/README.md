@@ -71,8 +71,8 @@ Mỗi phần port luôn test Dart tương ứng trong `mobile/test/` sang jest.
 
 ### Thử luồng Lấy hàng
 
-- Dùng tài khoản nhân viên kho hoặc Admin có quyền Lấy hàng. Với nhóm chưa phân công, nhân viên có thể nhận việc và Admin có thể phân công tự động. Khi nhóm ở trạng thái **Đang lấy**, quét hoặc nhập mã ô kệ và SKU. Mỗi SKU hiện mã đơn sàn và số món cần lấy cho đơn đó.
-- Mở nhóm khi có mạng trước khi đi lấy. App giữ chi tiết nhóm mở gần nhất và lưu lượt quét chờ gửi theo tài khoản. Khi có mạng lại, mở nhóm hoặc bấm **Đồng bộ lượt quét**. Hoàn tất lấy hàng và báo thiếu cần kết nối máy chủ.
+- Dùng tài khoản nhân viên kho hoặc Admin có quyền Lấy hàng. Với nhóm chưa phân công, nhân viên có thể nhận việc và Admin có thể phân công tự động. Khi nhóm ở trạng thái **Đang lấy**, màn hình mở thẳng camera: quét mã ô kệ hoặc SKU là ghi luôn số món còn cần rồi nhảy sang ô kế tiếp. Muốn lấy ít hơn thì bấm **−** trước khi quét; mã mờ thì bấm **Nhập mã**. Chỉ mã nằm giữa khung ngắm mới được nhận, để không ghi nhầm nhãn ô bên cạnh.
+- Mở nhóm khi có mạng trước khi đi lấy. App giữ chi tiết nhóm mở gần nhất và lưu lượt quét chờ gửi theo tài khoản. Khi có mạng lại, app tự gửi trong vòng 15 giây nếu đang mở nhóm, hoặc chạm dòng **Mất mạng** để gửi ngay. Hoàn tất lấy hàng và báo thiếu cần kết nối máy chủ.
 - Cập nhật BE trước khi thử quét. App dùng `pickRound` và `expected_pick_round` để phát hiện lượt lấy đã đổi, cùng `client_event_id` để gửi lại lượt quét an toàn.
 
 ### Tra tồn kho

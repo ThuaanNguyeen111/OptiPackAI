@@ -102,7 +102,7 @@ export function MenuScreen(): React.JSX.Element | null {
         accessibilityRole="button"
         accessibilityLabel={`Tài khoản ${user.name}`}
         onPress={() => router.push('/profile')}
-        className="flex-row items-center gap-3 rounded-lg border border-line bg-surface p-3 active:bg-surface-alt"
+        className="flex-row items-center gap-3 rounded-lg border-[1.5px] border-frame bg-surface p-3 active:bg-surface-alt"
       >
         <View className="size-12 items-center justify-center rounded-full bg-primary-soft">
           <Text className="font-semibold text-lg text-primary">{initials(user.name)}</Text>
@@ -121,7 +121,7 @@ export function MenuScreen(): React.JSX.Element | null {
         accessibilityRole="button"
         accessibilityLabel={unread > 0 ? `Thông báo, ${String(unread)} chưa đọc` : 'Thông báo'}
         onPress={() => router.push('/notifications')}
-        className="min-h-14 flex-row items-center gap-3 rounded-lg border border-line bg-surface px-3 active:bg-surface-alt"
+        className="min-h-14 flex-row items-center gap-3 rounded-lg border-[1.5px] border-frame bg-surface px-3 active:bg-surface-alt"
       >
         <Bell size={20} color={unread > 0 ? hex['ui-primary'] : hex['ui-ink-muted']} />
         <Text className={unread > 0 ? 'flex-1 font-semibold' : 'flex-1'}>Thông báo</Text>
@@ -140,7 +140,7 @@ export function MenuScreen(): React.JSX.Element | null {
           {group.title ? (
             <Text className="px-1 text-xs font-semibold uppercase tracking-wide text-ink-subtle">{group.title}</Text>
           ) : null}
-          <View className="overflow-hidden rounded-lg border border-line bg-surface">
+          <View className="overflow-hidden rounded-lg border-[1.5px] border-frame bg-surface">
             {group.items.map((item, i) => {
               const Icon = ICONS[target(item)] ?? FileText;
               return (

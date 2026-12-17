@@ -10,7 +10,7 @@ type ButtonSize = 'sm' | 'md' | 'lg';
 // Màu chép từ fe/src/components/ui/Button.tsx; `hover:` của web thành `active:` (lúc đang nhấn).
 const variantClasses: Record<ButtonVariant, { box: string; text: string; spinner: keyof ThemeHex }> = {
   primary: { box: 'bg-primary active:bg-primary-hover', text: 'text-on-primary', spinner: 'ui-on-primary' },
-  secondary: { box: 'border border-line bg-surface active:bg-surface-alt', text: 'text-ink', spinner: 'ui-ink' },
+  secondary: { box: 'border border-frame bg-surface active:bg-surface-alt', text: 'text-ink', spinner: 'ui-ink' },
   ghost: { box: 'active:bg-surface-alt', text: 'text-ink-muted', spinner: 'ui-ink-muted' },
   danger: { box: 'bg-danger active:opacity-90', text: 'text-on-danger', spinner: 'ui-on-danger' },
   link: { box: '', text: 'text-primary', spinner: 'ui-primary' },

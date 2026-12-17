@@ -13,7 +13,7 @@ export default function AppLayout(): React.JSX.Element {
       screenOptions={{
         headerStyle: { backgroundColor: hex['ui-topbar'] },
         headerTintColor: hex['ui-ink'],
-        headerTitleStyle: { fontFamily: 'Inter_600SemiBold' },
+        headerTitleStyle: { fontFamily: 'BeVietnamPro_700Bold' },
         headerShadowVisible: false,
         contentStyle: { backgroundColor: hex['ui-surface-sunken'] },
       }}

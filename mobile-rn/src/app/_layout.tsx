@@ -6,17 +6,24 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import {
   useFonts,
-  Inter_400Regular,
-  Inter_500Medium,
-  Inter_600SemiBold,
-  Inter_700Bold,
-} from '@expo-google-fonts/inter';
+  BeVietnamPro_400Regular,
+  BeVietnamPro_500Medium,
+  BeVietnamPro_600SemiBold,
+  BeVietnamPro_700Bold,
+} from '@expo-google-fonts/be-vietnam-pro';
+import { JetBrainsMono_700Bold } from '@expo-google-fonts/jetbrains-mono';
 import { authStore, useAuth } from '@/features/auth/auth-store';
 import { ThemeProvider, useTheme } from '@/theme/theme';
 import { restoreThemePreference } from '@/theme/theme-preference';
 
 export default function RootLayout(): React.JSX.Element | null {
-  const [loaded] = useFonts({ Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold });
+  const [loaded] = useFonts({
+    BeVietnamPro_400Regular,
+    BeVietnamPro_500Medium,
+    BeVietnamPro_600SemiBold,
+    BeVietnamPro_700Bold,
+    JetBrainsMono_700Bold,
+  });
   useEffect(() => {
     void authStore.getState().restore();
     void restoreThemePreference();

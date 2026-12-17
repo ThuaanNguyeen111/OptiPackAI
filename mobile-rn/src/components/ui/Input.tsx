@@ -25,12 +25,12 @@ export function Input({ label, hint, error, invalid, suffix, className, onFocus,
       <View
         className={cn(
           'h-12 flex-row items-center rounded-md border bg-surface',
-          error || invalid ? 'border-danger' : focused ? 'border-focus' : 'border-line',
+          error || invalid ? 'border-danger' : focused ? 'border-focus' : 'border-line-strong',
         )}
       >
         <TextInput
           placeholderTextColor={hex['ui-ink-tertiary']}
-          className={cn('h-full flex-1 px-3 font-normal text-base text-ink', className)}
+          className={cn('h-full flex-1 px-3 py-0 font-normal text-base text-ink', className)}
           onFocus={(e) => {
             setFocused(true);
             onFocus?.(e);

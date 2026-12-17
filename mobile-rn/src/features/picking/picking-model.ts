@@ -1,3 +1,4 @@
+import type { BadgeTone } from '@/components/ui/Badge';
 import { ApiError } from '@/lib/api/api-error';
 import { isId, readCount as int, readRecord, readText as str } from '@/lib/api/response';
 
@@ -91,17 +92,35 @@ export function readLine(value: unknown): PickLine {
   return { sku, masterSku: str(row.master_sku) || null, quantity, picked, bins, allocations };
 }
 
+/** Nhãn như web: GROUP_FULFILLMENT_STATUS_LABELS ở fe/src/types/order-groups.ts. */
 export const groupStatusLabels: Record<string, string> = {
-  awaiting_packaging: 'Chờ mở lượt lấy',
-  picking: 'Đang lấy',
-  partial_needs_review: 'Chờ xử lý thiếu hàng',
-  picked: 'Đã lấy',
-  pending_approval: 'Chờ duyệt đóng gói',
+  awaiting_packaging: 'Đơn mới — cần lấy',
+  picking: 'Đang lấy hàng',
+  partial_needs_review: 'Thiếu hàng — chờ quyết định',
+  picked: 'Đã lấy xong — đang tính kế hoạch',
+  pending_approval: 'Chờ chấp nhận kế hoạch',
   approved_for_packing: 'Đang đóng gói',
   packed: 'Đã đóng gói',
   shipped: 'Đã giao vận',
   delivered: 'Đã giao',
-  canceled: 'Đã hủy',
+  returning: 'Đang chờ duyệt trả hàng',
+  returned: 'Hoàn hàng',
+  canceled: 'Đã huỷ',
+};
+
+/** Màu theo bước, chép từ GROUP_TONES của fe/src/lib/stage-colors.ts. */
+export const groupStatusTones: Record<string, BadgeTone> = {
+  awaiting_packaging: 'pick',
+  picking: 'pick',
+  partial_needs_review: 'warning',
+  picked: 'pack',
+  pending_approval: 'pack',
+  approved_for_packing: 'pack',
+  packed: 'ship',
+  shipped: 'ship',
+  delivered: 'success',
+  returning: 'return',
+  returned: 'return',
 };
 
 export function groupBucket(group: PickGroup): 'work' | 'review' | 'done' {
@@ -119,8 +138,29 @@ export function matchesGroup(group: PickGroup, query: string): boolean {
   return norm(`${group.code} ${group.id} ${group.platform}`).includes(norm(query));
 }
 
-export function remaining(line: PickLine, pending: number = 0): number {
-  return Math.max(0, line.quantity - line.picked - pending);
+export function remaining(line: PickLine): number {
+  return Math.max(0, line.quantity - line.picked);
+}
+
+/** Dòng đã cộng số chờ gửi (`pendingOf`) vào số đã lấy: màn hình và lượt quét sau tính theo số này. */
+export function withPending(lines: PickLine[], pendingOf: (sku: string) => number): PickLine[] {
+  return lines.map((line) => ({ ...line, picked: Math.min(line.quantity, line.picked + pendingOf(line.sku)) }));
+}
+
+/** Dòng cần lấy bây giờ: dòng người dùng chọn nếu còn thiếu, không thì dòng đầu tiên còn thiếu theo lộ trình. */
+export function activeLine(lines: PickLine[], chosenSku: string | null): PickLine | null {
+  const open = lines.filter((line) => remaining(line) > 0);
+  return open.find((line) => line.sku === chosenSku) ?? open[0] ?? null;
+}
+
+/** Hạn đóng gói so với bây giờ: «Còn 25 phút», «Trễ 2 giờ». Không có hạn → null. */
+export function deadlineLabel(deadline: string | null, now: number): { text: string; late: boolean } | null {
+  const at = deadline ? Date.parse(deadline) : NaN;
+  if (Number.isNaN(at)) return null;
+  const late = at < now;
+  const minutes = Math.floor(Math.abs(at - now) / 60_000);
+  const span = minutes < 60 ? `${minutes} phút` : minutes < 48 * 60 ? `${Math.floor(minutes / 60)} giờ` : `${Math.floor(minutes / 1440)} ngày`;
+  return { text: `${late ? 'Trễ' : 'Còn'} ${span}`, late };
 }
 
 /**
@@ -142,10 +182,8 @@ export function matchPickScan(line: PickLine, scanned: string): PickScanMatch | 
   return null;
 }
 
-export function pickScanLabel(match: PickScanMatch): string {
-  if (match.kind === 'sku') return `Khớp SKU ${match.code}`;
-  return match.kind === 'bin' ? `Khớp ô ${match.code}` : `Khớp ô phụ ${match.code}`;
-}
+/** Quét lại món đã đủ: nhắc nhẹ, không phải quét sai. */
+export class AlreadyPickedError extends Error {}
 
 /**
  * Mã quét thuộc dòng nào: ưu tiên dòng đang chọn (như web); không khớp thì tìm đúng một dòng còn cần lấy
@@ -158,13 +196,15 @@ export function resolvePickScan(
 ): { line: PickLine; match: PickScanMatch } {
   const selected = lines.find((line) => line.sku === selectedSku);
   const own = selected ? matchPickScan(selected, scanned) : null;
-  if (selected && own) return { line: selected, match: own };
-  const hits = lines.flatMap((line) => {
-    const match = remaining(line) > 0 ? matchPickScan(line, scanned) : null;
+  if (selected && own && remaining(selected) > 0) return { line: selected, match: own };
+  const known = lines.flatMap((line) => {
+    const match = matchPickScan(line, scanned);
     return match ? [{ line, match }] : [];
   });
+  const hits = known.filter(({ line }) => remaining(line) > 0);
+  if (known.length > 0 && hits.length === 0) throw new AlreadyPickedError(`${known[0].line.sku} đã lấy đủ.`);
   if (hits.length > 1) throw new Error('Mã kệ này có nhiều SKU. Chọn dòng SKU cần lấy rồi quét lại.');
-  if (hits.length === 0) throw new Error('Mã không khớp mã kệ hay SKU nào còn cần lấy trong nhóm.');
+  if (hits.length === 0) throw new Error(`Sai mã ${scanned.trim().slice(0, 24)}: không khớp ô kệ hay SKU nào cần lấy.`);
   return hits[0];
 }
 
@@ -174,7 +214,6 @@ export function makePickWrite(
   quantity: number,
   method: ScanMethod,
   clientEventId: string,
-  pending: number,
 ): PickWrite {
   const { group, warehouseId } = detail;
   if (group.status !== 'picking' || !warehouseId || group.round === null) {
@@ -182,7 +221,7 @@ export function makePickWrite(
   }
   const bin = match.bin;
   if (!bin) throw new Error(`SKU ${line.sku} chưa được gán ô kệ — liên hệ Admin.`);
-  const available = remaining(line, pending);
+  const available = remaining(line);
   if (available === 0) throw new Error(`SKU ${line.sku} đã lấy đủ hoặc đang chờ gửi.`);
   if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > available) {
     throw new Error(`Nhập số nguyên từ 1 đến ${available} cho SKU ${line.sku}.`);
