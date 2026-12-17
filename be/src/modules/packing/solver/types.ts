@@ -154,6 +154,37 @@ export interface SolverSearch {
   rejected_by_measure: number;
   /** Tổ hợp phép đo chưa loại được — số CP-SAT phải kiểm. */
   open_after_measure: number;
+  /** AOFP-597 — phễu loại dần mọi cách đã thử theo thứ tự tiêu chí (chỉ bậc có loại). */
+  funnel: SearchFunnelStep[];
+  /** Bước gộp/chia đều kiện sau bước tìm đã đổi phương án — phễu là của phương án trước khi chỉnh. */
+  polished: boolean;
+  /** Cỡ không gian tìm (đúng công thức exhaustive): số món, cách đặt tối đa mỗi món, số loại thùng. */
+  space: SearchSpace;
+}
+
+/** Không gian vét cạn = n! thứ tự × variants^n cách đặt × boxes thùng (AOFP-597, để giải thích bằng số thật). */
+export interface SearchSpace {
+  units: number;
+  variants: number;
+  boxes: number;
+  /** Từng món: số hướng xoay khi để nguyên / gập đôi / gập tư (chỉ tính hướng vừa ít nhất một thùng). */
+  per_unit: SearchSpaceUnit[];
+  /** Mã các loại thùng bộ giải được chọn (đã bỏ thùng bị loại trừ). */
+  box_codes: string[];
+}
+
+export interface SearchSpaceUnit {
+  sku: string;
+  plain: number;
+  half: number;
+  quarter: number;
+}
+
+/** Sau khi xét tới bậc `tier`, còn `kept` cách ngang phương án tốt nhất (giá trị `best`). */
+export interface SearchFunnelStep {
+  tier: keyof Objective;
+  best: number;
+  kept: number;
 }
 
 /** Kết quả CP-SAT cho 1 tổ hợp thùng (theo thứ tự kiểm; dừng ở tổ hợp đầu tiên không phải "infeasible"). */

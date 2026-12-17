@@ -5,15 +5,18 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '../../context/use-auth'
 import {
   AlertTriangle,
+  ArrowLeftRight,
   Check,
   CheckCircle2,
   ChevronDown,
   Eye,
   ListOrdered,
+  Package,
   Rotate3d,
   RefreshCw,
   Search,
   Shuffle,
+  Store,
   X,
   XCircle,
 } from 'lucide-react'
@@ -41,7 +44,7 @@ import {
   listOrderGroups,
 } from '../../api/order-groups.api'
 import { fetchMyProfile } from '../../api/users.api'
-import { getShippingLabelCodes, openShippingDocument, type ShippingLabelCodes } from '../../api/shipping.api'
+import { openShippingDocument } from '../../api/shipping.api'
 import { platformName } from '../../lib/platforms'
 import {
   formatExpressWaitRemaining,
@@ -74,10 +77,12 @@ import {
   parcelOrderHeading,
 } from '../../lib/parcel-order-display'
 import { boxSelectOption, boxSpecLine } from './box-option'
-import { MailerBadge, MailerNotice } from './MailerBadge'
+import { MailerNotice } from './MailerBadge'
 import { MoveItemDialog, type MoveItemInput } from './MoveItemDialog'
 import { PlanExplanation } from './PlanExplanation'
-import { BoxChoiceSteps } from './BoxChoiceSteps'
+import { BoxChoiceSteps, ProofChip } from './BoxChoiceSteps'
+import { proofRan } from './solver-trace'
+import { ParcelPlanCard } from './ParcelPlanCard'
 import { canMoveAnyItem } from './move-item'
 import { RejectedPlanPanel } from './RejectedPlanPanel'
 import { missingReportLine } from '../../utils/missing-report'
@@ -89,7 +94,6 @@ import {
 } from '../../types/order-groups'
 import {
   ADJUSTMENT_REASONS,
-  boxCutNote,
   outerCm,
   PACKING_REASON_LABELS,
   REJECT_REASONS,
@@ -101,9 +105,9 @@ import {
   type PackingStaffMember,
   type RejectReason,
 } from '../../types/packing-plan'
-import { formatCurrency, formatDateTime } from '../../utils/format'
+import { formatDateTime } from '../../utils/format'
 import { displayRef } from '../../utils/displayRef'
-import { formatDimsCm, formatGAsKg } from '../../utils/units'
+import { formatDimsCm } from '../../utils/units'
 import { QUEUE_PAGE_SIZE, useLocalQueuePagination } from '../../hooks/useLocalQueuePagination'
 import {
   DropdownMenu,
@@ -225,6 +229,11 @@ type QueueTab =
   | 'pending_approval'
   | 'blocked'
   | 'packed'
+
+/** Chữ cái đầu của tên gọi (từ cuối — tên người Việt) cho ô đại diện người nhận. */
+function recipientInitial(name: string): string {
+  return name.trim().split(/\s+/).at(-1)?.charAt(0).toLocaleUpperCase('vi') || '?'
+}
 
 function groupMatchesSearch(group: OrderGroup, query: string): boolean {
   const q = query.trim().toLowerCase()
@@ -942,27 +951,6 @@ export function PackagingWorkbench() {
   const packOrders = (groupOrders?.id === selectedId ? groupOrders.orders : []).filter(
     (o) => o.status !== 'canceled',
   )
-  const labelGroupId = canAssign && tab === 'packed' && group?.id === selectedId && group.fulfillmentStatus === 'shipped'
-    ? group.id
-    : null
-  const [labelCodes, setLabelCodes] = useState<{
-    groupId: string
-    codes: ShippingLabelCodes | null
-    failed?: boolean
-  } | null>(null)
-  useEffect(() => {
-    if (!labelGroupId) return
-    let cancelled = false
-    void getShippingLabelCodes(labelGroupId)
-      .then((codes) => {
-        if (!cancelled) setLabelCodes({ groupId: labelGroupId, codes })
-      })
-      .catch(() => {
-        if (!cancelled) setLabelCodes({ groupId: labelGroupId, codes: null, failed: true })
-      })
-    return () => { cancelled = true }
-  }, [labelGroupId, group?.version])
-  const labels = labelCodes?.groupId === labelGroupId ? labelCodes : null
   const platformOf = (orderId: string): string =>
     group?.orders?.find((order) => order.id === orderId)?.platform ?? group?.platform ?? ''
 
@@ -1772,7 +1760,7 @@ export function PackagingWorkbench() {
                         {hasLayers(guideParcel) ? (
                           <TabsTrigger value="layers">{vi ? 'Theo lớp' : 'Layers'}</TabsTrigger>
                         ) : null}
-                        <TabsTrigger value="compare">{vi ? 'So sánh thùng' : 'Compare boxes'}</TabsTrigger>
+                        <TabsTrigger value="compare">{vi ? 'Vì sao chọn' : 'Why this box'}</TabsTrigger>
                       </TabsList>
                     </Tabs>
                 ) : (
@@ -1786,20 +1774,25 @@ export function PackagingWorkbench() {
           <div className="pack-bench-scroll pb-12" data-guide-scroll={sheetTab === 'plan' ? undefined : ''}>
           {sheetTab !== 'plan' ? (
             <div className="space-y-3 text-xs text-ink">
-            {sheetTab === 'compare' ? (
-              selectParcel(plan, parcelNo)?.boxComparison ? (
-                <BoxComparisonTable
-                  comparison={selectParcel(plan, parcelNo)?.boxComparison}
-                  vi={vi}
-                  itemCount={selectParcel(plan, parcelNo)?.placements?.length ?? null}
-                />
-              ) : plan && plan.parcels.length > 0 ? (
-                <p className="mt-3 text-xs text-ink-subtle">
-                  {vi
-                    ? 'Chưa có bảng so sánh thùng cho kiện này. Tính lại kế hoạch để xem các lựa chọn.'
-                    : 'No box comparison is available for this parcel. Recalculate the plan to see options.'}
-                </p>
-              ) : null
+            {/* AOFP-575/597 — vì sao chọn thùng: kết luận → ① thử → ② phễu → ③ chứng minh; bảng đầy đủ thu gọn ở cuối. */}
+            {sheetTab === 'compare' && plan && plan.parcels.length > 0 ? (
+              <>
+                <BoxChoiceSteps plan={plan} parcel={selectParcel(plan, parcelNo) ?? plan.parcels[0]!} onParcelChange={setParcelNo} />
+                {selectParcel(plan, parcelNo)?.boxComparison ? (
+                  <details className="border-t border-line pt-3">
+                    <summary className="cursor-pointer text-xs font-medium text-ink-muted hover:text-ink">
+                      {vi ? 'Bảng so sánh đầy đủ' : 'Full comparison table'}
+                    </summary>
+                    <div className="mt-2">
+                      <BoxComparisonTable
+                        comparison={selectParcel(plan, parcelNo)?.boxComparison}
+                        vi={vi}
+                        itemCount={selectParcel(plan, parcelNo)?.placements?.length ?? null}
+                      />
+                    </div>
+                  </details>
+                ) : null}
+              </>
             ) : null}
             {sheetTab === 'layers' && plan && guideParcel && hasLayers(guideParcel) ? (
               <LayerList
@@ -1893,12 +1886,6 @@ export function PackagingWorkbench() {
             <p className="text-sm text-danger">{detailError}</p>
           ) : group ? (
             <div className="space-y-5">
-              {/* AOFP-575 — vì sao chọn thùng/túi của kiện đang xem. */}
-              {plan && plan.parcels.length > 0 && tab !== 'partial_needs_review' && tab !== 'awaiting_packaging' ? (
-                <section className="rounded-lg border border-line bg-surface p-4">
-                  <BoxChoiceSteps plan={plan} parcel={plan.parcels.find((p) => p.parcelNo === parcelNo) ?? plan.parcels[0]!} onParcelChange={setParcelNo} />
-                </section>
-              ) : null}
               {/* Trạng thái trùng tên tab thì bỏ; chỉ hiện khi khác (vd nhóm đang đóng trong tab Đang đóng gói). */}
               {statusDiffers ||
               group.packagingDeadline ||
@@ -1945,12 +1932,517 @@ export function PackagingWorkbench() {
               </div>
               ) : null}
 
+              {/* AOFP-518 — chỉ khi đã có vận đơn; nhóm chờ vận đơn in lại tem ngay ở dòng "Mã vận đơn" của từng kiện. */}
+              {group.fulfillmentStatus === 'shipped' && canPrintLabel ? (
+                <PrintLabelCard key={group.id} groupId={group.id} vi={vi} carrierLabel={session?.role === UserRole.ADMIN} />
+              ) : null}
+
+              {tab === 'awaiting_packaging' ? (
+                <div className="rounded-lg border border-warning/40 bg-warning-soft p-4 text-sm text-warning">
+                  <p className="font-medium">
+                    {vi
+                      ? 'Kho đang lấy đơn này. Packaging Staff chỉ xem — không thao tác.'
+                      : 'Warehouse is picking this group. Packaging Staff view-only.'}
+                  </p>
+                </div>
+              ) : null}
+
+              {tab === 'blocked' ? (
+                <div className="rounded-lg border border-danger/40 bg-danger-soft p-4 text-sm text-danger">
+                  <p className="font-medium">
+                    {group?.packingBlocked?.reason === 'missing_product_master'
+                      ? vi
+                        ? 'Không tính được kế hoạch vì SKU chưa có trên Product Master.'
+                        : 'Plan cannot be computed because the SKU is missing from Product Master.'
+                      : vi
+                        ? 'Không tính được kế hoạch vì SKU chưa đo hồ sơ đóng gói.'
+                        : 'Plan cannot be computed because SKU packaging profiles are missing.'}
+                  </p>
+                  {(group?.packingBlocked?.skus ?? []).length > 0 ? (
+                    <p className="mt-2 font-mono text-xs">
+                      {(group?.packingBlocked?.skus ?? []).join(', ')}
+                    </p>
+                  ) : null}
+                  {session?.role === UserRole.ADMIN ? (
+                    <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1">
+                      {/* Mỗi SKU một link: mở thẳng form nhập số đo của SKU đó (?sku=). */}
+                      {((group?.packingBlocked?.skus ?? []).length > 0 ? group?.packingBlocked?.skus ?? [] : ['']).map((sku, _i, all) => (
+                        <Link
+                          key={sku || 'all'}
+                          to={`/app/admin/warehouse?catalog=link${sku ? `&sku=${encodeURIComponent(sku)}` : ''}`}
+                          className="text-sm font-medium underline"
+                        >
+                          {all.length > 1
+                            ? vi ? `Nhập số đo ${sku}` : `Measure ${sku}`
+                            : vi ? 'Mở hồ sơ kho / SKU' : 'Open warehouse / SKU profiles'}
+                        </Link>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="mt-2 text-xs">
+                      {vi
+                        ? 'Nhờ Admin hoặc kho đo hồ sơ SKU rồi tính lại kế hoạch.'
+                        : 'Ask Admin or warehouse to measure the SKU profile, then recompute.'}
+                    </p>
+                  )}
+                </div>
+              ) : null}
+
+              {plan && (tab === 'pending_approval' || tab === 'approved_for_packing') ? (
+                <MailerNotice parcels={plan.parcels} vi={vi} />
+              ) : null}
+
+              {tab === 'approved_for_packing' ? (
+                <div className="text-sm text-ink">
+                  {plan?.status !== 'approved' ? (
+                    <p className="text-ink-muted">
+                      {vi
+                        ? 'Đã chấp nhận kế hoạch. Xem hướng dẫn 3D bên cạnh, xếp hàng rồi niêm phong từng kiện.'
+                        : 'Plan accepted. Follow the 3D guide, pack the items, then seal each parcel.'}
+                    </p>
+                  ) : null}
+                  {canAssign &&
+                  plan &&
+                  (plan.status === 'packing' || plan.status === 'approved') ? (
+                    <Button
+                      disabled={actionBusy}
+                      onClick={() => void onUndoApprove()}
+                      variant="secondary"
+                      className="mt-2"
+                      size="sm"
+                    >
+                      {vi ? 'Quay lại chờ chấp nhận' : 'Return to pending acceptance'}
+                    </Button>
+                  ) : null}
+                  {group?.fulfillmentStatus === 'approved_for_packing' ? (
+                    <div className="mt-4 border-t border-line pt-4">
+                      {plan &&
+                      (plan.status === 'approved' || plan.status === 'packing') ? (
+                        <PackingSessionPanel
+                          groupId={group.id}
+                          plan={plan}
+                          boxes={[...boxStock, ...mailerStock]}
+                          vi={vi}
+                          requireSealPhoto={requireSealPhoto}
+                          platformOf={platformOf}
+                          onPlan={(next) => {
+                            setPlan((current) => retainProfileStale(current, next))
+                            // Niêm phong kiện cuối → BE tự chuyển nhóm sang packed.
+                            if (next.status === 'packed') {
+                              setPackResult(buildPackResult(group, next))
+                              setGuide3dActive(false)
+                              void goToPacked(group.id)
+                            }
+                          }}
+                          onError={(err) => reloadPlanAfterConflict(err)}
+                          onFailure={(title, err, retry) => reloadPlanAfterConflict(err, { title, retry })}
+                        />
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {actionError && tab === 'approved_for_packing' ? (
+                    <p role="alert" className="mt-2 text-sm text-danger">
+                      {actionError}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {tab === 'partial_needs_review' ? (
+                <div className="rounded-lg border border-warning/40 bg-warning-soft p-4">
+                  <p className="text-sm font-medium text-warning">
+                    {vi
+                      ? 'Kho đã báo thiếu hàng. Chọn giao phần có sẵn hoặc lấy lại.'
+                      : 'Warehouse reported missing items. Ship what is available or pick again.'}
+                  </p>
+                  {group?.missingReport ? (
+                    <p className="mt-1 text-sm text-warning">
+                      {missingReportLine(group.missingReport, vi, formatDateTime)}
+                    </p>
+                  ) : null}
+                  {waitingExpress && group?.customerConfirmation ? (
+                    <p role="status" className="mt-2 text-sm font-semibold text-ink">
+                      {vi
+                        ? `Đang chờ khách hỏa tốc — ${formatExpressWaitRemaining(group.customerConfirmation.deadlineAt, true, waitTick)}`
+                        : `Waiting for express customer — ${formatExpressWaitRemaining(group.customerConfirmation.deadlineAt, false, waitTick)}`}
+                    </p>
+                  ) : group?.customerConfirmation ? (
+                    <p role="status" className="mt-2 text-sm font-semibold text-ink">
+                      {vi ? 'Đang chờ khách xác nhận giao thiếu — hạn ' : 'Waiting for the customer to accept a short delivery — by '}
+                      {formatDateTime(group.customerConfirmation.deadlineAt)}
+                    </p>
+                  ) : null}
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {group?.customerConfirmation ? null : (
+                      <Button disabled={actionBusy} icon={<CheckCircle2 />} onClick={() => void onDecidePartial(true)}>
+                        {vi ? 'Giao phần có sẵn' : 'Ship available items'}
+                      </Button>
+                    )}
+                    {waitingExpress ? null : (
+                      <Button variant="secondary" disabled={actionBusy} icon={<XCircle />} onClick={() => void onDecidePartial(false)}>
+                        {vi ? 'Lấy lại (trả hàng đã lấy về kệ)' : 'Pick again (return picked items)'}
+                      </Button>
+                    )}
+                  </div>
+                  <p className="mt-2 text-xs text-warning">
+                    {vi
+                      ? 'Đơn mua trên website của shop bị thiếu hàng sẽ được báo giao thiếu cho khách.'
+                      : 'Customers are told about short deliveries on storefront orders.'}
+                  </p>
+                </div>
+              ) : null}
+
+              {/* Đang đóng thì danh sách trong thẻ kiện đã liệt kê đủ hàng — không lặp lại. */}
+              {packOrders.length > 0 && !sessionListsItems &&
+              !(tab === 'packed' && plan && plan.parcels.length > 0 &&
+                plan.parcels.every((parcel) => groupParcelItems(parcel, plan.orders).length > 0)) ? (
+                <section aria-labelledby="pack-items-head">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <h3 id="pack-items-head" className="text-sm font-semibold text-ink">
+                      {tab === 'packed' ? (vi ? 'Hàng đã đóng' : 'Packed items') : vi ? 'Hàng cần đóng' : 'Items to pack'}
+                    </h3>
+                    <span className="text-xs text-ink-subtle tabular-nums">
+                      {String(packOrders.reduce((n, o) => n + o.items.reduce((m, it) => m + it.quantity, 0), 0))} {vi ? 'món' : 'items'}
+                    </span>
+                  </div>
+                  <div className="mt-2 space-y-3">
+                    {packOrders.map((order) => (
+                      <div key={order.id} className="overflow-hidden rounded-lg border border-line bg-surface">
+                        <div className="flex items-center gap-3 border-b border-line bg-surface-alt px-3.5 py-2.5">
+                          <span className="grid size-9 shrink-0 place-items-center rounded-full bg-primary-soft text-sm font-semibold text-primary" aria-hidden>
+                            {recipientInitial(order.recipientName)}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-base leading-snug font-semibold text-ink" title={order.recipientName}>
+                              {order.recipientName || (vi ? 'Chưa có tên người nhận' : 'No recipient name')}
+                            </p>
+                            <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs">
+                              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-surface px-2 py-0.5 font-medium text-ink ring-1 ring-line">
+                                <Store className="size-3 text-ink-muted" aria-hidden />
+                                {platformName(order.platform)}
+                              </span>
+                            </p>
+                          </div>
+                        </div>
+                        <ul className="divide-y divide-line">
+                          {order.items.map((item, idx) => (
+                            <li key={`${item.sku}-${String(idx)}`} className="flex items-center gap-3 px-3.5 py-2.5">
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-sm font-medium text-ink" title={item.name}>
+                                  {item.name}
+                                </span>
+                                <span className="block truncate font-mono text-xs text-ink-subtle">{item.sku}</span>
+                              </span>
+                              {/* ×1 là mặc định nên nhạt; từ ×2 tô màu để người đóng không bỏ sót. */}
+                              <span
+                                className={
+                                  item.quantity > 1
+                                    ? 'shrink-0 rounded-md bg-primary-soft px-2 py-0.5 text-sm font-semibold text-primary tabular-nums'
+                                    : 'shrink-0 px-2 text-sm text-ink-subtle tabular-nums'
+                                }
+                              >
+                                ×{String(item.quantity)}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              ) : null}
+
+              {tab !== 'partial_needs_review' && tab !== 'awaiting_packaging' ? (
+                <>
+                  <section>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-semibold text-ink">{vi ? 'Kế hoạch đóng gói' : 'Packing plan'}</h3>
+                        {plan ? (
+                          <p className="text-xs text-ink-subtle">
+                            {planStatusLabel(plan.status, vi)} · {String(plan.totals.parcels)} {vi ? 'kiện' : 'parcels'}
+                          </p>
+                        ) : null}
+                      </div>
+                      {plan?.proof && plan.orders.every((o) => proofRan(o, plan.solver?.options.prefer ?? 'fewest_parcels')) ? <ProofChip proof={plan.proof} vi={vi} onOpen={desktop ? () => setAsideTab('compare') : undefined} /> : null}
+                    </div>
+                    {!plan ? (
+                      <p className="mt-2 text-sm text-ink-subtle">
+                        {vi
+                          ? 'Chưa có kế hoạch. Hệ thống tự tính sau khi lấy hàng xong, có kế hoạch mới chấp nhận được.'
+                          : 'No plan yet. It is computed after picking finishes. Cannot approve without one.'}
+                      </p>
+                    ) : (
+                      <div className="mt-2 space-y-3 text-sm">
+                        {plan.failureReason ? (
+                          <p className="text-xs text-danger">
+                            {plan.failureReason}
+                          </p>
+                        ) : null}
+                        {plan.profileStale ? (
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="text-xs text-warning">
+                              {vi
+                                ? 'Hồ sơ SKU đã được đo lại sau khi tính kế hoạch. Số đo trên kế hoạch này có thể cũ.'
+                                : 'A SKU profile was remeasured after this plan was calculated. Sizes on this plan may be out of date.'}
+                            </p>
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              className="border-warning/40 text-xs text-warning"
+                              disabled={recomputing || actionBusy}
+                              onClick={() => void onRecompute()}
+                            >
+                              {recomputing
+                                ? vi
+                                  ? 'Đang tính lại…'
+                                  : 'Recomputing…'
+                                : vi
+                                  ? 'Tính lại kế hoạch'
+                                  : 'Recompute plan'}
+                            </Button>
+                          </div>
+                        ) : null}
+                        {plan.catalogStale ? (
+                          <div className="space-y-1.5 rounded-lg border border-warning/40 bg-warning-soft p-2">
+                            <p className="text-xs font-medium text-warning">
+                              {vi
+                                ? 'Danh mục thùng/vật tư đã đổi sau khi tính kế hoạch.'
+                                : 'The box/material catalog changed after this plan was calculated.'}
+                            </p>
+                            {(plan.catalogChanges ?? []).length > 0 ? (
+                              <ul className="list-disc space-y-0.5 pl-4 text-xs text-warning">
+                                {(plan.catalogChanges ?? []).map((change) => (
+                                  <li key={change}>{change}</li>
+                                ))}
+                              </ul>
+                            ) : null}
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              className="border-warning/40 text-xs text-warning"
+                              disabled={recomputing || actionBusy}
+                              onClick={() => void onRecompute()}
+                            >
+                              {recomputing
+                                ? vi
+                                  ? 'Đang tính lại…'
+                                  : 'Recomputing…'
+                                : vi
+                                  ? 'Tính lại kế hoạch'
+                                  : 'Recompute plan'}
+                            </Button>
+                          </div>
+                        ) : null}
+                        <ul className="space-y-2.5">
+                          {groupParcelsByOrder(plan.parcels).groups.flatMap((bucket) => {
+                            const layout = groupParcelsByOrder(plan.parcels)
+                            const heading = layout.multi ? (
+                              <li
+                                key={`head-${bucket.key}`}
+                                className="px-1 text-xs font-semibold text-ink"
+                              >
+                                {parcelOrderHeading(bucket, vi)}
+                              </li>
+                            ) : null
+                            const rows = bucket.parcels.map((parcel) => {
+                            // Một người nhận thì tên đã nằm ở "Hàng cần đóng"; chỉ ghi khi nhiều người nhận / kiện chung.
+                            const caption = layout.multi || (parcel.orderIds?.length ?? 0) > 1 ? parcelOrderCaption(parcel, vi) : null
+                            // 1 kiện chứa cả nhóm: danh sách món đã ở "Hàng cần đóng" ngay trên — không lặp lại.
+                            const itemsAbove = plan.parcels.length === 1 && packOrders.length > 0 && tab !== 'packed'
+                            return (
+                              <ParcelPlanCard
+                                key={parcel.parcelNo}
+                                parcel={parcel}
+                                total={plan.parcels.length}
+                                caption={caption}
+                                sourceNote={
+                                  sourcesPlanLive && boxSources?.orderGroupId === group?.id ? (
+                                    <BoxSourceNote info={boxSources.parcels.find((row) => row.parcelNo === parcel.parcelNo)} vi={vi} />
+                                  ) : undefined
+                                }
+                                accentClass={parcelBorderClass(parcel.recipientName, layout.multi)}
+                                vi={vi}
+                                trackingAction={
+                                  !sessionListsItems && group?.fulfillmentStatus === 'packed' ? (
+                                    <GroupLabelReprint groupId={group.id} parcelNo={parcel.parcelNo} vi={vi} />
+                                  ) : undefined
+                                }
+                                items={
+                                  !sessionListsItems && !itemsAbove ? (
+                                    <ParcelItemChecklist blocks={groupParcelItems(parcel, plan.orders, platformOf)} vi={vi} showScanProgress={false} />
+                                  ) : undefined
+                                }
+                              />
+                            )
+                            })
+                            return heading ? [heading, ...rows] : rows
+                          })}
+                        </ul>
+                        {canApprove ? (
+                          <div className="flex divide-x divide-line overflow-hidden rounded-lg border border-line bg-surface">
+                          {/* Thiếu số đo/danh mục cũ đã có nút riêng trong cảnh báo bên dưới. */}
+                          {plan && !plan.profileStale && !plan.catalogStale ? (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-9 flex-1 rounded-none text-xs text-ink"
+                              disabled={actionBusy}
+                              loading={recomputing}
+                              icon={<RefreshCw aria-hidden />}
+                              title={vi ? 'Tính lại với danh mục thùng và tồn kho hiện tại' : 'Recompute with the current box catalog and stock'}
+                              onClick={() => void onRecompute()}
+                            >
+                              {recomputing ? (vi ? 'Đang tính…' : 'Computing…') : vi ? 'Tính lại' : 'Recompute'}
+                            </Button>
+                          ) : null}
+                          {plan ? (
+                            <Button
+                              disabled={actionBusy}
+                              onClick={() => {
+                                setActionError(null)
+                                setPlanDialog('adjust')
+                              }}
+                              variant="ghost"
+                              size="sm"
+                              className="h-9 flex-1 rounded-none text-xs text-ink"
+                              icon={<Package aria-hidden />}
+                            >
+                              {vi ? 'Đổi thùng' : 'Change box'}
+                            </Button>
+                          ) : null}
+                          {plan && canMoveAnyItem(plan) ? (
+                            <Button
+                              disabled={actionBusy}
+                              onClick={() => {
+                                setActionError(null)
+                                setMoveOpen(true)
+                              }}
+                              variant="ghost"
+                              size="sm"
+                              className="h-9 flex-1 rounded-none text-xs text-ink"
+                              icon={<ArrowLeftRight aria-hidden />}
+                            >
+                              {vi ? 'Chuyển món' : 'Move item'}
+                            </Button>
+                          ) : null}
+                          </div>
+                        ) : null}
+                      </div>
+                    )}
+                    {/* Admin đọc các câu giải thích ở mục Chứng chỉ của khối trên. */}
+                    {plan && session?.role !== UserRole.ADMIN ? <PlanExplanation orders={plan.orders} vi={vi} /> : null}
+                    <details className="mt-3 border-t border-line pt-3">
+                      <summary className="cursor-pointer text-xs font-medium text-ink-muted hover:text-ink">
+                        {vi ? 'Tồn thùng' : 'Box stock'}
+                      </summary>
+                      {boxStockError ? (
+                        <p className="mt-1 text-xs text-danger">
+                          {boxStockError}
+                        </p>
+                      ) : boxStock.length === 0 ? (
+                        <p className="mt-1 text-xs text-ink-subtle">
+                          {vi
+                            ? 'Chưa có thùng trong danh mục vật liệu.'
+                            : 'No boxes in the material catalog.'}
+                        </p>
+                      ) : (
+                        <>
+                        {boxStock.some((row) => row.reusable && row.qtyReused > 0) ? (
+                          <p className="mt-1.5 text-xs text-ink-muted">
+                            {vi
+                              ? 'Khi niêm phong, hệ thống tự lấy thùng tái sử dụng trước; hết mới lấy thùng mới. Không cần chọn tay.'
+                              : 'On seal, the system takes reused boxes first, then new ones. No manual choice needed.'}
+                          </p>
+                        ) : null}
+                        <Table containerClassName="mt-1.5 overflow-x-auto" className="text-xs">
+                          <TableHeader className="[&_tr]:border-0">
+                            <TableRow className="border-0 text-left text-ink-subtle hover:bg-transparent">
+                              <TableHead scope="col" className="h-auto bg-transparent px-0 text-xs py-1 pr-2 font-normal">{vi ? 'Thùng' : 'Box'}</TableHead>
+                              <TableHead scope="col" className="h-auto bg-transparent px-0 text-xs whitespace-nowrap py-1 pl-2 text-right font-normal">{vi ? 'Dùng được' : 'Usable'}</TableHead>
+                            </TableRow>
+                          </TableHeader>
+                          <TableBody className="tabular-nums">
+                            {boxStock.map((row) => {
+                              const size =
+                                row.lengthCm != null &&
+                                row.widthCm != null &&
+                                row.heightCm != null
+                                  ? formatDimsCm(row.lengthCm, row.widthCm, row.heightCm)
+                                  : null
+                              const suggested = plan?.parcels.some(
+                                (parcel) => parcel.box.code === row.code,
+                              )
+                              return (
+                                <TableRow
+                                  key={row.code}
+                                  className={`border-t border-b-0 border-line ${suggested ? 'text-primary' : 'text-ink'}`}
+                                >
+                                  <TableHead scope="row" className={`h-auto bg-transparent px-0 text-xs whitespace-normal py-1 pr-2 text-left ${suggested ? 'font-semibold' : 'font-normal'}`}>
+                                    <span className="block">{row.name}</span>
+                                    <span className="block text-xs font-normal text-ink-muted">
+                                      {size ? <span className="tabular-nums">{size}</span> : null}
+                                      {suggested ? (
+                                        <span className="font-medium text-primary">
+                                          {size ? ' · ' : ''}
+                                          {vi ? 'kế hoạch đang dùng' : 'used by plan'}
+                                        </span>
+                                      ) : null}
+                                    </span>
+                                  </TableHead>
+                                  <TableCell className={`h-auto bg-transparent px-0 text-xs py-1 pl-2 text-right ${row.qtyNew + row.qtyReused === 0 ? 'text-danger' : ''}`}>
+                                    {row.qtyNew + row.qtyReused}
+                                    {row.reusable && row.qtyReused > 0 ? (
+                                      <span className="block text-xs font-normal text-ink-muted">
+                                        {vi
+                                          ? `tái sử dụng ${String(row.qtyReused)} · mới ${String(row.qtyNew)}`
+                                          : `reused ${String(row.qtyReused)} · new ${String(row.qtyNew)}`}
+                                      </span>
+                                    ) : null}
+                                  </TableCell>
+                                </TableRow>
+                              )
+                            })}
+                          </TableBody>
+                        </Table>
+                        </>
+                      )}
+                    </details>
+                  </section>
+
+                  {tab === 'pending_approval' &&
+                  group.fulfillmentStatus === 'picked' ? (
+                    plan?.status === 'rejected' ? (
+                      <RejectedPlanPanel
+                        key={`${plan.id}-${String(plan.version)}`}
+                        groupId={group.id}
+                        plan={plan}
+                        vi={vi}
+                        canAct={canAssign}
+                        onPlan={(next) => setPlan((current) => retainProfileStale(current, next))}
+                        onDone={(message) => {
+                          showToast(message)
+                          void refreshAfterAction()
+                        }}
+                      />
+                    ) : (
+                      <p className="rounded-lg border border-line bg-surface p-4 text-sm text-ink-muted">
+                        {vi
+                          ? 'Kho đã lấy xong — hệ thống đang tính kế hoạch đóng gói. Có kế hoạch là bạn chấp nhận được ngay tại đây.'
+                          : 'Picking finished — the packing plan is being computed. You can accept it here when it is ready.'}
+                      </p>
+                    )
+                  ) : null}
+
+                </>
+              ) : null}
+
               {canAssign &&
               plan &&
               ['ready', 'approved', 'packing'].includes(plan.status) &&
               (group.fulfillmentStatus === 'pending_approval' ||
                 group.fulfillmentStatus === 'approved_for_packing') ? (
-                <div className="flex items-end justify-between gap-3 border-b border-line pb-4">
+                <div className="flex items-end justify-between gap-3 border-t border-line pt-4">
                   <div className="min-w-0 flex-1">
                     <p className="text-xs text-ink-subtle">
                       {vi ? 'Người đóng gói' : 'Packer'}
@@ -2127,513 +2619,13 @@ export function PackagingWorkbench() {
                 </div>
               ) : null}
 
-              {/* AOFP-518 — chỉ khi đã có vận đơn; nhóm chờ vận đơn in lại tem ngay ở dòng "Mã vận đơn" của từng kiện. */}
-              {group.fulfillmentStatus === 'shipped' && canPrintLabel ? (
-                <PrintLabelCard key={group.id} groupId={group.id} vi={vi} carrierLabel={session?.role === UserRole.ADMIN} />
-              ) : null}
-
-              {tab === 'awaiting_packaging' ? (
-                <div className="rounded-lg border border-warning/40 bg-warning-soft p-4 text-sm text-warning">
-                  <p className="font-medium">
-                    {vi
-                      ? 'Kho đang lấy đơn này. Packaging Staff chỉ xem — không thao tác.'
-                      : 'Warehouse is picking this group. Packaging Staff view-only.'}
-                  </p>
-                </div>
-              ) : null}
-
-              {tab === 'blocked' ? (
-                <div className="rounded-lg border border-danger/40 bg-danger-soft p-4 text-sm text-danger">
-                  <p className="font-medium">
-                    {group?.packingBlocked?.reason === 'missing_product_master'
-                      ? vi
-                        ? 'Không tính được kế hoạch vì SKU chưa có trên Product Master.'
-                        : 'Plan cannot be computed because the SKU is missing from Product Master.'
-                      : vi
-                        ? 'Không tính được kế hoạch vì SKU chưa đo hồ sơ đóng gói.'
-                        : 'Plan cannot be computed because SKU packaging profiles are missing.'}
-                  </p>
-                  {(group?.packingBlocked?.skus ?? []).length > 0 ? (
-                    <p className="mt-2 font-mono text-xs">
-                      {(group?.packingBlocked?.skus ?? []).join(', ')}
-                    </p>
-                  ) : null}
-                  {session?.role === UserRole.ADMIN ? (
-                    <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1">
-                      {/* Mỗi SKU một link: mở thẳng form nhập số đo của SKU đó (?sku=). */}
-                      {((group?.packingBlocked?.skus ?? []).length > 0 ? group?.packingBlocked?.skus ?? [] : ['']).map((sku, _i, all) => (
-                        <Link
-                          key={sku || 'all'}
-                          to={`/app/admin/warehouse?catalog=link${sku ? `&sku=${encodeURIComponent(sku)}` : ''}`}
-                          className="text-sm font-medium underline"
-                        >
-                          {all.length > 1
-                            ? vi ? `Nhập số đo ${sku}` : `Measure ${sku}`
-                            : vi ? 'Mở hồ sơ kho / SKU' : 'Open warehouse / SKU profiles'}
-                        </Link>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="mt-2 text-xs">
-                      {vi
-                        ? 'Nhờ Admin hoặc kho đo hồ sơ SKU rồi tính lại kế hoạch.'
-                        : 'Ask Admin or warehouse to measure the SKU profile, then recompute.'}
-                    </p>
-                  )}
-                </div>
-              ) : null}
-
-              {plan && (tab === 'pending_approval' || tab === 'approved_for_packing') ? (
-                <MailerNotice parcels={plan.parcels} vi={vi} />
-              ) : null}
-
-              {tab === 'approved_for_packing' ? (
-                <div className="text-sm text-ink">
-                  {plan?.status !== 'approved' ? (
-                    <p className="text-ink-muted">
-                      {vi
-                        ? 'Đã chấp nhận kế hoạch. Xem hướng dẫn 3D bên cạnh, xếp hàng rồi niêm phong từng kiện.'
-                        : 'Plan accepted. Follow the 3D guide, pack the items, then seal each parcel.'}
-                    </p>
-                  ) : null}
-                  {canAssign &&
-                  plan &&
-                  (plan.status === 'packing' || plan.status === 'approved') ? (
-                    <Button
-                      disabled={actionBusy}
-                      onClick={() => void onUndoApprove()}
-                      variant="secondary"
-                      className="mt-2"
-                      size="sm"
-                    >
-                      {vi ? 'Quay lại chờ chấp nhận' : 'Return to pending acceptance'}
-                    </Button>
-                  ) : null}
-                  {group?.fulfillmentStatus === 'approved_for_packing' ? (
-                    <div className="mt-4 border-t border-line pt-4">
-                      {plan &&
-                      (plan.status === 'approved' || plan.status === 'packing') ? (
-                        <PackingSessionPanel
-                          groupId={group.id}
-                          plan={plan}
-                          boxes={[...boxStock, ...mailerStock]}
-                          vi={vi}
-                          requireSealPhoto={requireSealPhoto}
-                          platformOf={platformOf}
-                          onPlan={(next) => {
-                            setPlan((current) => retainProfileStale(current, next))
-                            // Niêm phong kiện cuối → BE tự chuyển nhóm sang packed.
-                            if (next.status === 'packed') {
-                              setPackResult(buildPackResult(group, next))
-                              setGuide3dActive(false)
-                              void goToPacked(group.id)
-                            }
-                          }}
-                          onError={(err) => reloadPlanAfterConflict(err)}
-                          onFailure={(title, err, retry) => reloadPlanAfterConflict(err, { title, retry })}
-                        />
-                      ) : null}
-                    </div>
-                  ) : null}
-                  {actionError && tab === 'approved_for_packing' ? (
-                    <p role="alert" className="mt-2 text-sm text-danger">
-                      {actionError}
-                    </p>
-                  ) : null}
-                </div>
-              ) : null}
-
-              {tab === 'partial_needs_review' ? (
-                <div className="rounded-lg border border-warning/40 bg-warning-soft p-4">
-                  <p className="text-sm font-medium text-warning">
-                    {vi
-                      ? 'Kho đã báo thiếu hàng. Chọn giao phần có sẵn hoặc lấy lại.'
-                      : 'Warehouse reported missing items. Ship what is available or pick again.'}
-                  </p>
-                  {group?.missingReport ? (
-                    <p className="mt-1 text-sm text-warning">
-                      {missingReportLine(group.missingReport, vi, formatDateTime)}
-                    </p>
-                  ) : null}
-                  {waitingExpress && group?.customerConfirmation ? (
-                    <p role="status" className="mt-2 text-sm font-semibold text-ink">
-                      {vi
-                        ? `Đang chờ khách hỏa tốc — ${formatExpressWaitRemaining(group.customerConfirmation.deadlineAt, true, waitTick)}`
-                        : `Waiting for express customer — ${formatExpressWaitRemaining(group.customerConfirmation.deadlineAt, false, waitTick)}`}
-                    </p>
-                  ) : group?.customerConfirmation ? (
-                    <p role="status" className="mt-2 text-sm font-semibold text-ink">
-                      {vi ? 'Đang chờ khách xác nhận giao thiếu — hạn ' : 'Waiting for the customer to accept a short delivery — by '}
-                      {formatDateTime(group.customerConfirmation.deadlineAt)}
-                    </p>
-                  ) : null}
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    {group?.customerConfirmation ? null : (
-                      <Button disabled={actionBusy} icon={<CheckCircle2 />} onClick={() => void onDecidePartial(true)}>
-                        {vi ? 'Giao phần có sẵn' : 'Ship available items'}
-                      </Button>
-                    )}
-                    {waitingExpress ? null : (
-                      <Button variant="secondary" disabled={actionBusy} icon={<XCircle />} onClick={() => void onDecidePartial(false)}>
-                        {vi ? 'Lấy lại (trả hàng đã lấy về kệ)' : 'Pick again (return picked items)'}
-                      </Button>
-                    )}
+              {!desktop && plan && plan.parcels.length > 0 && tab !== 'partial_needs_review' && tab !== 'awaiting_packaging' ? (
+                <details className="rounded-lg border border-line px-3 py-2">
+                  <summary className="cursor-pointer text-sm font-semibold text-ink">{vi ? 'Vì sao chọn thùng này' : 'Why this box'}</summary>
+                  <div className="mt-3">
+                    <BoxChoiceSteps plan={plan} parcel={selectParcel(plan, parcelNo) ?? plan.parcels[0]!} onParcelChange={setParcelNo} />
                   </div>
-                  <p className="mt-2 text-xs text-warning">
-                    {vi
-                      ? 'Đơn mua trên website của shop bị thiếu hàng sẽ được báo giao thiếu cho khách.'
-                      : 'Customers are told about short deliveries on storefront orders.'}
-                  </p>
-                </div>
-              ) : null}
-
-              {/* Đang đóng thì danh sách trong thẻ kiện đã liệt kê đủ hàng — không lặp lại. */}
-              {packOrders.length > 0 && !sessionListsItems &&
-              !(tab === 'packed' && plan && plan.parcels.length > 0 &&
-                plan.parcels.every((parcel) => groupParcelItems(parcel, plan.orders).length > 0)) ? (
-                <section aria-labelledby="pack-items-head">
-                  <h3 id="pack-items-head" className="text-sm font-semibold text-ink">
-                    {tab === 'packed' ? (vi ? 'Hàng đã đóng' : 'Packed items') : vi ? 'Hàng cần đóng' : 'Items to pack'}{' '}
-                    <span className="font-normal text-ink-subtle">
-                      ({String(packOrders.reduce((n, o) => n + o.items.reduce((m, it) => m + it.quantity, 0), 0))})
-                    </span>
-                  </h3>
-                  <div className="mt-2 divide-y divide-line rounded-lg border border-line">
-                    {packOrders.map((order) => (
-                      <div key={order.id} className="px-3 py-2">
-                        <p className="mb-1 text-xs text-ink-subtle">
-                          {platformName(order.platform)} · {order.recipientName}
-                        </p>
-                        <ul className="space-y-1">
-                          {order.items.map((item, idx) => (
-                            <li key={`${item.sku}-${String(idx)}`} className="flex items-baseline gap-3 text-sm">
-                              <span className="min-w-0 flex-1">
-                                <span className="block truncate text-ink" title={item.name}>
-                                  {item.name}
-                                </span>
-                                <span className="font-mono text-xs text-ink-muted">{item.sku}</span>
-                              </span>
-                              <span className="shrink-0 font-semibold tabular-nums text-ink">
-                                ×{String(item.quantity)}
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    ))}
-                  </div>
-                </section>
-              ) : null}
-
-              {tab !== 'partial_needs_review' && tab !== 'awaiting_packaging' ? (
-                <>
-                  <section>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h3 className="text-sm font-semibold text-ink">
-                        {vi ? 'Kế hoạch đóng gói' : 'Packing plan'}
-                        {plan ? (
-                          <span className="ml-2 text-xs font-normal text-ink-subtle">
-                            {planStatusLabel(plan.status, vi)} · {String(plan.totals.parcels)}{' '}
-                            {vi ? 'kiện' : 'parcels'}
-                          </span>
-                        ) : null}
-                      </h3>
-                      {canApprove ? (
-                        <div className="flex items-center gap-2">
-                        {/* Thiếu số đo/danh mục cũ đã có nút riêng trong cảnh báo bên dưới. */}
-                        {plan && !plan.profileStale && !plan.catalogStale ? (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="text-xs"
-                            disabled={actionBusy}
-                            loading={recomputing}
-                            icon={<RefreshCw aria-hidden />}
-                            title={vi ? 'Tính lại với danh mục thùng và tồn kho hiện tại' : 'Recompute with the current box catalog and stock'}
-                            onClick={() => void onRecompute()}
-                          >
-                            {recomputing ? (vi ? 'Đang tính…' : 'Computing…') : vi ? 'Tính lại' : 'Recompute'}
-                          </Button>
-                        ) : null}
-                        {plan ? (
-                          <Button
-                            disabled={actionBusy}
-                            onClick={() => {
-                              setActionError(null)
-                              setPlanDialog('adjust')
-                            }}
-                            variant="secondary"
-                            size="sm"
-                            className="text-xs"
-                          >
-                            {vi ? 'Đổi thùng' : 'Change box'}
-                          </Button>
-                        ) : null}
-                        {plan && canMoveAnyItem(plan) ? (
-                          <Button
-                            disabled={actionBusy}
-                            onClick={() => {
-                              setActionError(null)
-                              setMoveOpen(true)
-                            }}
-                            variant="secondary"
-                            size="sm"
-                            className="text-xs"
-                          >
-                            {vi ? 'Chuyển món' : 'Move item'}
-                          </Button>
-                        ) : null}
-                        </div>
-                      ) : null}
-                    </div>
-                    {!plan ? (
-                      <p className="mt-2 text-sm text-ink-subtle">
-                        {vi
-                          ? 'Chưa có kế hoạch. Hệ thống tự tính sau khi lấy hàng xong, có kế hoạch mới chấp nhận được.'
-                          : 'No plan yet. It is computed after picking finishes. Cannot approve without one.'}
-                      </p>
-                    ) : (
-                      <div className="mt-2 space-y-3 text-sm">
-                        {plan.failureReason ? (
-                          <p className="text-xs text-danger">
-                            {plan.failureReason}
-                          </p>
-                        ) : null}
-                        {plan.profileStale ? (
-                          <div className="flex flex-wrap items-center gap-2">
-                            <p className="text-xs text-warning">
-                              {vi
-                                ? 'Hồ sơ SKU đã được đo lại sau khi tính kế hoạch. Số đo trên kế hoạch này có thể cũ.'
-                                : 'A SKU profile was remeasured after this plan was calculated. Sizes on this plan may be out of date.'}
-                            </p>
-                            <Button
-                              variant="secondary"
-                              size="sm"
-                              className="border-warning/40 text-xs text-warning"
-                              disabled={recomputing || actionBusy}
-                              onClick={() => void onRecompute()}
-                            >
-                              {recomputing
-                                ? vi
-                                  ? 'Đang tính lại…'
-                                  : 'Recomputing…'
-                                : vi
-                                  ? 'Tính lại kế hoạch'
-                                  : 'Recompute plan'}
-                            </Button>
-                          </div>
-                        ) : null}
-                        {plan.catalogStale ? (
-                          <div className="space-y-1.5 rounded-lg border border-warning/40 bg-warning-soft p-2">
-                            <p className="text-xs font-medium text-warning">
-                              {vi
-                                ? 'Danh mục thùng/vật tư đã đổi sau khi tính kế hoạch.'
-                                : 'The box/material catalog changed after this plan was calculated.'}
-                            </p>
-                            {(plan.catalogChanges ?? []).length > 0 ? (
-                              <ul className="list-disc space-y-0.5 pl-4 text-xs text-warning">
-                                {(plan.catalogChanges ?? []).map((change) => (
-                                  <li key={change}>{change}</li>
-                                ))}
-                              </ul>
-                            ) : null}
-                            <Button
-                              variant="secondary"
-                              size="sm"
-                              className="border-warning/40 text-xs text-warning"
-                              disabled={recomputing || actionBusy}
-                              onClick={() => void onRecompute()}
-                            >
-                              {recomputing
-                                ? vi
-                                  ? 'Đang tính lại…'
-                                  : 'Recomputing…'
-                                : vi
-                                  ? 'Tính lại kế hoạch'
-                                  : 'Recompute plan'}
-                            </Button>
-                          </div>
-                        ) : null}
-                        <ul className="space-y-2">
-                          {groupParcelsByOrder(plan.parcels).groups.flatMap((bucket) => {
-                            const layout = groupParcelsByOrder(plan.parcels)
-                            const heading = layout.multi ? (
-                              <li
-                                key={`head-${bucket.key}`}
-                                className="px-1 text-xs font-semibold text-ink"
-                              >
-                                {parcelOrderHeading(bucket, vi)}
-                              </li>
-                            ) : null
-                            const rows = bucket.parcels.map((parcel) => {
-                            const size = outerCm(parcel.box)
-                            const caption = parcelOrderCaption(parcel, vi)
-                            return (
-                              <li
-                                key={parcel.parcelNo}
-                                className={`rounded-lg border border-line px-3 py-2 ${parcelBorderClass(parcel.recipientName, layout.multi)}`}
-                              >
-                                <p className="font-medium text-ink">
-                                  #{String(parcel.parcelNo)} {parcel.box.name}{' '}
-                                  <span className="font-mono text-xs text-ink-muted">
-                                    {parcel.box.code}
-                                  </span>
-                                  <MailerBadge parcel={parcel} vi={vi} />
-                                </p>
-                                {caption ? (
-                                  <p className="text-xs text-ink-muted">{caption}</p>
-                                ) : null}
-                                {sourcesPlanLive && boxSources?.orderGroupId === group?.id ? (
-                                  <BoxSourceNote
-                                    info={boxSources.parcels.find((row) => row.parcelNo === parcel.parcelNo)}
-                                    vi={vi}
-                                  />
-                                ) : null}
-                                <p className="text-xs tabular-nums text-ink-muted">
-                                  {formatDimsCm(size.lengthCm, size.widthCm, size.heightCm)}
-                                  {boxCutNote(parcel.box, vi)}
-                                  {' · '}
-                                  {formatGAsKg(parcel.estimatedWeightG)}
-                                  {parcel.shippingCostVnd != null
-                                    ? ` · ${formatCurrency(parcel.shippingCostVnd)}`
-                                    : ''}
-                                </p>
-                                {!sessionListsItems ? (
-                                  <div className="mt-2 space-y-1">
-                                    {canAssign ? (
-                                      <p className="flex flex-wrap items-center gap-x-2 text-xs text-ink-muted">
-                                        <span>
-                                        {vi ? 'Mã vận đơn' : 'Tracking code'} ·{' '}
-                                        {labels?.codes?.parcels.find((row) => row.parcelNo === parcel.parcelNo)?.trackingCode ??
-                                          labels?.codes?.trackingCode ??
-                                          (labels?.failed
-                                            ? (vi ? 'Chưa tải được mã' : 'Could not load code')
-                                            : labelGroupId && !labels
-                                              ? (vi ? 'Đang tải mã' : 'Loading code')
-                                              : (vi ? 'Chờ tạo vận đơn' : 'Waiting for shipment'))}
-                                        </span>
-                                        {group?.fulfillmentStatus === 'packed' ? (
-                                          <GroupLabelReprint groupId={group.id} parcelNo={parcel.parcelNo} vi={vi} />
-                                        ) : null}
-                                      </p>
-                                    ) : null}
-                                    <ParcelItemChecklist blocks={groupParcelItems(parcel, plan.orders, platformOf)} vi={vi} showScanProgress={false} />
-                                  </div>
-                                ) : null}
-                                <MaterialTags materials={parcel.materials} />
-                              </li>
-                            )
-                            })
-                            return heading ? [heading, ...rows] : rows
-                          })}
-                        </ul>
-                      </div>
-                    )}
-                    {/* Admin đọc các câu giải thích ở mục Chứng chỉ của khối trên. */}
-                    {plan && session?.role !== UserRole.ADMIN ? <PlanExplanation orders={plan.orders} vi={vi} /> : null}
-                    <details className="mt-3 border-t border-line pt-3">
-                      <summary className="cursor-pointer text-xs font-medium text-ink-muted hover:text-ink">
-                        {vi ? 'Tồn thùng' : 'Box stock'}
-                      </summary>
-                      {boxStockError ? (
-                        <p className="mt-1 text-xs text-danger">
-                          {boxStockError}
-                        </p>
-                      ) : boxStock.length === 0 ? (
-                        <p className="mt-1 text-xs text-ink-subtle">
-                          {vi
-                            ? 'Chưa có thùng trong danh mục vật liệu.'
-                            : 'No boxes in the material catalog.'}
-                        </p>
-                      ) : (
-                        <>
-                        {boxStock.some((row) => row.reusable && row.qtyReused > 0) ? (
-                          <p className="mt-1.5 text-xs text-ink-muted">
-                            {vi
-                              ? 'Khi niêm phong, hệ thống tự lấy thùng tái sử dụng trước; hết mới lấy thùng mới. Không cần chọn tay.'
-                              : 'On seal, the system takes reused boxes first, then new ones. No manual choice needed.'}
-                          </p>
-                        ) : null}
-                        <Table containerClassName="mt-1.5 overflow-x-auto" className="text-xs">
-                          <TableHeader className="[&_tr]:border-0">
-                            <TableRow className="border-0 text-left text-ink-subtle hover:bg-transparent">
-                              <TableHead scope="col" className="h-auto bg-transparent px-0 text-xs py-1 pr-2 font-normal">{vi ? 'Thùng' : 'Box'}</TableHead>
-                              <TableHead scope="col" className="h-auto bg-transparent px-0 text-xs whitespace-nowrap py-1 pl-2 text-right font-normal">{vi ? 'Dùng được' : 'Usable'}</TableHead>
-                            </TableRow>
-                          </TableHeader>
-                          <TableBody className="tabular-nums">
-                            {boxStock.map((row) => {
-                              const size =
-                                row.lengthCm != null &&
-                                row.widthCm != null &&
-                                row.heightCm != null
-                                  ? formatDimsCm(row.lengthCm, row.widthCm, row.heightCm)
-                                  : null
-                              const suggested = plan?.parcels.some(
-                                (parcel) => parcel.box.code === row.code,
-                              )
-                              return (
-                                <TableRow
-                                  key={row.code}
-                                  className={`border-t border-b-0 border-line ${suggested ? 'text-primary' : 'text-ink'}`}
-                                >
-                                  <TableHead scope="row" className={`h-auto bg-transparent px-0 text-xs whitespace-normal py-1 pr-2 text-left ${suggested ? 'font-semibold' : 'font-normal'}`}>
-                                    <span className="block">{row.name}</span>
-                                    <span className="block text-xs font-normal text-ink-muted">
-                                      {size ? <span className="tabular-nums">{size}</span> : null}
-                                      {suggested ? (
-                                        <span className="font-medium text-primary">
-                                          {size ? ' · ' : ''}
-                                          {vi ? 'kế hoạch đang dùng' : 'used by plan'}
-                                        </span>
-                                      ) : null}
-                                    </span>
-                                  </TableHead>
-                                  <TableCell className={`h-auto bg-transparent px-0 text-xs py-1 pl-2 text-right ${row.qtyNew + row.qtyReused === 0 ? 'text-danger' : ''}`}>
-                                    {row.qtyNew + row.qtyReused}
-                                    {row.reusable && row.qtyReused > 0 ? (
-                                      <span className="block text-xs font-normal text-ink-muted">
-                                        {vi
-                                          ? `tái sử dụng ${String(row.qtyReused)} · mới ${String(row.qtyNew)}`
-                                          : `reused ${String(row.qtyReused)} · new ${String(row.qtyNew)}`}
-                                      </span>
-                                    ) : null}
-                                  </TableCell>
-                                </TableRow>
-                              )
-                            })}
-                          </TableBody>
-                        </Table>
-                        </>
-                      )}
-                    </details>
-                  </section>
-
-                  {tab === 'pending_approval' &&
-                  group.fulfillmentStatus === 'picked' ? (
-                    plan?.status === 'rejected' ? (
-                      <RejectedPlanPanel
-                        key={`${plan.id}-${String(plan.version)}`}
-                        groupId={group.id}
-                        plan={plan}
-                        vi={vi}
-                        canAct={canAssign}
-                        onPlan={(next) => setPlan((current) => retainProfileStale(current, next))}
-                        onDone={(message) => {
-                          showToast(message)
-                          void refreshAfterAction()
-                        }}
-                      />
-                    ) : (
-                      <p className="rounded-lg border border-line bg-surface p-4 text-sm text-ink-muted">
-                        {vi
-                          ? 'Kho đã lấy xong — hệ thống đang tính kế hoạch đóng gói. Có kế hoạch là bạn chấp nhận được ngay tại đây.'
-                          : 'Picking finished — the packing plan is being computed. You can accept it here when it is ready.'}
-                      </p>
-                    )
-                  ) : null}
-
-                </>
+                </details>
               ) : null}
 
               {/* Tab đang đóng đã báo lỗi ngay dưới nút xác nhận — không lặp lại ở cuối khung. */}
@@ -2686,13 +2678,14 @@ export function PackagingWorkbench() {
                 variant="secondary"
                 size="lg"
                 icon={<XCircle />}
-                className="whitespace-nowrap border-danger/40 text-danger"
+                title={vi ? 'Từ chối kế hoạch và gửi Admin xem lại' : 'Reject the plan and notify Admin'}
+                className="shrink-0 whitespace-nowrap border-danger/40 text-danger"
               >
-                {vi ? 'Từ chối & gửi Admin' : 'Reject & notify Admin'}
+                {vi ? 'Từ chối' : 'Reject'}
               </Button>
               <Button
                 size="lg"
-                className="whitespace-nowrap font-semibold"
+                className="min-w-0 flex-1 whitespace-nowrap font-semibold"
                 loading={actionBusy}
                 icon={<CheckCircle2 />}
                 onClick={() => {

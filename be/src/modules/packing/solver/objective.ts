@@ -8,7 +8,7 @@ import type {
   Placement,
 } from '../../packaging/engine/types';
 import type { ParcelState } from './parcel-state';
-import type { FeeEstimate, Objective, SolvePreference, SolvedParcel } from './types';
+import type { FeeEstimate, Objective, SearchFunnelStep, SolvePreference, SolvedParcel } from './types';
 
 /**
  * Luật tính cân tính cước của hãng (AOFP-224, docs/PACKAGING_STANDARD.md §2):
@@ -245,6 +245,26 @@ export function firstObjectiveDifference(
     if (x !== y) return { tier, sign: HIGHER_BETTER.has(tier) ? y - x : x - y, a: a[tier], b: b[tier] };
   }
   return null;
+}
+
+/**
+ * AOFP-597 — phễu loại dần: xét lần lượt từng bậc, đếm còn bao nhiêu cách ngang `best` ở mọi bậc đã xét.
+ * Chỉ ghi bậc thực sự loại bớt. Dùng đúng firstObjectiveDifference nên khớp cách bộ giải xếp hạng.
+ */
+export function eliminationFunnel(all: Objective[], best: Objective, prefer: SolvePreference): SearchFunnelStep[] {
+  const order = objectiveTierOrder(prefer);
+  const diffAt = all.map((o) => {
+    const d = firstObjectiveDifference(o, best, prefer);
+    return d ? order.indexOf(d.tier) : order.length;
+  });
+  const steps: SearchFunnelStep[] = [];
+  let prev = all.length;
+  order.forEach((tier, i) => {
+    const kept = diffAt.filter((d) => d > i).length;
+    if (kept < prev) steps.push({ tier, best: best[tier], kept });
+    prev = kept;
+  });
+  return steps;
 }
 
 const TIER_LABEL: Record<keyof Objective, string> = {

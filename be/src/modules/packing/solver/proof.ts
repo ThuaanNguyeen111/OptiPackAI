@@ -1,5 +1,6 @@
 import type { BoxSpec, PackingUnit } from '../../packaging/engine/types';
-import { DEFAULT_CHARGE_RULE, MIN_BOX_CUT_MM, billableWeightG, uncutBox, type ChargeRule } from './objective';
+import { formatGAsKg } from '../../../common/utils/measure-format.util';
+import { DEFAULT_CHARGE_RULE, MIN_BOX_CUT_MM, billableWeightG, objectiveOf, uncutBox, type ChargeRule } from './objective';
 import type { ProofLabel, SolvedParcel, Variant } from './types';
 
 /**
@@ -54,6 +55,8 @@ export interface ComboBound {
   billableLb: (combo: BoxSpec[]) => number;
   /** Tổ hợp này CÓ THỂ tốt hơn mục tiêu `t` không (theo luật bậc "ít kiện trước"). */
   canBeat: (combo: BoxSpec[], t: ProofTarget) => boolean;
+  /** Cước 1 thùng chứa cả đơn khi lòng còn `h` mm. */
+  billAtHeight: (b: BoxSpec, h: number) => number;
   /**
    * Tổ hợp cùng số kiện với `t`: lòng mỗi thùng sau cắt cao tối đa bao nhiêu (mm)
    * thì tổng cước mới có thể tốt hơn `t` (các thùng khác lấy cước thấp nhất có thể);
@@ -73,6 +76,16 @@ export interface ComboBound {
 const MAX_BILL_SPLITS = 8;
 /** Trần số cách chia trước khi gộp hoán vị — dừng duyệt sớm để không nổ tổ hợp. */
 const MAX_RAW_SPLITS = 200;
+
+/** Lòng sau cắt có thể có (thùng gốc), cao → thấp: nguyên thùng, rồi bội 10 mm (≥ min_cut) khi bỏ được ≥ MIN_BOX_CUT_MM — đúng các mức cutBoxToLoad sinh ra. */
+function cutHeights(b: BoxSpec): number[] {
+  if (b.kind === 'mailer') return [b.inner.height_mm]; // túi không cắt hạ
+  const out = [b.inner.height_mm];
+  const floor = Math.max(10, b.min_cut_height_mm ?? 0);
+  for (let h = Math.floor((b.inner.height_mm - MIN_BOX_CUT_MM) / 10) * 10; h >= floor; h -= 10) out.push(h);
+  if (floor % 10 !== 0 && b.inner.height_mm - floor >= MIN_BOX_CUT_MM) out.push(floor);
+  return out;
+}
 
 /** Cận dưới cước cho đơn này — dùng chung cho chứng minh nhanh và cho CP-SAT khi nhận phương án mới. */
 export function comboBound(
@@ -122,17 +135,8 @@ export function comboBound(
     const volG = Math.ceil(((b.outer.length_mm * b.outer.width_mm * outerH) / 1000 / charge.volumetricDivisor) * 1000);
     return billableWeightG(actualG, volG, charge.billingStepG);
   };
-  /** Lòng sau cắt có thể có, cao → thấp: nguyên thùng, rồi bội 10 mm (≥ min_cut) khi bỏ được ≥ MIN_BOX_CUT_MM. */
-  const allowedHeights = (b: BoxSpec): number[] => {
-    if (b.kind === 'mailer') return [b.inner.height_mm]; // túi không cắt hạ
-    const out = [b.inner.height_mm];
-    const floor = Math.max(10, b.min_cut_height_mm ?? 0);
-    for (let h = Math.floor((b.inner.height_mm - MIN_BOX_CUT_MM) / 10) * 10; h >= floor; h -= 10) out.push(h);
-    if (floor % 10 !== 0 && b.inner.height_mm - floor >= MIN_BOX_CUT_MM) out.push(floor);
-    return out;
-  };
   const heightWithin = (b: BoxSpec, maxBill: number, actualG: number): number | null =>
-    allowedHeights(b).find((h) => billAt(b, h, actualG) <= maxBill) ?? null;
+    cutHeights(b).find((h) => billAt(b, h, actualG) <= maxBill) ?? null;
   const billSplits = (combo: BoxSpec[], t: ProofTarget): BoxSpec[][] | null => {
     const step = charge.billingStepG;
     if (step <= 0) return null;
@@ -140,7 +144,7 @@ export function comboBound(
     const lightest = Math.min(...units.map((u) => u.weight_g));
     const bases = combo.map((box) => uncutBox(box));
     // Cước thấp nhất mỗi thùng: chồng hàng thấp nhất, chỉ có bì thùng.
-    const mins = bases.map((b) => billAt(b, [...allowedHeights(b)].reverse().find((h) => h >= minTop) ?? b.inner.height_mm, b.tare_g));
+    const mins = bases.map((b) => billAt(b, [...cutHeights(b)].reverse().find((h) => h >= minTop) ?? b.inner.height_mm, b.tare_g));
     const raw: number[][] = [];
     const walk = (i: number, left: number, caps: number[]): void => {
       if (raw.length > MAX_RAW_SPLITS) return;
@@ -189,7 +193,12 @@ export function comboBound(
       return heightWithin(b, maxBill - (floorSum - (floors[i] ?? 0)), actualG);
     });
   };
-  return { floorG, billableLb, canBeat, beatHeights, billSplits };
+  /** Cước 1 thùng chứa cả đơn khi lòng cắt còn `h` (cân thật = hàng + bì) — cận dưới vì chưa tính vật tư. */
+  const billAtHeight = (b: BoxSpec, h: number): number => {
+    const u = uncutBox(b);
+    return billAt(u, h, itemsG + u.tare_g);
+  };
+  return { floorG, billableLb, canBeat, beatHeights, billSplits, billAtHeight };
 }
 
 /** Thùng `b` hạ lòng còn `h` mm (dạng thùng cắt hạ: uncutBox trả lại thùng gốc). */
@@ -387,6 +396,44 @@ function multisets(
 /** Số dòng "tổ hợp X bị loại" tối đa đưa vào lời giải thích (còn lại gộp thành 1 dòng đếm). */
 const MAX_REJECT_LINES = 6;
 
+/**
+ * Lọc 1 tổ hợp: trả các dạng cần CP-SAT kiểm (`open`) hoặc lý do loại. `lower` = chỉ tốt hơn khi cước xuống dưới
+ * mục tiêu → hạ lòng/tải từng thùng tới mức còn có thể tốt hơn rồi mới kiểm nhanh (xếp được = chắc chắn tốt hơn).
+ */
+function screenCombo(
+  units: PackingUnit[],
+  variants: Variant[][],
+  bound: ComboBound,
+  combo: BoxSpec[],
+  target: ProofTarget,
+  lower: boolean,
+): { open: BoxSpec[][] } | { reason: string } {
+  const splits = lower && combo.length > 1 ? bound.billSplits(combo, target) : null;
+  const alive: BoxSpec[][] | null = splits ? [] : null;
+  for (const c of splits ?? []) {
+    if (cheapReject(units, variants, c)) continue;
+    alive?.push(c);
+    if ((alive?.length ?? 0) > MAX_BILL_SPLITS) break;
+  }
+  // Còn quá nhiều cách chia sau kiểm tra nhanh → gửi CP-SAT không kịp, dùng cách hạ từng thùng.
+  if (alive && alive.length <= MAX_BILL_SPLITS) {
+    return alive.length > 0 ? { open: alive } : { reason: 'không cách cắt hạ nào vừa hàng mà tổng cước xuống được bậc dưới' };
+  }
+  let check = combo;
+  let prefix = '';
+  if (lower) {
+    const hs = bound.beatHeights(combo, target);
+    if (hs.some((h) => h === null)) return { reason: 'cắt hạ thấp nhất vẫn không xuống được bậc cước dưới' };
+    check = combo.map((b, i) => loweredBox(b, hs[i] ?? b.inner.height_mm));
+    const cuts = check.flatMap((b) =>
+      b.cut_from ? [`${combo.length > 1 ? `${b.code} ` : ''}≤ ${String(b.inner.height_mm / 10)} cm`] : [],
+    );
+    if (cuts.length > 0) prefix = `chỉ tốt hơn nếu cắt còn ${cuts.join(', ')}, mà `;
+  }
+  const reason = cheapReject(units, variants, check);
+  return reason ? { reason: `${prefix}${reason}` } : { open: [check] };
+}
+
 export function proveOptimality(
   units: PackingUnit[],
   variants: Variant[][],
@@ -430,50 +477,14 @@ export function proveOptimality(
   const open: BoxSpec[][] = [];
   let rejected = 0;
   for (const combo of combos) {
-    const name = combo.map((b) => b.code).join(' + ');
-    const splits = combo.length > 1 && combo.length === target.parcels ? bound.billSplits(combo, target) : null;
-    const alive: BoxSpec[][] | null = splits ? [] : null;
-    for (const c of splits ?? []) {
-      if (cheapReject(units, variants, c)) continue;
-      alive?.push(c);
-      if ((alive?.length ?? 0) > MAX_BILL_SPLITS) break;
-    }
-    // Còn quá nhiều cách chia sau kiểm tra nhanh → gửi CP-SAT không kịp, dùng cách hạ từng thùng.
-    if (alive && alive.length <= MAX_BILL_SPLITS) {
-      if (alive.length > 0) {
-        open.push(...alive);
-        continue;
-      }
-      rejected += 1;
-      if (rejected <= MAX_REJECT_LINES)
-        explanation.push(`${name}: không thể — không cách cắt hạ nào vừa hàng mà tổng cước xuống được bậc dưới.`);
-      continue;
-    }
-    let check = combo;
-    let prefix = '';
-    if (combo.length === target.parcels) {
-      // Cùng số kiện: chỉ tốt hơn khi chồng hàng đủ thấp để cắt hạ xuống bậc cước dưới.
-      const hs = bound.beatHeights(combo, target);
-      if (hs.some((h) => h === null)) {
-        rejected += 1;
-        if (rejected <= MAX_REJECT_LINES)
-          explanation.push(`${combo.map((b) => b.code).join(' + ')}: không thể — cắt hạ thấp nhất vẫn không xuống được bậc cước dưới.`);
-        continue;
-      }
-      check = combo.map((b, i) => loweredBox(b, hs[i] ?? b.inner.height_mm));
-      const cuts = check.flatMap((b) =>
-        b.cut_from ? [`${combo.length > 1 ? `${b.code} ` : ''}≤ ${String(b.inner.height_mm / 10)} cm`] : [],
-      );
-      if (cuts.length > 0) prefix = `chỉ tốt hơn nếu cắt còn ${cuts.join(', ')}, mà `;
-    }
-    const reason = cheapReject(units, variants, check);
-    if (!reason) {
-      open.push(check);
+    // Cùng số kiện: chỉ tốt hơn khi chồng hàng đủ thấp để cắt hạ xuống bậc cước dưới.
+    const r = screenCombo(units, variants, bound, combo, target, combo.length === target.parcels);
+    if ('open' in r) {
+      open.push(...r.open);
       continue;
     }
     rejected += 1;
-    if (rejected <= MAX_REJECT_LINES)
-      explanation.push(`${combo.map((b) => b.code).join(' + ')}: không thể — ${prefix}${reason}.`);
+    if (rejected <= MAX_REJECT_LINES) explanation.push(`${combo.map((b) => b.code).join(' + ')}: không thể — ${r.reason}.`);
   }
   if (rejected > MAX_REJECT_LINES)
     explanation.push(`… và ${String(rejected - MAX_REJECT_LINES)} tổ hợp khác cũng bị loại.`);
@@ -486,5 +497,200 @@ export function proveOptimality(
   explanation.push(
     'Mọi tổ hợp ít kiện hơn, cước thấp hơn hoặc cùng cước mà rẻ hơn đều không thể chứa đơn → tối ưu về số kiện, cân tính cước và giá thùng.',
   );
+  return { label: 'optimal_global', explanation, openCandidates: [], rejected };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// AOFP-597 — chứng minh cho chế độ "Đầy thùng nhất" (bậc: số kiện → độ lấp đầy → cước → giá).
+// Độ lấp đầy = thể tích hàng đã đặt ÷ thể tích lòng sau cắt hạ (objectiveOf), so ở 3 chữ số.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Mức cần vượt ở chế độ Đầy thùng nhất. */
+export interface FullestTarget extends ProofTarget {
+  fill: number;
+}
+
+/** Làm tròn như firstObjectiveDifference trước khi so độ lấp đầy. */
+const r3 = (n: number): number => Math.round(n * 1000);
+
+export interface FullestBound {
+  /** Tổ hợp này CÓ THỂ tốt hơn `t` theo luật bậc Đầy thùng nhất không. */
+  canBeat: (combo: BoxSpec[], t: FullestTarget) => boolean;
+  /**
+   * 1 thùng chứa cả đơn: lòng cao nhất (trong các mức cắt được) mà ở đó vẫn có thể tốt hơn `t`; null = không mức nào.
+   * Cách xếp nào tốt hơn `t` cũng có lòng sau cắt ≤ mức này, nên CP-SAT báo không xếp được ở mức này là đủ loại thùng.
+   */
+  beatHeight: (b: BoxSpec, t: FullestTarget) => number | null;
+  /** Độ lấp đầy cao nhất có thể của tổ hợp (thể tích hàng lớn nhất ÷ lòng thấp nhất cắt được). */
+  maxFill: (combo: BoxSpec[]) => number;
+}
+
+export function fullestBound(units: PackingUnit[], variants: Variant[][], charge: ChargeRule = DEFAULT_CHARGE_RULE): FullestBound {
+  const bound = comboBound(units, variants, charge);
+  // Mỗi món chọn dạng (nguyên/gập, hướng) có thể tích lớn nhất — cận trên thể tích hàng đã đặt.
+  const maxVol = variants.reduce((s, vs) => s + Math.max(...vs.map((v) => v.dx * v.dy * v.dz)), 0);
+  const base = (b: BoxSpec): number => b.inner.length_mm * b.inner.width_mm;
+  const floorVol = (b: BoxSpec): number => {
+    const u = uncutBox(b);
+    return base(u) * Math.min(...cutHeights(u));
+  };
+  const maxFill = (combo: BoxSpec[]): number => maxVol / combo.reduce((s, b) => s + floorVol(b), 0);
+  const beatHeight = (b: BoxSpec, t: FullestTarget): number | null => {
+    const u = uncutBox(b);
+    // Lòng thấp hơn thì đầy hơn: lấy mức cao nhất thỏa điều kiện cần.
+    return (
+      cutHeights(u).find((h) => {
+        const f = r3(maxVol / (base(u) * h));
+        if (f !== r3(t.fill)) return f > r3(t.fill);
+        // Hòa độ lấp đầy: phải hơn ở cước, rồi giá.
+        const bill = bound.billAtHeight(u, h);
+        return bill < t.billable_g || (bill === t.billable_g && price(u) < t.box_price_vnd);
+      }) ?? null
+    );
+  };
+  const canBeat = (combo: BoxSpec[], t: FullestTarget): boolean => {
+    if (combo.length !== t.parcels) return combo.length < t.parcels;
+    if (combo.length === 1) return combo[0] !== undefined && beatHeight(combo[0], t) !== null;
+    const f = r3(maxFill(combo));
+    return f > r3(t.fill) || (f === r3(t.fill) && bound.canBeat(combo, t));
+  };
+  return { canBeat, beatHeight, maxFill };
+}
+
+const pct = (n: number): string => `${String(Math.round(n * 100))}%`;
+
+/**
+ * Chứng minh chế độ Đầy thùng nhất: liệt kê mọi tổ hợp ít kiện hơn hoặc cùng số kiện mà có thể đầy hơn
+ * (hoặc bằng độ đầy nhưng cước/giá thấp hơn), loại bằng điều kiện cần; còn lại gửi CP-SAT như chế độ Ít kiện nhất.
+ */
+export function proveFullest(
+  units: PackingUnit[],
+  variants: Variant[][],
+  boxes: BoxSpec[],
+  stock: Map<string, number> | undefined,
+  chosen: SolvedParcel[],
+  lowerBound: number,
+  charge: ChargeRule = DEFAULT_CHARGE_RULE,
+): ProofResult {
+  const k = chosen.length;
+  const explanation: string[] = [];
+  if (k === 0) return { label: 'heuristic', explanation, openCandidates: [], rejected: 0 };
+  const target: FullestTarget = {
+    parcels: k,
+    billable_g: chosen.reduce((s, p) => s + p.billable_weight_g, 0),
+    box_price_vnd: sumPrice(chosen.map((p) => p.box)),
+    fill: objectiveOf(chosen, 0).fill,
+  };
+  const bound = fullestBound(units, variants, charge);
+  const combos: BoxSpec[][] = [];
+  for (let size = Math.max(1, lowerBound); size <= k; size += 1) {
+    const found = multisets(boxes, size, () => 0, 0, stock);
+    if (found === null || combos.length + found.length > MAX_MULTISETS) {
+      explanation.push('Quá nhiều tổ hợp thùng tốt hơn cần kiểm tra — không chứng minh.');
+      return { label: 'heuristic', explanation, openCandidates: [], rejected: 0 };
+    }
+    combos.push(...found.filter((c) => bound.canBeat(c, target)));
+  }
+  combos.sort((a, b) => a.length - b.length || bound.maxFill(b) - bound.maxFill(a));
+  if (lowerBound >= k) explanation.push(`Không thể dùng ít hơn ${String(k)} kiện (cận dưới theo thể tích, cân và diện tích sàn).`);
+  explanation.push(`Độ lấp đầy đang có ${pct(target.fill)}: chỉ xét tổ hợp ít kiện hơn, hoặc cùng số kiện mà có thể đầy hơn.`);
+  const open: BoxSpec[][] = [];
+  let rejected = 0;
+  for (const combo of combos) {
+    let check = combo;
+    let prefix = '';
+    const only = combo.length === 1 && k === 1 ? combo[0] : undefined;
+    if (only) {
+      // Cùng 1 kiện: chỉ đầy hơn khi lòng sau cắt đủ thấp — kiểm thùng hạ ở mức đó.
+      const h = bound.beatHeight(only, target) ?? only.inner.height_mm;
+      check = [loweredBox(only, h)];
+      if (check[0]?.cut_from) prefix = `chỉ đầy hơn nếu cắt còn ≤ ${String(h / 10)} cm, mà `;
+    }
+    const reason = cheapReject(units, variants, check);
+    if (!reason) {
+      open.push(check);
+      continue;
+    }
+    rejected += 1;
+    if (rejected <= MAX_REJECT_LINES) explanation.push(`${combo.map((b) => b.code).join(' + ')}: không thể — ${prefix}${reason}.`);
+  }
+  if (rejected > MAX_REJECT_LINES) explanation.push(`… và ${String(rejected - MAX_REJECT_LINES)} tổ hợp khác cũng bị loại.`);
+  if (open.length > 0) {
+    explanation.push(
+      `${String(open.length)} tổ hợp có thể đầy hơn chưa loại được bằng kiểm tra nhanh (vd ${open[0]?.map((b) => b.code).join(' + ') ?? ''}).`,
+    );
+    return { label: 'heuristic', explanation, openCandidates: open, rejected };
+  }
+  explanation.push('Mọi tổ hợp ít kiện hơn, hoặc cùng số kiện mà đầy hơn (hay cùng độ đầy mà cước/giá thấp hơn), đều không thể chứa đơn → tối ưu về số kiện và độ lấp đầy.');
+  return { label: 'optimal_global', explanation, openCandidates: [], rejected };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// AOFP-597 — chứng minh cho chế độ "Rẻ nhất" (bậc: cân tính cước → giá thùng → số kiện).
+// Nhiều kiện hơn vẫn có thể thắng, nhưng mỗi kiện tốn ít nhất 1 bậc cước → số kiện ≤ cước hiện tại ÷ bậc.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Mức cần vượt cho tổ hợp `size` kiện: ít kiện hơn thì hòa cước + giá vẫn thắng ở bậc số kiện (giá ≤ thay vì <). */
+function cheapestTarget(t: ProofTarget, size: number): ProofTarget {
+  return size < t.parcels ? { ...t, box_price_vnd: t.box_price_vnd + 1 } : t;
+}
+
+/** Tổ hợp này CÓ THỂ tốt hơn `t` theo luật bậc Rẻ nhất không (cận dưới cước, rồi giá thùng, rồi số kiện). */
+export function cheapestCanBeat(bound: ComboBound, combo: BoxSpec[], t: ProofTarget): boolean {
+  const lb = bound.billableLb(combo);
+  return lb < t.billable_g || (lb === t.billable_g && sumPrice(combo) < cheapestTarget(t, combo.length).box_price_vnd);
+}
+
+export function proveCheapest(
+  units: PackingUnit[],
+  variants: Variant[][],
+  boxes: BoxSpec[],
+  stock: Map<string, number> | undefined,
+  chosen: SolvedParcel[],
+  lowerBound: number,
+  charge: ChargeRule = DEFAULT_CHARGE_RULE,
+): ProofResult {
+  const k = chosen.length;
+  const explanation: string[] = [];
+  if (k === 0 || charge.billingStepG <= 0) return { label: 'heuristic', explanation, openCandidates: [], rejected: 0 };
+  const target: ProofTarget = {
+    parcels: k,
+    billable_g: chosen.reduce((s, p) => s + p.billable_weight_g, 0),
+    box_price_vnd: sumPrice(chosen.map((p) => p.box)),
+  };
+  const bound = comboBound(units, variants, charge);
+  const maxSize = Math.min(units.length, Math.floor(target.billable_g / charge.billingStepG));
+  const combos: BoxSpec[][] = [];
+  for (let size = Math.max(1, lowerBound); size <= maxSize; size += 1) {
+    // Chỉ tổ hợp có tổng cận dưới cước ≤ cước hiện tại.
+    const found = multisets(boxes, size, bound.floorG, target.billable_g, stock);
+    if (found === null || combos.length + found.length > MAX_MULTISETS) {
+      explanation.push('Quá nhiều tổ hợp thùng tốt hơn cần kiểm tra — không chứng minh.');
+      return { label: 'heuristic', explanation, openCandidates: [], rejected: 0 };
+    }
+    combos.push(...found.filter((c) => cheapestCanBeat(bound, c, target)));
+  }
+  combos.sort((a, b) => bound.billableLb(a) - bound.billableLb(b) || sumPrice(a) - sumPrice(b) || a.length - b.length);
+  explanation.push(
+    `Cân tính cước đang có ${formatGAsKg(target.billable_g)}: mỗi kiện tốn ít nhất ${formatGAsKg(charge.billingStepG)} nên chỉ xét tổ hợp tới ${String(maxSize)} kiện.`,
+  );
+  const open: BoxSpec[][] = [];
+  let rejected = 0;
+  for (const combo of combos) {
+    // Cước là bậc đầu: tổ hợp nào cũng phải hạ xuống mức cước còn có thể thắng.
+    const r = screenCombo(units, variants, bound, combo, cheapestTarget(target, combo.length), true);
+    if ('open' in r) {
+      open.push(...r.open);
+      continue;
+    }
+    rejected += 1;
+    if (rejected <= MAX_REJECT_LINES) explanation.push(`${combo.map((b) => b.code).join(' + ')}: không thể — ${r.reason}.`);
+  }
+  if (rejected > MAX_REJECT_LINES) explanation.push(`… và ${String(rejected - MAX_REJECT_LINES)} tổ hợp khác cũng bị loại.`);
+  if (open.length > 0) {
+    explanation.push(`${String(open.length)} tổ hợp có thể rẻ hơn chưa loại được bằng kiểm tra nhanh (vd ${open[0]?.map((b) => b.code).join(' + ') ?? ''}).`);
+    return { label: 'heuristic', explanation, openCandidates: open, rejected };
+  }
+  explanation.push('Mọi tổ hợp cước thấp hơn, cùng cước mà giá thùng thấp hơn, hoặc cùng cả hai mà ít kiện hơn đều không thể chứa đơn → tối ưu về cân tính cước, giá thùng và số kiện.');
   return { label: 'optimal_global', explanation, openCandidates: [], rejected };
 }

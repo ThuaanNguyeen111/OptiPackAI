@@ -46,6 +46,8 @@ import {
  * 1/nhóm, tự tính khi lấy hàng xong. Danh mục thùng/túi/vật tư + hướng dẫn AI
  * vẫn ở PackagingModule (dùng lại, không đổi).
  */
+import { ChoiceExplanationService } from './choice-explanation.service';
+
 @Module({
   imports: [
     MongooseModule.forFeature([
@@ -85,6 +87,7 @@ import {
     PackingFeedbackService,
     PackerAssignmentService,
     PackingGuideMemoryService,
+    ChoiceExplanationService, // AOFP-597 — giải thích chọn thùng bằng lời (AI diễn đạt, số từ bộ giải)
   ],
   exports: [PackingPlanService, PackingReportService], // 28/10/2026 — Bảng điều khiển đọc chi phí bao bì
 })

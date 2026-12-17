@@ -281,6 +281,8 @@ describe('solveWithMailers — túi hay thùng theo luật bậc + chứng minh'
     expect(r.proof).toBe('optimal_global');
     expect(r.open_candidates).toEqual([]);
     expect(r.explanation[0]).toMatch(/^Túi niêm phong MAILER-\S+ tốt hơn phương án thùng tốt nhất CTN-\d+: /);
+    // Vết bộ giải là của phép chứng minh túi: thùng nào cũng đắt hơn ở cùng bậc cước → không tổ hợp nào phải đo, CP-SAT không cần.
+    expect(r.search).toMatchObject({ rejected_by_measure: 0, open_after_measure: 0 });
   });
 
   it('túi đắt hơn thùng mà cùng bậc cước → thùng thắng ở bậc giá (không còn luật ưu tiên túi vô điều kiện)', () => {
@@ -303,9 +305,38 @@ describe('solveWithMailers — túi hay thùng theo luật bậc + chứng minh'
     expect(r.explanation.some((l) => l.includes('first-fit'))).toBe(true);
   });
 
-  it('chế độ rẻ nhất: túi rẻ hơn vẫn thắng, nhãn heuristic vì chế độ này không chứng minh', () => {
+  it('AOFP-597 chế độ đầy thùng nhất: 1 túi được chứng minh — mọi thùng chỉ đầy hơn khi cắt thấp hơn món', () => {
+    const r = solveWithMailers(expandToUnits([ao(1)]), CTN, { prefer: 'fullest' }, { mailers: MAILERS });
+    expect(r.parcels.map((p) => p.box.kind)).toEqual(['mailer']);
+    expect(r.proof).toBe('optimal_global');
+    expect(r.open_candidates).toEqual([]);
+    expect(r.explanation).not.toContain('Chế độ đang chọn không chạy phần chứng minh tối ưu.');
+    expect(r.explanation.at(-1)).toMatch(/tối ưu về số kiện và độ lấp đầy\.$/);
+  });
+
+  it('AOFP-597 chế độ đầy thùng nhất: áo polo gập vào CTN-015 đầy hơn túi → thùng thắng, vẫn có chứng minh', () => {
+    const r = solveWithMailers(expandToUnits([polo()]), CTN, { prefer: 'fullest' }, { mailers: MAILERS });
+    expect(r.parcels.map((p) => p.box.code)).toEqual(['CTN-015']);
+    expect(r.proof).toBe('optimal_global');
+  });
+
+  it('AOFP-597 chế độ rẻ nhất: 1 túi cước 1 bậc được chứng minh (mọi cách ≥ 2 kiện tốn ≥ 2 bậc)', () => {
     const r = solveWithMailers(expandToUnits([polo()]), CTN, { prefer: 'cheapest' }, { mailers: MAILERS });
     expect(r.parcels.map((p) => p.box.kind)).toEqual(['mailer']);
+    expect(r.proof).toBe('optimal_global');
+    expect(r.explanation.at(-1)).toMatch(/tối ưu về cân tính cước, giá thùng và số kiện\.$/);
+  });
+
+  it('AOFP-597 chế độ rẻ nhất: cước từ 2 bậc → chia hàng mềm có thể rẻ hơn, chưa duyệt hết → chưa chứng minh', () => {
+    const r = solveWithMailers(expandToUnits([ao(3)]), CTN, { prefer: 'cheapest' }, { mailers: MAILERS });
+    expect(r.objective.billable_g).toBeGreaterThanOrEqual(1000);
+    expect(r.proof).toBe('heuristic');
+    expect(r.open_candidates).toEqual([]);
+    expect(r.explanation.at(-1)).toContain('chưa duyệt hết cách chia');
+  });
+
+  it('chế độ tổng tiền thấp nhất: chưa có phần chứng minh', () => {
+    const r = solveWithMailers(expandToUnits([polo()]), CTN, { prefer: 'lowest_total_vnd' }, { mailers: MAILERS });
     expect(r.proof).toBe('heuristic');
     expect(r.explanation).toContain('Chế độ đang chọn không chạy phần chứng minh tối ưu.');
   });
