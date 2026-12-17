@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Check, Clock, RefreshCw } from 'lucide-react'
+import { Ban, Check, Clock, RefreshCw, Search } from 'lucide-react'
 import { getOrderGroupTimeline, listHistory, type HistoryItem } from '../api/history.api'
-import { listOpenIncidents, type IncidentReportEntry, type OpenIncident } from '../api/order-groups.api'
+import { getOrderGroupById, listOpenIncidents, type IncidentReportEntry, type OpenIncident } from '../api/order-groups.api'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
 import { PageHeader } from '../components/ui/PageHeader'
 import { Button } from '../components/ui/Button'
@@ -15,6 +15,7 @@ import { Drawer } from '../components/ui/Modal'
 import { PhotoThumbs } from '../components/ui/PhotoThumbs'
 import { EvidenceButton } from '../components/incidents/IncidentWarning'
 import { cleanIncidentDetail } from '../lib/incident-text'
+import { Input } from '../components/ui/Input'
 import { Select } from '../components/ui/Select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/Table'
 import { usePortal } from '../context/use-portal'
@@ -49,6 +50,22 @@ type Incident = {
 
 type StateFilter = 'all' | 'open' | StatusKey
 type KindFilter = 'all' | IncidentKind
+
+/** Chữ thường, bỏ dấu để gõ "xanh duong" vẫn tìm ra "XANHDUONG" / "Xanh dương". */
+function foldText(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/gi, 'd')
+    .toLowerCase()
+}
+
+/** Tìm theo mã nhóm (cả mã đầy đủ), SKU / chi tiết, ghi chú và người báo. */
+function matchesSearch(row: Incident, query: string): boolean {
+  if (!query) return true
+  const haystack = foldText([row.groupLabel, row.groupId ?? '', row.detail, row.note ?? '', row.actor ?? ''].join(' '))
+  return query.split(/\s+/).every((word) => haystack.includes(word))
+}
 
 function statusKeyOf(row: Incident): StatusKey {
   if (row.state === 'done') return 'done'
@@ -89,10 +106,23 @@ function fromHistory(item: HistoryItem): Incident {
   }
 }
 
-type Resolution = { by: string | null; text: string; at: string } | null
+type Resolution = { by: string | null; text: string; at: string; canceled?: boolean } | null
 
 /** Ai đã giải quyết sự cố và giải quyết thế nào, suy ra từ dòng thời gian của nhóm sau lúc báo. */
-function findResolution(incident: Incident, after: HistoryItem[], vi: boolean): Resolution {
+/** Nhóm đơn đang ở trạng thái hủy theo dữ liệu hiện tại — dùng khi lịch sử thiếu mốc hủy (sự cố cũ). */
+type GroupCanceled = { at: string } | null
+
+function findResolution(incident: Incident, after: HistoryItem[], vi: boolean, groupCanceled: GroupCanceled = null): Resolution {
+  // Nhóm đơn bị hủy sau lúc báo (khách / sàn hủy hết đơn): không còn gì để quyết định hay lấy món thay.
+  const canceled = after.find((i) => i.action === 'order_group.status_changed' && i.toStatus === 'canceled')
+  if (canceled || groupCanceled) {
+    return {
+      by: canceled?.actor?.name ?? (vi ? 'Hệ thống' : 'System'),
+      at: canceled?.occurredAt ?? groupCanceled?.at ?? incident.at,
+      text: vi ? 'Nhóm đơn đã hủy — không cần xử lý nữa' : 'The order group was canceled — nothing left to handle',
+      canceled: true,
+    }
+  }
   if (incident.kind === 'missing') {
     const hit = after.find((i) => i.action === 'order_group.partial_approved' || i.action === 'order_group.pick_round_restarted' || i.action === 'order_group.missing_resumed')
     if (!hit) return null
@@ -109,7 +139,12 @@ function findResolution(incident: Incident, after: HistoryItem[], vi: boolean): 
   }
   const hit = after.find((i) => i.action === 'order_group.status_changed' && i.toStatus === 'picked')
   if (!hit) return null
-  return { by: hit.actor?.name ?? null, at: hit.occurredAt, text: vi ? 'Lấy xong món thay, nhóm sang bước kế tiếp' : 'Replacement picked, group moved on' }
+  // Việc đổi trạng thái sang "đã lấy" do hệ thống ghi (không có người); người làm là người quét món thay.
+  const picker =
+    hit.actor?.name ??
+    [...after].reverse().find((i) => i.action === 'stock.pick' && i.actor && new Date(i.occurredAt) <= new Date(hit.occurredAt))?.actor?.name ??
+    null
+  return { by: picker, at: hit.occurredAt, text: vi ? 'Lấy xong món thay, nhóm sang bước kế tiếp' : 'Replacement picked, group moved on' }
 }
 
 /** Bỏ phần lặp trong câu mô tả của sổ hoạt động: " — Tên người" ở cuối và "(ghi chú)" đi kèm. */
@@ -146,6 +181,23 @@ function IncidentDrawer({ incident, vi, onClose }: { incident: Incident; vi: boo
   const [timeline, setTimeline] = useState<HistoryItem[] | null>(null)
   const [failed, setFailed] = useState(false)
   const [showSystem, setShowSystem] = useState(false)
+  const [groupCanceled, setGroupCanceled] = useState<GroupCanceled>(null)
+
+  // Trạng thái hiện tại của nhóm: nhóm đã hủy thì sự cố không còn "chờ" gì, dù lịch sử thiếu mốc hủy.
+  // Lỗi tải chỉ bỏ qua — vẫn dựa vào lịch sử như trước.
+  useEffect(() => {
+    const groupId = incident.groupId
+    if (!groupId) return
+    let cancelled = false
+    void getOrderGroupById(groupId)
+      .then((group) => {
+        if (!cancelled && group.fulfillmentStatus === 'canceled') setGroupCanceled({ at: group.updatedAt })
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [incident.groupId])
 
   useEffect(() => {
     const groupId = incident.groupId
@@ -167,7 +219,10 @@ function IncidentDrawer({ incident, vi, onClose }: { incident: Incident; vi: boo
   const after = (timeline ?? [])
     .filter((i) => reportedAt <= 0 || new Date(i.occurredAt).getTime() >= reportedAt)
     .sort((a, b) => new Date(a.occurredAt).getTime() - new Date(b.occurredAt).getTime())
-  const resolution = incident.state === 'done' || incident.kind === 'damaged' ? findResolution(incident, after, vi) : null
+  // Hủy nhóm có thể xảy ra ở cả sự cố thiếu hàng, nên luôn dò; các trường hợp khác giữ như cũ.
+  const found = findResolution(incident, after, vi, groupCanceled)
+  const resolution: Resolution =
+    incident.state === 'done' || incident.kind === 'damaged' || found?.canceled ? found : null
   // Mốc do người làm + các lần đổi trạng thái là chính; bước tự động của hệ thống (tính kế hoạch, trả hàng về kệ...) gập lại.
   const isSystemStep = (i: HistoryItem) => !i.actor && i.action !== 'order_group.status_changed'
   const systemCount = after.filter(isSystemStep).length
@@ -238,10 +293,14 @@ function IncidentDrawer({ incident, vi, onClose }: { incident: Incident; vi: boo
         </DrawerSection>
 
         <DrawerSection title={vi ? 'Xử lý' : 'Resolution'}>
-          <p className="text-ink-muted">{owner}</p>
+          {resolution?.canceled ? null : <p className="text-ink-muted">{owner}</p>}
           {resolution ? (
-            <div className="flex items-start gap-2.5 rounded-lg bg-success-soft px-3 py-2.5">
-              <Check aria-hidden className="mt-0.5 size-4 shrink-0 text-success" />
+            <div className={`flex items-start gap-2.5 rounded-lg px-3 py-2.5 ${resolution.canceled ? 'border border-line bg-surface-alt' : 'bg-success-soft'}`}>
+              {resolution.canceled ? (
+                <Ban aria-hidden className="mt-0.5 size-4 shrink-0 text-ink-muted" />
+              ) : (
+                <Check aria-hidden className="mt-0.5 size-4 shrink-0 text-success" />
+              )}
               <p className="text-ink">
                 <span className="font-semibold">{resolution.by ?? (vi ? 'Không rõ người' : 'Unknown')}</span>
                 {' — '}{resolution.text}
@@ -275,11 +334,11 @@ function IncidentDrawer({ incident, vi, onClose }: { incident: Incident; vi: boo
                   <li key={i.id} className="relative">
                     <span
                       aria-hidden
-                      className={`absolute top-1.5 -left-5 size-[11px] rounded-full border-2 border-surface ${last ? 'bg-success' : i.actor ? 'bg-primary' : 'bg-line-strong'}`}
+                      className={`absolute top-1.5 -left-5 size-[11px] rounded-full border-2 border-surface ${last && !resolution?.canceled ? 'bg-success' : 'bg-primary'}`}
                     />
-                    <p className={i.actor ? 'font-medium text-ink' : 'text-ink-muted'}>{cleanStep(i.summary)}</p>
+                    <p className="text-ink">{cleanStep(i.summary)}</p>
                     <p className="text-xs text-ink-muted">
-                      {i.actor?.name ?? (vi ? 'Hệ thống' : 'System')} · {formatDateTime(i.occurredAt)}
+                      {i.actor?.name ?? (vi ? 'Hệ thống tự ghi' : 'Recorded automatically')} · {formatDateTime(i.occurredAt)}
                     </p>
                   </li>
                 )
@@ -316,6 +375,7 @@ export function AdminIncidentsPage() {
   const [version, setVersion] = useState(0)
   const [stateFilter, setStateFilter] = useState<StateFilter>('all')
   const [kindFilter, setKindFilter] = useState<KindFilter>('all')
+  const [searchText, setSearchText] = useState('')
   const [selected, setSelected] = useState<Incident | null>(null)
   // Từ trang chi tiết đơn: ?group=<id> mở thẳng chi tiết sự cố của nhóm đó (ưu tiên sự cố chưa giải quyết).
   const [searchParams, setSearchParams] = useSearchParams()
@@ -378,7 +438,8 @@ export function AdminIncidentsPage() {
     if (groupParam) setSearchParams({}, { replace: true })
   }
 
-  const byKind = incidents.filter((row) => kindFilter === 'all' || row.kind === kindFilter)
+  const query = foldText(searchText.trim())
+  const byKind = incidents.filter((row) => (kindFilter === 'all' || row.kind === kindFilter) && matchesSearch(row, query))
   const count = (pred: (row: Incident) => boolean) => byKind.filter(pred).length
   const counts: Record<StateFilter, number> = {
     all: byKind.length,
@@ -425,6 +486,16 @@ export function AdminIncidentsPage() {
           {error ? <Alert tone="danger">{error}</Alert> : null}
 
           <Card className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg p-3">
+            <div className="w-full sm:w-80">
+              <Input
+                type="search"
+                aria-label={vi ? 'Tìm sự cố' : 'Search incidents'}
+                value={searchText}
+                onChange={(event) => setSearchText(event.target.value)}
+                placeholder={vi ? 'Tìm mã nhóm, SKU, người báo…' : 'Search group, SKU, reporter…'}
+                prefix={<Search aria-hidden />}
+              />
+            </div>
             <div className="flex items-center gap-2">
               <span className="text-sm font-medium text-ink-muted">{vi ? 'Trạng thái' : 'Status'}</span>
               <Select
@@ -455,9 +526,11 @@ export function AdminIncidentsPage() {
             ) : shown.length === 0 ? (
               <EmptyState
                 title={
-                  stateFilter !== 'all' && stateFilter !== 'done'
-                    ? vi ? 'Không có sự cố nào chưa giải quyết' : 'No unresolved incidents'
-                    : vi ? 'Chưa có sự cố nào' : 'No incidents'
+                  query
+                    ? vi ? 'Không có sự cố nào khớp từ khóa' : 'No incidents match your search'
+                    : stateFilter !== 'all' && stateFilter !== 'done'
+                      ? vi ? 'Không có sự cố nào chưa giải quyết' : 'No unresolved incidents'
+                      : vi ? 'Chưa có sự cố nào' : 'No incidents'
                 }
               />
             ) : (

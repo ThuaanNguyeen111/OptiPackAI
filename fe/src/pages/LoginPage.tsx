@@ -12,6 +12,7 @@ import {
 import { LoginScene } from '../components/auth/LoginScene'
 import { useAuth } from '../context/use-auth'
 import { formatApiError } from '../lib/api'
+import { resolveAfterLogin } from '../lib/after-login'
 import { homePath } from '../lib/rbac'
 import {
   getDeviceToken,
@@ -148,7 +149,7 @@ export function LoginPage() {
   function enterWorkspace(result: LoginSuccess) {
     applyLoginSuccess(result)
     navigate(
-      result.must_change_password ? '/change-password' : homePath(result.role),
+      result.must_change_password ? '/change-password' : resolveAfterLogin(homePath(result.role)),
       { replace: true },
     )
   }
