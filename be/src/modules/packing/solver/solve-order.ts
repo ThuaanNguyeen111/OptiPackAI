@@ -14,7 +14,7 @@ import {
 } from './objective';
 import type { ParcelState } from './parcel-state';
 import { hashString, mulberry32 } from './prng';
-import { proveOptimality } from './proof';
+import { proveFullest, proveOptimality } from './proof';
 import type {
   Objective,
   SolveOptions,
@@ -350,20 +350,20 @@ export function solveOrder(
   }
 
   // 4. Chứng minh (chỉ khi xếp đủ mọi món).
-  // Chứng minh chỉ áp cho mục tiêu "ít kiện trước" và khi đã xếp đủ mọi món.
+  // Chứng minh cho "ít kiện trước" và (AOFP-597) "đầy thùng nhất", khi đã xếp đủ mọi món.
   const proof =
     unplaced.length === 0 && prefer === 'fewest_parcels'
       ? proveOptimality(units, variants, boxes, stock, best.parcels, lowerBound, charge)
-      : {
+      : unplaced.length === 0 && prefer === 'fullest'
+        ? proveFullest(units, variants, boxes, stock, best.parcels, lowerBound, charge)
+        : {
           label: 'heuristic' as const,
           explanation:
             prefer === 'cheapest'
               ? ['Chế độ ưu tiên rẻ nhất: không chạy phần chứng minh tối ưu.']
               : prefer === 'lowest_total_vnd'
                 ? ['Chế độ ưu tiên tổng tiền ước tính: không chạy phần chứng minh tối ưu.']
-                : prefer === 'fullest'
-                  ? ['Chế độ ưu tiên đầy thùng nhất: không chạy phần chứng minh tối ưu.']
-                  : [],
+                : [],
           openCandidates: [] as BoxSpec[][],
           rejected: 0,
         };

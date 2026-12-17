@@ -1,8 +1,8 @@
 import { expandToUnits } from '../../packaging/engine/units';
 import { customBox } from '../../packaging/engine/scenarios/order-scenarios';
 import { uncutBox } from './objective';
-import { cheapReject, comboBound } from './proof';
-import { variantsOf } from './solve-order';
+import { cheapReject, comboBound, fullestBound, proveFullest } from './proof';
+import { solveOrder, variantsOf } from './solve-order';
 
 // 2 khối 10 cm, 200 g. Thùng lòng 40×30×30 cm, ngoài 41×31×31 cm: nguyên cao = 8000 g cước.
 const units = expandToUnits([
@@ -75,5 +75,39 @@ describe('cheapReject — chia món vào nhiều thùng', () => {
   it('mỗi món một thùng được → chưa loại', () => {
     const units2 = block(2);
     expect(cheapReject(units2, units2.map(variantsOf), [small, small])).toBeNull();
+  });
+});
+
+describe('proveFullest — AOFP-597 chứng minh chế độ Đầy thùng nhất', () => {
+  // 2 khối 10 cm vừa khít thùng nhỏ 20×10×10 (đầy 100%); thùng A 40×30×30 chỉ đầy ~6%.
+  const small = { ...customBox('S', [200, 100, 100]), price_vnd: 0 };
+  const variants = units.map(variantsOf);
+
+  it('đang ở thùng to: thùng nhỏ có thể đầy hơn và qua kiểm tra nhanh → để CP-SAT kiểm', () => {
+    const chosen = solveOrder(units, [box], { prefer: 'fullest' }).parcels;
+    const r = proveFullest(units, variants, [box, small], undefined, chosen, 1);
+    expect(r.label).toBe('heuristic');
+    expect(r.openCandidates.map((c) => c.map((b) => b.code))).toContainEqual(['S']);
+  });
+
+  it('đang ở thùng khít: thùng to (và chính thùng khít) chỉ đầy hơn khi cắt thấp hơn khối 10 cm → tối ưu toàn cục', () => {
+    const chosen = solveOrder(units, [small], { prefer: 'fullest' }).parcels;
+    const r = proveFullest(units, variants, [box, small], undefined, chosen, 1);
+    expect(r).toMatchObject({ label: 'optimal_global', openCandidates: [], rejected: 2 });
+    expect(r.explanation.join(' ')).toContain('A: không thể — chỉ đầy hơn nếu cắt còn ≤ 1 cm');
+  });
+
+  it('solveOrder chế độ Đầy thùng nhất gắn nhãn chứng minh; chế độ Rẻ nhất vẫn chưa chứng minh', () => {
+    expect(solveOrder(units, [box, small], { prefer: 'fullest' })).toMatchObject({ proof: 'optimal_global' });
+    expect(solveOrder(units, [box, small], { prefer: 'cheapest' }).proof).toBe('heuristic');
+  });
+
+  it('fullestBound: cùng số kiện, độ đầy tối đa thấp hơn hiện tại thì không thể tốt hơn', () => {
+    const b = fullestBound(units, variants);
+    // Thùng S lòng thấp nhất 1 cm → đầy tối đa 2.000.000 / (200×100×10) = 10 → chắc chắn "có thể".
+    expect(b.canBeat([small], { parcels: 1, billable_g: 1000, box_price_vnd: 0, fill: 0.5 })).toBe(true);
+    // Ít kiện hơn luôn có thể; nhiều kiện hơn không bao giờ.
+    expect(b.canBeat([box], { parcels: 2, billable_g: 1, box_price_vnd: 0, fill: 1 })).toBe(true);
+    expect(b.canBeat([box, box], { parcels: 1, billable_g: 99999, box_price_vnd: 0, fill: 0 })).toBe(false);
   });
 });

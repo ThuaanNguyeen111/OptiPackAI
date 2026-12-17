@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { ChevronDown, ChevronRight, ShieldAlert, ShieldCheck } from 'lucide-react'
 import type { BoxComparisonRow, PackingPlan, PackingPlanParcel, ProofLabel, SolvePreference } from '../../types/packing-plan'
 import { ChoiceExplanationCard } from './ChoiceExplanationCard'
-import { PREFER_LABEL, PROOF_VERDICT, proofSteps, searchSteps, type TraceStep } from './solver-trace'
+import { PREFER_LABEL, PROOF_VERDICT, proofRan, proofSteps, searchSteps, type TraceStep } from './solver-trace'
 import { formatCurrency } from '../../utils/format'
 import { formatGAsKg } from '../../utils/units'
 import { Button } from '../ui/Button'
@@ -94,7 +94,7 @@ export function BoxChoiceSteps({
           </div>
         ) : null}
       </div>
-      {order ? <Verdict proof={order.proof ?? plan.proof ?? null} prefer={prefer} pending={plan.cpSatPending === true} /> : null}
+      {order && proofRan(order, prefer) ? <Verdict proof={order.proof ?? plan.proof ?? null} prefer={prefer} pending={plan.cpSatPending === true} /> : null}
       {plan.orders.length > 1 && order?.platformOrderId ? <p className="text-xs text-ink-subtle">Kiện {parcel.parcelNo} thuộc đơn {order.platformOrderId}.</p> : null}
       <ChoiceExplanationCard groupId={plan.orderGroupId} planKey={`${plan.id}:${String(plan.version)}`} parcelNo={parcel.parcelNo} />
       {/* Số liệu gốc cho ai cần kiểm: thử bao nhiêu, lọc ra sao, chứng minh thế nào. */}
@@ -122,8 +122,8 @@ export function BoxChoiceSteps({
 }
 
 function Verdict({ proof, prefer, pending }: { proof: PackingPlan['proof']; prefer: SolvePreference; pending: boolean }) {
-  // Chế độ khác Ít kiện nhất không chạy phần chứng minh → không có gì để kết luận, không hiện.
-  if (!proof || prefer !== 'fewest_parcels') return null
+  // Chỉ gọi khi phần chứng minh đã chạy (proofRan) — chế độ khác không có gì để kết luận.
+  if (!proof) return null
   const proven = proof !== 'heuristic'
   const v = PROOF_VERDICT[proof]
   const detail = pending ? 'Đang kiểm thêm bằng CP-SAT…' : v.detail

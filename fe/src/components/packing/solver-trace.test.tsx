@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { PackingPlan, SolverSearch } from '../../types/packing-plan'
-import { CP_SAT_RULE, proofSteps, searchSteps } from './solver-trace'
+import { CP_SAT_RULE, proofRan, proofSteps, searchSteps } from './solver-trace'
 
 type PlanOrder = PackingPlan['orders'][number]
 const search = (extra: Partial<SolverSearch>): SolverSearch => ({
@@ -42,9 +42,20 @@ describe('solver-trace — AOFP-597 ① thử gì, ③ có gì tốt hơn không
     expect(cp.rule).toBe(CP_SAT_RULE)
   })
 
-  it('chế độ khác Ít kiện nhất: ③ chỉ nói không chạy chứng minh', () => {
-    const proof = proofSteps(order({ search: search({}), proof: 'heuristic' }), 'fullest', false, 1)
+  it('chế độ Rẻ nhất: ③ chỉ nói không chạy chứng minh', () => {
+    const proof = proofSteps(order({ search: search({}), proof: 'heuristic' }), 'cheapest', false, 1)
     expect(proof.map((s) => s.key)).toEqual(['off'])
     expect(proof[0]!.lines[0]).toContain('không chạy phần chứng minh')
+  })
+
+  it('Đầy thùng nhất (AOFP-597): có chứng minh; kế hoạch tính trước đó (BE ghi "không chạy") thì vẫn tắt', () => {
+    const ran = order({ search: search({}), proof: 'optimal_global' })
+    expect(proofRan(ran, 'fullest')).toBe(true)
+    const steps = proofSteps(ran, 'fullest', false, 1)
+    expect(steps.map((s) => s.key)).toEqual(['bound', 'measure'])
+    expect(steps[1]!.lines[0]).toContain('cận trên độ lấp đầy')
+    const old = order({ search: search({}), proof: 'heuristic', explanation: ['Chế độ ưu tiên đầy thùng nhất: không chạy phần chứng minh tối ưu.'] })
+    expect(proofRan(old, 'fullest')).toBe(false)
+    expect(proofSteps(old, 'fullest', false, 1).map((s) => s.key)).toEqual(['off'])
   })
 })

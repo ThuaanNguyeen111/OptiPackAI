@@ -72,11 +72,22 @@ export function searchSteps(order: PlanOrder): TraceStep[] {
   ]
 }
 
+/**
+ * Phần chứng minh có chạy cho đơn này không: Ít kiện nhất luôn có; Đầy thùng nhất có từ 17/12/2026 (AOFP-597),
+ * trừ kế hoạch tính trước đó và kiện túi — BE ghi câu "không chạy phần chứng minh" vào giải thích của đơn.
+ */
+export function proofRan(order: Pick<PlanOrder, 'explanation'>, prefer: SolvePreference): boolean {
+  if (prefer === 'fewest_parcels') return true
+  if (prefer !== 'fullest') return false
+  return !(order.explanation ?? []).some((line) => line.includes('không chạy phần chứng minh'))
+}
+
 /** ③ Có phương án nào tốt hơn không. `usedParcels` = số kiện của đơn trong kế hoạch. */
 export function proofSteps(order: PlanOrder, prefer: SolvePreference, cpSatPending: boolean, usedParcels: number): TraceStep[] {
-  if (prefer !== 'fewest_parcels') {
-    return [{ key: 'off', count: null, title: 'Chứng minh tối ưu', method: 'Không chạy', lines: [`Chế độ «${PREFER_LABEL[prefer]}» không chạy phần chứng minh — chỉ chế độ «Ít kiện nhất» có.`] }]
+  if (!proofRan(order, prefer)) {
+    return [{ key: 'off', count: null, title: 'Chứng minh tối ưu', method: 'Không chạy', lines: [`Chế độ «${PREFER_LABEL[prefer]}» không chạy phần chứng minh — chỉ «Ít kiện nhất» và «Đầy thùng nhất» có.`] }]
   }
+  const fullest = prefer === 'fullest'
   const steps: TraceStep[] = []
   const lb = order.lowerBoundParcels
   if (lb != null) {
@@ -99,8 +110,14 @@ export function proofSteps(order: PlanOrder, prefer: SolvePreference, cpSatPendi
     method: 'Phép đo',
     lines:
       candidates === 0
-        ? ['Không tổ hợp thùng/túi nào có thể tốt hơn ngay cả ở cận dưới (ít kiện hơn, cước thấp hơn, hoặc cùng cước mà rẻ hơn).']
-        : [`${n(candidates)} tổ hợp có thể tốt hơn. Phép đo (thể tích, cân, kích thước, diện tích đáy, cước) loại ${n(s.rejectedByMeasure)}, còn ${n(s.openAfterMeasure)} chưa loại được.`],
+        ? [
+            fullest
+              ? 'Không tổ hợp thùng nào có thể tốt hơn ngay cả ở cận trên độ lấp đầy (ít kiện hơn, hoặc cùng số kiện mà đầy hơn).'
+              : 'Không tổ hợp thùng/túi nào có thể tốt hơn ngay cả ở cận dưới (ít kiện hơn, cước thấp hơn, hoặc cùng cước mà rẻ hơn).',
+          ]
+        : [
+            `${n(candidates)} tổ hợp có thể tốt hơn${fullest ? ' (ít kiện hơn, hoặc đầy hơn khi cắt hạ đủ thấp)' : ''}. Phép đo (thể tích, cân, kích thước, diện tích đáy${fullest ? '' : ', cước'}) loại ${n(s.rejectedByMeasure)}, còn ${n(s.openAfterMeasure)} chưa loại được.`,
+          ],
   })
   if (s.openAfterMeasure === 0) return steps
 
