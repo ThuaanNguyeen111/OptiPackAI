@@ -33,7 +33,8 @@ const header: ReceiptHeader = {
   documentNo: 'PX-001',
   documentNoReason: EMPTY_REASON,
   note: '',
-  partialReason: EMPTY_REASON,
+  aiMisread: false,
+  aiMisreadNote: '',
 }
 const line = (patch: Partial<ReceiptLine>): ReceiptLine => ({
   key: 'a1',
@@ -62,21 +63,32 @@ describe('phiếu nhập nhiều dòng', () => {
     expect(receiptProblems(scanned, header, [line({})], staff)).toEqual([])
   })
 
-  it('chia sang ô thứ hai không gắn dòng phiếu → bắt lý do khớp một phần', () => {
+  it('chia sang ô thứ hai không gắn dòng phiếu → chặn lưu, chọn "AI đọc sai" thì nhận theo số đếm', () => {
     const lines = [line({}), line({ key: 'new', assignmentId: null, binLocationId: 'b2', slipIndex: null, quantity: 5 })]
-    expect(receiptProblems(scanned, header, lines, staff)).toEqual(['lý do khớp một phần'])
-    const body = buildReceiptInput(scanned, { ...header, partialReason: { code: 'ai_missed_line', note: '' } }, lines, 'e1')
-    expect(body.partial_reason_code).toBe('ai_missed_line')
+    expect(receiptProblems(scanned, header, lines, staff)).toEqual(['số đếm khớp phiếu (1 dòng chưa khớp phiếu)'])
+    const misread = { ...header, aiMisread: true, aiMisreadNote: 'phiếu mờ' }
+    expect(receiptProblems(scanned, misread, lines, staff)).toEqual([])
+    const body = buildReceiptInput(scanned, misread, lines, 'e1')
+    expect(body.ai_misread).toBe(true)
+    expect(body.ai_misread_note).toBe('phiếu mờ')
     expect(body.lines[1]).toMatchObject({ bin_location_id: 'b2', assign_if_missing: true, confirm_other_bin: true })
     expect(body.lines[1]).not.toHaveProperty('assignment_id')
+    // Khớp phiếu thì không gửi cờ dù công tắc đang bật.
+    expect(buildReceiptInput(scanned, misread, [line({})], 'e2').ai_misread).toBeUndefined()
   })
 
-  it('số lệch và số phiếu khác ảnh đều cần lý do', () => {
+  it('số lệch chặn lưu; số phiếu khác ảnh vẫn cần lý do', () => {
     expect(receiptProblems(scanned, { ...header, documentNo: 'PX-999' }, [line({ quantity: 8 })], staff)).toEqual([
-      'lý do lệch (1 mục)',
+      'số đếm khớp phiếu (1 mục lệch số)',
       'lý do số phiếu khác ảnh',
     ])
     expect(documentNoDiffers('px 001', 'PX-001')).toBe(false)
+  })
+
+  it('ô tích giữ phần dư gửi keep_extra_in_bin', () => {
+    const body = buildReceiptInput(scanned, header, [line({ keepExtra: true })], 'e5')
+    expect(body.lines[0]?.keep_extra_in_bin).toBe(true)
+    expect(buildReceiptInput(scanned, header, [line({})], 'e6').lines[0]?.keep_extra_in_bin).toBeUndefined()
   })
 
   it('nhân viên không được lùi quá 30 ngày, Admin được khi có lý do', () => {
@@ -100,13 +112,7 @@ describe('phiếu nhập nhiều dòng', () => {
     expect(autoLinkSlip([line({ sellerSku: 'KHAC', slipIndex: null })], scan)[0]?.slipIndex).toBeNull()
 
     const short = three.map((l, i) => (i === 1 ? { ...l, quantity: 15 } : l))
-    expect(receiptProblems(ev, header, short, staff)).toEqual(['lý do lệch (1 mục)'])
-    const withReason = short.map((l, i) => (i === 0 ? { ...l, reason: { code: 'supplier_short', note: '' } } : l))
-    expect(buildReceiptInput(ev, header, withReason, 'e3').lines.map((l) => l.mismatch_reason_code)).toEqual([
-      'supplier_short',
-      'supplier_short',
-      'supplier_short',
-    ])
+    expect(receiptProblems(ev, header, short, staff)).toEqual(['số đếm khớp phiếu (1 mục lệch số)'])
   })
 
   it('đang đọc phiếu thì chưa lưu được', () => {
@@ -461,5 +467,48 @@ describe('phiếu nhập nhiều dòng', () => {
     const lines = [line({ binLocationId: 'pick', quantity: 100 })]
     expect(movedToReserve(lines, [{ binLocationId: 'pick', quantity: 15 }, { binLocationId: 'reserve', quantity: 85 }])).toBe(85)
     expect(movedToReserve(lines, [{ binLocationId: 'pick', quantity: 100 }])).toBe(0)
+  })
+
+  it('dùng SKU backend đã dò: đúng ô nó báo, và đánh dấu khi khớp theo tên', () => {
+    const scan = {
+      scanId: 'sc',
+      model: '',
+      supplier: null,
+      documentDate: null,
+      documentNo: 'PX-1',
+      lines: [
+        {
+          index: 0,
+          text: 'Váy đen S',
+          code: null,
+          quantity: 5,
+          unit: null,
+          match: {
+            masterSku: 'DAM-004-DEN-S',
+            sellerSku: null,
+            platform: null,
+            shopId: null,
+            name: 'Váy đen S',
+            matchedBy: 'name' as const,
+            score: 0.8,
+            bins: [{ assignmentId: 'a2', binLocationId: 'b2', binCode: 'KA-2', quantityOnHand: 3 }],
+          },
+        },
+      ],
+    }
+    const row = (id: string, bin: string) => ({
+      id,
+      platform: 'lazada',
+      shopId: 's',
+      sellerSku: 'VAY-S',
+      masterSku: 'DAM-004-DEN-S',
+      binLocationId: `b${id.slice(1)}`,
+      binLabel: bin,
+      quantityOnHand: 3,
+      capacity: 20,
+    })
+    const seeded = seedLinesFromScan(scan, [row('a1', 'KA-1'), row('a2', 'KA-2')])
+    expect(seeded.unmatched).toHaveLength(0)
+    expect(seeded.lines[0]).toMatchObject({ assignmentId: 'a2', binCode: 'KA-2', matchedBy: 'name', quantity: 5 })
   })
 })

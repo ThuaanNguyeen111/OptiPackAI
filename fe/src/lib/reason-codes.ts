@@ -16,6 +16,16 @@ export const MISMATCH_REASONS: ReasonOption[] = [
   OTHER,
 ]
 
+/** Từ chối cả lô khi hàng giao không khớp phiếu (BE AOFP-553). */
+export const REJECT_LOT_REASONS: ReasonOption[] = [
+  { value: 'count_short', vi: 'Giao thiếu so với phiếu', en: 'Short against the slip' },
+  { value: 'count_over', vi: 'Giao dư so với phiếu', en: 'Over against the slip' },
+  { value: 'wrong_items', vi: 'Giao sai mã hàng', en: 'Wrong items' },
+  { value: 'wrong_lot', vi: 'Sai lô hàng', en: 'Wrong lot' },
+  { value: 'damaged', vi: 'Hàng hỏng, không đạt', en: 'Damaged, not acceptable' },
+  OTHER,
+]
+
 /** Phiếu NCC chỉ khớp một phần. */
 export const PARTIAL_REASONS: ReasonOption[] = [
   { value: 'supplier_missing_item', vi: 'NCC giao thiếu mã', en: 'Supplier missed an item' },

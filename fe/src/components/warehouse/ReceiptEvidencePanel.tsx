@@ -38,6 +38,9 @@ function ocrErrorText(err: unknown, vi: boolean): string {
   if (code === 'WH_RECEIPT_OCR_NOT_A_SLIP') {
     return vi ? 'Ảnh không giống phiếu giao hàng' : 'This does not look like a delivery slip'
   }
+  if (code === 'WH_RECEIPT_OCR_MIXED_SLIPS') {
+    return vi ? 'Các ảnh thuộc phiếu khác nhau — mỗi phiếu chọn ảnh một lần' : 'These photos are different slips — add one slip at a time'
+  }
   if (code === OCR_UNAVAILABLE) {
     return vi ? 'Chưa cấu hình AI đọc phiếu' : 'Slip reading is not set up'
   }
@@ -95,8 +98,11 @@ export function ReceiptEvidencePanel({
   photosOnly = false,
   onQueue,
   queueRoom = 0,
+  warehouseId,
 }: {
   vi: boolean
+  /** Kho đang nhập: AI dò mã SKU và ô đang chứa theo kho này. */
+  warehouseId?: string
   /** Mã của hàng đang nhập (SKU sàn, SKU nội bộ, mã vật tư) — để tự chọn dòng phiếu. */
   itemCodes: string[]
   /** Số đếm thực tế; 0 = chưa nhập. */
@@ -131,7 +137,7 @@ export function ReceiptEvidencePanel({
   async function readUrls(urls: string[]): Promise<ReceiptEvidenceState> {
     const base = { ...EMPTY_RECEIPT_EVIDENCE, photoUrls: urls }
     try {
-      const scan = await scanReceipt(urls)
+      const scan = await scanReceipt(urls, warehouseId)
       return { ...base, scan, ocrLineIndex: guessLine(scan, itemCodes), ocrError: null, ocrErrorCode: null, pending: false }
     } catch (err: unknown) {
       const attempt = err instanceof ApiError ? getApiErrorDetailString(err, 'ocrAttemptId') : null

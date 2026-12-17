@@ -3,6 +3,7 @@ import { ArrowUpFromLine, Search } from 'lucide-react'
 import { confirmReplenishment, listReplenishmentSuggestions } from '../../api/warehouse.api'
 import { usePagedTable } from '../../hooks/useLocalQueuePagination'
 import { formatApiError } from '../../lib/api'
+import { binDisplayCode } from '../../lib/bin-occupancy'
 import type { ReplenishmentResult, ReplenishmentSuggestion } from '../../types/warehouse-admin'
 import { Alert } from '../ui/Alert'
 import { Badge } from '../ui/Badge'
@@ -168,7 +169,7 @@ export function ReplenishmentPanel({
                         <ul className="space-y-0.5 text-xs">
                           {row.sources.map((source) => (
                             <li key={source.assignmentId}>
-                              <span className="font-mono text-ink">{source.binCode}</span>
+                              <span className="font-mono text-ink">{binDisplayCode(source.binCode)}</span>
                               <span className="text-ink-muted">
                                 {t(` · còn ${source.quantityOnHand}, lấy ${source.quantity}`, ` · ${source.quantityOnHand} there, take ${source.quantity}`)}
                               </span>

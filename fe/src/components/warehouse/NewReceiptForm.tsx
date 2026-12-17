@@ -3,25 +3,31 @@ import { ArrowLeft, Plus, RotateCcw, Trash2, X } from 'lucide-react'
 import {
   createStockReceipt,
   getPutawaySuggestion,
+  rejectStockReceipt,
   openWarehouseDocument,
   stockReceiptDocumentPath,
 } from '../../api/warehouse.api'
 import { formatApiError, getApiErrorCode } from '../../lib/api'
+import { binDisplayCode } from '../../lib/bin-occupancy'
 import { describeBinPlacementBlock, overCapacityQuestion } from '../../lib/bin-placement'
 import { platformName } from '../../lib/platforms'
 import {
   BACKDATE_REASONS,
   DOCUMENT_NO_MISMATCH_REASONS,
   EMPTY_REASON,
-  MISMATCH_REASONS,
-  PARTIAL_REASONS,
+  REJECT_LOT_REASONS,
+  isReasonComplete,
+  reasonNote,
+  type ReasonValue,
 } from '../../lib/reason-codes'
 import type { CreateStockReceiptInput, StockReceiptRecord } from '../../types/warehouse-admin'
 import type { ReceiptScanLine } from '../../api/receipt-evidence.api'
 import { usePagedTable, type PagedTable } from '../../hooks/useLocalQueuePagination'
 import { Alert } from '../ui/Alert'
 import { Button } from '../ui/Button'
+import { Checkbox, Switch } from '../ui/Choice'
 import { Input, NumberInput } from '../ui/Input'
+import { Modal } from '../ui/Modal'
 import { PageHeader } from '../ui/PageHeader'
 import { Pagination } from '../ui/Pagination'
 import { Tabs, TabsList, TabsTrigger } from '../ui/Tabs'
@@ -39,20 +45,18 @@ import {
   MIN_SUPPLIER_LENGTH,
   autoLinkSlip,
   buildReceiptInput,
+  countMismatch,
   documentNoDiffers,
-  groupReason,
   isBackdated,
   isMismatch,
   displaySku,
   lineCodes,
   lineSku,
-  mismatchGroups,
   movedToReserve,
   extraDocumentCount,
   MAX_RECEIPT_DRAFTS,
   nextDraftAfterClose,
   ocrDateToLocal,
-  partialInfo,
   pickOverflowNote,
   primaryDocumentNo,
   receiptDraftKey,
@@ -95,7 +99,8 @@ const EMPTY_HEADER: ReceiptHeader = {
   documentNo: '',
   documentNoReason: EMPTY_REASON,
   note: '',
-  partialReason: EMPTY_REASON,
+  aiMisread: false,
+  aiMisreadNote: '',
 }
 
 type ReceiptDraft = {
@@ -155,6 +160,8 @@ function warningText(code: string, receipt: StockReceiptRecord, vi: boolean): st
   if (code === 'DOCUMENT_NO_MISSING') return vi ? 'phiếu không có số, chủ shop sẽ kiểm lại' : 'no document number'
   if (code === 'DOCUMENT_NO_MISMATCH') return vi ? 'số phiếu khác số trên ảnh' : 'document number differs'
   if (code === 'AI_UNVERIFIED') return vi ? 'chưa đối chiếu AI' : 'not verified by AI'
+  if (code === 'AI_MISREAD') return vi ? 'nhận theo số đếm tay (AI đọc sai), Admin sẽ xem ảnh' : 'received by hand count (AI misread)'
+  if (code === 'LOT_CODE_REJECTED_BEFORE') return vi ? 'mã lô này từng bị từ chối trước đó' : 'this lot code was rejected before'
   if (code === 'OVER_CAPACITY') {
     const bins = (receipt.overCapacityBins ?? []).join(', ')
     return vi ? `ô ${bins} đang vượt sức chứa` : `bins over capacity: ${bins}`
@@ -232,10 +239,18 @@ export function NewReceiptForm({
     setLines((prev) => prev.map((line) => (line.key === key ? { ...line, ...next } : line)))
 
   const problems = receiptProblems(evidence, header, lines, { isAdmin, vi })
-  const partial = partialInfo(evidence, lines)
+  const countIssue = countMismatch(evidence, lines)
+  const [rejectOpen, setRejectOpen] = useState(false)
+  const [rejectReason, setRejectReason] = useState<ReasonValue>(EMPTY_REASON)
+  // Từ chối cần đủ bằng chứng như lưu phiếu: ảnh, NCC, số phiếu, và kết quả AI đọc (hoặc mã lần đọc lỗi).
+  const canReject =
+    evidence.photoUrls.length > 0 &&
+    !evidence.pending &&
+    Boolean(evidence.scan || evidence.ocrAttemptId) &&
+    header.supplier.trim().length >= MIN_SUPPLIER_LENGTH &&
+    header.documentNo.trim().length >= MIN_DOCUMENT_NO_LENGTH
   const total = lines.reduce((sum, line) => sum + line.quantity, 0)
   const docDiffers = documentNoDiffers(header.documentNo, evidence.scan?.documentNo)
-  const mismatchCount = mismatchGroups(evidence, lines).length
 
   const openSlips = useMemo(() => unmatchedScanLines(evidence.scan, lines), [evidence.scan, lines])
   const workItems = useMemo<WorkItem[]>(
@@ -284,6 +299,7 @@ export function NewReceiptForm({
         ...EMPTY_HEADER,
         supplier: scan?.supplier || '',
         documentNo: primaryDocumentNo(scan?.documentNo) || '',
+        lotCode: scan?.lotCode || '',
         receivedAt: ocrDateToLocal(scan?.documentDate, isAdmin),
       },
       photoKey: next.photoUrls.join('|'),
@@ -326,6 +342,7 @@ export function NewReceiptForm({
         ...headerNext,
         supplier: headerNext.supplier || scan.supplier || '',
         documentNo: headerNext.documentNo || primaryDocumentNo(scan.documentNo) || '',
+        lotCode: headerNext.lotCode || scan.lotCode || '',
         receivedAt: headerNext.receivedAt || ocrDateToLocal(scan.documentDate, isAdmin),
       }
       if (scan.scanId === seededScanId) {
@@ -471,7 +488,16 @@ export function NewReceiptForm({
       goToWorkCount(openSlips.length + kept.length + next.length)
       setSplitNote(
         result.shortfall > 0
-          ? { text: t(`Kho thiếu chỗ cho ${result.shortfall} cái.`, `No room for ${result.shortfall} items.`), warn: true }
+          ? {
+              text:
+                result.reserveCapped > 0
+                  ? t(
+                      `Khu lưu trữ mỗi mã tối đa ${result.reserveLimit} (đang có ${result.reserveHeld}), còn thiếu chỗ cho ${result.shortfall} cái. Giảm số nhập hoặc nhập thành lô khác sau.`,
+                      `Reserve holds at most ${result.reserveLimit} per SKU (${result.reserveHeld} now); no room for ${result.shortfall} items. Reduce the quantity or receive it later.`,
+                    )
+                  : t(`Kho thiếu chỗ cho ${result.shortfall} cái.`, `No room for ${result.shortfall} items.`),
+              warn: true,
+            }
           : next.length === 0
             ? { text: t('Không có ô nào nhận được mã này.', 'No bin can take this SKU.'), warn: true }
             : {
@@ -606,6 +632,60 @@ export function NewReceiptForm({
     }
   }
 
+  /** Xong một phiếu (lưu hoặc từ chối): đóng tab này, còn phiếu khác thì mở tiếp. */
+  function finishDraft(message: string) {
+    const remaining = nextDraftAfterClose(session.drafts, active.id, active.id)
+    if (!remaining) {
+      clearDraft(sessionKey)
+      onSaved(message)
+      return
+    }
+    setSavedNotice(message)
+    setQueueHint(
+      remaining.drafts.length > 1
+        ? t(`Còn ${String(remaining.drafts.length)} phiếu. Bấm tab để đổi.`, `${String(remaining.drafts.length)} receipts left. Use the tabs.`)
+        : t('Còn phiếu này.', 'This receipt is still open.'),
+    )
+    setError(null)
+    setSession(remaining)
+  }
+
+  /** Từ chối cả lô: không nhập kho, lưu lại bằng chứng và báo Admin + chủ shop. */
+  async function rejectLot() {
+    if (busy || !isReasonComplete(rejectReason) || !canReject) return
+    setBusy(true)
+    setError(null)
+    try {
+      const receipt = await rejectStockReceipt(warehouseId, {
+        document_photo_urls: evidence.photoUrls,
+        ocr_scan_id: evidence.scan?.scanId,
+        ocr_attempt_id: evidence.scan ? undefined : (evidence.ocrAttemptId ?? undefined),
+        supplier: header.supplier.trim(),
+        supplier_document_no: header.documentNo.trim(),
+        lot_code: header.lotCode.trim() || undefined,
+        reason_code: rejectReason.code,
+        reason_note: reasonNote(rejectReason),
+        lines: lines
+          .filter((line) => line.quantity > 0)
+          .map((line) => ({ assignment_id: line.assignmentId ?? undefined, seller_sku: line.sellerSku, quantity: line.quantity })),
+        client_event_id: active.eventId,
+      })
+      setRejectOpen(false)
+      setRejectReason(EMPTY_REASON)
+      finishDraft(
+        t(
+          `Đã từ chối lô ${receipt.receiptCode}, không nhập kho. Đã báo Admin và chủ cửa hàng.`,
+          `Lot ${receipt.receiptCode} rejected, nothing received. Admin and owner notified.`,
+        ),
+      )
+    } catch (err: unknown) {
+      setRejectOpen(false)
+      setError(formatApiError(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function save() {
     if (problems.length > 0 || busy) return
     setBusy(true)
@@ -629,21 +709,7 @@ export function NewReceiptForm({
       const reserved = movedToReserve(lines, receipt.lines)
       if (reserved > 0) flags.unshift(t(`${reserved} cái dư đã vào khu dự trữ`, `${reserved} overflow items went to reserve`))
       if (receipt.ocrStatus === 'mismatch') flags.unshift(t('lệch phiếu, đã báo chủ shop', 'flagged as mismatch'))
-      const message = `${t('Đã lưu phiếu', 'Saved receipt')} ${receipt.receiptCode} · ${lines.length} ${t('dòng', 'lines')} · ${total} ${t('cái', 'items')}${flags.length ? ` · ${flags.join(' · ')}` : ''}.`
-      const remaining = nextDraftAfterClose(session.drafts, active.id, active.id)
-      if (!remaining) {
-        clearDraft(sessionKey)
-        onSaved(message)
-        return
-      }
-      setSavedNotice(message)
-      setQueueHint(
-        remaining.drafts.length > 1
-          ? t(`Còn ${String(remaining.drafts.length)} phiếu. Bấm tab để đổi.`, `${String(remaining.drafts.length)} receipts left. Use the tabs.`)
-          : t('Còn phiếu này.', 'This receipt is still open.'),
-      )
-      setError(null)
-      setSession(remaining)
+      finishDraft(`${t('Đã lưu phiếu', 'Saved receipt')} ${receipt.receiptCode} · ${lines.length} ${t('dòng', 'lines')} · ${total} ${t('cái', 'items')}${flags.length ? ` · ${flags.join(' · ')}` : ''}.`)
     } catch (err: unknown) {
       setError(formatApiError(err))
     } finally {
@@ -730,6 +796,7 @@ export function NewReceiptForm({
           <ReceiptEvidencePanel
             photosOnly
             vi={vi}
+            warehouseId={warehouseId}
             itemCodes={lines.flatMap(lineCodes)}
             quantity={0}
             onQuantityChange={() => undefined}
@@ -920,7 +987,7 @@ export function NewReceiptForm({
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold text-ink">{displaySku(line)}</p>
                         <p className="text-xs text-ink-muted">
-                          <span className="font-mono">{line.binCode}</span>
+                          <span className="font-mono">{binDisplayCode(line.binCode)}</span>
                           {` · ${line.onHand}/${line.capacity ?? '—'}`}
                           {line.inReserve ? ` · ${t('khu lưu trữ', 'reserve')}` : ''}
                           {slipLabel ? ` · ${slipLabel.text}` : ''}
@@ -967,6 +1034,14 @@ export function NewReceiptForm({
                         ]}
                       />
                     ) : null}
+                    {line.matchedBy === 'name' ? (
+                      <p role="status" className="text-xs text-ink-muted">
+                        {t(
+                          'AI nhận ra mã này theo tên trên phiếu (phiếu không in mã). Kiểm tra lại đúng sản phẩm.',
+                          'Matched by the name on the slip (no code printed). Check it is the right product.',
+                        )}
+                      </p>
+                    ) : null}
                     {overflowNote ? (
                       <p role="status" className="text-xs font-medium text-warning">
                         {overflowNote}
@@ -982,13 +1057,14 @@ export function NewReceiptForm({
                           : t(`Khớp phiếu: ${slipQty} cái${across}`, `Matches the slip: ${slipQty}${across}`)}
                       </p>
                     ) : null}
-                    {showResult && mismatch ? (
-                      <ReasonField
-                        vi={vi}
-                        label={t('Lý do lệch', 'Mismatch reason')}
-                        options={MISMATCH_REASONS}
-                        value={groupReason(lines, line)}
-                        onChange={(reason) => patchLine((group[0] ?? line).key, { reason })}
+                    {line.capacity !== null && !line.inReserve && line.onHand + line.quantity > line.capacity ? (
+                      <Checkbox
+                        checked={line.keepExtra === true}
+                        onChange={(e) => patchLine(line.key, { keepExtra: e.target.checked })}
+                        label={t(
+                          'Giữ phần dư trong ô (tối đa sức chứa +30%, hàng mềm)',
+                          'Keep the extra in the bin (up to capacity +30%, soft goods)',
+                        )}
                       />
                     ) : null}
                   </li>
@@ -1000,23 +1076,54 @@ export function NewReceiptForm({
             <ReceiptListPager vi={vi} paging={workPaging} />
           ) : null}
 
-          {partial.extra + partial.unlinked > 0 ? (
-            <div className="border-t border-line p-3">
-              <ReasonField
-                vi={vi}
-                label={t(
-                  `Khớp một phần: ${[
-                    partial.extra > 0 ? `${partial.extra} dòng trên phiếu chưa gắn` : '',
-                    partial.unlinked > 0 ? `${partial.unlinked} dòng nhập không gắn dòng phiếu` : '',
-                  ]
-                    .filter(Boolean)
-                    .join(', ')}`,
-                  'Partial match with the slip',
-                )}
-                options={PARTIAL_REASONS}
-                value={header.partialReason}
-                onChange={(partialReason) => patch({ partialReason })}
-              />
+          {countIssue.total > 0 ? (
+            <div className="space-y-3 border-t border-line p-3">
+              <Alert tone="danger" title={t('Hàng không khớp phiếu', 'The goods do not match the slip')}>
+                {[
+                  countIssue.mismatched > 0 ? t(`${countIssue.mismatched} mục lệch số`, `${countIssue.mismatched} count mismatch`) : '',
+                  countIssue.unmatched > 0 ? t(`${countIssue.unmatched} dòng chưa khớp phiếu`, `${countIssue.unmatched} unmatched line(s)`) : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+                {'. '}
+                {t('Đếm lại cho đúng số trên phiếu, hoặc chọn một trong hai cách dưới đây.', 'Recount to match the slip, or pick one of the options below.')}
+              </Alert>
+              <ul className="divide-y divide-line rounded-lg border border-line bg-surface-alt">
+                <li className="space-y-2 p-3">
+                  <Switch
+                    checked={header.aiMisread}
+                    onChange={(aiMisread) => patch({ aiMisread })}
+                    disabled={!evidence.scan}
+                    label={<span className="font-medium">{t('AI đọc sai phiếu — nhận theo số tôi đếm', 'The AI misread the slip — receive my count')}</span>}
+                  />
+                  <p className="text-xs text-ink-muted">
+                    {evidence.scan
+                      ? t('Hàng vào kho theo số đếm tay. Phiếu gắn cờ, Admin sẽ xem lại ảnh.', 'Stock goes in by your count. The receipt is flagged for the admin to check the photo.')
+                      : t('Chỉ dùng được khi AI đã đọc phiếu.', 'Only available once the AI has read the slip.')}
+                  </p>
+                  {header.aiMisread ? (
+                    <Input
+                      label={t('Ghi chú (không bắt buộc)', 'Note (optional)')}
+                      value={header.aiMisreadNote}
+                      maxLength={300}
+                      onChange={(e) => patch({ aiMisreadNote: e.target.value })}
+                    />
+                  ) : null}
+                </li>
+                <li className="flex flex-wrap items-center justify-between gap-3 p-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium text-ink">{t('Không nhận lô này', 'Do not receive this lot')}</p>
+                    <p className="text-xs text-ink-muted">
+                      {canReject
+                        ? t('Hàng không nhập kho; phiếu được lưu làm bằng chứng và báo Admin.', 'Nothing is received; the slip is kept as evidence and the admin is told.')
+                        : t('Cần ảnh phiếu đã đọc xong, nhà cung cấp và số phiếu.', 'Needs a slip photo that has been read, the supplier and the document number.')}
+                    </p>
+                  </div>
+                  <Button variant="danger" size="sm" disabled={!canReject || busy} onClick={() => setRejectOpen(true)}>
+                    {t('Từ chối lô', 'Reject the lot')}
+                  </Button>
+                </li>
+              </ul>
             </div>
           ) : null}
 
@@ -1031,12 +1138,9 @@ export function NewReceiptForm({
                       ? `${lines.length} ${t('dòng', 'lines')} · ${total} ${t('cái', 'items')}`
                       : t('Chưa đếm hàng', 'No count yet')}
                 </p>
-                {mismatchCount > 0 ? (
-                  <p className="text-xs font-semibold text-danger">
-                    {t(
-                      `${mismatchCount} mục lệch: phiếu sẽ gắn nhãn "Lệch phiếu" và báo chủ shop.`,
-                      `${mismatchCount} mismatched line(s): the owner will be notified.`,
-                    )}
+                {header.aiMisread && countIssue.total > 0 ? (
+                  <p className="text-xs font-semibold text-warning">
+                    {t('Nhận theo số đếm tay: phiếu gắn cờ "AI đọc sai", Admin sẽ xem ảnh.', 'Received by hand count: flagged "AI misread" for the admin.')}
                   </p>
                 ) : null}
                 {openSlips.length > 0 ? (
@@ -1059,6 +1163,34 @@ export function NewReceiptForm({
           </div>
         </section>
       </div>
+      <Modal
+        open={rejectOpen}
+        onClose={() => setRejectOpen(false)}
+        busy={busy}
+        title={t('Từ chối cả lô này?', 'Reject this whole lot?')}
+        description={t(
+          'Hàng không được nhập kho. Phiếu được lưu làm bằng chứng, Admin và chủ cửa hàng được báo. Số phiếu này bị khoá: nhà cung cấp phải giao lại bằng phiếu mới.',
+          'Nothing is received. The slip is kept as evidence and the admin and owner are notified. This slip number is locked.',
+        )}
+        footer={
+          <>
+            <Button variant="secondary" disabled={busy} onClick={() => setRejectOpen(false)}>
+              {t('Xem lại', 'Go back')}
+            </Button>
+            <Button variant="danger" loading={busy} disabled={!isReasonComplete(rejectReason)} onClick={() => void rejectLot()}>
+              {t('Từ chối lô', 'Reject the lot')}
+            </Button>
+          </>
+        }
+      >
+        <ReasonField
+          vi={vi}
+          label={t('Lý do từ chối', 'Reason')}
+          options={REJECT_LOT_REASONS}
+          value={rejectReason}
+          onChange={setRejectReason}
+        />
+      </Modal>
       {confirmDialog}
     </div>
   )

@@ -46,7 +46,14 @@ export function binsMatchingOccupancy(
 
 export function binCodeLabel(binCode: string, missingLabel: string): string {
   const code = binCode.trim()
-  return code || missingLabel
+  return code ? binDisplayCode(code) : missingLabel
+}
+
+/** Ô hệ thống chứa hàng của Khu lưu trữ — nằm ngoài kệ nên không hiện mã ô. */
+export const STORAGE_BIN_CODE = 'LUU-TRU'
+
+export function binDisplayCode(binCode: string): string {
+  return binCode.trim().toUpperCase() === STORAGE_BIN_CODE ? 'Khu lưu trữ' : binCode
 }
 
 /** Tối đa 2 mã SKU, phần còn lại thành dấu ba chấm. */

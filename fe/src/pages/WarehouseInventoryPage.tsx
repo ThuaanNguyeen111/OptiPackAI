@@ -45,6 +45,7 @@ import {
 import { usePortal } from '../context/use-portal'
 import {
   binCodeLabel,
+  binDisplayCode,
   binsMatchingOccupancy,
   OCCUPANCY_LABEL,
   occupancyTone,
@@ -304,15 +305,28 @@ export function WarehouseInventoryPage() {
   const visibleLocationBins = useMemo(() => {
     if (!locationBins) return null
     const q = search.trim().toLowerCase()
-    return locationBins.filter((bin) => {
-      const zone = zoneById.get(bin.zoneId)?.zoneCode ?? ''
-      if (zoneFilter && zone !== zoneFilter) return false
-      if (!q) return true
-      const stock = assignmentByBin.get(bin.id)
-      return [bin.binCode, zone, stock?.search ?? '', ...(stock?.skus ?? [])].some((value) =>
-        value.toLowerCase().includes(q),
-      )
-    })
+    const zoneOf = (bin: BinLocationRecord) => zoneById.get(bin.zoneId)?.zoneCode ?? ''
+    return locationBins
+      .filter((bin) => {
+        const zone = zoneOf(bin)
+        if (zoneFilter && zone !== zoneFilter) return false
+        if (!q) return true
+        const stock = assignmentByBin.get(bin.id)
+        return [bin.binCode, zone, stock?.search ?? '', ...(stock?.skus ?? [])].some((value) =>
+          value.toLowerCase().includes(q),
+        )
+      })
+      // Luôn theo khu trước (KA, KB, …), trong khu theo thứ tự đi trong kho, rồi theo mã ô —
+      // không phụ thuộc thứ tự API trả (bộ lọc Trống / Đang chứa / Đầy trả theo thứ tự khác).
+      .sort((a, b) => {
+        const byZone = zoneOf(a).localeCompare(zoneOf(b), 'en', { numeric: true })
+        if (byZone !== 0) return byZone
+        if (a.pickSequence !== null && b.pickSequence !== null && a.pickSequence !== b.pickSequence) {
+          return a.pickSequence - b.pickSequence
+        }
+        if ((a.pickSequence === null) !== (b.pickSequence === null)) return a.pickSequence === null ? 1 : -1
+        return (a.binCode ?? '').localeCompare(b.binCode ?? '', 'en', { numeric: true })
+      })
   }, [locationBins, search, zoneFilter, zoneById, assignmentByBin])
 
   const locationPaging = usePagedTable(visibleLocationBins ?? EMPTY_BINS)
@@ -1105,7 +1119,7 @@ function LotCatalog({
                     </TableCell>
                     {binCodeOf ? (
                       <TableCell className="font-mono text-xs">
-                        {displayRef(binCodeOf(lot.binLocationId), '—')}
+                        {displayRef(binDisplayCode(binCodeOf(lot.binLocationId)), '—')}
                       </TableCell>
                     ) : null}
                     <TableCell className="text-right text-xs tabular-nums">
@@ -1499,7 +1513,7 @@ function ReceiptCatalog({
                     <span className="font-medium text-ink">{line.sellerSku}</span>
                     {binCodeOf ? (
                       <span className="block font-mono text-xs text-ink-muted">
-                        {displayRef(binCodeOf(line.binLocationId), '—')}
+                        {displayRef(binDisplayCode(binCodeOf(line.binLocationId)), '—')}
                       </span>
                     ) : null}
                   </span>
