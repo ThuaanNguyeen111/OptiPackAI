@@ -42,7 +42,7 @@ import {
   listOrderGroups,
 } from '../../api/order-groups.api'
 import { fetchMyProfile } from '../../api/users.api'
-import { getShippingLabelCodes, openShippingDocument, type ShippingLabelCodes } from '../../api/shipping.api'
+import { openShippingDocument } from '../../api/shipping.api'
 import { platformName } from '../../lib/platforms'
 import {
   formatExpressWaitRemaining,
@@ -927,27 +927,6 @@ export function PackagingWorkbench() {
   const packOrders = (groupOrders?.id === selectedId ? groupOrders.orders : []).filter(
     (o) => o.status !== 'canceled',
   )
-  const labelGroupId = canAssign && tab === 'packed' && group?.id === selectedId && group.fulfillmentStatus === 'shipped'
-    ? group.id
-    : null
-  const [labelCodes, setLabelCodes] = useState<{
-    groupId: string
-    codes: ShippingLabelCodes | null
-    failed?: boolean
-  } | null>(null)
-  useEffect(() => {
-    if (!labelGroupId) return
-    let cancelled = false
-    void getShippingLabelCodes(labelGroupId)
-      .then((codes) => {
-        if (!cancelled) setLabelCodes({ groupId: labelGroupId, codes })
-      })
-      .catch(() => {
-        if (!cancelled) setLabelCodes({ groupId: labelGroupId, codes: null, failed: true })
-      })
-    return () => { cancelled = true }
-  }, [labelGroupId, group?.version])
-  const labels = labelCodes?.groupId === labelGroupId ? labelCodes : null
   const platformOf = (orderId: string): string =>
     group?.orders?.find((order) => order.id === orderId)?.platform ?? group?.platform ?? ''
 
@@ -2118,11 +2097,6 @@ export function PackagingWorkbench() {
                                 <Store className="size-3 text-ink-muted" aria-hidden />
                                 {platformName(order.platform)}
                               </span>
-                              {order.platformOrderId ? (
-                                <span className="truncate font-mono text-ink-subtle" title={order.platformOrderId}>
-                                  {order.platformOrderId}
-                                </span>
-                              ) : null}
                             </p>
                           </div>
                         </div>
@@ -2252,15 +2226,6 @@ export function PackagingWorkbench() {
                             const caption = layout.multi || (parcel.orderIds?.length ?? 0) > 1 ? parcelOrderCaption(parcel, vi) : null
                             // 1 kiện chứa cả nhóm: danh sách món đã ở "Hàng cần đóng" ngay trên — không lặp lại.
                             const itemsAbove = plan.parcels.length === 1 && packOrders.length > 0 && tab !== 'packed'
-                            const tracking = canAssign
-                              ? labels?.codes?.parcels.find((row) => row.parcelNo === parcel.parcelNo)?.trackingCode ??
-                                labels?.codes?.trackingCode ??
-                                (labels?.failed
-                                  ? (vi ? 'Chưa tải được mã' : 'Could not load code')
-                                  : labelGroupId && !labels
-                                    ? (vi ? 'Đang tải mã' : 'Loading code')
-                                    : (vi ? 'Chờ tạo vận đơn' : 'Waiting for shipment'))
-                              : null
                             return (
                               <ParcelPlanCard
                                 key={parcel.parcelNo}
@@ -2269,7 +2234,6 @@ export function PackagingWorkbench() {
                                 caption={caption}
                                 accentClass={parcelBorderClass(parcel.recipientName, layout.multi)}
                                 vi={vi}
-                                tracking={sessionListsItems ? null : tracking}
                                 trackingAction={
                                   !sessionListsItems && group?.fulfillmentStatus === 'packed' ? (
                                     <GroupLabelReprint groupId={group.id} parcelNo={parcel.parcelNo} vi={vi} />

@@ -15,7 +15,6 @@ export function ParcelPlanCard({
   parcel,
   total,
   caption,
-  tracking,
   trackingAction,
   items,
   accentClass = '',
@@ -24,7 +23,6 @@ export function ParcelPlanCard({
   parcel: PackingPlanParcel
   total: number
   caption?: string | null
-  tracking?: string | null
   trackingAction?: ReactNode
   items?: ReactNode
   accentClass?: string
@@ -82,16 +80,15 @@ export function ParcelPlanCard({
         </p>
       ) : null}
 
-      {tracking != null || parcel.shippingCostVnd != null ? (
+      {parcel.shippingCostVnd != null || trackingAction ? (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-line px-3.5 py-2 text-xs">
           <Truck className="size-3.5 shrink-0 text-ink-subtle" aria-hidden />
-          {tracking != null ? (
+          {parcel.shippingCostVnd != null ? (
             <>
-              <span className="text-ink-subtle">{vi ? 'Mã vận đơn' : 'Tracking'}</span>
-              <span className="font-medium text-ink">{tracking}</span>
+              <span className="text-ink-subtle">{vi ? 'Phí vận chuyển' : 'Shipping'}</span>
+              <span className="ml-auto font-medium text-ink tabular-nums">{formatCurrency(parcel.shippingCostVnd)}</span>
             </>
           ) : null}
-          {parcel.shippingCostVnd != null ? <span className="ml-auto font-medium text-ink tabular-nums">{formatCurrency(parcel.shippingCostVnd)}</span> : null}
           {trackingAction}
         </div>
       ) : null}
