@@ -2132,7 +2132,7 @@ export function PackagingWorkbench() {
                           </span>
                         ) : null}
                       </h3>
-                      {plan?.proof ? <ProofChip proof={plan.proof} vi={vi} onOpen={desktop ? () => setAsideTab('compare') : undefined} /> : null}
+                      {plan?.proof && (plan.solver?.options.prefer ?? 'fewest_parcels') === 'fewest_parcels' ? <ProofChip proof={plan.proof} vi={vi} onOpen={desktop ? () => setAsideTab('compare') : undefined} /> : null}
                       {canApprove ? (
                         <div className="flex items-center gap-2">
                         {/* Thiếu số đo/danh mục cũ đã có nút riêng trong cảnh báo bên dưới. */}
@@ -2262,51 +2262,57 @@ export function PackagingWorkbench() {
                             ) : null
                             const rows = bucket.parcels.map((parcel) => {
                             const size = outerCm(parcel.box)
-                            const caption = parcelOrderCaption(parcel, vi)
+                            // Một người nhận thì tên đã nằm ở "Hàng cần đóng"; chỉ ghi khi nhiều người nhận / kiện chung.
+                            const caption = layout.multi || (parcel.orderIds?.length ?? 0) > 1 ? parcelOrderCaption(parcel, vi) : null
+                            // 1 kiện chứa cả nhóm: danh sách món đã ở "Hàng cần đóng" ngay trên — không lặp lại.
+                            const itemsAbove = plan.parcels.length === 1 && packOrders.length > 0 && tab !== 'packed'
+                            const tracking = canAssign
+                              ? labels?.codes?.parcels.find((row) => row.parcelNo === parcel.parcelNo)?.trackingCode ??
+                                labels?.codes?.trackingCode ??
+                                (labels?.failed
+                                  ? (vi ? 'Chưa tải được mã' : 'Could not load code')
+                                  : labelGroupId && !labels
+                                    ? (vi ? 'Đang tải mã' : 'Loading code')
+                                    : (vi ? 'Chờ tạo vận đơn' : 'Waiting for shipment'))
+                              : null
                             return (
                               <li
                                 key={parcel.parcelNo}
-                                className={`rounded-lg border border-line px-3 py-2 ${parcelBorderClass(parcel.recipientName, layout.multi)}`}
+                                className={`rounded-lg border border-line px-3 py-2.5 ${parcelBorderClass(parcel.recipientName, layout.multi)}`}
                               >
-                                <p className="font-medium text-ink">
-                                  #{String(parcel.parcelNo)} {parcel.box.name}{' '}
-                                  <span className="font-mono text-xs text-ink-muted">
-                                    {parcel.box.code}
+                                <div className="flex items-baseline gap-2">
+                                  <span className="shrink-0 text-xs text-ink-subtle">
+                                    {vi ? 'Kiện' : 'Parcel'} {String(parcel.parcelNo)}
                                   </span>
-                                  <MailerBadge parcel={parcel} vi={vi} />
-                                </p>
-                                {caption ? (
-                                  <p className="text-xs text-ink-muted">{caption}</p>
-                                ) : null}
+                                  <span className="min-w-0 flex-1 truncate font-mono text-sm font-semibold text-ink">
+                                    {parcel.box.code}
+                                    <MailerBadge parcel={parcel} vi={vi} />
+                                  </span>
+                                  <span className="shrink-0 text-sm font-semibold tabular-nums text-ink">
+                                    {formatGAsKg(parcel.estimatedWeightG)}
+                                  </span>
+                                </div>
+                                <p className="mt-0.5 text-xs text-ink-muted">{parcel.box.name}</p>
                                 <p className="text-xs tabular-nums text-ink-muted">
-                                  {formatDimsCm(size.lengthCm, size.widthCm, size.heightCm)}
+                                  {vi ? 'Ngoài' : 'Outer'} {formatDimsCm(size.lengthCm, size.widthCm, size.heightCm)}
                                   {boxCutNote(parcel.box, vi)}
-                                  {' · '}
-                                  {formatGAsKg(parcel.estimatedWeightG)}
-                                  {parcel.shippingCostVnd != null
-                                    ? ` · ${formatCurrency(parcel.shippingCostVnd)}`
-                                    : ''}
+                                  {parcel.shippingCostVnd != null ? ` · ${formatCurrency(parcel.shippingCostVnd)}` : ''}
                                 </p>
-                                {!sessionListsItems ? (
-                                  <div className="mt-2 space-y-1">
-                                    {canAssign ? (
-                                      <p className="flex flex-wrap items-center gap-x-2 text-xs text-ink-muted">
-                                        <span>
-                                        {vi ? 'Mã vận đơn' : 'Tracking code'} ·{' '}
-                                        {labels?.codes?.parcels.find((row) => row.parcelNo === parcel.parcelNo)?.trackingCode ??
-                                          labels?.codes?.trackingCode ??
-                                          (labels?.failed
-                                            ? (vi ? 'Chưa tải được mã' : 'Could not load code')
-                                            : labelGroupId && !labels
-                                              ? (vi ? 'Đang tải mã' : 'Loading code')
-                                              : (vi ? 'Chờ tạo vận đơn' : 'Waiting for shipment'))}
-                                        </span>
+                                {caption ? <p className="text-xs text-ink-muted">{caption}</p> : null}
+                                {!sessionListsItems && (tracking != null || !itemsAbove) ? (
+                                  <div className="mt-2 space-y-2 border-t border-line pt-2">
+                                    {tracking != null ? (
+                                      <p className="flex flex-wrap items-center gap-x-2 text-xs">
+                                        <span className="text-ink-subtle">{vi ? 'Mã vận đơn' : 'Tracking code'}</span>
+                                        <span className="font-medium text-ink">{tracking}</span>
                                         {group?.fulfillmentStatus === 'packed' ? (
                                           <GroupLabelReprint groupId={group.id} parcelNo={parcel.parcelNo} vi={vi} />
                                         ) : null}
                                       </p>
                                     ) : null}
-                                    <ParcelItemChecklist blocks={groupParcelItems(parcel, plan.orders, platformOf)} vi={vi} showScanProgress={false} />
+                                    {!itemsAbove ? (
+                                      <ParcelItemChecklist blocks={groupParcelItems(parcel, plan.orders, platformOf)} vi={vi} showScanProgress={false} />
+                                    ) : null}
                                   </div>
                                 ) : null}
                                 <MaterialTags materials={parcel.materials} />

@@ -111,10 +111,11 @@ export function BoxChoiceSteps({
 }
 
 function Verdict({ proof, prefer, pending }: { proof: PackingPlan['proof']; prefer: SolvePreference; pending: boolean }) {
-  if (!proof) return null
+  // Chế độ khác Ít kiện nhất không chạy phần chứng minh → không có gì để kết luận, không hiện.
+  if (!proof || prefer !== 'fewest_parcels') return null
   const proven = proof !== 'heuristic'
   const v = PROOF_VERDICT[proof]
-  const detail = prefer !== 'fewest_parcels' ? `Chế độ «${PREFER_LABEL[prefer]}» không chạy phần chứng minh.` : pending ? 'Đang kiểm thêm bằng CP-SAT…' : v.detail
+  const detail = pending ? 'Đang kiểm thêm bằng CP-SAT…' : v.detail
   const Icon = proven ? ShieldCheck : ShieldAlert
   return (
     <p className={`flex items-start gap-2 rounded-lg px-3 py-2 text-sm ${proven ? 'bg-success-soft text-ink' : 'bg-warning-soft text-ink'}`}>
