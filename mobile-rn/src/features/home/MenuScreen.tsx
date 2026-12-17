@@ -34,6 +34,14 @@ import { menuFor, type MenuItem } from '@/features/home/tabs';
 import { useUnread } from '@/features/notifications/unread-store';
 import { openWeb } from '@/features/web/web-store';
 import { useTheme } from '@/theme/theme';
+import { setThemePreference, themePreference, type ThemePreference } from '@/theme/theme-preference';
+import { Segmented } from '@/components/ui/Segmented';
+
+const THEME_OPTIONS: { value: ThemePreference; label: string }[] = [
+  { value: 'system', label: 'Theo máy' },
+  { value: 'light', label: 'Sáng' },
+  { value: 'dark', label: 'Tối' },
+];
 
 /** Icon theo trang — cùng icon với menu bên của web (fe/src/lib/nav-config.ts). */
 const ICONS: Record<string, LucideIcon> = {
@@ -79,6 +87,7 @@ export function MenuScreen(): React.JSX.Element | null {
   const user = useAuth((s) => s.user);
   const features = useAuth((s) => s.features);
   const unread = useUnread((s) => s.count);
+  const preference = themePreference((s) => s.preference);
   if (!user) return null;
   const groups = menuFor(user.role, features ?? defaultFeaturesFor(user.role));
 
@@ -93,7 +102,7 @@ export function MenuScreen(): React.JSX.Element | null {
         accessibilityRole="button"
         accessibilityLabel={`Tài khoản ${user.name}`}
         onPress={() => router.push('/profile')}
-        className="flex-row items-center gap-3 rounded-lg border border-line bg-surface p-3 active:bg-surface-alt"
+        className="flex-row items-center gap-3 rounded-lg border-[1.5px] border-frame bg-surface p-3 active:bg-surface-alt"
       >
         <View className="size-12 items-center justify-center rounded-full bg-primary-soft">
           <Text className="font-semibold text-lg text-primary">{initials(user.name)}</Text>
@@ -112,7 +121,7 @@ export function MenuScreen(): React.JSX.Element | null {
         accessibilityRole="button"
         accessibilityLabel={unread > 0 ? `Thông báo, ${String(unread)} chưa đọc` : 'Thông báo'}
         onPress={() => router.push('/notifications')}
-        className="min-h-14 flex-row items-center gap-3 rounded-lg border border-line bg-surface px-3 active:bg-surface-alt"
+        className="min-h-14 flex-row items-center gap-3 rounded-lg border-[1.5px] border-frame bg-surface px-3 active:bg-surface-alt"
       >
         <Bell size={20} color={unread > 0 ? hex['ui-primary'] : hex['ui-ink-muted']} />
         <Text className={unread > 0 ? 'flex-1 font-semibold' : 'flex-1'}>Thông báo</Text>
@@ -131,7 +140,7 @@ export function MenuScreen(): React.JSX.Element | null {
           {group.title ? (
             <Text className="px-1 text-xs font-semibold uppercase tracking-wide text-ink-subtle">{group.title}</Text>
           ) : null}
-          <View className="overflow-hidden rounded-lg border border-line bg-surface">
+          <View className="overflow-hidden rounded-lg border-[1.5px] border-frame bg-surface">
             {group.items.map((item, i) => {
               const Icon = ICONS[target(item)] ?? FileText;
               return (
@@ -150,6 +159,12 @@ export function MenuScreen(): React.JSX.Element | null {
           </View>
         </View>
       ))}
+
+      {/* AOFP-548 — đổi sáng/tối ngay trong app; tab web đổi theo. */}
+      <View className="gap-1.5">
+        <Text className="px-1 text-xs font-semibold uppercase tracking-wide text-ink-subtle">Giao diện</Text>
+        <Segmented value={preference} options={THEME_OPTIONS} onChange={setThemePreference} />
+      </View>
     </ScrollView>
   );
 }

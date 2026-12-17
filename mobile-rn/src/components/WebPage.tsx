@@ -13,6 +13,7 @@ import { openDocument } from '@/features/web/web-documents';
 import { navigateScript, useWeb, webStore } from '@/features/web/web-store';
 import { env } from '@/lib/env';
 import { useTheme } from '@/theme/theme';
+import { webThemeScript } from '@/theme/theme-preference';
 
 /**
  * WebView DUY NHẤT của app (tab `web`), đăng nhập sẵn bằng phiên của app. Web nạp một lần; mở trang khác
@@ -20,7 +21,7 @@ import { useTheme } from '@/theme/theme';
  * luôn khớp web; app lo phần WebView không làm được: cấp token mới, mở PDF, đăng xuất, link ngoài, nút Back.
  */
 export function WebPage(): React.JSX.Element {
-  const { hex } = useTheme();
+  const { hex, mode } = useTheme();
   const insets = useSafeAreaInsets();
   const [, requestCamera] = useCameraPermissions();
   const role = useAuth((s) => s.user?.role ?? null);
@@ -53,6 +54,11 @@ export function WebPage(): React.JSX.Element {
       active = false;
     };
   }, [role, attempt]);
+
+  // AOFP-548 — đổi sáng/tối trong Menu: trang web đang mở đổi theo ngay, không tải lại.
+  useEffect(() => {
+    ref.current?.injectJavaScript(webThemeScript(mode));
+  }, [mode]);
 
   // Mở trang khác khi web đã chạy: đổi trang ngay trong web.
   useEffect(() => {
@@ -145,6 +151,8 @@ export function WebPage(): React.JSX.Element {
         key={attempt}
         ref={ref}
         source={{ uri: url }}
+        // Web đọc giao diện từ localStorage lúc nạp: ghi trước để trang mở ra đúng màu của app.
+        injectedJavaScriptBeforeContentLoaded={webThemeScript(mode)}
         style={{ flex: 1, backgroundColor: hex['ui-surface-sunken'] }}
         // Phiên web nằm trong localStorage của WebView.
         domStorageEnabled

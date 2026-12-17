@@ -47,7 +47,7 @@ function TabButton({
   onPress: () => void;
 }): React.JSX.Element {
   const { hex } = useTheme();
-  const color = active ? hex['ui-primary'] : hex['ui-ink-subtle'];
+  const color = active ? hex['ui-sidebar-selected-ink'] : hex['ui-sidebar-item'];
   return (
     <Pressable
       accessibilityRole="tab"
@@ -56,7 +56,8 @@ function TabButton({
       onPress={onPress}
       className="flex-1 items-center justify-center gap-1 py-2 active:opacity-70"
     >
-      <View className={cn('h-8 w-14 items-center justify-center rounded-full', active && 'bg-primary-soft')}>
+      {/* key: Android giữ nền vuông khi lớp nền được thêm vào View có sẵn. */}
+      <View key={String(active)} className={cn('h-8 w-14 items-center justify-center rounded-full', active && 'bg-sidebar-selected')}>
         <Icon size={22} color={color} />
         {badge > 0 ? (
           <View className="absolute -top-0.5 right-2 min-w-[18px] items-center rounded-full bg-danger px-1">
@@ -64,7 +65,7 @@ function TabButton({
           </View>
         ) : null}
       </View>
-      <Text numberOfLines={1} className={cn('text-xs', active ? 'font-semibold text-primary' : 'font-medium text-ink-subtle')}>
+      <Text numberOfLines={1} className={cn('text-xs', active ? 'font-semibold text-sidebar-ink' : 'font-medium text-sidebar-item')}>
         {label}
       </Text>
     </Pressable>
@@ -73,9 +74,11 @@ function TabButton({
 
 /**
  * Thanh dưới: ≤2 tab việc + Menu. Tab web chung một WebView, đổi tab không tải lại trang.
+ * Nền xanh đậm + mép bìa carton như menu bên của web (fe/src/components/layout/Sidebar.tsx).
  * Thông báo nằm ở dòng đầu Menu; số chưa đọc hiện trên tab Menu để vẫn thấy từ mọi màn.
  */
 function TabBar({ state, insets, work }: BottomTabBarProps & { work: WorkTab[] }): React.JSX.Element {
+  const { hex } = useTheme();
   const unread = useUnread((s) => s.count);
   const webPath = useWeb((s) => s.path);
   const current = state.routes[state.index]?.name;
@@ -84,7 +87,7 @@ function TabBar({ state, insets, work }: BottomTabBarProps & { work: WorkTab[] }
   const menuActive = current === 'menu' || (current === 'web' && webKey === null);
 
   return (
-    <View className="flex-row border-t border-line bg-surface" style={{ paddingBottom: Math.max(insets.bottom, 6) }}>
+    <View className="flex-row bg-sidebar" style={{ paddingBottom: Math.max(insets.bottom, 6), borderTopWidth: 4, borderTopColor: hex.carton }}>
       {work.map((tab) => (
         <TabButton
           key={tab.key}
@@ -132,9 +135,9 @@ export default function TabsLayout(): React.JSX.Element | null {
       backBehavior="history"
       tabBar={(props) => <TabBar {...props} work={work} />}
       screenOptions={{
-        headerStyle: { backgroundColor: hex['ui-topbar'] },
+        headerStyle: { backgroundColor: hex['ui-topbar'], borderBottomWidth: 1, borderBottomColor: hex['ui-frame'] },
         headerTintColor: hex['ui-ink'],
-        headerTitleStyle: { fontFamily: 'Inter_600SemiBold', fontSize: 17 },
+        headerTitleStyle: { fontFamily: 'BeVietnamPro_700Bold', fontSize: 20 },
         headerTitleAlign: 'left',
         headerShadowVisible: false,
         sceneStyle: { backgroundColor: hex['ui-surface-sunken'] },

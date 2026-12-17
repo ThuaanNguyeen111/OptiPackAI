@@ -62,7 +62,7 @@ export function StockBinScreen({ warehouseId, binCode }: { warehouseId: string; 
       onRefresh={() => void load()}
       ListHeaderComponent={(
         <Card padded className="gap-2">
-          <CardTitle>{bin.code || binCode}</CardTitle>
+          <CardTitle className="font-mono">{bin.code || binCode}</CardTitle>
           {zone ? <Text className="text-ink-muted">{zone}</Text> : null}
           <Text>Tổng tồn {quantity}{bin.capacity === null ? '' : ` / ${bin.capacity}`} · {items.length} dòng SKU</Text>
           {!bin.active ? <Alert tone="warning">Ô đã ngừng hoạt động.</Alert> : null}
