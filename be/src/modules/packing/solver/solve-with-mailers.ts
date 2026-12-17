@@ -1,3 +1,4 @@
+import { formatGAsKg } from '../../../common/utils/measure-format.util';
 import { foldUnit } from '../../packaging/engine/units';
 import {
   DEFAULT_MAILER_FIT,
@@ -19,7 +20,7 @@ import {
   summarizePlacements,
   type ChargeRule,
 } from './objective';
-import { proveFullest, proveOptimality, type ProofResult } from './proof';
+import { proveCheapest, proveFullest, proveOptimality, type ProofResult } from './proof';
 import { solveOrder, variantsOf } from './solve-order';
 import type { FeeEstimate, FillHint, SolveOptions, SolvePreference, SolveResult, SolvedParcel } from './types';
 
@@ -327,7 +328,26 @@ export function solveWithMailers(
     options.prefer === 'fullest'
       ? fullestOrCheaperSplit(units, boxes, options, mailerOptions)
       : solveWithMailersCore(units, boxes, options, mailerOptions);
-  return withFreshFillNotes(result, mailerOptions.mailers.length > 0, options);
+  return withFreshFillNotes(cheapestSplitCaveat(result, units, options, mailerOptions), mailerOptions.mailers.length > 0, options);
+}
+
+/**
+ * AOFP-597 — chế độ Rẻ nhất: nhiều kiện vẫn có thể thắng, mà cách chia hàng mềm ra nhiều túi / túi + thùng
+ * (first-fit, §6) không được duyệt hết. Chỉ chắc chắn khi cước < 2 bậc: mọi cách ≥ 2 kiện tốn ít nhất 2 bậc.
+ */
+function cheapestSplitCaveat(result: SolveResult, units: PackingUnit[], options: SolveOptions, mailerOptions: MailerSolveOptions): SolveResult {
+  const step = (options.charge ?? DEFAULT_CHARGE_RULE).billingStepG;
+  if (options.prefer !== 'cheapest' || mailerOptions.mailers.length === 0 || !units.some((u) => u.mailer_ok === true)) return result;
+  if (result.objective.billable_g < 2 * step) return result;
+  return {
+    ...result,
+    proof: 'heuristic',
+    open_candidates: [],
+    explanation: [
+      ...result.explanation,
+      `Cước ${formatGAsKg(result.objective.billable_g)} từ 2 bậc trở lên: chia hàng mềm ra nhiều túi/kiện có thể rẻ hơn mà chưa duyệt hết cách chia — chưa chứng minh tối ưu.`,
+    ],
+  };
 }
 
 /**
@@ -423,7 +443,7 @@ function solveWithMailersCore(
           describeDifference(mailerObjective, boxResult.objective, prefer) ??
           'ngang mọi bậc — hàng mềm ưu tiên túi (PACKAGING_STANDARD §4)'
         }.`;
-    if (prefer !== 'fewest_parcels' && prefer !== 'fullest') {
+    if (prefer === 'lowest_total_vnd') {
       return resultOf(boxResult, softParcels, [versus, 'Chế độ đang chọn không chạy phần chứng minh tối ưu.']);
     }
     if (softParcels.length > 1) {
@@ -434,7 +454,7 @@ function solveWithMailersCore(
     }
     // 1 túi: các túi khác đã duyệt hết (packIntoMailers); còn phải loại mọi thùng có thể thắng túi.
     const excluded = new Set(options.excludeBoxCodes ?? []);
-    const proof = (prefer === 'fullest' ? proveFullest : proveOptimality)(
+    const proof = (prefer === 'fullest' ? proveFullest : prefer === 'cheapest' ? proveCheapest : proveOptimality)(
       units,
       units.map(variantsOf),
       boxes.filter((b) => !excluded.has(b.code)),

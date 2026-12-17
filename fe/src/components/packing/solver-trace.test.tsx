@@ -42,8 +42,8 @@ describe('solver-trace — AOFP-597 ① thử gì, ③ có gì tốt hơn không
     expect(cp.rule).toBe(CP_SAT_RULE)
   })
 
-  it('chế độ Rẻ nhất: ③ chỉ nói không chạy chứng minh', () => {
-    const proof = proofSteps(order({ search: search({}), proof: 'heuristic' }), 'cheapest', false, 1)
+  it('Tổng tiền thấp nhất: ③ chỉ nói không chạy chứng minh', () => {
+    const proof = proofSteps(order({ search: search({}), proof: 'heuristic' }), 'lowest_total_vnd', false, 1)
     expect(proof.map((s) => s.key)).toEqual(['off'])
     expect(proof[0]!.lines[0]).toContain('không chạy phần chứng minh')
   })
@@ -57,5 +57,12 @@ describe('solver-trace — AOFP-597 ① thử gì, ③ có gì tốt hơn không
     const old = order({ search: search({}), proof: 'heuristic', explanation: ['Chế độ ưu tiên đầy thùng nhất: không chạy phần chứng minh tối ưu.'] })
     expect(proofRan(old, 'fullest')).toBe(false)
     expect(proofSteps(old, 'fullest', false, 1).map((s) => s.key)).toEqual(['off'])
+  })
+
+  it('Rẻ nhất (AOFP-597): có chứng minh, câu phép đo theo đúng bậc cước → giá → số kiện', () => {
+    const steps = proofSteps(order({ search: search({}), proof: 'optimal_global' }), 'cheapest', false, 1)
+    expect(steps[1]!.lines[0]).toContain('cùng cả hai mà ít kiện hơn')
+    const old = order({ search: search({}), proof: 'heuristic', explanation: ['Chế độ ưu tiên rẻ nhất: không chạy phần chứng minh tối ưu.'] })
+    expect(proofRan(old, 'cheapest')).toBe(false)
   })
 })

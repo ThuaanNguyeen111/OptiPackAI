@@ -8,7 +8,7 @@ import type {
 } from '../../packaging/engine/types';
 import { compareObjective, objectiveOf, summarizePlacements, type ChargeRule } from './objective';
 import { validatePlan, variantsOf } from './solve-order';
-import { comboBound, fullestBound } from './proof';
+import { cheapestCanBeat, comboBound, fullestBound } from './proof';
 import type { CpSatCheck, FeeEstimate, SolvePreference, SolveResult, SolvedParcel } from './types';
 
 /**
@@ -273,7 +273,9 @@ export async function upgradeWithCpSat(
         const beats =
           options.prefer === 'fullest'
             ? ((b) => (c: BoxSpec[]) => b.canBeat(c, { ...target, fill: candidate.fill }))(fullestBound(units, variants, options.charge))
-            : ((b) => (c: BoxSpec[]) => b.canBeat(c, target))(comboBound(units, variants, options.charge));
+            : options.prefer === 'cheapest'
+              ? ((b) => (c: BoxSpec[]) => cheapestCanBeat(b, c, target))(comboBound(units, variants, options.charge))
+              : ((b) => (c: BoxSpec[]) => b.canBeat(c, target))(comboBound(units, variants, options.charge));
         const stillOpen = candidates.slice(r.combo_index + 1).some(beats);
         return {
           ...result,

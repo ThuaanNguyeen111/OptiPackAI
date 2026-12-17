@@ -1,7 +1,7 @@
 import { expandToUnits } from '../../packaging/engine/units';
 import { customBox } from '../../packaging/engine/scenarios/order-scenarios';
 import { uncutBox } from './objective';
-import { cheapReject, comboBound, fullestBound, proveFullest } from './proof';
+import { cheapReject, cheapestCanBeat, comboBound, fullestBound, proveCheapest, proveFullest } from './proof';
 import { solveOrder, variantsOf } from './solve-order';
 
 // 2 khối 10 cm, 200 g. Thùng lòng 40×30×30 cm, ngoài 41×31×31 cm: nguyên cao = 8000 g cước.
@@ -97,9 +97,10 @@ describe('proveFullest — AOFP-597 chứng minh chế độ Đầy thùng nhấ
     expect(r.explanation.join(' ')).toContain('A: không thể — chỉ đầy hơn nếu cắt còn ≤ 1 cm');
   });
 
-  it('solveOrder chế độ Đầy thùng nhất gắn nhãn chứng minh; chế độ Rẻ nhất vẫn chưa chứng minh', () => {
+  it('solveOrder: Đầy thùng nhất và Rẻ nhất gắn nhãn chứng minh; Tổng tiền thấp nhất vẫn chưa', () => {
     expect(solveOrder(units, [box, small], { prefer: 'fullest' })).toMatchObject({ proof: 'optimal_global' });
-    expect(solveOrder(units, [box, small], { prefer: 'cheapest' }).proof).toBe('heuristic');
+    expect(solveOrder(units, [box, small], { prefer: 'cheapest' })).toMatchObject({ proof: 'optimal_global' });
+    expect(solveOrder(units, [box, small], { prefer: 'lowest_total_vnd' }).proof).toBe('heuristic');
   });
 
   it('fullestBound: cùng số kiện, độ đầy tối đa thấp hơn hiện tại thì không thể tốt hơn', () => {
@@ -109,5 +110,31 @@ describe('proveFullest — AOFP-597 chứng minh chế độ Đầy thùng nhấ
     // Ít kiện hơn luôn có thể; nhiều kiện hơn không bao giờ.
     expect(b.canBeat([box], { parcels: 2, billable_g: 1, box_price_vnd: 0, fill: 1 })).toBe(true);
     expect(b.canBeat([box, box], { parcels: 1, billable_g: 99999, box_price_vnd: 0, fill: 0 })).toBe(false);
+  });
+});
+
+describe('proveCheapest — AOFP-597 chứng minh chế độ Rẻ nhất', () => {
+  const small = { ...customBox('S', [200, 100, 100]), price_vnd: 0 };
+  const variants = units.map(variantsOf);
+
+  it('đang ở thùng to (cước cao): thùng nhỏ cước thấp hơn còn mở → CP-SAT kiểm', () => {
+    const chosen = solveOrder(units, [box], { prefer: 'cheapest' }).parcels;
+    const r = proveCheapest(units, variants, [box, small], undefined, chosen, 1);
+    expect(r.label).toBe('heuristic');
+    expect(r.openCandidates.map((c) => c.map((b) => b.code))).toContainEqual(['S']);
+    // Cước thùng to 8 kg → xét tới tối đa số món (2) kiện, kể cả tổ hợp NHIỀU kiện hơn.
+    expect(r.explanation[0]).toContain('tới 2 kiện');
+  });
+
+  it('đang ở thùng nhỏ: không tổ hợp nào cước thấp hơn hoặc cùng cước mà rẻ hơn → tối ưu toàn cục', () => {
+    const chosen = solveOrder(units, [small], { prefer: 'cheapest' }).parcels;
+    expect(proveCheapest(units, variants, [box, small], undefined, chosen, 1)).toMatchObject({ label: 'optimal_global', openCandidates: [] });
+  });
+
+  it('cheapestCanBeat: ít kiện hơn thì hòa cước + giá vẫn thắng; nhiều kiện hơn thì phải rẻ hơn hẳn', () => {
+    const t = { parcels: 2, billable_g: 99_999, box_price_vnd: 0 };
+    expect(cheapestCanBeat(bound, [box], t)).toBe(true);
+    expect(cheapestCanBeat(bound, [box], { ...t, billable_g: bound.billableLb([box]) })).toBe(true);
+    expect(cheapestCanBeat(bound, [box, box, box], { ...t, billable_g: bound.billableLb([box, box, box]) })).toBe(false);
   });
 });
