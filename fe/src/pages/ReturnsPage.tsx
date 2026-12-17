@@ -38,6 +38,7 @@ import { QueuePaginationBar } from '../components/ui/QueuePaginationBar'
 import {
   RETURN_STATUS_LABELS,
   RETURN_TYPE_LABELS,
+  slipMatchesQuery,
   type ReturnRequest,
 } from '../types/returns'
 import { formatDateTime } from '../utils/format'
@@ -108,19 +109,6 @@ function openPrintDocument(title: string, body: string): boolean {
   win.print()
   window.setTimeout(() => frame.remove(), 1000)
   return true
-}
-
-function slipMatchesQuery(row: ReturnRequest, query: string): boolean {
-  const q = query.trim().toLowerCase()
-  if (!q) return true
-  const parts = [
-    row.rmaCode,
-    row.id,
-    row.orderGroupId,
-    ...row.items.flatMap((item) => [item.sellerSku, item.reasonLabel]),
-    ...row.exchangeItems.map((item) => item.sellerSku),
-  ]
-  return parts.some((part) => part.toLowerCase().includes(q))
 }
 
 export function ReturnsPage({
