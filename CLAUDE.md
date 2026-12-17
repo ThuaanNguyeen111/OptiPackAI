@@ -6146,3 +6146,10 @@ Làm trên `main` sau PR #503 (`5dbe1f1d`). Chỉ sửa `fe/` + checklist; BE kh
 - 43.4 người phụ trách: `assignedPackerName` có; người lấy hàng **chỉ có `assignedStaffId`, BE chưa trả tên** → chờ Thuận chốt có thêm `assignedStaffName` ở BE không. Giao việc `POST /order-groups/:id/assign` chỉ Admin + Warehouse Staff; `GET /order-groups/staff/search` không cho Store Owner.
 - 43.5 nút "Bước tiếp theo": `WarehousePage` và `ShippingPage` đã đọc `?groupId=`; `PackingPage` chưa nhận groupId (chỉ mở danh sách); quyết định lấy thiếu nằm ở `PackagingWorkbench`. Ẩn nút theo `canAccessPath` (Store Owner mặc định không có picking/packing/shipping).
 - 43.6 bớt: cột Kênh thành icon; xoá 6 hàm không ai gọi trong `order-groups.api.ts` (setOrderGroupPriority, listLinkedOrderGroups, linkOrderGroups, mergeOrderGroups, unlinkOrderGroup, releaseStockReservation — đã grep toàn `fe/src`).
+
+### 17/12/2026 (tối) — AOFP-605: BE trả tên người lấy hàng `assignedStaffName`
+
+- Thuận hỏi "đơn về chưa giao cho ai à": có giao — `prepareForPicking` gọi `autoAssign` (Warehouse Staff ít việc nhất, bỏ người nghỉ phép) ngay lúc tạo nhóm; người đóng gói cũng tự chọn ít việc nhất (`packer-assignment.service.ts`). Thiếu chỉ là response nhóm đơn chỉ có `assignedStaffId`, Store Owner không gọi được `staff/search` để dịch ra tên.
+- Sửa: `OrderGroupsService.getStaffNames(ids)` (1 truy vấn `users.name` cho cả danh sách); `buildOrderGroupResponse(s)` thêm `safeStaffNames` (lỗi tra tên → để trống, không hỏng danh sách) và `toResponse(..., staffName)` → field `assignedStaffName` (null khi chưa giao / user đã xoá).
+- Test: `order-groups.controller.staff-name.spec.ts` (3 ca). `tsc --noEmit` sạch; jest order-groups 288 pass (1 suite lỗi sẵn do thiếu thư mục `scripts/` trong bản kiểm ở container, không liên quan).
+- FE checklist dòng 44 / mục 43.4: đổi "chờ BE" → "BE đã có đủ".
