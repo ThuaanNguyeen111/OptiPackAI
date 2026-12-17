@@ -5,6 +5,36 @@ import { formatApiError } from '../../lib/api'
 import type { ChoiceExplanation } from '../../types/packing-plan'
 import { Button } from '../ui/Button'
 
+/** "Nhãn: nội dung" — nhãn ngắn ở đầu dòng do BE viết ("Vì sao dừng:", "Bước 1 · số kiện (…):"). */
+const LABELED = /^([^:]{2,60}):\s+(.+)$/
+
+/**
+ * Mục viết sẵn: mỗi dòng một ý → danh sách, nhãn in đậm để mắt lướt được.
+ * Bản AI là một đoạn liền → giữ đoạn văn như cũ.
+ */
+function PointBody({ body }: { body: string }) {
+  const lines = body.split('\n').filter((l) => l.trim() !== '')
+  if (lines.length <= 1) return <p className="mt-0.5 text-sm leading-relaxed text-ink-muted">{body}</p>
+  return (
+    <ul className="mt-1.5 space-y-1.5 border-l-2 border-line pl-3">
+      {lines.map((line, i) => {
+        const m = LABELED.exec(line)
+        return (
+          <li key={i} className="text-sm leading-relaxed text-ink-muted">
+            {m ? (
+              <>
+                <span className="font-medium text-ink">{m[1]}:</span> {m[2]}
+              </>
+            ) : (
+              line
+            )}
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
 /**
  * AOFP-597 — "Vì sao chọn thùng này" bằng lời: tóm tắt + 3–4 ý theo thứ tự lập luận.
  * AI chỉ diễn đạt lại; BE đã đối chiếu mọi con số với số liệu bộ giải, sai thì trả bản viết sẵn.
@@ -57,7 +87,7 @@ export function ChoiceExplanationCard({ groupId, planKey, parcelNo }: { groupId:
                 </span>
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-ink">{p.title}</p>
-                  <p className="mt-0.5 text-sm leading-relaxed text-ink-muted">{p.body}</p>
+                  <PointBody body={p.body} />
                 </div>
               </li>
             ))}

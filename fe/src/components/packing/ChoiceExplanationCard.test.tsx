@@ -32,6 +32,24 @@ describe('ChoiceExplanationCard — AOFP-597', () => {
     expect(get).toHaveBeenCalledWith('g1', 1)
   })
 
+  it('mục viết sẵn nhiều dòng → danh sách, nhãn đầu dòng in đậm; đoạn AI giữ nguyên đoạn văn', async () => {
+    get.mockResolvedValue({
+      ...data,
+      source: 'ai',
+      points: [
+        { title: 'Bộ giải đã thử những gì', body: 'Vì sao 40 cách: 10 cách cho mỗi món.\nVì sao dừng: đã bằng cận dưới.' },
+        { title: 'Vì sao là CTN-007', body: 'Ít kiện nhất: rẻ hơn.' },
+      ],
+    })
+    render(<ChoiceExplanationCard groupId="g1" planKey="p1:3" parcelNo={1} />)
+    const label = await screen.findByText('Vì sao 40 cách:')
+    expect(label.tagName).toBe('SPAN')
+    expect(label.closest('li')?.textContent).toBe('Vì sao 40 cách: 10 cách cho mỗi món.')
+    expect(screen.getAllByRole('listitem', { name: '' }).some((li) => li.textContent === 'Vì sao dừng: đã bằng cận dưới.')).toBe(true)
+    // Một dòng (thường là đoạn AI) không tách nhãn.
+    expect(screen.getByText('Ít kiện nhất: rẻ hơn.').tagName).toBe('P')
+  })
+
   it('bản viết sẵn ghi đúng nguồn; lỗi tải thì có nút Thử lại', async () => {
     get.mockResolvedValueOnce({ ...data, source: 'template' })
     const { unmount } = render(<ChoiceExplanationCard groupId="g1" planKey="p1:3" parcelNo={1} />)

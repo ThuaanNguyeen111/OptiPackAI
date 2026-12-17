@@ -13,6 +13,7 @@ import type { SolvePreference } from './types';
 
 export interface ChoicePoint {
   title: string;
+  /** Mục viết sẵn: mỗi dòng (\n) một ý, thường mở bằng "Nhãn: …" — FE hiện thành danh sách. Bản AI: một đoạn. */
   body: string;
 }
 export interface ChoiceExplanation {
@@ -66,8 +67,9 @@ function cutStory(plan: PlanLike, parcel: PlanLike['parcels'][number]): string[]
   const billAfter = billableWeightG(parcel.estimated_weight_g, volAfter, step);
   const floor = box.min_cut_height_mm;
   return [
-    `Thùng ${box.code} cao lòng ${cm(from)} cm nhưng chồng hàng cao không quá ${cm(to)} cm, nên cắt bỏ ${cm(from - to)} cm vách trống phía trên.`,
-    `Lý do: hãng tính cước theo số lớn hơn giữa cân thật và cân quy đổi (thể tích ngoài chia ${n(divisor)}); thùng thấp hơn thì cân quy đổi giảm từ ${formatGAsKg(volBefore)} xuống ${formatGAsKg(volAfter)}, cân tính cước ${billBefore > billAfter ? `giảm từ ${formatGAsKg(billBefore)} xuống ${formatGAsKg(billAfter)}` : `giữ ở ${formatGAsKg(billAfter)} (cân thật hoặc bậc làm tròn ${formatGAsKg(step)} đã quyết định)`}; hàng cũng ít xô lệch, ít khoảng trống phải chèn. Mọi số của kiện này đều tính theo thùng đã cắt.`,
+    `Vì sao cắt: thùng ${box.code} cao lòng ${cm(from)} cm nhưng chồng hàng cao không quá ${cm(to)} cm, nên cắt bỏ ${cm(from - to)} cm vách trống phía trên.`,
+    `Lợi ích: hãng tính cước theo số lớn hơn giữa cân thật và cân quy đổi (thể tích ngoài chia ${n(divisor)}); thùng thấp hơn thì cân quy đổi giảm từ ${formatGAsKg(volBefore)} xuống ${formatGAsKg(volAfter)}, cân tính cước ${billBefore > billAfter ? `giảm từ ${formatGAsKg(billBefore)} xuống ${formatGAsKg(billAfter)}` : `giữ ở ${formatGAsKg(billAfter)} (cân thật hoặc bậc làm tròn ${formatGAsKg(step)} đã quyết định)`}; hàng cũng ít xô lệch, ít khoảng trống phải chèn.`,
+    'Lưu ý: mọi số của kiện này (cân, cước, độ lấp đầy) đều tính theo thùng đã cắt.',
     `Luật cắt hạ: chỉ cắt khi bỏ được từ ${cm(MIN_BOX_CUT_MM)} cm trở lên; chiều cao mới bằng đỉnh chồng hàng làm tròn lên cm${floor != null ? `, không thấp hơn ${cm(floor)} cm (lòng thùng thấp nhất trong danh mục) để vẫn gập được nắp và che chắn hàng` : ''}.`,
     `Cách cắt: đo từ đáy lòng thùng lên ${cm(to)} cm, kẻ vạch quanh 4 vách; rọc 4 góc từ miệng thùng xuống đúng vạch; miết gấp phần vách phía trên vạch vào trong làm nắp mới; xếp hàng rồi gập nắp và dán băng keo.`,
   ];
@@ -115,13 +117,13 @@ export function numbersIn(text: string): string[] {
 
 /** Tên 7 thứ tự mồi — khớp UNIT_ORDERINGS (greedy-packer.ts), lần thử 1..7 của thế hệ đầu. */
 const SEED_NAMES = [
-  'món thể tích lớn trước',
-  'món đáy rộng trước',
-  'món cạnh dài trước',
-  'món cao trước',
-  'món chịu tải làm nền, dễ vỡ để cuối',
-  'món nặng trước',
-  'đáy rộng trước nhưng dễ vỡ để cuối',
+  'thể tích lớn trước',
+  'đáy rộng trước',
+  'cạnh dài trước',
+  'cao trước',
+  'chịu tải làm nền, dễ vỡ để cuối',
+  'nặng trước',
+  'đáy rộng trước, dễ vỡ để cuối',
 ];
 
 type Search = NonNullable<PlanLike['orders'][number]['search']>;
@@ -144,7 +146,7 @@ const FUNNEL_TIER: Record<string, [string, ((v: number) => string) | null]> = {
 function searchStory(s: Search, strategy: string, lowerBound: number, used: number): string[] {
   if (strategy === 'exhaustive')
     return [
-      `Đơn chỉ có tối đa ${n(EXHAUSTIVE_MAX_UNITS)} món nên bộ giải vét cạn: thử ${n(s.evaluations)} cách xếp — mọi thứ tự đặt món × mọi hướng đặt và cách gập × mọi loại thùng — không cần ngẫu nhiên, không bỏ sót tổ hợp nào trong lưới thử.`,
+      `Phương pháp: vét cạn — đơn chỉ tối đa ${n(EXHAUSTIVE_MAX_UNITS)} món nên thử hết ${n(s.evaluations)} cách xếp (mọi thứ tự đặt × hướng đặt, cách gập × loại thùng), không bỏ sót tổ hợp nào trong lưới thử.`,
     ];
   const P = Math.max(4, s.population_size ?? 0);
   const elite = Math.max(1, Math.round(P * DEFAULT_BRKGA.eliteFraction));
@@ -152,32 +154,33 @@ function searchStory(s: Search, strategy: string, lowerBound: number, used: numb
   const seeds = Math.min(SEED_ORDERINGS, P);
   const size =
     P <= POPULATION_MIN
-      ? `đơn ít món nên lấy mức tối thiểu ${n(POPULATION_MIN)}`
+      ? 'đơn ít món nên lấy mức tối thiểu'
       : P >= POPULATION_MAX
-        ? `đơn nhiều món nên chạm mức tối đa ${n(POPULATION_MAX)}`
+        ? 'đơn nhiều món nên chạm mức tối đa'
         : `${n(POPULATION_PER_UNIT)} cách cho mỗi món × ${n(P / POPULATION_PER_UNIT)} món`;
   const out = [
-    `Đơn nhiều món hoặc quá nhiều tổ hợp (thứ tự × hướng đặt × cách gập × thùng) để thử hết — vét cạn chỉ dùng khi tối đa ${n(EXHAUSTIVE_MAX_UNITS)} món và dưới ${n(EXHAUSTIVE_MAX_EVALUATIONS)} cách — nên bộ giải dùng thuật toán di truyền BRKGA.`,
-    'Mỗi cách xếp được ghi thành một dãy số ngẫu nhiên quyết định thứ tự đặt món, hướng đặt, có gập hay không và dùng thùng nào; bộ giải mã đổi dãy số thành cách xếp thật trong thùng (món không chồng lên nhau, không lọt ra ngoài) rồi chấm điểm.',
-    `Vì sao ${n(P)} cách: mỗi thế hệ có ${n(POPULATION_PER_UNIT)} cách cho mỗi món, ít nhất ${n(POPULATION_MIN)}, nhiều nhất ${n(POPULATION_MAX)} — ${size}.`,
-    `Thế hệ đầu: ${n(seeds)} cách mồi theo kinh nghiệm xếp hàng (lần thử 1–${n(seeds)}): ${SEED_NAMES.slice(0, seeds)
-      .map((x, i) => `(${String(i + 1)}) ${x}`)
-      .join(', ')}; ${n(P - seeds)} cách còn lại sinh ngẫu nhiên để thử cả những kiểu xếp không theo lối mòn.`,
+    `Phương pháp: thuật toán di truyền BRKGA — đơn có quá nhiều tổ hợp (thứ tự × hướng đặt × cách gập × thùng) để thử hết; vét cạn chỉ dùng khi tối đa ${n(EXHAUSTIVE_MAX_UNITS)} món và dưới ${n(EXHAUSTIVE_MAX_EVALUATIONS)} cách.`,
+    'Mỗi cách xếp: một dãy số quyết định thứ tự đặt món, hướng đặt, có gập không, dùng thùng nào; bộ giải mã dựng thành cách xếp thật (không chồng lấn, không lọt ra ngoài) rồi chấm điểm.',
+    `Vì sao ${n(P)} cách: ${n(POPULATION_PER_UNIT)} cách cho mỗi món, ít nhất ${n(POPULATION_MIN)}, nhiều nhất ${n(POPULATION_MAX)} — ${size}.`,
+    `Thế hệ đầu: ${n(seeds)} cách mồi theo kinh nghiệm (${SEED_NAMES.slice(0, seeds)
+      .map((x, i) => `${String(i + 1)}. ${x}`)
+      .join('; ')}) + ${n(P - seeds)} cách ngẫu nhiên để thử cả kiểu xếp không theo lối mòn.`,
   ];
   if (s.generations > 0)
     out.push(
-      `Mỗi thế hệ sau: giữ nguyên ${n(elite)} cách tốt nhất, thêm ${n(mutant)} cách ngẫu nhiên mới để không bị kẹt ở một kiểu xếp, còn lại lai một cách tốt với một cách thường (mỗi quyết định lấy theo cách tốt với xác suất ${String(Math.round(DEFAULT_BRKGA.rhoE * 100))}%) — cách kém tự rơi khỏi thế hệ sau. Chạy ${n(s.generations)} thế hệ, tổng ${n(s.evaluations)} cách xếp; ${s.improvements > 0 ? `${n(s.improvements)} thế hệ tìm được cách tốt hơn thế hệ trước` : 'không thế hệ nào tốt hơn thế hệ đầu'}.`,
+      `Mỗi thế hệ sau: giữ nguyên ${n(elite)} cách tốt nhất, thêm ${n(mutant)} cách ngẫu nhiên mới để không bị kẹt, còn lại lai một cách tốt với một cách thường (${String(Math.round(DEFAULT_BRKGA.rhoE * 100))}% quyết định theo cách tốt) — cách kém tự rơi khỏi thế hệ sau.`,
+      `Đã chạy: ${n(s.generations)} thế hệ, ${n(s.evaluations)} cách xếp; ${s.improvements > 0 ? `${n(s.improvements)} thế hệ tìm được cách tốt hơn thế hệ trước` : 'không thế hệ nào tốt hơn thế hệ đầu'}.`,
     );
   // Mỗi thế hệ chỉ chấm P − elite cách mới (elite giữ nguyên, không chấm lại).
   const bestGen = s.best_at == null ? null : s.best_at <= P ? 0 : Math.ceil((s.best_at - P) / (P - elite));
   if (s.best_at != null && bestGen != null)
     out.push(
-      `Cách tốt nhất là lần thử thứ ${n(s.best_at)} — ${bestGen > 0 ? `sinh ra ở thế hệ thứ ${n(bestGen)} nhờ lai tạo` : s.best_at <= seeds ? `cách mồi "${SEED_NAMES[s.best_at - 1] ?? ''}"` : `một trong ${n(P - seeds)} cách ngẫu nhiên của thế hệ đầu`}.`,
+      `Cách tốt nhất: lần thử thứ ${n(s.best_at)} — ${bestGen > 0 ? `sinh ra ở thế hệ thứ ${n(bestGen)} nhờ lai tạo` : s.best_at <= seeds ? `cách mồi số ${String(s.best_at)} (${SEED_NAMES[s.best_at - 1] ?? ''})` : `một trong ${n(P - seeds)} cách ngẫu nhiên của thế hệ đầu`}.`,
     );
   // Thứ tự xét khớp điều kiện vòng lặp runBrkga.
   out.push(
     s.generations === 0
-      ? `Vì sao dừng ngay: cách tốt nhất của thế hệ đầu đã chỉ dùng ${n(lowerBound)} kiện, bằng cận dưới (số kiện ít nhất không thể tránh), nên không cần lai tạo thế hệ nào nữa.`
+      ? `Vì sao dừng ngay: cách tốt nhất của thế hệ đầu đã dùng ${n(lowerBound)} kiện, bằng cận dưới (số kiện ít nhất không thể tránh), nên không cần lai tạo thêm.`
       : bestGen != null && s.generations - bestGen >= DEFAULT_BRKGA.stallGenerations
         ? `Vì sao dừng: ${n(DEFAULT_BRKGA.stallGenerations)} thế hệ liên tiếp sau đó không tìm được cách tốt hơn.`
         : s.generations >= DEFAULT_BRKGA.maxGenerations
@@ -202,7 +205,7 @@ function rejectExamples(explanation: string[]): string[] {
     const m = /^([A-Z0-9-]+(?: \+ [A-Z0-9-]+)*): không thể — (.+?)\.?$/.exec(l);
     if (m?.[1] && m[2]) byReason.set(m[2], [...(byReason.get(m[2]) ?? []), m[1]]);
   }
-  return [...byReason].slice(0, 3).map(([reason, combos]) => `${combos.join(', ')}: ${reason}`);
+  return [...byReason].slice(0, 3).map(([reason, combos]) => `${combos.join(', ')} — ${reason}`);
 }
 
 const CP_SAT_RESULT: Record<string, string> = {
@@ -213,9 +216,9 @@ const CP_SAT_RESULT: Record<string, string> = {
 
 /** Phần CP-SAT cho các tổ hợp phép đo chưa loại được — kể cả khi CP-SAT chưa chạy / không chạy được. */
 function cpSatStory(order: PlanLike['orders'][number], used: number, below: string): string {
-  if (order.cp_sat === 'pending') return 'CP-SAT (bộ giải ràng buộc của Google OR-Tools) đang chạy nền để kiểm các tổ hợp còn lại; lời giải thích sẽ cập nhật khi xong.';
-  if (order.cp_sat === 'unavailable') return 'Máy chủ CP-SAT không chạy được lúc tính nên các tổ hợp còn lại chưa được kiểm.';
-  if (order.cp_sat === 'skipped') return 'CP-SAT không chạy cho đơn này nên các tổ hợp còn lại chưa được kiểm.';
+  if (order.cp_sat === 'pending') return 'CP-SAT: bộ giải ràng buộc của Google OR-Tools đang chạy nền để kiểm các tổ hợp còn lại; lời giải thích sẽ cập nhật khi xong.';
+  if (order.cp_sat === 'unavailable') return 'CP-SAT: máy chủ không chạy được lúc tính nên các tổ hợp còn lại chưa được kiểm.';
+  if (order.cp_sat === 'skipped') return 'CP-SAT: không chạy cho đơn này nên các tổ hợp còn lại chưa được kiểm.';
   const checks = order.cp_sat_checks ?? [];
   const each = checks.slice(0, 3).map((c) => {
     // Cùng số kiện với kế hoạch: proof.ts gửi CP-SAT bản đã cắt hạ tới mức cước tụt bậc, không phải thùng nguyên.
@@ -223,7 +226,7 @@ function cpSatStory(order: PlanLike['orders'][number], used: number, below: stri
     return `${what}: ${CP_SAT_RESULT[c.status] ?? c.status}`;
   });
   const more = (order.cp_sat_checked ?? checks.length) - each.length;
-  return `CP-SAT (bộ giải ràng buộc của Google OR-Tools) dựng mô hình xếp chính xác cho từng tổ hợp còn lại: ${each.join('; ')}${more > 0 ? `; và ${n(more)} tổ hợp khác` : ''}.`;
+  return `CP-SAT: bộ giải ràng buộc của Google OR-Tools dựng mô hình xếp chính xác cho từng tổ hợp còn lại — ${each.join('; ')}${more > 0 ? `; và ${n(more)} tổ hợp khác` : ''}.`;
 }
 
 /** Phễu: từ mọi cách đã thử, mỗi tiêu chí loại bao nhiêu, cho tới khi còn cách được chọn. null = kế hoạch cũ / túi thắng. */
@@ -231,21 +234,21 @@ function funnelStory(s: Search, prefer: SolvePreference): string[] | null {
   const steps = s.funnel ?? [];
   if (steps.length === 0) return null;
   const out = [
-    `Từ ${n(s.evaluations)} cách đã thử, bộ giải xếp hạng theo thứ tự tiêu chí của chế độ ${PREFER[prefer]}: so tiêu chí đầu, cách nào kém hơn bị loại; chỉ các cách hòa nhau mới được so tiếp tiêu chí sau.`,
+    `Cách lọc: từ ${n(s.evaluations)} cách, so lần lượt từng tiêu chí của chế độ ${PREFER[prefer]} — cách kém hơn bị loại, chỉ cách hòa mới so tiếp tiêu chí sau.`,
   ];
   let prev = s.evaluations;
   steps.forEach((f, i) => {
     const [label, fmt] = FUNNEL_TIER[f.tier] ?? [f.tier, null];
-    out.push(`Bước ${String(i + 1)} — ${label}${fmt ? `, tốt nhất ${fmt(f.best)}` : ''}: loại ${n(prev - f.kept)} cách, còn ${n(f.kept)}.`);
+    out.push(`Bước ${String(i + 1)} · ${label}${fmt ? ` (tốt nhất ${fmt(f.best)})` : ''}: loại ${n(prev - f.kept)} cách, còn ${n(f.kept)}.`);
     prev = f.kept;
   });
   const at = s.best_at != null ? ` (lần thử thứ ${n(s.best_at)})` : '';
   out.push(
     prev === 1
-      ? `Còn đúng 1 cách — đó là cách được chọn${at}.`
-      : `Còn ${n(prev)} cách giống hệt nhau ở mọi tiêu chí (cùng thùng, cùng số đo; chỉ khác dãy số sinh ra chúng) — bộ giải giữ cách tìm thấy sớm nhất${at}.`,
+      ? `Kết quả: còn đúng 1 cách — đó là cách được chọn${at}.`
+      : `Kết quả: còn ${n(prev)} cách giống hệt nhau ở mọi tiêu chí (cùng thùng, cùng số đo; chỉ khác dãy số sinh ra chúng) — bộ giải giữ cách tìm thấy sớm nhất${at}.`,
   );
-  if (s.polished === true) out.push('Sau đó bộ giải còn thử gộp hai kiện và chia đều hàng giữa các kiện, tìm được phương án tốt hơn — kế hoạch cuối là phương án đã chỉnh này.');
+  if (s.polished === true) out.push('Sau đó: bộ giải thử gộp hai kiện và chia đều hàng giữa các kiện, tìm được phương án tốt hơn — kế hoạch cuối là bản đã chỉnh này.');
   return out;
 }
 
@@ -272,17 +275,17 @@ export function choiceFacts(plan: PlanLike, parcelNo: number): ChoiceFacts | nul
   if (s) {
     const how = searchStory(s, order.strategy, order.lower_bound_parcels, used);
     const complete = s.by_parcels.reduce((t, b) => t + b.count, 0);
-    const split = s.by_parcels.length > 1 ? `: ${s.by_parcels.map((b) => `${n(b.count)} cách cần ${n(b.parcels)} kiện`).join(', ')}` : s.by_parcels[0] ? ` và đều cần ${n(s.by_parcels[0].parcels)} kiện` : '';
-    const kept = s.incomplete > 0 ? `Bỏ ${n(s.incomplete)} cách còn sót món; còn ${n(complete)} cách xếp đủ hàng${split}.` : `Cả ${n(complete)} cách đều xếp đủ hàng${split}.`;
+    const split = s.by_parcels.length > 1 ? ` — ${s.by_parcels.map((b) => `${n(b.count)} cách cần ${n(b.parcels)} kiện`).join(', ')}` : s.by_parcels[0] ? ` và đều cần ${n(s.by_parcels[0].parcels)} kiện` : '';
+    const kept = s.incomplete > 0 ? `Kết quả: bỏ ${n(s.incomplete)} cách còn sót món; còn ${n(complete)} cách xếp đủ hàng${split}.` : `Kết quả: cả ${n(complete)} cách đều xếp đủ hàng${split}.`;
     // Túi thắng: bước tìm là của phương án đóng thùng (solve-with-mailers), nói rõ để không hiểu nhầm.
-    const mailerNote = parcel.box.kind === 'mailer' ? [`Các cách trên là phương án đóng thùng carton; túi niêm phong được xét riêng rồi so với phương án thùng tốt nhất — xem mục Vì sao là ${code}.`] : [];
+    const mailerNote = parcel.box.kind === 'mailer' ? [`Lưu ý: các cách trên là phương án đóng thùng carton; túi niêm phong được xét riêng rồi so với phương án thùng tốt nhất (xem mục Vì sao là ${code}).`] : [];
     const search = [...how, kept, ...mailerNote];
     lines.push(...search);
-    fixedSearch.push({ title: 'Bộ giải đã thử những gì', body: search.join(' ') });
+    fixedSearch.push({ title: 'Bộ giải đã thử những gì', body: search.join('\n') });
     const funnel = parcel.box.kind === 'mailer' ? null : funnelStory(s, prefer);
     if (funnel) {
       lines.push(...funnel);
-      fixedSearch.push({ title: `Lược dần ${n(s.evaluations)} cách tới cách được chọn`, body: funnel.join(' ') });
+      fixedSearch.push({ title: `Lược dần ${n(s.evaluations)} cách tới cách được chọn`, body: funnel.join('\n') });
     }
     points.push(...fixedSearch);
   }
@@ -323,12 +326,12 @@ export function choiceFacts(plan: PlanLike, parcelNo: number): ChoiceFacts | nul
     if (tied.length > 0) tierLines.push(`Hòa mọi tiêu chí với ${tied.join(', ')} — chọn theo thứ tự danh mục.`);
     else if (deciding.length > 0) tierLines.push(`Tiêu chí quyết định cuối cùng: ${TIERS[prefer].find((t) => deciding.at(-1)?.startsWith(t.label))?.label ?? ''}.`);
     lines.push(...tierLines);
-    points.push({ title: `Vì sao là ${code}`, body: [funnel, ...tierLines].join(' ') });
+    points.push({ title: `Vì sao là ${code}`, body: [funnel, ...tierLines].join('\n') });
   }
 
   // ②b Cắt hạ — việc người đóng phải làm nên phải nói vì sao và cắt thế nào.
   const cut = cutStory(plan, parcel);
-  const fixedCut = cut ? { title: 'Vì sao cắt hạ thùng, cắt thế nào', body: cut.join(' ') } : null;
+  const fixedCut = cut ? { title: 'Vì sao cắt hạ thùng, cắt thế nào', body: cut.join('\n') } : null;
   if (cut && fixedCut) {
     lines.push(...cut);
     points.push(fixedCut);
@@ -352,7 +355,7 @@ export function choiceFacts(plan: PlanLike, parcelNo: number): ChoiceFacts | nul
       if (cand === 0) proof.push('Không tổ hợp thùng/túi nào có thể tốt hơn, kể cả khi cắt hạ thấp nhất.');
       else {
         proof.push(
-          `Tổ hợp "có thể tốt hơn" là: ${
+          `Thế nào là "có thể tốt hơn": ${
             prefer === 'fewest_parcels'
               ? `dùng ít kiện hơn; hoặc cùng số kiện nhưng nếu cắt hạ thấp nhất thì cân tính cước có thể ${below}; hoặc cùng cân tính cước mà thùng rẻ hơn`
               : prefer === 'fullest'
@@ -361,9 +364,8 @@ export function choiceFacts(plan: PlanLike, parcelNo: number): ChoiceFacts | nul
           }. Có ${n(cand)} tổ hợp như vậy.`,
         );
         const eg = rejectExamples(order.explanation);
-        proof.push(
-          `Phép đo nhanh (thể tích, cân, kích thước từng món, diện tích đáy, cước) loại ${n(s.rejected_by_measure)}${eg.length > 0 ? ` — ví dụ ${eg.join('; ')}` : ''}; còn ${n(s.open_after_measure)} tổ hợp chưa loại được.`,
-        );
+        proof.push(`Phép đo nhanh: thể tích, cân, kích thước từng món, diện tích đáy, cước — loại ${n(s.rejected_by_measure)}, còn ${n(s.open_after_measure)} tổ hợp chưa loại được.`);
+        if (eg.length > 0) proof.push(`Ví dụ bị loại: ${eg.join('; ')}.`);
       }
       if (s.open_after_measure > 0) proof.push(cpSatStory(order, used, below));
     }
@@ -371,24 +373,26 @@ export function choiceFacts(plan: PlanLike, parcelNo: number): ChoiceFacts | nul
       order.proof === 'optimal_global'
         ? 'Kết luận: tối ưu toàn cục — mọi phương án có thể tốt hơn đều bị loại bằng điều kiện đúng với mọi cách xếp.'
         : order.proof === 'optimal_in_model'
-          ? 'Kết luận: tối ưu trong mô hình — CP-SAT chứng minh các tổ hợp còn lại không xếp được. "Trong mô hình" vì mô hình CP-SAT cố ý chặt hơn luật xếp thật (mỗi món chỉ được đỡ bởi sàn, 1 món, hoặc 2 món phủ kín đáy; tải chồng tính nguyên khối), nên "không xếp được" là theo luật chặt đó — chưa phải chứng minh cho mọi cách xếp.'
+          ? 'Kết luận: tối ưu trong mô hình — CP-SAT chứng minh các tổ hợp còn lại không xếp được.'
           : 'Kết luận: chưa chứng minh tối ưu — còn tổ hợp có thể tốt hơn chưa loại được.';
     proof.push(verdict);
+    if (order.proof === 'optimal_in_model')
+      proof.push('"Trong mô hình" nghĩa là: mô hình CP-SAT cố ý chặt hơn luật xếp thật (mỗi món chỉ được đỡ bởi sàn, 1 món, hoặc 2 món phủ kín đáy; tải chồng tính nguyên khối), nên "không xếp được" là theo luật chặt đó — chưa phải chứng minh cho mọi cách xếp.');
     lines.push(...proof);
-    points.push({ title: 'Có phương án nào tốt hơn không', body: proof.join(' ') });
+    points.push({ title: 'Có phương án nào tốt hơn không', body: proof.join('\n') });
   } else if (prefer !== 'fewest_parcels') {
     const [criterion, better] = UNPROVEN[prefer];
     const lb = order?.lower_bound_parcels;
     const body = [
       PROVEN_MODES.has(prefer)
-        ? `Kế hoạch này chưa chạy phần chứng minh tối ưu (tính trước khi chế độ ${PREFER[prefer]} có phần chứng minh) — bấm Tính lại để chạy. Hiện chưa biết chắc.`
-        : `Chế độ ${PREFER[prefer]} chưa có phần chứng minh tối ưu: ${criterion} không có phép tính giới hạn như số kiện, nên chưa biết chắc.`,
+        ? `Chứng minh: chưa chạy cho kế hoạch này (tính trước khi chế độ ${PREFER[prefer]} có phần chứng minh) — bấm Tính lại để chạy; hiện chưa biết chắc.`
+        : `Chứng minh: chế độ ${PREFER[prefer]} chưa có — ${criterion} không có phép tính giới hạn như số kiện, nên chưa biết chắc.`,
       // Số kiện đứng bậc đầu thì vẫn nói được phần chắc chắn: đã bằng cận dưới.
       TIERS[prefer][0] === T.parcels && lb != null && used <= lb ? `Về số kiện thì chắc chắn: ${n(used)} kiện bằng số kiện tối thiểu, không thể ít hơn.` : '',
-      `${code} là tốt nhất trong ${s ? `${n(s.evaluations)} cách xếp` : 'các cách xếp'} bộ giải đã thử; có thể còn cách xếp khác ${better} mà bộ giải chưa gặp.`,
+      `Phần còn lại: ${code} là tốt nhất trong ${s ? `${n(s.evaluations)} cách xếp` : 'các cách xếp'} bộ giải đã thử; có thể còn cách xếp khác ${better} mà bộ giải chưa gặp.`,
     ].filter(Boolean);
     lines.push(...body);
-    points.push({ title: 'Có phương án nào tốt hơn không', body: body.join(' ') });
+    points.push({ title: 'Có phương án nào tốt hơn không', body: body.join('\n') });
   }
 
   const summary =
