@@ -122,10 +122,9 @@ describe('PackingSessionPanel', () => {
     const input = screen.getByLabelText(/Cân kiện 1/) as HTMLInputElement
     expect(input.disabled).toBe(false)
     expect(document.activeElement).toBe(input)
-    // Ô cân trống, số ước tính chỉ hiện mờ làm gợi ý: chưa gõ thì chưa tính là đã cân.
-    expect(input.value).toBe('')
-    expect(input.placeholder).toBe('≈ 0,5')
-    expect(isDisabled('Xác nhận niêm phong kiện 1')).toBe(true)
+    // Ô tự điền số ước tính và tính luôn là đã cân: chỉ còn chờ dán băng keo.
+    expect(input.value).toBe('0,5')
+    expect(isDisabled('Đã dán băng keo')).toBe(false)
     fireEvent.change(input, { target: { value: 'abc' } })
     expect(isDisabled('Xác nhận niêm phong kiện 1')).toBe(true)
     fireEvent.change(input, { target: { value: '0.5' } })
@@ -150,7 +149,7 @@ describe('PackingSessionPanel', () => {
     expect(shippingApi.openShippingDocument).toHaveBeenLastCalledWith('/documents/group-label/g1?parcel=1')
   })
 
-  it('AC1 — niêm phong kiện 1 xong, kiện 2 gợi ý ước tính nhưng phải in tem + gõ cân thật mới niêm phong', async () => {
+  it('AC1 — niêm phong kiện 1 xong, kiện 2 tự điền ước tính, in tem là niêm phong được không cần gõ lại', async () => {
     api.sealParcel.mockResolvedValue(planOf([parcel(1, 'sealed', 2, 2), parcel(2, 'pending', 1, 1)], 2))
     render(<Harness initial={planOf([parcel(1, 'pending', 2, 2), parcel(2, 'pending', 1, 1)])} />)
 
@@ -163,12 +162,11 @@ describe('PackingSessionPanel', () => {
 
     expect(api.sealParcel).toHaveBeenCalledWith('g1', 1, 1, 1.2, [])
     const next = screen.getByLabelText(/Cân kiện 2/) as HTMLInputElement
-    expect(next.value).toBe('')
-    expect(next.placeholder).toBe('≈ 0,5')
+    expect(next.value).toBe('0,5')
     expect(next.disabled).toBe(true)
     await printLabel()
+    fireEvent.change(next, { target: { value: '' } })
     expect(isDisabled('Xác nhận niêm phong kiện 2')).toBe(true)
-    // Gõ một lần là đủ, kể cả gõ đúng số ước tính.
     fireEvent.change(next, { target: { value: '0,5' } })
     tape()
     expect(isDisabled('Xác nhận niêm phong kiện 2')).toBe(false)

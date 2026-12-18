@@ -327,9 +327,8 @@ export function PackingSessionPanel({
         // AOFP-323 — chỉ kiện đang làm mở form; kiện chờ khác thu gọn, bấm "Làm kiện N" để chuyển.
         const working = pending && parcel.parcelNo === activeNo
         const collapsed = pending && plan.status === 'packing' && !working
-        // Ô cân để trống, số ước tính chỉ là gợi ý mờ: cân phải do người gõ, gõ một lần là xong bước 3.
-        const sealWeight = sealWeights[photoKey] ?? ''
-        const weightHint = weightPrefillValue(parcel)
+        // Chưa sửa ô thì lấy số điền sẵn (ước tính) và tính luôn là đã cân; cân ra số khác thì người đóng sửa lại.
+        const sealWeight = sealWeights[photoKey] ?? weightPrefillValue(parcel)
         const reviewWeight = reviewWeights[photoKey] ?? ''
         // Gõ sai thì báo ngay; để trống chỉ báo sau khi đã bấm Niêm phong.
         const weightError = tried[photoKey] || sealWeight.trim() !== '' ? weightProblem(sealWeight, vi) : null
@@ -339,7 +338,7 @@ export function PackingSessionPanel({
         // 12/12/2026 — kiện túi đổi sang túi khác, kiện thùng đổi sang thùng khác.
         const isMailer = parcel.box.kind === 'mailer'
         const choices = boxes.filter((box) => (box.kind === 'mailer') === isMailer)
-        // 12/12/2026 — 5 bước làm tuần tự: bước sau khoá tới khi xong bước trước. Cân phải do người gõ (số ước tính không tính).
+        // 12/12/2026 — 5 bước làm tuần tự: bước sau khoá tới khi xong bước trước. 18/12: số cân điền sẵn được tính.
         const labelDone = labelPrinted[photoKey] === true
         const weighed = parseSealWeight(sealWeight) != null
         const step = !slipPrinted ? 1 : !labelDone ? 2 : !weighed ? 3 : taped[photoKey] !== true ? 4 : 5
@@ -480,7 +479,6 @@ export function PackingSessionPanel({
                     aria-invalid={weightError ? true : undefined}
                     disabled={step < 3}
                     value={sealWeight}
-                    placeholder={weightHint ? `≈ ${weightHint}` : undefined}
                     onChange={(event) => setSealWeights((prev) => ({ ...prev, [photoKey]: event.target.value }))}
                     inputMode="decimal"
                   />
