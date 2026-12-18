@@ -2,8 +2,8 @@ import { useState, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, useWindowDimensions, View } from 'react-native';
 import { router, Stack } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Animated, { FadeIn } from 'react-native-reanimated';
-import { ArrowLeft, Check, CircleCheck, CloudOff, Keyboard, PackageX } from 'lucide-react-native';
+import Animated, { FadeIn, FadeInRight, ZoomIn } from 'react-native-reanimated';
+import { ArrowLeft, Check, CircleCheck, CloudOff, PackageX } from 'lucide-react-native';
 import { CameraButton, ScannerView } from '@/components/ScannerView';
 import { Alert } from '@/components/ui/Alert';
 import { Badge, ExpressBadge, LocationBadge } from '@/components/ui/Badge';
@@ -15,22 +15,31 @@ import { Stepper } from '@/components/ui/Stepper';
 import { Text } from '@/components/ui/Text';
 import { UserRole } from '@/features/auth/auth-models';
 import { useAuth } from '@/features/auth/auth-store';
+import { useHideNavBar } from '@/features/home/AppNavBar';
 import { cn } from '@/lib/cn';
 import { platformName } from '@/lib/platforms';
 import { useTheme } from '@/theme/theme';
 import { groupBucket, groupStatusLabels, groupStatusTones, remaining, type PickLine } from './picking-model';
-import { usePickSession, type PickSession, type ScanFeedback } from './use-pick-session';
+import { usePickSession, type JustPicked, type PickSession, type ScanFeedback } from './use-pick-session';
 
 const FEEDBACK_BOX = { success: 'bg-success', danger: 'bg-danger', info: 'bg-info' } as const;
 
 /** Dải kết quả đè mép dưới camera: mắt đang nhìn camera thì thấy ngay đúng hay sai. */
 export function ScanBand({ feedback, hint }: { feedback: Pick<ScanFeedback, 'tone' | 'text'> & { id?: number } | null; hint: string }): React.JSX.Element {
+  const { hex } = useTheme();
   return (
     <View accessibilityLiveRegion="assertive">
       {feedback ? (
         <Animated.View key={feedback.id ?? feedback.text} entering={FadeIn.duration(150)}>
-          <View className={cn('min-h-14 justify-center px-4 py-3', FEEDBACK_BOX[feedback.tone])}>
-            <Text className="text-center text-base font-semibold text-surface">{feedback.text}</Text>
+          <View className={cn('min-h-14 flex-row items-center justify-center gap-2.5 px-4 py-3', FEEDBACK_BOX[feedback.tone])}>
+            {feedback.tone === 'success' ? (
+              <Animated.View entering={ZoomIn.springify().damping(12).stiffness(260)}>
+                <View className="size-7 items-center justify-center rounded-full bg-surface">
+                  <Check size={18} strokeWidth={3.25} color={hex['ui-success']} />
+                </View>
+              </Animated.View>
+            ) : null}
+            <Text className="min-w-0 shrink text-center text-base font-semibold text-surface">{feedback.text}</Text>
           </View>
         </Animated.View>
       ) : (
@@ -52,7 +61,9 @@ export function PickGroupScreen({ owner, groupId }: { owner: string; groupId: st
   const isAdmin = useAuth((state) => state.user?.role === UserRole.ADMIN);
   const unassigned = Boolean(group && groupBucket(group) === 'work' && !group.assignedTo);
 
-  if (canScan && active) return <ScanMode session={session} active={active} unassigned={unassigned} isAdmin={isAdmin} />;
+  // Món cuối vừa quét trúng: vẫn ở màn quét cho hết lúc hiện dấu tích rồi mới sang màn «Đã lấy đủ».
+  const scanLine = active ?? (session.justPicked ? lines.find((line) => line.sku === session.justPicked?.sku) : undefined);
+  if (canScan && scanLine) return <ScanMode session={session} active={scanLine} unassigned={unassigned} isAdmin={isAdmin} />;
 
   const total = lines.reduce((sum, line) => sum + line.quantity, 0);
   const allPicked = canScan && !active;
@@ -157,16 +168,19 @@ function ScanMode({ session, active, unassigned, isAdmin }: {
   unassigned: boolean;
   isAdmin: boolean;
 }): React.JSX.Element {
-  const { group, lines, pending, cached, canChangeStatus } = session;
+  const { group, lines, pending, cached, canChangeStatus, justPicked } = session;
   const { hex } = useTheme();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
+  useHideNavBar();
   // Số lượng người dùng tự chỉnh chỉ thuộc về dòng đó, ở đúng lúc còn từng ấy món.
   const left = remaining(active);
   const [edited, setEdited] = useState<{ sku: string; left: number; value: number } | null>(null);
   const quantity = edited?.sku === active.sku && edited.left === left ? edited.value : left;
   const [typing, setTyping] = useState(false);
   const [missing, setMissing] = useState<PickLine | null>(null);
+  // Chạm chọn dòng khác thì bỏ mã đã quét của dòng cũ (như web).
+  const staged = session.staged?.sku === active.sku ? session.staged : null;
 
   const bin = binOf(active);
   const others = active.bins.filter((item) => !item.primary);
@@ -187,47 +201,78 @@ function ScanMode({ session, active, unassigned, isAdmin }: {
             <Text className="text-white">{picked}/{total} món{pending.length > 0 ? (cached ? ` · ${pending.length} lượt chờ gửi` : ' · đang gửi') : ''}</Text>
           </>
         )}
-        footer={<ScanBand feedback={session.feedback} hint={bin ? `Quét mã ô ${bin} hoặc SKU` : 'Quét mã ô kệ hoặc SKU'} />}
-        paused={typing || missing !== null}
-        onScan={(code) => { session.scan(code, 'barcode', quantity); }}
+        footer={<ScanBand feedback={session.feedback} hint={staged
+          ? `Khớp ${staged.label} · bấm Xác nhận lấy`
+          : bin ? `Quét mã ô ${bin} hoặc SKU` : 'Quét mã ô kệ hoặc SKU'} />}
+        paused={typing || missing !== null || justPicked !== null}
+        // Quét mã khác thì thay mã đang chờ, như gõ lại ô quét trên web; mã cũ thì bỏ qua.
+        onScan={(code) => { if (code !== staged?.code) session.check(code, 'barcode'); }}
       />
       <ScrollView contentContainerClassName="gap-5 pt-4" contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}>
         <View className="gap-4 px-4">
           <SessionAlerts session={session} />
-          <Card className="gap-4 p-4">
-            <View className="gap-1.5">
-              <LocationBadge large bin={bin} />
-              <Text accessibilityRole="header" className="font-mono text-lg">{active.sku}</Text>
-              {others.length > 0 ? <Text className="text-ink-muted">Hết hàng thì lấy ở ô phụ {others.map((item) => item.code).join(', ')}</Text> : null}
-              {active.allocations.length > 1 ? (
-                <Text className="text-ink-muted">Chia cho {active.allocations.map((order) => `${order.orderCode} × ${order.quantity}`).join(', ')}</Text>
-              ) : null}
-            </View>
+          {justPicked ? <PickedCard picked={justPicked} next={session.active} /> : (
+            <Animated.View key={active.sku} entering={FadeInRight.duration(240)}>
+              <Card className="gap-4 p-4">
+                <View className="gap-1.5">
+                  <LocationBadge large bin={bin} />
+                  <Text accessibilityRole="header" className="font-mono text-lg">{active.sku}</Text>
+                  {others.length > 0 ? <Text className="text-ink-muted">Hết hàng thì lấy ở ô phụ {others.map((item) => item.code).join(', ')}</Text> : null}
+                  {active.allocations.length > 1 ? (
+                    <Text className="text-ink-muted">Chia cho {active.allocations.map((order) => `${order.orderCode} × ${order.quantity}`).join(', ')}</Text>
+                  ) : null}
+                </View>
 
-            {bin ? (
-              <View className="min-h-12 flex-row items-center justify-between gap-3">
-                <Text className="min-w-0 flex-1 text-base">
-                  <Text className="text-base font-semibold">Lấy {left} món</Text>
-                  {quantity < left ? `, lần này ${quantity}` : ''}
-                </Text>
-                {left > 1 ? (
-                  <Stepper label="số món lấy lần này" value={quantity} max={left} onChange={(value) => setEdited({ sku: active.sku, left, value })} />
+                {bin ? (
+                  // Khung quét như web: ô mã → khớp → số lượng → «Xác nhận lấy» (khoá tới khi quét đúng).
+                  <View className="gap-3 rounded-md border border-line bg-surface-alt p-3.5">
+                    <Text className="font-medium">Quét mã kệ/SKU</Text>
+                    <View className="flex-row items-center gap-2">
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={staged ? `Mã đã quét ${staged.code}. Chạm để nhập mã khác` : 'Nhập mã ô kệ hoặc SKU'}
+                        onPress={() => setTyping(true)}
+                        className="min-h-12 min-w-0 flex-1 justify-center rounded-md border border-line-strong bg-surface px-3 active:opacity-70"
+                      >
+                        <Text numberOfLines={1} className={staged ? 'font-mono text-base font-semibold' : 'text-ink-muted'}>
+                          {staged ? staged.code : `Quét hoặc nhập ${bin}`}
+                        </Text>
+                      </Pressable>
+                      {staged ? null : (
+                        <Button variant="secondary" size="md" disabled={session.busy}
+                          onPress={() => { session.check(active.sku, 'manual'); }}>Nhập SKU</Button>
+                      )}
+                    </View>
+                    {staged ? (
+                      <View className="flex-row items-center gap-1.5 self-start rounded-md bg-success-soft px-2.5 py-1.5">
+                        <Check size={16} strokeWidth={3} color={hex['ui-success']} />
+                        <Text className="font-semibold text-success">Khớp {staged.label}</Text>
+                      </View>
+                    ) : null}
+                    {staged?.otherBin ? (
+                      <Text className="font-medium text-warning">Lấy từ ô {staged.otherBin} thay ô chính {bin}.</Text>
+                    ) : null}
+                    <View className="flex-row flex-wrap items-center justify-between gap-2">
+                      <Text className="text-ink-muted">Lấy lần này / còn cần</Text>
+                      <Stepper label="số món lấy lần này" value={quantity} max={left} of={left}
+                        onChange={(value) => setEdited({ sku: active.sku, left, value })} />
+                    </View>
+                    <Button disabled={!staged} icon={<CircleCheck size={20} color={hex[staged ? 'ui-on-primary' : 'ui-ink-muted']} />}
+                      onPress={() => { session.confirm(quantity); }}>Xác nhận lấy</Button>
+                    {staged ? null : <Text className="text-ink-muted">Quét đúng mã kệ hoặc SKU.</Text>}
+                  </View>
+                ) : <Alert tone="warning">Món này chưa được gán ô kệ. Báo Admin gán ô, hoặc báo thiếu.</Alert>}
+
+                <Button variant="secondary" size="md" disabled={session.busy}
+                  icon={<PackageX size={20} color={hex['ui-ink']} />} onPress={() => setMissing(active)}>Báo thiếu</Button>
+                {unassigned ? (
+                  <Button size="md" loading={session.busy} disabled={!canChangeStatus} onPress={() => void session.assign()}>
+                    {isAdmin ? 'Tự động phân công' : 'Nhận việc'}
+                  </Button>
                 ) : null}
-              </View>
-            ) : <Alert tone="warning">Món này chưa được gán ô kệ. Báo Admin gán ô, hoặc báo thiếu.</Alert>}
-
-            <View className="flex-row gap-3">
-              <Button variant="secondary" size="md" className="flex-1" disabled={!bin}
-                icon={<Keyboard size={20} color={hex['ui-ink']} />} onPress={() => setTyping(true)}>Nhập mã</Button>
-              <Button variant="secondary" size="md" className="flex-1" disabled={session.busy}
-                icon={<PackageX size={20} color={hex['ui-ink']} />} onPress={() => setMissing(active)}>Báo thiếu</Button>
-            </View>
-            {unassigned ? (
-              <Button size="md" loading={session.busy} disabled={!canChangeStatus} onPress={() => void session.assign()}>
-                {isAdmin ? 'Tự động phân công' : 'Nhận việc'}
-              </Button>
-            ) : null}
-          </Card>
+              </Card>
+            </Animated.View>
+          )}
           {cached ? (
             <Pressable accessibilityRole="button" onPress={() => void session.sync()}
               className="min-h-12 flex-row items-center gap-3 rounded-md bg-surface-alt px-3 py-2 active:opacity-70">
@@ -244,10 +289,9 @@ function ScanMode({ session, active, unassigned, isAdmin }: {
       {typing ? (
         <ManualSheet
           placeholder={bin ?? active.sku}
-          quantity={quantity}
           onClose={() => setTyping(false)}
           onSubmit={(code) => {
-            const failed = session.scan(code, 'manual', quantity);
+            const failed = session.check(code, 'manual');
             if (!failed) setTyping(false);
             return failed;
           }}
@@ -256,6 +300,39 @@ function ScanMode({ session, active, unassigned, isAdmin }: {
       {missing ? (
         <MissingSheet line={missing} session={session} onClose={() => setMissing(null)} />
       ) : null}
+    </View>
+  );
+}
+
+/**
+ * Quét trúng: dấu tích nở ra trên chính món vừa lấy, kèm món kế tiếp, rồi thẻ món mới trượt vào.
+ * Người lấy thấy rõ mình vừa xong món nào trước khi mắt chuyển sang ô kế.
+ */
+function PickedCard({ picked, next }: { picked: JustPicked; next: PickLine | null }): React.JSX.Element {
+  const { hex } = useTheme();
+  const nextBin = next ? binOf(next) : null;
+  const then = !next
+    ? 'Đã lấy đủ cả nhóm'
+    : next.sku === picked.sku
+      ? `Còn ${remaining(next)} món ${next.sku}`
+      : `Tiếp theo: ${nextBin ? `ô ${nextBin} · ` : ''}${next.sku}`;
+  return (
+    <View
+      key={picked.id}
+      accessibilityLiveRegion="polite"
+      accessibilityLabel={`Đã lấy ${picked.count} ${picked.sku}. ${then}`}
+      className="items-center gap-3 rounded-lg border-2 border-success bg-success-soft px-4 py-6"
+    >
+      <Animated.View entering={ZoomIn.springify().damping(12).stiffness(260)}>
+        <View className="size-[72px] items-center justify-center rounded-full bg-success">
+          <Check size={44} strokeWidth={3.25} color={hex['ui-surface']} />
+        </View>
+      </Animated.View>
+      <View className="items-center gap-1">
+        <Text className="text-center text-xl font-bold text-success">Đã lấy {picked.count} × {picked.sku}</Text>
+        {picked.bin ? <Text className="font-mono text-base text-ink-muted">ô {picked.bin}</Text> : null}
+      </View>
+      <Text className="text-center text-base">{then}</Text>
     </View>
   );
 }
@@ -333,9 +410,8 @@ export function PickRow({ bin, sku, note, done, total, selected = false, onPress
   );
 }
 
-function ManualSheet({ placeholder, quantity, onClose, onSubmit }: {
+function ManualSheet({ placeholder, onClose, onSubmit }: {
   placeholder: string;
-  quantity: number;
   onClose: () => void;
   /** Trả câu lỗi, rỗng là đã ghi. */
   onSubmit: (code: string) => string;
@@ -358,7 +434,7 @@ function ManualSheet({ placeholder, quantity, onClose, onSubmit }: {
         onChangeText={(value) => { setCode(value); setError(''); }}
         onSubmitEditing={() => { if (code.trim()) submit(); }}
       />
-      <Button disabled={!code.trim()} onPress={submit}>{`Ghi nhận ${quantity} món`}</Button>
+      <Button disabled={!code.trim()} onPress={submit}>Đối chiếu mã</Button>
     </Sheet>
   );
 }

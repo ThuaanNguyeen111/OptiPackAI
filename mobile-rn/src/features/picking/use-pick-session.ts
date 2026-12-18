@@ -1,20 +1,28 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Vibration } from 'react-native';
+import { AppState, Vibration } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { randomUUID } from 'expo-crypto';
 import { ApiError } from '@/lib/api/api-error';
 import { errorMessage } from '@/lib/errors';
 import { pendingQuantity, type LocalPick } from './pick-outbox';
 import {
-  activeLine, AlreadyPickedError, makePickWrite, remaining, resolvePickScan, withPending,
+  activeLine, AlreadyPickedError, groupBucket, makePickWrite, remaining, resolvePickScan, withPending,
   type PickDetail, type ScanMethod,
 } from './picking-model';
 import { picking } from './picking-repository';
 
 const RETRY_MS = 15_000;
+/** Đang mở lượt lấy: hỏi lại máy chủ để thấy món người khác vừa quét (trên web hay máy khác). */
+export const LIVE_MS = 3_000;
 const FEEDBACK_MS = { success: 2500, info: 2500, danger: 5000 } as const;
+/** Quét trúng: giữ dấu tích trên món vừa lấy chừng này rồi mới sang món kế (camera nghỉ, khỏi quét đúp). */
+export const PICKED_HOLD_MS = 900;
 
 export type ScanFeedback = { id: number; tone: 'success' | 'danger' | 'info'; text: string };
+/** Món vừa quét trúng, hiện dấu tích trong lúc giữ. `bin` là ô đã lấy (ô phụ nếu quét ô phụ). */
+export type JustPicked = { id: number; sku: string; bin: string | null; count: number };
+/** Mã vừa quét khớp, chờ người lấy nhập số lượng rồi bấm «Xác nhận lấy» (như web). */
+export type StagedScan = { sku: string; code: string; method: ScanMethod; label: string; otherBin: string | null };
 
 /**
  * Một lượt lấy hàng. Quét đúng mã là ghi ngay trên máy rồi gửi ngầm, nên quét tiếp được liền
@@ -27,12 +35,16 @@ export function usePickSession(owner: string, groupId: string) {
   const [queueRead, setQueueRead] = useState(false);
   const [chosenSku, setChosenSku] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<ScanFeedback | null>(null);
+  const [justPicked, setJustPicked] = useState<JustPicked | null>(null);
+  const [staged, setStaged] = useState<StagedScan | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
   const syncing = useRef(false);
   const syncAgain = useRef(false);
   const feedbackId = useRef(0);
+  /** Tăng mỗi lần quét / tải lại: kết quả hỏi ngầm về sau một lần như vậy là cũ, bỏ. */
+  const generation = useRef(0);
 
   const group = detail?.group;
   const groupEntries = entries.filter((entry) => entry.groupId === groupId);
@@ -59,6 +71,7 @@ export function usePickSession(owner: string, groupId: string) {
 
   /** Đọc chi tiết trước, hàng đợi sau: lượt quét thêm trong lúc chờ máy chủ vẫn nằm trong hàng đợi vừa đọc. */
   const reload = useCallback(async () => {
+    generation.current += 1;
     const [result] = await Promise.allSettled([picking.detail(owner, groupId)]);
     const [saved] = await Promise.allSettled([picking.entries(owner)]);
     setQueueRead(saved.status === 'fulfilled');
@@ -119,6 +132,26 @@ export function usePickSession(owner: string, groupId: string) {
     });
   }, [groupId, reload, run, sync]));
 
+  useEffect(() => {
+    if (!justPicked) return;
+    const timer = setTimeout(() => setJustPicked(null), PICKED_HOLD_MS);
+    return () => clearTimeout(timer);
+  }, [justPicked]);
+
+  // Cập nhật ngầm khi không có lượt nào chờ gửi; lỗi mạng thì im, lần sau hỏi lại.
+  const live = Boolean(group && groupBucket(group) === 'work') && pending.length === 0 && !cached;
+  useFocusEffect(useCallback(() => {
+    if (!live) return;
+    const timer = setInterval(() => {
+      if (running.current || syncing.current || AppState.currentState !== 'active') return;
+      const asked = generation.current;
+      picking.detail(owner, groupId).then((result) => {
+        if (asked === generation.current && !result.cached) setDetail(result.data);
+      }, () => {});
+    }, LIVE_MS);
+    return () => clearInterval(timer);
+  }, [live, owner, groupId]));
+
   // Hiện kết quả một lúc rồi trả chỗ cho lời nhắc ô kế tiếp.
   useEffect(() => {
     if (!feedback) return;
@@ -150,11 +183,14 @@ export function usePickSession(owner: string, groupId: string) {
       latest.current = { ...now, entries: [...queued, entry] };
       setEntries((prev) => [...prev, entry]);
       say('success', `Đã lấy ${count} × ${found.line.sku}${place}`);
+      const bin = found.match.kind === 'other_bin' ? found.match.code : found.line.bins.find((item) => item.primary)?.code ?? null;
+      setJustPicked({ id: feedbackId.current, sku: found.line.sku, bin, count });
     } catch (err) {
       const text = err instanceof Error ? err.message : 'Kiểm tra lại mã kệ/SKU.';
       say(err instanceof AlreadyPickedError ? 'info' : 'danger', text);
       return text;
     }
+    generation.current += 1;
     const id = write.body.client_event_id;
     picking.enqueue(owner, write).then(sync, () => {
       setEntries((prev) => prev.filter((entry) => entry.body.client_event_id !== id));
@@ -163,8 +199,38 @@ export function usePickSession(owner: string, groupId: string) {
     return '';
   }, [groupId, owner, say, sync]);
 
+  /** Quét: chỉ đối chiếu mã, chưa ghi. Khớp thì chọn dòng đó và chờ xác nhận số lượng. Trả câu lỗi, rỗng là khớp. */
+  const check = useCallback((code: string, method: ScanMethod): string => {
+    const now = latest.current;
+    if (!now.detail || !now.canScan || running.current) return 'Đang tải lượt lấy hàng. Thử lại sau giây lát.';
+    const { detail: current, entries: queued } = now;
+    try {
+      const open = withPending(current.lines, (sku) => pendingQuantity(queued, groupId, current.group.round, sku));
+      const found = resolvePickScan(open, code, activeLine(open, now.chosenSku)?.sku ?? null);
+      const label = found.match.kind === 'sku' ? `SKU ${found.line.sku}` : `${found.match.kind === 'other_bin' ? 'ô phụ' : 'ô'} ${found.match.code}`;
+      setChosenSku(found.line.sku);
+      latest.current = { ...now, chosenSku: found.line.sku };
+      setStaged({ sku: found.line.sku, code, method, label, otherBin: found.match.kind === 'other_bin' ? found.match.code : null });
+      Vibration.vibrate(30);
+      return '';
+    } catch (err) {
+      const text = err instanceof Error ? err.message : 'Kiểm tra lại mã kệ/SKU.';
+      say(err instanceof AlreadyPickedError ? 'info' : 'danger', text);
+      return text;
+    }
+  }, [groupId, say]);
+
+  /** «Xác nhận lấy»: ghi đúng mã đã quét với số lượng người lấy chọn. */
+  const confirm = useCallback((quantity: number): string => {
+    if (!staged) return 'Quét mã ô kệ hoặc SKU trước.';
+    setStaged(null);
+    return scan(staged.code, staged.method, quantity);
+  }, [scan, staged]);
+
   return {
-    detail, group, lines, active, cached, pending, busy, error, feedback, canScan, canChangeStatus,
+    detail, group, lines, active, cached, pending, busy, error, feedback, justPicked, staged, canScan, canChangeStatus,
+    check,
+    confirm,
     rejected: groupEntries.filter((entry) => entry.error),
     choose: setChosenSku,
     scan,

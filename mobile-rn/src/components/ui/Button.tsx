@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { ActivityIndicator, Pressable, type PressableProps } from 'react-native';
 import { cn } from '@/lib/cn';
 import { useTheme, type ThemeHex } from '@/theme/theme';
+import { isPlainText } from './plain-text';
 import { Text } from './Text';
 
 type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'link';
@@ -57,7 +58,7 @@ export function Button({
       {...props}
     >
       {loading ? <ActivityIndicator size="small" color={hex[v.spinner]} /> : icon}
-      {typeof children === 'string' ? <Text className={cn('font-semibold text-base', v.text)}>{children}</Text> : children}
+      {isPlainText(children) ? <Text className={cn('font-semibold text-base', v.text)}>{children}</Text> : children}
     </Pressable>
   );
 }

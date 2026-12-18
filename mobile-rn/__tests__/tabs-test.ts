@@ -1,6 +1,6 @@
 import { UserRole } from '@/features/auth/auth-models';
 import { defaultFeaturesFor, parseFeatures } from '@/features/auth/role-permissions';
-import { menuFor, webTabFor, workTabsFor } from '@/features/home/tabs';
+import { activeNavKey, menuFor, webTabFor, workTabsFor } from '@/features/home/tabs';
 
 const labels = (role: UserRole, features: Set<string>) => workTabsFor(role, features).map((t) => t.label);
 
@@ -61,5 +61,26 @@ describe('tab theo vai trò', () => {
     expect(parseFeatures({ role: 1, features: ['picking', 3, 'history'] })).toEqual(new Set(['picking', 'history']));
     expect(parseFeatures({ role: 1 })).toBeNull();
     expect(parseFeatures(null)).toBeNull();
+  });
+});
+
+describe('thanh dưới sáng đúng khu của màn đang mở', () => {
+  const warehouse = workTabsFor(UserRole.WAREHOUSE_STAFF, defaultFeaturesFor(UserRole.WAREHOUSE_STAFF));
+  const keys = warehouse.map((tab) => tab.key);
+
+  it('màn chi tiết sáng tab nó thuộc về', () => {
+    expect(keys).toContain('pick');
+    expect(activeNavKey('/pick-group/abc', warehouse, null)).toBe('pick');
+    expect(activeNavKey('/pick', warehouse, null)).toBe('pick');
+  });
+
+  it('màn không thuộc tab việc nào của vai trò này sáng Menu', () => {
+    expect(activeNavKey('/order/abc', warehouse, null)).toBe('menu');
+    expect(activeNavKey('/profile', warehouse, null)).toBe('menu');
+    expect(activeNavKey('/', warehouse, null)).toBe('menu');
+  });
+
+  it('tab web theo trang web đang mở', () => {
+    expect(activeNavKey('/web', warehouse, '/app/zzz-khong-co')).toBe('menu');
   });
 });

@@ -256,6 +256,7 @@ function Kpi({ label, value, hint }: { label: string; value: string; hint?: stri
   );
 }
 
+const CHART_TOP = 8;
 const CHART_HEIGHT = 140;
 const AXIS = 28;
 
@@ -273,7 +274,9 @@ function DailyChart({ daily }: { daily: DashboardSummary['sales']['daily'] }): R
   return (
     <View className="gap-2" onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
       {width > 0 ? (
-        <Svg width={width} height={CHART_HEIGHT + 18} accessibilityLabel="Biểu đồ đơn nhận và đã giao theo ngày">
+        <Svg width={width} height={CHART_TOP + CHART_HEIGHT + 18} accessibilityLabel="Biểu đồ đơn nhận và đã giao theo ngày">
+          {/* Chừa CHART_TOP để nhãn trục trên cùng không bị cắt. */}
+          <G transform={`translate(0 ${String(CHART_TOP)})`}>
           {[0, max / 2, max].map((tick) => (
             <Line key={tick} x1={AXIS} x2={width} y1={y(tick)} y2={y(tick)} stroke={hex['ui-line']} strokeWidth={1} />
           ))}
@@ -291,6 +294,7 @@ function DailyChart({ daily }: { daily: DashboardSummary['sales']['daily'] }): R
           })}
           <SvgText x={AXIS} y={CHART_HEIGHT + 14} fontSize={10} fill={hex['ui-ink-subtle']}>{dd(daily[0].date)}</SvgText>
           <SvgText x={width} y={CHART_HEIGHT + 14} fontSize={10} fill={hex['ui-ink-subtle']} textAnchor="end">{dd(daily[daily.length - 1].date)}</SvgText>
+        </G>
         </Svg>
       ) : null}
       <View className="flex-row gap-4">

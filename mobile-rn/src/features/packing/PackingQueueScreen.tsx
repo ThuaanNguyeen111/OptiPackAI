@@ -12,11 +12,11 @@ import { Text } from '@/components/ui/Text';
 import { openWeb } from '@/features/web/web-store';
 import { errorMessage } from '@/lib/errors';
 import { formatWhen } from '@/lib/format';
-import { platformName } from '@/lib/platforms';
 import { useTheme } from '@/theme/theme';
 import { GROUP_FULFILLMENT_STATUS_LABELS, type OrderGroup } from '@optipack/ops-core/order-groups';
 import { PACK_TABS, type PackTab } from './packing-model';
 import { packing } from './packing-repository';
+import { groupPlatforms } from '@/features/order-groups/order-groups-model';
 
 const TABS = PACK_TABS.map((tab) => ({ value: tab.value, label: tab.label }));
 
@@ -82,7 +82,7 @@ export function PackingQueueScreen(): React.JSX.Element {
         refreshing={loading && rows !== null}
         onRefresh={() => void load()}
         ListHeaderComponent={error ? <Alert tone="danger">{error}</Alert> : undefined}
-        ListEmptyComponent={loading ? undefined : (
+        ListEmptyComponent={loading ? <Text className="py-14 text-center text-ink-muted">Đang tải…</Text> : (
           <View className="items-center gap-3 px-8 py-14">
             <PackageX size={40} color={hex['ui-ink-tertiary']} strokeWidth={1.75} />
             <Text className="text-center text-base text-ink-muted">
@@ -105,7 +105,7 @@ function Row({ group }: { group: OrderGroup }): React.JSX.Element {
         <View className="min-w-0 flex-1 gap-2">
           <Text numberOfLines={1} className="font-mono text-base">{group.groupCode || group.id.slice(-8)}</Text>
           <Text numberOfLines={1} className="text-ink-muted">
-            {[platformName(group.platform), `${group.activeOrderCount || group.orderCount} đơn`, group.recipientNames.join(', ')].filter(Boolean).join(' · ')}
+            {[groupPlatforms(group), `${group.activeOrderCount || group.orderCount} đơn`, group.recipientNames.join(', ')].filter(Boolean).join(' · ')}
           </Text>
           <View className="flex-row flex-wrap items-center gap-2">
             <Badge tone="pack">{GROUP_FULFILLMENT_STATUS_LABELS[group.fulfillmentStatus]?.vi ?? group.fulfillmentStatus}</Badge>
