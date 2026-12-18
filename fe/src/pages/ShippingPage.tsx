@@ -1,6 +1,6 @@
 import { StatusBadge } from '../components/ui/StatusBadge'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import {
   Truck,
   CheckCircle2,
@@ -55,7 +55,6 @@ import {
   type ShippingCarrier,
   type ShippingServiceQuote,
 } from '../api/shipping.api'
-import { isEmbedMode } from '../lib/embed-session'
 import { formatApiError, getApiErrorCode } from '../lib/api'
 import {
   canScheduleShipmentPickup,
@@ -2206,7 +2205,9 @@ export function ShippingPage() {
                             {line}
                             {parcel.sortCode ? ` · ${parcel.sortCode}` : ''}
                             {parcel.carrierStatus === 'cancel' ? (vi ? ' · đã hủy ở hãng — bấm "Tạo lại ở hãng"' : ' · cancelled at carrier — press "Rebook at carrier"') : ''}
-                            {parcel.bookingError ? ` · ${humanCarrierError(parcel.bookingError)}` : ''}
+                            {parcel.bookingError && humanCarrierError(parcel.bookingError)
+                              ? ` · ${humanCarrierError(parcel.bookingError)}`
+                              : ''}
                           </p>
                         )
                       })}
@@ -2249,24 +2250,10 @@ export function ShippingPage() {
                         <div className="space-y-2 rounded-lg border border-dashed border-line bg-surface-alt p-3">
                           <div>
                             <p className="text-xs font-semibold text-ink">
-                              {vi ? 'Giả lập cập nhật từ hãng' : 'Simulate a carrier update'}
+                              {vi ? 'Cập nhật trạng thái từ hãng' : 'Carrier status update'}
                             </p>
                             <p className="text-xs text-ink-muted">
-                              {vi
-                                ? 'Chọn trạng thái hãng báo về. Chỉ cập nhật trong OptiPack, hãng không nhận được gì.'
-                                : 'Pick the status the carrier reports. Only OptiPack is updated; nothing reaches the carrier.'}
-                            </p>
-                            <p className="mt-1 text-xs text-ink-muted">
-                              {vi ? 'Muốn quét nhãn như shipper thật? Mở ' : 'Want to scan labels like a courier? Open '}
-                              {/* Trong app: mở ngay trong WebView (tab mới sẽ bật ra trình duyệt ngoài, mất phiên app). */}
-                              <Link
-                                to="/shipper"
-                                {...(isEmbedMode() ? {} : { target: '_blank', rel: 'noreferrer' })}
-                                className="font-medium text-primary underline"
-                              >
-                                {vi ? 'trang Shipper giả lập' : 'the courier simulator'}
-                              </Link>
-                              {vi ? ' trên điện thoại hoặc app OptiPack.' : ' on a phone or in the OptiPack app.'}
+                              {vi ? 'Chọn trạng thái hãng báo về cho vận đơn này.' : 'Pick the status the carrier reports for this shipment.'}
                             </p>
                           </div>
                           <div className="flex items-center gap-2">
