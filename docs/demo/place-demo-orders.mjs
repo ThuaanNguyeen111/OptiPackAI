@@ -7,6 +7,7 @@
  *                                                     #   → hệ thống KHÔNG tự gộp, 2 nhóm riêng để demo bấm gộp tay) + B1
  *   node docs/demo/place-demo-orders.mjs live         # đặt đơn C1 — để bấm trong buổi demo nếu không đặt tay trên web
  *   node docs/demo/place-demo-orders.mjs chuado      # 1 đơn Chợ Phiên có VAY-005-TRANG-S — dòng Chợ Phiên của SKU này để "chưa đo" (12/12) → lấy hàng xong nhóm vào tab Kẹt
+ *   DEMO_RUN=demo-20261218 node docs/demo/place-demo-orders.mjs brkga   # đơn 5 món (mũ, dép, khoác, áo thun, kính) → BRKGA + CP-SAT ở tab Vì sao chọn
  *   node docs/demo/place-demo-orders.mjs twoshop      # 1 đơn AURELLE + 1 đơn Chợ Phiên, cùng tài khoản + cùng người nhận
  *   node docs/demo/place-demo-orders.mjs cancel ha KA-XXXX KA-YYYY        # khách huỷ đơn (chỉ khi đơn trên shop còn chờ xử lý)
  *   node docs/demo/place-demo-orders.mjs cancel thi@aurelle KA-XXXX       # huỷ đơn ở shop AURELLE
@@ -36,6 +37,15 @@ const ORDERS = {
   ],
   // Ca "SKU chưa đo": product_master Chợ Phiên VAY-005-TRANG-S đặt needs_measurement (số đo cũ giữ nguyên, bấm xác nhận là xong).
   chuado: [{ key: 'U1', who: 'chau', items: [['VAY-005-TRANG-S', 1]], note: 'Đơn demo SKU chưa đo' }],
+  // Ca "đơn nhiều món" (18/12): > 3 món nên bộ giải dùng BRKGA; chạy thử ra CTN-008 còn 3 tổ hợp mở → CP-SAT kiểm.
+  brkga: [
+    {
+      key: 'K5',
+      who: 'chau',
+      items: [['MU-011-XANHDUONG-54', 1], ['DEP-008-XANHLA-27', 1], ['KHOAC-003-TRANG-L', 1], ['AOTHUN-001-BE-M', 1], ['MATKINH-010-DEN-48', 1]],
+      note: 'Đơn demo 5 món (BRKGA + CP-SAT)',
+    },
+  ],
   live: [{ key: 'C1', who: 'chau', items: [['SHORT-007-DEN-L', 1], ['SOMI-002-XANHDUONG-M', 1]], note: 'Đơn demo C1 (đặt trực tiếp)' }],
   // Cùng người nhận ở 2 sàn → OptiPack gộp chung 1 nhóm (SKU 2 shop cùng nối 1 SKU nội bộ), phiếu in ghi tên từng sàn.
   twoshop: [
