@@ -30,6 +30,14 @@ export const shipping = {
   async byParcelCode(code: string): Promise<Shipment> {
     return readShipment(await api.get(`/shipments/carrier/parcel/${encodeURIComponent(code.trim())}`));
   },
+  /** Mã nhóm (`NG-…`, id, đuôi id) hoặc mã đơn sàn → nhóm đơn; không thấy thì null. */
+  async findGroup(code: string): Promise<PickGroup | null> {
+    const rows = readList(await api.get('/order-groups', { query: { q: code.trim(), limit: 5 } })).map(readGroup);
+    return rows[0] ?? null;
+  },
+  async ofGroup(groupId: string): Promise<Shipment[]> {
+    return readShipmentList(await api.get('/shipments', { query: { order_group_id: groupId, limit: 10 } }));
+  },
   async group(groupId: string): Promise<PickGroup> {
     return readGroup(await api.get(`/order-groups/${encodeURIComponent(groupId)}`));
   },

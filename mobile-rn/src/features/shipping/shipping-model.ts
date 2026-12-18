@@ -1,4 +1,5 @@
 import { UserRole } from '@/features/auth/auth-models';
+import { groupStatusLabels, type PickGroup } from '@/features/picking/picking-model';
 import { mapShipment, tabOfShipmentStatus, type QueueTab, type Shipment } from '@optipack/ops-core/shipments';
 import { ApiError } from '@/lib/api/api-error';
 
@@ -79,4 +80,25 @@ export function pickupSlots(now: Date): { label: string; at: Date }[] {
     slots.push({ label: `Mai ${hour}:00`, at });
   }
   return slots;
+}
+
+/** Mã quét ở màn Vận chuyển là mã nhóm: `NG-…` trên màn, hoặc id 24 ký tự in thành mã vạch trên phiếu đơn hàng. */
+export function looksLikeGroupCode(code: string): boolean {
+  const value = code.trim();
+  return /^NG-/i.test(value) || /^[0-9a-f]{24}$/i.test(value);
+}
+
+export type GroupShippingStep =
+  | { kind: 'shipment'; id: string }
+  | { kind: 'create'; groupId: string }
+  | { kind: 'wait'; text: string };
+
+/** Quét mã nhóm: đã có vận đơn → mở vận đơn (in nhãn); đóng gói xong → tạo vận đơn & in nhãn; chưa xong → nói nhóm đang ở đâu. */
+export function shippingStepFor(group: PickGroup, shipments: Shipment[]): GroupShippingStep {
+  const live = shipments.find((shipment) => shipment.status !== 'cancelled');
+  if (live) return { kind: 'shipment', id: live.id };
+  if (group.status === 'packed') return { kind: 'create', groupId: group.id };
+  const step = groupStatusLabels[group.status] ?? group.status;
+  const next = group.status === 'canceled' ? 'Nhóm đã huỷ nên không tạo vận đơn.' : 'Đóng gói xong mới tạo được vận đơn và in nhãn.';
+  return { kind: 'wait', text: `Nhóm ${group.code} đang ở bước «${step}». ${next}` };
 }

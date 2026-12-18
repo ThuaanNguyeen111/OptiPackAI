@@ -24,7 +24,7 @@ import {
   type QueueTab,
   type Shipment,
 } from '@optipack/ops-core/shipments';
-import { findShipment } from './shipping-model';
+import { findShipment, looksLikeGroupCode, shippingStepFor, type GroupShippingStep } from './shipping-model';
 import { shipping } from './shipping-repository';
 
 const TABS = SHIPMENT_TABS.map((tab) => ({ value: tab.id, label: tab.vi }));
@@ -55,6 +55,7 @@ export function ShippingScreen(): React.JSX.Element {
   const [query, setQuery] = useState('');
   const [scanning, setScanning] = useState(false);
   const [looking, setLooking] = useState(false);
+  const [notice, setNotice] = useState('');
   const loadId = useRef(0);
 
   const load = useCallback(async () => {
@@ -78,22 +79,46 @@ export function ShippingScreen(): React.JSX.Element {
     return () => { loadId.current++; };
   }, [load]));
 
-  /** Mã quét/gõ: tìm trong danh sách đang mở trước, không thấy thì hỏi BE theo mã hãng trên nhãn kiện. */
+  /**
+   * Mã quét/gõ: tìm trong danh sách đang mở trước; không thấy thì hỏi BE — mã nhóm (phiếu đơn hàng) và mã
+   * trên nhãn kiện đều được, thử loại trông giống trước. Nhóm → mở vận đơn để in nhãn, hoặc tạo vận đơn.
+   */
   async function lookUp(code: string) {
     const term = code.trim();
     if (!term) return;
     setError('');
+    setNotice('');
     const local = rows?.tab === 'packed'
-      ? rows.groups.find((group) => group.code.toUpperCase() === term.toUpperCase())
+      ? rows.groups.find((group) => group.code.toUpperCase() === term.toUpperCase() || group.id === term.toLowerCase())
       : null;
     if (local) return openNewShipment(local.id);
     const hit = rows && rows.tab !== 'packed' ? findShipment(rows.shipments, term) : null;
     if (hit) return openShipment(hit.id);
     setLooking(true);
+    setNotice(`Đang tìm mã ${term}…`);
     try {
-      openShipment((await shipping.byParcelCode(term)).id);
+      const byGroup = async (): Promise<GroupShippingStep | null> => {
+        const group = await shipping.findGroup(term);
+        return group ? shippingStepFor(group, await shipping.ofGroup(group.id)) : null;
+      };
+      const byParcel = async (): Promise<GroupShippingStep | null> => {
+        try {
+          return { kind: 'shipment', id: (await shipping.byParcelCode(term)).id };
+        } catch (err) {
+          if (err instanceof ApiError && err.status === 404) return null;
+          throw err;
+        }
+      };
+      const step = looksLikeGroupCode(term)
+        ? (await byGroup()) ?? (await byParcel())
+        : (await byParcel()) ?? (await byGroup());
+      setNotice(step?.kind === 'wait' ? step.text : '');
+      if (!step) setError(`Không thấy nhóm đơn hay vận đơn nào có mã ${term}.`);
+      else if (step.kind === 'shipment') openShipment(step.id);
+      else if (step.kind === 'create') openNewShipment(step.groupId);
     } catch (err) {
-      setError(err instanceof ApiError && err.status === 404 ? `Không thấy vận đơn nào có mã ${term}.` : errorMessage(err));
+      setNotice('');
+      setError(errorMessage(err));
     } finally {
       setLooking(false);
     }
@@ -108,6 +133,7 @@ export function ShippingScreen(): React.JSX.Element {
   const header = (
     <View className="gap-3">
       {error ? <Alert tone="danger">{error}</Alert> : null}
+      {notice ? <Alert tone="info">{notice}</Alert> : null}
     </View>
   );
   const empty = loading ? <ListSkeleton /> : (
@@ -116,7 +142,7 @@ export function ShippingScreen(): React.JSX.Element {
       <Text className="text-center text-base text-ink-muted">
         {error ? 'Kéo xuống để tải lại.' : q ? 'Không thấy mã này trong tab đang mở.' : EMPTY[tab]}
       </Text>
-      {q ? <Button size="md" variant="secondary" loading={looking} onPress={() => void lookUp(query)}>Tìm theo mã trên nhãn</Button> : null}
+      {q ? <Button size="md" variant="secondary" loading={looking} onPress={() => void lookUp(query)}>Tìm mã nhóm hoặc mã trên nhãn</Button> : null}
     </View>
   );
 
@@ -141,7 +167,7 @@ export function ShippingScreen(): React.JSX.Element {
           </View>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Quét nhãn kiện"
+            accessibilityLabel="Quét mã nhóm đơn hoặc nhãn kiện"
             onPress={() => setScanning(true)}
             className="h-12 w-12 items-center justify-center rounded-md bg-primary active:bg-primary-hover"
           >
@@ -151,8 +177,8 @@ export function ShippingScreen(): React.JSX.Element {
       </View>
       {scanning ? (
         <ScanCamera
-          title="Quét nhãn kiện"
-          hint="Đưa mã vạch trên nhãn vận chuyển vào khung."
+          title="Quét mã nhóm đơn hoặc nhãn kiện"
+          hint="Mã vạch trên phiếu đơn hàng (mã nhóm) hoặc trên nhãn vận chuyển."
           onClose={() => setScanning(false)}
           onScan={(code) => { setScanning(false); void lookUp(code); }}
         />

@@ -2,7 +2,8 @@ import { UserRole } from '@/features/auth/auth-models';
 import { nativeRouteFor } from '@/features/notifications/notification-nav';
 import { Outbox } from '@/features/picking/pick-outbox';
 import { returnActions, readReturnList } from '@/features/returns/returns-model';
-import { findShipment, pickupSlots, readShipmentList, retryNeedsReason, shipmentActions } from '@/features/shipping/shipping-model';
+import { findShipment, looksLikeGroupCode, pickupSlots, readShipmentList, retryNeedsReason, shipmentActions, shippingStepFor } from '@/features/shipping/shipping-model';
+import type { PickGroup } from '@/features/picking/picking-model';
 import {
   draftFor,
   inspectLines,
@@ -39,6 +40,24 @@ const slip = (patch: Record<string, unknown>): ReturnRequest => mapReturnRequest
 }) as ReturnRequest;
 
 describe('Giao hàng', () => {
+  it('quét mã nhóm: mã NG-… hoặc id 24 ký tự trên phiếu đơn hàng là mã nhóm; mã hãng thì không', () => {
+    expect(looksLikeGroupCode('NG-261217-AF0ED6E558')).toBe(true);
+    expect(looksLikeGroupCode(' 675a1b2c3d4e5f6a7b8c9d0e ')).toBe(true);
+    expect(looksLikeGroupCode('GHN123')).toBe(false);
+    expect(looksLikeGroupCode('SHP-0001')).toBe(false);
+  });
+
+  it('quét mã nhóm: có vận đơn thì mở vận đơn (in nhãn), đóng gói xong thì tạo vận đơn, chưa xong thì nói nhóm đang ở đâu', () => {
+    const group = (status: string) => ({ id: 'g'.repeat(24), code: 'NG-1', status }) as PickGroup;
+    expect(shippingStepFor(group('shipped'), [shipment({ status: 'cancelled', id: 'c'.repeat(24) }), shipment({})])).toEqual({ kind: 'shipment', id: 'a'.repeat(24) });
+    expect(shippingStepFor(group('packed'), [])).toEqual({ kind: 'create', groupId: 'g'.repeat(24) });
+    expect(shippingStepFor(group('packed'), [shipment({ status: 'cancelled' })])).toEqual({ kind: 'create', groupId: 'g'.repeat(24) });
+    const wait = shippingStepFor(group('approved_for_packing'), []);
+    expect(wait).toMatchObject({ kind: 'wait' });
+    expect(wait.kind === 'wait' && wait.text).toContain('Đang đóng gói');
+    expect(shippingStepFor(group('canceled'), [])).toMatchObject({ kind: 'wait', text: expect.stringContaining('đã huỷ') });
+  });
+
   it('thao tác theo trạng thái + vai trò; hãng quản lý (GHN) không bấm giao tay', () => {
     const coordinator = UserRole.SHIPPING_COORDINATOR;
     expect(shipmentActions(shipment({}), coordinator)).toEqual(['deliver', 'fail']);
