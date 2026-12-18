@@ -59,6 +59,7 @@ import {
 } from '../lib/shipping-display'
 import { useLocalQueuePagination } from '../hooks/useLocalQueuePagination'
 import { QueuePaginationBar } from '../components/ui/QueuePaginationBar'
+import { AddressAreaSelects } from '../components/shipping/AddressAreaSelects'
 import type { OrderGroup } from '../types/order-groups'
 import type { PackingPlan } from '../types/packing-plan'
 import { planWeightKg, planWeights } from '../types/packing-plan'
@@ -1010,29 +1011,29 @@ export function ShippingPage() {
   /** Ô địa chỉ gửi hãng — dùng ở bước chọn hãng và ở banner sửa địa chỉ (AOFP-325). */
   const addressFields = () => (
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                      <Input controlSize="sm" className="text-xs" aria-label={vi ? 'Tỉnh / thành' : 'Province'}
-                        value={addrProvince}
-                        onChange={(e) => {
+                      <AddressAreaSelects
+                        province={addrProvince}
+                        ward={addrWard}
+                        vi={vi}
+                        onProvince={(name) => {
+                          addrEditedRef.current = true
+                          // Đổi tỉnh thì phường cũ không còn thuộc tỉnh mới — bỏ để Điều phối chọn lại.
+                          locationOverrideRef.current = {
+                            ...locationOverrideRef.current,
+                            province_name: name,
+                            ward_name: '',
+                          }
+                          setAddrProvince(name)
+                          setAddrWard('')
+                        }}
+                        onWard={(name) => {
                           addrEditedRef.current = true
                           locationOverrideRef.current = {
                             ...locationOverrideRef.current,
-                            province_name: e.target.value,
+                            ward_name: name,
                           }
-                          setAddrProvince(e.target.value)
+                          setAddrWard(name)
                         }}
-                        placeholder={vi ? 'Tỉnh / thành (nếu địa chỉ bị che)' : 'Province if masked'}
-                      />
-                      <Input controlSize="sm" className="text-xs" aria-label={vi ? 'Phường' : 'Ward'}
-                        value={addrWard}
-                        onChange={(e) => {
-                          addrEditedRef.current = true
-                          locationOverrideRef.current = {
-                            ...locationOverrideRef.current,
-                            ward_name: e.target.value,
-                          }
-                          setAddrWard(e.target.value)
-                        }}
-                        placeholder={vi ? 'Phường' : 'Ward'}
                       />
                       <Input controlSize="sm" className="text-xs" aria-label={vi ? 'Số nhà, đường' : 'Street'}
                         value={addrStreet}
