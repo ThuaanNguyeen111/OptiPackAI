@@ -154,7 +154,8 @@ export const SHIPMENT_ERROR_MESSAGES: Record<string, string> = {
   SHP_MANAGED_BY_CARRIER:
     'Vận đơn do hãng quản lý. Dùng nút mô phỏng GHN, không bấm giao thành công / thất bại / giao lại.',
   SHP_NOT_CARRIER_SHIPMENT: 'Thao tác hãng chỉ dùng cho vận đơn GHN.',
-  SHP_CARRIER_NOT_BOOKED: 'Chưa có kiện nào nhận mã hãng.',
+  SHP_CARRIER_NOT_BOOKED:
+    'Vận đơn này chưa có mã vận đơn ở hãng nên chưa cập nhật, in nhãn hay mô phỏng trạng thái được. Thường là vận đơn cũ hoặc hãng chưa nhận đơn — hãy thử với vận đơn tạo mới.',
   SHP_CARRIER_CANCEL_NOT_ALLOWED: 'Chỉ huỷ được khi vận đơn còn chờ hãng lấy hàng.',
   SHP_CARRIER_CANCEL_REJECTED: 'Hãng từ chối huỷ vận đơn.',
   SHP_CARRIER_SIMULATION_DISABLED: 'Nút mô phỏng GHN đang tắt trên máy chủ.',
