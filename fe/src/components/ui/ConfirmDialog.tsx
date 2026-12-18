@@ -5,7 +5,7 @@ import { Modal } from './Modal'
 type ConfirmDialogProps = {
   open: boolean
   title: string
-  description: string
+  description: ReactNode
   confirmLabel: string
   cancelLabel: string
   onConfirm: () => void
@@ -67,7 +67,7 @@ export function ConfirmDialog({
         </div>
       }
     >
-      <p className="text-sm leading-relaxed text-ink-muted">{description}</p>
+      <div className="text-sm leading-relaxed text-ink-muted">{description}</div>
       {children}
     </Modal>
   )

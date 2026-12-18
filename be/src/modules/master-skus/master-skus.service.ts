@@ -24,6 +24,7 @@ import {
 } from '../order-groups/schemas/stock-reservation.schema';
 import { moveReservations } from '../order-groups/reservation-key.util';
 import { stockKeyOf } from './stock-key.util';
+import { applyWebsiteRenames, planWebsiteSync, type WebsiteSyncInput, type WebsiteSyncPlan } from './master-sku-website-sync';
 import { normalizeSellerSku } from './seller-sku.util';
 
 export function buildMasterSkuCode(p: { category_code: string; model_no: number; color_code: string; size: string }): string {
@@ -321,12 +322,8 @@ export class MasterSkusService {
   }
 
 
-  /**
-   * THAY THẾ SKU — cách duy nhất để "sửa" mã đã đặt sai: tạo SKU mới (giữ tên/kích
-   * thước), chuyển mọi liên kết SKU sàn sang SKU mới, khóa SKU cũ + replaced_by.
-   * 1 transaction. Lịch sử cũ nguyên vẹn, tra SKU cũ vẫn biết đã thay bằng gì.
-   */
-  async replace(code: string, dto: ReplaceMasterSkuDto, actorId: string): Promise<{ oldSku: MasterSkuDocument; newSku: MasterSkuDocument; movedMappings: number }> {
+  /** Phần chung của xem trước và thay thế: thành phần mã mới + kế hoạch đồng bộ website (chưa ghi gì). */
+  private async planReplace(code: string, dto: ReplaceMasterSkuDto): Promise<{ old: MasterSkuDocument; next: WebsiteSyncInput['next']; plan: WebsiteSyncPlan; input: WebsiteSyncInput; mappingCount: number }> {
     const old = await this.get(code);
     if (!old.is_active) this.fail(E.INACTIVE, `SKU "${code}" đã bị vô hiệu hóa/thay thế.`, HttpStatus.CONFLICT);
     const next = {
@@ -335,7 +332,45 @@ export class MasterSkusService {
       color_code: dto.color_code ?? old.color_code,
       size: dto.size ?? old.size,
     };
-    if (buildMasterSkuCode(next) === code) this.fail(E.REPLACE_SAME, 'SKU mới trùng SKU cũ — phải đổi ít nhất 1 thành phần.', HttpStatus.BAD_REQUEST);
+    const newCode = buildMasterSkuCode(next);
+    if (newCode === code) this.fail(E.REPLACE_SAME, 'SKU mới trùng SKU cũ — phải đổi ít nhất 1 thành phần.', HttpStatus.BAD_REQUEST);
+    const colorChanged = next.color_code !== old.color_code;
+    const color = colorChanged ? await this.colorModel.findOne({ code: next.color_code }) : null;
+    const mappings = await this.mappingModel.find({ master_sku: code }).select('platform shop_id seller_sku').lean();
+    const input: WebsiteSyncInput = {
+      oldCode: code,
+      oldCategoryCode: old.category_code,
+      oldModelNo: old.model_no,
+      next,
+      newCode,
+      newColorName: color?.name ?? null,
+      colorChanged,
+      sizeChanged: next.size !== old.size,
+    };
+    const plan = await planWebsiteSync(this.connection, mappings, input);
+    return { old, next, plan, input, mappingCount: mappings.length };
+  }
+
+  /** Xem trước "Thay thế SKU": mã mới, bao nhiêu liên kết chuyển, website tự đổi gì, sàn nào phải sửa tay. Không ghi gì. */
+  async previewReplace(code: string, dto: ReplaceMasterSkuDto): Promise<{ newMasterSku: string; mappingCount: number; website: WebsiteSyncPlan; skuExists: boolean }> {
+    const { plan, input, mappingCount } = await this.planReplace(code, dto);
+    const skuExists = (await this.skuModel.exists({ master_sku: input.newCode })) !== null;
+    if (skuExists) plan.blockers.unshift(`SKU nội bộ "${input.newCode}" đã tồn tại — chọn thành phần khác.`);
+    return { newMasterSku: input.newCode, mappingCount, website: plan, skuExists };
+  }
+
+  /**
+   * THAY THẾ SKU — cách duy nhất để "sửa" mã đã đặt sai: tạo SKU mới (giữ tên/kích
+   * thước), chuyển mọi liên kết SKU sàn sang SKU mới, khóa SKU cũ + replaced_by.
+   * 1 transaction. Lịch sử cũ nguyên vẹn, tra SKU cũ vẫn biết đã thay bằng gì.
+   * 18/12/2026 — website AURELLE / Chợ Phiên đổi mã biến thể theo SKU mới cùng transaction (chỉ khi giữ
+   * nguyên danh mục + số mẫu); Lazada / Tiki phải sửa tay → trả trong `website.manual`.
+   */
+  async replace(code: string, dto: ReplaceMasterSkuDto, actorId: string): Promise<{ oldSku: MasterSkuDocument; newSku: MasterSkuDocument; movedMappings: number; website: WebsiteSyncPlan }> {
+    const { next, plan, input } = await this.planReplace(code, dto);
+    // Mã mới đã có trên website → dừng TRƯỚC khi đổi gì (không để kho đổi rồi website kẹt).
+    if (plan.blockers.length > 0) this.fail(E.REPLACE_WEBSITE_CONFLICT, plan.blockers.join(' '), HttpStatus.CONFLICT);
+    const old = await this.get(code);
 
     return this.runTx(async (session) => {
       const newSku = await this.create({
@@ -353,13 +388,28 @@ export class MasterSkusService {
       await this.assignmentModel.updateMany({ master_sku: code }, { $set: { master_sku: newSku.master_sku } }, { session });
       await this.lots.relabel({ master_sku: code }, newSku.master_sku, session);
       await this.moveReservationKey({ stock_key: stockKeyOf(code, '', '', '') }, null, newSku.master_sku, session);
+      // 18/12/2026 — đồng bộ mã mới sang website (AURELLE, Chợ Phiên) trong cùng transaction.
+      await applyWebsiteRenames(this.connection, plan, input, session, {
+        updateMapping: async (mappingId, sellerSku, normalized) => {
+          await this.mappingModel.updateOne({ _id: mappingId }, { $set: { seller_sku: sellerSku, seller_sku_normalized: normalized } }, { session });
+        },
+        renameProductMaster: async (platform, shopId, from, to) => {
+          // Giữ nguyên hồ sơ đo / đóng gói của dòng cũ bằng cách ĐỔI TÊN tại chỗ; nếu dòng mã mới đã có thì chỉ ngừng dùng dòng cũ.
+          const clash = await this.productMasterModel.exists({ platform, shop_id: shopId, seller_sku: to }).session(session);
+          if (clash) {
+            await this.productMasterModel.updateOne({ platform, shop_id: shopId, seller_sku: from }, { $set: { retired: true, retired_at: new Date() } }, { session });
+          } else {
+            await this.productMasterModel.updateOne({ platform, shop_id: shopId, seller_sku: from }, { $set: { seller_sku: to } }, { session });
+          }
+        },
+      });
       const oldSku = await this.skuModel.findOneAndUpdate(
         { master_sku: code, is_active: true },
         { $set: { is_active: false, replaced_by: newSku.master_sku } },
         { returnDocument: 'after', session },
       );
       if (!oldSku) this.fail(E.INACTIVE, `SKU "${code}" vừa bị người khác thay đổi.`, HttpStatus.CONFLICT);
-      return { oldSku, newSku, movedMappings: moved.modifiedCount };
+      return { oldSku, newSku, movedMappings: moved.modifiedCount, website: plan };
     });
   }
 

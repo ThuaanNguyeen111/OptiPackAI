@@ -14,6 +14,7 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import type { AuthenticatedUser } from '../auth/interfaces/authenticated-request.interface';
 import { UserRole } from '../../common/enums/user-role.enum';
 import { Features } from '../role-permissions/feature-scope';
+import type { WebsiteSyncPlan } from './master-sku-website-sync';
 
 const READERS = [UserRole.ADMIN, UserRole.STORE_OWNER, UserRole.WAREHOUSE_STAFF, UserRole.PACKAGING_STAFF];
 
@@ -23,6 +24,12 @@ const skuRes = (s: MasterSkuDocument): Record<string, unknown> => ({
   name: s.name, gender: s.gender, lengthCm: s.length_cm, widthCm: s.width_cm, heightCm: s.height_cm, weightKg: s.weight_kg,
   isFragile: s.is_fragile, isActive: s.is_active, replacedBy: s.replaced_by,
   createdBy: s.created_by, // 22/10/2026 — 'system:auto-create' = tự tạo từ SKU AURELLE đúng quy tắc
+});
+const websiteRes = (w: WebsiteSyncPlan): Record<string, unknown> => ({
+  newCode: w.newCode,
+  renamed: w.renames.map((r) => ({ platform: r.platform, shopId: r.shopId, from: r.oldSellerSku, to: r.newSellerSku })),
+  manual: w.manual.map((m) => ({ platform: m.platform, shopId: m.shopId, sellerSku: m.sellerSku, reason: m.reason })),
+  blockers: w.blockers,
 });
 const mapRes = (m: MarketplaceSkuMappingDocument): Record<string, unknown> => ({
   id: m._id.toString(), platform: m.platform, shopId: m.shop_id, sellerSku: m.seller_sku, masterSku: m.master_sku, createdAt: m.created_at ?? null,
@@ -119,7 +126,14 @@ export class MasterSkusController {
   @ApiOperation({ summary: "THAY THẾ SKU đặt sai: tạo SKU mới + chuyển liên kết sàn + khóa SKU cũ (replaced_by), 1 transaction." })
   async replace(@Param('code') code: string, @Body() dto: ReplaceMasterSkuDto, @CurrentUser() user: AuthenticatedUser): Promise<Record<string, unknown>> {
     const r = await this.service.replace(code, dto, user.userId);
-    return { oldSku: skuRes(r.oldSku), newSku: skuRes(r.newSku), movedMappings: r.movedMappings };
+    return { oldSku: skuRes(r.oldSku), newSku: skuRes(r.newSku), movedMappings: r.movedMappings, website: websiteRes(r.website) };
+  }
+
+  @Post(':code/replace-preview') @Roles(UserRole.ADMIN)
+  @ApiOperation({ summary: 'XEM TRƯỚC "Thay thế SKU": mã mới, số liên kết chuyển, website tự đổi gì, sàn nào phải sửa tay. Không ghi gì.' })
+  async previewReplace(@Param('code') code: string, @Body() dto: ReplaceMasterSkuDto): Promise<Record<string, unknown>> {
+    const r = await this.service.previewReplace(code, dto);
+    return { newMasterSku: r.newMasterSku, mappingCount: r.mappingCount, skuExists: r.skuExists, website: websiteRes(r.website) };
   }
 
   @Get(':code/mappings') @Roles(...READERS)

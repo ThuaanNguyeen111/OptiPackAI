@@ -1,9 +1,9 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useState, type ReactNode } from 'react'
 import { ConfirmDialog } from './ConfirmDialog'
 
 export type ConfirmOptions = {
   title: string
-  message: string
+  message: ReactNode
   confirmLabel: string
   cancelLabel: string
   /** Thao tác không hoàn tác: nút xác nhận màu đỏ. */

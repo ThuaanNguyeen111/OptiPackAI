@@ -19,7 +19,9 @@ import {
   lookupStockAvailability,
   previewMasterSku,
   purgeMasterSku,
+  previewMasterSkuReplace,
   replaceMasterSku,
+  type SkuReplaceWebsite,
   updateMasterSku,
   setColorActive,
   setMasterSkuActive,
@@ -67,6 +69,8 @@ import {
 } from '../../components/ui/Table'
 import { ApiError, formatApiError, getApiErrorCode } from '../../lib/api'
 import { useConfirm } from '../../components/ui/use-confirm'
+import { ResultDialog } from '../../components/ui/ResultDialog'
+import { ReplaceSkuImpact } from '../../components/warehouse/ReplaceSkuImpact'
 import { formatDimsCm, formatKg } from '../../utils/units'
 import type { CategoryRecord } from '../../types/warehouse-admin'
 import { RetireSkuDialog } from './RetireSkuDialog'
@@ -740,6 +744,50 @@ function MasterSkuDetail({
   const [color, setColor] = useState('')
   const [reason, setReason] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const [manualAfter, setManualAfter] = useState<SkuReplaceWebsite | null>(null)
+
+  /** Xem trước tác động (không ghi) → hỏi xác nhận → thay thế; sàn phải sửa tay thì báo lại sau khi xong. */
+  async function replaceWithPreview() {
+    setError(null)
+    const input = { color_code: color, reason: reason.trim() }
+    try {
+      const preview = await previewMasterSkuReplace(code, input)
+      const blockers = [...preview.website.blockers]
+      if (preview.skuExists && blockers.length === 0) {
+        blockers.push(vi ? `SKU nội bộ "${preview.newMasterSku}" đã tồn tại — chọn màu khác.` : `SKU "${preview.newMasterSku}" already exists.`)
+      }
+      if (blockers.length > 0) {
+        setError(blockers.join(' '))
+        return
+      }
+      const ok = await confirm({
+        title: vi ? 'Thay thế SKU' : 'Replace SKU',
+        message: (
+          <ReplaceSkuImpact
+            oldCode={code}
+            newCode={preview.newMasterSku}
+            mappingCount={preview.mappingCount}
+            website={preview.website}
+            vi={vi}
+          />
+        ),
+        confirmLabel: vi ? 'Thay thế' : 'Replace',
+        cancelLabel: vi ? 'Hủy' : 'Cancel',
+        danger: true,
+      })
+      if (!ok) return
+      const result = await replaceMasterSku(code, input)
+      onNotice(
+        vi
+          ? `Đã thay bằng ${result.newSku}, chuyển ${result.movedMappings} liên kết.`
+          : `Replaced by ${result.newSku}.`,
+      )
+      if (result.website.manual.length > 0) setManualAfter(result.website)
+      onChanged()
+    } catch (err: unknown) {
+      setError(formatApiError(err))
+    }
+  }
 
   async function reload() {
     const [links, pending] = await Promise.all([listSkuMappings(code), listUnmappedSellerSkus()])
@@ -887,16 +935,7 @@ function MasterSkuDetail({
         onSubmit={(e) => {
           e.preventDefault()
           if (!color || reason.trim().length < 3) return
-          void replaceMasterSku(code, { color_code: color, reason: reason.trim() })
-            .then((result) => {
-              onNotice(
-                vi
-                  ? `Đã thay bằng ${result.newSku}, chuyển ${result.movedMappings} liên kết.`
-                  : `Replaced by ${result.newSku}.`,
-              )
-              onChanged()
-            })
-            .catch((err: unknown) => setError(formatApiError(err)))
+          void replaceWithPreview()
         }}
       >
         <Select searchable
@@ -962,6 +1001,27 @@ function MasterSkuDetail({
       >
         {vi ? 'Xoá hẳn' : 'Delete permanently'}
       </Button>
+      {manualAfter ? (
+        <ResultDialog
+          tone="success"
+          title={vi ? 'Đã thay SKU — còn việc phải sửa tay' : 'SKU replaced — manual steps left'}
+          message={
+            vi
+              ? 'Kho và website đã dùng mã mới. Các sàn dưới đây OptiPack không ghi mã người bán lên sàn được: sửa mã trên sàn, đồng bộ lại rồi nối SKU sàn mới vào SKU nội bộ mới.'
+              : 'Warehouse and storefront use the new code. Fix the seller SKU on the marketplaces below, sync again and map the new seller SKU.'
+          }
+          onClose={() => setManualAfter(null)}
+          okLabel={vi ? 'Đã rõ' : 'Got it'}
+        >
+          <ul className="space-y-1 text-sm text-ink-muted">
+            {manualAfter.manual.map((row) => (
+              <li key={`${row.platform}|${row.shopId}|${row.sellerSku}`}>
+                {platformName(row.platform)} · {row.shopId} · <span className="font-mono">{row.sellerSku}</span>
+              </li>
+            ))}
+          </ul>
+        </ResultDialog>
+      ) : null}
       {confirmDialog}
     </div>
   )

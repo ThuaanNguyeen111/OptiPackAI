@@ -10,8 +10,9 @@ import { MarketplacePlatform } from '../marketplace-integration/enums/platform.e
 describe('MasterSkusService — K4a', () => {
   let colorModel: { findOne: jest.Mock; findOneAndUpdate: jest.Mock };
   let skuModel: { create: jest.Mock; findOne: jest.Mock; findOneAndUpdate: jest.Mock; countDocuments: jest.Mock; updateOne: jest.Mock };
-  let mappingModel: { findOne: jest.Mock; create: jest.Mock; updateMany: jest.Mock; countDocuments: jest.Mock };
-  let productMasterModel: { findOne: jest.Mock; find: jest.Mock };
+  let mappingModel: { findOne: jest.Mock; find: jest.Mock; create: jest.Mock; updateMany: jest.Mock; updateOne: jest.Mock; countDocuments: jest.Mock };
+  let connection: { startSession: jest.Mock; models: Record<string, unknown> };
+  let productMasterModel: { findOne: jest.Mock; find: jest.Mock; exists: jest.Mock; updateOne: jest.Mock };
   let categoriesService: { getActiveLevel2: jest.Mock };
   let assignmentModel: { find: jest.Mock; findOne: jest.Mock; updateOne: jest.Mock; updateMany: jest.Mock; deleteOne: jest.Mock; aggregate: jest.Mock };
   let movementModel: { create: jest.Mock };
@@ -26,11 +27,18 @@ describe('MasterSkusService — K4a', () => {
   beforeEach(() => {
     colorModel = { findOne: jest.fn().mockResolvedValue({ code: 'DEN', is_active: true }), findOneAndUpdate: jest.fn() };
     skuModel = { create: jest.fn().mockImplementation((docs: Record<string, unknown>[]) => Promise.resolve(docs)), findOne: jest.fn(), findOneAndUpdate: jest.fn(), countDocuments: jest.fn(), updateOne: jest.fn() };
-    mappingModel = { findOne: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue([{}]), updateMany: jest.fn().mockResolvedValue({ modifiedCount: 2 }), countDocuments: jest.fn() };
+    mappingModel = {
+      findOne: jest.fn().mockResolvedValue(null),
+      // 18/12/2026 — thay thế SKU đọc các liên kết để lập kế hoạch đồng bộ website (mặc định: chưa nối sàn nào).
+      find: jest.fn().mockReturnValue({ select: jest.fn().mockReturnValue({ lean: jest.fn().mockResolvedValue([]) }) }),
+      create: jest.fn().mockResolvedValue([{}]), updateMany: jest.fn().mockResolvedValue({ modifiedCount: 2 }), updateOne: jest.fn().mockResolvedValue({}), countDocuments: jest.fn(),
+    };
     productMasterModel = {
       findOne: jest.fn().mockReturnValue({ select: jest.fn().mockReturnValue({ lean: jest.fn().mockResolvedValue({ _id: 'pm' }) }) }),
       // 10/11/2026 — autoMapForMaster: chưa có SKU sàn nào cùng mã (mặc định).
       find: jest.fn().mockReturnValue({ select: jest.fn().mockReturnValue({ lean: jest.fn().mockResolvedValue([]) }) }),
+      exists: jest.fn().mockReturnValue({ session: jest.fn().mockResolvedValue(null) }),
+      updateOne: jest.fn().mockResolvedValue({}),
     };
     assignmentModel = {
       find: jest.fn().mockReturnValue({ session: jest.fn().mockResolvedValue([]) }),
@@ -41,7 +49,8 @@ describe('MasterSkusService — K4a', () => {
     movementModel = { create: jest.fn().mockResolvedValue([]) };
     categoriesService = { getActiveLevel2: jest.fn().mockResolvedValue({ code: 'ATHUN', size_scale: ['S', 'M', 'L'] }) };
     const session = { withTransaction: jest.fn(async (fn: () => Promise<void>) => fn()), endSession: jest.fn() };
-    service = new MasterSkusService(colorModel as never, skuModel as never, mappingModel as never, productMasterModel as never, categoriesService as never, { startSession: jest.fn().mockResolvedValue(session) } as never, assignmentModel as never, movementModel as never);
+    connection = { startSession: jest.fn().mockResolvedValue(session), models: {} };
+    service = new MasterSkusService(colorModel as never, skuModel as never, mappingModel as never, productMasterModel as never, categoriesService as never, connection as never, assignmentModel as never, movementModel as never);
   });
 
   it('ghép mã đúng quy ước: danh mục-mẫu 3 số-màu-size', () => {

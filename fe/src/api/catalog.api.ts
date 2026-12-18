@@ -338,16 +338,68 @@ export async function updateMasterSku(
   return saved
 }
 
+/** Website tự đổi mã gì, sàn nào phải sửa tay, có gì chặn (18/12/2026). */
+export type SkuReplaceWebsite = {
+  newCode: string
+  renamed: { platform: string; shopId: string; from: string; to: string }[]
+  manual: { platform: string; shopId: string; sellerSku: string; reason: string }[]
+  blockers: string[]
+}
+
+function mapReplaceWebsite(raw: unknown): SkuReplaceWebsite {
+  const row = asRecord(raw)
+  const list = (value: unknown): Record<string, unknown>[] =>
+    Array.isArray(value) ? value.map(asRecord).filter((item): item is Record<string, unknown> => item !== null) : []
+  return {
+    newCode: pickString(row?.newCode),
+    renamed: list(row?.renamed).map((item) => ({
+      platform: pickString(item.platform),
+      shopId: pickString(item.shopId),
+      from: pickString(item.from),
+      to: pickString(item.to),
+    })),
+    manual: list(row?.manual).map((item) => ({
+      platform: pickString(item.platform),
+      shopId: pickString(item.shopId),
+      sellerSku: pickString(item.sellerSku),
+      reason: pickString(item.reason),
+    })),
+    blockers: Array.isArray(row?.blockers) ? row.blockers.map((item) => pickString(item)).filter(Boolean) : [],
+  }
+}
+
+type ReplaceInput = {
+  category_code?: string
+  model_no?: number
+  color_code?: string
+  size?: string
+  reason: string
+}
+
+/** Xem trước "Thay thế SKU": không ghi gì. */
+export async function previewMasterSkuReplace(
+  code: string,
+  input: ReplaceInput,
+): Promise<{ newMasterSku: string; mappingCount: number; skuExists: boolean; website: SkuReplaceWebsite }> {
+  const res = asRecord(
+    await apiRequest<unknown>(`/master-skus/${encodeURIComponent(code)}/replace-preview`, {
+      method: 'POST',
+      body: input,
+      auth: true,
+    }),
+  )
+  return {
+    newMasterSku: pickString(res?.newMasterSku),
+    mappingCount: pickNumber(res?.mappingCount) ?? 0,
+    skuExists: res?.skuExists === true,
+    website: mapReplaceWebsite(res?.website),
+  }
+}
+
 export async function replaceMasterSku(
   code: string,
-  input: {
-    category_code?: string
-    model_no?: number
-    color_code?: string
-    size?: string
-    reason: string
-  },
-): Promise<{ newSku: string; movedMappings: number }> {
+  input: ReplaceInput,
+): Promise<{ newSku: string; movedMappings: number; website: SkuReplaceWebsite }> {
   const res = asRecord(
     await apiRequest<unknown>(`/master-skus/${encodeURIComponent(code)}/replace`, {
       method: 'POST',
@@ -359,6 +411,7 @@ export async function replaceMasterSku(
   return {
     newSku: next?.masterSku ?? '',
     movedMappings: pickNumber(res?.movedMappings) ?? 0,
+    website: mapReplaceWebsite(res?.website),
   }
 }
 

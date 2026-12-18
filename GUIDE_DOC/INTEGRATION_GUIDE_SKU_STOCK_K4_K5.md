@@ -386,7 +386,15 @@ POST /master-skus/ATHUN-005-DEN-M/replace
     "newSku": { "masterSku": "ATHUN-005-TRANG-M", ... }, "movedMappings": 2 }
 ```
 
-Kiểm tra `GET .../sku-bin-assignments` → dòng tồn giờ có `masterSku: "ATHUN-005-TRANG-M"`, số lượng giữ nguyên. Cả 2 listing Lazada đã nối sang SKU mới. _(Làm xong nhớ thay ngược lại hoặc tạo lại dữ liệu nếu muốn giữ ví dụ Đen cho các phần sau.)_
+Kiểm tra `GET .../sku-bin-assignments` → dòng tồn giờ có `masterSku: "ATHUN-005-TRANG-M"`, số lượng giữ nguyên. Cả 2 listing Lazada đã nối sang SKU mới.
+
+**🆕 18/12/2026 — đồng bộ sang website.** Kho đổi nhãn trong transaction; nay website AURELLE / Chợ Phiên đổi mã biến thể **cùng transaction** (hoặc cả hai, hoặc không gì):
+
+- Tự đổi khi: liên kết thuộc AURELLE / Chợ Phiên, mã trên website đang đúng bằng SKU nội bộ cũ, và chỉ đổi **màu / size** (giữ nguyên danh mục + số mẫu). Đổi: `sku`, `sku_color_code`, nhãn màu / size, tên biến thể, dòng giỏ hàng đang giữ mã cũ, mã SKU sàn trong bảng nối (để đẩy tồn tìm đúng biến thể) và dòng `product_master` (đổi tên tại chỗ, giữ hồ sơ đo / đóng gói).
+- Không tự đổi (trả trong `website.manual` kèm lý do): Lazada, Tiki (OptiPack không ghi mã người bán lên sàn); đổi danh mục / số mẫu; biến thể không theo quy tắc.
+- Chặn (409 `MSKU_REPLACE_WEBSITE_CONFLICT`, chưa đổi gì): website đã có biến thể mang mã mới.
+- Giữ nguyên: dòng đơn và phiếu trả cũ trên website, sổ kho và phiếu nhập cũ — là bản ghi lúc đó.
+- Xem trước (không ghi): `POST /master-skus/:code/replace-preview` cùng body với `replace`. Màn **Cấu hình kho → SKU nội bộ → Thay thế SKU** gọi xem trước, hiện hộp xác nhận liệt kê tác động, và sau khi thay báo lại các sàn phải sửa tay. _(Làm xong nhớ thay ngược lại hoặc tạo lại dữ liệu nếu muốn giữ ví dụ Đen cho các phần sau.)_
 
 ### Trường hợp 4.7 — Liên kết tạo trước khi deploy K4b / kiểm tra còn sót
 

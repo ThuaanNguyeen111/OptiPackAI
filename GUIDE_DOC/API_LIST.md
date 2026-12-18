@@ -750,6 +750,7 @@ Lỗi: `DOC_NO_ORDERS` (409, nhóm không còn đơn hợp lệ), `DOC_SHIPMENT_
 | POST                  | `/master-skus`                                                         | Admin                                    | Tạo — hệ thống tự ghép mã                  |
 | PATCH · DELETE        | `/master-skus/:code`                                                   | Admin                                    | Sửa thuộc tính mô tả · vô hiệu hóa         |
 | POST                  | `/master-skus/:code/reactivate` · `/:code/replace` · `/:code/mappings` | Admin                                    | Kích hoạt lại · Thay thế SKU · Nối SKU sàn |
+| POST                  | `/master-skus/:code/replace-preview`                                   | Admin                                    | 🆕 18/12: xem trước "Thay thế SKU" — không ghi gì. Response `{ newMasterSku, mappingCount, skuExists, website: { renamed[], manual[], blockers[] } }`. `replace` cũng trả `website` (cùng dạng); mã mới đã có trên website → 409 `MSKU_REPLACE_WEBSITE_CONFLICT` |
 | DELETE                | `/master-skus/mappings/:id`                                            | Admin                                    | Bỏ nối                                     |
 
 > 🔄 K4a: `pick-item` + Picking List lọc thêm platform/shop_id; pick-item chạy trong 1 transaction. Request/response không đổi.
