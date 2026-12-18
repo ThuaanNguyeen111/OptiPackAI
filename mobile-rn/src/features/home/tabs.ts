@@ -1,11 +1,10 @@
 import { UserRole } from '@/features/auth/auth-models';
 
-type NativeRoute = 'overview' | 'pick' | 'stock' | 'packing' | 'shipping' | 'returns';
-/** Màn của app ngoài tab dưới, mở từ Menu. */
-type MenuRoute = `/${NativeRoute}` | '/warehouse-returns' | '/orders' | '/order-groups';
+type NativeRoute = 'overview' | 'pick' | 'stock' | 'packing' | 'shipping' | 'returns' | 'orders' | 'order-groups' | 'warehouse-returns';
+type MenuRoute = `/${NativeRoute}`;
 
 /** Tab việc. `web`: một trang của web mở trong WebView chung (tab `web`); `native`: màn của app. */
-export type WorkKey = 'overview' | 'pick' | 'stock' | 'packing' | 'shipping' | 'returns';
+export type WorkKey = 'overview' | 'pick' | 'stock' | 'packing' | 'shipping' | 'returns' | 'orders' | 'groups' | 'inbound';
 export type WorkTab = { key: WorkKey; label: string; needs: string[] } & (
   | { kind: 'native'; route: NativeRoute }
   | { kind: 'web'; path: string }
@@ -19,20 +18,24 @@ export const WORK_TABS: Record<WorkKey, WorkTab> = {
   packing: { key: 'packing', label: 'Đóng gói', needs: ['packing'], kind: 'native', route: 'packing' },
   shipping: { key: 'shipping', label: 'Giao hàng', needs: ['shipping'], kind: 'native', route: 'shipping' },
   returns: { key: 'returns', label: 'Trả hàng', needs: ['returns'], kind: 'native', route: 'returns' },
+  orders: { key: 'orders', label: 'Đơn hàng', needs: ['orders'], kind: 'native', route: 'orders' },
+  groups: { key: 'groups', label: 'Nhóm đơn', needs: ['order_groups'], kind: 'native', route: 'order-groups' },
+  inbound: { key: 'inbound', label: 'Hàng hoàn', needs: ['picking'], kind: 'native', route: 'warehouse-returns' },
 };
 
-/** Thanh dưới 3 mục: tối đa 2 tab việc + Menu (Thông báo ở đầu Menu; mọi trang còn lại nằm trong Menu). */
-const MAX_WORK_TABS = 2;
+/** Thanh dưới tối đa 5 mục: 4 tab việc + Menu (Thông báo ở đầu Menu; mọi trang còn lại nằm trong Menu). */
+const MAX_WORK_TABS = 4;
 
 const PREFERRED: Record<UserRole, WorkKey[]> = {
-  [UserRole.WAREHOUSE_STAFF]: ['pick', 'stock'],
+  [UserRole.WAREHOUSE_STAFF]: ['pick', 'stock', 'inbound'],
   [UserRole.PACKAGING_STAFF]: ['packing'],
   [UserRole.SHIPPING_COORDINATOR]: ['shipping'],
-  [UserRole.STORE_OWNER]: ['overview', 'returns'],
-  [UserRole.ADMIN]: ['overview', 'packing'],
+  [UserRole.STORE_OWNER]: ['overview', 'orders', 'groups', 'returns'],
+  [UserRole.ADMIN]: ['overview', 'pick', 'packing', 'orders'],
 };
 
-const ALL_WORK: WorkKey[] = ['overview', 'pick', 'stock', 'packing', 'shipping', 'returns'];
+/** Bù chỗ trống khi Admin bật thêm trang cho vai trò: việc theo dòng chảy đơn trước. */
+const ALL_WORK: WorkKey[] = ['overview', 'pick', 'packing', 'shipping', 'orders', 'groups', 'returns', 'stock', 'inbound'];
 
 const allowed = (needs: string[], features: Set<string>): boolean => needs.some((f) => features.has(f));
 
@@ -72,6 +75,9 @@ const SECTION_OF: Record<string, WorkKey> = {
   packing: 'packing', 'packing-group': 'packing', 'packing-view': 'packing',
   shipping: 'shipping', shipment: 'shipping', 'shipment-new': 'shipping',
   returns: 'returns', return: 'returns',
+  orders: 'orders', order: 'orders',
+  'order-groups': 'groups', 'order-group': 'groups',
+  'warehouse-returns': 'inbound', 'return-inspect': 'inbound',
 };
 
 /** Tab sáng trên thanh dưới cho màn đang mở; màn không thuộc tab việc nào của vai trò này → Menu. */

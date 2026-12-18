@@ -5,17 +5,18 @@ import { activeNavKey, menuFor, webTabFor, workTabsFor } from '@/features/home/t
 const labels = (role: UserRole, features: Set<string>) => workTabsFor(role, features).map((t) => t.label);
 
 describe('tab theo vai trò', () => {
-  it('tối đa 2 tab việc (thêm Thông báo + Menu là 4), việc chính của vai trò đứng đầu', () => {
-    expect(labels(UserRole.WAREHOUSE_STAFF, defaultFeaturesFor(UserRole.WAREHOUSE_STAFF))).toEqual(['Lấy hàng', 'Kho']);
+  it('tối đa 4 tab việc (thêm Menu là 5), việc chính của vai trò đứng đầu', () => {
+    expect(labels(UserRole.WAREHOUSE_STAFF, defaultFeaturesFor(UserRole.WAREHOUSE_STAFF))).toEqual(['Lấy hàng', 'Kho', 'Hàng hoàn']);
     expect(labels(UserRole.PACKAGING_STAFF, defaultFeaturesFor(UserRole.PACKAGING_STAFF))).toEqual(['Đóng gói']);
     expect(labels(UserRole.SHIPPING_COORDINATOR, defaultFeaturesFor(UserRole.SHIPPING_COORDINATOR))).toEqual(['Giao hàng']);
-    expect(labels(UserRole.STORE_OWNER, defaultFeaturesFor(UserRole.STORE_OWNER))).toEqual(['Tổng quan', 'Trả hàng']);
-    expect(labels(UserRole.ADMIN, defaultFeaturesFor(UserRole.ADMIN))).toEqual(['Tổng quan', 'Đóng gói']);
+    expect(labels(UserRole.STORE_OWNER, defaultFeaturesFor(UserRole.STORE_OWNER))).toEqual(['Tổng quan', 'Đơn hàng', 'Nhóm đơn', 'Trả hàng']);
+    expect(labels(UserRole.ADMIN, defaultFeaturesFor(UserRole.ADMIN))).toEqual(['Tổng quan', 'Lấy hàng', 'Đóng gói', 'Đơn hàng']);
   });
 
   it('Admin tắt trang thì tab biến mất, bật thêm thì tab mới vào sau tab quen thuộc', () => {
     expect(labels(UserRole.PACKAGING_STAFF, new Set(['shipping']))).toEqual(['Giao hàng']);
-    expect(labels(UserRole.SHIPPING_COORDINATOR, new Set(['shipping', 'dashboard', 'packing']))).toEqual(['Giao hàng', 'Tổng quan']);
+    expect(labels(UserRole.SHIPPING_COORDINATOR, new Set(['shipping', 'dashboard', 'packing']))).toEqual(['Giao hàng', 'Tổng quan', 'Đóng gói']);
+    expect(labels(UserRole.PACKAGING_STAFF, new Set(['packing', 'dashboard', 'picking', 'orders', 'shipping']))).toHaveLength(4);
   });
 
   it('mọi tab việc là màn của app; trang web mở từ Menu không làm sáng tab nào', () => {
@@ -27,7 +28,9 @@ describe('tab theo vai trò', () => {
     }
     expect(workTabsFor(UserRole.ADMIN, defaultFeaturesFor(UserRole.ADMIN))).toMatchObject([
       { key: 'overview', route: 'overview' },
+      { key: 'pick', route: 'pick' },
       { key: 'packing', route: 'packing' },
+      { key: 'orders', route: 'orders' },
     ]);
   });
 
@@ -72,6 +75,14 @@ describe('thanh dưới sáng đúng khu của màn đang mở', () => {
     expect(keys).toContain('pick');
     expect(activeNavKey('/pick-group/abc', warehouse, null)).toBe('pick');
     expect(activeNavKey('/pick', warehouse, null)).toBe('pick');
+  });
+
+  it('Hàng hoàn và màn kiểm hàng hoàn sáng tab Hàng hoàn; đơn của Admin sáng Đơn hàng', () => {
+    expect(activeNavKey('/warehouse-returns', warehouse, null)).toBe('inbound');
+    expect(activeNavKey('/return-inspect/abc', warehouse, null)).toBe('inbound');
+    const admin = workTabsFor(UserRole.ADMIN, defaultFeaturesFor(UserRole.ADMIN));
+    expect(activeNavKey('/order/abc', admin, null)).toBe('orders');
+    expect(activeNavKey('/order-group/abc', admin, null)).toBe('menu');
   });
 
   it('màn không thuộc tab việc nào của vai trò này sáng Menu', () => {
