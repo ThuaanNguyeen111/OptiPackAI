@@ -73,6 +73,7 @@ jobs:
                 storefront/*) storefront=true ;;
                 chophien/*) chophien=true ;;
                 packages/storefront-core/*) storefront=true chophien=true ;;
+                packages/ops-core/*) fe=true ;;
                 packer/*) packer=true ;;
                 k8s/*|scripts/k8s-*) k8s=true ;;
                 ''|docs/*|GUIDE_DOC/*|submit/*|mobile/*|.claude/*|.husky/*|*.md|.mcp.json|.prettierrc|.env.example|commitlint.config.mjs) ;;

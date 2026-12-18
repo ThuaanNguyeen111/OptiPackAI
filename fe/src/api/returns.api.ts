@@ -1,14 +1,14 @@
 import { apiRequest } from '../lib/api'
+import { listShipments } from './shipments.api'
 import type {
-  ExchangeItem,
   InspectReturnLineInput,
   QuarantineLine,
   ReturnActionInput,
-  ReturnInspectionLine,
-  ReturnItem,
   ReturnListResult,
   ReturnRequest,
 } from '../types/returns'
+import { mapQuarantineLine, mapReturnRequest } from '@optipack/ops-core/returns'
+import { asRecord, pickNumber } from '@optipack/ops-core/parse'
 
 function toQuery(params: Record<string, string | undefined>): string {
   const qs = new URLSearchParams()
@@ -18,123 +18,6 @@ function toQuery(params: Record<string, string | undefined>): string {
   }
   const encoded = qs.toString()
   return encoded ? `?${encoded}` : ''
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return null
-  }
-  return value as Record<string, unknown>
-}
-
-function pickString(...values: unknown[]): string {
-  for (const value of values) {
-    if (typeof value === 'string' && value.length > 0) return value
-    if (typeof value === 'number' && Number.isFinite(value)) return String(value)
-  }
-  return ''
-}
-
-function pickNumber(...values: unknown[]): number {
-  for (const value of values) {
-    if (typeof value === 'number' && Number.isFinite(value)) return value
-  }
-  return 0
-}
-
-function toIso(value: unknown): string | null {
-  if (value instanceof Date && !Number.isNaN(value.getTime())) {
-    return value.toISOString()
-  }
-  if (typeof value === 'string' && value.length > 0) return value
-  return null
-}
-
-function mapExchangeItem(raw: unknown): ExchangeItem | null {
-  const row = asRecord(raw)
-  if (!row) return null
-  const sellerSku = pickString(row.sellerSku, row.seller_sku)
-  if (!sellerSku) return null
-  return { sellerSku, quantity: pickNumber(row.quantity) || 1 }
-}
-
-function mapInspection(raw: unknown): ReturnInspectionLine | null {
-  const row = asRecord(raw)
-  if (!row) return null
-  const sellerSku = pickString(row.sellerSku, row.seller_sku)
-  if (!sellerSku) return null
-  return {
-    sellerSku,
-    quantity: pickNumber(row.quantity) || 1,
-    result: pickString(row.result),
-    disposition: pickString(row.disposition) || null,
-    note: pickString(row.note) || null,
-  }
-}
-
-function mapItem(raw: unknown): ReturnItem | null {
-  const row = asRecord(raw)
-  if (!row) return null
-  const sellerSku = pickString(row.sellerSku, row.seller_sku)
-  if (!sellerSku) return null
-  return {
-    sellerSku,
-    quantity: pickNumber(row.quantity) || 1,
-    reasonCode: pickString(row.reasonCode, row.reason_code),
-    reasonLabel: pickString(row.reasonLabel, row.reason_label),
-  }
-}
-
-
-export function mapReturnRequest(raw: unknown): ReturnRequest | null {
-  const row = asRecord(raw)
-  if (!row) return null
-  const id = pickString(row.id, row._id)
-  if (!id) return null
-  const rawItems = Array.isArray(row.items) ? row.items : []
-  const rawExchange = Array.isArray(row.exchangeItems)
-    ? row.exchangeItems
-    : Array.isArray(row.exchange_items)
-      ? row.exchange_items
-      : []
-  const rawInspection = Array.isArray(row.inspection) ? row.inspection : []
-  return {
-    id,
-    rmaCode: pickString(row.rmaCode, row.rma_code),
-    orderGroupId: pickString(row.orderGroupId, row.order_group_id),
-    orderGroupCode: pickString(row.orderGroupCode, row.order_group_code) || null,
-    shipmentId: pickString(row.shipmentId, row.shipment_id) || null,
-    type: pickString(row.type) || 'return_refund',
-    source: pickString(row.source),
-    platform: pickString(row.platform),
-    externalRef: pickString(row.externalRef, row.external_ref) || null,
-    sourceOrderId: pickString(row.sourceOrderId, row.source_order_id) || null,
-    status: pickString(row.status) || 'requested',
-    items: rawItems
-      .map(mapItem)
-      .filter((item): item is ReturnItem => item !== null),
-    exchangeItems: rawExchange
-      .map(mapExchangeItem)
-      .filter((item): item is ExchangeItem => item !== null),
-    inspection: rawInspection
-      .map(mapInspection)
-      .filter((item): item is ReturnInspectionLine => item !== null),
-    replacementStatus:
-      pickString(row.replacementStatus, row.replacement_status) || null,
-    replacementGroupId:
-      pickString(row.replacementGroupId, row.replacement_group_id) || null,
-    replacementGroupCode: pickString(row.replacementGroupCode, row.replacement_group_code) || null,
-    replacementError:
-      pickString(row.replacementError, row.replacement_error) || null,
-    customerNote: pickString(row.customerNote, row.customer_note) || null,
-    decisionNote: pickString(row.decisionNote, row.decision_note) || null,
-    createdBy: pickString(row.createdBy, row.created_by) || null,
-    decidedBy: pickString(row.decidedBy, row.decided_by) || null,
-    version: pickNumber(row.version, row.__v),
-    closedAt: toIso(row.closedAt) ?? toIso(row.closed_at),
-    createdAt: toIso(row.createdAt) ?? toIso(row.created_at),
-    updatedAt: toIso(row.updatedAt) ?? toIso(row.updated_at),
-  }
 }
 
 function requireReturn(raw: unknown): ReturnRequest {
@@ -173,9 +56,21 @@ export async function listReturns(params: {
   }
 }
 
-/** Số phiếu trả đang chờ duyệt (số đếm menu Trả hàng). */
+/** Số phiếu trả đang chờ duyệt. */
 export async function getPendingReturnCount(): Promise<number> {
   return (await listReturns({ status: 'requested', limit: 1 })).total
+}
+
+/**
+ * Số việc hoàn hàng cần theo dõi (số đếm menu Trả hàng): phiếu khách xin trả đang chờ duyệt
+ * cộng vận đơn hãng đang hoàn về kho.
+ */
+export async function getReturnWorkCount(): Promise<number> {
+  const [pending, carrier] = await Promise.all([
+    getPendingReturnCount(),
+    listShipments({ status: 'returning_to_warehouse', limit: 1 }).then((res) => res.total),
+  ])
+  return pending + carrier
 }
 
 export async function getReturn(id: string): Promise<ReturnRequest> {
@@ -281,23 +176,7 @@ export async function createReplacementReturn(
 export async function listQuarantine(): Promise<QuarantineLine[]> {
   const res = await apiRequest<unknown>('/returns/quarantine', { auth: true })
   if (!Array.isArray(res)) return []
-  return res.flatMap((raw) => {
-    const row = asRecord(raw)
-    if (!row) return []
-    const returnId = pickString(row.returnId, row.return_id)
-    if (!returnId) return []
-    return [
-      {
-        returnId,
-        rmaCode: pickString(row.rmaCode, row.rma_code),
-        lineIndex: pickNumber(row.lineIndex, row.line_index),
-        sellerSku: pickString(row.sellerSku, row.seller_sku),
-        quantity: pickNumber(row.quantity) || 1,
-        note: pickString(row.note) || null,
-        since: toIso(row.since),
-      },
-    ]
-  })
+  return res.map(mapQuarantineLine).filter((line): line is QuarantineLine => line !== null)
 }
 
 export async function resolveQuarantine(

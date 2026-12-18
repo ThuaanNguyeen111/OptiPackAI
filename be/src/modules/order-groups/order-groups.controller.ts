@@ -1,3 +1,4 @@
+import { NotifyGroupChangedInterceptor } from './notify-group-changed.interceptor';
 import {
   Body,
   Controller,
@@ -8,6 +9,7 @@ import {
   Post,
   Query,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
 import { SkipThrottle } from '@nestjs/throttler';
 import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -348,6 +350,7 @@ export async function buildOrderGroupResponses(
 @Features('order_groups', 'picking', 'packing', 'shipping')
 @Controller('order-groups')
 @UseGuards(JwtAuthGuard, RolesGuard)
+@UseInterceptors(NotifyGroupChangedInterceptor)
 export class OrderGroupsController {
   constructor(
     private readonly orderGroupsService: OrderGroupsService,

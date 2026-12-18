@@ -34,3 +34,31 @@ export function pickListRowClass(input: {
     input.selected && 'ring-2 ring-primary ring-offset-1 ring-offset-surface',
   )
 }
+
+/** Quét trúng: giữ dấu tích trên món vừa lấy chừng này rồi mới sang món kế. */
+export const PICKED_HOLD_MS = 900
+
+/** Dự phòng khi mất kênh đẩy tin (`listenGroupEvents`): vẫn hỏi lại số đã lấy định kỳ. */
+export const PICK_LIVE_MS = 15_000
+
+/**
+ * Áp số đã lấy theo máy chủ lên danh sách đang hiện. Trả `bumped` là dòng tăng nhiều nhất
+ * (để hiện dấu tích), và giữ nguyên mảng cũ khi không đổi gì để khỏi vẽ lại.
+ */
+export function applyServerPicked<L extends { key: string; qtyPicked: number }>(
+  lines: L[],
+  server: ReadonlyMap<string, number>,
+): { lines: L[]; bumped: { line: L; count: number } | null } {
+  let bumped: { line: L; count: number } | null = null
+  let changed = false
+  const next = lines.map((line) => {
+    const picked = server.get(line.key)
+    if (picked === undefined || picked === line.qtyPicked) return line
+    changed = true
+    const updated = { ...line, qtyPicked: picked }
+    const count = picked - line.qtyPicked
+    if (count > 0 && (!bumped || count > bumped.count)) bumped = { line: updated, count }
+    return updated
+  })
+  return { lines: changed ? next : lines, bumped }
+}

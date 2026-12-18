@@ -9,11 +9,11 @@ export function Card({
   padded = false,
   ...props
 }: ViewProps & { className?: string; padded?: boolean }): React.JSX.Element {
-  return <View className={cn('rounded-lg border border-line bg-surface', padded && 'p-4', className)} {...props} />;
+  return <View className={cn('rounded-lg border-[1.5px] border-frame bg-surface', padded && 'p-4', className)} {...props} />;
 }
 
 export function CardTitle({ className, children }: { className?: string; children: ReactNode }): React.JSX.Element {
-  return <Text className={cn('font-semibold text-lg', className)}>{children}</Text>;
+  return <Text className={cn('font-bold text-lg', className)}>{children}</Text>;
 }
 
 export function CardDescription({ className, children }: { className?: string; children: ReactNode }): React.JSX.Element {

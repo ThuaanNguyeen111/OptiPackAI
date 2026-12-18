@@ -4,10 +4,12 @@ const { colors } = require('./src/theme/tokens.json');
 
 /** RN Android không tự chọn file phông theo fontWeight, nên `font-medium` đổi hẳn fontFamily. */
 const fontWeights = {
-  '.font-normal': 'Inter_400Regular',
-  '.font-medium': 'Inter_500Medium',
-  '.font-semibold': 'Inter_600SemiBold',
-  '.font-bold': 'Inter_700Bold',
+  '.font-normal': 'BeVietnamPro_400Regular',
+  '.font-medium': 'BeVietnamPro_500Medium',
+  '.font-semibold': 'BeVietnamPro_600SemiBold',
+  '.font-bold': 'BeVietnamPro_700Bold',
+  // Mã nhóm, mã ô, SKU. Đứng cuối để thắng `font-normal` mặc định của Text.
+  '.font-mono': 'JetBrainsMono_700Bold',
 };
 
 /** @type {import('tailwindcss').Config} */
@@ -20,8 +22,8 @@ module.exports = {
   theme: {
     extend: {
       colors,
-      fontFamily: { sans: ['Inter_400Regular'], mono: ['monospace'] },
-      borderRadius: { xs: '4px', sm: '6px', md: '8px', lg: '12px', xl: '16px' },
+      fontFamily: { sans: ['BeVietnamPro_400Regular'] },
+      borderRadius: { xs: '4px', sm: '6px', md: '8px', lg: '8px', xl: '16px' },
     },
   },
   plugins: [

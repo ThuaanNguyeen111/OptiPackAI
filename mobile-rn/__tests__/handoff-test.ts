@@ -22,7 +22,8 @@ it('cùng mã trong cửa sổ chỉ tính 1 lần, rời mã rồi quét lại 
   expect(allow('AO', 2400)).toBe(false); // vẫn chĩa vào mã cũ: cửa sổ dời theo lần thấy gần nhất
   expect(allow('AO', 4500)).toBe(true);
   expect(allow('QUAN', 4600)).toBe(true);
-  expect(allow('AO', 4700)).toBe(true);
+  expect(allow('AO', 4700)).toBe(false); // hai nhãn cùng trong khung: đọc xen kẽ không tính lại
+  expect(allow('AO', 6800)).toBe(true);
 });
 
 it('đọc bảng web gửi, bỏ dòng hỏng', () => {

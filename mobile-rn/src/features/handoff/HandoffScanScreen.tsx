@@ -1,30 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
-import { ScrollView, Vibration, View } from 'react-native';
-import { CameraView, useCameraPermissions } from 'expo-camera';
+import { ScrollView, useWindowDimensions, Vibration, View } from 'react-native';
 import { router } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { CheckCircle2, Circle } from 'lucide-react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { CheckCircle2, X } from 'lucide-react-native';
+import { CameraButton, ScannerView } from '@/components/ScannerView';
 import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Text } from '@/components/ui/Text';
+import { PickList, PickRow, ScanBand } from '@/features/picking/PickGroupScreen';
 import { ApiError } from '@/lib/api/api-error';
-import { cn } from '@/lib/cn';
 import { errorMessage } from '@/lib/errors';
 import { useTheme } from '@/theme/theme';
-import { createRepeatGuard, isHandoffLink, type HandoffInfo } from './handoff-model';
+import { isHandoffLink, type HandoffInfo } from './handoff-model';
 import { handoff } from './handoff-repository';
 
 const POLL_MS = 1000; // như trang web /quet-ma: kết quả quét hiện gần như ngay
-const SAME_CODE_MS = 2000;
 
 type Failed = { id: number; code: string; note: string };
-
-const NOTE_BOX = {
-  success: 'border-success bg-success-soft',
-  danger: 'border-danger bg-danger-soft',
-  info: 'border-line bg-surface-alt',
-} as const;
 
 function fatalText(err: unknown): string {
   if (err instanceof ApiError && err.errorCode === 'PROOF_PHOTO_HANDOFF_TAKEN') {
@@ -32,6 +25,8 @@ function fatalText(err: unknown): string {
   }
   return 'Mã nối đã đóng hoặc hết hạn. Trên máy tính bấm «Quét bằng điện thoại» để lấy mã mới.';
 }
+
+const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
 
 const isClosed = (err: unknown) => err instanceof ApiError && (err.errorCode?.startsWith('PROOF_PHOTO_HANDOFF_') ?? false);
 
@@ -47,15 +42,14 @@ function leave() {
  */
 export function HandoffScanScreen({ token }: { token: string }) {
   const { hex } = useTheme();
-  const [permission, requestPermission] = useCameraPermissions();
+  const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
   const [info, setInfo] = useState<HandoffInfo | null>(null);
   const [fatal, setFatal] = useState('');
-  const [cameraError, setCameraError] = useState(false);
   const [failed, setFailed] = useState<Failed[]>([]);
   const [manual, setManual] = useState('');
   const queue = useRef<Promise<void>>(Promise.resolve());
   const nextId = useRef(1);
-  const allow = useRef(createRepeatGuard(SAME_CODE_MS));
 
   useEffect(() => {
     let stop = false;
@@ -94,6 +88,7 @@ export function HandoffScanScreen({ token }: { token: string }) {
     queue.current = queue.current.then(async () => {
       try {
         await handoff.sendCode(token, code);
+        setFailed((prev) => prev.filter((item) => item.code !== code));
       } catch (err: unknown) {
         if (isClosed(err)) setFatal(fatalText(err));
         setFailed((prev) => [{ id, code, note: errorMessage(err) }, ...prev].slice(0, 10));
@@ -104,7 +99,7 @@ export function HandoffScanScreen({ token }: { token: string }) {
   if (fatal) {
     return (
       <SafeAreaView className="flex-1 gap-4 bg-surface p-4">
-        <Text accessibilityRole="header" className="text-lg font-semibold">Quét cho máy tính</Text>
+        <Text accessibilityRole="header" className="text-xl font-semibold">Quét cho máy tính</Text>
         <Alert tone="warning">{fatal}</Alert>
         <Button variant="secondary" onPress={leave}>Thoát</Button>
       </SafeAreaView>
@@ -112,120 +107,60 @@ export function HandoffScanScreen({ token }: { token: string }) {
   }
 
   const board = info?.board ?? null;
-  const doneCount = board ? board.items.filter((i) => i.total > 0 && i.done >= i.total).length : 0;
+  const action = board?.action ?? null;
+  const note = failed[0] ? { tone: 'danger' as const, text: `Chưa gửi được ${failed[0].code}: ${failed[0].note}` } : board?.note ?? null;
+  const submit = () => { send(manual); setManual(''); };
 
   return (
-    <SafeAreaView className="flex-1 bg-surface">
-      <ScrollView contentContainerClassName="gap-3 p-4" keyboardShouldPersistTaps="handled">
-        <View className="flex-row items-center justify-between gap-2">
-          <View className="min-w-0 flex-1">
-            <Text className="text-xs text-ink-muted">OptiPack · Quét cho máy tính</Text>
-            <Text accessibilityRole="header" className="text-lg font-semibold" numberOfLines={2}>
-              {info?.label || 'Đang nối…'}
-            </Text>
-          </View>
-          <Button size="sm" variant="secondary" onPress={leave}>Thoát</Button>
-        </View>
-
-        <View className="h-64 overflow-hidden rounded-lg bg-black">
-          {cameraError ? (
-            <Text className="m-auto p-6 text-center text-white">Không mở được camera. Gõ mã bên dưới.</Text>
-          ) : permission?.granted ? (
-            <CameraView
-              style={{ flex: 1 }}
-              facing="back"
-              onMountError={() => setCameraError(true)}
-              onBarcodeScanned={({ data }) => {
-                const code = data.trim();
-                if (code && allow.current(code, Date.now())) send(code);
-              }}
-            />
-          ) : (
-            <View className="m-auto items-center gap-3 p-6">
-              <Text className="text-center text-white">Cho phép camera để quét mã ô kệ và SKU.</Text>
-              {permission?.canAskAgain !== false ? (
-                <Button size="sm" onPress={() => void requestPermission().catch(() => setCameraError(true))}>
-                  Cấp quyền camera
-                </Button>
-              ) : null}
+    <View className="flex-1">
+      <ScannerView
+        topInset={insets.top}
+        height={Math.round(height * 0.42)}
+        left={<CameraButton Icon={X} label="Thoát" onPress={leave} />}
+        title={(
+          <>
+            <Text accessibilityRole="header" className="text-base font-semibold text-white">Quét cho máy tính</Text>
+            <Text className="text-white" numberOfLines={1}>{info?.label || 'Đang nối…'}</Text>
+          </>
+        )}
+        footer={<ScanBand feedback={note} hint="Quét mã ô kệ hoặc SKU" />}
+        onScan={send}
+      />
+      <ScrollView contentContainerClassName="gap-4 pt-4" contentContainerStyle={{ paddingBottom: insets.bottom + 24 }} keyboardShouldPersistTaps="handled">
+        <View className="gap-4 px-4">
+          {action ? (
+            <Button icon={<CheckCircle2 size={20} color={hex['ui-on-primary']} />} onPress={() => send(action.code)}>
+              {action.label}
+            </Button>
+          ) : null}
+          <View className="flex-row items-end gap-2">
+            <View className="flex-1">
+              <Input
+                accessibilityLabel="Nhập mã ô kệ hoặc SKU"
+                placeholder="Nhập mã ô kệ hoặc SKU"
+                autoCapitalize="characters"
+                autoCorrect={false}
+                value={manual}
+                onChangeText={setManual}
+                onSubmitEditing={submit}
+                returnKeyType="send"
+              />
             </View>
+            <Button size="md" variant="secondary" disabled={!manual.trim()} onPress={submit}>Gửi</Button>
+          </View>
+          {board ? null : (
+            <Text className="text-base text-ink-muted">{info ? 'Chờ máy tính gửi danh sách cần quét' : 'Đang nối với máy tính'}</Text>
           )}
         </View>
-        <Text className="text-sm text-ink-muted">
-          Đưa mã vạch vào khung. Quét được sẽ rung nhẹ và hiện ngay trên máy tính. Quét lại cùng mã: đưa ra khỏi khung rồi đưa vào.
-        </Text>
-
-        <View className="flex-row items-end gap-2">
-          <View className="flex-1">
-            <Input
-              accessibilityLabel="Gõ mã nếu không quét được"
-              placeholder="Gõ mã nếu không quét được"
-              autoCapitalize="characters"
-              autoCorrect={false}
-              value={manual}
-              onChangeText={setManual}
-              onSubmitEditing={() => { send(manual); setManual(''); }}
-              returnKeyType="send"
-            />
-          </View>
-          <Button variant="secondary" disabled={!manual.trim()} onPress={() => { send(manual); setManual(''); }}>
-            Gửi
-          </Button>
-        </View>
-
-        {board?.note ? (
-          <View accessibilityRole="summary" className={cn('rounded-md border-2 px-3 py-2.5', NOTE_BOX[board.note.tone])}>
-            <Text className={cn('text-base font-semibold', board.note.tone === 'success' ? 'text-success' : board.note.tone === 'danger' ? 'text-danger' : 'text-ink')}>
-              {board.note.text}
-            </Text>
-          </View>
-        ) : null}
-
-        {board?.action ? (
-          <Button icon={<CheckCircle2 size={18} color={hex['ui-on-primary']} />} onPress={() => board.action && send(board.action.code)}>
-            {board.action.label}
-          </Button>
-        ) : null}
-
         {board ? (
-          <View className="gap-2">
-            <Text className="text-sm font-semibold">Cần quét · xong {doneCount}/{board.items.length}</Text>
-            {board.items.map((item, i) => {
-              const done = item.total > 0 && item.done >= item.total;
-              return (
-                <View
-                  key={`${item.title}-${i}`}
-                  className={cn(
-                    'flex-row items-start gap-2.5 rounded-md border px-3 py-2',
-                    item.active ? 'border-2 border-primary bg-primary-soft' : done ? 'border-line bg-success-soft' : 'border-line bg-surface',
-                  )}
-                >
-                  {done
-                    ? <CheckCircle2 size={20} color={hex['ui-success']} accessibilityLabel="Đã đủ" />
-                    : <Circle size={20} color={hex['ui-ink-muted']} accessibilityLabel="Chưa đủ" />}
-                  <View className="min-w-0 flex-1">
-                    <Text className="font-bold">{item.title}</Text>
-                    {item.subtitle ? <Text className="text-sm font-medium text-primary">{item.subtitle}</Text> : null}
-                    {item.detail ? <Text className="text-xs text-ink-muted">{item.detail}</Text> : null}
-                  </View>
-                  <Text className={cn('font-bold', done ? 'text-success' : 'text-ink')}>{item.done}/{item.total}</Text>
-                </View>
-              );
-            })}
-          </View>
-        ) : info ? (
-          <Alert tone="info">Đã nối. Chờ máy tính gửi danh sách cần quét…</Alert>
-        ) : null}
-
-        {failed.length > 0 ? (
-          <View className="gap-1.5">
-            <Text className="text-xs font-semibold">Mã chưa gửi được</Text>
-            {failed.map((item) => (
-              <Text key={item.id} className="text-sm text-danger">{item.code}: {item.note}</Text>
+          <PickList picked={sum(board.items.map((item) => item.done))} total={sum(board.items.map((item) => item.total))}>
+            {board.items.map((item, i) => (
+              <PickRow key={`${item.title}-${i}`} bin={/^Ô (.+)/.exec(item.subtitle)?.[1] ?? null} sku={item.title} note={item.detail}
+                done={item.done} total={item.total} selected={item.active} />
             ))}
-          </View>
+          </PickList>
         ) : null}
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }

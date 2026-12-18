@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { ActivityIndicator, Pressable, type PressableProps } from 'react-native';
 import { cn } from '@/lib/cn';
 import { useTheme, type ThemeHex } from '@/theme/theme';
+import { isPlainText } from './plain-text';
 import { Text } from './Text';
 
 type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'link';
@@ -10,7 +11,7 @@ type ButtonSize = 'sm' | 'md' | 'lg';
 // Màu chép từ fe/src/components/ui/Button.tsx; `hover:` của web thành `active:` (lúc đang nhấn).
 const variantClasses: Record<ButtonVariant, { box: string; text: string; spinner: keyof ThemeHex }> = {
   primary: { box: 'bg-primary active:bg-primary-hover', text: 'text-on-primary', spinner: 'ui-on-primary' },
-  secondary: { box: 'border border-line bg-surface active:bg-surface-alt', text: 'text-ink', spinner: 'ui-ink' },
+  secondary: { box: 'border border-frame bg-surface active:bg-surface-alt', text: 'text-ink', spinner: 'ui-ink' },
   ghost: { box: 'active:bg-surface-alt', text: 'text-ink-muted', spinner: 'ui-ink-muted' },
   danger: { box: 'bg-danger active:opacity-90', text: 'text-on-danger', spinner: 'ui-on-danger' },
   link: { box: '', text: 'text-primary', spinner: 'ui-primary' },
@@ -57,7 +58,7 @@ export function Button({
       {...props}
     >
       {loading ? <ActivityIndicator size="small" color={hex[v.spinner]} /> : icon}
-      {typeof children === 'string' ? <Text className={cn('font-semibold text-base', v.text)}>{children}</Text> : children}
+      {isPlainText(children) ? <Text className={cn('font-semibold text-base', v.text)}>{children}</Text> : children}
     </Pressable>
   );
 }

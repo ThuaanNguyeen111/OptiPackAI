@@ -1,26 +1,31 @@
 import { apiRequest } from '../lib/api'
 import type {
-  CustomerConfirmation,
   DecidePartialInput,
-  GroupOrderLine,
-  GroupOrderView,
-  ManualLink,
   ListOrderGroupsParams,
   OrderGroup,
   PackableItem,
-  PackingBlocked,
   PickItemInput,
   PickItemResult,
   ReportDamagedInput,
   ReportMissingInput,
-  SetPriorityInput,
-  ShortAllowance,
-  ShortItem,
   StockAvailability,
   StockReservationLine,
   TransitionOrderGroupInput,
 } from '../types/order-groups'
 import { WAREHOUSE_STAFF_QUEUE_STATUSES } from '../types/order-groups'
+import {
+  asRecord,
+  extractPackableItems,
+  mapOrderGroup,
+  mapStaffSearchItem,
+  pickNumber,
+  pickString,
+  requireOrderGroup,
+} from '@optipack/ops-core/order-groups'
+
+export { mapOrderGroup }
+import type { StaffSearchItem } from '@optipack/ops-core/order-groups'
+export type { StaffSearchItem }
 
 function toQuery(params: Record<string, string | undefined>): string {
   const qs = new URLSearchParams()
@@ -30,324 +35,6 @@ function toQuery(params: Record<string, string | undefined>): string {
   }
   const encoded = qs.toString()
   return encoded ? `?${encoded}` : ''
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return null
-  }
-  return value as Record<string, unknown>
-}
-
-function pickString(...values: unknown[]): string {
-  for (const value of values) {
-    if (typeof value === 'string' && value.length > 0) return value
-    if (typeof value === 'number' && Number.isFinite(value)) return String(value)
-    if (value != null && typeof value === 'object' && 'toString' in value) {
-      const text = String(value)
-      if (text && text !== '[object Object]') return text
-    }
-  }
-  return ''
-}
-
-function pickNumber(...values: unknown[]): number {
-  for (const value of values) {
-    if (typeof value === 'number' && Number.isFinite(value)) return value
-  }
-  return 0
-}
-
-function pickBool(value: unknown): boolean {
-  return value === true
-}
-
-function toIso(value: unknown): string | null {
-  if (value instanceof Date && !Number.isNaN(value.getTime())) {
-    return value.toISOString()
-  }
-  if (typeof value === 'string' && value.length > 0) return value
-  return null
-}
-
-function mapShortItems(raw: unknown): ShortItem[] {
-  if (!Array.isArray(raw)) return []
-  return raw.flatMap((entry) => {
-    const row = asRecord(entry)
-    if (!row) return []
-    const orderId = pickString(row.orderId, row.order_id)
-    const sku = pickString(row.sku)
-    const quantity = pickNumber(row.quantity)
-    if (!orderId || !sku || quantity <= 0) return []
-    return [{ orderId, sku, quantity }]
-  })
-}
-
-function mapCustomerConfirmation(raw: unknown): CustomerConfirmation | null {
-  const row = asRecord(raw)
-  if (!row) return null
-  const deadlineAt = toIso(row.deadlineAt) ?? toIso(row.deadline_at)
-  if (!deadlineAt) return null
-  const orderIdsRaw = row.orderIds ?? row.order_ids
-  const orderIds = Array.isArray(orderIdsRaw)
-    ? orderIdsRaw.map((id) => String(id)).filter(Boolean)
-    : []
-  return {
-    deadlineAt,
-    requestedAt: toIso(row.requestedAt) ?? toIso(row.requested_at),
-    express: row.express === true,
-    shortItems: mapShortItems(row.shortItems ?? row.short_items),
-    orderIds,
-  }
-}
-
-function mapShortAllowance(raw: unknown): ShortAllowance | null {
-  const row = asRecord(raw)
-  if (!row) return null
-  const pickRound = pickNumber(row.pickRound, row.pick_round)
-  if (!Number.isInteger(pickRound) || pickRound < 0) return null
-  return {
-    pickRound,
-    items: mapShortItems(row.items),
-  }
-}
-
-/**
- * `GET /order-groups*` trả camelCase (`toResponse`).
- * `POST /order-groups/:id/assign` hiện trả raw Mongoose (snake_case).
- * Map cả 2 shape để trang Warehouse Staff không gãy.
- */
-export function mapOrderGroup(raw: unknown): OrderGroup | null {
-  const row = asRecord(raw)
-  if (!row) return null
-  const id = pickString(row.id, row._id)
-  if (!id) return null
-  const createdAt = toIso(row.createdAt) ?? toIso(row.created_at) ?? ''
-  const updatedAt = toIso(row.updatedAt) ?? toIso(row.updated_at) ?? createdAt
-  return {
-    id,
-    groupCode: pickString(row.groupCode, row.group_code) || null,
-    platform: pickString(row.platform),
-    shopId: pickString(row.shopId, row.shop_id),
-    orderCount: pickNumber(row.orderCount, row.order_count),
-    // BE AOFP-52 luôn gửi 2 field này; thiếu (client cũ) → coi toàn bộ orderCount là còn xử lý.
-    activeOrderCount:
-      typeof row.activeOrderCount === 'number' ||
-      typeof row.active_order_count === 'number'
-        ? pickNumber(row.activeOrderCount, row.active_order_count)
-        : pickNumber(row.orderCount, row.order_count),
-    canceledOrderCount: pickNumber(
-      row.canceledOrderCount,
-      row.canceled_order_count,
-    ),
-    fulfillmentStatus: pickString(row.fulfillmentStatus, row.fulfillment_status),
-    assignedStaffId:
-      pickString(row.assignedStaffId, row.assigned_staff_id) || null,
-    orderPriority: pickString(row.orderPriority, row.order_priority) || 'normal',
-    packagingDeadline:
-      toIso(row.packagingDeadline) ?? toIso(row.packaging_deadline),
-    requiresExpressCarrier:
-      row.requiresExpressCarrier === true || row.requires_express_carrier === true,
-    deliveryDeadline:
-      toIso(row.deliveryDeadline) ?? toIso(row.delivery_deadline),
-    isOverdue: pickBool(row.isOverdue) || pickBool(row.is_overdue),
-    stockShortage:
-      row.stockShortage === true || row.stock_shortage === true,
-    stockShortageItems: mapShortageItems(
-      row.stockShortageItems ?? row.stock_shortage_items,
-    ),
-    missingReport: mapMissingReport(row.missingReport ?? row.missing_report),
-    customerConfirmation: mapCustomerConfirmation(row.customerConfirmation ?? row.customer_confirmation),
-    shortAllowance: mapShortAllowance(row.shortAllowance ?? row.short_allowance),
-    manualLink: mapManualLink(row.manualLink ?? row.manual_link),
-    linkedGroupCount: pickNumber(
-      row.linkedGroupCount,
-      row.linked_group_count,
-    ),
-    origin: pickString(row.origin) || 'marketplace',
-    warehouseId: pickString(row.warehouseId, row.warehouse_id) || null,
-    orders: mapGroupOrders(row.orders),
-    packingBlocked: mapPackingBlocked(row.packingBlocked ?? row.packing_blocked),
-    assignedPackerId:
-      pickString(row.assignedPackerId, row.assigned_packer_id) || null,
-    assignedPackerName:
-      pickString(row.assignedPackerName, row.assigned_packer_name) || null,
-    recipientNames: pickStringList(row.recipientNames ?? row.recipient_names),
-    recipientNamesDiffer:
-      row.recipientNamesDiffer === true || row.recipient_names_differ === true,
-    packScanRequired:
-      row.packScanRequired === true || row.pack_scan_required === true,
-    hasMaskedRecipientName:
-      row.hasMaskedRecipientName === true ||
-      row.has_masked_recipient_name === true,
-    splitFromGroupId:
-      pickString(row.splitFromGroupId, row.split_from_group_id) || null,
-    mergedIntoGroupId:
-      pickString(row.mergedIntoGroupId, row.merged_into_group_id) || null,
-    consolidationClosed:
-      row.consolidationClosed === true || row.consolidation_closed === true,
-    version: pickNumber(row.version, row.__v),
-    createdAt,
-    updatedAt,
-  }
-}
-
-function pickStringList(raw: unknown): string[] {
-  if (!Array.isArray(raw)) return []
-  return raw.filter(
-    (value): value is string => typeof value === 'string' && value.length > 0,
-  )
-}
-
-function mapPackingBlocked(raw: unknown): PackingBlocked | null {
-  const row = asRecord(raw)
-  if (!row) return null
-  return {
-    reason: pickString(row.reason),
-    skus: pickStringList(row.skus),
-    at: toIso(row.at),
-  }
-}
-
-function mapManualLink(raw: unknown): ManualLink | null {
-  const row = asRecord(raw)
-  if (!row) return null
-  const linkId = pickString(row.linkId, row.link_id, row.manual_link_id)
-  if (!linkId) return null
-  return {
-    linkId,
-    linkedBy: pickString(row.linkedBy, row.linked_by) || null,
-    linkedAt: toIso(row.linkedAt) ?? toIso(row.linked_at),
-    note: pickString(row.note) || null,
-  }
-}
-
-function mapGroupOrders(raw: unknown): GroupOrderView[] {
-  if (!Array.isArray(raw)) return []
-  return raw.flatMap((item) => {
-    const row = asRecord(item)
-    if (!row) return []
-    const id = pickString(row.id, row._id)
-    if (!id) return []
-    const recipient = asRecord(row.recipient)
-    return [
-      {
-        id,
-        platform: pickString(row.platform),
-        platformOrderId: pickString(
-          row.platformOrderId,
-          row.platform_order_id,
-        ),
-        status: pickString(row.status),
-        recipientName: pickString(
-          recipient?.fullName,
-          recipient?.full_name,
-        ),
-        recipientPhone: pickString(recipient?.phone),
-        recipientCity: pickString(recipient?.city),
-        items: mapGroupOrderLines(row.items),
-      },
-    ]
-  })
-}
-
-function mapGroupOrderLines(raw: unknown): GroupOrderLine[] {
-  if (!Array.isArray(raw)) return []
-  return raw.flatMap((item) => {
-    const row = asRecord(item)
-    if (!row) return []
-    const sku = pickString(row.sku)
-    if (!sku) return []
-    return [
-      {
-        sku,
-        name: pickString(row.name),
-        quantity: pickNumber(row.quantity),
-        status: pickString(row.status),
-      },
-    ]
-  })
-}
-
-function mapMissingReport(raw: unknown): OrderGroup['missingReport'] {
-  const row = asRecord(raw)
-  const sku = pickString(row?.sku)
-  if (!row || !sku) return null
-  return {
-    sku,
-    quantity: pickNumber(row.quantity),
-    stillNeeded: pickNumber(row.stillNeeded ?? row.still_needed),
-    ordered: pickNumber(row.ordered),
-    note: pickString(row.note) || null,
-    reporterName: pickString(row.reporterName ?? row.reporter_name) || null,
-    pickRound: pickNumber(row.pickRound ?? row.pick_round),
-    at: toIso(row.at),
-  }
-}
-
-function mapShortageItems(raw: unknown): OrderGroup['stockShortageItems'] {
-  if (!Array.isArray(raw)) return []
-  return raw.flatMap((item) => {
-    const row = asRecord(item)
-    if (!row) return []
-    const sku = pickString(row.sku)
-    if (!sku) return []
-    return [
-      {
-        sku,
-        needed: pickNumber(row.needed),
-        reserved: pickNumber(row.reserved),
-        shortage: pickNumber(row.shortage),
-      },
-    ]
-  })
-}
-
-function requireOrderGroup(raw: unknown): OrderGroup {
-  const mapped = mapOrderGroup(raw)
-  if (!mapped) {
-    throw new Error('Server không trả đủ dữ liệu nhóm đơn.')
-  }
-  return mapped
-}
-
-function isPackableItem(value: unknown): value is PackableItem {
-  const row = asRecord(value)
-  if (!row) return false
-  return typeof row.sku === 'string' && row.sku.length > 0
-}
-
-function mapPackableItem(value: unknown): PackableItem | null {
-  if (!isPackableItem(value)) return null
-  const row = asRecord(value)
-  if (!row) return null
-  return {
-    sku: pickString(row.sku),
-    quantity: pickNumber(row.quantity),
-    length_cm: pickNumber(row.length_cm),
-    width_cm: pickNumber(row.width_cm),
-    height_cm: pickNumber(row.height_cm),
-    weight_kg: pickNumber(row.weight_kg),
-    is_fragile: row.is_fragile === true,
-    picked_quantity: typeof row.picked_quantity === 'number' ? row.picked_quantity : null,
-    short_allowed_quantity:
-      typeof row.short_allowed_quantity === 'number'
-        ? row.short_allowed_quantity
-        : typeof row.shortAllowedQuantity === 'number'
-          ? row.shortAllowedQuantity
-          : null,
-  }
-}
-
-function extractPackableItems(raw: unknown): PackableItem[] {
-  const list = Array.isArray(raw)
-    ? raw
-    : asRecord(raw) && Array.isArray(asRecord(raw)?.items)
-      ? (asRecord(raw)?.items as unknown[])
-      : []
-  return list
-    .map(mapPackableItem)
-    .filter((row): row is PackableItem => row !== null)
 }
 
 /** Số nhóm thiếu hàng cần xử lý, cho số đếm trên menu. `null` khi BE trả dữ liệu lạ. */
@@ -658,27 +345,6 @@ export async function returnOrderGroup(
   return postFulfillmentTransition(id, 'return', input)
 }
 
-export async function setOrderGroupPriority(
-  id: string,
-  input: SetPriorityInput,
-): Promise<OrderGroup> {
-  return requireOrderGroup(
-    await apiRequest<unknown>(
-      `/order-groups/${encodeURIComponent(id)}/priority`,
-      {
-        method: 'PATCH',
-        body: {
-          order_priority: input.order_priority,
-          ...(input.deadline_hours !== undefined
-            ? { deadline_hours: input.deadline_hours }
-            : {}),
-        },
-        auth: true,
-      },
-    ),
-  )
-}
-
 export async function decidePartialOrderGroup(
   id: string,
   input: DecidePartialInput,
@@ -736,30 +402,6 @@ export async function assignOrderGroup(
   )
 }
 
-export type StaffSearchItem = {
-  staffId: string
-  fullName: string
-  email: string
-  activeWorkload: number
-  onLeave: boolean
-  onLeaveUntil: string | null
-}
-
-function mapStaffSearchItem(raw: unknown): StaffSearchItem | null {
-  const row = asRecord(raw)
-  if (!row) return null
-  const staffId = pickString(row.staffId, row.staff_id, row.id, row._id)
-  if (!staffId) return null
-  return {
-    staffId,
-    fullName: pickString(row.fullName, row.full_name, row.name) || staffId,
-    email: pickString(row.email),
-    activeWorkload: pickNumber(row.activeWorkload, row.active_workload),
-    onLeave: row.onLeave === true || row.on_leave === true,
-    onLeaveUntil: toIso(row.onLeaveUntil ?? row.on_leave_until),
-  }
-}
-
 export async function searchOrderGroupStaff(
   q: string,
 ): Promise<StaffSearchItem[]> {
@@ -772,40 +414,6 @@ export async function searchOrderGroupStaff(
   return res
     .map(mapStaffSearchItem)
     .filter((row): row is StaffSearchItem => row !== null)
-}
-
-export async function listLinkedOrderGroups(id: string): Promise<OrderGroup[]> {
-  const res = await apiRequest<unknown>(
-    `/order-groups/${encodeURIComponent(id)}/linked`,
-    { auth: true },
-  )
-  const row = asRecord(res)
-  const raw = row?.linkedGroups ?? row?.linked_groups
-  if (!Array.isArray(raw)) return []
-  return raw
-    .map(mapOrderGroup)
-    .filter((group): group is OrderGroup => group !== null)
-}
-
-export async function linkOrderGroups(
-  id: string,
-  targetGroupId: string,
-  note?: string,
-): Promise<OrderGroup[]> {
-  const res = await apiRequest<unknown>(`/order-groups/${encodeURIComponent(id)}/link`, {
-    method: 'POST',
-    auth: true,
-    body: {
-      target_group_id: targetGroupId,
-      ...(note?.trim() ? { note: note.trim() } : {}),
-    },
-  })
-  const row = asRecord(res)
-  const raw = row?.linkedGroups ?? row?.linked_groups
-  if (!Array.isArray(raw)) return []
-  return raw
-    .map(mapOrderGroup)
-    .filter((group): group is OrderGroup => group !== null)
 }
 
 export async function splitOrderFromGroup(
@@ -824,23 +432,6 @@ export async function splitOrderFromGroup(
   }
 }
 
-export async function mergeOrderGroups(
-  targetGroupId: string,
-  input: { source_group_id: string; expected_version: number; note: string },
-): Promise<OrderGroup> {
-  return requireOrderGroup(
-    await apiRequest<unknown>(`/order-groups/${encodeURIComponent(targetGroupId)}/merge`, {
-      method: 'POST',
-      auth: true,
-      body: {
-        source_group_id: input.source_group_id,
-        expected_version: input.expected_version,
-        note: input.note.trim(),
-      },
-    }),
-  )
-}
-
 export async function sellerCancelOrder(orderId: string, reason: string): Promise<void> {
   await apiRequest(`/order-groups/orders/${encodeURIComponent(orderId)}/seller-cancel`, {
     method: 'POST',
@@ -855,13 +446,6 @@ export async function sellerCancelGroup(groupId: string, orderIds: string[], rea
     method: 'POST',
     auth: true,
     body: { reason: reason.trim(), order_ids: orderIds },
-  })
-}
-
-export async function unlinkOrderGroup(id: string): Promise<void> {
-  await apiRequest(`/order-groups/${encodeURIComponent(id)}/link`, {
-    method: 'DELETE',
-    auth: true,
   })
 }
 
@@ -907,19 +491,6 @@ export async function recheckStockReservation(id: string): Promise<{
   return {
     stockShortage:
       row?.stockShortage === true || row?.stock_shortage === true,
-  }
-}
-
-export async function releaseStockReservation(
-  id: string,
-): Promise<{ releasedUnits: number }> {
-  const res = await apiRequest<unknown>(
-    `/order-groups/${encodeURIComponent(id)}/stock-reservation/release`,
-    { method: 'POST', auth: true },
-  )
-  const row = asRecord(res)
-  return {
-    releasedUnits: pickNumber(row?.releasedUnits, row?.released_units),
   }
 }
 

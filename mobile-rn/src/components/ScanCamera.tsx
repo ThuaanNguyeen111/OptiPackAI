@@ -1,49 +1,37 @@
-import { useRef, useState } from 'react';
-import { Modal, View } from 'react-native';
-import { CameraView, useCameraPermissions } from 'expo-camera';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Alert } from '@/components/ui/Alert';
-import { Button } from '@/components/ui/Button';
+import { useRef } from 'react';
+import { Modal } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { X } from 'lucide-react-native';
+import { CameraButton, ScannerView } from '@/components/ScannerView';
 import { Text } from '@/components/ui/Text';
 
-export function ScanCamera({ title, onClose, onScan }: {
+/** Quét một mã rồi đóng: toàn màn hình, như máy quét của app ngân hàng. */
+export function ScanCamera({ title, hint, square, onClose, onScan }: {
   title: string;
+  hint?: string;
+  square?: boolean;
   onClose: () => void;
   onScan: (value: string) => void;
-}) {
-  const [permission, requestPermission] = useCameraPermissions();
-  const [error, setError] = useState(false);
+}): React.JSX.Element {
+  const insets = useSafeAreaInsets();
   const picked = useRef(false);
-
   return (
-    <Modal visible animationType="slide" onRequestClose={onClose}>
-      <SafeAreaView className="flex-1 gap-4 bg-surface p-4">
-        <Text accessibilityRole="header" className="text-lg font-semibold">{title}</Text>
-        {error ? (
-          <Alert tone="warning">Không mở được camera. Bạn có thể nhập mã từ bàn phím.</Alert>
-        ) : permission?.granted ? (
-          <View className="flex-1 overflow-hidden rounded-lg bg-black">
-            <CameraView
-              style={{ flex: 1 }}
-              facing="back"
-              onMountError={() => setError(true)}
-              onBarcodeScanned={({ data }) => {
-                if (picked.current || !data.trim()) return;
-                picked.current = true;
-                onScan(data.trim());
-              }}
-            />
-          </View>
-        ) : (
-          <View className="gap-3">
-            <Text>Cho phép camera để quét mã ô kệ hoặc SKU.</Text>
-            {permission?.canAskAgain ? (
-              <Button onPress={() => void requestPermission().catch(() => setError(true))}>Cấp quyền camera</Button>
-            ) : null}
-          </View>
-        )}
-        <Button variant="secondary" onPress={onClose}>Về ô nhập mã</Button>
-      </SafeAreaView>
+    <Modal visible animationType="slide" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
+      <ScannerView
+        className="flex-1"
+        square={square}
+        topInset={insets.top}
+        left={<CameraButton Icon={X} label="Đóng" onPress={onClose} />}
+        title={<Text accessibilityRole="header" numberOfLines={1} className="text-lg font-semibold text-white">{title}</Text>}
+        footer={hint ? (
+          <Text className="bg-black/60 px-6 pt-4 text-center text-base text-white" style={{ paddingBottom: insets.bottom + 24 }}>{hint}</Text>
+        ) : null}
+        onScan={(value) => {
+          if (picked.current) return;
+          picked.current = true;
+          onScan(value);
+        }}
+      />
     </Modal>
   );
 }

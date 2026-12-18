@@ -9,6 +9,9 @@
     "paths": {
       "@/*": [
         "./src/*"
+      ],
+      "@optipack/ops-core/*": [
+        "../packages/ops-core/src/*"
       ]
     }
   },

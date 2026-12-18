@@ -2,7 +2,7 @@
   "expo": {
     "name": "OptiPack",
     "slug": "optipack-mobile",
-    "version": "1.0.0",
+    "version": "2026.12.18",
     "orientation": "portrait",
     "icon": "./assets/brand/optipack-mark.png",
     "userInterfaceStyle": "automatic",
@@ -17,6 +17,8 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "vn.optipack.optipack_mobile.rn",
+      "versionCode": 2026121807,
+      "permissions": ["android.permission.REQUEST_INSTALL_PACKAGES"],
       "intentFilters": [
         {
           "action": "VIEW",
@@ -43,11 +45,15 @@
           "recordAudioAndroid": false
         }
       ],
-      "expo-sharing"
+      "expo-sharing",
+      "./plugins/with-nav-bar-no-scrim"
     ],
     "scheme": "optipack",
     "experiments": {
       "typedRoutes": true
+    },
+    "extra": {
+      "release": "android-2026.12.18.7"
     }
   }
 }

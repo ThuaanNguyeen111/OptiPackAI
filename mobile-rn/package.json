@@ -3,7 +3,8 @@
   "version": "1.0.0",
   "main": "expo-router/entry",
   "dependencies": {
-    "@expo-google-fonts/inter": "^0.4.2",
+    "@expo-google-fonts/be-vietnam-pro": "^0.4.1",
+    "@expo-google-fonts/jetbrains-mono": "^0.4.1",
     "@react-native-async-storage/async-storage": "2.2.0",
     "@react-native-google-signin/google-signin": "^17.0.0",
     "expo": "~58.1.0",
@@ -12,6 +13,7 @@
     "expo-crypto": "~58.0.9",
     "expo-file-system": "~58.0.17",
     "expo-font": "~58.0.12",
+    "expo-intent-launcher": "~58.0.3",
     "expo-linking": "~58.0.17",
     "expo-router": "~58.0.33",
     "expo-secure-store": "~58.0.3",
@@ -55,6 +57,9 @@
   },
   "private": true,
   "jest": {
-    "preset": "jest-expo"
+    "preset": "jest-expo",
+    "moduleNameMapper": {
+      "^@optipack/ops-core/(.*)$": "<rootDir>/../packages/ops-core/src/$1"
+    }
   }
 }

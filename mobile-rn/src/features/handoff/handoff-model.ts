@@ -26,17 +26,16 @@ export function isHandoffLink(code: string): boolean {
   return ANY_LINK.test(code);
 }
 
-/** Cùng 1 mã trong `windowMs` chỉ tính 1 lần; chĩa mãi vào mã cũ thì kéo dài thời gian chờ (như web). */
+/**
+ * Cùng 1 mã trong `windowMs` chỉ tính 1 lần; chĩa mãi vào mã cũ thì kéo dài thời gian chờ (như web).
+ * Nhớ riêng từng mã: hai nhãn kệ cùng nằm trong khung hình thì camera đọc xen kẽ A, B, A, B.
+ */
 export function createRepeatGuard(windowMs: number): (code: string, now: number) => boolean {
-  const last = { code: '', at: 0 };
+  const seen = new Map<string, number>();
   return (code, now) => {
-    if (code === last.code && now - last.at < windowMs) {
-      last.at = now;
-      return false;
-    }
-    last.code = code;
-    last.at = now;
-    return true;
+    const last = seen.get(code);
+    seen.set(code, now);
+    return last === undefined || now - last >= windowMs;
   };
 }
 

@@ -84,10 +84,16 @@ export function resolveNotificationPath(
       ? `/app/admin/packaging-materials?tab=${tab}${code}`
       : `/app/packaging-materials?tab=${tab}${code}`
   }
+  // Hãng báo hoàn hàng: không có bước duyệt, kho nhận và kiểm hàng ngay. Chủ shop / Admin chỉ theo dõi ở tab của trang Trả hàng.
+  if (type === 'delivery_returning') {
+    if (role === UserRole.WAREHOUSE_STAFF) return '/app/warehouse?tab=returns'
+    if (role === UserRole.ADMIN) return '/app/admin/returns?status=carrier_returning'
+    if (role === UserRole.STORE_OWNER) return '/app/returns?status=carrier_returning'
+    return '/app/shipping'
+  }
   if (
     type === 'delivery_failed' ||
     type === 'carrier_booking_failed' ||
-    type === 'delivery_returning' ||
     type === 'carrier_incident' ||
     type === 'delivery_overdue'
   ) {

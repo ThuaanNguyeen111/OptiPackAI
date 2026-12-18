@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { NotifyGroupChangedInterceptor } from './notify-group-changed.interceptor';
+import { Body, Controller, Get, Param, Post, Query, UseGuards, UseInterceptors } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { StaffAssignmentService } from './staff-assignment.service';
 import { AssignStaffDto } from './dto/assign-staff.dto';
@@ -32,6 +33,7 @@ interface StaffWithWorkload {
 @Features('order_groups', 'picking', 'packing', 'shipping')
 @Controller('order-groups')
 @UseGuards(JwtAuthGuard, RolesGuard)
+@UseInterceptors(NotifyGroupChangedInterceptor)
 export class StaffAssignmentController {
   constructor(
     private readonly staffAssignmentService: StaffAssignmentService,

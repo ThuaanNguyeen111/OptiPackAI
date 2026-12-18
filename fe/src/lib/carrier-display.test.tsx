@@ -23,6 +23,13 @@ describe('carrier-display', () => {
     expect(hasUnbookedParcels(s)).toBe(true)
   })
 
+  it('hãng báo quá tải → ẩn câu tiếng Anh thô, chỉ giữ "Chưa tạo được vận đơn GHN cho kiện 1"', () => {
+    expect(humanCarrierError('Too many request. This request is processing')).toBe('')
+    const s = shipment([parcel(1, null, 'Too many request. This request is processing')])
+    expect(carrierBookingProblems(s, true)).toEqual(['Chưa tạo được vận đơn GHN cho kiện 1'])
+    expect(carrierBookingProblems(s, false)).toEqual(['Could not book parcel 1 with GHN'])
+  })
+
   it('mọi kiện đã có mã → không còn gì để tạo lại', () => {
     const s = shipment([parcel(1, 'GHN1', null), parcel(2, 'GHN2', null)])
     expect(carrierBookingProblems(s, true)).toEqual([])

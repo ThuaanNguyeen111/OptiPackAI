@@ -11,6 +11,7 @@ import { Segmented } from '@/components/ui/Segmented';
 import { Text } from '@/components/ui/Text';
 import { api, useAuth } from '@/features/auth/auth-store';
 import { errorMessage } from '@/lib/errors';
+import { platformName } from '@/lib/platforms';
 import { useTheme } from '@/theme/theme';
 import { cleanBinCode, stockTotals, type BinSummary, type Occupancy, type StockItem, type StockOverview } from './stock-model';
 import { createStockRepository, stockOwner } from './stock-repository';
@@ -159,6 +160,7 @@ function StockList({ overview, refreshing, refresh }: { overview: StockOverview;
               <Text className="text-ink-muted">
                 {summary.bins} ô · {summary.empty} ô trống · {summary.full} ô đầy · {summary.zeroStock} dòng SKU hết hàng
               </Text>
+              <Text>Quét mã ô kệ để xem ô đang chứa gì, hoặc tìm SKU để biết hàng nằm ở ô nào.</Text>
             </View>
             <Segmented value={mode} options={[...modes]} onChange={(value) => { setMode(value); setQuery(''); setScanError(''); }} />
             <Input accessibilityLabel={mode === 'bins' ? 'Tìm theo mã ô hoặc khu' : 'Tìm theo SKU hoặc mã ô'}
@@ -197,7 +199,7 @@ function StockList({ overview, refreshing, refresh }: { overview: StockOverview;
           const allocated = 'bin' in entry && entry.bin.occupancy === 'empty' ? [...(binSkus.get(entry.bin.id) ?? [])] : [];
           const row = 'bin' in entry ? (
             <>
-              <Text className="font-semibold">{entry.code || 'Chưa có mã'}</Text>
+              <Text className="font-mono text-base">{entry.code || 'Chưa có mã'}</Text>
               {location ? <Text className="text-ink-muted">{location}</Text> : null}
               <Text className={occupancyLabels[entry.bin.occupancy].color}>
                 {occupancyLabels[entry.bin.occupancy].label} · Tồn {entry.bin.quantity}{entry.bin.capacity === null ? '' : ` / ${entry.bin.capacity}`}
@@ -225,10 +227,10 @@ function StockList({ overview, refreshing, refresh }: { overview: StockOverview;
 }
 
 export function StockItemFacts({ item }: { item: StockItem }) {
-  const scope = item.masterSku ? 'Tồn chung' : [item.platform.toUpperCase(), item.shop].filter(Boolean).join(' · ');
+  const scope = item.masterSku ? 'Tồn chung' : [platformName(item.platform), item.shop].filter(Boolean).join(' · ');
   return (
     <>
-      <Text className="font-semibold">{item.masterSku || item.sku}</Text>
+      <Text className="font-mono">{item.masterSku || item.sku}</Text>
       {item.masterSku && item.sku && item.sku !== item.masterSku ? <Text className="text-ink-muted">SKU sàn {item.sku}</Text> : null}
       {scope ? <Text className="text-ink-muted">{scope}</Text> : null}
       <Text className={item.quantity === 0 ? 'text-danger' : 'text-ink'}>

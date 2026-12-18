@@ -92,17 +92,18 @@ afterEach(() => {
   localStorage.clear()
 })
 
-const calls = () => list.mock.calls.map(([params]) => params)
+// Bỏ lần gọi đếm số nhóm theo chặng (luôn kèm limit) để chỉ xét lần tải danh sách theo bộ lọc.
+const calls = () => list.mock.calls.map(([params]) => params).filter((params) => params.limit === undefined)
 // Radix chọn tab bằng mousedown, không phải click.
-const openTab = (name: string) => fireEvent.mouseDown(screen.getByRole('tab', { name }), { button: 0 })
+const openTab = (name: string | RegExp) => fireEvent.mouseDown(screen.getByRole('tab', { name }), { button: 0 })
 
 describe('Trang Nhóm đơn gộp: tab trạng thái và bộ lọc', () => {
-  it('mặc định xem tất cả: đủ 13 tab, lọc được Hỏa tốc', async () => {
+  it('mặc định xem tất cả: 5 chặng cộng Tất cả, lọc được Hỏa tốc', async () => {
     show()
     await waitFor(() => expect(rowCount()).toBe(3))
     expect(screen.getByRole('heading', { name: 'Nhóm đơn' })).toBeTruthy()
-    expect(screen.getAllByRole('tab')).toHaveLength(13)
-    expect(screen.getByRole('tab', { name: 'Tất cả' }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getAllByRole('tab')).toHaveLength(6)
+    expect(screen.getByRole('tab', { name: /^Tất cả/ }).getAttribute('aria-selected')).toBe('true')
     expect(screen.getByRole('columnheader', { name: 'Ưu tiên' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Hỏa tốc' })).toBeTruthy()
     expect(list).toHaveBeenCalledWith({})
@@ -118,12 +119,37 @@ describe('Trang Nhóm đơn gộp: tab trạng thái và bộ lọc', () => {
     await waitFor(() => expect(target.getAttribute('aria-selected')).toBe('true'))
   })
 
-  it('bấm tab trạng thái: hỏi BE đúng trạng thái đó', async () => {
+  it('bấm chặng: hỏi BE từng trạng thái trong chặng; bấm nút con: chỉ một trạng thái', async () => {
     show()
     await waitFor(() => expect(rowCount()).toBe(3))
-    openTab('Đang lấy hàng')
+    openTab(/Đang lấy/)
+    await waitFor(() => expect(calls()).toContainEqual({ fulfillment_status: 'partial_needs_review' }))
+    expect(calls()).toContainEqual({ fulfillment_status: 'picking' })
+    expect(calls()).toContainEqual({ fulfillment_status: 'picked' })
+    expect(screen.getByRole('tab', { name: /Đang lấy/ }).getAttribute('aria-selected')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: /^Chờ quyết định/ }))
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Chờ quyết định/ }).getAttribute('aria-pressed')).toBe('true'))
+  })
+
+  it('địa chỉ ?status= cũ vẫn mở đúng chặng và đúng nút con', async () => {
+    show('?status=picking')
     await waitFor(() => expect(calls()).toContainEqual({ fulfillment_status: 'picking' }))
-    expect(screen.getByRole('tab', { name: 'Đang lấy hàng' }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByRole('tab', { name: /Đang lấy/ }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByRole('button', { name: /^Đang lấy hàng/ }).getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('cột Người làm hiện người lấy và người đóng, chưa giao thì ghi rõ', async () => {
+    list.mockImplementation(() =>
+      Promise.resolve([
+        group('aaaaaaaaaaaaaaaaaaaa0010', { assignedStaffName: 'Nguyễn Kho', assignedPackerName: null }),
+      ]),
+    )
+    show()
+    await waitFor(() => expect(rowCount()).toBe(1))
+    expect(screen.getByRole('columnheader', { name: 'Người làm' })).toBeTruthy()
+    expect(screen.getByText('Nguyễn Kho')).toBeTruthy()
+    expect(screen.getByText('Chưa giao')).toBeTruthy()
+    expect(screen.queryByRole('columnheader', { name: 'Kênh' })).toBeNull()
   })
 
   it('lọc Hỏa tốc kết hợp với tab trạng thái, có cột hạn đóng gói', async () => {
@@ -151,7 +177,7 @@ describe('Trang Nhóm đơn gộp: tab trạng thái và bộ lọc', () => {
   it('Thiếu hàng trong một tab: một lần gọi, thêm điều kiện thiếu tồn', async () => {
     show('?status=picking&shortage=1')
     await waitFor(() => expect(list).toHaveBeenCalled())
-    expect(calls()).toEqual([{ fulfillment_status: 'picking', stock_shortage: true }])
+    await waitFor(() => expect(calls()).toEqual([{ fulfillment_status: 'picking', stock_shortage: true }]))
   })
 
   it('Bỏ lọc: về xem tất cả; trạng thái lạ trên địa chỉ bị bỏ qua', async () => {

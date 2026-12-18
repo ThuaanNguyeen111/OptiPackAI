@@ -914,6 +914,8 @@ html.in-app {
   table[data-stack],
   table[data-stack] > tbody {
     display: block;
+    /* Bảng đặt min-w-[…px] cho màn rộng: thành thẻ thì phải co theo màn, không bắt cuộn ngang. */
+    min-width: 0;
   }
   table[data-stack] > tbody > tr {
     display: grid;
@@ -987,4 +989,29 @@ html.in-app {
 [aria-expanded='true'] > .pack-count-chip {
   background: color-mix(in srgb, var(--ui-on-primary) 22%, transparent);
   color: inherit;
+}
+
+/* Lấy hàng: quét trúng thì dấu tích nở ra trên thẻ món, rồi mới sang món kế. */
+.pick-done {
+  animation: pick-done-in 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.pick-done-check {
+  animation: pick-done-pop 420ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+@keyframes pick-done-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes pick-done-pop {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pick-done,
+  .pick-done-check {
+    animation: none;
+  }
 }
