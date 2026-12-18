@@ -46,10 +46,15 @@ const CORNERS = [
  * Camera quét liên tục, dùng chung cho mọi chỗ quét. Chĩa mãi vào một mã chỉ báo một lần.
  * Mã kệ/SKU nằm ngang nên khung ngắm dẹt; QR thì khung vuông.
  */
-export function ScannerView({ onScan, paused = false, square = false, left, title, footer, topInset = 0, height, className }: {
+/** Màu góc khung ngắm khi vừa đọc được mã. */
+const FRAME_TONE = { success: 'border-success', danger: 'border-danger', info: 'border-info' } as const;
+
+export function ScannerView({ onScan, paused = false, frameTone = null, square = false, left, title, footer, topInset = 0, height, className }: {
   onScan: (code: string) => void;
   /** Đang mở tấm nhập tay: vẫn hiện hình nhưng không nhận mã. */
   paused?: boolean;
+  /** Kết quả lần đọc vừa rồi: góc khung ngắm đổi màu theo. */
+  frameTone?: keyof typeof FRAME_TONE | null;
   square?: boolean;
   left?: ReactNode;
   title?: ReactNode;
@@ -124,7 +129,7 @@ export function ScannerView({ onScan, paused = false, square = false, left, titl
                 Đưa nhãn vào giữa khung
               </Text>
             ) : null}
-            {CORNERS.map((corner) => <View key={corner} className={cn('absolute h-8 w-8 border-white', corner)} />)}
+            {CORNERS.map((corner) => <View key={corner} className={cn('absolute h-8 w-8', frameTone ? FRAME_TONE[frameTone] : 'border-white', corner)} />)}
           </View>
         ) : permission ? (
           <View className="items-center gap-3">

@@ -1,9 +1,9 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, useWindowDimensions, View } from 'react-native';
 import { router, Stack } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { FadeIn, FadeInRight, ZoomIn } from 'react-native-reanimated';
-import { ArrowLeft, Check, CircleCheck, CloudOff, PackageX } from 'lucide-react-native';
+import { ArrowLeft, Check, CircleCheck, CloudOff, PackageX, X } from 'lucide-react-native';
 import { CameraButton, ScannerView } from '@/components/ScannerView';
 import { Alert } from '@/components/ui/Alert';
 import { Badge, ExpressBadge, LocationBadge } from '@/components/ui/Badge';
@@ -24,22 +24,46 @@ import { usePickSession, type JustPicked, type PickSession, type ScanFeedback } 
 
 const FEEDBACK_BOX = { success: 'bg-success', danger: 'bg-danger', info: 'bg-info' } as const;
 
-/** Dải kết quả đè mép dưới camera: mắt đang nhìn camera thì thấy ngay đúng hay sai. */
-export function ScanBand({ feedback, hint }: { feedback: Pick<ScanFeedback, 'tone' | 'text'> & { id?: number } | null; hint: string }): React.JSX.Element {
+/** Dải kết quả đè mép dưới camera: mắt đang nhìn camera thì thấy ngay đúng hay sai, và mã vừa đọc.
+ * `fadeAfterMs`: kết quả tự lui về lời nhắc, để lần quét sau không lẫn với tin cũ. */
+export function ScanBand({ feedback, hint, fadeAfterMs }: {
+  feedback: Pick<ScanFeedback, 'tone' | 'text'> & Partial<Pick<ScanFeedback, 'id' | 'title' | 'code'>> | null;
+  hint: string;
+  fadeAfterMs?: number;
+}): React.JSX.Element {
   const { hex } = useTheme();
+  const key = feedback ? feedback.id ?? feedback.text : null;
+  const [gone, setGone] = useState<typeof key>(null);
+  useEffect(() => {
+    if (!fadeAfterMs || key === null) return;
+    const timer = setTimeout(() => setGone(key), fadeAfterMs);
+    return () => clearTimeout(timer);
+  }, [key, fadeAfterMs]);
+  const shown = feedback && gone !== key ? feedback : null;
+  const Mark = shown?.tone === 'success' ? Check : shown?.tone === 'danger' ? X : null;
   return (
     <View accessibilityLiveRegion="assertive">
-      {feedback ? (
-        <Animated.View key={feedback.id ?? feedback.text} entering={FadeIn.duration(150)}>
-          <View className={cn('min-h-14 flex-row items-center justify-center gap-2.5 px-4 py-3', FEEDBACK_BOX[feedback.tone])}>
-            {feedback.tone === 'success' ? (
+      {shown ? (
+        <Animated.View key={key} entering={FadeIn.duration(150)}>
+          <View className={cn('min-h-14 flex-row items-center gap-3 px-4 py-3', FEEDBACK_BOX[shown.tone], !shown.title && 'justify-center')}>
+            {Mark ? (
               <Animated.View entering={ZoomIn.springify().damping(12).stiffness(260)}>
-                <View className="size-7 items-center justify-center rounded-full bg-surface">
-                  <Check size={18} strokeWidth={3.25} color={hex['ui-success']} />
+                <View className="size-9 items-center justify-center rounded-full bg-surface">
+                  <Mark size={22} strokeWidth={3.25} color={hex[shown.tone === 'success' ? 'ui-success' : 'ui-danger']} />
                 </View>
               </Animated.View>
             ) : null}
-            <Text className="min-w-0 shrink text-center text-base font-semibold text-surface">{feedback.text}</Text>
+            {shown.title ? (
+              <View className="min-w-0 flex-1 gap-0.5">
+                <View className="flex-row items-baseline gap-2">
+                  <Text className="text-lg font-bold text-surface">{shown.title}</Text>
+                  {shown.code ? <Text numberOfLines={1} className="min-w-0 shrink font-mono text-base text-surface">{shown.code}</Text> : null}
+                </View>
+                <Text className="text-surface">{shown.text}</Text>
+              </View>
+            ) : (
+              <Text className="min-w-0 shrink text-center text-base font-semibold text-surface">{shown.text}</Text>
+            )}
           </View>
         </Animated.View>
       ) : (
@@ -50,6 +74,11 @@ export function ScanBand({ feedback, hint }: { feedback: Pick<ScanFeedback, 'ton
     </View>
   );
 }
+
+/** Đọc được một mã thì camera nghỉ chừng này: đủ để nhìn kết quả rồi mới đưa nhãn kế. */
+const SCAN_REST_MS = 1500;
+/** Kết quả quét ở dải dưới camera, rồi lui về lời nhắc. */
+const FEEDBACK_SHOW_MS = 3000;
 
 const binOf = (line: PickLine) => line.bins.find((bin) => bin.primary)?.code ?? null;
 
@@ -181,6 +210,14 @@ function ScanMode({ session, active, unassigned, isAdmin }: {
   const [missing, setMissing] = useState<PickLine | null>(null);
   // Chạm chọn dòng khác thì bỏ mã đã quét của dòng cũ (như web).
   const staged = session.staged?.sku === active.sku ? session.staged : null;
+  const miss = session.miss?.sku === active.sku ? session.miss : null;
+  // Vừa đọc được mã: camera nghỉ một nhịp, khung ngắm mang màu kết quả.
+  const [resting, setResting] = useState(false);
+  useEffect(() => {
+    if (!resting) return;
+    const timer = setTimeout(() => setResting(false), SCAN_REST_MS);
+    return () => clearTimeout(timer);
+  }, [resting]);
 
   const bin = binOf(active);
   const others = active.bins.filter((item) => !item.primary);
@@ -201,12 +238,17 @@ function ScanMode({ session, active, unassigned, isAdmin }: {
             <Text className="text-white">{picked}/{total} món{pending.length > 0 ? (cached ? ` · ${pending.length} lượt chờ gửi` : ' · đang gửi') : ''}</Text>
           </>
         )}
-        footer={<ScanBand feedback={session.feedback} hint={staged
+        footer={<ScanBand fadeAfterMs={FEEDBACK_SHOW_MS} feedback={session.feedback} hint={staged
           ? `Khớp ${staged.label} · bấm Xác nhận lấy`
           : bin ? `Quét mã ô ${bin} hoặc SKU` : 'Quét mã ô kệ hoặc SKU'} />}
-        paused={typing || missing !== null || justPicked !== null}
+        paused={typing || missing !== null || justPicked !== null || resting}
+        frameTone={resting ? session.feedback?.tone ?? null : null}
         // Quét mã khác thì thay mã đang chờ, như gõ lại ô quét trên web; mã cũ thì bỏ qua.
-        onScan={(code) => { if (code !== staged?.code) session.check(code, 'barcode'); }}
+        onScan={(code) => {
+          if (code === staged?.code) return;
+          session.check(code, 'barcode');
+          setResting(true);
+        }}
       />
       <ScrollView contentContainerClassName="gap-5 pt-4" contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}>
         <View className="gap-4 px-4">
@@ -259,7 +301,16 @@ function ScanMode({ session, active, unassigned, isAdmin }: {
                     </View>
                     <Button disabled={!staged} icon={<CircleCheck size={20} color={hex[staged ? 'ui-on-primary' : 'ui-ink-muted']} />}
                       onPress={() => { session.confirm(quantity); }}>Xác nhận lấy</Button>
-                    {staged ? null : <Text className="text-ink-muted">Quét đúng mã kệ hoặc SKU.</Text>}
+                    {staged ? null : miss ? (
+                      <View accessibilityLiveRegion="polite" className="flex-row items-start gap-1.5 rounded-md bg-danger-soft px-2.5 py-1.5">
+                        <X size={16} strokeWidth={3} color={hex['ui-danger']} style={{ marginTop: 3 }} />
+                        <Text className="min-w-0 flex-1 text-danger">
+                          <Text className="font-semibold text-danger">{miss.title} </Text>
+                          <Text className="font-mono text-danger">{miss.code}</Text>
+                          {` · ${miss.text}`}
+                        </Text>
+                      </View>
+                    ) : <Text className="text-ink-muted">Quét đúng mã kệ hoặc SKU.</Text>}
                   </View>
                 ) : <Alert tone="warning">Món này chưa được gán ô kệ. Báo Admin gán ô, hoặc báo thiếu.</Alert>}
 
