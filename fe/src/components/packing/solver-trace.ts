@@ -84,9 +84,10 @@ export function searchSteps(order: PlanOrder): TraceStep[] {
       ? {
           key: 'search',
           count: s.evaluations,
-          from: space?.total ?? null,
+          // Vét cạn thử hết: không có gì bị bỏ, chỉ đếm.
+          from: null,
           unit: 'cách xếp',
-          title: 'Thử cách xếp',
+          title: 'Thử mọi cách xếp',
           method: 'Vét cạn',
           lines: [
             space ? `Không gian: ${space.text}.` : 'Mọi thứ tự xếp × hướng đặt / gập × thùng.',
@@ -106,7 +107,8 @@ export function searchSteps(order: PlanOrder): TraceStep[] {
             ...(s.bestAt != null ? [`Cách tốt nhất xuất hiện ở lần thử thứ ${n(s.bestAt)}; ${n(s.improvements)} thế hệ tìm ra cách tốt hơn thế hệ trước.`] : []),
           ],
         },
-    {
+    // Không cách nào sót món thì bước lọc này không loại gì: bỏ cho gọn.
+    ...(s.incomplete === 0 ? [] : [{
       key: 'complete',
       count: complete,
       from: s.evaluations,
@@ -115,9 +117,9 @@ export function searchSteps(order: PlanOrder): TraceStep[] {
       method: 'Lọc',
       lines: [
         `Bỏ ${n(s.incomplete)} cách còn sót món.`,
-        ...(s.byParcels.length > 0 ? [`Còn ${n(complete)} cách: ${s.byParcels.map((b) => `${n(b.count)} cách ${String(b.parcels)} kiện`).join(' · ')}. Mỗi cách dùng một loại thùng — các bước sau so các loại thùng để giữ cách đứng đầu.`] : []),
+        ...(s.byParcels.length > 0 ? [`Còn ${n(complete)} cách: ${s.byParcels.map((b) => `${n(b.count)} cách ${String(b.parcels)} kiện`).join(' · ')}.`] : []),
       ],
-    },
+    }]),
   ]
 }
 
@@ -156,7 +158,8 @@ export function proofSteps(order: PlanOrder, prefer: SolvePreference, cpSatPendi
   steps.push({
     key: 'measure',
     count: s.openAfterMeasure,
-    from: candidates,
+    // Không có tổ hợp nào để đo thì không có gì "loại", chỉ đếm 0.
+    from: candidates > 0 ? candidates : null,
     unit: 'tổ hợp',
     title: 'Tổ hợp có thể tốt hơn',
     method: 'Phép đo',

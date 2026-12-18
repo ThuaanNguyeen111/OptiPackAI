@@ -73,8 +73,8 @@ describe('AOFP-619 — mỗi bước ghi trước → còn lại, kèm công th�
     expect(spaceFormula(space)).toEqual({ text: '1 món → 1 thứ tự đặt × 2 cách đặt mỗi món (xoay / gập) × 15 loại thùng = 30 cách xếp', total: 30 })
     const steps = searchSteps(order({ search: search({ evaluations: 30, byParcels: [{ parcels: 1, count: 30 }], incomplete: 0, space }) }))
     expect(steps.map((s) => [s.key, s.from, s.count, s.unit])).toEqual([
-      ['search', 30, 30, 'cách xếp'],
-      ['complete', 30, 30, 'cách xếp'],
+      // Vét cạn thử hết, không cách nào sót món: chỉ một bước đếm, không có bước lọc rỗng.
+      ['search', null, 30, 'cách xếp'],
     ])
   })
 
