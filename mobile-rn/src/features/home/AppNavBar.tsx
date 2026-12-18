@@ -90,7 +90,9 @@ function TabButton({
 /**
  * Thanh dưới của mọi màn trong app: ≤2 tab việc + Menu. Nằm ngoài khung tab nên màn chi tiết
  * (đơn, nhóm đơn, vận đơn…) vẫn có thanh; tab của màn chi tiết sáng theo khu nó thuộc về.
- * Nền xanh đậm + mép bìa carton như menu bên của web (fe/src/components/layout/Sidebar.tsx).
+ * Nền xanh đậm như menu bên của web (fe/src/components/layout/Sidebar.tsx), viền trên chỉ một nét mảnh:
+ * dải carton 4dp cũ chồng lên viền chân màn nên trông như hai thanh. Nền tô tới mép máy (vùng vạch vuốt),
+ * Android không phủ lớp tối lên vùng đó nữa (plugins/with-nav-bar-no-scrim.js).
  */
 export function AppNavBar(): React.JSX.Element | null {
   const { hex } = useTheme();
@@ -127,7 +129,7 @@ export function AppNavBar(): React.JSX.Element | null {
       <View
         accessibilityRole="tablist"
         className="flex-row bg-sidebar"
-        style={{ paddingBottom: Math.max(insets.bottom, 6), borderTopWidth: 4, borderTopColor: hex.carton }}
+        style={{ paddingBottom: Math.max(insets.bottom, 6), borderTopWidth: 1, borderTopColor: hex['ui-sidebar-line'] }}
       >
         {work.map((tab) => (
           <TabButton
