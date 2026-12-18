@@ -21,6 +21,7 @@ import { MM, STEP_SECONDS, type Vec3, type WorkArea } from '../../../utils/packi
 import {
   dividerSpot,
   fillSlots,
+  type FillKind,
   type FillSlot,
   type MaterialKind,
 } from '../../../utils/packing-materials'
@@ -35,7 +36,7 @@ import { illustrate } from './flat-style'
  * Vật tư chỉ minh hoạ, không chiếm thể tích trong tính toán xếp hàng của BE.
  *  - Bước chuẩn bị: bày trên khu chuẩn bị (`PrepareTray`).
  *  - Món dễ vỡ: bọc xốp hơi (`BubbleSleeve`).
- *  - Bước chèn: nhét gối hơi / giấy vò xuống khe trống cạnh hàng (`fillSlots`), vách ngăn, giấy lót; gập nắp dán tem (`CloseMaterials`).
+ *  - Bước chèn: nhét gối hơi / giấy vò xuống khe trống cạnh hàng theo hàng từ đáy lên, giữ dáng thật (`fillSlots`), vách ngăn, giấy lót phủ trên cùng; gập nắp dán tem (`CloseMaterials`).
  */
 
 /** Lỗi tải 1 file vật tư chỉ làm mất vật tư đó, không làm hỏng cả cảnh. */
@@ -70,8 +71,8 @@ function pathOf(key: ModelKey): string {
 }
 
 /**
- * Ép model vào đúng khe: tâm về gốc, dựng đứng khi khe hẹp hơn chiều cao (mặt phẳng của gối quay về trục mỏng),
- * giãn từng trục cho khít khe — gối hơi / giấy vò bị nén trong khe như ngoài đời.
+ * Đặt model vào chỗ `fillSlots` đã tính (chỗ đã giữ tỉ lệ thật của món): tâm về gốc; dựng đứng thì cạnh dài
+ * nằm theo cạnh dài khe, cạnh 8 cm dựng lên, bề dày quay vào hàng; giãn từng trục cho khít chỗ.
  */
 function fitInto(obj: Object3D, slot: FillSlot): Object3D {
   const box = new Box3().setFromObject(obj)
@@ -80,14 +81,20 @@ function fitInto(obj: Object3D, slot: FillSlot): Object3D {
   const [sx, sy, sz] = slot.size.map((v) => v * 0.94) as Vec3
   const k = (target: number, natural: number): number => target / Math.max(natural, 1e-6)
   const outer = new ThreeGroup()
-  outer.add(obj)
   if (slot.stand === 'z') {
+    outer.add(obj)
     outer.rotation.x = Math.PI / 2
     outer.scale.set(k(sx, b.x), k(sz, b.y), k(sy, b.z))
   } else if (slot.stand === 'x') {
-    outer.rotation.z = Math.PI / 2
-    outer.scale.set(k(sy, b.x), k(sx, b.y), k(sz, b.z))
+    // Khe chạy dọc z: dựng y như 'z' rồi quay 90° quanh trục đứng (dài → z, dày → x).
+    const stood = new ThreeGroup()
+    stood.add(obj)
+    stood.rotation.x = Math.PI / 2
+    stood.scale.set(k(sz, b.x), k(sx, b.y), k(sy, b.z))
+    outer.add(stood)
+    outer.rotation.y = Math.PI / 2
   } else {
+    outer.add(obj)
     outer.scale.set(k(sx, b.x), k(sy, b.y), k(sz, b.z))
   }
   return outer
@@ -565,12 +572,12 @@ export function CloseMaterials({
   const fills = useMemo(() => {
     const pillows = Math.min(counts.get('air_pillow') ?? 0, 8)
     const kraft = Math.min(counts.get('kraft_paper') ?? 0, 3)
-    const wanted: ModelKey[] = [
+    const wanted: FillKind[] = [
       ...Array.from({ length: pillows }, () => 'air_pillow' as const),
       ...Array.from({ length: kraft }, () => 'kraft_paper' as const),
     ]
     if (wanted.length === 0) return []
-    const slots = fillSlots(placements, inner, wanted.length)
+    const slots = fillSlots(placements, inner, wanted)
     return wanted.map((kind, i) => {
       const [nw] = NATURAL[kind]
       const slot = slots[i]
@@ -587,6 +594,8 @@ export function CloseMaterials({
     [counts, placements, inner],
   )
 
+  // Giấy lót phủ sau cùng, trên cả hàng lẫn món vừa chèn (không để gối hơi lòi lên trên giấy).
+  const tissueY = fills.reduce((y, f) => (f.fit ? Math.max(y, f.position[1] + f.fit.size[1] / 2) : y), stackTop)
   const tissueScale = Math.min(1, (innerSize[0] * 0.95) / NATURAL.tissue_paper[0], (innerSize[2] * 0.95) / NATURAL.tissue_paper[1])
 
   const labelRef = useRef<Group>(null)
@@ -627,7 +636,7 @@ export function CloseMaterials({
           <SilentBoundary>
             <Suspense fallback={null}>
               <Drop delay={settled ? -1 : STEP_SECONDS.fill - 0.5} index={index}>
-                <Piece kind="tissue_paper" position={[0, stackTop + 0.001, 0]} scale={tissueScale} />
+                <Piece kind="tissue_paper" position={[0, tissueY + 0.001, 0]} scale={tissueScale} />
               </Drop>
             </Suspense>
           </SilentBoundary>

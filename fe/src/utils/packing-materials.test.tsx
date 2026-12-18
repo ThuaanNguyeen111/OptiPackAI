@@ -52,27 +52,61 @@ describe('fillSlots — gối hơi / giấy vò nhét vào khe trống cạnh h�
     s.center[1] - s.size[1] / 2 >= -1e-9 &&
     s.center[1] + s.size[1] / 2 <= inner.heightMm / 1000 + 1e-9
 
-  it('NG-261217-3E35A42662: túi 18×6×10 cm trong thùng 20×10×11 → 3 món nằm trong khe 4 cm phía sau, từ đáy lên', () => {
+  /** Hộp bao (mm, hệ BE) của một chỗ nhét, để so chồng lấn. */
+  const boxOf = (s: ReturnType<typeof fillSlots>[number], inner: { lengthMm: number; widthMm: number }): number[] => {
+    const [cx, cy, cz] = s.center.map((v) => v * 1000)
+    const [sx, sy, sz] = s.size.map((v) => v * 1000)
+    const x = cx! + inner.lengthMm / 2
+    const y = cz! + inner.widthMm / 2
+    return [x - sx! / 2, x + sx! / 2, y - sz! / 2, y + sz! / 2, cy! - sy! / 2, cy! + sy! / 2]
+  }
+  const overlaps = (a: number[], b: number[]): boolean =>
+    a[0]! < b[1]! - 1e-6 && a[1]! > b[0]! + 1e-6 && a[2]! < b[3]! - 1e-6 && a[3]! > b[2]! + 1e-6 && a[4]! < b[5]! - 1e-6 && a[5]! > b[4]! + 1e-6
+  const PILLOW_RATIO = 128 / 80
+
+  it('NG-261217-3E35A42662: túi 18×6×10 cm trong thùng 20×10×11 → 2 gối hơi + 1 giấy vò xếp trong khe 4 cm phía sau', () => {
     const inner = { lengthMm: 200, widthMm: 100, heightMm: 110 }
-    const slots = fillSlots([at(0, 0, 0, 180, 60, 100)], inner, 3)
+    const slots = fillSlots([at(0, 0, 0, 180, 60, 100)], inner, ['air_pillow', 'air_pillow', 'kraft_paper'])
     expect(slots).toHaveLength(3)
     for (const s of slots) {
       expect(inside(s, inner)).toBe(true)
-      // Khe phía sau hàng: y 60–100 mm → tâm z > 0, sâu 40 mm, cao trọn lòng thùng, dựng đứng mặt quay theo z.
+      // Khe phía sau hàng: y 60–100 mm → nằm giữa khe (tâm z = 3 cm), dày không quá 4 cm, dựng đứng mặt quay theo z.
       expect(s.center[2]).toBeCloseTo(0.03, 5)
-      expect(s.size[2]).toBeCloseTo(0.04, 5)
-      expect(s.size[1]).toBeCloseTo(0.11, 5)
+      expect(s.size[2]).toBeLessThanOrEqual(0.04 + 1e-9)
       expect(s.stand).toBe('z')
     }
-    // Ba món chia đều khe theo chiều dài, không chồng lên nhau.
-    const xs = slots.map((s) => s.center[0]).sort((a, b) => a - b)
-    expect(xs[1]! - xs[0]!).toBeCloseTo(0.2 / 3, 5)
+    const [p1, p2, k] = slots as [(typeof slots)[0], (typeof slots)[0], (typeof slots)[0]]
+    // Gối hơi giữ dáng gối (dài gấp ~1,6 lần cao, lệch ≤ 25%), không bị bóp thành quả trứng dựng đứng.
+    for (const p of [p1, p2]) {
+      const ratio = p.size[0] / p.size[1]
+      expect(ratio).toBeGreaterThan(PILLOW_RATIO / 1.25)
+      expect(ratio).toBeLessThan(PILLOW_RATIO * 1.25)
+    }
+    // Hai gối nằm cạnh nhau ở hàng đáy, giấy vò chèn hàng trên; cả cụm không cao quá lòng thùng.
+    expect(p1.center[1] - p1.size[1] / 2).toBeCloseTo(0, 6)
+    expect(p2.center[1]).toBeCloseTo(p1.center[1], 6)
+    expect(k.center[1]).toBeGreaterThan(p1.center[1] + p1.size[1] / 2 - 1e-6)
+    for (const [i, a] of slots.entries()) for (const b of slots.slice(i + 1)) expect(overlaps(boxOf(a, inner), boxOf(b, inner))).toBe(false)
   })
 
-  it('không khe nào chạm vào hàng', () => {
+  it('khe rộng thì món giữ cỡ thật (tối đa 1,3 lần), không phình kín khe', () => {
+    const inner = { lengthMm: 600, widthMm: 400, heightMm: 300 }
+    const [s] = fillSlots([at(0, 0, 0, 300, 400, 300)], inner, ['air_pillow'])
+    expect(s).toBeDefined()
+    // Khe chạy dọc z (dựng 'x'): dài theo z, cao theo y, dày theo x — dày chỉ ~0,6 lần cao.
+    expect(s!.stand).toBe('x')
+    expect(s!.size[2]).toBeLessThanOrEqual(0.128 * 1.3 * 1.25 + 1e-9)
+    expect(s!.size[1]).toBeLessThanOrEqual(0.08 * 1.3 * 1.25 + 1e-9)
+    expect(s!.size[0]).toBeLessThanOrEqual(s!.size[1] * 0.6 + 1e-9)
+  })
+
+  it('không món nào chạm vào hàng hay chồng lên nhau', () => {
     const inner = { lengthMm: 300, widthMm: 200, heightMm: 150 }
     const items = [at(0, 0, 0, 120, 200, 100), at(180, 0, 0, 120, 90, 150)]
-    for (const s of fillSlots(items, inner, 6)) {
+    const slots = fillSlots(items, inner, ['air_pillow', 'air_pillow', 'air_pillow', 'kraft_paper', 'kraft_paper', 'air_pillow'])
+    expect(slots).toHaveLength(6)
+    for (const [i, a] of slots.entries()) for (const b of slots.slice(i + 1)) expect(overlaps(boxOf(a, inner), boxOf(b, inner))).toBe(false)
+    for (const s of slots) {
       expect(inside(s, inner)).toBe(true)
       const [x0, x1] = [s.center[0] * 1000 + 150 - (s.size[0] * 1000) / 2, s.center[0] * 1000 + 150 + (s.size[0] * 1000) / 2]
       const [y0, y1] = [s.center[2] * 1000 + 100 - (s.size[2] * 1000) / 2, s.center[2] * 1000 + 100 + (s.size[2] * 1000) / 2]
@@ -85,6 +119,6 @@ describe('fillSlots — gối hơi / giấy vò nhét vào khe trống cạnh h�
   })
 
   it('thùng kín hàng thì không có khe', () => {
-    expect(fillSlots([at(0, 0, 0, 200, 100, 105)], { lengthMm: 200, widthMm: 100, heightMm: 110 }, 2)).toEqual([])
+    expect(fillSlots([at(0, 0, 0, 200, 100, 105)], { lengthMm: 200, widthMm: 100, heightMm: 110 }, ['air_pillow', 'kraft_paper'])).toEqual([])
   })
 })
