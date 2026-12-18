@@ -300,19 +300,6 @@ export async function createShipmentBatch(input: {
   return { tripCode: pickString(row?.tripCode) }
 }
 
-export async function scheduleShipmentPickup(
-  id: string,
-  pickupAt: string,
-): Promise<Shipment> {
-  return requireShipment(
-    await apiRequest<unknown>(`/shipments/${encodeURIComponent(id)}/pickup`, {
-      method: 'PATCH',
-      auth: true,
-      body: { pickup_at: pickupAt },
-    }),
-  )
-}
-
 export async function getShipmentByGroup(groupId: string): Promise<Shipment | null> {
   const res = await apiRequest<unknown>(
     `/shipments/group/${encodeURIComponent(groupId)}`,
