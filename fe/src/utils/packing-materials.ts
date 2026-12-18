@@ -64,40 +64,100 @@ export function needsBubbleSleeve(profile: PackingItemProfile | undefined, hasBu
   return category === 'accessory' || itemModelFor(category) === null
 }
 
-export type GapCell = { center: Vec3; size: [number, number] }
+/** Một chỗ nhét vật liệu lấp trống, hệ `placementToThree` (m): gốc = tâm đáy lòng thùng, y = mặt sàn. */
+export type FillSlot = {
+  center: Vec3
+  size: Vec3
+  /** Trục ngang mỏng nhất của khe khi khe cao hơn bề dày: gối hơi phải dựng đứng, mặt phẳng quay về trục này. */
+  stand: 'x' | 'z' | null
+}
 
-/**
- * Các ô trống trên sàn thùng (không món nào chiếm theo mặt bằng), từ lớn tới nhỏ, để lấp gối hơi / giấy vò.
- * Toạ độ như `placementToThree`: gốc = tâm đáy lòng thùng, y = mặt sàn.
- */
-export function freeFloorCells(
-  placements: PackingPlacement[],
-  inner: PackingMm,
-  cellMm: { length: number; width: number },
-): GapCell[] {
-  const nx = Math.max(1, Math.floor(inner.lengthMm / cellMm.length))
-  const ny = Math.max(1, Math.floor(inner.widthMm / cellMm.width))
-  const cw = inner.lengthMm / nx
-  const cd = inner.widthMm / ny
-  const cells: GapCell[] = []
-  for (let ix = 0; ix < nx; ix += 1) {
-    for (let iy = 0; iy < ny; iy += 1) {
-      const x0 = ix * cw
-      const y0 = iy * cd
-      const taken = placements.some(
-        (p) => p.x < x0 + cw - 1 && p.x + p.dx > x0 + 1 && p.y < y0 + cd - 1 && p.y + p.dy > y0 + 1,
-      )
-      if (taken) continue
-      cells.push({
-        center: [(x0 + cw / 2 - inner.lengthMm / 2) * MM, 0, (y0 + cd / 2 - inner.widthMm / 2) * MM],
-        size: [cw * MM, cd * MM],
-      })
+const GRID_MM = 10
+/** Khe hẹp hơn chừng này không nhét nổi gối hơi / giấy vò. */
+const MIN_GAP_MM = 15
+
+type Rect = { x0: number; y0: number; x1: number; y1: number }
+
+/** Hình chữ nhật toàn ô trống lớn nhất trên lưới (theo diện tích), null nếu không còn ô trống. */
+function largestFreeRect(free: boolean[][], nx: number, ny: number): Rect | null {
+  const heights = new Array<number>(ny).fill(0)
+  let best: Rect | null = null
+  let bestArea = 0
+  for (let ix = 0; ix < nx; ix++) {
+    for (let iy = 0; iy < ny; iy++) heights[iy] = free[ix]?.[iy] ? (heights[iy] ?? 0) + 1 : 0
+    for (let a = 0; a < ny; a++) {
+      let h = Number.POSITIVE_INFINITY
+      for (let b = a; b < ny; b++) {
+        h = Math.min(h, heights[b] ?? 0)
+        if (h === 0) break
+        const area = h * (b - a + 1)
+        if (area > bestArea) {
+          bestArea = area
+          best = { x0: ix - h + 1, y0: a, x1: ix + 1, y1: b + 1 }
+        }
+      }
     }
   }
-  // Ô gần giữa trước: gối hơi thường lấp phần giữa các món.
-  return cells.sort(
-    (a, b) => Math.hypot(a.center[0], a.center[2]) - Math.hypot(b.center[0], b.center[2]),
+  return best
+}
+
+/**
+ * Chỗ nhét vật liệu lấp trống (gối hơi, giấy vò) — đúng như người đóng làm: nhét xuống các khe trống cạnh hàng
+ * (cột trống từ đáy tới miệng thùng), rồi tới lớp trống trên nóc chồng hàng. Khe lớn nhận nhiều món hơn;
+ * mỗi khe chia đều theo cạnh dài. Trả mảng rỗng khi thùng không còn khe ≥ 15 mm.
+ */
+export function fillSlots(placements: PackingPlacement[], inner: PackingMm, count: number): FillSlot[] {
+  if (count <= 0) return []
+  const nx = Math.max(1, Math.round(inner.lengthMm / GRID_MM))
+  const ny = Math.max(1, Math.round(inner.widthMm / GRID_MM))
+  const cw = inner.lengthMm / nx
+  const cd = inner.widthMm / ny
+  const free = Array.from({ length: nx }, (_, ix) =>
+    Array.from({ length: ny }, (_, iy) => {
+      const [x0, y0] = [ix * cw, iy * cd]
+      return !placements.some((p) => p.x < x0 + cw - 1 && p.x + p.dx > x0 + 1 && p.y < y0 + cd - 1 && p.y + p.dy > y0 + 1)
+    }),
   )
+  const H = inner.heightMm
+  const gaps: { x0: number; y0: number; z0: number; x1: number; y1: number; z1: number }[] = []
+  for (;;) {
+    const r = largestFreeRect(free, nx, ny)
+    if (!r) break
+    for (let ix = r.x0; ix < r.x1; ix++) for (let iy = r.y0; iy < r.y1; iy++) (free[ix] ?? [])[iy] = false
+    const [x0, x1, y0, y1] = [r.x0 * cw, r.x1 * cw, r.y0 * cd, r.y1 * cd]
+    if (Math.min(x1 - x0, y1 - y0) >= MIN_GAP_MM) gaps.push({ x0, y0, z0: 0, x1, y1, z1: H })
+  }
+  const top = placements.reduce((t, p) => Math.max(t, p.z + p.dz), 0)
+  if (placements.length > 0 && H - top >= MIN_GAP_MM) {
+    gaps.push({ x0: 0, y0: 0, z0: top, x1: inner.lengthMm, y1: inner.widthMm, z1: H })
+  }
+  if (gaps.length === 0) return []
+  const vol = (g: (typeof gaps)[number]): number => (g.x1 - g.x0) * (g.y1 - g.y0) * (g.z1 - g.z0)
+  const share = gaps.map(() => 0)
+  for (let i = 0; i < count; i++) {
+    let pick = 0
+    gaps.forEach((g, k) => {
+      if (vol(g) / ((share[k] ?? 0) + 1) > vol(gaps[pick]!) / ((share[pick] ?? 0) + 1)) pick = k
+    })
+    share[pick] = (share[pick] ?? 0) + 1
+  }
+  const slots: FillSlot[] = []
+  gaps.forEach((g, k) => {
+    const n = share[k] ?? 0
+    const alongX = g.x1 - g.x0 >= g.y1 - g.y0
+    for (let i = 0; i < n; i++) {
+      const [x0, x1] = alongX ? [g.x0 + ((g.x1 - g.x0) * i) / n, g.x0 + ((g.x1 - g.x0) * (i + 1)) / n] : [g.x0, g.x1]
+      const [y0, y1] = alongX ? [g.y0, g.y1] : [g.y0 + ((g.y1 - g.y0) * i) / n, g.y0 + ((g.y1 - g.y0) * (i + 1)) / n]
+      const [sx, sy, sz] = [x1 - x0, g.z1 - g.z0, y1 - y0]
+      const thin = Math.min(sx, sz)
+      slots.push({
+        center: [((x0 + x1) / 2 - inner.lengthMm / 2) * MM, ((g.z0 + g.z1) / 2) * MM, ((y0 + y1) / 2 - inner.widthMm / 2) * MM],
+        size: [sx * MM, sy * MM, sz * MM],
+        stand: sy > thin ? (sx <= sz ? 'x' : 'z') : null,
+      })
+    }
+  })
+  return slots
 }
 
 export type DividerSpot = {

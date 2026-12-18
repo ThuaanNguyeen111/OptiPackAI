@@ -3,8 +3,7 @@ import { MeshLambertMaterial, type Mesh } from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { MM, type Vec3 } from '../../../utils/packing-layout'
 import { layFlat, standRotation } from '../../../utils/garment-fold'
-import { categoryColor } from '../product-models'
-import { artFor, sideTexture, topTexture } from './item-art'
+import { artColor, artFor, sideTexture, topTexture } from './item-art'
 
 /** Phần mặt trên dùng cho mảnh này: [gốc, độ dài] theo x và z, tỉ lệ 0–1 của cả món. */
 export type TopCrop = { x: [number, number]; z: [number, number] }
@@ -46,7 +45,7 @@ export function DrawnBlock({
   const materials = useMemo(() => {
     const side = new MeshLambertMaterial({ map: sideTexture(category, d / MM, t / MM) })
     const front = new MeshLambertMaterial({ map: sideTexture(category, w / MM, t / MM) })
-    const plain = (): MeshLambertMaterial => new MeshLambertMaterial({ color: categoryColor(category) })
+    const plain = (): MeshLambertMaterial => new MeshLambertMaterial({ color: artColor(category) })
     let top = plain()
     if (!plainTop) {
       const map = topTexture(category, aw / MM, ad / MM, zip)

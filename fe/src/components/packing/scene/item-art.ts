@@ -144,7 +144,35 @@ const shoeSide: Draw = (ctx, w, h) => {
   ctx.fill()
 }
 
-type Art = { top: Draw; side: Draw; /** Hộp cứng: cạnh sắc. */ hard?: boolean; /** Cổ áo / cạp luôn ở cạnh ngắn. */ shortEdge?: boolean }
+/** Túi xách đã nhồi giấy, nằm trong túi chống bụi: miệng rút dây ở một đầu, thân vải nhăn nhẹ. */
+const dustBagTop: Draw = (ctx, w, h) => {
+  const c = Math.min(w * 0.16, 30)
+  const m = h / 2
+  // Vải dồn về miệng túi.
+  for (let i = 1; i < 6; i++) line(ctx, `M2 ${(h * i) / 6} Q${c * 0.6} ${m + (i - 3) * 2} ${c} ${m + (i - 3) * 1.2}`, { color: SHADE, width: 1.2 })
+  for (let i = 1; i < 4; i++) line(ctx, `M${c + 8} ${(h * i) / 4} Q${w / 2} ${(h * i) / 4 + (i % 2 ? -3 : 3)} ${w - 6} ${(h * i) / 4}`, { color: LIGHT, width: 1.4 })
+  // Dây rút + nút thắt.
+  line(ctx, `M${c} 3 V${h - 3}`, { color: '#b9824a', width: 3 })
+  line(ctx, `M${c} ${m} q-${c * 0.5} ${h * 0.12} -${c * 0.7} ${h * 0.3} M${c} ${m} q-${c * 0.3} ${h * 0.16} -${c * 0.25} ${h * 0.36}`, { color: '#b9824a', width: 2 })
+}
+
+/** Thân túi chống bụi: vải mềm, vài nếp nhăn chéo, đường may sát đáy. */
+const dustBagSide: Draw = (ctx, w, h) => {
+  line(ctx, `M${w * 0.12} ${h * 0.2} Q${w * 0.3} ${h * 0.45} ${w * 0.22} ${h * 0.8} M${w * 0.62} ${h * 0.15} Q${w * 0.55} ${h * 0.5} ${w * 0.7} ${h * 0.85}`, { color: SHADE, width: 1.4 })
+  line(ctx, `M${w * 0.4} ${h * 0.25} Q${w * 0.47} ${h * 0.5} ${w * 0.42} ${h * 0.75}`, { color: LIGHT, width: 2 })
+  line(ctx, `M3 ${h - 4} H${w - 3}`, { color: 'rgba(185,130,74,0.6)', width: 1.2, dash: [4, 3], cap: 'butt' })
+}
+
+type Art = {
+  top: Draw
+  side: Draw
+  /** Hộp cứng: cạnh sắc. */
+  hard?: boolean
+  /** Cổ áo / cạp luôn ở cạnh ngắn. */
+  shortEdge?: boolean
+  /** Màu khối khác màu loại hàng (túi xách nằm trong túi chống bụi màu vải mộc). */
+  color?: string
+}
 
 const ART: Partial<Record<string, Art>> = {
   shirt: { top: shirtTop, side: folds },
@@ -154,10 +182,16 @@ const ART: Partial<Record<string, Art>> = {
   trousers: { top: trousersTop, side: folds, shortEdge: true },
   shorts: { top: trousersTop, side: folds, shortEdge: true },
   shoes: { top: shoeTop, side: shoeSide, hard: true },
+  bag: { top: dustBagTop, side: dustBagSide, color: '#f1e3c6' },
 }
 
 export function artFor(category: string | null | undefined): Art | null {
   return (category ? ART[category] : undefined) ?? null
+}
+
+/** Màu khối vẽ của món: màu riêng của nét vẽ (túi chống bụi) hoặc màu loại hàng. */
+export function artColor(category: string): string {
+  return ART[category]?.color ?? categoryColor(category)
 }
 
 /** Cổ áo nằm giữa cạnh ngắn; món gập đôi thành dải dài thì nằm giữa cạnh dài. */
@@ -217,13 +251,13 @@ function paint(w: number, h: number, color: string | null, draws: Draw[], turned
 
 /** Mặt hông dài × dày (mm). */
 export function sideTexture(category: string, length: number, thick: number): CanvasTexture {
-  return paint(length, thick, categoryColor(category), [ART[category]?.side ?? folds], false)
+  return paint(length, thick, artColor(category), [ART[category]?.side ?? folds], false)
 }
 
 /** Mặt trên của món rộng × sâu (mm). */
 export function topTexture(category: string, w: number, d: number, zip: boolean): CanvasTexture {
   const art = ART[category]
-  return paint(w, d, categoryColor(category), [...(art ? [art.top] : []), ...(zip ? [zipTop] : [])], collarOnSide(w, d, art?.shortEdge ?? false))
+  return paint(w, d, artColor(category), [...(art ? [art.top] : []), ...(zip ? [zipTop] : [])], collarOnSide(w, d, art?.shortEdge ?? false))
 }
 
 /** Riêng mép khoá và vệt bóng, nền trong suốt: hiện dần lên gói khi túi zip ôm sát. */

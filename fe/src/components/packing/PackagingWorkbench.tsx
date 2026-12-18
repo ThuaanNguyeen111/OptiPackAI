@@ -35,9 +35,7 @@ import {
   recomputePackingPlan,
   markSlipsPrinted,
   parcelSlipPath,
-  getPackingBoxSources,
 } from '../../api/packing-plan.api'
-import { BoxSourceNote } from './BoxSourceNote'
 import {
   decidePartialOrderGroup,
   getOrderGroupById,
@@ -98,7 +96,6 @@ import {
   PACKING_REASON_LABELS,
   REJECT_REASONS,
   type AdjustmentReason,
-  type PackingBoxSources,
   type PackingPlan,
   type PackingPlanParcel,
   type PackingPlanSummary,
@@ -486,7 +483,6 @@ export function PackagingWorkbench() {
     () => null,
   )
   const [boxStock, setBoxStock] = useState<PackagingMaterialStock[]>([])
-  const [boxSources, setBoxSources] = useState<PackingBoxSources | null>(null)
   /** Túi niêm phong đang dùng — kiện túi chỉ đổi sang túi (12/12/2026). */
   const [mailerStock, setMailerStock] = useState<PackagingMaterialStock[]>([])
   const [boxStockError, setBoxStockError] = useState<string | null>(null)
@@ -695,25 +691,6 @@ export function PackagingWorkbench() {
       listRequest.current += 1
     }
   }, [loadList, loadBoxStock])
-
-  // Kiện nào sẽ lấy thùng tái sử dụng / thùng mới: chỉ có nghĩa khi kế hoạch chưa đóng xong.
-  const sourcesGroupId = group?.id ?? null
-  const sourcesPlanLive = plan != null && (plan.status === 'ready' || plan.status === 'approved' || plan.status === 'packing')
-  const sourcesPlanVersion = plan?.version ?? null
-  useEffect(() => {
-    if (!sourcesGroupId || !sourcesPlanLive) return
-    let cancelled = false
-    getPackingBoxSources(sourcesGroupId)
-      .then((data) => {
-        if (!cancelled) window.setTimeout(() => setBoxSources(data), 0)
-      })
-      .catch(() => {
-        if (!cancelled) window.setTimeout(() => setBoxSources(null), 0)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [sourcesGroupId, sourcesPlanLive, sourcesPlanVersion])
 
   useEffect(() => {
     if (isPackagingStaff) return
@@ -2256,11 +2233,6 @@ export function PackagingWorkbench() {
                                 parcel={parcel}
                                 total={plan.parcels.length}
                                 caption={caption}
-                                sourceNote={
-                                  sourcesPlanLive && boxSources?.orderGroupId === group?.id ? (
-                                    <BoxSourceNote info={boxSources.parcels.find((row) => row.parcelNo === parcel.parcelNo)} vi={vi} />
-                                  ) : undefined
-                                }
                                 accentClass={parcelBorderClass(parcel.recipientName, layout.multi)}
                                 vi={vi}
                                 trackingAction={

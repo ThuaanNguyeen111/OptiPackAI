@@ -15,7 +15,6 @@ export function ParcelPlanCard({
   parcel,
   total,
   caption,
-  sourceNote,
   trackingAction,
   items,
   accentClass = '',
@@ -24,8 +23,6 @@ export function ParcelPlanCard({
   parcel: PackingPlanParcel
   total: number
   caption?: string | null
-  /** Kiện lấy thùng tái sử dụng hay thùng mới (BoxSourceNote) — chỉ khi kế hoạch chưa đóng xong. */
-  sourceNote?: ReactNode
   trackingAction?: ReactNode
   items?: ReactNode
   accentClass?: string
@@ -59,7 +56,6 @@ export function ParcelPlanCard({
             {box.name}
           </p>
           {caption ? <p className="mt-0.5 text-xs font-medium text-ink">{caption}</p> : null}
-          {sourceNote}
         </div>
       </div>
 
