@@ -16,7 +16,6 @@ import {
   Power,
   Printer,
   RefreshCw,
-  ScanLine,
   Search,
   Trash2,
   X,
@@ -31,12 +30,9 @@ import {
 import {
   createCategory,
   deactivateCategory,
-  getWarehousePickingList,
-  getWarehousePickingListForGroups,
   listCategories,
   openWarehouseDocument,
   binLabelsDocumentPath,
-  pickingListDocumentPath,
   suggestBins,
   listStockMovements,
   reactivateCategory,
@@ -47,7 +43,6 @@ import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
 import { Input } from '../components/ui/Input'
 import { PageHeader } from '../components/ui/PageHeader'
-import { formatLotReceived } from '../utils/format'
 import { displayRef } from '../utils/displayRef'
 import {
   Table,
@@ -80,7 +75,7 @@ import { EmptyState } from '../components/ui/EmptyState'
 import { BinGridPicker } from '../components/ui/BinGridPicker'
 import { toBinGridOptions } from '../lib/bin-grid-options'
 import { Select } from '../components/ui/Select'
-import { Spinner, LoadingSkeleton } from '../components/ui/Spinner'
+import { LoadingSkeleton } from '../components/ui/Spinner'
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs'
 import { useToast } from '../components/ui/toast-context'
 import type {
@@ -89,7 +84,6 @@ import type {
   CategoryRecord,
   InventoryMovementRecord,
   UnassignedSku,
-  WarehousePickingListItem,
   WarehouseZoneRecord,
   ZoneType,
   WarehouseRecord,
@@ -145,7 +139,7 @@ function binStockHint(
 type AreaId = 'catalog' | 'warehouse'
 // Một danh sách cho cả kiểu lẫn chỗ đọc URL: thêm tab ở đây là mở được bằng link.
 const CATALOG_TAB_IDS = ['categories', 'master', 'link', 'models'] as const
-const WAREHOUSE_TAB_IDS = ['layout', 'assign', 'stock', 'picking'] as const
+const WAREHOUSE_TAB_IDS = ['layout', 'assign', 'stock'] as const
 type CatalogTabId = (typeof CATALOG_TAB_IDS)[number]
 type WarehouseTabId = (typeof WAREHOUSE_TAB_IDS)[number]
 
@@ -213,7 +207,6 @@ export function AdminWarehousePage() {
     { id: 'layout', labelVi: 'Khu & kệ', labelEn: 'Zones & racks' },
     { id: 'assign', labelVi: 'Gán SKU vào ô', labelEn: 'Assign to bin' },
     { id: 'stock', labelVi: 'Tồn kho', labelEn: 'Stock' },
-    { id: 'picking', labelVi: 'Lộ trình lấy', labelEn: 'Picking route' },
   ]
 
   return (
@@ -399,9 +392,6 @@ export function AdminWarehousePage() {
                           showToast(vi ? 'Đã nhập thêm hàng.' : 'Stock added.')
                         }
                       />
-                    ) : null}
-                      {warehouseTab === 'picking' ? (
-                      <PickingTab vi={vi} warehouseId={api.selectedWarehouse.id} />
                     ) : null}
                   </div>
                 </>
@@ -3427,161 +3417,6 @@ function StockTab({
       ) : null}
 
       {confirmDialog}
-    </div>
-  )
-}
-
-function PickingTab({
-  vi,
-  warehouseId,
-}: {
-  vi: boolean
-  warehouseId: string
-}) {
-  const [groupId, setGroupId] = useState('')
-  const [groupIds, setGroupIds] = useState('')
-  const [items, setItems] = useState<WarehousePickingListItem[] | null>(null)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  async function load() {
-    if (!groupId.trim()) return
-    setLoading(true)
-    setError(null)
-    try {
-      setItems(await getWarehousePickingList(warehouseId, groupId.trim()))
-    } catch (err: unknown) {
-      setItems(null)
-      setError(formatApiError(err))
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  return (
-    <div className="space-y-4">
-      <form
-        className="flex flex-wrap gap-2"
-        onSubmit={(e) => {
-          e.preventDefault()
-          void load()
-        }}
-      >
-        <Input
-          wrapperClassName='max-w-sm' className='max-w-sm'
-          placeholder={vi ? 'Order group ID' : 'Order group ID'}
-          value={groupId}
-          onChange={(e) => setGroupId(e.target.value)}
-        />
-        <Button type="submit" disabled={loading || !groupId.trim()}>
-          <ScanLine />
-          {vi ? 'Xem lộ trình' : 'Load route'}
-        </Button>
-        <Button
-          type="button"
-          variant="secondary"
-          disabled={!groupId.trim()}
-          onClick={() => {
-            void openWarehouseDocument(
-              pickingListDocumentPath(warehouseId, groupId.trim()),
-            ).catch((err: unknown) => setError(formatApiError(err)))
-          }}
-        >
-          <Printer />
-          {vi ? 'In danh sách lấy hàng' : 'Print picking list'}
-        </Button>
-        <Input
-          wrapperClassName='min-w-64 flex-1' className='min-w-64 flex-1'
-          placeholder={vi ? 'Nhiều nhóm: id1,id2' : 'Several groups: id1,id2'}
-          value={groupIds}
-          onChange={(e) => setGroupIds(e.target.value)}
-        />
-        <Button
-          type="button"
-          variant="secondary"
-          disabled={loading || !groupIds.trim()}
-          onClick={() => {
-            const ids = groupIds
-              .split(',')
-              .map((part) => part.trim())
-              .filter(Boolean)
-            if (ids.length === 0) return
-            setLoading(true)
-            setError(null)
-            void getWarehousePickingListForGroups(warehouseId, ids)
-              .then(setItems)
-              .catch((err: unknown) => {
-                setItems(null)
-                setError(formatApiError(err))
-              })
-              .finally(() => setLoading(false))
-          }}
-        >
-          {vi ? 'Lộ trình nhiều nhóm' : 'Multi-group route'}
-        </Button>
-      </form>
-      {error ? <p className="text-xs text-danger">{error}</p> : null}
-      {loading ? (
-        <div className="flex items-center gap-2 text-sm text-ink-muted">
-          <Spinner label="" />
-          {vi ? 'Đang tải…' : 'Loading…'}
-        </div>
-      ) : null}
-      {items && items.length === 0 ? (
-        <p className="text-xs text-ink-muted">
-          {vi ? 'Nhóm đơn không còn hàng cần lấy.' : 'No packable items in this group.'}
-        </p>
-      ) : null}
-      {items && items.length > 0 ? (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>SKU</TableHead>
-              <TableHead className="whitespace-nowrap">{vi ? 'Số lượng' : 'Qty'}</TableHead>
-              <TableHead>{vi ? 'Khu' : 'Zone'}</TableHead>
-              <TableHead>{vi ? 'Ô' : 'Bin'}</TableHead>
-              <TableHead>{vi ? 'Ô khác' : 'Other bins'}</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {items.map((item) => (
-              <TableRow key={`${item.sku}-${item.bin_code}`}>
-                <TableCell className="font-medium text-ink">
-                  {item.sku}
-                  {item.master_sku ? (
-                    <p className="text-xs text-primary">{item.master_sku}</p>
-                  ) : null}
-                </TableCell>
-                <TableCell>{item.quantity}</TableCell>
-                <TableCell>{item.zone_code}</TableCell>
-                <TableCell>
-                  {item.bin_code === 'CHƯA GÁN VỊ TRÍ' || item.bin_code === 'Chưa gán vị trí' ? (
-                    <Badge tone="warning">{item.bin_code}</Badge>
-                  ) : (
-                    item.bin_code
-                  )}
-                  {item.oldest_lot ? (
-                    <p className="mt-0.5 text-xs text-ink-muted">
-                      {formatLotReceived(
-                        item.oldest_lot.lot_code,
-                        item.oldest_lot.received_at,
-                        vi,
-                      )}
-                    </p>
-                  ) : null}
-                </TableCell>
-                <TableCell className="text-xs text-ink-muted">
-                  {item.other_bins.length === 0
-                    ? '—'
-                    : item.other_bins
-                        .map((bin) => `${bin.bin_code} (${bin.quantity_on_hand})`)
-                        .join(', ')}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      ) : null}
     </div>
   )
 }

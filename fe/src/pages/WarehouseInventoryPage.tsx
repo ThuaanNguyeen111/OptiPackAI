@@ -1003,79 +1003,68 @@ function LotCatalog({
   /** Không truyền = người xem không đọc được mã ô, ẩn chỗ hiện mã. */
   binCodeOf?: (binId: string) => string
 }) {
-  const [sellerSku, setSellerSku] = useState('')
-  const [masterSku, setMasterSku] = useState('')
-  const [lotCode, setLotCode] = useState('')
+  const [search, setSearch] = useState('')
   const [includeEmpty, setIncludeEmpty] = useState(false)
-  const [query, setQuery] = useState({ seller: '', master: '', lot: '', empty: false })
-  const [rows, setRows] = useState<StockLotRecord[] | null>(null)
+  const [loaded, setLoaded] = useState<StockLotRecord[] | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     let alive = true
-    listStockLots(warehouseId, {
-      seller_sku: query.seller || undefined,
-      master_sku: query.master || undefined,
-      lot_code: query.lot || undefined,
-      include_empty: query.empty,
-    })
+    listStockLots(warehouseId, { include_empty: includeEmpty })
       .then((next) => {
-        if (alive) setRows(next)
+        if (alive) setLoaded(next)
       })
       .catch((err: unknown) => {
         if (!alive) return
-        setRows([])
+        setLoaded([])
         setError(formatApiError(err))
       })
     return () => {
       alive = false
     }
-  }, [warehouseId, query])
+  }, [warehouseId, includeEmpty])
+
+  // Một ô tìm cho cả mã lô, SKU nội bộ và SKU sàn (khớp một phần, không phân biệt hoa thường).
+  const rows = useMemo(() => {
+    if (loaded === null) return null
+    const needle = search.trim().toLowerCase()
+    if (!needle) return loaded
+    return loaded.filter((lot) =>
+      [lot.lotCode, lot.masterSku, lot.sellerSku].some((value) =>
+        (value ?? '').toLowerCase().includes(needle),
+      ),
+    )
+  }, [loaded, search])
 
   const paging = usePagedTable(rows ?? EMPTY_LOTS)
 
   return (
     <section className="rounded-md border border-line bg-surface">
       <div className="flex flex-col gap-2 border-b border-line p-3 sm:flex-row sm:items-end">
-        <Input
-          label={vi ? 'SKU sàn' : 'Seller SKU'}
-          placeholder={vi ? 'VD: DAM-004-DEN-M' : 'e.g. DAM-004-DEN-M'}
-          value={sellerSku}
-          onChange={(e) => setSellerSku(e.target.value)}
-        />
-        <Input
-          label={vi ? 'SKU nội bộ' : 'Master SKU'}
-          placeholder={vi ? 'VD: AOTHUN-001-BE-M' : 'e.g. AOTHUN-001-BE-M'}
-          value={masterSku}
-          onChange={(e) => setMasterSku(e.target.value)}
-        />
-        <Input
-          label={vi ? 'Mã lô' : 'Lot code'}
-          placeholder={vi ? 'VD: PN-261127-35L8' : 'e.g. PN-261127-35L8'}
-          value={lotCode}
-          onChange={(e) => setLotCode(e.target.value)}
-        />
+        <div className="min-w-0 flex-1">
+          <Input
+            label={vi ? 'Tìm lô hàng' : 'Search lots'}
+            placeholder={
+              vi
+                ? 'Mã lô, SKU nội bộ hoặc SKU sàn — VD: PN-261127-35L8, AOTHUN-001-BE-M'
+                : 'Lot code, master SKU or marketplace SKU — e.g. PN-261127-35L8'
+            }
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value)
+            }}
+          />
+        </div>
         <div className="flex h-9 shrink-0 items-center">
           <Checkbox
             label={vi ? 'Kể cả lô đã hết' : 'Include empty lots'}
             checked={includeEmpty}
-            onChange={(e) => setIncludeEmpty(e.target.checked)}
+            onChange={(e) => {
+              setLoaded(null)
+              setIncludeEmpty(e.target.checked)
+            }}
           />
         </div>
-        <Button
-          className="shrink-0"
-          onClick={() => {
-            setRows(null)
-            setQuery({
-              seller: sellerSku.trim(),
-              master: masterSku.trim(),
-              lot: lotCode.trim(),
-              empty: includeEmpty,
-            })
-          }}
-        >
-          {vi ? 'Lọc' : 'Filter'}
-        </Button>
       </div>
       {error ? <ErrorBox message={error} /> : null}
       {rows === null ? (
