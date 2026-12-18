@@ -52,6 +52,9 @@ import { OrderGroupBackfillScheduler } from './order-group-backfill.scheduler';
 import { OrderGroupsController } from './order-groups.controller';
 import { StaffAssignmentService } from './staff-assignment.service';
 import { StaffAssignmentController } from './staff-assignment.controller';
+import { GroupEventsController } from './group-events.controller';
+import { GroupEventsService } from './group-events.service';
+import { NotifyGroupChangedInterceptor } from './notify-group-changed.interceptor';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { ExpressOrderSlaScheduler } from './express-order-sla.scheduler';
 import { CustomerConfirmationScheduler } from './customer-confirmation.scheduler';
@@ -81,9 +84,12 @@ import { CustomerConfirmationScheduler } from './customer-confirmation.scheduler
   controllers: [
     OrderGroupsController,
     StaffAssignmentController,
+    GroupEventsController,
     StockAvailabilityController,
   ],
   providers: [
+    GroupEventsService,
+    NotifyGroupChangedInterceptor,
     OrderGroupsService,
     OrderGroupRegroupService,
     OrderGroupPickingService,

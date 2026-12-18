@@ -102,6 +102,7 @@ import { formatDimsCm, formatKg } from '../utils/units'
 import { newClientEventId } from '../utils/client-event-id'
 import { createPickEventIds, matchPickScan, pickScanLabel } from '../utils/pick-scan'
 import { setVisibleInterval } from '../utils/visible-interval'
+import { listenGroupEvents } from '../lib/group-events'
 import { platformName } from '../lib/platforms'
 import { code39Bars } from '../lib/code39'
 import type { HandoffBoard } from '../api/photo-handoff.api'
@@ -1134,6 +1135,44 @@ export function WarehousePage() {
     if (!livePicking) return
     return setVisibleInterval(() => liveTick.current(), PICK_LIVE_MS)
   }, [livePicking])
+
+  // Máy chủ báo nhóm vừa đổi (quét / hoàn tất trên app hay máy khác): cập nhật ngay, không chờ lượt hỏi.
+  const queueRefresh = useRef<number | null>(null)
+  const onGroupEvent = useRef<(groupId: string) => void>(() => {})
+  onGroupEvent.current = (groupId) => {
+    // Hàng đợi (số ở các tab, nhóm hoàn tất chuyển tab): gom các tin sát nhau thành một lần hỏi.
+    if (queueRefresh.current === null) {
+      queueRefresh.current = window.setTimeout(() => {
+        queueRefresh.current = null
+        void listWarehouseStaffQueue().then(setGroups, () => {})
+      }, 800)
+    }
+    if (groupId !== selectedId) return
+    liveTick.current()
+    const before = group
+    void getOrderGroupById(groupId).then(
+      (latest) => {
+        if (before?.id !== latest.id || before.version === latest.version) return
+        setGroup((prev) => (prev?.id === latest.id ? latest : prev))
+        if (canPickItems(before.fulfillmentStatus) && !canPickItems(latest.fulfillmentStatus)) {
+          clearProgress(latest.id)
+          showToast(
+            vi
+              ? `Nhóm ${displayRef(latest.groupCode)} vừa được cập nhật trên máy khác: ${latest.fulfillmentStatus === 'picked' ? 'đã lấy xong' : 'đổi trạng thái'}.`
+              : `Group ${displayRef(latest.groupCode)} was updated on another device.`,
+          )
+        }
+      },
+      () => {},
+    )
+  }
+  useEffect(() => {
+    const stop = listenGroupEvents((groupId) => onGroupEvent.current(groupId))
+    return () => {
+      stop()
+      if (queueRefresh.current !== null) window.clearTimeout(queueRefresh.current)
+    }
+  }, [])
 
   const activeLine = useMemo(() => {
     return (

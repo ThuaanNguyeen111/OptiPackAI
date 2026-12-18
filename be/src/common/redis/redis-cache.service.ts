@@ -16,6 +16,8 @@ export interface CachedUserAuthState {
 @Injectable()
 export class RedisCacheService implements OnModuleDestroy {
   private readonly client: Redis;
+  private subscriber: Redis | null = null;
+  private readonly handlers = new Map<string, Set<(message: string) => void>>();
 
   constructor(private readonly configService: ConfigService) {
     this.client = new Redis({
@@ -142,7 +144,34 @@ export class RedisCacheService implements OnModuleDestroy {
     return (await this.client.del(key)) > 0;
   }
 
+  /** Đẩy tin qua Redis để mọi pod BE (cùng nghe kênh) chuyển tiếp cho trình duyệt đang mở. */
+  async publish(channel: string, message: string): Promise<void> {
+    await this.client.publish(channel, message);
+  }
+
+  /** Nghe một kênh. Kết nối nghe riêng (Redis bắt buộc) chỉ mở khi có người nghe đầu tiên. Trả hàm thôi nghe. */
+  subscribe(channel: string, handler: (message: string) => void): () => void {
+    if (!this.subscriber) {
+      this.subscriber = this.client.duplicate();
+      this.subscriber.on('message', (from: string, message: string) => {
+        this.handlers.get(from)?.forEach((listener) => listener(message));
+      });
+    }
+    let listeners = this.handlers.get(channel);
+    if (!listeners) {
+      listeners = new Set();
+      this.handlers.set(channel, listeners);
+      void this.subscriber.subscribe(channel);
+    }
+    listeners.add(handler);
+    const own = listeners;
+    return () => {
+      own.delete(handler);
+    };
+  }
+
   onModuleDestroy(): void {
     this.client.disconnect();
+    this.subscriber?.disconnect();
   }
 }
