@@ -78,6 +78,7 @@ import { Select } from '../components/ui/Select'
 import { LoadingSkeleton } from '../components/ui/Spinner'
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs'
 import { useToast } from '../components/ui/toast-context'
+import type { NoticeTone } from '../components/ui/tone-styles'
 import type {
   BinLocationRecord,
   BinOccupancy,
@@ -166,8 +167,8 @@ export function AdminWarehousePage() {
   const [pickedBinId, setPickedBinId] = useState('')
   const [linkRefreshKey, setLinkRefreshKey] = useState(0)
 
-  function showToast(message: string) {
-    toast({ message })
+  function showToast(message: string, tone?: NoticeTone) {
+    toast({ message, tone })
   }
 
   function writeView(next: {
@@ -350,7 +351,7 @@ export function AdminWarehousePage() {
                               vi={vi}
                               api={api}
                               onNotice={showToast}
-                              onCreated={() => showToast(vi ? 'Đã tạo khu.' : 'Zone created.')}
+                              onCreated={() => showToast(vi ? 'Đã tạo khu.' : 'Zone created.', 'success')}
                               expanded={
                                 api.selectedZone ? (
                                   <div className="space-y-3">
@@ -358,12 +359,13 @@ export function AdminWarehousePage() {
                                       {vi ? `Kệ trong khu ${api.selectedZone.zoneCode}` : `Racks in zone ${api.selectedZone.zoneCode}`}
                                     </h3>
                                     <BinsTab
+                                      key={api.selectedZone.id}
                                       vi={vi}
                                       api={api}
                                       onNotice={showToast}
                                       onOpenCategories={() => openCatalog('categories')}
                                       onGenerated={(created) =>
-                                        showToast(vi ? `Đã tạo ${created} ô mới.` : `Created ${created} new bins.`)
+                                        showToast(vi ? `Đã tạo ${created} ô mới.` : `Created ${created} new bins.`, 'success')
                                       }
                                     />
                                   </div>
@@ -809,7 +811,7 @@ function ZonesTab({
   vi: boolean
   api: Api
   onCreated: () => void
-  onNotice: (message: string) => void
+  onNotice: (message: string, tone?: NoticeTone) => void
   /** Nội dung mở ra ngay dưới dòng khu đang chọn (kệ của khu đó). */
   expanded?: ReactNode
 }) {
@@ -874,15 +876,22 @@ function ZonesTab({
 
   async function submit() {
     if (!code.trim() || !name.trim()) return
-    await api.createZone({
-      zone_code: code.trim(),
-      zone_name: name.trim(),
-      description: description.trim() || undefined,
-    })
-    setCode('')
-    setName('')
-    setDescription('')
-    onCreated()
+    try {
+      await api.createZone({
+        zone_code: code.trim(),
+        zone_name: name.trim(),
+        description: description.trim() || undefined,
+      })
+      setCode('')
+      setName('')
+      setDescription('')
+      onCreated()
+    } catch (err: unknown) {
+      onNotice(
+        formatApiError(err) || (vi ? 'Không tạo được khu.' : 'Could not create the zone.'),
+        'danger',
+      )
+    }
   }
 
   return (
@@ -1591,7 +1600,7 @@ function BinsTab({
   vi: boolean
   api: Api
   onGenerated: (created: number) => void
-  onNotice: (message: string) => void
+  onNotice: (message: string, tone?: NoticeTone) => void
   onOpenCategories: () => void
 }) {
   const { confirm, confirmDialog } = useConfirm()
@@ -1693,15 +1702,30 @@ function BinsTab({
   }, [api.bins, binGhosts])
 
   const [binPage, setBinPage] = useState(1)
+  const [binQuery, setBinQuery] = useState('')
   const allVisibleBins = useMemo(
     () =>
       binRows.filter((bin) => {
-        if (occupancyFilter === 'no_capacity') return bin.capacity === null
-        if (occupancyFilter === 'all') return true
+        if (occupancyFilter === 'no_capacity' && bin.capacity !== null) return false
+        if (occupancyFilter !== 'all' && occupancyFilter !== 'no_capacity') {
+          const stock = assignmentByBinId.get(bin.id)
+          if (resolveBinOccupancy(bin, stock?.quantityOnHand ?? 0) !== occupancyFilter) return false
+        }
+        const needle = binQuery.trim().toLowerCase()
+        if (!needle) return true
         const stock = assignmentByBinId.get(bin.id)
-        return resolveBinOccupancy(bin, stock?.quantityOnHand ?? 0) === occupancyFilter
+        const hay = [
+          bin.binCode,
+          stock?.sellerSku ?? '',
+          bin.designated?.categoryCode ?? '',
+          bin.designated?.size ?? '',
+          bin.designated?.colorCode ?? '',
+        ]
+          .join(' ')
+          .toLowerCase()
+        return hay.includes(needle)
       }),
-    [binRows, occupancyFilter, assignmentByBinId],
+    [binRows, occupancyFilter, assignmentByBinId, binQuery],
   )
   const binPaged = pageSlice(allVisibleBins, binPage, BIN_PAGE_SIZE)
   const visibleBins = binPaged.rows
@@ -1802,6 +1826,12 @@ function BinsTab({
               ...(colorsReady ? { cell_colors: chosenColors } : {}),
             })
             .then((created) => onGenerated(created))
+            .catch((err: unknown) => {
+              onNotice(
+                formatApiError(err) || (vi ? 'Không tạo được kệ.' : 'Could not create the rack.'),
+                'danger',
+              )
+            })
         }}
       >
         <p className="text-xs font-medium text-ink">
@@ -2079,6 +2109,27 @@ label={vi ? 'Sức chứa mỗi ô' : 'Capacity per cell'}
           </div>
         </div>
       ) : null}
+
+      <div className="w-full min-w-52 sm:max-w-sm">
+        <Input
+          aria-label={
+            api.selectedZone
+              ? vi
+                ? `Tìm kệ trong khu ${api.selectedZone.zoneCode}`
+                : `Search racks in zone ${api.selectedZone.zoneCode}`
+              : vi
+                ? 'Tìm kệ'
+                : 'Search racks'
+          }
+          placeholder={vi ? 'Tìm mã kệ hoặc SKU…' : 'Search bin code or SKU…'}
+          prefix={<Search aria-hidden className="size-4" />}
+          value={binQuery}
+          onChange={(e) => {
+            setBinQuery(e.target.value)
+            setBinPage(1)
+          }}
+        />
+      </div>
 
       {binRows.length === 0 ? (
         <EmptyHint

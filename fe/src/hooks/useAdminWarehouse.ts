@@ -347,8 +347,9 @@ export function useAdminWarehouse() {
 
   async function handleCreateZone(input: CreateZoneInput): Promise<void> {
     if (!selectedWarehouseId) {
-      setError('Chưa chọn kho.')
-      return
+      const message = 'Chưa chọn kho.'
+      setError(message)
+      throw new Error(message)
     }
     setMutating(true)
     setError(null)
