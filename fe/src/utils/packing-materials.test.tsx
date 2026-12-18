@@ -64,28 +64,28 @@ describe('fillSlots — gối hơi / giấy vò nhét vào khe trống cạnh h�
     a[0]! < b[1]! - 1e-6 && a[1]! > b[0]! + 1e-6 && a[2]! < b[3]! - 1e-6 && a[3]! > b[2]! + 1e-6 && a[4]! < b[5]! - 1e-6 && a[5]! > b[4]! + 1e-6
   const PILLOW_RATIO = 128 / 80
 
-  it('NG-261217-3E35A42662: túi 18×6×10 cm trong thùng 20×10×11 → 2 gối hơi + 1 giấy vò xếp trong khe 4 cm phía sau', () => {
+  it('NG-261217-3E35A42662: túi 18×6×10 cm trong thùng 20×10×11 → gối, giấy, gối dàn đều trong khe 4 cm phía sau', () => {
     const inner = { lengthMm: 200, widthMm: 100, heightMm: 110 }
-    const slots = fillSlots([at(0, 0, 0, 180, 60, 100)], inner, ['air_pillow', 'air_pillow', 'kraft_paper'])
+    const slots = fillSlots([at(0, 0, 0, 180, 60, 100)], inner, ['air_pillow', 'kraft_paper', 'air_pillow'])
     expect(slots).toHaveLength(3)
     for (const s of slots) {
       expect(inside(s, inner)).toBe(true)
-      // Khe phía sau hàng: y 60–100 mm → nằm giữa khe (tâm z = 3 cm), dày không quá 4 cm, dựng đứng mặt quay theo z.
+      // Khe phía sau hàng: y 60–100 mm → nằm giữa khe (tâm z = 3 cm), dày không quá 4 cm, đứng từ đáy.
       expect(s.center[2]).toBeCloseTo(0.03, 5)
       expect(s.size[2]).toBeLessThanOrEqual(0.04 + 1e-9)
+      expect(s.center[1] - s.size[1] / 2).toBeCloseTo(0, 6)
       expect(s.stand).toBe('z')
     }
-    const [p1, p2, k] = slots as [(typeof slots)[0], (typeof slots)[0], (typeof slots)[0]]
-    // Gối hơi giữ dáng gối (dài gấp ~1,6 lần cao, lệch ≤ 25%), không bị bóp thành quả trứng dựng đứng.
-    for (const p of [p1, p2]) {
-      const ratio = p.size[0] / p.size[1]
+    // Dàn đều: mỗi món giữa một phần ba chiều dài khe.
+    slots.forEach((s, i) => expect(s.center[0]).toBeCloseTo(-0.1 + (0.2 / 3) * (i + 0.5), 6))
+    // Khe hẹp mà cao: gối hơi dựng đứng (cạnh dài lên trên), vẫn giữ dáng gối (lệch tỉ lệ ≤ 25%), cao gần trọn khe.
+    for (const p of [slots[0]!, slots[2]!]) {
+      expect(p.turn).toBe(true)
+      const ratio = p.size[1] / p.size[0]
       expect(ratio).toBeGreaterThan(PILLOW_RATIO / 1.25)
       expect(ratio).toBeLessThan(PILLOW_RATIO * 1.25)
+      expect(p.size[1]).toBeGreaterThan(0.1)
     }
-    // Hai gối nằm cạnh nhau ở hàng đáy, giấy vò chèn hàng trên; cả cụm không cao quá lòng thùng.
-    expect(p1.center[1] - p1.size[1] / 2).toBeCloseTo(0, 6)
-    expect(p2.center[1]).toBeCloseTo(p1.center[1], 6)
-    expect(k.center[1]).toBeGreaterThan(p1.center[1] + p1.size[1] / 2 - 1e-6)
     for (const [i, a] of slots.entries()) for (const b of slots.slice(i + 1)) expect(overlaps(boxOf(a, inner), boxOf(b, inner))).toBe(false)
   })
 

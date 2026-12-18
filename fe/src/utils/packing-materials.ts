@@ -73,6 +73,8 @@ export type FillSlot = {
    * null = nằm sấp (lớp trên nóc).
    */
   stand: 'x' | 'z' | null
+  /** Cạnh dài của món quay theo chiều đứng (dựng) hoặc theo z (nằm) thay vì theo cạnh dài khe. */
+  turn: boolean
 }
 
 const GRID_MM = 10
@@ -108,69 +110,37 @@ export type FillKind = 'air_pillow' | 'kraft_paper'
 
 /** Mặt lớn của món (mm): [dài, cao] khi dựng trong khe — khớp model GLB (gối hơi 128×80, giấy vò ~100×85). */
 const FILL_FACE: Record<FillKind, readonly [number, number]> = { air_pillow: [128, 80], kraft_paper: [100, 85] }
-/** Bề dày tối đa so với cạnh cao của món: gối hơi căng phồng cũng chỉ dày ~0,6 lần cao; giấy vò là một cục. */
+/** Bề dày tối đa so với cạnh ngắn của món: gối hơi căng phồng cũng chỉ dày ~0,6 lần cao; giấy vò là một cục. */
 const FILL_THICK: Record<FillKind, number> = { air_pillow: 0.6, kraft_paper: 1.2 }
+const short = (f: FacePiece): number => Math.min(f.u1 - f.u0, f.v1 - f.v0)
 /** Mỗi trục giãn tối đa chừng này để lấp khe: gối hơi vẫn ra gối hơi, không thành quả trứng. */
 const MAX_STRETCH = 1.25
 /** Món không to quá chừng này so với cỡ thật khi khe rộng. */
 const MAX_SCALE = 1.3
 
-type FacePiece = { u0: number; u1: number; v0: number; v1: number }
+type FacePiece = { u0: number; u1: number; v0: number; v1: number; turn: boolean }
 
-/** Xếp kệ: món lần lượt theo hàng dọc cạnh u, hết chỗ thì sang hàng mới phía trên (v). */
-function shelfRows(faces: (readonly [number, number])[], s: number, A: number): number[][] {
-  const rows: number[][] = []
-  let len = 0
-  faces.forEach(([w], i) => {
-    const row = rows.at(-1)
-    if (row && len + w * s <= A) {
-      row.push(i)
-      len += w * s
-    } else {
-      rows.push([i])
-      len = w * s
-    }
+/**
+ * Dàn đều các món trên mặt khe A×B (mm): mỗi món một phần bằng nhau dọc cạnh u, đứng từ đáy (v = 0).
+ * Món chọn chiều xoay cho to nhất trong phần của mình, giữ tỉ lệ thật, mỗi trục giãn ≤ MAX_STRETCH.
+ */
+function spreadFace(faces: (readonly [number, number])[], A: number, B: number): FacePiece[] {
+  const share = A / faces.length
+  return faces.map(([w, h], i) => {
+    const flat = { fw: w, fh: h, turn: false, s: Math.min(MAX_SCALE, share / w, B / h) }
+    const turned = { fw: h, fh: w, turn: true, s: Math.min(MAX_SCALE, share / h, B / w) }
+    const o = turned.s > flat.s ? turned : flat
+    const pw = Math.min(share, o.fw * o.s * MAX_STRETCH)
+    const ph = Math.min(B, o.fh * o.s * MAX_STRETCH)
+    const u0 = share * i + (share - pw) / 2
+    return { u0, u1: u0 + pw, v0: 0, v1: ph, turn: o.turn }
   })
-  return rows
-}
-
-/** Xếp các món lên mặt khe A×B (mm) theo hàng, giữ tỉ lệ thật, giãn ≤ MAX_STRETCH cho kín khe. */
-function layoutFace(faces: (readonly [number, number])[], A: number, B: number): FacePiece[] {
-  const rowH = (row: number[], s: number): number => Math.max(...row.map((i) => (faces[i]?.[1] ?? 0) * s))
-  const fits = (s: number): boolean => {
-    if (faces.some(([w]) => w * s > A)) return false
-    return shelfRows(faces, s, A).reduce((h, row) => h + rowH(row, s), 0) <= B
-  }
-  let [lo, hi] = [0, MAX_SCALE]
-  if (fits(hi)) lo = hi
-  else for (let k = 0; k < 30; k++) [lo, hi] = fits((lo + hi) / 2) ? [(lo + hi) / 2, hi] : [lo, (lo + hi) / 2]
-  const s = lo
-  const rows = shelfRows(faces, s, A)
-  const total = rows.reduce((h, row) => h + rowH(row, s), 0)
-  const fy = Math.min(MAX_STRETCH, B / Math.max(total, 1e-9))
-  const out: FacePiece[] = new Array<FacePiece>(faces.length)
-  let v = 0
-  for (const row of rows) {
-    const h = rowH(row, s) * fy
-    const len = row.reduce((t, i) => t + (faces[i]?.[0] ?? 0) * s, 0)
-    const fx = Math.min(MAX_STRETCH, A / Math.max(len, 1e-9))
-    // Chỗ dư chia đều giữa các món, cả hai đầu: món dàn đều dọc khe, không dồn một góc.
-    const gap = (A - len * fx) / (row.length + 1)
-    let u = gap
-    for (const i of row) {
-      const w = (faces[i]?.[0] ?? 0) * s * fx
-      out[i] = { u0: u, u1: u + w, v0: v, v1: v + h }
-      u += w + gap
-    }
-    v += h
-  }
-  return out
 }
 
 /**
  * Chỗ nhét từng món lấp trống (gối hơi, giấy vò), cùng thứ tự với `kinds` — như người đóng làm: nhét xuống
  * các khe trống cạnh hàng (cột trống từ đáy tới miệng thùng), rồi tới lớp trống trên nóc chồng hàng.
- * Trong mỗi khe món xếp thành hàng từ đáy lên, giữ tỉ lệ thật (gối hơi nằm theo cạnh dài khe), dày bằng khe.
+ * Trong mỗi khe các món dàn đều dọc cạnh dài, đứng từ đáy, giữ tỉ lệ thật (khe hẹp thì gối hơi dựng đứng).
  * Trả mảng rỗng khi thùng không còn khe ≥ 15 mm.
  */
 export function fillSlots(placements: PackingPlacement[], inner: PackingMm, kinds: readonly FillKind[]): FillSlot[] {
@@ -223,27 +193,27 @@ export function fillSlots(placements: PackingPlacement[], inner: PackingMm, kind
     const [lx, ly, lz] = [g.x1 - g.x0, g.y1 - g.y0, g.z1 - g.z0]
     // Bề dày món: đầy khe nếu khe hẹp (nhét chặt), khe rộng thì giữ dáng thật, nằm giữa khe.
     const thick = (j: number, f: FacePiece, a: number, b: number): [number, number] => {
-      const t = Math.min(b - a, (f.v1 - f.v0) * FILL_THICK[kindAt(j)])
+      const t = Math.min(b - a, short(f) * FILL_THICK[kindAt(j)])
       return [(a + b - t) / 2, (a + b + t) / 2]
     }
     if (lz < Math.min(lx, ly)) {
       // Khe dẹt (lớp trên nóc): món nằm sấp trên mặt khe, dày bằng khe.
-      layoutFace(faces, lx, ly).forEach((f, j) => {
-        const t = Math.min(g.z1 - g.z0, (f.v1 - f.v0) * FILL_THICK[kindAt(j)])
-        slots[idx[j]!] = { ...toScene(g.x0 + f.u0, g.x0 + f.u1, g.y0 + f.v0, g.y0 + f.v1, g.z0, g.z0 + t), stand: null }
+      spreadFace(faces, lx, ly).forEach((f, j) => {
+        const t = Math.min(g.z1 - g.z0, short(f) * FILL_THICK[kindAt(j)])
+        slots[idx[j]!] = { ...toScene(g.x0 + f.u0, g.x0 + f.u1, g.y0 + f.v0, g.y0 + f.v1, g.z0, g.z0 + t), stand: null, turn: f.turn }
       })
       return
     }
-    // Khe cột: món dựng đứng, mặt lớn quay vào hàng, cạnh dài nằm theo cạnh dài khe; hàng dưới trước.
+    // Khe cột: món dựng đứng, mặt lớn quay vào hàng, dàn đều dọc cạnh dài khe.
     const alongX = lx >= ly
-    layoutFace(faces, alongX ? lx : ly, lz).forEach((f, j) => {
+    spreadFace(faces, alongX ? lx : ly, lz).forEach((f, j) => {
       const [z0, z1] = [g.z0 + f.v0, g.z0 + f.v1]
       if (alongX) {
         const [y0, y1] = thick(j, f, g.y0, g.y1)
-        slots[idx[j]!] = { ...toScene(g.x0 + f.u0, g.x0 + f.u1, y0, y1, z0, z1), stand: 'z' }
+        slots[idx[j]!] = { ...toScene(g.x0 + f.u0, g.x0 + f.u1, y0, y1, z0, z1), stand: 'z', turn: f.turn }
       } else {
         const [x0, x1] = thick(j, f, g.x0, g.x1)
-        slots[idx[j]!] = { ...toScene(x0, x1, g.y0 + f.u0, g.y0 + f.u1, z0, z1), stand: 'x' }
+        slots[idx[j]!] = { ...toScene(x0, x1, g.y0 + f.u0, g.y0 + f.u1, z0, z1), stand: 'x', turn: f.turn }
       }
     })
   })

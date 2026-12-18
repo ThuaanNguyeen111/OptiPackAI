@@ -36,7 +36,7 @@ import { illustrate } from './flat-style'
  * Vật tư chỉ minh hoạ, không chiếm thể tích trong tính toán xếp hàng của BE.
  *  - Bước chuẩn bị: bày trên khu chuẩn bị (`PrepareTray`).
  *  - Món dễ vỡ: bọc xốp hơi (`BubbleSleeve`).
- *  - Bước chèn: nhét gối hơi / giấy vò xuống khe trống cạnh hàng theo hàng từ đáy lên, giữ dáng thật (`fillSlots`), vách ngăn, giấy lót phủ trên cùng; gập nắp dán tem (`CloseMaterials`).
+ *  - Bước chèn: nhét gối hơi / giấy vò xuống khe trống cạnh hàng dàn đều dọc khe, giữ dáng thật (`fillSlots`), vách ngăn, giấy lót phủ trên cùng; gập nắp dán tem (`CloseMaterials`).
  */
 
 /** Lỗi tải 1 file vật tư chỉ làm mất vật tư đó, không làm hỏng cả cảnh. */
@@ -71,10 +71,17 @@ function pathOf(key: ModelKey): string {
 }
 
 /**
- * Đặt model vào chỗ `fillSlots` đã tính (chỗ đã giữ tỉ lệ thật của món): tâm về gốc; dựng đứng thì cạnh dài
- * nằm theo cạnh dài khe, cạnh 8 cm dựng lên, bề dày quay vào hàng; giãn từng trục cho khít chỗ.
+ * Đặt model vào chỗ `fillSlots` đã tính (chỗ đã giữ tỉ lệ thật của món): tâm về gốc; dựng đứng thì mặt lớn
+ * quay vào hàng (cạnh dài nằm ngang, hoặc dựng lên khi `turn`); giãn từng trục cho khít chỗ.
  */
-function fitInto(obj: Object3D, slot: FillSlot): Object3D {
+function fitInto(model: Object3D, slot: FillSlot): Object3D {
+  // Quay cạnh dài của món theo chiều kia (trên mặt lớn của món) khi `fillSlots` chọn chiều xoay đó.
+  let obj = model
+  if (slot.turn) {
+    obj = new ThreeGroup()
+    obj.add(model)
+    obj.rotation.y = Math.PI / 2
+  }
   const box = new Box3().setFromObject(obj)
   const b = box.getSize(new Vector3())
   obj.position.sub(box.getCenter(new Vector3()))
@@ -572,10 +579,9 @@ export function CloseMaterials({
   const fills = useMemo(() => {
     const pillows = Math.min(counts.get('air_pillow') ?? 0, 8)
     const kraft = Math.min(counts.get('kraft_paper') ?? 0, 3)
-    const wanted: FillKind[] = [
-      ...Array.from({ length: pillows }, () => 'air_pillow' as const),
-      ...Array.from({ length: kraft }, () => 'kraft_paper' as const),
-    ]
+    // Giấy vò xen đều giữa các gối hơi (2 gối + 1 giấy → gối, giấy, gối).
+    const wanted: FillKind[] = Array.from({ length: pillows + kraft }, () => 'air_pillow' as const)
+    for (let j = 0; j < kraft; j++) wanted[Math.floor(((j + 0.5) * wanted.length) / kraft)] = 'kraft_paper'
     if (wanted.length === 0) return []
     const slots = fillSlots(placements, inner, wanted)
     return wanted.map((kind, i) => {
