@@ -1,6 +1,5 @@
 import type { ReactElement } from 'react'
 import type { PackingPlanParcel } from '../../types/packing-plan'
-import { estimatedPrefill } from '../../lib/parcel-weight'
 import { formatWeightRange, isOutsideRange } from '../../lib/weight-tolerance'
 import { parseDecimal } from '../../utils/units'
 
@@ -33,7 +32,7 @@ export function AllowedWeightLine({
   )
 }
 
-/** Dưới ô cân: khoảng cho qua; thêm một cụm khi số trong ô là ước tính hoặc kiện phải cân lại. */
+/** Dưới ô cân: khoảng cho qua; báo thêm khi kiện phải cân lại. */
 export function ParcelWeightNote({
   parcel,
   value,
@@ -45,7 +44,6 @@ export function ParcelWeightNote({
 }): ReactElement | null {
   const reweighing = (parcel.weighings?.length ?? 0) > 0 && !(parcel.actualWeightKg ?? 0)
   if (!reweighing && !parcel.allowedWeightG) return null
-  const prefilled = value !== '' && value === estimatedPrefill(parcel)
   return (
     <p className="w-full text-xs">
       {reweighing ? (
@@ -53,12 +51,7 @@ export function ParcelWeightNote({
           {vi ? 'Kiện đã cân trước đó, cân lại rồi nhập.' : 'Weighed before: weigh it again.'}
         </span>
       ) : null}
-      <AllowedWeightLine
-        parcel={parcel}
-        value={value}
-        vi={vi}
-        suffix={prefilled ? (vi ? ' · đang điền số ước tính' : ' · pre-filled estimate') : ''}
-      />
+      <AllowedWeightLine parcel={parcel} value={value} vi={vi} />
     </p>
   )
 }

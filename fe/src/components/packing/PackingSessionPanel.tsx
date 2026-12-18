@@ -327,8 +327,9 @@ export function PackingSessionPanel({
         // AOFP-323 — chỉ kiện đang làm mở form; kiện chờ khác thu gọn, bấm "Làm kiện N" để chuyển.
         const working = pending && parcel.parcelNo === activeNo
         const collapsed = pending && plan.status === 'packing' && !working
-        // Chưa sửa ô thì lấy giá trị điền sẵn; đã sửa (kể cả xoá trắng) thì giữ đúng điều người dùng nhập.
-        const sealWeight = sealWeights[photoKey] ?? weightPrefillValue(parcel)
+        // Ô cân để trống, số ước tính chỉ là gợi ý mờ: cân phải do người gõ, gõ một lần là xong bước 3.
+        const sealWeight = sealWeights[photoKey] ?? ''
+        const weightHint = weightPrefillValue(parcel)
         const reviewWeight = reviewWeights[photoKey] ?? ''
         // Gõ sai thì báo ngay; để trống chỉ báo sau khi đã bấm Niêm phong.
         const weightError = tried[photoKey] || sealWeight.trim() !== '' ? weightProblem(sealWeight, vi) : null
@@ -340,7 +341,7 @@ export function PackingSessionPanel({
         const choices = boxes.filter((box) => (box.kind === 'mailer') === isMailer)
         // 12/12/2026 — 5 bước làm tuần tự: bước sau khoá tới khi xong bước trước. Cân phải do người gõ (số ước tính không tính).
         const labelDone = labelPrinted[photoKey] === true
-        const weighed = sealWeights[photoKey] !== undefined && parseSealWeight(sealWeight) != null
+        const weighed = parseSealWeight(sealWeight) != null
         const step = !slipPrinted ? 1 : !labelDone ? 2 : !weighed ? 3 : taped[photoKey] !== true ? 4 : 5
         return (
           <div
@@ -479,6 +480,7 @@ export function PackingSessionPanel({
                     aria-invalid={weightError ? true : undefined}
                     disabled={step < 3}
                     value={sealWeight}
+                    placeholder={weightHint ? `≈ ${weightHint}` : undefined}
                     onChange={(event) => setSealWeights((prev) => ({ ...prev, [photoKey]: event.target.value }))}
                     inputMode="decimal"
                   />
