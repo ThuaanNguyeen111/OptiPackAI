@@ -66,7 +66,6 @@ const ICONS: Record<string, LucideIcon> = {
   '/warehouse-returns': Undo2,
   '/packing': Boxes,
   '/shipping': Truck,
-  '/shipper': ScanLine,
   '/app/inventory': Database,
   '/app/packaging-materials': PackageOpen,
   '/app/admin/packaging-materials': PackageOpen,

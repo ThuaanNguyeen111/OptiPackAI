@@ -44,13 +44,15 @@ describe('tab theo vai trò', () => {
       '/overview', '/orders', '/order-groups', '/returns', '/warehouse-returns', '/packing', '/shipping',
     ]);
     expect(['Người dùng', 'Lịch sử thao tác', 'Sự cố'].map(target)).toEqual(['/app/admin', '/app/admin/history', '/app/admin/incidents']);
+    // Shipper giả lập đã bỏ khỏi app (18/12).
+    expect(items.some((item) => item.label === 'Shipper giả lập')).toBe(false);
   });
 
   it('Menu lọc theo trang được bật; Báo cáo chỉ hiện riêng khi không xem được Tổng quan', () => {
     const items = (role: UserRole, f: Set<string>) => menuFor(role, f).flatMap((g) => g.items.map((i) => i.label));
     expect(items(UserRole.WAREHOUSE_STAFF, defaultFeaturesFor(UserRole.WAREHOUSE_STAFF))).toEqual([
       'Lấy hàng',
-      'Kho (quét mã)',
+      'Tra cứu ô kệ & SKU',
       'Hàng hoàn về kho',
       'Tình trạng kho',
       'Vật liệu đóng gói',
