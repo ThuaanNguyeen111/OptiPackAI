@@ -501,6 +501,7 @@ export function WarehouseInventoryPage() {
                 setReceiptDraft(null)
                 handleDone(message)
               }}
+              onStockChanged={reload}
               onDirtyChange={trackDraft}
             />
           ) : null}

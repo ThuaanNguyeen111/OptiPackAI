@@ -59,6 +59,7 @@ import {
   ocrDateToLocal,
   pickOverflowNote,
   primaryDocumentNo,
+  projectBinFill,
   receiptDraftKey,
   receiptDraftLabel,
   receiptProblems,
@@ -181,6 +182,7 @@ export function NewReceiptForm({
   initialRowId,
   onClose,
   onSaved,
+  onStockChanged,
   onDirtyChange,
 }: {
   vi: boolean
@@ -191,6 +193,8 @@ export function NewReceiptForm({
   initialRowId?: string
   onClose: () => void
   onSaved: (message: string) => void
+  /** Lưu xong một phiếu mà còn phiếu khác đang mở: tải lại tồn để các dòng còn lại thấy số mới. */
+  onStockChanged?: () => void
   /** Báo trang đang có dữ liệu chưa lưu (để hỏi trước khi đổi kho). */
   onDirtyChange?: (dirty: boolean) => void
 }) {
@@ -253,12 +257,20 @@ export function NewReceiptForm({
   const docDiffers = documentNoDiffers(header.documentNo, evidence.scan?.documentNo)
 
   const openSlips = useMemo(() => unmatchedScanLines(evidence.scan, lines), [evidence.scan, lines])
+  // Số đang có trong ô lấy theo tồn mới nhất, không theo lúc thêm dòng (phiếu khác vừa lưu vào cùng ô).
+  const liveLines = useMemo(() => {
+    const stock = new Map(rows.map((row) => [`${row.binLocationId}|${lineSku(row)}`, row]))
+    return lines.map((line) => {
+      const row = stock.get(`${line.binLocationId}|${lineSku(line)}`)
+      return row ? { ...line, onHand: row.quantityOnHand, capacity: row.capacity } : line
+    })
+  }, [lines, rows])
   const workItems = useMemo<WorkItem[]>(
     () => [
       ...openSlips.map((slip) => ({ key: `slip-${slip.index}`, kind: 'open-slip' as const, slip })),
-      ...lines.map((line) => ({ key: line.key, kind: 'stock' as const, line })),
+      ...liveLines.map((line) => ({ key: line.key, kind: 'stock' as const, line })),
     ],
-    [openSlips, lines],
+    [openSlips, liveLines],
   )
   const workPaging = usePagedTable(workItems, 5)
   const manyDocuments = extraDocumentCount(evidence.scan?.documentNo ?? header.documentNo) > 1
@@ -602,7 +614,7 @@ export function NewReceiptForm({
   }
 
   /** Các ô sẽ vượt sức chứa theo số đang nhập, dạng "mã ô (sau nhập/sức chứa)". */
-  const overBins = lines
+  const overBins = liveLines
     .filter((line) => line.capacity !== null && line.onHand + line.quantity > line.capacity)
     .map((line) => `${line.binCode} (${line.onHand + line.quantity}/${line.capacity})`)
 
@@ -641,6 +653,7 @@ export function NewReceiptForm({
       return
     }
     setSavedNotice(message)
+    onStockChanged?.()
     setQueueHint(
       remaining.drafts.length > 1
         ? t(`Còn ${String(remaining.drafts.length)} phiếu. Bấm tab để đổi.`, `${String(remaining.drafts.length)} receipts left. Use the tabs.`)
@@ -981,6 +994,7 @@ export function NewReceiptForm({
                 const across = group.length > 1 ? t(` (cộng ${group.length} ô)`, ` (${group.length} bins)`) : ''
                 const slipLabel = evidence.scan?.lines.find((l) => l.index === line.slipIndex)
                 const overflowNote = pickOverflowNote(line, vi)
+                const fill = projectBinFill(line)
                 return (
                   <li key={line.key} className="space-y-2 px-3 py-2.5">
                     <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 @2xl:grid-cols-[minmax(0,1fr)_6.5rem_auto]">
@@ -988,7 +1002,9 @@ export function NewReceiptForm({
                         <p className="truncate text-sm font-semibold text-ink">{displaySku(line)}</p>
                         <p className="text-xs text-ink-muted">
                           <span className="font-mono">{binDisplayCode(line.binCode)}</span>
-                          {` · ${line.onHand}/${line.capacity ?? '—'}`}
+                          {fill && line.quantity > 0
+                            ? ` · ${line.onHand} → ${fill.inBin}/${line.capacity}`
+                            : ` · ${line.onHand}/${line.capacity ?? '—'}`}
                           {line.inReserve ? ` · ${t('khu lưu trữ', 'reserve')}` : ''}
                           {slipLabel ? ` · ${slipLabel.text}` : ''}
                         </p>

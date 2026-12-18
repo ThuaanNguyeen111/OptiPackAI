@@ -14,6 +14,7 @@ import {
   movedToReserve,
   ocrDateToLocal,
   pickOverflowNote,
+  projectBinFill,
   primaryDocumentNo,
   nextDraftAfterClose,
   receiptDraftKey,
@@ -411,6 +412,16 @@ describe('phiếu nhập nhiều dòng', () => {
       'Ô còn chỗ 10. Dư 40 cái sang khu lưu trữ khi lưu.',
     )
     expect(pickOverflowNote(line({ onHand: 0, capacity: 20, quantity: 10, inReserve: false }), true)).toBeNull()
+  })
+
+  it('tích giữ phần dư +30%: số trong ô và số sang khu lưu trữ đổi theo', () => {
+    const base = { onHand: 10, capacity: 20, quantity: 20, inReserve: false }
+    expect(projectBinFill(line(base))).toEqual({ limit: 20, inBin: 20, toReserve: 10 })
+    expect(projectBinFill(line({ ...base, keepExtra: true }))).toEqual({ limit: 26, inBin: 26, toReserve: 4 })
+    expect(pickOverflowNote(line({ ...base, keepExtra: true }), true)).toBe(
+      'Ô giữ 26/20 (tối đa 26). Dư 4 cái sang khu lưu trữ khi lưu.',
+    )
+    expect(pickOverflowNote(line({ ...base, quantity: 15, keepExtra: true }), true)).toBe('Ô giữ 25/20 (tối đa 26).')
   })
 
   it('ảnh nhiều tờ thì lấy số phiếu đầu, các số còn lại không đưa vào ô', () => {
