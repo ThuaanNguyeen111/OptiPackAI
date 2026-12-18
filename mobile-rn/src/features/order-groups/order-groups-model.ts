@@ -1,3 +1,4 @@
+import { platformName } from '@/lib/platforms';
 import type { Href } from 'expo-router';
 import { UserRole } from '@/features/auth/auth-models';
 import { GROUP_STAGES, type GroupStageId } from '@optipack/ops-core/group-stages';
@@ -60,4 +61,9 @@ export function readTimeline(raw: unknown): TimelineEntry[] {
     const actor = typeof row.actor === 'object' && row.actor !== null && typeof (row.actor as { name?: unknown }).name === 'string' ? (row.actor as { name: string }).name : '';
     return [{ id: typeof row.id === 'string' ? row.id : String(index), at, summary, actor }];
   }).sort((a, b) => b.at.localeCompare(a.at));
+}
+
+/** Nhóm gộp có thể chứa đơn nhiều sàn: liệt kê đủ, không chỉ sàn của đơn đầu. */
+export function groupPlatforms(group: Pick<OrderGroup, 'platform' | 'orders'>): string {
+  return [...new Set([group.platform, ...group.orders.map((order) => order.platform)].filter(Boolean))].map(platformName).join(', ');
 }

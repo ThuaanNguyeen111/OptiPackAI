@@ -94,7 +94,7 @@ export function OrdersScreen(): React.JSX.Element {
         onEndReachedThreshold={0.4}
         onEndReached={() => void loadMore()}
         ListHeaderComponent={error ? <Alert tone="danger">{error}</Alert> : undefined}
-        ListEmptyComponent={loading ? undefined : (
+        ListEmptyComponent={loading ? <Text className="py-14 text-center text-ink-muted">Đang tải…</Text> : (
           <View className="items-center gap-3 px-8 py-14">
             <PackageX size={40} color={hex['ui-ink-tertiary']} strokeWidth={1.75} />
             <Text className="text-center text-base text-ink-muted">

@@ -17,7 +17,7 @@ import { formatWhen } from '@/lib/format';
 import { platformName } from '@/lib/platforms';
 import { GROUP_FULFILLMENT_STATUS_LABELS, type OrderGroup, type StaffSearchItem } from '@optipack/ops-core/order-groups';
 import { ORDER_STATUS_LABELS } from '@optipack/ops-core/orders';
-import { canReassignPicker, nextStepRoute, type TimelineEntry } from './order-groups-model';
+import { canReassignPicker, groupPlatforms, nextStepRoute, type TimelineEntry } from './order-groups-model';
 import { orderGroups } from './order-groups-repository';
 
 export function OrderGroupScreen({ id }: { id: string }): React.JSX.Element {
@@ -69,7 +69,7 @@ export function OrderGroupScreen({ id }: { id: string }): React.JSX.Element {
           {group.isOverdue ? <Badge tone="danger">Trễ hạn</Badge> : null}
           {group.stockShortage ? <Badge tone="warning">Thiếu hàng</Badge> : null}
         </View>
-        <Field label="Sàn" value={platformName(group.platform)} />
+        <Field label="Sàn" value={groupPlatforms(group)} />
         <Field label="Số đơn" value={group.canceledOrderCount > 0 ? `${group.activeOrderCount} còn / ${group.orderCount} (hủy ${group.canceledOrderCount})` : String(group.orderCount)} />
         <Field label="Người lấy" value={group.assignedStaffName ?? 'Chưa giao'} />
         <Field label="Người đóng" value={group.assignedPackerName ?? ''} />
@@ -103,7 +103,7 @@ export function OrderGroupScreen({ id }: { id: string }): React.JSX.Element {
               <Text className="min-w-0 flex-1 font-mono">{order.platformOrderId}</Text>
               <Text className="text-ink-muted">{ORDER_STATUS_LABELS[order.status as keyof typeof ORDER_STATUS_LABELS]?.vi ?? order.status}</Text>
             </View>
-            <Text className="text-ink-muted">{[order.recipientName, order.recipientCity].filter(Boolean).join(' · ')}</Text>
+            <Text className="text-ink-muted">{[platformName(order.platform), order.recipientName, order.recipientCity].filter(Boolean).join(' · ')}</Text>
             {order.items.map((line, index) => (
               <Text key={`${line.sku}-${String(index)}`} className="text-sm text-ink-subtle">
                 {line.sku} ×{line.quantity}{line.variation ? ` · ${line.variation}` : ''}

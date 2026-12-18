@@ -1,6 +1,8 @@
+import { createElement } from 'react';
+import { isPlainText } from '@/components/ui/plain-text';
 import { UserRole } from '@/features/auth/auth-models';
 import { nativeRouteFor } from '@/features/notifications/notification-nav';
-import { canReassignPicker, mergeStage, nextStepRoute, readTimeline } from '@/features/order-groups/order-groups-model';
+import { canReassignPicker, groupPlatforms, mergeStage, nextStepRoute, readTimeline } from '@/features/order-groups/order-groups-model';
 import { canCancelOrder, readOrder, readOrderList } from '@/features/orders/orders-model';
 import { changeRate, chartMax, percent, rangeFor, readPackingReport } from '@/features/overview/overview-model';
 import {
@@ -78,6 +80,12 @@ describe('Nhóm đơn', () => {
     expect(canReassignPicker(group({ fulfillmentStatus: 'picking' }), UserRole.ADMIN)).toBe(true);
     expect(canReassignPicker(group({ fulfillmentStatus: 'picking' }), UserRole.WAREHOUSE_STAFF)).toBe(false);
     expect(canReassignPicker(group({ fulfillmentStatus: 'packed' }), UserRole.ADMIN)).toBe(false);
+  });
+
+  it('nhóm gộp nhiều sàn ghi đủ tên sàn, không lặp', () => {
+    const mixed = group({ platform: 'chophien', orders: [{ id: 'o1', platform: 'chophien' }, { id: 'o2', platform: 'aurelle' }, { id: 'o3', platform: 'aurelle' }] });
+    expect(groupPlatforms(mixed)).toBe('Chợ Phiên, AURELLE');
+    expect(groupPlatforms(group({ platform: 'lazada' }))).toBe('Lazada');
   });
 
   it('lịch sử: mới nhất trước, bỏ mốc thiếu giờ/nội dung', () => {
@@ -175,4 +183,11 @@ it('link web của đơn, nhóm đơn, đóng gói, tổng quan mở màn app', 
   expect(nativeRouteFor('/app/packing')).toBe('/packing');
   expect(nativeRouteFor('/app')).toBe('/overview');
   expect(nativeRouteFor('/app/admin/history')).toBeNull();
+});
+
+it('chữ ghép với biến ("Kiện {n}") vẫn được bọc Text, phần tử JSX thì không', () => {
+  expect(isPlainText('Lưu')).toBe(true);
+  expect(isPlainText(['Xác nhận niêm phong kiện ', 1])).toBe(true);
+  expect(isPlainText(['Kiện ', createElement('b')])).toBe(false);
+  expect(isPlainText(null)).toBe(false);
 });

@@ -3,6 +3,7 @@ import { View } from 'react-native';
 import { AlertTriangle, CheckCircle2, Info, XCircle } from 'lucide-react-native';
 import { cn } from '@/lib/cn';
 import { useTheme, type ThemeHex } from '@/theme/theme';
+import { isPlainText } from './plain-text';
 import { Text } from './Text';
 
 export type NoticeTone = 'success' | 'info' | 'warning' | 'danger';
@@ -38,7 +39,7 @@ export function Alert({
       <Icon size={16} color={hex[t.color]} style={{ marginTop: 2 }} />
       <View className="min-w-0 flex-1">
         {title ? <Text className="font-semibold">{title}</Text> : null}
-        {typeof children === 'string' ? <Text className="text-ink-muted">{children}</Text> : children}
+        {isPlainText(children) ? <Text className="text-ink-muted">{children}</Text> : children}
       </View>
     </View>
   );

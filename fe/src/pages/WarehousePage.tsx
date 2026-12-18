@@ -27,7 +27,13 @@ import { useAuth } from '../context/use-auth'
 import { canAccessPath } from '../lib/rbac'
 import { canClaimUnassignedPick, canReassignPicker } from '../lib/warehouse-assign-access'
 import { UserRole } from '../types/auth'
-import { pickListRowClass, pickProgressLabel } from '../lib/pick-list-display'
+import {
+  PICK_LIVE_MS,
+  PICKED_HOLD_MS,
+  applyServerPicked,
+  pickListRowClass,
+  pickProgressLabel,
+} from '../lib/pick-list-display'
 import { ReportDamagedDialog, type DamagedCandidate, type DamagedSubmit } from '../components/warehouse/ReportDamagedDialog'
 import { listQuarantine, listReturns } from '../api/returns.api'
 import { listShipments } from '../api/shipments.api'
@@ -771,6 +777,14 @@ export function WarehousePage() {
   const [trayDraft, setTrayDraft] = useState<Record<string, number>>({})
   /** Nhóm đã nạp bộ đếm khay từ sessionStorage — chặn ghi đè trước khi nạp xong. */
   const trayLoadedFor = useRef('')
+  /** Món vừa lấy: hiện dấu tích trên thẻ món một lúc rồi mới sang món kế. */
+  const [justPicked, setJustPicked] = useState<{ key: string; sku: string; count: number; bin: string; then: string } | null>(null)
+  const holdTimer = useRef<number | null>(null)
+  /** Tăng mỗi lần ghi / tải lại: kết quả hỏi ngầm bắt đầu trước đó là cũ, bỏ. */
+  const liveGen = useRef(0)
+  useEffect(() => () => {
+    if (holdTimer.current !== null) window.clearTimeout(holdTimer.current)
+  }, [])
 
   const { toast } = useToast()
   const showToast = useCallback((message: string) => toast({ message }), [toast])
@@ -1020,6 +1034,10 @@ export function WarehousePage() {
 
   const loadDetail = useCallback(
     async (id: string, currentWarehouseId: string) => {
+      liveGen.current += 1
+      if (holdTimer.current !== null) window.clearTimeout(holdTimer.current)
+      holdTimer.current = null
+      setJustPicked(null)
       setDetailLoading(true)
       setDetailError(null)
       setActionError(null)
@@ -1086,6 +1104,36 @@ export function WarehousePage() {
     }, 80)
     return () => window.clearTimeout(timer)
   }, [selectedId, warehouseId, loadDetail])
+
+  // Lượt đang lấy: hỏi lại số đã lấy để thấy món vừa quét ở app điện thoại.
+  const livePicking = group?.id === selectedId && canPickItems(group.fulfillmentStatus) && lines.length > 0
+  const liveTick = useRef<() => void>(() => {})
+  liveTick.current = () => {
+    if (!livePicking || busy || detailLoading || !selectedId) return
+    const asked = liveGen.current
+    const request = hasBinRoute && warehouseId
+      ? getWarehousePickingList(warehouseId, selectedId)
+      : getOrderGroupPickingList(selectedId)
+    void request.then((items: Array<PackableItem | WarehousePickingListItem>) => {
+      if (asked !== liveGen.current) return
+      const server = new Map<string, number>()
+      for (const item of items) {
+        const groupId = (item as WarehousePickingListItem).order_group_id || selectedId
+        if (typeof item.picked_quantity === 'number') server.set(`${groupId}|${item.sku}`, item.picked_quantity)
+      }
+      const { lines: nextLines, bumped } = applyServerPicked(lines, server)
+      if (nextLines === lines) return
+      setLines(nextLines)
+      persistLinesProgress(nextLines)
+      if (bumped && bumped.line.key === activeLine?.key) {
+        celebrate(bumped.line, bumped.count, bumped.line.bin_code, nextLines, true)
+      }
+    }, () => {})
+  }
+  useEffect(() => {
+    if (!livePicking) return
+    return setVisibleInterval(() => liveTick.current(), PICK_LIVE_MS)
+  }, [livePicking])
 
   const activeLine = useMemo(() => {
     return (
@@ -1356,6 +1404,24 @@ export function WarehousePage() {
     }),
   }
 
+  /** Hiện dấu tích cho món vừa lấy; `advance`: món đã đủ thì giữ dấu tích xong mới chọn món kế. */
+  function celebrate(line: PickLine, count: number, bin: string, nextLines: PickLine[], advance: boolean): void {
+    const nextPending = nextLines.find((row) => row.key !== line.key && row.qtyPicked < row.quantity)
+    const full = line.qtyPicked >= line.quantity
+    const then = !full
+      ? vi ? `Còn ${String(line.quantity - line.qtyPicked)} món ${line.sku}` : `${String(line.quantity - line.qtyPicked)} more of ${line.sku}`
+      : nextPending
+        ? `${vi ? 'Tiếp theo' : 'Next'}: ${nextPending.bin_code ? `${vi ? 'ô' : 'bin'} ${nextPending.bin_code} · ` : ''}${nextPending.sku}`
+        : vi ? 'Đã lấy đủ cả nhóm' : 'Whole group picked'
+    if (holdTimer.current !== null) window.clearTimeout(holdTimer.current)
+    setJustPicked({ key: line.key, sku: line.sku, count, bin, then })
+    holdTimer.current = window.setTimeout(() => {
+      holdTimer.current = null
+      setJustPicked(null)
+      if (advance && full && nextPending) selectLine(nextPending)
+    }, PICKED_HOLD_MS)
+  }
+
   function selectLine(line: PickLine) {
     setActiveSku(line.sku)
     setActiveKey(line.key)
@@ -1454,6 +1520,8 @@ export function WarehousePage() {
     const scan = phone?.scan ?? scanInput
     const qty = phone ? Math.max(1, phone.line.quantity - phone.line.qtyPicked) : currentQty
     if (!target || !warehouseId) return false
+    // Đang hiện dấu tích món vừa lấy: lượt quét ô tay lúc này là quét đúp.
+    if (!phone && justPicked) return false
     if (!target.bin_location_id) {
       setActionError(
         vi
@@ -1486,6 +1554,7 @@ export function WarehousePage() {
         client_event_id: pickEventIds.idFor(eventKey),
       })
       pickEventIds.done(eventKey)
+      liveGen.current += 1
       const nextLines = lines.map((line) =>
         line.key === target.key
           ? {
@@ -1499,13 +1568,9 @@ export function WarehousePage() {
       persistLinesProgress(nextLines)
       applyPickedQtyToTrays(target, result.decrementedBy)
       const updated = nextLines.find((line) => line.key === target.key)
-      const nextPending = nextLines.find(
-        (line) => line.key !== target.key && line.qtyPicked < line.quantity,
-      )
-      if (updated && updated.qtyPicked >= updated.quantity && nextPending) {
-        selectLine(nextPending)
-      } else if (updated) {
-        setCurrentQty(Math.max(1, updated.quantity - updated.qtyPicked))
+      if (updated) {
+        celebrate(updated, result.decrementedBy, match && match.kind !== 'sku' ? match.code : target.bin_code, nextLines, target.key === activeLine?.key)
+        if (updated.qtyPicked < updated.quantity) setCurrentQty(Math.max(1, updated.quantity - updated.qtyPicked))
         setScanInput('')
       }
       showToast(
@@ -2445,7 +2510,24 @@ export function WarehousePage() {
                 <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
                   <div className="space-y-3 lg:col-span-7">
                     {activeLine ? (
-                      <div className="rounded-lg border-2 border-primary bg-surface p-5 shadow-sm sm:p-6">
+                      <div className="relative rounded-lg border-2 border-primary bg-surface p-5 shadow-sm sm:p-6">
+                        {justPicked?.key === activeLine.key ? (
+                          <div
+                            role="status"
+                            className="pick-done absolute -inset-0.5 z-10 flex flex-col items-center justify-center gap-2 rounded-lg border-2 border-success bg-success-soft px-4 text-center"
+                          >
+                            <span className="pick-done-check flex size-16 items-center justify-center rounded-full bg-success text-surface">
+                              <Check className="size-9" strokeWidth={3} aria-hidden />
+                            </span>
+                            <p className="text-lg font-bold text-success">
+                              {vi ? 'Đã lấy' : 'Picked'} {justPicked.count} × <span className="font-mono">{justPicked.sku}</span>
+                            </p>
+                            {justPicked.bin ? (
+                              <p className="font-mono text-sm text-ink-muted">{vi ? 'ô' : 'bin'} {justPicked.bin}</p>
+                            ) : null}
+                            <p className="text-base text-ink">{justPicked.then}</p>
+                          </div>
+                        ) : null}
                         <div className="flex items-start gap-3">
                           <SkuThumb sku={activeLine.sku} />
                           <div className="min-w-0 flex-1">

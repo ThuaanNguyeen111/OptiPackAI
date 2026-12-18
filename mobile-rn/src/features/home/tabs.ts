@@ -64,6 +64,23 @@ export function webTabFor(path: string, tabs: WorkTab[]): WorkKey | null {
 }
 
 /** Một mục trong Menu: trang web, hoặc màn native của app. */
+/** Màn chi tiết thuộc tab nào: đoạn đầu của đường dẫn app (vd. `/pick-group/…` thuộc Lấy hàng). */
+const SECTION_OF: Record<string, WorkKey> = {
+  overview: 'overview',
+  pick: 'pick', 'pick-group': 'pick',
+  stock: 'stock', 'stock-overview': 'stock', 'stock-bin': 'stock',
+  packing: 'packing', 'packing-group': 'packing', 'packing-view': 'packing',
+  shipping: 'shipping', shipment: 'shipping', 'shipment-new': 'shipping',
+  returns: 'returns', return: 'returns',
+};
+
+/** Tab sáng trên thanh dưới cho màn đang mở; màn không thuộc tab việc nào của vai trò này → Menu. */
+export function activeNavKey(pathname: string, tabs: WorkTab[], webPath: string | null): WorkKey | 'menu' {
+  const first = pathname.split(/[?#]/)[0].split('/').filter(Boolean)[0] ?? '';
+  const key = first === 'web' ? webTabFor(webPath ?? '', tabs) : SECTION_OF[first] ?? null;
+  return key && tabs.some((tab) => tab.key === key) ? key : 'menu';
+}
+
 export type MenuItem = { label: string; feature: string | null } & ({ path: string } | { route: MenuRoute });
 export type MenuGroup = { title: string | null; items: MenuItem[] };
 
