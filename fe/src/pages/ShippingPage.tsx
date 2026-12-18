@@ -1,6 +1,6 @@
 import { StatusBadge } from '../components/ui/StatusBadge'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import {
   Truck,
   CheckCircle2,
@@ -9,7 +9,6 @@ import {
   RefreshCw,
   Clock3,
   AlertTriangle,
-  Folder,
   Users,
   Zap,
   Pencil,
@@ -39,13 +38,11 @@ import {
   receiveReturnedShipment,
   retryShipment,
   scanOverdueShipments,
-  scheduleShipmentPickup,
   simulateCarrierStatus,
   startShipment,
   syncCarrierShipment,
   updateShipmentLocation,
   createShipmentBatch,
-  getShipmentByGroup,
 } from '../api/shipments.api'
 import {
   getShippingRecipients,
@@ -55,13 +52,10 @@ import {
   type ShippingCarrier,
   type ShippingServiceQuote,
 } from '../api/shipping.api'
-import { isEmbedMode } from '../lib/embed-session'
 import { formatApiError, getApiErrorCode } from '../lib/api'
 import {
-  canScheduleShipmentPickup,
   compactAddress,
   quoteUnavailableText,
-  toDatetimeLocalValue,
 } from '../lib/shipping-display'
 import { useLocalQueuePagination } from '../hooks/useLocalQueuePagination'
 import { QueuePaginationBar } from '../components/ui/QueuePaginationBar'
@@ -281,42 +275,6 @@ function tripBlockReason(group: OrderGroup, vi: boolean): string {
   if (group.platform === 'tiki')
     return vi ? 'Đơn Tiki do shipper Tiki tự lấy, không gộp chuyến' : 'Tiki orders are picked up by Tiki, no shared trip'
   return vi ? 'Không có nhóm nào cùng người nhận để gộp' : 'No other group with the same recipient'
-}
-
-function PickupScheduleFields({
-  initial,
-  busy,
-  vi,
-  onSave,
-}: {
-  initial: string
-  busy: boolean
-  vi: boolean
-  onSave: (value: string) => void
-}) {
-  const [value, setValue] = useState(initial)
-  return (
-    <div className="border-t border-line pt-4">
-      <p className="text-sm font-semibold text-ink">{vi ? 'Hẹn lấy hàng' : 'Pickup'}</p>
-      <div className="mt-2 flex flex-wrap items-center gap-2">
-        <Input
-          aria-label={vi ? 'Giờ lấy hàng' : 'Pickup time'}
-          wrapperClassName="min-w-0 flex-1"
-          type="datetime-local"
-          value={value}
-          onChange={(event) => setValue(event.target.value)}
-        />
-        <Button
-          disabled={busy || !value}
-          onClick={() => onSave(value)}
-          variant="secondary"
-          size="sm"
-        >
-          {vi ? 'Lưu lịch' : 'Save'}
-        </Button>
-      </div>
-    </div>
-  )
 }
 
 function rowGroupId(row: QueueRow): string {
@@ -568,13 +526,9 @@ export function ShippingPage() {
   const namesDiffer = Boolean(detailGroup?.recipientNamesDiffer)
   const expressCarrier =
     selected?.kind === 'packed' && selected.group.requiresExpressCarrier === true
-  // Tiki dropship: shipper Tiki tự tới lấy — không chọn hãng, không báo giá, không hẹn lấy (BE trả 409 SHP_MARKETPLACE_PICKUP).
+  // Tiki dropship: shipper Tiki tự tới lấy — không chọn hãng, không báo giá (BE trả 409 SHP_MARKETPLACE_PICKUP).
   const marketplacePickup = selectedGroup?.platform === 'tiki'
   const noQuote = expressCarrier || marketplacePickup
-  const canEditPickup =
-    selected?.kind === 'shipment' &&
-    !marketplacePickup &&
-    canScheduleShipmentPickup(selected.shipment.status)
   const expressDeadline = expressCarrier ? (selectedGroup?.deliveryDeadline ?? null) : null
   const expressClock = deliveryCountdown(expressDeadline, nowMs, vi)
   const addressSummary = compactAddress(addrStreet, addrWard, addrProvince)
@@ -1150,55 +1104,6 @@ export function ShippingPage() {
           ? `Đã tạo chuyến ${result.tripCode || ''}.`
           : `Created trip ${result.tripCode || ''}.`,
       )
-    } catch (err: unknown) {
-      showToast(
-        getApiErrorCode(err) === 'SHP_MARKETPLACE_PICKUP'
-          ? vi
-            ? 'Đơn Tiki do shipper Tiki tự tới lấy — không chọn hãng hay hẹn lấy hàng.'
-            : 'Tiki orders are picked up by Tiki — no carrier or pickup scheduling.'
-          : formatApiError(err),
-      )
-    } finally {
-      setActionBusy(false)
-    }
-  }
-
-  const savePickup = async (value: string) => {
-    if (selected?.kind !== 'shipment' || !value) return
-    if (!canScheduleShipmentPickup(selected.shipment.status)) return
-    setActionBusy(true)
-    try {
-      const next = await scheduleShipmentPickup(
-        selected.shipment.id,
-        new Date(value).toISOString(),
-      )
-      focusShipment(next)
-      await reload()
-      showToast(vi ? 'Đã lưu lịch lấy hàng.' : 'Pickup time saved.')
-    } catch (err: unknown) {
-      showToast(
-        getApiErrorCode(err) === 'SHP_MARKETPLACE_PICKUP'
-          ? vi
-            ? 'Đơn Tiki do shipper Tiki tự tới lấy — không chọn hãng hay hẹn lấy hàng.'
-            : 'Tiki orders are picked up by Tiki — no carrier or pickup scheduling.'
-          : formatApiError(err),
-      )
-    } finally {
-      setActionBusy(false)
-    }
-  }
-
-  const lookupGroup = async () => {
-    const groupId = packedGroupId ?? (selected?.kind === 'shipment' ? selected.shipment.orderGroupId : null)
-    if (!groupId) return
-    setActionBusy(true)
-    try {
-      const found = await getShipmentByGroup(groupId)
-      if (!found) {
-        showToast(vi ? 'Nhóm chưa có vận đơn.' : 'This group has no shipment.')
-        return
-      }
-      focusShipment(found)
     } catch (err: unknown) {
       showToast(
         getApiErrorCode(err) === 'SHP_MARKETPLACE_PICKUP'
@@ -2063,16 +1968,6 @@ export function ShippingPage() {
                   </div>
                 ) : null}
 
-                {canEditPickup && selected?.kind === 'shipment' ? (
-                  <PickupScheduleFields
-                    key={selected.shipment.id}
-                    initial={toDatetimeLocalValue(selected.shipment.pickupAt)}
-                    busy={actionBusy}
-                    vi={vi}
-                    onSave={(value) => void savePickup(value)}
-                  />
-                ) : null}
-
                 <div className="border-t border-line pt-4">
                   <p className="text-sm font-semibold text-ink">
                     {vi ? 'Dòng thời gian' : 'Timeline'}
@@ -2206,7 +2101,9 @@ export function ShippingPage() {
                             {line}
                             {parcel.sortCode ? ` · ${parcel.sortCode}` : ''}
                             {parcel.carrierStatus === 'cancel' ? (vi ? ' · đã hủy ở hãng — bấm "Tạo lại ở hãng"' : ' · cancelled at carrier — press "Rebook at carrier"') : ''}
-                            {parcel.bookingError ? ` · ${humanCarrierError(parcel.bookingError)}` : ''}
+                            {parcel.bookingError && humanCarrierError(parcel.bookingError)
+                              ? ` · ${humanCarrierError(parcel.bookingError)}`
+                              : ''}
                           </p>
                         )
                       })}
@@ -2249,24 +2146,10 @@ export function ShippingPage() {
                         <div className="space-y-2 rounded-lg border border-dashed border-line bg-surface-alt p-3">
                           <div>
                             <p className="text-xs font-semibold text-ink">
-                              {vi ? 'Giả lập cập nhật từ hãng' : 'Simulate a carrier update'}
+                              {vi ? 'Cập nhật trạng thái từ hãng' : 'Carrier status update'}
                             </p>
                             <p className="text-xs text-ink-muted">
-                              {vi
-                                ? 'Chọn trạng thái hãng báo về. Chỉ cập nhật trong OptiPack, hãng không nhận được gì.'
-                                : 'Pick the status the carrier reports. Only OptiPack is updated; nothing reaches the carrier.'}
-                            </p>
-                            <p className="mt-1 text-xs text-ink-muted">
-                              {vi ? 'Muốn quét nhãn như shipper thật? Mở ' : 'Want to scan labels like a courier? Open '}
-                              {/* Trong app: mở ngay trong WebView (tab mới sẽ bật ra trình duyệt ngoài, mất phiên app). */}
-                              <Link
-                                to="/shipper"
-                                {...(isEmbedMode() ? {} : { target: '_blank', rel: 'noreferrer' })}
-                                className="font-medium text-primary underline"
-                              >
-                                {vi ? 'trang Shipper giả lập' : 'the courier simulator'}
-                              </Link>
-                              {vi ? ' trên điện thoại hoặc app OptiPack.' : ' on a phone or in the OptiPack app.'}
+                              {vi ? 'Chọn trạng thái hãng báo về cho vận đơn này.' : 'Pick the status the carrier reports for this shipment.'}
                             </p>
                           </div>
                           <div className="flex items-center gap-2">
@@ -2340,18 +2223,6 @@ export function ShippingPage() {
         {/* Điện thoại: nút phụ một hàng vuốt ngang, nút chính cả bề ngang bên dưới (không chồng 4 hàng che nội dung). */}
         <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-4 max-sm:flex-col max-sm:items-stretch max-sm:gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:[scrollbar-width:none]">
-            {documentGroupId ? (
-              <Button
-                disabled={actionBusy}
-                onClick={() => void lookupGroup()}
-                variant="secondary"
-                size="sm"
-                className="shrink-0"
-                icon={<Folder />}
-              >
-                {vi ? 'Vận đơn của nhóm' : 'Group shipment'}
-              </Button>
-            ) : null}
             {isAdmin ? (
               <Button
                 disabled={actionBusy}
