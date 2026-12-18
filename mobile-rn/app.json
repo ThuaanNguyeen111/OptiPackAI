@@ -17,7 +17,7 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "vn.optipack.optipack_mobile.rn",
-      "versionCode": 2026121806,
+      "versionCode": 2026121807,
       "permissions": ["android.permission.REQUEST_INSTALL_PACKAGES"],
       "intentFilters": [
         {
@@ -53,7 +53,7 @@
       "typedRoutes": true
     },
     "extra": {
-      "release": "android-2026.12.18.6"
+      "release": "android-2026.12.18.7"
     }
   }
 }

@@ -106,12 +106,10 @@ const ADMIN_MENU: MenuGroup[] = [
     title: 'Vận hành kho',
     items: [
       { label: 'Lấy hàng', route: '/pick', feature: null },
-      { label: 'Kho (quét mã)', route: '/stock', feature: null },
+      { label: 'Tra cứu ô kệ & SKU', route: '/stock', feature: null },
       { label: 'Hàng hoàn về kho', route: '/warehouse-returns', feature: null },
       { label: 'Đóng gói', route: '/packing', feature: null },
       { label: 'Vận chuyển', route: '/shipping', feature: null },
-      // Chỉ có ở app: điện thoại đóng vai shipper hãng quét nhãn (web /shipper, BE bật mô phỏng mới đổi được).
-      { label: 'Shipper giả lập', path: '/shipper', feature: null },
       { label: 'Tình trạng kho', path: '/app/inventory', feature: null },
       { label: 'Vật liệu đóng gói', path: '/app/admin/packaging-materials', feature: null },
     ],
@@ -153,11 +151,10 @@ const STAFF_MENU: MenuGroup[] = [
     title: 'Vận hành kho',
     items: [
       { label: 'Lấy hàng', route: '/pick', feature: 'picking' },
-      { label: 'Kho (quét mã)', route: '/stock', feature: 'inventory' },
+      { label: 'Tra cứu ô kệ & SKU', route: '/stock', feature: 'inventory' },
       { label: 'Hàng hoàn về kho', route: '/warehouse-returns', feature: 'picking' },
       { label: 'Đóng gói', route: '/packing', feature: 'packing' },
       { label: 'Vận chuyển', route: '/shipping', feature: 'shipping' },
-      { label: 'Shipper giả lập', path: '/shipper', feature: 'shipping' },
       { label: 'Tình trạng kho', path: '/app/inventory', feature: 'inventory' },
       { label: 'Vật liệu đóng gói', path: '/app/packaging-materials', feature: 'packaging_materials' },
     ],

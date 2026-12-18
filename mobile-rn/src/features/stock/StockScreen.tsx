@@ -160,6 +160,7 @@ function StockList({ overview, refreshing, refresh }: { overview: StockOverview;
               <Text className="text-ink-muted">
                 {summary.bins} ô · {summary.empty} ô trống · {summary.full} ô đầy · {summary.zeroStock} dòng SKU hết hàng
               </Text>
+              <Text>Quét mã ô kệ để xem ô đang chứa gì, hoặc tìm SKU để biết hàng nằm ở ô nào.</Text>
             </View>
             <Segmented value={mode} options={[...modes]} onChange={(value) => { setMode(value); setQuery(''); setScanError(''); }} />
             <Input accessibilityLabel={mode === 'bins' ? 'Tìm theo mã ô hoặc khu' : 'Tìm theo SKU hoặc mã ô'}
