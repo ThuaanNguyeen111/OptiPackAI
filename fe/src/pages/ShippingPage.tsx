@@ -9,7 +9,6 @@ import {
   RefreshCw,
   Clock3,
   AlertTriangle,
-  Folder,
   Users,
   Zap,
   Pencil,
@@ -45,7 +44,6 @@ import {
   syncCarrierShipment,
   updateShipmentLocation,
   createShipmentBatch,
-  getShipmentByGroup,
 } from '../api/shipments.api'
 import {
   getShippingRecipients,
@@ -1187,30 +1185,6 @@ export function ShippingPage() {
     }
   }
 
-  const lookupGroup = async () => {
-    const groupId = packedGroupId ?? (selected?.kind === 'shipment' ? selected.shipment.orderGroupId : null)
-    if (!groupId) return
-    setActionBusy(true)
-    try {
-      const found = await getShipmentByGroup(groupId)
-      if (!found) {
-        showToast(vi ? 'Nhóm chưa có vận đơn.' : 'This group has no shipment.')
-        return
-      }
-      focusShipment(found)
-    } catch (err: unknown) {
-      showToast(
-        getApiErrorCode(err) === 'SHP_MARKETPLACE_PICKUP'
-          ? vi
-            ? 'Đơn Tiki do shipper Tiki tự tới lấy — không chọn hãng hay hẹn lấy hàng.'
-            : 'Tiki orders are picked up by Tiki — no carrier or pickup scheduling.'
-          : formatApiError(err),
-      )
-    } finally {
-      setActionBusy(false)
-    }
-  }
-
   const receiveAtWarehouse = async () => {
     if (selected?.kind !== 'shipment') return
     setActionBusy(true)
@@ -2327,18 +2301,6 @@ export function ShippingPage() {
         {/* Điện thoại: nút phụ một hàng vuốt ngang, nút chính cả bề ngang bên dưới (không chồng 4 hàng che nội dung). */}
         <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-4 max-sm:flex-col max-sm:items-stretch max-sm:gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:[scrollbar-width:none]">
-            {documentGroupId ? (
-              <Button
-                disabled={actionBusy}
-                onClick={() => void lookupGroup()}
-                variant="secondary"
-                size="sm"
-                className="shrink-0"
-                icon={<Folder />}
-              >
-                {vi ? 'Vận đơn của nhóm' : 'Group shipment'}
-              </Button>
-            ) : null}
             {isAdmin ? (
               <Button
                 disabled={actionBusy}
