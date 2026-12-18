@@ -38,8 +38,8 @@ export function pickListRowClass(input: {
 /** Quét trúng: giữ dấu tích trên món vừa lấy chừng này rồi mới sang món kế. */
 export const PICKED_HOLD_MS = 900
 
-/** Đang mở lượt lấy: hỏi lại máy chủ để thấy món vừa quét ở máy khác (app điện thoại). */
-export const PICK_LIVE_MS = 4000
+/** Dự phòng khi mất kênh đẩy tin (`listenGroupEvents`): vẫn hỏi lại số đã lấy định kỳ. */
+export const PICK_LIVE_MS = 15_000
 
 /**
  * Áp số đã lấy theo máy chủ lên danh sách đang hiện. Trả `bumped` là dòng tăng nhiều nhất

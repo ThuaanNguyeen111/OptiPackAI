@@ -19,6 +19,7 @@ import { defaultFeaturesFor } from '@/features/auth/role-permissions';
 import { refreshUnread, useUnread } from '@/features/notifications/unread-store';
 import { openWeb, useWeb } from '@/features/web/web-store';
 import { cn } from '@/lib/cn';
+import { UpdateBar } from '@/features/update/UpdateBar';
 import { useTheme } from '@/theme/theme';
 import { activeNavKey, workTabsFor, type WorkKey } from './tabs';
 
@@ -121,21 +122,24 @@ export function AppNavBar(): React.JSX.Element | null {
   const active = activeNavKey(pathname, work, webPath);
 
   return (
-    <View
-      accessibilityRole="tablist"
-      className="flex-row bg-sidebar"
-      style={{ paddingBottom: Math.max(insets.bottom, 6), borderTopWidth: 4, borderTopColor: hex.carton }}
-    >
-      {work.map((tab) => (
-        <TabButton
-          key={tab.key}
-          label={tab.label}
-          Icon={WORK_ICONS[tab.key]}
-          active={active === tab.key}
-          onPress={() => (tab.kind === 'web' ? openWeb(tab.path) : router.navigate(`/${tab.route}`))}
-        />
-      ))}
-      <TabButton label="Menu" Icon={Menu} badge={unread} active={active === 'menu'} onPress={() => router.navigate('/menu')} />
+    <View>
+      <UpdateBar />
+      <View
+        accessibilityRole="tablist"
+        className="flex-row bg-sidebar"
+        style={{ paddingBottom: Math.max(insets.bottom, 6), borderTopWidth: 4, borderTopColor: hex.carton }}
+      >
+        {work.map((tab) => (
+          <TabButton
+            key={tab.key}
+            label={tab.label}
+            Icon={WORK_ICONS[tab.key]}
+            active={active === tab.key}
+            onPress={() => (tab.kind === 'web' ? openWeb(tab.path) : router.navigate(`/${tab.route}`))}
+          />
+        ))}
+        <TabButton label="Menu" Icon={Menu} badge={unread} active={active === 'menu'} onPress={() => router.navigate('/menu')} />
+      </View>
     </View>
   );
 }
