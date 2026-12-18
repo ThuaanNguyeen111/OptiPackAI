@@ -2475,6 +2475,23 @@ function AssignTab({
   >([])
   const [suggestError, setSuggestError] = useState<string | null>(null)
   const [emptyOnly, setEmptyOnly] = useState(false)
+  const { reloadUnassigned } = api
+
+  // SKU mới thêm ở trang khác (website, đồng bộ sàn) phải hiện mà không cần bấm Tải lại.
+  useEffect(() => {
+    void reloadUnassigned()
+    const refresh = () => {
+      if (document.visibilityState === 'visible') void reloadUnassigned()
+    }
+    const timer = window.setInterval(refresh, 30_000)
+    window.addEventListener('focus', refresh)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', refresh)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [reloadUnassigned])
 
   const filteredUnassigned = useMemo(() => {
     const query = skuQuery.trim().toLowerCase()
@@ -2490,8 +2507,10 @@ function AssignTab({
       api.assignments
         .filter((row) => row.binLocationId === binId)
         .reduce((sum, row) => sum + row.quantityOnHand, 0)
+    const assignedBinIds = new Set(api.assignments.map((row) => row.binLocationId))
+    // "Ô trống" ở đây = chưa gán SKU nào, kể cả SKU đã gán mà tồn 0.
     const keep = (bin: BinLocationRecord) =>
-      !emptyOnly || resolveBinOccupancy(bin, qtyAt(bin.id)) === 'empty'
+      !emptyOnly || (!assignedBinIds.has(bin.id) && (bin.assignedSkuCount ?? 0) === 0)
     const grouped = api.zones.map((zone) => ({
       zone,
       bins: api.allBins.filter((bin) => bin.zoneId === zone.id && keep(bin)),
@@ -2730,13 +2749,14 @@ function AssignTab({
             </p>
           ) : null}
           {api.allBins.length > 0 ? (
-            <>
-            <Checkbox
-              label={vi ? 'Chỉ hiện ô trống' : 'Empty bins only'}
-              checked={emptyOnly}
-              onChange={(e) => setEmptyOnly(e.target.checked)}
-            />
             <BinGridPicker
+              filters={
+                <Checkbox
+                  label={vi ? 'Chỉ hiện ô trống' : 'Empty bins only'}
+                  checked={emptyOnly}
+                  onChange={(e) => setEmptyOnly(e.target.checked)}
+                />
+              }
               aria-label={vi ? 'Kệ để gán' : 'Bin to assign'}
               placeholder={vi ? 'Chọn kệ…' : 'Choose bin…'}
               title={vi ? 'Chọn ô kệ' : 'Choose a bin'}
@@ -2756,7 +2776,6 @@ function AssignTab({
                 api.assignments,
               )}
             />
-            </>
           ) : (
             <p className="rounded-md border border-dashed border-line px-3 py-2 text-xs text-ink-muted">
               {vi
