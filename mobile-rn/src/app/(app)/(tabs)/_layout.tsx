@@ -2,7 +2,7 @@ import { Tabs } from 'expo-router';
 import { useAuth } from '@/features/auth/auth-store';
 import { useTheme } from '@/theme/theme';
 
-const TITLES: Record<string, string> = { overview: 'Tổng quan', pick: 'Lấy hàng', stock: 'Kho', packing: 'Đóng gói', shipping: 'Giao hàng', returns: 'Trả hàng', menu: 'Menu' };
+const TITLES: Record<string, string> = { overview: 'Tổng quan', pick: 'Lấy hàng', stock: 'Kho', packing: 'Đóng gói', shipping: 'Giao hàng', returns: 'Trả hàng', orders: 'Đơn hàng', 'order-groups': 'Nhóm đơn', 'warehouse-returns': 'Hàng hoàn về kho', menu: 'Menu' };
 
 /** Các màn tab; thanh dưới vẽ ở khung app (`AppNavBar`) để màn chi tiết cũng có. */
 export default function TabsLayout(): React.JSX.Element | null {
@@ -31,6 +31,9 @@ export default function TabsLayout(): React.JSX.Element | null {
       <Tabs.Screen name="packing" options={{ title: TITLES.packing }} />
       <Tabs.Screen name="shipping" options={{ title: TITLES.shipping }} />
       <Tabs.Screen name="returns" options={{ title: TITLES.returns }} />
+      <Tabs.Screen name="orders" options={{ title: TITLES.orders }} />
+      <Tabs.Screen name="order-groups" options={{ title: TITLES['order-groups'] }} />
+      <Tabs.Screen name="warehouse-returns" options={{ title: TITLES['warehouse-returns'] }} />
       <Tabs.Screen name="menu" options={{ title: TITLES.menu }} />
     </Tabs>
   );

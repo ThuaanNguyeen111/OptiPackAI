@@ -4,12 +4,15 @@ import { router, usePathname } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Boxes,
+  ClipboardList,
   LayoutDashboard,
   ListChecks,
   Menu,
+  Package,
   PackageX,
   ScanLine,
   Truck,
+  Undo2,
   type LucideIcon,
 } from 'lucide-react-native';
 import { create } from 'zustand';
@@ -30,6 +33,9 @@ const WORK_ICONS: Record<WorkKey, LucideIcon> = {
   packing: Boxes,
   shipping: Truck,
   returns: PackageX,
+  orders: Package,
+  groups: ClipboardList,
+  inbound: Undo2,
 };
 
 /** Thông báo chưa đọc: hỏi lại mỗi phút và mỗi lần mở lại app. */
@@ -88,7 +94,7 @@ function TabButton({
 }
 
 /**
- * Thanh dưới của mọi màn trong app: ≤2 tab việc + Menu. Nằm ngoài khung tab nên màn chi tiết
+ * Thanh dưới của mọi màn trong app: ≤4 tab việc + Menu. Nằm ngoài khung tab nên màn chi tiết
  * (đơn, nhóm đơn, vận đơn…) vẫn có thanh; tab của màn chi tiết sáng theo khu nó thuộc về.
  * Nền xanh đậm như menu bên của web (fe/src/components/layout/Sidebar.tsx), viền trên chỉ một nét mảnh:
  * dải carton 4dp cũ chồng lên viền chân màn nên trông như hai thanh. Nền tô tới mép máy (vùng vạch vuốt),
