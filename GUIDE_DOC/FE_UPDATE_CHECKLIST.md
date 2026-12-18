@@ -9,6 +9,8 @@
 
 ## 0. Việc FE đang phải làm
 
+> ℹ️ **19/12/2026 — Thuận sửa thẳng trên web (AOFP-630), không phải việc còn lại:** đơn Tiki giao như mọi đơn. `ShippingPage.tsx` bỏ `marketplacePickup` (khung "Tiki dropship — shipper Tiki tự tới lấy", nút in nhãn Tiki, chặn gộp chuyến, các câu lỗi `SHP_MARKETPLACE_PICKUP`) → đơn Tiki có ô chọn hãng, báo giá, tem hãng như AURELLE. `MarketplaceOrderDetailScreen.tsx` bỏ khối "Giao qua sàn (dropship)". File `MarketplaceFulfillmentBlock.tsx` còn nhưng không màn nào dùng. Việt pull về là có, không cần làm thêm.
+>
 > 🔄 **17/12/2026 (trưa) — sau PR #509 (Việt, AOFP-598 – 601):** dòng 28, 32, 34 – 43 đã xong trên web (đã dò đúng hàm / mã lỗi / field trong `fe/src`) → thu vào phụ lục. Sửa dòng 23: 20.3 – 20.5 **không còn chờ backend** — nghiệp vụ phiếu nhập đổi 09 – 11/12 nên BE làm theo cách khác (đã có trên web ở mục 33.6 và 40); chỉ 20.8 là thật sự chưa có ở BE. Bảng còn 4 dòng.
 >
 > 🔄 **17/12/2026 (chiều):** rà nốt từng mục con của dòng 23, 31, 33 → đóng cả 3, thu vào phụ lục. **20.8** (nhãn nguồn ảnh) và **30.4** (chặn sớm trần vỏ/tải thùng) chốt **không làm**: 20.8 BE chưa có trường; 30.4 luật "tải > vỏ" BE đã bỏ từ 09/12, các trần còn lại BE chặn và báo lỗi rõ. Bảng chỉ còn dòng 19 (việc cấu hình SHA-1 của Thuận, không phải code web).
