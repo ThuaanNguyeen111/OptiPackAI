@@ -144,16 +144,7 @@ const shoeSide: Draw = (ctx, w, h) => {
   ctx.fill()
 }
 
-type Art = {
-  top: Draw
-  side: Draw
-  /** Hộp cứng: cạnh sắc. */
-  hard?: boolean
-  /** Cổ áo / cạp luôn ở cạnh ngắn. */
-  shortEdge?: boolean
-  /** Màu khối khác màu loại hàng (túi xách nằm trong túi chống bụi màu vải mộc). */
-  color?: string
-}
+type Art = { top: Draw; side: Draw; /** Hộp cứng: cạnh sắc. */ hard?: boolean; /** Cổ áo / cạp luôn ở cạnh ngắn. */ shortEdge?: boolean }
 
 const ART: Partial<Record<string, Art>> = {
   shirt: { top: shirtTop, side: folds },
@@ -163,17 +154,10 @@ const ART: Partial<Record<string, Art>> = {
   trousers: { top: trousersTop, side: folds, shortEdge: true },
   shorts: { top: trousersTop, side: folds, shortEdge: true },
   shoes: { top: shoeTop, side: shoeSide, hard: true },
-  // Túi chống bụi dựng hình riêng (DrawnItem → dustBagGeometry); ở đây chỉ giữ màu vải mộc.
-  bag: { top: folds, side: folds, color: '#f1e3c6' },
 }
 
 export function artFor(category: string | null | undefined): Art | null {
   return (category ? ART[category] : undefined) ?? null
-}
-
-/** Màu khối vẽ của món: màu riêng của nét vẽ (túi chống bụi) hoặc màu loại hàng. */
-export function artColor(category: string): string {
-  return ART[category]?.color ?? categoryColor(category)
 }
 
 /** Cổ áo nằm giữa cạnh ngắn; món gập đôi thành dải dài thì nằm giữa cạnh dài. */
@@ -233,13 +217,13 @@ function paint(w: number, h: number, color: string | null, draws: Draw[], turned
 
 /** Mặt hông dài × dày (mm). */
 export function sideTexture(category: string, length: number, thick: number): CanvasTexture {
-  return paint(length, thick, artColor(category), [ART[category]?.side ?? folds], false)
+  return paint(length, thick, categoryColor(category), [ART[category]?.side ?? folds], false)
 }
 
 /** Mặt trên của món rộng × sâu (mm). */
 export function topTexture(category: string, w: number, d: number, zip: boolean): CanvasTexture {
   const art = ART[category]
-  return paint(w, d, artColor(category), [...(art ? [art.top] : []), ...(zip ? [zipTop] : [])], collarOnSide(w, d, art?.shortEdge ?? false))
+  return paint(w, d, categoryColor(category), [...(art ? [art.top] : []), ...(zip ? [zipTop] : [])], collarOnSide(w, d, art?.shortEdge ?? false))
 }
 
 /** Riêng mép khoá và vệt bóng, nền trong suốt: hiện dần lên gói khi túi zip ôm sát. */
