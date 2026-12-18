@@ -92,6 +92,14 @@ import type {
 import { EMPTY_REASON, NO_PHOTO_REASONS, isReasonComplete, reasonNote, type ReasonValue } from '../lib/reason-codes'
 import { ReasonField } from '../components/ui/ReasonField'
 import { platformName } from '../lib/platforms'
+import {
+  allowsOverCapacity,
+  parseSizeScale,
+  sizeKindForGroup,
+  sizeScaleError,
+  sizeScalePlaceholder,
+  type SizeKind,
+} from '../lib/category-size'
 
 /** Nút thao tác phá huỷ trong bảng: đỏ khi rê chuột. */
 const rowOffClass = 'hover:border-danger/40 hover:bg-danger-soft hover:text-danger'
@@ -1153,22 +1161,6 @@ function ZonesTab({
   )
 }
 
-function parseSizeScale(raw: string): string[] {
-  return [
-    ...new Set(
-      raw
-        .toUpperCase()
-        .split(/[,;\s]+/)
-        .map((part) => part.trim())
-        .filter((part) => part.length > 0),
-    ),
-  ]
-}
-
-function sizesLookValid(sizes: string[]): boolean {
-  return sizes.length > 0 && sizes.every((size) => /^[A-Z0-9.]{1,6}$/.test(size))
-}
-
 function CategoriesTab({
   vi,
   onNotice,
@@ -1228,6 +1220,11 @@ function CategoriesTab({
   }, [showInactive])
 
   const groups = tree.filter((row) => row.level === 1 && (showInactive || row.isActive))
+  const parentGroup = groups.find((row) => row.code === parentCode) ?? null
+  const sizeKind = sizeKindForGroup(parentGroup)
+  const overLocked = !allowsOverCapacity(sizeKind)
+  const typedSizes = parseSizeScale(sizeText)
+  const sizeError = sizeText.trim() ? sizeScaleError(typedSizes, sizeKind, vi) : null
 
   async function run(action: () => Promise<void>, done: string) {
     setBusy(true)
@@ -1293,7 +1290,12 @@ label={vi ? 'Tên' : 'Name'}
           const code = typeCode.trim().toUpperCase()
           const name = typeName.trim()
           const sizes = parseSizeScale(sizeText)
-          if (!/^[A-Z0-9]{2,12}$/.test(code) || name.length < 2 || !parentCode || !sizesLookValid(sizes)) {
+          if (
+            !/^[A-Z0-9]{2,12}$/.test(code) ||
+            name.length < 2 ||
+            !parentCode ||
+            sizeScaleError(sizes, sizeKind, vi) !== null
+          ) {
             return
           }
           void run(async () => {
@@ -1302,7 +1304,7 @@ label={vi ? 'Tên' : 'Name'}
               name,
               parent_code: parentCode,
               size_scale: sizes,
-              allow_over_capacity: allowOver,
+              allow_over_capacity: allowsOverCapacity(sizeKind) ? allowOver : false,
             })
             setTypeCode('')
             setTypeName('')
@@ -1335,13 +1337,15 @@ label={vi ? 'Tên' : 'Name'}
             onChange={(e) => setTypeName(e.target.value)}
           />
         <Input
-label={vi ? 'Size' : 'Sizes, comma-separated'}
-            placeholder="S, M, L, XL"
-            value={sizeText}
-            onChange={(e) => setSizeText(e.target.value.toUpperCase())}
-          />
+          label={vi ? 'Size' : 'Sizes, comma-separated'}
+          placeholder={sizeScalePlaceholder(sizeKind)}
+          error={sizeError ?? undefined}
+          value={sizeText}
+          onChange={(e) => setSizeText(e.target.value.toUpperCase())}
+        />
         <Switch
-          checked={allowOver}
+          checked={overLocked ? false : allowOver}
+          disabled={overLocked}
           onChange={setAllowOver}
           label={vi ? 'Cho xếp vượt sức chứa' : 'Allow over capacity'}
         />
@@ -1354,7 +1358,7 @@ label={vi ? 'Size' : 'Sizes, comma-separated'}
             !parentCode ||
             !/^[A-Z0-9]{2,12}$/.test(typeCode.trim()) ||
             typeName.trim().length < 2 ||
-            !sizesLookValid(parseSizeScale(sizeText))
+            sizeScaleError(parseSizeScale(sizeText), sizeKind, vi) !== null
           }
         >
           {vi ? 'Tạo loại' : 'Create type'}
@@ -1427,13 +1431,22 @@ label={vi ? 'Size' : 'Sizes, comma-separated'}
               />
               {(group.children ?? []).length > 0 ? (
                 <div className="border-t border-line">
-                  {(group.children ?? []).map((child) => (
+                  {(group.children ?? []).map((child) => {
+                    const childKind = sizeKindForGroup(group)
+                    const childSizes = parseSizeScale(editSizes)
+                    const childSizeMessage = sizeScaleError(childSizes, childKind, vi)
+                    const childSizeError =
+                      editCode === child.code && editSizes.trim() ? childSizeMessage : null
+                    return (
                     <CategoryRow
                       key={child.code}
                       vi={vi}
                       row={child}
                       busy={busy}
                       nested
+                      sizeKind={childKind}
+                      sizeError={childSizeError}
+                      sizeInvalid={editCode === child.code && childSizeMessage !== null}
                       editing={editCode === child.code}
                       editName={editName}
                       editSizes={editSizes}
@@ -1445,18 +1458,18 @@ label={vi ? 'Size' : 'Sizes, comma-separated'}
                         setEditCode(child.code)
                         setEditName(child.name)
                         setEditSizes(child.sizeScale.join(', '))
-                        setEditAllowOver(child.allowOverCapacity)
+                        setEditAllowOver(allowsOverCapacity(childKind) ? child.allowOverCapacity : false)
                       }}
                       onCancel={() => setEditCode('')}
                       onSave={() => {
                         const name = editName.trim()
                         const sizes = parseSizeScale(editSizes)
-                        if (name.length < 2 || !sizesLookValid(sizes)) return
+                        if (name.length < 2 || sizeScaleError(sizes, childKind, vi) !== null) return
                         void run(async () => {
                           await updateCategory(child.code, {
                             name,
                             size_scale: sizes,
-                            allow_over_capacity: editAllowOver,
+                            allow_over_capacity: allowsOverCapacity(childKind) ? editAllowOver : false,
                           })
                           setEditCode('')
                         }, vi ? `Đã sửa loại ${child.code}.` : `Updated ${child.code}.`)
@@ -1477,7 +1490,8 @@ label={vi ? 'Size' : 'Sizes, comma-separated'}
                         )
                       }}
                     />
-                  ))}
+                    )
+                  })}
                 </div>
               ) : null}
             </div>
@@ -1498,6 +1512,9 @@ function CategoryRow({
   row,
   busy,
   nested = false,
+  sizeKind = 'free',
+  sizeError = null,
+  sizeInvalid = false,
   editing,
   editName,
   editSizes,
@@ -1514,6 +1531,9 @@ function CategoryRow({
   row: CategoryRecord
   busy: boolean
   nested?: boolean
+  sizeKind?: SizeKind
+  sizeError?: string | null
+  sizeInvalid?: boolean
   editing: boolean
   editName: string
   editSizes: string
@@ -1526,6 +1546,7 @@ function CategoryRow({
   onSave: () => void
   onToggle: () => void
 }) {
+  const overLocked = row.level === 2 && !allowsOverCapacity(sizeKind)
   return (
     <div className={cn('flex flex-wrap items-center gap-2 px-3 py-2', nested ? 'bg-surface-alt pl-6' : '')}>
       <div className="min-w-40 flex-1">
@@ -1545,13 +1566,16 @@ function CategoryRow({
             {row.level === 2 ? (
               <>
                 <Input
-                  controlSize="sm" className="w-56"
+                  controlSize="sm"
+                  className="w-56"
                   value={editSizes}
-                  placeholder="S, M, L"
+                  placeholder={sizeScalePlaceholder(sizeKind)}
+                  error={sizeError ?? undefined}
                   onChange={(e) => onEditSizes(e.target.value.toUpperCase())}
                 />
                 <Switch
-                  checked={editAllowOver}
+                  checked={overLocked ? false : editAllowOver}
+                  disabled={overLocked}
                   onChange={onEditAllowOver}
                   label={vi ? 'Cho xếp vượt sức chứa' : 'Allow over capacity'}
                 />
@@ -1567,7 +1591,7 @@ function CategoryRow({
       </div>
       {editing ? (
         <>
-          <Button variant="secondary" size="sm" disabled={busy} onClick={onSave}>
+          <Button variant="secondary" size="sm" disabled={busy || sizeInvalid} onClick={onSave}>
             {vi ? 'Lưu' : 'Save'}
           </Button>
           <Button variant="secondary" size="sm" onClick={onCancel}>
