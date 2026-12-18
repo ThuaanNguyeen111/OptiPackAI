@@ -154,7 +154,9 @@ export class RedisCacheService implements OnModuleDestroy {
     if (!this.subscriber) {
       this.subscriber = this.client.duplicate();
       this.subscriber.on('message', (from: string, message: string) => {
-        this.handlers.get(from)?.forEach((listener) => listener(message));
+        this.handlers.get(from)?.forEach((listener) => {
+          listener(message);
+        });
       });
     }
     let listeners = this.handlers.get(channel);
