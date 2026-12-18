@@ -13,7 +13,7 @@ export const SHIPMENT_ERROR_CODES = {
   EMPTY_GROUP_LIST: 'SHP_EMPTY_GROUP_LIST', // POST /shipments/batch không có nhóm nào
   RECIPIENT_MISMATCH: 'SHP_RECIPIENT_MISMATCH', // ≥2 nhóm khác người nhận (recipient_key)
   PICKUP_IN_PAST: 'SHP_PICKUP_IN_PAST', // lịch hãng đến lấy hàng ở quá khứ
-  CARRIER_REQUIRED: 'SHP_CARRIER_REQUIRED', // gửi carrier_code mà thiếu service_code (hoặc ngược lại); 01/12/2026 — bỏ shop tự giao: tạo vận đơn không chọn hãng (trừ Tiki tới lấy)
+  CARRIER_REQUIRED: 'SHP_CARRIER_REQUIRED', // gửi carrier_code mà thiếu service_code (hoặc ngược lại); 01/12/2026 — bỏ shop tự giao: tạo vận đơn không chọn hãng (19/12/2026: cả Tiki)
   // C4/C5 (14/10/2026) — vận đơn giao qua hãng thật (GHN)
   MANAGED_BY_CARRIER: 'SHP_MANAGED_BY_CARRIER', // nút G1 (giao/thất bại/giao lại) không dùng cho vận đơn do hãng quản lý
   NOT_CARRIER_SHIPMENT: 'SHP_NOT_CARRIER_SHIPMENT', // thao tác hãng trên vận đơn không qua hãng API (hãng mẫu / Tiki tới lấy)
@@ -27,6 +27,6 @@ export const SHIPMENT_ERROR_CODES = {
   // 01/12/2026 — hỏa tốc giao qua Ahamove (bỏ shop tự giao)
   EXPRESS_CARRIER_REQUIRED: 'SHP_EXPRESS_CARRIER_REQUIRED', // 409 nhóm hỏa tốc chỉ đi Ahamove, tạo vận đơn riêng (không gộp chuyến)
   AHAMOVE_EXPRESS_ONLY: 'SHP_AHAMOVE_EXPRESS_ONLY', // 409 Ahamove chỉ dành cho nhóm hỏa tốc
-  // 31/10/2026 — đơn Tiki dropship: shipper TIKI tới kho lấy hàng → không đặt hãng / không gộp chuyến
+  // 31/10/2026 — đơn Tiki dropship: shipper Tiki tới lấy. 19/12/2026: đã bỏ (Tiki chọn hãng như mọi đơn), giữ mã cho dữ liệu cũ
   MARKETPLACE_PICKUP: 'SHP_MARKETPLACE_PICKUP', // 409
 } as const;

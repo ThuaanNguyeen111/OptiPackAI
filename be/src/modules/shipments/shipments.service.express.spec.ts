@@ -6,7 +6,7 @@ import { UserRole } from '../../common/enums/user-role.enum';
 
 //!=============================================
 // 01/12/2026 — bỏ shop tự giao: nhóm hỏa tốc AURELLE (hẹn 3 giờ) chỉ giao qua Ahamove, không gộp
-// chuyến; Ahamove không nhận nhóm thường; mọi vận đơn phải chọn hãng (trừ Tiki tới lấy hàng).
+// chuyến; Ahamove không nhận nhóm thường; mọi vận đơn phải chọn hãng (19/12/2026: cả đơn Tiki).
 // (Trước 01/12: hỏa tốc shop tự giao, bắt chọn shipper — 29/10/2026.)
 //!=============================================
 describe('ShipmentsService — hỏa tốc qua Ahamove, không còn tự giao', () => {
@@ -66,19 +66,21 @@ describe('ShipmentsService — hỏa tốc qua Ahamove, không còn tự giao', 
       .toBe(SHIPMENT_ERROR_CODES.EXPRESS_CARRIER_REQUIRED);
   });
 
-  it('đơn Tiki dropship (shipper Tiki tới lấy): chọn hãng hoặc gộp chuyến → SHP_MARKETPLACE_PICKUP', async () => {
-    const tikiGroup = { ...normalGroup, platform: 'tiki' };
-    const { service } = build(tikiGroup);
-    expect(await codeOf(service.startDelivery(String(groupId), actor, undefined, 1, { carrierCode: 'GHN', serviceCode: 'LIGHT' })))
-      .toBe(SHIPMENT_ERROR_CODES.MARKETPLACE_PICKUP);
-    expect(await codeOf(service.createBatch([String(groupId)], { carrierCode: 'GHN', serviceCode: 'LIGHT' }, undefined, actor)))
-      .toBe(SHIPMENT_ERROR_CODES.MARKETPLACE_PICKUP);
+  it('đơn Tiki chọn GHN → đi tiếp tới báo giá như đơn thường (19/12/2026, bỏ shipper Tiki tới lấy)', async () => {
+    const { service, shippingService } = build({ ...normalGroup, platform: 'tiki' });
+    await expect(service.startDelivery(String(groupId), actor, undefined, 1, { carrierCode: 'GHN', serviceCode: 'LIGHT' })).rejects.toThrow('stop-after-quote');
+    expect(shippingService.quoteChosenService).toHaveBeenCalledWith(String(groupId), 'GHN', 'LIGHT', undefined);
   });
 
-  it('đơn Tiki không chọn hãng → vẫn được (shipper Tiki tới lấy, không phải shop tự giao)', async () => {
+  it('đơn Tiki không chọn hãng → 400 CARRIER_REQUIRED như đơn thường', async () => {
     const { service, shipmentModel } = build({ ...normalGroup, platform: 'tiki' });
-    // Qua bước kiểm hãng, tới bước kiểm vận đơn đã có.
-    shipmentModel.exists.mockRejectedValueOnce(new Error('reached-exists-check'));
-    await expect(service.startDelivery(String(groupId), actor, undefined, 1)).rejects.toThrow('reached-exists-check');
+    expect(await codeOf(service.startDelivery(String(groupId), actor, undefined, 1))).toBe(SHIPMENT_ERROR_CODES.CARRIER_REQUIRED);
+    expect(shipmentModel.exists).not.toHaveBeenCalled();
+  });
+
+  it('đơn Tiki gộp chuyến → không còn bị chặn MARKETPLACE_PICKUP', async () => {
+    const { service } = build({ ...normalGroup, platform: 'tiki' });
+    expect(await codeOf(service.createBatch([String(groupId)], { carrierCode: 'GHN', serviceCode: 'LIGHT' }, undefined, actor)))
+      .not.toBe(SHIPMENT_ERROR_CODES.MARKETPLACE_PICKUP);
   });
 });

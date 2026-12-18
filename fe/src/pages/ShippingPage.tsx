@@ -15,7 +15,6 @@ import {
   XCircle,
   X,
 } from 'lucide-react'
-import { MarketplaceLabelButtons } from '../components/marketplace/MarketplaceFulfillmentBlock'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
 import { PageHeader } from '../components/ui/PageHeader'
 import { useAuth } from '../context/use-auth'
@@ -52,7 +51,7 @@ import {
   type ShippingCarrier,
   type ShippingServiceQuote,
 } from '../api/shipping.api'
-import { formatApiError, getApiErrorCode } from '../lib/api'
+import { formatApiError } from '../lib/api'
 import {
   compactAddress,
   quoteUnavailableText,
@@ -265,7 +264,6 @@ const CARRIER_TERMINAL_STATUSES: readonly string[] = [
 function canJoinTrip(group: OrderGroup): boolean {
   return (
     !group.requiresExpressCarrier &&
-    group.platform !== 'tiki' &&
     (group.linkedGroupCount > 0 || group.manualLink !== null)
   )
 }
@@ -273,8 +271,6 @@ function canJoinTrip(group: OrderGroup): boolean {
 /** Lý do nhóm không gộp chuyến được, để hiện ở ô tích bị khoá. */
 function tripBlockReason(group: OrderGroup, vi: boolean): string {
   if (group.requiresExpressCarrier) return vi ? 'Đơn hỏa tốc giao qua Ahamove, không gộp chuyến' : 'Express orders go via Ahamove, no shared trip'
-  if (group.platform === 'tiki')
-    return vi ? 'Đơn Tiki do shipper Tiki tự lấy, không gộp chuyến' : 'Tiki orders are picked up by Tiki, no shared trip'
   return vi ? 'Không có nhóm nào cùng người nhận để gộp' : 'No other group with the same recipient'
 }
 
@@ -527,9 +523,8 @@ export function ShippingPage() {
   const namesDiffer = Boolean(detailGroup?.recipientNamesDiffer)
   const expressCarrier =
     selected?.kind === 'packed' && selected.group.requiresExpressCarrier === true
-  // Tiki dropship: shipper Tiki tự tới lấy — không chọn hãng, không báo giá (BE trả 409 SHP_MARKETPLACE_PICKUP).
-  const marketplacePickup = selectedGroup?.platform === 'tiki'
-  const noQuote = expressCarrier || marketplacePickup
+  // 19/12/2026 — Tiki giao như mọi đơn (chọn hãng, báo giá); chỉ hỏa tốc không báo giá ở đây.
+  const noQuote = expressCarrier
   const expressDeadline = expressCarrier ? (selectedGroup?.deliveryDeadline ?? null) : null
   const expressClock = deliveryCountdown(expressDeadline, nowMs, vi)
   const addressSummary = compactAddress(addrStreet, addrWard, addrProvince)
@@ -552,7 +547,7 @@ export function ShippingPage() {
   useEffect(() => {
     addrEditedRef.current = false
     locationOverrideRef.current = {}
-    if (!packedGroupId || expressCarrier || marketplacePickup || !carrierChoice) return
+    if (!packedGroupId || expressCarrier || !carrierChoice) return
     let cancelled = false
     void getShippingRecipients(packedGroupId)
       .then((res) => {
@@ -589,7 +584,7 @@ export function ShippingPage() {
     return () => {
       cancelled = true
     }
-  }, [packedGroupId, carrierChoice, expressCarrier, marketplacePickup])
+  }, [packedGroupId, carrierChoice, expressCarrier])
 
   useEffect(() => {
     if (noQuote) return
@@ -632,7 +627,7 @@ export function ShippingPage() {
     }
     // Địa chỉ chỉ gửi khi đổi hãng, đổi nhóm, điền sẵn xong, hoặc bấm "Cập nhật báo giá".
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [carrierChoice, packedGroupId, quoteTick, expressCarrier, marketplacePickup])
+  }, [carrierChoice, packedGroupId, quoteTick, expressCarrier])
 
   const urlGroupId = searchParams.get('groupId')
   const [urlGroupApplied, setUrlGroupApplied] = useState<string | null>(null)
@@ -784,11 +779,11 @@ export function ShippingPage() {
     setActionBusy(true)
     try {
       if (modalMode === 'start' && selected.kind === 'packed') {
-        const chosen = expressCarrier || marketplacePickup
+        const chosen = expressCarrier
           ? undefined
           : carriers.find((carrier) => carrier.code === carrierChoice)
         const created = await startShipment(selected.group.id, actionNote, {
-          // Hỏa tốc / Tiki: không gửi hãng — BE tự chọn Ahamove / để shipper Tiki tới lấy.
+          // Hỏa tốc: không gửi hãng — BE tự chọn Ahamove.
           ...(chosen
             ? {
                 carrierCode: chosen.code,
@@ -871,11 +866,7 @@ export function ShippingPage() {
       if (modalMode === 'fail') await reload()
     } catch (err: unknown) {
       const reason =
-        getApiErrorCode(err) === 'SHP_MARKETPLACE_PICKUP'
-          ? vi
-            ? 'Đơn Tiki do shipper Tiki tự tới lấy — không chọn hãng hay hẹn lấy hàng.'
-            : 'Tiki orders are picked up by Tiki — no carrier or pickup scheduling.'
-          : formatApiError(err)
+        formatApiError(err)
       const actionTitle: Record<string, { vi: string; en: string }> = {
         deliver: { vi: 'Chưa ghi nhận được giao thành công', en: 'Could not mark as delivered' },
         fail: { vi: 'Chưa ghi nhận được giao thất bại', en: 'Could not record the failure' },
@@ -962,9 +953,7 @@ export function ShippingPage() {
           ? 'Không qua hãng API — không có chữ ký tài xế'
           : 'Not booked through a carrier API — no driver signature'
 
-  const chosenCarrier = marketplacePickup
-    ? null
-    : (carriers.find((carrier) => carrier.code === carrierChoice) ?? null)
+  const chosenCarrier = carriers.find((carrier) => carrier.code === carrierChoice) ?? null
   const chosenQuote = quotes.find((row) => row.serviceCode === serviceCode) ?? null
   // Mô phỏng: không có lựa chọn trùng trạng thái hãng hiện tại (BE từ chối → 409); mặc định chọn bước kế tiếp.
   const simulateShipmentId = selected?.kind === 'shipment' ? selected.shipment.id : ''
@@ -981,9 +970,9 @@ export function ShippingPage() {
     simulateOptions.some((row) => row.status === simulatePick.status)
       ? simulatePick.status
       : (nextSimulateStatus?.status ?? '')
-  // Hỏa tốc (Ahamove) và Tiki không chọn hãng; còn lại bắt buộc có hãng + dịch vụ còn bán được.
+  // Hỏa tốc (Ahamove) không chọn hãng; còn lại (cả Tiki) bắt buộc có hãng + dịch vụ còn bán được.
   const startBlocked =
-    expressCarrier || marketplacePickup
+    expressCarrier
       ? false
       : chosenCarrier === null || !chosenQuote || Boolean(chosenQuote.unavailableReason)
   // Chỉ nhóm có người nhận trùng / liên kết tay mới gộp chuyến được; có ít nhất 2 nhóm như vậy thì mới có chế độ chọn.
@@ -1107,11 +1096,7 @@ export function ShippingPage() {
       )
     } catch (err: unknown) {
       showToast(
-        getApiErrorCode(err) === 'SHP_MARKETPLACE_PICKUP'
-          ? vi
-            ? 'Đơn Tiki do shipper Tiki tự tới lấy — không chọn hãng hay hẹn lấy hàng.'
-            : 'Tiki orders are picked up by Tiki — no carrier or pickup scheduling.'
-          : formatApiError(err),
+        formatApiError(err),
       )
     } finally {
       setActionBusy(false)
@@ -1132,11 +1117,7 @@ export function ShippingPage() {
       showToast(vi ? 'Kho đã nhận hàng hoàn.' : 'Warehouse received the return.')
     } catch (err: unknown) {
       showToast(
-        getApiErrorCode(err) === 'SHP_MARKETPLACE_PICKUP'
-          ? vi
-            ? 'Đơn Tiki do shipper Tiki tự tới lấy — không chọn hãng hay hẹn lấy hàng.'
-            : 'Tiki orders are picked up by Tiki — no carrier or pickup scheduling.'
-          : formatApiError(err),
+        formatApiError(err),
       )
     } finally {
       setActionBusy(false)
@@ -1176,11 +1157,7 @@ export function ShippingPage() {
       await reload()
     } catch (err: unknown) {
       showToast(
-        getApiErrorCode(err) === 'SHP_MARKETPLACE_PICKUP'
-          ? vi
-            ? 'Đơn Tiki do shipper Tiki tự tới lấy — không chọn hãng hay hẹn lấy hàng.'
-            : 'Tiki orders are picked up by Tiki — no carrier or pickup scheduling.'
-          : formatApiError(err),
+        formatApiError(err),
       )
     } finally {
       setActionBusy(false)
@@ -1303,27 +1280,10 @@ export function ShippingPage() {
 
           <div className="ship-bench grid grid-cols-1 gap-6 lg:grid-cols-12">
             <div className="ship-bench-main space-y-3 lg:col-span-8">
-                {/* Chọn hãng / cài đặt chỉ cần khi TẠO vận đơn mới (tab Chờ tạo vận đơn); vận đơn đã tạo có hãng cố định, thông tin ở cột phải. Riêng khung Tiki còn nút in nhãn Tiki nên hiện ở mọi tab. */}
-                {tab === 'packed' || marketplacePickup ? (
+                {/* Chọn hãng / cài đặt chỉ cần khi TẠO vận đơn mới (tab Chờ tạo vận đơn); vận đơn đã tạo có hãng cố định, thông tin ở cột phải. 19/12/2026: bỏ khung Tiki tới lấy + nút in nhãn Tiki. */}
+                {tab === 'packed' ? (
                 <>
-                {marketplacePickup ? (
-                  <div className="max-w-md space-y-2 rounded-lg border border-primary/40 bg-primary-soft p-3 text-xs text-primary">
-                    <p className="font-semibold">
-                      {vi ? 'Đơn Tiki dropship — shipper Tiki tự tới lấy hàng' : 'Tiki dropship — a Tiki courier picks up'}
-                    </p>
-                    <p>
-                      {vi
-                        ? 'Không chọn hãng, không báo giá, không hẹn lấy hàng. Bấm tạo vận đơn để ghi nhận, rồi in nhãn Tiki dán ngoài kiện.'
-                        : 'No carrier choice, quote or pickup scheduling. Create the shipment to record it, then print the Tiki label.'}
-                    </p>
-                    {selectedGroup?.orders.map((order) => (
-                      <div key={order.id} className="space-y-1">
-                        <p className="text-xs">{order.recipientName || '—'}</p>
-                        <MarketplaceLabelButtons orderId={order.id} vi={vi} compact />
-                      </div>
-                    ))}
-                  </div>
-                ) : expressCarrier ? (
+                {expressCarrier ? (
                   <section className="space-y-2 rounded-lg border border-line bg-surface p-4">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="inline-flex items-center gap-1 rounded-full border border-warning/40 bg-warning-soft px-2 py-0.5 text-xs font-semibold text-warning">
@@ -2393,11 +2353,7 @@ export function ShippingPage() {
         <div className="space-y-3 text-sm text-ink-muted">
           <p>
             {modalMode === 'start'
-              ? marketplacePickup
-                ? vi
-                  ? 'Đơn Tiki dropship: shipper Tiki tự tới lấy, không chọn hãng.'
-                  : 'Tiki dropship: a Tiki courier picks up, no carrier choice.'
-              : expressCarrier
+              ? expressCarrier
                 ? vi
                   ? 'Đơn hỏa tốc: giao qua Ahamove, hệ thống tự gọi hãng. Không chọn hãng.'
                   : 'Express order: delivered via Ahamove, booked automatically. No carrier choice.'
@@ -2425,7 +2381,7 @@ export function ShippingPage() {
             <div className="flex justify-between">
               <span className="text-ink-subtle">{vi ? 'Hãng:' : 'Carrier:'}</span>
               <span className="font-bold text-ink">
-                {expressCarrier ? 'Ahamove' : (chosenCarrier?.name ?? selectedCarrierName ?? (marketplacePickup ? 'Tiki' : '—'))}
+                {expressCarrier ? 'Ahamove' : (chosenCarrier?.name ?? selectedCarrierName ?? '—')}
               </span>
             </div>
           </div>

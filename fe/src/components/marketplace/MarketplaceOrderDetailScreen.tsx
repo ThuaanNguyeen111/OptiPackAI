@@ -4,7 +4,6 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { AlertTriangle, ArrowLeft, Layers } from 'lucide-react'
 import { MarketplaceConsolidationBadge } from './MarketplaceConsolidationBadge'
-import { MarketplaceFulfillmentBlock } from './MarketplaceFulfillmentBlock'
 import { MarketplaceOrderStatusBadge } from './MarketplaceOrderStatusBadge'
 import { OrderProgressStatusBadge } from '../orders/OrderProgressStatusBadge'
 import { PortalTopBar } from '../portal/PortalTopBar'
@@ -396,13 +395,7 @@ export function MarketplaceOrderDetailScreen({
                     </div>
                   ) : null}
 
-                  {order.marketplace && order.marketplace.confirmationStatus !== 'not_required' ? (
-                    <MarketplaceFulfillmentBlock
-                      orderId={order.id}
-                      info={order.marketplace}
-                      vi={vi}
-                    />
-                  ) : null}
+                  {/* 19/12/2026 — bỏ khối «Giao qua sàn (dropship)» (trạng thái xác nhận Tiki + nút in nhãn Tiki): Tiki giao như mọi đơn qua hãng. */}
 
                   {order.needCancelConfirm ||
                   order.isCancelPending ||
