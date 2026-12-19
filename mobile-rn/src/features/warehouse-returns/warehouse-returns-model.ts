@@ -1,4 +1,6 @@
 import { ApiError } from '@/lib/api/api-error';
+import type { StockOverview } from '@/features/stock/stock-model';
+import { preferredBinIdForSku } from '@optipack/ops-core/return-inspect-defaults';
 import type { InspectReturnLineInput, ReturnRequest } from '@optipack/ops-core/returns';
 
 /**
@@ -13,8 +15,32 @@ export type InspectResult = InspectReturnLineInput['result'];
 export type BinPick = { warehouseId: string; id: string; code: string };
 export type InspectDraft = { sellerSku: string; quantity: number; result: InspectResult; bin: BinPick | null };
 
+export type PackagingDraft = { code: string; quantity: string; usable: boolean; labelRemoved: boolean };
+export type PackagingInput = { material_code: string; quantity: number; grade: 'A' | 'C'; old_label_removed?: boolean; warehouse_id: string };
+
+export function preferredReturnBin(sku: string, stock: StockOverview | null): BinPick | null {
+  if (!stock) return null;
+  const active = new Set(stock.bins.filter((bin) => bin.active).map((bin) => bin.id));
+  const binId = preferredBinIdForSku(sku, stock.items.filter((item) => active.has(item.binId)).map((item) => ({ sellerSku: item.sku, binLocationId: item.binId, quantityOnHand: item.quantity })));
+  const bin = stock.bins.find((item) => item.id === binId && item.active);
+  return bin ? { warehouseId: stock.warehouse.id, id: bin.id, code: bin.code } : null;
+}
+
+/** Thùng hoàn như web: dùng lại được (A) bắt buộc gỡ nhãn cũ, không dùng được (C) thì bỏ. */
+export function packagingInput(draft: PackagingDraft, warehouseId: string | undefined): PackagingInput[] {
+  const code = draft.code.trim().toUpperCase();
+  if (!code) return [];
+  const quantity = Number(draft.quantity.trim());
+  if (!warehouseId) throw new Error('Chọn kho nhận thùng hoặc vật tư hoàn.');
+  if (code.length > 20 || !Number.isInteger(quantity) || quantity < 1 || quantity > 1000) {
+    throw new Error('Mã vật tư tối đa 20 ký tự, số lượng từ 1 đến 1000.');
+  }
+  if (draft.usable && !draft.labelRemoved) throw new Error('Thùng dùng lại được phải xác nhận đã gỡ nhãn cũ.');
+  return [{ material_code: code, quantity, grade: draft.usable ? 'A' : 'C', warehouse_id: warehouseId, ...(draft.usable ? { old_label_removed: true } : {}) }];
+}
+
 export const INSPECT_OPTIONS: { value: InspectResult; label: string }[] = [
-  { value: 'restock', label: 'Nhập lại ô' },
+  { value: 'restock', label: 'Nhập lại ô bán' },
   { value: 'quarantine', label: 'Cách ly' },
   { value: 'discard', label: 'Loại bỏ' },
 ];
