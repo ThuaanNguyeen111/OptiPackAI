@@ -13,6 +13,7 @@ import type { ReceiptActions, StockReceiptRecord } from '../../types/warehouse-a
 import { Alert } from '../ui/Alert'
 import { Button } from '../ui/Button'
 import { Textarea } from '../ui/Input'
+import { useConfirm } from '../ui/use-confirm'
 import { ProofPhotoPicker } from '../proof/ProofPhotoPicker'
 
 const MIN_CANCEL_REASON = 5
@@ -48,6 +49,7 @@ export function ReceiptActionsPanel({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const current = actions?.id === receipt.id ? actions.value : null
+  const { confirm, confirmDialog } = useConfirm()
 
   useEffect(() => {
     if (!canDecide || cancelled) return
@@ -80,6 +82,36 @@ export function ReceiptActionsPanel({
     }
   }
 
+  const code = receipt.receiptCode
+
+  async function confirmApprove() {
+    const ok = await confirm({
+      title: t(`Duyệt phiếu ${code}?`, `Approve ${code}?`),
+      message: t(
+        'Phiếu được đánh dấu đã kiểm. Tồn kho không thay đổi.',
+        'The receipt is marked as reviewed. Stock does not change.',
+      ),
+      confirmLabel: t('Duyệt phiếu', 'Approve'),
+      cancelLabel: t('Xem lại', 'Review again'),
+    })
+    if (ok) await run(() => approveReceipt(warehouseId, receipt.id), t(`Đã duyệt phiếu ${code}.`, `Approved ${code}.`))
+  }
+
+  async function confirmCancel() {
+    const reason = text.trim()
+    const ok = await confirm({
+      title: t(`Huỷ phiếu ${code}?`, `Cancel ${code}?`),
+      message: t(
+        `Tồn kho của phiếu sẽ bị trừ lại và nhân viên được báo lập lại phiếu. Không hoàn tác được. Lý do: ${reason}`,
+        `The stock of this receipt will be removed and staff asked to redo it. This cannot be undone. Reason: ${reason}`,
+      ),
+      confirmLabel: t('Huỷ phiếu', 'Cancel receipt'),
+      cancelLabel: t('Giữ phiếu', 'Keep receipt'),
+      danger: true,
+    })
+    if (ok) await run(() => cancelReceipt(warehouseId, receipt.id, reason), t(`Đã huỷ phiếu ${code}.`, `Cancelled ${code}.`))
+  }
+
   if (cancelled) {
     return (
       <Alert tone="danger">
@@ -90,9 +122,9 @@ export function ReceiptActionsPanel({
     )
   }
 
-  const code = receipt.receiptCode
   return (
     <div className="space-y-2">
+      {confirmDialog}
       {awaitingRetake ? (
         <Alert tone="warning">
           {t('Đang chờ ảnh phiếu chụp lại', 'Waiting for a retaken slip photo')}
@@ -147,7 +179,7 @@ export function ReceiptActionsPanel({
                 size="sm"
                 loading={busy}
                 disabled={busy}
-                onClick={() => void run(() => approveReceipt(warehouseId, receipt.id), t(`Đã duyệt phiếu ${code}.`, `Approved ${code}.`))}
+                onClick={() => void confirmApprove()}
               >
                 {t('Duyệt', 'Approve')}
               </Button>
@@ -193,7 +225,7 @@ export function ReceiptActionsPanel({
                 disabled={busy || (mode === 'cancel' && text.trim().length < MIN_CANCEL_REASON)}
                 onClick={() =>
                   void (mode === 'cancel'
-                    ? run(() => cancelReceipt(warehouseId, receipt.id, text.trim()), t(`Đã huỷ phiếu ${code}.`, `Cancelled ${code}.`))
+                    ? confirmCancel()
                     : run(
                         () => requestReceiptRetake(warehouseId, receipt.id, text.trim() || undefined),
                         t(`Đã yêu cầu chụp lại ảnh phiếu ${code}.`, `Requested a retake for ${code}.`),
