@@ -160,6 +160,52 @@ function CancelBadges({ group, vi }: { group: OrderGroup; vi: boolean }) {
   )
 }
 
+/**
+ * Cột "Số đơn" của bảng. Không có đơn hủy: chỉ hiện tổng số đơn.
+ * Có đơn hủy: "còn xử lý / tổng" kèm dòng nhỏ "n hủy" (hủy hết thì ghi "hủy hết"),
+ * thay cho cách cũ "0/1 (−1)" khó đọc.
+ */
+function OrderCountCell({ group, vi }: { group: OrderGroup; vi: boolean }) {
+  const { activeOrderCount: active, orderCount: total, canceledOrderCount: canceled } = group
+  if (canceled <= 0) return <span className="tabular-nums">{total}</span>
+  const label = vi
+    ? `Còn xử lý ${String(active)} trên ${String(total)} đơn, ${String(canceled)} đơn đã hủy`
+    : `${String(active)} of ${String(total)} orders active, ${String(canceled)} canceled`
+  return (
+    <span className="inline-flex flex-col items-end leading-tight" aria-label={label} title={label}>
+      <span className="tabular-nums">
+        {active}/{total}
+      </span>
+      <span className="text-danger">
+        {active === 0 ? (vi ? 'hủy hết' : 'all canceled') : vi ? `${String(canceled)} hủy` : `${String(canceled)} canceled`}
+      </span>
+    </span>
+  )
+}
+
+/** Dòng "Số đơn" trong khung chi tiết, viết thành câu thay vì "0/1 (hủy 1)". */
+function OrderCountSummary({ group, vi }: { group: OrderGroup; vi: boolean }) {
+  const { activeOrderCount: active, orderCount: total, canceledOrderCount: canceled } = group
+  if (canceled <= 0) {
+    return <span className="text-sm font-medium tabular-nums text-ink">{vi ? `${String(total)} đơn` : `${String(total)} orders`}</span>
+  }
+  if (active === 0) {
+    return (
+      <span className="text-sm font-medium text-danger">
+        {vi ? `Đã hủy cả ${String(total)} đơn` : `All ${String(total)} orders canceled`}
+      </span>
+    )
+  }
+  return (
+    <span className="flex flex-col items-end leading-snug">
+      <span className="text-sm font-medium tabular-nums text-ink">
+        {vi ? `${String(active)}/${String(total)} đơn còn xử lý` : `${String(active)}/${String(total)} orders active`}
+      </span>
+      <span className="text-xs text-danger">{vi ? `${String(canceled)} đơn đã hủy` : `${String(canceled)} canceled`}</span>
+    </span>
+  )
+}
+
 /** Nhóm còn ở bước lấy hàng thì mới giao / đổi được người lấy. */
 const PICKER_REASSIGNABLE = ['awaiting_packaging', 'picking', 'partial_needs_review']
 
@@ -735,10 +781,7 @@ export function OrderGroupsPage() {
                               )}
                             </TableCell>
                             <TableCell numeric className="whitespace-nowrap text-xs">
-                              <span aria-label={vi ? 'Còn xử lý / Tổng / Đã hủy' : 'Active / Total / Canceled'}>
-                                {g.activeOrderCount}/{g.orderCount}
-                                {g.canceledOrderCount > 0 ? ` (−${g.canceledOrderCount})` : ''}
-                              </span>
+                              <OrderCountCell group={g} vi={vi} />
                             </TableCell>
                             <TableCell
                               numeric
@@ -936,14 +979,14 @@ export function OrderGroupsPage() {
                       </Alert>
                     ) : null}
 
-                    <dl className="grid gap-2.5 rounded-lg border border-line p-3 text-sm">
+                    <dl className="grid gap-3 rounded-lg border border-line bg-surface-1 p-3.5 text-sm">
                       <div className="flex items-start justify-between gap-2">
-                        <dt className="text-ink-subtle">{vi ? 'Kênh' : 'Channel'}</dt>
-                        <dd className="font-medium text-ink">{platformName(detail.platform)}</dd>
+                        <dt className="shrink-0 whitespace-nowrap text-ink-subtle">{vi ? 'Kênh' : 'Channel'}</dt>
+                        <dd className="min-w-0 text-right font-medium text-ink">{platformName(detail.platform)}</dd>
                       </div>
                       <div className="flex items-start justify-between gap-2">
-                        <dt className="text-ink-subtle">{vi ? 'Người lấy hàng' : 'Picker'}</dt>
-                        <dd className="flex flex-wrap items-center justify-end gap-2 text-right">
+                        <dt className="shrink-0 whitespace-nowrap text-ink-subtle">{vi ? 'Người lấy hàng' : 'Picker'}</dt>
+                        <dd className="flex min-w-0 flex-wrap items-center justify-end gap-2 text-right">
                           <span className={detail.assignedStaffName ? 'font-medium text-ink' : 'text-ink-subtle italic'}>
                             {detail.assignedStaffName ?? (vi ? 'Chưa giao' : 'Unassigned')}
                           </span>
@@ -957,13 +1000,13 @@ export function OrderGroupsPage() {
                         </dd>
                       </div>
                       <div className="flex items-start justify-between gap-2">
-                        <dt className="text-ink-subtle">{vi ? 'Người đóng gói' : 'Packer'}</dt>
-                        <dd className={detail.assignedPackerName ? 'font-medium text-ink' : 'text-ink-subtle italic'}>
+                        <dt className="shrink-0 whitespace-nowrap text-ink-subtle">{vi ? 'Người đóng gói' : 'Packer'}</dt>
+                        <dd className={cn('min-w-0 text-right', detail.assignedPackerName ? 'font-medium text-ink' : 'text-ink-subtle italic')}>
                           {detail.assignedPackerName ?? (vi ? 'Chưa giao' : 'Unassigned')}
                         </dd>
                       </div>
                       <div className="flex items-start justify-between gap-2">
-                        <dt className="text-ink-subtle">{vi ? 'Ưu tiên' : 'Priority'}</dt>
+                        <dt className="shrink-0 whitespace-nowrap text-ink-subtle">{vi ? 'Ưu tiên' : 'Priority'}</dt>
                         <dd>
                           {detail.orderPriority === 'express' ? (
                             <span className="inline-flex items-center gap-1 font-medium text-warning">
@@ -976,7 +1019,7 @@ export function OrderGroupsPage() {
                         </dd>
                       </div>
                       <div className="flex items-start justify-between gap-2">
-                        <dt className="inline-flex items-center gap-1 text-ink-subtle">
+                        <dt className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-ink-subtle">
                           <Clock3 aria-hidden className="size-3.5" />
                           {vi ? 'Hạn đóng gói' : 'Deadline'}
                         </dt>
@@ -985,21 +1028,14 @@ export function OrderGroupsPage() {
                         </dd>
                       </div>
                       <div className="flex items-start justify-between gap-2">
-                        <dt className="text-ink-subtle">{vi ? 'Số đơn' : 'Orders'}</dt>
-                        <dd className="text-right text-xs tabular-nums text-ink">
-                          <span>
-                            {vi ? 'Còn xử lý' : 'Active'} <strong>{detail.activeOrderCount}</strong>/{detail.orderCount}
-                          </span>
-                          {detail.canceledOrderCount > 0 ? (
-                            <span className="ml-1.5 text-danger">
-                              ({vi ? 'hủy' : 'canceled'} {detail.canceledOrderCount})
-                            </span>
-                          ) : null}
+                        <dt className="shrink-0 whitespace-nowrap text-ink-subtle">{vi ? 'Số đơn' : 'Orders'}</dt>
+                        <dd className="min-w-0 text-right">
+                          <OrderCountSummary group={detail} vi={vi} />
                         </dd>
                       </div>
                       {detail.recipientNames.length > 0 ? (
                         <div className="flex items-start justify-between gap-2">
-                          <dt className="text-ink-subtle">{vi ? 'Người nhận' : 'Recipients'}</dt>
+                          <dt className="shrink-0 whitespace-nowrap text-ink-subtle">{vi ? 'Người nhận' : 'Recipients'}</dt>
                           <dd className="text-right text-xs text-ink">
                             {detail.recipientNames.join(' · ')}
                             {detail.recipientNamesDiffer ? (

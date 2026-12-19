@@ -95,23 +95,30 @@ export function GroupOpsPanel({
             const path = orderPath(order.id)
             return (
               <li key={order.id} className={cn('text-xs', canceled && 'opacity-60')}>
-                <p className="flex flex-wrap items-center gap-1.5 font-medium">
-                  <span className="font-mono">{order.platformOrderId || `${vi ? 'Đơn' : 'Order'} ${String(index + 1)}`}</span>
-                  <span className="font-normal text-ink-muted">· {platformName(order.platform)}</span>
-                  <StatusBadge domain="order" status={order.status} locale={locale} />
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="flex flex-wrap items-center gap-1.5 font-medium">
+                      <span className="font-mono text-ink">
+                        {order.platformOrderId || `${vi ? 'Đơn' : 'Order'} ${String(index + 1)}`}
+                      </span>
+                      <StatusBadge domain="order" status={order.status} locale={locale} />
+                    </p>
+                    <p className="mt-0.5 text-ink-muted">
+                      {[platformName(order.platform), order.recipientName, order.recipientPhone, order.recipientCity]
+                        .filter((part) => part && part !== 'N/A')
+                        .join(' · ')}
+                    </p>
+                  </div>
                   {path ? (
                     <Link
                       to={path}
-                      className="ml-auto inline-flex items-center gap-1 font-medium text-primary underline-offset-4 hover:underline"
+                      className="inline-flex shrink-0 items-center gap-1 font-medium text-primary underline-offset-4 hover:underline"
                     >
                       {vi ? 'Mở đơn' : 'Open order'}
                       <ExternalLink aria-hidden className="size-3" />
                     </Link>
                   ) : null}
-                </p>
-                <p className="text-ink-muted">
-                  {order.recipientName || '—'} · {order.recipientPhone || '—'} · {order.recipientCity || '—'}
-                </p>
+                </div>
                 {order.items.length > 0 ? (
                   <ul className="mt-1.5 space-y-1 rounded-md bg-surface-alt px-2 py-1.5">
                     {order.items.map((line, lineIndex) => (
