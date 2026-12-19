@@ -17,7 +17,7 @@ import { RETURN_TYPE_LABELS, type ReturnRequest } from '@optipack/ops-core/retur
 import { INSPECT_OPTIONS, draftFor, missingBins, otherBinMessage, type InspectDraft } from './warehouse-returns-model';
 import { warehouseReturns } from './warehouse-returns-repository';
 
-/** Kiểm hàng hoàn: mỗi dòng chọn Nhập lại ô (quét mã ô) / Cách ly / Loại bỏ, kèm ảnh tình trạng. */
+/** Kiểm hàng hoàn: mỗi dòng chọn Nhập lại ô (quét mã ô) / Loại bỏ, kèm ảnh tình trạng. */
 export function InspectReturnScreen({ id }: { id: string }): React.JSX.Element {
   const [slip, setSlip] = useState<ReturnRequest | null>(null);
   const [lines, setLines] = useState<InspectDraft[]>([]);

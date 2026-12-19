@@ -18,29 +18,26 @@ import { openWeb } from '@/features/web/web-store';
 import { ApiError } from '@/lib/api/api-error';
 import { errorMessage } from '@/lib/errors';
 import { useTheme } from '@/theme/theme';
-import { RETURN_TYPE_LABELS, type QuarantineLine, type ReturnRequest } from '@optipack/ops-core/returns';
+import { RETURN_TYPE_LABELS, type ReturnRequest } from '@optipack/ops-core/returns';
 import type { Shipment } from '@optipack/ops-core/shipments';
 import { otherBinMessage, type BinPick, type ReceiveWrite } from './warehouse-returns-model';
 import { warehouseReturns, warehouseReturnsOwner } from './warehouse-returns-repository';
 
-type Mode = 'returning' | 'awaiting' | 'received' | 'quarantine';
+type Mode = 'returning' | 'awaiting' | 'received';
 const MODES: { value: Mode; label: string }[] = [
   { value: 'returning', label: 'Đang về' },
   { value: 'awaiting', label: 'Chờ nhận' },
   { value: 'received', label: 'Chờ kiểm' },
-  { value: 'quarantine', label: 'Cách ly' },
 ];
 const EMPTY: Record<Mode, string> = {
   returning: 'Không có kiện nào đang hoàn về kho.',
   awaiting: 'Không có phiếu trả nào chờ nhận hàng.',
   received: 'Không có phiếu nào chờ kiểm.',
-  quarantine: 'Không có hàng nào đang cách ly.',
 };
 
 type Data =
   | { mode: 'returning'; rows: Shipment[] }
-  | { mode: 'awaiting' | 'received'; rows: ReturnRequest[] }
-  | { mode: 'quarantine'; rows: QuarantineLine[] };
+  | { mode: 'awaiting' | 'received'; rows: ReturnRequest[] };
 
 export function WarehouseReturnsScreen(): React.JSX.Element {
   const owner = useAuth(warehouseReturnsOwner);
@@ -58,7 +55,6 @@ function WarehouseReturns({ owner }: { owner: string }): React.JSX.Element {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [scanning, setScanning] = useState(false);
-  const [resolving, setResolving] = useState<QuarantineLine | null>(null);
   const loadId = useRef(0);
 
   const load = useCallback(async () => {
@@ -71,8 +67,7 @@ function WarehouseReturns({ owner }: { owner: string }): React.JSX.Element {
       const [saved, next] = await Promise.all([
         warehouseReturns.entries(owner),
         mode === 'returning' ? warehouseReturns.returning().then((rows): Data => ({ mode, rows }))
-          : mode === 'quarantine' ? warehouseReturns.quarantine().then((rows): Data => ({ mode, rows }))
-            : warehouseReturns.slips(mode === 'awaiting' ? 'awaiting_receipt' : 'received').then((rows): Data => ({ mode, rows })),
+          : warehouseReturns.slips(mode === 'awaiting' ? 'awaiting_receipt' : 'received').then((rows): Data => ({ mode, rows })),
       ]);
       if (request !== loadId.current) return;
       setEntries(saved);
@@ -171,10 +166,10 @@ function WarehouseReturns({ owner }: { owner: string }): React.JSX.Element {
           onScan={(code) => { setScanning(false); void lookUp(code); }}
         />
       ) : null}
-      <FlatList<Shipment | ReturnRequest | QuarantineLine>
+      <FlatList<Shipment | ReturnRequest>
         contentContainerClassName="gap-3 px-4 pb-6 pt-3"
         data={data?.rows ?? []}
-        keyExtractor={(item) => ('lineIndex' in item ? `${item.returnId}:${String(item.lineIndex)}` : item.id)}
+        keyExtractor={(item) => item.id}
         refreshing={loading && data !== null}
         onRefresh={() => void load()}
         ListHeaderComponent={header}
@@ -190,7 +185,6 @@ function WarehouseReturns({ owner }: { owner: string }): React.JSX.Element {
           </Button>
         )}
         renderItem={({ item }) => {
-          if ('lineIndex' in item) return <QuarantineRow line={item} onResolve={() => setResolving(item)} />;
           if ('shipmentCode' in item) {
             return (
               <ShipmentRow
@@ -211,13 +205,6 @@ function WarehouseReturns({ owner }: { owner: string }): React.JSX.Element {
           );
         }}
       />
-      {resolving ? (
-        <ResolveSheet
-          line={resolving}
-          onClose={() => setResolving(null)}
-          onDone={(text) => { setResolving(null); setNotice(text); void load(); }}
-        />
-      ) : null}
     </View>
   );
 }
@@ -259,78 +246,5 @@ function SlipRow({ slip, queued, onReceive }: { slip: ReturnRequest; queued: boo
       {body}
       {queued ? <Badge tone="warning">Chờ gửi</Badge> : <Button size="md" onPress={onReceive}>Đã nhận hàng về kho</Button>}
     </Card>
-  );
-}
-
-function QuarantineRow({ line, onResolve }: { line: QuarantineLine; onResolve: () => void }): React.JSX.Element {
-  return (
-    <Card className="gap-3 p-4">
-      <View className="gap-1">
-        <View className="flex-row justify-between gap-3">
-          <Text className="min-w-0 flex-1 font-mono text-base">{line.sellerSku}</Text>
-          <Text className="font-medium tabular-nums">×{line.quantity}</Text>
-        </View>
-        <Text className="text-ink-muted">{[line.rmaCode, line.note].filter(Boolean).join(' · ')}</Text>
-      </View>
-      <Button size="md" variant="secondary" onPress={onResolve}>Xử lý</Button>
-    </Card>
-  );
-}
-
-/** Cách ly → nhập lại ô (quét mã ô) hoặc loại bỏ. SKU đã ở ô khác thì hỏi lại trước khi gửi xác nhận. */
-function ResolveSheet({ line, onClose, onDone }: { line: QuarantineLine; onClose: () => void; onDone: (text: string) => void }) {
-  const [bin, setBin] = useState<BinPick | null>(null);
-  const [scanning, setScanning] = useState(false);
-  const [busy, setBusy] = useState<'restock' | 'discard' | null>(null);
-  const [error, setError] = useState('');
-  const [confirm, setConfirm] = useState<string | null>(null);
-
-  async function submit(action: 'restock' | 'discard', confirmOtherBin: boolean) {
-    setBusy(action);
-    setError('');
-    try {
-      await warehouseReturns.resolveQuarantine(line, action, bin, confirmOtherBin);
-      onDone(action === 'restock' ? `Đã nhập ${line.sellerSku} vào ô ${bin?.code ?? ''}.` : `Đã loại bỏ ${line.sellerSku}.`);
-    } catch (err) {
-      const ask = otherBinMessage(err);
-      if (ask) setConfirm(ask);
-      else setError(errorMessage(err));
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  async function pickBin(code: string) {
-    setError('');
-    try {
-      setBin(await warehouseReturns.binByCode(code));
-    } catch (err) {
-      setError(err instanceof ApiError && err.status === 404 ? `Không thấy ô ${code} trong kho.` : errorMessage(err));
-    }
-  }
-
-  return (
-    <Sheet title={`Xử lý ${line.sellerSku} ×${String(line.quantity)}`} onClose={onClose}>
-      {error ? <Alert tone="danger">{error}</Alert> : null}
-      {confirm ? (
-        <>
-          <Alert tone="warning">{confirm}</Alert>
-          <Button loading={busy === 'restock'} onPress={() => void submit('restock', true)}>Vẫn nhập vào ô {bin?.code}</Button>
-          <Button variant="secondary" onPress={() => { setConfirm(null); setBin(null); }}>Chọn ô khác</Button>
-        </>
-      ) : (
-        <>
-          <View className="flex-row items-center gap-3">
-            {bin ? <LocationBadge bin={bin.code} large /> : <Text className="min-w-0 flex-1 text-ink-muted">Chưa chọn ô nhập lại.</Text>}
-            <Button size="md" variant="secondary" onPress={() => setScanning(true)}>{bin ? 'Quét ô khác' : 'Quét mã ô'}</Button>
-          </View>
-          <Button loading={busy === 'restock'} disabled={!bin || busy !== null} onPress={() => void submit('restock', false)}>Nhập lại ô</Button>
-          <Button variant="danger" loading={busy === 'discard'} disabled={busy !== null} onPress={() => void submit('discard', false)}>Loại bỏ</Button>
-        </>
-      )}
-      {scanning ? (
-        <ScanCamera title="Quét mã ô" hint="Đưa mã trên nhãn ô kệ vào khung." onClose={() => setScanning(false)} onScan={(code) => { setScanning(false); void pickBin(code); }} />
-      ) : null}
-    </Sheet>
   );
 }

@@ -17,7 +17,7 @@ Tài liệu mô tả 6 tiện ích bổ sung cho các luồng đã có:
 | 1 | Khoảng cách tối thiểu giữa 2 lần giao, giờ hẹn giao lại | Giao hàng |
 | 2 | Cảnh báo vận đơn quá hạn giao | Giao hàng |
 | 3 | Thông báo cho Store Owner | Giao hàng, Trả hàng, Tồn kho |
-| 4 | Xử lý hàng cách ly | Trả hàng |
+| 4 | ~~Xử lý hàng cách ly~~ (đã bỏ 19/12/2026) | Trả hàng |
 | 5 | Đổi hàng | Trả hàng → Lấy hàng → Đóng gói → Giao hàng |
 | 6 | Đóng gói: trừ vật liệu trong cùng giao dịch, khai vật liệu thực tế, kho vật liệu nội bộ | Đóng gói, Trả hàng |
 
@@ -113,40 +113,9 @@ Việc gửi thông báo không ảnh hưởng thao tác chính: nếu gửi l�
 
 ---
 
-## 4. Xử lý hàng cách ly
+## 4. Xử lý hàng cách ly — ĐÃ BỎ (19/12/2026)
 
-### 4.1. Bối cảnh
-
-Khi kiểm hàng hoàn, dòng hàng nghi lỗi được xếp `quarantine`: không cộng vào tồn bán, nằm chờ kiểm lại. Tiện ích này bổ sung danh sách tập trung và thao tác xử lý.
-
-### 4.2. API
-
-**Danh sách** — `GET /returns/quarantine` (Admin, Store Owner, Warehouse Staff). 🔄 (09/10/2026) Đọc tối đa **200 phiếu cũ nhất** mỗi lần (trước đây không giới hạn); cũ nhất trước.
-```json
-[
-  { "returnId": "66f7...", "rmaCode": "RMA-260927-4B1D22", "lineIndex": 1,
-    "sellerSku": "ATD-M-01", "quantity": 1, "note": "Nghi lỗi chỉ may", "since": "2026-09-27T09:12:00Z" }
-]
-```
-
-**Xử lý** — `POST /returns/:id/quarantine/:lineIndex/resolve`
-```json
-{ "action": "restock", "warehouse_id": "66e1...", "bin_location_id": "66e9...", "note": "Kiểm lại, hàng đạt" }
-{ "action": "discard", "note": "Lỗi đường may, không bán được" }
-```
-
-| `action` | Kết quả |
-|---|---|
-| `restock` | Cộng vào ô đã chọn, ghi sổ cái `return_restock` (K3); tuân theo SKU nội bộ nếu đã nối (K4b). Ô chưa có dòng tồn của SKU → tạo dòng mới mang đúng `masterSku` / `sellerSku` (🔄 sửa 07/10/2026) |
-| `discard` | Ghi nhận loại bỏ, không cộng tồn |
-
-| Mã lỗi | HTTP | Nguyên nhân |
-|---|---|---|
-| `RMA_QUARANTINE_LINE_NOT_FOUND` | 404 | Dòng không tồn tại hoặc không phải hàng cách ly |
-| `RMA_QUARANTINE_ALREADY_RESOLVED` | 409 | Dòng đã được xử lý |
-| `RMA_BIN_REQUIRED` | 400 | `restock` thiếu kho hoặc ô |
-
-**Giao diện:** màn hình "Hàng cách ly" gồm bảng danh sách, mỗi dòng có 2 nút *Nhập lại kho* (mở hộp chọn ô) và *Loại bỏ*.
+Kiểm hàng hoàn chỉ còn 2 kết quả: `restock` (nhập lại ô bán) và `discard` (loại bỏ). `result: "quarantine"` bị từ chối (400). Đã gỡ `GET /returns/quarantine`, `POST /returns/:id/quarantine/:lineIndex/resolve` và hai mã lỗi `RMA_QUARANTINE_*`; tab "Cách ly" ở web và app cũng bỏ. Phiếu cũ đã có dòng `quarantine` vẫn đọc được (lịch sử) nhưng không còn chỗ xử lý tiếp.
 
 ---
 

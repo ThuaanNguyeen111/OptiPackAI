@@ -40,7 +40,8 @@ export const RETURN_REASON_LABELS: Record<ReturnReason, string> = {
 /** Kết quả kiểm từng dòng hàng khi về kho. */
 export enum InspectionResult {
   RESTOCK = 'restock', // đạt -> nhập lại ô bán (ghi sổ cái return_restock)
-  QUARANTINE = 'quarantine', // nghi lỗi -> KHÔNG cộng tồn bán, ghi nhận chờ xử lý
+  /** Đã bỏ 19/12/2026: không còn nhận làm kết quả kiểm mới. Giữ giá trị để đọc phiếu cũ (lịch sử). */
+  QUARANTINE = 'quarantine',
   DISCARD = 'discard', // hỏng hẳn -> loại bỏ, không cộng tồn
 }
 

@@ -108,15 +108,15 @@ describe('Trả hàng', () => {
 });
 
 describe('Hàng hoàn về kho', () => {
-  it('nhập lại ô phải có ô; cách ly/loại bỏ không gửi ô', () => {
+  it('nhập lại ô phải có ô; loại bỏ không gửi ô', () => {
     const lines = draftFor(slip({ status: 'received' }));
     expect(missingBins(lines)).toEqual(['AO-1', 'QUAN-1']);
     const bin = { warehouseId: 'w'.repeat(24), id: 'd'.repeat(24), code: 'A-01' };
-    const ready = [{ ...lines[0], bin }, { ...lines[1], result: 'quarantine' as const }];
+    const ready = [{ ...lines[0], bin }, { ...lines[1], result: 'discard' as const }];
     expect(missingBins(ready)).toEqual([]);
     expect(inspectLines(ready, true)).toEqual([
       { seller_sku: 'AO-1', quantity: 2, result: 'restock', warehouse_id: bin.warehouseId, bin_location_id: bin.id, confirm_other_bin: true },
-      { seller_sku: 'QUAN-1', quantity: 1, result: 'quarantine' },
+      { seller_sku: 'QUAN-1', quantity: 1, result: 'discard' },
     ]);
   });
 
