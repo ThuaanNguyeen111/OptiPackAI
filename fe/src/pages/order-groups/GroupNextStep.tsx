@@ -20,15 +20,19 @@ export function GroupNextStep({ status, groupId, vi }: { status: string; groupId
   // Quyền xét trên đường dẫn không kèm query.
   if (!canAccessPath(role, step.path.split('?')[0] ?? step.path, features)) return null
   return (
+    // Khung chi tiết hẹp: nhãn nhỏ "Bước tiếp theo" ở trên, tên bước ở dưới, mũi tên bên phải,
+    // để chữ không bị ép xuống dòng trong nút cao cố định như trước.
     <Button
       variant="primary"
-      size="sm"
-      className="w-full justify-center"
-      icon={<ArrowRight aria-hidden />}
+      size="lg"
+      className="h-auto min-h-12 w-full justify-between gap-3 py-2 text-left whitespace-normal"
       onClick={() => navigate(step.path)}
     >
-      {vi ? 'Bước tiếp theo: ' : 'Next step: '}
-      {step.label[vi ? 0 : 1]}
+      <span className="flex min-w-0 flex-col">
+        <span className="text-xs font-normal opacity-80">{vi ? 'Bước tiếp theo' : 'Next step'}</span>
+        <span className="text-sm font-semibold">{step.label[vi ? 0 : 1]}</span>
+      </span>
+      <ArrowRight aria-hidden />
     </Button>
   )
 }
