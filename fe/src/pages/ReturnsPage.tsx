@@ -760,8 +760,8 @@ export function ReturnsPage({
                       rows={3}
                       placeholder={
                         vi
-                          ? 'Từ chối: bắt buộc ghi lý do'
-                          : 'Reject: reason required'
+                          ? 'Không bắt buộc khi duyệt. Từ chối: phải ghi lý do (tối thiểu 3 ký tự)'
+                          : 'Optional when approving. Reject: a reason is required (at least 3 characters)'
                       }
                       className="w-full"
                     />
