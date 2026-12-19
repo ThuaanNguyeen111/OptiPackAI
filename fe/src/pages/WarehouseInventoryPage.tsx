@@ -76,6 +76,7 @@ import { ReceiptActionsPanel } from '../components/warehouse/ReceiptActionsPanel
 import { useAuth } from '../context/use-auth'
 import { UserRole } from '../types/auth'
 import { platformName } from '../lib/platforms'
+import { movementLabel } from '../lib/movement-labels'
 import { usePagedTable, type PagedTable } from '../hooks/useLocalQueuePagination'
 
 type LocationFilter = 'all' | BinOccupancy
@@ -98,23 +99,6 @@ type StockRow = SkuBinAssignmentRecord & {
   zoneCode: string
   capacity: number | null
   pickSequence: number | null
-}
-
-const MOVEMENT_LABELS: Record<string, [string, string]> = {
-  assign_initial: ['Gán lần đầu', 'Initial assign'],
-  receive: ['Nhập hàng', 'Receive'],
-  pick: ['Lấy hàng', 'Pick'],
-  adjust: ['Kiểm kê', 'Count'],
-  transfer_out: ['Chuyển đi', 'Moved out'],
-  transfer_in: ['Chuyển đến', 'Moved in'],
-  return_restock: ['Hàng hoàn nhập lại', 'Return restock'],
-  sku_merge: ['Gộp tồn', 'Stock merge'],
-}
-
-function movementLabel(type: string, vi: boolean): string {
-  const label = MOVEMENT_LABELS[type]
-  if (!label) return type
-  return vi ? label[0] : label[1]
 }
 
 type StockView = 'bins' | 'lots' | 'receipts' | 'replenish'

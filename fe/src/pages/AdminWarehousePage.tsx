@@ -92,6 +92,7 @@ import type {
 import { EMPTY_REASON, NO_PHOTO_REASONS, isReasonComplete, reasonNote, type ReasonValue } from '../lib/reason-codes'
 import { ReasonField } from '../components/ui/ReasonField'
 import { platformName } from '../lib/platforms'
+import { movementLabel } from '../lib/movement-labels'
 import {
   allowsOverCapacity,
   parseSizeScale,
@@ -2840,17 +2841,6 @@ function stockActionMeta(vi: boolean): Array<{
   ]
 }
 
-const STOCK_MOVEMENT_LABELS: Record<string, [string, string]> = {
-  assign_initial: ['Gán lần đầu', 'Initial assign'],
-  receive: ['Nhập hàng', 'Receive'],
-  pick: ['Lấy hàng', 'Pick'],
-  adjust: ['Kiểm kê', 'Count'],
-  transfer_out: ['Chuyển đi', 'Moved out'],
-  transfer_in: ['Chuyển đến', 'Moved in'],
-  return_restock: ['Hàng hoàn nhập lại', 'Return restock'],
-  sku_merge: ['Gộp tồn', 'Stock merge'],
-}
-
 function formatMovementTime(iso: string, vi: boolean): string {
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return ''
@@ -2860,12 +2850,6 @@ function formatMovementTime(iso: string, vi: boolean): string {
     hour: '2-digit',
     minute: '2-digit',
   }).format(date)
-}
-
-function stockMovementLabel(type: string, vi: boolean): string {
-  const entry = STOCK_MOVEMENT_LABELS[type]
-  if (!entry) return type
-  return vi ? entry[0] : entry[1]
 }
 
 function BinPick({
@@ -3441,7 +3425,7 @@ function StockTab({
                                   >
                                     <div className="min-w-0">
                                       <span className="font-medium text-ink">
-                                        {stockMovementLabel(move.type, vi)}
+                                        {movementLabel(move.type, vi)}
                                       </span>
                                       {move.refType === 'sku_merge' && move.type !== 'sku_merge'
                                         ? vi
