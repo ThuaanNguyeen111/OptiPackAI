@@ -1,7 +1,7 @@
 import { ApiError } from '@/lib/api/api-error';
 import type { PickWrite } from './picking-model';
 
-export type LocalEntry<W> = W & { createdAt: number; error?: string };
+export type LocalEntry<W> = W & { createdAt: number; error?: string; errorCode?: string | null };
 export type LocalPick = LocalEntry<PickWrite>;
 export type Storage = {
   getAllKeys(): Promise<readonly string[]>;
@@ -74,7 +74,7 @@ export class Outbox<W extends { groupId: string }> {
         if (!(error instanceof ApiError) || error.isRetryable || error.isUnauthorized) {
           return { sentGroups, waiting: true };
         }
-        await this.storage.setItem(key, JSON.stringify({ ...entry, error: error.message }));
+        await this.storage.setItem(key, JSON.stringify({ ...entry, error: error.message, errorCode: error.errorCode }));
         continue;
       }
       await this.storage.removeItem(key);
@@ -88,6 +88,29 @@ export class Outbox<W extends { groupId: string }> {
 export class PickOutbox extends Outbox<PickWrite> {
   constructor(storage: Storage, namespace: string) {
     super(storage, namespace, 'pick', (write) => write.body.client_event_id);
+  }
+}
+
+export function pickRejectionMessage(entry: Pick<LocalPick, 'error' | 'errorCode'>): string {
+  // Lượt quét lưu từ phiên bản cũ chỉ có nội dung lỗi, chưa có mã lỗi.
+  if (entry.errorCode === 'ORD_GROUP_INSUFFICIENT_STOCK' || entry.error?.includes('không đủ tồn kho tại kho')) {
+    return 'Ô đang lấy không đủ hàng. Kiểm tra ô phụ hoặc báo thiếu nếu hết hàng.';
+  }
+  switch (entry.errorCode) {
+    case 'ORD_GROUP_STOCK_RESERVED_BY_OTHER':
+      return 'Một phần hàng đang được giữ cho nhóm đơn khác. Kiểm tra lại số lượng có thể lấy.';
+    case 'ORD_GROUP_PICK_EXCEEDS_ORDERED':
+      return 'Số món lấy vượt số lượng nhóm đơn còn cần.';
+    case 'ORD_GROUP_STATE_CONFLICT':
+      return 'Nhóm đơn vừa được cập nhật. Kiểm tra lại danh sách lấy hàng.';
+    case 'ORD_GROUP_PICK_NOT_ALLOWED':
+      return 'Nhóm đơn hiện không thể tiếp tục lấy hàng.';
+    case 'ORD_GROUP_WRONG_WAREHOUSE':
+      return 'Nhóm đơn đang lấy hàng ở kho khác.';
+    case 'ORD_GROUP_ITEM_NOT_IN_GROUP':
+      return 'Món này không còn thuộc nhóm đơn.';
+    default:
+      return 'Chưa thể xác nhận số món vừa lấy.';
   }
 }
 
