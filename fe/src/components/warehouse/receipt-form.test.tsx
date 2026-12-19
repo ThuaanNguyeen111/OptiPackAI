@@ -6,6 +6,7 @@ import { EMPTY_RECEIPT_EVIDENCE } from './receipt-evidence'
 import {
   autoLinkSlip,
   buildReceiptInput,
+  buildRejectLines,
   displaySku,
   documentNoDiffers,
   extraDocumentCount,
@@ -58,6 +59,16 @@ const scanned = {
   scan: { scanId: 'sc', model: '', supplier: null, documentDate: null, documentNo: 'PX-001', lines: [{ index: 0, text: 'Ao', code: null, quantity: 10, unit: null }] },
 }
 const staff = { isAdmin: false, vi: true }
+
+describe('từ chối lô — dòng bằng chứng', () => {
+  it('chỉ gửi label/quantity/ocr_line_index (BE chặn assignment_id, seller_sku)', () => {
+    const out = buildRejectLines([line({ quantity: 499 }), line({ key: 'b', sellerSku: 'QUAN', slipIndex: null, quantity: 3 }), line({ key: 'c', quantity: 0 })])
+    expect(out).toEqual([
+      { label: 'AO', quantity: 499, ocr_line_index: 0 },
+      { label: 'QUAN', quantity: 3, ocr_line_index: undefined },
+    ])
+  })
+})
 
 describe('phiếu nhập nhiều dòng', () => {
   it('khớp phiếu thì lưu được ngay', () => {

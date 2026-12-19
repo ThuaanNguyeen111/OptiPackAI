@@ -399,7 +399,8 @@ export type RejectStockReceiptInput = ReceiptEvidenceHeader & {
   lot_code?: string
   reason_code: string
   reason_note?: string
-  lines?: { assignment_id?: string; seller_sku?: string; quantity: number }[]
+  /** Bằng chứng số đếm từng dòng — khớp RejectedReceiptLineDto (BE whitelist, gửi field khác sẽ bị 400). */
+  lines?: { label: string; quantity: number; ocr_line_index?: number }[]
   client_event_id?: string
 }
 
