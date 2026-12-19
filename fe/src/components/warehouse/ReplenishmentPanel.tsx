@@ -131,7 +131,7 @@ export function ReplenishmentPanel({
                 <TableHead>{t('Lý do', 'Reason')}</TableHead>
                 <TableHead numeric>{t('Còn / tối thiểu', 'On hand / min')}</TableHead>
                 <TableHead>{t('Lấy từ khu dự trữ', 'From reserve')}</TableHead>
-                <TableHead className="w-32" />
+                <TableHead className="w-40" />
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -182,6 +182,7 @@ export function ReplenishmentPanel({
                       {canMove && !empty ? (
                         <Button
                           size="sm"
+                          className="whitespace-nowrap"
                           icon={<ArrowUpFromLine />}
                           loading={busyId === row.assignmentId}
                           disabled={busyId !== ''}
