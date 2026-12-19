@@ -66,32 +66,22 @@ function groupHistoryByDay(
   return groups
 }
 
-function ActivityDetails({ item, locale, admin }: { item: HistoryItem; locale: Locale; admin: boolean }) {
-  const { fields, technical } = formatActivityDetails(
+function ActivityDetails({ item, locale }: { item: HistoryItem; locale: Locale }) {
+  const { fields } = formatActivityDetails(
     { fromStatus: item.fromStatus, toStatus: item.toStatus, quantity: item.quantity, ...item.details },
     locale,
-    admin,
+    false,
   )
-  const technicalEntries = Object.entries(technical)
+  if (fields.length === 0) return null
   return (
-    <>
-      {fields.length > 0 ? (
-        <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 border-t border-line pt-2 text-xs">
-          {fields.map(({ key, label, value }) => (
-            <div key={key} className="contents">
-              <dt className="font-medium text-ink-muted">{label}</dt>
-              <dd className="min-w-0 wrap-break-word text-ink">{value}</dd>
-            </div>
-          ))}
-        </dl>
-      ) : null}
-      {technicalEntries.length > 0 ? (
-        <details className="mt-2 text-xs text-ink-muted">
-          <summary className="cursor-pointer">{locale === 'vi' ? 'Chi tiết kỹ thuật' : 'Technical details'}</summary>
-          <pre className="mt-2 overflow-auto rounded-md bg-surface-alt p-3">{JSON.stringify(technical, null, 2)}</pre>
-        </details>
-      ) : null}
-    </>
+    <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 border-t border-line pt-2 text-xs">
+      {fields.map(({ key, label, value }) => (
+        <div key={key} className="contents">
+          <dt className="font-medium text-ink-muted">{label}</dt>
+          <dd className="min-w-0 wrap-break-word text-ink">{value}</dd>
+        </div>
+      ))}
+    </dl>
   )
 }
 
@@ -411,7 +401,7 @@ export function HistoryPage({
                           {vi ? 'Xem cả đơn' : 'View whole order'}
                         </Link>
                       ) : null}
-                      {expanded ? <ActivityDetails item={item} locale={locale} admin={admin} /> : null}
+                      {expanded ? <ActivityDetails item={item} locale={locale} /> : null}
                     </li>
                     )
                   })}
