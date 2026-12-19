@@ -1,4 +1,4 @@
-import { apiRequest, apiRequestBlob } from '../lib/api'
+import { apiRequest, apiRequestBlob, CARRIER_REQUEST_TIMEOUT_MS } from '../lib/api'
 import { sendToApp } from '../lib/embed-session'
 import { mapGroupQuote, type ShippingGroupQuote } from '@optipack/ops-core/shipping-quote'
 import type { ShipmentToLocation } from './shipments.api'
@@ -215,7 +215,8 @@ export async function quoteShippingGroup(
   const query = qs.toString()
   const res = await apiRequest<unknown>(
     `/shipping/quote/${encodeURIComponent(groupId)}${query ? `?${query}` : ''}`,
-    { auth: true },
+    // Hãng được hỏi giá từng kiện nên chậm hơn API thường.
+    { auth: true, timeoutMs: CARRIER_REQUEST_TIMEOUT_MS },
   )
   return mapGroupQuote(res)
 }

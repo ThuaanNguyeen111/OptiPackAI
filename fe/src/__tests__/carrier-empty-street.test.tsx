@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { startShipment } from '../api/shipments.api'
 import { quoteShippingGroup } from '../api/shipping.api'
-import { apiRequest } from '../lib/api'
+import { apiRequest, CARRIER_REQUEST_TIMEOUT_MS } from '../lib/api'
 
 vi.mock('../lib/api', async (original) => ({
   ...(await original<typeof import('../lib/api')>()),
@@ -17,6 +17,12 @@ describe('Xoá số nhà gửi hãng', () => {
     request.mockResolvedValue({ quotes: [] })
     await quoteShippingGroup('g1', { street: '', ward_name: 'Xã Bàu Bàng' })
     expect(String(request.mock.calls[0]?.[0])).toContain('street=&')
+  })
+
+  it('báo giá chờ hãng lâu hơn API thường (hãng được hỏi giá từng kiện)', async () => {
+    request.mockResolvedValue({ quotes: [] })
+    await quoteShippingGroup('g1')
+    expect(request.mock.calls[0]?.[1]?.timeoutMs).toBe(CARRIER_REQUEST_TIMEOUT_MS)
   })
 
   it('tạo vận đơn gửi to_location.street rỗng', async () => {

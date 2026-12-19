@@ -26,7 +26,7 @@ export const SHIPMENT_ERROR_CODES = {
   WEBHOOK_UNAUTHORIZED: 'SHP_WEBHOOK_UNAUTHORIZED', // webhook hãng sai khoá bí mật / sai shop
   // 01/12/2026 — hỏa tốc giao qua Ahamove (bỏ shop tự giao)
   EXPRESS_CARRIER_REQUIRED: 'SHP_EXPRESS_CARRIER_REQUIRED', // 409 nhóm hỏa tốc chỉ đi Ahamove, tạo vận đơn riêng (không gộp chuyến)
-  AHAMOVE_EXPRESS_ONLY: 'SHP_AHAMOVE_EXPRESS_ONLY', // 409 Ahamove chỉ dành cho nhóm hỏa tốc
+  AHAMOVE_EXPRESS_ONLY: 'SHP_AHAMOVE_EXPRESS_ONLY', // 19/12/2026: không còn ném (nhóm thường được chọn Ahamove); giữ mã cho client cũ
   // 31/10/2026 — đơn Tiki dropship: shipper Tiki tới lấy. 19/12/2026: đã bỏ (Tiki chọn hãng như mọi đơn), giữ mã cho dữ liệu cũ
   MARKETPLACE_PICKUP: 'SHP_MARKETPLACE_PICKUP', // 409
 } as const;

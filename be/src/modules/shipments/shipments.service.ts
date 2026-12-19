@@ -293,7 +293,7 @@ export class ShipmentsService {
     return out;
   }
 
-  /** 01/12/2026 — nhóm hỏa tốc chỉ đi Ahamove; Ahamove chỉ nhận nhóm hỏa tốc. */
+  /** 01/12/2026 — nhóm hỏa tốc chỉ đi Ahamove. 19/12/2026: nhóm thường được chọn Ahamove (khi GHN lỗi). */
   private assertCarrierFitsGroup(orderGroupId: string, express: boolean, carrierCode: string | undefined): void {
     if (express && !isAhamove(carrierCode)) {
       throw new AppException(
@@ -301,14 +301,6 @@ export class ShipmentsService {
         'Nhóm giao hỏa tốc (khách hẹn nhận trong 3 giờ) chỉ giao qua Ahamove — bỏ chọn hãng hoặc chọn AHAMOVE.',
         HttpStatus.CONFLICT,
         { orderGroupId, carrierCode: carrierCode ?? null },
-      );
-    }
-    if (!express && isAhamove(carrierCode)) {
-      throw new AppException(
-        SHIPMENT_ERROR_CODES.AHAMOVE_EXPRESS_ONLY,
-        'Ahamove chỉ dùng cho nhóm giao hỏa tốc — nhóm thường giao qua GHN.',
-        HttpStatus.CONFLICT,
-        { orderGroupId, carrierCode },
       );
     }
   }

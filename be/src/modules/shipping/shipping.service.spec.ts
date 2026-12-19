@@ -175,13 +175,13 @@ describe('ShippingService', () => {
     });
   });
 
-  it('01/12/2026 — nhóm hỏa tốc chỉ báo giá Ahamove; nhóm thường không có Ahamove', async () => {
+  it('01/12/2026 — nhóm hỏa tốc chỉ báo giá Ahamove; nhóm thường báo giá mọi hãng (19/12: kể cả Ahamove)', async () => {
     const aha = { ...carrier, code: 'AHAMOVE', name: 'Ahamove' };
     carrierModel.find.mockReturnValue({ sort: jest.fn().mockResolvedValue([carrier, aha]) });
     planModel.findOne.mockResolvedValue(plan([parcel(1, outerSmall, 400)]));
 
     const normal = await service.quoteForGroup(groupId);
-    expect(new Set(normal.quotes.map((q) => q.carrierCode))).toEqual(new Set(['C1']));
+    expect(new Set(normal.quotes.map((q) => q.carrierCode))).toEqual(new Set(['C1', 'AHAMOVE']));
 
     orderGroupsService.findOrderGroupById.mockResolvedValue({ _id: new Types.ObjectId(groupId), requires_express_carrier: true });
     const express = await service.quoteForGroup(groupId);

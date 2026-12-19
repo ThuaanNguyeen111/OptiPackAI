@@ -51,7 +51,7 @@ import {
   type ShippingCarrier,
   type ShippingServiceQuote,
 } from '../api/shipping.api'
-import { formatApiError } from '../lib/api'
+import { ApiError, formatApiError } from '../lib/api'
 import {
   compactAddress,
   quoteUnavailableText,
@@ -316,8 +316,8 @@ export function ShippingPage() {
   const [carriers, setCarriers] = useState<ShippingCarrier[]>([])
   const [carrierPick, setCarrierPick] = useState('')
   const [serviceCode, setServiceCode] = useState('')
-  // Mọi vận đơn đều qua hãng: nhóm thường chọn trong các hãng trừ Ahamove, mặc định GHN (hoặc hãng đầu tiên).
-  const normalCarriers = carriers.filter((carrier) => !isAhamoveCode(carrier.code))
+  // Mọi vận đơn đều qua hãng: nhóm thường chọn được mọi hãng (19/12/2026: kể cả Ahamove), mặc định GHN.
+  const normalCarriers = carriers
   const carrierChoice =
     carrierPick && normalCarriers.some((carrier) => carrier.code === carrierPick)
       ? carrierPick
@@ -600,6 +600,7 @@ export function ShippingPage() {
         ...(override.phone ? { phone: override.phone } : {}),
       }
       setQuoteLoading(true)
+      setQuoteError(null)
       void quoteShippingGroup(packedGroupId, location)
         .then((quote) => {
           if (cancelled) return
@@ -618,7 +619,11 @@ export function ShippingPage() {
           if (cancelled) return
           setQuoteLoading(false)
           setQuotes([])
-          setQuoteError(formatApiError(err))
+          setQuoteError(
+            err instanceof ApiError && err.status === 0
+              ? 'Hãng vận chuyển chưa trả báo giá kịp. Bấm "Cập nhật báo giá" để thử lại.'
+              : formatApiError(err),
+          )
         })
     }, 0)
     return () => {

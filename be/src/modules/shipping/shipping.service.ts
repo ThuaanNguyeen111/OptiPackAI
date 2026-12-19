@@ -346,12 +346,13 @@ export class ShippingService {
 
   /**
    * 01/12/2026 — hãng được báo giá cho nhóm: nhóm hỏa tốc (khách AURELLE chọn, hẹn 3 giờ) CHỈ đi
-   * Ahamove; nhóm thường KHÔNG đi Ahamove (GHN / hãng khác).
+   * Ahamove; nhóm thường được chọn mọi hãng (19/12/2026: kể cả Ahamove).
    */
   async carriersForGroup(express: boolean | undefined): Promise<ShippingCarrierDocument[]> {
     const carriers = await this.listCarriers(true);
     // nhóm cũ có thể chưa có trường cờ hỏa tốc (undefined) → coi là nhóm thường
-    return carriers.filter((c) => (c.code.toUpperCase() === AHAMOVE_CARRIER_CODE) === (express === true));
+    // 19/12/2026 — nhóm thường được báo giá mọi hãng, kể cả Ahamove (khi GHN lỗi).
+    return express === true ? carriers.filter((c) => c.code.toUpperCase() === AHAMOVE_CARRIER_CODE) : carriers;
   }
 
   /** 01/12/2026 — hãng + dịch vụ mặc định cho nhóm hỏa tốc (Ahamove, dịch vụ đầu tiên). */

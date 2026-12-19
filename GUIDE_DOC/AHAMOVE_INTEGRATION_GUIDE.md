@@ -23,11 +23,11 @@ Khách AURELLE chọn "Hỏa tốc" lúc đặt
 | Trường hợp | Kết quả |
 |---|---|
 | Nhóm hỏa tốc chọn GHN / hãng khác | 409 `SHP_EXPRESS_CARRIER_REQUIRED` |
-| Nhóm thường chọn AHAMOVE | 409 `SHP_AHAMOVE_EXPRESS_ONLY` |
+| Nhóm thường chọn AHAMOVE | 🔄 19/12/2026: **được phép** (trước đó 409 `SHP_AHAMOVE_EXPRESS_ONLY`) — dùng khi GHN lỗi; cước Ahamove cao hơn GHN nhiều |
 | Nhóm hỏa tốc gộp vào chuyến (`POST /shipments/batch`) | 409 `SHP_EXPRESS_CARRIER_REQUIRED` |
 | Tạo vận đơn không chọn hãng (nhóm thường, không phải Tiki) | 400 `SHP_CARRIER_REQUIRED` |
 | Chưa có hãng AHAMOVE trong danh mục | 409 `SHIP_EXPRESS_CARRIER_MISSING` |
-| `GET /shipping/quote/:groupId` | Nhóm hỏa tốc chỉ ra báo giá Ahamove; nhóm thường không có Ahamove |
+| `GET /shipping/quote/:groupId` | Nhóm hỏa tốc chỉ ra báo giá Ahamove; nhóm thường có cả GHN và Ahamove (🔄 19/12/2026) |
 
 **Không có tài xế nhận:** Ahamove tự huỷ đơn (staging khoảng 10 phút với SGN-BIKE, ghi chú
 "Auto cancel, no driver accepted"). BE nhận trạng thái `cancel` → kiện huỷ → vận đơn `cancelled`,

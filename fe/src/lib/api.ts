@@ -14,6 +14,10 @@ export const API_BASE_URL =
 /** JwtStrategy đọc Redis trước Mongo — Redis chậm/treo thì fetch không bao giờ settle. */
 const REQUEST_TIMEOUT_MS = 12_000
 
+/** Câu báo khi chờ máy chủ quá lâu: người dùng không cần biết backend hay Redis. */
+const TIMEOUT_MESSAGE =
+  'Hệ thống phản hồi quá chậm. Hãy thử lại sau ít phút; nếu vẫn lỗi, báo quản trị viên.'
+
 function isAbortError(err: unknown): boolean {
   return (
     (typeof DOMException !== 'undefined' &&
@@ -58,7 +62,7 @@ async function fetchWithTimeout(
     if (signal?.aborted) throw new RequestCanceledError()
     if (isAbortError(err)) {
       throw new ApiError(0, [
-        'Máy chủ không phản hồi kịp. Kiểm tra backend và Redis đang chạy, rồi tải lại trang.',
+        TIMEOUT_MESSAGE,
       ])
     }
     throw err
@@ -347,7 +351,7 @@ export function formatApiError(err: unknown): string {
     return err.messages.join(' ')
   }
   if (isAbortError(err)) {
-    return 'Máy chủ không phản hồi kịp. Kiểm tra backend và Redis đang chạy, rồi tải lại trang.'
+    return TIMEOUT_MESSAGE
   }
   if (err instanceof TypeError) {
     return 'Không kết nối được máy chủ. Hãy chạy backend (cổng 3000) rồi thử lại.'

@@ -47,11 +47,11 @@ describe('ShipmentsService — hỏa tốc qua Ahamove, không còn tự giao', 
     expect(shippingService.quoteChosenService).toHaveBeenCalledWith(String(groupId), 'AHAMOVE', 'BIKE', undefined);
   });
 
-  it('nhóm thường chọn Ahamove → AHAMOVE_EXPRESS_ONLY (cả tạo lẻ lẫn gộp chuyến)', async () => {
-    const { service } = build(normalGroup);
+  it('19/12/2026 — nhóm thường chọn Ahamove → được, đi tới báo giá Ahamove', async () => {
+    const { service, shippingService } = build(normalGroup);
     const aha = { carrierCode: 'AHAMOVE', serviceCode: 'BIKE' };
-    expect(await codeOf(service.startDelivery(String(groupId), actor, undefined, 1, aha))).toBe(SHIPMENT_ERROR_CODES.AHAMOVE_EXPRESS_ONLY);
-    expect(await codeOf(service.createBatch([String(groupId)], aha, undefined, actor))).toBe(SHIPMENT_ERROR_CODES.AHAMOVE_EXPRESS_ONLY);
+    await expect(service.startDelivery(String(groupId), actor, undefined, 1, aha)).rejects.toThrow('stop-after-quote');
+    expect(shippingService.quoteChosenService).toHaveBeenCalledWith(String(groupId), 'AHAMOVE', 'BIKE', undefined);
   });
 
   it('nhóm thường không chọn hãng (shop tự giao cũ) → 400 CARRIER_REQUIRED, không tạo vận đơn', async () => {
