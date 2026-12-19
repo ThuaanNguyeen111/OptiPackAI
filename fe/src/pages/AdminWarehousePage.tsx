@@ -1390,6 +1390,7 @@ label={vi ? 'Tên' : 'Name'}
                 vi={vi}
                 row={group}
                 busy={busy}
+                sizeKind={sizeKindForGroup(group)}
                 editing={editCode === group.code}
                 editName={editName}
                 editSizes={editSizes}
@@ -1554,7 +1555,7 @@ function CategoryRow({
             {row.level === 1 ? (vi ? 'Nhóm' : 'Group') : vi ? 'Loại' : 'Type'}
             {row.isActive ? '' : vi ? ' · Tắt' : ' · Off'}
           </span>
-          {row.level === 2 && !row.allowOverCapacity ? (
+          {row.level === 1 && !allowsOverCapacity(sizeKind) ? (
             <Badge tone="warning" className="ml-2">{vi ? 'Hàng cứng' : 'Rigid'}</Badge>
           ) : null}
         </p>
