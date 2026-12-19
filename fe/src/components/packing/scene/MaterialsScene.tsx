@@ -6,18 +6,23 @@ import {
   CanvasTexture,
   DoubleSide,
   FrontSide,
+  Group as ThreeGroup,
   MathUtils,
   MeshLambertMaterial,
   RepeatWrapping,
   SRGBColorSpace,
+  Vector3,
   type Group,
   type Mesh,
+  type Object3D,
 } from 'three'
 import type { PackingMm, PackingPlacement } from '../../../types/packing-plan'
 import { MM, STEP_SECONDS, type Vec3, type WorkArea } from '../../../utils/packing-layout'
 import {
   dividerSpot,
-  freeFloorCells,
+  fillSlots,
+  type FillKind,
+  type FillSlot,
   type MaterialKind,
 } from '../../../utils/packing-materials'
 import { MATERIAL_MODELS, TAPE_ROLL_MODEL } from '../product-models'
@@ -31,7 +36,7 @@ import { illustrate } from './flat-style'
  * Vật tư chỉ minh hoạ, không chiếm thể tích trong tính toán xếp hàng của BE.
  *  - Bước chuẩn bị: bày trên khu chuẩn bị (`PrepareTray`).
  *  - Món dễ vỡ: bọc xốp hơi (`BubbleSleeve`).
- *  - Bước gập nắp: lấp gối hơi / giấy vò vào chỗ trống, đặt vách ngăn, giấy lót, dán tem (`CloseMaterials`).
+ *  - Bước chèn: nhét gối hơi / giấy vò xuống khe trống cạnh hàng dàn đều dọc khe, giữ dáng thật (`fillSlots`), vách ngăn, giấy lót phủ trên cùng; gập nắp dán tem (`CloseMaterials`).
  */
 
 /** Lỗi tải 1 file vật tư chỉ làm mất vật tư đó, không làm hỏng cả cảnh. */
@@ -65,22 +70,62 @@ function pathOf(key: ModelKey): string {
   return key === 'tape_roll' ? TAPE_ROLL_MODEL : (MATERIAL_MODELS[key] ?? '')
 }
 
+/**
+ * Đặt model vào chỗ `fillSlots` đã tính (chỗ đã giữ tỉ lệ thật của món): tâm về gốc; dựng đứng thì mặt lớn
+ * quay vào hàng (cạnh dài nằm ngang, hoặc dựng lên khi `turn`); giãn từng trục cho khít chỗ.
+ */
+function fitInto(model: Object3D, slot: FillSlot): Object3D {
+  // Quay cạnh dài của món theo chiều kia (trên mặt lớn của món) khi `fillSlots` chọn chiều xoay đó.
+  let obj = model
+  if (slot.turn) {
+    obj = new ThreeGroup()
+    obj.add(model)
+    obj.rotation.y = Math.PI / 2
+  }
+  const box = new Box3().setFromObject(obj)
+  const b = box.getSize(new Vector3())
+  obj.position.sub(box.getCenter(new Vector3()))
+  const [sx, sy, sz] = slot.size.map((v) => v * 0.94) as Vec3
+  const k = (target: number, natural: number): number => target / Math.max(natural, 1e-6)
+  const outer = new ThreeGroup()
+  if (slot.stand === 'z') {
+    outer.add(obj)
+    outer.rotation.x = Math.PI / 2
+    outer.scale.set(k(sx, b.x), k(sz, b.y), k(sy, b.z))
+  } else if (slot.stand === 'x') {
+    // Khe chạy dọc z: dựng y như 'z' rồi quay 90° quanh trục đứng (dài → z, dày → x).
+    const stood = new ThreeGroup()
+    stood.add(obj)
+    stood.rotation.x = Math.PI / 2
+    stood.scale.set(k(sz, b.x), k(sx, b.y), k(sy, b.z))
+    outer.add(stood)
+    outer.rotation.y = Math.PI / 2
+  } else {
+    outer.add(obj)
+    outer.scale.set(k(sx, b.x), k(sy, b.y), k(sz, b.z))
+  }
+  return outer
+}
+
 function Piece({
   kind,
   position,
   scale = 1,
   rotation,
+  fit,
 }: {
   kind: ModelKey
   position: Vec3
   scale?: number | Vec3
   rotation?: Vec3
+  /** Ép vào khe (position = tâm khe). */
+  fit?: FillSlot
 }): ReactNode {
   const override = useContext(MaterialModelOverrides)[kind]
   const gltf = useGLTF(override ?? pathOf(kind))
   const object = useMemo(() => {
     const clone = illustrate(gltf.scene.clone(true))
-    if (!override) return clone
+    if (!override) return fit ? fitInto(clone, fit) : clone
     // File tự tải lên có cỡ/gốc tuỳ ý: thu về đúng mặt bằng của file mặc định, đáy ở y = 0, tâm ở gốc.
     const box = new Box3().setFromObject(clone)
     if (box.isEmpty()) return clone
@@ -88,8 +133,8 @@ function Piece({
     const k = Math.max(nx, nz) / Math.max(box.max.x - box.min.x, box.max.z - box.min.z, 1e-6)
     clone.scale.multiplyScalar(k)
     clone.position.set(-((box.min.x + box.max.x) / 2) * k, -box.min.y * k, -((box.min.z + box.max.z) / 2) * k)
-    return clone
-  }, [gltf, override, kind])
+    return fit ? fitInto(clone, fit) : clone
+  }, [gltf, override, kind, fit])
   // Màu Admin cấu hình cho loại vật liệu này (trang Vật liệu đóng gói).
   const color = lookForMaterialType(useContext(MaterialLooks), kind)?.color ?? null
   useEffect(() => {
@@ -102,17 +147,19 @@ function Piece({
   )
 }
 
-/** Hiện dần + rơi nhẹ từ trên xuống sau `delay` giây của bước. */
+/** Hiện dần + rơi nhẹ từ trên xuống sau `delay` giây của bước; `seconds` = thời gian trượt. */
 function Drop({
   delay,
   index,
   children,
   height = 0.07,
+  seconds = 0.45,
 }: {
   delay: number
   index: number
   children: ReactNode
   height?: number
+  seconds?: number
 }): ReactNode {
   const ref = useRef<Group>(null)
   const clock = useMemo(() => new StepClock(), [])
@@ -123,7 +170,7 @@ function Drop({
     const elapsed = clock.tick(dt)
     const g = ref.current
     if (!g) return
-    const p = Math.min(1, Math.max(0, (elapsed - delay) / 0.45))
+    const p = Math.min(1, Math.max(0, (elapsed - delay) / seconds))
     g.visible = elapsed >= delay
     g.position.y = (1 - easeInOut(p)) * height
   })
@@ -532,23 +579,19 @@ export function CloseMaterials({
   const fills = useMemo(() => {
     const pillows = Math.min(counts.get('air_pillow') ?? 0, 8)
     const kraft = Math.min(counts.get('kraft_paper') ?? 0, 3)
-    const wanted: ModelKey[] = [
-      ...Array.from({ length: pillows }, () => 'air_pillow' as const),
-      ...Array.from({ length: kraft }, () => 'kraft_paper' as const),
-    ]
+    // Giấy vò xen đều giữa các gối hơi (2 gối + 1 giấy → gối, giấy, gối).
+    const wanted: FillKind[] = Array.from({ length: pillows + kraft }, () => 'air_pillow' as const)
+    for (let j = 0; j < kraft; j++) wanted[Math.floor(((j + 0.5) * wanted.length) / kraft)] = 'kraft_paper'
     if (wanted.length === 0) return []
-    const cells = freeFloorCells(placements, inner, { length: 120, width: 80 })
+    const slots = fillSlots(placements, inner, wanted)
     return wanted.map((kind, i) => {
-      const [nw, nd] = NATURAL[kind]
-      const cell = cells[i]
-      if (cell) {
-        const s = Math.min(1, cell.size[0] / nw, cell.size[1] / nd)
-        return { kind, position: cell.center, scale: s }
-      }
-      // Hết chỗ trống: xếp lên mặt chồng hàng, dàn đều theo chiều dài thùng.
-      const k = i - cells.length
-      const x = (((k % 4) + 0.5) / 4 - 0.5) * innerSize[0] * 0.8
-      return { kind, position: [x, stackTop, 0] as Vec3, scale: Math.min(1, (innerSize[0] * 0.2) / nw) }
+      const [nw] = NATURAL[kind]
+      const slot = slots[i]
+      // Nhét xuống khe: bắt đầu trên miệng thùng, trượt thẳng xuống tới đáy khe.
+      if (slot) return { kind, position: slot.center, scale: 1, fit: slot, lift: innerSize[1] + 0.04 - (slot.center[1] - slot.size[1] / 2) }
+      // Thùng không còn khe ≥ 15 mm: đặt lên mặt chồng hàng, dàn đều theo chiều dài thùng.
+      const x = (((i % 4) + 0.5) / 4 - 0.5) * innerSize[0] * 0.8
+      return { kind, position: [x, stackTop, 0] as Vec3, scale: Math.min(1, (innerSize[0] * 0.2) / nw), fit: undefined, lift: 0.07 }
     })
   }, [counts, placements, inner, innerSize, stackTop])
 
@@ -557,6 +600,8 @@ export function CloseMaterials({
     [counts, placements, inner],
   )
 
+  // Giấy lót phủ sau cùng, trên cả hàng lẫn món vừa chèn (không để gối hơi lòi lên trên giấy).
+  const tissueY = fills.reduce((y, f) => (f.fit ? Math.max(y, f.position[1] + f.fit.size[1] / 2) : y), stackTop)
   const tissueScale = Math.min(1, (innerSize[0] * 0.95) / NATURAL.tissue_paper[0], (innerSize[2] * 0.95) / NATURAL.tissue_paper[1])
 
   const labelRef = useRef<Group>(null)
@@ -587,8 +632,8 @@ export function CloseMaterials({
         {fills.map((f, i) => (
           <SilentBoundary key={`${f.kind}-${String(i)}`}>
             <Suspense fallback={null}>
-              <Drop delay={settled ? -1 : 0.15 + i * 0.12} index={index}>
-                <Piece kind={f.kind} position={f.position} scale={f.scale} />
+              <Drop delay={settled ? -1 : 0.15 + i * Math.min(0.25, (STEP_SECONDS.fill - 0.9) / Math.max(1, fills.length - 1))} index={index} height={f.lift} seconds={f.fit ? 0.6 : 0.45}>
+                <Piece kind={f.kind} position={f.position} scale={f.scale} fit={f.fit} />
               </Drop>
             </Suspense>
           </SilentBoundary>
@@ -596,8 +641,8 @@ export function CloseMaterials({
         {counts.has('tissue_paper') ? (
           <SilentBoundary>
             <Suspense fallback={null}>
-              <Drop delay={settled ? -1 : 0.3} index={index}>
-                <Piece kind="tissue_paper" position={[0, stackTop + 0.001, 0]} scale={tissueScale} />
+              <Drop delay={settled ? -1 : STEP_SECONDS.fill - 0.5} index={index}>
+                <Piece kind="tissue_paper" position={[0, tissueY + 0.001, 0]} scale={tissueScale} />
               </Drop>
             </Suspense>
           </SilentBoundary>

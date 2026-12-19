@@ -327,7 +327,7 @@ export function PackingSessionPanel({
         // AOFP-323 — chỉ kiện đang làm mở form; kiện chờ khác thu gọn, bấm "Làm kiện N" để chuyển.
         const working = pending && parcel.parcelNo === activeNo
         const collapsed = pending && plan.status === 'packing' && !working
-        // Chưa sửa ô thì lấy giá trị điền sẵn; đã sửa (kể cả xoá trắng) thì giữ đúng điều người dùng nhập.
+        // Chưa sửa ô thì lấy số điền sẵn (ước tính) và tính luôn là đã cân; cân ra số khác thì người đóng sửa lại.
         const sealWeight = sealWeights[photoKey] ?? weightPrefillValue(parcel)
         const reviewWeight = reviewWeights[photoKey] ?? ''
         // Gõ sai thì báo ngay; để trống chỉ báo sau khi đã bấm Niêm phong.
@@ -338,9 +338,9 @@ export function PackingSessionPanel({
         // 12/12/2026 — kiện túi đổi sang túi khác, kiện thùng đổi sang thùng khác.
         const isMailer = parcel.box.kind === 'mailer'
         const choices = boxes.filter((box) => (box.kind === 'mailer') === isMailer)
-        // 12/12/2026 — 5 bước làm tuần tự: bước sau khoá tới khi xong bước trước. Cân phải do người gõ (số ước tính không tính).
+        // 12/12/2026 — 5 bước làm tuần tự: bước sau khoá tới khi xong bước trước. 18/12: số cân điền sẵn được tính.
         const labelDone = labelPrinted[photoKey] === true
-        const weighed = sealWeights[photoKey] !== undefined && parseSealWeight(sealWeight) != null
+        const weighed = parseSealWeight(sealWeight) != null
         const step = !slipPrinted ? 1 : !labelDone ? 2 : !weighed ? 3 : taped[photoKey] !== true ? 4 : 5
         return (
           <div

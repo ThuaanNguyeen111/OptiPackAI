@@ -84,6 +84,8 @@ export type SolverSearch = {
   incomplete: number
   rejectedByMeasure: number
   openAfterMeasure: number
+  /** Cỡ không gian tìm: số món × cách đặt mỗi món × loại thùng (thiếu/null: kế hoạch trước AOFP-597). */
+  space?: { units: number; variants: number; boxes: number; perUnit: { sku: string; plain: number; half: number; quarter: number }[] } | null
 }
 
 /** AOFP-597 — GET …/parcels/:parcelNo/explanation: vì sao chọn thùng bằng lời. */

@@ -1,4 +1,4 @@
-import type { CreateStockReceiptInput } from '../../types/warehouse-admin'
+import type { CreateStockReceiptInput, RejectStockReceiptInput } from '../../types/warehouse-admin'
 import { EMPTY_REASON, isReasonComplete, reasonNote, type ReasonValue } from '../../lib/reason-codes'
 import type { ReceiptScan, ReceiptScanLine } from '../../api/receipt-evidence.api'
 import { normalizeCode, type ReceiptEvidenceState } from './receipt-evidence'
@@ -648,6 +648,17 @@ export function movedToReserve(lines: ReceiptLine[], saved: { binLocationId: str
   let moved = 0
   for (const [bin, quantity] of received) moved += Math.max(0, quantity - (typed.get(bin) ?? 0))
   return moved
+}
+
+/** Dòng bằng chứng gửi kèm "Từ chối lô": BE chỉ nhận { label, quantity, ocr_line_index } (RejectedReceiptLineDto). */
+export function buildRejectLines(lines: ReceiptLine[]): NonNullable<RejectStockReceiptInput['lines']> {
+  return lines
+    .filter((line) => line.quantity > 0)
+    .map((line) => ({
+      label: (displaySku(line) || line.sellerSku).slice(0, 120),
+      quantity: line.quantity,
+      ocr_line_index: line.slipIndex ?? undefined,
+    }))
 }
 
 export function buildReceiptInput(

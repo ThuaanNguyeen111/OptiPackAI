@@ -31,7 +31,6 @@ import {
   MM,
   type SceneMode,
 } from '../../utils/packing-layout'
-import { sharedOrderCount } from '../../lib/parcel-order-display'
 import { closeNote, fillNote, packOptionsFor } from '../../utils/packing-materials'
 import { formatDimsMmAsCm } from '../../utils/units'
 import { categoryLabel } from './product-models'
@@ -133,7 +132,6 @@ function ParcelGuidePlayer({
   )
   const orderIds = parcel.orderIds
   const shared = (orderIds?.length ?? 0) >= 2
-  const orderCount = sharedOrderCount(parcel)
   // AOFP-474 — mọi kiện có bước đặt phiếu: mỗi đơn 1 tờ (dữ liệu cũ không có orderIds → 1 tờ).
   const slipColors = useMemo(
     () => Array.from({ length: Math.max(orderIds?.length ?? 0, 1) }, (_, i) => orderColor(i)),
@@ -268,7 +266,7 @@ function ParcelGuidePlayer({
         <div className="h-24 shrink-0 overflow-y-auto overscroll-contain px-3 pt-2.5 pb-2" aria-live="polite">
             {current?.kind === 'prepare' ? (
               <p className="mt-1 text-sm text-ink">
-                {parcel.box.name} ({parcel.box.code}) — {formatDimsMmAsCm(inner.lengthMm, inner.widthMm, inner.heightMm)}{mailer ? (vi ? ' sau khi nhồi' : ' when filled') : ''}{boxCutNote(parcel.box, vi)}
+                {parcel.box.code} · {vi ? 'lòng' : 'inner'} {formatDimsMmAsCm(inner.lengthMm, inner.widthMm, inner.heightMm)}{mailer ? (vi ? ' sau khi nhồi' : ' when filled') : ''}{boxCutNote(parcel.box, vi)}
                 {parcel.materials.length > 0
                   ? ` · ${parcel.materials.map((m) => `${m.name} × ${String(m.quantity)}`).join(', ')}`
                   : ''}
@@ -318,16 +316,6 @@ function ParcelGuidePlayer({
                   </p>
                 ) : null}
               </>
-            ) : null}
-            {shared && orderCount > 0 ? (
-              <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-ink-muted">
-                {Array.from({ length: orderCount }, (_, i) => (
-                  <span key={i} className="inline-flex items-center gap-1">
-                    <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: orderColor(i) }} />
-                    {vi ? 'Đơn' : 'Order'} {i + 1}
-                  </span>
-                ))}
-              </p>
             ) : null}
         </div>
         ) : null}
@@ -425,7 +413,7 @@ export function Packing3DBoxViewer({
 
   const inner = parcel ? innerOf(parcel) : null
   const label = parcel
-    ? `${parcel.box.name}${inner ? ` · ${formatDimsMmAsCm(inner.lengthMm, inner.widthMm, inner.heightMm)}` : ''}`
+    ? `${parcel.box.code}${inner ? ` · ${vi ? 'lòng' : 'inner'} ${formatDimsMmAsCm(inner.lengthMm, inner.widthMm, inner.heightMm)}` : ''}`
     : vi
       ? 'Hướng dẫn đóng gói 3D'
       : '3D packing guide'
@@ -450,7 +438,7 @@ export function Packing3DBoxViewer({
     >
       <div className="flex h-full flex-col">
       <div className="flex shrink-0 items-center gap-3 border-b border-line bg-surface px-3 py-1.5">
-        <p className="min-w-0 flex-1 truncate text-sm font-semibold text-ink" title={label}>
+        <p className="min-w-0 flex-1 truncate text-sm font-semibold text-ink" title={parcel ? `${label} — ${parcel.box.name}` : label}>
           {label}
           {sub ? <span className="ml-2 text-xs font-normal text-ink-muted">{sub}</span> : null}
         </p>
