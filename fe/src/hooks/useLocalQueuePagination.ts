@@ -13,6 +13,19 @@ export type LocalQueuePagination<T> = {
   total: number
 }
 
+/** Khóa ổn định của một dòng: `key` / `id` nếu có, không thì chính phần tử. */
+function rowIdentity(item: unknown): unknown {
+  if (item !== null && typeof item === 'object') {
+    if ('key' in item && item.key != null) return item.key
+    if ('id' in item && item.id != null) return item.id
+  }
+  return item
+}
+
+function isSameOrAppended<T>(previous: T[], next: T[]): boolean {
+  return next.length >= previous.length && previous.every((item, index) => rowIdentity(item) === rowIdentity(next[index]))
+}
+
 /** Cắt danh sách đã lọc thành trang — không gọi API. */
 export function useLocalQueuePagination<T>(
   items: T[],
@@ -20,14 +33,12 @@ export function useLocalQueuePagination<T>(
 ): LocalQueuePagination<T> {
   const [page, setPage] = useState(1)
 
-  // Danh sách đổi thì quay về trang 1 — trừ khi chỉ nối thêm (Xem thêm / Sau ở trang cuối).
+  // Danh sách đổi (lọc, thay bộ dòng) thì quay về trang 1. Sửa một dòng (cùng key/id) hoặc nối thêm thì giữ trang.
   const [seenItems, setSeenItems] = useState(items)
   if (seenItems !== items) {
-    const appended =
-      items.length >= seenItems.length &&
-      seenItems.every((item, index) => items[index] === item)
+    const keepPage = isSameOrAppended(seenItems, items)
     setSeenItems(items)
-    if (!appended) setPage(1)
+    if (!keepPage) setPage(1)
   }
 
   const total = items.length

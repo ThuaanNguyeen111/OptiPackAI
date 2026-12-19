@@ -47,8 +47,8 @@ export class NotificationsRepository {
     return body && typeof body === 'object' ? (readCount((body as Record<string, unknown>).count) ?? 0) : 0;
   }
 
-  async markRead(id: string): Promise<void> {
-    await this.api.patch(`/notifications/${encodeURIComponent(id)}/read`);
+  async markRead(id: string): Promise<AppNotification | null> {
+    return mapNotification(await this.api.patch(`/notifications/${encodeURIComponent(id)}/read`));
   }
 
   async markAllRead(): Promise<void> {

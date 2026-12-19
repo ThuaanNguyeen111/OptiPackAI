@@ -72,20 +72,10 @@ export type ReturnRequest = {
   updatedAt: string | null
 }
 
-export type QuarantineLine = {
-  returnId: string
-  rmaCode: string
-  lineIndex: number
-  sellerSku: string
-  quantity: number
-  note: string | null
-  since: string | null
-}
-
 export type InspectReturnLineInput = {
   seller_sku: string
   quantity: number
-  result: 'restock' | 'quarantine' | 'discard'
+  result: 'restock' | 'discard'
   warehouse_id?: string
   bin_location_id?: string
   note?: string
@@ -138,8 +128,6 @@ export const RETURNS_ERROR_MESSAGES: Record<string, string> = {
   RMA_INVALID_EXCHANGE_ITEMS: 'Hàng đổi sang không có trong danh mục sản phẩm của shop.',
   RMA_NOT_EXCHANGE: 'Chỉ tạo đơn thay thế cho phiếu đổi hàng đã kiểm xong.',
   RMA_REPLACEMENT_EXISTS: 'Phiếu này đã có đơn thay thế.',
-  RMA_QUARANTINE_LINE_NOT_FOUND: 'Không tìm thấy dòng hàng cách ly.',
-  RMA_QUARANTINE_ALREADY_RESOLVED: 'Dòng cách ly này đã được xử lý.',
 }
 
 
@@ -227,22 +215,6 @@ export function mapReturnRequest(raw: unknown): ReturnRequest | null {
     closedAt: toIso(row.closedAt) ?? toIso(row.closed_at),
     createdAt: toIso(row.createdAt) ?? toIso(row.created_at),
     updatedAt: toIso(row.updatedAt) ?? toIso(row.updated_at),
-  }
-}
-
-export function mapQuarantineLine(raw: unknown): QuarantineLine | null {
-  const row = asRecord(raw)
-  if (!row) return null
-  const returnId = pickString(row.returnId, row.return_id)
-  if (!returnId) return null
-  return {
-    returnId,
-    rmaCode: pickString(row.rmaCode, row.rma_code),
-    lineIndex: pickNumber(row.lineIndex, row.line_index),
-    sellerSku: pickString(row.sellerSku, row.seller_sku),
-    quantity: pickNumber(row.quantity) || 1,
-    note: pickString(row.note) || null,
-    since: toIso(row.since),
   }
 }
 

@@ -154,21 +154,22 @@ Thông điệp: các quy tắc nghiệp vụ được hệ thống thực thi �
 
 ---
 
-## 7. Phần E — Kiểm hàng hoàn, hàng cách ly, tái sử dụng vật liệu (~4 phút)
+## 7. Phần E — Kiểm hàng hoàn, tái sử dụng vật liệu (~4 phút)
 
 | #   | Vai trò   | Thao tác                                                                                                                                | API                                                                           | Kết quả cần thấy                                                            |
 | --- | --------- | --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
 | E1  | Warehouse | Danh sách phiếu trả → phiếu `failed_delivery` của G3                                                                                    | `GET /returns?status=received`                                                | Phiếu ở bước chờ kiểm                                                       |
-| E2  | Warehouse | Kiểm hàng: 1 sản phẩm _Nhập lại kho_ (chọn ô), 1 sản phẩm _Cách ly_; vật liệu: `BOX-M` Dùng lại được (đã gỡ nhãn) | `POST /returns/:id/inspect`                                                   | Phiếu `closed`; tồn tăng 1; `BOX-M.qtyReused` +1; `BUBBLE.qtyInternal` tăng |
+| E2  | Warehouse | Kiểm hàng: 1 sản phẩm _Nhập lại kho_ (chọn ô), 1 sản phẩm _Loại bỏ_; vật liệu: `BOX-M` Dùng lại được (đã gỡ nhãn) | `POST /returns/:id/inspect`                                                   | Phiếu `closed`; tồn tăng 1; `BOX-M.qtyReused` +1; `BUBBLE.qtyInternal` tăng |
 | E3  | Warehouse | Thử chọn Dùng lại được khi chưa tick "Đã gỡ nhãn cũ"                                                                                            | `POST .../inspect`                                                            | `400 PKG_OLD_LABEL_NOT_REMOVED`                                             |
-| E4  | Warehouse | Màn "Hàng cách ly" → dòng vừa cách ly → _Nhập lại kho_                                                                                  | `GET /returns/quarantine` → `POST /returns/:id/quarantine/:lineIndex/resolve` | Dòng biến mất khỏi danh sách; tồn tăng; sổ cái `return_restock`             |
 | E5  | Packaging | Đóng gói 1 nhóm đơn gợi ý `BOX-M`, không khai vật liệu                                                                                  | `POST .../pack`                                                               | Hệ thống dùng thùng tái sử dụng, `savingVnd` = đơn giá thùng                |
 | E6  | Admin     | Màn thống kê vật liệu                                                                                                                   | `GET /packaging-materials/savings`                                            | Tổng tiết kiệm, tỷ lệ tái sử dụng, số dùng nội bộ, số loại bỏ               |
 | E7  | Warehouse | (Chỉ khi còn tồn cũ dùng nội bộ) Xuất 1 Bubble dùng nội bộ                                                                                                        | `POST /packaging-materials/BUBBLE/internal-use`                               | `qtyInternal` giảm; sổ cái `internal_use`                                   |
 
 ---
 
-## 8. Phần F — Trả hàng và đổi hàng qua website AURELLE (~5 phút)
+## 8. Phần F — Trả hàng qua website AURELLE (~5 phút)
+
+> 🔄 **19/12/2026:** website khách **không còn đổi hàng** và không còn "hoàn tiền không cần trả hàng"; chỉ còn *Trả hàng và hoàn tiền*. Các bước F1, F4, F5 dưới đây ghi theo luồng đổi hàng cũ, đọc là trả hàng: bỏ bước chọn size đổi sang và bước giao đơn thay thế.
 
 > 🔄 **22/10/2026:** đã **bỏ giả lập trả hàng** cho mọi sàn (`POST /returns` trả `410 RMA_SIMULATION_DISABLED`). Demo trả/đổi hàng **chỉ bằng đơn AURELLE**: khách tự gửi yêu cầu trên website, phiếu tự về OptiPack. Phiếu hoàn khi giao thất bại (Phần D-2, E) vẫn tự tạo như cũ, cả Lazada lẫn AURELLE.
 

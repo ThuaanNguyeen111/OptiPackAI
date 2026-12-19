@@ -7,7 +7,7 @@ import { Button } from '../ui/Button'
 import { Card } from '../ui/Card'
 import { Checkbox, Radio } from '../ui/Choice'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
-import { Input, NumberInput } from '../ui/Input'
+import { CountInput, Input } from '../ui/Input'
 import { BinGridPicker, type BinGridOption } from '../ui/BinGridPicker'
 import { Select } from '../ui/Select'
 import { LoadingSkeleton } from '../ui/Spinner'
@@ -16,10 +16,8 @@ import { cn } from '../../lib/cn'
 import { displayRef } from '../../utils/displayRef'
 import {
   inspectReturn,
-  listQuarantine,
   listReturns,
   receiveReturn,
-  resolveQuarantine,
   type PackagingInspectInput,
 } from '../../api/returns.api'
 import { listShipments, receiveReturnedShipment } from '../../api/shipments.api'
@@ -44,18 +42,17 @@ import type {
 import {
   RETURN_STATUS_LABELS,
   RETURN_TYPE_LABELS,
-  type QuarantineLine,
   type ReturnRequest,
 } from '../../types/returns'
 
 type InspectDraft = {
   sellerSku: string
   quantity: number
-  result: 'restock' | 'quarantine' | 'discard'
+  result: 'restock' | 'discard'
   binLocationId: string
 }
 
-type QueueMode = 'awaiting_receipt' | 'received' | 'quarantine'
+type QueueMode = 'awaiting_receipt' | 'received'
 
 function otherBinMessage(err: unknown, vi: boolean): string | null {
   if (getApiErrorCode(err) !== 'WH_SKU_IN_OTHER_BIN') return null
@@ -87,7 +84,6 @@ export function WarehouseReturnsPanel({
   const [mode, setMode] = useState<QueueMode>('awaiting_receipt')
   const [receiptSlips, setReceiptSlips] = useState<ReturnRequest[]>([])
   const [receivedSlips, setReceivedSlips] = useState<ReturnRequest[]>([])
-  const [quarantine, setQuarantine] = useState<QuarantineLine[]>([])
   const [returning, setReturning] = useState<Shipment[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [bins, setBins] = useState<BinLocationRecord[]>([])
@@ -117,10 +113,9 @@ export function WarehouseReturnsPanel({
     setLoading(true)
     setError(null)
     try {
-      const [receipt, received, held, inbound] = await Promise.all([
+      const [receipt, received, inbound] = await Promise.all([
         listReturns({ status: 'awaiting_receipt', limit: 100 }),
         listReturns({ status: 'received', limit: 100 }),
-        listQuarantine(),
         listShipments({ status: 'returning_to_warehouse', limit: 50 }).catch(() => ({
           items: [] as Shipment[],
           total: 0,
@@ -131,13 +126,11 @@ export function WarehouseReturnsPanel({
       void refreshToken
       setReceiptSlips(receipt.items)
       setReceivedSlips(received.items)
-      setQuarantine(held)
       setReturning(inbound.items)
       // Chờ nhận = phiếu awaiting_receipt + kiện đang hoàn về kho (cùng hàng đợi nhận).
-      onCounts(receipt.total + inbound.items.length + received.total + held.length)
+      onCounts(receipt.total + inbound.items.length + received.total)
       const next = mode === 'received' ? received.items : receipt.items
       setSelectedId((prev) => {
-        if (mode === 'quarantine') return null
         if (prev && next.some((row) => row.id === prev)) return prev
         return next[0]?.id ?? null
       })
@@ -294,54 +287,6 @@ export function WarehouseReturnsPanel({
     }
   }
 
-  async function onResolve(
-    line: QuarantineLine,
-    action: 'restock' | 'discard',
-    binLocationId: string,
-  ): Promise<void> {
-    if (action === 'restock' && !binLocationId) {
-      setError(vi ? 'Nhập lại kho phải chọn ô.' : 'Restock needs a bin.')
-      return
-    }
-    async function send(confirmOtherBin: boolean) {
-      await resolveQuarantine(line.returnId, line.lineIndex, {
-        action,
-        ...(action === 'restock'
-          ? {
-              warehouse_id: warehouseId,
-              bin_location_id: binLocationId,
-              confirm_other_bin: confirmOtherBin || undefined,
-            }
-          : {}),
-      })
-    }
-    setBusy(true)
-    setError(null)
-    try {
-      await send(false)
-      await load()
-    } catch (err: unknown) {
-      const blocked = describeBinPlacementBlock(err, vi)
-      if (blocked) {
-        setError(blocked)
-        return
-      }
-      const prompt = otherBinMessage(err, vi)
-      if (prompt && (await askConfirm(`${formatApiError(err)} ${prompt}`))) {
-        try {
-          await send(true)
-          await load()
-        } catch (retryErr: unknown) {
-          setError(formatApiError(retryErr))
-        }
-      } else {
-        setError(formatApiError(err))
-      }
-    } finally {
-      setBusy(false)
-    }
-  }
-
   const modes: { id: QueueMode; vi: string; en: string; count: number }[] = [
     {
       id: 'awaiting_receipt',
@@ -355,12 +300,6 @@ export function WarehouseReturnsPanel({
       en: 'To inspect',
       count: receivedSlips.length,
     },
-    {
-      id: 'quarantine',
-      vi: 'Cách ly',
-      en: 'Quarantine',
-      count: quarantine.length,
-    },
   ]
 
   return (
@@ -372,8 +311,8 @@ export function WarehouseReturnsPanel({
           </h2>
           <p className="text-sm text-ink-muted">
             {vi
-              ? 'Nhận kiện hoàn / phiếu trả về kho, kiểm từng SKU, rồi xử lý hàng cách ly.'
-              : 'Receive return parcels and slips, inspect each SKU, then clear quarantine.'}
+              ? 'Nhận kiện hoàn / phiếu trả về kho, rồi kiểm từng SKU: nhập lại ô bán hoặc loại bỏ.'
+              : 'Receive return parcels and slips, then inspect each SKU: restock or discard.'}
           </p>
         </div>
         <Tabs value={mode} onValueChange={(next) => setMode(next as QueueMode)}>
@@ -425,27 +364,7 @@ export function WarehouseReturnsPanel({
           ))}
         </ul>
       ) : null}
-      {loading ? null : mode === 'quarantine' ? (
-        <ul className="mt-4 space-y-2">
-          {quarantine.length === 0 ? (
-            <li className="text-sm text-ink-muted">
-              {vi ? 'Không có hàng cách ly.' : 'No quarantined lines.'}
-            </li>
-          ) : (
-            quarantine.map((line) => (
-              <QuarantineRow
-                key={`${line.returnId}-${String(line.lineIndex)}`}
-                vi={vi}
-                line={line}
-                bins={binOptions}
-                assignments={assignments}
-                busy={busy}
-                onResolve={onResolve}
-              />
-            ))
-          )}
-        </ul>
-      ) : slips.length === 0 ? (
+      {loading ? null : slips.length === 0 ? (
         mode === 'awaiting_receipt' && returning.length > 0 ? null : (
           <p className="mt-4 text-sm text-ink-muted">
             {mode === 'awaiting_receipt'
@@ -640,7 +559,6 @@ function InspectForm({
                 }
                 options={[
                   { value: 'restock', label: vi ? 'Nhập lại ô bán' : 'Restock' },
-                  { value: 'quarantine', label: vi ? 'Cách ly' : 'Quarantine' },
                   { value: 'discard', label: vi ? 'Loại bỏ' : 'Discard' },
                 ]}
               />
@@ -712,7 +630,7 @@ function InspectForm({
             controlSize="sm"
             className="w-28 font-mono"
           />
-          <NumberInput
+          <CountInput
             label={vi ? 'Số lượng' : 'Qty'}
             aria-label={vi ? 'Số lượng vật tư hoàn' : 'Material quantity'}
             min={1}
@@ -785,55 +703,5 @@ function InspectForm({
         {vi ? 'Lưu kết quả kiểm' : 'Save inspection'}
       </Button>
     </div>
-  )
-}
-
-function QuarantineRow({
-  vi,
-  line,
-  bins,
-  assignments,
-  busy,
-  onResolve,
-}: {
-  vi: boolean
-  line: QuarantineLine
-  bins: BinGridOption[]
-  assignments: SkuBinAssignmentRecord[]
-  busy: boolean
-  onResolve: (
-    line: QuarantineLine,
-    action: 'restock' | 'discard',
-    binLocationId: string,
-  ) => Promise<void>
-}) {
-  const [binOverride, setBinOverride] = useState<string | null>(null)
-  const binLocationId = binOverride ?? preferredBinIdForSku(line.sellerSku, assignments)
-  return (
-    <li className="flex flex-wrap items-center gap-2 rounded-md border border-line px-3 py-2 text-sm">
-      <span className="font-mono font-semibold">{displayRef(line.rmaCode)}</span>
-      <span className="font-mono">{line.sellerSku}</span>
-      <span>× {line.quantity}</span>
-      <BinGridPicker
-        aria-label={`${vi ? 'Ô nhập lại' : 'Restock bin'} ${line.sellerSku}`}
-        placeholder={vi ? 'Ô nhập lại' : 'Restock bin'}
-        title={vi ? 'Chọn ô kệ' : 'Choose a bin'}
-        confirmLabel={vi ? 'Xác nhận' : 'Confirm'}
-        searchPlaceholder={vi ? 'Tìm mã kệ hoặc SKU' : 'Search bin code or SKU'}
-        emptyText={vi ? 'Không có ô khớp.' : 'No matching bin.'}
-        closeLabel={vi ? 'Đóng' : 'Close'}
-        vi={vi}
-        className="w-44"
-        value={binLocationId}
-        onChange={setBinOverride}
-        bins={bins}
-      />
-      <Button size="sm" disabled={busy} onClick={() => void onResolve(line, 'restock', binLocationId)}>
-        {vi ? 'Nhập lại' : 'Restock'}
-      </Button>
-      <Button variant="secondary" size="sm" disabled={busy} onClick={() => void onResolve(line, 'discard', '')}>
-        {vi ? 'Loại bỏ' : 'Discard'}
-      </Button>
-    </li>
   )
 }

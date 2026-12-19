@@ -1,10 +1,10 @@
 import { ListReturnsQueryDto } from './dto/list-query.dto';
-import { Body, Controller, Get, HttpStatus, Param, ParseIntPipe, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpStatus, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { ReturnsService } from './returns.service';
 import { ReturnRequestDocument } from './schemas/return-request.schema';
 import { InspectionResult, RETURN_REASON_LABELS, ReturnReason, ReturnStatus } from './enums/return.enums';
-import { InspectReturnDto, ResolveQuarantineDto, ReturnActionDto } from './dto/return.dto';
+import { InspectReturnDto, ReturnActionDto } from './dto/return.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
@@ -111,25 +111,6 @@ export class ReturnsController {
     return { items: items.map((row) => toReturnResponse(row, codes)), total, page: p, limit: l };
   }
 
-  @Get('quarantine')
-  @Roles(UserRole.ADMIN, UserRole.STORE_OWNER, UserRole.WAREHOUSE_STAFF)
-  @ApiOperation({ summary: 'Hàng đang cách ly chờ xử lý (mọi phiếu), cũ nhất trước.' })
-  quarantine(): ReturnType<ReturnsService['listQuarantine']> {
-    return this.returnsService.listQuarantine();
-  }
-
-  @Post(':id/quarantine/:lineIndex/resolve')
-  @Roles(UserRole.WAREHOUSE_STAFF, UserRole.ADMIN)
-  @ApiOperation({ summary: 'Xử lý 1 dòng cách ly: restock (nhập lại ô bán, ghi sổ cái) hoặc discard (loại bỏ).' })
-  async resolveQuarantine(
-    @Param('id') id: string,
-    @Param('lineIndex', ParseIntPipe) lineIndex: number,
-    @Body() dto: ResolveQuarantineDto,
-    @CurrentUser() user: AuthenticatedUser,
-  ): Promise<Record<string, unknown>> {
-    return toReturnResponse(await this.returnsService.resolveQuarantine(id, lineIndex, dto, user.userId));
-  }
-
   @Post(':id/create-replacement')
   @Roles(UserRole.STORE_OWNER, UserRole.ADMIN)
   @ApiOperation({ summary: 'Tạo lại đơn thay thế cho phiếu đổi hàng (khi lần tạo tự động bị lỗi).' })
@@ -193,7 +174,7 @@ export class ReturnsController {
 
   @Post(':id/inspect')
   @Roles(UserRole.WAREHOUSE_STAFF, UserRole.ADMIN)
-  @ApiOperation({ summary: '[Kho] Kiểm đủ từng SKU: restock/quarantine/discard, phiếu → closed. return_refund trả đủ nhóm → canceled cùng transaction nhập tồn.' })
+  @ApiOperation({ summary: '[Kho] Kiểm đủ từng SKU: restock/discard, phiếu → closed. return_refund trả đủ nhóm → canceled cùng transaction nhập tồn.' })
   async inspect(@Param('id') id: string, @Body() dto: InspectReturnDto, @CurrentUser() user: AuthenticatedUser): Promise<Record<string, unknown>> {
     return toReturnResponse(await this.returnsService.inspect(id, dto, user.userId));
   }

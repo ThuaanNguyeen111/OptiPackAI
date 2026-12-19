@@ -435,6 +435,12 @@ describe('phiếu nhập nhiều dòng', () => {
     expect(pickOverflowNote(line({ ...base, quantity: 15, keepExtra: true }), true)).toBe('Ô giữ 25/20 (tối đa 26).')
   })
 
+  it('hàng cứng bỏ qua cờ giữ dư — số vẫn theo sức chứa gốc', () => {
+    const hard = { onHand: 0, capacity: 10, quantity: 13, inReserve: false, keepExtra: true, hard: true }
+    expect(projectBinFill(hard)).toEqual({ limit: 10, inBin: 10, toReserve: 3 })
+    expect(pickOverflowNote(hard, true)).toBe('Ô còn chỗ 10. Dư 3 cái sang khu lưu trữ khi lưu.')
+  })
+
   it('ảnh nhiều tờ thì lấy số phiếu đầu, các số còn lại không đưa vào ô', () => {
     expect(primaryDocumentNo('PX-9101, PX-9201, PX-9202')).toBe('PX-9101')
     expect(extraDocumentCount('PX-9101, PX-9201, PX-9202')).toBe(3)

@@ -5,7 +5,8 @@ import { useState } from 'react'
 import { PortalProvider } from '../context/portal-provider'
 import { ToastProvider } from '../components/ui/Toast'
 import { AdminWarehousePage } from '../pages/AdminWarehousePage'
-import { ApiError } from '../lib/api'
+import { ApiError, formatApiError } from '../lib/api'
+import { useActionError } from '../hooks/useActionError'
 import type { BinLocationRecord, WarehouseZoneRecord } from '../types/warehouse-admin'
 
 const warehouse = {
@@ -72,9 +73,21 @@ vi.mock('../hooks/useAdminWarehouse', () => ({
   useAdminWarehouse: () => {
     const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null)
     const selectedZone = zones.find((zone) => zone.id === selectedZoneId) ?? null
+    const { error, setError } = useActionError()
+    // Như hook thật: thao tác ghi lỗi thì tự báo rồi ném tiếp.
+    const reporting =
+      (fn: (...args: unknown[]) => unknown) =>
+      async (...args: unknown[]) => {
+        try {
+          return await fn(...args)
+        } catch (err: unknown) {
+          setError(formatApiError(err))
+          throw err
+        }
+      }
     return {
-      error: null,
-      setError: () => undefined,
+      error,
+      setError,
       loading: false,
       mutating: false,
       showInactive: false,
@@ -90,8 +103,8 @@ vi.mock('../hooks/useAdminWarehouse', () => ({
       assignments: [],
       unassigned: [],
       selectZone: setSelectedZoneId,
-      createZone: (...args: unknown[]) => createZone(...args),
-      createRack: (...args: unknown[]) => createRack(...args),
+      createZone: reporting(createZone),
+      createRack: reporting(createRack),
       reload: () => Promise.resolve(),
       reloadUnassigned: () => Promise.resolve(),
     }
@@ -172,7 +185,10 @@ describe('Cấu hình kho — Khu và kệ', () => {
     renderLayout()
     await fillZoneForm('KA', 'Khu A')
     expect(await screen.findByRole('alert')).toHaveProperty('textContent', expect.stringContaining('Mã khu đã tồn tại trong kho này.'))
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
     expect(screen.queryByText('Đã tạo khu.')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Đã hiểu' }))
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('mở khu thì có ô tìm và lọc kệ ngay khi gõ', async () => {

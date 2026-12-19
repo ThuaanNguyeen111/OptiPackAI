@@ -3,7 +3,7 @@ import type { AuthState } from '@/features/auth/auth-store';
 import { defaultFeaturesFor } from '@/features/auth/role-permissions';
 import { ApiError } from '@/lib/api/api-error';
 import { isId, readList } from '@/lib/api/response';
-import { activeWarehouse, cleanBinCode, readBinDetail, readBinSummary, readItem, readZone, type Occupancy, type StockOverview } from './stock-model';
+import { activeWarehouse, cleanBinCode, readBinDetail, readBinSummary, readItem, readZone, type Occupancy, type StockOverview, type Warehouse } from './stock-model';
 
 type Reader = { get(path: string, options?: { query: { occupancy: Occupancy } }): Promise<unknown> };
 const warehousePath = '/warehouse/warehouses';
@@ -22,8 +22,8 @@ export function createStockRepository(client: Reader) {
 
   return {
     bins,
-    async overview(): Promise<StockOverview | null> {
-      const warehouse = activeWarehouse(await client.get(warehousePath));
+    async overview(selectedWarehouse?: Warehouse): Promise<StockOverview | null> {
+      const warehouse = selectedWarehouse ?? activeWarehouse(await client.get(warehousePath));
       if (!warehouse) return null;
       const path = `${warehousePath}/${warehouse.id}`;
       const [allBins, assignments, zones] = await Promise.all([

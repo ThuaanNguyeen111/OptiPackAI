@@ -1,5 +1,5 @@
 import { ApiError } from '@/lib/api/api-error';
-import { PickOutbox, pendingQuantity } from '@/features/picking/pick-outbox';
+import { PickOutbox, pendingQuantity, pickRejectionMessage } from '@/features/picking/pick-outbox';
 import {
   activeLine, AlreadyPickedError, deadlineLabel, makePickWrite, matchPickScan, readGroup, readLine, resolvePickScan, withPending,
   type PickDetail,
@@ -111,4 +111,20 @@ it('lỗi lượt cũ dừng gửi lại, giữ cảnh báo cho nhân viên đ�
   expect(pendingQuantity([failed], groupId, 2, 'AO-SAN')).toBe(0);
   await queue.dismiss('picker-a', failed);
   expect(await queue.list('picker-a')).toEqual([]);
+});
+
+it('lỗi thiếu tồn hiển thị lời hướng dẫn, kể cả lượt đã lưu từ phiên bản cũ', async () => {
+  const queue = new PickOutbox(memoryStorage(), 'test');
+  const raw = `SKU "AO-SAN" không đủ tồn kho tại kho "${warehouseId}" (cần 2) — dùng POST .../fulfillment/report-missing để báo thiếu hàng.`;
+  const send = jest.fn().mockRejectedValue(new ApiError(raw, { status: 409, errorCode: 'ORD_GROUP_INSUFFICIENT_STOCK' }));
+  await queue.enqueue('picker-a', makePickWrite(detail, resolvePickScan(detail.lines, 'A-01', null), 2, 'manual', 'evt-2'));
+  await queue.sync('picker-a', send, () => true);
+
+  const [failed] = await queue.list('picker-a');
+  expect(failed.error).toBe(raw);
+  expect(failed.errorCode).toBe('ORD_GROUP_INSUFFICIENT_STOCK');
+  const message = 'Ô đang lấy không đủ hàng. Kiểm tra ô phụ hoặc báo thiếu nếu hết hàng.';
+  expect(pickRejectionMessage(failed)).toBe(message);
+  expect(pickRejectionMessage({ error: raw })).toBe(message);
+  expect(pickRejectionMessage({ error: `Debug: ${warehouseId}` })).toBe('Chưa thể xác nhận số món vừa lấy.');
 });

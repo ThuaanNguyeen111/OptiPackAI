@@ -2,12 +2,11 @@ import { apiRequest } from '../lib/api'
 import { listShipments } from './shipments.api'
 import type {
   InspectReturnLineInput,
-  QuarantineLine,
   ReturnActionInput,
   ReturnListResult,
   ReturnRequest,
 } from '../types/returns'
-import { mapQuarantineLine, mapReturnRequest } from '@optipack/ops-core/returns'
+import { mapReturnRequest } from '@optipack/ops-core/returns'
 import { asRecord, pickNumber } from '@optipack/ops-core/parse'
 
 function toQuery(params: Record<string, string | undefined>): string {
@@ -169,31 +168,6 @@ export async function createReplacementReturn(
     await apiRequest<unknown>(
       `/returns/${encodeURIComponent(id)}/create-replacement`,
       { method: 'POST', auth: true },
-    ),
-  )
-}
-
-export async function listQuarantine(): Promise<QuarantineLine[]> {
-  const res = await apiRequest<unknown>('/returns/quarantine', { auth: true })
-  if (!Array.isArray(res)) return []
-  return res.map(mapQuarantineLine).filter((line): line is QuarantineLine => line !== null)
-}
-
-export async function resolveQuarantine(
-  id: string,
-  lineIndex: number,
-  input: {
-    action: 'restock' | 'discard'
-    warehouse_id?: string
-    bin_location_id?: string
-    note?: string
-    confirm_other_bin?: boolean
-  },
-): Promise<ReturnRequest> {
-  return requireReturn(
-    await apiRequest<unknown>(
-      `/returns/${encodeURIComponent(id)}/quarantine/${String(lineIndex)}/resolve`,
-      { method: 'POST', body: input, auth: true },
     ),
   )
 }
