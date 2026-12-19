@@ -1,3 +1,5 @@
+import { allowsOverCapacity, sizeKindForGroup } from './category-size'
+
 /** BE `SOFT_OVER_CAPACITY_RATIO` — hàng mềm được xếp vượt sức chứa tới +30% (phải xác nhận). */
 export const SOFT_OVER_CAPACITY_RATIO = 0.3
 
@@ -52,15 +54,40 @@ export function binFillMessage(check: BinFillCheck, capacity: number | null, vi:
   }
 }
 
-/** Mã danh mục cứng (`allowOverCapacity === false`), gồm cả danh mục con. */
-export function hardCategoryCodes(tree: { code: string; allowOverCapacity?: boolean; children?: unknown[] }[]): Set<string> {
+type CategoryNode = {
+  code: string
+  name?: string
+  allowOverCapacity?: boolean
+  children?: unknown[]
+}
+
+function isHardGroup(row: CategoryNode): boolean {
+  return row.allowOverCapacity === false || !allowsOverCapacity(sizeKindForGroup({ code: row.code, name: row.name ?? row.code }))
+}
+
+/** Mã danh mục cứng: cờ `allowOverCapacity === false`, nhóm GIAY/PHUKIEN (nhãn «Hàng cứng»), và mọi loại con. */
+export function hardCategoryCodes(tree: CategoryNode[]): Set<string> {
   const out = new Set<string>()
-  const walk = (rows: { code: string; allowOverCapacity?: boolean; children?: unknown[] }[]) => {
+  const walk = (rows: CategoryNode[], parentHard: boolean) => {
     for (const row of rows) {
-      if (row.allowOverCapacity === false) out.add(row.code)
-      if (Array.isArray(row.children)) walk(row.children as typeof rows)
+      const hard = parentHard || isHardGroup(row)
+      if (hard) out.add(row.code)
+      if (Array.isArray(row.children)) walk(row.children as CategoryNode[], hard)
     }
   }
-  walk(tree)
+  walk(tree, false)
   return out
+}
+
+/** Tiền tố danh mục của SKU nội bộ `DEP-008-XANHLA-28` → `DEP`. */
+export function skuCategoryCode(sku: string | null | undefined): string {
+  const raw = (sku ?? '').trim().toUpperCase()
+  if (!raw) return ''
+  const dash = raw.indexOf('-')
+  return dash === -1 ? raw : raw.slice(0, dash)
+}
+
+export function skuIsHardCategory(sku: string | null | undefined, hard: ReadonlySet<string>): boolean {
+  const code = skuCategoryCode(sku)
+  return code.length > 0 && hard.has(code)
 }

@@ -52,4 +52,20 @@ describe('useLocalQueuePagination', () => {
     expect(result.current.page).toBe(1)
     expect(result.current.total).toBe(5)
   })
+
+  it('stays on the current page when a row is edited in place', () => {
+    const first = Array.from({ length: 12 }, (_, i) => ({ key: `row-${i}`, keepExtra: false }))
+    const { result, rerender } = renderHook(
+      ({ items }: { items: { key: string; keepExtra: boolean }[] }) => useLocalQueuePagination(items, 5),
+      { initialProps: { items: first } },
+    )
+
+    act(() => result.current.setPage(2))
+    expect(result.current.page).toBe(2)
+
+    const edited = first.map((row, i) => (i === 6 ? { ...row, keepExtra: true } : { ...row }))
+    rerender({ items: edited })
+    expect(result.current.page).toBe(2)
+    expect(result.current.pagedItems[1]).toEqual({ key: 'row-6', keepExtra: true })
+  })
 })

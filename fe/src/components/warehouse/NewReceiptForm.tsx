@@ -2,10 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, Plus, RotateCcw, Trash2, X } from 'lucide-react'
 import {
   createStockReceipt,
+  listCategories,
   rejectStockReceipt,
   openWarehouseDocument,
   stockReceiptDocumentPath,
 } from '../../api/warehouse.api'
+import { hardCategoryCodes, skuIsHardCategory } from '../../lib/bin-capacity'
 import { formatApiError, getApiErrorCode } from '../../lib/api'
 import { binDisplayCode } from '../../lib/bin-occupancy'
 import { describeBinPlacementBlock, overCapacityQuestion } from '../../lib/bin-placement'
@@ -216,11 +218,26 @@ export function NewReceiptForm({
   const [error, setError] = useState<string | null>(null)
   const [savedNotice, setSavedNotice] = useState<string | null>(null)
   const [queueHint, setQueueHint] = useState<string | null>(null)
+  const [hardCategories, setHardCategories] = useState<Set<string>>(() => new Set())
   const { confirm, confirmDialog } = useConfirm()
   const t = (a: string, b: string) => (vi ? a : b)
 
   const dirty = session.drafts.some((d) => d.evidence.photoUrls.length > 0 || d.lines.some((line) => line.quantity > 0))
   useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange])
+  useEffect(() => {
+    let cancelled = false
+    listCategories(false)
+      .then((tree) => {
+        if (!cancelled) setHardCategories(hardCategoryCodes(tree))
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const lineIsHard = (line: Pick<ReceiptLine, 'masterSku' | 'sellerSku'>) =>
+    skuIsHardCategory(line.masterSku, hardCategories) || skuIsHardCategory(line.sellerSku, hardCategories)
 
   function patchActive(next: (draft: ReceiptDraft) => ReceiptDraft) {
     setSession((prev) => ({
@@ -573,7 +590,14 @@ export function NewReceiptForm({
     setBusy(true)
     setError(null)
     try {
-      const receipt = await submit(buildReceiptInput(evidence, header, lines, active.eventId))
+      const receipt = await submit(
+        buildReceiptInput(
+          evidence,
+          header,
+          lines.map((line) => (lineIsHard(line) ? { ...line, keepExtra: false } : line)),
+          active.eventId,
+        ),
+      )
       if (!receipt) return
       await openWarehouseDocument(stockReceiptDocumentPath(warehouseId, receipt.id)).catch(() => {
         // Phiếu đã lưu, in lại được ở tab Phiếu nhập.
@@ -815,8 +839,9 @@ export function NewReceiptForm({
                 const mismatch = isMismatch(evidence, lines, line)
                 const across = group.length > 1 ? t(` (cộng ${group.length} ô)`, ` (${group.length} bins)`) : ''
                 const slipLabel = evidence.scan?.lines.find((l) => l.index === line.slipIndex)
-                const overflowNote = pickOverflowNote(line, vi)
-                const fill = projectBinFill(line)
+                const hard = lineIsHard(line)
+                const overflowNote = pickOverflowNote({ ...line, hard }, vi)
+                const fill = projectBinFill({ ...line, hard })
                 return (
                   <li key={line.key} className="space-y-2 px-3 py-2.5">
                     <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 @2xl:grid-cols-[minmax(0,1fr)_6.5rem_auto]">
@@ -895,7 +920,7 @@ export function NewReceiptForm({
                           : t(`Khớp phiếu: ${slipQty} cái${across}`, `Matches the slip: ${slipQty}${across}`)}
                       </p>
                     ) : null}
-                    {line.capacity !== null && !line.inReserve && line.onHand + line.quantity > line.capacity ? (
+                    {line.capacity !== null && !line.inReserve && !hard && line.onHand + line.quantity > line.capacity ? (
                       <Checkbox
                         checked={line.keepExtra === true}
                         onChange={(e) => patchLine(line.key, { keepExtra: e.target.checked })}

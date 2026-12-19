@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { binFillMessage, checkBinFill, hardCategoryCodes } from './bin-capacity'
+import { binFillMessage, checkBinFill, hardCategoryCodes, skuCategoryCode, skuIsHardCategory } from './bin-capacity'
 
 describe('checkBinFill', () => {
   it('allows filling up to capacity', () => {
@@ -36,9 +36,36 @@ describe('binFillMessage', () => {
 describe('hardCategoryCodes', () => {
   it('collects categories that forbid overfilling, including children', () => {
     const codes = hardCategoryCodes([
-      { code: 'AO', allowOverCapacity: true },
+      { code: 'AO', name: 'Áo', allowOverCapacity: true },
       { code: 'GIAY', allowOverCapacity: false, children: [{ code: 'SANDAL', allowOverCapacity: false }] },
     ])
     expect([...codes].sort()).toEqual(['GIAY', 'SANDAL'])
+  })
+
+  it('treats GIAY/PHUKIEN groups as hard even when the type still allows over-capacity', () => {
+    const codes = hardCategoryCodes([
+      {
+        code: 'GIAY',
+        name: 'Giày dép',
+        allowOverCapacity: true,
+        children: [{ code: 'DEP', name: 'Dép', allowOverCapacity: true }],
+      },
+      {
+        code: 'PHUKIEN',
+        name: 'Phụ kiện',
+        children: [{ code: 'TUIXACH', name: 'Túi xách', allowOverCapacity: true }],
+      },
+    ])
+    expect([...codes].sort()).toEqual(['DEP', 'GIAY', 'PHUKIEN', 'TUIXACH'])
+  })
+})
+
+describe('skuIsHardCategory', () => {
+  const hard = new Set(['DEP', 'TUIXACH'])
+
+  it('reads the category prefix of a master SKU', () => {
+    expect(skuCategoryCode('DEP-008-XANHLA-28')).toBe('DEP')
+    expect(skuIsHardCategory('TUIXACH-009-XANHDUONG-18', hard)).toBe(true)
+    expect(skuIsHardCategory('AOTHUN-001-DEN-M', hard)).toBe(false)
   })
 })
