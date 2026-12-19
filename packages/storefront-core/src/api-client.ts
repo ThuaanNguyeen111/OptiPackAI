@@ -1,4 +1,4 @@
-import type { AdminCategory, AdminExpressOrder, DeliveryOptionView, AdminProduct, Category, Customer, SaveAdminCategory, ExchangeOption, Product, SaveAdminProduct, SkuOptions, StorefrontOrder, StorefrontOrderDetail, StorefrontReturn, StorefrontReturnDetail, StorefrontReturnType } from './types'
+import type { AdminCategory, AdminExpressOrder, DeliveryOptionView, AdminProduct, Category, Customer, SaveAdminCategory, Product, SaveAdminProduct, SkuOptions, StorefrontOrder, StorefrontOrderDetail, StorefrontReturn, StorefrontReturnDetail, StorefrontReturnType } from './types'
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3000'
 // Mỗi website (AURELLE, Chợ Phiên…) gửi mã shop của mình; thiếu thì backend coi là AURELLE.
@@ -157,18 +157,13 @@ export async function cancelOrder(id: string, reason?: string) {
   return request<StorefrontOrder>(`/storefront/orders/${encodeURIComponent(id)}/cancel`, { method: 'POST', body: JSON.stringify({ reason: reason?.trim() || undefined }) })
 }
 
-export async function createReturn(orderId: string, input: { type: StorefrontReturnType; items: { sku: string; quantity: number; reason_code: string }[]; exchangeItems?: { sku: string; quantity: number }[]; customerNote?: string }) {
-  return request<StorefrontReturn>(`/storefront/orders/${encodeURIComponent(orderId)}/returns`, { method: 'POST', body: JSON.stringify({ type: input.type, items: input.items, exchange_items: input.type === 'exchange' ? input.exchangeItems : undefined, customer_note: input.customerNote?.trim() || undefined }) })
+export async function createReturn(orderId: string, input: { type: StorefrontReturnType; items: { sku: string; quantity: number; reason_code: string }[]; customerNote?: string }) {
+  return request<StorefrontReturn>(`/storefront/orders/${encodeURIComponent(orderId)}/returns`, { method: 'POST', body: JSON.stringify({ type: input.type, items: input.items, customer_note: input.customerNote?.trim() || undefined }) })
 }
 
 /** Khách tự hủy yêu cầu trả hàng khi cửa hàng chưa xử lý. */
 export async function cancelReturn(id: string) {
   return request<StorefrontReturn>(`/storefront/returns/${encodeURIComponent(id)}/cancel`, { method: 'POST' })
-}
-
-/** Biến thể có thể đổi sang cho từng sản phẩm trong đơn. */
-export async function getExchangeOptions(orderId: string) {
-  return request<ExchangeOption[]>(`/storefront/orders/${encodeURIComponent(orderId)}/exchange-options`)
 }
 
 export async function getReturns() {

@@ -8,7 +8,6 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Segmented } from '@/components/ui/Segmented';
-import { Sheet } from '@/components/ui/Sheet';
 import { Text } from '@/components/ui/Text';
 import { useAuth } from '@/features/auth/auth-store';
 import type { LocalEntry } from '@/features/picking/pick-outbox';
@@ -17,30 +16,26 @@ import { shipping } from '@/features/shipping/shipping-repository';
 import { ApiError } from '@/lib/api/api-error';
 import { errorMessage } from '@/lib/errors';
 import { useTheme } from '@/theme/theme';
-import { RETURN_TYPE_LABELS, type QuarantineLine, type ReturnRequest } from '@optipack/ops-core/returns';
+import { RETURN_TYPE_LABELS, type ReturnRequest } from '@optipack/ops-core/returns';
 import type { Shipment } from '@optipack/ops-core/shipments';
-import { otherBinMessage, preferredReturnBin, type BinPick, type ReceiveWrite } from './warehouse-returns-model';
+import type { ReceiveWrite } from './warehouse-returns-model';
 import { warehouseReturns, warehouseReturnsOwner } from './warehouse-returns-repository';
-import { ReturnBinPicker, ReturnWarehousePicker, useReturnStock } from './ReturnStockPicker';
 import { SealPhotos } from './SealPhotos';
 
-type Mode = 'awaiting' | 'received' | 'quarantine';
+type Mode = 'awaiting' | 'received';
 const MODES: { value: Mode; label: string }[] = [
   { value: 'awaiting', label: 'Chờ nhận' },
   { value: 'received', label: 'Chờ kiểm' },
-  { value: 'quarantine', label: 'Cách ly' },
 ];
 const EMPTY: Record<Mode, string> = {
   awaiting: 'Không có kiện hoặc phiếu chờ nhận.',
   received: 'Không có phiếu nào chờ kiểm.',
-  quarantine: 'Không có hàng nào đang cách ly.',
 };
 
 type Data = {
   returning: Shipment[];
   awaiting: ReturnRequest[];
   received: ReturnRequest[];
-  quarantine: QuarantineLine[];
 };
 
 export function WarehouseReturnsScreen(): React.JSX.Element {
@@ -60,7 +55,6 @@ function WarehouseReturns({ owner }: { owner: string }): React.JSX.Element {
   const [notice, setNotice] = useState('');
   const [scanning, setScanning] = useState(false);
   const [selectedReceipt, setSelectedReceipt] = useState<string | null>(null);
-  const [resolving, setResolving] = useState<QuarantineLine | null>(null);
   const loadId = useRef(0);
   const receiving = useRef(false);
 
@@ -74,14 +68,13 @@ function WarehouseReturns({ owner }: { owner: string }): React.JSX.Element {
       const saved = await warehouseReturns.entries(owner);
       if (request !== loadId.current) return;
       setEntries(saved);
-      const [returning, awaiting, received, quarantine] = await Promise.all([
+      const [returning, awaiting, received] = await Promise.all([
         warehouseReturns.returning().catch(() => []),
         warehouseReturns.slips('awaiting_receipt'),
         warehouseReturns.slips('received'),
-        warehouseReturns.quarantine(),
       ]);
       if (request !== loadId.current) return;
-      setData({ returning, awaiting, received, quarantine });
+      setData({ returning, awaiting, received });
       setSelectedReceipt((current) => awaiting.some((slip) => slip.id === current) ? current : awaiting[0]?.id ?? null);
     } catch (err) {
       if (request === loadId.current) setError(errorMessage(err));
@@ -147,7 +140,6 @@ function WarehouseReturns({ owner }: { owner: string }): React.JSX.Element {
   const counts: Record<Mode, number> = {
     awaiting: (data?.awaiting.length ?? 0) + (data?.returning.length ?? 0),
     received: data?.received.length ?? 0,
-    quarantine: data?.quarantine.length ?? 0,
   };
 
   const header = (
@@ -189,10 +181,10 @@ function WarehouseReturns({ owner }: { owner: string }): React.JSX.Element {
           onScan={(code) => { setScanning(false); void lookUp(code); }}
         />
       ) : null}
-      <FlatList<Shipment | ReturnRequest | QuarantineLine>
+      <FlatList<Shipment | ReturnRequest>
         contentContainerClassName="gap-3 px-4 pb-6 pt-3"
         data={rows}
-        keyExtractor={(item) => ('lineIndex' in item ? `${item.returnId}:${String(item.lineIndex)}` : 'shipmentCode' in item ? `shipment:${item.id}` : `return:${item.id}`)}
+        keyExtractor={(item) => ('shipmentCode' in item ? `shipment:${item.id}` : `return:${item.id}`)}
         refreshing={loading && data !== null}
         onRefresh={() => void load()}
         ListHeaderComponent={header}
@@ -203,7 +195,6 @@ function WarehouseReturns({ owner }: { owner: string }): React.JSX.Element {
           </View>
         )}
         renderItem={({ item }) => {
-          if ('lineIndex' in item) return <QuarantineRow line={item} onResolve={() => setResolving(item)} />;
           if ('shipmentCode' in item) {
             return (
               <ShipmentRow
@@ -228,13 +219,6 @@ function WarehouseReturns({ owner }: { owner: string }): React.JSX.Element {
           );
         }}
       />
-      {resolving ? (
-        <ResolveSheet
-          line={resolving}
-          onClose={() => setResolving(null)}
-          onDone={(text) => { setResolving(null); setNotice(text); void load(); }}
-        />
-      ) : null}
     </View>
   );
 }
@@ -297,65 +281,5 @@ function SlipRow({ slip, queued, busy, expanded, onSelect, onReceive }: {
       ) : null}
       {queued ? <Badge tone="warning">Chờ gửi</Badge> : null}
     </Card>
-  );
-}
-
-function QuarantineRow({ line, onResolve }: { line: QuarantineLine; onResolve: () => void }): React.JSX.Element {
-  return (
-    <Card className="gap-3 p-4">
-      <View className="gap-1">
-        <View className="flex-row justify-between gap-3">
-          <Text className="min-w-0 flex-1 font-mono text-base">{line.sellerSku}</Text>
-          <Text className="font-medium tabular-nums">×{line.quantity}</Text>
-        </View>
-        <Text className="text-ink-muted">{[line.rmaCode, line.note].filter(Boolean).join(' · ')}</Text>
-      </View>
-      <Button size="md" variant="secondary" onPress={onResolve}>Xử lý</Button>
-    </Card>
-  );
-}
-
-/** Cách ly → nhập lại ô (quét mã ô) hoặc loại bỏ. SKU đã ở ô khác thì hỏi lại trước khi gửi xác nhận. */
-function ResolveSheet({ line, onClose, onDone }: { line: QuarantineLine; onClose: () => void; onDone: (text: string) => void }) {
-  const selection = useReturnStock();
-  const [override, setOverride] = useState<BinPick | null>(null);
-  const bin = override?.warehouseId === selection.stock?.warehouse.id ? override : preferredReturnBin(line.sellerSku, selection.stock);
-  const [busy, setBusy] = useState<'restock' | 'discard' | null>(null);
-  const [error, setError] = useState('');
-  const [confirm, setConfirm] = useState<string | null>(null);
-
-  async function submit(action: 'restock' | 'discard', confirmOtherBin: boolean) {
-    setBusy(action);
-    setError('');
-    try {
-      await warehouseReturns.resolveQuarantine(line, action, bin, confirmOtherBin);
-      onDone(action === 'restock' ? `Đã nhập ${line.sellerSku} vào ô ${bin?.code ?? ''}.` : `Đã loại bỏ ${line.sellerSku}.`);
-    } catch (err) {
-      const ask = otherBinMessage(err);
-      if (ask) setConfirm(ask);
-      else setError(errorMessage(err));
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  return (
-    <Sheet title={`Xử lý ${line.sellerSku} ×${String(line.quantity)}`} onClose={onClose}>
-      {error ? <Alert tone="danger">{error}</Alert> : null}
-      {confirm ? (
-        <>
-          <Alert tone="warning">{confirm}</Alert>
-          <Button loading={busy === 'restock'} onPress={() => void submit('restock', true)}>Vẫn nhập vào ô {bin?.code}</Button>
-          <Button variant="secondary" onPress={() => setConfirm(null)}>Chọn ô khác</Button>
-        </>
-      ) : (
-        <>
-          <ReturnWarehousePicker selection={selection} disabled={busy !== null} />
-          <ReturnBinPicker stock={selection.stock} sku={line.sellerSku} value={bin} onChange={setOverride} disabled={busy !== null} />
-          <Button loading={busy === 'restock'} disabled={!bin || busy !== null} onPress={() => void submit('restock', false)}>Nhập lại ô</Button>
-          <Button variant="danger" loading={busy === 'discard'} disabled={busy !== null} onPress={() => void submit('discard', false)}>Loại bỏ</Button>
-        </>
-      )}
-    </Sheet>
   );
 }

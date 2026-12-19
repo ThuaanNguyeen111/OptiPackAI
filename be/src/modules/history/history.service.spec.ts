@@ -129,4 +129,19 @@ describe('HistoryService (23/10/2026)', () => {
     await expect(service.timeline('ng-261022-a2b3c4d5e6')).resolves.toEqual(res);
     expect(models.group.findOne).toHaveBeenCalledWith({ group_code: 'NG-261022-A2B3C4D5E6' });
   });
+
+  it('đăng nhập thất bại: lý do bằng tiếng Việt, IP và thiết bị tách riêng, không lộ mã lỗi hay User-Agent thô', async () => {
+    const { service } = build({
+      login: [{
+        _id: new Types.ObjectId(), created_at: new Date(), success: false, failure_reason: 'invalid_credentials',
+        email_attempted: 'warehouse@optipackai.com', ip_address: '172.68.211.154', user_id: null,
+        user_agent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0',
+      }],
+    });
+    const res = await service.list(user(UserRole.ADMIN), { category: 'auth' });
+    const item = res.items[0];
+    expect(item?.summary).toBe('Đăng nhập thất bại: sai email hoặc mật khẩu — warehouse@optipackai.com');
+    expect(item?.summary).not.toContain('invalid_credentials');
+    expect(item?.details).toEqual({ email: 'warehouse@optipackai.com', ip: '172.68.211.154', device: 'Edge trên Windows' });
+  });
 });

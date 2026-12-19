@@ -33,6 +33,15 @@ const sizeClasses: Record<ButtonSize, { box: string; square: string }> = {
   lg: { box: 'h-10 gap-2 px-4', square: 'size-10' },
 }
 
+/** Hộp thoại tự đặt focus vào nút X sau cú bấm chuột; chỉ hiện chú thích khi focus đến từ bàn phím. */
+function focusFromKeyboard(el: HTMLElement): boolean {
+  try {
+    return el.matches(':focus-visible')
+  } catch {
+    return true
+  }
+}
+
 export function Button({
   variant = 'primary',
   size = 'md',
@@ -82,7 +91,7 @@ export function Button({
       }}
       onFocus={(e) => {
         onFocus?.(e)
-        if (hint) tip.show(e.currentTarget)
+        if (hint && focusFromKeyboard(e.currentTarget)) tip.show(e.currentTarget)
       }}
       onBlur={(e) => {
         onBlur?.(e)

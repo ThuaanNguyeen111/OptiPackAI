@@ -118,7 +118,7 @@ Danh sách nhóm đơn và thông báo gọi `limit` 20–30, cuộn thêm bằn
 ### 4.5 Nhận kiện hoàn, kiểm hàng hoàn (dòng 8)
 
 - Kiện giao thất bại quay về: `POST /shipments/:id/receive-return`.
-- Hàng khách trả: `POST /returns/:id/receive`, sau đó `POST /returns/:id/inspect` (kết quả restock / quarantine / discard).
+- Hàng khách trả: `POST /returns/:id/receive`, sau đó `POST /returns/:id/inspect` (kết quả restock / discard; đã bỏ quarantine 19/12/2026).
 - Chụp ảnh tình trạng hàng (không bắt buộc): gửi ảnh lên `POST /proof-photos` rồi gửi `photo_urls` kèm `POST /returns/:id/inspect` (mục 9a).
 
 ## 5. Packaging Staff (đợt 2)

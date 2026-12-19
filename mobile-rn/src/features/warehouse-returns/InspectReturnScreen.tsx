@@ -20,6 +20,7 @@ import { warehouseReturns } from './warehouse-returns-repository';
 import { ReturnBinPicker, ReturnWarehousePicker, useReturnStock } from './ReturnStockPicker';
 import { SealPhotos } from './SealPhotos';
 
+/** Kiểm hàng hoàn: mỗi dòng chọn Nhập lại ô (quét mã ô) / Loại bỏ, kèm ảnh tình trạng. */
 export function InspectReturnScreen({ id }: { id: string }): React.JSX.Element {
   const selection = useReturnStock();
   const [slip, setSlip] = useState<ReturnRequest | null>(null);

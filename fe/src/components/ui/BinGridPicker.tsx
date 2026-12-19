@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import { Button } from './Button'
@@ -397,9 +397,12 @@ export function BinGridPicker({
   vi = true,
   disabled = false,
   className,
+  filters,
   'aria-label': ariaLabel,
 }: {
   bins: BinGridOption[]
+  /** Bộ lọc thêm, đặt cạnh ô tìm trong hộp chọn. */
+  filters?: ReactNode
   value: string
   onChange: (id: string) => void
   placeholder: string
@@ -506,7 +509,7 @@ export function BinGridPicker({
         variant="secondary"
         aria-label={ariaLabel}
         aria-haspopup="dialog"
-        disabled={disabled || bins.length === 0}
+        disabled={disabled || (bins.length === 0 && !filters)}
         className={cn('w-full justify-between font-normal', className)}
         onClick={openDialog}
       >
@@ -528,12 +531,17 @@ export function BinGridPicker({
         }
       >
         <div className="flex flex-col gap-3">
-          <Input
-            value={query}
-            placeholder={searchPlaceholder}
-            aria-label={searchPlaceholder}
-            onChange={(event) => setQuery(event.target.value)}
-          />
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <Input
+              wrapperClassName="min-w-48 flex-1"
+              className="min-w-48 flex-1"
+              value={query}
+              placeholder={searchPlaceholder}
+              aria-label={searchPlaceholder}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+            {filters}
+          </div>
           {alphabet.length > 1 && !denseAlphabet ? (
             <AlphabetFilter alphabet={alphabet} letter={letter} vi={vi} dense={false} onPick={pickLetter} />
           ) : null}

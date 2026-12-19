@@ -1,7 +1,6 @@
 import type { NotificationEmailDetails } from '../mail/notification-email';
 import { formatVnDateTime } from '../mail/notification-email';
 import { SHIPMENT_STATUS_LABELS } from '../history/history.labels';
-import { MarketplacePlatform } from '../marketplace-integration/enums/platform.enum';
 import { HttpStatus, Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
@@ -403,19 +402,11 @@ export class ShipmentsService {
     const express = group.requires_express_carrier;
     if (express && !carrier) carrier = await this.shippingService.expressCarrierChoice();
     this.assertCarrierFitsGroup(orderGroupId, express, carrier?.carrierCode);
-    // 31/10/2026 — Tiki dropship: shipper của Tiki tới kho lấy hàng theo nhãn Tiki cấp — không đặt hãng khác.
-    if (group.platform === MarketplacePlatform.TIKI && carrier) {
-      throw new AppException(
-        SHIPMENT_ERROR_CODES.MARKETPLACE_PICKUP,
-        'Đơn Tiki (dropship) do shipper Tiki tới kho lấy — không chọn hãng vận chuyển. Bỏ carrier_code/service_code, in nhãn Tiki (GET /orders/:id/marketplace-labels) rồi bàn giao.',
-        HttpStatus.CONFLICT,
-        { orderGroupId },
-      );
-    }
+    // 19/12/2026 — Tiki giao như mọi đơn: chọn hãng (GHN), báo giá, tem hãng. Bỏ luồng "shipper Tiki tới lấy" (31/10/2026).
     const isLegacyShipped = group.fulfillment_status === GroupFulfillmentStatus.SHIPPED;
-    // 01/12/2026 — bỏ shop tự giao: vận đơn luôn có hãng, trừ Tiki (shipper Tiki tới lấy) và vận đơn tạo bù
-    // cho nhóm đã "shipped" từ trước G1.
-    if (!carrier && group.platform !== MarketplacePlatform.TIKI && !isLegacyShipped) {
+    // 01/12/2026 — bỏ shop tự giao: vận đơn luôn có hãng, trừ vận đơn tạo bù
+    // cho nhóm đã "shipped" từ trước G1. (19/12/2026: Tiki cũng phải chọn hãng.)
+    if (!carrier && !isLegacyShipped) {
       throw new AppException(
         SHIPMENT_ERROR_CODES.CARRIER_REQUIRED,
         'Chọn hãng vận chuyển (carrier_code + service_code) — shop không tự giao hàng.',
@@ -446,7 +437,6 @@ export class ShipmentsService {
 
     const created = await this.runInTransaction(async (session) => {
       const extras: ShipmentExtras = { note: note ?? null };
-      if (group.platform === MarketplacePlatform.TIKI) Object.assign(extras, { carrier_name: 'Tiki tới lấy hàng', service_name: 'Dropship' });
       if (quote) Object.assign(extras, this.quoteExtras(quote, new Date(), carrier?.pickupAt));
       // Hạn giao hỏa tốc = giờ hẹn khách trên website (giờ đặt + 3 giờ), không theo giờ hãng báo.
       if (express && group.delivery_deadline) Object.assign(extras, { due_at: group.delivery_deadline });
@@ -909,14 +899,6 @@ export class ShipmentsService {
     const reusable = new Map<string, ShipmentDocument | null>();
     for (const id of uniqueIds) {
       const group = await this.orderGroupsService.findOrderGroupById(id);
-      if (group.platform === MarketplacePlatform.TIKI) {
-        throw new AppException(
-          SHIPMENT_ERROR_CODES.MARKETPLACE_PICKUP,
-          `Nhóm ${id} là đơn Tiki (dropship) — shipper Tiki tới lấy, không giao qua hãng / chuyến chung. Tạo vận đơn riêng bằng POST /shipments (không chọn hãng).`,
-          HttpStatus.CONFLICT,
-          { orderGroupId: id },
-        );
-      }
       // 01/12/2026 — nhóm hỏa tốc đi Ahamove riêng (POST /shipments), không gộp chuyến; Ahamove không nhận nhóm thường.
       if (group.requires_express_carrier) {
         throw new AppException(

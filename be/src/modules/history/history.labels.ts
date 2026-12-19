@@ -93,3 +93,41 @@ export const PACKAGING_MOVE_LABELS: Record<string, string> = {
   transfer_out: 'Chuyển vật liệu sang kho khác',
   transfer_in: 'Nhận vật liệu từ kho khác',
 };
+
+/** Lý do đăng nhập thất bại (mã ghi trong login_audit_logs) → câu tiếng Việt. */
+export const LOGIN_FAILURE_LABELS: Record<string, string> = {
+  invalid_credentials: 'sai email hoặc mật khẩu',
+  account_locked: 'tài khoản đang bị khóa tạm thời',
+  account_inactive: 'tài khoản đã bị vô hiệu hóa',
+  mfa_misconfigured: 'tài khoản chưa cấu hình xác thực hai bước đúng',
+  invalid_mfa: 'sai mã xác thực hai bước',
+  invalid_mfa_backup_code: 'sai mã dự phòng',
+  google_account_not_registered: 'email Google chưa có tài khoản trong hệ thống',
+};
+
+export function loginFailureLabel(code: string | null | undefined): string | null {
+  if (!code) return null;
+  return LOGIN_FAILURE_LABELS[code] ?? 'không rõ lý do';
+}
+
+/** "Chrome trên Windows" từ chuỗi User-Agent; không nhận ra thì trả null. */
+export function describeUserAgent(userAgent: string | null | undefined): string | null {
+  if (!userAgent) return null;
+  const ua = userAgent;
+  const has = (...words: string[]): boolean => words.some((word) => ua.includes(word));
+  const browser = has('Edg/') ? 'Edge'
+    : has('OPR/', 'Opera') ? 'Opera'
+    : has('Firefox/') ? 'Firefox'
+    : has('Chrome/') ? 'Chrome'
+    : has('Safari/') ? 'Safari'
+    : /okhttp|Dart|Expo|ReactNative/i.test(ua) ? 'Ứng dụng OptiPack'
+    : null;
+  const system = has('Windows') ? 'Windows'
+    : has('Android') ? 'Android'
+    : has('iPhone', 'iPad', 'iOS') ? 'iOS'
+    : has('Mac OS X', 'Macintosh') ? 'macOS'
+    : has('Linux') ? 'Linux'
+    : null;
+  if (browser && system) return `${browser} trên ${system}`;
+  return browser ?? system;
+}

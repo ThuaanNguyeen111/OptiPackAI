@@ -64,40 +64,160 @@ export function needsBubbleSleeve(profile: PackingItemProfile | undefined, hasBu
   return category === 'accessory' || itemModelFor(category) === null
 }
 
-export type GapCell = { center: Vec3; size: [number, number] }
+/** Một chỗ nhét vật liệu lấp trống, hệ `placementToThree` (m): gốc = tâm đáy lòng thùng, y = mặt sàn. */
+export type FillSlot = {
+  center: Vec3
+  size: Vec3
+  /**
+   * Món dựng đứng trong khe cột, bề dày theo trục này ('z' = khe chạy dọc x, 'x' = khe chạy dọc z);
+   * null = nằm sấp (lớp trên nóc).
+   */
+  stand: 'x' | 'z' | null
+  /** Cạnh dài của món quay theo chiều đứng (dựng) hoặc theo z (nằm) thay vì theo cạnh dài khe. */
+  turn: boolean
+}
 
-/**
- * Các ô trống trên sàn thùng (không món nào chiếm theo mặt bằng), từ lớn tới nhỏ, để lấp gối hơi / giấy vò.
- * Toạ độ như `placementToThree`: gốc = tâm đáy lòng thùng, y = mặt sàn.
- */
-export function freeFloorCells(
-  placements: PackingPlacement[],
-  inner: PackingMm,
-  cellMm: { length: number; width: number },
-): GapCell[] {
-  const nx = Math.max(1, Math.floor(inner.lengthMm / cellMm.length))
-  const ny = Math.max(1, Math.floor(inner.widthMm / cellMm.width))
-  const cw = inner.lengthMm / nx
-  const cd = inner.widthMm / ny
-  const cells: GapCell[] = []
-  for (let ix = 0; ix < nx; ix += 1) {
-    for (let iy = 0; iy < ny; iy += 1) {
-      const x0 = ix * cw
-      const y0 = iy * cd
-      const taken = placements.some(
-        (p) => p.x < x0 + cw - 1 && p.x + p.dx > x0 + 1 && p.y < y0 + cd - 1 && p.y + p.dy > y0 + 1,
-      )
-      if (taken) continue
-      cells.push({
-        center: [(x0 + cw / 2 - inner.lengthMm / 2) * MM, 0, (y0 + cd / 2 - inner.widthMm / 2) * MM],
-        size: [cw * MM, cd * MM],
-      })
+const GRID_MM = 10
+/** Khe hẹp hơn chừng này không nhét nổi gối hơi / giấy vò. */
+const MIN_GAP_MM = 15
+
+type Rect = { x0: number; y0: number; x1: number; y1: number }
+
+/** Hình chữ nhật toàn ô trống lớn nhất trên lưới (theo diện tích), null nếu không còn ô trống. */
+function largestFreeRect(free: boolean[][], nx: number, ny: number): Rect | null {
+  const heights = new Array<number>(ny).fill(0)
+  let best: Rect | null = null
+  let bestArea = 0
+  for (let ix = 0; ix < nx; ix++) {
+    for (let iy = 0; iy < ny; iy++) heights[iy] = free[ix]?.[iy] ? (heights[iy] ?? 0) + 1 : 0
+    for (let a = 0; a < ny; a++) {
+      let h = Number.POSITIVE_INFINITY
+      for (let b = a; b < ny; b++) {
+        h = Math.min(h, heights[b] ?? 0)
+        if (h === 0) break
+        const area = h * (b - a + 1)
+        if (area > bestArea) {
+          bestArea = area
+          best = { x0: ix - h + 1, y0: a, x1: ix + 1, y1: b + 1 }
+        }
+      }
     }
   }
-  // Ô gần giữa trước: gối hơi thường lấp phần giữa các món.
-  return cells.sort(
-    (a, b) => Math.hypot(a.center[0], a.center[2]) - Math.hypot(b.center[0], b.center[2]),
+  return best
+}
+
+export type FillKind = 'air_pillow' | 'kraft_paper'
+
+/** Mặt lớn của món (mm): [dài, cao] khi dựng trong khe — khớp model GLB (gối hơi 128×80, giấy vò ~100×85). */
+const FILL_FACE: Record<FillKind, readonly [number, number]> = { air_pillow: [128, 80], kraft_paper: [100, 85] }
+/** Bề dày tối đa so với cạnh ngắn của món: gối hơi căng phồng cũng chỉ dày ~0,6 lần cao; giấy vò là một cục. */
+const FILL_THICK: Record<FillKind, number> = { air_pillow: 0.6, kraft_paper: 1.2 }
+const short = (f: FacePiece): number => Math.min(f.u1 - f.u0, f.v1 - f.v0)
+/** Mỗi trục giãn tối đa chừng này để lấp khe: gối hơi vẫn ra gối hơi, không thành quả trứng. */
+const MAX_STRETCH = 1.25
+/** Món không to quá chừng này so với cỡ thật khi khe rộng. */
+const MAX_SCALE = 1.3
+
+type FacePiece = { u0: number; u1: number; v0: number; v1: number; turn: boolean }
+
+/**
+ * Dàn đều các món trên mặt khe A×B (mm): mỗi món một phần bằng nhau dọc cạnh u, đứng từ đáy (v = 0).
+ * Món chọn chiều xoay cho to nhất trong phần của mình, giữ tỉ lệ thật, mỗi trục giãn ≤ MAX_STRETCH.
+ */
+function spreadFace(faces: (readonly [number, number])[], A: number, B: number): FacePiece[] {
+  const share = A / faces.length
+  return faces.map(([w, h], i) => {
+    const flat = { fw: w, fh: h, turn: false, s: Math.min(MAX_SCALE, share / w, B / h) }
+    const turned = { fw: h, fh: w, turn: true, s: Math.min(MAX_SCALE, share / h, B / w) }
+    const o = turned.s > flat.s ? turned : flat
+    const pw = Math.min(share, o.fw * o.s * MAX_STRETCH)
+    const ph = Math.min(B, o.fh * o.s * MAX_STRETCH)
+    const u0 = share * i + (share - pw) / 2
+    return { u0, u1: u0 + pw, v0: 0, v1: ph, turn: o.turn }
+  })
+}
+
+/**
+ * Chỗ nhét từng món lấp trống (gối hơi, giấy vò), cùng thứ tự với `kinds` — như người đóng làm: nhét xuống
+ * các khe trống cạnh hàng (cột trống từ đáy tới miệng thùng), rồi tới lớp trống trên nóc chồng hàng.
+ * Trong mỗi khe các món dàn đều dọc cạnh dài, đứng từ đáy, giữ tỉ lệ thật (khe hẹp thì gối hơi dựng đứng).
+ * Trả mảng rỗng khi thùng không còn khe ≥ 15 mm.
+ */
+export function fillSlots(placements: PackingPlacement[], inner: PackingMm, kinds: readonly FillKind[]): FillSlot[] {
+  if (kinds.length === 0) return []
+  const nx = Math.max(1, Math.round(inner.lengthMm / GRID_MM))
+  const ny = Math.max(1, Math.round(inner.widthMm / GRID_MM))
+  const cw = inner.lengthMm / nx
+  const cd = inner.widthMm / ny
+  const free = Array.from({ length: nx }, (_, ix) =>
+    Array.from({ length: ny }, (_, iy) => {
+      const [x0, y0] = [ix * cw, iy * cd]
+      return !placements.some((p) => p.x < x0 + cw - 1 && p.x + p.dx > x0 + 1 && p.y < y0 + cd - 1 && p.y + p.dy > y0 + 1)
+    }),
   )
+  const H = inner.heightMm
+  const gaps: { x0: number; y0: number; z0: number; x1: number; y1: number; z1: number }[] = []
+  for (;;) {
+    const r = largestFreeRect(free, nx, ny)
+    if (!r) break
+    for (let ix = r.x0; ix < r.x1; ix++) for (let iy = r.y0; iy < r.y1; iy++) (free[ix] ?? [])[iy] = false
+    const [x0, x1, y0, y1] = [r.x0 * cw, r.x1 * cw, r.y0 * cd, r.y1 * cd]
+    if (Math.min(x1 - x0, y1 - y0) >= MIN_GAP_MM) gaps.push({ x0, y0, z0: 0, x1, y1, z1: H })
+  }
+  const top = placements.reduce((t, p) => Math.max(t, p.z + p.dz), 0)
+  if (placements.length > 0 && H - top >= MIN_GAP_MM) {
+    gaps.push({ x0: 0, y0: 0, z0: top, x1: inner.lengthMm, y1: inner.widthMm, z1: H })
+  }
+  if (gaps.length === 0) return []
+  const vol = (g: (typeof gaps)[number]): number => (g.x1 - g.x0) * (g.y1 - g.y0) * (g.z1 - g.z0)
+  const share = gaps.map(() => 0)
+  for (let i = 0; i < kinds.length; i++) {
+    let pick = 0
+    gaps.forEach((g, k) => {
+      if (vol(g) / ((share[k] ?? 0) + 1) > vol(gaps[pick]!) / ((share[pick] ?? 0) + 1)) pick = k
+    })
+    share[pick] = (share[pick] ?? 0) + 1
+  }
+  // Toạ độ BE (mm, gốc góc lòng thùng) → cảnh three (m, gốc tâm đáy lòng thùng).
+  const toScene = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number): Pick<FillSlot, 'center' | 'size'> => ({
+    center: [((x0 + x1) / 2 - inner.lengthMm / 2) * MM, ((z0 + z1) / 2) * MM, ((y0 + y1) / 2 - inner.widthMm / 2) * MM],
+    size: [(x1 - x0) * MM, (z1 - z0) * MM, (y1 - y0) * MM],
+  })
+  const slots: FillSlot[] = new Array<FillSlot>(kinds.length)
+  let next = 0
+  gaps.forEach((g, k) => {
+    const idx = Array.from({ length: share[k] ?? 0 }, () => next++)
+    if (idx.length === 0) return
+    const kindAt = (j: number): FillKind => kinds[idx[j] ?? 0] ?? 'kraft_paper'
+    const faces = idx.map((_, j) => FILL_FACE[kindAt(j)])
+    const [lx, ly, lz] = [g.x1 - g.x0, g.y1 - g.y0, g.z1 - g.z0]
+    // Bề dày món: đầy khe nếu khe hẹp (nhét chặt), khe rộng thì giữ dáng thật, nằm giữa khe.
+    const thick = (j: number, f: FacePiece, a: number, b: number): [number, number] => {
+      const t = Math.min(b - a, short(f) * FILL_THICK[kindAt(j)])
+      return [(a + b - t) / 2, (a + b + t) / 2]
+    }
+    if (lz < Math.min(lx, ly)) {
+      // Khe dẹt (lớp trên nóc): món nằm sấp trên mặt khe, dày bằng khe.
+      spreadFace(faces, lx, ly).forEach((f, j) => {
+        const t = Math.min(g.z1 - g.z0, short(f) * FILL_THICK[kindAt(j)])
+        slots[idx[j]!] = { ...toScene(g.x0 + f.u0, g.x0 + f.u1, g.y0 + f.v0, g.y0 + f.v1, g.z0, g.z0 + t), stand: null, turn: f.turn }
+      })
+      return
+    }
+    // Khe cột: món dựng đứng, mặt lớn quay vào hàng, dàn đều dọc cạnh dài khe.
+    const alongX = lx >= ly
+    spreadFace(faces, alongX ? lx : ly, lz).forEach((f, j) => {
+      const [z0, z1] = [g.z0 + f.v0, g.z0 + f.v1]
+      if (alongX) {
+        const [y0, y1] = thick(j, f, g.y0, g.y1)
+        slots[idx[j]!] = { ...toScene(g.x0 + f.u0, g.x0 + f.u1, y0, y1, z0, z1), stand: 'z', turn: f.turn }
+      } else {
+        const [x0, x1] = thick(j, f, g.x0, g.x1)
+        slots[idx[j]!] = { ...toScene(x0, x1, g.y0 + f.u0, g.y0 + f.u1, z0, z1), stand: 'x', turn: f.turn }
+      }
+    })
+  })
+  return slots
 }
 
 export type DividerSpot = {

@@ -40,8 +40,7 @@ export function packagingInput(draft: PackagingDraft, warehouseId: string | unde
 }
 
 export const INSPECT_OPTIONS: { value: InspectResult; label: string }[] = [
-  { value: 'restock', label: 'Nhập lại ô bán' },
-  { value: 'quarantine', label: 'Cách ly' },
+  { value: 'restock', label: 'Nhập lại ô' },
   { value: 'discard', label: 'Loại bỏ' },
 ];
 

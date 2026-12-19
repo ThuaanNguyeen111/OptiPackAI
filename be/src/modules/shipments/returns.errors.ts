@@ -15,8 +15,6 @@ export const RETURN_ERROR_CODES = {
   INVALID_EXCHANGE_ITEMS: 'RMA_INVALID_EXCHANGE_ITEMS', // hàng đổi sang không có trong danh mục sản phẩm của shop
   NOT_EXCHANGE: 'RMA_NOT_EXCHANGE', // tạo đơn thay thế cho phiếu không phải đổi hàng / chưa kiểm hàng xong
   REPLACEMENT_EXISTS: 'RMA_REPLACEMENT_EXISTS', // đã tạo đơn thay thế rồi
-  QUARANTINE_LINE_NOT_FOUND: 'RMA_QUARANTINE_LINE_NOT_FOUND',
-  QUARANTINE_ALREADY_RESOLVED: 'RMA_QUARANTINE_ALREADY_RESOLVED',
   MARKETPLACE_MANAGED: 'RMA_MARKETPLACE_MANAGED', // 21/10/2026 — đơn AURELLE: khách tự yêu cầu trên website, không giả lập
   SIMULATION_DISABLED: 'RMA_SIMULATION_DISABLED', // 22/10/2026 — 410: bỏ giả lập trả hàng cho MỌI sàn, chỉ nhận phiếu khách gửi trên AURELLE
 } as const;

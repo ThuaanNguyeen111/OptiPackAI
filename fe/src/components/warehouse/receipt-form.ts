@@ -1,4 +1,4 @@
-import type { CreateStockReceiptInput } from '../../types/warehouse-admin'
+import type { CreateStockReceiptInput, RejectStockReceiptInput } from '../../types/warehouse-admin'
 import { EMPTY_REASON, isReasonComplete, reasonNote, type ReasonValue } from '../../lib/reason-codes'
 import type { ReceiptScan, ReceiptScanLine } from '../../api/receipt-evidence.api'
 import { normalizeCode, type ReceiptEvidenceState } from './receipt-evidence'
@@ -9,23 +9,42 @@ export const MAX_LINES = 200
 /** BE `RESERVE_MAX_PER_SKU` — phần dư sang khu lưu trữ không vượt mức này. */
 export const RESERVE_MAX_PER_SKU = 500
 
+/** BE `SOFT_OVER_CAPACITY_RATIO` — hàng mềm được xếp vượt sức chứa tới +30%. */
+export const SOFT_OVER_CAPACITY_RATIO = 0.3
+
+type FillLine = Pick<ReceiptLine, 'capacity' | 'onHand' | 'quantity' | 'inReserve' | 'keepExtra'>
+
+/** Số trong ô và số sang khu lưu trữ sau khi lưu — cùng cách BE chia (`splitOverflowToReserve`). */
+export function projectBinFill(line: FillLine): { limit: number; inBin: number; toReserve: number } | null {
+  if (line.inReserve || line.capacity === null) return null
+  const limit = line.keepExtra ? Math.floor(line.capacity * (1 + SOFT_OVER_CAPACITY_RATIO)) : line.capacity
+  const space = Math.max(0, limit - line.onHand)
+  const kept = Math.min(line.quantity, space)
+  return { limit, inBin: line.onHand + kept, toReserve: line.quantity - kept }
+}
+
 /** Cảnh báo ô lấy hàng sẽ vượt sức chứa: nói số dư, không hứa lưu được nếu vượt trần khu lưu trữ. */
-export function pickOverflowNote(
-  line: Pick<ReceiptLine, 'capacity' | 'onHand' | 'quantity' | 'inReserve'>,
-  vi: boolean,
-): string | null {
-  if (line.inReserve || line.capacity === null || line.quantity < 1) return null
+export function pickOverflowNote(line: FillLine, vi: boolean): string | null {
+  const fill = projectBinFill(line)
+  if (!fill || line.capacity === null || line.quantity < 1) return null
   if (line.onHand + line.quantity <= line.capacity) return null
-  const room = Math.max(0, line.capacity - line.onHand)
-  const extra = line.onHand + line.quantity - line.capacity
-  if (extra > RESERVE_MAX_PER_SKU) {
+  const { limit, inBin, toReserve } = fill
+  const kept = line.keepExtra
+    ? vi
+      ? `Ô giữ ${inBin}/${line.capacity} (tối đa ${limit}).`
+      : `Bin keeps ${inBin}/${line.capacity} (max ${limit}).`
+    : vi
+      ? `Ô còn chỗ ${Math.max(0, line.capacity - line.onHand)}.`
+      : `Bin has room for ${Math.max(0, line.capacity - line.onHand)}.`
+  if (toReserve === 0) return kept
+  if (toReserve > RESERVE_MAX_PER_SKU) {
     return vi
-      ? `Ô còn chỗ ${room}. Dư ${extra} cái — khu lưu trữ tối đa ${RESERVE_MAX_PER_SKU}/mã, giảm số đếm.`
-      : `Bin has room for ${room}. Overflow ${extra} exceeds storage max ${RESERVE_MAX_PER_SKU}. Lower the count.`
+      ? `${kept} Dư ${toReserve} cái — khu lưu trữ tối đa ${RESERVE_MAX_PER_SKU}/mã, giảm số đếm.`
+      : `${kept} Overflow ${toReserve} exceeds storage max ${RESERVE_MAX_PER_SKU}. Lower the count.`
   }
   return vi
-    ? `Ô còn chỗ ${room}. Dư ${extra} cái sang khu lưu trữ khi lưu.`
-    : `Bin has room for ${room}. ${extra} extra go to storage on save.`
+    ? `${kept} Dư ${toReserve} cái sang khu lưu trữ khi lưu.`
+    : `${kept} ${toReserve} extra go to storage on save.`
 }
 /** BE: tên nhà cung cấp 2–120 ký tự, số phiếu NCC 3–60 ký tự. */
 export const MIN_SUPPLIER_LENGTH = 2
@@ -629,6 +648,17 @@ export function movedToReserve(lines: ReceiptLine[], saved: { binLocationId: str
   let moved = 0
   for (const [bin, quantity] of received) moved += Math.max(0, quantity - (typed.get(bin) ?? 0))
   return moved
+}
+
+/** Dòng bằng chứng gửi kèm "Từ chối lô": BE chỉ nhận { label, quantity, ocr_line_index } (RejectedReceiptLineDto). */
+export function buildRejectLines(lines: ReceiptLine[]): NonNullable<RejectStockReceiptInput['lines']> {
+  return lines
+    .filter((line) => line.quantity > 0)
+    .map((line) => ({
+      label: (displaySku(line) || line.sellerSku).slice(0, 120),
+      quantity: line.quantity,
+      ocr_line_index: line.slipIndex ?? undefined,
+    }))
 }
 
 export function buildReceiptInput(

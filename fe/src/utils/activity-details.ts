@@ -83,6 +83,9 @@ const ACTIVITY_DETAIL_LABELS: Record<string, DetailLabel> = {
   recipientAddress: { vi: 'Địa chỉ người nhận', en: 'Recipient address' },
   followedRecommendation: { vi: 'Làm theo gợi ý', en: 'Followed recommendation' },
   platform: { vi: 'Kênh bán', en: 'Sales channel' },
+  email: { vi: 'Email', en: 'Email' },
+  ip: { vi: 'Địa chỉ IP', en: 'IP address' },
+  device: { vi: 'Thiết bị', en: 'Device' },
 }
 
 const OBJECT_ID = /(?<![\da-f])[\da-f]{24}(?![\da-f])/gi

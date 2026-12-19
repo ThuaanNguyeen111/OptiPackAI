@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useActionError } from './useActionError'
 import {
   assignSkuToBin,
   createRack,
@@ -70,6 +71,10 @@ function sellerSkuKey(platform: string, shopId: string, sellerSku: string): stri
   return `${platform}|${shopId}|${sellerSku.trim().toUpperCase()}`
 }
 
+function byZoneCode(a: WarehouseZoneRecord, b: WarehouseZoneRecord): number {
+  return a.zoneCode.localeCompare(b.zoneCode, 'vi', { numeric: true, sensitivity: 'base' })
+}
+
 async function loadCatalogSkus(): Promise<UnassignedSku[]> {
   const rows = await listAllProductMaster()
   return rows.map((row) => ({
@@ -99,13 +104,14 @@ export function useAdminWarehouse() {
 
   const [loading, setLoading] = useState(true)
   const [mutating, setMutating] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const { error, setError } = useActionError()
   const warehouseLoadGen = useRef(0)
 
   const selectedWarehouse = useMemo(
     () => warehouses.find((row) => row.id === selectedWarehouseId) ?? null,
     [warehouses, selectedWarehouseId],
   )
+  const sortedZones = useMemo(() => [...zones].sort(byZoneCode), [zones])
   const selectedZone = useMemo(
     () => zones.find((row) => row.id === selectedZoneId) ?? null,
     [zones, selectedZoneId],
@@ -224,7 +230,7 @@ export function useAdminWarehouse() {
     return () => {
       cancelled = true
     }
-  }, [showInactive])
+  }, [showInactive, setError])
 
   useEffect(() => {
     if (!selectedWarehouseId) return
@@ -256,7 +262,7 @@ export function useAdminWarehouse() {
         setZones(zoneRows)
         setSelectedZoneId((current) => {
           if (current && zoneRows.some((row) => row.id === current)) return current
-          return zoneRows[0]?.id ?? null
+          return [...zoneRows].sort(byZoneCode)[0]?.id ?? null
         })
       } catch (err: unknown) {
         if (cancelled) return
@@ -284,7 +290,7 @@ export function useAdminWarehouse() {
     return () => {
       cancelled = true
     }
-  }, [selectedWarehouseId, reloadBins, showInactive])
+  }, [selectedWarehouseId, reloadBins, showInactive, setError])
 
   async function reload(): Promise<void> {
     const gen = ++warehouseLoadGen.current
@@ -311,13 +317,13 @@ export function useAdminWarehouse() {
     }
   }
 
-  async function reloadUnassigned(): Promise<void> {
+  const reloadUnassigned = useCallback(async (): Promise<void> => {
     try {
       setCatalog(await loadCatalogSkus())
     } catch (err: unknown) {
       setError(formatApiError(err))
     }
-  }
+  }, [setError])
 
   async function handleCreateWarehouse(
     input: CreateWarehouseInput,
@@ -347,8 +353,9 @@ export function useAdminWarehouse() {
 
   async function handleCreateZone(input: CreateZoneInput): Promise<void> {
     if (!selectedWarehouseId) {
-      setError('Chưa chọn kho.')
-      return
+      const message = 'Chưa chọn kho.'
+      setError(message)
+      throw new Error(message)
     }
     setMutating(true)
     setError(null)
@@ -746,7 +753,7 @@ export function useAdminWarehouse() {
     selectedWarehouseId,
     selectedWarehouse,
     selectWarehouse: setSelectedWarehouseId,
-    zones,
+    zones: sortedZones,
     selectedZoneId,
     selectedZone,
     selectZone: setSelectedZoneId,

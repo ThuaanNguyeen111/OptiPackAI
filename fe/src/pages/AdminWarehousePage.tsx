@@ -41,7 +41,7 @@ import {
 import { PortalTopBar } from '../components/portal/PortalTopBar'
 import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
-import { Input } from '../components/ui/Input'
+import { CountInput, Input } from '../components/ui/Input'
 import { PageHeader } from '../components/ui/PageHeader'
 import { displayRef } from '../utils/displayRef'
 import {
@@ -78,6 +78,7 @@ import { Select } from '../components/ui/Select'
 import { LoadingSkeleton } from '../components/ui/Spinner'
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs'
 import { useToast } from '../components/ui/toast-context'
+import type { NoticeTone } from '../components/ui/tone-styles'
 import type {
   BinLocationRecord,
   BinOccupancy,
@@ -91,6 +92,17 @@ import type {
 import { EMPTY_REASON, NO_PHOTO_REASONS, isReasonComplete, reasonNote, type ReasonValue } from '../lib/reason-codes'
 import { ReasonField } from '../components/ui/ReasonField'
 import { platformName } from '../lib/platforms'
+import { movementLabel } from '../lib/movement-labels'
+import { binFillMessage, checkBinFill, hardCategoryCodes } from '../lib/bin-capacity'
+import { useActionError } from '../hooks/useActionError'
+import {
+  allowsOverCapacity,
+  parseSizeScale,
+  sizeKindForGroup,
+  sizeScaleError,
+  sizeScalePlaceholder,
+  type SizeKind,
+} from '../lib/category-size'
 
 /** Nút thao tác phá huỷ trong bảng: đỏ khi rê chuột. */
 const rowOffClass = 'hover:border-danger/40 hover:bg-danger-soft hover:text-danger'
@@ -166,8 +178,8 @@ export function AdminWarehousePage() {
   const [pickedBinId, setPickedBinId] = useState('')
   const [linkRefreshKey, setLinkRefreshKey] = useState(0)
 
-  function showToast(message: string) {
-    toast({ message })
+  function showToast(message: string, tone?: NoticeTone) {
+    toast({ message, tone, persistent: tone === 'danger' })
   }
 
   function writeView(next: {
@@ -350,7 +362,7 @@ export function AdminWarehousePage() {
                               vi={vi}
                               api={api}
                               onNotice={showToast}
-                              onCreated={() => showToast(vi ? 'Đã tạo khu.' : 'Zone created.')}
+                              onCreated={() => showToast(vi ? 'Đã tạo khu.' : 'Zone created.', 'success')}
                               expanded={
                                 api.selectedZone ? (
                                   <div className="space-y-3">
@@ -358,12 +370,13 @@ export function AdminWarehousePage() {
                                       {vi ? `Kệ trong khu ${api.selectedZone.zoneCode}` : `Racks in zone ${api.selectedZone.zoneCode}`}
                                     </h3>
                                     <BinsTab
+                                      key={api.selectedZone.id}
                                       vi={vi}
                                       api={api}
                                       onNotice={showToast}
                                       onOpenCategories={() => openCatalog('categories')}
                                       onGenerated={(created) =>
-                                        showToast(vi ? `Đã tạo ${created} ô mới.` : `Created ${created} new bins.`)
+                                        showToast(vi ? `Đã tạo ${created} ô mới.` : `Created ${created} new bins.`, 'success')
                                       }
                                     />
                                   </div>
@@ -388,9 +401,7 @@ export function AdminWarehousePage() {
                       <StockTab
                         vi={vi}
                         api={api}
-                        onRestocked={() =>
-                          showToast(vi ? 'Đã nhập thêm hàng.' : 'Stock added.')
-                        }
+                        onNotice={showToast}
                       />
                     ) : null}
                   </div>
@@ -809,7 +820,7 @@ function ZonesTab({
   vi: boolean
   api: Api
   onCreated: () => void
-  onNotice: (message: string) => void
+  onNotice: (message: string, tone?: NoticeTone) => void
   /** Nội dung mở ra ngay dưới dòng khu đang chọn (kệ của khu đó). */
   expanded?: ReactNode
 }) {
@@ -874,15 +885,19 @@ function ZonesTab({
 
   async function submit() {
     if (!code.trim() || !name.trim()) return
-    await api.createZone({
-      zone_code: code.trim(),
-      zone_name: name.trim(),
-      description: description.trim() || undefined,
-    })
-    setCode('')
-    setName('')
-    setDescription('')
-    onCreated()
+    try {
+      await api.createZone({
+        zone_code: code.trim(),
+        zone_name: name.trim(),
+        description: description.trim() || undefined,
+      })
+      setCode('')
+      setName('')
+      setDescription('')
+      onCreated()
+    } catch {
+      // `createZone` đã báo lỗi (kèm gợi ý khi trùng mã khu).
+    }
   }
 
   return (
@@ -1071,7 +1086,7 @@ function ZonesTab({
                             if (!warehouseId) return
                             void openWarehouseDocument(
                               binLabelsDocumentPath(warehouseId, { zoneId: zone.id }),
-                            ).catch((err: unknown) => onNotice(formatApiError(err)))
+                            ).catch((err: unknown) => api.setError(formatApiError(err)))
                           }}
                         >
                           <Printer aria-hidden />
@@ -1144,22 +1159,6 @@ function ZonesTab({
   )
 }
 
-function parseSizeScale(raw: string): string[] {
-  return [
-    ...new Set(
-      raw
-        .toUpperCase()
-        .split(/[,;\s]+/)
-        .map((part) => part.trim())
-        .filter((part) => part.length > 0),
-    ),
-  ]
-}
-
-function sizesLookValid(sizes: string[]): boolean {
-  return sizes.length > 0 && sizes.every((size) => /^[A-Z0-9.]{1,6}$/.test(size))
-}
-
 function CategoriesTab({
   vi,
   onNotice,
@@ -1173,7 +1172,7 @@ function CategoriesTab({
   const [showInactive, setShowInactive] = useState(false)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const { error, setError } = useActionError()
   const [groupCode, setGroupCode] = useState('')
   const [groupName, setGroupName] = useState('')
   const [typeCode, setTypeCode] = useState('')
@@ -1216,9 +1215,14 @@ function CategoriesTab({
     return () => {
       cancelled = true
     }
-  }, [showInactive])
+  }, [showInactive, setError])
 
   const groups = tree.filter((row) => row.level === 1 && (showInactive || row.isActive))
+  const parentGroup = groups.find((row) => row.code === parentCode) ?? null
+  const sizeKind = sizeKindForGroup(parentGroup)
+  const overLocked = !allowsOverCapacity(sizeKind)
+  const typedSizes = parseSizeScale(sizeText)
+  const sizeError = sizeText.trim() ? sizeScaleError(typedSizes, sizeKind, vi) : null
 
   async function run(action: () => Promise<void>, done: string) {
     setBusy(true)
@@ -1284,7 +1288,12 @@ label={vi ? 'Tên' : 'Name'}
           const code = typeCode.trim().toUpperCase()
           const name = typeName.trim()
           const sizes = parseSizeScale(sizeText)
-          if (!/^[A-Z0-9]{2,12}$/.test(code) || name.length < 2 || !parentCode || !sizesLookValid(sizes)) {
+          if (
+            !/^[A-Z0-9]{2,12}$/.test(code) ||
+            name.length < 2 ||
+            !parentCode ||
+            sizeScaleError(sizes, sizeKind, vi) !== null
+          ) {
             return
           }
           void run(async () => {
@@ -1293,7 +1302,7 @@ label={vi ? 'Tên' : 'Name'}
               name,
               parent_code: parentCode,
               size_scale: sizes,
-              allow_over_capacity: allowOver,
+              allow_over_capacity: allowsOverCapacity(sizeKind) ? allowOver : false,
             })
             setTypeCode('')
             setTypeName('')
@@ -1326,13 +1335,15 @@ label={vi ? 'Tên' : 'Name'}
             onChange={(e) => setTypeName(e.target.value)}
           />
         <Input
-label={vi ? 'Size' : 'Sizes, comma-separated'}
-            placeholder="S, M, L, XL"
-            value={sizeText}
-            onChange={(e) => setSizeText(e.target.value.toUpperCase())}
-          />
+          label={vi ? 'Size' : 'Sizes, comma-separated'}
+          placeholder={sizeScalePlaceholder(sizeKind)}
+          error={sizeError ?? undefined}
+          value={sizeText}
+          onChange={(e) => setSizeText(e.target.value.toUpperCase())}
+        />
         <Switch
-          checked={allowOver}
+          checked={overLocked ? false : allowOver}
+          disabled={overLocked}
           onChange={setAllowOver}
           label={vi ? 'Cho xếp vượt sức chứa' : 'Allow over capacity'}
         />
@@ -1345,7 +1356,7 @@ label={vi ? 'Size' : 'Sizes, comma-separated'}
             !parentCode ||
             !/^[A-Z0-9]{2,12}$/.test(typeCode.trim()) ||
             typeName.trim().length < 2 ||
-            !sizesLookValid(parseSizeScale(sizeText))
+            sizeScaleError(parseSizeScale(sizeText), sizeKind, vi) !== null
           }
         >
           {vi ? 'Tạo loại' : 'Create type'}
@@ -1418,13 +1429,22 @@ label={vi ? 'Size' : 'Sizes, comma-separated'}
               />
               {(group.children ?? []).length > 0 ? (
                 <div className="border-t border-line">
-                  {(group.children ?? []).map((child) => (
+                  {(group.children ?? []).map((child) => {
+                    const childKind = sizeKindForGroup(group)
+                    const childSizes = parseSizeScale(editSizes)
+                    const childSizeMessage = sizeScaleError(childSizes, childKind, vi)
+                    const childSizeError =
+                      editCode === child.code && editSizes.trim() ? childSizeMessage : null
+                    return (
                     <CategoryRow
                       key={child.code}
                       vi={vi}
                       row={child}
                       busy={busy}
                       nested
+                      sizeKind={childKind}
+                      sizeError={childSizeError}
+                      sizeInvalid={editCode === child.code && childSizeMessage !== null}
                       editing={editCode === child.code}
                       editName={editName}
                       editSizes={editSizes}
@@ -1436,18 +1456,18 @@ label={vi ? 'Size' : 'Sizes, comma-separated'}
                         setEditCode(child.code)
                         setEditName(child.name)
                         setEditSizes(child.sizeScale.join(', '))
-                        setEditAllowOver(child.allowOverCapacity)
+                        setEditAllowOver(allowsOverCapacity(childKind) ? child.allowOverCapacity : false)
                       }}
                       onCancel={() => setEditCode('')}
                       onSave={() => {
                         const name = editName.trim()
                         const sizes = parseSizeScale(editSizes)
-                        if (name.length < 2 || !sizesLookValid(sizes)) return
+                        if (name.length < 2 || sizeScaleError(sizes, childKind, vi) !== null) return
                         void run(async () => {
                           await updateCategory(child.code, {
                             name,
                             size_scale: sizes,
-                            allow_over_capacity: editAllowOver,
+                            allow_over_capacity: allowsOverCapacity(childKind) ? editAllowOver : false,
                           })
                           setEditCode('')
                         }, vi ? `Đã sửa loại ${child.code}.` : `Updated ${child.code}.`)
@@ -1468,7 +1488,8 @@ label={vi ? 'Size' : 'Sizes, comma-separated'}
                         )
                       }}
                     />
-                  ))}
+                    )
+                  })}
                 </div>
               ) : null}
             </div>
@@ -1489,6 +1510,9 @@ function CategoryRow({
   row,
   busy,
   nested = false,
+  sizeKind = 'free',
+  sizeError = null,
+  sizeInvalid = false,
   editing,
   editName,
   editSizes,
@@ -1505,6 +1529,9 @@ function CategoryRow({
   row: CategoryRecord
   busy: boolean
   nested?: boolean
+  sizeKind?: SizeKind
+  sizeError?: string | null
+  sizeInvalid?: boolean
   editing: boolean
   editName: string
   editSizes: string
@@ -1517,6 +1544,7 @@ function CategoryRow({
   onSave: () => void
   onToggle: () => void
 }) {
+  const overLocked = row.level === 2 && !allowsOverCapacity(sizeKind)
   return (
     <div className={cn('flex flex-wrap items-center gap-2 px-3 py-2', nested ? 'bg-surface-alt pl-6' : '')}>
       <div className="min-w-40 flex-1">
@@ -1536,13 +1564,16 @@ function CategoryRow({
             {row.level === 2 ? (
               <>
                 <Input
-                  controlSize="sm" className="w-56"
+                  controlSize="sm"
+                  className="w-56"
                   value={editSizes}
-                  placeholder="S, M, L"
+                  placeholder={sizeScalePlaceholder(sizeKind)}
+                  error={sizeError ?? undefined}
                   onChange={(e) => onEditSizes(e.target.value.toUpperCase())}
                 />
                 <Switch
-                  checked={editAllowOver}
+                  checked={overLocked ? false : editAllowOver}
+                  disabled={overLocked}
                   onChange={onEditAllowOver}
                   label={vi ? 'Cho xếp vượt sức chứa' : 'Allow over capacity'}
                 />
@@ -1558,7 +1589,7 @@ function CategoryRow({
       </div>
       {editing ? (
         <>
-          <Button variant="secondary" size="sm" disabled={busy} onClick={onSave}>
+          <Button variant="secondary" size="sm" disabled={busy || sizeInvalid} onClick={onSave}>
             {vi ? 'Lưu' : 'Save'}
           </Button>
           <Button variant="secondary" size="sm" onClick={onCancel}>
@@ -1591,7 +1622,7 @@ function BinsTab({
   vi: boolean
   api: Api
   onGenerated: (created: number) => void
-  onNotice: (message: string) => void
+  onNotice: (message: string, tone?: NoticeTone) => void
   onOpenCategories: () => void
 }) {
   const { confirm, confirmDialog } = useConfirm()
@@ -1693,15 +1724,30 @@ function BinsTab({
   }, [api.bins, binGhosts])
 
   const [binPage, setBinPage] = useState(1)
+  const [binQuery, setBinQuery] = useState('')
   const allVisibleBins = useMemo(
     () =>
       binRows.filter((bin) => {
-        if (occupancyFilter === 'no_capacity') return bin.capacity === null
-        if (occupancyFilter === 'all') return true
+        if (occupancyFilter === 'no_capacity' && bin.capacity !== null) return false
+        if (occupancyFilter !== 'all' && occupancyFilter !== 'no_capacity') {
+          const stock = assignmentByBinId.get(bin.id)
+          if (resolveBinOccupancy(bin, stock?.quantityOnHand ?? 0) !== occupancyFilter) return false
+        }
+        const needle = binQuery.trim().toLowerCase()
+        if (!needle) return true
         const stock = assignmentByBinId.get(bin.id)
-        return resolveBinOccupancy(bin, stock?.quantityOnHand ?? 0) === occupancyFilter
+        const hay = [
+          bin.binCode,
+          stock?.sellerSku ?? '',
+          bin.designated?.categoryCode ?? '',
+          bin.designated?.size ?? '',
+          bin.designated?.colorCode ?? '',
+        ]
+          .join(' ')
+          .toLowerCase()
+        return hay.includes(needle)
       }),
-    [binRows, occupancyFilter, assignmentByBinId],
+    [binRows, occupancyFilter, assignmentByBinId, binQuery],
   )
   const binPaged = pageSlice(allVisibleBins, binPage, BIN_PAGE_SIZE)
   const visibleBins = binPaged.rows
@@ -1802,6 +1848,9 @@ function BinsTab({
               ...(colorsReady ? { cell_colors: chosenColors } : {}),
             })
             .then((created) => onGenerated(created))
+            .catch((err: unknown) => {
+              api.setError(formatApiError(err) || (vi ? 'Không tạo được kệ.' : 'Could not create the rack.'))
+            })
         }}
       >
         <p className="text-xs font-medium text-ink">
@@ -1909,10 +1958,8 @@ function BinsTab({
 
           <div className="space-y-2">
             <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-2">
-              <Input
+              <CountInput
 label={vi ? 'Số ô mỗi tầng' : 'Cells per tier'}
-            type="number"
-            min={1}
                   max={9}
                   value={rackCells}
                   onChange={(e) => {
@@ -1925,10 +1972,8 @@ label={vi ? 'Số ô mỗi tầng' : 'Cells per tier'}
                     })
                   }}
           />
-        <Input
+        <CountInput
 label={vi ? 'Sức chứa mỗi ô' : 'Capacity per cell'}
-            type="number"
-            min={1}
             max={PICK_BIN_MAX_CAPACITY}
             required
                   placeholder={`1 – ${PICK_BIN_MAX_CAPACITY}`}
@@ -2080,6 +2125,27 @@ label={vi ? 'Sức chứa mỗi ô' : 'Capacity per cell'}
         </div>
       ) : null}
 
+      <div className="w-full min-w-52 sm:max-w-sm">
+        <Input
+          aria-label={
+            api.selectedZone
+              ? vi
+                ? `Tìm kệ trong khu ${api.selectedZone.zoneCode}`
+                : `Search racks in zone ${api.selectedZone.zoneCode}`
+              : vi
+                ? 'Tìm kệ'
+                : 'Search racks'
+          }
+          placeholder={vi ? 'Tìm mã kệ hoặc SKU…' : 'Search bin code or SKU…'}
+          prefix={<Search aria-hidden className="size-4" />}
+          value={binQuery}
+          onChange={(e) => {
+            setBinQuery(e.target.value)
+            setBinPage(1)
+          }}
+        />
+      </div>
+
       {binRows.length === 0 ? (
         <EmptyHint
           icon={<MapPin className="h-5 w-5" />}
@@ -2121,9 +2187,7 @@ label={vi ? 'Sức chứa mỗi ô' : 'Capacity per cell'}
               <p className="text-sm font-semibold text-ink sm:col-span-5">
                 {vi ? `Sửa ô ${editBin.binCode}` : `Edit bin ${editBin.binCode}`}
               </p>
-              <Input
-                type="number"
-                min={1}
+              <CountInput
                 max={editMaxCapacity}
                 required
                 label={vi ? 'Sức chứa' : 'Capacity'}
@@ -2304,7 +2368,7 @@ label={vi ? 'Sức chứa mỗi ô' : 'Capacity per cell'}
                               if (!warehouseId) return
                               void openWarehouseDocument(
                                 binLabelsDocumentPath(warehouseId, { binId: bin.id }),
-                              ).catch((err: unknown) => onNotice(formatApiError(err)))
+                              ).catch((err: unknown) => api.setError(formatApiError(err)))
                             }}
                           >
                             <Printer aria-hidden />
@@ -2400,6 +2464,23 @@ function AssignTab({
   >([])
   const [suggestError, setSuggestError] = useState<string | null>(null)
   const [emptyOnly, setEmptyOnly] = useState(false)
+  const { reloadUnassigned } = api
+
+  // SKU mới thêm ở trang khác (website, đồng bộ sàn) phải hiện mà không cần bấm Tải lại.
+  useEffect(() => {
+    void reloadUnassigned()
+    const refresh = () => {
+      if (document.visibilityState === 'visible') void reloadUnassigned()
+    }
+    const timer = window.setInterval(refresh, 30_000)
+    window.addEventListener('focus', refresh)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', refresh)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [reloadUnassigned])
 
   const filteredUnassigned = useMemo(() => {
     const query = skuQuery.trim().toLowerCase()
@@ -2415,8 +2496,10 @@ function AssignTab({
       api.assignments
         .filter((row) => row.binLocationId === binId)
         .reduce((sum, row) => sum + row.quantityOnHand, 0)
+    const assignedBinIds = new Set(api.assignments.map((row) => row.binLocationId))
+    // "Ô trống" ở đây = chưa gán SKU nào, kể cả SKU đã gán mà tồn 0.
     const keep = (bin: BinLocationRecord) =>
-      !emptyOnly || resolveBinOccupancy(bin, qtyAt(bin.id)) === 'empty'
+      !emptyOnly || (!assignedBinIds.has(bin.id) && (bin.assignedSkuCount ?? 0) === 0)
     const grouped = api.zones.map((zone) => ({
       zone,
       bins: api.allBins.filter((bin) => bin.zoneId === zone.id && keep(bin)),
@@ -2456,6 +2539,7 @@ function AssignTab({
         return
       }
       if (!confirmOtherBin && getApiErrorCode(err) === 'WH_SKU_IN_OTHER_BIN') {
+        api.setError(null)
         const codes = [
           ...getApiErrorDetailList(err, 'binCodes'),
           ...getApiErrorDetailList(err, 'bin_codes'),
@@ -2655,13 +2739,14 @@ function AssignTab({
             </p>
           ) : null}
           {api.allBins.length > 0 ? (
-            <>
-            <Checkbox
-              label={vi ? 'Chỉ hiện ô trống' : 'Empty bins only'}
-              checked={emptyOnly}
-              onChange={(e) => setEmptyOnly(e.target.checked)}
-            />
             <BinGridPicker
+              filters={
+                <Checkbox
+                  label={vi ? 'Chỉ hiện ô trống' : 'Empty bins only'}
+                  checked={emptyOnly}
+                  onChange={(e) => setEmptyOnly(e.target.checked)}
+                />
+              }
               aria-label={vi ? 'Kệ để gán' : 'Bin to assign'}
               placeholder={vi ? 'Chọn kệ…' : 'Choose bin…'}
               title={vi ? 'Chọn ô kệ' : 'Choose a bin'}
@@ -2681,7 +2766,6 @@ function AssignTab({
                 api.assignments,
               )}
             />
-            </>
           ) : (
             <p className="rounded-md border border-dashed border-line px-3 py-2 text-xs text-ink-muted">
               {vi
@@ -2746,17 +2830,6 @@ function stockActionMeta(vi: boolean): Array<{
   ]
 }
 
-const STOCK_MOVEMENT_LABELS: Record<string, [string, string]> = {
-  assign_initial: ['Gán lần đầu', 'Initial assign'],
-  receive: ['Nhập hàng', 'Receive'],
-  pick: ['Lấy hàng', 'Pick'],
-  adjust: ['Kiểm kê', 'Count'],
-  transfer_out: ['Chuyển đi', 'Moved out'],
-  transfer_in: ['Chuyển đến', 'Moved in'],
-  return_restock: ['Hàng hoàn nhập lại', 'Return restock'],
-  sku_merge: ['Gộp tồn', 'Stock merge'],
-}
-
 function formatMovementTime(iso: string, vi: boolean): string {
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return ''
@@ -2766,12 +2839,6 @@ function formatMovementTime(iso: string, vi: boolean): string {
     hour: '2-digit',
     minute: '2-digit',
   }).format(date)
-}
-
-function stockMovementLabel(type: string, vi: boolean): string {
-  const entry = STOCK_MOVEMENT_LABELS[type]
-  if (!entry) return type
-  return vi ? entry[0] : entry[1]
 }
 
 function BinPick({
@@ -2830,11 +2897,11 @@ type StockFilterId = 'all' | 'low' | 'in_stock'
 function StockTab({
   vi,
   api,
-  onRestocked,
+  onNotice,
 }: {
   vi: boolean
   api: Api
-  onRestocked: () => void
+  onNotice: (message: string, tone?: NoticeTone) => void
 }) {
   const { confirm, confirmDialog } = useConfirm()
   const [search, setSearch] = useState('')
@@ -2851,6 +2918,35 @@ function StockTab({
   const [actionById, setActionById] = useState<Record<string, StockActionId>>({})
   const [ledgerLoadingId, setLedgerLoadingId] = useState<string | null>(null)
   const [movementsById, setMovementsById] = useState<Record<string, InventoryMovementRecord[]>>({})
+  const [hardCategories, setHardCategories] = useState<Set<string>>(() => new Set())
+
+  useEffect(() => {
+    let cancelled = false
+    listCategories(false)
+      .then((tree) => {
+        if (!cancelled) setHardCategories(hardCategoryCodes(tree))
+      })
+      // Không tải được danh mục thì vẫn báo vượt sức chứa (coi như hàng mềm); BE vẫn chặn đúng khi lưu.
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  /** Kiểm sức chứa ô trước khi bấm Nhập: tính trên tổng tồn mọi mã trong ô, như BE. */
+  function receiveCheck(row: Api['assignments'][number], incoming: number) {
+    const bin = api.allBins.find((b) => b.id === row.binLocationId)
+    const zone = api.zones.find((z) => z.id === bin?.zoneId)
+    if (!bin || zone?.zoneType === 'reserve') return null
+    const category = bin.designated?.categoryCode ?? row.masterSku?.split('-')[0] ?? ''
+    const check = checkBinFill({
+      current: bin.quantityOnHandTotal ?? row.quantityOnHand,
+      incoming,
+      capacity: bin.capacity,
+      hard: hardCategories.has(category),
+    })
+    return { check, capacity: bin.capacity }
+  }
 
   const isLowStock = (row: Api['assignments'][number]) => row.quantityOnHand < PICK_REFILL_BELOW
 
@@ -2937,10 +3033,11 @@ function StockTab({
     try {
       await api.restock(assignmentId, qty, force, extra)
       setQtyById((prev) => ({ ...prev, [assignmentId]: 1 }))
-      onRestocked()
+      onNotice(vi ? `Đã nhập thêm ${qty} cái.` : `Added ${qty}.`, 'success')
     } catch (err: unknown) {
       if (reportPlacementBlock(err, vi, api.setError)) return
       if (!force && getApiErrorCode(err) === 'WH_BIN_OVER_CAPACITY') {
+        api.setError(null)
         const ok = await confirm({
           title: vi ? 'Ô vượt sức chứa' : 'Bin over capacity',
           message: overCapacityQuestion(err, vi, vi ? 'Vẫn nhập?' : 'Receive anyway?'),
@@ -3037,6 +3134,10 @@ function StockTab({
               const action: StockActionId = actions.some((item) => item.id === rawAction) ? rawAction : 'receive'
               const active = actions.find((item) => item.id === action)
               const addQty = qtyById[row.id] ?? 1
+              const fill = expanded ? receiveCheck(row, Number.isFinite(addQty) ? addQty : 0) : null
+              const fillNote = fill ? binFillMessage(fill.check, fill.capacity, vi) : null
+              const receiveBlocked =
+                fill !== null && (fill.check.kind === 'over_hard' || fill.check.kind === 'over_limit' || fill.check.kind === 'no_capacity')
               const destinations = api.allBins.filter(
                 (bin) => bin.id !== row.binLocationId && bin.isActive,
               )
@@ -3154,11 +3255,10 @@ function StockTab({
                           {action === 'receive' ? (
                             <div className="space-y-3">
                               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                                <Input
-                                  type="number"
-                                  min={1}
+                                <CountInput
                                   label={vi ? 'Số lượng' : 'Quantity'}
                                   value={addQty}
+                                  error={receiveBlocked ? (vi ? 'Vượt sức chứa ô' : 'Over bin capacity') : undefined}
                                   onChange={(e) =>
                                     setQtyById((prev) => ({
                                       ...prev,
@@ -3194,18 +3294,27 @@ function StockTab({
                                 />
                               </div>
                               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
-                                <p className="text-xs text-ink-muted tabular-nums">
-                                  {vi ? 'Tồn sau nhập' : 'After receive'}:{' '}
-                                  <strong className="text-ink">
-                                    {row.quantityOnHand + (Number.isFinite(addQty) ? addQty : 0)}
-                                  </strong>
-                                  {!isReasonComplete(noPhotoReasonById[row.id] ?? EMPTY_REASON)
-                                    ? ` · ${vi ? 'Chọn lý do để nhập.' : 'Choose a reason to receive.'}`
-                                    : ''}
-                                </p>
+                                <div className="min-w-0 flex-1 space-y-1 text-xs tabular-nums">
+                                  <p className="text-ink-muted">
+                                    {vi ? 'Tồn sau nhập' : 'After receive'}:{' '}
+                                    <strong className={receiveBlocked ? 'text-danger' : fill?.check.kind === 'over_soft' ? 'text-warning' : 'text-ink'}>
+                                      {row.quantityOnHand + (Number.isFinite(addQty) ? addQty : 0)}
+                                      {fill?.capacity != null ? ` / ${fill.capacity}` : ''}
+                                    </strong>
+                                    {!isReasonComplete(noPhotoReasonById[row.id] ?? EMPTY_REASON)
+                                      ? ` · ${vi ? 'Chọn lý do để nhập.' : 'Choose a reason to receive.'}`
+                                      : ''}
+                                  </p>
+                                  {fillNote ? (
+                                    <p role={receiveBlocked ? 'alert' : undefined} className={receiveBlocked ? 'text-danger' : 'text-warning'}>
+                                      {fillNote}
+                                    </p>
+                                  ) : null}
+                                </div>
                                 <Button
                                   disabled={
                                     api.mutating ||
+                                    receiveBlocked ||
                                     !isReasonComplete(noPhotoReasonById[row.id] ?? EMPTY_REASON)
                                   }
                                   onClick={() => void submit(row.id)}
@@ -3234,10 +3343,8 @@ function StockTab({
                                     setTransferBinById((prev) => ({ ...prev, [row.id]: binId }))
                                   }
                                 />
-                                <Input
+                                <CountInput
                                   wrapperClassName="w-28"
-                                  type="number"
-                                  min={1}
                                   label={vi ? 'Số lượng' : 'Quantity'}
                                   value={transferQtyById[row.id] ?? 1}
                                   onChange={(e) =>
@@ -3255,16 +3362,23 @@ function StockTab({
                                       to_bin_location_id: transferBinById[row.id] ?? '',
                                       quantity: transferQtyById[row.id] ?? 1,
                                     }
-                                    void api.transferStock(row.id, input).catch(async (err: unknown) => {
+                                    const toBin = api.allBins.find((bin) => bin.id === input.to_bin_location_id)?.binCode ?? ''
+                                    const moved = () =>
+                                      onNotice(
+                                        vi ? `Đã chuyển ${input.quantity} cái sang ô ${toBin}.` : `Moved ${input.quantity} to ${toBin}.`,
+                                        'success',
+                                      )
+                                    void api.transferStock(row.id, input).then(moved, async (err: unknown) => {
                                       if (reportPlacementBlock(err, vi, api.setError)) return
                                       if (getApiErrorCode(err) !== 'WH_BIN_OVER_CAPACITY') return
+                                      api.setError(null)
                                       const ok = await confirm({
                                         title: vi ? 'Ô vượt sức chứa' : 'Bin over capacity',
                                         message: `${formatApiError(err)} ${vi ? 'Vẫn chuyển?' : 'Move anyway?'}`,
                                         confirmLabel: vi ? 'Vẫn chuyển' : 'Move anyway',
                                         cancelLabel: vi ? 'Hủy' : 'Cancel',
                                       })
-                                      if (ok) void api.transferStock(row.id, { ...input, force: true })
+                                      if (ok) void api.transferStock(row.id, { ...input, force: true }).then(moved, () => undefined)
                                     })
                                   }}
                                 >
@@ -3312,16 +3426,22 @@ function StockTab({
                                     })
                                     if (!ok) return
                                     const input = { to_bin_location_id: destId }
-                                    void api.moveAssignment(row.id, input).catch(async (err: unknown) => {
+                                    const moved = () =>
+                                      onNotice(
+                                        vi ? `Đã chuyển cả dòng sang ô ${dest?.binCode ?? ''}.` : `Moved to ${dest?.binCode ?? ''}.`,
+                                        'success',
+                                      )
+                                    void api.moveAssignment(row.id, input).then(moved, async (err: unknown) => {
                                       if (reportPlacementBlock(err, vi, api.setError)) return
                                       if (getApiErrorCode(err) !== 'WH_BIN_OVER_CAPACITY') return
+                                      api.setError(null)
                                       const force = await confirm({
                                         title: vi ? 'Ô vượt sức chứa' : 'Bin over capacity',
                                         message: `${formatApiError(err)} ${vi ? 'Vẫn chuyển?' : 'Move anyway?'}`,
                                         confirmLabel: vi ? 'Vẫn chuyển' : 'Move anyway',
                                         cancelLabel: vi ? 'Hủy' : 'Cancel',
                                       })
-                                      if (force) void api.moveAssignment(row.id, { ...input, force: true })
+                                      if (force) void api.moveAssignment(row.id, { ...input, force: true }).then(moved, () => undefined)
                                     })
                                   }}
                                 >
@@ -3347,7 +3467,7 @@ function StockTab({
                                   >
                                     <div className="min-w-0">
                                       <span className="font-medium text-ink">
-                                        {stockMovementLabel(move.type, vi)}
+                                        {movementLabel(move.type, vi)}
                                       </span>
                                       {move.refType === 'sku_merge' && move.type !== 'sku_merge'
                                         ? vi

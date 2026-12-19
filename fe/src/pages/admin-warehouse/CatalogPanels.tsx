@@ -56,7 +56,7 @@ import {
 import { Tabs, TabsList, TabsTrigger } from '../../components/ui/Tabs'
 import { Select } from '../../components/ui/Select'
 import { LoadingSkeleton } from '../../components/ui/Spinner'
-import { Input } from '../../components/ui/Input'
+import { CountInput, Input } from '../../components/ui/Input'
 import {
   Table,
   TableBody,
@@ -66,7 +66,9 @@ import {
   TableRow,
 } from '../../components/ui/Table'
 import { ApiError, formatApiError, getApiErrorCode } from '../../lib/api'
+import { cn } from '../../lib/cn'
 import { useConfirm } from '../../components/ui/use-confirm'
+import { useActionError } from '../../hooks/useActionError'
 import { formatDimsCm, formatKg } from '../../utils/units'
 import type { CategoryRecord } from '../../types/warehouse-admin'
 import { RetireSkuDialog } from './RetireSkuDialog'
@@ -113,6 +115,8 @@ function genderOptions(vi: boolean) {
     { value: 'nu', label: vi ? 'Nữ' : 'Women' },
   ]
 }
+
+const dangerHoverClass = 'hover:border-danger/40 hover:bg-danger-soft hover:text-danger'
 
 function PanelError({ message }: { message: string | null }) {
   if (!message) return null
@@ -169,7 +173,7 @@ export function ColorsTab({
   const [code, setCode] = useState('')
   const [name, setName] = useState('')
   const [hex, setHex] = useState(DEFAULT_SWATCH)
-  const [error, setError] = useState<string | null>(null)
+  const { error, setError } = useActionError()
   const [busy, setBusy] = useState(false)
 
   async function reload() {
@@ -188,7 +192,7 @@ export function ColorsTab({
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [setError])
 
   return (
     <div className="space-y-4">
@@ -339,7 +343,7 @@ export function MasterSkuTab({
   const [showInactive, setShowInactive] = useState(false)
   const [selected, setSelected] = useState('')
   const [createdCode, setCreatedCode] = useState('')
-  const [error, setError] = useState<string | null>(null)
+  const { error, setError } = useActionError()
   const [busy, setBusy] = useState(false)
   const [printCodes, setPrintCodes] = useState<string[]>([])
   const [labelCopies, setLabelCopies] = useState(1)
@@ -394,7 +398,7 @@ export function MasterSkuTab({
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [setError])
 
   useEffect(() => {
     let cancelled = false
@@ -419,7 +423,7 @@ export function MasterSkuTab({
       cancelled = true
       window.clearTimeout(handle)
     }
-  }, [search, showInactive])
+  }, [search, showInactive, setError])
 
   useEffect(() => {
     if (!selected) return
@@ -468,10 +472,8 @@ export function MasterSkuTab({
           }}
           options={types.map((row) => ({ value: row.code, label: `${row.code} · ${row.name}` }))}
         />
-        <Input
+        <CountInput
 label={vi ? 'Số mẫu (1–999)' : 'Model number'}
-            type="number"
-            min={1}
             max={999}
             value={modelNo}
             onChange={(e) => setModelNo(Number(e.target.value))}
@@ -541,11 +543,8 @@ wrapperClassName="sm:col-span-3" value={name} onChange={(e) => setName(e.target.
             }}
           />
         </form>
-        <Input
+        <CountInput
           wrapperClassName="w-32 shrink-0"
-          className="text-right tabular-nums"
-          type="number"
-          min={1}
           max={50}
           suffix={vi ? 'bản' : 'copies'}
           value={labelCopies}
@@ -730,16 +729,12 @@ function MasterSkuDetail({
   const [editGender, setEditGender] = useState<'nam' | 'nu' | 'unisex'>(
     sku?.gender === 'nam' || sku?.gender === 'nu' ? sku.gender : 'unisex',
   )
-  const [editFragile, setEditFragile] = useState(sku?.isFragile === true)
-  const [editWeight, setEditWeight] = useState(
-    sku?.weightKg == null ? '' : String(sku.weightKg),
-  )
   const [mappings, setMappings] = useState<SkuMappingRecord[]>([])
   const [unmapped, setUnmapped] = useState<UnmappedSellerSku[]>([])
   const [linkKey, setLinkKey] = useState('')
   const [color, setColor] = useState('')
   const [reason, setReason] = useState('')
-  const [error, setError] = useState<string | null>(null)
+  const { error, setError } = useActionError()
 
   async function reload() {
     const [links, pending] = await Promise.all([listSkuMappings(code), listUnmappedSellerSkus()])
@@ -761,32 +756,126 @@ function MasterSkuDetail({
     return () => {
       cancelled = true
     }
-  }, [code])
+  }, [code, setError])
+
+  async function deactivate() {
+    const ok = await confirm({
+      title: vi ? 'Tắt SKU nội bộ' : 'Deactivate internal SKU',
+      message: vi
+        ? 'Tắt SKU này? SKU website đã nối sẽ bị đẩy tồn 0 — website hiện hết hàng.'
+        : 'Deactivate this SKU? Linked storefront SKUs are pushed to stock 0 and shown as sold out.',
+      confirmLabel: vi ? 'Tắt SKU' : 'Deactivate',
+      cancelLabel: vi ? 'Hủy' : 'Cancel',
+      danger: true,
+    })
+    if (!ok) return
+    void setMasterSkuActive(code, false)
+      .then(() => {
+        onNotice(vi ? 'Đã tắt SKU nội bộ.' : 'Internal SKU deactivated.')
+        onChanged()
+      })
+      .catch((err: unknown) => setError(formatApiError(err)))
+  }
+
+  async function purge() {
+    const ok = await confirm({
+      title: vi ? 'Xoá hẳn SKU' : 'Delete SKU',
+      message: vi
+        ? `Xoá hẳn SKU ${code}? Không hoàn tác. Chỉ khi chưa nối sàn, chưa nằm trên ô và chưa có nhập–xuất. Đã dùng thì tắt hoặc thay thế.`
+        : `Permanently delete SKU ${code}? This cannot be undone.`,
+      confirmLabel: vi ? 'Xoá hẳn' : 'Delete',
+      cancelLabel: vi ? 'Hủy' : 'Cancel',
+      danger: true,
+    })
+    if (!ok) return
+    void purgeMasterSku(code)
+      .then(() => {
+        onNotice(vi ? `Đã xoá hẳn SKU ${code}.` : `Permanently deleted SKU ${code}.`)
+        onChanged()
+        onDeleted()
+      })
+      .catch((err: unknown) => setError(formatApiError(err)))
+  }
+
+  const sectionTitle = 'text-xs font-medium text-ink-muted'
 
   return (
-    <div className="space-y-3 rounded-lg border border-line p-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <p className="font-mono text-sm font-semibold text-ink">{code}</p>
-        {isActive ? <CopySkuButton code={code} vi={vi} /> : null}
+    <div className="divide-y divide-line rounded-lg border border-line bg-surface">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+        <div className="flex items-center gap-2">
+          <p className="font-mono text-sm font-semibold text-ink">{code}</p>
+          {isActive ? <CopySkuButton code={code} vi={vi} /> : null}
+        </div>
+        <div className="flex items-center gap-2">
+          <Button variant="secondary" size="sm" className={dangerHoverClass} onClick={() => void deactivate()}>
+            {vi ? 'Tắt SKU' : 'Deactivate'}
+          </Button>
+          <Button variant="secondary" size="sm" className={dangerHoverClass} onClick={() => void purge()}>
+            {vi ? 'Xoá hẳn' : 'Delete'}
+          </Button>
+        </div>
+        {error ? (
+          <div className="basis-full">
+            <PanelError message={error} />
+          </div>
+        ) : null}
       </div>
-      <PanelError message={error} />
-      <p className="text-xs text-ink-muted">{vi ? 'SKU sàn đã nối' : 'Mapped seller SKUs'}</p>
+
+      <form
+        className="grid gap-2 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_10rem_auto] sm:items-end"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void updateMasterSku(code, { name: editName.trim(), gender: editGender })
+            .then(() => {
+              onNotice(vi ? 'Đã lưu tên và giới tính. Mã SKU không đổi.' : 'Saved name and gender. The SKU code stays.')
+              onChanged()
+            })
+            .catch((err: unknown) => setError(formatApiError(err)))
+        }}
+      >
+        <p className={cn(sectionTitle, 'sm:col-span-3')}>{vi ? 'Thông tin' : 'Details'}</p>
+        <Input
+          aria-label={vi ? 'Tên' : 'Name'}
+          value={editName}
+          onChange={(e) => setEditName(e.target.value)}
+        />
+        <Select
+          aria-label={vi ? 'Giới tính' : 'Gender'}
+          value={editGender}
+          onChange={(value) => {
+            if (value === 'nam' || value === 'nu' || value === 'unisex') setEditGender(value)
+          }}
+          options={genderOptions(vi)}
+        />
+        <Button type="submit" disabled={editName.trim().length < 2}>
+          {vi ? 'Lưu' : 'Save'}
+        </Button>
+      </form>
+
+      <div className="space-y-2 px-4 py-3">
+        <p className={sectionTitle}>
+          {vi ? 'SKU sàn đã nối' : 'Mapped seller SKUs'}
+          {mappings.length > 0 ? ` (${mappings.length})` : ''}
+        </p>
       {mappings.length === 0 ? (
-        <p className="text-xs text-ink-muted">{vi ? 'Chưa nối SKU sàn nào.' : 'No seller SKU mapped yet.'}</p>
+        <p className="text-sm text-ink-muted">{vi ? 'Chưa nối SKU sàn nào.' : 'No seller SKU mapped yet.'}</p>
       ) : (
-        <ul className="space-y-1 text-xs">
+        <ul className="divide-y divide-line rounded-md border border-line text-sm">
           {mappings.map((row) => (
-            <li key={row.id} className="flex items-center justify-between gap-2">
-              <span className="inline-flex flex-wrap items-center gap-1">
-                {platformName(row.platform)} · {row.shopId} · {row.sellerSku}
+            <li key={row.id} className="flex items-center justify-between gap-2 px-3 py-1.5">
+              <span className="inline-flex min-w-0 flex-wrap items-center gap-1.5">
+                <span className="font-mono text-ink">{row.sellerSku}</span>
+                <span className="text-ink-muted">
+                  {platformName(row.platform)} · {row.shopId}
+                </span>
                 {autoActorChip(row.createdBy, vi) ? (
-                  <span className="rounded bg-surface-alt px-1.5 py-0.5 text-xs text-ink-muted">
-                    {autoActorChip(row.createdBy, vi)}
-                  </span>
+                  <Badge tone="neutral">{autoActorChip(row.createdBy, vi)}</Badge>
                 ) : null}
               </span>
               <Button
-                variant="secondary" size="sm"
+                variant="ghost"
+                size="sm"
+                className={dangerHoverClass}
                 onClick={() => {
                   void deleteSkuMapping(row.id)
                     .then(async () => {
@@ -833,57 +922,10 @@ function MasterSkuDetail({
           {vi ? 'Nối' : 'Map'}
         </Button>
       </div>
+      </div>
+
       <form
-        className="grid gap-2 sm:grid-cols-4"
-        onSubmit={(e) => {
-          e.preventDefault()
-          const weight = editWeight.trim()
-          void updateMasterSku(code, {
-            name: editName.trim(),
-            gender: editGender,
-            is_fragile: editFragile,
-            ...(weight === '' ? {} : { weight_kg: Number(weight) }),
-          })
-            .then(async () => {
-              onNotice(vi ? 'Đã sửa tên, giới tính và cờ dễ vỡ. Mã SKU không đổi.' : 'Saved name, gender, and fragile flag. The SKU code stays.')
-              onChanged()
-            })
-            .catch((err: unknown) => setError(formatApiError(err)))
-        }}
-      >
-        <Input
-          value={editName}
-          onChange={(e) => setEditName(e.target.value)}
-          placeholder={vi ? 'Tên' : 'Name'}
-        />
-        <Select
-          aria-label={vi ? 'Giới tính' : 'Gender'}
-          value={editGender}
-          onChange={(value) => {
-            if (value === 'nam' || value === 'nu' || value === 'unisex') setEditGender(value)
-          }}
-          options={genderOptions(vi)}
-        />
-        <Input
-          type="number"
-          min={0}
-          max={100}
-          step="0.01"
-          value={editWeight}
-          onChange={(e) => setEditWeight(e.target.value)}
-          placeholder="kg"
-        />
-        <Checkbox
-          label={vi ? 'Dễ vỡ' : 'Fragile'}
-          checked={editFragile}
-          onChange={(e) => setEditFragile(e.target.checked)}
-        />
-        <Button type="submit" className="sm:col-span-4" disabled={editName.trim().length < 2}>
-          {vi ? 'Lưu thông tin SKU' : 'Save SKU details'}
-        </Button>
-      </form>
-      <form
-        className="grid gap-2 sm:grid-cols-3"
+        className="grid gap-2 px-4 py-3 sm:grid-cols-[14rem_minmax(0,1fr)_auto]"
         onSubmit={(e) => {
           e.preventDefault()
           if (!color || reason.trim().length < 3) return
@@ -899,9 +941,10 @@ function MasterSkuDetail({
             .catch((err: unknown) => setError(formatApiError(err)))
         }}
       >
+        <p className={cn(sectionTitle, 'sm:col-span-3')}>{vi ? 'Đổi màu' : 'Change color'}</p>
         <Select searchable
           aria-label={vi ? 'Màu mới' : 'New color'}
-          placeholder={vi ? 'Đổi màu (thay thế SKU)' : 'New color'}
+          placeholder={vi ? 'Chọn màu mới' : 'New color'}
           value={color}
           onChange={setColor}
           options={colors.map((row) => ({ value: row.code, label: `${row.code} · ${row.name}` }))}
@@ -915,53 +958,6 @@ function MasterSkuDetail({
           {vi ? 'Thay thế SKU' : 'Replace SKU'}
         </Button>
       </form>
-      <Button
-        variant="secondary" size="sm"
-        onClick={async () => {
-          const ok = await confirm({
-  title: vi ? 'Tắt SKU nội bộ' : 'Deactivate internal SKU',
-  message: vi
-              ? 'Tắt SKU này? SKU website đã nối sẽ bị đẩy tồn 0 — website hiện hết hàng.'
-              : 'Deactivate this SKU? Linked storefront SKUs are pushed to stock 0 and shown as sold out.',
-  confirmLabel: vi ? 'Tắt SKU' : 'Deactivate',
-  cancelLabel: vi ? 'Hủy' : 'Cancel',
-  danger: true,
-})
-          if (!ok) return
-          void setMasterSkuActive(code, false)
-            .then(() => {
-              onNotice(vi ? 'Đã tắt SKU nội bộ.' : 'Internal SKU deactivated.')
-              onChanged()
-            })
-            .catch((err: unknown) => setError(formatApiError(err)))
-        }}
-      >
-        {vi ? 'Tắt SKU này' : 'Deactivate'}
-      </Button>
-      <Button
-        variant="secondary" size="sm"
-        onClick={async () => {
-          const ok = await confirm({
-  title: vi ? 'Xoá hẳn SKU' : 'Delete SKU',
-  message: vi
-              ? `Xoá hẳn SKU ${code}? Không hoàn tác. Chỉ khi chưa nối sàn, chưa nằm trên ô và chưa có nhập–xuất. Đã dùng thì tắt hoặc thay thế.`
-              : `Permanently delete SKU ${code}? This cannot be undone.`,
-  confirmLabel: vi ? 'Xoá hẳn' : 'Delete',
-  cancelLabel: vi ? 'Hủy' : 'Cancel',
-  danger: true,
-})
-          if (!ok) return
-          void purgeMasterSku(code)
-            .then(() => {
-              onNotice(vi ? `Đã xoá hẳn SKU ${code}.` : `Permanently deleted SKU ${code}.`)
-              onChanged()
-              onDeleted()
-            })
-            .catch((err: unknown) => setError(formatApiError(err)))
-        }}
-      >
-        {vi ? 'Xoá hẳn' : 'Delete permanently'}
-      </Button>
       {confirmDialog}
     </div>
   )
@@ -1557,7 +1553,7 @@ export function LinkSkuTab({
   const [profileStatus, setProfileStatus] = useState<'' | 'needs_measurement' | 'ready'>('')
   // SKU kẹt có thể đã ngừng dùng trên sàn mà đơn cũ vẫn cần đóng — mở từ link thì hiện cả SKU ngừng dùng.
   const [includeRetired, setIncludeRetired] = useState(Boolean(focusSku))
-  const [error, setError] = useState<string | null>(null)
+  const { error, setError } = useActionError()
   const [busy, setBusy] = useState(false)
   const [catalogPage, setCatalogPage] = useState(1)
   const skipCatalogDebounce = useRef(true)
@@ -1663,7 +1659,7 @@ export function LinkSkuTab({
     return () => {
       cancelled = true
     }
-  }, [focusSku])
+  }, [focusSku, setError])
 
   useEffect(() => {
     if (skipCatalogDebounce.current) {
@@ -1688,7 +1684,7 @@ export function LinkSkuTab({
       cancelled = true
       window.clearTimeout(handle)
     }
-  }, [query, profileStatus, includeRetired])
+  }, [query, profileStatus, includeRetired, setError])
 
   function syncCatalog() {
     setBusy(true)
@@ -2137,7 +2133,7 @@ export function ReconcileTab({
   const [shopId, setShopId] = useState('')
   const [sellerSku, setSellerSku] = useState('')
   const [availability, setAvailability] = useState<StockAvailability | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const { error, setError } = useActionError()
   const [busy, setBusy] = useState(false)
   const [lookupBusy, setLookupBusy] = useState(false)
 
@@ -2167,7 +2163,7 @@ export function ReconcileTab({
     return () => {
       cancelled = true
     }
-  }, [refreshKey])
+  }, [refreshKey, setError])
 
   const shopsForPlatform = useMemo(
     () => (platform ? shops.filter((s) => s.platform === platform) : shops),

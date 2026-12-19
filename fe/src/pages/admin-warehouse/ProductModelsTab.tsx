@@ -43,6 +43,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/Tabs'
 import { useConfirm } from '../../components/ui/use-confirm'
 import { useAuth } from '../../context/use-auth'
+import { useActionError } from '../../hooks/useActionError'
 import { cn } from '../../lib/cn'
 import { UserRole } from '../../types/auth'
 
@@ -931,7 +932,7 @@ export function ProductModelsTab({ vi, onNotice }: { vi: boolean; onNotice: (mes
   const [q, setQ] = useState('')
   const [status, setStatus] = useState<'active' | 'retired' | 'all'>('active')
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const { error, setError } = useActionError()
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [mode, setMode] = useState<CreateMode | null>(null)
   const [detail, setDetail] = useState<{ id: string; version: number; data: ProductModelDetail } | null>(null)
@@ -954,7 +955,7 @@ export function ProductModelsTab({ vi, onNotice }: { vi: boolean; onNotice: (mes
       })
       .catch((e: unknown) => setError(message(e)))
       .finally(() => setLoading(false))
-  }, [q, status, library])
+  }, [q, status, library, setError])
 
   useEffect(() => {
     const t = window.setTimeout(load, 250)
@@ -978,7 +979,7 @@ export function ProductModelsTab({ vi, onNotice }: { vi: boolean; onNotice: (mes
     return () => {
       alive = false
     }
-  }, [library, rows])
+  }, [library, rows, setError])
 
   const placeholder = library === 'product' ? (rows.find(isPlaceholder) ?? null) : null
   const groups = useMemo(() => groupRows(rows, library, vi), [rows, library, vi])
@@ -1045,7 +1046,7 @@ export function ProductModelsTab({ vi, onNotice }: { vi: boolean; onNotice: (mes
       refresh()
       return true
     } catch (e: unknown) {
-      onNotice(message(e))
+      setError(message(e))
       return false
     }
   }
@@ -1059,7 +1060,7 @@ export function ProductModelsTab({ vi, onNotice }: { vi: boolean; onNotice: (mes
       refresh()
       return true
     } catch (e: unknown) {
-      onNotice(message(e))
+      setError(message(e))
       return false
     }
   }

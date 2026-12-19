@@ -35,14 +35,14 @@ import {
   pickProgressLabel,
 } from '../lib/pick-list-display'
 import { ReportDamagedDialog, type DamagedCandidate, type DamagedSubmit } from '../components/warehouse/ReportDamagedDialog'
-import { listQuarantine, listReturns } from '../api/returns.api'
+import { listReturns } from '../api/returns.api'
 import { listShipments } from '../api/shipments.api'
 import { getOrderGroupTimeline } from '../api/history.api'
 import { Alert } from '../components/ui/Alert'
 import { Button } from '../components/ui/Button'
 import { Radio } from '../components/ui/Choice'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
-import { Input, NumberInput } from '../components/ui/Input'
+import { CountInput, Input } from '../components/ui/Input'
 import { Modal } from '../components/ui/Modal'
 import { Select } from '../components/ui/Select'
 import { LoadingSkeleton } from '../components/ui/Spinner'
@@ -810,16 +810,13 @@ export function WarehousePage() {
       void Promise.all([
         listReturns({ status: 'awaiting_receipt', limit: 100 }),
         listReturns({ status: 'received', limit: 100 }),
-        listQuarantine(),
         listShipments({ status: 'returning_to_warehouse', limit: 50 }).catch(() => ({
           items: [] as { id: string }[],
           total: 0,
         })),
       ])
-        .then(([receipt, received, held, inbound]) => {
-          setReturnQueueCount(
-            receipt.total + inbound.items.length + received.total + held.length,
-          )
+        .then(([receipt, received, inbound]) => {
+          setReturnQueueCount(receipt.total + inbound.items.length + received.total)
         })
         .catch(() => setReturnQueueCount(0))
       void fetchMyProfile()
@@ -1953,14 +1950,9 @@ export function WarehousePage() {
   const status = group?.fulfillmentStatus ?? ''
   const handoff = isHandoffStatus(status)
 
-  // Tab chính luôn hiện; tab đang chọn và «Hoàn hàng» (khi có việc) cũng hiện, còn lại vào «Xem thêm».
-  const PRIMARY_TAB_IDS: QueueTab[] = ['to_pick', 'review', 'picked']
-  const visibleTabs = QUEUE_TABS.filter(
-    (item) =>
-      PRIMARY_TAB_IDS.includes(item.id) ||
-      item.id === tab ||
-      (item.id === 'returns' && counts.returns > 0),
-  )
+  // Tab chính luôn hiện (kể cả «Hoàn hàng» khi chưa có việc, để kho biết chỗ nhận hàng hoàn); tab đang chọn cũng hiện, còn lại vào «Xem thêm».
+  const PRIMARY_TAB_IDS: QueueTab[] = ['to_pick', 'review', 'picked', 'returns']
+  const visibleTabs = QUEUE_TABS.filter((item) => PRIMARY_TAB_IDS.includes(item.id) || item.id === tab)
   const moreTabs = QUEUE_TABS.filter((item) => !visibleTabs.includes(item))
 
   const selectQueueTab = (id: QueueTab): void => {
@@ -3127,7 +3119,7 @@ export function WarehousePage() {
                         {already > 0 ? (vi ? `, đã xếp ${already}` : `, placed ${already}`) : ''}
                       </span>
                     </span>
-                    <NumberInput
+                    <CountInput
                       aria-label={vi ? `Số cái vào khay ${tray?.label ?? ''}` : `Items in tray ${tray?.label ?? ''}`}
                       wrapperClassName="w-20 shrink-0"
                       min={0}
