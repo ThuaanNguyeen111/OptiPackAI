@@ -21,7 +21,7 @@ Khách (storefront :3001) ──► backend OptiPack :3000 (module storefront, D
 |---|---|---|
 | GET | `/storefront/orders/:id` | 🔄 thêm `trackingCode`, `tripCode`, `events[]` (`status`, `label`, `reason`, `occurredAt`, `source`) — hành trình đơn, mới nhất ở cuối mảng |
 | POST | `/storefront/orders/:id/cancel` | 🆕 Khách hủy đơn. Body tùy chọn `{ reason }` (≤ 300 ký tự). Chỉ khi `status = pending` **và** `fulfillmentStatus = awaiting_packaging` |
-| POST | `/storefront/orders/:id/returns` | 🆕 Gửi yêu cầu trả hàng. Body `{ type: 'return_refund' \| 'refund_only', items: [{ sku, quantity, reason_code }], customer_note? }` |
+| POST | `/storefront/orders/:id/returns` | 🆕 Gửi yêu cầu trả hàng. Body `{ type: 'return_refund' (🔄 19/12/2026: đã bỏ `refund_only` và `exchange`, gửi lại → 400), items: [{ sku, quantity, reason_code }], customer_note? }` |
 | GET | `/storefront/returns` | 🆕 Yêu cầu trả hàng của khách (50 gần nhất) |
 | GET | `/storefront/returns/:id` | 🆕 Chi tiết + `events[]` (tiến trình xử lý) |
 
@@ -141,7 +141,7 @@ Trước đây website chỉ **trả lại** phần giữ chỗ khi khách hủy
 
 ## 9. Bổ sung 21/10/2026 (tối) — đổi hàng, khách tự hủy, phiếu mở theo đơn
 
-### 9.1 Đổi hàng trên website
+### 9.1 Đổi hàng trên website — 🔄 ĐÃ BỎ 19/12/2026 (website không còn tạo yêu cầu đổi hàng; mục này giữ làm lịch sử, route `exchange-options` đã gỡ)
 
 - **Route mới (khách):** `GET /storefront/orders/:id/exchange-options` → mỗi sản phẩm trong đơn kèm các biến thể **đang bán** của chính sản phẩm đó:
   `[{ sku, options: [{ sku, variantName, color, size, available }] }]` (`available` = tồn − đang giữ chỗ, cộng mọi kho website).

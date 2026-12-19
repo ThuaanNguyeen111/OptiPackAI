@@ -52,6 +52,7 @@ export const RETURN_REASON_OPTIONS = [
   { value: 'other', label: 'Lý do khác' },
 ] as const
 
+/** Nhãn mọi hình thức, kể cả loại cũ để các yêu cầu đã gửi vẫn hiển thị đúng. */
 export const RETURN_TYPE_LABELS: Record<string, string> = {
   return_refund: 'Trả hàng và hoàn tiền',
   refund_only: 'Hoàn tiền, không cần trả hàng',

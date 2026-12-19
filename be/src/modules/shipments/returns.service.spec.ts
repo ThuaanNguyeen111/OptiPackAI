@@ -168,12 +168,12 @@ describe('ReturnsService — G3', () => {
         .rejects.toMatchObject({ errorCode: RETURN_ERROR_CODES.BIN_REQUIRED });
     });
 
-    it('1 đạt nhập lại + 1 cách ly -> CHỈ dòng đạt được cộng tồn (qua sổ cái), phiếu đóng', async () => {
+    it('1 đạt nhập lại + 1 loại bỏ -> CHỈ dòng đạt được cộng tồn (qua sổ cái), phiếu đóng', async () => {
       await service.inspect(rmaId.toString(), {
         expected_version: 0,
         lines: [
           { seller_sku: 'A', quantity: 1, result: InspectionResult.RESTOCK, warehouse_id: whId, bin_location_id: binId },
-          { seller_sku: 'A', quantity: 1, result: InspectionResult.QUARANTINE },
+          { seller_sku: 'A', quantity: 1, result: InspectionResult.DISCARD },
         ],
       }, 'wh-1');
       expect(warehouseService.restockReturnedItem).toHaveBeenCalledTimes(1);
@@ -187,7 +187,7 @@ describe('ReturnsService — G3', () => {
       const photo = 'https://res.cloudinary.com/demo/image/upload/v1/optipack/proof/rma.jpg';
       await service.inspect(rmaId.toString(), {
         expected_version: 0,
-        lines: [{ seller_sku: 'A', quantity: 2, result: InspectionResult.QUARANTINE }],
+        lines: [{ seller_sku: 'A', quantity: 2, result: InspectionResult.DISCARD }],
         photo_urls: [photo],
       }, 'wh-1');
       const set = (returnModel.findOneAndUpdate.mock.calls[0] as [unknown, { $set: { inspection_photo_urls: string[] } }])[1].$set;
@@ -445,7 +445,7 @@ describe('ReturnsService — G3', () => {
       expect(warehouseService.restockReturnedItem).not.toHaveBeenCalled();
     });
 
-    it('kiểm đủ nhóm có hàng cách ly/loại bỏ vẫn kết thúc; chỉ dòng đạt được cộng tồn bán', async () => {
+    it('kiểm đủ nhóm có hàng loại bỏ vẫn kết thúc; chỉ dòng đạt được cộng tồn bán', async () => {
       group.fulfillment_status = GroupFulfillmentStatus.RETURNED;
       const request = rma({ status: ReturnStatus.RECEIVED, items: allItems }) as unknown as ReturnRequestDocument;
       requests.push(request);
@@ -453,7 +453,7 @@ describe('ReturnsService — G3', () => {
         expected_version: 0,
         lines: [
           { seller_sku: 'A', quantity: 1, result: InspectionResult.RESTOCK, warehouse_id: whId, bin_location_id: binId },
-          { seller_sku: 'A', quantity: 1, result: InspectionResult.QUARANTINE },
+          { seller_sku: 'A', quantity: 1, result: InspectionResult.DISCARD },
           { seller_sku: 'B', quantity: 1, result: InspectionResult.DISCARD },
         ],
       }, 'wh-1');
@@ -482,33 +482,6 @@ describe('ReturnsService — G3', () => {
       expect(request.status).toBe(ReturnStatus.CLOSED);
       expect(group.fulfillment_status).toBe(GroupFulfillmentStatus.RETURNED);
       expect(orderGroupsService.transitionFulfillmentStatus).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('Hàng cách ly', () => {
-    const withQuarantine = (disposition: string | undefined): Record<string, unknown> =>
-      rma({ status: ReturnStatus.CLOSED, closed_at: new Date(), inspection: [{ seller_sku: 'A', quantity: 1, result: InspectionResult.RESTOCK }, { seller_sku: 'A', quantity: 1, result: InspectionResult.QUARANTINE, note: 'Nghi lỗi', disposition }] });
-
-    it('danh sách chỉ gồm dòng cách ly CHỜ XỬ LÝ (kể cả dữ liệu cũ không có trạng thái)', async () => {
-      returnModel.find.mockReturnValue({ sort: jest.fn().mockReturnValue({ limit: jest.fn().mockResolvedValue([withQuarantine(undefined), withQuarantine('discarded')]) }) });
-      const list = await service.listQuarantine();
-      expect(list).toHaveLength(1);
-      expect(list[0]).toMatchObject({ lineIndex: 1, sellerSku: 'A', quantity: 1 });
-    });
-
-    it('xử lý "nhập lại" -> cộng tồn qua sổ cái + đánh dấu restocked; xử lý lần 2 -> 409', async () => {
-      returnModel.findById.mockResolvedValue(withQuarantine('pending'));
-      returnModel.findOneAndUpdate.mockResolvedValue(withQuarantine('restocked'));
-      await service.resolveQuarantine(rmaId.toString(), 1, { action: 'restock', warehouse_id: whId, bin_location_id: binId }, 'wh-1');
-      expect(warehouseService.restockReturnedItem).toHaveBeenCalledWith(expect.objectContaining({ sellerSku: 'A', quantity: 1 }), expect.anything());
-
-      returnModel.findById.mockResolvedValue(withQuarantine('restocked'));
-      await expect(service.resolveQuarantine(rmaId.toString(), 1, { action: 'discard' }, 'wh-1')).rejects.toMatchObject({ errorCode: RETURN_ERROR_CODES.QUARANTINE_ALREADY_RESOLVED });
-    });
-
-    it('dòng không phải cách ly -> 404 RMA_QUARANTINE_LINE_NOT_FOUND', async () => {
-      returnModel.findById.mockResolvedValue(withQuarantine('pending'));
-      await expect(service.resolveQuarantine(rmaId.toString(), 0, { action: 'discard' }, 'wh-1')).rejects.toMatchObject({ errorCode: RETURN_ERROR_CODES.QUARANTINE_LINE_NOT_FOUND });
     });
   });
 });

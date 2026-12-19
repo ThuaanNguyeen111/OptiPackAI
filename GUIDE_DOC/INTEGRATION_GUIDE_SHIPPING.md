@@ -343,7 +343,7 @@ Cột gợi ý cho danh sách vận đơn: Hãng · Mã GHN (`carrierParcels[].c
 - **Trả một phần:** nhóm giữ `delivered` ở mọi bước. Cộng các phiếu `return_refund` cùng nguồn đã `closed` trước đó với phiếu hiện tại, theo từng SKU; phiếu cuối trả đủ phần còn lại áp dụng bảng trên. Ví dụ nhóm A×2, B×1: đã xử lý A×1; tạo phiếu A×1+B×1 sẽ đưa nhóm sang `returning`.
 - Phiếu `rejected`/`canceled`, phiếu đổi hàng, chỉ hoàn tiền và giao thất bại không được cộng vào tiến độ trả đủ nhóm này. Giới hạn số lượng còn được yêu cầu trả vẫn trừ các phiếu trước theo quy tắc hiện có.
 - **Đã hoàn hàng** trong luồng này là mốc Store đã duyệt; việc nhận vật lý/kiểm hàng theo `ReturnRequest.status`. Kho nhận kiện chưa chuyển nhóm sang `canceled`.
-- `inspect` phải xử lý đủ số lượng: chỉ `restock` cộng tồn bán; `quarantine`/`discard` ghi nhận đúng kết quả, không cộng tồn bán. Xử lý đủ vẫn kết thúc nhóm bằng `canceled`, kể cả có hàng cách ly/loại bỏ.
+- `inspect` phải xử lý đủ số lượng: chỉ `restock` cộng tồn bán; `discard` ghi nhận loại bỏ, không cộng tồn bán. Xử lý đủ vẫn kết thúc nhóm bằng `canceled`, kể cả có hàng loại bỏ/loại bỏ.
 - Mỗi lần đổi phiếu và nhóm, hoặc đóng phiếu + xử lý tồn, đều dùng cùng transaction và khóa version. Lỗi nhập tồn/khóa version không được để lại trạng thái dở dang. Gửi lại thao tác đã thành công sẽ bị chặn bằng lỗi trạng thái/version; FE tải lại dữ liệu trước khi cho thao tác tiếp.
 - BE giữ ngày giao gốc bằng snapshot nội bộ `delivered_at_snapshot`, kể cả ở phiếu bị từ chối/hủy, để thay đổi `updated_at` của nhóm không làm kéo dài hạn trả 15 ngày. Field này không thêm vào response FE.
 
@@ -429,7 +429,7 @@ Body:
   "lines": [
     { "seller_sku": "ATD-M-01", "quantity": 1, "result": "restock",
       "warehouse_id": "66e1...", "bin_location_id": "66e9..." },
-    { "seller_sku": "ATD-M-01", "quantity": 1, "result": "quarantine", "note": "Nghi lỗi chỉ" }
+    { "seller_sku": "ATD-M-01", "quantity": 1, "result": "discard", "note": "Lỗi chỉ, không bán được" }
   ]
 }
 → 200: { ..., "status": "closed", "inspection": [...] }
@@ -438,7 +438,6 @@ Body:
 | `result` | Ý nghĩa | Tồn kho |
 |---|---|---|
 | `restock` | Đạt, bán lại được | **Cộng vào ô đã chọn**, ghi sổ cái loại `return_restock` (liên kết phiếu) — xem được ở `GET .../sku-bin-assignments/:id/movements` |
-| `quarantine` | Nghi lỗi, cần xem thêm | Không cộng tồn bán — chỉ ghi nhận trên phiếu |
 | `discard` | Hỏng hẳn | Không cộng tồn |
 
 | Quy tắc | Lỗi |
@@ -499,7 +498,6 @@ Swagger đánh dấu 3 route này `deprecated`. 🔄 (09/10/2026) **FE không g�
 | 5 | Chưa có hạn giao 3–5 ngày + cảnh báo trễ | Đơn đi giao lâu không ai biết | Cron cảnh báo, tái dùng mẫu SLA sẵn có |
 | 6 | **Chưa có đổi hàng** | Chỉ trả hàng/hoàn tiền | Sau: phiếu đổi = thu hồi + sinh nhóm đơn thay thế đi lại luồng lấy hàng |
 | 7 | Chưa có đi lấy hàng trả tại nhà khách (vận đơn chiều ngược) | Coi như khách tự gửi về | Mở rộng cùng phần 1 |
-| 8 | Hàng `quarantine` chỉ ghi trên phiếu | Chưa có màn hình "hàng cách ly chờ xử lý", chưa có nút xử lý tiếp | Khu `RETURN-QC` + thao tác xử lý hàng cách ly |
 | 9 | ~~Phiếu `failed_delivery` lấy hàng theo số lượng đặt~~ ✅ **Đã sửa ở G4**: lấy theo số đã quét thật (sổ cái K3); nhóm đơn lấy hàng trước K3 mới dùng số đặt | Nếu lúc lấy hàng bị thiếu, phiếu có thể ghi nhiều hơn số thật về kho → kho kiểm sẽ không khớp | Lấy theo số lượng thực đã quét (sổ cái `pick` của K3) |
 | 10 | Route cũ `return` cho nhóm đơn đã giao không tạo phiếu | Hàng về kho mà không kiểm, không nhập lại | FE chuyển sang `/returns`; có thể chặn route cũ trường hợp này sau |
 | 11 | Hạn 15 ngày tính từ `deliveredAt` của vận đơn; nhóm đơn giao trước G1 dùng thời điểm cập nhật cuối của nhóm đơn | Có thể lệch với ngày giao thật của đơn cũ | Chấp nhận cho dữ liệu cũ |

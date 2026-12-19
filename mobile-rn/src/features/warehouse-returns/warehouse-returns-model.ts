@@ -15,7 +15,6 @@ export type InspectDraft = { sellerSku: string; quantity: number; result: Inspec
 
 export const INSPECT_OPTIONS: { value: InspectResult; label: string }[] = [
   { value: 'restock', label: 'Nhập lại ô' },
-  { value: 'quarantine', label: 'Cách ly' },
   { value: 'discard', label: 'Loại bỏ' },
 ];
 

@@ -545,7 +545,7 @@ GET   /warehouse/.../sku-bin-assignments/:assignmentId/movements   Sổ cái t�
 GET   /shipments*, /shipments/group/:groupId, /shipments/:id/events   Xem vận đơn, tracking
 GET   /shipping/carriers, /shipping/quote/:groupId, /shipping/settings; PUT /shipping/settings
 GET   /documents/packing-slip/:groupId, /documents/manifest/:tripCode
-GET   /returns*, /returns/quarantine; POST /returns/:id/approve|reject|cancel (🆕 09/10)|create-replacement
+GET   /returns*; POST /returns/:id/approve|reject|cancel (🆕 09/10)|create-replacement
 GET   /notifications*                 Nhận cảnh báo thiếu hàng, SLA breach, sync failed
 + route tự phục vụ (users/me, change-password, mfa, logout)
 ```
@@ -713,7 +713,7 @@ Lỗi: `DOC_NO_ORDERS` (409, nhóm không còn đơn hợp lệ), `DOC_SHIPMENT_
 | POST   | `/returns/:id/reject`                                 | Store Owner, Admin                         | Bắt buộc lý do; return_refund trả đủ nhóm khôi phục delivered |
 | 🆕 POST | `/returns/:id/cancel`                                | Store Owner, Admin                         | **MỚI (09/10/2026)** — hủy phiếu đã duyệt mà hàng không bao giờ về (khách không gửi). Body `{ expected_version, note }` (`note` bắt buộc → thiếu 400 `RMA_NOTE_REQUIRED`). `awaiting_receipt → canceled` (trạng thái cuối mới); phiếu khác trạng thái → 409 `RMA_INVALID_STATUS`. Trước đây phiếu này không có lối ra và chặn mọi phiếu mới của nhóm đơn |
 | POST   | `/returns/:id/receive`                                | Warehouse, Admin                           | Phiếu received; nhóm trả đủ giữ returned, chưa nhập tồn/chưa canceled |
-| POST   | `/returns/:id/inspect`                                | Warehouse, Admin                           | Kiểm đủ: restock/quarantine/discard; phiếu closed, return_refund trả đủ nhóm → canceled cùng transaction xử lý tồn. 🔄 10/11: thêm `photo_urls?` (không bắt buộc), response `inspectionPhotoUrls` |
+| POST   | `/returns/:id/inspect`                                | Warehouse, Admin                           | Kiểm đủ: restock/discard (🔄 19/12: đã bỏ `quarantine`, gửi lại → 400); phiếu closed, return_refund trả đủ nhóm → canceled cùng transaction xử lý tồn. 🔄 10/11: thêm `photo_urls?` (không bắt buộc), response `inspectionPhotoUrls` |
 
 > 🔄 ĐÃ ĐỔI (09/10/2026):
 > - `POST /returns`: số lượng mỗi SKU tối đa = **số đã mua − số đã khai ở các phiếu trước** (trừ phiếu `rejected`/`canceled`) — trước đây so với toàn bộ số đã mua nên 1 món trả được nhiều lần. Vượt → 400 `RMA_INVALID_ITEMS`.
@@ -773,8 +773,6 @@ Lỗi: `DOC_NO_ORDERS` (409, nhóm không còn đơn hợp lệ), `DOC_SHIPMENT_
 | ------ | -------------------------------------------- | ------------------------------------------ | ---------------------------------------- |
 | POST   | `/shipments/overdue-scan`                    | Admin                                      | Quét vận đơn quá hạn ngay                |
 | GET    | `/shipments?overdue=true`                    | Admin, Coordinator, Store Owner, Warehouse | Lọc vận đơn quá hạn                      |
-| GET    | `/returns/quarantine`                        | Admin, Store Owner, Warehouse (🔄 09/10: sửa — không có Coordinator) | Danh sách hàng cách ly chờ xử lý, cũ nhất trước. 🔄 09/10: đọc tối đa 200 phiếu mỗi lần |
-| POST   | `/returns/:id/quarantine/:lineIndex/resolve` | Warehouse, Admin                           | Nhập lại kho / loại bỏ hàng cách ly      |
 | POST   | `/returns/:id/create-replacement`            | Store Owner, Admin (🔄 09/10: sửa — trước ghi chỉ Admin) | Tạo lại đơn thay thế khi tạo tự động lỗi |
 | POST   | `/packaging-materials/:code/internal-use`    | Admin, Warehouse                           | Xuất vật liệu hạng B dùng nội bộ         |
 
@@ -801,7 +799,7 @@ Không dùng JWT nhân viên. "Khách" = token khách hàng (`type: customer`) l
 | GET | `/storefront/orders/:id` | Khách | Chi tiết đơn; không phải của mình / id sai định dạng → 404 `SF_ORDER_NOT_FOUND`. 🔄 20/10: thêm `trackingCode`, `tripCode`, `events[]` (hành trình đơn). 🔄 21/10: thêm `carrier` (tên hãng, VD "Giao Hàng Nhanh"; `null` khi tự giao/chưa biết); `trackingCode` là mã GHN của đúng kiện chứa đơn |
 | POST | `/storefront/orders/:id/cancel` | Khách | 🆕 20/10 — hủy đơn khi `pending` + chưa đóng gói; trả lại tồn đã giữ, báo OptiPack qua webhook. Đã xử lý → 409 `SF_ORDER_NOT_CANCELLABLE` |
 | POST | `/storefront/orders/:id/returns` | Khách | 🆕 20/10 — gửi yêu cầu trả hàng (`return_refund`/`refund_only`); chỉ khi đã giao, ≤ 15 ngày, không vượt số lượng; mã `SF_RETURN_*`. 🆕 21/10: thêm `type: "exchange"` + `exchange_items: [{ sku, quantity }]` (cùng sản phẩm, tổng = số trả, còn hàng) → sai 400 `SF_EXCHANGE_INVALID` / `SF_OUT_OF_STOCK`; response thêm `exchangeItems` |
-| 🆕 GET | `/storefront/orders/:id/exchange-options` | Khách | 21/10 — biến thể có thể đổi sang cho từng sản phẩm trong đơn: `[{ sku, options: [{ sku, variantName, color, size, available }] }]` |
+| ~~GET~~ | ~~`/storefront/orders/:id/exchange-options`~~ | Khách | 🔄 19/12/2026: **đã gỡ** cùng việc bỏ đổi hàng trên website |
 | 🆕 POST | `/storefront/returns/:id/cancel` | Khách | 21/10 — khách tự hủy yêu cầu khi còn `requested`; đã xử lý → 409 `SF_RETURN_NOT_CANCELLABLE`; báo OptiPack webhook `return_canceled` |
 | GET | `/storefront/returns` · `/storefront/returns/:id` | Khách | 🆕 20/10 — danh sách / chi tiết yêu cầu trả hàng kèm hành trình xử lý |
 | POST | `/customer-auth/register` | Public | Đăng ký, đặt cookie; email trùng → 409 `SF_EMAIL_IN_USE` |
@@ -835,7 +833,7 @@ Không có route mới. Các route dưới đây trước đây có thể trả 
 | `GET /warehouse/:warehouseId/picking-list/:groupId` | "CHƯA GÁN VỊ TRÍ" dù đã gán ô | Có vị trí ô |
 | `POST /order-groups/:id/fulfillment/pick-item` | `409 ORD_GROUP_INSUFFICIENT_STOCK` dù còn hàng | Trừ tồn bình thường |
 | `POST /warehouse/warehouses/:warehouseId/sku-bin-assignments/:assignmentId/restock` | Luôn `404` | Cộng tồn bình thường |
-| `POST /returns/:id/inspect`, `POST /returns/:id/quarantine/:lineIndex/resolve` (`restock` vào ô mới) | Dòng tồn mới có thể thiếu `masterSku`/`sellerSku` | Dòng tồn mới đủ thông tin |
+| `POST /returns/:id/inspect` (`restock` vào ô mới) | Dòng tồn mới có thể thiếu `masterSku`/`sellerSku` | Dòng tồn mới đủ thông tin |
 | Chứng từ PDF, kế hoạch đóng gói, cài đặt, storefront | Một số truy vấn theo id dạng chuỗi ra 0 dòng | Khớp đúng |
 
 Việc bắt buộc sau khi deploy: chạy `npx ts-node -r dotenv/config scripts/migrate-objectid-fields.ts --apply` trên mỗi database (nay gồm cả `packing_plans.orders[].order_id` / `parcels[].order_id` từng lưu dạng chuỗi). Chi tiết: **`INTEGRATION_GUIDE_WAREHOUSE.md` PHẦN B6**.
