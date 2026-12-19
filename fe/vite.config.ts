@@ -31,5 +31,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     include: ['src/**/*.test.tsx'],
+    // Mỗi worker tạo jsdom và tải React riêng; giới hạn để tránh timeout khi chạy cả suite trên máy dev.
+    maxWorkers: 2,
   },
 })

@@ -279,6 +279,8 @@ export interface PackingPlanResponse {
       incomplete: number;
       rejectedByMeasure: number;
       openAfterMeasure: number;
+      /** Cỡ không gian tìm: số món × cách đặt mỗi món × loại thùng (null: kế hoạch trước AOFP-597). */
+      space: { units: number; variants: number; boxes: number; perUnit: { sku: string; plain: number; half: number; quarter: number }[] } | null;
     } | null;
     /** AOFP-575 — CP-SAT kiểm từng tổ hợp còn mở, theo thứ tự (tối đa 50 dòng; tổng ở cpSatChecked). */
     cpSatChecks: { boxes: string[]; status: 'feasible' | 'infeasible' | 'unknown'; wallMs: number }[];
@@ -541,6 +543,14 @@ export function toPlanResponse(
             incomplete: o.search.incomplete,
             rejectedByMeasure: o.search.rejected_by_measure,
             openAfterMeasure: o.search.open_after_measure,
+            space: o.search.space
+              ? {
+                  units: o.search.space.units,
+                  variants: o.search.space.variants,
+                  boxes: o.search.space.boxes,
+                  perUnit: (o.search.space.per_unit ?? []).map((u) => ({ sku: u.sku, plain: u.plain, half: u.half, quarter: u.quarter })),
+                }
+              : null,
           }
         : null,
       cpSatChecks: (o.cp_sat_checks ?? []).map((c) => ({ boxes: c.boxes, status: c.status, wallMs: c.wall_ms })),

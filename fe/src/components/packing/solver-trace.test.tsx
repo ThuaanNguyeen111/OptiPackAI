@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { PackingPlan, SolverSearch } from '../../types/packing-plan'
-import { CP_SAT_RULE, proofRan, proofSteps, searchSteps } from './solver-trace'
+import { CP_SAT_RULE, proofRan, proofSteps, searchSteps, spaceFormula } from './solver-trace'
 
 type PlanOrder = PackingPlan['orders'][number]
 const search = (extra: Partial<SolverSearch>): SolverSearch => ({
@@ -64,5 +64,23 @@ describe('solver-trace — AOFP-597 ① thử gì, ③ có gì tốt hơn không
     expect(steps[1]!.lines[0]).toContain('cùng cả hai mà ít kiện hơn')
     const old = order({ search: search({}), proof: 'heuristic', explanation: ['Chế độ ưu tiên rẻ nhất: không chạy phần chứng minh tối ưu.'] })
     expect(proofRan(old, 'cheapest')).toBe(false)
+  })
+})
+
+describe('AOFP-619 — mỗi bước ghi trước → còn lại, kèm công thức không gian tìm', () => {
+  it('NG-261217-3E35A42662: 1 món × 2 cách đặt × 15 thùng = 30 cách, thử hết 30', () => {
+    const space = { units: 1, variants: 2, boxes: 15, perUnit: [{ sku: 'TUIXACH-009', plain: 2, half: 0, quarter: 0 }] }
+    expect(spaceFormula(space)).toEqual({ text: '1 món → 1 thứ tự đặt × 2 cách đặt mỗi món (xoay / gập) × 15 loại thùng = 30 cách xếp', total: 30 })
+    const steps = searchSteps(order({ search: search({ evaluations: 30, byParcels: [{ parcels: 1, count: 30 }], incomplete: 0, space }) }))
+    expect(steps.map((s) => [s.key, s.from, s.count, s.unit])).toEqual([
+      // Vét cạn thử hết, không cách nào sót món: chỉ một bước đếm, không có bước lọc rỗng.
+      ['search', null, 30, 'cách xếp'],
+    ])
+  })
+
+  it('nhiều món: n! thứ tự × cách đặt^n × thùng; số quá lớn ghi lũy thừa', () => {
+    expect(spaceFormula({ units: 3, variants: 4, boxes: 10, perUnit: [] })?.total).toBe(6 * 64 * 10)
+    expect(spaceFormula({ units: 12, variants: 6, boxes: 15, perUnit: [] })?.text).toContain('≈10^')
+    expect(spaceFormula(null)).toBeNull()
   })
 })
