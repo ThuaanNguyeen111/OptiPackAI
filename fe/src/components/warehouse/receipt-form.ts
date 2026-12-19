@@ -12,12 +12,16 @@ export const RESERVE_MAX_PER_SKU = 500
 /** BE `SOFT_OVER_CAPACITY_RATIO` — hàng mềm được xếp vượt sức chứa tới +30%. */
 export const SOFT_OVER_CAPACITY_RATIO = 0.3
 
-type FillLine = Pick<ReceiptLine, 'capacity' | 'onHand' | 'quantity' | 'inReserve' | 'keepExtra'>
+type FillLine = Pick<ReceiptLine, 'capacity' | 'onHand' | 'quantity' | 'inReserve' | 'keepExtra'> & {
+  /** Hàng cứng: bỏ qua cờ giữ dư — phần dư sang khu lưu trữ, không +30%. */
+  hard?: boolean
+}
 
 /** Số trong ô và số sang khu lưu trữ sau khi lưu — cùng cách BE chia (`splitOverflowToReserve`). */
 export function projectBinFill(line: FillLine): { limit: number; inBin: number; toReserve: number } | null {
   if (line.inReserve || line.capacity === null) return null
-  const limit = line.keepExtra ? Math.floor(line.capacity * (1 + SOFT_OVER_CAPACITY_RATIO)) : line.capacity
+  const keepExtra = line.hard !== true && line.keepExtra === true
+  const limit = keepExtra ? Math.floor(line.capacity * (1 + SOFT_OVER_CAPACITY_RATIO)) : line.capacity
   const space = Math.max(0, limit - line.onHand)
   const kept = Math.min(line.quantity, space)
   return { limit, inBin: line.onHand + kept, toReserve: line.quantity - kept }
@@ -29,7 +33,7 @@ export function pickOverflowNote(line: FillLine, vi: boolean): string | null {
   if (!fill || line.capacity === null || line.quantity < 1) return null
   if (line.onHand + line.quantity <= line.capacity) return null
   const { limit, inBin, toReserve } = fill
-  const kept = line.keepExtra
+  const kept = line.hard !== true && line.keepExtra === true
     ? vi
       ? `Ô giữ ${inBin}/${line.capacity} (tối đa ${limit}).`
       : `Bin keeps ${inBin}/${line.capacity} (max ${limit}).`
