@@ -282,12 +282,6 @@ export type StorefrontReturn = {
   updatedAt: string
 }
 
-/** Biến thể có thể đổi sang cho 1 sản phẩm trong đơn (cùng sản phẩm, đang bán). */
-export type ExchangeOption = {
-  sku: string
-  options: { sku: string; variantName: string; color: string | null; size: string | null; available: number }[]
-}
-
 export type StorefrontReturnDetail = StorefrontReturn & {
   events: { label: string; reason: string | null; occurredAt: string; source: 'partner' | 'customer' | 'system'; trackingCode?: string | null }[]
 }

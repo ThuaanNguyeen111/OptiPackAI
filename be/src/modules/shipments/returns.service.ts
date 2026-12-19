@@ -14,7 +14,7 @@ import { Shipment, ShipmentDocument } from './schemas/shipment.schema';
 import {
   InspectionResult, OPEN_RETURN_STATUSES, RETURN_WINDOW_DAYS, ReturnReason, ReturnStatus, ReturnType,
 } from './enums/return.enums';
-import { CreateReturnDto, InspectReturnDto, ResolveQuarantineDto } from './dto/return.dto';
+import { CreateReturnDto, InspectReturnDto } from './dto/return.dto';
 import { Order, OrderDocument } from '../orders/schemas/order.schema';
 import { OrderStatus } from '../orders/enums/order-status.enum';
 import { OrderGroup, OrderGroupDocument } from '../order-groups/schemas/order-group.schema';
@@ -69,8 +69,6 @@ function isOpenReturnDuplicate(error: unknown): boolean {
   return pattern !== undefined && 'order_group_id' in pattern;
 }
 
-/** (09/10/2026) Số phiếu tối đa đọc cho danh sách cách ly. */
-const QUARANTINE_MAX_RETURNS = 200;
 
 /**
  * ===================================================================
@@ -80,8 +78,8 @@ const QUARANTINE_MAX_RETURNS = 200;
  *  - failed_delivery: HỆ THỐNG tự tạo khi kho nhận lại kiện giao thất bại
  *    (ShipmentsService.receiveReturn) — trạng thái "received", đi thẳng vào kiểm hàng.
  *  - simulated: Admin đóng vai khách bấm "Yêu cầu trả hàng" -> Store Owner duyệt.
- * Kiểm hàng: đạt -> nhập lại ô bán qua SỔ CÁI (K3, return_restock); nghi lỗi ->
- * cách ly (không cộng tồn bán); hỏng -> loại bỏ. Tiền hoàn do sàn quyết định.
+ * Kiểm hàng: đạt -> nhập lại ô bán qua SỔ CÁI (K3, return_restock); hỏng -> loại bỏ
+ * (không cộng tồn). Không còn bước "cách ly" (bỏ 19/12/2026). Tiền hoàn do sàn quyết định.
  * ===================================================================
  */
 @Injectable()
@@ -498,7 +496,7 @@ export class ReturnsService {
           warehouse_id: l.warehouse_id ? new Types.ObjectId(l.warehouse_id) : null,
           bin_location_id: l.bin_location_id ? new Types.ObjectId(l.bin_location_id) : null,
           note: l.note ?? null,
-          disposition: l.result === InspectionResult.QUARANTINE ? 'pending' : null,
+          disposition: null,
         })),
         inspected_by: actorId,
         inspection_photo_urls: dto.photo_urls ?? [],
@@ -583,57 +581,6 @@ export class ReturnsService {
     );
     this.logger.log(`Đổi hàng ${rma.rma_code}: tạo đơn thay thế ${platformOrderId} -> nhóm đơn ${group._id.toString()} (người thao tác ${actorId}).`);
     return updated ?? rma;
-  }
-
-  // ------------------------------------------------------ hàng cách ly
-
-  /** Danh sách dòng hàng đang cách ly chờ xử lý (mọi phiếu), cũ nhất trước. */
-  /** (09/10/2026) Tối đa 200 phiếu cũ nhất mỗi lần (trước đây không giới hạn). */
-  async listQuarantine(): Promise<{ returnId: string; rmaCode: string; lineIndex: number; sellerSku: string; quantity: number; note: string | null; since: Date | null }[]> {
-    const rmas = await this.returnModel.find({ inspection: { $elemMatch: { result: InspectionResult.QUARANTINE, disposition: { $in: ['pending', null] } } } }).sort({ closed_at: 1 }).limit(QUARANTINE_MAX_RETURNS);
-    const out: { returnId: string; rmaCode: string; lineIndex: number; sellerSku: string; quantity: number; note: string | null; since: Date | null }[] = [];
-    for (const r of rmas) {
-      r.inspection.forEach((l, i) => {
-        if (l.result === InspectionResult.QUARANTINE && (l.disposition ?? 'pending') === 'pending') {
-          out.push({ returnId: r._id.toString(), rmaCode: r.rma_code, lineIndex: i, sellerSku: l.seller_sku, quantity: l.quantity, note: l.note, since: r.closed_at });
-        }
-      });
-    }
-    return out;
-  }
-
-  /** Xử lý 1 dòng cách ly: nhập lại ô bán (qua sổ cái) hoặc loại bỏ. */
-  async resolveQuarantine(id: string, lineIndex: number, dto: ResolveQuarantineDto, actorId: string): Promise<ReturnRequestDocument> {
-    const rma = await this.get(id);
-    const line = rma.inspection.at(lineIndex);
-    if (line?.result !== InspectionResult.QUARANTINE) {
-      this.fail(RETURN_ERROR_CODES.QUARANTINE_LINE_NOT_FOUND, `Phiếu không có dòng cách ly số ${String(lineIndex)}.`, HttpStatus.NOT_FOUND);
-    }
-    if ((line.disposition ?? 'pending') !== 'pending') {
-      this.fail(RETURN_ERROR_CODES.QUARANTINE_ALREADY_RESOLVED, 'Dòng cách ly này đã được xử lý.', HttpStatus.CONFLICT);
-    }
-    if (dto.action === 'restock' && (!dto.warehouse_id || !dto.bin_location_id)) {
-      this.fail(RETURN_ERROR_CODES.BIN_REQUIRED, 'Nhập lại kho phải chọn kho và ô.', HttpStatus.BAD_REQUEST);
-    }
-    const key = `inspection.${String(lineIndex)}`;
-    const resolved = await this.runTx(async (session) => {
-      if (dto.action === 'restock' && dto.warehouse_id && dto.bin_location_id) {
-        await this.warehouseService.restockReturnedItem({
-          warehouseId: dto.warehouse_id, binLocationId: dto.bin_location_id, platform: rma.platform, shopId: rma.shop_id,
-          sellerSku: line.seller_sku, quantity: line.quantity, returnRequestId: rma._id.toString(), actorId,
-          confirmOtherBin: dto.confirm_other_bin === true,
-        }, session);
-      }
-      const updated = await this.returnModel.findOneAndUpdate(
-        { _id: rma._id, [`${key}.disposition`]: { $in: ['pending', null] } },
-        { $set: { [`${key}.disposition`]: dto.action === 'restock' ? 'restocked' : 'discarded', [`${key}.disposed_at`]: new Date(), [`${key}.disposed_by`]: actorId, [`${key}.disposition_note`]: dto.note ?? null } },
-        { returnDocument: 'after', session },
-      );
-      if (!updated) this.fail(RETURN_ERROR_CODES.QUARANTINE_ALREADY_RESOLVED, 'Dòng cách ly vừa được người khác xử lý.', HttpStatus.CONFLICT);
-      return updated;
-    });
-    if (dto.action === 'restock') this.recheckShortagesSoon('hàng cách ly nhập lại kho');
-    return resolved;
   }
 
   /** 22/10/2026 — hàng hoàn vừa vào kệ → nhóm đang thiếu đúng hàng đó tự tính lại giữ chỗ (không chặn). */

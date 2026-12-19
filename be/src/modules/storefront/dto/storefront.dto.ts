@@ -85,7 +85,8 @@ export class StorefrontExchangeItemDto {
   @IsInt() @Min(1) quantity!: number;
 }
 export class CreateStorefrontReturnDto {
-  @IsIn(['return_refund', 'refund_only', 'exchange']) type!: 'return_refund' | 'refund_only' | 'exchange';
+  /** Khách chỉ gửi "trả hàng hoàn tiền". Đã bỏ "refund_only" và "exchange" (19/12/2026). */
+  @IsIn(['return_refund']) type!: 'return_refund';
   @ArrayMinSize(1) @ArrayMaxSize(50) @ValidateNested({ each: true }) @Type(() => StorefrontReturnItemDto) items!: StorefrontReturnItemDto[];
   @IsOptional() @ArrayMaxSize(50) @ValidateNested({ each: true }) @Type(() => StorefrontExchangeItemDto) exchange_items?: StorefrontExchangeItemDto[];
   @IsOptional() @IsString() @MaxLength(500) customer_note?: string;
