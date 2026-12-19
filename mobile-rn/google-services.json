@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "960481196258",
+    "project_id": "optipackai-f1cb6",
+    "storage_bucket": "optipackai-f1cb6.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:960481196258:android:9f5eefd571ed76af0206bb",
+        "android_client_info": {
+          "package_name": "vn.optipack.optipack_mobile.rn"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAUaDD4G-fXsRtHAGgFiW84VXHvIR97U70"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -19,6 +19,7 @@ import { useHideNavBar } from '@/features/home/AppNavBar';
 import { cn } from '@/lib/cn';
 import { platformName } from '@/lib/platforms';
 import { useTheme } from '@/theme/theme';
+import { pickRejectionMessage } from './pick-outbox';
 import { groupBucket, groupStatusLabels, groupStatusTones, remaining, type PickLine } from './picking-model';
 import { usePickSession, type JustPicked, type PickSession, type ScanFeedback } from './use-pick-session';
 
@@ -182,8 +183,8 @@ function SessionAlerts({ session }: { session: PickSession }): React.JSX.Element
       {session.rejected.map((entry) => (
         <View key={entry.body.client_event_id} className="gap-2 rounded-lg bg-danger-soft p-3">
           <Text className="font-semibold">Chưa ghi được {entry.body.scanned_quantity} × {entry.body.sku}</Text>
-          <Text>{entry.error}</Text>
-          <Text>Đếm lại số món trong khay, rồi bỏ lượt này để quét lại.</Text>
+          <Text>{pickRejectionMessage(entry)}</Text>
+          <Text>Đếm lại hàng trong khay rồi bỏ lượt này để quét lại.</Text>
           <Button size="md" variant="secondary" disabled={session.busy} onPress={() => void session.dismiss(entry)}>Bỏ lượt này</Button>
         </View>
       ))}

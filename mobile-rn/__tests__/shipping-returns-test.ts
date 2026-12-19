@@ -9,10 +9,13 @@ import {
   inspectLines,
   missingBins,
   otherBinMessage,
+  packagingInput,
+  preferredReturnBin,
   receiveKey,
   type ReceiveWrite,
 } from '@/features/warehouse-returns/warehouse-returns-model';
 import { ApiError } from '@/lib/api/api-error';
+import type { StockOverview } from '@/features/stock/stock-model';
 import { mapReturnRequest, type ReturnRequest } from '@optipack/ops-core/returns';
 import { mapShipment, type Shipment } from '@optipack/ops-core/shipments';
 
@@ -108,6 +111,26 @@ describe('Trả hàng', () => {
 });
 
 describe('Hàng hoàn về kho', () => {
+  it('gợi ý ô đang chứa SKU trong kho đã chọn, ưu tiên ô nhiều tồn còn hoạt động', () => {
+    const warehouse = { id: 'a'.repeat(24), name: 'Kho A', code: 'KA' };
+    const active = { id: 'b'.repeat(24), code: 'A-01', zoneId: 'd'.repeat(24), capacity: 50, active: true, occupancy: 'in_use' as const, quantity: 4 };
+    const inactive = { ...active, id: 'c'.repeat(24), code: 'A-02', active: false, quantity: 20 };
+    const item = { id: 'e'.repeat(24), binId: active.id, binCode: active.code, sku: 'AO-1', masterSku: '', platform: '', shop: '', quantity: 4, minQuantity: null };
+    const stock: StockOverview = { warehouse, bins: [active, inactive], zones: [], items: [item, { ...item, binId: inactive.id, quantity: 20 }] };
+    expect(preferredReturnBin('ao-1', stock)).toEqual({ warehouseId: warehouse.id, id: active.id, code: active.code });
+    expect(preferredReturnBin('QUAN-1', stock)).toBeNull();
+  });
+
+  it('kiểm vật tư hoàn như web: dùng lại phải gỡ nhãn, loại bỏ không cần, gửi đúng kho', () => {
+    const warehouseId = 'a'.repeat(24);
+    const draft = { code: 'ctn-009', quantity: '2', usable: true, labelRemoved: false };
+    expect(() => packagingInput(draft, warehouseId)).toThrow(/gỡ nhãn/);
+    expect(() => packagingInput({ ...draft, quantity: '0' }, warehouseId)).toThrow(/số lượng/);
+    expect(packagingInput({ ...draft, labelRemoved: true }, warehouseId)).toEqual([{ material_code: 'CTN-009', quantity: 2, grade: 'A', old_label_removed: true, warehouse_id: warehouseId }]);
+    expect(packagingInput({ ...draft, usable: false }, warehouseId)).toEqual([{ material_code: 'CTN-009', quantity: 2, grade: 'C', warehouse_id: warehouseId }]);
+    expect(packagingInput({ ...draft, code: '' }, undefined)).toEqual([]);
+  });
+
   it('nhập lại ô phải có ô; loại bỏ không gửi ô', () => {
     const lines = draftFor(slip({ status: 'received' }));
     expect(missingBins(lines)).toEqual(['AO-1', 'QUAN-1']);

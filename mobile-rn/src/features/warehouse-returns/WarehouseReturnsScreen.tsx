@@ -1,43 +1,42 @@
 import { useCallback, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
-import { ChevronRight, ExternalLink, ScanLine, Undo2 } from 'lucide-react-native';
+import { ChevronDown, ChevronRight, ScanLine, Undo2 } from 'lucide-react-native';
 import { ScanCamera } from '@/components/ScanCamera';
 import { Alert } from '@/components/ui/Alert';
-import { Badge, LocationBadge } from '@/components/ui/Badge';
+import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Segmented } from '@/components/ui/Segmented';
-import { Sheet } from '@/components/ui/Sheet';
 import { Text } from '@/components/ui/Text';
 import { useAuth } from '@/features/auth/auth-store';
 import type { LocalEntry } from '@/features/picking/pick-outbox';
 import { findShipment } from '@/features/shipping/shipping-model';
 import { shipping } from '@/features/shipping/shipping-repository';
-import { openWeb } from '@/features/web/web-store';
 import { ApiError } from '@/lib/api/api-error';
 import { errorMessage } from '@/lib/errors';
 import { useTheme } from '@/theme/theme';
 import { RETURN_TYPE_LABELS, type ReturnRequest } from '@optipack/ops-core/returns';
 import type { Shipment } from '@optipack/ops-core/shipments';
-import { otherBinMessage, type BinPick, type ReceiveWrite } from './warehouse-returns-model';
+import type { ReceiveWrite } from './warehouse-returns-model';
 import { warehouseReturns, warehouseReturnsOwner } from './warehouse-returns-repository';
+import { SealPhotos } from './SealPhotos';
 
-type Mode = 'returning' | 'awaiting' | 'received';
+type Mode = 'awaiting' | 'received';
 const MODES: { value: Mode; label: string }[] = [
-  { value: 'returning', label: 'Đang về' },
   { value: 'awaiting', label: 'Chờ nhận' },
   { value: 'received', label: 'Chờ kiểm' },
 ];
 const EMPTY: Record<Mode, string> = {
-  returning: 'Không có kiện nào đang hoàn về kho.',
-  awaiting: 'Không có phiếu trả nào chờ nhận hàng.',
+  awaiting: 'Không có kiện hoặc phiếu chờ nhận.',
   received: 'Không có phiếu nào chờ kiểm.',
 };
 
-type Data =
-  | { mode: 'returning'; rows: Shipment[] }
-  | { mode: 'awaiting' | 'received'; rows: ReturnRequest[] };
+type Data = {
+  returning: Shipment[];
+  awaiting: ReturnRequest[];
+  received: ReturnRequest[];
+};
 
 export function WarehouseReturnsScreen(): React.JSX.Element {
   const owner = useAuth(warehouseReturnsOwner);
@@ -47,7 +46,7 @@ export function WarehouseReturnsScreen(): React.JSX.Element {
 
 function WarehouseReturns({ owner }: { owner: string }): React.JSX.Element {
   const { hex } = useTheme();
-  const [mode, setMode] = useState<Mode>('returning');
+  const [mode, setMode] = useState<Mode>('awaiting');
   const [data, setData] = useState<Data | null>(null);
   const [entries, setEntries] = useState<LocalEntry<ReceiveWrite>[]>([]);
   const [loading, setLoading] = useState(true);
@@ -55,7 +54,9 @@ function WarehouseReturns({ owner }: { owner: string }): React.JSX.Element {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [scanning, setScanning] = useState(false);
+  const [selectedReceipt, setSelectedReceipt] = useState<string | null>(null);
   const loadId = useRef(0);
+  const receiving = useRef(false);
 
   const load = useCallback(async () => {
     const request = ++loadId.current;
@@ -64,20 +65,23 @@ function WarehouseReturns({ owner }: { owner: string }): React.JSX.Element {
     try {
       // Gửi trước những lượt nhận đã xếp hàng, để danh sách tải về đã phản ánh chúng.
       await warehouseReturns.sync(owner).catch(() => undefined);
-      const [saved, next] = await Promise.all([
-        warehouseReturns.entries(owner),
-        mode === 'returning' ? warehouseReturns.returning().then((rows): Data => ({ mode, rows }))
-          : warehouseReturns.slips(mode === 'awaiting' ? 'awaiting_receipt' : 'received').then((rows): Data => ({ mode, rows })),
-      ]);
+      const saved = await warehouseReturns.entries(owner);
       if (request !== loadId.current) return;
       setEntries(saved);
-      setData(next);
+      const [returning, awaiting, received] = await Promise.all([
+        warehouseReturns.returning().catch(() => []),
+        warehouseReturns.slips('awaiting_receipt'),
+        warehouseReturns.slips('received'),
+      ]);
+      if (request !== loadId.current) return;
+      setData({ returning, awaiting, received });
+      setSelectedReceipt((current) => awaiting.some((slip) => slip.id === current) ? current : awaiting[0]?.id ?? null);
     } catch (err) {
       if (request === loadId.current) setError(errorMessage(err));
     } finally {
       if (request === loadId.current) setLoading(false);
     }
-  }, [owner, mode]);
+  }, [owner]);
 
   useFocusEffect(useCallback(() => {
     void load();
@@ -86,28 +90,34 @@ function WarehouseReturns({ owner }: { owner: string }): React.JSX.Element {
 
   /** Nhận hàng: gửi ngay; mất mạng thì xếp hàng và tự gửi lần tải sau. */
   async function receive(write: ReceiveWrite) {
+    if (receiving.current) return;
+    receiving.current = true;
     setError('');
     setNotice('');
-    await warehouseReturns.enqueue(owner, write);
     setSyncing(true);
     try {
-      const result = await warehouseReturns.sync(owner);
+      await warehouseReturns.enqueue(owner, write);
+      await warehouseReturns.sync(owner);
       const saved = await warehouseReturns.entries(owner);
       setEntries(saved);
       const failed = saved.find((entry) => entry.groupId === write.groupId && entry.error);
       if (failed) setError(failed.error ?? '');
-      else if (result.waiting) setNotice(`Mất mạng: đã ghi nhận ${write.label}, sẽ tự gửi khi có mạng.`);
+      else if (saved.some((entry) => entry.groupId === write.groupId)) setNotice(`Mất mạng: đã ghi nhận ${write.label}, sẽ tự gửi khi có mạng.`);
       else {
         setNotice(`Đã nhận ${write.label}.`);
+        setMode('received');
         void load();
       }
+    } catch (err) {
+      setError(errorMessage(err));
     } finally {
+      receiving.current = false;
       setSyncing(false);
     }
   }
 
   async function lookUp(code: string) {
-    const rows = data?.mode === 'returning' ? data.rows : [];
+    const rows = data?.returning ?? [];
     let hit = findShipment(rows, code);
     if (!hit) {
       try {
@@ -126,6 +136,11 @@ function WarehouseReturns({ owner }: { owner: string }): React.JSX.Element {
 
   const queued = new Set(entries.filter((entry) => !entry.error).map((entry) => entry.groupId));
   const failed = entries.filter((entry) => entry.error);
+  const rows = data ? (mode === 'awaiting' ? [...data.returning, ...data.awaiting] : data[mode]) : [];
+  const counts: Record<Mode, number> = {
+    awaiting: (data?.awaiting.length ?? 0) + (data?.returning.length ?? 0),
+    received: data?.received.length ?? 0,
+  };
 
   const header = (
     <View className="gap-3">
@@ -151,9 +166,9 @@ function WarehouseReturns({ owner }: { owner: string }): React.JSX.Element {
   return (
     <View className="flex-1">
       <View className="gap-3 px-4 pb-1 pt-4">
-        <Segmented value={mode} options={MODES} onChange={(value) => { setMode(value); setData(null); }} />
-        {mode === 'returning' ? (
-          <Button icon={<ScanLine size={20} color={hex['ui-on-primary']} />} loading={syncing} onPress={() => setScanning(true)}>
+        <Segmented value={mode} options={MODES.map((tab) => ({ ...tab, label: `${tab.label} (${String(counts[tab.value])})` }))} onChange={setMode} />
+        {mode === 'awaiting' ? (
+          <Button variant="secondary" size="md" icon={<ScanLine size={20} color={hex['ui-ink']} />} loading={syncing} onPress={() => setScanning(true)}>
             Quét nhãn kiện hoàn để nhận
           </Button>
         ) : null}
@@ -168,8 +183,8 @@ function WarehouseReturns({ owner }: { owner: string }): React.JSX.Element {
       ) : null}
       <FlatList<Shipment | ReturnRequest>
         contentContainerClassName="gap-3 px-4 pb-6 pt-3"
-        data={data?.rows ?? []}
-        keyExtractor={(item) => item.id}
+        data={rows}
+        keyExtractor={(item) => ('shipmentCode' in item ? `shipment:${item.id}` : `return:${item.id}`)}
         refreshing={loading && data !== null}
         onRefresh={() => void load()}
         ListHeaderComponent={header}
@@ -179,17 +194,13 @@ function WarehouseReturns({ owner }: { owner: string }): React.JSX.Element {
             <Text className="text-center text-base text-ink-muted">{error ? 'Kéo xuống để tải lại.' : EMPTY[mode]}</Text>
           </View>
         )}
-        ListFooterComponent={(
-          <Button variant="ghost" size="md" icon={<ExternalLink size={18} color={hex['ui-ink-muted']} />} onPress={() => openWeb('/app/warehouse?tab=returns')}>
-            Ghi bao bì trả về: mở bản đầy đủ
-          </Button>
-        )}
         renderItem={({ item }) => {
           if ('shipmentCode' in item) {
             return (
               <ShipmentRow
                 shipment={item}
                 queued={queued.has(item.id)}
+                busy={syncing}
                 onReceive={() => void receive({ groupId: item.id, kind: 'shipment', version: item.version, label: item.trackingCode ?? item.shipmentCode })}
               />
             );
@@ -198,6 +209,9 @@ function WarehouseReturns({ owner }: { owner: string }): React.JSX.Element {
             <SlipRow
               slip={item}
               queued={queued.has(item.id)}
+              busy={syncing}
+              expanded={selectedReceipt === item.id}
+              onSelect={() => setSelectedReceipt((current) => current === item.id ? null : item.id)}
               onReceive={item.status === 'awaiting_receipt'
                 ? () => void receive({ groupId: item.id, kind: 'return', version: item.version, label: item.rmaCode })
                 : undefined}
@@ -209,19 +223,22 @@ function WarehouseReturns({ owner }: { owner: string }): React.JSX.Element {
   );
 }
 
-function ShipmentRow({ shipment, queued, onReceive }: { shipment: Shipment; queued: boolean; onReceive: () => void }): React.JSX.Element {
+function ShipmentRow({ shipment, queued, busy, onReceive }: { shipment: Shipment; queued: boolean; busy: boolean; onReceive: () => void }): React.JSX.Element {
   return (
     <Card className="gap-3 p-4">
       <View className="gap-1">
         <Text className="font-mono text-base">{shipment.trackingCode ?? shipment.shipmentCode}</Text>
+        <Text>Kiện giao thất bại hoàn về kho</Text>
         <Text className="text-ink-muted">{[shipment.orderGroupCode, shipment.carrierName, shipment.lastFailureReason].filter(Boolean).join(' · ')}</Text>
       </View>
-      {queued ? <Badge tone="warning">Chờ gửi</Badge> : <Button size="md" onPress={onReceive}>Nhận hàng hoàn</Button>}
+      {queued ? <Badge tone="warning">Chờ gửi</Badge> : <Button size="md" disabled={busy} onPress={onReceive}>Nhận hàng hoàn</Button>}
     </Card>
   );
 }
 
-function SlipRow({ slip, queued, onReceive }: { slip: ReturnRequest; queued: boolean; onReceive?: () => void }): React.JSX.Element {
+function SlipRow({ slip, queued, busy, expanded, onSelect, onReceive }: {
+  slip: ReturnRequest; queued: boolean; busy: boolean; expanded: boolean; onSelect: () => void; onReceive?: () => void;
+}): React.JSX.Element {
   const { hex } = useTheme();
   const units = slip.items.reduce((total, item) => total + item.quantity, 0);
   const body = (
@@ -243,8 +260,26 @@ function SlipRow({ slip, queued, onReceive }: { slip: ReturnRequest; queued: boo
   }
   return (
     <Card className="gap-3 p-4">
-      {body}
-      {queued ? <Badge tone="warning">Chờ gửi</Badge> : <Button size="md" onPress={onReceive}>Đã nhận hàng về kho</Button>}
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded }} accessibilityLabel={`Xem phiếu ${slip.rmaCode}`} onPress={onSelect} className="min-h-12 flex-row items-center gap-3">
+        <View className="min-w-0 flex-1">{body}</View>
+        {expanded ? <ChevronDown size={20} color={hex['ui-ink-subtle']} /> : <ChevronRight size={20} color={hex['ui-ink-subtle']} />}
+      </Pressable>
+      {expanded ? (
+        <>
+          <SealPhotos groupId={slip.orderGroupId} />
+          {slip.items.map((item, index) => (
+            <View key={`${item.sellerSku}:${String(index)}`} className="gap-0.5 border-t border-line pt-2">
+              <View className="flex-row justify-between gap-2">
+                <Text className="min-w-0 flex-1 font-mono">{item.sellerSku}</Text>
+                <Text className="font-medium">×{item.quantity}</Text>
+              </View>
+              {item.reasonLabel ? <Text className="text-ink-muted">{item.reasonLabel}</Text> : null}
+            </View>
+          ))}
+          {queued ? null : <Button size="md" disabled={busy} onPress={onReceive}>Đã nhận hàng về kho</Button>}
+        </>
+      ) : null}
+      {queued ? <Badge tone="warning">Chờ gửi</Badge> : null}
     </Card>
   );
 }

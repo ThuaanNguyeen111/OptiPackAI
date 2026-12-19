@@ -5,11 +5,13 @@ import { useAuth } from '@/features/auth/auth-store';
 import { ChangePasswordScreen } from '@/features/auth/ChangePasswordScreen';
 import { AppNavBar, useNavBarHidden } from '@/features/home/AppNavBar';
 import { useTheme } from '@/theme/theme';
+import { usePushNotifications } from '@/features/notifications/use-push-notifications';
 
 /** Đã đăng nhập. Tài khoản dùng mật khẩu tạm phải đổi trước — BE chặn mọi API khác (AOFP-335). */
 export default function AppLayout(): React.JSX.Element {
   const { hex } = useTheme();
   const mustChangePassword = useAuth((s) => s.mustChangePassword);
+  usePushNotifications();
   const insets = useSafeAreaInsets();
   const navHidden = useNavBarHidden();
   if (mustChangePassword) return <ChangePasswordScreen forced />;

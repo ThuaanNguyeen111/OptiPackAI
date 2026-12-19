@@ -25,7 +25,8 @@ Chép `.env.example` thành `.env.local` rồi sửa, sau đó chạy lại `npx
 - `EXPO_PUBLIC_API_BASE_URL`: để trống thì emulator Android dùng `http://10.0.2.2:3000`, web dùng `http://localhost:3000`. Điện thoại thật phải dùng IP LAN của máy chạy BE, và điện thoại phải cùng Wi-Fi (chế độ `--tunnel` chỉ mở Metro, không mở BE).
 - `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`: client **Web** của BE (`GOOGLE_CLIENT_ID`).
 - **Thử trên web**: BE chỉ cho CORS từ `localhost:5173` và `3001`, nên chạy `npx expo start --web --port 3001` (hoặc thêm `http://localhost:8081` vào `CORS_ORIGIN` của BE).
-- **Đăng nhập Google** không cần Firebase hay `google-services.json`. Cần: OAuth client **Android** (package + SHA-1 của keystore ký app) nằm **cùng dự án Google Cloud** với client Web của BE. Không chạy trên web và Expo Go, phải dùng dev build (`npm run android`). Firebase chỉ cần lại khi làm thông báo đẩy FCM (giai đoạn 5).
+- **Đăng nhập Google** cần OAuth client **Android** (package + SHA-1 của keystore ký app) nằm **cùng dự án Google Cloud** với client Web của BE. Không chạy trên web và Expo Go, phải dùng dev build (`npm run android`).
+- **Push FCM (Android)** dùng project Firebase `optipackai-f1cb6`, `google-services.json` của package `vn.optipack.optipack_mobile.rn` và kênh `optipack_alerts`. BE cần `FCM_SERVICE_ACCOUNT_FILE` trỏ tới service account cùng project Firebase. File service account để trong `mobile/keys/` (gitignore), chỉ BE đọc. Khi triển khai, cập nhật Secret `optipackai-fcm` bằng service account của project này. Sau khi cập nhật cấu hình, chạy `npx expo prebuild --platform android` rồi `npm run android`. Đăng nhập, cấp quyền thông báo và thử giao việc cho tài khoản đang đăng nhập. iOS, web và Expo Go tiếp tục dùng thông báo trong app.
 
 Package Android tạm là `vn.optipack.optipack_mobile.rn` để cài song song với app Flutter.
 Lúc thay hẳn: đổi về `vn.optipack.optipack_mobile`, ký bằng keystore trong `mobile/keys`, chép `google-services.json` (nếu khác keystore thì đăng nhập Google hỏng và không cài đè được).
@@ -52,10 +53,10 @@ npm run typecheck && npm run lint && npm test
 |---|---|---|
 | 0 | Khung Expo + NativeWind + màu từ web + màn đăng nhập (chỉ giao diện) | xong |
 | 1 | ApiClient (refresh xoay vòng), đăng nhập thật + MFA + Google, khoá 72 giờ, quên / đổi mật khẩu, tab theo vai trò | xong, kể cả con cú ở màn đăng nhập (`packages/shared` để lại tới khi dùng chung kiểu dữ liệu ở giai đoạn 2) |
-| 2 | Kho: lấy hàng, quét, hàng đợi offline (giữ 8 quy tắc trong `mobile/README.md`) | có Lấy hàng, tra tồn theo ô/SKU, Hàng hoàn về kho (17/12: nhận, kiểm, cách ly); nhập kho, kiểm kê, chuyển ô còn mở |
+| 2 | Kho: lấy hàng, quét, hàng đợi offline (giữ 8 quy tắc trong `mobile/README.md`) | có Lấy hàng, tra tồn theo ô/SKU, Hàng hoàn về kho (nhận, kiểm); nhập kho, kiểm kê, chuyển ô còn mở |
 | 3 | Đóng gói | màn native từ 17/12: hàng đợi 4 tab, chấp nhận/từ chối kế hoạch, quyết định thiếu hàng, từng kiện in phiếu → in tem → cân → ảnh → niêm phong, hoàn tất. Hình 3D + hướng dẫn: trang `/embed/packing/...` của web nhúng trong màn (`EmbedView`). Đổi thùng, chuyển món, xếp tay, xem lại kiện lệch cân: bản web |
 | 4 | Giao hàng | màn native từ 17/12: 8 tab, quét nhãn, tạo vận đơn & in nhãn, giao thành công/thất bại có ảnh, giao lại, hẹn lấy hàng. Giao chung chuyến, sửa địa chỉ, huỷ ở hãng: nút mở bản web |
-| 5 | Chủ shop / Admin, thông báo + FCM | native từ 17/12: Tổng quan (biểu đồ svg), Đơn hàng (tìm, hủy phía người bán), Nhóm đơn (5 chặng, giao người lấy, lịch sử), Trả hàng. Thiết lập, Báo cáo, Lịch sử, Sự cố vẫn mở web (bảng tự thành thẻ trên màn hẹp). Thông báo chạm → màn app nếu có. FCM chưa |
+| 5 | Chủ shop / Admin, thông báo + FCM | native từ 17/12: Tổng quan (biểu đồ svg), Đơn hàng (tìm, hủy phía người bán), Nhóm đơn (5 chặng, giao người lấy, lịch sử), Trả hàng. Thiết lập, Báo cáo, Lịch sử, Sự cố vẫn mở web (bảng tự thành thẻ trên màn hẹp). Thông báo chạm → màn app nếu có. FCM Android đã tích hợp |
 | 6 | Thay app, xoá `mobile/` | chưa |
 
 Mỗi phần port luôn test Dart tương ứng trong `mobile/test/` sang jest.

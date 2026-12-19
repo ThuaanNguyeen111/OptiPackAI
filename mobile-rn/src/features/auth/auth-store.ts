@@ -7,6 +7,7 @@ import { UserRole, type CurrentUser, type LoginOutcome } from './auth-models';
 import { AuthRepository } from './auth-repository';
 import { platformGoogleIdToken, type GoogleIdTokenProvider } from './google-sign-in';
 import { ALL_FEATURES, defaultFeaturesFor, parseFeatures } from './role-permissions';
+import { PushService } from '@/features/notifications/push-service';
 
 type MfaCode = { mfaToken?: string; backupCode?: string };
 
@@ -34,7 +35,7 @@ export type AuthActions = {
   expireSession(): void;
 };
 
-export type AuthDeps = { api: ApiClient; repo: AuthRepository; google: GoogleIdTokenProvider };
+export type AuthDeps = { api: ApiClient; repo: AuthRepository; google: GoogleIdTokenProvider; push?: Pick<PushService, 'stop'> };
 
 const signedOut = (sessionExpired = false): Partial<AuthState> => ({
   status: 'signedOut',
@@ -47,7 +48,7 @@ const signedOut = (sessionExpired = false): Partial<AuthState> => ({
 });
 
 /** Trạng thái đăng nhập. Chép luồng từ mobile/lib/features/auth/auth_controller.dart. */
-export function createAuthStore({ api, repo, google }: AuthDeps) {
+export function createAuthStore({ api, repo, google, push }: AuthDeps) {
   const store = createStore<AuthState & AuthActions>()((set, get) => {
     /** Đăng nhập xong: lấy hồ sơ, giữ ở màn "Chào mừng trở lại" chờ người dùng bấm vào. */
     const afterLogin = async (outcome: LoginOutcome): Promise<LoginOutcome> => {
@@ -109,12 +110,14 @@ export function createAuthStore({ api, repo, google }: AuthDeps) {
       },
 
       async logout() {
+        await push?.stop();
         await repo.logout();
         await google.signOut();
         set(signedOut());
       },
 
       expireSession() {
+        void push?.stop(false);
         set(signedOut(true));
       },
     };
@@ -126,7 +129,8 @@ export function createAuthStore({ api, repo, google }: AuthDeps) {
 const tokens: TokenStore = createTokenStore();
 export const api = new ApiClient(env.apiBaseUrl, tokens);
 export const authRepository = new AuthRepository(api, tokens);
-export const authStore = createAuthStore({ api, repo: authRepository, google: platformGoogleIdToken });
+export const pushService = new PushService(api);
+export const authStore = createAuthStore({ api, repo: authRepository, google: platformGoogleIdToken, push: pushService });
 
 export function useAuth<T>(selector: (s: AuthState & AuthActions) => T): T {
   return useStore(authStore, selector);
