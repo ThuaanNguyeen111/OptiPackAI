@@ -19,7 +19,7 @@ import { OrderGroup, OrderGroupDocument } from '../order-groups/schemas/order-gr
 import { parseGroupCode } from '../order-groups/utils/group-code.util';
 import { HistoryQueryDto } from './dto/history-query.dto';
 import {
-  CATEGORY_LABELS, MOVEMENT_CATEGORY, PACKAGING_MOVE_LABELS, PLAN_ACTIVITY_LABELS, RETURN_SOURCE_LABELS,
+  CATEGORY_LABELS, describeUserAgent, loginFailureLabel, MOVEMENT_CATEGORY, PACKAGING_MOVE_LABELS, PLAN_ACTIVITY_LABELS, RETURN_SOURCE_LABELS,
   RETURN_TYPE_LABELS, ROLE_HISTORY_CATEGORIES, ROLE_LABELS, SHIPMENT_STATUS_LABELS,
 } from './history.labels';
 import { formatKg } from '../../common/utils/measure-format.util';
@@ -745,7 +745,9 @@ export class HistoryService {
         occurredAt: at,
         category: 'auth' as const,
         action: r.success ? 'auth.login_success' : 'auth.login_failed',
-        summary: `Đăng nhập ${r.success ? 'thành công' : `thất bại${r.failure_reason ? ` (${r.failure_reason})` : ''}`} — ${r.email_attempted}${r.ip_address ? ` · IP ${r.ip_address}` : ''}`,
+        summary: r.success
+          ? `Đăng nhập thành công — ${r.email_attempted}`
+          : `Đăng nhập thất bại: ${loginFailureLabel(r.failure_reason) ?? 'không rõ lý do'} — ${r.email_attempted}`,
         actorId: idStr(r.user_id),
         orderGroupId: null,
         entity: null,
@@ -753,7 +755,11 @@ export class HistoryService {
         quantity: null,
         fromStatus: null,
         toStatus: null,
-        details: { email: r.email_attempted, ip: r.ip_address ?? null, userAgent: r.user_agent ?? null },
+        details: {
+          email: r.email_attempted,
+          ip: r.ip_address ?? null,
+          device: describeUserAgent(r.user_agent),
+        },
       };
     });
   }
