@@ -27,7 +27,7 @@ import { Button } from '../components/ui/Button'
 import { Checkbox } from '../components/ui/Choice'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { EmptyState } from '../components/ui/EmptyState'
-import { Input, NumberInput } from '../components/ui/Input'
+import { CountInput, Input } from '../components/ui/Input'
 import { BinGridPicker } from '../components/ui/BinGridPicker'
 import { Select } from '../components/ui/Select'
 import { toBinGridOptions } from '../lib/bin-grid-options'
@@ -76,6 +76,7 @@ import { ReceiptActionsPanel } from '../components/warehouse/ReceiptActionsPanel
 import { useAuth } from '../context/use-auth'
 import { UserRole } from '../types/auth'
 import { platformName } from '../lib/platforms'
+import { movementLabel } from '../lib/movement-labels'
 import { usePagedTable, type PagedTable } from '../hooks/useLocalQueuePagination'
 
 type LocationFilter = 'all' | BinOccupancy
@@ -98,23 +99,6 @@ type StockRow = SkuBinAssignmentRecord & {
   zoneCode: string
   capacity: number | null
   pickSequence: number | null
-}
-
-const MOVEMENT_LABELS: Record<string, [string, string]> = {
-  assign_initial: ['Gán lần đầu', 'Initial assign'],
-  receive: ['Nhập hàng', 'Receive'],
-  pick: ['Lấy hàng', 'Pick'],
-  adjust: ['Kiểm kê', 'Count'],
-  transfer_out: ['Chuyển đi', 'Moved out'],
-  transfer_in: ['Chuyển đến', 'Moved in'],
-  return_restock: ['Hàng hoàn nhập lại', 'Return restock'],
-  sku_merge: ['Gộp tồn', 'Stock merge'],
-}
-
-function movementLabel(type: string, vi: boolean): string {
-  const label = MOVEMENT_LABELS[type]
-  if (!label) return type
-  return vi ? label[0] : label[1]
 }
 
 type StockView = 'bins' | 'lots' | 'receipts' | 'replenish'
@@ -901,7 +885,7 @@ function ActionPanel({
                 )}
               />
             </div>
-            <NumberInput
+            <CountInput
               label={vi ? 'Số lượng chuyển' : 'Quantity'}
               min={1}
               max={row.quantityOnHand}

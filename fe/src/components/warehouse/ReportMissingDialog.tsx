@@ -3,7 +3,7 @@ import { Flag, MapPin, Minus, Plus } from 'lucide-react'
 import { Alert } from '../ui/Alert'
 import { Button } from '../ui/Button'
 import { Radio } from '../ui/Choice'
-import { Input, Textarea } from '../ui/Input'
+import { CountInput, Textarea } from '../ui/Input'
 import { Modal } from '../ui/Modal'
 import { cn } from '../../lib/cn'
 
@@ -181,11 +181,8 @@ export function ReportMissingDialog({
                 >
                   <Minus />
                 </Button>
-                <Input
+                <CountInput
                   id="missing-qty"
-                  type="number"
-                  inputMode="numeric"
-                  min={1}
                   max={max}
                   value={quantity}
                   onChange={(e) => setTyped(Math.trunc(Number(e.target.value)) || 1)}

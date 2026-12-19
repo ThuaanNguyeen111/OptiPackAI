@@ -30,11 +30,12 @@ const movementLabels = <String, String>{
   'transfer_in': 'Chuyển đến',
   'return_restock': 'Hàng hoàn nhập lại',
   'sku_merge': 'Gộp tồn',
-  'pick_cancel': 'Hủy lượt lấy',
-  'pack_replace': 'Đổi món lúc đóng gói',
-  'cancel_unpack': 'Tháo kiện đơn hủy',
-  'cancel_return': 'Trả kệ đơn hủy',
-  'reject_return': 'Trả kệ khi đóng gói từ chối',
+  'pick_cancel': 'Hủy lượt lấy, trả về ô',
+  'pack_replace': 'Lấy món thay khi đóng gói',
+  'cancel_unpack': 'Đơn hủy, tháo kiện trả về ô',
+  'cancel_return': 'Đơn hủy, trả hàng về ô',
+  'reject_return': 'Kế hoạch đóng gói bị từ chối, trả về ô',
+  'receipt_cancel': 'Hủy phiếu nhập',
 };
 
 class _InventoryData {
@@ -245,7 +246,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                     ? _lotCard(r)
                     : RecordCard(
                         title:
-                            '${pickInt(r, ['delta']) > 0 ? '+' : ''}${pickInt(r, ['delta'])} · ${movementLabels[r['type']] ?? r['type']}',
+                            '${pickInt(r, ['delta']) > 0 ? '+' : ''}${pickInt(r, ['delta'])} · ${movementLabels[r['type']] ?? 'Thay đổi khác'}',
                         lines: [
                           _reasonLabel(pickString(r, ['reasonCode', 'reason'])),
                           pickString(r, ['note']),

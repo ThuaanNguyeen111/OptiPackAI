@@ -7,7 +7,7 @@ import { Button } from '../ui/Button'
 import { Card } from '../ui/Card'
 import { Checkbox, Radio } from '../ui/Choice'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
-import { Input, NumberInput } from '../ui/Input'
+import { CountInput, Input } from '../ui/Input'
 import { BinGridPicker, type BinGridOption } from '../ui/BinGridPicker'
 import { Select } from '../ui/Select'
 import { LoadingSkeleton } from '../ui/Spinner'
@@ -712,7 +712,7 @@ function InspectForm({
             controlSize="sm"
             className="w-28 font-mono"
           />
-          <NumberInput
+          <CountInput
             label={vi ? 'Số lượng' : 'Qty'}
             aria-label={vi ? 'Số lượng vật tư hoàn' : 'Material quantity'}
             min={1}

@@ -42,7 +42,7 @@ import { Alert } from '../components/ui/Alert'
 import { Button } from '../components/ui/Button'
 import { Radio } from '../components/ui/Choice'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
-import { Input, NumberInput } from '../components/ui/Input'
+import { CountInput, Input } from '../components/ui/Input'
 import { Modal } from '../components/ui/Modal'
 import { Select } from '../components/ui/Select'
 import { LoadingSkeleton } from '../components/ui/Spinner'
@@ -3127,7 +3127,7 @@ export function WarehousePage() {
                         {already > 0 ? (vi ? `, đã xếp ${already}` : `, placed ${already}`) : ''}
                       </span>
                     </span>
-                    <NumberInput
+                    <CountInput
                       aria-label={vi ? `Số cái vào khay ${tray?.label ?? ''}` : `Items in tray ${tray?.label ?? ''}`}
                       wrapperClassName="w-20 shrink-0"
                       min={0}
