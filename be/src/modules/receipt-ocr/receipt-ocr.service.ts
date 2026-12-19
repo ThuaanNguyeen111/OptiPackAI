@@ -53,6 +53,14 @@ export interface ReceiptOcrScanView {
 export type { ResolvedOcrChecks } from './receipt-ocr.util';
 
 const MIN_VISION_TIMEOUT_MS = 60_000;
+/**
+ * Groq Free Tier (`on_demand`) áp trần OTPM = 1.000 output tokens/phút cho `qwen/qwen3.8-27b`.
+ * Không gửi `max_tokens` thì Groq ước lượng mặc định 2048 > 1000 → chặn ngay HTTP 429 (`Request too large`, `x-should-retry: false`).
+ * 1 trang phiếu ~10 dòng chỉ tốn ~520 output tokens; đặt 950 vừa đủ ~18–20 dòng/trang vừa nằm dưới trần 1000.
+ * Các provider khác (VD Gemini 2.5 Flash tính chung thinking tokens vào `max_tokens`) không bị ép trần này.
+ */
+export const GROQ_VISION_MAX_TOKENS = 950;
+const MAX_RATE_LIMIT_RETRY_MS = 10_000;
 
 const SYSTEM_PROMPT = [
   'Bạn đọc ảnh phiếu nhập kho / phiếu giao hàng của nhà cung cấp (tiếng Việt) và trả về JSON.',
@@ -182,7 +190,7 @@ export class ReceiptOcrService {
       try {
         raw = await this.callProvider(provider, model, [url]);
       } catch (error: unknown) {
-        this.logger.warn(`AI "${provider.name}/${model}" lỗi khi đọc phiếu: ${describeError(error)}`);
+        this.logger.warn(`AI "${provider.name}/${model}" lỗi khi đọc phiếu: ${describeAiError(error)}`);
         throw new AppException(E.OCR_FAILED, 'Không đọc được phiếu lúc này — hãy nhập số tay, phiếu sẽ ghi "chưa đối chiếu".', HttpStatus.SERVICE_UNAVAILABLE);
       }
       const page = parseOcrResult(raw);
@@ -457,27 +465,48 @@ export class ReceiptOcrService {
   }
 
   private async callProvider(provider: AiProviderConfig, model: string, photoUrls: string[]): Promise<unknown> {
-    const body = {
-      model,
-      temperature: 0,
-      messages: [
-        { role: 'system', content: SYSTEM_PROMPT },
-        {
-          role: 'user',
-          content: [
-            { type: 'text', text: 'Đọc phiếu trong ảnh và trả JSON theo khuôn đã nêu.' },
-            ...photoUrls.map((url) => ({ type: 'image_url', image_url: { url } })),
-          ],
-        },
-      ],
-    };
-    const post = async (responseFormat: object): Promise<unknown> => {
+    const initialMaxTokens = isGroqProvider(provider) ? GROQ_VISION_MAX_TOKENS : undefined;
+    const messages = [
+      { role: 'system', content: SYSTEM_PROMPT },
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: 'Đọc phiếu trong ảnh và trả JSON theo khuôn đã nêu.' },
+          ...photoUrls.map((url) => ({ type: 'image_url', image_url: { url } })),
+        ],
+      },
+    ];
+    const postOnce = async (responseFormat: object, maxTokens: number | undefined): Promise<unknown> => {
       const response = await axios.post<unknown>(
         `${provider.baseUrl}/chat/completions`,
-        { ...body, response_format: responseFormat },
+        {
+          model,
+          temperature: 0,
+          ...(maxTokens !== undefined ? { max_tokens: maxTokens } : {}),
+          messages,
+          response_format: responseFormat,
+        },
         { headers: { Authorization: `Bearer ${provider.apiKey}` }, timeout: Math.max(provider.timeoutMs, MIN_VISION_TIMEOUT_MS) },
       );
       return extractJsonContent(response.data);
+    };
+    const post = async (responseFormat: object): Promise<unknown> => {
+      try {
+        return await postOnce(responseFormat, initialMaxTokens);
+      } catch (error: unknown) {
+        const cap = initialMaxTokens === undefined ? parseMaxTokensCap(error) : null;
+        if (cap !== null) {
+          this.logger.warn(`AI "${provider.name}/${model}" chặn trần OTPM, hạ max_tokens=${String(cap)} và thử lại: ${describeAiError(error)}`);
+          return postOnce(responseFormat, cap);
+        }
+        const waitMs = rateLimitRetryDelayMs(error);
+        if (waitMs !== null) {
+          this.logger.warn(`AI "${provider.name}/${model}" chạm giới hạn tốc độ, chờ ${String(waitMs)}ms thử lại: ${describeAiError(error)}`);
+          await this.sleep(waitMs);
+          return postOnce(responseFormat, initialMaxTokens);
+        }
+        throw error;
+      }
     };
     try {
       return await post({ type: 'json_schema', json_schema: { name: 'stock_receipt_ocr', strict: true, schema: RESPONSE_SCHEMA } });
@@ -487,6 +516,73 @@ export class ReceiptOcrService {
       throw error;
     }
   }
+
+  protected async sleep(ms: number): Promise<void> {
+    await new Promise<void>((resolve) => setTimeout(resolve, ms));
+  }
+}
+
+function isGroqProvider(provider: AiProviderConfig): boolean {
+  return provider.name === 'groq' || provider.baseUrl.toLowerCase().includes('groq.com');
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+function headerValue(headers: unknown, name: string): string | null {
+  if (!isRecord(headers)) return null;
+  const target = name.toLowerCase();
+  for (const [k, v] of Object.entries(headers)) {
+    if (k.toLowerCase() === target && (typeof v === 'string' || typeof v === 'number')) {
+      const trimmed = String(v).trim();
+      return trimmed.length > 0 ? trimmed : null;
+    }
+  }
+  return null;
+}
+
+/** Đổi chuỗi thời gian kiểu header rate-limit ("4", "3.5", "850ms", "15.6s", "1m2s") ra mili-giây. */
+function parseDurationHeaderMs(raw: string | null): number | null {
+  if (!raw) return null;
+  if (/^\d+(?:\.\d+)?$/.test(raw)) {
+    const sec = Number(raw);
+    return Number.isFinite(sec) ? sec * 1000 : null;
+  }
+  const msOnly = /^(\d+(?:\.\d+)?)ms$/i.exec(raw);
+  if (msOnly) return Number(msOnly[1]);
+  const minSec = /^(?:(\d+)m)?(\d+(?:\.\d+)?)s$/i.exec(raw);
+  if (minSec) return Number(minSec[1] ?? '0') * 60_000 + Number(minSec[2]) * 1000;
+  return null;
+}
+
+function extractProviderErrorMessage(data: unknown): string | null {
+  if (!isRecord(data)) return null;
+  const nested = isRecord(data.error) ? data.error : null;
+  const msg = nested?.message ?? data.message;
+  return typeof msg === 'string' && msg.trim().length > 0 ? msg.replace(/\s+/g, ' ').trim() : null;
+}
+
+/** Provider custom có trần OTPM thấp và báo "Limit N ... reduce max_tokens" → hạ max_tokens dưới trần N. */
+function parseMaxTokensCap(error: unknown): number | null {
+  if (!axios.isAxiosError(error) || error.response?.status !== 429) return null;
+  const msg = extractProviderErrorMessage(error.response.data);
+  if (!msg || !/reduce max_tokens|OTPM/i.test(msg)) return null;
+  const match = /Limit\s+(\d+)/i.exec(msg);
+  if (!match) return GROQ_VISION_MAX_TOKENS;
+  const limit = Number(match[1]);
+  return Number.isFinite(limit) && limit >= 300 ? Math.min(GROQ_VISION_MAX_TOKENS, limit - 50) : null;
+}
+
+/** Chạm trần TPM/OTPM theo phút (có retry-after ngắn ≤ 10s, không phải lỗi hết quota ngày hay x-should-retry=false) → chờ rồi thử lại 1 lần. */
+function rateLimitRetryDelayMs(error: unknown): number | null {
+  if (!axios.isAxiosError(error) || error.response?.status !== 429) return null;
+  const headers: unknown = error.response.headers;
+  if (headerValue(headers, 'x-should-retry') === 'false') return null;
+  const rawWait = headerValue(headers, 'retry-after') ?? headerValue(headers, 'x-ratelimit-reset-tokens');
+  const waitMs = parseDurationHeaderMs(rawWait);
+  if (waitMs === null || waitMs <= 0 || waitMs > MAX_RATE_LIMIT_RETRY_MS) return null;
+  return Math.min(MAX_RATE_LIMIT_RETRY_MS, Math.ceil(waitMs) + 150);
 }
 
 function firstDocumentNo(raw: string | null | undefined): string | null {
@@ -498,10 +594,26 @@ function firstDocumentNo(raw: string | null | undefined): string | null {
   return first ?? null;
 }
 
-function describeError(error: unknown): string {
+/** Mô tả lỗi AI 1 dòng cho log server (kèm code/type/message của provider và retry header), tuyệt đối không log header Authorization. */
+export function describeAiError(error: unknown): string {
   if (axios.isAxiosError(error)) {
     const status = error.response?.status;
-    return status === undefined ? error.message : `HTTP ${String(status)} — ${error.message}`;
+    if (status === undefined) {
+      return error.code ? `${error.code} — ${error.message}` : error.message;
+    }
+    const data: unknown = error.response?.data;
+    const nested = isRecord(data) && isRecord(data.error) ? data.error : isRecord(data) ? data : null;
+    const meta: string[] = [];
+    const code = nested?.code;
+    const type = nested?.type;
+    if (typeof code === 'string' || typeof code === 'number') meta.push(`code=${String(code)}`);
+    if (typeof type === 'string') meta.push(`type=${type}`);
+    const retry = headerValue(error.response?.headers, 'retry-after') ?? headerValue(error.response?.headers, 'x-ratelimit-reset-tokens');
+    if (retry) meta.push(`retry=${retry}`);
+    const providerMsg = extractProviderErrorMessage(data);
+    const detail = providerMsg ? providerMsg.slice(0, 300) : error.message;
+    const suffix = meta.length > 0 ? ` (${meta.join(', ')})` : '';
+    return `HTTP ${String(status)}${suffix} — ${detail}`;
   }
   return error instanceof Error ? error.message : String(error);
 }
