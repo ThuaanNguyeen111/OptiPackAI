@@ -27,7 +27,7 @@ import { Button } from '../components/ui/Button'
 import { Checkbox } from '../components/ui/Choice'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { EmptyState } from '../components/ui/EmptyState'
-import { Input, NumberInput } from '../components/ui/Input'
+import { CountInput, Input } from '../components/ui/Input'
 import { BinGridPicker } from '../components/ui/BinGridPicker'
 import { Select } from '../components/ui/Select'
 import { toBinGridOptions } from '../lib/bin-grid-options'
@@ -885,7 +885,7 @@ function ActionPanel({
                 )}
               />
             </div>
-            <NumberInput
+            <CountInput
               label={vi ? 'Số lượng chuyển' : 'Quantity'}
               min={1}
               max={row.quantityOnHand}

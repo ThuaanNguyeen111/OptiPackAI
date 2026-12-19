@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'rea
 import { AlertTriangle, Camera, Check, CheckCircle2, Images, Plus, RefreshCw, ScanText } from 'lucide-react'
 import { Alert } from '../ui/Alert'
 import { Button } from '../ui/Button'
-import { NumberInput } from '../ui/Input'
+import { CountInput } from '../ui/Input'
 import { RemovablePhoto } from '../ui/RemovablePhoto'
 import { Select } from '../ui/Select'
 import { Spinner } from '../ui/Spinner'
@@ -444,9 +444,8 @@ export function ReceiptEvidencePanel({
 
       {photosOnly ? null : (
         <>
-      <NumberInput
+      <CountInput
         label={t('Số lượng đếm thực tế', 'Counted quantity')}
-        inputMode="numeric"
         min={1}
         value={quantity > 0 ? quantity : ''}
         placeholder={t('Đếm hàng thật rồi nhập', 'Count the goods')}

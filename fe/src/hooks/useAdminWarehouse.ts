@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useActionError } from './useActionError'
 import {
   assignSkuToBin,
   createRack,
@@ -103,7 +104,7 @@ export function useAdminWarehouse() {
 
   const [loading, setLoading] = useState(true)
   const [mutating, setMutating] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const { error, setError } = useActionError()
   const warehouseLoadGen = useRef(0)
 
   const selectedWarehouse = useMemo(
@@ -229,7 +230,7 @@ export function useAdminWarehouse() {
     return () => {
       cancelled = true
     }
-  }, [showInactive])
+  }, [showInactive, setError])
 
   useEffect(() => {
     if (!selectedWarehouseId) return
@@ -289,7 +290,7 @@ export function useAdminWarehouse() {
     return () => {
       cancelled = true
     }
-  }, [selectedWarehouseId, reloadBins, showInactive])
+  }, [selectedWarehouseId, reloadBins, showInactive, setError])
 
   async function reload(): Promise<void> {
     const gen = ++warehouseLoadGen.current
@@ -322,7 +323,7 @@ export function useAdminWarehouse() {
     } catch (err: unknown) {
       setError(formatApiError(err))
     }
-  }, [])
+  }, [setError])
 
   async function handleCreateWarehouse(
     input: CreateWarehouseInput,

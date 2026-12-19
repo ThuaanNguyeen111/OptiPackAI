@@ -87,6 +87,36 @@ export function NumberInput({ className, ...props }: InputProps) {
   )
 }
 
+const NON_DIGIT_KEYS = new Set(['.', ',', 'e', 'E', '+', '-'])
+
+/** Phần số nguyên không âm của chuỗi người dùng gõ/dán: "1.5" → "1", "-3" → "3". */
+function wholeNumberText(raw: string): string {
+  return (raw.split(/[.,eE]/)[0] ?? '').replace(/\D/g, '')
+}
+
+/** Ô đếm số cái (hàng, ô, bản in): chỉ nhận số nguyên, chặn dấu thập phân và dấu âm. */
+export function CountInput({ className, onKeyDown, onChange, min = 1, ...props }: InputProps) {
+  return (
+    <Input
+      type="number"
+      inputMode="numeric"
+      step={1}
+      min={min}
+      className={cn('text-right tabular-nums', className)}
+      {...props}
+      onKeyDown={(e) => {
+        if (NON_DIGIT_KEYS.has(e.key)) e.preventDefault()
+        onKeyDown?.(e)
+      }}
+      onChange={(e) => {
+        const clean = wholeNumberText(e.target.value)
+        if (clean !== e.target.value) e.target.value = clean
+        onChange?.(e)
+      }}
+    />
+  )
+}
+
 export function Textarea({
   className,
   label,

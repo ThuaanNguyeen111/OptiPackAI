@@ -26,7 +26,7 @@ import { usePagedTable, type PagedTable } from '../../hooks/useLocalQueuePaginat
 import { Alert } from '../ui/Alert'
 import { Button } from '../ui/Button'
 import { Checkbox, Switch } from '../ui/Choice'
-import { Input, NumberInput } from '../ui/Input'
+import { CountInput, Input } from '../ui/Input'
 import { Modal } from '../ui/Modal'
 import { PageHeader } from '../ui/PageHeader'
 import { Pagination } from '../ui/Pagination'
@@ -930,11 +930,9 @@ export function NewReceiptForm({
                       onChange={setSplitSku}
                       options={skuOptions}
                     />
-                    <Input
+                    <CountInput
                       label={t('Tổng số về (nếu biết)', 'Total (optional)')}
                       wrapperClassName="w-32"
-                      type="number"
-                      min={1}
                       placeholder={t('VD: 120', 'e.g. 120')}
                       value={splitTotal}
                       onChange={(e) => setSplitTotal(e.target.value)}
@@ -1021,7 +1019,7 @@ export function NewReceiptForm({
                       >
                         <Trash2 />
                       </Button>
-                      <NumberInput
+                      <CountInput
                         wrapperClassName="col-span-2 @2xl:col-span-1"
                         label={t('Số đếm', 'Counted')}
                         hint={line.suggested ? t(`Gợi ý: ${line.suggested}`, `Suggested: ${line.suggested}`) : undefined}

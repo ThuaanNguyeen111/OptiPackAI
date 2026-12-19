@@ -56,7 +56,7 @@ import {
 import { Tabs, TabsList, TabsTrigger } from '../../components/ui/Tabs'
 import { Select } from '../../components/ui/Select'
 import { LoadingSkeleton } from '../../components/ui/Spinner'
-import { Input } from '../../components/ui/Input'
+import { CountInput, Input } from '../../components/ui/Input'
 import {
   Table,
   TableBody,
@@ -68,6 +68,7 @@ import {
 import { ApiError, formatApiError, getApiErrorCode } from '../../lib/api'
 import { cn } from '../../lib/cn'
 import { useConfirm } from '../../components/ui/use-confirm'
+import { useActionError } from '../../hooks/useActionError'
 import { formatDimsCm, formatKg } from '../../utils/units'
 import type { CategoryRecord } from '../../types/warehouse-admin'
 import { RetireSkuDialog } from './RetireSkuDialog'
@@ -172,7 +173,7 @@ export function ColorsTab({
   const [code, setCode] = useState('')
   const [name, setName] = useState('')
   const [hex, setHex] = useState(DEFAULT_SWATCH)
-  const [error, setError] = useState<string | null>(null)
+  const { error, setError } = useActionError()
   const [busy, setBusy] = useState(false)
 
   async function reload() {
@@ -191,7 +192,7 @@ export function ColorsTab({
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [setError])
 
   return (
     <div className="space-y-4">
@@ -342,7 +343,7 @@ export function MasterSkuTab({
   const [showInactive, setShowInactive] = useState(false)
   const [selected, setSelected] = useState('')
   const [createdCode, setCreatedCode] = useState('')
-  const [error, setError] = useState<string | null>(null)
+  const { error, setError } = useActionError()
   const [busy, setBusy] = useState(false)
   const [printCodes, setPrintCodes] = useState<string[]>([])
   const [labelCopies, setLabelCopies] = useState(1)
@@ -397,7 +398,7 @@ export function MasterSkuTab({
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [setError])
 
   useEffect(() => {
     let cancelled = false
@@ -422,7 +423,7 @@ export function MasterSkuTab({
       cancelled = true
       window.clearTimeout(handle)
     }
-  }, [search, showInactive])
+  }, [search, showInactive, setError])
 
   useEffect(() => {
     if (!selected) return
@@ -471,10 +472,8 @@ export function MasterSkuTab({
           }}
           options={types.map((row) => ({ value: row.code, label: `${row.code} · ${row.name}` }))}
         />
-        <Input
+        <CountInput
 label={vi ? 'Số mẫu (1–999)' : 'Model number'}
-            type="number"
-            min={1}
             max={999}
             value={modelNo}
             onChange={(e) => setModelNo(Number(e.target.value))}
@@ -544,11 +543,8 @@ wrapperClassName="sm:col-span-3" value={name} onChange={(e) => setName(e.target.
             }}
           />
         </form>
-        <Input
+        <CountInput
           wrapperClassName="w-32 shrink-0"
-          className="text-right tabular-nums"
-          type="number"
-          min={1}
           max={50}
           suffix={vi ? 'bản' : 'copies'}
           value={labelCopies}
@@ -738,7 +734,7 @@ function MasterSkuDetail({
   const [linkKey, setLinkKey] = useState('')
   const [color, setColor] = useState('')
   const [reason, setReason] = useState('')
-  const [error, setError] = useState<string | null>(null)
+  const { error, setError } = useActionError()
 
   async function reload() {
     const [links, pending] = await Promise.all([listSkuMappings(code), listUnmappedSellerSkus()])
@@ -760,7 +756,7 @@ function MasterSkuDetail({
     return () => {
       cancelled = true
     }
-  }, [code])
+  }, [code, setError])
 
   async function deactivate() {
     const ok = await confirm({
@@ -1557,7 +1553,7 @@ export function LinkSkuTab({
   const [profileStatus, setProfileStatus] = useState<'' | 'needs_measurement' | 'ready'>('')
   // SKU kẹt có thể đã ngừng dùng trên sàn mà đơn cũ vẫn cần đóng — mở từ link thì hiện cả SKU ngừng dùng.
   const [includeRetired, setIncludeRetired] = useState(Boolean(focusSku))
-  const [error, setError] = useState<string | null>(null)
+  const { error, setError } = useActionError()
   const [busy, setBusy] = useState(false)
   const [catalogPage, setCatalogPage] = useState(1)
   const skipCatalogDebounce = useRef(true)
@@ -1663,7 +1659,7 @@ export function LinkSkuTab({
     return () => {
       cancelled = true
     }
-  }, [focusSku])
+  }, [focusSku, setError])
 
   useEffect(() => {
     if (skipCatalogDebounce.current) {
@@ -1688,7 +1684,7 @@ export function LinkSkuTab({
       cancelled = true
       window.clearTimeout(handle)
     }
-  }, [query, profileStatus, includeRetired])
+  }, [query, profileStatus, includeRetired, setError])
 
   function syncCatalog() {
     setBusy(true)
@@ -2137,7 +2133,7 @@ export function ReconcileTab({
   const [shopId, setShopId] = useState('')
   const [sellerSku, setSellerSku] = useState('')
   const [availability, setAvailability] = useState<StockAvailability | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const { error, setError } = useActionError()
   const [busy, setBusy] = useState(false)
   const [lookupBusy, setLookupBusy] = useState(false)
 
@@ -2167,7 +2163,7 @@ export function ReconcileTab({
     return () => {
       cancelled = true
     }
-  }, [refreshKey])
+  }, [refreshKey, setError])
 
   const shopsForPlatform = useMemo(
     () => (platform ? shops.filter((s) => s.platform === platform) : shops),
