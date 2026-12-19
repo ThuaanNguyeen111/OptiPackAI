@@ -1,6 +1,6 @@
-import axios from 'axios';
+import axios, { AxiosError, AxiosHeaders } from 'axios';
 import { Types } from 'mongoose';
-import { ReceiptOcrService } from './receipt-ocr.service';
+import { describeAiError, GROQ_VISION_MAX_TOKENS, ReceiptOcrService } from './receipt-ocr.service';
 import { RECEIPT_OCR_ERROR_CODES as E } from './receipt-ocr.errors';
 
 let post: jest.SpyInstance;
@@ -216,5 +216,108 @@ describe('ReceiptOcrService.scan — nhiều ảnh', () => {
       .mockResolvedValueOnce(reply({ is_delivery_slip: true, supplier: 'Xưởng B', document_date: '2026-12-01', document_no: 'PX-77', lot_code: '', lines: [{ text: 'Quần', code: 'B', quantity: 3, unit: '' }] }));
     await expect(make().scan([p1, p2], 'u1')).rejects.toMatchObject({ errorCode: E.MIXED_SLIPS, status: 422 });
     expect(create).not.toHaveBeenCalled();
+  });
+});
+
+describe('ReceiptOcrService — Groq OTPM max_tokens, 429 retry & describeAiError', () => {
+  const photo = 'https://res.cloudinary.com/demo/image/upload/v1/optipack/receipts/pn.jpg';
+  const okSlip = {
+    is_delivery_slip: true,
+    supplier: 'Xưởng Phú Xuân',
+    document_date: '2026-12-19',
+    document_no: 'NK-1542',
+    lot_code: 'LO-1912-A8',
+    lines: [{ text: 'Áo sơ mi', code: 'SOMI-002', quantity: 500, unit: 'Cái' }],
+  };
+  const reply = (content: unknown): { data: unknown } => ({ data: { choices: [{ message: { content: JSON.stringify(content) } }] } });
+
+  function makeAxios429(headers: Record<string, string>, data: unknown): AxiosError {
+    const reqConfig = {
+      url: 'https://api.groq.com/openai/v1/chat/completions',
+      method: 'post',
+      headers: new AxiosHeaders({ Authorization: 'Bearer SUPER_SECRET_KEY' }),
+    };
+    return new AxiosError('Request failed with status code 429', 'ERR_BAD_REQUEST', reqConfig as never, undefined, {
+      status: 429,
+      statusText: 'Too Many Requests',
+      headers,
+      config: reqConfig as never,
+      data,
+    });
+  }
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('Groq gửi kèm max_tokens dưới trần OTPM 1000; Gemini không bị ép max_tokens (trừ khi gặp lỗi OTPM)', async () => {
+    const spy = jest.spyOn(axios, 'post').mockResolvedValue(reply(okSlip));
+    const create = jest.fn((doc: Record<string, unknown>) => Promise.resolve({ _id: new Types.ObjectId(), ...doc }));
+
+    const groqCfg = {
+      getProvider: jest.fn(() => Promise.resolve({ name: 'groq', apiKey: 'k', baseUrl: 'https://api.groq.com/openai/v1', model: 'm', timeoutMs: 1000 })),
+      getVisionModel: jest.fn(() => Promise.resolve('qwen/qwen3.8-27b')),
+    };
+    await new ReceiptOcrService(groqCfg as never, { create } as never).scan([photo], 'u1');
+    const groqBody = (spy.mock.calls[0] as unknown[])[1] as { max_tokens?: number };
+    expect(groqBody.max_tokens).toBe(GROQ_VISION_MAX_TOKENS);
+    expect(GROQ_VISION_MAX_TOKENS).toBeLessThan(1000);
+
+    const geminiCfg = {
+      getProvider: jest.fn(() => Promise.resolve({ name: 'gemini', apiKey: 'k', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.5-flash', timeoutMs: 1000 })),
+      getVisionModel: jest.fn(() => Promise.resolve('gemini-2.5-flash')),
+    };
+    await new ReceiptOcrService(geminiCfg as never, { create } as never).scan([photo], 'u1');
+    const geminiBody = (spy.mock.calls[1] as unknown[])[1] as { max_tokens?: number };
+    expect(geminiBody.max_tokens).toBeUndefined();
+  });
+
+  it('provider custom báo 429 OTPM "Limit 1000 ... reduce max_tokens" → tự hạ max_tokens và thử lại thành công', async () => {
+    const otpmErr = makeAxios429(
+      { 'x-should-retry': 'false' },
+      { error: { code: 'rate_limit_exceeded', type: 'tokens', message: 'Request too large on output tokens per minute (OTPM): Limit 1000, Requested 2048. Please reduce max_tokens.' } },
+    );
+    const spy = jest.spyOn(axios, 'post').mockRejectedValueOnce(otpmErr).mockResolvedValueOnce(reply(okSlip));
+    const create = jest.fn((doc: Record<string, unknown>) => Promise.resolve({ _id: new Types.ObjectId(), ...doc }));
+    const customCfg = {
+      getProvider: jest.fn(() => Promise.resolve({ name: 'custom', apiKey: 'k', baseUrl: 'https://proxy.example.com/v1', model: 'qwen', timeoutMs: 1000 })),
+      getVisionModel: jest.fn(() => Promise.resolve('qwen')),
+    };
+
+    await expect(new ReceiptOcrService(customCfg as never, { create } as never).scan([photo], 'u1')).resolves.toMatchObject({ documentNo: 'NK-1542' });
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(((spy.mock.calls[1] as unknown[])[1] as { max_tokens?: number }).max_tokens).toBe(950);
+  });
+
+  it('429 chạm trần theo phút có retry-after ngắn (≤ 10s) → chờ rồi thử lại 1 lần; hết quota ngày hoặc x-should-retry=false → báo 503 ngay', async () => {
+    const create = jest.fn((doc: Record<string, unknown>) => Promise.resolve({ _id: new Types.ObjectId(), ...doc }));
+    const cfg = {
+      getProvider: jest.fn(() => Promise.resolve({ name: 'groq', apiKey: 'k', baseUrl: 'https://api.groq.com/openai/v1', model: 'm', timeoutMs: 1000 })),
+      getVisionModel: jest.fn(() => Promise.resolve('qwen/qwen3.8-27b')),
+    };
+    const service = new ReceiptOcrService(cfg as never, { create } as never);
+    const sleepSpy = jest.spyOn(service as unknown as { sleep: (ms: number) => Promise<void> }, 'sleep').mockResolvedValue();
+
+    const transient429 = makeAxios429({ 'retry-after': '3' }, { error: { code: 'rate_limit_exceeded', type: 'tokens', message: 'Rate limit reached, try again in 3s' } });
+    const spy = jest.spyOn(axios, 'post').mockRejectedValueOnce(transient429).mockResolvedValueOnce(reply(okSlip));
+    await expect(service.scan([photo], 'u1')).resolves.toMatchObject({ documentNo: 'NK-1542' });
+    expect(sleepSpy).toHaveBeenCalledWith(3150);
+    expect(spy).toHaveBeenCalledTimes(2);
+
+    sleepSpy.mockClear();
+    const dailyQuota429 = makeAxios429({ 'retry-after': '1800' }, { error: { code: 'rate_limit_exceeded', type: 'requests', message: 'Daily limit reached' } });
+    spy.mockRejectedValueOnce(dailyQuota429);
+    await expect(service.scan([photo], 'u1')).rejects.toMatchObject({ errorCode: E.OCR_FAILED, status: 503 });
+    expect(sleepSpy).not.toHaveBeenCalled();
+  });
+
+  it('describeAiError ghi đủ code, type, retry và message của provider nhưng không lộ API key', () => {
+    const err = makeAxios429(
+      { 'x-ratelimit-reset-tokens': '4.5s' },
+      { error: { code: 'rate_limit_exceeded', type: 'tokens', message: 'Request too large on OTPM: Limit 1000, Requested 2048.' } },
+    );
+    const text = describeAiError(err);
+    expect(text).toBe('HTTP 429 (code=rate_limit_exceeded, type=tokens, retry=4.5s) — Request too large on OTPM: Limit 1000, Requested 2048.');
+    expect(text).not.toContain('SUPER_SECRET_KEY');
   });
 });
