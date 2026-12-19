@@ -1,8 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
-import { ChevronDown, ChevronRight, ScanLine, Undo2 } from 'lucide-react-native';
-import { ScanCamera } from '@/components/ScanCamera';
+import { ChevronDown, ChevronRight, Undo2 } from 'lucide-react-native';
 import { Alert } from '@/components/ui/Alert';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -11,9 +10,6 @@ import { Segmented } from '@/components/ui/Segmented';
 import { Text } from '@/components/ui/Text';
 import { useAuth } from '@/features/auth/auth-store';
 import type { LocalEntry } from '@/features/picking/pick-outbox';
-import { findShipment } from '@/features/shipping/shipping-model';
-import { shipping } from '@/features/shipping/shipping-repository';
-import { ApiError } from '@/lib/api/api-error';
 import { errorMessage } from '@/lib/errors';
 import { useTheme } from '@/theme/theme';
 import { RETURN_TYPE_LABELS, type ReturnRequest } from '@optipack/ops-core/returns';
@@ -53,7 +49,6 @@ function WarehouseReturns({ owner }: { owner: string }): React.JSX.Element {
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [scanning, setScanning] = useState(false);
   const [selectedReceipt, setSelectedReceipt] = useState<string | null>(null);
   const loadId = useRef(0);
   const receiving = useRef(false);
@@ -116,24 +111,6 @@ function WarehouseReturns({ owner }: { owner: string }): React.JSX.Element {
     }
   }
 
-  async function lookUp(code: string) {
-    const rows = data?.returning ?? [];
-    let hit = findShipment(rows, code);
-    if (!hit) {
-      try {
-        hit = await shipping.byParcelCode(code);
-      } catch (err) {
-        setError(err instanceof ApiError && err.status === 404 ? `Không thấy vận đơn nào có mã ${code}.` : errorMessage(err));
-        return;
-      }
-    }
-    if (hit.status !== 'returning_to_warehouse') {
-      setError(`${hit.trackingCode ?? hit.shipmentCode} không ở trạng thái đang hoàn về.`);
-      return;
-    }
-    await receive({ groupId: hit.id, kind: 'shipment', version: hit.version, label: hit.trackingCode ?? hit.shipmentCode });
-  }
-
   const queued = new Set(entries.filter((entry) => !entry.error).map((entry) => entry.groupId));
   const failed = entries.filter((entry) => entry.error);
   const rows = data ? (mode === 'awaiting' ? [...data.returning, ...data.awaiting] : data[mode]) : [];
@@ -165,22 +142,9 @@ function WarehouseReturns({ owner }: { owner: string }): React.JSX.Element {
 
   return (
     <View className="flex-1">
-      <View className="gap-3 px-4 pb-1 pt-4">
+      <View className="px-4 pb-1 pt-4">
         <Segmented value={mode} options={MODES.map((tab) => ({ ...tab, label: `${tab.label} (${String(counts[tab.value])})` }))} onChange={setMode} />
-        {mode === 'awaiting' ? (
-          <Button variant="secondary" size="md" icon={<ScanLine size={20} color={hex['ui-ink']} />} loading={syncing} onPress={() => setScanning(true)}>
-            Quét nhãn kiện hoàn để nhận
-          </Button>
-        ) : null}
       </View>
-      {scanning ? (
-        <ScanCamera
-          title="Nhận hàng hoàn"
-          hint="Đưa mã trên nhãn kiện hoàn vào khung."
-          onClose={() => setScanning(false)}
-          onScan={(code) => { setScanning(false); void lookUp(code); }}
-        />
-      ) : null}
       <FlatList<Shipment | ReturnRequest>
         contentContainerClassName="gap-3 px-4 pb-6 pt-3"
         data={rows}
