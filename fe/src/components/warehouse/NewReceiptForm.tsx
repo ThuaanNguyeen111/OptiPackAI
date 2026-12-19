@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, Plus, RotateCcw, Trash2, X } from 'lucide-react'
 import {
   createStockReceipt,
-  getPutawaySuggestion,
   rejectStockReceipt,
   openWarehouseDocument,
   stockReceiptDocumentPath,
@@ -10,7 +9,6 @@ import {
 import { formatApiError, getApiErrorCode } from '../../lib/api'
 import { binDisplayCode } from '../../lib/bin-occupancy'
 import { describeBinPlacementBlock, overCapacityQuestion } from '../../lib/bin-placement'
-import { platformName } from '../../lib/platforms'
 import {
   BACKDATE_REASONS,
   DOCUMENT_NO_MISMATCH_REASONS,
@@ -214,11 +212,6 @@ export function NewReceiptForm({
   const evidence = active.evidence
   const header = active.header
   const lines = active.lines
-  const [splitSku, setSplitSku] = useState('')
-  const [splitTotal, setSplitTotal] = useState('')
-  /** warn = chia không được hết / lỗi, phải nổi hơn dòng hướng dẫn. */
-  const [splitNote, setSplitNote] = useState<{ text: string; warn: boolean } | null>(null)
-  const [splitting, setSplitting] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [savedNotice, setSavedNotice] = useState<string | null>(null)
@@ -275,33 +268,6 @@ export function NewReceiptForm({
   )
   const workPaging = usePagedTable(workItems, 5)
   const manyDocuments = extraDocumentCount(evidence.scan?.documentNo ?? header.documentNo) > 1
-  const jumpToWorkPage = useRef<number | null>(null)
-  const workPageSize = workPaging.pageSize
-  const setWorkPage = workPaging.setPage
-
-  function goToWorkCount(count: number) {
-    jumpToWorkPage.current = Math.max(1, Math.ceil(count / workPageSize))
-  }
-
-  useEffect(() => {
-    const next = jumpToWorkPage.current
-    if (next == null) return
-    jumpToWorkPage.current = null
-    setWorkPage(next)
-  }, [workItems, setWorkPage])
-
-  const skuOptions = useMemo(() => {
-    const map = new Map<string, ReceiptStockRow>()
-    for (const row of rows) if (!map.has(lineSku(row))) map.set(lineSku(row), row)
-    return [...map].map(([value, row]) => ({
-      value,
-      label: displaySku(row),
-      hint: row.masterSku
-        ? vi ? 'SKU nội bộ' : 'Master SKU'
-        : `${platformName(row.platform)} · ${vi ? 'chưa nối' : 'not linked'}`,
-    }))
-  }, [rows, vi])
-
   function draftFromEvidence(next: ReceiptEvidenceState, keepLines: ReceiptLine[] = []): ReceiptDraft {
     const scan = next.scan
     const seeded = scan ? seedLinesFromScan(scan, rows).lines : []
@@ -432,99 +398,6 @@ export function NewReceiptForm({
     setSession({ drafts, activeId: firstNew?.id ?? activeId })
   }
 
-  /** Một nút: có tổng số → chia vào các ô; để trống → thêm các ô mã này đang nằm. */
-  async function addSku() {
-    if (Number(splitTotal) > 0) {
-      await split()
-      return
-    }
-    const mine = rows.filter((r) => lineSku(r) === splitSku && !lines.some((l) => l.binLocationId === r.binLocationId && l.sellerSku === r.sellerSku))
-    if (mine.length === 0) {
-      setSplitNote({ text: t('Mã này chưa nằm ô nào hoặc đã có đủ trong phiếu. Gõ tổng số để hệ thống gợi ý ô.', 'No bin to add. Type a total to get suggestions.'), warn: true })
-      return
-    }
-    setSplitNote(null)
-    const added = mine.slice(0, MAX_LINES - lines.length)
-    setLines((prev) => autoLinkSlip([...prev, ...added.map(lineFromRow)], evidence.scan, splitSku))
-    goToWorkCount(openSlips.length + lines.length + added.length)
-  }
-
-  async function split() {
-    const row = rows.find((r) => lineSku(r) === splitSku)
-    const quantity = Number(splitTotal)
-    if (!row || !Number.isInteger(quantity) || quantity < 1) {
-      setSplitNote({ text: t('Chọn mã hàng và nhập tổng số cần cất.', 'Pick a SKU and the total to store.'), warn: true })
-      return
-    }
-    if (
-      lines.some((line) => lineSku(line) === splitSku && line.quantity > 0) &&
-      !(await confirm({
-        title: t('Chia lại mã này?', 'Split again?'),
-        message: t(`Số đã đếm của ${displaySku(row)} sẽ bị xóa.`, `Counts of ${displaySku(row)} will be cleared.`),
-        confirmLabel: t('Chia lại', 'Split again'),
-        cancelLabel: t('Giữ số đã đếm', 'Keep counts'),
-      }))
-    ) {
-      return
-    }
-    setSplitting(true)
-    setSplitNote(null)
-    try {
-      const result = await getPutawaySuggestion(warehouseId, {
-        platform: row.platform,
-        shopId: row.shopId,
-        sellerSku: row.sellerSku,
-        quantity,
-      })
-      const next: ReceiptLine[] = result.allocations.map((a) => ({
-        key: a.assignmentId ?? `new-${a.binLocationId}-${row.sellerSku}`,
-        assignmentId: a.assignmentId,
-        binLocationId: a.binLocationId,
-        binCode: a.binCode,
-        platform: row.platform,
-        shopId: row.shopId,
-        sellerSku: row.sellerSku,
-        masterSku: row.masterSku ?? null,
-        onHand: a.currentQuantity,
-        capacity: a.capacity,
-        inReserve: a.inReserve,
-        quantity: 0,
-        suggested: Math.min(a.quantity, MAX_LINE_QUANTITY),
-        slipIndex: null,
-        reason: EMPTY_REASON,
-      }))
-      // Chia lại mã này thì thay các dòng cũ của nó.
-      const kept = lines.filter((line) => lineSku(line) !== splitSku)
-      setLines((prev) =>
-        autoLinkSlip([...prev.filter((line) => lineSku(line) !== splitSku), ...next], evidence.scan, splitSku),
-      )
-      goToWorkCount(openSlips.length + kept.length + next.length)
-      setSplitNote(
-        result.shortfall > 0
-          ? {
-              text:
-                result.reserveCapped > 0
-                  ? t(
-                      `Khu lưu trữ mỗi mã tối đa ${result.reserveLimit} (đang có ${result.reserveHeld}), còn thiếu chỗ cho ${result.shortfall} cái. Giảm số nhập hoặc nhập thành lô khác sau.`,
-                      `Reserve holds at most ${result.reserveLimit} per SKU (${result.reserveHeld} now); no room for ${result.shortfall} items. Reduce the quantity or receive it later.`,
-                    )
-                  : t(`Kho thiếu chỗ cho ${result.shortfall} cái.`, `No room for ${result.shortfall} items.`),
-              warn: true,
-            }
-          : next.length === 0
-            ? { text: t('Không có ô nào nhận được mã này.', 'No bin can take this SKU.'), warn: true }
-            : {
-                text: t(`Chia vào ${next.length} ô. Cất tới ô nào thì gõ số đếm của ô đó.`, `Split into ${next.length} bins. Type each count as you store.`),
-                warn: false,
-              },
-      )
-    } catch (err: unknown) {
-      setSplitNote({ text: formatApiError(err), warn: true })
-    } finally {
-      setSplitting(false)
-    }
-  }
-
   async function leave() {
     if (
       dirty &&
@@ -578,9 +451,6 @@ export function NewReceiptForm({
       return
     }
     setSession(blankSession())
-    setSplitSku('')
-    setSplitTotal('')
-    setSplitNote(null)
     setError(null)
     setSavedNotice(null)
     setQueueHint(null)
@@ -912,52 +782,7 @@ export function NewReceiptForm({
               <Alert tone="warning" className="mt-2" title={t('Vui lòng kiểm tra lại phiếu hàng', 'Please check the supplier slip')}>
                 {unmatchedWarehouseNotice(openSlips.length, vi)}
               </Alert>
-            ) : (
-              <details className="mt-1">
-                <summary className="cursor-pointer text-xs font-medium text-ink-muted hover:text-ink">
-                  {t('Thêm mã không có trên phiếu', 'Add a SKU not on the slip')}
-                </summary>
-                <div className="mt-2 space-y-2">
-                  <div className="flex flex-wrap items-end gap-2">
-                    <Select
-                      label={t('Mã hàng', 'SKU')}
-                      placeholder={t('Tìm theo mã hàng…', 'Search SKU…')}
-                      wrapperClassName="min-w-48 flex-1"
-                      searchable
-                      value={splitSku}
-                      disabled={lines.length >= MAX_LINES}
-                      onChange={setSplitSku}
-                      options={skuOptions}
-                    />
-                    <CountInput
-                      label={t('Tổng số về (nếu biết)', 'Total (optional)')}
-                      wrapperClassName="w-32"
-                      placeholder={t('VD: 120', 'e.g. 120')}
-                      value={splitTotal}
-                      onChange={(e) => setSplitTotal(e.target.value)}
-                    />
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      icon={<Plus />}
-                      loading={splitting}
-                      disabled={!splitSku || lines.length >= MAX_LINES}
-                      onClick={() => void addSku()}
-                    >
-                      {t('Thêm', 'Add')}
-                    </Button>
-                  </div>
-                  {splitNote ? (
-                    <p
-                      role="status"
-                      className={splitNote.warn ? 'rounded-md bg-warning-soft px-2 py-1.5 text-xs font-medium text-warning' : 'text-xs text-ink-muted'}
-                    >
-                      {splitNote.text}
-                    </p>
-                  ) : null}
-                </div>
-              </details>
-            )}
+            ) : null}
           </div>
 
           {workItems.length === 0 ? (
