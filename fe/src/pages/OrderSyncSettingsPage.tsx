@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
-import { RefreshCw } from 'lucide-react'
+import { ChevronRight, RefreshCw } from 'lucide-react'
 import {
   getOrderSyncSettings,
   saveOrderSyncSettings,
@@ -72,6 +72,8 @@ function inRange(raw: string, min: number, max: number): boolean {
 }
 
 function issuesOf(draft: Draft, vi: boolean): string[] {
+  const consolidatable = Array.isArray(draft.consolidatable) ? draft.consolidatable : ['pending']
+  const notPackable = Array.isArray(draft.notPackable) ? draft.notPackable : ['canceled']
   const issues: string[] = []
   if (!inRange(draft.intervalMinutes, 5, 1440)) {
     issues.push(vi ? 'Chu kỳ tự kéo đơn phải từ 5 đến 1440 phút.' : 'Sync interval must be 5–1440 minutes.')
@@ -90,16 +92,16 @@ function issuesOf(draft: Draft, vi: boolean): string[] {
     if (draft.openGroupStatuses.length === 0) {
       issues.push(vi ? 'Chọn ít nhất một trạng thái nhóm.' : 'Select at least one group status.')
     }
-    if (draft.consolidatable.length === 0) {
-      issues.push(vi ? 'Chọn ít nhất một trạng thái được gộp.' : 'Select at least one status.')
+    if (consolidatable.length === 0) {
+      issues.push(vi ? 'Chọn ít nhất một trạng thái được gộp (mục Nâng cao).' : 'Select at least one mergeable status (Advanced).')
     }
   }
   const windowHours = draft.timeWindowHours.trim()
   if (windowHours !== '' && !inRange(windowHours, 1, 720)) {
     issues.push(vi ? 'Cửa sổ giờ: để trống hoặc 1–720.' : 'Time window: blank or 1–720.')
   }
-  if (!draft.notPackable.includes('canceled')) {
-    issues.push(vi ? 'Giữ trạng thái Đã hủy.' : 'Keep Canceled selected.')
+  if (!notPackable.includes('canceled')) {
+    issues.push(vi ? 'Giữ trạng thái Đã hủy trong mục Nâng cao.' : 'Keep Canceled selected in Advanced.')
   }
   return issues
 }
@@ -390,29 +392,56 @@ export function OrderSyncSettingsPage() {
                 ) : null}
               </section>
 
-              <section className="space-y-3 rounded-lg border border-line bg-surface p-4">
-                <h2 className="text-sm font-semibold text-ink">{vi ? 'Trạng thái' : 'Statuses'}</h2>
-                <div className="grid gap-4 lg:grid-cols-2">
+              <details className="group rounded-lg border border-line bg-surface">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-lg p-4 text-sm font-semibold text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 [&::-webkit-details-marker]:hidden">
+                  <span className="flex items-center gap-2">
+                    <ChevronRight
+                      className="h-4 w-4 shrink-0 text-ink-muted transition-transform duration-200 group-open:rotate-90"
+                      aria-hidden
+                    />
+                    <span>{vi ? 'Nâng cao · Trạng thái đơn trên sàn' : 'Advanced · Marketplace statuses'}</span>
+                  </span>
+                  <span className="text-xs font-normal tabular-nums text-ink-muted">
+                    {vi
+                      ? `Được gộp ${String((draft.consolidatable ?? settings.statuses.consolidatable).length)}/${String(settings.options.consolidatableStatuses.length)} · Không đóng gói ${String((draft.notPackable ?? settings.statuses.notPackable).length)}`
+                      : `Mergeable ${String((draft.consolidatable ?? settings.statuses.consolidatable).length)}/${String(settings.options.consolidatableStatuses.length)} · Not packable ${String((draft.notPackable ?? settings.statuses.notPackable).length)}`}
+                  </span>
+                </summary>
+                <div className="grid gap-4 border-t border-line p-4 lg:grid-cols-2">
                   <div className="space-y-2">
-                    <p className="text-sm text-ink">{vi ? 'Được gộp' : 'Mergeable'}</p>
+                    <div className="space-y-0.5">
+                      <p className="text-sm text-ink">{vi ? 'Được gộp' : 'Mergeable'}</p>
+                      <p className="text-xs text-ink-muted">
+                        {vi
+                          ? 'Trạng thái đơn từ sàn gửi về được phép đưa vào xét gộp.'
+                          : 'Marketplace order statuses eligible for merging.'}
+                      </p>
+                    </div>
                     <ChoiceList
                       options={settings.options.consolidatableStatuses}
-                      selected={draft.consolidatable}
+                      selected={draft.consolidatable ?? settings.statuses.consolidatable}
                       disabled={!canSave || !draft.consolidationEnabled}
                       onChange={(consolidatable) => setDraft({ ...draft, consolidatable })}
                     />
                   </div>
                   <div className="space-y-2">
-                    <p className="text-sm text-ink">{vi ? 'Không đóng gói' : 'Not packable'}</p>
+                    <div className="space-y-0.5">
+                      <p className="text-sm text-ink">{vi ? 'Không đóng gói' : 'Not packable'}</p>
+                      <p className="text-xs text-ink-muted">
+                        {vi
+                          ? 'Trạng thái hủy / sự cố trên sàn — tự loại khỏi danh sách lấy hàng & đóng gói.'
+                          : 'Canceled or incident statuses excluded from picking and packing.'}
+                      </p>
+                    </div>
                     <ChoiceList
                       options={settings.options.notPackableStatuses}
-                      selected={draft.notPackable}
+                      selected={draft.notPackable ?? settings.statuses.notPackable}
                       disabled={!canSave}
                       onChange={(notPackable) => setDraft({ ...draft, notPackable })}
                     />
                   </div>
                 </div>
-              </section>
+              </details>
 
               {/* Chủ cửa hàng không có trang Kết nối sàn nên đẩy tồn tại đây. */}
               {session?.role === UserRole.STORE_OWNER ? (
