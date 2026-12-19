@@ -45,6 +45,7 @@ import {
   MIN_SUPPLIER_LENGTH,
   autoLinkSlip,
   buildReceiptInput,
+  buildRejectLines,
   countMismatch,
   documentNoDiffers,
   isBackdated,
@@ -678,9 +679,7 @@ export function NewReceiptForm({
         lot_code: header.lotCode.trim() || undefined,
         reason_code: rejectReason.code,
         reason_note: reasonNote(rejectReason),
-        lines: lines
-          .filter((line) => line.quantity > 0)
-          .map((line) => ({ assignment_id: line.assignmentId ?? undefined, seller_sku: line.sellerSku, quantity: line.quantity })),
+        lines: buildRejectLines(lines),
         client_event_id: active.eventId,
       })
       setRejectOpen(false)
