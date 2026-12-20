@@ -75,7 +75,7 @@ export class MasterSkusController {
   @ApiOperation({ summary: "Gắn nhãn/gộp tồn cho mọi liên kết SKU đã có.", description: "Chạy lại nhiều lần an toàn." })
   syncStock(@CurrentUser() user: AuthenticatedUser): ReturnType<MasterSkusService['syncStockForAllMappings']> { return this.service.syncStockForAllMappings(user.userId); }
 
-  @Delete('mappings/:id') @Roles(UserRole.ADMIN) @ApiOperation({ summary: "Bỏ nối 1 SKU sàn.", description: "chặn nếu SKU nội bộ còn tồn gộp chung (MAP_HAS_POOLED_STOCK)." })
+  @Delete('mappings/:id') @Roles(UserRole.ADMIN) @ApiOperation({ summary: "Bỏ nối 1 SKU sàn.", description: "Bỏ liên kết CUỐI CÙNG của SKU nội bộ còn tồn gộp chung → 409 MAP_HAS_POOLED_STOCK. SKU nội bộ còn liên kết khác thì được bỏ (dòng tồn tự đổi sang mã sàn của liên kết còn lại), trừ khi SKU sàn này còn đơn chưa xử lý xong đang giữ hàng → 409 MAP_HAS_PENDING_ORDERS." })
   async deleteMapping(@Param('id') id: string): Promise<{ success: true }> { await this.service.deleteMapping(id); return { success: true }; }
 
   @Get() @Roles(...READERS)

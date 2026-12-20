@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react'
 import { ChevronDown } from 'lucide-react'
 import type { BoxComparison, BoxComparisonRow } from '../../types/packing-plan'
-import { formatCurrency } from '../../utils/format'
 import { formatGAsKg, gToKg } from '../../utils/units'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/Table'
 
@@ -17,8 +16,8 @@ const CRITERIA: { key: CriterionKey; vi: string; en: string; ruleVi: string; rul
 
 const RANK_ORDER = {
   fewest_parcels: {
-    vi: ['Số kiện', 'Cân tính cước', 'Giá thùng + vật tư', 'Cân quy đổi', 'Số món gập'],
-    en: ['Parcels', 'Billable weight', 'Packaging cost', 'Volumetric weight', 'Folds'],
+    vi: ['Số kiện', 'Cân tính cước', 'Cân quy đổi', 'Số món gập'],
+    en: ['Parcels', 'Billable weight', 'Volumetric weight', 'Folds'],
   },
   cheapest: {
     vi: ['Cân tính cước', 'Giá thùng + vật tư', 'Số kiện', 'Cân quy đổi', 'Số món gập'],
@@ -29,8 +28,8 @@ const RANK_ORDER = {
     en: ['Estimated total cost', 'Parcels', 'Billable weight', 'Packaging cost', 'Volumetric weight', 'Folds'],
   },
   fullest: {
-    vi: ['Số kiện', 'Độ lấp đầy', 'Cân tính cước', 'Giá thùng + vật tư', 'Cân quy đổi', 'Số món gập'],
-    en: ['Parcels', 'Fill', 'Billable weight', 'Packaging cost', 'Volumetric weight', 'Folds'],
+    vi: ['Số kiện', 'Độ lấp đầy', 'Cân tính cước', 'Cân quy đổi', 'Số món gập'],
+    en: ['Parcels', 'Fill', 'Billable weight', 'Volumetric weight', 'Folds'],
   },
 } as const
 
@@ -65,16 +64,7 @@ function derivation(
       formula: v === b ? top(vi ? 'nhẹ nhất' : 'lightest') : `10 × ${kg(b, vi)} ÷ ${kg(v, vi)} = ${score}`,
     }
   }
-  if (key === 'packaging') {
-    const v = row.packagingCostVnd
-    const b = best((r) => r.packagingCostVnd, 'min')
-    if (v == null || b == null) return { value: '—', formula: '' }
-    return {
-      value: formatCurrency(v),
-      formula:
-        v === b ? top(vi ? 'rẻ nhất' : 'cheapest') : `10 × ${num(b / 1000, vi)}k ÷ ${num(v / 1000, vi)}k = ${score}`,
-    }
-  }
+  if (key === 'packaging') return { value: '', formula: '' }
   if (key === 'fill') {
     const v = row.fillRatio
     const b = best((r) => r.fillRatio, 'max')
@@ -343,14 +333,10 @@ export function BoxComparisonTable({
                   </span>
                 </div>
               </div>
-              <dl className="mt-2.5 grid grid-cols-4 gap-2 border-t border-line pt-2">
+              <dl className="mt-2.5 grid grid-cols-3 gap-2 border-t border-line pt-2">
                 <Metric
                   label={(row.parcels ?? 1) > 1 ? (vi ? 'Tổng cước' : 'Total billable') : vi ? 'Cước' : 'Billable'}
                   value={row.billableWeightG != null ? formatGAsKg(row.billableWeightG) : '—'}
-                />
-                <Metric
-                  label={(row.parcels ?? 1) > 1 ? (vi ? 'Tổng chi phí' : 'Total cost') : vi ? 'Chi phí' : 'Cost'}
-                  value={row.packagingCostVnd != null ? formatCurrency(row.packagingCostVnd) : '—'}
                 />
                 <Metric
                   label={vi ? 'Lấp đầy' : 'Fill'}
@@ -390,7 +376,6 @@ export function BoxComparisonTable({
                   <p className="mt-0.5 font-mono text-xs tabular-nums text-ink-subtle">
                     {vi ? 'Nếu dùng' : 'If used'}: {row.parcels} {vi ? 'thùng' : 'box(es)'} · {vi ? 'cước' : 'billable'}{' '}
                     {formatGAsKg(row.billableWeightG)}
-                    {row.packagingCostVnd != null ? ` · ${formatCurrency(row.packagingCostVnd)}` : ''}
                     {row.fillRatio != null ? ` · ${vi ? 'lấp đầy' : 'fill'} ${String(Math.round(row.fillRatio * 100))}%` : ''}
                   </p>
                 ) : null}

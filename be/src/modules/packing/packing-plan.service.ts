@@ -933,7 +933,7 @@ export class PackingPlanService {
   }
 
   /**
-   * Tính lại có điều kiện (loại trừ thùng / ưu tiên rẻ). Thay kế hoạch hiện
+   * Tính lại có điều kiện (loại trừ thùng / đổi ưu tiên). Thay kế hoạch hiện
    * tại (ready / failed / rejected) bằng lần tính mới; nhóm đang chờ duyệt
    * quay về `picked` trong cùng transaction rồi tính ngay.
    */

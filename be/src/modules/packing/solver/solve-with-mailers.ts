@@ -108,7 +108,7 @@ function mailerParcel(
   );
 }
 
-/** Túi tốt nhất cho 1 chồng: bậc cước thấp nhất, rồi giá túi, rồi túi nhỏ hơn. */
+/** Túi tốt nhất cho 1 chồng: bậc cước thấp nhất, rồi cân quy đổi thấp nhất, rồi túi nhỏ hơn. */
 function bestMailerFor(
   stack: MailerStack,
   mailers: MailerSpec[],
@@ -126,11 +126,10 @@ function bestMailerFor(
   for (const m of bySize) {
     if (stockLeft(m.code) <= 0 || !mailerFits(stack, m, fit)) continue;
     const parcel = mailerParcel(m, stack, charge, materials, fee);
-    const price = parcel.box.price_vnd ?? 0;
     if (
       best === null ||
       parcel.billable_weight_g < best.billable_weight_g ||
-      (parcel.billable_weight_g === best.billable_weight_g && price < (best.box.price_vnd ?? 0))
+      (parcel.billable_weight_g === best.billable_weight_g && parcel.volumetric_weight_g < best.volumetric_weight_g)
     ) {
       best = parcel;
     }

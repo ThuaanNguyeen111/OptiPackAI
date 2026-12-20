@@ -241,6 +241,8 @@ export type PackingPlan = {
     assignedPackerId: string | null
     assignedPackerName?: string | null
   }
+  /** solver = bộ giải tính; manual = đóng thủ công sau khi từ chối. */
+  source?: 'solver' | 'manual'
   /** (AOFP-322) Từ chối: lý do dạng "MÃ: ghi chú", người + giờ từ chối; null khi chưa từng bị từ chối. */
   rejectedAt?: string | null
   rejectionReason?: string | null
@@ -364,7 +366,7 @@ export type PackingSettings = {
   weightToleranceMinG: number | null
   weightToleranceMaxG: number | null
   fragileCushionMm: number
-  defaultPrefer: 'fewest_parcels' | 'cheapest' | 'lowest_total_vnd' | 'fullest'
+  defaultPrefer: 'fewest_parcels' | 'fullest'
   maxParcelsPerOrder: number | null
   allowReusedBoxForFragile: boolean
   requireScan: boolean

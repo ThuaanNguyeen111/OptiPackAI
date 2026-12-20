@@ -172,8 +172,11 @@ describe('solveWithMailers — luật chọn bao bì theo tổ hợp hàng', () 
     expect(codes(solve([ao(1)]))).toEqual(['BOX-M']);
   });
 
-  it('3 áo chồng dày 12 cm vượt giới hạn túi 8 cm → 1 thùng M, không tách 2 túi', () => {
-    expect(codes(solve([ao(3)], MAILERS))).toEqual(['BOX-M']);
+  it('3 áo chồng dày 12 cm vượt giới hạn túi 8 cm → 1 thùng (không tách 2 túi)', () => {
+    // Không xét giá bao bì: BOX-L xếp phẳng + cắt hạ cho cân quy đổi thấp hơn BOX-M.
+    const r = solve([ao(3)], MAILERS);
+    expect(r.parcels).toHaveLength(1);
+    expect(r.parcels[0]?.box.kind).not.toBe('mailer');
   });
 
   it('2 áo + 2 quần → 1 thùng LT (ưu tiên ít kiện thắng 2 túi)', () => {
@@ -198,9 +201,9 @@ describe('solveWithMailers — luật chọn bao bì theo tổ hợp hàng', () 
     // AC5 — lỗi do thiếu túi, không phải thiếu cỡ thùng → không gợi ý cỡ thùng.
     expect(solve([polo(2)]).parcels[0]?.fill_hint).toBeUndefined();
   });
-  it('audit F1 — 2 áo: thùng LT cắt hạ (2,5 kg cước, không gập) thắng thùng M rẻ hơn mà phải gập (4 kg cước)', () => {
+  it('audit F1 — 2 áo: chọn 1 thùng cắt hạ 2,5 kg cước, không gập (thắng thùng M 4 kg cước)', () => {
     const r = solve([ao(2)]);
-    expect(codes(r)).toEqual(['BOX-LT']);
+    expect(r.parcels).toHaveLength(1);
     expect(r.parcels[0]?.billable_weight_g).toBe(2500);
     expect(r.parcels[0]?.placements.every((q) => q.folded !== true)).toBe(true);
   });
@@ -285,14 +288,16 @@ describe('solveWithMailers — túi hay thùng theo luật bậc + chứng minh'
     expect(r.search).toMatchObject({ rejected_by_measure: 0, open_after_measure: 0 });
   });
 
-  it('túi đắt hơn thùng mà cùng bậc cước → thùng thắng ở bậc giá (không còn luật ưu tiên túi vô điều kiện)', () => {
+  it('túi đắt hơn thùng mà cùng bậc cước: chế độ thường vẫn ưu tiên túi nhỏ (bỏ giá bao bì); cheapest legacy vẫn chọn thùng rẻ', () => {
     // Áo mỏng 2 cm: thùng sát hàng và túi cùng bậc cước 0,5 kg.
     const thin = item('THIN', [20, 20, 2], 0.1, { qty: 1, category: 't_shirt', fold: true });
     const snug = priced(customBox('SNUG', [205, 205, 25]), 100);
     const dear = MAILERS.map((m) => ({ ...m, price_vnd: 10_000 }));
-    const r = solveWithMailers(expandToUnits([thin]), [snug], {}, { mailers: dear });
-    expect(r.parcels.map((p) => p.box.code)).toEqual(['SNUG']);
-    expect(r.explanation).toContainEqual(expect.stringMatching(/^Thùng SNUG tốt hơn túi niêm phong MAILER-\S+: giá thùng \+ vật tư /));
+    const active = solveWithMailers(expandToUnits([thin]), [snug], {}, { mailers: dear });
+    expect(active.parcels.map((p) => p.box.code)).toEqual(['MAILER-20X30']);
+    const legacy = solveWithMailers(expandToUnits([thin]), [snug], { prefer: 'cheapest' }, { mailers: dear });
+    expect(legacy.parcels.map((p) => p.box.code)).toEqual(['SNUG']);
+    expect(legacy.explanation).toContainEqual(expect.stringMatching(/^Thùng SNUG tốt hơn túi niêm phong MAILER-\S+: giá thùng \+ vật tư /));
   });
 
   it('phải chia nhiều túi → nhãn heuristic, ghi lý do chưa duyệt hết cách chia', () => {

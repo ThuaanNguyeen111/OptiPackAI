@@ -1,5 +1,5 @@
 import { formatGAsKg } from '../../../common/utils/measure-format.util';
-import type { PlanBoxComparisonRow, PlanOrder, PlanParcel } from '../schemas/packing-plan.schema';
+import type { PlanAdjustment, PlanBoxComparisonRow, PlanOrder, PlanParcel, PackingPlanStatus } from '../schemas/packing-plan.schema';
 import { volumetricWeightG } from '../../../common/utils/units';
 import { DEFAULT_BRKGA } from './brkga';
 import { DEFAULT_CHARGE_RULE, MIN_BOX_CUT_MM, billableWeightG } from './objective';
@@ -31,15 +31,39 @@ export interface ChoiceFacts {
   proven: boolean;
   /** Mã thùng/túi CP-SAT đã thật sự kiểm — câu nói CP-SAT chứng minh phải nêu đúng các mã này. */
   cpSatCodes: string[];
+  /** true = kế hoạch đóng tay hoặc đã đổi thùng thủ công (rank > 1) → bỏ qua gọi AI, trả thẳng bản mẫu. */
+  skipAi: boolean;
+  /** Số liệu đối chiếu ngữ nghĩa cho bản AI. */
+  usableCount: number | null;
+  droppedCount: number | null;
+  totalCatalogCount: number | null;
+  isMailer: boolean;
+  cartonEvaluations: number | null;
+  hasSecondaryTieBreaker: boolean;
+  canRecompute: boolean;
   template: ChoiceExplanation;
   /** Mục viết cố định từ số liệu (AI không viết lại): thử gì + lược dần, và cắt hạ. */
   fixed: { search: ChoicePoint[]; cut: ChoicePoint | null; better: ChoicePoint | null; conclusion: ChoicePoint };
 }
 
+export interface ChoiceOptions {
+  /** Chỉ true khi kế hoạch ở trạng thái cho phép tính lại và người xem có quyền. */
+  canRecompute?: boolean;
+}
+
+/** Bỏ cặp số tiền " X đ so với Y đ" trong câu lý do / tóm tắt đã lưu của kế hoạch cũ. */
+export function stripMoneyComparison(text: string): string {
+  return text.replace(/ [\d.]+\s*đ so với [\d.]+\s*đ/g, '');
+}
+
 interface PlanLike {
+  status?: PackingPlanStatus;
+  source?: 'solver' | 'manual';
   solver: { options: { prefer: SolvePreference }; inputs?: { volumetric_divisor: number; billing_step_g: number } | null };
-  orders: Pick<PlanOrder, 'order_id' | 'proof' | 'lower_bound_parcels' | 'strategy' | 'search' | 'cp_sat' | 'cp_sat_checks' | 'cp_sat_checked' | 'explanation'>[];
+  orders: (Pick<PlanOrder, 'order_id' | 'proof' | 'lower_bound_parcels' | 'strategy' | 'search' | 'cp_sat' | 'cp_sat_checks' | 'cp_sat_checked' | 'explanation'> &
+    Partial<Pick<PlanOrder, 'platform_order_id' | 'status' | 'unplaced' | 'stock_suggestion'>>)[];
   parcels: Pick<PlanParcel, 'parcel_no' | 'order_id' | 'order_ids' | 'box' | 'box_comparison' | 'estimated_weight_g' | 'volumetric_weight_g'>[];
+  adjustments?: Pick<PlanAdjustment, 'kind' | 'detail' | 'reason' | 'note' | 'box_codes' | 'at'>[];
 }
 
 /** Chế độ không có phần chứng minh: tiêu chí chưa chứng minh được + "tốt hơn" nghĩa là gì. */
@@ -68,9 +92,12 @@ function cutStory(plan: PlanLike, parcel: PlanLike['parcels'][number]): string[]
   const billBefore = billableWeightG(parcel.estimated_weight_g, volBefore, step);
   const billAfter = billableWeightG(parcel.estimated_weight_g, volAfter, step);
   const floor = box.min_cut_height_mm;
+  const outerL = box.outer_mm.length_mm;
+  const outerW = box.outer_mm.width_mm;
+  const outerTo = box.outer_mm.height_mm;
   return [
-    `Vì sao cắt: thùng ${box.code} cao lòng ${cm(from)} cm nhưng chồng hàng cao không quá ${cm(to)} cm, nên cắt bỏ ${cm(from - to)} cm vách trống phía trên.`,
-    `Lợi ích: hãng tính cước theo số lớn hơn giữa cân thật và cân quy đổi (thể tích ngoài chia ${n(divisor)}); thùng thấp hơn thì cân quy đổi giảm từ ${formatGAsKg(volBefore)} xuống ${formatGAsKg(volAfter)}, cân tính cước ${billBefore > billAfter ? `giảm từ ${formatGAsKg(billBefore)} xuống ${formatGAsKg(billAfter)}` : `giữ ở ${formatGAsKg(billAfter)} (cân thật hoặc bậc làm tròn ${formatGAsKg(step)} đã quyết định)`}; hàng cũng ít xô lệch, ít khoảng trống phải chèn.`,
+    `Vì sao cắt: thùng ${box.code} cao lòng ${cm(from)} cm nhưng chồng hàng cao không quá ${cm(to)} cm, nên cắt bỏ ${cm(from - to)} cm (${cm(from)} − ${cm(to)}) vách trống phía trên.`,
+    `Lợi ích: hãng tính cước theo max(cân thật ${formatGAsKg(parcel.estimated_weight_g)}, cân quy đổi) làm tròn lên bội số ${formatGAsKg(step)}. Cân quy đổi = (dài × rộng × cao ngoài cm) / ${n(divisor)}: trước cắt (${cm(outerL)} × ${cm(outerW)} × ${cm(outerFrom)}) / ${n(divisor)} = ${formatGAsKg(volBefore)}, sau cắt (${cm(outerL)} × ${cm(outerW)} × ${cm(outerTo)}) / ${n(divisor)} = ${formatGAsKg(volAfter)}; cân tính cước ${billBefore > billAfter ? `giảm từ ${formatGAsKg(billBefore)} xuống ${formatGAsKg(billAfter)}` : `giữ ở ${formatGAsKg(billAfter)} (cân thật hoặc bậc làm tròn ${formatGAsKg(step)} đã quyết định)`}; hàng cũng ít xô lệch, ít khoảng trống phải chèn.`,
     'Lưu ý: mọi số của kiện này (cân, cước, độ lấp đầy) đều tính theo thùng đã cắt.',
     `Luật cắt hạ: chỉ cắt khi bỏ được từ ${cm(MIN_BOX_CUT_MM)} cm trở lên; chiều cao mới bằng đỉnh chồng hàng làm tròn lên cm${floor != null ? `, không thấp hơn ${cm(floor)} cm (lòng thùng thấp nhất trong danh mục) để vẫn gập được nắp và che chắn hàng` : ''}.`,
     `Cách cắt: đo từ đáy lòng thùng lên ${cm(to)} cm, kẻ vạch quanh 4 vách; rọc 4 góc từ miệng thùng xuống đúng vạch; miết gấp phần vách phía trên vạch vào trong làm nắp mới; xếp hàng rồi gập nắp và dán băng keo.`,
@@ -88,22 +115,22 @@ interface Tier {
   label: string;
   get: (r: PlanBoxComparisonRow) => number | null | undefined;
   best: 'min' | 'max';
-  fmt: (n: number) => string;
+  /** null = không in con số cụ thể (vd chi phí bao bì đã ẩn khỏi giao diện). */
+  fmt: ((n: number) => string) | null;
 }
-const vnd = (n: number): string => `${Math.round(n).toLocaleString('vi-VN')} đ`;
 const T = {
   parcels: { label: 'số kiện', get: (r) => r.parcels, best: 'min', fmt: (n) => `${String(n)} kiện` },
   billable: { label: 'cân tính cước', get: (r) => r.billable_weight_g, best: 'min', fmt: (n) => formatGAsKg(n) },
-  packaging: { label: 'giá thùng + vật tư', get: (r) => r.packaging_cost_vnd, best: 'min', fmt: vnd },
+  packaging: { label: 'chi phí bao bì', get: (r) => r.packaging_cost_vnd, best: 'min', fmt: null },
   fill: { label: 'độ lấp đầy', get: (r) => r.fill_ratio, best: 'max', fmt: (n) => `${String(Math.round(n * 100))}%` },
   folds: { label: 'số món phải gập', get: (r) => r.folds, best: 'min', fmt: (n) => `${String(n)} món` },
 } satisfies Record<string, Tier>;
-/** Khớp objectiveTierOrder (bỏ bậc bảng so sánh không có số). */
+/** Khớp objectiveTierOrder (bỏ bậc bảng so sánh không có số; `fewest_parcels`/`fullest` đã bỏ chi phí bao bì). */
 const TIERS: Record<SolvePreference, Tier[]> = {
-  fewest_parcels: [T.parcels, T.billable, T.packaging, T.folds],
+  fewest_parcels: [T.parcels, T.billable, T.folds],
   cheapest: [T.billable, T.packaging, T.parcels, T.folds],
   lowest_total_vnd: [T.parcels, T.billable, T.packaging, T.folds],
-  fullest: [T.parcels, T.fill, T.billable, T.packaging, T.folds],
+  fullest: [T.parcels, T.fill, T.billable, T.folds],
 };
 
 const n = (v: number): string => v.toLocaleString('vi-VN');
@@ -135,8 +162,8 @@ const FUNNEL_TIER: Record<string, [string, ((v: number) => string) | null]> = {
   unplaced: ['xếp đủ hàng (cách nào sót món bị loại trước)', null],
   parcels: ['số kiện', (v) => `${n(v)} kiện`],
   billable_g: ['cân tính cước', formatGAsKg],
-  est_total_vnd: ['tổng tiền ước tính', (v) => `${Math.round(v).toLocaleString('vi-VN')} đ`],
-  packaging_cost_vnd: ['giá thùng + vật tư', (v) => `${Math.round(v).toLocaleString('vi-VN')} đ`],
+  est_total_vnd: ['tổng tiền ước tính', null],
+  packaging_cost_vnd: ['chi phí bao bì', null],
   volumetric_g: ['cân quy đổi', formatGAsKg],
   fill: ['độ lấp đầy', (v) => `${String(Math.round(v * 100))}%`],
   folds: ['số món phải gập', (v) => `${n(v)} món`],
@@ -272,14 +299,16 @@ const CP_SAT_RESULT: Record<string, string> = {
 };
 
 /** Nêu đúng mã CP-SAT đã kiểm: câu chung "các tổ hợp còn lại" khiến AI gán cả phần phép đo loại cho CP-SAT. */
-function modelVerdict(order: PlanLike['orders'][number]): string {
-  const checked = (order.cp_sat_checks ?? []).filter((c) => c.status === 'infeasible').map((c) => c.boxes.join(' + '));
+function modelVerdict(order: PlanLike['orders'][number], chosenCode: string): string {
+  const checked = (order.cp_sat_checks ?? [])
+    .filter((c) => c.status === 'infeasible')
+    .map((c) => c.boxes.map((b) => (b === chosenCode ? `${b} (bản cắt hạ)` : b)).join(' + '));
   const rejected = order.search?.rejected_by_measure ?? 0;
-  const head = rejected > 0 ? `phép đo nhanh loại ${n(rejected)} tổ hợp, ` : '';
-  if (checked.length === 0) return `${head}CP-SAT chứng minh các tổ hợp còn lại không xếp được`;
+  const head = rejected > 0 ? `kiểm nhanh loại ${n(rejected)} phương án, ` : '';
+  if (checked.length === 0) return `${head}CP-SAT xác nhận các phương án còn lại không xếp vừa`;
   const shown = checked.slice(0, 3).join(', ');
-  const more = checked.length > 3 ? ` và ${n(checked.length - 3)} tổ hợp khác` : '';
-  return `${head}CP-SAT chứng minh ${shown}${more} không xếp được`;
+  const more = checked.length > 3 ? ` và ${n(checked.length - 3)} phương án khác` : '';
+  return `${head}CP-SAT xác nhận ${shown}${more} không xếp vừa`;
 }
 
 /** Phần CP-SAT cho các tổ hợp phép đo chưa loại được — kể cả khi CP-SAT chưa chạy / không chạy được. */
@@ -308,7 +337,7 @@ const CP_SAT_NOT_RUN: Record<string, string> = {
  * Bước "chọn để thử" không phải loại bỏ — phần không thử được phần chứng minh (theo bộ thùng) phủ ở bước cuối.
  * null = kế hoạch cũ chưa có phễu (giữ mục "Bộ giải đã thử những gì" như trước).
  */
-function stepsStory(s: Search, strategy: string, prefer: SolvePreference, code: string, order: PlanLike['orders'][number], ranProof: boolean): string[] | null {
+function stepsStory(s: Search, strategy: string, prefer: SolvePreference, code: string, order: PlanLike['orders'][number], ranProof: boolean, canRecompute: boolean): string[] | null {
   const steps = s.funnel ?? [];
   if (steps.length === 0) return null;
   const sp = s.space ? spaceOf(s.space) : null;
@@ -401,7 +430,7 @@ function stepsStory(s: Search, strategy: string, prefer: SolvePreference, code: 
     const left = proven ? 0 : Math.max(0, s.open_after_measure - infeasible);
     step(
       'Kiểm phần không thử',
-      `tổ hợp nào thắng được ${code} cũng phải dùng một bộ thùng có thể cho kết quả tốt hơn — có ${n(cand)} bộ như vậy; phép đo nhanh loại ${n(s.rejected_by_measure)} → còn ${n(s.open_after_measure)}${s.open_after_measure === 0 ? '' : order.cp_sat === 'done' ? `; CP-SAT loại ${n(infeasible)} → còn ${n(left)}` : `; CP-SAT ${CP_SAT_NOT_RUN[order.cp_sat] ?? 'chưa chạy'} → còn ${n(s.open_after_measure)} bộ chưa kiểm${order.cp_sat === 'unavailable' ? ' (bật lại máy chủ CP-SAT rồi bấm Tính lại)' : ''}`}.`,
+      `tổ hợp nào thắng được ${code} cũng phải dùng một bộ thùng có thể cho kết quả tốt hơn — có ${n(cand)} bộ như vậy; phép đo nhanh loại ${n(s.rejected_by_measure)} → còn ${n(s.open_after_measure)}${s.open_after_measure === 0 ? '' : order.cp_sat === 'done' ? `; CP-SAT loại ${n(infeasible)} → còn ${n(left)}` : `; CP-SAT ${CP_SAT_NOT_RUN[order.cp_sat] ?? 'chưa chạy'} → còn ${n(s.open_after_measure)} bộ chưa kiểm${order.cp_sat === 'unavailable' && canRecompute ? ' (bật lại máy chủ CP-SAT rồi bấm Tính lại)' : ''}`}.`,
     );
   }
   out.push(
@@ -414,76 +443,269 @@ function stepsStory(s: Search, strategy: string, prefer: SolvePreference, code: 
   return out;
 }
 
-export function choiceFacts(plan: PlanLike, parcelNo: number): ChoiceFacts | null {
+type ParsedRankReason =
+  | { kind: 'secondary'; reason: string }
+  | { kind: 'true_tie' }
+  | { kind: 'missing' };
+
+/** Đọc lý do xếp sau do `box-comparison.ts` lưu (đã cắt số tiền VND nếu có, và đảo vế "X so với Y" về góc nhìn thùng thắng). */
+function parseRankReason(row: PlanBoxComparisonRow): ParsedRankReason {
+  const raw = row.rank_reason?.trim();
+  if (!raw) return { kind: 'missing' };
+  const cleaned = stripMoneyComparison(raw).trim();
+  if (/ngang mọi tiêu chí,\s*xếp theo mã/i.test(cleaned)) return { kind: 'true_tie' };
+  const stripped = cleaned.replace(/^Xếp sau\s+[^:]+:\s*/i, '').replace(/\.$/, '').trim();
+  if (!stripped) return { kind: 'missing' };
+  const swapped = /^(.+?)\s+([\d.,]+%?|[\d.,]+\s*(?:kg|g|kiện|món))\s+so\s+với\s+([\d.,]+%?|[\d.,]+\s*(?:kg|g|kiện|món))$/i.exec(stripped);
+  if (swapped) return { kind: 'secondary', reason: `${swapped[1] ?? ''} ${swapped[3] ?? ''} so với ${swapped[2] ?? ''}` };
+  return { kind: 'secondary', reason: stripped };
+}
+
+function manualPlanFacts(
+  plan: PlanLike,
+  parcel: PlanLike['parcels'][number],
+  unit: 'túi' | 'thùng',
+  parcelOrderCodes: string[],
+  isShared: boolean,
+  orderCode: string | null,
+  canRecompute: boolean,
+): ChoiceFacts {
+  const code = parcel.box.code;
+  const count = Math.max(1, parcelOrderCodes.length);
+  const subject = isShared
+    ? `${n(count)} đơn${parcelOrderCodes.length > 0 ? ` (${parcelOrderCodes.join(', ')})` : ''} được xếp chung vào ${unit} ${code}`
+    : `Đơn${orderCode ? ` ${orderCode}` : ''} được xếp vào ${unit} ${code}`;
+  const manualAdj = [...(plan.adjustments ?? [])].reverse().find((a) => a.kind === 'manual_pack');
+  const noteParts = [
+    manualAdj?.reason ? `Lý do ghi nhận: ${manualAdj.reason}.` : '',
+    manualAdj?.note ? `Ghi chú: ${manualAdj.note}.` : '',
+  ].filter(Boolean);
+  const summary = `${subject} theo kế hoạch đóng tay. Kế hoạch này không lưu phép so sánh với ${unit} khác.`;
+  const sourcePoint: ChoicePoint = {
+    title: 'Nguồn kế hoạch',
+    body: [
+      `${subject} do người xử lý lập kế hoạch thủ công.`,
+      ...noteParts,
+      `Kế hoạch đóng tay không chạy bộ giải tự động và không lưu bảng so sánh với ${unit} khác.`,
+    ].join('\n'),
+  };
+  const conclusion: ChoicePoint = {
+    title: 'Chốt lại',
+    body: `Chọn ${unit} ${code} (${parcel.box.name}) cho kiện ${String(parcel.parcel_no)} theo kế hoạch đóng tay.\nChưa có số liệu so sánh tự động với ${unit} khác.`,
+  };
+  const lines = [summary, sourcePoint.body, conclusion.body];
+  const numbers = new Set(lines.flatMap(numbersIn));
+  return {
+    lines,
+    numbers,
+    chosenCode: code,
+    proven: false,
+    cpSatCodes: [],
+    skipAi: true,
+    usableCount: null,
+    droppedCount: null,
+    totalCatalogCount: null,
+    isMailer: parcel.box.kind === 'mailer',
+    cartonEvaluations: null,
+    hasSecondaryTieBreaker: false,
+    canRecompute,
+    template: { summary, points: [sourcePoint, conclusion] },
+    fixed: { search: [], cut: null, better: null, conclusion },
+  };
+}
+
+export function choiceFacts(plan: PlanLike, parcelNo: number, options: ChoiceOptions = {}): ChoiceFacts | null {
   const parcel = plan.parcels.find((p) => p.parcel_no === parcelNo);
   if (!parcel) return null;
+  const canRecompute = options.canRecompute === true;
   const prefer = plan.solver.options.prefer;
   const order = plan.orders.find((o) => o.order_id.equals(parcel.order_id)) ?? plan.orders.at(0);
-  const used = order ? plan.parcels.filter((p) => p.order_id.equals(order.order_id) || p.order_ids?.some((id) => id.equals(order.order_id))).length : plan.parcels.length;
+  const parcelOrderIds = parcel.order_ids && parcel.order_ids.length > 0 ? parcel.order_ids : [parcel.order_id];
+  const parcelOrderCodes = parcelOrderIds
+    .map((id) => plan.orders.find((o) => o.order_id.equals(id))?.platform_order_id ?? null)
+    .filter((c): c is string => Boolean(c));
+  const isShared = parcelOrderIds.length > 1;
+  const orderParcels = order
+    ? plan.parcels.filter((p) => p.order_id.equals(order.order_id) || p.order_ids?.some((id) => id.equals(order.order_id)))
+    : plan.parcels;
+  const used = orderParcels.length;
+  const isSplit = !isShared && used > 1;
+  const parcelIndexInOrder = Math.max(1, orderParcels.findIndex((p) => p.parcel_no === parcelNo) + 1);
   const unit = parcel.box.kind === 'mailer' ? 'túi' : 'thùng';
+  const isMailer = parcel.box.kind === 'mailer';
   const code = parcel.box.code;
+
+  if (plan.source === 'manual') {
+    return manualPlanFacts(plan, parcel, unit, parcelOrderCodes, isShared, order?.platform_order_id ?? null, canRecompute);
+  }
+
+  const scopeLabel = isShared
+    ? `Kiện chung ${n(parcelOrderIds.length)} đơn${parcelOrderCodes.length > 0 ? ` (${parcelOrderCodes.join(', ')})` : ''} — kiện ${String(parcelNo)}`
+    : isSplit
+      ? `Kiện ${String(parcelIndexInOrder)}/${String(used)} của đơn${order?.platform_order_id ? ` ${order.platform_order_id}` : ''}`
+      : `Kiện ${String(parcelNo)}`;
 
   const lines: string[] = [
     `Chế độ tối ưu: ${PREFER[prefer]}. Hai phương án được so theo thứ tự tiêu chí ${TIERS[prefer].map((t) => t.label).join(' → ')}; chỉ xét tiêu chí sau khi mọi tiêu chí trước hòa nhau.`,
-    `Kiện ${String(parcelNo)} trên ${String(plan.parcels.length)} kiện dùng ${unit} ${code} (${parcel.box.name}).`,
+    `${scopeLabel} trên tổng ${String(plan.parcels.length)} kiện dùng ${unit} ${code} (${parcel.box.name}).`,
   ];
+  if (isShared) {
+    lines.push(`Phạm vi: số liệu và kết luận áp dụng cho cụm ${n(parcelOrderIds.length)} đơn đóng chung${parcelOrderCodes.length > 0 ? ` (${parcelOrderCodes.join(', ')})` : ''}.`);
+  } else if (isSplit) {
+    lines.push(`Phạm vi: cả đơn cần ${n(used)} kiện; bảng so sánh của kiện này chỉ xét phần hàng nằm trong kiện đang xem.`);
+  }
   const points: ChoicePoint[] = [];
-  /** Các bậc thực sự loại phương án khác, theo thứ tự — "vì sao" ngắn gọn cho câu tóm tắt. */
+  /** Các bậc thực sự loại phương án khác, theo thứ tự. */
   const deciding: string[] = [];
+  /** Các bậc hòa trước khi chạm bậc quyết định. */
+  const tiedTiers: string[] = [];
+  let hasSecondaryTieBreaker = false;
+  let usableCount: number | null = null;
+  let droppedCount: number | null = null;
+  let totalCatalogCount: number | null = null;
 
-  // ① Bộ giải thử những gì + ①b lược dần tới 1 cách — văn bản cố định, AI không viết lại (AI hay rút gọn mất ý).
+  // ① Bộ giải thử những gì + ①b lược dần tới 1 cách — văn bản cố định, AI không viết lại.
   const s = order?.search;
+  const cartonEvaluations = s?.evaluations ?? null;
   const fixedSearch: ChoicePoint[] = [];
   if (s) {
     const how = searchStory(s, order.strategy, order.lower_bound_parcels, used);
     const complete = s.by_parcels.reduce((t, b) => t + b.count, 0);
     const split = s.by_parcels.length > 1 ? ` — ${s.by_parcels.map((b) => `${n(b.count)} cách cần ${n(b.parcels)} kiện`).join(', ')}` : s.by_parcels[0] ? ` và đều cần ${n(s.by_parcels[0].parcels)} kiện` : '';
     const kept = s.incomplete > 0 ? `Kết quả: bỏ ${n(s.incomplete)} cách còn sót món; còn ${n(complete)} cách xếp đủ hàng${split}.` : `Kết quả: cả ${n(complete)} cách đều xếp đủ hàng${split}.`;
-    // Túi thắng: bước tìm là của phương án đóng thùng (solve-with-mailers), nói rõ để không hiểu nhầm.
-    const mailerNote = parcel.box.kind === 'mailer' ? [`Lưu ý: các cách trên là phương án đóng thùng carton; túi niêm phong được xét riêng rồi so với phương án thùng tốt nhất (xem mục Vì sao là ${code}).`] : [];
+    const mailerNote = isMailer
+      ? [`Lưu ý: ${n(s.evaluations)} cách trên chỉ thử phương án đóng bằng thùng carton (không gồm túi niêm phong). Túi niêm phong được xét riêng rồi so với phương án thùng tốt nhất.`]
+      : [];
     const search = [...how, kept, ...mailerNote];
     lines.push(...search);
-    fixedSearch.push({ title: 'Bộ giải đã thử những gì', body: search.join('\n') });
+    fixedSearch.push({ title: isMailer ? 'Bộ giải đã thử những cách carton nào' : 'Bộ giải đã thử những gì', body: search.join('\n') });
     points.push(...fixedSearch);
   }
 
   // ② Chọn thùng theo bậc.
   const rows = parcel.box_comparison?.rows ?? [];
+  const chosenRow = rows.find((r) => r.is_chosen);
+  const manualOverride = chosenRow?.rank != null && chosenRow.rank > 1;
   if (rows.length > 0) {
+    totalCatalogCount = rows.length;
     const usable = rows.filter((r) => r.eligible);
-    const outOfStock = rows.filter((r) => !r.eligible && r.available != null && r.available < Math.max(1, r.parcels ?? 1)).length;
+    usableCount = usable.length;
+    droppedCount = rows.length - usable.length;
+    const outOfStockRows = rows.filter((r) => !r.eligible && r.available != null && r.available < Math.max(1, r.parcels ?? 1));
+    const outOfStock = outOfStockRows.length;
     const noFit = rows.length - usable.length - outOfStock;
-    const out = [outOfStock > 0 ? `${n(outOfStock)} loại hết tồn` : '', noFit > 0 ? `${n(noFit)} loại không vừa hàng hoặc quá tải` : ''].filter(Boolean);
-    const funnel = out.length > 0 ? `Danh mục có ${n(rows.length)} loại thùng/túi: ${out.join(', ')}, còn ${n(usable.length)} loại dùng được.` : `Cả ${n(rows.length)} loại thùng/túi trong danh mục đều dùng được.`;
+    const outStockCodes = outOfStockRows.slice(0, 3).map((r) => r.box_code).join(', ');
+    const out = [
+      outOfStock > 0 ? `${n(outOfStock)} loại hết tồn${outStockCodes ? ` (${outStockCodes}${outOfStock > 3 ? '…' : ''})` : ''}` : '',
+      noFit > 0 ? `${n(noFit)} loại không vừa hàng hoặc quá tải` : '',
+    ].filter(Boolean);
+    const onlyMailers = isMailer && rows.every((r) => r.kind === 'mailer');
+    const catalogWord = onlyMailers ? 'mẫu túi' : 'loại thùng/túi';
+    const funnel = out.length > 0
+      ? `Danh mục có ${n(rows.length)} ${catalogWord}: ${out.join(', ')}, còn ${n(usable.length)} loại dùng được.`
+      : `Cả ${n(rows.length)} ${catalogWord} trong danh mục đều dùng được.`;
     lines.push(funnel);
     const tierLines: string[] = [];
-    let pool = usable;
-    for (const tier of TIERS[prefer]) {
-      if (pool.length <= 1) break;
-      const values = pool.map(tier.get).filter((v): v is number => v != null);
-      if (values.length === 0) continue;
-      const best = tier.best === 'min' ? Math.min(...values) : Math.max(...values);
-      const dropped = pool.filter((r) => tier.get(r) !== best);
-      if (dropped.length === 0) continue;
-      const eg = dropped
-        .slice(0, 3)
-        .map((r) => {
-          const v = tier.get(r);
-          return `${r.box_code} ${v == null ? 'không có số' : tier.fmt(v)}`;
-        })
-        .join(', ');
-      const kept = pool.length - dropped.length;
-      tierLines.push(
-        `Bước ${String(tierLines.length + 1)} — xét ${tier.label} trong ${n(pool.length)} loại còn lại: tốt nhất ${tier.fmt(best)}; loại ${n(dropped.length)} loại kém hơn (vd ${eg}); còn ${n(kept)} loại cùng ${tier.fmt(best)}${kept === 1 ? ` là ${code}` : ''}.`,
-      );
-      deciding.push(`${tier.label} ${tier.fmt(best)}`);
-      pool = pool.filter((r) => tier.get(r) === best);
+    if (isSplit) {
+      tierLines.push(`Phạm vi so sánh: số kiện và độ đầy bên dưới chỉ tính cho phần hàng trong kiện ${String(parcelIndexInOrder)}/${String(used)} của đơn.`);
     }
-    const tied = pool.filter((r) => !r.is_chosen).map((r) => r.box_code);
-    if (tied.length > 0) tierLines.push(`Hòa mọi tiêu chí với ${tied.join(', ')} — chọn theo thứ tự danh mục.`);
-    else if (deciding.length > 0) tierLines.push(`Tiêu chí quyết định cuối cùng: ${TIERS[prefer].find((t) => deciding.at(-1)?.startsWith(t.label))?.label ?? ''}.`);
-    lines.push(...tierLines);
-    points.push({ title: `Vì sao là ${code}`, body: [funnel, ...tierLines].join('\n') });
+    if (onlyMailers) {
+      tierLines.push(`Lưu ý: bảng so sánh của kiện này chỉ gồm ${n(rows.length)} mẫu túi để chọn cỡ túi; chưa lưu phép so trực tiếp giữa túi và thùng carton.`);
+    }
+    const missingBoxes = order?.stock_suggestion?.missing ?? [];
+    if (missingBoxes.length > 0) {
+      tierLines.push(`Kho thiếu bao bì: thiếu ${missingBoxes.map((m) => m.box_code).join(', ')} nên kế hoạch phải dùng phương án thay thế.`);
+    }
+    if (manualOverride) {
+      const rankOne = rows.find((r) => r.rank === 1);
+      const changeAdj = [...(plan.adjustments ?? [])]
+        .reverse()
+        .find((a) => (a.kind === 'change_box' || a.kind === 'change_box_in_session') && (a.box_codes.includes(code) || a.box_codes.length === 0));
+      const overrideLines = [
+        `Đổi thùng thủ công: kiện đang dùng ${unit} ${code} (xếp hạng ${n(chosenRow.rank ?? 0)} trong bảng so sánh), không phải lựa chọn hạng 1 của bộ giải.`,
+        rankOne ? `Phương án hạng 1 theo bộ giải: ${rankOne.box_code} (${rankOne.box_name}).` : '',
+        changeAdj?.reason ? `Lý do đổi: ${changeAdj.reason}.` : '',
+        changeAdj?.note ? `Ghi chú: ${changeAdj.note}.` : '',
+      ].filter(Boolean);
+      lines.push(...overrideLines);
+      points.push({ title: `Vì sao đang dùng ${code}`, body: [funnel, ...tierLines, ...overrideLines].join('\n') });
+    } else {
+      let pool = usable;
+      for (const tier of TIERS[prefer]) {
+        if (pool.length <= 1) break;
+        const values = pool.map(tier.get).filter((v): v is number => v != null);
+        if (values.length === 0) continue;
+        const best = tier.best === 'min' ? Math.min(...values) : Math.max(...values);
+        const dropped = pool.filter((r) => tier.get(r) !== best);
+        if (dropped.length === 0) {
+          const tieText = tier.fmt ? `${tier.label} ${tier.fmt(best)}` : `${tier.label} ngang nhau`;
+          if (deciding.length === 0) {
+            tiedTiers.push(tieText);
+          } else {
+            tierLines.push(`Cả ${n(pool.length)} loại còn lại đều hòa ở ${tieText}.`);
+          }
+          continue;
+        }
+        const kept = pool.length - dropped.length;
+        if (tier.fmt) {
+          const eg = dropped
+            .slice(0, 3)
+            .map((r) => {
+              const v = tier.get(r);
+              return `${r.box_code} ${v == null ? 'không có số' : tier.fmt?.(v) ?? ''}`;
+            })
+            .join(', ');
+          tierLines.push(
+            `Bước ${String(tierLines.filter((l) => l.startsWith('Bước ')).length + 1)} — xét ${tier.label} trong ${n(pool.length)} loại còn lại: tốt nhất ${tier.fmt(best)}; loại ${n(dropped.length)} loại kém hơn (vd ${eg}); còn ${n(kept)} loại cùng ${tier.fmt(best)}${kept === 1 ? ` là ${code}` : ''}.`,
+          );
+          deciding.push(`${tier.label} ${tier.fmt(best)}`);
+        } else {
+          const eg = dropped.slice(0, 3).map((r) => r.box_code).join(', ');
+          tierLines.push(
+            `Bước ${String(tierLines.filter((l) => l.startsWith('Bước ')).length + 1)} — xét ${tier.label} trong ${n(pool.length)} loại còn lại: loại ${n(dropped.length)} loại có ${tier.label} cao hơn (vd ${eg}); còn ${n(kept)} loại có ${tier.label} thấp nhất${kept === 1 ? ` là ${code}` : ''}.`,
+          );
+          deciding.push(`${tier.label} thấp nhất`);
+        }
+        pool = pool.filter((r) => tier.get(r) === best);
+      }
+      if (tiedTiers.length > 0 && deciding.length > 0) {
+        tierLines.unshift(`Các loại dùng được đều hòa ở: ${tiedTiers.join(', ')}.`);
+      }
+      const tiedRows = pool.filter((r) => !r.is_chosen);
+      if (tiedRows.length > 0) {
+        const parsed = tiedRows.map((r) => ({ code: r.box_code, info: parseRankReason(r) }));
+        const secondary = parsed.filter((x): x is { code: string; info: { kind: 'secondary'; reason: string } } => x.info.kind === 'secondary');
+        if (secondary.length > 0) {
+          hasSecondaryTieBreaker = true;
+          for (const x of secondary) {
+            tierLines.push(`Phân định ở tiêu chí phụ: các tiêu chí chính hòa nhau; ${code} xếp trên ${x.code} vì ${x.info.reason}.`);
+          }
+          deciding.push(secondary[0]?.info.reason ?? 'tiêu chí phụ');
+        } else if (parsed.every((x) => x.info.kind === 'true_tie')) {
+          tierLines.push(`Hòa mọi tiêu chí với ${tiedRows.map((r) => r.box_code).join(', ')} — chọn theo thứ tự danh mục.`);
+        } else {
+          tierLines.push(`Chưa lưu lý do phân định ở các tiêu chí phụ (cân quy đổi, độ đều tải, trọng tâm) giữa ${code} và ${tiedRows.map((r) => r.box_code).join(', ')}.`);
+        }
+      } else if (deciding.length > 0) {
+        const lastTier = TIERS[prefer].find((t) => deciding.at(-1)?.startsWith(t.label));
+        if (lastTier) tierLines.push(`Tiêu chí quyết định cuối cùng: ${lastTier.label}.`);
+      }
+      lines.push(...tierLines);
+      points.push({ title: `Vì sao là ${code}`, body: [funnel, ...tierLines].join('\n') });
+    }
+  } else {
+    lines.push(`Kế hoạch này chưa có bảng so sánh ${unit} cho kiện ${String(parcelNo)}.`);
+    points.push({
+      title: `Vì sao là ${code}`,
+      body: `Kế hoạch cũ hoặc thiếu dữ liệu chưa lưu bảng so sánh các loại ${unit} cho kiện này.${!s ? ' Đồng thời không lưu dấu vết tìm kiếm của bộ giải.' : ''}`,
+    });
+  }
+
+  // Món chưa xếp được (partial / no_fit)
+  const unplacedItems = order?.unplaced ?? [];
+  if (unplacedItems.length > 0) {
+    const reasons = [...new Set(unplacedItems.map((u) => u.code))].join(', ');
+    lines.push(`Lưu ý: đơn còn ${n(unplacedItems.length)} món chưa xếp được (${reasons}).`);
   }
 
   // ②b Cắt hạ — việc người đóng phải làm nên phải nói vì sao và cắt thế nào.
@@ -494,32 +716,29 @@ export function choiceFacts(plan: PlanLike, parcelNo: number): ChoiceFacts | nul
     points.push(fixedCut);
   }
 
-  // AI viết lại phần chứng minh hay gán nhầm (vd cả phần phép đo loại thành "CP-SAT chứng minh") → giữ nguyên bản viết từ số liệu.
+  // AI viết lại phần chứng minh hay gán nhầm → giữ nguyên bản viết từ số liệu.
   let fixedBetter: ChoicePoint | null = null;
-  // ③ Có phương án nào tốt hơn không — chỉ chế độ Ít kiện nhất có phần chứng minh.
   let verdict: string | null = null;
-  // Có chứng minh: Ít kiện nhất / Đầy thùng nhất / Rẻ nhất (AOFP-597). Kế hoạch cũ của 2 chế độ sau chưa chạy chứng minh
-  // (nhãn heuristic, không tổ hợp nào được đo) → nói rõ là chưa chạy, đừng kể như "chứng minh thất bại".
-  const ranProof = order != null && PROVEN_MODES.has(prefer) && (prefer === 'fewest_parcels' || order.proof !== 'heuristic' || (s != null && s.rejected_by_measure + s.open_after_measure > 0));
+  const ranProof = !manualOverride && order != null && PROVEN_MODES.has(prefer) && (prefer === 'fewest_parcels' || order.proof !== 'heuristic' || (s != null && s.rejected_by_measure + s.open_after_measure > 0));
   if (order && ranProof) {
     const proof: string[] = [];
     const lb = order.lower_bound_parcels;
     proof.push(
-      `Cận dưới: theo thể tích, cân nặng và kích thước món, đơn cần ít nhất ${n(lb)} kiện; kế hoạch dùng ${n(used)} kiện${used <= lb ? ', không thể ít hơn' : ''}.`,
+      `Cận dưới: theo thể tích, cân nặng và kích thước món, ${isShared ? 'cụm đơn đóng chung' : 'cả đơn'} cần ít nhất ${n(lb)} kiện; kế hoạch dùng ${n(used)} kiện${used <= lb ? ', không thể ít hơn' : isSplit ? ' (chưa chứng minh bắt buộc phải tách nhiều kiện)' : ''}.`,
     );
     if (s) {
       const cand = s.rejected_by_measure + s.open_after_measure;
-      const chosenBill = used === 1 ? parcel.box_comparison?.rows.find((r) => r.is_chosen)?.billable_weight_g : null;
+      const chosenBill = used === 1 ? chosenRow?.billable_weight_g : null;
       const below = chosenBill != null ? `dưới ${formatGAsKg(chosenBill)}` : 'xuống bậc thấp hơn hiện tại';
       if (cand === 0) proof.push('Không tổ hợp thùng/túi nào có thể tốt hơn, kể cả khi cắt hạ thấp nhất.');
       else {
         proof.push(
           `Thế nào là "có thể tốt hơn": ${
             prefer === 'fewest_parcels'
-              ? `dùng ít kiện hơn; hoặc cùng số kiện nhưng nếu cắt hạ thấp nhất thì cân tính cước có thể ${below}; hoặc cùng cân tính cước mà thùng rẻ hơn`
+              ? `dùng ít kiện hơn; hoặc cùng số kiện nhưng nếu cắt hạ thấp nhất thì cân tính cước có thể ${below}; hoặc cùng cân tính cước mà cân quy đổi thấp hơn`
               : prefer === 'fullest'
                 ? 'dùng ít kiện hơn; hoặc cùng số kiện mà có thể đầy hơn'
-                : `cân tính cước có thể ${below}; hoặc cùng cước mà thùng rẻ hơn; hoặc cùng cả hai mà ít kiện hơn`
+                : `cân tính cước có thể ${below}; hoặc cùng cước mà chi phí bao bì thấp hơn; hoặc cùng cả hai mà ít kiện hơn`
           }. Có ${n(cand)} tổ hợp như vậy.`,
         );
         const eg = rejectExamples(order.explanation);
@@ -530,26 +749,30 @@ export function choiceFacts(plan: PlanLike, parcelNo: number): ChoiceFacts | nul
     }
     verdict =
       order.proof === 'optimal_global'
-        ? 'Kết luận: tối ưu toàn cục — mọi phương án có thể tốt hơn đều bị loại bằng điều kiện đúng với mọi cách xếp.'
+        ? 'Kết luận: chắc chắn tốt nhất (tối ưu toàn cục) — không thùng/túi nào khác có thể ít kiện hơn hay nhẹ cước hơn.'
         : order.proof === 'optimal_in_model'
-          ? `Kết luận: tối ưu trong mô hình — ${modelVerdict(order)}.`
-          : 'Kết luận: chưa chứng minh tối ưu — còn tổ hợp có thể tốt hơn chưa loại được.';
+          ? `Kết luận: tối ưu trong mô hình — ${modelVerdict(order, code)}.`
+          : order.cp_sat === 'pending'
+            ? 'Kết luận: đang chờ CP-SAT kiểm nốt — kết luận có thể cập nhật sau.'
+            : 'Kết luận: chưa chứng minh tối ưu — còn tổ hợp có thể tốt hơn chưa loại được.';
     proof.push(verdict);
     if (order.proof === 'optimal_in_model')
       proof.push('"Trong mô hình" nghĩa là: mô hình CP-SAT cố ý chặt hơn luật xếp thật (mỗi món chỉ được đỡ bởi sàn, 1 món, hoặc 2 món phủ kín đáy; tải chồng tính nguyên khối), nên "không xếp được" là theo luật chặt đó — chưa phải chứng minh cho mọi cách xếp.');
     lines.push(...proof);
     fixedBetter = { title: 'Có phương án nào tốt hơn không', body: proof.join('\n') };
     points.push(fixedBetter);
-  } else if (prefer !== 'fewest_parcels') {
+  } else if (!manualOverride && prefer !== 'fewest_parcels') {
     const [criterion, better] = UNPROVEN[prefer];
     const lb = order?.lower_bound_parcels;
+    const restText = isMailer
+      ? `Phần còn lại: túi ${code} được chọn sau khi xét các túi đủ điều kiện và so với phương án thùng tốt nhất${s ? ` (từ ${n(s.evaluations)} cách xếp carton)` : ''}; có thể còn cách xếp khác ${better} mà bộ giải chưa gặp.`
+      : `Phần còn lại: ${code} là tốt nhất trong ${s ? `${n(s.evaluations)} cách xếp` : 'các cách xếp'} bộ giải đã thử; có thể còn cách xếp khác ${better} mà bộ giải chưa gặp.`;
     const body = [
       PROVEN_MODES.has(prefer)
-        ? `Chứng minh: chưa chạy cho kế hoạch này (tính trước khi chế độ ${PREFER[prefer]} có phần chứng minh) — bấm Tính lại để chạy; hiện chưa biết chắc.`
+        ? `Chứng minh: chưa chạy cho kế hoạch này (tính trước khi chế độ ${PREFER[prefer]} có phần chứng minh)${canRecompute ? ' — bấm Tính lại để chạy' : ''}; hiện chưa biết chắc.`
         : `Chứng minh: chế độ ${PREFER[prefer]} chưa có — ${criterion} không có phép tính giới hạn như số kiện, nên chưa biết chắc.`,
-      // Số kiện đứng bậc đầu thì vẫn nói được phần chắc chắn: đã bằng cận dưới.
       TIERS[prefer][0] === T.parcels && lb != null && used <= lb ? `Về số kiện thì chắc chắn: ${n(used)} kiện bằng số kiện tối thiểu, không thể ít hơn.` : '',
-      `Phần còn lại: ${code} là tốt nhất trong ${s ? `${n(s.evaluations)} cách xếp` : 'các cách xếp'} bộ giải đã thử; có thể còn cách xếp khác ${better} mà bộ giải chưa gặp.`,
+      restText,
     ].filter(Boolean);
     lines.push(...body);
     fixedBetter = { title: 'Có phương án nào tốt hơn không', body: body.join('\n') };
@@ -557,47 +780,80 @@ export function choiceFacts(plan: PlanLike, parcelNo: number): ChoiceFacts | nul
   }
 
   // ⓪ Từng bước từ toàn bộ tổ hợp tới 1 phương án — đứng đầu, cần số của phần chứng minh nên dựng sau cùng.
-  const steps = s && parcel.box.kind !== 'mailer' ? stepsStory(s, order.strategy, prefer, code, order, ranProof) : null;
+  const steps = !manualOverride && s && !isMailer ? stepsStory(s, order.strategy, prefer, code, order, ranProof, canRecompute) : null;
   if (s && steps) {
     const point = { title: `Từ ${s.space ? `${spaceOf(s.space).total} tổ hợp` : `${n(s.evaluations)} cách`} tới 1 phương án`, body: steps.join('\n') };
     lines.push(...steps);
-    // Chuỗi bước đã kể đủ phần "thử gì" (Bước 1–2) → thay mục cũ, không lặp.
     const old = new Set<ChoicePoint>(fixedSearch);
     fixedSearch.splice(0, fixedSearch.length, point);
     points.splice(0, points.length, point, ...points.filter((x) => !old.has(x)));
   }
 
-  const summary =
-    `${unit === 'túi' ? 'Túi' : 'Thùng'} ${code} được chọn cho kiện ${String(parcelNo)} theo chế độ ${PREFER[prefer]}` +
-    (deciding.length > 0 ? `: tốt nhất về ${deciding.join(', rồi ')}.` : '.') +
-    (verdict ? ` ${verdict}` : '');
+  let summary: string;
+  if (manualOverride) {
+    const rankOne = rows.find((r) => r.rank === 1);
+    summary = `${scopeLabel}: đang dùng ${unit} ${code} (hạng ${n(chosenRow.rank ?? 0)}) do đổi thùng thủ công${rankOne ? `, thay vì ${rankOne.box_code} (hạng 1 theo bộ giải)` : ''}.`;
+  } else if (tiedTiers.length > 0 && deciding.length > 0 && usableCount != null) {
+    summary =
+      `${scopeLabel}: ${unit} ${code} được chọn theo chế độ ${PREFER[prefer]}. ` +
+      `${n(usableCount)} loại dùng được đều hòa ở ${tiedTiers.join(', ')}; ${code} thắng ở ${deciding.join(', rồi ')}.` +
+      (verdict ? ` ${verdict}` : '');
+  } else {
+    summary =
+      `${scopeLabel}: ${unit === 'túi' ? 'túi' : 'thùng'} ${code} được chọn theo chế độ ${PREFER[prefer]}` +
+      (deciding.length > 0 ? `: tốt nhất về ${deciding.join(', rồi ')}.` : '.') +
+      (verdict ? ` ${verdict}` : '');
+  }
 
-  // Mục cuối: chốt chọn gì, số của nó theo thứ tự tiêu chí, chắc chắn tới đâu — viết từ số liệu, AI không viết lại.
-  const chosenRow = parcel.box_comparison?.rows.find((r) => r.is_chosen);
+  // Mục cuối: chốt chọn gì, số theo thứ tự tiêu chí (không in số tiền VND), chắc chắn tới đâu.
   const values = chosenRow
-    ? TIERS[prefer].filter((t) => t !== T.folds).flatMap((t) => {
-        const v = t.get(chosenRow);
-        return v == null ? [] : [`${t.label} ${t.fmt(v)}`];
-      })
+    ? TIERS[prefer]
+        .filter((t) => t !== T.folds && t.fmt != null)
+        .flatMap((t) => {
+          const v = t.get(chosenRow);
+          return v == null || !t.fmt ? [] : [`${t.label} ${t.fmt(v)}`];
+        })
     : [];
-  const sure =
-    order?.proof === 'optimal_global'
+  const sure = manualOverride
+    ? 'Lựa chọn thủ công: không phải phương án hạng 1 của bộ giải.'
+    : order?.proof === 'optimal_global'
       ? 'Đã chứng minh: không có phương án nào tốt hơn.'
       : order?.proof === 'optimal_in_model'
         ? 'Đã chứng minh trong mô hình CP-SAT: không có phương án nào tốt hơn.'
         : order?.cp_sat === 'pending'
           ? 'CP-SAT đang kiểm nốt — kết luận có thể cập nhật sau.'
-          : 'Chưa chứng minh tối ưu: đây là phương án tốt nhất bộ giải tìm được.';
+          : isMailer
+            ? 'Chưa chứng minh tối ưu: đây là túi được chọn sau khi so với phương án thùng tốt nhất.'
+            : !s
+              ? 'Kế hoạch cũ không lưu dấu vết tìm kiếm nên chưa kiểm chứng được.'
+              : 'Chưa chứng minh tối ưu: đây là phương án tốt nhất bộ giải tìm được.';
+  const scopeNote = isSplit ? ` (cả đơn dùng ${n(used)} kiện; số đo trên tính riêng cho kiện này)` : '';
   const conclusion: ChoicePoint = {
     title: 'Chốt lại',
-    body: `Chọn ${unit} ${code} (${parcel.box.name}) cho kiện ${String(parcelNo)}${values.length > 0 ? `: ${values.join(', ')}` : ''}.\n${sure}`,
+    body: `Chọn ${unit} ${code} (${parcel.box.name}) cho ${scopeLabel}${scopeNote}${values.length > 0 ? `: ${values.join(', ')}` : ''}.\n${sure}`,
   };
   points.push(conclusion);
 
   const numbers = new Set(lines.flatMap(numbersIn));
   numbersIn(summary).forEach((x) => numbers.add(x));
   const cpSatCodes = [...new Set((order?.cp_sat_checks ?? []).flatMap((c) => c.boxes))];
-  return { lines, numbers, chosenCode: code, proven: order != null && order.proof !== 'heuristic', cpSatCodes, template: { summary, points }, fixed: { search: fixedSearch, cut: fixedCut, better: fixedBetter, conclusion } };
+  return {
+    lines,
+    numbers,
+    chosenCode: code,
+    proven: !manualOverride && order != null && order.proof !== 'heuristic',
+    cpSatCodes,
+    skipAi: manualOverride,
+    usableCount,
+    droppedCount,
+    totalCatalogCount,
+    isMailer,
+    cartonEvaluations,
+    hasSecondaryTieBreaker,
+    canRecompute,
+    template: { summary, points },
+    fixed: { search: fixedSearch, cut: fixedCut, better: fixedBetter, conclusion },
+  };
 }
 
 /** Ghép bản AI (vì sao thùng này → tốt hơn không) với các mục cố định: thử gì + lược dần trước, cắt hạ sau mục "vì sao". */
@@ -607,10 +863,8 @@ export function withFixedPoints(ai: ChoiceExplanation, facts: ChoiceFacts): Choi
   return { summary: ai.summary, points: [...facts.fixed.search, ...(why ? [why] : []), ...(facts.fixed.cut ? [facts.fixed.cut] : []), ...better, facts.fixed.conclusion] };
 }
 
-/** Kiểm bản AI: đúng khuôn, nhắc mã được chọn, không lộ tên trường, không tự chốt tối ưu, mọi số đều có trong dữ kiện. */
 /**
- * Câu khẳng định CP-SAT chứng minh / loại phải nêu đúng mã CP-SAT đã kiểm, không kéo theo mã bị phép đo loại
- * (đơn thật NG-261210-00A6902D68: AI viết "các loại còn lại … CP-SAT chứng minh chúng không xếp được" khi CP-SAT chỉ kiểm CTN-007).
+ * Câu khẳng định CP-SAT chứng minh / loại phải nêu đúng mã CP-SAT đã kiểm, không kéo theo mã bị phép đo loại.
  */
 function cpSatMisattribution(all: string, facts: ChoiceFacts): string | undefined {
   const allowed = new Set([...facts.cpSatCodes, facts.chosenCode]);
@@ -640,8 +894,38 @@ export function checkAiExplanation(raw: unknown, facts: ChoiceFacts): { ok: Choi
   if (!all.includes(facts.chosenCode)) return { reason: `không nhắc ${facts.chosenCode}` };
   const field = /\b[a-z]+_[a-z_]+\b/.exec(all);
   if (field) return { reason: `lộ tên trường ${field[0]}` };
+  // Không hiện số tiền VND (đã bỏ chi phí khỏi giao diện). Lưu ý: "đ" không thuộc \w nên không dùng \b.
+  const money = /\d[\d.,]*\s*(?:đ|đồng|vnd)(?![a-zA-ZÀ-ỹ0-9])/i.exec(all);
+  if (money) return { reason: `lộ số tiền ${money[0]}` };
+  // Chặn đảo nghĩa số lượng ứng viên (vd "loại 14 loại dùng được").
+  if (/loại\s+(?:bỏ\s+)?\d[\d.,]*\s+loại\s+dùng\s+được/i.test(all)) {
+    return { reason: 'đảo nghĩa số loại dùng được thành số loại bị loại' };
+  }
+  if (facts.usableCount != null && facts.usableCount !== facts.droppedCount) {
+    const inverted = [...all.matchAll(/loại\s+(?:bỏ\s+)?(\d[\d.,]*)\s+loại\s+(?:thùng|túi)/gi)].find(
+      (m) => numbersIn(m[1] ?? '')[0] === String(facts.usableCount),
+    );
+    if (inverted) return { reason: `đảo nghĩa: nói loại ${inverted[1] ?? ''} trong khi có ${String(facts.usableCount)} loại dùng được` };
+  }
+  // Chặn gộp số cách thử carton cho túi (ca 720000057).
+  if (facts.isMailer && facts.cartonEvaluations != null) {
+    const evalStr = String(facts.cartonEvaluations);
+    const badMailer = all.split(/[.;!?\n]/).find((c) => {
+      const m = /tốt\s+nhất\s+trong\s+(\d[\d.,]*)\s+cách/i.exec(c);
+      if (!m) return false;
+      return numbersIn(m[1] ?? '')[0] === evalStr && (c.includes(facts.chosenCode) || /túi/i.test(c));
+    });
+    if (badMailer) return { reason: `gộp số cách thử carton cho túi: "${badMailer.trim()}"` };
+  }
+  // Chặn tự khẳng định "hòa mọi tiêu chí" khi có tiêu chí phụ phân định (ca 820000024).
+  if (facts.hasSecondaryTieBreaker && /hòa\s+mọi\s+(?:tiêu\s+chí|bậc)/i.test(all)) {
+    return { reason: 'nói hòa mọi tiêu chí dù đã có tiêu chí phụ phân định' };
+  }
+  // Chặn mời "bấm Tính lại" khi trạng thái/quyền không cho phép.
+  if (!facts.canRecompute && /bấm\s+tính\s+lại|hãy\s+tính\s+lại|tính\s+lại\s+kế\s+hoạch/i.test(all)) {
+    return { reason: 'gợi ý tính lại khi không được phép' };
+  }
   // AI hay "chốt" giùm: chưa chứng minh thì không được nói tối ưu / không có phương án tốt hơn.
-  // Câu phủ định ("không khẳng định được…", "chưa chứng minh…") là đúng, chỉ chặn câu khẳng định.
   const claim = facts.proven
     ? undefined
     : all

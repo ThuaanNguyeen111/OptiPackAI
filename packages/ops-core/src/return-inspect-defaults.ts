@@ -15,14 +15,23 @@ function skuKey(sku: string): string {
   return sku.trim().toLowerCase()
 }
 
-/** Ô đang chứa đúng SKU trong kho nhận hàng. Nhiều ô thì lấy ô còn nhiều tồn hơn. */
+/**
+ * Ô đang chứa đúng SKU trong kho nhận hàng. Nhiều ô thì lấy ô còn nhiều tồn hơn.
+ * `selectableBinIds`: chỉ lấy ô nằm trong danh sách ô chọn được. Khu lưu trữ (ô hệ thống, 500 cái/mã)
+ * thường còn nhiều tồn nhất nhưng không có trong danh sách ô — lấy nhầm thì ô nhập lại hiện trống.
+ */
 export function preferredBinIdForSku(
   sku: string,
   assignments: readonly AssignmentHint[],
+  selectableBinIds?: ReadonlySet<string>,
 ): string {
   const key = skuKey(sku)
   if (!key) return ''
-  const matches = assignments.filter((row) => skuKey(row.sellerSku) === key)
+  const matches = assignments.filter(
+    (row) =>
+      skuKey(row.sellerSku) === key &&
+      (!selectableBinIds || selectableBinIds.has(row.binLocationId)),
+  )
   if (matches.length === 0) return ''
   const ranked = [...matches].sort(
     (a, b) => (b.quantityOnHand ?? 0) - (a.quantityOnHand ?? 0),

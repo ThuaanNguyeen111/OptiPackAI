@@ -219,15 +219,38 @@ describe('WarehouseService — AOFP-368 1 ô 1 mã + sức chứa cứng', () =>
       ).rejects.toMatchObject({ errorCode: WAREHOUSE_ERROR_CODES.BIN_OVER_CAPACITY_HARD, details: { remaining: 1 } });
     });
 
-    it('hàng hoàn là giày vượt sức chứa → chặn cứng (hàng mềm hoàn về vẫn không chặn như trước)', async () => {
-      rows.push(row(binA, 'GIAY-001-DEN-42', 10));
-      const params = (sku: string): never => ({ warehouseId: warehouseId.toString(), binLocationId: binA.toString(), platform: 'lazada', shopId: 's1', sellerSku: sku, quantity: 1, returnRequestId: 'rma-1', actorId: 'u1' }) as never;
-      await expect(service.restockReturnedItem(params('GIAY-001-DEN-42'), {} as never)).rejects.toMatchObject({ errorCode: WAREHOUSE_ERROR_CODES.BIN_OVER_CAPACITY_HARD });
+    it('20/12 — hàng hoàn vào ô đã đầy → cả số hoàn sang Khu lưu trữ, không chặn (giày hay áo đều vậy)', async () => {
+      const storageId = new Types.ObjectId();
+      (service as unknown as { ensureStorageBin: () => Promise<unknown> }).ensureStorageBin = (): Promise<unknown> =>
+        Promise.resolve({ _id: storageId, warehouse_id: warehouseId, bin_code: 'LUU-TRU', is_system: true });
+      const params = (sku: string, quantity: number): never => ({ warehouseId: warehouseId.toString(), binLocationId: binA.toString(), platform: 'lazada', shopId: 's1', sellerSku: sku, quantity, returnRequestId: 'rma-1', actorId: 'u1' }) as never;
+      const updateCalls = (): [{ bin_location_id: unknown }, { $inc: { quantity_on_hand: number } }][] =>
+        assignmentModel.findOneAndUpdate.mock.calls as [{ bin_location_id: unknown }, { $inc: { quantity_on_hand: number } }][];
+      const touchedBins = (): string[] => updateCalls().map((c) => String(c[0].bin_location_id));
 
+      rows.push(row(binA, 'GIAY-001-DEN-42', 10));
+      await expect(service.restockReturnedItem(params('GIAY-001-DEN-42', 1), {} as never)).resolves.toBeUndefined();
+      expect(touchedBins()).toEqual([storageId.toString()]); // ô đầy → không cộng thêm vào ô
+
+      assignmentModel.findOneAndUpdate.mockClear();
       rows.length = 0;
-      rows.push(row(binA, 'ATHUN-005-DEN-M', 10));
-      assignmentModel.findOneAndUpdate.mockResolvedValueOnce({ ...rows[0], quantity_on_hand: 11 });
-      await expect(service.restockReturnedItem(params('ATHUN-005-DEN-M'), {} as never)).resolves.toBeUndefined();
+      rows.push(row(binA, 'ATHUN-005-DEN-M', 8));
+      await expect(service.restockReturnedItem(params('ATHUN-005-DEN-M', 5), {} as never)).resolves.toBeUndefined();
+      // ô sức chứa 10 đang có 8: nhận 2, 3 còn lại sang Khu lưu trữ
+      expect(touchedBins()).toEqual([binA.toString(), storageId.toString()]);
+      expect(updateCalls().map((c) => c[1].$inc.quantity_on_hand)).toEqual([2, 3]);
+    });
+
+    it('20/12 — ô còn chỗ → hàng hoàn vào ô như cũ, không đụng Khu lưu trữ', async () => {
+      const ensureStorage = jest.fn();
+      (service as unknown as { ensureStorageBin: jest.Mock }).ensureStorageBin = ensureStorage;
+      rows.push(row(binA, 'ATHUN-005-DEN-M', 3));
+      await service.restockReturnedItem(
+        { warehouseId: warehouseId.toString(), binLocationId: binA.toString(), platform: 'lazada', shopId: 's1', sellerSku: 'ATHUN-005-DEN-M', quantity: 4, returnRequestId: 'rma-1', actorId: 'u1' } as never,
+        {} as never,
+      );
+      expect(ensureStorage).not.toHaveBeenCalled();
+      expect(assignmentModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
     });
   });
 });

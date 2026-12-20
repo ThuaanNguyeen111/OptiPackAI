@@ -46,6 +46,14 @@ function renderPanel() {
   render(<WarehouseReturnsPanel vi warehouses={[]} warehouseId="" refreshToken={0} onCounts={() => undefined} />)
 }
 
+async function chooseDiscard() {
+  fireEvent.mouseDown(await screen.findByRole('tab', { name: /Chờ kiểm/ }), { button: 0 })
+  const trigger = await screen.findByRole('button', { name: 'Kết quả kiểm AO-M' })
+  fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false })
+  fireEvent.click(trigger)
+  fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Loại bỏ' }))
+}
+
 async function saveDiscard() {
   inspect.mockRejectedValueOnce(new ApiError(409, ['SKU đã ở ô khác'], 'WH_SKU_IN_OTHER_BIN', { binCodes: ['KA-1'] }))
   inspect.mockResolvedValue(slip)
@@ -72,6 +80,35 @@ describe('WarehouseReturnsPanel — kiểm hàng hoàn', () => {
     fireEvent.click(within(dialog).getAllByRole('button', { name: 'Hủy' }).at(-1) as HTMLElement)
     expect(await screen.findByRole('alert')).toBeTruthy()
     expect(inspect).toHaveBeenCalledTimes(1)
+  })
+
+  it('vật liệu không tái sử dụng được: lỗi hiện trong khối Thùng / vật tư hoàn, cạnh chỗ thao tác', async () => {
+    inspect.mockRejectedValueOnce(
+      new ApiError(400, ['Vật liệu "MAILER-20X30" không tái sử dụng được — đánh dấu không dùng lại được.'], 'PKG_MATERIAL_NOT_REUSABLE'),
+    )
+    renderPanel()
+    await chooseDiscard()
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Mã thùng hoặc vật tư' }), { target: { value: 'MAILER-20X30' } })
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Đã gỡ nhãn vận chuyển cũ' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu kết quả kiểm' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('MAILER-20X30')
+    // Nằm trong khối thùng / vật tư hoàn, không phải banner đầu trang.
+    expect(alert.closest('div.space-y-2')?.textContent).toContain('Thùng / vật tư hoàn')
+    // Đổi lựa chọn "Không dùng được, bỏ" thì cảnh báo biến mất.
+    fireEvent.click(screen.getByRole('radio', { name: 'Không dùng được, bỏ' }))
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('chưa xác nhận gỡ nhãn cũ: nhắc ngay trong khối thùng, chưa gửi lên máy chủ', async () => {
+    renderPanel()
+    await chooseDiscard()
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Mã thùng hoặc vật tư' }), { target: { value: 'CTN-001' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu kết quả kiểm' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('gỡ nhãn')
+    expect(alert.closest('div.space-y-2')?.textContent).toContain('Thùng / vật tư hoàn')
+    expect(inspect).not.toHaveBeenCalled()
   })
 
   it('SKU ở ô khác: xác nhận thì gửi lại đúng một lần', async () => {

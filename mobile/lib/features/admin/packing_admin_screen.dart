@@ -11,6 +11,7 @@ import '../../shared/platforms.dart';
 import '../../shared/widgets.dart';
 import '../history/history_screen.dart';
 import '../packing/packing_api.dart' show PackingApi;
+import '../packing/packing_logic.dart' show packingPreferenceLabels;
 import '../shipping/shipping_tools.dart' show printPdf;
 import '../warehouse/warehouse_models.dart';
 
@@ -153,7 +154,7 @@ class _PlanManageScreenState extends ConsumerState<PlanManageScreen> {
     if (!mounted) return;
     final v = await showFormSheet(context, title: 'Tính lại kế hoạch', submitLabel: 'Tính lại', fields: [
       const FormFieldSpec('prefer', 'Ưu tiên',
-          type: FieldType.choice, options: {'fewest_parcels': 'Ít kiện nhất', 'cheapest': 'Rẻ nhất'}),
+          type: FieldType.choice, options: packingPreferenceLabels),
       FormFieldSpec('exclude_box_codes', 'Không dùng các thùng', type: FieldType.multi, options: boxes),
     ]);
     if (v == null || !mounted) return;

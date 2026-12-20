@@ -364,16 +364,30 @@ POST /order-groups/GROUP_ID_2/fulfillment/pick-item
 
 Tồn chung giảm từ 10 xuống 9 — dù dòng tồn "đứng tên" `ATD-M-01`. **Request/response `pick-item` không đổi gì** — FE không phải sửa.
 
-### Trường hợp 4.5 — Bỏ nối bị chặn khi tồn đang gộp chung
+### Trường hợp 4.5 — Bỏ nối (🔄 20/12/2026: còn liên kết khác thì được bỏ)
+
+**Bỏ liên kết CUỐI CÙNG khi SKU nội bộ còn tồn → bị chặn:**
 
 ```
 GET /master-skus/ATHUN-005-DEN-M/mappings          → lấy "id" của liên kết → MAPPING_ID
-DELETE /master-skus/mappings/MAPPING_ID
+DELETE /master-skus/mappings/MAPPING_ID             (đây là liên kết duy nhất còn lại)
 → 409 MAP_HAS_POOLED_STOCK
   "SKU nội bộ "ATHUN-005-DEN-M" đang giữ 9 đơn vị tồn gộp chung — chuyển/kiểm kê về 0 trước khi bỏ nối."
 ```
 
-**Vì sao chặn:** 9 cái đã gộp thì không còn biết cái nào "của" listing nào — tách ngược là đoán mò. Muốn bỏ nối thì đưa tồn về 0 trước (kiểm kê/chuyển đi). Khi bỏ **liên kết cuối cùng** (tồn = 0), các dòng tồn tự gỡ nhãn, quay về cách tính theo SKU sàn.
+Bỏ liên kết cuối cùng mà tồn còn thì không còn mã sàn nào để tính tồn ngược lại — tách là đoán mò. Muốn bỏ thì đưa tồn về 0 trước. Khi bỏ **liên kết cuối cùng** (tồn = 0), các dòng tồn tự gỡ nhãn, quay về cách tính theo SKU sàn.
+
+**SKU nội bộ còn liên kết khác → bỏ được, tồn giữ nguyên:** tồn vẫn nằm dưới SKU nội bộ nên không có gì phải tách. Các dòng tồn đang ghi mã sàn vừa bỏ tự đổi sang mã sàn của liên kết còn lại (ưu tiên cùng sàn + cùng shop, rồi liên kết tạo gần nhất), nên màn kho không còn hiện mã cũ. Ví dụ: đổi mã sản phẩm trên AURELLE từ `SHORT-012-…` sang `SHORT-017-…` rồi bỏ nối `012` → ô vẫn 500 cái, hiện `SHORT-017-…`.
+
+**Chỉ chặn khi SKU sàn vừa bỏ còn đơn chưa xử lý xong đang giữ hàng** (chưa lấy hàng xong, chưa hủy):
+
+```
+DELETE /master-skus/mappings/MAPPING_ID
+→ 409 MAP_HAS_PENDING_ORDERS
+  "SKU sàn "SHORT-012-XANHDUONG-L" còn 2 đơn chưa xử lý xong đang giữ hàng (720000052, 720000053) — lấy hàng xong hoặc hủy các đơn này trước khi bỏ nối."
+```
+
+Bỏ nối lúc đó thì đơn mất hàng để lấy. Xử lý (lấy hàng xong hoặc hủy) các đơn nêu trong thông báo rồi bỏ nối lại.
 
 ### Trường hợp 4.6 — Thay thế SKU: nhãn tồn đi theo
 
@@ -554,7 +568,7 @@ Chuẩn bị sẵn Phần 1 + Phần 2 trước buổi demo. Mở sẵn 2 tab tr
 | 1:00 | Tạo SKU nội bộ → mã tự ra `ATHUN-005-DEN-M`. Thử size XXL → bị từ chối                 | "Mã do hệ thống ghép theo quy tắc, không ai gõ tay được sai."                                        |
 | 2:30 | Mở danh sách SKU chưa nối → nối listing 1 → xem tồn: đã gắn nhãn                       | "Nối xong, tồn tự chuyển sang tính theo tên chính thức."                                             |
 | 3:30 | Nối listing 2 → tồn còn **1 dòng 10 cái** → mở sổ cái thấy dòng "Gộp tồn"              | "Đúng 10 cái như kệ thật, và có dấu vết ai gộp, lúc nào."                                            |
-| 5:00 | Thử bỏ nối → bị chặn `MAP_HAS_POOLED_STOCK`                                            | "Tồn đã gộp thì không tách ngược được — hệ thống chặn thay vì đoán."                                 |
+| 5:00 | Bỏ nối listing 2 (listing 1 vẫn nối) → ô vẫn 10 cái; bỏ nốt listing 1 → bị chặn `MAP_HAS_POOLED_STOCK` | "Còn liên kết khác thì tồn không đổi; bỏ liên kết cuối khi còn hàng thì hệ thống chặn thay vì đoán." |
 | 6:00 | Tra tồn khả dụng bằng cả 2 mã → cùng 1 con số                                          | "Chung 1 kho, chung 1 số."                                                                           |
 | 7:00 | Kiểm kê về 1 cái → Tính lại nhóm A (giữ được) → Tính lại nhóm B → badge **Thiếu hàng** | "Món cuối cùng, 2 đơn tranh nhau. Đơn thứ 2 bị đánh dấu ngay khi về, không đợi nhân viên đi tới kệ." |
 | 8:30 | Nhập thêm 5 → Tính lại B → hết thiếu                                                   | "Có hàng về là xử lý tiếp được."                                                                     |
@@ -575,7 +589,8 @@ Chuẩn bị sẵn Phần 1 + Phần 2 trước buổi demo. Mở sẵn 2 tab tr
 
 | Mã                                                                                           | HTTP    | Khi nào                                                                                                                        |
 | -------------------------------------------------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `MAP_HAS_POOLED_STOCK`                                                                       | 409     | 🆕 K4b — bỏ nối khi SKU nội bộ còn tồn gộp chung                                                                               |
+| `MAP_HAS_POOLED_STOCK`                                                                       | 409     | 🆕 K4b — bỏ liên kết CUỐI CÙNG khi SKU nội bộ còn tồn gộp chung (🔄 20/12/2026: còn liên kết khác thì bỏ được)                  |
+| `MAP_HAS_PENDING_ORDERS`                                                                     | 409     | 🆕 20/12/2026 — bỏ nối khi SKU sàn còn đơn chưa xử lý xong đang giữ hàng; thông báo nêu mã đơn                                 |
 | `MAP_SELLER_SKU_UNKNOWN`                                                                     | 400     | Nối SKU sàn chưa từng đồng bộ về                                                                                               |
 | `MAP_ALREADY_MAPPED`                                                                         | 409     | SKU sàn đã nối SKU nội bộ khác                                                                                                 |
 | `MSKU_SIZE_NOT_IN_SCALE` / `MSKU_ALREADY_EXISTS` / `MSKU_HAS_MAPPINGS` / `MSKU_REPLACE_SAME` | 400/409 | Xem guide kho B4                                                                                                               |
@@ -617,7 +632,8 @@ Field mới trong response: nhóm đơn `stockShortage`, `stockShortageItems`; d
 - [ ] Nối listing 1 → dòng tồn có `masterSku`, số lượng không đổi
 - [ ] Nối listing 2 cùng ô → còn 1 dòng, số lượng = tổng; sổ cái có `sku_merge`
 - [ ] Quét hàng bằng listing 2 → trừ vào dòng chung
-- [ ] Bỏ nối khi còn tồn → `MAP_HAS_POOLED_STOCK`
+- [ ] Bỏ liên kết cuối cùng khi còn tồn → `MAP_HAS_POOLED_STOCK`; còn liên kết khác thì bỏ được và dòng tồn đổi sang mã sàn còn lại
+- [ ] Bỏ nối SKU sàn còn đơn chưa xử lý xong đang giữ hàng → `MAP_HAS_PENDING_ORDERS`
 - [ ] Thay thế SKU → dòng tồn đổi `masterSku` theo
 - [ ] `sync-stock` chạy 2 lần liên tiếp → lần 2 `tagged: 0, merged: 0`
 - [ ] Tồn khả dụng tra bằng 2 mã listing → cùng kết quả

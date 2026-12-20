@@ -403,7 +403,24 @@ describe('PackingPlanService', () => {
       const chosenRow = first?.rows.find((r) => r.isChosen);
       expect(chosenRow?.boxCode).toBe(plan.parcels[0]?.box.code);
       expect(chosenRow?.score).toBe(plan.parcels[0]?.box_comparison?.rows.find((r) => r.is_chosen)?.score);
-      expect(first?.weights.billable).toBe(0.4);
+      expect(first?.weights.billable).toBe(0.5);
+    });
+
+    it('so sánh đã lưu giữ lý do xếp hạng và ẩn số tiền cũ', async () => {
+      const plan = await computed();
+      const comparison = plan.parcels[0]?.box_comparison;
+      if (!comparison) throw new Error('expected box_comparison');
+      const reason = 'Xếp sau BOX-S: giá thùng + vật tư';
+      const saved = reason + ' 5.500đ so với 3.000đ.';
+      comparison.prefer = 'cheapest';
+      comparison.summary = saved;
+      const firstRow = comparison.rows[0];
+      if (!firstRow) throw new Error('expected first comparison row');
+      firstRow.rank_reason = saved;
+      firstRow.verdict = saved;
+      const shown = toPlanResponse(plan).parcels[0]?.boxComparison;
+      expect(shown).toMatchObject({ prefer: 'cheapest', summary: reason + '.' });
+      expect(shown?.rows[0]).toMatchObject({ rankReason: reason + '.', verdict: reason + '.' });
     });
 
     it('nhóm chưa lấy hàng xong → PACKING_WRONG_PLAN_STATUS', async () => {
@@ -442,7 +459,7 @@ describe('PackingPlanService', () => {
         ['BOX-M', 0],
         ['BOX-L', 50],
       ]);
-      const plan = await computed();
+      const { plan } = await service.compute(groupId, { prefer: 'cheapest' } as unknown as Parameters<typeof service.compute>[1]);
       const order = plan.orders[0];
       expect(plan.parcels.map((p) => p.box.code)).toEqual(['BOX-L']);
       expect(order?.stock_suggestion).toMatchObject({
@@ -791,7 +808,8 @@ describe('PackingPlanService', () => {
 
     it('recompute: kế hoạch cũ superseded, nhóm về picked rồi tính lần 2', async () => {
       const plan = await computed();
-      const { plan: next } = await service.recompute(groupId, { expected_version: plan.version, prefer: 'cheapest' });
+      const { plan: next } = await service.recompute(groupId, { expected_version: plan.version, prefer: 'fullest' });
+      expect(next.solver.options.prefer).toBe('fullest');
       expect(next.revision).toBe(2);
       expect(planModel.docs[0]?.status).toBe('superseded');
       expect(planModel.docs[0]?.is_active).toBe(false);
@@ -2094,7 +2112,7 @@ describe('PackingPlanService', () => {
 
   describe('đổi thùng khi đang đóng (08/10/2026)', () => {
     async function approved(): Promise<PackingPlanDocument> {
-      const plan = await computed();
+      const { plan } = await service.compute(groupId, { prefer: 'cheapest' } as unknown as Parameters<typeof service.compute>[1]);
       return service.approve(groupId, plan.version, userId);
     }
 

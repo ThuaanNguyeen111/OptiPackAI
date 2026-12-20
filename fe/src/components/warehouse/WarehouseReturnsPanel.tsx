@@ -95,6 +95,8 @@ export function WarehouseReturnsPanel({
   } | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Lỗi thùng / vật tư hoàn hiện ngay trong khối "Thùng / vật tư hoàn" (cạnh chỗ thao tác), không lên đầu trang.
+  const [packagingError, setPackagingError] = useState<{ slipId: string; message: string } | null>(null)
   /** (13/11/2026) Ảnh tình trạng hàng hoàn, chưa tải lên. */
   const [inspectPhotos, setInspectPhotos] = useDraft<File[]>(`return-inspect-photos:${selectedId ?? ''}`, NO_INSPECT_PHOTOS)
   const [loading, setLoading] = useState(true)
@@ -245,8 +247,17 @@ export function WarehouseReturnsPanel({
         photo_urls: photoUrls,
       })
     }
+    const slipId = selected.id
+    const reportError = (err: unknown): void => {
+      if (getApiErrorCode(err) === 'PKG_MATERIAL_NOT_REUSABLE') {
+        setPackagingError({ slipId, message: formatApiError(err) })
+      } else {
+        setError(formatApiError(err))
+      }
+    }
     setBusy(true)
     setError(null)
+    setPackagingError(null)
     try {
       await send(false)
       setInspectPhotos([])
@@ -264,10 +275,10 @@ export function WarehouseReturnsPanel({
           setInspectPhotos([])
           await load()
         } catch (retryErr: unknown) {
-          setError(formatApiError(retryErr))
+          reportError(retryErr)
         }
       } else {
-        setError(formatApiError(err))
+        reportError(err)
       }
     } finally {
       setBusy(false)
@@ -466,6 +477,8 @@ export function WarehouseReturnsPanel({
                     />
                   }
                   onError={setError}
+                  packagingError={packagingError?.slipId === selected.id ? packagingError.message : null}
+                  onPackagingEdit={() => setPackagingError(null)}
                   onSubmit={onInspect}
                 />
               )}
@@ -495,6 +508,8 @@ function InspectForm({
   busy,
   photos,
   onError,
+  packagingError,
+  onPackagingEdit,
   onSubmit,
 }: {
   vi: boolean
@@ -505,8 +520,17 @@ function InspectForm({
   busy: boolean
   photos?: ReactNode
   onError: (message: string) => void
+  packagingError: string | null
+  onPackagingEdit: () => void
   onSubmit: (drafts: InspectDraft[], packaging?: PackagingInspectInput[]) => Promise<void>
 }) {
+  // Lỗi kiểm tra ngay trên form (chưa gửi lên máy chủ) cũng hiện trong khối thùng / vật tư, cạnh chỗ thao tác.
+  const [localPackagingError, setLocalPackagingError] = useState<string | null>(null)
+  const shownPackagingError = localPackagingError ?? packagingError
+  const editPackaging = (): void => {
+    setLocalPackagingError(null)
+    onPackagingEdit()
+  }
   const [materialCode, setMaterialCode] = useState('')
   const [materialTouched, setMaterialTouched] = useState(false)
   const [materialQty, setMaterialQty] = useState(1)
@@ -517,7 +541,7 @@ function InspectForm({
       sellerSku: item.sellerSku,
       quantity: item.quantity,
       result: 'restock',
-      binLocationId: preferredBinIdForSku(item.sellerSku, assignments),
+      binLocationId: preferredBinIdForSku(item.sellerSku, assignments, new Set(bins.map((bin) => bin.id))),
     })),
   )
   const shownMaterialCode = materialTouched
@@ -527,7 +551,7 @@ function InspectForm({
   const filledDrafts = drafts.map((row) =>
     row.binLocationId
       ? row
-      : { ...row, binLocationId: preferredBinIdForSku(row.sellerSku, assignments) },
+      : { ...row, binLocationId: preferredBinIdForSku(row.sellerSku, assignments, new Set(bins.map((bin) => bin.id))) },
   )
 
   const filledPackaging = Boolean(shownMaterialCode)
@@ -589,8 +613,8 @@ function InspectForm({
                   <p className="text-xs text-ink-muted">
                     {line.binLocationId
                       ? vi
-                        ? 'Ô đang chứa SKU này — đổi nếu nhập chỗ khác.'
-                        : 'Home bin for this SKU — change if needed.'
+                        ? 'Ô đang chứa SKU này — ô đầy thì phần dư tự vào Khu lưu trữ.'
+                        : 'Home bin for this SKU — overflow goes to storage if the bin is full.'
                       : vi
                         ? 'SKU chưa gán ô — chọn ô trống hoặc ô đúng mã.'
                         : 'No home bin — pick an empty or matching bin.'}
@@ -623,6 +647,7 @@ function InspectForm({
             aria-label={vi ? 'Mã thùng hoặc vật tư' : 'Material code'}
             value={shownMaterialCode}
             onChange={(event) => {
+              editPackaging()
               setMaterialTouched(true)
               setMaterialCode(event.target.value.toUpperCase())
             }}
@@ -652,23 +677,35 @@ function InspectForm({
               name="returned-packaging-usable"
               label={vi ? 'Dùng lại được, nhập vào tồn' : 'Usable, add to stock'}
               checked={materialUsable}
-              onChange={() => setMaterialUsable(true)}
+              onChange={() => {
+                editPackaging()
+                setMaterialUsable(true)
+              }}
             />
             <Radio
               name="returned-packaging-usable"
               label={vi ? 'Không dùng được, bỏ' : 'Not usable, discard'}
               checked={!materialUsable}
-              onChange={() => setMaterialUsable(false)}
+              onChange={() => {
+                editPackaging()
+                setMaterialUsable(false)
+              }}
             />
           </div>
           {materialUsable ? (
             <Checkbox
               label={vi ? 'Đã gỡ nhãn vận chuyển cũ' : 'Old shipping label removed'}
               checked={labelRemoved}
-              onChange={(event) => setLabelRemoved(event.target.checked)}
+              onChange={(event) => {
+                editPackaging()
+                setLabelRemoved(event.target.checked)
+              }}
             />
           ) : null}
         </fieldset>
+        {shownPackagingError ? (
+          <Alert tone="danger">{shownPackagingError}</Alert>
+        ) : null}
       </div>
       <Button
         loading={busy}
@@ -679,13 +716,14 @@ function InspectForm({
           }
           const code = shownMaterialCode.trim()
           if (code && materialUsable && !labelRemoved) {
-            onError(
+            setLocalPackagingError(
               vi
                 ? 'Thùng dùng lại được phải xác nhận đã gỡ nhãn cũ.'
                 : 'A reusable item needs the old label removed.',
             )
             return
           }
+          setLocalPackagingError(null)
           const packaging = code
             ? [
                 {

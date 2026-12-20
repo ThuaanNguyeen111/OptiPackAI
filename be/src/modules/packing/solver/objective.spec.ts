@@ -98,9 +98,12 @@ describe('Cân tính cước theo bậc', () => {
       expect(compareObjective(lowerTier, base, 'cheapest')).toBeLessThan(0);
     });
 
-    it('cùng bậc cước: bao bì rẻ hơn thắng dù quy đổi lớn hơn', () => {
-      const cheaper = { ...base, packaging_cost_vnd: 1500, volumetric_g: 900 };
-      expect(compareObjective(cheaper, base)).toBeLessThan(0);
+    it('cùng bậc cước: fewest_parcels ưu tiên cân quy đổi thấp hơn; cheapest (legacy) vẫn ưu tiên bao bì rẻ hơn', () => {
+      const lowerVolHigherPrice = { ...base, packaging_cost_vnd: 3000, volumetric_g: 500 };
+      const cheaperHigherVol = { ...base, packaging_cost_vnd: 1500, volumetric_g: 900 };
+      expect(compareObjective(lowerVolHigherPrice, cheaperHigherVol)).toBeLessThan(0);
+      expect(compareObjective(lowerVolHigherPrice, cheaperHigherVol, 'fullest')).toBeLessThan(0);
+      expect(compareObjective(cheaperHigherVol, base, 'cheapest')).toBeLessThan(0);
     });
 
     it('fewest_parcels: ít kiện vẫn đứng trước bậc cước', () => {

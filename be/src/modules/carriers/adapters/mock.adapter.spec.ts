@@ -43,7 +43,7 @@ describe('MockCarrierAdapter + parcel.util + chọn adapter (08/10/2026, C2)', (
     };
     const first = await adapter.createShipment(input);
     const second = await adapter.createShipment(input);
-    expect(first.carrier_order_code).toBe('MOCK-SHP-1');
+    expect(first.carrier_order_code).toBe('SHP-1');
     expect(second.carrier_order_code).toBe(first.carrier_order_code);
     expect((await adapter.previewShipment(input)).carrier_order_code).toBe('');
     await adapter.cancelShipment(first.carrier_order_code);

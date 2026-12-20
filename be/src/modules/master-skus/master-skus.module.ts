@@ -14,6 +14,7 @@ import { ProductMaster, ProductMasterSchema } from '../product-master/schemas/pr
 import { CategoriesModule } from '../categories/categories.module';
 import { SkuBinAssignment, SkuBinAssignmentSchema } from '../warehouse/schemas/sku-bin-assignment.schema';
 import { InventoryMovement, InventoryMovementSchema } from '../warehouse/schemas/inventory-movement.schema';
+import { Order, OrderSchema } from '../orders/schemas/order.schema';
 import { MasterSkusService } from './master-skus.service';
 import { ColorsController, MasterSkusController } from './master-skus.controller';
 
@@ -30,6 +31,7 @@ import { ColorsController, MasterSkusController } from './master-skus.controller
       { name: StockLot.name, schema: StockLotSchema }, // 15/10/2026 — lô đi theo dòng tồn khi gộp
       { name: StockReservation.name, schema: StockReservationSchema }, // 21/10/2026 — giữ chỗ đi theo khóa tồn
       { name: StockReservationTotal.name, schema: StockReservationTotalSchema },
+      { name: Order.name, schema: OrderSchema }, // 20/12/2026 — kiểm đơn còn giữ hàng trước khi bỏ nối
     ]),
     CategoriesModule,
   ],

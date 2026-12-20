@@ -229,7 +229,7 @@ interface BoxComparison {               // 🆕 05/11/2026 — "vì sao thùng n
 POST …/packing-plan/recompute                 Role: Packaging, Admin
 { "expected_version": 3,                      // bắt buộc nếu đã có kế hoạch
   "exclude_box_codes": ["BOX-L"],          // tùy chọn: không dùng các thùng này
-  "prefer": "cheapest" }                      // tùy chọn: fewest_parcels (mặc định) | cheapest | fullest (ít kiện rồi đầy thùng nhất; thêm kiện chỉ khi vừa đầy hơn vừa rẻ hơn) | lowest_total_vnd (tổng cước theo bậc từng kiện + bao bì + vật tư)
+  "prefer": "fullest" }                       // tùy chọn: fewest_parcels (mặc định) | fullest (ít kiện rồi đầy thùng nhất; thêm kiện chỉ khi vừa đầy hơn vừa rẻ hơn)
 → { "plan": … }
 ```
 
@@ -482,7 +482,6 @@ Trả lời câu hỏi "vì sao chọn thùng này mà không phải thùng khá
 | Thùng | `boxCode` · `boxName` | dòng `isChosen` tô đậm + nhãn "Đang dùng" |
 | Điểm | `score` /10 | thanh ngang 0–10; di chuột hiện 4 điểm con `criteria` kèm trọng số `weights` |
 | Cân tính cước | `billableWeightG` | g |
-| Thùng + vật tư | `packagingCostVnd` | đ |
 | Lấp đầy | `fillRatio` | % |
 | Tồn trống | `available` | `null` ⇒ không xét tồn |
 | Kết luận | `verdict` | nguyên văn, VD "Thua thùng S: cân tính cước 1.500 g so với 500 g." |
@@ -815,7 +814,7 @@ PUT /packing/settings     Role: Store Owner, Admin      (field không gửi ⇒ 
   "weight_tolerance_min_g": 50,           // 0–5000, null = không đặt (CHỈ ADMIN đổi)
   "weight_tolerance_max_g": 300,          // 1–100000, null = không đặt (CHỈ ADMIN đổi)
   "fragile_cushion_mm": 5,                // 0–50: đệm quanh hàng dễ vỡ (áp cho LẦN TÍNH TIẾP THEO)
-  "default_prefer": "fewest_parcels",     // | cheapest | lowest_total_vnd | fullest (ít kiện rồi đầy thùng nhất; thêm kiện chỉ khi vừa đầy hơn vừa rẻ hơn)
+  "default_prefer": "fewest_parcels",     // hoặc fullest. Cấu hình cũ dùng cheapest/lowest_total_vnd được đọc thành fewest_parcels.
   "max_parcels_per_order": 3,             // null = bỏ giới hạn
   "allow_reused_box_for_fragile": false,
   "require_scan": true,

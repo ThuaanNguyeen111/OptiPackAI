@@ -1,5 +1,6 @@
 import { Body, ConflictException, Controller, Get, NotFoundException, Param, ParseIntPipe, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { ChoiceExplanationService } from './choice-explanation.service';
+import { stripMoneyComparison } from './solver/choice-explanation';
 import { SkipThrottle, Throttle } from '@nestjs/throttler';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -122,13 +123,18 @@ export interface BoxComparisonResponse {
     estimatedWeightG: number | null;
     available: number | null;
     verdict: string;
-    /** AOFP-348: "Xếp sau CTN-005: giá thùng + vật tư 3.600 đ so với 3.300 đ."; null = hạng 1 / dữ liệu cũ. */
+    /** null = hạng 1 / dữ liệu cũ. */
     rankReason: string | null;
   }[];
   /** false = có thùng điểm tổng cao hơn thùng xếp trên nó (điểm chỉ tham khảo). */
   scoresConsistent: boolean;
   summary: string;
   generatedAt: Date;
+}
+
+// Lý do và tóm tắt của kế hoạch đã lưu có thể chứa cặp số tiền do bộ giải ghi.
+function comparisonText(text: string): string {
+  return stripMoneyComparison(text);
 }
 
 export function toBoxComparisonResponse(c: PlanBoxComparison | null | undefined): BoxComparisonResponse | null {
@@ -154,11 +160,11 @@ export function toBoxComparisonResponse(c: PlanBoxComparison | null | undefined)
       folds: r.folds,
       estimatedWeightG: r.estimated_weight_g,
       available: r.available,
-      verdict: r.verdict,
-      rankReason: r.rank_reason ?? null,
+      verdict: comparisonText(r.verdict),
+      rankReason: r.rank_reason == null ? null : comparisonText(r.rank_reason),
     })),
     scoresConsistent: c.scores_consistent,
-    summary: c.summary,
+    summary: comparisonText(c.summary),
     generatedAt: c.generated_at,
   };
 }
@@ -913,7 +919,7 @@ export class PackingPlanController {
   @Roles(UserRole.PACKAGING_STAFF, UserRole.ADMIN)
   @ApiOperation({
     summary:
-      'Tính lại (có điều kiện: loại trừ thùng, ưu tiên rẻ). Kế hoạch cũ bị thay, nhóm quay về picked rồi tính ngay; CP-SAT chạy nền.',
+      'Tính lại (có thể loại trừ thùng, ưu tiên ít kiện nhất hoặc đầy thùng nhất). Kế hoạch cũ bị thay, nhóm quay về picked rồi tính ngay; CP-SAT chạy nền.',
   })
   async recompute(
     @Param('groupId') groupId: string,
@@ -1107,11 +1113,15 @@ export class PackingPlanController {
   async explanation(
     @Param('groupId') groupId: string,
     @Param('parcelNo', ParseIntPipe) parcelNo: number,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<ChoiceExplanationResponse> {
     const plan = await this.planService.getActivePlan(groupId);
     if (!plan) throw new NotFoundException('Nhóm chưa có kế hoạch đóng gói đang hoạt động.');
     this.planService.findParcel(plan, parcelNo);
-    const result = await this.choiceExplanation.explain(plan, parcelNo);
+    const canRecompute =
+      ['ready', 'failed', 'rejected'].includes(plan.status) &&
+      [UserRole.PACKAGING_STAFF, UserRole.ADMIN].includes(user.role);
+    const result = await this.choiceExplanation.explain(plan, parcelNo, { canRecompute });
     if (!result) throw new NotFoundException('Không dựng được giải thích cho kiện này.');
     return { source: result.source, model: result.model, fallbackReason: result.fallback_reason, summary: result.summary, points: result.points };
   }

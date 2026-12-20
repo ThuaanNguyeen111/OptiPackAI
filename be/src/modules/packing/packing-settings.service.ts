@@ -14,7 +14,7 @@ import { PackingSettings, PackingSettingsDocument } from './schemas/packing-sett
 import { PACKING_ERROR_CODES } from './packing.errors';
 import { readCloudinaryConfig } from '../proof-photos/proof-photo.util';
 import type { UpdatePackingSettingsDto } from './dto/packing-session.dto';
-import { type SolvePreference } from './solver/types';
+import type { ActiveSolvePreference } from './solver/types';
 
 export interface ActivePackingSettings {
   /** null = đang dùng mặc định trong code (chưa ai lưu). */
@@ -24,7 +24,7 @@ export interface ActivePackingSettings {
   weightToleranceMinG: number | null;
   weightToleranceMaxG: number | null;
   fragileCushionMm: number;
-  defaultPrefer: SolvePreference;
+  defaultPrefer: ActiveSolvePreference;
   maxParcelsPerOrder: number | null;
   /** Không còn tác dụng từ 01/12/2026 (bỏ luật dễ vỡ chỉ thùng mới); giữ cho app cũ. */
   allowReusedBoxForFragile: boolean;
@@ -112,7 +112,7 @@ export class PackingSettingsService {
       weightToleranceMinG: doc.weight_tolerance_min_g ?? null,
       weightToleranceMaxG: doc.weight_tolerance_max_g ?? null,
       fragileCushionMm: doc.fragile_cushion_mm,
-      defaultPrefer: doc.default_prefer,
+      defaultPrefer: doc.default_prefer === 'fullest' ? 'fullest' : d.defaultPrefer,
       maxParcelsPerOrder: doc.max_parcels_per_order,
       allowReusedBoxForFragile: doc.allow_reused_box_for_fragile,
       requireScan: doc.require_scan,

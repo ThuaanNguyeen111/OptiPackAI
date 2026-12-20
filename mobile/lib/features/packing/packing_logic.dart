@@ -9,6 +9,8 @@ import '../../core/json.dart';
 import '../../shared/admin_kit.dart';
 import '../../shared/platforms.dart';
 
+const packingPreferenceLabels = {'fewest_parcels': 'Ít kiện nhất', 'fullest': 'Đầy thùng nhất'};
+
 // ---- Hàng đợi ----
 
 enum QueueTab {

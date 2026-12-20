@@ -1,6 +1,7 @@
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { UpdatePackingSettingsDto } from './dto/packing-session.dto';
+import { RecomputePlanDto } from './dto/packing-plan.dto';
 import { Types } from 'mongoose';
 import { UserRole } from '../../common/enums/user-role.enum';
 import { PackingSettingsService, DEFAULT_PACKING_SETTINGS } from './packing-settings.service';
@@ -38,6 +39,14 @@ describe('PackingSettingsService', () => {
     expect(s.version).toBeNull();
     expect(s.abnormalWeightThreshold).toBe(0.2);
     expect(s.requireScan).toBe(false);
+  });
+
+  it.each(['cheapest', 'lowest_total_vnd', 'fewest_parcels', 'fullest'])('ưu tiên đóng gói %s khi đọc và khi gửi', async (prefer) => {
+    const retired = prefer === 'cheapest' || prefer === 'lowest_total_vnd';
+    const service = new PackingSettingsService(model({ default_prefer: prefer }) as never, connection as never);
+    expect((await service.get()).defaultPrefer).toBe(retired ? 'fewest_parcels' : prefer);
+    expect(await validate(plainToInstance(UpdatePackingSettingsDto, { default_prefer: prefer }))).toHaveLength(retired ? 1 : 0);
+    expect(await validate(plainToInstance(RecomputePlanDto, { prefer }))).toHaveLength(retired ? 1 : 0);
   });
 
   it('lưu: tạo version mới, giữ trường không gửi, tắt bản cũ', async () => {
