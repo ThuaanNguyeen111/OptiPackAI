@@ -42,6 +42,9 @@ export type HistoryItem = {
   details?: Record<string, unknown>
   /** (13/11/2026) Ảnh bằng chứng của mốc (VD niêm phong kiện). */
   photoUrls?: string[]
+  /** (21/12/2026) Mốc đơn về hệ thống: câu chính không kèm hàng + hàng đã gộp mã trùng. */
+  headline?: string
+  lines?: { sku: string; quantity: number }[]
 }
 
 export type HistoryCategoryOption = {

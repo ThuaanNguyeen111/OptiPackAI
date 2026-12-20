@@ -1106,14 +1106,31 @@ export function OrderGroupsPage() {
                           ) : inlineTimeline.length === 0 ? (
                             <p className="text-xs text-ink-subtle">{vi ? 'Chưa có mốc.' : 'No events yet.'}</p>
                           ) : (
-                            <ol className="space-y-2">
-                              {inlineTimeline.map((item) => (
-                                <li key={item.id} className="text-xs">
-                                  <p className="font-medium text-ink">{item.summary || item.action}</p>
-                                  <p className="text-ink-muted tabular-nums">
+                            // 21/12/2026 — dòng thời gian có chấm: giờ · người làm dòng 1, nội dung dòng 2, mỗi mã hàng 1 dòng.
+                            <ol>
+                              {inlineTimeline.map((item, index) => (
+                                <li key={item.id} className="relative pb-3 pl-4 text-xs last:pb-0">
+                                  {index < inlineTimeline.length - 1 ? (
+                                    <span aria-hidden className="absolute top-2.5 bottom-0 left-[3px] w-px bg-line" />
+                                  ) : null}
+                                  <span aria-hidden className="absolute top-1 left-0 size-[7px] rounded-full bg-primary" />
+                                  <p className="text-ink-subtle tabular-nums">
                                     {formatDateTime(item.occurredAt)}
                                     {item.actor?.name ? ` · ${item.actor.name}` : ''}
                                   </p>
+                                  <p className="mt-0.5 font-medium text-ink">
+                                    {item.lines?.length && item.headline ? item.headline : item.summary || item.action}
+                                  </p>
+                                  {item.lines?.length && item.headline ? (
+                                    <ul className="mt-1 space-y-0.5">
+                                      {item.lines.map((line) => (
+                                        <li key={line.sku} className="flex items-baseline justify-between gap-2 font-mono text-ink-muted">
+                                          <span className="min-w-0 break-all">{line.sku}</span>
+                                          <span className="shrink-0 tabular-nums text-ink">×{line.quantity}</span>
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  ) : null}
                                   {historyShippingLine(item) ? (
                                     <p className="text-ink-subtle">{historyShippingLine(item)}</p>
                                   ) : null}
