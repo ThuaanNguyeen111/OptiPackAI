@@ -53,6 +53,8 @@ import { displayRef } from '../utils/displayRef'
 import { useLocalQueuePagination } from '../hooks/useLocalQueuePagination'
 import { Pagination } from '../components/ui/Pagination'
 import { GroupOpsPanel } from './order-groups/GroupOpsPanel'
+import { ConsolidationReasonBox, OrderCountCell } from './order-groups/GroupConsolidation'
+import { groupPlatformsLabel } from './order-groups/group-platforms'
 import { GroupSummaryCards } from './order-groups/GroupSummaryCards'
 import type { GroupFilter } from './order-groups/group-summary'
 import { AssignPickerDialog } from './order-groups/AssignPickerDialog'
@@ -62,7 +64,6 @@ import { isGroupStageId, isKnownGroupStatus, stageById } from './order-groups/gr
 import { canAccessPath } from '../lib/rbac'
 import { UserRole } from '../types/auth'
 import { PhotoThumbs } from '../components/ui/PhotoThumbs'
-import { platformName } from '../lib/platforms'
 import {
   expressWaitUrgent,
   formatExpressWaitRemaining,
@@ -157,29 +158,6 @@ function CancelBadges({ group, vi }: { group: OrderGroup; vi: boolean }) {
         <Badge tone="danger">{vi ? 'Đã hủy hết' : 'All canceled'}</Badge>
       ) : null}
     </>
-  )
-}
-
-/**
- * Cột "Số đơn" của bảng. Không có đơn hủy: chỉ hiện tổng số đơn.
- * Có đơn hủy: "còn xử lý / tổng" kèm dòng nhỏ "n hủy" (hủy hết thì ghi "hủy hết"),
- * thay cho cách cũ "0/1 (−1)" khó đọc.
- */
-function OrderCountCell({ group, vi }: { group: OrderGroup; vi: boolean }) {
-  const { activeOrderCount: active, orderCount: total, canceledOrderCount: canceled } = group
-  if (canceled <= 0) return <span className="tabular-nums">{total}</span>
-  const label = vi
-    ? `Còn xử lý ${String(active)} trên ${String(total)} đơn, ${String(canceled)} đơn đã hủy`
-    : `${String(active)} of ${String(total)} orders active, ${String(canceled)} canceled`
-  return (
-    <span className="inline-flex flex-col items-end leading-tight" aria-label={label} title={label}>
-      <span className="tabular-nums">
-        {active}/{total}
-      </span>
-      <span className="text-danger">
-        {active === 0 ? (vi ? 'hủy hết' : 'all canceled') : vi ? `${String(canceled)} hủy` : `${String(canceled)} canceled`}
-      </span>
-    </span>
   )
 }
 
@@ -689,12 +667,10 @@ export function OrderGroupsPage() {
                           >
                             <TableCell className="whitespace-nowrap">
                               <div className="flex flex-col items-start gap-1">
-                                <span className="flex items-baseline gap-1.5">
-                                  <span className="font-mono text-xs font-medium text-ink">
-                                    {displayRef(g.groupCode)}
-                                  </span>
-                                  <span className="text-xs text-ink-subtle">{platformName(g.platform)}</span>
+                                <span className="font-mono text-xs font-medium text-ink">
+                                  {displayRef(g.groupCode)}
                                 </span>
+                                <span className="text-xs text-ink-subtle">{groupPlatformsLabel(g)}</span>
                                 {g.stockShortage ? (
                                   <Tooltip
                                     content={
@@ -714,8 +690,9 @@ export function OrderGroupsPage() {
                               <AssigneeLines group={g} vi={vi} />
                             </TableCell>
                             <TableCell>
-                              <div className="flex flex-wrap items-center gap-1">
-                                <StatusBadge domain="group" status={g.fulfillmentStatus} locale={locale} />
+                              {/* 21/12/2026 — nhãn trạng thái luôn dòng 1, nhãn phụ (hủy, gộp người nhận, liên kết) luôn dòng 2. */}
+                              <StatusBadge domain="group" status={g.fulfillmentStatus} locale={locale} />
+                              <div className="mt-1 flex flex-wrap items-center gap-1 empty:hidden">
                                 <CancelBadges group={g} vi={vi} />
                                 {g.recipientNamesDiffer ? (
                                   <Badge tone="info">
@@ -982,7 +959,7 @@ export function OrderGroupsPage() {
                     <dl className="grid gap-3 rounded-lg border border-line bg-surface-1 p-3.5 text-sm">
                       <div className="flex items-start justify-between gap-2">
                         <dt className="shrink-0 whitespace-nowrap text-ink-subtle">{vi ? 'Kênh' : 'Channel'}</dt>
-                        <dd className="min-w-0 text-right font-medium text-ink">{platformName(detail.platform)}</dd>
+                        <dd className="min-w-0 text-right font-medium text-ink">{groupPlatformsLabel(detail)}</dd>
                       </div>
                       <div className="flex items-start justify-between gap-2">
                         <dt className="shrink-0 whitespace-nowrap text-ink-subtle">{vi ? 'Người lấy hàng' : 'Picker'}</dt>
@@ -1033,16 +1010,15 @@ export function OrderGroupsPage() {
                           <OrderCountSummary group={detail} vi={vi} />
                         </dd>
                       </div>
-                      {detail.recipientNames.length > 0 ? (
+                      {detail.activeOrderCount >= 2 ? (
+                        <ConsolidationReasonBox group={detail} vi={vi}>
+                          <RegroupLinkChips group={detail} vi={vi} onOpen={setSelectedId} />
+                        </ConsolidationReasonBox>
+                      ) : detail.recipientNames.length > 0 ? (
                         <div className="flex items-start justify-between gap-2">
-                          <dt className="shrink-0 whitespace-nowrap text-ink-subtle">{vi ? 'Người nhận' : 'Recipients'}</dt>
+                          <dt className="shrink-0 whitespace-nowrap text-ink-subtle">{vi ? 'Người nhận' : 'Recipient'}</dt>
                           <dd className="text-right text-xs text-ink">
                             {detail.recipientNames.join(' · ')}
-                            {detail.recipientNamesDiffer ? (
-                              <p className="mt-1 font-medium text-info">
-                                {vi ? `Gộp ${detail.recipientNames.length} người nhận` : `Merged ${detail.recipientNames.length} recipients`}
-                              </p>
-                            ) : null}
                             <div className="mt-1 flex flex-wrap justify-end gap-1">
                               <RegroupLinkChips group={detail} vi={vi} onOpen={setSelectedId} />
                             </div>
@@ -1130,14 +1106,31 @@ export function OrderGroupsPage() {
                           ) : inlineTimeline.length === 0 ? (
                             <p className="text-xs text-ink-subtle">{vi ? 'Chưa có mốc.' : 'No events yet.'}</p>
                           ) : (
-                            <ol className="space-y-2">
-                              {inlineTimeline.map((item) => (
-                                <li key={item.id} className="text-xs">
-                                  <p className="font-medium text-ink">{item.summary || item.action}</p>
-                                  <p className="text-ink-muted tabular-nums">
+                            // 21/12/2026 — dòng thời gian có chấm: giờ · người làm dòng 1, nội dung dòng 2, mỗi mã hàng 1 dòng.
+                            <ol>
+                              {inlineTimeline.map((item, index) => (
+                                <li key={item.id} className="relative pb-3 pl-4 text-xs last:pb-0">
+                                  {index < inlineTimeline.length - 1 ? (
+                                    <span aria-hidden className="absolute top-2.5 bottom-0 left-[3px] w-px bg-line" />
+                                  ) : null}
+                                  <span aria-hidden className="absolute top-1 left-0 size-[7px] rounded-full bg-primary" />
+                                  <p className="text-ink-subtle tabular-nums">
                                     {formatDateTime(item.occurredAt)}
                                     {item.actor?.name ? ` · ${item.actor.name}` : ''}
                                   </p>
+                                  <p className="mt-0.5 font-medium text-ink">
+                                    {item.lines?.length && item.headline ? item.headline : item.summary || item.action}
+                                  </p>
+                                  {item.lines?.length && item.headline ? (
+                                    <ul className="mt-1 space-y-0.5">
+                                      {item.lines.map((line) => (
+                                        <li key={line.sku} className="flex items-baseline justify-between gap-2 font-mono text-ink-muted">
+                                          <span className="min-w-0 break-all">{line.sku}</span>
+                                          <span className="shrink-0 tabular-nums text-ink">×{line.quantity}</span>
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  ) : null}
                                   {historyShippingLine(item) ? (
                                     <p className="text-ink-subtle">{historyShippingLine(item)}</p>
                                   ) : null}

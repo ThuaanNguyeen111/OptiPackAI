@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ExternalLink } from 'lucide-react'
 import { splitOrderFromGroup } from '../../api/order-groups.api'
@@ -36,6 +36,8 @@ export function GroupOpsPanel({
   const [splitOrderId, setSplitOrderId] = useState('')
   const [splitCreated, setSplitCreated] = useState<OrderGroup | null>(null)
   const [busy, setBusy] = useState(false)
+  /** Ô chọn đơn cần tách — nút "Tách" cạnh từng đơn đưa người dùng tới đây. */
+  const splitFormRef = useRef<HTMLDivElement | null>(null)
   const [error, setError] = useState<string | null>(null)
   const { session, features } = useAuth()
   const role = session?.role
@@ -89,56 +91,87 @@ export function GroupOpsPanel({
             ) : null}
           </div>
         ) : null}
-        <ul className="mt-2 space-y-3">
+        <ul className="mt-2 space-y-2">
           {detail.orders.map((order, index) => {
             const canceled = order.status === 'canceled'
             const path = orderPath(order.id)
             return (
-              <li key={order.id} className={cn('text-xs', canceled && 'opacity-60')}>
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="flex flex-wrap items-center gap-1.5 font-medium">
-                      <span className="font-mono text-ink">
+              // 21/12/2026 — mỗi đơn 1 thẻ: đầu thẻ mã + sàn + trạng thái, người nhận, hàng (SKU dòng 1, tên dòng 2), chân thẻ nút.
+              <li key={order.id} className={cn('overflow-hidden rounded-md border border-line text-xs', canceled && 'opacity-60')}>
+                <div className="space-y-1 px-2.5 py-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-mono text-sm font-medium text-ink">
                         {order.platformOrderId || `${vi ? 'Đơn' : 'Order'} ${String(index + 1)}`}
-                      </span>
-                      <StatusBadge domain="order" status={order.status} locale={locale} />
-                    </p>
-                    <p className="mt-0.5 text-ink-muted">
-                      {[platformName(order.platform), order.recipientName, order.recipientPhone, order.recipientCity]
-                        .filter((part) => part && part !== 'N/A')
-                        .join(' · ')}
-                    </p>
+                      </p>
+                      {/* 21/12/2026 — tên sàn dòng riêng để không bị cắt khi khung hẹp. */}
+                      <p className="text-ink-muted">{platformName(order.platform)}</p>
+                    </div>
+                    <StatusBadge domain="order" status={order.status} locale={locale} />
                   </div>
-                  {path ? (
-                    <Link
-                      to={path}
-                      className="inline-flex shrink-0 items-center gap-1 font-medium text-primary underline-offset-4 hover:underline"
-                    >
-                      {vi ? 'Mở đơn' : 'Open order'}
-                      <ExternalLink aria-hidden className="size-3" />
-                    </Link>
+                  {order.recipientName && order.recipientName !== 'N/A' ? (
+                    <p className="font-medium text-ink">{order.recipientName}</p>
+                  ) : null}
+                  {[order.recipientPhone, order.recipientCity].some((part) => part && part !== 'N/A') ? (
+                    <p className="text-ink-muted">
+                      {[order.recipientPhone, order.recipientCity].filter((part) => part && part !== 'N/A').join(' · ')}
+                    </p>
                   ) : null}
                 </div>
                 {order.items.length > 0 ? (
-                  <ul className="mt-1.5 space-y-1 rounded-md bg-surface-alt px-2 py-1.5">
+                  <ul className="space-y-1.5 border-t border-line bg-surface-alt px-2.5 py-2">
                     {order.items.map((line, lineIndex) => (
-                      <li key={`${line.sku}-${String(lineIndex)}`} className="flex items-baseline justify-between gap-2">
-                        <span className="min-w-0">
-                          <span className="font-mono text-ink">{line.sku}</span>
-                          {line.name ? <span className="text-ink-muted"> · {line.name}</span> : null}
-                          {line.variation ? <span className="text-ink-subtle"> ({line.variation})</span> : null}
-                        </span>
-                        <span className="shrink-0 font-mono tabular-nums text-ink">×{line.quantity}</span>
+                      <li key={`${line.sku}-${String(lineIndex)}`}>
+                        <p className="flex items-baseline justify-between gap-2">
+                          <span className="min-w-0 break-all font-mono text-ink">{line.sku}</span>
+                          <span className="shrink-0 font-mono tabular-nums font-medium text-ink">×{line.quantity}</span>
+                        </p>
+                        {line.name || line.variation ? (
+                          <p className="text-ink-muted">
+                            {line.name}
+                            {line.variation ? <span className="text-ink-subtle"> ({line.variation})</span> : null}
+                          </p>
+                        ) : null}
                       </li>
                     ))}
                   </ul>
+                ) : null}
+                {path || (regroupOpen && detail.orders.length > 1 && !canceled) ? (
+                  <div className="flex items-center justify-between gap-2 border-t border-line px-2.5 py-1.5">
+                    {path ? (
+                      <Link
+                        to={path}
+                        className="inline-flex items-center gap-1 font-medium text-primary underline-offset-4 hover:underline"
+                      >
+                        {vi ? 'Mở đơn' : 'Open order'}
+                        <ExternalLink aria-hidden className="size-3" />
+                      </Link>
+                    ) : <span />}
+                    {regroupOpen && detail.orders.length > 1 && !canceled ? (
+                      <Button
+                        variant="link"
+                        size="sm"
+                        className="h-auto p-0 text-xs"
+                        onClick={() => {
+                          setSplitOrderId(order.id)
+                          const form = splitFormRef.current
+                          // jsdom (test) không có scrollIntoView
+                          if (form && typeof form.scrollIntoView === 'function') {
+                            form.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+                          }
+                        }}
+                      >
+                        {vi ? 'Tách đơn này' : 'Split this order'}
+                      </Button>
+                    ) : null}
+                  </div>
                 ) : null}
               </li>
             )
           })}
         </ul>
         {regroupOpen && detail.orders.length > 1 ? (
-          <div className="mt-3 min-w-0 space-y-2 border-t border-line pt-3">
+          <div ref={splitFormRef} className="mt-3 min-w-0 space-y-2 border-t border-line pt-3">
             <p className="text-sm font-medium">{vi ? 'Tách một đơn khỏi nhóm' : 'Split one order out'}</p>
             <p className="text-xs text-ink-muted">
               {vi

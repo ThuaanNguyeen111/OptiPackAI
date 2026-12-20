@@ -51,10 +51,10 @@ describe('thẻ tóm tắt', () => {
         <GroupSummaryCards enabled vi filter={NO_FILTER} onApply={onApply} reloadKey={0} incidentsPath={null} />
       </MemoryRouter>,
     )
-    const review = await screen.findByRole('button', { name: /Cần quyết định lấy thiếu/ })
+    const review = await screen.findByRole('button', { name: /Lấy thiếu · chờ duyệt/ })
     fireEvent.click(review)
     expect(onApply).toHaveBeenCalledWith({ ...NO_FILTER, status: 'partial_needs_review' })
-    expect((screen.getByRole('button', { name: /Thiếu hàng trong kho/ }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: /Kho không đủ hàng/ }) as HTMLButtonElement).disabled).toBe(true)
     rerender(
       <MemoryRouter>
         <GroupSummaryCards enabled={false} vi filter={NO_FILTER} onApply={onApply} reloadKey={0} incidentsPath={null} />

@@ -1,4 +1,4 @@
-import { cleanup, render as rtlRender, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render as rtlRender, screen } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -68,7 +68,13 @@ describe('GroupOpsPanel — tách đơn', () => {
       />,
     )
     expect(screen.getAllByLabelText('Lý do tách')).toHaveLength(1)
-    expect(screen.queryByRole('button', { name: 'Tách đơn này' })).toBeNull()
+    // 20/12 (AOFP-661): mỗi thẻ đơn có nút "Tách đơn này" chỉ để chọn sẵn đơn
+    // vào ô "Đơn cần tách" — lý do vẫn nhập một lần ở ô chung bên dưới.
+    const splitButtons = screen.getAllByRole('button', { name: 'Tách đơn này' })
+    expect(splitButtons).toHaveLength(2)
+    fireEvent.click(splitButtons[1] as HTMLElement)
+    expect(screen.getByText('Đơn 2 · An')).toBeTruthy()
+    expect(screen.getAllByLabelText('Lý do tách')).toHaveLength(1)
     expect((screen.getByRole('button', { name: 'Tách khỏi nhóm này' }) as HTMLButtonElement).disabled).toBe(true)
   })
 

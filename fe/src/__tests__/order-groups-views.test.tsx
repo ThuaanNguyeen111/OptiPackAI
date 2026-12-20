@@ -37,6 +37,7 @@ function group(id: string, over: Partial<OrderGroup> = {}): OrderGroup {
     canceledOrderCount: 0,
     recipientNames: [],
     recipientNamesDiffer: false,
+    consolidation: null,
     hasMaskedRecipientName: false,
     orders: [],
     ...over,

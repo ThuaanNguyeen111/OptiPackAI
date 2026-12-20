@@ -116,7 +116,7 @@ describe('HistoryService (23/10/2026)', () => {
     const gid = new Types.ObjectId();
     const t0 = new Date('2026-10-22T01:00:00Z');
     const { service, models } = build({
-      order: [{ _id: new Types.ObjectId(), platform: 'aurelle', platform_order_id: '720000001', items: [{ sku: 'AOPOLO-010-DEN-L', quantity: 1 }], created_at: t0, consolidated_group_id: gid, origin: 'marketplace' }],
+      order: [{ _id: new Types.ObjectId(), platform: 'aurelle', platform_order_id: '720000001', items: [{ sku: 'AOPOLO-010-DEN-L', quantity: 1 }, { sku: 'SHORT-007-DEN-L', quantity: 1 }, { sku: 'AOPOLO-010-DEN-L', quantity: 1 }], created_at: t0, consolidated_group_id: gid, origin: 'marketplace' }],
       plan: [{
         _id: new Types.ObjectId(), order_group_id: gid, revision: 1, source: 'solver', item_profiles: [{ sku: 'AOPOLO-010-DEN-L' }], activity: [],
         parcels: [{ parcel_no: 1, platform_order_id: '720000001', box: { code: 'BOX-S' }, sealed_by: null, sealed_at: new Date('2026-10-22T03:00:00Z'), actual_weight_kg: 0.4, estimated_weight_g: 400 }],
@@ -125,6 +125,10 @@ describe('HistoryService (23/10/2026)', () => {
     }, gid);
     const res = await service.timeline(gid.toHexString());
     expect(res.items.map((i) => i.action)).toEqual(['order.received', 'packing.plan_generated', 'packing.parcel_sealed']);
+    // Đơn sàn lưu mỗi đơn vị 1 dòng → gộp mã trùng.
+    expect(res.items[0]?.summary).toBe('Đơn 720000001 từ AURELLE về hệ thống: AOPOLO-010-DEN-L ×2, SHORT-007-DEN-L ×1');
+    expect(res.items[0]?.headline).toBe('Đơn 720000001 từ AURELLE về hệ thống');
+    expect(res.items[0]?.lines).toEqual([{ sku: 'AOPOLO-010-DEN-L', quantity: 2 }, { sku: 'SHORT-007-DEN-L', quantity: 1 }]);
     expect(res.items[2]?.summary).toBe('Niêm phong kiện 1: thùng BOX-S, 0,4 kg — đơn 720000001');
     await expect(service.timeline('ng-261022-a2b3c4d5e6')).resolves.toEqual(res);
     expect(models.group.findOne).toHaveBeenCalledWith({ group_code: 'NG-261022-A2B3C4D5E6' });

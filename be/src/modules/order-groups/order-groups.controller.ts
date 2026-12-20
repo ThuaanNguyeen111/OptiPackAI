@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common';
 import { SkipThrottle } from '@nestjs/throttler';
 import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import type { ConsolidationReason } from './utils/consolidation-reason.util';
 import { OrderGroupsService, GroupOrderCounts, type GroupOrderView, type OpenIncident } from './order-groups.service';
 import { OrderGroupRegroupService } from './order-group-regroup.service';
 import { OrderGroupPickingService } from './order-group-picking.service';
@@ -110,6 +111,11 @@ export interface OrderGroupResponse {
   recipientNames: string[];
   recipientNamesDiffer: boolean;
   hasMaskedRecipientName: boolean;
+  /**
+   * 20/12/2026 — vì sao các đơn chung nhóm: sàn của các đơn và trường trùng nhau (SĐT, địa chỉ,
+   * tỉnh/thành, tên). null khi nhóm còn < 2 đơn hiệu lực. FE dùng để ghi "Gộp vì cùng SĐT…".
+   */
+  consolidation: ConsolidationReason | null;
   /**
    * 28/10/2026 (G7) — đóng gói nhóm này BẮT BUỘC quét từng món vào đúng kiện ("đóng nhanh" bị
    * chặn): nhóm còn ≥ 2 đơn hiệu lực (mỗi đơn 1 vận đơn riêng — món sai kiện = sai đơn khi trả
@@ -228,6 +234,7 @@ export function toResponse(
     recipientNames: counts.recipientNames ?? [],
     recipientNamesDiffer: counts.recipientNamesDiffer === true,
     hasMaskedRecipientName: counts.hasMaskedRecipientName === true,
+    consolidation: counts.consolidation ?? null,
     packScanRequired: counts.activeOrderCount >= 2 || counts.recipientNamesDiffer === true,
     splitFromGroupId: group.split_from_group_id?.toString() ?? null,
     mergedIntoGroupId: group.merged_into_group_id?.toString() ?? null,

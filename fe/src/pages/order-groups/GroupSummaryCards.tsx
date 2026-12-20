@@ -92,7 +92,7 @@ export function GroupSummaryCards({
         )
         if (card.to && card.value > 0) {
           return (
-            <Link key={card.key} to={card.to} className={className}>
+            <Link key={card.key} to={card.to} className={className} title={card.description}>
               {body}
             </Link>
           )
@@ -107,6 +107,7 @@ export function GroupSummaryCards({
               aria-pressed={active}
               disabled={card.value === 0 && !active}
               className={cn(className, 'disabled:cursor-default')}
+              title={card.description}
               onClick={() => onApply(next)}
             >
               {body}
@@ -114,7 +115,7 @@ export function GroupSummaryCards({
           )
         }
         return (
-          <div key={card.key} className={className}>
+          <div key={card.key} className={className} title={card.description}>
             {body}
           </div>
         )

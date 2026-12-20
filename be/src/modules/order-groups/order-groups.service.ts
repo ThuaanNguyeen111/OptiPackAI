@@ -49,6 +49,7 @@ import {
 } from '../orders/utils/aggregate-order-items.util';
 import { computeRecipientKey } from '../orders/utils/consolidation-key.util';
 import { summarizeRecipientNames, type RecipientNameSummary } from './utils/recipient-name.util';
+import { buildConsolidationReason, type ConsolidationReason } from './utils/consolidation-reason.util';
 import {
   ProductMaster,
   ProductMasterDocument,
@@ -117,6 +118,8 @@ export interface GroupOrderCounts {
   recipientNames?: string[];
   recipientNamesDiffer?: boolean;
   hasMaskedRecipientName?: boolean;
+  /** 20/12/2026 — lý do gộp (trường trùng giữa các đơn còn hiệu lực); null khi < 2 đơn hiệu lực. */
+  consolidation?: ConsolidationReason | null;
 }
 
 /** (09/10/2026) Một đơn trong nhóm — trả kèm chi tiết nhóm đơn. */
@@ -1299,6 +1302,7 @@ export class OrderGroupsService {
       active: number;
       canceled: number;
       names?: (string | null)[];
+      recipients?: ({ platform?: string; phone?: string; address?: string; city?: string; name?: string } | null)[];
     }>([
       { $match: { consolidated_group_id: { $in: groupIds } } },
       {
@@ -1318,6 +1322,22 @@ export class OrderGroupsService {
               $cond: [{ $in: ['$status', notPackableStatuses()] }, null, '$recipient.full_name'],
             },
           },
+          // 20/12/2026 — để giải thích "vì sao gộp" (trường trùng giữa các đơn còn hiệu lực).
+          recipients: {
+            $push: {
+              $cond: [
+                { $in: ['$status', notPackableStatuses()] },
+                null,
+                {
+                  platform: '$platform',
+                  phone: '$recipient.phone',
+                  address: '$recipient.address_line1',
+                  city: '$recipient.city',
+                  name: '$recipient.full_name',
+                },
+              ],
+            },
+          },
         },
       },
     ]);
@@ -1329,6 +1349,9 @@ export class OrderGroupsService {
         recipientNames: names.names,
         recipientNamesDiffer: names.differ,
         hasMaskedRecipientName: names.hasMasked,
+        consolidation: buildConsolidationReason(
+          (row.recipients ?? []).filter((r): r is NonNullable<typeof r> => r !== null),
+        ),
       });
     }
     return result;
