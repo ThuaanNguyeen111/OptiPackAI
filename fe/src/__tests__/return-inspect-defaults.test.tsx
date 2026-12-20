@@ -15,6 +15,16 @@ describe('preferredBinIdForSku', () => {
     ).toBe('bin-home')
   })
 
+  it('bỏ qua ô không chọn được (Khu lưu trữ còn nhiều tồn hơn) — lấy ô lấy hàng', () => {
+    const rows = [
+      { sellerSku: 'QUANDAI-006-TRANG-M', binLocationId: 'luu-tru', quantityOnHand: 474 },
+      { sellerSku: 'QUANDAI-006-TRANG-M', binLocationId: 'bin-pick', quantityOnHand: 20 },
+    ]
+    expect(preferredBinIdForSku('QUANDAI-006-TRANG-M', rows)).toBe('luu-tru')
+    expect(preferredBinIdForSku('QUANDAI-006-TRANG-M', rows, new Set(['bin-pick']))).toBe('bin-pick')
+    expect(preferredBinIdForSku('QUANDAI-006-TRANG-M', rows, new Set(['bin-khac']))).toBe('')
+  })
+
   it('SKU chưa gán ô thì để trống', () => {
     expect(preferredBinIdForSku('AO-M', [{ sellerSku: 'AO-L', binLocationId: 'bin-1' }])).toBe('')
   })
