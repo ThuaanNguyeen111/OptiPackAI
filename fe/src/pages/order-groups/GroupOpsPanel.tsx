@@ -154,7 +154,11 @@ export function GroupOpsPanel({
                         className="h-auto p-0 text-xs"
                         onClick={() => {
                           setSplitOrderId(order.id)
-                          splitFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+                          const form = splitFormRef.current
+                          // jsdom (test) không có scrollIntoView
+                          if (form && typeof form.scrollIntoView === 'function') {
+                            form.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+                          }
                         }}
                       >
                         {vi ? 'Tách đơn này' : 'Split this order'}
