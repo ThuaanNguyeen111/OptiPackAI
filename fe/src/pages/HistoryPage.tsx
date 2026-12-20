@@ -477,7 +477,7 @@ export function HistoryPage({
                       : 'Enter a group code or choose View whole order from the activity list.'}
                 </p>
               ) : (
-                <ol className="divide-y divide-line overflow-hidden rounded-lg border-[1.5px] border-frame bg-surface">
+                <ol className="shrink-0 divide-y divide-line overflow-hidden rounded-lg border-[1.5px] border-frame bg-surface">
                   {timelineItems.map((item) => (
                     <li
                       key={item.id}
