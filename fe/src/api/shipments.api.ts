@@ -308,15 +308,6 @@ export async function getShipmentByGroup(groupId: string): Promise<Shipment | nu
   return mapShipment(res)
 }
 
-export async function scanOverdueShipments(): Promise<number> {
-  const res = await apiRequest<unknown>('/shipments/overdue-scan', {
-    method: 'POST',
-    auth: true,
-    body: {},
-  })
-  return pickNumber(asRecord(res)?.flagged)
-}
-
 export async function receiveReturnedShipment(
   id: string,
   expectedVersion: number,

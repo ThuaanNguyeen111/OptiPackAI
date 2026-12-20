@@ -36,7 +36,6 @@ import {
   listShipments,
   receiveReturnedShipment,
   retryShipment,
-  scanOverdueShipments,
   simulateCarrierStatus,
   startShipment,
   syncCarrierShipment,
@@ -119,41 +118,6 @@ function BarcodeLineIcon({ className = 'text-ink' }: { className?: string }) {
       <span className="h-4 w-[3px] rounded-xs bg-current" />
       <span className="h-4 w-[1.5px] rounded-xs bg-current" />
     </span>
-  )
-}
-
-function StylusSignatureGraphic() {
-  return (
-    <div className="relative flex items-center justify-center py-0.5">
-      <svg
-        width="135"
-        height="36"
-        viewBox="0 0 150 48"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-        className="text-primary drop-shadow-[0_0_8px_color-mix(in_srgb,var(--ui-primary)_45%,transparent)]"
-      >
-        <path
-          d="M12 28L42 12L105 18L138 24L105 30L42 36L12 28Z"
-          stroke="currentColor"
-          strokeWidth="1.75"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        <path
-          d="M42 12L68 24L42 36"
-          stroke="currentColor"
-          strokeWidth="1.2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          strokeOpacity="0.8"
-        />
-        <path d="M68 24H122" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-        <circle cx="100" cy="24" r="2.5" fill="currentColor" />
-        <path d="M122 24L138 24" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-        <path d="M26 18L26 34" stroke="currentColor" strokeWidth="1.2" strokeOpacity="0.6" />
-      </svg>
-    </div>
   )
 }
 
@@ -1323,6 +1287,7 @@ export function ShippingPage() {
                 ) : (
                 <>
                 <section className="space-y-4 rounded-lg border border-line bg-surface p-4">
+                  {normalCarriers.length !== 1 ? (
                   <div>
                     <p className="mb-1.5 text-xs font-medium text-ink-muted">
                       {vi ? 'Hãng vận chuyển' : 'Carrier'}
@@ -1333,11 +1298,6 @@ export function ShippingPage() {
                           ? 'Chưa có hãng vận chuyển nào đang bật. Nhờ Admin thêm hãng ở phần cài đặt.'
                           : 'No carrier is active. Ask an Admin to add one in settings.'}
                       </Alert>
-                    ) : normalCarriers.length === 1 ? (
-                      <p className="text-sm font-semibold text-ink">
-                        {normalCarriers[0]?.name}
-                        {normalCarriers[0]?.isSample ? (vi ? ' · cước mẫu' : ' · sample rate') : ''}
-                      </p>
                     ) : (
                       <div className="max-w-xs">
                         <Select
@@ -1359,13 +1319,21 @@ export function ShippingPage() {
                       </div>
                     )}
                   </div>
+                  ) : null}
 
                   {chosenCarrier && selected?.kind === 'packed' ? (
                     <>
-                      <div className="space-y-2 border-t border-line pt-3">
+                      <div className={cn('space-y-2', normalCarriers.length !== 1 && 'border-t border-line pt-3')}>
                         <div className="flex items-center justify-between gap-3">
                           <p className="text-xs font-medium text-ink-muted">
                             {vi ? 'Dịch vụ và cước' : 'Service and rate'}
+                            {normalCarriers.length === 1 ? (
+                              <span className="font-semibold text-ink">
+                                {' · '}
+                                {chosenCarrier.name}
+                                {chosenCarrier.isSample ? (vi ? ' · cước mẫu' : ' · sample rate') : ''}
+                              </span>
+                            ) : null}
                           </p>
                           <Button
                             onClick={() => setQuoteTick((n) => n + 1)}
@@ -1867,19 +1835,11 @@ export function ShippingPage() {
                 ) : null}
 
                 <div className="border-t border-line pt-4">
-                  <p className="text-3xl font-bold leading-none tracking-tight tabular-nums text-ink">
-                    {formatKgNumber(sessionWeights.billableKg)}
-                    <span className="ml-1 text-base font-semibold text-ink-muted">kg</span>
-                  </p>
-                  <p className="mt-1.5 text-sm text-ink">
-                    {vi ? 'Tính phí ship theo' : 'Shipping charged on'}
-                  </p>
-                  {sessionWeights.byVolumetric ? (
-                    <p className="mt-1 text-xs font-medium text-warning">
-                      {vi ? 'Thùng to so với hàng — phí ship tính theo kích thước' : 'Box is large for its contents — charged by size'}
-                    </p>
-                  ) : null}
-                  <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-sm">
+                  <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-3 gap-y-1.5 text-sm">
+                    <dt className="font-semibold text-ink">{vi ? 'Tính phí ship theo' : 'Shipping charged on'}</dt>
+                    <dd className="text-right text-lg font-bold tabular-nums text-ink">
+                      {formatKgNumber(sessionWeights.billableKg)} kg
+                    </dd>
                     <dt className="text-ink-muted">{vi ? 'Nặng thật' : 'Actual weight'}</dt>
                     <dd className="text-right tabular-nums text-ink">
                       {formatKgNumber(sessionWeights.actualKg)} kg
@@ -1899,6 +1859,11 @@ export function ShippingPage() {
                       {sessionWeights.boxSizes.length === 0 ? '—' : sessionWeights.boxSizes.join(' · ')}
                     </dd>
                   </dl>
+                  {sessionWeights.byVolumetric ? (
+                    <p className="mt-2 text-xs font-medium text-warning">
+                      {vi ? 'Thùng to so với hàng — phí ship tính theo kích thước' : 'Box is large for its contents — charged by size'}
+                    </p>
+                  ) : null}
                 </div>
 
                 {lastReason || selectedReturns.length > 0 ? (
@@ -1929,6 +1894,7 @@ export function ShippingPage() {
                   </div>
                 ) : null}
 
+                {selected?.kind === 'shipment' ? (
                 <div className="border-t border-line pt-4">
                   <p className="text-sm font-semibold text-ink">
                     {vi ? 'Dòng thời gian' : 'Timeline'}
@@ -1936,13 +1902,7 @@ export function ShippingPage() {
                   <div className="mt-2 max-h-36 space-y-1.5 overflow-y-auto pr-1 text-xs">
                     {events.length === 0 ? (
                       <p className="text-ink-subtle">
-                        {selected?.kind === 'packed'
-                          ? vi
-                            ? 'Chưa có vận đơn — bấm Tạo vận đơn & in nhãn.'
-                            : 'No shipment yet — create the shipment.'
-                          : vi
-                            ? 'Chưa có sự kiện.'
-                            : 'No events yet.'}
+                        {vi ? 'Chưa có sự kiện.' : 'No events yet.'}
                       </p>
                     ) : (
                       events.map((event) => (
@@ -1960,7 +1920,9 @@ export function ShippingPage() {
                     )}
                   </div>
                 </div>
+                ) : null}
 
+                {selected?.kind === 'shipment' ? (
                 <div className="space-y-3 border-t border-line pt-4">
                   {carrierManaged && selected?.kind === 'shipment' ? (
                     <div className="space-y-2">
@@ -2165,13 +2127,9 @@ export function ShippingPage() {
                   <p className="text-sm font-semibold text-ink">
                     {vi ? 'Xác nhận trên hệ thống' : 'System confirmation'}
                   </p>
-                  <div className="flex flex-col items-center justify-center rounded-lg border border-line bg-surface-alt px-3 py-3 text-center">
-                    <StylusSignatureGraphic />
-                    <p className="mt-1 text-xs text-ink-muted">
-                      {deliveryNote}
-                    </p>
-                  </div>
+                  <p className="text-xs text-ink-muted">{deliveryNote}</p>
                 </div>
+                ) : null}
               </div>
               </div>
             </aside>
@@ -2184,27 +2142,23 @@ export function ShippingPage() {
         {/* Điện thoại: nút phụ một hàng vuốt ngang, nút chính cả bề ngang bên dưới (không chồng 4 hàng che nội dung). */}
         <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-4 max-sm:flex-col max-sm:items-stretch max-sm:gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:[scrollbar-width:none]">
-            {isAdmin ? (
-              <Button
-                disabled={actionBusy}
-                onClick={() => {
-                  setActionBusy(true)
-                  void scanOverdueShipments()
-                    .then(async (flagged) => {
-                      await reload()
-                      showToast(
-                        vi ? `Đã gắn quá hạn: ${flagged}.` : `Flagged overdue: ${flagged}.`,
-                      )
-                    })
-                    .catch((err: unknown) => showToast(formatApiError(err)))
-                    .finally(() => setActionBusy(false))
-                }}
-                variant="secondary"
-                size="sm"
-                className="shrink-0"
-              >
-                {vi ? 'Quét quá hạn' : 'Scan overdue'}
-              </Button>
+            {primaryAction === 'start' && selected?.kind === 'packed' ? (
+              <p className="min-w-0 truncate text-sm text-ink-muted">
+                <span className="font-mono font-semibold text-ink">{panelCode}</span>
+                {expressCarrier ? (
+                  <span>{vi ? ' · Hỏa tốc · Ahamove' : ' · Express · Ahamove'}</span>
+                ) : chosenQuote && !chosenQuote.unavailableReason ? (
+                  <>
+                    <span>{' · '}{chosenQuote.serviceName}</span>
+                    <span className="font-semibold tabular-nums text-ink">
+                      {' · '}
+                      {formatCurrency(chosenQuote.totalCostVnd)}
+                    </span>
+                  </>
+                ) : (
+                  <span>{vi ? ' · chưa chọn dịch vụ' : ' · no service chosen yet'}</span>
+                )}
+              </p>
             ) : null}
             {isAdmin &&
             selected?.kind === 'shipment' &&
