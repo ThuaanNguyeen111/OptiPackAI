@@ -1,6 +1,8 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsBoolean, IsEnum, IsIn, IsInt, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { Type } from 'class-transformer';
 import { MarketplacePlatform } from '../../marketplace-integration/enums/platform.enum';
+import { TrimText } from '../../warehouse/dto/trim-text.transform';
 
 export class CreateColorDto {
   @ApiProperty({ example: 'DEN' }) @Matches(/^[A-Z]{2,10}$/, { message: 'code 2-10 CHỮ HOA không dấu' }) code!: string;
@@ -13,7 +15,7 @@ export class UpdateColorDto {
 }
 
 class SkuAttrs {
-  @ApiPropertyOptional({ example: 'Áo thun basic đen size M' }) @IsOptional() @IsString() @MinLength(2) @MaxLength(150) name?: string;
+  @ApiPropertyOptional({ example: 'Áo thun basic đen size M' }) @IsOptional() @TrimText() @IsString() @MinLength(2, { message: 'Tên SKU tối thiểu 2 ký tự (không tính khoảng trắng đầu/cuối)' }) @MaxLength(150, { message: 'Tên SKU tối đa 150 ký tự' }) name?: string;
   @ApiPropertyOptional({ enum: ['nam', 'nu', 'unisex'] }) @IsOptional() @IsIn(['nam', 'nu', 'unisex']) gender?: 'nam' | 'nu' | 'unisex';
   @ApiPropertyOptional() @IsOptional() @IsNumber() @Min(0.1) @Max(500) length_cm?: number;
   @ApiPropertyOptional() @IsOptional() @IsNumber() @Min(0.1) @Max(500) width_cm?: number;
@@ -28,19 +30,29 @@ export class CreateMasterSkuDto extends SkuAttrs {
   @ApiProperty({ example: 5, description: 'Số mẫu 1..999 -> ghép thành 005' }) @IsInt() @Min(1) @Max(999) model_no!: number;
   @ApiProperty({ example: 'DEN' }) @Matches(/^[A-Z]{2,10}$/) color_code!: string;
   @ApiProperty({ example: 'M', description: 'Phải thuộc thang size của danh mục' }) @Matches(/^[A-Z0-9.]{1,6}$/) size!: string;
-  @ApiProperty({ example: 'Áo thun basic đen size M' }) @IsString() @MinLength(2) @MaxLength(150) declare name: string;
+  @ApiProperty({ example: 'Áo thun basic đen size M' }) @TrimText() @IsString() @MinLength(2, { message: 'Tên SKU tối thiểu 2 ký tự (không tính khoảng trắng đầu/cuối)' }) @MaxLength(150, { message: 'Tên SKU tối đa 150 ký tự' }) declare name: string;
 }
 
 /** Chỉ sửa được thuộc tính mô tả. Mã + danh mục/mẫu/màu/size KHÓA — sai thì dùng "Thay thế SKU". */
 export class UpdateMasterSkuDto extends SkuAttrs {}
 
 /** Thay thế: tạo SKU mới (đổi 1 hoặc nhiều thành phần), chuyển liên kết sàn, khóa SKU cũ. */
-export class ReplaceMasterSkuDto {
-  @ApiPropertyOptional() @IsOptional() @Matches(/^[A-Z0-9]{2,12}$/) category_code?: string;
-  @ApiPropertyOptional() @IsOptional() @IsInt() @Min(1) @Max(999) model_no?: number;
-  @ApiPropertyOptional() @IsOptional() @Matches(/^[A-Z]{2,10}$/) color_code?: string;
-  @ApiPropertyOptional() @IsOptional() @Matches(/^[A-Z0-9.]{1,6}$/) size?: string;
-  @ApiProperty({ example: 'Đặt nhầm màu' }) @IsString() @MinLength(3) @MaxLength(300) reason!: string;
+/**
+ * 20/12/2026 — Thay thế chỉ đổi DANH MỤC và/hoặc SỐ MẪU. Màu / size là món hàng khác
+ * (gửi khác mã cũ → 400 MSKU_REPLACE_COLOR_SIZE_LOCKED). 2 trường giữ để client cũ
+ * gửi đúng giá trị hiện tại không bị 400 do whitelist.
+ */
+class ReplaceTarget {
+  @ApiPropertyOptional({ example: 'ATHUN', description: 'Danh mục CẤP 2 mới' }) @IsOptional() @Matches(/^[A-Z0-9]{2,12}$/, { message: 'Mã danh mục 2-12 ký tự CHỮ HOA/số' }) category_code?: string;
+  @ApiPropertyOptional({ example: 6, description: 'Số mẫu mới 1..999' }) @IsOptional() @Type(() => Number) @IsInt({ message: 'Số mẫu phải là số nguyên' }) @Min(1, { message: 'Số mẫu từ 1 đến 999' }) @Max(999, { message: 'Số mẫu từ 1 đến 999' }) model_no?: number;
+}
+
+export class ReplaceCheckQueryDto extends ReplaceTarget {}
+
+export class ReplaceMasterSkuDto extends ReplaceTarget {
+  @ApiPropertyOptional({ description: 'KHÔNG đổi được — chỉ nhận đúng màu hiện tại' }) @IsOptional() @Matches(/^[A-Z]{2,10}$/) color_code?: string;
+  @ApiPropertyOptional({ description: 'KHÔNG đổi được — chỉ nhận đúng size hiện tại' }) @IsOptional() @Matches(/^[A-Z0-9.]{1,6}$/) size?: string;
+  @ApiProperty({ example: 'Đặt nhầm số mẫu' }) @TrimText() @IsString() @MinLength(3, { message: 'Lý do tối thiểu 3 ký tự (không tính khoảng trắng đầu/cuối)' }) @MaxLength(300, { message: 'Lý do tối đa 300 ký tự' }) reason!: string;
 }
 
 export class CreateMappingDto {

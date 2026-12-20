@@ -6,6 +6,9 @@ export const MASTER_SKU_ERROR_CODES = {
   NOTHING_TO_UPDATE: 'MSKU_NOTHING_TO_UPDATE',
   HAS_MAPPINGS: 'MSKU_HAS_MAPPINGS', // vô hiệu hóa khi còn SKU sàn nối vào
   REPLACE_SAME: 'MSKU_REPLACE_SAME', // thay thế mà không đổi thành phần nào
+  // 20/12/2026 — mã đã nối sàn là cố định; thay thế chỉ đổi danh mục / số mẫu
+  REPLACE_HAS_MAPPINGS: 'MSKU_REPLACE_HAS_MAPPINGS',
+  REPLACE_COLOR_SIZE_LOCKED: 'MSKU_REPLACE_COLOR_SIZE_LOCKED',
   COLOR_NOT_FOUND: 'COLOR_NOT_FOUND',
   COLOR_INACTIVE: 'COLOR_INACTIVE',
   COLOR_CODE_IN_USE: 'COLOR_CODE_IN_USE',

@@ -5,7 +5,7 @@ import { ColorDocument } from './schemas/color.schema';
 import { MasterSkuDocument } from './schemas/master-sku.schema';
 import { MarketplaceSkuMappingDocument } from './schemas/marketplace-sku-mapping.schema';
 import {
-  CreateColorDto, CreateMappingDto, CreateMasterSkuDto, ReplaceMasterSkuDto, UpdateColorDto, UpdateMasterSkuDto,
+  CreateColorDto, CreateMappingDto, CreateMasterSkuDto, ReplaceCheckQueryDto, ReplaceMasterSkuDto, UpdateColorDto, UpdateMasterSkuDto,
 } from './dto/master-sku.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -115,8 +115,17 @@ export class MasterSkusController {
   @Post(':code/reactivate') @Roles(UserRole.ADMIN)
   async reactivate(@Param('code') code: string): Promise<Record<string, unknown>> { return skuRes(await this.service.setActive(code, true)); }
 
+  @Get(':code/replace-check') @Roles(UserRole.ADMIN)
+  @ApiOperation({ summary: 'Kiểm trước Thay thế SKU (cùng luật với POST replace): allowed + danh sách lý do chặn + SKU sàn đang nối.' })
+  async replaceCheck(@Param('code') code: string, @Query() dto: ReplaceCheckQueryDto): Promise<Record<string, unknown>> {
+    return { ...(await this.service.checkReplace(code, dto)) };
+  }
+
   @Post(':code/replace') @Roles(UserRole.ADMIN)
-  @ApiOperation({ summary: "THAY THẾ SKU đặt sai: tạo SKU mới + chuyển liên kết sàn + khóa SKU cũ (replaced_by), 1 transaction." })
+  @ApiOperation({
+    summary: 'THAY THẾ SKU đặt sai (chỉ khi CHƯA nối sàn): đổi danh mục / số mẫu, chuyển tồn + lô + giữ chỗ, khóa SKU cũ (replaced_by), 1 transaction.',
+    description: 'Chặn: SKU đã tắt (MSKU_INACTIVE), đang nối sàn (MSKU_REPLACE_HAS_MAPPINGS), đổi màu/size (MSKU_REPLACE_COLOR_SIZE_LOCKED), không đổi gì (MSKU_REPLACE_SAME), size ngoài thang size (MSKU_SIZE_NOT_IN_SCALE), mã mới đã có (MSKU_ALREADY_EXISTS).',
+  })
   async replace(@Param('code') code: string, @Body() dto: ReplaceMasterSkuDto, @CurrentUser() user: AuthenticatedUser): Promise<Record<string, unknown>> {
     const r = await this.service.replace(code, dto, user.userId);
     return { oldSku: skuRes(r.oldSku), newSku: skuRes(r.newSku), movedMappings: r.movedMappings };

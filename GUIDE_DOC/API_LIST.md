@@ -750,6 +750,7 @@ Lỗi: `DOC_NO_ORDERS` (409, nhóm không còn đơn hợp lệ), `DOC_SHIPMENT_
 | POST                  | `/master-skus`                                                         | Admin                                    | Tạo — hệ thống tự ghép mã                  |
 | PATCH · DELETE        | `/master-skus/:code`                                                   | Admin                                    | Sửa thuộc tính mô tả · vô hiệu hóa         |
 | POST                  | `/master-skus/:code/reactivate` · `/:code/replace` · `/:code/mappings` | Admin                                    | Kích hoạt lại · Thay thế SKU · Nối SKU sàn |
+| 🆕 GET | `/master-skus/:code/replace-check?category_code=&model_no=` | Admin | **20/12/2026** — kiểm trước Thay thế SKU, cùng luật với `POST /:code/replace`; xem mục 46 |
 | DELETE                | `/master-skus/mappings/:id`                                            | Admin                                    | Bỏ nối                                     |
 
 > 🔄 K4a: `pick-item` + Picking List lọc thêm platform/shop_id; pick-item chạy trong 1 transaction. Request/response không đổi.
@@ -989,6 +990,26 @@ Mỗi lần nhập hàng tạo **lô** có **ngày nhập kho** (`received_at`).
 - **Thông báo mới** `consolidation_name_mismatch` (warning) → Store Owner, Shipping Coordinator, nhân viên kho đang giữ nhóm — khi đơn gom đến muộn / gộp tay làm nhóm có ≥ 2 tên khác nhau.
 - **Lịch sử** (`activity_logs`, loại `orders`): `order_group.split`, `order_group.merged`, `order_group.recipient_names_differ`.
 - So tên không phân biệt hoa thường, dấu, khoảng trắng; tên có `*` (sàn che) không đem so.
+
+## 46. 🆕 20/12/2026 — Thay thế SKU nội bộ: chỉ khi chưa nối sàn, chỉ đổi danh mục / số mẫu
+
+Mã đã nối sàn là cố định (sàn còn mang mã cũ). `POST /master-skus/:code/replace` body `{ category_code?, model_no?, reason }` (lý do 3–300 ký tự sau khi bỏ khoảng trắng). Được đổi khi đủ: SKU đang hoạt động, **chưa nối SKU sàn nào**, chỉ đổi danh mục và/hoặc số mẫu, mã mới chưa có. Tồn, lô, giữ chỗ chuyển sang mã mới; SKU cũ khoá + `replacedBy`. Response giữ `movedMappings` (luôn 0).
+
+Lỗi, kiểm theo thứ tự (POST ném lỗi đầu tiên):
+
+| # | Trường hợp | Mã lỗi | HTTP |
+|---|---|---|---|
+| 1 | Không có SKU | `MSKU_NOT_FOUND` | 404 |
+| 2 | SKU đã tắt / đã được thay (câu báo nêu mã thay thế) | `MSKU_INACTIVE` | 409 |
+| 3 | Đang nối SKU sàn — `details.mappings[{ platform, shopId, sellerSku }]` | `MSKU_REPLACE_HAS_MAPPINGS` | 409 |
+| 4 | Gửi `color_code` / `size` khác mã cũ | `MSKU_REPLACE_COLOR_SIZE_LOCKED` | 400 |
+| 5 | Không đổi gì | `MSKU_REPLACE_SAME` | 400 |
+| 6 | Danh mục mới không có / cấp 1 / đã tắt | lỗi danh mục (`CAT_*`) | 400 / 404 / 409 |
+| 7 | Size cũ ngoài thang size danh mục mới | `MSKU_SIZE_NOT_IN_SCALE` | 400 |
+| 8 | Mã mới đã có (kể cả đã tắt) — kiểm trước khi ghi | `MSKU_ALREADY_EXISTS` | 409 |
+| 9 | Có người nối sàn đúng lúc đổi — kiểm lại trong giao dịch | `MSKU_REPLACE_HAS_MAPPINGS` | 409 |
+
+`GET /master-skus/:code/replace-check?category_code=&model_no=` (Admin) trả `{ currentSku, newSku, allowed, issues: [{ code, message }], mappings }` — cùng luật, liệt kê mọi lý do, không ném lỗi nghiệp vụ (chỉ 404 khi không có SKU, 400 khi sai định dạng). Kèm theo: tên SKU (tạo / sửa) bỏ khoảng trắng đầu/cuối trước khi kiểm 2–150 ký tự. Web đã làm (AOFP-650); app: `MOBILE_UPDATE_CHECKLIST.md` mục 8j.
 
 ## 45. 🆕 11/12/2026 — Phiếu nhập phải khớp số trên phiếu, Từ chối lô, AI đọc sai; hỏa tốc thiếu hàng (AOFP-553 – 555)
 
