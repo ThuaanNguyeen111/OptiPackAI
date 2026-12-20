@@ -44,6 +44,7 @@ import {
 } from '../api/shipments.api'
 import {
   getShippingRecipients,
+  type RecipientPreview,
   listShippingCarriers,
   openShippingDocument,
   quoteShippingGroup,
@@ -165,6 +166,17 @@ function shipmentMatchesQuery(shipment: Shipment, q: string): boolean {
 }
 
 /** Điểm đến: địa chỉ đã sửa gửi hãng, nếu không có thì địa chỉ người nhận trên đơn. */
+/** Cùng người + cùng địa chỉ (nhiều đơn của một người) chỉ hiện một dòng. */
+function dedupeRecipients(rows: RecipientPreview[]): RecipientPreview[] {
+  const seen = new Set<string>()
+  return rows.filter((row) => {
+    const key = [row.name, row.phone, row.street, row.wardName, row.provinceName, row.address].join('|')
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
 function rowDestination(row: QueueRow, vi: boolean): string {
   if (row.kind === 'packed') return vi ? 'Chưa tạo vận đơn' : 'No shipment yet'
   const { toLocation, recipientAddress, carrierName, carrierCode } = row.shipment
@@ -549,6 +561,24 @@ export function ShippingPage() {
       cancelled = true
     }
   }, [packedGroupId, carrierChoice, expressCarrier])
+
+  // 20/12/2026 — nhóm hỏa tốc không có form địa chỉ nhưng người điều phối vẫn phải thấy giao tới đâu.
+  const [expressTo, setExpressTo] = useState<{ groupId: string; rows: RecipientPreview[] } | null>(null)
+  useEffect(() => {
+    if (!packedGroupId || !expressCarrier) return
+    let cancelled = false
+    void getShippingRecipients(packedGroupId)
+      .then((res) => {
+        if (!cancelled) setExpressTo({ groupId: packedGroupId, rows: res.recipients })
+      })
+      .catch(() => {
+        if (!cancelled) setExpressTo({ groupId: packedGroupId, rows: [] })
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [packedGroupId, expressCarrier])
+  const expressRecipients = expressTo && expressTo.groupId === packedGroupId ? expressTo.rows : null
 
   useEffect(() => {
     if (noQuote) return
@@ -1277,6 +1307,27 @@ export function ShippingPage() {
                           </span>
                         ) : null}
                       </p>
+                    ) : null}
+                    {expressRecipients === null ? (
+                      <p className="text-xs text-ink-muted">{vi ? 'Đang tải địa chỉ giao…' : 'Loading address…'}</p>
+                    ) : expressRecipients.length > 0 ? (
+                      <div className="space-y-2 border-t border-line pt-2">
+                        <p className="text-xs font-medium text-ink-muted">{vi ? 'Giao tới' : 'Deliver to'}</p>
+                        {dedupeRecipients(expressRecipients).map((row) => (
+                          <div key={row.orderId} className="text-sm">
+                            <p className="text-ink">
+                              {compactAddress(row.street, row.wardName, row.provinceName) ||
+                                row.address ||
+                                (vi ? 'Chưa có địa chỉ' : 'No address yet')}
+                            </p>
+                            <p className="text-xs text-ink-muted">
+                              {[row.name, row.phone].filter(Boolean).join(' · ')}
+                              {row.isDemo ? (vi ? ' · Địa chỉ mô phỏng' : ' · Demo address') : ''}
+                            </p>
+                            {row.errorMessage ? <Alert tone="danger">{row.errorMessage}</Alert> : null}
+                          </div>
+                        ))}
+                      </div>
                     ) : null}
                     <p className="text-xs text-ink-muted">
                       {vi
