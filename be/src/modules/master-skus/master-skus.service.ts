@@ -23,8 +23,27 @@ import {
   StockReservationTotalDocument,
 } from '../order-groups/schemas/stock-reservation.schema';
 import { moveReservations } from '../order-groups/reservation-key.util';
+import { Order, OrderDocument } from '../orders/schemas/order.schema';
+import { notPackableStatuses } from '../orders/order-sync-policy';
 import { stockKeyOf } from './stock-key.util';
 import { normalizeSellerSku } from './seller-sku.util';
+
+/**
+ * 20/12/2026 — chọn liên kết còn lại để dòng tồn đổi sang mã sàn của nó khi bỏ nối 1 SKU sàn:
+ * ưu tiên cùng sàn + cùng shop, rồi liên kết tạo gần nhất.
+ */
+export function pickSuccessorMapping<T extends { platform: string; shop_id: string; created_at?: Date }>(
+  removed: { platform: string; shop_id: string },
+  others: T[],
+): T | null {
+  const time = (m: T): number => m.created_at?.getTime() ?? 0;
+  const sorted = [...others].sort((a, b) => {
+    const aSame = a.platform === removed.platform && a.shop_id === removed.shop_id ? 1 : 0;
+    const bSame = b.platform === removed.platform && b.shop_id === removed.shop_id ? 1 : 0;
+    return bSame - aSame || time(b) - time(a);
+  });
+  return sorted[0] ?? null;
+}
 
 export function buildMasterSkuCode(p: { category_code: string; model_no: number; color_code: string; size: string }): string {
   return `${p.category_code}-${String(p.model_no).padStart(3, '0')}-${p.color_code}-${p.size}`;
@@ -93,6 +112,8 @@ export class MasterSkusService {
     // 21/10/2026 — giữ chỗ đi theo khóa tồn khi nối / bỏ nối / thay SKU nội bộ.
     @Optional() @InjectModel(StockReservation.name) private readonly reservationModel?: Model<StockReservationDocument>,
     @Optional() @InjectModel(StockReservationTotal.name) private readonly reservationTotalModel?: Model<StockReservationTotalDocument>,
+    // 20/12/2026 — bỏ nối: kiểm đơn chưa xử lý xong của SKU sàn đang giữ hàng.
+    @Optional() @InjectModel(Order.name) private readonly orderModel?: Model<OrderDocument>,
   ) {
     this.lots = new StockLotLedger(stockLotModel);
   }
@@ -511,33 +532,75 @@ export class MasterSkusService {
 
   /**
    * K4b — Bỏ nối. Tồn đã GỘP CHUNG dưới SKU nội bộ thì không tách ngược được (không
-   * biết cái nào của sàn nào) -> chặn khi SKU nội bộ còn hàng. Bỏ liên kết CUỐI CÙNG
-   * thì gỡ nhãn các dòng tồn (đều đã = 0) để quay về cách tính theo SKU sàn.
+   * biết cái nào của sàn nào) -> bỏ liên kết CUỐI CÙNG mà SKU nội bộ còn hàng bị chặn.
+   *
+   * 20/12/2026 — SKU nội bộ còn liên kết khác thì KHÔNG phải tách gì: tồn vẫn nằm dưới
+   * SKU nội bộ, nên cho bỏ nối. Chỉ chặn khi SKU sàn này còn đơn chưa xử lý xong đang
+   * giữ hàng (bỏ nối lúc đó đơn mất hàng để lấy). Bỏ xong, các dòng tồn đang ghi mã sàn
+   * vừa bỏ tự đổi sang mã sàn của liên kết còn lại để màn kho không hiện mã cũ.
+   * Bỏ liên kết cuối cùng thì gỡ nhãn các dòng tồn (đều đã = 0) như trước.
    */
   async deleteMapping(id: string): Promise<void> {
     if (!Types.ObjectId.isValid(id)) this.fail(E.MAPPING_NOT_FOUND, 'Mã không hợp lệ.', HttpStatus.BAD_REQUEST);
     const mapping = await this.mappingModel.findById(id);
     if (!mapping) this.fail(E.MAPPING_NOT_FOUND, 'Không tìm thấy liên kết.', HttpStatus.NOT_FOUND);
-    const pooled = await this.pooledUnits(mapping.master_sku);
-    if (pooled > 0) {
-      this.fail(E.HAS_POOLED_STOCK, `SKU nội bộ "${mapping.master_sku}" đang giữ ${String(pooled)} đơn vị tồn gộp chung — chuyển/kiểm kê về 0 trước khi bỏ nối.`, HttpStatus.CONFLICT);
+    const others = await this.mappingModel.find({ master_sku: mapping.master_sku, _id: { $ne: mapping._id } }).lean();
+    if (others.length === 0) {
+      const pooled = await this.pooledUnits(mapping.master_sku);
+      if (pooled > 0) {
+        this.fail(E.HAS_POOLED_STOCK, `SKU nội bộ "${mapping.master_sku}" đang giữ ${String(pooled)} đơn vị tồn gộp chung — chuyển/kiểm kê về 0 trước khi bỏ nối.`, HttpStatus.CONFLICT);
+      }
+    } else {
+      await this.assertNoPendingOrders(mapping);
     }
+    const successor = pickSuccessorMapping(mapping, others);
     await this.runTx(async (session) => {
       await this.mappingModel.deleteOne({ _id: mapping._id }, { session });
-      // Giữ chỗ của đúng SKU sàn này quay về khóa theo SKU sàn.
-      await this.moveReservationKey(
-        { stock_key: stockKeyOf(mapping.master_sku, '', '', ''), platform: mapping.platform, shop_id: mapping.shop_id },
-        mapping.seller_sku_normalized,
-        null,
-        session,
-        stockKeyOf(undefined, mapping.platform, mapping.shop_id, mapping.seller_sku),
-      );
       const left = await this.mappingModel.countDocuments({ master_sku: mapping.master_sku }).session(session);
       if (left === 0) {
+        // Giữ chỗ của đúng SKU sàn này quay về khóa theo SKU sàn.
+        await this.moveReservationKey(
+          { stock_key: stockKeyOf(mapping.master_sku, '', '', ''), platform: mapping.platform, shop_id: mapping.shop_id },
+          mapping.seller_sku_normalized,
+          null,
+          session,
+          stockKeyOf(undefined, mapping.platform, mapping.shop_id, mapping.seller_sku),
+        );
         await this.assignmentModel.updateMany({ master_sku: mapping.master_sku }, { $set: { master_sku: null } }, { session });
         await this.lots.relabel({ master_sku: mapping.master_sku }, null, session);
+      } else if (successor) {
+        await this.assignmentModel.updateMany(
+          { master_sku: mapping.master_sku, platform: mapping.platform, shop_id: mapping.shop_id, seller_sku_normalized: mapping.seller_sku_normalized },
+          { $set: { platform: successor.platform, shop_id: successor.shop_id, seller_sku: successor.seller_sku, seller_sku_normalized: successor.seller_sku_normalized } },
+          { session },
+        );
       }
     });
+  }
+
+  /**
+   * 20/12/2026 — SKU sàn còn đơn chưa xử lý xong (chưa lấy hàng xong) đang giữ hàng thì không bỏ nối
+   * được: báo rõ đơn nào cần xử lý trước. Giữ chỗ nằm theo SKU nội bộ nên đối chiếu lại với mã sàn
+   * trong từng đơn.
+   */
+  private async assertNoPendingOrders(mapping: MarketplaceSkuMappingDocument): Promise<void> {
+    if (!this.reservationModel || !this.orderModel) return;
+    const holding = await this.reservationModel.find({ stock_key: stockKeyOf(mapping.master_sku, '', '', ''), status: 'active' }).lean();
+    const groupIds = holding.filter((r) => r.quantity_needed > r.quantity_picked).map((r) => r.order_group_id);
+    if (groupIds.length === 0) return;
+    const orders = await this.orderModel
+      .find({ platform: mapping.platform, shop_id: mapping.shop_id, consolidated_group_id: { $in: groupIds }, status: { $nin: notPackableStatuses() } })
+      .select('platform_order_id items.sku')
+      .lean();
+    const pending = orders.filter((o) => o.items.some((item) => normalizeSellerSku(item.sku) === mapping.seller_sku_normalized));
+    if (pending.length === 0) return;
+    const ids = pending.map((o) => o.platform_order_id);
+    const shown = ids.slice(0, 5).join(', ') + (ids.length > 5 ? `, … (+${String(ids.length - 5)})` : '');
+    this.fail(
+      E.HAS_PENDING_ORDERS,
+      `SKU sàn "${mapping.seller_sku}" còn ${String(ids.length)} đơn chưa xử lý xong đang giữ hàng (${shown}) — lấy hàng xong hoặc hủy các đơn này trước khi bỏ nối.`,
+      HttpStatus.CONFLICT,
+    );
   }
 
   /** K4b — tổng tồn đang gắn nhãn 1 SKU nội bộ (mọi kho, mọi ô). */

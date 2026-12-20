@@ -65,6 +65,7 @@ import { ProductModelsTab } from './admin-warehouse/ProductModelsTab'
 import { WarehouseLocationFields, type WarehouseLocation } from '../components/warehouse/WarehouseLocationFields'
 import { nextWarehouseCode } from '../api/warehouse.api'
 import { cn } from '../lib/cn'
+import { stockSkuLabel } from '../lib/stock-sku-label'
 import { useConfirm } from '../components/ui/use-confirm'
 import { formatApiError, getApiErrorCode, getApiErrorDetailList } from '../lib/api'
 import { describeBinPlacementBlock, overCapacityQuestion } from '../lib/bin-placement'
@@ -141,11 +142,12 @@ function binStockHint(
   assignments: ReadonlyArray<{
     binLocationId: string
     sellerSku: string
+    masterSku: string | null
     quantityOnHand: number
   }>,
 ): string | undefined {
   const stock = assignments.find((row) => row.binLocationId === binId)
-  return stock ? `${stock.sellerSku} × ${stock.quantityOnHand}` : undefined
+  return stock ? `${stockSkuLabel(stock).primary} × ${stock.quantityOnHand}` : undefined
 }
 
 type AreaId = 'catalog' | 'warehouse'
@@ -1695,14 +1697,16 @@ function BinsTab({
   const assignmentByBinId = useMemo(() => {
     const map = new Map<
       string,
-      { sellerSku: string; quantityOnHand: number; extra: number }
+      { sku: string; otherSku: string | null; quantityOnHand: number; extra: number }
     >()
     for (const row of api.assignments) {
       if (!row.binLocationId) continue
       const current = map.get(row.binLocationId)
       if (!current) {
+        const label = stockSkuLabel(row)
         map.set(row.binLocationId, {
-          sellerSku: row.sellerSku,
+          sku: label.primary,
+          otherSku: label.secondary,
           quantityOnHand: row.quantityOnHand,
           extra: 0,
         })
@@ -1739,7 +1743,8 @@ function BinsTab({
         const stock = assignmentByBinId.get(bin.id)
         const hay = [
           bin.binCode,
-          stock?.sellerSku ?? '',
+          stock?.sku ?? '',
+          stock?.otherSku ?? '',
           bin.designated?.categoryCode ?? '',
           bin.designated?.size ?? '',
           bin.designated?.colorCode ?? '',
@@ -2310,8 +2315,13 @@ label={vi ? 'Sức chứa mỗi ô' : 'Capacity per cell'}
                   <TableCell>
                     {stock ? (
                       <span className="whitespace-nowrap font-medium text-ink">
-                        {stock.sellerSku}
+                        {stock.sku}
                         {stock.extra > 0 ? ` +${stock.extra}` : ''}
+                        {stock.otherSku ? (
+                          <span className="block text-xs font-normal text-ink-muted">
+                            {vi ? 'SKU sàn' : 'Marketplace SKU'} {stock.otherSku}
+                          </span>
+                        ) : null}
                       </span>
                     ) : (
                       <span className="text-ink-muted">
@@ -3144,7 +3154,7 @@ function StockTab({
               )
               const binLabel = displayRef(row.binCode, vi ? 'Chưa có mã' : 'No code')
               const low = isLowStock(row)
-              const sameMaster = row.masterSku && row.masterSku === row.sellerSku
+              const skuLabel = stockSkuLabel(row)
               const movements = movementsById[row.id] ?? []
               const ledgerLoading = ledgerLoadingId === row.id
 
@@ -3153,18 +3163,13 @@ function StockTab({
                   <TableRow selected={expanded}>
                     <TableCell className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-mono text-sm font-medium text-ink">{row.sellerSku}</span>
+                        <span className="font-mono text-sm font-medium text-ink">{skuLabel.primary}</span>
                         {row.masterSku ? (
-                          <Badge tone="neutral">
-                            {sameMaster
-                              ? vi
-                                ? 'Tồn chung'
-                                : 'Pooled'
-                              : `${vi ? 'Tồn chung' : 'Pooled'} ${row.masterSku}`}
-                          </Badge>
+                          <Badge tone="neutral">{vi ? 'Tồn chung' : 'Pooled'}</Badge>
                         ) : null}
                       </div>
                       <p className="mt-0.5 text-xs text-ink-muted">
+                        {skuLabel.secondary ? `${vi ? 'SKU sàn' : 'Marketplace SKU'} ${skuLabel.secondary} · ` : ''}
                         {platformName(row.platform)} · {row.shopId}
                       </p>
                     </TableCell>

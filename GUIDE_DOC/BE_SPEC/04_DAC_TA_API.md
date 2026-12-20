@@ -219,7 +219,7 @@
 | DELETE | `/master-skus/:code/permanent` | Admin | — | 🆕 10/10/2026 — XOÁ HẲN SKU nội bộ tạo nhầm. Chỉ khi chưa từng dùng: không còn SKU sàn nối vào (MSKU_HAS_MAPPINGS), không nằm trên ô (MSKU_HAS_STOCK), chưa có nhập–xuất (MSKU_HAS_HISTORY). |
 | POST | `/master-skus/:code/reactivate` | Admin | — | Bật lại SKU nội bộ đã ngừng dùng. |
 | POST | `/master-skus/:code/replace` | Admin | `ReplaceMasterSkuDto` | 🆕 K4a — THAY THẾ SKU đặt sai: tạo SKU mới + chuyển liên kết sàn + khóa SKU cũ (replaced_by), 1 transaction. |
-| DELETE | `/master-skus/mappings/:id` | Admin | — | Bỏ nối 1 SKU sàn. 🔄 K4b: chặn nếu SKU nội bộ còn tồn gộp chung (MAP_HAS_POOLED_STOCK). |
+| DELETE | `/master-skus/mappings/:id` | Admin | — | Bỏ nối 1 SKU sàn. 🔄 K4b: chặn bỏ liên kết cuối cùng nếu SKU nội bộ còn tồn gộp chung (MAP_HAS_POOLED_STOCK); 🔄 20/12/2026: còn liên kết khác thì bỏ được (chỉ chặn khi SKU sàn còn đơn đang giữ hàng — MAP_HAS_PENDING_ORDERS). |
 | POST | `/master-skus/sync-stock` | Admin | — | 🆕 K4b — Gắn nhãn/gộp tồn cho MỌI liên kết (liên kết tạo trước K4b). Chạy lại nhiều lần an toàn. |
 | GET | `/master-skus/unmapped-seller-skus` | Admin, Store Owner | — | 🆕 K4a — SKU sàn đã đồng bộ về nhưng chưa nối SKU nội bộ (việc cần làm). |
 | GET | `/master-skus/unpooled-stock` | Admin, Store Owner | — | 🆕 K4b — Dòng tồn > 0 CHƯA tính theo SKU nội bộ: notMapped (cần nối) + mappedNotSynced (cần bấm đồng bộ). |

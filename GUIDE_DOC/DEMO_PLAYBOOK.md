@@ -80,7 +80,7 @@ Mở mỗi vai trò trong một cửa sổ trình duyệt riêng (hoặc chế �
 | A4  | Admin     | Màn "SKU chưa nối" → nối LISTING-1          | `GET /master-skus/unmapped-seller-skus` → `POST /master-skus/ATHUN-005-DEN-M/mappings` | Dòng tồn LISTING-1 có `masterSku`           | Tồn chuyển sang tính theo SKU nội bộ              |
 | A5  | Admin     | Nối LISTING-2                               | `POST .../mappings`                                                                    | Còn **1 dòng, tồn 10**                      | Tồn 2 listing được gộp đúng với thực tế           |
 | A6  | Admin     | Mở sổ cái của dòng tồn                      | `GET .../movements`                                                                    | Dòng `transfer_in +4`, `refType: sku_merge` | Mọi thay đổi tồn đều có dấu vết                   |
-| A7  | Admin     | Thử bỏ nối LISTING-2                        | `DELETE /master-skus/mappings/:id`                                                     | `409 MAP_HAS_POOLED_STOCK`                  | Tồn đã gộp không thể tách mà không có căn cứ      |
+| A7  | Admin     | Bỏ nối LISTING-2 (LISTING-1 vẫn nối)       | `DELETE /master-skus/mappings/:id`                                                     | Bỏ được, ô vẫn **10 cái**, hiện mã LISTING-1 | Còn liên kết khác thì tồn vẫn của SKU nội bộ, không tách gì |
 | A8  | Warehouse | Kiểm kê ô: đếm được 10, lý do "Đếm định kỳ" | `POST .../adjust`                                                                      | Sổ cái dòng `adjust`, chênh lệch 0          | Kiểm kê khớp vẫn được lưu làm bằng chứng          |
 
 ---
