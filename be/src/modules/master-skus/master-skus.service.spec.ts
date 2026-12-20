@@ -26,7 +26,7 @@ describe('MasterSkusService — K4a', () => {
   beforeEach(() => {
     colorModel = { findOne: jest.fn().mockResolvedValue({ code: 'DEN', is_active: true }), findOneAndUpdate: jest.fn() };
     skuModel = { create: jest.fn().mockImplementation((docs: Record<string, unknown>[]) => Promise.resolve(docs)), findOne: jest.fn(), findOneAndUpdate: jest.fn(), countDocuments: jest.fn(), updateOne: jest.fn() };
-    mappingModel = { findOne: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue([{}]), updateMany: jest.fn().mockResolvedValue({ modifiedCount: 2 }), countDocuments: jest.fn() };
+    mappingModel = { find: jest.fn().mockReturnValue({ lean: jest.fn().mockResolvedValue([]) }), findOne: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue([{}]), updateMany: jest.fn().mockResolvedValue({ modifiedCount: 2 }), countDocuments: jest.fn() };
     productMasterModel = {
       findOne: jest.fn().mockReturnValue({ select: jest.fn().mockReturnValue({ lean: jest.fn().mockResolvedValue({ _id: 'pm' }) }) }),
       // 10/11/2026 — autoMapForMaster: chưa có SKU sàn nào cùng mã (mặc định).

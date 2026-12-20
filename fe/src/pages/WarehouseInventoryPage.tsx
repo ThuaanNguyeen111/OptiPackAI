@@ -53,6 +53,7 @@ import {
 } from '../lib/bin-occupancy'
 import { describeBinPlacementBlock, overCapacityQuestion } from '../lib/bin-placement'
 import { cn } from '../lib/cn'
+import { stockSkuLabel } from '../lib/stock-sku-label'
 import { formatApiError, getApiErrorCode } from '../lib/api'
 import { formatDateTime } from '../utils/format'
 import { displayRef } from '../utils/displayRef'
@@ -256,7 +257,7 @@ export function WarehouseInventoryPage() {
     for (const row of current?.assignments ?? []) {
       const entry = map.get(row.binLocationId) ?? { qty: 0, skus: [], search: '' }
       entry.qty += row.quantityOnHand
-      if (row.sellerSku) entry.skus.push(row.sellerSku)
+      if (row.sellerSku) entry.skus.push(stockSkuLabel(row).primary)
       entry.search = [entry.search, row.sellerSku, row.masterSku ?? '', row.shopId].join(' ')
       map.set(row.binLocationId, entry)
     }
@@ -792,11 +793,11 @@ function ActionPanel({
       <div className="flex shrink-0 items-start justify-between gap-2 border-b border-line p-4">
         <div className="min-w-0">
           <p className="font-mono text-sm font-semibold text-ink">{row.binLabel}</p>
-          <p className="truncate text-xs text-ink">{row.sellerSku}</p>
+          <p className="truncate text-xs text-ink">{stockSkuLabel(row).primary}</p>
           <p className="text-xs text-ink-muted">
             {vi ? 'Đang có' : 'On hand'}: <strong className="text-ink">{row.quantityOnHand}</strong>
             {row.capacity !== null ? ` / ${row.capacity}` : ''}
-            {row.masterSku && row.masterSku !== row.sellerSku ? ` · ${row.masterSku}` : ''}
+            {stockSkuLabel(row).secondary ? ` · ${vi ? 'SKU sàn' : 'Marketplace SKU'} ${stockSkuLabel(row).secondary ?? ''}` : ''}
             {typeof row.minQuantity === 'number' ? ` · ${vi ? 'tối thiểu' : 'min'} ${row.minQuantity}` : ''}
           </p>
         </div>
