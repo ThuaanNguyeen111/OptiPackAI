@@ -408,13 +408,16 @@ describe('PackingPlanService', () => {
 
     it('so sánh đã lưu giữ lý do xếp hạng và ẩn số tiền cũ', async () => {
       const plan = await computed();
-      const comparison = plan.parcels[0]!.box_comparison!;
+      const comparison = plan.parcels[0]?.box_comparison;
+      if (!comparison) throw new Error('expected box_comparison');
       const reason = 'Xếp sau BOX-S: giá thùng + vật tư';
       const saved = reason + ' 5.500đ so với 3.000đ.';
       comparison.prefer = 'cheapest';
       comparison.summary = saved;
-      comparison.rows[0]!.rank_reason = saved;
-      comparison.rows[0]!.verdict = saved;
+      const firstRow = comparison.rows[0];
+      if (!firstRow) throw new Error('expected first comparison row');
+      firstRow.rank_reason = saved;
+      firstRow.verdict = saved;
       const shown = toPlanResponse(plan).parcels[0]?.boxComparison;
       expect(shown).toMatchObject({ prefer: 'cheapest', summary: reason + '.' });
       expect(shown?.rows[0]).toMatchObject({ rankReason: reason + '.', verdict: reason + '.' });
