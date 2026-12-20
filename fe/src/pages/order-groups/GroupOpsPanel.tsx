@@ -99,13 +99,14 @@ export function GroupOpsPanel({
               // 21/12/2026 — mỗi đơn 1 thẻ: đầu thẻ mã + sàn + trạng thái, người nhận, hàng (SKU dòng 1, tên dòng 2), chân thẻ nút.
               <li key={order.id} className={cn('overflow-hidden rounded-md border border-line text-xs', canceled && 'opacity-60')}>
                 <div className="space-y-1 px-2.5 py-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="flex min-w-0 items-baseline gap-1.5">
-                      <span className="font-mono text-sm font-medium text-ink">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-mono text-sm font-medium text-ink">
                         {order.platformOrderId || `${vi ? 'Đơn' : 'Order'} ${String(index + 1)}`}
-                      </span>
-                      <span className="truncate text-ink-muted">{platformName(order.platform)}</span>
-                    </p>
+                      </p>
+                      {/* 21/12/2026 — tên sàn dòng riêng để không bị cắt khi khung hẹp. */}
+                      <p className="text-ink-muted">{platformName(order.platform)}</p>
+                    </div>
                     <StatusBadge domain="order" status={order.status} locale={locale} />
                   </div>
                   {order.recipientName && order.recipientName !== 'N/A' ? (
