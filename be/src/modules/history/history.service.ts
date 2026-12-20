@@ -46,6 +46,9 @@ export interface HistoryItem {
   details: Record<string, Detail>;
   /** (13/11/2026) Ảnh bằng chứng của mốc này (VD niêm phong kiện); không có thì vắng. */
   photoUrls?: string[];
+  /** (21/12/2026) Câu chính không kèm danh sách hàng + hàng đã gộp mã trùng, để FE in mỗi mã 1 dòng. Chỉ mốc đơn về hệ thống. */
+  headline?: string;
+  lines?: { sku: string; quantity: number }[];
 }
 
 export interface HistoryListResult {
@@ -772,16 +775,26 @@ export class HistoryService {
       .lean();
     return orders.map((o) => {
       const items = arr(o.items);
+      // 21/12/2026 — đơn sàn lưu mỗi đơn vị 1 dòng (cùng SKU lặp lại) → gộp theo SKU, giữ thứ tự xuất hiện.
+      const lines: { sku: string; quantity: number }[] = [];
+      for (const i of items) {
+        const found = lines.find((l) => l.sku === i.sku);
+        if (found) found.quantity += i.quantity;
+        else lines.push({ sku: i.sku, quantity: i.quantity });
+      }
+      const headline = o.origin === 'replacement' ? 'Tạo đơn thay thế (đổi hàng)' : `Đơn ${o.platform_order_id} từ ${PLATFORM_LABELS[o.platform]} về hệ thống`;
       return {
       id: `od:${String(o._id)}`,
       occurredAt: (o as { created_at?: Date }).created_at ?? new Date(0),
       category: 'orders' as const,
       action: 'order.received',
-      summary: `${o.origin === 'replacement' ? 'Tạo đơn thay thế (đổi hàng)' : `Đơn ${o.platform_order_id} từ ${PLATFORM_LABELS[o.platform]} về hệ thống`}: ${items.map((i) => `${i.sku}×${String(i.quantity)}`).join(', ')}`,
+      summary: `${headline}: ${lines.map((l) => `${l.sku} ×${String(l.quantity)}`).join(', ')}`,
+      headline,
+      lines,
       actorId: 'system',
       orderGroupId: idStr(o.consolidated_group_id),
       entity: { type: 'order', id: String(o._id), code: o.platform_order_id },
-      skus: items.map((i) => i.sku),
+      skus: lines.map((l) => l.sku),
       quantity: items.reduce((s, i) => s + i.quantity, 0),
       fromStatus: null,
       toStatus: null,
