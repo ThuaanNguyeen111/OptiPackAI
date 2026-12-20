@@ -1,7 +1,7 @@
 import { useAbortPrevious } from '../hooks/useAbortPrevious'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Download, RefreshCw } from 'lucide-react'
+import { ArrowLeft, ChevronRight, Download, RefreshCw } from 'lucide-react'
 import {
   exportHistoryCsv,
   getOrderGroupTimeline,
@@ -95,6 +95,12 @@ function dateToIsoStart(value: string): string | undefined {
 function dateToIsoEnd(value: string): string | undefined {
   if (!value) return undefined
   return `${value}T23:59:59.999Z`
+}
+
+/** Mã nhóm rút gọn, cùng kiểu với câu "Nhóm đơn …e49405bfe9" trong lịch sử. */
+function shortGroupRef(groupId: string): string {
+  const id = groupId.trim()
+  return id.length > 10 ? `…${id.slice(-10)}` : id
 }
 
 export function HistoryPage({
@@ -396,9 +402,16 @@ export function HistoryPage({
                             setTimelineCode('')
                             setTab('timeline')
                           }}
-                          className="text-xs font-semibold text-primary hover:underline"
+                          aria-label={
+                            vi
+                              ? `Xem dòng thời gian của nhóm ${shortGroupRef(item.orderGroupId)}`
+                              : `View timeline of group ${shortGroupRef(item.orderGroupId)}`
+                          }
+                          className="mt-0.5 inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-xs font-semibold text-primary hover:bg-primary-soft hover:underline focus-visible:outline-2 focus-visible:outline-primary"
                         >
-                          {vi ? 'Xem cả đơn' : 'View whole order'}
+                          {vi ? 'Xem nhóm' : 'View group'}{' '}
+                          <span className="font-mono">{shortGroupRef(item.orderGroupId)}</span>
+                          <ChevronRight className="h-3.5 w-3.5" aria-hidden />
                         </Link>
                       ) : null}
                       {expanded ? <ActivityDetails item={item} locale={locale} /> : null}
@@ -459,6 +472,24 @@ export function HistoryPage({
                   {vi ? 'Xem' : 'View'}
                 </Button>
               </form>
+              {timelineGroupId.trim() ? (
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border-[1.5px] border-frame bg-surface px-4 py-3">
+                  <p className="text-sm text-ink">
+                    {vi ? 'Đang xem nhóm' : 'Viewing group'}{' '}
+                    <span className="font-mono font-semibold">{shortGroupRef(timelineGroupId)}</span>
+                    {!timelineLoading && timelineItems.length > 0 ? (
+                      <span className="text-ink-muted">
+                        {' · '}
+                        {vi ? `${timelineItems.length} thao tác` : `${timelineItems.length} actions`}
+                      </span>
+                    ) : null}
+                  </p>
+                  <Button variant="secondary" size="sm" onClick={() => setTab('list')}>
+                    <ArrowLeft className="h-4 w-4" />
+                    {vi ? `Về danh sách (trang ${page})` : `Back to list (page ${page})`}
+                  </Button>
+                </div>
+              ) : null}
               {timelineError ? (
                 <p className="mb-3 rounded-lg border border-danger/40 bg-danger-soft px-3 py-2 text-sm text-danger">
                   {timelineError}
@@ -473,8 +504,8 @@ export function HistoryPage({
                   {timelineGroupId
                     ? vi ? 'Chưa có thao tác cho nhóm đơn này.' : 'No activity for this order group.'
                     : vi
-                      ? 'Nhập mã nhóm hoặc chọn Xem cả đơn từ danh sách thao tác.'
-                      : 'Enter a group code or choose View whole order from the activity list.'}
+                      ? 'Nhập mã nhóm hoặc bấm "Xem nhóm …" ở một dòng trong Danh sách.'
+                      : 'Enter a group code or choose "View group …" on a row in the List.'}
                 </p>
               ) : (
                 <ol className="shrink-0 divide-y divide-line overflow-hidden rounded-lg border-[1.5px] border-frame bg-surface">
