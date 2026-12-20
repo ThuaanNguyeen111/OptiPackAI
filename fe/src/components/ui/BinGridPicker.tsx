@@ -21,6 +21,8 @@ export type BinGridOption = {
   skus?: BinGridSku[]
   /** Nhóm (mã khu) để chia lưới khi kho có nhiều ô. */
   group?: string | null
+  /** Tên khu hiện cạnh mã, ví dụ KA: Áo. */
+  groupName?: string | null
 }
 
 type ParsedRack = {
@@ -49,8 +51,13 @@ type AisleView = {
 
 type ZoneView = {
   label: string
+  name: string
   aisles: AisleView[]
   loose: BinGridOption[]
+}
+
+function zoneHeading(zone: ZoneView): string {
+  return zone.name ? `${zone.label}: ${zone.name}` : zone.label
 }
 
 function stockLabel(quantity: number): string {
@@ -68,7 +75,7 @@ function fold(value: string): string {
 }
 
 function binHaystack(bin: BinGridOption): string {
-  return [bin.code, bin.sku ?? '', bin.group ?? '', ...skuLines(bin).map((line) => line.sku)].join(' ')
+  return [bin.code, bin.sku ?? '', bin.group ?? '', bin.groupName ?? '', ...skuLines(bin).map((line) => line.sku)].join(' ')
 }
 
 /** Chữ cái khu: KA → A. Mã khác thì lấy chữ cái đầu. */
@@ -134,9 +141,11 @@ function buildZones(bins: BinGridOption[]): ZoneView[] {
     const zoneLabel = bin.group?.trim() ?? ''
     let zone = zoneIndex.get(zoneLabel)
     if (!zone) {
-      zone = { label: zoneLabel, aisles: [], loose: [] }
+      zone = { label: zoneLabel, name: bin.groupName?.trim() ?? '', aisles: [], loose: [] }
       zoneIndex.set(zoneLabel, zone)
       zones.push(zone)
+    } else if (!zone.name && bin.groupName?.trim()) {
+      zone.name = bin.groupName.trim()
     }
     const parsed = parseRack(bin.code, zoneLabel)
     if (!parsed) {
@@ -237,6 +246,17 @@ function CellGrid({
   )
 }
 
+function rackFill(rack: RackView): { occupied: number; count: number; partial: boolean; full: boolean } {
+  const count = rack.bins.length
+  const occupied = rack.bins.filter((bin) => skuLines(bin).length > 0).length
+  return {
+    occupied,
+    count,
+    partial: occupied > 0 && occupied < count,
+    full: count > 0 && occupied === count,
+  }
+}
+
 function RackButton({
   rack,
   vi,
@@ -250,30 +270,45 @@ function RackButton({
   selected: boolean
   onToggle: () => void
 }) {
-  const assigned = rack.bins.some((bin) => skuLines(bin).length > 0)
-  const count = rack.bins.length
+  const { occupied, count, partial, full } = rackFill(rack)
+  const unit = vi ? 'ô' : 'bins'
+  const occupancyLabel = partial ? `${String(occupied)}/${String(count)} ${unit}` : `${String(count)} ${unit}`
+  const fillPct = count === 0 ? 0 : (occupied / count) * 100
   return (
     <button
       type="button"
       aria-expanded={open}
       aria-controls={`rack-${rack.key}`}
-      aria-label={`${sideWord(rack.side, vi)} ${rackCaption(rack.bay, vi)}, ${String(count)} ${vi ? 'ô' : 'bins'}`}
+      aria-label={`${sideWord(rack.side, vi)} ${rackCaption(rack.bay, vi)}, ${occupancyLabel}`}
       onClick={onToggle}
       className={cn(
-        'flex w-full items-center justify-between gap-2 rounded border px-2.5 py-2 text-left text-sm',
+        'relative flex w-full items-center justify-between gap-2 overflow-hidden rounded border px-2.5 py-2 text-left text-sm',
         'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
-        assigned ? 'border-primary/40 bg-primary-soft' : 'border-line bg-surface hover:bg-surface-alt',
+        full && 'border-primary/40 bg-primary-soft',
+        partial && 'border-primary/40 bg-surface',
+        !full && !partial && 'border-line bg-surface hover:bg-surface-alt',
         open && 'ring-2 ring-primary',
         selected && !open && 'ring-1 ring-primary/60',
       )}
     >
-      <span className="min-w-0">
+      {partial ? (
+        <span
+          aria-hidden
+          data-rack-fill=""
+          className="pointer-events-none absolute inset-y-0 left-0 bg-primary-soft"
+          style={{ width: `${String(fillPct)}%` }}
+        />
+      ) : null}
+      <span className="relative z-10 min-w-0">
         <span className="block font-medium text-ink">{rackCaption(rack.bay, vi)}</span>
-        <span className="text-xs text-ink-muted">
-          {count} {vi ? 'ô' : 'bins'}
-        </span>
+        <span className="text-xs text-ink-muted">{occupancyLabel}</span>
       </span>
-      <ChevronDown className={cn('size-4 shrink-0 text-ink-muted transition-transform duration-150', open && 'rotate-180')} />
+      <ChevronDown
+        className={cn(
+          'relative z-10 size-4 shrink-0 text-ink-muted transition-transform duration-150',
+          open && 'rotate-180',
+        )}
+      />
     </button>
   )
 }
@@ -565,7 +600,7 @@ export function BinGridPicker({
                     <section key={zone.label || 'bins'}>
                       {zone.label ? (
                         <p className="sticky top-0 z-10 mb-2 bg-surface py-1 text-sm font-semibold text-ink">
-                          {zone.label}
+                          {zoneHeading(zone)}
                           <span className="ml-2 text-xs font-normal text-ink-muted">
                             {binCount} {vi ? 'ô' : 'bins'}
                           </span>

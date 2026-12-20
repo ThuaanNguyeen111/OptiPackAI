@@ -356,10 +356,7 @@ export function AdminWarehousePage() {
                   <div className="p-4">
                       {warehouseTab === 'layout' ? (
                         <div className="space-y-6">
-                          <PanelSection
-                            title={vi ? 'Khu và kệ' : 'Zones and racks'}
-                            hint={vi ? 'Bấm một khu để mở danh sách kệ của khu đó ngay bên dưới; bấm lại để thu gọn.' : 'Click a zone to open its racks right below; click again to collapse.'}
-                          >
+                          <PanelSection title={vi ? 'Khu và kệ' : 'Zones and racks'}>
                             <ZonesTab
                               vi={vi}
                               api={api}
@@ -724,7 +721,6 @@ function WarehouseListPanel({
           <Input
             label={vi ? 'Mã kho' : 'Warehouse code'}
             placeholder={vi ? 'Cấp theo tỉnh đã chọn' : 'Assigned from the province'}
-            hint={vi ? 'Hệ thống tự cấp, không sửa được sau khi tạo.' : 'Assigned automatically; cannot change later.'}
             value={code}
             readOnly
           />

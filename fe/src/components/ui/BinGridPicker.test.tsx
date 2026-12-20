@@ -92,6 +92,99 @@ describe('BinGridPicker', () => {
     ).toBeTruthy()
   })
 
+  it('kệ dở dang: xanh theo tỷ lệ ô có SKU, subtitle x/y; trống và đầy giữ N ô', () => {
+    render(
+      <BinGridPicker
+        bins={[
+          { id: '1', code: 'KB-D2-P02-T01-1', sku: null, group: 'KB' },
+          { id: '2', code: 'KB-D2-P02-T01-2', sku: null, group: 'KB' },
+          { id: '3', code: 'KB-D2-P02-T02-1', sku: null, group: 'KB' },
+          {
+            id: '4',
+            code: 'KB-D2-P02-T02-2',
+            sku: 'SHORT-012-XANHDUONG-L',
+            group: 'KB',
+          },
+          { id: '5', code: 'KB-D2-P01-T01-1', sku: null, group: 'KB' },
+          { id: '6', code: 'KB-D2-P01-T01-2', sku: null, group: 'KB' },
+          {
+            id: '7',
+            code: 'KB-D2-P03-T01-1',
+            sku: 'SHORT-001-DEN-M',
+            group: 'KB',
+          },
+          {
+            id: '8',
+            code: 'KB-D2-P03-T01-2',
+            sku: 'SHORT-002-DEN-L',
+            group: 'KB',
+          },
+        ]}
+        value=""
+        onChange={vi.fn()}
+        placeholder="Chọn kệ…"
+        title="Chọn ô kệ"
+        confirmLabel="Xác nhận"
+        searchPlaceholder="Tìm mã kệ hoặc SKU"
+        emptyText="Không có ô khớp."
+        aria-label="Kệ để gán"
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Kệ để gán' }))
+
+    const partial = screen.getByRole('button', { name: 'Phải Kệ 02, 1/4 ô' })
+    expect(partial.textContent).toContain('1/4 ô')
+    expect(partial.querySelector('[data-rack-fill]')?.getAttribute('style')).toContain('25%')
+    expect(partial.className).not.toContain('bg-primary-soft')
+
+    const empty = screen.getByRole('button', { name: 'Phải Kệ 01, 2 ô' })
+    expect(empty.textContent).toContain('2 ô')
+    expect(empty.querySelector('[data-rack-fill]')).toBeNull()
+    expect(empty.className).not.toContain('bg-primary-soft')
+
+    const full = screen.getByRole('button', { name: 'Phải Kệ 03, 2 ô' })
+    expect(full.textContent).toContain('2 ô')
+    expect(full.querySelector('[data-rack-fill]')).toBeNull()
+    expect(full.className).toContain('bg-primary-soft')
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Tìm mã kệ hoặc SKU' }), {
+      target: { value: 'SHORT-012' },
+    })
+    const afterSearch = screen.getByRole('button', { name: 'Phải Kệ 02, 1 ô' })
+    expect(afterSearch.textContent).toContain('1 ô')
+    expect(afterSearch.querySelector('[data-rack-fill]')).toBeNull()
+    expect(afterSearch.className).toContain('bg-primary-soft')
+  })
+
+  it('tiêu đề khu hiện mã và tên, ví dụ KA: Áo', () => {
+    render(
+      <BinGridPicker
+        bins={[
+          { id: 'a', code: 'KA-01-01', sku: null, group: 'KA', groupName: 'Áo' },
+          { id: 'c', code: 'KB-02-01', sku: null, group: 'KB', groupName: 'Quần' },
+        ]}
+        value=""
+        onChange={vi.fn()}
+        placeholder="Chọn kệ…"
+        title="Chọn ô kệ"
+        confirmLabel="Xác nhận"
+        searchPlaceholder="Tìm mã kệ hoặc SKU"
+        emptyText="Không có ô khớp."
+        aria-label="Kệ để gán"
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Kệ để gán' }))
+    const dialog = screen.getByRole('dialog')
+    expect(dialog.textContent).toContain('KA: Áo')
+    expect(dialog.textContent).toContain('KB: Quần')
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Tìm mã kệ hoặc SKU' }), {
+      target: { value: 'Quần' },
+    })
+    expect(screen.getByRole('dialog').textContent).toContain('KB: Quần')
+    expect(screen.getByRole('dialog').textContent).not.toContain('KA: Áo')
+  })
+
   it('lọc khu theo chữ cái; một khu thì không hiện hàng chữ', () => {
     const onChange = vi.fn()
     render(
