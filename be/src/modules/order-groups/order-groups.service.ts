@@ -241,6 +241,21 @@ export interface OpenIncident {
   startedAt: Date | null;
 }
 
+/**
+ * 20/12/2026 — các bước mà nhóm PHẢI còn ít nhất 1 đơn fulfill được. Hết đơn thì nhóm phải sang
+ * `canceled` (xem cancelGroupsWithoutActiveOrders). PACKED chỉ hủy được khi đã vào phiên đóng
+ * (kiện chuyển "phải tháo"); không có phiên thì cancelIfAllOrdersUnfulfillable tự bỏ qua.
+ */
+export const GROUP_STATUSES_NEEDING_ACTIVE_ORDERS: GroupFulfillmentStatus[] = [
+  GroupFulfillmentStatus.AWAITING_PACKAGING,
+  GroupFulfillmentStatus.PICKING,
+  GroupFulfillmentStatus.PARTIAL_NEEDS_REVIEW,
+  GroupFulfillmentStatus.PICKED,
+  GroupFulfillmentStatus.PENDING_APPROVAL,
+  GroupFulfillmentStatus.APPROVED_FOR_PACKING,
+  GroupFulfillmentStatus.PACKED,
+];
+
 @Injectable()
 export class OrderGroupsService {
   private readonly logger = new Logger(OrderGroupsService.name);
@@ -2212,6 +2227,49 @@ export class OrderGroupsService {
       );
       return false;
     }
+  }
+
+  /**
+   * 20/12/2026 — lưới an toàn thứ hai: nhóm còn ở bước xử lý (chờ lấy → đã đóng) mà KHÔNG còn đơn nào
+   * fulfill được (mọi đơn đã hủy / sự cố, hoặc đơn đã bị xoá khỏi DB) → đi đúng đường hủy đơn
+   * (`handleOrderBecameUnfulfillable`: trả hàng đã lấy về kệ, tháo kiện, hủy nhóm, nhả giữ chỗ).
+   * Hook lúc đồng bộ chỉ chạy khi đơn được kéo về đúng lúc đổi trạng thái; đơn hủy trước khi có hook,
+   * shop đã ngắt kết nối hoặc đơn bị script xoá thì nhóm treo "Đang lấy hàng" mãi — hàm này bắt các ca đó.
+   * Bỏ qua nhóm mới tạo < `minAgeMs` (đơn có thể chưa kịp gắn nhóm). Trả số nhóm đã xử lý.
+   */
+  async cancelGroupsWithoutActiveOrders(limit = 100, minAgeMs = 10 * 60 * 1000): Promise<{ groups: number; failed: number }> {
+    const candidates = await this.orderGroupModel
+      .find({
+        fulfillment_status: { $in: GROUP_STATUSES_NEEDING_ACTIVE_ORDERS },
+        created_at: { $lt: new Date(Date.now() - minAgeMs) },
+      })
+      .select('_id')
+      .sort({ updated_at: 1 })
+      .lean();
+    if (candidates.length === 0) return { groups: 0, failed: 0 };
+    const withActive = new Set<string>();
+    for (let i = 0; i < candidates.length; i += 500) {
+      const ids = candidates.slice(i, i + 500).map((g) => g._id);
+      const active = await this.orderModel.distinct('consolidated_group_id', {
+        consolidated_group_id: { $in: ids },
+        status: { $nin: notPackableStatuses() },
+      });
+      for (const id of active) withActive.add(String(id));
+    }
+    const stale = candidates.filter((g) => !withActive.has(String(g._id))).slice(0, limit);
+    let failed = 0;
+    for (const g of stale) {
+      const id = String(g._id);
+      try {
+        await this.handleOrderBecameUnfulfillable(id);
+      } catch (error: unknown) {
+        failed += 1;
+        this.logger.error(
+          `Hủy nhóm ${id} không còn đơn hợp lệ thất bại — lượt sau thử lại: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
+    return { groups: stale.length, failed };
   }
 
   /** AOFP-330 — lưới an toàn: đơn đã hủy mà nhóm chưa xử lý xong (cờ còn bật) → xử lý lại nhóm. */

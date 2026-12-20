@@ -47,6 +47,13 @@ export class OrderGroupBackfillScheduler {
       } catch (error) {
         this.logger.warn('Xử lý lại nhóm có đơn đã hủy thất bại.', error);
       }
+      // 20/12/2026 — nhóm còn "Đang lấy hàng"/… mà mọi đơn đã hủy hoặc đã bị xoá → hủy nhóm đúng đường hủy đơn.
+      try {
+        const { groups, failed } = await this.orderGroupsService.cancelGroupsWithoutActiveOrders();
+        if (groups > 0) this.logger.warn(`Hủy ${String(groups)} nhóm không còn đơn hợp lệ (${String(failed)} lỗi).`);
+      } catch (error) {
+        this.logger.warn('Hủy nhóm không còn đơn hợp lệ thất bại.', error);
+      }
       // 27/11/2026 — sửa cờ "Đơn gộp" lệch của dữ liệu cũ (đơn cũ trong nhóm vẫn ghi Đơn lẻ).
       try {
         const fixed = await this.orderGroupsService.repairConsolidatedFlags();
