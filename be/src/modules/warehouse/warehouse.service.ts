@@ -3047,14 +3047,40 @@ export class WarehouseService {
     // AOFP-368 — hàng hoàn cũng theo luật 1 ô 1 mã; sức chứa: chỉ chặn hàng cứng (giày/dép/túi),
     // hàng mềm giữ như trước (không chặn — đường hoàn hàng không có force).
     await this.assertBinHoldsOnlySku(bin, master, params.platform, params.shopId, params.sellerSku, session);
-    await this.assertBinCapacity(bin, params.quantity, true, [master], { noLimit: true }); // hàng hoàn đã có thật — phải cất được
+    // 20/12/2026 — ô lấy hàng đầy thì chỉ nhập vừa sức chứa, phần dư vào Khu lưu trữ (kể cả giày, dép, túi).
+    // VD ô sức chứa 20 đang có 20, hoàn 1 → cả 1 cái vào Khu lưu trữ; ô đang có 18, hoàn 5 → 2 vào ô, 3 vào Khu lưu trữ.
+    // Ô không có sức chứa, ô khu dự trữ / Khu lưu trữ → nhập nguyên như trước.
+    let inBin = params.quantity;
+    if (bin.is_system !== true && typeof bin.capacity === 'number' && !(await this.isReserveBin(bin))) {
+      const current = await this.countStockUnits({ bin_location_id: bin._id });
+      inBin = Math.min(params.quantity, Math.max(0, bin.capacity - current));
+    }
+    if (inBin > 0) {
+      await this.assertBinCapacity(bin, inBin, true, [master], { noLimit: true }); // hàng hoàn đã có thật — phải cất được
+      await this.restockReturnedInto(bin, master, params, inBin, session);
+    }
+    const overflow = params.quantity - inBin;
+    if (overflow > 0) {
+      const storage = await this.ensureStorageBin(bin.warehouse_id);
+      await this.restockReturnedInto(storage, master, params, overflow, session);
+    }
+  }
+
+  /** Cộng `quantity` hàng hoàn vào 1 ô: dòng tồn + lô mới + sổ kho. */
+  private async restockReturnedInto(
+    bin: { _id: Types.ObjectId; warehouse_id: Types.ObjectId },
+    master: string | undefined,
+    params: { platform: MarketplacePlatform; shopId: string; sellerSku: string; returnRequestId: string; actorId: string },
+    quantity: number,
+    session: ClientSession,
+  ): Promise<void> {
     // 🔄 07/10/2026 — upsert phải dùng bộ lọc KHỚP CHÍNH XÁC (stockUpsertFilterFor).
     // Dùng stockFilterFor (có $or + regex) thì khi ô chưa có dòng tồn, dòng mới tạo ra
     // thiếu master_sku (SKU đã nối) hoặc thiếu seller_sku (SKU chưa nối).
     const doc = await this.assignmentModel.findOneAndUpdate(
       { warehouse_id: bin.warehouse_id, bin_location_id: bin._id, ...stockUpsertFilterFor(master, params.platform, params.shopId, params.sellerSku) },
       {
-        $inc: { quantity_on_hand: params.quantity },
+        $inc: { quantity_on_hand: quantity },
         ...(master ? { $setOnInsert: { platform: params.platform, shop_id: params.shopId, seller_sku: params.sellerSku } } : {}),
       },
       { upsert: true, returnDocument: 'after', session },
@@ -3062,11 +3088,11 @@ export class WarehouseService {
     // 15/10/2026 — hàng hoàn vào lô mới, ngày nhập = hôm nay (đứng cuối hàng đợi FIFO).
     const lotAllocations = await this.lots.add(
       doc,
-      { quantity: params.quantity, receivedAt: new Date(), source: 'return', lotCode: generateLotCode('HOAN'), note: `Phiếu trả ${params.returnRequestId}` },
-      doc.quantity_on_hand - params.quantity,
+      { quantity, receivedAt: new Date(), source: 'return', lotCode: generateLotCode('HOAN'), note: `Phiếu trả ${params.returnRequestId}` },
+      doc.quantity_on_hand - quantity,
       session,
     );
-    await this.recordMovement(doc, 'return_restock', params.quantity, doc.quantity_on_hand - params.quantity, params.actorId, session, {
+    await this.recordMovement(doc, 'return_restock', quantity, doc.quantity_on_hand - quantity, params.actorId, session, {
       refType: 'return_request', refId: params.returnRequestId, lotAllocations,
     });
   }
