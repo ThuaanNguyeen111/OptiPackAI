@@ -248,6 +248,15 @@ Khu lưu trữ không còn dãy / kệ: mỗi kho có 1 ô hệ thống `LUU-TRU
 
 Giống web (`FE_UPDATE_CHECKLIST.md` mục 40): màn phiếu nhập trên app (nếu có) chặn lưu khi số đếm lệch số AI đọc, thêm nút **Từ chối lô** (`POST /warehouse/warehouses/:id/receipts/reject`) và **AI đọc sai — nhận theo số đếm** (`ai_misread: true`); hiện câu lỗi `WH_RECEIPT_COUNT_MISMATCH` / `WH_RECEIPT_OCR_MIXED_SLIPS` của BE. Màn **Nhập thêm** 1 mã không đổi. Nhóm hỏa tốc đang chờ khách (`customerConfirmation.express`) → nhãn đếm ngược, ẩn "Giao phần có sẵn" / "Lấy lại". App chưa có màn phiếu nhập thì chỉ cần hiện đúng message lỗi.
 
+## 8j. 🆕 20/12/2026 — Thay thế SKU nội bộ bị siết (BE AOFP-649)
+
+Màn Danh mục / SKU (`features/admin/catalog_screen.dart`, `_replaceSku`) đang gửi màu / size tuỳ ý → nay BE trả 400 `MSKU_REPLACE_COLOR_SIZE_LOCKED`. Sửa giống web (`API_LIST.md` mục 46):
+- Chỉ cho chọn **danh mục cấp 2** (có size của SKU trong thang size) và **số mẫu 1–999**; màu, size chỉ đọc.
+- SKU đang nối sàn (`GET /master-skus/:code/mappings` có dòng) hoặc đã tắt / đã thay → ẩn hoặc khoá nút "Thay thế SKU", ghi lý do.
+- Trước khi gửi, gọi `GET /master-skus/:code/replace-check` để biết mã mới đã có chưa; hiện `issues[].message`.
+- Lý do 3–300 ký tự (bỏ khoảng trắng đầu/cuối); có hộp xác nhận vì không hoàn tác.
+- Lỗi từ BE hiện đúng `message` của BE.
+
 ## 9. Việc BE chưa có — mobile chờ, không tự chế
 
 | Việc | Ảnh hưởng mobile | Trạng thái |
