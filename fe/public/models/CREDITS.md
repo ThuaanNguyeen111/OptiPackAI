@@ -20,7 +20,7 @@ Cột "Thông tin trong file" đọc từ phần `asset` của file GLB. Cột "
 | `dress.glb` | `dress` | Dựng lại: tấm váy hai lớp gấp bằng khung xương, kèm node `tissue_sheet` (giấy lót); clip `PackDress`; cùng cấu trúc `polo.glb` | | |
 | `bomber.glb` | `jacket` | Cùng cấu trúc `polo.glb`; clip `PackBomber`; mesh đã giảm xuống khoảng 18 nghìn tam giác | | |
 | `shoepack.glb` | `shoes` | Xuất từ Blender; hộp giày có 2 chiếc (mesh giày đã giảm xuống khoảng 9 nghìn tam giác), giấy, túi chống ẩm; clip `PackShoes` | | |
-| `handbag.glb` | `bag` | Tự dựng bằng Blender, không dùng asset ngoài; node `bag_body`, `bag_handle`, `dustbag`, `stuffing`; clip `PackBag` 7,5 s | Tự dựng bằng Blender, không dùng asset ngoài | |
+| `handbag.glb` | `bag` | Tự dựng bằng three.js từ script `fe/scripts/make-handbag-model.mjs` (không dùng asset ngoài), kèm 3 texture PNG nhúng (vân da hạt, vải linen dustbag có huy hiệu, giấy lót nhăn); node `bag_body`, `bag_handle_front`, `bag_handle_back`, `bag_flap`, `stuffing`, `dustbag` (có morph `cinch`); clip `PackBag` 7,5 s: gập 2 quai xách → mở nắp → nhồi giấy lót → đóng nắp khoá xoay mạ vàng → cho vào dustbag ôm dáng → thắt dây rút → đưa về tâm | Tự dựng bằng code (`fe/scripts/make-handbag-model.mjs`), không dùng asset ngoài | |
 | `mailer.glb` | Kiện `box.kind = mailer` (túi niêm phong) | Tự dựng bằng Blender, không dùng asset ngoài; node `mailer_body`, `mailer_flap`, `shipping_label`; clip `PackMailer` 7,5 s | Tự dựng bằng Blender, không dùng asset ngoài | |
 
 ## Model trang giới thiệu (`Hero3DCanvas`)

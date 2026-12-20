@@ -183,6 +183,7 @@ void main() {
                 'boxName': 'B',
                 'eligible': true,
                 'score': 9.0,
+                'packagingCostVnd': 12345,
                 'verdict': 'Nhận xét trùng ý.',
                 'rankReason': 'Xếp sau CTN-005: giá cao hơn.',
               },
@@ -195,5 +196,6 @@ void main() {
     expect(find.text('Xếp sau CTN-005: giá cao hơn. Điểm cao hơn nhưng thua ở tiêu chí này.'), findsOneWidget);
     expect(find.textContaining('dòng tô vàng'), findsOneWidget);
     expect(find.text('Nhận xét trùng ý.'), findsNothing);
+    expect(find.textContaining('Chi phí'), findsNothing);
   });
 }

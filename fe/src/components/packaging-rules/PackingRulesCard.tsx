@@ -216,8 +216,6 @@ export function PackingRulesCard({
                   onChange={(v) => patch({ defaultPrefer: v })}
                   options={[
                     { value: 'fewest_parcels', label: vi ? 'Ít kiện nhất' : 'Fewest parcels' },
-                    { value: 'cheapest', label: vi ? 'Rẻ nhất' : 'Cheapest' },
-                    { value: 'lowest_total_vnd', label: vi ? 'Tổng tiền thấp nhất' : 'Lowest total cost' },
                     { value: 'fullest', label: vi ? 'Đầy thùng nhất' : 'Fullest box' },
                   ]}
                 />

@@ -9,6 +9,8 @@ const orderId = new Types.ObjectId();
 const plan = {
   _id: new Types.ObjectId(),
   version: 3,
+  status: 'ready',
+  source: 'solver',
   solver: { options: { prefer: 'fewest_parcels' } },
   orders: [
     {
@@ -65,9 +67,39 @@ describe('ChoiceExplanationService — AOFP-597', () => {
     const { svc, keys } = setup();
     const first = await svc.explain(plan, 1);
     expect(first).toMatchObject({ source: 'ai', model: 'groq/llama', fallback_reason: null });
-    expect(keys[0]).toBe(`choice-explain:v7:${plan._id.toString()}:3:skipped.optimal_global:1`);
+    expect(keys[0]).toBe(`choice-explain:v8:${plan._id.toString()}:3:ready:r0:skipped.optimal_global:1`);
     await svc.explain(plan, 1);
     expect(post).toHaveBeenCalledTimes(1);
+    // Khi canRecompute khác nhau → cache key khác nhau.
+    await svc.explain(plan, 1, { canRecompute: true });
+    expect(keys[1]).toBe(`choice-explain:v8:${plan._id.toString()}:3:ready:r1:skipped.optimal_global:1`);
+  });
+
+  it('kế hoạch đóng tay (source: manual) → trả thẳng bản mẫu, không gọi AI', async () => {
+    const post = jest.spyOn(axios, 'post');
+    const manualPlan = Object.assign({}, plan, { source: 'manual', status: 'packed' });
+    const r = await setup(true).svc.explain(manualPlan, 1, { canRecompute: false });
+    expect(r).toMatchObject({ source: 'template', model: null, fallback_reason: null });
+    expect(r?.summary).toContain('đóng tay');
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('AI lộ số tiền VND hoặc gợi ý tính lại khi không được phép → bản viết sẵn (ai_invalid_output)', async () => {
+    jest.spyOn(axios, 'post').mockResolvedValueOnce(
+      reply({ summary: 'Thùng CTN-007 giá 5.000 đ.', points: [{ title: 'a', body: 'CTN-007' }] }),
+    );
+    expect(await setup().svc.explain(plan, 1, { canRecompute: false })).toMatchObject({
+      source: 'template',
+      fallback_reason: 'ai_invalid_output',
+    });
+
+    jest.spyOn(axios, 'post').mockResolvedValueOnce(
+      reply({ summary: 'Thùng CTN-007 chưa chứng minh, hãy bấm Tính lại.', points: [{ title: 'a', body: 'CTN-007' }] }),
+    );
+    expect(await setup().svc.explain(plan, 1, { canRecompute: false })).toMatchObject({
+      source: 'template',
+      fallback_reason: 'ai_invalid_output',
+    });
   });
 
   it('AI bịa số → bản viết sẵn (ai_invalid_output)', async () => {

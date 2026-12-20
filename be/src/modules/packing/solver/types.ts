@@ -28,6 +28,10 @@ import type { ChargeRule } from './objective';
 export const SOLVE_PREFERENCES = ['fewest_parcels', 'cheapest', 'lowest_total_vnd', 'fullest'] as const;
 export type SolvePreference = (typeof SOLVE_PREFERENCES)[number];
 
+// Hai chế độ chi phí chỉ còn dùng khi xem lại hoặc kiểm chứng kế hoạch cũ.
+export const ACTIVE_SOLVE_PREFERENCES = ['fewest_parcels', 'fullest'] as const satisfies readonly SolvePreference[];
+export type ActiveSolvePreference = (typeof ACTIVE_SOLVE_PREFERENCES)[number];
+
 /** Biểu cước ước tính: bậc đầu + mỗi bậc thêm (VND). */
 export interface FeeEstimate {
   firstStepVnd: number;

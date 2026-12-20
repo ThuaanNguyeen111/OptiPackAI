@@ -112,13 +112,15 @@ describe('compareBoxes — bảng so sánh thùng cho 1 kiện', () => {
   });
 
   it('điểm tổng ngược thứ hạng → giữ thứ hạng theo luật bậc, gắn cờ và cảnh báo trong tóm tắt (không sửa số)', () => {
-    // Áo 20×15×5 cm, 200 g. A ôm sát: cước 500 g nhưng giá 50.000đ. B rộng hơn chút: cước 1.000 g, giá 1.000đ.
-    // Luật bậc: cước trước giá → A hạng 1. Điểm trọng số: giá rẻ + lấp đầy gần bằng → B điểm cao hơn.
+    // Áo 20×15×5 cm, 200 g. A ôm sát: cước 500 g. B rộng hơn chút: cước 1.000 g.
+    // Truyền trọng số tuỳ chỉnh để kiểm tra cơ chế cảnh báo khi điểm tổng ngược thứ hạng.
     const units = expandToUnits([item('AO-02', [20, 15, 5], 0.2)]);
     const a = box('A', [210, 160, 55], 50000);
     const b = box('B', [210, 160, 65], 1000);
 
-    const result = compareBoxes(units, [a, b], packInto(units, a));
+    const result = compareBoxes(units, [a, b], packInto(units, a), {
+      weights: { billable: 0.4, packaging: 0.3, fill: 0.2, handling: 0.1 },
+    });
 
     const [first, second] = result.rows;
     expect(first).toMatchObject({ box_code: 'A', rank: 1, billable_weight_g: 500 });

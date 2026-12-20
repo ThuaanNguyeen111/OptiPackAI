@@ -377,10 +377,12 @@ class BoxComparisonList extends StatelessWidget {
     final usable = [for (final r in rows) if (r['eligible'] == true) r];
     final unusable = [for (final r in rows) if (r['eligible'] != true) r];
     final weights = asMap(comparison['weights']);
-    final cheapest = comparison['prefer'] == 'cheapest';
-    final order = cheapest
-        ? 'Cân tính cước › Giá thùng + vật tư › Số kiện › Cân quy đổi › Số món gập'
-        : 'Số kiện › Cân tính cước › Giá thùng + vật tư › Cân quy đổi › Số món gập';
+    final order = switch (comparison['prefer']) {
+      'fullest' => 'Số kiện › Độ lấp đầy › Cân tính cước › Cân quy đổi › Số món gập',
+      'cheapest' => 'Cân tính cước › Giá thùng + vật tư › Số kiện › Cân quy đổi › Số món gập',
+      'lowest_total_vnd' => 'Tổng tiền ước tính › Số kiện › Cân tính cước › Giá thùng + vật tư › Cân quy đổi › Số món gập',
+      _ => 'Số kiện › Cân tính cước › Cân quy đổi › Số món gập',
+    };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -442,8 +444,6 @@ class BoxComparisonList extends StatelessWidget {
                   runSpacing: 4,
                   children: [
                     Text('Cước ${r['billableWeightG'] is num ? formatGAsKg(r['billableWeightG'] as num) : '—'}',
-                        style: const TextStyle(fontSize: 12.5)),
-                    Text('Chi phí ${r['packagingCostVnd'] is num ? formatVnd(r['packagingCostVnd'] as num) : '—'}',
                         style: const TextStyle(fontSize: 12.5)),
                     Text('Lấp đầy ${r['fillRatio'] is num ? '${((r['fillRatio'] as num) * 100).round()}%' : '—'}',
                         style: const TextStyle(fontSize: 12.5)),

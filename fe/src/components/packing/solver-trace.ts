@@ -14,6 +14,8 @@ export type TraceStep = {
   from?: number | null
   /** Đơn vị đếm: cách xếp, loại thùng, tổ hợp, kiện. */
   unit?: string
+  /** true = bước lấy mẫu thử (không phải loại bỏ), UI không hiển thị "loại X". */
+  sampled?: boolean
   title: string
   method: string
   lines: string[]
@@ -29,16 +31,16 @@ export const PREFER_LABEL: Record<SolvePreference, string> = {
 
 export const PROOF_VERDICT: Record<ProofLabel, { title: string; detail: string }> = {
   optimal_global: {
-    title: 'Tối ưu toàn cục',
-    detail: 'Mọi tổ hợp có thể tốt hơn đều bị loại bằng điều kiện đúng với mọi cách xếp — không phụ thuộc thuật toán tìm.',
+    title: 'Chắc chắn tốt nhất (Tối ưu toàn cục)',
+    detail: 'Không có thùng/túi nào khác trong kho có thể ít kiện hơn hay nhẹ cước hơn phương án này.',
   },
   optimal_in_model: {
-    title: 'Tối ưu trong mô hình',
-    detail: 'CP-SAT chứng minh mọi tổ hợp còn lại không xếp được theo luật chồng của mô hình.',
+    title: 'Tốt nhất theo mô hình (CP-SAT)',
+    detail: 'Các phương án khác có cửa thắng đều đã được CP-SAT kiểm và xác nhận không xếp vừa theo luật xếp chồng.',
   },
   heuristic: {
-    title: 'Chưa chứng minh tối ưu',
-    detail: 'Tốt nhất bộ giải tìm được; còn tổ hợp có thể tốt hơn chưa loại được.',
+    title: 'Chưa chắc đã tốt nhất',
+    detail: 'Đây là phương án tốt nhất tìm được; vẫn còn vài lựa chọn khác chưa kiểm hết.',
   },
 }
 
@@ -49,9 +51,23 @@ const CHECK: Record<CpSatCheck['status'], string> = {
 }
 
 export const CP_SAT_RULE =
-  'CP-SAT không tự chọn thùng. Với từng tổ hợp còn mở (tốt nhất trước), nó giải chính xác câu hỏi «xếp hết hàng vào đúng các thùng này được không?». Không được → loại. Được và tốt hơn theo bậc → thay phương án. Hết giờ → dừng.'
+  'CP-SAT không tự chọn thùng. Với từng bộ thùng còn có cửa thắng (tốt nhất trước), nó kiểm chính xác câu hỏi «xếp hết hàng vào đúng các thùng này được không?». Không được → loại. Được và tốt hơn → thay phương án. Hết giờ → dừng.'
 
 const n = (v: number): string => v.toLocaleString('vi-VN')
+
+/** Rút gọn số quá lớn (≥ 10^12) thành "≈10^k" để UI không bung hàng chục chữ số 0. */
+export const formatCompactCount = (x: number): string => (x >= 1e12 ? `≈10^${String(Math.round(Math.log10(x)))}` : n(x))
+
+/** Tên 7 cách mồi kinh nghiệm đầu thế hệ 0 — khớp SEED_NAMES bên BE (choice-explanation.ts). */
+const SEED_NAMES = [
+  'thể tích lớn trước',
+  'đáy rộng trước',
+  'cạnh dài trước',
+  'cao trước',
+  'chịu tải làm nền, dễ vỡ để cuối',
+  'nặng trước',
+  'đáy rộng trước, dễ vỡ để cuối',
+]
 
 /**
  * Công thức cỡ không gian vét cạn: n! thứ tự × cách đặt^n × loại thùng (khớp SearchSpace ở BE).
@@ -64,13 +80,12 @@ export function spaceFormula(space: NonNullable<PlanOrder['search']>['space']): 
   for (let i = 2; i <= u; i++) orders *= i
   const placings = v ** u
   const total = orders * placings * b
-  const big = (x: number): string => (x >= 1e12 ? `≈10^${String(Math.round(Math.log10(x)))}` : n(x))
   const parts = [
-    `${n(u)} món → ${u > 1 ? `${n(u)}! = ` : ''}${big(orders)} thứ tự đặt`,
-    `${n(v)} cách đặt mỗi món (xoay / gập)${u > 1 ? ` → ${n(v)}^${n(u)} = ${big(placings)}` : ''}`,
+    `${n(u)} món → ${u > 1 ? `${n(u)}! = ` : ''}${formatCompactCount(orders)} thứ tự đặt`,
+    `${n(v)} cách đặt mỗi món (xoay / gập)${u > 1 ? ` → ${n(v)}^${n(u)} = ${formatCompactCount(placings)}` : ''}`,
     `${n(b)} loại thùng`,
   ]
-  return { text: `${parts.join(' × ')} = ${big(total)} cách xếp`, total }
+  return { text: `${parts.join(' × ')} = ${formatCompactCount(total)} cách xếp`, total }
 }
 
 /** ① Bộ giải thử những gì. Rỗng khi kế hoạch không có vết (tính trước AOFP-575 hoặc xếp tay). */
@@ -90,22 +105,74 @@ export function searchSteps(order: PlanOrder): TraceStep[] {
           title: 'Thử mọi cách xếp',
           method: 'Vét cạn',
           lines: [
-            space ? `Không gian: ${space.text}.` : 'Mọi thứ tự xếp × hướng đặt / gập × thùng.',
-            `Đơn ít món nên thử hết cả ${n(s.evaluations)} cách, không bỏ cách nào.`,
+            `Đơn ít món (≤ 3 món) nên máy thử hết cả ${n(s.evaluations)} cách, không bỏ sót cách nào.`,
           ],
+          ...(space ? { rule: `Công thức không gian: ${space.text}.` } : {}),
         }
       : {
           key: 'search',
           count: s.evaluations,
           from: space?.total ?? null,
           unit: 'cách xếp',
+          sampled: true,
           title: 'Thử cách xếp',
           method: 'BRKGA',
-          lines: [
-            ...(space ? [`Không gian: ${space.text} — quá nhiều để thử hết.`] : []),
-            `Thuật toán di truyền: ${n(s.generations)} thế hệ × ${n(s.populationSize ?? 0)} cá thể = ${n(s.evaluations)} cách xếp được thử, mỗi thế hệ giữ cách tốt và lai ra cách mới.`,
-            ...(s.bestAt != null ? [`Cách tốt nhất xuất hiện ở lần thử thứ ${n(s.bestAt)}; ${n(s.improvements)} thế hệ tìm ra cách tốt hơn thế hệ trước.`] : []),
-          ],
+          lines: (() => {
+            const pop = Math.max(4, s.populationSize ?? 0)
+            const elite = Math.max(1, Math.round(pop * 0.15))
+            const mutant = Math.max(1, Math.round(pop * 0.15))
+            const crossed = Math.max(0, pop - elite - mutant)
+            const fresh = mutant + crossed
+            const seeds = Math.min(SEED_NAMES.length, pop)
+            const randInit = Math.max(0, pop - seeds)
+            const initial = Math.min(pop, s.evaluations)
+            const rest = Math.max(0, s.evaluations - initial)
+            const fullRounds = fresh > 0 ? Math.floor(rest / fresh) : 0
+            const rem = fresh > 0 ? rest - fullRounds * fresh : 0
+            const units = s.space?.units
+            const popFormula = units != null ? ` (= min(120, max(40, 10 × ${n(units)})))` : ''
+            const budget =
+              units == null
+                ? ''
+                : units <= 8 && s.evaluations === 4000
+                  ? 'trần 4.000 cách cho đơn ≤ 8 món'
+                  : units >= 9 && units <= 20 && s.evaluations === 3000
+                    ? 'trần 3.000 cách cho đơn 9–20 món'
+                    : units >= 21 && units <= 60 && s.evaluations === 1500
+                      ? 'trần 1.500 cách cho đơn 21–60 món'
+                      : units > 60 && s.evaluations === 600
+                        ? 'trần 600 cách cho đơn > 60 món'
+                        : ''
+            const sumParts = [
+              `${n(initial)} (vòng 1)`,
+              ...(fullRounds > 0 ? [`${n(fullRounds)} × ${n(fresh)} (vòng ${fullRounds === 1 ? '2' : `2–${String(fullRounds + 1)}`})`] : []),
+              ...(rem > 0 ? [`${n(rem)} (vòng ${String(fullRounds + 2)} dừng khi đủ trần)`] : []),
+            ]
+            const divNote =
+              rest > 0 && fresh > 0
+                ? `${budget ? `${budget}; ` : ''}sau vòng 1 còn ${n(s.evaluations)} − ${n(initial)} = ${n(rest)}, chia ${n(fresh)} được ${n(fullRounds)} vòng đủ${rem > 0 ? ` dư ${n(rem)}` : ''}`
+                : budget
+            const roundLines =
+              s.generations > 0
+                ? [
+                    `Vòng 1: bày ra ${n(pop)} cách${popFormula} gồm ${n(seeds)} mẹo kinh nghiệm + ${n(randInit)} ngẫu nhiên (${n(pop)} − ${n(seeds)}) → chấm hết ${n(initial)} cách.`,
+                    `Mỗi vòng sau vẫn có ${n(pop)} cách gồm: ${n(elite)} cách giỏi nhất giữ nguyên (15% × ${n(pop)}, khỏi chấm lại) + ${n(mutant)} cách mới tinh (15% × ${n(pop)}) + ${n(crossed)} cách lai (${n(pop)} − ${n(elite)} − ${n(mutant)}; 70% từ cách giỏi, 30% từ cách thường) → chỉ chấm ${n(fresh)} cách mới (${n(mutant)} + ${n(crossed)}).`,
+                    `Tổng số cách đã chấm: ${sumParts.join(' + ')} = ${n(s.evaluations)} cách${divNote ? ` (${divNote})` : ''}.`,
+                  ]
+                : [`Vòng 1: bày ra ${n(s.evaluations)} cách${popFormula} gồm ${n(seeds)} mẹo kinh nghiệm + ${n(Math.max(0, s.evaluations - seeds))} ngẫu nhiên → chấm hết ${n(s.evaluations)} cách.`]
+            const bestLabel =
+              s.bestAt != null
+                ? [
+                    `Kết quả: ngay lần thử #${n(s.bestAt)}${s.bestAt <= SEED_NAMES.length ? ` (mẹo: ${SEED_NAMES[s.bestAt - 1]})` : ''} đã tốt nhất${s.improvements > 0 ? `; có ${n(s.improvements)} vòng tìm ra cách tốt hơn` : '; các vòng sau không tìm được cách nào hơn'}.`,
+                  ]
+                : []
+            return [
+              ...(s.space ? [`Đơn có ${n(s.space.units)} món nên có quá nhiều cách xếp (${formatCompactCount(space?.total ?? 0)} cách), máy không thể thử hết từng cái một.`] : []),
+              ...roundLines,
+              ...bestLabel,
+            ]
+          })(),
+          ...(space ? { rule: `Công thức không gian: ${space.text}.` } : {}),
         },
     // Không cách nào sót món thì bước lọc này không loại gì: bỏ cho gọn.
     ...(s.incomplete === 0 ? [] : [{
@@ -116,8 +183,12 @@ export function searchSteps(order: PlanOrder): TraceStep[] {
       title: 'Còn đủ hàng',
       method: 'Lọc',
       lines: [
-        `Bỏ ${n(s.incomplete)} cách còn sót món.`,
-        ...(s.byParcels.length > 0 ? [`Còn ${n(complete)} cách: ${s.byParcels.map((b) => `${n(b.count)} cách ${String(b.parcels)} kiện`).join(' · ')}.`] : []),
+        `Từ ${n(s.evaluations)} cách đã chấm, bỏ ${n(s.incomplete)} cách còn sót món → còn ${n(s.evaluations)} − ${n(s.incomplete)} = ${n(complete)} cách xếp đủ.`,
+        ...(s.byParcels.length > 0
+          ? [
+              `Phân loại: ${s.byParcels.map((b) => `${n(b.count)} cách ${String(b.parcels)} kiện`).join(' + ')}${s.byParcels.length > 1 ? ` = ${n(complete)} cách` : ''}.`,
+            ]
+          : []),
       ],
     }]),
   ]
@@ -146,9 +217,11 @@ export function proofSteps(order: PlanOrder, prefer: SolvePreference, cpSatPendi
       key: 'bound',
       count: lb,
       unit: 'kiện',
-      title: 'Cận dưới số kiện',
+      title: 'Số kiện ít nhất có thể',
       method: 'Tính',
-      lines: [`Theo thể tích, cân nặng và kích thước món, đơn cần ít nhất ${String(lb)} kiện — kế hoạch dùng ${String(usedParcels)} kiện${usedParcels <= lb ? ', không thể ít hơn' : ''}.`],
+      lines: [
+        `Dựa trên cỡ và cân của hàng, đơn này không thể đóng ít hơn ${String(lb)} kiện. Kế hoạch đang dùng ${String(usedParcels)} kiện${usedParcels <= lb ? ', không thể ít hơn' : ''}.`,
+      ],
     })
   }
   const s = order.search
@@ -158,35 +231,40 @@ export function proofSteps(order: PlanOrder, prefer: SolvePreference, cpSatPendi
   steps.push({
     key: 'measure',
     count: s.openAfterMeasure,
-    // Không có tổ hợp nào để đo thì không có gì "loại", chỉ đếm 0.
+    // Không có phương án nào có cửa thắng thì không có gì "loại", chỉ đếm 0.
     from: candidates > 0 ? candidates : null,
-    unit: 'tổ hợp',
-    title: 'Tổ hợp có thể tốt hơn',
-    method: 'Phép đo',
+    unit: 'cửa thắng',
+    title: 'Phương án khác có cửa thắng',
+    method: 'Kiểm nhanh',
     lines:
       candidates === 0
         ? [
             fullest
-              ? 'Không tổ hợp thùng nào có thể tốt hơn ngay cả ở cận trên độ lấp đầy (ít kiện hơn, hoặc cùng số kiện mà đầy hơn).'
+              ? 'Đã kiểm toàn bộ các thùng/túi khác: không loại nào ít kiện hơn hoặc đầy hơn được.'
               : prefer === 'cheapest'
-                ? 'Không tổ hợp thùng nào có thể tốt hơn ngay cả ở cận dưới (cước thấp hơn, cùng cước mà giá thùng thấp hơn, hoặc cùng cả hai mà ít kiện hơn).'
-                : 'Không tổ hợp thùng/túi nào có thể tốt hơn ngay cả ở cận dưới (ít kiện hơn, cước thấp hơn, hoặc cùng cước mà rẻ hơn).',
+                ? 'Đã kiểm toàn bộ các thùng/túi khác: không loại nào nhẹ cước hơn, hoặc cùng cước mà chi phí bao bì thấp hơn, hoặc ít kiện hơn.'
+                : 'Đã kiểm toàn bộ các thùng/túi khác (kể cả khi cắt hạ thấp nhất): không loại nào ít kiện hơn, nhẹ cước hơn, hoặc cùng cước mà cân quy đổi thấp hơn.',
           ]
         : [
-            `${n(candidates)} tổ hợp có thể tốt hơn${fullest ? ' (ít kiện hơn, hoặc đầy hơn khi cắt hạ đủ thấp)' : ''}. Phép đo (thể tích, cân, kích thước, diện tích đáy${fullest ? '' : ', cước'}) loại ${n(s.rejectedByMeasure)}, còn ${n(s.openAfterMeasure)} chưa loại được.`,
+            `Có ${n(candidates)} (= ${n(s.rejectedByMeasure)} + ${n(s.openAfterMeasure)}) phương án khác có khả năng thắng${fullest ? ' (ít kiện hơn, hoặc đầy hơn khi cắt hạ thấp nhất)' : ''}. Kiểm nhanh theo thể tích, cân, cỡ món, diện tích đáy${fullest ? '' : ', cước'} loại được ${n(s.rejectedByMeasure)} → còn ${n(candidates)} − ${n(s.rejectedByMeasure)} = ${n(s.openAfterMeasure)} cần kiểm tiếp.`,
           ],
   })
   if (s.openAfterMeasure === 0) return steps
 
   const checks = order.cpSatChecks ?? []
+  const checkedCount = order.cpSatChecked ?? checks.length
+  const infeasibleCount = checks.filter((c) => c.status === 'infeasible').length
   const lines: string[] =
     cpSatPending || order.cpSat === 'pending'
-      ? [`Đang kiểm ${n(s.openAfterMeasure)} tổ hợp còn mở…`]
+      ? [`Đang kiểm tiếp ${n(s.openAfterMeasure)} phương án còn lại…`]
       : order.cpSat === 'unavailable'
-        ? ['Dịch vụ CP-SAT không phản hồi — giữ nhãn chưa chứng minh.']
+        ? ['Dịch vụ CP-SAT không phản hồi — giữ nhãn chưa chắc đã tốt nhất.']
         : order.cpSat === 'done'
-          ? [`Đã kiểm ${n(order.cpSatChecked ?? checks.length)} / ${n(s.openAfterMeasure)} tổ hợp:`, ...checks.map((c) => `${c.boxes.join(' + ')}: ${CHECK[c.status]} (${n(c.wallMs)} ms)`)]
+          ? [
+              `Đã kiểm ${n(checkedCount)} / ${n(s.openAfterMeasure)} phương án${infeasibleCount > 0 ? ` (loại ${n(infeasibleCount)} → còn ${n(Math.max(0, s.openAfterMeasure - infeasibleCount))})` : ''}:`,
+              ...checks.map((c) => `${c.boxes.join(' + ')}: ${CHECK[c.status]} (${n(c.wallMs)} ms)`),
+            ]
           : ['Không chạy (đơn vượt ngưỡng món hoặc có kiện gộp với đơn khác).']
-  steps.push({ key: 'cpsat', count: order.cpSatChecked ?? checks.length, unit: 'tổ hợp đã kiểm', title: 'Kiểm tổ hợp còn mở', method: 'CP-SAT', lines, rule: CP_SAT_RULE })
+  steps.push({ key: 'cpsat', count: order.cpSatChecked ?? checks.length, unit: 'đã kiểm', title: 'Kiểm các phương án còn lại', method: 'CP-SAT', lines, rule: CP_SAT_RULE })
   return steps
 }

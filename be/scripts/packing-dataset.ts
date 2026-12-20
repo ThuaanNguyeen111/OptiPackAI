@@ -5,8 +5,8 @@ import { expandToUnits } from '../src/modules/packaging/engine/units';
 import { sampleBoxes } from '../src/modules/packaging/engine/scenarios/order-scenarios';
 import type { BoxSpec } from '../src/modules/packaging/engine/types';
 import type { PackableItem } from '../src/common/interfaces/packaging.interface';
-import { compareObjective, objectiveOf, validatePlan, solveOrder, SOLVER_VERSION } from '../src/modules/packing/solver';
-import { uncutBox } from '../src/modules/packing/solver/objective';
+import { objectiveOf, validatePlan, solveOrder, SOLVER_VERSION } from '../src/modules/packing/solver';
+import { firstObjectiveDifference, uncutBox } from '../src/modules/packing/solver/objective';
 import type { SolveOptions } from '../src/modules/packing/solver';
 import { SOLVE_PREFERENCES, type SolvePreference } from '../src/modules/packing/solver/types';
 import { generateOrder, mulberry32 } from './benchmark-orders';
@@ -45,6 +45,8 @@ interface CaseResult {
   problems: string[];
   /** Kiện xếp lại vào MỘT thùng khác cho kết quả tốt hơn (chỉ khi chạy dò). */
   better_box: string[];
+  /** Kiện xếp lại vào MỘT thùng khác tốt hơn ngay ở các bậc mà proof.ts chứng minh. */
+  proof_better_box: string[];
 }
 
 interface SplitMetrics {
@@ -196,6 +198,17 @@ function readDataset(path: string): PackingCase[] {
 }
 
 /**
+ * Các bậc mà proof.ts thực sự chứng minh cho từng chế độ (không gồm các bậc phụ
+ * thuộc chi tiết cách xếp 3D như số món gập, độ lệch tải hay trọng tâm).
+ */
+const PROVED_TIERS: Record<SolvePreference, ReadonlySet<string>> = {
+  fewest_parcels: new Set(['unplaced', 'parcels', 'billable_g', 'volumetric_g']),
+  fullest: new Set(['unplaced', 'parcels', 'fill', 'billable_g', 'volumetric_g']),
+  cheapest: new Set(['unplaced', 'billable_g', 'packaging_cost_vnd', 'parcels']),
+  lowest_total_vnd: new Set(['unplaced', 'est_total_vnd', 'parcels', 'billable_g', 'packaging_cost_vnd']),
+};
+
+/**
  * Dò bỏ sót (audit 20/11/2026): xếp lại từng kiện vào từng thùng khác trong
  * danh mục; kiện mới tốt hơn theo mục tiêu bậc = bộ giải chọn thùng chưa tốt.
  */
@@ -204,25 +217,36 @@ function probeBetterBox(
   boxes: BoxSpec[],
   result: ReturnType<typeof solveOrder>,
   prefer: SolveOptions['prefer'],
-): string[] {
+): { better_box: string[]; proof_better_box: string[] } {
   const byKey = new Map(units.map((unit) => [unit.item_key, unit]));
+  const proved = PROVED_TIERS[prefer ?? 'fewest_parcels'];
   const found: string[] = [];
+  const proofFound: string[] = [];
   result.parcels.forEach((parcel, index) => {
     const own = parcel.placements
       .map((placement) => byKey.get(placement.item_key))
       .filter((unit): unit is NonNullable<typeof unit> => unit !== undefined);
     const current = objectiveOf([parcel], 0);
     const code = uncutBox(parcel.box).code;
+    let recordedBetter = false;
     for (const box of boxes) {
       if (box.code === code) continue;
       const alone = solveOrder(own, [box], { ...(prefer && { prefer }), maxEvaluations: 2000 });
-      if (alone.status === 'ok' && alone.parcels.length === 1 && compareObjective(alone.objective, current, prefer) < 0) {
-        found.push(`kiện ${String(index + 1)}: ${code} → ${box.code}`);
+      if (alone.status !== 'ok' || alone.parcels.length !== 1) continue;
+      const diff = firstObjectiveDifference(alone.objective, current, prefer);
+      if (!diff || diff.sign >= 0) continue;
+      const label = `kiện ${String(index + 1)}: ${code} → ${box.code}`;
+      if (!recordedBetter) {
+        found.push(label);
+        recordedBetter = true;
+      }
+      if (proved.has(diff.tier)) {
+        proofFound.push(`${label} (${diff.tier})`);
         break;
       }
     }
   });
-  return found;
+  return { better_box: found, proof_better_box: proofFound };
 }
 
 function runCase(testCase: PackingCase, probe = false): CaseResult {
@@ -242,6 +266,7 @@ function runCase(testCase: PackingCase, probe = false): CaseResult {
     .filter((key) => !result.unplaced.some((unit) => unit.item_key === key));
   const problems = validatePlan(result.parcels, placedKeys);
   const valid = problems.length === 0 && result.unplaced.length === 0;
+  const probed = probe ? probeBetterBox(units, testCase.input.boxes, result, options.prefer) : { better_box: [], proof_better_box: [] };
   return {
     id: testCase.id,
     split: testCase.split,
@@ -254,7 +279,8 @@ function runCase(testCase: PackingCase, probe = false): CaseResult {
     computation_ms: Math.max(elapsed, result.stats.computation_ms),
     proof: result.proof,
     problems,
-    better_box: probe ? probeBetterBox(units, testCase.input.boxes, result, options.prefer) : [],
+    better_box: probed.better_box,
+    proof_better_box: probed.proof_better_box,
   };
 }
 
@@ -294,7 +320,7 @@ function evaluate(cases: PackingCase[], probe = false): EvaluationReport {
     passed: results.filter((row) => row.valid).length,
     failed: results.filter((row) => !row.valid).length,
     better_box_cases: results.filter((row) => row.better_box.length > 0).length,
-    proof_contradictions: results.filter((row) => row.proof !== 'heuristic' && row.better_box.length > 0).length,
+    proof_contradictions: results.filter((row) => row.proof !== 'heuristic' && row.proof_better_box.length > 0).length,
     by_split: bySplit,
     cases: results,
   };
@@ -310,7 +336,7 @@ function assertClean(report: EvaluationReport, label: string): void {
   assert.equal(
     report.proof_contradictions,
     0,
-    `${label}: optimal proof label contradicted by a better single-box repack: ${JSON.stringify(report.cases.filter((row) => row.proof !== 'heuristic' && row.better_box.length > 0).map((row) => [row.id, row.better_box]))}`,
+    `${label}: optimal proof label contradicted by a better single-box repack: ${JSON.stringify(report.cases.filter((row) => row.proof !== 'heuristic' && row.proof_better_box.length > 0).map((row) => [row.id, row.proof_better_box]))}`,
   );
 }
 
