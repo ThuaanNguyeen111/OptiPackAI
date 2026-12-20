@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ExternalLink } from 'lucide-react'
 import { splitOrderFromGroup } from '../../api/order-groups.api'
@@ -36,6 +36,8 @@ export function GroupOpsPanel({
   const [splitOrderId, setSplitOrderId] = useState('')
   const [splitCreated, setSplitCreated] = useState<OrderGroup | null>(null)
   const [busy, setBusy] = useState(false)
+  /** Ô chọn đơn cần tách — nút "Tách" cạnh từng đơn đưa người dùng tới đây. */
+  const splitFormRef = useRef<HTMLDivElement | null>(null)
   const [error, setError] = useState<string | null>(null)
   const { session, features } = useAuth()
   const role = session?.role
@@ -109,15 +111,30 @@ export function GroupOpsPanel({
                         .join(' · ')}
                     </p>
                   </div>
-                  {path ? (
-                    <Link
-                      to={path}
-                      className="inline-flex shrink-0 items-center gap-1 font-medium text-primary underline-offset-4 hover:underline"
-                    >
-                      {vi ? 'Mở đơn' : 'Open order'}
-                      <ExternalLink aria-hidden className="size-3" />
-                    </Link>
-                  ) : null}
+                  <div className="flex shrink-0 flex-col items-end gap-1">
+                    {path ? (
+                      <Link
+                        to={path}
+                        className="inline-flex items-center gap-1 font-medium text-primary underline-offset-4 hover:underline"
+                      >
+                        {vi ? 'Mở đơn' : 'Open order'}
+                        <ExternalLink aria-hidden className="size-3" />
+                      </Link>
+                    ) : null}
+                    {regroupOpen && detail.orders.length > 1 && !canceled ? (
+                      <Button
+                        variant="link"
+                        size="sm"
+                        className="h-auto p-0 text-xs"
+                        onClick={() => {
+                          setSplitOrderId(order.id)
+                          splitFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+                        }}
+                      >
+                        {vi ? 'Tách đơn này' : 'Split this order'}
+                      </Button>
+                    ) : null}
+                  </div>
                 </div>
                 {order.items.length > 0 ? (
                   <ul className="mt-1.5 space-y-1 rounded-md bg-surface-alt px-2 py-1.5">
@@ -138,7 +155,7 @@ export function GroupOpsPanel({
           })}
         </ul>
         {regroupOpen && detail.orders.length > 1 ? (
-          <div className="mt-3 min-w-0 space-y-2 border-t border-line pt-3">
+          <div ref={splitFormRef} className="mt-3 min-w-0 space-y-2 border-t border-line pt-3">
             <p className="text-sm font-medium">{vi ? 'Tách một đơn khỏi nhóm' : 'Split one order out'}</p>
             <p className="text-xs text-ink-muted">
               {vi

@@ -19,6 +19,8 @@ export type Card = {
   value: number
   /** Dòng phụ nhỏ dưới nhãn (VD "2 đã trễ · 1 sắp trễ"). */
   hint?: string
+  /** Giải thích dài hơn, hiện khi rê chuột. */
+  description?: string
   tone: CardTone
   /** Bộ lọc áp khi bấm thẻ; không có = thẻ chỉ đọc hoặc là liên kết. */
   filter?: GroupFilter
@@ -38,14 +40,20 @@ export function buildSummaryCards(
   if (queue) {
     cards.push({
       key: 'review',
-      label: vi ? 'Cần quyết định lấy thiếu' : 'Pick shortfall to decide',
+      label: vi ? 'Lấy thiếu · chờ duyệt' : 'Short pick · to review',
+      description: vi
+        ? 'Kho báo thiếu khi lấy hàng; cần chọn giao phần có sẵn hoặc lấy lại.'
+        : 'Picker reported missing items; choose ship what is there or re-pick.',
       value: queue.partialNeedsReview,
       tone: 'danger',
       filter: { ...NO_FILTER, status: 'partial_needs_review' },
     })
     cards.push({
       key: 'shortage',
-      label: vi ? 'Thiếu hàng trong kho' : 'Stock shortage',
+      label: vi ? 'Kho không đủ hàng' : 'Not enough stock',
+      description: vi
+        ? 'Tồn kho không đủ để giữ cho đơn; cần nhập thêm hàng.'
+        : 'Stock cannot cover the orders; receive more stock.',
       value: queue.stockShortageGroups,
       tone: 'danger',
       filter: { ...NO_FILTER, shortage: true },
@@ -53,7 +61,8 @@ export function buildSummaryCards(
     const lateTotal = queue.expressOverdue + queue.expressDueSoon
     cards.push({
       key: 'express',
-      label: vi ? 'Hỏa tốc sắp trễ / đã trễ' : 'Express late or due soon',
+      label: vi ? 'Hỏa tốc sắp trễ' : 'Express due soon',
+      description: vi ? 'Gồm cả nhóm hỏa tốc đã quá hạn.' : 'Includes express groups already late.',
       value: lateTotal,
       hint:
         lateTotal > 0
@@ -68,7 +77,8 @@ export function buildSummaryCards(
   if (incidents) {
     cards.push({
       key: 'incidents',
-      label: vi ? 'Sự cố lấy hàng chưa xử lý' : 'Open pick incidents',
+      label: vi ? 'Sự cố chưa xử lý' : 'Open incidents',
+      description: vi ? 'Hàng thiếu, hư hoặc lấy nhầm khi lấy hàng.' : 'Missing, damaged or wrong items found while picking.',
       value: incidents.count,
       hint:
         incidents.count > 0

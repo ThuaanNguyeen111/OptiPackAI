@@ -97,6 +97,17 @@ export function canManuallyLinkGroup(status: string): boolean {
   return !LINK_LOCKED_STATUSES.has(status)
 }
 
+/** 20/12/2026 — vì sao các đơn chung một nhóm (BE tính từ đơn còn hiệu lực). */
+export type ConsolidationReason = {
+  /** Sàn của các đơn; > 1 = gộp đa sàn. */
+  platforms: string[]
+  /** Giá trị trùng giữa mọi đơn (null = khác nhau hoặc bị sàn che). */
+  sharedPhone: string | null
+  sharedAddress: string | null
+  sharedCity: string | null
+  sameName: boolean
+}
+
 export type OrderGroup = {
   id: string
   groupCode?: string | null
@@ -154,6 +165,8 @@ export type OrderGroup = {
    */
   packScanRequired: boolean
   hasMaskedRecipientName: boolean
+  /** null khi nhóm còn < 2 đơn hiệu lực hoặc BE cũ chưa trả. */
+  consolidation: ConsolidationReason | null
   splitFromGroupId: string | null
   mergedIntoGroupId: string | null
   consolidationClosed: boolean
@@ -552,6 +565,7 @@ export function mapOrderGroup(raw: unknown): OrderGroup | null {
     hasMaskedRecipientName:
       row.hasMaskedRecipientName === true ||
       row.has_masked_recipient_name === true,
+    consolidation: mapConsolidationReason(row.consolidation),
     splitFromGroupId:
       pickString(row.splitFromGroupId, row.split_from_group_id) || null,
     mergedIntoGroupId:
@@ -561,6 +575,19 @@ export function mapOrderGroup(raw: unknown): OrderGroup | null {
     version: pickNumber(row.version, row.__v),
     createdAt,
     updatedAt,
+  }
+}
+
+function mapConsolidationReason(raw: unknown): ConsolidationReason | null {
+  const row = asRecord(raw)
+  if (!row) return null
+  const orNull = (value: unknown): string | null => (typeof value === 'string' && value.trim() ? value : null)
+  return {
+    platforms: pickStringList(row.platforms),
+    sharedPhone: orNull(row.sharedPhone ?? row.shared_phone),
+    sharedAddress: orNull(row.sharedAddress ?? row.shared_address),
+    sharedCity: orNull(row.sharedCity ?? row.shared_city),
+    sameName: row.sameName === true || row.same_name === true,
   }
 }
 

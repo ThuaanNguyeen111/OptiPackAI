@@ -26,7 +26,7 @@ export function MarketplaceConsolidationBadge({
   onClick,
 }: MarketplaceConsolidationBadgeProps) {
   let label: string
-  let tone: 'primary' | 'default' | 'warning'
+  let tone: 'primary' | 'default' | 'info'
 
   if (multiPlatform !== undefined) {
     // `orderCount` của danh sách chỉ đếm các đơn đã tải về; đơn cùng nhóm có thể ở trang sau.
@@ -58,10 +58,7 @@ export function MarketplaceConsolidationBadge({
   ].filter(Boolean)
   const title = titleParts.length > 0 ? titleParts.join(' · ') : undefined
 
-  const badgeClass =
-    multiPlatform && grouped
-      ? 'whitespace-nowrap rounded-full border border-warning/40 bg-warning-soft font-medium text-warning'
-      : 'whitespace-nowrap'
+  const badgeClass = 'whitespace-nowrap'
 
   const body = (
     <>
