@@ -241,6 +241,8 @@ export type PackingPlan = {
     assignedPackerId: string | null
     assignedPackerName?: string | null
   }
+  /** solver = bộ giải tính; manual = đóng thủ công sau khi từ chối. */
+  source?: 'solver' | 'manual'
   /** (AOFP-322) Từ chối: lý do dạng "MÃ: ghi chú", người + giờ từ chối; null khi chưa từng bị từ chối. */
   rejectedAt?: string | null
   rejectionReason?: string | null

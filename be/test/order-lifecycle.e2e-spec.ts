@@ -263,7 +263,7 @@ describe('Vòng đời đơn hàng (e2e, Mongo replica set)', () => {
     const codes = (shipment.carrier_parcels ?? []).map((p) => p.carrier_order_code);
     expect(codes.length).toBe(plan.parcels.length);
     for (const OrderCode of codes) {
-      expect(OrderCode).toMatch(/^MOCK-/);
+      expect(OrderCode).toMatch(/^SHP-/);
       await shipments.processCarrierEvent({ OrderCode: OrderCode ?? '', Status: 'delivered', Type: 'switch_status', Time: new Date().toISOString() }, 'carrier_webhook', system);
     }
     shipment = await shipments.getShipment(shipment._id.toString());

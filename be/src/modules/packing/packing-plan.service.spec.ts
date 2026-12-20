@@ -456,7 +456,7 @@ describe('PackingPlanService', () => {
         ['BOX-M', 0],
         ['BOX-L', 50],
       ]);
-      const { plan } = await service.compute(groupId, { prefer: 'cheapest' });
+      const { plan } = await service.compute(groupId, { prefer: 'cheapest' } as unknown as Parameters<typeof service.compute>[1]);
       const order = plan.orders[0];
       expect(plan.parcels.map((p) => p.box.code)).toEqual(['BOX-L']);
       expect(order?.stock_suggestion).toMatchObject({
@@ -2109,7 +2109,7 @@ describe('PackingPlanService', () => {
 
   describe('đổi thùng khi đang đóng (08/10/2026)', () => {
     async function approved(): Promise<PackingPlanDocument> {
-      const { plan } = await service.compute(groupId, { prefer: 'cheapest' });
+      const { plan } = await service.compute(groupId, { prefer: 'cheapest' } as unknown as Parameters<typeof service.compute>[1]);
       return service.approve(groupId, plan.version, userId);
     }
 
