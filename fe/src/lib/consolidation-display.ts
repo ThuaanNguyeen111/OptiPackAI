@@ -141,7 +141,7 @@ export function consolidationBadgeLabel(
   orderCount: number,
   locale: 'vi' | 'en' = 'vi',
   compact = false,
-): { label: string; tone: 'primary' | 'default' | 'info' } {
+): { label: string; tone: 'primary' | 'default' | 'warning' } {
   // Đơn của các website (AURELLE, Chợ Phiên) cùng người nhận được BE gộp chung nhóm.
   if (multiPlatform) {
     return {
@@ -152,8 +152,7 @@ export function consolidationBadgeLabel(
         : locale === 'vi'
           ? `Gộp đa sàn (${orderCount} đơn)`
           : `Multi-platform (${orderCount})`,
-      // 20/12/2026 — gộp đa sàn là thông tin, không phải cảnh báo (vàng dành cho khác tên người nhận).
-      tone: 'info',
+      tone: 'warning',
     }
   }
   // Live BE: cùng sàn + cùng khách/địa chỉ → Đơn gộp

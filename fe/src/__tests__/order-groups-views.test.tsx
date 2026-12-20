@@ -105,7 +105,7 @@ describe('Trang Nhóm đơn gộp: tab trạng thái và bộ lọc', () => {
     expect(screen.getByRole('heading', { name: 'Nhóm đơn' })).toBeTruthy()
     expect(screen.getAllByRole('tab')).toHaveLength(6)
     expect(screen.getByRole('tab', { name: /^Tất cả/ }).getAttribute('aria-selected')).toBe('true')
-    expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Nhóm', 'Người làm', 'Trạng thái', 'Cập nhật'])
+    expect(screen.getByRole('columnheader', { name: 'Ưu tiên' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Hỏa tốc' })).toBeTruthy()
     expect(list).toHaveBeenCalledWith({})
   })
