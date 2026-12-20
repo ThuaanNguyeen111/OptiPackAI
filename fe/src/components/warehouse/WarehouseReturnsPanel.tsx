@@ -541,7 +541,7 @@ function InspectForm({
       sellerSku: item.sellerSku,
       quantity: item.quantity,
       result: 'restock',
-      binLocationId: preferredBinIdForSku(item.sellerSku, assignments),
+      binLocationId: preferredBinIdForSku(item.sellerSku, assignments, new Set(bins.map((bin) => bin.id))),
     })),
   )
   const shownMaterialCode = materialTouched
@@ -551,7 +551,7 @@ function InspectForm({
   const filledDrafts = drafts.map((row) =>
     row.binLocationId
       ? row
-      : { ...row, binLocationId: preferredBinIdForSku(row.sellerSku, assignments) },
+      : { ...row, binLocationId: preferredBinIdForSku(row.sellerSku, assignments, new Set(bins.map((bin) => bin.id))) },
   )
 
   const filledPackaging = Boolean(shownMaterialCode)
