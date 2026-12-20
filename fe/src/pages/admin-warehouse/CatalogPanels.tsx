@@ -20,6 +20,7 @@ import {
   previewMasterSku,
   purgeMasterSku,
   replaceMasterSku,
+  checkReplaceMasterSku,
   updateMasterSku,
   setColorActive,
   setMasterSkuActive,
@@ -35,6 +36,7 @@ import {
   type MasterSkuRecord,
   type ProductMasterRow,
   type SkuMappingRecord,
+  type ReplaceCheck,
   type StockAvailability,
   type SuggestedProfile,
   type UnmappedSellerSku,
@@ -57,6 +59,7 @@ import { Tabs, TabsList, TabsTrigger } from '../../components/ui/Tabs'
 import { Select } from '../../components/ui/Select'
 import { LoadingSkeleton } from '../../components/ui/Spinner'
 import { CountInput, Input } from '../../components/ui/Input'
+import { Field } from '../../components/ui/Field'
 import {
   Table,
   TableBody,
@@ -65,13 +68,22 @@ import {
   TableHeader,
   TableRow,
 } from '../../components/ui/Table'
-import { ApiError, formatApiError, getApiErrorCode } from '../../lib/api'
+import { ApiError, formatApiError, getApiErrorCode, isRequestCanceled } from '../../lib/api'
 import { cn } from '../../lib/cn'
 import { useConfirm } from '../../components/ui/use-confirm'
 import { useActionError } from '../../hooks/useActionError'
 import { formatDimsCm, formatKg } from '../../utils/units'
 import type { CategoryRecord } from '../../types/warehouse-admin'
 import { RetireSkuDialog } from './RetireSkuDialog'
+import {
+  createSkuMissing,
+  parseModelNo,
+  reasonIssue,
+  replaceIssues,
+  REPLACE_REASON_MAX,
+  SKU_NAME_MAX,
+  skuNameIssue,
+} from './master-sku-rules'
 import { platformName, PLATFORM_OPTIONS } from '../../lib/platforms'
 
 // eslint-disable-next-line no-restricted-syntax -- giá trị mặc định của ô chọn màu sản phẩm (dữ liệu)
@@ -354,7 +366,8 @@ export function MasterSkuTab({
   const types = useMemo(() => level2Categories(categories), [categories])
   const chosen = types.find((row) => row.code === category)
   const activeColors = colors.filter((row) => row.isActive)
-  const preview = previewMasterSku(category, modelNo, color, size)
+  const preview = parseModelNo(modelNo) === null ? '' : previewMasterSku(category, modelNo, color, size)
+  const createMissing = createSkuMissing({ category, modelNo, color, size, name }, vi)
   const createdRow = items.find((row) => row.masterSku === createdCode)
   const selectedRow = items.find((row) => row.masterSku === selected)
   const visibleItems = useMemo(() => {
@@ -436,7 +449,7 @@ export function MasterSkuTab({
         className="grid gap-2 rounded-lg border border-line bg-surface-alt p-3 sm:grid-cols-4"
         onSubmit={(e) => {
           e.preventDefault()
-          if (!preview) return
+          if (busy || !preview || createMissing.length > 0) return
           setBusy(true)
           setError(null)
           void createMasterSku({
@@ -508,9 +521,15 @@ wrapperClassName="sm:col-span-3" value={name} onChange={(e) => setName(e.target.
             {vi ? 'Mã sẽ tạo: ' : 'Code: '}
             <span className="font-mono text-sm font-semibold text-ink">{preview || '—'}</span>
           </p>
+          {createMissing.length > 0 ? (
+            <p className="basis-full text-xs text-ink-muted sm:order-last">
+              {vi ? 'Còn thiếu: ' : 'Missing: '}
+              {createMissing.join(' · ')}
+            </p>
+          ) : null}
           <Button
             type="submit"
-            disabled={busy || !preview || name.trim().length < 2}
+            disabled={busy || !preview || createMissing.length > 0}
           >
             {vi ? 'Tạo SKU nội bộ' : 'Create internal SKU'}
           </Button>
@@ -676,7 +695,7 @@ wrapperClassName="sm:col-span-3" value={name} onChange={(e) => setName(e.target.
                           code={selected}
                           sku={selectedRow ?? null}
                           isActive={selectedRow?.isActive === true}
-                          colors={activeColors}
+                          categories={types}
                           onNotice={onNotice}
                           onChanged={() => void reload()}
                           onDeleted={() => setSelected('')}
@@ -705,12 +724,30 @@ wrapperClassName="sm:col-span-3" value={name} onChange={(e) => setName(e.target.
   )
 }
 
+/** Lỗi nghiệp vụ SKU: ưu tiên câu cụ thể của BE (nêu mã, số liên kết, thang size). */
+function skuActionError(err: unknown): string {
+  if (
+    err instanceof ApiError &&
+    err.errorCode &&
+    /^(MSKU_|MAP_|CAT_|COLOR_)/.test(err.errorCode) &&
+    err.messages.length > 0
+  ) {
+    return err.messages.join(' ')
+  }
+  return formatApiError(err)
+}
+
+/** Dòng giải thích ngay dưới nút bị khoá — để biết vì sao không bấm được. */
+function LockNote({ children }: { children: ReactNode }) {
+  return <p className="text-xs text-ink-muted">{children}</p>
+}
+
 function MasterSkuDetail({
   vi,
   code,
   sku,
   isActive,
-  colors,
+  categories,
   onNotice,
   onChanged,
   onDeleted,
@@ -719,7 +756,7 @@ function MasterSkuDetail({
   code: string
   sku: MasterSkuRecord | null
   isActive: boolean
-  colors: ColorRecord[]
+  categories: CategoryRecord[]
   onNotice: (message: string) => void
   onChanged: () => void
   onDeleted: () => void
@@ -730,16 +767,22 @@ function MasterSkuDetail({
     sku?.gender === 'nam' || sku?.gender === 'nu' ? sku.gender : 'unisex',
   )
   const [mappings, setMappings] = useState<SkuMappingRecord[]>([])
+  const [mappingsLoaded, setMappingsLoaded] = useState(false)
   const [unmapped, setUnmapped] = useState<UnmappedSellerSku[]>([])
   const [linkKey, setLinkKey] = useState('')
-  const [color, setColor] = useState('')
+  const [nextCategory, setNextCategory] = useState(sku?.categoryCode ?? '')
+  const [nextModel, setNextModel] = useState(sku ? String(sku.modelNo) : '')
   const [reason, setReason] = useState('')
+  const [serverCheck, setServerCheck] = useState<{ key: string; result: ReplaceCheck } | null>(null)
+  const [checking, setChecking] = useState(false)
+  const [busy, setBusy] = useState(false)
   const { error, setError } = useActionError()
 
   async function reload() {
     const [links, pending] = await Promise.all([listSkuMappings(code), listUnmappedSellerSkus()])
     setMappings(links)
     setUnmapped(pending)
+    setMappingsLoaded(true)
   }
 
   useEffect(() => {
@@ -749,6 +792,7 @@ function MasterSkuDetail({
         if (cancelled) return
         setMappings(links)
         setUnmapped(pending)
+        setMappingsLoaded(true)
       })
       .catch((err: unknown) => {
         if (!cancelled) setError(formatApiError(err))
@@ -758,23 +802,124 @@ function MasterSkuDetail({
     }
   }, [code, setError])
 
+  /** Chạy 1 thao tác: khoá mọi nút tới khi xong, lỗi hiện câu của BE. */
+  function run(task: () => Promise<void>) {
+    if (busy) return
+    setBusy(true)
+    setError(null)
+    void task()
+      .catch((err: unknown) => setError(skuActionError(err)))
+      .finally(() => setBusy(false))
+  }
+
+  const replacedBy = sku?.replacedBy ?? null
+  const mappingCount = mappings.length
+  const mappingNote = vi
+    ? `Còn ${mappingCount} SKU sàn nối vào — bỏ nối trước.`
+    : `${mappingCount} seller SKU(s) still mapped — unmap first.`
+
+  // Tắt / bật lại / xoá hẳn
+  const toggleLock = !mappingsLoaded
+    ? vi ? 'Đang tải liên kết sàn…' : 'Loading mappings…'
+    : isActive
+      ? mappingCount > 0
+        ? mappingNote
+        : null
+      : replacedBy
+        ? vi ? `Đã thay bằng ${replacedBy} — không bật lại được.` : `Replaced by ${replacedBy} — cannot reactivate.`
+        : null
+  const purgeLock = !mappingsLoaded ? toggleLock : mappingCount > 0 ? mappingNote : null
+
+  // Lưu tên / giới tính
+  const nameError = skuNameIssue(editName, vi)
+  const detailsUnchanged =
+    sku !== null && editName.trim() === sku.name && editGender === (sku.gender || 'unisex')
+
+  // Nối SKU sàn
+  const linkLock = isActive ? null : vi ? 'SKU đang tắt — không nối thêm được.' : 'SKU is off — cannot map.'
+
+  // Thay thế
+  const replaceCategories = useMemo(
+    () => categories.map((row) => ({ code: row.code, name: row.name, sizeScale: row.sizeScale })),
+    [categories],
+  )
+  const local = sku
+    ? replaceIssues(
+        {
+          code,
+          isActive,
+          replacedBy,
+          categoryCode: sku.categoryCode,
+          modelNo: sku.modelNo,
+          colorCode: sku.colorCode,
+          size: sku.size,
+          mappingCount: mappingsLoaded ? mappingCount : 0,
+          nextCategory,
+          nextModel,
+          reason,
+        },
+        replaceCategories,
+        vi,
+      )
+    : { lock: vi ? 'Không đọc được SKU — tải lại danh sách.' : 'SKU not loaded — reload the list.', issues: [], newCode: null }
+  const parsedModel = parseModelNo(nextModel)
+  // Lý do không ảnh hưởng tới mã mới → không gọi lại BE khi gõ lý do.
+  const targetIssues = local.issues.filter((issue) => issue !== reasonIssue(reason, vi))
+  const checkKey =
+    mappingsLoaded && !local.lock && targetIssues.length === 0 && parsedModel !== null
+      ? `${nextCategory}|${parsedModel}`
+      : ''
+
+  useEffect(() => {
+    if (!checkKey) return
+    const controller = new AbortController()
+    const handle = window.setTimeout(() => {
+      setChecking(true)
+      void checkReplaceMasterSku(code, { category_code: nextCategory, model_no: parsedModel ?? undefined }, controller.signal)
+        .then((result) => setServerCheck({ key: checkKey, result }))
+        .catch((err: unknown) => {
+          if (!isRequestCanceled(err)) setError(skuActionError(err))
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setChecking(false)
+        })
+    }, 300)
+    return () => {
+      controller.abort()
+      window.clearTimeout(handle)
+    }
+  }, [checkKey, code, nextCategory, parsedModel, setError])
+
+  const server = serverCheck && serverCheck.key === checkKey ? serverCheck.result : null
+  const serverIssues = server ? server.issues.map((issue) => issue.message) : []
+  const replaceProblems = [...local.issues, ...serverIssues]
+  const canReplace =
+    !busy && mappingsLoaded && !local.lock && local.issues.length === 0 && server !== null && server.allowed
+
   async function deactivate() {
     const ok = await confirm({
       title: vi ? 'Tắt SKU nội bộ' : 'Deactivate internal SKU',
       message: vi
-        ? 'Tắt SKU này? SKU website đã nối sẽ bị đẩy tồn 0 — website hiện hết hàng.'
-        : 'Deactivate this SKU? Linked storefront SKUs are pushed to stock 0 and shown as sold out.',
+        ? `Tắt SKU ${code}? Không dùng được cho phiếu nhập, gán ô và nối sàn tới khi bật lại.`
+        : `Deactivate ${code}? It can't be used for receipts, bins or mappings until reactivated.`,
       confirmLabel: vi ? 'Tắt SKU' : 'Deactivate',
       cancelLabel: vi ? 'Hủy' : 'Cancel',
       danger: true,
     })
     if (!ok) return
-    void setMasterSkuActive(code, false)
-      .then(() => {
-        onNotice(vi ? 'Đã tắt SKU nội bộ.' : 'Internal SKU deactivated.')
-        onChanged()
-      })
-      .catch((err: unknown) => setError(formatApiError(err)))
+    run(async () => {
+      await setMasterSkuActive(code, false)
+      onNotice(vi ? `Đã tắt SKU ${code}.` : `Deactivated ${code}.`)
+      onChanged()
+    })
+  }
+
+  function reactivate() {
+    run(async () => {
+      await setMasterSkuActive(code, true)
+      onNotice(vi ? `Đã bật lại SKU ${code}.` : `Reactivated ${code}.`)
+      onChanged()
+    })
   }
 
   async function purge() {
@@ -788,13 +933,69 @@ function MasterSkuDetail({
       danger: true,
     })
     if (!ok) return
-    void purgeMasterSku(code)
-      .then(() => {
-        onNotice(vi ? `Đã xoá hẳn SKU ${code}.` : `Permanently deleted SKU ${code}.`)
-        onChanged()
-        onDeleted()
+    run(async () => {
+      await purgeMasterSku(code)
+      onNotice(vi ? `Đã xoá hẳn SKU ${code}.` : `Permanently deleted SKU ${code}.`)
+      onChanged()
+      onDeleted()
+    })
+  }
+
+  async function unmap(row: SkuMappingRecord) {
+    const ok = await confirm({
+      title: vi ? 'Bỏ nối SKU sàn' : 'Unmap seller SKU',
+      message: vi
+        ? `Bỏ nối ${platformName(row.platform)} ${row.sellerSku} khỏi ${code}? Đơn mới của SKU sàn này sẽ không lấy được hàng cho tới khi nối lại. Chỉ bỏ được khi ${code} không còn tồn.`
+        : `Unmap ${row.sellerSku} from ${code}? New orders for it can't be picked until remapped.`,
+      confirmLabel: vi ? 'Bỏ nối' : 'Unmap',
+      cancelLabel: vi ? 'Hủy' : 'Cancel',
+      danger: true,
+    })
+    if (!ok) return
+    run(async () => {
+      await deleteSkuMapping(row.id)
+      await reload()
+      onNotice(vi ? 'Đã bỏ nối.' : 'Mapping removed.')
+    })
+  }
+
+  function link() {
+    const [platform, shopId, sellerSku] = linkKey.split('|')
+    if (!platform || !shopId || !sellerSku) {
+      setError(vi ? 'Chọn một SKU sàn chưa nối.' : 'Pick an unmapped seller SKU.')
+      return
+    }
+    run(async () => {
+      await createSkuMapping(code, { platform, shop_id: shopId, seller_sku: sellerSku })
+      setLinkKey('')
+      await reload()
+      onChanged()
+      onNotice(vi ? 'Đã nối SKU sàn.' : 'Seller SKU mapped.')
+    })
+  }
+
+  async function replace() {
+    if (!canReplace || !server) return
+    const ok = await confirm({
+      title: vi ? 'Thay thế SKU' : 'Replace SKU',
+      message: vi
+        ? `Đổi ${code} thành ${server.newSku}? Tồn, lô và giữ chỗ chuyển sang mã mới; ${code} bị khoá. Không hoàn tác. In lại tem SKU cho hàng trên kệ.`
+        : `Replace ${code} with ${server.newSku}? Stock, lots and reservations move; ${code} is locked. Cannot be undone.`,
+      confirmLabel: vi ? 'Thay thế' : 'Replace',
+      cancelLabel: vi ? 'Hủy' : 'Cancel',
+      danger: true,
+    })
+    if (!ok) return
+    run(async () => {
+      const result = await replaceMasterSku(code, {
+        category_code: nextCategory,
+        model_no: parsedModel ?? undefined,
+        reason: reason.trim(),
       })
-      .catch((err: unknown) => setError(formatApiError(err)))
+      setReason('')
+      onNotice(vi ? `Đã thay ${code} bằng ${result.newSku}.` : `Replaced by ${result.newSku}.`)
+      onChanged()
+    })
   }
 
   const sectionTitle = 'text-xs font-medium text-ink-muted'
@@ -807,13 +1008,36 @@ function MasterSkuDetail({
           {isActive ? <CopySkuButton code={code} vi={vi} /> : null}
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="secondary" size="sm" className={dangerHoverClass} onClick={() => void deactivate()}>
-            {vi ? 'Tắt SKU' : 'Deactivate'}
-          </Button>
-          <Button variant="secondary" size="sm" className={dangerHoverClass} onClick={() => void purge()}>
+          {isActive ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              className={dangerHoverClass}
+              disabled={busy || toggleLock !== null}
+              onClick={() => void deactivate()}
+            >
+              {vi ? 'Tắt SKU' : 'Deactivate'}
+            </Button>
+          ) : (
+            <Button variant="secondary" size="sm" disabled={busy || toggleLock !== null} onClick={reactivate}>
+              {vi ? 'Bật lại' : 'Reactivate'}
+            </Button>
+          )}
+          <Button
+            variant="secondary"
+            size="sm"
+            className={dangerHoverClass}
+            disabled={busy || purgeLock !== null}
+            onClick={() => void purge()}
+          >
             {vi ? 'Xoá hẳn' : 'Delete'}
           </Button>
         </div>
+        {toggleLock || purgeLock ? (
+          <div className="basis-full text-right">
+            <LockNote>{toggleLock ?? purgeLock}</LockNote>
+          </div>
+        ) : null}
         {error ? (
           <div className="basis-full">
             <PanelError message={error} />
@@ -822,23 +1046,30 @@ function MasterSkuDetail({
       </div>
 
       <form
-        className="grid gap-2 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_10rem_auto] sm:items-end"
+        className="grid gap-2 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_10rem_auto] sm:items-start"
+        noValidate
         onSubmit={(e) => {
           e.preventDefault()
-          void updateMasterSku(code, { name: editName.trim(), gender: editGender })
-            .then(() => {
-              onNotice(vi ? 'Đã lưu tên và giới tính. Mã SKU không đổi.' : 'Saved name and gender. The SKU code stays.')
-              onChanged()
-            })
-            .catch((err: unknown) => setError(formatApiError(err)))
+          if (nameError || detailsUnchanged) return
+          run(async () => {
+            await updateMasterSku(code, { name: editName.trim(), gender: editGender })
+            onNotice(vi ? 'Đã lưu tên và giới tính. Mã SKU không đổi.' : 'Saved name and gender. The SKU code stays.')
+            onChanged()
+          })
         }}
       >
         <p className={cn(sectionTitle, 'sm:col-span-3')}>{vi ? 'Thông tin' : 'Details'}</p>
-        <Input
-          aria-label={vi ? 'Tên' : 'Name'}
-          value={editName}
-          onChange={(e) => setEditName(e.target.value)}
-        />
+        <Field error={nameError ?? undefined}>
+          {(control) => (
+            <Input
+              {...control}
+              aria-label={vi ? 'Tên' : 'Name'}
+              maxLength={SKU_NAME_MAX + 20}
+              value={editName}
+              onChange={(e) => setEditName(e.target.value)}
+            />
+          )}
+        </Field>
         <Select
           aria-label={vi ? 'Giới tính' : 'Gender'}
           value={editGender}
@@ -847,7 +1078,7 @@ function MasterSkuDetail({
           }}
           options={genderOptions(vi)}
         />
-        <Button type="submit" disabled={editName.trim().length < 2}>
+        <Button type="submit" disabled={busy || nameError !== null || detailsUnchanged}>
           {vi ? 'Lưu' : 'Save'}
         </Button>
       </form>
@@ -855,108 +1086,127 @@ function MasterSkuDetail({
       <div className="space-y-2 px-4 py-3">
         <p className={sectionTitle}>
           {vi ? 'SKU sàn đã nối' : 'Mapped seller SKUs'}
-          {mappings.length > 0 ? ` (${mappings.length})` : ''}
+          {mappingCount > 0 ? ` (${mappingCount})` : ''}
         </p>
-      {mappings.length === 0 ? (
-        <p className="text-sm text-ink-muted">{vi ? 'Chưa nối SKU sàn nào.' : 'No seller SKU mapped yet.'}</p>
-      ) : (
-        <ul className="divide-y divide-line rounded-md border border-line text-sm">
-          {mappings.map((row) => (
-            <li key={row.id} className="flex items-center justify-between gap-2 px-3 py-1.5">
-              <span className="inline-flex min-w-0 flex-wrap items-center gap-1.5">
-                <span className="font-mono text-ink">{row.sellerSku}</span>
-                <span className="text-ink-muted">
-                  {platformName(row.platform)} · {row.shopId}
+        {mappingCount === 0 ? (
+          <p className="text-sm text-ink-muted">{vi ? 'Chưa nối SKU sàn nào.' : 'No seller SKU mapped yet.'}</p>
+        ) : (
+          <ul className="divide-y divide-line rounded-md border border-line text-sm">
+            {mappings.map((row) => (
+              <li key={row.id} className="flex items-center justify-between gap-2 px-3 py-1.5">
+                <span className="inline-flex min-w-0 flex-wrap items-center gap-1.5">
+                  <span className="font-mono text-ink">{row.sellerSku}</span>
+                  <span className="text-ink-muted">
+                    {platformName(row.platform)} · {row.shopId}
+                  </span>
+                  {autoActorChip(row.createdBy, vi) ? (
+                    <Badge tone="neutral">{autoActorChip(row.createdBy, vi)}</Badge>
+                  ) : null}
                 </span>
-                {autoActorChip(row.createdBy, vi) ? (
-                  <Badge tone="neutral">{autoActorChip(row.createdBy, vi)}</Badge>
-                ) : null}
-              </span>
-              <Button
-                variant="ghost"
-                size="sm"
-                className={dangerHoverClass}
-                onClick={() => {
-                  void deleteSkuMapping(row.id)
-                    .then(async () => {
-                      await reload()
-                      onNotice(vi ? 'Đã bỏ nối.' : 'Mapping removed.')
-                    })
-                    .catch((err: unknown) => setError(formatApiError(err)))
-                }}
-              >
-                {vi ? 'Bỏ nối' : 'Unmap'}
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
-      <div className="flex flex-wrap gap-2">
-        <Select searchable
-          aria-label={vi ? 'SKU sàn chưa nối' : 'Unmapped seller SKU'}
-          placeholder={vi ? 'Nối thêm từ SKU chưa nối' : 'Map an unmapped seller SKU'}
-          className="min-w-60 flex-1"
-          wrapperClassName="min-w-60 flex-1"
-          value={linkKey}
-          onChange={setLinkKey}
-          options={unmapped.map((row) => ({
-            value: `${row.platform}|${row.shop_id}|${row.seller_sku}`,
-            label: `${platformName(row.platform)} · ${row.seller_sku} · ${row.shop_id}`,
-          }))}
-        />
-        <Button
-          disabled={!linkKey}
-          onClick={() => {
-            const [platform, shopId, sellerSku] = linkKey.split('|')
-            if (!platform || !shopId || !sellerSku) return
-            void createSkuMapping(code, { platform, shop_id: shopId, seller_sku: sellerSku })
-              .then(async () => {
-                setLinkKey('')
-                await reload()
-                onChanged()
-                onNotice(vi ? 'Đã nối SKU sàn.' : 'Seller SKU mapped.')
-              })
-              .catch((err: unknown) => setError(formatApiError(err)))
-          }}
-        >
-          {vi ? 'Nối' : 'Map'}
-        </Button>
-      </div>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className={dangerHoverClass}
+                  disabled={busy}
+                  onClick={() => void unmap(row)}
+                >
+                  {vi ? 'Bỏ nối' : 'Unmap'}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="flex flex-wrap gap-2">
+          <Select
+            searchable
+            aria-label={vi ? 'SKU sàn chưa nối' : 'Unmapped seller SKU'}
+            placeholder={
+              unmapped.length === 0
+                ? vi ? 'Không còn SKU sàn chưa nối' : 'No unmapped seller SKU'
+                : vi ? 'Nối thêm từ SKU chưa nối' : 'Map an unmapped seller SKU'
+            }
+            className="min-w-60 flex-1"
+            wrapperClassName="min-w-60 flex-1"
+            disabled={busy || linkLock !== null || unmapped.length === 0}
+            value={linkKey}
+            onChange={setLinkKey}
+            options={unmapped.map((row) => ({
+              value: `${row.platform}|${row.shop_id}|${row.seller_sku}`,
+              label: `${platformName(row.platform)} · ${row.seller_sku} · ${row.shop_id}`,
+            }))}
+          />
+          <Button disabled={busy || linkLock !== null || !linkKey} onClick={link}>
+            {vi ? 'Nối' : 'Map'}
+          </Button>
+        </div>
+        {linkLock ? <LockNote>{linkLock}</LockNote> : null}
       </div>
 
       <form
-        className="grid gap-2 px-4 py-3 sm:grid-cols-[14rem_minmax(0,1fr)_auto]"
+        className="space-y-2 px-4 py-3"
+        noValidate
         onSubmit={(e) => {
           e.preventDefault()
-          if (!color || reason.trim().length < 3) return
-          void replaceMasterSku(code, { color_code: color, reason: reason.trim() })
-            .then((result) => {
-              onNotice(
-                vi
-                  ? `Đã thay bằng ${result.newSku}, chuyển ${result.movedMappings} liên kết.`
-                  : `Replaced by ${result.newSku}.`,
-              )
-              onChanged()
-            })
-            .catch((err: unknown) => setError(formatApiError(err)))
+          void replace()
         }}
       >
-        <p className={cn(sectionTitle, 'sm:col-span-3')}>{vi ? 'Đổi màu' : 'Change color'}</p>
-        <Select searchable
-          aria-label={vi ? 'Màu mới' : 'New color'}
-          placeholder={vi ? 'Chọn màu mới' : 'New color'}
-          value={color}
-          onChange={setColor}
-          options={colors.map((row) => ({ value: row.code, label: `${row.code} · ${row.name}` }))}
-        />
-        <Input
-          placeholder={vi ? 'Lý do, ví dụ đặt nhầm màu' : 'Reason'}
-          value={reason}
-          onChange={(e) => setReason(e.target.value)}
-        />
-        <Button type="submit" variant="secondary" disabled={!color || reason.trim().length < 3}>
-          {vi ? 'Thay thế SKU' : 'Replace SKU'}
-        </Button>
+        <p className={sectionTitle}>{vi ? 'Thay thế SKU (sửa mã đặt sai)' : 'Replace SKU (fix a wrong code)'}</p>
+        {local.lock ? (
+          <LockNote>{local.lock}</LockNote>
+        ) : (
+          <>
+            <LockNote>
+              {vi
+                ? `Chỉ đổi được danh mục và số mẫu khi SKU chưa nối sàn. Màu ${sku?.colorCode ?? ''}, size ${sku?.size ?? ''} giữ nguyên — sai màu/size thì tạo SKU mới.`
+                : 'Only the category and model number can change, and only before any marketplace mapping.'}
+            </LockNote>
+            <div className="grid gap-2 sm:grid-cols-[14rem_8rem_minmax(0,1fr)_auto] sm:items-start">
+              <Select
+                searchable
+                aria-label={vi ? 'Danh mục cấp 2' : 'Level-2 category'}
+                value={nextCategory}
+                onChange={setNextCategory}
+                disabled={busy}
+                options={categories.map((row) => ({
+                  value: row.code,
+                  label: `${row.code} · ${row.name}`,
+                  disabled: sku !== null && !row.sizeScale.includes(sku.size),
+                }))}
+              />
+              <Input
+                aria-label={vi ? 'Số mẫu (1–999)' : 'Model number (1–999)'}
+                inputMode="numeric"
+                maxLength={3}
+                value={nextModel}
+                disabled={busy}
+                onChange={(e) => setNextModel(e.target.value.replace(/\D/g, ''))}
+              />
+              <Input
+                aria-label={vi ? 'Lý do' : 'Reason'}
+                placeholder={vi ? 'Lý do, ví dụ đặt nhầm số mẫu' : 'Reason'}
+                maxLength={REPLACE_REASON_MAX + 20}
+                value={reason}
+                disabled={busy}
+                onChange={(e) => setReason(e.target.value)}
+              />
+              <Button type="submit" variant="secondary" disabled={!canReplace}>
+                {vi ? 'Thay thế SKU' : 'Replace SKU'}
+              </Button>
+            </div>
+            <p className="text-xs text-ink-muted">
+              {vi ? 'Mã mới: ' : 'New code: '}
+              <span className="font-mono text-sm font-semibold text-ink">{local.newCode ?? '—'}</span>
+              {checking ? (vi ? ' · đang kiểm…' : ' · checking…') : null}
+            </p>
+            {replaceProblems.length > 0 ? (
+              <ul className="list-disc space-y-0.5 pl-4 text-xs text-danger">
+                {replaceProblems.map((problem) => (
+                  <li key={problem}>{problem}</li>
+                ))}
+              </ul>
+            ) : null}
+          </>
+        )}
       </form>
       {confirmDialog}
     </div>

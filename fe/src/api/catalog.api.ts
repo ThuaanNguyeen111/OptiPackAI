@@ -340,11 +340,10 @@ export async function updateMasterSku(
 
 export async function replaceMasterSku(
   code: string,
+  // 20/12/2026 — chỉ đổi danh mục / số mẫu; màu, size và SKU đã nối sàn bị BE chặn.
   input: {
     category_code?: string
     model_no?: number
-    color_code?: string
-    size?: string
     reason: string
   },
 ): Promise<{ newSku: string; movedMappings: number }> {
@@ -359,6 +358,43 @@ export async function replaceMasterSku(
   return {
     newSku: next?.masterSku ?? '',
     movedMappings: pickNumber(res?.movedMappings) ?? 0,
+  }
+}
+
+export type ReplaceCheck = {
+  currentSku: string
+  newSku: string
+  allowed: boolean
+  issues: { code: string; message: string }[]
+  mappings: { platform: string; shopId: string; sellerSku: string }[]
+}
+
+/** GET replace-check — cùng luật với Thay thế SKU, trả mọi lý do chặn (không ném lỗi nghiệp vụ). */
+export async function checkReplaceMasterSku(
+  code: string,
+  input: { category_code?: string; model_no?: number },
+  signal?: AbortSignal,
+): Promise<ReplaceCheck> {
+  const res = asRecord(
+    await apiRequest<unknown>(
+      `/master-skus/${encodeURIComponent(code)}/replace-check${qs({ category_code: input.category_code, model_no: input.model_no })}`,
+      { auth: true, signal },
+    ),
+  )
+  const issues = Array.isArray(res?.issues) ? res.issues : []
+  const mappings = Array.isArray(res?.mappings) ? res.mappings : []
+  return {
+    currentSku: pickString(res?.currentSku),
+    newSku: pickString(res?.newSku),
+    allowed: res?.allowed === true,
+    issues: issues.map((row) => {
+      const item = asRecord(row)
+      return { code: pickString(item?.code), message: pickString(item?.message) }
+    }),
+    mappings: mappings.map((row) => {
+      const item = asRecord(row)
+      return { platform: pickString(item?.platform), shopId: pickString(item?.shopId), sellerSku: pickString(item?.sellerSku) }
+    }),
   }
 }
 
