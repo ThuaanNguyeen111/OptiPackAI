@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { toBinGridOptions } from './bin-grid-options'
 import type { BinLocationRecord, WarehouseZoneRecord } from '../types/warehouse-admin'
 
-function zone(id: string, zoneCode: string): WarehouseZoneRecord {
-  return { id, warehouseId: 'w', zoneCode, zoneName: zoneCode, description: '', isActive: true }
+function zone(id: string, zoneCode: string, zoneName = zoneCode): WarehouseZoneRecord {
+  return { id, warehouseId: 'w', zoneCode, zoneName, description: '', isActive: true }
 }
 
 function bin(id: string, zoneId: string, binCode: string): BinLocationRecord {
@@ -29,7 +29,7 @@ describe('toBinGridOptions', () => {
   it('chia theo thứ tự khu và gắn SKU vào đúng ô', () => {
     const options = toBinGridOptions(
       [bin('b-kb', 'kb', 'KB-01'), bin('b-ka', 'ka', 'KA-01'), bin('orphan', 'x', 'ZZ-01')],
-      [zone('ka', 'KA'), zone('kb', 'KB')],
+      [zone('ka', 'KA', 'Áo'), zone('kb', 'KB', 'Quần')],
       [{ binLocationId: 'b-ka', sellerSku: 'AO-M' }],
     )
     expect(options.map((row) => `${row.group ?? ''}:${row.code}:${row.sku ?? ''}`)).toEqual([
@@ -38,6 +38,8 @@ describe('toBinGridOptions', () => {
       ':ZZ-01:',
     ])
     expect(options[0]?.skus).toEqual([{ sku: 'AO-M', quantity: null }])
+    expect(options[0]?.groupName).toBe('Áo')
+    expect(options[1]?.groupName).toBe('Quần')
   })
 
   it('cộng tồn của cùng một mã và giữ riêng từng mã', () => {

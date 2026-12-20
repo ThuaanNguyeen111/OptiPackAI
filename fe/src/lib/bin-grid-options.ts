@@ -24,7 +24,7 @@ export function toBinGridOptions(
       quantity: row.known ? row.quantity : null,
     }))
   }
-  const option = (bin: BinLocationRecord, group?: string): BinGridOption => {
+  const option = (bin: BinLocationRecord, group?: string, groupName?: string): BinGridOption => {
     const skus = skusOf(bin.id)
     return {
       id: bin.id,
@@ -32,12 +32,15 @@ export function toBinGridOptions(
       sku: skus ? skus.map((line) => line.sku).join(', ') : null,
       ...(skus ? { skus } : {}),
       ...(group ? { group } : {}),
+      ...(groupName ? { groupName } : {}),
     }
   }
   const known = new Set(zones.map((zone) => zone.id))
   return [
     ...zones.flatMap((zone) =>
-      bins.filter((bin) => bin.zoneId === zone.id).map((bin) => option(bin, zone.zoneCode)),
+      bins
+        .filter((bin) => bin.zoneId === zone.id)
+        .map((bin) => option(bin, zone.zoneCode, zone.zoneName.trim() || undefined)),
     ),
     ...bins.filter((bin) => !known.has(bin.zoneId)).map((bin) => option(bin)),
   ]
