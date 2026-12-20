@@ -1128,7 +1128,7 @@ export function MarketplaceOrdersView({
                                 {platformName(order.platform)}
                                 {/* 21/12/2026 — đơn thuộc 1 sàn; nhóm gộp đa sàn thì ghi thêm các sàn còn lại của nhóm. */}
                                 {grouped && meta?.multiPlatform && meta.members
-                                  ? ` · ${vi ? 'gộp với' : 'with'} ${distinctPlatforms(meta.members)
+                                  ? ` + ${distinctPlatforms(meta.members)
                                       .filter((p) => p !== order.platform.trim().toLowerCase())
                                       .map(platformName)
                                       .join(' + ')}`

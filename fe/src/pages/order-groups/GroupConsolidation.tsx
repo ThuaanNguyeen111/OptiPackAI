@@ -106,7 +106,7 @@ export function ConsolidationReasonBox({
       <div className="space-y-2 px-3 py-2.5">
         {rows.length > 0 ? (
           <div>
-            <p className="mb-1 text-ink-subtle">{vi ? 'Các đơn trùng nhau ở' : 'Shared by all orders'}</p>
+            <p className="mb-1 text-ink-subtle">{vi ? 'Trùng các thông tin:' : 'Shared details:'}</p>
             <dl className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-2 gap-y-1">
               {rows.map((row) => (
                 <div key={row.label} className="contents">
@@ -140,11 +140,6 @@ export function ConsolidationReasonBox({
           </p>
         ) : null}
       </div>
-      <p className="border-t border-line px-3 py-2 text-ink-subtle">
-        {vi
-          ? 'Lấy hàng chung một lượt; mỗi đơn vẫn có kiện và vận đơn riêng.'
-          : 'Picked together; each order still gets its own parcel and shipment.'}
-      </p>
       {children ? <div className="flex flex-wrap gap-1 border-t border-line px-3 py-2">{children}</div> : null}
     </div>
   )
