@@ -91,27 +91,52 @@ export function GroupOpsPanel({
             ) : null}
           </div>
         ) : null}
-        <ul className="mt-2 space-y-3">
+        <ul className="mt-2 space-y-2">
           {detail.orders.map((order, index) => {
             const canceled = order.status === 'canceled'
             const path = orderPath(order.id)
             return (
-              <li key={order.id} className={cn('text-xs', canceled && 'opacity-60')}>
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="flex flex-wrap items-center gap-1.5 font-medium">
-                      <span className="font-mono text-ink">
+              // 21/12/2026 — mỗi đơn 1 thẻ: đầu thẻ mã + sàn + trạng thái, người nhận, hàng (SKU dòng 1, tên dòng 2), chân thẻ nút.
+              <li key={order.id} className={cn('overflow-hidden rounded-md border border-line text-xs', canceled && 'opacity-60')}>
+                <div className="space-y-1 px-2.5 py-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="flex min-w-0 items-baseline gap-1.5">
+                      <span className="font-mono text-sm font-medium text-ink">
                         {order.platformOrderId || `${vi ? 'Đơn' : 'Order'} ${String(index + 1)}`}
                       </span>
-                      <StatusBadge domain="order" status={order.status} locale={locale} />
+                      <span className="truncate text-ink-muted">{platformName(order.platform)}</span>
                     </p>
-                    <p className="mt-0.5 text-ink-muted">
-                      {[platformName(order.platform), order.recipientName, order.recipientPhone, order.recipientCity]
-                        .filter((part) => part && part !== 'N/A')
-                        .join(' · ')}
-                    </p>
+                    <StatusBadge domain="order" status={order.status} locale={locale} />
                   </div>
-                  <div className="flex shrink-0 flex-col items-end gap-1">
+                  {order.recipientName && order.recipientName !== 'N/A' ? (
+                    <p className="font-medium text-ink">{order.recipientName}</p>
+                  ) : null}
+                  {[order.recipientPhone, order.recipientCity].some((part) => part && part !== 'N/A') ? (
+                    <p className="text-ink-muted">
+                      {[order.recipientPhone, order.recipientCity].filter((part) => part && part !== 'N/A').join(' · ')}
+                    </p>
+                  ) : null}
+                </div>
+                {order.items.length > 0 ? (
+                  <ul className="space-y-1.5 border-t border-line bg-surface-alt px-2.5 py-2">
+                    {order.items.map((line, lineIndex) => (
+                      <li key={`${line.sku}-${String(lineIndex)}`}>
+                        <p className="flex items-baseline justify-between gap-2">
+                          <span className="min-w-0 break-all font-mono text-ink">{line.sku}</span>
+                          <span className="shrink-0 font-mono tabular-nums font-medium text-ink">×{line.quantity}</span>
+                        </p>
+                        {line.name || line.variation ? (
+                          <p className="text-ink-muted">
+                            {line.name}
+                            {line.variation ? <span className="text-ink-subtle"> ({line.variation})</span> : null}
+                          </p>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+                {path || (regroupOpen && detail.orders.length > 1 && !canceled) ? (
+                  <div className="flex items-center justify-between gap-2 border-t border-line px-2.5 py-1.5">
                     {path ? (
                       <Link
                         to={path}
@@ -120,7 +145,7 @@ export function GroupOpsPanel({
                         {vi ? 'Mở đơn' : 'Open order'}
                         <ExternalLink aria-hidden className="size-3" />
                       </Link>
-                    ) : null}
+                    ) : <span />}
                     {regroupOpen && detail.orders.length > 1 && !canceled ? (
                       <Button
                         variant="link"
@@ -135,20 +160,6 @@ export function GroupOpsPanel({
                       </Button>
                     ) : null}
                   </div>
-                </div>
-                {order.items.length > 0 ? (
-                  <ul className="mt-1.5 space-y-1 rounded-md bg-surface-alt px-2 py-1.5">
-                    {order.items.map((line, lineIndex) => (
-                      <li key={`${line.sku}-${String(lineIndex)}`} className="flex items-baseline justify-between gap-2">
-                        <span className="min-w-0">
-                          <span className="font-mono text-ink">{line.sku}</span>
-                          {line.name ? <span className="text-ink-muted"> · {line.name}</span> : null}
-                          {line.variation ? <span className="text-ink-subtle"> ({line.variation})</span> : null}
-                        </span>
-                        <span className="shrink-0 font-mono tabular-nums text-ink">×{line.quantity}</span>
-                      </li>
-                    ))}
-                  </ul>
                 ) : null}
               </li>
             )
