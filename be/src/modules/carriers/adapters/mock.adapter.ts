@@ -119,7 +119,7 @@ export class MockCarrierAdapter implements CarrierAdapter {
   }
 
   private codeFor(clientOrderCode: string): string {
-    return `MOCK-${clientOrderCode}`;
+    return clientOrderCode;
   }
 
   private assertParcel(parcel: CarrierParcel): void {
