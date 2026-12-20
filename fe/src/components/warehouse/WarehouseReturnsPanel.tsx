@@ -613,8 +613,8 @@ function InspectForm({
                   <p className="text-xs text-ink-muted">
                     {line.binLocationId
                       ? vi
-                        ? 'Ô đang chứa SKU này — đổi nếu nhập chỗ khác.'
-                        : 'Home bin for this SKU — change if needed.'
+                        ? 'Ô đang chứa SKU này — ô đầy thì phần dư tự vào Khu lưu trữ.'
+                        : 'Home bin for this SKU — overflow goes to storage if the bin is full.'
                       : vi
                         ? 'SKU chưa gán ô — chọn ô trống hoặc ô đúng mã.'
                         : 'No home bin — pick an empty or matching bin.'}
