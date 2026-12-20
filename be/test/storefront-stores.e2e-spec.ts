@@ -7,6 +7,7 @@ import request from 'supertest';
 import type { App } from 'supertest/types';
 import { AppModule } from '../src/app.module';
 import { storeDb } from '../src/modules/storefront/store-collections';
+import { stopScheduledJobs } from './stop-scheduled-jobs';
 
 /**
  * AOFP-392 — hai shop dùng chung module storefront và database nhưng mỗi shop một bộ collection:
@@ -41,6 +42,7 @@ describe('Storefront nhiều shop (e2e)', () => {
     app = moduleRef.createNestApplication();
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
     await app.init();
+    await stopScheduledJobs(app);
     db = app.get<Connection>(getConnectionToken());
     for (const store of ['aurelle', 'chophien']) {
       for (const name of ['storefront_products', 'storefront_product_variants', 'storefront_inventory_stocks', 'customers', 'storefront_orders', 'storefront_images']) {

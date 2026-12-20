@@ -18,6 +18,7 @@ import type { OrderGroupDocument } from '../src/modules/order-groups/schemas/ord
 import { InspectionResult, ReturnReason, ReturnType } from '../src/modules/shipments/enums/return.enums';
 import { ReturnsService } from '../src/modules/shipments/returns.service';
 import { ShipmentsService } from '../src/modules/shipments/shipments.service';
+import { stopScheduledJobs } from './stop-scheduled-jobs';
 
 /**
  * AOFP-312 — e2e trên MongoDB replica set THẬT (transaction thật), dựng nguyên AppModule.
@@ -60,6 +61,7 @@ describe('Vòng đời đơn hàng (e2e, Mongo replica set)', () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = moduleRef.createNestApplication();
     await app.init();
+    await stopScheduledJobs(app);
     db = app.get<Connection>(getConnectionToken());
     orders = app.get(OrdersService);
     groups = app.get(OrderGroupsService);
