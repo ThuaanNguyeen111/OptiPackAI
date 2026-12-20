@@ -8,6 +8,7 @@ import { OrderStatus } from '../src/modules/orders/enums/order-status.enum';
 import type { MappedOrderFields } from '../src/modules/orders/mappers/lazada-order.mapper';
 import { OrderGroupsService } from '../src/modules/order-groups/order-groups.service';
 import { OrdersService } from '../src/modules/orders/orders.service';
+import { stopScheduledJobs } from './stop-scheduled-jobs';
 
 /**
  * AOFP-393 — kịch bản kiểm chứng: cùng người nhận đặt ở AURELLE và Chợ Phiên → hai đơn vào
@@ -27,6 +28,7 @@ describe('Gộp đơn AURELLE + Chợ Phiên (e2e, AOFP-393)', () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = moduleRef.createNestApplication();
     await app.init();
+    await stopScheduledJobs(app);
     db = app.get<Connection>(getConnectionToken());
     orders = app.get(OrdersService);
   });

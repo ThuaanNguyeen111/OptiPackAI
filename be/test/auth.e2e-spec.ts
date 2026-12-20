@@ -3,6 +3,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
 import type { App } from 'supertest/types';
 import { AppModule } from './../src/app.module';
+import { stopScheduledJobs } from './stop-scheduled-jobs';
 
 //!=============================================
 // FIX #37: E2E test đầu tiên cho luồng Auth thật - KHÔNG mock gì cả, dựng
@@ -41,6 +42,7 @@ describe('Auth (e2e)', () => {
     );
 
     await app.init();
+    await stopScheduledJobs(app);
   });
 
   afterEach(async () => {
