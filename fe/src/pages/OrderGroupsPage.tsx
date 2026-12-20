@@ -190,9 +190,11 @@ const PICKER_REASSIGNABLE = ['awaiting_packaging', 'picking', 'partial_needs_rev
 /** Hai dòng "Lấy: …" và "Đóng: …" trong cột Người làm của bảng. */
 function AssigneeLines({ group, vi }: { group: OrderGroup; vi: boolean }) {
   const line = (label: string, name: string | null) => (
-    <p className="flex items-baseline gap-1 whitespace-nowrap">
-      <span className="text-ink-subtle">{label}</span>
-      <span className={name ? 'text-ink' : 'text-ink-subtle italic'}>{name ?? (vi ? 'Chưa giao' : 'Unassigned')}</span>
+    <p className="flex max-w-[11rem] items-baseline gap-1 whitespace-nowrap">
+      <span className="shrink-0 text-ink-subtle">{label}</span>
+      <span className={cn('truncate', name ? 'text-ink' : 'text-ink-subtle italic')} title={name ?? undefined}>
+        {name ?? (vi ? 'Chưa giao' : 'Unassigned')}
+      </span>
     </p>
   )
   return (
@@ -635,14 +637,6 @@ export function OrderGroupsPage() {
                         <TableHead>{vi ? 'Nhóm' : 'Group'}</TableHead>
                         <TableHead>{vi ? 'Người làm' : 'Assigned to'}</TableHead>
                         <TableHead>{vi ? 'Trạng thái' : 'Status'}</TableHead>
-                        <TableHead>
-                          {filter.shortage
-                            ? vi ? 'Đang thiếu' : 'Missing'
-                            : filter.express
-                              ? vi ? 'Hạn đóng gói' : 'Deadline'
-                              : vi ? 'Ưu tiên' : 'Priority'}
-                        </TableHead>
-                        <TableHead numeric>{vi ? 'Đơn' : 'Orders'}</TableHead>
                         <TableHead numeric>{vi ? 'Cập nhật' : 'Updated'}</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -667,11 +661,13 @@ export function OrderGroupsPage() {
                           >
                             <TableCell className="whitespace-nowrap">
                               <div className="flex flex-col items-start gap-1">
-                                <span className="flex items-baseline gap-1.5">
-                                  <span className="font-mono text-xs font-medium text-ink">
-                                    {displayRef(g.groupCode)}
-                                  </span>
-                                  <span className="text-xs text-ink-subtle">{groupPlatformsLabel(g)}</span>
+                                <span className="font-mono text-xs font-medium text-ink">
+                                  {displayRef(g.groupCode)}
+                                </span>
+                                <span className="flex items-center gap-1.5 text-xs text-ink-subtle">
+                                  <span>{groupPlatformsLabel(g)}</span>
+                                  <span aria-hidden>·</span>
+                                  <OrderCountCell group={g} vi={vi} withUnit />
                                 </span>
                                 {g.stockShortage ? (
                                   <Tooltip
@@ -697,8 +693,7 @@ export function OrderGroupsPage() {
                                 <CancelBadges group={g} vi={vi} />
                                 <RegroupLinkChips group={g} vi={vi} onOpen={setSelectedId} />
                               </div>
-                            </TableCell>
-                            <TableCell className="whitespace-nowrap">
+                              <div className="mt-1 empty:hidden">
                               {filter.shortage ? (
                                 <div className="space-y-0.5 text-xs">
                                   {g.fulfillmentStatus === AWAITING_REVIEW ? (
@@ -749,12 +744,8 @@ export function OrderGroupsPage() {
                                   <Zap aria-hidden className="size-3.5" />
                                   {vi ? 'Hỏa tốc' : 'Express'}
                                 </Badge>
-                              ) : (
-                                <span className="text-xs text-ink-muted">{vi ? 'Thường' : 'Normal'}</span>
-                              )}
-                            </TableCell>
-                            <TableCell numeric className="whitespace-nowrap text-xs">
-                              <OrderCountCell group={g} vi={vi} />
+                              ) : null}
+                              </div>
                             </TableCell>
                             <TableCell
                               numeric

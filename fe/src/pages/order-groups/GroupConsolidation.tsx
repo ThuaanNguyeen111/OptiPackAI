@@ -37,13 +37,16 @@ function countTooltipLines(group: OrderGroup, vi: boolean): string[] {
   return lines
 }
 
-/** Ô cột "Đơn" của bảng nhóm. */
-export function OrderCountCell({ group, vi }: { group: OrderGroup; vi: boolean }) {
+/**
+ * Số đơn của nhóm. `withUnit` (21/12/2026): hiện kèm chữ "đơn", đặt ngay dưới mã nhóm trong bảng
+ * (bỏ cột "Đơn" riêng để bảng gọn, không phải kéo ngang).
+ */
+export function OrderCountCell({ group, vi, withUnit = false }: { group: OrderGroup; vi: boolean; withUnit?: boolean }) {
   const { activeOrderCount: active, orderCount: total, canceledOrderCount: canceled } = group
   const allCanceled = canceled > 0 && active === 0
   const lines = countTooltipLines(group, vi)
   const body = (
-    <span className="inline-flex items-center justify-end gap-1">
+    <span className={cn('inline-flex items-center gap-1', !withUnit && 'justify-end')}>
       {active >= 2 ? <Layers aria-hidden className="size-3.5 text-ink-subtle" /> : null}
       {allCanceled ? (
         <span className="tabular-nums text-ink-subtle line-through">{total}</span>
@@ -53,6 +56,7 @@ export function OrderCountCell({ group, vi }: { group: OrderGroup; vi: boolean }
           {canceled > 0 ? <span className="text-xs text-ink-subtle">/{total}</span> : null}
         </span>
       )}
+      {withUnit ? <span className="text-ink-subtle">{vi ? 'đơn' : total === 1 ? 'order' : 'orders'}</span> : null}
       {group.recipientNamesDiffer ? <Users aria-hidden className="size-3.5 text-warning" /> : null}
     </span>
   )

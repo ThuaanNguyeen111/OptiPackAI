@@ -1,4 +1,5 @@
-import { Badge } from '../ui/Badge'
+import { Layers } from 'lucide-react'
+import { cn } from '../../lib/cn'
 import { consolidationBadgeLabel } from '../../lib/consolidation-display'
 import { Button } from '../ui/Button'
 
@@ -58,13 +59,20 @@ export function MarketplaceConsolidationBadge({
   ].filter(Boolean)
   const title = titleParts.length > 0 ? titleParts.join(' · ') : undefined
 
-  const badgeClass = 'whitespace-nowrap'
-
+  // 21/12/2026 — "Loại đơn" là chữ kèm biểu tượng, không phải nhãn tô màu: cột Trạng thái bên cạnh
+  // đã có nhãn màu, thêm một nhãn nữa làm hàng rối. Đơn gộp: chữ đậm + biểu tượng xếp chồng; đơn lẻ: chữ mờ.
+  const isGrouped = tone !== 'default'
   const body = (
     <>
-      <Badge tone={tone} className={badgeClass}>
+      <span
+        className={cn(
+          'inline-flex items-center gap-1 whitespace-nowrap text-xs',
+          isGrouped ? 'font-medium text-ink' : 'text-ink-subtle',
+        )}
+      >
+        {isGrouped ? <Layers aria-hidden className="size-3.5 text-primary" /> : null}
         {label}
-      </Badge>
+      </span>
       {showOrderIds && platformOrderIdsText ? (
         <span className="mt-0.5 max-w-[220px] truncate font-mono text-xs leading-snug text-ink-muted">
           {platformOrderIdsText}
