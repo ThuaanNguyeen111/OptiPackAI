@@ -8,7 +8,7 @@ import { Color, ColorDocument } from './schemas/color.schema';
 import { MasterSku, MasterSkuDocument } from './schemas/master-sku.schema';
 import { MarketplaceSkuMapping, MarketplaceSkuMappingDocument } from './schemas/marketplace-sku-mapping.schema';
 import {
-  CreateColorDto, CreateMappingDto, CreateMasterSkuDto, ReplaceMasterSkuDto, UpdateColorDto, UpdateMasterSkuDto,
+  CreateColorDto, CreateMappingDto, CreateMasterSkuDto, ReplaceCheckQueryDto, ReplaceMasterSkuDto, UpdateColorDto, UpdateMasterSkuDto,
 } from './dto/master-sku.dto';
 import { MASTER_SKU_ERROR_CODES as E } from './master-skus.errors';
 import { MarketplacePlatform, PLATFORM_LABELS } from '../marketplace-integration/enums/platform.enum';
@@ -40,6 +40,22 @@ export function parseMasterSkuCode(code: string): { category_code: string; model
 }
 
 /** 22/10/2026 — người tạo của SKU nội bộ tự sinh từ SKU AURELLE đúng quy tắc. */
+/** 20/12/2026 — 1 lý do không thay thế được (replace-check trả cả danh sách). */
+export interface ReplaceIssue {
+  code: string;
+  message: string;
+  status: HttpStatus;
+  details?: Record<string, unknown>;
+}
+
+export interface ReplaceCheckResult {
+  currentSku: string;
+  newSku: string;
+  allowed: boolean;
+  issues: { code: string; message: string }[];
+  mappings: { platform: string; shopId: string; sellerSku: string }[];
+}
+
 export const AUTO_CREATE_ACTOR = 'system:auto-create';
 
 /** 22/10/2026 — người tạo của liên kết SKU tự nối (sổ cái ghi actor này). */
@@ -290,7 +306,7 @@ export class MasterSkusService {
     const doc = await this.get(code);
     if (!active) {
       const mapped = await this.mappingModel.countDocuments({ master_sku: code });
-      if (mapped > 0) this.fail(E.HAS_MAPPINGS, `Còn ${String(mapped)} SKU sàn nối vào "${code}" — bỏ nối hoặc dùng "Thay thế SKU".`, HttpStatus.CONFLICT);
+      if (mapped > 0) this.fail(E.HAS_MAPPINGS, `Còn ${String(mapped)} SKU sàn nối vào "${code}" — bỏ nối trước khi tắt.`, HttpStatus.CONFLICT);
     } else if (doc.replaced_by) {
       this.fail(E.INACTIVE, `SKU "${code}" đã được thay bằng "${doc.replaced_by}" — không kích hoạt lại.`, HttpStatus.CONFLICT);
     }
@@ -322,22 +338,21 @@ export class MasterSkusService {
 
 
   /**
-   * THAY THẾ SKU — cách duy nhất để "sửa" mã đã đặt sai: tạo SKU mới (giữ tên/kích
-   * thước), chuyển mọi liên kết SKU sàn sang SKU mới, khóa SKU cũ + replaced_by.
-   * 1 transaction. Lịch sử cũ nguyên vẹn, tra SKU cũ vẫn biết đã thay bằng gì.
+   * THAY THẾ SKU — sửa mã đặt sai khi SKU CHƯA nối sàn (20/12/2026: mã đã nối sàn là cố
+   * định — sàn còn mang mã cũ). Chỉ đổi danh mục / số mẫu; màu, size giữ nguyên. Tạo SKU
+   * mới (giữ tên/kích thước), chuyển tồn + lô + giữ chỗ, khóa SKU cũ + replaced_by.
+   * 1 transaction. Luật kiểm ở evaluateReplace — dùng chung cho GET replace-check.
    */
   async replace(code: string, dto: ReplaceMasterSkuDto, actorId: string): Promise<{ oldSku: MasterSkuDocument; newSku: MasterSkuDocument; movedMappings: number }> {
     const old = await this.get(code);
-    if (!old.is_active) this.fail(E.INACTIVE, `SKU "${code}" đã bị vô hiệu hóa/thay thế.`, HttpStatus.CONFLICT);
-    const next = {
-      category_code: dto.category_code ?? old.category_code,
-      model_no: dto.model_no ?? old.model_no,
-      color_code: dto.color_code ?? old.color_code,
-      size: dto.size ?? old.size,
-    };
-    if (buildMasterSkuCode(next) === code) this.fail(E.REPLACE_SAME, 'SKU mới trùng SKU cũ — phải đổi ít nhất 1 thành phần.', HttpStatus.BAD_REQUEST);
+    const { next, issues } = await this.evaluateReplace(old, dto);
+    const first = issues[0];
+    if (first) throw new AppException(first.code, first.message, first.status, first.details);
 
     return this.runTx(async (session) => {
+      // Có người nối sàn đúng lúc đang đổi → huỷ, không ghi gì.
+      const mapped = await this.mappingModel.countDocuments({ master_sku: code }, { session });
+      if (mapped > 0) this.fail(E.REPLACE_HAS_MAPPINGS, `SKU "${code}" vừa được nối ${String(mapped)} SKU sàn — mã đã nối sàn không đổi được.`, HttpStatus.CONFLICT);
       const newSku = await this.create({
         ...next,
         name: old.name,
@@ -348,7 +363,6 @@ export class MasterSkusService {
         weight_kg: old.weight_kg ?? undefined,
         is_fragile: old.is_fragile,
       }, actorId, session);
-      const moved = await this.mappingModel.updateMany({ master_sku: code }, { $set: { master_sku: newSku.master_sku } }, { session });
       // K4b — tồn đang gắn nhãn SKU cũ chuyển sang SKU mới (không đổi số lượng).
       await this.assignmentModel.updateMany({ master_sku: code }, { $set: { master_sku: newSku.master_sku } }, { session });
       await this.lots.relabel({ master_sku: code }, newSku.master_sku, session);
@@ -359,8 +373,105 @@ export class MasterSkusService {
         { returnDocument: 'after', session },
       );
       if (!oldSku) this.fail(E.INACTIVE, `SKU "${code}" vừa bị người khác thay đổi.`, HttpStatus.CONFLICT);
-      return { oldSku, newSku, movedMappings: moved.modifiedCount };
+      return { oldSku, newSku, movedMappings: 0 };
     });
+  }
+
+  /** GET replace-check — FE gọi trước khi bấm "Thay thế SKU", cùng luật với replace(). */
+  async checkReplace(code: string, dto: ReplaceCheckQueryDto): Promise<ReplaceCheckResult> {
+    const old = await this.get(code);
+    const { newCode, issues, mappings } = await this.evaluateReplace(old, dto);
+    return {
+      currentSku: code,
+      newSku: newCode,
+      allowed: issues.length === 0,
+      issues: issues.map((x) => ({ code: x.code, message: x.message })),
+      mappings,
+    };
+  }
+
+  /**
+   * Luật Thay thế, theo thứ tự (FE hiện cả danh sách, replace() ném lỗi đầu tiên):
+   * 1 SKU đã tắt / đã thay → MSKU_INACTIVE · 2 đang nối sàn → MSKU_REPLACE_HAS_MAPPINGS ·
+   * 3 gửi màu/size khác → MSKU_REPLACE_COLOR_SIZE_LOCKED · 4 không đổi gì → MSKU_REPLACE_SAME ·
+   * 5 danh mục mới không có/không cấp 2/đã tắt → lỗi danh mục · 6 size cũ ngoài thang size
+   * danh mục mới → MSKU_SIZE_NOT_IN_SCALE · 7 mã mới đã có (kể cả đã tắt) → MSKU_ALREADY_EXISTS.
+   */
+  private async evaluateReplace(old: MasterSkuDocument, dto: ReplaceMasterSkuDto | ReplaceCheckQueryDto): Promise<{
+    next: { category_code: string; model_no: number; color_code: string; size: string };
+    newCode: string;
+    issues: ReplaceIssue[];
+    mappings: { platform: string; shopId: string; sellerSku: string }[];
+  }> {
+    const code = old.master_sku;
+    const issues: ReplaceIssue[] = [];
+    if (!old.is_active) {
+      issues.push({
+        code: E.INACTIVE,
+        message: old.replaced_by ? `SKU "${code}" đã được thay bằng "${old.replaced_by}".` : `SKU "${code}" đang tắt — bật lại trước khi thay thế.`,
+        status: HttpStatus.CONFLICT,
+      });
+    }
+
+    const links = await this.mappingModel.find({ master_sku: code }).select('platform shop_id seller_sku').lean();
+    const mappings = (links as { platform: MarketplacePlatform; shop_id: string; seller_sku: string }[])
+      .map((m) => ({ platform: m.platform, shopId: m.shop_id, sellerSku: m.seller_sku }));
+    if (mappings.length > 0) {
+      const list = mappings.map((m) => `${PLATFORM_LABELS[m.platform]} ${m.sellerSku}`).join(', ');
+      issues.push({
+        code: E.REPLACE_HAS_MAPPINGS,
+        message: `SKU "${code}" đang nối ${String(mappings.length)} SKU sàn: ${list}. Mã đã nối sàn không đổi được.`,
+        status: HttpStatus.CONFLICT,
+        details: { mappings },
+      });
+    }
+
+    const extra = dto as Partial<ReplaceMasterSkuDto>;
+    const colorChanged = extra.color_code !== undefined && extra.color_code !== old.color_code;
+    const sizeChanged = extra.size !== undefined && extra.size !== old.size;
+    if (colorChanged || sizeChanged) {
+      issues.push({
+        code: E.REPLACE_COLOR_SIZE_LOCKED,
+        message: 'Không đổi được màu/size khi thay thế: đổi màu hoặc size là sang món hàng khác — hãy tạo SKU mới.',
+        status: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    const next = {
+      category_code: dto.category_code ?? old.category_code,
+      model_no: dto.model_no ?? old.model_no,
+      color_code: old.color_code,
+      size: old.size,
+    };
+    const newCode = buildMasterSkuCode(next);
+    if (newCode === code) {
+      issues.push({ code: E.REPLACE_SAME, message: 'SKU mới trùng SKU cũ — phải đổi danh mục hoặc số mẫu.', status: HttpStatus.BAD_REQUEST });
+      return { next, newCode, issues, mappings };
+    }
+
+    try {
+      const category = await this.categoriesService.getActiveLevel2(next.category_code);
+      if (!category.size_scale.includes(next.size)) {
+        issues.push({
+          code: E.SIZE_NOT_IN_SCALE,
+          message: `Size "${next.size}" không thuộc thang size của "${category.code}" (${category.size_scale.join(', ')}) — chọn danh mục có size này.`,
+          status: HttpStatus.BAD_REQUEST,
+        });
+      }
+    } catch (error: unknown) {
+      if (!(error instanceof AppException)) throw error;
+      issues.push({ code: error.errorCode, message: error.message, status: error.getStatus() });
+    }
+
+    const existing = await this.skuModel.findOne({ master_sku: newCode });
+    if (existing) {
+      issues.push({
+        code: E.ALREADY_EXISTS,
+        message: existing.is_active ? `SKU "${newCode}" đã có (đang hoạt động) — chọn số mẫu khác.` : `SKU "${newCode}" đã có (đã tắt) — không dùng lại được, chọn số mẫu khác.`,
+        status: HttpStatus.CONFLICT,
+      });
+    }
+    return { next, newCode, issues, mappings };
   }
 
   // ------------------------------------------------------- nối SKU sàn

@@ -10,7 +10,7 @@ import { MarketplacePlatform } from '../marketplace-integration/enums/platform.e
 describe('MasterSkusService — K4a', () => {
   let colorModel: { findOne: jest.Mock; findOneAndUpdate: jest.Mock };
   let skuModel: { create: jest.Mock; findOne: jest.Mock; findOneAndUpdate: jest.Mock; countDocuments: jest.Mock; updateOne: jest.Mock };
-  let mappingModel: { findOne: jest.Mock; create: jest.Mock; updateMany: jest.Mock; countDocuments: jest.Mock };
+  let mappingModel: { findOne: jest.Mock; create: jest.Mock; updateMany: jest.Mock; countDocuments: jest.Mock; find?: jest.Mock };
   let productMasterModel: { findOne: jest.Mock; find: jest.Mock };
   let categoriesService: { getActiveLevel2: jest.Mock };
   let assignmentModel: { find: jest.Mock; findOne: jest.Mock; updateOne: jest.Mock; updateMany: jest.Mock; deleteOne: jest.Mock; aggregate: jest.Mock };
@@ -88,20 +88,10 @@ describe('MasterSkusService — K4a', () => {
     });
   });
 
-  describe('replace (Thay thế SKU)', () => {
-    it('đổi màu -> tạo SKU mới, chuyển MỌI liên kết sàn, khóa SKU cũ + replaced_by — 1 transaction', async () => {
-      skuModel.findOne.mockResolvedValue(skuDoc());
-      skuModel.findOneAndUpdate.mockResolvedValue(skuDoc({ is_active: false, replaced_by: 'ATHUN-005-TRANG-M' }));
-
-      const r = await service.replace('ATHUN-005-DEN-M', { color_code: 'TRANG', reason: 'Đặt nhầm màu' }, 'admin-1');
-
-      expect(r.newSku.master_sku).toBe('ATHUN-005-TRANG-M');
-      expect(mappingModel.updateMany).toHaveBeenCalledWith({ master_sku: 'ATHUN-005-DEN-M' }, { $set: { master_sku: 'ATHUN-005-TRANG-M' } }, expect.anything());
-      expect(r.movedMappings).toBe(2);
-    });
-
+  describe('replace (Thay thế SKU) — luật chi tiết ở master-skus.replace-rules.spec.ts', () => {
     it('không đổi thành phần nào -> 400 MSKU_REPLACE_SAME', async () => {
       skuModel.findOne.mockResolvedValue(skuDoc());
+      mappingModel.find = jest.fn().mockReturnValue({ select: jest.fn().mockReturnValue({ lean: jest.fn().mockResolvedValue([]) }) });
       await expect(service.replace('ATHUN-005-DEN-M', { reason: 'test' }, 'admin-1')).rejects.toMatchObject({ errorCode: E.REPLACE_SAME });
     });
   });
