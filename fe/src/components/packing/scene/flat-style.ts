@@ -42,8 +42,16 @@ const PALETTE: Record<string, string> = {
   zip_slider_m: '#3b7c8a',
   // Túi xách
   bag_leather: categoryColor('bag'),
+  bag_leather_trim: '#945b38',
+  bag_leather_dark: '#6c4024',
+  bag_lining: '#cc8f68',
+  bag_hardware: '#e2be62',
+  bag_hardware_dark: '#a37e32',
+  bag_stitch: '#f4e8ce',
+  bag_edge_paint: '#4a2917',
   dustbag_cloth: '#f1e3c6',
   dustbag_cord: '#b9824a',
+  dustbag_tassel: '#8d5b32',
   stuffing_paper: '#f8faf9',
   // Giày + hộp giày
   cardboard_box: categoryColor('shoes'),
