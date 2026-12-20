@@ -82,63 +82,70 @@ export function ConsolidationReasonBox({
   const reason = group.consolidation
   const active = group.activeOrderCount
   const multiPlatform = (reason?.platforms.length ?? 0) > 1
-  const shared: string[] = []
-  if (reason?.sharedPhone) shared.push(vi ? `SĐT ${reason.sharedPhone}` : `phone ${reason.sharedPhone}`)
-  if (reason?.sharedAddress) shared.push(vi ? `địa chỉ ${reason.sharedAddress}` : `address ${reason.sharedAddress}`)
-  if (reason?.sharedCity) shared.push(reason.sharedCity)
-  if (reason?.sameName && group.recipientNames[0]) shared.push(vi ? `tên ${group.recipientNames[0]}` : `name ${group.recipientNames[0]}`)
+  const rows: Array<{ label: string; value: string }> = []
+  if (reason?.sharedPhone) rows.push({ label: vi ? 'SĐT' : 'Phone', value: reason.sharedPhone })
+  if (reason?.sharedAddress) rows.push({ label: vi ? 'Địa chỉ' : 'Address', value: reason.sharedAddress })
+  if (reason?.sharedCity) rows.push({ label: vi ? 'Tỉnh/thành' : 'City', value: reason.sharedCity })
+  const names = group.recipientNames
 
+  // 21/12/2026 — trình bày dạng bảng nhỏ: tiêu đề 1 dòng, sàn dòng dưới, mỗi trường trùng 1 hàng nhãn / giá trị.
   return (
     <div
       className={cn(
-        'col-span-full rounded-md border p-2.5 text-xs',
-        group.recipientNamesDiffer ? 'border-warning/40 bg-warning-soft/40' : 'border-line bg-surface-alt',
+        'col-span-full overflow-hidden rounded-md border text-xs',
+        group.recipientNamesDiffer ? 'border-warning/40' : 'border-line',
       )}
     >
-      <p className="flex items-center gap-1.5 text-sm font-medium text-ink">
-        <Layers aria-hidden className="size-4 text-ink-muted" />
-        {vi ? `Gộp ${String(active)} đơn` : `${String(active)} orders grouped`}
-        {multiPlatform ? <span className="font-normal text-ink-muted">· {groupPlatformsLabel(group)}</span> : null}
-      </p>
-      {shared.length > 0 ? (
-        <p className="mt-1 text-ink-muted">
-          {vi ? 'Gộp vì cùng ' : 'Grouped because they share '}
-          {shared.map((part, index) => (
-            <span key={part}>
-              {index > 0 ? ', ' : ''}
-              <span className="font-medium text-ink">{part}</span>
+      <div className={cn('px-3 py-2', group.recipientNamesDiffer ? 'bg-warning-soft/50' : 'bg-surface-alt')}>
+        <p className="flex items-center gap-1.5 whitespace-nowrap text-sm font-semibold text-ink">
+          <Layers aria-hidden className="size-4 shrink-0 text-ink-muted" />
+          {vi ? `Gộp ${String(active)} đơn` : `${String(active)} orders grouped`}
+        </p>
+        {multiPlatform ? <p className="mt-0.5 pl-[22px] text-ink-muted">{groupPlatformsLabel(group)}</p> : null}
+      </div>
+      <div className="space-y-2 px-3 py-2.5">
+        {rows.length > 0 ? (
+          <div>
+            <p className="mb-1 text-ink-subtle">{vi ? 'Các đơn trùng nhau ở' : 'Shared by all orders'}</p>
+            <dl className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-2 gap-y-1">
+              {rows.map((row) => (
+                <div key={row.label} className="contents">
+                  <dt className="text-ink-subtle">{row.label}</dt>
+                  <dd className="break-words font-medium text-ink">{row.value}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        ) : (
+          <p className="text-ink-muted">
+            {vi ? 'Gộp theo quy tắc gộp đơn của shop hoặc do người điều phối gộp tay.' : 'Grouped by the shop rules or by hand.'}
+          </p>
+        )}
+        {names.length > 0 ? (
+          <div className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-2">
+            <span className={cn('flex items-start gap-1', group.recipientNamesDiffer ? 'font-medium text-warning' : 'text-ink-subtle')}>
+              {group.recipientNamesDiffer ? <Users aria-hidden className="mt-px size-3.5 shrink-0" /> : null}
+              {group.recipientNamesDiffer ? (vi ? 'Khác tên' : 'Names differ') : vi ? 'Người nhận' : 'Recipient'}
             </span>
-          ))}
-          .
-        </p>
-      ) : (
-        <p className="mt-1 text-ink-muted">
-          {vi ? 'Gộp theo quy tắc gộp đơn của shop hoặc do người điều phối gộp tay.' : 'Grouped by the shop rules or by hand.'}
-        </p>
-      )}
-      {group.recipientNamesDiffer ? (
-        <p className="mt-1 flex items-start gap-1 font-medium text-warning">
-          <Users aria-hidden className="mt-px size-3.5 shrink-0" />
-          {vi ? 'Khác tên người nhận: ' : 'Different recipient names: '}
-          {group.recipientNames.join(' · ')}
-        </p>
-      ) : group.recipientNames[0] ? (
-        <p className="mt-1 text-ink-muted">
-          {vi ? 'Người nhận: ' : 'Recipient: '}
-          <span className="text-ink">{group.recipientNames[0]}</span>
-        </p>
-      ) : null}
-      {group.hasMaskedRecipientName ? (
-        <p className="mt-1 text-ink-subtle">
-          {vi ? 'Có đơn bị sàn che tên nên không so được tên.' : 'Some names are masked by the marketplace.'}
-        </p>
-      ) : null}
-      <p className="mt-1 text-ink-subtle">
+            <ul className="space-y-0.5 font-medium text-ink">
+              {names.map((name) => (
+                <li key={name} className="break-words">{name}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        {group.hasMaskedRecipientName ? (
+          <p className="text-ink-subtle">
+            {vi ? 'Có đơn bị sàn che tên nên không so được tên.' : 'Some names are masked by the marketplace.'}
+          </p>
+        ) : null}
+      </div>
+      <p className="border-t border-line px-3 py-2 text-ink-subtle">
         {vi
           ? 'Lấy hàng chung một lượt; mỗi đơn vẫn có kiện và vận đơn riêng.'
           : 'Picked together; each order still gets its own parcel and shipment.'}
       </p>
-      {children ? <div className="mt-1.5 flex flex-wrap gap-1">{children}</div> : null}
+      {children ? <div className="flex flex-wrap gap-1 border-t border-line px-3 py-2">{children}</div> : null}
     </div>
   )
 }

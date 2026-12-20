@@ -44,7 +44,7 @@ import { Pagination } from '../ui/Pagination'
 import { Select } from '../ui/Select'
 import { Spinner } from '../ui/Spinner'
 import { platformName } from '../../lib/platforms'
-import { distinctRecipientNames } from '../../lib/consolidation-display'
+import { distinctPlatforms, distinctRecipientNames } from '../../lib/consolidation-display'
 import { Tooltip } from '../ui/Tooltip'
 
 /**
@@ -1126,6 +1126,13 @@ export function MarketplaceOrdersView({
                               </p>
                               <p className="text-xs text-ink-tertiary">
                                 {platformName(order.platform)}
+                                {/* 21/12/2026 — đơn thuộc 1 sàn; nhóm gộp đa sàn thì ghi thêm các sàn còn lại của nhóm. */}
+                                {grouped && meta?.multiPlatform && meta.members
+                                  ? ` · ${vi ? 'gộp với' : 'with'} ${distinctPlatforms(meta.members)
+                                      .filter((p) => p !== order.platform.trim().toLowerCase())
+                                      .map(platformName)
+                                      .join(' + ')}`
+                                  : null}
                               </p>
                         </TableCell>
                           <TableCell>

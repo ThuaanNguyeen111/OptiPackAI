@@ -690,8 +690,9 @@ export function OrderGroupsPage() {
                               <AssigneeLines group={g} vi={vi} />
                             </TableCell>
                             <TableCell>
-                              <div className="flex flex-wrap items-center gap-1">
-                                <StatusBadge domain="group" status={g.fulfillmentStatus} locale={locale} />
+                              {/* 21/12/2026 — nhãn trạng thái luôn dòng 1, nhãn phụ (hủy, gộp người nhận, liên kết) luôn dòng 2. */}
+                              <StatusBadge domain="group" status={g.fulfillmentStatus} locale={locale} />
+                              <div className="mt-1 flex flex-wrap items-center gap-1 empty:hidden">
                                 <CancelBadges group={g} vi={vi} />
                                 {g.recipientNamesDiffer ? (
                                   <Badge tone="info">
