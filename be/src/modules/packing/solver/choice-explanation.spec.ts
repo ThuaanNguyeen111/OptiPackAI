@@ -69,14 +69,13 @@ describe('choiceFacts — AOFP-597 vì sao chọn thùng bằng lời', () => {
   it('dựng dữ kiện + bản viết sẵn đủ 3 phần, không lộ tên trường', () => {
     const f = factsOf(plan);
     expect(f.chosenCode).toBe('MAILER-20X30');
-    expect(f.template.points.map((p) => p.title)).toEqual(['Bộ giải đã thử những gì', 'Vì sao là MAILER-20X30', 'Có phương án nào tốt hơn không', 'Chốt lại']);
+    expect(f.template.points.map((p) => p.title)).toEqual(['Bộ giải đã thử những cách carton nào', 'Vì sao là MAILER-20X30', 'Có phương án nào tốt hơn không', 'Chốt lại']);
     expect(f.lines.join('\n')).toContain(
-      'Bước 1 — xét giá thùng + vật tư trong 2 loại còn lại: tốt nhất 600 đ; loại 1 loại kém hơn (vd CTN-015 2.000 đ); còn 1 loại cùng 600 đ là MAILER-20X30.',
+      'Chưa lưu lý do phân định ở các tiêu chí phụ (cân quy đổi, độ đều tải, trọng tâm) giữa MAILER-20X30 và CTN-015.',
     );
-    expect(f.lines).toContain('Tiêu chí quyết định cuối cùng: giá thùng + vật tư.');
-    expect(f.template.summary).toMatch(/^Túi MAILER-20X30 được chọn cho kiện 1 theo chế độ Ít kiện nhất: tốt nhất về giá thùng \+ vật tư 600 đ\./);
+    expect(f.template.summary).toMatch(/^Kiện 1: túi MAILER-20X30 được chọn theo chế độ Ít kiện nhất\./);
     expect(f.lines.join(' ')).toContain('1 loại không vừa hàng hoặc quá tải, còn 2 loại dùng được');
-    expect(f.lines.join(' ')).not.toMatch(/\b0 loại/);
+    expect(f.lines.join(' ')).not.toMatch(/\b0 loại|\d+\s*đ\b/);
     expect(f.template.summary).toContain('tối ưu toàn cục');
     expect([...f.lines, f.template.summary].join(' ')).not.toMatch(/\b[a-z]+_[a-z_]+\b/);
   });
@@ -88,12 +87,16 @@ describe('choiceFacts — AOFP-597 vì sao chọn thùng bằng lời', () => {
     expect(fullestProven.proven).toBe(true);
     expect(fullestProven.template.summary).toContain('tối ưu toàn cục');
     const fullest = { ...plan, solver: { options: { prefer: 'fullest' as const } }, orders: [{ ...baseOrder, proof: 'heuristic' }] } as unknown as typeof plan;
-    const f = factsOf(fullest);
+    const f = choiceFacts(fullest, 1, { canRecompute: true });
+    if (!f) throw new Error('thiếu dữ kiện');
     expect(f.template.summary).not.toContain('Kết luận');
     const better = f.template.points.find((p) => p.title === 'Có phương án nào tốt hơn không')?.body ?? '';
     expect(better).toContain('Chứng minh: chưa chạy cho kế hoạch này (tính trước khi chế độ Đầy thùng nhất có phần chứng minh) — bấm Tính lại để chạy');
     expect(better).toContain('Về số kiện thì chắc chắn: 1 kiện bằng số kiện tối thiểu');
-    expect(better).toContain('MAILER-20X30 là tốt nhất trong 46 cách xếp bộ giải đã thử; có thể còn cách xếp khác đầy hơn');
+    expect(better).toContain('túi MAILER-20X30 được chọn sau khi xét các túi đủ điều kiện và so với phương án thùng tốt nhất (từ 46 cách xếp carton)');
+    // Khi không có quyền/trạng thái tính lại thì không mời bấm Tính lại.
+    const locked = factsOf(fullest);
+    expect(locked.template.points.find((p) => p.title === 'Có phương án nào tốt hơn không')?.body ?? '').not.toContain('bấm Tính lại');
     const total = factsOf({ ...fullest, solver: { options: { prefer: 'lowest_total_vnd' as const } } });
     expect(total.lines.join(' ')).toContain('Chứng minh: chế độ Tổng tiền thấp nhất chưa có');
     expect(checkAiExplanation({ summary: 'MAILER-20X30 đầy nhất.', points: [{ title: 'a', body: 'b' }, { title: 'c', body: better }] }, f)).toHaveProperty('ok');
@@ -145,7 +148,7 @@ describe('choiceFacts — AOFP-597 vì sao chọn thùng bằng lời', () => {
       'Bước 2 · Xếp đủ hàng: 40 → 40 (cách nào cũng xếp đủ).',
       'Bước 3 · số kiện (tốt nhất 1 kiện): 40 → 38 — loại 2 cách kém hơn; cách hòa mới so tiếp tiêu chí sau.',
       'Bước 4 · cân tính cước (tốt nhất 2,5 kg): 38 → 30 — loại 8 cách kém hơn; cách hòa mới so tiếp tiêu chí sau.',
-      'Bước 5 · giá thùng + vật tư (tốt nhất 5.000 đ): 30 → 5 — loại 25 cách kém hơn; cách hòa mới so tiếp tiêu chí sau.',
+      'Bước 5 · chi phí bao bì: 30 → 5 — loại 25 cách kém hơn; cách hòa mới so tiếp tiêu chí sau.',
       'Bước 6 · Chọn 1: 5 → 1 — 5 cách giống hệt nhau ở mọi tiêu chí (cùng thùng, cùng số đo), giữ lần thử thứ 1: CTN-007.',
       'Bước 7 · Kiểm phần không thử: không bộ thùng nào có thể cho kết quả tốt hơn CTN-007, kể cả cắt hạ thấp nhất → không tổ hợp không thử nào thắng được.',
       'Kết quả: CTN-007 — trong mọi tổ hợp chắc chắn không có phương án tốt hơn.',
@@ -209,7 +212,9 @@ describe('choiceFacts — AOFP-597 vì sao chọn thùng bằng lời', () => {
     expect(body).toContain('- 33 cách ngẫu nhiên (lần thử 8–40):');
     expect(body).toContain('- Lai tạo: không cần — lần thử thứ 15 đã xếp được 1 kiện');
     expect(body).toContain('- Không thử: 246.920 tổ hợp');
-    expect(body).toContain('có 12 bộ như vậy; phép đo nhanh loại 11 → còn 1; CP-SAT không chạy được (máy chủ CP-SAT không phản hồi) → còn 1 bộ chưa kiểm (bật lại máy chủ CP-SAT rồi bấm Tính lại).');
+    expect(body).toContain('có 12 bộ như vậy; phép đo nhanh loại 11 → còn 1; CP-SAT không chạy được (máy chủ CP-SAT không phản hồi) → còn 1 bộ chưa kiểm.');
+    const bodyCanRecompute = choiceFacts(p, 1, { canRecompute: true })?.template.points[0]?.body ?? '';
+    expect(bodyCanRecompute).toContain('(bật lại máy chủ CP-SAT rồi bấm Tính lại)');
     expect(body).not.toContain('CP-SAT loại 0');
     expect(body).toContain('Kết quả: CTN-006 là tốt nhất trong 40 cách đã thử; còn bộ thùng có thể tốt hơn chưa loại được nên chưa chắc là tối ưu.');
   });
@@ -248,7 +253,7 @@ describe('choiceFacts — AOFP-597 vì sao chọn thùng bằng lời', () => {
     // Mục cuối chốt lại: chọn gì, số theo thứ tự tiêu chí, chắc chắn tới đâu.
     const last = f.template.points.at(-1);
     expect(last?.title).toBe('Chốt lại');
-    expect(last?.body).toContain('cho kiện 1: số kiện 1 kiện, cân tính cước 3 kg, giá thùng + vật tư');
+    expect(last?.body).toContain('cho Kiện 1: số kiện 1 kiện, cân tính cước 3 kg.');
     expect(last?.body).toContain('Đã chứng minh trong mô hình CP-SAT: không có phương án nào tốt hơn.');
     const ai = (body: string): unknown => ({ summary: `Chọn ${f.chosenCode}.`, points: [{ title: 'Vì sao', body: 'Ít kiện nhất.' }, { title: 'Tốt hơn?', body }] });
     const reason = (body: string): string => {
@@ -268,7 +273,9 @@ describe('choiceFacts — AOFP-597 vì sao chọn thùng bằng lời', () => {
     const cutPlan = { ...plan, solver: { ...plan.solver, inputs: { volumetric_divisor: 5000, billing_step_g: 500 } }, parcels: [{ ...plan.parcels[0], box, estimated_weight_g: 1310, volumetric_weight_g: 2471 }] } as unknown as typeof plan;
     const point = factsOf(cutPlan).template.points.find((p) => p.title === 'Vì sao cắt hạ thùng, cắt thế nào')?.body ?? '';
     expect(point).toContain('cao lòng 25 cm nhưng chồng hàng cao không quá 19 cm, nên cắt bỏ 6 cm');
-    expect(point).toContain('cân quy đổi giảm từ 3,23 kg xuống 2,47 kg, cân tính cước giảm từ 3,5 kg xuống 2,5 kg');
+    expect(point).toContain('(30,6 × 20,6 × 25,6) / 5.000 = 3,23 kg');
+    expect(point).toContain('(30,6 × 20,6 × 19,6) / 5.000 = 2,47 kg');
+    expect(point).toContain('cân tính cước giảm từ 3,5 kg xuống 2,5 kg');
     expect(point).toContain('không thấp hơn 10 cm');
     expect(point).toContain('đo từ đáy lòng thùng lên 19 cm');
     expect(factsOf(plan).template.points.map((p) => p.title)).not.toContain('Vì sao cắt hạ thùng, cắt thế nào');
@@ -303,10 +310,10 @@ describe('choiceFacts — AOFP-597 vì sao chọn thùng bằng lời', () => {
 describe('checkAiExplanation — AI không được bịa số', () => {
   const f = factsOf(plan);
   const ok = {
-    summary: 'Túi MAILER-20X30 được chọn vì rẻ nhất (600 đ) trong khi cùng số kiện và cân tính cước.',
+    summary: 'Túi MAILER-20X30 được chọn vì chi phí bao bì thấp nhất trong khi cùng số kiện và cân tính cước.',
     points: [
       { title: 'Thử hết 46 cách xếp', body: 'Vét cạn: thử mọi cách, bỏ 6 cách sót món.' },
-      { title: 'Rẻ hơn thùng', body: 'CTN-015 giá 2.000 đ nên thua ở tiêu chí giá.' },
+      { title: 'Chi phí bao bì thấp hơn thùng', body: 'CTN-015 có chi phí bao bì cao hơn.' },
     ],
   };
 
@@ -314,8 +321,9 @@ describe('checkAiExplanation — AI không được bịa số', () => {
     expect(checkAiExplanation(ok, f)).toEqual({ ok });
   });
 
-  it('có số không có trong dữ kiện → loại', () => {
-    expect(checkAiExplanation({ ...ok, summary: 'Túi MAILER-20X30 tiết kiệm 1.400 đ, tức 70%.' }, f)).toHaveProperty('reason');
+  it('có số tiền VND hoặc số không có trong dữ kiện → loại', () => {
+    expect(checkAiExplanation({ ...ok, summary: 'Túi MAILER-20X30 giá 600 đ.' }, f)).toHaveProperty('reason');
+    expect(checkAiExplanation({ ...ok, summary: 'Túi MAILER-20X30 tiết kiệm 70%.' }, f)).toHaveProperty('reason');
   });
 
   it('thiếu mã được chọn / lộ tên trường / sai khuôn → loại', () => {
@@ -323,5 +331,241 @@ describe('checkAiExplanation — AI không được bịa số', () => {
     expect(checkAiExplanation({ ...ok, summary: `${ok.summary} packaging_cost_vnd thấp.` }, f)).toHaveProperty('reason');
     expect(checkAiExplanation({ summary: ok.summary, points: [] }, f)).toHaveProperty('reason');
     expect(checkAiExplanation('chuỗi', f)).toHaveProperty('reason');
+  });
+});
+
+describe('audit 39 kiện — các ca đã rà và ca biên', () => {
+  it('820000024: hòa bậc chính nhưng phân định bằng trọng tâm (rank_reason) — không nói "hòa mọi tiêu chí"', () => {
+    const p = {
+      ...plan,
+      parcels: [
+        {
+          parcel_no: 1,
+          order_id: orderId,
+          order_ids: [orderId],
+          box: { code: 'CTN-008', name: 'Thùng 008', kind: 'box' },
+          box_comparison: {
+            prefer: 'fewest_parcels',
+            rows: [
+              row('CTN-008', { is_chosen: true, rank: 1, billable_weight_g: 4000 }),
+              row('CTN-009', { rank: 2, billable_weight_g: 4000, rank_reason: 'Xếp sau CTN-008: độ vững (trọng tâm) 45% so với 37%.' }),
+            ],
+          },
+        },
+      ],
+    } as unknown as typeof plan;
+    const f = factsOf(p);
+    expect(f.hasSecondaryTieBreaker).toBe(true);
+    expect(f.template.summary).toContain('độ vững (trọng tâm) 37% so với 45%');
+    expect(f.lines.join(' ')).toContain('CTN-008 xếp trên CTN-009 vì độ vững (trọng tâm) 37% so với 45%');
+    expect(f.lines.join(' ')).not.toContain('Hòa mọi tiêu chí');
+    expect(
+      checkAiExplanation(
+        { summary: 'CTN-008 hòa mọi tiêu chí với CTN-009.', points: [{ title: 'Lý do', body: 'Chọn theo thứ tự danh mục.' }] },
+        f,
+      ),
+    ).toHaveProperty('reason');
+  });
+
+  it('DEMO-3N-01/02/03: kế hoạch đóng tay (source: manual) — skipAi, nêu đủ mã đơn, không nói 0 kiện hay bộ giải', () => {
+    const o1 = new Types.ObjectId();
+    const o2 = new Types.ObjectId();
+    const o3 = new Types.ObjectId();
+    const p = {
+      status: 'packed' as const,
+      source: 'manual' as const,
+      solver: { options: { prefer: 'fewest_parcels' as const } },
+      orders: [
+        { ...baseOrder, order_id: o1, platform_order_id: 'DEMO-3N-01', lower_bound_parcels: 0 },
+        { ...baseOrder, order_id: o2, platform_order_id: 'DEMO-3N-02', lower_bound_parcels: 0 },
+        { ...baseOrder, order_id: o3, platform_order_id: 'DEMO-3N-03', lower_bound_parcels: 0 },
+      ],
+      parcels: [
+        { parcel_no: 1, order_id: o1, order_ids: [o1, o2, o3], box: { code: 'CTN-003', name: 'Thùng 003', kind: 'box' }, box_comparison: null },
+      ],
+      adjustments: [{ kind: 'manual_pack', detail: 'Đóng tay', reason: 'Hàng cồng kềnh', note: 'Gom chung', box_codes: ['CTN-003'], at: new Date() }],
+    } as unknown as Parameters<typeof choiceFacts>[0];
+    const f = choiceFacts(p, 1);
+    if (!f) throw new Error('thiếu dữ kiện');
+    expect(f.skipAi).toBe(true);
+    expect(f.template.summary).toContain('DEMO-3N-01, DEMO-3N-02, DEMO-3N-03');
+    expect(f.template.summary).toContain('đóng tay');
+    expect(f.lines.join(' ')).not.toMatch(/0 kiện|bộ giải tìm được/);
+  });
+
+  it('720000062: checkAiExplanation chặn AI đảo nghĩa "loại 14 loại dùng được"', () => {
+    const rows = [
+      row('CTN-015', { is_chosen: true, rank: 1 }),
+      ...Array.from({ length: 13 }, (_, i) => row(`CTN-${String(i + 2).padStart(3, '0')}`, { rank: i + 2 })),
+      row('CTN-001', { eligible: false, parcels: null }),
+    ];
+    const p = {
+      ...plan,
+      parcels: [{ ...plan.parcels[0], box: { code: 'CTN-015', name: 'Thùng 15', kind: 'box' }, box_comparison: { prefer: 'fewest_parcels', rows } }],
+    } as unknown as typeof plan;
+    const f = factsOf(p);
+    expect(f.usableCount).toBe(14);
+    expect(f.droppedCount).toBe(1);
+    expect(
+      checkAiExplanation(
+        { summary: 'Chọn CTN-015 sau khi loại 14 loại dùng được.', points: [{ title: 'Lý do', body: 'CTN-015 còn lại cuối cùng.' }] },
+        f,
+      ),
+    ).toHaveProperty('reason');
+    expect(
+      checkAiExplanation(
+        { summary: 'Chọn CTN-015.', points: [{ title: 'Lọc', body: 'Trong 15 loại, loại 14 loại thùng không vừa.' }] },
+        f,
+      ),
+    ).toHaveProperty('reason');
+  });
+
+  it('720000057: tách bạch số cách thử carton khỏi kết quả so túi + chặn AI gộp số cách', () => {
+    const p = {
+      ...plan,
+      solver: { options: { prefer: 'fullest' as const } },
+      orders: [{ ...baseOrder, proof: 'heuristic', strategy: 'brkga', search: { ...baseOrder.search, evaluations: 5880, population_size: 80, by_parcels: [{ parcels: 1, count: 5880 }], incomplete: 0 } }],
+      parcels: [{ ...plan.parcels[0], box: { code: 'MAILER-25X35', name: 'Túi 25x35', kind: 'mailer' }, box_comparison: { prefer: 'fullest', rows: [row('MAILER-25X35', { kind: 'mailer', is_chosen: true, fill_ratio: 0.78 })] } }],
+    } as unknown as typeof plan;
+    const f = factsOf(p);
+    expect(f.lines.join(' ')).toContain('5.880 cách trên chỉ thử phương án đóng bằng thùng carton');
+    expect(f.lines.join(' ')).not.toContain('MAILER-25X35 là tốt nhất trong 5.880');
+    // Kiểm tra hồi quy bậc hòa giữa chừng: chỉ nói hòa cho số loại CÒN LẠI, không gán cho toàn bộ danh mục.
+    const midTie = {
+      ...p,
+      parcels: [
+        {
+          ...p.parcels[0],
+          box_comparison: {
+            prefer: 'fullest',
+            rows: [
+              row('MAILER-25X35', { kind: 'mailer', is_chosen: true, rank: 1, parcels: 1, fill_ratio: 0.78, billable_weight_g: 2000, packaging_cost_vnd: 800 }),
+              row('MAILER-32X45', { kind: 'mailer', rank: 2, parcels: 1, fill_ratio: 0.78, billable_weight_g: 2000, packaging_cost_vnd: 1200 }),
+              row('CTN-015', { rank: 3, parcels: 1, fill_ratio: 0.48, billable_weight_g: 1000, packaging_cost_vnd: 2000 }),
+            ],
+          },
+        },
+      ],
+    } as unknown as typeof plan;
+    const mf = factsOf(midTie);
+    expect(mf.template.summary).not.toContain('đều hòa ở cân tính cước');
+    expect(mf.lines.join(' ')).toContain('Cả 2 loại còn lại đều hòa ở cân tính cước 2 kg.');
+    expect(
+      checkAiExplanation(
+        { summary: 'Túi MAILER-25X35 là tốt nhất trong 5.880 cách xếp.', points: [{ title: 'Lý do', body: 'Đầy 78%.' }] },
+        f,
+      ),
+    ).toHaveProperty('reason');
+  });
+
+  it('720000021: Đầy thùng nhất (đã bỏ chi phí bao bì) hòa số kiện/độ đầy/cước rồi phân định bằng cân quy đổi qua rank_reason', () => {
+    const p = {
+      ...plan,
+      solver: { options: { prefer: 'fullest' as const } },
+      parcels: [
+        {
+          parcel_no: 1,
+          order_id: orderId,
+          order_ids: [orderId],
+          box: { code: 'MAILER-25X35', name: 'Túi 25x35', kind: 'mailer' },
+          box_comparison: {
+            prefer: 'fullest',
+            rows: [
+              row('MAILER-25X35', { kind: 'mailer', is_chosen: true, rank: 1, fill_ratio: 0.45, billable_weight_g: 1000, packaging_cost_vnd: 800 }),
+              row('MAILER-32X45', { kind: 'mailer', rank: 2, fill_ratio: 0.45, billable_weight_g: 1000, packaging_cost_vnd: 1200, rank_reason: 'Xếp sau MAILER-25X35: cân quy đổi 0,9 kg so với 0,6 kg.' }),
+              row('MAILER-38X52', { kind: 'mailer', rank: 3, fill_ratio: 0.45, billable_weight_g: 1000, packaging_cost_vnd: 1800, rank_reason: 'Xếp sau MAILER-32X45: cân quy đổi 1,1 kg so với 0,9 kg.' }),
+              row('MAILER-20X30', { kind: 'mailer', eligible: false, parcels: null }),
+            ],
+          },
+        },
+      ],
+    } as unknown as typeof plan;
+    const f = factsOf(p);
+    expect(f.hasSecondaryTieBreaker).toBe(true);
+    expect(f.template.summary).toContain('3 loại dùng được đều hòa ở số kiện 1 kiện, độ lấp đầy 45%, cân tính cước 1 kg');
+    expect(f.template.summary).toContain('cân quy đổi 0,6 kg so với 0,9 kg');
+    expect(f.lines.join(' ')).toContain('chỉ gồm 4 mẫu túi');
+    expect([...f.lines, f.template.summary].join(' ')).not.toMatch(/chi phí bao bì|\d[\d.,]*\s*đ\b/i);
+  });
+
+  it('209915599281517 (1 đơn chia 2 kiện) và kiện chung nhiều đơn (820000008, 720000046)', () => {
+    const splitPlan = {
+      ...plan,
+      orders: [{ ...baseOrder, platform_order_id: '209915599281517', lower_bound_parcels: 1, proof: 'heuristic' }],
+      parcels: [
+        { parcel_no: 1, order_id: orderId, order_ids: [orderId], box: { code: 'CTN-010', name: 'Thùng 10', kind: 'box' }, box_comparison: { prefer: 'fewest_parcels', rows: [row('CTN-010', { is_chosen: true, rank: 1, fill_ratio: 0.64 })] } },
+        { parcel_no: 2, order_id: orderId, order_ids: [orderId], box: { code: 'CTN-011', name: 'Thùng 11', kind: 'box' }, box_comparison: null },
+      ],
+    } as unknown as typeof plan;
+    const sf = factsOf(splitPlan, 1);
+    expect(sf.template.summary).toContain('Kiện 1/2 của đơn 209915599281517');
+    expect(sf.lines.join(' ')).toContain('chỉ tính cho phần hàng trong kiện 1/2');
+    expect(sf.lines.join(' ')).toContain('chưa chứng minh bắt buộc phải tách nhiều kiện');
+
+    const o2 = new Types.ObjectId();
+    const sharedPlan = {
+      ...plan,
+      orders: [
+        { ...baseOrder, order_id: orderId, platform_order_id: '820000008' },
+        { ...baseOrder, order_id: o2, platform_order_id: '720000046' },
+      ],
+      parcels: [{ parcel_no: 1, order_id: orderId, order_ids: [orderId, o2], box: { code: 'CTN-003', name: 'Thùng 3', kind: 'box' }, box_comparison: null }],
+    } as unknown as typeof plan;
+    const sh = factsOf(sharedPlan, 1);
+    expect(sh.template.summary).toContain('Kiện chung 2 đơn (820000008, 720000046)');
+  });
+
+  it('ca biên: đổi thùng thủ công (rank > 1), hết tồn + stock_suggestion, unplaced, thiếu dấu vết', () => {
+    const overridden = {
+      ...plan,
+      parcels: [
+        {
+          parcel_no: 1,
+          order_id: orderId,
+          order_ids: [orderId],
+          box: { code: 'CTN-009', name: 'Thùng 9', kind: 'box' },
+          box_comparison: {
+            prefer: 'fewest_parcels',
+            rows: [row('CTN-008', { rank: 1 }), row('CTN-009', { is_chosen: true, rank: 2 })],
+          },
+        },
+      ],
+      adjustments: [{ kind: 'change_box', detail: 'Đổi thùng', reason: 'Thùng cũ móp', note: null, box_codes: ['CTN-009'], at: new Date() }],
+    } as unknown as typeof plan;
+    const ov = factsOf(overridden);
+    expect(ov.skipAi).toBe(true);
+    expect(ov.template.summary).toContain('đổi thùng thủ công');
+    expect(ov.lines.join(' ')).toContain('CTN-008');
+    expect(ov.lines.join(' ')).toContain('Thùng cũ móp');
+
+    const stockAndUnplaced = {
+      ...plan,
+      orders: [
+        {
+          ...baseOrder,
+          proof: 'heuristic' as const,
+          search: null,
+          unplaced: [{ item_key: 'SKU-1#1', code: 'ITEM_TOO_LARGE', reason: 'Quá lớn' }],
+          stock_suggestion: { missing: [{ box_code: 'CTN-005', box_name: 'Thùng 5', needed: 1, available: 0 }] },
+        },
+      ],
+      parcels: [
+        {
+          parcel_no: 1,
+          order_id: orderId,
+          order_ids: [orderId],
+          box: { code: 'CTN-007', name: 'Thùng 7', kind: 'box' },
+          box_comparison: {
+            prefer: 'fewest_parcels',
+            rows: [row('CTN-007', { is_chosen: true, rank: 1 }), row('CTN-005', { eligible: false, available: 0, parcels: 1 })],
+          },
+        },
+      ],
+    } as unknown as typeof plan;
+    const su = factsOf(stockAndUnplaced);
+    expect(su.lines.join(' ')).toContain('hết tồn (CTN-005)');
+    expect(su.lines.join(' ')).toContain('Kho thiếu bao bì: thiếu CTN-005');
+    expect(su.lines.join(' ')).toContain('ITEM_TOO_LARGE');
+    expect(su.template.points.at(-1)?.body).toContain('Kế hoạch cũ không lưu dấu vết tìm kiếm');
   });
 });

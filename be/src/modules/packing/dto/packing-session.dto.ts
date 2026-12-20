@@ -28,7 +28,7 @@ import {
   type AdjustmentReason,
   type BoxSourceReason,
 } from './packing-plan.dto';
-import { SOLVE_PREFERENCES, type SolvePreference } from '../solver/types';
+import { ACTIVE_SOLVE_PREFERENCES, type ActiveSolvePreference } from '../solver/types';
 
 /** AOFP-474 — ghi nhận đã in phiếu đơn hàng (1 kiện, hoặc mọi kiện chờ niêm phong khi bỏ trống). */
 export class SlipsPrintedDto extends VersionedDto {
@@ -316,10 +316,10 @@ export class UpdatePackingSettingsDto {
   @Max(50, { message: 'fragile_cushion_mm tối đa 50' })
   fragile_cushion_mm?: number;
 
-  @ApiProperty({ required: false, enum: SOLVE_PREFERENCES })
+  @ApiProperty({ required: false, enum: ACTIVE_SOLVE_PREFERENCES })
   @IsOptional()
-  @IsIn(SOLVE_PREFERENCES, { message: 'default_prefer chỉ nhận fewest_parcels, cheapest, lowest_total_vnd hoặc fullest' })
-  default_prefer?: SolvePreference;
+  @IsIn(ACTIVE_SOLVE_PREFERENCES, { message: 'default_prefer chỉ nhận fewest_parcels hoặc fullest' })
+  default_prefer?: ActiveSolvePreference;
 
   @ApiProperty({ required: false, nullable: true, description: 'Số kiện tối đa mỗi đơn (1–20); null = bỏ giới hạn.' })
   @IsOptional()

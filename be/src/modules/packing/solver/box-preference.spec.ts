@@ -39,10 +39,11 @@ describe('AOFP-490 — luật ưu tiên thùng từ góp ý đã duyệt', () =>
   it('thùng đề xuất xếp đủ, không thêm kiện → dùng thùng đó và ghi lý do', () => {
     const units = [tee(1), tee(2)];
     const normal = solveWithMailers(units, BOXES, {}, NO_MAILERS);
-    expect(normal.parcels.map((p) => p.box.code)).toEqual(['CTN-SMALL']);
-    const out = applyBoxPreference(units, BOXES, {}, NO_MAILERS, normal, rule('CTN-BIG'));
+    // Không xét giá bao bì: CTN-BIG xếp 2 áo phẳng rồi cắt hạ (cân quy đổi thấp hơn CTN-SMALL chưa cắt được).
+    const other = normal.parcels[0]?.box.code === 'CTN-BIG' ? 'CTN-SMALL' : 'CTN-BIG';
+    const out = applyBoxPreference(units, BOXES, {}, NO_MAILERS, normal, rule(other));
     expect(out.applied).toBe(true);
-    expect(out.result.parcels.map((p) => p.box.code)).toEqual(['CTN-BIG']);
+    expect(out.result.parcels.map((p) => p.box.code)).toEqual([other]);
     expect(out.result.explanation[0]).toContain('đã áp dụng');
   });
 

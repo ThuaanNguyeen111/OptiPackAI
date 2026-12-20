@@ -193,9 +193,10 @@ export function objectiveOf(
 const r3 = (n: number): number => Math.round(n * 1000);
 
 /**
- * < 0 nếu `a` tốt hơn `b`. So theo bậc; `prefer` đổi chỗ bậc số kiện và chi phí.
- * Cân tính cước (theo bậc làm tròn của hãng) đứng trước giá bao bì: cước là
- * tiền lớn hơn và chỉ đổi khi kiện vượt/lọt ranh giới bậc (§2 quy chuẩn).
+ * < 0 nếu `a` tốt hơn `b`. So theo bậc; `prefer` đổi chỗ bậc số kiện / độ lấp đầy.
+ * Hai chế độ đang dùng (`fewest_parcels`, `fullest`) KHÔNG còn xét chi phí bao bì —
+ * sau cân tính cước là cân quy đổi, số món gập, lệch tải, trọng tâm.
+ * Hai chế độ cũ (`cheapest`, `lowest_total_vnd`) chỉ giữ để đọc/kiểm chứng kế hoạch cũ.
  */
 export function compareObjective(
   a: Objective,
@@ -214,8 +215,8 @@ export function objectiveTierOrder(prefer: SolvePreference = 'fewest_parcels'): 
       : prefer === 'lowest_total_vnd'
         ? ['est_total_vnd', 'parcels', 'billable_g', 'packaging_cost_vnd']
         : prefer === 'fullest'
-          ? ['parcels', 'fill', 'billable_g', 'packaging_cost_vnd']
-          : ['parcels', 'billable_g', 'packaging_cost_vnd'];
+          ? ['parcels', 'fill', 'billable_g']
+          : ['parcels', 'billable_g'];
   return ['unplaced', ...head, 'volumetric_g', 'folds', 'imbalance', 'cog'];
 }
 

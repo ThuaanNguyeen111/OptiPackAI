@@ -333,15 +333,15 @@ describe('audit F1/F2/F6 — chọn thùng theo cước, nhãn chứng minh trun
     expect(total.proof).toBe('heuristic');
   });
 
-  it('fullest: cùng số kiện, thùng đầy hơn thắng dù đắt hơn; vẫn giữ ít kiện trước', () => {
+  it('fullest: cùng số kiện, thùng đầy hơn thắng dù đắt hơn; fewest_parcels (đã bỏ giá) cũng chọn SNUG vì cân quy đổi thấp hơn', () => {
     const cube = item('CUBE', [10, 10, 6], 0.2, { category: 'other', stackKg: 5 });
-    // Cả hai thùng cùng bậc cước 500 g → fewest_parcels chọn thùng rẻ, fullest chọn thùng vừa khít.
     const boxes = [priced('SNUG', [110, 110, 70], 5000), priced('ROOMY', [150, 130, 100], 2000)];
     const fewest = solve([cube], {}, boxes);
     const fullest = solve([cube], { prefer: 'fullest' }, boxes);
-    expect(fewest.parcels.map((p) => p.box.code)).toEqual(['ROOMY']);
+    expect(fewest.parcels.map((p) => p.box.code)).toEqual(['SNUG']);
     expect(fullest.parcels.map((p) => p.box.code)).toEqual(['SNUG']);
-    expect(fullest.objective.fill).toBeGreaterThan(fewest.objective.fill);
+    // cheapest legacy vẫn chọn ROOMY rẻ hơn.
+    expect(solve([cube], { prefer: 'cheapest' }, boxes).parcels.map((p) => p.box.code)).toEqual(['ROOMY']);
     // 2 món: 1 thùng ROOMY (ít kiện) thắng 2 thùng SNUG đầy hơn.
     const two = solve([{ ...cube, quantity: 2 }], { prefer: 'fullest' }, boxes);
     expect(two.parcels.map((p) => p.box.code)).toEqual(['ROOMY']);

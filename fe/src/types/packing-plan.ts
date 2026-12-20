@@ -364,7 +364,7 @@ export type PackingSettings = {
   weightToleranceMinG: number | null
   weightToleranceMaxG: number | null
   fragileCushionMm: number
-  defaultPrefer: 'fewest_parcels' | 'cheapest' | 'lowest_total_vnd' | 'fullest'
+  defaultPrefer: 'fewest_parcels' | 'fullest'
   maxParcelsPerOrder: number | null
   allowReusedBoxForFragile: boolean
   requireScan: boolean

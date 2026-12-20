@@ -8,6 +8,7 @@ import '../../core/network/api_client.dart';
 import '../../shared/admin_kit.dart';
 import '../../shared/widgets.dart';
 import '../auth/role_permissions.dart';
+import '../packing/packing_logic.dart' show packingPreferenceLabels;
 
 /// Cài đặt đóng gói & kết nối AI.
 class PackingSettingsScreen extends ConsumerStatefulWidget {
@@ -89,7 +90,7 @@ class _PackingSettingsScreenState extends ConsumerState<PackingSettingsScreen> {
         if (s.containsKey(camel)) FormFieldSpec(snake, label, type: FieldType.toggle, initial: s[camel]),
       FormFieldSpec('default_prefer', 'Mục tiêu mặc định',
           type: FieldType.choice,
-          options: const {'fewest_parcels': 'Ít kiện nhất', 'cheapest': 'Rẻ nhất'},
+          options: packingPreferenceLabels,
           initial: s['defaultPrefer']),
       FormFieldSpec('guide_style_prompt', 'Văn phong hướng dẫn AI',
           type: FieldType.multiline,

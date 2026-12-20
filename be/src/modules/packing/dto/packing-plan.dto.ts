@@ -17,7 +17,7 @@ import {
   MinLength,
   ValidateNested,
 } from 'class-validator';
-import { SOLVE_PREFERENCES, type SolvePreference } from '../solver/types';
+import { ACTIVE_SOLVE_PREFERENCES, type ActiveSolvePreference } from '../solver/types';
 
 /**
  * Lý do làm KHÁC gợi ý (chỉnh tay, từ chối). Mỗi mã ứng với một việc Admin
@@ -74,10 +74,10 @@ export class RecomputePlanDto {
   @IsString({ each: true, message: 'Mỗi mã thùng phải là chuỗi' })
   exclude_box_codes?: string[];
 
-  @ApiProperty({ required: false, enum: SOLVE_PREFERENCES })
+  @ApiProperty({ required: false, enum: ACTIVE_SOLVE_PREFERENCES })
   @IsOptional()
-  @IsIn(SOLVE_PREFERENCES, { message: 'prefer chỉ nhận fewest_parcels, cheapest, lowest_total_vnd hoặc fullest' })
-  prefer?: SolvePreference;
+  @IsIn(ACTIVE_SOLVE_PREFERENCES, { message: 'prefer chỉ nhận fewest_parcels hoặc fullest' })
+  prefer?: ActiveSolvePreference;
 }
 
 export class ApprovePlanDto extends VersionedDto {
