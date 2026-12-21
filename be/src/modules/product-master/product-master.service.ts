@@ -105,7 +105,23 @@ export interface CatalogSyncResult {
   products: number;
   synced: number;
   complete: boolean;
+  /** 21/12/2026 — số SKU bị ẩn vì sàn không còn trả (chỉ khi đồng bộ toàn bộ). */
+  hiddenMissing?: number;
 }
+
+/** 21/12/2026 — SKU còn hiện trong OptiPack nhưng lần quét toàn bộ catalog sàn không thấy. */
+export interface MissingOnMarketplaceRow {
+  id: string;
+  seller_sku: string;
+  last_synced_at: Date;
+}
+
+/**
+ * 21/12/2026 — chốt an toàn khi ẩn SKU sàn không còn trả: nếu số SKU sắp ẩn
+ * vượt mức này (và vượt một nửa số SKU đang hiện của shop) thì coi như sàn trả
+ * thiếu bất thường, không ẩn, chỉ ghi cảnh báo.
+ */
+const MISSING_HIDE_MIN_GUARD = 20;
 
 export type CatalogSyncShopOutcome =
   | ({ ok: true } & CatalogSyncResult)
@@ -355,7 +371,7 @@ export class ProductMasterService implements OnModuleInit {
       });
       products += page.products.length;
       synced += await this.upsertProducts(platform, shopId, page.products, startedAt);
-      if (page.products.length < CATALOG_PAGE_SIZE) break;
+      if (!(page.hasMore ?? page.products.length >= CATALOG_PAGE_SIZE)) break;
       offset += CATALOG_PAGE_SIZE;
       if (offset >= CATALOG_MAX_OFFSET) {
         complete = false;
@@ -369,10 +385,96 @@ export class ProductMasterService implements OnModuleInit {
     if (complete) {
       await this.marketplaceIntegrationService.markShopProductsSynced(shop._id, startedAt);
     }
+    // 21/12/2026 — Lazada / Tiki xoá hẳn sản phẩm thì GetProducts không trả nữa (AURELLE
+    // vẫn trả `inactive`), nên chỉ lần quét TOÀN BỘ và quét hết trang mới biết SKU nào đã mất.
+    const hiddenMissing =
+      !since && complete ? await this.hideMissingOnMarketplace(platform, shopId, startedAt, products) : 0;
     this.logger.log(
-      `Đồng bộ catalog shop ${shopId} (${platform}, ${since ? 'tăng dần' : 'toàn bộ'}): ${String(products)} sản phẩm, ${String(synced)} SKU ghi mới/cập nhật.`,
+      `Đồng bộ catalog shop ${shopId} (${platform}, ${since ? 'tăng dần' : 'toàn bộ'}): ${String(products)} sản phẩm, ${String(synced)} SKU ghi mới/cập nhật${hiddenMissing > 0 ? `, ẩn ${String(hiddenMissing)} SKU sàn không còn` : ''}.`,
     );
-    return { platform, shopId, mode: since ? 'incremental' : 'full', since, products, synced, complete };
+    return { platform, shopId, mode: since ? 'incremental' : 'full', since, products, synced, complete, hiddenMissing };
+  }
+
+  /** SKU đang hiện của shop mà lần quét toàn bộ bắt đầu lúc `seenSince` không chạm tới. */
+  private missingFilter(platform: MarketplacePlatform, shopId: string, seenSince: Date): Record<string, unknown> {
+    return {
+      platform,
+      shop_id: shopId,
+      marketplace_status: { $ne: 'inactive' },
+      $or: [{ last_synced_at: { $lt: seenSince } }, { last_synced_at: null }],
+    };
+  }
+
+  /**
+   * 21/12/2026 — ẩn SKU sàn không còn trên sàn: `marketplace_status` = 'inactive' (cùng
+   * cách AURELLE xoá biến thể) + `missing_on_marketplace_at`. Không xoá hồ sơ — đơn cũ,
+   * lô, sổ kho vẫn tra được; sàn trả lại SKU thì `upsertProducts` tự hiện lại.
+   */
+  private async hideMissingOnMarketplace(
+    platform: MarketplacePlatform,
+    shopId: string,
+    seenSince: Date,
+    productsFetched: number,
+  ): Promise<number> {
+    if (productsFetched === 0) {
+      this.logger.warn(`Catalog shop ${shopId} (${platform}) trả 0 sản phẩm — không ẩn SKU nào (có thể lỗi quyền / token).`);
+      return 0;
+    }
+    const filter = this.missingFilter(platform, shopId, seenSince);
+    const [missing, visible] = await Promise.all([
+      this.productMasterModel.countDocuments(filter),
+      this.productMasterModel.countDocuments({ platform, shop_id: shopId, marketplace_status: { $ne: 'inactive' } }),
+    ]);
+    if (missing === 0) return 0;
+    if (missing > MISSING_HIDE_MIN_GUARD && missing * 2 > visible) {
+      this.logger.warn(
+        `Catalog shop ${shopId} (${platform}): ${String(missing)}/${String(visible)} SKU không thấy trên sàn — quá nhiều, không ẩn. Kiểm tra lại rồi chạy scripts/hide-deleted-marketplace-skus.ts.`,
+      );
+      return 0;
+    }
+    const result = await this.productMasterModel.updateMany(filter, {
+      $set: { marketplace_status: 'inactive', missing_on_marketplace_at: new Date() },
+    });
+    return result.modifiedCount;
+  }
+
+  /**
+   * 21/12/2026 — CHỈ ĐỌC: quét toàn bộ catalog sàn (không ghi gì) và trả các SKU đang hiện
+   * trong OptiPack mà sàn không còn trả. Dùng cho bước chạy thử của
+   * scripts/hide-deleted-marketplace-skus.ts.
+   */
+  async previewMissingOnMarketplace(
+    platform: MarketplacePlatform,
+    shopId: string,
+  ): Promise<{ products: number; complete: boolean; missing: MissingOnMarketplaceRow[] }> {
+    const adapter = this.adapters[platform];
+    if (!adapter?.listProductsPage) return { products: 0, complete: false, missing: [] };
+    const accessToken = await this.marketplaceIntegrationService.getValidAccessToken(shopId, platform);
+    const seen = new Set<string>();
+    let offset = 0;
+    let products = 0;
+    let complete = true;
+    for (;;) {
+      const page = await adapter.listProductsPage(accessToken, { updatedAfter: null, offset, limit: CATALOG_PAGE_SIZE });
+      products += page.products.length;
+      for (const product of page.products) {
+        for (const sku of product.skus) if (sku.SellerSku) seen.add(sku.SellerSku);
+      }
+      if (!(page.hasMore ?? page.products.length >= CATALOG_PAGE_SIZE)) break;
+      offset += CATALOG_PAGE_SIZE;
+      if (offset >= CATALOG_MAX_OFFSET) {
+        complete = false;
+        break;
+      }
+    }
+    const rows = await this.productMasterModel
+      .find({ platform, shop_id: shopId, marketplace_status: { $ne: 'inactive' } })
+      .select('seller_sku last_synced_at')
+      .lean();
+    const missing = rows
+      .filter((row) => !seen.has(row.seller_sku))
+      .map((row) => ({ id: String(row._id), seller_sku: row.seller_sku, last_synced_at: row.last_synced_at }));
+    return { products, complete, missing };
   }
 
   /** Đồng bộ catalog cho mọi shop đang kết nối của các sàn hỗ trợ; lỗi 1 shop không chặn shop khác. */
@@ -429,6 +531,8 @@ export class ProductMasterService implements OnModuleInit {
                 package_weight_kg: this.parseWeight(sku.package_weight ?? sku.product_weight),
               },
               last_synced_at: now,
+              // 21/12/2026 — sàn trả lại SKU → hết đánh dấu "không còn trên sàn".
+              missing_on_marketplace_at: null,
             },
             // Chỉ đặt lúc tạo mới — không reset hồ sơ kho đã xác nhận (lỗi 21/09).
             $setOnInsert: { packaging_profile_status: 'needs_measurement' as const },

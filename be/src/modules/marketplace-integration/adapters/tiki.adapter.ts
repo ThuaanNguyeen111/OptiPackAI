@@ -177,12 +177,17 @@ export class TikiAdapter implements MarketplaceAdapter {
   async listProductsPage(
     accessToken: string,
     params: { updatedAfter: Date | null; offset: number; limit: number },
-  ): Promise<{ products: LazadaProductRaw[]; total: number }> {
+  ): Promise<{ products: LazadaProductRaw[]; total: number; hasMore?: boolean }> {
     const limit = Math.max(1, params.limit);
     const page = Math.floor(params.offset / limit) + 1;
     const raw = await this.listProducts(accessToken, { page, limit, updatedAfter: params.updatedAfter });
     const products = (raw.data ?? []).flatMap((product) => this.toCatalogProduct(product));
-    return { products, total: raw.paging?.total ?? products.length };
+    // 21/12/2026 — sản phẩm thiếu original_sku bị bỏ và Tiki có thể trả ít hơn `limit`/trang,
+    // nên còn trang hay không phải theo `paging` của Tiki, không theo số sản phẩm trả về.
+    const current = raw.paging?.current_page ?? page;
+    const last = raw.paging?.last_page;
+    const hasMore = typeof last === 'number' ? current < last : (raw.data ?? []).length >= limit;
+    return { products, total: raw.paging?.total ?? products.length, hasMore };
   }
 
   /**

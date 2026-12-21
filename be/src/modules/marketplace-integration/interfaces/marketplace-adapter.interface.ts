@@ -115,7 +115,7 @@ export interface MarketplaceAdapter {
   listProductsPage?(
     accessToken: string,
     params: { updatedAfter: Date | null; offset: number; limit: number },
-  ): Promise<{ products: LazadaProductRaw[]; total: number }>;
+  ): Promise<{ products: LazadaProductRaw[]; total: number; hasMore?: boolean }>;
 
   /**
    * ===================================================================
