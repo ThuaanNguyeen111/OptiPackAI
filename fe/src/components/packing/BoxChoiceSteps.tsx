@@ -168,7 +168,12 @@ export function BoxChoiceSteps({
       : []
   const steps = [...tried.map(toRung), ...bridge, ...(funnel?.rungs ?? [])]
   const items = orderItems(plan, order?.orderId)
-  const algo = order?.strategy === 'exhaustive' ? 'Vét cạn (đơn ít món: thử hết mọi cách xếp)' : order?.search ? 'BRKGA — thuật toán di truyền (đơn nhiều món: thử có chọn lọc)' : null
+  const algo =
+    order?.strategy === 'exhaustive'
+      ? { name: 'Vét cạn', note: 'đơn ít món — thử hết mọi cách xếp' }
+      : order?.search
+        ? { name: 'BRKGA', note: 'thuật toán di truyền — đơn nhiều món, thử có chọn lọc' }
+        : null
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -212,32 +217,7 @@ export function BoxChoiceSteps({
       ) : (
         <>
           <Phase title="Đầu vào">
-            <dl className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-3 gap-y-1.5 rounded-lg bg-surface-alt px-3 py-2.5 text-xs">
-              <dt className="text-ink-subtle">Hàng</dt>
-              <dd className="text-ink">
-                {items.length === 0 ? '—' : items.map((it) => (
-                  <span key={it.sku} className="block">
-                    <span className="font-mono">{it.sku}</span> × {it.qty} · {it.dims}
-                  </span>
-                ))}
-              </dd>
-              {cmp ? (
-                <>
-                  <dt className="text-ink-subtle">Danh mục</dt>
-                  <dd className="text-ink">{cmp.rows.length} loại {funnel?.unit ?? unit} đang bật</dd>
-                </>
-              ) : null}
-              <dt className="text-ink-subtle">Mục tiêu</dt>
-              <dd className="text-ink">
-                {PREFER_LABEL[prefer]} — so lần lượt {TIERS[prefer].map((t) => t.label.toLowerCase()).join(' → ')}; bậc sau chỉ xét khi bậc trước hòa.
-              </dd>
-              {algo ? (
-                <>
-                  <dt className="text-ink-subtle">Thuật toán</dt>
-                  <dd className="text-ink">{algo}; kiểm chứng bằng cận dưới + phép đo{order?.cpSat && order.cpSat !== 'skipped' ? ' + CP-SAT' : ''}.</dd>
-                </>
-              ) : null}
-            </dl>
+            <InputSummary items={items} catalog={cmp ? `${String(cmp.rows.length)} loại ${funnel?.unit ?? unit}` : null} algo={algo} prefer={prefer} />
           </Phase>
 
           <Phase title="Từng bước loại dần">
@@ -318,6 +298,75 @@ const toRung = (st: TraceStep): Rung => ({
   ),
   dropped: [],
 })
+
+/** Đầu vào của bộ giải: hàng trong kiện, danh mục thùng, thuật toán, mục tiêu theo bậc. */
+export function InputSummary({
+  items,
+  catalog,
+  algo,
+  prefer,
+}: {
+  items: { sku: string; qty: number; dims: string }[]
+  catalog: string | null
+  algo: { name: string; note: string } | null
+  prefer: SolvePreference
+}) {
+  return (
+    <div className="space-y-3 rounded-lg bg-surface-alt px-4 py-3 text-ink">
+      <div>
+        <p className="text-xs text-ink-muted">Hàng trong kiện</p>
+        {items.length === 0 ? (
+          <p className="text-sm">—</p>
+        ) : (
+          <ul className="mt-1 space-y-1">
+            {items.map((it) => (
+              <li key={it.sku} className="flex flex-wrap items-baseline gap-x-2 text-sm">
+                <span className="font-mono font-semibold">{it.sku}</span>
+                <span className="tabular-nums text-ink-muted">× {it.qty}</span>
+                <span className="tabular-nums text-ink-muted">· {it.dims}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <dl className="flex flex-wrap gap-x-8 gap-y-2 border-t border-line pt-2.5">
+        {catalog ? (
+          <div>
+            <dt className="text-xs text-ink-muted">Danh mục</dt>
+            <dd className="text-sm font-semibold">
+              {catalog} <span className="font-normal text-ink-muted">đang bật</span>
+            </dd>
+          </div>
+        ) : null}
+        {algo ? (
+          <div className="min-w-0">
+            <dt className="text-xs text-ink-muted">Thuật toán</dt>
+            <dd className="text-sm font-semibold">
+              {algo.name} <span className="font-normal text-ink-muted">· {algo.note}</span>
+            </dd>
+          </div>
+        ) : null}
+      </dl>
+      <div className="border-t border-line pt-2.5">
+        <p className="text-xs text-ink-muted">
+          Mục tiêu · <span className="font-semibold text-ink">{PREFER_LABEL[prefer]}</span>
+        </p>
+        <ol className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm">
+          {TIERS[prefer].map((t, n) => (
+            <li key={t.label} className="flex items-center gap-1.5">
+              {n > 0 ? <span className="text-ink-subtle" aria-hidden>→</span> : null}
+              <span className="rounded-full bg-surface px-2 py-0.5">
+                <span className="mr-1 text-xs font-semibold tabular-nums text-ink-subtle">{n + 1}</span>
+                {t.label}
+              </span>
+            </li>
+          ))}
+        </ol>
+        <p className="mt-1.5 text-xs text-ink-muted">So từ bậc 1; bậc sau chỉ xét khi bậc trước hòa.</p>
+      </div>
+    </div>
+  )
+}
 
 /** Tên thùng bỏ phần kích thước "300×200×150 mm lọt lòng" — kích thước đã có ở ô Lòng thùng. */
 function shortBoxName(name: string): string {
