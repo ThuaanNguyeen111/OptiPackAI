@@ -44,6 +44,7 @@ import {
 import { fetchMyProfile } from '../../api/users.api'
 import { openShippingDocument } from '../../api/shipping.api'
 import { platformName } from '../../lib/platforms'
+import { listenGroupEvents } from '../../lib/group-events'
 import {
   formatExpressWaitRemaining,
   isWaitingExpressCustomer,
@@ -621,11 +622,15 @@ export function PackagingWorkbench() {
     }
   }, [loadBlocked])
 
-  const loadList = useCallback(async () => {
+  // silent: tải lại ngầm khi nhận tin nhóm đổi — không hiện vòng tải, không xoá tóm tắt cũ, lỗi thì giữ danh sách cũ.
+  const loadList = useCallback(async (opts: { silent?: boolean } = {}) => {
+    const silent = opts.silent === true
     const request = ++listRequest.current
-    setListLoading(true)
-    setPackedLoading(true)
-    setListError(null)
+    if (!silent) {
+      setListLoading(true)
+      setPackedLoading(true)
+      setListError(null)
+    }
     try {
       const packerId =
         session?.role === UserRole.PACKAGING_STAFF
@@ -666,7 +671,7 @@ export function PackagingWorkbench() {
       setListLoading(false)
 
       // Tóm tắt chỉ bổ sung thông tin cho thẻ, nên hàng đợi có thể hiển thị trước.
-      setSummaries({})
+      if (!silent) setSummaries({})
       if (rows.length > 0) {
         void listPackingPlanSummaries(rows.map((row) => row.id))
           .then((items) => {
@@ -679,6 +684,7 @@ export function PackagingWorkbench() {
       await packedRequest
     } catch (err: unknown) {
       if (request !== listRequest.current) return
+      if (silent) return
       setListError(formatApiError(err))
       setAllGroups([])
       setPackedGroups([])
@@ -714,6 +720,30 @@ export function PackagingWorkbench() {
       listRequest.current += 1
     }
   }, [loadList, loadBoxStock])
+
+  // Nhóm đơn đổi ở bất kỳ đâu (kho bấm «Hoàn tất lấy hàng», kế hoạch vừa tính xong…) → máy chủ báo qua
+  // `/realtime/order-groups`; gom các tin trong 1 giây rồi tải lại hàng đợi ngầm, không cần bấm «Tải lại».
+  const reloadOnGroupEvent = useRef<() => void>(() => undefined)
+  useEffect(() => {
+    reloadOnGroupEvent.current = () => {
+      void loadList({ silent: true })
+      void loadBlocked()
+    }
+  }, [loadList, loadBlocked])
+  useEffect(() => {
+    let timer: number | null = null
+    const stop = listenGroupEvents(() => {
+      if (timer !== null) window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        timer = null
+        reloadOnGroupEvent.current()
+      }, 1000)
+    })
+    return () => {
+      stop()
+      if (timer !== null) window.clearTimeout(timer)
+    }
+  }, [])
 
   useEffect(() => {
     if (isPackagingStaff) return
