@@ -90,11 +90,11 @@ describe('proveFullest — AOFP-597 chứng minh chế độ Đầy thùng nhấ
     expect(r.openCandidates.map((c) => c.map((b) => b.code))).toContainEqual(['S']);
   });
 
-  it('đang ở thùng khít: thùng to (và chính thùng khít) chỉ đầy hơn khi cắt thấp hơn khối 10 cm → tối ưu toàn cục', () => {
+  it('đang ở thùng khít (nguyên, 100%): thùng to dưới 80%, cắt thì thua ở bậc cắt hạ → loại ngay, tối ưu toàn cục', () => {
     const chosen = solveOrder(units, [small], { prefer: 'fullest' }).parcels;
     const r = proveFullest(units, variants, [box, small], undefined, chosen, 1);
-    expect(r).toMatchObject({ label: 'optimal_global', openCandidates: [], rejected: 2 });
-    expect(r.explanation.join(' ')).toContain('A: không thể — chỉ đầy hơn nếu cắt còn ≤ 1 cm');
+    // (21/12/2026) Bậc số kiện dưới 80% → số thùng cắt đứng trước độ lấp đầy: không tổ hợp nào còn có thể hơn.
+    expect(r).toMatchObject({ label: 'optimal_global', openCandidates: [], rejected: 0 });
   });
 
   it('solveOrder: Đầy thùng nhất và Rẻ nhất gắn nhãn chứng minh; Tổng tiền thấp nhất vẫn chưa', () => {

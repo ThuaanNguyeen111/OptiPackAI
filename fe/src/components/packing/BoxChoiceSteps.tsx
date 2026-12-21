@@ -1,8 +1,11 @@
 import { useState, type ReactNode } from 'react'
-import { ChevronRight, ShieldAlert, ShieldCheck } from 'lucide-react'
-import type { BoxComparisonRow, PackingPlan, PackingPlanParcel, ProofLabel, SolvePreference } from '../../types/packing-plan'
+import { ChevronRight } from 'lucide-react'
+import type { BoxComparisonRow, PackingPlan, PackingPlanParcel, SolvePreference } from '../../types/packing-plan'
+import { ArrangementAlternativesCard } from './ArrangementAlternativesCard'
 import { ChoiceExplanationCard } from './ChoiceExplanationCard'
-import { formatCompactCount, PREFER_LABEL, PROOF_VERDICT, proofRan, proofSteps, searchSteps, type TraceStep } from './solver-trace'
+import { SearchEffort } from './SearchEffort'
+import { TechnicalDetails } from './TechnicalDetails'
+import { formatCompactCount, PREFER_LABEL, searchSteps, type TraceStep } from './solver-trace'
 import { formatCm, formatGAsKg, mmToCm } from '../../utils/units'
 import { Button } from '../ui/Button'
 
@@ -101,23 +104,9 @@ type Rung = {
   why?: (r: BoxComparisonRow) => string
 }
 
-const code = (r: BoxComparisonRow): ReactNode => <span className="font-mono font-semibold">{r.boxCode}</span>
 const cm = (mm: number): string => formatCm(mmToCm(mm))
 
 /** Món của đơn gộp theo SKU, số đo theo chỗ đặt (đã xoay) — đủ để người đọc hình dung đầu vào. */
-function orderItems(plan: PackingPlan, orderId: string | null | undefined): { sku: string; qty: number; dims: string }[] {
-  const parcels = plan.parcels.filter((p) => orderId == null || p.orderId === orderId || p.orderIds?.includes(orderId))
-  const by = new Map<string, { sku: string; qty: number; dims: string }>()
-  for (const p of parcels) {
-    for (const pl of p.placements ?? []) {
-      const row = by.get(pl.sku)
-      if (row) row.qty += 1
-      else by.set(pl.sku, { sku: pl.sku, qty: 1, dims: `${cm(pl.dx)} × ${cm(pl.dy)} × ${cm(pl.dz)} cm` })
-    }
-  }
-  return [...by.values()].sort((a, b) => a.sku.localeCompare(b.sku))
-}
-
 export function BoxChoiceSteps({
   plan,
   parcel,
@@ -132,9 +121,6 @@ export function BoxChoiceSteps({
   const orderId = parcel.orderId ?? parcel.orderIds?.[0]
   const order = plan.orders.find((o) => orderId != null && o.orderId === orderId) ?? plan.orders[0]
   const parcelOrderIds = parcel.orderIds && parcel.orderIds.length > 0 ? parcel.orderIds : orderId ? [orderId] : []
-  const parcelOrderCodes = parcelOrderIds
-    .map((id) => plan.orders.find((o) => o.orderId === id)?.platformOrderId ?? null)
-    .filter((c): c is string => Boolean(c))
   const isShared = parcelOrderIds.length > 1
   const orderParcels = order
     ? plan.parcels.filter((p) => p.orderId === order.orderId || (order.orderId != null && p.orderIds?.includes(order.orderId)))
@@ -146,7 +132,6 @@ export function BoxChoiceSteps({
   const canRecompute = ['ready', 'failed', 'rejected'].includes(plan.status)
   const tried = order && !isManual ? searchSteps(order) : []
   // Chế độ không chứng minh: dòng kết luận đã nói, phần kiểm chứng không lặp lại.
-  const proof = order && !isManual ? proofSteps(order, prefer, plan.cpSatPending === true, used).filter((st) => st.key !== 'off') : []
   const unit = parcel.box.kind === 'mailer' ? 'túi' : 'thùng'
   const funnel = cmp && !isManual ? funnelRungs(cmp.rows, cmp.prefer) : null
   // Nối hai đơn vị đếm: cách xếp (bộ giải) → loại thùng (bảng so sánh), mỗi loại giữ cách xếp tốt nhất của nó.
@@ -167,12 +152,16 @@ export function BoxChoiceSteps({
         ]
       : []
   const steps = [...tried.map(toRung), ...bridge, ...(funnel?.rungs ?? [])]
-  const items = orderItems(plan, order?.orderId)
-  const algo = order?.strategy === 'exhaustive' ? 'Vét cạn (đơn ít món: thử hết mọi cách xếp)' : order?.search ? 'BRKGA — thuật toán di truyền (đơn nhiều món: thử có chọn lọc)' : null
+  const algo =
+    order?.strategy === 'exhaustive'
+      ? { name: 'Vét cạn', note: 'đơn ít món — thử hết mọi cách xếp' }
+      : order?.search
+        ? { name: 'BRKGA', note: 'thuật toán di truyền — đơn nhiều món, thử có chọn lọc' }
+        : null
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h3 className="text-sm font-semibold text-ink">Vì sao chọn {unit} này</h3>
+        <h2 className="text-base font-semibold text-ink">Vì sao chọn {unit} này</h2>
         {onParcelChange && plan.parcels.length > 1 ? (
           <div className="flex flex-wrap gap-1">
             {plan.parcels.map((p) => (
@@ -191,13 +180,10 @@ export function BoxChoiceSteps({
           secondaryReasons={funnel.ladder.secondaryReasons}
           missingTieReason={funnel.ladder.missingTieReason}
           matches={funnel.ladder.chosenMatches}
+          prefer={prefer}
         />
       ) : null}
-      {isShared ? (
-        <p className="text-xs text-ink-subtle">
-          Kiện chung {parcelOrderIds.length} đơn{parcelOrderCodes.length > 0 ? `: ${parcelOrderCodes.join(', ')}` : ''}.
-        </p>
-      ) : isSplit ? (
+      {isShared ? null : isSplit ? (
         <p className="text-xs text-ink-subtle">
           Kiện {parcelIndexInOrder}/{used} của đơn{order?.platformOrderId ? ` ${order.platformOrderId}` : ''} — bảng so sánh chỉ xét phần hàng của kiện này.
         </p>
@@ -209,83 +195,60 @@ export function BoxChoiceSteps({
         <p className="rounded-lg bg-surface-alt px-3 py-2.5 text-sm text-ink">
           Kế hoạch đóng tay — không có bảng so sánh tự động của bộ giải.
         </p>
-      ) : (
-        <>
-          <Phase title="Đầu vào">
-            <dl className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-3 gap-y-1.5 rounded-lg bg-surface-alt px-3 py-2.5 text-xs">
-              <dt className="text-ink-subtle">Hàng</dt>
-              <dd className="text-ink">
-                {items.length === 0 ? '—' : items.map((it) => (
-                  <span key={it.sku} className="block">
-                    <span className="font-mono">{it.sku}</span> × {it.qty} · {it.dims}
-                  </span>
-                ))}
-              </dd>
-              {cmp ? (
-                <>
-                  <dt className="text-ink-subtle">Danh mục</dt>
-                  <dd className="text-ink">{cmp.rows.length} loại {funnel?.unit ?? unit} đang bật</dd>
-                </>
+      ) : null}
+
+      <ArrangementAlternativesCard
+        groupId={plan.orderGroupId}
+        planKey={`${plan.id}:${String(plan.version)}`}
+        parcelNo={parcel.parcelNo}
+        effort={
+          isManual ? undefined : (
+            <>
+              <SearchEffort search={order?.search} strategy={order?.strategy} />
+              {algo || cmp ? (
+                <p className="text-xs text-ink-muted">
+                  {algo ? <span className="font-semibold text-ink">{algo.name}</span> : null}
+                  {algo && cmp ? ' · ' : ''}
+                  {cmp ? `so ${String(cmp.rows.length)} loại ${funnel?.unit ?? unit} đang bật` : ''}
+                </p>
               ) : null}
-              <dt className="text-ink-subtle">Mục tiêu</dt>
-              <dd className="text-ink">
-                {PREFER_LABEL[prefer]} — so lần lượt {TIERS[prefer].map((t) => t.label.toLowerCase()).join(' → ')}; bậc sau chỉ xét khi bậc trước hòa.
-              </dd>
-              {algo ? (
-                <>
-                  <dt className="text-ink-subtle">Thuật toán</dt>
-                  <dd className="text-ink">{algo}; kiểm chứng bằng cận dưới + phép đo{order?.cpSat && order.cpSat !== 'skipped' ? ' + CP-SAT' : ''}.</dd>
-                </>
+            </>
+          )
+        }
+      />
+
+      <div className="space-y-1 border-t border-line pt-4">
+        {isManual ? null : (
+          <Phase title="Chi tiết kỹ thuật" collapsible defaultOpen={false}>
+            <TechnicalDetails
+              proof={order?.proof}
+              cpSat={order?.cpSat}
+              cpSatChecks={order?.cpSatChecks}
+              cpSatChecked={order?.cpSatChecked}
+              brkga={order?.strategy === 'brkga'}
+            >
+              <h5 className="text-xs font-semibold text-ink-muted">Từng bước loại dần</h5>
+              {steps.length > 0 ? (
+                <RungList rungs={steps} />
+              ) : (
+                <Muted>
+                  Kế hoạch tính trước khi bộ giải lưu vết (hoặc đã xếp tay).{canRecompute ? ' Tính lại để xem từng bước.' : ''}
+                </Muted>
+              )}
+              {steps.length > 0 && !cmp ? (
+                <Muted>
+                  Kiện này chưa có bảng so sánh thùng (kế hoạch cũ).{canRecompute ? ' Tính lại kế hoạch để thấy lý do chọn.' : ''}
+                </Muted>
               ) : null}
-            </dl>
+            </TechnicalDetails>
           </Phase>
+        )}
 
-          <Phase title="Từng bước loại dần">
-            {steps.length > 0 ? (
-              <RungList rungs={steps} />
-            ) : (
-              <Muted>
-                Kế hoạch tính trước khi bộ giải lưu vết (hoặc đã xếp tay).{canRecompute ? ' Tính lại để xem từng bước.' : ''}
-              </Muted>
-            )}
-            {steps.length > 0 && !cmp ? (
-              <Muted>
-                Kiện này chưa có bảng so sánh thùng (kế hoạch cũ).{canRecompute ? ' Tính lại kế hoạch để thấy lý do chọn.' : ''}
-              </Muted>
-            ) : null}
-          </Phase>
-
-          {proof.length > 0 ? (
-            <Phase title="Kiểm chứng — có phương án nào tốt hơn không?">
-              {order && proofRan(order, prefer) ? <Verdict proof={order.proof ?? plan.proof ?? null} prefer={prefer} pending={plan.cpSatPending === true} /> : null}
-              <RungList rungs={proof.map(toRung)} numbered={false} />
-            </Phase>
-          ) : null}
-        </>
-      )}
-
-      <Phase title="Giải thích bằng lời" collapsible defaultOpen={false}>
-        <ChoiceExplanationCard groupId={plan.orderGroupId} planKey={`${plan.id}:${String(plan.version)}`} parcelNo={parcel.parcelNo} />
-      </Phase>
+        <Phase title="Giải thích bằng lời" collapsible defaultOpen={false}>
+          <ChoiceExplanationCard groupId={plan.orderGroupId} planKey={`${plan.id}:${String(plan.version)}`} parcelNo={parcel.parcelNo} />
+        </Phase>
+      </div>
     </div>
-  )
-}
-
-function Verdict({ proof, prefer, pending }: { proof: PackingPlan['proof']; prefer: SolvePreference; pending: boolean }) {
-  // Chỉ gọi khi phần chứng minh đã chạy (proofRan) — chế độ khác không có gì để kết luận.
-  if (!proof) return null
-  const proven = proof !== 'heuristic'
-  const v = PROOF_VERDICT[proof]
-  const detail = pending ? 'Đang kiểm thêm bằng CP-SAT…' : v.detail
-  const Icon = proven ? ShieldCheck : ShieldAlert
-  return (
-    <p className={`flex items-start gap-2 rounded-lg px-3 py-2 text-sm ${proven ? 'bg-success-soft text-ink' : 'bg-warning-soft text-ink'}`}>
-      <Icon className={`mt-0.5 size-4 shrink-0 ${proven ? 'text-success' : 'text-warning'}`} aria-hidden />
-      <span>
-        <b>{v.title}</b> · {PREFER_LABEL[prefer]}
-        <span className="block text-xs text-ink-muted">{detail}</span>
-      </span>
-    </p>
   )
 }
 
@@ -333,11 +296,57 @@ const toRung = (st: TraceStep): Rung => ({
           {l}
         </span>
       ))}
+      {st.detail && st.detail.length > 0 ? (
+        <span className="mt-1.5 block space-y-0.5 text-ink-subtle">
+          <span className="block font-medium">Cách đếm:</span>
+          {st.detail.map((l, i) => (
+            <span key={i} className="block">
+              {l}
+            </span>
+          ))}
+        </span>
+      ) : null}
       {st.rule ? <span className="mt-1 block italic text-ink-subtle">{st.rule}</span> : null}
     </>
   ),
   dropped: [],
 })
+
+/** Cỡ lòng thùng lấy từ tên ("… 190×170×70 mm lọt lòng") đổi sang cm; không có số thì để trống. */
+function sizeCm(name: string): string {
+  const m = /(\d+(?:[.,]\d+)?)\s*[×x]\s*(\d+(?:[.,]\d+)?)(?:\s*[×x]\s*(\d+(?:[.,]\d+)?))?\s*mm/.exec(name)
+  if (!m) return ''
+  return `${[m[1], m[2], m[3]].filter((v): v is string => v != null).map((v) => cm(Number(v.replace(',', '.')))).join(' × ')} cm`
+}
+
+/** Thùng bị bỏ ở một bước: bảng gọn mã | cỡ | lý do; lý do giống hệt nhau thì nói một lần ở trên. */
+function DroppedList({ rows, why }: { rows: BoxComparisonRow[]; why?: (r: BoxComparisonRow) => string }) {
+  const reasons = rows.map((r) => why?.(r) ?? r.verdict)
+  const same = reasons.every((x) => x === reasons[0])
+  return (
+    <div className="mt-1.5 space-y-1 text-xs">
+      {same && reasons[0] ? <p className="text-ink">Cùng lý do: {reasons[0]}</p> : null}
+      <dl className={`grid gap-x-3 gap-y-1 ${same ? 'grid-cols-[auto_1fr]' : 'grid-cols-[auto_auto_minmax(0,1fr)]'}`}>
+        {rows.map((r, i) => (
+          <div key={r.boxCode} className="contents">
+            <dt className="font-mono font-semibold text-ink">{r.boxCode}</dt>
+            <dd className="tabular-nums whitespace-nowrap text-ink-muted">{sizeCm(r.boxName) || shortBoxName(r.boxName)}</dd>
+            {same ? null : <dd className="text-ink-muted">{reasons[i]}</dd>}
+          </div>
+        ))}
+      </dl>
+    </div>
+  )
+}
+
+/** Tên thùng bỏ phần kích thước "300×200×150 mm lọt lòng" — kích thước đã có ở ô Lòng thùng. */
+function shortBoxName(name: string): string {
+  return name
+    .split('·')
+    .map((part) => part.trim())
+    .filter((part) => part && !/\d+\s*[×x]\s*\d+\s*[×x]\s*\d+/.test(part))
+    .join(' · ')
+}
 
 /** Kết luận (đầu tab): thùng được chọn và các con số quyết định. */
 function Result({
@@ -347,7 +356,9 @@ function Result({
   secondaryReasons,
   missingTieReason,
   matches,
+  prefer,
 }: {
+  prefer: SolvePreference
   row: BoxComparisonRow
   parcel: PackingPlanParcel
   tied: BoxComparisonRow[]
@@ -357,26 +368,49 @@ function Result({
 }) {
   const inner = parcel.box.innerMm
   const cutFrom = parcel.box.cutFromInnerHeightMm
-  const facts = [
-    inner ? `lòng ${cm(inner.lengthMm)} × ${cm(inner.widthMm)} × ${cm(inner.heightMm)} cm` : null,
-    inner && cutFrom != null ? `cắt hạ ${cm(cutFrom)} → ${cm(inner.heightMm)} cm (−${cm(cutFrom - inner.heightMm)} cm)` : null,
-    row.fillRatio != null ? `lấp đầy ${String(Math.round(row.fillRatio * 100))}%` : null,
-    row.billableWeightG != null ? `cân tính cước ${formatGAsKg(row.billableWeightG)}` : null,
-  ].filter(Boolean)
+  const stats: { label: string; value: string }[] = [
+    inner ? { label: 'Lòng thùng', value: `${cm(inner.lengthMm)} × ${cm(inner.widthMm)} × ${cm(inner.heightMm)} cm` } : null,
+    inner && cutFrom != null ? { label: 'Cắt hạ', value: `${cm(cutFrom)} → ${cm(inner.heightMm)} cm` } : null,
+    row.fillRatio != null ? { label: 'Lấp đầy', value: `${String(Math.round(row.fillRatio * 100))}%` } : null,
+    row.billableWeightG != null ? { label: 'Cân tính cước', value: formatGAsKg(row.billableWeightG) } : null,
+  ].filter((x): x is { label: string; value: string } => x != null)
+  const notes: { text: string; warn?: boolean }[] = [
+    ...secondaryReasons.map((s) => ({ text: `Các bậc chính hòa với ${s.boxCode}; xếp trên nhờ ${s.reason}.` })),
+    ...(tied.length > 0 ? [{ text: `Hòa mọi bậc với ${tied.map((r) => r.boxCode).join(', ')} — chọn theo thứ tự danh mục.` }] : []),
+    ...(missingTieReason.length > 0 ? [{ text: `Chưa lưu lý do phân định phụ với ${missingTieReason.map((r) => r.boxCode).join(', ')}.` }] : []),
+    ...(!matches ? [{ text: 'Đã đổi tay, không phải lựa chọn của bộ giải.', warn: true }] : []),
+  ]
   return (
-    <section className="space-y-1.5">
-      <h4 className="text-xs font-semibold tracking-wide text-ink-muted">Kết luận</h4>
-      <div className="rounded-lg bg-primary-soft px-3 py-2.5 text-sm text-ink">
-        Chọn {code(row)} <span className="text-ink-muted">{row.boxName}</span>
-        <span className="mt-0.5 block text-xs text-ink-muted">{facts.join(' · ')}</span>
-        {secondaryReasons.map((s) => (
-          <span key={s.boxCode} className="mt-0.5 block text-xs text-ink-muted">
-            Các bậc chính hòa nhau; xếp trên {s.boxCode} nhờ {s.reason}.
-          </span>
-        ))}
-        {tied.length > 0 ? <span className="mt-0.5 block text-xs text-ink-muted">Hòa mọi bậc với {tied.map((r) => r.boxCode).join(', ')} — chọn theo thứ tự danh mục.</span> : null}
-        {missingTieReason.length > 0 ? <span className="mt-0.5 block text-xs text-ink-muted">Chưa lưu lý do phân định phụ với {missingTieReason.map((r) => r.boxCode).join(', ')}.</span> : null}
-        {!matches ? <span className="mt-0.5 block text-xs text-warning">Đã đổi tay, không phải lựa chọn của bộ giải.</span> : null}
+    <section aria-label="Kết luận">
+      <div className="rounded-lg bg-primary-soft px-4 py-3 text-ink">
+        <p className="text-xs text-ink-muted">Chọn thùng</p>
+        <p className="flex flex-wrap items-baseline gap-x-2">
+          <span className="font-mono text-lg font-semibold">{row.boxCode}</span>
+          <span className="text-sm text-ink-muted">{shortBoxName(row.boxName)}</span>
+        </p>
+        {stats.length > 0 && (
+          <dl className="mt-2.5 flex flex-wrap gap-x-6 gap-y-2 border-t border-line pt-2.5">
+            {stats.map((st) => (
+              <div key={st.label}>
+                <dt className="text-xs text-ink-muted">{st.label}</dt>
+                <dd className="text-sm font-semibold whitespace-nowrap tabular-nums">{st.value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+        <p className="mt-2.5 border-t border-line pt-2 text-xs text-ink-muted">
+          Mục tiêu · <span className="font-semibold text-ink">{PREFER_LABEL[prefer]}</span>:{' '}
+          {TIERS[prefer].map((t, n) => `${String(n + 1)}. ${t.label}`).join(' → ')}. So từ bậc 1; bậc sau chỉ xét khi bậc trước hòa.
+        </p>
+        {notes.length > 0 && (
+          <ul className="mt-2.5 space-y-0.5 border-t border-line pt-2 text-xs">
+            {notes.map((n) => (
+              <li key={n.text} className={n.warn ? 'text-warning' : 'text-ink-muted'}>
+                {n.text}
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     </section>
   )
@@ -457,7 +491,7 @@ function funnelRungs(rows: BoxComparisonRow[], prefer: SolvePreference): { rungs
           <>
             {tiePrefix}
             {s.tier.label}
-            {s.tier.fmt ? ` (tốt nhất ${s.tier.fmt(s.bestValue)})` : ''}: bỏ {String(s.dropped.length)} loại kém hơn → còn {String(before)} − {String(s.dropped.length)} = {String(s.kept.length)} loại ({s.kept.map((r) => r.boxCode).join(', ')}).
+            {s.tier.fmt ? ` (tốt nhất ${s.tier.fmt(s.bestValue)})` : ''}: bỏ {String(s.dropped.length)} loại kém hơn → còn {String(before)} − {String(s.dropped.length)} = {String(s.kept.length)} loại{s.kept.length <= 3 ? ` (${s.kept.map((r) => r.boxCode).join(', ')})` : ''}.
             {s.kept.length === 1 ? ` Chỉ còn đúng 1 loại nên chốt ${s.kept[0]?.boxCode ?? ''}.` : ''}
           </>
         ),
@@ -526,7 +560,7 @@ function funnelRungs(rows: BoxComparisonRow[], prefer: SolvePreference): { rungs
 }
 
 /** Danh sách bước đánh số: mỗi bước ghi rõ trước → còn lại, loại bao nhiêu; danh sách bị loại bấm mới mở. */
-function RungList({ rungs, numbered = true }: { rungs: Rung[]; numbered?: boolean }) {
+export function RungList({ rungs, numbered = true }: { rungs: Rung[]; numbered?: boolean }) {
   const num = formatCompactCount
   return (
     <ol className="space-y-0.5">
@@ -536,7 +570,7 @@ function RungList({ rungs, numbered = true }: { rungs: Rung[]; numbered?: boolea
           <li key={i} className="grid grid-cols-[3.25rem_minmax(0,1fr)] gap-x-3">
             <div className="flex flex-col items-end pt-1.5">
               <span className="text-xl leading-none font-semibold tabular-nums text-ink">{rung.count == null ? '—' : num(rung.count)}</span>
-              {rung.unit ? <span className="mt-0.5 text-right text-[0.65rem] leading-tight text-ink-subtle">{rung.unit}</span> : null}
+              {rung.unit ? <span className="mt-0.5 text-right text-xs leading-tight text-ink-subtle">{rung.unit}</span> : null}
             </div>
             <div className="min-w-0 border-b border-line pb-2.5">
               <div className="flex items-baseline gap-2 pt-1.5">
@@ -550,8 +584,7 @@ function RungList({ rungs, numbered = true }: { rungs: Rung[]; numbered?: boolea
                 <p className="mt-0.5 text-xs font-medium text-ink tabular-nums">
                   {rung.from != null ? `${num(rung.from)}${rung.fromUnit ? ` ${rung.fromUnit}` : ''} → ${rung.fromUnit ? '' : rung.sampled ? 'thử ' : 'còn '}` : ''}
                   {num(rung.count)} {rung.unit ?? ''}
-                  {rung.sampled ? <span className="text-ink-subtle"> · chọn thử</span> : null}
-                  {removed != null ? <span className={removed > 0 ? 'text-danger' : 'text-ink-subtle'}> · {removed > 0 ? `loại ${num(removed)}` : 'không loại'}</span> : null}
+                  {removed != null ? <span className={removed > 0 ? 'text-danger' : 'text-ink-subtle'}> · {removed > 0 ? `bỏ ${num(removed)}` : 'không bỏ'}</span> : null}
                 </p>
               )}
               <p className="mt-0.5 text-xs leading-relaxed text-ink-muted">{rung.note}</p>
@@ -559,15 +592,9 @@ function RungList({ rungs, numbered = true }: { rungs: Rung[]; numbered?: boolea
                 <details className="group mt-1">
                   <summary className="flex cursor-pointer list-none items-center gap-1 text-xs font-medium text-primary [&::-webkit-details-marker]:hidden">
                     <ChevronRight className="size-3.5 transition-transform group-open:rotate-90" aria-hidden />
-                    Xem {rung.dropped.length} loại bị loại
+                    Xem {rung.dropped.length} {rung.unit ?? 'loại'} bị bỏ
                   </summary>
-                  <ul className="mt-1.5 space-y-0.5 border-l-2 border-danger/30 pl-2.5 text-xs text-ink-muted">
-                    {rung.dropped.map((r) => (
-                      <li key={r.boxCode}>
-                        {code(r)} {r.boxName} — {rung.why?.(r)}
-                      </li>
-                    ))}
-                  </ul>
+                  <DroppedList rows={rung.dropped} why={rung.why} />
                 </details>
               ) : null}
             </div>
@@ -575,32 +602,5 @@ function RungList({ rungs, numbered = true }: { rungs: Rung[]; numbered?: boolea
         )
       })}
     </ol>
-  )
-}
-
-const CHIP: Record<ProofLabel, { vi: string; en: string }> = {
-  optimal_global: { vi: 'Tối ưu toàn cục', en: 'Proven optimal' },
-  optimal_in_model: { vi: 'Tối ưu (CP-SAT)', en: 'Optimal (CP-SAT)' },
-  heuristic: { vi: 'Chưa chứng minh', en: 'Not proven' },
-}
-
-/** Nhãn chứng minh gọn cạnh tiêu đề kế hoạch; bấm mở tab "Vì sao chọn" (khi có tab). */
-export function ProofChip({ proof, vi, onOpen }: { proof: ProofLabel; vi: boolean; onOpen?: () => void }) {
-  const proven = proof !== 'heuristic'
-  const Icon = proven ? ShieldCheck : ShieldAlert
-  const cls = `inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${proven ? 'bg-success-soft text-success' : 'bg-warning-soft text-warning'}`
-  const body = (
-    <>
-      <Icon className="size-3.5" aria-hidden />
-      {CHIP[proof][vi ? 'vi' : 'en']}
-    </>
-  )
-  return onOpen ? (
-    <Button variant="ghost" size="sm" onClick={onOpen} className={`${cls} h-auto gap-1 hover:brightness-95`} aria-label={`${CHIP[proof][vi ? 'vi' : 'en']} — ${vi ? 'xem vì sao chọn thùng này' : 'see why this box'}`}>
-      {body}
-      <ChevronRight className="size-3.5" aria-hidden />
-    </Button>
-  ) : (
-    <span className={cls}>{body}</span>
   )
 }

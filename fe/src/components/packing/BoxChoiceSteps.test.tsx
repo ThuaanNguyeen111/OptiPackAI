@@ -110,7 +110,7 @@ describe('ladder — AOFP-575 vì sao chọn thùng', () => {
     } as unknown as PackingPlan
     const manualHtml = renderToStaticMarkup(<BoxChoiceSteps plan={manualPlan} parcel={parcel} />)
     expect(manualHtml).toContain('Kế hoạch đóng tay')
-    expect(manualHtml).toContain('DEMO-3N-01, DEMO-3N-02')
+    expect(manualHtml).not.toContain('Kiện chung')
     expect(manualHtml).not.toContain('Tính lại')
 
     const packingPlan = { ...manualPlan, source: 'solver', status: 'packing' } as unknown as PackingPlan

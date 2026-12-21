@@ -520,3 +520,84 @@ export function planWeights(plan: PackingPlan | null): PlanWeights {
     boxSizes: parcels.map((p) => formatDimsMmAsCm(p.box.outerMm.lengthMm, p.box.outerMm.widthMm, p.box.outerMm.heightMm)),
   }
 }
+
+/** AOFP-699 — cách xếp khác trong cùng thùng của 1 kiện và vì sao không chọn. */
+export type ArrangementVerdict = 'chosen' | 'invalid' | 'worse' | 'tie' | 'better'
+export interface ArrangementAlternative {
+  kind: 'chosen' | 'stack_on_fragile' | 'hard_on_soft' | 'less_fold' | 'rotate' | 'mirror' | 'drop_material' | 'other_box' | 'greedy'
+  title: string
+  verdict: ArrangementVerdict
+  reason: string
+  violationCodes: string[]
+  fillRatio: number | null
+  tier: string | null
+  /** Thùng của cách này (đã cắt hạ); null = không có cảnh 3D. */
+  box: PackingPlanParcel['box'] | null
+  /** Tọa độ theo thứ tự bước (step 1..n). */
+  placements: Omit<PackingPlacement, 'orderId' | 'layer'>[]
+  /** Bước đầu tiên sai luật (1-based); null = đi hết mọi bước. */
+  failedStep: number | null
+  failedItemKeys: string[]
+}
+export interface ArrangementAlternatives {
+  prefer: string
+  /** Nhãn chứng minh của đơn chứa kiện. */
+  proof: ProofLabel | null
+  /** null = đã dựng; có chuỗi = lý do không dựng được (kiện đóng tay, dữ liệu cũ). */
+  unavailableReason: string | null
+  rows: ArrangementAlternative[]
+  /** Luật + cách đặt của từng mã hàng (vì sao xếp thế này). Thiếu = BE cũ. */
+  itemRules?: ItemRule[]
+  /** Luật cứng của cách đang chọn, kiểm lại bằng validator độc lập. */
+  checks?: HardCheck[]
+  /** Cách xếp thông thường (đồ to trước) so với cách đang chọn. */
+  greedyCompare?: GreedyCompare | null
+  /** Thùng lòng nhỏ hơn thùng đang chọn + số đo vì sao không dùng được. */
+  smallerBoxes?: SmallerBox[]
+}
+export interface ItemRule {
+  sku: string
+  quantity: number
+  productCategory: string | null
+  fragile: boolean
+  foldable: boolean
+  uprightOnly: boolean
+  /** null = không cho đặt gì lên. */
+  maxStackLoadG: number | null
+  minSupportPct: number
+  foldCount: number
+  loadOnTopG: number
+  onFloor: boolean
+  onTop: boolean
+}
+export interface HardCheck {
+  code: string
+  label: string
+  pass: boolean
+}
+export interface ComparedSide {
+  parcels: number
+  boxCodes: string[]
+  fillRatio: number
+  billableG: number
+}
+export interface GreedyCompare {
+  greedy: ComparedSide
+  chosen: ComparedSide
+  verdict: 'worse' | 'tie' | 'better'
+  /** Tiêu chí đầu tiên hai cách khác nhau; null = hòa. */
+  decidedBy?: { tier: string; greedy: number; chosen: number } | null
+}
+export interface SmallerBox {
+  boxCode: string
+  boxName: string
+  innerVolumeMm3: number
+  itemsVolumeMm3: number
+  maxLoadG: number
+  itemsWeightG: number
+  longestInnerMm: number
+  longestItemMm: number
+  /** null = không xếp được vào 1 thùng; số = số kiện khi dùng thùng này. */
+  parcels: number | null
+  reason: string
+}

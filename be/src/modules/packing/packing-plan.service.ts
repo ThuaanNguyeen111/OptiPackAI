@@ -70,6 +70,7 @@ import {
   type PlanBoxComparison,
   type PlanOrder,
   type PlanParcel,
+  type PlanProofLabel,
 } from './schemas/packing-plan.schema';
 import { PACKING_ERROR_CODES } from './packing.errors';
 import { freshParcelSession, isLiveParcel, renumberParcels, type Plain } from './utils/parcels.util';
@@ -95,6 +96,20 @@ import { formatGAsKg } from '../../common/utils/measure-format.util';
 import { type SolvePreference } from './solver/types';
 import { kgToGCeil, volumetricWeightG } from '../../common/utils/units';
 import { verifyParcel, type ParcelVerification } from './solver/verify-plan';
+import {
+  arrangementAlternatives,
+  greedyAlternative,
+  hardChecks,
+  itemRules,
+  MAX_RESOLVE_UNITS,
+  otherBoxAlternatives,
+  smallerBoxes,
+  type ArrangementAlternative,
+  type GreedyCompare,
+  type HardCheck,
+  type ItemRule,
+  type SmallerBox,
+} from './solver/arrangement-alternatives';
 
 /**
  * Đệm hàng dễ vỡ của 1 kế hoạch (05/10/2026: lấy từ packing_settings lúc tính,
@@ -2132,6 +2147,91 @@ export class PackingPlanService {
           ...result,
         };
       }),
+    };
+  }
+
+  /**
+   * AOFP-699 — cách xếp khác trong CÙNG thùng của 1 kiện và vì sao không chọn (sai luật /
+   * thua bậc / ngang bằng). Chỉ đọc; kiện đóng tay hoặc dữ liệu cũ thì trả lý do.
+   */
+  async arrangementAlternatives(
+    groupId: string,
+    parcelNo: number,
+  ): Promise<{
+    prefer: SolvePreference;
+    proof: PlanProofLabel | null;
+    unavailable_reason: string | null;
+    rows: ArrangementAlternative[];
+    item_rules: ItemRule[];
+    checks: HardCheck[];
+    greedy_compare: GreedyCompare | null;
+    smaller_boxes: SmallerBox[];
+  }> {
+    const plan = await this.requireActivePlan(groupId);
+    const parcel = this.findParcel(plan, parcelNo);
+    const prefer = plan.solver.options.prefer;
+    const proof = plan.orders.find((o) => o.order_id.equals(parcel.order_id))?.proof ?? null;
+    const none = (
+      reason: string,
+    ): { prefer: SolvePreference; proof: PlanProofLabel | null; unavailable_reason: string; rows: []; item_rules: []; checks: []; greedy_compare: null; smaller_boxes: [] } => ({
+      prefer,
+      proof,
+      unavailable_reason: reason,
+      rows: [],
+      item_rules: [],
+      checks: [],
+      greedy_compare: null,
+      smaller_boxes: [],
+    });
+    if (parcel.manual_layout) return none('Kiện đóng tay: không có cách xếp 3D để so.');
+    if (parcel.placements.length === 0) return none('Kiện chưa có cách xếp 3D.');
+    const [allocations, materials, charge, boxes] = await Promise.all([
+      this.orderGroupsService.allocatePickedItemsToOrders(groupId),
+      this.materialService.planningData(),
+      this.chargeOf(plan),
+      this.boxService.listActiveSpecs(),
+    ]);
+    const restored = restoreStoredParcel(parcel, expandAllocations(allocations, unitOptionsOf(plan)));
+    if (!restored) return none('Tọa độ có món không còn trong đơn (dữ liệu cũ).');
+    // shortcut: túi niêm phong (MailerSpec) không giải lại — dòng túi chỉ có chữ.
+    const catalog = new Map(boxes.map((b) => [b.code, b]));
+    // Đổi thùng: giải lại kiện trong đúng thùng đó để có từng bước (kiện lớn thì chỉ giữ chữ — tránh treo request).
+    const layoutOf = (code: string): { box: BoxSpec; placements: Placement[] } | null => {
+      const spec = catalog.get(code);
+      if (!spec || restored.ordered.length > MAX_RESOLVE_UNITS) return null;
+      const first = solveOrder(restored.ordered, [spec], { prefer, materials, charge, maxEvaluations: 600 }).parcels[0];
+      return first ? { box: first.box, placements: first.placements } : null;
+    };
+    const input = {
+      box: boxSpecOf(parcel),
+      units: restored.ordered,
+      shaped: restored.shaped,
+      placements: restored.placements,
+      prefer,
+      chosenMaterials: parcel.materials,
+      materials,
+      charge,
+    };
+    // Cách thông thường: 1 lần giải mã tham lam trên đúng món của kiện, cùng danh mục thùng đang bật (không xét tồn).
+    const greedy = greedyAlternative(input, solveOrder(restored.ordered, boxes, { prefer, materials, charge, greedyOnly: true }));
+    const [chosen, ...alternatives] = arrangementAlternatives(input);
+    const smaller = smallerBoxes(restored.ordered, input.box, parcel.box_comparison?.rows ?? [], catalog);
+    // Thùng nhỏ hơn đã có khối riêng (có số đo) — nhóm "đổi thùng" chỉ giữ các thùng còn lại, không lặp.
+    const otherRows = (parcel.box_comparison?.rows ?? []).filter((r) => !smaller.some((b) => b.box_code === r.box_code));
+    return {
+      prefer,
+      proof,
+      unavailable_reason: null,
+      rows: [
+        ...(chosen ? [chosen] : []),
+        ...(greedy ? [greedy.row] : []),
+        ...alternatives,
+        ...otherBoxAlternatives(otherRows, layoutOf),
+      ],
+      item_rules: itemRules(restored.ordered, restored.shaped, restored.placements),
+      checks: hardChecks(restored.shaped, input.box, restored.placements),
+      greedy_compare: greedy?.compare ?? null,
+      smaller_boxes: smaller,
     };
   }
 

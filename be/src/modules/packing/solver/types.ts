@@ -67,6 +67,8 @@ export interface SolveOptions {
   fee?: FeeEstimate;
   /** Bước chia đều cặp kiện lệch tải (v2). Mặc định bật; `false` để so trước/sau. */
   balance?: boolean;
+  /** AOFP-699 — chỉ giải mã đúng 1 cách xếp tham lam (thứ tự đồ to trước, chỗ tốt nhất, thùng lớn rồi co lại); không tìm kiếm, không chứng minh. */
+  greedyOnly?: boolean;
 }
 
 /** Một cách đặt món: dạng (gập hay không) + hướng xoay + kích thước sau xoay. */
@@ -128,6 +130,10 @@ export interface Objective {
   volumetric_g: number;
   /** Độ lấp đầy chung = tổng thể tích món ÷ tổng thể tích lòng thùng (0–1, CAO là tốt). */
   fill: number;
+  /** Số kiện carton lấp đầy dưới FILL_TARGET (thấp là tốt). */
+  low_fill: number;
+  /** Số thùng phải cắt hạ (thấp là tốt — cắt hạ là lựa chọn cuối). */
+  cuts: number;
   folds: number;
   /** Độ lệch tải chuẩn hóa giữa các kiện (0 = đều). */
   imbalance: number;

@@ -87,6 +87,8 @@ describe('Cân tính cước theo bậc', () => {
       est_total_vnd: 26500,
       volumetric_g: 600,
       fill: 0.5,
+      low_fill: 0,
+      cuts: 0,
       folds: 0,
       imbalance: 0,
       cog: 0,

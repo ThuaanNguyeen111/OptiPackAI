@@ -33,9 +33,9 @@ describe('solveWithMailers — túi niêm phong trong bộ giải', () => {
     expect(p?.materials).toEqual([]);
     const boxOnly = solveOrder(units, sampleBoxes(), {});
     expect(boxOnly.parcels[0]?.box.code).toBe('BOX-M');
-    // (08/11/2026) Thùng M được cắt hạ sát áo → bậc 1 kg (thùng nguyên là 4 kg), túi vẫn rẻ hơn.
-    expect(boxOnly.parcels[0]?.box.cut_from).toBeDefined();
-    expect(boxOnly.parcels[0]?.billable_weight_g).toBe(1000);
+    // (21/12/2026) Cắt hạ sát áo vẫn dưới 80% → giữ thùng M nguyên (bậc 4 kg); túi vẫn rẻ hơn.
+    expect(boxOnly.parcels[0]?.box.cut_from).toBeUndefined();
+    expect(boxOnly.parcels[0]?.billable_weight_g).toBe(4000);
   });
 
   it('ưu tiên túi vừa hàng mềm khi số kiện bằng nhau, dù giá túi cao hơn', () => {
@@ -196,7 +196,8 @@ describe('solveWithMailers — luật chọn bao bì theo tổ hợp hàng', () 
   });
   it('kiện lấp đầy < 80% ghi lý do: hàng mềm thiếu túi niêm phong', () => {
     const notes = solve([polo(2)]).explanation.filter((e) => e.includes('< 80%'));
-    expect(notes).toEqual([expect.stringContaining('Kiện 1 (BOX-M) lấp đầy 46% < 80%')]);
+    // (21/12/2026) Cắt hạ cũng không lên 80% → không cắt, thùng M nguyên đầy 23%.
+    expect(notes).toEqual([expect.stringContaining('Kiện 1 (BOX-M) lấp đầy 23% < 80%')]);
     expect(notes[0]).toContain('kho chưa có túi niêm phong');
     // AC5 — lỗi do thiếu túi, không phải thiếu cỡ thùng → không gợi ý cỡ thùng.
     expect(solve([polo(2)]).parcels[0]?.fill_hint).toBeUndefined();

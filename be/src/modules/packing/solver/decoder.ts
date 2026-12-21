@@ -30,6 +30,13 @@ export interface DecodeContext {
   boxesByCostAsc: BoxSpec[];
   /** true nếu kiện `a` tốt hơn kiện `b` theo mục tiêu bậc của bộ giải (cước, giá, …). */
   parcelBetter: (a: ParcelState, b: ParcelState) => boolean;
+  /**
+   * Điều kiện cần rẻ trước khi xếp thử khi co thùng: false = thùng `box` chắc chắn không thể tốt hơn `best`
+   * với hàng thể tích tối đa `maxVolume` / tối thiểu `minVolume` (mm³), khối lượng `weight` (g). Bỏ qua = luôn thử.
+   */
+  mayBeat?: (box: BoxSpec, maxVolume: number, minVolume: number, weight: number, best: ParcelState) => boolean;
+  /** Thứ tự thử khi co thùng; bỏ qua = boxesByCostAsc. */
+  shrinkOrder?: BoxSpec[];
   /** Tồn còn trống; bỏ qua = không giới hạn. */
   stock?: Map<string, number>;
   minDim: number;
@@ -148,12 +155,16 @@ export function decode(keys: ArrayLike<number>, ctx: DecodeContext): Decoded {
     // Cận dưới rẻ để bỏ thùng chắc chắn không vừa (thể tích dạng gốc ≤ dạng gập).
     const originals = current.unitIndices.map((i) => ctx.units[i]).filter((u): u is PackingUnit => u !== undefined);
     const volume = originals.reduce((s, u) => s + u.length_mm * u.width_mm * u.height_mm, 0);
+    const maxVolume = current.unitIndices.reduce((s, i) => s + Math.max(0, ...(ctx.variants[i] ?? []).map((v) => v.dx * v.dy * v.dz)), 0);
     const weight = originals.reduce((s, u) => s + u.weight_g, 0);
     let best = current;
-    for (const box of ctx.boxesByCostAsc) {
+    for (const box of ctx.shrinkOrder ?? ctx.boxesByCostAsc) {
       if (box.code === current.box.code || available(box.code) <= 0) continue;
       const inner = box.inner.length_mm * box.inner.width_mm * box.inner.height_mm;
       if (inner < volume || box.max_load_g < weight) continue;
+      if (ctx.mayBeat && !ctx.mayBeat(box, maxVolume, volume, weight, best)) continue;
+      // Món nào cũng phải có ít nhất 1 dạng lọt thùng trống — rẻ hơn nhiều so với xếp thử rồi hỏng.
+      if (!current.unitIndices.every((i) => (ctx.variants[i] ?? []).some((v) => fitsEmpty(v, box)))) continue;
       const repacked = packInto(box, current.unitIndices, keys, ctx);
       if (repacked && ctx.parcelBetter(repacked, best)) best = repacked;
     }

@@ -35,9 +35,10 @@ describe('solver-trace — AOFP-597 ① thử gì, ③ có gì tốt hơn không
     })
     const first = searchSteps(o)[0]!
     expect(first.sampled).toBe(true)
-    expect(first.lines[0]).toContain('Vòng 1: bày ra 40 cách gồm 7 mẹo kinh nghiệm + 33 ngẫu nhiên (40 − 7) → chấm hết 40 cách.')
-    expect(first.lines[1]).toContain('6 cách giỏi nhất giữ nguyên (15% × 40, khỏi chấm lại) + 6 cách mới tinh (15% × 40) + 28 cách lai (40 − 6 − 6; 70% từ cách giỏi, 30% từ cách thường) → chỉ chấm 34 cách mới (6 + 28).')
-    expect(first.lines[2]).toContain('Tổng số cách đã chấm: 40 (vòng 1) + 34 × 34 (vòng 2–35) + 4 (vòng 36 dừng khi đủ trần) = 1.200 cách')
+    expect(first.lines.join(' ')).toContain('Máy làm như chọn giống: mỗi vòng có 40 cách xếp')
+    expect(first.detail?.[0]).toContain('Vòng 1: bày ra 40 cách gồm 7 mẹo kinh nghiệm + 33 ngẫu nhiên (40 − 7) → chấm hết 40 cách.')
+    expect(first.detail?.[1]).toContain('6 cách giỏi nhất giữ nguyên (15% × 40, khỏi chấm lại) + 6 cách mới tinh (15% × 40) + 28 cách lai (40 − 6 − 6; 70% từ cách giỏi, 30% từ cách thường) → chỉ chấm 34 cách mới (6 + 28).')
+    expect(first.detail?.[2]).toContain('Tổng số cách đã chấm: 40 (vòng 1) + 34 × 34 (vòng 2–35) + 4 (vòng 36 dừng khi đủ trần) = 1.200 cách')
     const proof = proofSteps(o, 'fewest_parcels', false, 1)
     expect(proof.find((s) => s.key === 'measure')!.lines[0]).toContain('Có 11 (= 9 + 2) phương án khác có khả năng thắng')
     expect(proof.find((s) => s.key === 'measure')!.lines[0]).toContain('loại được 9 → còn 11 − 9 = 2 cần kiểm tiếp')
@@ -86,21 +87,23 @@ describe('AOFP-619 — mỗi bước ghi trước → còn lại, kèm công th�
 
   it('nhiều món: n! thứ tự × cách đặt^n × thùng; số quá lớn ghi lũy thừa và nêu rõ cách mồi', () => {
     expect(spaceFormula({ units: 3, variants: 4, boxes: 10, perUnit: [] })?.total).toBe(6 * 64 * 10)
-    expect(spaceFormula({ units: 12, variants: 6, boxes: 15, perUnit: [] })?.text).toContain('≈10^')
+    expect(spaceFormula({ units: 12, variants: 6, boxes: 15, perUnit: [] })?.text).toContain('≈1,6 × 10^19 cách xếp')
     expect(spaceFormula(null)).toBeNull()
-    expect(formatCompactCount(1.04697866e55)).toBe('≈10^55')
+    expect(formatCompactCount(1.04697866e55)).toBe('≈1 × 10^55')
+    expect(formatCompactCount(3.63e15)).toBe('≈3,6 × 10^15')
     const o = order({
       strategy: 'brkga',
       search: search({ evaluations: 1500, generations: 14, populationSize: 120, bestAt: 1, improvements: 0, incomplete: 0, space: { units: 25, variants: 14, boxes: 15, perUnit: [] } }),
     })
     const step = searchSteps(o)[0]!
     expect(step.sampled).toBe(true)
-    expect(step.lines.join(' ')).toContain('Đơn có 25 món nên có quá nhiều cách xếp (≈10^55 cách)')
-    expect(step.lines.join(' ')).toContain('(= min(120, max(40, 10 × 25)))')
-    expect(step.lines.join(' ')).toContain('18 cách giỏi nhất giữ nguyên (15% × 120, khỏi chấm lại) + 18 cách mới tinh (15% × 120) + 84 cách lai (120 − 18 − 18; 70% từ cách giỏi, 30% từ cách thường) → chỉ chấm 102 cách mới (18 + 84).')
-    expect(step.lines.join(' ')).toContain('120 (vòng 1) + 13 × 102 (vòng 2–14) + 54 (vòng 15 dừng khi đủ trần) = 1.500 cách (trần 1.500 cách cho đơn 21–60 món; sau vòng 1 còn 1.500 − 120 = 1.380, chia 102 được 13 vòng đủ dư 54).')
+    expect(step.lines.join(' ')).toContain('Đơn có 25 món nên có ≈1 × 10^55 cách xếp — thử hết từng cách thì không bao giờ xong.')
+    const counting = (step.detail ?? []).join(' ')
+    expect(counting).toContain('(= min(120, max(40, 10 × 25)))')
+    expect(counting).toContain('18 cách giỏi nhất giữ nguyên (15% × 120, khỏi chấm lại) + 18 cách mới tinh (15% × 120) + 84 cách lai (120 − 18 − 18; 70% từ cách giỏi, 30% từ cách thường) → chỉ chấm 102 cách mới (18 + 84).')
+    expect(counting).toContain('120 (vòng 1) + 13 × 102 (vòng 2–14) + 54 (vòng 15 dừng khi đủ trần) = 1.500 cách (trần 1.500 cách cho đơn 21–60 món; sau vòng 1 còn 1.500 − 120 = 1.380, chia 102 được 13 vòng đủ dư 54).')
     expect(step.lines.join(' ')).toContain('mẹo: thể tích lớn trước')
-    expect(step.lines.join(' ')).toContain('các vòng sau không tìm được cách nào hơn')
+    expect(step.lines.join(' ')).toContain('1.499 lần thử sau đó không có cách nào hơn')
     expect(step.rule).toContain('Công thức không gian:')
   })
 })

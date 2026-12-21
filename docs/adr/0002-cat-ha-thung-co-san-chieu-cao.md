@@ -13,3 +13,5 @@ Ngày 08/11/2026 chúng tôi cho bộ giải cắt hạ thùng carton xuống s�
 - Hàng mềm mỏng (1–3 áo) trong thùng sẽ có lấp đầy rất thấp (5–15%). Đây là con số **thật**: những đơn này phải đi **túi niêm phong**, không phải thùng. Cảnh báo "< 80%" nói rõ lý do khi kho chưa có túi.
 - Sàn đi theo thùng: `PackagingBoxService.listActiveSpecs` gắn `min_cut_height_mm` cho mọi `BoxSpec`. Kiện lưu lại `box.min_cut_height_mm` để chỉnh tay hoặc xếp lại không cắt thấp hơn. Kế hoạch tính trước 13/11 không có trường này nên không bị chặn sàn.
 - Đừng thêm bậc mục tiêu "lấp đầy" hay cho phép cắt thấp hơn sàn để kéo số lấp đầy lên. Muốn đổi luật thì viết ADR mới thay ADR này.
+
+Thay một phần bởi [ADR 0004](0004-cat-ha-la-lua-chon-cuoi.md) (21/12/2026): chỉ cắt khi cắt xong đạt 80%, và có thêm bậc số kiện dưới 80% / số thùng cắt.
