@@ -1,6 +1,6 @@
 import type { BoxSpec, PackingUnit } from '../../packaging/engine/types';
 import { formatGAsKg } from '../../../common/utils/measure-format.util';
-import { DEFAULT_CHARGE_RULE, MIN_BOX_CUT_MM, billableWeightG, objectiveOf, uncutBox, type ChargeRule } from './objective';
+import { DEFAULT_CHARGE_RULE, FILL_TARGET, MIN_BOX_CUT_MM, billableWeightG, isLowFill, objectiveOf, uncutBox, type ChargeRule } from './objective';
 import type { ProofLabel, SolvedParcel, Variant } from './types';
 
 /**
@@ -22,7 +22,7 @@ import type { ProofLabel, SolvedParcel, Variant } from './types';
  */
 
 /** Trần số tổ hợp duyệt — vượt thì không kết luận (heuristic). */
-const MAX_MULTISETS = 5000;
+const MAX_MULTISETS = 10_000;
 
 export interface ProofResult {
   label: ProofLabel;
@@ -48,6 +48,9 @@ export interface ProofTarget {
   box_price_vnd: number;
   /** Có giá trị = dùng bậc cân quy đổi thay cho chi phí bao bì (chế độ `fewest_parcels` / `fullest`). */
   volumetric_g?: number;
+  /** Có giá trị = xét bậc số kiện dưới 80% rồi số thùng cắt hạ ngay sau số kiện (`fewest_parcels` / `fullest`). */
+  low_fill?: number;
+  cuts?: number;
 }
 
 export interface ComboBound {
@@ -65,6 +68,13 @@ export interface ComboBound {
   canBeat: (combo: BoxSpec[], t: ProofTarget) => boolean;
   /** Cước 1 thùng chứa cả đơn khi lòng còn `h` mm. */
   billAtHeight: (b: BoxSpec, h: number) => number;
+  /**
+   * Tổ hợp cùng số kiện, ở bậc (số kiện dưới 80%, số thùng cắt): -1 = có thể hơn `t`, 0 = chỉ có thể hòa
+   * (hơn thì phải hơn ở bậc sau, với 0 thùng cắt), 1 = chắc chắn thua. `t` không xét 2 bậc này → 0.
+   */
+  headSign: (combo: BoxSpec[], t: ProofTarget) => number;
+  /** 1 thùng chứa cả đơn, lòng còn `h`: như headSign; null = không có trạng thái này (cắt mà vẫn dưới 80%). */
+  headAt: (b: BoxSpec, h: number, t: ProofTarget) => number | null;
   /**
    * Tổ hợp cùng số kiện với `t`: lòng mỗi thùng sau cắt cao tối đa bao nhiêu (mm)
    * thì tổng cước mới có thể tốt hơn `t` (các thùng khác lấy cước thấp nhất có thể);
@@ -104,6 +114,42 @@ export function comboBound(
   const minTop = Math.min(...variants.flat().map((v) => v.dz));
   const itemsG = units.reduce((s, u) => s + u.weight_g, 0);
   const itemsVol = units.reduce((s, u) => s + unitVol(u), 0);
+  // Mỗi món lấy dạng (nguyên/gập, hướng) thể tích lớn nhất — cận trên thể tích hàng trong 1 thùng.
+  const maxVol = variants.reduce((s, vs) => s + Math.max(...vs.map((v) => v.dx * v.dy * v.dz)), 0);
+  const fillAt = (u: BoxSpec, h: number): number => maxVol / (u.inner.length_mm * u.inner.width_mm * h);
+  const cmp = (x: number, y: number): number => Math.sign(x - y);
+  // Thùng đạt 80% thì hàng trong nó ≥ 80% lòng (làm tròn 3 chữ số như isLowFill); các thùng chia nhau maxVol.
+  const need = (vol: number): number => (FILL_TARGET - 0.0005) * vol;
+  const lowestVol = (b: BoxSpec): number => {
+    const u = uncutBox(b);
+    return u.inner.length_mm * u.inner.width_mm * Math.min(...cutHeights(u));
+  };
+  const sumSmallest = (xs: number[], n: number): number => [...xs].sort((a, b) => a - b).slice(0, n).reduce((s, x) => s + x, 0);
+  /** Có thể có ≤ `lf` kiện dưới 80% và ≤ `cuts` thùng cắt không (điều kiện cần theo thể tích). */
+  const reachable = (combo: BoxSpec[], lf: number, cuts: number): boolean => {
+    // Túi niêm phong không tính dưới 80%, không cắt.
+    const cartons = combo.filter((b) => b.kind !== 'mailer');
+    const full = cartons.length - lf;
+    if (full <= 0) return true;
+    if (need(sumSmallest(cartons.map(lowestVol), full)) > maxVol) return false;
+    const uncut = full - cuts;
+    return uncut <= 0 || need(sumSmallest(cartons.map((b) => innerVol(uncutBox(b))), uncut)) <= maxVol;
+  };
+  const headSign = (combo: BoxSpec[], t: ProofTarget): number => {
+    if (t.low_fill === undefined) return 0;
+    const cuts = t.cuts ?? 0;
+    if (t.low_fill > 0 && reachable(combo, t.low_fill - 1, combo.length)) return -1;
+    if (cuts > 0 && reachable(combo, t.low_fill, cuts - 1)) return -1;
+    return reachable(combo, t.low_fill, cuts) ? 0 : 1;
+  };
+  const headAt = (b: BoxSpec, h: number, t: ProofTarget): number | null => {
+    const u = uncutBox(b);
+    const cut = h < u.inner.height_mm;
+    const low = isLowFill(u, fillAt(u, h));
+    if (cut && low) return null;
+    if (t.low_fill === undefined) return 0;
+    return cmp(low ? 1 : 0, t.low_fill) || cmp(cut ? 1 : 0, t.cuts ?? 0);
+  };
   // Thùng chứa cả đơn: chồng hàng cao ít nhất món "thấp nhất có thể" cao nhất.
   const allTop = Math.max(...variants.map((vs) => Math.min(...vs.map((v) => v.dz))));
   const lowestOuterH = (cut: BoxSpec, holdsAll = false): number => {
@@ -148,6 +194,9 @@ export function comboBound(
       : sumPrice(combo) < t.box_price_vnd;
   const canBeat = (combo: BoxSpec[], t: ProofTarget): boolean => {
     if (combo.length !== t.parcels) return combo.length < t.parcels;
+    if (combo.length === 1 && t.low_fill !== undefined) return beatHeights(combo, t)[0] != null;
+    const head = headSign(combo, t);
+    if (head !== 0) return head < 0;
     const lb = billableLb(combo);
     return lb < t.billable_g || (lb === t.billable_g && tieCanBeat(combo, t));
   };
@@ -216,11 +265,15 @@ export function comboBound(
       const volLimit = t.volumetric_g;
       return [
         cutHeights(b).find((h) => {
+          const head = headAt(b, h, t);
+          if (head !== 0) return head !== null && head < 0;
           const bill = billAt(b, h, actualG);
           return bill < t.billable_g || (bill === t.billable_g && volAtHeight(b, h) < volLimit);
         }) ?? null,
       ];
     }
+    // Có thể hơn ngay ở bậc dưới 80% / cắt hạ → cước không ràng buộc chiều cao.
+    if (headSign(combo, t) < 0) return combo.map((b) => uncutBox(b).inner.height_mm);
     const maxBill = tieCanBeat(combo, t) ? t.billable_g : t.billable_g - 1;
     return combo.map((box, i) => {
       const b = uncutBox(box);
@@ -234,7 +287,7 @@ export function comboBound(
     const u = uncutBox(b);
     return billAt(u, h, itemsG + u.tare_g);
   };
-  return { floorG, floorVolG, billableLb, volumetricLb, volAtHeight, canBeat, beatHeights, billSplits, billAtHeight };
+  return { floorG, floorVolG, billableLb, volumetricLb, volAtHeight, canBeat, beatHeights, billSplits, billAtHeight, headSign, headAt };
 }
 
 /** Thùng `b` hạ lòng còn `h` mm (dạng thùng cắt hạ: uncutBox trả lại thùng gốc). */
@@ -444,7 +497,7 @@ function screenCombo(
   target: ProofTarget,
   lower: boolean,
 ): { open: BoxSpec[][] } | { reason: string } {
-  const splits = lower && combo.length > 1 ? bound.billSplits(combo, target) : null;
+  const splits = lower && combo.length > 1 && bound.headSign(combo, target) === 0 ? bound.billSplits(combo, target) : null;
   const alive: BoxSpec[][] | null = splits ? [] : null;
   for (const c of splits ?? []) {
     if (cheapReject(units, variants, c)) continue;
@@ -487,6 +540,8 @@ export function proveOptimality(
     billable_g: chosen.reduce((s, p) => s + p.billable_weight_g, 0),
     box_price_vnd: sumPrice(chosen.map((p) => p.box)),
     volumetric_g: chosen.reduce((s, p) => s + p.volumetric_weight_g, 0),
+    low_fill: objectiveOf(chosen, 0).low_fill,
+    cuts: objectiveOf(chosen, 0).cuts,
   };
   const bound = comboBound(units, variants, charge);
   const combos: BoxSpec[][] = [];
@@ -577,6 +632,8 @@ export function fullestBound(units: PackingUnit[], variants: Variant[][], charge
     // Lòng thấp hơn thì đầy hơn: lấy mức cao nhất thỏa điều kiện cần.
     return (
       cutHeights(u).find((h) => {
+        const head = bound.headAt(u, h, t);
+        if (head !== 0) return head !== null && head < 0;
         const f = r3(maxVol / (base(u) * h));
         if (f !== r3(t.fill)) return f > r3(t.fill);
         // Hòa độ lấp đầy: phải hơn ở cước, rồi cân quy đổi.
@@ -592,6 +649,8 @@ export function fullestBound(units: PackingUnit[], variants: Variant[][], charge
   const canBeat = (combo: BoxSpec[], t: FullestTarget): boolean => {
     if (combo.length !== t.parcels) return combo.length < t.parcels;
     if (combo.length === 1) return combo[0] !== undefined && beatHeight(combo[0], t) !== null;
+    const head = bound.headSign(combo, t);
+    if (head !== 0) return head < 0;
     const f = r3(maxFill(combo));
     return f > r3(t.fill) || (f === r3(t.fill) && bound.canBeat(combo, t));
   };
@@ -622,6 +681,8 @@ export function proveFullest(
     box_price_vnd: sumPrice(chosen.map((p) => p.box)),
     volumetric_g: chosen.reduce((s, p) => s + p.volumetric_weight_g, 0),
     fill: objectiveOf(chosen, 0).fill,
+    low_fill: objectiveOf(chosen, 0).low_fill,
+    cuts: objectiveOf(chosen, 0).cuts,
   };
   const bound = fullestBound(units, variants, charge);
   const combos: BoxSpec[][] = [];

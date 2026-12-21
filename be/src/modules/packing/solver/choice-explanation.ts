@@ -123,14 +123,16 @@ const T = {
   billable: { label: 'cân tính cước', get: (r) => r.billable_weight_g, best: 'min', fmt: (n) => formatGAsKg(n) },
   packaging: { label: 'chi phí bao bì', get: (r) => r.packaging_cost_vnd, best: 'min', fmt: null },
   fill: { label: 'độ lấp đầy', get: (r) => r.fill_ratio, best: 'max', fmt: (n) => `${String(Math.round(n * 100))}%` },
+  lowFill: { label: 'số kiện lấp đầy dưới 80%', get: (r) => r.low_fill, best: 'min', fmt: (n) => `${String(n)} kiện` },
+  cuts: { label: 'số thùng phải cắt hạ', get: (r) => r.cuts, best: 'min', fmt: (n) => `${String(n)} thùng` },
   folds: { label: 'số món phải gập', get: (r) => r.folds, best: 'min', fmt: (n) => `${String(n)} món` },
 } satisfies Record<string, Tier>;
 /** Khớp objectiveTierOrder (bỏ bậc bảng so sánh không có số; `fewest_parcels`/`fullest` đã bỏ chi phí bao bì). */
 const TIERS: Record<SolvePreference, Tier[]> = {
-  fewest_parcels: [T.parcels, T.billable, T.folds],
+  fewest_parcels: [T.parcels, T.lowFill, T.cuts, T.billable, T.folds],
   cheapest: [T.billable, T.packaging, T.parcels, T.folds],
   lowest_total_vnd: [T.parcels, T.billable, T.packaging, T.folds],
-  fullest: [T.parcels, T.fill, T.billable, T.folds],
+  fullest: [T.parcels, T.lowFill, T.cuts, T.fill, T.billable, T.folds],
 };
 
 const n = (v: number): string => v.toLocaleString('vi-VN');
@@ -166,6 +168,8 @@ const FUNNEL_TIER: Record<string, [string, ((v: number) => string) | null]> = {
   packaging_cost_vnd: ['chi phí bao bì', null],
   volumetric_g: ['cân quy đổi', formatGAsKg],
   fill: ['độ lấp đầy', (v) => `${String(Math.round(v * 100))}%`],
+  low_fill: ['số kiện lấp đầy dưới 80%', (v) => `${n(v)} kiện`],
+  cuts: ['số thùng phải cắt hạ', (v) => `${n(v)} thùng`],
   folds: ['số món phải gập', (v) => `${n(v)} món`],
   imbalance: ['độ đều tải giữa các kiện', null],
   cog: ['trọng tâm thấp (kiện vững hơn)', null],

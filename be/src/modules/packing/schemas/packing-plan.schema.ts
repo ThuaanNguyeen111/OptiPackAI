@@ -270,6 +270,9 @@ export class PlanBoxComparisonRow {
   @Prop({ type: Number, default: null }) billable_weight_g!: number | null;
   @Prop({ type: Number, default: null }) packaging_cost_vnd!: number | null;
   @Prop({ type: Number, default: null }) fill_ratio!: number | null;
+  /** (21/12/2026) Số kiện carton dưới 80% / số thùng phải cắt hạ — 2 bậc ngay sau số kiện; vắng ở kế hoạch cũ. */
+  @Prop({ type: Number, default: null }) low_fill?: number | null;
+  @Prop({ type: Number, default: null }) cuts?: number | null;
   @Prop({ type: Number, default: null }) folds!: number | null;
   @Prop({ type: Number, default: null }) estimated_weight_g!: number | null;
   @Prop({ type: Number, default: null }) available!: number | null;
