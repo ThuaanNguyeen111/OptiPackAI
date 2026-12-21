@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 import { PackagingStockLedger } from './packaging-stock.ledger';
 import { PACKAGING_MATERIAL_ERROR_CODES as E } from './packaging-materials.errors';
 import { findMismatches, planStockRows } from '../../../scripts/migrate-packaging-stock-per-warehouse';
+import { planReconcile, type OrphanMove } from '../../../scripts/reconcile-packaging-stock';
 
 // AOFP-373 — tồn vật tư theo kho: trừ ở kho không đủ thì không đổi gì (kể cả tổng);
 // không chọn kho chỉ được khi hệ thống có đúng 1 kho.
@@ -42,6 +43,7 @@ describe('PackagingStockLedger', () => {
   it('take: tổng nhỏ hơn tồn 1 kho (chưa migrate) → ném lỗi để huỷ transaction', async () => {
     materialModel.updateOne.mockResolvedValue({ modifiedCount: 0 });
     await expect(ledger.take(session, wh, 'CTN-003', 'qty_new', 1)).rejects.toThrow(/lệch/);
+    await expect(ledger.take(session, wh, 'CTN-003', 'qty_new', 1)).rejects.toMatchObject({ status: 409 });
   });
 
   it('put: upsert dòng kho + cộng tổng', async () => {
@@ -84,5 +86,39 @@ describe('migrate-packaging-stock-per-warehouse', () => {
     const rows = [...planStockRows(materials, new Set(), wh)];
     expect(findMismatches(materials, rows)).toEqual([]);
     expect(findMismatches(materials, [{ material_code: 'CTN-001', qty_new: 10, qty_reused: 2, qty_internal: 1 }])).toEqual(['CTN-002']);
+  });
+});
+
+describe('reconcile-packaging-stock (AOFP-678)', () => {
+  const WH = 'w1';
+  const totals = [
+    { code: 'ZIP-S', qty_new: 2, qty_reused: 0, qty_internal: 0 },
+    { code: 'CTN-009', qty_new: 8, qty_reused: 0, qty_internal: 0 },
+    { code: 'CTN-010', qty_new: 5, qty_reused: 0, qty_internal: 0 },
+    { code: 'TAPE', qty_new: 3, qty_reused: 0, qty_internal: 0 },
+  ];
+  const rows = [
+    { material_code: 'ZIP-S', warehouse_id: WH, qty_new: 18 },
+    { material_code: 'CTN-009', warehouse_id: WH, qty_new: 9 },
+    { material_code: 'CTN-010', warehouse_id: WH, qty_new: 5 },
+    { material_code: 'TAPE', warehouse_id: WH, qty_new: 9 },
+  ];
+  const move = (id: string, code: string, delta: number, warehouseId: string | null = WH): OrphanMove => ({ id, code, condition: 'new', delta, warehouseId });
+
+  it('dòng sổ chưa có kho của mã lệch → trừ đúng số đó ở dòng kho của nhóm đơn; chỉ sửa khi khớp tổng', () => {
+    const { fixes, unresolved } = planReconcile(totals, rows, [
+      move('a', 'ZIP-S', -13), move('b', 'ZIP-S', -3), move('c', 'CTN-009', -1),
+      move('d', 'CTN-010', -1), // mã không lệch: bỏ qua
+      move('e', 'TAPE', -1), // trừ xong vẫn lệch (9-1 ≠ 3): không sửa, báo kiểm tay
+    ]);
+    expect(fixes).toEqual([
+      { code: 'ZIP-S', warehouseId: WH, pool: 'qty_new', delta: -16, moveIds: ['a', 'b'] },
+      { code: 'CTN-009', warehouseId: WH, pool: 'qty_new', delta: -1, moveIds: ['c'] },
+    ]);
+    expect(unresolved).toEqual(['TAPE']);
+  });
+
+  it('không biết kho của dòng sổ thì không đoán', () => {
+    expect(planReconcile(totals, rows, [move('a', 'ZIP-S', -16, null)]).fixes).toEqual([]);
   });
 });

@@ -102,8 +102,15 @@ export class PackagingStockLedger {
     );
     if (ok.modifiedCount !== 1) return false;
     const total = await this.incTotal(session, catalog, code, pool, -qty);
-    // Tổng nhỏ hơn 1 kho = dữ liệu lệch (chưa migrate?) — huỷ cả transaction thay vì ghi tiếp.
-    if (total.modifiedCount !== 1) throw new Error(`Tổng tồn "${code}" lệch với tồn theo kho — chạy scripts/migrate-packaging-stock-per-warehouse.ts.`);
+    // Tổng nhỏ hơn 1 kho = dữ liệu lệch — huỷ cả transaction, báo rõ mã nào (trước đây là lỗi 500 chung chung).
+    if (total.modifiedCount !== 1) {
+      throw new AppException(
+        E.STOCK_TOTAL_MISMATCH,
+        `Tồn "${code}" bị lệch giữa số tổng và số theo kho nên chưa trừ được. Báo Admin cân lại tồn (scripts/reconcile-packaging-stock.ts).`,
+        HttpStatus.CONFLICT,
+        { code, pool },
+      );
+    }
     return true;
   }
 

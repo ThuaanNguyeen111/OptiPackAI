@@ -13,4 +13,5 @@ export const PACKAGING_MATERIAL_ERROR_CODES = {
   INSUFFICIENT_STOCK: 'PKG_MATERIAL_INSUFFICIENT_STOCK', // (04/10/2026) không đủ thùng khi xác nhận đóng gói
   WAREHOUSE_REQUIRED: 'PKG_WAREHOUSE_REQUIRED', // AOFP-373 — nhiều kho mà thao tác vật tư không chọn kho
   SAME_WAREHOUSE: 'PKG_TRANSFER_SAME_WAREHOUSE', // AOFP-373 — chuyển kho mà kho đi = kho đến
+  STOCK_TOTAL_MISMATCH: 'PKG_STOCK_TOTAL_MISMATCH', // AOFP-678 — tổng tồn danh mục < tồn 1 kho (dữ liệu lệch), cần Admin cân lại
 } as const;
