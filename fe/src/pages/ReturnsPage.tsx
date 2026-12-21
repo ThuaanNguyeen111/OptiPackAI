@@ -33,7 +33,7 @@ import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs'
 import { usePortal } from '../context/use-portal'
 import { formatApiError, isRequestCanceled } from '../lib/api'
 import { cn } from '../lib/cn'
-import { useLocalQueuePagination } from '../hooks/useLocalQueuePagination'
+import { QUEUE_PAGE_SIZE, useLocalQueuePagination } from '../hooks/useLocalQueuePagination'
 import { QueuePaginationBar } from '../components/ui/QueuePaginationBar'
 import {
   RETURN_STATUS_LABELS,
@@ -229,6 +229,52 @@ export function ReturnsPage({
   )
 
   const queuePaging = useLocalQueuePagination(visibleItems)
+
+  // Mở từ trang Nhóm đơn (?groupId=): chọn phiếu mới nhất của nhóm, ở đúng tab trạng thái phiếu.
+  // Nhóm không có phiếu (hàng do hãng hoàn về) → sang trang Vận chuyển, đúng vận đơn của nhóm.
+  const urlGroupId = searchParams.get('groupId')
+  const [urlGroupHandled, setUrlGroupHandled] = useState<string | null>(null)
+  const [pendingSlipId, setPendingSlipId] = useState<string | null>(null)
+  useEffect(() => {
+    if (!urlGroupId || urlGroupHandled === urlGroupId) return
+    let cancelled = false
+    void listReturns({ order_group_id: urlGroupId, limit: 20 })
+      .then((res) => {
+        if (cancelled) return
+        setUrlGroupHandled(urlGroupId)
+        const slip = res.items[0]
+        if (!slip) {
+          if (session && canAccessPath(session.role, '/app/shipping', features)) {
+            navigate(`/app/shipping?groupId=${encodeURIComponent(urlGroupId)}`, { replace: true })
+          } else {
+            setStatusFilter('carrier_returning')
+          }
+          return
+        }
+        setStatusFilter(STATUS_FILTERS.find((id) => id === slip.status) ?? 'all')
+        setQuery('')
+        setPendingSlipId(slip.id)
+      })
+      .catch(() => {
+        if (!cancelled) setUrlGroupHandled(urlGroupId)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [urlGroupId, urlGroupHandled, session, features, navigate])
+
+  const setReturnsPage = queuePaging.setPage
+  useEffect(() => {
+    if (!pendingSlipId) return
+    const index = visibleItems.findIndex((row) => row.id === pendingSlipId)
+    if (index < 0) return
+    const id = window.setTimeout(() => {
+      setSelectedId(pendingSlipId)
+      setReturnsPage(Math.floor(index / QUEUE_PAGE_SIZE) + 1)
+      setPendingSlipId(null)
+    }, 0)
+    return () => window.clearTimeout(id)
+  }, [pendingSlipId, visibleItems, setReturnsPage])
   const emptyCopy = returnsEmptyCopy({ statusFilter, query, vi })
 
   function printCurrentSlip(kind: 'slip' | 'label'): void {

@@ -170,7 +170,7 @@ function OrderCountSummary({ group, vi }: { group: OrderGroup; vi: boolean }) {
   if (active === 0) {
     return (
       <span className="text-sm font-medium text-danger">
-        {vi ? `Đã hủy cả ${String(total)} đơn` : `All ${String(total)} orders canceled`}
+        {vi ? (total === 1 ? 'Đã hủy cả đơn' : `Đã hủy cả ${String(total)} đơn`) : `All ${String(total)} orders canceled`}
       </span>
     )
   }
@@ -886,7 +886,7 @@ export function OrderGroupsPage() {
                     <GroupNextStep status={detail.fulfillmentStatus} groupId={detail.id} vi={vi} />
 
                     {detail.isOverdue ? (
-                      <Alert tone="danger" title={vi ? 'Đã quá hạn SLA' : 'SLA breached'}>
+                      <Alert tone="danger" title={vi ? 'Đã quá hạn giao' : 'Past the deadline'}>
                         {toIso(detail.packagingDeadline) ? formatDateTime(toIso(detail.packagingDeadline)!) : null}
                       </Alert>
                     ) : null}
