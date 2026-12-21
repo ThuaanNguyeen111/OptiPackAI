@@ -1156,6 +1156,11 @@ export class OrderGroupsService {
     );
   }
 
+  /** 21/12/2026 — id mọi nhóm đang ở một trạng thái (lọc trang Đơn hàng theo bước kho). */
+  async groupIdsByStatus(status: GroupFulfillmentStatus): Promise<Types.ObjectId[]> {
+    return this.orderGroupModel.distinct('_id', { fulfillment_status: status });
+  }
+
   async getGroupIdByCode(value: string): Promise<string | null> {
     const code = parseGroupCode(value);
     if (!code) return null;

@@ -32,8 +32,6 @@ import {
 import { Tabs, TabsList, TabsTrigger } from '../ui/Tabs'
 import { cn } from '../../lib/cn'
 import {
-  ORDER_STATUSES,
-  ORDER_STATUS_LABELS,
   displayOrderNumber,
   type ListOrdersParams,
   type MarketplaceOrderListItem,
@@ -46,14 +44,8 @@ import { Spinner } from '../ui/Spinner'
 import { platformName } from '../../lib/platforms'
 import { distinctPlatforms, distinctRecipientNames } from '../../lib/consolidation-display'
 import { Tooltip } from '../ui/Tooltip'
+import { GROUP_CURRENT_STATUS_LABELS } from '../../lib/fulfillment-progress'
 
-/**
- * 21/12/2026 (Thuận chốt) — ô lọc «Trạng thái» chỉ giữ 7 trạng thái đang thật sự có đơn (đếm DB 21/12:
- * pending 100, packed 234, ready_to_ship 236, shipped 4, delivered 48, canceled 130, returned 22). Bỏ khỏi ô lọc:
- * unpaid (1 đơn), failed, topack, toship, lost, lost_by_3pl, damaged_by_3pl, failed_delivery, shipped_back,
- * shipped_back_success, shipped_back_failed, package_scrapped. Nhãn trạng thái trong bảng vẫn đủ (ORDER_STATUS_LABELS).
- */
-const STATUS_FILTER_OPTIONS = ['pending', 'packed', 'ready_to_ship', 'shipped', 'delivered', 'canceled', 'returned'] as const satisfies readonly (typeof ORDER_STATUSES)[number][]
 
 
 /**
@@ -675,9 +667,10 @@ export function MarketplaceOrdersView({
                 className="w-auto min-w-40"
                 options={[
                   { value: 'all', label: vi ? 'Trạng thái: Tất cả' : 'Status: All' },
-                  ...STATUS_FILTER_OPTIONS.map((status) => ({ value: String(status), label: ops
-                      ? `${vi ? 'Trạng thái' : 'Status'}: ${ORDER_STATUS_LABELS[status][locale]}`
-                      : ORDER_STATUS_LABELS[status][locale] })),
+                  // 21/12/2026 (Thuận chốt) — lọc theo bước nhóm đang ở, đúng chữ cột Trạng thái (trước lọc theo trạng thái sàn nên lệch cột).
+                  ...Object.entries(GROUP_CURRENT_STATUS_LABELS).map(([status, label]) => ({ value: status, label: ops
+                      ? `${vi ? 'Trạng thái' : 'Status'}: ${label[locale]}`
+                      : label[locale] })),
                 ]}
               />
             </div>
