@@ -22,7 +22,7 @@ import {
 } from './dto/shipment-action.dto';
 import type { ToLocationDto } from '../shipping/dto/shipping.dto';
 import type { ToLocationInput } from '../shipping/live-carrier.service';
-import { GHN_STATUS_LABELS } from './carrier-status.util';
+import { GHN_STATUS_LABELS, carrierParcelOrderIds } from './carrier-status.util';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
@@ -81,6 +81,8 @@ export interface ShipmentResponse {
   carrierParcels: {
     parcelNo: number;
     orderId: string;
+    /** Mọi đơn có hàng trong kiện (kiện gộp cùng người nhận có từ 2 đơn); `orderId` là đơn chủ. */
+    orderIds: string[];
     clientOrderCode: string;
     carrierOrderCode: string | null;
     sortCode: string | null;
@@ -159,6 +161,7 @@ export function toShipmentResponse(doc: ShipmentDocument, recipient?: ShipmentRe
     carrierParcels: (doc.carrier_parcels ?? []).map((p) => ({
       parcelNo: p.parcel_no,
       orderId: p.order_id.toString(),
+      orderIds: carrierParcelOrderIds(p).map((id) => id.toString()),
       clientOrderCode: p.client_order_code,
       carrierOrderCode: p.carrier_order_code ?? null,
       sortCode: p.sort_code ?? null,
