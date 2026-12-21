@@ -166,6 +166,8 @@ export interface CpSatTask {
   prefer?: SolvePreference;
   /** AOFP-310 — danh mục có túi niêm phong lúc giải; cần khi tính lại câu lấp đầy sau CP-SAT. */
   hasMailers?: boolean;
+  /** Kiện gộp nhiều đơn cùng người nhận: item_key → order_id (thứ tự đơn trong bài). Bỏ qua = 1 đơn `orderId`. */
+  owners?: Map<string, string>;
 }
 
 /** C6 (14/10/2026) — phương án thùng xếp vừa cho 1 kiện (chưa có phí ship). */
@@ -741,7 +743,6 @@ export class PackingPlanService {
         }
 
         const wantsCpSat =
-          !shared &&
           result.proof === 'heuristic' &&
           result.unplaced.length === 0 &&
           result.open_candidates.length > 0 &&
@@ -767,7 +768,7 @@ export class PackingPlanService {
         if (shared) {
           explanation.push(
             `Đóng chung kiện ${String(bucket.length)} đơn cùng người nhận (${bucket.map((a) => a.platform_order_id).join(', ')}) — ` +
-              'mỗi đơn có phiếu đóng gói riêng trong kiện (PACKAGING_STANDARD §8). Kiện gộp chưa qua bước chứng minh CP-SAT.',
+              'mỗi đơn có phiếu đóng gói riêng trong kiện (PACKAGING_STANDARD §8).',
           );
         }
         const maxUnits = packer?.maxUnits ?? CP_SAT_MAX_UNITS;
@@ -826,6 +827,7 @@ export class PackingPlanService {
             fee: mailerOptions.fee,
             prefer,
             hasMailers: mailers.length > 0,
+            owners: shared ? new Map([...ownerByKey].map(([key, a]) => [key, a.order_id])) : undefined,
           });
       }
 
@@ -2311,8 +2313,11 @@ export class PackingPlanService {
             prefer: task.prefer,
           })
         : null;
+      // Kiện gộp: mọi đơn trong bài cùng nhận kết quả; đơn chủ kiện = đơn sớm nhất có hàng trong kiện.
+      const bucket = task.owners ? [...new Set(task.owners.values())] : [task.orderId];
+      const inBucket = new Set(bucket);
       const orders = plan.orders.map((o) => {
-        if (o.order_id.toString() !== task.orderId) return this.plain(o);
+        if (!inBucket.has(o.order_id.toString())) return this.plain(o);
         if (!upgraded) return { ...this.plain(o), cp_sat: 'unavailable' as const };
         if (changed && !canReplace)
           return {
@@ -2329,16 +2334,32 @@ export class PackingPlanService {
           ...cpSatChecksOf(upgraded),
           cp_sat: 'done' as const,
           proof: upgraded.proof,
-          explanation: (replaced ?? upgraded).explanation,
+          explanation: [
+            ...(replaced ?? upgraded).explanation,
+            ...(task.owners ? o.explanation.filter((l) => l.startsWith('Đóng chung kiện')) : []),
+          ],
         };
       });
       const update: Record<string, unknown> = { orders };
       if (replaced) {
-        const orderId = new Types.ObjectId(task.orderId);
-        const kept = plan.parcels.filter((p) => !p.order_id.equals(orderId)).map((p) => this.plain(p));
+        const owners = task.owners;
+        const kept = plan.parcels.filter((p) => !inBucket.has(p.order_id.toString())).map((p) => this.plain(p));
         const unitByKey = new Map(task.units.map((u) => [u.item_key, u]));
-        const fresh = replaced.parcels.map((p, i) =>
-          toPlanParcel(p, orderId, order.platform_order_id, 10_000 + i, fragileKeysOf(task.units), {},
+        const platformIdOf = new Map(plan.orders.map((o) => [o.order_id.toString(), o.platform_order_id]));
+        const fresh = replaced.parcels.map((p, i) => {
+          const ids = owners ? bucket.filter((id) => p.placements.some((q) => owners.get(q.item_key) === id)) : [task.orderId];
+          const primary = ids[0] ?? task.orderId;
+          const shared: SharedParcelInfo = owners
+            ? {
+                orderIds: ids.map((id) => new Types.ObjectId(id)),
+                shareGroup: task.orderId,
+                placementOwner: (key) => {
+                  const id = owners.get(key);
+                  return id ? new Types.ObjectId(id) : null;
+                },
+              }
+            : {};
+          return toPlanParcel(p, new Types.ObjectId(primary), platformIdOf.get(primary) ?? order.platform_order_id, 10_000 + i, fragileKeysOf(task.units), shared,
             comparisonOf(p, unitsOfSolved(p, unitByKey), ctx.boxes, {
               availability: stockForAlternatives(task.availability, replaced.parcels, i),
               materials: ctx.materials,
@@ -2346,8 +2367,8 @@ export class PackingPlanService {
               fee: task.fee,
               prefer: task.prefer,
               excludeBoxCodes: plan.solver.options.exclude_box_codes,
-            })),
-        );
+            }));
+        });
         update.parcels = renumberParcels([...kept, ...fresh], plan.orders.map((o) => o.order_id));
       }
       const res = await this.planModel.updateOne(
