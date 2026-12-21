@@ -11,6 +11,7 @@ import { CountInput, Input } from '../ui/Input'
 import { BinGridPicker, type BinGridOption } from '../ui/BinGridPicker'
 import { Select } from '../ui/Select'
 import { LoadingSkeleton } from '../ui/Spinner'
+import { ResultDialog } from '../ui/ResultDialog'
 import { Tabs, TabsList, TabsTrigger } from '../ui/Tabs'
 import { cn } from '../../lib/cn'
 import { displayRef } from '../../utils/displayRef'
@@ -50,6 +51,14 @@ type InspectDraft = {
   quantity: number
   result: 'restock' | 'discard'
   binLocationId: string
+}
+
+/** Tóm tắt kết quả vừa kiểm — hiện trong hộp "Đã lưu kết quả kiểm" (21/12/2026). */
+type InspectSummary = {
+  rmaCode: string
+  restockQty: number
+  discardQty: number
+  packaging: { code: string; quantity: number; reused: boolean } | null
 }
 
 type QueueMode = 'awaiting_receipt' | 'received'
@@ -104,6 +113,7 @@ export function WarehouseReturnsPanel({
     message: string
     resolve: (accepted: boolean) => void
   } | null>(null)
+  const [inspected, setInspected] = useState<InspectSummary | null>(null)
   const askConfirm = (message: string) =>
     new Promise<boolean>((resolve) => setConfirmRequest({ message, resolve }))
   const answerConfirm = (accepted: boolean) => {
@@ -248,6 +258,14 @@ export function WarehouseReturnsPanel({
       })
     }
     const slipId = selected.id
+    const summary: InspectSummary = {
+      rmaCode: selected.rmaCode,
+      restockQty: drafts.filter((d) => d.result === 'restock').reduce((sum, d) => sum + d.quantity, 0),
+      discardQty: drafts.filter((d) => d.result === 'discard').reduce((sum, d) => sum + d.quantity, 0),
+      packaging: packaging?.[0]
+        ? { code: packaging[0].material_code, quantity: packaging[0].quantity, reused: packaging[0].grade === 'A' }
+        : null,
+    }
     const reportError = (err: unknown): void => {
       if (getApiErrorCode(err) === 'PKG_MATERIAL_NOT_REUSABLE') {
         setPackagingError({ slipId, message: formatApiError(err) })
@@ -261,6 +279,7 @@ export function WarehouseReturnsPanel({
     try {
       await send(false)
       setInspectPhotos([])
+      setInspected(summary)
       await load()
     } catch (err: unknown) {
       const blocked = describeBinPlacementBlock(err, vi)
@@ -273,6 +292,7 @@ export function WarehouseReturnsPanel({
         try {
           await send(true)
           setInspectPhotos([])
+          setInspected(summary)
           await load()
         } catch (retryErr: unknown) {
           reportError(retryErr)
@@ -495,6 +515,44 @@ export function WarehouseReturnsPanel({
         onConfirm={() => answerConfirm(true)}
         onCancel={() => answerConfirm(false)}
       />
+      {inspected ? (
+        <ResultDialog
+          tone="success"
+          title={vi ? 'Đã lưu kết quả kiểm' : 'Inspection saved'}
+          message={
+            vi
+              ? `Phiếu ${displayRef(inspected.rmaCode)} đã kiểm xong.`
+              : `Slip ${displayRef(inspected.rmaCode)} has been inspected.`
+          }
+          okLabel={vi ? 'Đã rõ' : 'OK'}
+          closeLabel={vi ? 'Đóng' : 'Close'}
+          onClose={() => setInspected(null)}
+        >
+          <ul className="space-y-1 text-sm text-ink">
+            {inspected.restockQty > 0 ? (
+              <li>
+                {vi
+                  ? `${String(inspected.restockQty)} cái nhập lại ô bán.`
+                  : `${String(inspected.restockQty)} restocked.`}
+              </li>
+            ) : null}
+            {inspected.discardQty > 0 ? (
+              <li>
+                {vi
+                  ? `${String(inspected.discardQty)} cái loại bỏ.`
+                  : `${String(inspected.discardQty)} discarded.`}
+              </li>
+            ) : null}
+            {inspected.packaging ? (
+              <li>
+                {vi
+                  ? `Thùng ${inspected.packaging.code} × ${String(inspected.packaging.quantity)}: ${inspected.packaging.reused ? 'nhập vào tồn' : 'bỏ'}.`
+                  : `Carton ${inspected.packaging.code} × ${String(inspected.packaging.quantity)}: ${inspected.packaging.reused ? 'added to stock' : 'discarded'}.`}
+              </li>
+            ) : null}
+          </ul>
+        </ResultDialog>
+      ) : null}
     </Card>
   )
 }
