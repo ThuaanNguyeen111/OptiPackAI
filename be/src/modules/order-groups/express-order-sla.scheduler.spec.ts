@@ -12,9 +12,10 @@ describe('ExpressOrderSlaScheduler', () => {
   const picker = new Types.ObjectId();
 
   /** Bộ lọc → danh sách nhóm trả về; nhận biết mốc qua field `sla_*` có trong bộ lọc. */
-  function build(byStage: Partial<Record<'packWarn' | 'packBreach' | 'deliveryWarn' | 'deliveryBreach', Record<string, unknown>[]>>) {
+  function build(byStage: Partial<Record<'packWarn' | 'packBreach' | 'deliveryWarn' | 'deliveryBreach' | 'handover', Record<string, unknown>[]>>) {
     const filters: Record<string, unknown>[] = [];
     const stageOf = (f: Record<string, unknown>): keyof typeof byStage => {
+      if (f.fulfillment_status === 'packed') return 'handover';
       if ('sla_pack_warned_at' in f) return 'packWarn';
       if ('sla_delivery_warned_at' in f) return 'deliveryWarn';
       if ('packaging_deadline' in f) return 'packBreach';
@@ -41,7 +42,7 @@ describe('ExpressOrderSlaScheduler', () => {
     const pack = filters.filter((f) => 'packaging_deadline' in f);
     expect(pack).toHaveLength(2);
     for (const f of pack) expect(f.fulfillment_status).toEqual({ $in: PRE_PACK_STATUSES });
-    const delivery = filters.filter((f) => 'delivery_deadline' in f);
+    const delivery = filters.filter((f) => 'delivery_deadline' in f && f.fulfillment_status !== 'packed');
     expect(delivery).toHaveLength(2);
     for (const f of delivery) expect(f.fulfillment_status).toEqual({ $nin: ['delivered', 'returning', 'returned', 'canceled'] });
   });
@@ -99,6 +100,25 @@ describe('ExpressOrderSlaScheduler', () => {
     const titles = notify.mock.calls.map((c) => (c as [{ title: string }])[0].title);
     expect(titles.length).toBeGreaterThan(0);
     expect(titles.every((t) => t.startsWith('QUÁ HẠN đóng gói'))).toBe(true);
+  });
+
+  it('21/12/2026 — đã đóng gói, quá 4 giờ kể từ lúc đặt (hẹn giao + 1 giờ) chưa tạo vận đơn → tự hủy, báo "quá 4 giờ chưa bàn giao"', async () => {
+    // đặt 05:00 → hẹn giao 08:00 → mốc bàn giao 09:00; now = 10:50 VN (03:50Z) → đã qua.
+    const g = { _id: new Types.ObjectId(), group_code: 'NG-261221-BBBBBBBBBB', packaging_deadline: new Date(now.getTime() - 230 * 60_000), delivery_deadline: new Date(now.getTime() - 110 * 60_000) };
+    const { scheduler, notify, autoCancelOverdueExpress, filters } = build({ handover: [g] });
+    autoCancelOverdueExpress.mockResolvedValue(1);
+    await scheduler.checkSlaDeadlines(now);
+    expect(filters.find((f) => f.fulfillment_status === 'packed')).toBeDefined();
+    expect(autoCancelOverdueExpress).toHaveBeenCalledWith(g._id, ['packed']);
+    const titles = notify.mock.calls.map((c) => (c as [{ title: string }])[0].title);
+    expect(titles.some((t) => t.includes('quá 4 giờ chưa bàn giao'))).toBe(true);
+  });
+
+  it('21/12/2026 — đã đóng gói, hẹn giao vừa qua 30 phút (chưa tới mốc 4 giờ) → chưa hủy', async () => {
+    const g = { _id: new Types.ObjectId(), packaging_deadline: new Date(now.getTime() - 150 * 60_000), delivery_deadline: new Date(now.getTime() - 30 * 60_000) };
+    const { scheduler, autoCancelOverdueExpress } = build({ handover: [g] });
+    await scheduler.checkSlaDeadlines(now);
+    expect(autoCancelOverdueExpress).not.toHaveBeenCalled();
   });
 
   it('mốc đã ghi (lượt khác ghi trước) → không báo lại', async () => {

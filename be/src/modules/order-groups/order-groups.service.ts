@@ -179,6 +179,17 @@ function isPackagingProfileReady(
  */
 const EXPRESS_DELIVERY_WINDOW_MS = 2 * 60 * 60 * 1000;
 
+/**
+ * 21/12/2026 (Thuận chốt) — hỏa tốc website: quá 4 GIỜ kể từ lúc khách đặt mà chưa bàn giao (chưa tạo vận đơn) thì
+ * không cho giao nữa — cron SLA tự hủy nhóm đã đóng gói, tạo vận đơn bị chặn. Giờ đặt = giờ hẹn giao − 3 giờ
+ * (`promised_delivery_at` website tính = giờ đặt + 3 giờ) → mốc = giờ hẹn giao + 1 giờ.
+ */
+const EXPRESS_HANDOVER_AFTER_PROMISE_MS = 60 * 60 * 1000;
+
+export function expressHandoverCutoff(deliveryDeadline: Date): Date {
+  return new Date(deliveryDeadline.getTime() + EXPRESS_HANDOVER_AFTER_PROMISE_MS);
+}
+
 export function expressGroupFields(order: { delivery_option?: string | null; promised_delivery_at?: Date | null }): Record<string, unknown> {
   if (order.delivery_option !== 'express' || !order.promised_delivery_at) return {};
   return {

@@ -10,7 +10,7 @@ import type { NotificationEmailDetails } from '../mail/notification-email';
 import { NotificationType } from '../notifications/enums/notification-type.enum';
 import { UserRole } from '../../common/enums/user-role.enum';
 import { groupCodeLabel } from './utils/group-code.util';
-import { OrderGroupsService } from './order-groups.service';
+import { OrderGroupsService, expressHandoverCutoff } from './order-groups.service';
 
 const MINUTE_MS = 60 * 1000;
 /** Đơn hỏa tốc AURELLE (có hạn giao): báo trước mỗi mốc 15 phút (Thuận chốt 29/10/2026). */
@@ -61,6 +61,9 @@ const code = (g: SlaGroup): string => groupCodeLabel(g.group_code);
  *      🔄 21/12/2026 (Thuận chốt) — nhóm hỏa tốc WEBSITE (có `delivery_deadline`) thì TỰ HỦY luôn (người bán hủy:
  *      báo website → mail khách, nhả giữ chỗ, hàng đã lấy về kệ); thông báo ghi "đã tự hủy". Đã đóng xong / đã giao
  *      hãng thì không hủy (vẫn giao). Đơn Lazada đánh dấu tay: chỉ báo như cũ (hủy phải làm trên Lazada).
+ *   5. 🆕 21/12/2026 (Thuận chốt) — nhóm hỏa tốc website ĐÃ ĐÓNG GÓI nhưng chưa bàn giao (chưa tạo vận đơn) quá 4 giờ
+ *      kể từ lúc đặt (`expressHandoverCutoff`) → tự hủy; tạo vận đơn sau mốc đó bị chặn (SHP_EXPRESS_HANDOVER_EXPIRED).
+ *      Đã tạo vận đơn ("Đã giao vận") = đã bàn giao → không hủy.
  *   3. Sắp hết hạn giao tới khách (≤ 15 phút, chỉ nhóm có `delivery_deadline`), chưa giao xong
  *      → Shipping Coordinator (theo dõi tài xế Ahamove).
  *   4. Quá giờ hẹn giao, chưa giao xong → Store Owner + Admin + Shipping Coordinator; `is_overdue = true`.
@@ -94,9 +97,10 @@ export class ExpressOrderSlaScheduler {
         await this.packBreaches(now),
         await this.deliveryWarnings(now),
         await this.deliveryBreaches(now),
+        await this.handoverBreaches(now),
       ];
       if (counts.some((n) => n > 0)) {
-        this.logger.log(`SLA hỏa tốc: ${counts.map(String).join(' / ')} (sắp hết hạn đóng / quá hạn đóng / sắp hết hạn giao / trễ giao).`);
+        this.logger.log(`SLA hỏa tốc: ${counts.map(String).join(' / ')} (sắp hết hạn đóng / quá hạn đóng / sắp hết hạn giao / trễ giao / hủy vì quá 4 giờ chưa bàn giao).`);
       }
     } finally {
       this.isRunning = false;
@@ -223,13 +227,46 @@ export class ExpressOrderSlaScheduler {
     return sent;
   }
 
-  /** Tự hủy nhóm hỏa tốc website quá hạn đóng gói; lỗi chỉ ghi log (vẫn gửi báo quá hạn như cũ). */
-  private async cancelOverdue(g: SlaGroup): Promise<number> {
+  /** 21/12/2026 — nhóm hỏa tốc website đã đóng gói mà quá 4 giờ từ lúc đặt chưa bàn giao → tự hủy (mốc 5). */
+  private async handoverBreaches(now: Date): Promise<number> {
+    const groups = await this.find({
+      fulfillment_status: GroupFulfillmentStatus.PACKED,
+      // giờ hẹn giao ≤ now − 1 giờ ⇔ đã qua mốc 4 giờ kể từ lúc đặt (kiểm lại từng nhóm bằng expressHandoverCutoff bên dưới).
+      delivery_deadline: { $ne: null, $lte: new Date(now.getTime() - (expressHandoverCutoff(new Date(0)).getTime())) },
+    });
+    let sent = 0;
+    for (const g of groups) {
+      if (!g.delivery_deadline || now.getTime() <= expressHandoverCutoff(g.delivery_deadline).getTime()) continue;
+      const canceled = await this.cancelOverdue(g, [GroupFulfillmentStatus.PACKED]);
+      if (canceled === 0) continue;
+      await this.notify(
+        { roles: [UserRole.STORE_OWNER, UserRole.SHIPPING_COORDINATOR] },
+        {
+          type: NotificationType.SLA_BREACH,
+          severity: 'critical',
+          title: `Đã tự hủy đơn hỏa tốc ${code(g)} (quá 4 giờ chưa bàn giao)`,
+          message: `Nhóm ${code(g)} đã đóng gói nhưng tới ${timeVn(expressHandoverCutoff(g.delivery_deadline))} (4 giờ kể từ lúc đặt) vẫn chưa tạo vận đơn — đã tự hủy ${String(canceled)} đơn, báo website gửi mail cho khách. Kiện đã đóng cần tháo và trả hàng về kệ.`,
+          email: {
+            intro: `Nhóm đơn hỏa tốc ${code(g)} quá 4 giờ kể từ lúc đặt mà chưa bàn giao nên hệ thống đã tự hủy.`,
+            facts: [['Nhóm đơn', code(g)], ['Mốc bàn giao', timeVn(expressHandoverCutoff(g.delivery_deadline))], ['Số đơn đã hủy', String(canceled)]],
+            action: 'Tháo kiện đã đóng và trả hàng về kệ; khách đã được báo hủy qua website.',
+            actionTone: 'danger',
+          },
+        },
+        g._id,
+      );
+      sent += 1;
+    }
+    return sent;
+  }
+
+  /** Tự hủy nhóm hỏa tốc website quá hạn; lỗi chỉ ghi log (vẫn gửi báo quá hạn như cũ). */
+  private async cancelOverdue(g: SlaGroup, stillOpen: GroupFulfillmentStatus[] = PRE_PACK_STATUSES): Promise<number> {
     if (!this.orderGroups) return 0;
     try {
-      return await this.orderGroups.autoCancelOverdueExpress(g._id, PRE_PACK_STATUSES);
+      return await this.orderGroups.autoCancelOverdueExpress(g._id, stillOpen);
     } catch (error: unknown) {
-      this.logger.error(`Tự hủy nhóm hỏa tốc ${code(g)} quá hạn đóng gói lỗi: ${error instanceof Error ? error.message : String(error)}`);
+      this.logger.error(`Tự hủy nhóm hỏa tốc ${code(g)} quá hạn lỗi: ${error instanceof Error ? error.message : String(error)}`);
       return 0;
     }
   }
