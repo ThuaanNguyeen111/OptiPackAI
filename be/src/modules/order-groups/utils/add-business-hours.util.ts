@@ -13,10 +13,12 @@ const BUSINESS_START_HOUR = 8;
 const BUSINESS_END_HOUR = 17;
 const SUNDAY = 0;
 
+// Chức năng: Ngày làm việc = mọi ngày trừ Chủ Nhật.
 function isBusinessDay(date: Date): boolean {
   return date.getDay() !== SUNDAY;
 }
 
+// Chức năng: Cộng số giờ làm việc (8h–17h, bỏ Chủ Nhật) vào 1 mốc thời gian (hạn hỏa tốc tay, hạn giao).
 export function addBusinessHours(start: Date, hoursToAdd: number): Date {
   let remainingMinutes = hoursToAdd * 60;
   const current = new Date(start);
@@ -49,6 +51,7 @@ export function addBusinessHours(start: Date, hoursToAdd: number): Date {
   return current;
 }
 
+// Chức năng: Nhảy sang đầu ngày làm việc kế tiếp.
 function advanceToNextBusinessDayStart(date: Date): void {
   do {
     date.setDate(date.getDate() + 1);

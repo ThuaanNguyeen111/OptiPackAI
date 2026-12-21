@@ -44,6 +44,7 @@ import {
 import { fetchMyProfile } from '../../api/users.api'
 import { openShippingDocument } from '../../api/shipping.api'
 import { platformName } from '../../lib/platforms'
+import { listenGroupEvents } from '../../lib/group-events'
 import {
   formatExpressWaitRemaining,
   isWaitingExpressCustomer,
@@ -423,6 +424,16 @@ const Packing3DBoxViewer = lazy(() =>
 
 // Từ 80rem mới đủ chỗ cho cột 3D riêng; hẹp hơn thì 3D nằm trong cột kế hoạch.
 const desktopQuery = '(min-width: 80rem)'
+/** Trạng thái nhóm mà trang Đóng gói hiển thị từ danh sách chung (nhóm Đang lấy hàng không hiện ở đây). */
+const QUEUE_STATUSES = new Set(['awaiting_packaging', 'pending_approval', 'picked', 'partial_needs_review', 'approved_for_packing'])
+function queueRows(rows: OrderGroup[]): OrderGroup[] {
+  return rows.filter((row) => QUEUE_STATUSES.has(row.fulfillmentStatus))
+}
+/** Tải lại ngầm: dữ liệu giống hệt thì giữ mảng cũ để màn không chạy lại gì (VD kho đang quét nhóm khác). */
+function sameRows(a: OrderGroup[], b: OrderGroup[]): boolean {
+  return JSON.stringify(a) === JSON.stringify(b)
+}
+
 function subscribeDesktop(onChange: () => void) {
   const media = window.matchMedia(desktopQuery)
   media.addEventListener('change', onChange)
@@ -621,11 +632,15 @@ export function PackagingWorkbench() {
     }
   }, [loadBlocked])
 
-  const loadList = useCallback(async () => {
+  // silent: tải lại ngầm khi nhận tin nhóm đổi — không hiện vòng tải, không xoá tóm tắt cũ, lỗi thì giữ danh sách cũ.
+  const loadList = useCallback(async (opts: { silent?: boolean } = {}) => {
+    const silent = opts.silent === true
     const request = ++listRequest.current
-    setListLoading(true)
-    setPackedLoading(true)
-    setListError(null)
+    if (!silent) {
+      setListLoading(true)
+      setPackedLoading(true)
+      setListError(null)
+    }
     try {
       const packerId =
         session?.role === UserRole.PACKAGING_STAFF
@@ -647,7 +662,7 @@ export function PackagingWorkbench() {
         .catch((): OrderGroup[] => [])
         .then((packed) => {
           if (request === listRequest.current) {
-            setPackedGroups(packed)
+            setPackedGroups((prev) => (silent && sameRows(prev, packed) ? prev : packed))
             setPackedLoading(false)
           }
         })
@@ -662,11 +677,11 @@ export function PackagingWorkbench() {
         rows = await listOrderGroups({})
       }
       if (request !== listRequest.current) return
-      setAllGroups(rows)
+      setAllGroups((prev) => (silent && sameRows(queueRows(prev), queueRows(rows)) ? prev : rows))
       setListLoading(false)
 
       // Tóm tắt chỉ bổ sung thông tin cho thẻ, nên hàng đợi có thể hiển thị trước.
-      setSummaries({})
+      if (!silent) setSummaries({})
       if (rows.length > 0) {
         void listPackingPlanSummaries(rows.map((row) => row.id))
           .then((items) => {
@@ -679,6 +694,7 @@ export function PackagingWorkbench() {
       await packedRequest
     } catch (err: unknown) {
       if (request !== listRequest.current) return
+      if (silent) return
       setListError(formatApiError(err))
       setAllGroups([])
       setPackedGroups([])
@@ -714,6 +730,31 @@ export function PackagingWorkbench() {
       listRequest.current += 1
     }
   }, [loadList, loadBoxStock])
+
+  // Máy chủ báo «nhóm vừa đổi» qua `/realtime/order-groups` khi có thao tác ghi trên /order-groups/:id
+  // (quét món, Hoàn tất lấy hàng, báo thiếu/hỏng, quyết định thiếu hàng, phân công…; API đóng gói KHÔNG báo).
+  // Gom các tin trong 1 giây rồi tải lại hàng đợi ngầm; các nhóm hiện ở trang này không đổi thì giữ nguyên
+  // danh sách cũ (không chạy lại gì). Tab Kẹt vẫn tự hỏi lại 15 giây như cũ.
+  const reloadOnGroupEvent = useRef<() => void>(() => undefined)
+  useEffect(() => {
+    reloadOnGroupEvent.current = () => {
+      void loadList({ silent: true })
+    }
+  }, [loadList])
+  useEffect(() => {
+    let timer: number | null = null
+    const stop = listenGroupEvents(() => {
+      if (timer !== null) window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        timer = null
+        reloadOnGroupEvent.current()
+      }, 1000)
+    })
+    return () => {
+      stop()
+      if (timer !== null) window.clearTimeout(timer)
+    }
+  }, [])
 
   useEffect(() => {
     if (isPackagingStaff) return

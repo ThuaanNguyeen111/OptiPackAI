@@ -46,8 +46,10 @@ interface SlaGroup {
   group_code?: string | null;
 }
 
+// Chức năng: Định dạng giờ:phút theo giờ Việt Nam cho thông báo.
 const timeVn = (d: Date | null | undefined): string =>
   d ? d.toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' }) : '';
+// Chức năng: Mã nhóm hiển thị trong thông báo.
 const code = (g: SlaGroup): string => groupCodeLabel(g.group_code);
 
 /**
@@ -82,6 +84,7 @@ export class ExpressOrderSlaScheduler {
     @Optional() private readonly orderGroups?: OrderGroupsService,
   ) {}
 
+  // Chức năng: Cron mỗi phút kiểm hạn đơn hỏa tốc: sắp/quá hạn đóng gói, quá 4 giờ chưa bàn giao, sắp/quá hạn giao.
   @Cron('* * * * *', { name: 'express-order-sla-check' })
   async checkSlaDeadlines(now: Date = new Date()): Promise<void> {
     if (this.isRunning) {
@@ -105,6 +108,7 @@ export class ExpressOrderSlaScheduler {
     }
   }
 
+  // Chức năng: Tìm các nhóm hỏa tốc theo điều kiện của từng mốc.
   private async find(filter: Record<string, unknown>): Promise<SlaGroup[]> {
     return this.orderGroupModel
       .find({ order_priority: 'express', ...filter })
@@ -112,6 +116,7 @@ export class ExpressOrderSlaScheduler {
       .lean<SlaGroup[]>();
   }
 
+  // Chức năng: Ghi mốc đã báo (chỉ ghi 1 lần) để mỗi mốc chỉ báo đúng 1 lần.
   /** Ghi mốc chỉ khi chưa ghi — true = lượt này là lượt đầu (được báo). */
   private async stamp(groupId: Types.ObjectId, field: Stamp, now: Date, overdue = false): Promise<boolean> {
     const res = await this.orderGroupModel.updateOne(
@@ -121,6 +126,7 @@ export class ExpressOrderSlaScheduler {
     return res.modifiedCount === 1;
   }
 
+  // Chức năng: Gửi thông báo cho người / vai trò liên quan của nhóm.
   private async notify(
     recipients: { users?: string[]; roles?: UserRole[] },
     n: { type: NotificationType; severity: 'warning' | 'critical'; title: string; message: string; email?: NotificationEmailDetails },
@@ -135,6 +141,7 @@ export class ExpressOrderSlaScheduler {
     }
   }
 
+  // Chức năng: Mốc 1: sắp hết hạn đóng gói → báo người lấy hàng và người đóng gói.
   private async packWarnings(now: Date): Promise<number> {
     const groups = await this.find({
       fulfillment_status: { $in: PRE_PACK_STATUSES },
@@ -168,6 +175,7 @@ export class ExpressOrderSlaScheduler {
     return sent;
   }
 
+  // Chức năng: Mốc 2: quá hạn đóng gói mà chưa đóng xong → báo quá hạn; nhóm hỏa tốc website thì tự hủy.
   private async packBreaches(now: Date): Promise<number> {
     const groups = await this.find({
       fulfillment_status: { $in: PRE_PACK_STATUSES },
@@ -225,6 +233,7 @@ export class ExpressOrderSlaScheduler {
     return sent;
   }
 
+  // Chức năng: Mốc 5: hỏa tốc website đã đóng gói mà quá 4 giờ từ lúc đặt chưa bàn giao → tự hủy.
   /** Nhóm hỏa tốc website đã đóng gói mà quá 4 giờ từ lúc đặt chưa bàn giao → tự hủy (mốc 5). */
   private async handoverBreaches(now: Date): Promise<number> {
     const groups = await this.find({
@@ -258,6 +267,7 @@ export class ExpressOrderSlaScheduler {
     return sent;
   }
 
+  // Chức năng: Tự hủy nhóm hỏa tốc website quá hạn; lỗi chỉ ghi log.
   /** Tự hủy nhóm hỏa tốc website quá hạn; lỗi chỉ ghi log (vẫn gửi báo quá hạn như cũ). */
   private async cancelOverdue(g: SlaGroup, stillOpen: GroupFulfillmentStatus[] = PRE_PACK_STATUSES): Promise<number> {
     if (!this.orderGroups) return 0;
@@ -269,6 +279,7 @@ export class ExpressOrderSlaScheduler {
     }
   }
 
+  // Chức năng: Mốc 3: sắp quá giờ hẹn giao → cảnh báo.
   private async deliveryWarnings(now: Date): Promise<number> {
     const groups = await this.find({
       fulfillment_status: { $nin: DELIVERY_DONE_STATUSES },
@@ -299,6 +310,7 @@ export class ExpressOrderSlaScheduler {
     return sent;
   }
 
+  // Chức năng: Mốc 4: quá giờ hẹn giao → báo Store Owner, Admin, Shipping Coordinator.
   private async deliveryBreaches(now: Date): Promise<number> {
     const groups = await this.find({
       fulfillment_status: { $nin: DELIVERY_DONE_STATUSES },
@@ -329,6 +341,7 @@ export class ExpressOrderSlaScheduler {
     return sent;
   }
 
+  // Chức năng: Lấy người đóng gói đang giữ kế hoạch của nhóm.
   private async packerOf(groupId: Types.ObjectId): Promise<string | null> {
     if (!this.planModel) return null;
     const plan = await this.planModel.findOne({ order_group_id: groupId, is_active: true }).select('assigned_packer_id').lean();

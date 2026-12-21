@@ -1029,6 +1029,7 @@ export class WarehouseService {
     return updated;
   }
 
+  // Chức năng: Danh sách lấy hàng có vị trí kệ: ô khu lấy hàng trước khu dự trữ, lô cũ nhất trước, sắp theo lộ trình kệ; chia số cần lấy qua các ô.
   /**
    * Picking List có VỊ TRÍ KỆ thật — TÁI DÙNG getPackableItemsForGroup()
    * đã có (order-groups/), KHÔNG viết lại logic lấy item từ đầu. Sắp
@@ -3130,6 +3131,7 @@ export class WarehouseService {
     });
   }
 
+  // Chức năng: Danh sách lấy hàng gộp nhiều nhóm (cùng người nhận) thành 1 lượt đi kệ, mỗi dòng vẫn gắn đúng 1 nhóm.
   /**
    * Picking List GỘP nhiều Order Group (có thể
    * khác sàn, cùng người nhận) thành 1 lượt đi kệ.
@@ -3309,6 +3311,7 @@ export class WarehouseService {
     return doc ?? null;
   }
 
+  // Chức năng: Thông tin lô cũ nhất (mã lô, ngày nhập, còn lại) của 1 ô để hiện trên danh sách lấy hàng.
   private toPickingLot(lot: OldestLotInfo | undefined, a: { created_at?: Date; quantity_on_hand: number }): PickingLot {
     if (lot) return { lot_code: lot.lot_code, received_at: lot.received_at, quantity_remaining: lot.quantity_remaining };
     // Dòng tồn chưa có lô (dữ liệu cũ) — hiển thị như lô tồn đầu kỳ.

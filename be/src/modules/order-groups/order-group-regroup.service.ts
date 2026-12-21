@@ -58,6 +58,7 @@ export class OrderGroupRegroupService {
     private readonly activityLogModel?: Model<ActivityLogDocument>,
   ) {}
 
+  // Chức năng: Tìm các nhóm khác (có thể khác sàn) cùng người nhận, chưa giao xong.
   /**
    * Các nhóm đơn KHÁC (có thể khác sàn) cùng
    * `recipient_key` với `groupId`, "chưa giao xong" (chưa DELIVERED/RETURNED/
@@ -85,6 +86,7 @@ export class OrderGroupRegroupService {
       .lean();
   }
 
+  // Chức năng: Coordinator liên kết tay 2 nhóm cùng người nhận mà hệ thống không tự nhận ra.
   /**
    * Coordinator LIÊN KẾT TAY 2 nhóm đơn mà hệ thống không tự nhận
    * ra là cùng người nhận (VD đơn Lazada bị che dữ liệu + đơn AURELLE). Cả 2
@@ -151,6 +153,7 @@ export class OrderGroupRegroupService {
     return this.findLinkedGroups(groupId);
   }
 
+  // Chức năng: Bỏ liên kết tay của 1 nhóm.
   /** Bỏ liên kết tay của 1 nhóm. Bộ chỉ còn 1 nhóm → xoá luôn liên kết của nhóm đó. */
   async unlinkGroupManually(groupId: string): Promise<void> {
     const group = await this.core.findOrderGroupById(groupId);
@@ -194,6 +197,7 @@ export class OrderGroupRegroupService {
     }
   }
 
+  // Chức năng: Tách 1 đơn ra khỏi nhóm gộp thành nhóm riêng (chỉ khi nhóm chưa quét món nào).
   // ===================================================================
   // TÁCH / GỘP NHÓM ĐƠN TAY
   // ===================================================================
@@ -359,6 +363,7 @@ export class OrderGroupRegroupService {
     return { sourceGroup: await this.core.loadGroupOrThrow(groupId), newGroup };
   }
 
+  // Chức năng: Gộp nhóm nguồn vào nhóm đích: chuyển hết đơn, nhóm nguồn thành đã hủy.
   /** Gộp nhóm `sourceGroupId` VÀO nhóm `groupId`: chuyển hết đơn, nhóm nguồn → canceled. */
   async mergeGroups(
     groupId: string,
@@ -545,6 +550,7 @@ export class OrderGroupRegroupService {
     return merged;
   }
 
+  // Chức năng: Chỉ cho tách / gộp khi nhóm còn ở Chờ lấy hàng hoặc Đang lấy hàng.
   private async assertRegroupable(
     group: OrderGroupDocument,
     action: string,
@@ -567,6 +573,7 @@ export class OrderGroupRegroupService {
     await this.assertNoPicks(group, action);
   }
 
+  // Chức năng: Chặn tách / gộp khi nhóm đã quét món trong lượt hiện tại.
   private async assertNoPicks(
     group: OrderGroupDocument,
     action: string,
@@ -588,6 +595,7 @@ export class OrderGroupRegroupService {
     }
   }
 
+  // Chức năng: Tạo lỗi 409 khi nhóm vừa được người khác cập nhật.
   private regroupVersionConflict(
     groupId: string,
     expected: number,
@@ -601,6 +609,7 @@ export class OrderGroupRegroupService {
     );
   }
 
+  // Chức năng: Chỉ cho liên kết / bỏ liên kết khi nhóm chưa giao.
   /** Chỉ liên kết / bỏ liên kết khi nhóm CHƯA giao — đã có vận đơn thì chuyến đã chốt. */
   private assertLinkable(group: OrderGroupDocument): void {
     if (LINK_LOCKED_STATUSES.includes(group.fulfillment_status)) {

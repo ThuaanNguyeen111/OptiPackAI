@@ -4,6 +4,7 @@ import {
   StockReservationTotalDocument,
 } from './schemas/stock-reservation.schema';
 
+// Chức năng: Tạo id dòng tổng giữ chỗ theo kho + khóa tồn.
 /**
  * Id document tổng giữ chỗ (`stock_reservation_totals`).
  * Giữ chỗ tính THEO KHO: id = "<warehouse_id>|<khóa tồn>". Giữ chỗ cũ (tạo trước khi
@@ -18,6 +19,7 @@ export interface ReservationModels {
   totalModel: Model<StockReservationTotalDocument>;
 }
 
+// Chức năng: Chuyển giữ chỗ sang khóa tồn mới khi nối / bỏ nối SKU nội bộ (cùng transaction).
 /**
  * Chuyển giữ chỗ sang khóa tồn mới, CÙNG transaction với thao tác đổi khóa
  * (nối SKU sàn → SKU nội bộ, bỏ nối, thay SKU nội bộ). Không chuyển thì phần đang giữ

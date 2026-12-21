@@ -22,6 +22,7 @@ export interface AdministrativeAreas {
   ward_name: string | null;
 }
 
+// Chức năng: Bỏ dấu + chữ thường để so địa danh.
 /** Bỏ dấu + chữ thường + gộp khoảng trắng — chỉ dùng để SO KHỚP, không lưu. */
 export function normalizeVietnameseText(value: string): string {
   return value
@@ -44,6 +45,7 @@ const PROVINCE_PREFIXES = ['tinh ', 'tp. ', 'tp ', 'thanh pho '];
 // với X là một trong các tên này là CẤP TỈNH, không phải cấp quận.
 const CENTRAL_CITIES = ['ho chi minh', 'ha noi', 'da nang', 'hai phong', 'can tho', 'hue'];
 
+// Chức năng: Nhận biết chuỗi địa danh là tỉnh, quận hay phường theo tiền tố.
 /**
  * Phân loại 1 chuỗi địa danh theo tiền tố. Trả null nếu không nhận ra.
  * Chuỗi trần không tiền tố là tên thành phố trực thuộc trung ương ("Hồ Chí Minh")
@@ -65,6 +67,7 @@ export function classifyAdministrativeUnit(raw: string): AdministrativeLevel | n
   return null;
 }
 
+// Chức năng: Địa danh bị sàn che bằng * thì bỏ qua.
 /**
  * Sàn che dữ liệu cá nhân bằng dấu `*` (Lazada thật,: address3/4/5 trả
  * dạng "T**h", "P**h"). Chuỗi đã bị che KHÔNG phải địa danh → bỏ qua, không lưu.
@@ -73,6 +76,7 @@ export function isMaskedValue(value: string): boolean {
   return value.includes('*');
 }
 
+// Chức năng: Tách địa chỉ thành tỉnh / quận / phường.
 /**
  * Tách các phần địa chỉ (theo thứ tự rộng → hẹp, VD [tỉnh, quận, phường]) thành
  * 3 cấp. Bước 1: gán theo tiền tố. Bước 2: chuỗi không nhận ra lấp vào cấp

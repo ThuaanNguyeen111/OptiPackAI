@@ -118,6 +118,7 @@ export class OrderGroupPickingService {
     this.lots = new StockLotLedger(stockLotModel);
   }
 
+  // Chức năng: Quét 1 món khi lấy hàng: kiểm SKU thuộc nhóm, không vượt số đặt → trừ tồn ô, trừ lô cũ nhất, trừ giữ chỗ, ghi pick_events (1 transaction, gửi lại không trừ 2 lần).
   /**
    * ===================================================================
    * Điểm yếu #10 mục 1+4. Quét/nhập tay 1 SKU khi
@@ -395,6 +396,7 @@ export class OrderGroupPickingService {
     return result;
   }
 
+  // Chức năng: Chọn dòng tồn để trừ khi quét: có chỉ định ô thì dùng ô đó (thiếu trả shortBy), không thì ô đủ hàng có lô cũ nhất.
   /**
    * Chọn dòng tồn để trừ khi quét lấy hàng.
    * - Có chỉ định ô: dòng còn hàng của ô đó (ô ít hơn số cần thì trừ hết ô, phần thiếu trả `shortBy`).
@@ -429,6 +431,7 @@ export class OrderGroupPickingService {
     return pick({ ...inStock, ...(partialId ? { _id: partialId } : {}) });
   }
 
+  // Chức năng: Lượt lấy hàng bị hủy: cộng lại số đã quét về đúng dòng tồn, đánh dấu để không cộng 2 lần.
   /**
    * Nhập lại tồn cho MỘT lượt lấy hàng bị hủy: cộng số đã quét
    * về đúng dòng tồn (kho + sàn + shop + SKU), đánh dấu event đã nhập để không
@@ -577,6 +580,7 @@ export class OrderGroupPickingService {
     return { units, skipped };
   }
 
+  // Chức năng: Nút «Bắt đầu lấy hàng»: nhóm từ Chờ lấy hàng sang Đang lấy hàng, từ đó mới quét được.
   /**
    * «Bắt đầu lấy hàng»: nhóm mới nằm ở `awaiting_packaging` (đã gán người + giữ
    * chỗ) tới khi nhân viên xác nhận; chỉ từ đó mới quét được.
@@ -607,6 +611,7 @@ export class OrderGroupPickingService {
     return started;
   }
 
+  // Chức năng: Nút «Hoàn tất lấy hàng»: chỉ cho sang Đã lấy xong khi mọi SKU đã quét đủ số đặt; thiếu thì báo 409 kèm danh sách.
   /**
    * "Đã lấy xong": chỉ cho `picked` khi MỌI
    * SKU đã quét đủ số đặt trong lượt hiện tại. Thiếu → 409 kèm danh sách,
@@ -667,6 +672,7 @@ export class OrderGroupPickingService {
     );
   }
 
+  // Chức năng: Quét phải đúng kho của nhóm (kho giữ chỗ); chưa quét gì thì cho đổi kho, đã quét thì báo 409.
   /**
    * Giữ chỗ tính trong kho của nhóm đơn, nên quét phải ở đúng kho đó.
    * Nhóm đơn chưa gắn kho (dữ liệu cũ) → gắn kho đang quét. Kho khác kho đã gắn:
@@ -722,6 +728,7 @@ export class OrderGroupPickingService {
     await this.core.reconcileReservation(group._id.toString());
   }
 
+  // Chức năng: Tìm lần quét đã xử lý theo client_event_id để trả lại kết quả cũ (chống trừ trùng khi gửi lại).
   private async findPickEventByClientId(
     clientEventId: string,
   ): Promise<{
@@ -740,6 +747,7 @@ export class OrderGroupPickingService {
     };
   }
 
+  // Chức năng: Nhận biết lỗi trùng khóa MongoDB (11000).
   private isDuplicateKeyError(error: unknown): boolean {
     return (
       typeof error === 'object' &&
@@ -749,6 +757,7 @@ export class OrderGroupPickingService {
     );
   }
 
+  // Chức năng: Báo thiếu hàng khi lấy: kiểm SKU và số thiếu, nhóm dừng ở Thiếu hàng — chờ quyết định, báo Store Owner + đóng gói.
   /**
    * ===================================================================
    * Report Missing Item, đúng UC-07 Alt Flow gốc.
@@ -887,6 +896,7 @@ export class OrderGroupPickingService {
     return group;
   }
 
+  // Chức năng: Hỏa tốc thiếu hàng (đơn website): đơn còn món giao được thì hỏi khách 30 phút, không còn món nào thì hủy ngay.
   /**
    * Hỏa tốc thiếu hàng (đơn website). Chia phần thiếu cho đơn mới nhất trước (giống chờ bổ sung);
    * cộng với phần khách đã đồng ý thiếu ở lần trước (cùng lượt lấy). Đơn còn món giao được → hỏi khách 30 phút;
@@ -999,6 +1009,7 @@ export class OrderGroupPickingService {
     return true;
   }
 
+  // Chức năng: Báo hàng hỏng khi lấy (nhiều sản phẩm, kèm ảnh): bỏ món hỏng, xuất hủy, nhóm quay lại lấy món thay.
   /**
    * Báo hàng HỎNG khi lấy hàng (kho), nhiều sản phẩm một lần. Món hỏng bị bỏ hẳn (không về
    * kệ), nhóm ở / quay lại bước lấy hàng để lấy món mới thay; mỗi món hỏng tốn 2 trong kho:
@@ -1141,6 +1152,7 @@ export class OrderGroupPickingService {
     return this.core.loadGroupOrThrow(groupId);
   }
 
+  // Chức năng: Chia số đã lấy của từng SKU cho các đơn (đơn cũ trước) và trả về đơn nào bị thiếu món gì.
   /**
    * Chia số ĐÃ LẤY của từng SKU cho các đơn trong nhóm, đơn cũ trước. Trả về
    * đơn nào bị thiếu: `{ orderId, items: [{ sku, ordered, shipped }] }` (chỉ đơn có thiếu).
@@ -1179,6 +1191,7 @@ export class OrderGroupPickingService {
     return out;
   }
 
+  // Chức năng: Tính tiền phần giao thiếu của 1 đơn = đơn giá × (số đặt − số giao).
   /**
    * Tiền phần giao thiếu của 1 đơn = Σ đơn giá SKU × (số đặt − số giao). Cùng
    * công thức website AURELLE dùng để tính `short_refund_amount` (đơn giá dòng × số thiếu).
@@ -1199,6 +1212,7 @@ export class OrderGroupPickingService {
     return Math.round(amount);
   }
 
+  // Chức năng: Sau «Lấy lại» mà vẫn thiếu tồn: chia phần thiếu cho đơn mới nhất trước, đơn cũ được giữ hàng trước.
   /**
    * sau "Lấy lại": nhóm vẫn thiếu tồn (stock_shortage) → gửi `backordered` cho từng đơn
    * AURELLE có SKU đang thiếu (chia phần thiếu cho đơn MỚI nhất trước — đơn cũ được giữ hàng trước).
@@ -1227,6 +1241,7 @@ export class OrderGroupPickingService {
     }));
   }
 
+  // Chức năng: Báo website các đơn đang chờ bổ sung hàng (backordered) khi nhóm vẫn thiếu tồn.
   private async notifyBackorder(groupId: string, round: number): Promise<number> {
     if (!this.statusOutboxModel) return 0;
     const group = await this.orderGroupModel
@@ -1265,6 +1280,7 @@ export class OrderGroupPickingService {
     return sent;
   }
 
+  // Chức năng: Liệt kê đơn website bị thiếu nếu giao phần đã lấy.
   /** Các đơn AURELLE (không tính đơn thay thế) bị thiếu nếu giao phần đã lấy. */
   private async aurelleShortages(group: OrderGroupDocument): Promise<
     {
@@ -1290,6 +1306,7 @@ export class OrderGroupPickingService {
     return out;
   }
 
+  // Chức năng: Ghi nhật ký và xếp hàng báo website giao thiếu cho từng đơn bị thiếu.
   private async enqueueShortShipments(
     group: OrderGroupDocument,
     confirmDeadline: Date | null = null,
@@ -1335,6 +1352,7 @@ export class OrderGroupPickingService {
     }
   }
 
+  // Chức năng: «Giao phần có sẵn» khi có đơn website thiếu: giữ nhóm chờ khách đồng ý / hủy trong 24 giờ.
   /**
    * "Giao phần có sẵn" khi nhóm có đơn AURELLE bị thiếu: nhóm VẪN ở partial_needs_review,
    * ghi `customer_confirmation` (hạn 24 giờ), báo website giao thiếu kèm hạn → khách bấm Đồng ý / Hủy.
@@ -1370,6 +1388,7 @@ export class OrderGroupPickingService {
     return held;
   }
 
+  // Chức năng: Nhân viên lấy hàng tự xử lý thiếu hàng khi đã có hàng bổ sung: nhóm quay lại Đang lấy hàng, giữ số đã quét.
   /**
    * Packaging Staff/Admin quyết định group đang PARTIAL_NEEDS_REVIEW —
    * approve=true: tiếp tục với phần có sẵn (PICKED). approve=false:
@@ -1419,6 +1438,7 @@ export class OrderGroupPickingService {
     return this.core.loadGroupOrThrow(groupId);
   }
 
+  // Chức năng: Đóng gói / Admin quyết định nhóm thiếu hàng: đồng ý = giao phần có sẵn (Đã lấy xong), từ chối = lấy lại từ đầu.
   async decidePartial(
     groupId: string,
     approve: boolean,
@@ -1556,6 +1576,7 @@ export class OrderGroupPickingService {
     return result;
   }
 
+  // Chức năng: Chi tiết 1 món trong danh sách lấy hàng của nhóm (số đặt, đã quét).
   /**
    * chi tiết 1 món hàng riêng lẻ trong group (phục
    * vụ Stepper số lượng/confirm từng item). Dùng danh sách

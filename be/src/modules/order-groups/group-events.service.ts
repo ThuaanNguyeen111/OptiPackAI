@@ -19,6 +19,7 @@ export class GroupEventsService {
 
   constructor(private readonly redis: RedisCacheService) {}
 
+  // Chức năng: Phát tin «nhóm X vừa đổi» qua Redis pub/sub.
   notify(groupId: string): void {
     const event: GroupChangedEvent = { group_id: groupId, at: new Date().toISOString() };
     // Tin đẩy là phụ: Redis lỗi thì màn vẫn tự hỏi lại định kỳ, không chặn nghiệp vụ.
@@ -27,6 +28,7 @@ export class GroupEventsService {
     });
   }
 
+  // Chức năng: Luồng nghe tin nhóm đổi từ Redis cho SSE, kèm nhịp giữ kết nối 25 giây.
   stream(): Observable<MessageEvent> {
     return new Observable<MessageEvent>((subscriber) => {
       const off = this.redis.subscribe(GROUP_EVENTS_CHANNEL, (raw) => {

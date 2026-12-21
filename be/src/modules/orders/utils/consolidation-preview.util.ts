@@ -51,6 +51,7 @@ const HOUR_MS = 3_600_000;
 const MAX_EXAMPLES = 10;
 const MAX_IDS_PER_EXAMPLE = 10;
 
+// Chức năng: Lấy 3 số cuối SĐT để hiện ví dụ (không lộ số đầy đủ).
 function phoneLast3(phone: string | null | undefined): string {
   const raw = phone ?? '';
   if (raw.includes('*')) return '***';
@@ -58,6 +59,7 @@ function phoneLast3(phone: string | null | undefined): string {
   return digits.length >= 3 ? digits.slice(-3) : '***';
 }
 
+// Chức năng: Tìm đơn cũ nhất từ 1 mốc thời gian trong danh sách đã sắp.
 /** Đơn cũ nhất trong `entries` (đã tăng dần theo at) có at ≥ since. */
 function oldestSince(entries: IndexEntry[] | undefined, since: number): IndexEntry | null {
   if (!entries) return null;
@@ -65,6 +67,7 @@ function oldestSince(entries: IndexEntry[] | undefined, since: number): IndexEnt
   return null;
 }
 
+// Chức năng: Mô phỏng gom đơn theo bộ quy tắc nháp để xem trước kết quả.
 export function simulateConsolidation(ordersInput: readonly PreviewOrderInput[], opts: SimulationOptions): SimulationResult {
   const orders = [...ordersInput].sort((a, b) => a.created_at.getTime() - b.created_at.getTime());
   const activeRules = opts.rules.filter((r) => r.enabled);

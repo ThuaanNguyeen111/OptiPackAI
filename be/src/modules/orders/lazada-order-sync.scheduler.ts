@@ -69,6 +69,7 @@ export class LazadaOrderSyncScheduler {
     private readonly notificationsService: NotificationsService,
   ) {}
 
+  // Chức năng: Cron kiểm mỗi phút: đồng bộ đơn mọi shop Lazada / website đã kết nối khi tới chu kỳ (mặc định 5 phút).
   /**
    * Cứ mỗi 5 phút — đủ nhanh để demo/vận hành thực tế thấy đơn "gần như
    * tức thời", vẫn đủ thưa để không phí quota API (Lazada 10.000

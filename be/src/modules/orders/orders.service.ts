@@ -131,6 +131,7 @@ export class OrdersService {
     @Optional() private readonly redis?: RedisCacheService,
   ) {}
 
+  // Chức năng: Đồng bộ đơn của 1 shop (Lazada, website): khóa Redis để mỗi shop chỉ 1 lượt chạy cùng lúc.
   /**
    * ===================================================================
    * ĐỒNG BỘ ĐƠN — TƯƠNG ỨNG "Mainflow 1" (bản polling). Dùng CHUNG cho
@@ -186,6 +187,7 @@ export class OrdersService {
     return total;
   }
 
+  // Chức năng: Lượt đồng bộ thật: gọi API sàn lấy đơn đổi từ mốc lần trước (theo trang), chuẩn hóa rồi xử lý từng đơn.
   private async runShopSync(
     platform: MarketplacePlatform,
     shopId: string,
@@ -300,6 +302,7 @@ export class OrdersService {
     return { fetched: rawOrders.length, upserted, newlyConsolidated };
   }
 
+  // Chức năng: Báo Admin khi 1 đơn đồng bộ lỗi liên tục.
   /** Báo ADMIN 1 đơn đồng bộ lỗi liên tục; lỗi gửi thông báo không làm hỏng lượt sync. */
   private async alertSyncFailure(platform: MarketplacePlatform, shopId: string, platformOrderId: string, reason: string): Promise<void> {
     try {
@@ -316,6 +319,7 @@ export class OrdersService {
     }
   }
 
+  // Chức năng: Xử lý 1 đơn đã chuẩn hóa: tính khóa gom, lưu (upsert), gom vào nhóm, tạo nhóm đơn, tự hủy nhóm nếu đơn hết xử lý được.
   /**
    * Xử lý 1 đơn ĐÃ chuẩn hóa (MappedOrderFields): tính khoá gom, lưu (upsert), báo sàn
    * đã nhận (nếu có), báo cần xác nhận hủy, gom nhóm, tạo nhóm đơn, tự hủy nhóm nếu đơn không còn
@@ -509,6 +513,7 @@ export class OrdersService {
     return { order: orderDoc, consolidated: wasConsolidated };
   }
 
+  // Chức năng: Đồng bộ đơn Lazada (giữ tên cũ cho route POST /orders/lazada/sync).
   /**
    * GIỮ TƯƠNG THÍCH NGƯỢC — `POST /orders/lazada/sync`
    * (orders.controller.ts) và FE đã tích hợp theo đúng tên method/route
@@ -519,6 +524,7 @@ export class OrdersService {
     return this.syncShopOrders(MarketplacePlatform.LAZADA, shopId);
   }
 
+  // Chức năng: Có tín hiệu webhook từ sàn → đồng bộ shop ngay, không chờ cron.
   /**
    * ===================================================================
    * sync 1 shop khi có TÍN HIỆU (webhook) thay vì chờ
@@ -545,6 +551,7 @@ export class OrdersService {
     return this.syncShopOrders(platform, shopId);
   }
 
+  // Chức năng: Gom đơn: tìm đơn khác cùng khóa gom (cùng người nhận) trong khoảng thời gian cho phép để vào chung nhóm.
   /**
    * ===================================================================
    * BƯỚC "Matching customer's information?" TRONG Mainflow 1
@@ -658,6 +665,7 @@ export class OrdersService {
     return true;
   }
 
+  // Chức năng: Bổ sung tỉnh / huyện / phường cho đơn cũ đã đồng bộ trước khi có các trường này.
   /**
    * (C1 — GHN) — bổ sung province/district/ward cho đơn đã đồng bộ
    * TRƯỚC khi có 3 field này. Đọc lại địa chỉ từ Lazada GetOrders (không gọi
@@ -786,6 +794,7 @@ export class OrdersService {
     return result;
   }
 
+  // Chức năng: Danh sách đơn trang Đơn hàng: lọc shop, trạng thái, bước kho, ô tìm thông minh; phân trang cursor.
   /**
    * ===================================================================
    * DANH SÁCH ĐƠN — PHÂN TRANG KIỂU CURSOR
@@ -852,6 +861,7 @@ export class OrdersService {
     return { orders: page, nextCursor };
   }
 
+  // Chức năng: Chi tiết 1 đơn theo id.
   /**
    * ===================================================================
    * CHI TIẾT 1 ĐƠN — GET /orders/:id

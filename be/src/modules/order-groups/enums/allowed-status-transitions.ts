@@ -98,6 +98,7 @@ const ALLOWED_TRANSITIONS: Record<
   [GroupFulfillmentStatus.CANCELED]: [],
 };
 
+// Chức năng: Kiểm 1 lần đổi trạng thái nhóm có nằm trong bảng cho phép không.
 export function isValidStatusTransition(
   from: GroupFulfillmentStatus,
   to: GroupFulfillmentStatus,
@@ -105,6 +106,7 @@ export function isValidStatusTransition(
   return ALLOWED_TRANSITIONS[from].includes(to);
 }
 
+// Chức năng: Các trạng thái nhóm được phép đi tới từ trạng thái hiện tại.
 export function getAllowedNextStatuses(
   from: GroupFulfillmentStatus,
 ): GroupFulfillmentStatus[] {

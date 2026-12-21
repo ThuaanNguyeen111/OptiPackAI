@@ -57,6 +57,7 @@ const STATUS_PRIORITY: Record<OrderStatus, number> = {
   [OrderStatus.UNPAID]: 13,
 };
 
+// Chức năng: Chọn trạng thái đại diện cho cả đơn từ trạng thái từng món (ưu tiên trạng thái cần chú ý nhất).
 /**
  * Chọn status ĐẠI DIỆN cho cả Order từ mảng `statuses[]` thô của Lazada
  * — ưu tiên trạng thái "xấu nhất"/cần chú ý nhất nếu có nhiều giá trị
@@ -73,6 +74,7 @@ export function pickRepresentativeStatus(rawStatuses: string[]): OrderStatus {
   );
 }
 
+// Chức năng: Đổi trạng thái Lazada sang trạng thái nội bộ (đủ 19 giá trị, lạ thì về pending).
 /**
  * Map 1 trạng thái RAW của Lazada → OrderStatus nội bộ. KHÔNG throw khi
  * gặp giá trị lạ — 1 status Lazada thêm mới không báo trước không được
@@ -131,6 +133,7 @@ export function mapLazadaStatus(rawStatus: string): OrderStatus {
   }
 }
 
+// Chức năng: Đổi giá tiền dạng chuỗi của Lazada sang số.
 /**
  * Lazada trả price/item_price dạng STRING (vd "150000.00") — parseFloat
  * trực tiếp, KHÔNG dùng Number() (Number('') = 0 gây lỗi âm thầm, còn
@@ -201,6 +204,7 @@ export interface MappedOrderFields {
   };
 }
 
+// Chức năng: Chuẩn hóa 1 đơn Lazada / website về dạng chung: người nhận, địa chỉ, món hàng, khóa gom.
 /**
  * thêm tham số `platform` BẮT BUỘC, truyền cho `computeConsolidationKey`
  * thay vì gắn cứng `MarketplacePlatform.LAZADA`. Tên hàm giữ nguyên
@@ -298,6 +302,7 @@ export function mapLazadaOrder(
   };
 }
 
+// Chức năng: Đọc cách giao của đơn website (hỏa tốc + giờ hẹn); thiếu giờ hẹn thì coi là giao thường.
 /**
  * Cách giao của đơn (phần mở rộng Open API AURELLE). Hỏa tốc mà thiếu / sai giờ hẹn →
  * coi như giao thường (không tự đặt hạn khi không biết khách được hẹn mấy giờ).

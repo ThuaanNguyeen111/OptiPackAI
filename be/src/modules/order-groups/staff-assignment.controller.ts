@@ -40,6 +40,7 @@ export class StaffAssignmentController {
     private readonly orderGroupsService: OrderGroupsService,
   ) {}
 
+  // Chức năng: API POST /order-groups/:id/assign: Admin giao / đổi người lấy hàng, Warehouse Staff tự nhận việc.
   @Post(':id/assign')
   @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF)
   @ApiOperation({
@@ -56,6 +57,7 @@ export class StaffAssignmentController {
     return buildOrderGroupResponse(this.orderGroupsService, group);
   }
 
+  // Chức năng: API GET /order-groups/staff/search: danh sách Warehouse Staff kèm số việc đang giữ (menu đổi người).
   @Get('staff/search')
   @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF, UserRole.PACKAGING_STAFF)
   @ApiQuery({ name: 'q', required: false, description: 'Tìm theo tên hoặc email' })

@@ -8,6 +8,7 @@ import { GroupEventsService } from './group-events.service';
 export class NotifyGroupChangedInterceptor implements NestInterceptor {
   constructor(private readonly events: GroupEventsService) {}
 
+  // Chức năng: Sau mỗi API ghi trên 1 nhóm (không phải GET) → phát tin nhóm vừa đổi.
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
     const request = context.switchToHttp().getRequest<Request>();
     const id = request.params.id;

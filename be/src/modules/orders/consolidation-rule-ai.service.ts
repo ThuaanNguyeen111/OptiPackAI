@@ -139,6 +139,7 @@ export class ConsolidationRuleAiService {
 
   constructor(private readonly aiSettings: AiSettingsService) {}
 
+  // Chức năng: AI dịch câu chữ của Admin thành quy tắc gộp đơn (chỉ gửi câu chữ, không gửi dữ liệu khách).
   async translate(text: string): Promise<ConsolidationRuleTranslation> {
     const sourceText = text.trim();
     const provider = await this.aiSettings.getProvider();
@@ -159,6 +160,7 @@ export class ConsolidationRuleAiService {
     return { source: 'ai', model: `${provider.name}/${provider.model}`, ...parsed };
   }
 
+  // Chức năng: Gọi API AI (Groq) với prompt dịch quy tắc.
   private async callProvider(provider: AiProviderConfig, text: string): Promise<unknown> {
     const body = {
       model: provider.model,
@@ -187,6 +189,7 @@ export class ConsolidationRuleAiService {
   }
 }
 
+// Chức năng: Tạo lỗi 503 «AI chưa cấu hình / tạm không dịch được», kèm gợi ý dùng form.
 function unavailable(reason: RuleAiFallbackReason): AppException {
   const message =
     reason === 'no_api_key'
@@ -198,6 +201,7 @@ function unavailable(reason: RuleAiFallbackReason): AppException {
   });
 }
 
+// Chức năng: Mô tả lỗi gọi AI để ghi log.
 function describeError(error: unknown): string {
   if (axios.isAxiosError(error)) {
     const status = error.response?.status;
@@ -206,10 +210,12 @@ function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+// Chức năng: Kiểm giá trị là object.
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
+// Chức năng: Lấy JSON trong câu trả lời của AI.
 /** Lấy JSON trong `choices[0].message.content`; chịu được khối ```json bao quanh. */
 export function extractJsonContent(data: unknown): unknown {
   if (!isRecord(data) || !Array.isArray(data.choices)) throw new Error('Response AI thiếu choices.');
@@ -221,10 +227,12 @@ export function extractJsonContent(data: unknown): unknown {
   return JSON.parse(fenced?.[1] ?? content) as unknown;
 }
 
+// Chức năng: Kiểm giá trị có nằm trong danh sách cho phép.
 function isIn<T extends string>(list: readonly T[], value: unknown): value is T {
   return typeof value === 'string' && (list as readonly string[]).includes(value);
 }
 
+// Chức năng: Kiểm kết quả AI trả về: sai định dạng hoặc vi phạm giới hạn an toàn thì không dùng.
 /**
  * Kiểm output AI. Sai định dạng → null (503). Đúng định dạng nhưng vi phạm giới hạn an
  * toàn (VD chỉ cùng tỉnh) → coi là "không hỗ trợ", trả lý do từ validateConsolidationRule.

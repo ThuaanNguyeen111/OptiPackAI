@@ -32,11 +32,13 @@ export interface RuleKeyOrderInput {
   recipient: Partial<Record<ConsolidationRuleField, string | null | undefined>>;
 }
 
+// Chức năng: Đơn không áp quy tắc gom bổ sung: đơn hỏa tốc hoặc đơn đổi hàng (EXC-…).
 /** Đơn không bao giờ dùng quy tắc bổ sung (đã có khoá gom riêng). */
 export function isRuleExemptOrder(order: Pick<RuleKeyOrderInput, 'platform_order_id' | 'delivery_option'>): boolean {
   return order.delivery_option === 'express' || order.platform_order_id.startsWith('EXC-');
 }
 
+// Chức năng: Lấy giá trị 1 trường của đơn theo quy tắc gom (chuẩn hóa hoặc giữ nguyên).
 function ruleFieldValue(order: RuleKeyOrderInput, field: ConsolidationRuleField, match: 'normalized' | 'exact'): string | null {
   const raw = order.recipient[field];
   if (typeof raw !== 'string') return null;
@@ -47,6 +49,7 @@ function ruleFieldValue(order: RuleKeyOrderInput, field: ConsolidationRuleField,
   return value === '' ? null : value;
 }
 
+// Chức năng: Tính khóa gom của 1 quy tắc cho 1 đơn.
 /** Khoá của 1 quy tắc cho 1 đơn; null = quy tắc không áp cho đơn này. */
 export function computeRuleKey(order: RuleKeyOrderInput, rule: ConsolidationRule): string | null {
   if (!rule.enabled || isRuleExemptOrder(order)) return null;
@@ -63,6 +66,7 @@ export function computeRuleKey(order: RuleKeyOrderInput, rule: ConsolidationRule
   return `${rule.id}:${createHash('sha256').update(parts.join('|')).digest('hex')}`;
 }
 
+// Chức năng: Tính mọi khóa gom theo quy tắc bổ sung của 1 đơn.
 /** Tất cả khoá theo quy tắc của 1 đơn (thứ tự theo danh sách quy tắc). */
 export function computeRuleKeys(order: RuleKeyOrderInput, rules: readonly ConsolidationRule[]): string[] {
   const keys: string[] = [];
@@ -73,12 +77,14 @@ export function computeRuleKeys(order: RuleKeyOrderInput, rules: readonly Consol
   return keys;
 }
 
+// Chức năng: Lấy id quy tắc từ 1 khóa gom.
 /** rule.id của 1 khoá trong `consolidation_keys`. */
 export function ruleIdOfKey(key: string): string {
   const i = key.indexOf(':');
   return i < 0 ? '' : key.slice(0, i);
 }
 
+// Chức năng: Chữ ký phần ảnh hưởng tới khóa của bộ quy tắc (đổi thì phải tính lại khóa).
 /**
  * Chữ ký phần ẢNH HƯỞNG TỚI KHOÁ của bộ quy tắc (bỏ qua tên, câu gốc, giới hạn thời gian).
  * Khác nhau → phải tính lại `consolidation_keys` cho đơn chưa xong.
@@ -96,6 +102,7 @@ export function ruleKeySignature(rules: readonly ConsolidationRule[]): string {
   );
 }
 
+// Chức năng: Kiểm 1 quy tắc gom theo giới hạn an toàn, trả lỗi tiếng Việt.
 /**
  * Kiểm tra 1 quy tắc theo các giới hạn an toàn (dùng chung cho form, AI dịch và lúc lưu).
  * Trả danh sách lỗi bằng tiếng Việt; rỗng = hợp lệ.
@@ -125,6 +132,7 @@ export function validateConsolidationRule(rule: ConsolidationRule): string[] {
   return errors;
 }
 
+// Chức năng: Kiểm cả bộ quy tắc gom (từng quy tắc, số lượng, trùng id).
 /** Kiểm tra cả bộ quy tắc: từng quy tắc + số lượng + trùng id. */
 export function validateConsolidationRules(rules: readonly ConsolidationRule[]): string[] {
   const errors: string[] = [];

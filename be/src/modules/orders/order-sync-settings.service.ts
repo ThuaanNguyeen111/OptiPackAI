@@ -67,6 +67,7 @@ export class OrderSyncSettingsService implements OnModuleInit, OnModuleDestroy {
     @InjectConnection() private readonly connection: Connection,
   ) {}
 
+  // Chức năng: Khởi động: nạp tiêu chí đồng bộ / gom đơn từ DB và hẹn giờ nạp lại định kỳ.
   async onModuleInit(): Promise<void> {
     await this.refresh().catch((error: unknown) => {
       this.logger.warn(`Không nạp được tiêu chí đồng bộ, dùng mặc định: ${error instanceof Error ? error.message : String(error)}`);
@@ -77,10 +78,12 @@ export class OrderSyncSettingsService implements OnModuleInit, OnModuleDestroy {
     this.timer.unref();
   }
 
+  // Chức năng: Tắt hẹn giờ nạp lại tiêu chí khi tắt ứng dụng.
   onModuleDestroy(): void {
     if (this.timer) clearInterval(this.timer);
   }
 
+  // Chức năng: Đọc bản tiêu chí đang hiệu lực từ DB và áp vào policy dùng chung.
   /** Đọc bản mới nhất từ DB và đẩy vào policy dùng chung. */
   async refresh(): Promise<OrderSyncPolicy> {
     const doc = await this.settingsModel.findOne({ is_active: true }).sort({ version: -1 }).lean();
@@ -89,10 +92,12 @@ export class OrderSyncSettingsService implements OnModuleInit, OnModuleDestroy {
     return policy;
   }
 
+  // Chức năng: Lấy tiêu chí đồng bộ / gom đơn hiện tại.
   async get(): Promise<OrderSyncPolicy> {
     return this.refresh();
   }
 
+  // Chức năng: Lịch sử các lần lưu tiêu chí (ai lưu, lúc nào, ghi chú).
   async history(limit = 20): Promise<OrderSyncSettingsHistoryItem[]> {
     const docs = await this.settingsModel
       .find()
@@ -109,6 +114,7 @@ export class OrderSyncSettingsService implements OnModuleInit, OnModuleDestroy {
     }));
   }
 
+  // Chức năng: Admin lưu tiêu chí đồng bộ / gom đơn mới (kiểm version, 409 nếu người khác vừa lưu).
   async update(dto: UpdateOrderSyncSettingsDto, userId: string): Promise<{ settings: OrderSyncPolicy; recomputingKeys: boolean }> {
     const current = await this.refresh();
     if (dto.expected_version !== undefined && dto.expected_version !== current.version) {
@@ -117,6 +123,7 @@ export class OrderSyncSettingsService implements OnModuleInit, OnModuleDestroy {
     return this.saveVersion(current, this.merge(current, dto), dto.note, userId);
   }
 
+  // Chức năng: Lưu tiêu chí thành phiên bản mới; trường gom đổi thì tính lại khóa gom cho đơn chưa xong.
   /**
    * Lưu `next` thành phiên bản mới (bản cũ tắt is_active), rồi tính lại khoá gom nền nếu
    * trường gom cơ bản hoặc phần quy tắc ảnh hưởng tới khoá thay đổi. Dùng chung cho
@@ -188,6 +195,7 @@ export class OrderSyncSettingsService implements OnModuleInit, OnModuleDestroy {
     return { settings: saved, recomputingKeys: keysChanged };
   }
 
+  // Chức năng: Tính lại khóa gom của các đơn chưa xử lý xong theo tiêu chí mới.
   /**
    * Tính lại `consolidation_key` + `consolidation_keys` (quy tắc bổ sung) của đơn
    * CHƯA xử lý xong. Chỉ ảnh hưởng việc gom đơn MỚI về sau; nhóm đã tạo giữ nguyên.
@@ -226,6 +234,7 @@ export class OrderSyncSettingsService implements OnModuleInit, OnModuleDestroy {
     return updated;
   }
 
+  // Chức năng: Ghép thay đổi Admin gửi lên vào bản tiêu chí hiện tại.
   // ------------------------------------------------------------------
 
   private merge(current: OrderSyncPolicy, dto: UpdateOrderSyncSettingsDto): OrderSyncPolicy {
@@ -243,6 +252,7 @@ export class OrderSyncSettingsService implements OnModuleInit, OnModuleDestroy {
     return next;
   }
 
+  // Chức năng: Kiểm các ràng buộc nghiệp vụ của tiêu chí mà DTO không kiểm được.
   /** Ràng buộc nghiệp vụ mà DTO không diễn tả được. */
   private validate(p: OrderSyncPolicy): void {
     const fail = (message: string, details: Record<string, unknown>): never => {
@@ -269,6 +279,7 @@ export class OrderSyncSettingsService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  // Chức năng: Đổi bản lưu trong DB thành tiêu chí dùng trong code.
   private toPolicy(doc: OrderSyncSettings): OrderSyncPolicy {
     const autoSyncEnabled: Record<string, boolean> = { ...DEFAULT_ORDER_SYNC_POLICY.sync.autoSyncEnabled };
     for (const t of doc.platforms) autoSyncEnabled[t.platform] = t.auto_sync_enabled;
@@ -304,6 +315,7 @@ export class OrderSyncSettingsService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  // Chức năng: Sao chép tiêu chí để sửa mà không đụng bản đang dùng.
   clonePolicy(p: OrderSyncPolicy): OrderSyncPolicy {
     return {
       version: p.version,
@@ -320,6 +332,7 @@ export class OrderSyncSettingsService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  // Chức năng: Tạo lỗi 409 khi tiêu chí vừa được người khác lưu.
   conflict(version: number | null): AppException {
     return new AppException(
       ORD_ERROR_CODES.SYNC_SETTINGS_CONFLICT,
@@ -330,6 +343,7 @@ export class OrderSyncSettingsService implements OnModuleInit, OnModuleDestroy {
   }
 }
 
+// Chức năng: So 2 danh sách có cùng phần tử không.
 function sameSet(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((x) => b.includes(x));
 }

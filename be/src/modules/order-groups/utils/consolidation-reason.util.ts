@@ -27,8 +27,10 @@ export interface ConsolidationOrderInput {
   name?: string | null;
 }
 
+// Chức năng: Kiểm giá trị bị sàn che bằng dấu *.
 const isMasked = (value: string): boolean => value.includes('*');
 
+// Chức năng: Lấy giá trị chung của các đơn (đã chuẩn hóa), bỏ qua giá trị bị che.
 function shared(
   values: (string | null | undefined)[],
   normalize: (v: string) => string,
@@ -49,6 +51,7 @@ function shared(
   return first;
 }
 
+// Chức năng: Giải thích vì sao các đơn được gộp (cùng SĐT, cùng địa chỉ, sàn nào) cho khung «Gộp vì…».
 export function buildConsolidationReason(orders: readonly ConsolidationOrderInput[]): ConsolidationReason | null {
   if (orders.length < 2) return null;
   const platforms: string[] = [];

@@ -84,6 +84,7 @@ export interface OrderSyncSettingsResponse {
   };
 }
 
+// Chức năng: Đổi tiêu chí đồng bộ / gom đơn thành dữ liệu trả cho FE.
 function toResponse(p: OrderSyncPolicy): OrderSyncSettingsResponse {
   return {
     version: p.version,
@@ -122,6 +123,7 @@ function toResponse(p: OrderSyncPolicy): OrderSyncSettingsResponse {
 export class OrderSyncSettingsController {
   constructor(private readonly settingsService: OrderSyncSettingsService) {}
 
+  // Chức năng: API GET /order-sync-settings: xem tiêu chí đồng bộ / gom đơn hiện tại.
   @Get()
   @Roles(UserRole.ADMIN, UserRole.STORE_OWNER)
   @ApiOperation({ summary: 'Tiêu chí đồng bộ & gom đơn đang hiệu lực (kèm danh sách lựa chọn có nhãn).' })
@@ -129,6 +131,7 @@ export class OrderSyncSettingsController {
     return toResponse(await this.settingsService.get());
   }
 
+  // Chức năng: API PUT /order-sync-settings: Admin lưu tiêu chí mới.
   @Put()
   @Roles(UserRole.ADMIN)
   @ApiOperation({
@@ -143,6 +146,7 @@ export class OrderSyncSettingsController {
     return { ...toResponse(settings), recomputingKeys };
   }
 
+  // Chức năng: API GET /order-sync-settings/history: lịch sử các lần lưu tiêu chí.
   @Get('history')
   @Roles(UserRole.ADMIN, UserRole.STORE_OWNER)
   @ApiOperation({ summary: 'Lịch sử các phiên bản tiêu chí (ai đổi, lúc nào, ghi chú).' })

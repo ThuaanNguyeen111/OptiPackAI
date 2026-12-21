@@ -1,6 +1,7 @@
 import { createHash } from 'crypto';
 import { isStorefrontPlatform, MarketplacePlatform } from '../../marketplace-integration/enums/platform.enum';
 
+// Chức năng: Chuẩn hóa SĐT (chỉ giữ số, đổi +84 thành 0) để so khớp.
 /**
  * ===================================================================
  * CONSOLIDATION KEY — CỐT LÕI TỐI ƯU TỐC ĐỘ CỦA "Mainflow 1"
@@ -48,6 +49,7 @@ export function normalizePhoneNumber(phoneRaw: string): string {
   return `0${digitsOnly}`;
 }
 
+// Chức năng: Chuẩn hóa 1 dòng địa chỉ (bỏ dấu, chữ thường, bỏ khoảng trắng thừa).
 /**
  * Chuẩn hóa 1 dòng địa chỉ: hạ chữ thường, bỏ khoảng trắng thừa, bỏ dấu
  * tiếng Việt (đơn giản hóa qua NFD + strip diacritics) — GIẢM (không
@@ -67,6 +69,7 @@ export function normalizeAddressFragment(text: string): string {
     .replace(/\s+/g, ' ');
 }
 
+// Chức năng: Phần «sàn» trong khóa gom; 2 website tự làm dùng chung để gộp được với nhau.
 /**
  * Tính consolidation_key từ platform + SĐT + dòng địa chỉ đầu tiên + thành
  * phố. Cùng 1 bộ 4 giá trị (sau chuẩn hóa) LUÔN cho ra CÙNG 1 key — thuộc
@@ -86,6 +89,7 @@ export function consolidationScope(platform: string): string {
   return isStorefrontPlatform(platform) ? MarketplacePlatform.AURELLE : platform;
 }
 
+// Chức năng: Tính khóa gom = băm SHA-256 của sàn + SĐT + địa chỉ + thành phố đã chuẩn hóa.
 export function computeConsolidationKey(
   platform: string,
   phoneRaw: string,
@@ -101,6 +105,7 @@ export function computeConsolidationKey(
   return createHash('sha256').update(input).digest('hex');
 }
 
+// Chức năng: SĐT bị che hoặc quá ngắn thì không dùng để gom (tránh gộp nhầm).
 /**
  * SĐT không dùng được để gom: sàn che bớt số (Lazada trả "8**5") hoặc quá
  * ngắn (< 9 chữ số). `normalizePhoneNumber("8**5")` = "085" → mọi khách bị che giống nhau
@@ -111,6 +116,7 @@ export function isUnusablePhone(phoneRaw: string | null | undefined): boolean {
   return raw.includes('*') || raw.replace(/\D/g, '').length < 9;
 }
 
+// Chức năng: Tính khóa gom theo các trường Admin chọn trong tiêu chí.
 /**
  * Khoá gom theo TRƯỜNG ADMIN CHỌN (order_sync_settings). Thứ tự
  * ghép cố định phone → address_line1 → city → full_name, nên với bộ mặc định
@@ -138,6 +144,7 @@ export function computeConsolidationKeyFor(
   return createHash('sha256').update(parts.join('|')).digest('hex');
 }
 
+// Chức năng: Khóa gom riêng cho đơn hỏa tốc (không gộp với đơn khác).
 /**
  * Đơn GIAO HỎA TỐC luôn có nhóm riêng: khoá gộp duy nhất theo đơn nên
  * không đơn nào tự gộp vào được (vẫn hiện liên kết "Đi cùng" qua recipient_key).
@@ -146,6 +153,7 @@ export function expressConsolidationKey(platform: string, orderRef: string): str
   return createHash('sha256').update(`${platform}|express|${orderRef}`).digest('hex');
 }
 
+// Chức năng: Khóa người nhận không kèm sàn, để liên kết nhóm cùng khách ở các sàn khác nhau.
 /**
  * ===================================================================
  * RECIPIENT KEY (Mục 9.5 AURELLE_MARKETPLACE_DESIGN.md)

@@ -1,3 +1,4 @@
+// Chức năng: Viết ngược id nhóm để tìm theo đuôi mã bằng index.
 /**
  * Tìm nhóm đơn theo ĐUÔI mã (BE_MOBILE_CHECKLIST mục 9).
  *
@@ -13,6 +14,7 @@ export function reverseHexId(hexId: string): string {
   return hexId.toLowerCase().split('').reverse().join('');
 }
 
+// Chức năng: Điều kiện tìm nhóm theo vài ký tự cuối của mã.
 /** Điều kiện Mongo cho đuôi mã `suffix` (chỉ chữ số hex, đã kiểm tra trước khi gọi). */
 export function groupIdSuffixFilters(suffix: string): Record<string, unknown>[] {
   const lower = suffix.toLowerCase();

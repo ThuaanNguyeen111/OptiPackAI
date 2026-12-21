@@ -146,6 +146,7 @@ const SHORTAGE_RECHECK_STATUSES: GroupFulfillmentStatus[] = [
 /** Số nhóm thiếu hàng tối đa tính lại mỗi lượt. */
 const SHORTAGE_RECHECK_BATCH = 50;
 
+// Chức năng: Kiểm tra SKU đã có hồ sơ đóng gói đủ số đo để tính kế hoạch chưa.
 /** Hồ sơ đóng gói đủ để tính kế hoạch (cùng điều kiện BE-1 trong mapSkuQuantitiesToPackableItems). */
 function isPackagingProfileReady(
   product:
@@ -189,10 +190,12 @@ const EXPRESS_DELIVERY_WINDOW_MS = 2 * 60 * 60 * 1000;
  */
 const EXPRESS_HANDOVER_AFTER_PROMISE_MS = 60 * 60 * 1000;
 
+// Chức năng: Hỏa tốc: tính mốc cuối được bàn giao hãng = giờ hẹn giao + 1 giờ (tức 4 giờ sau lúc đặt).
 export function expressHandoverCutoff(deliveryDeadline: Date): Date {
   return new Date(deliveryDeadline.getTime() + EXPRESS_HANDOVER_AFTER_PROMISE_MS);
 }
 
+// Chức năng: Hỏa tốc: tạo các trường của nhóm từ đơn (ưu tiên express, hạn giao, hạn đóng gói = hạn giao − 2 giờ).
 export function expressGroupFields(order: { delivery_option?: string | null; promised_delivery_at?: Date | null }): Record<string, unknown> {
   if (order.delivery_option !== 'express' || !order.promised_delivery_at) return {};
   return {
@@ -331,6 +334,7 @@ export class OrderGroupsService {
 
   private readonly lots: StockLotLedger;
 
+  // Chức năng: Chọn ô để trừ khi nhân viên không chỉ định ô: ô đủ hàng có lô nhập cũ nhất (FIFO).
   /**
    * FIFO giữa các ô: khi nhân viên không chỉ định ô, chọn dòng tồn đủ
    * hàng có LÔ CŨ NHẤT (ngày nhập). Chưa bật sổ lô → null (giữ cách cũ).
@@ -352,6 +356,7 @@ export class OrderGroupsService {
     return candidates[0]?._id ?? null;
   }
 
+  // Chức năng: Đảm bảo đơn có nhóm đơn: tạo nhóm 1 đơn hoặc trỏ đúng nhóm đã gom; gọi nhiều lần không tạo trùng.
   /**
    * Đảm bảo 1 order có group thật sự tồn tại trong `order_groups` —
    * "group-of-1" cho đơn chưa từng gộp, hoặc trỏ đúng group đã có nếu
@@ -368,6 +373,7 @@ export class OrderGroupsService {
     return group;
   }
 
+  // Chức năng: Tìm nhóm đã gán cho đơn (đếm lại số đơn) hoặc tạo nhóm mới cho đơn; phần lõi của getOrCreateGroupForOrder.
   private async resolveGroupForOrder(
     order: OrderDocument,
   ): Promise<OrderGroupDocument> {
@@ -458,6 +464,7 @@ export class OrderGroupsService {
   }
 
 
+  // Chức năng: Nhóm mới tạo: tự giao người lấy hàng ít việc nhất + giữ chỗ tồn kho; nhóm vẫn ở Chờ lấy hàng.
   /**
    * Ngay sau khi tạo nhóm: gán 1 Warehouse Staff rảnh nhất + giữ chỗ tồn. Nhóm ĐỂ NGUYÊN
    * `awaiting_packaging` —: nhân viên bấm «Bắt đầu lấy hàng» (POST
@@ -484,6 +491,7 @@ export class OrderGroupsService {
     return (await this.orderGroupModel.findById(group._id)) ?? group;
   }
 
+  // Chức năng: Cron: nhóm Chờ lấy hàng chưa có người lấy → giao lại người; nhóm đã hủy hết đơn → hủy nhóm.
   /**
    * Lưới an toàn cho nhóm `awaiting_packaging` chưa có người lấy (gán lúc tạo bị lỗi): cron
    * backfill gọi hàm này — nhóm còn đơn hợp lệ thì gán lại người, hủy hết thì đi đường hủy
@@ -519,6 +527,7 @@ export class OrderGroupsService {
     return assigned;
   }
 
+  // Chức năng: Danh sách món cần đóng gói theo số ĐẶT, kèm số đo từ hồ sơ SKU (đầu vào cho AI đóng gói).
   /**
    * Hợp đồng INPUT cho thành viên làm AI Packaging (xem
    * common/interfaces/packaging.interface.ts). Áp dụng Rule #16
@@ -542,6 +551,7 @@ export class OrderGroupsService {
     return { order_group_id: groupId, items };
   }
 
+  // Chức năng: Danh sách món cần đóng gói theo số ĐÃ QUÉT thật trong lượt lấy hiện tại (món không lấy được bị loại).
   /**
    * Gợi ý đóng
    * gói giờ PHẢI tính theo số lượng THẬT ĐÃ QUÉT (`pick_events`), KHÔNG
@@ -582,6 +592,7 @@ export class OrderGroupsService {
     return { order_group_id: groupId, items };
   }
 
+  // Chức năng: Chia số món đã quét về từng đơn trong nhóm (đơn đặt trước được ưu tiên, không vượt số đặt) để mỗi đơn 1 kiện.
   /**
    * MỖI ĐƠN MỘT KIỆN: chia số lượng đã quét
    * (lượt hiện tại) về từng đơn nguồn còn đóng gói được, theo thứ tự đơn
@@ -672,6 +683,7 @@ export class OrderGroupsService {
     return allocations;
   }
 
+  // Chức năng: Đọc nhóm đơn theo id; id sai hoặc không có thì báo lỗi.
   async loadGroupOrThrow(groupId: string): Promise<OrderGroupDocument> {
     if (!Types.ObjectId.isValid(groupId)) {
       throw new AppException(
@@ -694,6 +706,7 @@ export class OrderGroupsService {
     return group;
   }
 
+  // Chức năng: Tính số lượng ĐẶT theo SKU của các đơn còn hiệu lực trong nhóm (dùng khi quét / hoàn tất lấy hàng).
   /**
    * Số lượng ĐẶT theo SKU của các đơn còn đóng gói được trong group —
    * KHÔNG tra Product Master (lấy hàng không cần hồ sơ đóng gói).
@@ -743,6 +756,7 @@ export class OrderGroupsService {
     return quantities;
   }
 
+  // Chức năng: Tính tổng đã quét theo SKU trong lượt lấy hàng hiện tại của nhóm.
   /** Tổng đã quét theo SKU trong LƯỢT LẤY HIỆN TẠI của group. */
   async getPickedSkuQuantities(
     group: OrderGroupDocument,
@@ -765,6 +779,7 @@ export class OrderGroupsService {
     return quantities;
   }
 
+  // Chức năng: Ghép số lượng theo SKU với hồ sơ đóng gói (kích thước, cân nặng) thành danh sách món để tính thùng.
   /**
    * Dùng CHUNG cho cả getPackableItemsForGroup() (theo đơn ĐẶT) và
    * getActuallyPickedItemsForGroup() (theo số lượng THẬT đã quét) —
@@ -850,6 +865,7 @@ export class OrderGroupsService {
     });
   }
 
+  // Chức năng: Danh sách nhóm đơn cho trang Nhóm đơn / Lấy hàng / Đóng gói: lọc trạng thái, người làm, tìm, phân trang; hỏa tốc ghim đầu.
   /**
    * ===================================================================
    * Phục vụ order-groups.controller.ts, để FE thật
@@ -943,6 +959,7 @@ export class OrderGroupsService {
     return [...pinnedGroups, ...regular.filter((g) => !pinnedIds.has(String(g._id)))];
   }
 
+  // Chức năng: Gom các lần báo hàng hỏng chưa giải quyết theo từng nhóm (sự cố hàng hỏng).
   /**
    * Hàng hỏng chưa giải quyết, GOM THEO NHÓM: nhóm đang lấy hàng mà chưa có lần chuyển sang "đã lấy xong"
    * nào sau lần báo gần nhất. Báo hỏng thêm món trong nhóm đã từng báo hỏng vẫn là MỘT sự cố, gồm mọi lần
@@ -1004,6 +1021,7 @@ export class OrderGroupsService {
     return out;
   }
 
+  // Chức năng: Đếm sự cố lấy hàng chưa giải quyết (thiếu hàng, hàng hỏng) cho số trên menu.
   /**
    * Sự cố khi lấy hàng CHƯA giải quyết (cho số đếm trên menu và bộ lọc trang Sự cố):
    * - thiếu hàng: nhóm đang chờ quyết định giao phần có sẵn hoặc lấy lại;
@@ -1021,6 +1039,7 @@ export class OrderGroupsService {
     };
   }
 
+  // Chức năng: Danh sách sự cố chưa giải quyết: bước nào, ai đang xử lý, ai báo, ảnh bằng chứng (cảnh báo trang Đơn hàng).
   /**
    * Danh sách sự cố chưa giải quyết kèm: gặp ở bước nào, ai đang thực hiện bước đó, ai báo và ảnh bằng chứng.
    * Dùng cho cảnh báo ở trang Đơn hàng. Thiếu hàng: bước "chờ quyết định" do nhân viên đóng gói hoặc Admin
@@ -1114,6 +1133,7 @@ export class OrderGroupsService {
     return out;
   }
 
+  // Chức năng: Đếm nhóm đang thiếu hàng hoặc chờ quyết định thiếu hàng.
   countShortageGroups(): Promise<number> {
     return this.orderGroupModel
       .countDocuments({
@@ -1126,6 +1146,7 @@ export class OrderGroupsService {
       .exec();
   }
 
+  // Chức năng: Lấy mã nhóm (NG-…) cho nhiều id nhóm một lần.
   async getGroupCodes(ids: readonly (Types.ObjectId | string | null | undefined)[]): Promise<Map<string, string>> {
     const meta = await this.getGroupListMeta(ids);
     return new Map(
@@ -1133,6 +1154,7 @@ export class OrderGroupsService {
     );
   }
 
+  // Chức năng: Lấy mã nhóm + trạng thái kho cho nhiều nhóm một lần (cột Trạng thái ở trang Đơn hàng).
   /** Mã nhóm + bước xử lý nội bộ — danh sách/chi tiết đơn hiện đúng tiến trình, không kẹt ở trạng thái sàn. */
   async getGroupListMeta(
     ids: readonly (Types.ObjectId | string | null | undefined)[],
@@ -1154,6 +1176,7 @@ export class OrderGroupsService {
     );
   }
 
+  // Chức năng: Ô tìm trang Đơn hàng: tìm id nhóm có mã chứa đoạn đã gõ.
   /** id nhóm có mã chứa đoạn gõ (ô tìm trang Đơn hàng); đoạn không giống mã nhóm thì rỗng. */
   async groupIdsByCodeFragment(q: string | undefined): Promise<Types.ObjectId[]> {
     const fragment = q ? groupCodeFragment(q) : null;
@@ -1166,11 +1189,13 @@ export class OrderGroupsService {
     return rows.map((row) => row._id);
   }
 
+  // Chức năng: Lọc trang Đơn hàng theo bước kho: lấy id mọi nhóm đang ở một trạng thái.
   /** id mọi nhóm đang ở một trạng thái (lọc trang Đơn hàng theo bước kho). */
   async groupIdsByStatus(status: GroupFulfillmentStatus): Promise<Types.ObjectId[]> {
     return this.orderGroupModel.distinct('_id', { fulfillment_status: status });
   }
 
+  // Chức năng: Đổi mã nhóm (NG-…) ra id nhóm.
   async getGroupIdByCode(value: string): Promise<string | null> {
     const code = parseGroupCode(value);
     if (!code) return null;
@@ -1178,6 +1203,7 @@ export class OrderGroupsService {
     return group?._id.toHexString() ?? null;
   }
 
+  // Chức năng: Dựng điều kiện tìm nhóm theo mã nhóm, mã đơn sàn hoặc đuôi id nhóm.
   /**
    * Tìm theo mã nhóm nghiệp vụ, mã đơn sàn hoặc định danh nhóm được các client cũ sử dụng.
    */
@@ -1202,6 +1228,7 @@ export class OrderGroupsService {
     return or;
   }
 
+  // Chức năng: Đánh dấu nhóm kẹt đóng gói vì có SKU chưa đo; trả true nếu vừa mới kẹt (để chỉ báo 1 lần).
   /**
    * ghi nhóm kẹt đóng gói (SKU chưa đo). Trả true khi nhóm VỪA chuyển từ
    * không kẹt sang kẹt (để báo 1 lần, không báo mỗi lần tính lại).
@@ -1222,6 +1249,7 @@ export class OrderGroupsService {
     return before !== null && !before.packing_blocked_reason;
   }
 
+  // Chức năng: Liệt kê các SKU của nhóm chưa có hồ sơ đóng gói đủ để tính kế hoạch.
   /** Các SKU (theo shop) CHƯA có hồ sơ đóng gói đủ để tính kế hoạch. */
   async unreadyPackagingSkus(platform: MarketplacePlatform, shopId: string, skus: string[]): Promise<string[]> {
     if (skus.length === 0) return [];
@@ -1232,6 +1260,7 @@ export class OrderGroupsService {
     return skus.filter((sku) => !isPackagingProfileReady(map.get(sku)));
   }
 
+  // Chức năng: Xoá cờ kẹt đóng gói khi kế hoạch đã tính được hoặc SKU đã được đo.
   /** Xoá cờ kẹt đóng gói (kế hoạch đã tính được, hoặc kho vừa đo xong SKU). */
   async clearPackingBlocked(groupId: string): Promise<void> {
     await this.orderGroupModel.updateOne(
@@ -1240,6 +1269,7 @@ export class OrderGroupsService {
     );
   }
 
+  // Chức năng: Lấy người đóng gói (kèm tên) đang giữ từng nhóm theo kế hoạch đang hoạt động.
   /**
    * Người đóng gói đang giữ từng nhóm (theo kế hoạch đang hoạt động), kèm
    * TÊN. Kế hoạch mới lưu sẵn tên lúc giao việc; kế hoạch cũ chưa có tên thì tra users.
@@ -1267,6 +1297,7 @@ export class OrderGroupsService {
     return result;
   }
 
+  // Chức năng: Lấy tên người lấy hàng của nhiều nhóm trong 1 truy vấn (cột Người làm ở trang Nhóm đơn).
   /**
    * Tên người lấy hàng (`assigned_staff_id`) để trang Nhóm đơn hiện "ai đang làm"
    * (trước chỉ trả id; Store Owner không gọi được `staff/search` để tự dịch). 1 truy vấn cho cả danh sách.
@@ -1280,6 +1311,7 @@ export class OrderGroupsService {
     return names;
   }
 
+  // Chức năng: Danh sách đơn trong 1 nhóm cho khung chi tiết: người nhận, món hàng gộp theo SKU, trạng thái.
   /**
    * Đơn bên trong 1 nhóm cho màn chi tiết của staff vận hành (Warehouse/Packaging/Shipping
    * xem được đơn nào, món gì, giao cho ai; `GET /orders` chỉ Admin/Store Owner). Món gộp theo SKU + biến thể +
@@ -1310,6 +1342,7 @@ export class OrderGroupsService {
     }));
   }
 
+  // Chức năng: Đếm số đơn còn hiệu lực / đã hủy của nhiều nhóm trong 1 truy vấn.
   /**
    * Đếm đơn còn hiệu lực / đã hủy cho NHIỀU nhóm đơn trong 1 truy vấn
    * (Rule #16 — tránh N+1: danh sách 100 nhóm = 1 aggregation, không phải 100 lần đếm).
@@ -1385,6 +1418,7 @@ export class OrderGroupsService {
     return result;
   }
 
+  // Chức năng: Chặn thao tác khi nhóm không còn đơn nào cần xử lý (mọi đơn đã hủy).
   /**
    * Tính lại và LƯU bản sao số đơn còn hiệu lực / đã hủy lên nhóm đơn.
    * Dùng `updateOne` (không `save`) để KHÔNG tăng `__v` — tránh làm hỏng
@@ -1410,6 +1444,7 @@ export class OrderGroupsService {
     }
   }
 
+  // Chức năng: Tính lại và lưu số đơn còn hiệu lực / đã hủy lên nhóm (không đổi version).
   async refreshOrderCounts(groupId: Types.ObjectId): Promise<void> {
     try {
       const counts = await this.getOrderCountsForGroups([groupId]);
@@ -1436,6 +1471,7 @@ export class OrderGroupsService {
     }
   }
 
+  // Chức năng: Đặt cờ Đơn gộp cho mọi đơn trong nhóm theo số đơn của nhóm (> 1 đơn là gộp).
   /**
    * `is_consolidated` của MỌI đơn trong nhóm = nhóm có > 1 đơn (kể cả đơn gom đến muộn vào
    * nhóm ĐÃ CÓ), để danh sách Đơn hàng và trang chi tiết cùng ghi "Đơn gộp". Gọi sau mỗi lần đếm lại.
@@ -1450,6 +1486,7 @@ export class OrderGroupsService {
     return res.modifiedCount;
   }
 
+  // Chức năng: Cron: sửa cờ Đơn gộp bị lệch ở dữ liệu cũ.
   /** cron: sửa cờ `is_consolidated` lệch của dữ liệu cũ (nhóm > 1 đơn mà có đơn false, hoặc ngược lại). */
   async repairConsolidatedFlags(limit = 200): Promise<number> {
     const rows = await this.orderModel.aggregate<{ _id: Types.ObjectId }>([
@@ -1479,6 +1516,7 @@ export class OrderGroupsService {
     return fixed;
   }
 
+  // Chức năng: Tạo lỗi 409 khi nhóm đã bị người khác sửa (version không khớp).
   versionConflict(groupId: string, expectedVersion: number): AppException {
     return new AppException(
       ORD_GROUP_ERROR_CODES.STATE_CONFLICT,
@@ -1488,6 +1526,7 @@ export class OrderGroupsService {
     );
   }
 
+  // Chức năng: Đọc nhóm đơn theo id (có thể trong transaction); không có thì báo lỗi.
   async findOrderGroupById(groupId: string, session?: ClientSession): Promise<OrderGroupDocument> {
     if (!Types.ObjectId.isValid(groupId)) {
       throw new AppException(
@@ -1511,6 +1550,7 @@ export class OrderGroupsService {
     return group;
   }
 
+  // Chức năng: Đổi trạng thái nhóm: kiểm bảng chuyển trạng thái hợp lệ + version (409 nếu người khác vừa sửa), ghi lịch sử.
   /**
    * ===================================================================
    * Dùng CHUNG cho cả 5 endpoint fulfillment
@@ -1600,6 +1640,7 @@ export class OrderGroupsService {
     return updated;
   }
 
+  // Chức năng: Mọi đơn trong nhóm đã hủy / sự cố → tự hủy nhóm, nhả giữ chỗ tồn kho và kế hoạch đóng gói.
   /**
    * Khách AURELLE tự hủy đơn qua webhook (hoặc đơn Lazada rơi vào sự cố
    * logistics) — nếu KHÔNG còn đơn nào trong nhóm còn fulfill được, tự
@@ -1688,6 +1729,7 @@ export class OrderGroupsService {
     );
   }
 
+  // Chức năng: Bớt món khỏi số đã lấy (từ khâu đóng gói): trả kệ thì cộng lại tồn đúng ô, ghi pick_event âm.
   /**
    * ===================================================================
    * Điều chỉnh "đã lấy" từ khâu đóng gói
@@ -1853,6 +1895,7 @@ export class OrderGroupsService {
     return { restocked, withoutLocation, returned };
   }
 
+  // Chức năng: Đơn bị hủy khi chưa đóng: trả phần hàng đã lấy dư (của đơn bị hủy) về kệ.
   /**
    * ===================================================================
    * Đơn bị hủy khi nhóm CHƯA bắt đầu đóng
@@ -1934,6 +1977,7 @@ export class OrderGroupsService {
     return units;
   }
 
+  // Chức năng: Lấy 1 món thay từ kệ ngay tại bàn đóng gói (món cũ hỏng / thiếu / sai): trừ tồn, ghi sổ kho.
   /**
    * Lấy 1 món THAY từ kệ ngay tại bàn đóng gói (món cũ hỏng/
    * thiếu/sai). Trừ tồn có điều kiện như pick-item, ghi sổ kho `pack_replace` và
@@ -2022,6 +2066,7 @@ export class OrderGroupsService {
     return { binLocationId: doc.bin_location_id.toString(), remainingStock: doc.quantity_on_hand };
   }
 
+  // Chức năng: Món hỏng còn trên kệ: xuất hủy khỏi ô, ghi sổ kho lý do hỏng.
   /**
    * Món hỏng CÒN TRÊN KỆ (chưa quét): trừ `quantity` xuất hủy khỏi ô, ghi sổ kho `adjust` lý do
    * `damaged`. Món thay được quét như bình thường (pick-item) nên mỗi món hỏng tốn 2 trong kho.
@@ -2087,6 +2132,7 @@ export class OrderGroupsService {
     return { binLocationId: doc.bin_location_id.toString(), remainingStock: doc.quantity_on_hand };
   }
 
+  // Chức năng: Số đã lấy thật theo SKU của nhóm (dùng cho phiếu hoàn khi giao thất bại).
   /**
    * Số đã lấy THẬT theo SKU của đơn (lượt hiện tại, đã trừ món rút ra khi đóng
    * gói / trả kệ) — cho phiếu hoàn khi giao thất bại. Đọc pick_events nên mang đúng mã SKU
@@ -2096,11 +2142,13 @@ export class OrderGroupsService {
     return this.getPickedSkuQuantities(await this.loadGroupOrThrow(groupId));
   }
 
+  // Chức năng: Số lượng đặt theo SKU của nhóm (dùng khi nhận hàng hoàn).
   /** Số lượng ĐẶT theo SKU của group (đã loại đơn/món hủy) — cho luồng nhận hàng hoàn. */
   async getOrderedQuantitiesForGroup(groupId: string): Promise<Map<string, number>> {
     return this.getOrderedSkuQuantities(await this.loadGroupOrThrow(groupId));
   }
 
+  // Chức năng: Nhóm chờ khách xác nhận giao thiếu: mọi đơn đã trả lời hoặc quá hạn → đi tiếp sang Đã lấy xong.
   /**
    * Nhóm đang chờ khách AURELLE xác nhận giao thiếu (`customer_confirmation`): mọi đơn
    * cần hỏi đã trả lời (đồng ý = `short_ship_decision: accepted`, hủy = đơn `canceled`) HOẶC quá hạn
@@ -2156,6 +2204,7 @@ export class OrderGroupsService {
     return true;
   }
 
+  // Chức năng: Hỏa tốc thiếu hàng: quá 30 phút khách chưa chọn → tự hủy đơn; khách đồng ý → nhóm đi tiếp.
   /**
    * Hỏa tốc thiếu hàng: quá 30 phút khách chưa chọn → TỰ HỦY các đơn đó (báo website, mail báo hủy,
    * nhả giữ chỗ, trả hàng đã lấy về kệ qua luồng hủy đơn). Đơn khách đồng ý → nhóm đi tiếp: đã lấy đủ phần còn lại
@@ -2212,6 +2261,7 @@ export class OrderGroupsService {
     return true;
   }
 
+  // Chức năng: Cron: nhóm chờ khách xác nhận đã quá hạn → tự giao phần có sẵn.
   /** cron: nhóm chờ khách xác nhận đã quá hạn → tự giao phần có sẵn. */
   async resolveExpiredCustomerConfirmations(now = new Date()): Promise<number> {
     const due = await this.orderGroupModel
@@ -2229,6 +2279,7 @@ export class OrderGroupsService {
     return resolved;
   }
 
+  // Chức năng: Khi 1 đơn trong nhóm bị hủy / sự cố: hủy nhóm nếu hết đơn, còn đơn thì bỏ kế hoạch đóng gói cũ.
   /**
    * Điểm vào DUY NHẤT khi 1 đơn trong nhóm chuyển sang
    * trạng thái không fulfill được: hủy cả nhóm nếu hết đơn (N1), còn đơn
@@ -2250,6 +2301,7 @@ export class OrderGroupsService {
     }
   }
 
+  // Chức năng: Xử lý lại nhóm sau khi 1 đơn bị hủy rồi xoá cờ chờ xử lý của đơn.
   /**
    * Xử lý nhóm sau khi 1 đơn bị hủy, xong thì xoá cờ `group_resync_pending` của các đơn
    * trong nhóm. Lỗi chỉ ghi log: đơn đã hủy, cron `resyncPendingCanceledGroups` sẽ thử lại.
@@ -2270,6 +2322,7 @@ export class OrderGroupsService {
     }
   }
 
+  // Chức năng: Cron: nhóm còn đang xử lý mà không còn đơn hiệu lực → hủy nhóm đúng luồng hủy đơn.
   /**
    * Lưới an toàn thứ hai: nhóm còn ở bước xử lý (chờ lấy → đã đóng) mà KHÔNG còn đơn nào
    * fulfill được (mọi đơn đã hủy / sự cố, hoặc đơn đã bị xoá khỏi DB) → đi đúng đường hủy đơn
@@ -2313,6 +2366,7 @@ export class OrderGroupsService {
     return { groups: stale.length, failed };
   }
 
+  // Chức năng: Cron: đơn đã hủy mà nhóm chưa xử lý xong → xử lý lại nhóm.
   /** Lưới an toàn: đơn đã hủy mà nhóm chưa xử lý xong (cờ còn bật) → xử lý lại nhóm. */
   async resyncPendingCanceledGroups(limit = 100): Promise<{ groups: number; failed: number }> {
     const pending = await this.orderModel
@@ -2329,6 +2383,7 @@ export class OrderGroupsService {
     return { groups: groupIds.length, failed };
   }
 
+  // Chức năng: Nhóm đã lấy hàng nhưng chưa đóng: trả phần dư về kệ (sau khi có đơn bị hủy).
   /** Nhóm đã có hàng lấy ra nhưng chưa bắt đầu đóng → trả phần dư về kệ. Best-effort. */
   private async returnSurplusIfPicking(groupId: string): Promise<void> {
     const group = await this.orderGroupModel.findById(groupId);
@@ -2350,6 +2405,7 @@ export class OrderGroupsService {
     }
   }
 
+  // Chức năng: Nhóm đang đóng gói mà có đơn bị hủy: đánh dấu kiện của đơn đó cần tháo ra trả kệ.
   /**
    * Kế hoạch đã vào phiên đóng (packing/packed): đơn bị hủy →
    * đơn trong kế hoạch thành `canceled`, mọi kiện của đơn thành `to_unpack`
@@ -2435,11 +2491,13 @@ export class OrderGroupsService {
     return true;
   }
 
+  // Chức năng: Nhóm quay lại lấy hàng (báo hỏng): bỏ kế hoạch đóng gói cũ.
   /** Cho luồng báo hỏng khi lấy hàng: nhóm quay lại lấy hàng thì kế hoạch đóng gói cũ không còn đúng. */
   async supersedePlansForRework(groupId: string): Promise<void> {
     await this.deactivatePackingPlan(new Types.ObjectId(groupId));
   }
 
+  // Chức năng: Tắt kế hoạch đóng gói đang hoạt động (chưa đóng) và nhả giữ chỗ thùng.
   /** Kế hoạch đóng gói đang hoạt động (chưa đóng) → superseded, nhả giữ chỗ thùng. */
   private async deactivatePackingPlan(groupId: Types.ObjectId): Promise<void> {
     await this.packingPlanModel.updateMany(
@@ -2448,6 +2506,7 @@ export class OrderGroupsService {
     );
   }
 
+  // Chức năng: Đưa nhóm từ chờ duyệt / chờ đóng về Đã lấy xong để tính lại kế hoạch đóng gói.
   private async invalidateStalePackagingPlan(groupId: string): Promise<void> {
     const group = await this.orderGroupModel.findById(groupId);
     if (!group) return;
@@ -2484,6 +2543,7 @@ export class OrderGroupsService {
     );
   }
 
+  // Chức năng: Kiểm 2 đơn khác website (AURELLE ↔ Chợ Phiên) có gộp chung nhóm được không (mọi SKU nối cùng SKU nội bộ).
   /**
    * Nhóm còn "mở" cho đơn mới nhập vào không? Chỉ khi
    * chưa quét xong (awaiting_packaging/picking); từ picked trở đi danh sách
@@ -2517,6 +2577,7 @@ export class OrderGroupsService {
     });
   }
 
+  // Chức năng: Nhóm còn nhận đơn gom đến muộn không (tách tay thì không; theo trạng thái Admin cấu hình).
   async isGroupOpenForNewOrders(groupId: string): Promise<boolean> {
     const group = await this.orderGroupModel
       .findById(groupId)
@@ -2530,11 +2591,13 @@ export class OrderGroupsService {
     return (orderSyncPolicy().consolidation.openGroupStatuses as string[]).includes(group.fulfillment_status);
   }
 
+  // Chức năng: Điều kiện lọc pick_events theo lượt lấy hàng.
   roundFilter(round: number): Record<string, unknown> {
     // Event cũ (trước 21/09) không có field pick_round → coi là lượt 0.
     return round === 0 ? { pick_round: { $in: [0, null] } } : { pick_round: round };
   }
 
+  // Chức năng: Người bán hủy 1 đơn website: đơn thành đã hủy, nhóm xử lý như đơn bị hủy, báo website cho khách.
   /**
    * NGƯỜI BÁN hủy 1 đơn AURELLE (hết hàng, sai địa chỉ…) khi hàng chưa rời kho.
    * Đơn thành `canceled` (raw `seller_canceled`), nhóm xử lý như đơn bị hủy (trả hàng dư về kệ,
@@ -2554,6 +2617,7 @@ export class OrderGroupsService {
     return { order_id: String(order._id), status: OrderStatus.CANCELED };
   }
 
+  // Chức năng: Người bán hủy cả nhóm gộp với cùng lý do, trong 1 transaction.
   /**
    * NGƯỜI BÁN hủy mọi đơn còn xử lý của một nhóm gộp, cùng một lý do, trong một transaction.
    * `orderIds` là các đơn người bán đã thấy lúc xác nhận: nhóm vừa thêm/bớt đơn thì từ chối, không hủy đơn chưa ai xem.
@@ -2573,6 +2637,7 @@ export class OrderGroupsService {
     return { group_id: String(group._id), order_ids: current };
   }
 
+  // Chức năng: Hỏa tốc quá hạn → tự hủy mọi đơn còn xử lý của nhóm theo luồng người bán hủy.
   /**
    * HỎA TỐC QUÁ HẠN ĐÓNG GÓI → TỰ HỦY. Cron SLA (express-order-sla.scheduler) gọi khi nhóm
    * hỏa tốc quá `packaging_deadline` mà chưa đóng xong. Hủy mọi đơn còn xử lý của nhóm bằng đúng luồng người bán hủy
@@ -2592,10 +2657,12 @@ export class OrderGroupsService {
     return orders.length;
   }
 
+  // Chức năng: Tạo lỗi 409 khi không được phép hủy đơn.
   private sellerCancelNotAllowed(why: string, details: Record<string, unknown>): never {
     throw new AppException(ORD_GROUP_ERROR_CODES.SELLER_CANCEL_NOT_ALLOWED, why, HttpStatus.CONFLICT, details);
   }
 
+  // Chức năng: Kiểm tra rồi hủy các đơn của 1 nhóm; 1 đơn không hủy được thì không hủy đơn nào.
   /** Kiểm tra + hủy các đơn (cùng một nhóm) rồi xử lý nhóm đúng một lần. Một đơn không hủy được thì không đơn nào bị hủy. */
   private async sellerCancelOrders(
     orders: Pick<OrderDocument, '_id' | 'platform' | 'origin' | 'status' | 'consolidated_group_id'>[],
@@ -2671,6 +2738,7 @@ export class OrderGroupsService {
     this.logger.warn(`Người bán hủy đơn ${orders.map((o) => `${PLATFORM_LABELS[o.platform]} ${String(o._id)}`).join(', ')}: ${reason}`);
   }
 
+  // Chức năng: Tên người nhận của các đơn còn hiệu lực trong nhóm.
   /** Tên người nhận của các đơn còn hiệu lực trong nhóm (xem recipient-name.util). */
   async getRecipientNameSummary(groupId: string | Types.ObjectId): Promise<RecipientNameSummary> {
     const id = typeof groupId === 'string' ? new Types.ObjectId(groupId) : groupId;
@@ -2683,6 +2751,7 @@ export class OrderGroupsService {
     );
   }
 
+  // Chức năng: Nhóm có ≥ 2 tên người nhận khác nhau → báo Chủ shop, Điều phối, nhân viên kho.
   /**
    * Nhóm vừa nhận thêm đơn (gom đến muộn / gộp tay) mà có ≥ 2 tên người nhận
    * khác nhau → thông báo Chủ shop + Điều phối + nhân viên kho đang giữ nhóm, ghi sổ hoạt
@@ -2733,6 +2802,7 @@ export class OrderGroupsService {
     }
   }
 
+  // Chức năng: Đặt / bỏ hỏa tốc tay cho nhóm (Store Owner, Admin) kèm hạn đóng gói 1–24 giờ.
   /**
    * Đơn Hỏa Tốc. Store Owner/Admin tự tay đánh dấu
    * (đã xác minh Lazada KHÔNG cung cấp tín hiệu tự động — xem CLAUDE.md).
@@ -2789,6 +2859,7 @@ export class OrderGroupsService {
     return group;
   }
 
+  // Chức năng: Tính lại giữ chỗ tồn kho theo hàng hiện tại của nhóm.
   // ===================================================================
   // GIỮ CHỖ TỒN KHO
   // ===================================================================
@@ -2811,6 +2882,7 @@ export class OrderGroupsService {
     }
   }
 
+  // Chức năng: Kho vừa có thêm hàng → tự tính lại giữ chỗ cho các nhóm đang thiếu hàng (nhóm cũ trước).
   /**
    * TỰ tính lại giữ chỗ cho nhóm đang THIẾU HÀNG khi kho vừa có thêm hàng
    * (gán SKU vào ô có tồn ban đầu, nhập thêm, kiểm kê tăng, chuyển ô, phiếu nhập kho,
@@ -2862,6 +2934,7 @@ export class OrderGroupsService {
   private shortageRecheckRunning = false;
   private shortageRecheckQueued = false;
 
+  // Chức năng: Xếp lịch chạy tính lại nhóm thiếu hàng (không chạy chồng).
   /**
    * Gọi sau khi kho có thêm hàng; không chặn request. Đang chạy dở thì xếp
    * hàng đúng 1 lượt nữa (nhập liên tiếp nhiều dòng không chạy chồng nhau).
@@ -2881,6 +2954,7 @@ export class OrderGroupsService {
     });
   }
 
+  // Chức năng: Nhả phần giữ chỗ tồn kho của nhóm.
   /** Nhả phần giữ chỗ còn dư. Best-effort, không throw. */
   async releaseReservation(groupId: string): Promise<number> {
     try {
@@ -2891,6 +2965,7 @@ export class OrderGroupsService {
     }
   }
 
+  // Chức năng: Danh sách cần lấy của nhóm: số đặt + đã quét trong lượt hiện tại (không cần hồ sơ đóng gói).
   /**
    * danh sách LẤY HÀNG: số đặt + đã quét trong lượt
    * hiện tại, kèm số đo NẾU hồ sơ đã `ready`. KHÔNG chặn khi SKU chưa đo
@@ -2933,6 +3008,7 @@ export class OrderGroupsService {
     return { order_group_id: groupId, items };
   }
 
+  // Chức năng: Chia theo đơn trên danh sách lấy hàng: mỗi SKU thuộc đơn nào, bao nhiêu, người nhận là ai.
   /**
    * "Chia theo đơn" cho Picking List: mỗi SKU thuộc những đơn nào, bao nhiêu
    * cái, người nhận là ai. Lấy hàng vẫn gom theo SKU (đi kệ 1 lần), nhưng nhóm gộp nhiều

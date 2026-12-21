@@ -52,6 +52,7 @@ export class StockReservationService {
     @Optional() @InjectModel(Warehouse.name) private readonly warehouseModel?: Model<WarehouseDocument>,
   ) {}
 
+  // Chức năng: Giữ chỗ / tính lại giữ chỗ tồn kho cho 1 nhóm theo hàng hiện tại (thiếu thì gắn nhãn thiếu hàng).
   /** Giữ chỗ / tính lại cho 1 nhóm đơn theo danh sách hàng HIỆN TẠI của nó. */
   async reconcile(group: { _id: Types.ObjectId; platform: MarketplacePlatform; shop_id: string }, items: { sku: string; quantity: number }[]): Promise<ShortageItem[]> {
     const masters = await resolveMasterSkus(this.mappingModel, group.platform, group.shop_id, items.map((i) => i.sku));
@@ -135,6 +136,7 @@ export class StockReservationService {
     return shortages;
   }
 
+  // Chức năng: Kiểm kê giảm tồn của 1 mã: tính lại giữ chỗ của mọi nhóm đang giữ mã đó.
   /**
    * (10.2) — KIỂM KÊ GIẢM tồn của 1 mã trong 1 kho: tính lại giữ chỗ của mọi nhóm đang giữ mã đó.
    * Giữ chỗ tính theo TỔNG kho của mã (không theo ô). Tổng tồn còn ≥ tổng đang giữ → không đổi gì.
@@ -191,6 +193,7 @@ export class StockReservationService {
     return changed;
   }
 
+  // Chức năng: Khi quét: chặn lấy phần tồn đang giữ cho nhóm khác (nhóm giữ trước được giữ trước).
   /**
    * Đổi kho lấy hàng của nhóm đơn (nhân viên lấy ở kho khác kho hệ thống chọn).
    * Chỉ khi lượt hiện tại CHƯA quét món nào (caller kiểm tra); giữ chỗ tính lại ở caller.
@@ -234,6 +237,7 @@ export class StockReservationService {
     }
   }
 
+  // Chức năng: Khi quét lấy hàng: trừ phần đã giữ tương ứng số vừa quét (trong transaction của pick-item).
   /** Gọi TRONG transaction của pick-item: tiêu phần đã giữ tương ứng số vừa quét. */
   async consume(groupId: string, stockKey: string, quantity: number, session: ClientSession): Promise<void> {
     const res = await this.reservationModel.findOne({ order_group_id: new Types.ObjectId(groupId), stock_key: stockKey, status: 'active' }).session(session);
@@ -243,6 +247,7 @@ export class StockReservationService {
     if (take > 0) await this.totalModel.updateOne({ _id: reservationTotalId(stockKey, res.warehouse_id ?? null) }, { $inc: { reserved: -take } }, { session });
   }
 
+  // Chức năng: Món đã lấy rời giỏ (hỏng, trả kệ, đơn hủy): bớt số đã lấy để giữ chỗ tính lại đúng.
   /**
    * Bớt `quantity_picked` khi món đã lấy rời giỏ đóng gói (món hỏng bị
    * loại, trả kệ khi tháo kiện / đơn hủy). Không có thì `reconcile` tính
@@ -260,6 +265,7 @@ export class StockReservationService {
     );
   }
 
+  // Chức năng: Ghi nhận món lấy thêm (món thay lúc đóng gói) vào giữ chỗ.
   /**
    * Ghi nhận món vừa lấy thêm (món thay lúc đóng gói). Giữ chỗ còn
    * hoạt động → tiêu như quét thường; đã nhả (nhóm đã picked) → chỉ cộng bộ đếm
@@ -277,6 +283,7 @@ export class StockReservationService {
     await this.reservationModel.updateOne({ _id: res._id }, { $inc: { quantity_picked: quantity } }, { session });
   }
 
+  // Chức năng: Nhả toàn bộ phần còn giữ của nhóm (đã lấy xong / hủy).
   /** Nhả toàn bộ phần còn giữ của nhóm đơn (đã lấy xong / hủy). Idempotent. */
   async releaseGroup(groupId: string): Promise<number> {
     const gid = new Types.ObjectId(groupId);
@@ -287,10 +294,12 @@ export class StockReservationService {
     return released;
   }
 
+  // Chức năng: Danh sách dòng giữ chỗ của 1 nhóm.
   async listForGroup(groupId: string): Promise<StockReservationDocument[]> {
     return this.reservationModel.find({ order_group_id: new Types.ObjectId(groupId) }).sort({ seller_sku: 1 });
   }
 
+  // Chức năng: Số đang giữ cho đơn (chưa lấy) của nhiều mã trong 1 kho (dùng cho «Cần bổ sung»).
   /**
    * Số đang giữ cho đơn (chưa lấy) của nhiều khóa tồn trong 1 kho. Lấy hàng xong là trừ khỏi tổng
    * (consume), nên số này = hàng đơn còn cần lấy từ kệ. Dùng cho "Cần bổ sung": kệ không đủ cho đơn đang giữ.
@@ -307,6 +316,7 @@ export class StockReservationService {
     return out;
   }
 
+  // Chức năng: Tồn thực / đang giữ / khả dụng của 1 SKU ở mọi kho (dùng để đẩy tồn sang sàn).
   /**
    * Tồn thực / đã giữ / khả dụng cho 1 SKU sàn (tự tra K4b) — MỌI kho (dùng để đẩy tồn sang sàn).
    * `managed` = kho OptiPack đã có ít nhất 1 dòng tồn (ô) cho SKU này,
@@ -330,6 +340,7 @@ export class StockReservationService {
     return { stockKey: key, masterSku: master ?? null, onHand, reserved, available: Math.max(0, onHand - reserved), managed };
   }
 
+  // Chức năng: Chọn kho lấy hàng cho nhóm: kho đã gắn, hoặc kho giữ chỗ được nhiều hàng nhất.
   /**
    * Kho lấy hàng của nhóm đơn. Đã có thì dùng; chưa có thì chọn:
    * 1 kho đang hoạt động → kho đó; nhiều kho → kho giữ chỗ được nhiều đơn vị nhất
@@ -364,6 +375,7 @@ export class StockReservationService {
     return after?.warehouse_id ?? chosen;
   }
 
+  // Chức năng: Nhả giữ chỗ của các mã không còn trong nhóm.
   /** Nhả giữ chỗ đang hoạt động của các khóa không còn trong nhóm đơn. */
   private async releaseKeysNotIn(groupId: Types.ObjectId, keys: Set<string>): Promise<void> {
     const active = await this.reservationModel.find({ order_group_id: groupId, status: 'active' }).select('_id stock_key').lean();
@@ -373,6 +385,7 @@ export class StockReservationService {
     }
   }
 
+  // Chức năng: Nhả 1 dòng giữ chỗ và trừ tổng đang giữ của mã (trong transaction).
   private async releaseOne(id: Types.ObjectId, extraSet: Record<string, unknown> = {}): Promise<number> {
     return this.runTx(async (session) => {
       const r = await this.reservationModel.findOneAndUpdate(
@@ -386,6 +399,7 @@ export class StockReservationService {
     });
   }
 
+  // Chức năng: Tổng tồn thực của 1 mã (có thể trong 1 kho).
   private async onHand(master: string | undefined, platform: string, shopId: string, sku: string, warehouseId: Types.ObjectId | null, session?: ClientSession): Promise<number> {
     const agg = this.assignmentModel.aggregate<{ total: number }>([
       { $match: { ...stockFilterFor(master, platform, shopId, sku), ...(warehouseId ? { warehouse_id: warehouseId } : {}) } },
@@ -396,6 +410,7 @@ export class StockReservationService {
     return row?.total ?? 0;
   }
 
+  // Chức năng: Chạy 1 việc trong MongoDB transaction.
   private async runTx<T>(work: (session: ClientSession) => Promise<T>): Promise<T> {
     const session = await this.connection.startSession();
     try {
