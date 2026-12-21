@@ -1434,7 +1434,9 @@ export function WarehousePage() {
     if (!group?.assignedStaffId) return vi ? 'Chưa phân công' : 'Unassigned'
     if (meId && group.assignedStaffId === meId) return vi ? 'Bạn' : 'You'
     const hit = staffList.find((row) => row.staffId === group.assignedStaffId)
-    return hit?.fullName ?? (vi ? 'Nhân viên khác' : 'Another picker')
+    // 21/12/2026 — danh sách nhân viên chỉ tải khi mở hộp «Đổi người» nên trước đây hiện «Nhân viên khác» cho tới khi
+    // mở hộp đó; dùng tên BE gửi kèm nhóm (`assigned_staff_name`, trang Nhóm đơn cũng dùng) trước.
+    return hit?.fullName ?? group.assignedStaffName ?? (vi ? 'Nhân viên khác' : 'Another picker')
   }, [group, meId, staffList, vi])
 
   // Gõ tay, súng quét hay điện thoại (AOFP-526) đều đi qua đây: mã khớp dòng khác thì nhảy sang dòng đó.
