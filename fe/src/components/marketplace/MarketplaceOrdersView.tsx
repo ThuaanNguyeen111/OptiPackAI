@@ -48,6 +48,15 @@ import { distinctPlatforms, distinctRecipientNames } from '../../lib/consolidati
 import { Tooltip } from '../ui/Tooltip'
 
 /**
+ * 21/12/2026 (Thuận chốt) — ô lọc «Trạng thái» chỉ giữ 7 trạng thái đang thật sự có đơn (đếm DB 21/12:
+ * pending 100, packed 234, ready_to_ship 236, shipped 4, delivered 48, canceled 130, returned 22). Bỏ khỏi ô lọc:
+ * unpaid (1 đơn), failed, topack, toship, lost, lost_by_3pl, damaged_by_3pl, failed_delivery, shipped_back,
+ * shipped_back_success, shipped_back_failed, package_scrapped. Nhãn trạng thái trong bảng vẫn đủ (ORDER_STATUS_LABELS).
+ */
+const STATUS_FILTER_OPTIONS = ['pending', 'packed', 'ready_to_ship', 'shipped', 'delivered', 'canceled', 'returned'] as const satisfies readonly (typeof ORDER_STATUSES)[number][]
+
+
+/**
  * Ops list = CSS grid (không dùng <table>).
  * Cột Thao tác = max-content (ôm nút, sát mép phải); phần rộng thừa chia cho cột nội dung.
  */
@@ -666,7 +675,7 @@ export function MarketplaceOrdersView({
                 className="w-auto min-w-40"
                 options={[
                   { value: 'all', label: vi ? 'Trạng thái: Tất cả' : 'Status: All' },
-                  ...ORDER_STATUSES.map((status) => ({ value: String(status), label: ops
+                  ...STATUS_FILTER_OPTIONS.map((status) => ({ value: String(status), label: ops
                       ? `${vi ? 'Trạng thái' : 'Status'}: ${ORDER_STATUS_LABELS[status][locale]}`
                       : ORDER_STATUS_LABELS[status][locale] })),
                 ]}

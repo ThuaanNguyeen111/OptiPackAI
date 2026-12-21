@@ -44,7 +44,8 @@ function open(candidates: DamagedCandidate[], onSubmit = vi.fn(), initialKey = c
 }
 
 const addPhotos = () => screen.getAllByRole('button', { name: 'Thêm ảnh' }).forEach((b) => fireEvent.click(b))
-const submitButton = () => screen.getByRole('button', { name: /^Báo hỏng|^Chọn sản phẩm bị hỏng/ })
+// 21/12/2026 — bố cục 3 bước: nút gửi «Gửi báo hỏng», tóm tắt số sản phẩm/món ở chân hộp, thiếu ảnh báo trong từng thẻ.
+const submitButton = () => screen.getByRole('button', { name: 'Gửi báo hỏng' })
 
 describe('ReportDamagedDialog', () => {
   it('sản phẩm đang chọn sẵn; còn món chưa quét thì mặc định "còn trên kệ"', () => {
@@ -60,7 +61,7 @@ describe('ReportDamagedDialog', () => {
   it('chọn thêm sản phẩm khác: báo hỏng nhiều sản phẩm một lần', () => {
     const onSubmit = open([line(), line({ key: 'g1|MU-1', sku: 'MU-1', ordered: 2, picked: 2 })])
     fireEvent.click(screen.getByRole('checkbox', { name: /MU-1/ }))
-    expect(submitButton().textContent).toContain('2 sản phẩm')
+    expect(screen.getByText(/2 sản phẩm · 2 món · kho trừ 4/)).toBeTruthy()
     addPhotos()
     fireEvent.click(submitButton())
     const [[arg]] = onSubmit.mock.calls as [[{ lines: { candidate: DamagedCandidate; alreadyScanned: boolean }[] }]]
@@ -74,12 +75,12 @@ describe('ReportDamagedDialog', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: /AO-M/ }))
     const button = submitButton() as HTMLButtonElement
     expect(button.disabled).toBe(true)
-    expect(button.textContent).toContain('Chọn sản phẩm')
+    expect(screen.getByText('Chưa chọn sản phẩm')).toBeTruthy()
   })
 
   it('mỗi sản phẩm có số lượng riêng, tối đa theo trạng thái', () => {
     const onSubmit = open([line({ picked: 2 })])
-    fireEvent.click(screen.getByRole('button', { name: 'Đã quét' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Đã quét vào khay' }))
     fireEvent.click(screen.getByRole('button', { name: /Tăng số lượng AO-M/ }))
     fireEvent.click(screen.getByRole('button', { name: /Tăng số lượng AO-M/ }))
     addPhotos()
@@ -90,11 +91,11 @@ describe('ReportDamagedDialog', () => {
     })
   })
 
-  it('chưa có ảnh thì khóa nút gửi và nói còn bao nhiêu sản phẩm thiếu ảnh', () => {
+  it('chưa có ảnh thì khóa nút gửi và mỗi thẻ thiếu ảnh báo «Cần ít nhất 1 ảnh»', () => {
     open([line(), line({ key: 'g1|MU-1', sku: 'MU-1', ordered: 2, picked: 2 })])
     fireEvent.click(screen.getByRole('checkbox', { name: /MU-1/ }))
     expect((submitButton() as HTMLButtonElement).disabled).toBe(true)
-    expect(screen.getByText(/Còn 2 sản phẩm chưa có ảnh/)).toBeTruthy()
+    expect(screen.getAllByText('Cần ít nhất 1 ảnh')).toHaveLength(2)
   })
 
   it('mỗi sản phẩm hỏng có ảnh riêng: thêm ảnh cho một sản phẩm thì sản phẩm kia vẫn thiếu', () => {
@@ -102,7 +103,7 @@ describe('ReportDamagedDialog', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: /MU-1/ }))
     fireEvent.click(screen.getAllByRole('button', { name: 'Thêm ảnh' })[0] as HTMLElement)
     expect((submitButton() as HTMLButtonElement).disabled).toBe(true)
-    expect(screen.getByText(/Còn 1 sản phẩm chưa có ảnh/)).toBeTruthy()
+    expect(screen.getAllByText('Cần ít nhất 1 ảnh')).toHaveLength(1)
     fireEvent.click(screen.getAllByRole('button', { name: 'Thêm ảnh' })[1] as HTMLElement)
     fireEvent.click(submitButton())
     const [[arg]] = onSubmit.mock.calls as [[{ lines: { photoUrls: string[] }[] }]]
@@ -111,7 +112,7 @@ describe('ReportDamagedDialog', () => {
 
   it('chưa quét món nào: không chọn được "Đã quét"', () => {
     open([line({ picked: 0 })])
-    expect((screen.getByRole('button', { name: 'Đã quét' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'Đã quét vào khay' }) as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('đã lấy đủ: chỉ còn "Đã quét", mặc định chọn sẵn', () => {

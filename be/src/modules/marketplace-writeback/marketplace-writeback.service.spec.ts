@@ -48,6 +48,8 @@ function build(options: {
   single?: Record<string, unknown> | null;
   updateReturnStatus?: jest.Mock<Promise<void>, [string, Record<string, unknown>]>;
   notify?: jest.Mock;
+  /** 21/12/2026 — true = nhóm mẫu (is_demo); bỏ trống = không truyền model nhóm (như spec cũ). */
+  demoGroup?: boolean;
 }) {
   const outboxUpdate = jest.fn<Promise<object>, [Record<string, unknown>, { $set: Record<string, unknown> }]>().mockResolvedValue({});
   const outboxModel = {
@@ -71,6 +73,7 @@ function build(options: {
     { [MarketplacePlatform.AURELLE]: { updateOrderStatus, updateReturnStatus } } as never,
     returnModel as never,
     (options.notify ? { notify: options.notify } : undefined) as never,
+    (options.demoGroup === undefined ? undefined : { exists: jest.fn().mockResolvedValue(options.demoGroup ? { _id: 'g' } : null) }) as never,
   );
   return { service, outboxUpdate, updateOrderStatus, updateReturnStatus, integration, orderModel, outboxModel };
 }
@@ -336,6 +339,16 @@ describe('MarketplaceWritebackService — AOFP-330 AC3', () => {
     expect(updateOrderStatus).not.toHaveBeenCalled();
   });
 
+  it('21/12/2026 — nhóm mẫu (is_demo) → bỏ qua ngay, không gọi website, không báo Admin', async () => {
+    const notify = jest.fn().mockResolvedValue(undefined);
+    const { service, updateOrderStatus, outboxUpdate } = build({ rows: [makeRow()], orders, notify, demoGroup: true });
+    const result = await service.processPending();
+    expect(result.skipped).toBe(1);
+    expect(updateOrderStatus).not.toHaveBeenCalled();
+    expect(notify).not.toHaveBeenCalled();
+    expect(outboxUpdate.mock.calls.at(-1)?.[1].$set.state).toBe('skipped');
+  });
+
   it('lỗi lần thứ 8 → failed + báo Admin', async () => {
     const notify = jest.fn().mockResolvedValue(undefined);
     const { service, outboxUpdate } = build({
@@ -347,7 +360,8 @@ describe('MarketplaceWritebackService — AOFP-330 AC3', () => {
     const result = await service.processPending();
     expect(result.failed).toBe(1);
     expect(outboxUpdate.mock.calls.at(-1)?.[1].$set.state).toBe('failed');
-    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ recipientRole: UserRole.ADMIN, severity: 'critical' }));
+    // 21/12/2026 — hạ xuống warning (không vào tab Khẩn, không email ngay).
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ recipientRole: UserRole.ADMIN, severity: 'warning' }));
   });
 
   it('retry: chỉ dòng failed về pending với attempts 0; không còn failed → 404', async () => {

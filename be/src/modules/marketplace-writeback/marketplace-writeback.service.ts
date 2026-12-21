@@ -6,6 +6,7 @@ import { UserRole } from '../../common/enums/user-role.enum';
 import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationType } from '../notifications/enums/notification-type.enum';
 import { Order, OrderDocument } from '../orders/schemas/order.schema';
+import { OrderGroup, OrderGroupDocument } from '../order-groups/schemas/order-group.schema';
 import { Shipment, ShipmentDocument } from '../shipments/schemas/shipment.schema';
 import { ReturnRequest, ReturnRequestDocument } from '../shipments/schemas/return-request.schema';
 import { MarketplaceIntegrationService } from '../marketplace-integration/marketplace-integration.service';
@@ -123,6 +124,8 @@ export class MarketplaceWritebackService {
     @InjectModel(ReturnRequest.name) private readonly returnModel: Model<ReturnRequestDocument>,
     // AOFP-330 — báo Admin khi 1 dòng dừng hẳn (failed). @Optional: spec cũ không truyền.
     @Optional() private readonly notificationsService?: NotificationsService,
+    // 21/12/2026 — nhóm mẫu trình diễn (is_demo) không báo website. @Optional: spec cũ không truyền → xử lý như cũ.
+    @Optional() @InjectModel(OrderGroup.name) private readonly groupModel?: Model<OrderGroupDocument>,
   ) {}
 
   /** AOFP-330 — các dòng đã dừng (failed), mới nhất trước. */
@@ -236,6 +239,12 @@ export class MarketplaceWritebackService {
     row: MarketplaceStatusOutboxDocument,
     tokens: Map<string, string>,
   ): Promise<'sent' | 'skipped'> {
+    // 21/12/2026 (Thuận chốt) — nhóm MẪU (dữ liệu demo, shop giả như DEMO-THUNG-3-NGUOI) không có website thật để
+    // nhận: bỏ qua ngay, không thử 8 lần, không báo Admin (trước đây mỗi lần đổi trạng thái sinh 1 chuông đỏ).
+    if (this.groupModel && (await this.groupModel.exists({ _id: row.order_group_id, is_demo: true }))) {
+      await this.markDone(row, 'skipped', 'Nhóm mẫu trình diễn — không báo website.');
+      return 'skipped';
+    }
     if (row.kind === 'return_status') return this.processReturn(row, tokens);
 
     // 28/10/2026 (G2) — trạng thái giao của RIÊNG 1 đơn (sự kiện hãng theo kiện của đơn đó).
@@ -484,7 +493,9 @@ export class MarketplaceWritebackService {
       await this.notificationsService.notify({
         recipientRole: UserRole.ADMIN,
         type: NotificationType.SYNC_FAILED,
-        severity: 'critical',
+        // 21/12/2026 (Thuận chốt) — hạ từ critical xuống warning: không vào tab Khẩn, không gửi email ngay
+        // (chỉ trong app + email tổng hợp 08:00 theo notification-email-policy). Khung "Báo website lỗi" giữ nguyên.
+        severity: 'warning',
         title: `Báo website thất bại: "${row.status}"`,
         message: `Đã thử ${String(MAX_WRITEBACK_ATTEMPTS)} lần không gửi được trạng thái "${row.status}" lên website (${message.slice(0, 200)}). Vào Kết nối sàn → Báo website lỗi để bấm "Gửi lại".`,
         relatedEntityType: 'order_group',

@@ -1,6 +1,5 @@
 import { useState } from 'react'
-import { MapPin, Minus, PackageX, Plus } from 'lucide-react'
-import { Alert } from '../ui/Alert'
+import { AlertTriangle, MapPin, Minus, PackageX, Plus } from 'lucide-react'
 import { Button } from '../ui/Button'
 import { Checkbox } from '../ui/Choice'
 import { Textarea } from '../ui/Input'
@@ -120,11 +119,20 @@ export function ReportDamagedDialog({
       icon={<PackageX className="text-danger" />}
       title={t('Báo hàng hỏng', 'Report damaged items')}
       description={t(
-        'Món hỏng bị bỏ hẳn khỏi kho. Bạn lấy món mới thay — mỗi món hỏng trừ 2 trong kho (1 món hỏng + 1 món thay).',
-        'Damaged items are written off. Pick replacements — each damaged item costs 2 from stock (1 damaged + 1 replacement).',
+        'Món hỏng bị bỏ khỏi kho; lấy món mới thay vào.',
+        'Damaged items are written off; pick replacements.',
       )}
       footer={
         <>
+          {/* 21/12/2026 — tóm tắt ở chân hộp: mỗi món hỏng trừ 2 trong kho (1 món hỏng + 1 món thay). */}
+          <span className="mr-auto self-center text-sm text-ink-muted">
+            {lines.length === 0
+              ? t('Chưa chọn sản phẩm', 'No product selected')
+              : t(
+                `${String(lines.length)} sản phẩm · ${String(totalUnits)} món · kho trừ ${String(totalUnits * 2)}`,
+                `${String(lines.length)} products · ${String(totalUnits)} items · stock −${String(totalUnits * 2)}`,
+              )}
+          </span>
           <Button variant="secondary" onClick={onClose} disabled={busy}>
             {t('Hủy', 'Cancel')}
           </Button>
@@ -136,9 +144,7 @@ export function ReportDamagedDialog({
           >
             {busy
               ? t('Đang gửi…', 'Sending…')
-              : lines.length === 0
-                ? t('Chọn sản phẩm bị hỏng', 'Pick damaged products')
-                : t(`Báo hỏng ${String(lines.length)} sản phẩm · ${String(totalUnits)} món`, `Report ${String(lines.length)} products · ${String(totalUnits)} items`)}
+              : t('Gửi báo hỏng', 'Send report')}
           </Button>
         </>
       }
@@ -151,13 +157,20 @@ export function ReportDamagedDialog({
               {t(`Đã chọn ${String(lines.length)}/${String(candidates.length)}`, `${String(lines.length)}/${String(candidates.length)} selected`)}
             </span>
           </legend>
-          <ul className="max-h-[22rem] space-y-1.5 overflow-y-auto pr-0.5">
+          <ul className="max-h-[26rem] space-y-1.5 overflow-y-auto pr-0.5">
             {candidates.map((row) => {
               const on = selected.includes(row.key)
               const rules = rowRules(row, choices[row.key])
+              const rowPhotos = photos[row.key] ?? []
               return (
-                <li key={row.key} className={cn('rounded-md border', on ? 'border-danger/40 bg-danger-soft' : 'border-line')}>
-                  <label className={cn('flex items-center gap-2.5 px-3 py-2', rules.usable ? 'cursor-pointer' : 'cursor-not-allowed opacity-50')}>
+                <li key={row.key} className={cn('rounded-lg border', on ? 'border-danger/50 bg-surface shadow-sm' : 'border-line')}>
+                  <label
+                    className={cn(
+                      'flex items-center gap-2.5 px-3 py-2',
+                      on && 'rounded-t-lg bg-danger-soft',
+                      rules.usable ? 'cursor-pointer' : 'cursor-not-allowed opacity-50',
+                    )}
+                  >
                     <Checkbox checked={on} disabled={!rules.usable || busy} onChange={() => toggle(row.key)} />
                     <span className="min-w-0 flex-1">
                       <span className="block break-all font-mono text-sm font-semibold">{row.sku}</span>
@@ -181,27 +194,50 @@ export function ReportDamagedDialog({
                   </label>
 
                   {on ? (
-                    <div className="space-y-2 border-t border-danger/20 px-3 py-2.5">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-xs font-medium text-ink-muted">{t('Món hỏng', 'Item is')}</span>
-                        {[
-                          { scanned: false, enabled: rules.canShelf, label: t('Còn trên kệ', 'On the shelf'), hint: t('Chưa quét: trừ 1 xuất hủy ngay, món thay trừ khi quét.', 'Not scanned: written off now, the replacement is deducted when scanned.') },
-                          { scanned: true, enabled: rules.canScanned, label: t('Đã quét', 'Scanned'), hint: t('Đã quét: bỏ khỏi số đã lấy, không cộng lại kệ; món thay trừ khi quét.', 'Scanned: removed from the picked count, not returned to the shelf; the replacement is deducted when scanned.') },
-                        ].map((option) => (
-                          <Button
-                            key={String(option.scanned)}
-                            variant="secondary"
-                            size="sm"
-                            aria-pressed={rules.scanned === option.scanned}
-                            disabled={!option.enabled || busy}
-                            title={option.hint}
-                            onClick={() => patch(row.key, { scanned: option.scanned, typed: null })}
-                            className={cn(rules.scanned === option.scanned && 'border-danger bg-surface text-danger')}
-                          >
-                            {option.label}
-                          </Button>
-                        ))}
-                        <span className="ml-auto flex items-center gap-1.5">
+                    // 21/12/2026 — 3 bước rõ ràng (Thuận chọn): ① ở đâu ② bao nhiêu ③ ảnh; lỗi thiếu ảnh báo ngay trong thẻ.
+                    <ol className="divide-y divide-line border-t border-danger/20">
+                      <li className="space-y-1.5 px-3 py-2.5">
+                        <p className="text-sm font-medium">
+                          <span className="mr-1.5 text-danger">①</span>
+                          {t('Món hỏng đang ở đâu?', 'Where is the damaged item?')}
+                        </p>
+                        <div className="grid grid-cols-2 gap-2">
+                          {[
+                            { scanned: false, enabled: rules.canShelf, label: t('Còn trên kệ', 'On the shelf'), sub: t('chưa quét', 'not scanned') },
+                            { scanned: true, enabled: rules.canScanned, label: t('Đã quét vào khay', 'Already scanned'), sub: t('đã tính vào số đã lấy', 'counted as picked') },
+                          ].map((option) => {
+                            const active = rules.scanned === option.scanned
+                            return (
+                              <Button
+                                key={String(option.scanned)}
+                                variant="secondary"
+                                aria-label={option.label}
+                                aria-pressed={active}
+                                disabled={!option.enabled || busy}
+                                onClick={() => patch(row.key, { scanned: option.scanned, typed: null })}
+                                className={cn(
+                                  'h-auto flex-col items-start gap-0 px-3 py-2 text-left',
+                                  active && 'border-danger bg-danger-soft text-danger',
+                                )}
+                              >
+                                <span className={cn('block text-sm', active && 'font-semibold')}>{option.label}</span>
+                                <span className={cn('block text-xs font-normal', active ? 'text-danger/80' : 'text-ink-muted')}>{option.sub}</span>
+                              </Button>
+                            )
+                          })}
+                        </div>
+                        <p className="text-xs text-ink-muted">
+                          {rules.scanned
+                            ? t('Bỏ khỏi số đã lấy, không cộng lại kệ. Quét món mới thay vào.', 'Removed from the picked count, not returned to the shelf. Scan a replacement.')
+                            : t('Trừ 1 món hỏng khỏi kho ngay. Món thay trừ khi quét.', 'Written off now. The replacement is deducted when scanned.')}
+                        </p>
+                      </li>
+                      <li className="flex items-center justify-between gap-3 px-3 py-2.5">
+                        <p className="text-sm font-medium">
+                          <span className="mr-1.5 text-danger">②</span>
+                          {t('Số món hỏng', 'Damaged quantity')}
+                        </p>
+                        <span className="flex items-center gap-1.5">
                           <Button
                             variant="secondary"
                             size="sm"
@@ -227,37 +263,41 @@ export function ReportDamagedDialog({
                             <Plus />
                           </Button>
                         </span>
-                      </div>
-                      <div>
-                        <p className="text-xs font-medium text-ink-muted">
-                          {t('Ảnh tình trạng sản phẩm này', 'Photos of this product')}{' '}
-                          <span className="text-danger">{t('(bắt buộc, tối đa 3 ảnh)', '(required, up to 3)')}</span>
+                      </li>
+                      <li className="px-3 py-2.5">
+                        <p className="text-sm font-medium">
+                          <span className="mr-1.5 text-danger">③</span>
+                          {t('Ảnh tình trạng', 'Condition photos')}{' '}
+                          <span className="text-xs font-normal text-ink-muted">{t('(bắt buộc, tối đa 3)', '(required, up to 3)')}</span>
                         </p>
                         <SealPhotoPicker
-                          value={photos[row.key] ?? []}
+                          value={rowPhotos}
                           onChange={(urls) => setPhotos((prev) => ({ ...prev, [row.key]: urls }))}
                           required
+                          addMenu
                           vi={vi}
                           disabled={busy}
+                          phoneLabel={`${t('Hàng hỏng', 'Damaged')} ${row.sku}`}
                           onBusyChange={(on) => setUploadingFor(row.key, on)}
                         />
-                      </div>
-                    </div>
+                        {rowPhotos.length === 0 ? (
+                          <p role="status" className="mt-1.5 inline-flex items-center gap-1 text-xs font-medium text-warning">
+                            <AlertTriangle className="size-3.5" aria-hidden />
+                            {t('Cần ít nhất 1 ảnh', 'At least 1 photo required')}
+                          </p>
+                        ) : null}
+                      </li>
+                    </ol>
                   ) : null}
                 </li>
               )
             })}
           </ul>
-          {lines.length > 0 && missingPhoto.length > 0 ? (
-            <p role="status" className="mt-2 text-xs font-medium text-danger">
-              {t(`Còn ${String(missingPhoto.length)} sản phẩm chưa có ảnh — mỗi sản phẩm hỏng cần ảnh riêng.`, `${String(missingPhoto.length)} product(s) still need a photo — each damaged product needs its own.`)}
-            </p>
-          ) : null}
         </fieldset>
 
         <div>
           <label htmlFor="damaged-note" className="block text-sm font-semibold">
-            {t('Ghi chú', 'Note')} <span className="font-normal text-ink-muted">{t('(không bắt buộc, áp cho cả lần báo)', '(optional, applies to the whole report)')}</span>
+            {t('Ghi chú', 'Note')} <span className="font-normal text-ink-muted">{t('(không bắt buộc)', '(optional)')}</span>
           </label>
           <div className="mt-1.5 flex flex-wrap gap-1.5">
             {QUICK_NOTES.map((item) => {
@@ -290,17 +330,11 @@ export function ReportDamagedDialog({
           </p>
         </div>
 
-        <Alert tone="warning" title={t('Sau khi gửi', 'After sending')}>
-          <ul className="list-disc space-y-0.5 pl-4">
-            <li>{t('Admin và Chủ cửa hàng nhận thông báo kèm mã đơn.', 'Admins and the Store Owner are notified with the order code.')}</li>
-            <li>
-              {returnsToPicking
-                ? t('Nhóm đã lấy xong sẽ quay lại bước «Đang lấy hàng» để đổi món.', 'A group that was already picked returns to picking so you can replace the items.')
-                : t('Nhóm vẫn ở bước lấy hàng — quét món mới thay vào.', 'The group stays in picking — scan the replacements.')}
-            </li>
-            <li>{t('Nếu kệ không còn món thay, dừng món này — khi có hàng, tải lại rồi quét tiếp.', 'If the shelf has no replacement, stop this SKU — restock, then refresh and scan again.')}</li>
-          </ul>
-        </Alert>
+        <p className="rounded-md bg-surface-alt px-3 py-2 text-xs text-ink-muted">
+          {returnsToPicking
+            ? t('Gửi xong: Admin và Chủ cửa hàng được báo; nhóm đã lấy xong quay lại bước lấy hàng để quét món thay.', 'After sending: Admins and the Store Owner are notified; the picked group returns to picking to scan replacements.')
+            : t('Gửi xong: Admin và Chủ cửa hàng được báo; nhóm vẫn ở bước lấy hàng — quét món thay vào. Kệ hết món thay thì dừng món này.', 'After sending: Admins and the Store Owner are notified; keep picking and scan the replacements. If the shelf has none, stop this SKU.')}
+        </p>
 
         {error ? (
           <p role="alert" className="text-sm font-medium text-danger">
