@@ -65,8 +65,11 @@ describe('ArrangementAlternativesCard — AOFP-699', () => {
   it('bấm cả dòng để xem sơ đồ; chỉ cách có tọa độ mới bấm được', () => {
     const onSelect = vi.fn()
     render(<AlternativesList data={data} select={{ selected: data.rows[0]!, onSelect }} />)
-    expect(screen.getAllByRole('button')).toHaveLength(2)
-    expect(screen.getByRole('button', { pressed: true }).textContent).toContain('Cách đang chọn')
+    expect(screen.getAllByRole('button', { expanded: false })).toHaveLength(1)
+    expect(screen.getByRole('button', { expanded: true }).textContent).toContain('Cách đang chọn')
+    // Dòng đang chọn mở sơ đồ + từng bước ngay bên dưới.
+    expect(screen.getByRole('img', { name: /Sơ đồ khối CTN-005/ })).toBeTruthy()
+    expect(screen.getByText(/Đặt đủ 3 bước/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: /Đặt DAM lên trên KINH/ }))
     expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ kind: 'stack_on_fragile' }))
   })

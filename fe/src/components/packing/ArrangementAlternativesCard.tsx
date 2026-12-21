@@ -1,5 +1,12 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { CircleCheck, CircleMinus, CircleX, ShieldCheck, TriangleAlert } from 'lucide-react';
+import {
+  ChevronDown,
+  CircleCheck,
+  CircleMinus,
+  CircleX,
+  ShieldCheck,
+  TriangleAlert,
+} from 'lucide-react';
 import { getArrangementAlternatives } from '../../api/packing-plan.api';
 import { formatApiError } from '../../lib/api';
 import type {
@@ -154,7 +161,7 @@ type Select = {
   onSelect: (row: ArrangementAlternative) => void;
 };
 
-/** Một dòng gọn: kết luận + tên cách + lý do một dòng. Có sơ đồ thì cả dòng bấm được để xem. */
+/** Một dòng gọn: kết luận + tên cách + lý do. Có sơ đồ thì bấm dòng để mở sơ đồ + từng bước ngay bên dưới. */
 function AlternativeRow({ row, select }: { row: ArrangementAlternative; select?: Select }) {
   const v = VERDICT[row.verdict];
   const failedAt = row.failedStep != null ? row.placements[row.failedStep - 1] : undefined;
@@ -164,8 +171,10 @@ function AlternativeRow({ row, select }: { row: ArrangementAlternative; select?:
     <span className="grid w-full min-w-0 grid-cols-[1rem_minmax(0,1fr)_auto] items-start gap-x-2 text-left">
       <v.Icon className={`mt-0.5 size-4 ${v.tone}`} aria-hidden />
       <span className="min-w-0">
-        <span className="block truncate text-sm font-medium text-ink">{row.title}</span>
-        <span className="line-clamp-2 text-xs font-normal text-ink-muted">
+        <span className="block text-sm leading-snug font-medium text-ink">{row.title}</span>
+        <span
+          className={`mt-0.5 block text-xs leading-snug font-normal whitespace-normal text-ink-muted ${active ? '' : 'line-clamp-2'}`}
+        >
           <span className={`font-semibold ${v.tone}`}>{v.label}</span>
           {failedAt ? (
             <>
@@ -188,20 +197,34 @@ function AlternativeRow({ row, select }: { row: ArrangementAlternative; select?:
       )}
     </span>
   );
+  if (!viewable) {
+    return (
+      <li>
+        <div className="px-3 py-2.5">{body}</div>
+      </li>
+    );
+  }
   return (
-    <li>
-      {viewable ? (
-        <Button
-          variant="ghost"
-          size="sm"
-          aria-pressed={active}
-          onClick={() => select.onSelect(row)}
-          className={`h-auto w-full justify-start rounded-md px-2.5 py-2 font-normal ${active ? 'bg-primary-soft ring-1 ring-primary hover:bg-primary-soft' : ''}`}
-        >
-          {body}
-        </Button>
-      ) : (
-        <div className="px-2.5 py-2">{body}</div>
+    <li className={active ? 'overflow-hidden rounded-lg border border-primary bg-surface' : ''}>
+      <Button
+        variant="ghost"
+        size="sm"
+        aria-expanded={active}
+        aria-pressed={active}
+        onClick={() => select.onSelect(row)}
+        className={`h-auto w-full justify-start px-3 py-2.5 font-normal ${active ? 'rounded-none bg-primary-soft hover:bg-primary-soft' : 'rounded-lg'}`}
+      >
+        {body}
+        <ChevronDown
+          className={`mt-0.5 size-4 shrink-0 self-start text-ink-subtle transition-transform ${active ? 'rotate-180' : ''}`}
+          aria-hidden
+        />
+      </Button>
+      {active && (
+        <div className="space-y-3 border-t border-line p-3">
+          <IsoStackView row={row} />
+          <StepChain row={row} />
+        </div>
       )}
     </li>
   );
@@ -219,8 +242,8 @@ function Group({
   if (rows.length === 0) return null;
   return (
     <div>
-      {title ? <h4 className="px-2.5 pb-0.5 text-xs font-semibold text-ink-subtle">{title}</h4> : null}
-      <ul className="space-y-0.5">
+      {title ? <h4 className="px-3 pb-1 text-xs font-semibold text-ink-subtle">{title}</h4> : null}
+      <ul className="space-y-1">
         {rows.map((r, i) => (
           <AlternativeRow key={i} row={r} select={select} />
         ))}
@@ -294,32 +317,19 @@ function defaultViewRow(rows: ArrangementAlternative[]): ArrangementAlternative 
   );
 }
 
-/** Cột sơ đồ: sơ đồ khối của cách đang xem, rồi từng bước đặt món ngay bên dưới. */
-function SharedViewer({ row }: { row: ArrangementAlternative }) {
-  return (
-    <div className="min-w-0 space-y-2.5">
-      <IsoStackView row={row} />
-      <StepChain row={row} />
-    </div>
-  );
-}
-
 /** Phần thân (thuần, để test/xem thử): kết luận → sơ đồ + từng bước của cách đang xem | danh sách cách. */
 export function AlternativesPanel({ data }: { data: ArrangementAlternatives }) {
-  const [picked, setPicked] = useState<ArrangementAlternative | null>(null);
-  const viewing = picked ?? defaultViewRow(data.rows);
-  const select: Select = { selected: viewing, onSelect: setPicked };
+  // undefined = chưa bấm gì (mở sẵn cách mặc định); null = đã đóng hết.
+  const [picked, setPicked] = useState<ArrangementAlternative | null | undefined>(undefined);
+  const open = picked === undefined ? defaultViewRow(data.rows) : picked;
+  const select: Select = {
+    selected: open,
+    onSelect: (row) => setPicked(row === open ? null : row),
+  };
   return (
-    <div className="@container space-y-4">
+    <div className="space-y-4">
       <Summary data={data} />
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 @3xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] @3xl:items-start">
-        {viewing && (
-          <div className="min-w-0 @3xl:sticky @3xl:top-4">
-            <SharedViewer key={data.rows.indexOf(viewing)} row={viewing} />
-          </div>
-        )}
-        <AlternativesList data={data} select={select} />
-      </div>
+      <AlternativesList data={data} select={select} />
     </div>
   );
 }
