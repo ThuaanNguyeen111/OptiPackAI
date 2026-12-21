@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react'
-import { Camera, ImagePlus } from 'lucide-react'
+import { Camera, ImagePlus, Plus } from 'lucide-react'
 import { uploadProofPhotos } from '../../api/proof-photos.api'
 import { formatApiError } from '../../lib/api'
 import { cloudinaryThumb } from '../../lib/cloudinary-thumb'
@@ -26,6 +26,7 @@ export function SealPhotoPicker({
   onBusyChange,
   phoneLabel,
   compact,
+  addMenu,
 }: {
   value: string[]
   onChange: (urls: string[]) => void
@@ -42,11 +43,14 @@ export function SealPhotoPicker({
   phoneLabel?: string
   /** AOFP-526 — nằm trong khung các bước niêm phong: bước đã ghi số ảnh + bắt buộc, nút gọn một hàng. */
   compact?: boolean
+  /** 21/12/2026 — hộp Báo hàng hỏng: ô ảnh + 1 nút «Thêm ảnh» mở 3 cách thêm (điện thoại / webcam / ảnh có sẵn). */
+  addMenu?: boolean
 }): ReactElement {
   const fileRef = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [cameraOpen, setCameraOpen] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
   const valueRef = useRef(value)
   useEffect(() => {
     valueRef.current = value
@@ -63,6 +67,7 @@ export function SealPhotoPicker({
       const urls = await uploadProofPhotos(files.slice(0, room))
       valueRef.current = [...valueRef.current, ...urls]
       onChange(valueRef.current)
+      setMenuOpen(false)
     } catch (err: unknown) {
       setError(formatApiError(err))
     } finally {
@@ -77,7 +82,41 @@ export function SealPhotoPicker({
       id={id}
       className={`${compact ? 'mt-1.5' : 'mt-2'} space-y-1.5 ${problem ? 'rounded-lg border border-danger bg-danger-soft p-2' : ''}`}
     >
-      <div className="flex flex-wrap items-center gap-2">
+      {addMenu ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {value.map((url, i) => (
+            <RemovablePhoto
+              key={url}
+              src={cloudinaryThumb(url)}
+              href={url}
+              alt={`${vi ? 'Ảnh' : 'Photo'} ${String(i + 1)}`}
+              imgClassName="size-16 rounded-md object-cover"
+              disabled={disabled || busy}
+              removeLabel={vi ? `Bỏ ảnh ${String(i + 1)}` : `Remove photo ${String(i + 1)}`}
+              onRemove={() => {
+                valueRef.current = value.filter((_, j) => j !== i)
+                onChange(valueRef.current)
+              }}
+            />
+          ))}
+          {room > 0 ? (
+            <Button
+              variant="secondary"
+              aria-expanded={menuOpen}
+              disabled={disabled || busy}
+              onClick={() => setMenuOpen((open) => !open)}
+              className="size-16 h-16 flex-col gap-0.5 border-2 border-dashed px-1 text-xs text-ink-muted"
+            >
+              <Plus className="size-4" aria-hidden />
+              {busy ? (vi ? 'Đang tải' : 'Uploading') : vi ? 'Thêm ảnh' : 'Add photo'}
+            </Button>
+          ) : null}
+          <span className="text-xs text-ink-muted">
+            {String(value.length)}/{String(MAX_PHOTOS)}
+          </span>
+        </div>
+      ) : null}
+      <div className={addMenu && !menuOpen ? 'hidden' : 'flex flex-wrap items-center gap-2'}>
         <input
           ref={fileRef}
           type="file"
@@ -96,6 +135,7 @@ export function SealPhotoPicker({
             onPhotos={(urls) => {
               valueRef.current = [...valueRef.current, ...urls].slice(0, MAX_PHOTOS)
               onChange(valueRef.current)
+              setMenuOpen(false)
             }}
           />
         )}
@@ -126,11 +166,11 @@ export function SealPhotoPicker({
         >
           {vi ? 'Chọn ảnh có sẵn' : 'Choose photo'}
         </Button>
-        {required && value.length === 0 && !problem && !compact ? (
+        {required && value.length === 0 && !problem && !compact && !addMenu ? (
           <span className="text-xs text-ink-muted max-sm:w-full">{vi ? 'Bắt buộc ít nhất 1 ảnh.' : 'At least 1 photo required.'}</span>
         ) : null}
       </div>
-      {value.length > 0 ? (
+      {value.length > 0 && !addMenu ? (
         <div className="flex flex-wrap gap-2 pt-2">
           {value.map((url, i) => (
             <RemovablePhoto
