@@ -104,7 +104,6 @@ type Rung = {
   why?: (r: BoxComparisonRow) => string
 }
 
-const code = (r: BoxComparisonRow): ReactNode => <span className="font-mono font-semibold">{r.boxCode}</span>
 const cm = (mm: number): string => formatCm(mmToCm(mm))
 
 /** Món của đơn gộp theo SKU, số đo theo chỗ đặt (đã xoay) — đủ để người đọc hình dung đầu vào. */
@@ -312,6 +311,33 @@ const toRung = (st: TraceStep): Rung => ({
   ),
   dropped: [],
 })
+
+/** Cỡ lòng thùng lấy từ tên ("… 190×170×70 mm lọt lòng") đổi sang cm; không có số thì để trống. */
+function sizeCm(name: string): string {
+  const m = /(\d+(?:[.,]\d+)?)\s*[×x]\s*(\d+(?:[.,]\d+)?)(?:\s*[×x]\s*(\d+(?:[.,]\d+)?))?\s*mm/.exec(name)
+  if (!m) return ''
+  return `${[m[1], m[2], m[3]].filter((v): v is string => v != null).map((v) => cm(Number(v.replace(',', '.')))).join(' × ')} cm`
+}
+
+/** Thùng bị bỏ ở một bước: bảng gọn mã | cỡ | lý do; lý do giống hệt nhau thì nói một lần ở trên. */
+function DroppedList({ rows, why }: { rows: BoxComparisonRow[]; why?: (r: BoxComparisonRow) => string }) {
+  const reasons = rows.map((r) => why?.(r) ?? r.verdict)
+  const same = reasons.every((x) => x === reasons[0])
+  return (
+    <div className="mt-1.5 space-y-1 text-xs">
+      {same && reasons[0] ? <p className="text-ink">Cùng lý do: {reasons[0]}</p> : null}
+      <dl className={`grid gap-x-3 gap-y-1 ${same ? 'grid-cols-[auto_1fr]' : 'grid-cols-[auto_auto_minmax(0,1fr)]'}`}>
+        {rows.map((r, i) => (
+          <div key={r.boxCode} className="contents">
+            <dt className="font-mono font-semibold text-ink">{r.boxCode}</dt>
+            <dd className="tabular-nums whitespace-nowrap text-ink-muted">{sizeCm(r.boxName) || shortBoxName(r.boxName)}</dd>
+            {same ? null : <dd className="text-ink-muted">{reasons[i]}</dd>}
+          </div>
+        ))}
+      </dl>
+    </div>
+  )
+}
 
 /** Tên thùng bỏ phần kích thước "300×200×150 mm lọt lòng" — kích thước đã có ở ô Lòng thùng. */
 function shortBoxName(name: string): string {
@@ -534,7 +560,7 @@ function funnelRungs(rows: BoxComparisonRow[], prefer: SolvePreference): { rungs
 }
 
 /** Danh sách bước đánh số: mỗi bước ghi rõ trước → còn lại, loại bao nhiêu; danh sách bị loại bấm mới mở. */
-function RungList({ rungs, numbered = true }: { rungs: Rung[]; numbered?: boolean }) {
+export function RungList({ rungs, numbered = true }: { rungs: Rung[]; numbered?: boolean }) {
   const num = formatCompactCount
   return (
     <ol className="space-y-0.5">
@@ -568,13 +594,7 @@ function RungList({ rungs, numbered = true }: { rungs: Rung[]; numbered?: boolea
                     <ChevronRight className="size-3.5 transition-transform group-open:rotate-90" aria-hidden />
                     Xem {rung.dropped.length} {rung.unit ?? 'loại'} bị bỏ
                   </summary>
-                  <ul className="mt-1.5 space-y-0.5 border-l-2 border-danger/30 pl-2.5 text-xs text-ink-muted">
-                    {rung.dropped.map((r) => (
-                      <li key={r.boxCode}>
-                        {code(r)} {r.boxName} — {rung.why?.(r)}
-                      </li>
-                    ))}
-                  </ul>
+                  <DroppedList rows={rung.dropped} why={rung.why} />
                 </details>
               ) : null}
             </div>
