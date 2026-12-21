@@ -522,18 +522,27 @@ export function planWeights(plan: PackingPlan | null): PlanWeights {
 }
 
 /** AOFP-699 — cách xếp khác trong cùng thùng của 1 kiện và vì sao không chọn. */
-export type ArrangementVerdict = 'invalid' | 'worse' | 'tie' | 'better'
+export type ArrangementVerdict = 'chosen' | 'invalid' | 'worse' | 'tie' | 'better'
 export interface ArrangementAlternative {
-  kind: 'stack_on_fragile' | 'hard_on_soft' | 'less_fold' | 'rotate' | 'mirror' | 'drop_material' | 'other_box'
+  kind: 'chosen' | 'stack_on_fragile' | 'hard_on_soft' | 'less_fold' | 'rotate' | 'mirror' | 'drop_material' | 'other_box'
   title: string
   verdict: ArrangementVerdict
   reason: string
   violationCodes: string[]
   fillRatio: number | null
   tier: string | null
+  /** Thùng của cách này (đã cắt hạ); null = không có cảnh 3D. */
+  box: PackingPlanParcel['box'] | null
+  /** Tọa độ theo thứ tự bước (step 1..n). */
+  placements: Omit<PackingPlacement, 'orderId' | 'layer'>[]
+  /** Bước đầu tiên sai luật (1-based); null = đi hết mọi bước. */
+  failedStep: number | null
+  failedItemKeys: string[]
 }
 export interface ArrangementAlternatives {
   prefer: string
+  /** Nhãn chứng minh của đơn chứa kiện. */
+  proof: ProofLabel | null
   /** null = đã dựng; có chuỗi = lý do không dựng được (kiện đóng tay, dữ liệu cũ). */
   unavailableReason: string | null
   rows: ArrangementAlternative[]

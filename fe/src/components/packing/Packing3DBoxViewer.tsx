@@ -97,6 +97,9 @@ function ModeMessage({
   )
 }
 
+/* eslint-disable-next-line no-restricted-syntax -- màu vật liệu của cảnh 3D */
+const VIOLATION_TINT = '#dc2626'
+
 /** Nút nổi trên cảnh 3D. */
 const stageButton =
   'bg-stage-3d-control text-stage-3d-ink hover:bg-stage-3d-control-hover hover:text-stage-3d-ink focus-visible:outline-stage-3d-ink'
@@ -111,9 +114,11 @@ function ParcelGuidePlayer({
   stepIndex,
   onStepIndexChange,
   showCaption,
+  highlightKeys,
 }: {
   plan: PackingPlan
   parcel: PackingPlanParcel
+  highlightKeys?: string[]
   autoRotate: boolean
   vi: boolean
   onOpenDetail?: () => void
@@ -138,12 +143,16 @@ function ParcelGuidePlayer({
     [orderIds],
   )
   const tintOf = useMemo(() => {
+    // AOFP-699 — món vi phạm luật ở cách xếp bị loại: tô đỏ để thấy ngay món nào sai.
+    if (highlightKeys?.length) {
+      return (p: PackingPlacement): string | undefined => (highlightKeys.includes(p.itemKey) ? VIOLATION_TINT : undefined)
+    }
     if (!shared) return undefined
     return (p: PackingPlacement): string | undefined => {
       const at = orderIds?.indexOf(p.orderId ?? parcel.orderId ?? '') ?? -1
       return at >= 0 ? orderColor(at) : undefined
     }
-  }, [shared, orderIds, parcel.orderId])
+  }, [shared, orderIds, parcel.orderId, highlightKeys])
   const [localIndex, setLocalIndex] = useState(0)
   // Có onStepIndexChange thì bước do ngoài giữ (đồng bộ với danh sách bước chữ).
   const index = Math.min(steps.length - 1, Math.max(0, onStepIndexChange ? (stepIndex ?? 0) : localIndex))
@@ -379,8 +388,11 @@ export function Packing3DBoxViewer({
   stepIndex,
   onStepIndexChange,
   showCaption = true,
+  highlightKeys,
 }: {
   plan: PackingPlan | null
+  /** AOFP-699 — itemKey các món tô đỏ (món sai luật ở cách xếp bị loại). */
+  highlightKeys?: string[]
   /** Kiện đang xem; không truyền = kiện đầu tiên. */
   parcelNo?: number | null
   onParcelChange?: (parcelNo: number) => void
@@ -484,6 +496,7 @@ export function Packing3DBoxViewer({
             stepIndex={stepIndex}
             onStepIndexChange={onStepIndexChange}
             showCaption={showCaption}
+            highlightKeys={highlightKeys}
           />
         ) : (
           <div className="flex flex-1 items-center justify-center p-6 text-center text-sm text-stage-3d-ink">

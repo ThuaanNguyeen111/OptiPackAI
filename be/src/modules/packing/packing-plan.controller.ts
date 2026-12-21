@@ -173,6 +173,8 @@ export function toBoxComparisonResponse(c: PlanBoxComparison | null | undefined)
 /** AOFP-699 — cách xếp khác trong cùng thùng của 1 kiện. */
 export interface ArrangementAlternativesResponse {
   prefer: string;
+  /** Nhãn chứng minh của đơn chứa kiện: optimal_global / optimal_in_model / heuristic. */
+  proof: string | null;
   /** null = đã dựng; có chuỗi = lý do không dựng được (kiện đóng tay, dữ liệu cũ). */
   unavailableReason: string | null;
   rows: {
@@ -183,6 +185,33 @@ export interface ArrangementAlternativesResponse {
     violationCodes: string[];
     fillRatio: number | null;
     tier: string | null;
+    /** Thùng của cách này (đã cắt hạ) — null = không có cảnh 3D. */
+    box: {
+      code: string;
+      name: string;
+      kind: 'box' | 'mailer';
+      innerMm: DimsResponse;
+      outerMm: DimsResponse;
+      cutFromInnerHeightMm: number | null;
+    } | null;
+    /** Tọa độ theo thứ tự bước (step 1..n). */
+    placements: {
+      itemKey: string;
+      sku: string;
+      step: number;
+      x: number;
+      y: number;
+      z: number;
+      dx: number;
+      dy: number;
+      dz: number;
+      orientation: string;
+      folded: boolean;
+      foldCount: number;
+    }[];
+    /** Bước đầu tiên sai luật (1-based); null = đi hết mọi bước. */
+    failedStep: number | null;
+    failedItemKeys: string[];
   }[];
 }
 
@@ -1163,6 +1192,7 @@ export class PackingPlanController {
     const r = await this.planService.arrangementAlternatives(groupId, parcelNo);
     return {
       prefer: r.prefer,
+      proof: r.proof,
       unavailableReason: r.unavailable_reason,
       rows: r.rows.map((x) => ({
         kind: x.kind,
@@ -1172,6 +1202,32 @@ export class PackingPlanController {
         violationCodes: x.violation_codes,
         fillRatio: x.fill_ratio,
         tier: x.tier,
+        box: x.box
+          ? {
+              code: x.box.code,
+              name: x.box.name,
+              kind: x.box.kind ?? 'box',
+              innerMm: dims(x.box.inner),
+              outerMm: dims(x.box.outer),
+              cutFromInnerHeightMm: x.box.cut_from?.inner_height_mm ?? null,
+            }
+          : null,
+        placements: x.placements.map((q) => ({
+          itemKey: q.item_key,
+          sku: q.sku,
+          step: q.step,
+          x: q.x,
+          y: q.y,
+          z: q.z,
+          dx: q.dx,
+          dy: q.dy,
+          dz: q.dz,
+          orientation: q.orientation,
+          folded: q.folded ?? false,
+          foldCount: q.folded ? (q.fold_count ?? 1) : 0,
+        })),
+        failedStep: x.failed_step,
+        failedItemKeys: x.failed_item_keys,
       })),
     };
   }

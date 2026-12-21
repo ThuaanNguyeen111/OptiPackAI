@@ -1,83 +1,180 @@
-import { useEffect, useState } from 'react'
-import { CircleCheck, CircleMinus, CircleX, TriangleAlert } from 'lucide-react'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { CircleCheck, CircleMinus, CircleX, ShieldCheck, TriangleAlert } from 'lucide-react'
 import { getArrangementAlternatives } from '../../api/packing-plan.api'
 import { formatApiError } from '../../lib/api'
-import type { ArrangementAlternative, ArrangementAlternatives, ArrangementVerdict } from '../../types/packing-plan'
+import { packStepsForParcel } from '../../utils/packing-layout'
+import { packOptionsFor } from '../../utils/packing-materials'
+import type { ArrangementAlternative, ArrangementAlternatives, ArrangementVerdict, PackingPlan } from '../../types/packing-plan'
 import { Button } from '../ui/Button'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/Table'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/Dialog'
+import { PROOF_VERDICT } from './solver-trace'
+
+const Packing3DBoxViewer = lazy(() =>
+  import('./Packing3DBoxViewer').then((module) => ({ default: module.Packing3DBoxViewer })),
+)
 
 const VERDICT: Record<ArrangementVerdict, { label: string; Icon: typeof CircleX; tone: string }> = {
+  chosen: { label: 'Tối ưu', Icon: ShieldCheck, tone: 'text-success' },
   invalid: { label: 'Sai luật', Icon: CircleX, tone: 'text-danger' },
   worse: { label: 'Kém hơn', Icon: CircleMinus, tone: 'text-warning' },
   tie: { label: 'Ngang bằng', Icon: CircleCheck, tone: 'text-success' },
   better: { label: 'Tốt hơn — cần tính lại', Icon: TriangleAlert, tone: 'text-danger' },
 }
 
-/** Bỏ chữ "Sai luật:" / "Đúng luật nhưng kém hơn:" ở đầu — cột Kết luận đã ghi nhãn. */
+/** Bỏ chữ "Sai luật:" / "Đúng luật nhưng kém hơn:" ở đầu — nhãn kết luận đã ghi. */
 function detail(reason: string): string {
   return reason.replace(/^(Sai luật|Đúng luật nhưng kém hơn|Tốt hơn cách đang chọn):\s*/, '')
 }
 
-function Group({ title, rows }: { title: string; rows: ArrangementAlternative[] }) {
-  if (rows.length === 0) return null
+/** Chuỗi bước B1 → B2 → …: bước sai tô đỏ ✗, bước sau đó mờ; đi hết bước thì kết bằng ✓. */
+export function StepChain({ row }: { row: ArrangementAlternative }) {
+  if (row.placements.length === 0) return null
+  const failed = row.failedStep
   return (
-    <>
-      <TableRow className="hover:bg-transparent">
-        <TableHead colSpan={2} scope="colgroup" className="h-8 text-ink-muted">
-          {title}
-        </TableHead>
-      </TableRow>
-      {rows.map((r, i) => {
-        const v = VERDICT[r.verdict]
+    <ol className="flex flex-wrap items-center gap-1 text-xs" aria-label="Các bước xếp">
+      {row.placements.map((p, i) => {
+        const step = i + 1
+        const bad = failed === step
+        const after = failed != null && step > failed
         return (
-          <TableRow key={i}>
-            <TableCell className="align-top text-ink">{r.title}</TableCell>
-            <TableCell className="align-top">
-              <span className={`inline-flex items-center gap-1 font-semibold ${v.tone}`}>
-                <v.Icon className="size-4 shrink-0" aria-hidden />
-                {v.label}
-              </span>
-              <span className="text-ink-muted">: {detail(r.reason)}</span>
-            </TableCell>
-          </TableRow>
+          <li key={p.itemKey} className="flex items-center gap-1">
+            {i > 0 && <span className="text-ink-subtle" aria-hidden>→</span>}
+            <span
+              className={`rounded-md border px-1.5 py-0.5 ${
+                bad ? 'border-danger bg-danger-soft font-semibold text-danger' : after ? 'border-line text-ink-subtle' : 'border-line text-ink'
+              }`}
+              aria-current={bad ? 'step' : undefined}
+            >
+              B{step} {p.sku}
+              {p.foldCount ? ` (gập ${p.foldCount === 1 ? 'đôi' : 'tư'})` : ''}
+              {bad ? ' ✗' : ''}
+            </span>
+          </li>
         )
       })}
-    </>
+      {failed == null && <li className="font-semibold text-success">✓ hết bước</li>}
+    </ol>
   )
 }
 
-/** Bảng cách xếp thay thế (thuần, để test): trong cùng thùng rồi tới đổi thùng. */
-export function AlternativesList({ data }: { data: ArrangementAlternatives }) {
+function AlternativeRow({ row, onView }: { row: ArrangementAlternative; onView?: (row: ArrangementAlternative) => void }) {
+  const v = VERDICT[row.verdict]
+  const fill = row.fillRatio != null ? ` · đầy ${String(Math.round(row.fillRatio * 100))}%` : ''
+  return (
+    <li className="space-y-1.5 border-t border-line py-2.5 first:border-t-0">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <p className="text-sm text-ink">
+          <span className={`mr-1.5 inline-flex items-center gap-1 font-semibold ${v.tone}`}>
+            <v.Icon className="size-4 shrink-0" aria-hidden />
+            {v.label}
+          </span>
+          {row.title}
+          <span className="text-ink-subtle">{fill}</span>
+        </p>
+        {onView && row.box && row.placements.length > 0 && (
+          <Button variant="secondary" size="sm" onClick={() => onView(row)}>
+            Xem 3D
+          </Button>
+        )}
+      </div>
+      <StepChain row={row} />
+      <p className="text-xs text-ink-muted">
+        {row.failedStep != null ? `Sai ở bước ${String(row.failedStep)}: ` : ''}
+        {detail(row.reason)}
+      </p>
+    </li>
+  )
+}
+
+function Group({ title, rows, onView }: { title: string; rows: ArrangementAlternative[]; onView?: (row: ArrangementAlternative) => void }) {
+  if (rows.length === 0) return null
+  return (
+    <div>
+      <h4 className="text-xs font-semibold text-ink-muted">{title}</h4>
+      <ul>
+        {rows.map((r, i) => (
+          <AlternativeRow key={i} row={r} onView={onView} />
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+/** Danh sách cách xếp (thuần, để test): cách đang chọn → cách khác trong cùng thùng → đổi thùng. */
+export function AlternativesList({ data, onView }: { data: ArrangementAlternatives; onView?: (row: ArrangementAlternative) => void }) {
   if (data.unavailableReason) return <p className="text-sm text-ink-muted">{data.unavailableReason}</p>
   if (data.rows.length === 0) return <p className="text-sm text-ink-muted">Không có cách xếp khác để so.</p>
-  const sameBox = data.rows.filter((r) => r.kind !== 'other_box')
+  const chosen = data.rows.filter((r) => r.kind === 'chosen')
+  const sameBox = data.rows.filter((r) => r.kind !== 'other_box' && r.kind !== 'chosen')
   const otherBox = data.rows.filter((r) => r.kind === 'other_box')
+  const proof = data.proof ? PROOF_VERDICT[data.proof] : null
   return (
-    <>
-      <Table containerClassName="overflow-x-auto rounded-md border border-line">
-        <TableHeader>
-          <TableRow className="hover:bg-transparent">
-            <TableHead scope="col" className="w-2/5">Cách xếp khác</TableHead>
-            <TableHead scope="col">Kết luận</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          <Group title="Trong cùng thùng" rows={sameBox} />
-          <Group title="Đổi sang thùng khác (đúng luật nhưng kém hơn)" rows={otherBox} />
-        </TableBody>
-      </Table>
-      <p className="mt-2 text-xs text-ink-subtle">
-        Mỗi cách được cho qua bộ kiểm tra luật rồi chấm theo đúng thứ tự ưu tiên của bộ giải. «Ngang bằng» nghĩa là cách xếp tốt nhất không chỉ có một.
+    <div className="space-y-3">
+      <Group title={proof ? `Cách đang chọn — ${proof.title}` : 'Cách đang chọn'} rows={chosen} onView={onView} />
+      <Group title="Cách khác trong cùng thùng" rows={sameBox} onView={onView} />
+      <Group title="Đổi sang thùng khác (đúng luật nhưng kém hơn)" rows={otherBox} onView={onView} />
+      <p className="text-xs text-ink-subtle">
+        Mỗi cách được cho qua bộ kiểm tra luật từng bước rồi chấm theo đúng thứ tự ưu tiên của bộ giải. Không cách nào vượt cách đang chọn
+        {proof ? `; ${proof.detail}` : '.'}
       </p>
-    </>
+    </div>
+  )
+}
+
+/** Phát lại một cách xếp trong trình xem 3D, mở sẵn ở bước sai, tô đỏ món vi phạm. */
+function AlternativeViewer({ plan, parcelNo, row, onClose }: { plan: PackingPlan; parcelNo: number; row: ArrangementAlternative; onClose: () => void }) {
+  const view = useMemo(() => {
+    const parcel = plan.parcels.find((p) => p.parcelNo === parcelNo)
+    if (!parcel || !row.box) return null
+    const orderOf = new Map((parcel.placements ?? []).map((p) => [p.itemKey, p.orderId]))
+    const alt = { ...parcel, box: row.box, fillRatio: row.fillRatio ?? undefined, placements: row.placements.map((p) => ({ ...p, orderId: orderOf.get(p.itemKey) ?? parcel.orderId })) }
+    const { steps } = packStepsForParcel(alt, plan.itemProfiles, packOptionsFor(alt.materials))
+    const failedAt = row.failedStep != null ? steps.findIndex((s) => s.kind === 'place' && s.item === (row.failedStep ?? 0) - 1) : -1
+    return { plan: { ...plan, parcels: [alt] }, start: Math.max(failedAt, 0) }
+  }, [plan, parcelNo, row])
+  const [index, setIndex] = useState<number | null>(null)
+  if (!view) return null
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-w-3xl">
+        <DialogHeader>
+          <DialogTitle>{row.title}</DialogTitle>
+          <DialogDescription>
+            {VERDICT[row.verdict].label}
+            {row.failedStep != null ? ` ở bước ${String(row.failedStep)}` : ''}: {detail(row.reason)}
+          </DialogDescription>
+        </DialogHeader>
+        <Suspense fallback={<div className="h-[380px] animate-pulse rounded-lg bg-surface-alt" />}>
+          <Packing3DBoxViewer
+            plan={view.plan}
+            parcelNo={parcelNo}
+            stepIndex={index ?? view.start}
+            onStepIndexChange={setIndex}
+            highlightKeys={row.failedItemKeys}
+          />
+        </Suspense>
+      </DialogContent>
+    </Dialog>
   )
 }
 
 /** AOFP-699 — "vì sao xếp thế này mà không xếp thế kia": cách xếp khác trong cùng thùng và kết luận. */
-export function ArrangementAlternativesCard({ groupId, planKey, parcelNo }: { groupId: string; planKey: string; parcelNo: number }) {
+export function ArrangementAlternativesCard({
+  groupId,
+  planKey,
+  parcelNo,
+  plan,
+}: {
+  groupId: string
+  planKey: string
+  parcelNo: number
+  /** Có kế hoạch thì mỗi cách có nút Xem 3D. */
+  plan?: PackingPlan
+}) {
   const key = `${planKey}:${String(parcelNo)}`
   const [state, setState] = useState<{ key: string; data: ArrangementAlternatives | null; error: string | null } | null>(null)
   const [attempt, setAttempt] = useState(0)
+  const [viewing, setViewing] = useState<ArrangementAlternative | null>(null)
 
   useEffect(() => {
     let alive = true
@@ -110,8 +207,9 @@ export function ArrangementAlternativesCard({ groupId, planKey, parcelNo }: { gr
           </Button>
         </div>
       ) : (
-        <AlternativesList data={current.data} />
+        <AlternativesList data={current.data} onView={plan ? setViewing : undefined} />
       )}
+      {plan && viewing && <AlternativeViewer plan={plan} parcelNo={parcelNo} row={viewing} onClose={() => setViewing(null)} />}
     </section>
   )
 }

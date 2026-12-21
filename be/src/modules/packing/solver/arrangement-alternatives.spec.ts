@@ -88,6 +88,13 @@ describe('arrangementAlternatives (AOFP-699)', () => {
     expect(row?.violation_codes).toContain('STACK_LOAD_EXCEEDED');
     expect(row?.title).toBe('Đặt DAM-004-DEN-M lên trên MATKINH-010-DEN-48 (hàng dễ vỡ)');
     expect(row?.reason).toBe('Sai luật: không được đặt lên hàng dễ vỡ.');
+    // Đầm bị dời xuống bước cuối: sai đúng ở bước đặt đầm, cả đầm lẫn kính bên dưới bị đánh dấu.
+    const last = row?.placements.at(-1);
+    expect(last?.sku).toBe('DAM-004-DEN-M');
+    expect(row?.failed_step).toBe(row?.placements.length);
+    expect(row?.failed_item_keys).toContain(last?.item_key);
+    expect(row?.failed_item_keys.length).toBeGreaterThan(1);
+    expect(row?.placements.map((p) => p.step)).toEqual(row?.placements.map((_, i) => i + 1));
   });
 
   it('kính lên đầm: đáy hàng cứng không được đỡ đủ', () => {
@@ -95,6 +102,8 @@ describe('arrangementAlternatives (AOFP-699)', () => {
     expect(row?.verdict).toBe('invalid');
     expect(row?.violation_codes).toContain('NO_SUPPORT');
     expect(row?.reason).toBe('Sai luật: đáy hàng cứng phải được đỡ kín 100%.');
+    expect(row?.placements.at(-1)?.sku).toBe('MATKINH-010-DEN-48');
+    expect(row?.failed_step).toBe(row?.placements.length);
   });
 
   it('bớt gập đầm: không chen vừa chỗ cũ', () => {
@@ -108,6 +117,14 @@ describe('arrangementAlternatives (AOFP-699)', () => {
     const [row] = byKind('mirror');
     expect(row?.verdict).toBe('tie');
     expect(row?.fill_ratio).toBeCloseTo(0.6233, 3);
+    expect(row?.failed_step).toBeNull();
+    expect(row?.box?.code).toBe('CTN-005');
+  });
+
+  it('cách đang chọn đứng đầu, đi hết bước', () => {
+    expect(rows[0]?.kind).toBe('chosen');
+    expect(rows[0]?.failed_step).toBeNull();
+    expect(rows[0]?.placements).toHaveLength(4);
   });
 
   it('xoay kính tại chỗ: không có cách nào tốt hơn cách đang chọn', () => {
@@ -154,5 +171,13 @@ describe('arrangementAlternatives (AOFP-699)', () => {
     expect(rows[0]?.reason).toBe('Đúng luật nhưng kém hơn: độ lấp đầy 57% so với 62%.');
     expect(rows[1]?.reason).toBe('Đúng luật nhưng kém hơn: số kiện 2 so với 1.');
     expect(rows.every((r) => r.verdict === 'worse')).toBe(true);
+    expect(rows.every((r) => r.box === null && r.placements.length === 0)).toBe(true);
+    const box = input().box;
+    const withLayout = otherBoxAlternatives(
+      [{ box_code: 'CTN-014', box_name: 'Thùng 14', is_chosen: false, rank: 2, fill_ratio: 0.57, verdict: 'x' }],
+      () => ({ box, placements: input().placements }),
+    );
+    expect(withLayout[0]?.box?.code).toBe('CTN-005');
+    expect(withLayout[0]?.placements.map((p) => p.step)).toEqual([1, 2, 3, 4]);
   });
 });

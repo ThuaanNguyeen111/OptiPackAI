@@ -9,6 +9,7 @@ import {
   objectiveOf,
   summarizePlacements,
   type ChargeRule,
+  cutBoxToLoad,
 } from './objective';
 import type { Objective, SolvePreference } from './types';
 
@@ -25,6 +26,7 @@ import type { Objective, SolvePreference } from './types';
  */
 
 export type AlternativeKind =
+  | 'chosen'
   | 'stack_on_fragile'
   | 'hard_on_soft'
   | 'less_fold'
@@ -33,7 +35,7 @@ export type AlternativeKind =
   | 'drop_material'
   | 'other_box';
 
-export type AlternativeVerdict = 'invalid' | 'worse' | 'tie' | 'better';
+export type AlternativeVerdict = 'chosen' | 'invalid' | 'worse' | 'tie' | 'better';
 
 export interface ArrangementAlternative {
   kind: AlternativeKind;
@@ -48,6 +50,14 @@ export interface ArrangementAlternative {
   fill_ratio: number | null;
   /** Bậc đầu tiên khác cách đang chọn (null = sai luật hoặc ngang bằng). */
   tier: keyof Objective | null;
+  /** Thùng của cách này (đã cắt hạ theo chồng hàng) — null khi không có cách xếp 3D (bỏ vật tư, đổi thùng chưa giải). */
+  box: BoxSpec | null;
+  /** Tọa độ theo thứ tự bước (step 1..n); món bị dời được đặt sau cùng. */
+  placements: Placement[];
+  /** Bước đầu tiên sai luật (1-based); null = đi hết mọi bước. */
+  failed_step: number | null;
+  /** Món dính lỗi ở bước sai (món vừa đặt và/hoặc món bên dưới). */
+  failed_item_keys: string[];
 }
 
 export interface AlternativesInput {
@@ -83,13 +93,23 @@ export function arrangementAlternatives(input: AlternativesInput): ArrangementAl
   const { box, shaped, placements, prefer } = input;
   if (placements.length === 0 || shaped.length !== placements.length) return [];
   const charge = input.charge ?? DEFAULT_CHARGE_RULE;
-  const chosen = objectiveOf([summarizePlacements(box, shaped, placements, input.materials, charge)], 0);
+  const chosenSummary = summarizePlacements(box, shaped, placements, input.materials, charge);
+  const chosen = objectiveOf([chosenSummary], 0);
   const judge = (
     kind: AlternativeKind,
     title: string,
-    units: PackingUnit[],
-    layout: Placement[],
+    unordered: PackingUnit[],
+    unorderedLayout: Placement[],
+    movedLast?: number,
   ): ArrangementAlternative => {
+    const order = unorderedLayout.map((_, i) => i);
+    if (movedLast !== undefined) order.push(...order.splice(movedLast, 1));
+    const units = order.map((i) => unordered[i]).filter((u): u is PackingUnit => u !== undefined);
+    const layout = order
+      .map((i) => unorderedLayout[i])
+      .filter((p): p is Placement => p !== undefined)
+      .map((p, i) => ({ ...p, step: i + 1 }));
+    const scene = { box: cutBoxToLoad(box, layout), placements: layout, failed_step: null, failed_item_keys: [] };
     const violations = validateCandidate(units, box, layout);
     if (violations.length > 0) {
       const unitOf = new Map(units.map((u) => [u.item_key, u]));
@@ -102,6 +122,8 @@ export function arrangementAlternatives(input: AlternativesInput): ArrangementAl
         violation_codes: [...new Set(violations.map((v) => v.code))],
         fill_ratio: null,
         tier: null,
+        ...scene,
+        ...firstFailedStep(units, box, layout),
       };
     }
     const solved = summarizePlacements(box, units, layout, input.materials, charge);
@@ -117,6 +139,7 @@ export function arrangementAlternatives(input: AlternativesInput): ArrangementAl
         violation_codes: [],
         fill_ratio: solved.fill_ratio,
         tier: null,
+        ...scene,
       };
     }
     return {
@@ -130,10 +153,25 @@ export function arrangementAlternatives(input: AlternativesInput): ArrangementAl
       violation_codes: [],
       fill_ratio: solved.fill_ratio,
       tier: diff.tier,
+      ...scene,
     };
   };
 
-  const out: ArrangementAlternative[] = [];
+  const out: ArrangementAlternative[] = [
+    {
+      kind: 'chosen',
+      title: 'Cách đang chọn',
+      verdict: 'chosen',
+      reason: 'Đúng luật ở mọi bước và tốt nhất theo thứ tự ưu tiên của bộ giải.',
+      violation_codes: [],
+      fill_ratio: chosenSummary.fill_ratio,
+      tier: null,
+      box: cutBoxToLoad(box, placements),
+      placements: placements.map((p, i) => ({ ...p, step: i + 1 })),
+      failed_step: null,
+      failed_item_keys: [],
+    },
+  ];
   const moveOnto = (from: number, onto: number): Placement[] =>
     placements.map((p, i) => {
       const base = placements[onto];
@@ -152,6 +190,7 @@ export function arrangementAlternatives(input: AlternativesInput): ArrangementAl
           `Đặt ${sku(mover.i)} lên trên ${sku(fragile)} (hàng dễ vỡ)`,
           shaped,
           moveOnto(mover.i, fragile),
+          mover.i,
         ),
       );
     }
@@ -162,7 +201,7 @@ export function arrangementAlternatives(input: AlternativesInput): ArrangementAl
   const hard = shaped.findIndex((u) => !isSoft(u));
   if (soft >= 0 && hard >= 0) {
     out.push(
-      judge('hard_on_soft', `Đặt ${sku(hard)} lên trên ${sku(soft)} (đồ mềm)`, shaped, moveOnto(hard, soft)),
+      judge('hard_on_soft', `Đặt ${sku(hard)} lên trên ${sku(soft)} (đồ mềm)`, shaped, moveOnto(hard, soft), hard),
     );
   }
 
@@ -225,6 +264,10 @@ export function arrangementAlternatives(input: AlternativesInput): ArrangementAl
       violation_codes: [],
       fill_ratio: null,
       tier: null,
+      box: null,
+      placements: [],
+      failed_step: null,
+      failed_item_keys: [],
     });
   }
   return out;
@@ -253,22 +296,64 @@ export const MAX_OTHER_BOXES = 5;
  * Cách "đổi sang thùng khác" lấy từ bảng so sánh thùng đã lưu: chỉ thùng xếp được (có hạng, không phải thùng
  * đang chọn) — đúng luật nhưng thua thùng đang chọn ở bậc ghi trong `verdict`.
  */
+export interface StoredBoxRow {
+  box_code: string;
+  box_name: string;
+  is_chosen: boolean;
+  rank: number | null;
+  parcels?: number | null;
+  fill_ratio: number | null;
+  verdict: string;
+}
+
+/** Kiện đổi thùng giải lại được tọa độ khi không quá ngần này món (mỗi thùng một lần giải BRKGA ngắn). */
+export const MAX_RESOLVE_UNITS = 12;
+
+/**
+ * Cách "đổi sang thùng khác" lấy từ bảng so sánh thùng đã lưu: chỉ thùng xếp được (có hạng, không phải thùng
+ * đang chọn) — đúng luật nhưng thua thùng đang chọn ở bậc ghi trong `verdict`. `layoutOf` (nếu có) trả cách xếp
+ * kiện đầu tiên trong thùng đó để xem từng bước; null = chỉ có chữ.
+ */
 export function otherBoxAlternatives(
-  rows: readonly { box_code: string; box_name: string; is_chosen: boolean; rank: number | null; parcels?: number | null; fill_ratio: number | null; verdict: string }[],
+  rows: readonly StoredBoxRow[],
+  layoutOf?: (boxCode: string) => { box: BoxSpec; placements: Placement[] } | null,
 ): ArrangementAlternative[] {
   return rows
     .filter((r) => !r.is_chosen && r.rank !== null)
     .sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0))
     .slice(0, MAX_OTHER_BOXES)
-    .map((r) => ({
-      kind: 'other_box',
-      title: `Dùng ${r.box_name}${r.parcels && r.parcels > 1 ? ` (tách ${String(r.parcels)} kiện)` : ''}`,
-      verdict: 'worse',
-      reason: `Đúng luật nhưng kém hơn: ${r.verdict.replace(/^Cần \d+ thùng\.\s*/, '').replace(/^Thua thùng [^:]+:\s*/, '')}`,
-      violation_codes: [],
-      fill_ratio: r.fill_ratio,
-      tier: null,
-    }));
+    .map((r) => {
+      const scene = layoutOf?.(r.box_code) ?? null;
+      return {
+        kind: 'other_box',
+        title: `Dùng ${r.box_name}${r.parcels && r.parcels > 1 ? ` (tách ${String(r.parcels)} kiện)` : ''}`,
+        verdict: 'worse',
+        reason: `Đúng luật nhưng kém hơn: ${r.verdict.replace(/^Cần \d+ thùng\.\s*/, '').replace(/^Thua thùng [^:]+:\s*/, '')}`,
+        violation_codes: [],
+        fill_ratio: r.fill_ratio,
+        tier: null,
+        box: scene?.box ?? null,
+        placements: scene?.placements.map((p, i) => ({ ...p, step: i + 1 })) ?? [],
+        failed_step: null,
+        failed_item_keys: [],
+      };
+    });
+}
+
+/** Bước đầu tiên sai luật: cho validator chạy trên các món đã đặt tới bước k (k = 1..n). */
+function firstFailedStep(
+  units: PackingUnit[],
+  box: BoxSpec,
+  layout: Placement[],
+): { failed_step: number | null; failed_item_keys: string[] } {
+  for (let k = 1; k <= layout.length; k += 1) {
+    const violations = validateCandidate(units.slice(0, k), box, layout.slice(0, k));
+    if (violations.length > 0) {
+      const keys = violations.map((v) => v.item_key).filter((key): key is string => key !== undefined);
+      return { failed_step: k, failed_item_keys: [...new Set([layout[k - 1]?.item_key ?? '', ...keys])].filter(Boolean) };
+    }
+  }
+  return { failed_step: null, failed_item_keys: [] };
 }
 
 /** Luật bị vi phạm, một câu ngắn theo mã lỗi validator (chi tiết từng món nằm ở violation_codes). */
@@ -291,7 +376,7 @@ function ruleText(v: Violation, unit: PackingUnit | undefined): string {
   }
 }
 
-const VERDICT_RANK: Record<AlternativeVerdict, number> = { better: 0, tie: 1, worse: 2, invalid: 3 };
+const VERDICT_RANK: Record<AlternativeVerdict, number> = { chosen: 0, better: 0, tie: 1, worse: 2, invalid: 3 };
 
 /** Cách tốt nhất trong các hướng đã thử: hợp lệ trước, rồi ít lỗi. */
 function pickBest(tries: ArrangementAlternative[]): ArrangementAlternative | undefined {
