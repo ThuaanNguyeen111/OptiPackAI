@@ -12,7 +12,8 @@ import { sunglasses } from '../packaging/engine/scenarios/order-scenarios';
 import { PACKING_ERROR_CODES } from './packing.errors';
 import type { PackingPlanDocument } from './schemas/packing-plan.schema';
 import { toPlanResponse } from './packing-plan.controller';
-import { isFillNote } from './solver';
+import { isFillNote, solveOrder } from './solver';
+import { prefixUnits } from './utils/shared-parcel.util';
 import { billableWeightG } from './solver/objective';
 import { volumetricWeightG } from '../../common/utils/units';
 import { expandToUnits } from '../packaging/engine/units';
@@ -508,6 +509,41 @@ describe('PackingPlanService', () => {
       expect(ownerOf.get('AUR-B/TEE#1')).toBe(b.toString());
       expect(plan.orders.map((o) => o.status)).toEqual(['ok', 'ok']);
       expect(plan.orders[0]?.explanation.some((l) => l.includes('§8'))).toBe(true);
+    });
+
+    it('kiện gộp: CP-SAT đổi kiện → cả 2 đơn nhận nhãn mới, kiện mới giữ đơn chủ + chủ từng món', async () => {
+      const [a, b] = [new Types.ObjectId(), new Types.ObjectId()];
+      orderGroupsService.findOrderGroupById.mockImplementation(() => Promise.resolve({ ...group, platform: 'aurelle' }));
+      allocations = [
+        { order_id: a.toString(), platform_order_id: 'AUR-A', consolidation_key: 'k1', items: [tee(1)] },
+        { order_id: b.toString(), platform_order_id: 'AUR-B', consolidation_key: 'k1', items: [tee(1)] },
+      ];
+      const plan = await computed();
+      for (const o of planModel.docs[0]?.orders as Record<string, unknown>[]) o.cp_sat = 'pending';
+      const units = [...prefixUnits(expandToUnits([tee(1)]), 'AUR-A'), ...prefixUnits(expandToUnits([tee(1)]), 'AUR-B')];
+      const result = solveOrder(units, sampleBoxes(), {});
+      const task = {
+        planId: plan._id,
+        revision: plan.revision,
+        orderId: a.toString(),
+        units,
+        result,
+        availability: new Map(),
+        owners: new Map(units.map((u) => [u.item_key, u.item_key.startsWith('AUR-A') ? a.toString() : b.toString()])),
+      } as CpSatTask;
+      const upgraded = { ...result, parcels: [...result.parcels], proof: 'optimal_in_model' as const };
+      await (service as unknown as { applyCpSat: (t: CpSatTask, u: unknown, c: unknown) => Promise<void> }).applyCpSat(task, upgraded, {
+        boxes: sampleBoxes(),
+        materials: { catalog: [], rules: [] },
+      });
+      const doc = planModel.docs[0] as unknown as PackingPlanDocument;
+      expect(doc.orders.map((o) => [o.cp_sat, o.proof])).toEqual([['done', 'optimal_in_model'], ['done', 'optimal_in_model']]);
+      expect(doc.orders[1]?.explanation.some((l) => l.startsWith('Đóng chung kiện'))).toBe(true);
+      const [p] = doc.parcels;
+      expect(p?.order_id.toString()).toBe(a.toString());
+      expect(p?.share_group).toBe(a.toString());
+      expect(p?.order_ids?.map(String)).toEqual([a.toString(), b.toString()]);
+      expect(p?.placements.find((q) => q.item_key.startsWith('AUR-B'))?.order_id?.toString()).toBe(b.toString());
     });
 
     it('AOFP-224: Lazada cùng khóa gộp vẫn mỗi đơn kiện riêng', async () => {
