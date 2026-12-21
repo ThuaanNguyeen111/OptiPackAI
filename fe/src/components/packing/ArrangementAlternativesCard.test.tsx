@@ -81,8 +81,9 @@ describe('ArrangementAlternativesCard — AOFP-699', () => {
   it('bấm cả dòng để xem sơ đồ; chỉ cách có tọa độ mới bấm được', () => {
     render(<ExplainSections data={data} />)
     // Mở sẵn cách sai luật đầu tiên; chỉ 2 cách có tọa độ nên chỉ 2 dòng bấm được.
-    // Chỉ xét nút dòng cách xếp (có aria-pressed), không tính tiêu đề mục con.
-    const rows = (expanded: boolean): HTMLElement[] => screen.getAllByRole('button', { pressed: expanded })
+    // Nút dòng cách xếp có cả aria-pressed lẫn aria-expanded (tiêu đề mục con / nút tầng 3D chỉ có một).
+    const rows = (expanded: boolean): HTMLElement[] =>
+      screen.getAllByRole('button').filter((b) => b.getAttribute('aria-expanded') === String(expanded) && b.getAttribute('aria-pressed') === String(expanded))
     expect(rows(true).map((b) => b.textContent)).toEqual([expect.stringContaining('Đặt DAM lên trên KINH')])
     expect(rows(false)).toHaveLength(1)
     fireEvent.click(screen.getByRole('button', { name: /Cách đang chọn/ }))
