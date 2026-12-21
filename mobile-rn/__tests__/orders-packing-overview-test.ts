@@ -2,8 +2,8 @@ import { createElement } from 'react';
 import { isPlainText } from '@/components/ui/plain-text';
 import { UserRole } from '@/features/auth/auth-models';
 import { nativeRouteFor } from '@/features/notifications/notification-nav';
-import { canReassignPicker, groupPlatforms, mergeStage, nextStepRoute, readTimeline } from '@/features/order-groups/order-groups-model';
-import { canCancelOrder, readOrder, readOrderList } from '@/features/orders/orders-model';
+import { canReassignPicker, canSplitOrder, groupPlatforms, mergeStage, nextStepRoute, readTimeline, splitNoteError } from '@/features/order-groups/order-groups-model';
+import { canCancelOrder, orderPlatformsLabel, readOrder, readOrderList } from '@/features/orders/orders-model';
 import { changeRate, chartMax, percent, rangeFor, readPackingReport } from '@/features/overview/overview-model';
 import {
   canApprove,
@@ -62,6 +62,14 @@ describe('Đơn hàng', () => {
     expect(canCancelOrder({ ...order, status: 'shipped' }, UserRole.ADMIN)).toBe(false);
     expect(canCancelOrder({ ...order, origin: 'replacement' }, UserRole.ADMIN)).toBe(false);
   });
+
+  it('đơn của nhóm gộp đa sàn ghi thêm sàn các đơn cùng nhóm, sàn của đơn đứng đầu', () => {
+    const row = (id: string, platform: string, groupId: string | null) => ({ id, platform, consolidatedGroupId: groupId });
+    const others = [row('o1', 'chophien', 'g1'), row('o2', 'aurelle', 'g1'), row('o3', 'AURELLE', 'g1'), row('o4', 'lazada', 'g2')];
+    expect(orderPlatformsLabel(row('o1', 'chophien', 'g1'), others)).toBe('Chợ Phiên + AURELLE');
+    expect(orderPlatformsLabel(row('o4', 'lazada', 'g2'), others)).toBe('Lazada');
+    expect(orderPlatformsLabel(row('o9', 'aurelle', null), others)).toBe('AURELLE');
+  });
 });
 
 describe('Nhóm đơn', () => {
@@ -82,10 +90,23 @@ describe('Nhóm đơn', () => {
     expect(canReassignPicker(group({ fulfillmentStatus: 'packed' }), UserRole.ADMIN)).toBe(false);
   });
 
-  it('nhóm gộp nhiều sàn ghi đủ tên sàn, không lặp', () => {
+  it('nhóm gộp nhiều sàn ghi đủ tên sàn nối bằng +, không lặp; BE trả consolidation thì theo đó', () => {
     const mixed = group({ platform: 'chophien', orders: [{ id: 'o1', platform: 'chophien' }, { id: 'o2', platform: 'aurelle' }, { id: 'o3', platform: 'aurelle' }] });
-    expect(groupPlatforms(mixed)).toBe('Chợ Phiên, AURELLE');
+    expect(groupPlatforms(mixed)).toBe('Chợ Phiên + AURELLE');
     expect(groupPlatforms(group({ platform: 'lazada' }))).toBe('Lazada');
+    expect(groupPlatforms(group({ platform: 'chophien', consolidation: { platforms: ['aurelle', 'chophien'] } }))).toBe('AURELLE + Chợ Phiên');
+  });
+
+  it('tách đơn: Admin/điều phối/chủ shop, nhóm chưa lấy xong, còn ≥ 2 đơn; lý do 3–300 ký tự', () => {
+    const two = [{ id: 'o1' }, { id: 'o2' }];
+    expect(canSplitOrder(group({ fulfillmentStatus: 'picking', orders: two }), UserRole.SHIPPING_COORDINATOR)).toBe(true);
+    expect(canSplitOrder(group({ fulfillmentStatus: 'picking', orders: two }), UserRole.WAREHOUSE_STAFF)).toBe(false);
+    expect(canSplitOrder(group({ fulfillmentStatus: 'packed', orders: two }), UserRole.ADMIN)).toBe(false);
+    expect(canSplitOrder(group({ fulfillmentStatus: 'awaiting_packaging', orders: [{ id: 'o1' }] }), UserRole.ADMIN)).toBe(false);
+    expect(splitNoteError('')).toBeNull();
+    expect(splitNoteError('ab')).toBe('Cần ít nhất 3 ký tự.');
+    expect(splitNoteError('gộp nhầm khách')).toBeNull();
+    expect(splitNoteError('x'.repeat(301))).toBe('Tối đa 300 ký tự.');
   });
 
   it('lịch sử: mới nhất trước, bỏ mốc thiếu giờ/nội dung', () => {

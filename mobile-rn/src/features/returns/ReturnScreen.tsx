@@ -15,7 +15,7 @@ import { errorMessage } from '@/lib/errors';
 import { platformName } from '@/lib/platforms';
 import { useTheme } from '@/theme/theme';
 import { RETURN_STATUS_LABELS, RETURN_TYPE_LABELS, type ReturnRequest } from '@optipack/ops-core/returns';
-import { returnActions, type ReturnAction } from './returns-model';
+import { followReturnTab, returnActions, type ReturnAction } from './returns-model';
 import { returns } from './returns-repository';
 
 type Decision = 'approve' | 'reject' | 'cancel';
@@ -50,7 +50,9 @@ export function ReturnScreen({ id }: { id: string }): React.JSX.Element {
     setError('');
     setNotice('');
     try {
-      setSlip(await task());
+      const updated = await task();
+      setSlip(updated);
+      followReturnTab.set(updated.status);
       setDecision(null);
       setNotice(done);
     } catch (err) {

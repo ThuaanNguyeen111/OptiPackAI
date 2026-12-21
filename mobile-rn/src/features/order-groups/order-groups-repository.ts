@@ -35,6 +35,12 @@ export const orderGroups = {
     const raw = await api.get('/order-groups/staff/search', { query: { q: q.trim() || undefined } });
     return Array.isArray(raw) ? raw.map(mapStaffSearchItem).filter((row): row is StaffSearchItem => row !== null) : [];
   },
+  /** Tách 1 đơn thành nhóm riêng; trả nhóm mới. */
+  async split(group: OrderGroup, orderId: string, note: string): Promise<{ sourceGroup: OrderGroup; newGroup: OrderGroup }> {
+    const raw = await api.post(path(group.id, `/orders/${encodeURIComponent(orderId)}/split`), { expected_version: group.version, note: note.trim() });
+    const row = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+    return { sourceGroup: readGroup(row.sourceGroup ?? row.source_group), newGroup: readGroup(row.newGroup ?? row.new_group) };
+  },
   async timeline(id: string): Promise<TimelineEntry[]> {
     return readTimeline(await api.get(`/history/order-groups/${encodeURIComponent(id)}/timeline`));
   },

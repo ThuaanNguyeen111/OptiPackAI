@@ -86,7 +86,7 @@ export function OrderGroupsScreen(): React.JSX.Element {
             </Text>
           </View>
         )}
-        ListFooterComponent={<Button variant="ghost" size="md" onPress={() => openWeb('/app/order-groups')}>Tách đơn, lọc thiếu hàng: mở bản đầy đủ</Button>}
+        ListFooterComponent={<Button variant="ghost" size="md" onPress={() => openWeb('/app/order-groups')}>Lọc thiếu hàng: mở bản đầy đủ</Button>}
         renderItem={({ item }) => <GroupRow group={item} />}
       />
     </View>
