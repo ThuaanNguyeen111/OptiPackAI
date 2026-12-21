@@ -6,7 +6,7 @@ import { ConfigService } from '@nestjs/config';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Connection, Model, Types } from 'mongoose';
 import { AppException } from '../../common/exceptions/app-exception';
-import { OrderGroupsService } from '../order-groups/order-groups.service';
+import { OrderGroupsService, expressHandoverCutoff } from '../order-groups/order-groups.service';
 import { OrderGroupDocument } from '../order-groups/schemas/order-group.schema';
 import { GroupFulfillmentStatus } from '../order-groups/enums/group-fulfillment-status.enum';
 import { Shipment, ShipmentDocument } from './schemas/shipment.schema';
@@ -234,6 +234,8 @@ export interface ShipmentRecipient {
   address: string | null;
   /** Tổng tiền thu hộ các đơn COD của nhóm (0 = khách đã trả trước). */
   codAmountVnd: number;
+  /** Các sàn có đơn còn hiệu lực trong nhóm (nhóm gộp đa sàn có từ 2 sàn), theo thứ tự đơn về. */
+  platforms: string[];
 }
 
 @Injectable()
@@ -281,6 +283,7 @@ export class ShipmentsService {
       const known = out.get(key);
       if (known) {
         known.codAmountVnd += cod;
+        if (!known.platforms.includes(order.platform)) known.platforms.push(order.platform);
         continue;
       }
       const r = order.recipient;
@@ -288,7 +291,7 @@ export class ShipmentsService {
         .map((part) => part?.trim())
         .filter((part): part is string => !!part)
         .join(', ');
-      out.set(key, { name: r.full_name, phone: r.phone || null, address: address || null, codAmountVnd: cod });
+      out.set(key, { name: r.full_name, phone: r.phone || null, address: address || null, codAmountVnd: cod, platforms: [order.platform] });
     }
     return out;
   }
@@ -402,6 +405,19 @@ export class ShipmentsService {
     const express = group.requires_express_carrier;
     if (express && !carrier) carrier = await this.shippingService.expressCarrierChoice();
     this.assertCarrierFitsGroup(orderGroupId, express, carrier?.carrierCode);
+    // 21/12/2026 (Thuận chốt) — hỏa tốc website quá 4 giờ kể từ lúc đặt mà chưa bàn giao → không cho giao nữa
+    // (cron SLA sẽ tự hủy nhóm trong ≤ 1 phút). Đã tạo vận đơn rồi thì không đụng (phía vận chuyển chịu).
+    if (express && group.delivery_deadline && group.fulfillment_status !== GroupFulfillmentStatus.SHIPPED) {
+      const cutoff = expressHandoverCutoff(group.delivery_deadline);
+      if (Date.now() > cutoff.getTime()) {
+        throw new AppException(
+          SHIPMENT_ERROR_CODES.EXPRESS_HANDOVER_EXPIRED,
+          'Đơn hỏa tốc đã quá 4 giờ kể từ lúc khách đặt mà chưa bàn giao — không giao nữa, hệ thống sẽ tự hủy đơn.',
+          HttpStatus.CONFLICT,
+          { orderGroupId, cutoff: cutoff.toISOString() },
+        );
+      }
+    }
     // 19/12/2026 — Tiki giao như mọi đơn: chọn hãng (GHN), báo giá, tem hãng. Bỏ luồng "shipper Tiki tới lấy" (31/10/2026).
     const isLegacyShipped = group.fulfillment_status === GroupFulfillmentStatus.SHIPPED;
     // 01/12/2026 — bỏ shop tự giao: vận đơn luôn có hãng, trừ vận đơn tạo bù

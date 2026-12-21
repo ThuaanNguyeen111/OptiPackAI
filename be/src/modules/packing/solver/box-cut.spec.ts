@@ -17,8 +17,9 @@ const BOX_L: BoxSpec = {
   price_vnd: 8000,
 };
 
-const at = (z: number, dz: number): Placement => ({
-  item_key: 'A#1', sku: 'A', step: 1, x: 0, y: 0, z, dx: 100, dy: 100, dz, orientation: 'LWH',
+/** Món phủ kín đáy thùng L → cắt sát đỉnh luôn đầy 100% (đạt 80%). */
+const at = (z: number, dz: number, dx = 500, dy = 400): Placement => ({
+  item_key: 'A#1', sku: 'A', step: 1, x: 0, y: 0, z, dx, dy, dz, orientation: 'LWH',
 });
 
 const unit = (sku: string, l: number, w: number, h: number, g: number, category: string, soft: boolean): PackingUnit => ({
@@ -37,8 +38,8 @@ const unit = (sku: string, l: number, w: number, h: number, g: number, category:
 
 describe('Cắt hạ thùng', () => {
   // ADR 0002 (13/11/2026): không cắt thấp hơn thùng thấp nhất của danh mục.
-  it('không cắt thấp hơn sàn min_cut_height_mm: áo dày 1 cm trong thùng L chỉ cắt xuống 10 cm', () => {
-    const cut = cutBoxToLoad({ ...BOX_L, min_cut_height_mm: 100 }, [at(0, 10)]);
+  it('không cắt thấp hơn sàn min_cut_height_mm: hàng cao 8,5 cm trong thùng L chỉ cắt xuống 10 cm', () => {
+    const cut = cutBoxToLoad({ ...BOX_L, min_cut_height_mm: 100 }, [at(0, 85)]);
     expect(cut.inner.height_mm).toBe(100);
     expect(cut.outer.height_mm).toBe(106);
     expect(cut.cut_from).toEqual({ inner_height_mm: 350, outer_height_mm: 356 });
@@ -46,7 +47,7 @@ describe('Cắt hạ thùng', () => {
 
   it('sàn làm phần bỏ được < 5 cm thì không cắt (thùng M cao 20 cm, sàn 16 cm)', () => {
     const boxM: BoxSpec = { ...BOX_L, inner: { ...BOX_L.inner, height_mm: 200 }, outer: { ...BOX_L.outer, height_mm: 206 }, min_cut_height_mm: 160 };
-    expect(cutBoxToLoad(boxM, [at(0, 10)]).cut_from).toBeUndefined();
+    expect(cutBoxToLoad(boxM, [at(0, 150)]).cut_from).toBeUndefined();
   });
 
   it('cắt xuống đỉnh chồng hàng làm tròn lên cm, thành thùng giữ nguyên độ dày', () => {
@@ -64,6 +65,28 @@ describe('Cắt hạ thùng', () => {
     expect(cutBoxToLoad(mailer, [at(0, 50)])).toEqual(mailer);
   });
 
+  // (21/12/2026, user chốt) Cắt hạ là lựa chọn cuối: chỉ cắt khi cắt xong đạt 80%.
+  it('cắt xong vẫn dưới 80% thì giữ thùng nguyên', () => {
+    expect(cutBoxToLoad(BOX_L, [at(0, 100, 400, 400)]).inner.height_mm).toBe(100); // 80%
+    expect(cutBoxToLoad(BOX_L, [at(0, 100, 390, 400)])).toEqual(BOX_L); // 78%
+  });
+
+  it('thùng nguyên đạt 80% thắng thùng cắt đầy hơn; thùng cắt đạt 80% thắng thùng nguyên dưới 80%', () => {
+    const block = [unit('KHOI', 300, 200, 100, 500, 'other', false)];
+    const box = (code: string, l: number, w: number, h: number): BoxSpec => ({
+      ...BOX_L, code, inner: { length_mm: l, width_mm: w, height_mm: h }, outer: { length_mm: l + 6, width_mm: w + 6, height_mm: h + 6 },
+    });
+    const snug = box('VUA', 320, 210, 110); // nguyên, đầy 89%
+    const tall = box('CAO', 300, 200, 200); // cắt còn 10 cm, đầy 100%
+    const wide = box('RONG', 400, 300, 110); // nguyên, đầy 45%
+    for (const prefer of ['fullest', 'fewest_parcels'] as const) {
+      expect(solveOrder(block, [snug, tall], { seed: 1, prefer }).parcels[0]?.box.code).toBe('VUA');
+      const cut = solveOrder(block, [wide, tall], { seed: 1, prefer }).parcels[0]?.box;
+      expect(cut?.code).toBe('CAO');
+      expect(cut?.cut_from).toBeDefined();
+    }
+  });
+
   it('cắt lại luôn tính từ thùng gốc, uncutBox trả đúng thùng danh mục', () => {
     const low = cutBoxToLoad(BOX_L, [at(0, 100)]);
     expect(cutBoxToLoad(low, [at(0, 250)]).inner.height_mm).toBe(250);
@@ -76,7 +99,7 @@ describe('Cắt hạ thùng', () => {
     expect(cutBoxNote(cutBoxToLoad(BOX_L, [at(0, 245)]))).toContain('lên 25 cm (thùng gốc 35 cm)');
   });
 
-  it('đơn 8 món: bộ giải xếp thấp để cắt thùng, lấp đầy vượt 62% của thùng nguyên', () => {
+  it('đơn 8 món: cắt sát chồng hàng vẫn dưới 80% → giữ thùng nguyên', () => {
     const order = [
       unit('AO-KHOAC', 350, 300, 60, 700, 'jacket', true),
       unit('AO-THUN', 360, 240, 40, 220, 't_shirt', true),
@@ -90,8 +113,8 @@ describe('Cắt hạ thùng', () => {
     const result = solveOrder(order, [BOX_L], { seed: 1 });
     const [parcel] = result.parcels;
     expect(result.parcels).toHaveLength(1);
-    expect(parcel?.box.cut_from).toBeDefined();
-    expect(parcel?.fill_ratio).toBeGreaterThan(0.7);
+    expect(parcel?.box.cut_from).toBeUndefined();
+    expect(parcel?.fill_ratio).toBeLessThan(0.8);
     expect(validatePlan(result.parcels, order.map((u) => u.item_key))).toEqual([]);
   });
 });

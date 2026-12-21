@@ -61,7 +61,7 @@ export function assertValidRule(rule: ConsolidationRule): void {
 
 /**
  * ===================================================================
- * Quy tắc gộp đơn bổ sung — thêm / sửa / xoá (31/10/2026)
+ * Quy tắc gộp đơn bổ sung — thêm / sửa / xoá
  * ===================================================================
  * Mỗi lần ghi = 1 phiên bản `order_sync_settings` mới (qua
  * OrderSyncSettingsService.saveVersion), nên có lịch sử ai đổi gì và

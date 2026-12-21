@@ -74,6 +74,9 @@ export interface BoxComparisonRow {
   billable_weight_g: number | null;
   packaging_cost_vnd: number | null;
   fill_ratio: number | null;
+  /** Số kiện carton dưới 80% / số thùng phải cắt hạ (bậc ngay sau số kiện); null = không dùng được. */
+  low_fill: number | null;
+  cuts: number | null;
   folds: number | null;
   estimated_weight_g: number | null;
   /** Số thùng trống còn lại; null = không xét tồn. */
@@ -329,6 +332,8 @@ export function compareBoxes(
       billable_weight_g: t.billable,
       packaging_cost_vnd: t.packaging,
       fill_ratio: t.fill,
+      low_fill: objective.low_fill,
+      cuts: objective.cuts,
       folds: t.folds,
       estimated_weight_g: t.estimated,
       available: c.available,
@@ -353,6 +358,8 @@ export function compareBoxes(
       billable_weight_g: t?.billable ?? null,
       packaging_cost_vnd: t?.packaging ?? null,
       fill_ratio: t?.fill ?? null,
+      low_fill: null,
+      cuts: null,
       folds: t?.folds ?? null,
       estimated_weight_g: t?.estimated ?? null,
       available: c.available,
@@ -378,10 +385,10 @@ const scoreText = (n: number): string => `${String(n).replace('.', ',')}/10`;
 const lowerFirst = (text: string): string => text.charAt(0).toLowerCase() + text.slice(1);
 
 const PREFER_RULE: Record<SolvePreference, string> = {
-  fewest_parcels: 'số kiện → cân tính cước → cân quy đổi → số món gập',
+  fewest_parcels: 'số kiện → số kiện dưới 80% → số thùng cắt hạ → cân tính cước → cân quy đổi → số món gập',
   cheapest: 'cân tính cước → giá thùng + vật tư → số kiện → cân quy đổi → số món gập',
   lowest_total_vnd: 'tổng tiền ước tính (cước + bao bì + vật tư) → số kiện → cân tính cước → giá thùng + vật tư → cân quy đổi → số món gập',
-  fullest: 'số kiện → độ lấp đầy (cao hơn trước) → cân tính cước → cân quy đổi → số món gập; nhiều kiện hơn chỉ khi vừa đầy hơn vừa rẻ hơn',
+  fullest: 'số kiện → số kiện dưới 80% → số thùng cắt hạ → độ lấp đầy (cao hơn trước) → cân tính cước → cân quy đổi → số món gập; nhiều kiện hơn chỉ khi vừa đầy hơn vừa rẻ hơn',
 };
 
 /** Câu tóm tắt cho mục "Vì sao chọn thùng này?". */

@@ -10,7 +10,7 @@ import {
 import type { RuleKeyOrderInput } from './consolidation-rule.util';
 
 //!=============================================
-// 31/10/2026 — quy tắc gộp bổ sung: bảng tình huống (GUIDE_DOC/CONSOLIDATION_RULES_DESIGN.md)
+// quy tắc gộp bổ sung: bảng tình huống (GUIDE_DOC/CONSOLIDATION_RULES_DESIGN.md)
 //!=============================================
 
 function rule(overrides: Partial<ConsolidationRule> = {}): ConsolidationRule {

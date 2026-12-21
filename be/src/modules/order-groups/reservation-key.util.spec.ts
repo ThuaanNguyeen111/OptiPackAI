@@ -2,7 +2,7 @@ import { Types } from 'mongoose';
 import { moveReservations, reservationTotalId } from './reservation-key.util';
 
 //!=============================================
-// 21/10/2026 — mục 5: nối / bỏ nối / thay SKU nội bộ thì giữ chỗ đi theo khóa tồn mới.
+// Mục 5: nối / bỏ nối / thay SKU nội bộ thì giữ chỗ đi theo khóa tồn mới.
 //!=============================================
 describe('reservation-key.util', () => {
   const wh = new Types.ObjectId();

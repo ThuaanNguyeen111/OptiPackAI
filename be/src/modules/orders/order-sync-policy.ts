@@ -7,12 +7,10 @@ import { MarketplacePlatform } from '../marketplace-integration/enums/platform.e
 
 /**
  * ===================================================================
- * TIÊU CHÍ ĐỒNG BỘ & GOM ĐƠN — Admin cấu hình (15/10/2026)
+ * TIÊU CHÍ ĐỒNG BỘ & GOM ĐƠN — Admin cấu hình
  * ===================================================================
- * Trước đây các giá trị dưới đây viết cứng trong code. Nay lưu ở
- * `order_sync_settings` (nhiều phiên bản), Admin sửa qua
- * `PUT /order-sync-settings`. MẶC ĐỊNH = đúng giá trị cũ → chưa ai lưu thì
- * hệ thống chạy y hệt trước.
+ * Các giá trị dưới đây lưu ở `order_sync_settings` (nhiều phiên bản), Admin sửa qua
+ * `PUT /order-sync-settings`. Chưa ai lưu thì dùng giá trị MẶC ĐỊNH dưới đây.
  *
  * Bản đang hiệu lực được giữ ở biến cấp module dưới đây (OrderSyncSettingsService
  * nạp lúc khởi động, sau mỗi lần lưu và định kỳ 30 giây). Các module khác
@@ -35,11 +33,11 @@ export const NORMAL_FLOW_ORDER_STATUSES: OrderStatus[] = [
   OrderStatus.DELIVERED,
 ];
 
-// 31/10/2026 — thêm Tiki (bật/tắt tự đồng bộ như 2 sàn kia).
+// Thêm Tiki (bật/tắt tự đồng bộ như 2 sàn kia).
 export const SYNC_PLATFORMS = [MarketplacePlatform.LAZADA, MarketplacePlatform.AURELLE, MarketplacePlatform.CHOPHIEN, MarketplacePlatform.TIKI] as const;
 
 /**
- * 31/10/2026 — QUY TẮC GỘP ĐƠN BỔ SUNG (GUIDE_DOC/CONSOLIDATION_RULES_DESIGN.md).
+ * QUY TẮC GỘP ĐƠN BỔ SUNG (GUIDE_DOC/CONSOLIDATION_RULES_DESIGN.md).
  * Mỗi quy tắc sinh thêm 1 khoá trong `orders.consolidation_keys`; đơn gộp được khi
  * trùng khoá cơ bản HOẶC trùng khoá của bất kỳ quy tắc đang bật nào. Thứ tự trong
  * mảng dưới đây là thứ tự ghép khoá (cố định, không theo thứ tự Admin chọn).

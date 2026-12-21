@@ -4,7 +4,7 @@ import { GroupFulfillmentStatus } from './enums/group-fulfillment-status.enum';
 import { ORD_GROUP_ERROR_CODES } from './order-groups.errors';
 
 //!=============================================
-// AOFP-329 (19/11/2026) — báo thiếu hàng: kiểm SKU + số thiếu, lưu báo cáo lên nhóm, ghi nhật ký.
+// Báo thiếu hàng: kiểm SKU + số thiếu, lưu báo cáo lên nhóm, ghi nhật ký.
 //!=============================================
 describe('OrderGroupPickingService.reportMissing — AOFP-329', () => {
   const groupId = new Types.ObjectId();

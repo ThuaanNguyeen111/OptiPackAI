@@ -4,7 +4,7 @@ import { GroupFulfillmentStatus } from './enums/group-fulfillment-status.enum';
 import { ORD_GROUP_ERROR_CODES } from './order-groups.errors';
 
 /**
- * (05/10/2026) Điều chỉnh "đã lấy" từ khâu đóng gói: tháo kiện trả kệ (cộng tồn
+ * Điều chỉnh "đã lấy" từ khâu đóng gói: tháo kiện trả kệ (cộng tồn
  * đúng ô) và món hỏng bị loại (không cộng tồn) — luôn ghi pick_event ÂM để mọi
  * phép đếm "đã lấy" khớp hàng thật; lấy món thay thì trừ tồn có điều kiện.
  */

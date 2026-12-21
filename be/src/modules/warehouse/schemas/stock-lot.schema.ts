@@ -13,9 +13,9 @@ export type StockLotSource = (typeof STOCK_LOT_SOURCES)[number];
 
 /**
  * ===================================================================
- * stock_lots — LÔ HÀNG trên 1 dòng tồn (SKU × ô) — 15/10/2026
+ * stock_lots — LÔ HÀNG trên 1 dòng tồn (SKU × ô)
  * ===================================================================
- * Thuận chốt: lấy hàng/đóng gói trừ LÔ CŨ NHẤT trước, "cũ" = NGÀY NHẬP KHO
+ * Lấy hàng/đóng gói trừ LÔ CŨ NHẤT trước, "cũ" = NGÀY NHẬP KHO
  * (`received_at`) — FIFO. Hệ thống tự trừ, nhân viên không quét mã lô.
  *
  * `sku_bin_assignments.quantity_on_hand` VẪN là tổng tồn của ô (giữ chỗ K5, sức

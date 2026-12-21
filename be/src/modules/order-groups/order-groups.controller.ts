@@ -44,39 +44,39 @@ import { Features } from '../role-permissions/feature-scope';
 // Rule #22 (CLAUDE.md, "Canonical schema"): field trả ra ngoài chỉ
 // gồm dữ liệu chuẩn hóa chung, không lộ field đặc thù sàn nào.
 //
-// `version` (MỚI, 2026-09-09) — lộ CÓ CHỦ ĐÍCH giá trị __v ra ngoài
+// `version` — lộ CÓ CHỦ ĐÍCH giá trị __v ra ngoài
 // dưới tên rõ nghĩa hơn, để FE đọc rồi gửi lại đúng giá trị này vào
 // body của 5 endpoint fulfillment (Rule #18, Optimistic Concurrency)
 // — không phải rò rỉ Mongoose internal, mà là hợp đồng API có chủ đích.
 export interface OrderGroupResponse {
   groupCode: string | null;
-  // 13/10/2026 — liên kết tay (null = không có). Liên kết tự động xem linkedGroupCount.
+  // Liên kết tay (null = không có). Liên kết tự động xem linkedGroupCount.
   manualLink: { linkId: string; linkedBy: string | null; linkedAt: Date | null; note: string | null } | null;
   stockShortage: boolean; // K5
-  /** 27/11/2026 — giao thiếu đơn AURELLE chờ khách xác nhận (đóng gói bị khóa tới khi khách trả lời / quá hạn). */
+  /** giao thiếu đơn AURELLE chờ khách xác nhận (đóng gói bị khóa tới khi khách trả lời / quá hạn). */
   customerConfirmation: {
     orderIds: string[];
     requestedAt: Date;
     deadlineAt: Date;
-    /** 12/12/2026 — true = hỏa tốc: hạn 30 phút, quá hạn tự HỦY đơn (thường: 24 giờ, quá hạn tự giao phần có sẵn). */
+    /** true = hỏa tốc: hạn 30 phút, quá hạn tự HỦY đơn (thường: 24 giờ, quá hạn tự giao phần có sẵn). */
     express: boolean;
-    /** 12/12/2026 — món đang hỏi khách thiếu (theo đơn). */
+    /** Món đang hỏi khách thiếu (theo đơn). */
     shortItems: { orderId: string; sku: string; quantity: number }[];
   } | null;
   /**
-   * 12/12/2026 — khách hỏa tốc đã đồng ý nhận phần còn lại: "Hoàn tất lấy hàng" được thiếu đúng các món này
+   * Khách hỏa tốc đã đồng ý nhận phần còn lại: "Hoàn tất lấy hàng" được thiếu đúng các món này
    * (chỉ lượt lấy hiện tại; khác lượt → null).
    */
   shortAllowance: { pickRound: number; items: { orderId: string; sku: string; quantity: number }[] } | null;
   /**
-   * 22/10/2026 — nhóm đã lấy xong nhưng kẹt đóng gói vì SKU chưa đo (null = không kẹt).
+   * Nhóm đã lấy xong nhưng kẹt đóng gói vì SKU chưa đo (null = không kẹt).
    * reason: needs_measurement (có hồ sơ, chưa đo) | missing_product_master (chưa có hồ sơ).
    */
   packingBlocked: { reason: string; skus: string[]; at: Date | null } | null;
-  /** 22/10/2026 — người đóng gói đang giữ nhóm (theo kế hoạch đang hoạt động). */
+  /** Người đóng gói đang giữ nhóm (theo kế hoạch đang hoạt động). */
   assignedPackerId: string | null;
   assignedPackerName: string | null;
-  warehouseId: string | null; // 21/10/2026 — kho lấy hàng (giữ chỗ tính trong kho này)
+  warehouseId: string | null; // kho lấy hàng (giữ chỗ tính trong kho này)
   origin: 'marketplace' | 'replacement'; // đơn thay thế do đổi hàng
   sourceReturnId: string | null;
   stockShortageItems: {
@@ -85,7 +85,7 @@ export interface OrderGroupResponse {
     reserved: number;
     shortage: number;
   }[]; // K5
-  /** AOFP-329 — báo thiếu hàng gần nhất (null = chưa báo). */
+  /** Báo thiếu hàng gần nhất (null = chưa báo). */
   missingReport: {
     sku: string;
     quantity: number;
@@ -101,10 +101,10 @@ export interface OrderGroupResponse {
   platform: string;
   shopId: string;
   orderCount: number;
-  activeOrderCount: number; // 01/10/2026 — đơn còn phải xử lý (cùng quy tắc Picking List)
-  canceledOrderCount: number; // 01/10/2026 — đơn đã hủy (status canceled)
+  activeOrderCount: number; // Đơn còn phải xử lý (cùng quy tắc Picking List)
+  canceledOrderCount: number; // Đơn đã hủy (status canceled)
   /**
-   * 23/10/2026 — ĐƠN GỘP NHIỀU NGƯỜI NHẬN. recipientNames: tên khác nhau của các đơn còn
+   * ĐƠN GỘP NHIỀU NGƯỜI NHẬN. recipientNames: tên khác nhau của các đơn còn
    * hiệu lực (không gồm tên bị che). recipientNamesDiffer = true → hiện chip cảnh báo,
    * bắt quét từng món khi đóng (quick pack bị chặn). hasMaskedRecipientName: có đơn bị che tên.
    */
@@ -112,29 +112,29 @@ export interface OrderGroupResponse {
   recipientNamesDiffer: boolean;
   hasMaskedRecipientName: boolean;
   /**
-   * 20/12/2026 — vì sao các đơn chung nhóm: sàn của các đơn và trường trùng nhau (SĐT, địa chỉ,
+   * Vì sao các đơn chung nhóm: sàn của các đơn và trường trùng nhau (SĐT, địa chỉ,
    * tỉnh/thành, tên). null khi nhóm còn < 2 đơn hiệu lực. FE dùng để ghi "Gộp vì cùng SĐT…".
    */
   consolidation: ConsolidationReason | null;
   /**
-   * 28/10/2026 (G7) — đóng gói nhóm này BẮT BUỘC quét từng món vào đúng kiện ("đóng nhanh" bị
+   * Đóng gói nhóm này BẮT BUỘC quét từng món vào đúng kiện ("đóng nhanh" bị
    * chặn): nhóm còn ≥ 2 đơn hiệu lực (mỗi đơn 1 vận đơn riêng — món sai kiện = sai đơn khi trả
    * hàng) hoặc khác tên người nhận. Chưa gồm cài đặt `require_scan` chung của kho.
    */
   packScanRequired: boolean;
-  /** 23/10/2026 — tách/gộp tay: nhóm sinh ra từ nhóm nào / đã gộp vào nhóm nào. */
+  /** tách/gộp tay: nhóm sinh ra từ nhóm nào / đã gộp vào nhóm nào. */
   splitFromGroupId: string | null;
   mergedIntoGroupId: string | null;
   /** true = nhóm không tự nhận thêm đơn gom đến muộn (nhóm tách ra). */
   consolidationClosed: boolean;
   fulfillmentStatus: string;
   assignedStaffId: string | null;
-  /** 17/12/2026 — tên người lấy hàng (hệ thống tự giao người ít việc nhất lúc tạo nhóm); null = chưa giao / tài khoản đã xoá. */
+  /** Tên người lấy hàng (hệ thống tự giao người ít việc nhất lúc tạo nhóm); null = chưa giao / tài khoản đã xoá. */
   assignedStaffName: string | null;
   orderPriority: string;
   packagingDeadline: Date | null;
   isOverdue: boolean;
-  /** 29/10/2026 — hỏa tốc khách chọn trên AURELLE, hẹn giao `deliveryDeadline`. 01/12/2026: chỉ giao qua Ahamove (thay `requiresSelfDelivery`). */
+  /** Hỏa tốc khách chọn trên AURELLE, hẹn giao `deliveryDeadline`. chỉ giao qua Ahamove (thay `requiresSelfDelivery`). */
   requiresExpressCarrier: boolean;
   deliveryDeadline: Date | null;
   pickRound: number;
@@ -143,7 +143,7 @@ export interface OrderGroupResponse {
   updatedAt: Date;
 }
 
-// MỚI (29/09/2026, Mục 9.5) — nhóm đơn khác (có thể khác sàn) cùng
+// Nhóm đơn khác (có thể khác sàn) cùng
 // recipient_key, chưa giao xong — dùng cho cảnh báo "lệch nhịp" khi ship.
 export interface LinkedPendingGroup {
   id: string;
@@ -159,7 +159,7 @@ export const PACKED_OR_LATER_STATUSES: GroupFulfillmentStatus[] = [
   GroupFulfillmentStatus.CANCELED,
 ];
 
-/** 12/12/2026 — phần khách hỏa tốc đã đồng ý thiếu, chỉ khi thuộc lượt lấy hiện tại (khác lượt → null). */
+/** Phần khách hỏa tốc đã đồng ý thiếu, chỉ khi thuộc lượt lấy hiện tại (khác lượt → null). */
 function shortAllowanceOf(group: OrderGroupDocument): OrderGroupResponse['shortAllowance'] {
   const allowance = group.short_allowance;
   if (allowance?.pick_round !== ((group.pick_round as number | undefined) ?? 0)) return null;
@@ -187,7 +187,7 @@ export function toResponse(
         }
       : null,
     stockShortage: group.stock_shortage === true, // K5
-    // 27/11/2026 — giao thiếu đơn AURELLE đang chờ khách xác nhận trên website (null = không chờ).
+    // giao thiếu đơn AURELLE đang chờ khách xác nhận trên website (null = không chờ).
     customerConfirmation: group.customer_confirmation
       ? {
           orderIds: group.customer_confirmation.order_ids.map((id) => id.toString()),
@@ -247,7 +247,7 @@ export function toResponse(
     orderPriority: group.order_priority,
     packagingDeadline: group.packaging_deadline,
     isOverdue: group.is_overdue,
-    // Nhóm tạo trước 29/10/2026 chưa có field (lean) → coi như false.
+    // Nhóm tạo trước chưa có field (lean) → coi như false.
     requiresExpressCarrier: (group.requires_express_carrier as boolean | undefined) === true,
     deliveryDeadline: group.delivery_deadline ?? null,
     pickRound,
@@ -262,7 +262,7 @@ const NO_ORDERS: GroupOrderCounts = {
   canceledOrderCount: 0,
 };
 
-/** 01/10/2026 — response 1 nhóm đơn kèm số đơn còn hiệu lực / đã hủy (1 truy vấn đếm). */
+/** response 1 nhóm đơn kèm số đơn còn hiệu lực / đã hủy (1 truy vấn đếm). */
 export async function buildOrderGroupResponse(
   service: OrderGroupsService,
   group: OrderGroupDocument,
@@ -276,7 +276,7 @@ export async function buildOrderGroupResponse(
   return toResponse(group, counts.get(key) ?? NO_ORDERS, packers.get(key) ?? null, staffNameOf(group, staffNames));
 }
 
-/** 22/10/2026 — tên người đóng là thông tin phụ: lỗi tra cứu không làm hỏng danh sách. */
+/** Tên người đóng là thông tin phụ: lỗi tra cứu không làm hỏng danh sách. */
 async function safePackers(
   service: OrderGroupsService,
   groupIds: OrderGroupDocument['_id'][],
@@ -288,7 +288,7 @@ async function safePackers(
   }
 }
 
-/** 17/12/2026 — tên người lấy hàng cũng là thông tin phụ: lỗi tra cứu chỉ để trống tên. */
+/** Tên người lấy hàng cũng là thông tin phụ: lỗi tra cứu chỉ để trống tên. */
 async function safeStaffNames(
   service: OrderGroupsService,
   groups: OrderGroupDocument[],
@@ -306,7 +306,7 @@ function staffNameOf(group: OrderGroupDocument, names: Map<string, string>): str
   return group.assigned_staff_id ? (names.get(group.assigned_staff_id.toString()) ?? null) : null;
 }
 
-/** 01/10/2026 — response danh sách nhóm đơn: đếm cho cả danh sách trong 1 truy vấn. */
+/** response danh sách nhóm đơn: đếm cho cả danh sách trong 1 truy vấn. */
 export async function buildOrderGroupResponses(
   service: OrderGroupsService,
   groups: OrderGroupDocument[],
@@ -329,11 +329,9 @@ export async function buildOrderGroupResponses(
 
 /**
  * ===================================================================
- * order-groups.controller.ts — MỚI (2026-09-09), bổ sung 5 endpoint
- * fulfillment cùng ngày (lượt code thứ 2 trong ngày)
+ * order-groups.controller.ts
  * ===================================================================
- * Lượt 1 (sáng): 3 route ĐỌC (list, detail, picking-list).
- * Lượt 2 (chiều, lượt này): 5 route GHI trạng thái — pick/pack/ship/
+ * Route ĐỌC (list, detail, picking-list) và route GHI trạng thái — pick/pack/ship/
  * deliver/return — dùng CHUNG 1 hàm Service duy nhất
  * (transitionFulfillmentStatus), chỉ khác targetStatus truyền vào.
  *
@@ -341,15 +339,6 @@ export async function buildOrderGroupResponses(
  * nhảy trạng thái tùy tiện) VÀ áp Rule #18 Optimistic Concurrency
  * (bắt buộc body kèm expected_version, lấy từ field `version` của lần
  * GET gần nhất) — 2 lớp bảo vệ độc lập, không lớp nào thay thế lớp kia.
- *
- * ⚠️ GIỚI HẠN TRUNG THỰC cần biết trước khi test: các endpoint này CHỈ
- * chạy được khi group đang ở ĐÚNG trạng thái nguồn hợp lệ (VD `pick`
- * cần group đang APPROVED_FOR_PACKING) — nhưng UC-04 (nơi duy nhất đưa
- * group từ AWAITING_PACKAGING → PENDING_APPROVAL → APPROVED_FOR_PACKING)
- * CHƯA được code. Nghĩa là NGAY BÂY GIỜ, group mới tạo luôn dừng ở
- * AWAITING_PACKAGING — muốn test thật 5 endpoint này, cần TẠM sửa tay
- * `fulfillment_status` trong MongoDB Compass thành `approved_for_packing`
- * trước, cho tới khi UC-04 được code (việc 3 trong roadmap).
  * ===================================================================
  */
 @ApiTags('Order Groups')
@@ -772,6 +761,6 @@ export class OrderGroupsController {
   }
 }
 
-// G1 (27/09/2026) — tên rõ nghĩa khi dùng ngoài file (legacy-fulfillment.controller.ts).
+// Tên rõ nghĩa khi dùng ngoài file (legacy-fulfillment.controller.ts).
 export const toOrderGroupResponse = buildOrderGroupResponse;
 // G1 — 3 route POST :id/fulfillment/{ship,deliver,return} đã CHUYỂN sang shipments/legacy-fulfillment.controller.ts (giữ nguyên URL/body/response).

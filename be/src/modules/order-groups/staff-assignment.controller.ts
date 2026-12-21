@@ -22,9 +22,9 @@ interface StaffWithWorkload {
 
 /**
  * ===================================================================
- * staff-assignment.controller.ts — MỚI (2026-09-10)
+ * staff-assignment.controller.ts
  * ===================================================================
- * 🔄 10/12/2026: đổi người chỉ Admin. Warehouse Staff gọi POST .../assign
+ * Đổi người chỉ Admin. Warehouse Staff gọi POST.../assign
  * để nhận việc cho chính mình khi nhóm chưa có người — không đổi tay.
  * ===================================================================
  */
@@ -51,7 +51,7 @@ export class StaffAssignmentController {
     @Body() body: AssignStaffDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<OrderGroupResponse> {
-    // (09/10/2026) Trả cùng hình dạng camelCase với mọi route nhóm đơn khác (trước đây trả document thô).
+    // Trả cùng hình dạng camelCase với mọi route nhóm đơn khác.
     const group = await this.staffAssignmentService.assignForCaller(id, user, body.staff_id);
     return buildOrderGroupResponse(this.orderGroupsService, group);
   }

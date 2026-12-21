@@ -7,7 +7,7 @@ import { OrderSyncSettingsService } from './order-sync-settings.service';
 import { computeRuleKeys } from './utils/consolidation-rule.util';
 
 //!=============================================
-// 31/10/2026 — tryConsolidate + tính lại khoá khi có QUY TẮC GỘP BỔ SUNG.
+// tryConsolidate + tính lại khoá khi có QUY TẮC GỘP BỔ SUNG.
 //!=============================================
 
 const PHONE_WARD: ConsolidationRule = {
@@ -66,7 +66,7 @@ describe('tryConsolidate — gộp theo khoá cơ bản HOẶC khoá quy tắc',
     setOrderSyncPolicy(policyWith([PHONE_WARD, DISABLED], 48));
     await run();
     const [filter] = orderModel.find.mock.calls[0] as [{ status: unknown; platform: unknown; $or: Record<string, unknown>[] }];
-    // AOFP-393 — đơn website tìm cả đơn của website kia (AURELLE ↔ Chợ Phiên).
+    // Đơn website tìm cả đơn của website kia (AURELLE ↔ Chợ Phiên).
     expect(filter).toMatchObject({ platform: { $in: ['aurelle', 'chophien'] } });
     expect(filter.status).toEqual({ $in: UNFULFILLED_ORDER_STATUSES });
     expect(filter.$or).toEqual([

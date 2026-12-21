@@ -130,6 +130,10 @@ export interface Objective {
   volumetric_g: number;
   /** Độ lấp đầy chung = tổng thể tích món ÷ tổng thể tích lòng thùng (0–1, CAO là tốt). */
   fill: number;
+  /** Số kiện carton lấp đầy dưới FILL_TARGET (thấp là tốt). */
+  low_fill: number;
+  /** Số thùng phải cắt hạ (thấp là tốt — cắt hạ là lựa chọn cuối). */
+  cuts: number;
   folds: number;
   /** Độ lệch tải chuẩn hóa giữa các kiện (0 = đều). */
   imbalance: number;

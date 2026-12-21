@@ -6,7 +6,7 @@ import { OrderGroupPickingService } from './order-group-picking.service';
 import { HttpStatus } from '@nestjs/common';
 import { AppException } from '../../common/exceptions/app-exception';
 
-/** 21/12/2026 — query giả cho findOne().sort().select().session().lean().exec() (chọn dòng tồn để trừ). */
+/** query giả cho findOne.sort.select.session.lean.exec (chọn dòng tồn để trừ). */
 function binTarget(value: { _id: Types.ObjectId; quantity_on_hand: number } | null): Record<string, unknown> {
   const q: Record<string, unknown> = {};
   for (const k of ['sort', 'select', 'session', 'lean']) q[k] = () => q;
@@ -14,7 +14,7 @@ function binTarget(value: { _id: Types.ObjectId; quantity_on_hand: number } | nu
   return q;
 }
 
-/** 13/11/2026 — lấy hàng đã dời sang OrderGroupPickingService; dựng nó từ đúng các mock của core. */
+/** Lấy hàng đã dời sang OrderGroupPickingService; dựng nó từ đúng các mock của core. */
 /* eslint-disable @typescript-eslint/dot-notation -- đọc field private của core (TS chỉ cho qua ngoặc vuông) */
 function pickingFor(core: OrderGroupsService): OrderGroupPickingService {
   const picking = new OrderGroupPickingService(
@@ -41,9 +41,8 @@ function pickingFor(core: OrderGroupsService): OrderGroupPickingService {
 
 //!=============================================
 // pickItem/confirmPicked/decidePartial — luồng lấy hàng.
-// - 19/09/2026 (báo cáo thật Hải Phượng): validate SKU thuộc group
-//   TRƯỚC khi trừ tồn (quét nhầm mã không được chạm tồn kho).
-// - 21/09/2026 (BE-4a): chỉ quét khi group đang picking; không quét vượt
+// - validate SKU thuộc group TRƯỚC khi trừ tồn (quét nhầm mã không được chạm tồn kho).
+// - chỉ quét khi group đang picking; không quét vượt
 //   số đặt trong lượt hiện tại; trừ tồn + ghi event cùng transaction;
 //   "đã lấy xong" phải đối soát đủ; hủy lượt mở lượt mới (pick_round+1).
 //   Lấy hàng KHÔNG còn phụ thuộc hồ sơ đóng gói (Product Master).
@@ -93,7 +92,7 @@ describe('OrderGroupsService — luồng lấy hàng', () => {
       select: jest.fn().mockReturnValue({
         lean: jest.fn().mockResolvedValue([
           {
-            // 23/10/2026 — picking list có thêm "chia theo đơn" → cần _id/mã đơn/người nhận.
+            // picking list có thêm "chia theo đơn" → cần _id/mã đơn/người nhận.
             _id: new Types.ObjectId(),
             platform_order_id: 'LZ-1',
             recipient: { full_name: 'Nguyễn Văn A' },
@@ -172,7 +171,7 @@ describe('OrderGroupsService — luồng lấy hàng', () => {
       connection as never,
       inventoryMovementModel as never, // K3
       { find: jest.fn().mockReturnValue({ select: jest.fn().mockReturnValue({ lean: jest.fn().mockResolvedValue([]) }) }) } as never, // K4b mappingModel (chưa nối gì -> đường lùi)
-      stockReservation as never, // K5 (+ 21/10/2026 gắn kho cho nhóm đơn)
+      stockReservation as never, // K5 (+ gắn kho cho nhóm đơn)
       {} as never, // binLocationModel
     );
   });
@@ -280,7 +279,7 @@ describe('OrderGroupsService — luồng lấy hàng', () => {
       warehouse_id: new Types.ObjectId(warehouseId),
       platform: 'lazada',
       shop_id: 'shop-1',
-      seller_sku_normalized: 'SKU-TRUNG', // 10/11/2026 (BE-5) — so mã chuẩn hoá có index
+      seller_sku_normalized: 'SKU-TRUNG', // so mã chuẩn hoá có index
     });
   });
 
@@ -577,7 +576,7 @@ describe('OrderGroupsService — luồng lấy hàng', () => {
     expect(findFilter.restocked_at).toBeNull();
   });
 
-  // AOFP-321 — lượt bị hủy phải trả bộ đếm "đã lấy" của giữ chỗ, không thì lượt mới giữ thiếu (bán lố).
+  // Lượt bị hủy phải trả bộ đếm "đã lấy" của giữ chỗ, không thì lượt mới giữ thiếu (bán lố).
   it('decidePartial(false) -> trả bộ đếm đã lấy của giữ chỗ theo SKU (ròng), cùng transaction', async () => {
     mockGroup({ fulfillment_status: GroupFulfillmentStatus.PARTIAL_NEEDS_REVIEW });
     orderGroupModel.findOneAndUpdate.mockResolvedValue({ pick_round: 1 });
@@ -684,7 +683,7 @@ describe('OrderGroupsService — luồng lấy hàng', () => {
     );
   });
   //!=============================================
-  // 07/10/2026 — lỗi ObjectId: schema cũ khai `type: Types.ObjectId` bị Mongoose hiểu là
+  // Lỗi ObjectId: schema cũ khai `type: Types.ObjectId` bị Mongoose hiểu là
   // Mixed (không tự ép kiểu). (1) lọc tồn bằng chuỗi id kho -> 0 dòng -> 409 dù còn hàng;
   // (2) pick_events lưu order_group_id dạng CHUỖI trong khi chỗ đọc dùng ObjectId.
   //!=============================================

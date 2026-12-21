@@ -1,7 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsMongoId, IsOptional, IsString, MaxLength } from 'class-validator';
 
-/** 13/10/2026 — Coordinator liên kết tay 2 nhóm đơn cùng người nhận (giao chung chuyến). */
+/** Coordinator liên kết tay 2 nhóm đơn cùng người nhận (giao chung chuyến). */
 export class LinkOrderGroupDto {
   @ApiProperty({
     example: '66f0a1b2c3d4e5f678905678',

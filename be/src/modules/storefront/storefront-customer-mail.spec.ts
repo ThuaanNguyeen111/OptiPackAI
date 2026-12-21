@@ -15,7 +15,7 @@ describe('16/12/2026 — email khách website', () => {
     });
     expect(subject).toBe('Đặt hàng thành công — đơn KA-ABC123');
     expect(html).toContain('Áo sơ mi lụa');
-    expect(html).toContain(`${(930000).toLocaleString('vi-VN')}₫`);
+    expect(html).toContain(`${(930000).toLocaleString('en-US')}₫`);
     expect(html).toContain('Thanh toán khi nhận hàng (COD)');
     expect(html).toContain('12 Lê Lợi, Bến Nghé, TP.HCM');
     expect(html).toContain('Lan &lt;b&gt;');
@@ -62,7 +62,7 @@ describe('16/12/2026 — email khách website', () => {
 
   it('#8 hoàn tất: có tiền hoàn thì ghi số tiền; đổi hàng không ghi số tiền', () => {
     const refund = buildReturnCompletedEmail({ ...base, type: 'return_refund', refundAmount: 450000, items });
-    expect(refund.subject).toBe(`Đã hoàn ${(450000).toLocaleString('vi-VN')}₫ — đơn KA-ABC123`);
+    expect(refund.subject).toBe(`Đã hoàn ${(450000).toLocaleString('en-US')}₫ — đơn KA-ABC123`);
     expect(refund.html).toContain('phương thức thanh toán ban đầu');
     const exchange = buildReturnCompletedEmail({ ...base, type: 'exchange', refundAmount: 0, items });
     expect(exchange.subject).toBe('Yêu cầu đổi hàng đơn KA-ABC123 đã hoàn tất');

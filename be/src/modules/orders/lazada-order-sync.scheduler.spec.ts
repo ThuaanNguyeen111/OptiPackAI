@@ -4,16 +4,12 @@ import { UserRole } from '../../common/enums/user-role.enum';
 import { MarketplacePlatform } from '../marketplace-integration/enums/platform.enum';
 
 //!=============================================
-// FIX (AOFP-XX, 2026-09-16): notify(SYNC_FAILED) cho lỗi sync cron —
+// notify(SYNC_FAILED) cho lỗi sync cron —
 // PHẢI có cơ chế chống spam (cooldown 20 phút), vì cron chạy mỗi 10
 // phút — không giới hạn sẽ bắn Notification trùng lặp mỗi lần cron
 // chạy trong lúc CÙNG 1 sự cố (VD token hết hạn) chưa được xử lý.
 //
-// SỬA LẠI (16/09/2026) — bản đầu dùng jest.useFakeTimers() +
-// advanceTimersByTime() bị lỗi thật khi chạy (Date.now() bên trong
-// code + chuỗi await lồng nhau tương tác không ổn định với cơ chế
-// fake timer toàn cục, khiến notify() không được gọi đúng như kỳ
-// vọng dù logic thật đúng). Đổi sang jest.spyOn(Date, 'now') — kiểm
+// Dùng jest.spyOn(Date, 'now') (không dùng fake timer toàn cục) — kiểm
 // soát trực tiếp giá trị trả về của Date.now() theo từng lần gọi,
 // không đụng gì tới hệ thống timer toàn cục — cách làm chuẩn, đáng
 // tin cậy hơn cho đúng loại logic "so sánh mốc thời gian" thế này.
@@ -34,7 +30,7 @@ describe('LazadaOrderSyncScheduler — chống spam Notification khi sync lỗi'
       syncShopOrders: jest.fn().mockRejectedValue(new Error('token hết hạn')),
     };
     marketplaceIntegrationService = {
-      // 🔄 (29/09/2026) — scheduler giờ quét CẢ Lazada lẫn AURELLE (2 lệnh
+      // scheduler giờ quét CẢ Lazada lẫn AURELLE (2 lệnh
       // gọi/lượt); chỉ Lazada có shop trong test này để giữ nguyên đúng
       // số lần notify() các assertion cũ đã kỳ vọng.
       listConnectedShops: jest.fn().mockImplementation((platform: MarketplacePlatform) =>

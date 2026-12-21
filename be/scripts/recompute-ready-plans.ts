@@ -1,4 +1,7 @@
 import { NestFactory } from '@nestjs/core';
+import { SchedulerRegistry } from '@nestjs/schedule';
+// Bộ điều phối cron không export ở gốc gói; tắt bước bật cron của nó (xem dưới).
+import { SchedulerOrchestrator } from '@nestjs/schedule/dist/scheduler.orchestrator';
 import { getModelToken } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { AppModule } from '../src/app.module';
@@ -17,6 +20,8 @@ import { PackingPlan, PackingPlanDocument } from '../src/modules/packing/schemas
  *   npx ts-node -r dotenv/config scripts/recompute-ready-plans.ts           (chạy thử)
  *   npx ts-node -r dotenv/config scripts/recompute-ready-plans.ts --apply   (ghi thật)
  *   ... --apply --group <orderGroupId>                                      (chỉ 1 nhóm)
+ * 21/12/2026: be/.env trỏ DB prod — boot AppModule sẽ chạy cron trùng server, nên tắt bước bật cron
+ * (SchedulerOrchestrator.onApplicationBootstrap) và dừng nếu còn cron/interval/timeout nào đăng ký.
  * ===================================================================
  */
 type Parcels = { parcels: { box: { code: string }; fill_ratio: number }[] } | null;
@@ -25,7 +30,14 @@ const describe = (p: Parcels): string =>
 
 async function run(): Promise<void> {
   const apply = process.argv.includes('--apply');
+  SchedulerOrchestrator.prototype.onApplicationBootstrap = (): void => undefined;
   const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error', 'warn'] });
+  const registry = app.get(SchedulerRegistry);
+  const running = registry.getCronJobs().size + registry.getIntervals().length + registry.getTimeouts().length;
+  if (running > 0) {
+    await app.close();
+    throw new Error(`Còn ${String(running)} cron/interval/timeout đang chạy — dừng để không chạy trùng server.`);
+  }
   const planModel = app.get<Model<PackingPlanDocument>>(getModelToken(PackingPlan.name));
   const service = app.get(PackingPlanService);
 

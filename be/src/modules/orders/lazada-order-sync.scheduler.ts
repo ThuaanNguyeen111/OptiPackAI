@@ -9,15 +9,14 @@ import { UserRole } from '../../common/enums/user-role.enum';
 import { orderSyncPolicy } from './order-sync-policy';
 import { describeError, userFacingError } from '../../common/utils/log-error.util';
 
-// BỔ SUNG (AOFP-XX, 2026-09-16) — chống spam Notification khi sync lỗi LIÊN TỤC.
-// 🔄 15/10/2026: khoảng cách (mặc định 20 phút), chu kỳ đồng bộ (mặc định 5 phút)
+// Chống spam Notification khi sync lỗi LIÊN TỤC.
+// Khoảng cách (mặc định 20 phút), chu kỳ đồng bộ (mặc định 5 phút)
 // và bật/tắt theo sàn đọc từ order_sync_settings do Admin cấu hình.
 const MINUTE_MS = 60 * 1000;
 // Cron chạy mỗi phút; shop được coi là "đến hạn" sớm hơn chu kỳ tối đa 30 giây
 // để lệch nhịp cron không làm trễ thêm 1 phút.
 const DUE_SLACK_MS = 30 * 1000;
 
-// 🔄 ĐÃ ĐỔI (29/09/2026, AURELLE_MARKETPLACE_DESIGN.md Mục 9.3 #6) —
 // quét MỌI sàn polling-based đã bật (Lazada + AURELLE). Sàn nào KHÔNG
 // implement getOrders (TikTok/Tiki hiện tại) sẽ tự loại ở
 // OrdersService.syncShopOrders() (ném ORD_UNSUPPORTED_PLATFORM) — không
@@ -75,7 +74,7 @@ export class LazadaOrderSyncScheduler {
    * tức thời", vẫn đủ thưa để không phí quota API (Lazada 10.000
    * request/ngày/app).
    */
-  // 🔄 15/10/2026 — tick mỗi phút, từng shop chỉ đồng bộ khi đã qua `interval_minutes`
+  // tick mỗi phút, từng shop chỉ đồng bộ khi đã qua `interval_minutes`
   // kể từ lần đồng bộ trước (last_polled_at) và sàn đó đang bật tự đồng bộ.
   @Cron(CronExpression.EVERY_MINUTE, { name: 'lazada-order-auto-sync' })
   async autoSyncAllConnectedShops(): Promise<void> {
@@ -140,7 +139,7 @@ export class LazadaOrderSyncScheduler {
                 title: `Đồng bộ đơn ${PLATFORM_LABELS[platform]} (shop ${shop.shop_id}) đang thất bại`,
                 message: `Tự động đồng bộ đơn hàng từ ${PLATFORM_LABELS[platform]} đang gặp lỗi liên tục: ${message}. Vui lòng kiểm tra kết nối shop (token có thể đã hết hạn).`,
                 relatedEntityType: 'marketplace_shop',
-                // 🔄 07/10/2026 (main) — id document marketplace_shops (ObjectId); mã shop vẫn nằm trong title.
+                // (main) — id document marketplace_shops (ObjectId); mã shop vẫn nằm trong title.
                 relatedEntityId: String(shop._id),
               });
             }

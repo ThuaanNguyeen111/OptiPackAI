@@ -4,7 +4,7 @@ import { ORD_GROUP_ERROR_CODES } from './order-groups.errors';
 import { deliveryOptionOf } from '../orders/mappers/lazada-order.mapper';
 import { expressConsolidationKey } from '../orders/utils/consolidation-key.util';
 import { OrderGroupRegroupService } from './order-group-regroup.service';
-/** 13/11/2026 — liên kết/tách/gộp đã dời sang OrderGroupRegroupService; dựng nó từ đúng các mock của core. */
+/** Liên kết/tách/gộp đã dời sang OrderGroupRegroupService; dựng nó từ đúng các mock của core. */
 /* eslint-disable @typescript-eslint/dot-notation -- đọc field private của core (TS chỉ cho qua ngoặc vuông) */
 function regroupFor(core: OrderGroupsService): OrderGroupRegroupService {
   return new OrderGroupRegroupService(
@@ -20,7 +20,7 @@ function regroupFor(core: OrderGroupsService): OrderGroupRegroupService {
 
 
 //!=============================================
-// 29/10/2026 — Đơn GIAO HỎA TỐC từ AURELLE: nhóm riêng, hạn đóng gói = giờ hẹn − 2 giờ,
+// Đơn GIAO HỎA TỐC từ AURELLE: nhóm riêng, hạn đóng gói = giờ hẹn − 2 giờ,
 // hạn giao = giờ hẹn khách, ghim đầu danh sách, không gộp tay, không đổi mức ưu tiên tay.
 //!=============================================
 interface Chain { select: jest.Mock<Chain>; sort: jest.Mock<Chain>; limit: jest.Mock<Chain>; lean: jest.Mock<Promise<unknown>> }

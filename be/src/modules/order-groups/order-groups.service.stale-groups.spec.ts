@@ -2,7 +2,7 @@ import { Types } from 'mongoose';
 import { GROUP_STATUSES_NEEDING_ACTIVE_ORDERS, OrderGroupsService } from './order-groups.service';
 import { GroupFulfillmentStatus } from './enums/group-fulfillment-status.enum';
 
-/** 20/12/2026 — nhóm "Đang lấy hàng" mà mọi đơn đã hủy / đã bị xoá phải được hủy đúng đường hủy đơn. */
+/** Nhóm "Đang lấy hàng" mà mọi đơn đã hủy / đã bị xoá phải được hủy đúng đường hủy đơn. */
 describe('OrderGroupsService.cancelGroupsWithoutActiveOrders', () => {
   const a = new Types.ObjectId();
   const b = new Types.ObjectId();

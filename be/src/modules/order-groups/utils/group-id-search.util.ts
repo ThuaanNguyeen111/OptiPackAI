@@ -1,5 +1,5 @@
 /**
- * 10/11/2026 — Tìm nhóm đơn theo ĐUÔI mã (BE_MOBILE_CHECKLIST mục 9).
+ * Tìm nhóm đơn theo ĐUÔI mã (BE_MOBILE_CHECKLIST mục 9).
  *
  * Nhân viên gõ / quét vài ký tự CUỐI của mã nhóm (màn kho, đóng gói, nhãn chỉ in đuôi mã).
  * Tìm "đuôi" trên `_id` buộc Mongo đổi từng `_id` ra chuỗi rồi so (quét cả bảng). Cách làm:

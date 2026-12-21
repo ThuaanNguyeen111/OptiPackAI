@@ -71,3 +71,28 @@ export function fulfillmentProgressLabel(
   const step = currentFulfillmentProgressStep(fulfillmentStatus)
   return FULFILLMENT_PROGRESS_STEP_LABELS[step]?.[locale] ?? step
 }
+
+/**
+ * 21/12/2026 (Thuận chốt) — cột Trạng thái + ô lọc trang Đơn hàng ghi bước nhóm ĐANG Ở (trước đây ghi «bước kế tiếp
+ * đang chờ»: nhóm đã giao cho hãng mà ghi «Giao thành công»). Trùng tên với trang Nhóm đơn. Thứ tự = thứ tự ô lọc.
+ */
+export const GROUP_CURRENT_STATUS_LABELS: Record<string, { vi: string; en: string }> = {
+  awaiting_packaging: { vi: 'Chờ lấy hàng', en: 'To pick' },
+  picking: { vi: 'Đang lấy hàng', en: 'Picking' },
+  partial_needs_review: { vi: 'Thiếu hàng', en: 'Shortage' },
+  picked: { vi: 'Đã lấy xong', en: 'Picked' },
+  pending_approval: { vi: 'Chờ chấp nhận kế hoạch', en: 'Plan to accept' },
+  approved_for_packing: { vi: 'Đang đóng gói', en: 'Packing' },
+  packed: { vi: 'Đã đóng gói', en: 'Packed' },
+  shipped: { vi: 'Đã giao vận', en: 'Shipped' },
+  delivered: { vi: 'Đã giao', en: 'Delivered' },
+  returning: { vi: 'Chờ duyệt trả', en: 'Return pending' },
+  returned: { vi: 'Hoàn hàng', en: 'Returned' },
+  canceled: { vi: 'Đã hủy', en: 'Canceled' },
+}
+
+/** Nhãn bước hiện tại của nhóm; đơn chưa có nhóm = «Chờ lấy hàng». */
+export function groupCurrentStatusLabel(fulfillmentStatus: string | null | undefined, locale: 'vi' | 'en'): string {
+  const key = fulfillmentStatus || 'awaiting_packaging'
+  return GROUP_CURRENT_STATUS_LABELS[key]?.[locale] ?? key
+}

@@ -11,7 +11,7 @@ import {
 import { OrderGroupDocument } from './schemas/order-group.schema';
 
 //!=============================================
-// 01/10/2026 — Danh sách nhóm đơn trả thêm activeOrderCount / canceledOrderCount
+// Danh sách nhóm đơn trả thêm activeOrderCount / canceledOrderCount
 // (yêu cầu FE: phân biệt nhóm bình thường / hủy một phần / hủy hết ngay trên
 // danh sách, không phải mở từng Picking List). Đếm lúc đọc từ `orders`, 1 truy
 // vấn cho cả danh sách.

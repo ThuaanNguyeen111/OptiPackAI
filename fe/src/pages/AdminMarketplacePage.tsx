@@ -1,8 +1,7 @@
 import { Link } from 'react-router-dom'
-import { Package, Store } from 'lucide-react'
+import { Package } from 'lucide-react'
 import { DirectConnectPanel } from '../components/marketplace/DirectConnectPanel'
 import { FailedWritebackPanel } from '../components/marketplace/FailedWritebackPanel'
-import { PushStockPanel } from '../components/marketplace/PushStockPanel'
 import { LazadaConnectPanel } from '../components/marketplace/LazadaConnectPanel'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
 import { PageHeader } from '../components/ui/PageHeader'
@@ -49,27 +48,13 @@ export function AdminMarketplacePage() {
             </section>
           ))}
 
-          <section className="rounded-lg border border-line bg-surface p-4">
-            <PushStockPanel vi={vi} />
-          </section>
-
+          {/* 21/12/2026 (Thuận) — bỏ ô "Tồn trên website và Tiki": BE tự đẩy tồn mỗi phút (cron marketplace-stock-push),
+              nút đẩy tay chỉ hay báo hết giờ 12 giây. Chủ cửa hàng vẫn có nút này ở trang Đồng bộ đơn. */}
           <section className="rounded-lg border border-line bg-surface p-4">
             <FailedWritebackPanel vi={vi} />
           </section>
 
-          <section className="grid gap-3 sm:grid-cols-1">
-            {(['TikTok Shop'] as const).map((name) => (
-              <div
-                key={name}
-                className="rounded-lg border border-dashed border-line bg-surface/60 p-4 opacity-70"
-              >
-                <div className="flex items-center gap-2 text-sm font-medium text-ink-muted">
-                  <Store className="h-4 w-4" strokeWidth={1.75} />
-                  {name}
-                </div>
-              </div>
-            ))}
-          </section>
+          {/* 21/12/2026 (Thuận) — bỏ khung trang trí "TikTok Shop" (không kết nối TikTok). */}
         </div>
       </main>
     </>

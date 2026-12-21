@@ -13,7 +13,7 @@ const MINUTE_MS = 60 * 1000;
 const DUE_SLACK_MS = 30 * 1000;
 
 /**
- * 31/10/2026 — Tự đồng bộ đơn Tiki MỖI PHÚT (kéo event queue, rẻ) + quét dự phòng theo đúng chu
+ * Tự đồng bộ đơn Tiki MỖI PHÚT (kéo event queue, rẻ) + quét dự phòng theo đúng chu
  * kỳ đồng bộ Admin cấu hình (`interval_minutes`, như Lazada). Tắt/bật theo sàn ở cài đặt đồng bộ.
  * Lỗi liên tục → báo Store Owner, cách nhau ít nhất `sync_failed_cooldown_minutes`.
  */

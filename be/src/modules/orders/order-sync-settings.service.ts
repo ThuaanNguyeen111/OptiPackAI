@@ -26,7 +26,7 @@ import { computeRuleKeys, ruleKeySignature, validateConsolidationRules } from '.
 const REFRESH_INTERVAL_MS = 30_000;
 const RECOMPUTE_BATCH = 500;
 
-/** Đơn đọc ra để tính lại khoá gom (28/10/2026 — thêm shop + mã đơn cho G4: SĐT bị che). */
+/** Đơn đọc ra để tính lại khoá gom (— thêm shop + mã đơn cho G4: SĐT bị che). */
 interface RecomputeRow {
   _id: Types.ObjectId;
   platform: string;
@@ -48,7 +48,7 @@ export interface OrderSyncSettingsHistoryItem {
 
 /**
  * ===================================================================
- * Tiêu chí đồng bộ & gom đơn do Admin cấu hình (15/10/2026)
+ * Tiêu chí đồng bộ & gom đơn do Admin cấu hình
  * ===================================================================
  * Lưu nhiều phiên bản (giống packing_settings). Bản hiệu lực được đẩy vào
  * `order-sync-policy.ts` để mọi module đọc đồng bộ, không gọi DB mỗi lần.
@@ -120,7 +120,7 @@ export class OrderSyncSettingsService implements OnModuleInit, OnModuleDestroy {
   /**
    * Lưu `next` thành phiên bản mới (bản cũ tắt is_active), rồi tính lại khoá gom nền nếu
    * trường gom cơ bản hoặc phần quy tắc ảnh hưởng tới khoá thay đổi. Dùng chung cho
-   * PUT /order-sync-settings và các API quy tắc gộp (31/10/2026).
+   * PUT /order-sync-settings và các API quy tắc gộp.
    */
   async saveVersion(
     current: OrderSyncPolicy,
@@ -189,7 +189,7 @@ export class OrderSyncSettingsService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Tính lại `consolidation_key` + `consolidation_keys` (quy tắc bổ sung, 31/10/2026) của đơn
+   * Tính lại `consolidation_key` + `consolidation_keys` (quy tắc bổ sung) của đơn
    * CHƯA xử lý xong. Chỉ ảnh hưởng việc gom đơn MỚI về sau; nhóm đã tạo giữ nguyên.
    */
   async recomputeConsolidationKeys(keyFields: ConsolidationKeyField[], rules: readonly ConsolidationRule[] = []): Promise<number> {
@@ -207,7 +207,7 @@ export class OrderSyncSettingsService implements OnModuleInit, OnModuleDestroy {
       const ops: AnyBulkWriteOperation<OrderDocument>[] = [];
       for (const o of orders) {
         const ref = `${o.shop_id}:${o.platform_order_id}`;
-        // 29/10/2026 — đơn hỏa tốc giữ khoá riêng (không gộp) dù Admin đổi trường gom.
+        // Đơn hỏa tốc giữ khoá riêng (không gộp) dù Admin đổi trường gom.
         const key = o.delivery_option === 'express'
           ? expressConsolidationKey(o.platform, ref)
           : computeConsolidationKeyFor(o.platform, o.recipient, keyFields, ref);

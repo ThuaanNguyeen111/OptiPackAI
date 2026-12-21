@@ -21,7 +21,7 @@ interface KeyedItem { key: string; master: string | undefined; sku: string; quan
 
 /**
  * ===================================================================
- * K5 (27/09/2026) — CHỐNG BÁN LỐ: tồn khả dụng + giữ chỗ
+ * CHỐNG BÁN LỐ: tồn khả dụng + giữ chỗ
  * ===================================================================
  *   tồn thực      = tổng quantity_on_hand của khóa tồn TRONG KHO của nhóm đơn
  *   đã giữ        = stock_reservation_totals.reserved (theo kho + khóa)
@@ -31,8 +31,7 @@ interface KeyedItem { key: string; master: string | undefined; sku: string; quan
  * pick-item tiêu phần đã giữ (cùng transaction); nhóm đơn "picked" -> nhả phần dư.
  * Khóa tồn theo K4b: SKU đã nối -> SKU nội bộ (chung mọi sàn); chưa nối -> SKU sàn.
  *
- * 21/10/2026 — GIỮ CHỖ THEO KHO. Trước đây tồn thực cộng MỌI kho trong khi quét chỉ trừ
- * ở 1 kho → báo "đủ hàng" rồi quét bị 409. Nay nhóm đơn gắn 1 kho (`order_groups.warehouse_id`,
+ * GIỮ CHỖ THEO KHO: quét chỉ trừ ở 1 kho, nên nhóm đơn gắn 1 kho (`order_groups.warehouse_id`,
  * tự chọn lần giữ chỗ đầu), tồn và tổng đang giữ đều tính trong kho đó. Giữ chỗ cũ chưa có
  * kho được chuyển sang kho của nhóm ở lần tính lại kế tiếp.
  * ===================================================================
@@ -49,7 +48,7 @@ export class StockReservationService {
     @InjectModel(MarketplaceSkuMapping.name) private readonly mappingModel: Model<MarketplaceSkuMappingDocument>,
     @InjectConnection() private readonly connection: Connection,
     private readonly notificationsService: NotificationsService,
-    // 21/10/2026 — chọn kho cho nhóm đơn. @Optional: test cũ không có → giữ chỗ trên mọi kho như trước.
+    // Chọn kho cho nhóm đơn. @Optional: test cũ không có → giữ chỗ trên mọi kho như trước.
     @Optional() @InjectModel(Warehouse.name) private readonly warehouseModel?: Model<WarehouseDocument>,
   ) {}
 
@@ -106,7 +105,7 @@ export class StockReservationService {
       });
       if (r.reserved < r.needed) shortages.push({ sku: entry.sku, needed: r.needed, reserved: r.reserved, shortage: r.needed - r.reserved });
     }
-    // 21/10/2026 — món không còn trong nhóm (đơn hủy một phần, SKU đổi khóa) → nhả phần đang giữ.
+    // Món không còn trong nhóm (đơn hủy một phần, SKU đổi khóa) → nhả phần đang giữ.
     await this.releaseKeysNotIn(group._id, new Set(byKey.keys()));
 
     const before = await this.groupModel.findOneAndUpdate({ _id: group._id }, { $set: { stock_shortage: shortages.length > 0, stock_shortage_items: shortages } });
@@ -131,13 +130,13 @@ export class StockReservationService {
         this.logger.warn('Gửi thông báo thiếu hàng thất bại.', error);
       }
     }
-    // 22/10/2026 — chỉ in khi VỪA chuyển sang thiếu hàng (cron tính lại 5' không in lặp).
+    // Chỉ in khi VỪA chuyển sang thiếu hàng (cron tính lại 5' không in lặp).
     if (shortages.length > 0 && before?.stock_shortage !== true) this.logger.warn(`Nhóm đơn ${group._id.toString()} THIẾU HÀNG ngay khi tạo: ${shortages.map((s) => `${s.sku} thiếu ${String(s.shortage)}`).join(', ')}`);
     return shortages;
   }
 
   /**
-   * 07/12/2026 (10.2) — KIỂM KÊ GIẢM tồn của 1 mã trong 1 kho: tính lại giữ chỗ của mọi nhóm đang giữ mã đó.
+   * (10.2) — KIỂM KÊ GIẢM tồn của 1 mã trong 1 kho: tính lại giữ chỗ của mọi nhóm đang giữ mã đó.
    * Giữ chỗ tính theo TỔNG kho của mã (không theo ô). Tổng tồn còn ≥ tổng đang giữ → không đổi gì.
    * Thiếu → nhóm TẠO TRƯỚC giữ trước, nhóm tạo sau nhả trước; nhóm thiếu gắn cờ `stock_shortage`.
    * Chỉ tính phần CHƯA quét (`quantity_reserved`); phần đã quét không đụng.
@@ -193,11 +192,11 @@ export class StockReservationService {
   }
 
   /**
-   * 21/10/2026 — Đổi kho lấy hàng của nhóm đơn (nhân viên lấy ở kho khác kho hệ thống chọn).
+   * Đổi kho lấy hàng của nhóm đơn (nhân viên lấy ở kho khác kho hệ thống chọn).
    * Chỉ khi lượt hiện tại CHƯA quét món nào (caller kiểm tra); giữ chỗ tính lại ở caller.
    */
   /**
-   * AOFP-327 (Q2: nhóm giữ trước được giữ trước) — gọi TRONG transaction pick-item, trước khi trừ tồn:
+   * (Q2: nhóm giữ trước được giữ trước) — gọi TRONG transaction pick-item, trước khi trừ tồn:
    * số quét không được vượt "phần mình đang giữ + tồn chưa ai giữ" trong kho. Chạm document tổng
    * giữ chỗ để 1 lần giữ chỗ đồng thời của nhóm khác xung đột ghi → transaction chạy lại, kiểm lại.
    */
@@ -245,7 +244,7 @@ export class StockReservationService {
   }
 
   /**
-   * (05/10/2026) Bớt `quantity_picked` khi món đã lấy rời giỏ đóng gói (món hỏng bị
+   * Bớt `quantity_picked` khi món đã lấy rời giỏ đóng gói (món hỏng bị
    * loại, trả kệ khi tháo kiện / đơn hủy). Không có thì `reconcile` tính
    * "cần giữ = đặt − đã lấy" theo số cũ → món thay không được giữ chỗ. Áp mọi
    * trạng thái giữ chỗ, không xuống dưới 0; không đụng phần đang giữ (reconcile lo).
@@ -255,14 +254,14 @@ export class StockReservationService {
     await this.reservationModel.updateOne(
       { order_group_id: new Types.ObjectId(groupId), stock_key: stockKey },
       [{ $set: { quantity_picked: { $max: [0, { $subtract: ['$quantity_picked', quantity] }] } } }],
-      // 26/11/2026 — Mongoose 9 chặn update dạng pipeline (mảng) nếu không bật cờ này → "Lấy lại"
+      // Mongoose 9 chặn update dạng pipeline (mảng) nếu không bật cờ này → "Lấy lại"
       // (decide-partial approve=false) từng lỗi 500 "Cannot pass an array to query updates".
       { session, updatePipeline: true },
     );
   }
 
   /**
-   * (05/10/2026) Ghi nhận món vừa lấy thêm (món thay lúc đóng gói). Giữ chỗ còn
+   * Ghi nhận món vừa lấy thêm (món thay lúc đóng gói). Giữ chỗ còn
    * hoạt động → tiêu như quét thường; đã nhả (nhóm đã picked) → chỉ cộng bộ đếm
    * "đã lấy" để lần reconcile sau không giữ thừa.
    */
@@ -293,7 +292,7 @@ export class StockReservationService {
   }
 
   /**
-   * 09/12/2026 — số đang giữ cho đơn (chưa lấy) của nhiều khóa tồn trong 1 kho. Lấy hàng xong là trừ khỏi tổng
+   * Số đang giữ cho đơn (chưa lấy) của nhiều khóa tồn trong 1 kho. Lấy hàng xong là trừ khỏi tổng
    * (consume), nên số này = hàng đơn còn cần lấy từ kệ. Dùng cho "Cần bổ sung": kệ không đủ cho đơn đang giữ.
    */
   async reservedInWarehouse(warehouseId: Types.ObjectId, stockKeys: string[]): Promise<Map<string, number>> {
@@ -310,16 +309,16 @@ export class StockReservationService {
 
   /**
    * Tồn thực / đã giữ / khả dụng cho 1 SKU sàn (tự tra K4b) — MỌI kho (dùng để đẩy tồn sang sàn).
-   * (21/10/2026) `managed` = kho OptiPack đã có ít nhất 1 dòng tồn (ô) cho SKU này,
+   * `managed` = kho OptiPack đã có ít nhất 1 dòng tồn (ô) cho SKU này,
    * kể cả đang 0 — chỉ SKU managed mới được đẩy tồn sang sàn (tránh xoá về 0 tồn
-   * của SKU mà kho chưa từng nhập, website vẫn đang tự quản). 22/10/2026: SKU đã nối
+   * của SKU mà kho chưa từng nhập, website vẫn đang tự quản). SKU đã nối
    * SKU nội bộ cũng managed.
    */
   async availability(platform: MarketplacePlatform, shopId: string, sellerSku: string): Promise<{ stockKey: string; masterSku: string | null; onHand: number; reserved: number; available: number; managed: boolean }> {
     const master = (await resolveMasterSkus(this.mappingModel, platform, shopId, [sellerSku])).get(sellerSku);
     const key = stockKeyOf(master, platform, shopId, sellerSku);
     const onHand = await this.onHand(master, platform, shopId, sellerSku, null);
-    // 22/10/2026 — SKU sàn đã nối SKU nội bộ cũng là "kho quản" (kể cả kho chưa nhập = 0):
+    // SKU sàn đã nối SKU nội bộ cũng là "kho quản" (kể cả kho chưa nhập = 0):
     // 2 bên cùng mã phải luôn cùng số lượng, kể cả khi OptiPack đang hết hàng.
     const managed =
       Boolean(master) ||
@@ -332,7 +331,7 @@ export class StockReservationService {
   }
 
   /**
-   * 21/10/2026 — Kho lấy hàng của nhóm đơn. Đã có thì dùng; chưa có thì chọn:
+   * Kho lấy hàng của nhóm đơn. Đã có thì dùng; chưa có thì chọn:
    * 1 kho đang hoạt động → kho đó; nhiều kho → kho giữ chỗ được nhiều đơn vị nhất
    * (hòa thì mã kho nhỏ hơn). Không có kho nào → null (giữ chỗ trên mọi kho như cũ).
    */

@@ -2,6 +2,7 @@ import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsDateString, IsEnum, IsInt, IsMongoId, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import { OrderStatus } from '../enums/order-status.enum';
+import { GroupFulfillmentStatus } from '../../order-groups/enums/group-fulfillment-status.enum';
 
 export class ListOrdersQueryDto {
   @ApiPropertyOptional({ description: 'Lọc theo shop_id trên sàn' })
@@ -13,6 +14,15 @@ export class ListOrdersQueryDto {
   @IsOptional()
   @IsEnum(OrderStatus)
   status?: OrderStatus;
+
+  @ApiPropertyOptional({
+    enum: GroupFulfillmentStatus,
+    description:
+      '21/12/2026 — lọc theo BƯỚC XỬ LÝ TRONG KHO, khớp cột Trạng thái của trang Đơn hàng: đơn có trạng thái sàn thường thì theo trạng thái nhóm (chưa có nhóm = awaiting_packaging); "canceled"/"returned" gồm cả đơn sàn đã hủy/hoàn.',
+  })
+  @IsOptional()
+  @IsEnum(GroupFulfillmentStatus)
+  progress?: GroupFulfillmentStatus;
 
   @ApiPropertyOptional({
     description:

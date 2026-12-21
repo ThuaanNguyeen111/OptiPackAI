@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'fs';
 import { join, relative, sep } from 'path';
 
 //!=============================================
-// 13/11/2026 — Trạng thái nhóm đơn chỉ được đổi qua
+// Trạng thái nhóm đơn chỉ được đổi qua
 // OrderGroupsService.transitionFulfillmentStatus(): hàm đó kiểm bảng
 // allowed-status-transitions, cập nhật có điều kiện theo __v, ghi lịch sử thao
 // tác và xếp hàng báo trạng thái về sàn. Ghi thẳng `fulfillment_status` ở chỗ

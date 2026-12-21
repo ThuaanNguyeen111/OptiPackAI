@@ -25,7 +25,7 @@ import {
 } from '../order-sync-policy';
 import type { ConsolidationRuleField, ConsolidationRuleMatch } from '../order-sync-policy';
 
-/** 31/10/2026 — 1 trường của quy tắc gộp bổ sung. */
+/** 1 trường của quy tắc gộp bổ sung. */
 export class ConsolidationRuleFieldDto {
   @ApiProperty({ enum: CONSOLIDATION_RULE_FIELDS, example: 'phone' })
   @IsIn(CONSOLIDATION_RULE_FIELDS)

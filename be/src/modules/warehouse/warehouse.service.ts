@@ -1045,10 +1045,10 @@ export class WarehouseService {
     const skus = items.map((i) => i.sku);
 
     // 1 query $in duy nhất — Rule #16, tránh N+1.
-    // 🔄 K4a — lọc đúng sàn/shop của nhóm đơn (trước đây chỉ kho + seller_sku).
+    // Lọc đúng sàn/shop của nhóm đơn (không chỉ kho + seller_sku).
     const group = await this.orderGroupsService.findOrderGroupById(groupId);
-    // 🔄 K4b — SKU đã nối lấy tồn theo SKU nội bộ (chung mọi sàn); chưa nối giữ cách cũ.
-    // 🔄 (05/10/2026) — thêm nhánh unpooled cho SKU đã nối + khớp seller_sku không phân biệt hoa/thường
+    // SKU đã nối lấy tồn theo SKU nội bộ (chung mọi sàn); chưa nối lấy theo SKU sàn.
+    // Nhánh unpooled cho SKU đã nối + khớp seller_sku không phân biệt hoa/thường
     // (Admin nhập tồn trước sync-stock → trước đây Picking List hiện «CHƯA GÁN VỊ TRÍ»).
     const masters = await resolveMasterSkus(this.mappingModel, group.platform, group.shop_id, skus);
     const orBranches = stockAssignmentOrBranches(
@@ -1076,7 +1076,7 @@ export class WarehouseService {
     const zoneIds = bins.map((b) => b.zone_id);
     const zones = await this.zoneModel.find({ _id: { $in: zoneIds } }).lean();
     const zoneMap = new Map(zones.map((z) => [z._id.toString(), z]));
-    // 🔄 K3 — 1 SKU có thể nằm nhiều ô: gom theo SKU, ô CHÍNH = ô còn hàng
+    // 1 SKU có thể nằm nhiều ô: gom theo SKU, ô CHÍNH = ô còn hàng
     // đứng trước theo lộ trình; các ô còn hàng khác trả kèm để nhân viên biết.
     const seqOf = (a: (typeof assignments)[number]): number =>
       binMap.get(a.bin_location_id.toString())?.pick_sequence ?? Number.MAX_SAFE_INTEGER;
@@ -1097,10 +1097,10 @@ export class WarehouseService {
         assignmentsBySku.set(key, list);
       }
     }
-    // 15/10/2026 — FIFO theo ngày nhập: ô CHÍNH = ô còn hàng có lô cũ nhất; hoà thì theo lộ trình.
+    // FIFO theo ngày nhập: ô CHÍNH = ô còn hàng có lô cũ nhất; hoà thì theo lộ trình.
     const oldest = await this.lots.oldestLots(assignments.map((a) => a._id));
     const fifoOf = (a: (typeof assignments)[number]): number => (this.lots.enabled ? fifoDateOf(a, oldest) : 0);
-    // 06/12/2026 — ô ở KHU LẤY HÀNG trước ô khu dự trữ (khu dự trữ dùng để bổ sung, chỉ lấy thẳng khi khu lấy hàng hết).
+    // Ô ở KHU LẤY HÀNG trước ô khu dự trữ (khu dự trữ dùng để bổ sung, chỉ lấy thẳng khi khu lấy hàng hết).
     const inReserve = (a: (typeof assignments)[number]): number => {
       const zone = zoneMap.get(binMap.get(a.bin_location_id.toString())?.zone_id.toString() ?? '');
       return zone?.zone_type === 'reserve' ? 1 : 0;
@@ -1132,7 +1132,7 @@ export class WarehouseService {
         ? binMap.get(assignment.bin_location_id.toString())
         : undefined;
       const zone = bin ? zoneMap.get(bin.zone_id.toString()) : undefined;
-      // 21/12/2026 — chia số còn phải lấy theo thứ tự ô đã sắp (khu lấy hàng → dự trữ, lô cũ trước).
+      // Chia số còn phải lấy theo thứ tự ô đã sắp (khu lấy hàng → dự trữ, lô cũ trước).
       let need = Math.max(0, item.quantity - item.picked_quantity);
       const pickPlan: PickPlanStep[] = [];
       for (const c of candidates) {
@@ -1173,7 +1173,7 @@ export class WarehouseService {
     // SẮP XẾP theo lộ trình vật lý (zone -> aisle/rack/level qua bin_code
     // string vì đã zero-pad sẵn lúc generate) — đúng kỹ thuật WMS wave
     // picking đã note trong CLAUDE.md.
-    // 🔄 K2 (26/09/2026) — kệ chuẩn mới (v2) sắp theo pick_sequence (lộ trình
+    // Kệ chuẩn mới (v2) sắp theo pick_sequence (lộ trình
     // hình rắn, tính sẵn lúc tạo kệ), đi TRƯỚC; kệ chuẩn cũ (v1) và dòng chưa
     // gán vị trí giữ cách sắp chuỗi như trước, đi SAU. Kho đang chuyển đổi
     // (có cả 2 loại) vẫn cho ra thứ tự ổn định, không vỡ luồng cũ.
@@ -3131,9 +3131,9 @@ export class WarehouseService {
   }
 
   /**
-   * MỚI (29/09/2026, Mục 9.5) — Picking List GỘP nhiều Order Group (có thể
-   * khác sàn, cùng người nhận) thành 1 lượt đi kệ. 🔄 Gộp main (04/10/2026):
-   * dựng trên getEnrichedPickingList() 1 nhóm để dùng chung logic SKU nội bộ
+   * Picking List GỘP nhiều Order Group (có thể
+   * khác sàn, cùng người nhận) thành 1 lượt đi kệ.
+   * Dựng trên getEnrichedPickingList() 1 nhóm để dùng chung logic SKU nội bộ
    * (K4b), ô chính/ô khác (K3) và lộ trình pick_sequence (K2). Mỗi dòng vẫn
    * gắn ĐÚNG 1 `order_group_id` — quét hàng vẫn theo từng nhóm, không cộng
    * dồn trùng SKU giữa 2 nhóm.

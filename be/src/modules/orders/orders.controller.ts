@@ -5,6 +5,7 @@ import { TikiOrderSyncService } from './tiki-order-sync.service';
 import { SyncLazadaOrdersQueryDto } from './dto/sync-lazada-orders-query.dto';
 import { ListOrdersQueryDto } from './dto/list-orders-query.dto';
 import { OrderStatus } from './enums/order-status.enum';
+import { GroupFulfillmentStatus } from '../order-groups/enums/group-fulfillment-status.enum';
 import {
   aggregateOrderItems,
   AggregatedOrderItemView,
@@ -34,7 +35,7 @@ interface OrderResponse {
   consolidatedGroupId: string | null;
   consolidatedGroupCode: string | null;
   totalAmount: number;
-  /** AOFP-319 — cách trả tiền + tiền phải thu khi giao (0 = đã trả trước). */
+  /** Cách trả tiền + tiền phải thu khi giao (0 = đã trả trước). */
   paymentMethod: string | null;
   codAmountVnd: number;
   subtotalAmount: number | null;
@@ -58,31 +59,26 @@ interface OrderDetailResponse extends OrderResponse {
   recipientAddressLine2: string | null;
   recipientPostalCode: string | null;
   recipientCountry: string;
-  // 🆕 08/10/2026 — null với đơn đồng bộ trước 08/10 hoặc sàn không trả cấp đó.
+  // null với đơn đồng bộ trước 08/10 hoặc sàn không trả cấp đó.
   recipientProvince: string | null;
   recipientDistrict: string | null;
   recipientWard: string | null;
   items: AggregatedOrderItemView[];
-  // BỔ SUNG (AOFP-XX, 16/09/2026) — luồng "chờ seller xác nhận hủy đơn"
-  // (O6): trước đây 4 field này chỉ dùng nội bộ để bắn Notification,
-  // KHÔNG trả ra API — FE chỉ biết qua chuông thông báo, không thấy
-  // trực tiếp trên trang chi tiết đơn nếu mở bằng đường khác (VD từ
-  // danh sách, hoặc dán link thẳng). Giờ trả thêm ra đây để FE hiển thị
-  // badge cảnh báo ngay trên trang chi tiết, không phụ thuộc duy nhất
-  // vào việc user có bấm đúng vào chuông hay không.
+  // Luồng "chờ seller xác nhận hủy đơn": trả 4 field này để FE hiện
+  // badge cảnh báo ngay trên trang chi tiết đơn (không chỉ qua chuông thông báo).
   needCancelConfirm: boolean;
   isCancelPending: boolean;
   cancelTriggerTime: Date | null;
   reverseOrderId: string | null;
-  /** 22/10/2026 — người bán đã hủy đơn này trong OptiPack (`POST /order-groups/orders/:id/seller-cancel`). */
+  /** Người bán đã hủy đơn này trong OptiPack (`POST /order-groups/orders/:id/seller-cancel`). */
   sellerCanceled: boolean;
-  /** 22/10/2026 — 'replacement' = đơn thay thế do đổi hàng (không hủy kiểu người bán được). */
+  /** 'replacement' = đơn thay thế do đổi hàng (không hủy kiểu người bán được). */
   origin: 'marketplace' | 'replacement';
-  /** 10/12/2026 — cách giao khách chọn (AURELLE / Chợ Phiên); `express` kèm giờ hẹn giao. */
+  /** Cách giao khách chọn (AURELLE / Chợ Phiên); `express` kèm giờ hẹn giao. */
   deliveryOption: 'standard' | 'express';
   promisedDeliveryAt: Date | null;
   /**
-   * 31/10/2026 — chỉ đơn Tiki (null với sàn khác): kiểu giao, kho Tiki, shop đã báo đủ hàng chưa
+   * Chỉ đơn Tiki (null với sàn khác): kiểu giao, kho Tiki, shop đã báo đủ hàng chưa
    * (`pending` chờ xác nhận / `confirmed` / `canceled` / `not_required`), hạn xác nhận, lỗi lần
    * tự xác nhận gần nhất.
    */
@@ -103,7 +99,7 @@ interface OrderDetailResponse extends OrderResponse {
 export class OrdersController {
   constructor(
     private readonly ordersService: OrdersService,
-    private readonly tikiSync: TikiOrderSyncService, // 31/10/2026
+    private readonly tikiSync: TikiOrderSyncService,
     private readonly groups: OrderGroupsService,
   ) {}
 
@@ -119,7 +115,7 @@ export class OrdersController {
     return this.ordersService.syncLazadaOrders(query.shop_id);
   }
 
-  // BỔ SUNG (29/09/2026, AURELLE_MARKETPLACE_DESIGN.md) — route TỔNG
+  // route TỔNG
   // QUÁT theo platform, dùng cho AURELLE (và mọi sàn tương thích sau
   // này) — giữ NGUYÊN route `lazada/sync` phía trên cho FE đã tích hợp
   // sẵn, KHÔNG thay thế.
@@ -135,7 +131,7 @@ export class OrdersController {
     platform: MarketplacePlatform,
     @Query() query: SyncLazadaOrdersQueryDto,
   ): Promise<SyncResult> {
-    // 31/10/2026 — Tiki không cùng vỏ Lazada: kéo event queue + quét dự phòng (TikiOrderSyncService).
+    // Tiki không cùng vỏ Lazada: kéo event queue + quét dự phòng (TikiOrderSyncService).
     if (platform === MarketplacePlatform.TIKI) return this.tikiSync.syncShop(query.shop_id, { sweep: true });
     return this.ordersService.syncShopOrders(platform, query.shop_id);
   }
@@ -168,7 +164,23 @@ export class OrdersController {
       consolidatedGroupId: groupId ?? undefined,
       before: query.before ? new Date(query.before) : undefined,
       q: query.q,
+      // Ô tìm hiểu cả mã nhóm đơn (NG-… hoặc một đoạn mã).
+      searchGroupIds: await this.groups.groupIdsByCodeFragment(query.q),
       limit: query.limit ?? 20,
+      ...(query.progress
+        ? {
+          progress: {
+            groupIds: await this.groups.groupIdsByStatus(query.progress),
+            includeUngrouped: query.progress === GroupFulfillmentStatus.AWAITING_PACKAGING,
+            marketplaceStatus:
+              query.progress === GroupFulfillmentStatus.CANCELED
+                ? OrderStatus.CANCELED
+                : query.progress === GroupFulfillmentStatus.RETURNED
+                  ? OrderStatus.RETURNED
+                  : null,
+          },
+        }
+        : {}),
     });
 
     const groupMeta = await this.groups.getGroupListMeta(orders.map((order) => order.consolidated_group_id));

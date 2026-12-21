@@ -3,7 +3,7 @@ import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { SetPriorityDto } from './set-priority.dto';
 
-/** 07/12/2026 (rà nhập bậy 10.9) — hạn đóng gói hỏa tốc 1–24 giờ. */
+/** Hạn đóng gói hỏa tốc 1–24 giờ. */
 describe('SetPriorityDto — deadline_hours', () => {
   const messages = async (body: Record<string, unknown>): Promise<string[]> =>
     (await validate(plainToInstance(SetPriorityDto, body))).flatMap((e) => Object.values(e.constraints ?? {}));

@@ -58,18 +58,18 @@ import {
   applyShortAllowance,
 } from './utils/express-shortage';
 
-/** 27/11/2026 — giao thiếu đơn AURELLE: chờ khách xác nhận tối đa ngần này giờ, quá hạn = tự giao phần có sẵn. */
+/** giao thiếu đơn AURELLE: chờ khách xác nhận tối đa ngần này giờ, quá hạn = tự giao phần có sẵn. */
 export const CUSTOMER_CONFIRM_HOURS = 24;
 
 /**
- * 13/11/2026 — tách từ OrderGroupsService: lấy hàng theo lượt (quét món, báo thiếu,
+ * Tách từ OrderGroupsService: lấy hàng theo lượt (quét món, báo thiếu,
  * quyết định thiếu hàng, xác nhận lấy xong) và danh sách món cần lấy.
  * Trạng thái, giữ chỗ và FIFO giữa các ô vẫn đi qua OrderGroupsService (core);
  * các hàm điều chỉnh hàng đã lấy mà đóng gói dùng (adjustPickedUnits,
  * returnSurplusPickedUnits, takeReplacementUnit) ở lại core vì luồng huỷ đơn của core gọi chúng.
  */
 /**
- * Kết quả quét lấy hàng. 21/12/2026: ô không đủ thì chỉ trừ phần có trong ô —
+ * Kết quả quét lấy hàng. Ô không đủ thì chỉ trừ phần có trong ô —
  * `decrementedBy` < `requestedQuantity`, `shortBy` = số còn phải lấy ở ô khác.
  * Lần gửi lại theo client_event_id chỉ có 3 field đầu.
  */
@@ -120,7 +120,7 @@ export class OrderGroupPickingService {
 
   /**
    * ===================================================================
-   * MỚI (2026-09-10) — Điểm yếu #10 mục 1+4. Quét/nhập tay 1 SKU khi
+   * Điểm yếu #10 mục 1+4. Quét/nhập tay 1 SKU khi
    * lấy hàng — trừ tồn kho ATOMIC (Rule #7), có idempotency chống trừ
    * trùng khi Mobile App gửi lại do mất mạng.
    * ===================================================================
@@ -154,7 +154,7 @@ export class OrderGroupPickingService {
         { groupId, expectedPickRound, currentPickRound: round },
       );
     }
-    // SỬA (21/09/2026, BE-4a): chỉ quét được khi group đang PICKING.
+    // Chỉ quét được khi group đang PICKING.
     if (group.fulfillment_status !== GroupFulfillmentStatus.PICKING) {
       throw new AppException(
         ORD_GROUP_ERROR_CODES.PICK_NOT_ALLOWED,
@@ -164,7 +164,7 @@ export class OrderGroupPickingService {
       );
     }
 
-    // Xác nhận SKU quét THẬT SỰ thuộc group (19/09/2026), theo số lượng ĐẶT
+    // Xác nhận SKU quét THẬT SỰ thuộc group, theo số lượng ĐẶT
     // trực tiếp — lấy hàng không phụ thuộc SKU đã có hồ sơ đóng gói hay chưa.
     const ordered = await this.core.getOrderedSkuQuantities(group);
     const orderedQuantity = ordered.get(sku);
@@ -177,7 +177,7 @@ export class OrderGroupPickingService {
       );
     }
 
-    // 21/10/2026 — giữ chỗ theo kho: quét phải đúng kho của nhóm đơn (đổi kho chỉ khi chưa quét gì).
+    // Giữ chỗ theo kho: quét phải đúng kho của nhóm đơn (đổi kho chỉ khi chưa quét gì).
     await this.ensurePickWarehouse(group, warehouseId, round);
 
     // K4b (main) — SKU đã nối SKU nội bộ: trừ vào tồn CHUNG; chưa nối: theo sàn+shop+SKU.
@@ -214,7 +214,7 @@ export class OrderGroupPickingService {
             { groupId },
           );
         }
-        // 23/10/2026 — lần quét ĐẦU TIÊN của nhóm: báo website "Kho đang chuẩn bị hàng" (cùng
+        // Lần quét ĐẦU TIÊN của nhóm: báo website "Kho đang chuẩn bị hàng" (cùng
         // transaction; khóa cố định `first_pick` nên quét lại / lượt lấy sau không báo trùng).
         if (!group.last_picked_at) {
           await enqueueStatusPush(
@@ -262,8 +262,8 @@ export class OrderGroupPickingService {
             ? { bin_location_id: new Types.ObjectId(binLocationId) }
             : {}),
         };
-        // 21/12/2026 — ô không đủ số cần lấy: trừ HẾT phần đang có trong ô, phần còn lại
-        // trả `shortBy` để nhân viên sang ô kế (trước đây báo không đủ tồn, phải sửa số tay).
+        // Ô không đủ số cần lấy: trừ HẾT phần đang có trong ô, phần còn lại
+        // trả `shortBy` để nhân viên sang ô kế.
         const target = await this.findPickTarget(
           scope,
           scannedQuantity,
@@ -279,7 +279,7 @@ export class OrderGroupPickingService {
           );
         }
         const take = Math.min(target.quantity_on_hand, scannedQuantity);
-        // AOFP-327 — không lấy phần tồn đang giữ cho nhóm khác (nhóm giữ trước được giữ trước).
+        // Không lấy phần tồn đang giữ cho nhóm khác (nhóm giữ trước được giữ trước).
         if (warehouseObjectId instanceof Types.ObjectId) {
           await this.stockReservationService.assertNotReservedByOthers(
             group._id,
@@ -304,7 +304,7 @@ export class OrderGroupPickingService {
           );
         }
 
-        // 15/10/2026 — trừ lô theo FIFO (ngày nhập cũ nhất trước) trong ô vừa trừ tồn.
+        // Trừ lô theo FIFO (ngày nhập cũ nhất trước) trong ô vừa trừ tồn.
         const lotAllocations = await this.lots.consume(
           doc,
           take,
@@ -344,10 +344,8 @@ export class OrderGroupPickingService {
         await this.pickEventModel.create(
           [
             {
-              // 🔄 07/10/2026 — SỬA LỖI: trước đây ghi `groupId` (chuỗi) vào field bị Mongoose
-              // hiểu là Mixed -> DB lưu CHUỖI, trong khi getActuallyPickedItemsForGroup đọc bằng
-              // group._id (ObjectId) -> không bao giờ thấy pick_events -> gợi ý đóng gói lặng lẽ
-              // dùng số lượng ĐẶT thay vì số đã quét. Nay lưu ObjectId (schema cũng đã sửa).
+              // Lưu ObjectId (không phải chuỗi) để getActuallyPickedItemsForGroup đọc bằng
+              // group._id tìm thấy pick_events → gợi ý đóng gói dùng đúng số đã quét.
               order_group_id: group._id,
               seller_sku: sku,
               scanned_quantity: take,
@@ -398,7 +396,7 @@ export class OrderGroupPickingService {
   }
 
   /**
-   * 21/12/2026 — chọn dòng tồn để trừ khi quét lấy hàng.
+   * Chọn dòng tồn để trừ khi quét lấy hàng.
    * - Có chỉ định ô: dòng còn hàng của ô đó (ô ít hơn số cần thì trừ hết ô, phần thiếu trả `shortBy`).
    * - Không chỉ định ô: dòng đủ hàng có lô cũ nhất; không dòng nào đủ thì dòng còn hàng có lô cũ nhất.
    */
@@ -432,7 +430,7 @@ export class OrderGroupPickingService {
   }
 
   /**
-   * MỚI (30/09/2026) — nhập lại tồn cho MỘT lượt lấy hàng bị hủy: cộng số đã quét
+   * Nhập lại tồn cho MỘT lượt lấy hàng bị hủy: cộng số đã quét
    * về đúng dòng tồn (kho + sàn + shop + SKU), đánh dấu event đã nhập để không
    * nhập lại 2 lần. Chạy trong transaction của caller.
    */
@@ -465,7 +463,7 @@ export class OrderGroupPickingService {
         events: typeof events;
       }
     >();
-    // AOFP-321 — số đã lấy (ròng) theo SKU của lượt bị hủy, kể cả event cũ không lưu kho.
+    // Số đã lấy (ròng) theo SKU của lượt bị hủy, kể cả event cũ không lưu kho.
     const pickedBySku = new Map<string, number>();
     for (const event of events) {
       pickedBySku.set(event.seller_sku, (pickedBySku.get(event.seller_sku) ?? 0) + event.scanned_quantity);
@@ -495,7 +493,7 @@ export class OrderGroupPickingService {
       group.shop_id,
       Array.from(pickedBySku.keys()),
     );
-    // AOFP-321 — lượt bị hủy không còn tính là "đã lấy": trả bộ đếm của giữ chỗ trong cùng
+    // Lượt bị hủy không còn tính là "đã lấy": trả bộ đếm của giữ chỗ trong cùng
     // transaction, để reconcile (sau đó) giữ lại đủ "đặt − đã lấy" cho lượt mới.
     for (const [sku, qty] of pickedBySku) {
       if (qty <= 0) continue;
@@ -507,7 +505,7 @@ export class OrderGroupPickingService {
       );
     }
     for (const line of perLine.values()) {
-      // (05/10/2026) Event điều chỉnh âm (món hỏng/đã trả kệ lúc đóng) có thể làm
+      // Event điều chỉnh âm (món hỏng/đã trả kệ lúc đóng) có thể làm
       // dòng ròng về 0 — không còn gì để nhập lại, chỉ đánh dấu đã xử lý.
       if (line.qty <= 0) {
         await this.pickEventModel.updateMany(
@@ -536,7 +534,7 @@ export class OrderGroupPickingService {
         skipped += line.ids.length;
         continue;
       }
-      // 15/10/2026 — trả về ĐÚNG lô đã lấy (lô lấy sau cùng trả trước).
+      // Trả về ĐÚNG lô đã lấy (lô lấy sau cùng trả trước).
       const restoredLots = await this.lots.restore(
         doc,
         line.qty,
@@ -580,7 +578,7 @@ export class OrderGroupPickingService {
   }
 
   /**
-   * AOFP-520 — «Bắt đầu lấy hàng»: nhóm mới nằm ở `awaiting_packaging` (đã gán người + giữ
+   * «Bắt đầu lấy hàng»: nhóm mới nằm ở `awaiting_packaging` (đã gán người + giữ
    * chỗ) tới khi nhân viên xác nhận; chỉ từ đó mới quét được.
    */
   async startPicking(groupId: string, actorId: string | null, expectedVersion: number): Promise<OrderGroupDocument> {
@@ -610,7 +608,7 @@ export class OrderGroupPickingService {
   }
 
   /**
-   * MỚI (21/09/2026, BE-4a) — "Đã lấy xong": chỉ cho `picked` khi MỌI
+   * "Đã lấy xong": chỉ cho `picked` khi MỌI
    * SKU đã quét đủ số đặt trong lượt hiện tại. Thiếu → 409 kèm danh sách,
    * nhân viên dùng report-missing (partial) thay vì bấm lấy xong.
    */
@@ -620,10 +618,10 @@ export class OrderGroupPickingService {
     actorId: string | null = null,
   ): Promise<OrderGroupDocument> {
     const group = await this.core.loadGroupOrThrow(groupId);
-    // AOFP-312 — bấm trùng "lấy xong": bên đến sau thấy nhóm đã picked → phải là 409 version.
+    // Bấm trùng "lấy xong": bên đến sau thấy nhóm đã picked → phải là 409 version.
     if (group.__v !== expectedVersion) throw this.core.versionConflict(groupId, expectedVersion);
     if (group.fulfillment_status === GroupFulfillmentStatus.PICKING) {
-      // 11/12/2026 — hỏa tốc: khách đã đồng ý nhận phần còn lại → các món thiếu không cần lấy đủ.
+      // Hỏa tốc: khách đã đồng ý nhận phần còn lại → các món thiếu không cần lấy đủ.
       const allowance = group.short_allowance?.pick_round === group.pick_round ? group.short_allowance.items : [];
       const ordered = applyShortAllowance(await this.core.getOrderedSkuQuantities(group), allowance);
       const picked = await this.core.getPickedSkuQuantities(group);
@@ -670,7 +668,7 @@ export class OrderGroupPickingService {
   }
 
   /**
-   * 21/10/2026 — Giữ chỗ tính trong kho của nhóm đơn, nên quét phải ở đúng kho đó.
+   * Giữ chỗ tính trong kho của nhóm đơn, nên quét phải ở đúng kho đó.
    * Nhóm đơn chưa gắn kho (dữ liệu cũ) → gắn kho đang quét. Kho khác kho đã gắn:
    * lượt lấy chưa quét món nào → đổi kho + tính lại giữ chỗ; đã quét → 409, vì giữ
    * chỗ và tồn đã trừ đều nằm ở kho cũ.
@@ -753,8 +751,8 @@ export class OrderGroupPickingService {
 
   /**
    * ===================================================================
-   * MỚI (2026-09-10) — Report Missing Item, đúng UC-07 Alt Flow gốc.
-   * Hướng Y đã chốt: group DỪNG LẠI ở PARTIAL_NEEDS_REVIEW, KHÔNG tự
+   * Report Missing Item, đúng UC-07 Alt Flow gốc.
+   * Group DỪNG LẠI ở PARTIAL_NEEDS_REVIEW, KHÔNG tự
    * động đi tiếp — chờ Packaging Staff/Admin quyết định qua
    * decidePartial(). Thông báo Store Owner NGAY qua "cổng thông báo
    * chung" — đúng yêu cầu user: tất cả kênh (in-app + email).
@@ -769,7 +767,7 @@ export class OrderGroupPickingService {
     note?: string,
     warehouseId?: string,
   ): Promise<OrderGroupDocument> {
-    // AOFP-329 — kiểm dữ liệu trước khi dừng nhóm: SKU phải thuộc nhóm, số thiếu ≤ số còn cần lấy.
+    // Kiểm dữ liệu trước khi dừng nhóm: SKU phải thuộc nhóm, số thiếu ≤ số còn cần lấy.
     const current = await this.core.loadGroupOrThrow(groupId);
     const ordered = (await this.core.getOrderedSkuQuantities(current)).get(sku);
     if (ordered === undefined) {
@@ -846,8 +844,8 @@ export class OrderGroupPickingService {
         reportedBy: reporterName,
       });
 
-    // (09/10/2026) Báo cả Packaging Staff — họ (hoặc Admin) là người quyết
-    // decide-partial; trước đây chỉ Store Owner được báo nên nhóm nằm chờ.
+    // Báo cả Packaging Staff — họ (hoặc Admin) là người quyết
+    // decide-partial.
     for (const recipientRole of [
       UserRole.STORE_OWNER,
       UserRole.PACKAGING_STAFF,
@@ -878,7 +876,7 @@ export class OrderGroupPickingService {
     this.logger.warn(
       `Report missing: group ${groupId}, SKU ${sku}, thiếu ${String(missingQuantity)} — đã thông báo Store Owner + Packaging Staff.`,
     );
-    // 11/12/2026 — hỏa tốc có đơn website: hỏi khách / hủy NGAY, không chờ Packaging Staff (express-shortage.ts).
+    // Hỏa tốc có đơn website: hỏi khách / hủy NGAY, không chờ Packaging Staff (express-shortage.ts).
     if (group.order_priority === 'express') {
       const handled = await this.handleExpressShortage(group, sku, missingQuantity, reporterId).catch((error: unknown) => {
         this.logger.error(`Xử lý hỏa tốc thiếu hàng nhóm ${groupId} lỗi: ${error instanceof Error ? error.message : String(error)}`);
@@ -890,7 +888,7 @@ export class OrderGroupPickingService {
   }
 
   /**
-   * 11/12/2026 — hỏa tốc thiếu hàng (đơn website). Chia phần thiếu cho đơn mới nhất trước (giống chờ bổ sung);
+   * Hỏa tốc thiếu hàng (đơn website). Chia phần thiếu cho đơn mới nhất trước (giống chờ bổ sung);
    * cộng với phần khách đã đồng ý thiếu ở lần trước (cùng lượt lấy). Đơn còn món giao được → hỏi khách 30 phút;
    * đơn không còn món nào → hủy ngay (website gửi mail xin lỗi). Trả false nếu không có đơn website bị thiếu.
    */
@@ -1002,7 +1000,7 @@ export class OrderGroupPickingService {
   }
 
   /**
-   * 12/2026 — Báo hàng HỎNG khi lấy hàng (kho), nhiều sản phẩm một lần. Món hỏng bị bỏ hẳn (không về
+   * Báo hàng HỎNG khi lấy hàng (kho), nhiều sản phẩm một lần. Món hỏng bị bỏ hẳn (không về
    * kệ), nhóm ở / quay lại bước lấy hàng để lấy món mới thay; mỗi món hỏng tốn 2 trong kho:
    *  - `already_scanned = false` (còn trên kệ): trừ 1 xuất hủy ngay, món thay trừ khi quét (pick-item);
    *  - `already_scanned = true` (đã quét, kho đã trừ 1): bỏ khỏi số đã lấy, không cộng lại kệ.
@@ -1144,7 +1142,7 @@ export class OrderGroupPickingService {
   }
 
   /**
-   * 22/10/2026 — Chia số ĐÃ LẤY của từng SKU cho các đơn trong nhóm, đơn cũ trước. Trả về
+   * Chia số ĐÃ LẤY của từng SKU cho các đơn trong nhóm, đơn cũ trước. Trả về
    * đơn nào bị thiếu: `{ orderId, items: [{ sku, ordered, shipped }] }` (chỉ đơn có thiếu).
    */
   static allocateShortage(
@@ -1182,7 +1180,7 @@ export class OrderGroupPickingService {
   }
 
   /**
-   * 26/11/2026 — tiền phần giao thiếu của 1 đơn = Σ đơn giá SKU × (số đặt − số giao). Cùng
+   * Tiền phần giao thiếu của 1 đơn = Σ đơn giá SKU × (số đặt − số giao). Cùng
    * công thức website AURELLE dùng để tính `short_refund_amount` (đơn giá dòng × số thiếu).
    */
   static shortAmountOf(
@@ -1202,7 +1200,7 @@ export class OrderGroupPickingService {
   }
 
   /**
-   * 27/11/2026 — sau "Lấy lại": nhóm vẫn thiếu tồn (stock_shortage) → gửi `backordered` cho từng đơn
+   * sau "Lấy lại": nhóm vẫn thiếu tồn (stock_shortage) → gửi `backordered` cho từng đơn
    * AURELLE có SKU đang thiếu (chia phần thiếu cho đơn MỚI nhất trước — đơn cũ được giữ hàng trước).
    */
   static allocateBackorder(
@@ -1267,7 +1265,7 @@ export class OrderGroupPickingService {
     return sent;
   }
 
-  /** 27/11/2026 — các đơn AURELLE (không tính đơn thay thế) bị thiếu nếu giao phần đã lấy. */
+  /** Các đơn AURELLE (không tính đơn thay thế) bị thiếu nếu giao phần đã lấy. */
   private async aurelleShortages(group: OrderGroupDocument): Promise<
     {
       order: { _id: Types.ObjectId; items: { sku: string; unit_price: number; quantity: number; status?: string }[] };
@@ -1309,14 +1307,14 @@ export class OrderGroupPickingService {
         entityId: order._id,
         skus: short.items.map((i) => i.sku),
       });
-      // 26/11/2026 — ghi tiền phần thiếu lên đơn: tiền hãng thu hộ (COD) = tổng − phần thiếu
+      // ghi tiền phần thiếu lên đơn: tiền hãng thu hộ (COD) = tổng − phần thiếu
       // (shipping/utils/cod.util.ts). Đặt tuyệt đối → chạy lại không trừ 2 lần.
       await this.orderModel.updateOne(
         { _id: order._id },
         {
           $set: {
             short_shipped_amount: OrderGroupPickingService.shortAmountOf(order.items, short.items),
-            // 27/11/2026 — chờ khách trả lời trên website; lượt đồng bộ đơn sau sẽ ghi đè bằng giá trị website.
+            // Chờ khách trả lời trên website; lượt đồng bộ đơn sau sẽ ghi đè bằng giá trị website.
             ...(confirmDeadline ? { short_ship_decision: 'pending' as const } : {}),
           },
         },
@@ -1338,7 +1336,7 @@ export class OrderGroupPickingService {
   }
 
   /**
-   * 27/11/2026 — "Giao phần có sẵn" khi nhóm có đơn AURELLE bị thiếu: nhóm VẪN ở partial_needs_review,
+   * "Giao phần có sẵn" khi nhóm có đơn AURELLE bị thiếu: nhóm VẪN ở partial_needs_review,
    * ghi `customer_confirmation` (hạn 24 giờ), báo website giao thiếu kèm hạn → khách bấm Đồng ý / Hủy.
    */
   private async holdForCustomerConfirmation(
@@ -1428,7 +1426,7 @@ export class OrderGroupPickingService {
     actorId: string | null = null,
   ): Promise<OrderGroupDocument> {
     if (approve) {
-      // 27/11/2026 — có đơn AURELLE bị thiếu → CHƯA cho đóng gói: báo khách (email + website) và chờ
+      // Có đơn AURELLE bị thiếu → CHƯA cho đóng gói: báo khách (email + website) và chờ
       // khách đồng ý / hủy tối đa 24 giờ (quá hạn = tự giao phần có sẵn). Xem resolveCustomerConfirmation.
       const current = await this.core.loadGroupOrThrow(groupId);
       if (current.__v !== expectedVersion) throw this.core.versionConflict(groupId, expectedVersion);
@@ -1460,7 +1458,7 @@ export class OrderGroupPickingService {
         fromStatus: GroupFulfillmentStatus.PARTIAL_NEEDS_REVIEW,
         toStatus: GroupFulfillmentStatus.PICKED,
       });
-      // 22/10/2026 — đi tiếp với phần có sẵn = giao thiếu → báo từng đơn AURELLE bị thiếu.
+      // Đi tiếp với phần có sẵn = giao thiếu → báo từng đơn AURELLE bị thiếu.
       await this.enqueueShortShipments(picked).catch((error: unknown) => {
         this.logger.error(
           `Báo giao thiếu cho nhóm ${groupId} thất bại: ${error instanceof Error ? error.message : String(error)}`,
@@ -1469,7 +1467,7 @@ export class OrderGroupPickingService {
       return picked;
     }
 
-    // SỬA (21/09/2026, BE-4a): hủy lượt lấy hiện tại → mở LƯỢT MỚI
+    // Hủy lượt lấy hiện tại → mở LƯỢT MỚI
     // (pick_round + 1) cùng lúc chuyển trạng thái, để lấy lại không bị
     // cộng dồn số đã quét của lượt cũ. Tồn kho KHÔNG tự cộng lại (roadmap
     // BE-4): hàng đã lấy ra phải được kho đối soát/restock tay.
@@ -1493,7 +1491,7 @@ export class OrderGroupPickingService {
         },
       );
     }
-    // (30/09/2026) Mở lượt mới VÀ nhập lại tồn của lượt cũ trong CÙNG transaction:
+    // Mở lượt mới VÀ nhập lại tồn của lượt cũ trong CÙNG transaction:
     // hàng đã lấy của lượt bị hủy được trả về kệ (theo đúng kho lúc quét), không
     // còn "mất" khỏi tồn. Event cũ chưa lưu kho thì không nhập lại được — báo log.
     const session = await this.connection.startSession();
@@ -1504,7 +1502,7 @@ export class OrderGroupPickingService {
         const doc = await this.orderGroupModel.findOneAndUpdate(
           { _id: group._id, __v: expectedVersion },
           {
-            // 27/11/2026 — lấy lại thì bỏ đề nghị giao thiếu đang chờ khách (nếu có).
+            // Lấy lại thì bỏ đề nghị giao thiếu đang chờ khách (nếu có).
             $set: { fulfillment_status: GroupFulfillmentStatus.PICKING, customer_confirmation: null },
             $inc: { __v: 1, pick_round: 1 },
           },
@@ -1530,7 +1528,7 @@ export class OrderGroupPickingService {
     }
     // K5 (main) — lượt mới cần giữ chỗ lại phần đã tiêu ở lượt bị hủy.
     await this.core.reconcileReservation(groupId);
-    // 27/11/2026 — tồn THẬT SỰ không đủ (giữ chỗ lại vẫn thiếu) → báo khách AURELLE "đang chờ bổ
+    // Tồn THẬT SỰ không đủ (giữ chỗ lại vẫn thiếu) → báo khách AURELLE "đang chờ bổ
     // sung hàng"; còn hàng ở ô khác (lấy nhầm) thì không làm phiền khách.
     await this.notifyBackorder(groupId, result.pick_round).catch((error: unknown) => {
       this.logger.error(
@@ -1559,8 +1557,8 @@ export class OrderGroupPickingService {
   }
 
   /**
-   * MỚI (2026-09-10) — chi tiết 1 món hàng riêng lẻ trong group (phục
-   * vụ Stepper số lượng/confirm từng item). 🔄 21/09/2026: dùng danh sách
+   * chi tiết 1 món hàng riêng lẻ trong group (phục
+   * vụ Stepper số lượng/confirm từng item). Dùng danh sách
    * LẤY HÀNG (không bắt hồ sơ đóng gói).
    */
   async getPickableItemDetail(

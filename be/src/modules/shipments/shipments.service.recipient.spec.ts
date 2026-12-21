@@ -27,7 +27,10 @@ describe('ShipmentsService.recipientsByGroup', () => {
       order({ platform: 'lazada', payment_method: 'PREPAID', total_amount: 999 }),
     ]);
     const r = (await service.recipientsByGroup([groupId.toString(), 'not-an-id'])).get(groupId.toString());
-    expect(r).toEqual({ name: 'Nguyễn A', phone: '0909123456', address: '12 Lê Lợi, Bến Nghé, TP HCM', codAmountVnd: 450000 });
+    expect(r).toMatchObject({ name: 'Nguyễn A', phone: '0909123456', address: '12 Lê Lợi, Bến Nghé, TP HCM', codAmountVnd: 450000 });
+    // Nhóm gộp nhiều sàn: các sàn của đơn còn hiệu lực, mỗi sàn một lần.
+    expect(r?.platforms.length).toBeGreaterThanOrEqual(2);
+    expect(new Set(r?.platforms).size).toBe(r?.platforms.length);
   });
 
   it('không có id hợp lệ → map rỗng, không truy vấn', async () => {

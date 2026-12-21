@@ -17,9 +17,9 @@ import {
 import { displayRef } from '../../utils/displayRef'
 import {
   displayOrderNumber,
-  isMarketplaceOrderStatus,
   type MarketplaceOrderListItem,
 } from '../../types/marketplace-orders'
+import { GROUP_CURRENT_STATUS_LABELS } from '../../lib/fulfillment-progress'
 import { platformName } from '../../lib/platforms'
 
 export type GroupMeta = {
@@ -65,6 +65,14 @@ export function MarketplaceOrdersScreen({
     () => searchParams.get('group')?.trim() ?? '',
   )
   const [searchTerm, setSearchTerm] = useState('')
+  // 22/12/2026 — ô tìm thông minh: gửi lên BE (`q`) sau khi ngừng gõ 350 ms, tìm trong MỌI đơn: tên sàn, mã đơn,
+  // mã nhóm, tên / SĐT người nhận (bỏ dấu). Trước chỉ lọc tên sàn trong ~20 đơn đã tải nên gõ "tiki" không ra.
+  const [platformQuery, setPlatformQuery] = useState('')
+  const [serverQuery, setServerQuery] = useState('')
+  useEffect(() => {
+    const timer = window.setTimeout(() => setServerQuery(platformQuery.trim()), 350)
+    return () => window.clearTimeout(timer)
+  }, [platformQuery])
   const [consolidateView, setConsolidateView] = useState<
     'all' | 'grouped' | 'standalone'
   >('all')
@@ -81,23 +89,24 @@ export function MarketplaceOrdersScreen({
     setStatusFilter('all')
     setShopFilter('all')
     setSearchTerm('')
+    setPlatformQuery('')
     setConsolidateView('all')
     applyGroupFilter('')
   }
 
   const listParams = useMemo(() => {
-    const status = isMarketplaceOrderStatus(statusFilter)
-      ? statusFilter
-      : undefined
+    // 21/12/2026 — ô lọc theo bước kho (trạng thái nhóm), khớp cột Trạng thái; không còn lọc theo trạng thái sàn.
+    const progress = statusFilter in GROUP_CURRENT_STATUS_LABELS ? statusFilter : undefined
     const rawGroup = groupId.trim()
     const validGroup = /^[a-fA-F0-9]{24}$/.test(rawGroup) ? rawGroup : undefined
     return {
       shop_id: shopFilter === 'all' ? undefined : shopFilter,
-      status,
+      progress,
+      q: serverQuery || undefined,
       consolidated_group_id: validGroup,
       consolidated_group_code: /^NG-\d{6}-[0-9A-F]{10}$/i.test(rawGroup) ? rawGroup : undefined,
     }
-  }, [groupId, shopFilter, statusFilter])
+  }, [groupId, shopFilter, statusFilter, serverQuery])
 
   const { session } = useAuth()
   const canSeeIncidents = session?.role === UserRole.ADMIN || session?.role === UserRole.STORE_OWNER
@@ -123,7 +132,7 @@ export function MarketplaceOrdersScreen({
   useEffect(() => {
     void ordersApi.load(listParams)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [listParams.shop_id, listParams.status, listParams.consolidated_group_id, listParams.consolidated_group_code])
+  }, [listParams.shop_id, listParams.progress, listParams.q, listParams.consolidated_group_id, listParams.consolidated_group_code])
 
   useEffect(() => {
     let cancelled = false
@@ -309,6 +318,8 @@ export function MarketplaceOrdersScreen({
       standaloneCount={standaloneCount}
       searchTerm={searchTerm}
       onSearchTermChange={setSearchTerm}
+      platformQuery={platformQuery}
+      onPlatformQueryChange={setPlatformQuery}
       shopFilter={shopFilter}
       onShopFilterChange={setShopFilter}
       shops={shops}

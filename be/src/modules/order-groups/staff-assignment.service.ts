@@ -12,9 +12,9 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationType } from '../notifications/enums/notification-type.enum';
 
 /**
- * 🔄 ĐÃ ĐỔI (21/10/2026): "việc" của người LẤY HÀNG = nhóm còn ở bước lấy hàng.
- * Trước đây đếm mọi nhóm chưa giao xong (gồm cả picked / chờ chấp nhận / đang đóng /
- * packed / shipped) → người lấy nhanh bị coi là bận nhất dù đã rảnh tay. Nhóm bị trả
+ * "việc" của người LẤY HÀNG = nhóm còn ở bước lấy hàng.
+ * Không đếm nhóm đã qua bước lấy (picked / chờ chấp nhận / đang đóng / packed / shipped),
+ * nên người lấy nhanh không bị coi là bận nhất khi đã rảnh tay. Nhóm bị trả
  * về lấy hàng (`back-to-picking` → `picking`) tự được tính lại cho đúng người.
  */
 export const PICKING_WORKLOAD_STATUSES: GroupFulfillmentStatus[] = [
@@ -25,14 +25,14 @@ export const PICKING_WORKLOAD_STATUSES: GroupFulfillmentStatus[] = [
 
 /**
  * ===================================================================
- * staff-assignment.service.ts — MỚI (2026-09-10)
+ * staff-assignment.service.ts
  * ===================================================================
  * Thuật toán AUTO = Least-Busy (ít việc nhất), có tie-break theo
  * assigned_at cũ nhất — ĐÃ NGHIÊN CỨU so sánh với round-robin/random,
  * chọn Least-Busy vì công bằng thực tế hơn (không phụ thuộc thứ tự
  * cố định, tính tới khối lượng công việc THẬT đang có).
  *
- * 🔄 10/12/2026: đổi người (gán tay / auto đè người cũ) chỉ Admin.
+ * Đổi người (gán tay / auto đè người cũ) chỉ Admin.
  * Warehouse Staff chỉ nhận việc cho chính mình khi nhóm chưa có người.
  * assignment_type vẫn phân biệt 'auto' vs 'manual'.
  * ===================================================================
@@ -52,7 +52,7 @@ export class StaffAssignmentService {
     search?: string,
   ): Promise<{ staffId: string; fullName: string; email: string; activeWorkload: number; onLeave: boolean; onLeaveUntil: Date | null }[]> {
     const filter: Record<string, unknown> = { role, is_active: true };
-    // Tìm theo tên/email — user yêu cầu "search staff" (2026-09-10).
+    // Tìm theo tên/email — user yêu cầu "search staff".
     // Regex escape ký tự đặc biệt để tránh lỗi/ReDoS nếu user gõ ký tự lạ.
     if (search) {
       const escaped = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -81,14 +81,14 @@ export class StaffAssignmentService {
       fullName: s.name,
       email: s.email,
       activeWorkload: workloadMap.get(s._id.toString()) ?? 0,
-      // 22/10/2026 — vẫn liệt kê người đang nghỉ (để thấy việc họ đang giữ) nhưng FE phải khoá chọn.
+      // Vẫn liệt kê người đang nghỉ (để thấy việc họ đang giữ) nhưng FE phải khoá chọn.
       onLeave: isOnLeave(s),
       onLeaveUntil: isOnLeave(s) ? (s.on_leave_until ?? null) : null,
     }));
   }
 
   async autoAssign(groupId: string, role: UserRole = UserRole.WAREHOUSE_STAFF): Promise<OrderGroupDocument> {
-    // 22/10/2026 — bỏ qua người đang nghỉ phép.
+    // Bỏ qua người đang nghỉ phép.
     const staffList = await this.userModel
       .find({ role, is_active: true, $and: [notOnLeaveFilter()] })
       .select('_id')
@@ -213,8 +213,7 @@ export class StaffAssignmentService {
         { staffId },
       );
     }
-    // SỬA (05/10/2026): trước đây gán tay được cho BẤT KỲ ai (kể cả Admin, Shipping
-    // Coordinator) — việc lấy hàng chỉ dành cho Warehouse Staff, giống auto-assign.
+    // Việc lấy hàng chỉ gán cho Warehouse Staff (không gán Admin, Shipping Coordinator), giống auto-assign.
     if (isOnLeave(staff)) {
       throw new AppException(
         STAFF_ASSIGNMENT_ERROR_CODES.STAFF_ON_LEAVE,
@@ -239,7 +238,7 @@ export class StaffAssignmentService {
     staffId: Types.ObjectId,
     type: 'auto' | 'manual',
   ): Promise<OrderGroupDocument> {
-    // 10/11/2026 — đọc người đang nhận việc để gán lại đúng người cũ thì không báo lại.
+    // Đọc người đang nhận việc để gán lại đúng người cũ thì không báo lại.
     const previous = await this.orderGroupModel.findById(groupId).select('assigned_staff_id').lean();
     const updated = await this.orderGroupModel.findByIdAndUpdate(
       groupId,
@@ -260,7 +259,7 @@ export class StaffAssignmentService {
   }
 
   /**
-   * 10/11/2026 — Báo nhân viên kho được giao lấy hàng (push đích danh, Thuận chốt), giống
+   * Báo nhân viên kho được giao lấy hàng (push đích danh), giống
    * `packing_assigned` bên đóng gói. Lỗi gửi thông báo không làm hỏng việc gán.
    */
   private async notifyPickingAssigned(group: OrderGroupDocument, staffId: Types.ObjectId): Promise<void> {

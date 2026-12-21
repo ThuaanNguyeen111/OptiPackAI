@@ -111,8 +111,7 @@ function toResponse(p: OrderSyncPolicy): OrderSyncSettingsResponse {
 }
 
 /**
- * 15/10/2026 — Admin tự cấu hình tiêu chí đồng bộ đơn và gom đơn (trước đây viết
- * cứng trong code). Đường dẫn riêng `/order-sync-settings` (không lồng dưới
+ * Admin tự cấu hình tiêu chí đồng bộ đơn và gom đơn. Đường dẫn riêng `/order-sync-settings` (không lồng dưới
  * `/orders` để không đụng route `GET /orders/:id`).
  */
 @ApiTags('Orders')

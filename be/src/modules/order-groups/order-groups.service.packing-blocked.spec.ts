@@ -7,7 +7,7 @@ import { ProductMasterService } from '../product-master/product-master.service';
 import { ProductCategory } from '../../common/enums/product-category.enum';
 
 /**
- * 22/10/2026 — nhóm kẹt đóng gói vì SKU chưa đo, tên người đóng, tự tính lại thiếu hàng,
+ * Nhóm kẹt đóng gói vì SKU chưa đo, tên người đóng, tự tính lại thiếu hàng,
  * tìm nhóm theo đuôi mã / mã đơn sàn.
  */
 interface Chain {
@@ -197,7 +197,7 @@ describe('Tìm nhóm theo ?q=', () => {
 
     await service.listOrderGroups({ q: '5beca05d93' });
     const query = (groupFind.mock.calls[0] as unknown as [{ $or: Record<string, unknown>[] }])[0];
-    // 10/11/2026 — đuôi mã tìm qua id_reversed (index, regex neo đầu) + nhánh dự phòng cho nhóm chưa backfill.
+    // Đuôi mã tìm qua id_reversed (index, regex neo đầu) + nhánh dự phòng cho nhóm chưa backfill.
     expect(query.$or).toEqual([
       { id_reversed: { $regex: '^39d50aceb5' } },
       { id_reversed: null, $expr: { $regexMatch: { input: { $toString: '$_id' }, regex: '5beca05d93$' } } },
@@ -208,7 +208,7 @@ describe('Tìm nhóm theo ?q=', () => {
     }));
 
     expect(await service.listOrderGroups({ q: 'KHONG-CO' })).toEqual([]);
-    // 2 lần = danh sách thường + nhóm hỏa tốc ghim đầu trang (29/10/2026); lần tìm không khớp không truy vấn nhóm.
+    // 2 lần = danh sách thường + nhóm hỏa tốc ghim đầu trang; lần tìm không khớp không truy vấn nhóm.
     expect(groupFind).toHaveBeenCalledTimes(2);
   });
 

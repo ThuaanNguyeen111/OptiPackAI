@@ -1,7 +1,7 @@
 import { Types } from 'mongoose';
 import { StockReservationService } from './stock-reservation.service';
 
-// 09/12/2026 — "Cần bổ sung" lý do (b): đọc số đang giữ cho đơn (chưa lấy) của nhiều mã trong 1 kho.
+// "Cần bổ sung" lý do (b): đọc số đang giữ cho đơn (chưa lấy) của nhiều mã trong 1 kho.
 describe('StockReservationService.reservedInWarehouse', () => {
   it('trả số giữ theo khóa tồn của đúng kho; khóa không có / giữ 0 thì bỏ', async () => {
     const wh = new Types.ObjectId();

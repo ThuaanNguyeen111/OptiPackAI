@@ -104,6 +104,8 @@ export interface ShipmentResponse {
   recipientName: string | null;
   recipientPhone: string | null;
   recipientAddress: string | null;
+  /** Các sàn có đơn còn hiệu lực trong nhóm (nhóm gộp đa sàn có từ 2 sàn). */
+  platforms: string[];
   /** AOFP-336 — tổng tiền thu hộ (đơn COD) của nhóm; người giao (hãng) thu số này. */
   recipientCodVnd: number;
 }
@@ -182,6 +184,7 @@ export function toShipmentResponse(doc: ShipmentDocument, recipient?: ShipmentRe
     recipientName: recipient?.name ?? null,
     recipientPhone: recipient?.phone ?? null,
     recipientAddress: recipient?.address ?? null,
+    platforms: recipient?.platforms ?? [],
     recipientCodVnd: recipient?.codAmountVnd ?? 0,
   };
 }

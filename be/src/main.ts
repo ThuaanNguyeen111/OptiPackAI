@@ -1,12 +1,14 @@
-import { ValidationPipe } from '@nestjs/common';
+import { Logger, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import { SchedulerRegistry } from '@nestjs/schedule';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import compression from 'compression';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { GlobalExceptionFilter } from './common/filters/global-exception.filter';
 import { isSwaggerEnabled } from './common/utils/swagger-enabled.util';
+import { isBackgroundJobsDisabled, stopBackgroundJobs } from './common/utils/background-jobs.util';
 
 async function bootstrap(): Promise<void> {
   // rawBody: true — BẮT BUỘC cho webhook AURELLE (marketplace-webhooks/):
@@ -69,6 +71,11 @@ async function bootstrap(): Promise<void> {
   // nhận kết nối mới, chạy onModuleDestroy (Redis, Mongo, interval...) thay vì
   // bị tắt ngang giữa lúc đang ghi.
   app.enableShutdownHooks();
+
+  // 21/12/2026 — BE máy dev chung DB với server: DISABLE_BACKGROUND_JOBS=true thì dừng mọi cron (cron được
+  // đăng ký lúc init) để không tranh việc nền với server. Xem common/utils/background-jobs.util.ts.
+  await app.init();
+  if (isBackgroundJobsDisabled(process.env)) stopBackgroundJobs(app.get(SchedulerRegistry), new Logger('BackgroundJobs'));
 
   await app.listen(process.env.PORT ?? 3000);
 }

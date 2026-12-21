@@ -8,11 +8,8 @@ import { OrderStatus } from '../enums/order-status.enum';
 import { MarketplacePlatform } from '../../marketplace-integration/enums/platform.enum';
 
 //!=============================================
-// FIX (AOFP-XX, 2026-09-15):
-// 1. mapLazadaStatus() thiếu 10/19 case thật (O4) — trước đây rơi
-//    default -> PENDING, che giấu sự cố logistics thật.
-// 2. Status đại diện cho Order lấy mù statuses[0] (O5) — giờ ưu tiên
-//    trạng thái "xấu nhất" khi đơn có nhiều giá trị khác nhau.
+// 1. mapLazadaStatus() phủ đủ 19 trạng thái thật của Lazada (không rơi về PENDING).
+// 2. Status đại diện cho Order ưu tiên trạng thái "xấu nhất" khi đơn có nhiều giá trị khác nhau.
 //!=============================================
 describe('lazada-order.mapper — mapLazadaStatus (đủ 19 giá trị)', () => {
   it.each([
