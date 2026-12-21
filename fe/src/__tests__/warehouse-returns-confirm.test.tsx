@@ -94,7 +94,7 @@ describe('WarehouseReturnsPanel — kiểm hàng hoàn', () => {
     const alert = await screen.findByRole('alert')
     expect(alert.textContent).toContain('MAILER-20X30')
     // Nằm trong khối thùng / vật tư hoàn, không phải banner đầu trang.
-    expect(alert.closest('div.space-y-2')?.textContent).toContain('Thùng / vật tư hoàn')
+    expect(alert.closest('section')?.textContent).toContain('Thùng / vật tư hoàn')
     // Đổi lựa chọn "Không dùng được, bỏ" thì cảnh báo biến mất.
     fireEvent.click(screen.getByRole('radio', { name: 'Không dùng được, bỏ' }))
     expect(screen.queryByRole('alert')).toBeNull()
@@ -107,7 +107,7 @@ describe('WarehouseReturnsPanel — kiểm hàng hoàn', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Lưu kết quả kiểm' }))
     const alert = await screen.findByRole('alert')
     expect(alert.textContent).toContain('gỡ nhãn')
-    expect(alert.closest('div.space-y-2')?.textContent).toContain('Thùng / vật tư hoàn')
+    expect(alert.closest('section')?.textContent).toContain('Thùng / vật tư hoàn')
     expect(inspect).not.toHaveBeenCalled()
   })
 
