@@ -446,6 +446,7 @@ export function ReceiptEvidencePanel({
         <>
       <CountInput
         label={t('Số lượng đếm thực tế', 'Counted quantity')}
+        className="text-left"
         min={1}
         value={quantity > 0 ? quantity : ''}
         placeholder={t('Đếm hàng thật rồi nhập', 'Count the goods')}
