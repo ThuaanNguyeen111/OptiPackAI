@@ -673,6 +673,9 @@ function SkuThumb({ sku }: { sku: string }) {
   )
 }
 
+/** Nhóm chờ bắt đầu: hỏi lại chừng này một lần, phòng khi mất luồng tin đẩy. */
+const START_POLL_MS = 5_000
+
 function canPickItems(status: string): boolean {
   return status === 'picking'
 }
@@ -1155,11 +1158,24 @@ export function WarehousePage() {
     }
     if (groupId !== selectedId) return
     liveTick.current()
+    refreshSelectedGroup.current(groupId)
+  }
+  /** Hỏi lại nhóm đang mở; đổi phiên bản thì cập nhật màn (máy khác vừa bắt đầu / hoàn tất lấy hàng). */
+  const refreshSelectedGroup = useRef<(groupId: string) => void>(() => {})
+  refreshSelectedGroup.current = (groupId) => {
     const before = group
     void getOrderGroupById(groupId).then(
       (latest) => {
         if (before?.id !== latest.id || before.version === latest.version) return
         setGroup((prev) => (prev?.id === latest.id ? latest : prev))
+        setGroups((prev) => prev.map((row) => (row.id === latest.id ? latest : row)))
+        if (!canPickItems(before.fulfillmentStatus) && canPickItems(latest.fulfillmentStatus)) {
+          showToast(
+            vi
+              ? `Nhóm ${displayRef(latest.groupCode)} vừa được bắt đầu lấy hàng trên máy khác — quét được rồi.`
+              : `Group ${displayRef(latest.groupCode)} was started on another device — you can scan now.`,
+          )
+        }
         if (canPickItems(before.fulfillmentStatus) && !canPickItems(latest.fulfillmentStatus)) {
           clearProgress(latest.id)
           showToast(
@@ -1172,6 +1188,14 @@ export function WarehousePage() {
       () => {},
     )
   }
+  // Nhóm đang chờ «Bắt đầu lấy hàng»: tin đẩy là chính, nhưng rớt luồng (mạng, thay pod) thì vẫn tự thấy
+  // máy khác bấm bắt đầu nhờ hỏi lại định kỳ (lượt đang lấy đã có liveTick riêng).
+  const waitingStart = group?.id === selectedId && group.fulfillmentStatus === 'awaiting_packaging'
+  useEffect(() => {
+    if (!waitingStart || !selectedId) return
+    return setVisibleInterval(() => refreshSelectedGroup.current(selectedId), START_POLL_MS)
+  }, [waitingStart, selectedId])
+
   useEffect(() => {
     const stop = listenGroupEvents((groupId) => onGroupEvent.current(groupId))
     return () => {
