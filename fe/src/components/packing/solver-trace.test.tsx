@@ -87,16 +87,17 @@ describe('AOFP-619 — mỗi bước ghi trước → còn lại, kèm công th�
 
   it('nhiều món: n! thứ tự × cách đặt^n × thùng; số quá lớn ghi lũy thừa và nêu rõ cách mồi', () => {
     expect(spaceFormula({ units: 3, variants: 4, boxes: 10, perUnit: [] })?.total).toBe(6 * 64 * 10)
-    expect(spaceFormula({ units: 12, variants: 6, boxes: 15, perUnit: [] })?.text).toContain('≈10^')
+    expect(spaceFormula({ units: 12, variants: 6, boxes: 15, perUnit: [] })?.text).toContain('≈1,6 × 10^19 cách xếp')
     expect(spaceFormula(null)).toBeNull()
-    expect(formatCompactCount(1.04697866e55)).toBe('≈10^55')
+    expect(formatCompactCount(1.04697866e55)).toBe('≈1 × 10^55')
+    expect(formatCompactCount(3.63e15)).toBe('≈3,6 × 10^15')
     const o = order({
       strategy: 'brkga',
       search: search({ evaluations: 1500, generations: 14, populationSize: 120, bestAt: 1, improvements: 0, incomplete: 0, space: { units: 25, variants: 14, boxes: 15, perUnit: [] } }),
     })
     const step = searchSteps(o)[0]!
     expect(step.sampled).toBe(true)
-    expect(step.lines.join(' ')).toContain('Đơn có 25 món nên có ≈10^55 cách xếp — thử hết từng cách thì không bao giờ xong.')
+    expect(step.lines.join(' ')).toContain('Đơn có 25 món nên có ≈1 × 10^55 cách xếp — thử hết từng cách thì không bao giờ xong.')
     const counting = (step.detail ?? []).join(' ')
     expect(counting).toContain('(= min(120, max(40, 10 × 25)))')
     expect(counting).toContain('18 cách giỏi nhất giữ nguyên (15% × 120, khỏi chấm lại) + 18 cách mới tinh (15% × 120) + 84 cách lai (120 − 18 − 18; 70% từ cách giỏi, 30% từ cách thường) → chỉ chấm 102 cách mới (18 + 84).')

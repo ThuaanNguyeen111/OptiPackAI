@@ -58,7 +58,12 @@ export const CP_SAT_RULE =
 const n = (v: number): string => v.toLocaleString('vi-VN')
 
 /** Rút gọn số quá lớn (≥ 10^12) thành "≈10^k" để UI không bung hàng chục chữ số 0. */
-export const formatCompactCount = (x: number): string => (x >= 1e12 ? `≈10^${String(Math.round(Math.log10(x)))}` : n(x))
+/** Số rất lớn ghi "≈a × 10^k" — cùng cách ghi với phần Giải thích bằng lời (BE choice-explanation). */
+export const formatCompactCount = (x: number): string => {
+  if (x < 1e12) return n(x)
+  const k = Math.floor(Math.log10(x))
+  return `≈${(x / 10 ** k).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} × 10^${String(k)}`
+}
 
 /** Tên 7 cách mồi kinh nghiệm đầu thế hệ 0 — khớp SEED_NAMES bên BE (choice-explanation.ts). */
 const SEED_NAMES = [

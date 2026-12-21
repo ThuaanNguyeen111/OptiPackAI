@@ -230,25 +230,25 @@ function searchStory(s: Search, strategy: string, lowerBound: number, used: numb
   const u = sp?.units ?? 0;
   const raw = POPULATION_PER_UNIT * u;
   const why = sp
-    ? [u > EXHAUSTIVE_MAX_UNITS ? `có ${n(u)} món (quá ${n(EXHAUSTIVE_MAX_UNITS)})` : '', sp.log10 > Math.log10(EXHAUSTIVE_MAX_EVALUATIONS) ? `${sp.total} tổ hợp, gấp ${sp.ratio} lần trần` : ''].filter(Boolean)
+    ? [u > EXHAUSTIVE_MAX_UNITS ? `có ${n(u)} món (quá ${n(EXHAUSTIVE_MAX_UNITS)})` : '', sp.log10 > Math.log10(EXHAUSTIVE_MAX_EVALUATIONS) ? `${sp.total} cách xếp, gấp ${sp.ratio} lần trần` : ''].filter(Boolean)
     : [];
   // Kế hoạch cũ (chưa lưu cỡ không gian tìm) → câu chung; có thì ghi số thật của đơn.
   const out = sp
     ? [
-        `Không gian tìm: ${sp.formula} = ${sp.total} tổ hợp.`,
-        `Vì sao không vét cạn: vét cạn là thử lần lượt từng tổ hợp, mỗi tổ hợp phải dựng cách xếp 3D rồi chấm điểm, nên chỉ dùng khi tối đa ${n(EXHAUSTIVE_MAX_UNITS)} món và dưới ${n(EXHAUSTIVE_MAX_EVALUATIONS)} tổ hợp cho kịp thời gian; đơn này ${why.join(' và ')} — nên dùng thuật toán di truyền BRKGA: không thử hết mà chọn có định hướng (cách mồi + lai tạo cách tốt qua từng thế hệ).`,
+        `Không gian tìm: ${sp.formula} = ${sp.total} cách xếp.`,
+        `Vì sao không vét cạn: vét cạn là thử lần lượt từng cách xếp, mỗi cách phải dựng 3D rồi chấm điểm, nên chỉ dùng khi tối đa ${n(EXHAUSTIVE_MAX_UNITS)} món và dưới ${n(EXHAUSTIVE_MAX_EVALUATIONS)} cách cho kịp thời gian; đơn này ${why.join(' và ')} — nên dùng thuật toán di truyền BRKGA: không thử hết mà chọn có định hướng (cách mồi + lai tạo cách tốt qua từng thế hệ).`,
         `Mỗi cách xếp: một dãy ${n(2 * u + 1)} số — ${n(u)} số quyết định thứ tự đặt, ${n(u)} số chọn hướng/gập cho từng món, 1 số chọn thùng; bộ giải mã dựng thành cách xếp thật (không chồng lấn, không lọt ra ngoài) rồi chấm điểm.`,
         `Vì sao ${n(P)} cách: ${n(POPULATION_PER_UNIT)} cách × ${n(u)} món = ${n(raw)}${raw < POPULATION_MIN ? `, dưới mức tối thiểu nên lấy ${n(POPULATION_MIN)}` : raw > POPULATION_MAX ? `, vượt mức tối đa nên lấy ${n(POPULATION_MAX)}` : ''}.`,
       ]
     : [
-        `Phương pháp: thuật toán di truyền BRKGA — đơn có quá nhiều tổ hợp (thứ tự × hướng đặt × cách gập × thùng) để thử hết; vét cạn chỉ dùng khi tối đa ${n(EXHAUSTIVE_MAX_UNITS)} món và dưới ${n(EXHAUSTIVE_MAX_EVALUATIONS)} cách.`,
+        `Phương pháp: thuật toán di truyền BRKGA — đơn có quá nhiều cách xếp (thứ tự × hướng đặt × cách gập × thùng) để thử hết; vét cạn chỉ dùng khi tối đa ${n(EXHAUSTIVE_MAX_UNITS)} món và dưới ${n(EXHAUSTIVE_MAX_EVALUATIONS)} cách.`,
         'Mỗi cách xếp: một dãy số quyết định thứ tự đặt món, hướng đặt, có gập không, dùng thùng nào; bộ giải mã dựng thành cách xếp thật (không chồng lấn, không lọt ra ngoài) rồi chấm điểm.',
         `Vì sao ${n(P)} cách: ${n(POPULATION_PER_UNIT)} cách cho mỗi món, ít nhất ${n(POPULATION_MIN)}, nhiều nhất ${n(POPULATION_MAX)} — ${size}.`,
       ];
   out.push(
     `Thế hệ đầu: ${n(seeds)} cách mồi theo kinh nghiệm (${SEED_NAMES.slice(0, seeds)
       .map((x, i) => `${String(i + 1)}. ${x}`)
-      .join('; ')}) + ${n(P - seeds)} cách ngẫu nhiên${sp ? ` — ${n(P)} cách chỉ là một phần rất nhỏ trong ${sp.total} tổ hợp, nên phải chọn khôn` : ' để thử cả kiểu xếp không theo lối mòn'}.`,
+      .join('; ')}) + ${n(P - seeds)} cách ngẫu nhiên${sp ? ` — ${n(P)} cách chỉ là một phần rất nhỏ trong ${sp.total} cách xếp, nên phải chọn khôn` : ' để thử cả kiểu xếp không theo lối mòn'}.`,
   );
   if (s.generations > 0)
     out.push(
@@ -360,7 +360,7 @@ function stepsStory(s: Search, strategy: string, prefer: SolvePreference, code: 
     const per = s.space.per_unit ?? [];
     const names = per.map((x, i) => `${String.fromCharCode(65 + i)} = ${x.sku}`);
     const letters = per.map((_, i) => String.fromCharCode(65 + i));
-    step('Toàn bộ', `${sp.total} tổ hợp. Mỗi tổ hợp là một lựa chọn gồm: thứ tự đặt món + cách đặt từng món + loại thùng.`);
+    step('Toàn bộ', `${sp.total} cách xếp. Mỗi cách xếp là một lựa chọn gồm: thứ tự đặt món + cách đặt từng món + loại thùng.`);
     sub(
       'Thứ tự đặt',
       `${n(u)} món${names.length === u ? ` (${names.join(', ')})` : ''}, món nào vào thùng trước → ${Array.from({ length: u }, (_, i) => n(u - i)).join(' × ')} = ${big(Math.log10(Array.from({ length: u }, (_, i) => i + 1).reduce((a, b) => a * b, 1)))} thứ tự${u <= 3 && letters.length === u ? ` (${permutations(letters).map((x) => x.join('→')).join(', ')})` : ''}.`,
@@ -375,20 +375,20 @@ function stepsStory(s: Search, strategy: string, prefer: SolvePreference, code: 
     );
     const codes = s.space.box_codes ?? [];
     sub('Loại thùng', `${n(s.space.boxes)} loại trong danh mục${codes.length > 0 ? ` (${codes.join(', ')})` : ''}.`);
-    sub('Nhân lại', `${sp.short.replace(/ thứ tự đặt| cách đặt| loại thùng/g, '')} = ${sp.total} tổ hợp.`);
+    sub('Nhân lại', `${sp.short.replace(/ thứ tự đặt| cách đặt| loại thùng/g, '')} = ${sp.total} cách xếp.`);
   }
-  if (strategy === 'exhaustive') step('Thử', `vét cạn — thử cả ${n(E)} tổ hợp, không bỏ cái nào.`);
+  if (strategy === 'exhaustive') step('Thử', `vét cạn — thử cả ${n(E)} cách xếp, không bỏ cách nào.`);
   else {
     const P = Math.max(4, s.population_size ?? 0);
     const seeds = Math.min(SEED_ORDERINGS, P);
     const elite = Math.max(1, Math.round(P * DEFAULT_BRKGA.eliteFraction));
     const mutant = Math.max(1, Math.round(P * DEFAULT_BRKGA.mutantFraction));
     const u = s.space?.units;
-    step('Chọn để thử', `${sp ? `${sp.total} → ` : ''}${n(E)} tổ hợp được thử bằng thuật toán di truyền BRKGA.`);
+    step('Chọn để thử', `${sp ? `${sp.total} → ` : ''}${n(E)} cách xếp được thử bằng thuật toán di truyền BRKGA.`);
     if (sp)
       sub(
         'Vì sao không thử hết',
-        `mỗi tổ hợp phải dựng cách xếp 3D thật rồi chấm điểm; thử hết chỉ làm khi tối đa ${n(EXHAUSTIVE_MAX_UNITS)} món và dưới ${n(EXHAUSTIVE_MAX_EVALUATIONS)} tổ hợp — đơn này ${sp.total} tổ hợp, gấp ${sp.ratio} lần mức đó.`,
+        `mỗi cách phải dựng 3D thật rồi chấm điểm; thử hết chỉ làm khi tối đa ${n(EXHAUSTIVE_MAX_UNITS)} món và dưới ${n(EXHAUSTIVE_MAX_EVALUATIONS)} cách — đơn này ${sp.total} cách xếp, gấp ${sp.ratio} lần mức đó.`,
       );
     if (u != null) {
       const raw = POPULATION_PER_UNIT * u;
@@ -402,7 +402,7 @@ function stepsStory(s: Search, strategy: string, prefer: SolvePreference, code: 
         ? `không cần — ${s.best_at != null ? `lần thử thứ ${n(s.best_at)}` : 'thế hệ đầu'} đã xếp được ${n(order.lower_bound_parcels)} kiện, bằng số kiện ít nhất không thể tránh, nên dừng ngay sau ${n(E)} lần thử.`
         : `chạy ${n(s.generations)} thế hệ, mỗi thế hệ giữ ${n(elite)} cách tốt nhất, thêm ${n(mutant)} cách ngẫu nhiên, còn lại lai cách tốt với cách thường — tổng ${n(E)} lần thử.`,
     );
-    if (sp) sub('Không thử', `${untried} tổ hợp — Bước cuối cho biết vì sao vẫn không bỏ lỡ phương án tốt hơn.`);
+    if (sp) sub('Không thử', `${untried} cách xếp — Bước cuối cho biết vì sao vẫn không bỏ lỡ phương án tốt hơn.`);
   }
   step('Xếp đủ hàng', `${n(E)} → ${n(complete)}${s.incomplete > 0 ? ` (bỏ ${n(s.incomplete)} cách còn sót món)` : ' (cách nào cũng xếp đủ)'}.`);
   let prev = complete;
@@ -782,7 +782,7 @@ export function choiceFacts(plan: PlanLike, parcelNo: number, options: ChoiceOpt
   // ⓪ Từng bước từ toàn bộ tổ hợp tới 1 phương án — đứng đầu, cần số của phần chứng minh nên dựng sau cùng.
   const steps = !manualOverride && s && !isMailer ? stepsStory(s, order.strategy, prefer, code, order, ranProof, canRecompute) : null;
   if (s && steps) {
-    const point = { title: `Từ ${s.space ? `${spaceOf(s.space).total} tổ hợp` : `${n(s.evaluations)} cách`} tới 1 phương án`, body: steps.join('\n') };
+    const point = { title: `Từ ${s.space ? `${spaceOf(s.space).total} cách xếp` : `${n(s.evaluations)} cách`} tới 1 phương án`, body: steps.join('\n') };
     lines.push(...steps);
     const old = new Set<ChoicePoint>(fixedSearch);
     fixedSearch.splice(0, fixedSearch.length, point);
