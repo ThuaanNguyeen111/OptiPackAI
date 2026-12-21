@@ -536,6 +536,8 @@ function InspectForm({
   const [materialQty, setMaterialQty] = useState(1)
   const [materialUsable, setMaterialUsable] = useState(true)
   const [labelRemoved, setLabelRemoved] = useState(false)
+  // Thùng về có phải thùng của shop không (21/12/2026). Không phải (khách tự đóng) thì không nhập gì vào tồn.
+  const [packagingMine, setPackagingMine] = useState(true)
   const [drafts, setDrafts] = useState<InspectDraft[]>(() =>
     items.map((item) => ({
       sellerSku: item.sellerSku,
@@ -641,6 +643,40 @@ function InspectForm({
                 : 'Optional if no carton comes back.'}
           </p>
         </div>
+        <fieldset className="space-y-1.5">
+          <legend className="mb-1 text-xs font-medium text-ink-muted">
+            {vi ? 'Thùng về có phải thùng của shop không?' : 'Is the returned carton ours?'}
+          </legend>
+          <div className="flex flex-wrap gap-x-5 gap-y-1.5">
+            <Radio
+              name="returned-packaging-mine"
+              label={vi ? 'Thùng của shop' : 'Our carton'}
+              checked={packagingMine}
+              onChange={() => {
+                editPackaging()
+                setPackagingMine(true)
+              }}
+            />
+            <Radio
+              name="returned-packaging-mine"
+              label={vi ? 'Không phải thùng của shop' : 'Not our carton'}
+              checked={!packagingMine}
+              onChange={() => {
+                editPackaging()
+                setLocalPackagingError(null)
+                setPackagingMine(false)
+              }}
+            />
+          </div>
+        </fieldset>
+        {!packagingMine ? (
+          <p className="text-xs text-ink-muted">
+            {vi
+              ? 'Đã xác nhận không phải vật liệu đóng gói của shop — không nhập thùng nào vào tồn.'
+              : 'Confirmed it is not our packaging — nothing is added to stock.'}
+          </p>
+        ) : (
+        <>
         <div className="flex flex-wrap items-end gap-2">
           <Input
             label={vi ? 'Mã' : 'Code'}
@@ -703,6 +739,8 @@ function InspectForm({
             />
           ) : null}
         </fieldset>
+        </>
+        )}
         {shownPackagingError ? (
           <Alert tone="danger">{shownPackagingError}</Alert>
         ) : null}
@@ -714,7 +752,7 @@ function InspectForm({
             onError(vi ? 'Nhập lại kho phải chọn ô.' : 'Restock needs a bin.')
             return
           }
-          const code = shownMaterialCode.trim()
+          const code = packagingMine ? shownMaterialCode.trim() : ''
           if (code && materialUsable && !labelRemoved) {
             setLocalPackagingError(
               vi

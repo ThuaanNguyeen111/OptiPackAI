@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react'
 import { ReceiptEvidencePanel } from '../components/warehouse/ReceiptEvidencePanel'
+import { FormActions } from '../components/ui/Field'
 import { clearDraft, useDraft } from '../lib/draft-store'
 import {
   EMPTY_RECEIPT_EVIDENCE,
@@ -459,10 +460,10 @@ function Field({
   children: ReactNode
 }) {
   return (
-    <label className="block space-y-1 text-xs text-ink-muted">
-      <span>{label}</span>
+    <label className="block space-y-1">
+      <span className="text-sm font-medium text-ink">{label}</span>
       {children}
-      {hint ? <span className="block text-ink-subtle">{hint}</span> : null}
+      {hint ? <span className="block text-xs text-ink-subtle">{hint}</span> : null}
     </label>
   )
 }
@@ -1367,9 +1368,11 @@ function CreateMaterialDialog({
             <Input name="maxLoad" inputMode="decimal" />
           </Field>
         </div>
-        <Button type="submit" disabled={busy}>
-          {tx(vi, 'Lưu', 'Save')}
-        </Button>
+        <FormActions>
+          <Button type="submit" disabled={busy}>
+            {tx(vi, 'Lưu', 'Save')}
+          </Button>
+        </FormActions>
       </form>
     </Dialog>
   )
@@ -1415,9 +1418,11 @@ function EditMaterialDialog({
           <Input name="name" defaultValue={item.name} required />
         </Field>
         <Checkbox name="reusable" defaultChecked={item.reusable} label={tx(vi, 'Cho phép tái sử dụng', 'Reusable')} />
-        <Button type="submit" disabled={busy}>
-          {tx(vi, 'Lưu', 'Save')}
-        </Button>
+        <FormActions>
+          <Button type="submit" disabled={busy}>
+            {tx(vi, 'Lưu', 'Save')}
+          </Button>
+        </FormActions>
       </form>
     </Dialog>
   )
@@ -1532,9 +1537,11 @@ function StockActionDialog({
             {evidenceProblem}
           </p>
         ) : null}
-        <Button type="submit" disabled={busy || capProblem !== null || evidenceProblem !== null}>
-          {tx(vi, 'Xác nhận', 'Confirm')}
-        </Button>
+        <FormActions>
+          <Button type="submit" disabled={busy || capProblem !== null || evidenceProblem !== null}>
+            {tx(vi, 'Xác nhận', 'Confirm')}
+          </Button>
+        </FormActions>
       </form>
     </Dialog>
   )
@@ -2955,9 +2962,11 @@ function TransferDialog({
         <Field label={tx(vi, 'Ghi chú', 'Note')}>
           <Input value={note} onChange={(e) => setNote(e.target.value)} />
         </Field>
-        <Button type="submit" disabled={busy}>
-          {tx(vi, 'Chuyển', 'Transfer')}
-        </Button>
+        <FormActions>
+          <Button type="submit" disabled={busy}>
+            {tx(vi, 'Chuyển', 'Transfer')}
+          </Button>
+        </FormActions>
       </form>
     </Dialog>
   )
@@ -3052,9 +3061,11 @@ function QuantityDialog({
             {evidenceProblem}
           </p>
         ) : null}
-        <Button type="submit" disabled={busy || capProblem !== null || evidenceProblem !== null}>
-          {tx(vi, 'Xác nhận', 'Confirm')}
-        </Button>
+        <FormActions>
+          <Button type="submit" disabled={busy || capProblem !== null || evidenceProblem !== null}>
+            {tx(vi, 'Xác nhận', 'Confirm')}
+          </Button>
+        </FormActions>
       </form>
     </Dialog>
   )
@@ -3264,9 +3275,11 @@ function BoxForm({
         <Field label={tx(vi, 'Ngưỡng cảnh báo', 'Reorder level')}>
           <Input name="reorder" defaultValue="10" />
         </Field>
-        <Button type="submit" disabled={busy}>
-          {tx(vi, 'Lưu', 'Save')}
-        </Button>
+        <FormActions>
+          <Button type="submit" disabled={busy}>
+            {tx(vi, 'Lưu', 'Save')}
+          </Button>
+        </FormActions>
       </form>
     </Dialog>
   )
@@ -3323,9 +3336,11 @@ function BoxEditForm({
           <Input name="reorder" defaultValue={String(item.reorderLevel)} />
         </Field>
         <Checkbox name="active" defaultChecked={item.isActive} label={tx(vi, 'Đang dùng', 'Active')} />
-        <Button type="submit" disabled={busy}>
-          {tx(vi, 'Lưu', 'Save')}
-        </Button>
+        <FormActions>
+          <Button type="submit" disabled={busy}>
+            {tx(vi, 'Lưu', 'Save')}
+          </Button>
+        </FormActions>
       </form>
     </Dialog>
   )
@@ -3388,9 +3403,11 @@ function BagForm({
         <Field label={tx(vi, 'Ngưỡng cảnh báo', 'Reorder level')}>
           <Input name="reorder" defaultValue="10" />
         </Field>
-        <Button type="submit" disabled={busy}>
-          {tx(vi, 'Lưu', 'Save')}
-        </Button>
+        <FormActions>
+          <Button type="submit" disabled={busy}>
+            {tx(vi, 'Lưu', 'Save')}
+          </Button>
+        </FormActions>
       </form>
     </Dialog>
   )
@@ -3460,9 +3477,11 @@ function BagEditForm({
           <Input name="reorder" defaultValue={String(item.reorderLevel)} />
         </Field>
         <Checkbox name="active" defaultChecked={item.isActive} label={tx(vi, 'Đang dùng', 'Active')} />
-        <Button type="submit" disabled={busy}>
-          {tx(vi, 'Lưu', 'Save')}
-        </Button>
+        <FormActions>
+          <Button type="submit" disabled={busy}>
+            {tx(vi, 'Lưu', 'Save')}
+          </Button>
+        </FormActions>
       </form>
     </Dialog>
   )
@@ -3533,9 +3552,11 @@ function CushionForm({
           <Input name="reorder" defaultValue="10" />
         </Field>
         <Checkbox name="reusable" label={tx(vi, 'Thu hồi được khi kiểm hàng hoàn', 'Recoverable on return inspection')} />
-        <Button type="submit" disabled={busy}>
-          {tx(vi, 'Lưu', 'Save')}
-        </Button>
+        <FormActions>
+          <Button type="submit" disabled={busy}>
+            {tx(vi, 'Lưu', 'Save')}
+          </Button>
+        </FormActions>
       </form>
     </Dialog>
   )
@@ -3600,9 +3621,11 @@ function CushionEditForm({
         </Field>
         <Checkbox name="reusable" defaultChecked={item.reusable} label={tx(vi, 'Thu hồi được', 'Recoverable')} />
         <Checkbox name="active" defaultChecked={item.isActive} label={tx(vi, 'Đang dùng', 'Active')} />
-        <Button type="submit" disabled={busy}>
-          {tx(vi, 'Lưu', 'Save')}
-        </Button>
+        <FormActions>
+          <Button type="submit" disabled={busy}>
+            {tx(vi, 'Lưu', 'Save')}
+          </Button>
+        </FormActions>
       </form>
     </Dialog>
   )

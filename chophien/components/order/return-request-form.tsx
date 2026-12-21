@@ -12,38 +12,37 @@ type Props = {
   onCancel: () => void
 }
 
-/** Gộp các dòng cùng SKU trong đơn để chọn số lượng trả (mỗi dòng đơn có thể là 1 đơn vị). */
+/**
+ * Gộp các dòng cùng SKU trong đơn. Cửa hàng chỉ nhận trả TOÀN BỘ đơn (21/12/2026) nên số lượng là
+ * số đã nhận: bỏ phần người bán báo giao thiếu (`short_quantity`), khách chưa nhận phần đó.
+ */
 function groupBySku(items: StorefrontOrderItem[]) {
   const map = new Map<string, { sku: string; name: string; variant: string; quantity: number }>()
   for (const item of items) {
+    const received = item.quantity - (item.short_quantity ?? 0)
+    if (received <= 0) continue
     const current = map.get(item.sku_snapshot)
-    if (current) current.quantity += item.quantity
-    else map.set(item.sku_snapshot, { sku: item.sku_snapshot, name: item.product_name_snapshot, variant: item.variant_snapshot, quantity: item.quantity })
+    if (current) current.quantity += received
+    else map.set(item.sku_snapshot, { sku: item.sku_snapshot, name: item.product_name_snapshot, variant: item.variant_snapshot, quantity: received })
   }
   return [...map.values()]
 }
 
 export function ReturnRequestForm({ orderId, items, onCreated, onCancel }: Props) {
   const lines = groupBySku(items)
-  const [selected, setSelected] = useState<Record<string, number>>({})
   const [reason, setReason] = useState<string>(RETURN_REASON_OPTIONS[0].value)
   const [note, setNote] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
-  const chosen = lines.filter((line) => (selected[line.sku] ?? 0) > 0)
-
-  function toggle(sku: string, checked: boolean) {
-    setSelected((current) => ({ ...current, [sku]: checked ? 1 : 0 }))
-  }
 
   async function submit() {
-    if (!chosen.length) { setError('Vui lòng chọn ít nhất một sản phẩm để trả.'); return }
+    if (!lines.length) { setError('Đơn hàng không có sản phẩm nào để trả.'); return }
     setSubmitting(true)
     setError('')
     try {
       const created = await createReturn(orderId, {
         type: 'return_refund',
-        items: chosen.map((line) => ({ sku: line.sku, quantity: selected[line.sku] ?? 1, reason_code: reason })),
+        items: lines.map((line) => ({ sku: line.sku, quantity: line.quantity, reason_code: reason })),
         customerNote: note,
       })
       onCreated(created)
@@ -56,16 +55,13 @@ export function ReturnRequestForm({ orderId, items, onCreated, onCancel }: Props
 
   return <section className="return-form" aria-labelledby="return-form-title">
     <h2 id="return-form-title">Yêu cầu trả hàng</h2>
-    <p className="return-form-hint">Chọn sản phẩm muốn trả. Yêu cầu được gửi tới cửa hàng và chỉ áp dụng trong 15 ngày kể từ khi bạn nhận hàng.</p>
+    <p className="return-form-hint">Cửa hàng chỉ nhận trả toàn bộ đơn hàng, không trả riêng từng sản phẩm. Yêu cầu được gửi tới cửa hàng và chỉ áp dụng trong 15 ngày kể từ khi bạn nhận hàng.</p>
 
     <div className="return-form-lines">
-      {lines.map((line) => <label className="return-form-line" key={line.sku}>
-        <input type="checkbox" checked={(selected[line.sku] ?? 0) > 0} onChange={(event) => toggle(line.sku, event.target.checked)} />
+      {lines.map((line) => <div className="return-form-line" key={line.sku} style={{ gridTemplateColumns: '1fr auto', cursor: 'default' }}>
         <span className="return-form-line-copy"><strong>{line.name}</strong><small>{line.variant} · {line.sku}</small></span>
-        {(selected[line.sku] ?? 0) > 0 && <select aria-label={`Số lượng trả của ${line.name}`} value={selected[line.sku]} onChange={(event) => setSelected((current) => ({ ...current, [line.sku]: Number(event.target.value) }))}>
-          {Array.from({ length: line.quantity }, (_, index) => index + 1).map((value) => <option key={value} value={value}>{value}</option>)}
-        </select>}
-      </label>)}
+        <span aria-label={`Số lượng trả của ${line.name}`}>× {line.quantity}</span>
+      </div>)}
     </div>
 
     <div className="form-field">
@@ -81,7 +77,7 @@ export function ReturnRequestForm({ orderId, items, onCreated, onCancel }: Props
 
     {error && <p className="error" role="alert">{error}</p>}
     <div className="return-form-actions">
-      <button className="button" disabled={submitting} onClick={() => void submit()} type="button">{submitting ? 'Đang gửi...' : 'Gửi yêu cầu'}</button>
+      <button className="button" disabled={submitting} onClick={() => void submit()} type="button">{submitting ? 'Đang gửi...' : 'Gửi yêu cầu trả toàn bộ đơn'}</button>
       <button className="button light" disabled={submitting} onClick={onCancel} type="button">Đóng</button>
     </div>
   </section>
