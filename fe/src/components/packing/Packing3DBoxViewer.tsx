@@ -9,6 +9,8 @@ import {
   Pause,
   Play,
   RotateCcw,
+  RotateCcwSquare,
+  RotateCwSquare,
   ZoomIn,
 } from 'lucide-react'
 import { Button } from '../ui/Button'
@@ -117,10 +119,13 @@ function ParcelGuidePlayer({
   onStepIndexChange,
   showCaption,
   highlightKeys,
+  layered = false,
 }: {
   plan: PackingPlan
   parcel: PackingPlanParcel
   highlightKeys?: string[]
+  /** AOFP-699 — thanh chọn tầng: dựng hàng tới tầng N, giấu các tầng phía trên. */
+  layered?: boolean
   autoRotate: boolean
   vi: boolean
   onOpenDetail?: () => void
@@ -168,6 +173,26 @@ function ParcelGuidePlayer({
   )
   const [playing, setPlaying] = useState(false)
   const [viewKey, setViewKey] = useState(0)
+  // Góc nhìn 0–3: mỗi lần xoay thêm 90° quanh thùng để thấy đủ 4 phía.
+  const [quarter, setQuarter] = useState(0)
+  // Tầng = các món cùng độ cao đáy (làm tròn mm), đếm từ đáy.
+  const layers = useMemo(() => [...new Set(placements.map((p) => Math.round(p.z)))].sort((a, b) => a - b), [placements])
+  const lastPlace = steps.reduce((at, s, i) => (s.kind === 'place' ? i : at), -1)
+  const [layer, setLayer] = useState<number | null>(null)
+  // Bấm bước khác thì thôi xem theo tầng.
+  const viewingLayer = layered && layer != null && index === lastPlace ? layer : null
+  const hiddenKeys = useMemo(
+    () =>
+      viewingLayer == null
+        ? undefined
+        : new Set(placements.filter((p) => Math.round(p.z) > (layers[viewingLayer] ?? Infinity)).map((p) => p.itemKey)),
+    [viewingLayer, placements, layers],
+  )
+  const showLayer = (n: number | null): void => {
+    setPlaying(false)
+    setLayer(n)
+    if (n != null && lastPlace >= 0) setIndex(() => lastPlace)
+  }
 
   const last = steps.length - 1
   const current = steps[index]
@@ -240,9 +265,10 @@ function ParcelGuidePlayer({
               slipColors={slipColors}
               materials={parcel.materials}
               modelUrls={modelUrls}
+              hiddenKeys={hiddenKeys}
             />
           </Suspense>
-          <StepCamera focus={focus} resetKey={viewKey} />
+          <StepCamera focus={focus} resetKey={viewKey} quarter={quarter} />
           <OrbitControls
             key={viewKey}
             makeDefault
@@ -269,10 +295,35 @@ function ParcelGuidePlayer({
           </Button>
         ) : null}
         <Button
+          variant="ghost"
+          size="sm"
+          iconOnly
+          onClick={() => setQuarter((q) => q - 1)}
+          className={stageButton}
+          title={vi ? 'Xoay trái 90°' : 'Turn left 90°'}
+          aria-label={vi ? 'Xoay trái 90°' : 'Turn left 90°'}
+        >
+          <RotateCcwSquare />
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          iconOnly
+          onClick={() => setQuarter((q) => q + 1)}
+          className={stageButton}
+          title={vi ? 'Xoay phải 90°' : 'Turn right 90°'}
+          aria-label={vi ? 'Xoay phải 90°' : 'Turn right 90°'}
+        >
+          <RotateCwSquare />
+        </Button>
+        <Button
             variant="ghost"
             size="sm"
             iconOnly
-            onClick={() => setViewKey((k) => k + 1)}
+            onClick={() => {
+              setQuarter(0)
+              setViewKey((k) => k + 1)
+            }}
             className={stageButton}
             title={vi ? 'Đặt lại góc nhìn' : 'Reset view'}
             aria-label={vi ? 'Đặt lại góc nhìn' : 'Reset view'}
@@ -283,6 +334,33 @@ function ParcelGuidePlayer({
       </div>
 
       <div className="shrink-0 border-t border-line bg-surface">
+        {layered && layers.length > 1 && lastPlace >= 0 ? (
+          <div className="flex flex-wrap items-center gap-1 border-b border-line px-3 py-1.5" role="group" aria-label={vi ? 'Xem theo tầng' : 'View by layer'}>
+            <span className="mr-1 text-xs font-medium text-ink-muted">{vi ? 'Xếp tới tầng' : 'Up to layer'}</span>
+            {layers.map((_, n) => (
+              <Button
+                key={n}
+                variant={viewingLayer === n ? 'primary' : 'ghost'}
+                size="sm"
+                aria-pressed={viewingLayer === n}
+                aria-label={vi ? `Tới tầng ${String(n + 1)}` : `Up to layer ${String(n + 1)}`}
+                onClick={() => showLayer(n)}
+                className="h-6 min-w-6 px-1.5 text-xs tabular-nums"
+              >
+                {n + 1}
+              </Button>
+            ))}
+            <Button
+              variant={viewingLayer == null ? 'secondary' : 'ghost'}
+              size="sm"
+              aria-pressed={viewingLayer == null}
+              onClick={() => showLayer(null)}
+              className="h-6 px-1.5 text-xs"
+            >
+              {vi ? 'Theo bước' : 'By step'}
+            </Button>
+          </div>
+        ) : null}
         {/* Lời bước dài/ngắn khác nhau: giới hạn chiều cao + cuộn để thẻ không phình che cảnh 3D. */}
         {showCaption ? (
         // Cao CỐ ĐỊNH (chữ dài thì cuộn): dải này co giãn theo câu từng bước làm khung 3D đổi cỡ → camera tính lại, nhích zoom.
@@ -403,8 +481,11 @@ export function Packing3DBoxViewer({
   onStepIndexChange,
   showCaption = true,
   highlightKeys,
+  layered,
 }: {
   plan: PackingPlan | null
+  /** AOFP-699 — thanh chọn tầng trên cảnh 3D. */
+  layered?: boolean
   /** AOFP-699 — itemKey các món tô đỏ (món sai luật ở cách xếp bị loại). */
   highlightKeys?: string[]
   /** Kiện đang xem; không truyền = kiện đầu tiên. */
@@ -511,6 +592,7 @@ export function Packing3DBoxViewer({
             onStepIndexChange={onStepIndexChange}
             showCaption={showCaption}
             highlightKeys={highlightKeys}
+            layered={layered}
           />
         ) : (
           <div className="flex flex-1 items-center justify-center p-6 text-center text-sm text-stage-3d-ink">

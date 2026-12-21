@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Box, ChevronLeft, ChevronRight, CircleCheck, CircleMinus, CircleX, ShieldCheck, TriangleAlert } from 'lucide-react'
+import { Box, CircleCheck, CircleMinus, CircleX, ShieldCheck, TriangleAlert } from 'lucide-react'
 import { getArrangementAlternatives } from '../../api/packing-plan.api'
 import { formatApiError } from '../../lib/api'
 import { packStepsForParcel } from '../../utils/packing-layout'
@@ -52,100 +52,6 @@ function visibleSteps(total: number, failed: number | null): Set<number> {
   return keep
 }
 
-/** Tầng = các món cùng độ cao đáy (làm tròn mm). */
-function layersOf(placements: StepPlacement[]): number[] {
-  return [...new Set(placements.map((p) => Math.round(p.z)))].sort((a, b) => a - b)
-}
-
-const COS30 = Math.cos(Math.PI / 6)
-/** Chiếu đẳng trắc: x theo chiều dài, y theo chiều rộng, z lên trên (mm → toạ độ SVG). */
-const iso = (x: number, y: number, z: number): [number, number] => [(x - y) * COS30, (x + y) * 0.5 - z]
-const pts = (list: [number, number][]): string => list.map(([a, b]) => `${a.toFixed(1)},${b.toFixed(1)}`).join(' ')
-
-/** Ba mặt nhìn thấy của một khối (trên, mặt x cuối, mặt y cuối) khi nhìn từ góc +x +y. */
-function cuboidFaces(p: StepPlacement): { top: string; side: string; front: string } {
-  const [x0, y0, z0, x1, y1, z1] = [p.x, p.y, p.z, p.x + p.dx, p.y + p.dy, p.z + p.dz]
-  return {
-    top: pts([iso(x0, y0, z1), iso(x1, y0, z1), iso(x1, y1, z1), iso(x0, y1, z1)]),
-    side: pts([iso(x1, y0, z0), iso(x1, y1, z0), iso(x1, y1, z1), iso(x1, y0, z1)]),
-    front: pts([iso(x0, y1, z0), iso(x1, y1, z0), iso(x1, y1, z1), iso(x0, y1, z1)]),
-  }
-}
-
-/** Hình phối cảnh nhỏ theo tầng: tầng đang xem tô màu và đánh số, tầng dưới xám, tầng trên ẩn; món sai đỏ. */
-function IsoView({ row }: { row: ArrangementAlternative }) {
-  const inner = row.box?.innerMm
-  const layers = useMemo(() => layersOf(row.placements), [row.placements])
-  const failedZ = row.failedStep != null ? row.placements[row.failedStep - 1]?.z : undefined
-  const [picked, setPicked] = useState<number | null>(null)
-  if (!inner || layers.length === 0) return null
-  const current = picked ?? (failedZ != null ? layers.indexOf(Math.round(failedZ)) : layers.length - 1)
-  const z = layers[current] ?? 0
-  const bad = new Set(row.failedItemKeys)
-  const { lengthMm: L, widthMm: W, heightMm: H } = inner
-  // Vẽ món xa trước, gần sau (tổng toạ độ tâm tăng dần) để món gần che món xa.
-  const shown = row.placements
-    .filter((p) => Math.round(p.z) <= z)
-    .sort((a, b) => a.x + a.dx / 2 + a.y + a.dy / 2 + a.z + a.dz / 2 - (b.x + b.dx / 2 + b.y + b.dy / 2 + b.z + b.dz / 2))
-  const corners = [
-    ...[0, L].flatMap((x) => [0, W].flatMap((y) => [0, H].map((zz) => iso(x, y, zz)))),
-    ...row.placements.flatMap((p) => [iso(p.x, p.y + p.dy, p.z), iso(p.x + p.dx, p.y, p.z), iso(p.x + p.dx, p.y + p.dy, p.z), iso(p.x, p.y, p.z + p.dz)]),
-  ]
-  const xs = corners.map((c) => c[0])
-  const ys = corners.map((c) => c[1])
-  const pad = (Math.max(...xs) - Math.min(...xs)) * 0.04
-  const box = `${String(Math.min(...xs) - pad)} ${String(Math.min(...ys) - pad)} ${String(Math.max(...xs) - Math.min(...xs) + pad * 2)} ${String(Math.max(...ys) - Math.min(...ys) + pad * 2)}`
-  const label = Math.min(L, W) * 0.1
-  return (
-    <figure className="w-44 shrink-0 space-y-1">
-      <svg viewBox={box} className="block w-full" role="img" aria-label={`Phối cảnh thùng ${row.box?.code ?? ''}, tầng ${String(current + 1)}/${String(layers.length)}`}>
-        {/* Sàn và hai vách sau của lòng thùng. */}
-        <polygon points={pts([iso(0, 0, 0), iso(L, 0, 0), iso(L, W, 0), iso(0, W, 0)])} className="fill-surface-sunken stroke-line-strong" strokeWidth={2} />
-        <polygon points={pts([iso(0, 0, 0), iso(L, 0, 0), iso(L, 0, H), iso(0, 0, H)])} className="fill-surface-alt stroke-line" strokeWidth={1.5} />
-        <polygon points={pts([iso(0, 0, 0), iso(0, W, 0), iso(0, W, H), iso(0, 0, H)])} className="fill-surface-alt stroke-line" strokeWidth={1.5} />
-        {shown.map((p) => {
-          const f = cuboidFaces(p)
-          const here = Math.round(p.z) === z
-          const hit = bad.has(p.itemKey)
-          const tone = hit ? 'fill-danger-soft stroke-danger' : here ? 'fill-primary-soft stroke-primary' : 'fill-surface stroke-line-strong'
-          const [cx, cy] = iso(p.x + p.dx / 2, p.y + p.dy / 2, p.z + p.dz)
-          return (
-            <g key={p.itemKey} strokeWidth={hit ? 3 : 1.5} strokeLinejoin="round">
-              <title>{`B${String(p.step)} ${p.sku}`}</title>
-              <polygon points={f.front} className={tone} />
-              <polygon points={f.front} className="fill-ink" fillOpacity={0.14} />
-              <polygon points={f.side} className={tone} />
-              <polygon points={f.side} className="fill-ink" fillOpacity={0.07} />
-              <polygon points={f.top} className={tone} />
-              {here && (
-                <text x={cx} y={cy} dominantBaseline="central" textAnchor="middle" fontSize={Math.min(label, p.dx * 0.4, p.dy * 0.4)} className={`font-semibold ${hit ? 'fill-danger' : 'fill-ink'}`}>
-                  {p.step}
-                </text>
-              )}
-            </g>
-          )
-        })}
-        {/* Miệng thùng vẽ sau cùng: thấy món nhô cao hay lòi ra khỏi lòng thùng. */}
-        <polyline points={pts([iso(0, W, H), iso(L, W, H), iso(L, 0, H)])} className="fill-none stroke-line-strong" strokeWidth={2} strokeDasharray="6 5" />
-        <polyline points={pts([iso(L, W, 0), iso(L, W, H)])} className="fill-none stroke-line-strong" strokeWidth={2} strokeDasharray="6 5" />
-      </svg>
-      {layers.length > 1 && (
-        <div className="flex items-center justify-center gap-1" role="group" aria-label="Chọn tầng">
-          <Button variant="ghost" size="sm" className="h-6 w-6 p-0" aria-label="Tầng dưới" disabled={current === 0} onClick={() => setPicked(current - 1)}>
-            <ChevronLeft className="size-4" aria-hidden />
-          </Button>
-          <figcaption className="min-w-20 text-center text-xs tabular-nums text-ink-muted">
-            Tầng {current + 1}/{layers.length}
-          </figcaption>
-          <Button variant="ghost" size="sm" className="h-6 w-6 p-0" aria-label="Tầng trên" disabled={current === layers.length - 1} onClick={() => setPicked(current + 1)}>
-            <ChevronRight className="size-4" aria-hidden />
-          </Button>
-        </div>
-      )}
-    </figure>
-  )
-}
-
 /** Từng bước đặt món: số bước, mã hàng, nằm ở đâu. Bước sai tô đỏ, bước sau đó mờ. */
 export function StepChain({ row }: { row: ArrangementAlternative }) {
   const [expanded, setExpanded] = useState(false)
@@ -195,9 +101,8 @@ export function StepChain({ row }: { row: ArrangementAlternative }) {
   })
   flush(total + 1)
   return (
-    <div className="flex flex-wrap items-start gap-3">
-      <IsoView row={row} />
-      <div className="min-w-56 flex-1">
+    <div>
+      <div>
         <ol className="divide-y divide-line overflow-hidden rounded-md border border-line text-xs" aria-label="Các bước xếp">
           {items}
         </ol>
@@ -338,6 +243,7 @@ function SharedViewer({ plan, parcelNo, row }: { plan: PackingPlan; parcelNo: nu
           stepIndex={index ?? view.start}
           onStepIndexChange={setIndex}
           highlightKeys={row.failedItemKeys}
+          layered
         />
       </Suspense>
     </div>
