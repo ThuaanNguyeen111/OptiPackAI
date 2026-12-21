@@ -117,7 +117,7 @@ type Select = {
 }
 
 /** Một dòng gọn: kết luận + tên cách + lý do. Có sơ đồ thì bấm dòng để mở sơ đồ + từng bước ngay bên dưới. */
-function AlternativeRow({ row, select }: { row: ArrangementAlternative; select?: Select }) {
+function AlternativeRow({ row, select, label }: { row: ArrangementAlternative; select?: Select; label?: string }) {
   const v = VERDICT[row.verdict]
   const failedAt = row.failedStep != null ? row.placements[row.failedStep - 1] : undefined
   const viewable = select != null && row.box != null && row.placements.length > 0
@@ -125,7 +125,7 @@ function AlternativeRow({ row, select }: { row: ArrangementAlternative; select?:
   const body = (
     <span className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 text-left whitespace-normal">
       <span className="min-w-0">
-        <span className={`block text-sm leading-snug font-medium ${active ? 'text-primary' : 'text-ink'}`}>{row.title}</span>
+        <span className={`block text-sm leading-snug font-medium ${active ? 'text-primary' : 'text-ink'}`}>{label ?? row.title}</span>
         <span className={`mt-0.5 block text-xs leading-snug font-normal whitespace-normal text-ink-muted ${active ? '' : 'line-clamp-2'}`}>
           <span className={`font-semibold ${v.tone}`}>{v.label}</span>
           {failedAt ? (
@@ -177,14 +177,14 @@ function AlternativeRow({ row, select }: { row: ArrangementAlternative; select?:
   )
 }
 
-function Group({ title, rows, select }: { title: string; rows: ArrangementAlternative[]; select?: Select }) {
+function Group({ title, rows, select, label }: { title: string; rows: ArrangementAlternative[]; select?: Select; label?: string }) {
   if (rows.length === 0) return null
   return (
     <div>
       {title ? <h4 className="pt-1 text-xs font-semibold text-ink-subtle">{title}</h4> : null}
       <ul className="divide-y divide-line">
         {rows.map((r, i) => (
-          <AlternativeRow key={i} row={r} select={select} />
+          <AlternativeRow key={i} row={r} select={select} label={label} />
         ))}
       </ul>
     </div>
@@ -256,7 +256,7 @@ function Sub({ title, children }: { title: string; children: ReactNode }) {
 function HardChecks({ checks }: { checks: HardCheck[] }) {
   if (checks.length === 0) return null
   return (
-    <ul className="space-y-1 pb-1" aria-label="Kiểm luật cứng">
+    <ul className="space-y-1.5 pb-2" aria-label="Kiểm luật cứng">
       {checks.map((c) => (
         <li key={c.code} className={`flex items-start gap-2 text-xs ${c.pass ? 'text-ink' : 'text-danger'}`}>
           {c.pass ? (
@@ -309,10 +309,10 @@ export function ExplainSections({ data, effort }: { data: ArrangementAlternative
           </Sub>
         ) : null}
         {chosen.length > 0 ? (
-          <div>
-            <Group title="" rows={chosen} select={select} />
+          <Sub title="Cách đang chọn">
             <HardChecks checks={data.checks ?? []} />
-          </div>
+            <Group title="" rows={chosen} select={select} label="Sơ đồ 3D và từng bước" />
+          </Sub>
         ) : null}
         {sameBox.length > 0 ? (
           <Sub title="Cách xếp khác trong cùng thùng">
