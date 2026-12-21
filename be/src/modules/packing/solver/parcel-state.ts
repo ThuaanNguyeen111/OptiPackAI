@@ -1,4 +1,4 @@
-import { foldCount, foldFields, MAX_FOLDS, minSupportPct } from '../../packaging/engine/units';
+import { foldCount, foldFields, isGarment, MAX_FOLDS, minSupportPct } from '../../packaging/engine/units';
 import { footprintOverlapArea } from '../../packaging/engine/validator';
 import type {
   BoxSpec,
@@ -126,6 +126,8 @@ export class ParcelState {
     for (const [index, delta] of deltas) {
       const limit = this.limits[index] ?? null;
       if (limit === null) return null;
+      // Tải truyền xuống hàng dễ vỡ (kể cả qua món khác) chỉ được là quần áo.
+      if (this.units[index]?.is_fragile && !isGarment(v.unit)) return null;
       if ((this.loads[index] ?? 0) + delta > limit) return null;
     }
     return { supporters, deltas };
@@ -232,7 +234,7 @@ export class ParcelState {
     this.placements.push(placement);
     this.units.push(variant.unit);
     this.unitIndices.push(unitIndex);
-    this.limits.push(variant.unit.is_fragile ? null : variant.unit.max_stack_load_g);
+    this.limits.push(variant.unit.max_stack_load_g);
     this.loads.push(0);
     this.supportersOf.push(check.supporters);
     for (const [i, delta] of check.deltas)

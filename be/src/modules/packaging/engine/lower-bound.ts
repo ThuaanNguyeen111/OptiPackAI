@@ -1,4 +1,4 @@
-import { foldShapes, orientedDims } from './units';
+import { foldShapes, isGarment, orientedDims } from './units';
 import type { BoxSpec, PackingUnit } from './types';
 
 /**
@@ -31,14 +31,14 @@ function minFootprint(unit: PackingUnit): number {
 }
 
 /**
- * Món KHÔNG THỂ chịu bất kỳ món nào khác đặt lên: dễ vỡ, không cho chồng, hoặc
- * sức chịu nhỏ hơn cả món nhẹ nhất của đơn (đặt gì lên cũng vượt).
+ * Không món nào chịu được món khác đặt lên: không cho chồng, hoặc sức chịu nhỏ hơn
+ * cả món nhẹ nhất được phép nằm trên (hàng dễ vỡ chỉ đỡ quần áo).
  */
-function cannotBearAnything(unit: PackingUnit, lightestG: number): boolean {
-  return (
-    unit.is_fragile ||
-    unit.max_stack_load_g === null ||
-    unit.max_stack_load_g < lightestG
+export function noneCanBear(units: PackingUnit[]): boolean {
+  const lightest = Math.min(...units.map((u) => u.weight_g));
+  const lightestGarment = Math.min(...units.filter(isGarment).map((u) => u.weight_g));
+  return units.every(
+    (u) => u.max_stack_load_g === null || u.max_stack_load_g < (u.is_fragile ? lightestGarment : lightest),
   );
 }
 
@@ -62,8 +62,7 @@ export function lowerBoundCartons(
   const byWeight = maxLoad > 0 ? Math.ceil(totalWeight / maxLoad) : 1;
 
   let byFloor = 1;
-  const lightest = Math.min(...units.map((u) => u.weight_g));
-  if (units.every((u) => cannotBearAnything(u, lightest))) {
+  if (noneCanBear(units)) {
     const maxFloor = Math.max(
       ...boxes.map((b) => b.inner.length_mm * b.inner.width_mm),
     );

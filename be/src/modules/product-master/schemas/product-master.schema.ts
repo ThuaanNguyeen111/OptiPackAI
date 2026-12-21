@@ -63,6 +63,7 @@ export class ProductMaster {
    * BỔ SUNG (21/09/2026, Bước 0 engine 3D) — quy cách xếp do kho xác nhận.
    * `upright_only`: chỉ xoay quanh trục đứng (VD hộp giày giữ mặt trên).
    * `max_stack_load_kg`: null = KHÔNG cho đặt vật nào lên trên món này.
+   * Hàng dễ vỡ có khai: chỉ quần áo được nằm lên, trong mức tải này.
    */
   @Prop({ type: String, enum: ['any', 'upright_only'] })
   orientation_rule?: 'any' | 'upright_only';

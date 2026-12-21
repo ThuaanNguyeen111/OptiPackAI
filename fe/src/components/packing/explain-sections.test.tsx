@@ -40,6 +40,12 @@ describe('AOFP-699 — các câu hỏi đời thường của tab Vì sao chọn
     expect(screen.getByText(/ít nhất 80%/)).toBeTruthy()
   })
 
+  it('món dễ vỡ có khai mức chịu đè: nói rõ chỉ quần áo được nằm lên', () => {
+    const { container } = render(<ItemPlacementReasons rules={[rule({ sku: 'KINH-01', fragile: true, maxStackLoadG: 1000, loadOnTopG: 100 })]} />)
+    expect(screen.getByText(/chỉ quần áo được nằm lên, tối đa .*1.* kg, đang đỡ/)).toBeTruthy()
+    expect(container.textContent).not.toMatch(/không cho món nào đè lên/)
+  })
+
   it('thùng nhỏ hơn: thể tích tràn tô đỏ; vừa thể tích mà phải tách thì nói rõ vì sao', () => {
     render(
       <SmallerBoxProof
