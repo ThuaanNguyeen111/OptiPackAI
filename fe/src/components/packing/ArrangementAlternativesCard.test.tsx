@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { AlternativesList, ArrangementAlternativesCard } from './ArrangementAlternativesCard'
+import { AlternativesList, ArrangementAlternativesCard, StepChain } from './ArrangementAlternativesCard'
 import type { ArrangementAlternatives } from '../../types/packing-plan'
 
 const get = vi.fn()
@@ -35,7 +35,7 @@ describe('ArrangementAlternativesCard — AOFP-699', () => {
     render(<AlternativesList data={data} />)
     expect(screen.getByText('Sai luật')).toBeTruthy()
     expect(screen.getAllByText('Kém hơn')).toHaveLength(2)
-    expect(screen.getByText('Đổi sang thùng khác (đúng luật nhưng kém hơn)')).toBeTruthy()
+    expect(screen.getByText('Đổi sang thùng khác')).toBeTruthy()
     expect(screen.getByText('Sai ở bước 3')).toBeTruthy()
     expect(screen.getByText(/DAM đè lên B1, bên trái: không được đặt lên hàng dễ vỡ\./)).toBeTruthy()
     expect(screen.getByText('Ngang bằng')).toBeTruthy()
@@ -43,19 +43,18 @@ describe('ArrangementAlternativesCard — AOFP-699', () => {
   })
 
   it('chuỗi bước: cách đang chọn đi hết bước, cách sai tô đỏ đúng bước sai', () => {
-    render(<AlternativesList data={data} select={{ selected: null, onSelect: () => undefined }} />)
-    expect(screen.getByText(/Cách đang chọn — Tốt nhất theo mô hình/)).toBeTruthy()
-    expect(screen.getAllByText(/Đặt đủ 3 bước, không bước nào sai luật/)).toHaveLength(1)
+    render(<StepChain row={data.rows[0]!} />)
+    expect(screen.getByText(/Đặt đủ 3 bước, không bước nào sai luật/)).toBeTruthy()
+    cleanup()
+    render(<StepChain row={data.rows[1]!} />)
     const failed = screen.getAllByText((_, el) => el?.tagName === 'LI' && el.getAttribute('aria-current') === 'step')
     expect(failed).toHaveLength(1)
     expect(failed[0]?.textContent).toContain('B3DAM')
-    // Chỉ cách có tọa độ mới có nút xem sơ đồ.
-    expect(screen.getAllByRole('button', { name: 'Xem sơ đồ' })).toHaveLength(2)
   })
 
   it('danh sách dài thu gọn: giữ đầu, quanh bước sai, cuối; bấm mở đủ', () => {
     const many = Array.from({ length: 15 }, (_, i) => at(`c${String(i + 1)}`, 'AO', i + 1))
-    render(<AlternativesList data={{ ...data, rows: [{ ...data.rows[1]!, placements: many, failedStep: 9 }] }} />)
+    render(<StepChain row={{ ...data.rows[1]!, placements: many, failedStep: 9 }} />)
     expect(screen.getByText('B9')).toBeTruthy()
     expect(screen.queryByText('B5')).toBeNull()
     expect(screen.getAllByRole('button', { name: /bước nữa/ })).toHaveLength(2)
@@ -63,13 +62,20 @@ describe('ArrangementAlternativesCard — AOFP-699', () => {
     expect(screen.getByText('B5')).toBeTruthy()
   })
 
-  it('bấm Xem 3D gọi đúng cách xếp', () => {
+  it('bấm cả dòng để xem sơ đồ; chỉ cách có tọa độ mới bấm được', () => {
     const onSelect = vi.fn()
     render(<AlternativesList data={data} select={{ selected: data.rows[0]!, onSelect }} />)
-    // Cách đang xem trên khung 3D hiện "Đang xem", các cách khác "Xem 3D".
-    expect(screen.getByRole('button', { name: 'Đang xem' }).getAttribute('aria-pressed')).toBe('true')
-    fireEvent.click(screen.getByRole('button', { name: 'Xem sơ đồ' }))
+    expect(screen.getAllByRole('button')).toHaveLength(2)
+    expect(screen.getByRole('button', { pressed: true }).textContent).toContain('Cách đang chọn')
+    fireEvent.click(screen.getByRole('button', { name: /Đặt DAM lên trên KINH/ }))
     expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ kind: 'stack_on_fragile' }))
+  })
+
+  it('kết luận trên cùng đếm đúng số cách', async () => {
+    get.mockResolvedValue(data)
+    render(<ArrangementAlternativesCard groupId="g1" planKey="p1:3" parcelNo={2} />)
+    expect(await screen.findByText('Không cách nào vượt cách đang chọn')).toBeTruthy()
+    expect(screen.getByText(/Đã so 4 cách: 1 sai luật, 2 kém hơn, 1 ngang bằng/)).toBeTruthy()
   })
 
   it('kiện không dựng được: hiện lý do', () => {

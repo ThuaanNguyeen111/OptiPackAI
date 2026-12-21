@@ -265,7 +265,7 @@ export function BoxChoiceSteps({
         </>
       )}
 
-      <Phase title="Vì sao cách này tối ưu — so từng bước với các cách xếp khác" collapsible defaultOpen={false}>
+      <Phase title="Vì sao cách này tối ưu" collapsible defaultOpen={false}>
         <ArrangementAlternativesCard groupId={plan.orderGroupId} planKey={`${plan.id}:${String(plan.version)}`} parcelNo={parcel.parcelNo} />
       </Phase>
 

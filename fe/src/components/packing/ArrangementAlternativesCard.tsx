@@ -1,11 +1,15 @@
-import { useEffect, useState, type ReactNode } from 'react'
-import { Box, CircleCheck, CircleMinus, CircleX, ShieldCheck, TriangleAlert } from 'lucide-react'
-import { getArrangementAlternatives } from '../../api/packing-plan.api'
-import { formatApiError } from '../../lib/api'
-import type { ArrangementAlternative, ArrangementAlternatives, ArrangementVerdict } from '../../types/packing-plan'
-import { IsoStackView } from './IsoStackView'
-import { Button } from '../ui/Button'
-import { PROOF_VERDICT } from './solver-trace'
+import { useEffect, useState, type ReactNode } from 'react';
+import { CircleCheck, CircleMinus, CircleX, ShieldCheck, TriangleAlert } from 'lucide-react';
+import { getArrangementAlternatives } from '../../api/packing-plan.api';
+import { formatApiError } from '../../lib/api';
+import type {
+  ArrangementAlternative,
+  ArrangementAlternatives,
+  ArrangementVerdict,
+} from '../../types/packing-plan';
+import { IsoStackView } from './IsoStackView';
+import { Button } from '../ui/Button';
+import { PROOF_VERDICT } from './solver-trace';
 
 const VERDICT: Record<ArrangementVerdict, { label: string; Icon: typeof CircleX; tone: string }> = {
   chosen: { label: 'Tối ưu', Icon: ShieldCheck, tone: 'text-success' },
@@ -13,92 +17,125 @@ const VERDICT: Record<ArrangementVerdict, { label: string; Icon: typeof CircleX;
   worse: { label: 'Kém hơn', Icon: CircleMinus, tone: 'text-warning' },
   tie: { label: 'Ngang bằng', Icon: CircleCheck, tone: 'text-success' },
   better: { label: 'Tốt hơn — cần tính lại', Icon: TriangleAlert, tone: 'text-danger' },
-}
+};
 
 /** Bỏ chữ "Sai luật:" / "Đúng luật nhưng kém hơn:" ở đầu — nhãn kết luận đã ghi. */
 function detail(reason: string): string {
-  return reason.replace(/^(Sai luật|Đúng luật nhưng kém hơn|Tốt hơn cách đang chọn):\s*/, '')
+  return reason.replace(/^(Sai luật|Đúng luật nhưng kém hơn|Tốt hơn cách đang chọn):\s*/, '');
 }
 
-type StepPlacement = ArrangementAlternative['placements'][number]
+type StepPlacement = ArrangementAlternative['placements'][number];
 
 /** Món ở bước nào trong thùng: sát đáy hay đè lên bước nào, nằm bên nào theo chiều dài thùng. */
-function whereOf(p: StepPlacement, all: StepPlacement[], innerLengthMm: number | undefined): string {
+function whereOf(
+  p: StepPlacement,
+  all: StepPlacement[],
+  innerLengthMm: number | undefined,
+): string {
   const under = all.filter(
     (q) =>
       q.step < p.step &&
       Math.abs(q.z + q.dz - p.z) <= 1 &&
-      q.x < p.x + p.dx && p.x < q.x + q.dx &&
-      q.y < p.y + p.dy && p.y < q.y + q.dy,
-  )
-  const rest = p.z <= 1 ? 'sát đáy thùng' : under.length > 0 ? `đè lên ${under.map((q) => `B${String(q.step)}`).join(', ')}` : 'không có gì đỡ bên dưới'
-  if (!innerLengthMm) return rest
-  const center = (p.x + p.dx / 2) / innerLengthMm
-  const side = center < 1 / 3 ? 'bên trái' : center > 2 / 3 ? 'bên phải' : 'ở giữa'
-  return `${rest}, ${side}`
+      q.x < p.x + p.dx &&
+      p.x < q.x + q.dx &&
+      q.y < p.y + p.dy &&
+      p.y < q.y + q.dy,
+  );
+  const rest =
+    p.z <= 1
+      ? 'sát đáy thùng'
+      : under.length > 0
+        ? `đè lên ${under.map((q) => `B${String(q.step)}`).join(', ')}`
+        : 'không có gì đỡ bên dưới';
+  if (!innerLengthMm) return rest;
+  const center = (p.x + p.dx / 2) / innerLengthMm;
+  const side = center < 1 / 3 ? 'bên trái' : center > 2 / 3 ? 'bên phải' : 'ở giữa';
+  return `${rest}, ${side}`;
 }
 
 /** Danh sách dài thì chỉ giữ đầu, quanh bước sai và cuối; phần giữa thu thành một dòng bấm mở. */
-const COLLAPSE_OVER = 6
+const COLLAPSE_OVER = 6;
 
 function visibleSteps(total: number, failed: number | null): Set<number> {
-  const keep = new Set([1, 2, total])
-  if (failed != null) [failed - 1, failed, failed + 1].forEach((n) => n >= 1 && n <= total && keep.add(n))
-  return keep
+  const keep = new Set([1, 2, total]);
+  if (failed != null)
+    [failed - 1, failed, failed + 1].forEach((n) => n >= 1 && n <= total && keep.add(n));
+  return keep;
 }
 
 /** Từng bước đặt món: số bước, mã hàng, nằm ở đâu. Bước sai tô đỏ, bước sau đó mờ. */
 export function StepChain({ row }: { row: ArrangementAlternative }) {
-  const [expanded, setExpanded] = useState(false)
-  if (row.placements.length === 0) return null
-  const failed = row.failedStep
-  const total = row.placements.length
-  const keep = expanded || total <= COLLAPSE_OVER ? null : visibleSteps(total, failed)
-  const inner = row.box?.innerMm?.lengthMm
-  const items: ReactNode[] = []
-  let hidden = 0
+  const [expanded, setExpanded] = useState(false);
+  if (row.placements.length === 0) return null;
+  const failed = row.failedStep;
+  const total = row.placements.length;
+  const keep = expanded || total <= COLLAPSE_OVER ? null : visibleSteps(total, failed);
+  const inner = row.box?.innerMm?.lengthMm;
+  const items: ReactNode[] = [];
+  let hidden = 0;
   const flush = (at: number): void => {
-    if (hidden === 0) return
+    if (hidden === 0) return;
     items.push(
       <li key={`gap-${String(at)}`}>
-        <Button variant="ghost" size="sm" onClick={() => setExpanded(true)} className="h-7 w-full justify-start rounded-none px-2.5 text-xs font-normal text-ink-subtle">
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => setExpanded(true)}
+          className="h-7 w-full justify-start rounded-none px-2.5 text-xs font-normal text-ink-subtle"
+        >
           … {hidden} bước nữa — hiện đủ
         </Button>
       </li>,
-    )
-    hidden = 0
-  }
+    );
+    hidden = 0;
+  };
   row.placements.forEach((p, i) => {
-    const step = i + 1
+    const step = i + 1;
     if (keep && !keep.has(step)) {
-      hidden += 1
-      return
+      hidden += 1;
+      return;
     }
-    flush(step)
-    const bad = failed === step
-    const after = failed != null && step > failed
+    flush(step);
+    const bad = failed === step;
+    const after = failed != null && step > failed;
     items.push(
       <li
         key={p.itemKey}
         aria-current={bad ? 'step' : undefined}
         className={`grid grid-cols-[2rem_minmax(0,1fr)] items-baseline gap-x-2 px-2.5 py-1.5 ${bad ? 'bg-danger-soft' : ''} ${after ? 'opacity-55' : ''}`}
       >
-        <span className={`text-right font-semibold tabular-nums ${bad ? 'text-danger' : 'text-ink-subtle'}`}>B{step}</span>
+        <span
+          className={`text-right font-semibold tabular-nums ${bad ? 'text-danger' : 'text-ink-subtle'}`}
+        >
+          B{step}
+        </span>
         <span className="min-w-0">
-          <span className={`block truncate font-medium ${bad ? 'text-danger' : 'text-ink'}`} title={p.sku}>
+          <span
+            className={`block truncate font-medium ${bad ? 'text-danger' : 'text-ink'}`}
+            title={p.sku}
+          >
             {p.sku}
-            {p.foldCount ? <span className="ml-1.5 font-normal text-ink-muted">gập {p.foldCount === 1 ? 'đôi' : 'tư'}</span> : null}
+            {p.foldCount ? (
+              <span className="ml-1.5 font-normal text-ink-muted">
+                gập {p.foldCount === 1 ? 'đôi' : 'tư'}
+              </span>
+            ) : null}
           </span>
-          <span className={`block ${bad ? 'text-danger' : 'text-ink-muted'}`}>{whereOf(p, row.placements, inner)}</span>
+          <span className={`block ${bad ? 'text-danger' : 'text-ink-muted'}`}>
+            {whereOf(p, row.placements, inner)}
+          </span>
         </span>
       </li>,
-    )
-  })
-  flush(total + 1)
+    );
+  });
+  flush(total + 1);
   return (
     <div>
       <div>
-        <ol className="divide-y divide-line overflow-hidden rounded-md border border-line text-xs" aria-label="Các bước xếp">
+        <ol
+          className="divide-y divide-line overflow-hidden rounded-md border border-line text-xs"
+          aria-label="Các bước xếp"
+        >
           {items}
         </ol>
         {failed == null && (
@@ -109,120 +146,182 @@ export function StepChain({ row }: { row: ArrangementAlternative }) {
         )}
       </div>
     </div>
-  )
+  );
 }
 
-type Select = { selected: ArrangementAlternative | null; onSelect: (row: ArrangementAlternative) => void }
+type Select = {
+  selected: ArrangementAlternative | null;
+  onSelect: (row: ArrangementAlternative) => void;
+};
 
+/** Một dòng gọn: kết luận + tên cách + lý do một dòng. Có sơ đồ thì cả dòng bấm được để xem. */
 function AlternativeRow({ row, select }: { row: ArrangementAlternative; select?: Select }) {
-  const v = VERDICT[row.verdict]
-  const failedAt = row.failedStep != null ? row.placements[row.failedStep - 1] : undefined
-  const viewable = select != null && row.box != null && row.placements.length > 0
-  const active = viewable && select.selected === row
+  const v = VERDICT[row.verdict];
+  const failedAt = row.failedStep != null ? row.placements[row.failedStep - 1] : undefined;
+  const viewable = select != null && row.box != null && row.placements.length > 0;
+  const active = viewable && select.selected === row;
+  const body = (
+    <span className="grid w-full min-w-0 grid-cols-[1rem_minmax(0,1fr)_auto] items-start gap-x-2 text-left">
+      <v.Icon className={`mt-0.5 size-4 ${v.tone}`} aria-hidden />
+      <span className="min-w-0">
+        <span className="block truncate text-sm font-medium text-ink">{row.title}</span>
+        <span className="line-clamp-2 text-xs font-normal text-ink-muted">
+          <span className={`font-semibold ${v.tone}`}>{v.label}</span>
+          {failedAt ? (
+            <>
+              {' · '}
+              <span className="font-medium text-danger">Sai ở bước {failedAt.step}</span>
+              {` — ${failedAt.sku} ${whereOf(failedAt, row.placements, row.box?.innerMm?.lengthMm)}: `}
+            </>
+          ) : (
+            ' · '
+          )}
+          {detail(row.reason)}
+        </span>
+      </span>
+      {row.fillRatio != null ? (
+        <span className="pt-0.5 text-xs font-medium tabular-nums text-ink-subtle">
+          {Math.round(row.fillRatio * 100)}%
+        </span>
+      ) : (
+        <span />
+      )}
+    </span>
+  );
   return (
-    <li
-      className={`space-y-2.5 border-t border-line px-3 py-3 first:border-t-0 ${active ? 'rounded-md bg-primary-soft' : ''}`}
-      aria-current={active ? 'true' : undefined}
-    >
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 space-y-0.5">
-          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium text-ink">
-            <span className={`inline-flex items-center gap-1 text-xs font-semibold ${v.tone}`}>
-              <v.Icon className="size-4 shrink-0" aria-hidden />
-              {v.label}
-            </span>
-            <span>{row.title}</span>
-            {row.fillRatio != null && (
-              <span className="text-xs font-normal tabular-nums text-ink-subtle">đầy {Math.round(row.fillRatio * 100)}%</span>
-            )}
-          </p>
-          <p className="text-xs text-ink-muted">
-            {failedAt ? (
-              <>
-                <span className="font-medium text-danger">Sai ở bước {failedAt.step}</span>
-                {` — ${failedAt.sku} ${whereOf(failedAt, row.placements, row.box?.innerMm?.lengthMm)}: `}
-              </>
-            ) : null}
-            {detail(row.reason)}
-          </p>
-        </div>
-        {viewable && (
-          <Button
-            variant={active ? 'primary' : 'secondary'}
-            size="sm"
-            className="shrink-0"
-            aria-pressed={active}
-            onClick={() => select.onSelect(row)}
-          >
-            <Box className="size-4" aria-hidden />
-            {active ? 'Đang xem' : 'Xem sơ đồ'}
-          </Button>
-        )}
-      </div>
-      <StepChain row={row} />
+    <li>
+      {viewable ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-pressed={active}
+          onClick={() => select.onSelect(row)}
+          className={`h-auto w-full justify-start rounded-md px-2.5 py-2 font-normal ${active ? 'bg-primary-soft ring-1 ring-primary hover:bg-primary-soft' : ''}`}
+        >
+          {body}
+        </Button>
+      ) : (
+        <div className="px-2.5 py-2">{body}</div>
+      )}
     </li>
-  )
+  );
 }
 
-function Group({ title, rows, select }: { title: string; rows: ArrangementAlternative[]; select?: Select }) {
-  if (rows.length === 0) return null
+function Group({
+  title,
+  rows,
+  select,
+}: {
+  title: string;
+  rows: ArrangementAlternative[];
+  select?: Select;
+}) {
+  if (rows.length === 0) return null;
   return (
     <div>
-      <h4 className="mb-1 text-xs font-semibold text-ink-muted">{title}</h4>
-      <ul>
+      {title ? <h4 className="px-2.5 pb-0.5 text-xs font-semibold text-ink-subtle">{title}</h4> : null}
+      <ul className="space-y-0.5">
         {rows.map((r, i) => (
           <AlternativeRow key={i} row={r} select={select} />
         ))}
       </ul>
     </div>
-  )
+  );
+}
+
+/** Dòng kết luận trên cùng: đã so bao nhiêu cách, mấy cách sai luật, mấy cách kém hơn. */
+function Summary({ data }: { data: ArrangementAlternatives }) {
+  const others = data.rows.filter((r) => r.kind !== 'chosen');
+  const count = (v: ArrangementVerdict): number => others.filter((r) => r.verdict === v).length;
+  const better = count('better');
+  const proof = data.proof ? PROOF_VERDICT[data.proof] : null;
+  const parts = [
+    count('invalid') ? `${String(count('invalid'))} sai luật` : '',
+    count('worse') ? `${String(count('worse'))} kém hơn` : '',
+    count('tie') ? `${String(count('tie'))} ngang bằng` : '',
+  ].filter(Boolean);
+  return (
+    <div className="flex items-start gap-2.5">
+      {better ? (
+        <TriangleAlert className="mt-0.5 size-5 shrink-0 text-danger" aria-hidden />
+      ) : (
+        <ShieldCheck className="mt-0.5 size-5 shrink-0 text-success" aria-hidden />
+      )}
+      <div className="min-w-0">
+        <p className="text-sm font-semibold text-ink">
+          {better
+            ? `Có ${String(better)} cách tốt hơn — cần tính lại kế hoạch`
+            : 'Không cách nào vượt cách đang chọn'}
+        </p>
+        <p className="text-xs text-ink-muted">
+          Đã so {others.length} cách{parts.length ? `: ${parts.join(', ')}` : ''}
+          {proof ? ` · ${proof.title}` : ''}
+        </p>
+      </div>
+    </div>
+  );
 }
 
 /** Danh sách cách xếp (thuần, để test): cách đang chọn → cách khác trong cùng thùng → đổi thùng. */
-export function AlternativesList({ data, select }: { data: ArrangementAlternatives; select?: Select }) {
-  if (data.unavailableReason) return <p className="text-sm text-ink-muted">{data.unavailableReason}</p>
-  if (data.rows.length === 0) return <p className="text-sm text-ink-muted">Không có cách xếp khác để so.</p>
-  const chosen = data.rows.filter((r) => r.kind === 'chosen')
-  const sameBox = data.rows.filter((r) => r.kind !== 'other_box' && r.kind !== 'chosen')
-  const otherBox = data.rows.filter((r) => r.kind === 'other_box')
-  const proof = data.proof ? PROOF_VERDICT[data.proof] : null
+export function AlternativesList({
+  data,
+  select,
+}: {
+  data: ArrangementAlternatives;
+  select?: Select;
+}) {
+  if (data.unavailableReason)
+    return <p className="text-sm text-ink-muted">{data.unavailableReason}</p>;
+  if (data.rows.length === 0)
+    return <p className="text-sm text-ink-muted">Không có cách xếp khác để so.</p>;
+  const chosen = data.rows.filter((r) => r.kind === 'chosen');
+  const sameBox = data.rows.filter((r) => r.kind !== 'other_box' && r.kind !== 'chosen');
+  const otherBox = data.rows.filter((r) => r.kind === 'other_box');
   return (
-    <div className="space-y-3">
-      <Group title={proof ? `Cách đang chọn — ${proof.title}` : 'Cách đang chọn'} rows={chosen} select={select} />
+    <div className="min-w-0 space-y-3">
+      <Group title="" rows={chosen} select={select} />
       <Group title="Cách khác trong cùng thùng" rows={sameBox} select={select} />
-      <Group title="Đổi sang thùng khác (đúng luật nhưng kém hơn)" rows={otherBox} select={select} />
-      <p className="text-xs text-ink-subtle">
-        Mỗi cách được cho qua bộ kiểm tra luật từng bước rồi chấm theo đúng thứ tự ưu tiên của bộ giải. Không cách nào vượt cách đang chọn
-        {proof ? `; ${proof.detail}` : '.'}
-      </p>
+      <Group title="Đổi sang thùng khác" rows={otherBox} select={select} />
     </div>
-  )
+  );
 }
 
-/** Cách mở sẵn trên khung 3D: cách sai luật đầu tiên (thấy lỗi ngay), không có thì cách đang chọn. */
+/** Cách mở sẵn trên sơ đồ: cách sai luật đầu tiên (thấy lỗi ngay), không có thì cách đang chọn. */
 function defaultViewRow(rows: ArrangementAlternative[]): ArrangementAlternative | null {
-  const viewable = rows.filter((r) => r.box != null && r.placements.length > 0)
-  return viewable.find((r) => r.verdict === 'invalid' && r.failedStep != null) ?? viewable[0] ?? null
+  const viewable = rows.filter((r) => r.box != null && r.placements.length > 0);
+  return (
+    viewable.find((r) => r.verdict === 'invalid' && r.failedStep != null) ?? viewable[0] ?? null
+  );
 }
 
-/** Khung sơ đồ dùng chung: cách đang xem, kết luận, sơ đồ khối 3D mở sẵn ở tầng có bước sai. */
+/** Cột sơ đồ: sơ đồ khối của cách đang xem, rồi từng bước đặt món ngay bên dưới. */
 function SharedViewer({ row }: { row: ArrangementAlternative }) {
-  const v = VERDICT[row.verdict]
   return (
-    <div className="min-w-0 space-y-2">
-      <div className="min-w-0">
-        <p className="flex items-start gap-1.5 text-sm font-medium text-ink">
-          <v.Icon className={`mt-0.5 size-4 shrink-0 ${v.tone}`} aria-hidden />
-          <span className="min-w-0">{row.title}</span>
-        </p>
-        <p className="text-xs text-ink-muted">
-          <span className={`font-semibold ${v.tone}`}>{v.label}</span>
-          {row.failedStep != null ? ` ở bước ${String(row.failedStep)}` : ''} · {detail(row.reason)}
-        </p>
-      </div>
+    <div className="min-w-0 space-y-2.5">
       <IsoStackView row={row} />
+      <StepChain row={row} />
     </div>
-  )
+  );
+}
+
+/** Phần thân (thuần, để test/xem thử): kết luận → sơ đồ + từng bước của cách đang xem | danh sách cách. */
+export function AlternativesPanel({ data }: { data: ArrangementAlternatives }) {
+  const [picked, setPicked] = useState<ArrangementAlternative | null>(null);
+  const viewing = picked ?? defaultViewRow(data.rows);
+  const select: Select = { selected: viewing, onSelect: setPicked };
+  return (
+    <div className="@container space-y-4">
+      <Summary data={data} />
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 @3xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] @3xl:items-start">
+        {viewing && (
+          <div className="min-w-0 @3xl:sticky @3xl:top-4">
+            <SharedViewer key={data.rows.indexOf(viewing)} row={viewing} />
+          </div>
+        )}
+        <AlternativesList data={data} select={select} />
+      </div>
+    </div>
+  );
 }
 
 /** AOFP-699 — "vì sao xếp thế này mà không xếp thế kia": cách xếp khác trong cùng thùng và kết luận. */
@@ -231,36 +330,40 @@ export function ArrangementAlternativesCard({
   planKey,
   parcelNo,
 }: {
-  groupId: string
-  planKey: string
-  parcelNo: number
+  groupId: string;
+  planKey: string;
+  parcelNo: number;
 }) {
-  const key = `${planKey}:${String(parcelNo)}`
-  const [state, setState] = useState<{ key: string; data: ArrangementAlternatives | null; error: string | null } | null>(null)
-  const [attempt, setAttempt] = useState(0)
-  const [picked, setPicked] = useState<{ key: string; row: ArrangementAlternative } | null>(null)
+  const key = `${planKey}:${String(parcelNo)}`;
+  const [state, setState] = useState<{
+    key: string;
+    data: ArrangementAlternatives | null;
+    error: string | null;
+  } | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    let alive = true
+    let alive = true;
     getArrangementAlternatives(groupId, parcelNo).then(
       (data) => {
-        if (alive) setState({ key, data, error: null })
+        if (alive) setState({ key, data, error: null });
       },
       (err: unknown) => {
-        if (alive) setState({ key, data: null, error: formatApiError(err) })
+        if (alive) setState({ key, data: null, error: formatApiError(err) });
       },
-    )
+    );
     return () => {
-      alive = false
-    }
-  }, [groupId, parcelNo, key, attempt])
+      alive = false;
+    };
+  }, [groupId, parcelNo, key, attempt]);
 
-  const current = state?.key === key ? state : null
-  const rows = current?.data?.rows ?? []
-  const viewing = picked?.key === key ? picked.row : defaultViewRow(rows)
-  const select: Select = { selected: viewing, onSelect: (row) => setPicked({ key, row }) }
+  const current = state?.key === key ? state : null;
   return (
-    <section className="rounded-lg border border-line bg-surface p-4" aria-busy={current == null} aria-label="Cách xếp khác bị loại">
+    <section
+      className="rounded-lg border border-line bg-surface p-4"
+      aria-busy={current == null}
+      aria-label="Cách xếp khác bị loại"
+    >
       {current == null ? (
         <div className="space-y-2.5" aria-hidden>
           <div className="h-4 w-11/12 animate-pulse rounded-md bg-surface-alt" />
@@ -274,17 +377,8 @@ export function ArrangementAlternativesCard({
           </Button>
         </div>
       ) : (
-        <div className="@container">
-          <div className="grid grid-cols-[minmax(0,1fr)] gap-4 @3xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] @3xl:items-start">
-            {viewing && (
-              <div className="min-w-0 @3xl:sticky @3xl:top-4">
-                <SharedViewer key={`${key}:${String(rows.indexOf(viewing))}`} row={viewing} />
-              </div>
-            )}
-            <AlternativesList data={current.data} select={select} />
-          </div>
-        </div>
+        <AlternativesPanel key={key} data={current.data} />
       )}
     </section>
-  )
+  );
 }
