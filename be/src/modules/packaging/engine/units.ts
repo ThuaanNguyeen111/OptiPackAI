@@ -55,8 +55,12 @@ export const FLAT_CATEGORIES: ReadonlySet<string> = new Set([
  */
 export const SOFT_SUPPORT_PCT = 80;
 
+/** Quần áo (đồ mềm) — loại duy nhất được nằm trên hàng dễ vỡ có khai sức chịu đè. */
+export const isGarment = (unit: Pick<PackingUnit, 'product_category'>): boolean =>
+  FLAT_CATEGORIES.has(unit.product_category ?? '');
+
 export function minSupportPct(unit: Pick<PackingUnit, 'product_category'>): number {
-  return FLAT_CATEGORIES.has(unit.product_category ?? '') ? SOFT_SUPPORT_PCT : 100;
+  return isGarment(unit) ? SOFT_SUPPORT_PCT : 100;
 }
 
 /**
@@ -135,7 +139,7 @@ export const DEFAULT_FRAGILE_CUSHION_MM = 5;
 /**
  * (13/11/2026, user chốt) Quần áo để trống sức chịu đè vẫn chồng được — vải gập
  * không bẹp như hộp giày. Số hữu hạn (không phải Infinity) vì bài CP-SAT gửi JSON.
- * Hàng khác để trống vẫn = không chịu đè.
+ * Hàng khác (và quần áo đánh dấu dễ vỡ) để trống vẫn = không chịu đè.
  */
 export const SOFT_DEFAULT_STACK_LOAD_G = 5000;
 
@@ -163,7 +167,7 @@ export function expandToUnits(
         : ALL_ORIENTATIONS;
     const maxStack =
       item.max_stack_load_kg === null || item.max_stack_load_kg === undefined
-        ? lieFlat
+        ? lieFlat && !item.is_fragile
           ? SOFT_DEFAULT_STACK_LOAD_G
           : null
         : Math.floor(item.max_stack_load_kg * 1000);

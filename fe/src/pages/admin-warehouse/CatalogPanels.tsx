@@ -1727,11 +1727,12 @@ function PackagingProfileDialog({
             {/* Chữ mờ = việc BE làm khi để trống: quần áo chịu đè 5 kg (SOFT_DEFAULT_STACK_LOAD_G). */}
             <Input
               label={vi ? 'Tải chồng tối đa' : 'Max stack load'}
+              hint={fragile ? (vi ? 'Hàng dễ vỡ chỉ đỡ quần áo. Hộp mềm thì để trống.' : 'Fragile items carry clothes only. Leave empty for soft cases.') : undefined}
               suffix="kg"
               value={stack}
               onChange={(e) => setStack(e.target.value)}
               inputMode="decimal"
-              placeholder={garment ? (vi ? 'Mặc định 5' : 'Default 5') : vi ? 'Không chồng' : 'No stacking'}
+              placeholder={garment && !fragile ? (vi ? 'Mặc định 5' : 'Default 5') : vi ? 'Không chồng' : 'No stacking'}
             />
             <div className="space-y-2">
               <Select

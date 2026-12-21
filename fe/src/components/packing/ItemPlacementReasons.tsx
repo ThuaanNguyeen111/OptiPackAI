@@ -30,6 +30,8 @@ function reasonsOf(r: ItemRule): string[] {
   else out.push('hàng không gập được')
   out.push(r.minSupportPct < 100 ? `đáy phải được đỡ ít nhất ${String(r.minSupportPct)}%` : 'đáy phải được đỡ kín 100%')
   if (r.uprightOnly) out.push('phải để đứng → chỉ xoay ngang, không lật')
+  if (r.fragile && r.maxStackLoadG !== null)
+    out.push(`chỉ quần áo được nằm lên, tối đa ${formatGAsKg(r.maxStackLoadG)}, đang đỡ ${formatGAsKg(r.loadOnTopG)}`)
   if (!r.fragile) {
     out.push(
       r.maxStackLoadG === null ? 'không cho đặt gì lên' : `chịu đè tối đa ${formatGAsKg(r.maxStackLoadG)}, đang đỡ ${formatGAsKg(r.loadOnTopG)}`,

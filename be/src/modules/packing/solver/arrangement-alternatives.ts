@@ -362,6 +362,7 @@ function firstFailedStep(
 function ruleText(v: Violation, unit: PackingUnit | undefined): string {
   switch (v.code) {
     case 'STACK_LOAD_EXCEEDED':
+      if (unit?.is_fragile && unit.max_stack_load_g !== null) return 'hàng dễ vỡ chỉ đỡ được quần áo, trong mức chịu đè đã khai';
       return unit?.is_fragile ? 'không được đặt lên hàng dễ vỡ' : 'món bên dưới không chịu nổi sức đè';
     case 'NO_SUPPORT':
       return unit && isSoft(unit) ? 'đáy đồ mềm phải được đỡ ít nhất 80%' : 'đáy hàng cứng phải được đỡ kín 100%';
@@ -462,7 +463,7 @@ export function hardChecks(shaped: PackingUnit[], box: BoxSpec, placements: Plac
     ['OVERLAP', 'Không món nào chiếm chỗ của món khác'],
     ['ORIENTATION_NOT_ALLOWED', 'Món phải để đứng không bị lật'],
     ['NO_SUPPORT', 'Mọi món có đủ chỗ đỡ bên dưới (hàng cứng kín 100%, đồ mềm từ 80%)'],
-    ['STACK_LOAD_EXCEEDED', 'Không món nào bị đè quá sức chịu, hàng dễ vỡ không bị đè'],
+    ['STACK_LOAD_EXCEEDED', 'Không món nào bị đè quá sức chịu; trên hàng dễ vỡ chỉ có quần áo, và chỉ khi đã khai mức chịu đè'],
     ['BOX_LOAD_EXCEEDED', `Tổng cân hàng ${formatGAsKg(weight)} trong mức chịu ${formatGAsKg(box.max_load_g)} của thùng`],
   ];
   return rows.map(([code, label]) => ({ code, label, pass: !failed.has(code) }));
