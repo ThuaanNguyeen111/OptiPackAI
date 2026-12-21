@@ -24,6 +24,7 @@ export class OrderGroupBackfillScheduler {
     private readonly orderGroupsService: OrderGroupsService,
   ) {}
 
+  // Chức năng: Cron 5 phút (lưới an toàn): tạo nhóm cho đơn còn sót, giao lại người, xử lý đơn hủy, sửa cờ gộp, tính lại nhóm thiếu hàng.
   @Cron(CronExpression.EVERY_5_MINUTES, { name: 'order-group-backfill' }) // 5 phút: lưới an toàn (đường chính đã có hook trực tiếp), đủ nhanh để bắt các trường hợp hook lỗi thoáng qua
   async backfillMissingGroups(): Promise<void> {
     if (this.isRunning) {

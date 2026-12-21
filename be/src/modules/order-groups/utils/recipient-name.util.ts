@@ -1,5 +1,6 @@
 import { isMaskedValue } from '../../orders/utils/vn-administrative-area.util';
 
+// Chức năng: Chuẩn hóa tên người nhận để so (bỏ dấu, chữ thường).
 /**
  * So khớp TÊN NGƯỜI NHẬN trong 1 nhóm đơn gộp.
  *
@@ -31,6 +32,7 @@ export interface RecipientNameSummary {
   hasMasked: boolean;
 }
 
+// Chức năng: Gom các tên người nhận khác nhau trong nhóm (bỏ tên bị che).
 export function summarizeRecipientNames(raw: readonly (string | null | undefined)[]): RecipientNameSummary {
   const byKey = new Map<string, string>();
   let hasMasked = false;

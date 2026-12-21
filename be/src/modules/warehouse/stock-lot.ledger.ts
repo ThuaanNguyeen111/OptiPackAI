@@ -38,6 +38,7 @@ export function generateLotCode(prefix: string, at: Date = new Date()): string {
   return `${prefix}-${yy}${mm}${dd}-${rand}`;
 }
 
+// Chức năng: Tính các lô đang nằm trong giỏ của 1 dòng (đã lấy ra − đã trả), lô lấy sau cùng trả trước.
 /**
  * Từ các pick_event của 1 dòng (kho + ô + SKU) tính ra các lô CÒN đang nằm trong
  * giỏ (đã lấy ra − đã trả/bỏ), mới nhất trước — lô lấy sau cùng được trả trước.
@@ -61,6 +62,7 @@ export function netLotsInHand(
     .sort((x, y) => new Date(y.received_at).getTime() - new Date(x.received_at).getTime());
 }
 
+// Chức năng: Lấy số lượng cần từ danh sách lô theo thứ tự đã sắp; thiếu lô thì ghi phần không rõ lô.
 /** Lấy `quantity` từ danh sách lô (theo thứ tự đã sắp). Phần không đủ lô → `unknown`. */
 export function takeFromLots(lots: LotAllocation[], quantity: number): { allocations: LotAllocation[]; unknown: number } {
   const allocations: LotAllocation[] = [];
@@ -154,6 +156,7 @@ export class StockLotLedger {
     return [{ lot_id: lot._id, lot_code: lotCode, received_at: input.receivedAt, quantity: input.quantity }];
   }
 
+  // Chức năng: Khi quét lấy hàng: trừ lô theo FIFO (lô nhập sớm nhất trước).
   /**
    * Trừ `quantity` theo FIFO (lô nhập sớm nhất trước). `quantityOnHandBefore` = tồn
    * của dòng TRƯỚC khi trừ. Trừ từng lô có điều kiện `$gte`; xung đột đồng thời đã
@@ -286,6 +289,7 @@ export class StockLotLedger {
     await this.model.updateMany({ assignment_id: assignmentId }, { $set: { bin_location_id: binLocationId } }, session ? { session } : {});
   }
 
+  // Chức năng: Lô cũ nhất còn hàng của từng dòng tồn (1 truy vấn).
   /**
    * Lô cũ nhất CÒN HÀNG của từng dòng tồn — 1 aggregate. Dòng chưa có lô (dữ liệu
    * cũ) không có trong map → nơi gọi coi ngày nhập = ngày tạo dòng tồn.
@@ -322,6 +326,7 @@ export class StockLotLedger {
   }
 }
 
+// Chức năng: Ngày dùng để so FIFO của 1 dòng tồn: lô cũ nhất, chưa có lô thì ngày tạo dòng.
 /** Ngày dùng để so FIFO cho 1 dòng tồn: lô cũ nhất, chưa có lô thì ngày tạo dòng. */
 export function fifoDateOf(
   assignment: { _id: Types.ObjectId; created_at?: Date },

@@ -20,12 +20,14 @@ import type { MappedOrderFields } from './lazada-order.mapper';
  */
 const logger = new Logger('TikiOrderMapper');
 
+// Chức năng: Chuỗi rỗng / toàn khoảng trắng coi như không có.
 /** Chuỗi rỗng / toàn khoảng trắng coi như không có. */
 function text(value: string | null | undefined): string | null {
   const t = value?.trim() ?? '';
   return t.length > 0 ? t : null;
 }
 
+// Chức năng: Đổi trạng thái Tiki sang trạng thái nội bộ.
 export function mapTikiStatus(raw: string): OrderStatus {
   switch (raw) {
     case 'queueing':
@@ -59,12 +61,14 @@ export function mapTikiStatus(raw: string): OrderStatus {
   }
 }
 
+// Chức năng: Món ở kho nhà bán (OptiPack xử lý), không phải kho Tiki.
 /** Món ở kho nhà bán (OptiPack xử lý). Thiếu `inventory_type` → coi là kho nhà bán (dropship). */
 export function isSellerStockItem(item: TikiOrderItemRaw): boolean {
   const type = item.product.inventory_type ?? 'backorder';
   return type === 'backorder' || type === 'preorder';
 }
 
+// Chức năng: Đọc trạng thái shop đã báo đủ hàng cho đơn Tiki chưa.
 /**
  * Shop đã báo đủ hàng chưa — đọc từ Tiki: còn món `waiting` khi đơn `queueing` → pending;
  * mọi món `seller_canceled` → canceled; món đã `seller_confirmed`/`confirmed`/`ready_to_pick` → confirmed.
@@ -78,6 +82,7 @@ export function tikiConfirmationStatus(raw: TikiOrderRaw, items: TikiOrderItemRa
   return 'not_required';
 }
 
+// Chức năng: Chuẩn hóa 1 đơn Tiki về dạng chung (chỉ món ở kho nhà bán).
 export function mapTikiOrder(raw: TikiOrderRaw): MappedOrderFields | null {
   const items = raw.items.filter(isSellerStockItem);
   if (items.length === 0) return null;

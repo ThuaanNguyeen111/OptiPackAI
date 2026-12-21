@@ -103,6 +103,7 @@ export class OrdersController {
     private readonly groups: OrderGroupsService,
   ) {}
 
+  // Chức năng: API POST /orders/lazada/sync: đồng bộ đơn Lazada của 1 shop.
   @Post('lazada/sync')
   @Roles(UserRole.ADMIN)
   @ApiOperation({
@@ -115,6 +116,7 @@ export class OrdersController {
     return this.ordersService.syncLazadaOrders(query.shop_id);
   }
 
+  // Chức năng: API POST /orders/:platform/sync: nút Đồng bộ cho từng sàn (Lazada, website, Tiki).
   // route TỔNG
   // QUÁT theo platform, dùng cho AURELLE (và mọi sàn tương thích sau
   // này) — giữ NGUYÊN route `lazada/sync` phía trên cho FE đã tích hợp
@@ -136,6 +138,7 @@ export class OrdersController {
     return this.ordersService.syncShopOrders(platform, query.shop_id);
   }
 
+  // Chức năng: API GET /orders/:id/marketplace-labels: nhãn vận chuyển do sàn cấp (Tiki dropship).
   @Get(':id/marketplace-labels')
   @Roles(UserRole.ADMIN, UserRole.STORE_OWNER, UserRole.WAREHOUSE_STAFF, UserRole.PACKAGING_STAFF, UserRole.SHIPPING_COORDINATOR)
   @ApiOperation({
@@ -146,6 +149,7 @@ export class OrdersController {
     return this.tikiSync.getDropshipLabels(id);
   }
 
+  // Chức năng: API GET /orders: danh sách đơn kèm mã nhóm + trạng thái kho; dịch bộ lọc bước kho và mã nhóm ở ô tìm.
   @Get()
   @Roles(UserRole.ADMIN, UserRole.STORE_OWNER)
   @ApiOperation({
@@ -216,6 +220,7 @@ export class OrdersController {
     };
   }
 
+  // Chức năng: API GET /orders/:id: chi tiết 1 đơn kèm thông tin nhóm.
   @Get(':id')
   @Roles(UserRole.ADMIN, UserRole.STORE_OWNER)
   @ApiOperation({

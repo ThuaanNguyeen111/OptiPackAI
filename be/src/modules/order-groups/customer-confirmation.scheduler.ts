@@ -13,6 +13,7 @@ export class CustomerConfirmationScheduler {
 
   constructor(private readonly orderGroupsService: OrderGroupsService) {}
 
+  // Chức năng: Cron mỗi phút: nhóm chờ khách xác nhận giao thiếu đã quá hạn → xử lý (hỏa tốc 30 phút, thường 24 giờ).
   // Mỗi phút: hỏa tốc chỉ chờ khách 30 phút.
   @Cron('30 * * * * *', { name: 'short-ship-customer-confirmation-expiry' })
   async resolveExpired(): Promise<void> {

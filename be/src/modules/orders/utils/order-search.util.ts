@@ -21,6 +21,7 @@ const PLATFORM_WORDS: [MarketplacePlatform, string[]][] = [
   [MarketplacePlatform.CHOPHIEN, ['cho phien', 'chophien']],
 ];
 
+// Chức năng: Bỏ dấu tiếng Việt, chữ thường, gộp khoảng trắng.
 /** Bỏ dấu tiếng Việt, đ→d, chữ thường, gộp khoảng trắng. */
 export function foldVi(value: string): string {
   return value
@@ -33,6 +34,7 @@ export function foldVi(value: string): string {
     .trim();
 }
 
+// Chức năng: Ô tìm: chuỗi gõ là đầu tên sàn nào (laz, tiki, chợ phiên…).
 /** Sàn mà chuỗi gõ là (một phần đầu của) tên sàn — từ 2 ký tự. */
 export function platformsMatching(q: string): MarketplacePlatform[] {
   const key = foldVi(q);
@@ -50,6 +52,7 @@ const VI_CLASSES: Record<string, string> = {
   d: 'dđ',
 };
 
+// Chức năng: Ô tìm: tạo regex khớp tên bất kể dấu («thuan» khớp «Thuận»).
 /** Regex khớp chuỗi gõ bất kể dấu: "thuan" khớp "Thuận", "Thuân"… (dùng trên field có dấu trong Mongo). */
 export function accentInsensitivePattern(q: string): string {
   return Array.from(foldVi(q))
@@ -62,12 +65,14 @@ export function accentInsensitivePattern(q: string): string {
     .join('');
 }
 
+// Chức năng: Ô tìm: chuỗi gõ có thể là mã nhóm hoặc 1 đoạn mã không.
 /** Chuỗi gõ có thể là mã nhóm (NG-yymmdd-XXXXXXXXXX hoặc một đoạn ≥ 4 ký tự chữ/số/gạch) — controller tra id nhóm. */
 export function groupCodeFragment(q: string): string | null {
   const cleaned = q.trim().toUpperCase().replace(/\s+/g, '');
   return /^[A-Z0-9-]{4,32}$/.test(cleaned) ? cleaned : null;
 }
 
+// Chức năng: Ô tìm thông minh trang Đơn hàng: tên sàn, mã đơn, mã nhóm, tên / SĐT người nhận.
 /** Điều kiện Mongo cho ô tìm; null = chuỗi rỗng (không lọc). */
 export function buildOrderSearchFilter(q: string | undefined, groupIds: Types.ObjectId[] = []): Record<string, unknown> | null {
   const text = q?.trim();

@@ -47,6 +47,7 @@ export class StaffAssignmentService {
     private readonly notificationsService: NotificationsService,
   ) {}
 
+  // Chức năng: Danh sách Warehouse Staff kèm số việc đang giữ và trạng thái nghỉ phép (menu chọn người).
   async listStaffWithWorkload(
     role: UserRole = UserRole.WAREHOUSE_STAFF,
     search?: string,
@@ -87,6 +88,7 @@ export class StaffAssignmentService {
     }));
   }
 
+  // Chức năng: Tự giao người lấy hàng: người ít việc nhất (nhóm còn ở bước lấy hàng), hòa thì người được giao lâu nhất rồi; bỏ qua người nghỉ phép.
   async autoAssign(groupId: string, role: UserRole = UserRole.WAREHOUSE_STAFF): Promise<OrderGroupDocument> {
     // Bỏ qua người đang nghỉ phép.
     const staffList = await this.userModel
@@ -148,6 +150,7 @@ export class StaffAssignmentService {
     return this.applyAssignment(groupId, chosenId, 'auto');
   }
 
+  // Chức năng: Giao / nhận việc: Admin giao tay hoặc tự chọn; Warehouse Staff chỉ tự nhận khi nhóm chưa có người.
   /**
    * Admin: body rỗng = Least-Busy; có staff_id = gán tay (đổi người được).
    * Warehouse Staff: chỉ nhận việc cho chính mình khi nhóm chưa có người.
@@ -178,6 +181,7 @@ export class StaffAssignmentService {
     return this.manualAssign(groupId, caller.userId);
   }
 
+  // Chức năng: Tạo lỗi 403 «Chỉ Admin được đổi người lấy hàng».
   private reassignForbidden(groupId: string): AppException {
     return new AppException(
       STAFF_ASSIGNMENT_ERROR_CODES.STAFF_REASSIGN_FORBIDDEN,
@@ -187,6 +191,7 @@ export class StaffAssignmentService {
     );
   }
 
+  // Chức năng: Giao tay người lấy hàng: kiểm người tồn tại, đang hoạt động, không nghỉ phép, đúng vai trò Warehouse Staff.
   async manualAssign(groupId: string, staffId: string): Promise<OrderGroupDocument> {
     if (!Types.ObjectId.isValid(staffId)) {
       throw new AppException(
@@ -233,6 +238,7 @@ export class StaffAssignmentService {
     return this.applyAssignment(groupId, staff._id, 'manual');
   }
 
+  // Chức năng: Ghi người được giao + giờ giao + kiểu auto/manual lên nhóm và báo người đó.
   private async applyAssignment(
     groupId: string,
     staffId: Types.ObjectId,
@@ -258,6 +264,7 @@ export class StaffAssignmentService {
     return updated;
   }
 
+  // Chức năng: Gửi thông báo cho nhân viên kho vừa được giao lấy hàng.
   /**
    * Báo nhân viên kho được giao lấy hàng (push đích danh), giống
    * `packing_assigned` bên đóng gói. Lỗi gửi thông báo không làm hỏng việc gán.

@@ -21,6 +21,7 @@ export class StockAvailabilityController {
     private readonly orderGroupsService: OrderGroupsService,
   ) {}
 
+  // Chức năng: API GET /stock-availability: tồn thực / đang giữ / khả dụng của 1 SKU sàn.
   @Get('stock-availability')
   @Roles(UserRole.ADMIN, UserRole.STORE_OWNER, UserRole.WAREHOUSE_STAFF)
   @ApiOperation({ summary: 'Tồn thực / đã giữ / khả dụng của 1 SKU sàn (tự tra SKU nội bộ nếu đã nối). ?platform&shop_id&seller_sku' })
@@ -28,6 +29,7 @@ export class StockAvailabilityController {
     return this.reservations.availability(q.platform, q.shop_id, q.seller_sku);
   }
 
+  // Chức năng: API GET /order-groups/:id/stock-reservation: các dòng giữ chỗ của 1 nhóm.
   @Get('order-groups/:id/stock-reservation')
   @Roles(UserRole.ADMIN, UserRole.STORE_OWNER, UserRole.WAREHOUSE_STAFF)
   @ApiOperation({ summary: 'Chi tiết giữ chỗ của nhóm đơn theo từng SKU.' })
@@ -40,6 +42,7 @@ export class StockAvailabilityController {
     }));
   }
 
+  // Chức năng: API POST …/stock-reservation/recheck: tính lại giữ chỗ của nhóm.
   @Post('order-groups/:id/stock-reservation/recheck')
   @Roles(UserRole.ADMIN, UserRole.STORE_OWNER)
   @ApiOperation({ summary: 'Tính lại giữ chỗ (VD vừa nhập thêm hàng cho nhóm đơn đang thiếu).' })
@@ -49,6 +52,7 @@ export class StockAvailabilityController {
     return { stockShortage: g.stock_shortage === true, stockShortageItems: g.stock_shortage_items ?? [] };
   }
 
+  // Chức năng: API POST …/stock-reservation/release: nhả giữ chỗ của nhóm.
   @Post('order-groups/:id/stock-reservation/release')
   @Roles(UserRole.ADMIN)
   @ApiOperation({ summary: 'Nhả toàn bộ giữ chỗ của nhóm đơn (VD nhóm đơn bị hủy/treo).' })

@@ -56,6 +56,7 @@ export interface AggregatedOrderItemView {
   platformOrderItemIds: string[];
 }
 
+// Chức năng: Gộp các món giống nhau của 1 đơn thành dòng hiển thị «SKU × số lượng».
 /**
  * Gộp mảng items RAW (unit-level) thành các dòng hiển thị.
  * Hàm THUẦN (pure function) — không side-effect, không gọi DB/API.

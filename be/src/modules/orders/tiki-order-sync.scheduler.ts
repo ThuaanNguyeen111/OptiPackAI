@@ -29,6 +29,7 @@ export class TikiOrderSyncScheduler {
     private readonly notificationsService: NotificationsService,
   ) {}
 
+  // Chức năng: Cron kiểm mỗi phút: đồng bộ đơn các shop Tiki khi tới chu kỳ.
   @Cron(CronExpression.EVERY_MINUTE, { name: 'tiki-order-auto-sync' })
   async run(now: Date = new Date()): Promise<void> {
     if (this.isRunning) return;

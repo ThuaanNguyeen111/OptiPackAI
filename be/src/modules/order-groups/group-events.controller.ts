@@ -14,6 +14,7 @@ import { GroupEventsService } from './group-events.service';
 export class GroupEventsController {
   constructor(private readonly events: GroupEventsService) {}
 
+  // Chức năng: API SSE /realtime/order-groups: đẩy tin «nhóm đơn vừa đổi» cho web / app đang mở.
   @Sse('order-groups')
   @SkipThrottle()
   @ApiOperation({

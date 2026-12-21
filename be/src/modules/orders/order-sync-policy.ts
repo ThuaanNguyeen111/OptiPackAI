@@ -125,16 +125,19 @@ export const DEFAULT_ORDER_SYNC_POLICY: OrderSyncPolicy = {
 
 let current: OrderSyncPolicy = DEFAULT_ORDER_SYNC_POLICY;
 
+// Chức năng: Lấy bản tiêu chí đồng bộ / gom đơn đang hiệu lực (không gọi DB).
 /** Bản tiêu chí đang hiệu lực (đồng bộ, không gọi DB). */
 export function orderSyncPolicy(): OrderSyncPolicy {
   return current;
 }
 
+// Chức năng: Danh sách trạng thái đơn không còn lấy hàng / đóng gói (hủy, thất lạc, hư hỏng…).
 /** Trạng thái đơn KHÔNG còn lấy hàng / đóng gói (hủy, thất lạc, hư hỏng...). */
 export function notPackableStatuses(): OrderStatus[] {
   return current.statuses.notPackable;
 }
 
+// Chức năng: Thay bản tiêu chí đang hiệu lực (chỉ service tiêu chí gọi).
 /** Chỉ OrderSyncSettingsService gọi (và test). */
 export function setOrderSyncPolicy(policy: OrderSyncPolicy): void {
   current = policy;

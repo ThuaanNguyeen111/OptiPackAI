@@ -77,6 +77,7 @@ export class TikiOrderSyncService {
     private readonly notificationsService: NotificationsService,
   ) {}
 
+  // Chức năng: Đồng bộ đơn 1 shop Tiki: kéo sự kiện từ hàng đợi Tiki + quét dự phòng, lưu đơn, xác nhận đủ hàng.
   /** Đồng bộ 1 shop Tiki. `sweep` = quét dự phòng (bấm tay luôn true; cron theo chu kỳ). */
   async syncShop(shopId: string, options: { sweep: boolean } = { sweep: true }): Promise<TikiSyncResult> {
     const shop = await this.marketplaceIntegrationService.getConnectedShop(shopId, MarketplacePlatform.TIKI);
@@ -148,6 +149,7 @@ export class TikiOrderSyncService {
     return { fetched: codes.size, upserted, newlyConsolidated, events, confirmed };
   }
 
+  // Chức năng: Lấy nhãn dropship của 1 đơn Tiki (chỉ sau khi đã xác nhận đủ hàng).
   /** Nhãn dropship của 1 đơn Tiki (link HTML do Tiki cấp) — chỉ sau khi đã xác nhận đủ hàng. */
   async getDropshipLabels(orderId: string): Promise<{ platformOrderId: string; shippingLabelUrl: string | null; shippingStampUrl: string | null }> {
     const order = await this.ordersService.findOrderDetail(orderId);
@@ -171,6 +173,7 @@ export class TikiOrderSyncService {
     }
   }
 
+  // Chức năng: Nhận 1 đơn Tiki: chỉ nhận đơn dropship đã được Tiki tiếp nhận, chuẩn hóa rồi lưu như đơn sàn khác.
   // ---------------------------------------------------------------- nhận đơn
 
   private async ingest(shop: MarketplaceShopDocument, raw: TikiOrderRaw): Promise<{ consolidated: boolean } | null> {
@@ -193,6 +196,7 @@ export class TikiOrderSyncService {
     return { consolidated };
   }
 
+  // Chức năng: Tạo / tìm hàng đợi sự kiện đơn của shop trên Tiki.
   private async ensureQueue(token: string, shop: MarketplaceShopDocument): Promise<string> {
     let queueCode = shop.event_queue_code;
     if (!queueCode) {
@@ -210,6 +214,7 @@ export class TikiOrderSyncService {
     return queueCode;
   }
 
+  // Chức năng: Kéo mã đơn mới từ hàng đợi sự kiện Tiki.
   private async pullOrderCodes(token: string, queueCode: string, ackId: string | null): Promise<{ codes: string[]; ackId: string | null; events: number }> {
     const codes = new Set<string>();
     let current = ackId;
@@ -228,6 +233,7 @@ export class TikiOrderSyncService {
     return { codes: [...codes], ackId: current !== ackId ? current : null, events };
   }
 
+  // Chức năng: Quét dự phòng danh sách đơn Tiki thay đổi gần đây (phòng sót sự kiện).
   private async sweepOrderCodes(token: string, shop: MarketplaceShopDocument): Promise<string[]> {
     const policy = orderSyncPolicy();
     const since = shop.last_polled_at
@@ -255,6 +261,7 @@ export class TikiOrderSyncService {
     return [...codes];
   }
 
+  // Chức năng: Đơn Tiki chờ shop xác nhận: đủ hàng thì xác nhận, thiếu thì nhắc khi sắp hết hạn.
   // ---------------------------------------------------------------- xác nhận đủ hàng
 
   /** Đơn đang chờ shop xác nhận: đủ hàng → xác nhận; thiếu → sắp hết hạn thì báo Store Owner. */
@@ -278,6 +285,7 @@ export class TikiOrderSyncService {
     return confirmed;
   }
 
+  // Chức năng: Thử xác nhận đủ hàng cho 1 đơn Tiki dựa trên tồn kho.
   private async tryConfirm(token: string, order: OrderDocument, inventoryCache: Map<string, number | null>, now: Date): Promise<boolean> {
     const meta = order.marketplace_meta;
     if (meta?.confirmation_status !== 'pending') return false;
@@ -330,6 +338,7 @@ export class TikiOrderSyncService {
     return true;
   }
 
+  // Chức năng: Đọc lại thông tin đơn Tiki sau khi xác nhận lỗi.
   private async readBackMeta(token: string, code: string): Promise<MappedOrderFields['marketplace_meta'] | null> {
     try {
       return mapTikiOrder(await this.tiki.getOrder(token, code))?.marketplace_meta ?? null;
@@ -339,10 +348,12 @@ export class TikiOrderSyncService {
     }
   }
 
+  // Chức năng: Ghi lỗi xác nhận đơn Tiki lên đơn.
   private async recordConfirmError(order: OrderDocument, message: string, now: Date): Promise<void> {
     await this.orderModel.updateOne({ _id: order._id }, { $set: { marketplace_confirm_attempted_at: now, marketplace_confirm_error: message.slice(0, 500) } });
   }
 
+  // Chức năng: Đơn Tiki sắp hết hạn xác nhận mà chưa xác nhận được → báo (chỉ 1 lần).
   private async warnIfDue(order: OrderDocument, reason: string, now: Date): Promise<void> {
     const sla = order.marketplace_meta?.confirm_sla_at ?? null;
     if (!sla || order.marketplace_confirm_warned_at || sla.getTime() - now.getTime() > CONFIRM_WARN_BEFORE_MS) return;
@@ -371,6 +382,7 @@ export class TikiOrderSyncService {
   }
 }
 
+// Chức năng: Lấy câu lỗi để ghi log.
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }

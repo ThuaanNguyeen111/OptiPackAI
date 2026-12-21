@@ -20,6 +20,7 @@ export const EXPRESS_TIMEOUT_CANCEL_REASON = 'Chưa nhận được lựa chọn
 /** Lý do kèm thông báo giao thiếu hỏa tốc (website hiện trong khung hỏi khách). */
 export const EXPRESS_SHORT_REASON = 'Sản phẩm không đạt kiểm tra chất lượng và chưa có hàng thay thế';
 
+// Chức năng: Hỏa tốc: số lượng mỗi SKU còn được thiếu khi «Hoàn tất lấy hàng» (khách đã đồng ý nhận phần còn lại).
 /**
  * Số lượng mỗi SKU nhóm còn được phép thiếu khi "Hoàn tất lấy hàng" (khách đã đồng ý nhận phần còn lại).
  * VD đơn 3 áo + 1 quần, áo thiếu 1, khách đồng ý → cho lấy xong với 2 áo + 1 quần.

@@ -38,6 +38,7 @@ export interface ConsolidationRulesState {
   recomputingKeys: boolean;
 }
 
+// Chức năng: Đổi dữ liệu form quy tắc gộp thành quy tắc trong tiêu chí.
 /** DTO (snake_case) → quy tắc trong policy. */
 export function ruleFromBody(id: string, body: ConsolidationRuleBodyDto): ConsolidationRule {
   return {
@@ -51,6 +52,7 @@ export function ruleFromBody(id: string, body: ConsolidationRuleBodyDto): Consol
   };
 }
 
+// Chức năng: Kiểm quy tắc gộp không vi phạm giới hạn an toàn (lỗi 400).
 /** Lỗi 400 nếu quy tắc vi phạm giới hạn an toàn (cùng hàm kiểm của form, AI và lúc lưu). */
 export function assertValidRule(rule: ConsolidationRule): void {
   const errors = validateConsolidationRule(rule);
@@ -76,6 +78,7 @@ export class ConsolidationRulesService {
     @InjectModel(Order.name) private readonly orderModel: Model<OrderDocument>,
   ) {}
 
+  // Chức năng: Xem trước bộ quy tắc gộp nháp trên tối đa 5.000 đơn chưa xong (chỉ đọc).
   /**
    * Xem trước bộ quy tắc NHÁP trên tối đa 5.000 đơn chưa xong (chỉ đọc, `.lean()` +
    * `.select()` tối thiểu). Không gửi dữ liệu khách ra ngoài; ví dụ chỉ có mã đơn và 3 số cuối SĐT.
@@ -124,11 +127,13 @@ export class ConsolidationRulesService {
     };
   }
 
+  // Chức năng: Danh sách quy tắc gộp bổ sung hiện có.
   async list(): Promise<ConsolidationRulesState> {
     const current = await this.settingsService.get();
     return { version: current.version, rules: current.consolidation.rules, recomputingKeys: false };
   }
 
+  // Chức năng: Thêm quy tắc gộp mới (giới hạn số quy tắc).
   async create(dto: SaveConsolidationRuleDto, userId: string): Promise<ConsolidationRulesState> {
     const current = await this.loadExpecting(dto.expected_version);
     if (current.consolidation.rules.length >= MAX_CONSOLIDATION_RULES) {
@@ -146,6 +151,7 @@ export class ConsolidationRulesService {
     return this.save(current, next, `Thêm quy tắc gộp "${rule.name}"`, userId);
   }
 
+  // Chức năng: Sửa 1 quy tắc gộp.
   async update(ruleId: string, dto: SaveConsolidationRuleDto, userId: string): Promise<ConsolidationRulesState> {
     const current = await this.loadExpecting(dto.expected_version);
     const index = this.indexOf(current, ruleId);
@@ -156,6 +162,7 @@ export class ConsolidationRulesService {
     return this.save(current, next, `Sửa quy tắc gộp "${rule.name}"`, userId);
   }
 
+  // Chức năng: Xoá 1 quy tắc gộp.
   async remove(ruleId: string, expectedVersion: number, userId: string): Promise<ConsolidationRulesState> {
     const current = await this.loadExpecting(expectedVersion);
     const index = this.indexOf(current, ruleId);
@@ -164,6 +171,7 @@ export class ConsolidationRulesService {
     return this.save(current, next, `Xoá quy tắc gộp "${removed?.name ?? ruleId}"`, userId);
   }
 
+  // Chức năng: Đọc tiêu chí hiện tại và kiểm version (409 nếu đã đổi).
   // ------------------------------------------------------------------
 
   private async loadExpecting(expectedVersion: number | null): Promise<OrderSyncPolicy> {
@@ -172,6 +180,7 @@ export class ConsolidationRulesService {
     return current;
   }
 
+  // Chức năng: Tìm vị trí quy tắc theo id; không có thì báo lỗi.
   private indexOf(policy: OrderSyncPolicy, ruleId: string): number {
     const index = policy.consolidation.rules.findIndex((r) => r.id === ruleId);
     if (index < 0) {
@@ -180,6 +189,7 @@ export class ConsolidationRulesService {
     return index;
   }
 
+  // Chức năng: Lưu bộ quy tắc mới thành phiên bản tiêu chí mới.
   private async save(current: OrderSyncPolicy, next: OrderSyncPolicy, note: string, userId: string): Promise<ConsolidationRulesState> {
     const { settings, recomputingKeys } = await this.settingsService.saveVersion(current, next, note, userId);
     return { version: settings.version, rules: settings.consolidation.rules, recomputingKeys };

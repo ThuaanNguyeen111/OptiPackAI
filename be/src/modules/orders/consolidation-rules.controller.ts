@@ -48,6 +48,7 @@ export interface ConsolidationRulesResponse extends ConsolidationRulesState {
   options: { fields: Option[]; matches: Option[]; platforms: Option[] };
 }
 
+// Chức năng: Đổi bộ quy tắc gộp thành dữ liệu trả cho FE.
 function toResponse(state: ConsolidationRulesState): ConsolidationRulesResponse {
   return {
     ...state,
@@ -75,6 +76,7 @@ export class ConsolidationRulesController {
     private readonly ruleAiService: ConsolidationRuleAiService,
   ) {}
 
+  // Chức năng: API GET /order-sync-settings/rules: danh sách quy tắc gộp bổ sung.
   @Get()
   @Roles(UserRole.ADMIN, UserRole.STORE_OWNER)
   @ApiOperation({ summary: "Danh sách quy tắc gộp bổ sung + version cấu hình + lựa chọn có nhãn cho form." })
@@ -82,6 +84,7 @@ export class ConsolidationRulesController {
     return toResponse(await this.rulesService.list());
   }
 
+  // Chức năng: API POST /order-sync-settings/rules: thêm quy tắc gộp.
   @Post()
   @Roles(UserRole.ADMIN)
   @ApiOperation({ summary: 'Thêm quy tắc (tạo phiên bản cấu hình mới). Lệch expected_version → 409.' })
@@ -89,6 +92,7 @@ export class ConsolidationRulesController {
     return toResponse(await this.rulesService.create(dto, user.userId));
   }
 
+  // Chức năng: API POST /order-sync-settings/rules/preview: xem trước quy tắc gộp nháp trên đơn chưa xong.
   // Khai TRƯỚC ':ruleId' — route tĩnh phải đứng trước route có tham số.
   @Post('preview')
   @HttpCode(200)
@@ -101,6 +105,7 @@ export class ConsolidationRulesController {
     return this.rulesService.preview(dto);
   }
 
+  // Chức năng: API POST /order-sync-settings/rules/translate: AI dịch câu chữ thành quy tắc gộp.
   @Post('translate')
   @HttpCode(200)
   @Roles(UserRole.ADMIN)
@@ -113,6 +118,7 @@ export class ConsolidationRulesController {
     return this.ruleAiService.translate(dto.text);
   }
 
+  // Chức năng: API PUT /order-sync-settings/rules/:ruleId: sửa quy tắc gộp.
   @Put(':ruleId')
   @Roles(UserRole.ADMIN)
   @ApiOperation({ summary: 'Sửa toàn bộ 1 quy tắc (giữ nguyên id). Lệch expected_version → 409.' })
@@ -124,6 +130,7 @@ export class ConsolidationRulesController {
     return toResponse(await this.rulesService.update(ruleId, dto, user.userId));
   }
 
+  // Chức năng: API DELETE /order-sync-settings/rules/:ruleId: xoá quy tắc gộp.
   @Delete(':ruleId')
   @Roles(UserRole.ADMIN)
   @ApiOperation({ summary: 'Xoá 1 quy tắc. Bắt buộc ?expected_version=N.' })

@@ -159,6 +159,7 @@ export const PACKED_OR_LATER_STATUSES: GroupFulfillmentStatus[] = [
   GroupFulfillmentStatus.CANCELED,
 ];
 
+// Chức năng: Lấy phần khách hỏa tốc đã đồng ý thiếu (chỉ của lượt lấy hiện tại) để trả cho FE.
 /** Phần khách hỏa tốc đã đồng ý thiếu, chỉ khi thuộc lượt lấy hiện tại (khác lượt → null). */
 function shortAllowanceOf(group: OrderGroupDocument): OrderGroupResponse['shortAllowance'] {
   const allowance = group.short_allowance;
@@ -169,6 +170,7 @@ function shortAllowanceOf(group: OrderGroupDocument): OrderGroupResponse['shortA
   };
 }
 
+// Chức năng: Đổi 1 nhóm đơn trong DB thành dữ liệu trả cho FE (camelCase, có version, hỏa tốc, thiếu hàng…).
 export function toResponse(
   group: OrderGroupDocument,
   counts: GroupOrderCounts,
@@ -262,6 +264,7 @@ const NO_ORDERS: GroupOrderCounts = {
   canceledOrderCount: 0,
 };
 
+// Chức năng: Dữ liệu trả về cho 1 nhóm đơn kèm số đơn còn hiệu lực / đã hủy.
 /** response 1 nhóm đơn kèm số đơn còn hiệu lực / đã hủy (1 truy vấn đếm). */
 export async function buildOrderGroupResponse(
   service: OrderGroupsService,
@@ -276,6 +279,7 @@ export async function buildOrderGroupResponse(
   return toResponse(group, counts.get(key) ?? NO_ORDERS, packers.get(key) ?? null, staffNameOf(group, staffNames));
 }
 
+// Chức năng: Tra người đóng gói của các nhóm; lỗi thì để trống, không làm hỏng danh sách.
 /** Tên người đóng là thông tin phụ: lỗi tra cứu không làm hỏng danh sách. */
 async function safePackers(
   service: OrderGroupsService,
@@ -288,6 +292,7 @@ async function safePackers(
   }
 }
 
+// Chức năng: Tra tên người lấy hàng của các nhóm; lỗi thì để trống tên.
 /** Tên người lấy hàng cũng là thông tin phụ: lỗi tra cứu chỉ để trống tên. */
 async function safeStaffNames(
   service: OrderGroupsService,
@@ -302,10 +307,12 @@ async function safeStaffNames(
   }
 }
 
+// Chức năng: Lấy tên người lấy hàng của 1 nhóm từ bảng tên đã tra.
 function staffNameOf(group: OrderGroupDocument, names: Map<string, string>): string | null {
   return group.assigned_staff_id ? (names.get(group.assigned_staff_id.toString()) ?? null) : null;
 }
 
+// Chức năng: Dữ liệu trả về cho danh sách nhóm đơn (đếm đơn, tên người làm cho cả danh sách 1 lần).
 /** response danh sách nhóm đơn: đếm cho cả danh sách trong 1 truy vấn. */
 export async function buildOrderGroupResponses(
   service: OrderGroupsService,
@@ -354,6 +361,7 @@ export class OrderGroupsController {
     private readonly pickingService: OrderGroupPickingService,
   ) {}
 
+  // Chức năng: API GET /order-groups: danh sách nhóm đơn (trang Nhóm đơn, Lấy hàng, Đóng gói) theo bộ lọc và vai trò.
   @Get()
   @Roles(
     UserRole.WAREHOUSE_STAFF,
@@ -391,6 +399,7 @@ export class OrderGroupsController {
     return buildOrderGroupResponses(this.orderGroupsService, groups);
   }
 
+  // Chức năng: API GET /order-groups/shortage-count: số nhóm đang thiếu hàng (số trên menu).
   @Get('shortage-count')
   @Features('order_groups')
   @Roles(UserRole.STORE_OWNER, UserRole.ADMIN)
@@ -407,6 +416,7 @@ export class OrderGroupsController {
     return { count };
   }
 
+  // Chức năng: API GET /order-groups/incidents/open: danh sách sự cố lấy hàng chưa giải quyết.
   @Get('incidents/open')
   @Features('order_groups')
   @Roles(UserRole.STORE_OWNER, UserRole.ADMIN)
@@ -415,6 +425,7 @@ export class OrderGroupsController {
     return { items: await this.orderGroupsService.listOpenIncidents() };
   }
 
+  // Chức năng: API GET /order-groups/incident-count: số sự cố chưa giải quyết (số trên menu).
   @Get('incident-count')
   @Features('order_groups')
   @Roles(UserRole.STORE_OWNER, UserRole.ADMIN)
@@ -435,6 +446,7 @@ export class OrderGroupsController {
     return this.orderGroupsService.getOpenIncidents();
   }
 
+  // Chức năng: API GET /order-groups/:id: chi tiết 1 nhóm kèm đơn bên trong và số nhóm liên kết.
   @Get(':id')
   @Roles(
     UserRole.WAREHOUSE_STAFF,
@@ -462,6 +474,7 @@ export class OrderGroupsController {
     };
   }
 
+  // Chức năng: API GET /order-groups/:id/linked: các nhóm khác cùng người nhận (liên kết).
   @Get(':id/linked')
   @Roles(
     UserRole.WAREHOUSE_STAFF,
@@ -479,6 +492,7 @@ export class OrderGroupsController {
     return { linkedGroups: await buildOrderGroupResponses(this.orderGroupsService, groups) };
   }
 
+  // Chức năng: API POST /order-groups/:id/link: Coordinator liên kết tay 2 nhóm cùng người nhận.
   @Post(':id/link')
   @Roles(UserRole.SHIPPING_COORDINATOR, UserRole.ADMIN)
   @ApiOperation({
@@ -494,6 +508,7 @@ export class OrderGroupsController {
     return { linkedGroups: await buildOrderGroupResponses(this.orderGroupsService, groups) };
   }
 
+  // Chức năng: API DELETE /order-groups/:id/link: bỏ liên kết tay.
   @Delete(':id/link')
   @Roles(UserRole.SHIPPING_COORDINATOR, UserRole.ADMIN)
   @ApiOperation({
@@ -505,6 +520,7 @@ export class OrderGroupsController {
     return { message: 'Đã bỏ liên kết tay.' };
   }
 
+  // Chức năng: API POST /order-groups/:id/orders/:orderId/split: tách 1 đơn ra khỏi nhóm gộp thành nhóm riêng.
   @Post(':id/orders/:orderId/split')
   @Roles(UserRole.STORE_OWNER, UserRole.SHIPPING_COORDINATOR, UserRole.ADMIN)
   @ApiOperation({
@@ -531,6 +547,7 @@ export class OrderGroupsController {
     return { sourceGroup: source, newGroup: created };
   }
 
+  // Chức năng: API POST /order-groups/:id/merge: gộp nhóm khác vào nhóm này.
   @Post(':id/merge')
   @Roles(UserRole.STORE_OWNER, UserRole.SHIPPING_COORDINATOR, UserRole.ADMIN)
   @ApiOperation({
@@ -552,6 +569,7 @@ export class OrderGroupsController {
     return buildOrderGroupResponse(this.orderGroupsService, group);
   }
 
+  // Chức năng: API GET /order-groups/:id/picking-list: danh sách cần lấy (số đặt + đã quét).
   @Get(':id/picking-list')
   @Roles(UserRole.WAREHOUSE_STAFF, UserRole.ADMIN)
   @ApiOperation({
@@ -562,6 +580,7 @@ export class OrderGroupsController {
     return this.orderGroupsService.getPickableItemsForGroup(id);
   }
 
+  // Chức năng: API GET /order-groups/:id/picking-list/:sku: chi tiết 1 món cần lấy.
   @Get(':id/picking-list/:sku')
   @Roles(UserRole.WAREHOUSE_STAFF, UserRole.ADMIN)
   @ApiOperation({
@@ -575,6 +594,7 @@ export class OrderGroupsController {
     return this.pickingService.getPickableItemDetail(id, sku);
   }
 
+  // Chức năng: API POST /order-groups/:id/fulfillment/pick-item: quét 1 món khi lấy hàng (Warehouse Staff, Admin).
   @Post(':id/fulfillment/pick-item')
   @SkipThrottle()
   @Roles(UserRole.WAREHOUSE_STAFF, UserRole.ADMIN)
@@ -600,6 +620,7 @@ export class OrderGroupsController {
     );
   }
 
+  // Chức năng: API POST …/fulfillment/report-missing: báo thiếu hàng khi lấy.
   @Post(':id/fulfillment/report-missing')
   @Roles(UserRole.WAREHOUSE_STAFF, UserRole.ADMIN)
   @ApiOperation({
@@ -623,6 +644,7 @@ export class OrderGroupsController {
     return buildOrderGroupResponse(this.orderGroupsService, group);
   }
 
+  // Chức năng: API POST …/fulfillment/report-damaged: báo hàng hỏng khi lấy (kèm ảnh).
   @Post(':id/fulfillment/report-damaged')
   @Roles(UserRole.WAREHOUSE_STAFF, UserRole.ADMIN)
   @ApiOperation({
@@ -649,6 +671,7 @@ export class OrderGroupsController {
     return buildOrderGroupResponse(this.orderGroupsService, group);
   }
 
+  // Chức năng: API POST …/fulfillment/start-pick: nút «Bắt đầu lấy hàng».
   @Post(':id/fulfillment/start-pick')
   @Roles(UserRole.WAREHOUSE_STAFF, UserRole.ADMIN)
   @ApiOperation({
@@ -664,6 +687,7 @@ export class OrderGroupsController {
     return buildOrderGroupResponse(this.orderGroupsService, group);
   }
 
+  // Chức năng: API POST …/fulfillment/resume-missing: lấy tiếp sau khi thiếu hàng (đã có hàng bổ sung).
   @Post(':id/fulfillment/resume-missing')
   @Roles(UserRole.WAREHOUSE_STAFF, UserRole.ADMIN)
   @ApiOperation({
@@ -679,6 +703,7 @@ export class OrderGroupsController {
     return buildOrderGroupResponse(this.orderGroupsService, group);
   }
 
+  // Chức năng: API POST …/fulfillment/decide-partial: quyết định nhóm thiếu hàng (giao phần có sẵn / lấy lại).
   @Post(':id/fulfillment/decide-partial')
   @Roles(UserRole.PACKAGING_STAFF, UserRole.ADMIN)
   @ApiOperation({
@@ -699,6 +724,7 @@ export class OrderGroupsController {
     return buildOrderGroupResponse(this.orderGroupsService, group);
   }
 
+  // Chức năng: API POST /order-groups/orders/:orderId/seller-cancel: người bán hủy 1 đơn website.
   @Post('orders/:orderId/seller-cancel')
   @Roles(UserRole.STORE_OWNER, UserRole.ADMIN)
   @ApiOperation({
@@ -713,6 +739,7 @@ export class OrderGroupsController {
     return this.orderGroupsService.sellerCancelOrder(orderId, body.reason, user.userId);
   }
 
+  // Chức năng: API POST /order-groups/:id/seller-cancel: người bán hủy cả nhóm gộp.
   @Post(':id/seller-cancel')
   @Roles(UserRole.STORE_OWNER, UserRole.ADMIN)
   @ApiOperation({
@@ -727,6 +754,7 @@ export class OrderGroupsController {
     return this.orderGroupsService.sellerCancelGroup(id, body.order_ids, body.reason, user.userId);
   }
 
+  // Chức năng: API POST …/fulfillment/pick: nút «Hoàn tất lấy hàng» (gọi confirmPicked).
   @Post(':id/fulfillment/pick')
   @Roles(UserRole.WAREHOUSE_STAFF, UserRole.ADMIN)
   @ApiOperation({
@@ -742,6 +770,7 @@ export class OrderGroupsController {
     return buildOrderGroupResponse(this.orderGroupsService, group);
   }
 
+  // Chức năng: API PATCH /order-groups/:id/priority: đặt / bỏ hỏa tốc tay.
   @Patch(':id/priority')
   @Roles(UserRole.STORE_OWNER, UserRole.ADMIN)
   @ApiOperation({
