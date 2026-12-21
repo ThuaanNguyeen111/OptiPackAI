@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { ChevronDown, CircleCheck, CircleMinus, CircleX, ShieldCheck, TriangleAlert } from 'lucide-react'
+import { Check, ChevronDown, CircleCheck, CircleMinus, CircleX, ShieldCheck, TriangleAlert, X } from 'lucide-react'
 import { getArrangementAlternatives } from '../../api/packing-plan.api'
 import { formatApiError } from '../../lib/api'
 import type { ArrangementAlternative, ArrangementAlternatives, ArrangementVerdict, HardCheck } from '../../types/packing-plan'
@@ -182,7 +182,7 @@ function Group({ title, rows, select }: { title: string; rows: ArrangementAltern
   return (
     <div>
       {title ? <h4 className="pt-1 text-xs font-semibold text-ink-subtle">{title}</h4> : null}
-      <ul className="divide-y divide-line border-t border-line">
+      <ul className="divide-y divide-line">
         {rows.map((r, i) => (
           <AlternativeRow key={i} row={r} select={select} />
         ))}
@@ -223,8 +223,8 @@ function defaultViewRow(rows: ArrangementAlternative[]): ArrangementAlternative 
 /** Một trong 3 câu hỏi lớn của tab — mốc để lướt trên trang dài. */
 function Part({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="space-y-3 border-t border-line pt-4">
-      <h3 className="text-sm font-semibold text-ink">{title}</h3>
+    <section className="space-y-4 border-t border-line pt-5">
+      <h3 className="text-base font-semibold text-balance text-ink">{title}</h3>
       {children}
     </section>
   )
@@ -232,7 +232,7 @@ function Part({ title, children }: { title: string; children: ReactNode }) {
 
 function Sub({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="space-y-1.5">
+    <div className="space-y-1">
       <h4 className="text-xs font-semibold text-ink-muted">{title}</h4>
       {children}
     </div>
@@ -243,10 +243,14 @@ function Sub({ title, children }: { title: string; children: ReactNode }) {
 function HardChecks({ checks }: { checks: HardCheck[] }) {
   if (checks.length === 0) return null
   return (
-    <ul className="space-y-0.5 pt-1" aria-label="Kiểm luật cứng">
+    <ul className="space-y-1 pb-1" aria-label="Kiểm luật cứng">
       {checks.map((c) => (
-        <li key={c.code} className={`grid grid-cols-[1rem_minmax(0,1fr)] text-xs ${c.pass ? 'text-ink' : 'text-danger'}`}>
-          <span className={`font-semibold ${c.pass ? 'text-success' : 'text-danger'}`}>{c.pass ? '✓' : '✗'}</span>
+        <li key={c.code} className={`flex items-start gap-2 text-xs ${c.pass ? 'text-ink' : 'text-danger'}`}>
+          {c.pass ? (
+            <Check className="mt-px size-3.5 shrink-0 text-success" aria-label="Đạt" />
+          ) : (
+            <X className="mt-px size-3.5 shrink-0 text-danger" aria-label="Không đạt" />
+          )}
           <span>{c.label}</span>
         </li>
       ))}
@@ -269,7 +273,7 @@ export function ExplainSections({ data, effort }: { data: ArrangementAlternative
   const otherBox = data.rows.filter((r) => r.kind === 'other_box')
   const smaller = data.smallerBoxes ?? []
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       {data.unavailableReason ? null : smaller.length > 0 || otherBox.length > 0 ? (
         <Part title="Vì sao thùng này?">
           {smaller.length > 0 ? (

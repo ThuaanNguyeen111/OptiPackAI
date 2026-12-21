@@ -41,7 +41,7 @@ function reasonsOf(r: ItemRule): string[] {
 /** AOFP-699 — mỗi mã hàng: được xếp thế nào (gập, vị trí) và vì sao (luật của món). */
 export function ItemPlacementReasons({ rules, placements = [] }: { rules: ItemRule[]; placements?: ArrangementAlternative['placements'] }) {
   return (
-    <ul className="divide-y divide-line border-y border-line">
+    <ul className="divide-y divide-line">
       {rules.map((r) => (
         <li key={r.sku} className="space-y-0.5 py-2">
           <p className="text-sm text-ink">

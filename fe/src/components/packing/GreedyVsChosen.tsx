@@ -28,7 +28,7 @@ function conclusion({ greedy: g, chosen: c, verdict }: GreedyCompare): string {
 export function GreedyVsChosen({ data }: { data: GreedyCompare }) {
   return (
     <div className="space-y-2">
-      <dl className="grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)] gap-x-4 gap-y-1 border-y border-line py-2 text-sm">
+      <dl className="grid max-w-md grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)] gap-x-6 gap-y-1.5 text-sm">
         <dt className="sr-only">Tiêu chí</dt>
         <dd className="col-start-2 text-xs font-semibold text-ink-muted">Cách thông thường</dd>
         <dd className="text-xs font-semibold text-ink-muted">Cách hệ thống chọn</dd>
@@ -36,16 +36,16 @@ export function GreedyVsChosen({ data }: { data: GreedyCompare }) {
           const win = r.better(data.greedy, data.chosen)
           return (
             <div key={r.label} className="contents">
-              <dt className="text-xs text-ink-muted">{r.label}</dt>
-              <dd className="font-mono text-ink">{r.get(data.greedy)}</dd>
-              <dd className={`font-mono ${win ? 'font-semibold text-success' : 'text-ink'}`} data-win={win || undefined}>
+              <dt className="text-xs leading-5 text-ink-muted">{r.label}</dt>
+              <dd className="tabular-nums text-ink">{r.get(data.greedy)}</dd>
+              <dd className={`tabular-nums ${win ? 'font-semibold text-success' : 'text-ink'}`} data-win={win || undefined}>
                 {r.get(data.chosen)}
               </dd>
             </div>
           )
         })}
       </dl>
-      <p className={`text-sm font-semibold ${data.verdict === 'better' ? 'text-danger' : 'text-ink'}`}>{conclusion(data)}</p>
+      <p className={`pt-1 text-sm font-semibold ${data.verdict === 'better' ? 'text-danger' : 'text-ink'}`}>{conclusion(data)}</p>
       <p className="text-xs text-ink-subtle">
         Cách thông thường: xếp đồ to trước, mỗi món vào góc trống sát đáy nhất, rồi co về thùng nhỏ nhất còn vừa.
       </p>

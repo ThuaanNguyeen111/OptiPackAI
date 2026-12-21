@@ -162,7 +162,7 @@ export function BoxChoiceSteps({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h3 className="text-sm font-semibold text-ink">Vì sao chọn {unit} này</h3>
+        <h2 className="text-base font-semibold text-ink">Vì sao chọn {unit} này</h2>
         {onParcelChange && plan.parcels.length > 1 ? (
           <div className="flex flex-wrap gap-1">
             {plan.parcels.map((p) => (
@@ -218,35 +218,37 @@ export function BoxChoiceSteps({
         }
       />
 
-      {isManual ? null : (
-        <Phase title="Chi tiết kỹ thuật" collapsible defaultOpen={false}>
-          <TechnicalDetails
-            proof={order?.proof}
-            cpSat={order?.cpSat}
-            cpSatChecks={order?.cpSatChecks}
-            cpSatChecked={order?.cpSatChecked}
-            brkga={order?.strategy === 'brkga'}
-          >
-            <h5 className="text-xs font-semibold text-ink-muted">Từng bước loại dần</h5>
-            {steps.length > 0 ? (
-              <RungList rungs={steps} />
-            ) : (
-              <Muted>
-                Kế hoạch tính trước khi bộ giải lưu vết (hoặc đã xếp tay).{canRecompute ? ' Tính lại để xem từng bước.' : ''}
-              </Muted>
-            )}
-            {steps.length > 0 && !cmp ? (
-              <Muted>
-                Kiện này chưa có bảng so sánh thùng (kế hoạch cũ).{canRecompute ? ' Tính lại kế hoạch để thấy lý do chọn.' : ''}
-              </Muted>
-            ) : null}
-          </TechnicalDetails>
-        </Phase>
-      )}
+      <div className="space-y-1 border-t border-line pt-4">
+        {isManual ? null : (
+          <Phase title="Chi tiết kỹ thuật" collapsible defaultOpen={false}>
+            <TechnicalDetails
+              proof={order?.proof}
+              cpSat={order?.cpSat}
+              cpSatChecks={order?.cpSatChecks}
+              cpSatChecked={order?.cpSatChecked}
+              brkga={order?.strategy === 'brkga'}
+            >
+              <h5 className="text-xs font-semibold text-ink-muted">Từng bước loại dần</h5>
+              {steps.length > 0 ? (
+                <RungList rungs={steps} />
+              ) : (
+                <Muted>
+                  Kế hoạch tính trước khi bộ giải lưu vết (hoặc đã xếp tay).{canRecompute ? ' Tính lại để xem từng bước.' : ''}
+                </Muted>
+              )}
+              {steps.length > 0 && !cmp ? (
+                <Muted>
+                  Kiện này chưa có bảng so sánh thùng (kế hoạch cũ).{canRecompute ? ' Tính lại kế hoạch để thấy lý do chọn.' : ''}
+                </Muted>
+              ) : null}
+            </TechnicalDetails>
+          </Phase>
+        )}
 
-      <Phase title="Giải thích bằng lời" collapsible defaultOpen={false}>
-        <ChoiceExplanationCard groupId={plan.orderGroupId} planKey={`${plan.id}:${String(plan.version)}`} parcelNo={parcel.parcelNo} />
-      </Phase>
+        <Phase title="Giải thích bằng lời" collapsible defaultOpen={false}>
+          <ChoiceExplanationCard groupId={plan.orderGroupId} planKey={`${plan.id}:${String(plan.version)}`} parcelNo={parcel.parcelNo} />
+        </Phase>
+      </div>
     </div>
   )
 }
@@ -343,8 +345,7 @@ function Result({
     ...(!matches ? [{ text: 'Đã đổi tay, không phải lựa chọn của bộ giải.', warn: true }] : []),
   ]
   return (
-    <section className="space-y-1.5">
-      <h3 className="text-sm font-semibold text-ink">Kết luận</h3>
+    <section aria-label="Kết luận">
       <div className="rounded-lg bg-primary-soft px-4 py-3 text-ink">
         <p className="text-xs text-ink-muted">Chọn thùng</p>
         <p className="flex flex-wrap items-baseline gap-x-2">
@@ -533,7 +534,7 @@ function RungList({ rungs, numbered = true }: { rungs: Rung[]; numbered?: boolea
           <li key={i} className="grid grid-cols-[3.25rem_minmax(0,1fr)] gap-x-3">
             <div className="flex flex-col items-end pt-1.5">
               <span className="text-xl leading-none font-semibold tabular-nums text-ink">{rung.count == null ? '—' : num(rung.count)}</span>
-              {rung.unit ? <span className="mt-0.5 text-right text-[0.65rem] leading-tight text-ink-subtle">{rung.unit}</span> : null}
+              {rung.unit ? <span className="mt-0.5 text-right text-xs leading-tight text-ink-subtle">{rung.unit}</span> : null}
             </div>
             <div className="min-w-0 border-b border-line pb-2.5">
               <div className="flex items-baseline gap-2 pt-1.5">

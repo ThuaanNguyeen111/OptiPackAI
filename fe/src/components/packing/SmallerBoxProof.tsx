@@ -14,7 +14,7 @@ function FillBar({ label, need, capacity, fmt }: { label: string; need: number; 
         <span className="font-semibold text-ink">{fmt(capacity)}</span>
         {over ? <span className="text-danger"> — tràn {String(Math.round((need / capacity - 1) * 100))}%</span> : null}
       </p>
-      <div className="relative h-2 rounded-full bg-surface-sunken" role="img" aria-label={`${label} ${fmt(need)} trên ${fmt(capacity)}`}>
+      <div className="relative h-1.5 max-w-md rounded-full bg-surface-sunken" role="img" aria-label={`${label} ${fmt(need)} trên ${fmt(capacity)}`}>
         <div className="absolute inset-y-0 left-0 rounded-full border border-line" style={{ width: `${String((capacity / scale) * 100)}%` }} />
         <div
           className="absolute inset-y-0 left-0 rounded-full bg-primary"
@@ -51,7 +51,7 @@ export function SmallerBoxProof({ boxes }: { boxes: SmallerBox[] }) {
   return (
     <div className="space-y-2">
       {boxes.length === 0 ? <p className="text-sm text-ink-muted">Không có thùng nào nhỏ hơn thùng này trong danh mục đang bật.</p> : null}
-      <ul className="divide-y divide-line border-y border-line">
+      <ul className="divide-y divide-line">
         {boxes.map((b) => {
           const st = status(b)
           const volumeFits = b.itemsVolumeMm3 <= b.innerVolumeMm3

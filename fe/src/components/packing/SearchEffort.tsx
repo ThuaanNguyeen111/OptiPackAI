@@ -22,7 +22,7 @@ export function SearchEffort({ search, strategy }: { search: SolverSearch | null
         {after > 0 ? ` — ${n(after)} lần sau không có cách nào hơn.` : '.'}
       </p>
       <div
-        className="flex h-2 overflow-hidden rounded-full bg-surface-sunken"
+        className="flex h-1.5 max-w-md overflow-hidden rounded-full bg-surface-sunken"
         role="img"
         aria-label={`Tìm ra ở lần ${n(at)} trên ${n(total)} lần thử`}
       >
