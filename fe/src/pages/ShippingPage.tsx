@@ -22,6 +22,7 @@ import { usePortal } from '../context/use-portal'
 import { UserRole } from '../types/auth'
 import { getOrderGroupById, listOrderGroups } from '../api/order-groups.api'
 import { platformName } from '../lib/platforms'
+import { formatEtaDays } from '../lib/eta-days'
 import { defaultSimulationStatus, simulationOptions } from '../lib/carrier-simulation'
 import { listReturns } from '../api/returns.api'
 import { RETURN_STATUS_LABELS } from '../types/returns'
@@ -1459,7 +1460,7 @@ export function ShippingPage() {
                                     </span>
                                   ) : (
                                     <span className="mt-0.5 block text-xs text-ink-subtle">
-                                      {quote.etaMinDays}–{quote.etaMaxDays} {vi ? 'ngày' : 'days'}
+                                      {formatEtaDays(quote.etaMinDays, quote.etaMaxDays, vi)}
                                       {quote.isSample ? (vi ? ' · cước mẫu' : ' · sample') : ''}
                                       {quote.isLive ? (vi ? ' · giá hãng' : ' · live') : ''}
                                     </span>
