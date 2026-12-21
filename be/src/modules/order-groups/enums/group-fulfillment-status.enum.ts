@@ -1,6 +1,6 @@
 /**
  * ===================================================================
- * MODULE MỚI `order-groups/` — TÁCH BIỆT HOÀN TOÀN với `orders/enums/order-status.enum.ts`
+ * MODULE `order-groups/` — TÁCH BIỆT HOÀN TOÀN với `orders/enums/order-status.enum.ts`
  * ===================================================================
  * OrderStatus (module orders/, KHÔNG đụng) = trạng thái THẬT lấy từ
  * Lazada qua cron sync — chỉ syncLazadaOrders() được ghi field này.
@@ -18,8 +18,7 @@ export enum GroupFulfillmentStatus {
   APPROVED_FOR_PACKING = 'approved_for_packing',
   PICKING = 'picking',
   PICKED = 'picked',
-  // BỔ SUNG (2026-09-10) — Điểm yếu #10 mục 2-3, Hướng Y đã chốt: khi
-  // Warehouse Staff báo thiếu hàng (report-missing), group KHÔNG tự
+  // Khi Warehouse Staff báo thiếu hàng (report-missing), group KHÔNG tự
   // động chuyển PACKED — dừng lại đây, CHỜ Packaging Staff/Admin duyệt
   // lại mới cho đi tiếp (khớp pattern UC-04 đã có).
   PARTIAL_NEEDS_REVIEW = 'partial_needs_review',
@@ -28,10 +27,8 @@ export enum GroupFulfillmentStatus {
   DELIVERED = 'delivered',
   RETURNING = 'returning', // phiếu trả đủ nhóm đang chờ Store duyệt
   RETURNED = 'returned', // Store đã duyệt trả đủ nhóm; hoặc kho nhận kiện giao thất bại
-  // BỔ SUNG (29/09/2026, N1 — AURELLE_MARKETPLACE_DESIGN.md Mục 9.6): khách
-  // AURELLE tự hủy đơn qua webhook, nhưng trước đây group KHÔNG có trạng
-  // thái hủy nào — nhóm bị hủy hết đơn vẫn treo mãi ở trạng thái cũ, giữ
-  // chỗ (packaging recommendation) không bao giờ được nhả. Chỉ áp dụng cho
+  // Khách AURELLE tự hủy đơn qua webhook → nhóm bị hủy hết đơn chuyển sang trạng thái này
+  // để nhả giữ chỗ (packaging recommendation). Chỉ áp dụng cho
   // nhóm CHƯA đóng gói (xem allowed-status-transitions.ts) — hàng đã đóng/
   // giao vật lý không tự hủy ngầm, phải qua luồng `return` thủ công.
   // Trả đủ nhóm: cũng kết thúc canceled khi kho kiểm và xử lý tồn xong.

@@ -2,7 +2,7 @@ import { ApiProperty } from '@nestjs/swagger';
 import { IsEnum, IsNotEmpty, IsString } from 'class-validator';
 import { MarketplacePlatform } from '../../marketplace-integration/enums/platform.enum';
 
-/** (09/10/2026) Trước đây đọc chuỗi trần — thiếu tham số vẫn chạy và trả số 0 sai. */
+/** Kiểm tham số đầu vào: thiếu tham số thì báo lỗi, không trả số 0 sai. */
 export class StockAvailabilityQueryDto {
   @ApiProperty({ enum: MarketplacePlatform })
   @IsEnum(MarketplacePlatform, { message: 'platform không hợp lệ' })

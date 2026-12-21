@@ -2,10 +2,7 @@ import { GroupFulfillmentStatus } from './group-fulfillment-status.enum';
 import { getAllowedNextStatuses, isValidStatusTransition } from './allowed-status-transitions';
 
 //!=============================================
-// VIẾT LẠI (20/09/2026, theo yêu cầu Thuận) — đảo luồng: Lấy hàng làm
-// TRƯỚC, Đóng gói (tính gợi ý + duyệt) làm SAU. Test cũ theo đúng thứ
-// tự CŨ (đóng gói trước, lấy hàng sau) — không còn đúng, viết lại
-// hoàn toàn theo happy path MỚI.
+// Luồng: Lấy hàng làm TRƯỚC, Đóng gói (tính gợi ý + duyệt) làm SAU.
 //!=============================================
 describe('allowed-status-transitions', () => {
   describe('luồng chính MỚI (happy path) — Lấy hàng TRƯỚC, Đóng gói SAU', () => {
@@ -82,7 +79,7 @@ describe('allowed-status-transitions', () => {
     expect(getAllowedNextStatuses(GroupFulfillmentStatus.RETURNING)).toEqual([
       GroupFulfillmentStatus.RETURNED, GroupFulfillmentStatus.DELIVERED,
     ]);
-    // AOFP-326 (Q7) — returned là trạng thái cuối của hoàn: không sang canceled nữa.
+    // returned là trạng thái cuối của hoàn: không sang canceled nữa.
     expect(getAllowedNextStatuses(GroupFulfillmentStatus.RETURNED)).toEqual([GroupFulfillmentStatus.DELIVERED]);
     expect(isValidStatusTransition(GroupFulfillmentStatus.RETURNED, GroupFulfillmentStatus.CANCELED)).toBe(false);
     expect(isValidStatusTransition(GroupFulfillmentStatus.RETURNING, GroupFulfillmentStatus.CANCELED)).toBe(false);
@@ -98,11 +95,11 @@ describe('allowed-status-transitions', () => {
       // đóng gói khi CHƯA lấy hàng.
       [GroupFulfillmentStatus.AWAITING_PACKAGING, GroupFulfillmentStatus.PENDING_APPROVAL],
       [GroupFulfillmentStatus.PICKED, GroupFulfillmentStatus.PACKED],
-      // ĐÃ THAY ĐỔI 05/10/2026: approved_for_packing -> picking giờ HỢP LỆ (báo món
+      // approved_for_packing -> picking giờ HỢP LỆ (báo món
       // hỏng/thiếu lúc đóng, chọn "trả về lấy hàng") — xem test riêng bên dưới.
       // Đi lùi sai chỗ (không phải đường Reject/Return hợp lệ)
       [GroupFulfillmentStatus.PACKED, GroupFulfillmentStatus.PICKED],
-      // ĐÃ THAY ĐỔI 14/10/2026 (C4): shipped -> packed giờ HỢP LỆ (huỷ vận đơn GHN trước khi lấy hàng) — test riêng bên dưới.
+      // shipped -> packed giờ HỢP LỆ (huỷ vận đơn GHN trước khi lấy hàng) — test riêng bên dưới.
       [GroupFulfillmentStatus.APPROVED_FOR_PACKING, GroupFulfillmentStatus.AWAITING_PACKAGING],
       // Từ trạng thái cuối
       [GroupFulfillmentStatus.RETURNING, GroupFulfillmentStatus.PACKED],
@@ -136,7 +133,7 @@ describe('allowed-status-transitions', () => {
       });
     }
 
-    // ĐÃ THAY ĐỔI 05/10/2026: packed -> canceled giờ HỢP LỆ, nhưng chỉ đi qua luồng
+    // packed -> canceled giờ HỢP LỆ, nhưng chỉ đi qua luồng
     // "đơn hủy sau khi đóng" (kiện chuyển phải tháo) — xem test riêng bên dưới.
     const postPackedCannotCancel: GroupFulfillmentStatus[] = [
       GroupFulfillmentStatus.SHIPPED,

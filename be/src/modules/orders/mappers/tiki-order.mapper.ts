@@ -7,7 +7,7 @@ import type { MappedOrderFields } from './lazada-order.mapper';
 
 /**
  * ===================================================================
- * "PHIÊN DỊCH" ĐƠN TIKI → HÌNH DẠNG NỘI BỘ (31/10/2026)
+ * "PHIÊN DỊCH" ĐƠN TIKI → HÌNH DẠNG NỘI BỘ
  * ===================================================================
  * Tiki KHÔNG tương thích vỏ Lazada nên có mapper riêng (Anti-Corruption Layer), cùng đích
  * `MappedOrderFields`. Khác Lazada: mỗi dòng có SỐ LƯỢNG thật (`invoice.quantity`).

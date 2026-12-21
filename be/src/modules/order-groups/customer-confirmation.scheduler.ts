@@ -3,7 +3,7 @@ import { Cron } from '@nestjs/schedule';
 import { OrderGroupsService } from './order-groups.service';
 
 /**
- * 27/11/2026 — Giao thiếu đơn AURELLE chờ khách xác nhận tối đa 24 giờ. Khách trả lời thì lượt
+ * Giao thiếu đơn AURELLE chờ khách xác nhận tối đa 24 giờ. Khách trả lời thì lượt
  * đồng bộ đơn mở khóa ngay; cron này chỉ lo nhóm QUÁ HẠN (khách không trả lời → tự giao phần có sẵn).
  */
 @Injectable()
@@ -13,7 +13,7 @@ export class CustomerConfirmationScheduler {
 
   constructor(private readonly orderGroupsService: OrderGroupsService) {}
 
-  // 11/12/2026 — mỗi phút: hỏa tốc chỉ chờ khách 30 phút.
+  // Mỗi phút: hỏa tốc chỉ chờ khách 30 phút.
   @Cron('30 * * * * *', { name: 'short-ship-customer-confirmation-expiry' })
   async resolveExpired(): Promise<void> {
     if (this.running) return;

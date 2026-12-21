@@ -26,6 +26,7 @@ export async function listOrders(
     shop_id: params.shop_id,
     status: params.status,
     progress: params.progress,
+    q: params.q,
     consolidated_group_id: params.consolidated_group_id,
     consolidated_group_code: params.consolidated_group_code,
     before: params.before,

@@ -4,7 +4,7 @@ import { GroupFulfillmentStatus } from './enums/group-fulfillment-status.enum';
 import { ORD_GROUP_ERROR_CODES } from './order-groups.errors';
 
 //!=============================================
-// 12/2026 — báo hàng hỏng khi lấy hàng: bỏ món hỏng, lấy món thay, mỗi món hỏng tốn 2 trong kho.
+// Báo hàng hỏng khi lấy hàng: bỏ món hỏng, lấy món thay, mỗi món hỏng tốn 2 trong kho.
 //!=============================================
 describe('OrderGroupPickingService.reportDamaged', () => {
   const groupId = new Types.ObjectId();

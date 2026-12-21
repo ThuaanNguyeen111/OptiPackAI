@@ -23,7 +23,7 @@ import { ORD_GROUP_ERROR_CODES } from './order-groups.errors';
 import { PickEvent, PickEventDocument } from './schemas/pick-event.schema';
 import { OrderGroupsService } from './order-groups.service';
 
-// 13/10/2026 — nhóm "đã xong" không còn tính là liên kết; nhóm đã giao thì khoá liên kết tay.
+// Nhóm "đã xong" không còn tính là liên kết; nhóm đã giao thì khoá liên kết tay.
 const LINK_CLOSED_STATUSES: GroupFulfillmentStatus[] = [
   GroupFulfillmentStatus.DELIVERED,
   GroupFulfillmentStatus.RETURNING,
@@ -36,7 +36,7 @@ const LINK_LOCKED_STATUSES: GroupFulfillmentStatus[] = [
 ];
 
 /**
- * 13/11/2026 — tách từ OrderGroupsService: liên kết tay, tách đơn, gộp nhóm.
+ * Tách từ OrderGroupsService: liên kết tay, tách đơn, gộp nhóm.
  * Dùng chung trạng thái/giữ chỗ/đếm đơn qua OrderGroupsService (core) để mọi
  * thay đổi trạng thái vẫn đi một cổng.
  */
@@ -59,14 +59,14 @@ export class OrderGroupRegroupService {
   ) {}
 
   /**
-   * MỚI (29/09/2026, Mục 9.5) — các nhóm đơn KHÁC (có thể khác sàn) cùng
+   * Các nhóm đơn KHÁC (có thể khác sàn) cùng
    * `recipient_key` với `groupId`, "chưa giao xong" (chưa DELIVERED/RETURNED/
    * CANCELED). Dùng cho `GET :id/linked`, `linkedGroupCount`, và cảnh báo
    * "lệch nhịp" (linkedPending) khi ship 1 group còn sibling chưa packed.
    */
   async findLinkedGroups(groupId: string): Promise<OrderGroupDocument[]> {
     const group = await this.core.findOrderGroupById(groupId);
-    // 13/10/2026 — liên kết = cùng recipient_key (tự động) HOẶC cùng manual_link_id (tay).
+    // Liên kết = cùng recipient_key (tự động) HOẶC cùng manual_link_id (tay).
     const linkConditions: Record<string, unknown>[] = [];
     if (group.recipient_key)
       linkConditions.push({ recipient_key: group.recipient_key });
@@ -86,7 +86,7 @@ export class OrderGroupRegroupService {
   }
 
   /**
-   * 13/10/2026 — Coordinator LIÊN KẾT TAY 2 nhóm đơn mà hệ thống không tự nhận
+   * Coordinator LIÊN KẾT TAY 2 nhóm đơn mà hệ thống không tự nhận
    * ra là cùng người nhận (VD đơn Lazada bị che dữ liệu + đơn AURELLE). Cả 2
    * nhóm phải chưa giao (chưa shipped/delivered/returned/canceled). Nhóm đã có
    * liên kết tay thì nối vào bộ đó; 2 bộ khác nhau thì gộp thành 1 bộ.
@@ -151,7 +151,7 @@ export class OrderGroupRegroupService {
     return this.findLinkedGroups(groupId);
   }
 
-  /** 13/10/2026 — bỏ liên kết tay của 1 nhóm. Bộ chỉ còn 1 nhóm → xoá luôn liên kết của nhóm đó. */
+  /** Bỏ liên kết tay của 1 nhóm. Bộ chỉ còn 1 nhóm → xoá luôn liên kết của nhóm đó. */
   async unlinkGroupManually(groupId: string): Promise<void> {
     const group = await this.core.findOrderGroupById(groupId);
     if (!group.manual_link_id) {
@@ -195,7 +195,7 @@ export class OrderGroupRegroupService {
   }
 
   // ===================================================================
-  // 23/10/2026 — TÁCH / GỘP NHÓM ĐƠN TAY
+  // TÁCH / GỘP NHÓM ĐƠN TAY
   // ===================================================================
   //
   // Chỉ cho phép khi nhóm còn `awaiting_packaging` / `picking` VÀ CHƯA quét món nào
@@ -381,7 +381,7 @@ export class OrderGroupRegroupService {
       this.core.loadGroupOrThrow(groupId),
       this.core.loadGroupOrThrow(sourceGroupId),
     ]);
-    // 29/10/2026 — nhóm giao hỏa tốc (khách AURELLE trả phí, Ahamove giao trong 3 giờ) luôn đi riêng.
+    // Nhóm giao hỏa tốc (khách AURELLE trả phí, Ahamove giao trong 3 giờ) luôn đi riêng.
     if (target.requires_express_carrier || source.requires_express_carrier) {
       throw new AppException(
         ORD_GROUP_ERROR_CODES.MERGE_EXPRESS,

@@ -64,6 +64,8 @@ export type ListOrdersParams = {
   status?: MarketplaceOrderStatus
   /** 21/12/2026 — lọc theo bước kho (trạng thái nhóm), khớp cột Trạng thái. */
   progress?: string
+  /** 22/12/2026 — ô tìm thông minh (BE): tên sàn, mã đơn, mã nhóm, tên / SĐT người nhận. */
+  q?: string
   consolidated_group_id?: string
   consolidated_group_code?: string
   before?: string

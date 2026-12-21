@@ -1,7 +1,7 @@
 import { StatusBadge } from '../ui/StatusBadge'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../context/use-auth'
 import {
   AlertTriangle,
@@ -227,6 +227,27 @@ type QueueTab =
   | 'blocked'
   | 'packed'
 
+/** Tab hàng đợi chứa nhóm theo trạng thái; null = nhóm không còn/chưa tới bước đóng gói (vd đang lấy hàng, đã hủy). */
+function queueTabForGroup(group: OrderGroup, blockedIds: ReadonlySet<string>): QueueTab | null {
+  if (blockedIds.has(group.id)) return 'blocked'
+  switch (group.fulfillmentStatus) {
+    case 'pending_approval':
+    case 'picked':
+      return 'pending_approval'
+    case 'partial_needs_review':
+      return 'partial_needs_review'
+    case 'approved_for_packing':
+      return 'approved_for_packing'
+    case 'awaiting_packaging':
+      return 'awaiting_packaging'
+    case 'packed':
+    case 'shipped':
+      return 'packed'
+    default:
+      return null
+  }
+}
+
 /** Chữ cái đầu của tên gọi (từ cuối — tên người Việt) cho ô đại diện người nhận. */
 function recipientInitial(name: string): string {
   return name.trim().split(/\s+/).at(-1)?.charAt(0).toLocaleUpperCase('vi') || '?'
@@ -423,6 +444,9 @@ export function PackagingWorkbench() {
 
   const [tab, setTab] = useState<QueueTab>('pending_approval')
   const [queueQuery, setQueueQuery] = useState('')
+  // Trang Lấy hàng mở thẳng một nhóm: /app/packing?group=<mã nhóm>.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const deepLinkCode = searchParams.get('group')?.trim() || null
   const [tabBootstrapped, setTabBootstrapped] = useState(false)
   const [allGroups, setAllGroups] = useState<OrderGroup[]>([])
   const [listLoading, setListLoading] = useState(true)
@@ -755,10 +779,8 @@ export function PackagingWorkbench() {
     if (!queueQuery.trim()) return groups
     return groups.filter((group) => groupMatchesSearch(group, queueQuery))
   }, [groups, queueQuery])
-  const visibleGroups =
-    remoteGroups && localVisibleGroups.length === 0
-      ? remoteGroups
-      : localVisibleGroups
+  const searchingRemote = Boolean(remoteGroups) && localVisibleGroups.length === 0
+  const visibleGroups = searchingRemote && remoteGroups ? remoteGroups : localVisibleGroups
 
   // Tìm trên BE khi lọc tại chỗ không ra kết quả (mã đơn sàn / đuôi mã nhóm).
   useEffect(() => {
@@ -789,9 +811,38 @@ export function PackagingWorkbench() {
     }
   }, [queueQuery, localVisibleGroups.length])
 
+  const blockedIds = useMemo(() => new Set(blockedGroups.map((g) => g.id)), [blockedGroups])
+
+  // Mở thẳng nhóm từ link: chuyển sang tab chứa nhóm rồi chọn nhóm đó.
+  // Không có trong hàng đợi đã tải (hoặc nhóm không ở bước đóng gói) → điền mã vào ô tìm để tìm trên server.
+  useEffect(() => {
+    if (!deepLinkCode || listLoading) return
+    const code = deepLinkCode.toUpperCase()
+    const found = [...allGroups, ...packedGroups, ...blockedGroups].find(
+      (g) => (g.groupCode ?? '').toUpperCase() === code,
+    )
+    if (!found && packedLoading) return
+    const target = found ? queueTabForGroup(found, blockedIds) : null
+    const id = window.setTimeout(() => {
+      setTabBootstrapped(true)
+      if (found && target) {
+        setTab(target)
+        setSelectedId(found.id)
+      } else {
+        setQueueQuery(deepLinkCode)
+      }
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev)
+        next.delete('group')
+        return next
+      }, { replace: true })
+    }, 0)
+    return () => window.clearTimeout(id)
+  }, [deepLinkCode, listLoading, packedLoading, allGroups, packedGroups, blockedGroups, blockedIds, setSearchParams])
+
   // Chỉ nhảy tới tab thao tác được.
   useEffect(() => {
-    if (listLoading || tabBootstrapped) return
+    if (listLoading || tabBootstrapped || deepLinkCode) return
     const id = window.setTimeout(() => {
       if (counts.pending + counts.picked > 0) {
         setTab('pending_approval')
@@ -808,6 +859,7 @@ export function PackagingWorkbench() {
   }, [
     listLoading,
     tabBootstrapped,
+    deepLinkCode,
     counts.pending,
     counts.picked,
     counts.partial,
@@ -1530,7 +1582,7 @@ export function PackagingWorkbench() {
               <LoadingSkeleton label={vi ? 'Đang tải…' : 'Loading…'} rows={5} className="p-3" />
             ) : listError ? (
               <p className="p-3 text-sm text-danger">{listError}</p>
-            ) : groups.length === 0 ? (
+            ) : groups.length === 0 && !queueQuery.trim() ? (
               <div className="space-y-1 p-3">
                 <p className="text-sm font-medium text-ink">{empty.title}</p>
                 <p className="text-xs leading-relaxed text-ink-subtle">
@@ -1549,6 +1601,12 @@ export function PackagingWorkbench() {
                   <li key={g.id}>
                     <Button
                       onClick={() => {
+                        // Kết quả tìm trên server có thể thuộc tab khác: chuyển sang đúng tab rồi mở nhóm.
+                        const target = searchingRemote ? queueTabForGroup(g, blockedIds) : null
+                        if (target && target !== tab) {
+                          setTabBootstrapped(true)
+                          setTab(target)
+                        }
                         setSelectedId(g.id)
                         if (desktop) setQueueOpen(false)
                         // Màn hẹp: chi tiết nằm dưới hàng đợi — cuộn tới để thấy ngay nhóm vừa chọn.
@@ -1571,6 +1629,16 @@ export function PackagingWorkbench() {
                           </span>
                         ) : null}
                       </div>
+                      {searchingRemote ? (
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-ink-subtle">
+                          <StatusBadge domain="group" status={g.fulfillmentStatus} locale={vi ? 'vi' : 'en'} />
+                          {queueTabForGroup(g, blockedIds) === null
+                            ? vi
+                              ? 'Không ở bước đóng gói'
+                              : 'Not at the packing step'
+                            : null}
+                        </div>
+                      ) : null}
                       <div className="mt-1.5 flex items-center gap-2 text-xs">
                         <span
                           aria-hidden

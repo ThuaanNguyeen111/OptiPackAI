@@ -59,7 +59,7 @@ describe('computeRecipientKey (29/09/2026, Mục 9.5 AURELLE_MARKETPLACE_DESIGN.
   });
 
   it('chuẩn hóa tên/địa chỉ giống hệt consolidation_key — chữ HOA/thường và khoảng trắng thừa không tạo ra key khác nhau', () => {
-    // (13/10/2026: "Đ"/"đ" nay cũng được gập về "d" — xem test riêng bên dưới.)
+    // ("Đ"/"đ" nay cũng được gập về "d" — xem test riêng bên dưới.)
     const key1 = computeRecipientKey(
       'Nguyễn Văn A',
       '0901234567',
@@ -143,7 +143,7 @@ describe('computeRecipientKey (29/09/2026, Mục 9.5 AURELLE_MARKETPLACE_DESIGN.
 });
 
 //!=============================================
-// G4 (28/10/2026) — SĐT bị sàn che không được dùng để tự gom đơn.
+// SĐT bị sàn che không được dùng để tự gom đơn.
 //!=============================================
 describe('G4 — SĐT bị che (Lazada "8**5")', () => {
   const fields = ['phone', 'address_line1', 'city'];

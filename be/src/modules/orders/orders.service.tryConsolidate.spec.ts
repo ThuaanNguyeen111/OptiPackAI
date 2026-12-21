@@ -3,7 +3,7 @@ import { OrdersService } from './orders.service';
 import { OrderStatus } from './enums/order-status.enum';
 
 //!=============================================
-// 30/09/2026 — tryConsolidate(): chỉ nhập đơn vào nhóm còn "mở", chỉ gộp
+// tryConsolidate: chỉ nhập đơn vào nhóm còn "mở", chỉ gộp
 // đơn cùng platform + shop, và không chuyển nhóm đơn đã có nhóm.
 //!=============================================
 describe('OrdersService — tryConsolidate()', () => {

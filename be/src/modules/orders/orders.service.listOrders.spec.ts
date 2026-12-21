@@ -2,7 +2,7 @@ import { Types } from 'mongoose';
 import { MARKETPLACE_OVERRIDE_STATUSES, OrdersService } from './orders.service';
 import { OrderStatus } from './enums/order-status.enum';
 
-/** (16/11/2026) Mobile tìm đơn theo mã hoặc tên người nhận — BE lọc, không tải 100 đơn rồi lọc trên máy. */
+/** Mobile tìm đơn theo mã hoặc tên người nhận — BE lọc, không tải 100 đơn rồi lọc trên máy. */
 describe('OrdersService.listOrders — tìm theo q', () => {
   let lastQuery: Record<string, unknown> = {};
   let service: OrdersService;
@@ -20,30 +20,35 @@ describe('OrdersService.listOrders — tìm theo q', () => {
     return lastQuery;
   };
 
-  it('khớp mã đơn sàn, số đơn hoặc tên người nhận; tên không phân biệt hoa thường', async () => {
-    const query = await queryOf('  Nguyễn An ');
-    const or = query.$or as Record<string, RegExp>[];
-    expect(or.map((c) => Object.keys(c)[0])).toEqual([
+  // Ô tìm thông minh: điều kiện tìm nằm trong $and (chi tiết ở utils/order-search.util.spec.ts).
+  const searchOf = async (q: string): Promise<Record<string, RegExp>[] | undefined> => {
+    const query = await queryOf(q);
+    const and = query.$and as { $or: Record<string, RegExp>[] }[] | undefined;
+    return and?.[0]?.$or;
+  };
+
+  it('khớp mã đơn sàn, số đơn (chứa chuỗi) hoặc tên người nhận (bỏ dấu, không phân biệt hoa thường)', async () => {
+    const or = (await searchOf('  Nguyen An ')) ?? [];
+    expect(or.slice(0, 3).map((c) => Object.keys(c)[0])).toEqual([
       'platform_order_id',
       'platform_order_number',
       'recipient.full_name',
     ]);
-    const name = or[2]?.['recipient.full_name'];
-    expect(name?.test('ông NGUYỄN AN')).toBe(true);
-    expect(or[0]?.platform_order_id?.test('Nguyễn An')).toBe(true);
+    expect(or[2]?.['recipient.full_name']?.test('ông NGUYỄN AN')).toBe(true);
+    expect(or[0]?.platform_order_id?.test('xx-Nguyen An')).toBe(true);
   });
 
   it('ký tự đặc biệt trong q được hiểu nguyên văn, không thành regex', async () => {
-    const or = (await queryOf('a.c(')).$or as Record<string, RegExp>[];
-    expect(or[2]?.['recipient.full_name']?.test('abc(')).toBe(false);
-    expect(or[2]?.['recipient.full_name']?.test('a.c(')).toBe(true);
+    const or = (await searchOf('a.c(')) ?? [];
+    expect(or[0]?.platform_order_id?.test('abc(')).toBe(false);
+    expect(or[0]?.platform_order_id?.test('a.c(')).toBe(true);
   });
 
   it('q rỗng thì không lọc', async () => {
-    expect((await queryOf('   ')).$or).toBeUndefined();
+    expect((await queryOf('   ')).$and).toBeUndefined();
   });
 
-  // (AOFP-313) Nhóm 1 đơn có consolidated_group_id nhưng is_consolidated=false — lọc thêm is_consolidated thì trả rỗng.
+  // Nhóm 1 đơn có consolidated_group_id nhưng is_consolidated=false — lọc thêm is_consolidated thì trả rỗng.
   it('lọc theo nhóm không thêm is_consolidated', async () => {
     const groupId = '665f1c2a9b1e8a0012345678';
     await service.listOrders({ consolidatedGroupId: groupId, limit: 20 });
@@ -51,12 +56,13 @@ describe('OrdersService.listOrders — tìm theo q', () => {
     expect(lastQuery).not.toHaveProperty('is_consolidated');
   });
 
-  // 21/12/2026 — lọc theo bước kho, khớp cột Trạng thái.
+  // Lọc theo bước kho, khớp cột Trạng thái.
   it('lọc theo bước kho: trạng thái sàn thường + nhóm đúng bước; giữ nguyên ô tìm q', async () => {
     const g = new Types.ObjectId();
     await service.listOrders({ q: 'An', limit: 20, progress: { groupIds: [g], includeUngrouped: false, marketplaceStatus: null } });
-    expect(lastQuery.$or).toBeDefined();
-    const [cond] = lastQuery.$and as { $or: Record<string, unknown>[] }[];
+    const and = lastQuery.$and as { $or: Record<string, unknown>[] }[];
+    expect(and).toHaveLength(2); // [ô tìm, bước kho]
+    const cond = and[1];
     expect(cond?.$or).toEqual([{ status: { $nin: MARKETPLACE_OVERRIDE_STATUSES }, $or: [{ consolidated_group_id: { $in: [g] } }] }]);
   });
 

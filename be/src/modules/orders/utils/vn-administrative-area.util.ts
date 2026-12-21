@@ -2,13 +2,13 @@
  * ===================================================================
  * ĐƠN VỊ HÀNH CHÍNH VIỆT NAM — tách Tỉnh / Quận / Phường từ các phần địa chỉ
  * ===================================================================
- * 08/10/2026 (C1 — tích hợp GHN). Đơn vị vận chuyển (GHN) cần địa chỉ có cấu
+ * (C1 — tích hợp GHN). Đơn vị vận chuyển (GHN) cần địa chỉ có cấu
  * trúc; sàn trả địa chỉ thành nhiều chuỗi rời (Lazada: address3/4/5). Hàm
  * dưới đây THUẦN (không I/O) — chỉ phân loại chuỗi theo TIỀN TỐ hành chính,
  * không tra danh mục. Việc đổi tên → mã GHN làm ở bước sau (address resolver).
  *
  * Vì sao không gán cứng theo vị trí (address3 = tỉnh, address4 = quận...):
- * sau sáp nhập 01/07/2025 nhiều nơi chỉ còn 2 cấp (Tỉnh → Phường), sàn có thể
+ * sau sáp nhập nhiều nơi chỉ còn 2 cấp (Tỉnh → Phường), sàn có thể
  * đẩy phường lên vị trí của quận. Phân loại theo tiền tố trước, vị trí chỉ là
  * phương án cuối cho chuỗi không có tiền tố.
  * ===================================================================
@@ -66,7 +66,7 @@ export function classifyAdministrativeUnit(raw: string): AdministrativeLevel | n
 }
 
 /**
- * Sàn che dữ liệu cá nhân bằng dấu `*` (Lazada thật, 08/10/2026: address3/4/5 trả
+ * Sàn che dữ liệu cá nhân bằng dấu `*` (Lazada thật,: address3/4/5 trả
  * dạng "T**h", "P**h"). Chuỗi đã bị che KHÔNG phải địa danh → bỏ qua, không lưu.
  */
 export function isMaskedValue(value: string): boolean {

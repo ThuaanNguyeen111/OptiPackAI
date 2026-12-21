@@ -2,7 +2,7 @@ import { Types } from 'mongoose';
 import { StockReservationService } from './stock-reservation.service';
 
 //!=============================================
-// 07/12/2026 (10.2) — kiểm kê GIẢM: tính lại giữ chỗ theo TỔNG kho của mã.
+// (10.2) — kiểm kê GIẢM: tính lại giữ chỗ theo TỔNG kho của mã.
 // Nhóm tạo trước giữ trước, nhóm tạo sau nhả trước; nhóm thiếu gắn cờ stock_shortage.
 //!=============================================
 describe('StockReservationService.rebalanceAfterDecrease (10.2)', () => {

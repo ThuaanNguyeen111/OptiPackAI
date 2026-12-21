@@ -15,7 +15,7 @@ import { LazadaOrderSyncScheduler } from './lazada-order-sync.scheduler';
 import { MarketplacePlatform } from '../marketplace-integration/enums/platform.enum';
 
 //!=============================================
-// 15/10/2026 — tiêu chí đồng bộ & gom đơn do Admin cấu hình.
+// Tiêu chí đồng bộ & gom đơn do Admin cấu hình.
 //!=============================================
 
 function policyWith(patch: (p: OrderSyncPolicy) => void): OrderSyncPolicy {
@@ -98,8 +98,8 @@ describe('OrderSyncSettingsService.update — ràng buộc nghiệp vụ', () =>
       platforms: [
         { platform: 'lazada', auto_sync_enabled: true },
         { platform: 'aurelle', auto_sync_enabled: false },
-        { platform: 'chophien', auto_sync_enabled: true }, // AOFP-393
-        { platform: 'tiki', auto_sync_enabled: true }, // 31/10/2026 — Tiki vào danh sách sàn tự đồng bộ
+        { platform: 'chophien', auto_sync_enabled: true },
+        { platform: 'tiki', auto_sync_enabled: true }, // Tiki vào danh sách sàn tự đồng bộ
       ],
     });
   });
@@ -145,7 +145,7 @@ describe('OrdersService.tryConsolidate theo tiêu chí', () => {
     await run();
     const [filter] = orderModel.find.mock.calls[0] as [{ status: unknown; $or: Record<string, unknown>[] }];
     expect(filter.status).toEqual({ $in: UNFULFILLED_ORDER_STATUSES });
-    // 31/10/2026 — giới hạn thời gian chung nằm trong nhánh $or của khoá cơ bản.
+    // Giới hạn thời gian chung nằm trong nhánh $or của khoá cơ bản.
     expect(filter.$or[0]).toMatchObject({ created_at: { $gte: new Date('2026-10-14T10:00:00Z') } });
   });
 });

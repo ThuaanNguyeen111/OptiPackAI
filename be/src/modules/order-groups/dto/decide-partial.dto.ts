@@ -2,7 +2,7 @@ import { ApiProperty } from '@nestjs/swagger';
 import { IsBoolean, IsInt, Min } from 'class-validator';
 
 /**
- * Hướng Y (đã chốt với user 2026-09-10): PARTIAL_NEEDS_REVIEW KHÔNG
+ * PARTIAL_NEEDS_REVIEW KHÔNG
  * tự động đi tiếp — Packaging Staff/Admin phải quyết định:
  *  - approve: true  -> tiếp tục với phần hàng có sẵn (chuyển PICKED)
  *  - approve: false -> hủy, quay lại AWAITING_PACKAGING (làm lại từ đầu)

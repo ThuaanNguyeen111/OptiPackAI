@@ -3,7 +3,7 @@ import { simulateConsolidation } from './consolidation-preview.util';
 import type { PreviewOrderInput } from './consolidation-preview.util';
 
 //!=============================================
-// 31/10/2026 — xem trước quy tắc gộp: mô phỏng trong bộ nhớ.
+// xem trước quy tắc gộp: mô phỏng trong bộ nhớ.
 //!=============================================
 
 const PHONE_ONLY: ConsolidationRule = {

@@ -2527,7 +2527,13 @@ export function WarehousePage() {
                         {canOpenPacking ? (
                           <Button
                             size="sm"
-                            onClick={() => navigate('/app/packing')}
+                            onClick={() =>
+                              navigate(
+                                group?.groupCode
+                                  ? `/app/packing?group=${encodeURIComponent(group.groupCode)}`
+                                  : '/app/packing',
+                              )
+                            }
                           >
                             {vi ? 'Mở bàn đóng gói' : 'Open packing'}
                           </Button>

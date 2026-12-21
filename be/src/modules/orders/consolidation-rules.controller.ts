@@ -61,7 +61,7 @@ function toResponse(state: ConsolidationRulesState): ConsolidationRulesResponse 
 }
 
 /**
- * 31/10/2026 — quy tắc gộp đơn bổ sung (GUIDE_DOC/CONSOLIDATION_RULES_DESIGN.md).
+ * quy tắc gộp đơn bổ sung (GUIDE_DOC/CONSOLIDATION_RULES_DESIGN.md).
  * Admin sửa; Store Owner chỉ xem.
  */
 @ApiTags('Orders')

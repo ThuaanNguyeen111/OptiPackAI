@@ -2,7 +2,7 @@ import { Types } from 'mongoose';
 import { buildOrderGroupResponses } from './order-groups.controller';
 import type { OrderGroupDocument } from './schemas/order-group.schema';
 
-// 17/12/2026 — trang Nhóm đơn cần tên người lấy hàng (hệ thống tự giao lúc tạo nhóm), không chỉ id.
+// trang Nhóm đơn cần tên người lấy hàng (hệ thống tự giao lúc tạo nhóm), không chỉ id.
 describe('buildOrderGroupResponses — assignedStaffName', () => {
   const staffA = new Types.ObjectId();
   const group = (assigned: Types.ObjectId | null): OrderGroupDocument =>

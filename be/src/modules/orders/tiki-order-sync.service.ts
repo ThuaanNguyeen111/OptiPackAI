@@ -39,7 +39,7 @@ const OPEN_ORDER_RECHECK_LIMIT = 100;
 const CONFIRM_RETRY_MS = 5 * 60 * 1000;
 /** Còn ≤ 60 phút tới hạn xác nhận mà vẫn thiếu hàng → báo Store Owner (1 lần). */
 const CONFIRM_WARN_BEFORE_MS = HOUR_MS;
-/** Chỉ nhận đơn kiểu dropship (Thuận chốt 31/10/2026: shop đóng gói, shipper Tiki tới lấy). */
+/** Chỉ nhận đơn kiểu dropship (shop đóng gói, shipper Tiki tới lấy). */
 const SUPPORTED_FULFILLMENT_TYPES = ['dropship'];
 
 export interface TikiSyncResult extends SyncResult {
@@ -49,9 +49,9 @@ export interface TikiSyncResult extends SyncResult {
 
 /**
  * ===================================================================
- * ĐỒNG BỘ ĐƠN TIKI (31/10/2026) — "chạy như Lazada" nhưng đúng cách Tiki khuyên
+ * ĐỒNG BỘ ĐƠN TIKI — "chạy như Lazada" nhưng đúng cách Tiki khuyên
  * ===================================================================
- * Lớp TRIGGER riêng của Tiki (kiến trúc đa sàn đã chốt 09/09: trigger khác nhau, PIPELINE chung):
+ * Lớp TRIGGER riêng của Tiki (kiến trúc đa sàn: trigger khác nhau, PIPELINE chung):
  * 1. Event queue (doc "Get order updates": KHÔNG quét đơn định kỳ rồi so sánh): OptiPack tự tạo
  *    1 hàng đợi + đăng ký ORDER_CREATED_SUCCESSFULLY, ORDER_STATUS_UPDATED; mỗi phút kéo sự kiện,
  *    gửi lại `ack_id` để không nhận lại sự kiện cũ. Sự kiện có thể tới 2 lần — không sao vì mỗi
@@ -60,7 +60,7 @@ export interface TikiSyncResult extends SyncResult {
  *    nhật của Tiki đã bị bỏ vì lỗi) + đọc lại các đơn Tiki còn đang xử lý trong OptiPack.
  * 3. Mỗi mã đơn → GET chi tiết → `mapTikiOrder` → `OrdersService.ingestMappedOrder` (đúng luồng
  *    Lazada: lưu, gom, tạo nhóm, giữ chỗ tồn).
- * 4. Tự "xác nhận đủ hàng" lên Tiki khi nhóm đơn giữ chỗ đủ tồn (Thuận chốt); thiếu hàng → không
+ * 4. Tự "xác nhận đủ hàng" lên Tiki khi nhóm đơn giữ chỗ đủ tồn; thiếu hàng → không
  *    xác nhận, sắp hết hạn thì báo Store Owner xử lý tay.
  * ===================================================================
  */

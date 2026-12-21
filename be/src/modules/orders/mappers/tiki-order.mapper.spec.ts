@@ -3,7 +3,7 @@ import { OrderStatus } from '../enums/order-status.enum';
 import { formatTikiTime, parseTikiTime, type TikiOrderRaw } from '../../marketplace-integration/adapters/tiki.types';
 
 //!=============================================
-// 31/10/2026 — đơn Tiki → đơn OptiPack: chỉ món ở kho nhà bán, số lượng thật, SKU nhà bán,
+// Đơn Tiki → đơn OptiPack: chỉ món ở kho nhà bán, số lượng thật, SKU nhà bán,
 // trạng thái theo bảng Order Status của Tiki, hạn xác nhận đủ hàng (giờ VN).
 //!=============================================
 function first<T>(list: T[]): T {

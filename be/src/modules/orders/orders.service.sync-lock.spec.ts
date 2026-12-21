@@ -2,7 +2,7 @@ import { OrdersService, type SyncResult } from './orders.service';
 import { MarketplacePlatform } from '../marketplace-integration/enums/platform.enum';
 
 //!=============================================
-// AOFP-330 AC4 (19/11/2026) — webhook + cron cùng đồng bộ 1 shop: chỉ 1 lượt chạy một lúc;
+// webhook + cron cùng đồng bộ 1 shop: chỉ 1 lượt chạy một lúc;
 // lượt đến sau được xếp chạy lại ngay sau lượt đang chạy (không mất đơn), Redis lỗi thì chạy không khoá.
 //!=============================================
 function fakeRedis() {

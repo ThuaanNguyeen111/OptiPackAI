@@ -3,7 +3,7 @@ import { OrderGroupsService } from './order-groups.service';
 import { GroupFulfillmentStatus } from './enums/group-fulfillment-status.enum';
 import { ORD_GROUP_ERROR_CODES } from './order-groups.errors';
 import { OrderGroupRegroupService } from './order-group-regroup.service';
-/** 13/11/2026 — liên kết/tách/gộp đã dời sang OrderGroupRegroupService; dựng nó từ đúng các mock của core. */
+/** Liên kết/tách/gộp đã dời sang OrderGroupRegroupService; dựng nó từ đúng các mock của core. */
 /* eslint-disable @typescript-eslint/dot-notation -- đọc field private của core (TS chỉ cho qua ngoặc vuông) */
 function regroupFor(core: OrderGroupsService): OrderGroupRegroupService {
   return new OrderGroupRegroupService(
@@ -19,7 +19,7 @@ function regroupFor(core: OrderGroupsService): OrderGroupRegroupService {
 
 
 //!=============================================
-// 13/10/2026 — LIÊN KẾT TAY nhóm đơn (Coordinator). Dùng khi recipient_key không
+// LIÊN KẾT TAY nhóm đơn (Coordinator). Dùng khi recipient_key không
 // tự khớp (đơn Lazada bị che tên/SĐT/địa chỉ). Nhóm cùng manual_link_id được coi
 // là liên kết: findLinkedGroups trả về, giao chung chuyến được.
 //!=============================================

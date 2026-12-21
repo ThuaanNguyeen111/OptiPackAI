@@ -3,7 +3,7 @@ import { OrderGroupsService } from './order-groups.service';
 import { GroupFulfillmentStatus } from './enums/group-fulfillment-status.enum';
 import { OrderStatus } from '../orders/enums/order-status.enum';
 import { OrderGroupRegroupService } from './order-group-regroup.service';
-/** 13/11/2026 — liên kết/tách/gộp đã dời sang OrderGroupRegroupService; dựng nó từ đúng các mock của core. */
+/** Liên kết/tách/gộp đã dời sang OrderGroupRegroupService; dựng nó từ đúng các mock của core. */
 /* eslint-disable @typescript-eslint/dot-notation -- đọc field private của core (TS chỉ cho qua ngoặc vuông) */
 function regroupFor(core: OrderGroupsService): OrderGroupRegroupService {
   return new OrderGroupRegroupService(
@@ -19,7 +19,6 @@ function regroupFor(core: OrderGroupsService): OrderGroupRegroupService {
 
 
 //!=============================================
-// MỚI (29/09/2026, Mục 9.5 + N1 — AURELLE_MARKETPLACE_DESIGN.md):
 // (1) getOrCreateGroupForOrder() phải set recipient_key khi tạo group mới;
 // (2) cancelIfAllOrdersUnfulfillable() (N1) — tự động hủy nhóm khi mọi
 //     đơn bên trong không còn fulfill được, nhả giữ chỗ đóng gói;
@@ -39,9 +38,8 @@ describe('OrderGroupsService — recipient_key + N1 auto-cancel', () => {
   let pickEventModel: { find: jest.Mock };
   let staffAssignmentService: { autoAssign: jest.Mock };
 
-  // 10/11/2026 (BE-6) — truy vấn Mongoose giả: select/sort/limit/session trả lại chính nó,
-  // lean() / await trả `value`. Trước đây mock rỗng `{}` làm các nhánh phụ (giữ chỗ, trả hàng
-  // dư về kệ, tự giao việc) văng "is not a function" và bị catch nuốt — nhánh không được kiểm.
+  // truy vấn Mongoose giả: select/sort/limit/session trả lại chính nó,
+  // lean() / await trả `value`, để các nhánh phụ (giữ chỗ, trả hàng dư về kệ, tự giao việc) chạy thật.
   function query(value: unknown): Record<string, unknown> {
     const q: Record<string, unknown> = {};
     for (const m of ['select', 'sort', 'limit', 'skip', 'session', 'populate']) q[m] = (): unknown => q;
@@ -93,7 +91,7 @@ describe('OrderGroupsService — recipient_key + N1 auto-cancel', () => {
     staffAssignmentService = { autoAssign: jest.fn().mockResolvedValue({}) };
     packingPlanModel = {
       updateMany: jest.fn().mockResolvedValue({}),
-      // Chưa có phiên đóng gói (kế hoạch packing/packed) → luồng hủy như trước 05/10/2026.
+      // Chưa có phiên đóng gói (kế hoạch packing/packed) → luồng hủy như trước.
       findOne: jest.fn().mockReturnValue({ lean: jest.fn().mockResolvedValue(null) }),
       updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
     };
@@ -228,12 +226,12 @@ describe('OrderGroupsService — recipient_key + N1 auto-cancel', () => {
 
       await service.cancelIfAllOrdersUnfulfillable(groupId);
 
-      // (04/10/2026) Kế hoạch đóng gói đang hoạt động (chưa đóng) → superseded, nhả giữ chỗ thùng.
+      // Kế hoạch đóng gói đang hoạt động (chưa đóng) → superseded, nhả giữ chỗ thùng.
       expect(packingPlanModel.updateMany).toHaveBeenCalledWith(
         { order_group_id: expect.anything() as unknown, is_active: true, status: { $ne: 'packed' } },
         { $set: { is_active: false, status: 'superseded' } },
       );
-      // (09/10/2026) Nhả giữ chỗ tồn kho K5 ngay khi tự hủy.
+      // Nhả giữ chỗ tồn kho K5 ngay khi tự hủy.
       expect(stockReservationService.releaseGroup).toHaveBeenCalledWith(groupId);
       // Store Owner + Admin (broadcast theo role) — 2 lời gọi notify tối thiểu.
       expect(

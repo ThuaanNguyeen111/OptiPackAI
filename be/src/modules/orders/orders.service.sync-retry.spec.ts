@@ -9,7 +9,7 @@ jest.mock('./mappers/lazada-order.mapper', () => ({
 }));
 
 //!=============================================
-// AOFP-320 — đơn lỗi tạm thời (GetOrderItems / map) không được bị bỏ sót: mốc last_polled_at
+// Đơn lỗi tạm thời (GetOrderItems / map) không được bị bỏ sót: mốc last_polled_at
 // chỉ tiến tới ngay trước đơn lỗi để lượt sau kéo lại; lỗi liên tục đủ lượt thì báo ADMIN.
 //!=============================================
 describe('OrdersService.syncShopOrders — thử lại đơn lỗi', () => {

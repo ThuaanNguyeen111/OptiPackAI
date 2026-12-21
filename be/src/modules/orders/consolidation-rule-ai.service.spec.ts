@@ -9,7 +9,7 @@ import { ORD_ERROR_CODES } from './orders.errors';
 import { validateConsolidationRule } from './utils/consolidation-rule.util';
 
 //!=============================================
-// 31/10/2026 — AI dịch câu chữ → quy tắc gộp đơn (chỉ dịch, BE tự kiểm lại).
+// AI dịch câu chữ → quy tắc gộp đơn (chỉ dịch, BE tự kiểm lại).
 //!=============================================
 
 const TEXT = 'Gộp đơn cùng SĐT và cùng phường, khác tên vẫn gộp';

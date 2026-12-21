@@ -44,7 +44,7 @@ class RecipientAddress {
   @Prop({ type: String, trim: true })
   postal_code?: string;
 
-  // 08/10/2026 (C1 — GHN) — địa chỉ có cấu trúc để đổi sang mã của đơn vị vận
+  // (C1 — GHN) — địa chỉ có cấu trúc để đổi sang mã của đơn vị vận
   // chuyển. Tên hành chính nguyên văn từ sàn (chưa chuẩn hoá). Đơn cũ trước
   // 08/10 không có 3 field này (khai optional cho trung thực, Rule DB #23 cần
   // `type:` tường minh vì là union). Không index: không dùng để lọc/sắp xếp.
@@ -103,7 +103,7 @@ class OrderItem {
   status!: OrderStatus;
 }
 
-/** 31/10/2026 — xem `Order.marketplace_meta`. */
+/** xem `Order.marketplace_meta`. */
 @Schema({ _id: false })
 export class MarketplaceMeta {
   @Prop({ type: String, default: null })
@@ -178,11 +178,10 @@ export class Order {
   @Prop({ type: [String], default: [] })
   raw_statuses!: string[];
 
-  // BỔ SUNG (AOFP-XX, 2026-09-15) — luồng "chờ seller xác nhận hủy đơn"
+  // Luồng "chờ seller xác nhận hủy đơn"
   // (O6): buyer yêu cầu hủy, seller có hạn `cancel_trigger_time` để phản
   // hồi trước khi Lazada TỰ ĐỘNG hủy đơn. Field đã có sẵn trong response
-  // GetOrders/GetOrder đang gọi mỗi 10 phút — chỉ là trước đây chưa đọc/
-  // lưu. Dùng để bắn Notification cho Store Owner + Admin (xem
+  // GetOrders/GetOrder. Dùng để bắn Notification cho Store Owner + Admin (xem
   // orders.service.ts, chỗ gọi notificationsService.notify()).
   @Prop({ type: Boolean, default: false })
   need_cancel_confirm!: boolean;
@@ -191,8 +190,8 @@ export class Order {
   is_cancel_pending!: boolean;
 
   /**
-   * 29/10/2026 — cách giao khách chọn trên sàn. Chỉ AURELLE có (`delivery_option` của Open API):
-   * `express` = giao hỏa tốc qua Ahamove (01/12/2026, trước là shop tự giao), hẹn khách `promised_delivery_at` (giờ đặt + 3 giờ).
+   * Cách giao khách chọn trên sàn. Chỉ AURELLE có (`delivery_option` của Open API):
+   * `express` = giao hỏa tốc qua Ahamove (trước là shop tự giao), hẹn khách `promised_delivery_at` (giờ đặt + 3 giờ).
    * Lazada và đơn cũ = `standard` (đơn Lazada vẫn đánh dấu hỏa tốc tay ở cấp nhóm như trước).
    */
   @Prop({ type: String, enum: ['standard', 'express'], default: 'standard' })
@@ -208,7 +207,7 @@ export class Order {
   reverse_order_id!: string | null;
 
   /**
-   * 31/10/2026 — thông tin vận hành riêng của sàn, đọc lại MỖI lần đồng bộ (sàn là nguồn sự
+   * Thông tin vận hành riêng của sàn, đọc lại MỖI lần đồng bộ (sàn là nguồn sự
    * thật). Hiện chỉ Tiki: `fulfillment_type` (dropship...), `warehouse_code` (kho Tiki của đơn —
    * tra `seller_inventory_id` khi xác nhận), `confirmation_status` (shop đã báo đủ hàng chưa:
    * pending | confirmed | canceled | not_required), `confirm_sla_at` (hạn báo đủ hàng).
@@ -217,7 +216,7 @@ export class Order {
   @Prop({ type: MarketplaceMetaSchema, default: null })
   marketplace_meta!: MarketplaceMeta | null;
 
-  /** 31/10/2026 — OptiPack tự ghi khi gọi "xác nhận đủ hàng" lên sàn (không do đồng bộ ghi đè). */
+  /** OptiPack tự ghi khi gọi "xác nhận đủ hàng" lên sàn (không do đồng bộ ghi đè). */
   @Prop({ type: Date, default: null })
   marketplace_confirm_attempted_at!: Date | null;
 
@@ -235,7 +234,7 @@ export class Order {
   @Prop({ type: String, required: true })
   consolidation_key!: string;
 
-  // 31/10/2026 — khoá theo QUY TẮC GỘP BỔ SUNG do Admin tạo ("<rule_id>:<sha256>", mỗi quy tắc
+  // Khoá theo QUY TẮC GỘP BỔ SUNG do Admin tạo ("<rule_id>:<sha256>", mỗi quy tắc
   // tối đa 1 khoá, ≤ 10 quy tắc). Gộp được khi trùng consolidation_key HOẶC trùng 1 khoá ở đây.
   // Xem utils/consolidation-rule.util.ts. Đơn cũ không có trường → coi như [].
   @Prop({ type: [String], default: [] })
@@ -258,12 +257,12 @@ export class Order {
   @Prop({ type: Number, default: null, min: 0 })
   shipping_fee!: number | null;
 
-  // 26/11/2026 — tiền phần kho giao thiếu (chọn "Giao phần có sẵn"); 0 = giao đủ. Tiền hãng thu
+  // Tiền phần kho giao thiếu (chọn "Giao phần có sẵn"); 0 = giao đủ. Tiền hãng thu
   // hộ và doanh thu đã giao = total_amount − giá trị này (phí ship giữ nguyên).
   @Prop({ type: Number, default: 0, min: 0 })
   short_shipped_amount?: number;
 
-  // 27/11/2026 — chỉ AURELLE: khách trả lời đề nghị giao thiếu trên website. pending = chưa trả lời,
+  // Chỉ AURELLE: khách trả lời đề nghị giao thiếu trên website. pending = chưa trả lời,
   // accepted = đồng ý nhận phần có sẵn (hủy đơn thì status = canceled như mọi đơn hủy). null = không có đề nghị.
   @Prop({ type: String, enum: ['pending', 'accepted', null], default: null })
   short_ship_decision?: 'pending' | 'accepted' | null;
@@ -271,7 +270,7 @@ export class Order {
   @Prop({ type: String, required: true, default: 'VND' })
   currency!: string;
 
-  // AOFP-319 — cách khách trả tiền do sàn gửi (VD 'COD'); null = sàn không gửi. Quyết định
+  // Cách khách trả tiền do sàn gửi (VD 'COD'); null = sàn không gửi. Quyết định
   // tiền hãng thu hộ khi tạo vận đơn (shipping/utils/cod.util.ts).
   @Prop({ type: String, default: null })
   payment_method?: string | null;
@@ -318,7 +317,7 @@ export class Order {
   updated_at?: Date;
 
   /**
-   * AOFP-330 — đơn đã hủy nhưng nhóm đơn CHƯA xử lý xong (nhả giữ chỗ, tháo kiện, hủy nhóm).
+   * Đơn đã hủy nhưng nhóm đơn CHƯA xử lý xong (nhả giữ chỗ, tháo kiện, hủy nhóm).
    * Ghi cùng transaction với việc hủy đơn; xoá khi xử lý nhóm xong. Cron 5 phút quét lại.
    * Không có default → vắng mặt ở đơn bình thường.
    */
@@ -328,7 +327,7 @@ export class Order {
 
 export const OrderSchema = SchemaFactory.createForClass(Order);
 
-// AOFP-330 — chỉ index đơn đang chờ xử lý nhóm (rất ít) cho cron quét lại.
+// Chỉ index đơn đang chờ xử lý nhóm (rất ít) cho cron quét lại.
 OrderSchema.index({ group_resync_pending: 1 }, { partialFilterExpression: { group_resync_pending: true } });
 
 /**
@@ -351,7 +350,7 @@ OrderSchema.index(
  *     cần bước SORT_KEY_GENERATOR (in-memory sort) tốn thêm bộ nhớ.
  */
 OrderSchema.index({ shop_id: 1, status: 1, created_at: -1 });
-// AOFP-338 — Tổng quan gộp đơn nhận theo khoảng ngày (mọi shop): $match created_at.
+// Tổng quan gộp đơn nhận theo khoảng ngày (mọi shop): $match created_at.
 OrderSchema.index({ created_at: 1 });
 
 /**
@@ -366,7 +365,7 @@ OrderSchema.index(
   { consolidation_key: 1 },
   { partialFilterExpression: { status: { $in: UNFULFILLED_ORDER_STATUSES } } },
 );
-// 31/10/2026 — multikey, cùng điều kiện partial: mỗi nhánh $or của tryConsolidate dùng 1 IXSCAN.
+// multikey, cùng điều kiện partial: mỗi nhánh $or của tryConsolidate dùng 1 IXSCAN.
 OrderSchema.index(
   { consolidation_keys: 1 },
   { partialFilterExpression: { status: { $in: UNFULFILLED_ORDER_STATUSES } } },
@@ -374,7 +373,7 @@ OrderSchema.index(
 
 /**
  * (d) Tra cứu theo nhóm (`find({ consolidated_group_id })`, đếm đơn của nhóm, lấy hàng, đóng gói).
- *     🔄 ĐÃ ĐỔI 10/11/2026 (BE-3): bỏ partial `is_consolidated: true`. Nhóm 1 đơn vẫn có
+ *     Bỏ partial `is_consolidated: true`. Nhóm 1 đơn vẫn có
  *     `consolidated_group_id` nhưng `is_consolidated = false`, và mọi truy vấn theo nhóm
  *     không lọc `is_consolidated` → planner không dùng được index partial, quét cả bảng.
  *     Index thường: gần như mọi đơn đều thuộc 1 nhóm (backfill 15 phút), nên partial cũng

@@ -5,16 +5,13 @@ import { NOT_PACKABLE_ORDER_STATUSES, OrderStatus } from '../orders/enums/order-
 import { ORD_GROUP_ERROR_CODES } from './order-groups.errors';
 
 //!=============================================
-// FIX bug (AOFP-XX, 2026-09-15, mở rộng cùng ngày): getPackableItemsForGroup()
-// trước đây KHÔNG lọc đơn status=canceled — hàng của đơn đã hủy vẫn bị
-// tính vào gợi ý đóng gói (Packaging) VÀ Picking List (Warehouse, tái
-// dùng đúng hàm này). Mở rộng thêm: cũng lọc nhóm "sự cố logistics thật"
-// (LOST/DAMAGED_BY_3PL/PACKAGE_SCRAPPED...) — hàng đã báo sự cố thì
-// không còn gì để đóng gói/đi lấy, y hệt lý do lọc CANCELED. Test tập
+// getPackableItemsForGroup lọc bỏ đơn status=canceled và nhóm "sự cố logistics thật"
+// (LOST/DAMAGED_BY_3PL/PACKAGE_SCRAPPED...) — hàng đó không còn gì để đóng gói/đi lấy.
+// Dùng cho cả gợi ý đóng gói (Packaging) VÀ Picking List (Warehouse). Test tập
 // trung đúng 2 hành vi: (1) lọc bỏ NOT_PACKABLE_ORDER_STATUSES, (2) group
 // toàn bộ đơn không packable -> throw rõ ràng, không trả items rỗng
 // âm thầm.
-// BỔ SUNG (19/09/2026): thêm test cho crash thật 500 khi product_master
+// Thêm test cho crash thật 500 khi product_master
 // tìm thấy nhưng thiếu field `dimension` (xem test riêng cuối file) —
 // mapping Product Master KHÔNG còn "ngoài phạm vi" như comment cũ ghi.
 //!=============================================
@@ -167,7 +164,7 @@ describe('OrderGroupsService — getPackableItemsForGroup (lọc đơn canceled 
   });
 
   //!=============================================
-  // FIX (AOFP-XX, 19/09/2026, báo cáo thật): document product_master TÌM
+  // document product_master TÌM
   // THẤY (không phải trường hợp "thiếu hẳn" đã test ở trên) nhưng field
   // `dimension` lại thiếu/undefined (dữ liệu chèn tay bỏ qua validation
   // Mongoose — schema khai dimension required:true nên code ứng dụng

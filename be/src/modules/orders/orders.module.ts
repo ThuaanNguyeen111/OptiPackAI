@@ -36,18 +36,18 @@ import { ConsolidationRuleAiService } from './consolidation-rule-ai.service';
   imports: [
     MongooseModule.forFeature([
       { name: Order.name, schema: OrderSchema },
-      { name: OrderSyncSettings.name, schema: OrderSyncSettingsSchema }, // 15/10/2026 — tiêu chí đồng bộ & gom đơn
+      { name: OrderSyncSettings.name, schema: OrderSyncSettingsSchema }, // Tiêu chí đồng bộ & gom đơn
     ]),
     MarketplaceIntegrationModule,
     NotificationsModule,
-    // BỔ SUNG (21/09/2026, báo cáo thật từ FE) — tạo OrderGroup ngay
+    // Tạo OrderGroup ngay
     // sau sync (xem hook trong orders.service.ts). AN TOÀN, không
     // circular — OrderGroupsModule chủ động KHÔNG import OrdersModule
     // ngược lại (đã dự đoán trước, xem comment trong order-groups.module.ts).
     OrderGroupsModule,
   ],
   controllers: [OrdersController, OrderSyncSettingsController, ConsolidationRulesController],
-  // 31/10/2026 — Tiki: đồng bộ qua event queue + quét dự phòng (lớp trigger riêng, pipeline chung).
+  // Tiki: đồng bộ qua event queue + quét dự phòng (lớp trigger riêng, pipeline chung).
   providers: [
     OrdersService,
     LazadaOrderSyncScheduler,

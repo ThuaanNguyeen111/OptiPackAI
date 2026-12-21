@@ -2,7 +2,7 @@ import { Types } from 'mongoose';
 import { OrderGroupsService } from './order-groups.service';
 import { GroupFulfillmentStatus } from './enums/group-fulfillment-status.enum';
 
-// AOFP-520 — nhóm mới nằm ở awaiting_packaging tới khi nhân viên bấm «Bắt đầu lấy hàng»;
+// Nhóm mới nằm ở awaiting_packaging tới khi nhân viên bấm «Bắt đầu lấy hàng»;
 // cron chỉ gán lại người cho nhóm gán lỗi lúc tạo, không tự chuyển sang picking.
 describe('OrderGroupsService.assignUnassignedAwaitingGroups', () => {
   function build(groups: Record<string, unknown>[], activeOrders: number): {
@@ -60,7 +60,7 @@ describe('OrderGroupsService.assignUnassignedAwaitingGroups', () => {
   });
 });
 
-// (09/10/2026) Chi tiết nhóm đơn trả kèm các đơn bên trong cho staff vận hành.
+// Chi tiết nhóm đơn trả kèm các đơn bên trong cho staff vận hành.
 describe('OrderGroupsService.listOrdersInGroup', () => {
   it('trả đơn kèm người nhận và món đã gộp theo SKU', async () => {
     const groupId = new Types.ObjectId();

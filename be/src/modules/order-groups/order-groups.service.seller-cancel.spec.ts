@@ -5,7 +5,7 @@ import { OrderStatus } from '../orders/enums/order-status.enum';
 import { GroupFulfillmentStatus } from './enums/group-fulfillment-status.enum';
 
 //!=============================================
-// AOFP-330 AC2 (19/11/2026) — người bán hủy đơn: hủy đơn + xếp lịch báo website + nhật ký chung 1
+// Người bán hủy đơn: hủy đơn + xếp lịch báo website + nhật ký chung 1
 // transaction; báo sàn lỗi → lỗi lan ra, không xử lý nhóm (transaction thật sẽ rollback đơn).
 // Xử lý nhóm lỗi → cờ group_resync_pending còn, cron xử lý lại.
 //!=============================================

@@ -1,7 +1,7 @@
 /**
  * ===================================================================
  * addBusinessHours() — Đơn Hỏa Tốc, giờ hành chính 8h-17h, TÍNH CẢ
- * THỨ 7, KHÔNG tính Chủ Nhật (đã xác nhận với user 2026-09-10).
+ * THỨ 7, KHÔNG tính Chủ Nhật (đã xác nhận với user).
  * ===================================================================
  * KHÔNG được cộng đơn giản `start + hours` — phải bỏ qua giờ ngoài
  * [8h,17h) và Chủ Nhật, cộng dồn sang ngày làm việc tiếp theo nếu

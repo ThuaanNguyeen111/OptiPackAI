@@ -4,7 +4,7 @@ import type { RuleKeyOrderInput } from './consolidation-rule.util';
 
 /**
  * ===================================================================
- * XEM TRƯỚC QUY TẮC GỘP (31/10/2026) — mô phỏng trong bộ nhớ, KHÔNG ghi DB
+ * XEM TRƯỚC QUY TẮC GỘP — mô phỏng trong bộ nhớ, KHÔNG ghi DB
  * ===================================================================
  * Duyệt đơn theo `created_at` tăng dần, mỗi đơn tìm đơn CŨ NHẤT trước nó cùng
  * platform + shop trùng khoá cơ bản (trong giới hạn chung) HOẶC trùng khoá của 1
