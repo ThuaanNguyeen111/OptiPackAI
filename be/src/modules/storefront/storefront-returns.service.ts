@@ -204,6 +204,27 @@ export class StorefrontReturnsService {
       }
       seen.add(item.sku);
     }
+
+    // 21/12/2026 — chỉ nhận trả TOÀN BỘ đơn: mọi sản phẩm đã giao phải có mặt, đúng số lượng còn lại.
+    // Phần người bán báo giao thiếu (short_quantity) khách chưa nhận nên không tính vào số phải trả.
+    const requested = new Map(dto.items.map((item) => [item.sku, item.quantity]));
+    const mustReturn = new Map<string, number>();
+    for (const item of items) {
+      const delivered = item.quantity - ((item.short_quantity as number | undefined) ?? 0);
+      mustReturn.set(item.sku_snapshot, (mustReturn.get(item.sku_snapshot) ?? 0) + delivered);
+    }
+    for (const request of earlier) {
+      for (const item of request.items) mustReturn.set(item.sku, (mustReturn.get(item.sku) ?? 0) - item.quantity);
+    }
+    const missing = [...mustReturn].filter(([sku, quantity]) => quantity > 0 && requested.get(sku) !== quantity);
+    if (missing.length > 0) {
+      throw new BadRequestException(
+        sfError(
+          SF_ERROR_CODES.RETURN_PARTIAL_NOT_ALLOWED,
+          'Cửa hàng chỉ nhận trả toàn bộ đơn hàng. Vui lòng trả đủ tất cả sản phẩm, đúng số lượng đã nhận.',
+        ),
+      );
+    }
   }
 
   private toResponse(doc: StorefrontReturnRequestDocument, orderNumber: string) {

@@ -37,6 +37,7 @@ Response yêu cầu trả hàng: `id`, `orderId`, `orderNumber`, `type`, `status
 | `SF_RETURN_ORDER_NOT_DELIVERED` | 409 | Đơn chưa giao thành công |
 | `SF_RETURN_WINDOW_EXPIRED` | 409 | Quá 15 ngày kể từ khi nhận hàng |
 | `SF_RETURN_INVALID_ITEMS` | 400 | Sản phẩm không thuộc đơn, chọn trùng, hoặc vượt số lượng còn được trả (đã trừ các yêu cầu trước không bị từ chối/hủy) |
+| `SF_RETURN_PARTIAL_NOT_ALLOWED` | 400 | 21/12/2026 — chỉ nhận trả TOÀN BỘ đơn: thiếu sản phẩm hoặc sai số lượng so với phần đã nhận (không tính phần giao thiếu) |
 | `SF_RETURN_OPEN_EXISTS` | 409 | Đơn đang có yêu cầu trả hàng chưa xử lý xong (cũng chặn ở DB bằng index duy nhất — 2 lần bấm cùng lúc không tạo 2 phiếu) |
 | `SF_RETURN_NOT_FOUND` | 404 | Không có / không phải của khách |
 
