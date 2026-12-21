@@ -303,6 +303,9 @@ export type BoxComparisonRow = {
   billableWeightG: number | null
   packagingCostVnd: number | null
   fillRatio: number | null
+  /** Số kiện carton dưới 80% / số thùng cắt hạ: 2 bậc ngay sau số kiện. null/thiếu = không dùng được / kế hoạch cũ. */
+  lowFill?: number | null
+  cuts?: number | null
   folds: number | null
   estimatedWeightG: number | null
   /** Thùng trống còn lại. null = không xét tồn. */

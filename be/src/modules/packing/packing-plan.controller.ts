@@ -120,6 +120,9 @@ export interface BoxComparisonResponse {
     billableWeightG: number | null;
     packagingCostVnd: number | null;
     fillRatio: number | null;
+    /** Số kiện carton dưới 80% / số thùng cắt hạ — 2 bậc ngay sau số kiện; null = không dùng được / kế hoạch cũ. */
+    lowFill: number | null;
+    cuts: number | null;
     folds: number | null;
     estimatedWeightG: number | null;
     available: number | null;
@@ -158,6 +161,8 @@ export function toBoxComparisonResponse(c: PlanBoxComparison | null | undefined)
       billableWeightG: r.billable_weight_g,
       packagingCostVnd: r.packaging_cost_vnd,
       fillRatio: r.fill_ratio,
+      lowFill: r.low_fill ?? null,
+      cuts: r.cuts ?? null,
       folds: r.folds,
       estimatedWeightG: r.estimated_weight_g,
       available: r.available,
