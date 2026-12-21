@@ -297,6 +297,16 @@ const toRung = (st: TraceStep): Rung => ({
           {l}
         </span>
       ))}
+      {st.detail && st.detail.length > 0 ? (
+        <span className="mt-1.5 block space-y-0.5 text-ink-subtle">
+          <span className="block font-medium">Cách đếm:</span>
+          {st.detail.map((l, i) => (
+            <span key={i} className="block">
+              {l}
+            </span>
+          ))}
+        </span>
+      ) : null}
       {st.rule ? <span className="mt-1 block italic text-ink-subtle">{st.rule}</span> : null}
     </>
   ),
@@ -455,7 +465,7 @@ function funnelRungs(rows: BoxComparisonRow[], prefer: SolvePreference): { rungs
           <>
             {tiePrefix}
             {s.tier.label}
-            {s.tier.fmt ? ` (tốt nhất ${s.tier.fmt(s.bestValue)})` : ''}: bỏ {String(s.dropped.length)} loại kém hơn → còn {String(before)} − {String(s.dropped.length)} = {String(s.kept.length)} loại ({s.kept.map((r) => r.boxCode).join(', ')}).
+            {s.tier.fmt ? ` (tốt nhất ${s.tier.fmt(s.bestValue)})` : ''}: bỏ {String(s.dropped.length)} loại kém hơn → còn {String(before)} − {String(s.dropped.length)} = {String(s.kept.length)} loại{s.kept.length <= 3 ? ` (${s.kept.map((r) => r.boxCode).join(', ')})` : ''}.
             {s.kept.length === 1 ? ` Chỉ còn đúng 1 loại nên chốt ${s.kept[0]?.boxCode ?? ''}.` : ''}
           </>
         ),
@@ -548,8 +558,7 @@ function RungList({ rungs, numbered = true }: { rungs: Rung[]; numbered?: boolea
                 <p className="mt-0.5 text-xs font-medium text-ink tabular-nums">
                   {rung.from != null ? `${num(rung.from)}${rung.fromUnit ? ` ${rung.fromUnit}` : ''} → ${rung.fromUnit ? '' : rung.sampled ? 'thử ' : 'còn '}` : ''}
                   {num(rung.count)} {rung.unit ?? ''}
-                  {rung.sampled ? <span className="text-ink-subtle"> · chọn thử</span> : null}
-                  {removed != null ? <span className={removed > 0 ? 'text-danger' : 'text-ink-subtle'}> · {removed > 0 ? `loại ${num(removed)}` : 'không loại'}</span> : null}
+                  {removed != null ? <span className={removed > 0 ? 'text-danger' : 'text-ink-subtle'}> · {removed > 0 ? `bỏ ${num(removed)}` : 'không bỏ'}</span> : null}
                 </p>
               )}
               <p className="mt-0.5 text-xs leading-relaxed text-ink-muted">{rung.note}</p>
@@ -557,7 +566,7 @@ function RungList({ rungs, numbered = true }: { rungs: Rung[]; numbered?: boolea
                 <details className="group mt-1">
                   <summary className="flex cursor-pointer list-none items-center gap-1 text-xs font-medium text-primary [&::-webkit-details-marker]:hidden">
                     <ChevronRight className="size-3.5 transition-transform group-open:rotate-90" aria-hidden />
-                    Xem {rung.dropped.length} loại bị loại
+                    Xem {rung.dropped.length} {rung.unit ?? 'loại'} bị bỏ
                   </summary>
                   <ul className="mt-1.5 space-y-0.5 border-l-2 border-danger/30 pl-2.5 text-xs text-ink-muted">
                     {rung.dropped.map((r) => (

@@ -19,6 +19,8 @@ export type TraceStep = {
   title: string
   method: string
   lines: string[]
+  /** Phép đếm chi tiết (số vòng, công thức) — hiện nhạt dưới phần giải thích bằng lời. */
+  detail?: string[]
   rule?: string
 }
 
@@ -117,7 +119,7 @@ export function searchSteps(order: PlanOrder): TraceStep[] {
           sampled: true,
           title: 'Thử cách xếp',
           method: 'BRKGA',
-          lines: (() => {
+          ...(() => {
             const pop = Math.max(4, s.populationSize ?? 0)
             const elite = Math.max(1, Math.round(pop * 0.15))
             const mutant = Math.max(1, Math.round(pop * 0.15))
@@ -160,17 +162,23 @@ export function searchSteps(order: PlanOrder): TraceStep[] {
                     `Tổng số cách đã chấm: ${sumParts.join(' + ')} = ${n(s.evaluations)} cách${divNote ? ` (${divNote})` : ''}.`,
                   ]
                 : [`Vòng 1: bày ra ${n(s.evaluations)} cách${popFormula} gồm ${n(seeds)} mẹo kinh nghiệm + ${n(Math.max(0, s.evaluations - seeds))} ngẫu nhiên → chấm hết ${n(s.evaluations)} cách.`]
+            const rounds = s.generations > 0 ? 1 + fullRounds + (rem > 0 ? 1 : 0) : 1
+            const after = s.bestAt != null ? Math.max(0, s.evaluations - s.bestAt) : 0
             const bestLabel =
               s.bestAt != null
                 ? [
-                    `Kết quả: ngay lần thử #${n(s.bestAt)}${s.bestAt <= SEED_NAMES.length ? ` (mẹo: ${SEED_NAMES[s.bestAt - 1]})` : ''} đã tốt nhất${s.improvements > 0 ? `; có ${n(s.improvements)} vòng tìm ra cách tốt hơn` : '; các vòng sau không tìm được cách nào hơn'}.`,
+                    `Kết quả: cách tốt nhất tìm ra ở lần thử thứ ${n(s.bestAt)}${s.bestAt <= SEED_NAMES.length ? ` (mẹo: ${SEED_NAMES[s.bestAt - 1]})` : ''}${after > 0 ? `; ${n(after)} lần thử sau đó không có cách nào hơn` : ''}.`,
                   ]
                 : []
-            return [
-              ...(s.space ? [`Đơn có ${n(s.space.units)} món nên có quá nhiều cách xếp (${formatCompactCount(space?.total ?? 0)} cách), máy không thể thử hết từng cái một.`] : []),
-              ...roundLines,
-              ...bestLabel,
-            ]
+            // Lời trước, phép đếm sau: người xem hiểu máy làm gì rồi mới cần đến con số.
+            return {
+              lines: [
+                ...(s.space ? [`Đơn có ${n(s.space.units)} món nên có ${formatCompactCount(space?.total ?? 0)} cách xếp — thử hết từng cách thì không bao giờ xong.`] : []),
+                `Máy làm như chọn giống: mỗi vòng có ${n(pop)} cách xếp; giữ những cách tốt nhất, ghép chúng với nhau thành cách mới, thêm vài cách ngẫu nhiên để khỏi bỏ sót, rồi chấm điểm lại. Sau ${n(rounds)} vòng, máy đã chấm ${n(s.evaluations)} cách.`,
+                ...bestLabel,
+              ],
+              detail: roundLines,
+            }
           })(),
           ...(space ? { rule: `Công thức không gian: ${space.text}.` } : {}),
         },
