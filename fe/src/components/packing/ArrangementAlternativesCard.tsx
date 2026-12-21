@@ -6,7 +6,6 @@ import { packStepsForParcel } from '../../utils/packing-layout'
 import { packOptionsFor } from '../../utils/packing-materials'
 import type { ArrangementAlternative, ArrangementAlternatives, ArrangementVerdict, PackingPlan } from '../../types/packing-plan'
 import { Button } from '../ui/Button'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/Dialog'
 import { PROOF_VERDICT } from './solver-trace'
 
 const Packing3DBoxViewer = lazy(() =>
@@ -51,95 +50,6 @@ function visibleSteps(total: number, failed: number | null): Set<number> {
   const keep = new Set([1, 2, total])
   if (failed != null) [failed - 1, failed, failed + 1].forEach((n) => n >= 1 && n <= total && keep.add(n))
   return keep
-}
-
-/** Tầng = các món cùng độ cao đáy (làm tròn mm); món cùng tầng không chồng nhau nên đánh số rõ được. */
-function layersOf(placements: StepPlacement[]): number[] {
-  return [...new Set(placements.map((p) => Math.round(p.z)))].sort((a, b) => a - b)
-}
-
-/** Sơ đồ nhìn từ trên xuống theo từng tầng: tầng đang xem đánh số, tầng dưới mờ làm nền; món sai tô đỏ. */
-function TopView({ row }: { row: ArrangementAlternative }) {
-  const inner = row.box?.innerMm
-  const layers = useMemo(() => layersOf(row.placements), [row.placements])
-  const failedZ = row.failedStep != null ? row.placements[row.failedStep - 1]?.z : undefined
-  const [picked, setPicked] = useState<number | null>(null)
-  if (!inner) return null
-  const current = picked ?? (failedZ != null ? layers.indexOf(Math.round(failedZ)) : 0)
-  const z = layers[current] ?? 0
-  const bad = new Set(row.failedItemKeys)
-  // Khung vẽ ôm cả món lòi ra ngoài lòng thùng (cách xếp sai) để thấy chỗ vượt.
-  const minX = Math.min(0, ...row.placements.map((p) => p.x))
-  const minY = Math.min(0, ...row.placements.map((p) => p.y))
-  const maxX = Math.max(inner.lengthMm, ...row.placements.map((p) => p.x + p.dx))
-  const maxY = Math.max(inner.widthMm, ...row.placements.map((p) => p.y + p.dy))
-  const pad = Math.max(maxX - minX, maxY - minY) * 0.03
-  const base = Math.min(inner.lengthMm, inner.widthMm) * 0.12
-  const below = row.placements.filter((p) => Math.round(p.z) < z)
-  const here = row.placements.filter((p) => Math.round(p.z) === z)
-  return (
-    <figure className="w-40 shrink-0 space-y-1.5">
-      <svg
-        viewBox={`${String(minX - pad)} ${String(minY - pad)} ${String(maxX - minX + pad * 2)} ${String(maxY - minY + pad * 2)}`}
-        className="block w-full"
-        role="img"
-        aria-label={`Nhìn từ trên xuống lòng thùng ${row.box?.code ?? ''}, tầng ${String(current + 1)}/${String(layers.length)}`}
-      >
-        <rect width={inner.lengthMm} height={inner.widthMm} rx={6} className="fill-surface-sunken stroke-line-strong" strokeWidth={3} />
-        {below.map((p) => (
-          <rect key={p.itemKey} x={p.x} y={p.y} width={p.dx} height={p.dy} rx={3} className="fill-surface-alt stroke-line" strokeWidth={1.5} />
-        ))}
-        {here.map((p) => {
-          const hit = bad.has(p.itemKey)
-          const size = Math.min(base, p.dx * 0.45, p.dy * 0.6)
-          return (
-            <g key={p.itemKey}>
-              <title>{`B${String(p.step)} ${p.sku}`}</title>
-              <rect
-                x={p.x}
-                y={p.y}
-                width={p.dx}
-                height={p.dy}
-                rx={3}
-                className={hit ? 'fill-danger-soft stroke-danger' : 'fill-primary-soft stroke-primary'}
-                strokeWidth={hit ? 4 : 2}
-              />
-              <text
-                x={p.x + p.dx / 2}
-                y={p.y + p.dy / 2}
-                dominantBaseline="central"
-                textAnchor="middle"
-                fontSize={size}
-                className={`font-semibold ${hit ? 'fill-danger' : 'fill-ink'}`}
-              >
-                {p.step}
-              </text>
-            </g>
-          )
-        })}
-      </svg>
-      <figcaption className="text-center text-xs text-ink-subtle">
-        Nhìn từ trên · tầng {current + 1}/{layers.length}
-      </figcaption>
-      {layers.length > 1 && (
-        <div className="flex flex-wrap justify-center gap-1" role="group" aria-label="Chọn tầng">
-          {layers.map((_, i) => (
-            <Button
-              key={i}
-              size="sm"
-              variant={i === current ? 'secondary' : 'ghost'}
-              aria-pressed={i === current}
-              aria-label={`Tầng ${String(i + 1)}`}
-              onClick={() => setPicked(i)}
-              className="h-6 min-w-6 px-1.5 text-xs tabular-nums"
-            >
-              {i + 1}
-            </Button>
-          ))}
-        </div>
-      )}
-    </figure>
-  )
 }
 
 /** Từng bước đặt món: số bước, mã hàng, nằm ở đâu. Bước sai tô đỏ, bước sau đó mờ. */
@@ -191,9 +101,8 @@ export function StepChain({ row }: { row: ArrangementAlternative }) {
   })
   flush(total + 1)
   return (
-    <div className="flex flex-wrap items-start gap-3">
-      <TopView row={row} />
-      <div className="min-w-56 flex-1">
+    <div>
+      <div>
         <ol className="divide-y divide-line overflow-hidden rounded-md border border-line text-xs" aria-label="Các bước xếp">
           {items}
         </ol>
@@ -208,11 +117,18 @@ export function StepChain({ row }: { row: ArrangementAlternative }) {
   )
 }
 
-function AlternativeRow({ row, onView }: { row: ArrangementAlternative; onView?: (row: ArrangementAlternative) => void }) {
+type Select = { selected: ArrangementAlternative | null; onSelect: (row: ArrangementAlternative) => void }
+
+function AlternativeRow({ row, select }: { row: ArrangementAlternative; select?: Select }) {
   const v = VERDICT[row.verdict]
   const failedAt = row.failedStep != null ? row.placements[row.failedStep - 1] : undefined
+  const viewable = select != null && row.box != null && row.placements.length > 0
+  const active = viewable && select.selected === row
   return (
-    <li className="space-y-2.5 border-t border-line py-3 first:border-t-0 first:pt-1">
+    <li
+      className={`space-y-2.5 border-t border-line px-3 py-3 first:border-t-0 ${active ? 'rounded-md bg-primary-soft' : ''}`}
+      aria-current={active ? 'true' : undefined}
+    >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 space-y-0.5">
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium text-ink">
@@ -235,10 +151,16 @@ function AlternativeRow({ row, onView }: { row: ArrangementAlternative; onView?:
             {detail(row.reason)}
           </p>
         </div>
-        {onView && row.box && row.placements.length > 0 && (
-          <Button variant="secondary" size="sm" className="shrink-0" onClick={() => onView(row)}>
+        {viewable && (
+          <Button
+            variant={active ? 'primary' : 'secondary'}
+            size="sm"
+            className="shrink-0"
+            aria-pressed={active}
+            onClick={() => select.onSelect(row)}
+          >
             <Box className="size-4" aria-hidden />
-            Xem 3D
+            {active ? 'Đang xem' : 'Xem 3D'}
           </Button>
         )}
       </div>
@@ -247,14 +169,14 @@ function AlternativeRow({ row, onView }: { row: ArrangementAlternative; onView?:
   )
 }
 
-function Group({ title, rows, onView }: { title: string; rows: ArrangementAlternative[]; onView?: (row: ArrangementAlternative) => void }) {
+function Group({ title, rows, select }: { title: string; rows: ArrangementAlternative[]; select?: Select }) {
   if (rows.length === 0) return null
   return (
     <div>
       <h4 className="mb-1 text-xs font-semibold text-ink-muted">{title}</h4>
       <ul>
         {rows.map((r, i) => (
-          <AlternativeRow key={i} row={r} onView={onView} />
+          <AlternativeRow key={i} row={r} select={select} />
         ))}
       </ul>
     </div>
@@ -262,7 +184,7 @@ function Group({ title, rows, onView }: { title: string; rows: ArrangementAltern
 }
 
 /** Danh sách cách xếp (thuần, để test): cách đang chọn → cách khác trong cùng thùng → đổi thùng. */
-export function AlternativesList({ data, onView }: { data: ArrangementAlternatives; onView?: (row: ArrangementAlternative) => void }) {
+export function AlternativesList({ data, select }: { data: ArrangementAlternatives; select?: Select }) {
   if (data.unavailableReason) return <p className="text-sm text-ink-muted">{data.unavailableReason}</p>
   if (data.rows.length === 0) return <p className="text-sm text-ink-muted">Không có cách xếp khác để so.</p>
   const chosen = data.rows.filter((r) => r.kind === 'chosen')
@@ -271,9 +193,9 @@ export function AlternativesList({ data, onView }: { data: ArrangementAlternativ
   const proof = data.proof ? PROOF_VERDICT[data.proof] : null
   return (
     <div className="space-y-3">
-      <Group title={proof ? `Cách đang chọn — ${proof.title}` : 'Cách đang chọn'} rows={chosen} onView={onView} />
-      <Group title="Cách khác trong cùng thùng" rows={sameBox} onView={onView} />
-      <Group title="Đổi sang thùng khác (đúng luật nhưng kém hơn)" rows={otherBox} onView={onView} />
+      <Group title={proof ? `Cách đang chọn — ${proof.title}` : 'Cách đang chọn'} rows={chosen} select={select} />
+      <Group title="Cách khác trong cùng thùng" rows={sameBox} select={select} />
+      <Group title="Đổi sang thùng khác (đúng luật nhưng kém hơn)" rows={otherBox} select={select} />
       <p className="text-xs text-ink-subtle">
         Mỗi cách được cho qua bộ kiểm tra luật từng bước rồi chấm theo đúng thứ tự ưu tiên của bộ giải. Không cách nào vượt cách đang chọn
         {proof ? `; ${proof.detail}` : '.'}
@@ -282,8 +204,14 @@ export function AlternativesList({ data, onView }: { data: ArrangementAlternativ
   )
 }
 
-/** Phát lại một cách xếp trong trình xem 3D, mở sẵn ở bước sai, tô đỏ món vi phạm. */
-function AlternativeViewer({ plan, parcelNo, row, onClose }: { plan: PackingPlan; parcelNo: number; row: ArrangementAlternative; onClose: () => void }) {
+/** Cách mở sẵn trên khung 3D: cách sai luật đầu tiên (thấy lỗi ngay), không có thì cách đang chọn. */
+function defaultViewRow(rows: ArrangementAlternative[]): ArrangementAlternative | null {
+  const viewable = rows.filter((r) => r.box != null && r.placements.length > 0)
+  return viewable.find((r) => r.verdict === 'invalid' && r.failedStep != null) ?? viewable[0] ?? null
+}
+
+/** Khung 3D dùng chung: phát lại cách đang xem, mở sẵn ở bước sai, tô đỏ món vi phạm. */
+function SharedViewer({ plan, parcelNo, row }: { plan: PackingPlan; parcelNo: number; row: ArrangementAlternative }) {
   const view = useMemo(() => {
     const parcel = plan.parcels.find((p) => p.parcelNo === parcelNo)
     if (!parcel || !row.box) return null
@@ -291,31 +219,33 @@ function AlternativeViewer({ plan, parcelNo, row, onClose }: { plan: PackingPlan
     const alt = { ...parcel, box: row.box, fillRatio: row.fillRatio ?? undefined, placements: row.placements.map((p) => ({ ...p, orderId: orderOf.get(p.itemKey) ?? parcel.orderId })) }
     const { steps } = packStepsForParcel(alt, plan.itemProfiles, packOptionsFor(alt.materials))
     const failedAt = row.failedStep != null ? steps.findIndex((s) => s.kind === 'place' && s.item === (row.failedStep ?? 0) - 1) : -1
-    return { plan: { ...plan, parcels: [alt] }, start: Math.max(failedAt, 0) }
+    return { plan: { ...plan, parcels: [alt] }, start: failedAt >= 0 ? failedAt : steps.length - 1 }
   }, [plan, parcelNo, row])
   const [index, setIndex] = useState<number | null>(null)
   if (!view) return null
+  const v = VERDICT[row.verdict]
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-3xl">
-        <DialogHeader>
-          <DialogTitle>{row.title}</DialogTitle>
-          <DialogDescription>
-            {VERDICT[row.verdict].label}
-            {row.failedStep != null ? ` ở bước ${String(row.failedStep)}` : ''}: {detail(row.reason)}
-          </DialogDescription>
-        </DialogHeader>
-        <Suspense fallback={<div className="h-[380px] animate-pulse rounded-lg bg-surface-alt" />}>
-          <Packing3DBoxViewer
-            plan={view.plan}
-            parcelNo={parcelNo}
-            stepIndex={index ?? view.start}
-            onStepIndexChange={setIndex}
-            highlightKeys={row.failedItemKeys}
-          />
-        </Suspense>
-      </DialogContent>
-    </Dialog>
+    <div className="space-y-2">
+      <div className="min-w-0">
+        <p className="flex items-center gap-1.5 text-sm font-medium text-ink">
+          <v.Icon className={`size-4 shrink-0 ${v.tone}`} aria-hidden />
+          <span className="truncate">{row.title}</span>
+        </p>
+        <p className="text-xs text-ink-muted">
+          <span className={`font-semibold ${v.tone}`}>{v.label}</span>
+          {row.failedStep != null ? ` ở bước ${String(row.failedStep)}` : ''} · {detail(row.reason)}
+        </p>
+      </div>
+      <Suspense fallback={<div className="h-[380px] animate-pulse rounded-lg bg-surface-alt" />}>
+        <Packing3DBoxViewer
+          plan={view.plan}
+          parcelNo={parcelNo}
+          stepIndex={index ?? view.start}
+          onStepIndexChange={setIndex}
+          highlightKeys={row.failedItemKeys}
+        />
+      </Suspense>
+    </div>
   )
 }
 
@@ -329,13 +259,13 @@ export function ArrangementAlternativesCard({
   groupId: string
   planKey: string
   parcelNo: number
-  /** Có kế hoạch thì mỗi cách có nút Xem 3D. */
+  /** Có kế hoạch thì có khung 3D chung: bấm cách nào xem cách đó. */
   plan?: PackingPlan
 }) {
   const key = `${planKey}:${String(parcelNo)}`
   const [state, setState] = useState<{ key: string; data: ArrangementAlternatives | null; error: string | null } | null>(null)
   const [attempt, setAttempt] = useState(0)
-  const [viewing, setViewing] = useState<ArrangementAlternative | null>(null)
+  const [picked, setPicked] = useState<{ key: string; row: ArrangementAlternative } | null>(null)
 
   useEffect(() => {
     let alive = true
@@ -353,6 +283,9 @@ export function ArrangementAlternativesCard({
   }, [groupId, parcelNo, key, attempt])
 
   const current = state?.key === key ? state : null
+  const rows = current?.data?.rows ?? []
+  const viewing = picked?.key === key ? picked.row : defaultViewRow(rows)
+  const select: Select | undefined = plan ? { selected: viewing, onSelect: (row) => setPicked({ key, row }) } : undefined
   return (
     <section className="rounded-lg border border-line bg-surface p-4" aria-busy={current == null} aria-label="Cách xếp khác bị loại">
       {current == null ? (
@@ -368,9 +301,17 @@ export function ArrangementAlternativesCard({
           </Button>
         </div>
       ) : (
-        <AlternativesList data={current.data} onView={plan ? setViewing : undefined} />
+        <div className="@container">
+          <div className="grid gap-4 @3xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] @3xl:items-start">
+            {plan && viewing && (
+              <div className="@3xl:sticky @3xl:top-4">
+                <SharedViewer key={`${key}:${String(rows.indexOf(viewing))}`} plan={plan} parcelNo={parcelNo} row={viewing} />
+              </div>
+            )}
+            <AlternativesList data={current.data} select={select} />
+          </div>
+        </div>
       )}
-      {plan && viewing && <AlternativeViewer plan={plan} parcelNo={parcelNo} row={viewing} onClose={() => setViewing(null)} />}
     </section>
   )
 }

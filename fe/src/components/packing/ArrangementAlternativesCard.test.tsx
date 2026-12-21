@@ -43,13 +43,12 @@ describe('ArrangementAlternativesCard — AOFP-699', () => {
   })
 
   it('chuỗi bước: cách đang chọn đi hết bước, cách sai tô đỏ đúng bước sai', () => {
-    render(<AlternativesList data={data} onView={() => undefined} />)
+    render(<AlternativesList data={data} select={{ selected: null, onSelect: () => undefined }} />)
     expect(screen.getByText(/Cách đang chọn — Tốt nhất theo mô hình/)).toBeTruthy()
     expect(screen.getAllByText(/Đặt đủ 3 bước, không bước nào sai luật/)).toHaveLength(1)
     const failed = screen.getAllByText((_, el) => el?.tagName === 'LI' && el.getAttribute('aria-current') === 'step')
     expect(failed).toHaveLength(1)
     expect(failed[0]?.textContent).toContain('B3DAM')
-    expect(screen.getAllByRole('img', { name: /Nhìn từ trên xuống/ })).toHaveLength(2)
     // Chỉ cách có tọa độ mới có nút Xem 3D.
     expect(screen.getAllByRole('button', { name: 'Xem 3D' })).toHaveLength(2)
   })
@@ -64,18 +63,13 @@ describe('ArrangementAlternativesCard — AOFP-699', () => {
     expect(screen.getByText('B5')).toBeTruthy()
   })
 
-  it('sơ đồ theo tầng: mở sẵn tầng có bước sai, bấm đổi tầng', () => {
-    render(<AlternativesList data={{ ...data, rows: [data.rows[1]!] }} />)
-    expect(screen.getByRole('img', { name: /tầng 2\/2/ })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Tầng 1' }))
-    expect(screen.getByRole('img', { name: /tầng 1\/2/ })).toBeTruthy()
-  })
-
   it('bấm Xem 3D gọi đúng cách xếp', () => {
-    const onView = vi.fn()
-    render(<AlternativesList data={data} onView={onView} />)
-    fireEvent.click(screen.getAllByRole('button', { name: 'Xem 3D' })[1] as HTMLElement)
-    expect(onView).toHaveBeenCalledWith(expect.objectContaining({ kind: 'stack_on_fragile' }))
+    const onSelect = vi.fn()
+    render(<AlternativesList data={data} select={{ selected: data.rows[0]!, onSelect }} />)
+    // Cách đang xem trên khung 3D hiện "Đang xem", các cách khác "Xem 3D".
+    expect(screen.getByRole('button', { name: 'Đang xem' }).getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: 'Xem 3D' }))
+    expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ kind: 'stack_on_fragile' }))
   })
 
   it('kiện không dựng được: hiện lý do', () => {
