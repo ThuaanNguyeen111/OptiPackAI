@@ -78,8 +78,7 @@ import { boxSelectOption, boxSpecLine } from './box-option'
 import { MailerNotice } from './MailerBadge'
 import { MoveItemDialog, type MoveItemInput } from './MoveItemDialog'
 import { PlanExplanation } from './PlanExplanation'
-import { BoxChoiceSteps, ProofChip } from './BoxChoiceSteps'
-import { proofRan } from './solver-trace'
+import { BoxChoiceSteps } from './BoxChoiceSteps'
 import { ParcelPlanCard } from './ParcelPlanCard'
 import { canMoveAnyItem } from './move-item'
 import { RejectedPlanPanel } from './RejectedPlanPanel'
@@ -2211,7 +2210,6 @@ export function PackagingWorkbench() {
                           </p>
                         ) : null}
                       </div>
-                      {plan?.proof && plan.orders.every((o) => proofRan(o, plan.solver?.options.prefer ?? 'fewest_parcels')) ? <ProofChip proof={plan.proof} vi={vi} onOpen={desktop ? () => setAsideTab('compare') : undefined} /> : null}
                     </div>
                     {!plan ? (
                       <p className="mt-2 text-sm text-ink-subtle">

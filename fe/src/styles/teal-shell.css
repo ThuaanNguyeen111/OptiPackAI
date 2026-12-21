@@ -596,6 +596,8 @@ html.dark .landing-nav-pill a:hover {
 
 /* Thanh cuộn mảnh, luôn thấy được: người dùng cần biết cột còn nội dung phía dưới. */
 .pack-bench-scroll {
+  /* Khung cuộn phải là khối chứa: phần tử absolute bên trong (sr-only, thanh đo) không thoát ra kéo dài trang. */
+  position: relative;
   min-height: 0;
   flex: 1;
   overflow-y: auto;

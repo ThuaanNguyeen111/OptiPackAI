@@ -65,6 +65,7 @@ import {
 import { Features } from '../role-permissions/feature-scope';
 import { placementLayers } from '../packaging/engine/packing-guide';
 import { type SolvePreference } from './solver/types';
+import type { ArrangementAlternative } from './solver/arrangement-alternatives';
 
 interface DimsResponse {
   lengthMm: number;
@@ -167,6 +168,97 @@ export function toBoxComparisonResponse(c: PlanBoxComparison | null | undefined)
     summary: comparisonText(c.summary),
     generatedAt: c.generated_at,
   };
+}
+
+/** AOFP-699 — cách xếp khác trong cùng thùng của 1 kiện. */
+export interface ArrangementAlternativesResponse {
+  prefer: string;
+  /** Nhãn chứng minh của đơn chứa kiện: optimal_global / optimal_in_model / heuristic. */
+  proof: string | null;
+  /** null = đã dựng; có chuỗi = lý do không dựng được (kiện đóng tay, dữ liệu cũ). */
+  unavailableReason: string | null;
+  rows: {
+    kind: ArrangementAlternative['kind'];
+    title: string;
+    verdict: ArrangementAlternative['verdict'];
+    reason: string;
+    violationCodes: string[];
+    fillRatio: number | null;
+    tier: string | null;
+    /** Thùng của cách này (đã cắt hạ) — null = không có cảnh 3D. */
+    box: {
+      code: string;
+      name: string;
+      kind: 'box' | 'mailer';
+      innerMm: DimsResponse;
+      outerMm: DimsResponse;
+      cutFromInnerHeightMm: number | null;
+    } | null;
+    /** Tọa độ theo thứ tự bước (step 1..n). */
+    placements: {
+      itemKey: string;
+      sku: string;
+      step: number;
+      x: number;
+      y: number;
+      z: number;
+      dx: number;
+      dy: number;
+      dz: number;
+      orientation: string;
+      folded: boolean;
+      foldCount: number;
+    }[];
+    /** Bước đầu tiên sai luật (1-based); null = đi hết mọi bước. */
+    failedStep: number | null;
+    failedItemKeys: string[];
+  }[];
+  /** Luật + cách đặt của từng mã hàng trong kiện (vì sao xếp thế này). */
+  itemRules: {
+    sku: string;
+    quantity: number;
+    productCategory: string | null;
+    fragile: boolean;
+    foldable: boolean;
+    uprightOnly: boolean;
+    maxStackLoadG: number | null;
+    minSupportPct: number;
+    foldCount: number;
+    loadOnTopG: number;
+    onFloor: boolean;
+    onTop: boolean;
+  }[];
+  /** Luật cứng của cách đang chọn, kiểm lại bằng validator độc lập. */
+  checks: { code: string; label: string; pass: boolean }[];
+  /** Cách xếp thông thường (đồ to trước) so với cách đang chọn; null = không dựng được. */
+  greedyCompare: {
+    greedy: ComparedSideResponse;
+    chosen: ComparedSideResponse;
+    verdict: 'worse' | 'tie' | 'better';
+    /** Tiêu chí đầu tiên hai cách khác nhau (tier = khoá luật bậc: parcels, billable_g, fill, folds, imbalance, cog…); null = hòa. */
+    decidedBy: { tier: string; greedy: number; chosen: number } | null;
+  } | null;
+  /** Thùng lòng nhỏ hơn thùng đang chọn + số đo vì sao không dùng được. */
+  smallerBoxes: {
+    boxCode: string;
+    boxName: string;
+    innerVolumeMm3: number;
+    itemsVolumeMm3: number;
+    maxLoadG: number;
+    itemsWeightG: number;
+    longestInnerMm: number;
+    longestItemMm: number;
+    /** null = không xếp được vào 1 thùng; số = số kiện khi dùng thùng này. */
+    parcels: number | null;
+    reason: string;
+  }[];
+}
+
+export interface ComparedSideResponse {
+  parcels: number;
+  boxCodes: string[];
+  fillRatio: number;
+  billableG: number;
 }
 
 /** AOFP-575 — kiểm lại kế hoạch đã lưu (Admin). */
@@ -1124,6 +1216,97 @@ export class PackingPlanController {
     const result = await this.choiceExplanation.explain(plan, parcelNo, { canRecompute });
     if (!result) throw new NotFoundException('Không dựng được giải thích cho kiện này.');
     return { source: result.source, model: result.model, fallbackReason: result.fallback_reason, summary: result.summary, points: result.points };
+  }
+
+  @Get('parcels/:parcelNo/alternatives')
+  @Roles(
+    UserRole.PACKAGING_STAFF,
+    UserRole.WAREHOUSE_STAFF,
+    UserRole.SHIPPING_COORDINATOR,
+    UserRole.STORE_OWNER,
+    UserRole.ADMIN,
+  )
+  @ApiOperation({
+    summary: 'Cách xếp khác trong cùng thùng và vì sao không chọn (AOFP-699).',
+    description:
+      'Chỉ đọc. Dựng từ kiện đã lưu: đè lên hàng dễ vỡ, hàng cứng lên đồ mềm, bớt gập, xoay, lật đối xứng, bỏ vật tư. Mỗi dòng qua validator và luật bậc của bộ giải: verdict = invalid (sai luật) | worse (thua ở bậc tier) | tie (ngang bằng) | better (bộ giải bỏ sót).',
+  })
+  async alternatives(
+    @Param('groupId') groupId: string,
+    @Param('parcelNo', ParseIntPipe) parcelNo: number,
+  ): Promise<ArrangementAlternativesResponse> {
+    const r = await this.planService.arrangementAlternatives(groupId, parcelNo);
+    const side = (c: { parcels: number; box_codes: string[]; fill_ratio: number; billable_g: number }): ComparedSideResponse => ({ parcels: c.parcels, boxCodes: c.box_codes, fillRatio: c.fill_ratio, billableG: c.billable_g });
+    return {
+      prefer: r.prefer,
+      proof: r.proof,
+      unavailableReason: r.unavailable_reason,
+      rows: r.rows.map((x) => ({
+        kind: x.kind,
+        title: x.title,
+        verdict: x.verdict,
+        reason: x.reason,
+        violationCodes: x.violation_codes,
+        fillRatio: x.fill_ratio,
+        tier: x.tier,
+        box: x.box
+          ? {
+              code: x.box.code,
+              name: x.box.name,
+              kind: x.box.kind ?? 'box',
+              innerMm: dims(x.box.inner),
+              outerMm: dims(x.box.outer),
+              cutFromInnerHeightMm: x.box.cut_from?.inner_height_mm ?? null,
+            }
+          : null,
+        placements: x.placements.map((q) => ({
+          itemKey: q.item_key,
+          sku: q.sku,
+          step: q.step,
+          x: q.x,
+          y: q.y,
+          z: q.z,
+          dx: q.dx,
+          dy: q.dy,
+          dz: q.dz,
+          orientation: q.orientation,
+          folded: q.folded ?? false,
+          foldCount: q.folded ? (q.fold_count ?? 1) : 0,
+        })),
+        failedStep: x.failed_step,
+        failedItemKeys: x.failed_item_keys,
+      })),
+      itemRules: r.item_rules.map((u) => ({
+        sku: u.sku,
+        quantity: u.quantity,
+        productCategory: u.product_category,
+        fragile: u.fragile,
+        foldable: u.foldable,
+        uprightOnly: u.upright_only,
+        maxStackLoadG: u.max_stack_load_g,
+        minSupportPct: u.min_support_pct,
+        foldCount: u.fold_count,
+        loadOnTopG: u.load_on_top_g,
+        onFloor: u.on_floor,
+        onTop: u.on_top,
+      })),
+      checks: r.checks,
+      greedyCompare: r.greedy_compare
+        ? { greedy: side(r.greedy_compare.greedy), chosen: side(r.greedy_compare.chosen), verdict: r.greedy_compare.verdict, decidedBy: r.greedy_compare.decided_by }
+        : null,
+      smallerBoxes: r.smaller_boxes.map((b) => ({
+        boxCode: b.box_code,
+        boxName: b.box_name,
+        innerVolumeMm3: b.inner_volume_mm3,
+        itemsVolumeMm3: b.items_volume_mm3,
+        maxLoadG: b.max_load_g,
+        itemsWeightG: b.items_weight_g,
+        longestInnerMm: b.longest_inner_mm,
+        longestItemMm: b.longest_item_mm,
+        parcels: b.parcels,
+        reason: b.reason,
+      })),
+    };
   }
 
   @Get('parcels/:parcelNo/guide/trace')

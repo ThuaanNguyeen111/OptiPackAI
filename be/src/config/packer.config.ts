@@ -39,10 +39,11 @@ export default registerAs('packer', () => {
     baseUrl && enabled
       ? {
           baseUrl,
-          timeoutMs: positive(process.env.PACKER_TIMEOUT_MS, 15000),
+          timeoutMs: positive(process.env.PACKER_TIMEOUT_MS, 25000),
           maxUnits: positive(process.env.PACKER_MAX_UNITS, 12),
           deterministicTimePerCombo: positive(process.env.PACKER_DET_TIME_PER_COMBO, 1),
-          wallTimeLimitS: positive(process.env.PACKER_WALL_TIME_S, 6),
+          // 6 s chỉ kịp ~9 bộ thùng (~0,67 s/bộ) → đơn 14 bộ mở bị bỏ dở; chạy nền nên nâng 15 s. Timeout HTTP phải lớn hơn.
+          wallTimeLimitS: positive(process.env.PACKER_WALL_TIME_S, 15),
         }
       : null;
   return { packer };
