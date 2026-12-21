@@ -3,6 +3,7 @@ import { useDraft } from '../../lib/draft-store'
 import { ProofPhotoPicker } from '../proof/ProofPhotoPicker'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Alert } from '../ui/Alert'
+import { Badge } from '../ui/Badge'
 import { Button } from '../ui/Button'
 import { Card } from '../ui/Card'
 import { Checkbox, Radio } from '../ui/Choice'
@@ -14,6 +15,7 @@ import { LoadingSkeleton } from '../ui/Spinner'
 import { ResultDialog } from '../ui/ResultDialog'
 import { Tabs, TabsList, TabsTrigger } from '../ui/Tabs'
 import { cn } from '../../lib/cn'
+import { returnStatusTone } from '../../lib/stage-colors'
 import { displayRef } from '../../utils/displayRef'
 import {
   inspectReturn,
@@ -440,24 +442,25 @@ export function WarehouseReturnsPanel({
           ) : null}
           {selected ? (
             <div className="space-y-4">
-              <div className="min-w-0">
-                <p className="font-mono text-sm font-semibold text-ink">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-line pt-4">
+                <p className="font-mono text-base font-semibold text-ink">
                   {displayRef(selected.rmaCode)}
                 </p>
-                <p className="mt-0.5 truncate text-xs text-ink-muted">
+                <Badge tone={returnStatusTone(selected.status)}>
+                  {RETURN_STATUS_LABELS[selected.status]
+                    ? vi
+                      ? RETURN_STATUS_LABELS[selected.status]?.vi
+                      : RETURN_STATUS_LABELS[selected.status]?.en
+                    : selected.status}
+                </Badge>
+                <p className="min-w-0 truncate text-sm text-ink-muted">
                   {RETURN_TYPE_LABELS[selected.type]
                     ? vi
                       ? RETURN_TYPE_LABELS[selected.type]?.vi
                       : RETURN_TYPE_LABELS[selected.type]?.en
                     : selected.type}
                   {' · '}
-                  {RETURN_STATUS_LABELS[selected.status]
-                    ? vi
-                      ? RETURN_STATUS_LABELS[selected.status]?.vi
-                      : RETURN_STATUS_LABELS[selected.status]?.en
-                    : selected.status}
-                  {' · '}
-                  {displayRef(selected.orderGroupCode)}
+                  <span className="font-mono">{displayRef(selected.orderGroupCode)}</span>
                 </p>
               </div>
               <GroupSealPhotos groupId={selected.orderGroupId} vi={vi} />
@@ -615,21 +618,26 @@ function InspectForm({
   )
 
   const filledPackaging = Boolean(shownMaterialCode)
+  const restockQty = filledDrafts.reduce((sum, line) => (line.result === 'restock' ? sum + line.quantity : sum), 0)
+  const discardQty = filledDrafts.reduce((sum, line) => (line.result === 'discard' ? sum + line.quantity : sum), 0)
 
   return (
     <div className="space-y-5">
-      {filledDrafts.map((line, index) => {
-        const item = items[index]
-        return (
-          <div key={line.sellerSku} className="space-y-2">
-            <div>
-              <p className="font-mono text-sm font-semibold text-ink">{line.sellerSku}</p>
-              <p className="text-xs text-ink-muted">
-                × {line.quantity}
-                {item?.reasonLabel ? ` · ${item.reasonLabel}` : ''}
-              </p>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2">
+      <ul className="divide-y divide-line border-y border-line">
+        {filledDrafts.map((line, index) => {
+          const item = items[index]
+          return (
+            <li
+              key={line.sellerSku}
+              className="grid gap-x-6 gap-y-3 py-4 lg:grid-cols-[minmax(0,15rem)_minmax(0,16rem)_minmax(0,1fr)]"
+            >
+              <div className="min-w-0">
+                <p className="font-mono text-sm font-semibold break-all text-ink">{line.sellerSku}</p>
+                <p className="mt-1 text-sm text-ink-muted">
+                  <span className="font-medium tabular-nums text-ink">× {line.quantity}</span>
+                  {item?.reasonLabel ? ` · ${item.reasonLabel}` : ''}
+                </p>
+              </div>
               <Select
                 label={vi ? 'Kết quả kiểm' : 'Result'}
                 aria-label={`${vi ? 'Kết quả kiểm' : 'Result'} ${line.sellerSku}`}
@@ -681,161 +689,172 @@ function InspectForm({
                   </p>
                 </div>
               ) : null}
+            </li>
+          )
+        })}
+      </ul>
+      <div className="grid gap-x-10 gap-y-6 lg:grid-cols-2">
+        <div>{photos}</div>
+        <section className="space-y-4" aria-label={vi ? 'Thùng / vật tư hoàn' : 'Returned packaging'}>
+          <div>
+            <h3 className="text-sm font-semibold text-ink">
+              {vi ? 'Thùng / vật tư hoàn' : 'Returned packaging'}
+            </h3>
+            <p className="mt-0.5 text-xs text-ink-muted">
+              {filledPackaging
+                ? vi
+                  ? 'Từ kiện đã đóng — sửa nếu khác.'
+                  : 'From the packed parcel — edit if different.'
+                : vi
+                  ? 'Không bắt buộc nếu không thu hồi thùng.'
+                  : 'Optional if no carton comes back.'}
+            </p>
+          </div>
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-medium text-ink">
+              {vi ? 'Thùng về có phải thùng của shop không?' : 'Is the returned carton ours?'}
+            </legend>
+            <div className="flex flex-wrap gap-x-6 gap-y-2">
+              <Radio
+                name="returned-packaging-mine"
+                label={vi ? 'Thùng của shop' : 'Our carton'}
+                checked={packagingMine}
+                onChange={() => {
+                  editPackaging()
+                  setPackagingMine(true)
+                }}
+              />
+              <Radio
+                name="returned-packaging-mine"
+                label={vi ? 'Không phải thùng của shop' : 'Not our carton'}
+                checked={!packagingMine}
+                onChange={() => {
+                  editPackaging()
+                  setLocalPackagingError(null)
+                  setPackagingMine(false)
+                }}
+              />
             </div>
-          </div>
-        )
-      })}
-      {photos}
-      <div className="space-y-2 border-t border-line pt-4">
-        <div>
-          <p className="text-sm font-semibold text-ink">
-            {vi ? 'Thùng / vật tư hoàn' : 'Returned packaging'}
-          </p>
-          <p className="mt-0.5 text-xs text-ink-muted">
-            {filledPackaging
-              ? vi
-                ? 'Từ kiện đã đóng — sửa nếu khác.'
-                : 'From the packed parcel — edit if different.'
-              : vi
-                ? 'Không bắt buộc nếu không thu hồi thùng.'
-                : 'Optional if no carton comes back.'}
-          </p>
-        </div>
-        <fieldset className="space-y-1.5">
-          <legend className="mb-1 text-xs font-medium text-ink-muted">
-            {vi ? 'Thùng về có phải thùng của shop không?' : 'Is the returned carton ours?'}
-          </legend>
-          <div className="flex flex-wrap gap-x-5 gap-y-1.5">
-            <Radio
-              name="returned-packaging-mine"
-              label={vi ? 'Thùng của shop' : 'Our carton'}
-              checked={packagingMine}
-              onChange={() => {
-                editPackaging()
-                setPackagingMine(true)
-              }}
-            />
-            <Radio
-              name="returned-packaging-mine"
-              label={vi ? 'Không phải thùng của shop' : 'Not our carton'}
-              checked={!packagingMine}
-              onChange={() => {
-                editPackaging()
-                setLocalPackagingError(null)
-                setPackagingMine(false)
-              }}
-            />
-          </div>
-        </fieldset>
-        {!packagingMine ? (
-          <p className="text-xs text-ink-muted">
-            {vi
-              ? 'Đã xác nhận không phải vật liệu đóng gói của shop — không nhập thùng nào vào tồn.'
-              : 'Confirmed it is not our packaging — nothing is added to stock.'}
-          </p>
-        ) : (
-        <>
-        <div className="flex flex-wrap items-end gap-2">
-          <Input
-            label={vi ? 'Mã' : 'Code'}
-            aria-label={vi ? 'Mã thùng hoặc vật tư' : 'Material code'}
-            value={shownMaterialCode}
-            onChange={(event) => {
-              editPackaging()
-              setMaterialTouched(true)
-              setMaterialCode(event.target.value.toUpperCase())
-            }}
-            placeholder="CTN-009"
-            controlSize="sm"
-            className="w-28 font-mono"
-          />
-          <CountInput
-            label={vi ? 'Số lượng' : 'Qty'}
-            aria-label={vi ? 'Số lượng vật tư hoàn' : 'Material quantity'}
-            min={1}
-            value={shownMaterialQty}
-            onChange={(event) => {
-              setMaterialTouched(true)
-              setMaterialQty(Number(event.target.value) || 1)
-            }}
-            controlSize="sm"
-            className="w-20"
-          />
-        </div>
-        <fieldset className="space-y-1.5">
-          <legend className="mb-1 text-xs font-medium text-ink-muted">
-            {vi ? 'Còn dùng lại được không?' : 'Can it be used again?'}
-          </legend>
-          <div className="flex flex-wrap gap-x-5 gap-y-1.5">
-            <Radio
-              name="returned-packaging-usable"
-              label={vi ? 'Dùng lại được, nhập vào tồn' : 'Usable, add to stock'}
-              checked={materialUsable}
-              onChange={() => {
-                editPackaging()
-                setMaterialUsable(true)
-              }}
-            />
-            <Radio
-              name="returned-packaging-usable"
-              label={vi ? 'Không dùng được, bỏ' : 'Not usable, discard'}
-              checked={!materialUsable}
-              onChange={() => {
-                editPackaging()
-                setMaterialUsable(false)
-              }}
-            />
-          </div>
-          {materialUsable ? (
-            <Checkbox
-              label={vi ? 'Đã gỡ nhãn vận chuyển cũ' : 'Old shipping label removed'}
-              checked={labelRemoved}
-              onChange={(event) => {
-                editPackaging()
-                setLabelRemoved(event.target.checked)
-              }}
-            />
+          </fieldset>
+          {!packagingMine ? (
+            <p className="text-sm text-ink-muted">
+              {vi
+                ? 'Đã xác nhận không phải vật liệu đóng gói của shop — không nhập thùng nào vào tồn.'
+                : 'Confirmed it is not our packaging — nothing is added to stock.'}
+            </p>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-end gap-3">
+                <Input
+                  label={vi ? 'Mã' : 'Code'}
+                  aria-label={vi ? 'Mã thùng hoặc vật tư' : 'Material code'}
+                  value={shownMaterialCode}
+                  onChange={(event) => {
+                    editPackaging()
+                    setMaterialTouched(true)
+                    setMaterialCode(event.target.value.toUpperCase())
+                  }}
+                  placeholder="CTN-009"
+                  controlSize="sm"
+                  className="w-32 font-mono"
+                />
+                <CountInput
+                  label={vi ? 'Số lượng' : 'Qty'}
+                  aria-label={vi ? 'Số lượng vật tư hoàn' : 'Material quantity'}
+                  min={1}
+                  value={shownMaterialQty}
+                  onChange={(event) => {
+                    setMaterialTouched(true)
+                    setMaterialQty(Number(event.target.value) || 1)
+                  }}
+                  controlSize="sm"
+                  className="w-20"
+                />
+              </div>
+              <fieldset className="space-y-2">
+                <legend className="text-sm font-medium text-ink">
+                  {vi ? 'Còn dùng lại được không?' : 'Can it be used again?'}
+                </legend>
+                <div className="flex flex-wrap gap-x-6 gap-y-2">
+                  <Radio
+                    name="returned-packaging-usable"
+                    label={vi ? 'Dùng lại được, nhập vào tồn' : 'Usable, add to stock'}
+                    checked={materialUsable}
+                    onChange={() => {
+                      editPackaging()
+                      setMaterialUsable(true)
+                    }}
+                  />
+                  <Radio
+                    name="returned-packaging-usable"
+                    label={vi ? 'Không dùng được, bỏ' : 'Not usable, discard'}
+                    checked={!materialUsable}
+                    onChange={() => {
+                      editPackaging()
+                      setMaterialUsable(false)
+                    }}
+                  />
+                </div>
+                {materialUsable ? (
+                  <Checkbox
+                    label={vi ? 'Đã gỡ nhãn vận chuyển cũ' : 'Old shipping label removed'}
+                    checked={labelRemoved}
+                    onChange={(event) => {
+                      editPackaging()
+                      setLabelRemoved(event.target.checked)
+                    }}
+                  />
+                ) : null}
+              </fieldset>
+            </>
+          )}
+          {shownPackagingError ? (
+            <Alert tone="danger">{shownPackagingError}</Alert>
           ) : null}
-        </fieldset>
-        </>
-        )}
-        {shownPackagingError ? (
-          <Alert tone="danger">{shownPackagingError}</Alert>
-        ) : null}
+        </section>
       </div>
-      <Button
-        loading={busy}
-        onClick={() => {
-          if (filledDrafts.some((line) => line.result === 'restock' && !line.binLocationId)) {
-            onError(vi ? 'Nhập lại kho phải chọn ô.' : 'Restock needs a bin.')
-            return
-          }
-          const code = packagingMine ? shownMaterialCode.trim() : ''
-          if (code && materialUsable && !labelRemoved) {
-            setLocalPackagingError(
-              vi
-                ? 'Thùng dùng lại được phải xác nhận đã gỡ nhãn cũ.'
-                : 'A reusable item needs the old label removed.',
-            )
-            return
-          }
-          setLocalPackagingError(null)
-          const packaging = code
-            ? [
-                {
-                  material_code: code,
-                  quantity: shownMaterialQty,
-                  // BE vẫn nhận mã hạng (app mobile dùng): A = dùng lại được, C = bỏ.
-                  grade: materialUsable ? ('A' as const) : ('C' as const),
-                  ...(materialUsable ? { old_label_removed: true } : {}),
-                },
-              ]
-            : undefined
-          void onSubmit(filledDrafts, packaging)
-        }}
-      >
-        {vi ? 'Lưu kết quả kiểm' : 'Save inspection'}
-      </Button>
+      <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 border-t border-line bg-surface py-3">
+        <p className="text-sm text-ink-muted">
+          {vi ? 'Nhập lại ' : 'Restock '}
+          <span className="font-medium tabular-nums text-ink">{restockQty}</span>
+          {vi ? ' cái · Loại bỏ ' : ' · Discard '}
+          <span className="font-medium tabular-nums text-ink">{discardQty}</span>
+          {vi ? ' cái' : ''}
+        </p>
+        <Button
+          loading={busy}
+          onClick={() => {
+            if (filledDrafts.some((line) => line.result === 'restock' && !line.binLocationId)) {
+              onError(vi ? 'Nhập lại kho phải chọn ô.' : 'Restock needs a bin.')
+              return
+            }
+            const code = packagingMine ? shownMaterialCode.trim() : ''
+            if (code && materialUsable && !labelRemoved) {
+              setLocalPackagingError(
+                vi
+                  ? 'Thùng dùng lại được phải xác nhận đã gỡ nhãn cũ.'
+                  : 'A reusable item needs the old label removed.',
+              )
+              return
+            }
+            setLocalPackagingError(null)
+            const packaging = code
+              ? [
+                  {
+                    material_code: code,
+                    quantity: shownMaterialQty,
+                    // BE vẫn nhận mã hạng (app mobile dùng): A = dùng lại được, C = bỏ.
+                    grade: materialUsable ? ('A' as const) : ('C' as const),
+                    ...(materialUsable ? { old_label_removed: true } : {}),
+                  },
+                ]
+              : undefined
+            void onSubmit(filledDrafts, packaging)
+          }}
+        >
+          {vi ? 'Lưu kết quả kiểm' : 'Save inspection'}
+        </Button>
+      </div>
     </div>
   )
 }
