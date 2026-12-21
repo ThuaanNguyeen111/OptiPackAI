@@ -235,6 +235,8 @@ export interface ArrangementAlternativesResponse {
     greedy: ComparedSideResponse;
     chosen: ComparedSideResponse;
     verdict: 'worse' | 'tie' | 'better';
+    /** Tiêu chí đầu tiên hai cách khác nhau (tier = khoá luật bậc: parcels, billable_g, fill, folds, imbalance, cog…); null = hòa. */
+    decidedBy: { tier: string; greedy: number; chosen: number } | null;
   } | null;
   /** Thùng lòng nhỏ hơn thùng đang chọn + số đo vì sao không dùng được. */
   smallerBoxes: {
@@ -1290,7 +1292,7 @@ export class PackingPlanController {
       })),
       checks: r.checks,
       greedyCompare: r.greedy_compare
-        ? { greedy: side(r.greedy_compare.greedy), chosen: side(r.greedy_compare.chosen), verdict: r.greedy_compare.verdict }
+        ? { greedy: side(r.greedy_compare.greedy), chosen: side(r.greedy_compare.chosen), verdict: r.greedy_compare.verdict, decidedBy: r.greedy_compare.decided_by }
         : null,
       smallerBoxes: r.smaller_boxes.map((b) => ({
         boxCode: b.box_code,

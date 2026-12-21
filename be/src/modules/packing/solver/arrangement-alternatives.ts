@@ -480,6 +480,8 @@ export interface GreedyCompare {
   greedy: ComparedSide;
   chosen: ComparedSide;
   verdict: 'worse' | 'tie' | 'better';
+  /** Tiêu chí đầu tiên hai cách khác nhau (theo luật bậc) — cho FE nói rõ "hơn ở đâu" khi 4 số chính bằng nhau; null = hòa. */
+  decided_by: { tier: keyof Objective; greedy: number; chosen: number } | null;
 }
 
 /**
@@ -504,6 +506,7 @@ export function greedyAlternative(
       greedy: { parcels: greedy.parcels.length, box_codes: codes, fill_ratio: greedy.objective.fill, billable_g: greedy.objective.billable_g },
       chosen: { parcels: 1, box_codes: [input.box.code], fill_ratio: chosen.fill, billable_g: chosen.billable_g },
       verdict,
+      decided_by: diff ? { tier: diff.tier, greedy: diff.a, chosen: diff.b } : null,
     },
     row: {
       kind: 'greedy',

@@ -585,6 +585,8 @@ export interface GreedyCompare {
   greedy: ComparedSide
   chosen: ComparedSide
   verdict: 'worse' | 'tie' | 'better'
+  /** Tiêu chí đầu tiên hai cách khác nhau; null = hòa. */
+  decidedBy?: { tier: string; greedy: number; chosen: number } | null
 }
 export interface SmallerBox {
   boxCode: string

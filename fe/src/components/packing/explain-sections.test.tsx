@@ -91,6 +91,17 @@ describe('AOFP-699 — các câu hỏi đời thường của tab Vì sao chọn
     expect(screen.getByText(/tiết kiệm 1 thùng, cân tính cước giảm 2 kg, đầy hơn 31 điểm %/)).toBeTruthy()
   })
 
+  it('cách thông thường ngang 4 số chính: thêm dòng tiêu chí phụ và nói bằng lời hơn ở đâu', () => {
+    const side = { parcels: 1, boxCodes: ['CTN-003'], fillRatio: 0.78, billableG: 3000 }
+    const { container } = render(
+      <GreedyVsChosen data={{ greedy: side, chosen: side, verdict: 'worse', decidedBy: { tier: 'cog', greedy: 0.49, chosen: 0.38 } }} />,
+    )
+    expect(screen.getByText('Độ cao trọng tâm')).toBeTruthy()
+    expect(container.querySelectorAll('[data-win]').length).toBe(1)
+    expect(screen.getByText(/Số thùng, cỡ thùng, độ đầy và cước như nhau\. Cách hệ thống chọn hơn ở chỗ kiện vững hơn/)).toBeTruthy()
+    expect(screen.queryByText(/tiêu chí phụ \(vd/)).toBeNull()
+  })
+
   it('máy đã thử: vét cạn nói "hết"; BRKGA nói lần tìm ra và số lần thử thêm', () => {
     const search = { evaluations: 2400, bestAt: 640 } as SolverSearch
     const { rerender } = render(<SearchEffort search={search} strategy="exhaustive" />)

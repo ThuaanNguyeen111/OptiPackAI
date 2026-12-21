@@ -117,7 +117,7 @@ type Select = {
 }
 
 /** Một dòng gọn: kết luận + tên cách + lý do. Có sơ đồ thì bấm dòng để mở sơ đồ + từng bước ngay bên dưới. */
-function AlternativeRow({ row, select, label }: { row: ArrangementAlternative; select?: Select; label?: string }) {
+function AlternativeRow({ row, select, label, note }: { row: ArrangementAlternative; select?: Select; label?: string; note?: string }) {
   const v = VERDICT[row.verdict]
   const failedAt = row.failedStep != null ? row.placements[row.failedStep - 1] : undefined
   const viewable = select != null && row.box != null && row.placements.length > 0
@@ -127,17 +127,21 @@ function AlternativeRow({ row, select, label }: { row: ArrangementAlternative; s
       <span className="min-w-0">
         <span className={`block text-sm leading-snug font-medium ${active ? 'text-primary' : 'text-ink'}`}>{label ?? row.title}</span>
         <span className={`mt-0.5 block text-xs leading-snug font-normal whitespace-normal text-ink-muted ${active ? '' : 'line-clamp-2'}`}>
-          <span className={`font-semibold ${v.tone}`}>{v.label}</span>
-          {failedAt ? (
+          {note ?? (
             <>
-              {' · '}
-              <span className="font-medium text-danger">Sai ở bước {failedAt.step}</span>
-              {` — ${failedAt.sku} ${whereOf(failedAt, row.placements, row.box?.innerMm?.lengthMm)}: `}
+              <span className={`font-semibold ${v.tone}`}>{v.label}</span>
+              {failedAt ? (
+                <>
+                  {' · '}
+                  <span className="font-medium text-danger">Sai ở bước {failedAt.step}</span>
+                  {` — ${failedAt.sku} ${whereOf(failedAt, row.placements, row.box?.innerMm?.lengthMm)}: `}
+                </>
+              ) : (
+                ' · '
+              )}
+              {detail(row.reason)}
             </>
-          ) : (
-            ' · '
           )}
-          {detail(row.reason)}
         </span>
       </span>
       {row.fillRatio != null ? (
@@ -177,14 +181,14 @@ function AlternativeRow({ row, select, label }: { row: ArrangementAlternative; s
   )
 }
 
-function Group({ title, rows, select, label }: { title: string; rows: ArrangementAlternative[]; select?: Select; label?: string }) {
+function Group({ title, rows, select, label, note }: { title: string; rows: ArrangementAlternative[]; select?: Select; label?: string; note?: string }) {
   if (rows.length === 0) return null
   return (
     <div>
       {title ? <h4 className="pt-1 text-xs font-semibold text-ink-subtle">{title}</h4> : null}
       <ul className="divide-y divide-line">
         {rows.map((r, i) => (
-          <AlternativeRow key={i} row={r} select={select} label={label} />
+          <AlternativeRow key={i} row={r} select={select} label={label} note={note} />
         ))}
       </ul>
     </div>
@@ -323,7 +327,7 @@ export function ExplainSections({ data, effort }: { data: ArrangementAlternative
         {data.greedyCompare ? (
           <Sub title="So với cách xếp thông thường">
             <GreedyVsChosen data={data.greedyCompare} />
-            <Group title="" rows={greedy} select={select} />
+            <Group title="" rows={greedy} select={select} label="Xem sơ đồ cách xếp thông thường" note="Bấm để xem từng bước xếp theo cách thông thường." />
           </Sub>
         ) : null}
       </Part>
