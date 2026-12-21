@@ -62,6 +62,8 @@ export type ListOrdersResponse = {
 export type ListOrdersParams = {
   shop_id?: string
   status?: MarketplaceOrderStatus
+  /** 21/12/2026 — lọc theo bước kho (trạng thái nhóm), khớp cột Trạng thái. */
+  progress?: string
   consolidated_group_id?: string
   consolidated_group_code?: string
   before?: string

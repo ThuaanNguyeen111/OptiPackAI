@@ -28,3 +28,15 @@ describe('fulfillmentProgressLabel', () => {
     expect(marketplaceStatusOverridesProgress('pending')).toBe(false)
   })
 })
+
+// 21/12/2026 — cột Trạng thái + ô lọc trang Đơn hàng ghi bước nhóm ĐANG Ở.
+describe('groupCurrentStatusLabel', () => {
+  it('ghi bước đang ở, không phải bước kế tiếp', async () => {
+    const { groupCurrentStatusLabel } = await import('../lib/fulfillment-progress')
+    expect(groupCurrentStatusLabel(null, 'vi')).toBe('Chờ lấy hàng')
+    expect(groupCurrentStatusLabel('packed', 'vi')).toBe('Đã đóng gói')
+    expect(groupCurrentStatusLabel('shipped', 'vi')).toBe('Đã giao vận')
+    expect(groupCurrentStatusLabel('delivered', 'vi')).toBe('Đã giao')
+    expect(groupCurrentStatusLabel('canceled', 'vi')).toBe('Đã hủy')
+  })
+})
