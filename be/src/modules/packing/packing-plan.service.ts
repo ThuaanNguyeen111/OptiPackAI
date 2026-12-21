@@ -57,7 +57,7 @@ import {
   type SolveResult,
   type SolvedParcel,
 } from './solver';
-import { cutBoxToLoad, summarizePlacements, uncutBox } from './solver/objective';
+import { summarizePlacements, uncutBox } from './solver/objective';
 import { runSolveBucket } from './solver/solve-bucket.runner';
 import { stockForAlternatives, unitsOfSolved } from './solver/solve-bucket';
 import type { BoxComparison } from './solver/box-comparison';
@@ -312,7 +312,6 @@ function toPlanParcel(
       price_vnd: p.box.price_vnd,
       cut_from_inner_height_mm: p.box.cut_from?.inner_height_mm ?? null,
       cut_from_outer_height_mm: p.box.cut_from?.outer_height_mm ?? null,
-      min_cut_height_mm: p.box.min_cut_height_mm ?? null,
     },
     placements: p.placements.map((q) => ({
       ...q,
@@ -418,10 +417,10 @@ function restoreStoredParcel(
   return { ordered, shaped, placements };
 }
 
-/** Thùng GỐC trong danh mục của kiện đã lưu (bỏ cắt hạ) — xếp lại/tóm tắt lại sẽ tự cắt theo chồng hàng mới. */
-function boxSpecOf(parcel: PlanParcel): BoxSpec {
+/** Thùng đúng như đã lưu ở kiện (kế hoạch trước 22/12/2026 có thể đã cắt hạ). */
+function storedBoxOf(parcel: PlanParcel): BoxSpec {
   const { cut_from_inner_height_mm: cutInner, cut_from_outer_height_mm: cutOuter } = parcel.box;
-  return uncutBox({
+  return {
     code: parcel.box.code,
     name: parcel.box.name,
     kind: parcel.box.kind ?? 'box',
@@ -430,10 +429,9 @@ function boxSpecOf(parcel: PlanParcel): BoxSpec {
     tare_g: parcel.box.tare_g,
     max_load_g: parcel.box.max_load_g,
     price_vnd: parcel.box.price_vnd,
-    ...(typeof parcel.box.min_cut_height_mm === 'number' && { min_cut_height_mm: parcel.box.min_cut_height_mm }),
     ...(typeof cutInner === 'number' &&
       typeof cutOuter === 'number' && { cut_from: { inner_height_mm: cutInner, outer_height_mm: cutOuter } }),
-  });
+  };
 }
 
 /**
@@ -1783,7 +1781,7 @@ export class PackingPlanService {
     const refit = async (units: PackingUnit[], p: PlanParcel): Promise<SolvedParcel> =>
       p.box.kind === 'mailer'
         ? this.packSingle(units, await this.containerOf(p.box.code), plan, p.parcel_no)
-        : repack(units, [boxSpecOf(p)], `Kiện ${String(p.parcel_no)}`);
+        : repack(units, [uncutBox(storedBoxOf(p))], `Kiện ${String(p.parcel_no)}`);
 
     const next: PlanParcel[] = [];
     for (const p of plan.parcels) {
@@ -1926,7 +1924,7 @@ export class PackingPlanService {
       const rebuilt = restoreStoredParcel(p, expanded);
       if (!rebuilt) return p;
       const { ordered, shaped, placements } = rebuilt;
-      const solved = summarizePlacements(boxSpecOf(p), shaped, placements, materials, charge);
+      const solved = summarizePlacements(storedBoxOf(p), shaped, placements, materials, charge);
       return {
         ...(p as Plain<PlanParcel>),
         box_comparison: comparisonOf(solved, ordered, boxes, {
@@ -2129,7 +2127,7 @@ export class PackingPlanService {
         const result = verifyParcel(
           {
             // Thùng đúng như đã đóng: kích thước sau cắt hạ.
-            box: { ...boxSpecOf(p), inner: dimsOf(p.box.inner_mm), outer: dimsOf(p.box.outer_mm) },
+            box: storedBoxOf(p),
             units: restored?.shaped ?? [],
             placements: unchecked === null ? (restored?.placements ?? []) : [],
             weight_g: p.actual_weight_kg !== null ? kgToGCeil(p.actual_weight_kg) : p.estimated_weight_g,
@@ -2203,7 +2201,7 @@ export class PackingPlanService {
       return first ? { box: first.box, placements: first.placements } : null;
     };
     const input = {
-      box: boxSpecOf(parcel),
+      box: storedBoxOf(parcel),
       units: restored.ordered,
       shaped: restored.shaped,
       placements: restored.placements,
@@ -2286,7 +2284,7 @@ export class PackingPlanService {
         },
       ]),
     );
-    const box = cutBoxToLoad(boxSpecOf(parcel), placements);
+    const box = storedBoxOf(parcel);
     const facts = describePackingSteps(placements, box, units, profiles);
     // (05/11/2026) Ví dụ mẫu do nhân viên chấm tốt — giống kiện này nhất (loại sản phẩm).
     const productTypes = [...new Set(facts.map((f) => f.product_type).filter((t): t is string => t !== null))];

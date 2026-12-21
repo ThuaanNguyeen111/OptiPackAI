@@ -53,7 +53,7 @@ describe('Cân tính cước theo bậc', () => {
       z: 0,
       dx: 150,
       dy: 120,
-      // Cao 6 cm trong thùng cao 10 cm: chỉ dư 4 cm < 5 cm nên KHÔNG cắt hạ — test giữ đúng phép tính cước.
+      // Cao 6 cm trong thùng cao 10 cm.
       dz: 60,
       orientation: 'LWH',
       folded: true,
@@ -88,7 +88,6 @@ describe('Cân tính cước theo bậc', () => {
       volumetric_g: 600,
       fill: 0.5,
       low_fill: 0,
-      cuts: 0,
       folds: 0,
       imbalance: 0,
       cog: 0,

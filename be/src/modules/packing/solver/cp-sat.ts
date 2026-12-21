@@ -6,7 +6,7 @@ import type {
   PackingUnit,
   Placement,
 } from '../../packaging/engine/types';
-import { compareObjective, objectiveOf, summarizePlacements, type ChargeRule } from './objective';
+import { compareObjective, objectiveOf, summarizePlacements, uncutBox, type ChargeRule } from './objective';
 import { validatePlan, variantsOf } from './solve-order';
 import { cheapestCanBeat, comboBound, fullestBound } from './proof';
 import type { CpSatCheck, FeeEstimate, SolvePreference, SolveResult, SolvedParcel } from './types';
@@ -194,7 +194,7 @@ function parcelsFromPlacements(
       });
     }
     parcels.push(
-      summarizePlacements(box, units, placed, options.materials, options.charge, options.fee),
+      summarizePlacements(uncutBox(box), units, placed, options.materials, options.charge, options.fee),
     );
   }
   return parcels;
@@ -221,7 +221,7 @@ export async function upgradeWithCpSat(
     };
   }
 
-  // Không gộp theo mã: cùng mã có thể vừa là thùng nguyên vừa là thùng đã hạ lòng/tải (proof.ts).
+  // Không gộp theo mã: cùng mã có thể vừa là thùng nguyên vừa là thùng đã hạ tải (proof.ts).
   const allBoxes = candidates.flat();
   const request: CheckCombosRequest = {
     schema_version: CP_SAT_SCHEMA_VERSION,
@@ -269,7 +269,7 @@ export async function upgradeWithCpSat(
           box_price_vnd: parcels.reduce((s, p) => s + (p.box.price_vnd ?? 0), 0),
           ...(options.prefer === 'cheapest'
             ? {}
-            : { volumetric_g: candidate.volumetric_g, low_fill: candidate.low_fill, cuts: candidate.cuts }),
+            : { volumetric_g: candidate.volumetric_g, low_fill: candidate.low_fill }),
         };
         const variants = units.map((u) => variantsOf(u));
         // Cùng luật bậc với lúc chứng minh: Đầy thùng nhất xét thêm độ lấp đầy.

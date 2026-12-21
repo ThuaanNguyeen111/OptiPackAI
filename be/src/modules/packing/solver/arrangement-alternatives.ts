@@ -9,7 +9,6 @@ import {
   objectiveOf,
   summarizePlacements,
   type ChargeRule,
-  cutBoxToLoad,
 } from './objective';
 import type { Objective, SolvedParcel, SolvePreference } from './types';
 import { variantsOf } from './solve-order';
@@ -52,7 +51,7 @@ export interface ArrangementAlternative {
   fill_ratio: number | null;
   /** Bậc đầu tiên khác cách đang chọn (null = sai luật hoặc ngang bằng). */
   tier: keyof Objective | null;
-  /** Thùng của cách này (đã cắt hạ theo chồng hàng) — null khi không có cách xếp 3D (bỏ vật tư, đổi thùng chưa giải). */
+  /** Thùng của cách này — null khi không có cách xếp 3D (bỏ vật tư, đổi thùng chưa giải). */
   box: BoxSpec | null;
   /** Tọa độ theo thứ tự bước (step 1..n); món bị dời được đặt sau cùng. */
   placements: Placement[];
@@ -63,7 +62,7 @@ export interface ArrangementAlternative {
 }
 
 export interface AlternativesInput {
-  /** Thùng GỐC trong danh mục (chưa cắt hạ): cách thay thế được cắt lại theo chồng hàng của nó. */
+  /** Thùng của kiện đúng như đã lưu; cách thay thế xếp trong cùng thùng này. */
   box: BoxSpec;
   /** Món gốc (chưa gập) theo thứ tự đặt. */
   units: PackingUnit[];
@@ -111,7 +110,7 @@ export function arrangementAlternatives(input: AlternativesInput): ArrangementAl
       .map((i) => unorderedLayout[i])
       .filter((p): p is Placement => p !== undefined)
       .map((p, i) => ({ ...p, step: i + 1 }));
-    const scene = { box: cutBoxToLoad(box, layout), placements: layout, failed_step: null, failed_item_keys: [] };
+    const scene = { box, placements: layout, failed_step: null, failed_item_keys: [] };
     const violations = validateCandidate(units, box, layout);
     if (violations.length > 0) {
       const unitOf = new Map(units.map((u) => [u.item_key, u]));
@@ -168,7 +167,7 @@ export function arrangementAlternatives(input: AlternativesInput): ArrangementAl
       violation_codes: [],
       fill_ratio: chosenSummary.fill_ratio,
       tier: null,
-      box: cutBoxToLoad(box, placements),
+      box,
       placements: placements.map((p, i) => ({ ...p, step: i + 1 })),
       failed_step: null,
       failed_item_keys: [],
@@ -362,6 +361,7 @@ function firstFailedStep(
 function ruleText(v: Violation, unit: PackingUnit | undefined): string {
   switch (v.code) {
     case 'STACK_LOAD_EXCEEDED':
+      if (unit?.is_fragile && unit.max_stack_load_g !== null) return 'hàng dễ vỡ chỉ đỡ được quần áo, trong mức chịu đè đã khai';
       return unit?.is_fragile ? 'không được đặt lên hàng dễ vỡ' : 'món bên dưới không chịu nổi sức đè';
     case 'NO_SUPPORT':
       return unit && isSoft(unit) ? 'đáy đồ mềm phải được đỡ ít nhất 80%' : 'đáy hàng cứng phải được đỡ kín 100%';
@@ -462,7 +462,7 @@ export function hardChecks(shaped: PackingUnit[], box: BoxSpec, placements: Plac
     ['OVERLAP', 'Không món nào chiếm chỗ của món khác'],
     ['ORIENTATION_NOT_ALLOWED', 'Món phải để đứng không bị lật'],
     ['NO_SUPPORT', 'Mọi món có đủ chỗ đỡ bên dưới (hàng cứng kín 100%, đồ mềm từ 80%)'],
-    ['STACK_LOAD_EXCEEDED', 'Không món nào bị đè quá sức chịu, hàng dễ vỡ không bị đè'],
+    ['STACK_LOAD_EXCEEDED', 'Không món nào bị đè quá sức chịu; trên hàng dễ vỡ chỉ có quần áo, và chỉ khi đã khai mức chịu đè'],
     ['BOX_LOAD_EXCEEDED', `Tổng cân hàng ${formatGAsKg(weight)} trong mức chịu ${formatGAsKg(box.max_load_g)} của thùng`],
   ];
   return rows.map(([code, label]) => ({ code, label, pass: !failed.has(code) }));

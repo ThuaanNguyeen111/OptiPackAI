@@ -629,7 +629,7 @@ Schema `ProductMasterSchema` · `be/src/modules/product-master/schemas/product-m
 | `is_fragile` | Boolean |  |  |
 | `packaging_profile_status` | String | mặc định "needs_measurement" | enum: needs_measurement, ready |
 | `orientation_rule` | String |  | enum: any, upright_only |
-| `max_stack_load_kg` | Number |  |  |
+| `max_stack_load_kg` | Number |  | Trống = không cho đặt gì lên. Hàng dễ vỡ có khai: chỉ đỡ quần áo, trong mức này |
 | `product_category` | String |  | enum: t_shirt, shirt, jacket, shorts, trousers, dress, shoes, sandals, accessory, other |
 | `zip_bag_code` | String |  |  |
 | `zip_bag_folded` | Boolean | mặc định false |  |

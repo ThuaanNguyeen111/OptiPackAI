@@ -28,7 +28,7 @@ npm.cmd run dataset:packing -- evaluate --input=scripts/datasets/packing/real-v1
 - Mỗi case = 1 bài giải của kế hoạch mới nhất (1 đơn, hoặc các đơn AURELLE cùng người nhận), `source: "production"`.
 - Số món lấy từ kế hoạch; hồ sơ SKU lấy từ `product_master` **hiện tại**, không phải lúc đóng. Bài có SKU chưa
   `ready` bị bỏ (lần xuất 24/11: 41 nhóm đơn → 34 case, bỏ 3).
-- Danh mục thùng chụp từ `packaging_materials` lúc xuất, kèm sàn cắt hạ như `PackagingBoxService`.
+- Danh mục thùng chụp từ `packaging_materials` lúc xuất.
 - Ẩn danh: không mã đơn, không shop; SKU và nhóm đơn là mã băm ngắn. Split 70/15/15 theo nhóm đơn.
 - Chưa có túi niêm phong (pipeline chỉ giải bằng thùng carton), nên kết quả có thể khác kế hoạch thật ở đơn dùng túi.
 - Khoảng một nửa nhóm đơn thuộc shop demo (`DEMO-*`) — dữ liệu dựng tay nhưng đi đúng luồng thật.

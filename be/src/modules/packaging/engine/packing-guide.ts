@@ -275,6 +275,7 @@ export function buildTemplateGuide(
     const tips: string[] = [];
     if (f.is_fragile) tips.push('Hàng dễ vỡ, bọc kín trước khi đặt.');
     if (f.no_stack_on_top) tips.push('Không đặt món nào đè lên món này.');
+    else if (f.is_fragile) tips.push('Chỉ quần áo được nằm lên trên món này.');
     if (f.zip_bag)
       tips.push('Vuốt hết không khí và kéo kín miệng túi trước khi xếp.');
     if (f.folded_in_half)

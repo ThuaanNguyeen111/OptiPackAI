@@ -68,7 +68,7 @@ export class ConfirmPackagingProfileDto {
     required: false,
     nullable: true,
     example: 1.5,
-    description: 'Tải tối đa được đặt lên trên (kg). Bỏ trống/null = không cho đặt gì lên.',
+    description: 'Tải tối đa được đặt lên trên (kg). Bỏ trống/null = không cho đặt gì lên. Hàng dễ vỡ có khai mức này chỉ đỡ quần áo.',
   })
   @IsOptional()
   @IsNumber({}, { message: 'max_stack_load_kg phải là số' })

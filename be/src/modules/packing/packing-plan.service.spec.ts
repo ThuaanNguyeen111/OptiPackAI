@@ -469,7 +469,7 @@ describe('PackingPlanService', () => {
         saving_vnd: 3500,
         missing: [{ box_code: 'BOX-M', needed: 1, available: 0 }],
       });
-      // (08/11/2026) Thùng L được cắt hạ sát chồng hàng nên có thể lấp đầy hơn thùng M nguyên — gợi ý dựa trên tiền, không trên lấp đầy.
+      // Gợi ý dựa trên tiền, không trên lấp đầy.
       expect(order?.stock_suggestion?.avg_fill).toBeGreaterThan(0);
       expect(order?.explanation.some((l) => l.startsWith('Nếu kho có đủ thùng BOX-M (thiếu 1)'))).toBe(true);
     });
@@ -2000,7 +2000,7 @@ describe('PackingPlanService', () => {
         Object.assign(target, {
           status: 'to_unpack',
           box_consumed: true,
-          // Thùng nguyên cỡ (kế hoạch mẫu có thể cắt hạ) — thùng cắt hạ có test riêng AOFP-332.
+          // Thùng nguyên cỡ — thùng cắt hạ (kế hoạch cũ) có test riêng AOFP-332.
           box: { ...(target.box as Record<string, unknown>), cut_from_inner_height_mm: null },
           materials: [{ type: 'foam_corner', code: 'FOAM', name: 'Góc xốp', unit: 'cái', quantity: 4, weight_g: 20, cost_vnd: 800 }],
           unpack: { reason: 'Đơn hủy', requested_at: new Date(), box_condition: null, units_restocked: 0, recovered_materials: [], note: null, by: null, done_at: null },

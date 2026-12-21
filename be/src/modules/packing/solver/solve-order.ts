@@ -8,7 +8,6 @@ import { cheaper, decode, nKeys, type DecodeContext } from './decoder';
 import {
   DEFAULT_CHARGE_RULE,
   DEFAULT_FEE_ESTIMATE,
-  MIN_BOX_CUT_MM,
   billableWeightG,
   compareObjective,
   eliminationFunnel,
@@ -251,33 +250,20 @@ export function solveOrder(
           (cheaper(a, b) ? -1 : cheaper(b, a) ? 1 : a.code.localeCompare(b.code)),
       ),
     }),
-    // Danh mục lớn (125 thùng): bỏ thùng chắc thua ở bậc dưới 80% / cắt hạ / độ đầy / cước trước khi xếp thử.
-    mayBeat: (box, maxVolume, minVolume, weight, best) => {
+    // Danh mục lớn (125 thùng): bỏ thùng chắc thua ở bậc dưới 80% / độ đầy / cước trước khi xếp thử.
+    mayBeat: (box, maxVolume, weight, best) => {
       if (prefer === 'cheapest' || box.kind === 'mailer') return true;
       const b = objectiveOfState(best);
       if (prefer === 'lowest_total_vnd') {
-        // Cận dưới tổng tiền: cước ở cân quy đổi thấp nhất (cắt sát sàn) + giá thùng, chưa tính vật tư.
-        const minH = Math.max(10, box.min_cut_height_mm ?? 0);
-        const outerH = box.outer.height_mm - Math.max(0, box.inner.height_mm - minH);
-        const volG = volumetricWeightG({ ...box.outer, height_mm: outerH }, charge.volumetricDivisor);
-        const bill = billableWeightG(weight + box.tare_g, volG, charge.billingStepG);
+        // Cận dưới tổng tiền: cước ở cân quy đổi của thùng + giá thùng, chưa tính vật tư.
+        const bill = billableWeightG(weight + box.tare_g, volumetricWeightG(box.outer, charge.volumetricDivisor), charge.billingStepG);
         return estimateFeeVnd(bill, charge.billingStepG, fee) + (box.price_vnd ?? 0) <= b.est_total_vnd;
       }
-      const { length_mm: l, width_mm: w, height_mm: h } = box.inner;
-      // Cắt không xuống dưới sàn, cũng không dưới chồng hàng thấp nhất có thể (thể tích ÷ đáy, làm tròn lên cm).
-      const minH = Math.max(10, box.min_cut_height_mm ?? 0, Math.ceil(minVolume / (l * w) / 10) * 10);
-      const fullFill = maxVolume / (l * w * h);
-      const cutFill = maxVolume / (l * w * minH);
-      const uncutOk = !isLowFill(box, fullFill);
-      const cutOk = h - minH >= MIN_BOX_CUT_MM && !isLowFill(box, cutFill);
-      // Trạng thái tốt nhất có thể: nguyên ≥ 80%, rồi cắt ≥ 80%, rồi nguyên dưới 80%.
-      const cut = !uncutOk && cutOk;
-      const head = Math.sign((uncutOk || cutOk ? 0 : 1) - b.low_fill) || Math.sign((cut ? 1 : 0) - b.cuts);
-      if (head !== 0) return head < 0;
-      if (prefer === 'fullest') return Math.round((cut ? cutFill : fullFill) * 1000) >= Math.round(b.fill * 1000);
-      const outerH = cut ? box.outer.height_mm - (h - minH) : box.outer.height_mm;
-      const volG = volumetricWeightG({ ...box.outer, height_mm: outerH }, charge.volumetricDivisor);
-      return billableWeightG(weight + box.tare_g, volG, charge.billingStepG) <= b.billable_g;
+      const maxFill = maxVolume / (box.inner.length_mm * box.inner.width_mm * box.inner.height_mm);
+      const low = isLowFill(box, maxFill) ? 1 : 0;
+      if (low !== b.low_fill) return low < b.low_fill;
+      if (prefer === 'fullest') return Math.round(maxFill * 1000) >= Math.round(b.fill * 1000);
+      return billableWeightG(weight + box.tare_g, volumetricWeightG(box.outer, charge.volumetricDivisor), charge.billingStepG) <= b.billable_g;
     },
     stock,
     minDim,

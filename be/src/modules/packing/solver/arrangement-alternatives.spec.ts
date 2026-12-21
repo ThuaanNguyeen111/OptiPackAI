@@ -22,7 +22,6 @@ const box: BoxSpec = {
   tare_g: 160,
   max_load_g: 10000,
   price_vnd: 3600,
-  min_cut_height_mm: 70,
 };
 
 const glasses = (n: number): PackingUnit => ({
@@ -125,7 +124,7 @@ describe('arrangementAlternatives (AOFP-699)', () => {
   it('lật đối xứng: hợp lệ và ngang bằng — cách xếp không duy nhất', () => {
     const [row] = byKind('mirror');
     expect(row?.verdict).toBe('tie');
-    // Lật gương giữ nguyên thể tích và thùng → độ đầy bằng đúng cách đang chọn (AOFP-718: thùng dưới 80% không cắt hạ).
+    // Lật gương giữ nguyên thể tích và thùng → độ đầy bằng đúng cách đang chọn.
     expect(row?.fill_ratio).toBeCloseTo(rows[0]?.fill_ratio ?? -1, 3);
     expect(row?.failed_step).toBeNull();
     expect(row?.box?.code).toBe('CTN-005');
@@ -150,7 +149,7 @@ describe('arrangementAlternatives (AOFP-699)', () => {
   });
 
   it('cách hợp lệ mà kém hơn: ghi bậc thua, không ép thành sai', () => {
-    // 1 hộp kính được phép dựng nghiêng (cao 80 mm). AOFP-718: thùng dưới 80% không cắt hạ → cùng độ đầy, thua ở trọng tâm cao hơn.
+    // 1 hộp kính được phép dựng nghiêng (cao 80 mm). Cùng thùng nên cùng độ đầy, thua ở trọng tâm cao hơn.
     const g: PackingUnit = { ...glasses(1), orientations: ['LWH', 'LHW'] };
     const [row] = arrangementAlternatives({
       box,

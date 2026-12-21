@@ -67,6 +67,11 @@ const EXTRA2_INNER_MM: [number, number, number][] = [
   [490, 300, 280], [440, 350, 330], [350, 300, 640], [560, 350, 400], [600, 380, 400],
 ];
 
+/** (22/12/2026, user chốt, AOFP-752) Đợt 3 → CTN-126 trở đi: cỡ sát chồng hàng của các kiện thật còn < 80% sau khi bỏ cắt hạ. */
+const EXTRA3_INNER_MM: [number, number, number][] = [
+  [180, 170, 100], [300, 230, 70], [560, 340, 150],
+];
+
 /**
  * Bì/giá/tải ước như AOFP-347 (diện tích lòng 2(LW+LH+WH) cm²): 3 lớp giá ≈ 1.150 + 0,807·S, bì ≈ 0,0515·S;
  * cạnh dài ≥ 45 cm dùng 5 lớp, khớp theo CTN-010/011 (giá ≈ 370 + 0,741·S, bì ≈ 0,0444·S − 78).
@@ -113,6 +118,7 @@ const SAMPLE_BOXES = [
   { code: 'CTN-015', name: 'Thùng carton 0201 · 200×100×110 mm lọt lòng · 3 lớp', inner: [200, 100, 110], outer: [206, 106, 116], tare_g: 50, max_load_g: 5000, price_vnd: 2000, ply: 3 }, // AOFP-508: túi xách nhỏ / 1 món dẹt — CTN-012 chỉ lấp 30%
   ...extraCartons(EXTRA_INNER_MM, 16),
   ...extraCartons(EXTRA2_INNER_MM, 16 + EXTRA_INNER_MM.length),
+  ...extraCartons(EXTRA3_INNER_MM, 16 + EXTRA_INNER_MM.length + EXTRA2_INNER_MM.length),
 ];
 
 // Tự kiểm: mã và cỡ lòng không trùng (thêm cỡ mới mà trùng cỡ cũ thì dừng ngay).

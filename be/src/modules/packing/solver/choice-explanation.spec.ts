@@ -150,7 +150,7 @@ describe('choiceFacts — AOFP-597 vì sao chọn thùng bằng lời', () => {
       'Bước 4 · cân tính cước (tốt nhất 2,5 kg): 38 → 30, bỏ 8 cách kém hơn.',
       'Bước 5 · chi phí bao bì: 30 → 5, bỏ 25 cách kém hơn.',
       'Bước 6 · Chọn 1: 5 → 1 — 5 cách giống hệt nhau ở mọi tiêu chí (cùng thùng, cùng số đo), giữ lần thử thứ 1: CTN-007.',
-      'Bước 7 · Kiểm phần không thử: không bộ thùng nào có thể cho kết quả tốt hơn CTN-007, kể cả cắt hạ thấp nhất → không cách xếp chưa thử nào thắng được.',
+      'Bước 7 · Kiểm phần không thử: không bộ thùng nào có thể cho kết quả tốt hơn CTN-007 → không cách xếp chưa thử nào thắng được.',
       'Kết quả: CTN-007 — trong mọi cách xếp chắc chắn không có phương án tốt hơn.',
     ]);
     const ai = { summary: 'CTN-007 tốt nhất.', points: [{ title: 'Vì sao', body: 'x' }, { title: 'Tốt hơn?', body: 'y' }] };
@@ -219,7 +219,7 @@ describe('choiceFacts — AOFP-597 vì sao chọn thùng bằng lời', () => {
     expect(body).toContain('Kết quả: CTN-006 là tốt nhất trong 40 cách đã thử; còn 1 bộ thùng có thể tốt hơn chưa kiểm xong nên chưa khẳng định được là tối ưu.');
   });
 
-  it('chứng minh: nói "có thể tốt hơn" là gì, ví dụ phép đo loại, CP-SAT kiểm bản cắt hạ, "trong mô hình" nghĩa là gì (đơn thật NG-261210-00A6902D68)', () => {
+  it('chứng minh: nói "có thể tốt hơn" là gì, ví dụ phép đo loại, CP-SAT kiểm tiếp, "trong mô hình" nghĩa là gì (đơn thật NG-261210-00A6902D68)', () => {
     const p = {
       ...plan,
       orders: [
@@ -242,10 +242,10 @@ describe('choiceFacts — AOFP-597 vì sao chọn thùng bằng lời', () => {
       parcels: [{ ...plan.parcels[0], box_comparison: { prefer: 'fewest_parcels', rows: [row('CTN-006', { is_chosen: true, billable_weight_g: 3000 })] } }],
     } as unknown as typeof plan;
     const body = factsOf(p).template.points.find((x) => x.title === 'Có phương án nào tốt hơn không')?.body ?? '';
-    expect(body).toContain('hoặc cùng số kiện nhưng nếu cắt hạ thấp nhất thì cân tính cước có thể dưới 3 kg');
+    expect(body).toContain('hoặc cùng số kiện mà cân tính cước có thể dưới 3 kg');
     expect(body).toContain('Có 12 bộ thùng như vậy.');
     expect(body).toContain('loại 11, còn 1 bộ chưa loại được.\nVí dụ bị loại: CTN-015, CTN-013 — món DEP-008-TRANG-28 không vừa thùng nào trong tổ hợp; CTN-003 — tổng thể tích hàng vượt tổng lòng thùng.');
-    expect(body).toContain('1 bộ không xếp vừa (CTN-007). Thùng cùng số kiện được thử ở bản cắt hạ đủ thấp để cân tính cước dưới 3 kg.');
+    expect(body).toContain('1 bộ không xếp vừa (CTN-007). Thùng cùng số kiện chỉ tính khi cân tính cước dưới 3 kg.');
     expect(body).toContain('"Trong mô hình" nghĩa là: mô hình CP-SAT cố ý chặt hơn luật xếp thật');
     // Câu AI thật đã sai: gộp phép đo + CP-SAT. Phải nêu đúng CTN-007, và gạch nối không ngắt vẫn nhận ra.
     const f = factsOf(p);
@@ -267,7 +267,7 @@ describe('choiceFacts — AOFP-597 vì sao chọn thùng bằng lời', () => {
     expect(factsOf(pending).lines.join(' ')).toContain('đang chạy nền');
   });
 
-  it('cắt hạ: vì sao (cân quy đổi + cước trước/sau theo luật kế hoạch), luật, cách cắt', () => {
+  it('kế hoạch cũ đã cắt hạ: vì sao (cân quy đổi + cước trước/sau theo luật kế hoạch), luật, cách cắt', () => {
     // CTN-007 lòng 300×200×250 cắt còn 190; ngoài 306×206×256 → 196. Chia 5000, bước 500 g, cân thật 1,31 kg.
     const box = { code: 'CTN-007', name: 'Thùng 0201', kind: 'box', inner_mm: { length_mm: 300, width_mm: 200, height_mm: 190 }, outer_mm: { length_mm: 306, width_mm: 206, height_mm: 196 }, cut_from_inner_height_mm: 250, cut_from_outer_height_mm: 256, min_cut_height_mm: 100 };
     const cutPlan = { ...plan, solver: { ...plan.solver, inputs: { volumetric_divisor: 5000, billing_step_g: 500 } }, parcels: [{ ...plan.parcels[0], box, estimated_weight_g: 1310, volumetric_weight_g: 2471 }] } as unknown as typeof plan;

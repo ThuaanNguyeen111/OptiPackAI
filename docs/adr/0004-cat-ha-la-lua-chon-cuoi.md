@@ -13,3 +13,5 @@ Hệ quả:
 - Đơn có thể đi bậc cước cao hơn trước, vì một thùng cắt dẹt hơn có thể nhẹ cước hơn thùng nguyên vừa khít. Đây là lựa chọn của user.
 - Phần chứng minh (`proof.ts`) xét 2 bậc mới qua `headSign`/`headAt`. Với tổ hợp nhiều thùng, cận dưới số thùng cắt là 0, nên đơn nhiều kiện có thùng cắt hay kiện dưới 80% dễ chỉ đạt nhãn heuristic.
 - Hai chế độ cũ `cheapest`, `lowest_total_vnd` không đổi.
+
+**Hết hiệu lực phần cắt hạ từ 22/12/2026:** xem [ADR 0005](0005-bo-cat-ha-thung.md).

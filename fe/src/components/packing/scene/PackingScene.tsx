@@ -634,6 +634,8 @@ function PlacedItem({
   const drawnRef = useRef<Mesh>(null)
   const bend = useMemo(() => makeBendUniforms(), [])
   const drawn = !pattern && model?.byCategory === true && artFor(category) !== null
+  // File 3D thu phóng đều (túi xách, hộp kính) nhỏ hơn khối: khung màu đơn thành cái hộp rỗng bao ngoài nên không vẽ.
+  const loose = !drawn && model?.kind === 'rigid' && !model.stretch
   const sideAxis = sideFoldAxis(size, halfFoldCount(steps, item))
   const zipAt = steps.findIndex((s) => s.item === item && s.kind === 'zip')
   const zipFade = useRef(1)
@@ -757,7 +759,7 @@ function PlacedItem({
             <BubbleSleeve size={size} taped />
           ) : null
         ) : null}
-        {tint && model && (role === 'placed' || role === 'placing') ? (
+        {tint && model && !loose && (role === 'placed' || role === 'placing') ? (
           <mesh>
             <boxGeometry args={size} />
             <meshBasicMaterial color={tint} transparent opacity={0.22} depthWrite={false} />
