@@ -19,8 +19,7 @@ import { useHideNavBar } from '@/features/home/AppNavBar';
 import { cn } from '@/lib/cn';
 import { platformName } from '@/lib/platforms';
 import { useTheme } from '@/theme/theme';
-import { pickRejectionMessage } from './pick-outbox';
-import { groupBucket, groupStatusLabels, groupStatusTones, remaining, type PickLine } from './picking-model';
+import { groupBucket, groupStatusLabels, groupStatusTones, pickPlanText, remaining, type PickLine } from './picking-model';
 import { usePickSession, type JustPicked, type PickSession, type ScanFeedback } from './use-pick-session';
 
 const FEEDBACK_BOX = { success: 'bg-success', danger: 'bg-danger', info: 'bg-info' } as const;
@@ -180,14 +179,32 @@ function SessionAlerts({ session }: { session: PickSession }): React.JSX.Element
   return (
     <>
       {session.error ? <Alert tone="danger">{session.error}</Alert> : null}
-      {session.rejected.map((entry) => (
-        <View key={entry.body.client_event_id} className="gap-2 rounded-lg bg-danger-soft p-3">
-          <Text className="font-semibold">Chưa ghi được {entry.body.scanned_quantity} × {entry.body.sku}</Text>
-          <Text>{pickRejectionMessage(entry)}</Text>
-          <Text>Đếm lại hàng trong khay rồi bỏ lượt này để quét lại.</Text>
-          <Button size="md" variant="secondary" disabled={session.busy} onPress={() => void session.dismiss(entry)}>Bỏ lượt này</Button>
+      {session.notice ? (
+        <View accessibilityLiveRegion="polite">
+          <Alert tone="warning" title="Ô không đủ hàng">
+            <Text>{session.notice}</Text>
+            <Button size="md" variant="secondary" className="mt-2 self-start" onPress={session.dismissNotice}>Đã hiểu</Button>
+          </Alert>
         </View>
-      ))}
+      ) : null}
+      {session.rejected.map((item) => {
+        const times = item.entries.length;
+        return (
+          <View key={item.sku} accessibilityLiveRegion="polite" className="gap-2 rounded-lg bg-danger-soft p-3">
+            <Text className="font-semibold">
+              {times > 1
+                ? `${times} lượt quét ${item.sku} chưa ghi được`
+                : `Chưa ghi được ${item.quantity} × ${item.sku}`}
+            </Text>
+            <Text>{item.message}</Text>
+            <Text>Đếm lại hàng trong khay, bỏ {times > 1 ? 'các lượt này' : 'lượt này'} rồi quét lại hoặc báo thiếu.</Text>
+            <Button size="md" variant="secondary" loading={session.busy} disabled={session.busy}
+              onPress={() => void session.dismiss(item.entries)}>
+              {times > 1 ? `Bỏ ${times} lượt` : 'Bỏ lượt này'}
+            </Button>
+          </View>
+        );
+      })}
     </>
   );
 }
@@ -260,6 +277,12 @@ function ScanMode({ session, active, unassigned, isAdmin }: {
                 <View className="gap-1.5">
                   <LocationBadge large bin={bin} />
                   <Text accessibilityRole="header" className="font-mono text-lg">{active.sku}</Text>
+                  {pickPlanText(active) ? (
+                    <Text>
+                      <Text className="font-medium">Lấy lần lượt: </Text>
+                      <Text className="font-mono">{pickPlanText(active)}</Text>
+                    </Text>
+                  ) : null}
                   {others.length > 0 ? <Text className="text-ink-muted">Hết hàng thì lấy ở ô phụ {others.map((item) => item.code).join(', ')}</Text> : null}
                   {active.allocations.length > 1 ? (
                     <Text className="text-ink-muted">Chia cho {active.allocations.map((order) => `${order.orderCode} × ${order.quantity}`).join(', ')}</Text>

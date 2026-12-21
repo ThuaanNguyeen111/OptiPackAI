@@ -4,9 +4,9 @@ import { useFocusEffect } from 'expo-router';
 import { randomUUID } from 'expo-crypto';
 import { ApiError } from '@/lib/api/api-error';
 import { errorMessage } from '@/lib/errors';
-import { pendingQuantity, type LocalPick } from './pick-outbox';
+import { groupRejections, pendingQuantity, staleRejections, type LocalPick } from './pick-outbox';
 import {
-  activeLine, AlreadyPickedError, groupBucket, makePickWrite, remaining, resolvePickScan, withPending,
+  activeLine, AlreadyPickedError, groupBucket, makePickWrite, partialPickMessage, readPickResult, remaining, resolvePickScan, withPending,
   type PickDetail, type ScanMethod,
 } from './picking-model';
 import { picking } from './picking-repository';
@@ -41,6 +41,8 @@ export function usePickSession(owner: string, groupId: string) {
   const [justPicked, setJustPicked] = useState<JustPicked | null>(null);
   const [staged, setStaged] = useState<StagedScan | null>(null);
   const [miss, setMiss] = useState<ScanMiss | null>(null);
+  /** Ô vừa quét không đủ: «Ô … chỉ còn 20, đã trừ hết. Còn 5: sang ô …». Giữ tới lần xác nhận lấy kế. */
+  const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
@@ -73,13 +75,27 @@ export function usePickSession(owner: string, groupId: string) {
     setFeedback({ id: ++feedbackId.current, tone, text, ...read });
   }, []);
 
+  /** Xoá lượt bị từ chối: ẩn ngay trên màn, không chờ tải lại xong. */
+  const drop = useCallback(async (list: LocalPick[]) => {
+    await picking.dismiss(owner, list);
+    const gone = new Set(list.map((entry) => entry.body.client_event_id));
+    setEntries((prev) => prev.filter((entry) => !gone.has(entry.body.client_event_id)));
+  }, [owner]);
+
   /** Đọc chi tiết trước, hàng đợi sau: lượt quét thêm trong lúc chờ máy chủ vẫn nằm trong hàng đợi vừa đọc. */
   const reload = useCallback(async () => {
     generation.current += 1;
     const [result] = await Promise.allSettled([picking.detail(owner, groupId)]);
     const [saved] = await Promise.allSettled([picking.entries(owner)]);
     setQueueRead(saved.status === 'fulfilled');
-    if (saved.status === 'fulfilled') setEntries(saved.value);
+    if (saved.status === 'fulfilled') {
+      // Nhóm đã rời bước lấy hàng hoặc đã sang lượt mới: lượt bị từ chối cũ không còn gì để đối chiếu, tự dọn.
+      const fresh = result.status === 'fulfilled' && !result.value.cached ? result.value.data.group : null;
+      const stale = fresh ? staleRejections(saved.value, groupId, fresh.round, groupBucket(fresh) === 'work' && fresh.status === 'picking') : [];
+      if (stale.length > 0) await picking.dismiss(owner, stale).catch(() => {});
+      const gone = new Set(stale.map((entry) => entry.body.client_event_id));
+      setEntries(saved.value.filter((entry) => !gone.has(entry.body.client_event_id)));
+    }
     if (result.status === 'rejected') {
       setDetail(null);
       throw result.reason;
@@ -87,7 +103,7 @@ export function usePickSession(owner: string, groupId: string) {
     setDetail(result.value.data);
     setCached(result.value.cached);
     if (saved.status === 'rejected') throw saved.reason;
-    return { saved: saved.value, cached: result.value.cached };
+    return { saved: saved.value, cached: result.value.cached, detail: result.value.data };
   }, [groupId, owner]);
 
   const sync = useCallback(async () => {
@@ -97,8 +113,27 @@ export function usePickSession(owner: string, groupId: string) {
     try {
       while (syncAgain.current) {
         syncAgain.current = false;
+        const before = latest.current.detail;
         const result = await picking.sync(owner);
-        if (!result.waiting || result.sentGroups.has(groupId)) await reload();
+        if (!result.waiting || result.sentGroups.has(groupId)) {
+          const loaded = await reload();
+          // Ô không đủ: BE trừ hết ô. Báo ô vừa hết và ô kế (theo danh sách vừa tải), như web.
+          const shorts = result.sent.flatMap(({ entry, response }) => {
+            const got = entry.groupId === groupId ? readPickResult(response) : null;
+            return got && got.shortBy > 0 ? [{ entry, got }] : [];
+          });
+          const last = shorts[shorts.length - 1];
+          if (last) {
+            const { body } = last.entry;
+            const bin = before?.lines.find((line) => line.sku === body.sku)?.bins.find((item) => item.id === body.bin_location_id)?.code ?? body.sku;
+            const line = loaded.detail.lines.find((item) => item.sku === body.sku);
+            if (line && remaining(line) > 0) {
+              const next = line.plan.find((step) => step.binId !== body.bin_location_id) ?? null;
+              setNotice(partialPickMessage({ bin, taken: last.got.taken, shortBy: last.got.shortBy, next }));
+              setChosenSku(line.sku);
+            }
+          }
+        }
         if (result.waiting) {
           setCached(true);
           break;
@@ -243,19 +278,21 @@ export function usePickSession(owner: string, groupId: string) {
     if (!staged) return 'Quét mã ô kệ hoặc SKU trước.';
     setStaged(null);
     setMiss(null);
+    setNotice(null);
     return scan(staged.code, staged.method, quantity);
   }, [scan, staged]);
 
   return {
-    detail, group, lines, active, cached, pending, busy, error, feedback, justPicked, staged, miss, canScan, canChangeStatus,
+    detail, group, lines, active, cached, pending, busy, error, feedback, justPicked, staged, miss, notice, canScan, canChangeStatus,
+    dismissNotice: () => setNotice(null),
     check,
     confirm,
-    rejected: groupEntries.filter((entry) => entry.error),
+    rejected: groupRejections(groupEntries),
     choose: setChosenSku,
     scan,
     sync,
     refresh: () => run(async () => { await reload(); await sync(); }),
-    dismiss: (entry: LocalPick) => run(async () => { await picking.dismiss(owner, entry); await reload(); }),
+    dismiss: (list: LocalPick[]) => run(async () => { await drop(list); await reload(); }),
     assign: () => run(async () => { if (group) await picking.assign(owner, group); await reload(); }),
     start: () => run(async () => { if (group) await picking.start(owner, group); await reload(); }),
     finish: () => run(async () => {

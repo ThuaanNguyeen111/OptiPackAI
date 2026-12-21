@@ -104,15 +104,35 @@ describe('StorefrontReturnsService.create', () => {
     await expect(service.create(customerId, orderId.toString(), dto([{ sku: 'A-M', quantity: 1 }]))).rejects.toBeInstanceOf(BadRequestException);
   });
 
+  // 21/12/2026 — chỉ nhận trả TOÀN BỘ đơn.
+  it.each([
+    ['chỉ trả 1 trong 2 sản phẩm', [{ sku: 'A-M', quantity: 2 }]],
+    ['trả đủ sản phẩm nhưng thiếu số lượng', [{ sku: 'A-M', quantity: 1 }, { sku: 'B-L', quantity: 1 }]],
+  ])('%s → 400 SF_RETURN_PARTIAL_NOT_ALLOWED', async (_name, items) => {
+    const { service, returnCreate } = build({});
+    await expect(service.create(customerId, orderId.toString(), dto(items))).rejects.toMatchObject({
+      response: { error_code: 'SF_RETURN_PARTIAL_NOT_ALLOWED' },
+    });
+    expect(returnCreate).not.toHaveBeenCalled();
+  });
+
+  it('phần người bán báo giao thiếu không bắt khách trả', async () => {
+    const { service, returnCreate } = build({
+      items: [{ sku_snapshot: 'A-M', quantity: 2, short_quantity: 1 }, { sku_snapshot: 'B-L', quantity: 1 }] as never,
+    });
+    await service.create(customerId, orderId.toString(), dto([{ sku: 'A-M', quantity: 1 }, { sku: 'B-L', quantity: 1 }]));
+    expect(returnCreate).toHaveBeenCalledTimes(1);
+  });
+
   it('hợp lệ: tạo yêu cầu, ghi hành trình của khách, báo OptiPack qua webhook', async () => {
     const { service, returnCreate, eventCreate, notify } = build({});
-    const result = await service.create(customerId, orderId.toString(), dto([{ sku: 'A-M', quantity: 1 }]));
+    const result = await service.create(customerId, orderId.toString(), dto([{ sku: 'A-M', quantity: 2 }, { sku: 'B-L', quantity: 1 }]));
 
     expect(returnCreate.mock.calls[0]?.[0]).toMatchObject({
       type: 'return_refund',
       public_order_id: 720000010,
       customer_note: 'Chật quá',
-      items: [{ sku: 'A-M', quantity: 1, reason_code: 'size_not_fit' }],
+      items: [{ sku: 'A-M', quantity: 2, reason_code: 'size_not_fit' }, { sku: 'B-L', quantity: 1, reason_code: 'size_not_fit' }],
     });
     expect(eventCreate.mock.calls[0]?.[0]).toMatchObject({ status: 'return_requested', source: 'customer' });
     expect(notify).toHaveBeenCalledWith(720000010, expect.any(String));
@@ -121,7 +141,7 @@ describe('StorefrontReturnsService.create', () => {
 
   it('2 lần bấm cùng lúc (E11000) → 409 thay vì 500', async () => {
     const { service } = build({ createError: { code: 11000 } });
-    await expect(service.create(customerId, orderId.toString(), dto([{ sku: 'A-M', quantity: 1 }]))).rejects.toMatchObject({
+    await expect(service.create(customerId, orderId.toString(), dto([{ sku: 'A-M', quantity: 2 }, { sku: 'B-L', quantity: 1 }]))).rejects.toMatchObject({
       response: { error_code: 'SF_RETURN_OPEN_EXISTS' },
     });
   });
