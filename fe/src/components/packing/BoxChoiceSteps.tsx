@@ -3,7 +3,7 @@ import { ChevronRight } from 'lucide-react'
 import type { BoxComparisonRow, PackingPlan, PackingPlanParcel, SolvePreference } from '../../types/packing-plan'
 import { ArrangementAlternativesCard } from './ArrangementAlternativesCard'
 import { ChoiceExplanationCard } from './ChoiceExplanationCard'
-import { formatCompactCount, PREFER_LABEL, proofSteps, searchSteps, type TraceStep } from './solver-trace'
+import { formatCompactCount, PREFER_LABEL, searchSteps, type TraceStep } from './solver-trace'
 import { formatCm, formatGAsKg, mmToCm } from '../../utils/units'
 import { Button } from '../ui/Button'
 
@@ -147,7 +147,6 @@ export function BoxChoiceSteps({
   const canRecompute = ['ready', 'failed', 'rejected'].includes(plan.status)
   const tried = order && !isManual ? searchSteps(order) : []
   // Chế độ không chứng minh: dòng kết luận đã nói, phần kiểm chứng không lặp lại.
-  const proof = order && !isManual ? proofSteps(order, prefer, plan.cpSatPending === true, used).filter((st) => st.key !== 'off') : []
   const unit = parcel.box.kind === 'mailer' ? 'túi' : 'thùng'
   const funnel = cmp && !isManual ? funnelRungs(cmp.rows, cmp.prefer) : null
   // Nối hai đơn vị đếm: cách xếp (bộ giải) → loại thùng (bảng so sánh), mỗi loại giữ cách xếp tốt nhất của nó.
@@ -256,11 +255,6 @@ export function BoxChoiceSteps({
             ) : null}
           </Phase>
 
-          {proof.length > 0 ? (
-            <Phase title="Kiểm chứng — có phương án nào tốt hơn không?">
-              <RungList rungs={proof.map(toRung)} numbered={false} />
-            </Phase>
-          ) : null}
         </>
       )}
 
