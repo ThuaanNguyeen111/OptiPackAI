@@ -4,7 +4,7 @@ import { useFocusEffect } from 'expo-router';
 import { randomUUID } from 'expo-crypto';
 import { ApiError } from '@/lib/api/api-error';
 import { errorMessage } from '@/lib/errors';
-import { pendingQuantity, type LocalPick } from './pick-outbox';
+import { groupRejections, pendingQuantity, staleRejections, type LocalPick } from './pick-outbox';
 import {
   activeLine, AlreadyPickedError, groupBucket, makePickWrite, remaining, resolvePickScan, withPending,
   type PickDetail, type ScanMethod,
@@ -73,13 +73,27 @@ export function usePickSession(owner: string, groupId: string) {
     setFeedback({ id: ++feedbackId.current, tone, text, ...read });
   }, []);
 
+  /** Xoá lượt bị từ chối: ẩn ngay trên màn, không chờ tải lại xong. */
+  const drop = useCallback(async (list: LocalPick[]) => {
+    await picking.dismiss(owner, list);
+    const gone = new Set(list.map((entry) => entry.body.client_event_id));
+    setEntries((prev) => prev.filter((entry) => !gone.has(entry.body.client_event_id)));
+  }, [owner]);
+
   /** Đọc chi tiết trước, hàng đợi sau: lượt quét thêm trong lúc chờ máy chủ vẫn nằm trong hàng đợi vừa đọc. */
   const reload = useCallback(async () => {
     generation.current += 1;
     const [result] = await Promise.allSettled([picking.detail(owner, groupId)]);
     const [saved] = await Promise.allSettled([picking.entries(owner)]);
     setQueueRead(saved.status === 'fulfilled');
-    if (saved.status === 'fulfilled') setEntries(saved.value);
+    if (saved.status === 'fulfilled') {
+      // Nhóm đã rời bước lấy hàng hoặc đã sang lượt mới: lượt bị từ chối cũ không còn gì để đối chiếu, tự dọn.
+      const fresh = result.status === 'fulfilled' && !result.value.cached ? result.value.data.group : null;
+      const stale = fresh ? staleRejections(saved.value, groupId, fresh.round, groupBucket(fresh) === 'work' && fresh.status === 'picking') : [];
+      if (stale.length > 0) await picking.dismiss(owner, stale).catch(() => {});
+      const gone = new Set(stale.map((entry) => entry.body.client_event_id));
+      setEntries(saved.value.filter((entry) => !gone.has(entry.body.client_event_id)));
+    }
     if (result.status === 'rejected') {
       setDetail(null);
       throw result.reason;
@@ -250,12 +264,12 @@ export function usePickSession(owner: string, groupId: string) {
     detail, group, lines, active, cached, pending, busy, error, feedback, justPicked, staged, miss, canScan, canChangeStatus,
     check,
     confirm,
-    rejected: groupEntries.filter((entry) => entry.error),
+    rejected: groupRejections(groupEntries),
     choose: setChosenSku,
     scan,
     sync,
     refresh: () => run(async () => { await reload(); await sync(); }),
-    dismiss: (entry: LocalPick) => run(async () => { await picking.dismiss(owner, entry); await reload(); }),
+    dismiss: (list: LocalPick[]) => run(async () => { await drop(list); await reload(); }),
     assign: () => run(async () => { if (group) await picking.assign(owner, group); await reload(); }),
     start: () => run(async () => { if (group) await picking.start(owner, group); await reload(); }),
     finish: () => run(async () => {

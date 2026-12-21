@@ -1,5 +1,7 @@
 import { ApiError } from '@/lib/api/api-error';
-import { PickOutbox, pendingQuantity, pickRejectionMessage } from '@/features/picking/pick-outbox';
+import {
+  groupRejections, PickOutbox, pendingQuantity, pickRejectionMessage, staleRejections, type LocalPick,
+} from '@/features/picking/pick-outbox';
 import {
   activeLine, AlreadyPickedError, deadlineLabel, makePickWrite, matchPickScan, readGroup, readLine, resolvePickScan, withPending,
   type PickDetail,
@@ -127,4 +129,30 @@ it('lỗi thiếu tồn hiển thị lời hướng dẫn, kể cả lượt đ�
   expect(pickRejectionMessage(failed)).toBe(message);
   expect(pickRejectionMessage({ error: raw })).toBe(message);
   expect(pickRejectionMessage({ error: `Debug: ${warehouseId}` })).toBe('Chưa thể xác nhận số món vừa lấy.');
+});
+
+it('lượt bị từ chối cùng SKU gộp 1 thẻ, bỏ một lần là sạch; nhóm xong hoặc sang lượt mới thì là lượt cũ', async () => {
+  const queue = new PickOutbox(memoryStorage(), 'test');
+  const send = jest.fn().mockRejectedValue(new ApiError('thiếu tồn', { status: 409, errorCode: 'ORD_GROUP_INSUFFICIENT_STOCK' }));
+  for (const id of ['evt-a', 'evt-b', 'evt-c']) {
+    await queue.enqueue('picker-a', makePickWrite(detail, resolvePickScan(detail.lines, 'A-01', null), 2, 'manual', id));
+  }
+  await queue.sync('picker-a', send, () => true);
+  const failed = await queue.list('picker-a');
+
+  const [card, ...rest] = groupRejections(failed);
+  expect(rest).toEqual([]);
+  expect(card).toMatchObject({ sku: 'AO-SAN', quantity: 6 });
+  expect(card?.entries).toHaveLength(3);
+  expect(card?.message).toMatch(/không đủ hàng/);
+
+  expect(staleRejections(failed, groupId, 2, true)).toEqual([]);
+  expect(staleRejections(failed, groupId, 3, true)).toHaveLength(3);
+  expect(staleRejections(failed, groupId, 2, false)).toHaveLength(3);
+  expect(staleRejections(failed, 'nhom-khac', 2, false)).toEqual([]);
+
+  const waiting: LocalPick = { ...makePickWrite(detail, resolvePickScan(detail.lines, 'A-01', null), 1, 'manual', 'evt-d'), createdAt: 1 };
+  await queue.enqueue('picker-a', waiting);
+  await queue.dismiss('picker-a', [...(card?.entries ?? []), waiting]);
+  expect((await queue.list('picker-a')).map((entry) => entry.body.client_event_id)).toEqual(['evt-d']);
 });
