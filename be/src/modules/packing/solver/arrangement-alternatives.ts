@@ -1,6 +1,6 @@
-import { formatDimsMmAsCm, formatMmAsCm } from '../../../common/utils/measure-format.util';
+import { formatDimsMmAsCm, formatGAsKg, formatMmAsCm } from '../../../common/utils/measure-format.util';
 import { foldCount, foldFields, foldTimes, minSupportPct, orientedDims } from '../../packaging/engine/units';
-import { validateCandidate } from '../../packaging/engine/validator';
+import { computeLoadsOnTop, validateCandidate } from '../../packaging/engine/validator';
 import type { BoxSpec, MaterialLine, MaterialPlanning, PackingUnit, Placement, Violation, ViolationCode } from '../../packaging/engine/types';
 import {
   DEFAULT_CHARGE_RULE,
@@ -11,7 +11,8 @@ import {
   type ChargeRule,
   cutBoxToLoad,
 } from './objective';
-import type { Objective, SolvePreference } from './types';
+import type { Objective, SolvedParcel, SolvePreference } from './types';
+import { variantsOf } from './solve-order';
 
 /**
  * ===================================================================
@@ -33,7 +34,8 @@ export type AlternativeKind =
   | 'rotate'
   | 'mirror'
   | 'drop_material'
-  | 'other_box';
+  | 'other_box'
+  | 'greedy';
 
 export type AlternativeVerdict = 'chosen' | 'invalid' | 'worse' | 'tie' | 'better';
 
@@ -383,4 +385,198 @@ function pickBest(tries: ArrangementAlternative[]): ArrangementAlternative | und
   return [...tries].sort(
     (a, b) => VERDICT_RANK[a.verdict] - VERDICT_RANK[b.verdict] || a.violation_codes.length - b.violation_codes.length,
   )[0];
+}
+
+/**
+ * AOFP-699 — luật của từng mã hàng trong kiện + cách nó đang được đặt, để nói bằng lời "vì sao xếp thế này"
+ * (dễ vỡ → không gập, không cho đè; đồ mềm → được gập, đỡ ≥ 80%; chỉ để đứng → không lật). Số đều lấy từ hồ sơ món.
+ */
+export interface ItemRule {
+  sku: string;
+  quantity: number;
+  product_category: string | null;
+  fragile: boolean;
+  foldable: boolean;
+  /** Chỉ được xoay quanh trục đứng (không lật). */
+  upright_only: boolean;
+  /** Tải tối đa được đè lên (g); null = không cho đặt gì lên. */
+  max_stack_load_g: number | null;
+  min_support_pct: number;
+  /** Số lần gập lớn nhất đang dùng (0 = để nguyên). */
+  fold_count: number;
+  /** Tải lớn nhất đang đè lên một món của mã này (g). */
+  load_on_top_g: number;
+  /** true = có món nằm sát đáy thùng. */
+  on_floor: boolean;
+  /** true = có món nằm trên cùng (không gì đè lên). */
+  on_top: boolean;
+}
+
+export function itemRules(units: PackingUnit[], shaped: PackingUnit[], placements: Placement[]): ItemRule[] {
+  const loads = computeLoadsOnTop(placements, shaped.map((u) => u.weight_g));
+  const bySku = new Map<string, ItemRule>();
+  shaped.forEach((u, i) => {
+    const p = placements[i];
+    const original = units[i] ?? u;
+    if (!p) return;
+    const load = loads[i] ?? 0;
+    const prev = bySku.get(u.sku);
+    if (prev) {
+      prev.quantity += 1;
+      prev.fold_count = Math.max(prev.fold_count, foldCount(u));
+      prev.load_on_top_g = Math.max(prev.load_on_top_g, load);
+      prev.on_floor ||= p.z === 0;
+      prev.on_top ||= load === 0;
+      return;
+    }
+    bySku.set(u.sku, {
+      sku: u.sku,
+      quantity: 1,
+      product_category: original.product_category ?? null,
+      fragile: original.is_fragile,
+      foldable: original.foldable === true,
+      upright_only: original.orientations.every((o) => o === 'LWH' || o === 'WLH'),
+      max_stack_load_g: original.max_stack_load_g,
+      min_support_pct: minSupportPct(original),
+      fold_count: foldCount(u),
+      load_on_top_g: load,
+      on_floor: p.z === 0,
+      on_top: load === 0,
+    });
+  });
+  return [...bySku.values()].map((r) => ({ ...r, load_on_top_g: Math.round(r.load_on_top_g) }));
+}
+
+/** AOFP-699 — luật cứng của cách đang chọn, kiểm lại bằng validator độc lập; câu viết cho người không biết kỹ thuật. */
+export interface HardCheck {
+  code: ViolationCode;
+  label: string;
+  pass: boolean;
+}
+
+export function hardChecks(shaped: PackingUnit[], box: BoxSpec, placements: Placement[]): HardCheck[] {
+  const failed = new Set(validateCandidate(shaped, box, placements).map((v) => v.code));
+  const weight = shaped.reduce((sum, u) => sum + u.weight_g, 0);
+  const rows: [ViolationCode, string][] = [
+    ['OUT_OF_BOUNDS', 'Không món nào thò ra ngoài lòng thùng'],
+    ['OVERLAP', 'Không món nào chiếm chỗ của món khác'],
+    ['ORIENTATION_NOT_ALLOWED', 'Món phải để đứng không bị lật'],
+    ['NO_SUPPORT', 'Mọi món có đủ chỗ đỡ bên dưới (hàng cứng kín 100%, đồ mềm từ 80%)'],
+    ['STACK_LOAD_EXCEEDED', 'Không món nào bị đè quá sức chịu, hàng dễ vỡ không bị đè'],
+    ['BOX_LOAD_EXCEEDED', `Tổng cân hàng ${formatGAsKg(weight)} trong mức chịu ${formatGAsKg(box.max_load_g)} của thùng`],
+  ];
+  return rows.map(([code, label]) => ({ code, label, pass: !failed.has(code) }));
+}
+
+/** Một phía của so sánh "cách thông thường | cách hệ thống chọn". */
+export interface ComparedSide {
+  parcels: number;
+  box_codes: string[];
+  fill_ratio: number;
+  billable_g: number;
+}
+
+export interface GreedyCompare {
+  greedy: ComparedSide;
+  chosen: ComparedSide;
+  verdict: 'worse' | 'tie' | 'better';
+}
+
+/**
+ * AOFP-699 — "nếu tự xếp theo cách thông thường (đồ to trước) thì sao": 1 cách tham lam giải mã từ cùng món, cùng
+ * danh mục thùng, so theo đúng luật bậc. Dòng vào danh sách để bấm xem sơ đồ kiện đầu của cách đó.
+ */
+export function greedyAlternative(
+  input: AlternativesInput,
+  greedy: { parcels: SolvedParcel[]; objective: Objective },
+): { row: ArrangementAlternative; compare: GreedyCompare } | null {
+  const first = greedy.parcels[0];
+  if (!first || greedy.objective.unplaced > 0) return null;
+  const charge = input.charge ?? DEFAULT_CHARGE_RULE;
+  const summary = summarizePlacements(input.box, input.shaped, input.placements, input.materials, charge);
+  const chosen = objectiveOf([summary], 0);
+  const diff = firstObjectiveDifference(greedy.objective, chosen, input.prefer);
+  const text = describeDifference(greedy.objective, chosen, input.prefer) ?? '';
+  const verdict = !diff ? 'tie' : diff.sign > 0 ? 'worse' : 'better';
+  const codes = greedy.parcels.map((p) => p.box.code);
+  return {
+    compare: {
+      greedy: { parcels: greedy.parcels.length, box_codes: codes, fill_ratio: greedy.objective.fill, billable_g: greedy.objective.billable_g },
+      chosen: { parcels: 1, box_codes: [input.box.code], fill_ratio: chosen.fill, billable_g: chosen.billable_g },
+      verdict,
+    },
+    row: {
+      kind: 'greedy',
+      title: `Cách xếp thông thường: đồ to trước (${codes.join(' + ')})`,
+      verdict,
+      reason:
+        verdict === 'tie'
+          ? 'Đúng luật và ngang bằng cách đang chọn — đơn này xếp kiểu thông thường đã tốt nhất.'
+          : verdict === 'worse'
+            ? `Đúng luật nhưng kém hơn: ${text}.`
+            : `Tốt hơn cách đang chọn: ${text} — bộ giải đã bỏ sót, nên tính lại kế hoạch.`,
+      violation_codes: [],
+      fill_ratio: first.fill_ratio,
+      tier: diff?.tier ?? null,
+      box: first.box,
+      placements: first.placements.map((p, i) => ({ ...p, step: i + 1 })),
+      failed_step: null,
+      failed_item_keys: [],
+    },
+  };
+}
+
+/**
+ * AOFP-699 — "dùng thùng nhỏ hơn được không?": mỗi thùng lòng nhỏ hơn thùng đang chọn (gần nhất trước), kèm số đo
+ * người thường hiểu được (thể tích hàng / lòng thùng, cân / tải, món dài nhất / cạnh dài nhất). Kết luận lấy từ bảng
+ * so sánh thùng đã lưu (không xếp được, phải tách kiện, hay vừa nhưng kém hơn) — không suy đoán thêm.
+ */
+export interface SmallerBox {
+  box_code: string;
+  box_name: string;
+  inner_volume_mm3: number;
+  items_volume_mm3: number;
+  max_load_g: number;
+  items_weight_g: number;
+  longest_inner_mm: number;
+  /** Cạnh dài nhất của món "khó nhất" sau khi đã gập hết mức cho phép. */
+  longest_item_mm: number;
+  /** null = không xếp được vào 1 thùng; số = số kiện khi dùng thùng này. */
+  parcels: number | null;
+  reason: string;
+}
+
+/** Số thùng nhỏ hơn tối đa đưa ra — đủ thấy "nhỏ hơn thì không vừa". */
+export const MAX_SMALLER_BOXES = 4;
+
+export function smallerBoxes(
+  units: PackingUnit[],
+  chosen: BoxSpec,
+  rows: readonly StoredBoxRow[],
+  catalog: ReadonlyMap<string, BoxSpec>,
+): SmallerBox[] {
+  const vol = (b: BoxSpec): number => b.inner.length_mm * b.inner.width_mm * b.inner.height_mm;
+  const itemsVolume = units.reduce((sum, u) => sum + u.length_mm * u.width_mm * u.height_mm, 0);
+  const itemsWeight = units.reduce((sum, u) => sum + u.weight_g, 0);
+  const longestItem = Math.max(0, ...units.map((u) => Math.min(...variantsOf(u).map((v) => Math.max(v.dx, v.dy, v.dz)))));
+  return rows
+    .filter((r) => !r.is_chosen)
+    .flatMap((r) => {
+      const box = catalog.get(r.box_code);
+      return box && vol(box) < vol(chosen) ? [{ r, box }] : [];
+    })
+    .sort((a, b) => vol(b.box) - vol(a.box))
+    .slice(0, MAX_SMALLER_BOXES)
+    .map(({ r, box }) => ({
+      box_code: r.box_code,
+      box_name: r.box_name,
+      inner_volume_mm3: vol(box),
+      items_volume_mm3: itemsVolume,
+      max_load_g: box.max_load_g,
+      items_weight_g: itemsWeight,
+      longest_inner_mm: Math.max(box.inner.length_mm, box.inner.width_mm, box.inner.height_mm),
+      longest_item_mm: longestItem,
+      parcels: r.rank === null ? null : (r.parcels ?? null),
+      reason: r.verdict,
+    }));
 }

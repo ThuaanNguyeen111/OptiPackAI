@@ -213,6 +213,50 @@ export interface ArrangementAlternativesResponse {
     failedStep: number | null;
     failedItemKeys: string[];
   }[];
+  /** Luật + cách đặt của từng mã hàng trong kiện (vì sao xếp thế này). */
+  itemRules: {
+    sku: string;
+    quantity: number;
+    productCategory: string | null;
+    fragile: boolean;
+    foldable: boolean;
+    uprightOnly: boolean;
+    maxStackLoadG: number | null;
+    minSupportPct: number;
+    foldCount: number;
+    loadOnTopG: number;
+    onFloor: boolean;
+    onTop: boolean;
+  }[];
+  /** Luật cứng của cách đang chọn, kiểm lại bằng validator độc lập. */
+  checks: { code: string; label: string; pass: boolean }[];
+  /** Cách xếp thông thường (đồ to trước) so với cách đang chọn; null = không dựng được. */
+  greedyCompare: {
+    greedy: ComparedSideResponse;
+    chosen: ComparedSideResponse;
+    verdict: 'worse' | 'tie' | 'better';
+  } | null;
+  /** Thùng lòng nhỏ hơn thùng đang chọn + số đo vì sao không dùng được. */
+  smallerBoxes: {
+    boxCode: string;
+    boxName: string;
+    innerVolumeMm3: number;
+    itemsVolumeMm3: number;
+    maxLoadG: number;
+    itemsWeightG: number;
+    longestInnerMm: number;
+    longestItemMm: number;
+    /** null = không xếp được vào 1 thùng; số = số kiện khi dùng thùng này. */
+    parcels: number | null;
+    reason: string;
+  }[];
+}
+
+export interface ComparedSideResponse {
+  parcels: number;
+  boxCodes: string[];
+  fillRatio: number;
+  billableG: number;
 }
 
 /** AOFP-575 — kiểm lại kế hoạch đã lưu (Admin). */
@@ -1190,6 +1234,7 @@ export class PackingPlanController {
     @Param('parcelNo', ParseIntPipe) parcelNo: number,
   ): Promise<ArrangementAlternativesResponse> {
     const r = await this.planService.arrangementAlternatives(groupId, parcelNo);
+    const side = (c: { parcels: number; box_codes: string[]; fill_ratio: number; billable_g: number }): ComparedSideResponse => ({ parcels: c.parcels, boxCodes: c.box_codes, fillRatio: c.fill_ratio, billableG: c.billable_g });
     return {
       prefer: r.prefer,
       proof: r.proof,
@@ -1228,6 +1273,36 @@ export class PackingPlanController {
         })),
         failedStep: x.failed_step,
         failedItemKeys: x.failed_item_keys,
+      })),
+      itemRules: r.item_rules.map((u) => ({
+        sku: u.sku,
+        quantity: u.quantity,
+        productCategory: u.product_category,
+        fragile: u.fragile,
+        foldable: u.foldable,
+        uprightOnly: u.upright_only,
+        maxStackLoadG: u.max_stack_load_g,
+        minSupportPct: u.min_support_pct,
+        foldCount: u.fold_count,
+        loadOnTopG: u.load_on_top_g,
+        onFloor: u.on_floor,
+        onTop: u.on_top,
+      })),
+      checks: r.checks,
+      greedyCompare: r.greedy_compare
+        ? { greedy: side(r.greedy_compare.greedy), chosen: side(r.greedy_compare.chosen), verdict: r.greedy_compare.verdict }
+        : null,
+      smallerBoxes: r.smaller_boxes.map((b) => ({
+        boxCode: b.box_code,
+        boxName: b.box_name,
+        innerVolumeMm3: b.inner_volume_mm3,
+        itemsVolumeMm3: b.items_volume_mm3,
+        maxLoadG: b.max_load_g,
+        itemsWeightG: b.items_weight_g,
+        longestInnerMm: b.longest_inner_mm,
+        longestItemMm: b.longest_item_mm,
+        parcels: b.parcels,
+        reason: b.reason,
       })),
     };
   }

@@ -98,9 +98,17 @@ import { kgToGCeil, volumetricWeightG } from '../../common/utils/units';
 import { verifyParcel, type ParcelVerification } from './solver/verify-plan';
 import {
   arrangementAlternatives,
+  greedyAlternative,
+  hardChecks,
+  itemRules,
   MAX_RESOLVE_UNITS,
   otherBoxAlternatives,
+  smallerBoxes,
   type ArrangementAlternative,
+  type GreedyCompare,
+  type HardCheck,
+  type ItemRule,
+  type SmallerBox,
 } from './solver/arrangement-alternatives';
 
 /**
@@ -2154,16 +2162,26 @@ export class PackingPlanService {
     proof: PlanProofLabel | null;
     unavailable_reason: string | null;
     rows: ArrangementAlternative[];
+    item_rules: ItemRule[];
+    checks: HardCheck[];
+    greedy_compare: GreedyCompare | null;
+    smaller_boxes: SmallerBox[];
   }> {
     const plan = await this.requireActivePlan(groupId);
     const parcel = this.findParcel(plan, parcelNo);
     const prefer = plan.solver.options.prefer;
     const proof = plan.orders.find((o) => o.order_id.equals(parcel.order_id))?.proof ?? null;
-    const none = (reason: string): { prefer: SolvePreference; proof: PlanProofLabel | null; unavailable_reason: string; rows: [] } => ({
+    const none = (
+      reason: string,
+    ): { prefer: SolvePreference; proof: PlanProofLabel | null; unavailable_reason: string; rows: []; item_rules: []; checks: []; greedy_compare: null; smaller_boxes: [] } => ({
       prefer,
       proof,
       unavailable_reason: reason,
       rows: [],
+      item_rules: [],
+      checks: [],
+      greedy_compare: null,
+      smaller_boxes: [],
     });
     if (parcel.manual_layout) return none('Kiện đóng tay: không có cách xếp 3D để so.');
     if (parcel.placements.length === 0) return none('Kiện chưa có cách xếp 3D.');
@@ -2184,23 +2202,33 @@ export class PackingPlanService {
       const first = solveOrder(restored.ordered, [spec], { prefer, materials, charge, maxEvaluations: 600 }).parcels[0];
       return first ? { box: first.box, placements: first.placements } : null;
     };
+    const input = {
+      box: boxSpecOf(parcel),
+      units: restored.ordered,
+      shaped: restored.shaped,
+      placements: restored.placements,
+      prefer,
+      chosenMaterials: parcel.materials,
+      materials,
+      charge,
+    };
+    // Cách thông thường: 1 lần giải mã tham lam trên đúng món của kiện, cùng danh mục thùng đang bật (không xét tồn).
+    const greedy = greedyAlternative(input, solveOrder(restored.ordered, boxes, { prefer, materials, charge, greedyOnly: true }));
+    const [chosen, ...alternatives] = arrangementAlternatives(input);
     return {
       prefer,
       proof,
       unavailable_reason: null,
       rows: [
-        ...arrangementAlternatives({
-          box: boxSpecOf(parcel),
-          units: restored.ordered,
-          shaped: restored.shaped,
-          placements: restored.placements,
-          prefer,
-          chosenMaterials: parcel.materials,
-          materials,
-          charge,
-        }),
+        ...(chosen ? [chosen] : []),
+        ...(greedy ? [greedy.row] : []),
+        ...alternatives,
         ...otherBoxAlternatives(parcel.box_comparison?.rows ?? [], layoutOf),
       ],
+      item_rules: itemRules(restored.ordered, restored.shaped, restored.placements),
+      checks: hardChecks(restored.shaped, input.box, restored.placements),
+      greedy_compare: greedy?.compare ?? null,
+      smaller_boxes: smallerBoxes(restored.ordered, input.box, parcel.box_comparison?.rows ?? [], catalog),
     };
   }
 

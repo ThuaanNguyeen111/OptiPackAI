@@ -1,7 +1,16 @@
 import { ProductCategory } from '../../../common/enums/product-category.enum';
 import { foldTimes } from '../../packaging/engine/units';
 import type { BoxSpec, PackingUnit, Placement } from '../../packaging/engine/types';
-import { arrangementAlternatives, otherBoxAlternatives, type AlternativesInput } from './arrangement-alternatives';
+import {
+  arrangementAlternatives,
+  greedyAlternative,
+  hardChecks,
+  itemRules,
+  otherBoxAlternatives,
+  smallerBoxes,
+  type AlternativesInput,
+} from './arrangement-alternatives';
+import { solveOrder } from './solve-order';
 
 // Kiện thật AOFP-699: 3 hộp kính (dễ vỡ) + 1 đầm gập tư trong CTN-005 cắt còn 70 mm.
 const box: BoxSpec = {
@@ -179,5 +188,47 @@ describe('arrangementAlternatives (AOFP-699)', () => {
     );
     expect(withLayout[0]?.box?.code).toBe('CTN-005');
     expect(withLayout[0]?.placements.map((p) => p.step)).toEqual([1, 2, 3, 4]);
+  });
+});
+
+describe('AOFP-699 — luật từng món, dấu ✓, cách thông thường, thùng nhỏ hơn', () => {
+  it('luật từng mã: kính dễ vỡ không cho đè, đầm gập tư được gập, đỡ 80%', () => {
+    const { units, shaped, placements } = input();
+    const rules = itemRules(units, shaped, placements);
+    const kinh = rules.find((r) => r.sku === 'MATKINH-010-DEN-48');
+    const dam = rules.find((r) => r.sku === 'DAM-004-DEN-M');
+    expect(kinh).toMatchObject({ quantity: 3, fragile: true, max_stack_load_g: null, upright_only: true, fold_count: 0, load_on_top_g: 0 });
+    expect(dam).toMatchObject({ quantity: 1, foldable: true, fold_count: 2, min_support_pct: 80, on_floor: true });
+  });
+
+  it('dấu ✓ đều PASS cho cách đang chọn; lòi ra ngoài thì OUT_OF_BOUNDS FAIL', () => {
+    const { shaped, placements } = input();
+    expect(hardChecks(shaped, box, placements).every((c) => c.pass)).toBe(true);
+    const out = placements.map((p, i) => (i === 0 ? { ...p, x: 320 } : p));
+    const failed = hardChecks(shaped, box, out).filter((c) => !c.pass).map((c) => c.code);
+    expect(failed).toContain('OUT_OF_BOUNDS');
+  });
+
+  it('cách thông thường giải mã đúng 1 lần, không tốt hơn cách bộ giải chọn', () => {
+    const i = input();
+    const greedy = solveOrder(i.units, [box], { prefer: i.prefer, greedyOnly: true });
+    expect(greedy.search?.evaluations).toBe(1);
+    const r = greedyAlternative(i, greedy);
+    expect(r?.row.kind).toBe('greedy');
+    expect(r?.compare.greedy.box_codes).toEqual(['CTN-005']);
+    expect(r?.compare.verdict).not.toBe('better');
+  });
+
+  it('thùng nhỏ hơn: có số đo thể tích/cân/cạnh, kết luận lấy từ bảng so sánh', () => {
+    const small: BoxSpec = { ...box, code: 'CTN-001', name: 'Thùng nhỏ', inner: { length_mm: 150, width_mm: 100, height_mm: 80 } };
+    const rows = [
+      { box_code: 'CTN-005', box_name: box.name, is_chosen: true, rank: 1, parcels: 1, fill_ratio: 0.5, verdict: 'Thùng đang chọn.' },
+      { box_code: 'CTN-001', box_name: 'Thùng nhỏ', is_chosen: false, rank: null, parcels: null, fill_ratio: null, verdict: 'Không xếp vừa.' },
+    ];
+    const [only, ...rest] = smallerBoxes(input().units, box, rows, new Map([[box.code, box], [small.code, small]]));
+    expect(rest).toHaveLength(0);
+    expect(only).toMatchObject({ box_code: 'CTN-001', parcels: null, reason: 'Không xếp vừa.', inner_volume_mm3: 150 * 100 * 80, longest_inner_mm: 150 });
+    expect(only?.items_volume_mm3).toBe(3 * 170 * 80 * 70 + 300 * 220 * 3);
+    expect(only?.longest_item_mm).toBe(170);
   });
 });

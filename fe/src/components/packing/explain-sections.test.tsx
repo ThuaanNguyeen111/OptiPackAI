@@ -1,0 +1,91 @@
+import { describe, expect, it } from 'vitest'
+import { render, screen } from '@testing-library/react'
+import { ItemPlacementReasons } from './ItemPlacementReasons'
+import { SmallerBoxProof } from './SmallerBoxProof'
+import { GreedyVsChosen } from './GreedyVsChosen'
+import { SearchEffort } from './SearchEffort'
+import type { ItemRule, SolverSearch } from '../../types/packing-plan'
+
+const rule = (over: Partial<ItemRule>): ItemRule => ({
+  sku: 'SKU',
+  quantity: 1,
+  productCategory: null,
+  fragile: false,
+  foldable: false,
+  uprightOnly: false,
+  maxStackLoadG: 5000,
+  minSupportPct: 100,
+  foldCount: 0,
+  loadOnTopG: 0,
+  onFloor: true,
+  onTop: true,
+  ...over,
+})
+
+describe('AOFP-699 — các câu hỏi đời thường của tab Vì sao chọn', () => {
+  it('món dễ vỡ: không gập, không cho đè; đồ mềm gập tư: nói đúng thứ tự luật gập', () => {
+    render(
+      <ItemPlacementReasons
+        rules={[
+          rule({ sku: 'KINH-01', quantity: 2, fragile: true, maxStackLoadG: null, uprightOnly: true, onFloor: false }),
+          rule({ sku: 'VAY-005', foldable: true, foldCount: 2, minSupportPct: 80, onTop: false }),
+        ]}
+      />,
+    )
+    expect(screen.getByText(/hàng dễ vỡ → không gập, không cho món nào đè lên/)).toBeTruthy()
+    expect(screen.getByText(/chỉ xoay ngang, không lật/)).toBeTruthy()
+    expect(screen.getByText('gập tư')).toBeTruthy()
+    expect(screen.getByText(/để nguyên trước, hết chỗ mới gập đôi, rồi mới gập tư/)).toBeTruthy()
+    expect(screen.getByText(/ít nhất 80%/)).toBeTruthy()
+  })
+
+  it('thùng nhỏ hơn: thể tích tràn tô đỏ; thùng đang chọn có dấu ✓', () => {
+    render(
+      <SmallerBoxProof
+        boxes={[
+          {
+            boxCode: 'CTN-003',
+            boxName: 'Nhỏ',
+            innerVolumeMm3: 9_000_000,
+            itemsVolumeMm3: 12_400_000,
+            maxLoadG: 10000,
+            itemsWeightG: 4100,
+            longestInnerMm: 300,
+            longestItemMm: 200,
+            parcels: null,
+            reason: 'Không xếp vừa.',
+          },
+        ]}
+        checks={[{ code: 'OUT_OF_BOUNDS', label: 'Không món nào thò ra ngoài lòng thùng', pass: true }]}
+        chosenCode="CTN-004"
+      />,
+    )
+    expect(screen.getByText('không vừa')).toBeTruthy()
+    expect(screen.getByText(/tràn 38%/)).toBeTruthy()
+    expect(screen.getByTestId('overflow')).toBeTruthy()
+    expect(screen.getByText('✓')).toBeTruthy()
+    expect(screen.getByText('Không món nào thò ra ngoài lòng thùng')).toBeTruthy()
+  })
+
+  it('cách thông thường vs hệ thống: ô hơn tô xanh, câu kết bằng lời', () => {
+    const { container } = render(
+      <GreedyVsChosen
+        data={{
+          greedy: { parcels: 2, boxCodes: ['CTN-005', 'CTN-002'], fillRatio: 0.41, billableG: 4000 },
+          chosen: { parcels: 1, boxCodes: ['CTN-006'], fillRatio: 0.72, billableG: 2000 },
+          verdict: 'worse',
+        }}
+      />,
+    )
+    expect(container.querySelectorAll('[data-win]').length).toBe(3)
+    expect(screen.getByText(/tiết kiệm 1 thùng, cân tính cước giảm 2 kg, đầy hơn 31 điểm %/)).toBeTruthy()
+  })
+
+  it('máy đã thử: vét cạn nói "hết"; BRKGA nói lần tìm ra và số lần thử thêm', () => {
+    const search = { evaluations: 2400, bestAt: 640 } as SolverSearch
+    const { rerender } = render(<SearchEffort search={search} strategy="exhaustive" />)
+    expect(screen.getByText('hết')).toBeTruthy()
+    rerender(<SearchEffort search={search} strategy="brkga" />)
+    expect(screen.getByText(/1\.760 lần thử sau đó không tìm được cách nào tốt hơn/)).toBeTruthy()
+  })
+})

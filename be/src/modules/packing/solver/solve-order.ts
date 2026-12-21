@@ -280,7 +280,11 @@ export function solveOrder(
   let evaluations = 0;
   let generations = 0;
 
-  if (n <= EXHAUSTIVE_MAX_UNITS) {
+  if (options.greedyOnly) {
+    best = evaluateCounted(seedFromOrder(orderUnits(0, units), units));
+    evaluations = 1;
+  }
+  if (!best && n <= EXHAUSTIVE_MAX_UNITS) {
     const result = exhaustive(n, ctx, evaluateCounted, compare);
     if (result) {
       best = result.best;
@@ -325,7 +329,7 @@ export function solveOrder(
   // 2b. Gộp cặp kiện: giải lại hợp của 2 kiện bằng BRKGA nhỏ, nhận nếu cả kế
   // hoạch tốt hơn (ít kiện hơn hoặc rẻ hơn). Bù cho điểm yếu first-fit của bộ
   // giải mã khi kiện cuối chỉ có vài món.
-  if (best.unplacedIdx.length === 0 && best.parcels.length >= 2) {
+  if (!options.greedyOnly && best.unplacedIdx.length === 0 && best.parcels.length >= 2) {
     const merged = mergeParcels(best, units, variants, ctx, evaluateWith, compare, seed);
     best = merged.best;
     evaluations += merged.evaluations;
@@ -335,7 +339,7 @@ export function solveOrder(
   // đang dùng (không đổi thùng nên không tăng tiền), nhận khi cả kế hoạch tốt
   // hơn theo mục tiêu bậc — số kiện/tiền/cân quy đổi/số món gập không được xấu
   // đi, chỉ lệch tải giảm.
-  if (options.balance !== false && best.unplacedIdx.length === 0 && best.parcels.length >= 2) {
+  if (!options.greedyOnly && options.balance !== false && best.unplacedIdx.length === 0 && best.parcels.length >= 2) {
     const balanced = balanceParcels(best, units, variants, ctx, evaluateWith, compare, seed);
     best = balanced.best;
     evaluations += balanced.evaluations;
@@ -364,7 +368,9 @@ export function solveOrder(
   // 4. Chứng minh (chỉ khi xếp đủ mọi món).
   // Chứng minh cho "ít kiện trước" và (AOFP-597) "đầy thùng nhất", "rẻ nhất", khi đã xếp đủ mọi món.
   const proof =
-    unplaced.length === 0 && prefer === 'fewest_parcels'
+    options.greedyOnly
+      ? { label: 'heuristic' as const, explanation: [] as string[], openCandidates: [] as BoxSpec[][], rejected: 0 }
+      : unplaced.length === 0 && prefer === 'fewest_parcels'
       ? proveOptimality(units, variants, boxes, stock, best.parcels, lowerBound, charge)
       : unplaced.length === 0 && prefer === 'fullest'
         ? proveFullest(units, variants, boxes, stock, best.parcels, lowerBound, charge)

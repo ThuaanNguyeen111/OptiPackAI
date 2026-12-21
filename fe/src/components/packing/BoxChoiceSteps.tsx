@@ -3,6 +3,8 @@ import { ChevronRight } from 'lucide-react'
 import type { BoxComparisonRow, PackingPlan, PackingPlanParcel, SolvePreference } from '../../types/packing-plan'
 import { ArrangementAlternativesCard } from './ArrangementAlternativesCard'
 import { ChoiceExplanationCard } from './ChoiceExplanationCard'
+import { SearchEffort } from './SearchEffort'
+import { TechnicalDetails } from './TechnicalDetails'
 import { formatCompactCount, PREFER_LABEL, searchSteps, type TraceStep } from './solver-trace'
 import { formatCm, formatGAsKg, mmToCm } from '../../utils/units'
 import { Button } from '../ui/Button'
@@ -220,7 +222,26 @@ export function BoxChoiceSteps({
             <InputSummary items={items} catalog={cmp ? `${String(cmp.rows.length)} loại ${funnel?.unit ?? unit}` : null} algo={algo} prefer={prefer} />
           </Phase>
 
-          <Phase title="Từng bước loại dần">
+        </>
+      )}
+
+      <ArrangementAlternativesCard
+        groupId={plan.orderGroupId}
+        planKey={`${plan.id}:${String(plan.version)}`}
+        parcelNo={parcel.parcelNo}
+        effort={isManual ? undefined : <SearchEffort search={order?.search} strategy={order?.strategy} />}
+      />
+
+      {isManual ? null : (
+        <Phase title="Chi tiết kỹ thuật" collapsible defaultOpen={false}>
+          <TechnicalDetails
+            proof={order?.proof}
+            cpSat={order?.cpSat}
+            cpSatChecks={order?.cpSatChecks}
+            cpSatChecked={order?.cpSatChecked}
+            brkga={order?.strategy === 'brkga'}
+          >
+            <h5 className="text-xs font-semibold text-ink-muted">Từng bước loại dần</h5>
             {steps.length > 0 ? (
               <RungList rungs={steps} />
             ) : (
@@ -233,14 +254,9 @@ export function BoxChoiceSteps({
                 Kiện này chưa có bảng so sánh thùng (kế hoạch cũ).{canRecompute ? ' Tính lại kế hoạch để thấy lý do chọn.' : ''}
               </Muted>
             ) : null}
-          </Phase>
-
-        </>
+          </TechnicalDetails>
+        </Phase>
       )}
-
-      <Phase title="Vì sao cách này tối ưu" collapsible defaultOpen={false}>
-        <ArrangementAlternativesCard groupId={plan.orderGroupId} planKey={`${plan.id}:${String(plan.version)}`} parcelNo={parcel.parcelNo} />
-      </Phase>
 
       <Phase title="Giải thích bằng lời" collapsible defaultOpen={false}>
         <ChoiceExplanationCard groupId={plan.orderGroupId} planKey={`${plan.id}:${String(plan.version)}`} parcelNo={parcel.parcelNo} />

@@ -4,6 +4,9 @@ import { getArrangementAlternatives } from '../../api/packing-plan.api'
 import { formatApiError } from '../../lib/api'
 import type { ArrangementAlternative, ArrangementAlternatives, ArrangementVerdict } from '../../types/packing-plan'
 import { IsoStackView } from './IsoStackView'
+import { GreedyVsChosen } from './GreedyVsChosen'
+import { ItemPlacementReasons } from './ItemPlacementReasons'
+import { SmallerBoxProof } from './SmallerBoxProof'
 import { Button } from '../ui/Button'
 
 const VERDICT: Record<ArrangementVerdict, { label: string; Icon: typeof CircleX; tone: string }> = {
@@ -217,11 +220,13 @@ export function AlternativesList({ data, select }: { data: ArrangementAlternativ
   if (data.unavailableReason) return <p className="text-sm text-ink-muted">{data.unavailableReason}</p>
   if (data.rows.length === 0) return <p className="text-sm text-ink-muted">Không có cách xếp khác để so.</p>
   const chosen = data.rows.filter((r) => r.kind === 'chosen')
-  const sameBox = data.rows.filter((r) => r.kind !== 'other_box' && r.kind !== 'chosen')
+  const greedy = data.rows.filter((r) => r.kind === 'greedy')
+  const sameBox = data.rows.filter((r) => r.kind !== 'other_box' && r.kind !== 'chosen' && r.kind !== 'greedy')
   const otherBox = data.rows.filter((r) => r.kind === 'other_box')
   return (
     <div className="min-w-0 space-y-3">
       <Group title="" rows={chosen} select={select} />
+      <Group title="Cách xếp thông thường" rows={greedy} select={select} />
       <Group title="Cách khác trong cùng thùng" rows={sameBox} select={select} />
       <Group title="Đổi sang thùng khác" rows={otherBox} select={select} />
     </div>
@@ -252,7 +257,55 @@ export function AlternativesPanel({ data }: { data: ArrangementAlternatives }) {
 }
 
 /** AOFP-699 — "vì sao xếp thế này mà không xếp thế kia": cách xếp khác trong cùng thùng và kết luận. */
-export function ArrangementAlternativesCard({ groupId, planKey, parcelNo }: { groupId: string; planKey: string; parcelNo: number }) {
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="space-y-1.5">
+      <h4 className="text-xs font-semibold tracking-wide text-ink-muted">{title}</h4>
+      {children}
+    </section>
+  )
+}
+
+/** Các câu hỏi đời thường, theo thứ tự đọc: mỗi món → thùng nhỏ hơn → cách thông thường → đã thử đủ → cách khác. */
+export function ExplainSections({ data, effort }: { data: ArrangementAlternatives; effort?: ReactNode }) {
+  const chosenCode = data.rows.find((r) => r.kind === 'chosen')?.box?.code ?? null
+  const ready = !data.unavailableReason
+  return (
+    <div className="space-y-4">
+      {ready && data.itemRules && data.itemRules.length > 0 ? (
+        <Section title="Mỗi món được xếp thế nào, vì sao">
+          <ItemPlacementReasons rules={data.itemRules} />
+        </Section>
+      ) : null}
+      {ready && data.smallerBoxes ? (
+        <Section title="Dùng thùng nhỏ hơn được không?">
+          <SmallerBoxProof boxes={data.smallerBoxes} checks={data.checks ?? []} chosenCode={chosenCode} />
+        </Section>
+      ) : null}
+      {ready && data.greedyCompare ? (
+        <Section title="Nếu xếp theo cách thông thường thì sao?">
+          <GreedyVsChosen data={data.greedyCompare} />
+        </Section>
+      ) : null}
+      {effort ? <Section title="Máy đã thử đủ chưa?">{effort}</Section> : null}
+      <Section title="Có cách xếp nào khác tốt hơn không?">
+        <AlternativesPanel data={data} />
+      </Section>
+    </div>
+  )
+}
+
+export function ArrangementAlternativesCard({
+  groupId,
+  planKey,
+  parcelNo,
+  effort,
+}: {
+  groupId: string
+  planKey: string
+  parcelNo: number
+  effort?: ReactNode
+}) {
   const key = `${planKey}:${String(parcelNo)}`
   const [state, setState] = useState<{
     key: string
@@ -278,7 +331,7 @@ export function ArrangementAlternativesCard({ groupId, planKey, parcelNo }: { gr
 
   const current = state?.key === key ? state : null
   return (
-    <section className="" aria-busy={current == null} aria-label="Cách xếp khác bị loại">
+    <section className="" aria-busy={current == null} aria-label="Vì sao cách xếp này">
       {current == null ? (
         <div className="space-y-2.5" aria-hidden>
           <div className="h-4 w-11/12 animate-pulse rounded-md bg-surface-alt" />
@@ -292,7 +345,7 @@ export function ArrangementAlternativesCard({ groupId, planKey, parcelNo }: { gr
           </Button>
         </div>
       ) : (
-        <AlternativesPanel key={key} data={current.data} />
+        <ExplainSections key={key} data={current.data} effort={effort} />
       )}
     </section>
   )

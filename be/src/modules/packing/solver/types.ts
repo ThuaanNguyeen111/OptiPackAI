@@ -67,6 +67,8 @@ export interface SolveOptions {
   fee?: FeeEstimate;
   /** Bước chia đều cặp kiện lệch tải (v2). Mặc định bật; `false` để so trước/sau. */
   balance?: boolean;
+  /** AOFP-699 — chỉ giải mã đúng 1 cách xếp tham lam (thứ tự đồ to trước, chỗ tốt nhất, thùng lớn rồi co lại); không tìm kiếm, không chứng minh. */
+  greedyOnly?: boolean;
 }
 
 /** Một cách đặt món: dạng (gập hay không) + hướng xoay + kích thước sau xoay. */
