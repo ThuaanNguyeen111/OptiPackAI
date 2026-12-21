@@ -165,7 +165,16 @@ export function resolveNotificationPath(
 export function nativeRouteFor(path: string): string | null {
   const [pathname, search = ''] = path.split('?');
   const groupId = new URLSearchParams(search).get('groupId');
-  if (pathname === '/app/shipping') return groupId ? `/shipment-new/${encodeURIComponent(groupId)}` : '/shipping';
+  if (pathname === '/app/shipping') {
+    if (groupId) return `/shipment-new/${encodeURIComponent(groupId)}`;
+    // Tổng quan mở thẳng tab (và lọc vận đơn đặt hãng lỗi), không rơi về tab đầu.
+    const keep = new URLSearchParams();
+    for (const key of ['tab', 'issue']) {
+      const value = new URLSearchParams(search).get(key);
+      if (value) keep.set(key, value);
+    }
+    return keep.size > 0 ? `/shipping?${keep.toString()}` : '/shipping';
+  }
   if (pathname === '/app/returns' || pathname === '/app/admin/returns') return '/returns';
   if (pathname === '/app/warehouse' && new URLSearchParams(search).get('tab') === 'returns') return '/warehouse-returns';
   const order = /^\/app\/(?:admin\/)?orders\/([^/]+)$/.exec(pathname);
