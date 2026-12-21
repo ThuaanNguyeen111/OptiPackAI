@@ -52,6 +52,7 @@ import {
   type ShippingServiceQuote,
 } from '../api/shipping.api'
 import { formatApiError } from '../lib/api'
+import { dedupeRecipients } from '@optipack/ops-core/shipping-recipients'
 import {
   compactAddress,
   quoteUnavailableText,
@@ -166,17 +167,6 @@ function shipmentMatchesQuery(shipment: Shipment, q: string): boolean {
 }
 
 /** Điểm đến: địa chỉ đã sửa gửi hãng, nếu không có thì địa chỉ người nhận trên đơn. */
-/** Cùng người + cùng địa chỉ (nhiều đơn của một người) chỉ hiện một dòng. */
-function dedupeRecipients(rows: RecipientPreview[]): RecipientPreview[] {
-  const seen = new Set<string>()
-  return rows.filter((row) => {
-    const key = [row.name, row.phone, row.street, row.wardName, row.provinceName, row.address].join('|')
-    if (seen.has(key)) return false
-    seen.add(key)
-    return true
-  })
-}
-
 function rowDestination(row: QueueRow, vi: boolean): string {
   if (row.kind === 'packed') return vi ? 'Chưa tạo vận đơn' : 'No shipment yet'
   const { toLocation, recipientAddress, carrierName, carrierCode } = row.shipment

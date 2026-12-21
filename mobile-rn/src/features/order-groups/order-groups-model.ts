@@ -2,7 +2,7 @@ import { platformName } from '@/lib/platforms';
 import type { Href } from 'expo-router';
 import { UserRole } from '@/features/auth/auth-models';
 import { GROUP_STAGES, type GroupStageId } from '@optipack/ops-core/group-stages';
-import type { OrderGroup } from '@optipack/ops-core/order-groups';
+import { canRegroup, type OrderGroup } from '@optipack/ops-core/order-groups';
 
 export const STAGE_TABS = GROUP_STAGES.map((stage) => ({ value: stage.id, label: stage.label[0] }));
 
@@ -63,7 +63,24 @@ export function readTimeline(raw: unknown): TimelineEntry[] {
   }).sort((a, b) => b.at.localeCompare(a.at));
 }
 
-/** Nhóm gộp có thể chứa đơn nhiều sàn: liệt kê đủ, không chỉ sàn của đơn đầu. */
-export function groupPlatforms(group: Pick<OrderGroup, 'platform' | 'orders'>): string {
-  return [...new Set([group.platform, ...group.orders.map((order) => order.platform)].filter(Boolean))].map(platformName).join(', ');
+/** Nhóm gộp đa sàn ghi "AURELLE + Chợ Phiên" (khớp web AOFP-665); BE cũ chưa trả `consolidation` thì lấy từ các đơn. */
+export function groupPlatforms(group: Pick<OrderGroup, 'platform' | 'orders' | 'consolidation'>): string {
+  const platforms = group.consolidation?.platforms.length
+    ? group.consolidation.platforms
+    : [group.platform, ...group.orders.map((order) => order.platform)];
+  return [...new Set(platforms.filter(Boolean))].map(platformName).join(' + ');
+}
+
+/** Tách 1 đơn khỏi nhóm: khớp `@Roles` BE (`POST /order-groups/:id/orders/:orderId/split`) và web (nhóm chưa lấy xong, còn ≥ 2 đơn). */
+const SPLIT_ROLES: UserRole[] = [UserRole.ADMIN, UserRole.SHIPPING_COORDINATOR, UserRole.STORE_OWNER];
+export function canSplitOrder(group: Pick<OrderGroup, 'fulfillmentStatus' | 'orders'>, role: UserRole): boolean {
+  return SPLIT_ROLES.includes(role) && canRegroup(group.fulfillmentStatus) && group.orders.length > 1;
+}
+
+/** Lý do tách 3–300 ký tự (khớp DTO BE); null = hợp lệ hoặc còn trống. */
+export function splitNoteError(note: string): string | null {
+  const length = note.trim().length;
+  if (length > 0 && length < 3) return 'Cần ít nhất 3 ký tự.';
+  if (length > 300) return 'Tối đa 300 ký tự.';
+  return null;
 }
