@@ -95,6 +95,6 @@ describe('AOFP-699 — các câu hỏi đời thường của tab Vì sao chọn
     const { rerender } = render(<SearchEffort search={search} strategy="exhaustive" />)
     expect(screen.getByText('hết')).toBeTruthy()
     rerender(<SearchEffort search={search} strategy="brkga" />)
-    expect(screen.getByText(/1\.760 lần thử sau đó không tìm được cách nào tốt hơn/)).toBeTruthy()
+    expect(screen.getByText(/1\.760 lần sau không có cách nào hơn/)).toBeTruthy()
   })
 })

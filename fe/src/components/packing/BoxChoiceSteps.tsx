@@ -122,9 +122,6 @@ export function BoxChoiceSteps({
   const orderId = parcel.orderId ?? parcel.orderIds?.[0]
   const order = plan.orders.find((o) => orderId != null && o.orderId === orderId) ?? plan.orders[0]
   const parcelOrderIds = parcel.orderIds && parcel.orderIds.length > 0 ? parcel.orderIds : orderId ? [orderId] : []
-  const parcelOrderCodes = parcelOrderIds
-    .map((id) => plan.orders.find((o) => o.orderId === id)?.platformOrderId ?? null)
-    .filter((c): c is string => Boolean(c))
   const isShared = parcelOrderIds.length > 1
   const orderParcels = order
     ? plan.parcels.filter((p) => p.orderId === order.orderId || (order.orderId != null && p.orderIds?.includes(order.orderId)))
@@ -187,11 +184,7 @@ export function BoxChoiceSteps({
           prefer={prefer}
         />
       ) : null}
-      {isShared ? (
-        <p className="text-xs text-ink-subtle">
-          Kiện chung {parcelOrderIds.length} đơn{parcelOrderCodes.length > 0 ? `: ${parcelOrderCodes.join(', ')}` : ''}.
-        </p>
-      ) : isSplit ? (
+      {isShared ? null : isSplit ? (
         <p className="text-xs text-ink-subtle">
           Kiện {parcelIndexInOrder}/{used} của đơn{order?.platformOrderId ? ` ${order.platformOrderId}` : ''} — bảng so sánh chỉ xét phần hàng của kiện này.
         </p>
@@ -215,13 +208,9 @@ export function BoxChoiceSteps({
               <SearchEffort search={order?.search} strategy={order?.strategy} />
               {algo || cmp ? (
                 <p className="text-xs text-ink-muted">
-                  {algo ? (
-                    <>
-                      Thuật toán <span className="font-semibold text-ink">{algo.name}</span> — {algo.note}
-                    </>
-                  ) : null}
+                  {algo ? <span className="font-semibold text-ink">{algo.name}</span> : null}
                   {algo && cmp ? ' · ' : ''}
-                  {cmp ? `so ${String(cmp.rows.length)} loại ${funnel?.unit ?? unit} đang bật` : ''}.
+                  {cmp ? `so ${String(cmp.rows.length)} loại ${funnel?.unit ?? unit} đang bật` : ''}
                 </p>
               ) : null}
             </>

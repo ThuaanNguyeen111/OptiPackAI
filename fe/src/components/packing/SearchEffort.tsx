@@ -18,9 +18,8 @@ export function SearchEffort({ search, strategy }: { search: SolverSearch | null
   return (
     <div className="space-y-1.5">
       <p className="text-sm text-ink">
-        Máy đã thử <span className="font-semibold">{n(total)}</span> cách xếp. Cách tốt nhất tìm thấy ở lần thử thứ{' '}
-        <span className="font-semibold">{n(at)}</span>
-        {after > 0 ? `; ${n(after)} lần thử sau đó không tìm được cách nào tốt hơn.` : '.'}
+        Đã thử <span className="font-semibold">{n(total)}</span> cách, tìm ra cách tốt nhất ở lần thứ <span className="font-semibold">{n(at)}</span>
+        {after > 0 ? ` — ${n(after)} lần sau không có cách nào hơn.` : '.'}
       </p>
       <div
         className="flex h-2 overflow-hidden rounded-full bg-surface-sunken"
@@ -30,7 +29,6 @@ export function SearchEffort({ search, strategy }: { search: SolverSearch | null
         <div className="bg-primary" style={{ width: `${String((at / total) * 100)}%` }} />
         <div className="bg-primary-soft" style={{ width: `${String((after / total) * 100)}%` }} />
       </div>
-      <p className="text-xs text-ink-subtle">Đậm: tới lúc tìm ra cách tốt nhất · nhạt: thử thêm để chắc không còn cách hơn.</p>
     </div>
   )
 }
