@@ -63,6 +63,14 @@ describe('ArrangementAlternativesCard — AOFP-699', () => {
     expect(screen.getByText('B5')).toBeTruthy()
   })
 
+  it('hình phối cảnh theo tầng: mở sẵn tầng có bước sai, bấm đổi tầng', () => {
+    render(<AlternativesList data={{ ...data, rows: [data.rows[1]!] }} />)
+    expect(screen.getByRole('img', { name: /tầng 2\/2/ })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Tầng dưới' }))
+    expect(screen.getByRole('img', { name: /tầng 1\/2/ })).toBeTruthy()
+    expect((screen.getByRole('button', { name: 'Tầng dưới' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
   it('bấm Xem 3D gọi đúng cách xếp', () => {
     const onSelect = vi.fn()
     render(<AlternativesList data={data} select={{ selected: data.rows[0]!, onSelect }} />)
