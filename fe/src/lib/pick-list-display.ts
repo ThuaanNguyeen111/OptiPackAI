@@ -62,3 +62,56 @@ export function applyServerPicked<L extends { key: string; qtyPicked: number }>(
   })
   return { lines: changed ? next : lines, bumped }
 }
+
+/** Phần ô / kế hoạch lấy theo ô của một dòng (máy chủ tính lại sau mỗi lần quét). */
+export type ServerBinKeys = 'bin_location_id' | 'bin_code' | 'zone_code' | 'other_bins' | 'oldest_lot' | 'pick_plan' | 'pick_plan_shortfall'
+
+type BinLine = {
+  key: string
+  bin_location_id: string | null
+  bin_code: string
+  zone_code: string
+  other_bins: unknown[]
+  oldest_lot: unknown
+  pick_plan: { bin_location_id: string; zone_type: 'pick' | 'reserve'; quantity_on_hand: number }[]
+  pick_plan_shortfall: number
+}
+
+/**
+ * 21/12/2026 — quét ở app điện thoại làm ô chính hết hàng thì máy chủ đổi ô chính sang ô kế (khu lấy hàng trước,
+ * rồi khu dự trữ). Trước đây web chỉ áp SỐ đã lấy (`applyServerPicked`) nên vẫn chỉ ô cũ đã hết. Hàm này áp luôn
+ * ô chính + kế hoạch theo ô + các ô khác từ máy chủ. `moved` = các dòng vừa đổi ô chính (để báo "sang ô …").
+ * Không đổi gì thì trả lại mảng cũ.
+ */
+export function applyServerBins<L extends BinLine>(
+  lines: L[],
+  server: ReadonlyMap<string, Pick<L, ServerBinKeys>>,
+): { lines: L[]; moved: { line: L; fromBin: string }[] } {
+  const moved: { line: L; fromBin: string }[] = []
+  let changed = false
+  const next = lines.map((line) => {
+    const s = server.get(line.key)
+    if (!s) return line
+    const same =
+      s.bin_location_id === line.bin_location_id &&
+      s.bin_code === line.bin_code &&
+      s.pick_plan_shortfall === line.pick_plan_shortfall &&
+      JSON.stringify(s.pick_plan) === JSON.stringify(line.pick_plan) &&
+      JSON.stringify(s.other_bins) === JSON.stringify(line.other_bins)
+    if (same) return line
+    changed = true
+    const updated: L = {
+      ...line,
+      bin_location_id: s.bin_location_id,
+      bin_code: s.bin_code,
+      zone_code: s.zone_code || line.zone_code,
+      other_bins: s.other_bins,
+      oldest_lot: s.oldest_lot,
+      pick_plan: s.pick_plan,
+      pick_plan_shortfall: s.pick_plan_shortfall,
+    }
+    if (s.bin_location_id && s.bin_location_id !== line.bin_location_id) moved.push({ line: updated, fromBin: line.bin_code })
+    return updated
+  })
+  return { lines: changed ? next : lines, moved }
+}

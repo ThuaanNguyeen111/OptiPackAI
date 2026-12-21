@@ -11,6 +11,9 @@ export const EXPRESS_CONFIRM_MINUTES = 30;
 /** Lý do báo website khi hỏa tốc không còn món nào giao được (website chọn mẫu email "đã hủy"). */
 export const EXPRESS_QC_CANCEL_REASON = 'Sản phẩm không đạt kiểm tra chất lượng và chưa có hàng thay thế — không kịp giao trong khung giờ hỏa tốc';
 
+/** 21/12/2026 (Thuận chốt) — lý do báo website khi nhóm hỏa tốc quá hạn đóng gói mà chưa đóng xong → tự hủy. */
+export const EXPRESS_PACK_OVERDUE_CANCEL_REASON = 'Kho không kịp đóng gói trong khung giờ hỏa tốc — đơn hỏa tốc tự hủy';
+
 /** Lý do báo website khi khách không chọn trong 30 phút. */
 export const EXPRESS_TIMEOUT_CANCEL_REASON = 'Chưa nhận được lựa chọn của khách trong thời hạn — đơn hỏa tốc tự hủy';
 

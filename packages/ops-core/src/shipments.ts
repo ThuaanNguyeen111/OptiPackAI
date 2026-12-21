@@ -169,6 +169,8 @@ export const SHIPMENT_ERROR_MESSAGES: Record<string, string> = {
   SHP_EXPRESS_CARRIER_REQUIRED:
     'Đơn hỏa tốc chỉ giao qua Ahamove — bỏ chọn hãng, tạo vận đơn riêng, không gộp chuyến.',
   SHP_AHAMOVE_EXPRESS_ONLY: 'Ahamove chỉ dùng cho đơn hỏa tốc. Đơn thường giao qua GHN.',
+  SHP_EXPRESS_HANDOVER_EXPIRED:
+    'Đơn hỏa tốc đã quá 4 giờ kể từ lúc khách đặt mà chưa bàn giao — không giao nữa, hệ thống sẽ tự hủy đơn.',
 }
 
 export function mapShipment(raw: unknown): Shipment | null {

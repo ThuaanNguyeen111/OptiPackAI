@@ -62,7 +62,8 @@ export function formatVnDeadline(at: Date): string {
 }
 
 export function formatVnd(value: number): string {
-  return `${Math.round(value).toLocaleString('vi-VN')}₫`;
+  // 21/12/2026 (Thuận chốt) — giá dạng 80,000₫ cho khớp website AURELLE / Chợ Phiên.
+  return `${Math.round(value).toLocaleString('en-US')}₫`;
 }
 
 function escapeHtml(value: string): string {

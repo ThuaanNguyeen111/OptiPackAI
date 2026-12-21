@@ -7,7 +7,8 @@ import { escapeMailText as esc, type MailBrand } from './storefront-mail-brand';
  */
 
 export function formatVnd(value: number): string {
-  return `${Math.round(value).toLocaleString('vi-VN')}₫`;
+  // 21/12/2026 (Thuận chốt) — giá dạng 80,000₫ cho khớp website AURELLE / Chợ Phiên.
+  return `${Math.round(value).toLocaleString('en-US')}₫`;
 }
 
 /** Giờ Việt Nam "14:30, 16/12/2026". */
