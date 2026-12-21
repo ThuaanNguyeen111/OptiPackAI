@@ -20,8 +20,8 @@ describe('express-shortage-mail', () => {
       deadline: new Date('2026-12-11T08:40:00Z'),
     });
     expect(mail.subject).toBe('Đơn #720000123 — cần bạn xác nhận trước 15:40');
-    expect(mail.html).toContain('431.000₫');
-    expect(mail.html).toContain('đã trừ 199.000₫, phí giao giữ nguyên');
+    expect(mail.html).toContain('431,000₫');
+    expect(mail.html).toContain('đã trừ 199,000₫, phí giao giữ nguyên');
     expect(mail.html).toContain('đơn sẽ tự hủy để bạn không phải chờ');
     expect(mail.html).toContain('Áo thun trắng size M');
     expect(mail.html).toContain('#b58b65');
