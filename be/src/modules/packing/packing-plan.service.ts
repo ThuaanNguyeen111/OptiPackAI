@@ -1297,14 +1297,23 @@ export class PackingPlanService {
     if (plan.version !== dto.expected_version) throw this.versionConflict(groupId);
 
     const allocations = await this.orderGroupsService.allocatePickedItemsToOrders(groupId);
-    const unitsByKey = new Map<string, { orderId: string; unit: PackingUnit }>();
+    // Kế hoạch gộp nhiều đơn dùng mã món có tiền tố mã đơn sàn — nhận cả 2 dạng, quy về 1 món gốc.
+    const unitsByKey = new Map<string, { orderId: string; unit: PackingUnit; canon: string }>();
+    const allUnits = new Set<string>();
     for (const a of allocations) {
       for (const unit of expandToUnits(a.items, unitOptionsOf(plan))) {
-        unitsByKey.set(unit.item_key, { orderId: a.order_id, unit });
+        const canon = `${a.order_id}|${unit.item_key}`;
+        allUnits.add(canon);
+        unitsByKey.set(unit.item_key, { orderId: a.order_id, unit, canon });
+        if (a.platform_order_id) {
+          const [prefixed] = prefixUnits([unit], a.platform_order_id);
+          if (prefixed) unitsByKey.set(prefixed.item_key, { orderId: a.order_id, unit: prefixed, canon });
+        }
       }
     }
     const orderIds = new Set(plan.orders.filter((o) => o.status !== 'canceled').map((o) => o.order_id.toString()));
     const seen = new Set<string>();
+    const seenUnits = new Set<string>();
     for (const p of dto.parcels) {
       if (!orderIds.has(p.order_id)) {
         throw this.manualInvalid(`Đơn ${p.order_id} không thuộc kế hoạch này.`, { orderId: p.order_id });
@@ -1314,11 +1323,12 @@ export class PackingPlanService {
         if (entry?.orderId !== p.order_id) {
           throw this.manualInvalid(`Món "${key}" không thuộc đơn ${p.order_id}.`, { itemKey: key });
         }
-        if (seen.has(key)) throw this.manualInvalid(`Món "${key}" xuất hiện trong hơn một kiện.`, { itemKey: key });
+        if (seenUnits.has(entry.canon)) throw this.manualInvalid(`Món "${key}" xuất hiện trong hơn một kiện.`, { itemKey: key });
+        seenUnits.add(entry.canon);
         seen.add(key);
       }
     }
-    const missing = [...unitsByKey.keys()].filter((k) => !seen.has(k));
+    const missing = [...allUnits].filter((k) => !seenUnits.has(k));
     if (missing.length > 0) {
       throw this.manualInvalid(`Còn ${String(missing.length)} món chưa nằm trong kiện nào.`, { missing });
     }

@@ -30,7 +30,24 @@ export function initialManualDraft(plan: PackingPlan, units: ManualUnit[]): {
     parcels.push({ id: parcel.parcelNo, orderId, boxCode: parcel.box.code })
     for (const key of keys) assign[key] = parcel.parcelNo
   }
+  // Kiện gộp nhiều đơn: BE bắt mỗi kiện thuộc 1 đơn, nên đơn còn lại được sẵn 1 kiện chờ chọn thùng.
+  for (const u of units) {
+    const own = parcels.find((p) => p.id === assign[u.itemKey] && p.orderId === u.orderId)
+    if (own) continue
+    let target = parcels.find((p) => p.orderId === u.orderId)
+    if (!target) {
+      target = { id: Math.max(0, ...parcels.map((p) => p.id)) + 1, orderId: u.orderId, boxCode: '' }
+      parcels.push(target)
+    }
+    assign[u.itemKey] = target.id
+  }
   return { parcels, assign }
+}
+
+/** `720000054/QUANDAI-006-DEN-M#1` → số thứ tự món trong cùng SKU (1). */
+export function unitIndexOf(itemKey: string): string | null {
+  const match = /#(\d+)$/.exec(itemKey)
+  return match ? match[1] : null
 }
 
 /** Lỗi nhập trước khi gửi (BE vẫn kiểm lại): món chưa vào kiện, kiện rỗng / chưa chọn thùng, ghi chú ngắn. */

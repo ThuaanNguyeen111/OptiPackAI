@@ -45,6 +45,18 @@ describe('manual pack draft (AOFP-322)', () => {
     expect(manualDraftProblem(units, parcels, assign, '', true)).toMatch(/ghi lý do/i)
   })
 
+  it('kiện gộp 2 đơn: đơn thứ 2 có sẵn 1 kiện riêng chờ chọn thùng', () => {
+    const merged = {
+      ...plan,
+      parcels: [{ ...plan.parcels[0], placements: [placement('TEE#1', 'TEE', 'o1'), placement('CAP#1', 'CAP', 'o2')] }],
+    } as PackingPlan
+    const mergedUnits = unitsOfPlan(merged)
+    const { parcels, assign } = initialManualDraft(merged, mergedUnits)
+    expect(parcels).toEqual([{ id: 1, orderId: 'o1', boxCode: 'BOX-M' }, { id: 2, orderId: 'o2', boxCode: '' }])
+    expect(assign).toEqual({ 'TEE#1': 1, 'CAP#1': 2 })
+    expect(manualDraftProblem(mergedUnits, parcels, assign, 'note', true)).toMatch(/#2 chưa chọn thùng/)
+  })
+
   it('chặn món nằm trong kiện của đơn khác, kiện rỗng, kiện chưa chọn thùng', () => {
     const { parcels, assign } = initialManualDraft(plan, units)
     expect(manualDraftProblem(units, parcels, { ...assign, 'CAP#1': 1 }, 'note', true)).toMatch(/1 món/)
