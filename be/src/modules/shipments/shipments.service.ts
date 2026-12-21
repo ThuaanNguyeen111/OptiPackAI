@@ -283,7 +283,7 @@ export class ShipmentsService {
       const known = out.get(key);
       if (known) {
         known.codAmountVnd += cod;
-        if (order.platform && !known.platforms.includes(order.platform)) known.platforms.push(order.platform);
+        if (!known.platforms.includes(order.platform)) known.platforms.push(order.platform);
         continue;
       }
       const r = order.recipient;
@@ -291,7 +291,7 @@ export class ShipmentsService {
         .map((part) => part?.trim())
         .filter((part): part is string => !!part)
         .join(', ');
-      out.set(key, { name: r.full_name, phone: r.phone || null, address: address || null, codAmountVnd: cod, platforms: order.platform ? [order.platform] : [] });
+      out.set(key, { name: r.full_name, phone: r.phone || null, address: address || null, codAmountVnd: cod, platforms: [order.platform] });
     }
     return out;
   }
