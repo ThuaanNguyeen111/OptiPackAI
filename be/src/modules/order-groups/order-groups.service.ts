@@ -77,7 +77,7 @@ import { User, UserDocument } from '../users/schemas/user.schema';
 import { addBusinessHours } from './utils/add-business-hours.util';
 import { groupIdSuffixFilters } from './utils/group-id-search.util';
 import { groupCodeLabel, parseGroupCode } from './utils/group-code.util';
-import { EXPRESS_TIMEOUT_CANCEL_REASON, applyShortAllowance } from './utils/express-shortage';
+import { EXPRESS_PACK_OVERDUE_CANCEL_REASON, EXPRESS_TIMEOUT_CANCEL_REASON, applyShortAllowance } from './utils/express-shortage';
 import { StaffAssignmentService } from './staff-assignment.service';
 // Đọc TRỰC TIẾP schema PackingPlan (module packing/) — cùng pattern cross-module
 // đã dùng cho Order/ProductMaster/SkuBinAssignment ở trên, tránh vòng lặp import
@@ -2553,6 +2553,25 @@ export class OrderGroupsService {
     }
     await this.sellerCancelOrders(orders, group, reason, actorId);
     return { group_id: String(group._id), order_ids: current };
+  }
+
+  /**
+   * 21/12/2026 (Thuận chốt) — HỎA TỐC QUÁ HẠN ĐÓNG GÓI → TỰ HỦY. Cron SLA (express-order-sla.scheduler) gọi khi nhóm
+   * hỏa tốc quá `packaging_deadline` mà chưa đóng xong. Hủy mọi đơn còn xử lý của nhóm bằng đúng luồng người bán hủy
+   * (báo website "canceled_by_seller" → website gửi mail báo hủy, nhả giữ chỗ, hàng đã lấy trả về kệ khi nhóm tính lại).
+   * Chỉ đơn website (AURELLE / Chợ Phiên); đơn sàn khác (Lazada đánh dấu hỏa tốc tay) không hủy được ở đây → trả 0.
+   * `stillOpen` = các trạng thái "chưa đóng xong": đọc lại nhóm ngay trước khi hủy, nhóm vừa đóng xong thì thôi.
+   */
+  async autoCancelOverdueExpress(groupId: Types.ObjectId, stillOpen: GroupFulfillmentStatus[]): Promise<number> {
+    const group = await this.orderGroupModel.findById(groupId).select('_id fulfillment_status').lean();
+    if (!group || !stillOpen.includes(group.fulfillment_status)) return 0;
+    const orders = await this.orderModel
+      .find({ consolidated_group_id: group._id, status: { $in: UNFULFILLED_ORDER_STATUSES } })
+      .select('_id platform origin status consolidated_group_id')
+      .lean();
+    if (orders.length === 0 || orders.some((o) => !isStorefrontPlatform(o.platform) || o.origin === 'replacement')) return 0;
+    await this.sellerCancelOrders(orders, group, EXPRESS_PACK_OVERDUE_CANCEL_REASON, null);
+    return orders.length;
   }
 
   private sellerCancelNotAllowed(why: string, details: Record<string, unknown>): never {

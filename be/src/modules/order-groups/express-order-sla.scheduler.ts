@@ -10,6 +10,7 @@ import type { NotificationEmailDetails } from '../mail/notification-email';
 import { NotificationType } from '../notifications/enums/notification-type.enum';
 import { UserRole } from '../../common/enums/user-role.enum';
 import { groupCodeLabel } from './utils/group-code.util';
+import { OrderGroupsService } from './order-groups.service';
 
 const MINUTE_MS = 60 * 1000;
 /** Đơn hỏa tốc AURELLE (có hạn giao): báo trước mỗi mốc 15 phút (Thuận chốt 29/10/2026). */
@@ -57,6 +58,9 @@ const code = (g: SlaGroup): string => groupCodeLabel(g.group_code);
  *   1. Sắp hết hạn đóng gói (còn ≤ 15 phút; đơn Lazada đánh dấu tay ≤ 1 giờ) — chỉ nhóm CHƯA đóng
  *      xong → nhân viên lấy hàng + người đóng gói đang phụ trách (chưa giao ai → cả 2 vai trò).
  *   2. Quá hạn đóng gói, chưa đóng xong → Store Owner + Shipping Coordinator; `is_overdue = true`.
+ *      🔄 21/12/2026 (Thuận chốt) — nhóm hỏa tốc WEBSITE (có `delivery_deadline`) thì TỰ HỦY luôn (người bán hủy:
+ *      báo website → mail khách, nhả giữ chỗ, hàng đã lấy về kệ); thông báo ghi "đã tự hủy". Đã đóng xong / đã giao
+ *      hãng thì không hủy (vẫn giao). Đơn Lazada đánh dấu tay: chỉ báo như cũ (hủy phải làm trên Lazada).
  *   3. Sắp hết hạn giao tới khách (≤ 15 phút, chỉ nhóm có `delivery_deadline`), chưa giao xong
  *      → Shipping Coordinator (theo dõi tài xế Ahamove).
  *   4. Quá giờ hẹn giao, chưa giao xong → Store Owner + Admin + Shipping Coordinator; `is_overdue = true`.
@@ -73,6 +77,8 @@ export class ExpressOrderSlaScheduler {
     @InjectModel(OrderGroup.name) private readonly orderGroupModel: Model<OrderGroupDocument>,
     private readonly notificationsService: NotificationsService,
     @Optional() @InjectModel(PackingPlan.name) private readonly planModel?: Model<PackingPlanDocument>,
+    // 21/12/2026 — tự hủy nhóm hỏa tốc website quá hạn đóng gói. @Optional: test cũ không truyền → chỉ báo như trước.
+    @Optional() private readonly orderGroups?: OrderGroupsService,
   ) {}
 
   @Cron('* * * * *', { name: 'express-order-sla-check' })
@@ -169,6 +175,27 @@ export class ExpressOrderSlaScheduler {
     let sent = 0;
     for (const g of groups) {
       if (!(await this.stamp(g._id, 'sla_pack_breached_at', now, true))) continue;
+      const canceled = g.delivery_deadline ? await this.cancelOverdue(g) : 0;
+      if (canceled > 0) {
+        await this.notify(
+          { roles: [UserRole.STORE_OWNER, UserRole.SHIPPING_COORDINATOR] },
+          {
+            type: NotificationType.SLA_BREACH,
+            severity: 'critical',
+            title: `Đã tự hủy đơn hỏa tốc ${code(g)} (quá hạn đóng gói)`,
+            message: `Nhóm ${code(g)} chưa đóng gói xong khi hết hạn ${timeVn(g.packaging_deadline)} — đã tự hủy ${String(canceled)} đơn, báo website gửi mail cho khách, hàng đã lấy trả về kệ.`,
+            email: {
+              intro: `Nhóm đơn hỏa tốc ${code(g)} quá hạn đóng gói nên hệ thống đã tự hủy.`,
+              facts: [['Nhóm đơn', code(g)], ['Hạn đóng gói', timeVn(g.packaging_deadline)], ['Số đơn đã hủy', String(canceled)]],
+              action: 'Kiểm tra hàng đã lấy được trả về kệ; khách đã được báo hủy qua website.',
+              actionTone: 'danger',
+            },
+          },
+          g._id,
+        );
+        sent += 1;
+        continue;
+      }
       await this.notify(
         { roles: [UserRole.STORE_OWNER, UserRole.SHIPPING_COORDINATOR] },
         {
@@ -194,6 +221,17 @@ export class ExpressOrderSlaScheduler {
       sent += 1;
     }
     return sent;
+  }
+
+  /** Tự hủy nhóm hỏa tốc website quá hạn đóng gói; lỗi chỉ ghi log (vẫn gửi báo quá hạn như cũ). */
+  private async cancelOverdue(g: SlaGroup): Promise<number> {
+    if (!this.orderGroups) return 0;
+    try {
+      return await this.orderGroups.autoCancelOverdueExpress(g._id, PRE_PACK_STATUSES);
+    } catch (error: unknown) {
+      this.logger.error(`Tự hủy nhóm hỏa tốc ${code(g)} quá hạn đóng gói lỗi: ${error instanceof Error ? error.message : String(error)}`);
+      return 0;
+    }
   }
 
   private async deliveryWarnings(now: Date): Promise<number> {
