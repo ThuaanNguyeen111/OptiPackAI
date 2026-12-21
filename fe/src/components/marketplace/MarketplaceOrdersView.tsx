@@ -364,6 +364,8 @@ export type MarketplaceOrdersViewProps = {
   standaloneCount: number
   searchTerm: string
   onSearchTermChange: (v: string) => void
+  platformQuery: string
+  onPlatformQueryChange: (v: string) => void
   shopFilter: string
   onShopFilterChange: (v: string) => void
   shops: { platform: string; shopId: string; shopName: string | null }[]
@@ -420,6 +422,8 @@ export function MarketplaceOrdersView({
   standaloneCount,
   searchTerm,
   onSearchTermChange,
+  platformQuery,
+  onPlatformQueryChange,
   shopFilter,
   onShopFilterChange,
   shops,
@@ -673,12 +677,12 @@ export function MarketplaceOrdersView({
               className={`relative ${ops ? 'min-w-[180px] flex-1' : 'min-w-[220px] flex-1'}`}
             >
               <Input
-                value={groupId}
-                onChange={(e) => onApplyGroupFilter(e.target.value)}
+                value={platformQuery}
+                onChange={(e) => onPlatformQueryChange(e.target.value)}
                 placeholder={
                   vi
-                    ? 'Lọc theo mã nhóm'
-                    : 'Filter by group code'
+                    ? 'Tìm theo sàn (AURELLE, Chợ Phiên…)'
+                    : 'Search by platform (AURELLE, Chợ Phiên…)'
                 }
                 className={
                   ops
@@ -689,11 +693,11 @@ export function MarketplaceOrdersView({
                     : 'border-line bg-surface pr-8 font-mono text-ink placeholder:font-sans placeholder:text-ink-tertiary focus-visible:border-primary focus-visible:ring-primary/40'
                 }
               />
-              {hasGroupFilter ? (
+              {platformQuery ? (
                 <Button
                   variant="ghost"
-                  onClick={() => onApplyGroupFilter('')}
-                  aria-label={vi ? 'Xóa lọc nhóm' : 'Clear group filter'}
+                  onClick={() => onPlatformQueryChange('')}
+                  aria-label={vi ? 'Xóa tìm theo sàn' : 'Clear platform search'}
                   size="sm"
                   iconOnly
                   className="absolute top-1/2 right-1 -translate-y-1/2"
@@ -702,6 +706,22 @@ export function MarketplaceOrdersView({
                 </Button>
               ) : null}
             </div>
+
+            {hasGroupFilter ? (
+              <span className="inline-flex h-9 items-center gap-1 rounded-md border border-line bg-surface-alt pr-1 pl-2.5 text-xs text-ink">
+                <span className="text-ink-muted">{vi ? 'Nhóm' : 'Group'}</span>
+                <span className="font-mono font-medium">{groupId}</span>
+                <Button
+                  variant="ghost"
+                  onClick={() => onApplyGroupFilter('')}
+                  aria-label={vi ? 'Xóa lọc nhóm' : 'Clear group filter'}
+                  size="sm"
+                  iconOnly
+                >
+                  <X className="h-3.5 w-3.5" />
+                </Button>
+              </span>
+            ) : null}
 
             {ops ? (
               <Button
@@ -1123,6 +1143,14 @@ export function MarketplaceOrdersView({
                           <TableCell>
                               <p className="font-semibold text-ink">
                                 {displayOrderNumber(order)}
+                                {/* Nhóm gộp nhiều sàn: dòng này chỉ là một đơn, nhóm còn các mã đơn khác. */}
+                                {grouped && meta?.multiPlatform && meta.members && meta.members.length > 1 ? (
+                                  <span className="ml-1.5 rounded-sm bg-surface-alt px-1.5 py-0.5 text-xs font-medium text-ink-muted">
+                                    {vi
+                                      ? `+${String(meta.members.length - 1)} mã khác`
+                                      : `+${String(meta.members.length - 1)} more`}
+                                  </span>
+                                ) : null}
                               </p>
                               <p className="text-xs text-ink-tertiary">
                                 {platformName(order.platform)}

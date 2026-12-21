@@ -42,6 +42,15 @@ export type MarketplaceOrdersScreenProps = {
   canPick?: boolean
 }
 
+/** Bỏ dấu, chữ thường: «cho phien» khớp «Chợ Phiên». */
+function foldText(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/gi, 'd')
+    .toLowerCase()
+}
+
 export function MarketplaceOrdersScreen({
   detailPath,
   marketplacePath = '/app/admin/marketplace',
@@ -65,6 +74,8 @@ export function MarketplaceOrdersScreen({
     () => searchParams.get('group')?.trim() ?? '',
   )
   const [searchTerm, setSearchTerm] = useState('')
+  // Ô tìm theo sàn (AURELLE, Chợ Phiên, Lazada…): đơn gộp nhiều sàn khớp khi có bất kỳ sàn nào trùng.
+  const [platformQuery, setPlatformQuery] = useState('')
   const [consolidateView, setConsolidateView] = useState<
     'all' | 'grouped' | 'standalone'
   >('all')
@@ -81,6 +92,7 @@ export function MarketplaceOrdersScreen({
     setStatusFilter('all')
     setShopFilter('all')
     setSearchTerm('')
+    setPlatformQuery('')
     setConsolidateView('all')
     applyGroupFilter('')
   }
@@ -206,6 +218,7 @@ export function MarketplaceOrdersScreen({
 
   const visibleOrders = useMemo(() => {
     const q = searchTerm.trim().toLowerCase()
+    const platformKey = foldText(platformQuery.trim())
     const seenMultiGroups = new Set<string>()
     const rows: MarketplaceOrderListItem[] = []
 
@@ -232,6 +245,13 @@ export function MarketplaceOrdersScreen({
       const group = groupId.trim().toUpperCase()
       if (group && order.consolidatedGroupId?.toUpperCase() !== group && !order.consolidatedGroupCode?.toUpperCase().includes(group)) {
         continue
+      }
+
+      if (platformKey) {
+        const platformHay = foldText(
+          [order.platform, platformName(order.platform), ...(meta?.members ?? []).flatMap((m) => [m.platform, platformName(m.platform)])].join(' '),
+        )
+        if (!platformHay.includes(platformKey)) continue
       }
 
       if (q) {
@@ -265,7 +285,7 @@ export function MarketplaceOrdersScreen({
       rows.push(order)
     }
     return rows
-  }, [allOrders, consolidateView, groupId, groupMetaById, searchTerm])
+  }, [allOrders, consolidateView, groupId, groupMetaById, platformQuery, searchTerm])
 
   /** Số nhóm gộp cùng sàn. */
   const groupedCount = useMemo(() => groupMetaById.size, [groupMetaById])
@@ -309,6 +329,8 @@ export function MarketplaceOrdersScreen({
       standaloneCount={standaloneCount}
       searchTerm={searchTerm}
       onSearchTermChange={setSearchTerm}
+      platformQuery={platformQuery}
+      onPlatformQueryChange={setPlatformQuery}
       shopFilter={shopFilter}
       onShopFilterChange={setShopFilter}
       shops={shops}
