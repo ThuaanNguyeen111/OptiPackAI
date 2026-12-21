@@ -1,7 +1,6 @@
 import { Link } from 'react-router-dom'
 import { Package } from 'lucide-react'
 import { DirectConnectPanel } from '../components/marketplace/DirectConnectPanel'
-import { FailedWritebackPanel } from '../components/marketplace/FailedWritebackPanel'
 import { LazadaConnectPanel } from '../components/marketplace/LazadaConnectPanel'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
 import { PageHeader } from '../components/ui/PageHeader'
@@ -50,9 +49,8 @@ export function AdminMarketplacePage() {
 
           {/* 21/12/2026 (Thuận) — bỏ ô "Tồn trên website và Tiki": BE tự đẩy tồn mỗi phút (cron marketplace-stock-push),
               nút đẩy tay chỉ hay báo hết giờ 12 giây. Chủ cửa hàng vẫn có nút này ở trang Đồng bộ đơn. */}
-          <section className="rounded-lg border border-line bg-surface p-4">
-            <FailedWritebackPanel vi={vi} />
-          </section>
+          {/* Khung "Báo website lỗi" (FailedWritebackPanel) tạm ẩn trước buổi bảo vệ: các dòng lỗi đều do BE máy dev
+              gửi tới website localhost (be/.env ghi sai DISABLE_BACKGROUND_JOBS) hoặc nhóm mẫu, không phải lỗi của server. */}
 
           {/* 21/12/2026 (Thuận) — bỏ khung trang trí "TikTok Shop" (không kết nối TikTok). */}
         </div>

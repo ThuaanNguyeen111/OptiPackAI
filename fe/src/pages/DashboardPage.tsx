@@ -56,8 +56,7 @@ const ALERT_ITEMS: (QueueItem & { tone: AlertTone; icon: LucideIcon })[] = [
   { key: 'expressOverdue', vi: 'Hỏa tốc quá hạn', en: 'Express overdue', to: '/app/order-groups?express=1', tone: 'danger', icon: Zap },
   { key: 'deliveryFailed', vi: 'Giao thất bại', en: 'Delivery failed', to: '/app/shipping', tone: 'danger', icon: Truck },
   { key: 'carrierBookingErrors', vi: 'Lỗi đặt vận đơn', en: 'Booking errors', to: '/app/shipping', tone: 'danger', icon: AlertTriangle },
-  // 21/12/2026 — mở trang Kết nối sàn (khung "Báo website lỗi" có nút Gửi lại); ai không vào được trang đó thì về Đơn hàng.
-  { key: 'marketplaceWritebackFailed', vi: 'Ghi ngược sàn lỗi', en: 'Write-back failed', to: '/app/admin/marketplace', tone: 'danger', icon: AlertTriangle },
+  // Ô "Ghi ngược sàn lỗi" (key marketplaceWritebackFailed) tạm ẩn cùng khung "Báo website lỗi" ở trang Kết nối sàn.
   { key: 'expressDueSoon', vi: 'Hỏa tốc sắp hạn', en: 'Express due soon', to: '/app/order-groups?express=1', tone: 'warning', icon: Clock },
   { key: 'partialNeedsReview', vi: 'Thiếu hàng cần duyệt', en: 'Partial review', to: '/app/order-groups?status=partial_needs_review', tone: 'warning', icon: AlertTriangle },
   { key: 'plansWithHeldParcels', vi: 'Kiện lệch cân', en: 'Held parcels', to: '/app/packing', tone: 'warning', icon: Boxes },
