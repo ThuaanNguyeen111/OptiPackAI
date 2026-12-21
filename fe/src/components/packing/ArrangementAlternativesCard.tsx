@@ -26,39 +26,84 @@ function detail(reason: string): string {
   return reason.replace(/^(Sai luật|Đúng luật nhưng kém hơn|Tốt hơn cách đang chọn):\s*/, '')
 }
 
-/** Chuỗi bước B1 → B2 → …: bước sai tô đỏ ✗, bước sau đó mờ; đi hết bước thì kết bằng ✓. */
+type StepPlacement = ArrangementAlternative['placements'][number]
+
+/** Món ở bước nào trong thùng: sát đáy hay đè lên bước nào, nằm bên nào theo chiều dài thùng. */
+function whereOf(p: StepPlacement, all: StepPlacement[], innerLengthMm: number | undefined): string {
+  const under = all.filter(
+    (q) =>
+      q.step < p.step &&
+      Math.abs(q.z + q.dz - p.z) <= 1 &&
+      q.x < p.x + p.dx && p.x < q.x + q.dx &&
+      q.y < p.y + p.dy && p.y < q.y + q.dy,
+  )
+  const rest = p.z <= 1 ? 'sát đáy thùng' : under.length > 0 ? `đè lên ${under.map((q) => `B${String(q.step)}`).join(', ')}` : 'không có gì đỡ bên dưới'
+  if (!innerLengthMm) return rest
+  const center = (p.x + p.dx / 2) / innerLengthMm
+  const side = center < 1 / 3 ? 'bên trái' : center > 2 / 3 ? 'bên phải' : 'ở giữa'
+  return `${rest}, ${side}`
+}
+
+/** Gộp các bước liền nhau cùng mã thành một ô (B1–B15 ×15); bước sai luôn đứng riêng. */
+function runsOf(placements: StepPlacement[], failed: number | null): { from: number; to: number; sku: string }[] {
+  const runs: { from: number; to: number; sku: string }[] = []
+  placements.forEach((p, i) => {
+    const step = i + 1
+    const last = runs.at(-1)
+    if (last && last.sku === p.sku && step !== failed && last.to !== failed) last.to = step
+    else runs.push({ from: step, to: step, sku: p.sku })
+  })
+  return runs
+}
+
+/** Chuỗi bước: bước sai tô đỏ ✗, bước sau mờ; đi hết bước thì kết bằng ✓. Bên dưới là vị trí từng bước. */
 export function StepChain({ row }: { row: ArrangementAlternative }) {
   if (row.placements.length === 0) return null
   const failed = row.failedStep
+  const inner = row.box?.innerMm?.lengthMm
   return (
-    <ol className="flex flex-wrap items-center gap-1 text-xs" aria-label="Các bước xếp">
-      {row.placements.map((p, i) => {
-        const step = i + 1
-        const bad = failed === step
-        const after = failed != null && step > failed
-        return (
-          <li key={p.itemKey} className="flex items-center gap-1">
-            {i > 0 && <span className="text-ink-subtle" aria-hidden>→</span>}
-            <span
-              className={`rounded-md border px-1.5 py-0.5 ${
-                bad ? 'border-danger bg-danger-soft font-semibold text-danger' : after ? 'border-line text-ink-subtle' : 'border-line text-ink'
-              }`}
-              aria-current={bad ? 'step' : undefined}
-            >
-              B{step} {p.sku}
-              {p.foldCount ? ` (gập ${p.foldCount === 1 ? 'đôi' : 'tư'})` : ''}
-              {bad ? ' ✗' : ''}
-            </span>
-          </li>
-        )
-      })}
-      {failed == null && <li className="font-semibold text-success">✓ hết bước</li>}
-    </ol>
+    <div className="space-y-1">
+      <ol className="flex flex-wrap items-center gap-1 text-xs" aria-label="Các bước xếp">
+        {runsOf(row.placements, failed).map((r, i) => {
+          const bad = failed === r.from && r.from === r.to
+          const after = failed != null && r.from > failed
+          const count = r.to - r.from + 1
+          return (
+            <li key={r.from} className="flex items-center gap-1">
+              {i > 0 && <span className="text-ink-subtle" aria-hidden>→</span>}
+              <span
+                className={`rounded-md border px-1.5 py-0.5 ${
+                  bad ? 'border-danger bg-danger-soft font-semibold text-danger' : after ? 'border-line text-ink-subtle' : 'border-line text-ink'
+                }`}
+                aria-current={bad ? 'step' : undefined}
+              >
+                {count > 1 ? `B${String(r.from)}–B${String(r.to)} ${r.sku} ×${String(count)}` : `B${String(r.from)} ${r.sku}`}
+                {bad ? ' ✗' : ''}
+              </span>
+            </li>
+          )
+        })}
+        {failed == null && <li className="font-semibold text-success">✓ hết bước</li>}
+      </ol>
+      <details className="text-xs">
+        <summary className="cursor-pointer text-ink-muted">Vị trí từng bước trong thùng</summary>
+        <ol className="mt-1 space-y-0.5">
+          {row.placements.map((p, i) => (
+            <li key={p.itemKey} className={i + 1 === failed ? 'font-semibold text-danger' : 'text-ink-muted'}>
+              B{i + 1} {p.sku}
+              {p.foldCount ? ` (gập ${p.foldCount === 1 ? 'đôi' : 'tư'})` : ''}: {whereOf(p, row.placements, inner)}
+              {i + 1 === failed ? ' ✗' : ''}
+            </li>
+          ))}
+        </ol>
+      </details>
+    </div>
   )
 }
 
 function AlternativeRow({ row, onView }: { row: ArrangementAlternative; onView?: (row: ArrangementAlternative) => void }) {
   const v = VERDICT[row.verdict]
+  const failedAt = row.failedStep != null ? row.placements[row.failedStep - 1] : undefined
   const fill = row.fillRatio != null ? ` · đầy ${String(Math.round(row.fillRatio * 100))}%` : ''
   return (
     <li className="space-y-1.5 border-t border-line py-2.5 first:border-t-0">
@@ -79,7 +124,7 @@ function AlternativeRow({ row, onView }: { row: ArrangementAlternative; onView?:
       </div>
       <StepChain row={row} />
       <p className="text-xs text-ink-muted">
-        {row.failedStep != null ? `Sai ở bước ${String(row.failedStep)}: ` : ''}
+        {failedAt ? `Sai ở bước ${String(failedAt.step)} (${failedAt.sku} ${whereOf(failedAt, row.placements, row.box?.innerMm?.lengthMm)}): ` : ''}
         {detail(row.reason)}
       </p>
     </li>

@@ -10,7 +10,7 @@ vi.mock('../../api/packing-plan.api', () => ({
 
 const box = { code: 'CTN-005', name: 'Thùng 5', kind: 'box' as const, outerMm: { lengthMm: 356, widthMm: 206, heightMm: 96 }, innerMm: { lengthMm: 350, widthMm: 200, heightMm: 90 }, cutFromInnerHeightMm: 150 }
 const at = (itemKey: string, sku: string, step: number) => ({ itemKey, sku, step, x: 0, y: 0, z: 0, dx: 10, dy: 10, dz: 10, orientation: 'LWH' as const, folded: false, foldCount: 0 })
-const layout = [at('k1', 'KINH', 1), at('k2', 'KINH', 2), at('d', 'DAM', 3)]
+const layout = [at('k1', 'KINH', 1), { ...at('k2', 'KINH', 2), x: 300 }, { ...at('d', 'DAM', 3), z: 10 }]
 const row = { violationCodes: [], fillRatio: null, tier: null, box: null, placements: [], failedStep: null, failedItemKeys: [] }
 const data: ArrangementAlternatives = {
   prefer: 'fullest',
@@ -36,7 +36,7 @@ describe('ArrangementAlternativesCard — AOFP-699', () => {
     expect(screen.getByText('Sai luật')).toBeTruthy()
     expect(screen.getAllByText('Kém hơn')).toHaveLength(2)
     expect(screen.getByText('Đổi sang thùng khác (đúng luật nhưng kém hơn)')).toBeTruthy()
-    expect(screen.getByText(/Sai ở bước 3: không được đặt lên hàng dễ vỡ\./)).toBeTruthy()
+    expect(screen.getByText(/Sai ở bước 3 \(DAM đè lên B1, bên trái\): không được đặt lên hàng dễ vỡ\./)).toBeTruthy()
     expect(screen.getByText('Ngang bằng')).toBeTruthy()
     expect(screen.getByText(/độ lấp đầy 54% so với 62%/)).toBeTruthy()
   })
@@ -50,6 +50,14 @@ describe('ArrangementAlternativesCard — AOFP-699', () => {
     expect(failed[0]?.textContent).toBe('B3 DAM ✗')
     // Chỉ cách có tọa độ mới có nút Xem 3D.
     expect(screen.getAllByRole('button', { name: 'Xem 3D' })).toHaveLength(2)
+  })
+
+  it('bước liền nhau cùng mã gộp một ô, bước sai đứng riêng', () => {
+    const same = [1, 2, 3, 4].map((n) => at(`c${String(n)}`, 'AO', n))
+    render(<AlternativesList data={{ ...data, rows: [{ ...data.rows[1]!, placements: same, failedStep: 3 }] }} />)
+    expect(screen.getByText('B1–B2 AO ×2')).toBeTruthy()
+    expect(screen.getByText('B3 AO ✗')).toBeTruthy()
+    expect(screen.getByText('B4 AO')).toBeTruthy()
   })
 
   it('bấm Xem 3D gọi đúng cách xếp', () => {
