@@ -74,7 +74,7 @@ describe('chặng và bước tiếp theo', () => {
 
   it('bước tiếp theo đổi theo trạng thái và theo vai trò', () => {
     expect(nextStepFor('picking', 'g1', false)?.path).toBe('/app/warehouse?groupId=g1')
-    expect(nextStepFor('approved_for_packing', 'g1', false)?.path).toBe('/app/packing')
+    expect(nextStepFor('approved_for_packing', 'g1', false)?.path).toBe('/app/packing?group=g1')
     expect(nextStepFor('shipped', 'g1', false)?.path).toBe('/app/shipping?groupId=g1')
     expect(nextStepFor('returning', 'g1', true)?.path).toBe('/app/admin/returns')
     expect(nextStepFor('returning', 'g1', false)?.path).toBe('/app/returns')

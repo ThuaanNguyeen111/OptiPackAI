@@ -444,7 +444,7 @@ export function PackagingWorkbench() {
 
   const [tab, setTab] = useState<QueueTab>('pending_approval')
   const [queueQuery, setQueueQuery] = useState('')
-  // Trang Lấy hàng mở thẳng một nhóm: /app/packing?group=<mã nhóm>.
+  // Mở thẳng một nhóm: /app/packing?group=<mã nhóm hoặc id nhóm> (trang Lấy hàng, nút "Bước tiếp theo" ở Nhóm đơn).
   const [searchParams, setSearchParams] = useSearchParams()
   const deepLinkCode = searchParams.get('group')?.trim() || null
   const [tabBootstrapped, setTabBootstrapped] = useState(false)
@@ -819,7 +819,7 @@ export function PackagingWorkbench() {
     if (!deepLinkCode || listLoading) return
     const code = deepLinkCode.toUpperCase()
     const found = [...allGroups, ...packedGroups, ...blockedGroups].find(
-      (g) => (g.groupCode ?? '').toUpperCase() === code,
+      (g) => g.id === deepLinkCode || (g.groupCode ?? '').toUpperCase() === code,
     )
     if (!found && packedLoading) return
     const target = found ? queueTabForGroup(found, blockedIds) : null
@@ -828,6 +828,8 @@ export function PackagingWorkbench() {
       if (found && target) {
         setTab(target)
         setSelectedId(found.id)
+        // Đã chọn đúng nhóm: đóng hàng đợi để thấy ngay bàn đóng gói của nhóm đó.
+        if (desktop) setQueueOpen(false)
       } else {
         setQueueQuery(deepLinkCode)
       }
@@ -838,7 +840,7 @@ export function PackagingWorkbench() {
       }, { replace: true })
     }, 0)
     return () => window.clearTimeout(id)
-  }, [deepLinkCode, listLoading, packedLoading, allGroups, packedGroups, blockedGroups, blockedIds, setSearchParams])
+  }, [deepLinkCode, listLoading, packedLoading, allGroups, packedGroups, blockedGroups, blockedIds, setSearchParams, desktop])
 
   // Chỉ nhảy tới tab thao tác được.
   useEffect(() => {
