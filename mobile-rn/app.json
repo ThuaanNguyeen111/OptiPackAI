@@ -18,7 +18,7 @@
       "predictiveBackGestureEnabled": false,
       "package": "vn.optipack.optipack_mobile.rn",
       "googleServicesFile": "./google-services.json",
-      "versionCode": 2026122102,
+      "versionCode": 2026122103,
       "permissions": ["android.permission.REQUEST_INSTALL_PACKAGES"],
       "intentFilters": [
         {
@@ -55,7 +55,7 @@
       "typedRoutes": true
     },
     "extra": {
-      "release": "android-2026.12.21.2"
+      "release": "android-2026.12.21.3"
     }
   }
 }
