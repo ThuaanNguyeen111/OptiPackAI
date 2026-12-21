@@ -22,6 +22,7 @@ import { usePortal } from '../context/use-portal'
 import { UserRole } from '../types/auth'
 import { getOrderGroupById, listOrderGroups } from '../api/order-groups.api'
 import { platformName } from '../lib/platforms'
+import { defaultSimulationStatus, simulationOptions } from '../lib/carrier-simulation'
 import { listReturns } from '../api/returns.api'
 import { RETURN_STATUS_LABELS } from '../types/returns'
 import { getPackingPlan } from '../api/packing-plan.api'
@@ -72,6 +73,7 @@ import type {
 import { isShipmentDeliveryOverdue } from '../types/shipments'
 import { formatCurrency, formatDateTime } from '../utils/format'
 import { displayRef } from '../utils/displayRef'
+import { displayOrderNumber } from '@optipack/ops-core/orders'
 import { formatKg, formatKgNumber } from '../utils/units'
 import { uploadProofPhotos } from '../api/proof-photos.api'
 import { useDraft } from '../lib/draft-store'
@@ -167,6 +169,14 @@ function shipmentMatchesQuery(shipment: Shipment, q: string): boolean {
 }
 
 /** Điểm đến: địa chỉ đã sửa gửi hãng, nếu không có thì địa chỉ người nhận trên đơn. */
+/** Các sàn của một dòng hàng đợi: nhóm gộp đa sàn có từ 2 sàn. Nhóm chờ tạo vận đơn lấy từ danh sách nhóm, vận đơn lấy từ API vận đơn. */
+function rowPlatforms(row: QueueRow): string[] {
+  if (row.kind === 'shipment') return row.shipment.platforms ?? []
+  const fromGroup = row.group.consolidation?.platforms ?? []
+  if (fromGroup.length > 0) return fromGroup
+  return row.group.platform ? [row.group.platform] : []
+}
+
 function rowDestination(row: QueueRow, vi: boolean): string {
   if (row.kind === 'packed') return vi ? 'Chưa tạo vận đơn' : 'No shipment yet'
   const { toLocation, recipientAddress, carrierName, carrierCode } = row.shipment
@@ -478,8 +488,10 @@ export function ShippingPage() {
         ? (packedGroups.find((group) => group.id === selected.shipment.orderGroupId) ??
           null)
         : null
-  // Vận đơn không mang tên sàn; nhóm đã giao vận không nằm trong danh sách nhóm đã đóng gói nên tra riêng theo mã nhóm.
-  const platformGroupId = selected?.kind === 'shipment' ? selected.shipment.orderGroupId : null
+  // Danh sách nhóm không kèm các đơn trong nhóm (chỉ API chi tiết mới có `orders`), và vận đơn không mang tên sàn;
+  // nhóm đã giao vận cũng không nằm trong danh sách nhóm đã đóng gói. Nên luôn tra riêng theo mã nhóm để biết đủ các sàn.
+  const platformGroupId =
+    selected?.kind === 'shipment' ? selected.shipment.orderGroupId : selected?.kind === 'packed' ? selected.group.id : null
   const [fetchedGroups, setFetchedGroups] = useState<Record<string, OrderGroup>>({})
   useEffect(() => {
     if (!platformGroupId || fetchedGroups[platformGroupId]) return
@@ -493,8 +505,8 @@ export function ShippingPage() {
       cancelled = true
     }
   }, [platformGroupId, fetchedGroups])
-  // Nhóm để HIỂN THỊ (nền tảng, người nhận theo kiện): có thể đã giao vận nên không nằm trong danh sách nhóm đã đóng gói.
-  const detailGroup = selectedGroup ?? (platformGroupId ? (fetchedGroups[platformGroupId] ?? null) : null)
+  // Nhóm để HIỂN THỊ (nền tảng, người nhận theo kiện): ưu tiên bản chi tiết (có đủ các đơn), chưa tải xong thì dùng bản trong danh sách.
+  const detailGroup = (platformGroupId ? fetchedGroups[platformGroupId] : undefined) ?? selectedGroup ?? null
   const groupPlatforms = platformsOfGroup(detailGroup)
   // Sàn của các kiện trong vận đơn này; nhóm gộp có thể còn đơn của sàn khác đi vận đơn riêng.
   const shipmentPlatforms =
@@ -511,6 +523,13 @@ export function ShippingPage() {
   const shownPlatforms = shipmentPlatforms.length > 0 ? shipmentPlatforms : groupPlatforms
   const otherPlatforms = groupPlatforms.filter((code) => !shownPlatforms.includes(code))
   const mixedPlatforms = shownPlatforms.length > 1
+  // Mã đơn của từng sàn trong vận đơn / nhóm đang xem (bỏ đơn đã hủy); vận đơn thì chỉ các đơn có hàng trong kiện.
+  const platformOrders = (() => {
+    const live = (detailGroup?.orders ?? []).filter((order) => order.status !== 'canceled')
+    if (selected?.kind !== 'shipment') return live
+    const inParcels = new Set((selected.shipment.carrierParcels ?? []).flatMap((parcel) => orderIdsOfParcel(parcel)))
+    return inParcels.size > 0 ? live.filter((order) => inParcels.has(order.id)) : live
+  })()
   const namesDiffer = Boolean(detailGroup?.recipientNamesDiffer)
   const expressCarrier =
     selected?.kind === 'packed' && selected.group.requiresExpressCarrier === true
@@ -967,18 +986,13 @@ export function ShippingPage() {
   // Mô phỏng: không có lựa chọn trùng trạng thái hãng hiện tại (BE từ chối → 409); mặc định chọn bước kế tiếp.
   const simulateShipmentId = selected?.kind === 'shipment' ? selected.shipment.id : ''
   const currentCarrierStatus = selected?.kind === 'shipment' ? (selected.shipment.carrierStatus ?? '') : ''
-  const simulateOptions = ghnStatuses.filter((row) => row.status !== currentCarrierStatus)
-  const currentStatusIndex = ghnStatuses.findIndex((row) => row.status === currentCarrierStatus)
-  // Bước kế tiếp trong luồng thường: bỏ qua các bước thu tiền (hiếm), rơi về lựa chọn đầu nếu hết bước.
-  const nextSimulateStatus =
-    (currentStatusIndex >= 0
-      ? ghnStatuses.slice(currentStatusIndex + 1).find((row) => !row.status.startsWith('money_collect'))
-      : undefined) ?? simulateOptions[0]
+  // Chỉ các trạng thái ứng với tab (Đang giao, Đã giao, Giao thất bại, Đang hoàn về), không phải ~20 mã thô của hãng.
+  const simulateOptions = simulationOptions(ghnStatuses, currentCarrierStatus, vi)
   const simulateStatus =
     simulatePick?.shipmentId === simulateShipmentId &&
     simulateOptions.some((row) => row.status === simulatePick.status)
       ? simulatePick.status
-      : (nextSimulateStatus?.status ?? '')
+      : defaultSimulationStatus(selected?.kind === 'shipment' ? selected.shipment.status : '', simulateOptions)
   // Hỏa tốc (Ahamove) không chọn hãng; còn lại (cả Tiki) bắt buộc có hãng + dịch vụ còn bán được.
   const startBlocked =
     expressCarrier
@@ -1160,7 +1174,7 @@ export function ShippingPage() {
       } else if (simulateStatus) {
         const next = await simulateCarrierStatus(id, simulateStatus)
         focusShipment(next)
-        const label = ghnStatuses.find((row) => row.status === simulateStatus)?.label ?? simulateStatus
+        const label = simulateOptions.find((row) => row.status === simulateStatus)?.label ?? simulateStatus
         showToast(vi ? `Đã mô phỏng hãng báo «${label}».` : `Simulated the carrier reporting “${label}”.`)
       }
       await reload()
@@ -1691,8 +1705,15 @@ export function ShippingPage() {
                                   )}
                                 </div>
                               </TableCell>
-                              <TableCell className="py-3 px-3.5 font-mono tabular-nums text-ink-muted">
-                                {displayRef(row.kind === 'packed' ? row.group.groupCode : row.shipment.orderGroupCode)}
+                              <TableCell className="py-3 px-3.5">
+                                <span className="font-mono tabular-nums text-ink-muted">
+                                  {displayRef(row.kind === 'packed' ? row.group.groupCode : row.shipment.orderGroupCode)}
+                                </span>
+                                {rowPlatforms(row).length > 0 ? (
+                                  <span className="mt-0.5 block text-xs text-ink-subtle">
+                                    {rowPlatforms(row).map(platformName).join(' + ')}
+                                  </span>
+                                ) : null}
                               </TableCell>
                               <TableCell className="py-3 px-3.5 whitespace-nowrap tabular-nums font-medium text-ink">
                                 {groupId in packRecByGroupId
@@ -1838,6 +1859,15 @@ export function ShippingPage() {
                           {vi
                             ? `Nhóm gộp thêm đơn ${otherPlatforms.map(platformName).join(', ')} (vận đơn riêng)`
                             : `Group also has ${otherPlatforms.map(platformName).join(', ')} orders (separate shipment)`}
+                        </span>
+                      ) : null}
+                      {platformOrders.length > 0 ? (
+                        <span className="mt-1 block space-y-0.5 text-xs">
+                          {platformOrders.map((order) => (
+                            <span key={order.id} className="block">
+                              {platformName(order.platform)} · <span className="font-mono text-ink">{displayOrderNumber(order)}</span>
+                            </span>
+                          ))}
                         </span>
                       ) : null}
                     </p>
