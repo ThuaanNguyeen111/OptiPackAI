@@ -83,6 +83,7 @@ import { StaffAssignmentService } from './staff-assignment.service';
 // đã dùng cho Order/ProductMaster/SkuBinAssignment ở trên, tránh vòng lặp import
 // PackingModule <-> OrderGroupsModule. Chỉ dùng để vô hiệu kế hoạch khi đơn bị hủy.
 import { PackingPlan, PackingPlanDocument } from '../packing/schemas/packing-plan.schema';
+import { groupCodeFragment } from '../orders/utils/order-search.util';
 
 /**
  * ===================================================================
@@ -1154,6 +1155,18 @@ export class OrderGroupsService {
         },
       ]),
     );
+  }
+
+  /** 22/12/2026 — id nhóm có mã chứa đoạn gõ (ô tìm trang Đơn hàng); đoạn không giống mã nhóm thì rỗng. */
+  async groupIdsByCodeFragment(q: string | undefined): Promise<Types.ObjectId[]> {
+    const fragment = q ? groupCodeFragment(q) : null;
+    if (!fragment) return [];
+    const rows = await this.orderGroupModel
+      .find({ group_code: new RegExp(fragment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) })
+      .select('_id')
+      .limit(200)
+      .lean();
+    return rows.map((row) => row._id);
   }
 
   /** 21/12/2026 — id mọi nhóm đang ở một trạng thái (lọc trang Đơn hàng theo bước kho). */

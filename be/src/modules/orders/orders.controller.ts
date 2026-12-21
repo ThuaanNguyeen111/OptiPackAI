@@ -169,6 +169,8 @@ export class OrdersController {
       consolidatedGroupId: groupId ?? undefined,
       before: query.before ? new Date(query.before) : undefined,
       q: query.q,
+      // 22/12/2026 — ô tìm hiểu cả mã nhóm đơn (NG-… hoặc một đoạn mã).
+      searchGroupIds: await this.groups.groupIdsByCodeFragment(query.q),
       limit: query.limit ?? 20,
       ...(query.progress
         ? {

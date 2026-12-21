@@ -26,6 +26,7 @@ import { UserRole } from '../../common/enums/user-role.enum';
 import { OrderGroupsService } from '../order-groups/order-groups.service';
 import { describeError } from '../../common/utils/log-error.util';
 import { isAxiosError } from 'axios';
+import { buildOrderSearchFilter } from './utils/order-search.util';
 
 // Lần sync ĐẦU TIÊN của 1 shop (last_polled_at = null) — kéo lịch sử tối đa N
 // ngày trước. 🔄 15/10/2026: N do Admin cấu hình (order_sync_settings, mặc định 30).
@@ -57,6 +58,8 @@ export interface ListOrdersFilter {
   consolidatedGroupId?: string; // xem giải thích ở listOrders() — bổ sung để FE xem được "các đơn trong 1 gói hàng"
   before?: Date; // cursor phân trang — xem giải thích ở listOrders()
   q?: string;
+  /** 22/12/2026 — id nhóm có mã chứa chuỗi gõ (controller tra), để tìm theo mã nhóm. */
+  searchGroupIds?: Types.ObjectId[];
   limit: number;
   /** 21/12/2026 — lọc theo bước xử lý trong kho (xem progressFilter ở OrdersController). */
   progress?: { groupIds: Types.ObjectId[]; includeUngrouped: boolean; marketplaceStatus: OrderStatus | null };
@@ -819,17 +822,10 @@ export class OrdersService {
     if (filter.before) {
       query.created_at = { $lt: filter.before };
     }
-    // (16/11/2026) Mobile tìm đơn: mã đơn khớp từ đầu (dùng được index), tên người nhận chứa chuỗi, không phân biệt hoa thường.
-    const search = filter.q?.trim();
-    if (search) {
-      const escaped = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const prefix = new RegExp(`^${escaped}`, 'i');
-      query.$or = [
-        { platform_order_id: prefix },
-        { platform_order_number: prefix },
-        { 'recipient.full_name': new RegExp(escaped, 'i') },
-      ];
-    }
+    // 22/12/2026 — ô tìm thông minh (orders/utils/order-search.util.ts): tên sàn, mã đơn (chứa chuỗi), mã nhóm,
+    // tên người nhận bỏ dấu, SĐT. Trước (16/11/2026): mã đơn khớp từ đầu, tên phải đúng dấu.
+    const search = buildOrderSearchFilter(filter.q, filter.searchGroupIds);
+    if (search) query.$and = [...((query.$and as Record<string, unknown>[] | undefined) ?? []), search];
 
     // 21/12/2026 — lọc theo bước kho (khớp cột): trạng thái sàn thường + nhóm ở đúng bước; với "Đã hủy"/"Hoàn hàng"
     // gộp thêm đơn mà chính sàn đã hủy/hoàn (cột hiện nhãn sàn).
